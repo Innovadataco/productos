@@ -21,10 +21,18 @@
 #   (INV_TAG_PRODUCCION: el sha COMPLETO de 40 hex de estado/sha-actual del VPS, que el Mac no ve; si falta, no es de 40
 #   hex o no existe en los tres repositorios, no limpia) y las que use algún contenedor, aunque esté detenido. Sin -f; un
 #   fallo se registra y se sigue. No toca otras imágenes, ni la caché de build ni los volúmenes.
+# - umask 022 FIJA al inicio (antes de mktemp, git archive o el .tar de --guardar). Causa: el script heredaba la umask de
+#   quien lo llama; con `umask 077` (shell endurecido) tar extrajo el contexto con archivos en 600, la imagen quedó con
+#   prisma/schema.prisma ilegible para su usuario (uid 10008, no root) y el migrador falló con «EACCES: permission denied,
+#   open '/app/prisma/schema.prisma'». Defensa adicional: tras extraer, `find` con `-perm -o=r` (archivos) y `-perm -o=rx`
+#   (carpetas) busca lo que otros no pueden leer; si encuentra algo, se detiene antes de npm audit y del build. Se usa
+#   find con -type y -perm porque ambos son iguales en BSD (Mac) y GNU (VPS); `stat` y `ls -l` difieren entre los dos.
 # Por stdout imprime SOLO el ID de la imagen de la app; todo lo demás va a stderr.
 # INV_PLATAFORMA=linux/arm64 sirve solo para pruebas rápidas en el Mac (el despliegue exige amd64).
 set -euo pipefail
 INV_SCRIPT=construir-imagen
+# Antes de crear cualquier carpeta o archivo: no se hereda la umask de quien llama (ver la cabecera).
+umask 022
 # shellcheck source=produccion-comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/produccion-comun.sh"
 
@@ -149,6 +157,15 @@ limpiar_imagenes_008() {
   done
 }
 
+# Ningún archivo del contexto sin lectura para «otros», ni carpeta sin lectura y paso: la imagen corre con un usuario que no es
+# root (uid 10008). Se detiene con la primera ruta ilegible (relativa al contexto).
+verificar_permisos_contexto() {
+  local contexto="$1" ilegibles
+  ilegibles="$(find "$contexto" \( \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) \) -print)" ||
+    morir "no se pudieron revisar los permisos del contexto"
+  [ -z "$ilegibles" ] || morir "el contexto tiene rutas sin lectura para otros (la imagen corre sin root y no las leería), p. ej. ${ilegibles%%$'\n'*}: no se construye"
+}
+
 main() {
   local sha="${1:-}" guardar=""
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || morir "uso: construir-imagen.sh <sha completo de 40 hex> [--guardar <carpeta>]"
@@ -177,6 +194,8 @@ main() {
   git -C "$repo" archive --format=tar "$sha" 008-2026-INVERSIONES | tar -x -C "$INV_TMP_IMAGEN"
   local contexto="$INV_TMP_IMAGEN/008-2026-INVERSIONES"
   [ -f "$contexto/Dockerfile" ] || morir "el commit $sha no tiene 008-2026-INVERSIONES/Dockerfile"
+
+  verificar_permisos_contexto "$contexto"
 
   informar "npm audit (producción) sobre el código del commit"
   (cd "$contexto" && npm audit --omit=dev --audit-level=high) >&2 || morir "npm audit encontró vulnerabilidades altas: no se construye"
