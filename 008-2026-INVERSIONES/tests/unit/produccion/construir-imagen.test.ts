@@ -494,7 +494,7 @@ describe("construir-imagen.sh", () => {
     const largo = (n: number) => String(n).repeat(40).slice(0, 40);
     const filas = () =>
       ["inv-008-app", "inv-008-migrador", "inv-008-vigia"].flatMap((repo) =>
-        [6, 5, 4, 3, 2].map((n) => `${repo}|${largo(n)}|id${n}`.padEnd(30, "0") + `|2026-11-0${n} 10:00:00 +0000 UTC`),
+        [6, 5, 4, 3, 2].map((n) => `${repo}|${largo(n)}|id${n}|2026-11-0${n} 10:00:00 +0000 UTC`),
       ).concat(["inv-008-app", "inv-008-migrador", "inv-008-vigia"].map((repo) => `${repo}|${PROD}|idprod000000|2026-11-01 10:00:00 +0000 UTC`));
     const base = (extra: Extra = {}) => ({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: filas().join("\\n") + "\\n", ...extra });
     const fstrims = (falsos: ReturnType<typeof preparar>["falsos"]) => falsos.llamadas().filter((l) => l[0] === "colima" && l.includes("fstrim"));
