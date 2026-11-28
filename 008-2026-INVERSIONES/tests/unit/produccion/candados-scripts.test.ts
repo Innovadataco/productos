@@ -38,8 +38,11 @@ type Hallazgo = { regla: string; linea: number; texto: string };
 // se revisó: `docker update` con esta forma exacta, la misma variable en --memory y en --memory-swap (solo puede dejar
 // mem = memswap), sobre "$cid" y nada más (ni otra opción, ni otro valor, ni otro contenedor).
 const DOCKER_UPDATE_LIMITES = /update\s+--memory\s+"\$mem"\s+--memory-swap\s+"\$mem"\s+"\$cid"(?:\s+>\s*\/dev\/null)?$/;
+// docker image rm: UN solo argumento entre comillas dobles que sea una variable («"$ref"» o «"$r:$tag"»), sin -f ni --force,
+// sin $( ni xargs; a lo sumo con su salida redirigida a /dev/null o a stderr.
+const DOCKER_IMAGE_RM = /image\s+rm\s+"\$[A-Za-z_][A-Za-z0-9_]*(?::\$[A-Za-z_][A-Za-z0-9_]*)?"(?:\s*>\s*(?:\/dev\/null|&2)?)?\s*$/; // el revisor corta el comando en el «&» de «>&2»
 const DOCKER_PERMITIDOS = new RegExp(
-  `^docker\\s+(?:(?:image\\s+(?:inspect|ls|rm)|inspect|port|stats|load|save|buildx\\s+build)\\b|exec\\s+"\\$cid"(?=\\s)|${DOCKER_UPDATE_LIMITES.source})`,
+  `^docker\\s+(?:(?:image\\s+(?:inspect|ls)|ps\\s+-a\\b|inspect|info|port|stats|load|save|buildx\\s+build)\\b|exec\\s+"\\$cid"(?=\\s)|${DOCKER_UPDATE_LIMITES.source}|${DOCKER_IMAGE_RM.source})`,
 );
 const NOMBRES_AJENOS = /(^|[^a-z0-9])(pi-|bi-|gesmovil|hermes)/i;
 
@@ -51,6 +54,9 @@ function revisar(archivo: string, contenido: string): Hallazgo[] {
     const agregar = (regla: string) => hallazgos.push({ regla, linea: i + 1, texto });
 
     if (/\bdocker\s+(system|image|volume|network|container|builder)\s+prune\b/.test(texto)) agregar("docker-global");
+    // docker image rm con fuerza, con una sustitución de comando, o por xargs (borrado masivo o a ciegas).
+    if (/\bdocker\s+image\s+rm\b[^\n]*(\s-f\b|\s--force\b|\$\()/.test(texto)) agregar("docker-global");
+    if (/\bxargs\b[^\n]*\bdocker\b/.test(texto)) agregar("docker-global");
     if (/\bdocker\s+(stop|rm|kill|restart|pause|update|start)\b[^\n]*\$\(\s*docker\s+ps/.test(texto)) agregar("docker-global");
     if (/\bdocker\s+compose\b|\bdocker-compose(\s|$)/.test(texto) && archivo !== "scripts/produccion-comun.sh") agregar("compose-fuera-de-COMPOSE");
 
@@ -153,6 +159,20 @@ describe("controles positivos del revisor (si dejan de morder, el candado no sir
     ["docker update --memory 1g $(docker ps -q)", "scripts/reaplicar-limites-008.sh", "docker-global"],
     ["docker stop inv-008-prod-inv-008-app-1", "scripts/pausar-008.sh", "docker-no-permitido"],
     ["docker run --rm alpine true", "scripts/respaldar-base.sh", "docker-no-permitido"],
+    // docker image rm: solo UN argumento entre comillas dobles que sea una variable, sin -f/--force, sin $( y sin xargs.
+    ["docker image rm -f $(docker ps -a --no-trunc --format '{{.Image}}')", "scripts/construir-imagen.sh", "docker-global"],
+    ["docker image rm -f $(docker image ls -q)", "scripts/construir-imagen.sh", "docker-global"],
+    ["docker ps -a -q | xargs -n1 docker image rm -f", "scripts/construir-imagen.sh", "docker-global"],
+    ['docker image rm --force "$r:$tag"', "scripts/construir-imagen.sh", "docker-global"],
+    ['docker image rm -f "$r:$tag"', "scripts/construir-imagen.sh", "docker-global"],
+    ["docker image ls -q | xargs docker image rm", "scripts/construir-imagen.sh", "docker-global"],
+    ['docker image rm $(printf "%s" "$x")', "scripts/construir-imagen.sh", "docker-global"],
+    ['docker image rm "$r:$tag" "$otra"', "scripts/construir-imagen.sh", "docker-no-permitido"],
+    ["docker image rm $ref", "scripts/construir-imagen.sh", "docker-no-permitido"],
+    ["docker image rm inv-008-app:latest", "scripts/construir-imagen.sh", "docker-no-permitido"],
+    ["docker image rm '$ref'", "scripts/construir-imagen.sh", "docker-no-permitido"],
+    ['docker image rm "$ref" --force', "scripts/construir-imagen.sh", "docker-no-permitido"],
+    ['docker image rm "$(docker image ls -q)"', "scripts/construir-imagen.sh", "docker-global"],
     ["docker compose -p otro stop", "scripts/pausar-008.sh", "compose-fuera-de-COMPOSE"],
     ["sudo ufw allow 5008", "scripts/desplegar-prod.sh", "sistema"],
     ["systemctl restart servicio-del-tunel", "scripts/desplegar-prod.sh", "sistema"],
@@ -171,6 +191,17 @@ describe("controles positivos del revisor (si dejan de morder, el candado no sir
     expect(revisar("scripts/pausar-008.sh", '"${COMPOSE[@]}" stop')).toEqual([]);
     expect(revisar("scripts/pausar-008.sh", "systemctl --user list-timers")).toEqual([]);
     expect(revisar("scripts/desplegar-prod.sh", "# docker system prune está prohibido")).toEqual([]);
+  });
+
+  it("deja pasar el docker image rm acotado: un solo argumento entre comillas dobles que es una variable", () => {
+    expect(revisar("scripts/construir-imagen.sh", 'if docker image rm "$r:$tag" >&2; then')).toEqual([]);
+    expect(revisar("scripts/desplegar-prod.sh", 'docker image rm "$ref" >/dev/null || informar "⚠️  no se pudo borrar $ref (se sigue)"')).toEqual([]);
+    expect(revisar("scripts/construir-imagen.sh", 'docker image rm "$ref"')).toEqual([]);
+  });
+
+  it("docker info (solo lectura, para el data-root) pasa; docker info con nombres ajenos no", () => {
+    expect(revisar("scripts/construir-imagen.sh", "raiz=\"$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)\" || raiz=\"\"")).toEqual([]);
+    expect(revisar("scripts/construir-imagen.sh", "docker info pi-app").map((h) => h.regla)).toContain("nombre-ajeno");
   });
 
   it("deja pasar el docker update de reaplicar_limites, con su forma exacta (mem = memswap sobre el contenedor revisado)", () => {
