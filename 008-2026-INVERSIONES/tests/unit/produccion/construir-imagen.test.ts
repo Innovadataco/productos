@@ -239,7 +239,7 @@ describe("construir-imagen.sh", () => {
       });
       const r = await correr(script, [repo.sha], env);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\\n`);
+      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
       expect(borrados(falsos).map((a) => a[0]).sort()).toEqual(
         [
           `inv-008-app:${largo(2)}`, `inv-008-app:${largo(3)}`, // app: 4, 5 y 6 son las 3 últimas; la 1 es la de producción
@@ -259,11 +259,8 @@ describe("construir-imagen.sh", () => {
         expect(args[0]).toMatch(/^inv-008-(app|migrador|vigia):[0-9a-f]{40}$/);
       }
       const todo = falsos.llamadas().filter((l) => l[0] === "docker").flat();
-      expect(todo).not.toContain("-f");
-      expect(todo).not.toContain("--force");
-      expect(todo).not.toContain("prune");
-      expect(todo).not.toContain("volume");
-      expect(todo).not.toContain("builder");
+      for (const prohibido of ["--force", "prune", "volume", "builder", "system"]) expect(todo).not.toContain(prohibido);
+      for (const args of rm) expect(args).not.toContain("-f");
     });
 
     it("la limpieza va después del build", async () => {
@@ -305,9 +302,9 @@ describe("construir-imagen.sh", () => {
       });
       const r = await correr(script, [repo.sha], env);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\\n`);
+      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
       expect(r.stderr).toContain(`inv-008-app:${largo(2)}`);
-      expect(borrados(falsos)).toHaveLength(7); // las 7 se intentaron, aunque una falló
+      expect(borrados(falsos)).toHaveLength(8); // sin contenedores, las 8 se intentaron, aunque una falló
     });
 
     it("si el build falla no limpia nada", async () => {
