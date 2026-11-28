@@ -34,6 +34,8 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/falso 9
   // colima ssh -- sudo fstrim ...: se registra y responde FALSO_FSTRIM_SALIDA con el código FALSO_FSTRIM_RC (nunca toca la VM real).
   const salidaFstrim = `printf '%s\\n' "\${FALSO_FSTRIM_SALIDA:-}"; exit "\${FALSO_FSTRIM_RC:-0}"`;
   if (opciones.colima) escribir("colima", `${REGISTRO}\ncase " $* " in *" fstrim "*) ${salidaFstrim} ;; esac\n${salidaDf}`);
+  // Sin Colima en la prueba: un doble que solo registra y sale con 127, para que el colima real del Mac nunca reciba una llamada.
+  if (!opciones.colima) escribir("colima", `${REGISTRO}\nexit 127`);
   escribir("df", `${REGISTRO}\n${salidaDf}`);
   escribir(
     "docker",
