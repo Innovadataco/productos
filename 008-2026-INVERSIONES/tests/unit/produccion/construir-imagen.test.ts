@@ -37,13 +37,22 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/falso 9
   "image rm") ${REGISTRO}; [ "\${FALSO_RM_FALLA:-}" != "\${3:-}" ] || exit 1; exit 0 ;;
 esac
 case "\${1:-}" in
-  ps) ${REGISTRO}; printf '%b' "\${FALSO_CONTENEDORES:-}"; exit 0 ;;
+  info) ${REGISTRO}; [ "\${FALSO_INFO_RC:-0}" = 0 ] || exit "$FALSO_INFO_RC"; printf '%s\\n' "\${FALSO_DOCKER_ROOT-}"; exit 0 ;;
+  ps)
+    ${REGISTRO}
+    [ -z "\${FALSO_PS_FALLA:-}" ] || exit 1
+    for a in "$@"; do
+      case "$a" in ancestor=*) printf '%b' "\${FALSO_ANCESTROS:-}" | grep -qxF -- "\${a#ancestor=}" && printf 'cid%s\\n' "$$" ;; esac
+    done
+    exit 0 ;;
 esac
 exec "$FALSO_FIJOS/docker" "$@"`,
   );
 }
 
-function preparar(extra: Record<string, string> = {}, opciones: { uname: "Darwin" | "Linux"; colima: boolean } = { uname: "Darwin", colima: true }) {
+type Extra = Record<string, string | ((sha: string) => string)>;
+
+function preparar(extra: Extra = {}, opciones: { uname: "Darwin" | "Linux"; colima: boolean } = { uname: "Darwin", colima: true }) {
   const repo = crearRepo(COPIAR, { "comprometido.txt": "sí\n" });
   // Cambio sin commit en la carpeta de trabajo: NO debe entrar al contexto de la imagen.
   writeFileSync(path.join(repo.dir008, "sin-commit.txt"), "no\n");
@@ -51,7 +60,8 @@ function preparar(extra: Record<string, string> = {}, opciones: { uname: "Darwin
   const falsos = crearFalsos(tmp);
   instalarDobles(falsos.bin, opciones);
   const contexto = path.join(tmp, "contexto.txt");
-  const env = entorno(falsos, { FALSO_SHA: repo.sha, FALSO_ID: `sha256:${"a".repeat(64)}`, FALSO_CONTEXTO: contexto, FALSO_FIJOS: falsos.fijos, TMPDIR: tmp, ...extra });
+  const resueltos = Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, typeof v === "function" ? v(repo.sha) : v]));
+  const env = entorno(falsos, { DOCKER_HOST: "", DOCKER_CONTEXT: "", FALSO_SHA: repo.sha, FALSO_ID: `sha256:${"a".repeat(64)}`, FALSO_CONTEXTO: contexto, FALSO_FIJOS: falsos.fijos, TMPDIR: tmp, ...resueltos });
   return { repo, tmp, falsos, contexto, env, script: path.join(repo.dir008, "scripts/construir-imagen.sh") };
 }
 
@@ -150,18 +160,18 @@ describe("construir-imagen.sh", () => {
       expect((await correr(script, [repo.sha], env)).status).toBe(0);
     });
 
-    it("en el Mac mide con colima ssh -- df -P /var/lib/docker (no con el df del Mac)", async () => {
+    it("en el Mac mide con colima ssh -- df -Pk /var/lib/docker (no con el df del Mac)", async () => {
       const { repo, falsos, env, script } = preparar();
       await correr(script, [repo.sha], env);
       const llamadas = falsos.llamadas();
-      expect(llamadas).toContainEqual(["colima", "ssh", "--", "df", "-P", "/var/lib/docker"]);
+      expect(llamadas).toContainEqual(["colima", "ssh", "--", "df", "-Pk", "/var/lib/docker"]);
       expect(llamadas.some((l) => l[0] === "df")).toBe(false);
     });
 
-    it("en Linux sin colima mide con df -P /var/lib/docker directo", async () => {
+    it("en Linux sin colima mide con df -Pk /var/lib/docker directo", async () => {
       const { repo, falsos, env, script } = preparar({ FALSO_DF_KB: String(9 * GB_EN_KB) }, { uname: "Linux", colima: false });
       const r = await correr(script, [repo.sha], env);
-      expect(falsos.llamadas()).toContainEqual(["df", "-P", "/var/lib/docker"]);
+      expect(falsos.llamadas()).toContainEqual(["df", "-Pk", "/var/lib/docker"]);
       expect(falsos.llamadas().some((l) => l[0] === "colima")).toBe(false);
       expect(r.status).not.toBe(0);
       expect(construyo(falsos)).toBe(false);
@@ -209,10 +219,67 @@ describe("construir-imagen.sh", () => {
       expect((await correr(script, [repo.sha], env)).status).not.toBe(0);
       expect(construyo(falsos)).toBe(false);
     });
+
+    describe("data-root real y Docker apuntado a otro lado", () => {
+      const raiz = ["docker", "info", "--format", "{{.DockerRootDir}}"];
+      it("en el Mac mide la ruta que dice docker info (DockerRootDir), no una fija", async () => {
+        const { repo, falsos, env, script } = preparar({ FALSO_DOCKER_ROOT: "/mnt/datos/docker" });
+        const r = await correr(script, [repo.sha], env);
+        expect(r.status, r.stderr).toBe(0);
+        expect(falsos.llamadas()).toContainEqual(raiz);
+        expect(falsos.llamadas()).toContainEqual(["colima", "ssh", "--", "df", "-Pk", "/mnt/datos/docker"]);
+      });
+
+      it("en Linux mide esa ruta con df -Pk directo", async () => {
+        const { repo, falsos, env, script } = preparar({ FALSO_DOCKER_ROOT: "/srv/docker" }, { uname: "Linux", colima: false });
+        const r = await correr(script, [repo.sha], env);
+        expect(r.status, r.stderr).toBe(0);
+        expect(falsos.llamadas()).toContainEqual(["df", "-Pk", "/srv/docker"]);
+      });
+
+      for (const [nombre, extra] of [
+        ["docker info falla", { FALSO_INFO_RC: "1" }],
+        ["docker info responde vacío", { FALSO_DOCKER_ROOT: "" }],
+      ] as const) {
+        it(`si ${nombre}, cae a /var/lib/docker`, async () => {
+          const { repo, falsos, env, script } = preparar({ ...extra });
+          const r = await correr(script, [repo.sha], env);
+          expect(r.status, r.stderr).toBe(0);
+          expect(falsos.llamadas()).toContainEqual(["colima", "ssh", "--", "df", "-Pk", "/var/lib/docker"]);
+        });
+      }
+
+      for (const mala of ["relativa/docker", "/var/lib/do cker", "/a;b", "/x$(id)", "/x`id`", "/x\ty", "/"]) {
+        it(`una ruta rara (${JSON.stringify(mala)}) detiene el script antes de medir y de construir`, async () => {
+          const { repo, falsos, env, script } = preparar({ FALSO_DOCKER_ROOT: mala });
+          const r = await correr(script, [repo.sha], env);
+          expect(r.status).not.toBe(0);
+          expect(falsos.llamadas().some((l) => l[0] === "colima" || l[0] === "df")).toBe(false);
+          expect(construyo(falsos)).toBe(false);
+        });
+      }
+
+      for (const variable of ["DOCKER_HOST", "DOCKER_CONTEXT"]) {
+        it(`en el Mac, con ${variable} puesta, se detiene antes de medir: mediría un disco y construiría en otro`, async () => {
+          const { repo, falsos, env, script } = preparar({ [variable]: "otro" });
+          const r = await correr(script, [repo.sha], env);
+          expect(r.status).not.toBe(0);
+          expect(r.stderr).toContain(variable);
+          expect(falsos.llamadas().some((l) => l[0] === "colima" || l[0] === "df")).toBe(false);
+          expect(construyo(falsos)).toBe(false);
+        });
+      }
+
+      it("en Linux DOCKER_HOST no se revisa (el df es directo)", async () => {
+        const { repo, env, script } = preparar({ DOCKER_HOST: "unix:///run/docker.sock" }, { uname: "Linux", colima: false });
+        expect((await correr(script, [repo.sha], env)).status).toBe(0);
+      });
+    });
   });
 
   describe("limpieza de imágenes de 008 después de un build exitoso", () => {
-    const PROD = "9a72351c";
+    const PROD = "9a72351c" + "0".repeat(32);
+    const INV_REPOS = ["inv-008-app", "inv-008-migrador", "inv-008-vigia"] as const;
     const largo = (n: number | string) => String(n).repeat(40).slice(0, 40);
     const fecha = (dia: number) => `2026-11-${String(dia).padStart(2, "0")} 10:00:00 +0000 UTC`;
     const fila = (repo: string, tag: string, id: string, dia: number) => `${repo}|${tag}|${id}|${fecha(dia)}`;
@@ -220,7 +287,7 @@ describe("construir-imagen.sh", () => {
     function almacen() {
       const filas: string[] = [];
       for (const [repo, letra] of [["inv-008-app", "a"], ["inv-008-migrador", "b"], ["inv-008-vigia", "c"]] as const) {
-        for (let n = 6; n >= 1; n--) filas.push(fila(repo, n === 1 && repo === "inv-008-app" ? PROD + "0".repeat(32) : largo(n) , `${letra}${n}`.padEnd(12, "0"), n));
+        for (let n = 6; n >= 1; n--) filas.push(fila(repo, n === 1 && repo === "inv-008-app" ? PROD : largo(n), `${letra}${n}`.padEnd(12, "0"), n));
       }
       filas.push(fila("pi-app", largo("e"), "eee000000000", 1));
       filas.push(fila("inv-008-app-otro", largo("e"), "eee100000000", 1));
@@ -235,7 +302,7 @@ describe("construir-imagen.sh", () => {
       const { repo, falsos, env, script } = preparar({
         INV_TAG_PRODUCCION: PROD,
         FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n",
-        FALSO_CONTENEDORES: `inv-008-migrador:${largo(2)}\\npi-app:${largo("e")}\\n`,
+        FALSO_ANCESTROS: `inv-008-migrador:${largo(2)}\\npi-app:${largo("e")}\\n`,
       });
       const r = await correr(script, [repo.sha], env);
       expect(r.status, r.stderr).toBe(0);
@@ -278,6 +345,102 @@ describe("construir-imagen.sh", () => {
       expect(r.stderr).toMatch(/INV_TAG_PRODUCCION/);
     });
 
+    for (const [nombre, tag] of [
+      ["un tag de 8 hex", "9a72351c"],
+      ["un tag de 39 hex", "9a".repeat(19) + "9"],
+      ["un tag de 41 hex", "9a".repeat(20) + "9"],
+      ["un tag de 40 caracteres con mayúsculas", "9A".repeat(20)],
+    ] as const) {
+      it(`con ${nombre} en INV_TAG_PRODUCCION no limpia y avisa`, async () => {
+        const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: tag, FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n" });
+        const r = await correr(script, [repo.sha], env);
+        expect(r.status, r.stderr).toBe(0);
+        expect(borrados(falsos)).toEqual([]);
+        expect(r.stderr).toMatch(/INV_TAG_PRODUCCION/);
+      });
+    }
+
+    for (const faltante of INV_REPOS) {
+      it(`con 40 hex que no existe como ${faltante}:<tag> no limpia y avisa cuál falta`, async () => {
+        const { repo, falsos, env, script } = preparar({
+          INV_TAG_PRODUCCION: PROD,
+          FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n",
+          FALSO_IMAGEN_FALTA: `${faltante}:${PROD}`,
+        });
+        const r = await correr(script, [repo.sha], env);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
+        expect(borrados(falsos)).toEqual([]);
+        expect(r.stderr).toContain(`${faltante}:${PROD}`);
+      });
+    }
+
+    it("con 40 hex que existe en los tres repositorios limpia y conserva la de producción", async () => {
+      const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n" });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      const inspeccionadas = falsos.llamadas().filter((l) => l[1] === "image" && l[2] === "inspect").map((l) => l.at(-1));
+      for (const nombre of INV_REPOS) expect(inspeccionadas).toContain(`${nombre}:${PROD}`);
+      expect(borrados(falsos).length).toBeGreaterThan(0);
+      expect(borrados(falsos).map((a) => a[0])).not.toContain(`inv-008-app:${PROD}`);
+    });
+
+    it("la imagen recién construida se conserva aunque su CreatedAt sea más vieja que otras 3", async () => {
+      const filasNuevas = (sha: string) => INV_REPOS.map((nombre, i) => `${nombre}|${sha}|nuevo${i}00000000|2026-10-15 10:00:00 +0000 UTC`);
+      const { repo, falsos, env, script } = preparar({
+        INV_TAG_PRODUCCION: PROD,
+        FALSO_IMAGENES_LS: (sha: string) => [...almacen(), ...filasNuevas(sha)].join("\\n") + "\\n",
+      });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      const refs = borrados(falsos).map((a) => a[0]);
+      for (const nombre of INV_REPOS) expect(refs).not.toContain(`${nombre}:${repo.sha}`);
+      expect(refs).toHaveLength(8); // lo mismo que sin la nueva: las demás siguen su regla
+    });
+
+    it("ordena por instante real, no por el texto de CreatedAt: fechas con distintos offsets", async () => {
+      const f = (tag: string, id: string, cuando: string) => `inv-008-app|${tag}|${id}|${cuando}`;
+      const filas = [
+        f(largo("a"), "aaa000000000", "2026-11-10 23:00:00 -0500 -05"), // 11-11 04:00 UTC: la más nueva
+        f(largo("b"), "bbb000000000", "2026-11-11 03:00:00 +0000 UTC"), // 11-11 03:00 UTC
+        f(largo("c"), "ccc000000000", "2026-11-11 08:00:00 +0900 JST"), // 11-10 23:00 UTC (como texto parece la más nueva)
+        f(largo("d"), "ddd000000000", "2026-11-10 20:00:00 +0000 UTC"), // 11-10 20:00 UTC: la más vieja
+        f(largo("e"), "eee000000000", "2026-11-10 23:30:00 -0100 -01"), // 11-11 00:30 UTC
+      ];
+      const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: [filas[2], filas[3], filas[0], filas[4], filas[1]].join("\\n") + "\\n" });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(borrados(falsos).map((a) => a[0]).sort()).toEqual([`inv-008-app:${largo("c")}`, `inv-008-app:${largo("d")}`].sort());
+    });
+
+    it("un CreatedAt que no se puede leer detiene la limpieza entera (no adivina el orden)", async () => {
+      const filas = [...almacen(), "inv-008-app|" + largo("f") + "|fff000000000|ayer por la tarde"];
+      const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: filas.join("\\n") + "\\n" });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(borrados(falsos)).toEqual([]);
+      expect(r.stderr).toMatch(/NO se limpian/);
+    });
+
+    it("«en uso» se pregunta por candidata con docker ps -a -q --filter ancestor=<repo:tag>: un contenedor creado con inv-008-app (latest implícito) protege inv-008-app:latest", async () => {
+      const filas = [...almacen(), fila("inv-008-app", "latest", "lll000000000", 1), fila("inv-008-migrador", "latest", "mmm000000000", 1)];
+      const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: filas.join("\\n") + "\\n", FALSO_ANCESTROS: "inv-008-app:latest\\n" });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(falsos.llamadas()).toContainEqual(["docker", "ps", "-a", "-q", "--filter", "ancestor=inv-008-app:latest"]);
+      const refs = borrados(falsos).map((a) => a[0]);
+      expect(refs).not.toContain("inv-008-app:latest");
+      expect(refs).toContain("inv-008-migrador:latest"); // sin contenedor: la misma regla sí la borra
+    });
+
+    it("un tag que ya no es candidato (de las 3 últimas o de producción) no se pregunta ni se borra", async () => {
+      const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n" });
+      await correr(script, [repo.sha], env);
+      const preguntadas = falsos.llamadas().filter((l) => l[1] === "ps").map((l) => l.at(-1));
+      expect(preguntadas).not.toContain(`ancestor=inv-008-app:${PROD}`);
+      expect(preguntadas).not.toContain(`ancestor=inv-008-app:${largo(6)}`);
+    });
+
     it("con un INV_TAG_PRODUCCION que no es un sha hexadecimal tampoco limpia", async () => {
       const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: "latest", FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n" });
       const r = await correr(script, [repo.sha], env);
@@ -288,7 +451,7 @@ describe("construir-imagen.sh", () => {
     it("si no se puede saber qué contenedores usan imágenes (ps falla), no borra nada", async () => {
       const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: almacen().join("\\n") + "\\n" });
       // El ps del doble no falla: se reemplaza por uno que sí.
-      writeFileSync(path.join(falsos.bin, "docker"), `#!/usr/bin/env bash\n{ set +x; } 2>/dev/null\n${REGISTRO}\n[ "\${1:-}" != ps ] || exit 1\n[ "\${1:-} \${2:-}" != "image ls" ] || { printf '%b' "$FALSO_IMAGENES_LS"; exit 0; }\nexec "$FALSO_FIJOS/docker" "$@"\n`);
+      writeFileSync(path.join(falsos.bin, "docker"), `#!/usr/bin/env bash\n{ set +x; } 2>/dev/null\n${REGISTRO}\n[ "\${1:-}" != ps ] || exit 1\n[ "\${1:-}" != info ] || exit 1\n[ "\${1:-} \${2:-}" != "image ls" ] || { printf '%b' "$FALSO_IMAGENES_LS"; exit 0; }\nexec "$FALSO_FIJOS/docker" "$@"\n`);
       const r = await correr(script, [repo.sha], env);
       expect(r.status, r.stderr).toBe(0);
       expect(borrados(falsos)).toEqual([]);
