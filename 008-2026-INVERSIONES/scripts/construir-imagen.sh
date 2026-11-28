@@ -21,6 +21,10 @@
 #   (INV_TAG_PRODUCCION: el sha COMPLETO de 40 hex de estado/sha-actual del VPS, que el Mac no ve; si falta, no es de 40
 #   hex o no existe en los tres repositorios, no limpia) y las que use algún contenedor, aunque esté detenido. Sin -f; un
 #   fallo se registra y se sigue. No toca otras imágenes, ni la caché de build ni los volúmenes.
+# - Después de limpiar, en el Mac con Colima corre `colima ssh -- sudo timeout 300 fstrim -v <raíz>`: borrar imágenes no devuelve
+#   espacio al disco del Mac hasta que la VM lo descarta. Colima = el mismo criterio que ya usa el script: uname Darwin y
+#   `colima` en el PATH. Fuera de ahí (VPS con Docker nativo) no lo corre y lo dice. Si fstrim falla solo avisa: la imagen ya
+#   está construida y el build no se tumba.
 # - umask 022 FIJA al inicio (antes de mktemp, git archive o el .tar de --guardar). Causa: el script heredaba la umask de
 #   quien lo llama; con `umask 077` (shell endurecido) tar extrajo el contexto con archivos en 600, la imagen quedó con
 #   prisma/schema.prisma ilegible para su usuario (uid 10008, no root) y el migrador falló con «EACCES: permission denied,
@@ -40,6 +44,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/produccion-comun.sh"
 # INV_ESPACIO_MIN_GB solo puede subirlo, nunca bajarlo.
 INV_MINIMO_GB_LIBRES=10
 INV_VERSIONES_A_CONSERVAR=3
+# Tope (s) del fstrim, medido dentro de la VM: si `colima ssh` se cuelga, el build no se queda sin imprimir el ID.
+INV_FSTRIM_TOPE_SEGUNDOS=300
 INV_REPOS_008=(inv-008-app inv-008-migrador inv-008-vigia)
 
 # Directorio de datos de Docker (DockerRootDir). Respaldo: /var/lib/docker si docker info falla o responde vacío. Se exige
@@ -157,6 +163,24 @@ limpiar_imagenes_008() {
   done
 }
 
+# Devuelve al Mac el espacio que Docker liberó dentro de la VM de Colima. Solo en Colima (Darwin con colima, igual que
+# kb_libres_docker). Nunca falla: el build ya terminó y un fstrim fallido solo se avisa.
+descartar_espacio_vm() {
+  local salida raiz
+  if [ "$(uname -s)" != Darwin ] || ! command -v colima >/dev/null 2>&1; then
+    informar "fstrim omitido: no es Colima (Docker nativo, el espacio vuelve solo)"
+    return 0
+  fi
+  # La misma raíz que midió kb_libres_docker (raiz_docker ya exige una ruta absoluta de caracteres simples).
+  raiz="$(raiz_docker)" || raiz=/var/lib/docker
+  if salida="$(colima ssh -- sudo timeout "$INV_FSTRIM_TOPE_SEGUNDOS" fstrim -v "$raiz" </dev/null 2>&1)"; then
+    informar "fstrim de la VM de Colima: ${salida:-sin salida}"
+  else
+    informar "⚠️  no se pudo correr fstrim en la VM de Colima (tope ${INV_FSTRIM_TOPE_SEGUNDOS} s; ${salida:-sin salida}): el espacio liberado no vuelve al Mac hasta correrlo a mano (colima ssh -- sudo fstrim -v $raiz). La imagen ya está construida; se sigue"
+  fi
+  return 0
+}
+
 # Ningún archivo del contexto sin lectura para «otros», ni carpeta sin lectura y paso: la imagen corre con un usuario que no es
 # root (uid 10008). Se detiene con la primera ruta ilegible (relativa al contexto).
 verificar_permisos_contexto() {
@@ -228,6 +252,7 @@ main() {
     informar "tar: $tar · sha256 $(cut -d' ' -f1 <"$tar.sha256") (verifíquelo en el VPS antes de docker load)"
   fi
   limpiar_imagenes_008 "$sha"
+  descartar_espacio_vm
   printf '%s\n' "$id_app"
 }
 
