@@ -1,7 +1,8 @@
 // construir-imagen.sh <sha>: en el Mac, desde `git archive` (nunca la carpeta de trabajo), con
 // npm audit de producción, buildx linux/amd64 sin attestations, las dos imágenes con la etiqueta revision,
 // y opcionalmente el .tar con su sha256 para verificarlo en el VPS antes de `docker load`.
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { carpetaTemporal, correr, crearFalsos, crearRepo, entorno, rutaEnPath } from "./falsos";
@@ -69,6 +70,31 @@ function preparar(extra: Extra = {}, opciones: { uname: "Darwin" | "Linux"; coli
   const env = entorno(falsos, { DOCKER_HOST: "", DOCKER_CONTEXT: "", FALSO_SHA: repo.sha, FALSO_ID: `sha256:${"a".repeat(64)}`, FALSO_CONTEXTO: contexto, FALSO_FIJOS: falsos.fijos, TMPDIR: tmp, ...resueltos });
   return { repo, tmp, falsos, contexto, env, script: path.join(repo.dir008, "scripts/construir-imagen.sh") };
 }
+
+describe("candado: las pruebas nunca llegan a un colima ni a un docker reales", () => {
+  for (const opciones of [
+    { uname: "Darwin", colima: true },
+    { uname: "Darwin", colima: false },
+    { uname: "Linux", colima: true },
+    { uname: "Linux", colima: false },
+  ] as const) {
+    it(`con ${opciones.uname} y colima ${opciones.colima}, colima y docker salen de los dobles`, () => {
+      const { falsos, env } = preparar({}, opciones);
+      for (const nombre of ["colima", "docker"]) {
+        const ruta = rutaEnPath(env, nombre);
+        expect(ruta, nombre).not.toBe("");
+        expect([falsos.bin, falsos.fijos].some((d) => path.dirname(ruta) === d), `${nombre} resuelve a ${ruta}`).toBe(true);
+      }
+    });
+  }
+
+  it("el doble de colima ausente sale con 127 y deja registrada la llamada", () => {
+    const { falsos, env } = preparar({}, { uname: "Linux", colima: false });
+    const r = spawnSync(path.join(falsos.bin, "colima"), ["ssh", "--", "true"], { env: env as NodeJS.ProcessEnv });
+    expect(r.status).toBe(127);
+    expect(falsos.llamadas()).toContainEqual(["colima", "ssh", "--", "true"]);
+  });
+});
 
 describe("construir-imagen.sh", () => {
   it("construye runner y migrador para linux/amd64 desde git archive del sha y por stdout imprime solo el ID", async () => {
@@ -499,11 +525,11 @@ describe("construir-imagen.sh", () => {
     const base = (extra: Extra = {}) => ({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: filas().join("\\n") + "\\n", ...extra });
     const fstrims = (falsos: ReturnType<typeof preparar>["falsos"]) => falsos.llamadas().filter((l) => l[0] === "colima" && l.includes("fstrim"));
 
-    it("en Colima corre exactamente `colima ssh -- sudo fstrim -v /var/lib/docker`, una sola vez", async () => {
+    it("en Colima corre exactamente `colima ssh -- sudo timeout 300 fstrim -v /var/lib/docker`, una sola vez", async () => {
       const { repo, falsos, env, script } = preparar(base());
       const r = await correr(script, [repo.sha], env);
       expect(r.status, r.stderr).toBe(0);
-      expect(fstrims(falsos)).toEqual([["colima", "ssh", "--", "sudo", "fstrim", "-v", "/var/lib/docker"]]);
+      expect(fstrims(falsos)).toEqual([["colima", "ssh", "--", "sudo", "timeout", "300", "fstrim", "-v", "/var/lib/docker"]]);
       expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
     });
 
@@ -511,7 +537,7 @@ describe("construir-imagen.sh", () => {
       const { repo, falsos, env, script } = preparar(base());
       await correr(script, [repo.sha], env);
       const ll = falsos.llamadas().map((l) => l.join(" "));
-      const ultimoRm = ll.map((l, i) => (l.startsWith("docker\timage\trm") || l.startsWith("docker image rm") ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+      const ultimoRm = ll.map((l, i) => (l.startsWith("docker image rm") ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
       const idxTrim = ll.findIndex((l) => l.includes("fstrim"));
       expect(ultimoRm).toBeGreaterThan(-1);
       expect(idxTrim).toBeGreaterThan(ultimoRm);
@@ -533,6 +559,42 @@ describe("construir-imagen.sh", () => {
       expect(r.stderr).toMatch(/fstrim/);
       expect(r.stderr).toMatch(/no se pudo|falló/);
       expect(fstrims(falsos)).toHaveLength(1);
+    });
+
+    it("si el tope de tiempo vence (timeout sale con 124) avisa, sale con 0 e imprime el ID", async () => {
+      const { repo, falsos, env, script } = preparar(base({ FALSO_FSTRIM_RC: "124" }));
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
+      expect(r.stderr).toMatch(/no se pudo correr fstrim/);
+      expect(r.stderr).toMatch(/300 s/);
+      expect(fstrims(falsos)).toHaveLength(1);
+    });
+
+    it("usa la misma raíz de Docker que mide el espacio, no una ruta fija", async () => {
+      const { repo, falsos, env, script } = preparar(base({ FALSO_DOCKER_ROOT: "/mnt/datos/docker" }));
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(fstrims(falsos)).toEqual([["colima", "ssh", "--", "sudo", "timeout", "300", "fstrim", "-v", "/mnt/datos/docker"]]);
+    });
+
+    it("si docker info no da raíz, usa /var/lib/docker", async () => {
+      const { repo, falsos, env, script } = preparar(base({ FALSO_INFO_RC: "1" }));
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(fstrims(falsos).map((l) => l.at(-1))).toEqual(["/var/lib/docker"]);
+    });
+
+    it("Darwin sin colima en el PATH: se detiene al medir el espacio, sin construir ni correr fstrim", async () => {
+      const { repo, falsos, env, script } = preparar(base());
+      rmSync(path.join(falsos.bin, "colima"), { force: true });
+      // PATH sin el colima real del Mac: solo los dobles y los binarios del sistema (git, tar, awk).
+      const sinColima = { ...env, PATH: `${falsos.bin}:${falsos.fijos}:/usr/bin:/bin` };
+      expect(rutaEnPath(sinColima, "colima")).toBe("");
+      const r = await correr(script, [repo.sha], sinColima);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/no se pudo medir el espacio libre/);
+      expect(falsos.llamadas().some((l) => l[1] === "buildx" || l.includes("fstrim"))).toBe(false);
     });
 
     it("también corre cuando la limpieza se salta (sin INV_TAG_PRODUCCION)", async () => {
