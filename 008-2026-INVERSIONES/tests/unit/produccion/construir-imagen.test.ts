@@ -4,7 +4,7 @@
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { carpetaTemporal, correr, crearFalsos, crearRepo, entorno } from "./falsos";
+import { carpetaTemporal, correr, crearFalsos, crearRepo, entorno, rutaEnPath } from "./falsos";
 
 // Cada prueba corre scripts de bash con varios procesos: con la suite en paralelo puede pasar de 5 s.
 vi.setConfig({ testTimeout: 60_000 });
@@ -12,6 +12,8 @@ vi.setConfig({ testTimeout: 60_000 });
 const COPIAR = ["scripts/construir-imagen.sh", "scripts/produccion-comun.sh", "Dockerfile", ".dockerignore", "package.json", "package-lock.json"];
 
 const GB_EN_KB = 1024 * 1024;
+// Anota «modo ruta» de cada archivo del contexto (último argumento de buildx) en FALSO_MODOS; stat GNU y, si no, BSD.
+const MODOS = `find "\${!#}" -type f | while IFS= read -r f; do printf '%s %s\\n' "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" "$f"; done >>"$FALSO_MODOS"`;
 const REGISTRO = 'printf \'%s\\n\' "$(basename "$0")$(for a in "$@"; do printf \'\\t%s\' "$a"; done)" >>"$FALSO_REGISTRO"';
 
 /**
@@ -37,6 +39,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/falso 9
   "image rm") ${REGISTRO}; [ "\${FALSO_RM_FALLA:-}" != "\${3:-}" ] || exit 1; exit 0 ;;
 esac
 case "\${1:-}" in
+  buildx) [ -z "\${FALSO_MODOS:-}" ] || ${MODOS} ;;
   info) ${REGISTRO}; [ "\${FALSO_INFO_RC:-0}" = 0 ] || exit "$FALSO_INFO_RC"; printf '%s\\n' "\${FALSO_DOCKER_ROOT-}"; exit 0 ;;
   ps)
     ${REGISTRO}
@@ -483,4 +486,54 @@ describe("construir-imagen.sh", () => {
       for (const [ref] of borrados(falsos)) expect(ref).toMatch(/:[0-9a-f]{40}$/);
     });
   });
+
+  describe("permisos del contexto de la imagen (el shell del Mac puede tener umask 077)", () => {
+    // El script corre bajo `umask 077` (como un shell endurecido), con los dobles de git, docker y colima.
+    function conUmask077(extra: Extra = {}) {
+      const p = preparar({ ...extra });
+      const modos = path.join(p.tmp, "modos.txt");
+      const envolvente = path.join(p.tmp, "con-umask-077.sh");
+      writeFileSync(envolvente, `umask 077\nexec bash "${p.script}" "$@"\n`);
+      return { ...p, modos, envolvente, env: { ...p.env, FALSO_MODOS: modos } };
+    }
+
+    it("con umask 077 el contexto que ve docker build queda legible por otros (644), no en 600", async () => {
+      const { repo, modos, envolvente, env } = conUmask077();
+      const r = await correr(envolvente, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      const filas = readFileSync(modos, "utf8").trim().split("\n").map((l) => l.split(" "));
+      expect(filas.length).toBeGreaterThan(3);
+      for (const [modo, ruta] of filas) expect(modo, ruta).toMatch(/^[0-7][0-7][4567]$/);
+      expect(filas.find(([, ruta]) => ruta.endsWith("/comprometido.txt"))![0]).toBe("644");
+    });
+
+    // Un `tar` doble extrae de verdad y después deja un elemento del contexto sin lectura para otros.
+    function conTarRestrictivo(objetivo: string, modo: string) {
+      const p = conUmask077();
+      const tarReal = rutaEnPath({ ...p.env, PATH: process.env.PATH ?? "" }, "tar");
+      const doble = path.join(p.falsos.bin, "tar");
+      writeFileSync(
+        doble,
+        `#!/usr/bin/env bash\n"${tarReal}" "$@" || exit $?\nwhile [ $# -gt 0 ]; do [ "$1" = -C ] && d="$2"; shift; done\nchmod ${modo} "$d/008-2026-INVERSIONES/${objetivo}"\n`,
+      );
+      chmodSync(doble, 0o755);
+      return p;
+    }
+
+    for (const [nombre, objetivo, modo] of [
+      ["un archivo en 600", "package.json", "600"],
+      ["una carpeta en 700", "scripts", "700"],
+    ]) {
+      it(`si tras extraer queda ${nombre}, se detiene con un mensaje claro antes de construir`, async () => {
+        const { repo, falsos, envolvente, env } = conTarRestrictivo(objetivo, modo);
+        const r = await correr(envolvente, [repo.sha], env);
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toContain(objetivo);
+        expect(r.stderr).toMatch(/legible|lectura/);
+        expect(falsos.llamadas().some((l) => l[1] === "buildx")).toBe(false);
+        expect(falsos.llamadas().some((l) => l[0] === "npm")).toBe(false);
+      });
+    }
+  });
+
 });
