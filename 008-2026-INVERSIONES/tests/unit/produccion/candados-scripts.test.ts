@@ -39,7 +39,7 @@ type Hallazgo = { regla: string; linea: number; texto: string };
 // mem = memswap), sobre "$cid" y nada más (ni otra opción, ni otro valor, ni otro contenedor).
 const DOCKER_UPDATE_LIMITES = /update\s+--memory\s+"\$mem"\s+--memory-swap\s+"\$mem"\s+"\$cid"(?:\s+>\s*\/dev\/null)?$/;
 const DOCKER_PERMITIDOS = new RegExp(
-  `^docker\\s+(?:(?:image\\s+(?:inspect|ls|rm)|inspect|port|stats|load|save|buildx\\s+build)\\b|exec\\s+"\\$cid"(?=\\s)|${DOCKER_UPDATE_LIMITES.source})`,
+  `^docker\\s+(?:(?:image\\s+(?:inspect|ls|rm)|ps\\s+-a\\b|inspect|port|stats|load|save|buildx\\s+build)\\b|exec\\s+"\\$cid"(?=\\s)|${DOCKER_UPDATE_LIMITES.source})`,
 );
 const NOMBRES_AJENOS = /(^|[^a-z0-9])(pi-|bi-|gesmovil|hermes)/i;
 
