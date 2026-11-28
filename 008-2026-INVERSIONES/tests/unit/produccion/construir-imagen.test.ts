@@ -30,7 +30,9 @@ function instalarDobles(bin: string, opciones: { uname: "Darwin" | "Linux"; coli
   const salidaDf = `[ "\${FALSO_DF_RC:-0}" = 0 ] || exit "$FALSO_DF_RC"
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/falso 900000000 1 %s 1%% /var/lib/docker\\n' "\${FALSO_DF_KB:-52428800}"`;
   escribir("uname", `printf '%s\\n' ${opciones.uname}`);
-  if (opciones.colima) escribir("colima", `${REGISTRO}\n${salidaDf}`);
+  // colima ssh -- sudo fstrim ...: se registra y responde FALSO_FSTRIM_SALIDA con el código FALSO_FSTRIM_RC (nunca toca la VM real).
+  const salidaFstrim = `printf '%s\\n' "\${FALSO_FSTRIM_SALIDA:-}"; exit "\${FALSO_FSTRIM_RC:-0}"`;
+  if (opciones.colima) escribir("colima", `${REGISTRO}\ncase " $* " in *" fstrim "*) ${salidaFstrim} ;; esac\n${salidaDf}`);
   escribir("df", `${REGISTRO}\n${salidaDf}`);
   escribir(
     "docker",
@@ -484,6 +486,76 @@ describe("construir-imagen.sh", () => {
       const { repo, falsos, env, script } = preparar({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: filas.join("\\n") + "\\n" });
       await correr(script, [repo.sha], env);
       for (const [ref] of borrados(falsos)) expect(ref).toMatch(/:[0-9a-f]{40}$/);
+    });
+  });
+
+  describe("fstrim de la VM de Colima después de limpiar las imágenes viejas", () => {
+    const PROD = "9a72351c" + "0".repeat(32);
+    const largo = (n: number) => String(n).repeat(40).slice(0, 40);
+    const filas = () =>
+      ["inv-008-app", "inv-008-migrador", "inv-008-vigia"].flatMap((repo) =>
+        [6, 5, 4, 3, 2].map((n) => `${repo}|${largo(n)}|id${n}`.padEnd(30, "0") + `|2026-11-0${n} 10:00:00 +0000 UTC`),
+      ).concat(["inv-008-app", "inv-008-migrador", "inv-008-vigia"].map((repo) => `${repo}|${PROD}|idprod000000|2026-11-01 10:00:00 +0000 UTC`));
+    const base = (extra: Extra = {}) => ({ INV_TAG_PRODUCCION: PROD, FALSO_IMAGENES_LS: filas().join("\\n") + "\\n", ...extra });
+    const fstrims = (falsos: ReturnType<typeof preparar>["falsos"]) => falsos.llamadas().filter((l) => l[0] === "colima" && l.includes("fstrim"));
+
+    it("en Colima corre exactamente `colima ssh -- sudo fstrim -v /var/lib/docker`, una sola vez", async () => {
+      const { repo, falsos, env, script } = preparar(base());
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(fstrims(falsos)).toEqual([["colima", "ssh", "--", "sudo", "fstrim", "-v", "/var/lib/docker"]]);
+      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
+    });
+
+    it("corre después de borrar las imágenes viejas, y en ese orden", async () => {
+      const { repo, falsos, env, script } = preparar(base());
+      await correr(script, [repo.sha], env);
+      const ll = falsos.llamadas().map((l) => l.join(" "));
+      const ultimoRm = ll.map((l, i) => (l.startsWith("docker\timage\trm") || l.startsWith("docker image rm") ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+      const idxTrim = ll.findIndex((l) => l.includes("fstrim"));
+      expect(ultimoRm).toBeGreaterThan(-1);
+      expect(idxTrim).toBeGreaterThan(ultimoRm);
+    });
+
+    it("imprime lo que fstrim liberó", async () => {
+      const salida = "/var/lib/docker: 21.3 GiB (22875447296 bytes) trimmed on /dev/vda1";
+      const { repo, env, script } = preparar(base({ FALSO_FSTRIM_SALIDA: salida }));
+      const r = await correr(script, [repo.sha], env);
+      expect(r.stderr).toContain(salida);
+      expect(r.stdout).not.toContain("trimmed");
+    });
+
+    it("si fstrim falla, avisa con claridad, sale con 0 e imprime el ID de la imagen", async () => {
+      const { repo, falsos, env, script } = preparar(base({ FALSO_FSTRIM_RC: "1", FALSO_FSTRIM_SALIDA: "sudo: fallo falso" }));
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe(`sha256:${"a".repeat(64)}\n`);
+      expect(r.stderr).toMatch(/fstrim/);
+      expect(r.stderr).toMatch(/no se pudo|falló/);
+      expect(fstrims(falsos)).toHaveLength(1);
+    });
+
+    it("también corre cuando la limpieza se salta (sin INV_TAG_PRODUCCION)", async () => {
+      const { repo, falsos, env, script } = preparar({ FALSO_IMAGENES_LS: filas().join("\\n") + "\\n" });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(fstrims(falsos)).toHaveLength(1);
+    });
+
+    it("fuera de Colima (Linux, VPS con Docker nativo) no lo corre y lo dice en una línea", async () => {
+      const { repo, falsos, env, script } = preparar(base(), { uname: "Linux", colima: true });
+      const r = await correr(script, [repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(fstrims(falsos)).toEqual([]);
+      expect(falsos.llamadas().some((l) => l.includes("fstrim"))).toBe(false);
+      expect(r.stderr.split("\n").filter((l) => /fstrim/.test(l))).toHaveLength(1);
+      expect(r.stderr).toMatch(/fstrim.*(no es Colima|omite|no se corre)/);
+    });
+
+    it("si el build falla no corre fstrim", async () => {
+      const { repo, falsos, env, script } = preparar(base({ FALSO_BUILD_RC: "1" }));
+      expect((await correr(script, [repo.sha], env)).status).not.toBe(0);
+      expect(fstrims(falsos)).toEqual([]);
     });
   });
 
