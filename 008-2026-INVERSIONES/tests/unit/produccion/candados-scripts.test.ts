@@ -38,8 +38,11 @@ type Hallazgo = { regla: string; linea: number; texto: string };
 // se revisó: `docker update` con esta forma exacta, la misma variable en --memory y en --memory-swap (solo puede dejar
 // mem = memswap), sobre "$cid" y nada más (ni otra opción, ni otro valor, ni otro contenedor).
 const DOCKER_UPDATE_LIMITES = /update\s+--memory\s+"\$mem"\s+--memory-swap\s+"\$mem"\s+"\$cid"(?:\s+>\s*\/dev\/null)?$/;
+// docker image rm: UN solo argumento entre comillas dobles que sea una variable («"$ref"» o «"$r:$tag"»), sin -f ni --force,
+// sin $( ni xargs; a lo sumo con su salida redirigida a /dev/null o a stderr.
+const DOCKER_IMAGE_RM = /image\s+rm\s+"\$[A-Za-z_][A-Za-z0-9_]*(?::\$[A-Za-z_][A-Za-z0-9_]*)?"(?:\s*>\s*(?:\/dev\/null|&2)?)?\s*$/; // el revisor corta el comando en el «&» de «>&2»
 const DOCKER_PERMITIDOS = new RegExp(
-  `^docker\\s+(?:(?:image\\s+(?:inspect|ls|rm)|ps\\s+-a\\b|inspect|port|stats|load|save|buildx\\s+build)\\b|exec\\s+"\\$cid"(?=\\s)|${DOCKER_UPDATE_LIMITES.source})`,
+  `^docker\\s+(?:(?:image\\s+(?:inspect|ls)|ps\\s+-a\\b|inspect|info|port|stats|load|save|buildx\\s+build)\\b|exec\\s+"\\$cid"(?=\\s)|${DOCKER_UPDATE_LIMITES.source}|${DOCKER_IMAGE_RM.source})`,
 );
 const NOMBRES_AJENOS = /(^|[^a-z0-9])(pi-|bi-|gesmovil|hermes)/i;
 
@@ -51,6 +54,9 @@ function revisar(archivo: string, contenido: string): Hallazgo[] {
     const agregar = (regla: string) => hallazgos.push({ regla, linea: i + 1, texto });
 
     if (/\bdocker\s+(system|image|volume|network|container|builder)\s+prune\b/.test(texto)) agregar("docker-global");
+    // docker image rm con fuerza, con una sustitución de comando, o por xargs (borrado masivo o a ciegas).
+    if (/\bdocker\s+image\s+rm\b[^\n]*(\s-f\b|\s--force\b|\$\()/.test(texto)) agregar("docker-global");
+    if (/\bxargs\b[^\n]*\bdocker\b/.test(texto)) agregar("docker-global");
     if (/\bdocker\s+(stop|rm|kill|restart|pause|update|start)\b[^\n]*\$\(\s*docker\s+ps/.test(texto)) agregar("docker-global");
     if (/\bdocker\s+compose\b|\bdocker-compose(\s|$)/.test(texto) && archivo !== "scripts/produccion-comun.sh") agregar("compose-fuera-de-COMPOSE");
 

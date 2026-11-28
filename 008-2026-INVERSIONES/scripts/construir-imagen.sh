@@ -12,12 +12,14 @@
 # - Verifica la etiqueta org.opencontainers.image.revision == sha en las tres.
 # - Con --guardar: `docker save` de las tres en <carpeta>/inv-008-<sha>.tar y su .sha256, para verificar
 #   la integridad en el VPS antes de `docker load` (desplegar-prod.sh --cargar).
-# - Antes de construir mide el espacio libre del almacén de Docker (el disco de la VM de Colima en el Mac; df directo
-#   en Linux). Con menos de INV_MINIMO_GB_LIBRES (10) o si no se puede medir, se detiene: no borra nada por su cuenta.
+# - Antes de construir mide el espacio libre del almacén de Docker (DockerRootDir de `docker info`, con respaldo a
+#   /var/lib/docker; `colima ssh -- df -Pk` en el Mac, df -Pk directo en Linux). En el Mac, con DOCKER_HOST o
+#   DOCKER_CONTEXT definidas se detiene. Con menos de INV_MINIMO_GB_LIBRES (10) o si no se puede medir, se detiene: no borra nada por su cuenta.
 #   INV_ESPACIO_MIN_GB solo puede SUBIR el umbral.
 # - Después de un build exitoso deja de cada inv-008-app, inv-008-migrador e inv-008-vigia solo las 3 últimas
-#   versiones (por fecha de creación), más la de producción (INV_TAG_PRODUCCION: el sha de estado/sha-actual del
-#   VPS, que el Mac no ve; sin él no limpia) y las que use algún contenedor, aunque esté detenido. Sin -f; un
+#   versiones (por instante de creación, con su offset), más la recién construida, la de producción
+#   (INV_TAG_PRODUCCION: el sha COMPLETO de 40 hex de estado/sha-actual del VPS, que el Mac no ve; si falta, no es de 40
+#   hex o no existe en los tres repositorios, no limpia) y las que use algún contenedor, aunque esté detenido. Sin -f; un
 #   fallo se registra y se sigue. No toca otras imágenes, ni la caché de build ni los volúmenes.
 # Por stdout imprime SOLO el ID de la imagen de la app; todo lo demás va a stderr.
 # INV_PLATAFORMA=linux/arm64 sirve solo para pruebas rápidas en el Mac (el despliegue exige amd64).
@@ -32,16 +34,26 @@ INV_MINIMO_GB_LIBRES=10
 INV_VERSIONES_A_CONSERVAR=3
 INV_REPOS_008=(inv-008-app inv-008-migrador inv-008-vigia)
 
-# Imprime los KB libres del almacén de Docker. Mac (Darwin): Docker corre dentro de la VM de Colima, así que se mide
-# allí con `colima ssh -- df -P /var/lib/docker` (el disco del Mac no es el que se llena). Linux (VPS): df directo.
+# Directorio de datos de Docker (DockerRootDir). Respaldo: /var/lib/docker si docker info falla o responde vacío. Se exige
+# una ruta absoluta de caracteres simples: nada raro llega a df ni a colima.
+raiz_docker() {
+  local raiz
+  raiz="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)" || raiz=""
+  [ -n "$raiz" ] || raiz=/var/lib/docker
+  [[ "$raiz" =~ ^/[A-Za-z0-9._/-]+$ ]] || return 1
+  printf '%s\n' "$raiz"
+}
+
+# Imprime los KB libres de la ruta $1 (el almacén de Docker). Mac (Darwin): Docker corre dentro de la VM de Colima, así que
+# se mide allí con `colima ssh -- df -Pk <ruta>` (el disco del Mac no es el que se llena). Linux (VPS): df directo.
 # Cualquier otro sistema, sin colima en el Mac o una salida que no es un número: falla (no se construye a ciegas).
 kb_libres_docker() {
-  local salida kb
+  local ruta="$1" salida kb
   case "$(uname -s)" in
     Darwin)
       command -v colima >/dev/null 2>&1 || return 1
-      salida="$(colima ssh -- df -P /var/lib/docker </dev/null)" || return 1 ;;
-    Linux) salida="$(df -P /var/lib/docker)" || return 1 ;;
+      salida="$(colima ssh -- df -Pk "$ruta" </dev/null)" || return 1 ;;
+    Linux) salida="$(df -Pk "$ruta")" || return 1 ;;
     *) return 1 ;;
   esac
   kb="$(printf '%s\n' "$salida" | awk 'NR==2 {print $4}')"
@@ -50,56 +62,90 @@ kb_libres_docker() {
 }
 
 verificar_espacio_docker() {
-  local minimo="$INV_MINIMO_GB_LIBRES" kb gb
+  local minimo="$INV_MINIMO_GB_LIBRES" raiz kb gb
   if [ -n "${INV_ESPACIO_MIN_GB:-}" ]; then
     [[ "$INV_ESPACIO_MIN_GB" =~ ^[0-9]+$ ]] || morir "INV_ESPACIO_MIN_GB debe ser un entero de GB, no «$INV_ESPACIO_MIN_GB»"
     [ "$INV_ESPACIO_MIN_GB" -le "$minimo" ] || minimo="$INV_ESPACIO_MIN_GB"
   fi
-  kb="$(kb_libres_docker)" || morir "no se pudo medir el espacio libre del almacén de Docker: no se construye a ciegas"
+  # En el Mac se mide el disco de la VM de Colima: si Docker apunta a otro daemon se mediría un disco y se construiría en otro.
+  if [ "$(uname -s)" = Darwin ]; then
+    [ -z "${DOCKER_HOST:-}" ] || morir "DOCKER_HOST está definida: Docker apunta a otro daemon y se mediría un disco distinto del que construye. Desdefínala (unset DOCKER_HOST) y repita"
+    [ -z "${DOCKER_CONTEXT:-}" ] || morir "DOCKER_CONTEXT está definida: Docker apunta a otro daemon y se mediría un disco distinto del que construye. Desdefínala (unset DOCKER_CONTEXT) y repita"
+  fi
+  raiz="$(raiz_docker)" || morir "el directorio de datos de Docker no es una ruta absoluta de caracteres simples: no se mide ni se construye"
+  kb="$(kb_libres_docker "$raiz")" || morir "no se pudo medir el espacio libre del almacén de Docker ($raiz): no se construye a ciegas"
   gb=$((kb / 1024 / 1024))
   [ "$gb" -ge "$minimo" ] ||
     morir "solo hay $gb GB libres en el almacén de Docker (mínimo $minimo GB): limpie imágenes viejas, caché de build o volúmenes que ya no use, y repita. Este script no borra nada antes de construir"
   informar "espacio libre en el almacén de Docker: $gb GB (mínimo $minimo GB)"
 }
 
-# Verdadero si una línea de `ps -a` ($2) o una imagen ($1 repo:etiqueta, $3 id corto) coinciden: un contenedor la usa.
-imagen_en_uso() {
-  local ref="$1" id="$2" usadas="$3" linea
-  while IFS= read -r linea; do
-    case "$linea" in
-      "$ref" | "$id"* | "sha256:$id"*) return 0 ;;
-    esac
-  done <<<"$usadas"
-  return 1
+# Filas «época|repositorio|etiqueta|id» de los repositorios de 008, de la más nueva a la más vieja. CreatedAt
+# («2026-11-10 23:00:00 -0500 -05») se pasa a segundos desde 1970 en UTC, con su offset: ni el orden del texto ni el del
+# listado de Docker importan. Una fila de 008 con fecha ilegible imprime ERROR y la limpieza se salta.
+filas_008_por_fecha() {
+  printf '%s\n' "$1" | awk -F'|' -v repos="${INV_REPOS_008[*]}" '
+    function epoca(f,   p, d, h, y, m, dd, era, yoe, doy, doe, dias, sg, off) {
+      if (split(f, p, " ") < 3) return "";
+      if (p[1] !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ || p[2] !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ || p[3] !~ /^[+-][0-9][0-9][0-9][0-9]$/) return "";
+      split(p[1], d, "-"); split(substr(p[2], 1, 8), h, ":");
+      y = d[1] + 0; m = d[2] + 0; dd = d[3] + 0;
+      if (m < 1 || m > 12 || dd < 1 || dd > 31) return "";
+      if (m <= 2) y -= 1;
+      era = int(y / 400); yoe = y - era * 400;
+      doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + dd - 1;
+      doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy;
+      dias = era * 146097 + doe - 719468;
+      sg = (substr(p[3], 1, 1) == "-") ? -1 : 1;
+      off = sg * (substr(p[3], 2, 2) * 3600 + substr(p[3], 4, 2) * 60);
+      return dias * 86400 + h[1] * 3600 + h[2] * 60 + h[3] - off;
+    }
+    BEGIN { n = split(repos, r, " "); for (i = 1; i <= n; i++) es[r[i]] = 1 }
+    ($1 in es) { e = epoca($4); if (e == "") { print "ERROR"; next } printf "%d|%s|%s|%s\n", e, $1, $2, $3 }
+  ' | sort -t'|' -k1,1nr
 }
 
-# Deja de cada repositorio exacto de 008 solo las INV_VERSIONES_A_CONSERVAR últimas (por fecha de creación), más la
-# de producción y las que usa un contenedor. Nunca falla: cualquier problema se registra y la limpieza se salta.
+# Deja de cada repositorio exacto de 008 solo las INV_VERSIONES_A_CONSERVAR últimas (por instante de creación), más la
+# recién construida ($1), la de producción y las que usa un contenedor (docker ps -a --filter ancestor, también detenidos).
+# Nunca falla: cualquier problema se registra y la limpieza se salta.
 limpiar_imagenes_008() {
-  local produccion="${INV_TAG_PRODUCCION:-}" listado usadas repo r tag id n
-  if ! [[ "$produccion" =~ ^[0-9a-f]{8,40}$ ]]; then
-    informar "⚠️  sin INV_TAG_PRODUCCION válido (sha de producción, 8 a 40 hex): NO se limpian imágenes viejas"
+  local nueva="$1" produccion="${INV_TAG_PRODUCCION:-}" listado ordenadas repo r tag n epoca id usadas
+  if ! [[ "$produccion" =~ ^[0-9a-f]{40}$ ]]; then
+    informar "⚠️  sin INV_TAG_PRODUCCION válido (sha de producción, 40 hex exactos): NO se limpian imágenes viejas"
     return 0
   fi
+  for repo in "${INV_REPOS_008[@]}"; do
+    if ! docker image inspect -f '{{.Id}}' "$repo:$produccion" >/dev/null 2>&1; then
+      informar "⚠️  la imagen de producción $repo:$produccion no existe en este Docker: NO se limpian imágenes viejas"
+      return 0
+    fi
+  done
   listado="$(docker image ls --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}')" ||
     { informar "⚠️  no se pudo listar las imágenes: NO se limpian"; return 0; }
-  usadas="$(docker ps -a --no-trunc --format '{{.Image}}')" ||
-    { informar "⚠️  no se pudo saber qué imágenes usan los contenedores: NO se limpian"; return 0; }
+  ordenadas="$(filas_008_por_fecha "$listado")" || { informar "⚠️  no se pudo ordenar las imágenes por fecha: NO se limpian"; return 0; }
+  case "$ordenadas" in
+    *ERROR*) informar "⚠️  una imagen de 008 trae una fecha de creación ilegible: NO se limpian"; return 0 ;;
+  esac
   for repo in "${INV_REPOS_008[@]}"; do
     n=0
-    while IFS='|' read -r r tag id _; do
+    while IFS='|' read -r epoca r tag id; do
       [ "$r" = "$repo" ] || continue
       { [ -n "$tag" ] && [ "$tag" != "<none>" ]; } || continue
       n=$((n + 1))
       [ "$n" -gt "$INV_VERSIONES_A_CONSERVAR" ] || continue
-      case "$tag" in "$produccion"*) continue ;; esac
-      if imagen_en_uso "$r:$tag" "$id" "$usadas"; then continue; fi
+      [ "$tag" != "$produccion" ] || continue
+      [ "$tag" != "$nueva" ] || continue
+      if ! usadas="$(docker ps -a -q --filter "ancestor=$r:$tag")"; then
+        informar "⚠️  no se pudo saber si un contenedor usa $r:$tag: no se borra"
+        continue
+      fi
+      [ -z "$usadas" ] || continue
       if docker image rm "$r:$tag" >&2; then
         informar "imagen vieja borrada: $r:$tag"
       else
         informar "⚠️  no se pudo borrar $r:$tag: se sigue"
       fi
-    done < <(printf '%s\n' "$listado" | sort -t'|' -k4,4r)
+    done <<<"$ordenadas"
   done
 }
 
@@ -162,7 +208,7 @@ main() {
     (cd "$guardar" && printf '%s  %s\n' "$(sha256_de "inv-008-$sha.tar")" "inv-008-$sha.tar" >"inv-008-$sha.tar.sha256")
     informar "tar: $tar · sha256 $(cut -d' ' -f1 <"$tar.sha256") (verifíquelo en el VPS antes de docker load)"
   fi
-  limpiar_imagenes_008
+  limpiar_imagenes_008 "$sha"
   printf '%s\n' "$id_app"
 }
 
