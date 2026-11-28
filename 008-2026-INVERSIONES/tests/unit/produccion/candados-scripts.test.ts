@@ -215,4 +215,16 @@ describe("controles positivos del revisor (si dejan de morder, el candado no sir
       expect(veces, archivo).toBe(archivo === "scripts/produccion-comun.sh" ? 1 : 0);
     }
   });
+
+  it("construir-imagen.sh fija umask 022 antes de crear la carpeta temporal y de extraer con git archive (el shell del Mac puede tener umask 077)", () => {
+    const lineas = leer008("scripts/construir-imagen.sh")
+      .split("\n")
+      .map((texto, i) => ({ texto, i }))
+      .filter(({ texto }) => !texto.trim().startsWith("#"));
+    const primera = (re: RegExp) => lineas.find(({ texto }) => re.test(texto))?.i ?? -1;
+    const umask = primera(/^\s*umask 022\s*$/);
+    expect(umask).toBeGreaterThan(-1);
+    expect(umask).toBeLessThan(primera(/\bmktemp\b/));
+    expect(umask).toBeLessThan(primera(/\bgit\b.*\barchive\b/));
+  });
 });
