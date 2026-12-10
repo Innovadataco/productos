@@ -54,7 +54,7 @@ const ATRIBUTOS = "rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplica
 const MEMBRESIAS_DE_RESPALDO = `SELECT m.roleid::regrole::text AS rol, m.member::regrole::text AS miembro, m.admin_option AS admin, m.inherit_option AS inherit, m.set_option AS "set",
   g.rolsuper AS otorgante_superusuario
   FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.grantor
-  WHERE m.member = 'inv_respaldo'::regrole OR m.roleid = 'inv_respaldo'::regrole ORDER BY 1, 2`;
+  WHERE m.member = $1::oid OR m.roleid = $1::oid ORDER BY 1, 2`;
 
 async function correr(tx: Tx, texto: string): Promise<void> {
   for (const s of sentencias(texto)) await tx.$executeRawUnsafe(s);
@@ -87,7 +87,16 @@ async function mensajeDelCorte(tx: Tx, texto: string): Promise<string | null> {
   }
 }
 
-const cuenta = async (tx: Tx, sql: string): Promise<number> => Number((await tx.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM (${sql}) q`))[0]!.n);
+const cuenta = async (tx: Tx, sql: string, ...valores: unknown[]): Promise<number> =>
+  Number((await tx.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM (${sql}) q`, ...valores))[0]!.n);
+
+// El rol se busca por nombre AL EJECUTAR: un texto SQL preparado y reutilizado guarda el OID de la primera vez (una constante de tipo regrole se enlaza temprano),
+// y los roles de estas pruebas nacen y mueren en cada transacción. Se llama en cada uso, justo antes de la consulta; el OID no se guarda entre pasos.
+async function oidDe(tx: Tx, rol: string): Promise<string> {
+  const filas = await tx.$queryRawUnsafe<{ oid: string }[]>("SELECT oid::text AS oid FROM pg_roles WHERE rolname = $1", rol);
+  if (filas.length !== 1) throw new Error(`oidDe: se esperaba exactamente 1 fila para «${rol}» y salieron ${filas.length}`);
+  return filas[0]!.oid;
+}
 
 /** Lo que es de TODO el clúster y estos casos podrían tocar. */
 async function instantanea(): Promise<string> {
@@ -142,16 +151,16 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       expect(despues).toEqual([{ rolcanlogin: true, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolinherit: true, rolconnlimit: 2 }]);
       const clave = await tx.$queryRawUnsafe<{ con_clave: boolean }[]>("SELECT rolpassword IS NOT NULL AS con_clave FROM pg_authid WHERE rolname = 'inv_respaldo'");
       expect(clave).toEqual([{ con_clave: true }]);
-      expect(await cuenta(tx, "SELECT 1 FROM pg_db_role_setting WHERE setrole = 'inv_respaldo'::regrole")).toBe(0);
+      expect(await cuenta(tx, "SELECT 1 FROM pg_db_role_setting WHERE setrole = $1::oid", await oidDe(tx, "inv_respaldo"))).toBe(0);
     });
   });
 
   it("2 · membresía exacta (fila 6): una sola fila, pg_read_all_data, admin f, inherit t, set f, otorgada por un superusuario; ninguna con él como rol", async () => {
     await enRollback(async (tx) => {
       await correr(tx, SQL_ROL);
-      const filas = await tx.$queryRawUnsafe<Record<string, unknown>[]>(MEMBRESIAS_DE_RESPALDO);
+      const filas = await tx.$queryRawUnsafe<Record<string, unknown>[]>(MEMBRESIAS_DE_RESPALDO, await oidDe(tx, "inv_respaldo"));
       expect(filas).toEqual([{ rol: "pg_read_all_data", miembro: "inv_respaldo", admin: false, inherit: true, set: false, otorgante_superusuario: true }]);
-      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = 'inv_respaldo'::regrole")).toBe(0);
+      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = $1::oid", await oidDe(tx, "inv_respaldo"))).toBe(0);
     });
   });
 
@@ -160,13 +169,14 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       await correr(tx, SQL_ROL);
       const acl = await tx.$queryRawUnsafe<Record<string, unknown>[]>(
         `SELECT a.privilege_type AS privilegio, a.is_grantable AS grantable, a.grantor = d.datdba AS otorga_el_dueno
-         FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database() AND a.grantee = 'inv_respaldo'::regrole`,
+         FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database() AND a.grantee = $1::oid`,
+        await oidDe(tx, "inv_respaldo"),
       );
       expect(acl).toEqual([{ privilegio: "CONNECT", grantable: false, otorga_el_dueno: true }]);
     });
   });
 
-  it.each(ESTADOS)("4 · lectura: un SELECT sin ningún GRANT pasa sobre una tabla ficticia creada ANTES de la entrada y sobre otra creada DESPUÉS (y un rol ficticio sin la membresía recibe 42501 en ese mismo SELECT); LOCK ACCESS SHARE pasa, ROW EXCLUSIVE y SET ROLE pg_read_all_data dan 42501 · PUBLIC: %s", async (estado) => {
+  it.each(ESTADOS)("4 · lectura: un SELECT sin ningún GRANT pasa sobre una tabla ficticia creada ANTES de la entrada y sobre otra creada DESPUÉS (y un rol ficticio sin la membresía recibe 42501 en ese mismo SELECT); LOCK ACCESS SHARE pasa y ROW EXCLUSIVE da 42501; con la sesión de inv_respaldo (SET SESSION AUTHORIZATION), SET ROLE pg_read_all_data da 42501, y con WITH SET TRUE pasa (control positivo) · PUBLIC: %s", async (estado) => {
     await enRollback(async (tx) => {
       // La tabla anterior existe ANTES de correr la entrada: así «pasa» no depende de que se haya creado después.
       await tx.$executeRawUnsafe("CREATE TABLE public.rr_lectura_ficticia (id int)");
@@ -183,8 +193,22 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       expect(await intentar(tx, "SELECT count(*) FROM public.rr_lectura_ficticia")).toBeNull();
       expect(await intentar(tx, "LOCK TABLE public.rr_lectura_ficticia IN ACCESS SHARE MODE")).toBeNull();
       expect(await intentar(tx, "LOCK TABLE public.rr_lectura_ficticia IN ROW EXCLUSIVE MODE")).toBe("42501");
-      expect(await intentar(tx, "SET ROLE pg_read_all_data")).toBe("42501");
       await tx.$executeRawUnsafe("RESET ROLE");
+      // SET ROLE se decide por el usuario de la SESIÓN; con la de superusuario pasaría siempre.
+      // SET SESSION AUTHORIZATION solo lo puede usar un superusuario autenticado, y RESET lo puede correr cualquiera.
+      const setRoleComoRespaldo = async (): Promise<string | null> => {
+        await tx.$executeRawUnsafe("RESET ROLE");
+        await tx.$executeRawUnsafe("SET LOCAL SESSION AUTHORIZATION inv_respaldo");
+        const resultado = await intentar(tx, "SET ROLE pg_read_all_data");
+        await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+        return resultado;
+      };
+      expect(await setRoleComoRespaldo(), "sin la opción SET en la membresía, SET ROLE pg_read_all_data da 42501").toBe("42501");
+      await tx.$executeRawUnsafe("SAVEPOINT control_set");
+      await tx.$executeRawUnsafe("GRANT pg_read_all_data TO inv_respaldo WITH SET TRUE");
+      expect(await setRoleComoRespaldo(), "control positivo: con WITH SET TRUE la misma secuencia pasa").toBeNull();
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT control_set");
+      await tx.$executeRawUnsafe("RELEASE SAVEPOINT control_set");
       // Una tabla creada después de la membresía también se lee (el permiso se evalúa en el acceso, no al crear), y el rol sin membresía sigue sin leerla.
       await tx.$executeRawUnsafe("CREATE TABLE public.rr_lectura_posterior (id int)");
       await tx.$executeRawUnsafe("SET LOCAL ROLE inv_respaldo");
@@ -225,12 +249,16 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       await tx.$executeRawUnsafe(LOGIN);
       const foto = async () => ({
         rol: await tx.$queryRawUnsafe("SELECT to_jsonb(r)::text AS j FROM pg_roles r WHERE rolname = 'inv_respaldo'"),
-        miembros: await tx.$queryRawUnsafe(MEMBRESIAS_DE_RESPALDO),
+        miembros: await tx.$queryRawUnsafe(MEMBRESIAS_DE_RESPALDO, await oidDe(tx, "inv_respaldo")),
         acl: await tx.$queryRawUnsafe(
-          "SELECT a.grantor::regrole::text AS otorgante, a.privilege_type, a.is_grantable FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database() AND a.grantee = 'inv_respaldo'::regrole",
+          "SELECT a.grantor::regrole::text AS otorgante, a.privilege_type, a.is_grantable FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database() AND a.grantee = $1::oid",
+          await oidDe(tx, "inv_respaldo"),
         ),
       });
       const primera = await foto();
+      expect(primera.miembros, "control positivo: la primera foto trae la fila exacta de la membresía").toEqual([
+        { rol: "pg_read_all_data", miembro: "inv_respaldo", admin: false, inherit: true, set: false, otorgante_superusuario: true },
+      ]);
       await correr(tx, SQL_ROL);
       expect(await foto()).toEqual(primera);
     });
@@ -245,14 +273,18 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       await tx.$executeRawUnsafe("GRANT inv_respaldo TO inv_t_miembro WITH ADMIN OPTION");
       await tx.$executeRawUnsafe("GRANT inv_t_otro TO inv_t_miembro");
       await tx.$executeRawUnsafe("GRANT pg_read_all_data TO inv_respaldo WITH SET TRUE");
-      expect(await cuenta(tx, MEMBRESIAS_DE_RESPALDO)).toBe(4);
+      expect(await cuenta(tx, MEMBRESIAS_DE_RESPALDO, await oidDe(tx, "inv_respaldo"))).toBe(4);
+      // Control positivo, el MISMO texto que después de la reparación: inv_t_miembro es miembro de inv_respaldo, así que antes da 1.
+      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = $1::oid", await oidDe(tx, "inv_respaldo")), "control positivo: antes de la reparación inv_respaldo tiene un miembro").toBe(1);
 
       await correr(tx, SQL_ROL);
-      const filas = await tx.$queryRawUnsafe<Record<string, unknown>[]>(MEMBRESIAS_DE_RESPALDO);
+      const filas = await tx.$queryRawUnsafe<Record<string, unknown>[]>(MEMBRESIAS_DE_RESPALDO, await oidDe(tx, "inv_respaldo"));
       expect(filas).toEqual([{ rol: "pg_read_all_data", miembro: "inv_respaldo", admin: false, inherit: true, set: false, otorgante_superusuario: true }]);
-      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = 'inv_respaldo'::regrole")).toBe(0);
+      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = $1::oid", await oidDe(tx, "inv_respaldo"))).toBe(0);
       // Lo de los roles ficticios sobre otros roles no es de inv_respaldo: sigue.
-      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE member = 'inv_t_miembro'::regrole AND roleid = 'inv_t_otro'::regrole")).toBe(1);
+      expect(
+        await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE member = $1::oid AND roleid = $2::oid", await oidDe(tx, "inv_t_miembro"), await oidDe(tx, "inv_t_otro")),
+      ).toBe(1);
     });
   });
 
@@ -262,10 +294,11 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       await tx.$executeRawUnsafe("CREATE ROLE inv_t_otorgante NOLOGIN");
       await tx.$executeRawUnsafe("GRANT pg_read_all_data TO inv_t_otorgante WITH ADMIN OPTION");
       await tx.$executeRawUnsafe("GRANT pg_read_all_data TO inv_respaldo GRANTED BY inv_t_otorgante");
-      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = 'pg_read_all_data'::regrole AND member = 'inv_respaldo'::regrole")).toBe(2);
+      const SQL_CONCESIONES = "SELECT 1 FROM pg_auth_members WHERE roleid = $1::oid AND member = $2::oid";
+      expect(await cuenta(tx, SQL_CONCESIONES, await oidDe(tx, "pg_read_all_data"), await oidDe(tx, "inv_respaldo"))).toBe(2);
       await correr(tx, SQL_ROL);
-      expect(await cuenta(tx, "SELECT 1 FROM pg_auth_members WHERE roleid = 'pg_read_all_data'::regrole AND member = 'inv_respaldo'::regrole")).toBe(1);
-      expect(await cuenta(tx, MEMBRESIAS_DE_RESPALDO)).toBe(1);
+      expect(await cuenta(tx, SQL_CONCESIONES, await oidDe(tx, "pg_read_all_data"), await oidDe(tx, "inv_respaldo"))).toBe(1);
+      expect(await cuenta(tx, MEMBRESIAS_DE_RESPALDO, await oidDe(tx, "inv_respaldo"))).toBe(1);
     });
   });
 
