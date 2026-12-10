@@ -4,10 +4,10 @@
 // queda NOLOGIN y sin clave (también si antes tenía LOGIN: quitar la línea lo desactiva); con ella, recibe LOGIN y su
 // clave por stdin; presente pero mal formada, aborta sin tocar Docker. Así los GRANT de inv_precios que traiga un
 // respaldo siempre encuentran el rol en la restauración (pg_restore --exit-on-error).
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { carpetaTemporal, correr, crearFalsos, entorno, envProduccionFicticio, funcion, leer008, ruta008 } from "./falsos";
+import { CLAVE_RESPALDO_FICTICIA, carpetaTemporal, correr, crearFalsos, entorno, envProduccionFicticio, funcion, leer008, ruta008 } from "./falsos";
 
 // Cada prueba corre scripts de bash con varios procesos: con la suite en paralelo puede pasar de 5 s.
 vi.setConfig({ testTimeout: 60_000 });
@@ -301,5 +301,167 @@ describe("sql_rol_precios (SQL puro, sin claves)", () => {
     expect(sinComentarios).not.toMatch(/ALTER DEFAULT PRIVILEGES/);
     expect(sinComentarios).not.toMatch(/GRANT\s+(SELECT|INSERT|UPDATE|DELETE|TRUNCATE|ALL|CREATE|TEMP)/i);
     expect(sinComentarios).not.toMatch(/GRANT\s+inv_/);
+  });
+});
+
+// ---- E3b-12 · inv_respaldo (el rol del respaldo diario): la línea INV_RESPALDO_DATABASE_URL es OBLIGATORIA (el compose la exige con :?) ----
+// A diferencia de inv_precios, inv_ia e inv_alertas, que sin su línea quedan NOLOGIN. El LOGIN llega en dos pasos, como en esos tres: sql_rol_respaldo
+// nace NOLOGIN y el ALTER ROLE … WITH LOGIN PASSWORD de la entrada lo fija después. El SQL del rol, en roles-base-respaldo-script.test.ts.
+describe("crear-roles-prod.sh · inv_respaldo (línea obligatoria, LOGIN en dos pasos, 7 roles)", () => {
+  const sinDocker = (falsos: ReturnType<typeof preparar>["falsos"]) => falsos.llamadas().filter((l) => l[0] === "docker");
+  const LOGIN_RESPALDO = "ALTER ROLE inv_respaldo WITH LOGIN PASSWORD :'clave_respaldo';";
+  const urlDe = (usuario: string, clave: string) => `postgresql://${usuario}:${clave}@inv-008-db:5432/inversiones?connection_limit=2`;
+  const enOrden = (sql: string, trozos: readonly string[]) => {
+    const posiciones = trozos.map((trozo) => sql.indexOf(trozo));
+    expect(posiciones.every((p) => p >= 0), JSON.stringify(posiciones)).toBe(true);
+    expect([...posiciones].sort((a, b) => a - b)).toEqual(posiciones);
+  };
+  const sqlDe = (nombre: string): string => {
+    const r = funcion(SCRIPT, nombre, { PATH: process.env.PATH });
+    expect(r.status, `${nombre}: ${r.stderr}`).toBe(0);
+    return r.stdout;
+  };
+  /** Quita la línea del archivo de producción (no la deja vacía: la quita). */
+  const sinLinea = (base: string, nombre: string) => {
+    const archivo = path.join(base, ".env.inversiones.production");
+    const antes = readFileSync(archivo, "utf8");
+    expect(antes, `control: ${nombre} debe estar en el archivo ficticio antes de quitarla`).toContain(`${nombre}=`);
+    writeFileSync(archivo, antes.split("\n").filter((l) => !l.startsWith(`${nombre}=`)).join("\n"), { mode: 0o600 });
+  };
+
+  it("con el archivo ficticio completo: la entrada lleva sql_rol_respaldo, después la clave y el LOGIN, y todo después de inv_lectura; el LOGIN va después de silenciar el registro", async () => {
+    const { falsos, stdin, env } = preparar();
+    const r = await correr(SCRIPT, [], env);
+    expect(r.status, r.stderr).toBe(0);
+    const sql = readFileSync(stdin, "utf8");
+    enOrden(sql, [
+      "ALTER ROLE inv_app PASSWORD :'clave_app';",
+      sqlDe("sql_rol_alertas"),
+      sqlDe("sql_rol_lectura"),
+      sqlDe("sql_rol_respaldo"),
+      `\\set clave_respaldo '${CLAVE_RESPALDO_FICTICIA}'`,
+      LOGIN_RESPALDO,
+      "\\unset clave_respaldo",
+      "SELECT 'roles listos: '",
+    ]);
+    expect(sql.indexOf("SET log_min_error_statement = 'panic';")).toBeLessThan(sql.indexOf("\\set clave_respaldo"));
+    expect(sinDocker(falsos)).toHaveLength(2);
+  });
+
+  it("el «roles listos» nombra los 7 roles y dice cuáles quedaron sin LOGIN", async () => {
+    const { stdin, env } = preparar();
+    expect((await correr(SCRIPT, [], env)).status).toBe(0);
+    const listos = readFileSync(stdin, "utf8").split("\n").find((l) => l.startsWith("SELECT 'roles listos: '")) ?? "";
+    expect(listos).toContain("IN ('inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura', 'inv_respaldo')");
+    expect(listos).toMatch(/NOT rolcanlogin THEN ' \(sin LOGIN\)'/);
+  });
+
+  it("el aviso dice que crea o actualiza inv_respaldo con su clave por stdin", async () => {
+    const { env } = preparar();
+    const r = await correr(SCRIPT, [], env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/creando o actualizando inv_respaldo/);
+  });
+
+  it("la cabecera del script dice que crea los 7 roles, con inv_respaldo", () => {
+    const cabecera = leer008("scripts/crear-roles-prod.sh").split("\n").slice(0, 3).join("\n");
+    expect(cabecera).toContain("inv_respaldo");
+  });
+
+  it("sin la línea INV_RESPALDO_DATABASE_URL: aborta, dice cuál falta, no toca Docker y no arma ninguna entrada", async () => {
+    const { base, falsos, stdin, env } = preparar();
+    sinLinea(base, "INV_RESPALDO_DATABASE_URL");
+    const r = await correr(SCRIPT, [], env);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/falta INV_RESPALDO_DATABASE_URL/);
+    expect(sinDocker(falsos)).toEqual([]);
+    expect(existsSync(stdin)).toBe(false);
+  });
+
+  it("con la línea vacía o con el marcador <clave> sin llenar: aborta sin tocar Docker", async () => {
+    for (const valor of ["", "postgresql://inv_respaldo:<clave>@inv-008-db:5432/inversiones"]) {
+      const { falsos, env } = preparar({ INV_RESPALDO_DATABASE_URL: valor });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, `valor «${valor}»`).not.toBe(0);
+      expect(r.stderr).toMatch(/inv_respaldo/);
+      expect(sinDocker(falsos)).toEqual([]);
+    }
+  });
+
+  // Ausentes las URL de los otros tres servicios (sus claves quedan vacías), la de respaldo se exige igual y no se compara contra una clave vacía.
+  it("con las URL de precios, IA y alertas ausentes, la de respaldo se exige y la entrada lleva su clave", async () => {
+    const { falsos, stdin, env } = preparar();
+    const r = await correr(SCRIPT, [], env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/INV_PRECIOS_DATABASE_URL/);
+    expect(readFileSync(stdin, "utf8")).toContain(`\\set clave_respaldo '${CLAVE_RESPALDO_FICTICIA}'`);
+    expect(sinDocker(falsos)).toHaveLength(2);
+  });
+
+  const CLAVE_IA = "1".repeat(64);
+  const CLAVE_ALERTAS = "2".repeat(64);
+  const igualesA: Array<[string, Record<string, string>, string]> = [
+    ["inv_dueno", {}, "b".repeat(64)],
+    ["inv_app", {}, "c".repeat(64)],
+    ["inv_precios", { INV_PRECIOS_DATABASE_URL: URL_PRECIOS }, CLAVE_PRECIOS],
+    ["inv_ia", { INV_IA_DATABASE_URL: urlDe("inv_ia", CLAVE_IA) }, CLAVE_IA],
+    ["inv_alertas", { INV_ALERTAS_DATABASE_URL: urlDe("inv_alertas", CLAVE_ALERTAS) }, CLAVE_ALERTAS],
+  ];
+  for (const [rol, cambios, clave] of igualesA) {
+    it(`con la misma clave que ${rol}: aborta sin tocar Docker y dice que inv_respaldo debe tener una clave distinta`, async () => {
+      const { falsos, env } = preparar({ ...cambios, INV_RESPALDO_DATABASE_URL: urlDe("inv_respaldo", clave) });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/inv_respaldo debe tener una clave distinta/);
+      expect(r.stderr).not.toContain(clave);
+      expect(sinDocker(falsos)).toEqual([]);
+    });
+  }
+
+  const malasRespaldo: Array<[string, string, RegExp]> = [
+    ["con otro usuario", urlDe("inv_app", CLAVE_RESPALDO_FICTICIA), /trae otro usuario/],
+    ["con una clave de 31 caracteres", urlDe("inv_respaldo", "d".repeat(31)), /32 caracteres o más/],
+    ["con otro host", `postgresql://inv_respaldo:${CLAVE_RESPALDO_FICTICIA}@pi-db:5432/inversiones`, /no tiene la forma/],
+    ["con otra base", `postgresql://inv_respaldo:${CLAVE_RESPALDO_FICTICIA}@inv-008-db:5432/proteccion_infantil`, /no tiene la forma/],
+  ];
+  for (const [nombre, url, mensaje] of malasRespaldo) {
+    it(`INV_RESPALDO_DATABASE_URL ${nombre}: aborta sin tocar Docker y lo dice`, async () => {
+      const { falsos, env } = preparar({ INV_RESPALDO_DATABASE_URL: url });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(mensaje);
+      expect(sinDocker(falsos)).toEqual([]);
+    });
+  }
+
+  it("la clave de inv_respaldo nunca aparece en los argumentos de ningún comando ni en la salida; las llamadas a docker siguen siendo 2", async () => {
+    const { falsos, env } = preparar();
+    const r = await correr(SCRIPT, [], env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(falsos.registro, "utf8") + r.stdout + r.stderr).not.toContain(CLAVE_RESPALDO_FICTICIA);
+    expect(sinDocker(falsos)).toHaveLength(2);
+  });
+
+  // Topes de conexión: 5 + 10 + 4 + 2 + 2 + 2 = 25 de las 30 de la base; un pg_dump serial usa 1 y el tope de 2 deja una de margen.
+  it("los topes de la entrada son 5, 10, 4, 2, 2 y 2 (25 de 30), con el de inv_respaldo en 2", async () => {
+    const { stdin, env } = preparar();
+    expect((await correr(SCRIPT, [], env)).status).toBe(0);
+    const sinComentarios = readFileSync(stdin, "utf8").replace(/--.*$/gm, "");
+    const topes = [...sinComentarios.matchAll(/ALTER ROLE (inv_\w+) WITH [^;]*CONNECTION LIMIT (\d+)/g)].map((m) => [m[1], Number(m[2])]);
+    expect(topes).toEqual([
+      ["inv_dueno", 5],
+      ["inv_app", 10],
+      ["inv_precios", 4],
+      ["inv_ia", 2],
+      ["inv_alertas", 2],
+      ["inv_respaldo", 2],
+    ]);
+    expect(topes.reduce((suma, [, n]) => suma + (n as number), 0)).toBe(25);
+  });
+
+  it("los comentarios del script suman 25 de las 30 y ya no dicen 19, 21 ni 23", () => {
+    const script = leer008("scripts/crear-roles-prod.sh");
+    expect(script).not.toMatch(/\b(19|21|23) de las 30\b/);
+    expect([...script.matchAll(/suman\s+(?:#\s*)?25 de las 30/g)].length).toBeGreaterThanOrEqual(3);
   });
 });

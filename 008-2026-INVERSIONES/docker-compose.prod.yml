@@ -263,7 +263,7 @@ services:
         max-file: "5"
 
   # Respaldo diario cifrado, permanente y con programación propia (sin systemd ni cron del host):
-  # pg_dump -Fc (rol inv_dueno, red interna) | age -r <pública> → la carpeta de respaldos (root:respaldo 750, la
+  # pg_dump -Fc (rol inv_respaldo, de solo lectura; red interna) | age -r <pública> → la carpeta de respaldos (root:respaldo 750, la
   # montó el CEO de PI y la infraestructura de IDC la copia al Mac). Su ruta no va en el repo: sale de la
   # configuración no secreta (INV_RESPALDOS_DIR, validada por los scripts). Solo la clave PÚBLICA de age.
   # ÚNICA excepción a «no root» (capas-pi.md #4): corre como root DEL CONTENEDOR con el grupo respaldo
@@ -285,7 +285,7 @@ services:
       inv-008-db:
         condition: service_healthy
     environment:
-      DATABASE_URL: ${INV_DUENO_DATABASE_URL:?falta INV_DUENO_DATABASE_URL}
+      DATABASE_URL: ${INV_RESPALDO_DATABASE_URL:?falta INV_RESPALDO_DATABASE_URL}
       AGE_PUBLICA: ${INV_AGE_PUBLICA:?falta INV_AGE_PUBLICA}
       RESPALDO_HORA: ${INV_RESPALDO_HORA:-0230}
       RESPALDO_GID: ${INV_RESPALDO_GID:?falta INV_RESPALDO_GID}

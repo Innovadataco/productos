@@ -59,12 +59,13 @@ describe("plantilla del archivo de producción", () => {
     for (const [nombre, valor] of activas) {
       if (nombre === "APP_ORIGEN") expect(valor).toBe("https://inversiones.innovadataco.com");
       else if (nombre === "INV_RESPALDO_GID") expect(valor).toBe("");
+      else if (nombre === "INV_RESPALDO_DATABASE_URL") expect(valor.replace(/<clave>/g, "")).toMatch(/^postgresql:\/\/inv_respaldo:@inv-008-db:5432\/inversiones(\?.*)?$/);
       else expect(valor.replace(/<clave>/g, ""), nombre).toMatch(/^(|postgresql:\/\/inv_(dueno|app):@inv-008-db:5432\/inversiones\?schema=public&connection_limit=[35])$/);
     }
   });
 
   it("todas las claves secretas del compose son obligatorias (${VAR:?…})", () => {
-    for (const nombre of ["INV_POSTGRES_CLAVE", "INV_DUENO_DATABASE_URL", "INV_APP_DATABASE_URL", "INV_AUTH_SECRET", "INV_CIFRADO_CLAVE_ACTIVA", "INV_CIFRADO_CLAVE_V1", "INV_AGE_PUBLICA", "INV_TELEGRAM_BOT_TOKEN", "INV_TELEGRAM_CHAT_ID", "APP_ORIGEN", "INV_RESPALDO_GID"]) {
+    for (const nombre of ["INV_POSTGRES_CLAVE", "INV_DUENO_DATABASE_URL", "INV_APP_DATABASE_URL", "INV_AUTH_SECRET", "INV_CIFRADO_CLAVE_ACTIVA", "INV_CIFRADO_CLAVE_V1", "INV_AGE_PUBLICA", "INV_RESPALDO_DATABASE_URL", "INV_TELEGRAM_BOT_TOKEN", "INV_TELEGRAM_CHAT_ID", "APP_ORIGEN", "INV_RESPALDO_GID"]) {
       expect(compose, nombre).toContain(`\${${nombre}:?falta ${nombre}}`);
     }
   });
@@ -98,5 +99,22 @@ describe("archivo de producción ficticio de las pruebas (falsos.ts)", () => {
       .map((l) => l.slice(0, l.indexOf("=")));
     expect(nombres.filter((n) => !enCompose.has(n))).toEqual([]);
     expect([...obligatorias].filter((n) => !nombres.includes(n))).toEqual([]);
+  });
+});
+
+// E3b-12: el respaldo diario se conecta con su propio rol de solo lectura; su línea es obligatoria (a diferencia de precios, IA y alertas).
+describe("INV_RESPALDO_DATABASE_URL (E3b-12)", () => {
+  it("la exige el compose (:?), va ACTIVA en la plantilla con el usuario inv_respaldo y <clave>, y la lee crear-roles-prod.sh", () => {
+    expect(enCompose.has("INV_RESPALDO_DATABASE_URL")).toBe(true);
+    expect(obligatorias.has("INV_RESPALDO_DATABASE_URL")).toBe(true);
+    expect(activas.has("INV_RESPALDO_DATABASE_URL")).toBe(true);
+    expect(activas.get("INV_RESPALDO_DATABASE_URL")).toMatch(/^postgresql:\/\/inv_respaldo:<clave>@inv-008-db:5432\/inversiones(\?.*)?$/);
+    expect(leer008("scripts/crear-roles-prod.sh")).toMatch(/leer_variable_env "\$INV_ENV_PROD" INV_RESPALDO_DATABASE_URL\b/);
+  });
+
+  it("el comentario del rol inv_dueno ya no dice que lo usa el respaldo diario", () => {
+    const linea = ejemplo.split("\n").find((l) => l.startsWith("# Rol inv_dueno")) ?? "";
+    expect(linea).not.toBe("");
+    expect(linea).not.toMatch(/respaldo/i);
   });
 });

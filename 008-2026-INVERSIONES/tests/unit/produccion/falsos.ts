@@ -174,6 +174,9 @@ export function arbolProduccionFalso(opciones: { clon?: string; sinEnv?: boolean
   return { raiz, dir008, comun: path.join(dir008, "scripts", "produccion-comun.sh") };
 }
 
+/** Clave ficticia de inv_respaldo en el archivo de producción de las pruebas (E3b-12): distinta de las de los otros roles (b, c y f; ia y alertas se ponen en cada prueba). */
+export const CLAVE_RESPALDO_FICTICIA = "d".repeat(64);
+
 /** Archivo de producción ficticio (`.env.inversiones.production`) para el proyecto de prueba, con su configuración. */
 export function envProduccionFicticio(base: string, cambios: Record<string, string> = {}, opciones: { sinConf?: boolean } = {}): string {
   const valores: Record<string, string> = {
@@ -183,6 +186,7 @@ export function envProduccionFicticio(base: string, cambios: Record<string, stri
     INV_AUTH_SECRET: "ZmljdGljaW8tZmljdGljaW8tZmljdGljaW8tZmljdGljaW8=",
     INV_CIFRADO_CLAVE_ACTIVA: "v1",
     INV_CIFRADO_CLAVE_V1: "ZmljdGljaW8tZmljdGljaW8tZmljdGljaW8tMzI=",
+    INV_RESPALDO_DATABASE_URL: `postgresql://inv_respaldo:${CLAVE_RESPALDO_FICTICIA}@inv-008-db:5432/inversiones`,
     INV_AGE_PUBLICA: `age1${"q".repeat(58)}`,
     APP_ORIGEN: "https://inversiones.innovadataco.com",
     INV_RESPALDO_GID: "10008",

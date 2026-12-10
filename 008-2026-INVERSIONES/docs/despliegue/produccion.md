@@ -82,7 +82,7 @@ COMPOSE="env INV_RESPALDOS_DIR=$R INV_RUTA_PAUSA=$B/repo/008-2026-INVERSIONES/sc
 | app | su URL con `inv_app`, `AUTH_SECRET`, `CIFRADO_CLAVE_ACTIVA`, `CIFRADO_CLAVE_V1` y `APP_ORIGEN` |
 | migrador | su URL con `inv_dueno`, las de cifrado y `APP_ORIGEN` |
 | base | `POSTGRES_PASSWORD` |
-| respaldo | la URL con `inv_dueno`, la clave **pública** de `age` y el gid de `respaldo` |
+| respaldo | la URL con `inv_respaldo` (`INV_RESPALDO_DATABASE_URL`, §2), la clave **pública** de `age` y el gid de `respaldo` |
 | vigía | Telegram y la ruta de la pausa |
 | precios | su URL con `inv_precios` (`INV_PRECIOS_DATABASE_URL`, §2); si la línea no existe, el servicio queda en espera |
 | IA (`inv-008-ia`) | su URL con `inv_ia` (`INV_IA_DATABASE_URL`), el token de la app (`INV_IA_SERVICIO_TOKEN`) y la carpeta de la lista de PI; sin la URL queda en espera (§5) |
@@ -170,6 +170,7 @@ sudo sh -c 'umask 077; f=<raíz>/.env.inversiones.production; {
   echo "INV_POSTGRES_CLAVE=$(openssl rand -hex 32)"
   echo "INV_DUENO_DATABASE_URL=postgresql://inv_dueno:$(openssl rand -hex 32)@inv-008-db:5432/inversiones?schema=public&connection_limit=3"
   echo "INV_APP_DATABASE_URL=postgresql://inv_app:$(openssl rand -hex 32)@inv-008-db:5432/inversiones?schema=public&connection_limit=5"
+  echo "INV_RESPALDO_DATABASE_URL=postgresql://inv_respaldo:$(openssl rand -hex 32)@inv-008-db:5432/inversiones"
   echo "INV_AUTH_SECRET=$(openssl rand -base64 48 | tr -d "\n")"
   echo "INV_CIFRADO_CLAVE_V1=$(openssl rand -base64 32)"
   echo "APP_ORIGEN=https://inversiones.innovadataco.com"
@@ -190,16 +191,16 @@ Después se agregan a mano con `sudo nano`, sin pegarlas en la terminal:
 
 **`INV_PRECIOS_DATABASE_URL`, el rol `inv_precios` del servicio de precios.** **El rol existe desde que Jelk corre `crear-roles-prod.sh` una vez** (decisión del CEO): el script lo crea siempre, y la línea solo decide si entra.
 - **Sin la línea,** `crear-roles-prod.sh` deja `inv_precios` **NOLOGIN y sin clave**, también si antes tenía LOGIN, y lo avisa. Quitar la línea lo desactiva; las conexiones abiertas siguen hasta que se cierren.
-- **Con la línea,** le da LOGIN y su clave en una sola sentencia, por la entrada estándar. Con la línea vacía o mal formada, aborta sin tocar Docker (y tampoco rota las otras dos claves).
+- **Con la línea,** le da LOGIN y su clave en una sola sentencia, por la entrada estándar. Con la línea vacía, mal formada o con la clave de otro rol, aborta antes de tocar Docker y antes de cambiar ninguna clave (todas las claves se validan antes de la primera sentencia).
 - **Mientras el rol no exista** (nadie corrió el script desde este cambio), el migrador omite sus permisos con un aviso y el despliegue sigue igual: no depende de `crear-roles-prod.sh`, que maneja secretos y solo corre Jelk.
-- **Formato:** `postgresql://inv_precios:<clave>@inv-008-db:5432/inversiones?connection_limit=2`, con una clave de `openssl rand -hex 32` distinta de las otras dos.
+- **Formato:** `postgresql://inv_precios:<clave>@inv-008-db:5432/inversiones?connection_limit=2`, con una clave de `openssl rand -hex 32` distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_ia, inv_alertas e inv_respaldo) y de INV_POSTGRES_CLAVE, que el script no compara.
 - **La agrega Jelk en el VPS, sin verla,** cuando este cambio ya esté desplegado. Agrega la línea solo si no existe, con salto de línea previo si al archivo le falta; si `openssl` falla, no escribe nada. Deja el archivo en 600:
   ```sh
   sudo sh -c 'umask 077; f=<raíz>/.env.inversiones.production; if ! grep -q "^INV_PRECIOS_DATABASE_URL=" "$f"; then k="$(openssl rand -hex 32)" && [ ${#k} -eq 64 ] || { echo "openssl falló: no se escribió nada"; exit 1; }; [ -z "$(tail -c1 "$f")" ] || echo >> "$f"; printf "INV_PRECIOS_DATABASE_URL=postgresql://inv_precios:%s@inv-008-db:5432/inversiones?connection_limit=2\n" "$k" >> "$f"; fi; chmod 600 "$f"; stat -c "%a %U" "$f"; grep -cx "INV_PRECIOS_DATABASE_URL=postgresql://inv_precios:[0-9a-f]\{64\}@inv-008-db:5432/inversiones?connection_limit=2" "$f"'
   ```
   - Debe imprimir `600 root` y `1`. La clave no sale en pantalla ni en el historial.
   - Si imprime `0`, la línea ya estaba con otro formato y el comando no la tocó. `crear-roles-prod.sh` abortaría con ella: corríjala con `sudo nano`, sin mostrar la pantalla.
-- **Después,** `sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh`. Debe decir «creando o actualizando inv_dueno, inv_app e inv_precios (con su clave; claves por stdin)» y `roles listos: inv_app, inv_dueno, inv_precios`. Sin la línea dice «(sin LOGIN)» en los dos mensajes.
+- **Después,** `sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh`. Imprime por el error estándar, cada mensaje con el prefijo `[crear-roles-prod] ` (el de `informar`): primero «levantando solo la base de …»; después las cuatro de «creando o actualizando…». La primera es para inv_dueno, inv_app e inv_precios juntos, con «claves por stdin» en plural, y dice «(con su clave; claves por stdin)» si la línea de inv_precios existe, o «(sin LOGIN; claves por stdin)» si no. Una es para inv_ia y otra para inv_alertas, con «clave por stdin» en singular, y cada una dice «con su clave» o «sin LOGIN» según su línea. Una es para inv_respaldo, siempre «con su clave», con «clave por stdin». Al final, la base imprime `roles listos:` con los 7 roles en orden alfabético (`inv_alertas, inv_app, inv_dueno, inv_ia, inv_lectura, inv_precios, inv_respaldo`); a cada rol sin LOGIN le sigue «(sin LOGIN)». `inv_lectura` siempre sale con «(sin LOGIN)». Sin la línea de `inv_precios`, sale «inv_precios (sin LOGIN)» en ese final y «(sin LOGIN; claves por stdin)» en su mensaje. Después sale «listo».
 - **Los permisos de tablas llegan con el siguiente despliegue que corra el migrador** (no con `--sin-migrar`): los da `privilegios.sql`. Hasta entonces `inv_precios` no lee nada.
 - **Lo que puede escribir lo acotan disparadores** (migración `20261121231049_precios_integridad`, para todo rol que no sea dueño de las tablas):
   - un cierre VERIFICADO solo si cuadra (±1 %) con la certificación de A&V de ese día, y con su referencia y su desviación exactas;
@@ -209,6 +210,22 @@ Después se agregan a mano con `sudo nano`, sin pegarlas en la terminal:
   - **Riesgo residual:** con su clave, un precio falso dentro del ±1 % de la valoración de A&V entra como VERIFICADO (la base lo recalcula con el precio que recibe); se pueden insertar precios falsos NO_VERIFICADO, también en días con certificación y de cualquier instrumento; retirar vigentes de cualquier fuente, también en masa y sin sucesor (la historia queda, pero la valoración se queda sin cierre), e insertar valores de unidad falsos dentro del rango de la SFC. La base no puede comparar contra Yahoo ni contra la SFC.
 - **Restauración (§6):** desde que el rol existe, los respaldos traen sus GRANT, y `pg_restore --exit-on-error` se detendría en el primero si el rol faltara. Como `crear-roles-prod.sh` lo crea siempre (NOLOGIN sin la línea), la restauración ya no depende de la línea, y la restauración trimestral del Mac no necesita una URL ficticia. Se ensayó en `inv-008-prueba`: con el rol NOLOGIN, `pg_restore` sale con 0; sin el rol, se detiene.
 - **Para cortarle el acceso:** quitar la línea y correr `crear-roles-prod.sh` (queda NOLOGIN y sin clave), o rotar su clave.
+
+**`INV_RESPALDO_DATABASE_URL`, el rol `inv_respaldo` del respaldo diario.** Es **obligatoria**: `docker-compose.prod.yml` la exige (`:?`) y `crear-roles-prod.sh` aborta sin ella.
+- **Quién la usa:** el contenedor `inv-008-respaldo`, que hace el `pg_dump -Fc` con este rol de solo lectura. `docker/respaldo/respaldo.sh` se niega a arrancar con otro usuario. Esto está leído en el código; **no está verificado con una base real**: esa comprobación es la prueba E5, pendiente.
+- **Rol:** `crear-roles-prod.sh` lo crea siempre, con LOGIN y la clave de esa línea, y con la única membresía de `pg_read_all_data` (solo lectura de toda la base).
+- **Formato:** `postgresql://inv_respaldo:<clave>@inv-008-db:5432/inversiones`, con una clave de `openssl rand -hex 32` distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_precios, inv_ia e inv_alertas) y de INV_POSTGRES_CLAVE, que el script no compara.
+- **La agrega Jelk en el VPS, sin verla,** igual que la de `inv_precios`. Agrega la línea solo si no existe, y deja el archivo en 600:
+  ```sh
+  sudo sh -c 'umask 077; f=<raíz>/.env.inversiones.production; if ! grep -q "^INV_RESPALDO_DATABASE_URL=" "$f"; then k="$(openssl rand -hex 32)" && [ ${#k} -eq 64 ] || { echo "openssl falló: no se escribió nada"; exit 1; }; [ -z "$(tail -c1 "$f")" ] || echo >> "$f"; printf "INV_RESPALDO_DATABASE_URL=postgresql://inv_respaldo:%s@inv-008-db:5432/inversiones\n" "$k" >> "$f"; fi; chmod 600 "$f"; stat -c "%a %U" "$f"; grep -cx "INV_RESPALDO_DATABASE_URL=postgresql://inv_respaldo:[0-9a-f]\{64\}@inv-008-db:5432/inversiones" "$f"'
+  ```
+  - Debe imprimir `600 root` y `1`. La clave no sale en pantalla ni en el historial.
+  - Si imprime `0`, la línea ya estaba con otro formato y el comando no la tocó. `crear-roles-prod.sh` abortaría con ella: corríjala con `sudo nano`, sin mostrar la pantalla.
+- **Orden de la transición** (decidido por el Líder):
+  1. agregar la línea `INV_RESPALDO_DATABASE_URL` (el comando de arriba);
+  2. `sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh`. Debe decir «creando o actualizando inv_respaldo (con su clave; clave por stdin)» y, al final, `roles listos:` con los 7 roles: `inv_alertas`, `inv_app`, `inv_dueno`, `inv_ia`, `inv_lectura`, `inv_precios` e `inv_respaldo`. Los que no tengan su línea salen con «(sin LOGIN)»;
+  3. el despliegue (`desplegar-prod.sh`). Sin la línea, Compose se niega a arrancar (la variable es obligatoria con `:?`);
+  4. la rotación de `inv_dueno` (abajo, «Rotación»), **después** del despliegue. Ese despliegue recrea `inv-008-respaldo` con `inv_respaldo`; si la rotación fuera antes, el respaldo de las 02:30 fallaría.
 
 **Clave de `age`.** Se genera en el Mac. La **privada** va directo al gestor de contraseñas de Jelk y **nunca** va al VPS. Al VPS solo va la **pública** (`age1…`).
 ```sh
@@ -220,6 +237,110 @@ docker run --rm --entrypoint age-keygen inv-008-vigia:<sha>
 **Rotación:**
 - **Cuándo:** todas las claves una vez al año y ante cualquier sospecha.
 - **Claves de los roles** (también la de `inv_precios`): se cambian en el archivo y se corre `crear-roles-prod.sh`.
+- **Rotar la clave de `inv_dueno`** (P-13, decidido por el Líder). Va **después** del despliegue que recrea `inv-008-respaldo` con `inv_respaldo` (orden de la transición, arriba). Si se rota antes, el respaldo de las 02:30 falla: el contenedor sigue con la clave vieja.
+  - **Sesión:** todo corre en **una sola sesión de root** (`sudo bash`, no `sudo -s`), para que las variables sigan vivas entre pasos. La sesión tiene que ser bash, porque `$COMPOSE` va sin comillas y lleva `[[ =~ ]]`, y en zsh `$COMPOSE` no se separa en palabras. **Ningún paso usa `exit`:** cerraría la sesión y se perdería `old`. La clave nueva y la línea vieja **nunca** van en los argumentos de un programa externo (se verían en `ps`): solo por variables de entorno, por stdin o con builtins del shell.
+  - **Variables** (las mismas de la §1; se definen antes de los resguardos, porque las usan los resguardos y los pasos 2 a 4):
+    ```sh
+    B='<raíz>'   # <ver ESTADO en la gestión>
+    R="$(sed -n 's/^INV_RESPALDOS_DIR=//p' "$B/inv-008.conf")"
+    COMPOSE="env INV_RESPALDOS_DIR=$R INV_RUTA_PAUSA=$B/repo/008-2026-INVERSIONES/scripts/pausar-008.sh docker compose -p inv-008-prod -f $B/repo/008-2026-INVERSIONES/docker-compose.prod.yml --env-file $B/.env.inversiones.production"
+    f="$B/.env.inversiones.production"
+    ```
+  - **Resguardos previos** (corren antes del paso 1 y otra vez antes del paso 4; si uno falla, no se rota). Son cuatro (los revisa resguardos_previos), y una condición a mano: no con un despliegue o una pausa en curso.
+    - **Control del respaldo:** sobre el entorno del contenedor que corre, solo se imprimen dos números. `inv_respaldo` tiene que dar 1 e `inv_dueno` 0. Si `$COMPOSE ps -q inv-008-respaldo` sale vacío, no se sigue. El comando de lectura del entorno (`sh` dentro del contenedor) es por verificar en el ensayo.
+    - **Sha:** `sha-actual` tiene 40 hex y es igual a la versión de `/api/salud` (`curl -fsS --max-time 10 http://127.0.0.1:5008/api/salud`, con jq, `.estado` = ok y `.version` = sha, el criterio de `salud_ok`, `scripts/desplegar-prod.sh` l.118-123). El formato del sha es el de `scripts/cargar-prod.sh` l.63-64.
+    - **`migrate status`**, de solo lectura, con la misma imagen del migrador: comando por verificar en el ensayo. Si no da 0, no se rota, y lo pendiente va por `desplegar-prod.sh`.
+    - **Franja:** fuera de 02:20-02:50 COT. La franja sale de INV_RESPALDO_HORA (por omisión 0230): si esa hora cambia, se ajusta.
+    ```sh
+    resguardos_previos() {
+      local h sha n_resp n_dueno salud estado version
+      [ -n "$($COMPOSE ps -q inv-008-respaldo)" ] || { echo "inv-008-respaldo no corre: no se rota"; return 1; }
+      n_resp="$($COMPOSE exec -T inv-008-respaldo sh -c 'env | grep -c "postgresql://inv_respaldo:"; exit 0')"
+      n_dueno="$($COMPOSE exec -T inv-008-respaldo sh -c 'env | grep -c "postgresql://inv_dueno:"; exit 0')"
+      echo "respaldo · inv_respaldo: $n_resp · inv_dueno: $n_dueno"
+      [ "$n_resp" = 1 ] && [ "$n_dueno" = 0 ] || { echo "el respaldo no usa solo inv_respaldo: no se rota"; return 1; }
+      sha="$(tr -d '[:space:]' < "$B/estado/sha-actual")"
+      [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "sha-actual no es un sha de 40 hex: no se rota"; return 1; }
+      salud="$(curl -fsS --max-time 10 http://127.0.0.1:5008/api/salud)" || { echo "/api/salud no respondió 200 en 127.0.0.1:5008: no se rota"; return 1; }
+      estado="$(printf '%s' "$salud" | jq -r '.estado // empty' 2>/dev/null)" || return 1
+      version="$(printf '%s' "$salud" | jq -r '.version // empty' 2>/dev/null)" || return 1
+      [ "$estado" = "ok" ] && [ "$version" = "$sha" ] || { echo "/api/salud no dice ok con la versión $sha: no se rota"; return 1; }
+      h="$(TZ=America/Bogota date +%H%M)"
+      { [ "$h" -lt 220 ] || [ "$h" -gt 250 ]; } || { echo "franja 02:20-02:50 COT: no se rota"; return 1; }
+      # migrate status: comando por verificar en el ensayo. Hasta tenerlo verificado, no se rota.
+      echo "migrate status: por verificar en el ensayo: no se rota"; return 1
+    }
+    ```
+  - Hoy resguardos_previos siempre sale 1: la rotación está bloqueada hasta el ensayo. Cómo se desbloquea: tras el ensayo se cambian solo sus dos últimas líneas por la verificación de migrate status, en un cambio con revisión ECC.
+  - **Paso 1 · cambiar la clave en el archivo.** Es una función que usa `return`, no `exit`: `old` queda en la variable de la sesión para el control del paso 3. La clave nueva no se imprime ni se escribe fuera del archivo.
+    ```sh
+    paso1_cambiar_clave() {
+      local k nueva base
+      umask 077
+      old="$(grep '^INV_DUENO_DATABASE_URL=' "$f")"
+      [ "$(grep -c '^INV_DUENO_DATABASE_URL=' "$f")" -eq 1 ] || { unset old; echo "no hay una sola línea INV_DUENO_DATABASE_URL: no se cambió nada"; return 1; }
+      [ "$(grep -cx "INV_DUENO_DATABASE_URL=postgresql://inv_dueno:[A-Za-z0-9._~-]\{32,\}@inv-008-db:5432/inversiones?schema=public&connection_limit=3" "$f")" -eq 1 ] || { unset old; echo "la línea INV_DUENO_DATABASE_URL no tiene la forma esperada: no se cambió nada"; return 1; }
+      k="$(openssl rand -hex 32)" && [ ${#k} -eq 64 ] || { echo "openssl falló: no se cambió nada"; return 1; }
+      base="${old%@inv-008-db*}"; base="${base%:*}"
+      nueva="$base:$k@inv-008-db${old#*@inv-008-db}"
+      NUEVA="$nueva" awk 'BEGIN { n = ENVIRON["NUEVA"] } /^INV_DUENO_DATABASE_URL=/ { print n; next } { print }' "$f" > "$f.nuevo" && chmod 600 "$f.nuevo" && mv "$f.nuevo" "$f" || { echo "no se pudo escribir el archivo: no se sigue"; rm -f "$f.nuevo"; return 1; }
+      unset k nueva base
+      stat -c "%a %U" "$f"
+      grep -cx "INV_DUENO_DATABASE_URL=postgresql://inv_dueno:[0-9a-f]\{64\}@inv-008-db:5432/inversiones?schema=public&connection_limit=3" "$f"
+    }
+    ```
+    En pantalla solo deben salir `600 root` y `1`. Si `grep -cx` da `0`, la línea nueva quedó mal. No se repite el paso 1 ni se sigue por el paso 2: se para y se consulta al Líder. old conserva la línea vieja.
+    Si el paso 1 sale con «no se cambió nada» o con «no se pudo escribir el archivo», el archivo no cambió: se arregla la causa y se empieza de nuevo por los resguardos. Después del mv, el paso 1 no se repite. Si la sesión se cae después del mv, old se pierde: se sigue por el paso 2 con el archivo nuevo, y el control de la clave vieja del paso 3 queda «no hecho»; no se declara hecho, se para ahí y se consulta al Líder.
+  - **Paso 2 · fijar la clave en la base.** En la misma sesión: `$B/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh` (`ALTER ROLE inv_dueno PASSWORD`, con la clave que toma del archivo). Si falla después del `mv`, el archivo ya trae la clave nueva: se arregla la causa y se **repite el paso 2**; la sesión sigue abierta y `old` sigue viva. Mientras tanto, solo el migrador queda sin poder conectar: ni la app ni el respaldo usan `inv_dueno`.
+  - **Paso 3 · controles.** Corren desde otro contenedor, **nunca** desde dentro de la base por `127.0.0.1` (una regla `trust` daría un falso «conecta»).
+    1. Antes de confiar en el resultado, leer con el superusuario qué regla aplica a `inv_dueno` (patrón de `scripts/desplegar-prod.sh` l.285, `verificar_roles`):
+       ```sh
+       $COMPOSE exec -T inv-008-db psql -X -tA -U postgres -d inversiones -c 'SELECT line_number, type, database, user_name, address, auth_method FROM pg_hba_file_rules ORDER BY line_number;'
+       ```
+       Si la regla que aplica a `inv_dueno` desde esa red no pide clave, el control no prueba nada y no se da por bueno.
+    2. Los dos controles, con el mismo comando, desde la imagen vigía (`--entrypoint psql`) en la red `inv-008-prod_inv-008-red-interna` (nombre por verificar en el ensayo; la imagen trae `psql`, por verificar en el ensayo). Por entorno va solo la clave: `PGPASSWORD` se saca de la línea con expansión de parámetros, va con `-e PGPASSWORD` sin valor y se hace `unset` después. La URL nunca va en los argumentos.
+       - **Clave nueva:** la línea se lee del archivo a una variable. Debe conectar (`SELECT 1` da `1`, con rc 0).
+       - **Clave vieja:** sale de `old`. Debe dar error de **autenticación**. Cualquier otro error (de red, de host o de imagen) no cuenta como control: se para.
+    ```sh
+    paso3_controles() {
+      local linea_nueva imagen out rc
+      imagen="inv-008-vigia:$(tr -d '[:space:]' < "$B/estado/sha-actual")"
+      control_dueno() {
+        docker run --rm -e PGPASSWORD --network inv-008-prod_inv-008-red-interna --entrypoint psql "$imagen" -X -tA -h inv-008-db -U inv_dueno -d inversiones -c 'SELECT 1' 2>&1
+      }
+      linea_nueva="$(grep '^INV_DUENO_DATABASE_URL=' "$f")"
+      PGPASSWORD="${linea_nueva#*postgresql://inv_dueno:}"; PGPASSWORD="${PGPASSWORD%%@inv-008-db*}"; export PGPASSWORD
+      out="$(control_dueno)"; rc=$?
+      unset PGPASSWORD linea_nueva
+      [ "$rc" -eq 0 ] && [ "$out" = "1" ] || { unset out; echo "la clave nueva no conecta: PARE"; return 1; }
+      echo "clave nueva: conecta"
+      PGPASSWORD="${old#*postgresql://inv_dueno:}"; PGPASSWORD="${PGPASSWORD%%@inv-008-db*}"; export PGPASSWORD
+      out="$(control_dueno)"; rc=$?
+      unset PGPASSWORD
+      [ "$rc" -eq 0 ] && { unset out; echo "la clave vieja conecta: la rotación no cerró el acceso: PARE"; return 1; }
+      case "$out" in
+        *"password authentication failed"*)
+          echo "clave vieja: error de autenticación (control OK)" ;;
+        *) unset out; echo "clave vieja: otro error: no cuenta como control: PARE"; return 1 ;;
+      esac
+      unset out old
+    }
+    ```
+    Si un control falla, se para con la sesión abierta y `old` viva: se corrige la causa, se repite el paso 2 y después el paso 3. El texto exacto del error de Postgres («password authentication failed») es por verificar en el ensayo.
+  - **Paso 4 · migrador,** una sola vez, después del paso 2, con los cuatro resguardos de arriba (`resguardos_previos`) antes de correrlo. Es el control de que la clave nueva funciona para el migrador:
+    ```sh
+    INV_TAG="$(cat "$B/estado/sha-actual")" $COMPOSE run --rm -T inv-008-migrador; echo "salida: $?"
+    ```
+    Criterio: salida 0 (`echo "salida: $?"`), «[migrador] listo» (`docker/migrar.sh` l.18) y «No pending migrations» (texto de Prisma, por verificar en el ensayo). Si algo falta, no se sigue: puede haber migraciones pendientes, que el migrador aplicaría.
+  - **Secuencia** en una sola sesión, sin `exit`. Es una sola orden: cada paso corre solo si el anterior salió bien (&&):
+    ```sh
+    resguardos_previos && paso1_cambiar_clave &&
+      $B/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh &&
+      paso3_controles &&
+      resguardos_previos && { INV_TAG="$(cat "$B/estado/sha-actual")" $COMPOSE run --rm -T inv-008-migrador; echo "salida: $?"; }
+    ```
+    Si la cadena para, la salida dice en qué paso; se arregla la causa y se sigue a mano desde ese paso, con el resto de la cadena. Los pasos 1 y 3 ya dicen cuándo no se repite y cuándo se para.
+  - Estado: por verificar: su ensayo en pruebas, en el despliegue del paquete E3b (Líder, 10:55:50 y 13:45:21).
 - **`INV_AUTH_SECRET`:** rotarlo cierra las sesiones.
 - **Claves de cifrado (`INV_CIFRADO_CLAVE_V<n>`) y el TOTP:**
   - `scripts/cifrar-existentes.ts` re-cifra `crudo` y `encargo`, pero no conoce `usuario.totpSecreto`.
@@ -347,6 +468,16 @@ docker run --rm --entrypoint age-keygen inv-008-vigia:<sha>
   - Ese despliegue recrea `inv-008-respaldo` (cambió la forma de su bind) e `inv-008-vigia` (recibe la ruta de la pausa).
   - El script se niega a migrar hacia atrás: el sha nuevo debe descender del que corre.
   - Conserva la imagen y el `.tar` actuales y anteriores, y purga solo las `inv-008-*` viejas.
+  - Después del despliegue, a mano (el script no lo hace), en una sesión con las variables de la §1 (B, R y COMPOSE, l.64-66): por verificar en el ensayo; no se corrió. Vale para cada versión siguiente, empezando por el paquete de producción.
+    ```sh
+    sudo $COMPOSE exec -T inv-008-db psql -X -tA -U postgres -d inversiones -c "SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END FROM (SELECT relacl AS acl FROM pg_class WHERE oid = 'public._prisma_migrations'::regclass UNION ALL SELECT attacl FROM pg_attribute WHERE attrelid = 'public._prisma_migrations'::regclass AND attacl IS NOT NULL) x CROSS JOIN LATERAL aclexplode(x.acl) a ORDER BY 1"
+    sudo $COMPOSE exec -T inv-008-db psql -X -tA -U postgres -d inversiones -c "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public._prisma_migrations'::regclass"
+    ```
+    - La primera imprime solo los nombres de quienes tienen permisos sobre `public._prisma_migrations`. Cuenta también PUBLIC (grantee 0) y los permisos de columna (attacl).
+    - Criterio: solo `inv_dueno`; si no sale ninguna línea (relacl NULL y sin permisos de columna), también vale, porque entonces solo tiene permisos el dueño; si aparece otro nombre, o si psql falla, PARE y avise.
+    - La segunda imprime el dueño de la tabla: tiene que ser inv_dueno; si no, PARE y avise.
+    - Por qué: un despliegue anterior pudo dejar a inv_app con SELECT sobre esa tabla; el respaldo de pruebas del 09-12 lo traía.
+    - Alcance: la lectura de inv_respaldo por su membresía en pg_read_all_data (§2) no está en esos permisos y es la prevista.
 - **Reversa por etiqueta, sin migrar y sin consultar GitHub** (sirve con GitHub caído). Acepta la imagen actual o la anterior. **El clon NO se mueve:** se queda en el sha que corre (`estado/sha-actual`), o en uno posterior si un despliegue falló a medias, y solo la imagen vuelve atrás (`verificar_clon` y `verificar_sentido` lo exigen):
   ```sh
   sudo <raíz>/repo/008-2026-INVERSIONES/scripts/desplegar-prod.sh "inv-008-app:$(sudo cat <raíz>/estado/sha-anterior)" --sin-migrar
@@ -586,7 +717,7 @@ Contenedor propio, con la misma imagen de la app y otro entrypoint (`/app/alerta
 
 ## 6 · Respaldos
 - **El contenedor `inv-008-respaldo`** es permanente y programa el respaldo él mismo, sin systemd ni cron del host:
-  - hace `pg_dump -Fc`, con el rol `inv_dueno` y la clave en las variables de libpq, nunca en los argumentos;
+  - hace `pg_dump -Fc`, con el rol `inv_respaldo` (solo lectura, miembro de `pg_read_all_data`; antes lo hacía con `inv_dueno`) y la clave en las variables de libpq, nunca en los argumentos. Esto está leído en `docker/respaldo/respaldo.sh`; **no está verificado con una base real**: esa comprobación es la prueba E5, pendiente;
   - lo pasa por `age -r <pública>`, a las 02:30 COT;
   - deja `<respaldos>/inv-008-AAAAMMDD-HHMMSS[-semanal|-<motivo>].dump.age` con su `.sha256`, los dos `root:respaldo` en 0640;
   - el texto plano nunca toca el disco: si algo falla, no queda ningún archivo.
@@ -604,7 +735,7 @@ Contenedor propio, con la misma imagen de la app y otro entrypoint (`/app/alerta
 **(A) Volumen nuevo, o el VPS perdido.** Con el VPS perdido, primero la §2 completa, incluida `inv-008.conf`. En el VPS:
 ```sh
 $COMPOSE up -d --wait inv-008-db                           # la base nace vacía (POSTGRES_DB)
-sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh   # crea también inv_precios (NOLOGIN sin su línea): sin él, pg_restore se detendría en sus GRANT
+sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh   # crea también inv_precios (NOLOGIN sin su línea, y sin él pg_restore se detendría en sus GRANT) e inv_respaldo (con su línea obligatoria; si hace falta para la restauración, por verificar en E6)
 ```
 En el Mac, con el respaldo de la copia de IDC:
 ```sh
@@ -1067,6 +1198,9 @@ El ensayo del CEO (ESTADO, 2026-11-21) mostró tres razones:
 3. **`pg_dump` avisa de FK circulares** en `lote`, `decision` y `enlace_decision_orden`. Su propio aviso dice que ese volcado de solo datos podría no restaurarse sin desactivar disparadores o quitar las restricciones.
 
 ---
+> v2.26 · 2026-12-10 · 14:56 (-05) · Inversiones · Desarrollo Inv (A8-e de E3b-12, doc-updater) · secuencia en una sola orden con && y su frase de parada; l.292-293 sin contradicción (grep -cx en 0: se para y se consulta al Líder; «no se cambió nada» y «no se pudo escribir» reempiezan por los resguardos); dueño de `_prisma_migrations` en el comando de la §5; el comando de la §5 pide las variables de la §1
+> v2.25 · 2026-12-10 · 14:39 (-05) · Inversiones · Desarrollo Inv (E3b-12, A8-d, doc-updater) · A8-d, cuatro arreglos de redacción: §2 «Son cuatro» con las cuatro que revisa resguardos_previos y la condición a mano en la frase; etiquetas «Por qué» y «Alcance» (sin «Frase»); la rotación y los párrafos del paso 1 y de la Secuencia sin « » (solo «no hecho» entre comillas); l.203 con lo que imprime crear-roles-prod.sh (prefijo, levantando, las cuatro «creando o actualizando…» y «listo»); paso 1: la línea vieja se valida con grep -cx sobre el archivo, sin BASH_REMATCH (no ensayado contra una base real)
+> v2.24 · 2026-12-10 · 14:27 (-05) · Inversiones · Desarrollo Inv (E3b-12, A6-corr, A8, A8-b, A8-c) · A8-c: §2 (l.194 y l.203 según lo que imprime crear-roles-prod.sh; rotación: cuatro resguardos antes del paso 1 y del 4, secuencia de la sesión, franja desde INV_RESPALDO_HORA, paso 1 valida la línea vieja antes de generar la clave y limpia sus variables, paso 3 corta si la clave vieja conecta antes del case); §5: control de permisos de `_prisma_migrations` después del despliegue (por verificar en el ensayo; no se corrió). A8-b: la cláusula de clave distinta por rol, sin el propio rol (R8); la sesión de la rotación es `sudo bash`; `resguardos_previos` compara `/api/salud` con jq (`estado` ok y `version` = sha, criterio de `salud_ok` l.118-123). A8: §1 el respaldo con `inv_respaldo` (R6); §2 la transición con cuatro pasos (la rotación después del despliegue), la rotación con sus resguardos, el control del respaldo y los controles de la clave con `pg_hba_file_rules` y la imagen vigía, y la cláusula de clave distinta por rol (R2, R3, R4, R8, R10); §6 el comentario de crear-roles-prod.sh por verificar en E6 (R7); Estado de la rotación. §2: línea `INV_RESPALDO_DATABASE_URL` (rol inv_respaldo), orden de la transición y rotación de `inv_dueno` sin la clave en pantalla ni en argumentos, con el migrador tras `crear-roles-prod.sh` y su control desde otro contenedor; §6: el `pg_dump` del respaldo con inv_respaldo (pendiente de verificar con una base real, E5) y el comentario de crear-roles-prod.sh
 > v2.23 · 2026-11-26 · 10:00 (-05) · Inversiones · Fábrica Inversiones (frente ia-analizar) · §5: el análisis a demanda («Analizar con IA»), su interruptor y sus condiciones; `INV_IA_SERVICIO_URL`
 > v2.22 · 2026-11-25 · 23:19 (-05) · Inversiones · Fábrica Inversiones (frente ia-correr-ahora) · §5: `servicio-ia.mjs ahora`, el resumen de hoy a mano (reglas, reintentos, salida, memoria y conexiones)
 > v2.21 · 2026-11-23 · 20:11 (-05) · Inversiones · Fábrica Inversiones (frente servicio-ia) · §1 y §5: el servicio `inv-008-ia` (E6, D-026), sus tres variables opcionales, su red y el control de su salida
