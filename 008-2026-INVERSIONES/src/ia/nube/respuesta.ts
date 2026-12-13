@@ -4,10 +4,10 @@ import "server-only";
  * error, ni sus cabeceras, ni su cuerpo; solo un motivo de la lista cerrada y un código como detalle.
  *
  * Una respuesta 200 con `usage` válido se factura, así que vuelve SIEMPRE como éxito con sus tokens, para que el
- * registro la cuente en el tope (el contrato no lleva tokens en un fallo). Su salida es el texto del modelo solo si
+ * registro guarde sus tokens (el contrato no lleva tokens en un fallo). Su salida es el texto del modelo solo si
  * terminó bien: `end_turn`, únicamente bloques de texto o de pensamiento, texto bien formado y dentro de
  * `MAX_SALIDA_CRUDA`. Si no (un rechazo del modelo, `max_tokens`, una herramienta…), la salida va vacía y el validador
- * la rechaza. Sin `usage` válido no hay qué contar: ERROR_PROVEEDOR · RESPUESTA_INVALIDA (y el generador reserva).
+ * la rechaza. Sin `usage` válido no hay qué contar: ERROR_PROVEEDOR · RESPUESTA_INVALIDA.
  */
 import { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from "@anthropic-ai/sdk";
 import { esObjetoPlano, type Registro } from "../formas";
@@ -21,7 +21,7 @@ export const DETALLES_NUBE = Object.freeze([
   ...CODIGOS_APAGADO_NUBE,
   "ABORTADO", "TIEMPO_DEL_CLIENTE", "TIEMPO_DEL_PROVEEDOR",
   "SIN_CONEXION", "MODELO_NO_ENCONTRADO", "LIMITE_DE_PEDIDOS", "SERVICIO_NO_DISPONIBLE", "SOBRECARGA",
-  "TOPE_DEL_MES", "GASTO_NO_VERIFICABLE", "LIMITE_DE_GASTO_DEL_PROVEEDOR",
+  "LIMITE_DE_GASTO_DEL_PROVEEDOR",
   "PEDIDO_INVALIDO", "VISTA_NO_CIEGA", "ESQUEMA_NO_ADMITIDO", "PEDIDO_RECHAZADO", "NO_AUTORIZADO", "PAGO_REQUERIDO", "PROHIBIDO",
   "PEDIDO_DEMASIADO_GRANDE", "ERROR_DEL_SERVIDOR", "ERROR_DESCONOCIDO", "RESPUESTA_INVALIDA", "RESPUESTA_DEMASIADO_GRANDE",
   "DESTINO_NO_PERMITIDO", "EXCEPCION_INTERNA",
@@ -85,6 +85,7 @@ export function leerRespuesta(crudo: unknown, latenciaMs: number, modelo: Modelo
   });
 }
 
+/** El límite de gasto que Jelk fije en la consola del proveedor: es un error del proveedor, no un control nuestro. */
 const CODIGO_LIMITE_DE_GASTO = "enforced_spend_limit_reached";
 
 /** Por estado HTTP: 4xx del pedido o de la cuenta → ERROR_PROVEEDOR; no disponible por un rato → MODELO_NO_DISPONIBLE. */
@@ -126,22 +127,4 @@ export function traducirError(error: unknown, senal: AbortSignal): FalloGeneraci
   }
   if (error instanceof APIError && tieneEstado(error)) return porEstado(error);
   return falloNube("ERROR_PROVEEDOR", "EXCEPCION_INTERNA");
-}
-
-/** Un 408 o un 5xx pudo llegar después de que el modelo trabajó (no está verificado que no se cobre). */
-const ESTADO_QUE_PUDO_COBRARSE = (estado: number): boolean => estado === 408 || estado >= 500;
-
-/**
- * ¿Pudo cobrarse la llamada sin que se sepa cuánto? Sí, por las dudas, si el pedido pudo llegar al modelo y no volvió
- * un `usage`: un aborto, un corte de tiempo o de conexión, una respuesta demasiado grande, un 408 o un 5xx (incluidos
- * la sobrecarga y el servicio no disponible), o un error desconocido. No, si el servidor rechazó el pedido con otro 4xx
- * (validación, credencial, permiso, límite de pedidos) o si el transporte no lo dejó salir.
- */
-export function hayPosibleCobro(error: unknown): boolean {
-  if (error instanceof APIConnectionError) {
-    const causa: unknown = error.cause;
-    return !(causa instanceof ErrorTransporteNube && causa.codigo === "DESTINO_NO_PERMITIDO");
-  }
-  if (error instanceof APIUserAbortError) return true;
-  return error instanceof APIError && tieneEstado(error) ? ESTADO_QUE_PUDO_COBRARSE(error.status) : true;
 }

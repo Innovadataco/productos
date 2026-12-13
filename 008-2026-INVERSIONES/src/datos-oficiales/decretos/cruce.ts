@@ -21,11 +21,16 @@
  * - La diferencia se llama «diferencia bruto − neto»: no se le da otro nombre mientras el extracto no diga qué es. No
  *   hay umbral sobre ella (sería una tasa supuesta): solo un neto mayor que el bruto es REVISAR.
  * - Los montos se cuentan en millonésimas de peso (bigint): exactos, sin el redondeo a 20 dígitos de Decimal.
+ * - DIV-USD: un decreto en USD no se convierte (no hay TRM inventada): su bruto queda en dólares y NO se suma ni se compara con el neto de Trii
+ *   (que llega en pesos). Entra al grupo (así el pago de Trii no queda SIN_DECRETO) y el grupo sale EN_USD, sin bruto esperado ni diferencia;
+ *   los motivos que no dependen de un bruto en pesos (decreto repetido, tenencia, pago antes de la ex, disputa, carga que no cubre) siguen y lo
+ *   dejan REVISAR; NETO_MAYOR_QUE_BRUTO no existe sin un bruto en pesos. Un grupo con decretos en pesos y en dólares a la vez tampoco suma monedas.
  * Informa; no recomienda comprar ni vender.
  */
 import { Prisma, type TipoDividendo } from "@prisma/client";
 import { sumarDias } from "../../plan/fechas";
 import { tenenciaAntesDeLaEx, type MovimientoTenencia } from "../../plan/tenencia";
+import type { MonedaDecreto } from "./moneda";
 import {
   VENTANA_PAGO_ANTES_DIAS, VENTANA_PAGO_DESPUES_DIAS, agruparPorFechaDePago, asignarPagos, finVentana, type AsignacionDePagos, type GrupoDePago,
 } from "./ventana";
@@ -38,8 +43,9 @@ export interface DecretoCruce {
   readonly instrumentoId: string;
   readonly tipo: TipoDividendo;
   readonly cuota: number;
-  /** A lo sumo 6 decimales (DECIMAL(20,6)). */
+  /** A lo sumo 6 decimales (DECIMAL(20,6)), en la moneda de `moneda`: sin convertir. */
   readonly valorPorAccion: Prisma.Decimal;
+  readonly moneda: MonedaDecreto;
   readonly fechaEx: Date;
   readonly fechaPago: Date;
 }
@@ -54,12 +60,12 @@ export interface PagoTrii {
   readonly tipo: TipoDividendo;
 }
 
-export const ESTADOS_CRUCE = ["RECIBIDO", "PENDIENTE", "NO_RECIBIDO", "SIN_DECRETO", "REVISAR"] as const;
+export const ESTADOS_CRUCE = ["RECIBIDO", "PENDIENTE", "NO_RECIBIDO", "SIN_DECRETO", "REVISAR", "EN_USD"] as const;
 export type EstadoCruce = (typeof ESTADOS_CRUCE)[number];
 
 /** Por qué un grupo es REVISAR; salen en este orden. */
 export const MOTIVOS_REVISAR = [
-  "DECRETO_REPETIDO", "TENENCIA_NEGATIVA", "PAGO_SIN_TENENCIA", "NETO_MAYOR_QUE_BRUTO", "PAGO_ANTES_DE_LA_EX", "PAGO_EN_DISPUTA", "CARGA_NO_CUBRE_LA_EX",
+  "DECRETO_REPETIDO", "TENENCIA_NEGATIVA", "PAGO_SIN_TENENCIA", "NETO_MAYOR_QUE_BRUTO", "PAGO_ANTES_DE_LA_EX", "PAGO_EN_DISPUTA", "CARGA_NO_CUBRE_LA_EX", "MONEDAS_MEZCLADAS",
 ] as const;
 export type MotivoRevisar = (typeof MOTIVOS_REVISAR)[number];
 
@@ -69,9 +75,10 @@ export interface DecretoCruzado {
   readonly cuota: number;
   readonly fechaEx: Date;
   readonly valorPorAccion: Prisma.Decimal;
+  readonly moneda: MonedaDecreto;
   /** Al cierre del día anterior a la ex, por operación. Negativa si faltan compras cargadas (se muestra, no se recorta). */
   readonly tenenciaAntesDeLaEx: bigint;
-  /** valor por acción × tenencia antes de la ex: ESTIMADO (P12). */
+  /** valor por acción × tenencia antes de la ex: ESTIMADO (P12), en la moneda del decreto (en USD, sin convertir). */
   readonly bruto: Prisma.Decimal;
 }
 
@@ -83,11 +90,11 @@ export interface FilaCruce {
   /** Vacío en SIN_DECRETO. */
   readonly decretos: readonly DecretoCruzado[];
   readonly pagos: readonly PagoTrii[];
-  /** null en SIN_DECRETO. */
+  /** En pesos. null en SIN_DECRETO y en un grupo con un decreto en USD (que no se convierte). */
   readonly brutoEsperado: Prisma.Decimal | null;
   /** null sin pagos. */
   readonly netoRecibido: Prisma.Decimal | null;
-  /** bruto − neto; null si falta alguno de los dos. */
+  /** bruto − neto; null si falta alguno de los dos (y en un grupo con un decreto en USD). */
   readonly diferenciaBrutoNeto: Prisma.Decimal | null;
   /** Solo en REVISAR. */
   readonly motivos: readonly MotivoRevisar[];
@@ -161,7 +168,12 @@ export const agruparDecretos = (decretos: readonly DecretoCruce[]): Grupo[] => a
 interface Calculo {
   readonly grupo: Grupo;
   readonly decretos: readonly DecretoCruzado[];
+  /** Solo los decretos en pesos: el USD no se suma. */
   readonly brutoMicros: bigint;
+  /** El grupo tiene algún decreto en USD: no hay un bruto en pesos contra el cual comparar el neto de Trii. */
+  readonly enUsd: boolean;
+  /** El grupo tiene decretos en pesos Y en dólares: monedas que nunca se suman (REVISAR). */
+  readonly mezclaMonedas: boolean;
   readonly pagos: readonly PagoTrii[];
   readonly enDisputa: boolean;
   readonly exMinima: Date;
@@ -175,11 +187,12 @@ function calcular(grupo: Grupo, e: EntradaCruce, a: Asignacion): Calculo {
     return { d, tenencia, micros: aMicros(d.valorPorAccion) * tenencia };
   });
   const decretos = partes.map(({ d, tenencia, micros }): DecretoCruzado => ({
-    decretoId: d.id, tipo: d.tipo, cuota: d.cuota, fechaEx: d.fechaEx, valorPorAccion: d.valorPorAccion, tenenciaAntesDeLaEx: tenencia, bruto: deMicros(micros),
+    decretoId: d.id, tipo: d.tipo, cuota: d.cuota, fechaEx: d.fechaEx, valorPorAccion: d.valorPorAccion, moneda: d.moneda, tenenciaAntesDeLaEx: tenencia, bruto: deMicros(micros),
   }));
   const ex = grupo.decretos.map((d) => d.fechaEx.getTime());
   return {
-    grupo, decretos, brutoMicros: partes.reduce((s, x) => s + x.micros, 0n), pagos: a.porGrupo.get(grupo.clave) ?? [],
+    grupo, decretos, brutoMicros: partes.filter((x) => x.d.moneda === "COP").reduce((s, x) => s + x.micros, 0n), enUsd: grupo.decretos.some((d) => d.moneda === "USD"),
+    mezclaMonedas: new Set(grupo.decretos.map((d) => d.moneda)).size > 1, pagos: a.porGrupo.get(grupo.clave) ?? [],
     enDisputa: a.enDisputa.has(grupo.clave), exMinima: new Date(Math.min(...ex)), exMaxima: new Date(Math.max(...ex)),
   };
 }
@@ -194,10 +207,11 @@ function motivosDe(c: Calculo, cubiertoHasta: Date | null, netoMicros: bigint): 
     DECRETO_REPETIDO: hayRepetido(c),
     TENENCIA_NEGATIVA: c.decretos.some((d) => d.tenenciaAntesDeLaEx < 0n),
     PAGO_SIN_TENENCIA: conPagos && sinTenenciaEn(c),
-    NETO_MAYOR_QUE_BRUTO: conPagos && netoMicros > c.brutoMicros + TOLERANCIA_POR_PAGO_MICROS * BigInt(c.pagos.length),
+    NETO_MAYOR_QUE_BRUTO: conPagos && !c.enUsd && netoMicros > c.brutoMicros + TOLERANCIA_POR_PAGO_MICROS * BigInt(c.pagos.length),
     PAGO_ANTES_DE_LA_EX: c.pagos.some((p) => p.fechaPago < c.exMinima),
     PAGO_EN_DISPUTA: c.enDisputa,
     CARGA_NO_CUBRE_LA_EX: conPagos && !cargasCubrenLaEx(c, cubiertoHasta),
+    MONEDAS_MEZCLADAS: c.mezclaMonedas,
   };
   return MOTIVOS_REVISAR.filter((m) => hay[m]);
 }
@@ -210,6 +224,13 @@ function estadoSinPagos(c: Calculo, e: EntradaCruce): EstadoCruce {
   return referencia > fin && e.ultimoPagoTrii > fin ? "NO_RECIBIDO" : "PENDIENTE";
 }
 
+/** Sin motivos de revisión. Un grupo en USD con pagos es EN_USD (no se compara); sin pagos, el NO_RECIBIDO de la ventana vencida vale igual que en pesos. */
+function estadoSinMotivos(c: Calculo, e: EntradaCruce, conPagos: boolean): EstadoCruce {
+  if (conPagos) return c.enUsd ? "EN_USD" : "RECIBIDO";
+  const sinPagos = estadoSinPagos(c, e);
+  return c.enUsd && sinPagos === "PENDIENTE" ? "EN_USD" : sinPagos;
+}
+
 function filaDelGrupo(c: Calculo, e: EntradaCruce): FilaCruce | SinTenencia {
   const netoMicros = c.pagos.reduce((s, p) => s + aMicros(p.montoNeto), 0n);
   const motivos = motivosDe(c, e.cubiertoHasta, netoMicros);
@@ -217,11 +238,11 @@ function filaDelGrupo(c: Calculo, e: EntradaCruce): FilaCruce | SinTenencia {
   if (!conPagos && motivos.length === 0 && sinTenenciaEn(c) && cargasCubrenLaEx(c, e.cubiertoHasta)) {
     return { instrumentoId: c.grupo.instrumentoId, fechaPago: c.grupo.fechaPago, decretoIds: c.decretos.map((d) => d.decretoId) };
   }
-  const estado: EstadoCruce = motivos.length > 0 ? "REVISAR" : conPagos ? "RECIBIDO" : estadoSinPagos(c, e);
+  const estado: EstadoCruce = motivos.length > 0 ? "REVISAR" : estadoSinMotivos(c, e, conPagos);
   return {
     estado, instrumentoId: c.grupo.instrumentoId, fechaPago: c.grupo.fechaPago, decretos: c.decretos, pagos: c.pagos,
-    brutoEsperado: deMicros(c.brutoMicros), netoRecibido: conPagos ? deMicros(netoMicros) : null,
-    diferenciaBrutoNeto: conPagos ? deMicros(c.brutoMicros - netoMicros) : null, motivos,
+    brutoEsperado: c.enUsd ? null : deMicros(c.brutoMicros), netoRecibido: conPagos ? deMicros(netoMicros) : null,
+    diferenciaBrutoNeto: conPagos && !c.enUsd ? deMicros(c.brutoMicros - netoMicros) : null, motivos,
   };
 }
 

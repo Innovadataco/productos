@@ -1,13 +1,13 @@
 /**
  * El archivo de paquetes exportados (E7): lo imprime `scripts/exportar-hechos-ia.ts` (vía B, en producción) y lo lee el
  * arnés con `--paquetes` (en el Mac). Forma cerrada: `{ version: "exportacion-hechos-v1", paquetes: [<paquete>…] }`,
- * con un paquete por tipo como lo guarda `resumen_ia` (los campos de `PaqueteHechos`). Al leer, cada paquete vuelve a
+ * con un paquete por tipo como lo guarda `resumen_ia` (los campos de `PaqueteHechos<TipoCiego>`). Al leer, cada paquete vuelve a
  * entrar por `leerPaquete`: se reconstruye y su hash tiene que cuadrar; si no, el archivo entero se rechaza. Cierra en
  * fallo con códigos, sin repetir nada del archivo (trae cifras y nombres del portafolio).
  */
-import { TIPOS_RESUMEN, type PaqueteHechos, type TipoResumen } from "../contrato";
+import { TIPOS_CIEGOS, type PaqueteHechos, type TipoCiego } from "../contrato";
 import { esObjetoPlano, soloCampos } from "../formas";
-import { esPaqueteConstruido, leerPaquete } from "../paquete";
+import { esPaqueteConstruido, leerPaqueteCiego } from "../paquete";
 import type { CasoEvaluacion } from "./tipos";
 
 export const VERSION_EXPORTACION = "exportacion-hechos-v1";
@@ -28,16 +28,16 @@ export class ErrorExportacion extends Error {
 
 const CAMPOS: readonly string[] = Object.freeze(["version", "paquetes"]);
 
-function exigirTiposUnicos(tipos: readonly TipoResumen[]): void {
+function exigirTiposUnicos(tipos: readonly TipoCiego[]): void {
   if (tipos.length === 0) throw new ErrorExportacion("SIN_PAQUETES");
   if (new Set(tipos).size !== tipos.length) throw new ErrorExportacion("TIPO_REPETIDO");
 }
 
 /** El JSON del export: los paquetes construidos, en el orden de los tipos del contrato. */
-export function serializarExportacion(paquetes: readonly PaqueteHechos[]): string {
+export function serializarExportacion(paquetes: readonly PaqueteHechos<TipoCiego>[]): string {
   if (!paquetes.every(esPaqueteConstruido)) throw new ErrorExportacion("PAQUETE_INVALIDO");
   exigirTiposUnicos(paquetes.map((p) => p.tipo));
-  const ordenados = [...paquetes].sort((a, b) => TIPOS_RESUMEN.indexOf(a.tipo) - TIPOS_RESUMEN.indexOf(b.tipo));
+  const ordenados = [...paquetes].sort((a, b) => TIPOS_CIEGOS.indexOf(a.tipo) - TIPOS_CIEGOS.indexOf(b.tipo));
   return `${JSON.stringify({ version: VERSION_EXPORTACION, paquetes: ordenados })}\n`;
 }
 
@@ -49,9 +49,9 @@ function aJson(bytes: Uint8Array): unknown {
   }
 }
 
-function reconstruir(guardado: unknown): PaqueteHechos {
+function reconstruir(guardado: unknown): PaqueteHechos<TipoCiego> {
   try {
-    return leerPaquete(guardado);
+    return leerPaqueteCiego(guardado);
   } catch {
     throw new ErrorExportacion("PAQUETE_INVALIDO");
   }

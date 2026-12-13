@@ -63,6 +63,7 @@ describe("decretos · salida del CLI", () => {
     expect(todo).toContain("todo el archivo · USUARIO_NO_AUTORIZADO");
     expect(todo.match(/ESPECIE_NO_REGISTRADA: /g)).toHaveLength(1);
     expect(todo).toMatch(/MONEDA_NO_ADMITIDA: .*P11/);
+    expect(todo).toMatch(/MONEDA_NO_ADMITIDA: .*COP.*USD/);
     expect(todo).toMatch(/USUARIO_NO_AUTORIZADO: .*dueño activo/);
     expect(s.errores.at(-1)).not.toBe(PARE_VIA_B);
     expect(salidaDecretos(r, PROD).errores.at(-1)).toBe(PARE_VIA_B);
@@ -86,5 +87,14 @@ describe("decretos · salida del CLI", () => {
     expect(salidaArchivo("ARCHIVO_DEMASIADO_GRANDE", LOCAL).codigoSalida).toBe(3);
     expect(salidaArchivo("ARCHIVO_NO_REGULAR", LOCAL).codigoSalida).toBe(2);
     expect(salidaArchivo("ARCHIVO_ILEGIBLE", PROD)).toMatchObject({ codigoSalida: 2, errores: [expect.stringContaining("ARCHIVO_ILEGIBLE"), PARE_VIA_B] });
+  });
+
+  it("CLAVE_OCUPADA dice qué pasa sin afirmar quién la puso (no se sabe) y manda a avisar", () => {
+    const { codigo, todo } = texto({ modo: "APLICAR", estado: "RECHAZADO", total: 1, hallazgos: [{ linea: 2, columna: null, codigo: "CLAVE_OCUPADA" }] });
+    expect(codigo).toBe(3);
+    expect(todo).toContain("CLAVE_OCUPADA");
+    expect(todo).not.toMatch(/sembr/i);
+    expect(todo).toMatch(/otra fila|ya existe/);
+    expect(todo).toMatch(/avise/);
   });
 });

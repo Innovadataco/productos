@@ -66,3 +66,12 @@ describe("decretos · ayuda", () => {
     expect(prod.errores).toEqual(["❌ argumentos · FALTA_EMAIL", USO_VIA_B_DECRETOS, PARE_VIA_B]);
   });
 });
+
+describe("decretos · la ayuda dice las monedas (DIV-USD)", () => {
+  it("el uso de importar-decretos admite moneda=COP o moneda=USD (dinero siempre) y ya no dice «solo en pesos»", () => {
+    expect(USO_IMPORTAR_DECRETOS).toContain("moneda=COP o moneda=USD");
+    expect(USO_IMPORTAR_DECRETOS).toContain("forma=DINERO");
+    expect(USO_IMPORTAR_DECRETOS).not.toMatch(/Solo en pesos/);
+    expect(USO_IMPORTAR_DECRETOS).toMatch(/USD.*no se convierte/);
+  });
+});

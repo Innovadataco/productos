@@ -1,19 +1,35 @@
 /**
- * El pedido del simulador «¿y si…?» de /operar (POST /api/operar/simular): EXACTAMENTE seis claves (el saldo en el comisionista puede ir vacío), todas texto y
- * cortas. La cantidad y el precio se escriben como en la ficha («3.172», «4.613,27») y se convierten sin punto
+ * El pedido del simulador «¿y si…?» de /operar (POST /api/operar/simular): Siete campos (ocho con `instanteYahoo`, diez con la punta, once con ambas): todas son texto y cortas; el saldo en el comisionista va siempre vacío (D-039) y el precio actual de trii Pro puede ir vacío. La cantidad y el precio se escriben como en la ficha («3.172», «4.613,27») y se convierten sin punto
  * flotante, con un tope de largo ANTES de BigInt y de Decimal. Lo que se convierte, el motor lo revisa otra vez (lado,
- * cantidad, precio y tenencia) y devuelve sus errores como datos. El pedido no guarda nada. Puro.
+ * cantidad, precio y tenencia) y devuelve sus errores como datos. Un texto con el carácter nulo invalida el pedido. El pedido no guarda nada (guardarlo es de quien lo llama); `crudo` conserva lo recibido. Puro.
  */
 import { Prisma } from "@prisma/client";
 import { objetoConClaves } from "@/plan/edicion/comun";
 import { leerEnteroEs, leerMontoEs } from "@/plan/importar/valores-es";
 import { COMISIONISTAS, type Comisionista, type LadoSimulado, type OperacionSimulada } from "../simulador/tipos";
+import { MAX_LARGO_NUMERO, PRECIO_MAX, precioOpcionalEs } from "./precio-es";
+import { leerPunta, type LecturaPunta } from "./punta";
 
-export const CLAVES_SIMULACION = ["instrumentoId", "lado", "cantidad", "precioLimite", "comisionista", "saldoComisionista"] as const;
+export const CLAVES_SIMULACION = ["instrumentoId", "lado", "cantidad", "precioLimite", "comisionista", "saldoComisionista", "precioActual"] as const;
 export type CampoSimulacion = (typeof CLAVES_SIMULACION)[number];
+/**
+ * S-PUNTA · las tres claves OPCIONALES de la punta (compra y venta de trii, y su hora). El pedido es de siete claves o de diez (las siete más estas
+ * tres, todas juntas): sin punta el cliente manda las siete de siempre. «Explicar con IA» sigue exigiendo solo las siete.
+ */
+export const CLAVES_PUNTA = ["puntaCompra", "puntaVenta", "puntaHora"] as const;
 
-/** Un número escrito cabe de sobra en esto (el tope del motor tiene 14 cifras, más puntos de miles y decimales). */
-export const MAX_LARGO_NUMERO = 32;
+/**
+ * D-038 · la clave OPCIONAL que apunta a la barra de Yahoo de la que salió el precio actual (instante UTC al minuto). Exige un precio actual escrito;
+ * que exista o coincida lo decide el servidor después (si no, la fuente es «escrito»): aquí solo se valida el formato. Combinaciones: 7, 8, 10 u 11 claves.
+ */
+export const CLAVES_YAHOO = ["instanteYahoo"] as const;
+const INSTANTE_YAHOO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/;
+/** PostgreSQL no guarda el carácter nulo en un texto (22021): precedente en src/plan/edicion/comun.ts. */
+const NULO = "\u0000";
+
+export { MAX_LARGO_NUMERO };
+/** El tope del precio actual de una acción que se escribe a mano: un millón de pesos (inclusive). */
+export const PRECIO_ACTUAL_MAX = PRECIO_MAX;
 /** Los ids de la base son cuid; el guion se admite para los de las pruebas. */
 const ID = /^[a-z0-9-]{1,64}$/;
 const LADOS: readonly LadoSimulado[] = ["COMPRAR", "VENDER"];
@@ -21,8 +37,16 @@ const LADOS: readonly LadoSimulado[] = ["COMPRAR", "VENDER"];
 export interface PedidoSimulacion {
   readonly operacion: OperacionSimulada;
   readonly comisionista: Comisionista;
-  /** El saldo disponible en el comisionista que escribió el dueño; null si lo dejó vacío (la caja sale de A&V). */
-  readonly saldo: Prisma.Decimal | null;
+  /** D-039 · el saldo ya no se escribe: siempre null (la caja sale de A&V). La clave sigue en el pedido porque «Explicar con IA» exige las siete. */
+  readonly saldo: null;
+  /** El precio que el dueño ve en trii Pro (tiempo real) para la especie operada; null si lo dejó vacío (se usa el último cierre). No se guarda. */
+  readonly precioActual: Prisma.Decimal | null;
+  /** La punta escrita (leída, o ignorada con su motivo); sin la propiedad si no se escribió: el pedido de siete claves es el de siempre. */
+  readonly punta?: LecturaPunta;
+  /** El puntero a la barra de Yahoo (ya con formato válido y con precio actual escrito); sin la propiedad si no llegó. */
+  readonly instanteYahoo?: string;
+  /** Las claves recibidas tal como llegaron: texto como texto; lo que no era texto, en su JSON. */
+  readonly crudo: Readonly<Record<string, string>>;
 }
 
 export type LecturaSimulacion = { readonly ok: true; readonly valor: PedidoSimulacion } | { readonly ok: false; readonly campos: readonly CampoSimulacion[] };
@@ -38,26 +62,35 @@ function precioDe(v: unknown): Prisma.Decimal | null {
   return leido === null ? null : new Prisma.Decimal(leido);
 }
 
-/** Opcional: vacío (o solo espacios) es null; escrito, un monto de cero o más como en la ficha; si no se lee, undefined. */
-function saldoDe(v: unknown): Prisma.Decimal | null | undefined {
-  if (typeof v !== "string" || v.length > MAX_LARGO_NUMERO) return undefined;
-  if (v.trim() === "") return null;
-  const leido = leerMontoEs(v.trim());
-  if (leido === null) return undefined;
-  const d = new Prisma.Decimal(leido);
-  return d.isNeg() ? undefined : d;
+/** D-039 · el saldo ya no se escribe: solo vacío o espacios (null); con contenido, undefined (el campo se rechaza). */
+function saldoDe(v: unknown): null | undefined {
+  return typeof v === "string" && v.length <= MAX_LARGO_NUMERO && v.trim() === "" ? null : undefined;
 }
 
-/** null si el cuerpo no es un objeto con exactamente esas claves; si no, el pedido o los campos que no se pudieron leer. */
+const COMBINACIONES: readonly (readonly string[])[] = [
+  CLAVES_SIMULACION,
+  [...CLAVES_SIMULACION, ...CLAVES_YAHOO],
+  [...CLAVES_SIMULACION, ...CLAVES_PUNTA],
+  [...CLAVES_SIMULACION, ...CLAVES_PUNTA, ...CLAVES_YAHOO],
+];
+
+const comoTexto = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)));
+
+/** null si el cuerpo no es un objeto con las claves de una combinación válida (7, 8, 10 u 11), si algún texto lleva U+0000 o si `instanteYahoo` está mal o sin precio; si no, el pedido o los campos que no se pudieron leer. */
 export function leerPedidoSimulacion(valor: unknown): LecturaSimulacion | null {
-  const r = objetoConClaves(valor, CLAVES_SIMULACION);
+  const r = COMBINACIONES.reduce<Record<string, unknown> | null>((a, c) => a ?? objetoConClaves(valor, c), null);
   if (r === null) return null;
+  if (Object.values(r).some((v) => typeof v === "string" && v.includes(NULO))) return null;
+  const crudo = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, comoTexto(v)]));
+  const instante = r["instanteYahoo"];
+  if (Object.hasOwn(r, "instanteYahoo") && (typeof instante !== "string" || !INSTANTE_YAHOO.test(instante) || typeof r["precioActual"] !== "string" || r["precioActual"].trim() === "")) return null;
   const instrumentoId = typeof r["instrumentoId"] === "string" && ID.test(r["instrumentoId"]) ? r["instrumentoId"] : null;
   const lado = LADOS.find((l) => l === r["lado"]) ?? null;
   const cantidad = cantidadDe(r["cantidad"]);
   const precioLimite = precioDe(r["precioLimite"]);
   const comisionista = COMISIONISTAS.find((c) => c === r["comisionista"]) ?? null;
   const saldo = saldoDe(r["saldoComisionista"]);
+  const precioActual = precioOpcionalEs(r["precioActual"]);
   const campos: CampoSimulacion[] = [
     ...(instrumentoId === null ? ["instrumentoId" as const] : []),
     ...(lado === null ? ["lado" as const] : []),
@@ -65,7 +98,9 @@ export function leerPedidoSimulacion(valor: unknown): LecturaSimulacion | null {
     ...(precioLimite === null ? ["precioLimite" as const] : []),
     ...(comisionista === null ? ["comisionista" as const] : []),
     ...(saldo === undefined ? ["saldoComisionista" as const] : []),
+    ...(precioActual === undefined ? ["precioActual" as const] : []),
   ];
-  if (instrumentoId === null || lado === null || cantidad === null || precioLimite === null || comisionista === null || saldo === undefined) return { ok: false, campos };
-  return { ok: true, valor: { operacion: { instrumentoId, lado, cantidad, precioLimite }, comisionista, saldo } };
+  if (instrumentoId === null || lado === null || cantidad === null || precioLimite === null || comisionista === null || saldo === undefined || precioActual === undefined) return { ok: false, campos };
+  const punta = leerPunta(r["puntaCompra"], r["puntaVenta"], r["puntaHora"]);
+  return { ok: true, valor: { operacion: { instrumentoId, lado, cantidad, precioLimite }, comisionista, saldo, precioActual, ...(punta === null ? {} : { punta }), ...(typeof instante === "string" ? { instanteYahoo: instante } : {}), crudo } };
 }

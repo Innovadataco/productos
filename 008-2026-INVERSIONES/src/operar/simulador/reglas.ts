@@ -1,7 +1,7 @@
 /**
  * Las reglas del plan que la orden toca. Información, nunca un juicio sobre la operación:
- * - MONTO_ORDEN_BAJO (de portafolio o de la especie): el valor de la orden queda por debajo del monto mínimo que el
- *   dueño fijó (igual no cuenta);
+ * - MONTO_ORDEN_BAJO (de portafolio o de la especie): el valor de la COMPRA queda por debajo del monto mínimo que el
+ *   dueño fijó (igual no cuenta); una venta no se frena por el mínimo;
  * - CIERRE_BAJO o CIERRE_SOBRE de la especie: el precio límite queda del lado que toca el nivel, o en el nivel
  *   (`estadoDelNivel`, la misma regla de la pantalla del plan, con el precio de la orden en lugar del cierre);
  * - otra acción: una regla de la especie (no de portafolio ni de monto) cuya acción no es la de la orden, se cumpla o
@@ -18,8 +18,8 @@ export const rigeHoy = (regla: ReglaSimulada, hoy: Date): boolean => regla.plazo
 
 const esFrente = (e: EstadoNivel): e is FrenteAlNivel => e.estado === "TOCADA" || e.estado === "EN_EL_NIVEL";
 
-function porElMonto(r: ReglaSimulada, valorOrden: Prisma.Decimal): Afectacion[] {
-  return r.nivel !== null && valorOrden.lt(r.nivel) ? [{ tipo: "MONTO_ORDEN_BAJO" }] : [];
+function porElMonto(r: ReglaSimulada, op: OperacionSimulada, valorOrden: Prisma.Decimal): Afectacion[] {
+  return op.lado === "COMPRAR" && r.nivel !== null && valorOrden.lt(r.nivel) ? [{ tipo: "MONTO_ORDEN_BAJO" }] : [];
 }
 
 function porLaEspecie(r: ReglaSimulada, op: OperacionSimulada): Afectacion[] {
@@ -33,7 +33,7 @@ function porLaEspecie(r: ReglaSimulada, op: OperacionSimulada): Afectacion[] {
 function afectacionesDe(r: ReglaSimulada, op: OperacionSimulada, valorOrden: Prisma.Decimal): Afectacion[] {
   const deLaEspecie = r.instrumentoId === op.instrumentoId;
   if (!deLaEspecie && r.instrumentoId !== null) return [];
-  if (r.condicion === "MONTO_ORDEN_BAJO") return porElMonto(r, valorOrden);
+  if (r.condicion === "MONTO_ORDEN_BAJO") return porElMonto(r, op, valorOrden);
   return deLaEspecie ? porLaEspecie(r, op) : [];
 }
 

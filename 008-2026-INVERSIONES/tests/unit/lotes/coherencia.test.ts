@@ -6,7 +6,7 @@ import { primerRechazo, TOLERANCIA_COSTO, ventasSinCuadrar } from "@/lotes/coher
 import type { Asignacion, LoteFifo, VentaFifo } from "@/lotes/tipos";
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
-const lote = (id: string, fecha: string, cantidad: bigint, costo: string): LoteFifo => ({ id, fechaCompra: d(fecha), cantidad, costoTotal: new Prisma.Decimal(costo) });
+const lote = (id: string, fecha: string, cantidad: bigint, costo: string): LoteFifo => ({ id, fechaCompra: d(fecha), cantidad, costo: new Prisma.Decimal(costo) });
 const venta = (id: string, fecha: string, cantidad: bigint): VentaFifo => ({ id, fecha: d(fecha), cantidad });
 const fila = (ventaId: string, loteId: string, cantidad: bigint, costo: string): Asignacion => ({ ventaId, loteId, cantidad, costoBase: new Prisma.Decimal(costo) });
 

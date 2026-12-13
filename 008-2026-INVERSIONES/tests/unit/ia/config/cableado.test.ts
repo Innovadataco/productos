@@ -1,6 +1,6 @@
 /**
  * El cableado (E8): la configuración vigente decide el modo, el límite por pedido, el modelo local DE CADA TAREA, la
- * temperatura de la local y el modelo, el esfuerzo y el tope de la nube; no las constantes. Sin configuración, o con la
+ * temperatura de la local y el modelo, el esfuerzo de la nube; no las constantes. Sin configuración, o con la
  * tarea inactiva, no se llama a nadie (APAGADO). Con generadores falsos y, al final, con los clientes reales de las dos
  * puertas sobre un `fetch` y un SDK falsos: lo elegido llega al cable. Sin red. Datos inventados.
  */
@@ -35,7 +35,7 @@ const LLAVE = { [VARIABLE_LLAVE_NUBE]: "llave-ficticia-nube-4613-37911-alfa" };
 
 describe("corridaDe · qué dice la configuración para una tarea", () => {
   it("una tarea activa: el modo, el límite en ms y su modelo local", () => {
-    expect(corridaDe(VIGENTE_FICTICIA, "DIARIO")).toEqual({ estado: "LISTA", tarea: "DIARIO", modo: "local-luego-nube", limiteMs: 97_000, modeloLocal: "qwen2.5:14b" });
+    expect(corridaDe(VIGENTE_FICTICIA, "DIARIO")).toEqual({ estado: "LISTA", tarea: "DIARIO", modo: "local-luego-nube", limiteMs: 45_000, modeloLocal: "qwen2.5:14b" });
     expect(corridaDe(VIGENTE_FICTICIA, "REGLAS")).toMatchObject({ estado: "LISTA", modeloLocal: "gemma2:27b" });
   });
 
@@ -53,11 +53,10 @@ describe("configLocalDe y configNubeDe", () => {
     expect(configLocalDe(VIGENTE_FICTICIA, "ESCENARIOS")).toBeNull();
   });
 
-  it("la nube: la llave del entorno; el tope, el modelo y el esfuerzo de la configuración", () => {
-    expect(configNubeDe(VIGENTE_FICTICIA, LLAVE)).toMatchObject({ lista: true, topeMicroUsd: 4_610_000n, modelo: "claude-sonnet-5-5", esfuerzo: "medium" });
-    expect(configNubeDe(con({ topeMicroUsd: null }), LLAVE)).toEqual({ lista: false, detalle: "SIN_TOPE" });
+  it("la nube: la llave del entorno; el modelo y el esfuerzo de la configuración", () => {
+    expect(configNubeDe(VIGENTE_FICTICIA, LLAVE)).toMatchObject({ lista: true, modelo: "claude-sonnet-5-5", esfuerzo: "medium" });
     expect(configNubeDe(VIGENTE_FICTICIA, {})).toEqual({ lista: false, detalle: "SIN_LLAVE" });
-    expect(configNubeDe(null, LLAVE)).toEqual({ lista: false, detalle: "SIN_TOPE" });
+    expect(configNubeDe(null, LLAVE)).toEqual({ lista: false, detalle: "SIN_LLAVE" });
   });
 });
 
@@ -67,7 +66,7 @@ describe("generarSegunConfig · con generadores falsos", () => {
     const nube = crearGeneradorFalso({ puerta: "nube", conducta: { tipo: "RESPONDER", salidaCruda: '{"frases":[]}' } });
     const r = await generarSegunConfig(VIGENTE_FICTICIA, [local, nube], entrada());
     expect(r).toMatchObject({ estado: "EXITO", exito: { puerta: "local" } });
-    expect(local.llamadas()[0]?.limiteMs).toBe(97_000);
+    expect(local.llamadas()[0]?.limiteMs).toBe(45_000);
     expect(nube.llamadas()).toHaveLength(0);
   });
 

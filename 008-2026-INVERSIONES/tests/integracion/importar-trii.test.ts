@@ -1,12 +1,17 @@
 // Integración de INV-SPEC-8 contra la base de PRUEBAS. Todos los datos son inventados.
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { descifrarCrudo, type LlaveFilaFuente } from "@/cifrado/campos";
 import { ErrorCifrado } from "@/cifrado/errores";
 import { esSobre } from "@/cifrado/sobre";
+import { asignarClaves } from "@/importacion/trii/clave";
+import { leerCsv } from "@/importacion/trii/csv";
+import type { HechoOrden } from "@/importacion/trii/filas";
+import { interpretarFila } from "@/importacion/trii/filas";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
+import { construirLotes } from "@/lotes/construir";
 
 const db = new PrismaClient();
 let duenoId = "";
@@ -177,6 +182,77 @@ describe("rechazo atómico", () => {
     await importar("o-t2.ficticio.csv", csv(`${ORDENES}"16 abr 2025, 10:00 a. m.",${n},Compra,Aprobado,1,0,100.0,100.0,1.0,101.0\n`));
     const orden = await db.orden.findFirstOrThrow({ where: { instrumento: { nemotecnico: n } } });
     expect(orden.fechaLiquidacion.toISOString().slice(0, 10)).toBe("2025-04-22");
+  });
+});
+
+describe("la «Fecha y hora» es la de la orden puesta: la operación es la primera rueda desde entonces (2027 ficticio)", () => {
+  const CASOS = [
+    { clave: "NO", puesta: "10 feb 2027, 9:00 p. m.", operacion: "2027-02-11", liquidacion: "2027-02-15", etiqueta: "de noche → rueda del día hábil siguiente" },
+    { clave: "FE", puesta: "22 mar 2027, 11:00 a. m.", operacion: "2027-03-23", liquidacion: "2027-03-29", etiqueta: "en festivo (lunes 22-mar) → siguiente hábil; liquida saltando jueves y viernes santos" },
+    { clave: "AN", puesta: "17 feb 2027, 7:30 a. m.", operacion: "2027-02-17", liquidacion: "2027-02-19", etiqueta: "antes de la apertura → ese mismo día" },
+    { clave: "DE", puesta: "18 feb 2027, 10:00 a. m.", operacion: "2027-02-18", liquidacion: "2027-02-22", etiqueta: "dentro de la rueda → sin cambio" },
+    { clave: "VA", puesta: "9 jun 2027, 8:45 a. m.", operacion: "2027-06-09", liquidacion: "2027-06-11", etiqueta: "horario de verano: 8:45 ya está en la rueda (abre 8:30)" },
+    { clave: "VB", puesta: "9 jun 2027, 3:10 p. m.", operacion: "2027-06-10", liquidacion: "2027-06-14", etiqueta: "horario de verano: 3:10 p. m. ya cerró (cierra 15:00)" },
+  ] as const;
+
+  it("guarda puestaEn, fechaOperacion, fechaLiquidacion y la fechaCompra del lote de cada caso", async () => {
+    // Prefijo «ZF»: estas especies quedan con lote y la lectura intradía recorre las especies por orden alfabético con tope; así no se cuelan antes de las de su prueba.
+    const nemos = CASOS.map((c) => nemo(`ZF${c.clave}`));
+    const filas = CASOS.map((c, i) => `"${c.puesta}",${nemos[i]},Compra,Aprobado,1,0,100.0,100.0,1.0,101.0\n`).join("");
+    const r = await importar("o-puesta.ficticio.csv", csv(`${ORDENES}${filas}`));
+    expect(r.estado).toBe("CARGADO");
+    await construirLotes(db);
+    for (const [i, c] of CASOS.entries()) {
+      const orden = await db.orden.findFirstOrThrow({ where: { instrumento: { nemotecnico: nemos[i] } }, include: { lote: true } });
+      expect({ caso: c.etiqueta, operacion: orden.fechaOperacion.toISOString().slice(0, 10) }).toEqual({ caso: c.etiqueta, operacion: c.operacion });
+      expect({ caso: c.etiqueta, liquidacion: orden.fechaLiquidacion.toISOString().slice(0, 10) }).toEqual({ caso: c.etiqueta, liquidacion: c.liquidacion });
+      expect(orden.lote?.fechaCompra.toISOString().slice(0, 10)).toBe(c.operacion);
+      expect(orden.lote?.fechaLiquidacion.toISOString().slice(0, 10)).toBe(c.liquidacion);
+    }
+    const primera = await db.orden.findFirstOrThrow({ where: { instrumento: { nemotecnico: nemos[0] } } });
+    expect(primera.puestaEn.toISOString()).toBe("2027-02-11T02:00:00.000Z"); // 9:00 p. m. COT
+  });
+
+  it("la noche del 31-dic-2027 cae en 2028, sin calendario sembrado: queda por verificar y el archivo se rechaza", async () => {
+    const n = nemo("PV");
+    const r = await importar("o-fin-anio.ficticio.csv", csv(`${ORDENES}"31 dic 2027, 9:00 p. m.",${n},Compra,Aprobado,1,0,100.0,100.0,1.0,101.0\n`));
+    expect(r).toMatchObject({ estado: "RECHAZADO", errores: [{ fila: 2, codigo: "CALENDARIO_BVC_INCOMPLETO" }] });
+    expect(await db.orden.count({ where: { instrumento: { nemotecnico: n } } })).toBe(0);
+  });
+});
+
+describe("reimportar una orden guardada con la regla anterior de fecha (2027 ficticio)", () => {
+  it("la puesta un domingo y guardada con ese mismo domingo como operación: el mismo CSV entra sin conflicto y la fecha vieja no cambia", async () => {
+    const n = nemo("ZRV");
+    const texto = `${ORDENES}"14 feb 2027, 10:00 a. m.",${n},Compra,Aprobado,1,0,100.0,100.0,1.0,101.0\n`; // domingo 14-feb-2027
+    // La tabla orden es de solo inserción: la orden «vieja» se siembra directo, con la clave natural que le daría este mismo CSV.
+    const [encabezado, ...datos] = leerCsv(texto);
+    const interpretada = interpretarFila("TRII_ORDENES", datos[0]!.celdas, datos[0]!.numero);
+    if (!encabezado || !interpretada.ok) throw new Error("el CSV ficticio no se interpretó");
+    const [{ clave, ocurrencia }] = asignarClaves([{ registro: interpretada.registro, fila: datos[0]!.numero }]);
+    const h = interpretada.registro.hecho as HechoOrden;
+    const domingo = new Date("2027-02-14T00:00:00Z"); // lo que daba la regla anterior: el día de la «Fecha y hora»
+    const liquidacionVieja = new Date("2027-02-16T00:00:00Z");
+    const carga = await db.cargaArchivo.create({ data: { tipoFuente: "TRII_ORDENES", nombreArchivo: "o-vieja-previa.ficticio.csv", sha256: `${corrida}`.padStart(64, "7"), estado: "CARGADO", cargadoPorId: duenoId } });
+    const fila = await db.filaFuente.create({
+      data: { tipoFuente: "TRII_ORDENES", claveNatural: clave, ocurrencia, primeraCargaId: carga.id, primeraFilaNo: 2, crudo: { ficticio: true } },
+    });
+    const instrumento = await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico: n, nombre: "Especie ficticia" } });
+    const vieja = await db.orden.create({
+      data: {
+        filaFuenteId: fila.id, puestaEn: h.puestaEn, fechaOperacion: domingo, fechaLiquidacion: liquidacionVieja, instrumentoId: instrumento.id, lado: h.lado, estado: h.estado,
+        cantidadCompletada: h.cantidadCompletada, cantidadSolicitada: h.cantidadSolicitada, cantidadPendiente: h.cantidadPendiente,
+        precioUnitario: new Prisma.Decimal(h.precioUnitario), totalInvertido: new Prisma.Decimal(h.totalInvertido), comision: new Prisma.Decimal(h.comision), totalEstimado: new Prisma.Decimal(h.totalEstimado),
+      },
+    });
+
+    const r = await importar("o-vieja.ficticio.csv", csv(texto));
+    expect(r).toMatchObject({ estado: "CARGADO", filasNuevas: 0, filasRepetidas: 1 });
+    expect(r.errores).toEqual([]);
+    const despues = await db.orden.findUniqueOrThrow({ where: { id: vieja.id } });
+    expect(despues.fechaOperacion.toISOString()).toBe(domingo.toISOString());
+    expect(despues.fechaLiquidacion.toISOString()).toBe(liquidacionVieja.toISOString());
+    expect(await db.orden.count({ where: { instrumentoId: instrumento.id } })).toBe(1);
   });
 });
 

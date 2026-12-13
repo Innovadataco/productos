@@ -51,6 +51,8 @@ export interface Carpeta {
   escribirArchivo(nombre: string, contenido: string): void;
   leerJsonl(nombre: string, tope?: number): readonly unknown[];
   existe(nombre: string): boolean;
+  /** Una carpeta propia 0700 dentro de esta (se crea si no existe): para lo que no se entrega junto con lo demás. */
+  subcarpeta(nombre: string): Carpeta;
   listar(): readonly string[];
 }
 
@@ -182,6 +184,19 @@ function carpetaEn(ruta: string): Carpeta {
     },
     leerJsonl: (nombre: string, tope: number = MAX_BYTES_LECTURA): readonly unknown[] => lineasJson(leerAcotado(en(nombre), tope)),
     existe: (nombre: string): boolean => existsSync(en(nombre)),
+    subcarpeta(nombre: string): Carpeta {
+      const hija = en(nombre);
+      const st = estado(hija);
+      if (st !== null) revisarExistente(st);
+      else {
+        try {
+          mkdirSync(hija, { mode: MODO_CARPETA });
+        } catch {
+          throw new ErrorSalida("NO_SE_PUDO_ESCRIBIR");
+        }
+      }
+      return carpetaEn(hija);
+    },
     listar: (): readonly string[] => Object.freeze(readdirSync(ruta).sort()),
   });
 }

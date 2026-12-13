@@ -1,9 +1,9 @@
 /**
- * Una corrida del servicio de precios: precios (cierres de Yahoo) y LUEGO fondo (valor de unidad de la SFC), de a uno
- * y cada uno con su plazo. Fondo corre aunque precios falle: son fuentes independientes. Sin reintentos: si algo
- * falla, la próxima es la del siguiente día hábil (los CLI traen los últimos 10 días).
- * Resultado: el peor de los dos. OK (los dos 0) · AVISO (3 en alguno, que es «dato atrasado, sin fondos o especie sin
- * guardar», y ninguno peor) · FALLO (cualquier otro código, plazo vencido, señal o no arrancó).
+ * Una corrida del servicio de precios: precios (cierres de Yahoo), LUEGO fondo (valor de unidad de la SFC) y LUEGO dividendos (el historial de
+ * dividendos de Yahoo, una vez por día), de a uno y cada uno con su plazo. Cada una corre aunque la anterior falle: son fuentes independientes.
+ * Sin reintentos: si algo falla, la próxima es la del siguiente día hábil (los CLI de precios y fondo traen los últimos 10 días; dividendos, 5 años).
+ * Resultado: el peor de las tres. OK (todas 0) · AVISO (3 en alguna, que es «dato atrasado, sin fondos o especie sin
+ * guardar», y ninguna peor) · FALLO (cualquier otro código, plazo vencido, señal o no arrancó; también un 7 o un 5 de dividendos).
  */
 import { PLAZO_TAREA_MS, type Corredor, type ResultadoTarea, type Tarea } from "./tareas";
 
@@ -16,7 +16,9 @@ export interface ResultadoCorrida {
   readonly codigoSalida: 0 | 1 | 3;
 }
 
-const TAREAS: readonly Tarea[] = ["precios", "fondo"];
+const TAREAS: readonly Tarea[] = ["precios", "fondo", "dividendos"];
+/** Las tareas que reciben `--desde` (la carga histórica): dividendos pide siempre 5 años y no lo lleva. */
+const CON_DESDE: ReadonlySet<Tarea> = new Set<Tarea>(["precios", "fondo"]);
 const SALIDA_DE: Readonly<Record<Resultado, 0 | 1 | 3>> = { OK: 0, AVISO: 3, FALLO: 1 };
 
 export function resultadoDe(tareas: readonly ResultadoTarea[]): Resultado {
@@ -27,7 +29,7 @@ export function resultadoDe(tareas: readonly ResultadoTarea[]): Resultado {
 export async function hacerCorrida(corredor: Corredor, desde: string | null, plazoMs: number = PLAZO_TAREA_MS): Promise<ResultadoCorrida> {
   const args = desde === null ? [] : ["--desde", desde];
   const tareas: ResultadoTarea[] = [];
-  for (const tarea of TAREAS) tareas.push(await corredor.correr(tarea, args, plazoMs));
+  for (const tarea of TAREAS) tareas.push(await corredor.correr(tarea, CON_DESDE.has(tarea) ? args : [], plazoMs));
   const resultado = resultadoDe(tareas);
   return { resultado, tareas, codigoSalida: SALIDA_DE[resultado] };
 }

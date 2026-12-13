@@ -119,9 +119,10 @@ export async function leerVersiones(db: Db): Promise<VersionLeida[]> {
   return filas.map(({ _count, ...v }) => ({ ...v, reglas: _count.reglas }));
 }
 
-export async function leerReglas(db: Db, planVersionId: string): Promise<ReglaLeida[]> {
+/** Con `instrumentoId`, solo las reglas de esa especie (la hoja de vida de una acción); sin él, todas las de la versión. */
+export async function leerReglas(db: Db, planVersionId: string, instrumentoId?: string): Promise<ReglaLeida[]> {
   const filas = await db.reglaPlan.findMany({
-    where: { planVersionId },
+    where: { planVersionId, ...(instrumentoId === undefined ? {} : { instrumentoId }) },
     select: {
       id: true, instrumentoId: true, condicion: true, nivel: true, accion: true, cantidad: true, plazoHasta: true, detalle: true,
       instrumento: { select: { nemotecnico: true, _count: { select: { lotes: true } } } },
@@ -130,6 +131,12 @@ export async function leerReglas(db: Db, planVersionId: string): Promise<ReglaLe
     orderBy: { id: "asc" },
   });
   return filas.map(({ instrumento, _count, ...r }) => ({ ...r, nemotecnico: instrumento?.nemotecnico ?? null, conLotes: (instrumento?._count.lotes ?? 0) > 0, decisiones: _count.decisiones }));
+}
+
+/** `leerReglas` de UNA especie: el id es obligatorio (un texto no vacío), así un `undefined` no lee las reglas de todas (HOJA-SEC B3). */
+export async function leerReglasDeEspecie(db: Db, planVersionId: string, instrumentoId: string): Promise<ReglaLeida[]> {
+  if (typeof instrumentoId !== "string" || instrumentoId === "") throw new TypeError("instrumentoId debe ser un texto no vacío.");
+  return leerReglas(db, planVersionId, instrumentoId);
 }
 
 /**
@@ -195,6 +202,25 @@ export function leerDiario(db: PrismaClient, hoy: Date, reglaId: string | null):
     const [resultados, sinDecision] = await Promise.all([resultadosDeDecisiones(tx, vigentes, hoy), listarOrdenesSinDecision(tx)]);
     return { decisiones, truncado: filas.length > TOPE_DIARIO, resultados, sinDecision };
   });
+}
+
+/**
+ * Las decisiones de UNA especie (las TOPE_DIARIO más recientes) con sus resultados a 30 y 90 días, dentro de la foto de solo lectura
+ * que abre quien llama (la hoja de vida de una acción). Como `leerDiario`, pero con el filtro por especie y sin las órdenes sin
+ * decisión del portafolio, que no son de la especie. Aditivo: `leerDiario` no cambia.
+ */
+export async function leerDecisionesDeEspecie(db: Db, hoy: Date, instrumentoId: string): Promise<{ readonly decisiones: DecisionLeida[]; readonly truncado: boolean; readonly resultados: ReadonlyMap<string, ResultadoDecision> }> {
+  // H10 B-N2: con `instrumentoId: undefined` Prisma no filtra y leería las decisiones de TODAS las especies sin avisar.
+  if (typeof instrumentoId !== "string" || instrumentoId === "") throw new TypeError("instrumentoId debe ser un texto no vacío.");
+  const filas = await db.decision.findMany({
+    where: { instrumentoId },
+    select: SELECT_DECISION,
+    orderBy: [{ fechaDecision: "desc" }, { registradaEn: "desc" }, { id: "desc" }],
+    take: TOPE_DIARIO + 1,
+  });
+  const decisiones = filas.slice(0, TOPE_DIARIO).map(aDecision);
+  const resultados = await resultadosDeDecisiones(db, decisiones.filter((d) => d.reemplazadaPor === null).map((d) => d.id), hoy);
+  return { decisiones, truncado: filas.length > TOPE_DIARIO, resultados };
 }
 
 export function leerDecision(db: PrismaClient, id: string, hoy: Date): Promise<DetalleLeido | null> {

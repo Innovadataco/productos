@@ -1,10 +1,11 @@
 /**
- * Lectura de la conciliación para la pantalla `/conciliacion` y la línea del tablero (PR-C, GATE 1 aprobada).
+ * Lectura de la conciliación para el panel de /datos-oficiales y la línea del tablero (PR-C, GATE 1 aprobada; la pantalla /conciliacion se retiró).
  * Solo lectura y con `select` explícito: nunca el encargo, la cuenta, el titular ni el crudo.
  * - `leerConciliacion`: la última conciliación guardada del corte; si sigue al día frente a un recálculo con las
  *   mismas reglas (AL_DIA / DESACTUALIZADA, o NO_SE_PUDO_COMPROBAR si el recálculo falla: lo guardado se muestra
  *   igual), y las operaciones por liquidar (T+2) leídas en vivo con el mismo criterio que el cálculo. Todo en una
  *   transacción REPEATABLE READ de solo lectura (una sola instantánea), sin el candado de `conciliar`.
+ * - `frescuraDelCorte`: solo el estado «al día» de la última conciliación del corte (la línea del tablero), sin lo por liquidar.
  * - `cortesDisponibles` y `ultimaConciliacion`: los cortes cargados y el resultado de su última corrida.
  */
 import "server-only";
@@ -136,6 +137,19 @@ export function leerConciliacion(db: PrismaClient, fechaCorte: Date): Promise<Le
     // El recálculo va al final: si falla, lo demás ya se leyó.
     const frescura = conciliacion === null ? null : await frescuraDe(tx, cert.id, conciliacion);
     return { fechaCorte: cert.fechaCorte, conciliacion, frescura, porLiquidar };
+  });
+}
+
+/**
+ * Solo si la última conciliación del corte sigue al día (la línea del tablero): lo mismo que `leerConciliacion` en su `frescura`, sin leer
+ * las operaciones por liquidar que el tablero no muestra. null: sin certificación vigente en esa fecha o sin conciliar.
+ */
+export function frescuraDelCorte(db: PrismaClient, fechaCorte: Date): Promise<Frescura | null> {
+  return enSoloLectura(db, async (tx) => {
+    const cert = await certificacionVigente(tx, fechaCorte);
+    if (!cert) return null;
+    const conciliacion = await ultimaDelCorte(tx, cert.id);
+    return conciliacion === null ? null : frescuraDe(tx, cert.id, conciliacion);
   });
 }
 

@@ -21,33 +21,37 @@ describe("leerPedidoConfig · control positivo", () => {
         ollamaHost: HOST_FICTICIO,
         ollamaPuerto: PUERTO_FICTICIO,
         temperaturaCentesimas: 0,
-        tareas: { DIARIO: { activo: true, modeloLocal: "qwen2.5:14b" }, REGLAS: { activo: true, modeloLocal: "gemma2:27b" }, ESCENARIOS: { activo: false, modeloLocal: null } },
+        tareas: { DIARIO: { activo: true, modeloLocal: "qwen2.5:14b" }, REGLAS: { activo: true, modeloLocal: "gemma2:27b" }, ESCENARIOS: { activo: false, modeloLocal: null }, SIMULACION: { activo: false, modeloLocal: null }, RECOMENDACION: { activo: false, modeloLocal: null } },
         modeloNube: "claude-sonnet-5-5",
         esfuerzoNube: "medium",
-        topeMicroUsd: 4_610_000n,
         horaResumen: "19:00",
-        limiteSegundos: 97,
+        limiteSegundos: 45,
+        analisisDemanda: false,
         motivo: "Cambio ficticio de la configuración",
       },
     });
   });
 
-  it("apagada sin destino, sin tope y sin lista de PI: se puede guardar", () => {
+  it("apagada sin destino y sin lista de PI: se puede guardar", () => {
     const r = leerPedidoConfig(cuerpoFicticio({
-      modo: "apagado", ollamaHost: "", ollamaPuerto: "", topeMensualUsd: "",
-      tareas: { DIARIO: { activo: true, modeloLocal: "" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" } },
+      modo: "apagado", ollamaHost: "", ollamaPuerto: "",
+      tareas: { DIARIO: { activo: true, modeloLocal: "" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" }, SIMULACION: { activo: false, modeloLocal: "" }, RECOMENDACION: { activo: false, modeloLocal: "" } },
     }), SIN_LISTA);
-    expect(r).toMatchObject({ ok: true, valor: { modo: "apagado", ollamaHost: null, ollamaPuerto: null, topeMicroUsd: null } });
+    expect(r).toMatchObject({ ok: true, valor: { modo: "apagado", ollamaHost: null, ollamaPuerto: null } });
   });
 
-  it("la temperatura y el tope aceptan coma o punto; los bordes entran", () => {
+  it("la temperatura acepta coma o punto; los bordes entran", () => {
     for (const [t, c] of [["0,37", 37], ["0.05", 5], ["1", 100], ["1,00", 100], ["0", 0]] as const) {
       expect(leerPedidoConfig(cuerpoFicticio({ temperatura: t }), LISTA_FICTICIA)).toMatchObject({ ok: true, valor: { temperaturaCentesimas: c } });
     }
-    for (const [t, m] of [["1", 1_000_000n], ["50", 50_000_000n], ["12,5", 12_500_000n], ["49.99", 49_990_000n]] as const) {
-      expect(leerPedidoConfig(cuerpoFicticio({ topeMensualUsd: t }), LISTA_FICTICIA)).toMatchObject({ ok: true, valor: { topeMicroUsd: m } });
-    }
-    for (const l of ["10", "120"]) expect(leerPedidoConfig(cuerpoFicticio({ limiteSegundos: l }), LISTA_FICTICIA).ok).toBe(true);
+    for (const l of ["10", "60"]) expect(leerPedidoConfig(cuerpoFicticio({ limiteSegundos: l }), LISTA_FICTICIA).ok).toBe(true);
+  });
+
+  it("el interruptor del análisis a demanda se lee como booleano (true y false); sin él, el cuerpo no es válido", () => {
+    expect(leerPedidoConfig(cuerpoFicticio({ analisisDemanda: true }), LISTA_FICTICIA)).toMatchObject({ ok: true, valor: { analisisDemanda: true } });
+    expect(leerPedidoConfig(cuerpoFicticio({ analisisDemanda: false }), LISTA_FICTICIA)).toMatchObject({ ok: true, valor: { analisisDemanda: false } });
+    const { analisisDemanda: _quitada, ...sin } = cuerpoFicticio();
+    expect(leerPedidoConfig(sin, LISTA_FICTICIA).ok).toBe(false);
   });
 
   it("el tope de bytes del cuerpo es chico (cabe el motivo largo y lo demás)", () => {
@@ -71,17 +75,15 @@ describe("leerPedidoConfig · cada error con su campo y su código", () => {
     ["esfuerzoNube", { esfuerzoNube: "high" }, "ESFUERZO_INVALIDO"],
     ["horaResumen", { horaResumen: "19:30" }, "HORA_INVALIDA"],
     ["limiteSegundos", { limiteSegundos: "9" }, "LIMITE_INVALIDO"],
-    ["limiteSegundos", { limiteSegundos: "121" }, "LIMITE_INVALIDO"],
+    ["limiteSegundos", { limiteSegundos: "61" }, "LIMITE_INVALIDO"],
+    ["limiteSegundos", { limiteSegundos: "120" }, "LIMITE_INVALIDO"],
+    ["analisisDemanda", { analisisDemanda: "true" }, "FORMATO_INVALIDO"],
+    ["analisisDemanda", { analisisDemanda: null }, "FORMATO_INVALIDO"],
     ["limiteSegundos", { limiteSegundos: "97,5" }, "LIMITE_INVALIDO"],
     ["temperatura", { temperatura: "1,01" }, "TEMPERATURA_INVALIDA"],
     ["temperatura", { temperatura: "-0,1" }, "TEMPERATURA_INVALIDA"],
     ["temperatura", { temperatura: "0,375" }, "TEMPERATURA_INVALIDA"],
     ["temperatura", { temperatura: "" }, "TEMPERATURA_INVALIDA"],
-    ["topeMensualUsd", { topeMensualUsd: "0,99" }, "TOPE_FUERA_DE_RANGO"],
-    ["topeMensualUsd", { topeMensualUsd: "50,01" }, "TOPE_FUERA_DE_RANGO"],
-    ["topeMensualUsd", { topeMensualUsd: "5,555" }, "TOPE_INVALIDO"],
-    ["topeMensualUsd", { topeMensualUsd: "cinco" }, "TOPE_INVALIDO"],
-    ["topeMensualUsd", { topeMensualUsd: "" }, "TOPE_FALTA"],
     ["motivo", { motivo: "   " }, "VACIO"],
     ["motivo", { motivo: "m".repeat(2001) }, "DEMASIADO_LARGO"],
     ["motivo", { motivo: "con\u0000nulo" }, "FORMATO_INVALIDO"],
@@ -107,8 +109,8 @@ describe("leerPedidoConfig · cada error con su campo y su código", () => {
   });
 
   it("los errores nunca repiten el valor recibido", () => {
-    const r = leerPedidoConfig(cuerpoFicticio({ ollamaHost: "ollama.ficticio", motivo: "  ", topeMensualUsd: "cuatro mil" }), LISTA_FICTICIA);
-    expect(JSON.stringify(r)).not.toMatch(/ollama\.ficticio|cuatro mil/);
+    const r = leerPedidoConfig(cuerpoFicticio({ ollamaHost: "ollama.ficticio", motivo: "  " }), LISTA_FICTICIA);
+    expect(JSON.stringify(r)).not.toMatch(/ollama\.ficticio/);
   });
 });
 
@@ -118,19 +120,19 @@ describe("leerPedidoConfig · reglas de cada modo y la lista de PI", () => {
   });
 
   it("la local con una tarea activa sin modelo: MODELO_LOCAL_FALTA en esa tarea", () => {
-    const tareas = { DIARIO: { activo: true, modeloLocal: "" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" } };
+    const tareas = { DIARIO: { activo: true, modeloLocal: "" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" }, SIMULACION: { activo: false, modeloLocal: "" }, RECOMENDACION: { activo: false, modeloLocal: "" } };
     expect(errores(leerPedidoConfig(cuerpoFicticio({ tareas }), LISTA_FICTICIA))).toContainEqual({ campo: "tareas.DIARIO.modeloLocal", codigo: "MODELO_LOCAL_FALTA" });
   });
 
   it("un modelo que no está en la lista de PI en una tarea activa con la local: MODELO_FUERA_DE_LISTA", () => {
-    const tareas = { DIARIO: { activo: true, modeloLocal: "qwen2.5:32b" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" } };
+    const tareas = { DIARIO: { activo: true, modeloLocal: "qwen2.5:32b" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" }, SIMULACION: { activo: false, modeloLocal: "" }, RECOMENDACION: { activo: false, modeloLocal: "" } };
     expect(errores(leerPedidoConfig(cuerpoFicticio({ tareas }), LISTA_FICTICIA))).toContainEqual({ campo: "tareas.DIARIO.modeloLocal", codigo: "MODELO_FUERA_DE_LISTA" });
   });
 
   // Revisión (código, M2): si PI retira un modelo o falta la lista, el dueño igual puede apagar la IA o pasar a la nube
   // sin vaciar a mano cada tarea: la pertenencia se exige solo donde la local lo va a usar.
   it("un modelo viejo fuera de la lista en una tarea inactiva, o con un modo sin la local, no impide guardar", () => {
-    const tareas = { DIARIO: { activo: true, modeloLocal: "ornith:9b" }, REGLAS: { activo: false, modeloLocal: "ornith:9b" }, ESCENARIOS: { activo: false, modeloLocal: "" } };
+    const tareas = { DIARIO: { activo: true, modeloLocal: "ornith:9b" }, REGLAS: { activo: false, modeloLocal: "ornith:9b" }, ESCENARIOS: { activo: false, modeloLocal: "" }, SIMULACION: { activo: false, modeloLocal: "" }, RECOMENDACION: { activo: false, modeloLocal: "" } };
     expect(leerPedidoConfig(cuerpoFicticio({ modo: "nube", tareas }), LISTA_FICTICIA)).toMatchObject({ ok: true, valor: { tareas: { DIARIO: { modeloLocal: "ornith:9b" } } } });
     expect(leerPedidoConfig(cuerpoFicticio({ modo: "apagado", tareas }), SIN_LISTA).ok).toBe(true);
     const conLocal = { ...tareas, DIARIO: { activo: true, modeloLocal: "qwen2.5:14b" } };
@@ -138,7 +140,7 @@ describe("leerPedidoConfig · reglas de cada modo y la lista de PI", () => {
   });
 
   it("un modelo con otra forma (registro, mayúsculas) es FORMATO_INVALIDO en cualquier tarea y modo", () => {
-    const tareas = { DIARIO: { activo: false, modeloLocal: "registro/Qwen:14B" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" } };
+    const tareas = { DIARIO: { activo: false, modeloLocal: "registro/Qwen:14B" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" }, SIMULACION: { activo: false, modeloLocal: "" }, RECOMENDACION: { activo: false, modeloLocal: "" } };
     expect(errores(leerPedidoConfig(cuerpoFicticio({ modo: "apagado", tareas }), LISTA_FICTICIA))).toContainEqual({ campo: "tareas.DIARIO.modeloLocal", codigo: "FORMATO_INVALIDO" });
   });
 
@@ -148,13 +150,9 @@ describe("leerPedidoConfig · reglas de cada modo y la lista de PI", () => {
     expect(e).toContainEqual({ campo: "tareas.DIARIO.modeloLocal", codigo: "SIN_LISTA_DE_PI" });
   });
 
-  it("la nube sin tope: TOPE_FALTA (sin tope, la nube no corre)", () => {
-    expect(errores(leerPedidoConfig(cuerpoFicticio({ modo: "nube", topeMensualUsd: "" }), LISTA_FICTICIA))).toEqual([{ campo: "topeMensualUsd", codigo: "TOPE_FALTA" }]);
-  });
-
-  it("solo la local con su lista: un tope vacío no estorba; con la nube apagada, el tope escrito igual se revisa", () => {
-    expect(leerPedidoConfig(cuerpoFicticio({ modo: "local", topeMensualUsd: "" }), LISTA_FICTICIA).ok).toBe(true);
-    expect(errores(leerPedidoConfig(cuerpoFicticio({ modo: "local", topeMensualUsd: "51" }), LISTA_FICTICIA))).toContainEqual({ campo: "topeMensualUsd", codigo: "TOPE_FUERA_DE_RANGO" });
+  it("la nube sin tope es válida (D-032): no hay campo de tope que exigir", () => {
+    const { topeMensualUsd: _q, ...sin } = cuerpoFicticio({ modo: "nube" });
+    expect(leerPedidoConfig(sin, LISTA_FICTICIA).ok).toBe(true);
   });
 
   it.each([
@@ -164,5 +162,17 @@ describe("leerPedidoConfig · reglas de cada modo y la lista de PI", () => {
     ["un campo de más en la tarea", { DIARIO: { activo: true, modeloLocal: "", temperatura: 1 }, REGLAS: { activo: true, modeloLocal: "" }, ESCENARIOS: { activo: true, modeloLocal: "" } }],
   ])("las tareas: %s → FORMATO_INVALIDO", (_n, tareas) => {
     expect(errores(leerPedidoConfig(cuerpoFicticio({ modo: "apagado", tareas }), LISTA_FICTICIA))).toContainEqual({ campo: "tareas", codigo: "FORMATO_INVALIDO" });
+  });
+});
+
+describe("leerPedidoConfig · sin tope (R2, D-032)", () => {
+  it("un cuerpo SIN el campo del tope es válido con la nube, y el valor leído no trae tope", () => {
+    const r = leerPedidoConfig(cuerpoFicticio(), LISTA_FICTICIA);
+    expect(r.ok).toBe(true);
+    expect(r.ok ? Object.keys(r.valor) : []).not.toContain("topeMicroUsd");
+  });
+
+  it("un cuerpo que todavía trae el campo del tope se rechaza (clave de más)", () => {
+    expect(errores(leerPedidoConfig(cuerpoFicticio({ topeMensualUsd: "4,61" }), LISTA_FICTICIA))).toEqual([{ campo: "cuerpo", codigo: "FORMATO_INVALIDO" }]);
   });
 });

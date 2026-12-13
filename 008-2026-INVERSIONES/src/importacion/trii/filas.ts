@@ -20,7 +20,8 @@ export interface HechoCaja {
   readonly estado: "APROBADO" | "RECHAZADO"; readonly monto: string;
 }
 export interface HechoOrden {
-  readonly ejecutadaEn: Date; readonly fechaOperacion: Date; readonly nemotecnico: string; readonly lado: "COMPRA" | "VENTA";
+  /** Hora en que se PUSO la orden (columna «Fecha y hora» de Trii). La fecha de operación se deriva de ella al guardar. */
+  readonly puestaEn: Date; readonly nemotecnico: string; readonly lado: "COMPRA" | "VENTA";
   readonly estado: "APROBADO" | "CANCELADO"; readonly cantidadCompletada: bigint; readonly cantidadSolicitada: bigint | null;
   readonly cantidadPendiente: bigint; readonly precioUnitario: string; readonly totalInvertido: string;
   readonly comision: string; readonly totalEstimado: string;
@@ -84,7 +85,7 @@ function interpretarOrden(c: readonly string[], fila: number): ResultadoFila {
     return { ok: false, errores };
   }
   const hecho: HechoOrden = {
-    ejecutadaEn: fh.instante, fechaOperacion: fh.fecha, nemotecnico, lado, estado,
+    puestaEn: fh.instante, nemotecnico, lado, estado,
     cantidadCompletada: cant.completada, cantidadSolicitada: cant.solicitada, cantidadPendiente: pend.completada,
     precioUnitario: precio, totalInvertido: invertido, comision, totalEstimado: estimado,
   };

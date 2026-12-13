@@ -16,17 +16,20 @@
  *   de lectura es dividendo_decretado y después fila_fuente; la migración de C1 toma fila_fuente primero: una migración
  *   futura que tome las dos debe correr con las cargas detenidas (si se cruzan, PostgreSQL aborta una; nada se corrompe).
  * - El nombre del archivo del dueño no se guarda (puede nombrar una especie): la carga dice NOMBRE_ARCHIVO; la identifica
- *   su sha256.
+ *   su sha256. El formulario de /edicion/decretos (D1) entra por este mismo camino con `origen` (su nombre de carga y su
+ *   autor, que sale de la sesión) y `esperadas` (la versión que vio quien edita, contra la que se compara antes de retirar).
+ * - Cada versión guarda quién la registró (registradoPorId, D-032): quien carga el CSV, o el `origen`. En lo anterior es nulo.
  */
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Llavero } from "../../cifrado/llavero";
 import { CODIGO_UNICIDAD, esErrorPrisma } from "../../lib/choques";
 import { diaIso } from "../../precios/horario";
-import { crearCarga, guardarFilaCruda, tomarCandado, verFila } from "../registro/carga";
+import { crearCarga, guardarFilaCruda, tomarCandado, verFila, type FilaCruda } from "../registro/carga";
 import type { Hallazgo } from "../registro/hallazgos";
 import type { FilaDecreto } from "./csv";
 import type { DecretoLeido, TipoDecreto } from "./filas";
+import type { MonedaDecreto } from "./moneda";
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaClient | Tx;
@@ -35,7 +38,7 @@ export const TIPO_FUENTE = "REGISTRO_DECRETOS" as const;
 const TRANSACCION = { timeout: 60_000, maxWait: 10_000 } as const;
 export const NOMBRE_ARCHIVO = "decretos.csv";
 
-export type CodigoDecretos = "CADENA_ROTA" | "ANULACION_SIN_DECRETO" | "CONFLICTO_CONCURRENTE";
+export type CodigoDecretos = "CADENA_ROTA" | "ANULACION_SIN_DECRETO" | "CONFLICTO_CONCURRENTE" | "CLAVE_OCUPADA" | "MONEDA_MEZCLADA";
 
 export class ErrorDecretos extends Error {
   constructor(readonly codigo: CodigoDecretos, readonly linea = 0) {
@@ -54,6 +57,7 @@ export interface VersionGuardada {
   readonly version: number;
   readonly vigente: boolean;
   readonly valorPorAccion: Prisma.Decimal;
+  readonly moneda: MonedaDecreto;
   readonly fechaEx: Date;
   readonly fechaPago: Date;
   readonly referenciaOficial: string;
@@ -108,10 +112,10 @@ function vigenteDeCadenaSana(versiones: readonly VersionGuardada[]): VersionGuar
   return vigentes.length === 1 && vigentes[0] === ultima ? ultima : null;
 }
 
-/** Mismo contenido: valor (como decimal), fechas, referencia, nota y anulada. La clave ya es la misma. */
+/** Mismo contenido: valor (como decimal) y su moneda, fechas, referencia, nota y anulada. La clave ya es la misma (la moneda no es parte de ella). */
 export function mismoContenido(v: VersionGuardada, d: DecretoLeido): boolean {
   return (
-    v.valorPorAccion.equals(new Prisma.Decimal(d.valorPorAccion)) && v.fechaEx.getTime() === d.fechaEx.getTime() &&
+    v.valorPorAccion.equals(new Prisma.Decimal(d.valorPorAccion)) && v.moneda === d.moneda && v.fechaEx.getTime() === d.fechaEx.getTime() &&
     v.fechaPago.getTime() === d.fechaPago.getTime() && v.referenciaOficial === d.referencia && v.nota === d.nota && v.anulada === d.anulada
   );
 }
@@ -125,14 +129,48 @@ export function planificar(versiones: readonly VersionGuardada[], d: DecretoLeid
   return { accion: "NUEVA_VERSION", version: vigente.version + 1, retirarId: vigente.id };
 }
 
+/** La clave del decreto sin su cuota: especie, tipo y fecha de anuncio. Las cuotas de un mismo decreto comparten moneda. */
+const claveSinCuota = (clave: string): string => clave.slice(0, clave.lastIndexOf("|"));
+
+/**
+ * Los decretos (sin cuota) que quedarían con cuotas en dos monedas: las vigentes guardadas que no se anulan, con lo que trae el archivo
+ * encima (una cuota del archivo reemplaza a la guardada; una anulada sale de la cuenta). Un decreto no mezcla pesos y dólares: el
+ * formulario y el cruce suponen UNA moneda por decreto.
+ */
+function decretosConMonedasMezcladas(resueltos: readonly DecretoResuelto[], versiones: ReadonlyMap<string, readonly VersionGuardada[]>): ReadonlySet<string> {
+  const porDecreto = new Map<string, Map<string, MonedaDecreto>>();
+  const poner = (clave: string, moneda: MonedaDecreto | null) => {
+    const decreto = claveSinCuota(clave);
+    const cuotas = porDecreto.get(decreto) ?? new Map<string, MonedaDecreto>();
+    if (moneda === null) cuotas.delete(clave);
+    else cuotas.set(clave, moneda);
+    porDecreto.set(decreto, cuotas);
+  };
+  for (const [clave, vs] of versiones) {
+    const vigente = vs.find((v) => v.vigente);
+    if (vigente !== undefined && !vigente.anulada) poner(clave, vigente.moneda);
+  }
+  for (const { fila, instrumentoId } of resueltos) {
+    const d = fila.decreto;
+    poner(claveDecreto(instrumentoId, d.tipo, d.fechaAnuncio, d.cuota), d.anulada ? null : d.moneda);
+  }
+  return new Set([...porDecreto].filter(([, cuotas]) => new Set(cuotas.values()).size > 1).map(([decreto]) => decreto));
+}
+
 export function planificarTodos(
   resueltos: readonly DecretoResuelto[], versiones: ReadonlyMap<string, readonly VersionGuardada[]>,
 ): { readonly planes: readonly Planificado[]; readonly hallazgos: readonly Hallazgo[] } {
   const planes: Planificado[] = [];
   const hallazgos: Hallazgo[] = [];
+  const mezclados = decretosConMonedasMezcladas(resueltos, versiones);
   for (const resuelto of resueltos) {
     const d = resuelto.fila.decreto;
-    const plan = planificar(versiones.get(claveDecreto(resuelto.instrumentoId, d.tipo, d.fechaAnuncio, d.cuota)) ?? [], d);
+    const clave = claveDecreto(resuelto.instrumentoId, d.tipo, d.fechaAnuncio, d.cuota);
+    if (!d.anulada && mezclados.has(claveSinCuota(clave))) {
+      hallazgos.push({ linea: d.linea, columna: null, codigo: "MONEDA_MEZCLADA" });
+      continue;
+    }
+    const plan = planificar(versiones.get(clave) ?? [], d);
     if (plan.accion === "RECHAZO") hallazgos.push({ linea: d.linea, columna: null, codigo: plan.codigo });
     else planes.push({ resuelto, plan });
   }
@@ -158,7 +196,7 @@ export async function leerVersiones(db: Db, instrumentoIds: readonly string[]): 
   const filas = await db.dividendoDecretado.findMany({
     where: { instrumentoId: { in: [...new Set(instrumentoIds)] } },
     select: {
-      id: true, instrumentoId: true, tipo: true, fechaAnuncio: true, cuota: true, version: true, reemplazadoEn: true, valorPorAccion: true,
+      id: true, instrumentoId: true, tipo: true, fechaAnuncio: true, cuota: true, version: true, reemplazadoEn: true, valorPorAccion: true, moneda: true,
       fechaEx: true, fechaPago: true, referenciaOficial: true, nota: true, anulada: true, filaFuenteId: true,
     },
     orderBy: [{ version: "asc" }, { id: "asc" }],
@@ -172,7 +210,7 @@ export async function leerVersiones(db: Db, instrumentoIds: readonly string[]): 
   return porClave;
 }
 
-async function escribir(tx: Tx, cargaId: string, p: Planificado, llavero: Llavero): Promise<void> {
+async function escribir(tx: Tx, cargaId: string, p: Planificado, llavero: Llavero, registradoPorId: string): Promise<void> {
   const { fila, instrumentoId } = p.resuelto;
   const d = fila.decreto;
   if (p.plan.accion === "SIN_CAMBIOS") return verFila(tx, cargaId, d.linea, p.plan.filaFuenteId);
@@ -182,11 +220,31 @@ async function escribir(tx: Tx, cargaId: string, p: Planificado, llavero: Llaver
     if (count !== 1) throw new ErrorDecretos("CONFLICTO_CONCURRENTE", d.linea);
   }
   const claveNatural = claveNaturalDecreto(instrumentoId, d, p.plan.version);
-  const filaFuenteId = await guardarFilaCruda(tx, { cargaId, tipoFuente: TIPO_FUENTE, claveNatural, filaNo: d.linea, crudo: fila.crudo }, llavero);
+  const filaFuenteId = await guardarFilaCrudaLibre(tx, { cargaId, tipoFuente: TIPO_FUENTE, claveNatural, filaNo: d.linea, crudo: fila.crudo }, llavero, d.linea);
   await crearDecreto(tx, {
     filaFuenteId, instrumentoId, tipo: d.tipo, valorPorAccion: new Prisma.Decimal(d.valorPorAccion), fechaAnuncio: d.fechaAnuncio, cuota: d.cuota,
-    fechaEx: d.fechaEx, fechaPago: d.fechaPago, moneda: "COP", referenciaOficial: d.referencia, nota: d.nota, version: p.plan.version, anulada: d.anulada,
+    fechaEx: d.fechaEx, fechaPago: d.fechaPago, moneda: d.moneda, referenciaOficial: d.referencia, nota: d.nota, version: p.plan.version, anulada: d.anulada,
+    registradoPorId,
   }, d.linea);
+}
+
+/**
+ * La fila cruda de esta versión. Si su llave natural ya está ocupada por otra fila (alguien la sembró por adelantado: la llave sale
+ * de datos públicos), no hay versión que guardar hasta que el dueño la retire de la base: CLAVE_OCUPADA con su línea, un rechazo
+ * claro y no un 500. Cualquier otro error sube tal cual.
+ */
+async function guardarFilaCrudaLibre(tx: Tx, fila: FilaCruda, llavero: Llavero, linea: number): Promise<string> {
+  try {
+    return await guardarFilaCruda(tx, fila, llavero);
+  } catch (error) {
+    if (esErrorPrisma(error, CODIGO_UNICIDAD) && esUnicidadDeLaFila(error)) throw new ErrorDecretos("CLAVE_OCUPADA", linea);
+    throw error;
+  }
+}
+
+/** El P2002 es de la llave natural de fila_fuente (tipo de fuente, llave y ocurrencia), no el de la «vista» (fila_de_carga: carga y número). */
+function esUnicidadDeLaFila(error: Prisma.PrismaClientKnownRequestError): boolean {
+  return JSON.stringify(error.meta?.["target"] ?? "").includes("claveNatural");
 }
 
 /**
@@ -202,17 +260,42 @@ async function crearDecreto(tx: Tx, data: Prisma.DividendoDecretadoUncheckedCrea
   }
 }
 
+/** De dónde viene la carga y quién registra cada versión (por omisión: el archivo CSV y quien lo carga). */
+export interface OrigenGuardar {
+  readonly nombreArchivo: string;
+  readonly registradoPorId: string;
+}
+
 export interface EntradaGuardar {
   readonly usuarioId: string;
   readonly sha256: string;
   readonly resueltos: readonly DecretoResuelto[];
   readonly llavero: Llavero;
+  readonly origen?: OrigenGuardar;
+  /** La versión vigente que vio quien edita, por clave (0 = no había): si cambió, CONFLICTO_CONCURRENTE. */
+  readonly esperadas?: ReadonlyMap<string, number>;
 }
 
 export type ResultadoGuardar =
   | { readonly estado: "APLICADO"; readonly cargaId: string; readonly conteos: ConteosDecretos }
   | { readonly estado: "SIN_CAMBIOS"; readonly conteos: ConteosDecretos }
   | { readonly estado: "RECHAZADO"; readonly hallazgos: readonly Hallazgo[] };
+
+/**
+ * Quien edita desde un formulario ve una versión de cada cuota (0 si no existía); si la vigente ya no es esa, otra
+ * pestaña o carga se adelantó: CONFLICTO_CONCURRENTE, antes de retirar ni escribir nada. Sin `esperadas` (el CLI), no mira.
+ */
+function exigirEsperadas(e: EntradaGuardar, versiones: ReadonlyMap<string, readonly VersionGuardada[]>): void {
+  if (e.esperadas === undefined) return;
+  for (const { fila, instrumentoId } of e.resueltos) {
+    const d = fila.decreto;
+    const clave = claveDecreto(instrumentoId, d.tipo, d.fechaAnuncio, d.cuota);
+    const esperada = e.esperadas.get(clave);
+    if (esperada === undefined) continue;
+    const actual = Math.max(0, ...(versiones.get(clave) ?? []).map((v) => v.version));
+    if (actual !== esperada) throw new ErrorDecretos("CONFLICTO_CONCURRENTE", d.linea);
+  }
+}
 
 async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuardar> {
   // Primero el candado consultivo, sin lock_timeout (que también lo cortaría): otra carga de decretos puede tardar más
@@ -221,15 +304,20 @@ async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuarda
   await tomarCandado(tx, TIPO_FUENTE);
   await tx.$executeRaw`SET LOCAL lock_timeout = '10s'`;
   const versiones = await leerVersiones(tx, e.resueltos.map((r) => r.instrumentoId));
+  exigirEsperadas(e, versiones);
   const { planes, hallazgos } = planificarTodos(e.resueltos, versiones);
   if (hallazgos.length > 0) return { estado: "RECHAZADO", hallazgos };
   const conteos = contar(planes);
   if (!hayCambios(conteos)) return { estado: "SIN_CAMBIOS", conteos };
   const cargaId = await crearCarga(tx, {
-    tipoFuente: TIPO_FUENTE, nombreArchivo: NOMBRE_ARCHIVO, sha256: e.sha256, usuarioId: e.usuarioId,
+    tipoFuente: TIPO_FUENTE, nombreArchivo: e.origen?.nombreArchivo ?? NOMBRE_ARCHIVO, sha256: e.sha256, usuarioId: e.usuarioId,
     filasTotal: conteos.filas, filasNuevas: conteos.filas - conteos.sinCambios, filasRepetidas: conteos.sinCambios,
   });
-  for (const p of planes) await escribir(tx, cargaId, p, e.llavero);
+  const registradoPorId = e.origen?.registradoPorId ?? e.usuarioId;
+  for (const p of planes) await escribir(tx, cargaId, p, e.llavero, registradoPorId);
+  // Los constraint triggers diferidos (retiro con sucesora, fila cruda con su decreto) se revisan al confirmar, y un error del COMMIT
+  // puede no llegar a quien llama: se fuerzan aquí, para que un rechazo salga como error y no como APLICADO.
+  await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
   return { estado: "APLICADO", cargaId, conteos };
 }
 

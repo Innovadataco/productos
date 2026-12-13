@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { asignarFifo, costoProporcional, type LoteFifo } from "@/lotes/fifo";
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
-const lote = (id: string, fecha: string, cantidad: bigint, costo: string): LoteFifo => ({ id, fechaCompra: d(fecha), cantidad, costoTotal: new Prisma.Decimal(costo) });
+const lote = (id: string, fecha: string, cantidad: bigint, costo: string): LoteFifo => ({ id, fechaCompra: d(fecha), cantidad, costo: new Prisma.Decimal(costo) });
 const resumen = (r: ReturnType<typeof asignarFifo>) => (r.ok ? r.asignaciones.map((a) => [a.ventaId, a.loteId, a.cantidad, a.costoBase.toString()]) : r);
 
 describe("asignarFifo", () => {

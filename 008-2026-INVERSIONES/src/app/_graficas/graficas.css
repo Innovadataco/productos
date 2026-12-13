@@ -96,6 +96,51 @@
 .g-datos th, .g-datos td { padding: 6px 10px; }
 .g-datos tbody tr { cursor: default; }
 
+/* ── Hechos y líneas de nivel (hoja de vida): marcas ▲ ▼ ● pequeñas, rayas punteadas rotuladas al borde derecho ── */
+.g-nivel { stroke: var(--tono); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.85; }
+.g-nivel-texto {
+  position: absolute; right: 0; z-index: 1; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 14px;
+  color: var(--muted); background: color-mix(in srgb, var(--panel) 85%, transparent); transform: translateY(-100%); pointer-events: none;
+  /* Un rótulo largo no pasa de dos tercios del dibujo y se parte en líneas (A11Y-7, 1.4.4 y 1.4.12): nunca se recorta; el texto completo es el contenido del span. */
+  max-width: 66%; overflow-wrap: anywhere; text-align: right;
+}
+.g-nivel-texto[data-lado="abajo"] { transform: translateY(2px); }
+/* Una línea fuera de lo que se ve no se dibuja: su rótulo va en el borde de arriba o de abajo (↑ o ↓). */
+.g-nivel-texto[data-fuera] { transform: none; }
+/* Los rótulos de un mismo borde forman UNA columna en flujo normal (cada uno con su altura real: uno de 2 líneas no pisa al siguiente); el grupo se pega a su borde.
+   Abajo la columna va invertida: el primero queda contra el borde, como antes. */
+.g-niveles-borde { position: absolute; right: 0; z-index: 1; max-width: 66%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; pointer-events: none; }
+.g-niveles-borde[data-fuera-grupo="arriba"] { top: 0; }
+.g-niveles-borde[data-fuera-grupo="abajo"] { bottom: 0; flex-direction: column-reverse; }
+.g-niveles-borde > .g-nivel-texto { position: static; max-width: 100%; }
+/* La línea vertical (la escisión): gris, punteada fino, con su palabra junto al borde de arriba. */
+.g-vertical { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.g-vertical-texto { position: absolute; top: 2px; transform: translateX(6px); font-size: 11px; color: var(--muted); pointer-events: none; }
+/* Cerca del borde derecho la palabra pasa a la izquierda de su raya (data-lado, como el detalle). */
+.g-vertical-texto[data-lado="izq"] { transform: translateX(calc(-100% - 6px)); }
+.g-guia { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.g-datos-nota, .g-datos-verticales { margin: 0; padding: 8px 10px; }
+.g-marca {
+  position: absolute; z-index: 3; display: grid; place-items: center; min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 11px; line-height: 1; color: var(--tono); transform: translate(-50%, -50%); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.g-marca:focus-visible { outline: 2px solid var(--gold); outline-offset: 0; border-radius: 6px; }
+/* A11Y-6 (1.4.13): el detalle de la marca se puede recorrer con el puntero (recibe el puntero; CapaMarcas lo mantiene abierto mientras esté encima). */
+.g-tip-marca { top: auto; bottom: 6px; z-index: 4; }
+/* Solo con puntero fino y hover: con el dedo el detalle no recibe toques (taparía las marcas que quedan debajo) y el dedo no «pasa por encima». */
+@media (hover: hover) and (pointer: fine) { .g-tip-marca { pointer-events: auto; } }
+/* Varios hechos a menos de 24 px: una sola marca con el número de hechos. */
+.g-marca-grupo > span { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; border: 1px solid currentColor; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--panel); }
+/* El centinela con el que se mide el ancho del dibujo: no ocupa lugar. */
+.g-medida { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+.g-forma { font-style: normal; font-size: 11px; line-height: 1; color: var(--tono); }
+.g-hecho { display: block; }
+.g-datos-niveles { margin: 0; padding: 8px 10px; }
+/* Modo fino (la gráfica de la hoja): línea delgada, rejilla tenue y sin marco; solo a lo que está dentro de .g-fino. */
+.g-fino .g-linea { stroke-width: 1.4; }
+.g-fino .g-grid { opacity: 0.35; }
+.g-fino .g-figura { background: none; border: 0; padding: 0; }
+
 /* ── Dona ── */
 .g-dona-cuerpo { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 18px; align-items: center; }
 .g-dona-dibujo { position: relative; aspect-ratio: 1; width: 100%; max-width: 220px; margin-inline: auto; }
@@ -165,5 +210,6 @@ button.g-barra:hover, button.g-barra:focus-visible { background: var(--bg-2); }
 }
 @media (forced-colors: active) {
   .g-linea, .g-mira, .g-base { stroke: CanvasText; } .g-relleno, .g-banda { fill: Highlight; }
+  .g-nivel, .g-vertical { stroke: CanvasText; } .g-marca { color: CanvasText; forced-color-adjust: none; } .g-forma { color: CanvasText; }
   .g-tajada { stroke: CanvasText; } .g-barra-relleno, .g-fin, .g-punto, .g-clave, .g-clave-caja { background: CanvasText; forced-color-adjust: none; }
 }

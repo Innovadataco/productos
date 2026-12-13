@@ -24,7 +24,7 @@ export const MAX_RETROCESO_DIAS = 7;
 export const VERSION_CALCULO = "plan-resultado-v2";
 
 /** Los dividendos suman lo que se tuvo y restan lo que se vendió. */
-const SIGNO_DIVIDENDOS: Readonly<Record<AccionPlan, 1 | -1>> = { COMPRAR: 1, NO_ACTUAR: 1, VENDER: -1 };
+const SIGNO_DIVIDENDOS: Readonly<Record<AccionPlan, 1 | -1>> = { COMPRAR: 1, NO_ACTUAR: 1, VENDER: -1, NO_COMPRAR: 1, NO_VENDER: 1, NO_TOCAR: 1 };
 
 export interface Cierre {
   readonly id: string;

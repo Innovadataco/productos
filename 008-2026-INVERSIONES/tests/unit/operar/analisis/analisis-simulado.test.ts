@@ -104,16 +104,20 @@ describe("frasesAnalisis", () => {
   const DATOS = { comparacion: COMPARACION, escenarios: ESCENARIOS, nombres: NOMBRES, operadaId: "FICTICIA-B", lado: "COMPRAR" as const, plan: "Su regla de FICTB dice: vender 41 si el cierre queda por encima de $ 4.600,13.", caja: "AV" as const };
   const frases = frasesAnalisis(DATOS);
 
-  it("arma de 3 a 5 frases con las cifras del antes y el después", () => {
+  it("no trae la frase «no cambian» ni la de puntos que aparecen: «Dónde mirar» ya los dice", () => {
+    const todas = [...frases, ...frasesAnalisis({ ...DATOS, comparacion: { ...COMPARACION, puntos: { aparecen: [], desaparecen: [] } } })].join(" ");
+    expect(todas).not.toMatch(/no cambian|Aparece|Desaparece/);
+  });
+
+  it("arma de 3 a 4 frases con las cifras del antes y el después", () => {
     expect(frases.length).toBeGreaterThanOrEqual(3);
-    expect(frases.length).toBeLessThanOrEqual(5);
+    expect(frases.length).toBeLessThanOrEqual(4);
     expect(frases[0]).toBe("Con esta compra, FICTB pasa de 21,13 % a 52,37 % del valor de las acciones; las tres primeras especies pasan de 91,37 % a 93,11 % y el HHI, de 0,372 a 0,413.");
     expect(frases[1]).toBe("La volatilidad anual del portafolio pasa de 19,37 % a 24,11 % y la contribución de FICTB al riesgo, de 27,19 % a 61,31 %.");
     expect(frases[2]).toBe(
       "Contando la caja como parte fija, sin rendimiento, el portafolio parte de $ 51.109 antes y de $ 51.095 después; en el escenario central a 12 meses (mediana) pasa de $ 47.114 a $ 47.391 (+0,59 %) y la probabilidad de quedar por debajo de lo aportado ($ 51.109, que la operación no cambia), de 31,37 % a 33,71 %.",
     );
-    expect(frases[3]).toBe("Aparece 1 punto para revisar: concentración alta en FICTB.");
-    expect(frases[4]).toBe("Su plan para esta especie: Su regla de FICTB dice: vender 41 si el cierre queda por encima de $ 4.600,13.");
+    expect(frases[3]).toBe("Su plan para esta especie: Su regla de FICTB dice: vender 41 si el cierre queda por encima de $ 4.600,13.");
   });
 
   it("sin escenarios ni historia, lo dice sin inventar cifras", () => {
@@ -124,8 +128,7 @@ describe("frasesAnalisis", () => {
     expect(sin[0]).toMatch(/^Con esta venta, FICTB pasa de/);
     expect(sin[1]).toBe("La volatilidad del portafolio no se calcula: falta historia de precios.");
     expect(sin[2]).toBe("Los escenarios no se calcularon en esta simulación.");
-    expect(sin[3]).toBe("Los puntos para revisar no cambian.");
-    expect(sin).toHaveLength(4);
+    expect(sin).toHaveLength(3);
   });
 
   it("candado de lenguaje: ni consejo ni «compre», «venda» u «oportunidad» (con control positivo)", () => {
@@ -134,7 +137,8 @@ describe("frasesAnalisis", () => {
     const pantalla = [...vista.partida, ...vista.escenarios].flatMap((f) => [f.titulo, f.antes, f.despues, f.variacion ?? ""]);
     expect(prohibidasEn([...frases, ROTULO_ANALISIS, ...notas, ...pantalla].join(" "))).toEqual([]);
     expect(prohibidasEn("Compre FICTB: es una oportunidad.")).toEqual(["compre", "oportunidad"]);
-    expect(ROTULO_ANALISIS).toBe("Análisis calculado por Inversiones · la IA lo redactará cuando el servicio de IA esté conectado");
+    expect(ROTULO_ANALISIS).toBe("Análisis calculado por Inversiones con sus datos, sin IA.");
+    expect(ROTULO_ANALISIS).not.toMatch(/redactar/);
   });
 });
 
@@ -156,7 +160,7 @@ describe("el valor de partida y la variación en la pantalla", () => {
   it("cada percentil lleva su variación en % frente al antes", () => {
     expect(vista.escenarios[2]).toEqual({ titulo: "A 12 meses (p5 · p50 · p95)", antes: "$ 37.911 · $ 47.114 · $ 57.311", despues: "$ 35.717 · $ 47.391 · $ 59.138", variacion: "−5,79 % · +0,59 % · +3,19 %" });
     expect(vista.escenarios[3]?.variacion).toBeUndefined();
-    expect(variacionEs(4613.27, 4613.27)).toBe("0 %");
+    expect(variacionEs(4613.27, 4613.27)).toBe("0,00 %");
     expect(variacionEs(0, 37.11)).toBe("sin dato");
   });
 

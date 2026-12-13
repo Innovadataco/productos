@@ -1,7 +1,7 @@
 /**
  * E2E de /edicion/ia (E8) contra la base e2e sembrada, con la app corriendo (`next dev` en el 5008):
- *  - Jelk guarda una versión (la nube con su tope, la dirección del Ollama inventada) y la ve en la historia;
- *  - la nube sin tope no se puede guardar (el campo queda marcado y la base no cambia);
+ *  - Jelk guarda una versión (la nube, sin tope: D-032; la dirección del Ollama inventada) y la ve en la historia;
+ *  - el formulario no tiene campo del tope ni de precios;
  *  - el estado de las puertas: la local sin la lista de PI (el e2e no la tiene), la sonda y los candados «por verificar»;
  *    «Identificar modelos» usa solo lo guardado y, sin el servicio de IA, dice que la conexión la hace ese servicio
  *    (pendiente): ningún pedido sale a la red;
@@ -41,10 +41,7 @@ const contrasteDelBoton = (page: Page, nombre: string) =>
   });
 
 test.describe("el dueño configura la IA", () => {
-  // La nube sin tope responde 400 a propósito (el navegador lo registra en la consola).
-  test.use({ erroresEsperados: [/\/api\/ia\/config$/] });
-
-  test("la nube sin tope no se guarda; con tope sí, y queda en la historia; identificar usa lo guardado y dice que la conexión es del servicio", async ({ page }, info) => {
+  test("la nube se guarda sin tope y queda en la historia, sin campo del tope; identificar usa lo guardado y dice que la conexión es del servicio", async ({ page }, info) => {
     await iniciarSesion(page, info, "dueno-ia");
     await page.goto("/edicion/plan");
     await page.getByRole("link", { name: "Configuración de la IA", exact: true }).click();
@@ -53,32 +50,25 @@ test.describe("el dueño configura la IA", () => {
     await expect(page.getByText("Encender la nube tiene costo y envía a Anthropic los hechos ciegos (sin cifras, especies ni cuentas).")).toBeVisible();
     await expect(page.getByRole("button", { name: "Guardar la versión nueva", exact: true })).toBeEnabled();
 
+    await expect(page.getByLabel("Tope mensual de la nube (USD)", { exact: true })).toHaveCount(0);
     const antes = await contar();
     await page.getByLabel("Modo", { exact: true }).selectOption({ label: "Solo la nube (Claude)" });
-    await page.getByLabel("Tope mensual de la nube (USD)", { exact: true }).fill("");
-    await page.getByLabel("Motivo del cambio", { exact: true }).fill("Intento ficticio sin tope (e2e)");
-    await page.getByRole("button", { name: "Guardar la versión nueva", exact: true }).click();
-    await expect(page.locator(".edicion-resumen")).toContainText("Con la nube, el tope mensual es obligatorio");
-    await expect(page.getByLabel("Tope mensual de la nube (USD)", { exact: true })).toHaveAttribute("aria-invalid", "true");
-    expect(await contar()).toBe(antes);
-
-    await page.getByLabel("Tope mensual de la nube (USD)", { exact: true }).fill("4,61");
     await page.getByLabel("Dirección del Ollama", { exact: true }).fill(HOST);
     await page.getByLabel("Puerto", { exact: true }).fill("47213");
-    await page.getByLabel("Motivo del cambio", { exact: true }).fill("Nube con tope ficticio (e2e)");
+    await page.getByLabel("Motivo del cambio", { exact: true }).fill("Nube sin tope ficticia (e2e)");
     await page.getByRole("button", { name: "Guardar la versión nueva", exact: true }).click();
     await expect(page).toHaveURL(/\/edicion\/ia\?guardada=\d+$/);
-    await expect(page.getByRole("status").filter({ hasText: /^Se guardó la versión \d+\.$/ })).toBeVisible();
-    await expect(page.locator('[aria-labelledby="t-historia"]')).toContainText("Nube con tope ficticio (e2e)");
+    await expect(page.getByRole("main").getByRole("status").filter({ hasText: /^Se guardó la versión \d+\.$/ })).toBeVisible();
+    await expect(page.locator('[aria-labelledby="t-historia"]')).toContainText("Nube sin tope ficticia (e2e)");
     expect(await contar()).toBe(antes + 1);
     const ultima = await baseE2E().configIa.findFirstOrThrow({ orderBy: { version: "desc" } });
-    expect({ modo: ultima.modo, tope: ultima.topeMensualUsd?.toString(), host: ultima.ollamaHost }).toEqual({ modo: "nube", tope: "4.61", host: HOST });
+    expect({ modo: ultima.modo, tope: ultima.topeMensualUsd, host: ultima.ollamaHost }).toEqual({ modo: "nube", tope: null, host: HOST });
 
     // El estado de las puertas: la local sin la lista de PI; lo que la app no puede saber, «por verificar».
     const puertas = page.locator('[aria-labelledby="t-puertas"]');
     await expect(puertas).toContainText("Falta la lista de modelos de PI");
     await expect(puertas).toContainText("Por verificar");
-    await expect(puertas).toContainText("Tope mensual: El tope mensual está guardado.");
+    await expect(puertas).not.toContainText("Tope mensual");
 
     // Identificar: con lo guardado; sin el servicio de IA, la sonda pendiente (sin red).
     const pedidos: string[] = [];
@@ -110,7 +100,7 @@ async function altaDeFamiliar(page: Page, info: TestInfo): Promise<void> {
   await page.getByLabel("Contraseña nueva").fill(cuenta.clave);
   await page.getByLabel("Repita la contraseña").fill(cuenta.clave);
   await page.getByRole("button", { name: "Definir contraseña" }).click();
-  await expect(page.getByRole("status")).toContainText("Contraseña definida");
+  await expect(page.getByRole("main").getByRole("status")).toContainText("Contraseña definida");
   await pasarClave(page, cuenta, "/totp/enrolar");
   await enrolarEnPagina(page, cuenta);
 }

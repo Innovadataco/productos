@@ -1,0 +1,31 @@
+/* Inversiones · /edicion/decretos. Usa los tokens de tablero.css (claro y oscuro) y las piezas de edicion.css; todo va dentro de
+   .edicion .decretos (el contenedor de la página: no toca las demás). Estilo de la pestaña «Nuevo (a) Decretos» del mockup aprobado. */
+.edicion .decretos .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); font-weight: 600; margin: 0; }
+.edicion .decretos section[aria-labelledby="decretos-registrar"] h2, .edicion .decretos section[aria-labelledby="decretos-historial"] h3 { margin-bottom: 8px; }
+.edicion .decretos section[aria-labelledby="decretos-registrar"] h2 { font-family: var(--display); font-weight: 400; font-size: 30px; line-height: 1.1; margin: 6px 0 14px; }
+.edicion .decretos section[aria-labelledby="decretos-registrar"] h3, .edicion .decretos section[aria-labelledby="decretos-historial"] h3 { font-size: 15px; font-weight: 700; margin: 22px 0 8px; }
+.edicion .decretos .decretos-guardada { margin: 0 0 8px; font-weight: 700; color: var(--fg); min-height: 1.4em; }
+.edicion .decretos .decretos-datos { display: grid; grid-template-columns: 1fr; gap: 14px; min-width: 0; }
+.edicion .decretos .decretos-datos .ancho { grid-column: 1 / -1; min-width: 0; }
+@media (min-width: 640px) { .edicion .decretos .decretos-datos { grid-template-columns: 1fr 1fr; } }
+.edicion .decretos .tarjeta { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; display: grid; gap: 12px; }
+.edicion .decretos .cuadro { background: var(--bg-2); border-left: 3px solid var(--gold); padding: 12px 16px; border-radius: 4px; margin: 0; }
+.edicion .decretos .cuadro p { margin: 0; }
+.edicion .decretos .tabla { overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); margin: 8px 0; max-width: 100%; }
+.edicion .decretos .tabla table { border-collapse: collapse; width: 100%; min-width: 720px; }
+.edicion .decretos .tabla th { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); text-align: right; font-weight: 600; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+.edicion .decretos .tabla td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; overflow-wrap: anywhere; }
+.edicion .decretos .tabla th:first-child, .edicion .decretos .tabla td:first-child { text-align: left; }
+.edicion .decretos .tabla tbody th { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-size: inherit; text-transform: none; letter-spacing: 0; color: var(--fg); font-weight: 400; }
+.edicion .decretos .tabla tr:last-child th { border-bottom: 0; }
+.edicion .decretos .tabla tr:last-child td { border-bottom: 0; }
+.edicion .decretos .tabla input { min-width: 120px; font-family: var(--mono); }
+.edicion .decretos .tabla .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.edicion .decretos .sr { position: absolute; left: -9999px; }
+.edicion .decretos .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.edicion .decretos .acciones .principal { border: 1px solid var(--gold); background: transparent; color: var(--gold); }
+.edicion .decretos .chip { display: inline-block; font-size: 11px; line-height: 1.3; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-weight: 600; margin: 2px 4px 2px 0; }
+.edicion .decretos .chip.ok { color: var(--gain); border-color: var(--gain); }
+.edicion .decretos .chip.aviso { color: var(--loss); border-color: var(--loss); }
+.edicion .decretos .decretos-anular { margin-top: 12px; }
+.edicion .decretos [disabled] { cursor: not-allowed; opacity: .6; }

@@ -42,7 +42,7 @@ describe("aVistaOperar", () => {
       proximos: [proximo({ id: "x-1", fechaEx: sumarDias(HOY, 1), fechaPago: sumarDias(HOY, 8), tenencia: -13n })],
     }), HOY));
     expect(v.fechas).toEqual([
-      { tipo: "EX_DIVIDENDO", fecha: "2027-03-18", id: "x-1", especie: "FICTICIA-D", tipoDividendo: "ORDINARIO", cuota: 1, valorPorAccion: "37.91", fechaPago: "2027-03-25", tenencia: "-13" },
+      { tipo: "EX_DIVIDENDO", fecha: "2027-03-18", id: "x-1", especie: "FICTICIA-D", tipoDividendo: "ORDINARIO", cuota: 1, moneda: "COP", valorPorAccion: "37.91", fechaPago: "2027-03-25", tenencia: "-13" },
       { tipo: "PLAZO", fecha: "2027-03-20", id: "r-1", especie: "FICTICIA-A", accion: "VENDER", cantidad: "13", condicion: "CIERRE_BAJO", nivel: "4751.39" },
     ]);
   });

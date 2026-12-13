@@ -1,0 +1,391 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`la respuesta de la familia no cambia (Control 0) > con la caja de A&V, sin precio escrito y con el práctico: el JSON es el fijado 1`] = `
+"{
+ "ok": true,
+ "vista": {
+  "especies": [
+   {
+    "nemotecnico": "FICTICIA-A",
+    "operada": true,
+    "cantidadAntes": "1.237",
+    "cantidadDespues": "1.240",
+    "pesoAntes": "99,92 %",
+    "pesoDespues": "99,92 %"
+   },
+   {
+    "nemotecnico": "FICTICIA-B",
+    "operada": false,
+    "cantidadAntes": "379",
+    "cantidadDespues": "379",
+    "pesoAntes": "0,08 %",
+    "pesoDespues": "0,08 %"
+   }
+  ],
+  "valorOrden": "$ 13.840",
+  "comision": {
+   "fuente": "TARIFA",
+   "valor": "$ 50",
+   "texto": "calculada con su tarifa de Trii para compra · versión 3"
+  },
+  "cajaAntes": "$ 37.911",
+  "cajaDespues": "$ 24.022",
+  "cajaFuente": "Caja certificada por Acciones & Valores al 12-mar-2027; no es su saldo en Trii.",
+  "valorAccionesAntes": "$ 5.711.053",
+  "valorAccionesDespues": "$ 5.724.893",
+  "reglas": [],
+  "avisos": [],
+  "notas": [
+   "Las acciones se valoran a su último cierre; la caja se mueve al precio límite de la orden."
+  ],
+  "analisis": null,
+  "practico": {
+   "titular": "Vender 100 FICTICIA-A a $ 4.613,27",
+   "resumen": {
+    "titulo": "Resumen",
+    "lineas": [
+     "Recibe $ 461.096,34",
+     "Orden $ 461.327 − comisión $ 230,66 · comisión = 0,05 % de la orden",
+     "Caja $ 37.911,47 → $ 499.007,81",
+     "FICTICIA-A 1.237 → 1.137 acciones · pesa 99,92 % → 99,92 %"
+    ],
+    "avisos": [],
+    "lineasAccion": [
+     "Recibe $ 461.096,34",
+     "Orden $ 461.327 − comisión $ 230,66 · comisión = 0,05 % de la orden",
+     "FICTICIA-A 1.237 → 1.137 acciones"
+    ],
+    "avisosAccion": []
+   },
+   "datos": {
+    "titulo": "Datos al día",
+    "linea": "Precios al cierre del 25-mar-2027 (hace 1 día hábil) · Caja: certificada al 12-mar-2027",
+    "lineaAccion": "Precios al cierre del 25-mar-2027 (hace 1 día hábil)",
+    "fuentes": {
+     "titulo": "Fuentes de los datos",
+     "lineas": [
+      "Fuente yahoo · traído el 25-mar-2027 a las 17:05",
+      "Tarifa de Trii para venta · versión 3 · desde el 11-ene-2027",
+      "Plan vigente desde el 2-ene-2027"
+     ],
+     "lineasAccion": [
+      "Fuente yahoo · traído el 25-mar-2027 a las 17:05",
+      "Tarifa de Trii para venta · versión 3 · desde el 11-ene-2027"
+     ]
+    }
+   },
+   "suPlan": {
+    "titulo": "Su plan dice",
+    "lineas": [
+     "La orden no toca ninguna regla de su plan que rija hoy."
+    ],
+    "alerta": false
+   },
+   "dondeMirar": {
+    "titulo": "Dónde mirar",
+    "items": [
+     {
+      "nivel": "alta",
+      "importancia": "Importancia alta",
+      "frase": "«FICTICIA-A» pasaría de 40,00 % a 25,00 % de sus acciones"
+     },
+     {
+      "nivel": "media",
+      "importancia": "Importancia media",
+      "frase": "En 25 de cada 100 escenarios, a 12 meses terminaría con menos de lo que tiene hoy en su portafolio (hoy, 10 de cada 100)"
+     }
+    ],
+    "mas": null,
+    "vacio": null
+   },
+   "riesgo": {
+    "titulo": "Qué tanto se mueve su portafolio",
+    "lineas": [
+     "Un poco menos: de 18,40 % a 17,90 %"
+    ]
+   },
+   "limite": {
+    "titulo": "Su precio límite",
+    "lineas": [
+     "+1,16 % frente al cierre del 25-mar-2027 ($ 4.560,5)",
+     "+11,89 % frente a su costo promedio con comisión de compra ($ 4.122,88)"
+    ]
+   },
+   "sensibilidad": {
+    "titulo": "A otros precios, con su comisión real",
+    "encabezados": {
+     "precio": "Precio",
+     "comision": "Comisión",
+     "resultado": "Recibe"
+    },
+    "filas": [
+     {
+      "etiqueta": "−2,02 %",
+      "esLimite": false,
+      "superaCaja": false,
+      "precio": "$ 4.520",
+      "comision": "$ 226",
+      "resultado": "$ 451.774"
+     },
+     {
+      "etiqueta": "−1,05 %",
+      "esLimite": false,
+      "superaCaja": false,
+      "precio": "$ 4.565",
+      "comision": "$ 228,25",
+      "resultado": "$ 456.271,75"
+     },
+     {
+      "etiqueta": "Su límite",
+      "esLimite": true,
+      "superaCaja": false,
+      "precio": "$ 4.613,27",
+      "comision": "$ 230,66",
+      "resultado": "$ 461.096,34"
+     },
+     {
+      "etiqueta": "+1,01 %",
+      "esLimite": false,
+      "superaCaja": false,
+      "precio": "$ 4.660",
+      "comision": "$ 233",
+      "resultado": "$ 465.767"
+     },
+     {
+      "etiqueta": "+1,99 %",
+      "esLimite": false,
+      "superaCaja": false,
+      "precio": "$ 4.705",
+      "comision": "$ 235,25",
+      "resultado": "$ 470.264,75"
+     }
+    ],
+    "tick": {
+     "rotulo": "inferida de la historia (2025-2026), sin fuente oficial",
+     "enBorde": false
+    },
+    "notas": [
+     "Cada porcentaje es el del precio mostrado: los precios van al salto de precio más cercano."
+    ]
+   },
+   "historia": {
+    "titulo": "FICTICIA-A en su historia (precio, al 26-feb-2020)",
+    "lineas": [
+     "1 mes: +5,31 % (desde el 24-ene-2020)",
+     "3 meses: +17,13 % (desde el 26-nov-2019)",
+     "12 meses: +103,18 % (desde el 26-feb-2019)",
+     "Mínimo de 12 meses: $ 1.374 (el 26-feb-2019) · máximo: $ 2.846 (el 25-feb-2020) · su precio límite está por debajo del mínimo de 12 meses",
+     "Qué tanto se mueve el precio: según su historia de precios, en un año suele variar alrededor de 23,97 % arriba o abajo",
+     "Costo promedio (con comisión de compra): $ 1.243,24 · ganancia o pérdida sin vender: +4,57 %, con el cierre del 25-mar-2027"
+    ]
+   },
+   "proyeccion": {
+    "titulo": "Proyección de FICTICIA-A (no es una predicción)",
+    "lineas": [
+     "A 3 meses: en 9 de cada 10 escenarios simulados el precio queda entre $ 3.800 y $ 5.601; la mitad queda por debajo de $ 4.650",
+     "A 12 meses: en 9 de cada 10 escenarios simulados el precio queda entre $ 3.100 y $ 7.200; la mitad queda por debajo de $ 4.901",
+     "Escenarios simulados con la historia de precios de la acción, desde $ 4.560,5 (su último cierre). No es una predicción; no cuentan los dividendos."
+    ]
+   }
+  }
+ }
+}"
+`;
+
+exports[`la respuesta de la familia no cambia (Control 0) > la vista práctica de la familia (\`aVistaPractica(e, false)\`) es la fijada 1`] = `
+"{
+ "titular": "Vender 100 FICTICIA-A a $ 4.613,27",
+ "resumen": {
+  "titulo": "Resumen",
+  "lineas": [
+   "Recibe $ 461.096,34",
+   "Orden $ 461.327 − comisión $ 230,66 · comisión = 0,05 % de la orden",
+   "Caja $ 37.911,47 → $ 499.007,81",
+   "FICTICIA-A 1.237 → 1.137 acciones · pesa 99,92 % → 99,92 %"
+  ],
+  "avisos": [],
+  "lineasAccion": [
+   "Recibe $ 461.096,34",
+   "Orden $ 461.327 − comisión $ 230,66 · comisión = 0,05 % de la orden",
+   "FICTICIA-A 1.237 → 1.137 acciones"
+  ],
+  "avisosAccion": []
+ },
+ "datos": {
+  "titulo": "Datos al día",
+  "linea": "Precios al cierre del 25-mar-2027 (hace 1 día hábil) · Caja: certificada al 12-mar-2027",
+  "lineaAccion": "Precios al cierre del 25-mar-2027 (hace 1 día hábil)",
+  "fuentes": {
+   "titulo": "Fuentes de los datos",
+   "lineas": [
+    "Fuente yahoo · traído el 25-mar-2027 a las 17:05",
+    "Tarifa de Trii para venta · versión 3 · desde el 11-ene-2027",
+    "Plan vigente desde el 2-ene-2027"
+   ],
+   "lineasAccion": [
+    "Fuente yahoo · traído el 25-mar-2027 a las 17:05",
+    "Tarifa de Trii para venta · versión 3 · desde el 11-ene-2027"
+   ]
+  }
+ },
+ "suPlan": {
+  "titulo": "Su plan dice",
+  "lineas": [
+   "La orden no toca ninguna regla de su plan que rija hoy."
+  ],
+  "alerta": false
+ },
+ "dondeMirar": {
+  "titulo": "Dónde mirar",
+  "items": [
+   {
+    "nivel": "alta",
+    "importancia": "Importancia alta",
+    "frase": "«FICTICIA-A» pasaría de 40,00 % a 25,00 % de sus acciones"
+   },
+   {
+    "nivel": "media",
+    "importancia": "Importancia media",
+    "frase": "En 25 de cada 100 escenarios, a 12 meses terminaría con menos de lo que tiene hoy en su portafolio (hoy, 10 de cada 100)"
+   }
+  ],
+  "mas": null,
+  "vacio": null
+ },
+ "riesgo": {
+  "titulo": "Qué tanto se mueve su portafolio",
+  "lineas": [
+   "Un poco menos: de 18,40 % a 17,90 %"
+  ]
+ },
+ "limite": {
+  "titulo": "Su precio límite",
+  "lineas": [
+   "+1,16 % frente al cierre del 25-mar-2027 ($ 4.560,5)",
+   "+11,89 % frente a su costo promedio con comisión de compra ($ 4.122,88)"
+  ]
+ },
+ "sensibilidad": {
+  "titulo": "A otros precios, con su comisión real",
+  "encabezados": {
+   "precio": "Precio",
+   "comision": "Comisión",
+   "resultado": "Recibe"
+  },
+  "filas": [
+   {
+    "etiqueta": "−2,02 %",
+    "esLimite": false,
+    "superaCaja": false,
+    "precio": "$ 4.520",
+    "comision": "$ 226",
+    "resultado": "$ 451.774"
+   },
+   {
+    "etiqueta": "−1,05 %",
+    "esLimite": false,
+    "superaCaja": false,
+    "precio": "$ 4.565",
+    "comision": "$ 228,25",
+    "resultado": "$ 456.271,75"
+   },
+   {
+    "etiqueta": "Su límite",
+    "esLimite": true,
+    "superaCaja": false,
+    "precio": "$ 4.613,27",
+    "comision": "$ 230,66",
+    "resultado": "$ 461.096,34"
+   },
+   {
+    "etiqueta": "+1,01 %",
+    "esLimite": false,
+    "superaCaja": false,
+    "precio": "$ 4.660",
+    "comision": "$ 233",
+    "resultado": "$ 465.767"
+   },
+   {
+    "etiqueta": "+1,99 %",
+    "esLimite": false,
+    "superaCaja": false,
+    "precio": "$ 4.705",
+    "comision": "$ 235,25",
+    "resultado": "$ 470.264,75"
+   }
+  ],
+  "tick": {
+   "rotulo": "inferida de la historia (2025-2026), sin fuente oficial",
+   "enBorde": false
+  },
+  "notas": [
+   "Cada porcentaje es el del precio mostrado: los precios van al salto de precio más cercano."
+  ]
+ },
+ "historia": {
+  "titulo": "FICTICIA-A en su historia (precio, al 26-feb-2020)",
+  "lineas": [
+   "1 mes: +5,31 % (desde el 24-ene-2020)",
+   "3 meses: +17,13 % (desde el 26-nov-2019)",
+   "12 meses: +103,18 % (desde el 26-feb-2019)",
+   "Mínimo de 12 meses: $ 1.374 (el 26-feb-2019) · máximo: $ 2.846 (el 25-feb-2020) · su precio límite está por debajo del mínimo de 12 meses",
+   "Qué tanto se mueve el precio: según su historia de precios, en un año suele variar alrededor de 23,97 % arriba o abajo",
+   "Costo promedio (con comisión de compra): $ 1.243,24 · ganancia o pérdida sin vender: +4,57 %, con el cierre del 25-mar-2027"
+  ]
+ },
+ "proyeccion": {
+  "titulo": "Proyección de FICTICIA-A (no es una predicción)",
+  "lineas": [
+   "A 3 meses: en 9 de cada 10 escenarios simulados el precio queda entre $ 3.800 y $ 5.601; la mitad queda por debajo de $ 4.650",
+   "A 12 meses: en 9 de cada 10 escenarios simulados el precio queda entre $ 3.100 y $ 7.200; la mitad queda por debajo de $ 4.901",
+   "Escenarios simulados con la historia de precios de la acción, desde $ 4.560,5 (su último cierre). No es una predicción; no cuentan los dividendos."
+  ]
+ }
+}"
+`;
+
+exports[`la respuesta de la familia no cambia (Control 0) > sin certificación, con precio escrito y sin práctico: el JSON es el fijado 1`] = `
+"{
+ "ok": true,
+ "vista": {
+  "especies": [
+   {
+    "nemotecnico": "FICTICIA-A",
+    "operada": true,
+    "cantidadAntes": "1.237",
+    "cantidadDespues": "1.240",
+    "pesoAntes": "99,92 %",
+    "pesoDespues": "99,92 %"
+   },
+   {
+    "nemotecnico": "FICTICIA-B",
+    "operada": false,
+    "cantidadAntes": "379",
+    "cantidadDespues": "379",
+    "pesoAntes": "0,08 %",
+    "pesoDespues": "0,08 %"
+   }
+  ],
+  "valorOrden": "$ 13.840",
+  "comision": {
+   "fuente": "TARIFA",
+   "valor": "$ 50",
+   "texto": "calculada con su tarifa de Trii para compra · versión 3"
+  },
+  "cajaAntes": "$ 37.911",
+  "cajaDespues": "$ 24.022",
+  "cajaFuente": "Sin certificación de Acciones & Valores: la caja de antes es 0.",
+  "valorAccionesAntes": "$ 5.711.053",
+  "valorAccionesDespues": "$ 5.724.893",
+  "reglas": [],
+  "avisos": [],
+  "notas": [
+   "Valorado con el precio escrito: $ 4.700,5 (trii Pro), no con el cierre del 11-mar-2027.",
+   "Es el precio de la especie operada; las demás se valoran a su último cierre y la caja se mueve al precio límite de la orden.",
+   "Los escenarios a 12 meses parten de la historia de cierres; el precio escrito solo cuenta en el valor de partida si la especie no tiene historia de cierres."
+  ],
+  "analisis": null,
+  "practico": null
+ }
+}"
+`;

@@ -13,6 +13,8 @@ const MONEDA = String.raw`(\$?\s*\d(?:[\d.]|,(?=\d))*(?:\s*M\b)?)`;
 const CONDICION = new RegExp(String.raw`\bsi\s+cierra\s*(<|>|bajo|sobre|por\s+debajo\s+de|por\s+encima\s+de)\s*${MONEDA}\s*,?\s*(vender|comprar)\b(.*)$`, "i");
 const MONTO_POR_ORDEN = new RegExp(String.raw`\bno\s+(?:comprar|vender|operar)\b.*?<\s*${MONEDA}\s*(?:por|cada)\s+orden`, "i");
 const SIN_DETALLE = /^[—–-]*$/;
+/** Une la decisión de la fila con su detalle en el texto de la regla: «Mantener — Si cierra …». «Mi plan» lo parte con él. */
+export const SEPARADOR_DETALLE = " — ";
 
 /** Decisión de una fila del plan, antes de saber su motivo y su fecha (los pone quien llama). */
 export interface DecisionDeFila {
@@ -37,13 +39,13 @@ const VACIA: LecturaDeFila = { reglas: [], decisiones: [], noImportados: [], avi
 const hallazgo = (linea: number, codigo: string, item: number | null = null): Hallazgo => ({ linea, item, codigo });
 const bloqueo = (linea: number, codigo: string): LecturaDeFila => ({ ...VACIA, bloqueos: [hallazgo(linea, codigo)] });
 
-interface DecisionTexto {
+export interface DecisionTexto {
   readonly accion: AccionPlan;
   readonly cantidad: bigint | null;
   readonly avisos: readonly string[];
 }
 
-type FallaDeTexto = "DECISION_NO_RECONOCIDA" | "CANTIDAD_NO_RECONOCIDA";
+export type FallaDeTexto = "DECISION_NO_RECONOCIDA" | "CANTIDAD_NO_RECONOCIDA";
 
 /** Cantidad tras el verbo: un número entero, ninguno (aviso si hay texto) o una falla (nunca truncada). */
 function cantidadTrasVerbo(resto: string): { readonly cantidad: bigint | null; readonly avisos: readonly string[] } | "CANTIDAD_NO_RECONOCIDA" {
@@ -53,8 +55,11 @@ function cantidadTrasVerbo(resto: string): { readonly cantidad: bigint | null; r
   return { cantidad: null, avisos: resto.trim() === "" ? [] : ["CANTIDAD_EN_TEXTO"] };
 }
 
+/** «No tocar»: la otra forma de NO_ACTUAR que lee la gramática (la primera es «Mantener …»). */
+export const esNoTocar = (texto: string): boolean => /^no\s+tocar\b/i.test(texto);
+
 /** «Vender las N» · «Vender N, dejar M» · «Comprar N» · «Mantener [hasta …]» · «Mantener; …» · «No tocar». */
-function leerDecisionTexto(texto: string): DecisionTexto | FallaDeTexto {
+export function leerDecisionTexto(texto: string): DecisionTexto | FallaDeTexto {
   const operar = /^(vender|comprar)\b(.*)$/i.exec(texto);
   if (operar) {
     const accion: AccionPlan = operar[1]!.toLowerCase() === "vender" ? "VENDER" : "COMPRAR";
@@ -62,7 +67,7 @@ function leerDecisionTexto(texto: string): DecisionTexto | FallaDeTexto {
     return c === "CANTIDAD_NO_RECONOCIDA" ? c : { accion, ...c };
   }
   if (/^mantener\b/i.test(texto)) return { accion: "NO_ACTUAR", cantidad: null, avisos: /\bhasta\b/i.test(texto) ? ["PLAZO_EN_TEXTO"] : [] };
-  if (/^no\s+tocar\b/i.test(texto)) return { accion: "NO_ACTUAR", cantidad: null, avisos: [] };
+  if (esNoTocar(texto)) return { accion: "NO_ACTUAR", cantidad: null, avisos: [] };
   return "DECISION_NO_RECONOCIDA";
 }
 
@@ -95,7 +100,7 @@ export function leerFilaPlan(fila: FilaTabla, cantidades: ReadonlyMap<string, bi
   if (decision.cantidad !== null && especies.length > 1) return bloqueo(linea, "CANTIDAD_AMBIGUA");
   const textoDetalle = textoPlano(celdas[2]!);
   const conDetalle = !SIN_DETALLE.test(textoDetalle);
-  const detalle = conDetalle ? `${textoDecision} — ${textoDetalle}` : textoDecision;
+  const detalle = conDetalle ? `${textoDecision}${SEPARADOR_DETALLE}${textoDetalle}` : textoDecision;
   const principales = especies.map((especie): ReglaLeida => ({ linea, item: null, especie, condicion: "NINGUNA", nivel: null, accion: decision.accion, cantidad: decision.cantidad, plazoHasta: null, detalle }));
   const cantidadDe = (especie: string) => (decision.accion === "NO_ACTUAR" ? (cantidades.get(especie) ?? null) : decision.cantidad);
   const conCantidad = especies.map((especie, indiceLocal) => ({ especie, indiceLocal, cantidad: cantidadDe(especie) }));

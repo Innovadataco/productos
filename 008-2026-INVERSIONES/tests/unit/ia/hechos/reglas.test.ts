@@ -22,7 +22,7 @@ describe("armarReglas · el paquete del plan", () => {
   it("arma cada especie con su cierre, una ancla por regla con sus hechos y su próximo dividendo; las de portafolio al final", () => {
     const paquete = armarReglas(entradaReglasFicticia());
     expect(paquete.tipo).toBe("REGLAS");
-    expect(paquete.versionesCalculo).toEqual({ hechos: "armadores-v1" });
+    expect(paquete.versionesCalculo).toEqual({ hechos: "armadores-v3" });
     expect(paquete.avisos).toEqual(["PROXIMO_SIN_NOMBRE", "DIVIDENDOS_PROXIMOS_OMITIDOS"]);
     expect(filas(paquete.hechos)).toEqual([
       ["H01", "ESPECIE_NOMBRE", ALFA, null, HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", true],
@@ -33,7 +33,7 @@ describe("armarReglas · el paquete del plan", () => {
       ["H06", "REGLA_TOCADA", "2027-03-16", "H04", "2027-03-16", "CALCULADO", "SUBE", "NO_APLICA", "RECIENTE", true],
       ["H07", "REGLA_DEL_PLAN", "2027-02-03", "H01", HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H08", "REGLA_NIVEL", "4497.11", "H07", HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
-      ["H09", "REGLA_DISTANCIA", "-2.52", "H07", "2027-03-16", "CALCULADO", "BAJA", "CERCA", "RECIENTE", true],
+      ["H09", "REGLA_DISTANCIA", "-2.52", "H07", "2027-03-16", "CALCULADO", "BAJA", "CERCA", "RECIENTE", false],
       ["H10", "REGLA_PLAZO", "2027-09-23", "H07", HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H11", "REGLA_DIAS_AL_PLAZO", "190", "H07", HOY, "CALCULADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H12", "REGLA_DEL_PLAN", "2027-02-03", "H01", HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
@@ -45,12 +45,12 @@ describe("armarReglas · el paquete del plan", () => {
       ["H18", "DIVIDENDO_POR_ACCION", "41.37", "H01", HOY, "NO_VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H19", "DIVIDENDO_FECHA_PAGO", "2027-04-21", "H01", HOY, "NO_VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H20", "DIVIDENDO_BRUTO_ESTIMADO", "30578.79", "H01", HOY, "ESTIMADO", "NO_APLICA", "NO_APLICA", "HOY", false],
-      ["H21", "ESPECIE_NOMBRE", BETA, null, HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", true],
+      ["H21", "ESPECIE_NOMBRE", BETA, null, HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H22", "CIERRE_ESPECIE", "2713.9", "H21", "2027-03-15", "ATRASADO", "NO_APLICA", "NO_APLICA", "ATRASADO", false],
       ["H23", "FECHA_CIERRE_ESPECIE", "2027-03-15", "H21", "2027-03-15", "ATRASADO", "NO_APLICA", "NO_APLICA", "ATRASADO", false],
       ["H24", "REGLA_DEL_PLAN", "2027-02-03", "H21", HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H25", "REGLA_NIVEL", "2491.73", "H24", HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
-      ["H26", "REGLA_SIN_CIERRE_AL_DIA", "2027-03-15", "H24", "2027-03-15", "ATRASADO", "NO_APLICA", "NO_APLICA", "ATRASADO", true],
+      ["H26", "REGLA_SIN_CIERRE_AL_DIA", "2027-03-15", "H24", "2027-03-15", "ATRASADO", "NO_APLICA", "NO_APLICA", "ATRASADO", false],
       ["H27", "ESPECIE_NOMBRE", DELTA, null, HOY, "VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H28", "PROXIMO_EX_DIVIDENDO", "2027-05-12", "H27", HOY, "NO_VERIFICADO", "NO_APLICA", "NO_APLICA", "HOY", false],
       ["H29", "DIAS_A_EX_DIVIDENDO", "56", "H27", HOY, "CALCULADO", "NO_APLICA", "NO_APLICA", "HOY", false],

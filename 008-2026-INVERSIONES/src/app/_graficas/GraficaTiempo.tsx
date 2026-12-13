@@ -12,24 +12,33 @@
  *   valores del cuadro; el dominio, la leyenda, el detalle, el deslizador y la tabla usan los finales. Esos reciben
  *   unas props «finales» que solo cambian si cambia lo que leen (título, días, series, bandas y formatos): un cuadro
  *   que solo trae otro `dibujo` no los vuelve a armar.
+ * - Con `marcas` (hoja de vida: ▲ compra, ▼ venta, ● dividendo) cada hecho es un botón sobre la serie, en su rueda (o en la
+ *   siguiente si ese día no hubo); al tocarlo (la misma otra vez lo cierra) o enfocarlo se ven su fecha, cantidad, precio (o «por acción») y resultado; a menos de 24 px
+ *   varios se juntan en una marca con contador que los lista (CapaMarcas.tsx). Con `lineas`, rayas
+ *   punteadas con su rótulo al borde derecho; una línea que cae fuera de lo que se ve NO mueve la escala: no se dibuja y su
+ *   rótulo va en el borde con ↑ o ↓. Con `verticales`, una raya gris con su palabra (la escisión). `guia`, `tituloDatos` y
+ *   `notaDatos` ponen una línea bajo la gráfica y retocan el plegable de la tabla. Sin ninguna de estas props la gráfica
+ *   sale idéntica (la tabla, el detalle y el texto del deslizador también).
  * - Una banda con `degradado` se rellena con un linearGradient horizontal propio, por la variable --g-relleno-banda
  *   (así la regla de alto contraste de graficas.css sigue mandando).
  */
 import { Fragment, memo, useId, useMemo, type CSSProperties } from "react";
 import { useHidratado, useTransicion, useVisible } from "./animacion";
+import { CapaMarcas } from "./CapaMarcas";
 import { DetalleDia, textoDelDia } from "./DetalleDia";
 import { ticksBonitos } from "./escalas";
 import { ANCHO, MARCAS_Y, bandas, dominioObjetivo, escalasDe, lineas, rellenos, ultimoEnVentana, ultimoIndice, ventanaDe, type Dominio, type Escalas } from "./geometria";
 import { idSeguro } from "./ids";
+import { pct, px } from "./formato-px";
+import { ladoDeVertical, ladosDeRotulos, type NivelClasificado } from "./marcas";
 import { useMira } from "./mira";
 import { TablaDatos } from "./TablaDatos";
 import { diaANumero, ticksTiempo } from "./tiempo";
-import type { Banda, PropsGraficaTiempo, Ventana } from "./tipos";
+import { useMarcasYNiveles } from "./useMarcasYNiveles";
+import type { Banda, LineaNivel, PropsGraficaTiempo, Ventana } from "./tipos";
 
 const ALTO = 220;
 const MARCAS_X = 6;
-const pct = (x: number) => Math.round((x / ANCHO) * 10000) / 100;
-const px = (y: number) => `${Math.round(y * 10) / 10}px`;
 
 const Leyenda = memo(function Leyenda({ p, desde, hasta }: { readonly p: PropsGraficaTiempo; readonly desde: number; readonly hasta: number }) {
   if (p.series.length < 2) return null;
@@ -59,7 +68,12 @@ function Puntos({ p, xs, e, indice, clase }: { readonly p: PropsGraficaTiempo; r
   );
 }
 
-interface PropsDibujo { readonly p: PropsGraficaTiempo; readonly xs: readonly number[]; readonly e: Escalas; readonly alto: number; readonly ticksY: readonly number[]; readonly base: string; readonly xActivo: number | null; readonly xCorte: number | null }
+interface PropsDibujo {
+  readonly p: PropsGraficaTiempo; readonly xs: readonly number[]; readonly e: Escalas; readonly alto: number; readonly ticksY: readonly number[]; readonly base: string;
+  readonly xActivo: number | null; readonly xCorte: number | null;
+  /** Las líneas de nivel que caen dentro de lo que se ve, y la x de cada vertical. */
+  readonly niveles: readonly LineaNivel[]; readonly xVerticales: readonly number[];
+}
 
 /** El degradado horizontal de una banda: el tono entero al principio y más tenue al final (lo pinta graficas.css). */
 function Degradado({ id, b }: { readonly id: string; readonly b: Banda }) {
@@ -74,11 +88,11 @@ function Degradado({ id, b }: { readonly id: string; readonly b: Banda }) {
 const rellenoDegradado = (id: string): CSSProperties => ({ ["--g-relleno-banda" as string]: `url(#${id})` });
 
 /** El SVG decorativo: rejilla, bandas, rellenos recortados arriba/abajo, corte, líneas y la mira. */
-function Dibujo({ p, xs, e, alto, ticksY, base, xActivo, xCorte }: PropsDibujo) {
+function Dibujo({ p, xs, e, alto, ticksY, base, xActivo, xCorte, niveles, xVerticales }: PropsDibujo) {
   const capas = rellenos(p.rellenos ?? [], p.series, xs, e, alto);
   const lista = p.bandas ?? [];
   const idDegradado = (k: number) => `${base}-g${k}`;
-  const vertical = (clase: string, x: number) => <line className={clase} x1={x} x2={x} y1={0} y2={alto} vectorEffect="non-scaling-stroke" />;
+  const vertical = (clase: string, x: number, k?: number) => <line key={k} className={clase} x1={x} x2={x} y1={0} y2={alto} vectorEffect="non-scaling-stroke" />;
   return (
     <svg className="g-svg" viewBox={`0 0 ${ANCHO} ${alto}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <defs>
@@ -91,6 +105,8 @@ function Dibujo({ p, xs, e, alto, ticksY, base, xActivo, xCorte }: PropsDibujo) 
         {lista.map((b, k) => (b.degradado ? <Degradado key={b.id} id={idDegradado(k)} b={b} /> : null))}
       </defs>
       {ticksY.map((t) => <line key={t} className="g-grid" x1={0} x2={ANCHO} y1={e.y.a(t)} y2={e.y.a(t)} vectorEffect="non-scaling-stroke" />)}
+      {niveles.map((l) => <line key={l.id} className={`g-nivel t-${l.tono}`} x1={0} x2={ANCHO} y1={e.y.a(l.valor)} y2={e.y.a(l.valor)} vectorEffect="non-scaling-stroke" />)}
+      {xVerticales.map((x, k) => vertical("g-vertical", x, k))}
       {bandas(lista, xs, e).map((b, k) => (
         <path
           key={b.id} className={`g-banda g-banda-${b.intensidad} t-${b.tono}${b.degradado ? " g-banda-degradada" : ""}`} d={b.d}
@@ -135,19 +151,56 @@ function EjeX({ p, e, desde, hasta }: { readonly p: PropsGraficaTiempo; readonly
   );
 }
 
+/**
+ * Los rótulos de las líneas de nivel. Dentro de lo que se ve, al borde derecho y pegados a su raya (dos cercanos no se
+ * montan: el segundo va debajo de su línea). Fuera, sin raya: en el borde de arriba o de abajo, con ↑ o ↓, apilados en UN grupo (`.g-niveles-borde`, una columna en flujo normal): cada uno ocupa su altura real, así un rótulo de 2 líneas
+ * no pisa al siguiente (con un paso fijo de 16 px sí lo hacía). El texto va completo DENTRO del span
+ * (el CSS lo parte en líneas si es largo): un span sin role no lleva aria-label ni title (H10-REV MEDIO-6).
+ */
+function Rotulos({ niveles, e }: { readonly niveles: readonly NivelClasificado[]; readonly e: Escalas }) {
+  const dentro = niveles.filter((n) => n.sitio === "dentro");
+  const ys = dentro.map((n) => e.y.a(n.linea.valor));
+  const lados = ladosDeRotulos(ys);
+  const fuera = (sitio: "arriba" | "abajo") => niveles.filter((n) => n.sitio === sitio);
+  const borde = (sitio: "arriba" | "abajo") => {
+    const filas = fuera(sitio);
+    if (filas.length === 0) return null;
+    return (
+      <div className="g-niveles-borde" data-fuera-grupo={sitio}>
+        {filas.map((n) => (
+          <span key={n.linea.id} className={`g-nivel-texto t-${n.linea.tono}`} data-fuera={sitio}>{sitio === "arriba" ? "↑ " : "↓ "}{n.linea.texto}</span>
+        ))}
+      </div>
+    );
+  };
+  return (
+    <>
+      {dentro.map((n, k) => (
+        <span key={n.linea.id} className={`g-nivel-texto t-${n.linea.tono}`} data-lado={lados[k]} style={{ top: px(ys[k]!) }}>{n.linea.texto}</span>
+      ))}
+      {borde("arriba")}
+      {borde("abajo")}
+    </>
+  );
+}
+
 /** Las props con lo que se traza en este cuadro: las de `dibujo` si las hay (las bandas, si no trae, las finales). */
 const conDibujo = (p: PropsGraficaTiempo): PropsGraficaTiempo =>
   p.dibujo ? { ...p, series: p.dibujo.series, bandas: p.dibujo.bandas ?? p.bandas } : p;
 
-export function GraficaTiempo(p: PropsGraficaTiempo) {
-  const trazo = conDibujo(p);
-  // Lo que leen la leyenda, la tabla y el texto del deslizador (memo): estable mientras solo cambie `dibujo`.
-  const { titulo, dias, series, bandas: lasBandas, formatoY, formatoDia, extraDetalle } = p;
-  const finales = useMemo(
+/** Lo que leen la leyenda, la tabla y el texto del deslizador (memo): estable mientras solo cambie `dibujo`. */
+function useFinales(p: PropsGraficaTiempo): PropsGraficaTiempo {
+  const { titulo, dias, series, bandas, formatoY, formatoDia, extraDetalle, marcas, lineas, verticales, tituloDatos, notaDatos } = p;
+  return useMemo(
     () => ({ ...p, dibujo: undefined }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a propósito: solo los campos que leen.
-    [titulo, dias, series, lasBandas, formatoY, formatoDia, extraDetalle],
+    [titulo, dias, series, bandas, formatoY, formatoDia, extraDetalle, marcas, lineas, verticales, tituloDatos, notaDatos],
   );
+}
+
+export function GraficaTiempo(p: PropsGraficaTiempo) {
+  const trazo = conDibujo(p);
+  const finales = useFinales(p);
   const alto = p.alto ?? ALTO;
   const base = idSeguro(useId());
   const xs = useMemo(() => p.dias.map(diaANumero), [p.dias]);
@@ -156,12 +209,12 @@ export function GraficaTiempo(p: PropsGraficaTiempo) {
   const e = escalasDe(useTransicion(objetivo) as Dominio, alto);
   const { ref, visible } = useVisible<HTMLDivElement>();
   const hidratado = useHidratado();
-  const { activo, manejadores } = useMira(xs, v, e.x);
+  const { activo, manejadores, limpiar } = useMira(xs, v, e.x);
   const indiceValor = activo ?? v.hasta;
   const valorTexto = useMemo(() => textoDelDia(finales, indiceValor), [finales, indiceValor]);
   const ticksY = ticksBonitos(objetivo[2], objetivo[3], MARCAS_Y);
   const xActivo = activo === null ? null : e.x.a(xs[activo]!);
-  const corte = p.corte && xs[p.corte.indice] !== undefined ? { nombre: p.corte.nombre, x: e.x.a(xs[p.corte.indice]!) } : null;
+  const { clasificados, niveles, verticales, corte } = useMarcasYNiveles(p, objetivo, v, xs, e);
   return (
     <figure className="g-figura g-tiempo" aria-labelledby={`${base}-t`}>
       <figcaption className="g-cabeza">
@@ -172,7 +225,9 @@ export function GraficaTiempo(p: PropsGraficaTiempo) {
       <div className="g-marco">
         <EjeY p={p} e={e} ticks={ticksY} alto={alto} />
         <div className="g-plot" ref={ref} data-visible={visible ? "" : undefined} data-hidratado={hidratado ? "" : undefined} style={{ height: `${alto}px` }}>
-          <Dibujo p={trazo} xs={xs} e={e} alto={alto} ticksY={ticksY} base={base} xActivo={xActivo} xCorte={corte?.x ?? null} />
+          <Dibujo p={trazo} xs={xs} e={e} alto={alto} ticksY={ticksY} base={base} xActivo={xActivo} xCorte={corte?.x ?? null} niveles={niveles} xVerticales={verticales.map((u) => u.x)} />
+          {clasificados.length > 0 ? <Rotulos niveles={clasificados} e={e} /> : null}
+          {verticales.map((u) => <span key={u.vertical.id} className="g-vertical-texto" aria-hidden="true" data-lado={ladoDeVertical(pct(u.x))} style={{ left: `${pct(u.x)}%` }}>{u.vertical.texto}</span>)}
           {corte ? <span className="g-corte" aria-hidden="true" style={{ left: `${pct(corte.x)}%` }}>{corte.nombre}</span> : null}
           <Puntos p={trazo} xs={xs} e={e} clase="g-fin" indice={(valores) => ultimoIndice(valores, v)} />
           {activo === null ? null : <Puntos p={trazo} xs={xs} e={e} clase="g-punto" indice={() => activo} />}
@@ -181,9 +236,11 @@ export function GraficaTiempo(p: PropsGraficaTiempo) {
             className="g-toque" role="slider" tabIndex={0} aria-orientation="horizontal" aria-labelledby={`${base}-t`} aria-describedby={`${base}-r`}
             aria-valuemin={v.desde} aria-valuemax={v.hasta} aria-valuenow={indiceValor} aria-valuetext={valorTexto} {...manejadores}
           />
+          {p.marcas && p.marcas.length > 0 ? <CapaMarcas p={p} xs={xs} e={e} v={v} alAbrir={limpiar} /> : null}
         </div>
         <EjeX p={p} e={e} desde={objetivo[0]} hasta={objetivo[1]} />
       </div>
+      {p.guia ? <p className="g-guia">{p.guia}</p> : null}
       <p id={`${base}-r`} className="g-sr">{p.resumen}</p>
       <TablaDatos p={finales} desde={v.desde} hasta={v.hasta} />
     </figure>

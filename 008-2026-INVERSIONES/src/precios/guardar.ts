@@ -325,3 +325,132 @@ export async function guardarCierresDeEspecies(db: PrismaClient, especies: reado
     fallidas,
   };
 }
+
+// ===== historia: solo inserción (candado: tests/unit/precios/historia/solo-insercion.candado.test.ts) =====
+export type ClasificacionHistoria = "IGUAL" | "DIFIERE" | "OTRA_FUENTE" | "RETIRADO" | "NUEVO";
+
+export interface ResultadoGuardadoHistoria {
+  readonly especies: number;
+  readonly clasificaciones: Readonly<Record<ClasificacionHistoria, number>>;
+  readonly omitidas: Readonly<Record<MotivoOmision, number>>;
+  readonly fallidas: readonly FalloEspecie[];
+}
+
+export interface RangoHistoria extends RangoGuardado {
+  /** false: ensayo, mismas lecturas y mismos conteos sin escribir. */
+  readonly aplicar: boolean;
+}
+
+/** Lo que se lee de las filas de un día de una especie (todas, también las retiradas). */
+const SELECCION_DIA = { precio: true, fuente: true, reemplazadoEn: true } as const satisfies Prisma.PrecioCierreSelect;
+type FilaDelDia = { readonly precio: Prisma.Decimal; readonly fuente: string; readonly reemplazadoEn: Date | null };
+
+/**
+ * Puro. Un día solo se llena si está VACÍO (ninguna fila de esa especie y fecha). Si no, se clasifica y no se toca:
+ * un yahoo vigente (IGUAL con el mismo precio, DIFIERE con otro), si no un vigente de otra fuente (OTRA_FUENTE), si no
+ * una fila retirada (RETIRADO: no se resucita). Sin filas: NUEVO.
+ */
+export function clasificarDiaHistoria(filas: readonly FilaDelDia[], precio: string): ClasificacionHistoria {
+  const vigentes = filas.filter((f) => f.reemplazadoEn === null);
+  const yahoo = vigentes.find((f) => f.fuente === FUENTE);
+  if (yahoo) return yahoo.precio.equals(precio) ? "IGUAL" : "DIFIERE";
+  if (vigentes.length > 0) return "OTRA_FUENTE";
+  return filas.length > 0 ? "RETIRADO" : "NUEVO";
+}
+
+/**
+ * Un intento, en una transacción: candado compartido del día, lectura de TODAS las filas del día y, solo si está vacío y
+ * se aplica, la inserción con la verificación de siempre. Nunca retira, actualiza ni re-verifica.
+ */
+async function guardarDiaUnaVez(db: PrismaClient, instrumentoId: string, c: Cierre, aplicar: boolean): Promise<ClasificacionHistoria> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext(${candadoConciliar(diaIso(c.fecha))}))`;
+    const filas = await tx.precioCierre.findMany({ where: { instrumentoId, fecha: c.fecha }, select: SELECCION_DIA });
+    const clase = clasificarDiaHistoria(filas, c.precio);
+    if (clase !== "NUEVO" || !aplicar) return clase;
+    const verificacion = await estadoDe(tx, instrumentoId, c);
+    await tx.precioCierre.create({ data: { instrumentoId, fecha: c.fecha, precio: new Prisma.Decimal(c.precio), fuente: FUENTE, ...verificacion } });
+    return clase;
+  }, OPCIONES_TRANSACCION);
+}
+
+/** Ante una carrera (P2002 del índice parcial) relee y clasifica de nuevo: lo que la otra corrida dejó queda como IGUAL, etc. */
+async function guardarDia(db: PrismaClient, instrumentoId: string, c: Cierre, aplicar: boolean): Promise<ClasificacionHistoria> {
+  for (let intento = 1; ; intento += 1) {
+    try {
+      return await guardarDiaUnaVez(db, instrumentoId, c, aplicar);
+    } catch (err) {
+      if (!esConflicto(err) || intento >= MAX_INTENTOS_GUARDADO) throw err;
+    }
+  }
+}
+
+interface ConteoHistoria {
+  readonly clasificaciones: Readonly<Record<ClasificacionHistoria, number>>;
+  readonly omitidas: Omitidas;
+}
+const CERO_CLASES: Readonly<Record<ClasificacionHistoria, number>> = { IGUAL: 0, DIFIERE: 0, OTRA_FUENTE: 0, RETIRADO: 0, NUEVO: 0 };
+const CERO_HISTORIA: ConteoHistoria = { clasificaciones: CERO_CLASES, omitidas: CONTEO_CERO.omitidas };
+
+const sumarHistoria = (a: ConteoHistoria, b: ConteoHistoria): ConteoHistoria => ({
+  clasificaciones: Object.fromEntries(Object.keys(CERO_CLASES).map((k) => [k, a.clasificaciones[k as ClasificacionHistoria] + b.clasificaciones[k as ClasificacionHistoria]])) as Record<ClasificacionHistoria, number>,
+  omitidas: sumar({ ...CONTEO_CERO, omitidas: a.omitidas }, { ...CONTEO_CERO, omitidas: b.omitidas }).omitidas,
+});
+
+interface ResultadoEspecieHistoria {
+  readonly conteo: ConteoHistoria;
+  readonly fallo: FalloEspecie | null;
+}
+
+/** Las barras de una especie: las omitidas se cuentan (nunca retiran) y el resto se clasifica o se inserta. Una barra que falla no aborta las demás. */
+async function guardarBarrasHistoria(db: PrismaClient, instrumentoId: string, cierres: readonly Cierre[], r: RangoHistoria, calendario: CalendarioBvc): Promise<ResultadoEspecieHistoria> {
+  let conteo = CERO_HISTORIA;
+  let barrasGuardadas = 0;
+  let barrasFallidas = 0;
+  let detalle: string | undefined;
+  for (const c of cierres) {
+    const motivo = motivoOmision(c, r.ahora, calendario);
+    if (motivo) {
+      conteo = { ...conteo, omitidas: { ...conteo.omitidas, [motivo]: conteo.omitidas[motivo] + 1 } };
+      continue;
+    }
+    try {
+      const clase = await guardarDia(db, instrumentoId, c, r.aplicar);
+      conteo = { ...conteo, clasificaciones: { ...conteo.clasificaciones, [clase]: conteo.clasificaciones[clase] + 1 } };
+      barrasGuardadas += 1;
+    } catch (err) {
+      barrasFallidas += 1;
+      detalle ??= detalleDeError(err);
+    }
+  }
+  const fallo = barrasFallidas > 0 ? { instrumentoId, codigo: "GUARDADO_ERROR", ...(detalle ? { detalle } : {}), barrasGuardadas, barrasFallidas } : null;
+  return { conteo, fallo };
+}
+
+async function procesarEspecieHistoria(db: PrismaClient, e: EspecieAGuardar, r: RangoHistoria, calendario: CalendarioBvc): Promise<ResultadoEspecieHistoria> {
+  let traida: ResultadoYahoo;
+  try {
+    traida = await e.traer();
+  } catch (err) {
+    return { conteo: CERO_HISTORIA, fallo: { instrumentoId: e.instrumentoId, codigo: "GUARDADO_ERROR", detalle: detalleDeError(err), barrasGuardadas: 0, barrasFallidas: 0 } };
+  }
+  if (!traida.ok) return { conteo: CERO_HISTORIA, fallo: { instrumentoId: e.instrumentoId, codigo: traida.codigo, barrasGuardadas: 0, barrasFallidas: 0 } };
+  return guardarBarrasHistoria(db, e.instrumentoId, traida.cierres, r, calendario);
+}
+
+/**
+ * La historia entra SOLO por días vacíos (D7: nunca pisa un cierre existente). Lee el calendario del rango una vez, trae y
+ * guarda las especies en serie (una que falla no detiene las demás) y cuenta las cinco clasificaciones y las omisiones.
+ * Con `aplicar: false` (ensayo) hace las mismas lecturas y da los mismos conteos sin escribir.
+ */
+export async function guardarHistoria(db: PrismaClient, especies: readonly EspecieAGuardar[], rango: RangoHistoria): Promise<ResultadoGuardadoHistoria> {
+  const calendario = await leerCalendarioBvc(db, rango.desde, rango.hasta);
+  let total = CERO_HISTORIA;
+  const fallidas: FalloEspecie[] = [];
+  for (const e of especies) {
+    const r = await procesarEspecieHistoria(db, e, rango, calendario);
+    total = sumarHistoria(total, r.conteo);
+    if (r.fallo) fallidas.push(r.fallo);
+  }
+  return { especies: especies.length, clasificaciones: total.clasificaciones, omitidas: total.omitidas, fallidas };
+}

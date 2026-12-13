@@ -50,8 +50,11 @@ enum TipoInstrumento {
   FIC
 }
 
+/// COP en todo, salvo los decretos de dividendo (dividendo_decretado), que también admiten USD (DIV-USD): el dólar se guarda y se muestra
+/// sin convertir. El resto de las tablas con `moneda` lo exige COP con un CHECK («*_moneda_cop_chk»).
 enum Moneda {
   COP
+  USD
 }
 
 enum TipoMovimientoCaja {
@@ -160,7 +163,10 @@ enum ResultadoControl {
 enum AccionPlan {
   COMPRAR
   VENDER
-  NO_ACTUAR // «mantener hasta…»: también se registra y se mide
+  NO_ACTUAR // «mantener hasta…»: también se registra y se mide; para el veredicto es «sin efecto»
+  NO_COMPRAR // regla dura: frena la compra de la especie
+  NO_VENDER // regla dura: frena la venta de la especie (salvo una condicional VENDER que se cumpla)
+  NO_TOCAR // regla dura: frena la compra y la venta de la especie
 }
 
 enum CondicionRegla {
@@ -205,6 +211,11 @@ model Usuario {
   codigosRecuperacion CodigoRecuperacion[]
   configsIa           ConfigIa[]
   tarifasComision     TarifaComision[]
+  umbralesAlertas     UmbralVersion[]
+  umbralesSenales     UmbralSenalVersion[]
+  alertasVistas       AlertaVista[]
+  decretosRegistrados DividendoDecretado[]
+  simulaciones        SimulacionGuardada[]
 
   @@map("usuario")
 }
@@ -303,7 +314,7 @@ model CargaArchivo {
   // El archivo original NO se guarda (decisión del CEO): solo su sha256 y las filas.
   cargadoPorId   String
   cargadoPor     Usuario        @relation(fields: [cargadoPorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  cargadoEn      DateTime       @default(now()) @db.Timestamptz(6)
+  cargadoEn      DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base
   revertidaPorId String? // solo DUENO (Jelkin autoriza); con revertidaEn, solo junto con REVERTIDO (disparador)
   revertidaEn    DateTime?      @db.Timestamptz(6)
   filasNacidas   FilaFuente[]
@@ -377,6 +388,10 @@ model Instrumento {
   rendimientosFondo    RendimientoFondo[]
   valoresUnidad        ValorUnidadFondo[]
   precios              PrecioCierre[]
+  preciosIntradia      PrecioIntradia[]
+  preciosNegocio       PrecioNegocio[]
+  dividendosYahoo      DividendoYahoo[]
+  alertas              Alerta[]
   controles            ControlConciliacion[]
   eventosOrigen        EventoCorporativo[]     @relation("EventoOrigen")
   eventosDestino       EventoCorporativo[]     @relation("EventoDestino")
@@ -431,7 +446,9 @@ model Orden {
   id                 String                @id @default(cuid())
   filaFuenteId       String                @unique
   filaFuente         FilaFuente            @relation(fields: [filaFuenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  ejecutadaEn        DateTime              @db.Timestamptz(6)
+  /// Hora en que se PUSO la orden (la «Fecha y hora» del CSV de Trii), no la de ejecución.
+  puestaEn           DateTime              @db.Timestamptz(6)
+  /// Primera rueda desde `puestaEn` (día hábil de la BVC; de noche o en festivo, la siguiente).
   fechaOperacion     DateTime              @db.Date
   fechaLiquidacion   DateTime              @db.Date // T+2 hábiles según CalendarioBvc
   instrumentoId      String
@@ -486,7 +503,7 @@ model Dividendo {
 /// no se calcula). Lo registra el dueño (vía B, REGISTRO_DECRETOS); solo inserción y retiro (inv_solo_retiro): un
 /// cambio es la versión v+1, que retira a la v, y un decreto mal registrado se anula con una versión nueva `anulada`
 /// (la base exige una vigente por clave y versiones sin repetir; la cadena v → v+1 la cuida el camino de escritura).
-/// Vigente = reemplazadoEn nulo; quien lee toma solo las vigentes y no anuladas. Solo en pesos y en dinero (P11).
+/// Vigente = reemplazadoEn nulo; quien lee toma solo las vigentes y no anuladas. Siempre en dinero (P11); en COP o en USD (DIV-USD): el valor de un decreto en USD no se convierte.
 model DividendoDecretado {
   id                String        @id @default(cuid())
   filaFuenteId      String        @unique
@@ -505,11 +522,16 @@ model DividendoDecretado {
   nota              String?
   version           Int           @default(1)
   anulada           Boolean       @default(false)
-  registradoEn      DateTime      @default(now()) @db.Timestamptz(6) // la pone la base (inv_solo_retiro)
+  registradoEn      DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_solo_retiro)
   reemplazadoEn     DateTime?     @db.Timestamptz(6)
+  // Quién registró esta versión (D-032). Nulo en lo anterior al formulario: la tabla es de solo inserción, no se rellena.
+  registradoPorId   String?
+  registradoPor     Usuario?      @relation(fields: [registradoPorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recibidos         Dividendo[] // obsoleta: dividendo."decretadoId" es siempre nulo
+  alertas           Alerta[]
 
   @@unique([instrumentoId, fechaAnuncio, tipo, cuota, version], map: "dividendo_decretado_version_key")
+  @@index([registradoPorId])
   @@index([instrumentoId, fechaPago])
   @@index([instrumentoId, fechaEx])
   @@map("dividendo_decretado")
@@ -776,6 +798,79 @@ model PrecioCierre {
   @@map("precio_cierre")
 }
 
+/// Precios de 1 minuto durante la rueda (Yahoo `.CL`, que llega con retraso: `conRetraso` dice si la respuesta lo marcó).
+/// Solo inserción por su disparador: UPDATE nunca y DELETE solo de lo de más de 60 días (la retención; migración
+/// 20261126120000_precio_intradia). Una fila por (especie, instante, fuente): traer lo mismo otra vez no duplica. `instante`
+/// es la hora de la barra; `traidoEn` la pone la base. Aparte de `precio_cierre`: no es el cierre ni se verifica contra A&V.
+model PrecioIntradia {
+  id            String                     @id @default(cuid())
+  instrumentoId String
+  instrumento   Instrumento                @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instante      DateTime                   @db.Timestamptz(6)
+  precio        Decimal                    @db.Decimal(20, 6) // sin ajustar
+  fuente        String
+  conRetraso    Boolean
+  traidoEn      DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_precio_intradia_insercion)
+  correcciones  CorreccionPrecioIntradia[]
+
+  @@unique([instrumentoId, instante, fuente])
+  @@map("precio_intradia")
+}
+
+/// Las correcciones registradas del pedido final de las 17:10 COT: cuando Yahoo publica para una barra ya guardada un precio distinto, la barra
+/// ORIGINAL no se toca y aquí queda una fila nueva (de solo inserción) con el precio anterior y el nuevo. El precio vigente de la barra es el de su
+/// última corrección (la de mayor `secuencia`); sin correcciones, el de la barra. `instante` es la copia verificada del de la barra (la base lo
+/// compara). Cadena lineal: la secuencia es la última más 1 y `precioAnterior` es el vigente. Solo inserción por sus disparadores: UPDATE nunca y
+/// DELETE solo de lo de más de 60 días (la retención; migración *_correccion_precio_intradia). `observadaEn` la pone la base.
+model CorreccionPrecioIntradia {
+  id               String         @id @default(cuid())
+  precioIntradiaId String
+  precioIntradia   PrecioIntradia @relation(fields: [precioIntradiaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instante         DateTime       @db.Timestamptz(6)
+  secuencia        Int
+  precioAnterior   Decimal        @db.Decimal(20, 6)
+  precio           Decimal        @db.Decimal(20, 6)
+  fuente           String
+  observadaEn      DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_correccion_precio_intradia_insercion)
+
+  @@unique([precioIntradiaId, secuencia])
+  @@map("correccion_precio_intradia")
+}
+
+/// El último negocio de la meta de Yahoo (`regularMarketTime` y `regularMarketPrice`): una fila por (especie, instante, fuente), con
+/// la hora EXACTA del negocio (con segundos). Rescata las especies de poca liquidez, que no tienen barra cada minuto. Solo inserción
+/// por su disparador: UPDATE nunca y DELETE solo de lo de más de 60 días (la retención; migración *_precio_negocio). Sin `conRetraso`:
+/// todo lo de Yahoo trae retraso y se lee como verdadero. `traidoEn` la pone la base; la fuente es `yahoo:negocio`.
+model PrecioNegocio {
+  id            String      @id @default(cuid())
+  instrumentoId String
+  instrumento   Instrumento @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instante      DateTime    @db.Timestamptz(6)
+  precio        Decimal     @db.Decimal(20, 6) // sin ajustar
+  fuente        String
+  traidoEn      DateTime    @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_precio_negocio_insercion)
+
+  @@unique([instrumentoId, instante, fuente])
+  @@map("precio_negocio")
+}
+
+/// El historial de dividendos de Yahoo (`events=div`, `range=5y`): una fila por (especie, instante, valor, fuente), con la hora EXACTA del evento
+/// (epoch; suele ser la fecha ex). Fuente NO oficial: la pantalla /dividendos la muestra «por verificar». Solo inserción y PERMANENTE por su
+/// disparador (todo UPDATE y todo DELETE se rechazan; migración *_dividendo_yahoo). El valor entra en la unicidad: si Yahoo corrige un evento
+/// entra una fila nueva y la vieja no se toca. `traidoEn` la pone la base; la fuente es `yahoo:div`.
+model DividendoYahoo {
+  id            String      @id @default(cuid())
+  instrumentoId String
+  instrumento   Instrumento @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instante      DateTime    @db.Timestamptz(6)
+  valor         Decimal     @db.Decimal(20, 6) // por acción, sin ajustar
+  fuente        String
+  traidoEn      DateTime    @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_dividendo_yahoo_insercion)
+
+  @@unique([instrumentoId, instante, valor, fuente])
+  @@map("dividendo_yahoo")
+}
+
 // ───────────── Conciliación ─────────────
 model Conciliacion {
   id              String                @id @default(cuid())
@@ -850,6 +945,7 @@ model ReglaPlan {
   plazoHasta    DateTime?      @db.Date
   detalle       String
   decisiones    Decision[]
+  alertas       Alerta[]
 
   @@unique([id, planVersionId])
   @@index([planVersionId])
@@ -913,11 +1009,15 @@ model EnlaceDecisionOrden {
 
 // ───────────── Resúmenes con IA (fase E) ─────────────
 
-/// Los tres resúmenes (src/ia/contrato.ts, TIPOS_RESUMEN).
+/// Los tres resúmenes (src/ia/contrato.ts, TIPOS_RESUMEN) y SIMULACION (la explicación de /operar; migración
+/// 20261126200000_tipo_resumen_simulacion). SIMULACION entra a TIPOS_RESUMEN con el contrato v2; hasta entonces solo existe
+/// en la base.
 enum TipoResumenIa {
   DIARIO
   REGLAS
   ESCENARIOS
+  SIMULACION
+  RECOMENDACION
 }
 
 /// PUBLICADO: pasó el validador y tiene texto. RECHAZADO: el modelo respondió y el validador lo rechazó. FALLIDO: no
@@ -982,9 +1082,10 @@ model ConfigIa {
   temperaturaLocal Decimal  @db.Decimal(3, 2) // de 0 a 1; 0 por omisión (la semilla queda fija)
   tareas           Json // por tarea (tipo de resumen): { "DIARIO": { "activo": true, "modeloLocal": "…" | null }, … }
   modeloNube       String // MODELOS_NUBE; por omisión claude-opus-5-5
-  topeMensualUsd   Decimal? @db.Decimal(6, 2) // obligatorio si el modo usa la nube; de 1 a 50 USD
+  topeMensualUsd   Decimal? @db.Decimal(6, 2) // en desuso (D-032): sin control de gasto, ya no se exige ni se lee; si trae valor, de 1 a 50 USD
   horaResumen      String // HORAS_RESUMEN, hora de Colombia
-  limiteSegundos   Int // de 10 a 120 (el límite de PI)
+  limiteSegundos   Int // la app acepta de 10 a 60; la CHECK de la base sigue en 10 a 120 (versiones viejas) y el lector acota a 60
+  analisisDemanda  Boolean  @default(false) // el botón «Analizar con IA»: apagado por omisión (falla cerrada)
   esfuerzoNube     String // low o medium
   motivo           String
   autorId          String
@@ -1020,4 +1121,147 @@ model TarifaComision {
 
   @@index([autorId])
   @@map("tarifa_comision")
+}
+
+/// Umbrales de las alertas (motor src/alertas): los edita el dueño en /edicion/alertas. Versionada y de SOLO INSERCIÓN
+/// (inv_solo_insercion): cada cambio es una versión nueva con su autor, su motivo y la hora que pone la base
+/// (inv_umbral_version_instante). La vigente es la de mayor versión; sin ninguna rigen las omisiones de
+/// src/alertas/umbrales.ts. Los rangos van como CHECK a mano en la migración *_alertas (espejo de RANGOS_UMBRALES, con su
+/// prueba). La escribe inv_app (INSERT por columna sin creadaEn) y la lee inv_alertas sin el motivo ni el autor.
+model UmbralVersion {
+  id                       String   @id @default(cuid())
+  version                  Int      @unique
+  alertaCercaPct           Decimal  @db.Decimal(5, 2)
+  alertaCercaActiva        Boolean
+  alertaNivelCruzadoActiva Boolean
+  alertaMovimientoPct      Decimal  @db.Decimal(5, 2)
+  alertaMovimientoActiva   Boolean
+  alertaCaidaPct           Decimal  @db.Decimal(5, 2)
+  alertaCaidaActiva        Boolean
+  alertaDatoViejoMin       Int
+  alertaDatoViejoActiva    Boolean
+  alertaExDiasHabiles      Int
+  alertaExActiva           Boolean
+  motivo                   String
+  autorId                  String
+  autor                    Usuario  @relation(fields: [autorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creadaEn                 DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_umbral_version_instante)
+  alertas                  Alerta[]
+
+  @@index([autorId])
+  @@map("umbral_version")
+}
+
+/// Umbrales de las señales del simulador de /operar (D-039, src/operar/senales): los edita el dueño (F6, /edicion/senales). Versionada y de SOLO
+/// INSERCIÓN (inv_solo_insercion): cada cambio es una versión nueva con su autor, su motivo y la hora que pone la base
+/// (inv_umbral_senal_version_instante). La vigente es la de mayor versión; sin ninguna, las señales con umbral salen SIN_DATO: NO hay omisiones en el
+/// código. La v1 (15 días, 1 %, 10 %, 2 % y banda 10 %) la siembra la migración *_umbrales_senales sin autor: el autor nulo solo cabe en la v1 (CHECK) y solo lo
+/// inserta el dueño de la tabla (inv_umbral_senal_version_autor). Los rangos van como CHECK a mano en esa migración (espejo de
+/// RANGOS_UMBRALES_SENALES, con su prueba). Hoy la lee inv_app (SELECT general) y la inserta el dueño de la tabla; el INSERT de inv_app vuelve en F6. Ningún otro rol, ni inv_lectura, la lee.
+model UmbralSenalVersion {
+  id                        String   @id @default(cuid())
+  version                   Int      @unique
+  dividendoDiasAviso        Int
+  comisionPctAviso          Decimal  @db.Decimal(5, 2)
+  historiaDistanciaPctAviso Decimal  @db.Decimal(5, 2)
+  puntasDiferenciaPctAviso  Decimal  @db.Decimal(5, 2)
+  puntasBandaPct            Decimal  @db.Decimal(5, 2)
+  puntasBandaToleranciaPct  Decimal  @db.Decimal(5, 2) // la tolerancia de «coinciden» de la banda (0 a 1; PROVISIONAL, GATE 1 #4): sin @default, la da quien edita; migración *_umbrales_senales_banda_tolerancia
+  motivo                    String
+  autorId                   String?
+  autor                     Usuario? @relation(fields: [autorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creadaEn                  DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_umbral_senal_version_instante)
+
+  @@index([autorId])
+  @@map("umbral_senal_version")
+}
+
+/// Una alerta detectada por el motor (src/alertas): de SOLO INSERCIÓN, sin texto libre (el texto lo reescribe
+/// textoDeAlerta desde esta evidencia) y sin montos del portafolio. Una por (día, tipo, especie, regla, sentido) y una por
+/// decreto (FECHA_EX): índices únicos de expresión y parcial de la migración *_alertas, que Prisma no modela; por eso se
+/// guarda con createMany + skipDuplicates. La inserta inv_alertas (INSERT por columna sin detectadaEn, que pone la base).
+/// Para FECHA_EX `decretoId` es el decreto (en el motor viaja como reglaId). `traidoEn` y `fuente` son del dato que la causó.
+model Alerta {
+  id              String              @id @default(cuid())
+  dia             DateTime            @db.Date // día de Colombia
+  tipo            String // NIVEL_CRUZADO, NIVEL_CERCA, MOVIMIENTO_DIA, CAIDA_PORTAFOLIO, DATO_VIEJO o FECHA_EX (alerta_tipo_chk)
+  instrumentoId   String?
+  instrumento     Instrumento?        @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reglaId         String?
+  regla           ReglaPlan?          @relation(fields: [reglaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decretoId       String?
+  decreto         DividendoDecretado? @relation(fields: [decretoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sentido         String? // BAJO o SOBRE
+  base            String? // INTRADIA o CIERRE
+  precio          Decimal?            @db.Decimal(20, 6)
+  referencia      Decimal?            @db.Decimal(20, 6) // el nivel de la regla
+  variacionPct    Decimal?            @db.Decimal(9, 2) // con signo; en NIVEL_CERCA, la distancia al nivel
+  umbral          Decimal?            @db.Decimal(9, 2) // el umbral vigente que la disparó (% o minutos o días)
+  instanteDato    DateTime?           @db.Timestamptz(6) // la hora de la barra
+  traidoEn        DateTime?           @db.Timestamptz(6)
+  fuente          String?
+  conRetraso      Boolean?
+  minutosDeEdad   Int?
+  esFechaEx       Boolean?
+  umbralVersionId String?
+  umbralVersion   UmbralVersion?      @relation(fields: [umbralVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  motorVersion    String // alertas-v1 o alertas-v2
+  detectadaEn     DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_alerta_insercion)
+  vista           AlertaVista?
+
+  @@index([dia])
+  @@index([instrumentoId])
+  @@index([reglaId])
+  @@index([decretoId])
+  @@index([umbralVersionId])
+  @@map("alerta")
+}
+
+/// Alerta marcada como vista por el dueño: de SOLO INSERCIÓN, una por alerta (marcar otra vez no escribe nada). La inserta
+/// inv_app (INSERT por columna sin vistaEn). Un disparador exige que el usuario sea el dueño (rol DUENO).
+model AlertaVista {
+  id        String   @id @default(cuid())
+  alertaId  String   @unique
+  alerta    Alerta   @relation(fields: [alertaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  vistaEn   DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_alerta_vista_insercion)
+
+  @@index([usuarioId])
+  @@map("alerta_vista")
+}
+
+/// Simulaciones guardadas (D-038): una fila por cada «Simular» del DUEÑO que termina bien, como auditoría. Tabla de SOLO INSERCIÓN con
+/// disparador PROPIO (inv_simulacion_guardada_inmutable, sin la salida `inv.reversion`) y otro BEFORE TRUNCATE; la inserción exige el rol
+/// DUENO y pone la hora para todo rol que no sea el dueño de la tabla (inv_simulacion_guardada_insercion). El número (`SIM-000123`) sale de la
+/// secuencia de la base, con huecos si una transacción falla; la hora, de clock_timestamp(). Los CHECK (con nombre), las funciones y los
+/// disparadores van a mano en la migración *_simulacion_guardada. Sin llaves a las tablas de precios (se depuran): el precio y sus horas se
+/// COPIAN al jsonb `precio`; instrumentoId va sin llave. La escribe inv_app (INSERT por columna sin numero ni creadaEn) y la lee inv_lectura;
+/// ni inv_ia, ni inv_precios ni inv_alertas (un jsonb no admite permisos por columna).
+model SimulacionGuardada {
+  id            String   @id @default(cuid())
+  numero        BigInt   @unique @default(autoincrement())
+  creadaEn      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base
+  usuarioId     String
+  usuario       Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instrumentoId String // sin llave: no bloquea borrados que hoy existen (limpiar-especies)
+  nemotecnico   String
+  lado          String // COMPRAR o VENDER (CHECK)
+  cantidad      BigInt
+  precioLimite  Decimal  @db.Decimal(20, 6)
+  comisionista  String // TRII o AV (CHECK)
+  saldo         Decimal? @db.Decimal(20, 6)
+  fuentePrecio  String // ESCRITO_TRII, YAHOO, ULTIMO_CIERRE o SIN_CIERRE (CHECK)
+  precioUsado   Decimal? @db.Decimal(20, 6) // nulo solo con SIN_CIERRE
+  semilla       Int
+  trayectorias  Int
+  huella        String // sha-256 hex de {formato, entradas, precio, versiones}
+  formato       String // simulacion-guardada-v<N>
+  entradas      Json
+  precio        Json
+  versiones     Json
+  resultado     Json
+
+  @@index([usuarioId, creadaEn])
+  @@map("simulacion_guardada")
 }

@@ -15,6 +15,8 @@ import { ultimosCierres } from "@/plan/lectura";
 import { crearVersionPlan } from "@/plan/versiones";
 import { fechaEnBogota } from "@/precios/horario";
 import { obtenerResumen } from "@/tablero/datos";
+import { baseDeLaCorrida } from "./apoyo/base-en-rueda";
+import { crearMedidorDeConsultas } from "./apoyo/medidor-de-consultas";
 
 const exigirSesion = vi.hoisted(() => vi.fn());
 vi.mock("@/auth/sesion", () => ({ exigirSesion }));
@@ -36,6 +38,7 @@ const ordenCsv = (d: Date, nemo: string, lado: "Compra" | "Venta", cantidad: num
   `${trii(d)},${nemo},${lado},Aprobado,${cantidad}/${cantidad},0,${precio}.0,${cantidad * precio}.0,0,${cantidad * precio}.0`;
 
 let base = new Date("2025-03-03T00:00:00.000Z");
+const DIAS_DE_ORDENES = [0, 10, 25] as const;
 const d = (dias: number) => sumarDias(base, dias);
 let duenoId = "";
 let versionNumero = 0;
@@ -68,6 +71,8 @@ beforeAll(async () => {
   if (!nombre.endsWith("_test")) throw new Error(`Se negó a correr sobre «${nombre}»: solo bases *_test`);
   const ultima = await db.planVersion.findFirst({ orderBy: { version: "desc" } });
   if (ultima && ultima.vigenteDesde >= base) base = sumarDias(ultima.vigenteDesde, 1);
+  // Las órdenes (días 0, 10 y 25) se ponen a las 10:00 a. m.: sus días tienen que ser de rueda para que operen ese mismo día.
+  base = await baseDeLaCorrida(db, base, DIAS_DE_ORDENES);
   if (d(120) >= HOY) throw new Error("La base de pruebas tiene versiones del plan demasiado recientes para medir 90 días: reiníciela.");
   const dueno = await db.usuario.create({ data: { email: `dueno-pagina-plan-${corrida.toLowerCase()}@ejemplo.invalid`, rol: "DUENO" } });
   duenoId = dueno.id;
@@ -170,17 +175,15 @@ describe("/decisiones/[id] contra la base", () => {
 
 describe("último cierre por especie (database-reviewer MEDIO)", () => {
   it("una sola consulta para todas las especies, con el desempate total y sin los reemplazados", async () => {
-    const contado = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
-    let consultas = 0;
-    contado.$on("query", () => { consultas += 1; });
+    const medidor = crearMedidorDeConsultas();
     try {
-      const r = await ultimosCierres(contado, [ids.p1, ids.p2, "no-existe"]);
-      expect(consultas).toBe(1);
+      let r: Awaited<ReturnType<typeof ultimosCierres>> = new Map();
+      expect(await medidor.medir(async () => { r = await ultimosCierres(medidor.cliente, [ids.p1, ids.p2, "no-existe"]); })).toBe(1);
       expect([r.get(ids.p1)?.fecha, r.get(ids.p1)?.precio.toString(), r.get(ids.p2)?.fecha]).toEqual([d(95), "11", d(5)]);
       expect(r.has("no-existe")).toBe(false);
-      expect(await ultimosCierres(contado, [])).toEqual(new Map());
+      expect(await ultimosCierres(medidor.cliente, [])).toEqual(new Map());
     } finally {
-      await contado.$disconnect();
+      await medidor.cerrar();
     }
   });
 });

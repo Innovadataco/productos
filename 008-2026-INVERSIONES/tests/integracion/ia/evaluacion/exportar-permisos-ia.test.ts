@@ -10,7 +10,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cifrarCrudo } from "@/cifrado/campos";
-import { gastoNubeDelMes } from "@/ia/config/gasto";
 import { exportarHechos } from "@/ia/evaluacion/exportar/exportar";
 import { reglasParaHechos, versionVigenteParaHechos } from "@/ia/evaluacion/exportar/plan";
 import { vigenteEn } from "@/app/plan/vista";
@@ -155,8 +154,7 @@ describe("exportarHechos con los privilegios de inv_ia (la corrida diaria del se
     expect(reglas?.hechos.some((h) => h.clave === "REGLA_DEL_PLAN")).toBe(true);
   });
 
-  it("lo demás que la corrida lee de la base fuera del export: el gasto de la nube del mes y los festivos", async () => {
-    await expect(gastoNubeDelMes(ia.cliente, hoy.toISOString().slice(0, 10))).resolves.toMatchObject({ corridas: expect.any(Number) });
+  it("lo demás que la corrida lee de la base fuera del export: los festivos", async () => {
     await expect(ia.cliente.calendarioBvc.findMany({ where: { esHabil: false }, select: { dia: true } })).resolves.toBeDefined();
   });
 

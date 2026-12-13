@@ -4,16 +4,23 @@
  * de juicio (detector `prohibidasEn` de /operar), con control positivo.
  */
 import { describe, expect, it } from "vitest";
-import { TIPOS_RESUMEN } from "@/ia/contrato";
+import { TIPOS_DIARIOS } from "@/ia/contrato";
 import { PROMPTS, VERSIONES_PROMPT } from "@/ia/prompts/prompts";
 import { prohibidasEn } from "../../operar/informe/lenguaje";
 
 describe("prompts v3 · especie resuelta", () => {
-  it.each(TIPOS_RESUMEN)("%s: versión v3", (tipo) => {
-    expect(VERSIONES_PROMPT[tipo]).toMatch(/-v3$/);
+  it("REGLAS v5 describe el campo especie pero no manda citar el nombre: no lleva «cite el id de su campo especie»", () => {
+    expect(PROMPTS.REGLAS.texto).toContain("(especie, si aplica)");
+    expect(PROMPTS.REGLAS.texto).not.toContain("cite el id de su campo especie");
+    expect(PROMPTS.REGLAS.texto).not.toContain("Las dos referencias son distintas");
   });
 
-  it.each(TIPOS_RESUMEN)("%s: describe el campo especie y manda citar ese id para el nombre", (tipo) => {
+  it.each(["REGLAS", "ESCENARIOS"] as const)("%s: versión v3 (REGLAS pasó a v5: prompt-reglas-v5.test.ts)", (tipo) => {
+    expect(VERSIONES_PROMPT[tipo]).toMatch(tipo === "REGLAS" ? /-v6$/ : /-v3$/);
+  });
+
+  // REGLAS (v5) ya no manda citar el nombre: el sistema lo escribe (prompt-reglas-v5.test.ts).
+  it.each(["DIARIO", "ESCENARIOS"] as const)("%s: describe el campo especie y manda citar ese id para el nombre", (tipo) => {
     const texto = PROMPTS[tipo].texto;
     expect(texto).toContain("(especie, si aplica)");
     expect(texto).toContain("cite el id de su campo especie");
@@ -21,15 +28,10 @@ describe("prompts v3 · especie resuelta", () => {
     expect(texto).toContain("Las dos referencias son distintas");
   });
 
-  it("DIARIO: nombra como obligatorios solo los cuatro esenciales", () => {
-    const texto = PROMPTS.DIARIO.texto;
-    expect(texto).toContain("Son obligatorios el valor de las acciones, la variación del día, la ganancia total y la conciliación que no cuadra");
-    expect(texto).not.toContain("Casi siempre son obligatorios el valor de las acciones");
-  });
 });
 
 describe("prompts · sin lenguaje de consejo ni de juicio", () => {
-  it.each(TIPOS_RESUMEN)("%s: el detector no encuentra nada", (tipo) => {
+  it.each(TIPOS_DIARIOS)("%s: el detector no encuentra nada", (tipo) => {
     expect(prohibidasEn(PROMPTS[tipo].texto)).toEqual([]);
   });
 

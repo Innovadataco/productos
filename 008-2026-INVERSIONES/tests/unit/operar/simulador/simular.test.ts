@@ -38,7 +38,8 @@ describe("simularOperacion", () => {
     // 466,17 / 32 = 14,5678125 → 14,5678
     expect(s.comision).toEqual({ estado: "ESTIMADA", lado: "VENTA", valor: D("14.5678"), ordenesBase: 1 });
     expect(s.cajaDespues.eq(D("38363.0722"))).toBe(true);
-    expect(s.reglasAfectadas.map((r) => r.regla.id)).toEqual(["monto", "compra-b"]);
+    // El mínimo por orden frena solo compras: la venta no lo toca.
+    expect(s.reglasAfectadas.map((r) => r.regla.id)).toEqual(["compra-b"]);
   });
 
   it("sin historia: no estima la comisión y la caja se mueve solo por el valor", () => {

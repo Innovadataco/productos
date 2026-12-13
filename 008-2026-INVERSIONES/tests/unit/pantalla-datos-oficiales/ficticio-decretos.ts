@@ -1,7 +1,7 @@
 // Vistas inventadas de la sección de dividendos decretados de /datos-oficiales (frente datos-oficiales-decretos-pantalla,
 // C6b). «Hoy» es el 17-mar-2021, como en ficticio.ts (fuera del periodo de la historia real del dueño). Especies FICT*,
 // referencias en rutas «ficticio» y cifras inventadas.
-import type { DecretoDelCruceVista, DecretosVista, FilaCruceVista, PagoVista, ProximoVista } from "@/app/datos-oficiales/tipos";
+import type { DecretoDelCruceVista, DecretosVista, FilaCruceVista, PagoVista, ProximoUsdVista, ProximoVista } from "@/app/datos-oficiales/tipos";
 
 /** hoy − 365: desde aquí se muestra el cruce. */
 export const DESDE = "2020-03-17";
@@ -21,7 +21,7 @@ export const PROXIMOS: readonly ProximoVista[] = [
 ];
 
 export const decreto = (c: Partial<DecretoDelCruceVista> = {}): DecretoDelCruceVista => ({
-  clave: "dec-1", tipo: "ORDINARIO", cuota: 1, fechaEx: "2021-02-10", valorPorAccion: "4.291731", tenenciaAntesDeLaEx: "1237", bruto: "5308.871247",
+  clave: "dec-1", tipo: "ORDINARIO", cuota: 1, moneda: "COP", fechaEx: "2021-02-10", valorPorAccion: "4.291731", tenenciaAntesDeLaEx: "1237", bruto: "5308.871247",
   referencia: REF_BVC, version: 1, ...c,
 });
 
@@ -65,5 +65,19 @@ export const TENENCIA_NEGATIVA = fila({
 /** Lo más reciente primero, como lo deja serializar-decretos.ts. */
 export const CRUCE: readonly FilaCruceVista[] = [PENDIENTE, RECIBIDO, NO_RECIBIDO, SIN_DECRETO, EN_DISPUTA, TENENCIA_NEGATIVA];
 
-export const DECRETOS: DecretosVista = { desde: DESDE, proximos: PROXIMOS, cruce: CRUCE, sinTenencia: 2 };
-export const DECRETOS_VACIOS: DecretosVista = { desde: DESDE, proximos: [], cruce: [], sinTenencia: 0 };
+export const proximoUsd = (c: Partial<ProximoUsdVista> = {}): ProximoUsdVista => ({
+  clave: "dec-u1", especie: "FICTM", tipo: "ORDINARIO", cuota: 1, valorPorAccionUsd: "0.2", fechaEx: "2021-03-19", fechaPago: "2021-03-26",
+  referencia: "https://www.bvc.com.co/ficticio/usd-1", version: 1, tenencia: "1237", brutoEstimadoUsd: "247.4", ...c,
+});
+export const PROXIMOS_USD: readonly ProximoUsdVista[] = [proximoUsd(), proximoUsd({ clave: "dec-u2", cuota: 2, valorPorAccionUsd: "0.123456", fechaEx: "2021-06-18", fechaPago: "2021-06-25", tenencia: "-3", brutoEstimadoUsd: null })];
+
+/** Un grupo cuyo decreto es en USD: el neto de Trii (en pesos) se muestra, pero no se compara con nada. */
+export const EN_USD = fila({
+  clave: "dec-u3", estado: "EN_USD", especie: "FICTM", fechaPago: "2021-03-12",
+  decretos: [decreto({ clave: "dec-u3", moneda: "USD", fechaEx: "2021-03-05", valorPorAccion: "0.2", tenenciaAntesDeLaEx: "1237", bruto: "247.4", referencia: "sfc:FICTICIO-USD" })],
+  pagos: [pago("pag-u3", "2021-03-12", "1000.5")], brutoEsperado: null, netoRecibido: "1000.5", diferenciaBrutoNeto: null,
+});
+
+export const DECRETOS: DecretosVista = { desde: DESDE, proximos: PROXIMOS, proximosUsd: [], cruce: CRUCE, sinTenencia: 2 };
+export const DECRETOS_VACIOS: DecretosVista = { desde: DESDE, proximos: [], proximosUsd: [], cruce: [], sinTenencia: 0 };
+export const DECRETOS_CON_USD: DecretosVista = { ...DECRETOS, proximosUsd: PROXIMOS_USD, cruce: [EN_USD, ...CRUCE] };

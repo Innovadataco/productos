@@ -30,9 +30,9 @@ export function evolucionFicticia(): EvolucionVista {
   return aEvolucionVista(calcularEvolucion({
     especies: [A, B, { id: "iZ", nemo: "FICTZ" }],
     lotes: [
-      { id: "L1", instrumentoId: A.id, fecha: dia("2027-01-04"), cantidad: 19n, costoTotal: D(23503), flujo: D("23519.11") },
-      { id: "L2", instrumentoId: B.id, fecha: dia("2027-02-24"), cantidad: 37n, costoTotal: D("17068.1"), flujo: D("17079.29") },
-      { id: "LZ", instrumentoId: "iZ", fecha: dia("2027-01-04"), cantidad: 3n, costoTotal: D(4613), flujo: D(4617) },
+      { id: "L1", instrumentoId: A.id, fecha: dia("2027-01-04"), cantidad: 19n, costo: D(23503), flujo: D("23519.11") },
+      { id: "L2", instrumentoId: B.id, fecha: dia("2027-02-24"), cantidad: 37n, costo: D("17068.1"), flujo: D("17079.29") },
+      { id: "LZ", instrumentoId: "iZ", fecha: dia("2027-01-04"), cantidad: 3n, costo: D(4613), flujo: D(4617) },
     ],
     ventas: [], dividendos: [{ instrumentoId: A.id, fecha: dia("2027-02-15"), monto: D("371.13") }], cierres, referencia: dia("2027-03-31"),
   }));

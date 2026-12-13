@@ -10,7 +10,7 @@ const A = { id: "iA", nemo: "FICTA" };
 describe("aEvolucionVista", () => {
   const e = calcularEvolucion({
     especies: [A, { id: "iZ", nemo: "FICTZ" }],
-    lotes: [{ id: "L1", instrumentoId: A.id, fecha: dia("2027-03-01"), cantidad: 100n, costoTotal: D(123700), flujo: D("123791.37") }],
+    lotes: [{ id: "L1", instrumentoId: A.id, fecha: dia("2027-03-01"), cantidad: 100n, costo: D(123700), flujo: D("123791.37") }],
     ventas: [], dividendos: [], referencia: dia("2027-03-02"),
     cierres: [{ instrumentoId: A.id, fecha: dia("2027-03-01"), precio: D(1237) }, { instrumentoId: A.id, fecha: dia("2027-03-02"), precio: D("1250.37") }],
   });

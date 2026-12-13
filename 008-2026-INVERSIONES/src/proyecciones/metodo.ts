@@ -19,6 +19,8 @@ export const SALTO_MAX = 2;
 export const VENTANA_EX_DIAS = 10;
 /** Años de historia que se leen como máximo. */
 export const ANIOS_HISTORIA_MAX = 10;
+/** El primer día de la historia que se lee: el mismo día de `hoy`, ANIOS_HISTORIA_MAX años antes (el que usa `leerEntradas`). */
+export const inicioDeLaHistoria = (hoy: Date): Date => new Date(Date.UTC(hoy.getUTCFullYear() - ANIOS_HISTORIA_MAX, hoy.getUTCMonth(), hoy.getUTCDate()));
 /** Tope de trabajo por pedido: trayectorias × meses (dos veces 5000 × 120). */
 export const MAX_TRABAJO = 1_200_000;
 /** Tope del costo real (trayectorias × ruedas del horizonte × posiciones proyectadas): 5000 × 10 años × 13 posiciones son

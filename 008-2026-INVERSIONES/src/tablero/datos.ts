@@ -8,6 +8,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { posiciones, type Posicion } from "../lotes/posiciones";
 import { calcularTablero, type EntradaEspecie, type Tablero } from "./calculo";
 import { calcularMovimiento, calendarioDe, type Movimiento } from "./movimiento";
+import { realizadaPorEspecieDe, type AsignacionDeVenta } from "./realizada";
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 const DIAS_SERIE = 60;
@@ -40,24 +41,22 @@ interface Fuentes {
   readonly series: ReadonlyMap<string, readonly CierreDb[]>;
 }
 
-/** Ganancia realizada: ventas FIFO (ingreso prorrateado − costo del lote) y fracciones de escisión (costo 0). */
+/** Ganancia realizada: ventas FIFO (ingreso prorrateado − costo del lote) y fracciones de escisión (costo 0); la cuenta es de realizada.ts. */
 async function realizadaPorEspecie(db: PrismaClient): Promise<Map<string, Prisma.Decimal>> {
   const [asignaciones, fracciones] = await Promise.all([
     db.asignacionVenta.findMany({
       where: { ordenVenta: { cantidadCompletada: { gt: 0n } } },
-      select: { cantidad: true, costoBase: true, ordenVenta: { select: { instrumentoId: true, totalInvertido: true, cantidadCompletada: true } } },
+      select: { ordenVentaId: true, cantidad: true, costoBase: true, ordenVenta: { select: { instrumentoId: true, totalInvertido: true, cantidadCompletada: true } } },
     }),
     db.dividendo.findMany({ where: { tipo: "FRACCION_ESCISION" }, select: { instrumentoId: true, montoNeto: true } }),
   ]);
-  const piezas = [
-    ...asignaciones.map((a) => {
-      const v = a.ordenVenta;
-      const ingreso = v.totalInvertido.mul(a.cantidad.toString()).div(v.cantidadCompletada.toString());
-      return [v.instrumentoId, ingreso.sub(a.costoBase)] as const;
-    }),
-    ...fracciones.map((f) => [f.instrumentoId, f.montoNeto] as const),
-  ];
-  return piezas.reduce((m, [id, v]) => m.set(id, (m.get(id) ?? D(0)).add(v)), new Map<string, Prisma.Decimal>());
+  return realizadaPorEspecieDe(
+    asignaciones.map((a): AsignacionDeVenta => ({
+      ordenVentaId: a.ordenVentaId, instrumentoId: a.ordenVenta.instrumentoId, cantidad: a.cantidad, costoBase: a.costoBase,
+      totalInvertido: a.ordenVenta.totalInvertido, cantidadCompletada: a.ordenVenta.cantidadCompletada,
+    })),
+    fracciones,
+  );
 }
 
 /**
@@ -91,7 +90,7 @@ function entrada(i: { readonly id: string; readonly nemotecnico: string | null }
   const serie = f.series.get(i.id) ?? [];
   const ultimo = serie[0];
   return {
-    instrumentoId: i.id, nemotecnico: i.nemotecnico ?? "?", cantidad: viva?.cantidad ?? 0n, costoVivo: viva?.costoVivo ?? D(0),
+    instrumentoId: i.id, nemotecnico: i.nemotecnico ?? "?", cantidad: viva?.cantidad ?? 0n, costoVivo: viva?.costoVivo ?? D(0), ...(viva?.costoVivoConComision == null ? {} : { costoConComision: viva.costoVivoConComision }),
     cierre: ultimo ? { precio: ultimo.precio, fecha: ultimo.fecha, verificado: ultimo.estado === "VERIFICADO", traidoEn: ultimo.traidoEn, fuente: ultimo.fuente } : null,
     realizada: f.realizada.get(i.id) ?? D(0), dividendos: f.dividendos.get(i.id) ?? D(0), comisiones: f.comisiones.get(i.id) ?? D(0),
     lotesVivos: viva?.lotesVivos ?? 0,
@@ -99,9 +98,14 @@ function entrada(i: { readonly id: string; readonly nemotecnico: string | null }
   };
 }
 
-export async function obtenerResumen(db: PrismaClient): Promise<Resumen> {
+export interface OpcionesResumen {
+  /** Con el costo con comisión de cada especie (`FilaTablero.costoConComision`); ver `OpcionesPosiciones.conComision`. Por omisión no. */
+  readonly conComision?: boolean;
+}
+
+export async function obtenerResumen(db: PrismaClient, opciones: OpcionesResumen = {}): Promise<Resumen> {
   const [pos, realizada, instrumentos, divs, coms, ultimaCarga, noHabiles] = await Promise.all([
-    posiciones(db),
+    posiciones(db, { conComision: opciones.conComision === true }),
     realizadaPorEspecie(db),
     db.instrumento.findMany({ where: { tipo: "ACCION", OR: [{ lotes: { some: {} } }, { dividendos: { some: {} } }] }, select: { id: true, nemotecnico: true } }),
     db.dividendo.groupBy({ by: ["instrumentoId"], where: { tipo: { not: "FRACCION_ESCISION" } }, _sum: { montoNeto: true } }),

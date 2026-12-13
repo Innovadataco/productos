@@ -20,7 +20,7 @@ function base() {
   const sentencias: string[] = [];
   const anotar = <T>(nombre: string, valor: T) => async () => { consultas.push(nombre); return valor; };
   const proximo = {
-    id: "dec-p1", instrumentoId: "ins-a", tipo: "ORDINARIO", cuota: 1, valorPorAccion: new Prisma.Decimal("41.37"), fechaAnuncio: dia("2021-03-03"),
+    id: "dec-p1", instrumentoId: "ins-a", tipo: "ORDINARIO", cuota: 1, valorPorAccion: new Prisma.Decimal("41.37"), moneda: "COP", fechaAnuncio: dia("2021-03-03"),
     fechaEx: dia("2021-03-24"), fechaPago: dia("2021-03-31"), referenciaOficial: "https://www.bvc.com.co/ficticio/c6b-real", version: 1, anulada: false,
     reemplazadoEn: null, instrumento: { nemotecnico: "FICTA" },
   };
@@ -58,7 +58,7 @@ describe("datosOficiales con el lector real de C5b", () => {
       "dividendoDecretado.findMany", "orden.findMany", "lote.findMany", "instrumento.findMany",
     ]);
     expect(vista.decretos).toEqual({
-      desde: "2020-03-17", cruce: [], sinTenencia: 0,
+      desde: "2020-03-17", cruce: [], sinTenencia: 0, proximosUsd: [],
       proximos: [{
         clave: "dec-p1", especie: "FICTA", tipo: "ORDINARIO", cuota: 1, valorPorAccion: "41.37", fechaEx: "2021-03-24", fechaPago: "2021-03-31",
         referencia: "https://www.bvc.com.co/ficticio/c6b-real", version: 1, tenencia: "0", brutoEstimado: "0",

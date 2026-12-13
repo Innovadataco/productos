@@ -50,7 +50,7 @@ async function nuevaOrden(o: { instrumentoId: string; lado: LadoOrden; fecha: Da
   return db.orden.create({
     data: {
       filaFuenteId: fila.id,
-      ejecutadaEn: new Date(o.fecha.getTime() + 15 * 3_600_000),
+      puestaEn: new Date(o.fecha.getTime() + 15 * 3_600_000),
       fechaOperacion: o.fecha,
       fechaLiquidacion: sumarDias(o.fecha, 2),
       instrumentoId: o.instrumentoId,

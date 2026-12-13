@@ -59,8 +59,8 @@ function porVenta(filas: readonly Asignacion[], ventas: readonly VentaFifo[]): R
 
 const REGLAS_POR_LOTE: ReadonlyArray<readonly [CodigoBloqueada, (l: LoteFifo, s: Suma) => boolean]> = [
   ["BLOQUEADA_EXCEDE_LOTE", (l, s) => s.cantidad > l.cantidad],
-  ["BLOQUEADA_EXCEDE_COSTO", (l, s) => s.cantidad < l.cantidad && s.costo.gt(l.costoTotal)],
-  ["BLOQUEADA_COSTO_DESCUADRADO", (l, s) => s.cantidad === l.cantidad && s.costo.sub(l.costoTotal).abs().gt(TOLERANCIA_COSTO)],
+  ["BLOQUEADA_EXCEDE_COSTO", (l, s) => s.cantidad < l.cantidad && s.costo.gt(l.costo)],
+  ["BLOQUEADA_COSTO_DESCUADRADO", (l, s) => s.cantidad === l.cantidad && s.costo.sub(l.costo).abs().gt(TOLERANCIA_COSTO)],
 ];
 
 function porLote(filas: readonly Asignacion[], lotes: readonly LoteFifo[]): Rechazo | null {

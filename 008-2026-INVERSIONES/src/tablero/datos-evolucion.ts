@@ -10,6 +10,7 @@
  */
 import "server-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { costoSinComisionDelLote } from "../lotes/costo";
 import { unCierrePorDia } from "./cierres";
 import type { Resumen } from "./datos";
 import { calcularEvolucion, type EntradasEvolucion, type Evolucion } from "./evolucion";
@@ -41,7 +42,7 @@ export async function obtenerEvolucion(db: PrismaClient, resumen: Pick<Resumen, 
   const [lotes, ventas, dividendos, cierres] = await leer(db, especies.map((e) => e.id), t.fechaReferencia);
   return calcularEvolucion({
     ...vacia,
-    lotes: lotes.map((l) => ({ id: l.id, instrumentoId: l.instrumentoId, fecha: l.fechaCompra, cantidad: l.cantidad, costoTotal: l.costoTotal, flujo: l.orden?.totalEstimado ?? null })),
+    lotes: lotes.map((l) => ({ id: l.id, instrumentoId: l.instrumentoId, fecha: l.fechaCompra, cantidad: l.cantidad, costo: costoSinComisionDelLote(l), flujo: l.orden?.totalEstimado ?? null })),
     ventas: ventas.map((v) => ({ instrumentoId: v.instrumentoId, fecha: v.fechaOperacion, ingreso: v.totalEstimado, asignaciones: v.asignaciones })),
     dividendos: dividendos.map((d) => ({ instrumentoId: d.instrumentoId, fecha: d.fechaPago, monto: d.montoNeto })),
     cierres: unCierrePorDia(cierres),

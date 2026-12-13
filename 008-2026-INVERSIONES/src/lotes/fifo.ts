@@ -32,7 +32,7 @@ const porFecha = <T extends { id: string }>(fecha: (x: T) => Date) => (a: T, b: 
 const par = (ventaId: string, loteId: string) => `${ventaId}\u0000${loteId}`;
 
 export function costoProporcional(lote: LoteFifo, cantidad: bigint): Decimal {
-  return lote.costoTotal.mul(cantidad.toString()).div(lote.cantidad.toString()).toDecimalPlaces(ESCALA, Prisma.Decimal.ROUND_HALF_EVEN);
+  return lote.costo.mul(cantidad.toString()).div(lote.cantidad.toString()).toDecimalPlaces(ESCALA, Prisma.Decimal.ROUND_HALF_EVEN);
 }
 
 /** Lo que le queda a cada lote (cantidad y costo ya asignado) tras las bloqueadas. Mapas propios del cálculo. */
@@ -59,7 +59,7 @@ function completarVenta(venta: VentaFifo, falta: bigint, lotes: readonly LoteFif
     if (libre <= 0n || lote.fechaCompra.getTime() > venta.fecha.getTime() || bloqueados.has(par(venta.id, lote.id))) continue;
     const toma = libre < pendiente ? libre : pendiente;
     const previo = saldo.costoAsignado.get(lote.id) ?? CERO;
-    const costoBase = toma === libre ? lote.costoTotal.sub(previo) : costoProporcional(lote, toma);
+    const costoBase = toma === libre ? lote.costo.sub(previo) : costoProporcional(lote, toma);
     saldo.libre.set(lote.id, libre - toma);
     saldo.costoAsignado.set(lote.id, previo.add(costoBase));
     pendiente -= toma;
@@ -73,7 +73,7 @@ function costoNegativo(ordenados: readonly LoteFifo[], saldo: Saldo, asignacione
   const negativa = asignaciones.find((a) => a.costoBase.lt(CERO));
   if (negativa) return { ok: false, codigo: "COSTO_NEGATIVO", ventaId: negativa.ventaId, loteId: negativa.loteId };
   const tocados = new Set(asignaciones.map((a) => a.loteId));
-  const excedido = ordenados.find((l) => tocados.has(l.id) && (saldo.costoAsignado.get(l.id) ?? CERO).gt(l.costoTotal));
+  const excedido = ordenados.find((l) => tocados.has(l.id) && (saldo.costoAsignado.get(l.id) ?? CERO).gt(l.costo));
   return excedido ? { ok: false, codigo: "COSTO_NEGATIVO", ventaId: null, loteId: excedido.id } : null;
 }
 

@@ -6,15 +6,17 @@
  * Un registro de corrida NUNCA lleva el destino (IP y puerto) ni datos del pedido: el texto renderizado (con cifras) y
  * la salida cruda del modelo van solo a la carpeta de resultados (0700, fuera de todo repo), nunca a la terminal.
  */
-import type { TipoResumen, PaqueteHechos } from "../contrato";
+import type { TipoCiego, PaqueteHechos } from "../contrato";
 import type { CodigoValidador } from "../validador/codigos";
 import type { Hallazgo } from "../validador/tipos";
 
 /** Un paquete con su id estable: «DIARIO-01» (inventados) o «DIARIO» (exportados). */
 export interface CasoEvaluacion {
   readonly id: string;
-  readonly tipo: TipoResumen;
-  readonly paquete: PaqueteHechos;
+  readonly tipo: TipoCiego;
+  readonly paquete: PaqueteHechos<TipoCiego>;
+  /** Solo SIMULACION: la lista del paso 1 (sin IA) del mismo caso, la otra fuente de los pares. */
+  readonly lista?: string;
 }
 
 /** De dónde salen los casos: los 40 inventados del arnés o el archivo exportado del portafolio. */
@@ -35,7 +37,7 @@ export type Pasada = (typeof PASADAS)[number];
 
 export interface RegistroCorrida {
   readonly caso: string;
-  readonly tipo: TipoResumen;
+  readonly tipo: TipoCiego;
   readonly modelo: string;
   readonly pasada: Pasada;
   /** Posición de la corrida en la evaluación del modelo (desde 1): la primera es la carga en frío. */
@@ -76,10 +78,12 @@ export interface RegistroCorrida {
 /** La plantilla sin IA de un caso (línea base), pasada por el mismo validador. */
 export interface RegistroPlantilla {
   readonly caso: string;
-  readonly tipo: TipoResumen;
+  readonly tipo: TipoCiego;
   readonly estado: "PUBLICADO" | "RECHAZADO";
   readonly motivos: readonly CodigoValidador[];
   readonly texto: string | null;
+  /** Solo SIMULACION: la lista del paso 1 del caso. */
+  readonly lista?: string;
 }
 
 /** Cómo terminó la evaluación de un modelo. */

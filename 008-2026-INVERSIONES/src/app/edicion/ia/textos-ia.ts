@@ -16,12 +16,12 @@ export const TEXTOS_IA = {
   RESUMEN: "Revise estos datos",
   OBLIGATORIOS: "El motivo es obligatorio; los demás campos traen la versión vigente.",
   SIN_MODELO: "Sin modelo",
-  RECOMENDADO: "recomendado para 008",
+  RECOMENDADO: "recomendado para Inversiones",
   EN_LISTA: "En la lista de PI",
   LLAVE_SI: "Llave de la nube en el entorno de la app: sí",
   LLAVE_NO: "Llave de la nube en el entorno de la app: no",
   LLAVE_NUNCA: "La llave nunca se guarda en la base ni se muestra.",
-  PRECIOS: "Precios de la documentación de Anthropic (skill claude-api), por verificar antes de encender la nube.",
+  AYUDA_ANALISIS: "Enciende el botón «Analizar con IA» en el tablero, el plan y las proyecciones (solo para el dueño). Apagado por omisión: sin esta casilla, el botón no aparece. Un análisis a la vez, uno en espera y 2 minutos entre análisis.",
 } as const;
 
 export const AVISOS_IA = {
@@ -35,7 +35,6 @@ export const AVISOS_IA = {
   DIGEST_DISTINTO: "Instalado con otro digest que el de la lista de PI: no se puede elegir.",
   GUARDE_DESTINO: "Guarde primero la dirección y el puerto: identificar y probar usan solo lo guardado.",
   SIN_LISTA: "Sin la lista de modelos de PI no se puede elegir un modelo local.",
-  SIN_TOPE: "Sin tope mensual, la nube no corre.",
   YA_NO_EN_LISTA: "ya no está en la lista de PI",
   SIN_IDENTIFICAR: "sin identificar como instalado",
   NO_SELECCIONABLE: "no instalado o con otro digest",
@@ -49,7 +48,7 @@ export const FIJOS_IA: readonly { readonly que: string; readonly porque: string 
   { que: "La vista ciega", porque: "el modelo nunca recibe cifras, especies ni cuentas: eso no se apaga." },
   { que: "Cómo se resuelve la dirección del Ollama", porque: "es una sola, la guardada aquí; las pruebas nunca usan otra." },
   { que: "La semilla fija de la local", porque: "con temperatura 0, el mismo dato da el mismo texto (reproducibilidad, como en PI)." },
-  { que: "Un pedido a la vez, el modelo descargado al terminar y el contexto por omisión del modelo", porque: "008 no deja un modelo cargado en el Mac de PI ni lo hace recargar: PI tiene la prioridad." },
+  { que: "Un pedido a la vez, el modelo descargado al terminar y el contexto por omisión del modelo", porque: "Inversiones no deja un modelo cargado en el Mac de PI ni lo hace recargar: PI tiene la prioridad." },
 ];
 
 const MENSAJES: Readonly<Record<string, string>> = {
@@ -63,11 +62,8 @@ const MENSAJES: Readonly<Record<string, string>> = {
   MODELO_NUBE_INVALIDO: "Elija un modelo de la nube de la lista.",
   ESFUERZO_INVALIDO: "Elija un esfuerzo de la lista.",
   HORA_INVALIDA: "Elija una hora de la lista.",
-  LIMITE_INVALIDO: "El límite es un número entero de segundos, de 10 a 120.",
+  LIMITE_INVALIDO: "El límite es un número entero de segundos, de 10 a 60.",
   TEMPERATURA_INVALIDA: "La temperatura va de 0 a 1, con hasta dos decimales: 0, 0,2 o 0,37.",
-  TOPE_INVALIDO: "Escriba el tope en dólares, con hasta dos decimales: 5 o 4,61.",
-  TOPE_FUERA_DE_RANGO: "El tope va de USD 1 a USD 50.",
-  TOPE_FALTA: "Con la nube, el tope mensual es obligatorio: sin tope, la nube no corre.",
   DESTINO_INVALIDO: "Escriba la dirección como cuatro números separados por puntos y el puerto como un número de 1 a 65535.",
   DESTINO_FUERA_DE_FORMATO: "La dirección debe ser de la red privada (tailnet): el primer número 100 y el segundo entre 64 y 127.",
   DESTINO_INCOMPLETO: "La dirección y el puerto van juntos: escriba los dos o ninguno.",
@@ -103,10 +99,7 @@ const MENSAJES: Readonly<Record<string, string>> = {
   CANDADOS_DE_RED_DE_PI: "Los candados de red de PI (proxy del Mac, ACL de Tailscale y regla del host) no se pueden ver desde la app.",
   LLAVE_CARGADA: "La llave está en el entorno de la app.",
   SIN_LLAVE: "La llave no está en el entorno de la app.",
-  TOPE_GUARDADO: "El tope mensual está guardado.",
-  SIN_TOPE: "Falta el tope mensual: sin tope, la nube no corre.",
   PROXY_DE_SALIDA: "El proxy de salida a Anthropic (con lista de dominios) no se puede ver desde la app.",
-  PRECIOS_DE_LA_SKILL: "Los precios son los de la documentación: por verificar antes de encender.",
   // De la sonda
   CONEXION_RECHAZADA: "El Ollama rechazó la conexión.",
   FALLO_DE_RED: "No hubo conexión con el Ollama.",
@@ -134,16 +127,16 @@ export const ETIQUETAS_IA: Readonly<Record<string, string>> = {
   tareas: "Tareas",
   modeloNube: "Modelo de la nube",
   esfuerzoNube: "Esfuerzo de la nube",
-  topeMensualUsd: "Tope mensual de la nube (USD)",
   horaResumen: "Hora del resumen",
   limiteSegundos: "Límite por pedido (segundos)",
+  analisisDemanda: "Permitir el análisis a demanda (botón «Analizar con IA»)",
   motivo: "Motivo del cambio",
   cuerpo: "Formulario",
 };
 
 const CAMPO_DE_TAREA = /^tareas\.([A-Z]+)\.modeloLocal$/;
 
-/** «Tope mensual de la nube (USD): …», o con la tarea: «Tarea DIARIO · Modelo local: …». */
+/** «Modelo de la nube: …», o con la tarea: «Tarea DIARIO · Modelo local: …». */
 export function mensajeDeCampoIa(campo: string, codigo: string, nombreTarea: (clave: string) => string): string {
   const m = CAMPO_DE_TAREA.exec(campo);
   if (m) return `${nombreTarea(m[1]!)} · Modelo local: ${mensajeIa(codigo)}`;
@@ -162,9 +155,7 @@ export const REQUISITOS_IA: Readonly<Record<string, string>> = {
   SONDA: "Sonda (ping y prueba)",
   RED_PI: "Candados de red de PI",
   LLAVE: "Llave",
-  TOPE: "Tope mensual",
   PROXY_SALIDA: "Proxy de salida",
-  PRECIOS: "Precios",
   SERVICIO_IA: "Servicio de IA",
 };
 

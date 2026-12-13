@@ -37,6 +37,14 @@ function docker(args: readonly string[]): Promise<Salida> {
   });
 }
 
+/** Cada contenedor de esta prueba lleva un nombre propio y único: se reconoce y se borra por nombre exacto. */
+const PREFIJO_NOMBRE = "inv-008-prueba-imagen-";
+let contador = 0;
+function nombreUnico(): string {
+  contador += 1;
+  return `${PREFIJO_NOMBRE}${process.pid}-${contador}`;
+}
+
 let plataforma = "";
 let tope = "96m";
 /** Arquitectura del servidor de docker → plataforma que corre sin emulación. */
@@ -45,7 +53,7 @@ const NATIVA: Readonly<Record<string, string>> = { aarch64: "linux/arm64", arm64
 /** `docker run` aislado como el servicio: sin red, solo lectura, sin capacidades ni escalada; la base, inalcanzable. */
 async function correr(entrypoint: string, args: readonly string[]): Promise<Salida> {
   return docker([
-    "run", "--rm", "--network", "none", "--platform", plataforma, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+    "run", "--rm", "--name", nombreUnico(), "--network", "none", "--platform", plataforma, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
     "--memory", tope, "--memory-swap", tope, "-e", `DATABASE_URL=${INALCANZABLE}`, "--entrypoint", entrypoint, IMAGEN, ...args,
   ]);
 }

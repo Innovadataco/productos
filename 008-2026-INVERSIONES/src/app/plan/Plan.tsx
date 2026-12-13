@@ -61,7 +61,7 @@ function Fila({ regla, conCierres }: { readonly regla: ReglaVista; readonly conC
       {conCierres ? (
         <>
           <CeldaCierre regla={regla} />
-          <td className="texto">{textoNivel(regla.frente ?? { estado: "SIN_NIVEL" })}</td>
+          <td className="texto">{textoNivel(regla.frente ?? { estado: "SIN_NIVEL" }, regla)}</td>
         </>
       ) : null}
       <td className="num"><Decisiones regla={regla} /></td>
@@ -126,9 +126,9 @@ function Version({ vista, entrada }: { readonly vista: VistaPlan; readonly entra
   );
 }
 
-/** La entrada al área de edición: solo el dueño la ve, y es un enlace (esta pantalla no tiene formularios). */
+/** La entrada a «Mi plan» (el plan en palabras del dueño): solo el dueño la ve, y es un enlace (esta pantalla no tiene formularios). */
 function Entrada({ texto }: { readonly texto: string }) {
-  return <p className="entradas-edicion"><a className="entrada-edicion" href="/edicion/plan">{texto}</a></p>;
+  return <p className="entradas-edicion"><a className="entrada-edicion" href="/mi-plan">{texto}</a></p>;
 }
 
 function Contenido({ datos, soloLectura }: { readonly datos: DatosPlan; readonly soloLectura: boolean }) {
@@ -137,13 +137,13 @@ function Contenido({ datos, soloLectura }: { readonly datos: DatosPlan; readonly
       return (
         <Portada titulo="Todavía no hay un plan cargado">
           <p>Cuando se cargue el plan, aquí se verán sus reglas.</p>
-          {soloLectura ? null : <Entrada texto="Crear la primera versión del plan" />}
+          {soloLectura ? null : <Entrada texto="Crear el plan en «Mi plan»" />}
         </Portada>
       );
     case "VERSION_INVALIDA":
       return <><Portada titulo="No hay una versión del plan con ese número"><p>Elija una de las versiones cargadas.</p></Portada><Versiones versiones={datos.versiones} /></>;
     case "VERSION":
-      return <><Version vista={datos.vista} entrada={soloLectura ? null : <Entrada texto="Nueva versión del plan" />} /><Versiones versiones={datos.versiones} /></>;
+      return <><Version vista={datos.vista} entrada={soloLectura ? null : <Entrada texto="Cambiar el plan en «Mi plan»" />} /><Versiones versiones={datos.versiones} /></>;
   }
 }
 

@@ -2,7 +2,7 @@
 // /edicion/ia (E8) con el guardián y las lecturas simulados: exige al dueño ANTES de leer (a la familia, exigirDueno le
 // da 404 y no se lee nada); pinta los avisos fijos (el costo y lo que sale a Anthropic, el firewall junto al destino, la
 // temperatura), lo que no se configura con su razón, el estado de cada puerta (con «por verificar», nunca «listo»), el
-// gasto del mes frente al tope, la llave solo como sí/no, la historia y el pie que dice que no se recomienda comprar ni
+// la llave solo como sí/no, la historia y el pie que dice que no se recomienda comprar ni
 // vender; sin base, el aviso de siempre. Y los textos: cada código del servidor tiene su mensaje. Datos inventados.
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,10 +68,10 @@ describe("/edicion/ia", () => {
     expect(texto(estado)).not.toMatch(/\bLista para usar\b/);
   });
 
-  it("el gasto frente al tope, la llave solo como sí/no y la historia", async () => {
+  it("la llave solo como sí/no, sin gasto ni tope, y la historia", async () => {
     const raiz = await pantalla(PaginaIa(consulta()));
     const todo = texto(raiz);
-    expect(todo).toContain("USD 0,13 de USD 4,61");
+    expect(todo).not.toMatch(/USD|Gasto de la nube|tope/i);
     expect(todo).toContain("Llave de la nube en el entorno de la app: no");
     expect(texto(raiz.querySelector('[aria-labelledby="t-historia"]'))).toContain("Cambio ficticio");
   });
@@ -86,7 +86,7 @@ describe("/edicion/ia", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { Prisma } = await import("@prisma/client");
     datosEdicionIa.mockRejectedValue(new Prisma.PrismaClientInitializationError("sin base ficticia", "5.22.0"));
-    expect(texto(await pantalla(PaginaIa(consulta())))).toContain("No se pudo leer la base de 008");
+    expect(texto(await pantalla(PaginaIa(consulta())))).toContain("No se pudo leer la base de Inversiones");
   });
 });
 

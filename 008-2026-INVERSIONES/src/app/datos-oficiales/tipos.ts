@@ -118,11 +118,29 @@ export interface ProximoVista {
   readonly brutoEstimado: string | null;
 }
 
+/** Un decreto en USD con ex ≥ hoy (DIV-USD): el valor y el bruto son DÓLARES, sin convertir (los nombres no son los de pesos). */
+export interface ProximoUsdVista {
+  readonly clave: string;
+  readonly especie: string;
+  readonly tipo: TipoDividendo;
+  readonly cuota: number;
+  readonly valorPorAccionUsd: string;
+  readonly fechaEx: DiaIso;
+  readonly fechaPago: DiaIso;
+  readonly referencia: string;
+  readonly version: number;
+  readonly tenencia: string;
+  /** valor × tenencia en dólares, ESTIMADO; null con la tenencia negativa. */
+  readonly brutoEstimadoUsd: string | null;
+}
+
 /** Un decreto de un grupo del cruce (C5b, cruce.ts), con su referencia y su versión. */
 export interface DecretoDelCruceVista {
   readonly clave: string;
   readonly tipo: TipoDividendo;
   readonly cuota: number;
+  /** DIV-USD: la moneda del valor y del bruto de este decreto (en USD no se convierte). */
+  readonly moneda: "COP" | "USD";
   readonly fechaEx: DiaIso;
   readonly valorPorAccion: string;
   /** Al cierre del día anterior a la ex, por operación; negativa si faltan órdenes cargadas. */
@@ -163,6 +181,8 @@ export interface DecretosVista {
   readonly desde: DiaIso;
   /** Por fecha ex, como los da C5b. */
   readonly proximos: readonly ProximoVista[];
+  /** Los próximos en USD (DIV-USD), aparte y en dólares. */
+  readonly proximosUsd: readonly ProximoUsdVista[];
   /** Lo más reciente primero. */
   readonly cruce: readonly FilaCruceVista[];
   /** Decretos con ex pasada que no esperaban pago (sin acciones antes de la ex, sin pagos y con las cargas hasta la ex). */

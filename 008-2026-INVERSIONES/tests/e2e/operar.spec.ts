@@ -23,7 +23,7 @@ import { DECRETOS_E2E } from "./sembrar-datos-oficiales";
 import { test } from "./sesion";
 
 const ANCHO_CELULAR = { width: 375, height: 812 };
-const AVISO = "Información calculada por 008 con su plan. La decisión es suya. 008 no recomienda comprar ni vender.";
+const AVISO = "Información calculada por Inversiones con su plan. La decisión es suya. Inversiones no recomienda comprar ni vender.";
 const enDias = (dias: number) => fecha(sumarDias(hoyDelE2E(), dias).toISOString().slice(0, 10));
 
 /** El texto de cada elemento de la lista de un grupo (sus párrafos, unidos por un espacio). */
@@ -78,7 +78,7 @@ test.describe("pantalla /operar", () => {
           `${AVISO} Precios: último cierre disponible (22-nov-2024). Atención: los precios no se han actualizado desde el 22-nov-2024.`,
         );
         // Dentro de main (fuera queda el anunciador de rutas de Next, que es suyo).
-        await expect(main.locator('[role="status"], [aria-live]')).toHaveCount(0);
+        await expect(main.locator('[role="status"]:not([data-sim-estado]), [aria-live]')).toHaveCount(0);
         await expect(page.getByRole("navigation", { name: "Secciones" }).getByRole("link", { name: "Operar", exact: true })).toHaveAttribute("aria-current", "page");
         await expect(page).toHaveTitle("Informe para operar");
 
@@ -90,12 +90,12 @@ test.describe("pantalla /operar", () => {
         await expect(grupoDe(page, "Cerca de su nivel (a menos del 3 %)")).toContainText("Ninguna regla está a menos del 3 % de su nivel.");
         const resto = await elementos(grupoDe(page, "El resto de sus reglas"));
         expect(resto.slice(0, 2)).toEqual([
-          "Su regla de FICTA dice: vender 50 acciones si el cierre queda por encima de $ 1.200. El cierre del 22-nov-2024 fue de $ 1.100: está a +9,09 % del nivel. Plazo: sin plazo.",
+          "Su regla de FICTA dice: vender 50 acciones si el cierre queda por encima de $ 1.200. El cierre del 22-nov-2024 fue de $ 1.100, por debajo del nivel de $ 1.200: al cierre le falta subir 9,09 % para tocarlo (la regla se cumple si cierra por encima). Plazo: sin plazo.",
           "Su regla de FICTC dice: comprar 10 acciones si el cierre queda por debajo de $ 480. Sin cierre al día: el último cierre es del 1-nov-2024 ($ 505). Plazo: sin plazo.",
         ]);
         // Las dos de portafolio van al final, en el orden de su id (que la siembra no fija).
         expect([...resto.slice(2)].sort()).toEqual([
-          "Su regla de portafolio dice: no actuar si el monto por orden es menor a $ 1.234.000. 008 no la mide con los cierres: aplica al monto de cada orden. Plazo: sin plazo.",
+          "Su regla de portafolio dice: no actuar si el monto por orden es menor a $ 1.234.000. Inversiones no la mide con los cierres: aplica al monto de cada orden. Plazo: sin plazo.",
           "Su regla de portafolio dice: «Siempre orden límite (ficticia)». Es una postura del plan: no depende de un nivel de precio. Plazo: sin plazo.",
         ].sort());
         await expect(main).not.toContainText("Hoy se cumple");
@@ -121,8 +121,12 @@ test.describe("pantalla /operar", () => {
 
         // Sin desborde a lo ancho; el encabezado fijo cabe en el margen de desplazamiento (el foco no queda debajo).
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-        const [alto, margen] = await page.evaluate(() => [document.querySelector("header.top")!.getBoundingClientRect().height, parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)]);
-        expect(alto).toBeLessThanOrEqual(margen!);
+        // K: a 375 px solo el reloj queda pegado (el encabezado sube con la página); el scroll-padding cubre lo que de verdad queda pegado arriba.
+        const [pegado, margen] = await page.evaluate(() => [
+          Math.max(0, ...[...document.querySelectorAll("header.top, .reloj-bolsa")].filter((e) => getComputedStyle(e).position === "sticky").map((e) => e.getBoundingClientRect().bottom)),
+          parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
+        ]);
+        expect(pegado).toBeLessThanOrEqual(margen! + 0.5);
 
         // Contraste AA del texto que importa, ningún consejo en el texto y nada que escriba.
         const textos = [
@@ -132,8 +136,9 @@ test.describe("pantalla /operar", () => {
         ];
         for (const l of textos) expect(await contraste(l), await l.evaluate((e) => `${e.tagName}.${e.className}`)).toBeGreaterThanOrEqual(4.5);
         expect(prohibidasEn(await main.innerText())).toEqual([]);
-        // El único formulario es el del simulador «¿Y si…?» (O2/O5, no guarda nada); el informe no tiene controles.
-        await expect(main.locator(":is(form, input, button, textarea, select):not(section.op-simulador *)")).toHaveCount(0);
+        // Los únicos formularios son el del simulador «¿Y si…?» (O2/O5, no guarda nada) y el selector de la hoja de vida (H10: un GET con `?especie=`, solo del dueño); el informe no tiene más controles.
+        await expect(main.locator(":is(form, input, button, textarea, select):not(section.op-simulador *):not(section#hoja *)")).toHaveCount(0);
+        await expect(main.locator("section#hoja form")).toHaveCount(1);
         await expect(main.locator("section.op-simulador form")).toHaveCount(1);
         await page.screenshot({ path: info.outputPath(`operar-375-${nombre}.png`), fullPage: true });
       });

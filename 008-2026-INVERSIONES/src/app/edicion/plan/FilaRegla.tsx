@@ -8,7 +8,7 @@
 import type { AccionPlan, CondicionRegla } from "@prisma/client";
 import { memo } from "react";
 import { Campo, describir } from "../campos";
-import { ACCIONES, CONDICIONES, ETIQUETAS_CAMPO, SIN_NIVEL, TEXTOS_PLAN, textoAccionRegla, textoCondicion } from "../textos";
+import { ACCIONES, ACCIONES_POR_LADO, CONDICIONES, ETIQUETAS_CAMPO, SIN_NIVEL, TEXTOS_PLAN, textoAccionRegla, textoCondicion } from "../textos";
 import type { EspecieOpcion, ReglaEditable } from "../tipos";
 
 /** Los mensajes de error de una regla, por campo (vacío si no tiene). */
@@ -34,10 +34,12 @@ type Props = {
 
 function Fila({ regla, clave, numero, especies, errores, onCambio, onQuitar, vigenteDesde }: Props) {
   const id = (campo: keyof ReglaEditable) => idDeControl(clave, campo);
+  const porLado = ACCIONES_POR_LADO.has(regla.accion);
   const sinNivel = SIN_NIVEL.has(regla.condicion);
   const vencida = regla.plazoHasta !== "" && vigenteDesde !== "" && regla.plazoHasta < vigenteDesde;
   const cambiar = (cambio: Partial<ReglaEditable>) => onCambio(clave, cambio);
   const cambiarCondicion = (condicion: CondicionRegla) => cambiar(SIN_NIVEL.has(condicion) ? { condicion, nivel: "" } : { condicion });
+  const cambiarAccion = (accion: AccionPlan) => cambiar(ACCIONES_POR_LADO.has(accion) ? { accion, condicion: "NINGUNA", nivel: "" } : { accion });
   return (
     <fieldset className="edicion-regla">
       <legend>{`Regla ${numero}`}</legend>
@@ -50,7 +52,7 @@ function Fila({ regla, clave, numero, especies, errores, onCambio, onQuitar, vig
           </select>
         </Campo>
         <Campo id={id("condicion")} etiqueta={ETIQUETAS_CAMPO.condicion!} error={errores.condicion}>
-          <select id={id("condicion")} value={regla.condicion} onChange={(e) => cambiarCondicion(e.target.value as CondicionRegla)} {...describir(id("condicion"), false, errores.condicion)}>
+          <select id={id("condicion")} value={regla.condicion} disabled={porLado} onChange={(e) => cambiarCondicion(e.target.value as CondicionRegla)} {...describir(id("condicion"), false, errores.condicion)}>
             {CONDICIONES.map((c) => <option key={c} value={c}>{textoCondicion(c)}</option>)}
           </select>
         </Campo>
@@ -58,7 +60,7 @@ function Fila({ regla, clave, numero, especies, errores, onCambio, onQuitar, vig
           <input id={id("nivel")} type="text" inputMode="decimal" autoComplete="off" maxLength={64} disabled={sinNivel} value={sinNivel ? "" : regla.nivel} onChange={(e) => cambiar({ nivel: e.target.value })} {...describir(id("nivel"), true, errores.nivel)} />
         </Campo>
         <Campo id={id("accion")} etiqueta="Acción de la regla" error={errores.accion}>
-          <select id={id("accion")} value={regla.accion} onChange={(e) => cambiar({ accion: e.target.value as AccionPlan })} {...describir(id("accion"), false, errores.accion)}>
+          <select id={id("accion")} value={regla.accion} onChange={(e) => cambiarAccion(e.target.value as AccionPlan)} {...describir(id("accion"), false, errores.accion)}>
             {ACCIONES.map((a) => <option key={a} value={a}>{textoAccionRegla(a)}</option>)}
           </select>
         </Campo>

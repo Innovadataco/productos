@@ -13,7 +13,7 @@
  * otra clave nunca (salvo que tengan las mismas palabras clave: lo impide la prueba del catálogo).
  */
 import { CATALOGO, CLAVE_NOMBRE_ESPECIE, type ClaveHecho, type EntradaCatalogo } from "../catalogo";
-import { TIPOS_RESUMEN, type Hecho, type TipoResumen } from "../contrato";
+import { TIPOS_CIEGOS, type Hecho, type TipoCiego } from "../contrato";
 import type { CodigoValidador } from "./codigos";
 import { cadenaDeSujetos, esNombre, type HechosPorId } from "./hechos";
 import { plegarTildes } from "./patron";
@@ -66,7 +66,7 @@ interface ClavesDelTipo {
   readonly todas: ReadonlySet<string>;
 }
 
-const DEL_TIPO: ReadonlyMap<TipoResumen, ClavesDelTipo> = new Map(TIPOS_RESUMEN.map((tipo) => {
+const DEL_TIPO: ReadonlyMap<TipoCiego, ClavesDelTipo> = new Map(TIPOS_CIEGOS.map((tipo) => {
   const entradas = Object.entries(CATALOGO[tipo] as Readonly<Record<string, EntradaCatalogo>>);
   const porClave = new Map(entradas.map(([clave, entrada]) => [clave, new Set(palabrasClave(entrada.etiqueta))]));
   const todas = new Set([...porClave.values()].flatMap((s) => [...s]));
@@ -84,7 +84,7 @@ const mejor = (a: Puntaje, b: Puntaje): boolean =>
   a.sinExplicar < b.sinExplicar || (a.sinExplicar === b.sinExplicar && a.cubiertas * b.total > b.cubiertas * a.total);
 
 /** ¿Las raíces del alcance nombran la clave citada (ver la regla arriba)? Una clave fuera del catálogo del tipo: no. */
-export function claveCoincide(tipo: TipoResumen, clave: ClaveHecho, raices: ReadonlySet<string>): boolean {
+export function claveCoincide(tipo: TipoCiego, clave: ClaveHecho, raices: ReadonlySet<string>): boolean {
   const delTipo = DEL_TIPO.get(tipo);
   const propia = delTipo?.porClave.get(clave);
   if (delTipo === undefined || propia === undefined || clave === CLAVE_NOMBRE_ESPECIE) return false;
@@ -126,11 +126,11 @@ function raicesDeDobleUso(tokens: readonly Token[]): readonly string[] {
 const palabrasDe = (tokens: readonly Token[]): readonly string[] => tokens.flatMap((t) => (t.tipo === "PALABRA" ? [t.texto] : []));
 
 /** Las palabras clave de una clave del tipo (la clave sale de un hecho del paquete, que es de ese tipo). */
-const palabrasDeLaClave = (tipo: TipoResumen, clave: string): ReadonlySet<string> =>
+const palabrasDeLaClave = (tipo: TipoCiego, clave: string): ReadonlySet<string> =>
   (DEL_TIPO.get(tipo) as ClavesDelTipo).porClave.get(clave) as ReadonlySet<string>;
 
 /** Las palabras clave de las otras claves citadas en la cláusula que no explican a esta: se quitan de su alcance. */
-function ajenas(clave: string, clavesDeLaClausula: ReadonlySet<string>, tipo: TipoResumen): ReadonlySet<string> {
+function ajenas(clave: string, clavesDeLaClausula: ReadonlySet<string>, tipo: TipoCiego): ReadonlySet<string> {
   const propias = palabrasDeLaClave(tipo, clave);
   return new Set([...clavesDeLaClausula].filter((c) => c !== clave).flatMap((c) => [...palabrasDeLaClave(tipo, c)]).filter((r) => !propias.has(r)));
 }
@@ -139,9 +139,10 @@ function ajenas(clave: string, clavesDeLaClausula: ReadonlySet<string>, tipo: Ti
  * ETIQUETA_NO_COINCIDE de una frase: por cada cita que no es un nombre, la cobertura (ETIQUETA.COBERTURA), un nombre
  * que no es de su cadena de sujetos (ETIQUETA.SUJETO_AJENO), si su cadena llega a una especie, el nombre de esa
  * especie citado en la misma frase (ETIQUETA.SIN_SUJETO), y las palabras de doble uso fuera de su dato
- * (ETIQUETA.DOBLE_USO, también si no se atribuyen a ninguna cita).
+ * (ETIQUETA.DOBLE_USO, también si no se atribuyen a ninguna cita). En REGLAS (validador-v6) no hay SUJETO_AJENO ni SIN_SUJETO: el sujeto lo
+ * escribe el código (`sujeto-reglas.ts`).
  */
-export function revisarEtiquetas(atribucion: Atribucion, porId: HechosPorId, tipo: TipoResumen, citadasEnLaFrase: ReadonlySet<string>): readonly HallazgoDeEtiqueta[] {
+export function revisarEtiquetas(atribucion: Atribucion, porId: HechosPorId, tipo: TipoCiego, citadasEnLaFrase: ReadonlySet<string>): readonly HallazgoDeEtiqueta[] {
   const patrones = new Set<string>();
   const hechoDe = (token: Token): Hecho => porId.get((token as Extract<Token, { tipo: "CITA" }>).id) as Hecho;
   const clavesPorClausula = new Map<number, Set<string>>();
@@ -159,6 +160,8 @@ export function revisarEtiquetas(atribucion: Atribucion, porId: HechosPorId, tip
     if (raicesDeDobleUso(tokens).some((r) => !explicadas.has(r))) patrones.add("ETIQUETA.DOBLE_USO");
     const raices = new Set(raicesDe(palabrasDe(tokens)).filter((r) => !quitar.has(r)));
     if (!claveCoincide(tipo, hecho.clave, raices)) patrones.add("ETIQUETA.COBERTURA");
+    // REGLAS (validador-v6): el sujeto lo escribe el código, así que ni falta ni puede ser ajeno; un nombre que el modelo cite lo rechaza `sujeto-reglas.ts`.
+    if (tipo === "REGLAS") continue;
     const cadena = cadenaDeSujetos(hecho, porId);
     const nombres = tokens.flatMap((t) => (t.tipo === "CITA" && esNombre(porId.get(t.id)) ? [t.id] : []));
     if (nombres.some((n) => !(cadena.ids as readonly string[]).includes(n))) patrones.add("ETIQUETA.SUJETO_AJENO");

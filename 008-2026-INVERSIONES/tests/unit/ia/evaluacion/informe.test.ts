@@ -93,7 +93,7 @@ describe("escribirInforme", () => {
     expect(md).toContain("## Par 10");
     expect(md).not.toContain("plantilla");
     expect(readFileSync(path.join(c.ruta, ARCHIVOS.metricasMd), "utf8")).toContain("ficticio-a:7b");
-    const clave = JSON.parse(readFileSync(path.join(c.ruta, ARCHIVOS.clave), "utf8")) as { semilla: number; pares: unknown[] };
+    const clave = JSON.parse(readFileSync(path.join(c.ruta, ARCHIVOS.subcarpetaClave, ARCHIVOS.clave), "utf8")) as { semilla: number; pares: unknown[] };
     expect(clave).toMatchObject({ semilla: 4613 });
     expect(clave.pares).toHaveLength(10);
   });
@@ -110,7 +110,7 @@ describe("escribirInforme", () => {
     const c = carpeta();
     escribirPlantilla(c, casos, "INVENTADOS");
     correrFicticio(c, "ficticio-a:7b");
-    c.escribirArchivo(ARCHIVOS.clave, "{}\n");
+    c.subcarpeta(ARCHIVOS.subcarpetaClave);
     let codigo = "";
     try {
       escribirInforme(c, { fuentes: ["ficticio-a:7b", "plantilla"], pares: 10, semilla: 4613 });

@@ -36,6 +36,8 @@ function apariciones(): string[] {
 describe("columnas viejas de dividendo · nadie las escribe", () => {
   it("solo las lee el motor de proyecciones (decretadoId, siempre nulo, y el conteo de recibidos)", () => {
     expect(apariciones()).toEqual([
+      // Falso positivo legítimo: es el TEXTO de la pantalla /dividendos («Supuesto, no decretado: …»), no la relación `decretado` de Dividendo.
+      "src/app/dividendos/textos-dividendos.ts · decretado",
       "src/proyecciones/dividendos.ts · decretadoId",
       "src/proyecciones/leer.ts · decretadoId",
       "src/proyecciones/leer.ts · recibidos",

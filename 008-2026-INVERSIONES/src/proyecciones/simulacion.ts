@@ -41,7 +41,7 @@ export interface OpcionesSimulacion {
 }
 
 /** Lo que no cambia entre trayectorias. */
-interface Plan {
+export interface Plan {
   readonly h: Historia;
   readonly bloque: number;
   readonly inicio: Float64Array;
@@ -145,31 +145,50 @@ const valorDe = (tr: Trayectoria): number => tr.valores.reduce((s, v) => s + v, 
 
 const aportadoEn = (pl: Plan, total0: number, m: number): number => total0 + pl.aporte * Math.floor(m / pl.cadaMeses);
 
-export function simular(h: Historia, c: Cartera, p: ParametrosProyeccion, opciones: OpcionesSimulacion = {}): Simulacion {
+/**
+ * Las trayectorias SIN ordenar: `valores[m * N + i]` es el valor de la cartera de la trayectoria i al final del mes m (con
+ * los aportes), y `dividendos` lo cobrado o reinvertido hasta ese mes. Con una cartera de una sola acción (sin parte fija),
+ * `valores` es el precio. Quien resume debe trabajar sobre COPIAS: ordenar en sitio rompe la pareja trayectoria-mes.
+ */
+export interface Trayectorias {
+  readonly plan: Plan;
+  readonly N: number;
+  readonly valores: Float64Array;
+  readonly dividendos: Float64Array;
+  readonly caidas: Float64Array;
+  readonly finales: Float64Array;
+}
+
+export function simularTrayectorias(h: Historia, c: Cartera, p: ParametrosProyeccion, opciones: OpcionesSimulacion = {}): Trayectorias {
   validar(h, c);
-  const pl = armarPlan(h, c, p, opciones);
+  const plan = armarPlan(h, c, p, opciones);
   const N = p.trayectorias;
   const H = p.horizonteMeses;
-  if (N * pl.ruedasHasta[H]! * Math.max(h.K, 1) > MAX_PASOS) throw new ErrorTrabajo();
+  if (N * plan.ruedasHasta[H]! * Math.max(h.K, 1) > MAX_PASOS) throw new ErrorTrabajo();
   const valores = new Float64Array(N * (H + 1));
   const dividendos = new Float64Array(N * (H + 1));
   const caidas = new Float64Array(N);
   const finales = new Float64Array(N);
   const azar = crearPrng(p.semilla);
   for (let i = 0; i < N; i += 1) {
-    const tr = nuevaTrayectoria(pl);
+    const tr = nuevaTrayectoria(plan);
     valores[i] = valorDe(tr);
     let dia = 0;
     for (let m = 1; m <= H; m += 1) {
-      for (; dia < pl.ruedasHasta[m]!; dia += 1) avanzarDia(pl, tr, azar);
-      if (pl.aporte > 0 && m % pl.cadaMeses === 0) aportar(pl, tr);
+      for (; dia < plan.ruedasHasta[m]!; dia += 1) avanzarDia(plan, tr, azar);
+      if (plan.aporte > 0 && m % plan.cadaMeses === 0) aportar(plan, tr);
       valores[m * N + i] = valorDe(tr);
       dividendos[m * N + i] = tr.dividendos;
     }
     caidas[i] = tr.caidaMaxima;
-    finales[i] = valores[H * N + i]! + (pl.reinvertir ? 0 : tr.dividendos);
+    finales[i] = valores[H * N + i]! + (plan.reinvertir ? 0 : tr.dividendos);
   }
-  return resumir(pl, c, valores, dividendos, caidas, finales, N);
+  return { plan, N, valores, dividendos, caidas, finales };
+}
+
+export function simular(h: Historia, c: Cartera, p: ParametrosProyeccion, opciones: OpcionesSimulacion = {}): Simulacion {
+  const t = simularTrayectorias(h, c, p, opciones);
+  return resumir(t.plan, c, t.valores.slice(), t.dividendos.slice(), t.caidas.slice(), t.finales.slice(), t.N);
 }
 
 function resumir(pl: Plan, c: Cartera, valores: Float64Array, dividendos: Float64Array, caidas: Float64Array, finales: Float64Array, N: number): Simulacion {

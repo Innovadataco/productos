@@ -5,7 +5,7 @@
  * veces al ancla de una regla (REGLA_DEL_PLAN) en vez de a la especie. Todo inventado.
  */
 import { CLAVE_ANCLA_REGLA, CLAVE_NOMBRE_ESPECIE, clavesDe, entradaDeCatalogo, esClaveDeRegla, type ClaveHecho, type EntradaCatalogo } from "@/ia/catalogo";
-import { CALIDADES, CERCANIAS, DIRECCIONES, FRESCURAS, TIPOS_RESUMEN, type EntradaHecho, type EntradaPaquete, type IdHecho, type PaqueteHechos, type TipoResumen } from "@/ia/contrato";
+import { CALIDADES, CERCANIAS, DIRECCIONES, FRESCURAS, TIPOS_DIARIOS, type EntradaHecho, type EntradaPaquete, type IdHecho, type PaqueteHechos, type TipoCiego } from "@/ia/contrato";
 import { construirPaquete, idDeHecho } from "@/ia/paquete";
 import { presentar } from "@/ia/presentar";
 import type { Prng } from "@/proyecciones/prng";
@@ -64,11 +64,14 @@ function valorAlAzar(prng: Prng, catalogo: EntradaCatalogo, hoyMs: number, nombr
       return String(enteroNoRedondo(prng) % 997 - (prng.uniforme() < 0.3 ? 613 : 0));
     case "MESES":
     case "ESPECIES":
+    case "ACCIONES":
       return String(1 + prng.enteroMenorQue(97));
     case "PORCENTAJE":
     case "PESOS":
       return decimalAlAzar(prng, true);
     case "PESOS_POR_DOLAR":
+    case "VECES":
+    case "PUNTOS":
       return decimalAlAzar(prng, false);
   }
 }
@@ -89,8 +92,8 @@ function marcas(prng: Prng, catalogo: EntradaCatalogo): Pick<EntradaHecho, "cali
 }
 
 /** La entrada de un paquete al azar del tipo dado (o de uno al azar). Siempre válida para `construirPaquete`. */
-export function entradaAlAzar(prng: Prng, tipoFijo?: TipoResumen): EntradaPaquete {
-  const tipo = tipoFijo ?? elegir(prng, TIPOS_RESUMEN);
+export function entradaAlAzar(prng: Prng, tipoFijo?: TipoCiego): EntradaPaquete {
+  const tipo = tipoFijo ?? elegir(prng, TIPOS_DIARIOS);
   const hoyMs = INICIO_2027 + (30 + prng.enteroMenorQue(330)) * DIA_MS;
   const hoy = diaIso(hoyMs);
   const claves = clavesDe(tipo) as readonly ClaveHecho[];
@@ -126,9 +129,9 @@ export function entradaAlAzar(prng: Prng, tipoFijo?: TipoResumen): EntradaPaquet
     if (clave === CLAVE_ANCLA_REGLA) anclas.push({ id });
   }
   const avisos = Array.from({ length: prng.enteroMenorQue(4) }, (_, i) => `AVISO_FICTICIO_${i}${1 + prng.enteroMenorQue(9)}`);
-  return { tipo, hoy, versionesCalculo: { calculo: `calculo-ficticio-v${1 + prng.enteroMenorQue(97)}` }, avisos, hechos };
+  return { tipo, hoy, versionesCalculo: { calculo: `calculo-ficticio-v${1 + prng.enteroMenorQue(97)}` }, avisos, hechos } as EntradaPaquete<TipoCiego>;
 }
 
-export function paqueteAlAzar(prng: Prng, tipoFijo?: TipoResumen): PaqueteHechos {
+export function paqueteAlAzar(prng: Prng, tipoFijo?: TipoCiego): PaqueteHechos {
   return construirPaquete(entradaAlAzar(prng, tipoFijo));
 }

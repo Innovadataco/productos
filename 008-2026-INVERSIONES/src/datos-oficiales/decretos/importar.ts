@@ -44,14 +44,14 @@ export type ResultadoDecretos =
     };
 
 /** Lo que resuelve el texto de una especie: el id de la acción, o AMBIGUA si nombra a dos. */
-type Resolucion = string | typeof AMBIGUA;
-const AMBIGUA = Symbol("ESPECIE_AMBIGUA");
+export type Resolucion = string | typeof AMBIGUA;
+export const AMBIGUA = Symbol("ESPECIE_AMBIGUA");
 
 /**
  * Nemotécnico (o símbolo de Trii) → id de la ACCIÓN registrada. No crea nada: un decreto es de una acción. Si el texto
  * es el nemotécnico de una acción y el símbolo de Trii de otra, es AMBIGUA: no se adivina a cuál le toca el decreto.
  */
-async function resolverAcciones(db: PrismaClient, especies: readonly string[]): Promise<ReadonlyMap<string, Resolucion>> {
+export async function resolverAcciones(db: PrismaClient, especies: readonly string[]): Promise<ReadonlyMap<string, Resolucion>> {
   const lista = [...new Set(especies)];
   const filas = await db.instrumento.findMany({
     where: { tipo: "ACCION", OR: [{ nemotecnico: { in: lista } }, { simboloTrii: { in: lista } }] },
@@ -118,11 +118,13 @@ const QUE_REVISAR: Readonly<Record<string, string>> = {
   ESPECIE_NO_REGISTRADA: "esa especie no es una acción registrada: importe primero sus órdenes de Trii (este comando no crea especies)",
   ESPECIE_AMBIGUA: "ese texto es el nemotécnico de una acción y el símbolo de Trii de otra: no se adivina a cuál le toca; avise al CEO de 008",
   DECRETO_REPETIDO: "dos filas con la misma especie, fecha de anuncio, tipo y cuota",
-  MONEDA_NO_ADMITIDA: "solo decretos en pesos (moneda=COP); los de USD quedan fuera (P11)",
+  MONEDA_NO_ADMITIDA: "solo decretos en pesos o en dólares (moneda=COP o moneda=USD); otra moneda queda fuera (P11)",
   FORMA_NO_ADMITIDA: "solo decretos en dinero (forma=DINERO); los de acciones quedan fuera (P11)",
   ANULACION_SIN_DECRETO: "no hay un decreto registrado con esa clave que anular",
   CADENA_ROTA: "las versiones guardadas de ese decreto no son 1..n con la última vigente: avise al CEO de 008 antes de seguir",
+  MONEDA_MEZCLADA: "las cuotas de un mismo decreto (especie, tipo y fecha de anuncio) van todas en la misma moneda: no se mezclan pesos y dólares",
   CONFLICTO_CONCURRENTE: "otra carga de decretos se adelantó",
+  CLAVE_OCUPADA: "la fila cruda de esa versión ya existe con su llave y no es la de ningún decreto que se pueda continuar: otra fila ocupa su lugar; avise al CEO de 008 antes de seguir",
 };
 
 function explicaciones(hallazgos: readonly Hallazgo[]): string[] {

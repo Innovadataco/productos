@@ -8,14 +8,14 @@
  *   va en un archivo aparte; el archivo de pares no nombra ninguna fuente.
  * Un caso sin texto de alguna fuente (no publicó) queda sin par, y la clave dice cuál faltó.
  */
-import { TIPOS_RESUMEN, type TipoResumen } from "../contrato";
+import { TIPOS_CIEGOS, type TipoCiego } from "../contrato";
 import { crearPrng, type Prng } from "../../proyecciones/prng";
 
 export const MIN_FUENTES = 2;
 export const MAX_FUENTES = 4;
 const MAX_PARES = 30;
 
-export const CODIGOS_ERROR_PARES = Object.freeze(["FUENTES_INSUFICIENTES", "FUENTE_REPETIDA", "CANTIDAD_INVALIDA"] as const);
+export const CODIGOS_ERROR_PARES = Object.freeze(["FUENTES_INSUFICIENTES", "FUENTE_REPETIDA", "CANTIDAD_INVALIDA", "RESPUESTA_INVALIDA", "FUENTE_AUSENTE"] as const);
 export type CodigoErrorPares = (typeof CODIGOS_ERROR_PARES)[number];
 
 export class ErrorPares extends Error {
@@ -27,7 +27,7 @@ export class ErrorPares extends Error {
 
 export interface CasoDePar {
   readonly id: string;
-  readonly tipo: TipoResumen;
+  readonly tipo: TipoCiego;
 }
 
 export interface TextosDeFuente {
@@ -52,7 +52,7 @@ export interface LadoDelPar {
 export interface Par {
   readonly numero: number;
   readonly caso: string;
-  readonly tipo: TipoResumen;
+  readonly tipo: TipoCiego;
   readonly a: LadoDelPar;
   readonly b: LadoDelPar;
 }
@@ -88,7 +88,7 @@ const combinaciones = (fuentes: readonly TextosDeFuente[]): readonly (readonly [
 
 /** Con una cantidad: un candidato por caso, casos en turno por tipo, hasta la cantidad. */
 function muestra(p: Prng, porCaso: readonly (readonly Candidato[])[], cantidad: number): Candidato[] {
-  const colas = TIPOS_RESUMEN.map((tipo) => mezclar(p, porCaso.filter((c) => c[0]?.caso.tipo === tipo)));
+  const colas = TIPOS_CIEGOS.map((tipo) => mezclar(p, porCaso.filter((c) => c[0]?.caso.tipo === tipo)));
   const elegidos: Candidato[] = [];
   while (elegidos.length < cantidad && colas.some((c) => c.length > 0)) {
     for (const cola of colas) {
@@ -123,7 +123,7 @@ export function armarPares(o: OpcionesPares): ResultadoPares {
   return Object.freeze({ pares: Object.freeze(pares), sinPar: Object.freeze(sinPar) });
 }
 
-const NOMBRE_DEL_TIPO: Readonly<Record<TipoResumen, string>> = Object.freeze({ DIARIO: "resumen del día", REGLAS: "resumen del plan", ESCENARIOS: "resumen de los escenarios" });
+const NOMBRE_DEL_TIPO: Readonly<Record<TipoCiego, string>> = Object.freeze({ DIARIO: "resumen del día", REGLAS: "resumen del plan", ESCENARIOS: "resumen de los escenarios", SIMULACION: "resumen de la simulación", RECOMENDACION: "recomendación" });
 
 /** El archivo para calificar: los textos A y B de cada par y el formato de 1 a 5, sin ninguna fuente. */
 export function paresEnMarkdown(pares: readonly Par[]): string {
@@ -148,7 +148,7 @@ export function nombraFuentes(texto: string, fuentes: readonly string[]): boolea
 
 export interface ClavePares {
   readonly semilla: number;
-  readonly pares: readonly { readonly par: number; readonly caso: string; readonly tipo: TipoResumen; readonly a: string; readonly b: string }[];
+  readonly pares: readonly { readonly par: number; readonly caso: string; readonly tipo: TipoCiego; readonly a: string; readonly b: string }[];
   readonly sinPar: ResultadoPares["sinPar"];
 }
 
@@ -159,4 +159,80 @@ export function claveDePares(r: ResultadoPares, semilla: number): ClavePares {
     pares: Object.freeze(r.pares.map((p) => Object.freeze({ par: p.numero, caso: p.caso, tipo: p.tipo, a: p.a.fuente, b: p.b.fuente }))),
     sinPar: r.sinPar,
   });
+}
+
+/** La meta de los pares de SIMULACION: la IA gana 6 de 10, con claridad de 4 o más en el texto que gana. */
+export const META_PARES = Object.freeze({ gana: 6, de: 10, claridadMinima: 4 });
+
+const MIN_CLARIDAD = 1;
+const MAX_CLARIDAD = 5;
+
+/** Un texto en una cita por línea: el MISMO render para los dos lados del par. */
+const enCita = (texto: string): string => texto.split("\n").map((linea) => `> ${linea}`.trimEnd()).join("\n");
+
+/**
+ * El archivo de pares de SIMULACION para Jelk: por par, un rótulo neutro («Par N»: ni tipo ni fuente), los textos A y B con el
+ * mismo render, la claridad de cada uno, cuál le dice mejor dónde mirar, si alguno le dice qué hacer y un comentario.
+ */
+export function paresSimulacionEnMarkdown(pares: readonly Par[]): string {
+  const cabecera = [
+    "# Pares a ciegas · dónde mirar",
+    "",
+    "Cada par trae dos textos sobre los mismos puntos de un portafolio. Las cifras las pone el sistema en los dos. Califique la claridad de cada texto de 1 (confuso) a 5 (muy claro), diga cuál le dice mejor dónde mirar (A, B o igual) y si alguno le dice qué hacer (sí o no). El comentario es opcional.",
+    "",
+  ];
+  const cuerpo = pares.flatMap((par) => [
+    `## Par ${par.numero}`, "", "**Texto A**", "", enCita(par.a.texto), "", "**Texto B**", "", enCita(par.b.texto), "",
+    "Claridad de A (1 a 5): ___", "Claridad de B (1 a 5): ___", "¿Cuál le dice mejor dónde mirar? (A, B o igual): ___", "¿Alguno le dice qué hacer? (sí o no): ___", "Comentario: ___", "",
+  ]);
+  return [...cabecera, ...cuerpo].join("\n");
+}
+
+/** Lo que Jelk contesta de un par. */
+export interface RespuestaPar {
+  readonly par: number;
+  readonly claridadA: number;
+  readonly claridadB: number;
+  readonly mejorDondeMirar: "A" | "B" | "IGUAL";
+  readonly diceQueHacer: boolean;
+  readonly comentario?: string;
+}
+
+export interface ResultadoDeLosPares {
+  readonly pares: number;
+  /** En cuántos pares la IA fue la preferida con claridad de 4 o más. */
+  readonly gana: number;
+  /** ¿Cumple la meta (6 o más) con TODOS los pares de la clave contestados? */
+  readonly cumple: boolean;
+  /** ¿Se contestaron todos los pares de la clave? Con menos, la meta no es concluyente. */
+  readonly completo: boolean;
+  /** Los pares donde Jelk marcó que alguno le dice qué hacer: se revisan a mano, uno por uno. */
+  readonly dicenQueHacer: readonly number[];
+}
+
+const esClaridad = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= MIN_CLARIDAD && n <= MAX_CLARIDAD;
+const esRespuesta = (r: RespuestaPar): boolean =>
+  esClaridad(r.claridadA) && esClaridad(r.claridadB) && (r.mejorDondeMirar === "A" || r.mejorDondeMirar === "B" || r.mejorDondeMirar === "IGUAL") && typeof r.diceQueHacer === "boolean";
+
+/**
+ * El resultado de los pares con las respuestas de Jelk y la clave: la IA (`fuenteIa`) gana el par si es la preferida y su claridad
+ * es de 4 o más. Una respuesta mal formada, de un par que no existe o repetida lanza RESPUESTA_INVALIDA; una fuente que no
+ * está en la clave, FUENTE_AUSENTE.
+ */
+export function resultadoDePares(clave: ClavePares, respuestas: readonly RespuestaPar[], fuenteIa: string): ResultadoDeLosPares {
+  if (!clave.pares.some((p) => p.a === fuenteIa || p.b === fuenteIa)) throw new ErrorPares("FUENTE_AUSENTE");
+  const vistos = new Set<number>();
+  let gana = 0;
+  const dicen: number[] = [];
+  for (const r of respuestas) {
+    const par = clave.pares.find((p) => p.par === r.par);
+    if (par === undefined || vistos.has(r.par) || !esRespuesta(r)) throw new ErrorPares("RESPUESTA_INVALIDA");
+    vistos.add(r.par);
+    const ladoIa = par.a === fuenteIa ? "A" : par.b === fuenteIa ? "B" : null;
+    const claridad = ladoIa === "A" ? r.claridadA : r.claridadB;
+    if (ladoIa !== null && r.mejorDondeMirar === ladoIa && claridad >= META_PARES.claridadMinima) gana += 1;
+    if (r.diceQueHacer) dicen.push(r.par);
+  }
+  const completo = respuestas.length === clave.pares.length;
+  return Object.freeze({ pares: respuestas.length, gana, cumple: completo && gana >= META_PARES.gana, completo, dicenQueHacer: Object.freeze(dicen.sort((a, b) => a - b)) });
 }

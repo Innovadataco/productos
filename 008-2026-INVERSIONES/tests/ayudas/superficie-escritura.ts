@@ -93,6 +93,30 @@ export function handlersSinGuardian(fuente: string): string[] {
 export const importaGuardianApi = (fuente: string): boolean =>
   /^\s*import\s*\{[^}]*\bexigirDuenoApi\b[^}]*\}\s*from\s*["']@\/auth\/sesion["']/m.test(sinComentarios(fuente));
 
+/**
+ * D-038 · «escribe solo para el dueño»: una ruta que deja pasar a la familia (exigirSesionApi) pero escribe SOLO en la rama del dueño.
+ * Su guardián tiene esta forma exacta, sin comentarios de por medio y con la sesión validada antes:
+ *   `const s = await exigirSesionApi(x); if (!s.ok) return s.respuesta; if (!esDueno(s.usuario)) return …`
+ * y la llamada que escribe (`llamada(`) está en el handler, DESPUÉS de ese guardián, y en ningún otro sitio del archivo.
+ */
+const GUARDIAN_DE_ROL = /const\s+(\w+)\s*=\s*await\s+exigirSesionApi\(\s*\w+\s*\)\s*;?\s*if\s*\(\s*!\s*\1\.ok\s*\)\s*return\s+\1\.respuesta\s*;?\s*if\s*\(\s*!\s*esDueno\(\s*\1\.usuario\s*\)\s*\)\s*return\b/;
+
+/** true si el archivo importa esDueno de "@/auth/roles" (una función local con ese nombre no cuenta). */
+export const importaEsDueno = (fuente: string): boolean => /^\s*import\s*\{[^}]*\besDueno\b[^}]*\}\s*from\s*["']@\/auth\/roles["']/m.test(sinComentarios(fuente));
+
+const aparicionesDe = (texto: string, llamada: string): number => texto.split(`${llamada}(`).length - 1;
+
+/** true si `llamada(` solo se invoca dentro del handler `metodo`, y después del guardián de sesión y de rol con su forma exacta. */
+export function llamadaSoloTrasEsDueno(fuente: string, metodo: string, llamada: string): boolean {
+  const limpia = sinComentarios(fuente);
+  const cuerpo = handlers(fuente).find((h) => h.metodo === metodo)?.cuerpo ?? "";
+  const guardian = GUARDIAN_DE_ROL.exec(cuerpo);
+  if (guardian === null) return false;
+  const total = aparicionesDe(limpia, llamada);
+  const trasGuardian = aparicionesDe(cuerpo.slice(guardian.index + guardian[0].length), llamada);
+  return total > 0 && total === trasGuardian;
+}
+
 /** Formas de exportar desde un route.ts que el candado no admite (cada una esquivaría `metodosDeclarados`). */
 export function exportacionesIrregulares(fuente: string): string[] {
   const reglas: readonly (readonly [string, RegExp])[] = [

@@ -17,6 +17,7 @@
  * Grupos: cada especie con su cierre, sus reglas y su dividendo; cada regla de portafolio, sola. Prioridad: tocada o en
  * el nivel 1, cerca 2, sin cierre al día 3, a distancia lejos o con dividendo 4, el resto 5. En empate, de la A a la Z.
  */
+import { rangoDe, TRAMOS } from "../../analisis/puntos/rangos";
 import type { ClaveReglas } from "../catalogo";
 import type { DiaIso, PaqueteHechos } from "../contrato";
 import { frescuraDelCierre } from "../../plan/cierre-frescura";
@@ -54,6 +55,15 @@ function cierreAlDia(c: Contexto, cierre: CierreParaReglas | undefined): CierreP
   return frescuraDelCierre(cierre.fecha, c.e.referencia, c.e.calendario).estado === "AL_DIA" ? cierre : null;
 }
 
+/** Obligatorio ⇔ importancia ALTA según `TRAMOS` (la misma que usa el análisis de la simulación): lo demás no se exige. */
+const ES_ALTA = Object.freeze({
+  TOCADA: TRAMOS.REGLA_TOCADA.some((t) => t.importancia === "ALTA"),
+  EN_EL_NIVEL: TRAMOS.REGLA_EN_EL_NIVEL.some((t) => t.importancia === "ALTA"),
+});
+
+/** ¿La distancia al nivel (por ciento, como la de `rangoDe`) cae en un tramo de importancia ALTA (MUY_CERCA)? */
+const distanciaEsAlta = (distanciaPct: string): boolean => rangoDe("REGLA_DISTANCIA", Number(distanciaPct))?.importancia === "ALTA";
+
 const SIN_ESTADO: Armado = { prioridad: PRIORIDAD.RESTO, hechos: [], avisos: [] };
 
 /** El hecho del estado del nivel y su prioridad; sin hecho si no hay nada que decir (sin nivel, o sin ningún cierre). */
@@ -61,18 +71,18 @@ function hechoDelEstado(c: Contexto, estado: EstadoNivel, cierre: CierreParaRegl
   if (estado.estado === "SIN_NIVEL" || cierre === undefined) return SIN_ESTADO;
   const dia = diaDe(cierre.fecha);
   if (estado.estado === "SIN_CIERRE_AL_DIA") {
-    const hecho = borrador("REGLA_SIN_CIERRE_AL_DIA", dia, FUENTES.NIVELES, marcasAtrasadas(dia, c.hoy, "CALCULO"), { sujeto: ancla, obligatorio: true });
+    const hecho = borrador("REGLA_SIN_CIERRE_AL_DIA", dia, FUENTES.NIVELES, marcasAtrasadas(dia, c.hoy, "CALCULO"), { sujeto: ancla });
     return { prioridad: PRIORIDAD.SIN_CIERRE, hechos: [hecho], avisos: [] };
   }
   const { marcas, avisos } = marcasDeMercado(dia, c.hoy, c.e.calendario, "CALCULO");
   if (estado.estado === "TOCADA") {
-    const hecho = borrador("REGLA_TOCADA", dia, FUENTES.NIVELES, marcas, { sujeto: ancla, direccion: estado.lado === "SOBRE" ? "SUBE" : "BAJA", obligatorio: true });
+    const hecho = borrador("REGLA_TOCADA", dia, FUENTES.NIVELES, marcas, { sujeto: ancla, direccion: estado.lado === "SOBRE" ? "SUBE" : "BAJA", obligatorio: ES_ALTA.TOCADA });
     return { prioridad: PRIORIDAD.TOCADA, hechos: [hecho], avisos };
   }
-  if (estado.estado === "EN_EL_NIVEL") return { prioridad: PRIORIDAD.TOCADA, hechos: [borrador("REGLA_EN_EL_NIVEL", dia, FUENTES.NIVELES, marcas, { sujeto: ancla, obligatorio: true })], avisos };
+  if (estado.estado === "EN_EL_NIVEL") return { prioridad: PRIORIDAD.TOCADA, hechos: [borrador("REGLA_EN_EL_NIVEL", dia, FUENTES.NIVELES, marcas, { sujeto: ancla, obligatorio: ES_ALTA.EN_EL_NIVEL })], avisos };
   const distancia = deDecimal(estado.distanciaPct);
   const cercania = cercaniaDeRegla(distancia);
-  const hecho = borrador("REGLA_DISTANCIA", distancia, FUENTES.NIVELES, marcas, { sujeto: ancla, direccion: direccionDelSigno(distancia), cercania, obligatorio: cercania === "CERCA" });
+  const hecho = borrador("REGLA_DISTANCIA", distancia, FUENTES.NIVELES, marcas, { sujeto: ancla, direccion: direccionDelSigno(distancia), cercania, obligatorio: distanciaEsAlta(distancia) });
   return { prioridad: cercania === "CERCA" ? PRIORIDAD.CERCA : PRIORIDAD.LEJOS, hechos: [hecho], avisos };
 }
 

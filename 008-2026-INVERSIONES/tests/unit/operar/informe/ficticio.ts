@@ -1,7 +1,7 @@
 // Ayudas de las pruebas del informe para operar (frente operar-informe): entradas inventadas, especies FICTICIA-*,
 // fechas de 2027 (el calendario de la BVC las cubre). No es una prueba.
 import type { Prisma } from "@prisma/client";
-import type { Proximo } from "@/datos-oficiales/decretos/proximos";
+import type { Proximo, ProximoEnUsd } from "@/datos-oficiales/decretos/proximos";
 import type { CierreLeido, ReglaLeida } from "@/plan/lectura";
 import type { CalendarioBvc } from "@/precios/negociacion";
 import type { EntradasInforme, PlanVigente } from "@/operar/informe/tipos";
@@ -44,6 +44,7 @@ interface OpcionesEntradas {
   readonly plan?: PlanVigente | null;
   readonly cierres?: ReadonlyMap<string, CierreLeido>;
   readonly proximos?: readonly Proximo[];
+  readonly proximosUsd?: readonly ProximoEnUsd[];
 }
 
 /** Por defecto: dos especies vivas con cierre en la referencia, sin plan ni próximos. */
@@ -59,6 +60,7 @@ export function entradas(o: OpcionesEntradas = {}): EntradasInforme {
     plan: o.plan === undefined ? null : o.plan,
     cierresDeReglas: o.cierres ?? new Map(),
     proximos: o.proximos ?? [],
+    proximosUsd: o.proximosUsd ?? [],
   };
 }
 

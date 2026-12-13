@@ -22,13 +22,13 @@ test.describe("plan y diario de decisiones", () => {
     const p = new PaginaPlan(page);
     await expect(p.titulo).toHaveText("Plan vigente: versión 1");
     await expect(page.getByText("Cierres al 22-nov-2024", { exact: true })).toBeVisible();
-    await expect(page.getByRole("status")).toHaveText("Los precios no se han actualizado desde el 22-nov-2024.");
+    await expect(page.getByRole("main").getByRole("status")).toHaveText("Los precios no se han actualizado desde el 22-nov-2024.");
     await expect(page.getByRole("link", { name: `La versión 2 entra a regir el ${enDias(30)}.`, exact: true })).toHaveAttribute("href", "/plan?version=2");
 
     const ficta = await p.celdas(p.fila(p.reglas, "FICTA"));
     expect(ficta.slice(0, 5)).toEqual(["Cierre por encima de", "$ 1.200", "vender", "50", "sin plazo"]);
     expect(ficta[5]).toContain("$ 1.100 · 22-nov-2024");
-    expect(ficta[6]).toBe("a +9,1 % del nivel");
+    expect(ficta[6]).toBe("por debajo del nivel de $ 1.200: al cierre le falta subir 9,09 % para tocarlo (la regla se cumple si cierra por encima)");
     const fictb = await p.celdas(p.fila(p.reglas, "FICTB"));
     expect([fictb[4], fictb[6]]).toEqual(["venció el 31-dic-2024", "tocada · cierre bajo el nivel"]);
     const fictc = await p.celdas(p.fila(p.reglas, "FICTC"));

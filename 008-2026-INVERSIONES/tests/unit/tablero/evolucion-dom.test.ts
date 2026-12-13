@@ -49,7 +49,7 @@ describe("Cómo ha ido", () => {
     await pintar(evo);
     const leyenda = texto(seccion().querySelector("figure .g-leyenda"));
     expect(leyenda).toContain(`Valor`);
-    expect(leyenda).toContain(`Costo de lo que tiene`);
+    expect(leyenda).toContain(`Costo de lo que tiene (sin comisiones)`);
     expect(ultimo.costo).toBe("40571.1");
     expect(leyenda).toContain("$ 40.571");
   });

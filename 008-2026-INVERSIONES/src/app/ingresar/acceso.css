@@ -7,7 +7,7 @@
 }
 :root[data-theme="light"] { --tinta-boton: #ffffff; }
 :root[data-theme="dark"] { --tinta-boton: #141821; }
-.acceso { min-height: 100dvh; display: grid; place-items: center; padding-block: 32px; }
+.acceso { min-height: calc(100dvh - var(--alto-reloj, 0px)); display: grid; place-items: center; padding-block: 32px; }
 .acceso-caja { width: min(100%, 380px); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
 .acceso-caja h1 { font-family: var(--display); font-weight: 400; font-size: 40px; line-height: 1; margin: 18px 0 6px; }
 .acceso-caja .nota { margin-bottom: 18px; }

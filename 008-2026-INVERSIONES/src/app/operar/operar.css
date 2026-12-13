@@ -2,8 +2,15 @@
    --gold, --loss): claro y oscuro salen de ahí, sin colores fijos. Todo va dentro de .operar (o de la página que lo
    contiene): no toca otras pantallas. Candado: tests/unit/operar/informe/estilos.test.ts. */
 /* El encabezado es fijo y a 375 px ocupa varias líneas (183,5 px con «Análisis» en el menú): el foco del teclado no
-   queda debajo (WCAG 2.4.11). */
-html:has(main.operar) { scroll-padding-top: 240px; }
+   queda debajo (WCAG 2.4.11). 240 px más 64 px de la barra del reloj (altura máxima): 304 px. */
+html:has(main.operar) { scroll-padding-top: 304px; }
+/* K: con menos de 768 px y con alto <= 480 px estos 304 px (y los 336 px de abajo) los pisa tablero.css (solo el reloj queda pegado en el móvil, o nada): quedan para el escritorio. */
+/* A11Y-4 (2.4.11): UN solo desplazamiento. plan.css da `scroll-margin-top: 224px` a todo [id] de .plan y este `scroll-padding-top` suma otros 304 px: un ancla caía a 528 px del borde,
+   240 px más abajo de las barras. Aquí manda el padding (la hoja lleva su propio ajuste en hoja.css). Con menos de 340 px de ancho el encabezado crece (326 px con el reloj): el padding sube. */
+.operar [id][id] { scroll-margin-top: 0; }
+@media (max-width: 340px) { html:has(main.operar) { scroll-padding-top: 336px; } }
+/* A11Y-2: con poca altura las barras no quedan pegadas (tablero.css, reloj-bolsa.css): nada que descontar. */
+@media (max-height: 480px) { html:has(main.operar) { scroll-padding-top: 0; } }
 .operar .op-aviso {
   max-width: 860px; margin: 18px 0 0; padding: 12px 16px; border-radius: 14px; background: var(--panel);
   border: 1px solid var(--line); border-left: 3px solid var(--gold); font-size: 14px;

@@ -10,11 +10,11 @@ import type { AccionPlan } from "@prisma/client";
 import { useState, type FormEvent } from "react";
 import { AvisoObligatorios, BotonEnviar, Campo, ResumenErrores, describir, useEnvio } from "../campos";
 import { idValido, irA } from "../enviar";
-import { ACCIONES, ETIQUETAS_CAMPO, TEXTOS_DECISION, fecha, textoAccionDecisionCorta } from "../textos";
+import { ACCIONES_DE_DECISION, ETIQUETAS_CAMPO, TEXTOS_DECISION, fecha, textoAccionDecisionCorta } from "../textos";
 import type { DatosEdicionDecision, DecisionEditable, ReglaCitable, VersionConReglas } from "../tipos";
 
 type Listo = Extract<DatosEdicionDecision, { estado: "LISTO" }>;
-const LADO: Readonly<Record<AccionPlan, "COMPRA" | "VENTA" | null>> = { COMPRAR: "COMPRA", VENDER: "VENTA", NO_ACTUAR: null };
+const LADO: Readonly<Record<AccionPlan, "COMPRA" | "VENTA" | null>> = { COMPRAR: "COMPRA", VENDER: "VENTA", NO_ACTUAR: null, NO_COMPRAR: null, NO_VENDER: null, NO_TOCAR: null };
 
 /** La versión vigente en la fecha: la de mayor número con `desde` ≤ fecha (la regla de src/plan/versiones.ts). */
 const vigenteEn = (versiones: readonly VersionConReglas[], dia: string): VersionConReglas | undefined =>
@@ -90,7 +90,7 @@ export function FormularioDecision({ datos }: { readonly datos: Listo }) {
         </Campo>
         <Campo id="decision-accion" etiqueta="Qué decidió" error={err("accion")}>
           <select id="decision-accion" value={d.accion} onChange={(e) => cambiar({ accion: e.target.value as AccionPlan })} {...describir("decision-accion", false, err("accion"))}>
-            {ACCIONES.map((a) => <option key={a} value={a}>{textoAccionDecisionCorta(a)}</option>)}
+            {ACCIONES_DE_DECISION.map((a) => <option key={a} value={a}>{textoAccionDecisionCorta(a)}</option>)}
           </select>
         </Campo>
         <Campo id="decision-cantidad" etiqueta={ETIQUETAS_CAMPO.cantidad!} ayuda={TEXTOS_DECISION.AYUDA_CANTIDAD} error={err("cantidad")}>

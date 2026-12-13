@@ -19,6 +19,7 @@ import { enlazarOrden } from "@/plan/enlaces";
 import { ErrorPlan } from "@/plan/errores";
 import { sumarDias } from "@/plan/fechas";
 import { crearVersionPlan } from "@/plan/versiones";
+import { MARGEN_RELOJ_BASE_MS } from "./apoyo/reloj-base";
 
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-6);
@@ -51,7 +52,7 @@ async function nuevaOrden(lado: LadoOrden, fecha: Date) {
   });
   return db.orden.create({
     data: {
-      filaFuenteId: fila.id, ejecutadaEn: new Date(fecha.getTime() + 15 * 3_600_000), fechaOperacion: fecha, fechaLiquidacion: sumarDias(fecha, 2),
+      filaFuenteId: fila.id, puestaEn: new Date(fecha.getTime() + 15 * 3_600_000), fechaOperacion: fecha, fechaLiquidacion: sumarDias(fecha, 2),
       instrumentoId: instA, lado, estado: "APROBADO", cantidadCompletada: 37n, precioUnitario: new Prisma.Decimal("12.37"),
       totalInvertido: new Prisma.Decimal("457.69"), comision: new Prisma.Decimal("4.61"), totalEstimado: new Prisma.Decimal("453.08"),
     },
@@ -221,7 +222,7 @@ describe("con los privilegios de inv_app (solo INSERT en el plan): las funciones
     const ultima = (await db.planVersion.findFirst({ orderBy: { version: "desc" }, select: { version: true } }))!.version;
     const antes = (await db.$queryRaw<{ t: Date }[]>`SELECT clock_timestamp() AS t`)[0]!.t;
     const v = await crearVersionPlan(restringida, { vigenteDesde: mas(30), motivo: "Con la hora de la base (ficticia)", autorId: duenoId, reglas: [regla("VENDER", "Vender (ficticia)")] }, { hoy: HOY, ultimaEsperada: ultima });
-    const fila = (await db.$queryRaw<{ ok: boolean }[]>`SELECT "creadaEn" >= ${antes}::timestamptz AND "creadaEn" <= clock_timestamp() AS ok FROM plan_version WHERE id = ${v.id}`)[0];
+    const fila = (await db.$queryRaw<{ ok: boolean }[]>`SELECT "creadaEn" >= ${antes}::timestamptz - make_interval(secs => ${MARGEN_RELOJ_BASE_MS / 1000}) AND "creadaEn" <= clock_timestamp() + make_interval(secs => ${MARGEN_RELOJ_BASE_MS / 1000}) AS ok FROM plan_version WHERE id = ${v.id}`)[0];
     expect(fila?.ok).toBe(true);
   });
 

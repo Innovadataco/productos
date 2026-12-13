@@ -21,7 +21,8 @@ export const USO_IMPORTAR_DECRETOS = [
   "  Registra los decretos de dividendos del CSV del dueño (contrato en src/datos-oficiales/decretos/csv.ts), una fila por",
   "  cuota y con su referencia oficial (SFC o BVC). Sin --aplicar es ensayo: valida y cuenta, no escribe nada.",
   "  Una fila distinta de lo registrado es la versión siguiente, que retira a la anterior; anular es la misma fila con",
-  "  anulada=SI y una nota (borrar la fila del archivo no anula). Solo en pesos y en dinero: moneda=COP, forma=DINERO.",
+  "  anulada=SI y una nota (borrar la fila del archivo no anula). Siempre en dinero (forma=DINERO), en pesos o en",
+  "  dólares (moneda=COP o moneda=USD): el dólar se guarda y se muestra sin convertir (en USD, no se convierte).",
   ...AVISO_NOTA,
   "  Salida: 0 bien · 1 error de la base o del cifrado · 2 uso o archivo ilegible · 3 rechazado (no escribió nada).",
 ].join("\n");

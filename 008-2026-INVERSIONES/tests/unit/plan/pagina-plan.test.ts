@@ -67,7 +67,7 @@ describe("src/app/plan/page.tsx · sesión y base", () => {
   it("con la base caída muestra «No se pudo leer la base» y registra solo el código", async () => {
     leerVersiones.mockRejectedValueOnce(new Prisma.PrismaClientInitializationError("Can't reach postgresql://usuario:clave@host-privado:5438", "5.22.0", "P1001"));
     const raiz = await pantalla();
-    expect(texto(raiz.querySelector("h1"))).toBe("No se pudo leer la base de 008");
+    expect(texto(raiz.querySelector("h1"))).toBe("No se pudo leer la base de Inversiones");
     expect(registro).toHaveBeenCalledWith("[plan] no se pudo leer la base (código: P1001)");
   });
 
@@ -98,19 +98,42 @@ describe("la versión vigente, con cierres y distancia al nivel", () => {
     expect(a.slice(0, 6)).toEqual(["FICTA", "Cierre por encima de", "$ 1.200", "vender", "50", "sin plazo"]);
     expect(a[6]).toContain("$ 1.100 · 22-nov-2024");
     expect(a[6]).toContain("sin verificar");
-    expect(a.slice(7, 9)).toEqual(["a +9,1 % del nivel", "2"]);
+    expect(a.slice(7, 9)).toEqual(["por debajo del nivel de $ 1.200: al cierre le falta subir 9,09 % para tocarlo (la regla se cumple si cierra por encima)", "2"]);
     expect(celdas(fila(raiz, "FICTB")).slice(5, 8)).toEqual([
-      "venció el 31-oct-2024", "$ 1.913 · 22-nov-2024verificado A&Vtraído el 14-ene-2027 a las 07:07 (hora de Colombia) · BVC por Yahoo", "tocada · cierre bajo el nivel",
+      "venció el 31-oct-2024", expect.stringMatching(/^\$ 1\.913 · 22-nov-2024verificado A&VYahoo \(BVC\) · traído 14-ene-2027 07:07/), "tocada · cierre bajo el nivel",
     ]);
   });
 
   it("cada «Último cierre» dice cuándo lo trajo 008 (hora de Colombia) y de qué fuente; sin cierre, nada (frente fecha-hora-datos)", async () => {
     const raiz = await pantalla();
-    const nota = (especie: string) => [...(fila(raiz, especie)?.querySelectorAll("td")[5]?.querySelectorAll(".fecha-dato") ?? [])].map(texto);
-    expect(nota("FICTA")).toEqual(["traído el 13-ene-2027 a las 18:41 (hora de Colombia) · BVC por Yahoo"]);
-    expect(nota("FICTC")).toEqual(["traído el 13-ene-2027 a las 18:41 (hora de Colombia) · bvc-ficticia"]);
+    const nota = (especie: string) => [...(fila(raiz, especie)?.querySelectorAll("td")[5]?.querySelectorAll(".fecha-dato-linea") ?? [])].map(texto);
+    expect(nota("FICTA")).toEqual(["Yahoo (BVC) · traído 13-ene-2027 18:41"]);
+    expect(nota("FICTC")).toEqual(["bvc-ficticia · traído 13-ene-2027 18:41"]);
     expect(nota("FICTP")).toEqual([]);
     for (const tr of [...raiz.querySelectorAll("tbody tr")].filter((t) => texto(t.querySelector("th")) === "Portafolio")) expect(tr.querySelector(".fecha-dato")).toBeNull();
+  });
+
+  it("un cierre de más de un día hábil de antigüedad lo avisa (FICTC: 13 días hábiles; 4 y 11-nov fueron festivos); los al día, no (frente fuente-retraso)", async () => {
+    const raiz = await pantalla();
+    const aviso = (especie: string) => [...(fila(raiz, especie)?.querySelectorAll(".fecha-dato-aviso") ?? [])].map(texto);
+    expect(aviso("FICTC")).toEqual(["dato de hace 13 días hábiles"]);
+    expect(aviso("FICTA")).toEqual([]);
+    expect(aviso("FICTB")).toEqual([]);
+  });
+
+  it("si el calendario no cubre el año del cierre, el aviso es aproximado y lo dice (frente fuente-retraso)", async () => {
+    calendarioBvc.mockResolvedValue({ noHabiles: new Set<string>(), aniosCubiertos: new Set([2020]) });
+    const raiz = await pantalla();
+    const aviso = [...(fila(raiz, "FICTC")?.querySelectorAll(".fecha-dato-aviso") ?? [])].map(texto);
+    expect(aviso).toHaveLength(1);
+    expect(aviso[0]).toMatch(/^dato de hace unos \d+ días hábiles \(sin festivos de \d{4}[^)]* en el calendario\)$/);
+  });
+
+  it("sin detalle oculto: la fuente y la hora salen una vez, en la línea, y sin tooltip", async () => {
+    const raiz = await pantalla();
+    expect(raiz.querySelector(".fecha-dato-detalle")).toBeNull();
+    expect(texto(fila(raiz, "FICTA"))).not.toMatch(/Retraso conocido|Fuente:/);
+    expect(raiz.querySelector(".fecha-dato[title], .fecha-dato-linea[title]")).toBeNull();
   });
 
   it("una versión que no rige hoy no lleva cierres ni su procedencia", async () => {
@@ -136,6 +159,13 @@ describe("la versión vigente, con cierres y distancia al nivel", () => {
       ["Monto por orden menor a", "$ 1.234.000", "—", "—"],
       ["Regla escrita", "—", "—", "—"],
     ]);
+  });
+
+  it("con un cierre en 0 no muestra «Infinity» ni «tocada»: no hay cierre al día para medir el nivel", async () => {
+    ultimosCierres.mockResolvedValue(new Map([...CIERRES, ["a", { ...CIERRES.get("a")!, precio: new Prisma.Decimal("0") }], ["c", { ...CIERRES.get("c")!, fecha: CIERRES.get("a")!.fecha, precio: new Prisma.Decimal("0") }]]));
+    const raiz = await pantalla();
+    expect(texto(raiz)).not.toMatch(/Infinity|NaN/);
+    for (const e of ["FICTA", "FICTC"]) expect(celdas(fila(raiz, e))[7]).not.toMatch(/tocada|%/);
   });
 
   it("las decisiones de una regla llevan al diario filtrado; cada fila tiene su ancla", async () => {
@@ -202,7 +232,7 @@ describe("sin recomendaciones ni comandos", () => {
   it("el encabezado lleva a las otras pantallas y marca la actual", async () => {
     const raiz = await pantalla();
     const nav = [...raiz.querySelectorAll('header nav a')].map((a) => [texto(a), a.getAttribute("href"), a.getAttribute("aria-current")]);
-    expect(nav).toEqual([["Portafolio", "/", null], ["Plan", "/plan", "page"], ["Operar", "/operar", null], ["Decisiones", "/decisiones", null], ["Conciliación", "/conciliacion", null], ["Proyecciones", "/proyecciones", null], ["Datos oficiales", "/datos-oficiales", null], ["Análisis", "/analisis", null], ["Configuración", "/edicion", null]]);
+    expect(nav).toEqual([["Portafolio", "/", null], ["Plan", "/plan", "page"], ["Operar", "/operar", null], ["Decisiones", "/decisiones", null], ["Proyecciones", "/proyecciones", null], ["Datos oficiales", "/datos-oficiales", null], ["Alertas", "/alertas", null], ["Dividendos", "/dividendos", null], ["Mi plan", "/mi-plan", null], ["Configuración", "/edicion", null]]);
   });
 });
 

@@ -8,6 +8,8 @@ import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { construirLotes } from "@/lotes/construir";
 import { ErrorLote, registrarLoteEscision } from "@/lotes/escision";
 import { posiciones } from "@/lotes/posiciones";
+import { leerLotesAbiertos } from "@/operar/pantalla/lotes-abiertos";
+import { costoDeLotesDeVenta } from "@/operar/pantalla/simular-servidor";
 
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-5);
@@ -34,7 +36,7 @@ afterAll(async () => {
 describe("lotes desde las órdenes", () => {
   it("un lote por compra aprobada (las canceladas no), y es idempotente", async () => {
     const n = nemo("L");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("9 ene 2024", n, "Compra", "Cancelado", 50, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("9 ene 2024", n, "Compra", "Cancelado", 50, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12));
     const primera = await construirLotes(db);
     expect(primera.lotesCreados).toBeGreaterThanOrEqual(2);
     const segunda = await construirLotes(db);
@@ -48,7 +50,7 @@ describe("lotes desde las órdenes", () => {
 
   it("las ventas se asignan FIFO y la posición queda con el costo de lo que sobra", async () => {
     const n = nemo("V");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12) + fila("4 mar 2024", n, "Venta", "Aprobado", 120, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12) + fila("4 mar 2024", n, "Venta", "Aprobado", 120, 15));
     await construirLotes(db);
     const asignaciones = await db.asignacionVenta.findMany({ where: { lote: { instrumento: { nemotecnico: n } } }, include: { lote: true }, orderBy: { lote: { fechaCompra: "asc" } } });
     expect(asignaciones.map((a) => [a.cantidad, a.costoBase.toString()])).toEqual([[100n, "1000"], [20n, "240"]]);
@@ -56,19 +58,30 @@ describe("lotes desde las órdenes", () => {
     expect((await posicionDe(n))!.costoVivo.toString()).toBe("360");
   });
 
+  it("el costo de lo que vendería una orden hoy (FIFO sobre los lotes abiertos) incluye la comisión de compra", async () => {
+    const n = nemo("K");
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 20, 15));
+    await construirLotes(db);
+    const id = (await db.instrumento.findFirstOrThrow({ where: { nemotecnico: n } })).id;
+    const abiertos = await leerLotesAbiertos(db, id);
+    // lote de 100 a 10 (1.000) + comisión 7 = 1.007; ya se vendieron 20 (201,4): quedan 80 con 805,6
+    expect(abiertos.map((l) => [l.cantidad, l.costo.toString()])).toEqual([[80n, "805.6"]]);
+    expect(costoDeLotesDeVenta(abiertos, 40n, new Date("2024-06-03T00:00:00Z"))!.toString()).toBe("402.8");
+  });
+
   it("una compra con fecha anterior importada después recalcula la asignación FIFO", async () => {
     const n = nemo("R");
     await ordenes(fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12) + fila("4 mar 2024", n, "Venta", "Aprobado", 40, 15));
     await construirLotes(db);
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10));
     await construirLotes(db);
     const a = await db.asignacionVenta.findMany({ where: { lote: { instrumento: { nemotecnico: n } } }, include: { lote: true } });
-    expect(a.map((x) => [x.lote.fechaCompra.toISOString().slice(0, 10), x.cantidad])).toEqual([["2024-01-08", 40n]]);
+    expect(a.map((x) => [x.lote.fechaCompra.toISOString().slice(0, 10), x.cantidad])).toEqual([["2024-01-02", 40n]]);
   });
 
   it("ventas que no caben en los lotes no producen posiciones negativas: se informan", async () => {
     const n = nemo("S");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 10, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 25, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 10, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 25, 15));
     const r = await construirLotes(db);
     const id = (await db.instrumento.findFirstOrThrow({ where: { nemotecnico: n } })).id;
     expect(r.especiesSinLotes).toContain(id);
@@ -82,7 +95,7 @@ describe("lotes desde las órdenes", () => {
 describe("lote de escisión", () => {
   it("se registra con el costo del portal, enlazado al evento y al lote madre, y suma a la posición", async () => {
     const [a, b] = [nemo("EA"), nemo("EB")];
-    await ordenes(fila("8 ene 2024", a, "Compra", "Aprobado", 200, 10));
+    await ordenes(fila("2 ene 2024", a, "Compra", "Aprobado", 200, 10));
     await construirLotes(db);
     const v = validarEscision({ origen: a, destino: b, fecha: "2024-02-12" });
     if (!v.ok) throw new Error("validación");
@@ -98,7 +111,7 @@ describe("lote de escisión", () => {
 
   it("el lote madre es el más antiguo VIVO al corte del evento (no uno ya vendido)", async () => {
     const [a, b] = [nemo("MA"), nemo("MB")];
-    await ordenes(fila("8 ene 2024", a, "Compra", "Aprobado", 10, 10) + fila("5 feb 2024", a, "Compra", "Aprobado", 20, 11) + fila("6 feb 2024", a, "Venta", "Aprobado", 10, 12));
+    await ordenes(fila("2 ene 2024", a, "Compra", "Aprobado", 10, 10) + fila("5 feb 2024", a, "Compra", "Aprobado", 20, 11) + fila("6 feb 2024", a, "Venta", "Aprobado", 10, 12));
     await construirLotes(db);
     const v = validarEscision({ origen: a, destino: b, fecha: "2024-03-04" });
     if (!v.ok) throw new Error("validación");
@@ -139,9 +152,9 @@ const fijarComoAntes = (filas: readonly Fija[]) =>
 describe("asignaciones bloqueadas", () => {
   it("D3: una bloqueada ya guardada mayor que su venta rechaza la especie, no la toca y no sale en posiciones", async () => {
     const n = nemo("BV");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) + fila("5 mar 2024", n, "Venta", "Aprobado", 10, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) + fila("5 mar 2024", n, "Venta", "Aprobado", 10, 15));
     await construirLotes(db);
-    const [v, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-08")];
+    const [v, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-02")];
     await db.asignacionVenta.deleteMany({ where: { ordenVentaId: v.id } });
     await fijarComoAntes([{ ordenVentaId: v.id, loteId: l.id, cantidad: 80n, costoBase: "800" }]);
     const antes = await db.asignacionVenta.findMany({ where: { loteId: l.id }, orderBy: { id: "asc" } });
@@ -157,9 +170,9 @@ describe("asignaciones bloqueadas", () => {
 
   it("D2: una bloqueada ya guardada mayor que su lote deja la especie fuera de posiciones (nunca negativa)", async () => {
     const n = nemo("BL");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 150, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 150, 15));
     await construirLotes(db);
-    const [v, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-08")];
+    const [v, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-02")];
     await fijarComoAntes([{ ordenVentaId: v.id, loteId: l.id, cantidad: 150n, costoBase: "1500" }]);
 
     const r = await construirLotes(db);
@@ -170,9 +183,9 @@ describe("asignaciones bloqueadas", () => {
 
   it("D6: una bloqueada que cruza especies rechaza las DOS (la de la venta y la del lote)", async () => {
     const [a, b] = [nemo("XA"), nemo("XB")];
-    await ordenes(fila("8 ene 2024", a, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", a, "Venta", "Aprobado", 40, 15) + fila("8 ene 2024", b, "Compra", "Aprobado", 100, 10));
+    await ordenes(fila("2 ene 2024", a, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", a, "Venta", "Aprobado", 40, 15) + fila("2 ene 2024", b, "Compra", "Aprobado", 100, 10));
     await construirLotes(db);
-    const [v, lb] = [await ordenDe(a, "VENTA", "2024-03-04"), await loteDe(b, "2024-01-08")];
+    const [v, lb] = [await ordenDe(a, "VENTA", "2024-03-04"), await loteDe(b, "2024-01-02")];
     await db.asignacionVenta.deleteMany({ where: { ordenVentaId: v.id } });
     await fijarComoAntes([{ ordenVentaId: v.id, loteId: lb.id, cantidad: 40n, costoBase: "400" }]);
 
@@ -187,9 +200,9 @@ describe("asignaciones bloqueadas", () => {
 
   it("D6: una bloqueada sobre una orden de COMPRA rechaza la especie", async () => {
     const n = nemo("BC");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12));
     await construirLotes(db);
-    const [c, l] = [await ordenDe(n, "COMPRA", "2024-02-05"), await loteDe(n, "2024-01-08")];
+    const [c, l] = [await ordenDe(n, "COMPRA", "2024-02-05"), await loteDe(n, "2024-01-02")];
     await ordenes(fila("4 mar 2024", n, "Venta", "Aprobado", 10, 15));
     await fijarComoAntes([{ ordenVentaId: c.id, loteId: l.id, cantidad: 10n, costoBase: "100" }]);
 
@@ -203,9 +216,9 @@ describe("asignaciones bloqueadas", () => {
 describe("rechazos dentro del FIFO (BLOQUEADA_INCOMPLETA, COSTO_NEGATIVO)", () => {
   it("COSTO_NEGATIVO borra las FIFO de la especie, conserva la bloqueada y la deja fuera de posiciones", async () => {
     const n = nemo("CN");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 50, 15) + fila("5 mar 2024", n, "Venta", "Aprobado", 30, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 50, 15) + fila("5 mar 2024", n, "Venta", "Aprobado", 30, 15));
     await construirLotes(db);
-    const [v1, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-08")];
+    const [v1, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-02")];
     const fifo = await db.asignacionVenta.findFirstOrThrow({ where: { ordenVentaId: v1.id } });
     await db.asignacionVenta.update({ where: { id: fifo.id }, data: { bloqueada: true, metodo: "ESPECIFICA", costoBase: "900" } });
 
@@ -226,13 +239,13 @@ describe("scripts/contar-bloqueadas.sql (solo conteos, solo lectura)", () => {
   it("cuenta por código las bloqueadas inválidas ya guardadas, sin mostrar ninguna fila", async () => {
     const n = nemo("CB");
     await ordenes(
-      fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) +
+      fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) +
       fila("5 mar 2024", n, "Venta", "Aprobado", 200, 15) + fila("5 jun 2024", n, "Compra", "Aprobado", 20, 12),
     );
     await construirLotes(db);
     const [v, vg, c, l, lp] = [
-      await ordenDe(n, "VENTA", "2024-03-04"), await ordenDe(n, "VENTA", "2024-03-05"), await ordenDe(n, "COMPRA", "2024-01-08"),
-      await loteDe(n, "2024-01-08"), await loteDe(n, "2024-06-05"),
+      await ordenDe(n, "VENTA", "2024-03-04"), await ordenDe(n, "VENTA", "2024-03-05"), await ordenDe(n, "COMPRA", "2024-01-02"),
+      await loteDe(n, "2024-01-02"), await loteDe(n, "2024-06-05"),
     ];
     const antes = await contar();
     await fijarComoAntes([
@@ -249,17 +262,17 @@ describe("scripts/contar-bloqueadas.sql (solo conteos, solo lectura)", () => {
   it("cuenta los 8 códigos, y los bordes (costo igual al del lote; lote agotado con 1 COP de más) dan 0", async () => {
     const [n, m, k] = [nemo("CC"), nemo("CM"), nemo("CK")];
     await ordenes(
-      fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 100, 10) +
+      fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 100, 10) +
       fila("6 feb 2024", n, "Compra", "Aprobado", 10, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) +
-      fila("5 mar 2024", n, "Venta", "Aprobado", 200, 15) + fila("8 ene 2024", m, "Compra", "Aprobado", 100, 10) +
-      fila("8 ene 2024", k, "Compra", "Aprobado", 10, 10) + fila("9 ene 2024", k, "Compra", "Aprobado", 100, 10) +
+      fila("5 mar 2024", n, "Venta", "Aprobado", 200, 15) + fila("2 ene 2024", m, "Compra", "Aprobado", 100, 10) +
+      fila("2 ene 2024", k, "Compra", "Aprobado", 10, 10) + fila("9 ene 2024", k, "Compra", "Aprobado", 100, 10) +
       fila("4 mar 2024", k, "Venta", "Aprobado", 120, 15),
     );
     await construirLotes(db); // n y k: VENTA_SIN_LOTES (sin FIFO); m: sin ventas
     const [v1, v2, kv] = [await ordenDe(n, "VENTA", "2024-03-04"), await ordenDe(n, "VENTA", "2024-03-05"), await ordenDe(k, "VENTA", "2024-03-04")];
     const [l1, l2, l3, m1, k1, k2] = [
-      await loteDe(n, "2024-01-08"), await loteDe(n, "2024-02-05"), await loteDe(n, "2024-02-06"),
-      await loteDe(m, "2024-01-08"), await loteDe(k, "2024-01-08"), await loteDe(k, "2024-01-09"),
+      await loteDe(n, "2024-01-02"), await loteDe(n, "2024-02-05"), await loteDe(n, "2024-02-06"),
+      await loteDe(m, "2024-01-02"), await loteDe(k, "2024-01-02"), await loteDe(k, "2024-01-09"),
     ];
     const antes = await contar();
     await fijarComoAntes([
@@ -284,7 +297,7 @@ describe("construirLotes en ensayo", () => {
     const n = nemo("EF");
     await ordenes(fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12) + fila("4 mar 2024", n, "Venta", "Aprobado", 40, 15));
     await construirLotes(db);
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10)); // el FIFO pasaría la venta al lote de enero
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10)); // el FIFO pasaría la venta al lote de enero
     const foto = async () => ({
       lotes: await db.lote.count(),
       asignaciones: (await db.asignacionVenta.findMany({ orderBy: { id: "asc" } })).map((a) => [a.id, a.loteId, a.cantidad, a.costoBase.toString()]),
@@ -298,7 +311,7 @@ describe("construirLotes en ensayo", () => {
 
   it("calcula lo mismo pero no escribe nada", async () => {
     const n = nemo("EN");
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15));
     const r = await construirLotes(db, { ensayo: true });
     expect(r.lotesCreados).toBeGreaterThanOrEqual(1);
     expect(r.asignacionesRecalculadas).toBeGreaterThanOrEqual(1);
@@ -312,14 +325,14 @@ describe("defensa de la base: asignacion_venta coherente y lote fijo (D4, D6)", 
   const preparar = async (base: string) => {
     const [n, otra] = [nemo(`${base}1`), nemo(`${base}2`)];
     await ordenes(
-      fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) +
+      fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 30, 15) +
       fila("1 abr 2024", n, "Venta", "Aprobado", 200, 15) + fila("5 jun 2024", n, "Compra", "Aprobado", 20, 12) +
-      fila("8 ene 2024", otra, "Compra", "Aprobado", 100, 10),
+      fila("2 ene 2024", otra, "Compra", "Aprobado", 100, 10),
     );
     await construirLotes(db);
     return {
-      venta: await ordenDe(n, "VENTA", "2024-03-04"), ventaGrande: await ordenDe(n, "VENTA", "2024-04-01"), compra: await ordenDe(n, "COMPRA", "2024-01-08"),
-      lote: await loteDe(n, "2024-01-08"), posterior: await loteDe(n, "2024-06-05"), ajeno: await loteDe(otra, "2024-01-08"),
+      venta: await ordenDe(n, "VENTA", "2024-03-04"), ventaGrande: await ordenDe(n, "VENTA", "2024-04-01"), compra: await ordenDe(n, "COMPRA", "2024-01-02"),
+      lote: await loteDe(n, "2024-01-02"), posterior: await loteDe(n, "2024-06-05"), ajeno: await loteDe(otra, "2024-01-02"),
     };
   };
   const insertar = (ordenVentaId: string, loteId: string, cantidad: bigint) =>
@@ -428,12 +441,12 @@ describe("el guardián del esquema vigila los disparadores y funciones nuevos", 
 describe("una bloqueada inválida no aborta a las demás especies", () => {
   it("D5: una bloqueada parcial no aborta la construcción: esa especie se rechaza y las demás siguen", async () => {
     const [n, otra] = [nemo("BP"), nemo("BQ")];
-    await ordenes(fila("8 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 60, 15));
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("4 mar 2024", n, "Venta", "Aprobado", 60, 15));
     await construirLotes(db);
-    const [v, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-08")];
+    const [v, l] = [await ordenDe(n, "VENTA", "2024-03-04"), await loteDe(n, "2024-01-02")];
     await db.asignacionVenta.deleteMany({ where: { ordenVentaId: v.id } });
     await db.asignacionVenta.create({ data: { ordenVentaId: v.id, loteId: l.id, cantidad: 20n, costoBase: "200", metodo: "ESPECIFICA", bloqueada: true } });
-    await ordenes(fila("8 ene 2024", otra, "Compra", "Aprobado", 50, 10) + fila("4 mar 2024", otra, "Venta", "Aprobado", 10, 15));
+    await ordenes(fila("2 ene 2024", otra, "Compra", "Aprobado", 50, 10) + fila("4 mar 2024", otra, "Venta", "Aprobado", 10, 15));
 
     const r = await construirLotes(db);
 
@@ -441,5 +454,20 @@ describe("una bloqueada inválida no aborta a las demás especies", () => {
     expect(await db.asignacionVenta.findMany({ where: { ordenVentaId: v.id }, select: { cantidad: true, bloqueada: true } })).toEqual([{ cantidad: 20n, bloqueada: true }]);
     expect(await db.asignacionVenta.count({ where: { lote: { instrumento: { nemotecnico: otra } } } })).toBe(1);
     expect((await posiciones(db)).especiesIncompletas).toContain(await idDe(n));
+  });
+});
+
+describe("la posición con el costo CON comisión de compra (frente simulador-costo)", () => {
+  it("el costo vivo sigue SIN comisión y el de con comisión suma la comisión de las acciones que quedan (30 de 50: 7 × 30 / 50)", async () => {
+    const n = nemo("KC");
+    await ordenes(fila("2 ene 2024", n, "Compra", "Aprobado", 100, 10) + fila("5 feb 2024", n, "Compra", "Aprobado", 50, 12) + fila("4 mar 2024", n, "Venta", "Aprobado", 120, 15));
+    await construirLotes(db);
+    const p = (await posiciones(db, { conComision: true })).posiciones.find((x) => x.nemotecnico === n)!;
+    expect(p.costoVivo.toString()).toBe("360");
+    expect(p.costoVivoConComision?.toString()).toBe("364.2");
+    // Por omisión (la lectura de la IA no puede leer la comisión) no se lee y no se inventa: null, nunca el de sin comisión.
+    const sinPedirla = (await posiciones(db)).posiciones.find((x) => x.nemotecnico === n)!;
+    expect(sinPedirla.costoVivo.toString()).toBe("360");
+    expect(sinPedirla.costoVivoConComision).toBeNull();
   });
 });

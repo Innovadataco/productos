@@ -19,7 +19,7 @@ import { obtenerCierres, type Buscar, type Cierre } from "./yahoo";
 
 export const PAUSA_ENTRE_PEDIDOS_MS = 250;
 /** Sin calendario en el Mac: solo el fin de semana y la hora deciden si la barra de hoy ya es definitiva. */
-const SIN_FESTIVOS: ReadonlySet<string> = new Set();
+export const SIN_FESTIVOS: ReadonlySet<string> = new Set();
 
 export interface OpcionesExportacion {
   readonly lista: readonly NemoDeLista[];

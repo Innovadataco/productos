@@ -9,9 +9,9 @@
  * - Mira y detalle por mes: la historia es mensual y la proyección, un día por mes («Mes m · fecha»).
  */
 import { useMemo } from "react";
-import { GraficaTiempo, useTransicion, type Banda, type SerieTiempo } from "@/app/_graficas";
+import { GraficaTiempo, useTransicion } from "@/app/_graficas";
 import { cop, copCompacto, etiquetaTick, fecha } from "@/app/tablero/formato";
-import { aPlano, armarAbanico, dePlano, type Abanico as DatosAbanico } from "./abanico";
+import { aPlano, armarAbanico, capasDelAbanico, dePlano, type Abanico as DatosAbanico } from "./abanico";
 import type { PuntoHistoria } from "./historia";
 import { textoHorizonte } from "./opciones";
 import type { VistaProyeccion } from "./vista";
@@ -19,20 +19,8 @@ import type { VistaProyeccion } from "./vista";
 export const TITULO_ABANICO = "Valor real y proyección";
 const ALTO = 300;
 
-function series(a: DatosAbanico): SerieTiempo[] {
-  return [
-    { id: "real", nombre: "Valor real", tono: "valor", valores: a.real },
-    { id: "p50", nombre: "Mediana", tono: "c1", valores: a.p50 },
-    { id: "aportado", nombre: "Lo aportado", tono: "costo", valores: a.aportado, trazo: "punteado" },
-  ];
-}
-
-function bandas(a: DatosAbanico): Banda[] {
-  return [
-    { id: "p5-p95", nombre: "P5–P95", tono: "c1", intensidad: "suave", bajo: a.p5, alto: a.p95, degradado: true },
-    { id: "p25-p75", nombre: "P25–P75", tono: "c1", intensidad: "media", bajo: a.p25, alto: a.p75, degradado: true },
-  ];
-}
+/** Lo de /proyecciones: con lo aportado, la banda interior y el tono c1 (las capas son de `capasDelAbanico`). */
+const capas = (a: DatosAbanico) => capasDelAbanico(a, { aportado: true, interior: true, tonoBanda: "c1" });
 
 function resumen(historia: readonly PuntoHistoria[], v: VistaProyeccion): string {
   const [primero, ultimo] = [historia[0], historia.at(-1)];
@@ -46,7 +34,7 @@ function resumen(historia: readonly PuntoHistoria[], v: VistaProyeccion): string
 
 export function Abanico({ historia, vista }: { readonly historia: readonly PuntoHistoria[]; readonly vista: VistaProyeccion }) {
   const final = useMemo(() => armarAbanico(historia, vista), [historia, vista]);
-  const finales = useMemo(() => ({ series: series(final), bandas: bandas(final) }), [final]);
+  const finales = useMemo(() => capas(final), [final]);
   const plano = useMemo(() => aPlano(vista.puntos), [vista.puntos]);
   const formatoDia = useMemo(() => {
     const mesDe = new Map(final.dias.map((d, i) => [d, final.mes[i] ?? null]));
@@ -62,7 +50,7 @@ export function Abanico({ historia, vista }: { readonly historia: readonly Punto
   const dibujo = useMemo(() => {
     if (enReposo) return undefined;
     const cuadro = armarAbanico(historia, vista, dePlano(animado, vista.puntos.length - 1));
-    return { series: series(cuadro), bandas: bandas(cuadro) };
+    return capas(cuadro);
   }, [enReposo, animado, historia, vista]);
   const corte = useMemo(() => ({ indice: final.indiceHoy, nombre: "Hoy" }), [final]);
   return (

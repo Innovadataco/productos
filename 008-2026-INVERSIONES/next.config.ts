@@ -28,6 +28,18 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: CABECERAS_DE_SEGURIDAD }];
   },
+  /**
+   * Pantallas retiradas por orden de Jelk (BORRADO de /conciliacion y /analisis): sus direcciones ya no son páginas, pero los
+   * favoritos del dueño no dan 404. 308 (permanente) a donde vive ahora lo suyo: el detalle de la conciliación, en
+   * /datos-oficiales (si traía `?corte=`, Next lo conserva en el destino), y el riesgo y los puntos para revisar, en el tablero.
+   * Un candado impide volver a crearlas como páginas (tests/unit/app/pantallas-retiradas.candado.test.ts).
+   */
+  async redirects() {
+    return [
+      { source: "/analisis", destination: "/", permanent: true },
+      { source: "/conciliacion", destination: "/datos-oficiales#conciliacion", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

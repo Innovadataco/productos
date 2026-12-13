@@ -1,12 +1,18 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { MouseEvent } from "react";
+import { ContadorAlertas } from "@/app/_comun/alertas/ContadorAlertas";
+import { CostoDosCifras } from "@/app/_comun/CostoDosCifras";
 import { FechaDato, FechaDatoCompuesta } from "@/app/_comun/fecha-dato/FechaDato";
 import { TarjetaResumenIa } from "@/app/_comun/resumen-ia/TarjetaResumenIa";
 import type { VistaResumenIa } from "@/app/_comun/resumen-ia/tipos";
+import { DECIMALES_PESO } from "@/operar/analisis/decimales";
+import { pieDePrecios } from "@/precios/fuentes";
 import { Evolucion } from "./Evolucion";
 import { cop, fecha, n, numero, pct } from "./formato";
 import { Foto } from "./Foto";
+import { Riesgo } from "./riesgo/Riesgo";
+import type { VistaRiesgo } from "./riesgo/vista";
 import { procedenciaDeCierre, procedenciaDeFilas } from "./procedencia";
 import { MarcaSoloLectura } from "./SoloLectura";
 import { Linea, Peso } from "./Graficas";
@@ -121,7 +127,7 @@ function Secciones({ soloLectura }: { readonly soloLectura: boolean }) {
   return (
     <nav aria-label="Secciones">
       <ul className="secciones">
-        {seccionesVisibles(soloLectura).map((s) => <li key={s.clave}><a href={s.href} aria-current={s.clave === "portafolio" ? "page" : undefined}>{s.texto}</a></li>)}
+        {seccionesVisibles(soloLectura).map((s) => <li key={s.clave}><a href={s.href} aria-current={s.clave === "portafolio" ? "page" : undefined}>{s.texto}{s.clave === "alertas" ? <ContadorAlertas /> : null}</a></li>)}
       </ul>
     </nav>
   );
@@ -276,20 +282,27 @@ function Movimientos({ mov, filas }: { mov: MovimientoVista; filas: readonly Fil
 function Detalle({ f, cerrar }: { f: FilaVista; cerrar: () => void }) {
   const titulo = useRef<HTMLHeadingElement>(null);
   useEffect(() => { titulo.current?.focus(); }, [f.id]);
-  const alTeclear = (e: KeyboardEvent<HTMLElement>) => { if (e.key === "Escape") cerrar(); };
+  const panel = useRef<HTMLElement>(null);
+  // Escape con el foco dentro del panel lo cierra: oyente en el documento (un aside no es interactivo) y solo mientras está abierto.
+  useEffect(() => {
+    const alTeclear = (ev: globalThis.KeyboardEvent) => { if (ev.key === "Escape" && panel.current?.contains(document.activeElement)) cerrar(); };
+    document.addEventListener("keydown", alTeclear);
+    return () => document.removeEventListener("keydown", alTeclear);
+  }, [cerrar]);
   const cu = n(f.cantidad) > 0 ? n(f.costo) / n(f.cantidad) : null;
+  const cuConComision = cu !== null && f.costoConComision !== null ? n(f.costoConComision) / n(f.cantidad) : null;
   const ultimo = f.serie.length ? n(f.serie[f.serie.length - 1]!.precio) : null;
   return (
-    <aside className="detalle" aria-label={`Detalle de ${f.nemo}`} onKeyDown={alTeclear}>
+    <aside ref={panel} className="detalle" aria-label={`Detalle de ${f.nemo}`}>
       <div className="cabeza">
         <div><div className="eyebrow">{f.lotesVivos} lote(s) vivo(s)</div><h3 ref={titulo} tabIndex={-1}>{f.nemo}</h3></div>
         <button type="button" className="pill" onClick={cerrar}>Cerrar</button>
       </div>
       <Linea serie={f.serie} costoUnitario={cu} ancho={320} alto={90} grosor={2.2} sube={ultimo !== null && cu !== null ? ultimo >= cu : true} />
-      <p className="nota">Línea punteada: su costo promedio por acción{cu ? ` (${cop(cu)})` : ""}. Últimos {f.serie.length} cierres.</p>
+      <p className="nota">Línea punteada: su costo promedio por acción{cu ? <> ({cuConComision === null ? cop(cu) : <CostoDosCifras sin={cop(cu)} con={cop(cuConComision)} />})</> : ""}. Últimos {f.serie.length} cierres.</p>
       <dl className="pares num">
         <dt>Cantidad</dt><dd>{numero(n(f.cantidad))}</dd>
-        <dt>Costo (A&amp;V o Trii, sin comisión)</dt><dd>{cop(n(f.costo))}</dd>
+        <dt>Costo (sin comisiones)</dt><dd>{cop(n(f.costo))}</dd>
         <dt>{f.cierre ? `Valor al cierre del ${fecha(f.cierre.fecha)}` : "Valor al cierre"}</dt><dd>{f.valor ? cop(n(f.valor)) : "sin cierre"}</dd>
         {/* Otra definición del mismo término: cuándo se trajo ese cierre y de dónde (la fecha ya la dice el término). */}
         {f.cierre ? <dd className="pares-ancho"><FechaDato procedencia={procedenciaDeCierre(f.cierre)} sinFecha /></dd> : null}
@@ -347,7 +360,7 @@ function FilaPosicion({ f, activa, idBoton, elegir }: { f: FilaVista; activa: bo
       </td>
       <td><Linea serie={f.serie} sube={f.serie.length > 1 && n(f.serie[f.serie.length - 1]!.precio) >= n(f.serie[0]!.precio)} /></td>
       <td className="num"><b>{f.valor ? cop(n(f.valor)) : SIN_DATO}</b></td>
-      <td className="num">{f.pesoPct ? <><Peso pct={n(f.pesoPct)} /> {numero(n(f.pesoPct), 1)} %</> : SIN_DATO}</td>
+      <td className="num">{f.pesoPct ? <><Peso pct={n(f.pesoPct)} /> {numero(n(f.pesoPct), DECIMALES_PESO)} %</> : SIN_DATO}</td>
       <td className={`num ${sube ? "gain" : "loss"}`}><b>{f.sinVender ? cop(n(f.sinVender), true) : SIN_DATO}</b></td>
       <td className={`num ${sube ? "gain" : "loss"}`}>{f.rentabilidadPct ? pct(n(f.rentabilidadPct)) : SIN_DATO}</td>
       <td className="num">{cop(n(f.dividendos))}</td>
@@ -418,9 +431,8 @@ function Falta() {
     <section className="bloque entra d4" aria-labelledby="t-falta">
       <div className="cabeza"><div><div className="eyebrow">En camino</div><h2 id="t-falta">Lo que todavía no está</h2></div></div>
       <ul className="falta">
-        <li><b>Dividendos que vienen</b> con fecha ex y monto esperado</li>
         <li><b>Fondo inmobiliario</b> con su valor de unidad (SFC)</li>
-        <li><b>Caja oficial</b> de A&amp;V en este resumen · su cuadre ya se ve en <a href="/conciliacion">Conciliación</a></li>
+        <li><b>Caja oficial</b> de A&amp;V en este resumen · su cuadre ya se ve en <a href="/datos-oficiales#conciliacion">Datos oficiales</a></li>
       </ul>
     </section>
   );
@@ -432,12 +444,24 @@ const RESULTADO_CONCILIACION: Readonly<Record<"CUADRA" | "NO_CUADRA" | "PARCIAL"
   PARCIAL: "cuadra, con operaciones por liquidar",
 };
 
-/** La última conciliación con A&V, tal como quedó guardada; el detalle (y si sigue al día) está en /conciliacion. */
+/** Cómo se dice si lo guardado sigue al día frente a un recálculo (el estado que más importa conservar del detalle). */
+const TEXTO_FRESCURA: Readonly<Record<NonNullable<NonNullable<LineaConciliacionVista>["frescura"]>, string>> = {
+  AL_DIA: "al día",
+  DESACTUALIZADA: "desactualizada: hay que volver a conciliar",
+  NO_SE_PUDO_COMPROBAR: "no se pudo comprobar si está al día",
+};
+
+/**
+ * La última conciliación con A&V, tal como quedó guardada, y si sigue al día con la fecha de su corte; el detalle está en
+ * /datos-oficiales. Si no está al día (o no se pudo comprobar) la línea se marca como aviso: se dice con texto, no solo con color.
+ */
 function LineaConciliacion({ linea }: { linea: LineaConciliacionVista }) {
+  const estado = linea === null || linea.resultado === null || linea.frescura === null ? null : linea.frescura;
   const texto = linea === null
     ? "Conciliación con A&V: todavía no hay certificación de A&V cargada"
-    : `Conciliación con A&V al ${fecha(linea.fechaCorte)}: ${linea.resultado === null ? "todavía sin conciliar" : RESULTADO_CONCILIACION[linea.resultado]}`;
-  return <p className="nota"><a href="/conciliacion">{texto}</a></p>;
+    : `Conciliación con A&V al ${fecha(linea.fechaCorte)}: ${linea.resultado === null ? "todavía sin conciliar" : RESULTADO_CONCILIACION[linea.resultado]}${estado === null ? "" : ` · ${TEXTO_FRESCURA[estado]}`}`;
+  const aviso = estado !== null && estado !== "AL_DIA";
+  return <p className={aviso ? "nota aviso" : "nota"}><a href="/datos-oficiales#conciliacion">{texto}</a></p>;
 }
 
 interface PropsTablero {
@@ -446,13 +470,15 @@ interface PropsTablero {
   readonly conciliacion?: LineaConciliacionVista;
   /** La evolución diaria y la TWR (src/tablero/evolucion.ts). Opcional, como la conciliación; null = no se pudo calcular. */
   readonly evolucion?: EvolucionVista | null;
+  /** Riesgo y puntos para revisar del portafolio (src/app/tablero/riesgo). Opcional: sin él no se pinta; null = no se pudo calcular. */
+  readonly riesgo?: VistaRiesgo | null;
   /** El familiar ve «Solo lectura» (frente familia-lectura); lo decide la página con la sesión revalidada. */
   readonly soloLectura?: boolean;
   /** La tarjeta del resumen DIARIO (E5), ya armada en el servidor. Opcional: sin ella no se pinta. */
   readonly resumenIa?: VistaResumenIa;
 }
 
-export function Tablero({ vista, conciliacion, evolucion, soloLectura = false, resumenIa }: PropsTablero) {
+export function Tablero({ vista, conciliacion, evolucion, riesgo, soloLectura = false, resumenIa }: PropsTablero) {
   const [elegida, setElegida] = useState<Elegida | null>(null);
   const elegir = (id: string, origen: HTMLElement | null) => setElegida({ id, origen });
   return (
@@ -466,7 +492,9 @@ export function Tablero({ vista, conciliacion, evolucion, soloLectura = false, r
         <Movimientos mov={vista.movimiento} filas={vista.filas} />
         <Foto vista={vista} elegir={elegir} />
         <Posiciones vista={vista} elegida={elegida} elegir={elegir} alCerrar={() => setElegida(null)} />
+        {riesgo === undefined ? null : <Riesgo riesgo={riesgo} />}
         <Falta />
+        <p className="nota">{pieDePrecios()}</p>
         <footer className="pie">El sistema calcula y muestra; no recomienda comprar ni vender. Datos de su base local.</footer>
       </main>
     </>

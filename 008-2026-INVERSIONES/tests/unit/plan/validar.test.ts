@@ -162,6 +162,42 @@ describe("decisión", () => {
   });
 });
 
+describe("reglas por lado: NO_COMPRAR, NO_VENDER y NO_TOCAR solo con condición NINGUNA", () => {
+  it.each(["NO_COMPRAR", "NO_VENDER", "NO_TOCAR"] as const)("%s con una condición distinta de NINGUNA se rechaza con PROHIBICION_CON_CONDICION en la condición", (accion) => {
+    for (const condicion of ["CIERRE_BAJO", "CIERRE_SOBRE", "MONTO_ORDEN_BAJO", "LIBRE"] as const) {
+      const r = regla({ accion, condicion, nivel: condicion === "LIBRE" ? null : "100" });
+      expect(validarVersionPlan(version({ reglas: [r] }))).toContainEqual({ campo: "reglas[0].condicion", codigo: "PROHIBICION_CON_CONDICION" });
+    }
+  });
+  it.each(["NO_COMPRAR", "NO_VENDER", "NO_TOCAR"] as const)("%s con NINGUNA (sin nivel) es válida", (accion) => {
+    expect(validarVersionPlan(version({ reglas: [regla({ accion, condicion: "NINGUNA", nivel: null })] }))).toEqual([]);
+  });
+  it("las acciones de siempre siguen aceptando cualquier condición", () => {
+    expect(validarVersionPlan(version({ reglas: [regla({ accion: "VENDER", condicion: "CIERRE_BAJO" }), regla({ accion: "NO_ACTUAR", condicion: "LIBRE", nivel: null })] }))).toEqual([]);
+  });
+});
+
+describe("decisión contra una regla por lado", () => {
+  const regla = (accion: "NO_COMPRAR" | "NO_VENDER" | "NO_TOCAR" | "NO_ACTUAR") => ({ planVersionId: "v1", instrumentoId: "inst-a", accion });
+  const dec = (accion: "COMPRAR" | "VENDER" | "NO_ACTUAR", excepcion = false) => ({ instrumentoId: "inst-a", accion, excepcion });
+  const SIN = { campo: "accion", codigo: "ACCION_DISTINTA_SIN_EXCEPCION" };
+  it("NO_ACTUAR es coherente con NO_COMPRAR, NO_VENDER, NO_TOCAR y NO_ACTUAR: no exige excepción", () => {
+    for (const a of ["NO_COMPRAR", "NO_VENDER", "NO_TOCAR", "NO_ACTUAR"] as const) expect(validarDecisionContraRegla(dec("NO_ACTUAR"), regla(a), "v1"), a).toEqual([]);
+  });
+  it("COMPRAR bajo NO_COMPRAR o NO_TOCAR exige excepción; con ella pasa", () => {
+    for (const a of ["NO_COMPRAR", "NO_TOCAR"] as const) {
+      expect(validarDecisionContraRegla(dec("COMPRAR"), regla(a), "v1"), a).toContainEqual(SIN);
+      expect(validarDecisionContraRegla(dec("COMPRAR", true), regla(a), "v1"), a).toEqual([]);
+    }
+  });
+  it("VENDER bajo NO_VENDER o NO_TOCAR exige excepción; con ella pasa", () => {
+    for (const a of ["NO_VENDER", "NO_TOCAR"] as const) {
+      expect(validarDecisionContraRegla(dec("VENDER"), regla(a), "v1"), a).toContainEqual(SIN);
+      expect(validarDecisionContraRegla(dec("VENDER", true), regla(a), "v1"), a).toEqual([]);
+    }
+  });
+});
+
 describe("enlace de una orden a su decisión", () => {
   const orden = { estado: "APROBADO" as const, instrumentoId: "inst-a", lado: "VENTA" as const, fechaOperacion: dia("2025-03-11") };
   const dec = { accion: "VENDER" as const, instrumentoId: "inst-a", fechaDecision: dia("2025-03-10"), reemplazada: false };

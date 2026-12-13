@@ -52,7 +52,7 @@ test.describe("enrolamiento en el primer ingreso", () => {
     await page.getByLabel("Contraseña nueva").fill(cuenta.clave);
     await page.getByLabel("Repita la contraseña").fill(cuenta.clave);
     await page.getByRole("button", { name: "Definir contraseña" }).click();
-    await expect(page.getByRole("status")).toContainText("Contraseña definida");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Contraseña definida");
 
     await pasarClave(page, cuenta, "/totp/enrolar");
     // La pre-sesión es otra cookie, también __Host- y de 5 min; todavía no hay sesión.
@@ -128,7 +128,7 @@ test.describe("ingreso con el segundo factor", () => {
     const p = await PaginaCodigo.de(page, "Verificar");
     await expect(p.campo).toBeFocused();
     await p.enviar(codigo.toLowerCase());
-    await expect(page.getByRole("status")).toContainText("Le quedan 9");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Le quedan 9");
     await page.getByRole("link", { name: "Ir al tablero" }).click();
     await expect(page).toHaveURL("/");
 
@@ -335,7 +335,7 @@ test.describe("formularios del segundo paso", () => {
       await pasarClave(page, cuenta, "/totp/enrolar");
       const base32 = ((await page.locator("[data-clave-totp]").textContent()) ?? "").replace(/\s+/g, "");
       await page.getByRole("button", { name: "Copiar la clave" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Clave copiada" })).toBeVisible();
+      await expect(page.getByRole("main").getByRole("status").filter({ hasText: "Clave copiada" })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(base32);
 
       const secreto = decodificarBase32(base32) ?? Buffer.alloc(20);
@@ -343,7 +343,7 @@ test.describe("formularios del segundo paso", () => {
       const items = page.getByRole("list", { name: "Códigos de recuperación" }).getByRole("listitem");
       await expect(items).toHaveCount(10);
       await page.getByRole("button", { name: "Copiar los códigos" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Códigos copiados" })).toBeVisible();
+      await expect(page.getByRole("main").getByRole("status").filter({ hasText: "Códigos copiados" })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe((await items.allTextContents()).join("\n"));
     });
 
@@ -354,7 +354,7 @@ test.describe("formularios del segundo paso", () => {
       const cuenta = await crearCuenta(info, "copiar-falla", true);
       await pasarClave(page, cuenta, "/totp/enrolar");
       await page.getByRole("button", { name: "Copiar la clave" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "No se pudo copiar" })).toBeVisible();
+      await expect(page.getByRole("main").getByRole("status").filter({ hasText: "No se pudo copiar" })).toBeVisible();
     });
   });
 });
@@ -394,6 +394,6 @@ test.describe("regenerar los códigos de recuperación", () => {
     await viejo.enviar(cuenta.codigos[0] ?? "");
     await expect(viejo.aviso).toHaveText(INCORRECTO);
     await viejo.enviar(nuevos[0] ?? "");
-    await expect(page.getByRole("status")).toContainText("Le quedan 9");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Le quedan 9");
   });
 });

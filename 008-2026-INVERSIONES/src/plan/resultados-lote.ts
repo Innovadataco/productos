@@ -8,7 +8,7 @@
  * Solo lee, con `select` explícito (nunca el crudo). Quien quiera una sola instantánea lo llama dentro de
  * `enSoloLectura` (las pantallas lo hacen).
  */
-import type { LadoOrden } from "@prisma/client";
+import type { AccionPlan, LadoOrden } from "@prisma/client";
 import { leerFechasDeDecretos } from "../datos-oficiales/decretos/vigentes";
 import { FUENTE as FUENTE_CIERRES } from "../precios/actualizar";
 import { fechaEnBogota } from "../precios/horario";
@@ -26,7 +26,7 @@ export interface ResultadoDecision {
 
 interface DecisionLeida {
   readonly id: string;
-  readonly accion: "COMPRAR" | "VENDER" | "NO_ACTUAR";
+  readonly accion: AccionPlan;
   readonly fechaDecision: Date;
   readonly cantidad: bigint | null;
   readonly instrumentoId: string;

@@ -14,10 +14,14 @@ export const MAX_DIAS_VIGENCIA_FUTURA = 365;
 /** Decimal(20,6): hasta 14 enteros y 6 decimales, sin signo ni notación científica. */
 const NIVEL = /^\d{1,14}(\.\d{1,6})?$/;
 
-const ACCIONES = { COMPRAR: true, VENDER: true, NO_ACTUAR: true } satisfies Record<AccionPlan, true>;
+const ACCIONES = { COMPRAR: true, VENDER: true, NO_ACTUAR: true, NO_COMPRAR: true, NO_VENDER: true, NO_TOCAR: true } satisfies Record<AccionPlan, true>;
+/** Una decisión se toma sobre COMPRAR, VENDER o NO_ACTUAR: NO_COMPRAR, NO_VENDER y NO_TOCAR son reglas del plan, no decisiones. */
+const ACCIONES_DE_DECISION: ReadonlySet<string> = new Set<AccionPlan>(["COMPRAR", "VENDER", "NO_ACTUAR"]);
 const CONDICIONES = { NINGUNA: true, CIERRE_BAJO: true, CIERRE_SOBRE: true, MONTO_ORDEN_BAJO: true, LIBRE: true } satisfies Record<CondicionRegla, true>;
+/** Las acciones por lado: solo tienen sentido sin condición (rigen siempre); con una condición quedarían inertes sin aviso. */
+const ACCIONES_POR_LADO: ReadonlySet<string> = new Set<AccionPlan>(["NO_COMPRAR", "NO_VENDER", "NO_TOCAR"]);
 const SIN_NIVEL: ReadonlySet<string> = new Set<CondicionRegla>(["NINGUNA", "LIBRE"]);
-const LADO_DE: Readonly<Record<AccionPlan, LadoOrden | null>> = { COMPRAR: "COMPRA", VENDER: "VENTA", NO_ACTUAR: null };
+const LADO_DE: Readonly<Record<AccionPlan, LadoOrden | null>> = { COMPRAR: "COMPRA", VENDER: "VENTA", NO_ACTUAR: null, NO_COMPRAR: null, NO_VENDER: null, NO_TOCAR: null };
 
 // Propias del objeto: `in` aceptaría claves heredadas como «toString».
 const esAccion = (v: unknown): v is AccionPlan => typeof v === "string" && Object.hasOwn(ACCIONES, v);
@@ -79,6 +83,7 @@ function revisarRegla(r: DatosRegla, i: number, vigenteDesde: Date): ErrorCampo[
     ...(r.instrumentoId !== null && (typeof r.instrumentoId !== "string" || r.instrumentoId.trim() === "") ? [{ campo: c("instrumentoId"), codigo: "VACIO" }] : []),
     ...(esCondicion(r.condicion) ? [] : [{ campo: c("condicion"), codigo: "CONDICION_INVALIDA" }]),
     ...(esAccion(r.accion) ? [] : [{ campo: c("accion"), codigo: "ACCION_INVALIDA" }]),
+    ...(esAccion(r.accion) && ACCIONES_POR_LADO.has(r.accion) && esCondicion(r.condicion) && r.condicion !== "NINGUNA" ? [{ campo: c("condicion"), codigo: "PROHIBICION_CON_CONDICION" }] : []),
     ...revisarNivel(c("nivel"), r.condicion, r.nivel),
     ...revisarCantidad(c("cantidad"), r.cantidad),
     ...revisarTexto(c("detalle"), r.detalle),
@@ -106,7 +111,7 @@ export function validarVersionPlan(d: DatosVersionValidable, hoy: Date): ErrorCa
 
 /** Una decisión ya ocurrió: su fecha es hoy como máximo. */
 export function validarDecision(d: DatosDecisionValidable, hoy: Date): ErrorCampo[] {
-  const accionValida = esAccion(d.accion);
+  const accionValida = esAccion(d.accion) && ACCIONES_DE_DECISION.has(d.accion);
   const futura = esFechaDeNegocio(d.fechaDecision) && d.fechaDecision > hoy;
   return [
     ...revisarFecha("fechaDecision", d.fechaDecision),
@@ -134,7 +139,9 @@ export function validarDecisionContraRegla(
 ): ErrorCampo[] {
   if (regla.planVersionId !== planVersionVigenteId) return [{ campo: "reglaId", codigo: "REGLA_DE_OTRA_VERSION" }];
   if (regla.instrumentoId !== null && regla.instrumentoId !== d.instrumentoId) return [{ campo: "reglaId", codigo: "REGLA_DE_OTRA_ESPECIE" }];
-  return regla.accion !== d.accion && !d.excepcion ? [{ campo: "accion", codigo: "ACCION_DISTINTA_SIN_EXCEPCION" }] : [];
+  // NO_ACTUAR (no hacer nada) es coherente con «no comprar», «no vender» y «no tocar»; COMPRAR o VENDER contra ellas sí es una excepción.
+  const coherente = regla.accion === d.accion || (d.accion === "NO_ACTUAR" && ACCIONES_POR_LADO.has(regla.accion));
+  return !coherente && !d.excepcion ? [{ campo: "accion", codigo: "ACCION_DISTINTA_SIN_EXCEPCION" }] : [];
 }
 
 export interface OrdenEnlazable {

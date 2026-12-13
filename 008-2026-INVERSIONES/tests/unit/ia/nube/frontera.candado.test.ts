@@ -4,7 +4,7 @@
  *   (así `next build` falla si un componente de cliente lo alcanza, también de forma transitiva);
  * - ningún archivo «use client» importa `@/ia/nube` ni una ruta relativa que caiga en esa carpeta;
  * - dentro de la carpeta: nada de la API beta, ni de respaldos de otro modelo (`fallbacks`), ni lecturas de
- *   `process.env` (la configuración entra por `leerConfigNube`), y la llave se revela solo en el transporte.
+ *   `process.env` (la configuración entra por `configNubeDesde`), y la llave se revela solo en el transporte.
  * Los especificadores los saca el analizador de TypeScript (import, export … from, import() y require()).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -16,7 +16,7 @@ const RAIZ = path.join(__dirname, "..", "..", "..", "..");
 const SRC = path.join(RAIZ, "src");
 const NUBE = path.join(SRC, "ia", "nube");
 const CODIGO = /\.[cm]?[jt]sx?$/;
-const ARCHIVOS_NUBE = ["config.ts", "tope.ts", "peticion.ts", "respuesta.ts", "transporte.ts", "generador-nube.ts"];
+const ARCHIVOS_NUBE = ["config.ts", "peticion.ts", "respuesta.ts", "transporte.ts", "generador-nube.ts"];
 const IDENTIFICADORES_PROHIBIDOS = new Set(["beta", "betaRefusalFallbackMiddleware", "BetaFallbackState", "fallbacks"]);
 
 function archivos(dir: string): string[] {

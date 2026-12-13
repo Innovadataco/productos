@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { CATALOGO, CLAVE_NOMBRE_ESPECIE, clavesDe, entradaDeCatalogo, type ClaveHecho } from "@/ia/catalogo";
-import { TIPOS_RESUMEN, type TipoResumen } from "@/ia/contrato";
+import { TIPOS_CIEGOS, type TipoCiego } from "@/ia/contrato";
 import type { Hecho } from "@/ia/contrato";
 import { claveCoincide, PALABRAS_VACIAS, palabrasClave, raicesDe, revisarEtiquetas } from "@/ia/validador/etiquetas";
 import { esNombre, hechosPorId } from "@/ia/validador/hechos";
@@ -14,9 +14,9 @@ import { prepararTexto } from "@/ia/validador/patron";
 import { atribuir, citasDe, clausulasDe } from "@/ia/validador/texto";
 import { paqueteFicticio } from "./apoyo/salidas.ficticio";
 
-const etiqueta = (tipo: TipoResumen, clave: ClaveHecho): string => entradaDeCatalogo(tipo, clave)?.etiqueta ?? "";
+const etiqueta = (tipo: TipoCiego, clave: ClaveHecho): string => entradaDeCatalogo(tipo, clave)?.etiqueta ?? "";
 const raices = (texto: string): ReadonlySet<string> => new Set(raicesDe(texto.split(" ")));
-const conCatalogo = (tipo: TipoResumen): readonly ClaveHecho[] => (clavesDe(tipo) as readonly ClaveHecho[]).filter((c) => c !== CLAVE_NOMBRE_ESPECIE);
+const conCatalogo = (tipo: TipoCiego): readonly ClaveHecho[] => (clavesDe(tipo) as readonly ClaveHecho[]).filter((c) => c !== CLAVE_NOMBRE_ESPECIE);
 const igualesComoConjunto = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
 describe("palabras clave", () => {
@@ -46,14 +46,14 @@ describe("palabras clave", () => {
   it("las palabras vacías están congeladas y no son raíces de ninguna etiqueta", () => {
     expect(Object.isFrozen(PALABRAS_VACIAS)).toBe(true);
     expect(PALABRAS_VACIAS).toContain("de");
-    for (const tipo of TIPOS_RESUMEN) {
+    for (const tipo of TIPOS_CIEGOS) {
       for (const entrada of Object.values(CATALOGO[tipo])) {
         for (const r of palabrasClave(entrada.etiqueta)) expect(PALABRAS_VACIAS).not.toContain(r);
       }
     }
   });
 
-  it.each(TIPOS_RESUMEN)("%s: dos claves distintas nunca tienen las mismas palabras clave", (tipo) => {
+  it.each(TIPOS_CIEGOS)("%s: dos claves distintas nunca tienen las mismas palabras clave", (tipo) => {
     const claves = conCatalogo(tipo);
     for (const a of claves) {
       for (const b of claves) {
@@ -64,11 +64,11 @@ describe("palabras clave", () => {
 });
 
 describe("claveCoincide sobre el catálogo", () => {
-  it.each(TIPOS_RESUMEN)("%s: la etiqueta tal cual coincide con su clave", (tipo) => {
+  it.each(TIPOS_CIEGOS)("%s: la etiqueta tal cual coincide con su clave", (tipo) => {
     for (const clave of conCatalogo(tipo)) expect([clave, claveCoincide(tipo, clave, new Set(palabrasClave(etiqueta(tipo, clave))))]).toEqual([clave, true]);
   });
 
-  it.each(TIPOS_RESUMEN)("%s: la etiqueta de OTRA clave no coincide (ningún par del catálogo)", (tipo) => {
+  it.each(TIPOS_CIEGOS)("%s: la etiqueta de OTRA clave no coincide (ningún par del catálogo)", (tipo) => {
     for (const citada of conCatalogo(tipo)) {
       for (const escrita of conCatalogo(tipo)) {
         if (citada === escrita) continue;
@@ -79,7 +79,7 @@ describe("claveCoincide sobre el catálogo", () => {
 
   it("cierra en fallo: un tipo que no existe, una clave de otro tipo o el nombre de la especie no coinciden", () => {
     const delValor = new Set(palabrasClave(etiqueta("DIARIO", "VALOR_ACCIONES")));
-    expect(claveCoincide("SEMANAL" as TipoResumen, "VALOR_ACCIONES", delValor)).toBe(false);
+    expect(claveCoincide("SEMANAL" as TipoCiego, "VALOR_ACCIONES", delValor)).toBe(false);
     expect(claveCoincide("REGLAS", "VALOR_ACCIONES", delValor)).toBe(false);
     expect(claveCoincide("DIARIO", "ESPECIE_NOMBRE", new Set(palabrasClave(etiqueta("DIARIO", "ESPECIE_NOMBRE"))))).toBe(false);
   });
@@ -145,9 +145,13 @@ describe("el sujeto de un hecho de regla con ancla (E1b)", () => {
     expect(revisar("Nivel de la regla {H02}.")).toEqual([]);
   });
 
-  it("una cadena que llega a una especie exige su nombre en la frase", () => {
-    expect(revisar("Nivel de la regla {H04}.")).toEqual(["ETIQUETA.SIN_SUJETO"]);
+  it("una cadena que llega a una especie ya no exige su nombre en la frase en REGLAS: el sujeto lo escribe el código (validador-v6)", () => {
+    expect(revisar("Nivel de la regla {H04}.")).toEqual([]);
     expect(revisar("{H03}: nivel de la regla {H04}.")).toEqual([]);
+  });
+
+  it("ni el nombre de otra especie es SUJETO_AJENO en REGLAS: un nombre que el modelo cita lo rechaza `sujeto-reglas.ts` (ETIQUETA.NOMBRE_ESCRITO)", () => {
+    expect(revisar("{H03}: nivel de la regla {H02}.")).toEqual([]);
   });
 
   it("el mapa de hechos del paquete real da lo mismo que el armado (control)", () => {

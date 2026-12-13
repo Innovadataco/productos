@@ -89,6 +89,12 @@ test.describe("tablero del portafolio", () => {
     await expect(t.detalle("FICTC")).toContainText("Valor al cierre del 1-nov-2024");
   });
 
+  test("el detalle rotula el costo «Costo (sin comisiones)» y la cifra no cambia (FICTC: 10 vivas a costo 500 = $ 5.000 en total)", async ({ page }, info) => {
+    const t = await PaginaTablero.abrir(page, info);
+    await t.botonEspecie("FICTC").click();
+    await expect(t.detalle("FICTC")).toContainText(/Costo \(sin comisiones\)\s*\$ 5\.000/);
+  });
+
   test.describe("tema", () => {
     test.use({ colorScheme: "dark" });
 
@@ -107,6 +113,32 @@ test.describe("tablero del portafolio", () => {
       await t.botonTema.click();
       await expect(t.botonTema).toHaveAttribute("aria-pressed", "false");
       await expect.poll(() => t.fondo()).toBe(oscuro);
+    });
+  });
+
+  test.describe("el costo promedio con las dos cifras en una línea (frente simulador-costo), a 375 px", () => {
+    test.use({ viewport: { width: 375, height: 812 } });
+
+    test("el detalle dice «$ X sin comisiones · $ Y con comisiones», no desborda y, si parte, lo hace en el «·»", async ({ page }, info) => {
+      const t = await PaginaTablero.abrir(page, info);
+      await t.botonEspecie("FICTA").click();
+      const detalle = t.detalle("FICTA");
+      const sin = detalle.locator("[data-costo=sin]");
+      const con = detalle.locator("[data-costo=con]");
+      // Cada cifra con su rótulo en el texto: el lector de pantalla las lee con él.
+      await expect(sin).toHaveText(/^\$ 1\.000 sin comisiones ·$/);
+      await expect(con).toHaveText(/^\$ 1\.00\d con comisiones$/);
+      const m = await detalle.evaluate((el) => {
+        const r = (s: string) => [...el.querySelector(s)!.getClientRects()].map((x) => ({ left: x.left, right: x.right, top: x.top }));
+        return { sin: r("[data-costo=sin]"), con: r("[data-costo=con]"), ancho: document.documentElement.clientWidth };
+      });
+      for (const r of [m.sin, m.con]) {
+        expect(r.length, "cada cifra con su rótulo en una sola línea").toBe(1);
+        expect(r[0]!.right, "dentro de la pantalla").toBeLessThanOrEqual(m.ancho + 0.5);
+      }
+      await expect.poll(() => t.desbordeHorizontal()).toBeLessThanOrEqual(0);
+      const baja = m.con[0]!.top > m.sin[0]!.top + 1;
+      expect(baja ? m.con[0]!.left <= m.sin[0]!.left + 1 : m.con[0]!.left >= m.sin[0]!.right - 1).toBe(true);
     });
   });
 

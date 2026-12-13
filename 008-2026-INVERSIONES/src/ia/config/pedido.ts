@@ -18,7 +18,7 @@ import { ESFUERZOS_NUBE, MODELOS_NUBE, type EsfuerzoNube, type ModeloNube } from
 import { MODOS_PUERTAS, type ModoPuertas } from "../puertas";
 import type { ErrorCampoConfig } from "./errores";
 import {
-  HORAS_RESUMEN, LIMITE_MAX_S, LIMITE_MIN_S, MAX_LARGO_MOTIVO_CONFIG, TAREAS_IA, TEMPERATURA_MAX_CENTESIMAS, TOPE_MAX_MICRO_USD, TOPE_MIN_MICRO_USD, usaLocal, usaNube,
+  HORAS_RESUMEN, LIMITE_MAX_S, LIMITE_MIN_S, MAX_LARGO_MOTIVO_CONFIG, TAREAS_IA, TEMPERATURA_MAX_CENTESIMAS, usaLocal, usaNube,
   type HoraResumen, type TareaIa,
 } from "./parametros";
 
@@ -37,9 +37,10 @@ export interface EntradaConfigIa {
   readonly tareas: TareasConfig;
   readonly modeloNube: ModeloNube;
   readonly esfuerzoNube: EsfuerzoNube;
-  readonly topeMicroUsd: bigint | null;
   readonly horaResumen: HoraResumen;
   readonly limiteSegundos: number;
+  /** El interruptor del botón «Analizar con IA». */
+  readonly analisisDemanda: boolean;
   readonly motivo: string;
 }
 
@@ -50,14 +51,12 @@ export type LecturaConfig =
 /** Un motivo largo en UTF-8 (hasta 4 bytes por carácter) más lo demás (claves, listas, números) con holgura. */
 export const MAX_CUERPO_CONFIG_IA = MAX_LARGO_MOTIVO_CONFIG * 4 + 2048;
 
-const CLAVES = Object.freeze(["versionBase", "modo", "ollamaHost", "ollamaPuerto", "temperatura", "tareas", "modeloNube", "esfuerzoNube", "topeMensualUsd", "horaResumen", "limiteSegundos", "motivo"]);
+const CLAVES = Object.freeze(["versionBase", "modo", "ollamaHost", "ollamaPuerto", "temperatura", "tareas", "modeloNube", "esfuerzoNube", "horaResumen", "limiteSegundos", "analisisDemanda", "motivo"]);
 const CLAVES_TAREA = Object.freeze(["activo", "modeloLocal"]);
 const PUERTO = /^[1-9][0-9]{0,4}$/;
 const MAX_PUERTO = 65_535;
 const TEMPERATURA = /^([01])(?:[.,]([0-9]{1,2}))?$/;
-const USD = /^([0-9]{1,2})(?:[.,]([0-9]{1,2}))?$/;
 const ENTERO = /^[0-9]{1,3}$/;
-const MICRO_USD_POR_CENTAVO = 10_000n;
 const NULO = "\u0000";
 
 const vacio = (v: unknown): boolean => v === null || v === "";
@@ -81,15 +80,6 @@ function temperatura(e: Errores, v: unknown): number | undefined {
 function limite(e: Errores, v: unknown): number | undefined {
   const n = typeof v === "number" ? v : typeof v === "string" && ENTERO.test(v) ? Number(v) : Number.NaN;
   return Number.isInteger(n) && n >= LIMITE_MIN_S && n <= LIMITE_MAX_S ? n : e.anotar("limiteSegundos", "LIMITE_INVALIDO");
-}
-
-/** El tope en micro-USD; null si viene vacío; undefined (con su error) si no se lee o no está en el rango. */
-function tope(e: Errores, v: unknown): bigint | null | undefined {
-  if (vacio(v)) return null;
-  const m = typeof v === "string" ? USD.exec(v) : null;
-  if (m === null) return e.anotar("topeMensualUsd", "TOPE_INVALIDO");
-  const micro = BigInt(m[1]!) * 1_000_000n + BigInt((m[2] ?? "").padEnd(2, "0")) * MICRO_USD_POR_CENTAVO;
-  return micro >= TOPE_MIN_MICRO_USD && micro <= TOPE_MAX_MICRO_USD ? micro : e.anotar("topeMensualUsd", "TOPE_FUERA_DE_RANGO");
 }
 
 type Destino = { readonly host: string | null; readonly puerto: number | null };
@@ -154,16 +144,15 @@ function modelosDeLaLocal(e: Errores, v: Partial<EntradaConfigIa>, lista: ListaM
 
 /**
  * Las reglas de cada modo: con la local, la lista de PI, el destino y un modelo de la lista en cada tarea activa; con la
- * nube, el tope. Un modelo viejo en una tarea que la local no usa no impide guardar (PI pudo retirarlo).
+ * nube, nada más. Un modelo viejo en una tarea que la local no usa no impide guardar (PI pudo retirarlo).
  */
-function reglasDelModo(e: Errores, v: Partial<EntradaConfigIa>, lista: ListaModelosPi, topeLeido: boolean): void {
+function reglasDelModo(e: Errores, v: Partial<EntradaConfigIa>, lista: ListaModelosPi): void {
   if (v.modo === undefined) return;
   if (usaLocal(v.modo)) {
     if (lista.estado !== "LISTA") e.anotar("modo", "SIN_LISTA_DE_PI");
     if (v.ollamaHost === null) e.anotar("ollamaHost", "DESTINO_FALTA");
     modelosDeLaLocal(e, v, lista);
   }
-  if (usaNube(v.modo) && topeLeido && v.topeMicroUsd === null) e.anotar("topeMensualUsd", "TOPE_FALTA");
 }
 
 /** Lee el cuerpo del formulario contra la lista de PI. Pura y sin excepciones. */
@@ -173,7 +162,6 @@ export function leerPedidoConfig(cuerpo: unknown, lista: ListaModelosPi): Lectur
   const e = new Errores();
   const versionBase = numeroDeVersion(e, "versionBase", r.versionBase);
   const d = destino(e, r.ollamaHost, r.ollamaPuerto);
-  const topeMicroUsd = tope(e, r.topeMensualUsd);
   const parcial: Partial<EntradaConfigIa> = {
     modo: enumerado(e, "modo", MODOS_PUERTAS, r.modo, "MODO_INVALIDO"),
     ollamaHost: d?.host, ollamaPuerto: d?.puerto,
@@ -181,12 +169,12 @@ export function leerPedidoConfig(cuerpo: unknown, lista: ListaModelosPi): Lectur
     tareas: tareas(e, r.tareas),
     modeloNube: enumerado(e, "modeloNube", MODELOS_NUBE, r.modeloNube, "MODELO_NUBE_INVALIDO"),
     esfuerzoNube: enumerado(e, "esfuerzoNube", ESFUERZOS_NUBE, r.esfuerzoNube, "ESFUERZO_INVALIDO"),
-    topeMicroUsd,
     horaResumen: enumerado(e, "horaResumen", HORAS_RESUMEN, r.horaResumen, "HORA_INVALIDA"),
     limiteSegundos: limite(e, r.limiteSegundos),
+    analisisDemanda: typeof r.analisisDemanda === "boolean" ? r.analisisDemanda : e.anotar("analisisDemanda", "FORMATO_INVALIDO"),
     motivo: motivo(e, r.motivo),
   };
-  reglasDelModo(e, parcial, lista, topeMicroUsd !== undefined);
+  reglasDelModo(e, parcial, lista);
   if (e.hay || versionBase === undefined) return { ok: false, errores: Object.freeze([...e.lista]) };
   return { ok: true, versionBase, valor: Object.freeze(parcial as EntradaConfigIa) };
 }

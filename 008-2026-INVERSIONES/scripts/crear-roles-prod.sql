@@ -24,6 +24,9 @@ $$;
 
 ALTER ROLE inv_dueno WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT CONNECTION LIMIT 5;
 ALTER ROLE inv_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 10;
+-- Una fila que la base le rechaza (un INSERT que viola un CHECK) trae en el DETAIL la fila entera («Failing row contains…», con las cifras de la simulación
+-- guardada): con terse, el registro de PostgreSQL no guarda el DETAIL de sus errores (igual que inv_ia e inv_alertas).
+ALTER ROLE inv_app SET log_error_verbosity = 'terse';
 
 -- La base es de inv_dueno; PUBLIC no se conecta. inv_app solo se conecta.
 DO $$

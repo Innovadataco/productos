@@ -130,7 +130,7 @@ test.describe("enlace de un solo uso", () => {
     await page.getByLabel("Contraseña nueva").fill(cuenta.clave);
     await page.getByLabel("Repita la contraseña").fill(cuenta.clave);
     await page.getByRole("button", { name: "Definir contraseña" }).click();
-    await expect(page.getByRole("status")).toContainText("Contraseña definida");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Contraseña definida");
 
     await abrirEnlace(page, token);
     await page.getByLabel("Contraseña nueva").fill("otra-clave-ficticia-e2e");

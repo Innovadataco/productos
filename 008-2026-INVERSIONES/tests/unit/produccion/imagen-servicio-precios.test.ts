@@ -36,6 +36,14 @@ function docker(args: readonly string[]): Promise<Salida> {
   });
 }
 
+/** Cada contenedor de esta prueba lleva un nombre propio y único: se reconoce y se borra por nombre exacto. */
+const PREFIJO_NOMBRE = "inv-008-prueba-imagen-";
+let contador = 0;
+function nombreUnico(): string {
+  contador += 1;
+  return `${PREFIJO_NOMBRE}${process.pid}-${contador}`;
+}
+
 let plataforma = "";
 let tope = "96m";
 const aislado = (): string[] => [
@@ -43,7 +51,7 @@ const aislado = (): string[] => [
   "--security-opt", "no-new-privileges:true", "--memory", tope, "--memory-swap", tope, "--pids-limit", "64",
   "--tmpfs", "/estado:size=64k,uid=10008,gid=10008,mode=0700,nosuid,nodev,noexec", "-e", "TZ=America/Bogota",
 ];
-const correr = (entrypoint: string, args: readonly string[]): Promise<Salida> => docker(["run", "--rm", ...aislado(), "--entrypoint", entrypoint, IMAGEN, ...args]);
+const correr = (entrypoint: string, args: readonly string[]): Promise<Salida> => docker(["run", "--rm", "--name", nombreUnico(), ...aislado(), "--entrypoint", entrypoint, IMAGEN, ...args]);
 
 describe.skipIf(!IMAGEN)("imagen de la app · servicio inv-008-precios", { timeout: POR_CONTENEDOR_MS }, () => {
   beforeAll(async () => {
@@ -78,7 +86,7 @@ describe.skipIf(!IMAGEN)("imagen de la app · servicio inv-008-precios", { timeo
   });
 
   it("bucle sin el secreto NO se cae: latido SIN_SECRETO, healthcheck en 0, y docker stop lo detiene con 0", async () => {
-    const nombre = `inv-008-imagen-precios-${process.pid}`;
+    const nombre = nombreUnico();
     const arranque = await docker(["run", "-d", "--name", nombre, ...aislado(), "--init", "--entrypoint", "node", IMAGEN, "--max-old-space-size=64", BUNDLE, "bucle"]);
     expect(arranque.codigo, arranque.stderr).toBe(0);
     try {

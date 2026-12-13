@@ -1,0 +1,12 @@
+-- REVERSIÓN (a mano, con la base respaldada; Postgres no deja quitar un valor de un enum con DROP VALUE: se recrea el tipo):
+-- 1. Anular o borrar los decretos en USD (como dueño): ninguna fila de dividendo_decretado puede quedar con moneda USD.
+-- 2. DROP de los 6 CHECK «*_moneda_cop_chk» (instrumento, movimiento_caja, orden, dividendo, ajuste_caja y precio_cierre).
+-- 3. Recrear el enum Moneda solo con COP (CREATE TYPE con un nombre nuevo), con ALTER COLUMN … USING en las 7 tablas (las 6 de arriba y dividendo_decretado), soltando y reponiendo el DEFAULT 'COP' de cada columna.
+-- 4. Borrar el tipo viejo (DROP TYPE) y darle al nuevo el nombre «Moneda».
+-- 5. Dejar el guardián de esquema (scripts/verificar-esquema.sql, etiquetas del enum Moneda) en ['COP'].
+-- ADVERTENCIA: no aplicar la primera migración sin la segunda con la app activa (sin los CHECK, la base deja guardar un precio, una orden o un cobro «en USD» que ningún código convierte).
+-- DIV-USD: el dólar como moneda de un decreto de dividendo (un decreto en USD). Va SOLO, en su propia migración: un valor nuevo de un enum
+-- no se puede usar en la misma transacción en que nace; la migración siguiente (20261128140100_moneda_usd_solo_decretos) ya trabaja con el enum
+-- completo. Nada se convierte: un decreto en USD se guarda y se muestra en dólares.
+-- AlterEnum
+ALTER TYPE "Moneda" ADD VALUE 'USD';

@@ -52,7 +52,7 @@ function base(filas: readonly FilaLecturaFalsa[], extra: Readonly<Record<string,
   return { db: db as unknown as PrismaClient, transaccion: db.$transaction, llamadas, sentencias, opciones, tx };
 }
 
-const SIN_DECRETOS: LecturaDecretos = { cruce: { filas: [], sinTenencia: [] }, proximos: [] };
+const SIN_DECRETOS: LecturaDecretos = { cruce: { filas: [], sinTenencia: [] }, proximos: [], proximosEnUsd: [] };
 
 beforeEach(() => {
   leerDecretos.mockResolvedValue(SIN_DECRETOS);
@@ -161,7 +161,7 @@ const CON_FILAS: LecturaDecretos = {
   cruce: {
     filas: [{
       estado: "RECIBIDO", instrumentoId: "ins-a", fechaPago: dia("2021-02-17"),
-      decretos: [{ decretoId: "dec-1", tipo: "ORDINARIO", cuota: 1, fechaEx: dia("2021-02-10"), valorPorAccion: D("4.291731"), tenenciaAntesDeLaEx: 1237n, bruto: D("5308.871247") }],
+      decretos: [{ decretoId: "dec-1", tipo: "ORDINARIO", cuota: 1, moneda: "COP", fechaEx: dia("2021-02-10"), valorPorAccion: D("4.291731"), tenenciaAntesDeLaEx: 1237n, bruto: D("5308.871247") }],
       pagos: [{ id: "pag-1", instrumentoId: "ins-a", fechaPago: dia("2021-02-19"), montoNeto: D("4613.27"), tipo: "ORDINARIO" }],
       brutoEsperado: D("5308.871247"), netoRecibido: D("4613.27"), diferenciaBrutoNeto: D("695.601247"), motivos: [],
     }],
@@ -171,6 +171,7 @@ const CON_FILAS: LecturaDecretos = {
     id: "dec-p1", instrumentoId: "ins-b", nemotecnico: "FICTB", tipo: "ORDINARIO", cuota: 2, valorPorAccion: D("41.37"), fechaAnuncio: dia("2021-02-24"),
     fechaEx: dia("2021-03-23"), fechaPago: dia("2021-03-31"), referenciaOficial: "sfc:FICTICIO-4613", version: 1, tenencia: 97n, brutoEstimado: D("4012.89"),
   }],
+  proximosEnUsd: [],
 };
 
 /** Los dos delegados que consulta datos.ts para las filas: guardan sus argumentos. */
@@ -217,7 +218,7 @@ describe("datosOficiales · los decretos (C6b)", () => {
     expect(enLaTransaccion).toBe(true);
     expect(leerDecretos.mock.calls[0]!.slice(1)).toEqual([HOY, dia("2020-03-17")]);
     expect(desdeDelCruce(HOY)).toEqual(sumarDias(HOY, -(VENTANA_DIAS.ANIO - 1)));
-    expect(vista.decretos).toEqual({ desde: "2020-03-17", proximos: [], cruce: [], sinTenencia: 0 });
+    expect(vista.decretos).toEqual({ desde: "2020-03-17", proximos: [], proximosUsd: [], cruce: [], sinTenencia: 0 });
   });
 
   it("sin filas no consulta especies ni referencias", async () => {

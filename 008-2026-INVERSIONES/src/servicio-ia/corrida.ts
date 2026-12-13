@@ -15,10 +15,11 @@
  */
 import { corridaDe, generarSegunConfig } from "../ia/config/cableado";
 import type { ConfigIaVigente } from "../ia/config/leer";
-import type { PaqueteHechos, TipoResumen } from "../ia/contrato";
+import { TAREAS_OBLIGATORIAS, type TareaIa } from "../ia/config/parametros";
+import type { PaqueteHechos, TipoCiego } from "../ia/contrato";
 import type { ResultadoExportacion } from "../ia/evaluacion/exportar/exportar";
 import type { Generador } from "../ia/generador";
-import { ESQUEMA_SALIDA } from "../ia/prompts/esquema";
+import { esquemaSalidaDe } from "../ia/prompts/esquema";
 import { promptDe } from "../ia/prompts/prompts";
 import type { ResultadoPuertas } from "../ia/puertas";
 import { fallidosDeCorrida, type ComunCorrida } from "../ia/registro/corrida";
@@ -40,16 +41,16 @@ export type EstadoTipo = "PUBLICADO" | "RECHAZADO" | "FALLIDO" | "YA_PUBLICADO" 
 
 export interface ResumenCorrida {
   readonly estado: "APAGADO" | "HECHA";
-  readonly porTipo: Readonly<Partial<Record<TipoResumen, EstadoTipo>>>;
+  readonly porTipo: Readonly<Partial<Record<TipoCiego, EstadoTipo>>>;
 }
 
 export interface DependenciasCorrida {
   /** Los paquetes de hechos del día (una foto de solo lectura). */
   exportar(hoy: Date): Promise<ResultadoExportacion>;
   /** Los generadores de las puertas para una tarea, con la configuración vigente. */
-  generadores(config: ConfigIaVigente, tarea: TipoResumen): readonly Generador[];
+  generadores(config: ConfigIaVigente, tarea: TareaIa): readonly Generador[];
   /** Los digests de modelo con los que esta corrida podría publicar (para no duplicar). */
-  digests(config: ConfigIaVigente, tarea: TipoResumen): readonly string[];
+  digests(config: ConfigIaVigente, tarea: TareaIa): readonly string[];
   /** Las opciones del pedido que quedan en el registro. */
   opciones(config: ConfigIaVigente): Readonly<Record<string, unknown>>;
   yaPublicado(clave: ClaveResumen): Promise<boolean>;
@@ -72,7 +73,7 @@ export function codigoDeError(error: unknown): string {
 const sinModelo = (r: ResultadoPuertas): boolean => r.estado === "FALLO" && r.fallos.some((f) => f.motivo === "MODELO_NO_DISPONIBLE");
 
 /** Registra lo que dejó un intento y dice cómo quedó. */
-async function registrarIntento(deps: DependenciasCorrida, paquete: PaqueteHechos, comun: ComunCorrida, r: ResultadoPuertas): Promise<EstadoTipo> {
+export async function registrarIntento(deps: DependenciasCorrida, paquete: PaqueteHechos<TipoCiego>, comun: ComunCorrida, r: ResultadoPuertas): Promise<EstadoTipo> {
   for (const fallido of fallidosDeCorrida(r, comun)) await deps.registrar(fallido);
   if (r.estado === "APAGADO") return "APAGADO";
   if (r.estado !== "EXITO") return "FALLIDO";
@@ -87,15 +88,16 @@ async function registrarIntento(deps: DependenciasCorrida, paquete: PaqueteHecho
 
 /** Lo que una ronda necesita de un tipo: su paquete, lo común de sus filas y sus generadores. */
 interface Pendiente {
-  readonly paquete: PaqueteHechos;
+  readonly paquete: PaqueteHechos<TipoCiego>;
   readonly comun: ComunCorrida;
   readonly generadores: readonly Generador[];
 }
 
 /** El tipo listo para generar, o el estado con el que queda sin llamar al modelo. */
-async function preparar(deps: DependenciasCorrida, config: ConfigIaVigente, paquete: PaqueteHechos): Promise<Pendiente | EstadoTipo> {
-  const { tipo } = paquete;
-  if (corridaDe(config, tipo).estado === "APAGADO") return "TAREA_INACTIVA";
+async function preparar(deps: DependenciasCorrida, config: ConfigIaVigente, paquete: PaqueteHechos<TipoCiego>): Promise<Pendiente | EstadoTipo> {
+  // La corrida diaria solo conoce las tareas de hoy: un paquete de SIMULACION (a demanda) no corre por aquí.
+  const tipo = TAREAS_OBLIGATORIAS.find((t) => t === paquete.tipo);
+  if (tipo === undefined || corridaDe(config, tipo).estado === "APAGADO") return "TAREA_INACTIVA";
   const prompt = promptDe(tipo);
   for (const modeloDigest of deps.digests(config, tipo)) {
     if (await deps.yaPublicado({ tipo, fechaNegocio: paquete.hoy, hechosHash: paquete.hash, promptHash: prompt.hash, modeloDigest })) return "YA_PUBLICADO";
@@ -107,14 +109,14 @@ async function preparar(deps: DependenciasCorrida, config: ConfigIaVigente, paqu
 /** Un intento de un tipo: genera y registra. `reintentar` si el modelo no estuvo disponible. */
 async function intentar(deps: DependenciasCorrida, config: ConfigIaVigente, p: Pendiente): Promise<{ readonly estado: EstadoTipo; readonly reintentar: boolean }> {
   const prompt = promptDe(p.paquete.tipo);
-  const r = await generarSegunConfig(config, p.generadores, { paquete: p.paquete, prompt: { texto: prompt.texto, version: prompt.version }, esquemaSalida: ESQUEMA_SALIDA });
+  const r = await generarSegunConfig(config, p.generadores, { paquete: p.paquete, prompt: { texto: prompt.texto, version: prompt.version }, esquemaSalida: esquemaSalidaDe(p.paquete.tipo) });
   return { estado: await registrarIntento(deps, p.paquete, p.comun, r), reintentar: sinModelo(r) };
 }
 
-type Estados = Partial<Record<TipoResumen, EstadoTipo>>;
+export type Estados = Partial<Record<TipoCiego, EstadoTipo>>;
 
 /** Corre `tarea` para un tipo; un error queda como ERROR en `porTipo` (con su código en el log) y devuelve null. */
-async function protegido<T>(deps: DependenciasCorrida, porTipo: Estados, tipo: TipoResumen, tarea: () => Promise<T>): Promise<T | null> {
+export async function protegido<T>(deps: DependenciasCorrida, porTipo: Estados, tipo: TipoCiego, tarea: () => Promise<T>): Promise<T | null> {
   try {
     return await tarea();
   } catch (error) {
@@ -131,7 +133,7 @@ const textoPausa = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60
  * Las rondas: la primera intenta TODOS los tipos; las siguientes (hasta el máximo de la política, con una pausa por
  * ronda) solo los que no tuvieron modelo. Así un Mac caído cuesta una espera por ronda, no una por tipo.
  */
-async function correrRondas(deps: DependenciasCorrida, config: ConfigIaVigente, paquetes: readonly PaqueteHechos[], porTipo: Estados): Promise<void> {
+async function correrRondas(deps: DependenciasCorrida, config: ConfigIaVigente, paquetes: readonly PaqueteHechos<TipoCiego>[], porTipo: Estados): Promise<void> {
   const { maximo, pausaMs } = deps.reintentos ?? REINTENTOS_PROGRAMADA;
   let pendientes: Pendiente[] = [];
   for (const paquete of paquetes) {
@@ -153,6 +155,27 @@ async function correrRondas(deps: DependenciasCorrida, config: ConfigIaVigente, 
     await deps.esperar(pausaMs);
     pendientes = siguen;
   }
+}
+
+/**
+ * El análisis a demanda de UNA tarea (el botón «Analizar con IA»): los hechos de hoy, el mismo camino de la corrida diaria
+ * (la guarda de «ya publicado», las puertas, el validador y el registro) pero con UN solo intento y sin pausas: quien
+ * hizo clic no espera minutos, y el siguiente análisis lo permite el servicio 2 minutos después. Devuelve cómo quedó:
+ * PUBLICADO, RECHAZADO, FALLIDO, YA_PUBLICADO (los mismos hechos: no se llama al modelo ni se duplica), TAREA_INACTIVA,
+ * APAGADO, OMITIDO (sin hechos de esa tarea hoy) o ERROR (un fallo del registro o de la base; su código va al log).
+ */
+export async function correrUna(deps: DependenciasCorrida, config: ConfigIaVigente | null, tarea: TipoCiego, hoy: Date): Promise<EstadoTipo> {
+  if (config === null || config.modo === "apagado") return "APAGADO";
+  const exportacion = await deps.exportar(hoy);
+  for (const aviso of exportacion.avisos) deps.registrarLog(`aviso de los hechos: ${aviso}`);
+  const paquete = exportacion.paquetes.find((p) => p.tipo === tarea);
+  if (paquete === undefined) return "OMITIDO";
+  const porTipo: Estados = {};
+  const pendiente = await protegido(deps, porTipo, tarea, () => preparar(deps, config, paquete));
+  if (pendiente === null) return "ERROR";
+  if (typeof pendiente === "string") return pendiente;
+  const r = await protegido(deps, porTipo, tarea, () => intentar(deps, config, pendiente));
+  return r === null ? "ERROR" : r.estado;
 }
 
 /** La corrida del día `hoy` (la fecha de negocio en Colombia, a medianoche UTC) con la configuración vigente. */

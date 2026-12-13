@@ -1,5 +1,5 @@
 // De una corrida de las puertas (generarConPuertas) a las filas FALLIDO que registra el servicio, y el rango del mes
-// del tope de la nube (revisión de código, MEDIO 4 y 5): puro, sin base. Cada entrada que sale pasa filaDeResumen.
+// del registro de la nube (revisión de código, MEDIO 4 y 5): puro, sin base. Cada entrada que sale pasa filaDeResumen.
 import { describe, expect, it } from "vitest";
 import type { FalloGeneracion } from "@/ia/generador";
 import { construirPaquete } from "@/ia/paquete";
@@ -7,7 +7,6 @@ import { sha256Hex } from "@/ia/hash";
 import type { ResultadoPuertas } from "@/ia/puertas";
 import { fallidosDeCorrida } from "@/ia/registro/corrida";
 import { filaDeResumen } from "@/ia/registro/fila";
-import { rangoDelMes } from "@/ia/registro/mes";
 import { ENTRADAS_FICTICIAS } from "../apoyo/hechos.ficticio";
 
 const comun = Object.freeze({
@@ -52,22 +51,5 @@ describe("fallidosDeCorrida", () => {
     const [e] = fallidosDeCorrida({ estado: "FALLO", ok: false, fallos }, comun);
     expect(Object.isFrozen(e)).toBe(true);
     expect(Object.isFrozen(e!.detalles)).toBe(true);
-  });
-});
-
-describe("rangoDelMes (hora de Colombia, UTC−5 todo el año)", () => {
-  it.each([
-    ["2027-03-17", "2027-03-01T05:00:00.000Z", "2027-04-01T05:00:00.000Z"],
-    ["2027-12-31", "2027-12-01T05:00:00.000Z", "2028-01-01T05:00:00.000Z"],
-    ["2028-02-29", "2028-02-01T05:00:00.000Z", "2028-03-01T05:00:00.000Z"],
-    ["2027-01-01", "2027-01-01T05:00:00.000Z", "2027-02-01T05:00:00.000Z"],
-  ])("el mes de %s es [%s, %s)", (dia, desde, hasta) => {
-    const r = rangoDelMes(dia);
-    expect([r.desde.toISOString(), r.hasta.toISOString()]).toEqual([desde, hasta]);
-    expect(Object.isFrozen(r)).toBe(true);
-  });
-
-  it.each(["2027-02-29", "2027-13-01", "17-03-2027", ""])("un día inválido (%s) da RANGO_INVALIDO", (dia) => {
-    expect(() => rangoDelMes(dia)).toThrow(expect.objectContaining({ codigo: "RANGO_INVALIDO" }));
   });
 });

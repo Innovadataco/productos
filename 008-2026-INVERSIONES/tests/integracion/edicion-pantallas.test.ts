@@ -18,7 +18,7 @@ import { fechaEnBogota } from "@/precios/horario";
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-6);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-let base = new Date("2021-04-13T00:00:00.000Z");
+let base = new Date("2023-04-13T00:00:00.000Z"); // desde 2023: conciliacion.test.ts exige que nadie escriba antes (candado: tests/unit/plan/integracion-sin-fechas-viejas.test.ts)
 const mas = (dias: number) => sumarDias(base, dias);
 let duenoId = "";
 let cargaId = "";
@@ -34,7 +34,7 @@ async function orden(instrumentoId: string, lado: LadoOrden, fecha: Date, cantid
   });
   return (await db.orden.create({
     data: {
-      filaFuenteId: fila.id, ejecutadaEn: new Date(fecha.getTime() + 15 * 3_600_000), fechaOperacion: fecha, fechaLiquidacion: sumarDias(fecha, 2), instrumentoId, lado,
+      filaFuenteId: fila.id, puestaEn: new Date(fecha.getTime() + 15 * 3_600_000), fechaOperacion: fecha, fechaLiquidacion: sumarDias(fecha, 2), instrumentoId, lado,
       estado: "APROBADO", cantidadCompletada: cantidad, precioUnitario: new Prisma.Decimal("11.37"), totalInvertido: new Prisma.Decimal("420.69"),
       comision: new Prisma.Decimal("3.71"), totalEstimado: new Prisma.Decimal("416.98"),
     },

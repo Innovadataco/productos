@@ -5,11 +5,15 @@
  * Sin log de los pedidos (ni cabeceras ni cuerpos). Topes de tiempo y de conexiones: es un servicio de un solo cliente.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { RUTA_ANALIZAR_SIMULACION } from "../ia/config/sonda-servicio";
 import type { Atender, RespuestaIa } from "./pedidos";
 
 /** «Probar» manda solo `{"modelo":"…"}`: un nombre de modelo tiene hasta 129 caracteres. */
 export const MAX_CUERPO_PEDIDO = 1024;
+/** El paquete de SIMULACION (hasta 20 puntos con su catálogo) cabe de sobra en 16 KiB: ese tope vale SOLO en su ruta. */
+export const MAX_CUERPO_SIMULACION = 16 * 1024;
 export const MAX_CONEXIONES = 8;
+const topeDe = (ruta: string): number => (ruta === RUTA_ANALIZAR_SIMULACION ? MAX_CUERPO_SIMULACION : MAX_CUERPO_PEDIDO);
 /** Cortos: un pedido es un cuerpo de menos de 1 KiB desde la red interna. Un cliente lento no retiene la conexión. */
 const PLAZO_CABECERAS_MS = 2_000;
 const PLAZO_PEDIDO_MS = 3_000;
@@ -22,7 +26,7 @@ const DEMASIADO_GRANDE: RespuestaIa = { estado: 413, cuerpo: { error: "CUERPO_DE
 const NO_AUTORIZADO: RespuestaIa = { estado: 401, cuerpo: { error: "NO_AUTORIZADO" } };
 
 /** El cuerpo en UTF-8, o null si pasa del tope (deja de leer). */
-function leerCuerpo(pedido: IncomingMessage): Promise<string | null> {
+function leerCuerpo(pedido: IncomingMessage, tope: number): Promise<string | null> {
   return new Promise((resolver, rechazar) => {
     const partes: Buffer[] = [];
     let total = 0;
@@ -30,7 +34,7 @@ function leerCuerpo(pedido: IncomingMessage): Promise<string | null> {
     pedido.on("data", (parte: Buffer) => {
       total += parte.byteLength;
       if (pasado) return;
-      if (total > MAX_CUERPO_PEDIDO) {
+      if (total > tope) {
         // Deja de leer y responde ya: lo que siga llegando se descarta al cerrar la conexión.
         pasado = true;
         pedido.pause();
@@ -44,10 +48,11 @@ function leerCuerpo(pedido: IncomingMessage): Promise<string | null> {
 
 async function resolver(atender: Atender, pedido: IncomingMessage, previo: FiltroPrevio | undefined): Promise<RespuestaIa> {
   if (previo !== undefined && !previo(pedido.headers.authorization)) return NO_AUTORIZADO;
-  if (Number(pedido.headers["content-length"]) > MAX_CUERPO_PEDIDO) return DEMASIADO_GRANDE;
-  const cuerpo = await leerCuerpo(pedido);
-  if (cuerpo === null) return DEMASIADO_GRANDE;
   const ruta = (pedido.url ?? "").split("?")[0] ?? "";
+  const tope = topeDe(ruta);
+  if (Number(pedido.headers["content-length"]) > tope) return DEMASIADO_GRANDE;
+  const cuerpo = await leerCuerpo(pedido, tope);
+  if (cuerpo === null) return DEMASIADO_GRANDE;
   return atender({ metodo: pedido.method ?? "", ruta, autorizacion: pedido.headers.authorization, cuerpo });
 }
 

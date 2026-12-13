@@ -21,9 +21,9 @@
  *   paquete (los valores y presentaciones de menos de cuatro caracteres no se cotejan: el prompt lleva cifras propias).
  * Ningún mensaje lleva datos: solo los códigos.
  */
-import { CAMPOS_HECHO_CIEGO, CAMPOS_PAQUETE_CIEGO, esIdHecho, type Hecho, type IdHecho, type HechoCiego, type PaqueteCiego, type PaqueteHechos, type TipoResumen } from "./contrato";
-import { CLAVE_NOMBRE_ESPECIE, entradaDeCatalogo, type ClaveHecho } from "./catalogo";
-import { esObjetoPlano, soloCampos, sonDatosPuros, type Registro } from "./formas";
+import { CAMPOS_HECHO_CIEGO, CAMPOS_PAQUETE_CIEGO, TIPOS_CIEGOS, esIdHecho, type Hecho, type IdHecho, type HechoCiego, type PaqueteCiego, type PaqueteHechos, type TipoCiego, type TipoResumen } from "./contrato";
+import { CLAVE_NOMBRE_ESPECIE, entradaDeCatalogo, type ClaveDe, type ClaveHecho } from "./catalogo";
+import { esDe, esObjetoPlano, soloCampos, sonDatosPuros, type Registro } from "./formas";
 import { esPaqueteConstruido, especieDe } from "./paquete";
 import { clavesProhibidasEn } from "./prohibidas";
 
@@ -36,8 +36,11 @@ export type CodigoFugaVista = (typeof CODIGOS_FUGA_VISTA)[number];
 /** Los ids son la única cifra permitida, y solo como valor completo de un campo («"H07"»). */
 const ID_COMO_TEXTO = /"H[0-9]{2}"/g;
 const CUALQUIER_DIGITO = /\p{N}/u;
-/** `sujeto` y `especie` son opcionales: solo los llevan los hechos que se refieren a otro o a una especie. */
-const CAMPOS_EXIGIDOS_HECHO: readonly string[] = CAMPOS_HECHO_CIEGO.filter((campo) => campo !== "sujeto" && campo !== "especie");
+/**
+ * `sujeto` y `especie` son opcionales: solo los llevan los hechos que se refieren a otro o a una especie. `rango` e
+ * `importancia`, también: solo los puntos de SIMULACION.
+ */
+const CAMPOS_EXIGIDOS_HECHO: readonly string[] = CAMPOS_HECHO_CIEGO.filter((campo) => campo !== "sujeto" && campo !== "especie" && campo !== "rango" && campo !== "importancia");
 
 
 export class ErrorVistaCiega extends Error {
@@ -67,7 +70,7 @@ function apareceNombre(texto: string, nombre: string): boolean {
 }
 
 /** Valores, presentaciones y nombres del paquete que aparecen en el JSON de la vista (ya sin los ids). */
-function fugasDeDatos(texto: string, paquete: PaqueteHechos): CodigoFugaVista[] {
+function fugasDeDatos(texto: string, paquete: PaqueteHechos<TipoResumen>): CodigoFugaVista[] {
   const codigos = new Set<CodigoFugaVista>();
   for (const hecho of paquete.hechos) {
     const esNombre = hecho.unidad === "NOMBRE";
@@ -86,12 +89,12 @@ const CAMPOS_COMPARADOS: readonly (keyof Hecho & keyof HechoCiego)[] = CAMPOS_HE
  * La especie que lleva cada hecho en la vista, en el orden del paquete: el id de su nombre (`especieDe`), salvo en el
  * propio nombre; o undefined. Se calcula una vez por paquete.
  */
-function especiesDeLaVista(paquete: PaqueteHechos): readonly (IdHecho | undefined)[] {
+function especiesDeLaVista(paquete: PaqueteHechos<TipoResumen>): readonly (IdHecho | undefined)[] {
   return paquete.hechos.map((hecho) => (hecho.clave === CLAVE_NOMBRE_ESPECIE ? undefined : especieDe(paquete, hecho.id)?.id));
 }
 
 /** ¿Es la vista de ESTE paquete? Mismo tipo, mismos hechos en el mismo orden, la etiqueta del catálogo y la especie. */
-function corresponde(vista: Registro, hechos: readonly Registro[], paquete: PaqueteHechos): boolean {
+function corresponde(vista: Registro, hechos: readonly Registro[], paquete: PaqueteHechos<TipoResumen>): boolean {
   if (vista.tipo !== paquete.tipo || hechos.length !== paquete.hechos.length) return false;
   const especies = especiesDeLaVista(paquete);
   return hechos.every((ciego, i) => {
@@ -117,8 +120,10 @@ function sinEspecieConId(vista: Registro, hechos: readonly Registro[]): Registro
 }
 
 /** Todos los códigos de fuga de la vista frente al paquete; vacío si la vista es ciega y es la de ese paquete. */
-export function fugasDeVistaCiega(vista: unknown, paquete: PaqueteHechos): readonly CodigoFugaVista[] {
+export function fugasDeVistaCiega(vista: unknown, paquete: PaqueteHechos<TipoResumen>): readonly CodigoFugaVista[] {
   if (!esPaqueteConstruido(paquete)) return Object.freeze(["PAQUETE_NO_CONSTRUIDO"]);
+  // RECOMENDACION no es ciego: lleva datos y tiene su propia vista y su propia guarda (src/ia/recomendacion). Por aquí nunca pasa.
+  if (!esDe(TIPOS_CIEGOS, paquete.tipo)) return Object.freeze(["NO_CORRESPONDE"]);
   const forma = sonDatosPuros(vista) ? revisarForma(vista) : null;
   if (forma === null) return Object.freeze(["FORMA_INVALIDA"]);
   const codigos: CodigoFugaVista[] = [];
@@ -135,7 +140,7 @@ export function fugasDeVistaCiega(vista: unknown, paquete: PaqueteHechos): reado
 export const MIN_LARGO_COTEJO_TEXTO = 4;
 
 /** ¿Lleva el texto (un prompt, un esquema en JSON) un nombre, un valor o una presentación del paquete? */
-export function hayDatosDelPaqueteEn(texto: string, paquete: PaqueteHechos): boolean {
+export function hayDatosDelPaqueteEn(texto: string, paquete: PaqueteHechos<TipoResumen>): boolean {
   const enMinusculas = minusculas(texto);
   const aparece = (dato: string): boolean => dato.length >= MIN_LARGO_COTEJO_TEXTO && enMinusculas.includes(minusculas(dato));
   return paquete.hechos.some((hecho) => (hecho.unidad === "NOMBRE"
@@ -144,14 +149,14 @@ export function hayDatosDelPaqueteEn(texto: string, paquete: PaqueteHechos): boo
 }
 
 /** La guarda del pedido entero: la vista (`fugasDeVistaCiega`) y los textos que la acompañan (prompt y esquema). */
-export function fugasDelPedido(vista: unknown, textos: readonly string[], paquete: PaqueteHechos): readonly CodigoFugaVista[] {
+export function fugasDelPedido(vista: unknown, textos: readonly string[], paquete: PaqueteHechos<TipoResumen>): readonly CodigoFugaVista[] {
   const deLaVista = fugasDeVistaCiega(vista, paquete);
   if (!esPaqueteConstruido(paquete) || !textos.some((texto) => hayDatosDelPaqueteEn(texto, paquete))) return deLaVista;
   return Object.freeze([...deLaVista, "DATOS_EN_EL_PEDIDO"]);
 }
 
 /** Cierra en fallo: si la vista no es ciega o no es la de ese paquete, lanza `ErrorVistaCiega` con sus códigos. */
-export function asegurarVistaCiega(vista: unknown, paquete: PaqueteHechos): asserts vista is PaqueteCiego {
+export function asegurarVistaCiega(vista: unknown, paquete: PaqueteHechos<TipoResumen>): asserts vista is PaqueteCiego {
   const codigos = fugasDeVistaCiega(vista, paquete);
   if (codigos.length > 0) throw new ErrorVistaCiega(codigos);
 }
@@ -169,15 +174,17 @@ function proyectar<C extends ClaveHecho>(hecho: Hecho<C>, especie: IdHecho | und
     frescura: hecho.frescura,
     calidad: hecho.calidad,
     obligatorio: hecho.obligatorio,
+    ...(hecho.rango === undefined ? {} : { rango: hecho.rango }),
+    ...(hecho.importancia === undefined ? {} : { importancia: hecho.importancia }),
   };
   return Object.freeze(ciego);
 }
 
 /** La vista ciega del paquete, ya pasada por la guarda (si la proyección filtrara algo, lanza). Congelada. */
-export function vistaCiega<T extends TipoResumen>(paquete: PaqueteHechos<T>): PaqueteCiego<T> {
+export function vistaCiega<T extends TipoCiego>(paquete: PaqueteHechos<T>): PaqueteCiego<T> {
   if (!esPaqueteConstruido(paquete)) throw new ErrorVistaCiega(["PAQUETE_NO_CONSTRUIDO"]);
   const especies = especiesDeLaVista(paquete);
-  const vista: PaqueteCiego<T> = Object.freeze({ tipo: paquete.tipo, hechos: Object.freeze(paquete.hechos.map((hecho, i) => proyectar(hecho, especies[i]))) });
+  const vista: PaqueteCiego<T> = Object.freeze({ tipo: paquete.tipo, hechos: Object.freeze(paquete.hechos.map((hecho, i) => proyectar(hecho, especies[i]))) as readonly HechoCiego<ClaveDe<T>>[] });
   asegurarVistaCiega(vista, paquete);
   return vista;
 }

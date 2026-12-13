@@ -4,18 +4,18 @@
  * lo que publica el validador lo arma el código desde el paquete.
  */
 import { describe, expect, it } from "vitest";
-import { TIPOS_RESUMEN } from "@/ia/contrato";
+import { TIPOS_DIARIOS } from "@/ia/contrato";
 import { armarPedido } from "@/ia/generador";
 import { crearGeneradorFalso } from "@/ia/generador-falso";
 import { generarConPuertas } from "@/ia/puertas";
 import { ESQUEMA_SALIDA } from "@/ia/prompts/esquema";
 import { PROMPTS } from "@/ia/prompts/prompts";
 import { validarSalida } from "@/ia/validador/validar";
-import { FRASES_VALIDAS, paqueteFicticio, renderizado, salidaDe } from "./apoyo/salidas.ficticio";
+import { FRASES_VALIDAS, paqueteFicticio, publicado, salidaDe } from "./apoyo/salidas.ficticio";
 
 const LIMITE_MS = 4613;
 
-describe.each(TIPOS_RESUMEN)("de punta a punta · %s", (tipo) => {
+describe.each(TIPOS_DIARIOS)("de punta a punta · %s", (tipo) => {
   it("una salida válida del generador falso se publica con las cifras del paquete", async () => {
     const paquete = paqueteFicticio(tipo);
     const pedido = armarPedido({ paquete, prompt: PROMPTS[tipo], esquemaSalida: ESQUEMA_SALIDA, limiteMs: LIMITE_MS });
@@ -26,7 +26,7 @@ describe.each(TIPOS_RESUMEN)("de punta a punta · %s", (tipo) => {
     const validado = validarSalida(resultado.exito.salidaCruda, paquete);
     expect(validado.ok).toBe(true);
     if (!validado.ok) return;
-    expect(validado.resumen.texto).toBe(FRASES_VALIDAS[tipo].map((p) => renderizado(paquete, p)).join(" "));
+    expect(validado.resumen.texto).toBe(FRASES_VALIDAS[tipo].map((p, i) => publicado(paquete, i, p)).join(" "));
     // Lo que recibió el generador: la vista ciega, el prompt del tipo con su hash y el esquema; ninguna cifra.
     const recibido = falso.llamadas()[0];
     expect(recibido?.prompt.hash).toBe(PROMPTS[tipo].hash);

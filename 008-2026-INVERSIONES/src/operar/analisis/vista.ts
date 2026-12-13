@@ -2,7 +2,10 @@
  * El análisis del antes y el después como texto para la pantalla del simulador (sin cálculo en el cliente): las filas
  * antes/después, el valor de partida (acciones, fondo y caja), los escenarios a 3, 6 y 12 meses con su variación, los puntos que aparecen o desaparecen, las frases y el rótulo. Puro.
  */
+import { puntosExplicables } from "@/ia/hechos/simulacion";
+import { huellaCambios } from "./huella";
 import { puntoEs, pctEs, hhiEs, pesosEs, frasesAnalisis, notaCaja, variacionEs, ROTULO_ANALISIS, type DatosTexto } from "./texto";
+import { itemsParaRevisar, type ItemRevisar } from "./revisar";
 import type { AntesDespues, PuntoEscenario, ResumenEscenario } from "./tipos";
 
 export interface FilaAntesDespues {
@@ -21,10 +24,16 @@ export interface VistaAnalisisSimulacion {
   readonly notaCaja: string;
   /** Vacío si los escenarios no se calcularon. */
   readonly escenarios: readonly FilaAntesDespues[];
+  /** Los puntos que cambian de rango con la operación, del más importante al menos (src/analisis/puntos/). */
+  readonly paraRevisar: readonly ItemRevisar[];
   readonly aparecen: readonly string[];
   readonly desaparecen: readonly string[];
   readonly frases: readonly string[];
   readonly rotulo: string;
+  /** El sha256 de los cambios de puntos (`huella.ts`): la pantalla lo devuelve al pedir «Explicar con IA» y el servidor lo compara con el que recalcula. */
+  readonly huellaCambios: string;
+  /** Si hay al menos un punto presente en el después (lo único que pasa por la IA): sin él, el botón no se muestra. */
+  readonly puedeExplicar: boolean;
 }
 
 const NOTA_ESCENARIOS = "Escenarios no calculados en esta simulación.";
@@ -73,9 +82,12 @@ export function aVistaAnalisis(d: DatosTexto): VistaAnalisisSimulacion {
             ...e.antes.puntos.map((p, i) => filaEscenario(p, e.despues.puntos[i])),
             { titulo: "Probabilidad de quedar por debajo de lo aportado", antes: pctEs(e.antes.probabilidadBajoAportado), despues: pctEs(e.despues.probabilidadBajoAportado) },
           ],
+    paraRevisar: itemsParaRevisar(d.cambios ?? [], d.nombres),
     aparecen: c.puntos.aparecen.map((o) => puntoEs(o, d.nombres)),
     desaparecen: c.puntos.desaparecen.map((o) => puntoEs(o, d.nombres)),
     frases: frasesAnalisis(d),
     rotulo: ROTULO_ANALISIS,
+    huellaCambios: huellaCambios(d.cambios ?? []),
+    puedeExplicar: puntosExplicables(d.cambios ?? []),
   };
 }

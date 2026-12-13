@@ -36,7 +36,7 @@ const MAX_DETALLE = 2000;
 const MS_POR_DIA = 86_400_000;
 
 const LADOS = { COMPRAR: true, VENDER: true } satisfies Record<LadoSimulado, true>;
-const ACCIONES = { COMPRAR: true, VENDER: true, NO_ACTUAR: true } satisfies Record<AccionPlan, true>;
+const ACCIONES = { COMPRAR: true, VENDER: true, NO_ACTUAR: true, NO_COMPRAR: true, NO_VENDER: true, NO_TOCAR: true } satisfies Record<AccionPlan, true>;
 /** true = la condición lleva nivel (como `regla_plan_nivel_chk`). */
 const CON_NIVEL = { NINGUNA: false, LIBRE: false, CIERRE_BAJO: true, CIERRE_SOBRE: true, MONTO_ORDEN_BAJO: true } satisfies Record<CondicionRegla, boolean>;
 const LADOS_ORDEN = { COMPRA: true, VENTA: true } satisfies Record<LadoOrden, true>;

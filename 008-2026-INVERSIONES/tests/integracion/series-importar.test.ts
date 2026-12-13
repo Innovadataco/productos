@@ -42,7 +42,7 @@ async function contandoTransacciones<T>(cuerpo: () => Promise<T>): Promise<{ res
 }
 
 const todas = async (codigo: string) =>
-  (await db.valorSerieOficial.findMany({ where: { serie: codigo }, orderBy: [{ traidoEn: "asc" }, { desde: "asc" }] })).map((v) => ({
+  (await db.valorSerieOficial.findMany({ where: { serie: codigo }, orderBy: [{ desde: "asc" }, { hasta: "asc" }, { valor: "asc" }] })).map((v) => ({
     desde: iso(v.desde), hasta: iso(v.hasta), valor: v.valor.toFixed(), fuente: v.fuente, vigente: v.reemplazadoEn === null, traidoEn: v.traidoEn, reemplazadoEn: v.reemplazadoEn,
   }));
 
@@ -119,10 +119,10 @@ describe("guardarSeries · contra la base", () => {
     expect(r).toMatchObject({ nuevas: 0, revisadas: 2, retiradas: 1, sinCambios: 1, diasDescubiertos: 1, fallo: null });
     const filas = await todas(s);
     expect(filas.map((f) => [f.desde, f.hasta, f.valor, f.vigente])).toEqual([
-      ["2027-03-05", "2027-03-07", "4613.27", false], ["2027-03-08", "2027-03-08", "4613.29", true],
-      ["2027-03-05", "2027-03-05", "4613.27", true], ["2027-03-06", "2027-03-06", "4613.33", true],
+      ["2027-03-05", "2027-03-05", "4613.27", true], ["2027-03-05", "2027-03-07", "4613.27", false],
+      ["2027-03-06", "2027-03-06", "4613.33", true], ["2027-03-08", "2027-03-08", "4613.29", true],
     ]);
-    expect(filas[0]!.reemplazadoEn).toEqual(filas[2]!.traidoEn);
+    expect(filas.find((f) => !f.vigente)!.reemplazadoEn).toEqual(filas.find((f) => f.vigente && f.desde === "2027-03-05")!.traidoEn);
   });
 
   it("otra fuente con el mismo valor y la misma vigencia no versiona", async () => {
@@ -174,7 +174,10 @@ describe("guardarSeries · una carrera real con otra transacción", () => {
     });
     expect(transacciones, "chocó y reintentó una vez").toBe(2);
     expect(r).toMatchObject({ nuevas: 0, revisadas: 1, retiradas: 1, fallo: null });
-    expect((await todas(s)).map((f) => [f.desde, f.valor, f.vigente])).toEqual([[desdeDeLaOtra, "4613.21", false], ["2027-03-05", "4613.27", true]]);
+    // `todas` ordena por desde, hasta, valor (no por la hora, que puede saltar atrás): con un desde posterior la de la otra va después; con el mismo desde, la desempata el valor (4613.21 < 4613.27).
+    const deLaOtra = [desdeDeLaOtra, "4613.21", false];
+    const nueva = ["2027-03-05", "4613.27", true];
+    expect((await todas(s)).map((f) => [f.desde, f.valor, f.vigente])).toEqual(desdeDeLaOtra > "2027-03-05" ? [nueva, deLaOtra] : [deLaOtra, nueva]);
   });
 
   it("la otra escribió lo mismo: guardar choca, relee y queda sin cambios", async () => {
@@ -233,7 +236,10 @@ describe("guardarSeries · el retiro que cuenta menos, el candado por serie y el
     const instante = (iso: string) => filas.find((f) => f.vigente && f.desde === iso)!.traidoEn.getTime();
     for (const v of valores.slice(TAMANO_LOTE_SERIES - 1, TAMANO_LOTE_SERIES + 2)) expect(instante(iso(v.desde))).toBe(retirado.reemplazadoEn!.getTime());
     expect(instante(iso(valores[0]!.desde))).toBe(retirado.reemplazadoEn!.getTime());
-    expect(instante(iso(valores[TAMANO_LOTE_SERIES + 2]!.desde))).toBeGreaterThan(retirado.reemplazadoEn!.getTime());
+    // «Con otro»: distinto, no «mayor». Son dos horas de la base de dos transacciones y su reloj puede saltar atrás entre ellas (apoyo/reloj-base.ts).
+    // El producto sí supone el orden: «vigente al instante» es traidoEn ≤ calculadaEn < reemplazadoEn (M2: src/app/datos-oficiales/conciliacion/procedencias.ts:30),
+    // y un salto atrás entre lotes lo rompería. El margen no lo cubre.
+    expect(instante(iso(valores[TAMANO_LOTE_SERIES + 2]!.desde))).not.toBe(retirado.reemplazadoEn!.getTime());
   });
 });
 

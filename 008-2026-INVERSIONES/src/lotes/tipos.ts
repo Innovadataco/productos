@@ -5,7 +5,8 @@ export interface LoteFifo {
   readonly id: string;
   readonly fechaCompra: Date;
   readonly cantidad: bigint;
-  readonly costoTotal: Prisma.Decimal;
+  /** El costo a repartir entre las ventas. La BASE la elige quien llama (src/lotes/costo.ts): sin comisión en el tablero y en `construir`, con comisión en la venta simulada. */
+  readonly costo: Prisma.Decimal;
 }
 
 export interface VentaFifo {

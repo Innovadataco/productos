@@ -1,0 +1,26 @@
+/*
+ * Barra de la hora y el estado de la bolsa (layout raíz). Fija arriba, por encima del encabezado de cada página (z-index 5).
+ * Su altura es fija por ancho de pantalla y se publica en --alto-reloj: los encabezados fijos y los márgenes de desplazamiento
+ * la suman. Colores del tablero (contraste AA en claro y oscuro); sin animaciones.
+ */
+:root { --alto-reloj: 56px; }
+@media (max-width: 560px) { :root { --alto-reloj: 64px; } }
+
+.reloj-bolsa {
+  position: sticky; top: 0; z-index: 6; height: var(--alto-reloj); overflow: hidden;
+  display: flex; flex-direction: column; justify-content: center;
+  margin-inline: calc(-1 * max(16px, env(safe-area-inset-left, 0px))) calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
+  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  background: var(--bg-2); color: var(--fg); border-bottom: 1px solid var(--line);
+  font-size: 13px; line-height: 20px;
+}
+/* A11Y-2 (1.4.10, 2.4.11): con poca altura (400 % de zoom, teléfono de lado) la barra no se queda pegada: se desplaza con la página (como el encabezado, tablero.css). */
+@media (max-height: 480px) { .reloj-bolsa { position: static; } }
+.reloj-fila { margin: 0; min-width: 0; }
+.reloj-fecha { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reloj-estado { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* En el teléfono el estado puede ocupar dos líneas; la altura de la barra no cambia. */
+@media (max-width: 560px) {
+  .reloj-estado { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; line-height: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .reloj-bolsa { scroll-behavior: auto; transition: none; } }

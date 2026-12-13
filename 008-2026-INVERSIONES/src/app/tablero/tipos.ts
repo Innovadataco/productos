@@ -1,5 +1,6 @@
 /** Datos del tablero ya serializados (texto decimal), listos para cruzar del servidor al cliente. */
 import type { InstanteColombia } from "@/app/_comun/fecha-dato/tipos";
+import type { Frescura } from "@/conciliacion/leer";
 import type { ClaveRango } from "@/tablero/evolucion";
 import type { MotivoSinComparar } from "@/tablero/movimiento";
 
@@ -25,6 +26,8 @@ export interface FilaVista {
   readonly nemo: string;
   readonly cantidad: string;
   readonly costo: string;
+  /** El costo de lo que tiene CON la comisión de compra (solo para mostrar el costo promedio con comisión); null si la lectura no lo trajo. */
+  readonly costoConComision: string | null;
   readonly valor: string | null;
   readonly sinVender: string | null;
   readonly rentabilidadPct: string | null;
@@ -44,6 +47,11 @@ export interface FilaVista {
     readonly atrasado: boolean;
     readonly traidoEn: InstanteColombia | null;
     readonly fuente: string | null;
+    /** Días hábiles de la BVC que lleva este cierre sin renovarse (src/precios/atraso.ts); ausente o null: no se sabe. */
+    readonly habilesAtras?: number | null;
+    readonly aniosSinFestivos?: readonly number[];
+    readonly calendarioNoLeido?: boolean;
+    readonly masDelTope?: boolean;
   } | null;
   readonly lotesVivos: number;
   readonly serie: readonly { readonly fecha: string; readonly precio: string }[];
@@ -108,7 +116,12 @@ export interface EvolucionVista {
 }
 
 /**
- * La última conciliación con la certificación de A&V, tal como quedó guardada (sin recalcular): la línea que
- * enlaza a /conciliacion. null: todavía no hay certificación cargada.
+ * La última conciliación con la certificación de A&V, tal como quedó guardada, y si sigue al día frente a un recálculo
+ * (`frescura`; null: no se leyó o todavía no hay conciliación): la línea del tablero que enlaza al detalle en
+ * /datos-oficiales. null: todavía no hay certificación cargada.
  */
-export type LineaConciliacionVista = { readonly fechaCorte: string; readonly resultado: "CUADRA" | "NO_CUADRA" | "PARCIAL" | null } | null;
+export type LineaConciliacionVista = {
+  readonly fechaCorte: string;
+  readonly resultado: "CUADRA" | "NO_CUADRA" | "PARCIAL" | null;
+  readonly frescura: Frescura | null;
+} | null;
