@@ -244,6 +244,12 @@ docker run --rm --entrypoint age-keygen inv-008-vigia:<sha>
    - Corre `npm audit --omit=dev --audit-level=high`.
    - Construye con `buildx --platform linux/amd64 --provenance=false --sbom=false`.
    - Verifica `org.opencontainers.image.revision == <sha>` en las tres imágenes.
+   - Antes de construir mide el espacio libre del directorio de datos de Docker (`docker info`, con respaldo a `/var/lib/docker`) y se detiene con menos de 10 GB. En el Mac se detiene también si `DOCKER_HOST` o `DOCKER_CONTEXT` están definidas.
+   - Después de construir, deja de cada imagen de 008 solo las 3 últimas versiones, más la recién construida, la de producción y las que use algún contenedor. Para saber cuál es la de producción, exporte `INV_TAG_PRODUCCION` con el valor de `estado/sha-actual` del VPS (el sha completo, 40 hex):
+     ```sh
+     INV_TAG_PRODUCCION=<contenido de estado/sha-actual del VPS> scripts/construir-imagen.sh <sha> --guardar ~/inv-008-envio
+     ```
+     Si la variable falta, no tiene 40 hex o la imagen de producción no existe en el Mac (las tres: app, migrador y vigía), **no limpia nada** y lo avisa; el build y el `.tar` salen igual.
 3. **Enviar directo a `<raíz>/imagenes/`**, sin pasar por `/tmp`, con el usuario de SSH del VPS:
    ```sh
    rsync -a --rsync-path="sudo rsync" ~/inv-008-envio/inv-008-<sha>.tar* <usuario>@<vps>:<raíz>/imagenes/
