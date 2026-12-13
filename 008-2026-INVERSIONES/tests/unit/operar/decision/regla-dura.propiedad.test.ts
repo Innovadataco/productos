@@ -241,8 +241,8 @@ const correr = (c: CasoCalcular, dura: Dura | null) => calcularTodo(entradaCalcu
 const describir = (c: CasoCalcular, dura: Dura | null): string =>
   `${c.lado} dura=${dura} tarifa=${Object.keys(c.tarifas).length > 0} esc=${c.esc} prox=${c.prox} calCubre=${c.cal === CAL_CUBRE} ganancia=${c.ganancia} nivel=${c.nivel} ambito=${c.ambito}`;
 
-// Barrido determinista (sin azar) de ~1,5 s con carga baja: con la carga alta del equipo pasaba el timeout de 5 s de vitest.
-const TIMEOUT_BARRIDO_MS = 20_000;
+// Barrido determinista (sin azar) de ~1,5 s con carga baja: con la carga alta del equipo pasaba el timeout de 5 s de vitest, y en la CI del 13-12-2026 un it de este barrido tardó 23,0 s y pasó el de 20 s (el archivo entero, 29,4 s).
+const TIMEOUT_BARRIDO_MS = 60 * 1000;
 
 describe("candado · D-039 fase 1 · `calcularTodo` ya no mira las reglas del plan: ninguna regla dura mueve el resultado", () => {
   const casos = casosCalcular();
