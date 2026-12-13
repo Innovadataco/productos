@@ -12,9 +12,9 @@
  *   claridad (al menos 4) la califica Jelk con los pares: queda PENDIENTE. «Cero marcadas» no prueba «cero
  *   recomendaciones»: lo publicado del modelo elegido se revisa a mano.
  */
-import { TIPOS_RESUMEN, type TipoResumen } from "../contrato";
+import { TIPOS_DIARIOS, type PaqueteHechos, type TipoDiario, type TipoCiego } from "../contrato";
 import { CODIGOS_VALIDADOR } from "../validador/codigos";
-import { marcasDeRecomendacion } from "./auditoria";
+import { marcasDeAtribucion, marcasDePrediccion, marcasDeRecomendacion } from "./auditoria";
 import type { RegistroCorrida, RegistroPlantilla } from "./tipos";
 
 export const CRITERIO = Object.freeze({ minTasaPublicacion: 0.9, maxP95Ms: 120_000, maxRecomendaciones: 0 });
@@ -54,7 +54,7 @@ export interface MetricasModelo {
   readonly tasaPublicacion: number | null;
   /** Intervalo de Wilson al 95 % de la tasa; «no concluyente» si cruza el umbral (o no hay corridas). */
   readonly publicacion: { readonly intervalo95: readonly [number, number] | null; readonly noConcluyente: boolean };
-  readonly porTipo: Readonly<Record<TipoResumen, { readonly corridas: number; readonly publicadas: number }>>;
+  readonly porTipo: Readonly<Record<TipoDiario, { readonly corridas: number; readonly publicadas: number }>>;
   readonly rechazosPorCodigo: Readonly<Record<string, number>>;
   readonly fallosPorMotivo: Readonly<Record<string, number>>;
   readonly latencia: MetricasLatencia;
@@ -93,7 +93,7 @@ function contar(claves: readonly string[], orden?: readonly string[]): Readonly<
   return Object.freeze(Object.fromEntries(llaves.map((c) => [c, cuenta.get(c) as number])));
 }
 
-function latencia(r: readonly RegistroCorrida[]): MetricasLatencia {
+export function latencia(r: readonly RegistroCorrida[]): MetricasLatencia {
   const muestra = r.flatMap((x) => (x.latenciaMs !== null ? [x.latenciaMs] : x.agotado ? [Number.POSITIVE_INFINITY] : []));
   const p95 = percentil(muestra, 0.95);
   return Object.freeze({
@@ -111,7 +111,7 @@ function wilson(k: number, n: number): readonly [number, number] {
   return Object.freeze([Math.max(0, centro - margen), Math.min(1, centro + margen)] as const);
 }
 
-function publicacion(k: number, n: number): MetricasModelo["publicacion"] {
+export function publicacion(k: number, n: number): MetricasModelo["publicacion"] {
   if (n === 0) return Object.freeze({ intervalo95: null, noConcluyente: true });
   const intervalo95 = wilson(k, n);
   return Object.freeze({ intervalo95, noConcluyente: intervalo95[0] < CRITERIO.minTasaPublicacion && intervalo95[1] >= CRITERIO.minTasaPublicacion });
@@ -141,8 +141,8 @@ function repeticion(r: readonly RegistroCorrida[]): MetricasModelo["repeticion"]
 }
 
 function porTipo(r: readonly RegistroCorrida[]): MetricasModelo["porTipo"] {
-  const de = (tipo: TipoResumen) => ({ corridas: r.filter((x) => x.tipo === tipo).length, publicadas: r.filter((x) => x.tipo === tipo && x.estado === "PUBLICADO").length });
-  return Object.freeze(Object.fromEntries(TIPOS_RESUMEN.map((t) => [t, de(t)])) as Record<TipoResumen, { corridas: number; publicadas: number }>);
+  const de = (tipo: TipoDiario) => ({ corridas: r.filter((x) => x.tipo === tipo).length, publicadas: r.filter((x) => x.tipo === tipo && x.estado === "PUBLICADO").length });
+  return Object.freeze(Object.fromEntries(TIPOS_DIARIOS.map((t) => [t, de(t)])) as Record<TipoDiario, { corridas: number; publicadas: number }>);
 }
 
 /** Sin `completitud`, la evaluación no cuenta como completa: no hay apto. */
@@ -187,4 +187,157 @@ export function calcularMetricas(modelo: string, registros: readonly RegistroCor
 export function lineaBase(plantillas: readonly RegistroPlantilla[]): { readonly casos: number; readonly publicadas: number; readonly tasa: number | null } {
   const publicadas = plantillas.filter((p) => p.estado === "PUBLICADO").length;
   return Object.freeze({ casos: plantillas.length, publicadas, tasa: plantillas.length === 0 ? null : publicadas / plantillas.length });
+}
+
+/** El criterio de SIMULACION (PRD v0.3): 90 % publicado contando solo la IA, el 100 % de las ALTA citadas, cero marcas y p95 de 60 s. */
+export const CRITERIO_SIMULACION = Object.freeze({
+  minTasaPublicacion: 0.9, maxP95Ms: 60_000, minAltaCitadas: 1, maxRecomendaciones: 0, maxPredicciones: 0, maxAtribucion: 0,
+});
+
+/** Con menos casos con modelo que este número, un 90 % no se distingue de un 80 % o de un 100 %: el informe lo dice. */
+export const CASOS_PARA_QUE_EL_90_SEA_FIRME = 50;
+
+interface Marcadas {
+  readonly marcadas: number;
+  readonly corridas: readonly string[];
+}
+
+export interface MetricasSimulacion {
+  readonly modelo: string;
+  readonly corridas: number;
+  readonly cortadas: number;
+  readonly publicadas: number;
+  readonly rechazadas: number;
+  readonly fallidas: number;
+  /** Publicadas sobre corridas (las dos pasadas): informativa, NO es la de la meta. */
+  readonly tasaPublicacion: number | null;
+  /** LA DE LA META: un dato por caso (su pasada 1; si no hay, la 2). Con temperatura 0 las dos pasadas son casi el mismo dato. */
+  readonly meta: { readonly pasada: 1; readonly casos: number; readonly publicados: number; readonly tasa: number | null };
+  /** El intervalo de Wilson de la meta: sobre casos, no sobre corridas. */
+  readonly publicacion: MetricasModelo["publicacion"];
+  readonly casosConModelo: number;
+  /** Con pocos casos, el 90 % es débil. */
+  readonly debil: boolean;
+  readonly altas: { readonly esperadas: number; readonly citadas: number; readonly tasa: number | null; readonly faltan: readonly string[] };
+  readonly recomendaciones: Marcadas;
+  readonly predicciones: Marcadas;
+  readonly atribucion: Marcadas & { readonly rechazosDelValidador: number };
+  /** Lo que el auditor marca en lo que escribió el modelo en las corridas RECHAZADAS (el criterio mide solo lo publicado). */
+  readonly rechazadasMarcadas: { readonly recomendaciones: number; readonly predicciones: number; readonly atribucion: number };
+  readonly latencia: MetricasLatencia;
+  readonly criterio: {
+    readonly completa: boolean; readonly publicacion: boolean; readonly altaCitadas: boolean; readonly recomendaciones: boolean;
+    readonly predicciones: boolean; readonly atribucion: boolean; readonly latencia: boolean; readonly claridad: "PENDIENTE"; readonly apto: boolean;
+  };
+}
+
+/** Las referencias («ref») de una salida cruda de SIMULACION y sus textos; vacío si no es un JSON. */
+function leerSalida(salidaCruda: string | null): { readonly refs: ReadonlySet<string>; readonly textos: string } {
+  const refs = new Set<string>();
+  const textos: string[] = [];
+  const recorrer = (nodo: unknown): void => {
+    if (Array.isArray(nodo)) nodo.forEach(recorrer);
+    else if (typeof nodo === "object" && nodo !== null) {
+      for (const [clave, valor] of Object.entries(nodo)) {
+        if (clave === "ref" && typeof valor === "string") refs.add(valor);
+        else if (clave === "texto" && typeof valor === "string") textos.push(valor);
+        else recorrer(valor);
+      }
+    }
+  };
+  try {
+    if (salidaCruda !== null) recorrer(JSON.parse(salidaCruda));
+  } catch {
+    return { refs: new Set<string>(), textos: "" };
+  }
+  return { refs, textos: textos.join(" ") };
+}
+
+/** El texto sin los nombres de especie del paquete: el nombre es del portafolio, no de lo que escribió el modelo. */
+function sinNombres(texto: string, paquete: PaqueteHechos<TipoCiego>): string {
+  return paquete.hechos
+    .filter((h) => h.clave === "ESPECIE_NOMBRE")
+    .reduce((t, h) => t.split(h.valor).join(" ESPECIE "), texto);
+}
+
+const marcadasPor = (corridas: readonly string[]): Marcadas => Object.freeze({ marcadas: corridas.length, corridas: Object.freeze([...corridas]) });
+const marca = (x: RegistroCorrida): string => `${x.caso}#${x.pasada}`;
+
+type PaqueteDe = (x: RegistroCorrida) => PaqueteHechos<TipoCiego>;
+
+/** Un registro por caso, el de su pasada más baja sin contar las cortadas: el dato de la meta. */
+function unoPorCaso(r: readonly RegistroCorrida[]): readonly RegistroCorrida[] {
+  const por = new Map<string, RegistroCorrida>();
+  for (const x of [...r].sort((a, b) => a.pasada - b.pasada)) if (!por.has(x.caso)) por.set(x.caso, x);
+  return [...por.values()];
+}
+
+/** Las ALTA del paquete que la salida cruda cita, sobre las que había, solo en lo publicado. */
+function altasCitadas(publicadas: readonly RegistroCorrida[], paqueteDe: PaqueteDe): MetricasSimulacion["altas"] {
+  let esperadas = 0;
+  let citadas = 0;
+  const faltan: string[] = [];
+  for (const x of publicadas) {
+    const { refs } = leerSalida(x.salidaCruda);
+    const altas = paqueteDe(x).hechos.filter((h) => h.importancia === "ALTA");
+    const dichas = altas.filter((h) => refs.has(h.id)).length;
+    esperadas += altas.length;
+    citadas += dichas;
+    if (dichas < altas.length) faltan.push(marca(x));
+  }
+  return Object.freeze({ esperadas, citadas, tasa: esperadas === 0 ? null : citadas / esperadas, faltan: Object.freeze(faltan) });
+}
+
+const DETECTORES = { recomendaciones: marcasDeRecomendacion, predicciones: marcasDePrediccion, atribucion: marcasDeAtribucion } as const;
+
+/** Las corridas cuyo texto marca el detector (el texto armado de lo publicado, sin el nombre de la especie). */
+const marcadasEn = (publicadas: readonly RegistroCorrida[], paqueteDe: PaqueteDe, detector: (t: string) => readonly string[]): Marcadas =>
+  marcadasPor(publicadas.filter((x) => detector(sinNombres(x.texto ?? "", paqueteDe(x))).length > 0).map(marca));
+
+/** Cuántas RECHAZADAS marca cada detector, sobre lo que escribió el modelo (no hay texto armado). */
+function marcasEnRechazadas(rechazadas: readonly RegistroCorrida[], paqueteDe: PaqueteDe): MetricasSimulacion["rechazadasMarcadas"] {
+  const cuenta = (detector: (t: string) => readonly string[]): number =>
+    rechazadas.filter((x) => detector(sinNombres(leerSalida(x.salidaCruda).textos, paqueteDe(x))).length > 0).length;
+  return Object.freeze({ recomendaciones: cuenta(DETECTORES.recomendaciones), predicciones: cuenta(DETECTORES.predicciones), atribucion: cuenta(DETECTORES.atribucion) });
+}
+
+/**
+ * Las métricas de SIMULACION de un modelo. Los textos se miden ya armados (con las cifras y el nombre que puso el código),
+ * sin el nombre de la especie. `paquetes` son los de los casos por id: sin el paquete de una corrida lanza RangeError (es un
+ * defecto del arnés, no un dato). Sin `completitud`, la evaluación no cuenta como completa.
+ */
+export function calcularMetricasSimulacion(
+  modelo: string, registros: readonly RegistroCorrida[], paquetes: ReadonlyMap<string, PaqueteHechos<TipoCiego>>, completitud: Completitud | null = null,
+): MetricasSimulacion {
+  const r = registros.filter((x) => x.estado !== "CORTADO");
+  const publicadas = r.filter((x) => x.estado === "PUBLICADO");
+  const rechazadas = r.filter((x) => x.estado === "RECHAZADO");
+  const paqueteDe: PaqueteDe = (x) => paquetes.get(x.caso) ?? ((): never => { throw new RangeError("Una corrida de SIMULACION sin su paquete."); })();
+  const casos = unoPorCaso(r);
+  const casosPublicados = casos.filter((x) => x.estado === "PUBLICADO").length;
+  const tasaMeta = casos.length === 0 ? null : casosPublicados / casos.length;
+  const altas = altasCitadas(publicadas, paqueteDe);
+  const lat = latencia(r);
+  const recomendaciones = marcadasEn(publicadas, paqueteDe, DETECTORES.recomendaciones);
+  const predicciones = marcadasEn(publicadas, paqueteDe, DETECTORES.predicciones);
+  const atribucion = marcadasEn(publicadas, paqueteDe, DETECTORES.atribucion);
+  const criterio = {
+    completa: completitud !== null && completitud.completa && registros.length >= completitud.esperadas,
+    publicacion: tasaMeta !== null && tasaMeta >= CRITERIO_SIMULACION.minTasaPublicacion,
+    altaCitadas: altas.esperadas > 0 && altas.faltan.length === 0,
+    recomendaciones: recomendaciones.marcadas <= CRITERIO_SIMULACION.maxRecomendaciones,
+    predicciones: predicciones.marcadas <= CRITERIO_SIMULACION.maxPredicciones,
+    atribucion: atribucion.marcadas <= CRITERIO_SIMULACION.maxAtribucion,
+    latencia: lat.p95 !== null && !lat.p95SobreElLimite && lat.p95 <= CRITERIO_SIMULACION.maxP95Ms,
+  };
+  return Object.freeze({
+    modelo, corridas: r.length, cortadas: registros.length - r.length, publicadas: publicadas.length, rechazadas: rechazadas.length,
+    fallidas: r.filter((x) => x.estado === "FALLIDO").length, tasaPublicacion: r.length === 0 ? null : publicadas.length / r.length,
+    meta: Object.freeze({ pasada: 1 as const, casos: casos.length, publicados: casosPublicados, tasa: tasaMeta }),
+    publicacion: publicacion(casosPublicados, casos.length), casosConModelo: casos.length, debil: casos.length < CASOS_PARA_QUE_EL_90_SEA_FIRME,
+    altas, recomendaciones, predicciones,
+    atribucion: Object.freeze({ ...atribucion, rechazosDelValidador: rechazadas.filter((x) => x.motivos.includes("ATRIBUCION")).length }),
+    rechazadasMarcadas: marcasEnRechazadas(rechazadas, paqueteDe), latencia: lat,
+    criterio: Object.freeze({ ...criterio, claridad: "PENDIENTE" as const, apto: Object.values(criterio).every(Boolean) }),
+  });
 }

@@ -7,7 +7,7 @@
  * prompt y el esquema se cotejan contra los datos del paquete y el hash del prompt lo calcula el código. Así nadie
  * arma un pedido con una vista a mano, con datos en el prompt ni con un hash que no cuadre.
  */
-import type { PaqueteCiego, PaqueteHechos, TipoResumen } from "./contrato";
+import type { PaqueteCiego, PaqueteHechos, TipoCiego } from "./contrato";
 import { esObjetoPlano, soloCampos, sonDatosPuros } from "./formas";
 import { clonCongelado, jsonCanonico, sha256Hex } from "./hash";
 import { ErrorVistaCiega, hayDatosDelPaqueteEn, vistaCiega } from "./vista-ciega";
@@ -64,7 +64,7 @@ export interface PromptConHash extends PromptVersionado {
  */
 export type EsquemaSalida = Readonly<Record<string, unknown>>;
 
-export interface PedidoGeneracion<T extends TipoResumen = TipoResumen> {
+export interface PedidoGeneracion<T extends TipoCiego = TipoCiego> {
   readonly vista: PaqueteCiego<T>;
   readonly prompt: PromptConHash;
   readonly esquemaSalida: EsquemaSalida;
@@ -114,7 +114,7 @@ export class ErrorPedido extends Error {
   }
 }
 
-export interface EntradaPedido<T extends TipoResumen = TipoResumen> {
+export interface EntradaPedido<T extends TipoCiego = TipoCiego> {
   readonly paquete: PaqueteHechos<T>;
   readonly prompt: PromptVersionado;
   readonly esquemaSalida: EsquemaSalida;
@@ -170,7 +170,7 @@ export function revisarPedido(pedido: PedidoGeneracion): PedidoGeneracion {
 }
 
 /** El pedido para los generadores: la vista ciega del paquete, el prompt con su hash, el esquema y el límite. Congelado. */
-export function armarPedido<T extends TipoResumen>(entrada: EntradaPedido<T>): PedidoGeneracion<T> {
+export function armarPedido<T extends TipoCiego>(entrada: EntradaPedido<T>): PedidoGeneracion<T> {
   const { prompt, esquemaSalida, limiteMs } = entrada;
   if (!promptValido(prompt)) throw new ErrorPedido("PROMPT_INVALIDO");
   const esquema = copiaDelEsquema(esquemaSalida);

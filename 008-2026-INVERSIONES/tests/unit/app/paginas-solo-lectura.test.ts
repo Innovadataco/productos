@@ -12,6 +12,9 @@ const datosDelPlan = vi.hoisted(() => vi.fn());
 const datosDelDiario = vi.hoisted(() => vi.fn());
 const datosDeDecision = vi.hoisted(() => vi.fn());
 const datosDeConciliacion = vi.hoisted(() => vi.fn());
+const datosOficiales = vi.hoisted(() => vi.fn());
+const calendarioBvc = vi.hoisted(() => vi.fn());
+const datosDeRiesgo = vi.hoisted(() => vi.fn());
 const datosDeProyecciones = vi.hoisted(() => vi.fn());
 const obtenerResumen = vi.hoisted(() => vi.fn());
 const obtenerEvolucion = vi.hoisted(() => vi.fn());
@@ -23,19 +26,24 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/app/plan/datos", () => ({ datosDelPlan }));
 vi.mock("@/app/decisiones/datos", () => ({ datosDelDiario }));
 vi.mock("@/app/decisiones/[id]/datos", () => ({ datosDeDecision }));
-vi.mock("@/app/conciliacion/datos", () => ({ datosDeConciliacion }));
+vi.mock("@/app/datos-oficiales/conciliacion/datos", () => ({ datosDeConciliacion }));
+vi.mock("@/app/datos-oficiales/datos", () => ({ datosOficiales }));
+vi.mock("@/plan/lectura", () => ({ calendarioBvc }));
+// El riesgo del tablero (BORRADO de /analisis) tiene sus propias pruebas: aquí no se lee.
+vi.mock("@/app/tablero/riesgo/datos", () => ({ datosDeRiesgo }));
 vi.mock("@/app/proyecciones/datos", () => ({ datosDeProyecciones }));
 vi.mock("@/tablero/datos", () => ({ obtenerResumen }));
 vi.mock("@/tablero/datos-evolucion", () => ({ obtenerEvolucion }));
 vi.mock("@/conciliacion/leer", () => ({ ultimaConciliacion }));
 
 import Inicio from "@/app/page";
-import PaginaConciliacion from "@/app/conciliacion/page";
+import PaginaDatosOficiales from "@/app/datos-oficiales/page";
 import PaginaDecision from "@/app/decisiones/[id]/page";
 import PaginaDiario from "@/app/decisiones/page";
 import PaginaPlan from "@/app/plan/page";
 import PaginaProyecciones from "@/app/proyecciones/page";
 import { aVistaProyeccion } from "@/app/proyecciones/vista";
+import { datos as datosOficialesFicticios } from "../pantalla-datos-oficiales/ficticio";
 import { resultadoFicticio } from "../pantalla-proyecciones/ficticio";
 import { D, especie, resumenDe } from "../tablero/ficticio";
 
@@ -47,7 +55,7 @@ const PAGINAS: readonly (readonly [string, () => Promise<ReactElement>])[] = [
   ["Plan", () => PaginaPlan({ searchParams: vacio })],
   ["Decisiones", () => PaginaDiario({ searchParams: vacio })],
   ["Detalle de una decisión", () => PaginaDecision({ params: Promise.resolve({ id: "d-ficticia" }) })],
-  ["Conciliación", () => PaginaConciliacion({ searchParams: vacio })],
+  ["Datos oficiales (con el detalle de la conciliación)", () => PaginaDatosOficiales({ searchParams: vacio })],
   ["Proyecciones", () => PaginaProyecciones()],
 ];
 
@@ -65,6 +73,9 @@ beforeEach(() => {
   datosDelDiario.mockResolvedValue({ decisiones: [], truncado: false, resumen: { d30: CERO, d90: CERO }, inicioPlan: null, sinDecision: [], anteriores: [], filtro: null, filtroInvalido: false });
   datosDeDecision.mockResolvedValue({ estado: "NO_EXISTE" });
   datosDeConciliacion.mockResolvedValue({ estado: "SIN_CERTIFICACION" });
+  datosOficiales.mockResolvedValue(datosOficialesFicticios());
+  calendarioBvc.mockResolvedValue({ noHabiles: new Set(), aniosCubiertos: new Set([2026, 2027]) });
+  datosDeRiesgo.mockResolvedValue(null);
   datosDeProyecciones.mockResolvedValue({ hoy: "2027-03-17", historia: [], inicial: aVistaProyeccion(resultadoFicticio()), estado: "LISTO" });
   obtenerResumen.mockResolvedValue(resumenDe([especie({ nemotecnico: "FICT1", cantidad: 37n, costoVivo: D(4613) })]));
   obtenerEvolucion.mockResolvedValue({ metodo: "twr-acciones-v1", puntos: [], rangos: [], omitidos: 0, sinCierre: [] });
@@ -95,7 +106,7 @@ describe("la tarjeta del resumen (E5), también para la familia en solo lectura"
     exigirSesion.mockResolvedValue({ id: "u-familiar", email: "familiar@ejemplo.invalid", rol: "FAMILIA" });
     const raiz = document.createElement("div");
     raiz.innerHTML = renderToStaticMarkup(await pagina());
-    expect(resumenDelDia).toHaveBeenCalledWith(expect.anything(), tipo, "u-familiar");
+    expect(resumenDelDia).toHaveBeenCalledWith(expect.anything(), tipo, "u-familiar", { dueno: false });
     expect(raiz.querySelector(`#t-resumen-ia-${tipo.toLowerCase()}`)?.textContent).toBe(`Resumen ficticio ${tipo}`);
   });
 

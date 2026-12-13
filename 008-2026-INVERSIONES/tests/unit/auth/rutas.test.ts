@@ -1,5 +1,5 @@
 // Rutas públicas del login (D-014): solo /ingresar, /definir-clave, el POST de ingreso, el POST del
-// enlace y GET /api/salud, más las del segundo paso (TOTP), que no exigen sesión porque exigen la
+// enlace, GET /api/salud y GET /api/bolsa/ahora (solo la hora, para el reloj de la bolsa), más las del segundo paso (TOTP), que no exigen sesión porque exigen la
 // pre-sesión en el servidor. Todo lo demás exige sesión (también lo que agreguen otros frentes).
 import { describe, expect, it } from "vitest";
 import { esPublica } from "@/auth/rutas";
@@ -13,6 +13,8 @@ describe("esPublica", () => {
     ["POST", "/api/sesion/definir-clave"],
     ["GET", "/api/salud"],
     ["HEAD", "/api/salud"],
+    ["GET", "/api/bolsa/ahora"],
+    ["HEAD", "/api/bolsa/ahora"],
     ["GET", "/totp"],
     ["GET", "/totp/enrolar"],
     ["POST", "/api/sesion/totp"],
@@ -28,6 +30,10 @@ describe("esPublica", () => {
     ["GET", "/api/sesion/ingresar"],
     ["POST", "/api/sesion/salir"],
     ["POST", "/api/salud"],
+    ["POST", "/api/bolsa/ahora"],
+    ["GET", "/api/bolsa"],
+    ["GET", "/api/bolsa/ahora/otra"],
+    ["GET", "/api/bolsa/AHORA"],
     ["GET", "/ingresar/otra"],
     ["GET", "/ingresar/"],
     ["GET", "/api/salud/detalle"],

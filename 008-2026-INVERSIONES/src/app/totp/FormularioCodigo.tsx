@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useHidratado } from "../ingresar/useHidratado";
 import { enviarCodigo } from "./enviar";
 
@@ -37,6 +37,11 @@ export function FormularioCodigo<T>({ ruta, boton, permiteRecuperacion, alEntrar
   const [estado, setEstado] = useState<Estado>({ tipo: "listo", aviso: "" });
   const enCurso = useRef(false);
   const campo = useRef<HTMLInputElement>(null);
+
+  // El foco inicial va en un efecto y no en el atributo de enfoque automático (jsx-a11y/no-autofocus): solo donde la página lo pide, una vez, al abrir.
+  useEffect(() => {
+    if (enfocar) campo.current?.focus();
+  }, [enfocar]);
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -90,7 +95,6 @@ export function FormularioCodigo<T>({ ruta, boton, permiteRecuperacion, alEntrar
         spellCheck={false}
         required
         maxLength={modo === "app" ? 8 : 24}
-        autoFocus={enfocar}
         {...invalido}
       />
       <p className="acceso-aviso" role="alert" id={ID_AVISO}>

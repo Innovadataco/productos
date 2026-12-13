@@ -50,7 +50,7 @@ describe("decretos que cuentan · frontera", () => {
     expect(conFiltro).toEqual([path.join("datos-oficiales", "decretos", "vigentes.ts")]);
     for (const lector of [path.join(SRC, "datos-oficiales", "decretos", "leer.ts"), path.join(SRC, "proyecciones", "leer.ts")]) {
       const texto = readFileSync(lector, "utf8");
-      expect(texto, lector).toMatch(/\bDECRETOS_QUE_CUENTAN\b[^;]*from\s+["'][./]*(datos-oficiales\/decretos\/)?vigentes["']/);
+      expect(texto, lector).toMatch(/\b(?:DECRETOS_QUE_CUENTAN|DECRETOS_EN_PESOS|DECRETOS_EN_USD)\b[^;]*from\s+["'][./]*(datos-oficiales\/decretos\/)?vigentes["']/);
     }
   });
 

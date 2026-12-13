@@ -2,7 +2,9 @@
 import { Prisma } from "@prisma/client";
 import { cifrarCrudo } from "../../cifrado/campos";
 import type { Llavero } from "../../cifrado/llavero";
+import type { CalendarioBvc } from "../../precios/negociacion";
 import { DIAS_LIQUIDACION, sumarDiasHabiles } from "../liquidacion";
+import { fechaDeOperacion } from "./fecha-operacion";
 import type { RegistroConClave } from "./clave";
 import type { HechoCaja, HechoDividendo, HechoOrden } from "./filas";
 
@@ -20,6 +22,7 @@ export interface Contexto {
   instrumentosCreados(): number;
   readonly noHabiles: ReadonlySet<string>;
   readonly aniosSembrados: ReadonlySet<number>;
+  readonly calendario: CalendarioBvc;
   /** clave `${instrumentoId}|${AAAA-MM-DD}` → id del evento cuya fracción se pagó ese día. */
   readonly fracciones: ReadonlyMap<string, string>;
 }
@@ -35,6 +38,8 @@ export async function prepararContexto(tx: Tx, registros: readonly RegistroConCl
   const eventos = registros.some((r) => r.registro.tipo === "TRII_DIVIDENDOS")
     ? await tx.eventoCorporativo.findMany({ where: { fechaPagoFraccion: { not: null } }, select: { id: true, destinoId: true, fechaPagoFraccion: true } })
     : [];
+  const noHabiles = new Set(calendario.filter((c) => !c.esHabil).map((c) => dia(c.dia)));
+  const aniosSembrados = new Set(calendario.map((c) => c.dia.getUTCFullYear()));
   return {
     async instrumentoId(nemotecnico) {
       const enCache = cache.get(nemotecnico);
@@ -46,8 +51,9 @@ export async function prepararContexto(tx: Tx, registros: readonly RegistroConCl
       return id;
     },
     instrumentosCreados: () => creados,
-    noHabiles: new Set(calendario.filter((c) => !c.esHabil).map((c) => dia(c.dia))),
-    aniosSembrados: new Set(calendario.map((c) => c.dia.getUTCFullYear())),
+    noHabiles,
+    aniosSembrados,
+    calendario: { noHabiles, aniosCubiertos: aniosSembrados },
     fracciones: new Map(eventos.map((e) => [`${e.destinoId}|${dia(e.fechaPagoFraccion!)}`, e.id])),
   };
 }
@@ -64,13 +70,15 @@ async function crearHecho(tx: Tx, ctx: Contexto, filaFuenteId: string, r: Regist
   }
   if (registro.tipo === "TRII_ORDENES") {
     const h: HechoOrden = registro.hecho;
-    const liquidacion = sumarDiasHabiles(h.fechaOperacion, DIAS_LIQUIDACION, ctx.noHabiles);
-    for (const anio of [h.fechaOperacion.getUTCFullYear(), liquidacion.getUTCFullYear()]) {
-      if (!ctx.aniosSembrados.has(anio)) throw new ErrorImportacion("CALENDARIO_BVC_INCOMPLETO", fila);
-    }
+    // La hora del CSV es la de la orden puesta: la operación es la primera rueda desde entonces. Si el calendario no
+    // cubre un año que toca la cuenta, la fecha queda por verificar: el archivo se rechaza y no se guarda un supuesto.
+    const operacion = fechaDeOperacion(h.puestaEn, ctx.calendario);
+    if (operacion.estado !== "OK") throw new ErrorImportacion("CALENDARIO_BVC_INCOMPLETO", fila);
+    const liquidacion = sumarDiasHabiles(operacion.fecha, DIAS_LIQUIDACION, ctx.noHabiles);
+    if (!ctx.aniosSembrados.has(liquidacion.getUTCFullYear())) throw new ErrorImportacion("CALENDARIO_BVC_INCOMPLETO", fila);
     await tx.orden.create({
       data: {
-        filaFuenteId, ejecutadaEn: h.ejecutadaEn, fechaOperacion: h.fechaOperacion, fechaLiquidacion: liquidacion,
+        filaFuenteId, puestaEn: h.puestaEn, fechaOperacion: operacion.fecha, fechaLiquidacion: liquidacion,
         instrumentoId: await ctx.instrumentoId(h.nemotecnico), lado: h.lado, estado: h.estado,
         cantidadCompletada: h.cantidadCompletada, cantidadSolicitada: h.cantidadSolicitada, cantidadPendiente: h.cantidadPendiente,
         precioUnitario: dec(h.precioUnitario), totalInvertido: dec(h.totalInvertido), comision: dec(h.comision), totalEstimado: dec(h.totalEstimado),

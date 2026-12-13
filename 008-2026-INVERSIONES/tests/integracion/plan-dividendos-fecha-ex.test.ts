@@ -22,6 +22,7 @@ import { resultadoDeDecision } from "@/plan/resultado-db";
 import { resultadosDeDecisiones } from "@/plan/resultados-lote";
 import { crearVersionPlan } from "@/plan/versiones";
 import { fechaEnBogota } from "@/precios/horario";
+import { baseDeLaCorrida } from "./apoyo/base-en-rueda";
 
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-5);
@@ -72,6 +73,8 @@ beforeAll(async () => {
   if (!nombre.endsWith("_test")) throw new Error(`Se negó a correr sobre «${nombre}»: solo bases *_test`);
   const ultima = await db.planVersion.findFirst({ orderBy: { version: "desc" } });
   if (ultima && ultima.vigenteDesde >= base) base = sumarDias(ultima.vigenteDesde, 1);
+  // Las órdenes (días 0, 43 y 44) se ponen a las 10:00 a. m.: sus días tienen que ser de rueda para que operen ese mismo día.
+  base = await baseDeLaCorrida(db, base, [0, 43, 44]);
   if (d(ULTIMO_DIA) >= HOY) throw new Error("La base de pruebas tiene versiones del plan demasiado recientes para medir 90 días: reiníciela.");
   duenoId = (await db.usuario.create({ data: { email, rol: "DUENO" } })).id;
   // P: compra 1.237 el día 0; compra 311 el día 43 y vende 97 el día 44 (después de la ex del 41 y antes del pago del 48);

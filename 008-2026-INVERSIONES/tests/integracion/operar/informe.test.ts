@@ -29,9 +29,10 @@ const NEMO = { a: `OP${corrida}A`, b: `OP${corrida}B`, c: `OP${corrida}C` } as c
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const ENCABEZADO_ORDENES = "Fecha y hora,Símbolo de la acción,Tipo de orden,Estado,Acciones completadas,Acciones pendientes,Precio por acción,Total invertido,Valor comisión,Total estimado";
 const HOY_REAL = fechaEnBogota(new Date());
-const COMPRA = new Date("2022-02-02T00:00:00.000Z");
+// Desde 2023: tests/integracion/conciliacion.test.ts exige que ningún archivo escriba órdenes ni lotes antes de 2023 (sus cortes son de 2022).
+const COMPRA = new Date("2023-02-02T00:00:00.000Z");
 /** La vigencia más temprana que usa la prueba (si la base no tiene un plan posterior): un año que el calendario cubre. */
-const VIGENCIA_MINIMA = new Date("2022-02-09T00:00:00.000Z");
+const VIGENCIA_MINIMA = new Date("2023-02-09T00:00:00.000Z");
 const ULTIMO_ANIO_CALENDARIO = 2027;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const trii = (d: Date) => `"${d.getUTCDate()} ${MESES[d.getUTCMonth()]} ${d.getUTCFullYear()}, 10:00 a. m."`;
@@ -138,6 +139,8 @@ describe("datosDeOperar contra la base", () => {
     expect(v.preciosAtrasados).toBe(false);
     expect([NEMO.a, NEMO.b, NEMO.c].map((n) => [especie(v, n)?.cantidad, especie(v, n)?.atrasado])).toEqual([["37", false], ["113", false], ["19", true]]);
     expect(especie(v, NEMO.a)?.valor).toBe("170100.47");
+    // H10-REV B8: devuelve también el tablero que leyó (la hoja de vida lo reusa y no lo lee de nuevo), con las filas de donde salen las especies.
+    expect(v.tablero.filas.length).toBeGreaterThan(0);
   });
 
   it("sus reglas de la versión vigente, en sus grupos: A se cumple, B está cerca y C no tiene cierre al día", async () => {

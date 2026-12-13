@@ -5,11 +5,12 @@
  * pantalla la ve también la familia. Reusa el formato del tablero y del plan.
  */
 import type { AccionPlan, CondicionRegla } from "@prisma/client";
+import { dolares, NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/moneda";
 import { DIAS_FECHAS, UMBRAL_CERCANA_PCT } from "@/operar/informe/armar";
 import { TEXTO_TIPO } from "../datos-oficiales/formato-decretos";
 import { fecha, n, numero } from "../tablero/formato";
 import { precio } from "../_plan/formato";
-import { textoAccionRegla, textoPlazo } from "../_plan/textos";
+import { textoAccionRegla, textoDistanciaAlNivel, textoPlazo, type ReglaDelNivel } from "../_plan/textos";
 import type { CierreVista, EstadoReglaVista, FechaVista, ReglaOperarVista, ReglasVista } from "./tipos";
 
 export const AVISO_DECISION = "Información calculada por Inversiones con su plan. La decisión es suya. Inversiones no recomienda comprar ni vender.";
@@ -75,6 +76,11 @@ function condicionYNivel(r: Accion): string {
   }
 }
 
+/** H10 · la regla en una línea, tal como el dueño la escribió: «vender 37 acciones si el cierre queda por debajo de $ 4.613,17»; una regla escrita (LIBRE) se cita entre comillas. */
+export function textoReglaCorta(r: Accion & { readonly detalle: string }): string {
+  return r.condicion === "LIBRE" ? `«${r.detalle}»` : `${accionYCantidad(r)}${condicionYNivel(r)}`;
+}
+
 const deLaRegla = (especie: string | null): string => `su regla de ${especie ?? "portafolio"}`;
 
 /** «Su regla de FICTICIA-A dice: vender 37 acciones si el cierre queda por debajo de $ 4.613,17.» */
@@ -86,18 +92,6 @@ export function fraseRegla(r: ReglaOperarVista): string {
 }
 
 export const textoPlazoRegla = (plazo: string | null, vencido: boolean): string => `Plazo: ${textoPlazo(plazo, vencido)}.`;
-
-/** «+1,79 %», «−2,99 %»: con signo y dos decimales (los de `estadoDelNivel`). */
-/** «le falta bajar 0,65 % para tocar su nivel» (distancia negativa) o «le falta subir 1,79 %…» (positiva). */
-export function faltaParaElNivel(pct: string): string {
-  const v = n(pct);
-  return `le falta ${v < 0 ? "bajar" : "subir"} ${numero(Math.abs(v), 2)} % para tocar su nivel.`;
-}
-
-export function distancia(pct: string): string {
-  const v = n(pct);
-  return `${v > 0 ? "+" : ""}${numero(v, 2)} %`;
-}
 
 export interface TextoEstado {
   readonly principal: string;
@@ -118,7 +112,7 @@ const tocadaVencida = (c: CierreVista, lado: keyof typeof LADO): TextoEstado => 
  * Cómo está la regla hoy. Solo una regla tocada y en plazo dice «se cumple»; si la carga de precios se detuvo, no dice
  * «Hoy»: dice con qué cierre se cumple.
  */
-export function textoEstadoRegla(e: EstadoReglaVista, preciosAtrasados: boolean, plazoVencido = false): TextoEstado {
+export function textoEstadoRegla(e: EstadoReglaVista, preciosAtrasados: boolean, plazoVencido = false, regla?: ReglaDelNivel): TextoEstado {
   switch (e.tipo) {
     case "TOCADA":
       if (plazoVencido) return tocadaVencida(e.cierre, e.lado);
@@ -131,7 +125,7 @@ export function textoEstadoRegla(e: EstadoReglaVista, preciosAtrasados: boolean,
     case "EN_EL_NIVEL":
       return { principal: `El cierre del ${fecha(e.cierre.fecha)} quedó en el nivel: ${precio(e.cierre.precio)}.`, aviso: false };
     case "A_DISTANCIA":
-      return { principal: `El cierre del ${fecha(e.cierre.fecha)} fue de ${precio(e.cierre.precio)}: ${faltaParaElNivel(e.distanciaPct)}`, aviso: false };
+      return { principal: `El cierre del ${fecha(e.cierre.fecha)} fue de ${precio(e.cierre.precio)}, ${textoDistanciaAlNivel(e.distanciaPct, regla)}.`, aviso: false };
     case "SIN_CIERRE_AL_DIA":
       return {
         principal: e.ultimo
@@ -157,6 +151,9 @@ export function textoTenencia(tenencia: string): string {
   return v === 0 ? "sin acciones hoy" : `con ${acciones(tenencia)} hoy`;
 }
 
+/** El valor por acción de un ex-dividendo: «$ 37,91»; en USD (DIV-USD), «US$ 0,20», sin convertir. */
+const valorDelDecreto = (f: Extract<FechaVista, { tipo: "EX_DIVIDENDO" }>): string => (f.moneda === "USD" ? dolares(f.valorPorAccion) : precio(f.valorPorAccion));
+
 export interface TextoFecha {
   readonly cuando: string;
   readonly que: string;
@@ -168,7 +165,7 @@ export function textoFecha(f: FechaVista): TextoFecha {
     return {
       cuando: fecha(f.fecha),
       que: `Ex-dividendo de ${f.especie ?? "una especie sin nemotécnico"}`,
-      detalle: `${TEXTO_TIPO[f.tipoDividendo].toLowerCase()}, cuota ${f.cuota}: ${precio(f.valorPorAccion)} por acción; pago el ${fecha(f.fechaPago)}; ${textoTenencia(f.tenencia)}.`,
+      detalle: `${TEXTO_TIPO[f.tipoDividendo].toLowerCase()}, cuota ${f.cuota}: ${valorDelDecreto(f)} por acción${f.moneda === "USD" ? ` (${NOTA_USD_SIN_CONVERTIR})` : ""}; pago el ${fecha(f.fechaPago)}; ${textoTenencia(f.tenencia)}.`,
     };
   }
   return { cuando: fecha(f.fecha), que: `Último día del plazo de ${deLaRegla(f.especie)}, que dice`, detalle: `${accionYCantidad(f)}${condicionYNivel(f)}.` };

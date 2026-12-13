@@ -168,7 +168,7 @@ describe("CHECK de defensa en profundidad (NOT VALID)", () => {
     const especie = await accion(tx);
     await tx.orden.create({
       data: {
-        filaFuenteId: fila.id, ejecutadaEn: new Date(`${operacion}T15:00:00Z`), fechaOperacion: new Date(operacion), fechaLiquidacion: new Date(liquidacion),
+        filaFuenteId: fila.id, puestaEn: new Date(`${operacion}T15:00:00Z`), fechaOperacion: new Date(operacion), fechaLiquidacion: new Date(liquidacion),
         instrumentoId: especie.id, lado: "COMPRA", estado: "APROBADO", cantidadCompletada: 1n, precioUnitario: dec("10"),
         totalInvertido: dec("10"), comision: dec("0"), totalEstimado: dec("10"),
       },

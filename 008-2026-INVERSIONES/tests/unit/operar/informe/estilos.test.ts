@@ -37,7 +37,7 @@ describe("estilos de src/app/operar", () => {
   });
 
   it("toda regla cuelga de .operar (o de la página que la contiene) y no hay colores fijos", () => {
-    const selectores = [...sinComentarios.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim()).flatMap((s) => s.split(",").map((x) => x.trim()));
+    const selectores = [...sinComentarios.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim()).flatMap((s) => s.split(",").map((x) => x.trim())).filter((s) => !s.startsWith("@"));
     expect(selectores.length).toBeGreaterThan(5);
     expect(selectores.filter((s) => !s.startsWith(".operar ") && !s.startsWith("html:has(main.operar)"))).toEqual([]);
     expect(sinComentarios).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);

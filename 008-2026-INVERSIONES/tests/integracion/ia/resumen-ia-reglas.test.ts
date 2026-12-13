@@ -9,6 +9,7 @@ import { construirPaquete } from "@/ia/paquete";
 import { sha256Hex } from "@/ia/hash";
 import { filaDeResumen, type FilaResumen } from "@/ia/registro/fila";
 import { ENTRADAS_FICTICIAS } from "../../unit/ia/apoyo/hechos.ficticio";
+import { MARGEN_RELOJ_BASE_MS, SUENO_MS, UMBRAL_SUENO_MS } from "../apoyo/reloj-base";
 
 const db = new PrismaClient();
 const NO_DUENO = "pg_write_all_data";
@@ -22,6 +23,24 @@ const comun = { paquete, prompt: { version: "resumen-diario-v1", hash: sha256Hex
 const PUBLICADO = filaDeResumen({ ...comun, estado: "PUBLICADO", exito, texto: "Resumen ficticio." });
 const RECHAZADO = filaDeResumen({ ...comun, estado: "RECHAZADO", exito, motivos: ["CIFRA_SUELTA"] });
 const FALLIDO = filaDeResumen({ ...comun, estado: "FALLIDO", puerta: "local", motivo: "MODELO_NO_DISPONIBLE", detalles: ["CONEXION_RECHAZADA"] });
+
+/**
+ * Frente B (B4): la misma fila, como de SIMULACION con `hechos-v2` (el contrato v2 de A todavía no existe en esta rama: lo que
+ * la base mira son SOLO el tipo, la versión, el hash y el día del paquete guardado, y se arman a mano, inventados).
+ */
+const HASH_SIMULACION = sha256Hex("paquete ficticio de la simulación");
+const comoSimulacion = (f: FilaResumen, cambios: { readonly hechos?: Record<string, unknown>; readonly hechosVersion?: string } = {}): FilaResumen =>
+  ({
+    ...f,
+    tipo: "SIMULACION",
+    hechosHash: HASH_SIMULACION,
+    hechosVersion: cambios.hechosVersion ?? "hechos-v2",
+    hechos: { ...(f.hechos as Record<string, unknown>), tipo: "SIMULACION", version: "hechos-v2", hash: HASH_SIMULACION, ...cambios.hechos },
+    promptVersion: "resumen-simulacion-v1",
+  }) as unknown as FilaResumen;
+const SIM_PUBLICADO = comoSimulacion(PUBLICADO);
+const SIM_RECHAZADO = comoSimulacion(RECHAZADO);
+const SIM_FALLIDO = comoSimulacion(FALLIDO);
 
 type Fila = Omit<FilaResumen, "motivos"> & { readonly motivos: readonly (string | null)[]; readonly generadoEn?: Date };
 let corrida = 0;
@@ -130,6 +149,53 @@ describe("resumen_ia: cada CHECK muerde", () => {
   });
 });
 
+// Frente B (B4): SIMULACION con hechos-v2. Aplican las CHECK de siempre de resumen_ia (estado, motivos, puerta, hechos, formas,
+// textos y conteos, revisadas en la migración 20261122175656_resumen_ia): ninguna menciona la lista de tipos ni exige hechos-v1
+// (formas pide ^hechos-v[1-9][0-9]*$), así que no hay CHECK que cambiar; esto lo prueba.
+describe("resumen_ia: SIMULACION con hechos-v2", () => {
+  it("control positivo: PUBLICADO, RECHAZADO y FALLIDO de SIMULACION con hechos-v2 entran (y se leen de vuelta con su tipo)", async () => {
+    const { error, valor } = await enTransaccion(async (tx) => {
+      for (const f of [SIM_PUBLICADO, SIM_RECHAZADO, SIM_FALLIDO]) await insertar(tx, f);
+      return tx.$queryRaw<{ estado: string; tipo: string; v: string }[]>`SELECT "estado"::text AS estado, "tipo"::text AS tipo, "hechosVersion" AS v FROM "resumen_ia" WHERE "hechosHash" = ${HASH_SIMULACION} ORDER BY "estado"`;
+    });
+    expect(error).toBeNull();
+    expect(valor).toEqual([
+      { estado: "FALLIDO", tipo: "SIMULACION", v: "hechos-v2" },
+      { estado: "PUBLICADO", tipo: "SIMULACION", v: "hechos-v2" },
+      { estado: "RECHAZADO", tipo: "SIMULACION", v: "hechos-v2" },
+    ]);
+  });
+
+  it("los tres de hoy siguen con hechos-v1 y entran en el mismo registro (DIARIO no cambió)", async () => {
+    expect(PUBLICADO.hechosVersion).toBe("hechos-v1");
+    expect(await errorAlInsertar(PUBLICADO, SIM_PUBLICADO)).toBeNull();
+  });
+
+  it.each<[string, Fila, string]>([
+    ["la versión de la columna distinta de la de los hechos (v1 contra v2)", comoSimulacion(PUBLICADO, { hechosVersion: "hechos-v1" }), "resumen_ia_hechos_chk"],
+    ["el tipo de los hechos distinto del de la columna", comoSimulacion(PUBLICADO, { hechos: { tipo: "DIARIO" } }), "resumen_ia_hechos_chk"],
+    ["el hash de los hechos distinto del de la columna", comoSimulacion(PUBLICADO, { hechos: { hash: "b".repeat(64) } }), "resumen_ia_hechos_chk"],
+    ["una versión que no es hechos-vN", comoSimulacion(PUBLICADO, { hechosVersion: "hechos-v0", hechos: { version: "hechos-v0" } }), "resumen_ia_formas_chk"],
+    ["PUBLICADO sin texto", { ...SIM_PUBLICADO, texto: null }, "resumen_ia_estado_chk"],
+    ["RECHAZADO con texto", { ...SIM_RECHAZADO, texto: "Texto ficticio." }, "resumen_ia_estado_chk"],
+    ["FALLIDO con salida del modelo", { ...SIM_FALLIDO, salidaModelo: "{}" }, "resumen_ia_estado_chk"],
+    ["PUBLICADO con motivos", { ...SIM_PUBLICADO, motivos: ["LONGITUD"] }, "resumen_ia_motivos_chk"],
+    ["FALLIDO sin motivo de fallo", { ...SIM_FALLIDO, motivos: ["CIFRA_SUELTA"] }, "resumen_ia_motivos_chk"],
+  ])("sigue mordiendo con SIMULACION: %s", async (_nombre, fila, restriccion) => {
+    expect(await errorAlInsertar(fila)).toMatch(new RegExp(`violates check constraint \\\\?"${restriccion}\\\\?"`));
+  });
+
+  it("resumen_ia_publicado_key muerde: dos PUBLICADO de SIMULACION con la misma clave chocan (23505), y RECHAZADO y FALLIDO se repiten", async () => {
+    expect(await errorAlInsertar(SIM_PUBLICADO, SIM_PUBLICADO)).toMatch(/23505[\s\S]*Key \(tipo, \\?"fechaNegocio\\?", \\?"hechosHash\\?", \\?"promptHash\\?", \\?"modeloDigest\\?"\)/);
+    expect(await errorAlInsertar(SIM_RECHAZADO, SIM_RECHAZADO, SIM_FALLIDO, SIM_FALLIDO, SIM_PUBLICADO)).toBeNull();
+  });
+
+  it("la clave incluye el tipo: un PUBLICADO de SIMULACION y otro de otro tipo con el mismo hash, prompt y digest no chocan", async () => {
+    const otroTipo = { ...SIM_PUBLICADO, tipo: "REGLAS", hechos: { ...(SIM_PUBLICADO.hechos as object), tipo: "REGLAS" } } as unknown as FilaResumen;
+    expect(await errorAlInsertar(SIM_PUBLICADO, otroTipo)).toBeNull();
+  });
+});
+
 describe("resumen_ia: a lo sumo un PUBLICADO por clave", () => {
   it("dos PUBLICADO con la misma clave chocan (23505, la clave de resumen_ia_publicado_key)", async () => {
     // PostgreSQL nombra las columnas del índice (no su nombre): son las de resumen_ia_publicado_key, y es el único único.
@@ -168,8 +234,8 @@ describe("resumen_ia: la hora del registro la pone la base", () => {
       return { antes, ...(await leerHora(tx)) };
     });
     expect(error).toBeNull();
-    expect(valor!.g.getTime()).toBeGreaterThanOrEqual(valor!.antes.getTime());
-    expect(valor!.g.getTime()).toBeLessThanOrEqual(valor!.ahora.getTime());
+    expect(valor!.g.getTime()).toBeGreaterThanOrEqual(valor!.antes.getTime() - MARGEN_RELOJ_BASE_MS);
+    expect(valor!.g.getTime()).toBeLessThanOrEqual(valor!.ahora.getTime() + MARGEN_RELOJ_BASE_MS);
   });
 
   it("el dueño la conserva (restauración de solo datos), y si no la manda, la pone el DEFAULT", async () => {
@@ -190,13 +256,13 @@ describe("resumen_ia: la hora del registro la pone la base", () => {
   it("es la hora de la fila, no la de la transacción: una transacción sostenida no fecha en el pasado", async () => {
     const { error, valor } = await enTransaccion(async (tx) => {
       const inicio = (await tx.$queryRaw<{ t: Date }[]>`SELECT now() AS t`)[0]!.t;
-      await tx.$executeRawUnsafe("SELECT pg_sleep(0.05)");
+      await tx.$executeRawUnsafe(`SELECT pg_sleep(${SUENO_MS / 1000})`);
       await tx.$executeRawUnsafe(`SET LOCAL ROLE ${NO_DUENO}`);
       await insertar(tx, PUBLICADO);
       await tx.$executeRawUnsafe("RESET ROLE");
       return { inicio, ...(await leerHora(tx)) };
     });
     expect(error).toBeNull();
-    expect(valor!.g.getTime()).toBeGreaterThan(valor!.inicio.getTime());
+    expect(valor!.g.getTime() - valor!.inicio.getTime()).toBeGreaterThanOrEqual(UMBRAL_SUENO_MS);
   });
 });

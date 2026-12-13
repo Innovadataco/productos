@@ -1,8 +1,9 @@
 /**
  * El límite del simulador de /operar, en memoria del proceso (la app es un solo contenedor), además del tope general de
  * /api por IP (src/proxy.ts): SIMULACIONES_POR_MINUTO por usuario en una ventana fija. Vive en globalThis (como el
- * turno de las proyecciones), con su propia clave: no comparte la cuota con el simulador de Proyecciones. El cálculo es
- * corto (sin azar ni trayectorias): no hace falta un turno del proceso. Puro (sin base).
+ * turno de las proyecciones), con su propia clave: no comparte la cuota con el simulador de Proyecciones. Este límite
+ * cuenta pedidos de simulación; el cálculo con trayectorias (la proyección de la especie, los escenarios del análisis y la
+ * decisión del dueño) corre dentro del turno de las proyecciones (src/app/proyecciones/turno.ts), cada uno con su clave. Puro (sin base).
  */
 import { crearLimitador, type Decision, type Limitador } from "@/auth/limite-api";
 

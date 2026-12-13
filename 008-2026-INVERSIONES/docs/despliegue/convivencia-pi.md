@@ -110,9 +110,12 @@ sudo env INV_TAG=$(sudo cat "$B/estado/sha-actual") $COMPOSE up -d --wait && sud
 | respaldo | 128m |
 | vigía | 32m |
 | entrada (relé TCP) | 32m |
+| precios | 96m |
+| IA | 128m |
+| alertas | 64m |
 | migrador (un solo uso) | 256m |
 
-Corriendo en reposo, el techo es de **1.088 MiB**. La entrada, medida en el Mac (arm64): unos 9 MiB en reposo y 14,7 MiB de pico con 60 conexiones quietas. En amd64, **por verificar** en la medición del despliegue. Un OOM de la entrada cuenta para el criterio de corte, como cualquier otro.
+Corriendo en reposo, el techo es de **1.376 MiB**: 1.088 MiB (app, base, respaldo, vigía y entrada) más precios (96), IA (128) y alertas (64). El migrador, de un solo uso, no cuenta. Los tres servicios nuevos son límites, **sin medir en el VPS**: se miden en el primer despliegue con `medir-memoria.sh` (la espera de 600 s) y, para alertas, con una evaluación forzada (`produccion.md`, «El servicio de las alertas»). La entrada, medida en el Mac (arm64): unos 9 MiB en reposo y 14,7 MiB de pico con 60 conexiones quietas. En amd64, **por verificar** en la medición del despliegue. Un OOM de la entrada cuenta para el criterio de corte, como cualquier otro.
 
 ## 4 · Criterio de corte (el corte es MANUAL)
 Se detiene Inversiones, con `pausar-008.sh`, si se da cualquiera de estas condiciones:
@@ -177,13 +180,27 @@ Lo ejecuta el coordinador con Jelk después del primer despliegue (condición de
 - Antes de reiniciar `<servicio-del-túnel>` se avisa al CEO de PI: [produccion.md](produccion.md#8--túnel-de-cloudflare-aplicado-el-2026-11-21).
 - `desplegar-prod.sh` toma los dos candados y revisa los procesos de PI en tres momentos: antes de empezar, antes de migrar y antes de `up`.
 
+## 7 · El Ollama del Mac de PI: «Analizar con IA» y «Explicar con IA» comparten una sola cola (condición C4 de PI)
+
+Los dos botones a demanda llegan al mismo Ollama del Mac de PI, por el servicio `inv-008-ia` (la app no sale a internet ni a la tailnet). Las reglas son las mismas para los dos y viven en `src/servicio-ia/analisis.ts`:
+- **Un pedido en curso y uno en espera, en total.** Un tercero se descarta (`OCUPADO`).
+- **Dos minutos entre un análisis y el siguiente**, contados desde que terminó el anterior y sin importar la tarea (`ESPERA_MINIMA`, con los segundos que faltan).
+- **Un pedido a la vez hacia el Mac:** el turno es el mismo de la corrida diaria.
+- **Hasta 60 s por pedido** (el límite de `config_ia`, acotado a 60). El tope total de «Explicar con IA» es de 60 s más un margen, porque solo usa la puerta local; el de «Analizar» cubre dos puertas.
+- **«Explicar con IA» nunca va por la nube** (`correrConPaquete` solo llama a los generadores de la puerta local, con el modo `local`; lo fija `tests/unit/servicio-ia/simulacion-solo-local.candado.test.ts`).
+- **Cómo se apaga cuando PI pide el Ollama:** el dueño apaga en /edicion/ia el interruptor `analisisDemanda` (apaga los dos botones) o la tarea SIMULACION (apaga solo «Explicar con IA»). Los dos interruptores se leen en CADA pedido y otra vez antes de arrancar el que espera: no arranca ninguno nuevo, y el que ya corre termina como mucho en 60 s más el margen. SIMULACION nace apagada: no se enciende hasta que pase la evaluación.
+- **El aviso por cada uso en producción** sigue el acuerdo del botón «Analizar con IA» (#1095): por verificar con PI, vía el CEO, que ese acuerdo cubre el nuevo botón.
+- El registro por llamada lleva la tarea, el modelo, el inicio, el fin y los milisegundos, sin cifras del portafolio ni el paquete.
+
 ---
+> v2.7 · 2026-11-26 · 12:26 (-05) · Inversiones · Fábrica Inversiones (frente ia-simulacion) · §7: «Explicar con IA» comparte con «Analizar» la cola del Ollama de PI (condición C4), solo por la puerta local y apagable con dos interruptores (v2.7 sobre la v2.6)
 > v2.6 · 2026-11-21 · 23:26 (-05) · Inversiones · Fábrica Inversiones (frente docs-tanda-21nov) · §1: `reaplicar-limites-008.sh` toma el candado común; §3: la medición antes de `up` y después de la espera (120 o 600 s), con el piso que extiende a 600 s (tres mediciones); §4: el piso de la espera corta también sale con 3 sin DEPLOY VERIFICADO (v2.6 sobre la v2.5)
 > v2.5 · 2026-11-21 · 16:57 (-05) · Inversiones · Fábrica Inversiones (frente convivencia-d019) · D-019: la pausa de Inversiones en los despliegues de PI ya no es obligatoria; PI pausa solo para ese build si su preflight arranca con MemAvailable < 1 GiB o SwapFree < 512 MB; marca de pausa y candado común sin cambios
 > v2.4 · 2026-11-21 · 07:05 (-05) · Inversiones · Fábrica ECC (frente infra-literales) · SPEC-980 de PI activa: PI toma el candado común y espera hasta 900 s; la pausa baja aunque no pueda escribir la marca, y con un despliegue en curso se niega; marcador `<raíz>` en el aviso del vigía
 > v2.3 · 2026-11-21 · 06:57 (-05) · Inversiones · Fábrica ECC (frente infra-literales) · sin nombres de contenedores ni de proyectos ajenos (salvo el alias SSH del Mac, decidido); reanudación manual marcada como excepción; `crear-roles-prod.sh` y `crear-acceso-inicial.sh` también toman el candado común
 > v2.3 · 2026-11-21 · 08:42 (-05) · Inversiones · Fábrica ECC (frente app-sin-salida) · la entrada en la pausa por etiqueta y en el presupuesto (techo de 1.088 MiB); el vigía comparte `inv-008-red` solo con la entrada
 > v2.2 · 2026-11-21 · 06:50 (-05) · Inversiones · Fábrica ECC (frente infra-literales) · marcadores en vez de rutas del VPS; la pausa no interpola (down por nombre de proyecto, marca antes, anclas); lo compartido con PI es solo el candado común y la marca; el deploy de PI aún no toma el candado común (SPEC-980): avisar al CEO de PI
+> v2.2 · 2026-11-26 · 06:10 (-05) · Inversiones · Fábrica Inversiones (frente alertas-pantalla, PR-C) · presupuesto con precios (96m), IA (128m) y alertas (64m): techo en reposo de 1.376 MiB
 > v2.1 · 2026-11-21 · 04:40 (-05) · Inversiones · Fábrica ECC (frente prod-endurecer) · pausa y reanudación con el árbol de root y el sha validado; enlace al §8 nuevo
 > v2.0 · 2026-11-21 · 00:45 (-05) · Inversiones · Fábrica ECC (frente producción) · correcciones de la GATE 2
 > v1.0 · 2026-11-20 · 23:59 (-05) · Inversiones · Fábrica ECC (frente producción)

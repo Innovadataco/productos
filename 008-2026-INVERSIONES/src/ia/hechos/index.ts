@@ -5,6 +5,7 @@
  */
 export { armarDiario } from "./diario";
 export { armarReglas } from "./reglas";
+export { armarSimulacion, puntosExplicables, MAX_HECHOS_SIMULACION, VERSION_ARMADOR_SIMULACION, type EntradaArmadorSimulacion } from "./simulacion";
 export { armarEscenarios, HORIZONTES_ESCENARIOS } from "./escenarios";
 export { CODIGOS_AVISO_ARMADO, FUENTES, VERSION_ARMADORES, type CodigoAvisoArmado } from "./constantes";
 export { CODIGOS_ERROR_ARMADO, ErrorArmado, type CodigoErrorArmado } from "./errores";

@@ -62,7 +62,7 @@ const SUPERFICIE = [
 const VARIABLES_PERMITIDAS = new Set(["AUTH_SECRET", "AUTH_SECRET_FILE", "APP_ORIGEN", "NODE_ENV", "NEXT_RUNTIME"]);
 
 const PAGINAS_PUBLICAS = new Set(["src/app/ingresar/page.tsx", "src/app/definir-clave/page.tsx"]);
-const APIS_PUBLICAS = new Set(["src/app/api/salud/route.ts", "src/app/api/sesion/ingresar/route.ts", "src/app/api/sesion/definir-clave/route.ts"]);
+const APIS_PUBLICAS = new Set(["src/app/api/salud/route.ts", "src/app/api/bolsa/ahora/route.ts", "src/app/api/sesion/ingresar/route.ts", "src/app/api/sesion/definir-clave/route.ts"]);
 /** El segundo paso: sin sesión en el proxy, pero con la pre-sesión exigida en el servidor. */
 const PAGINAS_PRESESION = new Set(["src/app/totp/page.tsx", "src/app/totp/enrolar/page.tsx"]);
 const APIS_PRESESION = new Set(["src/app/api/sesion/totp/route.ts", "src/app/api/sesion/totp/enrolar/route.ts"]);
@@ -143,6 +143,7 @@ describe("candados del login", () => {
       "/ingresar",
       "/definir-clave",
       "/api/salud",
+      "/api/bolsa/ahora",
       "/api/sesion/ingresar",
       "/api/sesion/definir-clave",
       "/totp",

@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { MAX_LARGO_DETALLE, MOTIVOS_FALLO_GENERADOR, PATRON_DETALLE, type MotivoFalloGenerador } from "@/ia/generador";
 import { CODIGOS_APAGADO_NUBE } from "@/ia/nube/config";
-import { DETALLES_NUBE, hayPosibleCobro, traducirError } from "@/ia/nube/respuesta";
+import { DETALLES_NUBE, traducirError } from "@/ia/nube/respuesta";
 import { ErrorTransporteNube } from "@/ia/nube/transporte";
 import { LLAVE_FICTICIA, MENSAJE_DEL_PROVEEDOR, cuerpoErrorFicticio } from "./apoyo/datos.ficticio";
 
@@ -68,19 +68,18 @@ describe("traducirError", () => {
   });
 });
 
-describe("hayPosibleCobro", () => {
-  it.each(TABLA)("%s → según la tabla (un 4xx no se cobra; lo que pudo llegar al modelo, incluido un 408 o un 5xx, sí: por las dudas)", (_caso, crear, _motivo, _detalle, cobro) => {
-    expect(hayPosibleCobro(crear())).toBe(cobro);
-  });
-});
-
 describe("DETALLES_NUBE", () => {
   it("es una lista cerrada y congelada que incluye los códigos de apagado y todos los de la tabla", () => {
     expect(Object.isFrozen(DETALLES_NUBE)).toBe(true);
     for (const codigo of CODIGOS_APAGADO_NUBE) expect(DETALLES_NUBE).toContain(codigo);
     for (const [, , , detalle] of TABLA) expect(DETALLES_NUBE).toContain(detalle);
-    for (const detalle of ["TOPE_DEL_MES", "GASTO_NO_VERIFICABLE", "RESPUESTA_INVALIDA", "PEDIDO_INVALIDO", "VISTA_NO_CIEGA", "ESQUEMA_NO_ADMITIDO"]) expect(DETALLES_NUBE).toContain(detalle);
+    for (const detalle of ["RESPUESTA_INVALIDA", "PEDIDO_INVALIDO", "VISTA_NO_CIEGA", "ESQUEMA_NO_ADMITIDO"]) expect(DETALLES_NUBE).toContain(detalle);
     expect(new Set(DETALLES_NUBE).size).toBe(DETALLES_NUBE.length);
+  });
+
+  it("los detalles del control de gasto ya no existen (D-032); el del límite de gasto del proveedor sí", () => {
+    for (const retirado of ["SIN_TOPE", "TOPE_INVALIDO", "TOPE_FUERA_DE_RANGO", "TOPE_DEL_MES", "GASTO_NO_VERIFICABLE"]) expect(DETALLES_NUBE as readonly string[]).not.toContain(retirado);
+    expect(DETALLES_NUBE).toContain("LIMITE_DE_GASTO_DEL_PROVEEDOR");
   });
 
   it.each([...new Set([...CODIGOS_APAGADO_NUBE, "TOPE_DEL_MES", "GASTO_NO_VERIFICABLE", ...TABLA.map((fila) => fila[3])])])("«%s» cumple el patrón del detalle y su largo", (detalle) => {

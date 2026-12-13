@@ -9,6 +9,7 @@ const MESES: Readonly<Record<string, number>> = {
   ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, sept: 9, set: 9, oct: 10, nov: 11, dic: 12,
 };
 const ENTERO = /^(\d{1,3}(?:\.\d{3})+|\d+)$/;
+const MONTO_PLANO = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?$/;
 const MONTO = /^\$?\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(?:\s*(M))?$/;
 const DIA_MES = /^(\d{1,2})-([a-z]{3,4})(?:-(\d{4}))?$/;
 const PIE = /^v(\d+(?:\.\d+)*)\s*·\s*(\d{4}-\d{2}-\d{2})(?=\s|·|$)/;
@@ -32,9 +33,12 @@ export function leerCantidadInicial(texto: string): CantidadInicial {
   return cantidad === null ? { tipo: "NO_RECONOCIDA" } : { tipo: "CANTIDAD", cantidad };
 }
 
-/** «$1.234,5» → «1234.5» · «$7,3 M» → «7300000». A lo sumo 6 decimales. */
-export function leerMontoEs(texto: string): string | null {
-  const m = MONTO.exec(texto.trim());
+/**
+ * «$1.234,5» → «1234.5» · «$7,3 M» → «7300000». A lo sumo 6 decimales.
+ * `soloNumero`: sin «$» ni «M» (un monto en dólares: el «$» es del peso y la «M» son millones de pesos); lo que los lleve da nulo.
+ */
+export function leerMontoEs(texto: string, soloNumero = false): string | null {
+  const m = (soloNumero ? MONTO_PLANO : MONTO).exec(texto.trim());
   if (!m) return null;
   const entero = m[1]!.replace(/\./g, "");
   const fraccion = m[2] ?? "";

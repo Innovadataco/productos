@@ -14,6 +14,8 @@ import { movimientosDeEspecies, resultadosDeDecisiones } from "@/plan/resultados
 import { tenenciaEn } from "@/plan/tenencia";
 import { crearVersionPlan } from "@/plan/versiones";
 import { fechaEnBogota } from "@/precios/horario";
+import { baseDeLaCorrida } from "./apoyo/base-en-rueda";
+import { crearMedidorDeConsultas } from "./apoyo/medidor-de-consultas";
 
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-5);
@@ -68,6 +70,8 @@ beforeAll(async () => {
   if (!nombre.endsWith("_test")) throw new Error(`Se negó a correr sobre «${nombre}»: solo bases *_test`);
   const ultima = await db.planVersion.findFirst({ orderBy: { version: "desc" } });
   if (ultima && ultima.vigenteDesde >= base) base = sumarDias(ultima.vigenteDesde, 1);
+  // Las órdenes (días 0 y 40) se ponen a las 10:00 a. m.: sus días tienen que ser de rueda para que operen ese mismo día.
+  base = await baseDeLaCorrida(db, base, [0, 40]);
   if (d(120) >= HOY) throw new Error("La base de pruebas tiene versiones del plan demasiado recientes para medir 90 días: reiníciela.");
   duenoId = (await db.usuario.create({ data: { email: `dueno-lote-${corrida.toLowerCase()}@ejemplo.invalid`, rol: "DUENO" } })).id;
   // A: compra 100 el día 0 y vende 20 el día 40; paga 1.000 netos el día 20 (10 por acción sobre 100). El día 80
@@ -127,19 +131,17 @@ describe("resultado en lote con dividendos", () => {
     for (const id of todas) expect(lote.get(id)).toEqual(await resultadoDeDecision(db, id, HOY));
   });
 
-  // Se compara con la de venta: Prisma solo consulta las órdenes de los enlaces si hay enlaces.
+  // Se compara con la de venta: Prisma solo consulta las órdenes de los enlaces si hay enlaces. El medidor cierra cada
+  // medición con una consulta marcada: los eventos de consulta llegan después de la consulta (apoyo/medidor-de-consultas.ts).
   it("no hace una consulta por decisión: con 1 o con 4 decisiones son las mismas consultas", async () => {
-    const contado = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
-    let consultas = 0;
-    contado.$on("query", () => { consultas += 1; });
+    const medidor = crearMedidorDeConsultas();
     try {
-      await resultadosDeDecisiones(contado, [decisiones.vender], HOY);
-      const conUna = consultas;
-      consultas = 0;
-      await resultadosDeDecisiones(contado, Object.values(decisiones), HOY);
-      expect(consultas).toBe(conUna);
+      const conUna = await medidor.medir(() => resultadosDeDecisiones(medidor.cliente, [decisiones.vender], HOY));
+      const conCuatro = await medidor.medir(() => resultadosDeDecisiones(medidor.cliente, Object.values(decisiones), HOY));
+      expect(conUna, "la medición vio las consultas").toBeGreaterThan(0);
+      expect(conCuatro).toBe(conUna);
     } finally {
-      await contado.$disconnect();
+      await medidor.cerrar();
     }
   });
 

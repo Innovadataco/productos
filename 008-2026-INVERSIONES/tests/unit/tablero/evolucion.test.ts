@@ -11,7 +11,7 @@ const C = { id: "iC", nemo: "FICTC" };
 type Esp = typeof A;
 
 const lote = (id: string, e: Esp, f: string, cantidad: bigint, costo: string, flujo: string | null): LoteEvolucion => ({
-  id, instrumentoId: e.id, fecha: dia(f), cantidad, costoTotal: D(costo), flujo: flujo === null ? null : D(flujo),
+  id, instrumentoId: e.id, fecha: dia(f), cantidad, costo: D(costo), flujo: flujo === null ? null : D(flujo),
 });
 const cierres = (e: Esp, filas: readonly (readonly [string, string])[]) => filas.map(([f, p]) => ({ instrumentoId: e.id, fecha: dia(f), precio: D(p) }));
 const entradas = (o: Partial<EntradasEvolucion>): EntradasEvolucion => ({

@@ -55,7 +55,7 @@ describe("textos de tipo, estado y motivo", () => {
 
   it("cada estado de C5b tiene su texto y, menos REVISAR (que dice sus motivos), su explicación", () => {
     expect(Object.keys(TEXTO_ESTADO_CRUCE).sort()).toEqual([...ESTADOS_CRUCE].sort());
-    expect(TEXTO_ESTADO_CRUCE).toEqual({ RECIBIDO: "Recibido", PENDIENTE: "Pendiente", NO_RECIBIDO: "No recibido", SIN_DECRETO: "Sin decreto", REVISAR: "Revisar" });
+    expect(TEXTO_ESTADO_CRUCE).toEqual({ RECIBIDO: "Recibido", PENDIENTE: "Pendiente", NO_RECIBIDO: "No recibido", SIN_DECRETO: "Sin decreto", REVISAR: "Revisar", EN_USD: "En USD" });
     expect(Object.keys(EXPLICACION_ESTADO).sort()).toEqual(ESTADOS_CRUCE.filter((e) => e !== "REVISAR").sort());
     for (const t of Object.values(EXPLICACION_ESTADO)) expect(t.length).toBeGreaterThan(10);
   });

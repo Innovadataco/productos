@@ -105,14 +105,13 @@ describe("POST /api/ia/config", () => {
     expect(await r.json()).toEqual({ version: 8 });
     const [db, entrada, opciones] = crearVersionConfigIa.mock.calls[0]!;
     expect(db).toEqual({ soy: "la base" });
-    expect(entrada).toMatchObject({ modo: "local-luego-nube", topeMicroUsd: 4_610_000n, modeloNube: "claude-sonnet-5-5" });
+    expect(entrada).toMatchObject({ modo: "local-luego-nube", modeloNube: "claude-sonnet-5-5" });
     expect(opciones).toEqual({ autorId: "u-dueno-4613", ultimaEsperada: 7 });
   });
 
-  it("la nube sin tope: 400 con el campo y su código, sin escribir", async () => {
-    const r = await postConfig(pedido("/api/ia/config", cuerpoFicticio({ modo: "nube", topeMensualUsd: "" })));
+  it("un cuerpo que todavía trae el tope: 400, sin escribir (D-032, el campo ya no existe)", async () => {
+    const r = await postConfig(pedido("/api/ia/config", cuerpoFicticio({ modo: "nube", topeMensualUsd: "4,61" })));
     expect(r.status).toBe(400);
-    expect(await r.json()).toMatchObject({ codigo: "DATOS_INVALIDOS", campos: [{ campo: "topeMensualUsd", codigo: "TOPE_FALTA" }] });
     expect(crearVersionConfigIa).not.toHaveBeenCalled();
   });
 
@@ -141,7 +140,7 @@ describe("POST /api/ia/config", () => {
 
   it("la lista de PI con la que valida es la que leyó la app (control positivo: un modelo fuera de la lista, 400)", async () => {
     expect(LISTA_FICTICIA.estado).toBe("LISTA");
-    const tareas = { DIARIO: { activo: true, modeloLocal: "qwen2.5:32b" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" } };
+    const tareas = { DIARIO: { activo: true, modeloLocal: "qwen2.5:32b" }, REGLAS: { activo: false, modeloLocal: "" }, ESCENARIOS: { activo: false, modeloLocal: "" }, SIMULACION: { activo: false, modeloLocal: "" }, RECOMENDACION: { activo: false, modeloLocal: "" } };
     const r = await postConfig(pedido("/api/ia/config", cuerpoFicticio({ tareas })));
     expect((await r.json()).campos).toContainEqual({ campo: "tareas.DIARIO.modeloLocal", codigo: "MODELO_FUERA_DE_LISTA" });
   });
@@ -217,7 +216,7 @@ describe("POST /api/ia/ollama · solo el destino guardado (I-24)", () => {
   // e2e: tras un 400, el dueño corrige y reenvía enseguida; un límite de frecuencia en guardar le daba 429. El doble envío
   // no duplica: la versión de partida da 409 (CONFIG_CAMBIO). Guardar queda solo con el tope general por IP del proxy.
   it("guardar no tiene límite propio de frecuencia: corregir y reenviar enseguida funciona", async () => {
-    expect((await postConfig(pedido("/api/ia/config", cuerpoFicticio({ topeMensualUsd: "" })))).status).toBe(400);
+    expect((await postConfig(pedido("/api/ia/config", cuerpoFicticio({ topeMensualUsd: "4,61" })))).status).toBe(400);
     expect((await postConfig(pedido("/api/ia/config", cuerpoFicticio()))).status).toBe(201);
   });
 

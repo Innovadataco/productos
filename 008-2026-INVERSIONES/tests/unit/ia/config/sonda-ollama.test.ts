@@ -129,7 +129,7 @@ describe("probarGuardado · ping y smoke de cada modelo de las tareas activas", 
   it("sin destino: SIN_DESTINO; sin modelos en las tareas activas: SIN_MODELO; pendiente: PENDIENTE", async () => {
     const s = espia();
     expect(await probarGuardado(con({ ollamaHost: null, ollamaPuerto: null }), s)).toEqual({ estado: "SIN_DESTINO" });
-    const sinModelo = { DIARIO: { activo: true, modeloLocal: null }, REGLAS: { activo: false, modeloLocal: null }, ESCENARIOS: { activo: false, modeloLocal: null } };
+    const sinModelo = { DIARIO: { activo: true, modeloLocal: null }, REGLAS: { activo: false, modeloLocal: null }, ESCENARIOS: { activo: false, modeloLocal: null }, SIMULACION: { activo: false, modeloLocal: null }, RECOMENDACION: { activo: false, modeloLocal: null } };
     expect(await probarGuardado(con({ tareas: sinModelo }), s)).toEqual({ estado: "SIN_MODELO" });
     expect(await probarGuardado(VIGENTE_FICTICIA, SONDA_PENDIENTE)).toEqual({ estado: "PENDIENTE" });
     expect(s.destinos).toEqual([]);

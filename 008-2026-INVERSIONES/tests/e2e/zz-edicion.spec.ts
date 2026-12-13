@@ -59,7 +59,9 @@ test.describe("el dueño edita el plan y el diario", () => {
   test("crea la versión 3 desde la vigente, registra la decisión de una orden de Trii y la corrige", async ({ page }, info) => {
     await iniciarSesion(page, info, "dueno-edicion");
     await page.goto("/plan");
-    await page.getByRole("link", { name: "Nueva versión del plan", exact: true }).click();
+    // La entrada de /plan lleva a «Mi plan»; el editor técnico (regla por regla) ya no está en el menú, pero sigue por su URL.
+    await expect(page.getByRole("link", { name: "Cambiar el plan en «Mi plan»", exact: true })).toHaveAttribute("href", "/mi-plan");
+    await page.goto("/edicion/plan");
     await expect(page).toHaveURL("/edicion/plan");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nueva versión del plan");
     expect(await controlesSinEtiqueta(page)).toEqual([]);
@@ -139,7 +141,7 @@ async function altaDeFamiliar(page: Page, info: TestInfo): Promise<void> {
   await page.getByLabel("Contraseña nueva").fill(cuenta.clave);
   await page.getByLabel("Repita la contraseña").fill(cuenta.clave);
   await page.getByRole("button", { name: "Definir contraseña" }).click();
-  await expect(page.getByRole("status")).toContainText("Contraseña definida");
+  await expect(page.getByRole("main").getByRole("status")).toContainText("Contraseña definida");
   await pasarClave(page, cuenta, "/totp/enrolar");
   await enrolarEnPagina(page, cuenta);
 }

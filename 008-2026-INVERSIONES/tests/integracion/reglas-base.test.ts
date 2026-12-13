@@ -70,6 +70,8 @@ describe("reglas escritas a mano en la migración", () => {
       SELECT tgname FROM pg_trigger WHERE tgname LIKE '%\_solo\_insercion'`;
     expect(disparadores.map((d) => d.tgname).sort()).toEqual([
       "ajuste_caja_solo_insercion",
+      "alerta_solo_insercion",
+      "alerta_vista_solo_insercion",
       "certificacion_posicion_solo_insercion",
       "certificacion_solo_insercion",
       "conciliacion_solo_insercion",
@@ -88,7 +90,10 @@ describe("reglas escritas a mano en la migración", () => {
       "regla_plan_solo_insercion",
       "rendimiento_fondo_solo_insercion",
       "resumen_ia_solo_insercion",
+      "simulacion_guardada_solo_insercion",
       "tarifa_comision_solo_insercion",
+      "umbral_senal_version_solo_insercion",
+      "umbral_version_solo_insercion",
     ]);
   });
 
@@ -174,7 +179,7 @@ describe("reglas de coherencia con casos legítimos y prohibidos", () => {
     const cero = new Prisma.Decimal("0");
     return db.orden.create({
       data: {
-        filaFuenteId: fila.id, ejecutadaEn: new Date(), fechaOperacion: new Date("2024-04-15"), fechaLiquidacion: new Date("2024-04-17"),
+        filaFuenteId: fila.id, puestaEn: new Date(), fechaOperacion: new Date("2024-04-15"), fechaLiquidacion: new Date("2024-04-17"),
         instrumentoId, lado, estado, cantidadCompletada: estado === "APROBADO" ? 10n : 0n,
         precioUnitario: new Prisma.Decimal(precio), totalInvertido: estado === "APROBADO" ? new Prisma.Decimal("1000") : cero,
         comision: cero, totalEstimado: estado === "APROBADO" ? new Prisma.Decimal("1000") : cero,

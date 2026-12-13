@@ -82,6 +82,7 @@ const DECRETO = {
   version: 1,
   anulada: false,
   nota: null as string | null,
+  moneda: "COP",
 };
 type Decreto = typeof DECRETO;
 
@@ -91,11 +92,11 @@ async function decreto(tx: Tx, b: Base, cambios: Partial<Decreto> = {}, filaFuen
   const id = `dd-${unico()}`;
   await tx.$executeRawUnsafe(
     `INSERT INTO "dividendo_decretado" ("id", "instrumentoId", "tipo", "valorPorAccion", "fechaPago", "referenciaOficial", "nota",
-       "filaFuenteId", "fechaAnuncio", "cuota", "fechaEx", "version", "anulada", "reemplazadoEn")
+       "filaFuenteId", "fechaAnuncio", "cuota", "fechaEx", "version", "anulada", "reemplazadoEn", "moneda")
      VALUES ($1, $2, $3::"TipoDividendo", $4::numeric, $5::date, $6, $7, $8, $9::date, $10::smallint, $11::date, $12::int, $13::boolean,
-       CASE WHEN $14::boolean THEN now() END)`,
+       CASE WHEN $14::boolean THEN now() END, $15::"Moneda")`,
     id, b.instrumentoId, d.tipo, d.valor, d.pago, d.referencia, d.nota, filaFuenteId ?? (await b.fila()), d.anuncio, d.cuota, d.ex, d.version, d.anulada,
-    retirado,
+    retirado, d.moneda,
   );
   return id;
 }
@@ -277,6 +278,44 @@ describe("dividendo_decretado reformado: lo que entra", () => {
     expect(columnas).not.toContain("fuente");
     const tipos = await db.$queryRaw<{ v: string }[]>`SELECT unnest(enum_range(NULL::"TipoFuente"))::text AS v`;
     expect(tipos.map((t) => t.v)).toContain("REGISTRO_DECRETOS");
+  });
+
+  it("DIV-USD · la moneda del decreto: COP y USD entran; EUR (y cualquier otra) no; el enum son exactamente COP y USD", async () => {
+    const con = (moneda: string) => enTransaccionDeshecha(async (tx) => void (await decreto(tx, await base(tx), { moneda })));
+    expect(await con("COP")).toBeNull();
+    expect(await con("USD")).toBeNull();
+    expect(await con("EUR")).toMatch(/invalid input value for enum "?Moneda"?|Moneda/);
+    expect(await con("usd")).toMatch(/Moneda/);
+    const etiquetas = await db.$queryRaw<{ v: string }[]>`SELECT unnest(enum_range(NULL::"Moneda"))::text AS v`;
+    expect(etiquetas.map((e) => e.v)).toEqual(["COP", "USD"]);
+  });
+
+  it("DIV-USD · el valor de un decreto en USD se guarda exacto (6 decimales) y vuelve igual, sin convertir", async () => {
+    let leido = "";
+    const error = await enTransaccionDeshecha(async (tx) => {
+      const b = await base(tx);
+      const id = await decreto(tx, b, { moneda: "USD", valor: "0.123456" });
+      const f = await tx.dividendoDecretado.findUniqueOrThrow({ where: { id }, select: { moneda: true, valorPorAccion: true } });
+      leido = `${f.moneda}:${f.valorPorAccion.toFixed()}`;
+    });
+    expect(error).toBeNull();
+    expect(leido).toBe("USD:0.123456");
+  });
+
+  it("DIV-USD · USD es solo de los decretos: las demás tablas con moneda la rechazan con su CHECK (instrumento, movimiento_caja, orden, dividendo, ajuste_caja, precio_cierre)", async () => {
+    const tablas = ["instrumento", "movimiento_caja", "orden", "dividendo", "ajuste_caja", "precio_cierre"];
+    const filas = await db.$queryRaw<{ tabla: string; nombre: string; def: string; validada: boolean }[]>`
+      SELECT c.conrelid::regclass::text AS tabla, c.conname AS nombre, pg_get_constraintdef(c.oid) AS def, c.convalidated AS validada
+      FROM pg_constraint c WHERE c.conname LIKE '%\_moneda\_cop\_chk' ORDER BY 1`;
+    expect(filas.map((f) => f.tabla).sort()).toEqual([...tablas].sort());
+    for (const f of filas) {
+      expect(f.nombre).toBe(`${f.tabla}_moneda_cop_chk`);
+      expect(f.def).toBe(`CHECK ((moneda = 'COP'::"Moneda"))`);
+      expect(f.validada).toBe(true);
+    }
+    const error = await enTransaccionDeshecha(async (tx) => void (await tx.instrumento.create({ data: { tipo: "ACCION", nemotecnico: `FICT${unico()}`, nombre: "En dólares", moneda: "USD" } })));
+    expect(error).toMatch(/instrumento_moneda_cop_chk/);
+    expect(await db.instrumento.count({ where: { moneda: "USD" } })).toBe(0);
   });
 
   it("la fracción de escisión no es un decreto", async () => {

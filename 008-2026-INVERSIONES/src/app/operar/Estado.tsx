@@ -3,11 +3,11 @@
  * la ganancia o pérdida sin vender, y los totales. La de cierre atrasado lleva su marca. Componente del servidor.
  */
 import { cop, fecha, n, numero, pct } from "../tablero/formato";
+import { DECIMALES_PESO } from "@/operar/analisis/decimales";
 import { precio } from "../_plan/formato";
 import type { EspecieVista, EstadoVista } from "./tipos";
 
 const SIN_DATO = "—";
-const DECIMALES_PESO = 2;
 const CAPTION = "Estado por especie: cantidad, último cierre, valor, peso y ganancia o pérdida sin vender";
 
 /** La celda de una ganancia o pérdida: el color sigue al signo del TEXTO (lo que redondea a cero no lleva color). */
@@ -48,7 +48,7 @@ function Tabla({ estado }: { readonly estado: EstadoVista }) {
         <thead>
           <tr>
             <th scope="col">Especie</th><th scope="col" className="num">Cantidad</th><th scope="col">Último cierre</th><th scope="col" className="num">Valor</th>
-            <th scope="col" className="num">Peso</th><th scope="col" className="num">Ganancia o pérdida sin vender</th><th scope="col" className="num">Sobre el costo (%)</th>
+            <th scope="col" className="num">Peso</th><th scope="col" className="num">Ganancia o pérdida sin vender (sin comisiones)</th><th scope="col" className="num">Sobre el costo sin comisiones (%)</th>
           </tr>
         </thead>
         <tbody>{estado.especies.map((e) => <Fila key={e.id} e={e} />)}</tbody>

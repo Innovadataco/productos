@@ -3,7 +3,7 @@
 // camino podría dejar una v2 sin v1, un número que no sigue al anterior o un retiro sin sucesor. También: el tipo de
 // fuente REGISTRO_DECRETOS solo aparece en
 // src/datos-oficiales/decretos/ (ninguna otra carga crea filas crudas de decretos). Recorre src/ y scripts/.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -56,5 +56,26 @@ describe("dividendo_decretado · un solo camino de escritura", () => {
     expect(ESCRITURA_CRUDA.test("const { dividendoDecretado } = tx;")).toBe(true);
     expect(ESCRITURA_CRUDA.test("db.dividendoDecretado.findMany({")).toBe(false);
     expect(TIPO_FUENTE.test('tipoFuente: "REGISTRO_DECRETOS"')).toBe(true);
+  });
+});
+
+// D1: el formulario nuevo (registrar.ts, la ruta, la pantalla) NO escribe decretos por su cuenta. Control de mutación: si una
+// escritura de guardar.ts se copia a otro archivo, el detector de arriba lo ve (y esta prueba se pondría roja si dejara de verlo).
+describe("dividendo_decretado · control de mutación del camino único", () => {
+  const usos = (fuentes: Readonly<Record<string, string>>): string[] =>
+    Object.entries(fuentes).filter(([, t]) => [...t.matchAll(ESCRITURA)].length > 0).map(([ruta]) => ruta).sort();
+
+  it("copiar las escrituras de guardar.ts a otro archivo lo hace aparecer; el camino real queda solo en guardar.ts", () => {
+    const guardar = path.join("src", "datos-oficiales", "decretos", "guardar.ts");
+    const texto = readFileSync(path.join(RAIZ, guardar), "utf8");
+    expect(usos({ [guardar]: texto })).toEqual([guardar]);
+    const copia = path.join("src", "app", "api", "decretos", "route.ts");
+    expect(usos({ [guardar]: texto, [copia]: texto })).toEqual([copia, guardar].sort());
+    expect(usos({ [copia]: "await tx.dividendoDecretado.updateMany({ where: {}, data: {} });" })).toEqual([copia]);
+  });
+
+  it("los módulos del formulario no escriben decretos: solo llaman a guardarDecretos", () => {
+    const formulario = ["registrar.ts", "formulario.ts", "historial.ts", "historial-estado.ts"].map((n) => path.join(RAIZ, "src", "datos-oficiales", "decretos", n));
+    for (const ruta of formulario.filter((r) => existsSync(r))) expect(readFileSync(ruta, "utf8").match(ESCRITURA), relativo(ruta)).toBeNull();
   });
 });

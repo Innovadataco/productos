@@ -9,7 +9,7 @@ import { pedirJsonAcotado, type BuscarHttp } from "../lib/http-acotado";
 
 const DESFASE_COT_MS = 5 * 60 * 60 * 1000;
 const ESCALA_PRECIO = 6;
-const TIEMPO_MAXIMO_MS = 10_000;
+export const TIEMPO_MAXIMO_MS = 10_000;
 /** Tope de cordura de un precio en COP: por encima, la respuesta se considera corrupta. */
 export const PRECIO_MAXIMO_COP = 10_000_000;
 /** Tope de barras por respuesta (~40 años de ruedas): por encima, la respuesta se considera corrupta. */
@@ -27,7 +27,7 @@ export interface Cierre {
 export type ResultadoYahoo = { ok: true; cierres: Cierre[] } | { ok: false; codigo: string };
 
 /** Símbolo de Yahoo: hasta 20 caracteres, sin empezar por «.» ni «-» (así «..» no puede tocar la ruta). */
-const SIMBOLO_RE = /^[A-Z0-9^][A-Z0-9.^-]{0,19}$/;
+export const SIMBOLO_RE = /^[A-Z0-9^][A-Z0-9.^-]{0,19}$/;
 
 /** `fetch` inyectable: en las pruebas nunca hay red real. Se pide sin seguir redirecciones. */
 export type Buscar = BuscarHttp;

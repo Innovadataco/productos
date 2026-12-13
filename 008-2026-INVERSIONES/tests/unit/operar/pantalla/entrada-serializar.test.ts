@@ -3,12 +3,12 @@
 // la caja). Datos inventados (FICTICIA-*, 2027).
 import { describe, expect, it } from "vitest";
 import { aRespuestaSimulacion, CAJA_ESCRITA, CAJA_SIN_CERTIFICACION, especiesSimulables, textoCajaCertificada, textoPeso } from "@/app/operar/serializar-simulacion";
-import { leerPedidoSimulacion } from "@/operar/pantalla/entrada";
+import { leerPedidoSimulacion, MAX_LARGO_NUMERO } from "@/operar/pantalla/entrada";
 import { simularOperacion } from "@/operar/simulador/simular";
 import { A, B, C, CONTEXTO, D, ESTADO, SIN_HISTORIA, idDe, operacion, regla } from "../simulador/apoyo/estado.ficticio";
 import { tarifa } from "../tarifa/apoyo/tarifa.ficticio";
 
-const cuerpo = (cambios: Record<string, unknown> = {}) => ({ instrumentoId: idDe(A), lado: "COMPRAR", cantidad: "3", precioLimite: "4.613,27", comisionista: "TRII", saldoComisionista: "", ...cambios });
+const cuerpo = (cambios: Record<string, unknown> = {}) => ({ instrumentoId: idDe(A), lado: "COMPRAR", cantidad: "3", precioLimite: "4.613,27", comisionista: "TRII", saldoComisionista: "", precioActual: "", ...cambios });
 
 describe("leerPedidoSimulacion", () => {
   it("convierte cantidad y precio sin punto flotante", () => {
@@ -20,20 +20,36 @@ describe("leerPedidoSimulacion", () => {
     expect(r.valor.comisionista).toBe("TRII");
   });
 
-  it("el saldo disponible en el comisionista es opcional: vacío es null; escrito, se convierte como en la ficha", () => {
+  it("D-039 · el saldo ya no se escribe: vacío o solo espacios es null; con contenido, el campo saldoComisionista se rechaza", () => {
     const vacio = leerPedidoSimulacion(cuerpo());
     expect(vacio?.ok && vacio.valor.saldo).toBeNull();
-    const escrito = leerPedidoSimulacion(cuerpo({ saldoComisionista: "37.911,47" }));
-    expect(escrito?.ok && escrito.valor.saldo?.toFixed()).toBe("37911.47");
-    const malo = leerPedidoSimulacion(cuerpo({ saldoComisionista: "abc" }));
-    expect(malo).toEqual({ ok: false, campos: ["saldoComisionista"] });
-    expect(leerPedidoSimulacion(cuerpo({ saldoComisionista: "-4.613" }))).toEqual({ ok: false, campos: ["saldoComisionista"] });
+    const espacios = leerPedidoSimulacion(cuerpo({ saldoComisionista: "   " }));
+    expect(espacios?.ok && espacios.valor.saldo).toBeNull();
+    for (const escrito of ["37.911,47", "0", "abc", "-4.613"]) {
+      expect(leerPedidoSimulacion(cuerpo({ saldoComisionista: escrito }))).toEqual({ ok: false, campos: ["saldoComisionista"] });
+    }
+  });
+
+  it("saldoDe (S2): NBSP, tabulador y salto de línea cuentan como vacío y dan saldo null", () => {
+    for (const blanco of ["\u00a0", "\t", "\n", "\r\n", " \u00a0\t\n "]) {
+      const r = leerPedidoSimulacion(cuerpo({ saldoComisionista: blanco }));
+      expect(r?.ok && r.valor.saldo, JSON.stringify(blanco)).toBeNull();
+    }
+  });
+
+  it("saldoDe (S2): una cadena más larga que el tope, un número, null, un objeto y un arreglo dan 400 en saldoComisionista", () => {
+    const pasado = " ".repeat(MAX_LARGO_NUMERO + 1);
+    for (const malo of [pasado, 0, 37911.47, null, {}, { valor: "" }, [], [""]]) {
+      expect(leerPedidoSimulacion(cuerpo({ saldoComisionista: malo })), JSON.stringify(malo)).toEqual({ ok: false, campos: ["saldoComisionista"] });
+    }
+    // el borde: justo en el tope, solo espacios, sigue siendo vacío
+    expect(leerPedidoSimulacion(cuerpo({ saldoComisionista: " ".repeat(MAX_LARGO_NUMERO) }))).toMatchObject({ ok: true });
   });
 
   it("con el saldo escrito, la caja se rotula «escrito por usted»", () => {
     const r = aRespuestaSimulacion(simularOperacion(ESTADO, operacion(A, "COMPRAR", 3n, "4613.27"), CONTEXTO), idDe(A), ESTADO.posiciones, "ESCRITA");
     expect(r.ok && r.vista.cajaFuente).toBe(CAJA_ESCRITA);
-    expect(CAJA_ESCRITA).toBe("Caja: saldo disponible en el comisionista, escrito por usted (no se guarda).");
+    expect(CAJA_ESCRITA).toBe("Caja de la simulación: el saldo que usted escribió, no la de Acciones & Valores (no se guarda).");
   });
 
   it("un cuerpo sin las claves exactas es null (400 sin campos)", () => {
@@ -85,7 +101,18 @@ describe("aRespuestaSimulacion", () => {
     const op = operacion(A, "COMPRAR", 3n, "4613.27");
     const r = aRespuestaSimulacion(simularOperacion(estado, op, CONTEXTO), op.instrumentoId, estado.posiciones, null);
     expect(r.ok && r.vista.comision.fuente).toBe("HISTORIA");
-    expect(r.ok && r.vista.reglas[0]?.texto).toBe(`Su regla de ${A} dice: vender 41 si el cierre queda por encima de $ 4.600,13.`);
+    expect(r.ok && r.vista.reglas![0]?.texto).toBe(`Su regla de ${A} dice: vender 41 si el cierre queda por encima de $ 4.600,13.`);
+  });
+
+  it("una regla de otra acción de la especie: la cita de la regla sale una sola vez en su ítem y la nota dice solo lo que toca la orden", () => {
+    const estado = { ...ESTADO, reglas: [regla({ id: "r1", instrumentoId: idDe(A), condicion: "CIERRE_SOBRE", nivel: D("4600.13"), accion: "VENDER", cantidad: 41n })] };
+    const op = operacion(A, "COMPRAR", 3n, "4613.27");
+    const r = aRespuestaSimulacion(simularOperacion(estado, op, CONTEXTO), op.instrumentoId, estado.posiciones, null);
+    const item = r.ok ? r.vista.reglas![0] : undefined;
+    expect(item?.afectaciones).toContain("Esta regla tiene una acción distinta de la de esta orden.");
+    const todo = [item?.texto, ...(item?.afectaciones ?? [])].join("\n");
+    expect(todo.match(/dice:/g)).toHaveLength(1);
+    expect(todo).not.toContain("Su plan para esta especie dice");
   });
 
   it("los errores del dueño vuelven como texto", () => {
@@ -101,7 +128,8 @@ describe("aRespuestaSimulacion", () => {
   });
 
   it("especiesSimulables: id, nemotécnico y la cantidad con miles", () => {
-    expect(especiesSimulables(ESTADO.posiciones)).toEqual([
+    // Ajuste (precio prellenado): cada especie suma además su `cierre` (se prueba en especies-cierre.test.ts); aquí se fija lo de siempre.
+    expect(especiesSimulables(ESTADO.posiciones).map(({ id, nemotecnico, cantidad }) => ({ id, nemotecnico, cantidad }))).toEqual([
       { id: idDe(A), nemotecnico: A, cantidad: "1.237" },
       { id: idDe(B), nemotecnico: B, cantidad: "379" },
       { id: idDe(C), nemotecnico: C, cantidad: "0" },

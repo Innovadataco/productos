@@ -1,0 +1,3 @@
+/* El costo promedio con sus dos cifras en una línea («$ X sin comisiones · $ Y con comisiones»): cada cifra con su rótulo es un bloque que no se
+   parte; el único corte posible es el «·» (que queda al final de la primera), así a 375 px la segunda baja entera a la línea de abajo. */
+.costo-dos-parte { white-space: nowrap; }

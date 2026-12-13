@@ -1,5 +1,5 @@
 // Bucle y corridas del servicio inv-008-precios (D-018): de lunes a viernes a las 18:00 COT, una vez al día, precios y
-// luego fondo, sin reintentos; latido cada minuto aun durante la corrida; sin el secreto NO se cae (queda en espera);
+// luego fondo y luego dividendos, sin reintentos; latido cada minuto aun durante la corrida; sin el secreto NO se cae (queda en espera);
 // --ahora [--desde] para la carga histórica. Reloj, corredor y temporizador falsos; huella en una carpeta temporal.
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -91,24 +91,34 @@ describe("resultadoDe y hacerCorrida", () => {
     });
   }
 
-  it("corre precios y LUEGO fondo, cada uno con su plazo; fondo corre aunque precios falle; código de salida 0 · 3 · 1", async () => {
+  it("dividendos: un 7 (bloqueo de Yahoo), un 5 (tope) o un 1 es FALLO; un 3 (una especie falló) es AVISO; el 0 de «ya hecho» es OK", () => {
+    const con = (dividendos: string): ResultadoTarea[] => [...t("0", "0"), { tarea: "dividendos", codigo: dividendos, duracionMs: 1 }];
+    expect(resultadoDe(con("0"))).toBe("OK");
+    expect(resultadoDe(con("3"))).toBe("AVISO");
+    for (const codigo of ["7", "5", "1", "2", "TIEMPO", "DETENIDO"]) expect(resultadoDe(con(codigo)), codigo).toBe("FALLO");
+  });
+
+  it("corre precios, LUEGO fondo y LUEGO dividendos, cada uno con su plazo; las demás corren aunque una falle; código de salida 0 · 3 · 1", async () => {
     const f = corredorFalso({ precios: "1", fondo: "0" });
     const r = await hacerCorrida(f.corredor, null, 4613);
     expect(f.llamadas).toEqual([
       { tarea: "precios", args: [], plazoMs: 4613 },
       { tarea: "fondo", args: [], plazoMs: 4613 },
+      { tarea: "dividendos", args: [], plazoMs: 4613 },
     ]);
     expect(r).toMatchObject({ resultado: "FALLO", codigoSalida: 1 });
     expect((await hacerCorrida(corredorFalso({ fondo: "3" }).corredor, null)).codigoSalida).toBe(3);
+    expect((await hacerCorrida(corredorFalso({ dividendos: "7" }).corredor, null)).codigoSalida).toBe(1);
     expect((await hacerCorrida(corredorFalso().corredor, null)).codigoSalida).toBe(0);
   });
 
-  it("con --desde, las dos tareas lo reciben; por defecto, el plazo de 15 minutos", async () => {
+  it("con --desde, precios y fondo lo reciben y dividendos no (su pedido es de 5 años, sin desde); por defecto, el plazo de 15 minutos", async () => {
     const f = corredorFalso();
     await hacerCorrida(f.corredor, "2019-08-23");
     expect(f.llamadas.map((l) => [l.tarea, l.args, l.plazoMs])).toEqual([
       ["precios", ["--desde", "2019-08-23"], 15 * 60_000],
       ["fondo", ["--desde", "2019-08-23"], 15 * 60_000],
+      ["dividendos", [], 15 * 60_000],
     ]);
   });
 });
@@ -121,11 +131,11 @@ describe("corridaRegistrada · candado y huella de la última corrida", () => {
     const r = await corridaRegistrada({ ...deps, corredor: f.corredor }, "ahora", "2019-08-23");
     expect(r?.resultado).toBe("AVISO");
     expect(leer(deps.dir, "ultima-corrida")).toEqual({
-      formato: "1", modo: "ahora", desde: "2019-08-23", resultado: "AVISO", inicio: seg(inicio), fin: seg(inicio + 2 * 1_237), precios: "0", fondo: "3",
+      formato: "1", modo: "ahora", desde: "2019-08-23", resultado: "AVISO", inicio: seg(inicio), fin: seg(inicio + 3 * 1_237), precios: "0", fondo: "3", dividendos: "0",
     });
     expect(existsSync(path.join(deps.dir, "corrida.candado"))).toBe(false);
     expect(mensajes.join("\n")).toContain("corrida (ahora) empieza desde 2019-08-23");
-    expect(mensajes.join("\n")).toContain("corrida (ahora) terminó: precios → 0 · fondo → 3 · AVISO");
+    expect(mensajes.join("\n")).toContain("corrida (ahora) terminó: precios → 0 · fondo → 3 · dividendos → 0 · AVISO");
   });
 
   it("mientras corre, el candado existe y se refresca cada minuto; al terminar se cancela el refresco", async () => {
@@ -148,6 +158,8 @@ describe("corridaRegistrada · candado y huella de la última corrida", () => {
     chmodSync(ruta, 0o600);
     f.soltar();
     await hasta(() => f.llamadas.length === 2);
+    f.soltar();
+    await hasta(() => f.llamadas.length === 3);
     f.soltar();
     await enCurso;
     expect(refresco.cancelado).toBe(true);
@@ -182,7 +194,7 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
     const { deps, mensajes } = dependencias();
     const b = crearBucle(deps);
     await b.tic();
-    expect(mensajes[0]).toBe("arranca: una corrida de lunes a viernes a las 18:00 COT (precios y luego fondo, sin reintentos); la próxima: 2027-01-08 18:00 COT");
+    expect(mensajes[0]).toBe("arranca: una corrida de lunes a viernes a las 18:00 COT (precios, fondo y luego dividendos, sin reintentos); la próxima: 2027-01-08 18:00 COT");
     expect(leer(deps.dir, "bucle")).toEqual({
       formato: "1", estado: "ESPERANDO", arranque: seg(cot("2027-01-08 17:58")), proxima: seg(cot("2027-01-08 18:00")), latido: seg(cot("2027-01-08 17:58")),
     });
@@ -207,12 +219,14 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
     f.soltar();
     await hasta(() => f.llamadas.length === 2);
     f.soltar();
+    await hasta(() => f.llamadas.length === 3);
+    f.soltar();
     await b.esperar();
     ir("2027-01-08 18:02");
     await b.tic();
     expect(leer(deps.dir, "bucle")).toMatchObject({ estado: "ESPERANDO" });
     expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ modo: "bucle", resultado: "OK" });
-    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo"]);
+    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo", "dividendos"]);
   });
 
   it("sin reintentos: una corrida que falla no se repite hasta el lunes a las 18:00", async () => {
@@ -224,12 +238,12 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
       await b.tic();
       await b.esperar();
     }
-    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo"]);
-    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "1", fondo: "TIEMPO" });
+    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo", "dividendos"]);
+    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "1", fondo: "TIEMPO", dividendos: "0" });
     ir("2027-01-11 18:00");
     await b.tic();
     await b.esperar();
-    expect(f.llamadas).toHaveLength(4);
+    expect(f.llamadas).toHaveLength(6);
   });
 
   it("si arranca después de las 18:00, la de ese día no se recupera (la próxima es el día hábil siguiente)", async () => {
@@ -307,7 +321,7 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
     await b.esperar();
     expect(leer(deps.dir, "bucle")).toMatchObject({ estado: "DETENIDO" });
     expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios"]);
-    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "0", fondo: "DETENIDO" });
+    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "0", fondo: "DETENIDO", dividendos: "DETENIDO" });
   });
 
   it("detener sin corrida en curso también deja DETENIDO", async () => {
@@ -323,14 +337,14 @@ describe("correrAhora · --ahora [--desde AAAA-MM-DD]", () => {
   it("una corrida ya: 0 si todo bien, con la huella en modo ahora", async () => {
     const { deps, falso } = dependencias();
     expect(await correrAhora(deps, [])).toBe(SALIDA.BIEN);
-    expect(falso.llamadas.map((l) => [l.tarea, l.args])).toEqual([["precios", []], ["fondo", []]]);
+    expect(falso.llamadas.map((l) => [l.tarea, l.args])).toEqual([["precios", []], ["fondo", []], ["dividendos", []]]);
     expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ modo: "ahora", desde: "", resultado: "OK" });
   });
 
-  it("--desde: carga histórica desde ese día en las dos tareas", async () => {
+  it("--desde: carga histórica desde ese día en precios y fondo (dividendos no lo recibe)", async () => {
     const { deps, falso } = dependencias();
     expect(await correrAhora(deps, ["--desde", "2019-08-23"])).toBe(SALIDA.BIEN);
-    expect(falso.llamadas.map((l) => l.args)).toEqual([["--desde", "2019-08-23"], ["--desde", "2019-08-23"]]);
+    expect(falso.llamadas.map((l) => l.args)).toEqual([["--desde", "2019-08-23"], ["--desde", "2019-08-23"], []]);
   });
 
   it("aviso → 3 · fallo → 1", async () => {

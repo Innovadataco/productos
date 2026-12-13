@@ -6,6 +6,7 @@ import { armarInforme, DIAS_FECHAS, UMBRAL_CERCANA_PCT } from "@/operar/informe/
 import type { ReglaInforme } from "@/operar/informe/tipos";
 import { sumarDias } from "@/plan/fechas";
 import { calendario, cierre, cierreLeido, congelar, D, dia, entradas, especie, HOY, plan, proximo, REFERENCIA, regla, reglaDe } from "./ficticio";
+import { proximoUsd } from "../hoja/ficticio";
 
 const ids = (rs: readonly ReglaInforme[]) => rs.map((r) => r.id);
 
@@ -232,9 +233,22 @@ describe("fechas que importan", () => {
     }), HOY);
     expect(i.fechas.map((f) => f.id)).toEqual(["x-hoy", "x-30"]);
     expect(i.fechas[0]).toEqual({
-      tipo: "EX_DIVIDENDO", fecha: HOY, id: "x-hoy", especie: "FICTICIA-D", tipoDividendo: "ORDINARIO", cuota: 1, valorPorAccion: D("37.91"), fechaPago: HOY, tenencia: 37n,
+      tipo: "EX_DIVIDENDO", fecha: HOY, id: "x-hoy", especie: "FICTICIA-D", tipoDividendo: "ORDINARIO", cuota: 1, moneda: "COP", valorPorAccion: D("37.91"), fechaPago: HOY, tenencia: 37n,
     });
     expect(i.fechas[1]).toMatchObject({ especie: null, tenencia: -13n });
+  });
+
+  it("DIV-USD · un ex-dividendo en USD entra a las fechas con su moneda y su valor en dólares, sin convertir; los de pesos no cambian", () => {
+    const usd = proximoUsd({ id: "x-usd", fechaEx: sumarDias(HOY, 3), fechaPago: sumarDias(HOY, 10), valorPorAccionUsd: D("0.2"), tenencia: 37n, nemotecnico: "FICTICIA-D" });
+    const base = { proximos: [proximo({ id: "x-hoy", fechaEx: HOY, tenencia: 37n })] };
+    const sin = armarInforme(entradas(base), HOY);
+    const con = armarInforme(entradas({ ...base, proximosUsd: [usd, proximoUsd({ id: "x-usd-lejos", fechaEx: sumarDias(HOY, 31) })] }), HOY);
+    expect(con.fechas.map((f) => f.id)).toEqual(["x-hoy", "x-usd"]);
+    expect(con.fechas[1]).toEqual({
+      tipo: "EX_DIVIDENDO", fecha: sumarDias(HOY, 3), id: "x-usd", especie: "FICTICIA-D", tipoDividendo: "ORDINARIO", cuota: 3, moneda: "USD", valorPorAccion: D("0.2"), fechaPago: sumarDias(HOY, 10), tenencia: 37n,
+    });
+    expect(con.fechas[0]).toEqual(sin.fechas[0]);
+    expect({ ...con, fechas: null }).toEqual({ ...sin, fechas: null });
   });
 
   it("plazos de las reglas de hoy a hoy + 30", () => {

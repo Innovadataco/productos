@@ -4,7 +4,7 @@
  * como están en el plan: el texto lo arma la pantalla, nunca un modelo. Informa; no emite juicios sobre operar.
  */
 import type { AccionPlan, CondicionRegla, Prisma, TipoDividendo } from "@prisma/client";
-import type { Proximo } from "@/datos-oficiales/decretos/proximos";
+import type { Proximo, ProximoEnUsd } from "@/datos-oficiales/decretos/proximos";
 import type { CierreLeido, ReglaLeida } from "@/plan/lectura";
 import type { CalendarioBvc } from "@/precios/negociacion";
 import type { Tablero } from "@/tablero/calculo";
@@ -29,6 +29,8 @@ export interface EntradasInforme {
   readonly cierresDeReglas: ReadonlyMap<string, CierreLeido>;
   /** Los próximos ex-dividendos (`leerProximos`): vigentes, no anulados y con fecha ex desde hoy. */
   readonly proximos: readonly Proximo[];
+  /** Los próximos en USD (DIV-USD, `leerProximosEnUsd`): solo entran a las fechas, con su moneda y su valor en dólares, sin convertir. */
+  readonly proximosUsd: readonly ProximoEnUsd[];
 }
 
 export interface CierreDia {
@@ -107,7 +109,7 @@ export interface ReglasInforme {
 export type FechaInforme =
   | {
       readonly tipo: "EX_DIVIDENDO"; readonly fecha: Date; readonly id: string; readonly especie: string | null;
-      readonly tipoDividendo: TipoDividendo; readonly cuota: number; readonly valorPorAccion: Decimal; readonly fechaPago: Date;
+      readonly tipoDividendo: TipoDividendo; readonly cuota: number; readonly moneda: "COP" | "USD"; readonly valorPorAccion: Decimal; readonly fechaPago: Date;
       /** Acciones de la especie según las órdenes cargadas; negativa si faltan compras. */
       readonly tenencia: bigint;
     }

@@ -1,24 +1,31 @@
 /**
  * El texto del análisis del antes y el después, armado por el CÓDIGO con una plantilla determinista (sin IA en el
- * servidor): de 3 a 5 frases con las cifras del motor. Dice efectos y cita el plan del dueño; nunca juzga la operación
+ * servidor): de 3 a 4 frases con las cifras del motor. Dice efectos y cita el plan del dueño; nunca juzga la operación
  * ni aconseja (candado de lenguaje en tests/unit/operar/analisis/). Puro.
  */
 import { Prisma } from "@prisma/client";
 import type { Observacion } from "@/analisis/catalogo";
+import type { PuntoCambio } from "@/analisis/puntos/tipos";
 import type { LadoSimulado } from "../simulador/tipos";
 import { textoPesosRedondos } from "../simulador/textos";
 import { nivelEs } from "@/plan/edicion/formato";
+import { DECIMALES_PESO } from "./decimales";
 import type { AntesDespues, ComparacionAnalisis, FuenteCaja, ResumenEscenario } from "./tipos";
 
-export const ROTULO_ANALISIS = "Análisis calculado por Inversiones · la IA lo redactará cuando el servicio de IA esté conectado";
+export const ROTULO_ANALISIS = "Análisis calculado por Inversiones con sus datos, sin IA.";
 
 const SIN_DATO = "sin dato";
 const OTRA = "otra especie";
-const DECIMALES_PCT = 2;
+const DECIMALES_PCT = DECIMALES_PESO;
 const DECIMALES_HHI = 3;
 const LADO: Readonly<Record<LadoSimulado, string>> = { COMPRAR: "compra", VENDER: "venta" };
 
-const decimal = (x: number, decimales: number): string => nivelEs(new Prisma.Decimal(x).toDecimalPlaces(decimales, Prisma.Decimal.ROUND_HALF_UP).toFixed(decimales));
+/** «12.30» → «12,30»: miles con punto y la coma decimal, CONSERVANDO los ceros de la derecha (a diferencia de `nivelEs`). */
+export function porcentajeEs(fijo: string): string {
+  const [entero = "0", fraccion] = fijo.split(".");
+  return fraccion === undefined ? nivelEs(entero) : `${nivelEs(entero)},${fraccion}`;
+}
+const decimal = (x: number, decimales: number): string => porcentajeEs(new Prisma.Decimal(x).toDecimalPlaces(decimales, Prisma.Decimal.ROUND_HALF_UP).toFixed(decimales));
 /** Una fracción como porcentaje con 2 decimales: 0,2113 → «21,13 %». */
 export const pctEs = (x: number | null): string => (x === null ? SIN_DATO : `${decimal(x * 100, DECIMALES_PCT)} %`);
 export const hhiEs = (x: number | null): string => (x === null ? SIN_DATO : decimal(x, DECIMALES_HHI));
@@ -32,7 +39,7 @@ export function variacionEs(antes: number, despues: number): string {
   if (!(antes > 0)) return SIN_DATO;
   const pct = new Prisma.Decimal(despues).sub(antes).div(antes).mul(100).toDecimalPlaces(DECIMALES_PCT, Prisma.Decimal.ROUND_HALF_UP);
   const signo = pct.isZero() ? "" : pct.isNeg() ? MENOS : MAS;
-  return `${signo}${nivelEs(pct.abs().toFixed(DECIMALES_PCT))} %`;
+  return `${signo}${porcentajeEs(pct.abs().toFixed(DECIMALES_PCT))} %`;
 }
 
 const CAJA_ANTES: Readonly<Record<FuenteCaja, string>> = {
@@ -58,6 +65,8 @@ export interface DatosTexto {
   readonly plan: string | null;
   /** De dónde sale la caja de antes (se rotula). */
   readonly caja: FuenteCaja;
+  /** Los cambios de rango de los puntos (src/analisis/puntos/); sin ellos, «Para revisar» queda vacío. */
+  readonly cambios?: readonly PuntoCambio[];
 }
 
 function concentracionFrase(d: DatosTexto, nombre: string): string {
@@ -104,25 +113,13 @@ export function puntoEs(o: Observacion, nombres: ReadonlyMap<string, string>): s
   }
 }
 
-function puntosFrase(d: DatosTexto): string {
-  const { aparecen, desaparecen } = d.comparacion.puntos;
-  if (aparecen.length === 0 && desaparecen.length === 0) return "Los puntos para revisar no cambian.";
-  const lista = (os: readonly Observacion[]) => os.map((o) => puntoEs(o, d.nombres)).join("; ");
-  const partes = [
-    ...(aparecen.length === 0 ? [] : [`${aparecen.length === 1 ? "Aparece 1 punto" : `Aparecen ${aparecen.length} puntos`} para revisar: ${lista(aparecen)}`]),
-    ...(desaparecen.length === 0 ? [] : [`${desaparecen.length === 1 ? "Desaparece 1 punto" : `Desaparecen ${desaparecen.length} puntos`} para revisar: ${lista(desaparecen)}`]),
-  ];
-  return `${partes.join(". ")}.`;
-}
-
-/** De 3 a 5 frases: concentración, riesgo, escenarios, puntos para revisar y, si lo hay, lo que dice su plan. */
+/** De 3 a 4 frases: concentración, riesgo, escenarios y, si lo hay, lo que dice su plan. Los puntos para revisar los dice «Dónde mirar». */
 export function frasesAnalisis(d: DatosTexto): string[] {
   const nombre = d.nombres.get(d.operadaId) ?? OTRA;
   return [
     concentracionFrase(d, nombre),
     riesgoFrase(d.comparacion, nombre),
     escenarioFrase(d.escenarios),
-    puntosFrase(d),
     ...(d.plan === null ? [] : [`Su plan para esta especie: ${d.plan}`]),
   ];
 }

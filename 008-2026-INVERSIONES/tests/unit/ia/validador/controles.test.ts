@@ -108,7 +108,9 @@ describe("citas y hechos", () => {
   });
 
   it("un obligatorio sin citar y una frase sin ninguna cita son HECHO_NO_CITADO", () => {
-    expect(hallazgos(p, "La ganancia total bajó a {GANANCIA_TOTAL}.")).toContain("HECHO_NO_CITADO.OBLIGATORIO");
+    // En el DIARIO y en REGLAS el código escribe los obligatorios que faltan: el rechazo se prueba en ESCENARIOS, donde no lo hace.
+    expect(hallazgos(paqueteFicticio("ESCENARIOS", { ESCENARIO_CENTRAL_CORTO: { obligatorio: true } }), FRASES_VALIDAS.ESCENARIOS[1] as string)).toContain("HECHO_NO_CITADO.OBLIGATORIO");
+    expect(hallazgos(p, "La ganancia total bajó a {GANANCIA_TOTAL}.")).not.toContain("HECHO_NO_CITADO.OBLIGATORIO");
     expect(hallazgos(p, VA, "El portafolio tuvo un día tranquilo.")).toContain("HECHO_NO_CITADO.FRASE_SIN_CITA");
   });
 
@@ -142,7 +144,7 @@ describe("marcas: dirección, cercanía y «hoy»", () => {
 
   it("cada palabra va a la cita más cercana de su cláusula", () => {
     expect(validarSalida(salidaDe(p, "El valor de las acciones subió a {VALOR_ACCIONES}, la ganancia total bajó a {GANANCIA_TOTAL}."), p).ok).toBe(true);
-    expect(validarSalida(salidaDe(p, "El valor de las acciones {VALOR_ACCIONES} subió por la ganancia total {GANANCIA_TOTAL}."), p).ok).toBe(true);
+    expect(validarSalida(salidaDe(p, "El valor de las acciones {VALOR_ACCIONES} subió, la ganancia total es {GANANCIA_TOTAL}."), p).ok).toBe(true);
     expect(validarSalida(salidaDe(p, VA, "La ganancia total, {GANANCIA_TOTAL}, bajó."), p).ok).toBe(true);
   });
 
@@ -162,7 +164,7 @@ describe("marcas: dirección, cercanía y «hoy»", () => {
   it("cerca y lejos contra la cercanía del hecho", () => {
     const reglas = paqueteFicticio("REGLAS");
     expect(validarSalida(salidaDe(reglas, ...FRASES_VALIDAS.REGLAS), reglas).ok).toBe(true);
-    expect(hallazgos(reglas, "{ESPECIE_NOMBRE}: la distancia al nivel de la regla es {REGLA_DISTANCIA} y está lejos.")).toContain("CERCANIA.LEJOS");
+    expect(hallazgos(reglas, "La distancia al nivel de la regla es {REGLA_DISTANCIA} y está lejos.")).toContain("CERCANIA.LEJOS");
     expect(hallazgos(reglas, FRASES_VALIDAS.REGLAS[0] as string, "Faltan {REGLA_DIAS_AL_PLAZO} para el plazo de la regla, que está cerca.")).toContain("CERCANIA.CERCA");
   });
 
@@ -170,12 +172,12 @@ describe("marcas: dirección, cercanía y «hoy»", () => {
     expect(validarSalida(salidaDe(p, VA, "{ESPECIE_NOMBRE}: hoy el peso de la especie en el portafolio se mantuvo en {PESO_ESPECIE}."), p).ok).toBe(true);
     expect(hallazgos(p, "Hoy el valor de las acciones subió a {VALOR_ACCIONES}.")).toContain("FRESCURA.HOY");
     const deHoy = paqueteFicticio("DIARIO", { VALOR_ACCIONES: { frescura: "HOY" } });
-    expect(validarSalida(salidaDe(deHoy, "Hoy el valor de las acciones subió a {VALOR_ACCIONES}."), deHoy).ok).toBe(true);
+    expect(validarSalida(salidaDe(deHoy, "Hoy el valor de las acciones subió a {VALOR_ACCIONES}.", FRASES_VALIDAS.DIARIO[1] as string), deHoy).ok).toBe(true);
   });
 
   it("la dirección cambiada en el paquete cambia el veredicto (la marca sale del paquete, no del texto)", () => {
     const baja = paqueteFicticio("DIARIO", { VALOR_ACCIONES: { direccion: "BAJA" } });
     expect(hallazgos(baja, VA)).toContain("DIRECCION.SUBE_VERBO");
-    expect(validarSalida(salidaDe(baja, "El valor de las acciones bajó a {VALOR_ACCIONES}."), baja).ok).toBe(true);
+    expect(validarSalida(salidaDe(baja, "El valor de las acciones bajó a {VALOR_ACCIONES}.", FRASES_VALIDAS.DIARIO[1] as string), baja).ok).toBe(true);
   });
 });

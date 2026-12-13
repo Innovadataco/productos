@@ -1,0 +1,29 @@
+/* 008 · panel plegado de la conciliación con A&V dentro de /datos-oficiales (BORRADO de /conciliacion). Solo los tokens de
+   tablero.css (--line, --fg, --muted, --gold, --gain, --loss, --bg-2): claro y oscuro salen de ahí, sin colores fijos.
+   Minimalista: sin tarjeta, una línea fina; el color solo dice el estado y el texto también. Todo va dentro de .do-conc. */
+.do-conc { margin: 8px 0 28px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.do-conc > summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; padding: 6px 0; color: var(--fg); font-weight: 700; overflow-wrap: anywhere; }
+.do-conc-cuerpo { padding: 4px 0 18px; display: grid; gap: 8px; min-width: 0; }
+.do-conc h2 { margin: 18px 0 6px; font-size: 18px; font-weight: 800; scroll-margin-top: 192px; }
+.do-conc .resumen { font-weight: 700; font-size: 15px; margin: 0; } /* se parte en el teléfono: no lleva .estado */
+.do-conc .nota { margin: 0; font-size: 14px; }
+.do-conc tbody tr { cursor: default; }
+.do-conc tbody tr:hover { background: none; }
+.do-conc table.angosta { min-width: 720px; }
+.do-conc tfoot th, .do-conc tfoot td { border-bottom: 0; font-weight: 700; }
+.do-conc th[scope="row"] { text-align: left; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--fg); font-weight: 700; }
+.do-conc td.porque { text-align: left; max-width: 360px; font-size: 13px; }
+.do-conc .frase { display: block; }
+.do-conc .frase + .frase { margin-top: 4px; }
+
+/* El resultado: el color dice el estado y el texto también (nunca solo el color). */
+.do-conc .estado { font-weight: 700; white-space: nowrap; }
+.do-conc .tono-cuadra { color: var(--gain); }
+.do-conc .tono-no-cuadra { color: var(--loss); }
+.do-conc .tono-por-liquidar { color: var(--gold); }
+.do-conc .tono-sin-verificar { color: var(--muted); }
+
+.do-conc .cortes { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.do-conc .cortes a { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--fg); text-decoration: none; }
+.do-conc .cortes a:hover { background: var(--bg-2); }
+.do-conc .cortes a[aria-current="page"] { border-color: var(--gold); color: var(--gold); font-weight: 700; }

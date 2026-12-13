@@ -1,6 +1,6 @@
 // Registro de los resúmenes con IA (src/ia/registro/registro.ts) contra la base de PRUEBAS: registrar, no repetir un
 // PUBLICADO, leer el último publicado de vuelta como paquete construido (cerrando en fallo si lo guardado no cuadra) y
-// sumar los tokens de una puerta en un rango semiabierto [desde, hasta) para el tope de la nube. Datos inventados: días
+// sumar los tokens de una puerta en un rango semiabierto [desde, hasta). Datos inventados: días
 // de 2027 y especies FICTICIA-*.
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { sha256Hex } from "@/ia/hash";
 import type { ExitoGeneracion, Puerta } from "@/ia/generador";
 import type { PaqueteHechos } from "@/ia/contrato";
 import { ErrorRegistro, filaDeResumen, type EntradaResumen } from "@/ia/registro/fila";
-import { gastoDelMes, registrarResumen, ultimoPublicado, yaPublicado } from "@/ia/registro/registro";
+import { registrarResumen, ultimoPublicado, yaPublicado } from "@/ia/registro/registro";
 import { ENTRADAS_FICTICIAS } from "../../unit/ia/apoyo/hechos.ficticio";
 
 const db = new PrismaClient();
@@ -48,7 +48,7 @@ describe("registrarResumen", () => {
     expect(r.generadoEn.getTime()).toBeGreaterThanOrEqual(antes.getTime() - 5_000);
   });
 
-  it("un segundo PUBLICADO con la misma clave queda RECHAZADO con YA_PUBLICADO y sus tokens (el gasto no se pierde); los RECHAZADO y FALLIDO se repiten", async () => {
+  it("un segundo PUBLICADO con la misma clave queda RECHAZADO con YA_PUBLICADO y sus tokens (sus tokens no se pierden); los RECHAZADO y FALLIDO se repiten", async () => {
     const paquete = paqueteDe("DIARIO", "2027-04-08", "REGISTRO_DOS");
     const primero = await registrarResumen(db, publicado(paquete));
     expect(primero).toMatchObject({ estado: "PUBLICADO", yaPublicado: false });
@@ -149,38 +149,5 @@ describe("ultimoPublicado", () => {
   it("un tipo o un día inválidos dan CLAVE_INVALIDA", async () => {
     await expect(ultimoPublicado(db, "SEMANAL" as never, "2027-05-11")).rejects.toThrow(expect.objectContaining({ codigo: "CLAVE_INVALIDA" }));
     await expect(ultimoPublicado(db, "DIARIO", "2027-02-30")).rejects.toThrow(expect.objectContaining({ codigo: "CLAVE_INVALIDA" }));
-  });
-});
-
-describe("gastoDelMes", () => {
-  it("suma los tokens de una puerta en [desde, hasta): el borde de abajo entra, el de arriba no; los nulos cuentan 0", async () => {
-    const desde = new Date("2027-06-01T05:00:00.000Z");
-    const hasta = new Date("2027-07-01T05:00:00.000Z");
-    const antes = await gastoDelMes(db, "nube", desde, hasta);
-    const filas: [Puerta, number | null, number | null, string][] = [
-      ["nube", 1237, 461, "2027-06-01T04:59:59.999Z"], // antes del rango
-      ["nube", 3719, 211, "2027-06-01T05:00:00.000Z"], // borde de abajo: entra
-      ["nube", 613, 97, "2027-06-30T23:13:00.000Z"], // dentro
-      ["nube", null, null, "2027-06-17T15:41:00.000Z"], // sin conteo del proveedor: 0
-      ["nube", 2917, 389, "2027-07-01T05:00:00.000Z"], // borde de arriba: no entra
-      ["local", 4613, 733, "2027-06-11T23:00:00.000Z"], // otra puerta
-    ];
-    for (const [i, [puerta, entrada, salida, en]] of filas.entries()) {
-      const paquete = paqueteDe("DIARIO", "2027-04-21", `GASTO_${"ABCDEF"[i]}`);
-      await db.resumenIa.create({ data: { ...filaDeResumen({ ...comun(paquete), estado: "RECHAZADO", exito: exito(puerta, entrada, salida), motivos: ["LONGITUD"] }), generadoEn: new Date(en) } });
-    }
-    const despues = await gastoDelMes(db, "nube", desde, hasta);
-    expect(despues.tokensEntrada - antes.tokensEntrada).toBe(3719 + 613);
-    expect(despues.tokensSalida - antes.tokensSalida).toBe(211 + 97);
-    expect(despues.corridas - antes.corridas).toBe(3);
-  });
-
-  it.each<[string, unknown, Date, Date]>([
-    ["una puerta fuera de la lista", "ollama", new Date("2027-06-01T05:00:00Z"), new Date("2027-07-01T05:00:00Z")],
-    ["un rango vacío", "nube", new Date("2027-07-01T05:00:00Z"), new Date("2027-07-01T05:00:00Z")],
-    ["un rango al revés", "nube", new Date("2027-07-01T05:00:00Z"), new Date("2027-06-01T05:00:00Z")],
-    ["una fecha inválida", "nube", new Date("no es fecha"), new Date("2027-06-01T05:00:00Z")],
-  ])("rechaza %s con RANGO_INVALIDO o PUERTA_INVALIDA, sin consultar", async (_n, puerta, desde, hasta) => {
-    await expect(gastoDelMes(db, puerta as Puerta, desde, hasta)).rejects.toBeInstanceOf(ErrorRegistro);
   });
 });

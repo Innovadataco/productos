@@ -35,7 +35,7 @@ describe("privilegios de inv_ia", () => {
     expect([...sql.matchAll(/GRANT\s+[A-Z]+\s+ON\s+TABLE\s+public\.[a-z_]+\s+TO\s+inv_ia/g)]).toEqual([]);
   });
 
-  it("todo GRANT a inv_ia tiene la forma de la lista (nada se escapa del análisis, ni por EXECUTE format)", () => {
+  it("todo GRANT a inv_ia tiene la forma de la lista (nada se escapa del análisis, ni por EXECUTE)", () => {
     expect([...sql.matchAll(/GRANT[^;]*\bTO\s+inv_ia\b/g)]).toHaveLength(aIa.length);
     expect(sql).not.toMatch(/EXECUTE\s+format\s*\(\s*'GRANT[^']*inv_ia/);
     expect(sql).not.toMatch(/GRANT[^;]*(UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER|ALL|CREATE)[^;]*\bTO\s+inv_ia\b/);
@@ -71,16 +71,15 @@ describe("privilegios de inv_ia", () => {
     for (const tabla of TABLAS_FUERA_IA) expect(PERMISOS_IA.some((p) => p.tabla === tabla), tabla).toBe(false);
   });
 
-  it("si el rol no existe se omite con un aviso: nunca RAISE EXCEPTION por inv_ia (el despliegue de hoy no depende de él)", () => {
+  it("si el rol no existe no se hace nada y el despliegue sigue: va en la plantilla IF EXISTS, sin ELSE, sin RAISE y sin SQL dinámico (B, VB del Líder 09-12)", () => {
     expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'inv_ia'\) THEN/);
-    expect(sql).toMatch(/RAISE NOTICE '[^']*inv_ia[^']*'/);
-    expect(sql).not.toMatch(/RAISE EXCEPTION '[^']*inv_ia/);
+    expect(sql).not.toMatch(/\bRAISE\b|\bELSE\b|\bEXECUTE\b|\bDECLARE\b|\bFOR\b/);
   });
 
   it("parte de cero en cada corrida: REVOKE ALL de cada tabla y secuencia, dentro de la guarda y antes de dar nada", () => {
     const guarda = sql.indexOf("IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'inv_ia') THEN");
-    const tablas = sql.indexOf("EXECUTE format('REVOKE ALL ON TABLE public.%I FROM inv_ia', t.relname);");
-    const secuencias = sql.indexOf("EXECUTE format('REVOKE ALL ON SEQUENCE public.%I FROM inv_ia', t.relname);");
+    const tablas = sql.indexOf("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM inv_ia;");
+    const secuencias = sql.indexOf("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM inv_ia;");
     const primerGrant = sql.search(/GRANT[^;]*TO\s+inv_ia/);
     expect(guarda).toBeGreaterThanOrEqual(0);
     expect(tablas).toBeGreaterThan(guarda);
@@ -95,8 +94,8 @@ describe("privilegios de inv_ia", () => {
 });
 
 describe("inv_app y resumen_ia", () => {
-  it("inv_app solo LEE resumen_ia: ningún GRANT a inv_app la nombra (el SELECT le llega por el bucle de todas las tablas)", () => {
+  it("inv_app solo LEE resumen_ia: ningún GRANT a inv_app la nombra (el SELECT le llega por el GRANT SELECT ON ALL TABLES)", () => {
     expect(sql).not.toMatch(/GRANT[^;]*\bpublic\.resumen_ia\b[^;]*\bTO\s+inv_app\b/);
-    expect(sql).toMatch(/EXECUTE format\('GRANT SELECT ON TABLE public\.%I TO inv_app', t\.relname\);/);
+    expect(sql).toMatch(/GRANT SELECT ON ALL TABLES IN SCHEMA public TO inv_app;/);
   });
 });

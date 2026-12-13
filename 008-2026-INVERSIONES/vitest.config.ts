@@ -12,6 +12,8 @@ export default defineConfig({
   },
   test: {
     include: ["tests/unit/**/*.test.ts"],
+    // Compuerta de carga del Mac: solo espera con la suite completa (esSuiteCompleta mira process.argv).
+    globalSetup: ["./scripts/compuerta/global-setup-vitest.ts"],
     environment: "node",
     // Cobertura de la unidad SIN pisos: sola mide mal (el código con base lo cubre la integración). La usa
     // `npm run test:cobertura:unidad` para escribir su blob; los pisos están en la medida unida

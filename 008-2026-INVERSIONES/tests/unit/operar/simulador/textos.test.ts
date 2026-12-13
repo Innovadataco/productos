@@ -89,12 +89,22 @@ describe("afectaciones: información, no un juicio", () => {
   });
 });
 
+describe("otra acción en el ítem que ya trae la cita de la regla", () => {
+  it("sin cita: solo lo que toca la orden; los demás tipos no cambian", () => {
+    const r = regla({ instrumentoId: idDe(A), accion: "VENDER", cantidad: 41n, condicion: "CIERRE_SOBRE", nivel: D("5137.11") });
+    expect(textoAfectacion({ tipo: "OTRA_ACCION" }, r, false)).toBe("Esta regla tiene una acción distinta de la de esta orden.");
+    expect(textoAfectacion({ tipo: "OTRA_ACCION" }, r)).toContain("Su plan para esta especie dice: vender 41");
+    expect(textoAfectacion({ tipo: "MONTO_ORDEN_BAJO" }, r, false)).toBe("El valor de esta orden queda por debajo del monto mínimo por orden de su regla.");
+    expect(textoAfectacion({ tipo: "PRECIO_DEL_LADO_DEL_NIVEL", frente: { estado: "EN_EL_NIVEL" } }, r, false)).toBe("El precio de esta orden queda en el nivel de su regla.");
+  });
+});
+
 describe("la regla, con lo que escribió en su plan", () => {
   it("de la especie: acción, cantidad, condición y nivel", () => {
     const r = regla({ instrumentoId: idDe(A), condicion: "CIERRE_SOBRE", nivel: D("4600.130000"), accion: "VENDER", cantidad: 41n });
     expect(textoRegla(r, A)).toBe("Su regla de FICTICIA-A dice: vender 41 si el cierre queda por encima de $ 4.600,13.");
-    expect(textoRegla({ ...r, condicion: "CIERRE_BAJO", nivel: D("4613.000001"), cantidad: 4613n }, A)).toBe(
-      "Su regla de FICTICIA-A dice: vender 4.613 si el cierre queda por debajo de $ 4.613,000001.",
+    expect(textoRegla({ ...r, condicion: "CIERRE_BAJO", nivel: D("4613.126"), cantidad: 4613n }, A)).toBe(
+      "Su regla de FICTICIA-A dice: vender 4.613 si el cierre queda por debajo de $ 4.613,13.",
     );
   });
 
@@ -130,12 +140,12 @@ describe("la regla, con lo que escribió en su plan", () => {
 
 describe("pesos en texto: exactos y con el mismo formato que la pantalla del plan", () => {
   it("sin punto flotante ni notación exponencial", () => {
-    expect(textoPesos(D("0.0000001"))).toBe("$ 0,0000001");
-    expect(textoPesos(D("99999999999999.999999"))).toBe("$ 99.999.999.999.999,999999");
-    expect(textoPesos(D("-6202.9244"))).toBe("−$ 6.202,9244");
+    expect(textoPesos(D("0.0000001"))).toBe("$ 0");
+    expect(textoPesos(D("99999999999999.999999"))).toBe("$ 100.000.000.000.000");
+    expect(textoPesos(D("-6202.9244"))).toBe("−$ 6.202,92");
   });
 
-  it("igual que precio() de la app en valores de hasta 6 decimales y 15 cifras", () => {
+  it("igual que precio() de la app (dos decimales como máximo) en valores de hasta 6 decimales y 15 cifras", () => {
     for (const v of ["4613.27", "4600.130000", "11.71", "461337.41", "0.000001", "823.19", "37911.47", "1237", "913711.4613"]) {
       expect(textoPesos(D(v)), v).toBe(precio(v));
     }

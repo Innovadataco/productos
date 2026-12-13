@@ -23,7 +23,9 @@ import {
   esEntradaDeNext,
   esRutaDeNext,
   handlersSinGuardian,
+  importaEsDueno,
   importaGuardianApi,
+  llamadaSoloTrasEsDueno,
   sinComentarios,
   delegadosDelEsquema,
   detectorDeEscritura,
@@ -71,7 +73,18 @@ const ESCRITURA_PROPIA: ReadonlyMap<string, string> = new Map([
 /** Calculan y responden sin guardar: además, no pueden alcanzar ningún módulo que escriba (regla 3). */
 const CALCULO_SIN_GUARDAR: ReadonlyMap<string, string> = new Map([
   ["src/app/api/proyecciones/route.ts", "el simulador de Proyecciones: lo que se mueve no se guarda"],
-  ["src/app/api/operar/simular/route.ts", "el simulador «¿Y si…?» de /operar (O2 con la tarifa de O5): calcula los efectos y no guarda nada"],
+  // (La ruta de simular salió de aquí: con D-038 guarda cada simulación DEL DUEÑO; ver ESCRIBE_SOLO_PARA_DUENO.)
+]);
+/**
+ * D-038 · «escribe solo para el dueño»: la familia entra (exigirSesionApi) y simula SIN guardar; el dueño simula Y guarda en la misma
+ * transacción. Cada ruta de la lista exige `esDueno` (de @/auth/roles) con la forma exacta antes de la llamada que escribe, y solo puede
+ * alcanzar los módulos escritores de su lista (el escritor único y la transacción).
+ */
+const ESCRIBE_SOLO_PARA_DUENO: ReadonlyMap<string, { readonly motivo: string; readonly llamada: string; readonly escritores: readonly string[] }> = new Map([
+  [
+    "src/app/api/operar/simular/route.ts",
+    { motivo: "el simulador de /operar: el dueño simula y guarda (D-038); la familia simula sin guardar", llamada: "simularYGuardar", escritores: ["src/operar/guardadas/guardar.ts", "src/operar/guardadas/transaccion.ts"] },
+  ],
 ]);
 /** Las páginas del segundo paso: solo leen, pero alcanzan los módulos del TOTP (que escriben en otras funciones). */
 const PAGINAS_DE_AUTENTICACION = new Set(["src/app/totp/page.tsx", "src/app/totp/enrolar/page.tsx"]);
@@ -129,6 +142,12 @@ describe("candado de escrituras · el árbol real", () => {
       const fuente = leer(ruta);
       if (!escribe(metodosDeclarados(fuente))) continue;
       if (ESCRITURA_PROPIA.has(rel(ruta)) || CALCULO_SIN_GUARDAR.has(rel(ruta))) continue;
+      const soloDueno = ESCRIBE_SOLO_PARA_DUENO.get(rel(ruta));
+      if (soloDueno !== undefined) {
+        expect(importaEsDueno(fuente), `${rel(ruta)} no importa esDueno de @/auth/roles`).toBe(true);
+        expect(llamadaSoloTrasEsDueno(fuente, "POST", soloDueno.llamada), `${rel(ruta)}: ${soloDueno.llamada}( debe ir solo después de exigirSesionApi + esDueno`).toBe(true);
+        continue;
+      }
       expect(importaGuardianApi(fuente), `${rel(ruta)} no importa exigirDuenoApi de @/auth/sesion`).toBe(true);
       expect(handlersSinGuardian(fuente), `${rel(ruta)}: handlers de escritura sin guardián`).toEqual([]);
     }
@@ -140,7 +159,7 @@ describe("candado de escrituras · el árbol real", () => {
   });
 
   it("las listas cerradas coinciden con archivos que existen y que escriben (sin entradas viejas)", () => {
-    for (const ruta of [...ESCRITURA_PROPIA.keys(), ...CALCULO_SIN_GUARDAR.keys()]) {
+    for (const ruta of [...ESCRITURA_PROPIA.keys(), ...CALCULO_SIN_GUARDAR.keys(), ...ESCRIBE_SOLO_PARA_DUENO.keys()]) {
       expect(existsSync(join(RAIZ, ruta)), ruta).toBe(true);
       expect(escribe(metodosDeclarados(leer(join(RAIZ, ruta)))), ruta).toBe(true);
     }
@@ -167,7 +186,8 @@ describe("candado de escrituras · el árbol real", () => {
         expect(fueraDeAuth(alcanzados, entrada).map(rel), rel(entrada)).toEqual([]);
         continue;
       }
-      expect(alcanzados.map(rel), `${rel(entrada)} alcanza módulos que escriben y no llama al guardián`).toEqual([]);
+      const soloDueno = ESCRIBE_SOLO_PARA_DUENO.get(rel(entrada));
+      expect(alcanzados.map(rel).sort(), `${rel(entrada)} alcanza módulos que escriben y no llama al guardián`).toEqual(soloDueno === undefined ? [] : [...soloDueno.escritores].sort());
     }
   });
 
@@ -334,5 +354,34 @@ describe("candado de escrituras · controles positivos (fuentes inventadas)", ()
       "cuerpo.usuarioId",
       "sesion.usuario.id",
     ]);
+  });
+});
+
+describe("candado de escrituras · «escribe solo para el dueño» (D-038) · controles positivos", () => {
+  const IMPORTA = 'import { esDueno } from "@/auth/roles";\nimport { exigirSesionApi } from "@/auth/sesion";\n';
+  const GUARDIAN = "const sesion = await exigirSesionApi(pedido);\n  if (!sesion.ok) return sesion.respuesta;\n  if (!esDueno(sesion.usuario)) return await soloFamilia(pedido);";
+  const ruta = (cuerpo: string) => `${IMPORTA}export async function POST(pedido: Request) {\n  ${cuerpo}\n}\n`;
+
+  it("la forma buena pasa: sesión, esDueno y solo después la llamada que escribe", () => {
+    expect(llamadaSoloTrasEsDueno(ruta(`${GUARDIAN}\n  return await simularYGuardar(db, sesion.usuario.id);`), "POST", "simularYGuardar")).toBe(true);
+  });
+
+  it.each([
+    ["la llamada va antes del guardián de rol", ruta(`const sesion = await exigirSesionApi(pedido);\n  if (!sesion.ok) return sesion.respuesta;\n  await simularYGuardar(db);\n  if (!esDueno(sesion.usuario)) return await soloFamilia(pedido);`)],
+    ["no hay guardián de rol", ruta("const sesion = await exigirSesionApi(pedido);\n  if (!sesion.ok) return sesion.respuesta;\n  return await simularYGuardar(db);")],
+    ["el guardián de rol solo está en un comentario", ruta(`const sesion = await exigirSesionApi(pedido);\n  if (!sesion.ok) return sesion.respuesta;\n  // if (!esDueno(sesion.usuario)) return await soloFamilia(pedido);\n  return await simularYGuardar(db);`)],
+    ["se pregunta por otra variable", ruta("const sesion = await exigirSesionApi(pedido);\n  if (!sesion.ok) return sesion.respuesta;\n  if (!esDueno(otra.usuario)) return await soloFamilia(pedido);\n  return await simularYGuardar(db);")],
+    ["el rol se mira ANTES de validar la sesión", ruta("if (!esDueno(sesion.usuario)) return await soloFamilia(pedido);\n  const sesion = await exigirSesionApi(pedido);\n  if (!sesion.ok) return sesion.respuesta;\n  return await simularYGuardar(db);")],
+    ["la llamada también aparece fuera del handler", `${IMPORTA}async function auxiliar() { return simularYGuardar(db); }\nexport async function POST(pedido: Request) {\n  ${GUARDIAN}\n  return await simularYGuardar(db);\n}\n`],
+    ["la llamada solo está en un comentario (no se llama nunca)", ruta(`${GUARDIAN}\n  // simularYGuardar(db);\n  return new Response(null);`)],
+  ])("da rojo: %s", (_caso, fuente) => {
+    expect(llamadaSoloTrasEsDueno(fuente, "POST", "simularYGuardar")).toBe(false);
+  });
+
+  it("exige importar esDueno de @/auth/roles (una función local con ese nombre no sirve)", () => {
+    expect(importaEsDueno('import { esDueno } from "@/auth/roles";')).toBe(true);
+    expect(importaEsDueno("const esDueno = () => true;")).toBe(false);
+    expect(importaEsDueno('import { esDueno } from "./falso";')).toBe(false);
+    expect(importaEsDueno('// import { esDueno } from "@/auth/roles";')).toBe(false);
   });
 });

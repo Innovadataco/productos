@@ -96,7 +96,7 @@ export function aVistaDiario(l: DiarioLeido, filtro: VistaDiario["filtro"], filt
   };
 }
 
-const SIGNO = { COMPRAR: 1, NO_ACTUAR: 1, VENDER: -1 } as const;
+const SIGNO = { COMPRAR: 1, NO_ACTUAR: 1, VENDER: -1, NO_COMPRAR: 1, NO_VENDER: 1, NO_TOCAR: 1 } as const;
 
 function aTramoVista(t: Tramo, signo: 1 | -1): TramoVista {
   const dv = t.dividendos;

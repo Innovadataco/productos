@@ -12,9 +12,9 @@
 import type { Prisma } from "@prisma/client";
 import type { DecretoCruzado, FilaCruce } from "@/datos-oficiales/decretos/cruce";
 import type { LecturaDecretos } from "@/datos-oficiales/decretos/leer";
-import type { Proximo } from "@/datos-oficiales/decretos/proximos";
+import type { Proximo, ProximoEnUsd } from "@/datos-oficiales/decretos/proximos";
 import { dia } from "./serializar";
-import type { DecretoDelCruceVista, DecretosVista, FilaCruceVista, ProximoVista } from "./tipos";
+import type { DecretoDelCruceVista, DecretosVista, FilaCruceVista, ProximoUsdVista, ProximoVista } from "./tipos";
 
 export interface EspecieLeida {
   readonly nemotecnico: string | null;
@@ -58,10 +58,16 @@ const proximo = (l: LecturaDecretosPantalla) => (p: Proximo): ProximoVista => ({
   brutoEstimado: decimalONulo(p.brutoEstimado),
 });
 
+const proximoUsd = (l: LecturaDecretosPantalla) => (p: ProximoEnUsd): ProximoUsdVista => ({
+  clave: p.id, especie: p.nemotecnico ?? especieDe(l.especies, p.instrumentoId), tipo: p.tipo, cuota: p.cuota, valorPorAccionUsd: decimal(p.valorPorAccionUsd),
+  fechaEx: dia(p.fechaEx), fechaPago: dia(p.fechaPago), referencia: p.referenciaOficial, version: p.version, tenencia: p.tenencia.toString(),
+  brutoEstimadoUsd: decimalONulo(p.brutoEstimadoUsd),
+});
+
 const decretoDelCruce = (l: LecturaDecretosPantalla) => (d: DecretoCruzado): DecretoDelCruceVista => {
   const r = referenciaDe(l.referencias, d.decretoId);
   return {
-    clave: d.decretoId, tipo: d.tipo, cuota: d.cuota, fechaEx: dia(d.fechaEx), valorPorAccion: decimal(d.valorPorAccion),
+    clave: d.decretoId, tipo: d.tipo, cuota: d.cuota, moneda: d.moneda, fechaEx: dia(d.fechaEx), valorPorAccion: decimal(d.valorPorAccion),
     tenenciaAntesDeLaEx: d.tenenciaAntesDeLaEx.toString(), bruto: decimal(d.bruto), referencia: r.referenciaOficial, version: r.version,
   };
 };
@@ -83,10 +89,11 @@ const filaDelCruce = (l: LecturaDecretosPantalla) => (f: FilaCruce): FilaCruceVi
 });
 
 export function aDecretosVista(l: LecturaDecretosPantalla): DecretosVista {
-  const { cruce, proximos } = l.lectura;
+  const { cruce, proximos, proximosEnUsd } = l.lectura;
   return {
     desde: dia(l.desde),
     proximos: proximos.map(proximo(l)),
+    proximosUsd: proximosEnUsd.map(proximoUsd(l)),
     cruce: [...cruce.filas].reverse().map(filaDelCruce(l)),
     sinTenencia: cruce.sinTenencia.reduce((n, s) => n + s.decretoIds.length, 0),
   };

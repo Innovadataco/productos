@@ -46,6 +46,12 @@ function preparar(): { dir: string; registro: string } {
   mkdirSync(bin, { recursive: true });
   mkdirSync(path.join(dir, "scripts"));
   copyFileSync(SCRIPT, path.join(dir, "scripts", "integracion.mjs"));
+  // La compuerta de carga del Mac mediría el Mac real: aquí va una que pasa (su enganche lo prueba compuerta-enganche.test.ts).
+  mkdirSync(path.join(dir, "scripts", "compuerta"));
+  writeFileSync(path.join(dir, "scripts", "compuerta", "compuerta.mjs"), "export async function exigirCompuerta() {}\n");
+  // Igual con el candado de integración: uno falso, para no tomar el real del Mac (su enganche lo prueba candado-integracion.test.ts).
+  mkdirSync(path.join(dir, "scripts", "candado"));
+  writeFileSync(path.join(dir, "scripts", "candado", "candado.mjs"), "export function engancharCandado() { return { tomado: false, soltar() {} }; }\n");
   const registro = path.join(dir, "registro.txt");
   writeFileSync(registro, "");
   // Enlaces al falso fijo, no ejecutables nuevos: el falso registra el nombre con el que se le llamó.

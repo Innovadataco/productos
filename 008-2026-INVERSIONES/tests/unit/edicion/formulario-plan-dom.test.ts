@@ -90,6 +90,44 @@ describe("FormularioPlan", () => {
     expect(porEtiqueta("Nivel", r2).disabled).toBe(true);
   });
 
+  it("la acción de la regla ofrece las 3 acciones por lado (no comprar, no vender, no tocar) con su texto en español, y NO_ACTUAR por compatibilidad", async () => {
+    await pintar();
+    const select = porEtiqueta("Acción de la regla", reglas()[0]);
+    expect([...select.options].map((o) => [o.value, o.text])).toEqual([
+      ["COMPRAR", "comprar"], ["VENDER", "vender"], ["NO_ACTUAR", "no actuar"],
+      ["NO_COMPRAR", "no comprar"], ["NO_VENDER", "no vender"], ["NO_TOCAR", "no tocar (ni comprar ni vender)"],
+    ]);
+  });
+
+  it("se puede elegir «no comprar» y viaja al envío tal cual", async () => {
+    await pintar();
+    await escribir(porEtiqueta("Acción de la regla", reglas()[1]), "NO_COMPRAR");
+    expect(porEtiqueta("Acción de la regla", reglas()[1]).value).toBe("NO_COMPRAR");
+    await enviar();
+    const cuerpo = JSON.parse(String(fetchFalso.mock.calls[0]![1].body)) as { reglas: { accion: string }[] };
+    expect(cuerpo.reglas.map((r) => r.accion)).toEqual(["VENDER", "NO_COMPRAR"]);
+  });
+
+  it("al elegir una acción por lado (no comprar, no vender, no tocar) la condición pasa a «Sin condición» y no se puede cambiar; al volver a otra acción se puede", async () => {
+    await pintar();
+    const r1 = reglas()[0]!;
+    expect(porEtiqueta("Condición", r1).disabled).toBe(false);
+    await escribir(porEtiqueta("Acción de la regla", r1), "NO_VENDER");
+    expect(porEtiqueta("Condición", r1).value).toBe("NINGUNA");
+    expect(porEtiqueta("Condición", r1).disabled).toBe(true);
+    expect(porEtiqueta("Nivel", r1).disabled).toBe(true);
+    await escribir(porEtiqueta("Acción de la regla", r1), "VENDER");
+    expect(porEtiqueta("Condición", r1).disabled).toBe(false);
+  });
+
+  it("el error PROHIBICION_CON_CONDICION del servidor sale en su línea, con su mensaje en español", async () => {
+    await pintar();
+    await enviar();
+    await responder({ error: "x", codigo: "DATOS_INVALIDOS", campos: [{ campo: "reglas[0].condicion", codigo: "PROHIBICION_CON_CONDICION" }] }, 400);
+    expect(MENSAJES.PROHIBICION_CON_CONDICION).toMatch(/sin condición/i);
+    expect(texto(resumen())).toContain(MENSAJES.PROHIBICION_CON_CONDICION);
+  });
+
   it("agregar y quitar reglas (cada botón dice cuál quita); el foco va a la regla nueva", async () => {
     await pintar();
     await clic(boton("Agregar una regla"));

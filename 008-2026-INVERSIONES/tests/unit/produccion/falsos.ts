@@ -90,13 +90,21 @@ export type Resultado = { status: number | null; stdout: string; stderr: string 
  * seguidos, un spawnSync deja al worker de vitest sin responder y su RPC vence («Timeout calling onTaskUpdate»).
  */
 export function correr(script: string, args: string[], env: Entorno, input?: string): Promise<Resultado> {
-  return new Promise((ok) => {
+  return new Promise((ok, fallo) => {
     const hijo = spawn("bash", [script, ...args], { env: env as NodeJS.ProcessEnv });
     let stdout = "";
     let stderr = "";
     const reloj = setTimeout(() => hijo.kill("SIGKILL"), 60_000);
     hijo.stdout.on("data", (c: Buffer) => (stdout += c));
     hijo.stderr.on("data", (c: Buffer) => (stderr += c));
+    // Un script que sale sin leer su entrada deja la escritura sin lector (EPIPE): no es un fallo de la prueba, el
+    // resultado es el código y la salida del hijo. Cualquier otro error de stdin sí se propaga.
+    hijo.stdin.on("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "EPIPE") return;
+      clearTimeout(reloj);
+      hijo.kill("SIGKILL");
+      fallo(e);
+    });
     hijo.stdin.end(input ?? "");
     hijo.on("close", (status: number | null) => {
       clearTimeout(reloj);

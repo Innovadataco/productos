@@ -9,6 +9,8 @@
  * escribe nada. Después de las series, la sección de los dividendos decretados y su cruce con Trii (Decretos.tsx, C6b).
  */
 import { Encabezado } from "../_plan/Encabezado";
+import { PanelConciliacion } from "./conciliacion/PanelConciliacion";
+import type { DatosConciliacion } from "./conciliacion/datos";
 import { Decretos } from "./Decretos";
 import {
   PIE_DATOS_OFICIALES, TEXTO_ENTRADA, TEXTO_ESTADO, cifra, conSigno, detalleFrescura, estadoDe, lineaVigencia, mes, paraGrafica, sigla, textoVariacionFaltante, traidoEl,
@@ -99,9 +101,24 @@ interface PropsDatosOficiales {
   readonly datos: VistaDatosOficiales;
   /** El familiar ve «Solo lectura»; lo decide la página con la sesión revalidada. */
   readonly soloLectura?: boolean;
+  /** El detalle de la conciliación con A&V (panel plegado). Opcional: sin él no se pinta (pruebas de las series). */
+  readonly conciliacion?: DatosConciliacion;
+  /** Abierto al llegar con `?corte=`. */
+  readonly conciliacionAbierta?: boolean;
+  /** Años sin calendario de la BVC, ya en texto. Solo el dueño (quien importa) los recibe; la página decide. */
+  readonly avisosCalendario?: readonly string[];
 }
 
-export function DatosOficiales({ datos, soloLectura = false }: PropsDatosOficiales) {
+function AvisoCalendario({ avisos }: { readonly avisos: readonly string[] }) {
+  if (avisos.length === 0) return null;
+  return (
+    <section className="do-aviso" role="status" data-aviso="calendario-bvc">
+      <ul>{avisos.map((a) => <li key={a}>{a}</li>)}</ul>
+    </section>
+  );
+}
+
+export function DatosOficiales({ datos, soloLectura = false, conciliacion, conciliacionAbierta = false, avisosCalendario = [] }: PropsDatosOficiales) {
   return (
     <>
       <Encabezado actual="datos-oficiales" soloLectura={soloLectura} />
@@ -110,14 +127,16 @@ export function DatosOficiales({ datos, soloLectura = false }: PropsDatosOficial
           <div className="eyebrow">Consultado el {fecha(datos.hoy)} (hora de Colombia)</div>
           <h1>Datos oficiales</h1>
           <p className="do-lead">
-            Las cifras públicas que usa 008, tal como las publica cada fuente: cada una dice de cuándo es y de dónde sale.
+            Las cifras públicas que usa Inversiones, tal como las publica cada fuente: cada una dice de cuándo es y de dónde sale.
             Si la última no cubre hoy, se dice.
           </p>
         </section>
+        <AvisoCalendario avisos={avisosCalendario} />
         <section className="do-series">
           {datos.series.map((s) => <Tarjeta key={s.codigo} s={s} />)}
         </section>
         <Decretos d={datos.decretos} />
+        {conciliacion === undefined ? null : <PanelConciliacion datos={conciliacion} abierto={conciliacionAbierta} />}
         <footer className="pie">{PIE_DATOS_OFICIALES}</footer>
       </main>
     </>

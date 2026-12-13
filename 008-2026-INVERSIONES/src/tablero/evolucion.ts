@@ -20,6 +20,7 @@
  *   Si el denominador es 0 (sin capital ni compras), el periodo rinde 0. El primer punto vale 0.
  */
 import { Prisma } from "@prisma/client";
+import { RANGOS, restarMeses, type ClaveRango } from "./rangos";
 
 type Decimal = Prisma.Decimal;
 const D = (v: Prisma.Decimal.Value): Decimal => new Prisma.Decimal(v);
@@ -27,9 +28,8 @@ const CERO = D(0);
 const UNO = D(1);
 
 export const METODO_TWR = "twr-acciones-v1";
-/** Rangos de la evolución, contados hacia atrás desde el último punto (en meses de calendario; Todo = desde el inicio). */
-export const RANGOS = [["1M", 1], ["3M", 3], ["6M", 6], ["1A", 12], ["TODO", null]] as const;
-export type ClaveRango = (typeof RANGOS)[number][0];
+// Los rangos y la resta de meses viven en ./rangos (puros, sin Prisma, para la hoja de vida); aquí se siguen exportando.
+export { RANGOS, restarMeses, type ClaveRango };
 
 export interface EspecieEvolucion { readonly id: string; readonly nemo: string }
 export interface LoteEvolucion {
@@ -37,7 +37,8 @@ export interface LoteEvolucion {
   readonly instrumentoId: string;
   readonly fecha: Date;
   readonly cantidad: bigint;
-  readonly costoTotal: Decimal;
+  /** El costo del lote sin comisión (`costoSinComisionDelLote`): las comisiones van aparte en los flujos. */
+  readonly costo: Decimal;
   /** Lo que salió de caja: el total estimado de la orden de compra (con comisión). null en un lote de escisión. */
   readonly flujo: Decimal | null;
 }
@@ -91,14 +92,6 @@ export interface Evolucion {
   readonly sinCierre: readonly string[];
 }
 
-/** Resta meses de calendario y ajusta el día al último del mes si no existe (31-mar − 1 = 28-feb). */
-export function restarMeses(d: Date, meses: number): Date {
-  const anio = d.getUTCFullYear();
-  const mes = d.getUTCMonth() - meses;
-  const ultimo = new Date(Date.UTC(anio, mes + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(anio, mes, Math.min(d.getUTCDate(), ultimo)));
-}
-
 type Evento =
   | { readonly tipo: 0; readonly t: number; readonly lote: LoteEvolucion }
   | { readonly tipo: 1; readonly t: number; readonly venta: VentaEvolucion }
@@ -136,7 +129,7 @@ function nuevaCartera(eventos: readonly Evento[]) {
   };
   const aplicar = (ev: Evento) => {
     if (ev.tipo === 0) {
-      lotes.set(ev.lote.id, { instrumentoId: ev.lote.instrumentoId, restante: ev.lote.cantidad, costo: ev.lote.costoTotal });
+      lotes.set(ev.lote.id, { instrumentoId: ev.lote.instrumentoId, restante: ev.lote.cantidad, costo: ev.lote.costo });
       flujos = { ...flujos, compras: flujos.compras.add(ev.lote.flujo ?? CERO) };
     } else if (ev.tipo === 1) vender(ev.venta);
     else flujos = { ...flujos, dividendos: flujos.dividendos.add(ev.monto) };

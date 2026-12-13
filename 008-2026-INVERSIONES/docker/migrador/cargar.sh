@@ -5,7 +5,8 @@
 #   - cabecera de EXACTAMENTE 4096 bytes: un argumento por línea, una línea vacía y relleno de líneas vacías. Con
 #     archivo trae --bytes <N> y --sha256 <H>, que se consumen aquí y no pasan al CLI;
 #   - el archivo (importar-trii, importar-plan, importar-certificacion, corregir-corte-certificacion, importar-precios,
-#     importar-valores-fondo, importar-series, importar-decretos y registrar-rendimientos-fondo).
+#     importar-valores-fondo, importar-series, importar-decretos, registrar-rendimientos-fondo, importar-historia e
+#     importar-catalogo: los dos últimos, de la historia de la BVC, solo llevan --aplicar).
 # Antes de leer nada comprueba que el contenedor no use swap: el temporal vive en el tmpfs /tmp, que con
 # mem = memswap no baja al disco. El archivo queda en un temporal 600 dentro de una carpeta 700 con nombre fijo
 # (trii.csv, ficha.md, certificacion.pdf, precios.csv, valores-fondo.csv, series.csv, decretos.csv o
@@ -34,6 +35,8 @@ TOPE_FICHA=262144
 # (src/datos-oficiales/decretos/csv.ts) y MAX_BYTES_RENDIMIENTOS (src/fondo/rendimientos/csv.ts).
 TOPE_CERTIFICACION=15728640
 TOPE_PRECIOS=4194304
+# La lista de nemotécnicos del catálogo de la BVC (E2b-Y): igual a MAX_BYTES_CATALOGO (src/precios/historia/catalogo.ts).
+TOPE_CATALOGO=16384
 TOPE_VALORES_FONDO=2097152
 TOPE_SERIES=2097152
 TOPE_DECRETOS=1048576
@@ -57,6 +60,8 @@ case "$comando" in
   importar-certificacion) cli=scripts/importar-certificacion.ts archivo=certificacion.pdf tope=$TOPE_CERTIFICACION ;;
   corregir-corte-certificacion) cli=scripts/corregir-corte-certificacion.ts archivo=certificacion.pdf tope=$TOPE_CERTIFICACION ;;
   importar-precios) cli=scripts/importar-precios.ts archivo=precios.csv tope=$TOPE_PRECIOS ;;
+  importar-historia) cli=scripts/importar-historia.ts archivo=historia.csv tope=$TOPE_PRECIOS ;;
+  importar-catalogo) cli=scripts/importar-catalogo.ts archivo=catalogo.txt tope=$TOPE_CATALOGO ;;
   importar-valores-fondo) cli=scripts/importar-valores-fondo.ts archivo=valores-fondo.csv tope=$TOPE_VALORES_FONDO ;;
   importar-series) cli=scripts/importar-series.ts archivo=series.csv tope=$TOPE_SERIES ;;
   importar-decretos) cli=scripts/importar-decretos.ts archivo=decretos.csv tope=$TOPE_DECRETOS ;;
@@ -199,6 +204,7 @@ if [ -n "$archivo" ]; then
       importar-precios:*) falla "importar-precios no lleva opciones: el CSV de cierres llega en el sobre" ;;
       importar-valores-fondo:*) falla "importar-valores-fondo no lleva opciones: el CSV de valores del fondo llega en el sobre" ;;
       importar-series:*) falla "importar-series no lleva opciones: el CSV de series llega en el sobre" ;;
+      importar-historia:--email | importar-catalogo:--email) falla "$comando no lleva --email: solo --aplicar (sin él, el CLI hace el ensayo)" ;;
       *:--email)
         [ -z "$correo" ] || falla "--email repetido"
         [ $# -ge 2 ] || falla "--email necesita un correo"
@@ -206,7 +212,7 @@ if [ -n "$archivo" ]; then
         correo="$2"
         shift 2
         ;;
-      importar-plan:--aplicar | importar-decretos:--aplicar | registrar-rendimientos-fondo:--aplicar)
+      importar-plan:--aplicar | importar-decretos:--aplicar | registrar-rendimientos-fondo:--aplicar | importar-historia:--aplicar | importar-catalogo:--aplicar)
         [ "$aplicar" = 0 ] || falla "--aplicar repetido"
         aplicar=1
         shift
@@ -231,10 +237,11 @@ if [ -n "$archivo" ]; then
         ;;
       *:--aplicar) falla "--aplicar no es una opción de $comando" ;;
       *:--crear-dueno) falla "--crear-dueno no se acepta en producción: el dueño lo crea crear-acceso-inicial (orden obligatorio)" ;;
+      importar-historia:* | importar-catalogo:*) falla "opción no permitida para $comando (solo se admite --aplicar; sin él, el CLI hace el ensayo)" ;;
       *) falla "opción no permitida para $comando (se admiten --email; en importar-plan e importar-decretos, --aplicar; en importar-certificacion, --fecha-corte y --fondo; en corregir-corte-certificacion, --fecha-corte y --nueva-fecha-corte; en registrar-rendimientos-fondo, --fondo y --aplicar)" ;;
     esac
   done
-  case "$comando" in importar-precios | importar-valores-fondo | importar-series) ;; *) [ -n "$correo" ] || falla "falta --email <correo-del-dueño>" ;; esac
+  case "$comando" in importar-precios | importar-valores-fondo | importar-series | importar-historia | importar-catalogo) ;; *) [ -n "$correo" ] || falla "falta --email <correo-del-dueño>" ;; esac
   case "$comando" in importar-certificacion | corregir-corte-certificacion) [ -n "$corte" ] || falla "falta --fecha-corte AAAA-MM-DD" ;; esac
   [ "$comando" != corregir-corte-certificacion ] || [ -n "$nuevo" ] || falla "falta --nueva-fecha-corte AAAA-MM-DD"
   [ "$comando" != registrar-rendimientos-fondo ] || [ -n "$fondo" ] || falla "falta --fondo <código del fondo en la SFC>"
@@ -254,6 +261,10 @@ if [ -n "$archivo" ]; then
     # El mismo PDF que se cargó, al final; sin --fondo (el fondo ya quedó vinculado).
     corregir-corte-certificacion) set -- --email "$correo" --fecha-corte "$corte" --nueva-fecha-corte "$nuevo" "$dir/$archivo" ;;
     importar-precios | importar-valores-fondo | importar-series) set -- --archivo "$dir/$archivo" ;;
+    # La historia y el catálogo de la BVC (E2b-Y): sin correo; --aplicar solo si vino (sin él, el CLI hace el ensayo).
+    importar-historia | importar-catalogo)
+      if [ "$aplicar" = 1 ]; then set -- --archivo "$dir/$archivo" --aplicar; else set -- --archivo "$dir/$archivo"; fi
+      ;;
     # El CSV con --archivo (decretos.csv termina en .csv, como exige el CLI), el correo y --aplicar solo si vino: sin él,
     # el CLI hace el ensayo. Si --aplicar puede escribir en esa base lo decide el CLI, no el sobre.
     importar-decretos)

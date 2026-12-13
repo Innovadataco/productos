@@ -64,7 +64,7 @@ function PanelEvolucion({ evolucion, rango }: { readonly evolucion: EvolucionVis
         {...comun} titulo="Valor frente al costo de lo que tiene" alto={ALTO} formatoY={(v) => cop(v)} formatoEje={copCompacto}
         series={[
           { id: "valor", nombre: "Valor", tono: "valor", valores: puntos.map((p) => n(p.valor)) },
-          { id: "costo", nombre: "Costo de lo que tiene", tono: "costo", valores: puntos.map((p) => n(p.costo)) },
+          { id: "costo", nombre: "Costo de lo que tiene (sin comisiones)", tono: "costo", valores: puntos.map((p) => n(p.costo)) },
         ]}
         rellenos={[{ serie: "valor", contra: { serie: "costo" }, arriba: "gana", abajo: "pierde" }]}
         extraDetalle={(i) => atrasadas(puntos[i])}

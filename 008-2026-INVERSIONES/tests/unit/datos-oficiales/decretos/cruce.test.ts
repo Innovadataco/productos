@@ -25,7 +25,7 @@ const DIA_MS = 86_400_000;
 const sumar = (d: Date, n: number) => new Date(d.getTime() + n * DIA_MS);
 
 const decreto = (c: Partial<DecretoCruce> = {}): DecretoCruce => ({
-  id: "dec-1", instrumentoId: "ins-a", tipo: "ORDINARIO", cuota: 1, valorPorAccion: D("4.291731"), fechaEx: dia("2027-03-10"), fechaPago: dia("2027-03-17"), ...c,
+  id: "dec-1", instrumentoId: "ins-a", tipo: "ORDINARIO", cuota: 1, moneda: "COP", valorPorAccion: D("4.291731"), fechaEx: dia("2027-03-10"), fechaPago: dia("2027-03-17"), ...c,
 });
 const pago = (c: Partial<PagoTrii> = {}): PagoTrii => ({
   id: "pag-1", instrumentoId: "ins-a", fechaPago: dia("2027-03-19"), montoNeto: D("4613.27"), tipo: "ORDINARIO", ...c,
@@ -291,3 +291,99 @@ function entradaAzar(azar: () => number): EntradaCruce {
   const ultimoPagoTrii = azar() < 0.15 ? null : sumar(hoy, -Math.floor(azar() * 40));
   return { decretos, pagos, movimientos, cubiertoHasta: azar() < 0.15 ? null : sumar(hoy, -Math.floor(azar() * 30)), ultimoPagoTrii, hoy };
 }
+
+describe("decretos · cruce · un decreto en USD (DIV-USD): no se convierte, no se suma, no se compara con el neto en pesos", () => {
+  const usd = (c: Partial<DecretoCruce> = {}) => decreto({ id: "dec-usd", moneda: "USD", valorPorAccion: D("0.2"), ...c });
+  /** Acciones desde antes de la ex del decreto vencido de enero de 2027. */
+  const ANTES_DE_LA_VENCIDA = new Map([["ins-a", [{ fecha: dia("2026-12-01"), cantidad: 1237n }]]]);
+
+  it("el grupo en USD sale EN_USD: el bruto de cada decreto queda en dólares, sin bruto esperado ni diferencia en pesos", () => {
+    const f = fila(cruzar(entrada({ decretos: [usd()], pagos: [], hoy: dia("2027-03-12"), cubiertoHasta: dia("2027-03-12"), ultimoPagoTrii: dia("2027-03-12") })));
+    expect(f.estado).toBe("EN_USD");
+    expect(f.decretos[0]).toMatchObject({ moneda: "USD", tenenciaAntesDeLaEx: 1237n });
+    expect(texto(f.decretos[0]!.bruto)).toBe("247.400000");
+    expect([f.brutoEsperado, f.diferenciaBrutoNeto, f.netoRecibido]).toEqual([null, null, null]);
+    expect(f.motivos).toEqual([]);
+  });
+
+  it("el pago de Trii (en pesos) se asigna al grupo en USD: no queda SIN_DECRETO ni se compara; el neto se muestra tal cual", () => {
+    const r = cruzar(entrada({ decretos: [usd()], pagos: [pago({ montoNeto: D("1000.5") })] }));
+    expect(r.filas.filter((x) => x.estado === "SIN_DECRETO")).toEqual([]);
+    const f = fila(r);
+    expect(f.estado).toBe("EN_USD");
+    expect(texto(f.netoRecibido)).toBe("1000.500000");
+    expect([f.brutoEsperado, f.diferenciaBrutoNeto]).toEqual([null, null]);
+    expect(f.pagos.map((p) => p.id)).toEqual(["pag-1"]);
+  });
+
+  it("un neto enorme no dispara NETO_MAYOR_QUE_BRUTO contra un bruto en dólares: ese motivo no existe sin un bruto en pesos", () => {
+    const f = fila(cruzar(entrada({ decretos: [usd()], pagos: [pago({ montoNeto: D("99999999") })] })));
+    expect(f.estado).toBe("EN_USD");
+    expect(f.motivos).not.toContain("NETO_MAYOR_QUE_BRUTO");
+  });
+
+  it("los demás motivos de REVISAR siguen valiendo: un pago antes de la ex, en un grupo en USD, es REVISAR sin bruto en pesos", () => {
+    const d = usd({ fechaEx: dia("2027-03-17"), fechaPago: dia("2027-03-17") });
+    const f = fila(cruzar(entrada({ decretos: [d], pagos: [pago({ fechaPago: dia("2027-03-15") })] })));
+    expect(f.estado).toBe("REVISAR");
+    expect(f.motivos).toContain("PAGO_ANTES_DE_LA_EX");
+    expect(f.brutoEsperado).toBeNull();
+  });
+
+  it("agregar un decreto en USD de OTRA especie o de otra fecha no cambia ni una cifra de las filas en pesos", () => {
+    const base = entrada();
+    const sin = cruzar(base);
+    const con = cruzar({
+      ...base,
+      decretos: [...base.decretos, usd({ id: "otra-especie", instrumentoId: "ins-b", fechaPago: dia("2027-03-17") }), usd({ id: "otra-fecha", fechaEx: dia("2027-05-01"), fechaPago: dia("2027-05-08") })],
+      movimientos: new Map([...base.movimientos, ["ins-b", [COMPRA]]]),
+    });
+    // Las filas con algún decreto en USD (EN_USD o, vencidas sin pago, NO_RECIBIDO) son lo nuevo; las demás no cambian.
+    const enPesos = (r: ResultadoCruce) => r.filas.filter((x) => x.decretos.every((d) => d.moneda === "COP"));
+    expect(enPesos(con)).toEqual(enPesos(sin));
+  });
+
+  it("un grupo con un decreto en pesos y otro en dólares de la misma fecha de pago NUNCA suma monedas: REVISAR con MONEDAS_MEZCLADAS, sin bruto esperado, y cada decreto con su moneda", () => {
+    const f = fila(cruzar(entrada({ decretos: [decreto(), usd({ cuota: 2 })], pagos: [] })));
+    expect(f.estado).toBe("REVISAR");
+    expect(f.motivos).toEqual(["MONEDAS_MEZCLADAS"]);
+    expect(f.brutoEsperado).toBeNull();
+    expect(f.diferenciaBrutoNeto).toBeNull();
+    expect(f.decretos.map((d) => d.moneda)).toEqual(["COP", "USD"]);
+    expect(texto(f.decretos[0]!.bruto)).toBe("5308.871247");
+  });
+
+  it("el grupo mixto con un pago de Trii también es REVISAR: el neto en pesos no se compara con ningún bruto, ni se calcula una diferencia", () => {
+    const f = fila(cruzar(entrada({ decretos: [decreto(), usd({ cuota: 2 })], pagos: [pago({ montoNeto: D("99999999") })] })));
+    expect(f.estado).toBe("REVISAR");
+    expect(f.motivos).toEqual(["MONEDAS_MEZCLADAS"]);
+    expect([f.brutoEsperado, f.diferenciaBrutoNeto]).toEqual([null, null]);
+    expect(texto(f.netoRecibido)).toBe("99999999.000000");
+  });
+
+  it("dos decretos en la misma moneda (los dos USD o los dos COP) no son MONEDAS_MEZCLADAS", () => {
+    expect(fila(cruzar(entrada({ decretos: [usd(), usd({ id: "dec-usd2", cuota: 2 })], pagos: [] }))).motivos).toEqual([]);
+    expect(fila(cruzar(entrada({ decretos: [decreto(), decreto({ id: "dec-2", cuota: 2 })], pagos: [] }))).motivos).toEqual([]);
+  });
+
+  it("un grupo en USD vencido, sin pago, con las cargas de Trii al día y un pago posterior a la ventana, es NO_RECIBIDO (no se queda EN_USD para siempre)", () => {
+    const venc = usd({ fechaEx: dia("2027-01-10"), fechaPago: dia("2027-01-17") });
+    const f = fila(cruzar(entrada({ decretos: [venc], pagos: [], movimientos: ANTES_DE_LA_VENCIDA, cubiertoHasta: HOY, ultimoPagoTrii: HOY })), "2027-01-17");
+    expect(f.estado).toBe("NO_RECIBIDO");
+    expect([f.brutoEsperado, f.diferenciaBrutoNeto]).toEqual([null, null]);
+  });
+
+  it("un grupo en USD sin pago que todavía no vence, o sin prueba de que el archivo cubre la ventana, sigue EN_USD", () => {
+    expect(fila(cruzar(entrada({ decretos: [usd()], pagos: [], hoy: dia("2027-03-12"), cubiertoHasta: dia("2027-03-12"), ultimoPagoTrii: dia("2027-03-12") }))).estado).toBe("EN_USD");
+    const venc = usd({ fechaEx: dia("2027-01-10"), fechaPago: dia("2027-01-17") });
+    expect(fila(cruzar(entrada({ decretos: [venc], pagos: [], movimientos: ANTES_DE_LA_VENCIDA, ultimoPagoTrii: null })), "2027-01-17").estado).toBe("EN_USD");
+  });
+
+  it("un grupo en USD CON pago de Trii sigue EN_USD (no NO_RECIBIDO ni RECIBIDO)", () => {
+    expect(fila(cruzar(entrada({ decretos: [usd()], pagos: [pago({ montoNeto: D("1000.5") })] }))).estado).toBe("EN_USD");
+  });
+
+  it("ESTADOS_CRUCE incluye EN_USD", () => {
+    expect([...ESTADOS_CRUCE]).toContain("EN_USD");
+  });
+});

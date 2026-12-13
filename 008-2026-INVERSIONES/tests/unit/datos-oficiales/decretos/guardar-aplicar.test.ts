@@ -15,7 +15,7 @@ import type { DecretoLeido } from "@/datos-oficiales/decretos/filas";
 const LLAVERO: Llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
 const dia = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const DECRETO: DecretoLeido = {
-  linea: 2, especie: "FICTA", tipo: "ORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 1, valorPorAccion: "1873.204517",
+  linea: 2, especie: "FICTA", tipo: "ORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 1, valorPorAccion: "1873.204517", moneda: "COP",
   fechaEx: dia("2021-04-14"), fechaPago: dia("2021-04-21"), referencia: "sfc:FICT-4613", anulada: false, nota: null,
 };
 const RESUELTO: DecretoResuelto = { instrumentoId: "ins-a", fila: { decreto: DECRETO, crudo: { especie: "FICTA" } } };
@@ -27,11 +27,15 @@ interface Opciones {
   readonly retirados?: number;
   readonly fallaCrear?: unknown;
   readonly fallaFilaFuente?: unknown;
+  readonly fallaVista?: unknown;
+  /** Lo que lanza «SET CONSTRAINTS ALL IMMEDIATE»: el rechazo de un constraint trigger diferido (23514). */
+  readonly fallaDiferida?: unknown;
 }
 
 /** Una base de mentira: `$transaction` corre el cuerpo con un cliente que anota lo que se le pide, en orden. */
 function baseFalsa(o: Opciones = {}) {
   const llamadas: string[] = [];
+  const creados: Record<string, unknown>[] = [];
   const anotar = (nombre: string, valor: unknown = undefined) => async (..._args: unknown[]) => {
     llamadas.push(nombre);
     return valor;
@@ -40,13 +44,20 @@ function baseFalsa(o: Opciones = {}) {
     // Una base que NO es de pruebas: si alguien volviera a preguntar su nombre, la llamada queda anotada.
     $queryRaw: anotar("nombreDeLaBase", [{ nombre: o.base ?? "inversiones" }]),
     $executeRaw: async (partes: TemplateStringsArray) => {
-      llamadas.push(partes.join("?").includes("lock_timeout") ? "lockTimeout" : "candado");
+      const sql = partes.join("?");
+      if (sql.includes("SET CONSTRAINTS")) {
+        llamadas.push("constraintsInmediatos");
+        if (o.fallaDiferida) throw o.fallaDiferida;
+        return 0;
+      }
+      llamadas.push(sql.includes("lock_timeout") ? "lockTimeout" : "candado");
       return 0;
     },
     dividendoDecretado: {
       findMany: anotar("leerVersiones", o.guardadas ?? []),
       updateMany: anotar("retirar", { count: o.retirados ?? 1 }),
-      create: async () => {
+      create: async (args: { data: Record<string, unknown> }) => {
+        creados.push(args.data);
         llamadas.push("crearDecreto");
         if (o.fallaCrear) throw o.fallaCrear;
         return { id: "dec-nuevo" };
@@ -60,16 +71,22 @@ function baseFalsa(o: Opciones = {}) {
         return { id: "fila-nueva" };
       },
     },
-    filaDeCarga: { create: anotar("verFila", {}) },
+    filaDeCarga: {
+      create: async () => {
+        llamadas.push("verFila");
+        if (o.fallaVista) throw o.fallaVista;
+        return {};
+      },
+    },
   };
   const db = { $transaction: async (cuerpo: (t: typeof tx) => Promise<unknown>) => cuerpo(tx) } as unknown as PrismaClient;
-  return { db, llamadas };
+  return { db, llamadas, creados };
 }
 
 const vigente = (cambios: Record<string, unknown> = {}) => ({
   id: "dec-1", instrumentoId: "ins-a", tipo: "ORDINARIO", fechaAnuncio: DECRETO.fechaAnuncio, cuota: 1, version: 1, reemplazadoEn: null,
   valorPorAccion: new Prisma.Decimal("4.6137"), fechaEx: DECRETO.fechaEx, fechaPago: DECRETO.fechaPago, referenciaOficial: DECRETO.referencia,
-  nota: null, anulada: false, filaFuenteId: "fila-1", ...cambios,
+  moneda: "COP", nota: null, anulada: false, filaFuenteId: "fila-1", ...cambios,
 });
 
 describe("decretos · guardarDecretos (la transacción)", () => {
@@ -86,13 +103,32 @@ describe("decretos · guardarDecretos (la transacción)", () => {
     const { db, llamadas } = baseFalsa();
     const r = await guardarDecretos(db, entrada());
     expect(r).toEqual({ estado: "APLICADO", cargaId: "carga-1", conteos: { filas: 1, nuevos: 1, versiones: 0, anulaciones: 0, sinCambios: 0 } });
-    expect(llamadas).toEqual(["candado", "lockTimeout", "leerVersiones", "crearCarga", "crearFilaFuente", "verFila", "crearDecreto"]);
+    expect(llamadas).toEqual(["candado", "lockTimeout", "leerVersiones", "crearCarga", "crearFilaFuente", "verFila", "crearDecreto", "constraintsInmediatos"]);
+  });
+
+  it("la moneda del decreto leído es la que se guarda: USD se guarda USD (nunca COP por omisión) y COP, COP", async () => {
+    for (const moneda of ["USD", "COP"] as const) {
+      const { db, creados } = baseFalsa();
+      const usd: DecretoResuelto = { ...RESUELTO, fila: { ...RESUELTO.fila, decreto: { ...DECRETO, moneda, valorPorAccion: "0.2" } } };
+      await guardarDecretos(db, entrada([usd]));
+      expect(creados, moneda).toHaveLength(1);
+      expect(creados[0], moneda).toMatchObject({ moneda });
+      expect(String(creados[0]!["valorPorAccion"]), moneda).toBe("0.2");
+    }
+  });
+
+  it("un decreto guardado en COP que se vuelve a registrar igual en USD es una versión nueva (retira la vigente)", async () => {
+    const { db, llamadas, creados } = baseFalsa({ guardadas: [vigente({ valorPorAccion: new Prisma.Decimal("1873.204517") })] });
+    const usd: DecretoResuelto = { ...RESUELTO, fila: { ...RESUELTO.fila, decreto: { ...DECRETO, moneda: "USD" } } };
+    expect(await guardarDecretos(db, entrada([usd]))).toMatchObject({ estado: "APLICADO", conteos: { versiones: 1, sinCambios: 0 } });
+    expect(llamadas).toContain("retirar");
+    expect(creados[0]).toMatchObject({ moneda: "USD", version: 2 });
   });
 
   it("un cambio: primero el retiro de la vigente y después la versión siguiente", async () => {
     const { db, llamadas } = baseFalsa({ guardadas: [vigente()] });
     expect(await guardarDecretos(db, entrada())).toMatchObject({ estado: "APLICADO", conteos: { versiones: 1 } });
-    expect(llamadas.slice(3)).toEqual(["crearCarga", "retirar", "crearFilaFuente", "verFila", "crearDecreto"]);
+    expect(llamadas.slice(3)).toEqual(["crearCarga", "retirar", "crearFilaFuente", "verFila", "crearDecreto", "constraintsInmediatos"]);
   });
 
   it("si el retiro no cuenta 1 (otro lo retiró): CONFLICTO_CONCURRENTE con su línea, y la versión siguiente no se inserta", async () => {
@@ -109,9 +145,16 @@ describe("decretos · guardarDecretos (la transacción)", () => {
     await expect(guardarDecretos(baseFalsa({ fallaCrear: otro }).db, entrada())).rejects.toBe(otro);
   });
 
-  it("un P2002 en la fila cruda (una clave natural que choca: defecto propio) no se disfraza de concurrencia: sube", async () => {
-    const p2002 = new Prisma.PrismaClientKnownRequestError("único", { code: "P2002", clientVersion: "x" });
-    await expect(guardarDecretos(baseFalsa({ fallaFilaFuente: p2002 }).db, entrada())).rejects.toBe(p2002);
+  it("un P2002 en la fila cruda (la clave de esa versión ya está ocupada por otra fila) es CLAVE_OCUPADA con su línea: un rechazo claro, no un 500, y no se disfraza de concurrencia", async () => {
+    const p2002 = new Prisma.PrismaClientKnownRequestError("único", { code: "P2002", clientVersion: "x", meta: { target: ["tipoFuente", "claveNatural", "ocurrencia"] } });
+    const { db, llamadas } = baseFalsa({ fallaFilaFuente: p2002 });
+    expect(await guardarDecretos(db, entrada())).toEqual({ estado: "RECHAZADO", hallazgos: [{ linea: 2, columna: null, codigo: "CLAVE_OCUPADA" }] });
+    expect(llamadas).not.toContain("crearDecreto");
+  });
+
+  it("otro error al guardar la fila cruda sí sube tal cual", async () => {
+    const otro = new Error("la base se cayó");
+    await expect(guardarDecretos(baseFalsa({ fallaFilaFuente: otro }).db, entrada())).rejects.toBe(otro);
   });
 
   it("sin cambios: no se crea la carga ni nada más", async () => {
@@ -124,5 +167,17 @@ describe("decretos · guardarDecretos (la transacción)", () => {
     const { db, llamadas } = baseFalsa({ guardadas: [vigente({ version: 2 })] });
     expect(await guardarDecretos(db, entrada())).toEqual({ estado: "RECHAZADO", hallazgos: [{ linea: 2, columna: null, codigo: "CADENA_ROTA" }] });
     expect(llamadas).toEqual(["candado", "lockTimeout", "leerVersiones"]);
+  });
+
+  it("un P2002 de fila_de_carga (la vista), o de una fila_fuente sin su llave natural, NO es CLAVE_OCUPADA: sube tal cual", async () => {
+    for (const target of [["cargaId", "filaNo"], "fila_de_carga_pkey", undefined]) {
+      const p2002 = new Prisma.PrismaClientKnownRequestError("único", { code: "P2002", clientVersion: "x", ...(target === undefined ? {} : { meta: { target } }) });
+      await expect(guardarDecretos(baseFalsa({ fallaVista: p2002 }).db, entrada()), JSON.stringify(target)).rejects.toBe(p2002);
+    }
+  });
+
+  it("con cambios, al final fuerza los constraints diferidos (SET CONSTRAINTS ALL IMMEDIATE): el rechazo de uno llega como error, no como APLICADO", async () => {
+    const rechazo = Object.assign(new Error("dividendo_decretado: no se retira una versión sin crear la siguiente"), { code: "23514" });
+    await expect(guardarDecretos(baseFalsa({ fallaDiferida: rechazo }).db, entrada())).rejects.toBe(rechazo);
   });
 });

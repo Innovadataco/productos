@@ -62,7 +62,8 @@ export interface PromptRegistrado {
 }
 
 interface EntradaComun {
-  readonly paquete: PaqueteHechos;
+  /** De cualquier tipo: el registro guarda también RECOMENDACION (con su propia vista). */
+  readonly paquete: PaqueteHechos<TipoResumen>;
   readonly prompt: PromptRegistrado;
   /** Las opciones del pedido al modelo (p. ej. `{ temperature: 0, seed: 42 }`): un objeto de datos puros. */
   readonly opciones: Readonly<Record<string, unknown>>;
@@ -224,7 +225,7 @@ function revisarCodigos(codigos: unknown, minimo: number, sinFallos: boolean): r
 
 function camposDelPaquete(paquete: unknown): Pick<FilaResumen, "tipo" | "fechaNegocio" | "hechos" | "hechosHash" | "hechosVersion"> {
   exigir(esPaqueteConstruido(paquete), "PAQUETE_NO_CONSTRUIDO");
-  const p = paquete as PaqueteHechos;
+  const p = paquete as PaqueteHechos<TipoResumen>;
   return { tipo: p.tipo, fechaNegocio: fechaDeDia(p.hoy), hechos: JSON.parse(JSON.stringify(p)) as Prisma.InputJsonObject, hechosHash: p.hash, hechosVersion: p.version };
 }
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { CATALOGO, CLAVE_ANCLA_REGLA } from "@/ia/catalogo";
 import type { EntradaPaquete, PaqueteHechos } from "@/ia/contrato";
 import { hashPaquete } from "@/ia/hash";
-import { CODIGOS_ERROR_PAQUETE, ErrorPaquete, construirPaquete, esPaqueteConstruido, especieDe, idDeHecho, leerPaquete, type CodigoErrorPaquete } from "@/ia/paquete";
+import { CODIGOS_ERROR_PAQUETE, ErrorPaquete, construirPaquete, esPaqueteConstruido, especieDe, idDeHecho, leerPaquete, leerPaqueteCiego, type CodigoErrorPaquete } from "@/ia/paquete";
 import { vistaCiega } from "@/ia/vista-ciega";
 import { ENTRADAS_FICTICIAS, ESPECIE_ALFA, HOY_FICTICIO, entradaDiario, entradaReglasConAnclas, hecho } from "./apoyo/hechos.ficticio";
 
@@ -186,7 +186,9 @@ describe("construirPaquete · casos felices", () => {
 
 describe("construirPaquete · rechazos (cierra en fallo)", () => {
   it("las tablas de casos cubren cada código de error", () => {
-    expect(new Set([...CASOS, ...CASOS_LEER].map(([codigo]) => codigo))).toEqual(new Set(CODIGOS_ERROR_PAQUETE));
+    // RANGO_INVALIDO e IMPORTANCIA_INVALIDA (hechos-v2, solo SIMULACION) los prueba `simulacion/paquete-v2.test.ts`.
+    const deSimulacion = new Set(["RANGO_INVALIDO", "IMPORTANCIA_INVALIDA"]);
+    expect(new Set([...CASOS, ...CASOS_LEER].map(([codigo]) => codigo))).toEqual(new Set(CODIGOS_ERROR_PAQUETE.filter((c) => !deSimulacion.has(c))));
   });
 
   it("dos hechos de la misma clave con especies distintas sí caben", () => {
@@ -237,7 +239,7 @@ describe("leerPaquete · un paquete guardado vuelve a entrar validado (TIPOS-ALT
 
   it("el JSON guardado vuelve igual, con el mismo hash, construido y con vista", () => {
     const original = construirPaquete(entradaDiario());
-    const leido = leerPaquete(JSON.parse(JSON.stringify(original)));
+    const leido = leerPaqueteCiego(JSON.parse(JSON.stringify(original)));
     expect(leido).toEqual(original);
     expect(leido.hash).toBe(original.hash);
     expect(esPaqueteConstruido(leido)).toBe(true);

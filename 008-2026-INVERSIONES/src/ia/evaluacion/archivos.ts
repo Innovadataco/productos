@@ -7,7 +7,7 @@
  * - el informe (metricas.json, metricas.md, pares-a-ciegas.md y clave-pares.json) lo escribe informe.ts.
  * Al leer, cada línea se revisa: lo que no tiene la forma esperada es ARCHIVO_INVALIDO.
  */
-import { TIPOS_RESUMEN } from "../contrato";
+import { TIPOS_CIEGOS } from "../contrato";
 import { esDe, esObjetoPlano, type Registro } from "../formas";
 import { resumenSinIa } from "../validador/plantilla";
 import { hashDeCasos } from "./casos";
@@ -22,12 +22,14 @@ export const ARCHIVOS = Object.freeze({
   metricasJson: "metricas.json",
   metricasMd: "metricas.md",
   pares: "pares-a-ciegas.md",
+  /** La clave va en una subcarpeta 0700 aparte: a Jelk se le entrega solo `pares-a-ciegas.md`. */
+  subcarpetaClave: "clave",
   clave: "clave-pares.json",
 });
 
 export const archivoDeCorridas = (modelo: string): string => `corridas-${nombreDeModelo(modelo)}.jsonl`;
 
-export const CODIGOS_ERROR_ARCHIVOS = Object.freeze(["SIN_CORRIDAS", "SIN_PLANTILLA", "CASOS_DISTINTOS", "ARCHIVO_INVALIDO", "INFORME_EXISTE"] as const);
+export const CODIGOS_ERROR_ARCHIVOS = Object.freeze(["SIN_CORRIDAS", "SIN_PLANTILLA", "CASOS_DISTINTOS", "ARCHIVO_INVALIDO", "INFORME_EXISTE", "SIN_LISTA"] as const);
 export type CodigoErrorArchivos = (typeof CODIGOS_ERROR_ARCHIVOS)[number];
 
 export class ErrorArchivos extends Error {
@@ -43,6 +45,8 @@ export interface CabeceraCorridas {
   readonly casosHash: string;
   readonly pasadas: number;
   readonly limiteMs: number;
+  /** El límite real de cada tipo que se corrió (60 s en SIMULACION). */
+  readonly limitesPorTipoMs?: Readonly<Record<string, number>>;
 }
 
 export type FinConRed = FinEvaluacion & { readonly red: ConteoRed };
@@ -83,12 +87,12 @@ const esCabecera = (v: unknown): v is Registro =>
   esLinea(v, "CABECERA") && v.version === VERSION_ARCHIVOS && typeof v.casosHash === "string" && esDe(ORIGENES_CASOS, v.origen);
 
 const esCorrida = (v: unknown): v is Registro =>
-  esLinea(v, "CORRIDA") && typeof v.caso === "string" && esDe(TIPOS_RESUMEN, v.tipo) && esDe(ESTADOS_CORRIDA, v.estado) && (v.pasada === 1 || v.pasada === 2)
+  esLinea(v, "CORRIDA") && typeof v.caso === "string" && esDe(TIPOS_CIEGOS, v.tipo) && esDe(ESTADOS_CORRIDA, v.estado) && (v.pasada === 1 || v.pasada === 2)
   && Array.isArray(v.motivos) && (v.texto === null || typeof v.texto === "string") && typeof v.duracionMs === "number"
   && (v.latenciaMs === null || typeof v.latenciaMs === "number");
 
 const esPlantilla = (v: unknown): v is Registro =>
-  esLinea(v, "PLANTILLA") && typeof v.caso === "string" && esDe(TIPOS_RESUMEN, v.tipo) && (v.estado === "PUBLICADO" || v.estado === "RECHAZADO")
+  esLinea(v, "PLANTILLA") && typeof v.caso === "string" && esDe(TIPOS_CIEGOS, v.tipo) && (v.estado === "PUBLICADO" || v.estado === "RECHAZADO")
   && (v.texto === null || typeof v.texto === "string");
 
 /** La línea sin su marca `linea`. */
@@ -118,9 +122,10 @@ export function escribirPlantilla(carpeta: Carpeta, casos: readonly CasoEvaluaci
   jsonl.anotar({ linea: "CABECERA", version: VERSION_ARCHIVOS, origen, casosHash, casos: casos.length });
   for (const c of casos) {
     const r = resumenSinIa(c.paquete);
-    const registro: RegistroPlantilla = r.ok
+    const base: RegistroPlantilla = r.ok
       ? { caso: c.id, tipo: c.tipo, estado: "PUBLICADO", motivos: [], texto: r.resumen.texto }
       : { caso: c.id, tipo: c.tipo, estado: "RECHAZADO", motivos: r.motivos, texto: null };
+    const registro: RegistroPlantilla = c.lista === undefined ? base : { ...base, lista: c.lista };
     jsonl.anotar({ linea: "PLANTILLA", ...registro });
   }
   jsonl.cerrar();

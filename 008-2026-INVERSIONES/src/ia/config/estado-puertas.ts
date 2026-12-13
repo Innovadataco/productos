@@ -4,8 +4,7 @@ import "server-only";
  * saber sale «por verificar», NUNCA «listo»:
  * - la local: la lista de PI, el destino guardado, un modelo de la lista en cada tarea activa y su digest (de la lista)
  *   se saben; la sonda (la hace el servicio de IA, pendiente) y los candados de red de PI (I-464) no;
- * - la nube: la llave (solo si la variable no está vacía, nunca su valor) y el tope se saben; el proxy de salida, los
- *   precios (de la skill, por verificar antes de encender) y el servicio de IA no.
+ * - la nube: la llave (solo si la variable no está vacía, nunca su valor) se sabe; el proxy de salida y el servicio de IA no.
  * Por eso ninguna puerta queda «lista» desde la pantalla: lo que se puede ver es si le falta algo.
  */
 import type { Puerta } from "../generador";
@@ -78,9 +77,7 @@ export function estadoPuertas(config: ConfigIaVigente | null, entorno: EntornoIa
   ];
   const nube = [
     entorno.llaveNube ? req("LLAVE", "LISTO", "LLAVE_CARGADA") : req("LLAVE", "FALTA", "SIN_LLAVE"),
-    config?.topeMicroUsd == null ? req("TOPE", "FALTA", "SIN_TOPE") : req("TOPE", "LISTO", "TOPE_GUARDADO"),
     req("PROXY_SALIDA", "POR_VERIFICAR", "PROXY_DE_SALIDA"),
-    req("PRECIOS", "POR_VERIFICAR", "PRECIOS_DE_LA_SKILL"),
     req("SERVICIO_IA", "POR_VERIFICAR", "SERVICIO_IA_PENDIENTE"),
   ];
   return Object.freeze([

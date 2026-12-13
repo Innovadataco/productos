@@ -1,7 +1,8 @@
 /**
  * La mira de la gráfica de tiempo: qué día se señala, por puntero (se pega al día más cercano; con el dedo se queda
  * al soltar) o por teclado (la capa es un deslizador: ←/→ y ↓/↑, Inicio/Fin, RePág/AvPág; Escape la quita).
- * El estado es solo el índice: mover el puntero dentro del mismo día no vuelve a pintar nada.
+ * El estado es solo el índice: mover el puntero dentro del mismo día no vuelve a pintar nada. `limpiar` quita la mira (al abrir
+ * el detalle de una marca, para que no salgan dos detalles a la vez).
  */
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Escala } from "./escalas";
@@ -18,7 +19,7 @@ export interface Manejadores {
   readonly onBlur: () => void;
 }
 
-export function useMira(xs: readonly number[], v: Ventana, x: Escala): { readonly activo: number | null; readonly manejadores: Manejadores } {
+export function useMira(xs: readonly number[], v: Ventana, x: Escala): { readonly activo: number | null; readonly manejadores: Manejadores; readonly limpiar: () => void } {
   const [mira, setMira] = useState<number | null>(null);
   const activo = mira !== null && mira >= v.desde && mira <= v.hasta ? mira : null;
   const alPuntero = (ev: PointerEvent<HTMLDivElement>) => {
@@ -40,5 +41,5 @@ export function useMira(xs: readonly number[], v: Ventana, x: Escala): { readonl
     onFocus: () => { if (activo === null) setMira(v.hasta); },
     onBlur: () => setMira(null),
   };
-  return { activo, manejadores };
+  return { activo, manejadores, limpiar: () => setMira(null) };
 }

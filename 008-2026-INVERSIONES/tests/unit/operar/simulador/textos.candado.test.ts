@@ -21,6 +21,7 @@ import {
   textoAfectacion,
   textoAviso,
   textoComision,
+  textoComisionDueno,
   textoError,
   textoRegla,
 } from "@/operar/simulador/textos";
@@ -123,6 +124,9 @@ const TODOS = (): string[] => [
   textoComision({ estado: "SIN_HISTORIA" }),
   textoComision({ estado: "ESTIMADA", lado: "VENTA", valor: D("14.5678"), ordenesBase: 1 }),
   textoComision({ estado: "ESTIMADA", lado: "COMPRA", valor: D("14.5678"), ordenesBase: 37 }),
+  textoComisionDueno({ estado: "SIN_HISTORIA" }),
+  textoComisionDueno({ estado: "ESTIMADA", lado: "VENTA", valor: D("14.5678"), ordenesBase: 1 }),
+  textoComisionDueno({ estado: "ESTIMADA", lado: "COMPRA", valor: D("14.5678"), ordenesBase: 37 }),
   ...ERRORES.map(textoError),
   ...AVISOS.map(textoAviso),
   ...REGLAS.flatMap((r) => [textoRegla(r, A), ...AFECTACIONES.map((a) => textoAfectacion(a, r))]),

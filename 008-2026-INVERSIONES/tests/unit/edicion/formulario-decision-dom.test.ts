@@ -95,6 +95,11 @@ describe("FormularioDecision · reglas y órdenes que se pueden citar", () => {
     expect(control("Regla que cita").value).toBe("");
   });
 
+  it("«Qué decidió» NO ofrece las acciones por lado del plan (no comprar, no vender, no tocar): son reglas, no decisiones", async () => {
+    await pintar();
+    expect([...control("Qué decidió").options].map((o) => o.value)).toEqual(["COMPRAR", "VENDER", "NO_ACTUAR"]);
+  });
+
   it("las órdenes: de la especie, del lado de la acción y no anteriores a la decisión; «no actuar» no lleva orden", async () => {
     await pintar();
     expect(opciones("Orden de Trii (opcional)")).toEqual(["", "o-venta-a"]);

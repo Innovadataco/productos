@@ -14,21 +14,21 @@ import "server-only";
  *   la descripción y lo valida el validador al leer);
  * - capacidad y velocidad estándar explícitas (`service_tier: "standard_only"`; `speed: "standard"` solo en opus, el
  *   único de la lista con modo rápido según la skill; en sonnet y haiku no se manda, POR VERIFICAR que la API lo
- *   acepte): el tope modela el precio estándar; la región de inferencia queda la del espacio de trabajo (la revisa Jelk);
+ *   acepte): la región de inferencia queda la del espacio de trabajo (la revisa Jelk);
  * - sin `temperature`, `top_p` ni `top_k` (400 en Opus 5.5 y en la versión de API que manda el SDK).
  *
  * Nunca lanza: un pedido que no debe salir devuelve su código.
  */
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/messages";
 import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
-import { entradaDeCatalogo } from "../catalogo";
-import { CALIDADES, CAMPOS_HECHO_CIEGO, CAMPOS_PAQUETE_CIEGO, CERCANIAS, DIRECCIONES, FRESCURAS, TIPOS_RESUMEN, esIdHecho, type TipoResumen } from "../contrato";
+import { entradaDeCatalogo, rangoCiegoValido } from "../catalogo";
+import { CALIDADES, CAMPOS_HECHO_CIEGO, CAMPOS_PAQUETE_CIEGO, CERCANIAS, DIRECCIONES, FRESCURAS, TIPOS_CIEGOS, esIdHecho, type TipoCiego } from "../contrato";
 import { esDe, esObjetoPlano, soloCampos, sonDatosPuros } from "../formas";
 import { revisarPedido, type PedidoGeneracion } from "../generador";
 import { clonCongelado, jsonCanonico } from "../hash";
 
 /**
- * Los modelos de la nube que Jelk puede elegir (E8), lista cerrada. Sus precios están en `tope.ts` (TARIFAS_NUBE).
+ * Los modelos de la nube que Jelk puede elegir (E8), lista cerrada.
  * Agregar uno es un cambio de código revisado (y de la CHECK de `config_ia`).
  */
 export const MODELOS_NUBE = Object.freeze(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const);
@@ -93,14 +93,14 @@ const esId = (valor: unknown): boolean => typeof valor === "string" && esIdHecho
  * catálogo del tipo y la etiqueta es la del catálogo para esa clave, las marcas son de sus listas y `obligatorio` es
  * booleano. Así ningún texto libre (un nombre, un valor escrito en letras) sale en un campo de texto.
  */
-function hechoCiegoValido(tipo: TipoResumen, hecho: unknown): boolean {
+function hechoCiegoValido(tipo: TipoCiego, hecho: unknown): boolean {
   if (!esObjetoPlano(hecho) || !soloCampos(hecho, CAMPOS_HECHO_CIEGO)) return false;
-  const { id, clave, etiqueta, sujeto, especie, direccion, cercania, frescura, calidad, obligatorio } = hecho;
+  const { id, clave, etiqueta, sujeto, especie, direccion, cercania, frescura, calidad, obligatorio, rango, importancia } = hecho;
   const catalogo = typeof clave === "string" ? entradaDeCatalogo(tipo, clave) : null;
   return esId(id) && catalogo !== null && etiqueta === catalogo.etiqueta && (!Object.hasOwn(hecho, "sujeto") || esId(sujeto))
     && (!Object.hasOwn(hecho, "especie") || esId(especie))
     && esDe(DIRECCIONES, direccion) && esDe(CERCANIAS, cercania) && esDe(FRESCURAS, frescura) && esDe(CALIDADES, calidad)
-    && typeof obligatorio === "boolean";
+    && typeof obligatorio === "boolean" && rangoCiegoValido(tipo, String(clave), catalogo, rango, importancia);
 }
 
 /**
@@ -114,7 +114,7 @@ export function vistaParaNube(vista: unknown): string | null {
   // Primero, el detector independiente: ningún dígito fuera de los ids; después, las listas cerradas.
   if (json === null || CUALQUIER_DIGITO.test(json.replace(ID_COMO_TEXTO, '""'))) return null;
   const { tipo, hechos } = vista;
-  return esDe(TIPOS_RESUMEN, tipo) && Array.isArray(hechos) && hechos.every((hecho) => hechoCiegoValido(tipo, hecho)) ? json : null;
+  return esDe(TIPOS_CIEGOS, tipo) && Array.isArray(hechos) && hechos.every((hecho) => hechoCiegoValido(tipo, hecho)) ? json : null;
 }
 
 /** El JSON canónico, o null si el valor no tiene forma canónica (p. ej. un número con decimales). */

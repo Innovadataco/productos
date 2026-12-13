@@ -1,0 +1,17 @@
+/* 008 · «Riesgo y puntos para revisar» en el tablero (BORRADO de /analisis). Solo los tokens de tablero.css (--line, --fg, --muted,
+   --gold): claro y oscuro salen de ahí, sin colores fijos. Minimalista: una línea fina, sin tarjetas; el color solo marca el punto
+   para revisar. Todo va dentro de .riesgo. */
+.riesgo { margin: 8px 0 20px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.riesgo > summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; padding: 6px 0; color: var(--fg); font-weight: 700; overflow-wrap: anywhere; }
+.riesgo-cuerpo { padding: 4px 0 18px; display: grid; gap: 8px; min-width: 0; }
+.riesgo h2 { margin: 18px 0 6px; font-size: 18px; font-weight: 800; }
+.riesgo p { margin: 0; }
+.riesgo .nota { font-size: 14px; }
+.riesgo table.riesgo-matriz { min-width: 360px; }
+.riesgo td.num, .riesgo th.num { white-space: nowrap; }
+.riesgo .riesgo-lista, .riesgo .riesgo-puntos { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.riesgo .riesgo-lista li + li { margin-top: 4px; }
+.riesgo .riesgo-puntos { list-style: none; padding-left: 0; display: grid; gap: 10px; }
+.riesgo .riesgo-puntos li { border-left: 3px solid var(--gold); padding: 2px 0 2px 12px; overflow-wrap: anywhere; }
+.riesgo .riesgo-umbral { margin-top: 4px; font-size: 14px; color: var(--muted); }
+.riesgo .riesgo-composicion { margin-bottom: 4px; }

@@ -7,6 +7,9 @@
  * - el cruce con lo recibido de Trii (C5b, cruce.ts): una fila por grupo (especie y fecha de pago) con sus decretos, el
  *   bruto esperado, el neto de Trii y la «diferencia bruto − neto»; el estado en texto (no solo en color) y por qué. El
  *   pago en disputa va marcado en el estado y en la fila.
+ * - DIV-USD: los decretos en USD no se convierten ni se suman a nada en pesos: van en su propia tabla («Próximos ex-dividendos en USD», con el
+ *   valor y el bruto en dólares y la nota «en USD, no se convierte»); en el cruce, su grupo sale «En USD», con el valor y el bruto en dólares por
+ *   decreto y sin bruto esperado ni diferencia en pesos.
  * La referencia oficial es enlace SOLO si es https a la SFC o a la BVC (fuentes.ts, la condición de C1), sin target y
  * sin mandar la página de origen; el radicado de la SFC y lo demás, texto. Sin formularios ni botones: la familia la ve
  * en solo lectura. Ningún texto recomienda comprar ni vender (formato-decretos.ts).
@@ -16,19 +19,20 @@ import type { TipoDividendo } from "@prisma/client";
 import { fecha } from "../tablero/formato";
 import { SIN_DATO } from "./formato";
 import {
-  EXPLICACION_ESTADO, NOTA_BRUTO, NOTA_DIFERENCIA, TEXTO_ESTADO_CRUCE, TEXTO_MOTIVO, acciones, notaVentana, pesos, sinTenencia, tipoYCuota, tipoYCuotaEnFrase,
+  EXPLICACION_ESTADO, NOTA_BRUTO, NOTA_DIFERENCIA, NOTA_USD, NOTA_USD_SIN_CONVERTIR, NO_APLICA_USD, TEXTO_ESTADO_CRUCE, TEXTO_MOTIVO, acciones, dolares, notaVentana, pesos, sinTenencia,
+  tipoYCuota, tipoYCuotaEnFrase,
 } from "./formato-decretos";
 import { referenciaOficial } from "./fuentes";
-import type { DecretoDelCruceVista, DecretosVista, DiaIso, FilaCruceVista, ProximoVista } from "./tipos";
+import type { DecretoDelCruceVista, DecretosVista, DiaIso, FilaCruceVista, ProximoUsdVista, ProximoVista } from "./tipos";
 
 const NO_SE_ESTIMA = "No se estima: la tenencia sale negativa (faltan órdenes cargadas).";
 const DESLIZA = "Deslice la tabla hacia los lados para ver todas las columnas.";
 
 /** Las palabras de la sección, en corto, para la familia (revisión a11y-architect de C6b). Informan; no recomiendan nada. */
 const GLOSARIO: readonly (readonly [string, string])[] = [
-  ["Fecha ex", "Según la regla que usa 008 (por verificar), el dividendo es de quien tenía las acciones al cierre del día anterior a esta fecha."],
+  ["Fecha ex", "Según la regla que usa Inversiones (por verificar), el dividendo es de quien tenía las acciones al cierre del día anterior a esta fecha."],
   ["Tenencia", "Las acciones de la especie que había, contadas por fecha de operación."],
-  ["Bruto", "El valor por acción del decreto por la tenencia, antes de cualquier descuento. Es una estimación de 008."],
+  ["Bruto", "El valor por acción del decreto por la tenencia, antes de cualquier descuento. Es una estimación de Inversiones."],
   ["Neto", "Lo que pagó Trii, según los archivos cargados."],
   ["Cuota", "Un decreto puede pagarse en varias partes; cada cuota tiene su fecha ex y su fecha de pago."],
   ["Revisar", "Algo no cuadra entre los decretos y lo que hay cargado; al lado dice qué."],
@@ -41,6 +45,10 @@ interface Columna {
 const COLUMNAS_PROXIMOS: readonly Columna[] = [
   { titulo: "Especie" }, { titulo: "Decreto" }, { titulo: "Valor por acción", num: true }, { titulo: "Fecha ex" }, { titulo: "Fecha de pago" },
   { titulo: "Tenencia", num: true }, { titulo: "Bruto estimado", num: true }, { titulo: "Referencia oficial" },
+];
+const COLUMNAS_PROXIMOS_USD: readonly Columna[] = [
+  { titulo: "Especie" }, { titulo: "Decreto" }, { titulo: "Valor por acción (US$)", num: true }, { titulo: "Fecha ex" }, { titulo: "Fecha de pago" },
+  { titulo: "Tenencia", num: true }, { titulo: "Bruto estimado (US$)", num: true }, { titulo: "Referencia oficial" },
 ];
 const COLUMNAS_CRUCE: readonly Columna[] = [
   { titulo: "Especie" }, { titulo: "Fecha de pago" }, { titulo: "Decretos" }, { titulo: "Bruto esperado (estimado)", num: true }, { titulo: "Neto de Trii", num: true },
@@ -115,8 +123,36 @@ function Proximos({ filas }: { readonly filas: readonly ProximoVista[] }) {
   );
 }
 
+function FilaProximoUsd({ p }: { readonly p: ProximoUsdVista }) {
+  return (
+    <tr>
+      <th scope="row">{p.especie}</th>
+      <td>{tipoYCuota(p.tipo, p.cuota)}</td>
+      <td className="num">{dolares(p.valorPorAccionUsd)}</td>
+      <td>{fecha(p.fechaEx)}</td>
+      <td>{fecha(p.fechaPago)}</td>
+      <td className="num">{acciones(p.tenencia)}</td>
+      <td className="num">{p.brutoEstimadoUsd === null ? <span className="do-no-estima">{NO_SE_ESTIMA}</span> : dolares(p.brutoEstimadoUsd)}</td>
+      <td><Referencia texto={p.referencia} version={p.version} de={deQue(p.especie, p.tipo, p.cuota)} /></td>
+    </tr>
+  );
+}
+
+function ProximosUsd({ filas }: { readonly filas: readonly ProximoUsdVista[] }) {
+  if (filas.length === 0) return null;
+  return (
+    <div className="do-bloque do-bloque-usd">
+      <h3 id="t-proximos-usd">Próximos ex-dividendos en USD</h3>
+      <p className="do-nota do-nota-usd">{NOTA_USD}</p>
+      <Tabla id="t-proximos-usd" columnas={COLUMNAS_PROXIMOS_USD}>{filas.map((p) => <FilaProximoUsd key={p.clave} p={p} />)}</Tabla>
+    </div>
+  );
+}
+
 function DecretoDelGrupo({ d, especie }: { readonly d: DecretoDelCruceVista; readonly especie: string }) {
-  const cuenta = ` · ex ${fecha(d.fechaEx)} · ${pesos(d.valorPorAccion)} por acción × ${acciones(d.tenenciaAntesDeLaEx)} = ${pesos(d.bruto)} · `;
+  const en = d.moneda === "USD" ? dolares : pesos;
+  const aparte = d.moneda === "USD" ? ` (${NOTA_USD_SIN_CONVERTIR})` : "";
+  const cuenta = ` · ex ${fecha(d.fechaEx)} · ${en(d.valorPorAccion)} por acción × ${acciones(d.tenenciaAntesDeLaEx)} = ${en(d.bruto)}${aparte} · `;
   return (
     <li>
       <span className="do-decreto">{tipoYCuota(d.tipo, d.cuota)}</span>{cuenta}
@@ -147,6 +183,7 @@ function Porque({ f }: { readonly f: FilaCruceVista }) {
 
 function FilaDelCruce({ f }: { readonly f: FilaCruceVista }) {
   const disputa = f.motivos.includes("PAGO_EN_DISPUTA");
+  const enUsd = f.decretos.some((d) => d.moneda === "USD");
   return (
     <tr data-disputa={disputa ? "" : undefined}>
       <th scope="row">{f.especie}</th>
@@ -156,7 +193,7 @@ function FilaDelCruce({ f }: { readonly f: FilaCruceVista }) {
           ? "Ningún decreto registrado le corresponde."
           : <ul className="do-lista">{f.decretos.map((d) => <DecretoDelGrupo key={d.clave} d={d} especie={f.especie} />)}</ul>}
       </td>
-      <td className="num">{pesos(f.brutoEsperado)}</td>
+      <td className="num">{enUsd ? NO_APLICA_USD : pesos(f.brutoEsperado)}</td>
       <td className="num"><Neto f={f} /></td>
       <td className="num">{pesos(f.diferenciaBrutoNeto)}</td>
       <td><Estado f={f} disputa={disputa} /></td>
@@ -198,13 +235,14 @@ export function Decretos({ d }: { readonly d: DecretosVista }) {
         <h2 id="t-decretos">Dividendos decretados</h2>
         <p className="do-lead">
           Los decretos que registra el dueño desde la página oficial de la SFC o de la BVC, y su cruce con lo que pagó Trii.
-          El bruto es una estimación de 008, no el extracto.
+          El bruto es una estimación de Inversiones, no el extracto.
         </p>
         <dl className="do-glosario">
           {GLOSARIO.map(([termino, explicacion]) => <Termino key={termino} termino={termino} explicacion={explicacion} />)}
         </dl>
       </div>
       <Proximos filas={d.proximos} />
+      <ProximosUsd filas={d.proximosUsd} />
       <Cruce filas={d.cruce} desde={d.desde} sinTenencia={d.sinTenencia} />
     </section>
   );

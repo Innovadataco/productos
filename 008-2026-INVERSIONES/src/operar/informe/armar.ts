@@ -29,6 +29,6 @@ export function armarInforme(entradas: EntradasInforme, hoy: Date): Informe {
     preciosAtrasados: preciosAtrasados(referencia, hoy, entradas.calendario),
     estado: estadoDelPortafolio(entradas.tablero, entradas.incompletas),
     reglas,
-    fechas: fechasQueImportan(entradas.proximos, [...reglas.seCumplen, ...reglas.cercanas, ...reglas.resto], hoy, hasta),
+    fechas: fechasQueImportan(entradas.proximos, [...reglas.seCumplen, ...reglas.cercanas, ...reglas.resto], hoy, hasta, entradas.proximosUsd),
   };
 }

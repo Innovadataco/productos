@@ -1,0 +1,77 @@
+/* 008 · /operar, hoja de vida de la acción (H10). MINIMALISTA (orden de Jelk): sin tarjetas, sin sombras ni degradados, el color solo con significado
+   (--gain y --loss para ganancia y pérdida; el resto, texto y gris --muted) y SIEMPRE por los tokens de tablero.css (claro, oscuro y alto contraste los
+   cambian). Primero celular: una columna, toques de 44 px y las tablas se desplazan dentro de su caja, sin ensanchar la página. */
+.operar .hoja { min-width: 0; }
+/* El ancla #hoja (el formulario, «Reintentar» y «Volver» llevan a ella): operar.css da `scroll-padding-top: 304px` (encabezado pegado y reloj, el peor caso) y plan.css
+   `scroll-margin-top: 224px` a todo [id]; juntos dejaban la hoja a 528 px del borde y el selector de la gráfica fuera de la primera pantalla. Con −16 px la sección
+   cae a 288 px: justo bajo las barras pegadas a 375 px (287 px) y sin el hueco de antes. Gana a `.plan [id]` por especificidad. */
+.operar section#hoja { scroll-margin-top: -16px; }
+.operar .hoja-selector { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 4px 0 8px; }
+.operar .hoja-selector label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.operar .hoja-selector select { font: inherit; min-height: 44px; min-width: 0; max-width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--campo-borde); background: var(--panel); color: var(--fg); }
+.operar .hoja-ver, .operar .hoja-simular {
+  display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 700; color: var(--fg); background: transparent;
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 16px; text-decoration: none; cursor: pointer;
+}
+.hoja-ver { min-height: 44px; }
+.hoja-simular { min-height: 44px; width: 100%; max-width: 100%; }
+.operar .hoja select:focus-visible, .operar .hoja-ver:focus-visible, .operar .hoja-simular:focus-visible, .operar .hoja-plegados summary:focus-visible, .operar .hoja-salida:focus-visible, .operar .hoja-tabla:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+/* La línea: acción · precio · hora · variación. */
+.hoja-linea { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 16px 0 12px; }
+.hoja-nombre { font-size: 24px; font-weight: 600; }
+.hoja-precio { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 22px; }
+.hoja-cuando { font-size: 12px; color: var(--muted); }
+.hoja-variacion { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 14px; }
+.hoja-aviso { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+
+/* Las dos cifras. */
+/* Una fila que envuelve (no una grilla de dos columnas fijas): las dos cifras van lado a lado mientras caben y, con un monto largo (9 dígitos a 375 px no caben en 150 px),
+   la segunda baja a su fila; el número no se parte (nowrap) y la base de cada caja es cero, así la nota larga no empuja a la otra cifra. */
+.hoja-cifras { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; }
+.hoja-cifras > div { flex: 1 1 0; }
+.hoja-et { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 600; color: var(--muted); }
+.hoja-cifra { margin: 2px 0 0; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: clamp(22px, 7vw, 32px); line-height: 1.15; font-weight: 500; white-space: nowrap; }
+/* El costo promedio con sus dos cifras en una línea: letra de renglón (no de cifra grande) y puede partir, solo en el «·» (ver costo-dos-cifras.css). */
+.hoja-cifra.hoja-cifra-dos { font-size: 15px; line-height: 1.35; white-space: normal; }
+.hoja-sin { color: var(--muted); }
+.hoja-tono-gain { color: var(--gain); }
+.hoja-tono-loss { color: var(--loss); }
+
+.hoja-grafica { margin: 8px 0; min-width: 0; }
+
+/* Tres renglones de una línea. */
+.hoja-renglones { list-style: none; margin: 14px 0; padding: 0; }
+.hoja-renglones li { padding: 11px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.hoja-renglones li:last-child { border-bottom: 1px solid var(--line); }
+.hoja-ren-rotulo { color: var(--muted); }
+.hoja-ren-mediana { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 600; }
+.hoja-ren-rango { font-size: 12px; color: var(--muted); }
+
+/* Los plegados: cerrados, uno bajo otro, con un solo filete. */
+.hoja-plegados { margin-top: 22px; border-bottom: 1px solid var(--line); }
+.hoja-plegados > details { border-top: 1px solid var(--line); margin: 0; }
+/* `display: list-item` (no flex): conserva el triángulo nativo que dice que el resumen se abre (como `.op-sim-detalle summary`); el título y el resumen corren en línea. */
+.hoja-plegados > details > summary { display: list-item; min-height: 48px; padding: 13px 0; font-weight: 600; cursor: pointer; }
+.hoja-plegados > details[open] { padding-bottom: 12px; }
+.hoja-resumen { font-weight: 400; font-size: 12px; color: var(--muted); }
+.hoja-desglose { margin: 8px 0; }
+.hoja-desglose > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.hoja-desglose dt { color: var(--muted); }
+.hoja-desglose dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.hoja-lista { margin: 6px 0; padding-left: 18px; font-size: 14px; }
+.hoja-sub { margin: 10px 0 0; font-size: 13px; font-weight: 700; }
+.hoja-chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+.hoja-decreto-nota { overflow-wrap: anywhere; }
+.hoja-error { margin: 12px 0; padding: 4px 0; }
+.hoja-error p { margin: 0 0 8px; }
+.hoja-salida { color: var(--fg); text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+
+/* Las tablas se desplazan dentro de su caja: la página no se ensancha en 375 px. */
+.hoja-tabla { overflow-x: auto; max-width: 100%; margin: 6px 0; }
+.hoja-tabla table { border-collapse: collapse; width: 100%; min-width: 420px; }
+.hoja-tabla caption { caption-side: top; text-align: left; font-size: 12px; color: var(--muted); padding-bottom: 6px; }
+.hoja-tabla th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); text-align: right; font-weight: 600; padding: 8px; border-bottom: 1px solid var(--line); }
+.hoja-tabla td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; font-size: 13px; }
+.hoja-tabla th:first-child, .hoja-tabla td:first-child { text-align: left; padding-left: 0; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .hoja * { transition: none !important; animation: none !important; } }

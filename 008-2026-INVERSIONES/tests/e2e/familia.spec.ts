@@ -22,9 +22,8 @@ const PANTALLAS = [
   { ruta: "/", titulo: /¿Gano\?/ },
   { ruta: "/plan", titulo: /./ },
   { ruta: "/decisiones", titulo: "Diario de decisiones" },
-  { ruta: "/conciliacion", titulo: /./ },
+  { ruta: "/datos-oficiales", titulo: "Datos oficiales" },
   { ruta: "/proyecciones", titulo: "Proyecciones" },
-  { ruta: "/analisis", titulo: "Análisis del portafolio" },
 ] as const;
 /** Las tablas del login y del TOTP: las únicas que una visita puede tocar (intentos, pre-sesión, último paso). */
 const TABLAS_DE_AUTENTICACION = new Set(["usuario", "intento_ingreso", "token_acceso", "codigo_recuperacion", "_prisma_migrations"]);
@@ -43,7 +42,7 @@ async function altaDeFamiliar(page: Page, info: TestInfo): Promise<CuentaConTotp
   await page.getByLabel("Contraseña nueva").fill(cuenta.clave);
   await page.getByLabel("Repita la contraseña").fill(cuenta.clave);
   await page.getByRole("button", { name: "Definir contraseña" }).click();
-  await expect(page.getByRole("status")).toContainText("Contraseña definida");
+  await expect(page.getByRole("main").getByRole("status")).toContainText("Contraseña definida");
   await pasarClave(page, cuenta, "/totp/enrolar");
   return enrolarEnPagina(page, cuenta);
 }

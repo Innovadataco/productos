@@ -57,6 +57,42 @@ export interface Ventana { readonly desde: number; readonly hasta: number }
 
 export interface EtiquetaTiempo { readonly tipo: "dia" | "mes"; readonly conAnio: boolean }
 
+/** Un hecho sobre la serie: ▲ compra, ▼ venta, ● dividendo (en su fecha ex). */
+export type TipoMarca = "compra" | "venta" | "dividendo";
+
+/**
+ * Un hecho con su fecha REAL (`dia`): la gráfica lo ubica en la rueda de ese día o, si no hubo, en la siguiente; uno
+ * antes de la primera rueda o después de la última no se dibuja y va solo a la tabla. Los textos llegan formateados.
+ */
+export interface MarcaEvento {
+  readonly id: string;
+  readonly tipo: TipoMarca;
+  readonly dia: DiaIso;
+  readonly cantidad?: string;
+  readonly precio?: string;
+  /** Cómo se llama el valor de `precio`: «precio» (compra y venta, por omisión) o «por acción» (el dividendo). */
+  readonly etiquetaPrecio?: string;
+  readonly resultado?: string;
+}
+
+/**
+ * Una línea horizontal de referencia (el costo promedio, el nivel de la regla), punteada y con su texto al borde derecho.
+ * No mueve la escala: si su valor queda fuera de lo que se ve, no se dibuja y su texto va en el borde con ↑ o ↓.
+ */
+export interface LineaNivel {
+  readonly id: string;
+  readonly texto: string;
+  readonly valor: number;
+  readonly tono: Tono;
+}
+
+/** Una línea vertical gris con su palabra (p. ej. «escisión»), en la rueda de ese día o en la siguiente; fuera de la serie, no se dibuja. */
+export interface LineaVertical {
+  readonly id: string;
+  readonly dia: DiaIso;
+  readonly texto: string;
+}
+
 export interface PropsGraficaTiempo {
   readonly titulo: string;
   /** Texto alternativo con las cifras (las calcula el servidor; aquí solo se lee). */
@@ -79,6 +115,18 @@ export interface PropsGraficaTiempo {
   readonly extraDetalle?: (indice: number) => string | null;
   /** Lo que va junto al título (p. ej. la TWR del rango). */
   readonly encabezado?: ReactNode;
+  /** Hechos sobre la serie (compras, ventas, dividendos); sin ellos, la gráfica sale como siempre. */
+  readonly marcas?: readonly MarcaEvento[];
+  /** Líneas horizontales rotuladas; sin ellas, la gráfica sale como siempre. */
+  readonly lineas?: readonly LineaNivel[];
+  /** Líneas verticales grises con su palabra (la escisión); sin ellas, la gráfica sale como siempre. */
+  readonly verticales?: readonly LineaVertical[];
+  /** Una sola línea bajo la gráfica (p. ej. «Toque una marca para ver el detalle»); sin ella, no hay. */
+  readonly guia?: string;
+  /** El título del plegable de la tabla (por omisión, «Ver los datos»). */
+  readonly tituloDatos?: string;
+  /** Una nota al principio de la tabla (p. ej. que el precio va sin ajustar). */
+  readonly notaDatos?: string;
   /** Valores del cuadro de una interpolación (ver DibujoTiempo); sin él, se traza lo de `series` y `bandas`. */
   readonly dibujo?: DibujoTiempo;
 }

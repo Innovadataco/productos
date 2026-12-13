@@ -13,6 +13,7 @@
 import type { TipoDividendo } from "@prisma/client";
 import type { EstadoCruce, MotivoRevisar } from "@/datos-oficiales/decretos/cruce";
 import { VENTANA_PAGO_ANTES_DIAS, VENTANA_PAGO_DESPUES_DIAS } from "@/datos-oficiales/decretos/ventana";
+import { NOTA_USD_SIN_CONVERTIR, dolares } from "@/datos-oficiales/decretos/moneda";
 import { SIN_DATO, cifra } from "./formato";
 
 const MENOS = "−";
@@ -44,7 +45,7 @@ export const tipoYCuota = (tipo: TipoDividendo, cuota: number): string => `${TEX
 export const tipoYCuotaEnFrase = (tipo: TipoDividendo, cuota: number): string => `${TEXTO_TIPO[tipo].toLowerCase()} cuota ${cuota}`;
 
 export const TEXTO_ESTADO_CRUCE: Readonly<Record<EstadoCruce, string>> = {
-  RECIBIDO: "Recibido", PENDIENTE: "Pendiente", NO_RECIBIDO: "No recibido", SIN_DECRETO: "Sin decreto", REVISAR: "Revisar",
+  RECIBIDO: "Recibido", PENDIENTE: "Pendiente", NO_RECIBIDO: "No recibido", SIN_DECRETO: "Sin decreto", REVISAR: "Revisar", EN_USD: "En USD",
 };
 
 /** Por qué un grupo quedó en ese estado; REVISAR dice sus motivos (TEXTO_MOTIVO). */
@@ -53,6 +54,7 @@ export const EXPLICACION_ESTADO: Readonly<Record<Exclude<EstadoCruce, "REVISAR">
   PENDIENTE: "La ventana de pago no ha terminado o las cargas de Trii todavía no la cubren.",
   NO_RECIBIDO: "Terminó la ventana de pago y las cargas de Trii la cubren, sin un pago.",
   SIN_DECRETO: "Un pago de Trii sin un decreto registrado en su ventana.",
+  EN_USD: "El decreto es en USD: no se convierte, así que no se compara con el neto de Trii (en pesos) ni se suma a ninguna cifra en pesos.",
 };
 
 export const TEXTO_MOTIVO: Readonly<Record<MotivoRevisar, string>> = {
@@ -63,7 +65,18 @@ export const TEXTO_MOTIVO: Readonly<Record<MotivoRevisar, string>> = {
   PAGO_ANTES_DE_LA_EX: "Un pago llegó antes de la fecha ex.",
   PAGO_EN_DISPUTA: "Pago en disputa: también cabe en la ventana de otro decreto de la especie, y a cuál corresponde es una suposición.",
   CARGA_NO_CUBRE_LA_EX: "Las cargas de Trii no llegan hasta la ex: la tenencia puede estar incompleta.",
+  MONEDAS_MEZCLADAS: "Hay decretos en pesos y en dólares con la misma fecha de pago: no se suman ni se comparan; revise la moneda de cada uno.",
 };
+
+/** DIV-USD: «US$ 0,20», exacto y sin convertir (viene del texto decimal del Decimal). */
+export { dolares, NOTA_USD_SIN_CONVERTIR };
+
+/** Lo que se dice donde un bruto en pesos no aplica porque el decreto es en USD. */
+export const NO_APLICA_USD = "No aplica: decreto en USD";
+
+export const NOTA_USD =
+  `Los decretos en USD se muestran en dólares, tal como los publicó la fuente oficial (${NOTA_USD_SIN_CONVERTIR}): Inversiones no usa ninguna TRM para ellos ` +
+  "y no los suma ni los compara con pesos.";
 
 export const NOTA_BRUTO =
   "El bruto es una estimación: el valor por acción por la tenencia, por fecha de operación, al cierre del día anterior a la ex " +

@@ -20,7 +20,12 @@
 --    ni inv_ia del de ninguna de ellas ni del de resumen_ia, ni inv_app o inv_precios del de resumen_ia (fase E: el
 --    disparador de la hora del registro de los resúmenes con IA también exime al dueño); ni inv_app, inv_ia o inv_precios
 --    del de config_ia (fase E, E8: el instante de la configuración de la IA), ni del de tarifa_comision (fase E, O5: el
---    instante de la tarifa de comisión);
+--    instante de la tarifa de comisión), ni del de precio_intradia, precio_negocio, correccion_precio_intradia ni dividendo_yahoo (precios cada minuto, último negocio de la meta, correcciones del pedido final y dividendos de Yahoo: la inserción del servicio); ni inv_app,
+--    inv_alertas, inv_ia o inv_precios del de umbral_version, alerta y alerta_vista (alertas: el instante, la inserción y el dueño);
+--    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de umbral_senal_version (D-039: la hora y el autor; la v1 sin autor solo la inserta el dueño);
+--    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de simulacion_guardada (D-038: la hora de la inserción; su solo inserción, su
+--    TRUNCATE bloqueado y sus CHECK también quedan vigilados, y un disparador en modo réplica cuenta como no habilitado);
+--  - el enum Moneda (COP y USD, en ese orden) y, en las tablas que no son decretos, el CHECK «*_moneda_cop_chk» (DIV-USD);
 --  - las extensiones btree_gist y citext.
 -- Las definiciones son las canónicas de PostgreSQL 16 con search_path = public (sacadas de una base recién
 -- migrada); el guardián fija ese search_path para que otro no dé un falso positivo. La lista de nombres sale de
@@ -34,6 +39,11 @@
 DO $$
 DECLARE
   indices text[] := ARRAY[
+    ['alerta_vista', 'alerta_vista_alertaId_key', 'CREATE UNIQUE INDEX "alerta_vista_alertaId_key" ON public.alerta_vista USING btree ("alertaId")'],
+    ['alerta', 'alerta_clave_key', 'CREATE UNIQUE INDEX alerta_clave_key ON public.alerta USING btree (dia, tipo, COALESCE("instrumentoId", ''-''::text), COALESCE("reglaId", ''-''::text), COALESCE(sentido, ''-''::text)) WHERE (tipo <> ''FECHA_EX''::text)'],
+    ['alerta', 'alerta_decreto_key', 'CREATE UNIQUE INDEX alerta_decreto_key ON public.alerta USING btree ("decretoId") WHERE (tipo = ''FECHA_EX''::text)'],
+    ['umbral_version', 'umbral_version_version_key', 'CREATE UNIQUE INDEX umbral_version_version_key ON public.umbral_version USING btree (version)'],
+    ['umbral_senal_version', 'umbral_senal_version_version_key', 'CREATE UNIQUE INDEX umbral_senal_version_version_key ON public.umbral_senal_version USING btree (version)'],
     ['asignacion_venta', 'asignacion_venta_ordenVentaId_loteId_key', 'CREATE UNIQUE INDEX "asignacion_venta_ordenVentaId_loteId_key" ON public.asignacion_venta USING btree ("ordenVentaId", "loteId")'],
     ['certificacion', 'certificacion_cargaId_key', 'CREATE UNIQUE INDEX "certificacion_cargaId_key" ON public.certificacion USING btree ("cargaId")'],
     ['certificacion', 'certificacion_fechaCorte_key', 'CREATE UNIQUE INDEX "certificacion_fechaCorte_key" ON public.certificacion USING btree ("fechaCorte")'],
@@ -43,6 +53,11 @@ DECLARE
     ['codigo_recuperacion', 'codigo_recuperacion_vigentes_idx', 'CREATE INDEX codigo_recuperacion_vigentes_idx ON public.codigo_recuperacion USING btree ("usuarioId") WHERE (("usadoEn" IS NULL) AND ("anuladoEn" IS NULL))'],
     ['config_ia', 'config_ia_version_key', 'CREATE UNIQUE INDEX config_ia_version_key ON public.config_ia USING btree (version)'],
     ['tarifa_comision', 'tarifa_comision_version_key', 'CREATE UNIQUE INDEX tarifa_comision_version_key ON public.tarifa_comision USING btree (version)'],
+    ['precio_intradia', 'precio_intradia_instrumentoId_instante_fuente_key', 'CREATE UNIQUE INDEX "precio_intradia_instrumentoId_instante_fuente_key" ON public.precio_intradia USING btree ("instrumentoId", instante, fuente)'],
+    ['precio_negocio', 'precio_negocio_instrumentoId_instante_fuente_key', 'CREATE UNIQUE INDEX "precio_negocio_instrumentoId_instante_fuente_key" ON public.precio_negocio USING btree ("instrumentoId", instante, fuente)'],
+    ['dividendo_yahoo', 'dividendo_yahoo_instrumentoId_instante_valor_fuente_key', 'CREATE UNIQUE INDEX "dividendo_yahoo_instrumentoId_instante_valor_fuente_key" ON public.dividendo_yahoo USING btree ("instrumentoId", instante, valor, fuente)'],
+    ['simulacion_guardada', 'simulacion_guardada_numero_key', 'CREATE UNIQUE INDEX simulacion_guardada_numero_key ON public.simulacion_guardada USING btree (numero)'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_precioIntradiaId_secuencia_key', 'CREATE UNIQUE INDEX "correccion_precio_intradia_precioIntradiaId_secuencia_key" ON public.correccion_precio_intradia USING btree ("precioIntradiaId", secuencia)'],
     ['decision', 'decision_reemplazaId_key', 'CREATE UNIQUE INDEX "decision_reemplazaId_key" ON public.decision USING btree ("reemplazaId")'],
     ['dividendo', 'dividendo_filaFuenteId_key', 'CREATE UNIQUE INDEX "dividendo_filaFuenteId_key" ON public.dividendo USING btree ("filaFuenteId")'],
     ['dividendo_decretado', 'dividendo_decretado_filaFuenteId_key', 'CREATE UNIQUE INDEX "dividendo_decretado_filaFuenteId_key" ON public.dividendo_decretado USING btree ("filaFuenteId")'],
@@ -82,6 +97,33 @@ DECLARE
     ['valor_unidad_fondo', 'valor_unidad_fondo_vigente_key', 'CREATE UNIQUE INDEX valor_unidad_fondo_vigente_key ON public.valor_unidad_fondo USING btree ("fondoId", "fechaValor") WHERE ("reemplazadoEn" IS NULL)']
   ];
   restricciones text[] := ARRAY[
+    ['alerta', 'alerta_base_chk', 'CHECK (((base IS NULL) OR (base = ANY (ARRAY[''INTRADIA''::text, ''CIERRE''::text]))))'],
+    ['alerta', 'alerta_coherencia_chk', 'CHECK ((((tipo = ANY (ARRAY[''NIVEL_CRUZADO''::text, ''NIVEL_CERCA''::text])) AND ("instrumentoId" IS NOT NULL) AND ("reglaId" IS NOT NULL) AND ("decretoId" IS NULL) AND (sentido IS NOT NULL) AND (sentido = ANY (ARRAY[''BAJO''::text, ''SOBRE''::text])) AND (base IS NOT NULL)) OR ((tipo = ''MOVIMIENTO_DIA''::text) AND ("instrumentoId" IS NOT NULL) AND ("reglaId" IS NULL) AND ("decretoId" IS NULL) AND (sentido IS NOT NULL) AND (sentido = ANY (ARRAY[''BAJO''::text, ''SOBRE''::text])) AND (base IS NOT NULL)) OR ((tipo = ''CAIDA_PORTAFOLIO''::text) AND ("instrumentoId" IS NULL) AND ("reglaId" IS NULL) AND ("decretoId" IS NULL) AND (sentido = ''BAJO''::text) AND (base IS NOT NULL)) OR ((tipo = ''DATO_VIEJO''::text) AND ("instrumentoId" IS NOT NULL) AND ("reglaId" IS NULL) AND ("decretoId" IS NULL) AND (sentido IS NOT NULL) AND (base IS NOT NULL) AND (((sentido = ''RUEDA''::text) AND (base = ''INTRADIA''::text)) OR ((sentido = ''CIERRE_FALTANTE''::text) AND (base = ''CIERRE''::text)))) OR ((tipo = ''FECHA_EX''::text) AND ("instrumentoId" IS NOT NULL) AND ("reglaId" IS NULL) AND ("decretoId" IS NOT NULL) AND (sentido IS NULL) AND (base IS NULL))))'],
+    ['alerta', 'alerta_esfechaex_chk', 'CHECK ((("esFechaEx" IS NULL) OR (tipo = ANY (ARRAY[''FECHA_EX''::text, ''MOVIMIENTO_DIA''::text]))))'],
+    ['alerta', 'alerta_fuente_chk', 'CHECK (((fuente IS NULL) OR (fuente ~ ''^[a-z][a-z0-9:_.-]{0,39}$''::text)))'],
+    ['alerta', 'alerta_instante_chk', 'CHECK ((("instanteDato" IS NULL) OR ("traidoEn" IS NULL) OR ("instanteDato" <= "traidoEn")))'],
+    ['alerta', 'alerta_minutos_chk', 'CHECK ((("minutosDeEdad" IS NULL) OR ("minutosDeEdad" >= 0)))'],
+    ['alerta', 'alerta_motor_chk', 'CHECK (("motorVersion" ~ ''^alertas-v[1-9][0-9]{0,2}$''::text))'],
+    ['alerta', 'alerta_precio_chk', 'CHECK (((precio IS NULL) OR ((precio > (0)::numeric) AND (precio <= (10000000)::numeric))))'],
+    ['alerta', 'alerta_referencia_chk', 'CHECK (((referencia IS NULL) OR (referencia > (0)::numeric)))'],
+    ['alerta', 'alerta_sentido_chk', 'CHECK (((sentido IS NULL) OR (sentido = ANY (ARRAY[''BAJO''::text, ''SOBRE''::text, ''RUEDA''::text, ''CIERRE_FALTANTE''::text]))))'],
+    ['alerta', 'alerta_tipo_chk', 'CHECK ((tipo = ANY (ARRAY[''NIVEL_CRUZADO''::text, ''NIVEL_CERCA''::text, ''MOVIMIENTO_DIA''::text, ''CAIDA_PORTAFOLIO''::text, ''DATO_VIEJO''::text, ''FECHA_EX''::text])))'],
+    ['umbral_version', 'umbral_version_caida_chk', 'CHECK ((("alertaCaidaPct" >= 0.5) AND ("alertaCaidaPct" <= (20)::numeric)))'],
+    ['umbral_version', 'umbral_version_cerca_chk', 'CHECK ((("alertaCercaPct" >= 0.5) AND ("alertaCercaPct" <= (10)::numeric)))'],
+    ['umbral_version', 'umbral_version_dato_viejo_chk', 'CHECK ((("alertaDatoViejoMin" >= 10) AND ("alertaDatoViejoMin" <= 240)))'],
+    ['umbral_version', 'umbral_version_ex_dias_chk', 'CHECK ((("alertaExDiasHabiles" >= 1) AND ("alertaExDiasHabiles" <= 10)))'],
+    ['umbral_version', 'umbral_version_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
+    ['umbral_version', 'umbral_version_movimiento_chk', 'CHECK ((("alertaMovimientoPct" >= 0.5) AND ("alertaMovimientoPct" <= (20)::numeric)))'],
+    ['umbral_version', 'umbral_version_version_chk', 'CHECK ((version >= 1))'],
+    ['umbral_senal_version', 'umbral_senal_version_autor_chk', 'CHECK ((("autorId" IS NOT NULL) OR (version = 1)))'],
+    ['umbral_senal_version', 'umbral_senal_version_banda_chk', 'CHECK ((("puntasBandaPct" >= (1)::numeric) AND ("puntasBandaPct" <= (50)::numeric)))'],
+    ['umbral_senal_version', 'umbral_senal_version_banda_tolerancia_chk', 'CHECK ((("puntasBandaToleranciaPct" >= (0)::numeric) AND ("puntasBandaToleranciaPct" <= (1)::numeric)))'],
+    ['umbral_senal_version', 'umbral_senal_version_comision_chk', 'CHECK ((("comisionPctAviso" >= 0.10) AND ("comisionPctAviso" <= (5)::numeric)))'],
+    ['umbral_senal_version', 'umbral_senal_version_dividendo_chk', 'CHECK ((("dividendoDiasAviso" >= 1) AND ("dividendoDiasAviso" <= 60)))'],
+    ['umbral_senal_version', 'umbral_senal_version_historia_chk', 'CHECK ((("historiaDistanciaPctAviso" >= (1)::numeric) AND ("historiaDistanciaPctAviso" <= (50)::numeric)))'],
+    ['umbral_senal_version', 'umbral_senal_version_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
+    ['umbral_senal_version', 'umbral_senal_version_puntas_chk', 'CHECK ((("puntasDiferenciaPctAviso" >= 0.10) AND ("puntasDiferenciaPctAviso" <= (20)::numeric)))'],
+    ['umbral_senal_version', 'umbral_senal_version_version_chk', 'CHECK ((version >= 1))'],
     ['ajuste_caja', 'ajuste_caja_fraccion_chk', 'CHECK (((categoria = ''FRACCION_ESCISION''::"CategoriaAjusteCaja") = ("eventoId" IS NOT NULL)))'],
     ['ajuste_caja', 'ajuste_caja_monto_chk', 'CHECK ((monto <> (0)::numeric))'],
     ['ajuste_caja', 'ajuste_caja_rendimiento_fic_chk', 'CHECK (((categoria <> ''RENDIMIENTO_FIC''::"CategoriaAjusteCaja") OR ((monto > (0)::numeric) AND (monto <> ''NaN''::numeric))))'],
@@ -102,10 +144,10 @@ DECLARE
     ['config_ia', 'config_ia_modelo_nube_chk', 'CHECK (("modeloNube" = ANY (ARRAY[''claude-opus-5-5''::text, ''claude-sonnet-5-5''::text, ''claude-haiku-5-5''::text])))'],
     ['config_ia', 'config_ia_modo_chk', 'CHECK ((modo = ANY (ARRAY[''apagado''::text, ''local''::text, ''nube''::text, ''local-luego-nube''::text])))'],
     ['config_ia', 'config_ia_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
-    ['config_ia', 'config_ia_tareas_chk', 'CHECK (((jsonb_typeof(tareas) = ''object''::text) AND ((tareas - ARRAY[''DIARIO''::text, ''REGLAS''::text, ''ESCENARIOS''::text]) = ''{}''::jsonb) AND (tareas ?& ARRAY[''DIARIO''::text, ''REGLAS''::text, ''ESCENARIOS''::text]) AND ((NOT (tareas ? ''DIARIO''::text)) OR ((jsonb_typeof((tareas -> ''DIARIO''::text)) = ''object''::text) AND (((tareas -> ''DIARIO''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND (jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''activo''::text)) = ''boolean''::text) AND ((NOT ((tareas -> ''DIARIO''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''DIARIO''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text))))) AND ((NOT (tareas ? ''REGLAS''::text)) OR ((jsonb_typeof((tareas -> ''REGLAS''::text)) = ''object''::text) AND (((tareas -> ''REGLAS''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND (jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''activo''::text)) = ''boolean''::text) AND ((NOT ((tareas -> ''REGLAS''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''REGLAS''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text))))) AND ((NOT (tareas ? ''ESCENARIOS''::text)) OR ((jsonb_typeof((tareas -> ''ESCENARIOS''::text)) = ''object''::text) AND (((tareas -> ''ESCENARIOS''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND (jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''activo''::text)) = ''boolean''::text) AND ((NOT ((tareas -> ''ESCENARIOS''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''ESCENARIOS''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text)))))))'],
+    ['config_ia', 'config_ia_tareas_chk', 'CHECK (((jsonb_typeof(tareas) = ''object''::text) AND ((tareas - ARRAY[''DIARIO''::text, ''REGLAS''::text, ''ESCENARIOS''::text, ''SIMULACION''::text, ''RECOMENDACION''::text]) = ''{}''::jsonb) AND (tareas ?& ARRAY[''DIARIO''::text, ''REGLAS''::text, ''ESCENARIOS''::text]) AND ((NOT (tareas ? ''DIARIO''::text)) OR ((jsonb_typeof((tareas -> ''DIARIO''::text)) = ''object''::text) AND (((tareas -> ''DIARIO''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND (jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''activo''::text)) = ''boolean''::text) AND ((NOT ((tareas -> ''DIARIO''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''DIARIO''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text))))) AND ((NOT (tareas ? ''REGLAS''::text)) OR ((jsonb_typeof((tareas -> ''REGLAS''::text)) = ''object''::text) AND (((tareas -> ''REGLAS''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND (jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''activo''::text)) = ''boolean''::text) AND ((NOT ((tareas -> ''REGLAS''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''REGLAS''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text))))) AND ((NOT (tareas ? ''ESCENARIOS''::text)) OR ((jsonb_typeof((tareas -> ''ESCENARIOS''::text)) = ''object''::text) AND (((tareas -> ''ESCENARIOS''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND (jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''activo''::text)) = ''boolean''::text) AND ((NOT ((tareas -> ''ESCENARIOS''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''ESCENARIOS''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text))))) AND ((NOT (tareas ? ''SIMULACION''::text)) OR ((jsonb_typeof((tareas -> ''SIMULACION''::text)) = ''object''::text) AND (((tareas -> ''SIMULACION''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND COALESCE((jsonb_typeof(((tareas -> ''SIMULACION''::text) -> ''activo''::text)) = ''boolean''::text), false) AND ((NOT ((tareas -> ''SIMULACION''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''SIMULACION''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''SIMULACION''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''SIMULACION''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text))))) AND ((NOT (tareas ? ''RECOMENDACION''::text)) OR ((jsonb_typeof((tareas -> ''RECOMENDACION''::text)) = ''object''::text) AND (((tareas -> ''RECOMENDACION''::text) - ARRAY[''activo''::text, ''modeloLocal''::text]) = ''{}''::jsonb) AND COALESCE((jsonb_typeof(((tareas -> ''RECOMENDACION''::text) -> ''activo''::text)) = ''boolean''::text), false) AND ((NOT ((tareas -> ''RECOMENDACION''::text) ? ''modeloLocal''::text)) OR (jsonb_typeof(((tareas -> ''RECOMENDACION''::text) -> ''modeloLocal''::text)) = ''null''::text) OR ((jsonb_typeof(((tareas -> ''RECOMENDACION''::text) -> ''modeloLocal''::text)) = ''string''::text) AND (((tareas -> ''RECOMENDACION''::text) ->> ''modeloLocal''::text) ~ ''^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$''::text)))))))'],
     ['config_ia', 'config_ia_temperatura_chk', 'CHECK ((("temperaturaLocal" >= (0)::numeric) AND ("temperaturaLocal" <= (1)::numeric)))'],
     ['config_ia', 'config_ia_tope_chk', 'CHECK ((("topeMensualUsd" IS NULL) OR (("topeMensualUsd" >= 1.00) AND ("topeMensualUsd" <= 50.00))))'],
-    ['config_ia', 'config_ia_usa_chk', 'CHECK ((((modo <> ALL (ARRAY[''local''::text, ''local-luego-nube''::text])) OR (("ollamaHost" IS NOT NULL) AND (NOT ((((tareas -> ''DIARIO''::text) -> ''activo''::text) = ''true''::jsonb) AND (jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))) AND (NOT ((((tareas -> ''REGLAS''::text) -> ''activo''::text) = ''true''::jsonb) AND (jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))) AND (NOT ((((tareas -> ''ESCENARIOS''::text) -> ''activo''::text) = ''true''::jsonb) AND (jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))))) AND ((modo <> ALL (ARRAY[''nube''::text, ''local-luego-nube''::text])) OR ("topeMensualUsd" IS NOT NULL))))'],
+    ['config_ia', 'config_ia_usa_chk', 'CHECK (((modo <> ALL (ARRAY[''local''::text, ''local-luego-nube''::text])) OR (("ollamaHost" IS NOT NULL) AND (NOT ((((tareas -> ''DIARIO''::text) -> ''activo''::text) = ''true''::jsonb) AND (jsonb_typeof(((tareas -> ''DIARIO''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))) AND (NOT ((((tareas -> ''REGLAS''::text) -> ''activo''::text) = ''true''::jsonb) AND (jsonb_typeof(((tareas -> ''REGLAS''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))) AND (NOT ((((tareas -> ''ESCENARIOS''::text) -> ''activo''::text) = ''true''::jsonb) AND (jsonb_typeof(((tareas -> ''ESCENARIOS''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))) AND (NOT (COALESCE((((tareas -> ''SIMULACION''::text) -> ''activo''::text) = ''true''::jsonb), false) AND (jsonb_typeof(((tareas -> ''SIMULACION''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))) AND (NOT (COALESCE((((tareas -> ''RECOMENDACION''::text) -> ''activo''::text) = ''true''::jsonb), false) AND (jsonb_typeof(((tareas -> ''RECOMENDACION''::text) -> ''modeloLocal''::text)) IS DISTINCT FROM ''string''::text))))))'],
     ['config_ia', 'config_ia_version_chk', 'CHECK ((version >= 1))'],
     ['tarifa_comision', 'tarifa_comision_cargos_chk', 'CHECK (((jsonb_typeof("otrosCargos") = ''array''::text) AND (jsonb_array_length("otrosCargos") <= 3) AND ((jsonb_array_length("otrosCargos") <= 0) OR ((jsonb_typeof(("otrosCargos" -> 0)) = ''object''::text) AND ((("otrosCargos" -> 0) - ARRAY[''nombre''::text, ''tipo''::text, ''valor''::text]) = ''{}''::jsonb) AND (("otrosCargos" -> 0) ?& ARRAY[''nombre''::text, ''tipo''::text, ''valor''::text]) AND (jsonb_typeof((("otrosCargos" -> 0) -> ''nombre''::text)) = ''string''::text) AND ((char_length((("otrosCargos" -> 0) ->> ''nombre''::text)) >= 1) AND (char_length((("otrosCargos" -> 0) ->> ''nombre''::text)) <= 60)) AND ((("otrosCargos" -> 0) ->> ''nombre''::text) ~ ''[^[:space:]]''::text) AND ((("otrosCargos" -> 0) ->> ''nombre''::text) !~ ''[[:cntrl:]]''::text) AND ((("otrosCargos" -> 0) ->> ''tipo''::text) = ANY (ARRAY[''PCT''::text, ''FIJO''::text])) AND (jsonb_typeof((("otrosCargos" -> 0) -> ''valor''::text)) = ''string''::text) AND ((("otrosCargos" -> 0) ->> ''valor''::text) ~ ''^[0-9]{1,8}([.][0-9]{1,4})?$''::text) AND (((("otrosCargos" -> 0) ->> ''tipo''::text) <> ''PCT''::text) OR ((("otrosCargos" -> 0) ->> ''valor''::text) ~ ''^(100([.]0{1,4})?|[0-9]{1,2}([.][0-9]{1,4})?)$''::text)))) AND ((jsonb_array_length("otrosCargos") <= 1) OR ((jsonb_typeof(("otrosCargos" -> 1)) = ''object''::text) AND ((("otrosCargos" -> 1) - ARRAY[''nombre''::text, ''tipo''::text, ''valor''::text]) = ''{}''::jsonb) AND (("otrosCargos" -> 1) ?& ARRAY[''nombre''::text, ''tipo''::text, ''valor''::text]) AND (jsonb_typeof((("otrosCargos" -> 1) -> ''nombre''::text)) = ''string''::text) AND ((char_length((("otrosCargos" -> 1) ->> ''nombre''::text)) >= 1) AND (char_length((("otrosCargos" -> 1) ->> ''nombre''::text)) <= 60)) AND ((("otrosCargos" -> 1) ->> ''nombre''::text) ~ ''[^[:space:]]''::text) AND ((("otrosCargos" -> 1) ->> ''nombre''::text) !~ ''[[:cntrl:]]''::text) AND ((("otrosCargos" -> 1) ->> ''tipo''::text) = ANY (ARRAY[''PCT''::text, ''FIJO''::text])) AND (jsonb_typeof((("otrosCargos" -> 1) -> ''valor''::text)) = ''string''::text) AND ((("otrosCargos" -> 1) ->> ''valor''::text) ~ ''^[0-9]{1,8}([.][0-9]{1,4})?$''::text) AND (((("otrosCargos" -> 1) ->> ''tipo''::text) <> ''PCT''::text) OR ((("otrosCargos" -> 1) ->> ''valor''::text) ~ ''^(100([.]0{1,4})?|[0-9]{1,2}([.][0-9]{1,4})?)$''::text)))) AND ((jsonb_array_length("otrosCargos") <= 2) OR ((jsonb_typeof(("otrosCargos" -> 2)) = ''object''::text) AND ((("otrosCargos" -> 2) - ARRAY[''nombre''::text, ''tipo''::text, ''valor''::text]) = ''{}''::jsonb) AND (("otrosCargos" -> 2) ?& ARRAY[''nombre''::text, ''tipo''::text, ''valor''::text]) AND (jsonb_typeof((("otrosCargos" -> 2) -> ''nombre''::text)) = ''string''::text) AND ((char_length((("otrosCargos" -> 2) ->> ''nombre''::text)) >= 1) AND (char_length((("otrosCargos" -> 2) ->> ''nombre''::text)) <= 60)) AND ((("otrosCargos" -> 2) ->> ''nombre''::text) ~ ''[^[:space:]]''::text) AND ((("otrosCargos" -> 2) ->> ''nombre''::text) !~ ''[[:cntrl:]]''::text) AND ((("otrosCargos" -> 2) ->> ''tipo''::text) = ANY (ARRAY[''PCT''::text, ''FIJO''::text])) AND (jsonb_typeof((("otrosCargos" -> 2) -> ''valor''::text)) = ''string''::text) AND ((("otrosCargos" -> 2) ->> ''valor''::text) ~ ''^[0-9]{1,8}([.][0-9]{1,4})?$''::text) AND (((("otrosCargos" -> 2) ->> ''tipo''::text) <> ''PCT''::text) OR ((("otrosCargos" -> 2) ->> ''valor''::text) ~ ''^(100([.]0{1,4})?|[0-9]{1,2}([.][0-9]{1,4})?)$''::text))))))'],
     ['tarifa_comision', 'tarifa_comision_comisionista_chk', 'CHECK ((comisionista = ANY (ARRAY[''TRII''::text, ''AV''::text])))'],
@@ -114,9 +156,35 @@ DECLARE
     ['tarifa_comision', 'tarifa_comision_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
     ['tarifa_comision', 'tarifa_comision_porcentaje_chk', 'CHECK (((porcentaje >= (0)::numeric) AND (porcentaje <= (100)::numeric)))'],
     ['tarifa_comision', 'tarifa_comision_version_chk', 'CHECK ((version >= 1))'],
+    ['precio_intradia', 'precio_intradia_fuente_chk', 'CHECK ((fuente ~ ''^[a-z][a-z0-9:_.-]{0,39}$''::text))'],
+    ['precio_intradia', 'precio_intradia_precio_chk', 'CHECK (((precio > (0)::numeric) AND (precio <= (10000000)::numeric)))'],
+    ['precio_negocio', 'precio_negocio_fuente_chk', 'CHECK ((fuente ~ ''^[a-z][a-z0-9:_.-]{0,39}$''::text))'],
+    ['precio_negocio', 'precio_negocio_precio_chk', 'CHECK (((precio > (0)::numeric) AND (precio <= (10000000)::numeric)))'],
+    ['dividendo_yahoo', 'dividendo_yahoo_fuente_chk', 'CHECK ((fuente ~ ''^[a-z][a-z0-9:_.-]{0,39}$''::text))'],
+    ['dividendo_yahoo', 'dividendo_yahoo_valor_chk', 'CHECK (((valor > (0)::numeric) AND (valor <= (10000000)::numeric)))'],
+    ['simulacion_guardada', 'simulacion_guardada_cantidad_chk', 'CHECK (((cantidad > 0) AND (cantidad < ''10000000000000''::bigint)))'],
+    ['simulacion_guardada', 'simulacion_guardada_comisionista_chk', 'CHECK ((comisionista = ANY (ARRAY[''TRII''::text, ''AV''::text])))'],
+    ['simulacion_guardada', 'simulacion_guardada_formato_chk', 'CHECK ((formato ~ ''^simulacion-guardada-v[1-9][0-9]{0,2}$''::text))'],
+    ['simulacion_guardada', 'simulacion_guardada_fuente_chk', 'CHECK (("fuentePrecio" = ANY (ARRAY[''ESCRITO_TRII''::text, ''YAHOO''::text, ''ULTIMO_CIERRE''::text, ''SIN_CIERRE''::text])))'],
+    ['simulacion_guardada', 'simulacion_guardada_huella_chk', 'CHECK ((huella ~ ''^[0-9a-f]{64}$''::text))'],
+    ['simulacion_guardada', 'simulacion_guardada_instrumento_chk', 'CHECK (("instrumentoId" ~ ''^[a-z0-9-]{1,64}$''::text))'],
+    ['simulacion_guardada', 'simulacion_guardada_json_chk', 'CHECK (((jsonb_typeof(entradas) = ''object''::text) AND (jsonb_typeof(precio) = ''object''::text) AND (jsonb_typeof(versiones) = ''object''::text) AND (jsonb_typeof(resultado) = ''object''::text)))'],
+    ['simulacion_guardada', 'simulacion_guardada_lado_chk', 'CHECK ((lado = ANY (ARRAY[''COMPRAR''::text, ''VENDER''::text])))'],
+    ['simulacion_guardada', 'simulacion_guardada_nemotecnico_chk', 'CHECK (((char_length(nemotecnico) >= 1) AND (char_length(nemotecnico) <= 40)))'],
+    ['simulacion_guardada', 'simulacion_guardada_numero_chk', 'CHECK ((numero >= 1))'],
+    ['simulacion_guardada', 'simulacion_guardada_precio_limite_chk', 'CHECK ((("precioLimite" > (0)::numeric) AND ("precioLimite" < (''10000000000000''::bigint)::numeric)))'],
+    ['simulacion_guardada', 'simulacion_guardada_precio_usado_chk', 'CHECK (((("fuentePrecio" = ''SIN_CIERRE''::text) = ("precioUsado" IS NULL)) AND (("precioUsado" IS NULL) OR (("precioUsado" > (0)::numeric) AND ("precioUsado" < (''10000000000000''::bigint)::numeric)))))'],
+    ['simulacion_guardada', 'simulacion_guardada_reproduccion_chk', 'CHECK (((semilla >= 0) AND ((trayectorias >= 1) AND (trayectorias <= 100000))))'],
+    ['simulacion_guardada', 'simulacion_guardada_saldo_chk', 'CHECK (((saldo IS NULL) OR ((saldo >= (0)::numeric) AND (saldo < (''10000000000000''::bigint)::numeric))))'],
+    ['simulacion_guardada', 'simulacion_guardada_tamano_chk', 'CHECK (((octet_length((entradas)::text) <= 8192) AND (octet_length((precio)::text) <= 4096) AND (octet_length((versiones)::text) <= 8192) AND (octet_length((resultado)::text) <= 65536)))'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_precio_chk', 'CHECK (((precio > (0)::numeric) AND (precio <= (10000000)::numeric) AND ("precioAnterior" > (0)::numeric) AND ("precioAnterior" <= (10000000)::numeric)))'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_secuencia_chk', 'CHECK (((secuencia >= 1) AND (secuencia <= 10)))'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_cambio_chk', 'CHECK ((precio <> "precioAnterior"))'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_fuente_chk', 'CHECK ((fuente ~ ''^[a-z][a-z0-9:_.-]{0,39}$''::text))'],
     ['control_conciliacion', 'control_conciliacion_motivo_chk', 'CHECK (((("codigoMotivo" IS NULL) OR ("codigoMotivo" ~ ''^[a-z0-9_]{1,40}$''::text)) AND ((resultado = ''CUADRA''::"ResultadoControl") OR ("codigoMotivo" IS NOT NULL))))'],
     ['control_conciliacion', 'control_conciliacion_tolerancia_chk', 'CHECK (((tolerancia IS NULL) OR (tolerancia >= (0)::numeric)))'],
     ['decision', 'decision_cantidad_chk', 'CHECK ((((cantidad IS NULL) OR (cantidad > 0)) AND ((accion <> ''NO_ACTUAR''::"AccionPlan") OR (cantidad IS NOT NULL))))'],
+    ['decision', 'decision_accion_no_prohibe_chk', 'CHECK ((accion <> ALL (ARRAY[''NO_COMPRAR''::"AccionPlan", ''NO_VENDER''::"AccionPlan", ''NO_TOCAR''::"AccionPlan"])))'],
     ['decision', 'decision_excepcion_chk', 'CHECK (((NOT excepcion) OR ("reglaId" IS NOT NULL)))'],
     ['decision', 'decision_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
     ['decision', 'decision_reemplazo_chk', 'CHECK ((("reemplazaId" IS NULL) OR ("reemplazaId" <> id)))'],
@@ -126,6 +194,13 @@ DECLARE
     ['dividendo', 'dividendo_retencion_chk', 'CHECK (((retencion IS NULL) OR (retencion >= (0)::numeric)))'],
     ['dividendo', 'dividendo_tasa_retencion_chk', 'CHECK ((("tasaRetencion" IS NULL) OR (("tasaRetencion" >= (0)::numeric) AND ("tasaRetencion" <= (1)::numeric))))'],
     ['dividendo', 'dividendo_viejas_nulas_chk', 'CHECK ((("montoBruto" IS NULL) AND (retencion IS NULL) AND ("tasaRetencion" IS NULL) AND ("decretadoId" IS NULL)))'],
+    -- DIV-USD: el USD es solo de los decretos; las demás tablas con moneda la exigen COP.
+    ['instrumento', 'instrumento_moneda_cop_chk', 'CHECK ((moneda = ''COP''::"Moneda"))'],
+    ['movimiento_caja', 'movimiento_caja_moneda_cop_chk', 'CHECK ((moneda = ''COP''::"Moneda"))'],
+    ['orden', 'orden_moneda_cop_chk', 'CHECK ((moneda = ''COP''::"Moneda"))'],
+    ['dividendo', 'dividendo_moneda_cop_chk', 'CHECK ((moneda = ''COP''::"Moneda"))'],
+    ['ajuste_caja', 'ajuste_caja_moneda_cop_chk', 'CHECK ((moneda = ''COP''::"Moneda"))'],
+    ['precio_cierre', 'precio_cierre_moneda_cop_chk', 'CHECK ((moneda = ''COP''::"Moneda"))'],
     ['dividendo_decretado', 'dividendo_decretado_anulada_chk', 'CHECK (((NOT anulada) OR ((version >= 2) AND (nota IS NOT NULL) AND (nota ~ ''[^[:space:]]''::text))))'],
     ['dividendo_decretado', 'dividendo_decretado_cuota_chk', 'CHECK (((cuota >= 1) AND (cuota <= 12)))'],
     ['dividendo_decretado', 'dividendo_decretado_fechas_chk', 'CHECK ((isfinite("fechaAnuncio") AND isfinite("fechaPago") AND ("fechaAnuncio" <= "fechaEx") AND ("fechaEx" <= "fechaPago")))'],
@@ -187,6 +262,18 @@ DECLARE
   ];
   sin_validar text[] := ARRAY['dividendo_retencion_chk', 'dividendo_tasa_retencion_chk', 'evento_corporativo_origen_destino_chk', 'evento_corporativo_razon_chk', 'orden_fechas_chk'];
   llaves text[] := ARRAY[
+    ['alerta_vista', 'alerta_vista_alertaId_fkey', 'FOREIGN KEY ("alertaId") REFERENCES alerta(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['alerta_vista', 'alerta_vista_pkey', 'PRIMARY KEY (id)'],
+    ['alerta_vista', 'alerta_vista_usuarioId_fkey', 'FOREIGN KEY ("usuarioId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['alerta', 'alerta_decretoId_fkey', 'FOREIGN KEY ("decretoId") REFERENCES dividendo_decretado(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['alerta', 'alerta_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['alerta', 'alerta_pkey', 'PRIMARY KEY (id)'],
+    ['alerta', 'alerta_reglaId_fkey', 'FOREIGN KEY ("reglaId") REFERENCES regla_plan(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['alerta', 'alerta_umbralVersionId_fkey', 'FOREIGN KEY ("umbralVersionId") REFERENCES umbral_version(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['umbral_version', 'umbral_version_autorId_fkey', 'FOREIGN KEY ("autorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['umbral_version', 'umbral_version_pkey', 'PRIMARY KEY (id)'],
+    ['umbral_senal_version', 'umbral_senal_version_autorId_fkey', 'FOREIGN KEY ("autorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['umbral_senal_version', 'umbral_senal_version_pkey', 'PRIMARY KEY (id)'],
     ['ajuste_caja', 'ajuste_caja_pkey', 'PRIMARY KEY (id)'],
     ['ajuste_caja', 'ajuste_caja_creadoPorId_fkey', 'FOREIGN KEY ("creadoPorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['ajuste_caja', 'ajuste_caja_eventoId_fkey', 'FOREIGN KEY ("eventoId") REFERENCES evento_corporativo(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
@@ -213,6 +300,16 @@ DECLARE
     ['config_ia', 'config_ia_autorId_fkey', 'FOREIGN KEY ("autorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['tarifa_comision', 'tarifa_comision_pkey', 'PRIMARY KEY (id)'],
     ['tarifa_comision', 'tarifa_comision_autorId_fkey', 'FOREIGN KEY ("autorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['precio_intradia', 'precio_intradia_pkey', 'PRIMARY KEY (id)'],
+    ['precio_intradia', 'precio_intradia_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['precio_negocio', 'precio_negocio_pkey', 'PRIMARY KEY (id)'],
+    ['precio_negocio', 'precio_negocio_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['dividendo_yahoo', 'dividendo_yahoo_pkey', 'PRIMARY KEY (id)'],
+    ['dividendo_yahoo', 'dividendo_yahoo_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['simulacion_guardada', 'simulacion_guardada_pkey', 'PRIMARY KEY (id)'],
+    ['simulacion_guardada', 'simulacion_guardada_usuarioId_fkey', 'FOREIGN KEY ("usuarioId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_pkey', 'PRIMARY KEY (id)'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_precioIntradiaId_fkey', 'FOREIGN KEY ("precioIntradiaId") REFERENCES precio_intradia(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['control_conciliacion', 'control_conciliacion_pkey', 'PRIMARY KEY (id)'],
     ['control_conciliacion', 'control_conciliacion_conciliacionId_fkey', 'FOREIGN KEY ("conciliacionId") REFERENCES conciliacion(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['control_conciliacion', 'control_conciliacion_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
@@ -230,6 +327,7 @@ DECLARE
     ['dividendo_decretado', 'dividendo_decretado_pkey', 'PRIMARY KEY (id)'],
     ['dividendo_decretado', 'dividendo_decretado_filaFuenteId_fkey', 'FOREIGN KEY ("filaFuenteId") REFERENCES fila_fuente(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['dividendo_decretado', 'dividendo_decretado_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['dividendo_decretado', 'dividendo_decretado_registradoPorId_fkey', 'FOREIGN KEY ("registradoPorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['enlace_decision_orden', 'enlace_decision_orden_pkey', 'PRIMARY KEY (id)'],
     ['enlace_decision_orden', 'enlace_decision_orden_creadoPorId_fkey', 'FOREIGN KEY ("creadoPorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['enlace_decision_orden', 'enlace_decision_orden_decisionId_fkey', 'FOREIGN KEY ("decisionId") REFERENCES decision(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
@@ -286,6 +384,17 @@ DECLARE
     ['valor_unidad_fondo', 'valor_unidad_fondo_fondoId_fkey', 'FOREIGN KEY ("fondoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT']
   ];
   disparadores text[] := ARRAY[
+    ['alerta_vista', 'alerta_vista_insercion', 'CREATE TRIGGER alerta_vista_insercion BEFORE INSERT ON public.alerta_vista FOR EACH ROW EXECUTE FUNCTION inv_alerta_vista_insercion()'],
+    ['alerta_vista', 'alerta_vista_solo_insercion', 'CREATE TRIGGER alerta_vista_solo_insercion BEFORE DELETE OR UPDATE ON public.alerta_vista FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['alerta', 'alerta_insercion', 'CREATE TRIGGER alerta_insercion BEFORE INSERT ON public.alerta FOR EACH ROW EXECUTE FUNCTION inv_alerta_insercion()'],
+    ['alerta', 'alerta_solo_insercion', 'CREATE TRIGGER alerta_solo_insercion BEFORE DELETE OR UPDATE ON public.alerta FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['umbral_version', 'umbral_version_autor', 'CREATE TRIGGER umbral_version_autor BEFORE INSERT ON public.umbral_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_version_autor()'],
+    ['umbral_version', 'umbral_version_instante', 'CREATE TRIGGER umbral_version_instante BEFORE INSERT ON public.umbral_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_version_instante()'],
+    ['umbral_version', 'umbral_version_solo_insercion', 'CREATE TRIGGER umbral_version_solo_insercion BEFORE DELETE OR UPDATE ON public.umbral_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['umbral_senal_version', 'umbral_senal_version_autor', 'CREATE TRIGGER umbral_senal_version_autor BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_autor()'],
+    ['umbral_senal_version', 'umbral_senal_version_instante', 'CREATE TRIGGER umbral_senal_version_instante BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_instante()'],
+    ['umbral_senal_version', 'umbral_senal_version_secuencia', 'CREATE TRIGGER umbral_senal_version_secuencia BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_secuencia()'],
+    ['umbral_senal_version', 'umbral_senal_version_solo_insercion', 'CREATE TRIGGER umbral_senal_version_solo_insercion BEFORE DELETE OR UPDATE ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['ajuste_caja', 'ajuste_caja_solo_insercion', 'CREATE TRIGGER ajuste_caja_solo_insercion BEFORE DELETE OR UPDATE ON public.ajuste_caja FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['asignacion_venta', 'asignacion_venta_coherente', 'CREATE TRIGGER asignacion_venta_coherente BEFORE INSERT OR UPDATE OF "ordenVentaId", "loteId", cantidad ON public.asignacion_venta FOR EACH ROW EXECUTE FUNCTION inv_asignacion_coherente()'],
     ['carga_archivo', 'carga_archivo_reversion', 'CREATE TRIGGER carga_archivo_reversion BEFORE UPDATE ON public.carga_archivo FOR EACH ROW WHEN (((old.estado = ''REVERTIDO''::"EstadoCarga") OR (new.estado = ''REVERTIDO''::"EstadoCarga") OR (new."revertidaEn" IS DISTINCT FROM old."revertidaEn") OR (new."revertidaPorId" IS DISTINCT FROM old."revertidaPorId"))) EXECUTE FUNCTION inv_carga_reversion()'],
@@ -301,10 +410,27 @@ DECLARE
     ['config_ia', 'config_ia_solo_insercion', 'CREATE TRIGGER config_ia_solo_insercion BEFORE DELETE OR UPDATE ON public.config_ia FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['tarifa_comision', 'tarifa_comision_instante', 'CREATE TRIGGER tarifa_comision_instante BEFORE INSERT ON public.tarifa_comision FOR EACH ROW EXECUTE FUNCTION inv_tarifa_comision_instante()'],
     ['tarifa_comision', 'tarifa_comision_solo_insercion', 'CREATE TRIGGER tarifa_comision_solo_insercion BEFORE DELETE OR UPDATE ON public.tarifa_comision FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['precio_intradia', 'precio_intradia_insercion', 'CREATE TRIGGER precio_intradia_insercion BEFORE INSERT ON public.precio_intradia FOR EACH ROW EXECUTE FUNCTION inv_precio_intradia_insercion()'],
+    ['precio_intradia', 'precio_intradia_retiro', 'CREATE TRIGGER precio_intradia_retiro BEFORE DELETE OR UPDATE ON public.precio_intradia FOR EACH ROW EXECUTE FUNCTION inv_precio_intradia_retiro()'],
+    ['precio_negocio', 'precio_negocio_insercion', 'CREATE TRIGGER precio_negocio_insercion BEFORE INSERT ON public.precio_negocio FOR EACH ROW EXECUTE FUNCTION inv_precio_negocio_insercion()'],
+    ['precio_negocio', 'precio_negocio_retiro', 'CREATE TRIGGER precio_negocio_retiro BEFORE DELETE OR UPDATE ON public.precio_negocio FOR EACH ROW EXECUTE FUNCTION inv_precio_negocio_retiro()'],
+    ['dividendo_yahoo', 'dividendo_yahoo_insercion', 'CREATE TRIGGER dividendo_yahoo_insercion BEFORE INSERT ON public.dividendo_yahoo FOR EACH ROW EXECUTE FUNCTION inv_dividendo_yahoo_insercion()'],
+    ['dividendo_yahoo', 'dividendo_yahoo_retiro', 'CREATE TRIGGER dividendo_yahoo_retiro BEFORE DELETE OR UPDATE ON public.dividendo_yahoo FOR EACH ROW EXECUTE FUNCTION inv_dividendo_yahoo_retiro()'],
+    ['simulacion_guardada', 'simulacion_guardada_insercion', 'CREATE TRIGGER simulacion_guardada_insercion BEFORE INSERT ON public.simulacion_guardada FOR EACH ROW EXECUTE FUNCTION inv_simulacion_guardada_insercion()'],
+    ['simulacion_guardada', 'simulacion_guardada_sin_truncate', 'CREATE TRIGGER simulacion_guardada_sin_truncate BEFORE TRUNCATE ON public.simulacion_guardada FOR EACH STATEMENT EXECUTE FUNCTION inv_simulacion_guardada_inmutable()'],
+    ['simulacion_guardada', 'simulacion_guardada_solo_insercion', 'CREATE TRIGGER simulacion_guardada_solo_insercion BEFORE DELETE OR UPDATE ON public.simulacion_guardada FOR EACH ROW EXECUTE FUNCTION inv_simulacion_guardada_inmutable()'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_insercion', 'CREATE TRIGGER correccion_precio_intradia_insercion BEFORE INSERT ON public.correccion_precio_intradia FOR EACH ROW EXECUTE FUNCTION inv_correccion_precio_intradia_insercion()'],
+    ['correccion_precio_intradia', 'correccion_precio_intradia_retiro', 'CREATE TRIGGER correccion_precio_intradia_retiro BEFORE DELETE OR UPDATE ON public.correccion_precio_intradia FOR EACH ROW EXECUTE FUNCTION inv_correccion_precio_intradia_retiro()'],
     ['control_conciliacion', 'control_conciliacion_solo_insercion', 'CREATE TRIGGER control_conciliacion_solo_insercion BEFORE DELETE OR UPDATE ON public.control_conciliacion FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['decision', 'decision_instante', 'CREATE TRIGGER decision_instante BEFORE INSERT ON public.decision FOR EACH ROW EXECUTE FUNCTION inv_decision_instante()'],
     ['decision', 'decision_solo_insercion', 'CREATE TRIGGER decision_solo_insercion BEFORE DELETE OR UPDATE ON public.decision FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['dividendo', 'dividendo_solo_insercion', 'CREATE TRIGGER dividendo_solo_insercion BEFORE DELETE OR UPDATE ON public.dividendo FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['carga_archivo', 'carga_archivo_decretos_insercion', 'CREATE TRIGGER carga_archivo_decretos_insercion BEFORE INSERT ON public.carga_archivo FOR EACH ROW EXECUTE FUNCTION inv_decretos_carga_insercion()'],
+    ['fila_fuente', 'fila_fuente_decretos_insercion', 'CREATE TRIGGER fila_fuente_decretos_insercion BEFORE INSERT ON public.fila_fuente FOR EACH ROW EXECUTE FUNCTION inv_decretos_fila_fuente_insercion()'],
+    ['fila_de_carga', 'fila_de_carga_decretos_insercion', 'CREATE TRIGGER fila_de_carga_decretos_insercion BEFORE INSERT ON public.fila_de_carga FOR EACH ROW EXECUTE FUNCTION inv_decretos_fila_de_carga_insercion()'],
+    ['dividendo_decretado', 'dividendo_decretado_version_previa', 'CREATE TRIGGER dividendo_decretado_version_previa BEFORE INSERT ON public.dividendo_decretado FOR EACH ROW EXECUTE FUNCTION inv_decretos_version_previa()'],
+    ['dividendo_decretado', 'dividendo_decretado_retiro_sucesor', 'CREATE CONSTRAINT TRIGGER dividendo_decretado_retiro_sucesor AFTER UPDATE ON public.dividendo_decretado DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inv_decretos_retiro_sucesor()'],
+    ['fila_fuente', 'fila_fuente_decretos_usada', 'CREATE CONSTRAINT TRIGGER fila_fuente_decretos_usada AFTER INSERT ON public.fila_fuente DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inv_decretos_fila_fuente_usada()'],
     ['dividendo_decretado', 'dividendo_decretado_retiro', 'CREATE TRIGGER dividendo_decretado_retiro BEFORE INSERT OR DELETE OR UPDATE ON public.dividendo_decretado FOR EACH ROW EXECUTE FUNCTION inv_solo_retiro(''registradoEn'')'],
     ['enlace_decision_orden', 'enlace_decision_orden_instante', 'CREATE TRIGGER enlace_decision_orden_instante BEFORE INSERT ON public.enlace_decision_orden FOR EACH ROW EXECUTE FUNCTION inv_enlace_decision_orden_instante()'],
     ['enlace_decision_orden', 'enlace_decision_orden_solo_insercion', 'CREATE TRIGGER enlace_decision_orden_solo_insercion BEFORE DELETE OR UPDATE ON public.enlace_decision_orden FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
@@ -333,6 +459,13 @@ DECLARE
   ];
   -- [nombre, md5(prosrc), proconfig unido con ';' ('' = sin SET)]. Ninguna puede ser SECURITY DEFINER.
   funciones text[] := ARRAY[
+    ['inv_alerta_insercion', 'd8ca05a297198475cd8d5a51ba41ae33', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_alerta_vista_insercion', '62d5e1d75cc9c93fa78fa7226e13420d', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_umbral_version_autor', 'f030b78cd674b37408615acff07e01c1', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_umbral_version_instante', 'abf0179024dd5f3151006171b5d76bb5', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_umbral_senal_version_autor', 'd3fd0336861d474c3e71068b1d52dd7f', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_umbral_senal_version_instante', 'abf0179024dd5f3151006171b5d76bb5', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_umbral_senal_version_secuencia', '450101322e6e95852374a23a3f8c5d53', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_asignacion_coherente', 'e102cbd2ac508ce492a6081f44c8818d', ''],
     ['inv_carga_reversion', 'de8fc0662b39f8ccad6b91dd8bde5083', ''],
     ['inv_certificacion_fondo_solo_encargo', '0c694690f57d13c0fbd819a28130c975', ''],
@@ -340,13 +473,29 @@ DECLARE
     ['inv_certificacion_vigente', '4f29f5a78b3129f7ace16487160c5c4e', ''],
     ['inv_codigo_un_solo_uso', '6e20837f8ea30d38453ae6082f4e9301', ''],
     ['inv_config_ia_instante', 'abf0179024dd5f3151006171b5d76bb5', ''],
+    ['inv_correccion_precio_intradia_insercion', '3d6d6305733dcc55689d47ddb1340414', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_correccion_precio_intradia_retiro', '792e6eae9fa9581984aaacd961260426', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_tarifa_comision_instante', 'abf0179024dd5f3151006171b5d76bb5', ''],
+    ['inv_decretos_carga_insercion', '338dd07314454bdd3333b55de57515fe', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_decretos_fila_de_carga_insercion', 'e80f25e33b82890da7716fee91570e5c', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_decretos_fila_fuente_insercion', '0d52677fd4e3526f1269113428fcd294', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_decretos_version_previa', '1cba6fb0027a1ebaf3d5ff67712215c9', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_decretos_retiro_sucesor', '5f67c8f28a172f3ab3e35b088d5096fc', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_decretos_fila_fuente_usada', '7c341d85d221e48701c19660b80ee8c9', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_decision_instante', '0d4631b4ec6f4b4a688af968e5fb5a5d', ''],
     ['inv_enlace_decision_orden_instante', 'a7a550804fa3c435fa5553518e427de9', ''],
     ['inv_lote_fijo', '6906ddebe6b9194201de631eac40241a', ''],
     ['inv_movimiento_fondo_coherente', '53cb26c826f67c555b19e1b8ad9dffd0', ''],
     ['inv_plan_version_instante', 'abf0179024dd5f3151006171b5d76bb5', ''],
     ['inv_precio_cierre_insercion', '6bdf12a80eeee52cff6a412139ffe5c1', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_precio_intradia_insercion', 'ab17efeaf4b1931d00bc4d64732c37c5', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_precio_intradia_retiro', '0a3da2dd511a6629a1e7049069d15c91', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_precio_negocio_insercion', '04f99195281f274772bfd4e8475acc2e', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_precio_negocio_retiro', '001234b69902d5a60c4c81754b1e234d', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_dividendo_yahoo_insercion', '82a6ba4963bbff52c0d11ca827ee6953', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_dividendo_yahoo_retiro', 'abcff2da3c0fd942fe34a04cae762e0c', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_simulacion_guardada_inmutable', '67ecb2d4fcb6f5a6a33e715f07f4e30a', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_simulacion_guardada_insercion', '23a40de37beace5ca31df3b866348c7b', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_rendimiento_fondo_coherente', '9a6b541c07fa34227bf9a3476e9c48ca', ''],
     ['inv_resumen_ia_instante', '3225d295850c7feb0575a40ec4330442', ''],
     ['inv_retiro_vigente', '32c9d5c44cb3e2afe0a5ada4819d9a5f', 'search_path=pg_catalog, public, pg_temp'],
@@ -355,6 +504,21 @@ DECLARE
     ['inv_token_un_solo_uso', 'eef69326d8da1a1ed8a4f5086d212546', ''],
     ['inv_usuario_transiciones', '368539024fbeaeb771669ff741aa7ed3', ''],
     ['inv_valor_unidad_fondo_insercion', '200c0ff4c9421344a810814a97568db0', 'search_path=pg_catalog, public, pg_temp']
+  ];
+  -- [tabla, columna, format_type]: el tipo de cada columna de umbral_senal_version (D-039). Un entero que pasa a decimal, o un numeric(5,2) que cambia de escala
+  -- o de tipo, no lo ve ninguna otra pieza: las CHECK siguen verdes y la base redondea o guarda distinto de lo que valida RANGOS_UMBRALES_SENALES.
+  tipos_columnas text[] := ARRAY[
+    ['umbral_senal_version', 'id', 'text'],
+    ['umbral_senal_version', 'version', 'integer'],
+    ['umbral_senal_version', 'dividendoDiasAviso', 'integer'],
+    ['umbral_senal_version', 'comisionPctAviso', 'numeric(5,2)'],
+    ['umbral_senal_version', 'historiaDistanciaPctAviso', 'numeric(5,2)'],
+    ['umbral_senal_version', 'puntasDiferenciaPctAviso', 'numeric(5,2)'],
+    ['umbral_senal_version', 'puntasBandaPct', 'numeric(5,2)'],
+    ['umbral_senal_version', 'puntasBandaToleranciaPct', 'numeric(5,2)'],
+    ['umbral_senal_version', 'motivo', 'text'],
+    ['umbral_senal_version', 'autorId', 'text'],
+    ['umbral_senal_version', 'creadaEn', 'timestamp(6) with time zone']
   ];
   extensiones text[] := ARRAY['btree_gist', 'citext'];
   listados text[] := '{}';
@@ -369,6 +533,7 @@ DECLARE
   habilitado "char";
   n_funciones int;
   definidor boolean;
+  no_volatil boolean;
   config text;
 BEGIN
   PERFORM set_config('search_path', 'public', true);
@@ -390,6 +555,18 @@ BEGIN
   LOOP
     IF NOT ('índice ' || x) = ANY (distintos) THEN
       distintos := distintos || ('índice ' || x);
+    END IF;
+  END LOOP;
+
+  FOREACH fila SLICE 1 IN ARRAY tipos_columnas LOOP
+    def := NULL;
+    SELECT format_type(a.atttypid, a.atttypmod) INTO def
+      FROM pg_attribute a
+      WHERE a.attrelid = to_regclass('public.' || quote_ident(fila[1])) AND a.attname = fila[2] AND a.attnum > 0 AND NOT a.attisdropped;
+    IF def IS NULL THEN
+      faltan := faltan || ('columna ' || fila[1] || '.' || fila[2]);
+    ELSIF def <> fila[3] THEN
+      distintos := distintos || ('tipo de columna ' || fila[1] || '.' || fila[2]);
     END IF;
   END LOOP;
 
@@ -462,12 +639,12 @@ BEGIN
   -- Una sola por nombre (una sobrecarga no se cuela), con su md5, nunca SECURITY DEFINER (dentro, current_user sería
   -- el dueño: los disparadores de integridad de precios eximirían a todos) y con su SET exacto (el md5 no los ve).
   FOREACH fila SLICE 1 IN ARRAY funciones LOOP
-    SELECT count(*), min(md5(p.prosrc)), bool_or(p.prosecdef), min(coalesce(array_to_string(p.proconfig, ';'), ''))
-      INTO n_funciones, def, definidor, config
+    SELECT count(*), min(md5(p.prosrc)), bool_or(p.prosecdef), min(coalesce(array_to_string(p.proconfig, ';'), '')), bool_or(p.provolatile <> 'v')
+      INTO n_funciones, def, definidor, config, no_volatil
       FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = fila[1];
     IF n_funciones = 0 THEN
       faltan := faltan || ('función ' || fila[1]);
-    ELSIF n_funciones > 1 OR def <> fila[2] OR definidor OR config <> fila[3] THEN
+    ELSIF n_funciones > 1 OR def <> fila[2] OR definidor OR no_volatil OR config <> fila[3] THEN
       distintos := distintos || ('función ' || fila[1]);
     END IF;
   END LOOP;
@@ -520,6 +697,132 @@ BEGIN
   LOOP
     distintos := distintos || ('rol con privilegios del dueño ' || x);
   END LOOP;
+
+  -- Precios cada minuto: el disparador de la inserción de precio_intradia también exime al dueño. Ni inv_app, ni inv_ia, ni
+  -- inv_precios (que la escribe) pueden ser miembros del dueño de precio_intradia.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios')
+      AND c.oid = to_regclass('public.precio_intradia')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- El último negocio de la meta de Yahoo: el disparador de la inserción de precio_negocio también exime al dueño. Ni inv_app, ni inv_ia,
+  -- ni inv_alertas, ni inv_precios (que la escribe) pueden ser miembros del dueño de precio_negocio.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas')
+      AND c.oid = to_regclass('public.precio_negocio')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- El historial de dividendos de Yahoo: el disparador de la inserción de dividendo_yahoo también exime al dueño. Ni inv_app, ni inv_ia, ni
+  -- inv_alertas, ni inv_precios (que la escribe) pueden ser miembros del dueño de dividendo_yahoo.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas')
+      AND c.oid = to_regclass('public.dividendo_yahoo')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- D-038 (simulaciones guardadas): el disparador de la inserción de simulacion_guardada también exime al dueño de la tabla (la hora de la base). Ni inv_app
+  -- (que la escribe), ni inv_ia, ni inv_precios, ni inv_alertas, ni inv_lectura (el rol de lectura del Líder) pueden ser miembros de su dueño.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas', 'inv_lectura')
+      AND c.oid = to_regclass('public.simulacion_guardada')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- D-039 (umbrales de las señales): los disparadores de umbral_senal_version (la hora y el autor, con la excepción de la siembra v1) también eximen al dueño
+  -- de la tabla. Ni inv_app (que la escribe), ni inv_ia, ni inv_precios, ni inv_alertas, ni inv_lectura pueden ser miembros de su dueño.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas', 'inv_lectura')
+      AND c.oid = to_regclass('public.umbral_senal_version')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- Las correcciones registradas del pedido final: el disparador de la inserción de correccion_precio_intradia también exime al dueño. Ni inv_app, ni
+  -- inv_ia, ni inv_alertas, ni inv_precios (que la escribe) pueden ser miembros del dueño de correccion_precio_intradia.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas')
+      AND c.oid = to_regclass('public.correccion_precio_intradia')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- Alertas: los disparadores de umbral_version (el instante), alerta (la inserción del motor) y alerta_vista (el dueño y el
+  -- instante) también eximen al dueño. Ni inv_app (que escribe umbral_version y alerta_vista), ni inv_alertas (que escribe
+  -- alerta), ni inv_ia, ni inv_precios pueden ser miembros del dueño de esas tres tablas.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_alertas', 'inv_ia', 'inv_precios')
+      AND c.oid IN (to_regclass('public.umbral_version'), to_regclass('public.alerta'), to_regclass('public.alerta_vista'))
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+  -- D1 (decretos): los disparadores de integridad de carga_archivo, fila_fuente, fila_de_carga y dividendo_decretado también eximen al
+  -- dueño. Ni inv_app (que los escribe), ni inv_ia, ni inv_precios, ni inv_alertas pueden ser miembros de su dueño.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas')
+      AND c.oid IN (to_regclass('public.carga_archivo'), to_regclass('public.fila_fuente'), to_regclass('public.fila_de_carga'), to_regclass('public.dividendo_decretado'))
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+  -- Frente B (simulación con IA): el enum TipoResumenIa, con sus etiquetas y su orden (M1 le agrega SIMULACION al final; la de R1, RECOMENDACION). Un valor
+  -- de un enum no se quita con un DROP ni lo ve ninguna otra lista de este guardián: se comparan las etiquetas en su orden.
+  -- IS DISTINCT FROM: si el tipo no existe, el resultado es NULL y también se marca.
+  IF (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = to_regtype('"TipoResumenIa"'))
+     IS DISTINCT FROM ARRAY['DIARIO', 'REGLAS', 'ESCENARIOS', 'SIMULACION', 'RECOMENDACION'] THEN
+    distintos := distintos || 'enum TipoResumenIa (etiquetas u orden)';
+  END IF;
+
+  -- DIV-USD: el enum Moneda, con sus etiquetas y su orden (COP y USD): un valor de un enum no se quita con un DROP ni lo ve ninguna otra lista de este
+  -- guardián. IS DISTINCT FROM: si el tipo no existe, el resultado es NULL y también se marca.
+  IF (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = to_regtype('"Moneda"'))
+     IS DISTINCT FROM ARRAY['COP', 'USD'] THEN
+    distintos := distintos || 'enum Moneda (etiquetas u orden)';
+  END IF;
+
+  -- REGLA DURA POR LADO: el enum AccionPlan, con sus etiquetas y su orden (NO_COMPRAR, NO_VENDER y NO_TOCAR al final): un valor de un enum no se quita con
+  -- un DROP ni lo ve ninguna otra lista de este guardián. IS DISTINCT FROM: si el tipo no existe, el resultado es NULL y también se marca.
+  IF (SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = to_regtype('"AccionPlan"'))
+     IS DISTINCT FROM ARRAY['COMPRAR', 'VENDER', 'NO_ACTUAR', 'NO_COMPRAR', 'NO_VENDER', 'NO_TOCAR'] THEN
+    distintos := distintos || 'enum AccionPlan (etiquetas u orden)';
+  END IF;
+
+  -- D-039 E3' T1: privilegios.sql usa `ON ALL TABLES IN SCHEMA public` (sin SQL dinámico), que también alcanza a una tabla foránea (relkind 'f'); su bucle de
+  -- antes solo miraba r, p, v y m. Una foránea en public se rechaza aquí, antes de privilegios.sql (migrar.sh la corre después de este guardián).
+  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind = 'f') THEN
+    distintos := distintos || ('tabla foránea en public (privilegios.sql usa ON ALL TABLES): ' ||
+      (SELECT string_agg(c.relname::text, ', ' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'f'));
+  END IF;
 
   FOREACH x IN ARRAY extensiones LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = x) THEN

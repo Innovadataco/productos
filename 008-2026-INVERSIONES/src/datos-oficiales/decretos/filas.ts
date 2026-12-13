@@ -8,12 +8,14 @@
  * - fechas AAAA-MM-DD, con anuncio ≤ ex ≤ pago y un anuncio que no sea posterior a hoy (Bogotá). La fecha ex se
  *   registra tal como la publica la fuente: no se calcula;
  * - cuota de 1 a 12; valor por acción con punto, hasta 6 decimales y mayor que 0;
- * - P11: solo en pesos y en dinero (moneda COP, forma DINERO): un decreto en USD o en acciones rechaza el archivo;
+ * - P11: siempre en dinero (forma DINERO) y en pesos o en dólares (moneda COP o USD, DIV-USD; el dólar no se convierte): otra moneda o un
+ *   decreto en acciones rechaza el archivo;
  * - referencia oficial: una página de la SFC o de la BVC (https) o el radicado de la SFC (sfc:…), hasta 500;
  * - anulada SI (o SÍ), NO o vacía; nota de hasta 500 caracteres, obligatoria si la fila va anulada (P10).
  */
 import { leerDecimal, leerFechaIso, leerNemotecnico, type ResultadoValor } from "../../importacion/trii/valores";
 import type { Hallazgo } from "../registro/hallazgos";
+import { esMonedaDecreto, type MonedaDecreto } from "./moneda";
 
 export const COLUMNAS = [
   "especie", "tipo", "fecha_anuncio", "cuota", "valor_por_accion", "moneda", "forma", "fecha_ex", "fecha_pago", "referencia", "anulada", "nota",
@@ -43,8 +45,9 @@ export interface DecretoLeido {
   readonly tipo: TipoDecreto;
   readonly fechaAnuncio: Date;
   readonly cuota: number;
-  /** Texto decimal canónico (sin ceros de sobra), para Prisma.Decimal sin pasar por punto flotante. */
+  /** Texto decimal canónico (sin ceros de sobra), para Prisma.Decimal sin pasar por punto flotante. En la moneda de `moneda`: no se convierte. */
   readonly valorPorAccion: string;
+  readonly moneda: MonedaDecreto;
   readonly fechaEx: Date;
   readonly fechaPago: Date;
   readonly referencia: string;
@@ -74,6 +77,11 @@ function leerValor(texto: string): R<string> {
   const r = leerDecimal(texto, ESCALA_VALOR);
   if (!r.ok) return r;
   return r.valor === "0" || r.valor.startsWith("-") ? malV("VALOR_NO_POSITIVO") : r;
+}
+
+function leerMoneda(texto: string): R<MonedaDecreto> {
+  const t = texto.trim();
+  return esMonedaDecreto(t) ? bienV(t) : malV("MONEDA_NO_ADMITIDA");
 }
 
 const leerFijo = (esperado: string, codigo: string) => (texto: string): R<string> => (texto.trim() === esperado ? bienV(esperado) : malV(codigo));
@@ -111,7 +119,7 @@ function leerColumnas(c: Celdas, linea: number, hallazgos: Hallazgo[]) {
     fechaAnuncio: tomar("fecha_anuncio", leerFechaIso(c.fecha_anuncio)),
     cuota: tomar("cuota", leerCuota(c.cuota)),
     valorPorAccion: tomar("valor_por_accion", leerValor(c.valor_por_accion)),
-    moneda: tomar("moneda", leerFijo("COP", "MONEDA_NO_ADMITIDA")(c.moneda)),
+    moneda: tomar("moneda", leerMoneda(c.moneda)),
     forma: tomar("forma", leerFijo("DINERO", "FORMA_NO_ADMITIDA")(c.forma)),
     fechaEx: tomar("fecha_ex", leerFechaIso(c.fecha_ex)),
     fechaPago: tomar("fecha_pago", leerFechaIso(c.fecha_pago)),
@@ -140,7 +148,7 @@ export function interpretarFila(celdas: readonly string[], linea: number, hoy: D
   hallazgos.push(...revisarCruces(v, linea, hoy));
   if (hallazgos.length > 0) return { ok: false, hallazgos };
   const decreto: DecretoLeido = {
-    linea, especie: v.especie!, tipo: v.tipo!, fechaAnuncio: v.fechaAnuncio!, cuota: v.cuota!, valorPorAccion: v.valorPorAccion!,
+    linea, especie: v.especie!, tipo: v.tipo!, fechaAnuncio: v.fechaAnuncio!, cuota: v.cuota!, valorPorAccion: v.valorPorAccion!, moneda: v.moneda!,
     fechaEx: v.fechaEx!, fechaPago: v.fechaPago!, referencia: v.referencia!, anulada: v.anulada!, nota: v.nota ?? null,
   };
   return { ok: true, decreto };

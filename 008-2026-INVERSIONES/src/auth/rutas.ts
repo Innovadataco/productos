@@ -16,6 +16,7 @@ const PUBLICAS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["/ingresar", new Set(["GET", "HEAD"])],
   ["/definir-clave", new Set(["GET", "HEAD"])],
   ["/api/salud", new Set(["GET", "HEAD"])],
+  ["/api/bolsa/ahora", new Set(["GET", "HEAD"])],
   ["/api/sesion/ingresar", new Set(["POST"])],
   ["/api/sesion/definir-clave", new Set(["POST"])],
   ...SEGUNDO_PASO,

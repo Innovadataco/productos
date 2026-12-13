@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import type { FilaCruce } from "@/datos-oficiales/decretos/cruce";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
-import { coberturaTrii, leerCruce, leerDecretos, leerProximos } from "@/datos-oficiales/decretos/leer";
+import { coberturaTrii, leerCruce, leerDecretos, leerPagosPendientesDeEspecie, leerProximos, leerProximosEnUsd } from "@/datos-oficiales/decretos/leer";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { fechaEnBogota } from "@/precios/horario";
 
@@ -119,7 +119,7 @@ describe("leerCruce", () => {
 describe("leerDecretos", () => {
   it("el cruce y los próximos en una sola foto: lo mismo que leerlos por separado (sin cargas entre medio)", async () => {
     const juntos = await leerDecretos(db, HOY, dia("2027-12-01"));
-    expect(juntos).toEqual({ cruce: await leerCruce(db, HOY, dia("2027-12-01")), proximos: await leerProximos(db, HOY) });
+    expect(juntos).toEqual({ cruce: await leerCruce(db, HOY, dia("2027-12-01")), proximos: await leerProximos(db, HOY), proximosEnUsd: await leerProximosEnUsd(db, HOY) });
   });
 });
 
@@ -131,5 +131,30 @@ describe("leerProximos", () => {
       [nemo.a, "2028-01-12", 3, 1, 1548n, "4046.037012"],
     ]);
     expect(r[0]).toMatchObject({ tipo: "ORDINARIO", referenciaOficial: `${REF}-1`, fechaPago: dia("2028-01-11"), fechaAnuncio: dia("2027-12-15") });
+  });
+});
+
+describe("leerPagosPendientesDeEspecie", () => {
+  it("la ex ya pasada y el pago desde hoy, con la tenencia del cierre antes de la ex (no la de hoy) y el bruto estimado", async () => {
+    // El 24-dic: el del 22-dic (pago el 27) está pendiente; el del 9-dic ya se pagó (14) y los de enero tienen la ex por venir.
+    const r = await leerPagosPendientesDeEspecie(db, dia("2027-12-24"), ids["a"]!);
+    expect(r.map((p) => [p.nemotecnico, iso(p.fechaEx), iso(p.fechaPago), p.cuota, p.tenencia, fijo(p.brutoEstimado)])).toEqual([[nemo.a, "2027-12-22", "2027-12-27", 2, 1548n, "5757.651324"]]);
+  });
+  it("el día del pago todavía está pendiente; al día siguiente, no", async () => {
+    const ids27 = (await leerPagosPendientesDeEspecie(db, dia("2027-12-27"), ids["a"]!)).map((p) => p.cuota);
+    const ids28 = (await leerPagosPendientesDeEspecie(db, dia("2027-12-28"), ids["a"]!)).map((p) => p.cuota);
+    expect([ids27, ids28]).toEqual([[2], []]);
+  });
+  it("con dos especies con pago pendiente, la lectura de una no trae la otra", async () => {
+    // B también con la ex ya pasada (21-dic) y el pago pendiente (30-dic) el 24-dic, junto al 22-dic de A. Al final del archivo: nadie más lo ve.
+    await registrar([decreto(nemo.b, "ORDINARIO", 9, "1.713731", "2027-12-21", "2027-12-30", "", "", "2027-12-10")]);
+    const hoy = dia("2027-12-24");
+    const deA = await leerPagosPendientesDeEspecie(db, hoy, ids["a"]!);
+    const deB = await leerPagosPendientesDeEspecie(db, hoy, ids["b"]!);
+    expect(deA.map((p) => [p.nemotecnico, p.cuota])).toEqual([[nemo.a, 2]]);
+    expect(deB.map((p) => [p.nemotecnico, p.cuota, p.tenencia])).toEqual([[nemo.b, 9, 97n]]);
+  });
+  it("sin el id de la especie no lee nada: falla en vez de leer todas", async () => {
+    await expect(leerPagosPendientesDeEspecie(db, dia("2027-12-24"), "" as never)).rejects.toBeInstanceOf(TypeError);
   });
 });

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Instrument_Serif, JetBrains_Mono, Manrope } from "next/font/google";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
+import { RelojBolsa } from "./_comun/reloj-bolsa/RelojBolsa";
+import { datosReloj } from "./_comun/reloj-bolsa/datos-reloj";
 import "./tablero/tablero.css";
 
 // next/font descarga las fuentes al construir y las sirve desde la app: ninguna visita sale a Google.
@@ -23,9 +25,13 @@ export const metadata: Metadata = {
  */
 export default async function RootLayout({ children }: { children: ReactNode }) {
   await connection();
+  const reloj = await datosReloj();
   return (
     <html lang="es-CO" className={`${display.variable} ${cuerpo.variable} ${mono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <RelojBolsa {...reloj} />
+        {children}
+      </body>
     </html>
   );
 }

@@ -143,6 +143,11 @@ describe("crear-roles-prod.sql (SQL puro, sin claves)", () => {
     expect(sinComentarios).toMatch(/REVOKE ALL ON SCHEMA public FROM PUBLIC/);
   });
 
+  // MEDIO-2 (D-038 R1b): como inv_ia e inv_alertas; un INSERT que viola un CHECK traería la fila entera («Failing row contains…») al log.
+  it("el registro de errores de la sesión de inv_app es terse: el DETAIL de una fila rechazada (la simulación guardada) no llega al log de PostgreSQL", async () => {
+    expect(sinComentarios).toMatch(/^ALTER ROLE inv_app SET log_error_verbosity = 'terse';$/m);
+  });
+
   it("las funciones nuevas de inv_dueno no son ejecutables por PUBLIC", async () => {
     expect(sinComentarios).toMatch(/ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;/);
   });

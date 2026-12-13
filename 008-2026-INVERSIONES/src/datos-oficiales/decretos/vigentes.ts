@@ -15,6 +15,15 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** Va al final del `where`, así ninguna condición del llamador lo pisa; congelado, nadie lo cambia en tiempo de ejecución. */
 export const DECRETOS_QUE_CUENTAN = Object.freeze({ reemplazadoEn: null, anulada: false } as const satisfies Prisma.DividendoDecretadoWhereInput);
 
+/**
+ * DIV-USD · los decretos que cuentan, por moneda. Una cifra en pesos (sumar, comparar con lo cobrado o con Yahoo, proyectar, un veredicto) lee
+ * SOLO `DECRETOS_EN_PESOS`: un decreto en USD no se convierte (no hay TRM inventada) y no entra a ninguna cuenta en pesos. Lo que se muestra
+ * aparte, en dólares, lee `DECRETOS_EN_USD`. Quien lea decretos sin uno de los dos lo declara en la lista corta de
+ * tests/unit/datos-oficiales/decretos/lecturas-en-pesos.candado.test.ts.
+ */
+export const DECRETOS_EN_PESOS = Object.freeze({ ...DECRETOS_QUE_CUENTAN, moneda: "COP" } as const satisfies Prisma.DividendoDecretadoWhereInput);
+export const DECRETOS_EN_USD = Object.freeze({ ...DECRETOS_QUE_CUENTAN, moneda: "USD" } as const satisfies Prisma.DividendoDecretadoWhereInput);
+
 /** Un rango de fechas, con los dos bordes incluidos. */
 export interface RangoDeFechas {
   readonly desde: Date;
@@ -26,7 +35,7 @@ export function rangoDeDecretos(pagos: RangoDeFechas): RangoDeFechas {
   return { desde: sumarDias(pagos.desde, -VENTANA_PAGO_DESPUES_DIAS), hasta: sumarDias(pagos.hasta, VENTANA_PAGO_ANTES_DIAS) };
 }
 
-/** Lo que el plan necesita de un decreto que cuenta: su especie y sus fechas. */
+/** Lo que el plan necesita de un decreto que cuenta: su especie y sus fechas (de cualquier moneda: una fecha no es una cifra en pesos). */
 export interface FechasDeDecreto {
   readonly instrumentoId: string;
   readonly fechaEx: Date;

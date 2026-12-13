@@ -229,12 +229,12 @@ describe("importar-decretos · la cadena de versiones y la atomicidad", () => {
     expect((await versiones(ids["V"]!)).map((v) => [v.version, v.reemplazadoEn === null])).toEqual([[1, false], [2, true]]);
   });
 
-  it("una fila cruda huérfana con la clave de la versión siguiente (P2002 en fila_fuente, defecto propio): sube, sin escribir nada", async () => {
+  it("una fila cruda huérfana con la clave de la versión siguiente (P2002 en fila_fuente): CLAVE_OCUPADA en su línea, sin escribir nada", async () => {
     expect(await importar([fila(nemo("X"))], true)).toMatchObject({ estado: "APLICADO" });
     const carga = await db.cargaArchivo.create({ data: { tipoFuente: "REGISTRO_DECRETOS", nombreArchivo: "huerfana.ficticio.csv", sha256: "a".repeat(64), estado: "CARGADO", cargadoPorId: ids["dueno"]! } });
     await db.filaFuente.create({ data: { tipoFuente: "REGISTRO_DECRETOS", claveNatural: claveNaturalDecreto(ids["X"]!, { tipo: "ORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 1 }, 2), ocurrencia: 1, primeraCargaId: carga.id, primeraFilaNo: 2, crudo: {} } });
     const antes = await huella();
-    await expect(importar([fila(nemo("X"), { valor_por_accion: "41.3729" })], true)).rejects.toMatchObject({ code: "P2002" });
+    expect(codigos(await importar([fila(nemo("X"), { valor_por_accion: "41.3729" })], true))).toEqual(["2:CLAVE_OCUPADA"]);
     expect(await huella()).toEqual(antes);
     expect((await versiones(ids["X"]!)).map((v) => [v.version, v.reemplazadoEn === null])).toEqual([[1, true]]);
   });

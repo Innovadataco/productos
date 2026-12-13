@@ -7,9 +7,10 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { conciliarCertificacion } from "@/conciliacion/conciliar";
 import * as esperado from "@/conciliacion/esperado";
-import { MAX_CORTES, cortesDisponibles, enSoloLectura, leerConciliacion, ultimaConciliacion } from "@/conciliacion/leer";
+import { MAX_CORTES, cortesDisponibles, enSoloLectura, frescuraDelCorte, leerConciliacion, ultimaConciliacion } from "@/conciliacion/leer";
 import { importarCertificacion } from "@/importacion/av/importar";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
+import { crearMedidorDeConsultas } from "./apoyo/medidor-de-consultas";
 import { CERTIFICACION_FICTICIA, generarCertificacionPdf, type EspecCertificacion } from "../fixtures/av/certificacion.ficticio";
 
 vi.mock("@/conciliacion/esperado", async (original) => {
@@ -167,6 +168,46 @@ describe("leerConciliacion: el recálculo falla en la base (code-reviewer MEDIO)
       expect((await leerConciliacion(db, c.fecha))!.frescura).toBe("AL_DIA");
     } finally {
       registro.mockRestore();
+    }
+  });
+});
+
+describe("frescuraDelCorte (M1: lo único que el tablero necesita de la lectura del panel)", () => {
+  it("sin certificación en esa fecha o sin conciliar: null", async () => {
+    expect(await frescuraDelCorte(db, new Date(Date.UTC(2025, 0, 8)))).toBeNull();
+    const c = await caso();
+    expect(await frescuraDelCorte(db, c.fecha)).toBeNull();
+  });
+
+  it("da lo mismo que leerConciliacion: al día, desactualizada y, si el recálculo falla, NO_SE_PUDO_COMPROBAR (sin tumbar nada)", async () => {
+    const c = await caso();
+    await cierre(c.ids[0]!, c.fecha, "1000");
+    await conciliarCertificacion(db, { fechaCorte: c.fecha });
+    expect(await frescuraDelCorte(db, c.fecha)).toBe("AL_DIA");
+    expect(await frescuraDelCorte(db, c.fecha)).toBe((await leerConciliacion(db, c.fecha))!.frescura);
+    const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(esperado.leerEntradas).mockRejectedValueOnce(new Error(`fallo ficticio con ${ENCARGO}`));
+    try {
+      expect(await frescuraDelCorte(db, c.fecha)).toBe("NO_SE_PUDO_COMPROBAR");
+      expect(JSON.stringify(registro.mock.calls)).not.toContain(ENCARGO);
+    } finally {
+      registro.mockRestore();
+    }
+    await cierre(c.ids[1]!, c.fecha, "20");
+    expect(await frescuraDelCorte(db, c.fecha)).toBe("DESACTUALIZADA");
+  });
+
+  it("hace menos consultas que leerConciliacion: no lee las operaciones por liquidar (el tablero solo muestra la frescura)", async () => {
+    const c = await caso();
+    await cierre(c.ids[0]!, c.fecha, "1000");
+    await conciliarCertificacion(db, { fechaCorte: c.fecha });
+    const medidor = crearMedidorDeConsultas();
+    try {
+      const completa = await medidor.medir(() => leerConciliacion(medidor.cliente, c.fecha));
+      const soloFrescura = await medidor.medir(() => frescuraDelCorte(medidor.cliente, c.fecha));
+      expect(soloFrescura).toBeLessThan(completa);
+    } finally {
+      await medidor.cerrar();
     }
   });
 });

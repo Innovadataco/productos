@@ -6,6 +6,8 @@
 //  - Es el momento de la fila, no el de la transacción (now()) ni el de la sentencia (statement_timestamp()): una
 //    transacción o una sentencia sostenidas no fechan en el pasado.
 //  - Si se rompe una de sus piezas, el guardián del esquema la nombra.
+// Los márgenes de ±MARGEN_RELOJ_BASE_MS en las cotas (antes ≤ hora ≤ después) absorben un salto del reloj de la base entre las lecturas (ver apoyo/reloj-base.ts);
+// siguen separando la hora de la base de la antedatada (2019).
 // Cada caso corre en UNA transacción que siempre se deshace (siembra como superusuario, SET LOCAL ROLE, el intento,
 // RESET ROLE y la lectura). No crea ni cambia roles (son globales del clúster, y el del Mac tiene la base de trabajo).
 // La prueba con inv_app real es tests/unit/produccion/roles-base.test.ts (solo CI). Datos inventados.
@@ -14,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MARGEN_RELOJ_BASE_MS, SUENO_MS, UMBRAL_SUENO_MS } from "./apoyo/reloj-base";
 
 const db = new PrismaClient();
 const NO_DUENO = "pg_write_all_data";
@@ -58,7 +61,7 @@ async function sembrar(tx: Tx): Promise<Ids> {
   const fila = await tx.filaFuente.create({ data: { tipoFuente: "TRII_ORDENES", claveNatural: `instantes-${k}`.padStart(64, "0"), ocurrencia: 1, primeraCargaId: carga.id, primeraFilaNo: 1, crudo: { ficticio: true } } });
   const orden = await tx.orden.create({
     data: {
-      filaFuenteId: fila.id, ejecutadaEn: new Date("2019-02-13T19:41:00Z"), fechaOperacion: new Date("2019-02-13T00:00:00Z"), fechaLiquidacion: new Date("2019-02-15T00:00:00Z"),
+      filaFuenteId: fila.id, puestaEn: new Date("2019-02-13T19:41:00Z"), fechaOperacion: new Date("2019-02-13T00:00:00Z"), fechaLiquidacion: new Date("2019-02-15T00:00:00Z"),
       instrumentoId: inst.id, lado: "VENTA", estado: "APROBADO", cantidadCompletada: 37n, precioUnitario: new Prisma.Decimal("12.37"),
       totalInvertido: new Prisma.Decimal("457.69"), comision: new Prisma.Decimal("4.61"), totalEstimado: new Prisma.Decimal("453.08"),
     },
@@ -121,8 +124,8 @@ describe("los instantes del plan y del diario los pone la base", () => {
       return { antes, despues: await reloj(tx), filas: await leer(tx, "a") };
     });
     for (const t of los3(r.filas)) {
-      expect(t.getTime()).toBeGreaterThanOrEqual(r.antes.getTime());
-      expect(t.getTime()).toBeLessThanOrEqual(r.despues.getTime());
+      expect(t.getTime()).toBeGreaterThanOrEqual(r.antes.getTime() - MARGEN_RELOJ_BASE_MS);
+      expect(t.getTime()).toBeLessThanOrEqual(r.despues.getTime() + MARGEN_RELOJ_BASE_MS);
     }
     // Solo el instante: lo demás de la fila queda como vino.
     expect(r.filas.fechaDecision.toISOString().slice(0, 10)).toBe("2019-02-12");
@@ -144,8 +147,8 @@ describe("los instantes del plan y del diario los pone la base", () => {
     });
     expect(r.filas).toHaveLength(3);
     for (const { t } of r.filas) {
-      expect(t.getTime()).toBeGreaterThanOrEqual(r.antes.getTime());
-      expect(t.getTime()).toBeLessThanOrEqual(r.despues.getTime());
+      expect(t.getTime()).toBeGreaterThanOrEqual(r.antes.getTime() - MARGEN_RELOJ_BASE_MS);
+      expect(t.getTime()).toBeLessThanOrEqual(r.despues.getTime() + MARGEN_RELOJ_BASE_MS);
     }
   });
 
@@ -163,13 +166,13 @@ describe("los instantes del plan y del diario los pone la base", () => {
   ])("%s: en una transacción sostenida, la hora es la de la fila, no la del inicio (now())", async (_caso, rol) => {
     const r = await enTransaccion(async (tx, ids) => {
       const inicio = await inicioTx(tx);
-      await tx.$executeRawUnsafe("SELECT pg_sleep(0.25)");
+      await tx.$executeRawUnsafe(`SELECT pg_sleep(${SUENO_MS / 1000})`);
       if (rol) await tx.$executeRawUnsafe(`SET LOCAL ROLE ${rol}`);
       for (const s of inserts(ids, "c", rol ? ANTEDATADO : null)) await tx.$executeRawUnsafe(s);
       if (rol) await tx.$executeRawUnsafe("RESET ROLE");
       return { inicio, filas: await leer(tx, "c") };
     });
-    for (const t of los3(r.filas)) expect(t.getTime() - r.inicio.getTime()).toBeGreaterThanOrEqual(250);
+    for (const t of los3(r.filas)) expect(t.getTime() - r.inicio.getTime()).toBeGreaterThanOrEqual(UMBRAL_SUENO_MS);
   });
 
   it.each([
@@ -185,11 +188,11 @@ describe("los instantes del plan y del diario los pone la base", () => {
       const antes = await reloj(tx);
       if (rol) await tx.$executeRawUnsafe(`SET LOCAL ROLE ${rol}`);
       // La fila del enlace sale de una CTE que duerme: la sentencia empezó antes del sueño.
-      await tx.$executeRawUnsafe(`WITH s AS (SELECT pg_sleep(0.25)) ${e!} FROM s`);
+      await tx.$executeRawUnsafe(`WITH s AS (SELECT pg_sleep(${SUENO_MS / 1000})) ${e!} FROM s`);
       if (rol) await tx.$executeRawUnsafe("RESET ROLE");
       return { antes, filas: await leer(tx, "d") };
     });
-    expect(r.filas.enlace.getTime() - r.antes.getTime()).toBeGreaterThanOrEqual(250);
+    expect(r.filas.enlace.getTime() - r.antes.getTime()).toBeGreaterThanOrEqual(UMBRAL_SUENO_MS);
   });
 });
 

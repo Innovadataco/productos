@@ -17,7 +17,9 @@ import { entradas, entradasCompletas, HOY, dia } from "./ficticio";
 
 const exigirSesion = vi.hoisted(() => vi.fn());
 const datosDeOperar = vi.hoisted(() => vi.fn());
+const leerConfigIa = vi.hoisted(() => vi.fn());
 vi.mock("@/auth/sesion", () => ({ exigirSesion }));
+vi.mock("@/ia/config/leer", async (original) => ({ ...(await original<typeof import("@/ia/config/leer")>()), leerConfigIa }));
 vi.mock("@/lib/db", () => ({ db: { soy: "la base" } }));
 vi.mock("@/app/operar/datos", () => ({ datosDeOperar }));
 
@@ -45,11 +47,13 @@ const items = (raiz: HTMLElement, id: string) =>
 beforeEach(() => {
   exigirSesion.mockResolvedValue({ id: "u-4613", email: "dueno@ejemplo.invalid", rol: "DUENO" });
   datosDeOperar.mockResolvedValue(VISTA);
+  leerConfigIa.mockResolvedValue(null);
 });
 afterEach(() => {
   vi.restoreAllMocks();
   exigirSesion.mockReset();
   datosDeOperar.mockReset();
+  leerConfigIa.mockReset();
 });
 
 describe("src/app/operar/page.tsx", () => {
@@ -64,6 +68,14 @@ describe("src/app/operar/page.tsx", () => {
     expect(esFechaDeNegocio(hoy)).toBe(true);
   });
 
+  it("el precio de Yahoo del simulador se pide solo para el dueño: la familia no lo recibe", async () => {
+    await PaginaOperar();
+    expect(datosDeOperar.mock.calls[0]![2]).toEqual({ conYahoo: true });
+    exigirSesion.mockResolvedValueOnce({ id: "u-1237", rol: "FAMILIA" });
+    await PaginaOperar();
+    expect(datosDeOperar.mock.calls[1]![2]).toEqual({ conYahoo: false });
+  });
+
   it("sin sesión no lee nada: la redirección se propaga", async () => {
     exigirSesion.mockRejectedValueOnce(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/ingresar;307;" }));
     await expect(PaginaOperar()).rejects.toThrow("NEXT_REDIRECT");
@@ -74,7 +86,7 @@ describe("src/app/operar/page.tsx", () => {
     datosDeOperar.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("falló en postgresql://u:clave-secreta@h", { code: "P2021", clientVersion: "5.22.0" }));
     const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const html = renderToStaticMarkup(await PaginaOperar());
-    expect(html).toContain("No se pudo leer la base de 008");
+    expect(html).toContain("No se pudo leer la base de Inversiones");
     expect(registro).toHaveBeenCalledWith("[operar] no se pudo leer la base (código: P2021)");
     expect(JSON.stringify(registro.mock.calls)).not.toContain("clave-secreta");
   });
@@ -88,6 +100,45 @@ describe("src/app/operar/page.tsx", () => {
     exigirSesion.mockResolvedValueOnce({ id: "u-1237", rol: "FAMILIA" });
     expect(pantalla(renderToStaticMarkup(await PaginaOperar())).querySelector("header .solo-lectura")?.textContent).toBe("Solo lectura");
     expect(pantalla(renderToStaticMarkup(await PaginaOperar())).querySelector("header .solo-lectura")).toBeNull();
+  });
+
+  describe("el botón «Explicar con IA» (frente C): solo el dueño y con los dos interruptores", () => {
+    const ENCENDIDA = { modo: "local", analisisDemanda: true, tareas: { DIARIO: { activo: false, modeloLocal: null }, REGLAS: { activo: false, modeloLocal: null }, ESCENARIOS: { activo: false, modeloLocal: null }, SIMULACION: { activo: true, modeloLocal: "qwen2.5:14b" } } };
+    const propiedad = async () => (await PaginaOperar() as unknown as { props: { explicarIa: boolean } }).props.explicarIa;
+
+    it("el dueño con la IA encendida: sí", async () => {
+      leerConfigIa.mockResolvedValue(ENCENDIDA);
+      expect(await propiedad()).toBe(true);
+    });
+
+    it("sin configuración, o con cualquiera de los dos interruptores apagado: no", async () => {
+      expect(await propiedad()).toBe(false);
+      leerConfigIa.mockResolvedValue({ ...ENCENDIDA, analisisDemanda: false });
+      expect(await propiedad()).toBe(false);
+      leerConfigIa.mockResolvedValue({ ...ENCENDIDA, tareas: { ...ENCENDIDA.tareas, SIMULACION: { activo: false, modeloLocal: null } } });
+      expect(await propiedad()).toBe(false);
+    });
+
+    it("la familia: nunca, con todo encendido (lo decide `explicarHabilitado`, no un atajo de la página)", async () => {
+      leerConfigIa.mockResolvedValue(ENCENDIDA);
+      exigirSesion.mockResolvedValueOnce({ id: "u-1237", rol: "FAMILIA" });
+      expect(await propiedad()).toBe(false);
+    });
+
+    it("MEDIO-4: una configuración que lanza (la base, una fila rara) no tumba el informe: sigue sin el botón y solo se registra el nombre del error", async () => {
+      const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      leerConfigIa.mockRejectedValue(Object.assign(new TypeError("fila con clave-secreta y 4.613,27"), { code: "P2021" }));
+      const elemento = await PaginaOperar() as unknown as { props: { explicarIa: boolean; vista: unknown } };
+      expect(elemento.props.explicarIa).toBe(false);
+      expect(elemento.props.vista).toEqual(VISTA); // H10-REV B8: la página separa el tablero de la vista (una copia, no el mismo objeto)
+      const html = renderToStaticMarkup(await PaginaOperar());
+      expect(html).toContain("Informe para operar");
+      expect(html).not.toContain("Explicar con IA");
+      const lineas = JSON.stringify(registro.mock.calls);
+      expect(lineas).toContain("TypeError");
+      expect(lineas).not.toContain("clave-secreta");
+      expect(lineas).not.toContain("4.613");
+    });
   });
 
   it("deriva la marca de la sesión revalidada, con la forma de las demás páginas", () => {
@@ -109,10 +160,10 @@ describe("la pantalla", () => {
     expect(nav).toEqual(SECCIONES.map((s) => [s.texto, s.href, s.clave === "operar" ? "page" : null]));
     expect(nav.map(([t]) => t).slice(1, 3)).toEqual(["Plan", "Operar"]);
     expect(nav.filter(([t]) => t === "Operar")).toHaveLength(1);
-    // El dueño ve «Configuración» al final (frente menu-configuracion); la familia, la lista de siempre sin ella.
+    // El dueño ve «Dividendos» y «Configuración» al final (frentes dividendos-panel y menu-configuracion); la familia, la lista de siempre sin ellas.
     expect(nav.at(-1)).toEqual(["Configuración", "/edicion", null]);
     const familia = [...pintar(VISTA, true).querySelectorAll('header nav[aria-label="Secciones"] a')].map((a) => [texto(a), a.getAttribute("href"), a.getAttribute("aria-current")]);
-    expect(familia).toEqual(nav.slice(0, -1));
+    expect(familia).toEqual(nav.slice(0, -3));
     expect(familia.map(([t]) => t)).not.toContain("Configuración");
   });
 
@@ -135,7 +186,7 @@ describe("la pantalla", () => {
     expect(tabla?.closest('[role="region"]')?.getAttribute("tabindex")).toBe("0");
     expect(texto(tabla?.querySelector("caption"))).toBe("Estado por especie: cantidad, último cierre, valor, peso y ganancia o pérdida sin vender");
     expect(tabla?.hasAttribute("aria-labelledby")).toBe(false);
-    expect([...(tabla?.querySelectorAll("thead th") ?? [])].map(texto)).toEqual(["Especie", "Cantidad", "Último cierre", "Valor", "Peso", "Ganancia o pérdida sin vender", "Sobre el costo (%)"]);
+    expect([...(tabla?.querySelectorAll("thead th") ?? [])].map(texto)).toEqual(["Especie", "Cantidad", "Último cierre", "Valor", "Peso", "Ganancia o pérdida sin vender (sin comisiones)", "Sobre el costo sin comisiones (%)"]);
     const filas = [...(tabla?.querySelectorAll("tbody tr") ?? [])].map((tr) => [...tr.querySelectorAll("th, td")].map(texto));
     expect(filas.map((f) => f[0])).toEqual(["FICTICIA-A", "FICTICIA-B", "FICTICIA-C", "FICTICIA-E"]);
     expect(filas[0]).toEqual(["FICTICIA-A", "37", "$ 4.597,31 · 16-mar-2027", "$ 170.100", "52,02 %", "+$ 11.183", "+7,0 %"]);
@@ -155,7 +206,7 @@ describe("la pantalla", () => {
       "Su regla de FICTICIA-B dice: vender 7 acciones si el cierre queda por debajo de $ 1.301,17. Hoy se cumple: el cierre del 16-mar-2027 fue de $ 1.237, por debajo del nivel. Plazo: sin plazo.",
     ]);
     expect(items(raiz, "t-cercanas")).toEqual([
-      "Su regla de FICTICIA-B dice: vender 13 acciones si el cierre queda por encima de $ 1.259,17. El cierre del 16-mar-2027 fue de $ 1.237: le falta subir 1,79 % para tocar su nivel. Plazo: hasta el 2-abr-2027.",
+      "Su regla de FICTICIA-B dice: vender 13 acciones si el cierre queda por encima de $ 1.259,17. El cierre del 16-mar-2027 fue de $ 1.237, por debajo del nivel de $ 1.259,17: al cierre le falta subir 1,79 % para tocarlo (la regla se cumple si cierra por encima). Plazo: hasta el 2-abr-2027.",
     ]);
     const resto = items(raiz, "t-resto");
     expect(resto).toHaveLength(4);

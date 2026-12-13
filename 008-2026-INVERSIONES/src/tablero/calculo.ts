@@ -18,6 +18,11 @@ export interface EntradaEspecie {
   readonly cantidad: bigint; // viva (0 si se vendió toda)
   readonly costoVivo: Decimal; // costo de lo que queda, sin comisiones
   /**
+   * El costo de lo que queda CON la comisión de compra (src/lotes/costo.ts). Opcional a propósito (aditivo, como `traidoEn`): lo trae la lectura de
+   * src/tablero/datos.ts. Solo para mostrar el costo promedio con comisión y para el simulador; la ganancia y el cuadre siguen sobre `costoVivo`.
+   */
+  readonly costoConComision?: Decimal;
+  /**
    * El último cierre vigente. `traidoEn` (cuándo lo trajo 008) y `fuente` (frente fecha-hora-datos) son opcionales a
    * propósito: el cambio es aditivo y quien arma un cierre sin ellos (pruebas de otros frentes) sigue compilando; la
    * lectura de src/tablero/datos.ts siempre los trae.
@@ -41,6 +46,8 @@ export interface FilaTablero {
   readonly nemotecnico: string;
   readonly cantidad: bigint;
   readonly costoVivo: Decimal;
+  /** Ver `EntradaEspecie.costoConComision`. */
+  readonly costoConComision?: Decimal;
   readonly valor: Decimal | null; // null si no hay cierre
   readonly sinVender: Decimal | null;
   readonly rentabilidadPct: Decimal | null; // sin vender / costo vivo
@@ -81,6 +88,14 @@ function extremos(fechas: readonly Date[]): { readonly max: Date | null; readonl
   return { max: new Date(Math.max(...ms)), min: new Date(Math.min(...ms)) };
 }
 
+/**
+ * La ganancia total de UNA especie: sin vender + realizada + dividendos − comisiones (sin vender sin dato cuenta 0, como en los
+ * totales). Es la pieza de la que `calcularTablero` suma su `gananciaTotal`, así que la suma por especie es el total del tablero.
+ */
+export function gananciaTotalDe(f: Pick<FilaTablero, "sinVender" | "realizada" | "dividendos" | "comisiones">): Decimal {
+  return (f.sinVender ?? CERO).add(f.realizada).add(f.dividendos).sub(f.comisiones);
+}
+
 export function calcularTablero(entradas: readonly EntradaEspecie[]): Tablero {
   const base = entradas.map((e) => {
     const valor = e.cantidad > 0n && e.cierre ? e.cierre.precio.mul(e.cantidad.toString()) : e.cantidad > 0n ? null : CERO;
@@ -94,7 +109,7 @@ export function calcularTablero(entradas: readonly EntradaEspecie[]): Tablero {
   const atrasado = (f: (typeof base)[number]): boolean =>
     f.cantidad > 0n && f.cierre !== null && fechas.max !== null && f.cierre.fecha.getTime() < fechas.max.getTime();
   const conPeso = (f: (typeof base)[number]): FilaTablero => ({
-    instrumentoId: f.instrumentoId, nemotecnico: f.nemotecnico, cantidad: f.cantidad, costoVivo: f.costoVivo,
+    instrumentoId: f.instrumentoId, nemotecnico: f.nemotecnico, cantidad: f.cantidad, costoVivo: f.costoVivo, ...(f.costoConComision === undefined ? {} : { costoConComision: f.costoConComision }),
     valor: f.valor, sinVender: f.sinVender, rentabilidadPct: f.rentabilidadPct,
     pesoPct: f.valor !== null && valorAcciones.gt(0) && f.cantidad > 0n ? f.valor.div(valorAcciones).mul(100) : null,
     realizada: f.realizada, dividendos: f.dividendos, comisiones: f.comisiones, cierre: f.cierre, cierreAtrasado: atrasado(f),
@@ -109,7 +124,7 @@ export function calcularTablero(entradas: readonly EntradaEspecie[]): Tablero {
   const comisiones = suma(todas.map((f) => f.comisiones));
   return {
     filas, cerradas, valorAcciones, sinVender, porVentas, dividendos, comisiones,
-    gananciaTotal: sinVender.add(porVentas).add(dividendos).sub(comisiones),
+    gananciaTotal: suma(todas.map(gananciaTotalDe)),
     especiesSinPrecio: filas.filter((f) => f.valor === null).length,
     fechaReferencia: fechas.max,
     cierreMasViejo: fechas.min,

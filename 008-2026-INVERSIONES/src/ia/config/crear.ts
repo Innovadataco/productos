@@ -18,15 +18,6 @@ export interface OpcionesCrear {
   readonly ultimaEsperada: number;
 }
 
-const MICRO_USD_POR_USD = 1_000_000n;
-const MICRO_USD_POR_CENTAVO = 10_000n;
-
-/** micro-USD (con a lo sumo dos decimales de dólar) como el texto de un Decimal(6,2). */
-export function usdDeMicro(micro: bigint): string {
-  const centavos = (micro % MICRO_USD_POR_USD) / MICRO_USD_POR_CENTAVO;
-  return `${micro / MICRO_USD_POR_USD}.${String(centavos).padStart(2, "0")}`;
-}
-
 /** Centésimas (0 a 100) como el texto de un Decimal(3,2). */
 export const decimalDeCentesimas = (c: number): string => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`;
 
@@ -44,9 +35,9 @@ function datos(entrada: EntradaConfigIa, version: number, autorId: string): Pris
     tareas: tareasJson(entrada),
     modeloNube: entrada.modeloNube,
     esfuerzoNube: entrada.esfuerzoNube,
-    topeMensualUsd: entrada.topeMicroUsd === null ? null : new Prisma.Decimal(usdDeMicro(entrada.topeMicroUsd)),
     horaResumen: entrada.horaResumen,
     limiteSegundos: entrada.limiteSegundos,
+    analisisDemanda: entrada.analisisDemanda,
     motivo: entrada.motivo,
     autorId,
   };

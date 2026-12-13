@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Las entradas al área de edición (fase B, PR-B) desde las pantallas de lectura: solo el dueño las ve, y son enlaces
-// (sin formularios ni JavaScript en esas pantallas). Plan → «Nueva versión del plan» (también sin plan); diario →
+// (sin formularios ni JavaScript en esas pantallas). Plan → «Cambiar el plan en «Mi plan»» (también sin plan); diario →
 // «Registrar una decisión»; cadena de una decisión vigente → «Corregir esta decisión» y, si no es «no actuar»,
 // «Enlazar una orden de Trii». La familia no ve ninguna. Datos inventados (tests/unit/plan/ficticio-pantallas.ts).
 import { createElement, type ReactElement } from "react";
@@ -30,12 +30,13 @@ const PLAN = {
 const DIARIO_VISTA = aVistaDiario(DIARIO, null, false);
 
 describe("entradas al área de edición", () => {
-  it("plan: el dueño ve «Nueva versión del plan»; sin plan, «Crear la primera versión»; la familia, nada", () => {
-    expect(enlaces(pintar(createElement(Plan, { datos: PLAN })))["Nueva versión del plan"]).toBe("/edicion/plan");
-    expect(enlaces(pintar(createElement(Plan, { datos: { estado: "SIN_PLAN" } })))["Crear la primera versión del plan"]).toBe("/edicion/plan");
+  it("plan: el dueño ve «Cambiar el plan en «Mi plan»»; sin plan, «Crear el plan en «Mi plan»»; la familia, nada", () => {
+    expect(enlaces(pintar(createElement(Plan, { datos: PLAN })))["Cambiar el plan en «Mi plan»"]).toBe("/mi-plan");
+    expect(enlaces(pintar(createElement(Plan, { datos: { estado: "SIN_PLAN" } })))["Crear el plan en «Mi plan»"]).toBe("/mi-plan");
     for (const datos of [PLAN, { estado: "SIN_PLAN" } as const]) {
       const familia = pintar(createElement(Plan, { datos, soloLectura: true }));
       expect(familia.querySelector('a[href^="/edicion"]')).toBeNull();
+      expect(familia.querySelector('a[href^="/mi-plan"]')).toBeNull();
     }
     expect(formularios(pintar(createElement(Plan, { datos: PLAN })))).toBe(0);
   });

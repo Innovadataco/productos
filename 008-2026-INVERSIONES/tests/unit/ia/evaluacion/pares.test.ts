@@ -4,10 +4,10 @@
  * ninguna fuente. Con «TODOS», todos los pares posibles (p. ej., 3 tipos × los pares de 3 modelos = 9).
  */
 import { describe, expect, it } from "vitest";
-import type { TipoResumen } from "@/ia/contrato";
+import type { TipoCiego } from "@/ia/contrato";
 import { armarPares, claveDePares, ErrorPares, nombraFuentes, paresEnMarkdown, type CasoDePar, type TextosDeFuente } from "@/ia/evaluacion/pares";
 
-const TIPOS: readonly TipoResumen[] = ["DIARIO", "REGLAS", "ESCENARIOS"];
+const TIPOS: readonly TipoCiego[] = ["DIARIO", "REGLAS", "ESCENARIOS"];
 const casos: readonly CasoDePar[] = TIPOS.flatMap((tipo) => Array.from({ length: 6 }, (_, i) => ({ id: `${tipo}-0${i + 1}`, tipo })));
 
 function fuente(nombre: string, sin: readonly string[] = []): TextosDeFuente {

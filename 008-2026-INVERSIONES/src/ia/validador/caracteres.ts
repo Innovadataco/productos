@@ -10,7 +10,7 @@
  * medio de la frase (salvo las siglas del catálogo) y sin palabras de más de `maxLargoPalabra` letras.
  */
 import { CATALOGO } from "../catalogo";
-import { TIPOS_RESUMEN } from "../contrato";
+import { TIPOS_CIEGOS } from "../contrato";
 import { LIMITES_SALIDA, type CodigoValidador } from "./codigos";
 import { PATRON_CITA } from "./texto";
 
@@ -33,7 +33,7 @@ const PUNTUACION_TRAS_CITA = new Set([".", ",", ";", ":", ")", "»"]);
 
 /** Las siglas de las etiquetas del catálogo (TRM, IPC…): las únicas palabras en mayúscula admitidas en medio de la frase. */
 export const SIGLAS: ReadonlySet<string> = new Set(
-  TIPOS_RESUMEN.flatMap((tipo) => Object.values(CATALOGO[tipo]).flatMap((e) => e.etiqueta.match(/\p{Lu}{2,}/gu) ?? [])),
+  TIPOS_CIEGOS.flatMap((tipo) => Object.values(CATALOGO[tipo]).flatMap((e) => e.etiqueta.match(/\p{Lu}{2,}/gu) ?? [])),
 );
 
 const hallazgo = (codigo: CodigoValidador, patron: string): HallazgoDeFrase => Object.freeze({ codigo, patron });

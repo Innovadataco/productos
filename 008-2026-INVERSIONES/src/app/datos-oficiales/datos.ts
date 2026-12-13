@@ -96,9 +96,9 @@ export function enEstaTransaccion(tx: Prisma.TransactionClient): PrismaClient {
   return Object.freeze(soloTransaccion) as unknown as PrismaClient;
 }
 
-/** Las especies (de las filas del cruce y de los próximos) y las referencias de los decretos del cruce, en el mismo tx. */
+/** Las especies (de las filas del cruce y de los próximos, en pesos y en USD) y las referencias de los decretos del cruce, en el mismo tx. */
 async function completarDecretos(tx: Prisma.TransactionClient, desde: Date, lectura: LecturaDecretos): Promise<LecturaDecretosPantalla> {
-  const ids = unicos([...lectura.cruce.filas.map((f) => f.instrumentoId), ...lectura.proximos.map((p) => p.instrumentoId)]);
+  const ids = unicos([...lectura.cruce.filas.map((f) => f.instrumentoId), ...lectura.proximos.map((p) => p.instrumentoId), ...lectura.proximosEnUsd.map((p) => p.instrumentoId)]);
   const decretoIds = unicos(lectura.cruce.filas.flatMap((f) => f.decretos.map((d) => d.decretoId)));
   const especies = ids.length === 0 ? [] : await tx.instrumento.findMany({ where: { id: { in: ids } }, select: { id: true, nemotecnico: true, nombre: true } });
   const referencias = decretoIds.length === 0

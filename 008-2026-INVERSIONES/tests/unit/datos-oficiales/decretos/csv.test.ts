@@ -1,5 +1,5 @@
 // El CSV de decretos del dueño (fase C, C4a: src/datos-oficiales/decretos/{csv,filas}.ts): encabezado exacto, cada
-// columna con su código, las reglas entre columnas, P10 (anular con nota), P11 (solo COP y en dinero), DECRETO_REPETIDO,
+// columna con su código, las reglas entre columnas, P10 (anular con nota), P11 (COP o USD, siempre en dinero), DECRETO_REPETIDO,
 // todo o nada y hallazgos sin valores. Datos inventados: especies FICTA y FICTB, números raros, fechas anteriores a 2022
 // o de 2027.
 import { describe, expect, it } from "vitest";
@@ -39,15 +39,23 @@ describe("decretos · una fila", () => {
     if (!r.ok) return;
     expect(r.filas.map((f) => f.decreto)).toEqual([
       {
-        linea: 2, especie: "FICTA", tipo: "ORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 1, valorPorAccion: "1873.204517",
+        linea: 2, especie: "FICTA", tipo: "ORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 1, valorPorAccion: "1873.204517", moneda: "COP",
         fechaEx: dia("2021-04-14"), fechaPago: dia("2021-04-21"), referencia: FILA.referencia, anulada: false, nota: "primera cuota",
       },
       {
-        linea: 3, especie: "FICTB", tipo: "EXTRAORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 12, valorPorAccion: "1873.204517",
+        linea: 3, especie: "FICTB", tipo: "EXTRAORDINARIO", fechaAnuncio: dia("2021-03-17"), cuota: 12, valorPorAccion: "1873.204517", moneda: "COP",
         fechaEx: dia("2021-04-14"), fechaPago: dia("2021-04-21"), referencia: "sfc:FICT-4613", anulada: false, nota: null,
       },
     ]);
     expect(r.filas[0]!.crudo).toMatchObject({ especie: "FICTA", valor_por_accion: "01873.2045170", nota: "  primera cuota  " });
+  });
+
+  it("una fila en USD da el decreto con moneda USD (el valor exacto, sin conversión) y el crudo con USD", () => {
+    const r = leer({ moneda: "USD", valor_por_accion: "0.200000" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.filas[0]!.decreto).toMatchObject({ moneda: "USD", valorPorAccion: "0.2" });
+    expect(r.filas[0]!.crudo["moneda"]).toBe("USD");
   });
 
   it("especie, tipo y fechas: cada una con su código", () => {
@@ -86,10 +94,14 @@ describe("decretos · una fila", () => {
     for (const malo of ["0", "0.000", "-3.7139"]) expect(codigos({ valor_por_accion: malo }), malo).toEqual(["valor_por_accion:VALOR_NO_POSITIVO"]);
   });
 
-  it("P11: solo en pesos (COP) y en dinero (DINERO); un decreto en USD o en acciones no entra", () => {
-    expect(codigos({ moneda: "USD" })).toEqual(["moneda:MONEDA_NO_ADMITIDA"]);
+  it("P11: en pesos (COP) o en dólares (USD), siempre en dinero (DINERO); otra moneda o una acción en especie no entra", () => {
+    expect(codigos({ moneda: "USD" })).toEqual([]);
+    expect(codigos({ moneda: "COP" })).toEqual([]);
+    expect(codigos({ moneda: "EUR" })).toEqual(["moneda:MONEDA_NO_ADMITIDA"]);
     expect(codigos({ moneda: "" })).toEqual(["moneda:MONEDA_NO_ADMITIDA"]);
     expect(codigos({ moneda: "cop" })).toEqual(["moneda:MONEDA_NO_ADMITIDA"]);
+    expect(codigos({ moneda: "usd" })).toEqual(["moneda:MONEDA_NO_ADMITIDA"]);
+    expect(codigos({ moneda: "USD", forma: "ACCIONES" })).toEqual(["forma:FORMA_NO_ADMITIDA"]);
     expect(codigos({ forma: "ACCIONES" })).toEqual(["forma:FORMA_NO_ADMITIDA"]);
     expect(codigos({ forma: "" })).toEqual(["forma:FORMA_NO_ADMITIDA"]);
   });
@@ -119,7 +131,7 @@ describe("decretos · una fila", () => {
   });
 
   it("varios errores de una fila salen todos, en el orden de las columnas", () => {
-    expect(codigos({ especie: "-", cuota: "0", moneda: "USD", referencia: "x" })).toEqual([
+    expect(codigos({ especie: "-", cuota: "0", moneda: "EUR", referencia: "x" })).toEqual([
       "especie:NEMOTECNICO_FORMATO", "cuota:CUOTA_RANGO", "moneda:MONEDA_NO_ADMITIDA", "referencia:REFERENCIA_NO_OFICIAL",
     ]);
   });

@@ -9,7 +9,7 @@
  * (las tres tareas con solo esos GRANT, iguales a las del dueño).
  */
 import type { PrismaClient } from "@prisma/client";
-import type { PaqueteHechos, TipoResumen } from "../../contrato";
+import type { PaqueteHechos, TipoCiego } from "../../contrato";
 import { armarDiario, armarEscenarios, armarReglas, ErrorArmado } from "../../hechos";
 import { ErrorPaquete } from "../../paquete";
 import { ultimaConciliacion } from "../../../conciliacion/leer";
@@ -20,12 +20,12 @@ import { enFotoDeSoloLectura } from "./foto";
 import { leerEntradaReglas, leerProyeccion, leerSeries } from "./lecturas";
 
 export interface Omitido {
-  readonly tipo: TipoResumen;
+  readonly tipo: TipoCiego;
   readonly codigo: string;
 }
 
 export interface ResultadoExportacion {
-  readonly paquetes: readonly PaqueteHechos[];
+  readonly paquetes: readonly PaqueteHechos<TipoCiego>[];
   readonly omitidos: readonly Omitido[];
   /** Lo que se dejó fuera de un paquete sin omitirlo (series ilegibles, fondos varios…), como códigos. */
   readonly avisos: readonly string[];
@@ -38,7 +38,7 @@ class Omision extends Error {
 }
 
 /** El paquete, o su omisión con el código del armador o del paquete; lo demás (la base) se propaga. */
-async function intentar(tipo: TipoResumen, armar: () => Promise<PaqueteHechos>): Promise<PaqueteHechos | Omitido> {
+async function intentar(tipo: TipoCiego, armar: () => Promise<PaqueteHechos<TipoCiego>>): Promise<PaqueteHechos<TipoCiego> | Omitido> {
   try {
     return await armar();
   } catch (error) {
@@ -47,7 +47,7 @@ async function intentar(tipo: TipoResumen, armar: () => Promise<PaqueteHechos>):
   }
 }
 
-const esOmitido = (x: PaqueteHechos | Omitido): x is Omitido => !("hash" in x);
+const esOmitido = (x: PaqueteHechos<TipoCiego> | Omitido): x is Omitido => !("hash" in x);
 
 /** `hoy`: la fecha de negocio en Colombia (medianoche UTC). */
 export function exportarHechos(db: PrismaClient, hoy: Date): Promise<ResultadoExportacion> {
@@ -73,7 +73,7 @@ export function exportarHechos(db: PrismaClient, hoy: Date): Promise<ResultadoEx
     ];
     const avisos = [...series.ilegibles.map((s) => `SERIE_ILEGIBLE_${s}`), ...(fondo.aviso === null ? [] : [fondo.aviso])];
     return Object.freeze({
-      paquetes: Object.freeze(resultados.filter((r): r is PaqueteHechos => !esOmitido(r))),
+      paquetes: Object.freeze(resultados.filter((r): r is PaqueteHechos<TipoCiego> => !esOmitido(r))),
       omitidos: Object.freeze(resultados.filter(esOmitido)),
       avisos: Object.freeze(avisos),
     });

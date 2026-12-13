@@ -3,21 +3,30 @@
 .operar .op-sim-form { display: grid; gap: 6px 14px; grid-template-columns: minmax(0, 1fr); max-width: 560px; margin: 14px 0; }
 .operar .op-sim-form label { font-weight: 700; font-size: 14px; margin-top: 6px; }
 .operar .op-sim-form input, .operar .op-sim-form select {
-  font: inherit; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); min-width: 0;
+  font: inherit; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--campo-borde); background: var(--panel); color: var(--fg); min-width: 0;
 }
+/* A11Y-3 (3.3.1): un campo rechazado se ve distinto SIN depender del color: el borde pasa a 3 px (el padding baja 2 px para que no se mueva nada) y además toma el color de aviso. */
+.operar .op-sim-form [aria-invalid="true"] { border-width: 3px; border-color: var(--loss); padding: 6px 10px; }
 .operar .op-sim-form input:focus-visible, .operar .op-sim-form select:focus-visible, .operar .op-sim-boton:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .operar .op-sim-ayuda { margin: 0; }
+/* S-PUNTA: «Más datos (opcional)» y el plegado de la punta en la decisión: cerrados, con el mismo summary de 44 px y el foco visible de los demás. */
+.operar .op-sim-mas-datos summary, .operar [data-decision] details > summary, .operar .op-sim-plegado > summary { display: list-item; padding: 8px 0; min-height: 44px; font-weight: 600; cursor: pointer; }
+.operar .op-sim-mas-datos summary:focus-visible, .operar [data-decision] details > summary:focus-visible, .operar .op-sim-plegado > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.operar .op-sim-mas-datos-cuerpo { display: grid; gap: 6px 14px; min-width: 0; padding-bottom: 8px; }
 .operar .op-sim-boton {
   justify-self: start; margin-top: 8px; font: inherit; font-weight: 800; min-height: 44px; padding: 10px 20px; border-radius: 999px;
   border: 2px solid var(--gold); background: var(--panel); color: var(--fg); cursor: pointer;
 }
 .operar .op-sim-boton[aria-busy="true"] { cursor: progress; opacity: 0.7; }
+.operar .op-sim-form .op-sim-boton[aria-disabled="true"]:not([aria-busy="true"]) { cursor: not-allowed; opacity: 0.7; }
 .operar .op-sim-errores:focus-visible, .operar .op-sim-resultado h3:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .operar .op-sim-salida { margin-top: 10px; }
 .operar .op-sim-errores { padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid var(--loss); background: var(--panel); }
 .operar .op-sim-errores p, .operar .op-sim-errores ul { margin: 0; }
 .operar .op-sim-resultado { display: grid; gap: 12px; }
 .operar .op-sim-resultado h3 { margin: 0; font-size: 20px; font-weight: 800; }
+.operar .op-sim-guardada { margin: 0; font-weight: 600; }
+.operar .op-sim-numero { user-select: all; }
 .operar .op-sim-resultado h4 { margin: 8px 0 0; font-size: 16px; }
 .operar .op-sim-cifras { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin: 0; }
 .operar .op-sim-par { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; min-width: 0; overflow-wrap: anywhere; }
@@ -26,3 +35,91 @@
 .operar .op-sim-operada th, .operar .op-sim-operada td { font-weight: 700; }
 .operar .op-sim-reglas, .operar .op-sim-avisos { margin: 0; padding-left: 18px; display: grid; gap: 8px; overflow-wrap: anywhere; }
 .operar .op-sim-reglas p { margin: 0; }
+.operar .op-sim-revisar, .operar .op-sim-revisar-todos { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.operar .op-sim-revisar li, .operar .op-sim-revisar-todos li { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 12px; padding: 10px 14px; min-width: 0; overflow-wrap: anywhere; }
+.operar .op-sim-revisar li[data-importancia="alta"], .operar .op-sim-revisar-todos li[data-importancia="alta"] { border-left-color: var(--loss); }
+.operar .op-sim-revisar li[data-importancia="media"], .operar .op-sim-revisar-todos li[data-importancia="media"] { border-left-color: var(--gold); }
+.operar .op-sim-revisar p, .operar .op-sim-revisar-todos p { margin: 2px 0 0; }
+.operar .op-sim-importancia { font-weight: 700; font-size: 14px; }
+/* «Explicar con IA» (BotonExplicar.tsx y ExplicacionIa.tsx): los mismos tokens, sin colores fijos; a 375 px todo en una columna. */
+.operar .op-explicar { display: grid; gap: 8px; justify-items: start; min-width: 0; max-width: 100%; }
+.operar .op-explicar-boton {
+  font: inherit; font-weight: 800; min-height: 44px; padding: 10px 20px; border-radius: 999px;
+  border: 2px solid var(--gold); background: var(--panel); color: var(--fg); cursor: pointer; max-width: 100%;
+}
+.operar .op-explicar-boton:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.operar .op-explicar-boton[aria-disabled="true"] { cursor: progress; opacity: 0.7; }
+.operar .op-explicar-estado { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
+.operar .op-explicacion { display: grid; gap: 8px; min-width: 0; max-width: 100%; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
+.operar .op-explicacion h4, .operar .op-explicacion p, .operar .op-explicacion ol { margin: 0; }
+.operar .op-explicacion-revisar { font-weight: 700; }
+.operar .op-explicacion-lista { padding-left: 22px; display: grid; gap: 4px; }
+/* El resultado práctico (ResultadoPractico.tsx) y el detalle (DetalleSimulacion.tsx): los mismos tokens, una columna, sin desborde a 375 px. */
+.operar .op-sim-resultado section { display: grid; gap: 6px; min-width: 0; }
+.operar .op-sim-datos-linea { margin: 0; overflow-wrap: anywhere; }
+.operar .op-sim-resultado section h4 { margin: 0; }
+.operar .op-sim-titular { margin: 0; font-size: 18px; font-weight: 800; overflow-wrap: anywhere; }
+.operar .op-sim-lineas { margin: 0; padding-left: 18px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.operar .op-sim-plan .op-sim-lineas, .operar .op-sim-avisos-practico { list-style: none; padding-left: 0; }
+/* Tabla de otros precios: columnas angostas para que quepa a 375 px; si aun así no cabe, la sombra de los bordes avisa que se desliza. */
+.operar .op-sim-sensibilidad th, .operar .op-sim-sensibilidad td { text-align: left; padding: 6px 5px; font-size: 14px; white-space: nowrap; }
+.operar .op-sim-sensibilidad caption { white-space: normal; text-align: left; }
+.operar .tabla:has(.op-sim-sensibilidad) {
+  background:
+    linear-gradient(to right, var(--panel) 30%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 30%, transparent) right center / 24px 100% no-repeat local,
+    linear-gradient(to right, var(--line), transparent) left center / 10px 100% no-repeat scroll,
+    linear-gradient(to left, var(--line), transparent) right center / 10px 100% no-repeat scroll;
+}
+.operar .op-sim-detalle { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; min-width: 0; }
+/* `display: list-item` (no flex): conserva el triángulo nativo que dice que el resumen se abre. */
+.operar .op-sim-detalle summary, .operar .op-sim-fuentes summary { display: list-item; padding: 12px 0; font-weight: 700; cursor: pointer; }
+.operar .op-sim-fuentes { font-size: 14px; }
+.operar .op-sim-fuentes summary { font-weight: 600; padding: 8px 0; min-height: 24px; }
+.operar .op-sim-detalle summary:focus-visible, .operar .op-sim-fuentes summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.operar .op-sim-detalle-cuerpo { display: grid; gap: 12px; padding: 4px 0 14px; min-width: 0; }
+/* El selector «Qué quiere ver»: botones de 44 px como mínimo que envuelven a 375 px; el activo se distingue por la marca ✓, la negrita y el borde grueso, no solo por el color. */
+.operar .op-sim-modo { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.operar .op-sim-modo button {
+  font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 2px solid var(--fg); background: var(--panel); color: var(--fg); cursor: pointer; max-width: 100%;
+}
+.operar .op-sim-modo button[aria-pressed="true"] { border: 4px solid var(--gold); font-weight: 800; padding: 6px 14px; }
+/* La marca no entra al nombre accesible (el lector ya oye «pulsado»): el texto alterno vacío, tras el de respaldo para los navegadores que no lo entienden. */
+.operar .op-sim-modo button[aria-pressed="true"]::before { content: "✓ "; content: "✓ " / ""; }
+/* `hidden` manda sobre los `display` de las secciones del resultado. */
+.operar .op-sim-resultado [hidden] { display: none; }
+.operar .op-sim-modo button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* La zona de decisión (D-039 fase 1, boceto v2): sin tarjeta ni borde decorativo. A la vista, el dinero que paga o recibe en cifra grande y debajo, en pequeño, sus líneas
+   (desglose, para no perder, ganancia real, escenario a 3 meses); lo demás en plegados. Solo tokens (claro y oscuro), una columna a 375 px, sin color que no signifique. */
+.operar [data-decision] { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.operar [data-decision] h4, .operar [data-decision] h5, .operar [data-decision] p { margin: 0; }
+.operar [data-decision] h5 { font-size: 15px; }
+.operar [data-decision] .op-decision-seccion { display: grid; gap: 4px; min-width: 0; margin: 8px 0; }
+.operar [data-decision] .op-decision-filas { list-style: none; padding-left: 0; }
+.operar [data-decision] .op-decision-cifras { display: grid; gap: 6px; min-width: 0; }
+.operar [data-decision] .op-decision-cifra { min-width: 0; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+/* «Paga» y «Recibe»: la cifra grande, el dinero. El monto no se parte (solo puede cortarse entre el rótulo y el monto) y el tamaño baja con el ancho (28 px a 375). */
+.operar [data-decision] .op-decision-grande { font-size: clamp(24px, 7.5vw, 34px); font-weight: 800; line-height: 1.1; }
+.operar [data-decision] .op-monto { white-space: nowrap; }
+.operar [data-decision] .op-decision-cifra[data-cifra="desglose"] { font-size: 13px; color: var(--muted); }
+/* El hueco de la IA es un plegado cerrado como los demás de la zona (mismo summary de 44 px); abierto, su texto vacío va sin borde ni adorno. */
+.operar [data-decision] .op-decision-ia p { margin: 0; padding-bottom: 8px; }
+.operar [data-decision] .op-tick, .operar .op-sim-plegado .op-tick { display: grid; gap: 4px; margin-top: 8px; }
+.operar [data-decision] .op-tick p, .operar .op-sim-plegado .op-tick p { margin: 0; }
+.operar .op-sim-plegado { min-width: 0; }
+/* El aviso del precio por acción (antes de simular): el mismo recuadro que los errores, con dos botones de 44 px que envuelven a 375 px. */
+.operar .op-sim-aviso-precio { display: grid; gap: 10px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); border-left: 3px solid var(--gold); background: var(--panel); }
+.operar .op-sim-aviso-precio p { margin: 0; }
+.operar .op-sim-aviso-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.operar .op-sim-aviso-botones .op-sim-boton { margin-top: 0; }
+/* Formulario mínimo: la etiqueta y su «?» en una fila; el «?» es un botón de 44 px con el foco visible; su texto plegado se oculta con `hidden`. */
+.operar .op-sim-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.operar .op-sim-cab label { margin-top: 0; }
+.operar .op-sim-mas-boton { font: inherit; font-weight: 800; min-width: 44px; min-height: 44px; border-radius: 999px; border: 2px solid var(--fg); background: var(--panel); color: var(--fg); cursor: pointer; }
+.operar .op-sim-mas-boton[aria-expanded="true"] { border: 4px solid var(--gold); padding: 0; }
+.operar .op-sim-mas-boton:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.operar .op-sim-mas-texto[hidden] { display: none; }
+/* E3' · T6: el aviso de una señal en «Ver detalle» va en rojo, con el mismo token que `.nota.aviso` de tablero.css (las líneas de la vista principal usan esa clase). */
+.operar [data-decision] li.aviso { color: var(--loss); }
+/* E3' · T6: el contenedor de los avisos no suma un espacio propio: sus líneas son hijas directas del contenedor de las cifras (la misma separación en las dos ramas). */
+.operar [data-decision] [data-avisos] { display: contents; }

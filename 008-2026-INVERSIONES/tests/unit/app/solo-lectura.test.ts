@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // «Solo lectura» en la pantalla (frente familia-lectura): el familiar ve la marca en el encabezado de las cinco pantallas
-// (Portafolio, Plan, Decisiones y su detalle, Conciliación y Proyecciones); el dueño no la ve. Cada página la deriva de la
+// (Portafolio, Plan, Decisiones y su detalle, Datos oficiales y Proyecciones); el dueño no la ve. Cada página la deriva de la
 // sesión revalidada (esSoloLectura), nunca de algo del navegador. Ningún texto nuevo recomienda comprar ni vender, y el
 // pie del plan no le dice al familiar que él aprobó el plan. Datos inventados.
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { Encabezado } from "@/app/_plan/Encabezado";
 import { PIE_PLAN } from "@/app/_plan/textos";
 import type { ConteoVista } from "@/app/_plan/tipos";
-import { Conciliacion } from "@/app/conciliacion/Conciliacion";
+import { DatosOficiales } from "@/app/datos-oficiales/DatosOficiales";
 import { Cadena } from "@/app/decisiones/[id]/Cadena";
 import { Diario } from "@/app/decisiones/Diario";
 import { Plan } from "@/app/plan/Plan";
@@ -20,6 +20,7 @@ import { aVista } from "@/app/tablero/serializar";
 import { MarcaSoloLectura, TEXTO_SOLO_LECTURA } from "@/app/tablero/SoloLectura";
 import { Tablero } from "@/app/tablero/Tablero";
 import { MENSAJE_FUERA_DE_PLAZO, MENSAJE_SOLO_LECTURA } from "@/auth/respuestas";
+import { datos as datosOficiales } from "../pantalla-datos-oficiales/ficticio";
 import { D, especie, resumenDe } from "../tablero/ficticio";
 
 // En jsdom, `URL` es el del navegador: la ruta sale del texto de import.meta.url.
@@ -36,7 +37,7 @@ const PANTALLAS: readonly (readonly [string, (soloLectura: boolean | undefined) 
   ["Plan", (s) => createElement(Plan, { datos: { estado: "SIN_PLAN" }, soloLectura: s })],
   ["Decisiones", (s) => createElement(Diario, { vista: DIARIO_VACIO, soloLectura: s })],
   ["Detalle de una decisión", (s) => createElement(Cadena, { datos: { estado: "NO_EXISTE" }, soloLectura: s })],
-  ["Conciliación", (s) => createElement(Conciliacion, { datos: { estado: "SIN_CERTIFICACION" }, soloLectura: s })],
+  ["Datos oficiales (con el detalle de la conciliación)", (s) => createElement(DatosOficiales, { datos: datosOficiales(), conciliacion: { estado: "SIN_CERTIFICACION" }, soloLectura: s })],
   ["Proyecciones (encabezado común)", (s) => createElement(Encabezado, { actual: "proyecciones", soloLectura: s })],
 ];
 
@@ -83,7 +84,7 @@ describe("cada página deriva la marca de la sesión revalidada", () => {
     "src/app/plan/page.tsx",
     "src/app/decisiones/page.tsx",
     "src/app/decisiones/[id]/page.tsx",
-    "src/app/conciliacion/page.tsx",
+    "src/app/datos-oficiales/page.tsx",
     "src/app/proyecciones/page.tsx",
   ])("%s pasa soloLectura={…} calculado con esSoloLectura(usuario de exigirSesion)", (pagina) => {
     const fuente = leer(pagina);

@@ -4,14 +4,14 @@
 import { Prisma } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "@/ia/hash";
-import { construirPaquete, leerPaquete } from "@/ia/paquete";
+import { construirPaquete, leerPaqueteCiego } from "@/ia/paquete";
 import type { EntradaResumen } from "@/ia/registro/fila";
 import { registrarResumen, ultimoPublicado, type BaseRegistro } from "@/ia/registro/registro";
 import { ENTRADAS_FICTICIAS } from "../apoyo/hechos.ficticio";
 
 vi.mock("@/ia/paquete", async (original) => {
   const real = await original<typeof import("@/ia/paquete")>();
-  return { ...real, leerPaquete: vi.fn(real.leerPaquete) };
+  return { ...real, leerPaqueteCiego: vi.fn(real.leerPaqueteCiego) };
 });
 
 const paquete = construirPaquete({ ...ENTRADAS_FICTICIAS.DIARIO(), avisos: ["REGISTRO_SIN_BASE"] });
@@ -71,9 +71,9 @@ describe("ultimoPublicado: lo guardado que no cuadra", () => {
     await expect(ultimoPublicado(conFila(cambio), "DIARIO", paquete.hoy)).rejects.toThrow(expect.objectContaining({ codigo: "GUARDADO_INVALIDO" }));
   });
 
-  it("un error de leerPaquete que no es ErrorPaquete (un defecto) sube tal cual", async () => {
+  it("un error de leerPaqueteCiego que no es ErrorPaquete (un defecto) sube tal cual", async () => {
     const defecto = new RangeError("defecto ficticio");
-    vi.mocked(leerPaquete).mockImplementationOnce(() => {
+    vi.mocked(leerPaqueteCiego).mockImplementationOnce(() => {
       throw defecto;
     });
     await expect(ultimoPublicado(conFila({}), "DIARIO", paquete.hoy)).rejects.toBe(defecto);

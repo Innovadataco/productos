@@ -9,7 +9,7 @@ import "server-only";
  * Sin configuración, con el modo apagado o con la tarea inactiva, no se llama a nadie (APAGADO). La guarda de la vista
  * ciega y el orden de las puertas son los de `generarConPuertas`, sin cambios.
  */
-import type { PaqueteHechos } from "../contrato";
+import type { PaqueteHechos, TipoCiego } from "../contrato";
 import { armarPedido, type EsquemaSalida, type Generador, type PromptVersionado } from "../generador";
 import { crearGeneradorLocal, type ConfigLocal } from "../local/generador";
 import type { BuscarLocal } from "../local/http";
@@ -18,7 +18,8 @@ import { configNubeDesde, type ConfigNube } from "../nube/config";
 import { crearGeneradorNube, type DependenciasNube } from "../nube/generador-nube";
 import { generarConPuertas, type ModoPuertas, type ResultadoPuertas } from "../puertas";
 import { destinoDe, type ConfigIaVigente } from "./leer";
-import type { TareaIa } from "./parametros";
+import { esDe } from "../formas";
+import { TAREAS_OBLIGATORIAS, usaLocal, type TareaIa } from "./parametros";
 
 const MS_POR_S = 1000;
 
@@ -30,8 +31,16 @@ export type Corrida =
 export function corridaDe(config: ConfigIaVigente | null, tarea: TareaIa): Corrida {
   if (config === null) return Object.freeze({ estado: "APAGADO", motivo: "SIN_CONFIGURACION" });
   if (config.modo === "apagado") return Object.freeze({ estado: "APAGADO", motivo: "MODO_APAGADO" });
-  const t = config.tareas[tarea];
-  if (!t.activo) return Object.freeze({ estado: "APAGADO", motivo: "TAREA_INACTIVA" });
+  // La tarea que falta en config_ia (una versión anterior a SIMULACION) está apagada.
+  const t = config.tareas[tarea] as ConfigIaVigente["tareas"][TareaIa] | undefined;
+  if (t === undefined || !t.activo) return Object.freeze({ estado: "APAGADO", motivo: "TAREA_INACTIVA" });
+  // SIMULACION va solo por la puerta local (decisión 7 del plan): con solo la nube no corre.
+  if (tarea === "SIMULACION" && !usaLocal(config.modo)) return Object.freeze({ estado: "APAGADO", motivo: "TAREA_INACTIVA" });
+  // RECOMENDACION también (D-033, «no nube por ahora»): con solo la nube no corre y, con la local y luego la nube, corre SOLO con la local.
+  if (tarea === "RECOMENDACION") {
+    if (!usaLocal(config.modo)) return Object.freeze({ estado: "APAGADO", motivo: "TAREA_INACTIVA" });
+    return Object.freeze({ estado: "LISTA", tarea, modo: "local", limiteMs: config.limiteSegundos * MS_POR_S, modeloLocal: t.modeloLocal });
+  }
   return Object.freeze({ estado: "LISTA", tarea, modo: config.modo, limiteMs: config.limiteSegundos * MS_POR_S, modeloLocal: t.modeloLocal });
 }
 
@@ -43,16 +52,15 @@ export function configLocalDe(config: ConfigIaVigente | null, tarea: TareaIa): C
   return Object.freeze({ destino, modelo, temperaturaCentesimas: config.temperaturaCentesimas });
 }
 
-/** La configuración de la nube: la llave del entorno; el tope, el modelo y el esfuerzo de la configuración. */
+/** La configuración de la nube: la llave del entorno; el modelo y el esfuerzo de la configuración. */
 export function configNubeDe(config: ConfigIaVigente | null, entorno: Readonly<Record<string, string | undefined>>): ConfigNube {
-  if (config === null) return Object.freeze({ lista: false, detalle: "SIN_TOPE" });
-  return configNubeDesde(entorno, { topeMicroUsd: config.topeMicroUsd, modelo: config.modeloNube, esfuerzo: config.esfuerzoNube });
+  if (config === null) return Object.freeze({ lista: false, detalle: "SIN_LLAVE" });
+  return configNubeDesde(entorno, { modelo: config.modeloNube, esfuerzo: config.esfuerzoNube });
 }
 
 export interface DependenciasCableado {
   /** El `fetch` de la puerta local (en el servicio, el que llega al Mac por la tailnet). */
   readonly fetchLocal: BuscarLocal;
-  readonly gastoDelMes: DependenciasNube["gastoDelMes"];
   readonly fetchNube?: typeof fetch;
   readonly crearCliente?: DependenciasNube["crearCliente"];
   /** Un turno compartido para la local: un pedido a la vez al Mac aunque cada tarea tenga su modelo. */
@@ -74,8 +82,9 @@ function generadorLocal(config: ConfigIaVigente | null, tarea: TareaIa, dependen
 /** Los generadores de las dos puertas para una tarea, con la configuración vigente (la nube, apagada si le falta algo). */
 export function generadoresDeConfig(config: ConfigIaVigente | null, tarea: TareaIa, entorno: Readonly<Record<string, string | undefined>>, dependencias: DependenciasCableado): readonly Generador[] {
   const local = generadorLocal(config, tarea, dependencias);
+  // RECOMENDACION: SOLO la local (D-033). La nube ni se arma: ni cliente, ni `fetch`, ni se mira la llave.
+  if (tarea === "RECOMENDACION") return Object.freeze(local === null ? [] : [local]);
   const nube = crearGeneradorNube(configNubeDe(config, entorno), {
-    gastoDelMes: dependencias.gastoDelMes,
     ...(dependencias.fetchNube === undefined ? {} : { fetch: dependencias.fetchNube }),
     ...(dependencias.crearCliente === undefined ? {} : { crearCliente: dependencias.crearCliente }),
   });
@@ -83,7 +92,7 @@ export function generadoresDeConfig(config: ConfigIaVigente | null, tarea: Tarea
 }
 
 export interface EntradaCorrida {
-  readonly paquete: PaqueteHechos;
+  readonly paquete: PaqueteHechos<TipoCiego>;
   readonly prompt: PromptVersionado;
   readonly esquemaSalida: EsquemaSalida;
 }
@@ -92,6 +101,8 @@ const APAGADO: ResultadoPuertas = Object.freeze({ estado: "APAGADO", ok: false }
 
 /** Una corrida de la tarea del paquete con la configuración vigente: el pedido con su límite y las puertas de su modo. */
 export async function generarSegunConfig(config: ConfigIaVigente | null, generadores: readonly Generador[], entrada: EntradaCorrida): Promise<ResultadoPuertas> {
+  // SIMULACION no corre por aquí (es a demanda, solo local, con su propio camino `correrConPaquete`): fuera de las tareas diarias, nada.
+  if (!esDe(TAREAS_OBLIGATORIAS, entrada.paquete.tipo)) return APAGADO;
   const corrida = corridaDe(config, entrada.paquete.tipo);
   if (corrida.estado === "APAGADO") return APAGADO;
   const pedido = armarPedido({ paquete: entrada.paquete, prompt: entrada.prompt, esquemaSalida: entrada.esquemaSalida, limiteMs: corrida.limiteMs });

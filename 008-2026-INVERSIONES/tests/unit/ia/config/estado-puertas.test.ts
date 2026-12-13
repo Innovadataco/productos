@@ -1,6 +1,6 @@
 /**
  * `estadoPuertas(config, entorno)`, pura: por puerta, si está lista o qué le falta. Lo que la app no puede saber (la
- * sonda, que hace el servicio de IA; los candados de red de PI; el proxy de salida; los precios de la nube) sale «por
+ * sonda, que hace el servicio de IA; los candados de red de PI; el proxy de salida; ) sale «por
  * verificar», NUNCA «listo»: por eso ninguna puerta queda «lista» desde la pantalla. Datos inventados.
  */
 import { describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ describe("estadoPuertas · lo que se sabe desde la app", () => {
     ]);
     const nube = de(estados, "nube");
     expect(nube.requisitos.map((r) => [r.clave, r.estado])).toEqual([
-      ["LLAVE", "LISTO"], ["TOPE", "LISTO"], ["PROXY_SALIDA", "POR_VERIFICAR"], ["PRECIOS", "POR_VERIFICAR"], ["SERVICIO_IA", "POR_VERIFICAR"],
+      ["LLAVE", "LISTO"], ["PROXY_SALIDA", "POR_VERIFICAR"], ["SERVICIO_IA", "POR_VERIFICAR"],
     ]);
   });
 
@@ -49,7 +49,6 @@ describe("estadoPuertas · lo que falta", () => {
     expect(requisito(de(estados, "local"), "LISTA_PI")).toEqual({ clave: "LISTA_PI", estado: "FALTA", detalle: "SIN_VARIABLE" });
     expect(requisito(de(estados, "local"), "DESTINO")?.estado).toBe("FALTA");
     expect(requisito(de(estados, "nube"), "LLAVE")).toEqual({ clave: "LLAVE", estado: "FALTA", detalle: "SIN_LLAVE" });
-    expect(requisito(de(estados, "nube"), "TOPE")).toEqual({ clave: "TOPE", estado: "FALTA", detalle: "SIN_TOPE" });
   });
 
   it("la lista de PI vacía: FALTA · LISTA_VACIA", () => {
@@ -66,7 +65,7 @@ describe("estadoPuertas · lo que falta", () => {
   });
 
   it("sin tareas activas: FALTA · SIN_TAREAS_ACTIVAS", () => {
-    const tareas = { DIARIO: { activo: false, modeloLocal: null }, REGLAS: { activo: false, modeloLocal: null }, ESCENARIOS: { activo: false, modeloLocal: null } };
+    const tareas = { DIARIO: { activo: false, modeloLocal: null }, REGLAS: { activo: false, modeloLocal: null }, ESCENARIOS: { activo: false, modeloLocal: null }, SIMULACION: { activo: false, modeloLocal: null }, RECOMENDACION: { activo: false, modeloLocal: null } };
     expect(requisito(de(estadoPuertas(con({ tareas }), { llaveNube: true, listaPi: LISTA_FICTICIA }), "local"), "MODELOS")?.detalle).toBe("SIN_TAREAS_ACTIVAS");
   });
 
@@ -82,10 +81,18 @@ describe("estadoPuertas · lo que falta", () => {
     expect(apagada.map((e) => e.enUso)).toEqual([false, false]);
   });
 
-  it("sin destino guardado: FALTA · SIN_DESTINO; sin llave: FALTA · SIN_LLAVE; sin tope: FALTA · SIN_TOPE", () => {
-    const estados = estadoPuertas(con({ ollamaHost: null, ollamaPuerto: null, topeMicroUsd: null }), { llaveNube: false, listaPi: LISTA_FICTICIA });
+  it("sin destino guardado: FALTA · SIN_DESTINO; sin llave: FALTA · SIN_LLAVE", () => {
+    const estados = estadoPuertas(con({ ollamaHost: null, ollamaPuerto: null }), { llaveNube: false, listaPi: LISTA_FICTICIA });
     expect(requisito(de(estados, "local"), "DESTINO")).toEqual({ clave: "DESTINO", estado: "FALTA", detalle: "SIN_DESTINO" });
     expect(requisito(de(estados, "nube"), "LLAVE")?.detalle).toBe("SIN_LLAVE");
-    expect(requisito(de(estados, "nube"), "TOPE")?.detalle).toBe("SIN_TOPE");
+  });
+});
+
+describe("estadoPuertas · sin tope ni precios (R2, D-032)", () => {
+  it("la nube pide la llave y lo que la app no puede saber; no hay requisito de tope ni de precios", () => {
+    const nube = de(estadoPuertas(VIGENTE_FICTICIA, { llaveNube: true, listaPi: LISTA_FICTICIA }), "nube");
+    expect(nube.requisitos.map((r) => r.clave)).toEqual(["LLAVE", "PROXY_SALIDA", "SERVICIO_IA"]);
+    const sinConfig = de(estadoPuertas(null, { llaveNube: true, listaPi: LISTA_FICTICIA }), "nube");
+    expect(sinConfig.requisitos.map((r) => r.clave)).toEqual(["LLAVE", "PROXY_SALIDA", "SERVICIO_IA"]);
   });
 });

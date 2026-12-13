@@ -8,6 +8,7 @@ import { expect, test as base, type Locator, type Page, type TestInfo } from "@p
 import { decodificarBase32, hotp, pasoDe } from "../../src/auth/totp";
 import type { CuentaE2E } from "./base";
 import { baseE2E, crearCuenta } from "./cuentas";
+import { esErrorDeTrazaDeReact } from "./apoyo/consola-react";
 
 export class PaginaIngreso {
   readonly correo: Locator;
@@ -134,7 +135,9 @@ export const ipDePrueba = (info: TestInfo): string => `2001:db8:${hash16(info.te
 /**
  * Además, falla la prueba si el navegador registró errores. Se admiten solo los «Failed to load resource»
  * de las respuestas 4xx esperadas de /api/sesion/* (credenciales malas, código errado, enlace inválido,
- * sin sesión).
+ * sin sesión), el 401 del contador de alertas del menú cuando la sesión termina con la pantalla aún abierta, y lo que cada prueba declare en `erroresEsperados` (una expresión que cuadre con la URL del recurso o con el
+ * texto del mensaje: el servidor de desarrollo reenvía sus `console.error` al navegador).
+ * También se ignora, y solo ese texto exacto, el TypeError de las Performance Tracks de React en desarrollo («negative time stamp»; ver tests/e2e/apoyo/consola-react.ts).
  */
 export const test = base.extend<{ consolaLimpia: void; erroresEsperados: RegExp[] }>({
   extraHTTPHeaders: async ({ extraHTTPHeaders }, usar, info) => {
@@ -144,12 +147,16 @@ export const test = base.extend<{ consolaLimpia: void; erroresEsperados: RegExp[
   consolaLimpia: [
     async ({ page, erroresEsperados }, usar) => {
       const errores: string[] = [];
-      page.on("pageerror", (e) => errores.push(e.message));
+      page.on("pageerror", (e) => {
+        if (esErrorDeTrazaDeReact(e.message)) return;
+        errores.push(e.message);
+      });
       page.on("console", (m) => {
-        if (m.type() !== "error") return;
+        if (m.type() !== "error" || esErrorDeTrazaDeReact(m.text())) return;
         const url = m.location().url;
         const deSesion = /\/api\/sesion\/[a-z-]+(\/[a-z-]+)?$/.test(url) && /status of 4\d\d/.test(m.text());
-        if (!deSesion && !erroresEsperados.some((r) => r.test(url))) errores.push(`${m.text()} @ ${url}`);
+        const contadorSinSesion = /\/api\/alertas\/pendientes$/.test(url) && /status of 401/.test(m.text());
+        if (!deSesion && !contadorSinSesion && !erroresEsperados.some((r) => r.test(url) || r.test(m.text()))) errores.push(`${m.text()} @ ${url}`);
       });
       await usar();
       expect(errores, "errores en la consola del navegador").toEqual([]);

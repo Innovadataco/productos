@@ -7,6 +7,8 @@
 // reenvían a vitest (nunca a prisma). Cualquier otro (--config, --root, un filtro, sub-opciones de coverage…)
 // cambiaría qué se corre o cómo se mide: se rechaza ANTES de tocar la base.
 import { spawnSync } from "node:child_process";
+import { engancharCandado } from "./candado/candado.mjs";
+import { exigirCompuerta } from "./compuerta/compuerta.mjs";
 
 // El blob solo puede ir al directorio de blobs (así nunca pisa un archivo del proyecto, p. ej. package.json).
 const DIR_BLOBS = "node_modules/.cache/cobertura-blobs/";
@@ -52,6 +54,14 @@ if (!nombreBase.endsWith("_test")) {
   console.error(`❌ La base de pruebas debe terminar en «_test» (llegó «${nombreBase}»). No se toca.`);
   process.exit(1);
 }
+
+// Compuerta de carga del Mac: ANTES del migrate reset (que borra la base). Si no pasa, sale sin tocar nada.
+await exigirCompuerta();
+
+// Candado de integración: una sola suite a la vez en el Mac (la base inversiones_test es compartida y el reset la borra). DESPUÉS de la
+// compuerta y ANTES del migrate reset; espera si otro lo tiene y se suelta al salir (process.exit incluido, así también si falla un paso).
+// En CI y fuera de macOS no se toma. Misma ruta que ~/INV-008-FABRICA/integracion-candado.sh (INV_INTEGRACION_CANDADO_PID).
+engancharCandado({ nombre: "integracion" });
 
 const env = { ...process.env, DATABASE_URL: url };
 const pasos = [

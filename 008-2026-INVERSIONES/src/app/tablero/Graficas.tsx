@@ -13,7 +13,7 @@ export function Linea({ serie, costoUnitario, alto = 28, ancho = 96, grosor = 1.
   const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * ancho},${y(v)}`).join(" ");
   return (
     <svg width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} className="linea" role="img"
-      aria-label={`Precio de los últimos ${vals.length} cierres${ref ? " frente al costo promedio" : ""}`}>
+      aria-label={`Precio de los últimos ${vals.length} cierres${ref ? " frente al costo promedio (sin comisiones)" : ""}`}>
       {ref ? <line x1={0} x2={ancho} y1={y(ref)} y2={y(ref)} className="costo" /> : null}
       <polyline points={pts} fill="none" className={sube ? "trazo gain" : "trazo loss"} strokeWidth={grosor} />
       <circle cx={ancho} cy={y(vals[vals.length - 1]!)} r={2.6} className={sube ? "punto gain" : "punto loss"} />

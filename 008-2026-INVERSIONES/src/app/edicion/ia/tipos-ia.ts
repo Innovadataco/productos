@@ -7,10 +7,7 @@ export interface Opcion {
   readonly texto: string;
 }
 
-export interface OpcionModeloNube extends Opcion {
-  /** «USD 4 y USD 20 por millón de tokens» (de la skill: por verificar antes de encender). */
-  readonly precio: string;
-}
+export type OpcionModeloNube = Opcion;
 
 /** Un modelo de la lista que publica PI. */
 export interface OpcionModeloLocal {
@@ -38,9 +35,10 @@ export interface ConfigEditable {
   readonly modeloNube: string;
   readonly esfuerzoNube: string;
   /** «4,61» o vacío. */
-  readonly topeMensualUsd: string;
   readonly horaResumen: string;
   readonly limiteSegundos: string;
+  /** El interruptor del botón «Analizar con IA». */
+  readonly analisisDemanda: boolean;
 }
 
 export interface RequisitoVista {
@@ -55,10 +53,6 @@ export interface EstadoPuertaVista {
   readonly estado: "LISTO" | "FALTA" | "POR_VERIFICAR";
   readonly requisitos: readonly RequisitoVista[];
 }
-
-export type GastoVista =
-  | { readonly estado: "LEIDO"; readonly mes: string; readonly usado: string; readonly tope: string | null; readonly corridas: number }
-  | { readonly estado: "NO_VERIFICABLE" };
 
 export interface VersionVista {
   readonly version: number;
@@ -82,11 +76,10 @@ export interface DatosEdicionIa {
     readonly horas: readonly string[];
     readonly tareas: readonly Opcion[];
     readonly modelosLocales: readonly OpcionModeloLocal[];
-    readonly limites: { readonly limiteMin: number; readonly limiteMax: number; readonly topeMin: string; readonly topeMax: string };
+    readonly limites: { readonly limiteMin: number; readonly limiteMax: number };
   };
   readonly listaPi: { readonly estado: "LISTA" | "SIN_LISTA"; readonly detalle: string; readonly publicadoPor: string | null; readonly fecha: string | null };
   readonly puertas: readonly EstadoPuertaVista[];
-  readonly gasto: GastoVista;
   /** Solo sí o no: la llave nunca se lee más allá de saber que no está vacía. */
   readonly llaveCargada: boolean;
   readonly sonda: "PENDIENTE" | "DIRECTA" | "SERVICIO";

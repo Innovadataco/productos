@@ -114,9 +114,9 @@ describe("bundle construido", () => {
       expect(construccion.stderr).toBe("");
     });
 
-    it("trae la entrada y los dos CLI, y nada de node_modules (ni tsx ni esbuild)", () => {
+    it("trae la entrada y los CLI (precios, fondo, dividendos), y nada de node_modules (ni tsx ni esbuild)", () => {
       const entradas = Object.keys(meta.inputs);
-      expect(entradas).toEqual(expect.arrayContaining([ENTRADA, "scripts/actualizar-precios.ts", "scripts/actualizar-fondo.ts"]));
+      expect(entradas).toEqual(expect.arrayContaining([ENTRADA, "scripts/actualizar-precios.ts", "scripts/actualizar-fondo.ts", "scripts/actualizar-dividendos.ts"]));
       expect(entradas.filter((e) => e.includes("node_modules"))).toEqual([]);
     });
 
@@ -144,6 +144,7 @@ describe("bundle construido", () => {
       expect(s.stdout).toContain("Uso: node servicio-precios.mjs <tarea>");
       expect(s.stdout).toMatch(/^ {2}precios\b/m);
       expect(s.stdout).toMatch(/^ {2}fondo\b/m);
+      expect(s.stdout).toMatch(/^ {2}dividendos\b/m);
       expect(s.stderr).toBe("");
     });
 
@@ -174,6 +175,18 @@ describe("bundle construido", () => {
       const s = await servicio(["fondo", "--opcion-mala"], { DATABASE_URL: INALCANZABLE });
       comprobar(s, 2, "argumentos · ARGUMENTOS_INVALIDOS", NUNCA);
       expect(s.texto).not.toContain("PrismaClient");
+    });
+
+    it("dividendos: el CLI no lleva opciones: una opción mala sale con 2 y su mensaje, sin tocar la base", async () => {
+      const s = await servicio(["dividendos", "--opcion-mala"], { DATABASE_URL: INALCANZABLE });
+      comprobar(s, 2, "Argumentos inválidos: este CLI no lleva opciones", NUNCA);
+      expect(s.texto).not.toContain("PrismaClient");
+      expect(s.texto).not.toContain("opcion-mala");
+    });
+
+    it("dividendos con la base inalcanzable: el CLI llega a Prisma y sale con SU 1, sin imprimir la URL", async () => {
+      const s = await servicio(["dividendos"], { DATABASE_URL: INALCANZABLE });
+      comprobar(s, 1, "No se trajeron los dividendos: PrismaClientInitializationError", NUNCA);
     });
 
     it("--ayuda después de la tarea es una opción de la tarea: la rechaza con 2 (está dicho en el uso)", async () => {

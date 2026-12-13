@@ -4,7 +4,7 @@
  * fuente, fecha y calidad. Un rechazo lleva solo códigos y, para calibrar, el id del control o del patrón y el número de
  * la frase: nunca texto del modelo ni datos del paquete.
  */
-import type { Calidad, DiaIso, IdHecho, TipoResumen } from "../contrato";
+import type { Calidad, DiaIso, IdHecho, TipoCiego } from "../contrato";
 import type { CodigoValidador, VersionValidador } from "./codigos";
 
 export interface FraseResumen {
@@ -28,9 +28,11 @@ export interface CifraUsada {
   readonly fuenteFecha: string;
 }
 
-export interface ResumenValidado<T extends TipoResumen = TipoResumen> {
+export interface ResumenValidado<T extends TipoCiego = TipoCiego> {
   readonly tipo: T;
   readonly frases: readonly FraseResumen[];
+  /** Los ítems de «Para revisar» (solo SIMULACION; vacío en los tres de hoy). El encabezado y la numeración los pone el código. */
+  readonly revisar: readonly FraseResumen[];
   /** Las frases unidas por un espacio. */
   readonly texto: string;
   /** Todos los hechos citados, sin repetir, en orden de aparición. */
@@ -52,6 +54,6 @@ export interface Hallazgo {
   readonly patron: string;
 }
 
-export type ResultadoValidacion<T extends TipoResumen = TipoResumen> =
+export type ResultadoValidacion<T extends TipoCiego = TipoCiego> =
   | { readonly ok: true; readonly resumen: ResumenValidado<T> }
   | { readonly ok: false; readonly motivos: readonly [CodigoValidador, ...CodigoValidador[]]; readonly hallazgos: readonly Hallazgo[] };

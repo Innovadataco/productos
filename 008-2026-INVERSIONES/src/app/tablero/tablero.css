@@ -1,6 +1,8 @@
 /* 008 · tablero. Oscuro por defecto (diseño Órbita sin la órbita); claro con el sistema o el botón. */
 :root {
   --bg: #0a0e16; --bg-2: #0f1522; --panel: #131a2a; --line: #222c42;
+  /* Borde de los CAMPOS (input, select): 1.4.11 pide 3 : 1 contra el fondo; --line (separadores) no llega, por eso este token aparte. */
+  --campo-borde: #66738f;
   --fg: #eaf0fa; --muted: #93a0b8; --gold: #e7c27a; --gain: #6fb2ff; --loss: #ff9b57; --glow: rgba(111, 178, 255, 0.16);
   --display: var(--fuente-display, "Instrument Serif"), "Iowan Old Style", Georgia, serif;
   --body: var(--fuente-cuerpo, "Manrope"), system-ui, -apple-system, sans-serif;
@@ -9,12 +11,12 @@
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg: #f3f1ec; --bg-2: #ece9e2; --panel: #ffffff; --line: #ddd8cd;
+    --bg: #f3f1ec; --bg-2: #ece9e2; --panel: #ffffff; --line: #ddd8cd; --campo-borde: #7d776c;
     --fg: #141821; --muted: #5b6273; --gold: #8a5f0e; --gain: #1e5fc4; --loss: #a54a14; --glow: rgba(30, 95, 196, 0.1); color-scheme: light;
   }
 }
 :root[data-theme="light"] {
-  --bg: #f3f1ec; --bg-2: #ece9e2; --panel: #ffffff; --line: #ddd8cd;
+  --bg: #f3f1ec; --bg-2: #ece9e2; --panel: #ffffff; --line: #ddd8cd; --campo-borde: #7d776c;
   --fg: #141821; --muted: #5b6273; --gold: #8a5f0e; --gain: #1e5fc4; --loss: #a54a14; --glow: rgba(30, 95, 196, 0.1); color-scheme: light;
 }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -44,7 +46,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 @keyframes revela { to { visibility: visible; } }
 
-header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+header.top { position: sticky; top: var(--alto-reloj, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+/* K (decisión de Fábrica) · en pantallas angostas (< 768 px) solo queda pegado el reloj del mercado: el encabezado ocupaba 300 px o más (57 % de 375 × 667) y sube con la página.
+   Desde 768 px, como hoy: encabezado y reloj pegados. */
+@media (max-width: 767px) { header.top { position: static; } }
+/* Desplazamiento a un ancla o a lo enfocado, CENTRALIZADO aquí para TODAS las pantallas (cada una trae el suyo: 192 a 304 px de scroll-padding-top o de scroll-margin-top en
+   dividendos.css, datos-oficiales.css, plan.css, analisis.css, operar.css, escritos para el encabezado pegado). Sin tocar esos archivos, la regla de aquí manda por especificidad
+   (`html:root:root` = 0,2,1 gana a `html:has(main.x)` = 0,1,2) y, en el margen, por `!important` (los selectores de cada pantalla son muchos y variados: .plan [id], .do :is(...), .operar [id][id]).
+   Móvil (< 768 px): solo cuenta el reloj, que mide --alto-reloj (64 px a ≤ 560 px, 56 px después), así que ese es el relleno y el margen es 0. */
+@media (max-width: 767px) and (min-height: 481px) {
+  html:root:root { scroll-padding-top: var(--alto-reloj, 64px); }
+  * { scroll-margin-top: 0 !important; }
+}
+/* A11Y-2 (1.4.10, 2.4.11) · con poca altura (400 % de zoom: 320 × 256; teléfono de lado) ni el encabezado ni el reloj quedan pegados (reloj-bolsa.css): no hay nada que descontar. */
+@media (max-height: 480px) {
+  header.top { position: static; }
+  html:root:root { scroll-padding-top: 0; }
+  * { scroll-margin-top: 0 !important; }
+}
 .fila-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding-block: 14px; }
 .marca { display: flex; flex-wrap: wrap; min-width: 0; gap: 10px; align-items: center; font-weight: 800; }
 /* La marca «Solo lectura» del familiar (frente familia-lectura): informa, no es un control. */

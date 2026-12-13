@@ -24,7 +24,7 @@ export async function datosEdicionEnlace(db: PrismaClient, pedido: string | stri
   });
   if (!d) return { estado: "NO_EXISTE" };
   if (d.reemplazadaPor) return { estado: "REEMPLAZADA", corregidaPor: d.reemplazadaPor.id };
-  if (d.accion === "NO_ACTUAR") return { estado: "NO_ACTUAR", id: d.id };
+  if (d.accion !== "COMPRAR" && d.accion !== "VENDER") return { estado: "NO_ACTUAR", id: d.id };
   const lado = LADO[d.accion];
   const { sinDecision, anterioresAlPlan } = await listarOrdenesSinDecision(db);
   const ordenes = [...anterioresAlPlan, ...sinDecision].filter((o) => o.instrumentoId === d.instrumentoId && o.lado === lado && o.fechaOperacion >= d.fechaDecision);

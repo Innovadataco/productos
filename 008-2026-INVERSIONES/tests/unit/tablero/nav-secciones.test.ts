@@ -27,22 +27,26 @@ const COMUNES = [
   ["Plan", "/plan", null],
   ["Operar", "/operar", null],
   ["Decisiones", "/decisiones", null],
-  ["Conciliación", "/conciliacion", null],
   ["Proyecciones", "/proyecciones", null],
   ["Datos oficiales", "/datos-oficiales", null],
-  ["Análisis", "/analisis", null],
+  ["Alertas", "/alertas", null],
 ];
 
+/** Lo que además ve el dueño, al final: «Dividendos», «Mi plan» (frente mi-plan) y «Configuración». */
+const SOLO_DUENO = [["Dividendos", "/dividendos", null], ["Mi plan", "/mi-plan", null], ["Configuración", "/edicion", null]];
+
 describe("navegación del tablero", () => {
-  it("el encabezado lleva a las otras pantallas, con nombre y el portafolio como actual; el dueño ve «Configuración» al final", () => {
-    expect(navDe(pantalla())).toEqual([...COMUNES, ["Configuración", "/edicion", null]]);
-    expect(navDe(pantalla(false))).toEqual([...COMUNES, ["Configuración", "/edicion", null]]);
+  it("el encabezado lleva a las otras pantallas, con nombre y el portafolio como actual; el dueño ve «Dividendos», «Mi plan» y «Configuración» al final", () => {
+    expect(navDe(pantalla())).toEqual([...COMUNES, ...SOLO_DUENO]);
+    expect(navDe(pantalla(false))).toEqual([...COMUNES, ...SOLO_DUENO]);
   });
 
-  it("la familia (solo lectura) ve la lista de siempre, sin «Configuración» ni ningún enlace a /edicion", () => {
+  it("la familia (solo lectura) ve la lista de siempre, sin «Dividendos», sin «Configuración» ni ningún enlace a /edicion, ni a /dividendos", () => {
     const raiz = pantalla(true);
     expect(navDe(raiz)).toEqual(COMUNES);
     expect(raiz.querySelector('a[href^="/edicion"]')).toBeNull();
+    expect(raiz.querySelector('a[href^="/dividendos"]')).toBeNull();
+    expect(raiz.querySelector('a[href^="/mi-plan"]')).toBeNull();
   });
 
   it("«Lo que todavía no está» ya no promete las reglas ni el diario", () => {

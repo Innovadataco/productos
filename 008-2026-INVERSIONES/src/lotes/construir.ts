@@ -15,8 +15,9 @@
  * Un error inesperado de la base sí aborta todo (nada a medias).
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { costoSinComisionDelLote } from "./costo";
 import { asignarFifo } from "./fifo";
-import type { CodigoBloqueada, CodigoRechazo } from "./tipos";
+import type { CodigoBloqueada, CodigoRechazo, LoteFifo } from "./tipos";
 
 type Tx = Prisma.TransactionClient;
 
@@ -89,7 +90,7 @@ async function datosDeEspecie(tx: Tx, instrumentoId: string) {
     tx.asignacionVenta.findMany({ where: { bloqueada: true, OR: [{ lote: { instrumentoId } }, { ordenVenta: { instrumentoId } }] } }),
   ]);
   return {
-    lotes,
+    lotes: lotes.map((l): LoteFifo => ({ id: l.id, fechaCompra: l.fechaCompra, cantidad: l.cantidad, costo: costoSinComisionDelLote(l) })),
     ventas: ventas.map((v) => ({ id: v.id, fecha: v.fechaOperacion, cantidad: v.cantidadCompletada })),
     bloqueadas: bloqueadas.map((b) => ({ ventaId: b.ordenVentaId, loteId: b.loteId, cantidad: b.cantidad, costoBase: b.costoBase })),
   };

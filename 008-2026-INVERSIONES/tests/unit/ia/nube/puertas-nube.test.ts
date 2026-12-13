@@ -4,9 +4,9 @@
  * vuelve, sin la llave ni el mensaje del proveedor. Sin red: el fetch global está prohibido.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TIPOS_RESUMEN } from "@/ia/contrato";
+import { TIPOS_DIARIOS } from "@/ia/contrato";
 import { crearGeneradorFalso } from "@/ia/generador-falso";
-import { LlaveNube, TECHO_TOPE_MICRO_USD, VARIABLE_TOPE_NUBE, leerConfigNube, type ConfigNube } from "@/ia/nube/config";
+import { LlaveNube, VARIABLE_LLAVE_NUBE, configNubeDesde, type ConfigNube } from "@/ia/nube/config";
 import { crearGeneradorNube } from "@/ia/nube/generador-nube";
 import { MODELO_NUBE } from "@/ia/nube/peticion";
 import { MODOS_PUERTAS, generarConPuertas, ordenDePuertas, type ModoPuertas } from "@/ia/puertas";
@@ -14,16 +14,16 @@ import { hayDigitosFueraDeIds } from "../apoyo/detectores";
 import { FUENTE_FICTICIA } from "../apoyo/hechos.ficticio";
 import { PROMPT_FICTICIO } from "../apoyo/pedido.ficticio";
 import {
-  GASTO_FICTICIO, LLAVE_FICTICIA, MENSAJE_DEL_PROVEEDOR, OTRA_LLAVE_FICTICIA, SALIDA_FICTICIA, cuerpoErrorFicticio, mensajeFicticio, pedidoFicticio,
+  LLAVE_FICTICIA, MENSAJE_DEL_PROVEEDOR, OTRA_LLAVE_FICTICIA, SALIDA_FICTICIA, cuerpoErrorFicticio, mensajeFicticio, pedidoFicticio,
 } from "./apoyo/datos.ficticio";
 import { crearFetchFalso, fetchProhibido, type ConductaFetch } from "./apoyo/fetch-falso";
 
 const LLAVE = LlaveNube.desdeTexto(LLAVE_FICTICIA) as LlaveNube;
-const config = (topeMicroUsd = TECHO_TOPE_MICRO_USD): ConfigNube => ({ lista: true, llave: LLAVE, topeMicroUsd });
+const config = (): ConfigNube => ({ lista: true, llave: LLAVE });
 
 function montar(guion: ConductaFetch | ((indice: number) => ConductaFetch), configuracion: ConfigNube = config()) {
   const falso = crearFetchFalso(guion);
-  const generador = crearGeneradorNube(configuracion, { gastoDelMes: () => Promise.resolve(GASTO_FICTICIO), fetch: falso.fetch });
+  const generador = crearGeneradorNube(configuracion, { fetch: falso.fetch });
   return { falso, generador };
 }
 
@@ -78,7 +78,7 @@ describe("una respuesta cobrada pero inservible (decisión fijada en la revisió
 });
 
 describe("lo que sale por el cable", () => {
-  it.each(TIPOS_RESUMEN)("%s: el contenido es solo la vista ciega; system es el prompt; nada del paquete completo", async (tipo) => {
+  it.each(TIPOS_DIARIOS)("%s: el contenido es solo la vista ciega; system es el prompt; nada del paquete completo", async (tipo) => {
     const { paquete, pedido } = pedidoFicticio(tipo);
     const { falso, generador } = montar({ tipo: "JSON", cuerpo: mensajeFicticio() });
     await generarConPuertas([generador], "nube", pedido, paquete);
@@ -94,15 +94,9 @@ describe("lo que sale por el cable", () => {
 });
 
 describe("sin llamar por el cable", () => {
-  it("tope encima: FALLO · TOPE_MENSUAL, cero llamadas", async () => {
-    const { resultado, falso } = await correr({ tipo: "JSON", cuerpo: mensajeFicticio() }, "nube", config(1n));
-    expect(resultado).toEqual({ estado: "FALLO", ok: false, fallos: [{ ok: false, puerta: "nube", motivo: "TOPE_MENSUAL", detalle: "TOPE_DEL_MES" }] });
-    expect(falso.llamadas()).toHaveLength(0);
-  });
-
   it("sin la llave propia (aunque el entorno tenga ANTHROPIC_API_KEY): PUERTA_APAGADA, cero llamadas", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", OTRA_LLAVE_FICTICIA);
-    const configuracion = leerConfigNube({ ...process.env, [VARIABLE_TOPE_NUBE]: "4.37" });
+    const configuracion = configNubeDesde({ ...process.env, [VARIABLE_LLAVE_NUBE]: undefined }, { modelo: "claude-opus-5-5", esfuerzo: "low" });
     const { resultado, falso } = await correr({ tipo: "JSON", cuerpo: mensajeFicticio() }, "nube", configuracion);
     expect(resultado).toEqual({ estado: "FALLO", ok: false, fallos: [{ ok: false, puerta: "nube", motivo: "PUERTA_APAGADA", detalle: "SIN_LLAVE" }] });
     expect(falso.llamadas()).toHaveLength(0);

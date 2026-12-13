@@ -66,7 +66,7 @@ export interface ReglasVista {
 export type FechaVista =
   | {
       readonly tipo: "EX_DIVIDENDO"; readonly fecha: string; readonly id: string; readonly especie: string | null;
-      readonly tipoDividendo: TipoDividendo; readonly cuota: number; readonly valorPorAccion: string; readonly fechaPago: string; readonly tenencia: string;
+      readonly tipoDividendo: TipoDividendo; readonly cuota: number; readonly moneda: "COP" | "USD"; readonly valorPorAccion: string; readonly fechaPago: string; readonly tenencia: string;
     }
   | {
       readonly tipo: "PLAZO"; readonly fecha: string; readonly id: string; readonly especie: string | null;

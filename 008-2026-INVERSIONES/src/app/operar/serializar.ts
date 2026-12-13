@@ -4,10 +4,10 @@
  * de la pantalla lo hace el formato, el mismo del tablero; el peso, con dos decimales como en el tablero.
  */
 import type { CierreDia, EspecieInforme, EstadoRegla, FechaInforme, Informe, ReglaInforme, ReglasInforme } from "@/operar/informe/tipos";
+import { DECIMALES_PESO } from "@/operar/analisis/decimales";
 import { dia } from "../_plan/serializar";
 import type { CierreVista, EspecieVista, EstadoReglaVista, FechaVista, ReglaOperarVista, ReglasVista, VistaOperar } from "./tipos";
 
-const DECIMALES_PESO = 2;
 const textoDe = (v: { toString(): string } | null): string | null => (v === null ? null : v.toString());
 const cierre = (c: CierreDia): CierreVista => ({ precio: c.precio.toString(), fecha: dia(c.fecha) });
 
@@ -51,7 +51,7 @@ const reglas = (r: ReglasInforme): ReglasVista => ({
 function fecha(f: FechaInforme): FechaVista {
   if (f.tipo === "EX_DIVIDENDO") {
     return {
-      tipo: "EX_DIVIDENDO", fecha: dia(f.fecha), id: f.id, especie: f.especie, tipoDividendo: f.tipoDividendo, cuota: f.cuota,
+      tipo: "EX_DIVIDENDO", fecha: dia(f.fecha), id: f.id, especie: f.especie, tipoDividendo: f.tipoDividendo, cuota: f.cuota, moneda: f.moneda,
       valorPorAccion: f.valorPorAccion.toString(), fechaPago: dia(f.fechaPago), tenencia: f.tenencia.toString(),
     };
   }

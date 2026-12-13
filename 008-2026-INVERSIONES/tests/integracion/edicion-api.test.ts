@@ -34,7 +34,7 @@ const CLAVE = new TextEncoder().encode(SECRETO);
 const HASH = `$2b$12$${"h".repeat(53)}`;
 const ORIGEN = ORIGENES_DESARROLLO[0]!;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-let base = new Date("2021-02-17T00:00:00.000Z");
+let base = new Date("2023-02-17T00:00:00.000Z"); // desde 2023: conciliacion.test.ts exige que nadie escriba antes (candado: tests/unit/plan/integracion-sin-fechas-viejas.test.ts)
 const mas = (dias: number) => sumarDias(base, dias);
 let tokenDueno = "";
 let tokenFamilia = "";
@@ -63,7 +63,7 @@ async function nuevaVenta(fecha: Date) {
   });
   return db.orden.create({
     data: {
-      filaFuenteId: fila.id, ejecutadaEn: new Date(fecha.getTime() + 15 * 3_600_000), fechaOperacion: fecha, fechaLiquidacion: sumarDias(fecha, 2), instrumentoId: instA,
+      filaFuenteId: fila.id, puestaEn: new Date(fecha.getTime() + 15 * 3_600_000), fechaOperacion: fecha, fechaLiquidacion: sumarDias(fecha, 2), instrumentoId: instA,
       lado: "VENTA", estado: "APROBADO", cantidadCompletada: 41n, precioUnitario: new Prisma.Decimal("13.71"), totalInvertido: new Prisma.Decimal("562.11"),
       comision: new Prisma.Decimal("4.13"), totalEstimado: new Prisma.Decimal("557.98"),
     },

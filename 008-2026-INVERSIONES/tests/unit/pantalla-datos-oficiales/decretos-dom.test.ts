@@ -20,7 +20,7 @@ import { EXPLICACION_ESTADO, TEXTO_ESTADO_CRUCE, TEXTO_MOTIVO } from "@/app/dato
 import { HOSTS_REFERENCIAS, enlaceSeguro } from "@/app/datos-oficiales/fuentes";
 import type { DecretosVista } from "@/app/datos-oficiales/tipos";
 import { datos } from "./ficticio";
-import { CRUCE, DECRETOS, DECRETOS_VACIOS, EN_DISPUTA, PROXIMOS, RECIBIDO, SIN_DECRETO, TENENCIA_NEGATIVA, fila, proximo } from "./ficticio-decretos";
+import { CRUCE, DECRETOS, DECRETOS_CON_USD, DECRETOS_VACIOS, EN_DISPUTA, PROXIMOS, RECIBIDO, SIN_DECRETO, TENENCIA_NEGATIVA, fila, proximo } from "./ficticio-decretos";
 
 const texto = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 
@@ -269,5 +269,57 @@ describe("las cifras", () => {
     const s = seccion(pantalla({ ...DECRETOS, proximos: [], cruce: [CRUCE[1]!] }));
     expect(texto(s)).toContain("$ 5.308,871247");
     expect(texto(s)).toContain("$ 695,601247");
+  });
+});
+
+describe("DIV-USD · los decretos en USD se muestran aparte, con su unidad, sin convertir", () => {
+  const tablaUsd = (raiz: HTMLElement) => raiz.querySelector<HTMLTableElement>('table[aria-labelledby="t-proximos-usd"]');
+
+  it("sin decretos en USD no hay tabla ni título de USD", () => {
+    const raiz = pantalla();
+    expect(tablaUsd(raiz)).toBeNull();
+    expect(raiz.querySelector("#t-proximos-usd")).toBeNull();
+    expect(texto(raiz)).not.toMatch(/US\$/);
+  });
+
+  it("con decretos en USD: una tabla propia con el valor «US$ 0,20», la nota «en USD, no se convierte» y su región con nombre", () => {
+    const raiz = pantalla(DECRETOS_CON_USD);
+    const s = seccion(raiz);
+    expect(texto(s.querySelector("h3#t-proximos-usd"))).toBe("Próximos ex-dividendos en USD");
+    expect(raiz.querySelector('[role="region"][aria-labelledby="t-proximos-usd"]')).not.toBeNull();
+    expect(encabezados(tablaUsd(raiz))).toEqual([
+      "Especie", "Decreto", "Valor por acción (US$)", "Fecha ex", "Fecha de pago", "Tenencia", "Bruto estimado (US$)", "Referencia oficial",
+    ]);
+    const [f1, f2] = filas(tablaUsd(raiz));
+    expect(celdas(f1!).slice(0, 7)).toEqual(["FICTM", "Ordinario · cuota 1", "US$ 0,20", "19-mar-2021", "26-mar-2021", "1.237 acciones", "US$ 247,40"]);
+    expect(celdas(f2!)[2]).toBe("US$ 0,123456");
+    expect(celdas(f2!)[6]).toContain("No se estima");
+    expect(texto(s)).toContain("en USD, no se convierte");
+  });
+
+  it("la tabla de pesos no cambia con los de USD: mismas filas y mismas cifras", () => {
+    const sin = filas(tabla(pantalla(), "t-proximos")).map(celdas);
+    const con = filas(tabla(pantalla(DECRETOS_CON_USD), "t-proximos")).map(celdas);
+    expect(con).toEqual(sin);
+  });
+
+  it("en el cruce, el grupo EN_USD dice «En USD», el valor y el bruto en dólares, la nota, y no pone cifras en pesos esperadas", () => {
+    const raiz = pantalla(DECRETOS_CON_USD);
+    const f = filas(tabla(raiz, "t-cruce")).find((tr) => texto(tr).includes("FICTM"))!;
+    const c = celdas(f);
+    expect(c[2]).toContain("US$ 0,20 por acción × 1.237 acciones = US$ 247,40");
+    expect(c[2]).toContain("en USD, no se convierte");
+    expect(c[3]).toBe("No aplica: decreto en USD");
+    expect(c[4]).toContain("$ 1.000,50");
+    expect(c[5]).toBe("—");
+    expect(c[6]).toContain("En USD");
+    expect(c[7]).toContain("no se compara con el neto de Trii");
+    expect(f.querySelector(".do-cruce-estado")?.getAttribute("data-estado")).toBe("EN_USD");
+  });
+
+  it("el texto de cada estado del cruce incluye EN_USD", () => {
+    for (const e of ESTADOS_CRUCE) expect(TEXTO_ESTADO_CRUCE[e], e).toBeTruthy();
+    expect(TEXTO_ESTADO_CRUCE["EN_USD"]).toBe("En USD");
+    expect(EXPLICACION_ESTADO["EN_USD"]).toMatch(/no se convierte/);
   });
 });

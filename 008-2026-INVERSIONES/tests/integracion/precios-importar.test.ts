@@ -29,7 +29,7 @@ async function accionConLote(nemotecnico: string): Promise<string> {
   const cero = new Prisma.Decimal(0);
   const orden = await db.orden.create({
     data: {
-      filaFuenteId: fila.id, ejecutadaEn: dia, fechaOperacion: dia, fechaLiquidacion: utc("2024-01-17"), instrumentoId, lado: "COMPRA", estado: "APROBADO",
+      filaFuenteId: fila.id, puestaEn: dia, fechaOperacion: dia, fechaLiquidacion: utc("2024-01-17"), instrumentoId, lado: "COMPRA", estado: "APROBADO",
       cantidadCompletada: 10n, precioUnitario: new Prisma.Decimal(100), totalInvertido: new Prisma.Decimal(1000), comision: cero, totalEstimado: new Prisma.Decimal(1000),
     },
   });

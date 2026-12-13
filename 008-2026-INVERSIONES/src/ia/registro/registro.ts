@@ -4,21 +4,19 @@
  * ni se borra (disparador de solo inserción).
  * - `registrarResumen`: una fila por intento de puerta, armada y revisada por `filaDeResumen`. Un PUBLICADO que llega
  *   cuando ya hay otro con la misma clave (dos corridas a la vez) no falla: queda RECHAZADO con YA_PUBLICADO y sus tokens
- *   (el gasto de la nube no se pierde), sin abortar la transacción del llamador (INSERT … ON CONFLICT DO NOTHING).
+ *   (los tokens de la nube no se pierden), sin abortar la transacción del llamador (INSERT … ON CONFLICT DO NOTHING).
  * - `yaPublicado`: si ya hay un PUBLICADO con esa clave (para no volver a llamar al modelo). Lo usa el servicio.
  * - `ultimoPublicado`: el PUBLICADO más reciente de un tipo y un día exacto, de cualquier prompt o modelo, con su paquete
- *   reconstruido por `leerPaquete` (si no cuadra, GUARDADO_INVALIDO) y la salida del modelo, para que quien lo muestre
+ *   reconstruido por `leerPaqueteCiego` (solo tipos ciegos; si no cuadra, GUARDADO_INVALIDO) y la salida del modelo, para que quien lo muestre
  *   pueda volver a validarla y renderizarla. Lo usa la pantalla (inv_app): inv_ia no lee el texto ni los hechos.
- * - `gastoDelMes`: la suma de los tokens de una puerta en [desde, hasta), por la hora que puso la base (el mes de
- *   Colombia lo da `rangoDelMes`); los tokens nulos cuentan 0.
  * Si la base o el cliente rechazan una escritura, ErrorRegistro BASE_RECHAZADA, sin el mensaje original: el de PostgreSQL
  * trae la fila entera (el texto y los hechos).
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { TIPOS_RESUMEN, type DiaIso, type PaqueteHechos, type TipoResumen } from "../contrato";
+import { TIPOS_CIEGOS, TIPOS_RESUMEN, type DiaIso, type PaqueteHechos, type TipoCiego, type TipoResumen } from "../contrato";
 import { esDe, esDiaIso } from "../formas";
-import { PUERTAS, type Puerta } from "../generador";
-import { ErrorPaquete, leerPaquete } from "../paquete";
+import type { Puerta } from "../generador";
+import { ErrorPaquete, leerPaqueteCiego } from "../paquete";
 import {
   diaDeFecha, ErrorRegistro, fechaDeDia, filaDeResumen, leerClave, MOTIVO_YA_PUBLICADO,
   type ClaveResumen, type EntradaResumen, type EstadoResumen, type FilaResumen,
@@ -46,7 +44,7 @@ export interface ResumenPublicado {
   /** La salida del modelo de la que salió el texto (saneada si traía un NUL o un sustituto suelto). */
   readonly salidaModelo: string;
   /** El paquete guardado, reconstruido y validado (`esPaqueteConstruido` lo reconoce). */
-  readonly paquete: PaqueteHechos;
+  readonly paquete: PaqueteHechos<TipoCiego>;
   readonly hechosHash: string;
   readonly promptVersion: string;
   readonly promptHash: string;
@@ -54,13 +52,6 @@ export interface ResumenPublicado {
   readonly modeloDigest: string;
   readonly validadorVersion: string;
   readonly generadoEn: Date;
-}
-
-export interface GastoTokens {
-  readonly tokensEntrada: number;
-  readonly tokensSalida: number;
-  /** Filas de esa puerta en el rango, de cualquier estado (también los FALLIDO, que no traen tokens). */
-  readonly corridas: number;
 }
 
 const SELECCION_REGISTRO = Object.freeze({ id: true, generadoEn: true } as const);
@@ -112,10 +103,10 @@ const SELECCION_PUBLICADO = Object.freeze({
 type FilaPublicada = Prisma.ResumenIaGetPayload<{ select: typeof SELECCION_PUBLICADO }>;
 
 /** El paquete guardado, reconstruido; si no cuadra con lo guardado o con su fila, GUARDADO_INVALIDO. */
-function paqueteGuardado(fila: FilaPublicada): PaqueteHechos {
-  let paquete: PaqueteHechos;
+function paqueteGuardado(fila: FilaPublicada): PaqueteHechos<TipoCiego> {
+  let paquete: PaqueteHechos<TipoCiego>;
   try {
-    paquete = leerPaquete(fila.hechos);
+    paquete = leerPaqueteCiego(fila.hechos);
   } catch (error) {
     if (error instanceof ErrorPaquete) throw new ErrorRegistro("GUARDADO_INVALIDO");
     throw error;
@@ -125,8 +116,8 @@ function paqueteGuardado(fila: FilaPublicada): PaqueteHechos {
 }
 
 /** El PUBLICADO más reciente (por la hora de la base) de ese tipo y ese día, de cualquier prompt o modelo; null si no hay. */
-export async function ultimoPublicado(db: BaseRegistro, tipo: TipoResumen, fechaNegocio: DiaIso): Promise<ResumenPublicado | null> {
-  if (!esDe(TIPOS_RESUMEN, tipo) || typeof fechaNegocio !== "string" || !esDiaIso(fechaNegocio)) throw new ErrorRegistro("CLAVE_INVALIDA");
+export async function ultimoPublicado(db: BaseRegistro, tipo: TipoCiego, fechaNegocio: DiaIso): Promise<ResumenPublicado | null> {
+  if (!esDe(TIPOS_CIEGOS, tipo) || typeof fechaNegocio !== "string" || !esDiaIso(fechaNegocio)) throw new ErrorRegistro("CLAVE_INVALIDA");
   const fila = await db.resumenIa.findFirst({
     where: { estado: "PUBLICADO", tipo, fechaNegocio: fechaDeDia(fechaNegocio) },
     orderBy: [{ generadoEn: "desc" }, { id: "desc" }],
@@ -136,22 +127,8 @@ export async function ultimoPublicado(db: BaseRegistro, tipo: TipoResumen, fecha
   const { puerta, texto, salidaModelo, modelo, modeloDigest } = fila;
   if (puerta === null || texto === null || salidaModelo === null || modelo === null || modeloDigest === null) throw new ErrorRegistro("GUARDADO_INVALIDO");
   return Object.freeze({
-    id: fila.id, tipo: fila.tipo, fechaNegocio: diaDeFecha(fila.fechaNegocio), puerta, texto, salidaModelo, paquete: paqueteGuardado(fila),
+    id: fila.id, tipo, fechaNegocio: diaDeFecha(fila.fechaNegocio), puerta, texto, salidaModelo, paquete: paqueteGuardado(fila),
     hechosHash: fila.hechosHash, promptVersion: fila.promptVersion, promptHash: fila.promptHash, modelo, modeloDigest,
     validadorVersion: fila.validadorVersion, generadoEn: fila.generadoEn,
   });
-}
-
-const esFecha = (valor: unknown): valor is Date => valor instanceof Date && Number.isFinite(valor.getTime());
-
-/** La suma de los tokens de una puerta en [desde, hasta), por la hora del registro. */
-export async function gastoDelMes(db: BaseRegistro, puerta: Puerta, desde: Date, hasta: Date): Promise<GastoTokens> {
-  if (!esDe(PUERTAS, puerta)) throw new ErrorRegistro("PUERTA_INVALIDA");
-  if (!esFecha(desde) || !esFecha(hasta) || desde.getTime() >= hasta.getTime()) throw new ErrorRegistro("RANGO_INVALIDO");
-  const suma = await db.resumenIa.aggregate({
-    where: { puerta, generadoEn: { gte: desde, lt: hasta } },
-    _sum: { tokensEntrada: true, tokensSalida: true },
-    _count: { _all: true },
-  });
-  return Object.freeze({ tokensEntrada: suma._sum.tokensEntrada ?? 0, tokensSalida: suma._sum.tokensSalida ?? 0, corridas: suma._count._all });
 }

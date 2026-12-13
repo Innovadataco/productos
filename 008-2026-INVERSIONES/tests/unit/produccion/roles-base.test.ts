@@ -8,46 +8,60 @@
 // Corre SOLO en GitHub Actions (GITHUB_ACTIONS=true), contra la base efímera del job `app-008`
 // (DATABASE_URL_TEST, superusuario, nombre terminado en _test). Nunca en el Mac: los roles son globales
 // del clúster y el clúster local tiene la base de trabajo. Si los roles ya existen, se niega (no son suyos).
+// Excepción: INV_ROLES_PG_REAL=1 fuera de CI, solo contra un clúster efímero que apruebe guardaPgReal
+// (puerto distinto de 5438 y 5009, base *_test, sin otras bases); si la guarda falla, lanza y no crea nada.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Llavero } from "@/cifrado/llavero";
+import { registrarDecreto } from "@/datos-oficiales/decretos/registrar";
 import { actualizarFondo } from "@/fondo/actualizar";
 import type { BuscarSfc } from "@/fondo/sfc";
 import { corregirDecision, registrarDecision, registrarDecisionConOrden } from "@/plan/decisiones";
 import { enlazarOrden } from "@/plan/enlaces";
 import { crearVersionPlan } from "@/plan/versiones";
 import { actualizarPrecios } from "@/precios/actualizar";
+import { guardarDividendos } from "@/dividendos/captura/guardar";
+import { correrCicloIntradia } from "@/precios/intradia/ciclo";
+import { depurarIntradia } from "@/precios/intradia/depurar";
 import { leerCsvCierres } from "@/precios/csv-cierres";
 import { guardarCierresDeEspecies } from "@/precios/guardar";
 import { importarPrecios, type LecturaValida } from "@/precios/importar";
 import type { Buscar, Cierre } from "@/precios/yahoo";
 import { ACEPTADOS, RECHAZOS, VERIFICACION_FALSA, idsDe, insertarCierre, sembrar as sembrarIntegridad, type Ids } from "../../ayudas/integridad-precios";
 import { carpetaTemporal, funcion, ruta008 } from "./falsos";
+import { guardaPgReal } from "./guarda-roles-pg-real";
 import { filasPermisos, PERMISOS_PRECIOS } from "./permisos-precios";
 import { ultimaConciliacion } from "@/conciliacion/leer";
 import { leerProximos } from "@/datos-oficiales/decretos/leer";
 import { exportarHechos } from "@/ia/evaluacion/exportar/exportar";
 import { sha256Hex } from "@/ia/hash";
 import { construirPaquete } from "@/ia/paquete";
-import { gastoDelMes, registrarResumen, ultimoPublicado, yaPublicado } from "@/ia/registro/registro";
+import { registrarResumen, ultimoPublicado, yaPublicado } from "@/ia/registro/registro";
 import { leerReglas, leerVersiones, ultimosCierres } from "@/plan/lectura";
 import { leerEntradas } from "@/proyecciones/leer";
 import { obtenerResumen } from "@/tablero/datos";
 import { obtenerEvolucion } from "@/tablero/datos-evolucion";
 import { ENTRADAS_FICTICIAS } from "../ia/apoyo/hechos.ficticio";
 import { filasPermisos as filasIa, PERMISOS_IA } from "../ia/registro/permisos-ia";
+import { filasPermisos as filasAlertas, PERMISOS_ALERTAS } from "./permisos-alertas";
+import { precondicionPublic } from "../../integracion/apoyo/precondicion-public";
+import { SUENO_MS, UMBRAL_SUENO_MS } from "../../integracion/apoyo/reloj-base";
 
 const URL_BASE = process.env.DATABASE_URL_TEST ?? "";
 const EN_CI = process.env.GITHUB_ACTIONS === "true";
+// Vía local: solo con INV_ROLES_PG_REAL=1, fuera de CI y detrás de guardaPgReal (clúster efímero; falla cerrado).
+const PG_REAL_LOCAL = !EN_CI && process.env.INV_ROLES_PG_REAL === "1";
 const BASE_PRUEBA = "inv_roles_test";
 const CLAVE_DUENO = "d".repeat(48);
 const CLAVE_APP = "e".repeat(48);
 const CLAVE_PRECIOS = "f".repeat(48);
 const CLAVE_IA = "7c".repeat(24);
-const ROLES = "('inv_dueno','inv_app','inv_precios','inv_ia')";
+const CLAVE_ALERTAS = "3b".repeat(24);
+const ROLES = "('inv_dueno','inv_app','inv_precios','inv_ia','inv_alertas','inv_lectura')";
 
 const conBase = (usuario: string, clave: string | null, base: string) => {
   const u = new URL(URL_BASE);
@@ -67,18 +81,32 @@ function prisma(args: string[], url: string) {
 }
 const ejecutarSql = (archivo: string, url: string) => prisma(["db", "execute", "--url", url, "--file", archivo], url);
 
-describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () => {
+describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL real (CI o INV_ROLES_PG_REAL=1)", () => {
   let admin: PrismaClient;
+  /** Solo se pone después de comprobar que los roles no existían: el afterAll no borra lo que no creó esta corrida. */
+  let creado = false;
   let app: PrismaClient;
   /** privilegios.sql corrido como en el despliegue de hoy: sin el rol inv_precios. */
   let privilegiosSinPrecios: ReturnType<typeof ejecutarSql> | undefined;
 
   beforeAll(async () => {
+    if (PG_REAL_LOCAL) {
+      await guardaPgReal(URL_BASE, async () => {
+        const sonda = new PrismaClient({ datasources: { db: { url: URL_BASE } } });
+        try {
+          const filas = await sonda.$queryRawUnsafe<Array<{ datname: string }>>("SELECT datname FROM pg_database");
+          return filas.map((f) => f.datname);
+        } finally {
+          await sonda.$disconnect();
+        }
+      });
+    }
     const nombre = decodeURIComponent(new URL(URL_BASE).pathname.slice(1));
     if (!nombre.endsWith("_test")) throw new Error("DATABASE_URL_TEST debe apuntar a una base *_test");
     admin = new PrismaClient({ datasources: { db: { url: URL_BASE } } });
     const existentes = await admin.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_roles WHERE rolname IN ${ROLES}`);
     if (Number(existentes[0]!.n) !== 0) throw new Error("los roles inv_dueno/inv_app/inv_precios ya existen en este clúster: no se tocan");
+    creado = true;
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${BASE_PRUEBA}`);
     await admin.$executeRawUnsafe(`CREATE DATABASE ${BASE_PRUEBA}`);
 
@@ -103,13 +131,17 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
 
   afterAll(async () => {
     await app?.$disconnect();
-    if (admin) {
+    if (creado) {
       await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${BASE_PRUEBA} WITH (FORCE)`);
+      await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_lectura");
+      await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_alertas");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_ia");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_precios");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_app");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_dueno");
       await admin.$disconnect();
+    } else {
+      await admin?.$disconnect();
     }
   }, 60_000);
 
@@ -189,6 +221,26 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
     "DELETE FROM tarifa_comision WHERE false",
     "TRUNCATE tarifa_comision",
     `INSERT INTO tarifa_comision (id, "creadaEn") SELECT 'x', TIMESTAMPTZ '2019-02-11 10:37:00+00' WHERE false`,
+    // Precios cada minuto: inv_app solo lee precio_intradia (nada de INSERT, UPDATE ni DELETE).
+    `INSERT INTO precio_intradia (id) SELECT 'x' WHERE false`,
+    "UPDATE precio_intradia SET precio = precio WHERE false",
+    "DELETE FROM precio_intradia WHERE false",
+    "TRUNCATE precio_intradia",
+    // El último negocio de la meta de Yahoo: inv_app solo lo lee.
+    `INSERT INTO precio_negocio (id) SELECT 'x' WHERE false`,
+    "UPDATE precio_negocio SET precio = precio WHERE false",
+    "DELETE FROM precio_negocio WHERE false",
+    "TRUNCATE precio_negocio",
+    // El historial de dividendos de Yahoo: inv_app solo lo lee.
+    `INSERT INTO dividendo_yahoo (id) SELECT 'x' WHERE false`,
+    "UPDATE dividendo_yahoo SET valor = valor WHERE false",
+    "DELETE FROM dividendo_yahoo WHERE false",
+    "TRUNCATE dividendo_yahoo",
+    // Las correcciones registradas del pedido final: inv_app solo las lee.
+    `INSERT INTO correccion_precio_intradia (id) SELECT 'x' WHERE false`,
+    "UPDATE correccion_precio_intradia SET precio = precio WHERE false",
+    "DELETE FROM correccion_precio_intradia WHERE false",
+    "TRUNCATE correccion_precio_intradia",
     // Sin objetos temporales: las funciones de los instantes no fijan search_path (todo va calificado con pg_catalog).
     "CREATE TEMP TABLE intruso (id int)",
   ]) {
@@ -217,7 +269,7 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
         const fila = await dueno.filaFuente.create({ data: { tipoFuente: "TRII_ORDENES", claveNatural: `roles-plan-${k}`.padStart(64, "0"), ocurrencia: 1, primeraCargaId: carga.id, primeraFilaNo: k, crudo: { ficticio: true } } });
         return dueno.orden.create({
           data: {
-            filaFuenteId: fila.id, ejecutadaEn: new Date("2025-03-05T20:00:00.000Z"), fechaOperacion: dia("2025-03-05"), fechaLiquidacion: dia("2025-03-07"), instrumentoId: inst.id,
+            filaFuenteId: fila.id, puestaEn: new Date("2025-03-05T20:00:00.000Z"), fechaOperacion: dia("2025-03-05"), fechaLiquidacion: dia("2025-03-07"), instrumentoId: inst.id,
             lado: "VENTA", estado: "APROBADO", cantidadCompletada: 37n, precioUnitario: new Prisma.Decimal("12.37"), totalInvertido: new Prisma.Decimal("457.69"),
             comision: new Prisma.Decimal("4.61"), totalEstimado: new Prisma.Decimal("453.08"),
           },
@@ -232,6 +284,40 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
       expect(c.enlacesMovidos).toBe(1);
       const conOrden = await registrarDecisionConOrden(app, { ...datos, motivo: "Con su orden (ficticio)" }, o2.id, { hoy });
       expect(await dueno.enlaceDecisionOrden.count({ where: { decisionId: { in: [c.id, conOrden.id] }, reemplazadoPor: { is: null } } })).toBe(2);
+    } finally {
+      await dueno.$disconnect();
+    }
+  });
+
+  // Decretos del formulario (D1, /edicion/decretos): la web escribe con el camino único real (guardar.ts), que solo necesita
+  // INSERT por columna en cuatro tablas y UPDATE de "reemplazadoEn"; los instantes los pone la base.
+  it("inv_app registra y corrige un decreto con el dominio real (INSERT por columna, retiro con UPDATE de reemplazadoEn) y no puede fechar, editar ni borrar", async () => {
+    const dueno = new PrismaClient({ datasources: { db: { url: conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA) } } });
+    const llavero: Llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
+    const ahora = new Date("2027-06-01T12:00:00.000Z");
+    try {
+      const u = await dueno.usuario.create({ data: { email: "roles-decretos@ejemplo.invalid", rol: "DUENO" } });
+      const inst = await dueno.instrumento.create({ data: { tipo: "ACCION", nemotecnico: "FICTDEC", nombre: "Acción ficticia de decretos" } });
+      const cuota = (valorPorAccion: string, versionBase: number) => ({ cuota: 1, valorPorAccion, fechaEx: "2027-03-15", fechaPago: "2027-03-29", versionBase, anulada: false, nota: null });
+      const pedido = (valorPorAccion: string, versionBase: number) => ({
+        especie: "FICTDEC", tipo: "ORDINARIO" as const, fechaAnuncio: "2027-01-12", moneda: "COP", referencia: "sfc:ficticio-roles", nota: null, cuotas: [cuota(valorPorAccion, versionBase)],
+      });
+      expect(await registrarDecreto(app, pedido("44", 0), { autorId: u.id, llavero, ahora })).toMatchObject({ estado: "APLICADO", conteos: { nuevos: 1 } });
+      expect(await registrarDecreto(app, pedido("45", 1), { autorId: u.id, llavero, ahora })).toMatchObject({ estado: "APLICADO", conteos: { versiones: 1 } });
+      const filas = await dueno.dividendoDecretado.findMany({ where: { instrumentoId: inst.id }, orderBy: { version: "asc" } });
+      expect(filas.map((f) => [f.version, f.reemplazadoEn === null, f.registradoPorId])).toEqual([[1, false, u.id], [2, true, u.id]]);
+      // Los instantes los puso la base (la hora del servidor), no el cliente.
+      for (const f of filas) expect(Math.abs(Date.now() - f.registradoEn.getTime())).toBeLessThan(300_000);
+      const carga = await dueno.cargaArchivo.findFirstOrThrow({ where: { cargadoPorId: u.id, nombreArchivo: "formulario-decretos" } });
+      expect(Math.abs(Date.now() - carga.cargadoEn.getTime())).toBeLessThan(300_000);
+      await negado(`INSERT INTO dividendo_decretado (id, "registradoEn") VALUES ('x-roles', TIMESTAMPTZ '2019-02-11 10:37:00+00')`);
+      await negado(`INSERT INTO carga_archivo (id, "cargadoEn") VALUES ('x-roles', TIMESTAMPTZ '2019-02-11 10:37:00+00')`);
+      await negado(`UPDATE dividendo_decretado SET "valorPorAccion" = 1`);
+      await negado(`UPDATE dividendo_decretado SET nota = 'x'`);
+      await negado(`UPDATE carga_archivo SET estado = 'REVERTIDO'`);
+      await negado(`UPDATE fila_fuente SET "primeraFilaNo" = 9`);
+      await negado("DELETE FROM dividendo_decretado");
+      await negado("DELETE FROM fila_fuente");
     } finally {
       await dueno.$disconnect();
     }
@@ -279,7 +365,7 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
         const fila = await dueno.filaFuente.create({ data: { tipoFuente: "TRII_ORDENES", claveNatural: `roles-instantes-${k}`.padStart(64, "0"), ocurrencia: 1, primeraCargaId: carga.id, primeraFilaNo: k, crudo: { ficticio: true } } });
         const o = await dueno.orden.create({
           data: {
-            filaFuenteId: fila.id, ejecutadaEn: new Date("2019-02-13T19:41:00.000Z"), fechaOperacion: new Date("2019-02-13T00:00:00.000Z"), fechaLiquidacion: new Date("2019-02-15T00:00:00.000Z"),
+            filaFuenteId: fila.id, puestaEn: new Date("2019-02-13T19:41:00.000Z"), fechaOperacion: new Date("2019-02-13T00:00:00.000Z"), fechaLiquidacion: new Date("2019-02-15T00:00:00.000Z"),
             instrumentoId: instrumento, lado: "VENTA", estado: "APROBADO", cantidadCompletada: 37n, precioUnitario: new Prisma.Decimal("12.37"), totalInvertido: new Prisma.Decimal("457.69"),
             comision: new Prisma.Decimal("4.61"), totalEstimado: new Prisma.Decimal("453.08"),
           },
@@ -296,11 +382,11 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
     it("en una transacción sostenida, la web (Prisma, sin el instante) recibe la hora de la fila, no la del inicio", async () => {
       const r = await app.$transaction(async (tx) => {
         const inicio = (await tx.$queryRaw<{ t: Date }[]>`SELECT now() AS t`)[0]!.t;
-        await tx.$executeRawUnsafe("SELECT pg_sleep(0.25)");
+        await tx.$executeRawUnsafe(`SELECT pg_sleep(${SUENO_MS / 1000})`);
         const v = await tx.planVersion.create({ data: { version: 4613, vigenteDesde: new Date("2019-02-04T00:00:00.000Z"), motivo: "Versión ficticia sostenida", aprobadaPorId: usuario } });
         return { inicio, creadaEn: v.creadaEn };
       });
-      expect(r.creadaEn.getTime() - r.inicio.getTime()).toBeGreaterThanOrEqual(250);
+      expect(r.creadaEn.getTime() - r.inicio.getTime()).toBeGreaterThanOrEqual(UMBRAL_SUENO_MS);
     });
 
     it("con el permiso de columna dado por error, el disparador ignora el instante antedatado; privilegios.sql lo quita", async () => {
@@ -384,7 +470,7 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
       const fila = await dueno.filaFuente.create({ data: { tipoFuente: "TRII_ORDENES", claveNatural: "roles-precios-1", ocurrencia: 1, primeraCargaId: carga.id, primeraFilaNo: 1, crudo: { ficticio: true } } });
       const orden = await dueno.orden.create({
         data: {
-          filaFuenteId: fila.id, ejecutadaEn: utc("2024-01-15"), fechaOperacion: utc("2024-01-15"), fechaLiquidacion: utc("2024-01-17"), instrumentoId: conLote, lado: "COMPRA", estado: "APROBADO",
+          filaFuenteId: fila.id, puestaEn: utc("2024-01-15"), fechaOperacion: utc("2024-01-15"), fechaLiquidacion: utc("2024-01-17"), instrumentoId: conLote, lado: "COMPRA", estado: "APROBADO",
           cantidadCompletada: 10n, precioUnitario: new Prisma.Decimal(100), totalInvertido: new Prisma.Decimal(1000), comision: cero, totalEstimado: new Prisma.Decimal(1000),
         },
       });
@@ -465,11 +551,12 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
                 aclexplode(a.attacl) x
           WHERE n.nspname = 'public' AND x.grantee = 'inv_precios'::regrole ORDER BY 1`,
       );
-      expect(columnas.map((f) => f.fila).sort()).toEqual(filasPermisos(PERMISOS_PRECIOS));
-      const deTabla = await dueno.$queryRawUnsafe<Array<{ n: bigint }>>(
-        "SELECT count(*) AS n FROM pg_class c, aclexplode(c.relacl) x WHERE x.grantee = 'inv_precios'::regrole",
+      // DELETE no existe por columna: va aparte, como el único privilegio de tabla (precio_intradia, la retención).
+      expect(columnas.map((f) => f.fila).sort()).toEqual(filasPermisos(PERMISOS_PRECIOS.filter((p) => p.privilegio !== "DELETE")));
+      const deTabla = await dueno.$queryRawUnsafe<Array<{ fila: string }>>(
+        "SELECT c.relname || '.* ' || x.privilege_type AS fila FROM pg_class c, aclexplode(c.relacl) x WHERE x.grantee = 'inv_precios'::regrole ORDER BY 1",
       );
-      expect(Number(deTabla[0]!.n)).toBe(0);
+      expect(deTabla.map((f) => f.fila)).toEqual(filasPermisos(PERMISOS_PRECIOS.filter((p) => p.privilegio === "DELETE")));
       const porDefecto = await dueno.$queryRawUnsafe<Array<{ n: bigint }>>(
         "SELECT count(*) AS n FROM pg_default_acl d, aclexplode(d.defaclacl) x WHERE x.grantee = 'inv_precios'::regrole",
       );
@@ -507,6 +594,359 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
       const r2 = await actualizarFondo(precios, { desde, hasta, buscar: sfc(["10000", "10001.5", "10002"]) });
       expect(r2).toMatchObject({ fondos: 1, valoresNuevos: 0, valoresRevisados: 1, fallidos: [] });
       expect(await dueno.valorUnidadFondo.count({ where: { fondoId: fondo, reemplazadoEn: { not: null } } })).toBe(1);
+    });
+
+    // Precios cada minuto (precio_intradia): el ciclo, los disparadores y la retención con el rol REAL. Las barras son de un
+    // martes hábil de 2024 (calendario sembrado), con un Yahoo falso (sin red).
+    describe("precios intradía con inv_precios real", () => {
+      // La base solo acepta barras de hoy o de ayer en un minuto exacto (disparador de inserción): el ciclo corre con el reloj
+      // de hoy y barras de hace 5 y 6 minutos. En un fin de semana o un festivo el ciclo sale con 4 (lo cubre el caso del
+      // festivo), y de 00:00 a 01:00 de Colombia las barras caerían en el día anterior: en esos casos no se afirma nada más.
+      const minutoActual = Math.floor(Date.now() / 60_000) * 60;
+      const barraTs = (haceMin: number) => minutoActual - haceMin * 60;
+      const yahooIntradia: Buscar = async () =>
+        new Response(JSON.stringify({ chart: { result: [{ meta: { currency: "COP", exchangeDataDelayedBy: 20 }, timestamp: [barraTs(6), barraTs(5)], indicators: { quote: [{ close: [100, 101], volume: [10, 10] }] } }] } }));
+      const horaCot = new Date(Date.now() - 5 * 3_600_000).getUTCHours();
+      const intradia = (sql: string) => precios.$executeRawUnsafe(sql);
+      const insertar = (id: string, instante: string, extra: { precio?: string; fuente?: string } = {}) =>
+        `INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso") VALUES ('${id}', '${conLote}', ${instante}, ${extra.precio ?? "1"}, '${extra.fuente ?? "yahoo"}', true)`;
+
+      it("el ciclo con inv_precios: lee las especies (lote y reglas del plan), guarda las barras y repetirlo no duplica", async () => {
+        const opciones = { buscar: yahooIntradia, ahora: new Date(), urlYahoo: "https://query1.finance.yahoo.com", pausaMs: 0, dormir: async () => undefined };
+        const r1 = await correrCicloIntradia(precios, opciones);
+        if (r1.codigo === 4 || horaCot < 1) return;
+        expect(r1).toMatchObject({ codigo: 0, fallidas: [] });
+        expect(r1.especies).toBeGreaterThanOrEqual(1);
+        expect(await dueno.precioIntradia.count({ where: { instrumentoId: conLote } })).toBe(2);
+        const r2 = await correrCicloIntradia(precios, opciones);
+        expect(r2).toMatchObject({ codigo: 0, barrasNuevas: 0 });
+        expect(await dueno.precioIntradia.count({ where: { instrumentoId: conLote } })).toBe(2);
+        const guardada = await dueno.precioIntradia.findFirstOrThrow({ where: { instrumentoId: conLote }, orderBy: { instante: "asc" } });
+        expect(guardada).toMatchObject({ fuente: "yahoo", conRetraso: true });
+        expect(Math.abs(guardada.traidoEn.getTime() - Date.now())).toBeLessThan(120_000); // la hora de traída la pone la base
+      });
+
+      it("el festivo del calendario BVC (Jueves Santo de 2024): código 4 y sin pedidos", async () => {
+        let pedidos = 0;
+        const buscar: Buscar = async () => {
+          pedidos += 1;
+          return new Response("{}");
+        };
+        const r = await correrCicloIntradia(precios, { buscar, ahora: new Date("2024-03-28T17:00:00Z"), urlYahoo: "https://query1.finance.yahoo.com", pausaMs: 0 });
+        expect(r.codigo).toBe(4);
+        expect(pedidos).toBe(0);
+      });
+
+      it("los disparadores: solo yahoo, nada del futuro, sin precio sobre el tope ni no positivo; la hora de traída la pone la base", async () => {
+        const hora = "date_trunc('minute', now() - interval '1 hour')";
+        await expect(intradia(insertar("i-fuente", hora, { fuente: "otra" }))).rejects.toThrow(/solo guarda precios de yahoo/);
+        await expect(intradia(insertar("i-futuro", "now() + interval '1 hour'"))).rejects.toThrow(/no hay precios del futuro/);
+        await expect(intradia(insertar("i-segundos", "now() - interval '1 hour 7 seconds 3 milliseconds'"))).rejects.toThrow(/minuto exacto/);
+        await expect(intradia(insertar("i-antigua", "date_trunc('minute', now() - interval '3 days')"))).rejects.toThrow(/minuto exacto/);
+        await expect(intradia(insertar("i-tope", hora, { precio: "10000001" }))).rejects.toThrow(/precio_intradia_precio_chk/);
+        await expect(intradia(insertar("i-cero", hora, { precio: "0" }))).rejects.toThrow(/precio_intradia_precio_chk/);
+        await negado(`INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso", "traidoEn") SELECT 'x', 'x', now(), 1, 'yahoo', true, TIMESTAMPTZ '2019-02-11 10:37:00+00' WHERE false`);
+      });
+
+      it("la solo inserción: UPDATE nunca; DELETE solo de lo de más de 60 días, y depurarIntradia lo hace con el rol real", async () => {
+        await dueno.$executeRawUnsafe(insertar("i-reciente", "now() - interval '2 days'"));
+        await dueno.$executeRawUnsafe(insertar("i-viejo", "now() - interval '61 days'"));
+        await negado("UPDATE precio_intradia SET precio = precio WHERE false");
+        await expect(intradia(`DELETE FROM precio_intradia WHERE id = 'i-reciente'`)).rejects.toThrow(/solo inserci/);
+        await expect(intradia(`DELETE FROM precio_intradia WHERE id = 'i-viejo' OR id = 'i-reciente'`)).rejects.toThrow(/solo inserci/);
+        expect(await depurarIntradia(precios, new Date(), 60)).toBeGreaterThanOrEqual(1);
+        expect(await dueno.precioIntradia.count({ where: { id: "i-viejo" } })).toBe(0);
+        expect(await dueno.precioIntradia.count({ where: { id: "i-reciente" } })).toBe(1);
+      });
+
+      // El último negocio de la meta de Yahoo (precio_negocio), con el rol REAL: el ciclo lo guarda sin duplicar y la base acota lo
+      // que el servicio puede escribir (fuente, hora de traída, día de Colombia, futuro, tope) y lo que nunca puede (editar, borrar lo reciente).
+      describe("último negocio (precio_negocio) con inv_precios real", () => {
+        const segundoActual = Math.floor(Date.now() / 1000);
+        const yahooNegocio: Buscar = async () =>
+          new Response(JSON.stringify({ chart: { result: [{ meta: { currency: "COP", regularMarketTime: segundoActual - 180, regularMarketPrice: 990 }, timestamp: [], indicators: { quote: [{ close: [], volume: [] }] } }] } }));
+        const negocio = (sql: string) => precios.$executeRawUnsafe(sql);
+        const insertarNegocio = (id: string, instante: string, extra: { precio?: string; fuente?: string } = {}) =>
+          `INSERT INTO precio_negocio (id, "instrumentoId", instante, precio, fuente) VALUES ('${id}', '${conLote}', ${instante}, ${extra.precio ?? "1"}, '${extra.fuente ?? "yahoo:negocio"}')`;
+
+        it("el ciclo con inv_precios guarda el negocio de hoy una sola vez, con la hora de traída de la base", async () => {
+          const opciones = { buscar: yahooNegocio, ahora: new Date(), urlYahoo: "https://query1.finance.yahoo.com", pausaMs: 0, dormir: async () => undefined };
+          const r1 = await correrCicloIntradia(precios, opciones);
+          if (r1.codigo === 4 || horaCot < 1) return;
+          expect(r1).toMatchObject({ codigo: 0, fallidas: [] });
+          expect(r1.negociosNuevos).toBeGreaterThanOrEqual(1);
+          const r2 = await correrCicloIntradia(precios, opciones);
+          expect(r2).toMatchObject({ codigo: 0, negociosNuevos: 0 });
+          const filas = await dueno.precioNegocio.findMany({ where: { instrumentoId: conLote } });
+          expect(filas).toHaveLength(1);
+          expect(filas[0]).toMatchObject({ fuente: "yahoo:negocio" });
+          expect(filas[0]!.precio.toString()).toBe("990");
+          expect(Math.abs(filas[0]!.traidoEn.getTime() - Date.now())).toBeLessThan(120_000);
+        });
+
+        it("los disparadores: solo yahoo:negocio, nada del futuro ni de otro día, sin precio sobre el tope ni no positivo; la hora de traída la pone la base", async () => {
+          const hace1min = "now() - interval '1 minute'";
+          await expect(negocio(insertarNegocio("n-fuente", hace1min, { fuente: "yahoo" }))).rejects.toThrow(/solo guarda precios de yahoo:negocio/);
+          await expect(negocio(insertarNegocio("n-futuro", "now() + interval '1 hour'"))).rejects.toThrow(/no hay negocios del futuro/);
+          await expect(negocio(insertarNegocio("n-ayer", "now() - interval '2 days'"))).rejects.toThrow(/de hoy/);
+          await expect(negocio(insertarNegocio("n-tope", hace1min, { precio: "10000001" }))).rejects.toThrow(/precio_negocio_precio_chk/);
+          await expect(negocio(insertarNegocio("n-cero", hace1min, { precio: "0" }))).rejects.toThrow(/precio_negocio_precio_chk/);
+          await negado(`INSERT INTO precio_negocio (id, "instrumentoId", instante, precio, fuente, "traidoEn") SELECT 'x', 'x', now(), 1, 'yahoo:negocio', TIMESTAMPTZ '2019-02-11 10:37:00+00' WHERE false`);
+        });
+
+        it("la solo inserción: UPDATE nunca; DELETE solo de lo de más de 60 días, y depurarIntradia lo hace con el rol real", async () => {
+          await dueno.$executeRawUnsafe(insertarNegocio("n-reciente", "now() - interval '2 days'"));
+          await dueno.$executeRawUnsafe(insertarNegocio("n-viejo", "now() - interval '61 days'"));
+          await negado("UPDATE precio_negocio SET precio = precio WHERE false");
+          await expect(negocio(`DELETE FROM precio_negocio WHERE id = 'n-reciente'`)).rejects.toThrow(/solo inserci/);
+          await expect(negocio(`DELETE FROM precio_negocio WHERE id = 'n-viejo' OR id = 'n-reciente'`)).rejects.toThrow(/solo inserci/);
+          expect(await depurarIntradia(precios, new Date(), 60)).toBeGreaterThanOrEqual(1);
+          expect(await dueno.precioNegocio.count({ where: { id: "n-viejo" } })).toBe(0);
+          expect(await dueno.precioNegocio.count({ where: { id: "n-reciente" } })).toBe(1);
+        });
+
+        it("inv_precios no puede editar ni la fuente ni el precio de un negocio ya guardado (UPDATE negado)", async () => {
+          await negado("UPDATE precio_negocio SET fuente = 'otra' WHERE false");
+          await negado("UPDATE precio_negocio SET precio = 1 WHERE false");
+        });
+      });
+
+      // El historial de dividendos de Yahoo (dividendo_yahoo), con el rol REAL: el camino único guarda sin duplicar y registra una corrección como fila
+      // nueva; la base acota lo que el servicio escribe (fuente, futuro, antigüedad, tope; la hora de traída la pone ella) y lo que nunca puede: editar,
+      // borrar (sin DELETE ni UPDATE: el historial es permanente) ni con la marca de reversión, que solo sirve al dueño.
+      describe("historial de dividendos (dividendo_yahoo) con inv_precios real", () => {
+        const escribir = (sql: string) => precios.$executeRawUnsafe(sql);
+        const dia = "date_trunc('day', now())";
+        const insertar = (id: string, instante: string, extra: { valor?: string; fuente?: string } = {}) =>
+          `INSERT INTO dividendo_yahoo (id, "instrumentoId", instante, valor, fuente) VALUES ('${id}', '${conLote}', ${instante}, ${extra.valor ?? "1"}, '${extra.fuente ?? "yahoo:div"}')`;
+        const haceDias = (n: number): Date => new Date(Date.now() - n * 86_400_000);
+
+        it("el camino único guarda con inv_precios real sin duplicar; un valor corregido es una fila nueva y la hora de traída es de la base", async () => {
+          const evento = { instante: haceDias(30), valor: "100" };
+          expect((await guardarDividendos(precios, conLote, [evento], new Date())).nuevos).toBe(1);
+          expect((await guardarDividendos(precios, conLote, [evento], new Date())).nuevos).toBe(0);
+          const corregida = await guardarDividendos(precios, conLote, [{ ...evento, valor: "120" }], new Date());
+          expect(corregida).toMatchObject({ nuevos: 1, corregidos: 1 });
+          const filas = await dueno.dividendoYahoo.findMany({ where: { instrumentoId: conLote, fuente: "yahoo:div" }, orderBy: { valor: "asc" } });
+          expect(filas.map((f) => f.valor.toString())).toEqual(["100", "120"]);
+          expect(filas.every((f) => Math.abs(f.traidoEn.getTime() - Date.now()) < 120_000)).toBe(true);
+        });
+
+        it("los disparadores: solo yahoo:div, nada del futuro ni de más de 6 años, sin valor sobre el tope ni no positivo; la hora de traída no se puede mandar", async () => {
+          await expect(escribir(insertar("dy-fuente", `${dia} - interval '10 days'`, { fuente: "yahoo:negocio" }))).rejects.toThrow(/solo guarda dividendos de yahoo:div/);
+          await expect(escribir(insertar("dy-futuro", "now() + interval '1 hour'"))).rejects.toThrow(/del futuro/);
+          await expect(escribir(insertar("dy-viejo", "now() - interval '6 years 2 days'"))).rejects.toThrow(/más de 6 años/);
+          await expect(escribir(insertar("dy-tope", `${dia} - interval '11 days'`, { valor: "10000001" }))).rejects.toThrow(/dividendo_yahoo_valor_chk/);
+          await expect(escribir(insertar("dy-cero", `${dia} - interval '12 days'`, { valor: "0" }))).rejects.toThrow(/dividendo_yahoo_valor_chk/);
+          await negado(`INSERT INTO dividendo_yahoo (id, "instrumentoId", instante, valor, fuente, "traidoEn") SELECT 'x', 'x', now(), 1, 'yahoo:div', TIMESTAMPTZ '2019-02-11 10:37:00+00' WHERE false`);
+        });
+
+        it("el historial es permanente: inv_precios no puede editar, borrar ni vaciar la tabla, ni con la marca de reversión", async () => {
+          await negado("UPDATE dividendo_yahoo SET valor = 1 WHERE false");
+          await negado("UPDATE dividendo_yahoo SET fuente = 'otra' WHERE false");
+          await negado("DELETE FROM dividendo_yahoo WHERE false");
+          await negado("TRUNCATE dividendo_yahoo");
+          await dueno.$executeRawUnsafe(insertar("dy-permanente", `${dia} - interval '3 years'`));
+          await expect(
+            precios.$transaction(async (tx) => {
+              await tx.$executeRawUnsafe("SET LOCAL inv.reversion = 'on'");
+              await tx.$executeRawUnsafe(`DELETE FROM dividendo_yahoo WHERE id = 'dy-permanente'`);
+            }),
+          ).rejects.toThrow(/42501|permission denied/);
+          expect(await dueno.dividendoYahoo.count({ where: { id: "dy-permanente" } })).toBe(1);
+        });
+
+        it("el dueño, y solo él, corrige con la marca de reversión (el procedimiento de produccion.md)", async () => {
+          await dueno.$executeRawUnsafe(insertar("dy-correccion", `${dia} - interval '4 years'`));
+          await dueno.$transaction(async (tx) => {
+            await tx.$executeRawUnsafe("SET LOCAL inv.reversion = 'on'");
+            await tx.$executeRawUnsafe(`DELETE FROM dividendo_yahoo WHERE id = 'dy-correccion'`);
+          });
+          expect(await dueno.dividendoYahoo.count({ where: { id: "dy-correccion" } })).toBe(0);
+        });
+      });
+
+      // Las correcciones registradas del pedido final (correccion_precio_intradia), con el rol REAL: la cadena lineal, lo que la base acota
+      // (fuente, barra, día, instante, secuencia, precio anterior), la serialización por barra y la retención. La barra original no se toca.
+      describe("correcciones registradas (correccion_precio_intradia) con inv_precios real", () => {
+        const sql = (texto: string) => precios.$executeRawUnsafe(texto);
+        const esperar = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
+        const hora = "date_trunc('minute', now() - interval '1 hour')";
+        // Cambio de aislamiento (D-039, E3'): cada barra por defecto lleva su propio minuto (el índice único es instrumento + instante + fuente y todas comparten
+        // instrumento y fuente). De 65 a 100 minutos atrás: lejos de hora (60), de la barra del pedido final (10 minutos) y de las del ciclo (5 y 6),
+        // y siempre de hoy o de ayer en el día de Colombia, también cerca de su medianoche. Los instantes que las pruebas pasan explícitos no cambian.
+        let barrasCreadas = 0;
+        const instanteDistinto = () => {
+          barrasCreadas += 1;
+          return `date_trunc('minute', now() - interval '${60 + 5 * barrasCreadas} minutes')`;
+        };
+        const barra = (id: string, instante = instanteDistinto(), precio = "1000") =>
+          dueno.$executeRawUnsafe(`INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso") VALUES ('${id}', '${conLote}', ${instante}, ${precio}, 'yahoo', true)`);
+        /** Una corrección con el instante COPIADO de la barra (lo que hace el servicio); `extra` cambia lo que se quiera romper. */
+        const corregir = (id: string, barraId: string, secuencia: number, anterior: string, nuevo: string, extra: { fuente?: string; instante?: string } = {}) =>
+          `INSERT INTO correccion_precio_intradia (id, "precioIntradiaId", instante, secuencia, "precioAnterior", precio, fuente)
+           SELECT '${id}', '${barraId}', ${extra.instante ?? "instante"}, ${secuencia}, ${anterior}, ${nuevo}, '${extra.fuente ?? "yahoo"}' FROM precio_intradia WHERE id = '${barraId}'`;
+        const filas = (barraId: string) => dueno.correccionPrecioIntradia.findMany({ where: { precioIntradiaId: barraId }, orderBy: { secuencia: "asc" } });
+
+        it("la cadena lineal: 1000 → 990 (secuencia 1) y 990 → 985 (secuencia 2); la hora de observación la pone la base y la barra original sigue en 1000", async () => {
+          await barra("cp-cadena");
+          await sql(corregir("cp-c1", "cp-cadena", 1, "1000", "990"));
+          await sql(corregir("cp-c2", "cp-cadena", 2, "990", "985"));
+          const cadena = await filas("cp-cadena");
+          expect(cadena.map((f) => [f.secuencia, f.precioAnterior.toString(), f.precio.toString(), f.fuente])).toEqual([[1, "1000", "990", "yahoo"], [2, "990", "985", "yahoo"]]);
+          for (const f of cadena) expect(Math.abs(f.observadaEn.getTime() - Date.now())).toBeLessThan(120_000);
+          expect((await dueno.precioIntradia.findUniqueOrThrow({ where: { id: "cp-cadena" } })).precio.toString()).toBe("1000");
+        });
+
+        it("el servicio no puede fechar la observación (INSERT sin esa columna) ni editar nada (UPDATE negado)", async () => {
+          await negado(`INSERT INTO correccion_precio_intradia (id, "precioIntradiaId", instante, secuencia, "precioAnterior", precio, fuente, "observadaEn") SELECT 'x', 'x', now(), 1, 2, 1, 'yahoo', TIMESTAMPTZ '2019-02-11 10:37:00+00' WHERE false`);
+          await negado("UPDATE correccion_precio_intradia SET precio = precio WHERE false");
+          await negado("UPDATE correccion_precio_intradia SET fuente = 'otra' WHERE false");
+          await negado("TRUNCATE correccion_precio_intradia");
+        });
+
+        it("secuencia saltada, repetida o que no empieza en 1: la base la rechaza", async () => {
+          await barra("cp-secuencia");
+          await expect(sql(corregir("cp-s2", "cp-secuencia", 2, "1000", "990"))).rejects.toThrow(/secuencia/);
+          await sql(corregir("cp-s1", "cp-secuencia", 1, "1000", "990"));
+          await expect(sql(corregir("cp-s3", "cp-secuencia", 3, "990", "985"))).rejects.toThrow(/secuencia/);
+          await expect(sql(corregir("cp-s1b", "cp-secuencia", 1, "990", "985"))).rejects.toThrow(/secuencia/);
+          expect(await filas("cp-secuencia")).toHaveLength(1);
+        });
+
+        it("precioAnterior falso: tiene que ser el vigente (el original sin correcciones; el de la última corrección con ellas)", async () => {
+          await barra("cp-anterior");
+          await expect(sql(corregir("cp-a0", "cp-anterior", 1, "999", "990"))).rejects.toThrow(/precio anterior/);
+          await sql(corregir("cp-a1", "cp-anterior", 1, "1000", "990"));
+          await expect(sql(corregir("cp-a2", "cp-anterior", 2, "1000", "985"))).rejects.toThrow(/precio anterior/);
+          expect(await filas("cp-anterior")).toHaveLength(1);
+        });
+
+        it("la barra tiene que existir, ser de hoy o de ayer (día de Colombia) y su instante es el que se copia; la fuente solo yahoo", async () => {
+          await barra("cp-vieja", "date_trunc('minute', now() - interval '3 days')");
+          await expect(sql(corregir("cp-v1", "cp-vieja", 1, "1000", "990"))).rejects.toThrow(/de hoy o de ayer/);
+          await expect(sql(`INSERT INTO correccion_precio_intradia (id, "precioIntradiaId", instante, secuencia, "precioAnterior", precio, fuente) VALUES ('cp-no', 'no-existe', now(), 1, 1000, 990, 'yahoo')`)).rejects.toThrow(/la barra no existe/);
+          await barra("cp-copia");
+          await expect(sql(corregir("cp-i1", "cp-copia", 1, "1000", "990", { instante: "instante + interval '1 minute'" }))).rejects.toThrow(/instante/);
+          await expect(sql(corregir("cp-f1", "cp-copia", 1, "1000", "990", { fuente: "otra" }))).rejects.toThrow(/solo guarda correcciones de yahoo/);
+          expect(await filas("cp-copia")).toHaveLength(0);
+        });
+
+        it("la cadena tiene tope: la secuencia 11 se rechaza (CHECK) aunque la cadena sea lineal", async () => {
+          await barra("cp-tope");
+          let anterior = 1000;
+          for (let k = 1; k <= 10; k += 1) {
+            await sql(corregir(`cp-t${k}`, "cp-tope", k, String(anterior), String(anterior - 1)));
+            anterior -= 1;
+          }
+          await expect(sql(corregir("cp-t11", "cp-tope", 11, String(anterior), String(anterior - 1)))).rejects.toThrow(/correccion_precio_intradia_secuencia_chk/);
+          expect(await filas("cp-tope")).toHaveLength(10);
+        });
+
+        it("la barra tiene que ser de Yahoo: una barra de otra fuente no admite correcciones", async () => {
+          await dueno.$executeRawUnsafe(`INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso") VALUES ('cp-otra', '${conLote}', ${hora}, 1000, 'manual', true)`);
+          await expect(sql(corregir("cp-o1x", "cp-otra", 1, "1000", "990"))).rejects.toThrow(/la barra no existe|de yahoo/);
+          expect(await filas("cp-otra")).toHaveLength(0);
+        });
+
+        it("las CHECK: el mismo precio, secuencia 0 y un precio sobre el tope o no positivo", async () => {
+          await barra("cp-checks");
+          await expect(sql(corregir("cp-k1", "cp-checks", 1, "1000", "1000"))).rejects.toThrow(/correccion_precio_intradia_cambio_chk/);
+          await expect(sql(corregir("cp-k2", "cp-checks", 0, "1000", "990"))).rejects.toThrow(/la secuencia debe ser la siguiente/); // Cambio de aserción (D-039, E3'), capa 1: con inv_precios, el disparador corta la secuencia 0 antes del CHECK; el borde 11 lo prueba :842.
+          await expect(dueno.$executeRawUnsafe(corregir("cp-k2d", "cp-checks", 0, "1000", "990"))).rejects.toThrow(/correccion_precio_intradia_secuencia_chk/); // Cambio de aserción (D-039, E3'), capa 2: el dueño está exento del disparador (migración 20261127190000, l.98-100), así que el mismo INSERT llega al CHECK, que sigue en pie.
+          await expect(sql(corregir("cp-k3", "cp-checks", 1, "1000", "10000001"))).rejects.toThrow(/correccion_precio_intradia_precio_chk/);
+          await expect(sql(corregir("cp-k4", "cp-checks", 1, "1000", "0"))).rejects.toThrow(/correccion_precio_intradia_precio_chk/);
+        });
+
+        it("la solo inserción: DELETE de una corrección reciente rechazado; una de más de 60 días sí sale, y la barra no sale antes que sus correcciones (llave RESTRICT)", async () => {
+          await barra("cp-reciente");
+          await sql(corregir("cp-r1", "cp-reciente", 1, "1000", "990"));
+          await expect(sql(`DELETE FROM correccion_precio_intradia WHERE id = 'cp-r1'`)).rejects.toThrow(/solo inserci/);
+          const vieja = "date_trunc('minute', now() - interval '61 days')";
+          await barra("cp-antigua", vieja);
+          await dueno.$executeRawUnsafe(corregir("cp-o1", "cp-antigua", 1, "1000", "990"));
+          await expect(sql(`DELETE FROM precio_intradia WHERE id = 'cp-antigua'`)).rejects.toThrow(/correccion_precio_intradia_precioIntradiaId_fkey|foreign key/);
+          await expect(sql(`DELETE FROM correccion_precio_intradia WHERE id = 'cp-o1' OR id = 'cp-r1'`)).rejects.toThrow(/solo inserci/);
+          await sql(`DELETE FROM correccion_precio_intradia WHERE id = 'cp-o1'`);
+          await sql(`DELETE FROM precio_intradia WHERE id = 'cp-antigua'`);
+          expect(await dueno.precioIntradia.count({ where: { id: "cp-antigua" } })).toBe(0);
+          expect(await filas("cp-reciente")).toHaveLength(1);
+        });
+
+        it("el pedido final con inv_precios real: corrige 1.000 → 990 una sola vez y la barra original sigue intacta", async () => {
+          const minuto = Math.floor(Date.now() / 60_000) * 60 - 600;
+          const yahooFinal = (precio: number): Buscar => async () =>
+            new Response(JSON.stringify({ chart: { result: [{ meta: { currency: "COP" }, timestamp: [minuto], indicators: { quote: [{ close: [precio], volume: [5] }] } }] } }));
+          const opciones = (precio: number) => ({ buscar: yahooFinal(precio), ahora: new Date(), urlYahoo: "https://query1.finance.yahoo.com", pausaMs: 0, dormir: async () => undefined, final: true, especies: async () => [{ id: conLote, nemotecnico: "FICTPRA" }] });
+          const instante = new Date(minuto * 1000);
+          const horaLocal = new Date(Date.now() - 5 * 3_600_000).getUTCHours();
+          if (horaLocal < 1) return; // pasada la medianoche de Colombia la barra de hace 10 minutos sería de ayer
+          await dueno.$executeRawUnsafe(`INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso") VALUES ('cp-final', '${conLote}', to_timestamp(${minuto}), 1000, 'yahoo', true)`);
+          const r1 = await correrCicloIntradia(precios, opciones(990));
+          if (r1.codigo === 4) return; // fin de semana o festivo: el ciclo no pide nada
+          expect(r1).toMatchObject({ codigo: 0, fallidas: [], pedidoFinal: { corregidas: 1 } });
+          const r2 = await correrCicloIntradia(precios, opciones(990));
+          expect(r2.pedidoFinal).toMatchObject({ nuevas: 0, corregidas: 0 });
+          expect(await filas("cp-final")).toHaveLength(1);
+          expect((await dueno.precioIntradia.findUniqueOrThrow({ where: { id: "cp-final" } })).precio.toString()).toBe("1000");
+          expect(instante.getTime()).toBe((await dueno.precioIntradia.findUniqueOrThrow({ where: { id: "cp-final" } })).instante.getTime());
+        });
+
+        it("la retención con el rol real: depurarIntradia borra primero las correcciones y después la barra de más de 60 días", async () => {
+          await barra("cp-ret", "date_trunc('minute', now() - interval '65 days')");
+          await dueno.$executeRawUnsafe(corregir("cp-ret1", "cp-ret", 1, "1000", "990"));
+          await dueno.$executeRawUnsafe(corregir("cp-ret2", "cp-ret", 2, "990", "985"));
+          expect(await depurarIntradia(precios, new Date(), 60)).toBeGreaterThanOrEqual(3);
+          expect(await filas("cp-ret")).toHaveLength(0);
+          expect(await dueno.precioIntradia.count({ where: { id: "cp-ret" } })).toBe(0);
+        });
+
+        it("la carrera: dos correcciones de la misma barra a la vez se serializan; la segunda ve la primera y la base la rechaza por secuencia (no por duplicado)", async () => {
+          await barra("cp-carrera");
+          const primera = precios.$transaction(async (tx) => {
+            await tx.$executeRawUnsafe(corregir("cp-x1", "cp-carrera", 1, "1000", "990"));
+            await esperar(400);
+          });
+          await esperar(100);
+          const inicio = Date.now();
+          const segunda = sql(corregir("cp-x2", "cp-carrera", 1, "1000", "985"));
+          await expect(segunda).rejects.toThrow(/secuencia/);
+          expect(Date.now() - inicio).toBeGreaterThanOrEqual(200);
+          await primera;
+          expect((await filas("cp-carrera")).map((f) => f.precio.toString())).toEqual(["990"]);
+        });
+      });
+
+      // El escape del dueño (`inv.reversion = 'on'`) no sirve a inv_precios: la marca sola no basta, hace falta ser el dueño.
+      it.each([
+        ["precio_intradia", (id: string) => `INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso") VALUES ('${id}', '${conLote}', now() - interval '2 days', 1, 'yahoo', true)`],
+        ["precio_negocio", (id: string) => `INSERT INTO precio_negocio (id, "instrumentoId", instante, precio, fuente) VALUES ('${id}', '${conLote}', now() - interval '2 days', 1, 'yahoo:negocio')`],
+        [
+          "correccion_precio_intradia",
+          (id: string) =>
+            `WITH b AS (INSERT INTO precio_intradia (id, "instrumentoId", instante, precio, fuente, "conRetraso") VALUES ('b-${id}', '${conLote}', date_trunc('minute', now() - interval '2 days'), 1000, 'yahoo', true) RETURNING id, instante)
+             INSERT INTO correccion_precio_intradia (id, "precioIntradiaId", instante, secuencia, "precioAnterior", precio, fuente) SELECT '${id}', b.id, b.instante, 1, 1000, 990, 'yahoo' FROM b`,
+        ],
+      ])("con SET LOCAL inv.reversion = 'on', inv_precios sigue sin poder borrar una fila reciente de %s", async (tabla, insertar) => {
+        const id = `rev-${tabla}`;
+        await dueno.$executeRawUnsafe(insertar(id));
+        await expect(
+          precios.$transaction(async (tx) => {
+            await tx.$executeRawUnsafe("SET LOCAL inv.reversion = 'on'");
+            await tx.$executeRawUnsafe(`DELETE FROM ${tabla} WHERE id = '${id}'`);
+          }),
+        ).rejects.toThrow(/solo inserci/);
+        const quedan = await dueno.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM ${tabla} WHERE id = '${id}'`);
+        expect(Number(quedan[0]!.n)).toBe(1);
+      });
+
+      it("inv_precios no lee nada más del plan que la versión y la especie de las reglas", async () => {
+        await negado("SELECT accion FROM regla_plan");
+        await negado("SELECT cantidad FROM regla_plan");
+        await negado("SELECT nivel FROM regla_plan");
+        await negado("SELECT motivo FROM plan_version");
+        await negado("SELECT id FROM decision");
+      });
     });
 
     it("privilegios.sql parte de cero: lo que se le haya dado de más a inv_precios se le quita al reaplicarlo", async () => {
@@ -799,7 +1239,7 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
       expect(r.omitidos).toEqual(comoDueno.omitidos);
     });
 
-    it("el registro corre como inv_ia: registra con la hora de la base, no repite y suma el gasto; el último lo lee inv_app", async () => {
+    it("el registro corre como inv_ia: registra con la hora de la base, no repite; el último lo lee inv_app", async () => {
       const paquete = construirPaquete({ ...ENTRADAS_FICTICIAS.REGLAS(), avisos: ["ROLES_BASE_IA"] });
       const prompt = { version: "resumen-reglas-v1", hash: sha256Hex("prompt ficticio de roles-base") };
       const exito = { ok: true, puerta: "local", salidaCruda: "{}", modelo: "ornith:9b", modeloDigest: "digest-ficticio-roles", latenciaMs: 2311, tokensEntrada: 1931, tokensSalida: 287 } as const;
@@ -809,7 +1249,6 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
       expect(await yaPublicado(ia, { tipo: "REGLAS", fechaNegocio: paquete.hoy, hechosHash: paquete.hash, promptHash: prompt.hash, modeloDigest: exito.modeloDigest })).toBe(true);
       await expect(ultimoPublicado(ia, "REGLAS", paquete.hoy)).rejects.toThrow(/42501|permission denied/);
       expect((await ultimoPublicado(app, "REGLAS", paquete.hoy))?.id).toBe(r.id);
-      expect((await gastoDelMes(ia, "local", new Date(r.generadoEn.getTime() - 1), new Date(r.generadoEn.getTime() + 1))).tokensEntrada).toBe(1931);
     });
 
     for (const sql of [
@@ -870,6 +1309,154 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
     });
   });
 
+  // inv_alertas (el servicio de las alertas): con el SQL de crear-roles-prod.sh (NOLOGIN y sin clave hasta su secreto), los
+  // permisos de privilegios.sql (lista única permisos-alertas.ts) y las escrituras reales: inserta alertas sin fechar ninguna,
+  // no repite, no edita ni borra; inv_app inserta umbrales y vistas del dueño y nunca alertas. Se siembra a sí mismo.
+  describe("inv_alertas: el rol del servicio de las alertas", () => {
+    let alertas: PrismaClient;
+    let dueno: PrismaClient;
+    let sinSecreto: Array<Record<string, unknown>> = [];
+    let antesDelMigrador: unknown = null;
+    const creaciones: Array<ReturnType<typeof ejecutarSql>> = [];
+    const urlAlertas = () => `${conBase("inv_alertas", CLAVE_ALERTAS, BASE_PRUEBA)}&connection_limit=1`;
+    const negadoAl = async (sql: string) => {
+      await expect(alertas.$executeRawUnsafe(sql), sql).rejects.toThrow(/42501|permission denied|must be owner/);
+    };
+    const alertaDe = (id: string, extra = "") =>
+      `INSERT INTO alerta (id, dia, tipo, "instrumentoId", "reglaId", sentido, base, "motorVersion"${extra ? `, ${extra.split("=")[0]}` : ""}) VALUES ('${id}', (now() AT TIME ZONE 'UTC' - interval '5 hours')::date, 'NIVEL_CRUZADO', 'al-esp', 'al-regla', 'BAJO', 'CIERRE', 'alertas-v1'${extra ? `, ${extra.split("=")[1]}` : ""}) ON CONFLICT DO NOTHING`;
+
+    beforeAll(async () => {
+      const sqlRol = funcion(ruta008("scripts/crear-roles-prod.sh"), "sql_rol_alertas", { PATH: process.env.PATH });
+      if (sqlRol.status !== 0) throw new Error(`sql_rol_alertas: ${sqlRol.stderr}`);
+      const archivo = path.join(carpetaTemporal("rol-alertas"), "rol-alertas.sql");
+      writeFileSync(archivo, sqlRol.stdout);
+      for (let i = 0; i < 2; i += 1) creaciones.push(ejecutarSql(archivo, superusuario(BASE_PRUEBA)));
+      sinSecreto = await admin.$queryRawUnsafe<Array<Record<string, unknown>>>("SELECT rolcanlogin, rolpassword IS NULL AS sin_clave FROM pg_authid WHERE rolname = 'inv_alertas'");
+      const enPrueba = new PrismaClient({ datasources: { db: { url: superusuario(BASE_PRUEBA) } } });
+      await enPrueba.$executeRawUnsafe(`ALTER ROLE inv_alertas WITH LOGIN PASSWORD '${CLAVE_ALERTAS}'`);
+      await enPrueba.$disconnect();
+      alertas = new PrismaClient({ datasources: { db: { url: urlAlertas() } } });
+      antesDelMigrador = await alertas.$queryRawUnsafe("SELECT id FROM instrumento LIMIT 1").then(() => "leyó", (e: unknown) => String(e));
+      dueno = new PrismaClient({ datasources: { db: { url: conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA) } } });
+      const r = ejecutarSql(ruta008("docker/migrador/privilegios.sql"), conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA));
+      if (r.status !== 0) throw new Error(`privilegios.sql con inv_alertas: ${r.stderr}`);
+      await dueno.$executeRawUnsafe(`INSERT INTO usuario (id, email, rol) VALUES ('al-dueno', 'al-dueno@ejemplo.invalid', 'DUENO'), ('al-familia', 'al-familia@ejemplo.invalid', 'FAMILIA')`);
+      await dueno.$executeRawUnsafe(`INSERT INTO instrumento (id, tipo, nemotecnico, nombre) VALUES ('al-esp', 'ACCION', 'FICTICIA-AL', 'Especie ficticia de alertas')`);
+      await dueno.$executeRawUnsafe(`INSERT INTO plan_version (id, version, "vigenteDesde", motivo, "aprobadaPorId") VALUES ('al-plan', 970001, '2027-01-04', 'ficticio', 'al-dueno')`);
+      await dueno.$executeRawUnsafe(`INSERT INTO regla_plan (id, "planVersionId", "instrumentoId", condicion, nivel, accion, detalle) VALUES ('al-regla', 'al-plan', 'al-esp', 'CIERRE_BAJO', 1100, 'NO_ACTUAR', 'ficticio')`);
+    }, 120_000);
+
+    afterAll(async () => {
+      await alertas?.$disconnect();
+      await dueno?.$disconnect();
+    });
+
+    it("el SQL del script lo crea NOLOGIN, sin clave e idempotente; recién creado no lee nada", () => {
+      for (const c of creaciones) expect(c.status, c.stderr).toBe(0);
+      expect(sinSecreto).toEqual([{ rolcanlogin: false, sin_clave: true }]);
+      expect(String(antesDelMigrador)).toMatch(/42501|permission denied/);
+    });
+
+    it("atributos: NOINHERIT, sin superusuario, sin crear bases ni roles, sin replicación ni BYPASSRLS, 2 conexiones y sus topes", async () => {
+      const filas = await admin.$queryRawUnsafe<Array<Record<string, unknown>>>(
+        "SELECT rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'inv_alertas'",
+      );
+      expect(filas).toEqual([{ rolinherit: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolconnlimit: 2 }]);
+      const ajustes = await admin.$queryRawUnsafe<Array<{ ajuste: string }>>("SELECT unnest(rolconfig) AS ajuste FROM pg_roles WHERE rolname = 'inv_alertas' ORDER BY 1");
+      expect(ajustes.map((a) => a.ajuste)).toEqual(["idle_in_transaction_session_timeout=30s", "log_error_verbosity=terse", "statement_timeout=60s"]);
+    });
+
+    it("el catálogo tiene exactamente los permisos de la lista, por columna; nada de tabla, secuencia, por defecto, TEMP ni CREATE", async () => {
+      const columnas = await dueno.$queryRawUnsafe<Array<{ fila: string }>>(
+        `SELECT c.relname || '.' || a.attname || ' ' || x.privilege_type AS fila
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace,
+                aclexplode(a.attacl) x
+          WHERE n.nspname = 'public' AND x.grantee = 'inv_alertas'::regrole ORDER BY 1`,
+      );
+      expect(columnas.map((f) => f.fila).sort()).toEqual(filasAlertas(PERMISOS_ALERTAS));
+      const deTabla = await dueno.$queryRawUnsafe<Array<{ n: bigint }>>("SELECT count(*) AS n FROM pg_class c, aclexplode(c.relacl) x WHERE x.grantee = 'inv_alertas'::regrole");
+      expect(Number(deTabla[0]!.n)).toBe(0);
+      const porDefecto = await dueno.$queryRawUnsafe<Array<{ n: bigint }>>("SELECT count(*) AS n FROM pg_default_acl d, aclexplode(d.defaclacl) x WHERE x.grantee = 'inv_alertas'::regrole");
+      expect(Number(porDefecto[0]!.n)).toBe(0);
+      const base = await dueno.$queryRawUnsafe<Array<Record<string, boolean>>>(
+        `SELECT has_database_privilege('inv_alertas', current_database(), 'CONNECT') AS conecta,
+                has_database_privilege('inv_alertas', current_database(), 'CREATE') AS crea,
+                has_database_privilege('inv_alertas', current_database(), 'TEMP') AS temporal,
+                has_schema_privilege('inv_alertas', 'public', 'USAGE') AS usa,
+                has_schema_privilege('inv_alertas', 'public', 'CREATE') AS crea_en_esquema`,
+      );
+      expect(base).toEqual([{ conecta: true, crea: false, temporal: false, usa: true, crea_en_esquema: false }]);
+    });
+
+    it("lee lo que necesita (control positivo) y no lee el motivo, la acción ni el correo", async () => {
+      await expect(alertas.$queryRawUnsafe(`SELECT id, version, "alertaCercaPct" FROM umbral_version`)).resolves.toBeDefined();
+      // Cambio de aislamiento (D-039, E3'): regla_plan es de solo inserción y otra prueba del archivo ya creó una fila; se mira solo la sembrada aquí.
+      const sembrada = await alertas.$queryRawUnsafe<Array<{ id: string; condicion: string; nivel: { toString(): string } }>>(`SELECT id, condicion, nivel FROM regla_plan WHERE id = 'al-regla'`);
+      expect(sembrada.map((f) => [f.id, f.condicion, f.nivel.toString()])).toEqual([["al-regla", "CIERRE_BAJO", "1100"]]);
+      for (const sql of ["SELECT motivo FROM umbral_version", "SELECT accion FROM regla_plan", "SELECT email FROM usuario", "SELECT \"costoTotal\" FROM lote"]) {
+        await expect(alertas.$queryRawUnsafe(sql), sql).rejects.toThrow(/42501|permission denied/);
+      }
+    });
+
+    it("inserta una alerta con la hora de la base, no la repite y no puede fecharla", async () => {
+      await expect(alertas.$executeRawUnsafe(alertaDe("al-1"))).resolves.toBe(1);
+      await expect(alertas.$executeRawUnsafe(alertaDe("al-2"))).resolves.toBe(0);
+      const filas = await dueno.$queryRawUnsafe<Array<{ cerca: boolean }>>(`SELECT abs(extract(epoch FROM now() - "detectadaEn")) < 60 AS cerca FROM alerta WHERE id = 'al-1'`);
+      expect(filas).toEqual([{ cerca: true }]);
+      await negadoAl(alertaDe("al-3", `"detectadaEn"='2020-01-01'`));
+    });
+
+    for (const sql of [
+      "UPDATE alerta SET precio = 1",
+      "DELETE FROM alerta",
+      "TRUNCATE alerta",
+      `INSERT INTO alerta_vista (id, "alertaId", "usuarioId") VALUES ('x', 'al-1', 'al-dueno')`,
+      `INSERT INTO umbral_version (id) VALUES ('x')`,
+      "UPDATE regla_plan SET nivel = 1",
+      "SET ROLE inv_dueno",
+      "CREATE TEMP TABLE al_intrusa (x int)",
+      "CREATE TABLE al_intrusa (x int)",
+    ]) {
+      it(`inv_alertas NO puede: ${sql}`, async () => {
+        await negadoAl(sql);
+      });
+    }
+
+    it("inv_alertas NO puede saltarse la solo inserción con SET LOCAL inv.reversion (no tiene UPDATE ni DELETE)", async () => {
+      await expect(alertas.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL inv.reversion = 'on'");
+        await tx.$executeRawUnsafe("DELETE FROM alerta");
+      })).rejects.toThrow(/42501|permission denied/);
+    });
+
+    it("inv_app lee las alertas, inserta umbrales y la vista del dueño (la familia no) y NUNCA una alerta", async () => {
+      await expect(app.$queryRawUnsafe("SELECT count(*) FROM alerta")).resolves.toBeDefined();
+      const umbral = (extra = "") =>
+        `INSERT INTO umbral_version (id, version, "alertaCercaPct", "alertaCercaActiva", "alertaNivelCruzadoActiva", "alertaMovimientoPct", "alertaMovimientoActiva", "alertaCaidaPct", "alertaCaidaActiva", "alertaDatoViejoMin", "alertaDatoViejoActiva", "alertaExDiasHabiles", "alertaExActiva", motivo, "autorId"${extra ? ", \"creadaEn\"" : ""}) VALUES ('al-u1', 1, 3, true, true, 3, true, 2, true, 30, true, 3, true, 'ficticio', 'al-dueno'${extra ? ", now()" : ""})`;
+      await expect(app.$executeRawUnsafe(umbral())).resolves.toBe(1);
+      await expect(app.$executeRawUnsafe(umbral("con instante"))).rejects.toThrow(/42501|permission denied/);
+      await expect(app.$executeRawUnsafe(`INSERT INTO alerta_vista (id, "alertaId", "usuarioId") VALUES ('al-v1', 'al-1', 'al-dueno')`)).resolves.toBe(1);
+      await expect(app.$executeRawUnsafe(`INSERT INTO alerta_vista (id, "alertaId", "usuarioId") VALUES ('al-v2', 'al-1', 'al-familia')`)).rejects.toThrow(/dueño/);
+      await expect(app.$executeRawUnsafe(`INSERT INTO alerta_vista (id, "alertaId", "usuarioId", "vistaEn") VALUES ('al-v3', 'al-1', 'al-dueno', now())`)).rejects.toThrow(/42501|permission denied/);
+      for (const sql of [alertaDe("al-9"), "UPDATE alerta SET precio = 1", "DELETE FROM alerta", "UPDATE alerta_vista SET \"usuarioId\" = 'al-familia'"]) {
+        await expect(app.$executeRawUnsafe(sql), sql).rejects.toThrow(/42501|permission denied/);
+      }
+    });
+
+    it("el guardián falla si inv_alertas es miembro del dueño de las tablas de las alertas", async () => {
+      const guardian = () => ejecutarSql(ruta008("scripts/verificar-esquema.sql"), conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA));
+      expect(guardian().status).toBe(0);
+      await admin.$executeRawUnsafe("GRANT inv_dueno TO inv_alertas");
+      try {
+        const r = guardian();
+        expect(r.status).not.toBe(0);
+        for (const t of ["umbral_version", "alerta", "alerta_vista"]) expect(r.stderr + r.stdout).toMatch(new RegExp(`rol con privilegios del dueño inv_alertas en ${t}\\b`));
+      } finally {
+        await admin.$executeRawUnsafe("REVOKE inv_dueno FROM inv_alertas");
+      }
+    });
+  });
+
   it("el guardián del esquema pasa en la base recién migrada (definiciones exactas de PostgreSQL 16)", () => {
     const r = ejecutarSql(ruta008("scripts/verificar-esquema.sql"), conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA));
     expect(r.status, r.stderr).toBe(0);
@@ -916,6 +1503,84 @@ describe.skipIf(!EN_CI)("roles de producción en PostgreSQL real (solo CI)", () 
     expect(r.status).not.toBe(0);
     expect(r.stderr + r.stdout).toMatch(/orden_solo_insercion/);
     await dueno.$disconnect();
+  });
+
+  // inv_lectura (D-038, el rol de lectura del Líder): con el SQL de crear-roles-prod.sh (NOLOGIN, sin clave, miembro de nada) y los permisos de
+  // privilegios.sql. Solo CI, como las demás; la ejecución real en local, con ROLLBACK, es tests/integracion/roles-lectura-local.test.ts.
+  describe("inv_lectura: el rol de lectura del Líder", () => {
+    const creaciones: Array<ReturnType<typeof ejecutarSql>> = [];
+    const privilegios: Array<ReturnType<typeof ejecutarSql>> = [];
+    let lectura: PrismaClient;
+    let dueno: PrismaClient;
+
+    beforeAll(async () => {
+      const sqlRol = funcion(ruta008("scripts/crear-roles-prod.sh"), "sql_rol_lectura", { PATH: process.env.PATH });
+      if (sqlRol.status !== 0) throw new Error(`sql_rol_lectura: ${sqlRol.stderr}`);
+      const archivo = path.join(carpetaTemporal("rol-lectura"), "rol-lectura.sql");
+      writeFileSync(archivo, sqlRol.stdout);
+      for (let i = 0; i < 2; i += 1) creaciones.push(ejecutarSql(archivo, superusuario(BASE_PRUEBA)));
+      for (let i = 0; i < 2; i += 1) privilegios.push(ejecutarSql(ruta008("docker/migrador/privilegios.sql"), conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA)));
+      dueno = new PrismaClient({ datasources: { db: { url: conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA) } } });
+      // Superusuario, no inv_dueno: inv_dueno no es miembro de inv_lectura (el script quita las membresías en los dos sentidos), así que su SET ROLE daría 42501
+      // («permission denied to set role») fuera del SAVEPOINT. El superusuario sí puede hacer SET ROLE, y su REVOKE/GRANT sobre el esquema se aplica como si lo hiciera el dueño.
+      lectura = new PrismaClient({ datasources: { db: { url: `${superusuario(BASE_PRUEBA)}&connection_limit=1` } } });
+    }, 120_000);
+
+    afterAll(async () => {
+      await lectura?.$disconnect();
+      await dueno?.$disconnect();
+    });
+
+    it("la función del script se ejecuta dos veces y privilegios.sql dos veces, sin error", () => {
+      for (const c of [...creaciones, ...privilegios]) expect(c.status, c.stderr).toBe(0);
+    });
+
+    it("los siete atributos en false y sin clave", async () => {
+      const filas = await admin.$queryRawUnsafe<Array<Record<string, boolean>>>(
+        "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit FROM pg_roles WHERE rolname = 'inv_lectura'",
+      );
+      expect(filas).toEqual([{ rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolinherit: false }]);
+      const clave = await admin.$queryRawUnsafe<Array<{ sin_clave: boolean }>>("SELECT rolpassword IS NULL AS sin_clave FROM pg_authid WHERE rolname = 'inv_lectura'");
+      expect(clave).toEqual([{ sin_clave: true }]);
+    });
+
+    it("cero filas en pg_auth_members, en los dos sentidos", async () => {
+      const filas = await admin.$queryRawUnsafe<Array<{ n: bigint }>>(
+        "SELECT count(*) AS n FROM pg_auth_members WHERE member = 'inv_lectura'::regrole OR roleid = 'inv_lectura'::regrole",
+      );
+      expect(Number(filas[0]!.n)).toBe(0);
+    });
+
+    // La base de CI es una PostgreSQL 16 nueva (PUBLIC con USAGE de partida) y crear-roles-prod.sql ya corrió aquí; aun así, la precondición se fija DENTRO de una
+    // transacción que se deshace (superusuario, que actúa como el dueño del esquema), con PUBLIC con USAGE o sin él, ejecutando la línea literal del archivo.
+    it.each(["base-nueva", "base-reiniciada"] as const)("con SET ROLE inv_lectura: un SELECT real funciona; INSERT y un SELECT de orden dan 42501 · PUBLIC: %s", async (estado) => {
+      class Deshacer extends Error {}
+      const resultados: Array<string | null> = [];
+      const intentar = async (tx: Pick<PrismaClient, "$executeRawUnsafe" | "$queryRawUnsafe">, sql: string): Promise<string | null> => {
+        await tx.$executeRawUnsafe("SAVEPOINT intento");
+        try {
+          await tx.$queryRawUnsafe(sql);
+          await tx.$executeRawUnsafe("RELEASE SAVEPOINT intento");
+          return null;
+        } catch (e) {
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT intento");
+          return String((e as { meta?: { code?: string } }).meta?.code ?? e);
+        }
+      };
+      await lectura
+        .$transaction(async (tx) => {
+          await precondicionPublic(tx, estado);
+          await tx.$executeRawUnsafe("SET LOCAL ROLE inv_lectura");
+          resultados.push(await intentar(tx, 'SELECT numero, "creadaEn" FROM public.simulacion_guardada LIMIT 1'));
+          resultados.push(await intentar(tx, "INSERT INTO public.simulacion_guardada (id) VALUES ('x') RETURNING id"));
+          resultados.push(await intentar(tx, "SELECT * FROM public.orden"));
+          throw new Deshacer();
+        })
+        .catch((e: unknown) => {
+          if (!(e instanceof Deshacer)) throw e;
+        });
+      expect(resultados).toEqual([null, "42501", "42501"]);
+    });
   });
 });
 

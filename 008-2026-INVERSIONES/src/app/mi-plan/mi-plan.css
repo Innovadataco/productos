@@ -1,0 +1,20 @@
+/* Inversiones · «Mi plan» (R4). Usa los tokens de tablero.css (claro y oscuro) y las clases de edicion.css; todo dentro de .edicion. */
+.edicion .mi-plan { display: grid; gap: 22px; max-width: 980px; }
+.edicion .mi-plan > p, .edicion .mi-plan h2 { margin: 0; }
+.edicion .mi-plan h2 { font-family: var(--display); font-weight: 400; font-size: 32px; margin-bottom: 12px; }
+.edicion .mi-plan-especie, .edicion .mi-plan-generales { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 16px; margin: 0 0 14px; }
+.edicion .mi-plan-especie h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 24px; }
+.edicion .mi-plan-resumen { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.edicion .mi-plan-solo-si { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 12px; min-width: 0; margin: 0; }
+.edicion .mi-plan-solo-si legend { font-weight: 700; padding: 0 6px; }
+.edicion .mi-plan-excepcion { display: grid; gap: 8px; align-items: end; margin-bottom: 10px; }
+.edicion .mi-plan-explica summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.edicion .mi-plan-explica ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.edicion .mi-plan-guardada { font-weight: 700; }
+.edicion .mi-plan-todo { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 16px; display: grid; gap: 12px; }
+.edicion .mi-plan-todo h2 { margin: 0; font-size: 24px; }
+.mi-plan-dialogo-fondo { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.5); }
+.mi-plan-dialogo { background: var(--panel, #fff); color: var(--ink, inherit); border: 1px solid var(--line, #888); border-radius: 16px; padding: 20px; width: min(480px, 100%); display: grid; gap: 12px; }
+.mi-plan-dialogo h2 { margin: 0; font-size: 24px; }
+.mi-plan-dialogo p { margin: 0; }
+.mi-plan-dialogo-botones { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
