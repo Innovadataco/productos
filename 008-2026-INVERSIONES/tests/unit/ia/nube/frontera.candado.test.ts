@@ -125,13 +125,13 @@ describe("candado de la frontera de la nube · el código real", () => {
     const todos = archivos(SRC).filter((p) => !p.startsWith(`${NUBE}${path.sep}`));
     expect(todos.length).toBeGreaterThan(100);
     expect(todos.filter((p) => importaSdk(readFileSync(p, "utf8"))).map((p) => path.relative(RAIZ, p))).toEqual([]);
-  });
+  }, 30 * 1000); // en la CI del 13-12-2026 tardó 1,9 s, contra los 5 s por omisión de vitest
 
   it("ningún archivo «use client» importa la carpeta de la nube", () => {
     const deCliente = archivos(SRC).filter((p) => esDeCliente(readFileSync(p, "utf8")));
     expect(deCliente.length).toBeGreaterThan(0);
     expect(deCliente.filter((p) => importaNube(readFileSync(p, "utf8"), p)).map((p) => path.relative(RAIZ, p))).toEqual([]);
-  });
+  }, 30 * 1000); // en la CI del 13-12-2026 tardó 6,0 s y pasó los 5 s por omisión de vitest
 
   it("dentro de la carpeta: sin API beta, sin respaldos de otro modelo, sin process.env; la llave se revela solo en el transporte", () => {
     for (const nombre of ARCHIVOS_NUBE) {

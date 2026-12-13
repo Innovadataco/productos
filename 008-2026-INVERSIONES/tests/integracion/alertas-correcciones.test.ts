@@ -49,7 +49,7 @@ afterAll(async () => {
   await limpiarPlan(db, [idPlan]);
   await limpiarEspecies(db, { instrumentos: especies, cargas: [] });
   await db.$disconnect();
-});
+}, 60 * 1000); // en la CI del 13-12-2026 este afterAll pasó los 10 s por omisión de vitest (hookTimeout)
 
 describe("leerEntrada · el precio vigente de la barra, con los privilegios de inv_alertas", () => {
   it("el rol lee de las correcciones solo la barra, la secuencia y el precio, y no escribe", async () => {
