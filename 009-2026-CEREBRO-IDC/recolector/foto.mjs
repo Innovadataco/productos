@@ -14,6 +14,7 @@ import { TAREAS } from './tareas.mjs';
 import { generada, horaBogota } from './tiempo.mjs';
 import { congelar, ok, falla } from './resultado.mjs';
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
+import { enmascararTexto } from './direcciones.mjs';
 
 const ESQUEMA = 'cerebro-2';
 const TOPE_FECHA = 40;
@@ -27,6 +28,9 @@ const textoONulo = (texto, max) => {
   return t === '' ? null : t;
 };
 
+/** Como `textoONulo`, con las mascaras antes del tope (el texto y el detalle de los eventos). */
+const libreONulo = (texto, max) => textoONulo(enmascararTexto(texto), max);
+
 /**
  * @param {object} e evento interno (con `ms`)
  * @returns {object} evento de la foto (con `hora`)
@@ -35,7 +39,7 @@ function eventoDeFoto(e) {
   return {
     hora: horaBogota(e.ms), tipo: e.tipo, de: e.de, para: e.para,
     repo: e.repo, producto: e.producto, cantidad: e.cantidad,
-    texto: textoONulo(e.texto, TOPE_TITULO), detalle: textoONulo(e.detalle, TOPE_TEXTO),
+    texto: libreONulo(e.texto, TOPE_TITULO), detalle: libreONulo(e.detalle, TOPE_TEXTO),
     herramienta: textoONulo(e.herramienta, TOPE_HERRAMIENTA), objetivo: textoONulo(e.objetivo, TOPE_TITULO),
     para_nombre: textoONulo(e.para_nombre, TOPE_NOMBRE),
   };
@@ -43,7 +47,7 @@ function eventoDeFoto(e) {
 
 /** `ultima_hora` y `ultima_texto` de una ultima accion o llamada, o los dos en `null`. */
 function ultima(accion) {
-  const texto = accion === undefined || accion === null ? null : textoONulo(accion.texto, TOPE_TITULO);
+  const texto = accion === undefined || accion === null ? null : libreONulo(accion.texto, TOPE_TITULO);
   return { ultima_hora: texto === null ? null : horaBogota(accion.ms), ultima_texto: texto };
 }
 
@@ -76,7 +80,7 @@ function armarNodos({
  * @returns {object} el item de la foto, sin la clave interna
  */
 const itemDeFoto = (i) => ({
-  de: i.de, para: i.para, fecha: cortar(i.fecha, TOPE_FECHA), titulo: cortar(i.titulo, TOPE_TITULO), cuerpo: cortar(i.cuerpo, TOPE_TEXTO),
+  de: i.de, para: i.para, fecha: cortar(i.fecha, TOPE_FECHA), titulo: cortar(enmascararTexto(i.titulo), TOPE_TITULO), cuerpo: cortar(enmascararTexto(i.cuerpo), TOPE_TEXTO),
 });
 
 /**

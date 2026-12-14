@@ -4,11 +4,15 @@
  */
 import {
   ROLES, TRABAJANDO_MS, ACTIVO_MS, PRODUCTOS_VIGIA, CARPETA_PRODUCTO, DESARROLLO_DE_PRODUCTO,
-  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO, PRODUCTO_DE_ROL,
+  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO, PRODUCTO_DE_ROL, NOMBRE_ROL,
 } from './constantes.mjs';
 import { INTEGRACIONES } from './integraciones.mjs';
 import { congelar } from './resultado.mjs';
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
+import { enmascararTexto } from './direcciones.mjs';
+
+/** Texto libre de un evento: enmascarado y luego con tope (la mascara va antes, para no dejar un fragmento de id). */
+const limitar = (texto, max) => cortar(enmascararTexto(texto), max);
 
 const TOPE_HERRAMIENTA = 80;
 const TOPE_NOMBRE = 80;
@@ -127,7 +131,7 @@ export function productoDeCarpeta(carpeta) {
 function textoDeGrupo(asuntos, n) {
   const lista = [...asuntos].sort((a, b) => b.ms - a.ms).map((a) => a.asunto);
   if (lista.length === 0) return { texto: null, detalle: null };
-  return { texto: cortar(lista[0], TOPE_TITULO), detalle: n > 1 ? cortar(lista.join('\n'), TOPE_TEXTO) : null };
+  return { texto: limitar(lista[0], TOPE_TITULO), detalle: n > 1 ? limitar(lista.join('\n'), TOPE_TEXTO) : null };
 }
 
 /**
@@ -241,19 +245,25 @@ const sinTexto = (t) => typeof t !== 'string' || t.trim() === '';
  */
 const eventoAccion = (rol, accion) => ({
   tipo: 'SESION', ms: accion.ms, de: rol, para: null, repo: null, producto: null, cantidad: null,
-  texto: cortar(accion.texto, TOPE_TITULO), detalle: null,
+  texto: limitar(accion.texto, TOPE_TITULO), detalle: null,
 });
 
 /** `para_nombre` de un mensaje cuyo destinatario no se pudo nombrar: el esquema lo exige en SESION_MSG. */
 const DESTINO_SIN_NOMBRE = 'Sin identificar';
+
+/** Nombre visible del destino: el canonico del rol si `para` lo es; si no, el que llego o `Sin identificar`. */
+function nombreDestino(m) {
+  if (ROLES.includes(m.para)) return NOMBRE_ROL[m.para];
+  return sinTexto(m.para_nombre) ? DESTINO_SIN_NOMBRE : cortar(m.para_nombre, TOPE_NOMBRE);
+}
 
 /** SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego (o `Sin identificar`). */
 function eventoMensaje(m) {
   if (sinTexto(m?.texto)) return null;
   return {
     tipo: 'SESION_MSG', ms: m.ms, de: ROLES.includes(m.de) ? m.de : null, para: ROLES.includes(m.para) ? m.para : null,
-    para_nombre: sinTexto(m.para_nombre) ? DESTINO_SIN_NOMBRE : cortar(m.para_nombre, TOPE_NOMBRE),
-    repo: null, producto: null, cantidad: null, texto: cortar(m.texto, TOPE_TITULO), detalle: sinTexto(m.detalle) ? null : cortar(m.detalle, TOPE_TEXTO),
+    para_nombre: nombreDestino(m),
+    repo: null, producto: null, cantidad: null, texto: limitar(m.texto, TOPE_TITULO), detalle: sinTexto(m.detalle) ? null : limitar(m.detalle, TOPE_TEXTO),
   };
 }
 
@@ -262,8 +272,8 @@ function eventoLlamada(l) {
   if (!ROLES.includes(l?.de) || !INTEGRACIONES.includes(l.para) || sinTexto(l.herramienta)) return null;
   return {
     tipo: 'INTEGRACION', ms: l.ms, de: l.de, para: l.para, repo: null, producto: PRODUCTO_DE_ROL[l.de] ?? null, cantidad: null,
-    herramienta: cortar(l.herramienta, TOPE_HERRAMIENTA), objetivo: sinTexto(l.objetivo) ? null : cortar(l.objetivo, TOPE_TITULO),
-    texto: null, detalle: sinTexto(l.detalle) ? null : cortar(l.detalle, TOPE_TEXTO),
+    herramienta: cortar(l.herramienta, TOPE_HERRAMIENTA), objetivo: sinTexto(l.objetivo) ? null : limitar(l.objetivo, TOPE_TITULO),
+    texto: null, detalle: sinTexto(l.detalle) ? null : limitar(l.detalle, TOPE_TEXTO),
   };
 }
 

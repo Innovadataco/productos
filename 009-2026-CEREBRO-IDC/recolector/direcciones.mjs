@@ -20,3 +20,20 @@ export const quitarUuid = (texto) => texto.replace(RE_PREFIJO_MCP_UUID, '').repl
 
 /** @returns {string|null} la direccion si cumple el formato exacto (sin recortar ni normalizar); si no, `null` (nunca el texto crudo) */
 export const direccionValida = (v) => (typeof v === 'string' && RE_DIRECCION.test(v) ? v : null);
+
+// Con `.sock`, o, si el tope de largo de la lectura cortó la ruta antes (`uds:/tmp/cc-socks/…`), hasta el fin de la palabra.
+const RE_SOCKET_EN_TEXTO = /(?:uds:)?\/tmp\/cc-socks(?:\/[^\s"'`]*?\.sock|[^\s"'`]*)/gi;
+const RE_SESION_EN_TEXTO = /local_[0-9a-z_-]{6,}/gi;
+const RE_UUID_CON_GUIONES = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * El UNICO punto de las mascaras de la foto: en el texto libre, un socket (con o sin `uds:`) sale «[dirección]»,
+ * un id `local_` de 6 o mas caracteres «[sesión]» y un UUID con guiones «[conector]». Se aplica al armar los eventos,
+ * ANTES del tope de largo. Dominios, sha y hexadecimales sin guiones no se tocan.
+ * @param {unknown} texto
+ * @returns {unknown} el texto enmascarado; lo que no es texto pasa igual
+ */
+export const enmascararTexto = (texto) => (typeof texto !== 'string' ? texto : texto
+  .replace(RE_SOCKET_EN_TEXTO, '[dirección]')
+  .replace(RE_SESION_EN_TEXTO, '[sesión]')
+  .replace(RE_UUID_CON_GUIONES, '[conector]'));

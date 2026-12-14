@@ -7,6 +7,7 @@
 import { normalizarRol } from './roles.mjs';
 import { NOMBRE_ROL } from './constantes.mjs';
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
+import { enmascararTexto } from './direcciones.mjs';
 
 const MISMO_MENSAJE_MS = 60 * 1000;
 const TOPE_NOMBRE = 80;
@@ -58,11 +59,11 @@ function evento({ saliente, entrante }, resolver, rolDeDireccion) {
   const receptor = entrante === undefined ? null : resolver(entrante.sesion).rol;
   const para = paraRol ?? receptor;
   // El nombre visible es el que se escribio o el del rol; una direccion no se escribe nunca.
-  const nombre = saliente?.para ?? (para === null ? null : NOMBRE_ROL[para]) ?? null;
+  const nombre = para === null ? (saliente?.para ?? null) : NOMBRE_ROL[para];
   const texto = saliente?.resumen ?? primeraLinea(base.texto);
   return {
     tipo: 'SESION_MSG', ms: base.ms, de, para, para_nombre: nombre === null ? null : cortar(nombre, TOPE_NOMBRE),
-    texto: cortar(texto, TOPE_TITULO), detalle: base.texto === texto ? null : cortar(base.texto, TOPE_TEXTO),
+    texto: cortar(enmascararTexto(texto), TOPE_TITULO), detalle: base.texto === texto ? null : cortar(enmascararTexto(base.texto), TOPE_TEXTO),
   };
 }
 
