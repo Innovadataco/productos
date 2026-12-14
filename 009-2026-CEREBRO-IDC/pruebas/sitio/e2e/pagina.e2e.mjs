@@ -835,3 +835,53 @@ test('DECIDE y DESPLIEGUE nuevos animan un punto: violeta hacia MISIÓN y uno po
     assert.equal(total, 1, 'el ítem ya visto no vuelve a animar');
   });
 });
+
+/** Puntos de la primera línea encendida en pantalla, con si caen dentro de alguna caja. */
+const PUNTOS_DE_LINEA = () => {
+  const toque = document.querySelector('#grafo .toque-linea.viva');
+  const m = toque.getScreenCTM();
+  const cajas = [...document.querySelectorAll('#grafo g.caja')].map((g) => g.querySelector('.borde').getBoundingClientRect());
+  const largo = toque.getTotalLength();
+  const fuera = (/** @type {number} */ x, /** @type {number} */ y) => !cajas.some((r) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1);
+  const dentro = (/** @type {number} */ x, /** @type {number} */ y) => cajas.some((r) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1);
+  const salida = { sobreCaja: null, libre: null };
+  for (let d = 0; d <= largo; d += 1) {
+    const p = toque.getPointAtLength(d);
+    const x = m.a * p.x + m.e;
+    const y = m.d * p.y + m.f;
+    if (y < 0 || y > window.innerHeight) continue;
+    if (salida.libre === null && fuera(x, y) && document.elementFromPoint(x, y)?.classList.contains('toque-linea')) salida.libre = { x, y };
+  }
+  // Los extremos de la línea tocan el borde de una caja: unos pocos px hacia dentro de la caja, el trazo de toque (44 px) la cubre.
+  const DIRECCIONES = [[0, 4], [0, -4], [4, 0], [-4, 0], [4, 4], [-4, -4], [4, -4], [-4, 4]];
+  for (const d of [0, largo]) {
+    const p = toque.getPointAtLength(d);
+    for (const [dx, dy] of DIRECCIONES) {
+      const x = m.a * p.x + m.e + dx;
+      const y = m.d * p.y + m.f + dy;
+      if (salida.sobreCaja === null && y > 0 && y < window.innerHeight && dentro(x, y)) salida.sobreCaja = { x, y };
+    }
+  }
+  return salida;
+};
+
+test('toque (375 × 812, táctil) · un toque donde una línea encendida pasa por encima de una caja abre la CAJA; fuera de las cajas, la LÍNEA', async () => {
+  await conPagina({ ancho: 375, alto: 812, tactil: true, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const { sobreCaja, libre } = await page.evaluate(PUNTOS_DE_LINEA);
+    assert.ok(libre !== null, 'hay un punto libre de la línea');
+    assert.ok(sobreCaja !== null, 'hay un punto de la línea encendida sobre una caja');
+    await page.touchscreen.tap(libre.x, libre.y);
+    assert.match(await texto(page, '#hoja-titulo') ?? '', /→/, 'abre la línea');
+    await page.keyboard.press('Escape');
+    await page.touchscreen.tap(sobreCaja.x, sobreCaja.y);
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), true);
+    assert.doesNotMatch(await texto(page, '#hoja-titulo') ?? '', /→/, 'abre la caja, no la línea');
+  });
+});
+
+test('toque · las zonas de foco no capturan toques (pointer-events none)', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const r = await page.evaluate(() => [...document.querySelectorAll('#grafo .zona')].map((z) => getComputedStyle(z).pointerEvents));
+    assert.ok(r.length === 22 && r.every((v) => v === 'none'), r.join());
+  });
+});

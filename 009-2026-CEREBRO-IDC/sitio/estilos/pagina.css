@@ -124,7 +124,8 @@ h1.valor { margin: 0; overflow-wrap: anywhere; font: 700 .875rem var(--fuente-no
 .grafo .nivel-3 { stroke: #2fb8aa; stroke-width: 1.8; }
 .grafo .foco { stroke: #fff; stroke-width: 3; filter: none; }
 .grafo .zona { fill: none; stroke: transparent; pointer-events: none; outline: none; }
-.grafo .zona.viva { pointer-events: stroke; cursor: pointer; }
+.grafo .toque-linea { fill: none; stroke: transparent; pointer-events: none; outline: none; }
+.grafo .toque-linea.viva { pointer-events: stroke; cursor: pointer; }
 .grafo .punto-msg { fill: var(--encendido); filter: drop-shadow(0 0 5px var(--encendido)) drop-shadow(0 0 10px var(--encendido)); }
 .grafo .punto-msg.int { fill: var(--ambar); filter: drop-shadow(0 0 6px var(--ambar)); }
 .grafo .punto-msg.dec { fill: var(--decide); filter: drop-shadow(0 0 6px var(--decide)); }

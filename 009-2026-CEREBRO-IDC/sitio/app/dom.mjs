@@ -14,7 +14,7 @@ export const CLASES_ADMITIDAS = new Set([
   'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto', 'en-produccion',
   // grafo
   'caja', 'ancho', 'medio', 'rama', 'dev', 'lat', 'dec', 'int', 'compartido', 'activa', 'borde', 'toque', 'brillo', 'icono',
-  'rotulo', 'nombre', 'estado', 'accion', 'linea', 'punteada', 'nivel-1', 'nivel-2', 'nivel-3', 'foco', 'zona', 'viva', 'punto-msg',
+  'rotulo', 'nombre', 'estado', 'accion', 'linea', 'punteada', 'nivel-1', 'nivel-2', 'nivel-3', 'foco', 'zona', 'toque-linea', 'viva', 'punto-msg',
   // panel
   'abierta', 'panel-cab', 'panel-cerrar', 'panel-estado', 'panel-ev', 'panel-sub', 'panel-pre', 'panel-fila', 'panel-k', 'panel-v',
 ]);

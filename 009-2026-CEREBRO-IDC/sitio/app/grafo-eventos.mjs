@@ -57,7 +57,7 @@ export function primeraLinea(texto) {
 }
 
 /** @param {string | null} id @param {string | null} [nombre] */
-const nombreCaja = (id, nombre = null) => (id !== null && CAJA_POR_ID.has(id)
+export const nombreCaja = (id, nombre = null) => (id !== null && CAJA_POR_ID.has(id)
   ? /** @type {any} */ (CAJA_POR_ID.get(id)).etiqueta
   : (typeof nombre === 'string' && nombre !== '' ? nombre : TEXTOS_FIJOS.sesionDesconocida));
 

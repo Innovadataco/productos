@@ -144,17 +144,19 @@ function dibujarCaja(doc, raiz, c) {
 /**
  * Arma el SVG (una sola vez) y devuelve las referencias de cada caja y de cada línea.
  * @param {any} doc
- * @returns {{raiz: any, cajas: Map<string, RefCaja>, lineas: Map<string, {trazo: any, zona: any}>}}
+ * @returns {{raiz: any, cajas: Map<string, RefCaja>, lineas: Map<string, {trazo: any, zona: any, toque: any}>}}
  */
 export function dibujarGrafo(doc) {
   const hecho = DIBUJADOS.get(doc);
   if (hecho !== undefined) return hecho;
   const raiz = elemento(doc, 'grafo');
   const trazos = LINEAS.map((l) => [l.id, svg(doc, 'path', l.punteada ? ['linea', 'punteada'] : ['linea'], { d: l.ruta, 'aria-hidden': 'true' }, raiz)]);
+  // Capa de toque: DEBAJO de las cajas, sin foco. Un toque sobre una caja siempre es de la caja.
+  const toques = new Map(LINEAS.map((l) => [l.id, svg(doc, 'path', ['toque-linea'], { d: l.ruta, 'aria-hidden': 'true' }, raiz)]));
   const cajas = new Map(CAJAS.map((c) => [c.id, dibujarCaja(doc, raiz, c)]));
-  // Las zonas táctiles van AL FINAL, de arriba abajo: así el foco recorre las 19 cajas y después las líneas encendidas.
+  // Las zonas de FOCO (sin toque) van AL FINAL, de arriba abajo: así el foco recorre las 19 cajas y después las líneas encendidas.
   const zonas = new Map(LINEAS_DE_ARRIBA_ABAJO.map((l) => [l.id, svg(doc, 'path', ['zona'], { d: l.ruta, 'aria-hidden': 'true' }, raiz)]));
-  const lineas = new Map(trazos.map(([id, trazo]) => [id, { trazo, zona: zonas.get(id) }]));
+  const lineas = new Map(trazos.map(([id, trazo]) => [id, { trazo, zona: zonas.get(id), toque: toques.get(id) }]));
   const dibujo = { raiz, cajas, lineas };
   DIBUJADOS.set(doc, dibujo);
   return dibujo;

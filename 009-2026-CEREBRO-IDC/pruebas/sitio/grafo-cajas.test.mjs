@@ -81,7 +81,10 @@ test('Auditoría y Parte diario: con corrida, «última corrida hh:mm»; sin cor
 });
 
 /** @param {string} id @param {string} texto @param {Record<string, unknown>} [extra] */
-const conTexto = (id, texto, extra = {}) => grafo((f) => { f.nodos[id] = { estado: 'ACTIVO', ultima_hora: '10:18', ultima_texto: texto, rol_deducido: false, ...extra }; });
+const conTexto = (id, texto, extra = {}, ultimo = null) => grafo((f) => {
+  f.nodos[id] = { estado: 'ACTIVO', ultima_hora: '10:18', ultima_texto: texto, rol_deducido: false, ...extra };
+  f.eventos = [...(ultimo === null ? [] : [evento({ hora: '10:18', de: id, ...ultimo })]), ...f.eventos.filter((/** @type {any} */ e) => e.de !== id)];
+});
 const filaDe = (/** @type {any} */ c, /** @type {string} */ k) => c.panel.filas.find((/** @type {string[]} */ x) => x[0] === k)?.[1];
 
 test('línea 2 de la rama y los Desarrollo, con objetivo: se muestra el objetivo y la herramienta pasa al panel', () => {
@@ -94,19 +97,36 @@ test('línea 2 de la rama y los Desarrollo, con objetivo: se muestra el objetivo
   assert.equal(f.corta, '4m · pinta el grafo');
 });
 
-test('línea 2, destino de SendMessage: se muestra tal cual, con su destino, y no hay fila de herramienta', () => {
-  const c = caja(conTexto('fabrica_cerebro', 'SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo'), 'fabrica_cerebro');
+test('línea 2, último evento SESION_MSG (SendMessage): se muestra tal cual, con su destino, y no hay fila de herramienta', () => {
+  const msg = { tipo: 'SESION_MSG', para: 'desarrollo_cerebro', texto: 'revisa el plan de ejemplo' };
+  const c = caja(conTexto('fabrica_cerebro', 'SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo', {}, msg), 'fabrica_cerebro');
   assert.equal(c.corta, '4m · SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo');
   assert.equal(filaDe(c, 'Herramienta'), undefined);
-  const real = caja(conTexto('fabrica_pi', 'SendMessage · fabrica-cerebro'), 'fabrica_pi');
-  assert.equal(real.corta, '4m · SendMessage · fabrica-cerebro');
 });
 
-test('línea 2, llamada a una integración: se muestra tal cual, con su destino', () => {
-  for (const texto of ['ssh · servidor-ficticio', 'gh · pr create del repo de ejemplo', 'mcp__drive · lee la carpeta de ejemplo']) {
-    const c = caja(conTexto('desarrollo_inv', texto), 'desarrollo_inv');
-    assert.equal(c.corta, `4m · ${texto}`, texto);
-    assert.equal(filaDe(c, 'Herramienta'), undefined, texto);
+test('línea 2, último evento INTEGRACION: se muestra el destino (VPS, GitHub, Cloudflare, Google, Telegram) con el objetivo, y la herramienta pasa al panel', () => {
+  const casos = [['vps', 'VPS', 'ssh servidor-ficticio'], ['github', 'GitHub · CI', 'pr create del repo de ejemplo'], ['cloudflare', 'Cloudflare', 'consulta el túnel ficticio'], ['google_mcp', 'Gmail · Drive · MCP', 'lee la carpeta de ejemplo'], ['telegram', 'Telegram', 'envía un aviso de ejemplo']];
+  for (const [para, nombre, objetivo] of casos) {
+    const c = caja(conTexto('desarrollo_inv', `Bash · ${objetivo}`, {}, { tipo: 'INTEGRACION', para, herramienta: 'Bash', objetivo }), 'desarrollo_inv');
+    assert.equal(c.corta, `4m · ${nombre} · ${objetivo}`, para);
+    assert.equal(filaDe(c, 'Herramienta'), 'Bash', para);
+  }
+});
+
+test('línea 2, un Bash con curl que NO es una integración (último evento SESION): se muestra el objetivo, sin lista de herramientas', () => {
+  const c = caja(conTexto('desarrollo_inv', 'Bash · curl al servidor local de ejemplo', {}, { tipo: 'SESION', texto: 'Bash · curl al servidor local de ejemplo' }), 'desarrollo_inv');
+  assert.equal(c.corta, '4m · curl al servidor local de ejemplo');
+  assert.equal(filaDe(c, 'Herramienta'), 'Bash');
+  const sinEvento = caja(conTexto('desarrollo_inv', 'ssh · algo'), 'desarrollo_inv');
+  assert.equal(sinEvento.corta, '4m · algo', 'sin evento de integración, ni ssh cuenta como tal');
+});
+
+test('en sitio/app no hay listas de nombres de herramientas (la regla de integración vive en la tabla del recolector)', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../../sitio/app/', import.meta.url);
+  for (const f of readdirSync(dir)) {
+    const t = readFileSync(new URL(f, dir), 'utf8');
+    assert.equal(/LLAMADAS_A_INTEGRACION|\bssh\|scp|\bwrangler\b|mcp__/.test(t), false, f);
   }
 });
 
@@ -248,7 +268,7 @@ test('texto con etiquetas y comillas pasa tal cual al modelo (se pinta con textC
 
 test('cada caja con antigüedad trae su línea 2 corta con la edad abreviada al principio; el nombre accesible conserva «desde hace»', () => {
   const g = grafo();
-  assert.equal(caja(g, 'desarrollo_inv').corta, '4m · corre las pruebas de ejemplo del importador ficticio');
+  assert.equal(caja(g, 'desarrollo_inv').corta, '4m · VPS · ssh servidor-ficticio');
   assert.match(caja(g, 'desarrollo_inv').aria, /desde hace 4 min/);
   assert.match(caja(g, 'ceo_idc').corta, /^6m · último ítem en BANDEJA: /);
   assert.match(caja(g, 'mision').corta, /^2d · /);

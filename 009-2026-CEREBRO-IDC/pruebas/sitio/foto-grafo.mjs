@@ -59,7 +59,7 @@ export function fotoGrafo(cambio) {
       fabrica_pi: rol('EN_PAUSA', null, null),
       desarrollo_pi: rol('ESPERANDO', '10:05', 'espera el VB de Cerebro para montar la imagen de prueba ficticia'),
       fabrica_inv: rol('ACTIVO', '09:30', 'Respondió: todo listo para la revisión de ejemplo.', true),
-      desarrollo_inv: rol('TRABAJANDO', '10:18', 'Bash · corre las pruebas de ejemplo del importador ficticio'),
+      desarrollo_inv: rol('TRABAJANDO', '10:18', 'Bash · ssh servidor-ficticio'),
       fabrica_cerebro: rol('ACTIVO', '10:02', 'Respondió con «comillas» y <etiquetas> de ejemplo.'),
       desarrollo_cerebro: rol('TRABAJANDO', '10:20', `Edit · pinta el grafo del flujo, ${LARGO}`),
       auditoria: rol('EN_PAUSA', null, null),

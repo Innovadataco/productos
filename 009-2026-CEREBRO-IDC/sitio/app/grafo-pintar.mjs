@@ -65,11 +65,12 @@ function pintarCaja(est, caja, forzar) {
   atributo(r.g, 'aria-label', caja.aria);
 }
 
-/** @param {{trazo: any, zona: any}} l @param {any | undefined} viva */
+/** @param {{trazo: any, zona: any, toque: any}} l @param {any | undefined} viva */
 function pintarLinea(l, viva) {
   const nivel = viva === undefined ? null : NIVEL_CLASE[/** @type {keyof typeof NIVEL_CLASE} */ (viva.nivel)];
   for (const n of NIVELES) fijarClase(l.trazo, n, n === nivel);
   fijarClase(l.zona, 'viva', viva !== undefined);
+  fijarClase(l.toque, 'viva', viva !== undefined);
   if (viva === undefined) {
     for (const a of ['tabindex', 'role', 'aria-label']) sinAtributo(l.zona, a);
     atributo(l.zona, 'aria-hidden', 'true');
@@ -93,7 +94,7 @@ function ajustarToques(est) {
     const h = Math.max(c.h, minU);
     for (const [k, v] of Object.entries({ x: c.x - (w - c.w) / 2, y: c.y - (h - c.h) / 2, width: w, height: h })) atributo(r.toque, k, String(v));
   }
-  for (const l of est.dibujo.lineas.values()) atributo(l.zona, 'stroke-width', String(Math.min(TOQUE_LINEA_MAX, minU)));
+  for (const l of est.dibujo.lineas.values()) atributo(l.toque, 'stroke-width', String(Math.min(TOQUE_LINEA_MAX, minU)));
 }
 
 /** @param {any} doc @param {Estado} est @param {string} id */
@@ -123,7 +124,7 @@ function enlazar(doc, est) {
     r.g.addEventListener('keydown', teclado(() => abrirCaja(doc, est, id)));
   }
   for (const [id, l] of est.dibujo.lineas) {
-    l.zona.addEventListener('click', () => abrirLinea(doc, est, id));
+    l.toque.addEventListener('click', () => abrirLinea(doc, est, id));
     l.zona.addEventListener('keydown', teclado(() => abrirLinea(doc, est, id)));
     l.zona.addEventListener('focus', () => fijarClase(l.trazo, 'foco', true));
     l.zona.addEventListener('blur', () => fijarClase(l.trazo, 'foco', false));

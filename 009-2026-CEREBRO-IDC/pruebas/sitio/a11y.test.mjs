@@ -81,9 +81,9 @@ function yMinima(d) {
 
 test('A2: las zonas de las líneas van AL FINAL del SVG, después de las 19 cajas, de arriba abajo', () => {
   const e = entorno();
-  const hijos = e.doc.getElementById('grafo').hijos.map((/** @type {any} */ h) => (h.clases.has('caja') ? 'caja' : h.clases.has('zona') ? 'zona' : 'linea'));
-  assert.equal(hijos.length, 22 + 19 + 22);
-  assert.deepEqual(hijos, [...Array(22).fill('linea'), ...Array(19).fill('caja'), ...Array(22).fill('zona')]);
+  const hijos = e.doc.getElementById('grafo').hijos.map((/** @type {any} */ h) => (h.clases.has('caja') ? 'caja' : h.clases.has('zona') ? 'zona' : h.clases.has('toque-linea') ? 'toque' : 'linea'));
+  assert.equal(hijos.length, 22 + 22 + 19 + 22);
+  assert.deepEqual(hijos, [...Array(22).fill('linea'), ...Array(22).fill('toque'), ...Array(19).fill('caja'), ...Array(22).fill('zona')]);
   const tops = e.zonas().map((z) => yMinima(z.atributos.d));
   assert.deepEqual(tops, [...tops].sort((a, b) => a - b), 'de arriba abajo');
 });
@@ -129,7 +129,8 @@ test('M3: si el origen del foco ya no se puede enfocar, el foco vuelve a la caja
   pintarGrafo(e.doc, lit, e.opciones);
   const zona = e.zonas().find((z) => z.clases.has('viva'));
   assert.ok(zona !== undefined);
-  zona.disparar('click');
+  const toque = [...dibujarGrafo(e.doc).lineas.values()].find((l) => l.zona === zona).toque;
+  toque.disparar('click');
   // la línea se apaga (pasan los 5 minutos): su zona sale del foco
   pintarGrafo(e.doc, modelo(undefined, true), e.opciones);
   assert.equal(zona.atributos.tabindex, undefined);
@@ -138,9 +139,9 @@ test('M3: si el origen del foco ya no se puede enfocar, el foco vuelve a la caja
   cerrarPanel(e.doc);
   assert.equal((lider.enfocado ?? 0) - antes, 1, 'el foco vuelve a la caja de origen de la línea');
   // sin foto: ni la zona ni la caja son enfocables → #mapa
-  zona.disparar('click');
+  toque.disparar('click');
   pintarGrafo(e.doc, lit, e.opciones);
-  zona.disparar('click');
+  toque.disparar('click');
   vaciarGrafo(e.doc);
   const mapa = e.elementos.get('mapa');
   const previo = mapa?.enfocado ?? 0;
@@ -178,4 +179,19 @@ test('M4: con más de 3 mensajes nuevos anuncia 3 y «y N más»', () => {
   assert.equal(dicho.split('→').length - 1, 3, dicho);
   assert.match(dicho, /; y 2 más$/);
   assert.equal(dicho.includes('10:'), false);
+});
+
+test('toque: la capa de toque (debajo de las cajas) no se enfoca; el clic abre la línea; la capa de foco no recibe toques', () => {
+  const e = entorno();
+  const lit = modelo((f) => { f.eventos.unshift(mensaje('lider', 'fabrica_cerebro', 'ahora')); });
+  pintarGrafo(e.doc, lit, e.opciones);
+  const toques = e.creados.filter((c) => c.clases.has('toque-linea'));
+  assert.equal(toques.length, 22);
+  for (const t of toques) assert.equal(t.atributos.tabindex, undefined);
+  const vivos = toques.filter((t) => t.clases.has('viva'));
+  assert.ok(vivos.length >= 1 && vivos.length === e.zonas().filter((z) => z.clases.has('viva')).length);
+  vivos[0].disparar('click');
+  assert.equal(e.elementos.get('hoja')?.clases.has('abierta'), true);
+  pintarGrafo(e.doc, modelo(undefined, true), e.opciones);
+  assert.equal(toques.filter((t) => t.clases.has('viva')).length, 0);
 });

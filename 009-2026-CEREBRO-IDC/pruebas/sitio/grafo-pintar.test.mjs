@@ -32,7 +32,7 @@ test('dibujarGrafo: 19 cajas (botones con foco) y 22 líneas con su zona táctil
   assert.equal(gs.length, 19);
   assert.ok(gs.every((g) => g.atributos.role === 'button' && g.atributos.tabindex === '-1' && g.atributos['aria-hidden'] === 'true'), 'nacen ocultas y fuera del foco (M1)');
   const paths = e.creados.filter((c) => /** @type {any} */ (c).etiqueta === 'path' && c.atributos.d?.startsWith('M') && c.atributos['aria-hidden'] === 'true' && !c.clases.has('icono'));
-  assert.equal(paths.length, 44);
+  assert.equal(paths.length, 66, '22 trazos, 22 capas de toque y 22 zonas de foco');
   assert.equal(e.creados.filter((c) => c.clases.has('zona')).length, 22);
   dibujarGrafo(e.doc);
   assert.equal(e.creados.filter((c) => /** @type {any} */ (c).etiqueta === 'g').length, 19, 'no se vuelve a dibujar');
@@ -101,7 +101,7 @@ test('tocar una línea encendida muestra «{de} → {para} · {hh:mm} · {primer
   const e = entorno();
   pintarGrafo(e.doc, modelo(), e.opciones);
   const viva = e.creados.filter((c) => c.clases.has('viva') && /Fábrica Cerebro, 10:19/.test(c.atributos['aria-label']))[0];
-  viva.disparar('click');
+  [...dibujarGrafo(e.doc).lineas.values()].find((l) => l.zona === viva).toque.disparar('click'); // el toque va por su capa, no por la de foco
   assert.match(e.elementos.get('hoja-titulo')?.textContent ?? '', /^Líder de Fábrica → Fábrica Cerebro · 10:19 · Dirección pide el grafo/);
   const dentro = JSON.stringify(e.elementos.get('hoja-cuerpo')?.hijos.map((h) => h.hijos.map((x) => x.textContent)));
   assert.match(dentro, /Capturas a 375 × 812 y 1280 × 800\./);
@@ -175,8 +175,8 @@ test('rama: la línea 2 de fábricas y desarrollos va en DOS renglones, con la e
   const e = entorno();
   conMedida(e);
   pintarGrafo(e.doc, modelo(), e.opciones);
-  const [uno, dos] = tspans(e, 'desarrollo_inv');
-  assert.ok(uno.textContent.startsWith('4m · corre'), uno.textContent);
+  const [uno, dos] = tspans(e, 'desarrollo_cerebro');
+  assert.ok(uno.textContent.startsWith('2m · pinta'), uno.textContent);
   assert.ok(dos.textContent.length > 0 && dos.textContent.endsWith('…'), `segundo renglón: ${dos.textContent}`);
   assert.equal(dos.atributos.dy, '10.5');
   const [fa, fb] = tspans(e, 'fabrica_cerebro');

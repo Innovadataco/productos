@@ -272,3 +272,11 @@ test('CSS D1: la fila de la lista pone «De → Para» completo en la línea 1 (
   assert.ok(boton.includes('grid-template-areas:"frasefrasehora""etiquetatextotexto";'), boton);
   assert.ok(boton.includes('grid-template-columns:auto1frauto;'), boton);
 });
+
+test('CSS toque: la capa de foco de las líneas nunca recibe toques y la capa de toque los recibe solo con la línea encendida', () => {
+  const foco = cuerpo('.grafo .zona') + cuerpo('.grafo .zona.viva');
+  assert.equal(/pointer-events:stroke/.test(foco), false, 'la zona de foco no captura toques');
+  assert.match(cuerpo('.grafo .zona'), /pointer-events:none;/);
+  assert.match(cuerpo('.grafo .toque-linea'), /pointer-events:none;/);
+  assert.match(cuerpo('.grafo .toque-linea.viva'), /pointer-events:stroke;/);
+});
