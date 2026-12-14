@@ -12,7 +12,8 @@ import { armarVista } from '../../sitio/app/vista.mjs';
 import { TOPE_BYTES } from '../../sitio/app/foto.mjs';
 import { fotoGrafo, evento, AHORA_MS } from './foto-grafo.mjs';
 
-const APP = new URL('../../sitio/app/', import.meta.url);
+/** TOPES_APP_DIR solo lo usa la comprobación de mutación (copia temporal de sitio/app); sin ella, la carpeta real. */
+const APP = process.env.TOPES_APP_DIR ? new URL(`file://${process.env.TOPES_APP_DIR.replace(/\/?$/, '/')}`) : new URL('../../sitio/app/', import.meta.url);
 const leer = (/** @type {string} */ f) => readFileSync(new URL(f, APP), 'utf8');
 
 /** Lista cerrada, nombre por nombre: presentación, tiempo y dibujo. MAX_EVENTOS, MAX_ITEMS y TOPE_BYTES no están. */
@@ -24,20 +25,68 @@ const PERMITIDAS = new Set([
   'SEG_MINUTO', 'FILAS_VISIBLES', 'ESPERA_INICIAL_MS', 'ESPERA_MAXIMA_MS', 'SILENCIO_MAXIMO_MS', 'VARIACION', 'LARGO_LINEA',
 ]);
 
-test('topes del esquema: en sitio/app solo hay constantes numéricas de la lista cerrada', () => {
+/** Excepciones legítimas de los barridos de comparación con número, «archivo:texto». Hoy no hay ninguna. */
+const EXCEPCIONES_COMPARACION = new Set([]);
+const ARCHIVOS = () => readdirSync(APP).filter((f) => f.endsWith('.mjs'));
+
+test('topes del esquema: en sitio/app solo hay constantes numéricas de la lista cerrada (const, let, var, con sangría o entre paréntesis)', () => {
   const propias = [];
-  for (const archivo of readdirSync(APP).filter((f) => f.endsWith('.mjs'))) {
-    for (const m of leer(archivo).matchAll(/^(?:export )?const ([A-Z_0-9]+) *= *[0-9]/gm)) {
+  for (const archivo of ARCHIVOS()) {
+    for (const m of leer(archivo).matchAll(/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Z_0-9]+)\s*=\s*\(?\s*-?\d/gm)) {
       if (!PERMITIDAS.has(m[1])) propias.push(`${archivo}:${m[1]}`);
     }
   }
   assert.deepEqual(propias, []);
 });
 
-test('topes del esquema: consola.mjs y vista.mjs no llaman esEntero con límites literales', () => {
-  for (const archivo of ['consola.mjs', 'vista.mjs']) {
-    assert.doesNotMatch(leer(archivo), /esEntero\([^)]*,\s*\d+\s*,\s*\d+\s*\)/, archivo);
+test('topes del esquema: ninguna comparación de largo con un número de dos o más cifras en sitio/app, ni comparación con número en consola.mjs y vista.mjs', () => {
+  const sueltas = [];
+  const barrer = (/** @type {string} */ archivo, /** @type {RegExp} */ patron) => {
+    for (const m of leer(archivo).matchAll(patron)) {
+      if (!EXCEPCIONES_COMPARACION.has(`${archivo}:${m[0]}`)) sueltas.push(`${archivo}:${m[0]}`);
+    }
+  };
+  for (const archivo of ARCHIVOS()) barrer(archivo, /\.length\s*[<>]=?\s*\d{2,}/g);
+  for (const archivo of ['consola.mjs', 'vista.mjs']) barrer(archivo, /[<>]=?\s*\d{2,}/g);
+  assert.deepEqual(sueltas, []);
+});
+
+/**
+ * Argumentos de cada llamada `esEntero(`, contando paréntesis, corchetes y llaves (no un `[^)]*`).
+ * @param {string} fuente
+ * @returns {string[][]}
+ */
+function llamadasEsEntero(fuente) {
+  const llamadas = [];
+  for (const m of fuente.matchAll(/\besEntero\(/g)) {
+    let nivel = 1;
+    let actual = '';
+    const args = [];
+    for (let i = m.index + m[0].length; i < fuente.length && nivel > 0; i += 1) {
+      const c = fuente[i];
+      if ('([{'.includes(c)) nivel += 1;
+      else if (')]}'.includes(c)) nivel -= 1;
+      if (nivel === 0) break;
+      if (c === ',' && nivel === 1) { args.push(actual.trim()); actual = ''; } else actual += c;
+    }
+    args.push(actual.trim());
+    llamadas.push(args);
   }
+  return llamadas;
+}
+
+test('topes del esquema: cada esEntero de consola.mjs y vista.mjs toma sus límites de RANGOS o TOPES, sin dígitos sueltos', () => {
+  const malas = [];
+  let vistas = 0;
+  for (const archivo of ['consola.mjs', 'vista.mjs']) {
+    for (const args of llamadasEsEntero(leer(archivo))) {
+      vistas += 1;
+      const limites = args.slice(1).join(',').replace(/\[\d+\]/g, '');
+      if (args.length < 2 || /(?<![\w.])\d/.test(limites) || !/\b(?:RANGOS|TOPES)\./.test(limites)) malas.push(`${archivo}:esEntero(${args.join(', ')})`);
+    }
+  }
+  assert.ok(vistas > 0, 'no se encontró ninguna llamada: el extractor no ve nada');
+  assert.deepEqual(malas, []);
 });
 
 test('topes del esquema: foto.mjs no define el tope de bytes con un literal y lo toma del esquema', () => {
