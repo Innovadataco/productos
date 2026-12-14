@@ -72,11 +72,15 @@ function hijo(doc, padre, etiqueta, texto, clases = []) {
  */
 export function contenidoCaja(p) {
   return (cuerpo, doc) => {
-    for (const [k, v] of p.filas) {
-      const fila = crear(doc, 'div', ['panel-fila']);
-      hijo(doc, fila, 'span', k, ['panel-k']);
-      hijo(doc, fila, 'span', v, ['panel-v']);
-      cuerpo.appendChild(fila);
+    if (p.filas.length > 0) {
+      const lista = crear(doc, 'dl');
+      for (const [k, v] of p.filas) {
+        const fila = crear(doc, 'div', ['panel-fila']);
+        hijo(doc, fila, 'dt', k, ['panel-k']);
+        hijo(doc, fila, 'dd', v, ['panel-v']);
+        lista.appendChild(fila);
+      }
+      cuerpo.appendChild(lista);
     }
     for (const i of p.items) {
       const ev = crear(doc, 'div', ['panel-ev']);
