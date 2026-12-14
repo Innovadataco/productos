@@ -79,7 +79,8 @@ function sesionesDeJson(texto, { detalle }) {
   if (!Array.isArray(o.llamadas) || !esObjeto(o.nombres) || !formaValida(o)) return null;
   const archivos = Object.fromEntries(Object.entries(o.archivos).map(([ruta, a]) => [ruta, { ...a, pendiente: Buffer.alloc(0) }]));
   const llamadas = detalle ? o.llamadas : o.llamadas.map((l) => ({ ...l, detalle: null }));
-  return { archivos, sesiones: o.sesiones, mensajes: o.mensajes, llamadas, nombres: o.nombres };
+  const limpiado = !detalle && o.llamadas.some((l) => l.detalle !== null && l.detalle !== undefined);
+  return { estado: { archivos, sesiones: o.sesiones, mensajes: o.mensajes, llamadas, nombres: o.nombres }, limpiado };
 }
 
 /**
@@ -97,7 +98,11 @@ async function leerSesionesGuardadas(dir, detalle) {
       process.stderr.write(`${AVISO_SESIONES_GRANDE}\n`);
       return estadoInicial();
     }
-    return sesionesDeJson(await manejador.readFile({ encoding: 'utf8' }), { detalle }) ?? estadoInicial();
+    const leido = sesionesDeJson(await manejador.readFile({ encoding: 'utf8' }), { detalle });
+    if (leido === null) return estadoInicial();
+    // Con `no`, el detalle viejo sale del disco ya, antes de que la corrida pueda fallar.
+    if (leido.limpiado) await guardarSesionesEn(dir, leido.estado);
+    return leido.estado;
   } catch {
     return estadoInicial();
   } finally {

@@ -83,13 +83,13 @@ test('mensajes: los ids local_ de un mensaje no se cruzan con los ids de las tra
 test('integracion: una llamada de una sesion con rol sale con su rol; sin rol queda fuera de los eventos pero cuenta en su nodo', () => {
   const c = contenido([
     asistente('s-lider', AHORA - 2 * MIN, [bash('gh pr view 42 --json title')]),
-    asistente('s-otra', AHORA - MIN, [bash('ssh admin@host-inventado uptime')]),
+    asistente('s-otra', AHORA - MIN, [bash('ssh admin@host-inventado.example.invalid uptime')]),
   ]);
   assert.deepEqual(c.llamadas.map((l) => [l.de, l.para, l.herramienta, l.objetivo]), [
-    [null, 'vps', 'ssh', 'host-inventado'], ['lider', 'github', 'gh pr view', '42'],
+    [null, 'vps', 'ssh', 'host-inventado.example.invalid'], ['lider', 'github', 'gh pr view', '42'],
   ]);
   assert.deepEqual(Object.keys(c.integraciones).sort(), ['github', 'vps']);
-  assert.deepEqual(c.integraciones.vps, { ms: AHORA - MIN, texto: 'ssh · host-inventado' });
+  assert.deepEqual(c.integraciones.vps, { ms: AHORA - MIN, texto: 'ssh · host-inventado.example.invalid' });
   const eventos = eventosSesion({ llamadas: c.llamadas });
   assert.deepEqual(eventos.map((e) => [e.tipo, e.de, e.para]), [['INTEGRACION', 'lider', 'github']]);
 });

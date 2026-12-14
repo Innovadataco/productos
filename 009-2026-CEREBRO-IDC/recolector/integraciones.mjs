@@ -104,6 +104,7 @@ function saltarPrefijo(tramo, desde, def) {
 /** El ejecutable del tramo (sin ruta) y lo que le sigue; si un prefijo no se reconoce, el ejecutable es el prefijo. */
 function ejecutableDe(tramo) {
   let i = 0;
+  let via;
   while (i < tramo.length) {
     const t = tramo[i];
     const nombre = t.split('/').at(-1);
@@ -112,8 +113,9 @@ function ejecutableDe(tramo) {
     else if (def !== null) {
       const siguiente = saltarPrefijo(tramo, i + 1, def);
       if (siguiente === -1 || siguiente >= tramo.length) return { nombre, resto: [] };
+      if (via === undefined && (nombre === 'npx' || nombre === 'bunx')) via = nombre;
       i = siguiente;
-    } else return { nombre, resto: tramo.slice(i + 1) };
+    } else return via === undefined ? { nombre, resto: tramo.slice(i + 1) } : { nombre, resto: tramo.slice(i + 1), via };
   }
   return null;
 }
@@ -126,12 +128,57 @@ const SUBCOMANDOS = congelar({
   nube: new Set(['pages', 'deploy', 'dev', 'publish', 'whoami', 'login', 'logout', 'tunnel', 'run', 'list', 'create', 'delete', 'route', 'ip', 'dns', 'access', 'kv', 'secret', 'd1', 'r2', 'queues', 'tail', 'versions', 'info', 'status', 'version']),
   generico: new Set(['git', 'npm', 'pnpm', 'yarn', 'docker', 'kubectl', 'systemctl', 'brew', 'cargo', 'go', 'make', 'launchctl']),
 });
-const RE_SUBCOMANDO = /^[a-z][a-z-]{0,20}$/;
+
+const SUBS_NPM = ['run', 'test', 'ci', 'install', 'start', 'build', 'lint', 'init', 'update', 'ls'];
+/** Subcomandos que salen, por comando: lo que no esta en su lista cerrada no sale (solo el comando). `make` no lleva. */
+const SUBS_DE = congelar({
+  git: conjunto('status', 'diff', 'log', 'add', 'commit', 'push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase', 'show', 'stash', 'worktree', 'tag', 'remote', 'reset', 'restore', 'clone', 'init', 'rev-parse', 'ls-files', 'grep', 'blame', 'config', 'cherry-pick', 'revert', 'mv', 'rm', 'describe', 'reflog', 'apply', 'bisect', 'clean'),
+  npm: conjunto(...SUBS_NPM),
+  pnpm: conjunto(...SUBS_NPM),
+  yarn: conjunto(...SUBS_NPM),
+  docker: conjunto('ps', 'run', 'build', 'compose', 'images', 'logs', 'exec', 'stop', 'start', 'pull', 'push', 'inspect'),
+  kubectl: conjunto('get', 'describe', 'apply', 'logs', 'delete', 'exec', 'rollout'),
+  systemctl: conjunto('status', 'start', 'stop', 'restart', 'reload', 'enable', 'disable', 'is-active'),
+  brew: conjunto('install', 'update', 'upgrade', 'list', 'info', 'services', 'search'),
+  cargo: conjunto('build', 'test', 'run', 'check', 'clippy', 'fmt'),
+  go: conjunto('build', 'test', 'run', 'vet', 'fmt', 'mod'),
+  make: conjunto(),
+  launchctl: conjunto('list', 'load', 'unload', 'print', 'bootstrap', 'bootout', 'kickstart'),
+});
 const RE_NUMERO = /^#?([0-9]{1,9})$/;
 const RE_URL_NUMERO = /^https?:\/\/[^\s?#]+\/(?:pull|issues)\/([0-9]{1,9})(?:[/?#].*)?$/;
-const RE_REPO = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
-const RE_ENDPOINT = /^(?:\/|repos\/|orgs\/|search\/|user(?:s?\/|$))[A-Za-z0-9._/{}:-]{0,300}$/;
-const RE_HOST = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/;
+const RE_OWNER = /^[A-Za-z0-9-]{1,39}$/;
+const RE_REPO_NOMBRE = /^[A-Za-z0-9._-]{1,100}$/;
+const RE_REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+const RE_SEGMENTO = /^[A-Za-z0-9._-]{1,40}$/;
+const RE_PALABRA = /^[a-z]{1,20}$/;
+const LITERALES_GH = new Set(['{owner}', '{repo}', ':owner', ':repo']);
+const MAXIMO_SEGMENTOS = 8;
+const RE_ETIQUETA = /^[a-z0-9-]{1,63}$/;
+const RE_TLD = /^[a-z]{2,63}$/;
+const RE_IPV4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
+const TOPE_HOST = 253;
+
+const cuadra = (re, v) => LITERALES_GH.has(v) || re.test(v);
+
+/** `repos/<owner>/<repo>(/seg)*`, `orgs/<org>(/seg)*`, `user(/seg)*` o `search/<palabra>`; si no, `false`. */
+function endpointValido(endpoint) {
+  const p = endpoint.split('/');
+  if (p.length > MAXIMO_SEGMENTOS) return false;
+  const resto = (desde) => p.slice(desde).every((x) => cuadra(RE_SEGMENTO, x));
+  if (p[0] === 'repos') return p.length >= 3 && cuadra(RE_OWNER, p[1]) && cuadra(RE_REPO_NOMBRE, p[2]) && resto(3);
+  if (p[0] === 'orgs') return p.length >= 2 && cuadra(RE_OWNER, p[1]) && resto(2);
+  if (p[0] === 'user') return resto(1);
+  return p[0] === 'search' && p.length === 2 && RE_PALABRA.test(p[1]);
+}
+
+/** Un dominio (etiquetas y TLD alfabetico, al menos un punto) o una IPv4. */
+function hostValido(host) {
+  if (host.length > TOPE_HOST) return false;
+  if (RE_IPV4.test(host)) return true;
+  const e = host.toLowerCase().split('.');
+  return e.length >= 2 && e.slice(0, -1).every((x) => RE_ETIQUETA.test(x) && !x.startsWith('-') && !x.endsWith('-')) && RE_TLD.test(e.at(-1));
+}
 const OPCIONES_SSH_CON_VALOR = new Set(['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-p', '-Q', '-R', '-S', '-W', '-w']);
 
 const positivos = (resto) => resto.filter((t) => !t.startsWith('-'));
@@ -162,7 +209,7 @@ function describirGh(resto) {
   if (!SUBCOMANDOS.gh.has(grupo)) return { herramienta: 'gh', objetivo: null };
   if (grupo === 'api') {
     const endpoint = (accion ?? '').split('?')[0];
-    return { herramienta: 'gh api', objetivo: RE_ENDPOINT.test(endpoint) ? endpoint : null };
+    return { herramienta: 'gh api', objetivo: endpointValido(endpoint) ? endpoint : null };
   }
   if (!SUBCOMANDOS.gh2.has(accion)) return { herramienta: `gh ${grupo}`, objetivo: null };
   const blanco = mas[0] ?? '';
@@ -178,7 +225,7 @@ function describirSsh(resto) {
     if (OPCIONES_SSH_CON_VALOR.has(resto[i])) { i += 1; continue; }
     if (resto[i].startsWith('-')) continue;
     const host = resto[i].includes('@') ? resto[i].slice(resto[i].lastIndexOf('@') + 1) : resto[i];
-    return { herramienta: 'ssh', objetivo: RE_HOST.test(host) ? host : null };
+    return { herramienta: 'ssh', objetivo: hostValido(host) ? host : null };
   }
   return { herramienta: 'ssh', objetivo: null };
 }
@@ -201,12 +248,17 @@ const COMANDOS_CONOCIDOS = congelar(new Set([
 ]));
 
 /** El comando de un tramo, sin argumentos: ejecutable y, en unos pocos, su subcomando. */
-function herramientaDeComando({ nombre, resto }) {
+function herramientaDeComando({ nombre, resto, via }) {
+  if (via !== undefined) return via;
   if (!COMANDOS_CONOCIDOS.has(nombre)) return 'Bash';
   const primero = resto[0];
-  const conSub = SUBCOMANDOS.generico.has(nombre) && RE_SUBCOMANDO.test(primero ?? '');
+  const conSub = Object.hasOwn(SUBS_DE, nombre) && SUBS_DE[nombre].has(primero);
   return conSub ? `${nombre} ${primero}` : nombre;
 }
+
+/** Telegram por Bash: nombres exactos de ejecutable, o curl/wget hacia su API. Otro nombre con «telegram» no cuenta. */
+const EJECUTABLES_TELEGRAM = congelar(new Set(['telegram-send', 'telegram-cli']));
+const RE_URL_TELEGRAM = /^https?:\/\/api\.telegram\.org(?:[/?#:]|$)/i;
 
 /** @returns {{para: string, herramienta: string, objetivo: string|null}|null} la primera integracion de un comando */
 function integracionDeComando(comando) {
@@ -216,8 +268,8 @@ function integracionDeComando(comando) {
     if (e.nombre === 'gh') return { para: 'github', ...describirGh(e.resto) };
     if (e.nombre === 'ssh') return { para: 'vps', ...describirSsh(e.resto) };
     if (e.nombre === 'wrangler' || e.nombre === 'cloudflared') return { para: 'cloudflare', ...describirNube(e.nombre, e.resto) };
-    if (e.nombre.toLowerCase().includes('telegram')) return { para: 'telegram', herramienta: cortar(e.nombre, TOPE_HERRAMIENTA), objetivo: null };
-    if ((e.nombre === 'curl' || e.nombre === 'wget') && e.resto.some((t) => t.toLowerCase().includes('api.telegram.org'))) {
+    if (EJECUTABLES_TELEGRAM.has(e.nombre)) return { para: 'telegram', herramienta: 'telegram', objetivo: null };
+    if ((e.nombre === 'curl' || e.nombre === 'wget') && e.resto.some((t) => RE_URL_TELEGRAM.test(t))) {
       return { para: 'telegram', herramienta: e.nombre, objetivo: null };
     }
   }
@@ -227,10 +279,15 @@ function integracionDeComando(comando) {
 // ---------- herramientas MCP ----------
 
 const CLAVES_DESTINATARIO = ['to', 'recipient', 'destinatario'];
-const CLAVES_ID = ['fileId', 'file_id', 'documentId', 'document_id', 'spreadsheetId', 'eventId', 'messageId', 'threadId', 'chat_id', 'id'];
-const RE_BLANCO_MCP = /^[A-Za-z0-9@._+-]{1,300}$/;
+const CLAVES_ID = [
+  'fileId', 'file_id', 'documentId', 'document_id', 'spreadsheetId', 'spreadsheet_id', 'eventId', 'event_id', 'messageId', 'message_id',
+  'threadId', 'thread_id', 'chat_id', 'id',
+];
+const RE_CORREO = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,5}$/;
 const RE_ID_CORTO = /^[A-Za-z0-9_-]{1,24}$/;
-const CLAVES_ID_CORTO = new Set(['id', 'chat_id']);
+const TOPE_CORREO = 80;
+const TOPE_ELEMENTOS = 50;
+const esDestinatario = (v) => (v.length <= TOPE_CORREO && RE_CORREO.test(v)) || RE_ID_CORTO.test(v);
 
 function nodoDeMcp(nombre) {
   const n = nombre.toLowerCase();
@@ -242,11 +299,10 @@ function nodoDeMcp(nombre) {
 /** El primer valor legible entre las claves dadas: texto o numero que cabe en el tope y cuadra con el patron. */
 function blancoDeMcp(entrada) {
   for (const clave of [...CLAVES_DESTINATARIO, ...CLAVES_ID]) {
-    let v = entrada[clave];
-    if (Array.isArray(v)) [v] = v;
-    if (typeof v === 'number' && Number.isSafeInteger(v)) v = String(v);
-    const patron = CLAVES_ID_CORTO.has(clave) ? RE_ID_CORTO : RE_BLANCO_MCP;
-    if (typeof v === 'string' && patron.test(v)) return v;
+    const v = entrada[clave];
+    const patron = CLAVES_DESTINATARIO.includes(clave) ? esDestinatario : (x) => RE_ID_CORTO.test(x);
+    const elementos = (Array.isArray(v) ? v.slice(0, TOPE_ELEMENTOS + 1) : [v]).map((x) => (typeof x === 'number' && Number.isSafeInteger(x) ? String(x) : x));
+    if (elementos.length > 0 && elementos.length <= TOPE_ELEMENTOS && elementos.every((x) => typeof x === 'string' && patron(x))) return elementos[0];
   }
   return null;
 }

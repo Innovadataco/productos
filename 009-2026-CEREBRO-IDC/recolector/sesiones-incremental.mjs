@@ -32,11 +32,18 @@ export function estadoInicial() {
 }
 
 /** Un mismo mensaje leido dos veces (el archivo se acorto y se releyo) no se guarda dos veces. */
-const igual = (a, b) => a.sesion === b.sesion && a.entrante === b.entrante && a.ms === b.ms && a.texto === b.texto;
+const claveMensaje = (m) => JSON.stringify([m.sesion, m.entrante, m.ms, m.texto]);
 
-function unirMensajes(previos, nuevos, desde) {
+/** Una llamada leida dos veces (mismo instante, sesion, nodo, herramienta y objetivo) no se guarda dos veces. */
+const claveLlamada = (l) => JSON.stringify([l.sesion, l.ms, l.para, l.herramienta, l.objetivo]);
+
+export function unirMensajes(previos, nuevos, desde) {
   const lista = [...previos];
-  for (const n of nuevos) if (!lista.some((m) => igual(m, n))) lista.push(n);
+  const vistas = new Set(lista.map(claveMensaje));
+  for (const n of nuevos) {
+    const clave = claveMensaje(n);
+    if (!vistas.has(clave)) { vistas.add(clave); lista.push(n); }
+  }
   return lista.filter((m) => m.ms >= desde).sort((a, b) => b.ms - a.ms).slice(0, MAXIMO_MENSAJES);
 }
 
@@ -76,12 +83,13 @@ export function aplicarLineas(estado, lineas, { ahoraMs, carpeta = null, detalle
     }
     for (const l of linea.llamadas) llamadas.push({ ...l, sesion: linea.id });
   }
+  const previasLlamadas = new Set(estado.llamadas.map(claveLlamada));
   const desde = ahoraMs - VENTANA_EVENTOS_MS;
   return congelar({
     archivos: estado.archivos,
     sesiones,
     mensajes: unirMensajes(estado.mensajes, mensajes, desde),
-    llamadas: [...estado.llamadas, ...llamadas].filter((l) => l.ms >= desde).sort((a, b) => b.ms - a.ms).slice(0, MAXIMO_LLAMADAS),
+    llamadas: [...estado.llamadas, ...llamadas.filter((l) => !previasLlamadas.has(claveLlamada(l)))].filter((l) => l.ms >= desde).sort((a, b) => b.ms - a.ms).slice(0, MAXIMO_LLAMADAS),
     nombres,
   });
 }

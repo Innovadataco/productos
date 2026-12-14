@@ -43,7 +43,7 @@ test('integraciones: ssh es vps y el objetivo es el host, sin usuario ni comando
   assert.deepEqual(clasificar(bash('ssh -i /ruta/llave -p 2222 admin@vps-inventado.example.invalid "systemctl status x"')), {
     para: 'vps', herramienta: 'ssh', objetivo: 'vps-inventado.example.invalid', detalle: null,
   });
-  assert.equal(clasificar(bash('ssh host-corto ls')).objetivo, 'host-corto');
+  assert.equal(clasificar(bash('ssh host-corto.example.invalid ls')).objetivo, 'host-corto.example.invalid');
   assert.equal(clasificar(bash('ssh')).objetivo, null);
 });
 
@@ -67,7 +67,7 @@ test('integraciones: telegram, por herramienta o por la llamada a su api, sin qu
   assert.equal(clasificar({ nombre: 'mcp__telegram__send_message', entrada: { chat_id: '12345' } }).para, 'telegram');
   const r = clasificar(bash(`curl -s https://api.telegram.org/bot${FALSA.sk}/sendMessage -d chat_id=1`));
   assert.deepEqual(r, { para: 'telegram', herramienta: 'curl', objetivo: null, detalle: null });
-  assert.equal(clasificar(bash('telegram-enviar --texto hola')).para, 'telegram');
+  assert.equal(clasificar(bash('telegram-send --texto hola')).para, 'telegram');
 });
 
 test('integraciones: lo demas no es integracion', () => {

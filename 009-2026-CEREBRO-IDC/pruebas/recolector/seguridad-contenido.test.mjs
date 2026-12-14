@@ -45,11 +45,11 @@ test('H1: gh api -X POST no deja el metodo como objetivo', () => {
   sinFalso(clasificar(bash(`gh api -X POST -f title=${FALSO} repos/o/r/pulls`)));
 });
 
-test('H1: gh api solo da objetivo si el endpoint empieza por repos/, orgs/, user, search/ o /', () => {
-  for (const ok of ['repos/o/r', 'orgs/o/members', 'user', 'user/repos', 'search/issues', '/repos/o/r']) {
+test('H1: gh api solo da objetivo si el endpoint empieza por repos/, orgs/, user o search/ (forma estricta, sin barra inicial)', () => {
+  for (const ok of ['repos/o/r', 'orgs/o/members', 'user', 'user/repos', 'search/issues']) {
     assert.equal(clasificar(bash(`gh api ${ok}`)).objetivo, ok, ok);
   }
-  for (const mal of [`${FALSO}/x`, 'graphql', 'gists', 'rate_limit']) {
+  for (const mal of [`${FALSO}/x`, '/repos/o/r', 'graphql', 'gists', 'rate_limit']) {
     const r = clasificar(bash(`gh api ${mal}`));
     assert.equal(r.objetivo, null, mal);
     sinFalso(r);
@@ -95,9 +95,9 @@ test('H2: prefijos con valor no dejan el valor como ejecutable y la integracion 
     assert.equal(accionDeLlamada(bash(c)), 'gh pr view · 3', c);
     sinFalso(r);
   }
-  const ssh = clasificar(bash('nice -n 10 ssh -p 22 usuario@host-inventado'));
+  const ssh = clasificar(bash('nice -n 10 ssh -p 22 usuario@host-inventado.example.invalid'));
   assert.equal(ssh.para, 'vps');
-  assert.equal(ssh.objetivo, 'host-inventado');
+  assert.equal(ssh.objetivo, 'host-inventado.example.invalid');
 });
 
 test('H2: una forma de prefijo no reconocida da solo el nombre del prefijo, nunca el token siguiente', () => {
@@ -231,10 +231,10 @@ test('H1: el valor de CADA opcion de gh con valor no sale en ningun campo (separ
 });
 
 test('H1: ssh solo da el host; el valor de ninguna opcion ni el usuario salen', () => {
-  const r = clasificar(bash(`ssh -i ${FALSO} -p 22 -o ProxyCommand=${FALSO} -l ${FALSO} ${FALSO}@host-inventado ls`));
-  assert.equal(r.objetivo, 'host-inventado');
+  const r = clasificar(bash(`ssh -i ${FALSO} -p 22 -o ProxyCommand=${FALSO} -l ${FALSO} ${FALSO}@host-inventado.example.invalid ls`));
+  assert.equal(r.objetivo, 'host-inventado.example.invalid');
   sinFalso(r);
-  sinFalso(accionDeLlamada(bash(`ssh -i ${FALSO} -J ${FALSO} host-inventado`)));
+  sinFalso(accionDeLlamada(bash(`ssh -i ${FALSO} -J ${FALSO} host-inventado.example.invalid`)));
 });
 
 test('H1: en MCP solo salen las claves de la lista; el resto de la entrada no sale', () => {
