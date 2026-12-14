@@ -24,10 +24,17 @@ export const MAXIMO_LINEA = 1024 * 1024;
 /** Tope del texto que se examina en busca de mensajes entrantes: 64 KiB. */
 const MAXIMO_TEXTO_ENTRANTE = 64 * 1024;
 const TOPE_NOMBRE = 120;
+/** La unica forma de direccion de sesion que se acepta (la de los sockets de las sesiones); otra cosa no se guarda. */
+export const RE_DIRECCION = /^uds:\/tmp\/cc-socks\/[0-9]{1,7}\.sock$/;
+const RE_CONTROL = /[\x00-\x1f\x7f]/;
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const textoNoVacio = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
 const atributo = (atributos, nombre) => new RegExp(`(?:^|\\s)${nombre}="([^"]*)"`).exec(atributos)?.[1] ?? null;
+/** @returns {string|null} la direccion si cumple el formato exacto; si no, `null` (nunca el texto crudo) */
+const direccionValida = (v) => (typeof v === 'string' && RE_DIRECCION.test(v) ? v : null);
+/** @returns {string|null} el nombre visible si cabe en el tope y no tiene saltos ni caracteres de control */
+const nombreValido = (v) => (typeof v === 'string' && v.length <= TOPE_NOMBRE && !RE_CONTROL.test(v) ? v : null);
 
 /** @param {object} bloque @param {number} ms @returns {object|null} mensaje saliente de un `SendMessage` */
 function mensajeSaliente(bloque, ms) {
@@ -36,8 +43,11 @@ function mensajeSaliente(bloque, ms) {
   const texto = textoNoVacio(entrada.message);
   if (bloque.type !== 'tool_use' || bloque.name !== 'SendMessage' || para === null || texto === null) return null;
   const resumen = textoNoVacio(entrada.summary);
+  // Una direccion no se guarda como nombre: va aparte y solo si cumple el formato; si no, el destino queda sin dato.
+  const esDireccion = para.startsWith('uds:');
+  const destino = esDireccion ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }) } : { para: cortar(para, TOPE_TITULO) };
   return {
-    ms, entrante: false, de: null, para: cortar(para, TOPE_TITULO), texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
+    ms, entrante: false, de: null, ...destino, texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
   };
 }
 
@@ -67,11 +77,12 @@ function mensajesEntrantes(texto, ms) {
     const cuerpo = textoNoVacio(acotado.slice(finApertura + 1, fin).trim());
     if (cuerpo === null) continue;
     const atributos = acotado.slice(ini + APERTURA.length, finApertura);
-    const nombre = atributo(atributos, 'from-name');
+    const nombre = nombreValido(atributo(atributos, 'from-name'));
     const sesion = atributo(atributos, 'from-session');
     salida.push({
       ms, entrante: true, de: nombre === null ? null : normalizarRol(nombre), para: null, texto: cortar(cuerpo, TOPE_TEXTO),
       deNombre: nombre === null ? null : cortar(nombre, TOPE_NOMBRE), deSesion: sesion !== null && RE_ID.test(sesion) ? sesion : null,
+      deDireccion: direccionValida(atributo(atributos, 'from')),
     });
   }
   return salida;
@@ -88,7 +99,7 @@ function tareaDe(bloques) {
 const VACIO = Object.freeze({ accion: null, mensajes: [], llamadas: [], tarea: null });
 
 /** @returns {{accion: string|null, mensajes: object[], llamadas: object[], tarea: string|null}} lo que aporta el contenido de la linea */
-function contenidoDeLinea(objeto, ms, detalle) {
+function contenidoDeLinea(objeto, ms, detalle, dominio) {
   if (objeto.isSidechain === true) return VACIO;
   const bloques = bloquesDe(objeto.message?.content);
   if (objeto.type === 'user') {
@@ -104,7 +115,7 @@ function contenidoDeLinea(objeto, ms, detalle) {
       const llamada = { nombre: b.name, entrada: b.input };
       const accion = accionDeLlamada(llamada);
       if (accion !== null) acciones.push(cortar(accion, TOPE_TITULO));
-      const integracion = clasificarLlamada(llamada, { detalle });
+      const integracion = clasificarLlamada(llamada, { detalle, dominio });
       if (integracion !== null) llamadas.push({ ms, ...integracion });
     }
   }
@@ -124,11 +135,11 @@ function lineaDeNombre(objeto) {
 /**
  * @param {string} crudo una linea del JSONL
  * @param {number} ahoraMs
- * @param {{detalle?: boolean}} [opciones] `detalle`: el interruptor `--integracion-detalle`
+ * @param {{detalle?: boolean, dominio?: string|null}} [opciones] `detalle`: el interruptor `--integracion-detalle`; `dominio`: el dominio propio de la config
  * @returns {{id: string, ms: number|null, accion: string|null, mensajes: object[], llamadas: object[], tarea: string|null, nombre?: string}|null}
  *   `null` si no es una linea util
  */
-export function leerLinea(crudo, ahoraMs, { detalle = false } = {}) {
+export function leerLinea(crudo, ahoraMs, { detalle = false, dominio = null } = {}) {
   if (typeof crudo !== 'string' || crudo.length === 0 || crudo.length > MAXIMO_LINEA) return null;
   let objeto;
   try {
@@ -143,5 +154,5 @@ export function leerLinea(crudo, ahoraMs, { detalle = false } = {}) {
   if (typeof timestamp !== 'string' || !RE_ISO.test(timestamp)) return null;
   const ms = Date.parse(timestamp);
   if (!Number.isFinite(ms) || ms > ahoraMs + TOLERANCIA_FUTURO_MS) return null;
-  return { id: sessionId, ms, ...contenidoDeLinea(objeto, ms, detalle) };
+  return { id: sessionId, ms, ...contenidoDeLinea(objeto, ms, detalle, dominio) };
 }

@@ -162,7 +162,7 @@ test('H4: un archivo mayor que el tope se lee solo desde la cola y con el tope, 
 
 const depsEn = (d, integracionDetalle) => dependenciasReales({ config: { estado: d, integracionDetalle }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
 const llamadaConDetalle = (ms) => ({ ms, para: 'github', herramienta: 'gh pr view', objetivo: '3', detalle: `gh pr view 3 ${FALSO}` });
-const estadoGuardado = () => ({ version: 1, archivos: {}, sesiones: {}, mensajes: [], llamadas: [llamadaConDetalle(2000), llamadaConDetalle(1000)], nombres: {} });
+const estadoGuardado = () => ({ version: 2, archivos: {}, sesiones: {}, mensajes: [], llamadas: [llamadaConDetalle(2000), llamadaConDetalle(1000)], nombres: {} });
 
 test('H5: un estado con detalle de una corrida en si, cargado con no, da detalle null (carga y guardado)', async () => {
   await conTemporal(async (d) => {
@@ -248,7 +248,7 @@ test('H1: en MCP solo salen las claves de la lista; el resto de la entrada no sa
 // ---------- M2 ----------
 
 const sesionOk = (extra = {}) => ({ ms: 5000, accion: { ms: 5000, texto: 'hizo algo' }, carpeta: 'p1', tarea: null, titulo: null, ...extra });
-const estadoJson = (extra = {}) => ({ version: 1, archivos: {}, sesiones: { 'sesion-inventada-0001': sesionOk() }, mensajes: [], llamadas: [], nombres: {}, ...extra });
+const estadoJson = (extra = {}) => ({ version: 2, archivos: {}, sesiones: { 'sesion-inventada-0001': sesionOk() }, mensajes: [], llamadas: [], nombres: {}, ...extra });
 const cargar = async (d, objeto, detalle = false) => {
   fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify(objeto));
   return depsEn(d, detalle).leerEstadoSesiones();
@@ -296,7 +296,7 @@ test('M2: una sesion guardada sin el campo tarea se carga y cuenta como activida
 test('M2: lo que se guarda lleva version y se vuelve a cargar igual', async () => {
   await conTemporal(async (d) => {
     await depsEn(d, false).guardarSesiones({ ...estadoInicial(), sesiones: { 'sesion-inventada-0001': sesionOk() } });
-    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'sesiones.json'), 'utf8')).version, 1);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'sesiones.json'), 'utf8')).version, 2);
     assert.equal(Object.keys((await depsEn(d, false).leerEstadoSesiones()).sesiones).length, 1);
   });
 });

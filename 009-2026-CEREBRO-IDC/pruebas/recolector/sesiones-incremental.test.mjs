@@ -66,7 +66,7 @@ test('incremental: el texto del mensaje se corta en 4000 y el destino en 300', (
 
 test('incremental: un mensaje entrante (cross-session-message) sale con su remitente y su cuerpo', () => {
   const l = leerLinea(entrante('s-fab', AHORA - MIN, 'Revisa esto, por favor.'), AHORA);
-  assert.deepEqual(l.mensajes, [{ ms: AHORA - MIN, de: 'lider', para: null, texto: 'Revisa esto, por favor.', entrante: true, deNombre: 'Líder de Fábrica', deSesion: null }]);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - MIN, de: 'lider', para: null, texto: 'Revisa esto, por favor.', entrante: true, deNombre: 'Líder de Fábrica', deSesion: null, deDireccion: null }]);
   assert.equal(l.accion, null);
 });
 
@@ -234,7 +234,7 @@ test('entrante: con los atributos en el orden real (from, from-session, from-nam
   const linea = usuario('s-fab', AHORA, '<cross-session-message from="socket-inventado" from-session="sesion-inventada" from-name="Líder de Fábrica">Texto inventado</cross-session-message>');
   const l = leerLinea(linea, AHORA);
   assert.deepEqual(l.mensajes, [{
-    ms: AHORA, de: 'lider', para: null, texto: 'Texto inventado', entrante: true, deNombre: 'Líder de Fábrica', deSesion: 'sesion-inventada',
+    ms: AHORA, de: 'lider', para: null, texto: 'Texto inventado', entrante: true, deNombre: 'Líder de Fábrica', deSesion: 'sesion-inventada', deDireccion: null,
   }]);
 });
 

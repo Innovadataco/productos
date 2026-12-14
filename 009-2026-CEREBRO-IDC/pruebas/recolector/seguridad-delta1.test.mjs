@@ -150,7 +150,7 @@ test('N3: unirMensajes une doce mil mensajes unicos en menos de cien milisegundo
 
 const depsEn = (d, integracionDetalle) => dependenciasReales({ config: { estado: d, integracionDetalle }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
 const guardado = () => ({
-  version: 1, archivos: {}, sesiones: {}, mensajes: [], nombres: {},
+  version: 2, archivos: {}, sesiones: {}, mensajes: [], nombres: {},
   llamadas: [{ ms: 2000, para: 'github', herramienta: 'gh pr view', objetivo: '3', detalle: `gh pr view 3 ${K}` }],
 });
 
