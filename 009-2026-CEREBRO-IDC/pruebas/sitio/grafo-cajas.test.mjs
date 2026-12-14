@@ -140,20 +140,21 @@ test('las demás cajas con sesión (Líder, CEO IDC) no cambian su línea 2', ()
   assert.equal(caja(conTexto('lider', 'Edit · algo del Líder'), 'lider').corta, '4m · Edit · algo del Líder');
 });
 
-test('rol_deducido: «~» junto al estado; el nombre accesible dice «rol deducido» completo y el panel explica el «~»; la línea 2 ya no lo lleva', () => {
+test('rol_deducido: la caja no lleva «~» ni «deducido» en estado ni en aria; el panel sí lo dice con texto', () => {
   const g = grafo();
   const inv = caja(g, 'fabrica_inv');
-  assert.equal(inv.estado.texto, 'ACTIVO~');
-  assert.match(inv.aria, /^Fábrica Inv\. Estado: ACTIVO, rol deducido\. /);
-  assert.equal(inv.aria.includes('~'), false, 'el «~» solo no se lee: va en palabras');
+  assert.equal(inv.estado.texto, 'ACTIVO');
+  assert.match(inv.aria, /^Fábrica Inv\. Estado: ACTIVO\. /);
+  assert.equal(inv.aria.includes('~'), false, 'el aria no lleva «~»');
+  assert.equal(inv.aria.includes('deducido'), false, 'el aria no dice «deducido»');
   assert.equal(inv.linea2.includes('rol deducido'), false);
-  assert.match(filaDe(inv, 'Rol deducido') ?? '', /«~»/);
   assert.match(filaDe(inv, 'Rol deducido') ?? '', /deduj/);
+  assert.equal((filaDe(inv, 'Rol deducido') ?? '').includes('~'), false, 'la explicación no menciona el símbolo');
   const normal = caja(g, 'fabrica_cerebro');
   assert.equal(normal.estado.texto, 'ACTIVO');
   assert.equal(normal.aria.includes('rol deducido'), false);
   assert.equal(filaDe(normal, 'Rol deducido'), undefined);
-  assert.equal(caja(grafo((f) => { f.nodos.fabrica_pi.rol_deducido = true; }), 'fabrica_pi').estado.texto, 'EN PAUSA~');
+  assert.equal(caja(grafo((f) => { f.nodos.fabrica_pi.rol_deducido = true; }), 'fabrica_pi').estado.texto, 'EN PAUSA');
 });
 
 test('marca DECIDE: seguida de una palabra en mayúsculas, con cualquier palabra', () => {
@@ -278,7 +279,7 @@ test('cada caja con antigüedad trae su línea 2 corta con la edad abreviada al 
 
 test('N5: el panel de una caja de rol deducido muestra «Estado» sin «~»; la explicación queda en «Rol deducido»', () => {
   const inv = caja(grafo(), 'fabrica_inv');
-  assert.equal(inv.estado.texto, 'ACTIVO~', 'la caja sí lleva el «~»');
+  assert.equal(inv.estado.texto, 'ACTIVO', 'la caja no lleva el «~»');
   const estado = inv.panel.filas.find(([k]) => k === 'Estado');
   assert.deepEqual(estado, ['Estado', 'ACTIVO']);
   assert.ok(inv.panel.filas.every(([, v]) => !/[~]$/.test(v)), 'ninguna fila termina en «~»');
