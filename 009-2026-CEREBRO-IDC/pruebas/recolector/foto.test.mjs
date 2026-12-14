@@ -17,7 +17,7 @@ function entrada(cambios = {}) {
       ceo_idc: 'ESPERANDO', lider: 'TRABAJANDO', fabrica_pi: 'EN_PAUSA', desarrollo_pi: 'EN_PAUSA', fabrica_inv: 'ACTIVO',
       desarrollo_inv: 'TRABAJANDO', fabrica_cerebro: 'ACTIVO', desarrollo_cerebro: 'TRABAJANDO',
     },
-    odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: ev('10:07').ms },
+    odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: ev('10:07').ms, masViejoSinSubirMs: null },
     commitsHoy: 12,
     produccion: { estado: 'SANO', arriba: 4, total: 4 },
     eventos: [
@@ -67,11 +67,13 @@ test('foto (saturacion): bandeja_abiertos 98, 99, 100 y 150 salen como 98, 99, 9
 test('foto: estado_general sale de Produccion y de ODIN', () => {
   assert.equal(armarFoto(entrada({ produccion: { estado: 'CAIDO', arriba: 0, total: 4 } })).cabecera.estado_general, 'FALLA');
   assert.equal(armarFoto(entrada({ produccion: { estado: 'DEGRADADO', arriba: 3, total: 4 } })).cabecera.estado_general, 'ATENCION');
-  assert.equal(armarFoto(entrada({ odin: { sincronizado: false, pendientes: '1_9', ultimaSyncMs: null } })).cabecera.estado_general, 'ATENCION');
+  const viejo = ev('10:07').ms - 80 * 60 * 1000;
+  assert.equal(armarFoto(entrada({ odin: { sincronizado: false, pendientes: '1_9', ultimaSyncMs: null, masViejoSinSubirMs: viejo } })).cabecera.estado_general, 'ATENCION');
+  assert.equal(armarFoto(entrada({ odin: { sincronizado: false, pendientes: '1_9', ultimaSyncMs: null, masViejoSinSubirMs: null } })).cabecera.estado_general, 'NOMINAL');
 });
 
 test('foto: sin ultima sync, odin_ultima_sync es null', () => {
-  const foto = armarFoto(entrada({ odin: { sincronizado: false, pendientes: '10_MAS', ultimaSyncMs: null } }));
+  const foto = armarFoto(entrada({ odin: { sincronizado: false, pendientes: '10_MAS', ultimaSyncMs: null, masViejoSinSubirMs: null } }));
   assert.equal(foto.cabecera.odin_ultima_sync, null);
   assert.equal(foto.cabecera.odin_pendientes, '10_MAS');
 });

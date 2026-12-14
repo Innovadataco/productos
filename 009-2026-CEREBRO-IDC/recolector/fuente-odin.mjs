@@ -64,6 +64,22 @@ async function leerSincronizaciones(git, repo, ahoraMs) {
 }
 
 /**
+ * Hora del commit sin subir mas viejo (`origin/main..HEAD`, minimo de `%ct`).
+ * `null` si no hay commits sin subir. Un commit con hora futura cuenta como edad
+ * 0 (se recorta a ahora). Con mas de MAXIMO_ENTRADAS lineas son miles de commits
+ * sin subir, que si es atraso: devuelve 0, que asegura ATENCION.
+ * @returns {Promise<{ms: number|null}|null>} `null` si git falla
+ */
+async function leerMasViejoSinSubir(git, repo, ahoraMs) {
+  const r = await git(repo, ['log', '--format=%ct', 'origin/main..HEAD', '--']);
+  if (!r.ok) return null;
+  const lineas = r.valor.split('\n').filter((l) => l !== '');
+  if (lineas.length > MAXIMO_ENTRADAS) return { ms: 0 };
+  const horas = leerSegundos(lineas.join('\n'));
+  return { ms: horas.length > 0 ? Math.min(Math.min(...horas), ahoraMs) : null };
+}
+
+/**
  * @param {Function} git
  * @param {string} repo
  * @returns {Promise<{head: string, origen: string, adelante: number, archivos: number}|null>}
@@ -92,6 +108,8 @@ export async function leerOdin({ git, repo, ahoraMs } = {}) {
   if (c === null) return falla('FUENTE');
   const s = await leerSincronizaciones(git, repo, ahoraMs);
   if (s === null) return falla('FUENTE');
+  const sinSubir = await leerMasViejoSinSubir(git, repo, ahoraMs);
+  if (sinSubir === null) return falla('FUENTE');
   const pendientes = c.adelante + c.archivos;
   const desde = ahoraMs - VENTANA_EVENTOS_MS;
   return ok({
@@ -99,5 +117,6 @@ export async function leerOdin({ git, repo, ahoraMs } = {}) {
     pendientes: tramoPendientes(pendientes),
     ultimaSyncMs: s.syncs.length > 0 ? s.syncs[0] : s.respaldoMs,
     syncs: s.syncs.filter((ms) => ms >= desde),
+    masViejoSinSubirMs: sinSubir.ms,
   });
 }

@@ -10,6 +10,7 @@ import { conTemporal } from './apoyo/temporal.mjs';
 import { crearRepo, confirmar, entorno, revParse, fijarRefRemoto, escribirReflog } from './apoyo/repo-git.mjs';
 import { instantanea } from './apoyo/instantanea.mjs';
 import { MINUTO_MS } from '../../recolector/constantes.mjs';
+import { estadoGeneral } from '../../recolector/derivar.mjs';
 
 const AHORA = 1_800_000_000_000;
 const MIN = MINUTO_MS;
@@ -95,7 +96,7 @@ test('odin: el resultado solo trae los cuatro campos y ninguna ruta ni mensaje',
     fs.writeFileSync(path.join(repo, 'secreto-ruta-inventada.txt'), 'x');
     confirmar(repo, { archivos: { 'otro.txt': 'x' }, mensaje: 'mensaje-inventado-777', ms: AHORA - HORA });
     const r = await leer(repo);
-    assert.deepEqual(Object.keys(r.valor).sort(), ['pendientes', 'sincronizado', 'syncs', 'ultimaSyncMs']);
+    assert.deepEqual(Object.keys(r.valor).sort(), ['masViejoSinSubirMs', 'pendientes', 'sincronizado', 'syncs', 'ultimaSyncMs']);
     const texto = JSON.stringify(r);
     assert.equal(texto.includes('secreto-ruta'), false);
     assert.equal(texto.includes('mensaje-inventado'), false);
@@ -124,7 +125,7 @@ test('odin: todas las llamadas a git terminan en -- (un nombre de rama o ruta nu
     const espia = async (r, args) => { llamadas.push(args); return git(r, args); };
     const r = await leerOdin({ git: espia, repo, ahoraMs: AHORA });
     assert.equal(r.ok, true);
-    assert.equal(llamadas.length, 6, 'cinco lecturas y la del commit de origin/main (no hay reflog)');
+    assert.equal(llamadas.length, 7, 'cinco lecturas, la de los commits sin subir y la del commit de origin/main (no hay reflog)');
     for (const args of llamadas) assert.equal(args[args.length - 1], '--', args.join(' '));
   });
 });
@@ -253,5 +254,105 @@ test('odin: sin refs/remotes/origin/main da FUENTE, como antes (el reflog no lo 
     const repo = crearRepo(path.join(d, 'odin'));
     confirmar(repo, { archivos: { 'a.txt': '1' }, mensaje: 'x', ms: AHORA });
     assert.deepEqual({ ...(await leer(repo)) }, { ok: false, codigo: 'FUENTE' });
+  });
+});
+
+// ---------- commit sin subir mas viejo (ESPECIFICACION v0.16 §4.3) ----------
+
+const sano = { estado: 'SANO', arriba: 4, total: 4 };
+
+test('odin: masViejoSinSubirMs es el minimo de las horas de origin/main..HEAD (la del commit, no la del push)', async () => {
+  await conRepo(async ({ repo }) => {
+    reflog(repo, [AHORA - 2 * HORA]);
+    confirmar(repo, { archivos: { 'a.txt': '1' }, mensaje: 'b', ms: AHORA - 14 * MIN });
+    confirmar(repo, { archivos: { 'a.txt': '2' }, mensaje: 'a', ms: AHORA - 9 * MIN });
+    confirmar(repo, { archivos: { 'a.txt': '3' }, mensaje: 'c', ms: AHORA - 20 * MIN });
+    const r = await leer(repo);
+    assert.equal(r.valor.masViejoSinSubirMs, AHORA - 20 * MIN);
+    assert.equal(r.valor.ultimaSyncMs, AHORA - 2 * HORA, 'la ultima sync no cambia');
+  });
+});
+
+test('odin: con todo subido masViejoSinSubirMs es null', async () => {
+  await conRepo(async ({ repo }) => {
+    assert.equal((await leer(repo)).valor.masViejoSinSubirMs, null);
+  });
+});
+
+test('odin: solo archivos sin commit: masViejoSinSubirMs es null, pendientes sigue en 1_9 y el estado general es NOMINAL aunque el push sea de hace 5 h', async () => {
+  await conRepo(async ({ repo }) => {
+    reflog(repo, [AHORA - 5 * HORA]);
+    sucios(repo, 2);
+    const r = (await leer(repo)).valor;
+    assert.equal(r.masViejoSinSubirMs, null);
+    assert.equal(r.pendientes, '1_9');
+    assert.equal(r.sincronizado, false);
+    assert.equal(r.ultimaSyncMs, AHORA - 5 * HORA);
+    assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: r.masViejoSinSubirMs, ahoraMs: AHORA }), 'NOMINAL');
+  });
+});
+
+test('odin: el caso de la primera foto real con un repo inventado (push a las 19:08, dos commits sin subir a las 20:46 y 20:51, son las 21:00) es NOMINAL', async () => {
+  await conRepo(async ({ repo }) => {
+    const dia = Date.parse('2026-12-14T00:00:00Z');
+    const hm = (h, m) => dia + (h + 5) * HORA + m * MIN - 24 * HORA + 24 * HORA;
+    reflog(repo, [hm(19, 8)]);
+    confirmar(repo, { archivos: { 'a.txt': '1' }, mensaje: 'x', ms: hm(20, 46) });
+    confirmar(repo, { archivos: { 'a.txt': '2' }, mensaje: 'y', ms: hm(20, 51) });
+    const ahora = hm(21, 0);
+    const r = (await leerOdin({ git: crearGit({ entorno: entorno(ahora) }), repo, ahoraMs: ahora })).valor;
+    assert.equal(r.masViejoSinSubirMs, hm(20, 46));
+    assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: r.masViejoSinSubirMs, ahoraMs: ahora }), 'NOMINAL');
+  });
+});
+
+test('odin: un commit sin subir de mas de 70 min da ATENCION de punta a punta; de 70 exactos no', async () => {
+  await conRepo(async ({ repo }) => {
+    confirmar(repo, { archivos: { 'a.txt': '1' }, mensaje: 'x', ms: AHORA - 70 * MIN });
+    const r70 = (await leer(repo)).valor;
+    assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: r70.masViejoSinSubirMs, ahoraMs: AHORA }), 'NOMINAL');
+    confirmar(repo, { archivos: { 'a.txt': '2' }, mensaje: 'y', ms: AHORA - 71 * MIN });
+    const r71 = (await leer(repo)).valor;
+    assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: r71.masViejoSinSubirMs, ahoraMs: AHORA }), 'ATENCION');
+  });
+});
+
+test('odin: un commit sin subir con hora futura cuenta como edad 0: no es ATENCION', async () => {
+  await conRepo(async ({ repo }) => {
+    confirmar(repo, { archivos: { 'a.txt': '1' }, mensaje: 'futuro', ms: AHORA + 5 * HORA });
+    const r = (await leer(repo)).valor;
+    assert.equal(r.masViejoSinSubirMs, AHORA);
+    assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: r.masViejoSinSubirMs, ahoraMs: AHORA }), 'NOMINAL');
+  });
+});
+
+test('odin: si falla la consulta de los commits sin subir da FUENTE', async () => {
+  await conRepo(async ({ repo }) => {
+    const falla = async (r, args) => (args.includes('origin/main..HEAD') && args[0] === 'log' ? { ok: false, codigo: 'SALIDA' } : git(r, args));
+    assert.deepEqual({ ...(await leerOdin({ git: falla, repo, ahoraMs: AHORA })) }, { ok: false, codigo: 'FUENTE' });
+  });
+});
+
+test('odin: la consulta es log --format=%ct origin/main..HEAD --, y lo que no es un entero se ignora', async () => {
+  await conRepo(async ({ repo }) => {
+    const llamadas = [];
+    const espia = async (r, args) => {
+      llamadas.push(args);
+      return args[0] === 'log' && args.includes('origin/main..HEAD') ? { ok: true, valor: `basura\n${Math.floor((AHORA - 30 * MIN) / 1000)}\n-5\n\n${Math.floor((AHORA - 90 * MIN) / 1000)}\n` } : git(r, args);
+    };
+    const r = await leerOdin({ git: espia, repo, ahoraMs: AHORA });
+    assert.deepEqual(llamadas.find((a) => a.includes('origin/main..HEAD') && a[0] === 'log'), ['log', '--format=%ct', 'origin/main..HEAD', '--']);
+    assert.equal(r.valor.masViejoSinSubirMs, Math.floor((AHORA - 90 * MIN) / 1000) * 1000);
+  });
+});
+
+test('odin: con mas de 5000 commits sin subir el valor es 0 (atraso seguro: ATENCION), no un minimo parcial', async () => {
+  await conRepo(async ({ repo }) => {
+    const reciente = Math.floor(AHORA / 1000);
+    const muchos = async (r, args) => (args[0] === 'log' && args.includes('origin/main..HEAD')
+      ? { ok: true, valor: `${Array.from({ length: 5001 }, () => reciente).join('\n')}\n` } : git(r, args));
+    const r = (await leerOdin({ git: muchos, repo, ahoraMs: AHORA })).valor;
+    assert.equal(r.masViejoSinSubirMs, 0);
+    assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: r.masViejoSinSubirMs, ahoraMs: AHORA }), 'ATENCION');
   });
 });

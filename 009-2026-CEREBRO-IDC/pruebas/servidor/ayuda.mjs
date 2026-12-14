@@ -1,10 +1,28 @@
 // Ayudas de las pruebas del servidor de producción: temporales, peticiones crudas y encabezados esperados.
-import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, realpath, chmod } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
+import { formatearAcceso } from '../../servidor/credenciales.mjs';
+
+/** Credenciales claramente inventadas y N bajo para que las pruebas sean rápidas. */
+export const USUARIO_PRUEBA = 'usuario-prueba';
+export const CLAVE_PRUEBA = 'clave-de-prueba-inventada';
+export const PARAMETROS_PRUEBA = Object.freeze({ N: 2 ** 14, r: 8, p: 1 });
+export const basic = (usuario, clave) => `Basic ${Buffer.from(`${usuario}:${clave}`, 'utf8').toString('base64')}`;
+export const AUTORIZACION = basic(USUARIO_PRUEBA, CLAVE_PRUEBA);
+
+/** Escribe un archivo de acceso de prueba (modo 600 por omisión) y devuelve su ruta. */
+export async function crearArchivoAcceso(dir, { modo = 0o600, texto } = {}) {
+  const ruta = join(dir, 'acceso');
+  const contenido = texto ?? `${await formatearAcceso(USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA)}\n`;
+  await rm(ruta, { force: true });
+  await writeFile(ruta, contenido);
+  await chmod(ruta, modo);
+  return ruta;
+}
 
 const ESPERA_MAXIMA_MS = 8 * 1000;
 export const RUTA_HEADERS = new URL('../../sitio/_headers', import.meta.url);
@@ -41,7 +59,8 @@ export async function crearRaiz(archivos = {}) {
 /** Arranca un servidor sobre una raíz temporal y devuelve todo lo necesario para limpiar. */
 export async function conServidor(archivos, opciones = {}) {
   const t = await crearRaiz(archivos);
-  const servidor = await arrancar({ raiz: t.raiz, puerto: 0, ...opciones });
+  const acceso = opciones.acceso ?? await crearArchivoAcceso(t.base);
+  const servidor = await arrancar({ raiz: t.raiz, puerto: 0, acceso, ...opciones });
   return {
     ...t,
     servidor,
@@ -77,6 +96,7 @@ function analizar(buf) {
 }
 
 /** Pide una ruta cruda con el método dado, cerrando la conexión al terminar. */
-export function pedir(puerto, ruta, metodo = 'GET') {
-  return pedirCrudo(puerto, `${metodo} ${ruta} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`);
+export function pedir(puerto, ruta, metodo = 'GET', { autorizacion = AUTORIZACION } = {}) {
+  const auth = autorizacion === null ? '' : `Authorization: ${autorizacion}\r\n`;
+  return pedirCrudo(puerto, `${metodo} ${ruta} HTTP/1.1\r\nHost: x\r\n${auth}Connection: close\r\n\r\n`);
 }

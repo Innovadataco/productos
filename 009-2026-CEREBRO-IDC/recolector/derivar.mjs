@@ -164,19 +164,20 @@ export function commitsHoy({ commits = [], inicioDiaMs }) {
 }
 
 /**
- * FALLA si Produccion esta CAIDO; ATENCION si esta DEGRADADO u ODIN lleva sin
- * sincronizar mas de lo permitido (sin sincronizar y su ultima sync es mas vieja
- * o no existe); si no, NOMINAL.
+ * FALLA si Produccion esta CAIDO; ATENCION si esta DEGRADADO o si ODIN tiene
+ * commits sin subir y el mas viejo (por la hora del commit) tiene mas de lo
+ * permitido; si no, NOMINAL. La hora del ultimo push y los archivos sin commit no
+ * cuentan (ESPECIFICACION v0.16 §4.3). Un commit de hora futura tiene edad
+ * negativa, asi que no es ATENCION.
  * @param {{
- *   produccion: {estado: string}, sincronizado: boolean,
- *   ultimaSyncMs: number|null, ahoraMs: number
+ *   produccion: {estado: string}, masViejoSinSubirMs: number|null, ahoraMs: number
  * }} datos
  * @returns {'NOMINAL'|'ATENCION'|'FALLA'}
  */
-export function estadoGeneral({ produccion: prod, sincronizado, ultimaSyncMs, ahoraMs }) {
+export function estadoGeneral({ produccion: prod, masViejoSinSubirMs, ahoraMs }) {
   if (prod.estado === 'CAIDO') return 'FALLA';
-  const sinSyncReciente = ultimaSyncMs === null || ahoraMs - ultimaSyncMs > SYNC_ATENCION_MS;
-  return prod.estado === 'DEGRADADO' || (!sincronizado && sinSyncReciente) ? 'ATENCION' : 'NOMINAL';
+  const atrasado = masViejoSinSubirMs !== null && ahoraMs - masViejoSinSubirMs > SYNC_ATENCION_MS;
+  return prod.estado === 'DEGRADADO' || atrasado ? 'ATENCION' : 'NOMINAL';
 }
 
 /**

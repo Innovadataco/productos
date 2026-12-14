@@ -60,7 +60,7 @@ test('tablas: cada valor que producen las funciones de F4 esta en la lista de F2
   const prod = produccion(vigias[0]);
   const generales = new Set();
   for (const e of [produccion({ pi: 0, bi: 0, piweb: 0, inversiones: 0 }), produccion({ pi: 2, bi: 0, piweb: 0, inversiones: 0 }), produccion({ pi: 2, bi: 2, piweb: 2, inversiones: 2 })]) {
-    generales.add(estadoGeneral({ produccion: e, sincronizado: true, ultimaSyncMs: AHORA, ahoraMs: AHORA }));
+    generales.add(estadoGeneral({ produccion: e, masViejoSinSubirMs: null, ahoraMs: AHORA }));
   }
   assert.deepEqual([...generales].sort(), [...LISTAS.estado_general].sort());
   assert.ok(prod.total >= RANGOS.total[0] && prod.total <= RANGOS.total[1]);
@@ -80,7 +80,7 @@ const eventos = (n) => Array.from({ length: n }, (_, i) => ev(LISTAS.tipo_evento
 
 const foto = (cambios = {}) => armarFoto({
   ahoraMs: AHORA, bandejaAbiertos: 3, roles: estadosRoles({ ahoraMs: AHORA }),
-  odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: AHORA - 5 * MINUTO_MS },
+  odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: AHORA - 5 * MINUTO_MS, masViejoSinSubirMs: null },
   commitsHoy: 12, produccion: produccion({ pi: 0, bi: 0, piweb: 0, inversiones: 0 }), eventos: [], ...cambios,
 });
 
@@ -96,8 +96,8 @@ const MATRIZ = {
   'justo 50 eventos': foto({ eventos: eventos(50) }),
   'mas de 50 eventos (se recortan a 50)': foto({ eventos: eventos(120) }),
   'todos los roles EN_PAUSA': foto({ roles: estadosRoles({ actividad: {}, ahoraMs: AHORA }) }),
-  'ultima sync null y sin sincronizar': foto({ odin: { sincronizado: false, pendientes: '10_MAS', ultimaSyncMs: null } }),
-  'pendientes 1_9 con sync reciente': foto({ odin: { sincronizado: false, pendientes: tramoPendientes(3), ultimaSyncMs: AHORA - MINUTO_MS } }),
+  'ultima sync null y sin sincronizar': foto({ odin: { sincronizado: false, pendientes: '10_MAS', ultimaSyncMs: null, masViejoSinSubirMs: AHORA - 5 * HORA_MS } }),
+  'pendientes 1_9 con sync reciente': foto({ odin: { sincronizado: false, pendientes: tramoPendientes(3), ultimaSyncMs: AHORA - MINUTO_MS, masViejoSinSubirMs: AHORA - MINUTO_MS } }),
   'saturados al maximo': foto({ bandejaAbiertos: 5000, commitsHoy: commitsHoy({ commits: Array.from({ length: 1500 }, () => ({ ms: 1 })), inicioDiaMs: 0 }) }),
   'en cero': foto({ bandejaAbiertos: 0, commitsHoy: 0 }),
   'produccion DEGRADADO': foto({ produccion: produccion({ pi: 3, bi: 0, piweb: 0, inversiones: 0 }) }),
@@ -162,7 +162,7 @@ test('oro: con las mismas entradas que la fixture de F2, el recolector arma la m
   const e = (hora, tipo, campos) => ({ tipo, ms: hora, de: null, para: null, repo: null, producto: null, cantidad: null, ...campos });
   const mia = armarFoto({
     ahoraMs: ahora, bandejaAbiertos: 3, roles,
-    odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: hm(10, 7) },
+    odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: hm(10, 7), masViejoSinSubirMs: null },
     commitsHoy: 12, produccion: produccion({ pi: 0, bi: 0, piweb: 0, inversiones: 0 }),
     eventos: [
       e(hm(10, 15), 'COMMIT', { de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', producto: 'cerebro', cantidad: 2 }),

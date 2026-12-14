@@ -7,7 +7,7 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
 import { TEXTOS, TIEMPOS, TOPE_ARCHIVO, MAX_CONEXIONES, TIEMPO_SOCKET } from '../../servidor/constantes.mjs';
-import { conServidor, pedir, pedirCrudo, encabezadosEsperados, NOMBRES_OBLIGATORIOS } from './ayuda.mjs';
+import { AUTORIZACION, crearArchivoAcceso, conServidor, pedir, pedirCrudo, encabezadosEsperados, NOMBRES_OBLIGATORIOS } from './ayuda.mjs';
 
 const ARCHIVOS = {
   'index.html': '<h1>inicio</h1>',
@@ -162,7 +162,7 @@ test('12. un error de lectura da 500 mínimo y el servidor sigue vivo', async ()
 test('el contenido servido es el del archivo, byte a byte (UTF-8)', async () => {
   const s = await conServidor({ 'u.html': 'ñandú ✓' });
   try {
-    const res = await fetch(`http://127.0.0.1:${s.puerto}/u.html`);
+    const res = await fetch(`http://127.0.0.1:${s.puerto}/u.html`, { headers: { Authorization: AUTORIZACION } });
     assert.equal(await res.text(), 'ñandú ✓');
   } finally { await s.cerrar(); }
 });
@@ -178,10 +178,10 @@ test('arrancar rechaza raíz relativa, inexistente, archivo o puerto fuera de ra
   const s = await conServidor({ 'f.html': 'x' });
   try {
     for (const raiz of ['relativa/ruta', join(s.base, 'nada'), join(s.raiz, 'f.html'), '']) {
-      await assert.rejects(arrancar({ raiz, puerto: 0 }), raiz);
+      await assert.rejects(arrancar({ raiz, puerto: 0, acceso: await crearArchivoAcceso(s.base) }), raiz);
     }
     for (const puerto of [-1, 65536, 1.5, '80', NaN]) {
-      await assert.rejects(arrancar({ raiz: s.raiz, puerto }), String(puerto));
+      await assert.rejects(arrancar({ raiz: s.raiz, puerto, acceso: await crearArchivoAcceso(s.base) }), String(puerto));
     }
   } finally { await s.cerrar(); }
 });
@@ -243,7 +243,7 @@ test('B-2b. una conexión inactiva se cierra al pasar el tiempo límite del sock
     const socket = connect({ port: s.puerto, host: '127.0.0.1' });
     assert.equal(await cierraAntesDe(socket, 5 * 1000), true);
     await writeFile(join(s.raiz, 'grande.json'), Buffer.alloc(TOPE_ARCHIVO, 0x20));
-    const peticion = 'GET /grande.json HTTP/1.1\r\nHost: x\r\n\r\n';
+    const peticion = `GET /grande.json HTTP/1.1\r\nHost: x\r\nAuthorization: ${AUTORIZACION}\r\n\r\n`;
     const lento = connect({ port: s.puerto, host: '127.0.0.1' }, () => {
       lento.write(peticion.repeat(100));
       lento.pause();
