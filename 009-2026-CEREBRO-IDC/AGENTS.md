@@ -59,7 +59,8 @@ Los pone la capa común (Líder de Fábrica): workflow `cerebro.yml` con la comp
 ## Límites de accesibilidad declarados
 - **Control por voz o de interruptores por coordenadas (MEDIO):** en una línea con forma de L, el centro de su cuadro cae fuera del trazo y puede tocar la caja vecina. La lista cronológica lleva lo mismo que las líneas y se alcanza sin coordenadas. Si hace falta, el plan es envolver cada zona de foco en un `<g role="button">` con su propia zona de toque.
 - **Ruido del aviso de estado (BAJO):** al cargar se anuncia «EN VIVO» una vez, y con error «SIN DATOS» puede sonar dos veces.
-- **Filas del panel sin semántica clave-valor (MEDIO, anterior a v2.4):** son `div`/`span`, no `dl`/`dt`/`dd`. Queda para un PR de accesibilidad aparte.
+- **Filas del panel:** son una lista de definición (`dl > div.panel-fila > dt.panel-k + dd.panel-v`), y la relación clave-valor queda determinada por programa (1.3.1). El MEDIO de v2.4 queda cerrado en v2.6.
+- **Clave larga en el panel (BAJO, anterior a v2.6):** `.panel-k` no corta palabras y la columna mide 5.5rem fija. Una clave larga puede desbordar con un zoom de texto alto (1.4.10 y 1.4.12). Las claves de hoy son cortas y fijas.
 - «Rol deducido» se dice solo en el panel de la caja, con texto, igual para quien ve y para quien oye. La caja no lleva «~» ni lo dice en su nombre accesible.
 - El texto de las cajas del grafo no sigue el zoom de texto del sistema (la cabecera, la lista y el panel sí lo siguen). A 320 px queda por debajo del piso de 8,5 px, que se fija a 375 px.
 
@@ -88,7 +89,8 @@ Los pone la capa común (Líder de Fábrica): workflow `cerebro.yml` con la comp
 - Tocar carpetas o workflows de otros productos.
 
 ---
-> **📋 Control del documento** · v2.5 · 2026-12-14 · Desarrollo Cerebro · por orden del Líder y de Fábrica Cerebro: máscaras de dirección, sesión y conector en el texto libre de la foto, `para_nombre` canónico y sus límites
+> **📋 Control del documento** · v2.6 · 2026-12-14 · Desarrollo Cerebro · por orden de Fábrica Cerebro: filas del panel como dl/dt/dd (cierra el MEDIO de 1.3.1) y BAJO de la clave larga
+> v2.5 · 2026-12-14 · Desarrollo Cerebro · por orden del Líder y de Fábrica Cerebro: máscaras de dirección, sesión y conector en el texto libre de la foto, `para_nombre` canónico y sus límites
 > v2.4 · 2026-12-14 · Desarrollo Cerebro · por orden del Líder y de Fábrica Cerebro: resolución de nombres y direcciones de sesión, `--dominio-propio`, conectores de Google con UUID, «rol deducido» solo en el panel y sus límites declarados
 > v2.3 · 2026-12-13 · Desarrollo Cerebro · por decisión de Fábrica Cerebro (M-1 del code-reviewer): un alias de ssh de hasta 24 caracteres sale tal cual y queda en el límite declarado; límites de accesibilidad declarados (N2 y N7 del a11y-architect, texto de las cajas)
 > v2.2 · 2026-12-13 · Desarrollo Cerebro · por la revisión final de seguridad: el límite declarado nombra también owner, host de ssh y destinatarios de MCP, y la herramienta de MCP no tiene lista cerrada
