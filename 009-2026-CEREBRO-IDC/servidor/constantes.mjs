@@ -1,4 +1,6 @@
 // Constantes del servidor de producción de 009. Único módulo con números: el resto las nombra.
+import { TAMANO_MAX_BYTES } from '../sitio/esquema/esquema.mjs';
+
 const SEGUNDO = 1000;
 const KIB = 1024;
 
@@ -15,6 +17,8 @@ export const TIEMPOS = Object.freeze({
 });
 
 export const TOPE_ARCHIVO = 256 * KIB;
+/** Tope de `foto.json`: el del esquema, sin repetir el número. */
+export const TOPE_FOTO = TAMANO_MAX_BYTES;
 export const TOPE_ENCABEZADOS = 8 * KIB;
 
 export const ESTADOS = Object.freeze({
@@ -30,6 +34,7 @@ export const ESTADOS = Object.freeze({
   DEMASIADOS: 429,
   ENCABEZADOS_GRANDES: 431,
   ERROR_INTERNO: 500,
+  NO_DISPONIBLE: 503,
 });
 
 /** Cuerpos de error mínimos: el texto del código y nada más. */
@@ -44,6 +49,7 @@ export const TEXTOS = Object.freeze({
   [ESTADOS.TIEMPO_AGOTADO]: 'Tiempo agotado',
   [ESTADOS.ENCABEZADOS_GRANDES]: 'Encabezados demasiado grandes',
   [ESTADOS.ERROR_INTERNO]: 'Error interno',
+  [ESTADOS.NO_DISPONIBLE]: 'No disponible',
 });
 
 export const FRASES = Object.freeze({
@@ -65,6 +71,15 @@ export const TIPO_ERROR = `text/plain${UTF8}`;
 export const SUFIJOS_PROHIBIDOS = Object.freeze(['~', '.tmp', '.map', '.swp']);
 export const INDICE = 'index.html';
 export const FOTO = 'foto.json';
+
+/** Flujo de eventos (SSE): ruta, tipo, tope de clientes y tiempos (ms). */
+export const RUTA_EVENTOS = '/eventos';
+export const TIPO_EVENTOS = `text/event-stream${UTF8}`;
+export const TOPE_CLIENTES_EVENTOS = 10;
+export const PING_MS = 15 * SEGUNDO;
+export const REVISION_FOTO_MS = 1 * SEGUNDO;
+export const ANTIRREBOTE_FOTO_MS = 50;
+export const PLAZO_VACIADO_MS = 15 * SEGUNDO;
 
 export const NOMBRES_ENCABEZADOS = Object.freeze([
   'Content-Security-Policy',
@@ -88,6 +103,8 @@ export const SESION = Object.freeze({
 });
 export const TEXTO_FALLO = 'Usuario o clave incorrectos';
 export const TEXTO_BLOQUEO = 'Demasiados intentos. Espere un minuto';
+/** Línea fija que se imprime al arrancar con `--login no`: sin datos. */
+export const TEXTO_SIN_LOGIN = 'aviso: servidor sin login (modo temporal autorizado)';
 
 /** Tope global de fallos: máximo de fallos por ventana; el siguiente intento recibe 429 sin scrypt. */
 export const LIMITE_FALLOS = Object.freeze({ maxFallos: 10, ventanaMs: 60 * SEGUNDO });

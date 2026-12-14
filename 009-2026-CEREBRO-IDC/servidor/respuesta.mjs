@@ -1,12 +1,22 @@
 // Punto único donde se arman las respuestas: encabezados de seguridad, no-store y Vary: Cookie siempre.
-import { ESTADOS, TEXTOS, TIPO_ERROR } from './constantes.mjs';
+import { ESTADOS, TEXTOS, TIPO_ERROR, TIPO_EVENTOS } from './constantes.mjs';
 import { cspLogin, htmlFormulario } from './formulario.mjs';
 
 const TIPO_HTML = 'text/html; charset=utf-8';
 
-/** Encabezados de toda respuesta: los de `_headers`, el caché cerrado y los propios del cuerpo. */
+/** Base de toda respuesta: los de `_headers`, el caché cerrado y el tipo. */
+function encabezadosBase(contexto, tipo) {
+  return { ...contexto.encabezados, 'Cache-Control': 'no-store', Vary: 'Cookie', 'Content-Type': tipo };
+}
+
+/** Encabezados de una respuesta con cuerpo: la base, su largo y los propios (que pisan). */
 export function armarEncabezados(contexto, { tipo, largo, extra }) {
-  return { ...contexto.encabezados, 'Cache-Control': 'no-store', Vary: 'Cookie', 'Content-Type': tipo, 'Content-Length': String(largo), ...extra };
+  return { ...encabezadosBase(contexto, tipo), 'Content-Length': String(largo), ...extra };
+}
+
+/** Encabezados del flujo de eventos: la misma base, sin `Content-Length` (el cuerpo no tiene fin). */
+export function armarEncabezadosFlujo(contexto) {
+  return encabezadosBase(contexto, TIPO_EVENTOS);
 }
 
 export function responder(res, contexto, { estado, cuerpo, tipo, extra = {}, esHead = false }) {

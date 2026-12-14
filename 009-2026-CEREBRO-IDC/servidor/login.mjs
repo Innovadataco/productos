@@ -78,6 +78,8 @@ export async function iniciarSesion(contexto, req, res) {
 /** POST /logout: igual con o sin sesión válida, para que el botón funcione siempre. */
 export function cerrarSesion(contexto, req, res) {
   if (!mismoOrigen(req)) return cortar(req, res, contexto, ESTADOS.PROHIBIDO);
-  contexto.sesiones.cerrar(leerSesion(req.headers.cookie));
+  const valor = leerSesion(req.headers.cookie);
+  contexto.sesiones.cerrar(valor);
+  contexto.canal?.cerrarSesion(valor);
   return redirigir(res, contexto, '/login', { 'Set-Cookie': cookieBorrada(), 'Clear-Site-Data': '"cache", "storage"' });
 }
