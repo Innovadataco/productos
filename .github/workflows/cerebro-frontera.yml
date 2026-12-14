@@ -1,0 +1,128 @@
+# ==========================================================================
+# Frontera de 009 (CEREBRO IDC). Modelo: inv-frontera.yml (008).
+# Sin detección de renombres y con rutas crudas (-z, tildes).
+#
+# Con `pull_request_target`, GitHub toma SIEMPRE este archivo de `main`, nunca
+# de la rama del PR: un PR de 009 no puede aflojar ni borrar su propio guardián.
+#
+# SEGURIDAD: este workflow corre con el contexto de `main`. Por eso NO ejecuta
+# nada del PR (ni scripts, ni npm, ni checkout de la cabeza): solo hace
+# checkout de la base, trae la cabeza con `git fetch` y compara nombres de
+# archivo con `git diff --name-only`. La lista permitida está escrita aquí.
+# Los valores del evento entran por `env:`, nunca como expresión dentro de `run`.
+#
+# El check `frontera-009-main` es obligatorio en el ruleset: tiene que reportar
+# resultado en TODO PR a main. Por eso el disparador no lleva filtro de rutas ni
+# de ramas; el filtro por rama va dentro del job (`if:`), y un job saltado por su
+# `if:` reporta resultado.
+#
+# Zona de 009: `009-2026-CEREBRO-IDC/**` y nada más. Tocar `cerebro.yml`, este
+# archivo, `verificar-base-pr.yml` o cualquier otra cosa da rojo: ese PR lo
+# revisa y lo mergea el Líder de Fábrica.
+# ==========================================================================
+name: cerebro-frontera
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cerebro-frontera-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  frontera-009-main:
+    if: startsWith(github.event.pull_request.head.ref, 'work/cerebro-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout de la base (main), nunca de la cabeza del PR
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Regla de la frontera (escrita en main) y su prueba por mutación
+        run: |
+          set -euo pipefail
+          fuera_de_frontera() {
+            # Lee rutas separadas por NUL (git diff -z); imprime, una por línea y con
+            # el prefijo «  - », las que están fuera de la zona de 009. Todo lo que no
+            # sea ASCII imprimible (controles, saltos de línea, bidi) sale como «?»:
+            # una ruta como `::error::x` nunca abre una línea ni el runner la lee como comando.
+            local LC_ALL=C ruta
+            while IFS= read -r -d '' ruta; do
+              [[ -z "$ruta" ]] && continue
+              case "$ruta" in
+                009-2026-CEREBRO-IDC/*) ;;
+                *) printf '  - %s\n' "${ruta//[^ -~]/?}" ;;
+              esac
+            done
+          }
+          # Rutas crudas y SIN detección de renombres: un `git mv` desde otro
+          # producto hacia 009 lista también el origen (borrado fuera de la frontera).
+          diff_rutas() { git -c core.quotepath=off diff --no-renames --name-only -z "$1"; }
+          # Un renombre desde `$1` hacia 009 DEBE delatar el origen (sale 0 si lo delata).
+          renombre_delata() {
+            local repo base
+            repo="$(mktemp -d)"
+            git -C "$repo" init -q
+            mkdir -p "$repo/$1" "$repo/009-2026-CEREBRO-IDC"
+            echo x > "$repo/$1/archivo.ts"
+            git -C "$repo" add -A
+            git -C "$repo" -c user.email=ci@local -c user.name=ci commit -qm base
+            base="$(git -C "$repo" rev-parse HEAD)"
+            git -C "$repo" mv "$1/archivo.ts" 009-2026-CEREBRO-IDC/archivo.ts
+            git -C "$repo" -c user.email=ci@local -c user.name=ci commit -qm renombre
+            [[ -n "$(cd "$repo" && diff_rutas "$base...HEAD" | fuera_de_frontera)" ]]
+            local estado=$?
+            rm -rf "$repo"
+            return "$estado"
+          }
+          # Mutación: cada caso prohibido DEBE aparecer y cada permitido NO.
+          fallas=0
+          for prohibida in \
+            "002-2026-PROTECCION-INFANTIL/src/app/page.tsx" \
+            "008-2026-INVERSIONES/AGENTS.md" \
+            ".github/workflows/cerebro.yml" \
+            ".github/workflows/cerebro-frontera.yml" \
+            ".github/workflows/verificar-base-pr.yml" \
+            "AGENTS.md" \
+            "009-2026-CEREBRO-IDC-falso/x" \
+            "009-2026-cerebro-idc/x" \
+            "009-2026-CEREBRO-IDC"; do
+            [[ -n "$(printf '%s\0' "$prohibida" | fuera_de_frontera)" ]] || { echo "❌ MUTANTE VIVO: pasó $prohibida"; fallas=$((fallas+1)); }
+          done
+          for permitida in "009-2026-CEREBRO-IDC/AGENTS.md" "009-2026-CEREBRO-IDC/configuración con tilde.md" "009-2026-CEREBRO-IDC/año/señal.md"; do
+            [[ -z "$(printf '%s\0' "$permitida" | fuera_de_frontera)" ]] || { echo "❌ FALSO POSITIVO: bloqueó $permitida"; fallas=$((fallas+1)); }
+          done
+          # Mutación del comando de diff: un renombre 002 -> 009 o 008 -> 009 DEBE delatar el origen.
+          for origen in 002-2026-PROTECCION-INFANTIL 008-2026-INVERSIONES; do
+            renombre_delata "$origen" || { echo "❌ MUTANTE VIVO: un renombre $origen -> 009 pasó la frontera"; fallas=$((fallas+1)); }
+          done
+          (( fallas == 0 )) || exit 1
+          echo "✅ La regla de la frontera muerde (prueba por mutación, incluido el renombre)."
+          declare -f fuera_de_frontera diff_rutas > "$RUNNER_TEMP/frontera.sh"
+
+      - name: El PR solo toca 009-2026-CEREBRO-IDC/
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/frontera.sh"
+          # Solo se traen los objetos de la cabeza; no se hace checkout ni se ejecuta nada de ella.
+          git fetch --no-tags --quiet origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head"
+          [[ "$(git rev-parse refs/remotes/pr/head)" == "$HEAD_SHA" ]] || { echo "❌ La cabeza traída no es la del evento"; exit 1; }
+          fuera="$(diff_rutas "$BASE_SHA...$HEAD_SHA" | fuera_de_frontera)"
+          if [[ -n "$fuera" ]]; then
+            echo "❌ Fuera de la frontera de 009 (este PR lo revisa y lo mergea el Líder de Fábrica):"
+            printf '%s\n' "$fuera"
+            exit 1
+          fi
+          echo "✅ Todos los cambios están dentro de 009-2026-CEREBRO-IDC/."
