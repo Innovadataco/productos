@@ -3,6 +3,7 @@
  * Lectura de la foto del mismo origen (ESPECIFICACION §6: la página pide solo su propia foto).
  * Nunca lanza y nunca devuelve el código ni el texto del error: el motivo no se muestra.
  */
+import { TAMANO_MAX_BYTES } from '../esquema/esquema.mjs';
 
 /** URL relativa: siempre el mismo origen. */
 export const RUTA_FOTO = 'foto.json';
@@ -16,7 +17,7 @@ const SESION_CAIDA = Object.freeze({ ok: false, sesionCaida: true });
 const NO_AUTORIZADO = 401;
 
 /** Tope de la foto serializada, en bytes (ESPECIFICACION v0.19 §4: 1 MiB). */
-export const TOPE_BYTES = 1024 * 1024;
+export const TOPE_BYTES = TAMANO_MAX_BYTES;
 
 /**
  * @param {unknown} dependencias
