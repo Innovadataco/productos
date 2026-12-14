@@ -1,0 +1,25 @@
+{
+  "esquema": "cerebro-1",
+  "generada": "2026-12-17T10:20-05:00",
+  "cabecera": {"estado_general": "NOMINAL", "bandeja_abiertos": 3,
+               "odin_sincronizado": true, "odin_pendientes": "0", "odin_ultima_sync": "10:07"},
+  "nodos": {
+    "ceo_idc": {"estado": "ESPERANDO"},
+    "lider": {"estado": "TRABAJANDO"},
+    "fabrica_pi": {"estado": "EN_PAUSA"},
+    "desarrollo_pi": {"estado": "EN_PAUSA"},
+    "fabrica_inv": {"estado": "ACTIVO"},
+    "desarrollo_inv": {"estado": "TRABAJANDO"},
+    "fabrica_cerebro": {"estado": "ACTIVO"},
+    "desarrollo_cerebro": {"estado": "TRABAJANDO"},
+    "github": {"commits_hoy": 12},
+    "produccion": {"estado": "SANO", "arriba": 4, "total": 4}
+  },
+  "eventos": [
+    {"hora": "10:15", "tipo": "COMMIT", "de": "desarrollo_cerebro", "para": "github", "repo": "codigo", "producto": "cerebro", "cantidad": 2},
+    {"hora": "10:07", "tipo": "ODIN_SYNC", "de": "bandeja", "para": "github", "repo": null, "producto": null, "cantidad": null},
+    {"hora": "10:01", "tipo": "CIERRE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null},
+    {"hora": "09:58", "tipo": "MENSAJE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null},
+    {"hora": "09:40", "tipo": "RECUPERA", "de": null, "para": "produccion", "repo": null, "producto": "bi", "cantidad": null}
+  ]
+}
