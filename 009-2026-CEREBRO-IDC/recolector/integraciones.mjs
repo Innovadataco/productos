@@ -10,7 +10,7 @@
  * Todo valor que sale se arma con un patron estricto o de una lista; lo que no cuadra es `null`.
  * Limite declarado: solo reconoce las formas de esta tabla.
  */
-import { esDireccionOSesion } from './direcciones.mjs';
+import { esDireccionOSesion, quitarUuid } from './direcciones.mjs';
 import { congelar } from './resultado.mjs';
 import { cortar } from './texto.mjs';
 
@@ -373,9 +373,10 @@ export function clasificarLlamada(llamada, { detalle, dominio = null }) {
     completo = enmascarar(entrada.command, dominio);
   } else if (llamada.nombre.startsWith('mcp__')) {
     const conUuid = mcpConUuid(llamada.nombre);
-    const para = conUuid === undefined ? nodoDeMcp(llamada.nombre) : conUuid?.para ?? null;
+    const limpio = quitarUuid(llamada.nombre);
+    const para = conUuid === undefined ? nodoDeMcp(limpio) : conUuid?.para ?? null;
     // Con UUID la herramienta es solo su nombre: el UUID no sale a la foto ni al estado.
-    hallada = para === null ? null : { para, herramienta: conUuid?.herramienta ?? llamada.nombre, objetivo: blancoDeMcp(entrada) };
+    hallada = para === null ? null : { para, herramienta: conUuid?.herramienta ?? limpio, objetivo: blancoDeMcp(entrada) };
     completo = JSON.stringify(entrada);
   }
   if (hallada === null) return null;
@@ -399,7 +400,7 @@ const RE_NOMBRE_DESTINO = /^[^\x00-\x1f\x7f]{1,80}$/;
 export function accionDeLlamada(llamada) {
   if (!esObjeto(llamada) || typeof llamada.nombre !== 'string' || llamada.nombre === '') return null;
   const entrada = esObjeto(llamada.entrada) ? llamada.entrada : {};
-  const nombre = llamada.nombre.replace(RE_MCP_UUID, ''); // el UUID del servidor se quita una sola vez
+  const nombre = quitarUuid(llamada.nombre).trim() || 'MCP'; // ningun UUID, con o sin guiones, sale en la accion
   const integracion = clasificarLlamada(llamada, { detalle: false });
   if (integracion !== null) return integracion.objetivo === null ? integracion.herramienta : `${integracion.herramienta} · ${integracion.objetivo}`;
   if (llamada.nombre === 'Bash' && typeof entrada.command === 'string') {
