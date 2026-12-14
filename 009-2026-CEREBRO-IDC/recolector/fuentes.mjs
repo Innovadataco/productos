@@ -7,9 +7,7 @@
  */
 import { leerBandeja, leerHistorial } from './fuente-bandeja.mjs';
 import { leerOdin } from './fuente-odin.mjs';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { leerRolesSesion } from './fuente-sesiones.mjs';
+import { leerRolesSesion, listarRecientes } from './fuente-sesiones.mjs';
 import { estadoInicial, leerArchivos, contenidoDe } from './sesiones-incremental.mjs';
 import { leerVigia } from './fuente-vigia.mjs';
 import { leerEstado } from './estado.mjs';
@@ -40,34 +38,6 @@ const comoResultado = async (promesa) => {
   return r?.ok === true ? { ok: true, valor: r.valor } : { ok: false };
 };
 
-const MAXIMO_CARPETAS = 2000;
-const MAXIMO_ARCHIVOS = 5000;
-
-/**
- * Transcripciones `*.jsonl` de primer nivel modificadas en las ultimas 24 h, de la mas reciente a la mas vieja.
- * @returns {Promise<string[]|null>} `null` si no se puede listar `proyectos`
- */
-async function listarTranscripciones(proyectos, ahoraMs) {
-  if (typeof proyectos !== 'string' || !path.isAbsolute(proyectos)) return null;
-  let carpetas;
-  try {
-    carpetas = (await fs.readdir(proyectos, { withFileTypes: true })).filter((e) => e.isDirectory());
-  } catch {
-    return null;
-  }
-  const recientes = [];
-  for (const carpeta of carpetas.slice(0, MAXIMO_CARPETAS)) {
-    const dir = path.join(proyectos, carpeta.name);
-    const entradas = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
-    for (const e of entradas.filter((x) => x.isFile() && x.name.endsWith('.jsonl'))) {
-      const archivo = path.join(dir, e.name);
-      const st = await fs.lstat(archivo).catch(() => null);
-      if (st?.isFile() && st.mtimeMs >= ahoraMs - VENTANA_EVENTOS_MS) recientes.push({ archivo, mtimeMs: st.mtimeMs });
-    }
-  }
-  return recientes.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MAXIMO_ARCHIVOS).map((r) => r.archivo);
-}
-
 /** El estado incremental sin lo que ya no se lee: archivos fuera de la lista y sesiones de mas de 24 h. */
 function podar(estado, archivos, ahoraMs) {
   const vigentes = new Set(archivos);
@@ -90,7 +60,7 @@ function podar(estado, archivos, ahoraMs) {
 async function leerSesiones(config, deps, ahoraMs) {
   const sesiones = await leerRolesSesion({ archivo: config.sesionesLog });
   if (sesiones?.ok !== true) return { ok: false };
-  const archivos = await listarTranscripciones(config.proyectos, ahoraMs);
+  const archivos = await listarRecientes({ proyectos: config.proyectos, ahoraMs, ventanaMs: VENTANA_EVENTOS_MS });
   if (archivos === null) return { ok: false };
   const roles = new Map(sesiones.valor.map((s) => [s.id, s.rol]));
   const previo = (await deps.leerEstadoSesiones?.()) ?? estadoInicial();

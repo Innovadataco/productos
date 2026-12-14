@@ -28,44 +28,76 @@ const registrarLinea = (linea) => { process.stderr.write(`${linea}\n`); };
 const ARCHIVO_SESIONES = 'sesiones.json';
 const MAXIMO_SESIONES_BYTES = 64 * 1024 * 1024;
 
-/** Estado incremental -> JSON (los bytes pendientes de cada archivo van en base64). */
+/** Version de la forma de `sesiones.json`: otra version (o ninguna) se descarta y se empieza de cero. */
+const VERSION_SESIONES = 1;
+const AVISO_SESIONES_GRANDE = 'aviso: sesiones.json pasa del tope y se descarta';
+
+/**
+ * Estado incremental -> JSON. Del archivo se guarda el desplazamiento menos los bytes pendientes, y NO los
+ * pendientes: la linea partida se vuelve a leer del archivo (la parte de una llamada a una herramienta no
+ * queda copiada en el estado).
+ */
 function sesionesAJson(estado) {
-  const archivos = Object.fromEntries(Object.entries(estado.archivos).map(([ruta, a]) => [ruta, { desplazamiento: a.desplazamiento, pendiente: Buffer.from(a.pendiente).toString('base64') }]));
-  return JSON.stringify({ archivos, sesiones: estado.sesiones, mensajes: estado.mensajes, llamadas: estado.llamadas, nombres: estado.nombres });
+  const archivos = Object.fromEntries(Object.entries(estado.archivos).map(([ruta, a]) => [ruta, {
+    desplazamiento: Math.max(0, a.desplazamiento - a.pendiente.length), ino: a.ino ?? null, mtimeMs: a.mtimeMs ?? null,
+  }]));
+  return JSON.stringify({
+    version: VERSION_SESIONES, archivos, sesiones: estado.sesiones, mensajes: estado.mensajes, llamadas: estado.llamadas, nombres: estado.nombres,
+  });
 }
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const esNumero = (v) => typeof v === 'number' && Number.isFinite(v);
+const esTexto = (v) => typeof v === 'string';
+const nuloOTexto = (v) => v === null || v === undefined || esTexto(v);
 
-/** JSON -> estado incremental; `null` si no tiene la forma. */
-function sesionesDeJson(texto) {
+const accionValida = (a) => a === null || a === undefined || (esObjeto(a) && esNumero(a.ms) && esTexto(a.texto));
+const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo);
+const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion);
+const llamadaValida = (l) => esObjeto(l) && esNumero(l.ms) && esTexto(l.para) && esTexto(l.herramienta) && nuloOTexto(l.objetivo) && nuloOTexto(l.detalle);
+const archivoValido = (a) => esObjeto(a) && Number.isSafeInteger(a.desplazamiento) && a.desplazamiento >= 0
+  && (a.ino === null || a.ino === undefined || esNumero(a.ino)) && (a.mtimeMs === null || a.mtimeMs === undefined || esNumero(a.mtimeMs));
+
+/** La forma interna completa del estado ya leido del JSON. */
+function formaValida(o) {
+  return Object.values(o.archivos).every(archivoValido) && Object.values(o.sesiones).every(sesionValida)
+    && o.mensajes.every(mensajeValido) && o.llamadas.every(llamadaValida) && Object.values(o.nombres).every(esTexto);
+}
+
+/**
+ * JSON -> estado incremental; `null` si no tiene la forma o es de otra version. Con `detalle` en falso
+ * (`--integracion-detalle no`) se descarta de las llamadas guardadas cualquier comando completo.
+ */
+function sesionesDeJson(texto, { detalle }) {
   let o;
   try {
     o = JSON.parse(texto);
   } catch {
     return null;
   }
-  if (!esObjeto(o) || !esObjeto(o.archivos) || !esObjeto(o.sesiones) || !Array.isArray(o.mensajes)) return null;
-  if (!Array.isArray(o.llamadas) || !esObjeto(o.nombres)) return null;
-  const archivos = {};
-  for (const [ruta, a] of Object.entries(o.archivos)) {
-    if (!esObjeto(a) || !Number.isSafeInteger(a.desplazamiento) || a.desplazamiento < 0 || typeof a.pendiente !== 'string') return null;
-    archivos[ruta] = { desplazamiento: a.desplazamiento, pendiente: Buffer.from(a.pendiente, 'base64') };
-  }
-  return { archivos, sesiones: o.sesiones, mensajes: o.mensajes, llamadas: o.llamadas, nombres: o.nombres };
+  if (!esObjeto(o) || o.version !== VERSION_SESIONES || !esObjeto(o.archivos) || !esObjeto(o.sesiones) || !Array.isArray(o.mensajes)) return null;
+  if (!Array.isArray(o.llamadas) || !esObjeto(o.nombres) || !formaValida(o)) return null;
+  const archivos = Object.fromEntries(Object.entries(o.archivos).map(([ruta, a]) => [ruta, { ...a, pendiente: Buffer.alloc(0) }]));
+  const llamadas = detalle ? o.llamadas : o.llamadas.map((l) => ({ ...l, detalle: null }));
+  return { archivos, sesiones: o.sesiones, mensajes: o.mensajes, llamadas, nombres: o.nombres };
 }
 
 /**
  * Lee el estado incremental de las sesiones de `<estado>/sesiones.json`. Es solo un cache: ausente,
- * ilegible o con otra forma, se empieza de cero.
+ * ilegible, de otra version o con otra forma, se empieza de cero.
  * @param {string} dir
+ * @param {boolean} detalle el interruptor `--integracion-detalle`
  */
-async function leerSesionesGuardadas(dir) {
+async function leerSesionesGuardadas(dir, detalle) {
   const abierto = await abrirRegular(`${dir}/${ARCHIVO_SESIONES}`);
   if (!abierto.ok) return estadoInicial();
   const { manejador, st } = abierto.valor;
   try {
-    const texto = st.size > MAXIMO_SESIONES_BYTES ? null : await manejador.readFile({ encoding: 'utf8' });
-    return (texto === null ? null : sesionesDeJson(texto)) ?? estadoInicial();
+    if (st.size > MAXIMO_SESIONES_BYTES) {
+      process.stderr.write(`${AVISO_SESIONES_GRANDE}\n`);
+      return estadoInicial();
+    }
+    return sesionesDeJson(await manejador.readFile({ encoding: 'utf8' }), { detalle }) ?? estadoInicial();
   } catch {
     return estadoInicial();
   } finally {
@@ -99,7 +131,7 @@ export function dependenciasReales({ config, validarFoto, git }) {
     validarFoto,
     cacheHistorial: new Map(),
     leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrarLinea }),
-    leerEstadoSesiones: () => leerSesionesGuardadas(config.estado),
+    leerEstadoSesiones: () => leerSesionesGuardadas(config.estado, config.integracionDetalle === true),
     guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),
     guardarEstado: (estado) => guardarEstado({ dir: config.estado, estado }),

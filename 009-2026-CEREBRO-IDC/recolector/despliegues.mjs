@@ -22,6 +22,9 @@ const MARCA_PRODUCCION = ' · EN PRODUCCIÓN';
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Ejecuta un proceso sin shell y devuelve su salida estandar. */
+/** `plutil` con ruta absoluta: no se toma del PATH. */
+const RUTA_PLUTIL = '/usr/bin/plutil';
+
 const correr = (execFile, cmd, args) => new Promise((resolver, rechazar) => {
   execFile(cmd, args, { shell: false, timeout: TIEMPO_PLUTIL_MS, maxBuffer: TOPE_PLIST_BYTES, windowsHide: true }, (error, stdout) => {
     if (error) rechazar(error);
@@ -38,7 +41,7 @@ export async function leerPlist({ ruta, execFile = ejecutarProceso }) {
   if (typeof ruta !== 'string' || !path.isAbsolute(ruta)) return { ok: false };
   let plist;
   try {
-    plist = JSON.parse(await correr(execFile, 'plutil', ['-convert', 'json', '-o', '-', ruta]));
+    plist = JSON.parse(await correr(execFile, RUTA_PLUTIL, ['-convert', 'json', '-o', '-', ruta]));
   } catch {
     return { ok: false };
   }

@@ -216,7 +216,7 @@ function completo(e) {
 /**
  * Une los eventos de la BANDEJA, los auto-sync de ODIN, los del estado
  * (COMMIT, CAIDA, RECUPERA) y los de sesion (SESION_MSG, SESION): ultimas 24 h,
- * del mas nuevo al mas viejo (con la misma hora, en ese orden de fuentes), a lo sumo 50.
+ * del mas nuevo al mas viejo (con la misma hora, en ese orden de fuentes), a lo sumo 200 (`MAXIMO_EVENTOS_FOTO`).
  * @param {{bandeja?: object[], syncs?: number[], estado?: object[], sesiones?: object[], ahoraMs: number}} datos
  * @returns {ReadonlyArray<object>}
  */

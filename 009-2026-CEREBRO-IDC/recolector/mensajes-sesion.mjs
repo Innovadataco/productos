@@ -33,6 +33,26 @@ function evento({ saliente, entrante }, resolver) {
 }
 
 /**
+ * La entrante libre que corresponde a un saliente: mismo texto, 60 s o menos, y si los dos lados traen el
+ * destinatario, que coincida; entre las que cumplen, la de menor diferencia de hora.
+ * @returns {number} su indice en `libres`, o -1
+ */
+function mejorEntrante(libres, saliente, k, resolver) {
+  const paraRol = normalizarRol(saliente.para);
+  let mejor = -1;
+  let mejorDif = Infinity;
+  libres.forEach((e, i) => {
+    const dif = Math.abs(e.ms - saliente.ms);
+    if (clave(e.texto) !== k || dif > MISMO_MENSAJE_MS || dif >= mejorDif) return;
+    const receptor = resolver(e.sesion).rol;
+    if (paraRol !== null && receptor !== null && receptor !== paraRol) return;
+    mejor = i;
+    mejorDif = dif;
+  });
+  return mejor;
+}
+
+/**
  * @param {ReadonlyArray<object>} mensajes los guardados en el estado (con `sesion`, `entrante`, `ms`, `texto`)
  * @param {(id: string) => {rol: string|null}} resolver
  * @returns {object[]} eventos SESION_MSG internos, del mas nuevo al mas viejo
@@ -43,7 +63,7 @@ export function unirEnviadoYRecibido(mensajes, resolver) {
   const eventos = [];
   for (const saliente of salientes) {
     const k = clave(saliente.texto);
-    const i = libres.findIndex((e) => clave(e.texto) === k && Math.abs(e.ms - saliente.ms) <= MISMO_MENSAJE_MS);
+    const i = mejorEntrante(libres, saliente, k, resolver);
     const [entrante] = i === -1 ? [undefined] : libres.splice(i, 1);
     eventos.push(evento({ saliente, entrante }, resolver));
   }

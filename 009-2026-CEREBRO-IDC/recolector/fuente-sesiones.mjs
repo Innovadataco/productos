@@ -2,27 +2,16 @@
  * Fuente sesiones de desarrollo (ESPECIFICACION §3). Dos lecturas:
  * 1) `sesiones.log`: lineas `<fecha> <hora> ROL <id> <clave>`; la clave ya es la
  *    del rol y se compara con la lista cerrada, sin normalizar.
- * 2) transcripciones `<proyectos>/<carpeta>/*.jsonl`. `leerActividad` toma de cada linea solo
- *    `{timestamp, type, sessionId}`; `leerContenido` (cerebro-2) toma ademas lo ultimo que hizo
- *    cada rol y los mensajes entre sesiones, con el mismo lector que usa el residente
- *    (`sesiones-incremental.mjs`).
+ * 2) la lista de transcripciones `<proyectos>/<carpeta>/*.jsonl` recientes (`listarRecientes`); su
+ *    contenido lo lee `sesiones-incremental.mjs`.
  */
 import fs from 'node:fs/promises';
-import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { abrirRegular } from './lectura.mjs';
-import {
-  ROLES, TOPE_SESIONES_LOG_BYTES, VENTANA_TRANSCRIPCION_MS, VENTANA_EVENTOS_MS,
-} from './constantes.mjs';
+import { ROLES, TOPE_SESIONES_LOG_BYTES } from './constantes.mjs';
 import { ok, falla } from './resultado.mjs';
-import { estadoInicial, leerArchivos, contenidoDe } from './sesiones-incremental.mjs';
 
 const RE_ROL = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ROL ([A-Za-z0-9_-]{1,64}) ([a-z_]{1,32})$/;
-const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const RE_ISO = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$/;
-const TIPOS_ACTIVIDAD = new Set(['user', 'assistant']);
-const TOLERANCIA_FUTURO_MS = 5 * 60 * 1000;
-const MAXIMO_LINEA = 8 * 1024 * 1024;
 const MAXIMO_CARPETAS = 2000;
 const MAXIMO_ARCHIVOS = 5000;
 
@@ -66,68 +55,15 @@ export async function leerRolesSesion({ archivo } = {}) {
 }
 
 /**
- * De una linea JSONL, solo lo que cuenta como actividad; el resto se descarta.
- * @param {string} crudo
- * @param {number} ahoraMs
- * @returns {{id: string, ms: number}|null}
+ * Archivos `*.jsonl` de primer nivel, modificados dentro de la ventana, del mas reciente al mas antiguo,
+ * hasta `maximoArchivos`.
+ * @param {{proyectos: unknown, ahoraMs: number, ventanaMs: number, maximoArchivos?: number}} datos
+ * @returns {Promise<string[]|null>} `null` si `proyectos` no es una ruta absoluta o no se puede listar
  */
-function leerEvento(crudo, ahoraMs) {
-  if (crudo.length === 0 || crudo.length > MAXIMO_LINEA) return null;
-  let objeto;
-  try {
-    objeto = JSON.parse(crudo);
-  } catch {
-    return null;
-  }
-  if (objeto === null || typeof objeto !== 'object' || Array.isArray(objeto)) return null;
-  const { type, timestamp, sessionId } = objeto;
-  if (!TIPOS_ACTIVIDAD.has(type)) return null;
-  if (typeof sessionId !== 'string' || !RE_ID.test(sessionId)) return null;
-  if (typeof timestamp !== 'string' || !RE_ISO.test(timestamp)) return null;
-  const ms = Date.parse(timestamp);
-  if (!Number.isFinite(ms) || ms > ahoraMs + TOLERANCIA_FUTURO_MS) return null;
-  return { id: sessionId, ms };
-}
-
-/**
- * Ultima actividad por sesion dentro de un archivo, en flujo.
- * @param {string} archivo
- * @param {Map<string, string>} roles id -> rol
- * @param {number} ahoraMs
- * @param {Record<string, number>} acumulado rol -> ms (se actualiza)
- * @returns {Promise<boolean>} `false` si el archivo no se pudo leer
- */
-export async function leerTranscripcion(archivo, roles, ahoraMs, acumulado) {
-  const abierto = await abrirRegular(archivo);
-  if (!abierto.ok) return false;
-  const { manejador } = abierto.valor;
-  const flujo = manejador.createReadStream({ encoding: 'utf8' });
-  const lineas = createInterface({ input: flujo, crlfDelay: Infinity });
-  try {
-    for await (const crudo of lineas) {
-      const e = leerEvento(crudo, ahoraMs);
-      const rol = e ? roles.get(e.id) : undefined;
-      if (rol !== undefined && e.ms > (acumulado[rol] ?? 0)) acumulado[rol] = e.ms;
-    }
-    return true;
-  } catch {
-    return false;
-  } finally {
-    lineas.close();
-    flujo.destroy();
-    await manejador.close().catch(() => {});
-  }
-}
-
-/**
- * Archivos `*.jsonl` de primer nivel, modificados dentro de la ventana, del mas
- * reciente al mas antiguo.
- * @param {string} proyectos
- * @param {number} ahoraMs
- * @param {number} [ventanaMs]
- * @returns {Promise<string[]|null>} `null` si no se puede listar `proyectos`
- */
-async function listarRecientes(proyectos, ahoraMs, ventanaMs = VENTANA_TRANSCRIPCION_MS) {
+export async function listarRecientes({
+  proyectos, ahoraMs, ventanaMs, maximoArchivos = MAXIMO_ARCHIVOS,
+}) {
+  if (typeof proyectos !== 'string' || !path.isAbsolute(proyectos)) return null;
   let carpetas;
   try {
     carpetas = (await fs.readdir(proyectos, { withFileTypes: true })).filter((e) => e.isDirectory());
@@ -144,40 +80,5 @@ async function listarRecientes(proyectos, ahoraMs, ventanaMs = VENTANA_TRANSCRIP
       if (st?.isFile() && st.mtimeMs >= ahoraMs - ventanaMs) recientes.push({ archivo, mtimeMs: st.mtimeMs });
     }
   }
-  return recientes.sort((a, b) => b.mtimeMs - a.mtimeMs).map((r) => r.archivo);
-}
-
-/**
- * Ultima actividad (ms) de cada rol con sesion. Si fallan todas las lecturas, o
- * mas de la mitad, es FUENTE: no se publica una foto con roles "en pausa" por un
- * problema de permisos.
- * @param {{proyectos: string, sesiones: Array<{id: string, rol: string}>, ahoraMs: number, maximoArchivos?: number}} opciones
- */
-export async function leerActividad({ proyectos, sesiones, ahoraMs, maximoArchivos = MAXIMO_ARCHIVOS } = {}) {
-  if (typeof proyectos !== 'string' || !path.isAbsolute(proyectos)) return falla('FUENTE');
-  const listados = await listarRecientes(proyectos, ahoraMs);
-  if (listados === null) return falla('FUENTE');
-  const archivos = listados.slice(0, maximoArchivos);
-  const roles = new Map((Array.isArray(sesiones) ? sesiones : []).map((s) => [s.id, s.rol]));
-  const acumulado = {};
-  let fallidas = 0;
-  for (const archivo of archivos) {
-    if (!(await leerTranscripcion(archivo, roles, ahoraMs, acumulado))) fallidas += 1;
-  }
-  return fallidas * 2 > archivos.length ? falla('FUENTE') : ok(acumulado);
-}
-
-/**
- * Actividad, ultima accion de cada rol y mensajes entre sesiones de las ultimas 24 h. Misma regla de
- * falla que `leerActividad`: si fallan mas de la mitad de las lecturas, es FUENTE.
- * @param {{proyectos: string, sesiones: Array<{id: string, rol: string}>, ahoraMs: number, maximoArchivos?: number}} opciones
- */
-export async function leerContenido({ proyectos, sesiones, ahoraMs, maximoArchivos = MAXIMO_ARCHIVOS } = {}) {
-  if (typeof proyectos !== 'string' || !path.isAbsolute(proyectos)) return falla('FUENTE');
-  const listados = await listarRecientes(proyectos, ahoraMs, VENTANA_EVENTOS_MS);
-  if (listados === null) return falla('FUENTE');
-  const archivos = listados.slice(0, maximoArchivos);
-  const roles = new Map((Array.isArray(sesiones) ? sesiones : []).map((s) => [s.id, s.rol]));
-  const leido = await leerArchivos({ estado: estadoInicial(), archivos, ahoraMs });
-  return leido.fallidas * 2 > archivos.length ? falla('FUENTE') : ok(contenidoDe(leido.estado, { roles, ahoraMs }));
+  return recientes.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, maximoArchivos).map((r) => r.archivo);
 }

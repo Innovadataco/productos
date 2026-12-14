@@ -57,19 +57,62 @@ function tramos(comando) {
   return salida;
 }
 
-const PREFIJOS = new Set(['sudo', 'env', 'time', 'nohup', 'command', 'exec', 'npx', 'bunx', 'nice', 'timeout', 'xargs']);
 const RE_ASIGNACION = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const RE_DURACION = /^[0-9]+(\.[0-9]+)?[smhd]?$/;
+const conjunto = (...t) => new Set(t);
 
-/** El ejecutable del tramo (sin ruta) y lo que le sigue. */
+/**
+ * Prefijos que se saltan SOLO por su forma conocida (lista permitida): sus opciones con valor, sus opciones
+ * sin valor y, si aplica, asignaciones `VAR=valor` o una duracion. Una opcion que no esta en la lista, o un
+ * valor que falta, es forma desconocida: la accion queda en el nombre del prefijo y nada mas.
+ */
+const PREFIJOS = congelar({
+  sudo: { valor: conjunto('-u', '-g', '-C', '-h', '-p', '-r', '-t', '-U', '-D', '-R'), bool: conjunto('-E', '-H', '-n', '-S', '-s', '-i', '-b', '-k', '-K', '-P', '-A', '-B', '-v'), asignaciones: true },
+  timeout: { valor: conjunto('-s', '-k'), bool: conjunto('--foreground', '--preserve-status', '-v', '--verbose'), duracion: true },
+  xargs: { valor: conjunto('-I', '-n', '-P', '-L', '-d', '-E', '-s', '-a'), bool: conjunto('-0', '-r', '-t', '-p', '-x') },
+  nice: { valor: conjunto('-n'), bool: conjunto() },
+  env: { valor: conjunto('-u', '-C'), bool: conjunto('-i', '-0', '-v'), asignaciones: true },
+  nohup: { valor: conjunto(), bool: conjunto() },
+  time: { valor: conjunto(), bool: conjunto('-p', '-l') },
+  command: { valor: conjunto(), bool: conjunto('-v', '-V', '-p') },
+  exec: { valor: conjunto(), bool: conjunto('-c', '-l') },
+  npx: { valor: conjunto(), bool: conjunto('-y', '--yes', '--no-install', '-q', '--quiet') },
+  bunx: { valor: conjunto(), bool: conjunto('-y', '--yes') },
+});
+
+/** @returns {number} el indice del primer token tras las opciones del prefijo, o -1 si la forma no se reconoce */
+function saltarPrefijo(tramo, desde, def) {
+  let i = desde;
+  while (i < tramo.length) {
+    const t = tramo[i];
+    if (def.asignaciones === true && RE_ASIGNACION.test(t)) i += 1;
+    else if (!t.startsWith('-')) break;
+    else if (t === '--') { i += 1; break; } else if (def.valor.has(t)) {
+      if (i + 1 >= tramo.length) return -1;
+      i += 2;
+    } else if (t.length > 2 && !t.startsWith('--') && def.valor.has(t.slice(0, 2))) i += 1;
+    else if (def.bool.has(t)) i += 1;
+    else return -1;
+  }
+  if (def.duracion === true) {
+    if (i >= tramo.length || !RE_DURACION.test(tramo[i])) return -1;
+    i += 1;
+  }
+  return i;
+}
+
+/** El ejecutable del tramo (sin ruta) y lo que le sigue; si un prefijo no se reconoce, el ejecutable es el prefijo. */
 function ejecutableDe(tramo) {
   let i = 0;
   while (i < tramo.length) {
     const t = tramo[i];
     const nombre = t.split('/').at(-1);
+    const def = Object.hasOwn(PREFIJOS, nombre) ? PREFIJOS[nombre] : null;
     if (RE_ASIGNACION.test(t)) i += 1;
-    else if (PREFIJOS.has(nombre)) {
-      i += 1;
-      while (i < tramo.length && tramo[i].startsWith('-')) i += 1;
+    else if (def !== null) {
+      const siguiente = saltarPrefijo(tramo, i + 1, def);
+      if (siguiente === -1 || siguiente >= tramo.length) return { nombre, resto: [] };
+      i = siguiente;
     } else return { nombre, resto: tramo.slice(i + 1) };
   }
   return null;
@@ -87,15 +130,35 @@ const RE_SUBCOMANDO = /^[a-z][a-z-]{0,20}$/;
 const RE_NUMERO = /^#?([0-9]{1,9})$/;
 const RE_URL_NUMERO = /^https?:\/\/[^\s?#]+\/(?:pull|issues)\/([0-9]{1,9})(?:[/?#].*)?$/;
 const RE_REPO = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
-const RE_ENDPOINT = /^[A-Za-z0-9._/{}:-]{1,300}$/;
+const RE_ENDPOINT = /^(?:\/|repos\/|orgs\/|search\/|user(?:s?\/|$))[A-Za-z0-9._/{}:-]{0,300}$/;
 const RE_HOST = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/;
 const OPCIONES_SSH_CON_VALOR = new Set(['-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l', '-m', '-O', '-o', '-p', '-Q', '-R', '-S', '-W', '-w']);
 
 const positivos = (resto) => resto.filter((t) => !t.startsWith('-'));
 
+/** Opciones de gh que NO llevan valor; toda otra opcion `-x` o `--x` (sin `=`) consume el token que la sigue. */
+const GH_SIN_VALOR = congelar(new Set([
+  '--squash', '--merge', '--rebase', '--draft', '--log', '--log-failed', '--comments', '--admin', '--auto', '--delete-branch',
+  '--paginate', '--silent', '--include', '-i', '--verbose', '--slurp', '--force', '--fill', '--no-maintainer-edit', '--yes', '-y',
+  '--help', '-h', '--public', '--private', '--internal', '--exit-status', '--disable-auto', '--clobber', '--prerelease', '--latest',
+]));
+
+/** Los tokens posicionales de gh: sin opciones y sin los valores de las opciones (en forma separada, `--x=v` o `-xv`). */
+function posicionalesGh(resto) {
+  const salida = [];
+  for (let i = 0; i < resto.length; i += 1) {
+    const t = resto[i];
+    if (t === '--') { salida.push(...resto.slice(i + 1)); break; }
+    if (!t.startsWith('-') || t === '-') salida.push(t);
+    else if (GH_SIN_VALOR.has(t) || t.includes('=') || (t.length > 2 && !t.startsWith('--'))) continue;
+    else i += 1;
+  }
+  return salida;
+}
+
 /** `gh <grupo> <accion> [blanco]` */
 function describirGh(resto) {
-  const [grupo, accion, ...mas] = positivos(resto);
+  const [grupo, accion, ...mas] = posicionalesGh(resto);
   if (!SUBCOMANDOS.gh.has(grupo)) return { herramienta: 'gh', objetivo: null };
   if (grupo === 'api') {
     const endpoint = (accion ?? '').split('?')[0];
@@ -132,7 +195,7 @@ function describirNube(nombre, resto) {
 
 /** El comando de un tramo, sin argumentos: ejecutable y, en unos pocos, su subcomando. */
 function herramientaDeComando({ nombre, resto }) {
-  const primero = positivos(resto)[0];
+  const primero = resto[0];
   const conSub = SUBCOMANDOS.generico.has(nombre) && RE_SUBCOMANDO.test(primero ?? '');
   return conSub ? `${nombre} ${primero}` : nombre;
 }
@@ -158,6 +221,8 @@ function integracionDeComando(comando) {
 const CLAVES_DESTINATARIO = ['to', 'recipient', 'destinatario'];
 const CLAVES_ID = ['fileId', 'file_id', 'documentId', 'document_id', 'spreadsheetId', 'eventId', 'messageId', 'threadId', 'chat_id', 'id'];
 const RE_BLANCO_MCP = /^[A-Za-z0-9@._+-]{1,300}$/;
+const RE_ID_CORTO = /^[A-Za-z0-9_-]{1,24}$/;
+const CLAVES_ID_CORTO = new Set(['id', 'chat_id']);
 
 function nodoDeMcp(nombre) {
   const n = nombre.toLowerCase();
@@ -172,7 +237,8 @@ function blancoDeMcp(entrada) {
     let v = entrada[clave];
     if (Array.isArray(v)) [v] = v;
     if (typeof v === 'number' && Number.isSafeInteger(v)) v = String(v);
-    if (typeof v === 'string' && RE_BLANCO_MCP.test(v)) return v;
+    const patron = CLAVES_ID_CORTO.has(clave) ? RE_ID_CORTO : RE_BLANCO_MCP;
+    if (typeof v === 'string' && patron.test(v)) return v;
   }
   return null;
 }

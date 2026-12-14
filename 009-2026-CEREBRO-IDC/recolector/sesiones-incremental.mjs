@@ -21,7 +21,9 @@ export { leerLinea };
 
 const MAXIMO_MENSAJES = 500;
 const MAXIMO_LLAMADAS = 1000;
-const MAXIMO_PENDIENTE = 8 * 1024 * 1024;
+/** Tope de la linea partida que espera a la siguiente lectura: 1 MiB (antes 8), igual al tope por linea. */
+const MAXIMO_PENDIENTE = 1024 * 1024;
+const AVISO_LECTURA = 'aviso: no se pudo leer una transcripcion de sesion';
 const SIN_BYTES = Buffer.alloc(0);
 
 /** @returns {{archivos: object, sesiones: object, mensajes: object[], llamadas: object[], nombres: object}} estado vacio */
@@ -99,7 +101,7 @@ export function contenidoDe(estado, { roles, ahoraMs }) {
   const tareas = {};
   for (const [id, s] of Object.entries(estado.sesiones)) {
     const tarea = nodoDeTarea(s.tarea);
-    if (s.tarea !== null) {
+    if (s.tarea != null) {
       if (tarea !== null && s.ms > (tareas[tarea]?.ms ?? 0)) tareas[tarea] = { ms: s.ms, accion: s.accion };
       continue;
     }
@@ -132,18 +134,25 @@ async function leerRango(manejador, desde, largo) {
  * Lo nuevo de un archivo: desde su desplazamiento, o desde cero si se acorto; solo la cola si es enorme.
  * @returns {Promise<{ok: boolean, lineas?: string[], archivo?: object, leidos?: number}>}
  */
+/** Otro inodo, o el mismo tamano con otra hora de modificacion: el archivo se reescribio y no se puede seguir por desplazamiento. */
+function reescrito(previo, st) {
+  if (previo.ino === undefined || previo.ino === null) return false;
+  return st.ino !== previo.ino || (st.size === previo.desplazamiento && st.mtimeMs !== previo.mtimeMs);
+}
+
 async function leerNuevo(ruta, previo, maximoBytes) {
   const abierto = await abrirRegular(ruta);
   if (!abierto.ok) return { ok: false };
   const { manejador, st } = abierto.valor;
   try {
-    const acortado = previo === undefined || st.size < previo.desplazamiento;
+    const acortado = previo === undefined || st.size < previo.desplazamiento || reescrito(previo, st);
     let desde = acortado ? 0 : previo.desplazamiento;
     let pendiente = acortado ? SIN_BYTES : previo.pendiente;
     const cola = st.size - desde > maximoBytes;
     if (cola) { desde = st.size - maximoBytes; pendiente = SIN_BYTES; }
     const nuevo = await leerRango(manejador, desde, st.size - desde);
-    return { ok: true, leidos: nuevo.length, ...partir(Buffer.concat([pendiente, nuevo]), cola, desde + nuevo.length) };
+    const partido = partir(Buffer.concat([pendiente, nuevo]), cola, desde + nuevo.length);
+    return { ok: true, leidos: nuevo.length, lineas: partido.lineas, archivo: { ...partido.archivo, ino: st.ino, mtimeMs: st.mtimeMs } };
   } catch {
     return { ok: false };
   } finally {
@@ -183,7 +192,11 @@ export async function leerArchivos({
   for (const ruta of archivos) {
     if (leidos >= maximoCorrida) { pendientes += 1; continue; }
     const r = await leerNuevo(ruta, registro[ruta], maximoBytes);
-    if (!r.ok) { fallidas += 1; continue; }
+    if (!r.ok) {
+      fallidas += 1;
+      process.stderr.write(`${AVISO_LECTURA}\n`);
+      continue;
+    }
     leidos += r.leidos;
     registro[ruta] = r.archivo;
     actual = aplicarLineas(actual, r.lineas, { ahoraMs, carpeta: path.basename(path.dirname(ruta)), detalle });

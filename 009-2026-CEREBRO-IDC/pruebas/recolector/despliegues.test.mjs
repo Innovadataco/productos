@@ -92,7 +92,7 @@ test('despliegues: plutil se llama con execFile (sin shell), con -convert json -
   const r = await leerPlist({ ruta: '/ruta/inventada/web.plist', execFile: falso.execFile });
   assert.equal(falso.llamadas.length, 1);
   const { cmd, args, opciones } = falso.llamadas[0];
-  assert.equal(cmd, 'plutil');
+  assert.equal(cmd, '/usr/bin/plutil');
   assert.deepEqual(args, ['-convert', 'json', '-o', '-', '/ruta/inventada/web.plist']);
   assert.notEqual(opciones.shell, true);
   assert.ok(opciones.timeout > 0 && opciones.maxBuffer > 0);

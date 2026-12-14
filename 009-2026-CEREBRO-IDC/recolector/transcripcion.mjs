@@ -13,12 +13,16 @@ import { clasificarLlamada, accionDeLlamada } from './integraciones.mjs';
 
 const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const RE_ISO = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$/;
-const RE_ENTRANTE = /<cross-session-message([^>]*)>([\s\S]*?)<\/cross-session-message>/g;
+const APERTURA = '<cross-session-message';
+const CIERRE = '</cross-session-message>';
 const RE_TAREA = /^\s*<scheduled-task\b([^>]*)>/;
 const RE_NOMBRE_TAREA = /^[A-Za-z0-9._-]{1,80}$/;
 const TIPOS_ACTIVIDAD = new Set(['user', 'assistant']);
 const TOLERANCIA_FUTURO_MS = 5 * 60 * 1000;
-export const MAXIMO_LINEA = 8 * 1024 * 1024;
+/** Tope por linea de transcripcion: 1 MiB (antes 8). Una linea mayor se descarta sin leerla. */
+export const MAXIMO_LINEA = 1024 * 1024;
+/** Tope del texto que se examina en busca de mensajes entrantes: 64 KiB. */
+const MAXIMO_TEXTO_ENTRANTE = 64 * 1024;
 const TOPE_NOMBRE = 120;
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -43,14 +47,28 @@ function bloquesDe(contenido) {
   return Array.isArray(contenido) ? contenido : [];
 }
 
-/** @param {string} texto @param {number} ms @returns {object[]} mensajes entrantes dentro de un texto */
+/**
+ * Los mensajes entrantes de un texto, con un recorrido lineal por `indexOf` (sin regex con retroceso) sobre
+ * los primeros 64 KiB: una apertura sin cierre corta el recorrido.
+ * @param {string} texto @param {number} ms @returns {object[]}
+ */
 function mensajesEntrantes(texto, ms) {
+  const acotado = texto.length > MAXIMO_TEXTO_ENTRANTE ? texto.slice(0, MAXIMO_TEXTO_ENTRANTE) : texto;
   const salida = [];
-  for (const m of texto.matchAll(RE_ENTRANTE)) {
-    const cuerpo = textoNoVacio(m[2].trim());
+  let pos = 0;
+  for (;;) {
+    const ini = acotado.indexOf(APERTURA, pos);
+    if (ini === -1) break;
+    const finApertura = acotado.indexOf('>', ini + APERTURA.length);
+    if (finApertura === -1) break;
+    const fin = acotado.indexOf(CIERRE, finApertura + 1);
+    if (fin === -1) break;
+    pos = fin + CIERRE.length;
+    const cuerpo = textoNoVacio(acotado.slice(finApertura + 1, fin).trim());
     if (cuerpo === null) continue;
-    const nombre = atributo(m[1], 'from-name');
-    const sesion = atributo(m[1], 'from-session');
+    const atributos = acotado.slice(ini + APERTURA.length, finApertura);
+    const nombre = atributo(atributos, 'from-name');
+    const sesion = atributo(atributos, 'from-session');
     salida.push({
       ms, entrante: true, de: nombre === null ? null : normalizarRol(nombre), para: null, texto: cortar(cuerpo, TOPE_TEXTO),
       deNombre: nombre === null ? null : cortar(nombre, TOPE_NOMBRE), deSesion: sesion !== null && RE_ID.test(sesion) ? sesion : null,
