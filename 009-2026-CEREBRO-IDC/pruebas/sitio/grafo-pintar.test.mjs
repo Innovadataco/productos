@@ -87,7 +87,7 @@ test('tocar una caja abre su panel; Esc lo cierra y devuelve el foco; un solo pa
   lider.disparar('click');
   assert.equal(hoja?.clases.has('abierta'), true);
   assert.equal(e.elementos.get('hoja-titulo')?.textContent, 'LÍDER DE FÁBRICA');
-  assert.ok((e.elementos.get('hoja-cuerpo')?.hijos.length ?? 0) > 3);
+  assert.ok((e.elementos.get('hoja-cuerpo')?.hijos.length ?? 0) >= 3); // dl de filas + «ÚLTIMOS MENSAJES» + lista
   cajaG(e, 'github').disparar('keydown', { key: 'Enter', preventDefault() {} });
   assert.equal(e.elementos.get('hoja-titulo')?.textContent, 'GITHUB · CI', 'el nuevo reemplaza al anterior');
   e.doc.disparar('keydown', { key: 'Escape' });
