@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { writeFile, mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crearRaiz, pedir, pedirCrudo } from './ayuda.mjs';
+import { basic, USUARIO_PRUEBA, crearArchivoAcceso, crearRaiz, pedir, pedirCrudo } from './ayuda.mjs';
 import { arrancar } from '../../servidor/servidor.mjs';
 
 const SERVIDOR = fileURLToPath(new URL('../../servidor/servidor.mjs', import.meta.url));
@@ -25,8 +25,8 @@ function correr(args) {
 }
 
 /** Lanza el servidor como hijo, espera la línea de arranque y devuelve cómo detenerlo por su PID. */
-async function lanzar(raiz, puerto) {
-  const hijo = spawn(process.execPath, [SERVIDOR, '--raiz', raiz, '--puerto', String(puerto)], { stdio: ['ignore', 'pipe', 'pipe'] });
+async function lanzar(raiz, puerto, acceso) {
+  const hijo = spawn(process.execPath, [SERVIDOR, '--raiz', raiz, '--puerto', String(puerto), '--acceso', acceso], { stdio: ['ignore', 'pipe', 'pipe'] });
   const salida = { stdout: '', stderr: '' };
   hijo.stdout.on('data', (d) => { salida.stdout += d; });
   hijo.stderr.on('data', (d) => { salida.stderr += d; });
@@ -40,7 +40,7 @@ async function lanzar(raiz, puerto) {
 test('9. arranca con la línea exacta, y peticiones normales y malas no escriben nada', async () => {
   const t = await crearRaiz({ 'index.html': 'hola', 'foto.json': '{}' });
   const puerto = await puertoLibre();
-  const s = await lanzar(t.raiz, puerto);
+  const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
     assert.equal(s.salida.stdout, `escuchando en 127.0.0.1:${puerto}\n`);
     assert.equal((await pedir(puerto, '/')).estado, 200);
@@ -50,6 +50,9 @@ test('9. arranca con la línea exacta, y peticiones normales y malas no escriben
     assert.equal((await pedirCrudo(puerto, 'BASURA\r\n\r\n')).estado, 400);
     assert.equal((await pedir(puerto, '/%')).estado, 404);
     assert.equal((await pedir(puerto, '/foto.json')).estado, 200);
+    assert.equal((await pedir(puerto, '/', 'GET', { autorizacion: null })).estado, 401);
+    assert.equal((await pedir(puerto, '/', 'GET', { autorizacion: 'Basic !!!' })).estado, 401);
+    assert.equal((await pedir(puerto, '/', 'GET', { autorizacion: basic(USUARIO_PRUEBA, 'otra-clave-inventada') })).estado, 401);
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(s.salida.stdout, `escuchando en 127.0.0.1:${puerto}\n`);
     assert.equal(s.salida.stderr, '');
@@ -63,7 +66,7 @@ test('9. arranca con la línea exacta, y peticiones normales y malas no escriben
 test('9b. un error interno imprime solo un mensaje fijo, sin la ruta ni la raíz', async () => {
   const t = await crearRaiz({ 'index.html': 'x', 'ilegible-unico.html': 'x' });
   const puerto = await puertoLibre();
-  const s = await lanzar(t.raiz, puerto);
+  const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
     const { chmod } = await import('node:fs/promises');
     await chmod(join(t.raiz, 'ilegible-unico.html'), 0o000);
@@ -79,19 +82,25 @@ test('9b. un error interno imprime solo un mensaje fijo, sin la ruta ni la raíz
 
 test('opciones: faltante, sobrante, repetida, desconocida o con "=" no arrancan', async () => {
   const t = await crearRaiz({ 'index.html': 'x' });
+  const ac = await crearArchivoAcceso(t.base);
   try {
     const casos = [
       [],
       ['--raiz', t.raiz],
       ['--puerto', '5090'],
-      ['--raiz', t.raiz, '--puerto', '5090', '--extra', 'x'],
-      ['--raiz', t.raiz, '--puerto', '5090', '--puerto', '5091'],
-      ['--raiz', t.raiz, '--raiz', t.raiz],
-      [`--raiz=${t.raiz}`, '--puerto=5090'],
-      ['--raiz', t.raiz, '--puerto'],
-      ['--raiz', t.raiz, '--host', '0.0.0.0'],
-      ['--raiz', t.raiz, '--puerto', '5090', 'suelto'],
-      ['--raiz', '--puerto', '5090'],
+      ['--raiz', t.raiz, '--puerto', '5090'],
+      ['--raiz', t.raiz, '--acceso', ac],
+      ['--puerto', '5090', '--acceso', ac],
+      ['--raiz', t.raiz, '--puerto', '5090', '--acceso', ac, '--extra', 'x'],
+      ['--raiz', t.raiz, '--puerto', '5090', '--puerto', '5091', '--acceso', ac],
+      ['--raiz', t.raiz, '--raiz', t.raiz, '--acceso', ac],
+      ['--raiz', t.raiz, '--puerto', '5090', '--acceso', ac, '--acceso', ac],
+      [`--raiz=${t.raiz}`, '--puerto=5090', `--acceso=${ac}`],
+      ['--raiz', t.raiz, '--puerto', '5090', '--acceso'],
+      ['--raiz', t.raiz, '--host', '0.0.0.0', '--acceso', ac],
+      ['--raiz', t.raiz, '--puerto', '5090', '--acceso', ac, 'suelto'],
+      ['--raiz', '--puerto', '5090', '--acceso', ac],
+      ['--raiz', t.raiz, '--puerto', '5090', '--acceso', 'relativa'],
     ];
     for (const args of casos) {
       const r = correr(args);
@@ -105,9 +114,10 @@ test('opciones: faltante, sobrante, repetida, desconocida o con "=" no arrancan'
 
 test('puerto: no entero, fuera de 1024..65535 o con signo no arranca', async () => {
   const t = await crearRaiz({ 'index.html': 'x' });
+  const ac = await crearArchivoAcceso(t.base);
   try {
     for (const p of ['0', '1023', '65536', '-1', '+5090', '5090.5', 'abc', '', '1e3', '0x1400', '99999999999999999999', ' 5090']) {
-      const r = correr(['--raiz', t.raiz, '--puerto', p]);
+      const r = correr(['--raiz', t.raiz, '--puerto', p, '--acceso', ac]);
       assert.notEqual(r.status, 0, JSON.stringify(p));
       assert.ok(!r.stdout.includes('escuchando'), JSON.stringify(p));
     }
@@ -116,11 +126,12 @@ test('puerto: no entero, fuera de 1024..65535 o con signo no arranca', async () 
 
 test('raíz: relativa, inexistente, archivo o enlace no arranca; el mensaje no trae datos', async () => {
   const t = await crearRaiz({ 'index.html': 'x', 'f.txt': 'x' });
+  const ac = await crearArchivoAcceso(t.base);
   try {
     const enlace = join(t.base, 'enlace');
     await symlink(t.raiz, enlace);
     for (const raiz of ['relativa', join(t.base, 'nada'), join(t.raiz, 'f.txt'), enlace]) {
-      const r = correr(['--raiz', raiz, '--puerto', String(await puertoLibre())]);
+      const r = correr(['--raiz', raiz, '--puerto', String(await puertoLibre()), '--acceso', ac]);
       assert.notEqual(r.status, 0, raiz);
       assert.ok(!r.stdout.includes('escuchando'));
       assert.ok(!r.stderr.includes(t.base), 'sin rutas en el mensaje');
@@ -133,7 +144,7 @@ test('si el puerto está ocupado, no arranca y sale con código distinto de 0', 
   const ocupante = createServer();
   await new Promise((r) => ocupante.listen(0, '127.0.0.1', r));
   try {
-    const r = correr(['--raiz', t.raiz, '--puerto', String(ocupante.address().port)]);
+    const r = correr(['--raiz', t.raiz, '--puerto', String(ocupante.address().port), '--acceso', await crearArchivoAcceso(t.base)]);
     assert.notEqual(r.status, 0);
     assert.ok(!r.stdout.includes('escuchando'));
   } finally { ocupante.close(); await t.borrar(); }
@@ -141,6 +152,7 @@ test('si el puerto está ocupado, no arranca y sale con código distinto de 0', 
 
 test('6b. _headers ilegible, incompleto o raro: no arranca (función exportada)', async () => {
   const t = await crearRaiz({ 'index.html': 'x' });
+  const acceso = await crearArchivoAcceso(t.base);
   const base = [
     '/*',
     "  Content-Security-Policy: default-src 'self'",
@@ -166,12 +178,12 @@ test('6b. _headers ilegible, incompleto o raro: no arranca (función exportada)'
     for (const [nombre, texto] of Object.entries(variantes)) {
       const ruta = join(t.base, 'h.txt');
       await writeFile(ruta, texto);
-      await assert.rejects(arrancar({ raiz: t.raiz, puerto: 0, rutaEncabezados: ruta }), nombre);
+      await assert.rejects(arrancar({ raiz: t.raiz, puerto: 0, acceso, rutaEncabezados: ruta }), nombre);
     }
-    await assert.rejects(arrancar({ raiz: t.raiz, puerto: 0, rutaEncabezados: join(t.base, 'no-existe') }), 'inexistente');
+    await assert.rejects(arrancar({ raiz: t.raiz, puerto: 0, acceso, rutaEncabezados: join(t.base, 'no-existe') }), 'inexistente');
     const buena = join(t.base, 'buena.txt');
     await writeFile(buena, `${base.join('\n')}\n`);
-    const s = await arrancar({ raiz: t.raiz, puerto: 0, rutaEncabezados: buena });
+    const s = await arrancar({ raiz: t.raiz, puerto: 0, acceso, rutaEncabezados: buena });
     assert.equal((await pedir(s.address().port, '/')).encabezados['x-robots-tag'], 'noindex');
     s.close();
     s.closeAllConnections();
@@ -182,7 +194,7 @@ test('el servidor no acepta la ruta de _headers por línea de comandos', async (
   const t = await crearRaiz({ 'index.html': 'x' });
   try {
     await mkdir(join(t.base, 'otro'));
-    const r = correr(['--raiz', t.raiz, '--puerto', '5090', '--encabezados', join(t.base, 'otro')]);
+    const r = correr(['--raiz', t.raiz, '--puerto', '5090', '--acceso', await crearArchivoAcceso(t.base), '--encabezados', join(t.base, 'otro')]);
     assert.notEqual(r.status, 0);
   } finally { await t.borrar(); }
 });

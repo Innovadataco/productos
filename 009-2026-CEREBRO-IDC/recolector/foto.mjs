@@ -41,7 +41,7 @@ function armarNodos(roles, commitsHoy, prod) {
 /**
  * @param {{
  *   ahoraMs: number, bandejaAbiertos: number, roles: Record<string, string>,
- *   odin: {sincronizado: boolean, pendientes: string, ultimaSyncMs: number|null},
+ *   odin: {sincronizado: boolean, pendientes: string, ultimaSyncMs: number|null, masViejoSinSubirMs: number|null},
  *   commitsHoy: number, produccion: {estado: string, arriba: number, total: number},
  *   eventos: ReadonlyArray<object>
  * }} entrada
@@ -49,7 +49,7 @@ function armarNodos(roles, commitsHoy, prod) {
  */
 export function armarFoto({ ahoraMs, bandejaAbiertos, roles, odin, commitsHoy, produccion, eventos }) {
   const cabecera = {
-    estado_general: estadoGeneral({ produccion, sincronizado: odin.sincronizado, ultimaSyncMs: odin.ultimaSyncMs, ahoraMs }),
+    estado_general: estadoGeneral({ produccion, masViejoSinSubirMs: odin.masViejoSinSubirMs, ahoraMs }),
     bandeja_abiertos: saturar(bandejaAbiertos, TOPE_BANDEJA_ABIERTOS),
     odin_sincronizado: odin.sincronizado,
     odin_pendientes: odin.pendientes,

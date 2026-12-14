@@ -20,9 +20,11 @@ export const TOPE_ENCABEZADOS = 8 * KIB;
 export const ESTADOS = Object.freeze({
   OK: 200,
   SOLICITUD_INVALIDA: 400,
+  NO_AUTORIZADO: 401,
   NO_ENCONTRADO: 404,
   METODO_NO_PERMITIDO: 405,
   TIEMPO_AGOTADO: 408,
+  DEMASIADOS: 429,
   ENCABEZADOS_GRANDES: 431,
   ERROR_INTERNO: 500,
 });
@@ -30,6 +32,8 @@ export const ESTADOS = Object.freeze({
 /** Cuerpos de error mínimos: el texto del código y nada más. */
 export const TEXTOS = Object.freeze({
   [ESTADOS.SOLICITUD_INVALIDA]: 'Solicitud inválida',
+  [ESTADOS.NO_AUTORIZADO]: 'No autorizado',
+  [ESTADOS.DEMASIADOS]: 'Demasiados intentos',
   [ESTADOS.NO_ENCONTRADO]: 'No encontrado',
   [ESTADOS.METODO_NO_PERMITIDO]: 'Método no permitido',
   [ESTADOS.TIEMPO_AGOTADO]: 'Tiempo agotado',
@@ -67,3 +71,32 @@ export const NOMBRES_ENCABEZADOS = Object.freeze([
 
 export const MAX_CONEXIONES = 200;
 export const TIEMPO_SOCKET = 30 * SEGUNDO;
+
+export const REALM_BASIC = 'Basic realm="Cerebro IDC", charset="UTF-8"';
+
+/** Tope global de fallos: máximo de fallos por ventana; el siguiente intento recibe 429 sin scrypt. */
+export const LIMITE_FALLOS = Object.freeze({ maxFallos: 10, ventanaMs: 60 * SEGUNDO });
+
+/** Formato y parámetros del archivo de acceso `usuario:scrypt$N$r$p$sal$hash`. */
+export const ACCESO = Object.freeze({
+  porOmision: Object.freeze({ N: 2 ** 15, r: 8, p: 1 }),
+  log2NMin: 14,
+  log2NMax: 20,
+  rMin: 1,
+  rMax: 32,
+  pMin: 1,
+  pMax: 16,
+  salMin: 16,
+  hashMin: 32,
+  bytesMax: 1024,
+  salNueva: 16,
+  hashNuevo: 32,
+  tope: 4 * KIB,
+  usuario: /^[a-z0-9._-]{3,32}$/,
+  claveMin: 12,
+  usuarioDadoMax: 256,
+  claveDadaMax: 1024,
+});
+
+export const VIGENCIA_CACHE = 5 * 60 * SEGUNDO;
+export const MAX_CACHE = 4;

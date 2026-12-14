@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { symlink, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
-import { crearRaiz, conServidor, pedir, pedirCrudo } from './ayuda.mjs';
+import { crearArchivoAcceso, crearRaiz, conServidor, pedir, pedirCrudo } from './ayuda.mjs';
 
 let t;
 before(async () => {
@@ -90,13 +90,13 @@ test('4g. la raíz que es enlace no arranca', async () => {
   try {
     const enlace = join(s.base, 'enlace-raiz');
     await symlink(s.raiz, enlace);
-    await assert.rejects(arrancar({ raiz: enlace, puerto: 0 }));
+    await assert.rejects(arrancar({ raiz: enlace, puerto: 0, acceso: await crearArchivoAcceso(s.base) }));
   } finally { await s.borrar(); }
 });
 
 test('4h. la raíz con enlace ya resuelto sí arranca y se cierra', async () => {
   const s = await crearRaiz({ 'index.html': 'x' });
-  const servidor = await arrancar({ raiz: s.raiz, puerto: 0 });
+  const servidor = await arrancar({ raiz: s.raiz, puerto: 0, acceso: await crearArchivoAcceso(s.base) });
   try { assert.equal((await pedir(servidor.address().port, '/')).estado, 200); } finally { await cerrar(servidor); await s.borrar(); }
 });
 

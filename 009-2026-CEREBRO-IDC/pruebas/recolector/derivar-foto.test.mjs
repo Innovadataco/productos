@@ -7,30 +7,50 @@ const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const sano = { estado: 'SANO', arriba: 4, total: 4 };
 const degradado = { estado: 'DEGRADADO', arriba: 3, total: 4 };
 const caido = { estado: 'CAIDO', arriba: 0, total: 4 };
-const g = (produccion, sincronizado, ultimaSyncMs) => estadoGeneral({ produccion, sincronizado, ultimaSyncMs, ahoraMs: AHORA });
+const g = (produccion, masViejoSinSubirMs) => estadoGeneral({ produccion, masViejoSinSubirMs, ahoraMs: AHORA });
+const hace = (ms) => AHORA - ms;
 
 test('estado general: FALLA si Produccion esta CAIDO, sin importar ODIN', () => {
-  assert.equal(g(caido, true, AHORA), 'FALLA');
-  assert.equal(g(caido, false, null), 'FALLA');
+  assert.equal(g(caido, null), 'FALLA');
+  assert.equal(g(caido, hace(5 * HORA_MS)), 'FALLA');
 });
 
-test('estado general: ATENCION si Produccion esta DEGRADADO', () => {
-  assert.equal(g(degradado, true, AHORA), 'ATENCION');
+test('estado general: ATENCION si Produccion esta DEGRADADO, aunque ODIN no tenga nada sin subir', () => {
+  assert.equal(g(degradado, null), 'ATENCION');
+  assert.equal(g(degradado, hace(MINUTO_MS)), 'ATENCION');
 });
 
-test('estado general: NOMINAL con Produccion SANO y ODIN sincronizado (aunque su ultima sync sea vieja)', () => {
-  assert.equal(g(sano, true, AHORA - DIA_MS), 'NOMINAL');
-  assert.equal(g(sano, true, null), 'NOMINAL');
+test('estado general: NOMINAL con Produccion SANO y nada sin subir', () => {
+  assert.equal(g(sano, null), 'NOMINAL');
 });
 
-test('estado general: sin sincronizar, el borde es mas de 70 minutos desde la ultima sync', () => {
-  assert.equal(g(sano, false, AHORA - SYNC_ATENCION_MS), 'NOMINAL');
-  assert.equal(g(sano, false, AHORA - SYNC_ATENCION_MS - 1), 'ATENCION');
-  assert.equal(g(sano, false, AHORA - MINUTO_MS), 'NOMINAL');
+test('estado general: el caso de la primera foto real (ultimo push 19:08, commits sin subir 20:46 y 20:51, son las 21:00) es NOMINAL', () => {
+  const ahora = Date.parse('2026-12-14T02:00:00Z');
+  const hm = (h, m) => Date.parse(`2026-12-14T${String(h + 5 - 24).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
+  const masViejo = Math.min(hm(20, 46), hm(20, 51));
+  assert.equal(estadoGeneral({ produccion: sano, masViejoSinSubirMs: masViejo, ahoraMs: ahora }), 'NOMINAL');
+  assert.equal(ahora - hm(19, 8) > SYNC_ATENCION_MS, true, 'la ultima sync ya pasaba de 70 min: el error de antes');
 });
 
-test('estado general: sin sincronizar y sin ninguna sync es ATENCION', () => {
-  assert.equal(g(sano, false, null), 'ATENCION');
+test('estado general: el borde es MAS de 70 minutos del commit sin subir mas viejo (70 exactos es NOMINAL, 71 es ATENCION)', () => {
+  assert.equal(g(sano, hace(SYNC_ATENCION_MS)), 'NOMINAL');
+  assert.equal(g(sano, hace(SYNC_ATENCION_MS + 1)), 'ATENCION');
+  assert.equal(g(sano, hace(71 * MINUTO_MS)), 'ATENCION');
+  assert.equal(g(sano, hace(70 * MINUTO_MS)), 'NOMINAL');
+  assert.equal(g(sano, hace(MINUTO_MS)), 'NOMINAL');
+});
+
+test('estado general: sin nada sin subir (null) nunca es ATENCION por ODIN, aunque haga dias que no hay push', () => {
+  assert.equal(g(sano, null), 'NOMINAL');
+});
+
+test('estado general: un commit de hora futura (reloj desfasado) cuenta como edad 0: NOMINAL', () => {
+  assert.equal(g(sano, AHORA + 5 * HORA_MS), 'NOMINAL');
+  assert.equal(g(sano, AHORA + 1), 'NOMINAL');
+});
+
+test('estado general: un atraso sin tope (valor 0, miles de commits sin subir) es ATENCION', () => {
+  assert.equal(g(sano, 0), 'ATENCION');
 });
 
 const msg = (ms, tipo = 'MENSAJE', de = 'lider', para = 'fabrica_pi') => ({ tipo, de, para, ms });

@@ -51,7 +51,7 @@ export const MINUTO_MS = 60 * 1000;
 export const HORA_MS = 60 * MINUTO_MS;
 export const DIA_MS = 24 * HORA_MS;
 
-/** Sin sincronizar y con la ultima sync de hace mas de esto (o ninguna): ATENCION. */
+/** El commit sin subir mas viejo de ODIN, con mas de esto de edad: ATENCION. */
 export const SYNC_ATENCION_MS = 70 * MINUTO_MS;
 /** Eventos que lleva la foto (ESPECIFICACION §4.2). */
 export const MAXIMO_EVENTOS_FOTO = 50;
