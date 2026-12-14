@@ -1,0 +1,89 @@
+# ==========================================================================
+# CI del producto 009 (CEREBRO IDC). Archivo propio de 009: no edita los
+# workflows de PI, BI ni Inversiones. Modelo: inv.yml (patrón sentinel).
+#
+#  - `cerebro-gate` y `frontera-009-main` (cerebro-frontera.yml) son checks
+#    OBLIGATORIOS del ruleset «Gate CI - main»: tienen que reportar resultado
+#    en TODO PR a main, también en los de PI e Inversiones.
+#  - Por eso `pull_request` va SIN filtro de rutas ni de ramas: con `paths`,
+#    un PR que no toque 009 no dispararía el workflow, el check obligatorio
+#    quedaría pendiente y el PR no podría entrar.
+#    El filtro por rama va dentro de cada job (`if:`): en un PR que no es de
+#    `work/cerebro-*` los jobs se saltan y reportan «skipped»; un PR de PI nunca ve un rojo de 009.
+#  - El `push` a main sí lleva `paths`: ahí no hay check obligatorio.
+#  - `cerebro-gate` exige `success` en todos sus jobs: cuando la compuerta corre,
+#    sus jobs comparten su condición, así que un job saltado es un error.
+#  - Cero dependencias: sin `npm ci`, sin lockfile, sin `cache:`.
+#  - Permisos de solo lectura, sin credenciales persistidas, valores por env.
+# ==========================================================================
+name: cerebro
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "009-2026-CEREBRO-IDC/**"
+      - ".github/workflows/cerebro.yml"
+      - ".github/workflows/cerebro-frontera.yml"
+      - ".github/workflows/verificar-base-pr.yml"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cerebro-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # Candado: el repo es PÚBLICO; ningún dato real (extractos, capturas, llaves) entra.
+  candado-datos-reales-009:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'work/cerebro-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prueba por mutación del candado
+        run: bash 009-2026-CEREBRO-IDC/scripts/ci/candado-datos-reales.test.sh
+      - name: Sin datos reales versionados
+        run: bash 009-2026-CEREBRO-IDC/scripts/ci/candado-datos-reales.sh
+
+  # Lint y pruebas de 009 sin dependencias. `npm test` falla si no corre ninguna prueba.
+  pruebas-009:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'work/cerebro-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: 009-2026-CEREBRO-IDC/.nvmrc
+      - name: Lint de 009
+        run: npm run lint
+        working-directory: 009-2026-CEREBRO-IDC
+      - name: Pruebas de 009
+        run: npm test
+        working-directory: 009-2026-CEREBRO-IDC
+
+  # Compuerta (check obligatorio). Solo evalúa en push o en PR de ramas work/cerebro-*;
+  # en el resto se salta y reporta «skipped».
+  cerebro-gate:
+    if: always() && (github.event_name == 'push' || startsWith(github.head_ref, 'work/cerebro-'))
+    needs: [candado-datos-reales-009, pruebas-009]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Exigir éxito en todos los jobs
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          [[ -n "${RESULTADOS// /}" ]] || { echo "❌ cerebro-gate: sin resultados"; exit 1; }
+          for r in $RESULTADOS; do
+            [[ "$r" == success ]] || { echo "❌ cerebro-gate: un job terminó en «$r»"; exit 1; }
+          done
+          echo "✅ cerebro-gate: todos los jobs pasaron"

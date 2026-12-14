@@ -2,6 +2,8 @@ name: Verificar rama base del PR
 on:
     pull_request:
         types: [opened, edited, synchronize, reopened]
+permissions:
+    contents: read
 # SPEC-396 (I-282): dispara solo en pull_request → nunca corre en main, cancel-in-progress
 # a secas es seguro. Sin esto, cada `synchronize` (repush a la rama del PR) dejaba
 # vivo el check anterior compitiendo con el nuevo.
@@ -13,17 +15,20 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Rama base debe ser main
+              env:
+                  BASE_REF: ${{ github.base_ref }}
               run: |
-                  if [ "${{ github.base_ref }}" != "main" ]; then
-                      echo "❌ PR base es '${{ github.base_ref }}' — debe ser 'main'."
+                  if [ "$BASE_REF" != "main" ]; then
+                      echo "❌ PR base es '$BASE_REF' — debe ser 'main'."
                       echo "Ver BRIEF-A-47 candado 2. Rebase el PR contra main y reabre."
                       exit 1
                   fi
                   echo "✅ PR base OK (main)."
             - name: Rama de trabajo debe cumplir convención
+              env:
+                  BRANCH: ${{ github.head_ref }}
               run: |
-                  BRANCH="${{ github.head_ref }}"
-                  if ! echo "$BRANCH" | grep -qE '^work/((pi|bi|inv)-SPEC-[0-9]+-|inv-[a-z0-9][a-z0-9-]*$)'; then
+                  if ! echo "$BRANCH" | grep -qE '^work/((pi|bi|inv)-SPEC-[0-9]+-|(inv|cerebro)-[a-z0-9][a-z0-9-]*$)'; then
                       echo "❌ Rama '$BRANCH' no cumple convención work/<producto>-SPEC-NNN-<slug>."
                       echo "Ver BRIEF-A-47 candado 2."
                       exit 1
