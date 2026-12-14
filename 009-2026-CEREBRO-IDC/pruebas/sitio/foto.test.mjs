@@ -63,13 +63,13 @@ function validarFalso(hacer) {
 
 const bueno = (/** @type {string} */ t) => ({ ok: true, foto: { texto: t } });
 
-test('pide foto.json relativo, una vez, con no-store, omit y redirect error', async () => {
+test('pide foto.json relativo, una vez, con no-store, same-origin y redirect error', async () => {
   const p = pedirFalso(() => respuesta());
   const v = validarFalso(bueno);
   await leerFoto({ pedir: p.pedir, validar: v.validar });
   assert.equal(p.llamadas.length, 1);
   assert.equal(p.llamadas[0][0], 'foto.json');
-  assert.deepEqual(p.llamadas[0][1], { cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  assert.deepEqual(p.llamadas[0][1], { cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
 });
 
 test('foto buena: valida el texto exacto y devuelve la foto del validador', async () => {
@@ -203,7 +203,7 @@ test('señal: si se pasa, va en las opciones de pedir junto a las tres de siempr
   const ctl = new AbortController();
   const p = pedirFalso(() => respuesta());
   await leerFoto({ pedir: p.pedir, validar: bueno, signal: ctl.signal });
-  assert.deepEqual(p.llamadas[0][1], { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: ctl.signal });
+  assert.deepEqual(p.llamadas[0][1], { cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: ctl.signal });
 });
 
 test('señal: abortar mientras pedir está colgado da ok false y no valida', async () => {

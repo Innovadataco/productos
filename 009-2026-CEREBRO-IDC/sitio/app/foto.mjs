@@ -7,8 +7,8 @@
 /** URL relativa: siempre el mismo origen. */
 export const RUTA_FOTO = 'foto.json';
 
-/** Opciones de la petición: sin caché, sin credenciales, sin seguir redirecciones. */
-const OPCIONES = Object.freeze({ cache: 'no-store', credentials: 'omit', redirect: 'error' });
+/** Opciones de la petición: sin caché, solo credenciales del mismo origen (Access o Basic Auth), sin seguir redirecciones. */
+const OPCIONES = Object.freeze({ cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
 
 const FALLA = Object.freeze({ ok: false });
 
