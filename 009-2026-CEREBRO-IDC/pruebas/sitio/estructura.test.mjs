@@ -51,7 +51,7 @@ test('index.html: un solo script de módulo, una sola hoja, y nada más que carg
   assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>/);
   assert.equal((HTML.match(/<link\b/g) ?? []).length, 1);
   assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">/);
-  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>/g, '')), false);
+  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">/g, '')), false);
 });
 
 test('index.html: los 12 nodos, en el orden de la cuadrícula, con su nombre fijo y su línea vacía', () => {
@@ -71,10 +71,11 @@ test('index.html: textos fijos de cabecera, barra, avisos y pie de la FORMA', ()
     'IDC · CEREBRO', 'CONTROL DE OPERACIÓN', 'BOGOTÁ', 'ESTADO', 'BANDEJA', 'ODIN',
     'TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN PAUSA', 'PAUSA', 'REPETIR 24 H',
     'Cargando la foto…', 'No se pudo leer la foto. Se reintenta cada minuto.',
-    'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.',
     'Esta página necesita JavaScript para leer la foto.',
   ];
   for (const f of fijos) assert.ok(HTML.includes(f), f);
+  assert.equal(HTML.includes('no muestra el texto'), false, 'FORMA v0.9: la línea 2 del pie ya no existe');
+  assert.equal(HTML.includes('id="pie-2"'), false);
 });
 
 test('index.html: ids únicos, la lista de filas de la consola vacía y las zonas de la foto vacías', () => {
@@ -233,11 +234,34 @@ test('CSS: el lienzo se centra en el panel del mapa (margin 0 auto) sin cambiar 
 
 test('index.html: lo primero del <head> son las dos metas de robots y CSP (texto exacto), antes de cualquier recurso', () => {
   const META_ROBOTS = '<meta name="robots" content="noindex">';
-  const META_CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; base-uri \'none\'; form-action \'none\'">';
+  const META_CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; base-uri \'none\'; form-action \'self\'">';
   const cabeza = /<head>\n([\s\S]*?)<\/head>/.exec(HTML)?.[1].split('\n').filter((l) => l !== '') ?? [];
   assert.deepEqual(cabeza.slice(0, 2), [META_ROBOTS, META_CSP]);
   const primerRecurso = cabeza.findIndex((l) => /<(link|script|img|style)\b/.test(l));
   assert.ok(primerRecurso > 2, `primer recurso en ${primerRecurso}`);
   assert.equal((HTML.match(/Content-Security-Policy/g) ?? []).length, 1);
   assert.equal(HTML.includes('frame-ancestors'), false);
+});
+
+test('index.html: la meta CSP es exacta y permite enviar formularios solo al mismo origen (decisión: form-action \'self\')', () => {
+  const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(HTML)?.[1];
+  assert.equal(meta, "default-src 'self'; base-uri 'none'; form-action 'self'");
+  assert.ok(!HTML.includes("form-action 'none'"));
+});
+
+test('index.html: botón «Cerrar sesión» en la cabecera, formulario POST a /logout, sin JavaScript', () => {
+  const cabecera = /<header class="cabecera">([\s\S]*?)<\/header>/.exec(HTML)?.[1] ?? '';
+  const forma = '<form method="post" action="/logout"><button type="submit">Cerrar sesión</button></form>';
+  assert.ok(cabecera.includes(forma), 'el formulario exacto está en la cabecera');
+  assert.equal((HTML.match(/action="\/logout"/g) ?? []).length, 1);
+  assert.ok(!/<form[^>]*\son[a-z]+=/i.test(HTML));
+});
+
+test('CSS: el botón de cerrar sesión mide 44×44 px como mínimo y tiene foco visible', () => {
+  const regla = /\.cerrar-sesion button\s*\{([^}]*)\}/.exec(CSS)?.[1].replace(/\s+/g, '') ?? '';
+  assert.ok(regla.includes('min-width:44px'), regla);
+  assert.ok(regla.includes('min-height:44px'), regla);
+  const foco = /\.cerrar-sesion button:focus-visible\s*\{([^}]*)\}/.exec(CSS)?.[1].replace(/\s+/g, '') ?? '';
+  assert.match(foco, /outline:[^;]*[1-9]/);
+  assert.ok(!foco.includes('outline:none') && !foco.includes('outline:0'));
 });

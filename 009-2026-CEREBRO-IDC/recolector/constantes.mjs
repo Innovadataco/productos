@@ -41,6 +41,8 @@ export const DESARROLLO_DE_PRODUCTO = congelar({
 });
 
 export const REPOS = congelar(['codigo', 'gestion', 'odin']);
+/** Repos que admite el esquema en un evento: los de commits más `cerebro` (solo DESPLIEGUE). */
+export const REPOS_EVENTO = congelar([...REPOS, 'cerebro']);
 
 export const TOPE_BANDEJA_BYTES = 1024 * 1024;
 export const TOPE_SESIONES_LOG_BYTES = 4 * 1024 * 1024;

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
-import { LISTAS } from '../../sitio/esquema/esquema.mjs';
+import { LISTAS, CONDICIONAL } from '../../sitio/esquema/esquema.mjs';
 import { conCambio, conCambios, fotoObjeto } from './apoyo.mjs';
 
 const BASE = {
@@ -42,9 +42,13 @@ test('condicion: MENSAJE y CIERRE fallan con de o para que no son rol, o con cam
 test('condicion: COMMIT pasa con cada Desarrollo o null, repo y cantidad, y producto o null', () => {
   const commit = (cambios) => ev({ tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 1, ...cambios });
   for (const de of [...DEV, null]) pasa(commit({ de, producto: null }), `de=${de}`);
-  for (const repo of LISTAS.repo) pasa(commit({ repo }), repo);
+  for (const repo of CONDICIONAL.COMMIT.repo.valores) pasa(commit({ repo }), repo);
   for (const producto of [...LISTAS.producto, null]) pasa(commit({ producto }), String(producto));
   for (const cantidad of [1, 50, 99]) pasa(commit({ cantidad }));
+});
+
+test('condicion: COMMIT con repo «cerebro» (solo de DESPLIEGUE) es CONDICION', () => {
+  falla(ev({ tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'cerebro', producto: 'pi', cantidad: 1 }), 'repo cerebro');
 });
 
 test('condicion: COMMIT falla con otro origen, otro destino, repo o cantidad null', () => {

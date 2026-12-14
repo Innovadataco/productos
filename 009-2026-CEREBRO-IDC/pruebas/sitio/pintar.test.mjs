@@ -389,3 +389,18 @@ test('ida y vuelta: foto buena, pintarSinFoto y la misma foto devuelven todos lo
   pintarVista(d.doc, vistaBuena());
   assert.deepEqual(instantanea(), primera);
 });
+
+test('DESPLIEGUE: «EN PRODUCCIÓN» se resalta con la clase en-produccion; el que no corre, sin ella; sin estilo en línea', () => {
+  const sha = '0123456789ab';
+  const dep = (/** @type {string} */ texto) => ({ hora: '10:00', tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', cantidad: null, texto, detalle: null });
+  const { doc, elementos } = crearDocFalso();
+  const f = fotoBase();
+  f.eventos = [dep(`${sha} · EN PRODUCCIÓN`), dep('fedcba987654')];
+  pintarVista(doc, armarVista(f, AHORA));
+  assert.equal(fila(elementos, 0).frase.textContent, `Despliegue ${sha}`);
+  assert.equal(fila(elementos, 0).texto.textContent, '· EN PRODUCCIÓN');
+  assert.ok(fila(elementos, 0).texto.clases.has('en-produccion'));
+  assert.equal(fila(elementos, 1).texto.textContent, '');
+  assert.equal(fila(elementos, 1).texto.clases.has('en-produccion'), false);
+  assert.equal(fila(elementos, 0).boton.disabled, true);
+});

@@ -43,9 +43,9 @@ function unaVezFalso() {
 }
 
 /**
- * @param {{respuestas?: (() => Promise<Response>)[], ahora?: () => number}} [o]
+ * @param {{respuestas?: (() => Promise<Response>)[], ahora?: () => number, irALogin?: () => void}} [o]
  */
-function montar({ respuestas = [async () => resp(TEXTO_FOTO)], ahora = () => AHORA } = {}) {
+function montar({ respuestas = [async () => resp(TEXTO_FOTO)], ahora = () => AHORA, irALogin = () => {} } = {}) {
   const dom = crearDocFalso();
   const prog = programadorFalso();
   let n = 0;
@@ -57,7 +57,7 @@ function montar({ respuestas = [async () => resp(TEXTO_FOTO)], ahora = () => AHO
     if (opciones?.signal) senales.push(opciones.signal);
     return respuestas[Math.min(n++, respuestas.length - 1)]();
   };
-  const ciclo = iniciarCiclo({ doc: dom.doc, pedir, validar, ahora, programar: prog.programar, unaVez: limite.unaVez });
+  const ciclo = iniciarCiclo({ doc: dom.doc, pedir, validar, ahora, irALogin, programar: prog.programar, unaVez: limite.unaVez });
   return { ...dom, prog, llamadas, ciclo, senales, limite };
 }
 /** Cede el turno al bucle de eventos una vez (sin reloj). */
@@ -122,6 +122,15 @@ test('lectura que falla (404, validador falso o red caída): estado-error y sin 
     assert.equal(m.elementos.get('cab-bandeja').textContent, '');
     assert.equal(m.elementos.get('cab-estado-texto').textContent, 'SIN DATOS');
   }
+});
+
+test('401 de la foto: va a /login y NO pinta «No se pudo leer la foto» (la página no cambia a estado-error)', async () => {
+  let destinos = 0;
+  const m = montar({ respuestas: [async () => resp('No autorizado', 401)], irALogin: () => { destinos += 1; } });
+  await asentar(m);
+  assert.equal(destinos, 1);
+  assert.ok(!m.doc.body.clases.has('estado-error'), [...m.doc.body.clases].join(' '));
+  assert.ok(m.doc.body.clases.has('estado-cargando'), 'sigue como estaba, sin pintar error');
 });
 
 test('E2: foto buena y luego mala vacía los valores; al recuperarse vuelve', async () => {

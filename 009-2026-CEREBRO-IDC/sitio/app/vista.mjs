@@ -143,7 +143,6 @@ function armarProduccion(nodo) {
  */
 const armarPie = (dia, hora, tiempoReal) => Object.freeze({
   linea1: (tiempoReal ? TEXTOS_FIJOS.pieTiempoReal : TEXTOS_FIJOS.pie1).replace('{fecha}', `${dia} ${hora}`),
-  linea2: TEXTOS_FIJOS.pie2,
 });
 
 const TEXTO_BARRA = Object.freeze({

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { LISTAS, RANGOS, CONDICIONAL, EVENTOS_MAX, ESQUEMA_VERSION } from '../../sitio/esquema/esquema.mjs';
 import {
-  ROLES, PRODUCTOS, PRODUCTOS_VIGIA, REPOS, CARPETA_PRODUCTO, DESARROLLO_DE_PRODUCTO, MAXIMO_EVENTOS_FOTO,
+  ROLES, PRODUCTOS, PRODUCTOS_VIGIA, REPOS, REPOS_EVENTO, CARPETA_PRODUCTO, DESARROLLO_DE_PRODUCTO, MAXIMO_EVENTOS_FOTO,
   TOPE_BANDEJA_ABIERTOS, TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, MINUTO_MS, HORA_MS,
 } from '../../recolector/constantes.mjs';
 import { armarFoto, serializar } from '../../recolector/foto.mjs';
@@ -33,7 +33,8 @@ const subconjunto = (a, b) => [...a].every((x) => b.includes(x));
 test('tablas: roles, productos y repos de F4 son exactamente los de esquema.mjs', () => {
   assert.deepEqual([...ROLES].sort(), [...LISTAS.rol].sort());
   assert.deepEqual([...PRODUCTOS].sort(), [...LISTAS.producto].sort());
-  assert.deepEqual([...REPOS].sort(), [...LISTAS.repo].sort());
+  assert.deepEqual([...REPOS_EVENTO].sort(), [...LISTAS.repo].sort());
+  assert.deepEqual([...REPOS].sort(), [...CONDICIONAL.COMMIT.repo.valores].sort());
 });
 
 test('tablas: productos del vigia, de carpetas y de desarrollos caen dentro de las listas de F2', () => {
@@ -77,6 +78,7 @@ const ev = (tipo, i) => {
   if (tipo === 'ODIN_SYNC') return { ...base, de: 'bandeja', para: 'github' };
   if (tipo === 'SESION_MSG') return { ...base, de: ROLES[i % ROLES.length], para: 'Destino inventado', texto: `mensaje ${i}`, detalle: `mensaje ${i}\n<b>completo</b>` };
   if (tipo === 'SESION') return { ...base, de: ROLES[i % ROLES.length], texto: `Bash · acción ${i}` };
+  if (tipo === 'DESPLIEGUE') return { ...base, repo: 'cerebro', producto: 'cerebro', texto: `${(i + 4096).toString(16).padStart(12, '0')}${i % 2 === 0 ? ' · EN PRODUCCIÓN' : ''}` };
   return { ...base, para: 'produccion', producto: PRODUCTOS[i % PRODUCTOS.length] };
 };
 const eventos = (n) => Array.from({ length: n }, (_, i) => ev(LISTAS.tipo_evento[i % LISTAS.tipo_evento.length], i));
@@ -168,7 +170,7 @@ function correrScript(esc, d) {
   const args = [
     '--odin', c.odin, '--bandeja', c.bandeja, '--sesiones-log', c.sesionesLog, '--proyectos', c.proyectos,
     '--vigia', c.vigia, '--repo-codigo', c.repoCodigo, '--repo-gestion', c.repoGestion, '--estado', c.estado,
-    '--entrega', c.entrega,
+    '--entrega', c.entrega, '--ejecutables', c.ejecutables, '--plist-web', c.plistWeb,
   ];
   const env = { ...entorno(Date.now()), CEREBRO_NODE: process.execPath, HOME: d };
   return new Promise((resolver) => {
@@ -194,7 +196,7 @@ test('punta a punta: recolectar.sh con fuentes inventadas entrega una foto que e
     assert.ok(v.foto.eventos.some((x) => x.tipo === 'COMMIT' && x.producto === 'cerebro'));
     assert.deepEqual(fs.readdirSync(esc.rutas.entrega), ['foto.json']);
     assert.equal(fs.statSync(path.join(esc.rutas.entrega, 'foto.json')).mode & 0o777, 0o600);
-    assert.deepEqual(fs.readdirSync(esc.rutas.estado), ['estado.json']);
+    assert.deepEqual(fs.readdirSync(esc.rutas.estado).sort(), ['estado.json', 'sesiones.json']);
   });
 });
 
@@ -206,6 +208,7 @@ test('punta a punta: el recolector usa el validador real por omision (una foto q
     const argv = Object.entries({
       '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos', '--vigia': 'vigia',
       '--repo-codigo': 'repoCodigo', '--repo-gestion': 'repoGestion', '--estado': 'estado', '--entrega': 'entrega',
+      '--ejecutables': 'ejecutables', '--plist-web': 'plistWeb',
     }).flatMap(([o, k]) => [o, esc.config[k]]);
     const { crearGit } = await import('../../recolector/git.mjs');
     const git = crearGit({ entorno: entorno(ahoraMs) });

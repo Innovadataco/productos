@@ -48,7 +48,12 @@ const REGLAS_EVENTO = tablaCongelada([
   ['RECUPERA', caidaReglas],
   ['SESION_MSG', Object.freeze([rolONulo, textoLibre, nulo, nulo, nulo])],
   ['SESION', Object.freeze([en(NOMBRE_ROL), nulo, nulo, nulo, nulo])],
+  ['DESPLIEGUE', Object.freeze([nulo, nulo, igual('cerebro'), igual('cerebro'), nulo])],
 ]);
+
+/** Texto de un DESPLIEGUE: sha corto de 12 hex y, si es la copia que corre, « · EN PRODUCCIÓN». */
+const RE_DESPLIEGUE = /^([0-9a-f]{12})( · EN PRODUCCIÓN)?$/;
+const EN_PRODUCCION = 'EN PRODUCCIÓN';
 
 const CLAVES_EVENTO = Object.freeze(['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle']);
 const textoONulo = (/** @type {unknown} */ v) => v === null || typeof v === 'string';
@@ -65,6 +70,7 @@ function eventoValido(ev) {
   const reglas = buscar(REGLAS_EVENTO, ev.tipo);
   if (reglas === undefined) return false;
   if ((ev.tipo === 'SESION_MSG' || ev.tipo === 'SESION') && typeof ev.texto !== 'string') return false;
+  if (ev.tipo === 'DESPLIEGUE' && (ev.detalle !== null || typeof ev.texto !== 'string' || !RE_DESPLIEGUE.test(ev.texto))) return false;
   return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));
 }
 
@@ -103,6 +109,7 @@ function armarFrase(ev) {
     case 'RECUPERA': return producto === undefined ? null : `${producto} · responde de nuevo`;
     case 'SESION_MSG': return `${de ?? TEXTOS_FIJOS.sesionDesconocida} → ${String(ev.para)}`;
     case 'SESION': return de ?? null;
+    case 'DESPLIEGUE': return `Despliegue ${RE_DESPLIEGUE.exec(String(ev.texto))?.[1]}`;
     default: return null;
   }
 }
@@ -128,9 +135,12 @@ function armarFila(ev) {
   const etiqueta = buscar(ETIQUETA_EVENTO, ev.tipo);
   const frase = armarFrase(ev);
   if (etiqueta === undefined || frase === null) return null;
-  const texto = typeof ev.texto === 'string' ? aUnaLinea(ev.texto) : null;
+  const enProduccion = ev.tipo === 'DESPLIEGUE' && String(ev.texto).endsWith(EN_PRODUCCION);
+  const despliegue = ev.tipo === 'DESPLIEGUE';
+  const texto = despliegue ? (enProduccion ? EN_PRODUCCION : null) : (typeof ev.texto === 'string' ? aUnaLinea(ev.texto) : null);
   return Object.freeze({
-    hora: ev.hora, etiqueta: etiqueta.texto, color: etiqueta.color, frase, texto, completo: textoCompleto(ev),
+    hora: ev.hora, etiqueta: etiqueta.texto, color: etiqueta.color, frase, texto, enProduccion,
+    completo: despliegue ? null : textoCompleto(ev),
     clave: `${ev.hora}|${ev.tipo}|${frase}|${texto ?? ''}`,
   });
 }

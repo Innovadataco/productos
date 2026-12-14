@@ -12,7 +12,7 @@ const NAMESPACE_SVG = 'http://www.w3.org/2000/svg';
 const ESTADOS_PAGINA = Object.freeze(['estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja']);
 const CLASES_ADMITIDAS = new Set([
   ...CLASES_COLOR, ...ESTADOS_PAGINA, 'oculto', 'linea', 'parpadea',
-  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto',
+  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto', 'en-produccion',
 ]);
 const ROLES_CON_PANEL = Object.freeze([
   'ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro',
@@ -210,6 +210,7 @@ function pintarFila(fila, f) {
   poner(etiqueta, f.etiqueta, f.color);
   poner(frase, f.frase);
   poner(texto, f.texto === null ? '' : `· ${f.texto}`);
+  fijarClase(texto, 'en-produccion', f.enProduccion === true);
   boton.disabled = f.completo === null;
   poner(fila.children[1], f.completo ?? '');
 }

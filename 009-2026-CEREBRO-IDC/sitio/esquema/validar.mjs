@@ -58,6 +58,7 @@ const admite = (regla, valor) => (regla.libre === true ? valor.length > 0 : regl
 function revisarTextos({ texto, detalle }, modo) {
   if (modo.texto === 'no' && texto !== null) rechazar('CONDICION');
   if (modo.texto === 'requerido' && texto === null) rechazar('CONDICION');
+  if (modo.patron !== undefined && !modo.patron.test(texto)) rechazar('CONDICION');
   if (detalle !== null && (modo.detalle === 'no' || texto === null)) rechazar('CONDICION');
 }
 

@@ -16,6 +16,8 @@ const NOMBRES = congelar({
   '--repo-gestion': 'repoGestion',
   '--estado': 'estado',
   '--entrega': 'entrega',
+  '--ejecutables': 'ejecutables',
+  '--plist-web': 'plistWeb',
 });
 
 export const OPCIONES = congelar(Object.keys(NOMBRES));

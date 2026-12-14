@@ -8,7 +8,7 @@ const RUTA_HEADERS = new URL('../../sitio/_headers', import.meta.url);
 
 /** ESPECIFICACION v0.6 §6, texto literal. */
 const ESPERADO = Object.freeze({
-  'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',

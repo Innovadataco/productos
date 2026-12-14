@@ -11,7 +11,7 @@ const HTML = readFileSync(new URL('../../sitio/index.html', import.meta.url), 'u
 /** Clases que el pintado puede usar (lista cerrada). */
 export const CLASES_ADMITIDAS = Object.freeze([
   ...CLASES_COLOR, 'oculto', 'linea', 'parpadea', 'estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja',
-  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto',
+  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto', 'en-produccion',
 ]);
 
 /** @param {string} que @returns {never} */

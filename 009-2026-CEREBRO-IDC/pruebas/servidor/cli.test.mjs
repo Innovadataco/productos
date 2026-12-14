@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { writeFile, mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { basic, USUARIO_PRUEBA, crearArchivoAcceso, crearRaiz, pedir, pedirCrudo } from './ayuda.mjs';
+import { cuerpoLogin, iniciarSesion, USUARIO_PRUEBA, CLAVE_PRUEBA, NOMBRE_COOKIE, crearArchivoAcceso, crearRaiz, pedir, pedirCrudo } from './ayuda.mjs';
 import { arrancar } from '../../servidor/servidor.mjs';
 
 const SERVIDOR = fileURLToPath(new URL('../../servidor/servidor.mjs', import.meta.url));
@@ -43,6 +43,7 @@ test('9. arranca con la línea exacta, y peticiones normales y malas no escriben
   const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
     assert.equal(s.salida.stdout, `escuchando en 127.0.0.1:${puerto}\n`);
+    const cookie = await iniciarSesion(puerto);
     assert.equal((await pedir(puerto, '/')).estado, 200);
     assert.equal((await pedir(puerto, '/nada.html')).estado, 404);
     assert.equal((await pedir(puerto, '/%2e%2e/%2e%2e/etc/passwd')).estado, 404);
@@ -50,12 +51,17 @@ test('9. arranca con la línea exacta, y peticiones normales y malas no escriben
     assert.equal((await pedirCrudo(puerto, 'BASURA\r\n\r\n')).estado, 400);
     assert.equal((await pedir(puerto, '/%')).estado, 404);
     assert.equal((await pedir(puerto, '/foto.json')).estado, 200);
-    assert.equal((await pedir(puerto, '/', 'GET', { autorizacion: null })).estado, 401);
-    assert.equal((await pedir(puerto, '/', 'GET', { autorizacion: 'Basic !!!' })).estado, 401);
-    assert.equal((await pedir(puerto, '/', 'GET', { autorizacion: basic(USUARIO_PRUEBA, 'otra-clave-inventada') })).estado, 401);
+    assert.equal((await pedir(puerto, '/', 'GET', { cookie: null })).estado, 401);
+    assert.equal((await pedir(puerto, '/', 'GET', { cookie: `${NOMBRE_COOKIE}=!!!` })).estado, 401);
+    assert.equal((await pedir(puerto, '/login', 'POST', { cookie: null, cuerpo: cuerpoLogin(USUARIO_PRUEBA, 'otra-clave-inventada') })).estado, 401);
+    assert.equal((await pedir(puerto, '/logout', 'POST')).estado, 303);
+    assert.equal((await pedir(puerto, '/foto.json', 'GET', { cookie })).estado, 401);
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(s.salida.stdout, `escuchando en 127.0.0.1:${puerto}\n`);
     assert.equal(s.salida.stderr, '');
+    for (const secreto of [USUARIO_PRUEBA, CLAVE_PRUEBA, cookie.split('=')[1]]) {
+      assert.ok(!s.salida.stdout.includes(secreto) && !s.salida.stderr.includes(secreto));
+    }
   } finally {
     const fin = await s.detener();
     await t.borrar();
@@ -68,6 +74,7 @@ test('9b. un error interno imprime solo un mensaje fijo, sin la ruta ni la raíz
   const puerto = await puertoLibre();
   const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
+    await iniciarSesion(puerto);
     const { chmod } = await import('node:fs/promises');
     await chmod(join(t.raiz, 'ilegible-unico.html'), 0o000);
     assert.equal((await pedir(puerto, '/ilegible-unico.html')).estado, 500);

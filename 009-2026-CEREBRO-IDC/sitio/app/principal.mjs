@@ -14,4 +14,5 @@ iniciarCiclo({
   validar: validarFoto,
   ahora: () => Date.now(),
   crearFuente: (url) => new EventSource(url),
+  irALogin: () => location.assign('/login'),
 });

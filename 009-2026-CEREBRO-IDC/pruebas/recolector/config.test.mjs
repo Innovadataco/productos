@@ -6,15 +6,16 @@ const CLAVES = {
   '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos',
   '--vigia': 'vigia', '--repo-codigo': 'repoCodigo', '--repo-gestion': 'repoGestion', '--estado': 'estado',
   '--entrega': 'entrega',
+  '--ejecutables': 'ejecutables', '--plist-web': 'plistWeb',
 };
 const completo = () => Object.keys(CLAVES).flatMap((o) => [o, `/ruta/inventada${o}`]);
 const FALLA = { ok: false, codigo: 'CONFIG' };
 
-test('config: las opciones son la lista cerrada de nueve', () => {
+test('config: las opciones son la lista cerrada de once', () => {
   assert.deepEqual([...OPCIONES].sort(), Object.keys(CLAVES).sort());
 });
 
-test('config: con las nueve opciones devuelve las nueve rutas con su nombre', () => {
+test('config: con las once opciones devuelve las once rutas con su nombre', () => {
   const r = leerConfig(completo());
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r.valor).sort(), Object.values(CLAVES).sort());

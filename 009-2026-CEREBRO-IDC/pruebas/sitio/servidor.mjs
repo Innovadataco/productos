@@ -18,6 +18,8 @@ import { tablaCongelada } from '../../sitio/app/textos.mjs';
 const RAIZ_POR_OMISION = fileURLToPath(new URL('../../sitio/', import.meta.url));
 const METODOS_ADMITIDOS = new Set(['GET', 'HEAD']);
 const UTF8 = '; charset=utf-8';
+/** Sustituto mínimo de /login (el real es de servidor/): solo para comprobar a dónde va la página. */
+const PAGINA_LOGIN = '<!doctype html><html lang="es"><title>Entrar</title><p>Entrar</p></html>';
 
 /** MIME de lista cerrada, por extensión exacta. */
 const MIME = tablaCongelada([
@@ -77,6 +79,7 @@ function responder(res, encabezados, { estado, cuerpo = '', tipo, metodo, extra 
   res.writeHead(estado, {
     ...Object.fromEntries(encabezados),
     'Cache-Control': 'no-store',
+    Vary: 'Cookie',
     ...(tipo ? { 'Content-Type': tipo } : {}),
     'Content-Length': String(bytes.length),
     ...extra,
@@ -161,6 +164,9 @@ export async function iniciarServidor(opciones = {}) {
     const base = { metodo };
     const hostsValidos = [`127.0.0.1:${puerto}`, `localhost:${puerto}`];
     if (!hostsValidos.includes(req.headers.host ?? '')) return responder(res, encabezados, { ...base, estado: 421 });
+    const ruta = (req.url ?? '').split(/[?#]/, 1)[0];
+    if (metodo === 'POST' && ruta === '/logout') return responder(res, encabezados, { ...base, estado: 303, extra: { Location: '/login' } });
+    if (metodo === 'GET' && ruta === '/login') return responder(res, encabezados, { ...base, estado: 200, cuerpo: PAGINA_LOGIN, tipo: `text/html${UTF8}` });
     if (!METODOS_ADMITIDOS.has(metodo)) return responder(res, encabezados, { ...base, estado: 405, extra: { Allow: 'GET, HEAD' } });
     const segmentos = segmentosSeguros(req.url);
     if (segmentos === null) return responder(res, encabezados, { ...base, estado: 404 });

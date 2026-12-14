@@ -51,8 +51,8 @@ export const LISTAS = congelar({
   estado_rol: ['TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN_PAUSA', 'SIN_DATO'],
   estado_general: ['NOMINAL', 'ATENCION', 'FALLA'],
   estado_produccion: ['SANO', 'DEGRADADO', 'CAIDO'],
-  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION'],
-  repo: REPOS,
+  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION', 'DESPLIEGUE'],
+  repo: [...REPOS, 'cerebro'],
   producto: PRODUCTOS,
   tramo_pendientes: ['0', '1_9', '10_MAS'],
 });
@@ -98,6 +98,10 @@ export const CONDICIONAL = congelar({
   RECUPERA: caida(),
   SESION_MSG: { ...sesion(), de: regla(ROLES, true), para: libre() },
   SESION: sesion(),
+  DESPLIEGUE: {
+    de: regla([], true), para: regla([], true),
+    repo: regla(['cerebro'], false), producto: regla(['cerebro'], false), cantidad: { nulo: true },
+  },
 });
 
 const sinTexto = { texto: 'no', detalle: 'no' };
@@ -118,6 +122,8 @@ export const TEXTOS_EVENTO = congelar({
   RECUPERA: sinTexto,
   SESION_MSG: textoRequerido,
   SESION: { texto: 'requerido', detalle: 'no' },
+  // sha corto de 12 hex en minúscula, con « · EN PRODUCCIÓN» si es la copia que corre
+  DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: /^[0-9a-f]{12}( · EN PRODUCCIÓN)?$/ },
 });
 
 const RE_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;

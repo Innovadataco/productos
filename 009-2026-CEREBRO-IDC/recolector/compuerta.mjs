@@ -6,7 +6,9 @@
  * excepcion no clasificada es `CAIDA` del paso donde ocurrio, sin su texto.
  * Los pasos conservan su numero (1 fuentes y derivar, 2 esquema, 4 entrega): el 3 ya no existe.
  */
-import { estadosRoles, transicionesVigia, produccion, eventosCommit, commitsHoy, mezclarEventos } from './derivar.mjs';
+import {
+  estadosRoles, transicionesVigia, produccion, eventosCommit, commitsHoy, mezclarEventos, eventosSesion,
+} from './derivar.mjs';
 import { siguienteEstado } from './estado.mjs';
 import { armarFoto, serializar } from './foto.mjs';
 import { inicioDiaBogota } from './tiempo.mjs';
@@ -30,12 +32,21 @@ export function derivarFoto(f, ahoraMs) {
   const siguiente = siguienteEstado({ previo: f.estado, ahoraMs, caido: transiciones.caido, eventosNuevos: nuevos, puntas: f.commits.puntas });
   const foto = armarFoto({
     ahoraMs,
-    bandejaAbiertos: f.bandeja.length,
-    roles: estadosRoles({ actividad: f.sesiones, abiertos: f.bandeja, ahoraMs }),
+    bandeja: f.bandeja,
+    roles: estadosRoles({ actividad: f.sesiones.actividad, abiertos: f.bandeja, ahoraMs }),
+    acciones: f.sesiones.acciones,
     odin: f.odin,
     commitsHoy: commitsHoy({ commits: f.commits.commits, inicioDiaMs: inicioDiaBogota(ahoraMs) }),
     produccion: produccion(f.vigia),
-    eventos: mezclarEventos({ bandeja: f.historial, syncs: f.odin.syncs, estado: siguiente.eventos, ahoraMs }),
+    eventos: mezclarEventos({
+      bandeja: f.historial,
+      syncs: f.odin.syncs,
+      estado: siguiente.eventos,
+      // `sesiones` es la lista de eventos que se leen de nuevo en cada corrida y no viven en el estado:
+      // los de sesion y los DESPLIEGUE.
+      sesiones: [...eventosSesion({ mensajes: f.sesiones.mensajes, acciones: f.sesiones.acciones }), ...f.despliegues],
+      ahoraMs,
+    }),
   });
   return { foto, siguiente };
 }
@@ -59,12 +70,16 @@ async function validar(foto, deps) {
 }
 
 /**
- * Entrega los bytes y guarda el estado, en ese orden.
+ * Entrega los bytes, guarda el estado de las sesiones y luego el estado de la corrida, en ese orden.
  * @returns {Promise<{salida: number}|null>} `null` si todo salio bien
  */
-async function entregarYGuardar(bytes, siguiente, deps) {
+async function entregarYGuardar(bytes, siguiente, sesiones, deps) {
   const e = await deps.entregar(bytes);
   if (e?.ok !== true) return { salida: SALIDAS.ENTREGA };
+  if (typeof deps.guardarSesiones === 'function') {
+    const s = await deps.guardarSesiones(sesiones);
+    if (s?.ok !== true) return { salida: SALIDAS.ESTADO_GUARDAR };
+  }
   const g = await deps.guardarEstado(siguiente);
   return g?.ok === true ? null : { salida: SALIDAS.ESTADO_GUARDAR };
 }
@@ -81,7 +96,7 @@ export async function compuerta({ leidos, ahoraMs, deps }) {
     const v = await validar(foto, deps);
     if (v.salida) return fallaDe(PASO_ESQUEMA, 'ESQUEMA', v.salida);
     paso = PASO_ENTREGA;
-    const f = await entregarYGuardar(v.bytes, siguiente, deps);
+    const f = await entregarYGuardar(v.bytes, siguiente, leidos.sesiones.estado, deps);
     if (f !== null) return fallaDe(PASO_ENTREGA, 'ENTREGA', f.salida);
     return Object.freeze({ ok: true, valor: congelar({ foto, siguiente, bytes: v.bytes }) });
   } catch {

@@ -12,7 +12,7 @@ import { validarFoto } from './apoyo/validar-simulado.mjs';
 import { montarEscenario, AHORA } from './apoyo/escenario.mjs';
 
 const git = crearGit({ entorno: entorno(AHORA) });
-const ORDEN = ['estado', 'bandeja', 'historial', 'odin', 'sesiones', 'vigia', 'commits'];
+const ORDEN = ['estado', 'bandeja', 'historial', 'odin', 'sesiones', 'vigia', 'commits', 'despliegues'];
 
 /** Registro falso con los nombres reales: anota el orden y falla donde se le diga. */
 function registroFalso({ falla = null, lanza = null, devuelve = {} } = {}) {
@@ -29,7 +29,7 @@ function registroFalso({ falla = null, lanza = null, devuelve = {} } = {}) {
   return { registro, visto };
 }
 
-test('fuentes: el registro es la lista cerrada de siete, en el orden de la compuerta', () => {
+test('fuentes: el registro es la lista cerrada de ocho, en el orden de la compuerta', () => {
   assert.deepEqual(REGISTRO.map((f) => f.nombre), ORDEN);
   assert.deepEqual([...NOMBRES_FUENTES], ORDEN);
   for (const f of REGISTRO) assert.equal(typeof f.leer, 'function', f.nombre);
@@ -54,7 +54,7 @@ test('fuentes: lee en orden, pasa lo ya leido a la siguiente y devuelve un valor
   assert.equal(r.ok, true);
   assert.deepEqual(visto.map((v) => v.nombre), ORDEN);
   assert.ok(visto.every((v) => v.ahoraMs === 123));
-  assert.deepEqual(visto[6].previos, ORDEN.slice(0, 6));
+  assert.deepEqual(visto[7].previos, ORDEN.slice(0, 7));
   assert.deepEqual(r.valor, Object.fromEntries(ORDEN.map((n) => [n, `v-${n}`])));
   assert.ok(Object.isFrozen(r));
 });
@@ -95,7 +95,7 @@ test('fuentes: un nombre fuera de la lista cerrada es falla y no se lee', async 
   assert.equal(leida, false);
 });
 
-test('fuentes: con el registro real lee las siete fuentes de un escenario inventado', async () => {
+test('fuentes: con el registro real lee las ocho fuentes de un escenario inventado', async () => {
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     const deps = dependenciasReales({ config: esc.config, validarFoto, git });
@@ -115,5 +115,27 @@ test('fuentes: con el registro real, una fuente rota da su salida y no toca la e
     assert.deepEqual({ ...r }, { ok: false, fuente: 'vigia', salida: SALIDAS.VIGIA });
     assert.deepEqual(fs.readdirSync(esc.rutas.entrega), []);
     assert.deepEqual(fs.readdirSync(esc.rutas.estado), []);
+  });
+});
+
+test('fuentes: despliegues nunca corta la corrida: si la dependencia falla o lanza, entrega una lista vacia', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d);
+    const base = dependenciasReales({ config: esc.config, validarFoto, git });
+    for (const leerDespliegues of [async () => { throw new Error('x'); }, async () => ({ ok: false }), async () => null, undefined]) {
+      const r = await leerFuentes({ config: esc.config, deps: { ...base, leerDespliegues }, ahoraMs: esc.ahoraMs });
+      assert.equal(r.ok, true);
+      assert.deepEqual(r.valor.despliegues, []);
+    }
+  });
+});
+
+test('fuentes: despliegues trae los eventos que devuelve la dependencia', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d);
+    const base = dependenciasReales({ config: esc.config, validarFoto, git });
+    const evento = { tipo: 'DESPLIEGUE', ms: 1, texto: 'a1b2c3d4e5f6' };
+    const r = await leerFuentes({ config: esc.config, deps: { ...base, leerDespliegues: async () => ({ ok: true, valor: [evento] }) }, ahoraMs: esc.ahoraMs });
+    assert.deepEqual(r.valor.despliegues, [evento]);
   });
 });

@@ -7,6 +7,10 @@ import path from 'node:path';
 import {
   estadoInicial, leerLinea, aplicarLineas, leerArchivos, contenidoDe,
 } from '../../recolector/sesiones-incremental.mjs';
+import { armarFoto, serializar } from '../../recolector/foto.mjs';
+import { validarFoto } from '../../sitio/esquema/validar.mjs';
+import { entradaFicticia } from './apoyo/foto-ficticia.mjs';
+import { eventosSesion } from '../../recolector/derivar.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { asistente, texto, herramienta, enviar, usuario, entrante } from './apoyo/transcripcion.mjs';
 
@@ -221,4 +225,27 @@ test('incremental: el estado que entra no se modifica (se devuelve uno nuevo)', 
     assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [] });
     assert.notEqual(r.estado, e0);
   });
+});
+
+test('entrante: con los atributos en el orden real (from, from-session, from-name) se lee el remitente', () => {
+  const linea = usuario('s-fab', AHORA, '<cross-session-message from="socket-inventado" from-session="sesion-inventada" from-name="Líder de Fábrica">Texto inventado</cross-session-message>');
+  const l = leerLinea(linea, AHORA);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA, de: 'lider', para: null, texto: 'Texto inventado', entrante: true }]);
+});
+
+test('entrante: sin from-name da de = null, no toma el valor de from= y este no llega a la foto', () => {
+  const MARCA = 'socket-inventado-ZZ9';
+  const linea = usuario('s-fab', AHORA, `<cross-session-message from="${MARCA}">Texto inventado</cross-session-message>`);
+  const l = leerLinea(linea, AHORA);
+  assert.equal(l.mensajes.length, 1);
+  assert.equal(l.mensajes[0].de, null);
+  assert.equal(JSON.stringify(l).includes(MARCA), false);
+  const estado = aplicarLineas(estadoInicial(), [linea], opc);
+  const eventos = eventosSesion({ mensajes: contenidoDe(estado, opc).mensajes, acciones: {} });
+  assert.equal(eventos[0].tipo, 'SESION_MSG');
+  assert.equal(eventos[0].de, null);
+  assert.equal(JSON.stringify(eventos).includes(MARCA), false);
+  const base = entradaFicticia();
+  const foto = armarFoto({ ...base, eventos: [...eventos, ...base.eventos].slice(0, 9) });
+  assert.equal(validarFoto(serializar(foto).valor.toString('utf8')).ok, true, 'la foto con ese evento es válida');
 });

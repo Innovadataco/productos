@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { recolectar, dependenciasReales } from '../../recolector/recolectar.mjs';
 import { SALIDAS, salidaCaida } from '../../recolector/config.mjs';
 import { crearGit } from '../../recolector/git.mjs';
@@ -40,9 +41,9 @@ test('recolectar: con todas las fuentes en orden entrega foto.json y avanza el e
     const r = await correr(esc, deps);
     assert.deepEqual({ ...r }, { ok: true, valor: true });
     assert.deepEqual(listar(esc.rutas.entrega), ['foto.json']);
-    assert.deepEqual(listar(esc.rutas.estado), ['estado.json']);
+    assert.deepEqual(listar(esc.rutas.estado), ['estado.json', 'sesiones.json']);
     const foto = JSON.parse(leerFoto(esc));
-    assert.equal(foto.esquema, 'cerebro-1');
+    assert.equal(foto.esquema, 'cerebro-2');
     assert.equal(foto.generada, '2027-01-15T10:00-05:00');
     assert.equal(foto.cabecera.estado_general, 'NOMINAL');
     assert.equal(foto.nodos.produccion.estado, 'SANO');
@@ -175,7 +176,7 @@ test('recolectar: la primera foto trae los COMMIT de las ultimas 24 h (los de ha
     const foto = JSON.parse(leerFoto(esc));
     const commits = foto.eventos.filter((e) => e.tipo === 'COMMIT');
     assert.equal(commits.length, 1);
-    assert.deepEqual(commits[0], { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 2 });
+    assert.deepEqual(commits[0], { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 2, texto: 'cambio', detalle: 'cambio\ncambio' });
     assert.equal(foto.nodos.github.commits_hoy, 2);
   });
 });
@@ -355,10 +356,111 @@ test('recolectar: dependenciasReales ya no trae detectores y la compuerta nunca 
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     const base = dependenciasReales({ config: esc.config, validarFoto: simulado, git });
-    assert.deepEqual(Object.keys(base).sort(), ['entregar', 'git', 'guardarEstado', 'leerCommits', 'validarFoto']);
+    assert.deepEqual(Object.keys(base).sort(), ['cacheHistorial', 'entregar', 'git', 'guardarEstado', 'guardarSesiones', 'leerCommits', 'leerDespliegues', 'leerEstadoSesiones', 'validarFoto']);
     let llamado = 0;
     const deps = { ...base, detectar: () => { llamado += 1; return { ok: false }; } };
     assert.equal((await correr(esc, deps)).ok, true);
     assert.equal(llamado, 0);
+  });
+});
+
+// ---------- sesiones incrementales y cache del historial (MOTOR, segunda parte) ----------
+
+const lineaSesion = (id, ms, texto) => JSON.stringify({
+  type: 'assistant', timestamp: new Date(ms).toISOString(), sessionId: id, message: { role: 'assistant', content: [{ type: 'text', text: texto }] },
+});
+const conSesion = (d, lineas) => montarEscenario(d, {
+  sesionesLog: ['2027-01-15 09:00:00 ROL sesion-inventada-uno lider'],
+  transcripciones: [{ id: 'sesion-inventada-uno', lineas, edadMin: 1 }],
+});
+
+test('recolectar: el estado de las sesiones se guarda en --estado (sesiones.json, modo 600) y no avanza si la corrida falla', async () => {
+  await conTemporal(async (d) => {
+    const esc = await conSesion(d, [lineaSesion('sesion-inventada-uno', AHORA - MINUTO_MS, 'primera accion')]);
+    const mala = conEspias(esc, { entregar: async () => ({ ok: false, codigo: 'ENTREGA' }) });
+    assert.equal((await correr(esc, mala.deps)).ok, false);
+    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
+    const archivo = path.join(esc.rutas.estado, 'sesiones.json');
+    assert.equal(fs.statSync(archivo).mode & 0o777, 0o600);
+    const guardado = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    assert.equal(Object.keys(guardado.archivos).length, 1);
+  });
+});
+
+test('recolectar: la segunda corrida lee solo los bytes nuevos de la transcripcion y no duplica los eventos', async () => {
+  await conTemporal(async (d) => {
+    const esc = await conSesion(d, [lineaSesion('sesion-inventada-uno', AHORA - 2 * MINUTO_MS, 'accion uno')]);
+    assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
+    const archivo = path.join(esc.rutas.proyectos, 'p1', 'sesion-inventada-uno.jsonl');
+    const antes = fs.statSync(archivo).size;
+    fs.appendFileSync(archivo, `${lineaSesion('sesion-inventada-uno', AHORA - MINUTO_MS, 'accion dos')}\n`);
+    const fecha = new Date(AHORA - MINUTO_MS);
+    fs.utimesSync(archivo, fecha, fecha);
+    const guardado = JSON.parse(fs.readFileSync(path.join(esc.rutas.estado, 'sesiones.json'), 'utf8'));
+    assert.equal(guardado.archivos[archivo].desplazamiento, antes);
+    assert.equal((await correr(esc, conEspias(esc).deps, AHORA + MINUTO_MS)).ok, true);
+    const foto = JSON.parse(leerFoto(esc));
+    assert.equal(foto.nodos.lider.ultima_texto, 'accion dos');
+    assert.equal(foto.eventos.filter((e) => e.tipo === 'SESION' && e.de === 'lider').length, 1);
+    const despues = JSON.parse(fs.readFileSync(path.join(esc.rutas.estado, 'sesiones.json'), 'utf8'));
+    assert.equal(despues.archivos[archivo].desplazamiento, fs.statSync(archivo).size);
+  });
+});
+
+test('recolectar: un sesiones.json corrupto se descarta (es cache) y la corrida entrega igual', async () => {
+  await conTemporal(async (d) => {
+    const esc = await conSesion(d, [lineaSesion('sesion-inventada-uno', AHORA - MINUTO_MS, 'accion uno')]);
+    fs.writeFileSync(path.join(esc.rutas.estado, 'sesiones.json'), '{no es json', { mode: 0o600 });
+    assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
+    assert.equal(JSON.parse(leerFoto(esc)).nodos.lider.ultima_texto, 'accion uno');
+    assert.doesNotThrow(() => JSON.parse(fs.readFileSync(path.join(esc.rutas.estado, 'sesiones.json'), 'utf8')));
+  });
+});
+
+test('recolectar: dependenciasReales trae un cache de sha para el historial y se llena al leerlo', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d, {
+      historial: [{ texto: bandeja(item('Para CEO IDC · 13-12')), ms: AHORA - HORA_MS }],
+    });
+    const { deps } = conEspias(esc);
+    assert.ok(deps.cacheHistorial instanceof Map);
+    assert.equal(deps.cacheHistorial.size, 0);
+    assert.equal((await correr(esc, deps)).ok, true);
+    assert.ok(deps.cacheHistorial.size >= 1);
+  });
+});
+
+// ---------- despliegues de Cerebro ----------
+
+const hayPlutil = (() => { try { execFileSync('plutil', ['-help'], { stdio: 'ignore' }); return true; } catch (e) { return e.code !== 'ENOENT'; } })();
+
+test('recolectar: las carpetas de ejecutables son eventos DESPLIEGUE y la del plist queda EN PRODUCCION', { skip: !hayPlutil && 'sin plutil en este sistema' }, async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d, { despliegues: ['a1b2c3d4e5f6', '0123456789ab', 'no-es-un-sha'], shaProduccion: '0123456789ab' });
+    fs.writeFileSync(path.join(esc.rutas.ejecutables, '0123456789ab.md5'), 'x');
+    const { deps } = conEspias(esc);
+    const antes = Date.now();
+    assert.equal((await correr(esc, deps, antes)).ok, true);
+    const foto = JSON.parse(leerFoto(esc));
+    const despliegues = foto.eventos.filter((e) => e.tipo === 'DESPLIEGUE');
+    assert.deepEqual(despliegues.map((e) => e.texto).sort(), ['0123456789ab · EN PRODUCCIÓN', 'a1b2c3d4e5f6']);
+    for (const e of despliegues) {
+      assert.deepEqual([e.repo, e.producto, e.de, e.para, e.cantidad, e.detalle], ['cerebro', 'cerebro', null, null, null, null]);
+      assert.match(e.hora, /^[0-2][0-9]:[0-5][0-9]$/);
+    }
+    const real = await import('../../sitio/esquema/validar.mjs');
+    const v = real.validarFoto(leerFoto(esc));
+    assert.equal(v.ok, true, v.codigo);
+  });
+});
+
+test('recolectar: sin la carpeta de ejecutables ni el plist la corrida entrega igual y no hay eventos DESPLIEGUE', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d);
+    fs.rmSync(esc.rutas.ejecutables, { recursive: true });
+    fs.rmSync(esc.config.plistWeb);
+    assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
+    assert.equal(JSON.parse(leerFoto(esc)).eventos.filter((e) => e.tipo === 'DESPLIEGUE').length, 0);
   });
 });

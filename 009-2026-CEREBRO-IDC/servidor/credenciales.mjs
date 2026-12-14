@@ -1,12 +1,9 @@
-// Credenciales: lectura de `Authorization: Basic` y derivación scrypt de la clave.
+// Credenciales: lectura del formulario de login y derivación scrypt de la clave.
 import { randomBytes, scrypt } from 'node:crypto';
 import { ACCESO } from './constantes.mjs';
 
 const BLOQUE_SCRYPT = 128;
 const CONTROLES = /[\u0000-\u001f\u007f]/;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const ESQUEMA = /^basic ([^ ]+)$/i;
-const decodificador = new TextDecoder('utf-8', { fatal: true });
 
 /** Memoria máxima que scrypt necesita para N, r y p (con holgura). */
 export function memoriaScrypt({ N, r, p }) {
@@ -28,29 +25,31 @@ export async function formatearAcceso(usuario, clave, parametros = ACCESO.porOmi
   return `${usuario}:scrypt$${N}$${r}$${p}$${sal.toString('hex')}$${hash.toString('hex')}`;
 }
 
-function decodificarBase64(texto) {
-  if (!BASE64.test(texto) || texto.length % 4 !== 0) return null;
-  const bytes = Buffer.from(texto, 'base64');
-  if (bytes.toString('base64') !== texto) return null;
+const CAMPOS = ['usuario', 'clave'];
+
+function decodificarCampo(crudo) {
   try {
-    return decodificador.decode(bytes);
+    return decodeURIComponent(crudo.replaceAll('+', ' '));
   } catch {
     return null;
   }
 }
 
 /**
- * Lee la cabecera Authorization. Devuelve {usuario, clave} o null si falta o está mal formada
- * (otro esquema, base64 inválido, UTF-8 inválido, sin «:», usuario vacío o con controles, demasiado larga).
- * @param {string | undefined | null} cabecera
+ * Lee el cuerpo `application/x-www-form-urlencoded` del login: exactamente `usuario` y `clave`, una vez cada uno.
+ * Devuelve {usuario, clave} o null si falta algo, sobra algo, el UTF-8 es inválido, el usuario está vacío o con controles
+ * o alguno pasa su tope.
+ * @param {string | undefined | null} cuerpo
  */
-export function analizarBasic(cabecera) {
-  const coincide = typeof cabecera === 'string' ? ESQUEMA.exec(cabecera) : null;
-  const texto = coincide === null ? null : decodificarBase64(coincide[1]);
-  const corte = texto === null ? -1 : texto.indexOf(':');
-  if (corte < 1) return null;
-  const usuario = texto.slice(0, corte);
-  const clave = texto.slice(corte + 1);
-  if (CONTROLES.test(usuario) || usuario.length > ACCESO.usuarioDadoMax || clave.length > ACCESO.claveDadaMax) return null;
+export function analizarLogin(cuerpo) {
+  if (typeof cuerpo !== 'string' || cuerpo === '') return null;
+  const pares = cuerpo.split('&').map((par) => {
+    const corte = par.indexOf('=');
+    return corte < 0 ? [null, null] : [decodificarCampo(par.slice(0, corte)), decodificarCampo(par.slice(corte + 1))];
+  });
+  const nombres = pares.map(([nombre]) => nombre).sort();
+  if (pares.length !== CAMPOS.length || nombres.join() !== [...CAMPOS].sort().join() || pares.some(([, valor]) => valor === null)) return null;
+  const { usuario, clave } = Object.fromEntries(pares);
+  if (usuario === '' || CONTROLES.test(usuario) || usuario.length > ACCESO.usuarioDadoMax || clave.length > ACCESO.claveDadaMax) return null;
   return { usuario, clave };
 }

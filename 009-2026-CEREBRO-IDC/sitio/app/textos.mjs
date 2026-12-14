@@ -103,6 +103,7 @@ export const ETIQUETA_EVENTO = tablaCongelada([
   ['RECUPERA', celda('RECUPERA', 'c-verde')],
   ['SESION_MSG', celda('SESIÓN', 'c-violeta')],
   ['SESION', celda('HACE', 'c-cian')],
+  ['DESPLIEGUE', celda('DESPLIEGUE', 'c-verde')],
 ]);
 
 /** Textos fijos de la consola y el pie (FORMA §6, §7). */
@@ -117,5 +118,4 @@ export const TEXTOS_FIJOS = Object.freeze({
   errorLecturaTiempoReal: 'No se pudo leer la foto. Se reintenta sola.',
   sesionDesconocida: 'Otra sesión',
   sinDestino: '(destino desconocido)',
-  pie2: 'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.',
 });

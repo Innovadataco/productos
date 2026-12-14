@@ -204,7 +204,7 @@ test('sin eventos: ninguna fila y el texto de FORMA §6', () => {
 test('pie: líneas exactas de FORMA §7 con dd-mm hh:mm de la foto', () => {
   const v = armarVista(foto(), AHORA);
   assert.equal(v.pie.linea1, 'Solo lectura · se actualiza cada 5 minutos · última foto 17-12 10:20 · Cerebro IDC [009]');
-  assert.equal(v.pie.linea2, 'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.');
+  assert.deepEqual(Object.keys(v.pie), ['linea1'], 'sin línea 2 (FORMA v0.9)');
 });
 
 test('pie en tiempo real: «Solo lectura · en tiempo real · …» (FORMA §7)', () => {
@@ -223,4 +223,27 @@ test('BANDEJA: ítems con su texto, de → para, fecha, título y cuerpo', () =>
 test('pie: con foto vieja sigue diciendo la hora de la última foto', () => {
   const v = armarVista(foto(), AHORA + 3 * 3600000);
   assert.equal(v.pie.linea1, 'Solo lectura · se actualiza cada 5 minutos · última foto 17-12 10:20 · Cerebro IDC [009]');
+});
+
+test('DESPLIEGUE: la foto con ese evento no se rechaza; etiqueta verde, «Despliegue {sha}» y el texto en la fila', () => {
+  const sha = '0123456789ab';
+  const v = vistaConEventos([
+    evento({ tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', texto: sha }),
+    evento({ tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', texto: `${sha} · EN PRODUCCIÓN` }),
+  ]);
+  assert.deepEqual(filas(v).map((/** @type {any[]} */ r) => [r[1], r[2], r[3]]), [
+    ['DESPLIEGUE', 'c-verde', `Despliegue ${sha}`],
+    ['DESPLIEGUE', 'c-verde', `Despliegue ${sha}`],
+  ]);
+  assert.equal(v.consola.filas[0].enProduccion, false);
+  assert.equal(v.consola.filas[1].enProduccion, true);
+  assert.equal(v.consola.filas[1].texto, 'EN PRODUCCIÓN');
+});
+
+test('DESPLIEGUE mal formado (sha corto, con de, con detalle) se rechaza', () => {
+  for (const mal of [{ texto: 'abc' }, { de: 'lider' }, { detalle: 'x' }, { texto: null }, { repo: 'codigo' }]) {
+    const f = foto();
+    f.eventos = [evento({ tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', texto: '0123456789ab', ...mal })];
+    assert.deepEqual(armarVista(f, AHORA), { ok: false }, JSON.stringify(mal));
+  }
 });

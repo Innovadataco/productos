@@ -11,8 +11,10 @@ import { formatearAcceso } from '../../servidor/credenciales.mjs';
 export const USUARIO_PRUEBA = 'usuario-prueba';
 export const CLAVE_PRUEBA = 'clave-de-prueba-inventada';
 export const PARAMETROS_PRUEBA = Object.freeze({ N: 2 ** 14, r: 8, p: 1 });
-export const basic = (usuario, clave) => `Basic ${Buffer.from(`${usuario}:${clave}`, 'utf8').toString('base64')}`;
-export const AUTORIZACION = basic(USUARIO_PRUEBA, CLAVE_PRUEBA);
+export const NOMBRE_COOKIE = '__Host-cerebro';
+export const ATRIBUTOS_COOKIE = 'HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200';
+export const cuerpoLogin = (usuario, clave) => new URLSearchParams({ usuario, clave }).toString();
+const sesiones = new Map();
 
 /** Escribe un archivo de acceso de prueba (modo 600 por omisión) y devuelve su ruta. */
 export async function crearArchivoAcceso(dir, { modo = 0o600, texto } = {}) {
@@ -61,11 +63,14 @@ export async function conServidor(archivos, opciones = {}) {
   const t = await crearRaiz(archivos);
   const acceso = opciones.acceso ?? await crearArchivoAcceso(t.base);
   const servidor = await arrancar({ raiz: t.raiz, puerto: 0, acceso, ...opciones });
+  const puerto = servidor.address().port;
+  const cookie = opciones.sinSesion === true ? null : await iniciarSesion(puerto);
   return {
+    cookie,
     ...t,
     servidor,
-    puerto: servidor.address().port,
-    cerrar: async () => { await cerrar(servidor); await t.borrar(); },
+    puerto,
+    cerrar: async () => { sesiones.delete(puerto); await cerrar(servidor); await t.borrar(); },
   };
 }
 
@@ -95,8 +100,36 @@ function analizar(buf) {
   return { estado: Number(linea.split(' ')[1]), linea, encabezados, cuerpo };
 }
 
-/** Pide una ruta cruda con el método dado, cerrando la conexión al terminar. */
-export function pedir(puerto, ruta, metodo = 'GET', { autorizacion = AUTORIZACION } = {}) {
-  const auth = autorizacion === null ? '' : `Authorization: ${autorizacion}\r\n`;
-  return pedirCrudo(puerto, `${metodo} ${ruta} HTTP/1.1\r\nHost: x\r\n${auth}Connection: close\r\n\r\n`);
+/** Cookie `nombre=valor` de la primera cabecera Set-Cookie de una respuesta analizada, o null. */
+export function cookieDe(respuesta) {
+  const v = respuesta.encabezados['set-cookie'];
+  return typeof v === 'string' ? v.split(';')[0] : null;
+}
+
+/**
+ * Pide una ruta cruda con el método dado, cerrando la conexión al terminar.
+ * `cookie`: undefined = la sesión de `conServidor` para ese puerto; null = ninguna; texto = esa cabecera Cookie.
+ * `cuerpo`: texto del formulario; `origen`: undefined = el del mismo host; null = sin Origin.
+ */
+export function pedir(puerto, ruta, metodo = 'GET', { cookie, cabeceras = {}, cuerpo, origen, host = 'x' } = {}) {
+  const galleta = cookie === undefined ? sesiones.get(puerto) ?? null : cookie;
+  const encabezados = {
+    Host: host,
+    ...(galleta === null ? {} : { Cookie: galleta }),
+    ...(origen === null ? {} : metodo === 'POST' ? { Origin: origen ?? `http://${host}` } : {}),
+    ...(cuerpo === undefined ? {} : { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': String(Buffer.byteLength(cuerpo)) }),
+    Connection: 'close',
+    ...cabeceras,
+  };
+  const lineas = Object.entries(encabezados).map(([n, v]) => `${n}: ${v}\r\n`).join('');
+  return pedirCrudo(puerto, `${metodo} ${ruta} HTTP/1.1\r\n${lineas}\r\n${cuerpo ?? ''}`);
+}
+
+/** Entra con las credenciales de prueba y devuelve la cabecera Cookie; la deja como sesión por omisión del puerto. */
+export async function iniciarSesion(puerto, { usuario = USUARIO_PRUEBA, clave = CLAVE_PRUEBA } = {}) {
+  const r = await pedir(puerto, '/login', 'POST', { cookie: null, cuerpo: cuerpoLogin(usuario, clave) });
+  const cookie = cookieDe(r);
+  if (r.estado !== 303 || cookie === null) throw new Error(`no se pudo entrar: ${r.estado}`);
+  sesiones.set(puerto, cookie);
+  return cookie;
 }

@@ -81,7 +81,8 @@ test('C6a · foto ficticia: cabecera, barra, 12 nodos, consola y pie con los tex
     assert.equal(await texto(page, '#barra-estado'), 'EN VIVO · foto 10:20');
     assert.equal(await estilo(page, '#barra-estado', 'color'), CIAN);
     assert.equal(await texto(page, '#pie-1'), 'Solo lectura · se actualiza cada 5 minutos · última foto 17-12 10:20 · Cerebro IDC [009]');
-    assert.equal(await texto(page, '#pie-2'), 'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.');
+    assert.equal(await page.locator('#pie-2').count(), 0);
+    assert.equal((await page.evaluate(() => document.body.innerText)).includes('no muestra el texto'), false);
   });
 });
 
@@ -253,7 +254,7 @@ test('reloj: avanza cada segundo con la hora de Bogotá', async () => {
 test('C8 · ninguna petición fuera del origen y ninguna violación de CSP', async () => {
   await conPagina({ eventos: sseConFoto(FOTO) }, async ({ page, peticiones, consola, servidor, respuesta }) => {
     const csp = (await respuesta.allHeaders())['content-security-policy'];
-    assert.equal(csp, "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    assert.equal(csp, "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     assert.equal(peticiones.length, PETICIONES_ESPERADAS.length, peticiones.map((u) => new URL(u).pathname).join(' '));
     for (const url of peticiones) assert.equal(new URL(url).origin, servidor.url, url);
     assert.deepEqual(peticiones.map((u) => new URL(u).pathname).sort(), PETICIONES_ESPERADAS);
@@ -625,7 +626,7 @@ test('metas: robots noindex y la CSP del meta siguen en el DOM', async () => {
       primero: [...document.head.children].slice(0, 2).map((e) => e.tagName),
     }));
     assert.equal(metas.robots, 'noindex');
-    assert.equal(metas.csp, "default-src 'self'; base-uri 'none'; form-action 'none'");
+    assert.equal(metas.csp, "default-src 'self'; base-uri 'none'; form-action 'self'");
     assert.deepEqual(metas.primero, ['META', 'META']);
   });
 });
@@ -727,5 +728,28 @@ test('TIEMPO REAL · sin /eventos (404, como el servidor del PR 1) la página no
     await page.clock.runFor(MIN);
     await hastaLectura(ctl, antes + 1);
     assert.deepEqual(await clasesBody(page), ['estado-viva']);
+  });
+});
+
+test('sesión caída · un 401 de la foto lleva a /login y no se pinta como «No se pudo leer la foto»', async () => {
+  await conPagina({ estado: 401, cuerpo: 'No autorizado', esperar: false }, async ({ page, peticiones }) => {
+    await page.waitForURL(/\/login$/, { timeout: 4000 });
+    assert.ok(peticiones.some((u) => new URL(u).pathname === '/login'));
+    assert.equal((await page.evaluate(() => document.body.innerText)).includes('No se pudo leer la foto'), false);
+  });
+});
+
+test('«Cerrar sesión» · botón de 44×44 como mínimo, visible, con foco; al enviarlo va a /login sin violar la CSP', async () => {
+  await conPagina({}, async ({ page, consola }) => {
+    const boton = page.locator('.cerrar-sesion button');
+    assert.equal(await boton.innerText(), 'Cerrar sesión');
+    const caja = await boton.boundingBox();
+    assert.ok(caja && caja.width >= 44 && caja.height >= 44, JSON.stringify(caja));
+    await boton.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    assert.notEqual(await estilo(page, '.cerrar-sesion button:focus-visible', 'outline-style'), 'none');
+    await Promise.all([page.waitForURL(/\/login$/, { timeout: 4000 }), boton.click()]);
+    assert.deepEqual(consola.filter((l) => /Content Security Policy|Refused/i.test(l)), []);
   });
 });

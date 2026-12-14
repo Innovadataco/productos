@@ -45,7 +45,7 @@ test('compuerta: deriva, valida, entrega y guarda el estado, en ese orden y sobr
     assert.ok(visto[1][1].equals(entregada));
     assert.ok(r.valor.bytes.equals(entregada));
     assert.deepEqual(listar(esc.rutas.entrega), ['foto.json']);
-    assert.deepEqual(listar(esc.rutas.estado), ['estado.json']);
+    assert.deepEqual(listar(esc.rutas.estado), ['estado.json', 'sesiones.json']);
   });
 });
 
@@ -126,5 +126,19 @@ test('compuerta: no supone campos de la foto: valida y entrega lo que derivar pr
     assert.equal(r.ok, true);
     assert.deepEqual(JSON.parse(visto[0][1]), r.valor.foto);
     assert.equal(r.valor.siguiente.corteMs, esc.ahoraMs);
+  });
+});
+
+test('compuerta: guarda el estado de las sesiones despues de entregar y antes del estado; si falla es 52 y no avanza el estado', async () => {
+  await conTemporal(async (d) => {
+    const { esc, deps, visto, leidos } = await preparar(d, { guardarSesiones: async (e) => { visto.push(['sesiones', e]); return { ok: true, valor: true }; } });
+    assert.equal((await compuerta({ leidos, ahoraMs: esc.ahoraMs, deps })).ok, true);
+    assert.deepEqual(pasos(visto), ['validar', 'entregar', 'sesiones', 'guardar']);
+    assert.equal(visto[2][1], leidos.sesiones.estado);
+  });
+  await conTemporal(async (d) => {
+    const { esc, deps, leidos } = await preparar(d, { guardarSesiones: async () => ({ ok: false, codigo: 'FUENTE' }) });
+    assert.deepEqual({ ...(await compuerta({ leidos, ahoraMs: esc.ahoraMs, deps })) }, FALLA(4, 'ENTREGA', SALIDAS.ESTADO_GUARDAR));
+    assert.deepEqual(listar(esc.rutas.estado), []);
   });
 });

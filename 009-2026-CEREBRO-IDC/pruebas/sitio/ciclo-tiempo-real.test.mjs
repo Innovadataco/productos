@@ -21,15 +21,16 @@ class FuenteFalsa {
 }
 
 /** @param {{texto?: string, conFuente?: boolean}} [o] */
-function montar({ texto = TEXTO, conFuente = true } = {}) {
+function montar({ texto = TEXTO, conFuente = true, irALogin = undefined } = {}) {
   const dom = crearDocFalso();
-  const estado = { ahora: AHORA, roto: false };
+  const estado = { ahora: AHORA, roto: false, sinSesion: false };
   const tareas = /** @type {{fn: () => void, ms: number, activo: boolean}[]} */ ([]);
   const llamadas = /** @type {string[]} */ ([]);
   const fuentes = /** @type {FuenteFalsa[]} */ ([]);
   const ciclo = iniciarCiclo({
     doc: dom.doc,
-    pedir: async (url) => { llamadas.push(url); return new Response(estado.roto ? 'no es json' : texto); },
+    pedir: async (url) => { llamadas.push(url); return estado.sinSesion ? new Response('No autorizado', { status: 401 }) : new Response(estado.roto ? 'no es json' : texto); },
+    irALogin,
     validar: validarFoto,
     ahora: () => estado.ahora,
     programar: (fn, ms) => { const t = { fn, ms, activo: true }; tareas.push(t); return () => { t.activo = false; }; },
@@ -37,7 +38,7 @@ function montar({ texto = TEXTO, conFuente = true } = {}) {
     ...(conFuente ? { crearFuente: (/** @type {string} */ u) => { const f = new FuenteFalsa(u); fuentes.push(f); return f; }, azar: () => 0.5 } : {}),
   });
   const tarea = (/** @type {number} */ ms) => tareas.find((t) => t.ms === ms);
-  return { ...dom, estado, llamadas, fuentes, ciclo, tarea, fallar: () => { estado.roto = true; } };
+  return { ...dom, estado, llamadas, fuentes, ciclo, tarea, fallar: () => { estado.roto = true; }, sinSesion: () => { estado.sinSesion = true; } };
 }
 const ceder = () => new Promise((ok) => { setImmediate(ok); });
 /** @param {number} [n] */
@@ -164,4 +165,18 @@ test('tras una lectura fallida el reloj no resucita la foto vieja: sigue estado-
   m.fuentes[0].emitir('open');
   m.fuentes[0].emitir('foto', { data: TEXTO, lastEventId: '1' });
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
+});
+
+test('SSE caído y la lectura de los 60 s recibe 401: llama a irALogin y no pinta «No se pudo leer la foto»', async () => {
+  let destinos = 0;
+  const m = montar({ irALogin: () => { destinos += 1; } });
+  await turnos();
+  m.fuentes[0].emitir('error');
+  const clases = [...m.doc.body.clases];
+  m.sinSesion();
+  m.tarea(INTERVALO_LECTURA_MS)?.fn();
+  await turnos();
+  assert.equal(destinos, 1);
+  assert.deepEqual([...m.doc.body.clases], clases, 'la página no pasa a estado-error');
+  assert.equal(m.elementos.get('aviso-error').textContent, '');
 });

@@ -68,6 +68,7 @@ function caerAError(doc, tiempoReal = false) {
  *   pedir: (url: string, opciones: object) => Promise<any>,
  *   validar: (texto: string) => unknown,
  *   ahora: () => number,
+ *   irALogin?: () => void,
  *   programar?: (fn: () => void, ms: number) => () => void,
  *   unaVez?: (fn: () => void, ms: number) => () => void,
  *   crearFuente?: (url: string) => any,
@@ -76,7 +77,7 @@ function caerAError(doc, tiempoReal = false) {
  * @returns {{detener: () => void, leer: () => Promise<void>}}
  */
 export function iniciarCiclo({
-  doc, pedir, validar, ahora, programar = programarPorOmision, unaVez = unaVezPorOmision, crearFuente, azar = Math.random,
+  doc, pedir, validar, ahora, irALogin, programar = programarPorOmision, unaVez = unaVezPorOmision, crearFuente, azar = Math.random,
 }) {
   let secuencia = 0;
   let ultimaAplicada = 0;
@@ -111,7 +112,7 @@ export function iniciarCiclo({
     controlVigente = control;
     const cancelarLimite = unaVez(() => control.abort(), LIMITE_LECTURA_MS);
     try {
-      return await leerFoto({ pedir, validar, signal: control.signal });
+      return await leerFoto({ pedir, validar, irALogin, signal: control.signal });
     } finally {
       cancelarLimite();
       if (controlVigente === control) controlVigente = null;
@@ -120,6 +121,7 @@ export function iniciarCiclo({
 
   /** Pinta la lectura y, si cambió el estado, enciende el parpadeo. Cualquier fallo cae a error. */
   function aplicar(/** @type {any} */ lectura) {
+    if (lectura.sesionCaida === true) return; // la página va a /login: no se pinta como error de lectura
     let cambioEstado;
     try {
       ultimaFoto = lectura.ok ? lectura.foto : null;

@@ -7,7 +7,7 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
 import { TEXTOS, TIEMPOS, TOPE_ARCHIVO, MAX_CONEXIONES, TIEMPO_SOCKET } from '../../servidor/constantes.mjs';
-import { AUTORIZACION, crearArchivoAcceso, conServidor, pedir, pedirCrudo, encabezadosEsperados, NOMBRES_OBLIGATORIOS } from './ayuda.mjs';
+import { crearArchivoAcceso, conServidor, pedir, pedirCrudo, encabezadosEsperados, NOMBRES_OBLIGATORIOS } from './ayuda.mjs';
 
 const ARCHIVOS = {
   'index.html': '<h1>inicio</h1>',
@@ -94,11 +94,12 @@ test('6. todas las respuestas llevan los cinco encabezados de sitio/_headers', a
   }
 });
 
-test('7. Cache-Control: no-store en /foto.json y no-cache en lo demás', async () => {
-  assert.equal((await pedir(t.puerto, '/foto.json')).encabezados['cache-control'], 'no-store');
-  assert.equal((await pedir(t.puerto, '/foto.json?x=1')).encabezados['cache-control'], 'no-store');
-  assert.equal((await pedir(t.puerto, '/index.html')).encabezados['cache-control'], 'no-cache');
-  assert.equal((await pedir(t.puerto, '/app/a.mjs')).encabezados['cache-control'], 'no-cache');
+test('7. Cache-Control: no-store y Vary: Cookie también en la página, los .mjs y el CSS', async () => {
+  for (const ruta of ['/foto.json', '/foto.json?x=1', '/index.html', '/app/a.mjs', '/estilos/c.css']) {
+    const r = await pedir(t.puerto, ruta);
+    assert.equal(r.encabezados['cache-control'], 'no-store', ruta);
+    assert.equal(r.encabezados.vary, 'Cookie', ruta);
+  }
 });
 
 test('10. sin Date, sin X-Powered-By ni Server; el 404 no contiene la ruta pedida', async () => {
@@ -162,7 +163,7 @@ test('12. un error de lectura da 500 mínimo y el servidor sigue vivo', async ()
 test('el contenido servido es el del archivo, byte a byte (UTF-8)', async () => {
   const s = await conServidor({ 'u.html': 'ñandú ✓' });
   try {
-    const res = await fetch(`http://127.0.0.1:${s.puerto}/u.html`, { headers: { Authorization: AUTORIZACION } });
+    const res = await fetch(`http://127.0.0.1:${s.puerto}/u.html`, { headers: { Cookie: s.cookie } });
     assert.equal(await res.text(), 'ñandú ✓');
   } finally { await s.cerrar(); }
 });
@@ -243,7 +244,7 @@ test('B-2b. una conexión inactiva se cierra al pasar el tiempo límite del sock
     const socket = connect({ port: s.puerto, host: '127.0.0.1' });
     assert.equal(await cierraAntesDe(socket, 5 * 1000), true);
     await writeFile(join(s.raiz, 'grande.json'), Buffer.alloc(TOPE_ARCHIVO, 0x20));
-    const peticion = `GET /grande.json HTTP/1.1\r\nHost: x\r\nAuthorization: ${AUTORIZACION}\r\n\r\n`;
+    const peticion = `GET /grande.json HTTP/1.1\r\nHost: x\r\nCookie: ${s.cookie}\r\n\r\n`;
     const lento = connect({ port: s.puerto, host: '127.0.0.1' }, () => {
       lento.write(peticion.repeat(100));
       lento.pause();

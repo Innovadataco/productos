@@ -4,10 +4,9 @@ import assert from 'node:assert/strict';
 import { symlink, chmod, writeFile, mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cargarAcceso, parsearAcceso, crearVerificador } from '../../servidor/acceso.mjs';
-import { analizarBasic, formatearAcceso, derivarClave } from '../../servidor/credenciales.mjs';
-import { createHash } from 'node:crypto';
-import { ESTADOS, LIMITE_FALLOS, VIGENCIA_CACHE } from '../../servidor/constantes.mjs';
-import { crearRaiz, crearArchivoAcceso, basic, AUTORIZACION, USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA } from './ayuda.mjs';
+import { analizarLogin, formatearAcceso, derivarClave } from '../../servidor/credenciales.mjs';
+import { ACCESO, ESTADOS, LIMITE_FALLOS } from '../../servidor/constantes.mjs';
+import { crearRaiz, crearArchivoAcceso, cuerpoLogin, USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA } from './ayuda.mjs';
 
 const SAL = 'ab'.repeat(16);
 const HASH = 'cd'.repeat(32);
@@ -84,20 +83,18 @@ test('cargarAcceso devuelve datos congelados', async () => {
   } finally { await t.borrar(); }
 });
 
-test('analizarBasic: acepta una credencial bien formada y rechaza lo demás', () => {
-  assert.deepEqual(analizarBasic(AUTORIZACION), { usuario: USUARIO_PRUEBA, clave: CLAVE_PRUEBA });
-  assert.deepEqual(analizarBasic(basic('u', 'a:b:c')), { usuario: 'u', clave: 'a:b:c' });
-  assert.deepEqual(analizarBasic(basic('usuário', 'clavé-ñ')), { usuario: 'usuário', clave: 'clavé-ñ' });
-  assert.deepEqual(analizarBasic(`basic ${AUTORIZACION.slice(6)}`), { usuario: USUARIO_PRUEBA, clave: CLAVE_PRUEBA });
-  const b64 = (t) => Buffer.from(t).toString('base64');
+test('analizarLogin: acepta usuario y clave bien formados y rechaza lo demás', () => {
+  const f = (o) => new URLSearchParams(o).toString();
+  assert.deepEqual(analizarLogin(cuerpoLogin(USUARIO_PRUEBA, CLAVE_PRUEBA)), { usuario: USUARIO_PRUEBA, clave: CLAVE_PRUEBA });
+  assert.deepEqual(analizarLogin(cuerpoLogin('u', 'a:b:c&d=e +ñ')), { usuario: 'u', clave: 'a:b:c&d=e +ñ' });
   const malas = [
-    undefined, null, '', 'Basic', 'Basic ', 'Basic  x', `Bearer ${b64('a:b')}`, `Digest ${b64('a:b')}`, 'Basic !!!', 'Basic YQ', 'Basic YQ=',
-    `Basic ${b64('sin-dos-puntos')}`, `Basic ${b64(':clave')}`, `Basic ${b64('us\u0001r:clave')}`, `Basic ${b64('us\u007fr:clave')}`,
-    `Basic ${b64('us\u0000r:clave')}`, `Basic ${AUTORIZACION.slice(6)} extra`, ` ${AUTORIZACION}`, `${AUTORIZACION} `,
-    `Basic ${Buffer.from([0xff, 0xfe, 0x3a, 0x61]).toString('base64')}`, `Basic ${b64(`${'u'.repeat(300)}:clave`)}`,
-    `Basic ${b64(`usuario:${'c'.repeat(2000)}`)}`, `Basic ${AUTORIZACION.slice(6)}\n`,
+    undefined, null, '', 'usuario=a', 'clave=b', f({ usuario: '', clave: 'x' }), f({ usuario: 'us\u0001r', clave: 'x' }),
+    f({ usuario: 'us\u007fr', clave: 'x' }), `${f({ usuario: 'a', clave: 'b' })}&extra=1`, `${f({ usuario: 'a', clave: 'b' })}&usuario=c`,
+    f({ usuario: 'u'.repeat(ACCESO.usuarioDadoMax + 1), clave: 'x' }), f({ usuario: 'a', clave: 'c'.repeat(ACCESO.claveDadaMax + 1) }),
+    'usuario=%ff&clave=x', 'usuario=a&clave=%ff',
   ];
-  for (const m of malas) assert.equal(analizarBasic(m), null, JSON.stringify(m)?.slice(0, 40));
+  for (const m of malas) assert.equal(analizarLogin(m), null, JSON.stringify(m)?.slice(0, 40));
+  assert.deepEqual(analizarLogin(f({ usuario: 'u'.repeat(ACCESO.usuarioDadoMax), clave: 'c'.repeat(ACCESO.claveDadaMax) })).clave.length, ACCESO.claveDadaMax);
 });
 
 function verificadorFalso(opciones = {}) {
@@ -111,170 +108,98 @@ async function accesoDePrueba() {
   return parsearAcceso(await formatearAcceso(USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA));
 }
 
+const BUENA = Object.freeze({ usuario: USUARIO_PRUEBA, clave: CLAVE_PRUEBA });
+const mala = (n = '') => ({ usuario: USUARIO_PRUEBA, clave: `otra-clave-inventada${n}` });
+
 test('verificador: buena da OK; mala, de usuario errado o ausente dan 401', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  assert.equal(await verificar(basic(USUARIO_PRUEBA, 'otra-clave-inventada')), ESTADOS.NO_AUTORIZADO);
-  assert.equal(await verificar(basic('otro-usuario', CLAVE_PRUEBA)), ESTADOS.NO_AUTORIZADO);
-  assert.equal(await verificar(basic('otro-usuario', 'otra-clave-inventada')), ESTADOS.NO_AUTORIZADO);
-  assert.equal(await verificar(undefined), ESTADOS.NO_AUTORIZADO);
+  const verificar = verificadorFalso().crear(await accesoDePrueba());
+  assert.equal(await verificar(BUENA), ESTADOS.OK);
+  assert.equal(await verificar(mala()), ESTADOS.NO_AUTORIZADO);
+  assert.equal(await verificar({ usuario: 'otro-usuario', clave: CLAVE_PRUEBA }), ESTADOS.NO_AUTORIZADO);
+  assert.equal(await verificar({ usuario: 'otro-usuario', clave: 'otra-clave-inventada' }), ESTADOS.NO_AUTORIZADO);
+  assert.equal(await verificar(null), ESTADOS.NO_AUTORIZADO);
 });
 
-test('verificador: scrypt corre siempre con credencial bien formada, y nunca con una mal formada', async () => {
+test('verificador: scrypt corre siempre con credencial presente, y nunca con una ausente', async () => {
   const v = verificadorFalso();
   const verificar = v.crear(await accesoDePrueba());
-  await verificar(basic('otro-usuario', CLAVE_PRUEBA));
-  await verificar(basic(USUARIO_PRUEBA, 'otra-clave-inventada'));
-  await verificar(AUTORIZACION);
+  await verificar({ usuario: 'otro-usuario', clave: CLAVE_PRUEBA });
+  await verificar(mala());
+  await verificar(BUENA);
   assert.equal(v.llamadas.derivar, 3);
-  for (const mala of [undefined, 'Basic', 'Bearer x', 'Basic !!!', `Basic ${Buffer.from('sin-dos-puntos').toString('base64')}`, basic('', 'x')]) {
-    await verificar(mala);
-  }
+  await verificar(null);
   assert.equal(v.llamadas.derivar, 3);
 });
 
-test('verificador: las credenciales mal formadas no cuentan como fallo', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  for (let i = 0; i < LIMITE_FALLOS.maxFallos * 3; i += 1) assert.equal(await verificar('Basic !!!'), ESTADOS.NO_AUTORIZADO);
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
+test('verificador: una credencial ausente no cuenta como fallo', async () => {
+  const verificar = verificadorFalso().crear(await accesoDePrueba());
+  for (let i = 0; i < LIMITE_FALLOS.maxFallos * 3; i += 1) assert.equal(await verificar(null), ESTADOS.NO_AUTORIZADO);
+  assert.equal(await verificar(BUENA), ESTADOS.OK);
 });
 
 test('verificador: tras el tope de fallos todo da 429 sin scrypt, también la buena, hasta que pase la ventana', async () => {
   const v = verificadorFalso();
   const verificar = v.crear(await accesoDePrueba());
-  const mala = basic(USUARIO_PRUEBA, 'otra-clave-inventada');
-  for (let i = 0; i < LIMITE_FALLOS.maxFallos; i += 1) assert.equal(await verificar(mala), ESTADOS.NO_AUTORIZADO, `fallo ${i + 1}`);
+  for (let i = 0; i < LIMITE_FALLOS.maxFallos; i += 1) assert.equal(await verificar(mala()), ESTADOS.NO_AUTORIZADO, `fallo ${i + 1}`);
   const antes = v.llamadas.derivar;
-  assert.equal(await verificar(mala), ESTADOS.DEMASIADOS);
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.DEMASIADOS);
+  assert.equal(await verificar(mala()), ESTADOS.DEMASIADOS);
+  assert.equal(await verificar(BUENA), ESTADOS.DEMASIADOS);
   assert.equal(v.llamadas.derivar, antes, 'sin scrypt durante el bloqueo');
-  assert.equal(await verificar(undefined), ESTADOS.NO_AUTORIZADO, 'sin credencial sigue siendo 401');
   v.reloj.t += LIMITE_FALLOS.ventanaMs - 1;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.DEMASIADOS);
+  assert.equal(await verificar(BUENA), ESTADOS.DEMASIADOS);
   v.reloj.t += 1;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
+  assert.equal(await verificar(BUENA), ESTADOS.OK);
 });
 
-test('verificador: una ráfaga simultánea de credenciales distintas no calcula más scrypt que el tope', async () => {
+test('verificador: una ráfaga simultánea no calcula más scrypt que el tope (cupo reservado antes de calcular)', async () => {
   const v = verificadorFalso();
   const verificar = v.crear(await accesoDePrueba());
-  const estados = await Promise.all(Array.from({ length: LIMITE_FALLOS.maxFallos * 3 }, (_, i) => verificar(basic(USUARIO_PRUEBA, `otra-clave-inventada-${i}`))));
+  const estados = await Promise.all(Array.from({ length: LIMITE_FALLOS.maxFallos * 3 }, (_, i) => verificar(mala(`-${i}`))));
   assert.equal(v.llamadas.derivar, LIMITE_FALLOS.maxFallos);
   assert.equal(estados.filter((e) => e === ESTADOS.DEMASIADOS).length, LIMITE_FALLOS.maxFallos * 2);
 });
 
-const PARALELAS = 14;
-
-test('verificador: 14 peticiones simultáneas con la credencial buena dan OK y un solo scrypt', async () => {
+test('verificador: dos credenciales idénticas simultáneas calculan dos veces (ya no hay deduplicación)', async () => {
   const v = verificadorFalso();
   const verificar = v.crear(await accesoDePrueba());
-  const estados = await Promise.all(Array.from({ length: PARALELAS }, () => verificar(AUTORIZACION)));
-  assert.deepEqual(estados, Array(PARALELAS).fill(ESTADOS.OK));
-  assert.equal(v.llamadas.derivar, 1);
+  assert.deepEqual(await Promise.all([verificar(BUENA), verificar(BUENA)]), [ESTADOS.OK, ESTADOS.OK]);
+  assert.equal(v.llamadas.derivar, 2);
 });
 
-test('verificador: con fallos recientes al borde del tope, 14 buenas simultáneas dan OK', async () => {
+test('verificador: sin caché: cada éxito vuelve a calcular y no deja instantánea', async () => {
   const v = verificadorFalso();
   const verificar = v.crear(await accesoDePrueba());
-  for (let i = 0; i < LIMITE_FALLOS.maxFallos - 1; i += 1) await verificar(basic(USUARIO_PRUEBA, `otra-clave-inventada-${i}`));
-  const estados = await Promise.all(Array.from({ length: PARALELAS }, () => verificar(AUTORIZACION)));
-  assert.deepEqual(estados, Array(PARALELAS).fill(ESTADOS.OK));
-});
-
-test('verificador: 14 malas idénticas simultáneas dan 401, con un solo scrypt y un solo fallo', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  const mala = basic(USUARIO_PRUEBA, 'otra-clave-inventada');
-  assert.deepEqual(await Promise.all(Array.from({ length: PARALELAS }, () => verificar(mala))), Array(PARALELAS).fill(ESTADOS.NO_AUTORIZADO));
-  assert.equal(v.llamadas.derivar, 1);
-  for (let i = 0; i < LIMITE_FALLOS.maxFallos - 1; i += 1) assert.equal(await verificar(basic(USUARIO_PRUEBA, `x-clave-inventada-${i}`)), ESTADOS.NO_AUTORIZADO);
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.DEMASIADOS, 'las 14 idénticas contaron como un solo fallo: 1 + 9 = 10');
-});
-
-test('verificador: tras un éxito, las siguientes pasan sin scrypt; la caché vence a los 5 minutos', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  assert.equal(v.llamadas.derivar, 1);
-  for (let i = 0; i < 5; i += 1) assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  assert.equal(v.llamadas.derivar, 1);
-  v.reloj.t += VIGENCIA_CACHE - 1;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  assert.equal(v.llamadas.derivar, 1);
-  v.reloj.t += 1;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  assert.equal(v.llamadas.derivar, 2, 'vencida: vuelve a calcular');
-  assert.equal(VIGENCIA_CACHE, 5 * 60 * 1000);
-});
-
-test('verificador: la caché guarda solo el sha256 de la cabecera, nunca los fracasos, y tiene tope de entradas', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  await verificar(basic(USUARIO_PRUEBA, 'otra-clave-inventada'));
-  await verificar(basic('otro-usuario', CLAVE_PRUEBA));
-  assert.equal(verificar.instantaneaCache().length, 0, 'los fracasos no se guardan');
-  await verificar(AUTORIZACION);
-  const [entrada] = verificar.instantaneaCache();
-  assert.equal(verificar.instantaneaCache().length, 1);
-  assert.deepEqual(entrada.digest, createHash('sha256').update(AUTORIZACION, 'utf8').digest());
-  const bruto = JSON.stringify(verificar.instantaneaCache());
-  for (const secreto of [CLAVE_PRUEBA, AUTORIZACION, AUTORIZACION.slice(6), USUARIO_PRUEBA, Buffer.from(CLAVE_PRUEBA).toString('hex')]) {
-    assert.ok(!bruto.includes(secreto), 'nada en claro');
-    assert.ok(!entrada.digest.includes(Buffer.from(secreto)));
-  }
-});
-
-test('verificador: la caché tiene tope de entradas', async () => {
-  const salida = await formatearAcceso(USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA);
-  const v = verificadorFalso();
-  const verificar = v.crear(parsearAcceso(salida));
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  assert.ok(verificar.instantaneaCache().length <= 4);
-});
-
-test('verificador: en bloqueo la credencial buena cacheada da 429', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
-  for (let i = 0; i < LIMITE_FALLOS.maxFallos; i += 1) await verificar(basic(USUARIO_PRUEBA, `otra-clave-inventada-${i}`));
-  const antes = v.llamadas.derivar;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.DEMASIADOS);
-  assert.equal(v.llamadas.derivar, antes);
-  v.reloj.t += LIMITE_FALLOS.ventanaMs;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
+  for (let i = 0; i < 3; i += 1) assert.equal(await verificar(BUENA), ESTADOS.OK);
+  assert.equal(v.llamadas.derivar, 3);
+  assert.equal(verificar.instantaneaCache, undefined);
 });
 
 test('verificador: el reloj por omisión es monótono (performance.now), no Date.now', async () => {
-  const derivar = async (...a) => derivarClave(...a);
-  const verificar = crearVerificador(await accesoDePrueba(), { derivar });
+  const verificar = crearVerificador(await accesoDePrueba(), { derivar: async (...a) => derivarClave(...a) });
   const hora = mock.method(performance, 'now', () => 1000);
   const pared = mock.method(Date, 'now', () => 0);
   try {
-    for (let i = 0; i < LIMITE_FALLOS.maxFallos; i += 1) await verificar(basic(USUARIO_PRUEBA, `otra-clave-inventada-${i}`));
+    for (let i = 0; i < LIMITE_FALLOS.maxFallos; i += 1) await verificar(mala(`-${i}`));
     pared.mock.mockImplementation(() => 24 * 60 * 60 * 1000);
-    assert.equal(await verificar(AUTORIZACION), ESTADOS.DEMASIADOS, 'el reloj de pared no mueve la ventana');
+    assert.equal(await verificar(BUENA), ESTADOS.DEMASIADOS, 'el reloj de pared no mueve la ventana');
     hora.mock.mockImplementation(() => 1000 + LIMITE_FALLOS.ventanaMs);
-    assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
+    assert.equal(await verificar(BUENA), ESTADOS.OK);
   } finally { hora.mock.restore(); pared.mock.restore(); }
 });
 
 test('verificador: los éxitos no gastan el tope', async () => {
-  const v = verificadorFalso();
-  const verificar = v.crear(await accesoDePrueba());
-  for (let i = 0; i < LIMITE_FALLOS.maxFallos * 2; i += 1) assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
+  const verificar = verificadorFalso().crear(await accesoDePrueba());
+  for (let i = 0; i < LIMITE_FALLOS.maxFallos * 2; i += 1) assert.equal(await verificar(BUENA), ESTADOS.OK);
 });
 
 test('verificador: usa los topes dados', async () => {
   const v = verificadorFalso({ maxFallos: 2, ventanaMs: 50 });
   const verificar = v.crear(await accesoDePrueba());
-  const mala = basic(USUARIO_PRUEBA, 'otra-clave-inventada');
-  await verificar(mala);
-  await verificar(mala);
-  assert.equal(await verificar(mala), ESTADOS.DEMASIADOS);
+  await verificar(mala());
+  await verificar(mala());
+  assert.equal(await verificar(mala()), ESTADOS.DEMASIADOS);
   v.reloj.t += 50;
-  assert.equal(await verificar(AUTORIZACION), ESTADOS.OK);
+  assert.equal(await verificar(BUENA), ESTADOS.OK);
 });
 
 test('un archivo de acceso de 400 o 600 que cambia de modo después no afecta a lo ya cargado', async () => {

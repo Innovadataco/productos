@@ -33,6 +33,8 @@ function poblarRepo(repo, commits, { origen, ahora }) {
  * @param {Array<{archivos: Record<string, string>, ms: number, mensaje?: string}>} [op.commitsCodigo]
  * @param {Array<{archivos: Record<string, string>, ms: number, mensaje?: string}>} [op.commitsGestion]
  * @param {Array<{archivos: Record<string, string>, ms: number, mensaje?: string}>} [op.commitsOdin]
+ * @param {string[]} [op.despliegues] nombres (12 hex) de las carpetas de despliegue que se crean en `ejecutables`
+ * @param {string|null} [op.shaProduccion] sha12 que el plist inventado de la web pone en ProgramArguments
  */
 export async function montarEscenario(d, op = {}) {
   const ahora = op.ahoraMs ?? AHORA;
@@ -68,11 +70,17 @@ export async function montarEscenario(d, op = {}) {
   fs.chmodSync(estado, 0o700);
   const entrega = ruta('entrega');
   fs.mkdirSync(entrega, { mode: 0o750 });
+  const ejecutables = ruta('ejecutables');
+  fs.mkdirSync(ejecutables);
+  for (const nombre of op.despliegues ?? []) fs.mkdirSync(path.join(ejecutables, nombre));
+  const plistWeb = ruta('web.plist');
+  const destino = op.shaProduccion ? `/inventado/ejecutable/${op.shaProduccion}/servidor.mjs` : '/inventado/servidor.mjs';
+  fs.writeFileSync(plistWeb, `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.inventado.web</string><key>ProgramArguments</key><array><string>/usr/bin/node</string><string>${destino}</string></array></dict></plist>\n`);
   const config = {
     odin, bandeja: path.join(odin, 'BANDEJA.md'), sesionesLog, proyectos, vigia, repoCodigo: codigo,
-    repoGestion: gestion, estado, entrega,
+    repoGestion: gestion, estado, entrega, ejecutables, plistWeb,
   };
-  return { config, rutas: { odin, codigo, gestion, sesionesLog, proyectos, vigia, estado, entrega }, ahoraMs: ahora };
+  return { config, rutas: { odin, codigo, gestion, sesionesLog, proyectos, vigia, estado, entrega, ejecutables, plistWeb }, ahoraMs: ahora };
 }
 
 /** @param {string} dir @returns {string[]} */

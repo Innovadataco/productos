@@ -3,8 +3,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { ACCESO, ESTADOS, LIMITE_FALLOS, MAX_CACHE, VIGENCIA_CACHE } from './constantes.mjs';
-import { analizarBasic, derivarClave } from './credenciales.mjs';
+import { ACCESO, ESTADOS, LIMITE_FALLOS } from './constantes.mjs';
+import { derivarClave } from './credenciales.mjs';
 
 const ERROR_ACCESO = 'acceso inválido';
 const ENTERO = /^[1-9][0-9]*$/;
@@ -66,13 +66,11 @@ export async function cargarAcceso(ruta) {
 }
 
 /**
- * Crea el verificador de credenciales. `verificar(cabecera)` devuelve OK, NO_AUTORIZADO o DEMASIADOS.
- * - Mal formada: 401 sin scrypt y sin contar.
- * - Bien formada: scrypt siempre; usuario y clave se combinan sin cortocircuito.
- * - Peticiones simultáneas con la misma cabecera comparten una sola verificación (una reserva, un scrypt).
- * - Tras un éxito se guarda solo el sha256 de la cabecera, 5 minutos, con tope de entradas; nunca los fracasos.
- * - El tope cuenta fallos cumplidos más reservas en vuelo de credenciales distintas; en bloqueo manda el 429,
- *   también sobre la caché. El reloj es monótono.
+ * Crea el verificador de credenciales. `verificar({usuario, clave})` devuelve OK, NO_AUTORIZADO o DEMASIADOS.
+ * - Ausente (null): NO_AUTORIZADO sin scrypt y sin contar.
+ * - Presente: scrypt siempre; usuario y clave se combinan sin cortocircuito, en tiempo constante.
+ * - El tope cuenta fallos cumplidos más reservas en vuelo; el cupo se reserva antes de calcular y en bloqueo
+ *   manda el 429. Sin caché ni deduplicación: cada intento calcula. El reloj es monótono.
  */
 export function crearVerificador(acceso, opciones = {}) {
   const {
@@ -80,7 +78,7 @@ export function crearVerificador(acceso, opciones = {}) {
     ahora = () => performance.now(), derivar = derivarClave,
   } = opciones;
   const hashUsuario = sha256(acceso.usuario);
-  const estado = { fallos: [], enVuelo: 0, cache: [], pendientes: new Map() };
+  const estado = { fallos: [], enVuelo: 0 };
 
   async function comprobar({ usuario, clave }) {
     const calculado = await derivar(clave, acceso.sal, acceso.hash.length, acceso);
@@ -89,37 +87,22 @@ export function crearVerificador(acceso, opciones = {}) {
     return (usuarioOk & claveOk) === 1;
   }
 
-  const enCache = (digest) => estado.cache.map((e) => timingSafeEqual(e.digest, digest)).includes(true);
-
-  async function calcular(credencial, digest) {
+  async function calcular(credencial) {
     try {
       const bien = await comprobar(credencial);
-      if (bien) estado.cache = [...estado.cache, { digest, vence: ahora() + VIGENCIA_CACHE }].slice(-MAX_CACHE);
-      else estado.fallos = [...estado.fallos, ahora()];
+      if (!bien) estado.fallos = [...estado.fallos, ahora()];
       return bien ? ESTADOS.OK : ESTADOS.NO_AUTORIZADO;
     } finally {
       estado.enVuelo -= 1;
-      estado.pendientes.delete(digest.toString('hex'));
     }
   }
 
-  async function verificar(cabecera) {
-    const credencial = analizarBasic(cabecera);
-    if (credencial === null) return ESTADOS.NO_AUTORIZADO;
-    const digest = sha256(cabecera);
-    const clave = digest.toString('hex');
-    if (estado.pendientes.has(clave)) return estado.pendientes.get(clave);
+  return async function verificar(credencial) {
+    if (credencial === null || credencial === undefined) return ESTADOS.NO_AUTORIZADO;
     const t = ahora();
     estado.fallos = estado.fallos.filter((momento) => t - momento < ventanaMs);
-    estado.cache = estado.cache.filter((e) => e.vence > t);
     if (estado.fallos.length + estado.enVuelo >= maxFallos) return ESTADOS.DEMASIADOS;
-    if (enCache(digest)) return ESTADOS.OK;
     estado.enVuelo += 1;
-    const promesa = calcular(credencial, digest);
-    estado.pendientes.set(clave, promesa);
-    return promesa;
-  }
-
-  verificar.instantaneaCache = () => Object.freeze(estado.cache.map((e) => Object.freeze({ digest: Buffer.from(e.digest), vence: e.vence })));
-  return verificar;
+    return calcular(credencial);
+  };
 }

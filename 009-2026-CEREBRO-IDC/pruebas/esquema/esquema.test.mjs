@@ -16,8 +16,8 @@ const ESPERADAS = {
   estado_rol: ['TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN_PAUSA', 'SIN_DATO'],
   estado_general: ['NOMINAL', 'ATENCION', 'FALLA'],
   estado_produccion: ['SANO', 'DEGRADADO', 'CAIDO'],
-  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION'],
-  repo: ['codigo', 'gestion', 'odin'],
+  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION', 'DESPLIEGUE'],
+  repo: ['codigo', 'gestion', 'odin', 'cerebro'],
   producto: ['pi', 'bi', 'piweb', 'inversiones', 'cerebro'],
   tramo_pendientes: ['0', '1_9', '10_MAS'],
 };
@@ -96,7 +96,7 @@ test('CONDICIONAL: ocho tipos, congelado, con la tabla de §4.2', () => {
   caso('CIERRE', msg);
   caso('COMMIT', {
     de: { valores: DEV, nulo: true }, para: { valores: ['github'], nulo: false },
-    repo: { valores: ESPERADAS.repo, nulo: false }, producto: { valores: ESPERADAS.producto, nulo: true },
+    repo: { valores: ['codigo', 'gestion', 'odin'], nulo: false }, producto: { valores: ESPERADAS.producto, nulo: true },
     cantidad: { nulo: false },
   });
   caso('ODIN_SYNC', {
@@ -118,6 +118,10 @@ test('CONDICIONAL: ocho tipos, congelado, con la tabla de §4.2', () => {
     de: { valores: ROLES, nulo: false }, para: { valores: [], nulo: true },
     repo: { valores: [], nulo: true }, producto: { valores: [], nulo: true }, cantidad: { nulo: true },
   });
+  caso('DESPLIEGUE', {
+    de: { valores: [], nulo: true }, para: { valores: [], nulo: true },
+    repo: { valores: ['cerebro'], nulo: false }, producto: { valores: ['cerebro'], nulo: false }, cantidad: { nulo: true },
+  });
 });
 
 test('TEXTOS_EVENTO: qué tipos llevan texto y detalle', () => {
@@ -128,6 +132,7 @@ test('TEXTOS_EVENTO: qué tipos llevan texto y detalle', () => {
     COMMIT: { texto: 'opcional', detalle: 'opcional' }, ODIN_SYNC: { texto: 'no', detalle: 'no' },
     CAIDA: { texto: 'no', detalle: 'no' }, RECUPERA: { texto: 'no', detalle: 'no' },
     SESION_MSG: { texto: 'requerido', detalle: 'opcional' }, SESION: { texto: 'requerido', detalle: 'no' },
+    DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: {} },
   });
 });
 
