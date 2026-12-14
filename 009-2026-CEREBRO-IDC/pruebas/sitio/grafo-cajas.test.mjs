@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { armarGrafo, cajasSinLinea2 } from '../../sitio/app/grafo-modelo.mjs';
+import { cajaRol } from '../../sitio/app/grafo-cajas.mjs';
 import { MARCA_DECIDE } from '../../sitio/app/grafo-bandeja.mjs';
 import { CAJAS } from '../../sitio/app/grafo-tabla.mjs';
 import { leerGenerada } from '../../sitio/app/hora.mjs';
@@ -284,4 +285,24 @@ test('N5: el panel de una caja de rol deducido muestra «Estado» sin «~»; la 
   assert.deepEqual(estado, ['Estado', 'ACTIVO']);
   assert.ok(inv.panel.filas.every(([, v]) => !/[~]$/.test(v)), 'ninguna fila termina en «~»');
   assert.ok(inv.panel.filas.some(([k]) => k === 'Rol deducido'));
+});
+
+test('rol deducido: el valor de la fila «Rol deducido» no empieza con «Sí» y dice «dedujo»', () => {
+  const valor = filaDe(caja(grafo(), 'fabrica_inv'), 'Rol deducido') ?? '';
+  assert.ok(valor.length > 0, 'la fila existe');
+  assert.equal(valor.startsWith('Sí'), false, `no empieza con «Sí»: ${valor}`);
+  assert.match(valor, /dedujo/);
+});
+
+test('modelo de caja (núcleo de rol): ni el rol deducido ni el no deducido llevan la clave muerta «deducido»', () => {
+  const foto = fotoGrafo();
+  const c = { foto, generadaMs: AHORA_MS, ahoraMs: AHORA_MS, flujo: [], items: [] };
+  const sinTexto = fotoGrafo();
+  sinTexto.nodos.fabrica_inv.ultima_texto = null;
+  const c2 = { ...c, foto: sinTexto };
+  assert.equal(foto.nodos.fabrica_inv.rol_deducido, true, 'la foto de prueba tiene un rol deducido');
+  assert.equal(foto.nodos.fabrica_cerebro.rol_deducido, false);
+  for (const [id, ctx] of [['fabrica_inv', c], ['fabrica_cerebro', c], ['fabrica_inv', c2]]) {
+    assert.equal(Object.hasOwn(cajaRol(id, ctx), 'deducido'), false, id);
+  }
 });
