@@ -29,14 +29,16 @@ test('incremental: leerLinea saca la actividad y la última acción de un texto 
 
 test('incremental: la última acción es el último bloque; una herramienta lleva su descripción', () => {
   const a = leerLinea(asistente('s-dev', AHORA, [texto('voy'), herramienta('Bash', { command: 'npm test', description: 'Corre las pruebas' })]), AHORA);
-  assert.equal(a.accion, 'Bash · Corre las pruebas');
+  assert.equal(a.accion, 'npm test', 'la herramienta con su subcomando, nunca los argumentos');
   const b = leerLinea(asistente('s-dev', AHORA, [herramienta('Read', { file_path: '/ruta/inventada/a.txt' })]), AHORA);
   assert.equal(b.accion, 'Read · /ruta/inventada/a.txt');
   const c = leerLinea(asistente('s-dev', AHORA, [herramienta('TodoWrite', {})]), AHORA);
   assert.equal(c.accion, 'TodoWrite');
   const d = leerLinea(asistente('s-dev', AHORA, [herramienta('Bash', { command: 'x'.repeat(500) })]), AHORA);
-  assert.equal(d.accion.length, 300);
+  assert.equal(d.accion.length, 80);
   assert.equal(d.accion.at(-1), '…');
+  const e = leerLinea(asistente('s-dev', AHORA, [texto('t'.repeat(500))]), AHORA);
+  assert.equal(e.accion.length, 300);
 });
 
 test('incremental: un texto vacío o solo espacios no es acción; sin bloques útiles la acción es null', () => {
@@ -47,7 +49,7 @@ test('incremental: un texto vacío o solo espacios no es acción; sin bloques ú
 
 test('incremental: una llamada SendMessage es un mensaje con de (se asigna después), para, texto y hora', () => {
   const l = leerLinea(asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'Hola «equipo»\n<b>x</b>')]), AHORA);
-  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', entrante: false }]);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', resumen: 'resumen inventado', entrante: false }]);
   assert.match(l.accion, /^SendMessage/);
 });
 
@@ -65,7 +67,7 @@ test('incremental: el texto del mensaje se corta en 4000 y el destino en 300', (
 
 test('incremental: un mensaje entrante (cross-session-message) sale con su remitente y su cuerpo', () => {
   const l = leerLinea(entrante('s-fab', AHORA - MIN, 'Revisa esto, por favor.'), AHORA);
-  assert.deepEqual(l.mensajes, [{ ms: AHORA - MIN, de: 'lider', para: null, texto: 'Revisa esto, por favor.', entrante: true }]);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - MIN, de: 'lider', para: null, texto: 'Revisa esto, por favor.', entrante: true, deNombre: 'Líder de Fábrica', deSesion: null }]);
   assert.equal(l.accion, null);
 });
 
@@ -91,8 +93,8 @@ test('incremental: aplicarLineas guarda la última acción y la última activida
     usuario('s-dev', AHORA - 4 * MIN, 'ok'),
     asistente('s-otra', AHORA, [texto('sin rol')]),
   ], opc);
-  assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [] });
-  assert.deepEqual(Object.keys(e1.sesiones), ['s-dev']);
+  assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [], llamadas: [], nombres: {} });
+  assert.deepEqual(Object.keys(e1.sesiones).sort(), ['s-dev', 's-otra'], 'se guardan todas: el rol se resuelve al leer');
   assert.equal(e1.sesiones['s-dev'].ms, AHORA - 4 * MIN);
   assert.deepEqual(e1.sesiones['s-dev'].accion, { ms: AHORA - 5 * MIN, texto: 'Edit · a.txt' });
   assert.ok(Object.isFrozen(e1));
@@ -113,9 +115,10 @@ test('incremental: contenidoDe da por rol la actividad y la acción, y los mensa
   const c = contenidoDe(e, opc);
   assert.deepEqual(c.actividad, { lider: AHORA - 2 * MIN, desarrollo_cerebro: AHORA - MIN });
   assert.equal(c.acciones.desarrollo_cerebro.texto, 'trabajando');
-  assert.deepEqual(c.mensajes.map((m) => [m.de, m.para, m.texto]), [
-    ['lider', 'Fábrica Cerebro', 'dos'], ['lider', 'Desarrollo Cerebro', 'uno'],
+  assert.deepEqual(c.mensajes.map((m) => [m.de, m.para, m.para_nombre, m.detalle]), [
+    ['lider', 'fabrica_cerebro', 'Fábrica Cerebro', 'dos'], ['lider', 'desarrollo_cerebro', 'Desarrollo Cerebro', 'uno'],
   ]);
+  assert.deepEqual(c.mensajes.map((m) => m.texto), ['resumen inventado', 'resumen inventado']);
 });
 
 test('incremental: el saliente y el entrante del mismo mensaje se cuentan una vez (texto, hora y rol)', () => {
@@ -126,10 +129,11 @@ test('incremental: el saliente y el entrante del mismo mensaje se cuentan una ve
   ], opc);
   const m = contenidoDe(e, opc).mensajes;
   assert.equal(m.length, 2);
-  const primero = m.find((x) => x.texto === 'Revisa esto');
+  const primero = m.find((x) => x.detalle === 'Revisa esto');
   assert.equal(primero.de, 'lider');
-  assert.equal(primero.para, 'Fábrica Cerebro');
-  assert.equal(m.find((x) => x.texto === 'Otro distinto').para, 'Fábrica Cerebro');
+  assert.equal(primero.para, 'fabrica_cerebro');
+  const solo = m.find((x) => x.texto === 'Otro distinto');
+  assert.deepEqual([solo.de, solo.para, solo.para_nombre], ['lider', 'fabrica_cerebro', 'Fábrica Cerebro']);
 });
 
 test('incremental: reaplicar las mismas líneas no duplica nada', () => {
@@ -144,7 +148,7 @@ test('incremental: los mensajes de más de 24 horas se descartan', () => {
     asistente('s-lider', AHORA - 25 * 60 * MIN, [enviar('x', 'viejo')]),
     asistente('s-lider', AHORA - MIN, [enviar('x', 'nuevo')]),
   ], opc);
-  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.texto), ['nuevo']);
+  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.detalle), ['nuevo']);
 });
 
 const linea = (t) => `${t}\n`;
@@ -222,7 +226,7 @@ test('incremental: el estado que entra no se modifica (se devuelve uno nuevo)', 
     fs.writeFileSync(f, linea(asistente('s-dev', AHORA - MIN, [texto('x')])));
     const e0 = estadoInicial();
     const r = await leerArchivos({ estado: e0, archivos: [f], ...opc });
-    assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [] });
+    assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [], llamadas: [], nombres: {} });
     assert.notEqual(r.estado, e0);
   });
 });
@@ -230,7 +234,9 @@ test('incremental: el estado que entra no se modifica (se devuelve uno nuevo)', 
 test('entrante: con los atributos en el orden real (from, from-session, from-name) se lee el remitente', () => {
   const linea = usuario('s-fab', AHORA, '<cross-session-message from="socket-inventado" from-session="sesion-inventada" from-name="Líder de Fábrica">Texto inventado</cross-session-message>');
   const l = leerLinea(linea, AHORA);
-  assert.deepEqual(l.mensajes, [{ ms: AHORA, de: 'lider', para: null, texto: 'Texto inventado', entrante: true }]);
+  assert.deepEqual(l.mensajes, [{
+    ms: AHORA, de: 'lider', para: null, texto: 'Texto inventado', entrante: true, deNombre: 'Líder de Fábrica', deSesion: 'sesion-inventada',
+  }]);
 });
 
 test('entrante: sin from-name da de = null, no toma el valor de from= y este no llega a la foto', () => {

@@ -1,0 +1,100 @@
+// Mapa del flujo (cerebro-2, ESPEC v0.23): nodos de integraciones y tareas, rol_deducido, los 12 campos
+// de cada evento, el tope de 200 eventos y el corte de los detalle mas viejos al pasar de 1 MiB.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { armarFoto, serializar } from '../../recolector/foto.mjs';
+import { MINUTO_MS, MAXIMO_EVENTOS_FOTO } from '../../recolector/constantes.mjs';
+import { entradaFicticia, AHORA, ev, NUL } from './apoyo/foto-ficticia.mjs';
+
+const hora = (ms) => new Date(ms - 5 * 60 * MINUTO_MS).toISOString().slice(11, 16);
+
+test('flujo: las integraciones llevan estado, ultima_hora y ultima_texto; USADA solo con una llamada de los ultimos 5 minutos', () => {
+  const foto = armarFoto(entradaFicticia({
+    integraciones: {
+      github: { ms: AHORA - 4 * MINUTO_MS, texto: 'gh pr view · 42' },
+      vps: { ms: AHORA - 5 * MINUTO_MS, texto: 'ssh · host-inventado' },
+      cloudflare: { ms: AHORA - 5 * MINUTO_MS - 1, texto: 'wrangler pages deploy' },
+    },
+  }));
+  assert.deepEqual(foto.nodos.github, { commits_hoy: 12, estado: 'USADA', ultima_hora: hora(AHORA - 4 * MINUTO_MS), ultima_texto: 'gh pr view · 42' });
+  assert.deepEqual(foto.nodos.vps, { estado: 'USADA', ultima_hora: hora(AHORA - 5 * MINUTO_MS), ultima_texto: 'ssh · host-inventado' });
+  assert.equal(foto.nodos.cloudflare.estado, 'SIN_USO');
+  assert.equal(foto.nodos.cloudflare.ultima_texto, 'wrangler pages deploy', 'SIN_USO conserva su ultima llamada');
+  assert.deepEqual(foto.nodos.telegram, { estado: 'SIN_USO', ultima_hora: null, ultima_texto: null });
+  assert.deepEqual(foto.nodos.google_mcp, { estado: 'SIN_USO', ultima_hora: null, ultima_texto: null });
+});
+
+test('flujo: las tareas programadas son como un rol (estado, hora y texto de su ultima accion) y sin dato quedan EN_PAUSA', () => {
+  const foto = armarFoto(entradaFicticia({
+    tareas: { parte_diario: { ms: AHORA - 30 * MINUTO_MS, accion: { ms: AHORA - 31 * MINUTO_MS, texto: 'Write · informe-inventado.md' } } },
+  }));
+  assert.deepEqual(foto.nodos.parte_diario, { estado: 'ACTIVO', ultima_hora: hora(AHORA - 31 * MINUTO_MS), ultima_texto: 'Write · informe-inventado.md', rol_deducido: false });
+  assert.deepEqual(foto.nodos.auditoria, { estado: 'EN_PAUSA', ultima_hora: null, ultima_texto: null, rol_deducido: false });
+});
+
+test('flujo: cada rol lleva rol_deducido (true solo si no hay linea ROL)', () => {
+  const foto = armarFoto(entradaFicticia({ deducidos: { desarrollo_cerebro: true } }));
+  assert.equal(foto.nodos.desarrollo_cerebro.rol_deducido, true);
+  assert.equal(foto.nodos.lider.rol_deducido, false);
+  assert.deepEqual(Object.keys(foto.nodos.lider), ['estado', 'ultima_hora', 'ultima_texto', 'rol_deducido']);
+});
+
+test('flujo: un evento INTEGRACION lleva herramienta y objetivo, y para_nombre sale en los SESION_MSG', () => {
+  const foto = armarFoto(entradaFicticia({
+    eventos: [
+      { ms: AHORA - MINUTO_MS, tipo: 'INTEGRACION', de: 'lider', para: 'github', repo: null, producto: null, cantidad: null, herramienta: 'gh pr view', objetivo: '42', texto: null, detalle: null },
+      { ms: AHORA - 2 * MINUTO_MS, tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'Nombre sin resolver', repo: null, producto: null, cantidad: null, texto: 'hola', detalle: null },
+    ],
+  }));
+  assert.deepEqual([foto.eventos[0].herramienta, foto.eventos[0].objetivo, foto.eventos[0].para_nombre], ['gh pr view', '42', null]);
+  assert.deepEqual([foto.eventos[1].para, foto.eventos[1].para_nombre, foto.eventos[1].herramienta], [null, 'Nombre sin resolver', null]);
+});
+
+test('flujo: el tope es de 200 eventos', () => {
+  assert.equal(MAXIMO_EVENTOS_FOTO, 200);
+  const muchos = Array.from({ length: 250 }, (_, i) => ev('10:07', { tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', ...NUL, ms: AHORA - i * MINUTO_MS }));
+  assert.equal(armarFoto(entradaFicticia({ eventos: muchos })).eventos.length, 200);
+});
+
+/** 200 eventos con detalle de 4000 y 99 items de bandeja con cuerpo lleno: pasa de 1 MiB. */
+function fotoGrande() {
+  const eventos = Array.from({ length: 200 }, (_, i) => ({
+    ms: AHORA - i * MINUTO_MS, tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_pi', para_nombre: 'Fábrica PI', repo: null, producto: null, cantidad: null,
+    texto: `mensaje ${i}`, detalle: `${i}`.padEnd(4000, 'ñ'),
+  }));
+  const item = { de: null, para: 'lider', clave: 'k', fecha: 'f'.repeat(40), titulo: 't'.repeat(300), cuerpo: 'c'.repeat(4000) };
+  return armarFoto(entradaFicticia({ eventos, bandeja: Array.from({ length: 99 }, () => item) }));
+}
+
+test('flujo: si la foto pasa de 1 MiB se cortan primero los detalle mas viejos, y la de entrada no cambia', () => {
+  const foto = fotoGrande();
+  const completa = Buffer.byteLength(`${JSON.stringify(foto)}\n`);
+  assert.ok(completa > 1024 * 1024, `la prueba necesita una foto grande: ${completa}`);
+  const r = serializar(foto);
+  assert.equal(r.ok, true);
+  assert.ok(r.valor.length <= 1024 * 1024);
+  const salida = JSON.parse(r.valor.toString('utf8'));
+  assert.equal(salida.eventos.length, 200);
+  const sinDetalle = salida.eventos.map((e) => e.detalle === null);
+  const primero = sinDetalle.indexOf(true);
+  assert.ok(primero > 0, 'los mas nuevos conservan su detalle');
+  assert.ok(sinDetalle.slice(primero).every(Boolean), 'se cortan desde el mas viejo hacia el mas nuevo, sin saltos');
+  assert.equal(salida.eventos[0].detalle.length, 4000);
+  assert.equal(foto.eventos[199].detalle.length, 4000, 'la foto de entrada no se muta');
+  assert.deepEqual(salida.eventos.map((e) => e.texto), foto.eventos.map((e) => e.texto), 'los textos de una linea no se tocan');
+});
+
+test('flujo: una foto de menos de 1 MiB sale entera', () => {
+  const r = serializar(armarFoto(entradaFicticia()));
+  assert.equal(JSON.parse(r.valor.toString('utf8')).eventos.every((e) => e.detalle === null || e.detalle.length > 0), true);
+});
+
+test('flujo: CAIDA y RECUPERA salen con de en null (la pagina muestra vigia)', async () => {
+  const { transicionesVigia } = await import('../../recolector/derivar.mjs');
+  const caida = transicionesVigia({ caidoPrevio: {}, vigia: { pi: 2, bi: 0, piweb: 0, inversiones: 0 }, ahoraMs: AHORA });
+  const recupera = transicionesVigia({ caidoPrevio: { pi: true }, vigia: { pi: 0, bi: 0, piweb: 0, inversiones: 0 }, ahoraMs: AHORA });
+  assert.deepEqual([caida.eventos[0].tipo, caida.eventos[0].de], ['CAIDA', null]);
+  assert.deepEqual([recupera.eventos[0].tipo, recupera.eventos[0].de], ['RECUPERA', null]);
+  const foto = armarFoto(entradaFicticia({ eventos: [...caida.eventos, ...recupera.eventos] }));
+  assert.deepEqual(foto.eventos.map((e) => e.de), [null, null]);
+});

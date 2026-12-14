@@ -176,7 +176,7 @@ test('recolectar: la primera foto trae los COMMIT de las ultimas 24 h (los de ha
     const foto = JSON.parse(leerFoto(esc));
     const commits = foto.eventos.filter((e) => e.tipo === 'COMMIT');
     assert.equal(commits.length, 1);
-    assert.deepEqual(commits[0], { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 2, texto: 'cambio', detalle: 'cambio\ncambio' });
+    assert.deepEqual(commits[0], { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 2, texto: 'cambio', detalle: 'cambio\ncambio', para_nombre: null, herramienta: null, objetivo: null });
     assert.equal(foto.nodos.github.commits_hoy, 2);
   });
 });
@@ -462,5 +462,31 @@ test('recolectar: sin la carpeta de ejecutables ni el plist la corrida entrega i
     fs.rmSync(esc.config.plistWeb);
     assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
     assert.equal(JSON.parse(leerFoto(esc)).eventos.filter((e) => e.tipo === 'DESPLIEGUE').length, 0);
+  });
+});
+
+test('recolectar: las llamadas a integraciones y el nombre de las sesiones sobreviven en sesiones.json y salen en la foto aunque el archivo no cambie', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d, {
+      sesionesLog: ['2027-01-15 09:00:00 ROL sesion-inventada-uno lider'],
+      transcripciones: [{
+        id: 'sesion-inventada-uno', edadMin: 1,
+        lineas: [JSON.stringify({
+          type: 'assistant', timestamp: new Date(AHORA - MINUTO_MS).toISOString(), sessionId: 'sesion-inventada-uno',
+          message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'gh pr view 42 --repo org-inventada/repo' } }] },
+        })],
+      }],
+    });
+    assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
+    const guardado = JSON.parse(fs.readFileSync(path.join(esc.rutas.estado, 'sesiones.json'), 'utf8'));
+    assert.equal(guardado.llamadas.length, 1);
+    assert.equal(JSON.stringify(guardado).includes('org-inventada'), false, 'con --integracion-detalle no el comando completo no se guarda');
+    assert.equal((await correr(esc, conEspias(esc).deps, AHORA + 30 * 1000)).ok, true);
+    const foto = JSON.parse(leerFoto(esc));
+    const e = foto.eventos.find((x) => x.tipo === 'INTEGRACION');
+    assert.deepEqual([e.de, e.para, e.herramienta, e.objetivo, e.detalle], ['lider', 'github', 'gh pr view', '42', null]);
+    assert.equal(foto.nodos.github.estado, 'USADA');
+    assert.equal(foto.nodos.github.ultima_texto, 'gh pr view · 42');
+    assert.equal(foto.nodos.lider.ultima_texto, 'gh pr view · 42');
   });
 });

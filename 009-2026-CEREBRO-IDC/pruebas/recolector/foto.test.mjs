@@ -73,18 +73,19 @@ test('foto: sin ultima sync, odin_ultima_sync es null', () => {
   assert.equal(foto.cabecera.odin_pendientes, '10_MAS');
 });
 
-test('foto: lleva los 8 roles mas github y produccion, y ni direccion ni bandeja', () => {
+test('foto: lleva los 16 nodos (8 roles, 2 tareas, 5 integraciones y produccion), y ni direccion ni bandeja', () => {
   const nodos = Object.keys(armarFoto(entrada()).nodos);
-  assert.deepEqual(nodos, ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion']);
+  assert.deepEqual(nodos, ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro',
+    'auditoria', 'parte_diario', 'github', 'google_mcp', 'vps', 'cloudflare', 'telegram', 'produccion']);
 });
 
-test('foto: cada evento lleva sus nueve claves y sin los milisegundos internos', () => {
+test('foto: cada evento lleva sus doce claves y sin los milisegundos internos', () => {
   const foto = armarFoto(entrada());
-  for (const e of foto.eventos) assert.deepEqual(Object.keys(e), ['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle']);
+  for (const e of foto.eventos) assert.deepEqual(Object.keys(e), ['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle', 'herramienta', 'objetivo', 'para_nombre']);
   assert.equal(JSON.stringify(foto).includes('"ms"'), false);
 });
 
-test('foto: no lleva mas de 50 eventos aunque la entrada traiga mas', () => {
+test('foto: no lleva mas de 200 eventos aunque la entrada traiga mas', () => {
   const muchos = Array.from({ length: MAXIMO_EVENTOS_FOTO + 3 }, (_, i) => ev('10:07', { tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', ...NUL, ms: AHORA - i * MINUTO_MS }));
   assert.equal(armarFoto(entrada({ eventos: muchos })).eventos.length, MAXIMO_EVENTOS_FOTO);
 });

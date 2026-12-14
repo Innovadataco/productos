@@ -32,11 +32,13 @@ test('contenido: da la actividad, la última acción de cada rol y los mensajes 
     const r = await leerContenido({ proyectos: d, sesiones: SESIONES, ahoraMs: AHORA });
     assert.equal(r.ok, true);
     assert.deepEqual(r.valor.actividad, { lider: AHORA - 2 * MIN, fabrica_cerebro: AHORA - 3 * MIN + 1000, desarrollo_cerebro: AHORA - MIN });
-    assert.equal(r.valor.acciones.lider.texto, 'Bash · Corre algo');
+    assert.equal(r.valor.acciones.lider.texto, 'Bash', 'sin comando no hay subcomando ni argumentos que mostrar');
     assert.equal(r.valor.acciones.desarrollo_cerebro.texto, 'Escribiendo el informe');
     assert.equal(r.valor.acciones.fabrica_cerebro, undefined);
     assert.equal(r.valor.mensajes.length, 1);
-    assert.deepEqual({ ...r.valor.mensajes[0] }, { ms: AHORA - 3 * MIN, de: 'lider', para: 'Fábrica Cerebro', texto: 'Revisa el plan <b>x</b>' });
+    assert.deepEqual({ ...r.valor.mensajes[0] }, {
+      tipo: 'SESION_MSG', ms: AHORA - 3 * MIN, de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', texto: 'resumen inventado', detalle: 'Revisa el plan <b>x</b>',
+    });
     assert.ok(Object.isFrozen(r));
   });
 });

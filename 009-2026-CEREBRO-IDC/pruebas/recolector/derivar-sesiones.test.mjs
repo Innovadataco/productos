@@ -7,31 +7,52 @@ import { MINUTO_MS } from '../../recolector/constantes.mjs';
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const MIN = MINUTO_MS;
 
-test('sesiones: cada mensaje es un SESION_MSG con texto de una línea y detalle solo si es largo', () => {
+test('sesiones: cada mensaje unido es un SESION_MSG con para (rol o null), para_nombre, texto de una línea y detalle', () => {
   const largo = `${'a'.repeat(350)}\nfin`;
   const eventos = eventosSesion({
     mensajes: [
-      { ms: AHORA - MIN, de: 'lider', para: 'Fábrica Cerebro', texto: 'Hola «equipo»' },
-      { ms: AHORA - 2 * MIN, de: null, para: 'Líder de Fábrica', texto: largo },
+      { ms: AHORA - MIN, de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', texto: 'Hola «equipo»', detalle: 'Hola «equipo» completo' },
+      { ms: AHORA - 2 * MIN, de: null, para: null, para_nombre: 'Nombre que no se resolvió', texto: largo, detalle: null },
     ],
     acciones: {},
   });
   assert.deepEqual({ ...eventos[0] }, {
-    tipo: 'SESION_MSG', ms: AHORA - MIN, de: 'lider', para: 'Fábrica Cerebro', repo: null, producto: null, cantidad: null,
-    texto: 'Hola «equipo»', detalle: null,
+    tipo: 'SESION_MSG', ms: AHORA - MIN, de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', repo: null, producto: null, cantidad: null,
+    texto: 'Hola «equipo»', detalle: 'Hola «equipo» completo',
   });
-  assert.equal(eventos[1].de, null);
+  assert.deepEqual([eventos[1].de, eventos[1].para, eventos[1].para_nombre], [null, null, 'Nombre que no se resolvió']);
   assert.equal(eventos[1].texto.length, 300);
   assert.equal(eventos[1].texto.at(-1), '…');
-  assert.equal(eventos[1].detalle, largo);
 });
 
-test('sesiones: un mensaje sin destino o sin texto no genera evento', () => {
+test('sesiones: un mensaje sin texto no genera evento; un rol fuera de la lista pasa a null', () => {
   const eventos = eventosSesion({
-    mensajes: [{ ms: AHORA, de: 'lider', para: '', texto: 'x' }, { ms: AHORA, de: 'lider', para: 'y', texto: '' }, { ms: AHORA, de: 'lider', para: 'y', texto: '  ' }],
+    mensajes: [{ ms: AHORA, de: 'lider', para: 'lider', texto: '' }, { ms: AHORA, de: 'lider', para: 'lider', texto: '  ' }, { ms: AHORA, de: 'persona', para: 'otro', para_nombre: 'x', texto: 'hola' }],
     acciones: {},
   });
-  assert.deepEqual([...eventos], []);
+  assert.equal(eventos.length, 1);
+  assert.deepEqual([eventos[0].de, eventos[0].para], [null, null]);
+});
+
+test('sesiones: una llamada de un rol a una integracion es un INTEGRACION con herramienta, objetivo y detalle', () => {
+  const eventos = eventosSesion({
+    llamadas: [
+      { ms: AHORA - MIN, de: 'desarrollo_cerebro', para: 'github', herramienta: 'gh pr view', objetivo: '42', detalle: null },
+      { ms: AHORA - 2 * MIN, de: 'lider', para: 'vps', herramienta: 'ssh', objetivo: 'host-inventado', detalle: 'ssh host-inventado ls' },
+      { ms: AHORA - 3 * MIN, de: null, para: 'github', herramienta: 'gh', objetivo: null, detalle: null },
+      { ms: AHORA - 4 * MIN, de: 'lider', para: 'otro-nodo', herramienta: 'x', objetivo: null, detalle: null },
+    ],
+  });
+  assert.deepEqual(eventos.map((e) => ({ ...e })), [
+    {
+      tipo: 'INTEGRACION', ms: AHORA - MIN, de: 'desarrollo_cerebro', para: 'github', repo: null, producto: 'cerebro', cantidad: null,
+      herramienta: 'gh pr view', objetivo: '42', texto: null, detalle: null,
+    },
+    {
+      tipo: 'INTEGRACION', ms: AHORA - 2 * MIN, de: 'lider', para: 'vps', repo: null, producto: null, cantidad: null,
+      herramienta: 'ssh', objetivo: 'host-inventado', texto: null, detalle: 'ssh host-inventado ls',
+    },
+  ]);
 });
 
 test('sesiones: cada rol con acción da un SESION con su hora y su texto', () => {
@@ -50,16 +71,16 @@ test('sesiones: roles que no existen o acciones sin texto se descartan', () => {
   assert.deepEqual([...eventos], []);
 });
 
-test('sesiones: mezclarEventos une los de sesión con el resto, del más nuevo al más viejo, en 24 h y a lo sumo 50', () => {
+test('sesiones: mezclarEventos une los de sesión con el resto, del más nuevo al más viejo, en 24 h y a lo sumo 200', () => {
   const sesiones = eventosSesion({
-    mensajes: Array.from({ length: 60 }, (_, i) => ({ ms: AHORA - (i + 1) * MIN, de: 'lider', para: 'x', texto: `m${i}` })),
+    mensajes: Array.from({ length: 260 }, (_, i) => ({ ms: AHORA - (i + 1) * MIN, de: 'lider', para: 'lider', para_nombre: 'x', texto: `m${i}` })),
     acciones: {},
   });
   const todos = mezclarEventos({
     bandeja: [{ tipo: 'MENSAJE', ms: AHORA - 30 * 1000, de: 'ceo_idc', para: 'lider', texto: 'Título', detalle: 'Cuerpo' }],
     syncs: [AHORA - 90 * 1000], estado: [], sesiones, ahoraMs: AHORA,
   });
-  assert.equal(todos.length, 50);
+  assert.equal(todos.length, 200);
   assert.deepEqual(todos.slice(0, 3).map((e) => e.tipo), ['MENSAJE', 'SESION_MSG', 'ODIN_SYNC']);
   assert.equal(todos[0].texto, 'Título');
   assert.equal(todos[0].detalle, 'Cuerpo');

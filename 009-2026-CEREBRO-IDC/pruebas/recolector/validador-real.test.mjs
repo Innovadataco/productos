@@ -76,9 +76,10 @@ const ev = (tipo, i) => {
   if (tipo === 'MENSAJE' || tipo === 'CIERRE') return { ...base, de: ROLES[i % ROLES.length], para: ROLES[(i + 1) % ROLES.length] };
   if (tipo === 'COMMIT') return { ...base, de: 'desarrollo_cerebro', para: 'github', repo: REPOS[i % REPOS.length], producto: PRODUCTOS[i % PRODUCTOS.length], cantidad: 1 + (i % 99) };
   if (tipo === 'ODIN_SYNC') return { ...base, de: 'bandeja', para: 'github' };
-  if (tipo === 'SESION_MSG') return { ...base, de: ROLES[i % ROLES.length], para: 'Destino inventado', texto: `mensaje ${i}`, detalle: `mensaje ${i}\n<b>completo</b>` };
+  if (tipo === 'SESION_MSG') return { ...base, de: ROLES[i % ROLES.length], para: ROLES[(i + 1) % ROLES.length], para_nombre: 'Destino inventado', texto: `mensaje ${i}`, detalle: `mensaje ${i}\n<b>completo</b>` };
   if (tipo === 'SESION') return { ...base, de: ROLES[i % ROLES.length], texto: `Bash · acción ${i}` };
   if (tipo === 'DESPLIEGUE') return { ...base, repo: 'cerebro', producto: 'cerebro', texto: `${(i + 4096).toString(16).padStart(12, '0')}${i % 2 === 0 ? ' · EN PRODUCCIÓN' : ''}` };
+  if (tipo === 'INTEGRACION') return { ...base, de: ROLES[i % ROLES.length], para: 'github', herramienta: 'gh pr view', objetivo: String(i) };
   return { ...base, para: 'produccion', producto: PRODUCTOS[i % PRODUCTOS.length] };
 };
 const eventos = (n) => Array.from({ length: n }, (_, i) => ev(LISTAS.tipo_evento[i % LISTAS.tipo_evento.length], i));
@@ -98,8 +99,8 @@ function validar(f) {
 const MATRIZ = {
   'sin eventos': foto(),
   'un evento de cada tipo': foto({ eventos: eventos(LISTAS.tipo_evento.length) }),
-  'justo 50 eventos': foto({ eventos: eventos(50) }),
-  'mas de 50 eventos (se recortan a 50)': foto({ eventos: eventos(120) }),
+  'justo 200 eventos': foto({ eventos: eventos(200) }),
+  'mas de 200 eventos (se recortan a 200)': foto({ eventos: eventos(260) }),
   'todos los roles EN_PAUSA': foto({ roles: estadosRoles({ actividad: {}, ahoraMs: AHORA }) }),
   'ultima sync null y sin sincronizar': foto({ odin: { sincronizado: false, pendientes: '10_MAS', ultimaSyncMs: null, masViejoSinSubirMs: AHORA - 5 * HORA_MS } }),
   'pendientes 1_9 con sync reciente': foto({ odin: { sincronizado: false, pendientes: tramoPendientes(3), ultimaSyncMs: AHORA - MINUTO_MS, masViejoSinSubirMs: AHORA - MINUTO_MS } }),
@@ -131,7 +132,7 @@ test('foto real: la matriz cubre todos los estados de nodo, de general, los tram
   assert.deepEqual([...new Set(fotos.flatMap((f) => f.eventos.map((e) => e.tipo)))].sort(), [...LISTAS.tipo_evento].sort());
   assert.equal(MATRIZ['saturados al maximo'].nodos.github.commits_hoy, RANGOS.commits_hoy[1]);
   assert.equal(MATRIZ['saturados al maximo'].cabecera.bandeja_abiertos, RANGOS.bandeja_abiertos[1]);
-  assert.equal(MATRIZ['mas de 50 eventos (se recortan a 50)'].eventos.length, EVENTOS_MAX);
+  assert.equal(MATRIZ['mas de 200 eventos (se recortan a 200)'].eventos.length, EVENTOS_MAX);
 });
 
 test('foto real: estados de rol con todos los valores posibles pasan el validador', () => {

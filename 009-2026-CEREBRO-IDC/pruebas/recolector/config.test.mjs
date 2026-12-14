@@ -18,7 +18,7 @@ test('config: las opciones son la lista cerrada de once', () => {
 test('config: con las once opciones devuelve las once rutas con su nombre', () => {
   const r = leerConfig(completo());
   assert.equal(r.ok, true);
-  assert.deepEqual(Object.keys(r.valor).sort(), Object.values(CLAVES).sort());
+  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle').sort(), Object.values(CLAVES).sort());
   for (const [opcion, clave] of Object.entries(CLAVES)) assert.equal(r.valor[clave], `/ruta/inventada${opcion}`);
   assert.ok(Object.isFrozen(r));
   assert.ok(Object.isFrozen(r.valor));
@@ -99,4 +99,19 @@ test('config: las opciones de los detectores ya no existen (CONFIG si llegan)', 
     assert.deepEqual({ ...leerConfig([...completo(), o, v]) }, FALLA, o);
   }
   assert.equal(OPCIONES.some((o) => /python|detector/.test(o)), false);
+});
+
+test('config: --integracion-detalle es opcional, vale si o no y por omision es no (false)', () => {
+  assert.equal(leerConfig(completo()).valor.integracionDetalle, false);
+  assert.equal(leerConfig([...completo(), '--integracion-detalle', 'no']).valor.integracionDetalle, false);
+  assert.equal(leerConfig([...completo(), '--integracion-detalle', 'si']).valor.integracionDetalle, true);
+  assert.equal(OPCIONES.includes('--integracion-detalle'), false, 'no es obligatoria');
+});
+
+test('config: --integracion-detalle con otro valor, sin valor o repetida es CONFIG', () => {
+  for (const malo of ['SI', 'true', '1', '', '/ruta', 'si ']) {
+    assert.deepEqual({ ...leerConfig([...completo(), '--integracion-detalle', malo]) }, FALLA, JSON.stringify(malo));
+  }
+  assert.deepEqual({ ...leerConfig([...completo(), '--integracion-detalle']) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...completo(), '--integracion-detalle', 'si', '--integracion-detalle', 'no']) }, FALLA);
 });

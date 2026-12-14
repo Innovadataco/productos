@@ -20,3 +20,14 @@ export const usuario = (id, ms, contenido) => JSON.stringify({
 export const entrante = (id, ms, cuerpo, de = 'Líder de Fábrica') => usuario(
   id, ms, `<cross-session-message from-name="${de}" from="inventado">${cuerpo}</cross-session-message>`,
 );
+
+/** Mensaje entrante con atributos a la medida: `{from, 'from-session', 'from-name'}`; los que falten no se escriben. */
+export const entranteCon = (id, ms, cuerpo, atributos) => usuario(
+  id, ms, `<cross-session-message ${Object.entries(atributos).map(([k, v]) => `${k}="${v}"`).join(' ')}>${cuerpo}</cross-session-message>`,
+);
+
+/** Primer mensaje de una corrida de tarea programada (nombre inventado). */
+export const tareaProgramada = (id, ms, nombre) => usuario(id, ms, `<scheduled-task name="${nombre}" file="/ruta/inventada/tarea.md">\nHaz algo inventado.\n</scheduled-task>`);
+
+/** Linea de nombre de la sesion, sin actividad. */
+export const conNombre = (id, nombre) => JSON.stringify({ type: 'custom-title', customTitle: nombre, sessionId: id });

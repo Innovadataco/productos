@@ -87,7 +87,7 @@ test('contenido: los eventos MENSAJE llevan texto y detalle, el rol con articulo
     const t = textos();
     const esc = await escenarioBandeja(d, t);
     const { foto } = await correr(esc);
-    const sinProducto = { repo: null, producto: null, cantidad: null };
+    const sinProducto = { repo: null, producto: null, cantidad: null, para_nombre: null, herramienta: null, objetivo: null };
     const corto = `${t.tituloLargo.slice(0, TOPE_TITULO - 1)}…`;
     assert.deepEqual(foto.eventos.filter((e) => e.tipo === 'MENSAJE'), [
       { hora: horaBogota(AHORA - 30 * MINUTO_MS), tipo: 'MENSAJE', de: null, para: 'ceo_idc', ...sinProducto, texto: `${t.monto} ${t.ruta}`, detalle: t.cuerpo },
