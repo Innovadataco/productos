@@ -5,10 +5,14 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { leerArchivo, resolverRaiz } from './archivo.mjs';
 import { cargarAcceso, crearVerificador } from './acceso.mjs';
+import { leerSesion } from './cookie.mjs';
+import { cerrarSesion, iniciarSesion } from './login.mjs';
+import { armarEncabezados, redirigir, responder, responderError, responderFormulario } from './respuesta.mjs';
+import { crearSesiones } from './sesiones.mjs';
 import { cargarEncabezados } from './encabezados.mjs';
 import { segmentosSeguros, tipoDe } from './ruta.mjs';
 import {
-  ESTADOS, FOTO, FRASES, LOOPBACK, MAX_CONEXIONES, PUERTO_MAX, PUERTO_MIN, REALM_BASIC, TEXTOS, TIEMPO_SOCKET, TIEMPOS, TIPO_ERROR, TOPE_ENCABEZADOS,
+  ESTADOS, FRASES, LOOPBACK, MAX_CONEXIONES, PUERTO_MAX, PUERTO_MIN, SESION, TEXTOS, TIEMPO_SOCKET, TIEMPOS, TIPO_ERROR, TOPE_ENCABEZADOS,
 } from './constantes.mjs';
 
 const METODOS = new Set(['GET', 'HEAD']);
@@ -17,50 +21,39 @@ const CODIGO_ERROR_CLIENTE = Object.freeze({
   HPE_HEADER_OVERFLOW: ESTADOS.ENCABEZADOS_GRANDES,
 });
 
-/** Encabezados de una respuesta: los de seguridad, el caché y los propios del cuerpo. */
-function armarEncabezados(contexto, { cache, tipo, largo, extra }) {
-  return { ...contexto.encabezados, 'Cache-Control': cache, 'Content-Type': tipo, 'Content-Length': String(largo), ...extra };
-}
-
-function responder(res, contexto, r) {
-  const { estado, cuerpo, tipo, cache = 'no-store', extra = {}, esHead = false } = r;
-  res.writeHead(estado, armarEncabezados(contexto, { cache, tipo, largo: cuerpo.length, extra }));
-  res.end(esHead ? undefined : cuerpo);
-}
-
-function responderError(res, contexto, estado, esHead, extra = {}) {
-  responder(res, contexto, { estado, cuerpo: Buffer.from(TEXTOS[estado]), tipo: TIPO_ERROR, esHead, extra });
-}
-
 /** Respuesta de error escrita directo al socket (peticiones que Node rechaza antes de crear `res`). */
 function errorDeSocket(contexto, socket, estado) {
   if (!socket.writable) return socket.destroy();
   const cuerpo = Buffer.from(TEXTOS[estado]);
-  const cabeza = Object.entries(armarEncabezados(contexto, { cache: 'no-store', tipo: TIPO_ERROR, largo: cuerpo.length, extra: { Connection: 'close' } }))
+  const cabeza = Object.entries(armarEncabezados(contexto, { tipo: TIPO_ERROR, largo: cuerpo.length, extra: { Connection: 'close' } }))
     .map(([n, v]) => `${n}: ${v}\r\n`).join('');
   return socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 ${estado} ${FRASES[estado]}\r\n${cabeza}\r\n`), cuerpo]));
 }
 
-/** La autenticación va antes que el método y la ruta. Devuelve true si ya respondió (401 o 429). */
-async function rechazarSinAcceso(contexto, req, res, esHead) {
-  const estado = await contexto.verificar(req.headers.authorization);
-  if (estado === ESTADOS.OK) return false;
-  const extra = estado === ESTADOS.NO_AUTORIZADO ? { 'WWW-Authenticate': REALM_BASIC } : {};
-  responderError(res, contexto, estado, esHead, extra);
-  return true;
+const rutaDe = (url) => (url ?? '').split(/[?#]/, 1)[0];
+const esNavegacion = (req) => req.method === 'GET' && (req.headers.accept ?? '').includes('text/html');
+
+/** Sin sesión solo se sirven GET /login y POST /login; una navegación va a /login y lo demás da 401. */
+function sinSesion(contexto, req, res, ruta) {
+  if (ruta === '/login' && req.method === 'GET') return responderFormulario(res, contexto, ESTADOS.OK);
+  if (esNavegacion(req)) return redirigir(res, contexto, '/login');
+  return responderError(res, contexto, ESTADOS.NO_AUTORIZADO, req.method === 'HEAD');
 }
 
 async function atender(contexto, req, res) {
   const esHead = req.method === 'HEAD';
-  if (await rechazarSinAcceso(contexto, req, res, esHead)) return undefined;
+  const ruta = rutaDe(req.url);
+  if (req.method === 'POST' && ruta === '/login') return iniciarSesion(contexto, req, res);
+  if (req.method === 'POST' && ruta === '/logout') return cerrarSesion(contexto, req, res);
+  if (!contexto.sesiones.existe(leerSesion(req.headers.cookie))) return sinSesion(contexto, req, res, ruta);
+  if (ruta === '/login' && req.method === 'GET') return redirigir(res, contexto, '/');
   if (!METODOS.has(req.method)) return responderError(res, contexto, ESTADOS.METODO_NO_PERMITIDO, false, { Allow: 'GET, HEAD' });
   const segmentos = segmentosSeguros(req.url);
   const tipo = segmentos === null ? null : tipoDe(segmentos);
   if (tipo === null) return responderError(res, contexto, ESTADOS.NO_ENCONTRADO, esHead);
   const datos = await leerArchivo(contexto.raizReal, segmentos);
   if (datos === null) return responderError(res, contexto, ESTADOS.NO_ENCONTRADO, esHead);
-  const cache = segmentos.length === 1 && segmentos[0] === FOTO ? 'no-store' : 'no-cache';
-  return responder(res, contexto, { estado: ESTADOS.OK, cuerpo: datos, tipo, cache, esHead });
+  return responder(res, contexto, { estado: ESTADOS.OK, cuerpo: datos, tipo, esHead });
 }
 
 function alFallar(res, contexto, esHead) {
@@ -71,10 +64,10 @@ function alFallar(res, contexto, esHead) {
 
 /**
  * Arranca el servidor en 127.0.0.1 (fijo).
- * @param {{raiz: string, puerto: number, acceso: string, rutaEncabezados?: string | URL, tiempos?: object}} opciones
+ * @param {{raiz: string, puerto: number, acceso: string, rutaEncabezados?: string | URL, tiempos?: object, reloj?: () => number, tiempoCuerpoMs?: number}} opciones
  * @returns {Promise<import('node:http').Server>}
  */
-export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos = {}, maxConexiones = MAX_CONEXIONES, limite = {} }) {
+export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos = {}, maxConexiones = MAX_CONEXIONES, limite = {}, reloj, tiempoCuerpoMs = SESION.tiempoCuerpoMs }) {
   if (!Number.isInteger(puerto) || puerto < 0 || (puerto !== 0 && (puerto < PUERTO_MIN || puerto > PUERTO_MAX))) {
     throw new Error('puerto inválido');
   }
@@ -82,6 +75,8 @@ export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos 
     raizReal: await resolverRaiz(raiz),
     encabezados: await cargarEncabezados(rutaEncabezados),
     verificar: crearVerificador(await cargarAcceso(acceso), limite),
+    sesiones: crearSesiones({ ahora: reloj }),
+    tiempoCuerpoMs,
   };
   const { socketTimeout = TIEMPO_SOCKET, ...config } = { ...TIEMPOS, ...tiempos };
   const servidor = createServer({ maxHeaderSize: TOPE_ENCABEZADOS, connectionsCheckingInterval: config.connectionsCheckingInterval, ...config }, (req, res) => {

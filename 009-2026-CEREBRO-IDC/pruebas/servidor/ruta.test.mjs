@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { symlink, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
-import { crearArchivoAcceso, crearRaiz, conServidor, pedir, pedirCrudo } from './ayuda.mjs';
+import { crearArchivoAcceso, crearRaiz, conServidor, iniciarSesion, pedir, pedirCrudo } from './ayuda.mjs';
 
 let t;
 before(async () => {
@@ -97,7 +97,7 @@ test('4g. la raíz que es enlace no arranca', async () => {
 test('4h. la raíz con enlace ya resuelto sí arranca y se cierra', async () => {
   const s = await crearRaiz({ 'index.html': 'x' });
   const servidor = await arrancar({ raiz: s.raiz, puerto: 0, acceso: await crearArchivoAcceso(s.base) });
-  try { assert.equal((await pedir(servidor.address().port, '/')).estado, 200); } finally { await cerrar(servidor); await s.borrar(); }
+  try { await iniciarSesion(servidor.address().port); assert.equal((await pedir(servidor.address().port, '/')).estado, 200); } finally { await cerrar(servidor); await s.borrar(); }
 });
 
 test('8. segmentos que empiezan por punto, y .tmp, .map, .swp o ~, dan 404', async () => {

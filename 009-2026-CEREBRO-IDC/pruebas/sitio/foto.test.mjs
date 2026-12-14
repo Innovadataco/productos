@@ -255,3 +255,31 @@ test('señal ya abortada al llegar la respuesta: cancela el cuerpo, da ok false 
   assert.equal(cancelado, true);
   assert.equal(v.llamadas.length, 0);
 });
+
+test('401 de la foto: llama a irALogin una vez y devuelve sesión caída, sin pasar por el validador', async () => {
+  const v = validarFalso(bueno);
+  let destinos = 0;
+  const r = await leerFoto({ pedir: pedirFalso(() => respuesta({ status: 401, cuerpo: 'No autorizado' })).pedir, validar: v.validar, irALogin: () => { destinos += 1; } });
+  assert.equal(destinos, 1);
+  assert.deepEqual(r, { ok: false, sesionCaida: true });
+  assert.equal(v.llamadas.length, 0);
+});
+
+test('otros fallos (500, 403, 404) no llaman a irALogin y siguen siendo {ok: false} sin sesionCaida', async () => {
+  for (const status of [500, 403, 404, 429]) {
+    let destinos = 0;
+    const r = await leerFoto({ pedir: pedirFalso(() => respuesta({ status })).pedir, validar: validarFalso(bueno).validar, irALogin: () => { destinos += 1; } });
+    assert.equal(destinos, 0, String(status));
+    assert.deepEqual(r, { ok: false }, String(status));
+  }
+});
+
+test('401 sin irALogin inyectado no lanza y no hace nada', async () => {
+  const r = await leerFoto({ pedir: pedirFalso(() => respuesta({ status: 401 })).pedir, validar: validarFalso(bueno).validar });
+  assert.equal(r.ok, false);
+});
+
+test('un irALogin que lanza no rompe la lectura', async () => {
+  const r = await leerFoto({ pedir: pedirFalso(() => respuesta({ status: 401 })).pedir, validar: validarFalso(bueno).validar, irALogin: () => { throw new Error('x'); } });
+  assert.equal(r.ok, false);
+});
