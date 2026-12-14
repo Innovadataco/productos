@@ -1,21 +1,19 @@
-// Validador de la foto de Cerebro IDC (009): texto crudo -> {ok, foto} o {ok:false, codigo}.
-// Orden: entrada, tamaño, ASCII, sintaxis, esquema, campos (TIPO, LISTA, FORMATO, RANGO) y
-// condición de cada evento, y al final la coherencia. Al cargarse comprueba su propio
+// Validador de la foto `cerebro-2` de Cerebro IDC (009): texto crudo -> {ok, foto} o {ok:false, codigo}.
+// Solo revisa la FORMA: el texto libre pasa tal cual, con tope de largo. Orden: entrada, tamaño (1 MiB),
+// sintaxis, esquema, campos (TIPO, LISTA, FORMATO, RANGO) y condición de cada evento, y al final la coherencia. Al cargarse comprueba su propio
 // esquema. Portable: sin node:, sin estado de módulo.
 import { analizar } from './json-estricto.mjs';
 import {
-  ESQUEMA_VERSION, LISTAS, RANGOS, EVENTOS_MAX, CONDICIONAL, esHora, esGenerada,
+  ESQUEMA_VERSION, LISTAS, RANGOS, EVENTOS_MAX, CONDICIONAL, TEXTOS_EVENTO, TOPES, TAMANO_MAX_BYTES,
+  esHora, esGenerada,
 } from './esquema.mjs';
 
 /** Códigos de rechazo del contrato. */
 export const CODIGOS = Object.freeze([
-  'TAMANO', 'NO_ASCII', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO',
+  'TAMANO', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO',
   'TIPO', 'LISTA', 'FORMATO', 'RANGO', 'CONDICION', 'COHERENCIA',
 ]);
 
-/** Tamaño máximo de la foto en bytes (64 KB). */
-const TAMANO_MAX_BYTES = 65536;
-const RE_FUERA_DE_ASCII = /[^\u0000-\u007f]/;
 
 /** Rechazo interno; `validarFoto` lo convierte en resultado y nunca sale del módulo. */
 class Rechazo extends Error {
@@ -32,7 +30,8 @@ const rechazar = (codigo) => {
 const rechazo = (codigo) => Object.freeze({ ok: false, codigo });
 
 // Descripción de la estructura de §4.2: hojas (texto, entero, booleano), objetos y arreglos.
-// Una hoja puede llevar `nulo`, `lista` (nombre en LISTAS), `formato` o `rango` (nombre en RANGOS).
+// Una hoja puede llevar `nulo`, `lista` (nombre en LISTAS), `formato`, `rango` (nombre en RANGOS) o `max`
+// (largo máximo de un texto libre).
 const hoja = (k, reglas = {}) => Object.freeze({ k, nulo: false, ...reglas });
 const objeto = (campos, verificar) => Object.freeze({ k: 'objeto', campos: Object.freeze(campos), verificar });
 const arreglo = (item, max) => Object.freeze({ k: 'arreglo', item, max });
@@ -45,11 +44,33 @@ function revisarCondicion(evento) {
   const regla = CONDICIONAL[evento.tipo];
   for (const campo of ['de', 'para', 'repo', 'producto']) {
     const valor = evento[campo];
-    const admitido = valor === null ? regla[campo].nulo : regla[campo].valores.includes(valor);
+    const admitido = valor === null ? regla[campo].nulo : admite(regla[campo], valor);
     if (!admitido) rechazar('CONDICION');
   }
   if ((evento.cantidad === null) !== regla.cantidad.nulo) rechazar('CONDICION');
+  revisarTextos(evento, TEXTOS_EVENTO[evento.tipo]);
 }
+
+/** Un valor no nulo cumple su regla: de la lista, o cualquier texto si es libre (y no vacío). */
+const admite = (regla, valor) => regla.valores.includes(valor);
+
+/** `texto` y `detalle` según el tipo: `no`, `opcional` o `requerido`; `detalle` solo viene con `texto`. */
+function revisarTextos(evento, modo) {
+  const { texto, detalle } = evento;
+  for (const campo of CAMPOS_TEXTO) {
+    const valor = evento[campo];
+    const regla = modo[campo] ?? 'no';
+    if (regla === 'no' && valor !== null) rechazar('CONDICION');
+    if (regla === 'requerido' && valor === null) rechazar('CONDICION');
+  }
+  if (modo.patron !== undefined && !modo.patron.test(texto)) rechazar('CONDICION');
+  if (detalle !== null && texto === null && modo.detalleSinTexto !== true) rechazar('CONDICION');
+}
+
+const CAMPOS_TEXTO = Object.freeze(['texto', 'detalle', 'herramienta', 'objetivo', 'para_nombre']);
+
+const rolDe = (nulo) => hoja('texto', { nulo, lista: 'rol' });
+const textoLibre = (max, nulo = false) => hoja('texto', { nulo, max });
 
 const CABECERA = objeto({
   estado_general: hoja('texto', { lista: 'estado_general' }),
@@ -58,9 +79,31 @@ const CABECERA = objeto({
   odin_pendientes: hoja('texto', { lista: 'tramo_pendientes' }),
   odin_ultima_sync: hoja('texto', { nulo: true, formato: 'hora' }),
 });
+/** La última acción de un rol lleva hora y texto, o ninguno de los dos. */
+function revisarUltima({ ultima_hora: hora, ultima_texto: texto }) {
+  if ((hora === null) !== (texto === null)) rechazar('COHERENCIA');
+}
+
+/** Una integración: su estado (USADA si hubo una llamada en los últimos 5 min) y la última llamada. */
+const integracion = (extra) => objeto({
+  ...extra,
+  estado: hoja('texto', { lista: 'estado_integracion' }),
+  ultima_hora: hoja('texto', { nulo: true, formato: 'hora' }),
+  ultima_texto: textoLibre(TOPES.titulo, true),
+}, revisarUltima);
+
 const NODOS = objeto({
-  ...Object.fromEntries(LISTAS.rol.map((rol) => [rol, objeto({ estado: hoja('texto', { lista: 'estado_rol' }) })])),
-  github: objeto({ commits_hoy: hoja('entero', { rango: 'commits_hoy' }) }),
+  ...Object.fromEntries([...LISTAS.rol, ...LISTAS.tarea].map((rol) => [rol, objeto({
+    estado: hoja('texto', { lista: 'estado_rol' }),
+    ultima_hora: hoja('texto', { nulo: true, formato: 'hora' }),
+    ultima_texto: textoLibre(TOPES.titulo, true),
+    rol_deducido: hoja('booleano'),
+  }, revisarUltima)])),
+  github: integracion({ commits_hoy: hoja('entero', { rango: 'commits_hoy' }) }),
+  google_mcp: integracion({}),
+  vps: integracion({}),
+  cloudflare: integracion({}),
+  telegram: integracion({}),
   produccion: objeto({
     estado: hoja('texto', { lista: 'estado_produccion' }),
     arriba: hoja('entero', { rango: 'arriba' }),
@@ -75,13 +118,26 @@ const EVENTO = objeto({
   repo: hoja('texto', { nulo: true, lista: 'repo' }),
   producto: hoja('texto', { nulo: true, lista: 'producto' }),
   cantidad: hoja('entero', { nulo: true, rango: 'cantidad' }),
+  texto: textoLibre(TOPES.titulo, true),
+  detalle: textoLibre(TOPES.texto, true),
+  herramienta: textoLibre(TOPES.nombre, true),
+  objetivo: textoLibre(TOPES.titulo, true),
+  para_nombre: textoLibre(TOPES.nombre, true),
 }, revisarCondicion);
+const ITEM_BANDEJA = objeto({
+  de: rolDe(true),
+  para: rolDe(true),
+  fecha: textoLibre(TOPES.fecha),
+  titulo: textoLibre(TOPES.titulo),
+  cuerpo: textoLibre(TOPES.texto),
+});
 /** Estructura de la foto (§4.2); exportada solo para la autocomprobación y sus pruebas. */
 export const ESTRUCTURA = objeto({
-  esquema: hoja('texto'),
+  esquema: hoja('texto', { max: 20 }),
   generada: hoja('texto', { formato: 'generada' }),
   cabecera: CABECERA,
   nodos: NODOS,
+  bandeja: arreglo(ITEM_BANDEJA, TOPES.bandeja),
   eventos: arreglo(EVENTO, EVENTOS_MAX),
 });
 
@@ -115,6 +171,7 @@ export function comprobarEsquema({ descripcion, listas, rangos, condicional, for
     if (h.k === 'entero' && !Object.hasOwn(rangos, h.rango)) throw new Error('rango: entero sin rango definido');
     if (h.lista !== undefined && !Object.hasOwn(listas, h.lista)) throw new Error(`lista: no existe ${h.lista}`);
     if (h.formato !== undefined && !Object.hasOwn(formatos, h.formato)) throw new Error(`formato: no existe ${h.formato}`);
+    if (h.k === 'texto' && h.lista === undefined && h.formato === undefined && !(h.max > 0)) throw new Error('texto: libre sin largo máximo');
   }
   const claves = Object.keys(condicional).sort().join(',');
   if (claves !== [...listas.tipo_evento].sort().join(',')) throw new Error('condicional: sus claves no son tipo_evento');
@@ -127,8 +184,7 @@ comprobarEsquema({ descripcion: ESTRUCTURA, listas: LISTAS, rangos: RANGOS, cond
 function revisarEntrada(texto) {
   if (typeof texto !== 'string') return 'JSON';
   if (texto.length > TAMANO_MAX_BYTES) return 'TAMANO';
-  if (new TextEncoder().encode(texto).length > TAMANO_MAX_BYTES) return 'TAMANO';
-  return RE_FUERA_DE_ASCII.test(texto) ? 'NO_ASCII' : null;
+  return new TextEncoder().encode(texto).length > TAMANO_MAX_BYTES ? 'TAMANO' : null;
 }
 
 /** Entero por lexema: con punto o exponente es TIPO; con signo o fuera de rango, RANGO (sin ceros a la izquierda, más de 3 cifras ya excede todo rango). */
@@ -142,8 +198,9 @@ function revisarEntero(nodo, descripcion) {
   return valor >= minimo && valor <= maximo ? valor : rechazar('RANGO');
 }
 
-/** Texto: pertenece a su lista cerrada (LISTA) o cumple su formato (FORMATO). */
+/** Texto: pertenece a su lista cerrada (LISTA), cumple su formato (FORMATO) o cabe en su largo (RANGO). */
 function revisarTexto(valor, descripcion) {
+  if (descripcion.max !== undefined && valor.length > descripcion.max) rechazar('RANGO');
   if (descripcion.lista !== undefined && !CONJUNTOS.get(descripcion.lista).has(valor)) rechazar('LISTA');
   if (descripcion.formato !== undefined && !FORMATOS[descripcion.formato](valor)) rechazar('FORMATO');
   return valor;
@@ -213,7 +270,7 @@ function revisarCoherencia(foto) {
 /**
  * Valida el texto crudo de una foto. Nunca lanza; el rechazo no lleva ruta, valor ni mensaje.
  * @param {unknown} texto
- * @returns {Readonly<{ok: true, foto: import('./esquema.mjs').Foto} | {ok: false, codigo: 'TAMANO'|'NO_ASCII'|'JSON'|'DUPLICADA'|'ESQUEMA'|'CAMPO'|'TIPO'|'LISTA'|'FORMATO'|'RANGO'|'CONDICION'|'COHERENCIA'}>}
+ * @returns {Readonly<{ok: true, foto: import('./esquema.mjs').Foto} | {ok: false, codigo: 'TAMANO'|'JSON'|'DUPLICADA'|'ESQUEMA'|'CAMPO'|'TIPO'|'LISTA'|'FORMATO'|'RANGO'|'CONDICION'|'COHERENCIA'}>}
  */
 export function validarFoto(texto) {
   try {

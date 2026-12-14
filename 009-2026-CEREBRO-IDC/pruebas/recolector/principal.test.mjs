@@ -18,7 +18,7 @@ const git = crearGit({ entorno: entorno(AHORA) });
 const NOMBRE_OPCION = {
   '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos', '--vigia': 'vigia',
   '--repo-codigo': 'repoCodigo', '--repo-gestion': 'repoGestion', '--estado': 'estado', '--entrega': 'entrega',
-  '--python': 'python', '--detector-vivo': 'detectorVivo', '--detector-r2f': 'detectorR2f',
+  '--ejecutables': 'ejecutables', '--plist-web': 'plistWeb',
 };
 const argvDe = (config) => OPCIONES.flatMap((o) => [o, config[NOMBRE_OPCION[o]]]);
 const conValidador = (validarFoto) => ({ ahoraMs: AHORA, git, cargarValidador: async () => ({ validarFoto }) });

@@ -1,11 +1,14 @@
-// S6: CONDICION por tipo de evento (tabla de ESPECIFICACION §4.2) y tope de 50 eventos.
+// S6: CONDICION por tipo de evento (tabla de ESPECIFICACION §4.2) y tope de 200 eventos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
-import { LISTAS } from '../../sitio/esquema/esquema.mjs';
+import { LISTAS, CONDICIONAL } from '../../sitio/esquema/esquema.mjs';
 import { conCambio, conCambios, fotoObjeto } from './apoyo.mjs';
 
-const BASE = { hora: '10:00', tipo: 'MENSAJE', de: null, para: 'lider', repo: null, producto: null, cantidad: null };
+const BASE = {
+  hora: '10:00', tipo: 'MENSAJE', de: null, para: 'lider', repo: null, producto: null, cantidad: null,
+  texto: null, detalle: null, herramienta: null, objetivo: null, para_nombre: null,
+};
 const ev = (cambios) => ({ ...BASE, ...cambios });
 const conEventos = (lista) => conCambio((f) => { f.eventos = lista; });
 const veredicto = (evento) => validarFoto(conEventos([evento]));
@@ -39,9 +42,13 @@ test('condicion: MENSAJE y CIERRE fallan con de o para que no son rol, o con cam
 test('condicion: COMMIT pasa con cada Desarrollo o null, repo y cantidad, y producto o null', () => {
   const commit = (cambios) => ev({ tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 1, ...cambios });
   for (const de of [...DEV, null]) pasa(commit({ de, producto: null }), `de=${de}`);
-  for (const repo of LISTAS.repo) pasa(commit({ repo }), repo);
+  for (const repo of CONDICIONAL.COMMIT.repo.valores) pasa(commit({ repo }), repo);
   for (const producto of [...LISTAS.producto, null]) pasa(commit({ producto }), String(producto));
   for (const cantidad of [1, 50, 99]) pasa(commit({ cantidad }));
+});
+
+test('condicion: COMMIT con repo «cerebro» (solo de DESPLIEGUE) es CONDICION', () => {
+  falla(ev({ tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'cerebro', producto: 'pi', cantidad: 1 }), 'repo cerebro');
 });
 
 test('condicion: COMMIT falla con otro origen, otro destino, repo o cantidad null', () => {
@@ -86,23 +93,23 @@ test('condicion: el error de campo del evento gana a CONDICION', () => {
 });
 
 test('condicion: se revisan todos los eventos, no solo el primero', () => {
-  const bueno = fotoObjeto().eventos[0];
+  const bueno = fotoObjeto().eventos[3];
   assert.deepEqual(validarFoto(conEventos([bueno, bueno, ev({ tipo: 'ODIN_SYNC' })])), { ok: false, codigo: 'CONDICION' });
   assert.equal(validarFoto(conEventos([bueno, bueno])).ok, true);
 });
 
-test('condicion: la foto ficticia, con sus 5 eventos, cumple la tabla', () => {
+test('condicion: la foto ficticia, con sus 7 eventos, cumple la tabla', () => {
   assert.equal(validarFoto(conCambios([])).ok, true);
 });
 
-test('tope: 0 y 50 eventos pasan; 51 y 200 -> RANGO', () => {
-  const bueno = fotoObjeto().eventos[0];
+test('tope: 0 y 200 eventos pasan; 201 y 400 -> RANGO', () => {
+  const bueno = fotoObjeto().eventos[3];
   assert.equal(validarFoto(conEventos([])).ok, true);
-  assert.equal(validarFoto(conEventos(Array(50).fill(bueno))).ok, true);
-  assert.deepEqual(validarFoto(conEventos(Array(51).fill(bueno))), { ok: false, codigo: 'RANGO' });
-  assert.deepEqual(validarFoto(conEventos(Array(200).fill(bueno))), { ok: false, codigo: 'RANGO' });
+  assert.equal(validarFoto(conEventos(Array(200).fill(bueno))).ok, true);
+  assert.deepEqual(validarFoto(conEventos(Array(201).fill(bueno))), { ok: false, codigo: 'RANGO' });
+  assert.deepEqual(validarFoto(conEventos(Array(400).fill(bueno))), { ok: false, codigo: 'RANGO' });
 });
 
-test('tope: 51 eventos con tipos mal puestos siguen dando RANGO (se cuenta antes)', () => {
-  assert.deepEqual(validarFoto(conEventos(Array(51).fill(null))), { ok: false, codigo: 'RANGO' });
+test('tope: 201 eventos con tipos mal puestos siguen dando RANGO (se cuenta antes)', () => {
+  assert.deepEqual(validarFoto(conEventos(Array(201).fill(null))), { ok: false, codigo: 'RANGO' });
 });

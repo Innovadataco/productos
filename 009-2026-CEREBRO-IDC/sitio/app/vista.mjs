@@ -6,16 +6,17 @@
  */
 import { leerGenerada, esVieja, esAdelantada } from './hora.mjs';
 import {
-  tablaCongelada, ESTADO_GENERAL, ESTADO_ROL, ESTADO_PRODUCCION, ODIN_PENDIENTES, FIJOS,
-  NOMBRE_ROL, FRASE_REPO, NOMBRE_PRODUCTO, ETIQUETA_EVENTO, TEXTOS_FIJOS,
+  ESTADO_GENERAL, ESTADO_ROL, ESTADO_PRODUCCION, ODIN_PENDIENTES, FIJOS, TEXTOS_FIJOS,
 } from './textos.mjs';
+import { celda, esEntero, tieneClaves, buscar } from './util.mjs';
+import { armarConsola, armarMensajes, armarBandeja } from './consola.mjs';
+import { estadoBarra, SIN_DATOS_MS } from './barra.mjs';
+import { armarGrafo } from './grafo-modelo.mjs';
 
 /** @typedef {Readonly<{texto: string, color: string}>} Celda */
 
 const RECHAZO = Object.freeze({ ok: false });
-const ESQUEMA = 'cerebro-1';
-const MAX_FILAS_CONSOLA = 8;
-const MAX_EVENTOS = 50;
+const ESQUEMA = 'cerebro-2';
 const FORMATO_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 /** Roles con sesión, en el orden de la cuadrícula de FORMA §4. */
@@ -30,47 +31,6 @@ const ORDEN_NODOS = Object.freeze([
   'github', 'fabrica_inv', 'desarrollo_inv',
   'produccion', 'fabrica_cerebro', 'desarrollo_cerebro',
 ]);
-
-/**
- * @param {string} texto
- * @param {string} color
- * @returns {Celda}
- */
-const celda = (texto, color) => Object.freeze({ texto, color });
-
-/**
- * @param {unknown} v
- * @param {number} min
- * @param {number} max
- * @returns {v is number}
- */
-const esEntero = (v, min, max) => Number.isInteger(v) && /** @type {number} */ (v) >= min && /** @type {number} */ (v) <= max;
-
-/**
- * @param {unknown} v
- * @returns {v is Record<string, unknown>}
- */
-const esObjeto = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/**
- * El objeto tiene exactamente estas claves propias, ni una más ni una menos.
- * @param {unknown} obj
- * @param {readonly string[]} claves
- * @returns {obj is Record<string, unknown>}
- */
-function tieneClaves(obj, claves) {
-  if (!esObjeto(obj)) return false;
-  const propias = Object.keys(obj);
-  return propias.length === claves.length && claves.every((c) => Object.hasOwn(obj, c));
-}
-
-/**
- * @template V
- * @param {ReadonlyMap<string, V>} tabla
- * @param {unknown} clave
- * @returns {V | undefined}
- */
-const buscar = (tabla, clave) => (typeof clave === 'string' ? tabla.get(clave) : undefined);
 
 /**
  * @param {Record<string, unknown>} cab
@@ -105,7 +65,24 @@ function armarOdin(cab) {
  * @param {Celda} linea
  * @param {boolean} [pausa]
  */
-const nodoVista = (id, linea, pausa = false) => Object.freeze({ id, linea, pausa });
+const nodoVista = (id, linea, pausa = false, accion = null) => Object.freeze({ id, linea, pausa, accion });
+
+const FORMATO_ULTIMA = Object.freeze(['estado', 'ultima_hora', 'ultima_texto', 'rol_deducido']);
+const FORMATO_INTEGRACION = Object.freeze(['estado', 'ultima_hora', 'ultima_texto']);
+const TAREAS = Object.freeze(['auditoria', 'parte_diario']);
+const INTEGRACIONES = Object.freeze(['google_mcp', 'vps', 'cloudflare', 'telegram']);
+
+/**
+ * La última acción de un rol (hora y texto), o null si no hay; `undefined` si la forma es inválida.
+ * @param {Record<string, unknown>} nodo
+ * @returns {Readonly<{hora: string, texto: string}> | null | undefined}
+ */
+function armarAccion(nodo) {
+  const { ultima_hora: hora, ultima_texto: texto } = nodo;
+  if (hora === null && texto === null) return null;
+  if (typeof hora !== 'string' || !FORMATO_HORA.test(hora) || typeof texto !== 'string') return undefined;
+  return Object.freeze({ hora, texto });
+}
 
 /**
  * @param {Record<string, unknown>} nodos
@@ -119,12 +96,14 @@ function armarNodos(nodos, bandejaAbiertos) {
     ? FIJOS.bandejaNodoAlDia
     : celda(`${bandejaAbiertos} ABIERTO${bandejaAbiertos === 1 ? '' : 'S'}`, 'c-ambar');
   porId.set('bandeja', nodoVista('bandeja', bandeja));
+  if (!extrasValidos(nodos)) return null;
   for (const rol of ROLES) {
     const nodo = nodos[rol];
-    if (!tieneClaves(nodo, ['estado'])) return null;
+    if (!tieneClaves(nodo, FORMATO_ULTIMA) || typeof nodo.rol_deducido !== 'boolean') return null;
     const linea = buscar(ESTADO_ROL, nodo.estado);
-    if (linea === undefined) return null;
-    porId.set(rol, nodoVista(rol, linea, nodo.estado === 'EN_PAUSA'));
+    const accion = armarAccion(nodo);
+    if (linea === undefined || accion === undefined) return null;
+    porId.set(rol, nodoVista(rol, linea, nodo.estado === 'EN_PAUSA', accion));
   }
   const github = armarGithub(nodos.github);
   const produccion = armarProduccion(nodos.produccion);
@@ -134,9 +113,22 @@ function armarNodos(nodos, bandejaAbiertos) {
   return Object.freeze(ORDEN_NODOS.map((id) => porId.get(id)));
 }
 
+/**
+ * Tareas programadas e integraciones: su forma se valida; el mapa las pinta (FORMA §9b).
+ * @param {Record<string, unknown>} nodos
+ */
+function extrasValidos(nodos) {
+  const tareas = TAREAS.every((id) => tieneClaves(nodos[id], FORMATO_ULTIMA)
+    && typeof nodos[id].rol_deducido === 'boolean' && buscar(ESTADO_ROL, nodos[id].estado) !== undefined
+    && armarAccion(nodos[id]) !== undefined);
+  const integraciones = INTEGRACIONES.every((id) => tieneClaves(nodos[id], FORMATO_INTEGRACION)
+    && ['USADA', 'SIN_USO'].includes(String(nodos[id].estado)) && armarAccion(nodos[id]) !== undefined);
+  return tareas && integraciones;
+}
+
 /** @param {unknown} nodo */
 function armarGithub(nodo) {
-  if (!tieneClaves(nodo, ['commits_hoy']) || !esEntero(nodo.commits_hoy, 0, 999)) return null;
+  if (!tieneClaves(nodo, ['commits_hoy', 'estado', 'ultima_hora', 'ultima_texto']) || !esEntero(nodo.commits_hoy, 0, 999)) return null;
   const n = nodo.commits_hoy;
   const linea = n === 0 ? FIJOS.githubSin : celda(n === 1 ? '1 COMMIT HOY' : `${n} COMMITS HOY`, 'c-verde');
   return nodoVista('github', linea);
@@ -163,145 +155,68 @@ function armarProduccion(nodo) {
   return nodoVista('produccion', celda(texto, plantilla.color));
 }
 
-/** @typedef {(valor: unknown) => boolean} Regla */
-
-/** @type {Regla} */
-const nulo = (v) => v === null;
-/** @param {string} x @returns {Regla} */
-const igual = (x) => (v) => v === x;
-/** @param {ReadonlyMap<string, unknown>} tabla @returns {Regla} */
-const en = (tabla) => (v) => typeof v === 'string' && tabla.has(v);
-/** @param {Regla} a @param {Regla} b @returns {Regla} */
-const o = (a, b) => (v) => a(v) || b(v);
-/** @type {Regla} */
-const cantidad = (v) => esEntero(v, 1, 99);
-
-const DESARROLLOS = new Set(['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
-/** @type {Regla} */
-const esDesarrollo = (v) => typeof v === 'string' && DESARROLLOS.has(v);
-const rolONulo = o(nulo, en(NOMBRE_ROL));
-const rolReglas = Object.freeze([rolONulo, en(NOMBRE_ROL), nulo, nulo, nulo]);
-const caidaReglas = Object.freeze([nulo, igual('produccion'), nulo, en(NOMBRE_PRODUCTO), nulo]);
-
-/**
- * Esquema condicional por tipo (ESPECIFICACION §4.2): reglas de `de`, `para`, `repo`, `producto`, `cantidad`.
- * @type {ReadonlyMap<string, ReadonlyArray<Regla>>}
- */
-const REGLAS_EVENTO = tablaCongelada([
-  ['MENSAJE', rolReglas],
-  ['CIERRE', rolReglas],
-  ['COMMIT', Object.freeze([o(nulo, esDesarrollo), igual('github'), en(FRASE_REPO), o(nulo, en(NOMBRE_PRODUCTO)), cantidad])],
-  ['ODIN_SYNC', Object.freeze([igual('bandeja'), igual('github'), nulo, nulo, nulo])],
-  ['CAIDA', caidaReglas],
-  ['RECUPERA', caidaReglas],
-]);
-
-const CLAVES_EVENTO = Object.freeze(['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad']);
-
-/**
- * El evento tiene todas sus claves y la combinación de su tipo es admitida.
- * @param {unknown} ev
- * @returns {ev is Record<string, unknown>}
- */
-function eventoValido(ev) {
-  if (!tieneClaves(ev, CLAVES_EVENTO)) return false;
-  if (typeof ev.hora !== 'string' || !FORMATO_HORA.test(ev.hora)) return false;
-  const reglas = buscar(REGLAS_EVENTO, ev.tipo);
-  if (reglas === undefined) return false;
-  return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));
-}
-
-/**
- * Frase de un evento, o null si algún valor no está en las tablas.
- * @param {Record<string, unknown>} ev
- * @returns {string | null}
- */
-function armarFrase(ev) {
-  const de = ev.de === null ? null : buscar(NOMBRE_ROL, ev.de);
-  const para = buscar(NOMBRE_ROL, ev.para);
-  const producto = buscar(NOMBRE_PRODUCTO, ev.producto);
-  switch (ev.tipo) {
-    case 'MENSAJE':
-      if (de === undefined || para === undefined) return null;
-      return de === null ? `Mensaje nuevo para ${para} en la BANDEJA` : `${de} → ${para} · mensaje nuevo en la BANDEJA`;
-    case 'CIERRE':
-      if (de === undefined || para === undefined) return null;
-      return de === null ? `Se cierra un mensaje para ${para}` : `Se cierra un mensaje de ${de} para ${para}`;
-    case 'COMMIT': return fraseCommit(ev, producto);
-    case 'ODIN_SYNC': return TEXTOS_FIJOS.odinSync;
-    case 'CAIDA': return producto === undefined ? null : `${producto} · no responde`;
-    case 'RECUPERA': return producto === undefined ? null : `${producto} · responde de nuevo`;
-    default: return null;
-  }
-}
-
-/**
- * @param {Record<string, unknown>} ev
- * @param {string | undefined} producto
- * @returns {string | null}
- */
-function fraseCommit(ev, producto) {
-  const repo = buscar(FRASE_REPO, ev.repo);
-  const n = ev.cantidad;
-  if (repo === undefined || !esEntero(n, 1, 99)) return null;
-  const base = n === 1 ? `1 commit nuevo en ${repo}` : `${n} commits nuevos en ${repo}`;
-  return producto === undefined ? base : `${base} · ${producto}`;
-}
-
-/**
- * @param {unknown} eventos
- * @returns {Readonly<{filas: ReadonlyArray<object>, sinEventos: string | null}> | null}
- */
-function armarConsola(eventos) {
-  if (!Array.isArray(eventos) || eventos.length > MAX_EVENTOS || !eventos.every(eventoValido)) return null;
-  const filas = [];
-  for (const ev of eventos.slice(0, MAX_FILAS_CONSOLA)) {
-    const etiqueta = buscar(ETIQUETA_EVENTO, ev.tipo);
-    const frase = armarFrase(ev);
-    if (etiqueta === undefined || frase === null) return null;
-    filas.push(Object.freeze({ hora: ev.hora, etiqueta: etiqueta.texto, color: etiqueta.color, frase }));
-  }
-  const sinEventos = eventos.length === 0 ? TEXTOS_FIJOS.sinEventos : null;
-  return Object.freeze({ filas: Object.freeze(filas), sinEventos });
-}
-
 /**
  * @param {string} dia `dd-mm`
  * @param {string} hora `hh:mm`
  */
-const armarPie = (dia, hora) => Object.freeze({
-  linea1: TEXTOS_FIJOS.pie1.replace('{fecha}', `${dia} ${hora}`),
-  linea2: TEXTOS_FIJOS.pie2,
+const armarPie = (dia, hora, tiempoReal) => Object.freeze({
+  linea1: (tiempoReal ? TEXTOS_FIJOS.pieTiempoReal : TEXTOS_FIJOS.pie1).replace('{fecha}', `${dia} ${hora}`),
 });
+
+const TEXTO_BARRA = Object.freeze({
+  EN_VIVO: celda(TEXTOS_FIJOS.barraEnVivo, 'c-cian'),
+  RECONECTANDO: celda(TEXTOS_FIJOS.barraReconectando, 'c-ambar'),
+  SIN_DATOS: celda(TEXTOS_FIJOS.barraSinDatos, 'c-rojo'),
+});
+
+/**
+ * La barra del mapa: la de siempre (EN VIVO por foto reciente, o SIN DATOS a los 15 min) o, con el tiempo
+ * real, la que decide `estadoBarra` (EN VIVO, RECONECTANDO o SIN DATOS a los 3 min).
+ * @param {{abierta: boolean, latidoMs: number} | null} tiempoReal
+ * @param {number} edadMs
+ * @param {boolean} vieja
+ * @param {string} hora
+ */
+function armarBarra(tiempoReal, edadMs, vieja, hora) {
+  if (tiempoReal === null) {
+    return vieja ? celda(`SIN DATOS DESDE ${hora}`, 'c-rojo') : celda(`EN VIVO · foto ${hora}`, 'c-cian');
+  }
+  const { texto, color } = TEXTO_BARRA[estadoBarra({ abierta: tiempoReal.abierta, ultimoLatidoMs: tiempoReal.latidoMs, edadMs })];
+  return celda(texto.replace('{hora}', hora), color);
+}
 
 /**
  * @param {unknown} foto foto ya validada por el esquema (segunda revisión aquí)
  * @param {number} ahoraMs instante actual, ms UTC
+ * @param {{abierta: boolean, latidoMs: number} | null} [tiempoReal] estado de la conexión en vivo; sin ella, rige la lectura cada minuto
  * @returns {Readonly<{ok: false}> | Readonly<Record<string, any>>}
  */
-export function armarVista(foto, ahoraMs) {
+export function armarVista(foto, ahoraMs, tiempoReal = null) {
   if (!Number.isFinite(ahoraMs)) return RECHAZO;
-  if (!tieneClaves(foto, ['esquema', 'generada', 'cabecera', 'nodos', 'eventos'])) return RECHAZO;
+  if (!tieneClaves(foto, ['esquema', 'generada', 'cabecera', 'nodos', 'bandeja', 'eventos'])) return RECHAZO;
   if (foto.esquema !== ESQUEMA) return RECHAZO;
   const generada = leerGenerada(foto.generada);
   if (!generada.ok || esAdelantada(generada.epocaMs, ahoraMs)) return RECHAZO;
   const { cabecera, nodos } = foto;
   if (!tieneClaves(cabecera, ['estado_general', 'bandeja_abiertos', 'odin_sincronizado', 'odin_pendientes', 'odin_ultima_sync'])) return RECHAZO;
-  if (!tieneClaves(nodos, [...ROLES, 'github', 'produccion'])) return RECHAZO;
+  if (!tieneClaves(nodos, [...ROLES, ...TAREAS, 'github', ...INTEGRACIONES, 'produccion'])) return RECHAZO;
   const cab = armarCabecera(cabecera);
   const lista = cab === null ? null : armarNodos(nodos, /** @type {number} */ (cabecera.bandeja_abiertos));
   const consola = armarConsola(foto.eventos);
-  if (cab === null || lista === null || consola === null) return RECHAZO;
-  const vieja = esVieja(generada.epocaMs, ahoraMs);
+  const bandeja = armarBandeja(foto.bandeja);
+  if (cab === null || lista === null || consola === null || bandeja === null) return RECHAZO;
+  const edadMs = ahoraMs - generada.epocaMs;
+  const vieja = tiempoReal === null ? esVieja(generada.epocaMs, ahoraMs) : edadMs > SIN_DATOS_MS;
   return Object.freeze({
     ok: true,
     vieja,
     cabecera: Object.freeze({ ...cab, estado: vieja ? FIJOS.sinDatos : cab.estado }),
-    barra: vieja
-      ? celda(`SIN DATOS DESDE ${generada.hora}`, 'c-rojo')
-      : celda(`EN VIVO · foto ${generada.hora}`, 'c-cian'),
+    barra: armarBarra(tiempoReal, edadMs, vieja, generada.hora),
     nodos: lista,
+    grafo: armarGrafo({ foto: /** @type {any} */ (foto), ahoraMs, generadaMs: generada.epocaMs, apagado: vieja }),
     consola,
-    pie: armarPie(generada.dia, generada.hora),
+    mensajes: armarMensajes(/** @type {any[]} */ (foto.eventos)),
+    bandeja,
+    pie: armarPie(generada.dia, generada.hora, tiempoReal !== null),
   });
 }

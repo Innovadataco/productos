@@ -4,9 +4,14 @@
  */
 import {
   ROLES, TRABAJANDO_MS, ACTIVO_MS, PRODUCTOS_VIGIA, CARPETA_PRODUCTO, DESARROLLO_DE_PRODUCTO,
-  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO,
+  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO, PRODUCTO_DE_ROL,
 } from './constantes.mjs';
+import { INTEGRACIONES } from './integraciones.mjs';
 import { congelar } from './resultado.mjs';
+import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
+
+const TOPE_HERRAMIENTA = 80;
+const TOPE_NOMBRE = 80;
 
 /**
  * Estado de un rol con sesion, solo por su ultima actividad.
@@ -114,11 +119,23 @@ export function productoDeCarpeta(carpeta) {
 }
 
 /**
- * @param {Array<{repo: string, producto: string|null, ms: number, n: number}>} grupos
+ * Texto de un grupo de commits: el asunto del mas nuevo y, si son varios, todos los asuntos (uno por linea).
+ * @param {Array<{ms: number, asunto: string}>} asuntos
+ * @param {number} n commits del grupo
+ * @returns {{texto: string|null, detalle: string|null}}
+ */
+function textoDeGrupo(asuntos, n) {
+  const lista = [...asuntos].sort((a, b) => b.ms - a.ms).map((a) => a.asunto);
+  if (lista.length === 0) return { texto: null, detalle: null };
+  return { texto: cortar(lista[0], TOPE_TITULO), detalle: n > 1 ? cortar(lista.join('\n'), TOPE_TEXTO) : null };
+}
+
+/**
+ * @param {Array<{repo: string, producto: string|null, ms: number, n: number, asuntos: Array<{ms: number, asunto: string}>}>} grupos
  * @returns {object[]}
  */
 function aEventos(grupos) {
-  return grupos.map(({ repo, producto, ms, n }) => ({
+  return grupos.map(({ repo, producto, ms, n, asuntos }) => ({
     tipo: 'COMMIT',
     ms,
     de: producto === null ? null : DESARROLLO_DE_PRODUCTO[producto],
@@ -126,6 +143,7 @@ function aEventos(grupos) {
     repo,
     producto,
     cantidad: saturar(n, TOPE_GRUPO_COMMIT),
+    ...textoDeGrupo(asuntos, n),
   }));
 }
 
@@ -146,8 +164,10 @@ export function eventosCommit({ commits = [], corteMs, ahoraMs }) {
     const producto = productoDeCarpeta(commit.carpeta);
     const clave = `${commit.repo}|${producto}`;
     const previo = grupos.get(clave);
+    const asunto = typeof commit.asunto === 'string' && commit.asunto !== '' ? [{ ms: commit.ms, asunto: commit.asunto }] : [];
     grupos.set(clave, {
       repo: commit.repo, producto, n: (previo?.n ?? 0) + 1, ms: Math.max(previo?.ms ?? 0, commit.ms),
+      asuntos: [...(previo?.asuntos ?? []), ...asunto],
     });
   }
   const ordenados = [...grupos.values()].sort((a, b) => b.ms - a.ms || (a.repo < b.repo ? -1 : Number(a.repo > b.repo)));
@@ -188,24 +208,71 @@ function completo(e) {
   return {
     tipo: e.tipo, ms: e.ms, de: e.de ?? null, para: e.para ?? null,
     repo: e.repo ?? null, producto: e.producto ?? null, cantidad: e.cantidad ?? null,
+    texto: e.texto ?? null, detalle: e.detalle ?? null,
+    herramienta: e.herramienta ?? null, objetivo: e.objetivo ?? null, para_nombre: e.para_nombre ?? null,
   };
 }
 
 /**
- * Une los eventos de la BANDEJA, los auto-sync de ODIN y los del estado
- * (COMMIT, CAIDA, RECUPERA): ultimas 24 h, del mas nuevo al mas viejo (con la
- * misma hora, en ese orden de fuentes), a lo sumo 50.
- * @param {{bandeja?: object[], syncs?: number[], estado?: object[], ahoraMs: number}} datos
+ * Une los eventos de la BANDEJA, los auto-sync de ODIN, los del estado
+ * (COMMIT, CAIDA, RECUPERA) y los de sesion (SESION_MSG, SESION): ultimas 24 h,
+ * del mas nuevo al mas viejo (con la misma hora, en ese orden de fuentes), a lo sumo 200 (`MAXIMO_EVENTOS_FOTO`).
+ * @param {{bandeja?: object[], syncs?: number[], estado?: object[], sesiones?: object[], ahoraMs: number}} datos
  * @returns {ReadonlyArray<object>}
  */
-export function mezclarEventos({ bandeja = [], syncs = [], estado = [], ahoraMs }) {
+export function mezclarEventos({ bandeja = [], syncs = [], estado = [], sesiones = [], ahoraMs }) {
   const desde = ahoraMs - VENTANA_EVENTOS_MS;
   const sync = syncs.map((ms) => ({ tipo: 'ODIN_SYNC', ms, de: 'bandeja', para: 'github' }));
-  const todos = [...bandeja, ...sync, ...estado].map(completo);
+  const todos = [...bandeja, ...sync, ...estado, ...sesiones].map(completo);
   return congelar(
     todos
       .filter((e) => e.ms >= desde && e.ms <= ahoraMs)
       .sort((a, b) => b.ms - a.ms)
       .slice(0, MAXIMO_EVENTOS_FOTO),
   );
+}
+
+const sinTexto = (t) => typeof t !== 'string' || t.trim() === '';
+
+/**
+ * @param {string} rol
+ * @param {{ms: number, texto: string}} accion lo ultimo que hizo el rol
+ * @returns {object} SESION
+ */
+const eventoAccion = (rol, accion) => ({
+  tipo: 'SESION', ms: accion.ms, de: rol, para: null, repo: null, producto: null, cantidad: null,
+  texto: cortar(accion.texto, TOPE_TITULO), detalle: null,
+});
+
+/** SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego. */
+function eventoMensaje(m) {
+  if (sinTexto(m?.texto)) return null;
+  return {
+    tipo: 'SESION_MSG', ms: m.ms, de: ROLES.includes(m.de) ? m.de : null, para: ROLES.includes(m.para) ? m.para : null,
+    para_nombre: sinTexto(m.para_nombre) ? null : cortar(m.para_nombre, TOPE_NOMBRE),
+    repo: null, producto: null, cantidad: null, texto: cortar(m.texto, TOPE_TITULO), detalle: sinTexto(m.detalle) ? null : cortar(m.detalle, TOPE_TEXTO),
+  };
+}
+
+/** INTEGRACION: `de` es un rol, `para` el nodo de la integracion; sin rol no hay evento. */
+function eventoLlamada(l) {
+  if (!ROLES.includes(l?.de) || !INTEGRACIONES.includes(l.para) || sinTexto(l.herramienta)) return null;
+  return {
+    tipo: 'INTEGRACION', ms: l.ms, de: l.de, para: l.para, repo: null, producto: PRODUCTO_DE_ROL[l.de] ?? null, cantidad: null,
+    herramienta: cortar(l.herramienta, TOPE_HERRAMIENTA), objetivo: sinTexto(l.objetivo) ? null : cortar(l.objetivo, TOPE_TITULO),
+    texto: null, detalle: sinTexto(l.detalle) ? null : cortar(l.detalle, TOPE_TEXTO),
+  };
+}
+
+/**
+ * Eventos de sesion: un SESION_MSG por mensaje entre sesiones, un SESION por rol con ultima accion y un
+ * INTEGRACION por llamada a una integracion hecha por un rol.
+ * @param {{mensajes?: ReadonlyArray<object>, acciones?: Record<string, {ms: number, texto: string}|null>, llamadas?: ReadonlyArray<object>}} datos
+ * @returns {ReadonlyArray<object>} del mas nuevo al mas viejo
+ */
+export function eventosSesion({ mensajes = [], acciones = {}, llamadas = [] }) {
+  const delMensaje = mensajes.map(eventoMensaje).filter((e) => e !== null);
+  const delRol = ROLES.filter((rol) => !sinTexto(acciones[rol]?.texto)).map((rol) => eventoAccion(rol, acciones[rol]));
+  const deLlamada = llamadas.map(eventoLlamada).filter((e) => e !== null);
+  return congelar([...delMensaje, ...delRol, ...deLlamada].sort((a, b) => b.ms - a.ms));
 }

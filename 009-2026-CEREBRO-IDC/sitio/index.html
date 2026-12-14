@@ -4,79 +4,63 @@
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>Cerebro IDC · Control de operación</title>
 <link rel="stylesheet" href="estilos/pagina.css">
 <script type="module" src="app/principal.mjs"></script>
 </head>
 <body class="estado-cargando">
 <noscript><p class="aviso-js">Esta página necesita JavaScript para leer la foto.</p></noscript>
-<div class="pagina">
+<div class="pagina" id="fondo">
 <header class="cabecera">
-<div class="celda celda-doble"><span class="etiqueta">IDC · CEREBRO</span> <h1 class="valor">CONTROL DE OPERACIÓN</h1></div>
+<div class="cab-fila">
+<div class="marca"><span class="etiqueta">IDC · CEREBRO</span> <h1 class="valor" id="titulo-pagina" tabindex="-1">CONTROL DE OPERACIÓN</h1></div>
+<form method="post" action="/logout"><button type="submit">Cerrar sesión</button></form>
+</div>
+<div class="celdas">
 <div class="celda"><span class="etiqueta">BOGOTÁ</span> <span class="valor" id="reloj" role="timer"></span></div>
 <div class="celda"><span class="etiqueta">ESTADO</span> <span class="valor" id="cab-estado"><span class="punto" id="cab-punto"></span><span id="cab-estado-texto"></span></span></div>
 <div class="celda"><span class="etiqueta">BANDEJA</span> <span class="valor" id="cab-bandeja"></span></div>
 <div class="celda"><span class="etiqueta">ODIN</span> <span class="valor" id="cab-odin"></span></div>
-<div class="celda cerrar-sesion"><form method="post" action="/logout"><button type="submit">Cerrar sesión</button></form></div>
+</div>
 </header>
 <main>
-<section class="panel barra">
-<div class="barra-izq">
-<div role="status">
+<div class="barra">
 <span class="barra-estado" id="barra-estado"></span>
+<div role="status">
 <p class="aviso" id="aviso-cargando">Cargando la foto…</p>
 <p class="aviso c-rojo" id="aviso-error">No se pudo leer la foto. Se reintenta cada minuto.</p>
 </div>
-<ul class="leyenda">
-<li><span class="punto-leyenda c-cian"></span>TRABAJANDO</li>
-<li><span class="punto-leyenda c-verde"></span>ACTIVO</li>
-<li><span class="punto-leyenda c-ambar"></span>ESPERANDO</li>
-<li><span class="punto-leyenda c-gris"></span>EN PAUSA</li>
-</ul>
 </div>
-<div class="botones">
-<button type="button" id="btn-pausa" disabled>PAUSA</button>
-<button type="button" id="btn-repetir" disabled>REPETIR 24 H</button>
-</div>
+<a class="saltar" href="#consola">Saltar al flujo de mensajes</a>
+<section class="mapa" id="mapa" tabindex="-1" aria-label="Mapa del flujo">
+<svg class="grafo" id="grafo" viewBox="0 0 360 682" role="group" aria-label="Mapa del flujo de operación: 19 cajas; los mismos mensajes están en la lista de abajo"></svg>
 </section>
-<section class="panel mapa" id="mapa" aria-label="Mapa del flujo">
-<div class="lienzo" id="lienzo">
-<svg class="lineas" id="lineas" width="1090" height="528" viewBox="0 0 1090 528" aria-hidden="true"></svg>
-<ol class="nodos">
-<li class="nodo col-1 fila-1 nodo-direccion" id="nodo-direccion"><span class="nombre" id="nodo-direccion-nombre">Dirección</span><span class="linea-estado" id="nodo-direccion-estado"></span></li>
-<li class="nodo col-1 fila-2" id="nodo-ceo_idc"><span class="nombre" id="nodo-ceo_idc-nombre">CEO IDC</span><span class="linea-estado" id="nodo-ceo_idc-estado"></span></li>
-<li class="nodo col-2 fila-2 nodo-bandeja" id="nodo-bandeja"><span class="nombre" id="nodo-bandeja-nombre">ODIN · BANDEJA</span><span class="linea-estado" id="nodo-bandeja-estado"></span></li>
-<li class="nodo col-3 fila-2" id="nodo-lider"><span class="nombre" id="nodo-lider-nombre">Líder de Fábrica</span><span class="linea-estado" id="nodo-lider-estado"></span></li>
-<li class="nodo col-4 fila-2" id="nodo-fabrica_pi"><span class="nombre" id="nodo-fabrica_pi-nombre">Fábrica PI</span><span class="linea-estado" id="nodo-fabrica_pi-estado"></span></li>
-<li class="nodo col-5 fila-2" id="nodo-desarrollo_pi"><span class="nombre" id="nodo-desarrollo_pi-nombre">Desarrollo PI</span><span class="linea-estado" id="nodo-desarrollo_pi-estado"></span></li>
-<li class="nodo col-2 fila-3" id="nodo-github"><span class="nombre" id="nodo-github-nombre">GitHub</span><span class="linea-estado" id="nodo-github-estado"></span></li>
-<li class="nodo col-4 fila-3" id="nodo-fabrica_inv"><span class="nombre" id="nodo-fabrica_inv-nombre">Fábrica Inv</span><span class="linea-estado" id="nodo-fabrica_inv-estado"></span></li>
-<li class="nodo col-5 fila-3" id="nodo-desarrollo_inv"><span class="nombre" id="nodo-desarrollo_inv-nombre">Desarrollo Inv</span><span class="linea-estado" id="nodo-desarrollo_inv-estado"></span></li>
-<li class="nodo col-2 fila-4" id="nodo-produccion"><span class="nombre" id="nodo-produccion-nombre">Producción</span><span class="linea-estado" id="nodo-produccion-estado"></span></li>
-<li class="nodo col-4 fila-4" id="nodo-fabrica_cerebro"><span class="nombre" id="nodo-fabrica_cerebro-nombre">Fábrica Cerebro</span><span class="linea-estado" id="nodo-fabrica_cerebro-estado"></span></li>
-<li class="nodo col-5 fila-4" id="nodo-desarrollo_cerebro"><span class="nombre" id="nodo-desarrollo_cerebro-nombre">Desarrollo Cerebro</span><span class="linea-estado" id="nodo-desarrollo_cerebro-estado"></span></li>
-</ol>
-</div>
-</section>
-<section class="panel consola" id="consola" aria-label="Consola de eventos">
-<ol class="filas">
-<li class="fila-consola oculto" id="fila-0"><span class="hora" id="fila-0-hora"></span> <span class="etiqueta-ev" id="fila-0-etiqueta"></span> <span class="frase" id="fila-0-frase"></span></li>
-<li class="fila-consola oculto" id="fila-1"><span class="hora" id="fila-1-hora"></span> <span class="etiqueta-ev" id="fila-1-etiqueta"></span> <span class="frase" id="fila-1-frase"></span></li>
-<li class="fila-consola oculto" id="fila-2"><span class="hora" id="fila-2-hora"></span> <span class="etiqueta-ev" id="fila-2-etiqueta"></span> <span class="frase" id="fila-2-frase"></span></li>
-<li class="fila-consola oculto" id="fila-3"><span class="hora" id="fila-3-hora"></span> <span class="etiqueta-ev" id="fila-3-etiqueta"></span> <span class="frase" id="fila-3-frase"></span></li>
-<li class="fila-consola oculto" id="fila-4"><span class="hora" id="fila-4-hora"></span> <span class="etiqueta-ev" id="fila-4-etiqueta"></span> <span class="frase" id="fila-4-frase"></span></li>
-<li class="fila-consola oculto" id="fila-5"><span class="hora" id="fila-5-hora"></span> <span class="etiqueta-ev" id="fila-5-etiqueta"></span> <span class="frase" id="fila-5-frase"></span></li>
-<li class="fila-consola oculto" id="fila-6"><span class="hora" id="fila-6-hora"></span> <span class="etiqueta-ev" id="fila-6-etiqueta"></span> <span class="frase" id="fila-6-frase"></span></li>
-<li class="fila-consola oculto" id="fila-7"><span class="hora" id="fila-7-hora"></span> <span class="etiqueta-ev" id="fila-7-etiqueta"></span> <span class="frase" id="fila-7-frase"></span></li>
-</ol>
+<section class="consola" id="consola" tabindex="-1" aria-label="Consola de eventos">
+<h2 class="lista-titulo">FLUJO · MENSAJES</h2>
+<ol class="filas" id="filas"></ol>
 <p class="consola-vacia oculto" id="consola-vacia"></p>
+<button type="button" class="ver-mas oculto" id="ver-mas" aria-expanded="false"></button>
+</section>
+<section class="panel lista oculto" id="mensajes" aria-label="Mensajes entre sesiones">
+<h2 class="lista-titulo">MENSAJES ENTRE SESIONES</h2>
+<ol class="items" id="lista-mensajes"></ol>
+</section>
+<section class="panel lista oculto" id="bandeja" aria-label="BANDEJA abierta">
+<h2 class="lista-titulo">BANDEJA ABIERTA</h2>
+<ol class="items" id="lista-bandeja"></ol>
 </section>
 </main>
 <footer class="pie">
 <p id="pie-1"></p>
-<p id="pie-2">Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.</p>
 </footer>
+</div>
+<div class="sr" id="estado-vivo" aria-live="polite"></div>
+<div class="sr" id="vivo" aria-live="polite"></div>
+<div class="hoja" id="hoja" role="region" aria-labelledby="hoja-titulo">
+<div class="panel-cab"><h3 id="hoja-titulo" tabindex="-1"></h3><button type="button" class="panel-cerrar" id="hoja-cerrar" aria-label="Cerrar el panel">Cerrar</button></div>
+<div id="hoja-cuerpo"></div>
 </div>
 </body>
 </html>

@@ -29,12 +29,12 @@ async function conCarpeta(fn) {
 const PAGINA = ['index.html', 'app', 'esquema'];
 const sinFoto = (dir) => fs.readdirSync(dir).filter((n) => n !== 'foto.json').sort();
 
-test('entrega: escribe solo foto.json con los mismos bytes y en modo 644', async () => {
+test('entrega: escribe solo foto.json con los mismos bytes y en modo 600', async () => {
   await conCarpeta(async ({ dir }) => {
     const r = await entregar({ dir, bytes: FOTO });
     assert.deepEqual({ ...r }, { ok: true, valor: true });
     assert.ok(fs.readFileSync(path.join(dir, 'foto.json')).equals(FOTO));
-    assert.equal(modo(path.join(dir, 'foto.json')), 0o644);
+    assert.equal(modo(path.join(dir, 'foto.json')), 0o600);
     assert.ok(Object.isFrozen(r));
   });
 });
@@ -47,7 +47,7 @@ test('entrega: no escribe foto.sha256 ni deja ningun temporal; la carpeta solo g
   });
 });
 
-test('entrega: el modo sale 644 aunque la mascara del proceso sea estricta', async () => {
+test('entrega: el modo sale 600 aunque la mascara del proceso sea estricta', async () => {
   await conCarpeta(async ({ dir }) => {
     const previa = process.umask(0o077);
     try {
@@ -55,7 +55,7 @@ test('entrega: el modo sale 644 aunque la mascara del proceso sea estricta', asy
     } finally {
       process.umask(previa);
     }
-    assert.equal(modo(path.join(dir, 'foto.json')), 0o644);
+    assert.equal(modo(path.join(dir, 'foto.json')), 0o600);
   });
 });
 

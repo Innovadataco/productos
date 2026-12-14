@@ -1,5 +1,5 @@
 /**
- * Paso 4 de la compuerta: escribe SOLO `foto.json` (modo 644) en la carpeta de
+ * Paso 4 de la compuerta: escribe SOLO `foto.json` (modo 600) en la carpeta de
  * entrega, que es la que sirve el tunel y tambien trae la pagina. Primero a un
  * temporal de la misma carpeta (`.foto.json.tmp-<pid>`), con `fsync`; se relee
  * y se compara su sha256 con el de los bytes esperados; solo entonces `rename`
@@ -13,7 +13,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { ok, falla } from './resultado.mjs';
 
-const MODO_FOTO = 0o644;
+const MODO_FOTO = 0o600;
 const NOMBRE_FOTO = 'foto.json';
 const SIN_ESCRITURA_AJENA = 0o022;
 const TEMPORAL_PROPIO = /^\.foto\.json\.tmp-[A-Za-z0-9]+$/;

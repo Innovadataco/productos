@@ -10,6 +10,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { iniciarServidor } from '../servidor.mjs';
+import { fotoGrafoTexto } from '../foto-grafo.mjs';
 import { MS_MINUTO } from '../../../sitio/app/hora.mjs';
 import { PARPADEO_MS } from '../../../sitio/app/ciclo.mjs';
 import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom, AHORA_MS } from './navegador.mjs';
@@ -17,10 +18,13 @@ import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearPr
 const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.url), 'utf8');
 const MARCA = 'MARCA-ZZ9-NO-DEBE-SALIR';
 const MIN = MS_MINUTO;
-/** Todo lo que la página pide al cargar: documento, estilos, los 7 módulos de la página, los 3 de F2 y la foto; nada más (sin favicon ni terceros). */
+/** Todo lo que la página pide al cargar: documento, estilos, sus módulos, los 4 del esquema, la foto y `eventos`; nada más (sin favicon ni terceros). */
 const PETICIONES_ESPERADAS = Object.freeze([
-  '/', '/estilos/pagina.css', '/app/principal.mjs', '/esquema/validar.mjs', '/esquema/esquema.mjs', '/esquema/json-estricto.mjs', '/app/ciclo.mjs', '/app/foto.mjs',
-  '/app/hora.mjs', '/app/vista.mjs', '/app/pintar.mjs', '/app/textos.mjs', '/app/mapa.mjs', '/foto.json',
+  '/', '/estilos/pagina.css', '/app/principal.mjs', '/esquema/validar.mjs', '/esquema/esquema.mjs', '/esquema/json-estricto.mjs', '/esquema/delta.mjs',
+  '/app/ciclo.mjs', '/app/foto.mjs', '/app/hora.mjs', '/app/vista.mjs', '/app/pintar.mjs', '/app/textos.mjs', '/app/dom.mjs', '/app/panel.mjs', '/app/grafo-animar.mjs', '/app/grafo-bandeja.mjs', '/app/grafo-cajas.mjs',
+  '/app/grafo-decide.mjs', '/app/grafo-dibujo.mjs', '/app/grafo-eventos.mjs', '/app/grafo-fecha.mjs', '/app/grafo-modelo.mjs', '/app/grafo-panel.mjs', '/app/grafo-pintar.mjs',
+  '/app/grafo-rutas.mjs', '/app/grafo-tabla.mjs', '/app/grafo-texto.mjs',
+  '/app/conexion.mjs', '/app/sse.mjs', '/app/barra.mjs', '/app/consola.mjs', '/app/util.mjs', '/foto.json', '/eventos',
 ].sort());
 /** Directivas que el navegador reporta al intentar un estilo y un script en línea, un atributo style y una imagen ajena. */
 const DIRECTIVAS_VIOLADAS = Object.freeze(['img-src', 'script-src-elem', 'style-src-attr', 'style-src-elem']);
@@ -44,13 +48,13 @@ function fotoCon(cambio) {
 
 /**
  * Abre servidor y página, corre la prueba y cierra todo.
- * @param {{cuerpo?: string, estado?: number, ancho?: number, alto?: number, reducido?: boolean, raiz?: string, esperar?: boolean, sinJs?: boolean, antes?: (page: any) => Promise<void>}} o
+ * @param {{eventos?: Function, cuerpo?: string, estado?: number, ancho?: number, alto?: number, reducido?: boolean, raiz?: string, esperar?: boolean, sinJs?: boolean, antes?: (page: any) => Promise<void>}} o
  * @param {(c: any) => Promise<void>} fn
  */
-async function conPagina({ cuerpo = FOTO, estado = 200, esperar = true, antes, ...vista }, fn) {
+async function conPagina({ cuerpo = FOTO, estado = 200, esperar = true, antes, eventos, ...vista }, fn) {
   const ctl = crearProveedor(cuerpo);
   ctl.estado = estado;
-  const servidor = await iniciarServidor({ foto: ctl.proveedor, ...(vista.raiz ? { raiz: vista.raiz } : {}) });
+  const servidor = await iniciarServidor({ foto: ctl.proveedor, ...(eventos ? { eventos } : {}), ...(vista.raiz ? { raiz: vista.raiz } : {}) });
   const p = await abrirPagina(navegador, servidor, vista);
   try {
     if (antes) await antes(p.page);
@@ -63,8 +67,10 @@ async function conPagina({ cuerpo = FOTO, estado = 200, esperar = true, antes, .
   }
 }
 
-/** @param {any} page @param {string} id */
-const nodo = async (page, id) => [await texto(page, `#nodo-${id}-nombre`), await texto(page, `#nodo-${id}-estado`)];
+/** Nombre accesible de la caja del grafo cuyo nombre empieza por `inicio`. @param {any} page @param {string} inicio */
+const caja = (page, inicio) => page.evaluate((i) => [...document.querySelectorAll('#grafo g.caja')].map((g) => g.getAttribute('aria-label') ?? '').find((a) => a.startsWith(i)) ?? null, inicio);
+/** Todo el texto que el grafo dibuja. @param {any} page */
+const textoGrafo = (page) => page.evaluate(() => [...document.querySelectorAll('#grafo text, #grafo tspan')].map((t) => t.textContent ?? '').join('\n'));
 
 test('C6a · foto ficticia: cabecera, barra, 12 nodos, consola y pie con los textos exactos de la FORMA', async () => {
   await conPagina({}, async ({ page }) => {
@@ -73,48 +79,53 @@ test('C6a · foto ficticia: cabecera, barra, 12 nodos, consola y pie con los tex
     assert.equal(await texto(page, '#reloj'), '10:22:00');
     assert.equal(await texto(page, '#cab-estado-texto'), 'NOMINAL');
     assert.equal(await estilo(page, '#cab-estado', 'color'), VERDE);
-    assert.equal(await texto(page, '#cab-bandeja'), '3 abiertos');
+    assert.equal(await texto(page, '#cab-bandeja'), '2 abiertos');
     assert.equal(await estilo(page, '#cab-bandeja', 'color'), AMBAR);
     assert.equal(await texto(page, '#cab-odin'), 'SINCRONIZADO · 10:07');
     assert.equal(await estilo(page, '#cab-odin', 'color'), VERDE);
     assert.equal(await texto(page, '#barra-estado'), 'EN VIVO · foto 10:20');
     assert.equal(await estilo(page, '#barra-estado', 'color'), CIAN);
-    assert.equal(await texto(page, '#pie-1'), 'Solo lectura · se actualiza cada 5 minutos · última foto 17-12 10:20 · Cerebro IDC [009]');
-    assert.equal(await texto(page, '#pie-2'), 'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.');
+    assert.equal(await texto(page, '#pie-1'), 'Solo lectura · se actualiza cada minuto · última foto 17-12 10:20 · Cerebro IDC [009]');
+    assert.equal(await page.locator('#pie-2').count(), 0);
+    assert.equal((await page.evaluate(() => document.body.innerText)).includes('no muestra el texto'), false);
   });
 });
 
-test('C6a · los 12 nodos con su nombre y su línea de estado', async () => {
+test('C6a · las 19 cajas del grafo con su estado y su nombre accesible', async () => {
   await conPagina({}, async ({ page }) => {
-    const esperado = [
-      ['direccion', 'Dirección', 'DECIDE'], ['ceo_idc', 'CEO IDC', 'ESPERANDO'], ['bandeja', 'ODIN · BANDEJA', '3 ABIERTOS'],
-      ['lider', 'Líder de Fábrica', 'TRABAJANDO'], ['fabrica_pi', 'Fábrica PI', 'EN PAUSA'], ['desarrollo_pi', 'Desarrollo PI', 'EN PAUSA'],
-      ['github', 'GitHub', '12 COMMITS HOY'], ['fabrica_inv', 'Fábrica Inv', 'ACTIVO'], ['desarrollo_inv', 'Desarrollo Inv', 'TRABAJANDO'],
-      ['produccion', 'Producción', 'SANO · 4/4 PRODUCTOS'], ['fabrica_cerebro', 'Fábrica Cerebro', 'ACTIVO'], ['desarrollo_cerebro', 'Desarrollo Cerebro', 'TRABAJANDO'],
-    ];
-    for (const [id, nombre, linea] of esperado) assert.deepEqual(await nodo(page, id), [nombre, linea], id);
-    assert.equal(await estilo(page, '#nodo-lider-estado', 'color'), CIAN);
-    assert.equal(await estilo(page, '#nodo-fabrica_pi-nombre', 'color'), 'rgb(139, 153, 173)');
-    assert.equal(await estilo(page, '#nodo-lider-nombre', 'color'), 'rgb(255, 255, 255)');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#grafo g.caja').length), 19);
+    assert.match(await caja(page, 'Líder de Fábrica') ?? '', /^Líder de Fábrica\. Estado: TRABAJANDO\./);
+    assert.match(await caja(page, 'Fábrica PI') ?? '', /Estado: EN PAUSA/);
+    assert.match(await caja(page, 'ODIN') ?? '', /Estado: 2 ABIERTOS/);
+    assert.match(await caja(page, 'GitHub') ?? '', /Estado: 12 COMMITS HOY/);
+    assert.match(await caja(page, 'Ship') ?? '', /Estado: SANO · 4\/4/);
+    const t = await textoGrafo(page);
+    for (const fijo of ['LÍDER DE FÁBRICA', 'CEO IDC', 'TRABAJANDO', 'AL DÍA', 'ESTADO COMPARTIDO']) assert.ok(t.includes(fijo), fijo);
+    const color = await page.evaluate(() => { const e = [...document.querySelectorAll('#grafo .estado')].find((x) => x.textContent === 'TRABAJANDO'); return e === undefined ? null : getComputedStyle(e).fill; });
+    assert.equal(color, 'rgb(63, 224, 207)', 'el estado TRABAJANDO va en el turquesa del boceto (clase de color, no estilo en línea)');
   });
 });
 
-test('C6a · consola con las 5 filas de §10 y las otras 3 sin mostrarse; texto fijo visible', async () => {
+/** Filas de la consola: [hora, etiqueta, frase, texto] de cada una. @param {any} page */
+const filasDeConsola = (page) => page.evaluate(() => [...document.querySelectorAll('#filas > li')].map((li) => [...li.querySelectorAll('button > span')].map((e) => e.textContent)));
+
+test('C6a · consola con las filas de la foto ficticia (con los tipos nuevos); texto fijo visible', async () => {
   await conPagina({}, async ({ page }) => {
-    const filas = [];
-    for (let i = 0; i < 8; i += 1) {
-      filas.push([await texto(page, `#fila-${i}-hora`), await texto(page, `#fila-${i}-etiqueta`), await texto(page, `#fila-${i}-frase`)]);
-    }
-    assert.deepEqual(filas.slice(0, 5), [
+    const filas = await filasDeConsola(page);
+    assert.deepEqual(filas.map((f) => f.slice(0, 3)), [
+      ['10:20', 'HACE', 'Desarrollo Cerebro'],
       ['10:15', 'COMMIT', '2 commits nuevos en el repo de código · Cerebro IDC'],
+      ['10:12', 'SESIÓN', 'Líder de Fábrica → Fábrica Cerebro'],
       ['10:07', 'ODIN-SYNC', 'odin-sync sube ODIN a GitHub'],
       ['10:01', 'CIERRE', 'Se cierra un mensaje de CEO IDC para Líder de Fábrica'],
       ['09:58', 'MENSAJE', 'CEO IDC → Líder de Fábrica · mensaje nuevo en la BANDEJA'],
       ['09:40', 'RECUPERA', 'BI · responde de nuevo'],
+      ['09:30', 'LLAMADA', 'Desarrollo Inv → VPS · ssh'],
     ]);
-    assert.deepEqual(filas.slice(5), [['', '', ''], ['', '', ''], ['', '', '']]);
+    assert.equal(filas[6][3], '· vigía', 'CAIDA y RECUPERA dicen quién lo detectó');
+    assert.equal(filas[7][3], '· servidor-ficticio', 'la LLAMADA lleva su objetivo');
     const visible = await page.evaluate(() => document.body.innerText);
-    for (const fijo of ['IDC · CEREBRO', 'CONTROL DE OPERACIÓN', 'BOGOTÁ', 'ESTADO', 'BANDEJA', 'ODIN', 'TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN PAUSA', 'PAUSA', 'REPETIR 24 H']) {
+    for (const fijo of ['CONTROL DE OPERACIÓN', 'BOGOTÁ', 'ESTADO', 'BANDEJA', 'ODIN', 'TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN PAUSA']) {
       assert.ok(visible.includes(fijo), fijo);
     }
     assert.equal(visible.includes('Cargando la foto'), false);
@@ -141,15 +152,15 @@ test('C6b · valor fuera de tabla: aviso de error y el valor no está en la pág
   }
 });
 
-test('C6b · esquema cerebro-2: «No se pudo leer la foto» y sin el valor', async () => {
-  await conPagina({ cuerpo: FOTO.replace('cerebro-1', 'cerebro-2') }, async ({ page }) => {
+test('C6b · otra versión de esquema (cerebro-1): «No se pudo leer la foto» y sin el valor', async () => {
+  await conPagina({ cuerpo: FOTO.replace('cerebro-2', 'cerebro-1') }, async ({ page }) => {
     assert.deepEqual(await clasesBody(page), ['estado-error']);
     const html = await page.evaluate(() => document.documentElement.outerHTML);
-    assert.equal(html.includes('cerebro-2'), false);
+    assert.equal(html.includes('cerebro-1'), false);
   });
 });
 
-test('C6c · foto de 16 min: SIN DATOS en cabecera y barra, en rojo; fondos y bordes de nodos al 50 % y el texto igual', async () => {
+test('C6c · foto de 16 min: SIN DATOS en cabecera y barra, en rojo; fondos y bordes de las cajas al 50 % y el texto igual', async () => {
   const vieja = fotoCon((f) => { f.generada = '2026-12-17T10:06-05:00'; });
   await conPagina({ cuerpo: vieja }, async ({ page }) => {
     assert.deepEqual(await clasesBody(page), ['estado-vieja']);
@@ -157,13 +168,11 @@ test('C6c · foto de 16 min: SIN DATOS en cabecera y barra, en rojo; fondos y bo
     assert.equal(await estilo(page, '#cab-estado', 'color'), ROJO);
     assert.equal(await texto(page, '#barra-estado'), 'SIN DATOS DESDE 10:06');
     assert.equal(await estilo(page, '#barra-estado', 'color'), ROJO);
-    assert.equal(await estilo(page, '#lienzo', 'opacity'), '1');
-    assert.equal(await estilo(page, '#nodo-lider', 'background-color'), 'rgba(15, 21, 32, 0.5)');
-    assert.equal(await estilo(page, '#nodo-lider', 'border-top-color'), 'rgba(36, 48, 68, 0.5)');
-    assert.equal(await estilo(page, '#nodo-lider', 'opacity'), '1');
-    assert.equal(await estilo(page, '#nodo-lider-nombre', 'color'), 'rgb(255, 255, 255)');
-    assert.equal(await estilo(page, '#nodo-lider-estado', 'color'), CIAN);
-    assert.equal(await texto(page, '#nodo-lider-estado'), 'TRABAJANDO');
+    assert.equal(await estilo(page, '#grafo', 'opacity'), '1');
+    assert.equal(await estilo(page, '#grafo g.caja .borde', 'stroke-opacity'), '0.5');
+    assert.equal(await estilo(page, '#grafo g.caja .borde', 'fill-opacity'), '0.5');
+    assert.equal(await estilo(page, '#grafo g.caja', 'opacity'), '1');
+    assert.match(await caja(page, 'Líder de Fábrica') ?? '', /Estado: TRABAJANDO/);
   });
 });
 
@@ -190,6 +199,7 @@ test('C6d · sin foto (404): el mensaje de error de la FORMA y recuperación al 
   });
 });
 
+
 test('E1 · cargando: «Cargando la foto…» en lugar del mapa, valores vacíos y SIN DATOS', async () => {
   let soltar = () => {};
   const compuerta = new Promise((ok) => { soltar = () => ok(undefined); });
@@ -202,11 +212,12 @@ test('E1 · cargando: «Cargando la foto…» en lugar del mapa, valores vacíos
     assert.deepEqual(await clasesBody(p.page), ['estado-cargando']);
     assert.equal(await texto(p.page, '#aviso-cargando'), 'Cargando la foto…');
     assert.equal(await p.page.isVisible('#aviso-cargando'), true);
-    assert.equal(await p.page.isVisible('#lienzo'), false);
+    assert.equal(await p.page.isVisible('#grafo'), false);
     assert.equal(await p.page.isVisible('#consola'), false);
     assert.equal(await p.page.isVisible('#pie-1'), false);
     assert.equal(await texto(p.page, '#cab-estado-texto'), 'SIN DATOS');
-    for (const id of ['#cab-bandeja', '#cab-odin', '#barra-estado', '#nodo-lider-estado', '#fila-0-frase']) assert.equal(await texto(p.page, id), '', id);
+    for (const id of ['#cab-bandeja', '#cab-odin', '#barra-estado']) assert.equal(await texto(p.page, id), '', id);
+    assert.equal(await p.page.evaluate(() => document.querySelectorAll('#filas > li').length), 0);
     soltar();
     assert.equal(await reposo(p.page), true);
     assert.deepEqual(await clasesBody(p.page), ['estado-viva']);
@@ -219,13 +230,13 @@ test('E1 · cargando: «Cargando la foto…» en lugar del mapa, valores vacíos
 
 test('E2 · foto buena y luego mala: se vacían los valores, sin texto en su lugar, y vuelve al recuperarse', async () => {
   await conPagina({}, async ({ page, ctl }) => {
-    assert.equal(await texto(page, '#cab-bandeja'), '3 abiertos');
+    assert.equal(await texto(page, '#cab-bandeja'), '2 abiertos');
     ctl.estado = 500;
     ctl.cuerpo = 'roto';
     await page.clock.runFor(MIN);
     await hastaDom(page, () => document.body.classList.contains('estado-error'));
     assert.equal(await texto(page, '#cab-estado-texto'), 'SIN DATOS');
-    for (const id of ['#cab-bandeja', '#cab-odin', '#barra-estado', '#nodo-lider-estado', '#nodo-github-estado', '#fila-0-frase', '#pie-1']) {
+    for (const id of ['#cab-bandeja', '#cab-odin', '#barra-estado', '#pie-1']) {
       assert.equal(await texto(page, id), '', id);
     }
     assert.equal(await page.isVisible('#consola'), false);
@@ -234,7 +245,7 @@ test('E2 · foto buena y luego mala: se vacían los valores, sin texto en su lug
     ctl.cuerpo = FOTO;
     await page.clock.runFor(MIN);
     await hastaDom(page, () => document.body.classList.contains('estado-viva'));
-    assert.equal(await texto(page, '#cab-bandeja'), '3 abiertos');
+    assert.equal(await texto(page, '#cab-bandeja'), '2 abiertos');
   });
 });
 
@@ -248,7 +259,7 @@ test('reloj: avanza cada segundo con la hora de Bogotá', async () => {
 });
 
 test('C8 · ninguna petición fuera del origen y ninguna violación de CSP', async () => {
-  await conPagina({}, async ({ page, peticiones, consola, servidor, respuesta }) => {
+  await conPagina({ eventos: sseConFoto(FOTO) }, async ({ page, peticiones, consola, servidor, respuesta }) => {
     const csp = (await respuesta.allHeaders())['content-security-policy'];
     assert.equal(csp, "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     assert.equal(peticiones.length, PETICIONES_ESPERADAS.length, peticiones.map((u) => new URL(u).pathname).join(' '));
@@ -281,71 +292,152 @@ test('§6 · la CSP muerde: estilo y script en línea y un origen ajeno no se ej
   }
 });
 
-test('C9 · celular 375 × 812: cabecera, lista de 12 nodos y consola de 5, sin botones ni desplazamiento horizontal', async () => {
+test('celular 375 × 812: cabecera, grafo y lista, sin desplazamiento horizontal y con todo visible', async () => {
   await conPagina({ ancho: 375, alto: 812 }, async ({ page }) => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#btn-pausa, #btn-repetir, #lineas').length), 3);
-    assert.equal(await page.isVisible('#btn-pausa'), false);
-    assert.equal(await page.isVisible('#btn-repetir'), false);
-    assert.equal(await page.isVisible('#lineas'), false);
-    const orden = await page.evaluate(() => [...document.querySelectorAll('.nodo')].filter((e) => e.getClientRects().length > 0).map((e) => e.id));
-    assert.deepEqual(orden, [
-      'nodo-direccion', 'nodo-ceo_idc', 'nodo-bandeja', 'nodo-lider', 'nodo-fabrica_pi', 'nodo-desarrollo_pi',
-      'nodo-github', 'nodo-fabrica_inv', 'nodo-desarrollo_inv', 'nodo-produccion', 'nodo-fabrica_cerebro', 'nodo-desarrollo_cerebro',
-    ]);
-    const filas = await page.evaluate(() => [...document.querySelectorAll('.fila-consola')].filter((e) => e.getClientRects().length > 0).length);
-    assert.equal(filas, 5);
-    for (const id of ['#cab-estado', '#cab-bandeja', '#cab-odin', '#reloj', '#pie-1']) assert.equal(await page.isVisible(id), true, id);
-    const sobran = await page.evaluate(() => [...document.querySelectorAll('.nodo, .celda, .fila-consola')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).length);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#grafo g.caja').length), 19);
+    for (const id of ['#cab-estado', '#cab-bandeja', '#cab-odin', '#reloj', '#grafo']) assert.equal(await page.isVisible(id), true, id);
+    const sobran = await page.evaluate(() => [...document.querySelectorAll('.celda, .fila-consola, #grafo')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).length);
     assert.equal(sobran, 0);
   });
 });
 
-test('escritorio: los nombres y líneas de estado caben dentro de los 168 px del nodo', async () => {
-  await conPagina({}, async ({ page }) => {
-    const medidas = await page.evaluate(() => [...document.querySelectorAll('.nodo')].map((n) => {
-      const caja = n.getBoundingClientRect();
-      const hijos = [...n.querySelectorAll('.nombre, .linea-estado')].map((e) => e.scrollWidth - e.clientWidth);
-      return { id: n.id, ancho: caja.width, alto: caja.height, desborde: Math.max(...hijos) };
-    }));
-    assert.equal(medidas.length, 12);
-    for (const m of medidas) {
-      assert.equal(m.ancho, 168, m.id);
-      assert.equal(m.alto, 64, m.id);
-      assert.ok(m.desborde <= 0, `${m.id} desborda ${m.desborde}`);
-    }
-  });
-});
+/** Anchos de celular de FORMA §9b.5 (alto 812) y escritorio. */
+const ANCHOS = [[320, 812], [375, 812], [390, 812], [430, 812], [1280, 800]];
 
-test('escritorio: nodos en las celdas de FORMA §4 (posición dentro del lienzo)', async () => {
-  await conPagina({}, async ({ page }) => {
-    const pos = await page.evaluate(() => {
-      const lienzo = document.querySelector('#lienzo')?.getBoundingClientRect();
-      return Object.fromEntries([...document.querySelectorAll('.nodo')].map((n) => {
-        const c = n.getBoundingClientRect();
-        return [n.id, [Math.round(c.left - (lienzo?.left ?? 0)), Math.round(c.top - (lienzo?.top ?? 0))]];
-      }));
+test('sin desplazamiento horizontal y «Cerrar sesión» de 44 px o más, a 320, 375, 390, 430 y 1280', async () => {
+  for (const [ancho, alto] of ANCHOS) {
+    await conPagina({ ancho, alto }, async ({ page }) => {
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${ancho}: scroll horizontal`);
+      const c = await page.locator('.cab-fila button').boundingBox();
+      assert.ok(c !== null && c.width >= 44 && c.height >= 44, `${ancho}: ${JSON.stringify(c)}`);
+      assert.ok(c.x >= 0 && c.x + c.width <= ancho, `${ancho}: el botón cabe`);
     });
-    assert.deepEqual(pos['nodo-lider'], [466, 168]);
-    assert.deepEqual(pos['nodo-direccion'], [26, 28]);
-    assert.deepEqual(pos['nodo-desarrollo_cerebro'], [906, 448]);
-    assert.deepEqual(pos['nodo-github'], [246, 308]);
+  }
+});
+
+/** Umbral del grafo a 375 × 812 (FORMA §9b.6c): la rama y SHARED STATE (ODIN · BANDEJA) completas en pantalla; el resto puede pasar un poco, hasta 1,15 pantallas. */
+const FACTOR_GRAFO_MAXIMO = 1.15;
+
+test('el grafo a 375 × 812: hasta la caja ODIN · BANDEJA completa a la vista y el grafo no pasa de 1,15 pantallas', async () => {
+  await conPagina({ ancho: 375, alto: 812 }, async ({ page }) => {
+    const r = await page.evaluate(() => {
+      const caja = (/** @type {string} */ i) => [...document.querySelectorAll('#grafo g.caja')].find((g) => (g.getAttribute('aria-label') ?? '').startsWith(i)).getBoundingClientRect();
+      const g = document.querySelector('#grafo').getBoundingClientRect();
+      return { top: g.top, bottom: g.bottom, left: g.left, right: g.right, h: window.innerHeight, odin: caja('ODIN'), pi: caja('Fábrica PI') };
+    });
+    assert.ok(r.top >= 0 && r.left >= 0 && r.right <= 375, JSON.stringify(r));
+    assert.ok(r.pi.top >= 0, 'la rama empieza a la vista');
+    assert.ok(r.odin.bottom <= r.h, `ODIN · BANDEJA termina en ${r.odin.bottom} (pantalla ${r.h})`);
+    assert.ok(r.bottom <= r.h * FACTOR_GRAFO_MAXIMO, `el grafo termina en ${r.bottom}`);
   });
 });
 
-test('peor caso de texto: DEGRADADO 3/4, 99 abiertos y 999 commits caben en el nodo sin desbordar', async () => {
-  const peor = fotoCon((f) => {
-    f.cabecera.bandeja_abiertos = 99;
-    f.nodos.github.commits_hoy = 999;
-    f.nodos.produccion = { estado: 'DEGRADADO', arriba: 3, total: 4 };
+test('piso de texto: a 375 × 812 el texto de las cajas se renderiza a 8,5 px o más', async () => {
+  const PISO_PX = 8.5;
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const m = await page.evaluate(() => {
+      const svg = /** @type {any} */ (document.querySelector('#grafo'));
+      const escala = svg.getScreenCTM().a;
+      const tam = [...svg.querySelectorAll('g.caja text, g.caja tspan')].filter((t) => (t.textContent ?? '') !== '').map((t) => parseFloat(getComputedStyle(t).fontSize) * escala);
+      return { minimo: Math.min(...tam), n: tam.length, escala };
+    });
+    assert.ok(m.n > 40, `${m.n} textos medidos`);
+    assert.ok(m.minimo >= PISO_PX, `el mínimo renderizado es ${m.minimo.toFixed(2)} px (escala ${m.escala.toFixed(3)})`);
   });
-  await conPagina({ cuerpo: peor }, async ({ page }) => {
-    assert.equal(await texto(page, '#nodo-produccion-estado'), 'DEGRADADO · 3/4 PRODUCTOS');
-    const medidas = await page.evaluate(() => [...document.querySelectorAll('.nodo')].map((n) => ({
-      id: n.id, ancho: n.scrollWidth - n.clientWidth, alto: n.scrollHeight - n.clientHeight,
-      hijos: Math.max(...[...n.querySelectorAll('.nombre, .linea-estado')].map((e) => e.scrollWidth - e.clientWidth)),
-    })));
-    for (const m of medidas) assert.ok(m.ancho <= 0 && m.alto <= 0 && m.hijos <= 0, JSON.stringify(m));
+});
+
+test('ningún texto de una caja sale de su rectángulo (textos largos, a 375 y a 1280)', async () => {
+  for (const [ancho, alto] of [[375, 812], [1280, 800]]) {
+    await conPagina({ ancho, alto, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+      const fuera = await page.evaluate(() => [...document.querySelectorAll('#grafo g.caja')].flatMap((g) => {
+        const r = g.querySelector('.borde').getBoundingClientRect();
+        return [...g.querySelectorAll('text')].filter((t) => { const b = t.getBoundingClientRect(); return b.width > 0 && (b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5); }).map((t) => g.getAttribute('aria-label') + ' > ' + t.textContent);
+      }));
+      assert.deepEqual(fuera, [], `${ancho}`);
+    });
+  }
+});
+
+test('130 %: la cabecera, la lista y el panel crecen y no hay desplazamiento horizontal', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto(), sinCsp: true }, async ({ page }) => {
+    const medir = () => page.evaluate(() => ({
+      cabecera: document.querySelector('.cabecera').getBoundingClientRect().height,
+      fila: document.querySelector('.fila-consola').getBoundingClientRect().height,
+      pie: parseFloat(getComputedStyle(document.querySelector('#pie-1')).fontSize),
+      grafo: document.querySelector('#grafo').getBoundingClientRect().height,
+    }));
+    const antes = await medir();
+    await page.locator('#grafo g.caja').nth(2).click();
+    const panelAntes = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#hoja-cuerpo')).fontSize));
+    await page.keyboard.press('Escape');
+    await page.addStyleTag({ content: 'html{font-size:130%}' });
+    const despues = await medir();
+    assert.ok(despues.cabecera > antes.cabecera, `cabecera ${antes.cabecera} -> ${despues.cabecera}`);
+    assert.ok(despues.fila > antes.fila, `fila ${antes.fila} -> ${despues.fila}`);
+    assert.ok(despues.pie > antes.pie, `pie ${antes.pie} -> ${despues.pie}`);
+    await page.locator('#grafo g.caja').nth(2).click();
+    const panelDespues = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#hoja-cuerpo')).fontSize));
+    assert.ok(panelDespues > panelAntes, `panel ${panelAntes} -> ${panelDespues}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sin desplazamiento horizontal al 130 %');
+  });
+});
+
+test('abrir una caja con clic: la hoja es la única activa y lo de atrás queda inerte; Esc la cierra y el foco vuelve a la caja', async () => {
+  await conPagina({ ancho: 375, alto: 812 }, async ({ page }) => {
+    const cajas = page.locator('#grafo g.caja');
+    assert.equal(await page.evaluate(() => document.querySelector('#fondo').inert), false);
+    await cajas.nth(2).click();
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), true);
+    assert.equal(await texto(page, '#hoja-titulo'), 'LÍDER DE FÁBRICA');
+    assert.equal(await page.evaluate(() => document.querySelector('#fondo').inert), true, 'el contenido de atrás es inerte (M2)');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), false);
+    assert.equal(await page.evaluate(() => document.querySelector('#fondo').inert), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Líder de Fábrica')), true);
+    await cajas.nth(4).click({ position: { x: 20, y: 8 } });
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.hoja.abierta').length), 1);
+    assert.equal(await texto(page, '#hoja-titulo'), 'FÁBRICA INV');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Fábrica Inv')), true);
+  });
+});
+
+test('una línea encendida se abre por el teclado y muestra «de → para · hh:mm · primera línea» y el mensaje completo', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const n = await page.evaluate(() => document.querySelectorAll('#grafo .zona.viva').length);
+    assert.ok(n >= 1, `${n} líneas encendidas`);
+    await page.locator('#grafo .zona.viva').first().focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), true);
+    assert.match(await texto(page, '#hoja-titulo'), /→/);
+    const cuerpo = await texto(page, '#hoja-cuerpo');
+    assert.match(cuerpo ?? '', /\d\d:\d\d/);
+    const aria = await page.evaluate(() => document.querySelector('#grafo .zona.viva').getAttribute('aria-label'));
+    assert.match(aria ?? '', /^Línea encendida: .+ → .+, \d\d:\d\d\. Abrir mensaje\.$/);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), false);
+  });
+});
+
+test('N1 · un click sobre la zona de foco de una línea encendida abre su panel (lector de pantalla); sobre una apagada no abre nada', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const abierta = () => page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta'));
+    await page.evaluate(() => document.querySelector('#grafo .zona:not(.viva)').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    assert.equal(await abierta(), false, 'una zona apagada no abre nada');
+    await page.evaluate(() => document.querySelector('#grafo .zona.viva').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    assert.equal(await abierta(), true);
+    assert.match(await texto(page, '#hoja-titulo'), /→/);
+  });
+});
+
+test('la región aria-live recibe «Mensaje nuevo» solo con un evento nuevo, y con movimiento reducido no hay punto', async () => {
+  await conPagina({ ancho: 375, alto: 812, reducido: true, cuerpo: fotoGrafoTexto() }, async ({ page, ctl }) => {
+    assert.equal(await texto(page, '#vivo'), '', 'la primera lectura no anuncia nada');
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.eventos.unshift({ hora: '10:21', tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', repo: null, producto: null, cantidad: null, texto: 'Mensaje de prueba nuevo', detalle: null, herramienta: null, objetivo: null, para_nombre: null }); f.generada = '2026-12-17T10:21-05:00'; });
+    await page.clock.runFor(MIN);
+    await hastaDom(page, () => (document.querySelector('#vivo')?.textContent ?? '').startsWith('Mensaje nuevo'));
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#grafo .punto-msg').length), 0, 'sin punto con movimiento reducido');
   });
 });
 
@@ -408,14 +500,6 @@ test('FORMA v0.5 · la consola no atenúa: todas las filas visibles tienen opaci
   });
 });
 
-test('FORMA v0.5 · el «●» lo dibuja el CSS: no está en el texto y sí en el contenido generado', async () => {
-  await conPagina({}, async ({ page }) => {
-    assert.equal(await texto(page, '#nodo-lider-estado'), 'TRABAJANDO');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#nodo-lider-estado'), '::before').content), '"● " / ""');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#nodo-lider-estado'), '::before').color), CIAN);
-  });
-});
-
 test('FORMA v0.5 · foto adelantada: exactamente 5 min sobre el reloj se lee; 1 min más es «No se pudo leer la foto»', async () => {
   const justa = fotoCon((f) => { f.generada = '2026-12-17T10:27-05:00'; });
   const pasada = fotoCon((f) => { f.generada = '2026-12-17T10:28-05:00'; });
@@ -428,48 +512,41 @@ test('FORMA v0.5 · foto adelantada: exactamente 5 min sobre el reloj se lee; 1 
   });
 });
 
-test('FORMA v0.5 · nombre largo: el nodo crece y el nombre se parte sin recortarse', async () => {
+test('FORMA v0.5 · a11y: estructura semántica, región status, región aria-live y sin botones PAUSA ni REPETIR', async () => {
   await conPagina({}, async ({ page }) => {
-    const m = await page.evaluate(() => {
-      const n = /** @type {HTMLElement} */ (document.querySelector('#nodo-lider'));
-      const nombre = /** @type {HTMLElement} */ (document.querySelector('#nodo-lider-nombre'));
-      nombre.textContent = 'Un nombre muy largo que debe partirse en varias líneas dentro del nodo';
-      return { alto: n.getBoundingClientRect().height, scroll: n.scrollHeight - n.clientHeight, overflow: getComputedStyle(nombre).overflow, ws: getComputedStyle(nombre).whiteSpace };
-    });
-    assert.ok(m.alto > 64);
-    assert.ok(m.scroll <= 0);
-    assert.equal(m.overflow, 'visible');
-    assert.equal(m.ws, 'normal');
-  });
-});
-
-test('FORMA v0.5 · a11y: botones deshabilitados, estructura semántica y región status', async () => {
-  await conPagina({}, async ({ page }) => {
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#btn-pausa, #btn-repetir').length), 2);
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#btn-pausa, #btn-repetir')].every((b) => b.disabled)), true);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#btn-pausa, #btn-repetir').length), 0);
     assert.equal(await page.evaluate(() => document.querySelectorAll('main header, main footer').length), 0);
-    assert.equal(await page.evaluate(() => document.querySelector('[role=status] #barra-estado') !== null), true);
+    assert.equal(await page.evaluate(() => document.querySelector('[role=status] #aviso-error') !== null), true);
+    assert.equal(await page.evaluate(() => document.querySelector('#barra-estado').closest('[role=status], [aria-live]') === null), true, 'la hora de la barra no es región viva (A1)');
+    assert.equal(await texto(page, '#estado-vivo'), 'EN VIVO');
     assert.equal(await page.evaluate(() => document.querySelector('h1')?.textContent), 'CONTROL DE OPERACIÓN');
     assert.equal(await page.evaluate(() => document.querySelector('#reloj')?.getAttribute('role')), 'timer');
     assert.equal(await page.evaluate(() => document.querySelector('#mapa')?.getAttribute('aria-label')), 'Mapa del flujo');
     assert.equal(await page.evaluate(() => document.querySelector('#consola')?.getAttribute('aria-label')), 'Consola de eventos');
+    assert.equal(await page.evaluate(() => document.querySelector('#vivo')?.getAttribute('aria-live')), 'polite');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#grafo g.caja')].every((g) => g.getAttribute('role') === 'button' && g.getAttribute('tabindex') === '0' && (g.getAttribute('aria-label') ?? '').endsWith('Abrir detalle.'))), true);
   });
 });
 
-/** Foto con más eventos que filas de consola. */
-const fotoConNueveEventos = () => fotoCon((f) => {
-  f.eventos = Array.from({ length: 9 }, (_, i) => ({
-    hora: `10:0${i}`, tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', repo: null, producto: null, cantidad: null,
+/** Foto con más eventos que filas visibles de la consola. @param {number} n */
+const fotoConEventos = (n) => fotoCon((f) => {
+  f.eventos = Array.from({ length: n }, (_, i) => ({
+    hora: `09:${String(i).padStart(2, '0')}`, tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', repo: null, producto: null, cantidad: null, texto: null, detalle: null, herramienta: null, objetivo: null, para_nombre: null,
   }));
 });
 const filasVisibles = (/** @type {any} */ page) => page.evaluate(() => [...document.querySelectorAll('.fila-consola')].filter((e) => e.getClientRects().length > 0).length);
+const desborda = (/** @type {any} */ page) => page.evaluate(() => { const l = document.querySelector('#filas'); return l !== null && l.scrollHeight > l.clientHeight; });
 
-test('consola: con 9 eventos se ven 8 filas en escritorio y 5 en celular', async () => {
-  await conPagina({ cuerpo: fotoConNueveEventos() }, async ({ page }) => {
-    assert.equal(await filasVisibles(page), 8);
+test('consola: 20 filas a la vista y «Ver más» muestra el resto; con 20 o menos no hay botón', async () => {
+  await conPagina({ cuerpo: fotoConEventos(20) }, async ({ page }) => {
+    assert.equal(await filasVisibles(page), 20);
+    assert.equal(await page.isVisible('#ver-mas'), false);
   });
-  await conPagina({ cuerpo: fotoConNueveEventos(), ancho: 375, alto: 812 }, async ({ page }) => {
-    assert.equal(await filasVisibles(page), 5);
+  await conPagina({ cuerpo: fotoConEventos(25) }, async ({ page }) => {
+    assert.equal(await filasVisibles(page), 20);
+    assert.equal(await page.isVisible('#ver-mas'), true);
+    await page.click('#ver-mas');
+    assert.equal(await filasVisibles(page), 25);
   });
 });
 
@@ -507,12 +584,12 @@ test('viva a vieja con el paso del tiempo: la misma foto pasa a estado-vieja y v
 
 /** Casos de FORMA §2, §4 y §6: [nombre, cambio a la foto, [selector, texto, color?]...]. */
 const ESTADOS = [
-  ['BANDEJA al día', (/** @type {any} */ f) => { f.cabecera.bandeja_abiertos = 0; }, [['#cab-bandeja', 'al día', VERDE], ['#nodo-bandeja-estado', 'AL DÍA', VERDE]]],
-  ['BANDEJA 1 abierto', (/** @type {any} */ f) => { f.cabecera.bandeja_abiertos = 1; }, [['#cab-bandeja', '1 abierto', AMBAR], ['#nodo-bandeja-estado', '1 ABIERTO', AMBAR]]],
-  ['GitHub 1 commit', (/** @type {any} */ f) => { f.nodos.github.commits_hoy = 1; }, [['#nodo-github-estado', '1 COMMIT HOY', VERDE]]],
-  ['GitHub sin commits', (/** @type {any} */ f) => { f.nodos.github.commits_hoy = 0; }, [['#nodo-github-estado', 'SIN COMMITS HOY', GRIS]]],
-  ['Producción CAÍDO', (/** @type {any} */ f) => { f.nodos.produccion = { estado: 'CAIDO', arriba: 0, total: 4 }; }, [['#nodo-produccion-estado', 'CAÍDO', ROJO]]],
-  ['rol SIN DATO', (/** @type {any} */ f) => { f.nodos.fabrica_pi.estado = 'SIN_DATO'; }, [['#nodo-fabrica_pi-estado', 'SIN DATO', GRIS]]],
+  ['BANDEJA al día', (/** @type {any} */ f) => { f.cabecera.bandeja_abiertos = 0; }, [['#cab-bandeja', 'al día', VERDE], ['@ODIN', 'Estado: AL DÍA']]],
+  ['BANDEJA 1 abierto', (/** @type {any} */ f) => { f.cabecera.bandeja_abiertos = 1; }, [['#cab-bandeja', '1 abierto', AMBAR], ['@ODIN', 'Estado: 1 ABIERTO']]],
+  ['GitHub 1 commit', (/** @type {any} */ f) => { f.nodos.github.commits_hoy = 1; }, [['@GitHub', 'Estado: 1 COMMIT HOY']]],
+  ['GitHub sin commits', (/** @type {any} */ f) => { f.nodos.github.commits_hoy = 0; }, [['@GitHub', 'Estado: SIN COMMITS HOY']]],
+  ['Producción CAÍDO', (/** @type {any} */ f) => { f.nodos.produccion = { estado: 'CAIDO', arriba: 0, total: 4 }; }, [['@Ship', 'Estado: CAÍDO']]],
+  ['rol SIN DATO', (/** @type {any} */ f) => { f.nodos.fabrica_pi.estado = 'SIN_DATO'; }, [['@Fábrica PI', 'Estado: SIN DATO']]],
   ['ODIN PENDIENTE 1 a 9', (/** @type {any} */ f) => { f.cabecera.odin_sincronizado = false; f.cabecera.odin_pendientes = '1_9'; }, [['#cab-odin', 'PENDIENTE · 1 a 9', AMBAR]]],
   ['ODIN PENDIENTE 10 o más', (/** @type {any} */ f) => { f.cabecera.odin_sincronizado = false; f.cabecera.odin_pendientes = '10_MAS'; }, [['#cab-odin', 'PENDIENTE · 10 o más', AMBAR]]],
   ['ODIN sin dato', (/** @type {any} */ f) => { f.cabecera.odin_sincronizado = false; f.cabecera.odin_pendientes = '0'; }, [['#cab-odin', 'sin dato', GRIS]]],
@@ -525,6 +602,10 @@ test('estados de FORMA §2, §4 y §6: cada valor sale con su texto y su color e
     await conPagina({ cuerpo: fotoCon(/** @type {any} */ (cambio)) }, async ({ page }) => {
       assert.deepEqual(await clasesBody(page), ['estado-viva'], nombre);
       for (const [selector, esperado, color] of /** @type {any[]} */ (esperados)) {
+        if (selector.startsWith('@')) {
+          assert.ok((await caja(page, selector.slice(1)) ?? '').includes(esperado), `${nombre} ${selector}`);
+          continue;
+        }
         assert.equal(await texto(page, selector), esperado, `${nombre} ${selector}`);
         if (color !== undefined) assert.equal(await estilo(page, selector, 'color'), color, `${nombre} ${selector} color`);
       }
@@ -532,19 +613,17 @@ test('estados de FORMA §2, §4 y §6: cada valor sale con su texto y su color e
   }
 });
 
-test('celular: 767 px ya es lista y 768 px es el mapa de escritorio', async () => {
-  const BORDE_CELULAR = 767;
-  const BORDE_ESCRITORIO = 768;
-  await conPagina({ ancho: BORDE_CELULAR, alto: 900 }, async ({ page }) => {
-    assert.equal(await page.isVisible('#lineas'), false);
-    assert.equal(await page.isVisible('#btn-pausa'), false);
-    assert.equal(await estilo(page, '.nodo', 'position'), 'static');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  });
-  await conPagina({ ancho: BORDE_ESCRITORIO, alto: 900 }, async ({ page }) => {
-    assert.equal(await page.isVisible('#lineas'), true);
-    assert.equal(await page.isVisible('#btn-pausa'), true);
-    assert.equal(await estilo(page, '.nodo', 'position'), 'absolute');
+test('columna única de 520 px como máximo, centrada, a 768 px y a 1280 px; a 767 px ocupa el ancho', async () => {
+  const COLUMNA_PX = 520;
+  for (const ancho of [768, 1280]) {
+    await conPagina({ ancho, alto: 900 }, async ({ page }) => {
+      const m = await page.evaluate(() => { const b = document.querySelector('.pagina').getBoundingClientRect(); return { ancho: b.width, izq: b.left, der: window.innerWidth - b.right }; });
+      assert.ok(m.ancho <= COLUMNA_PX, `${ancho}: ${m.ancho}`);
+      assert.ok(Math.abs(m.izq - m.der) <= 1, `${ancho}: centrada ${m.izq} ${m.der}`);
+    });
+  }
+  await conPagina({ ancho: 400, alto: 900 }, async ({ page }) => {
+    assert.equal(await page.evaluate(() => Math.round(document.querySelector('.pagina').getBoundingClientRect().width)), 400);
   });
 });
 
@@ -555,12 +634,12 @@ test('celular 375: foto vieja y error se ven sin desbordar y sin el mapa en el e
     assert.equal(await texto(page, '#barra-estado'), 'SIN DATOS DESDE 09:46');
     assert.equal(await page.isVisible('#barra-estado'), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-    assert.equal(await estilo(page, '#nodo-lider', 'background-color'), 'rgba(15, 21, 32, 0.5)');
+    assert.equal(await estilo(page, '#grafo g.caja .borde', 'stroke-opacity'), '0.5');
   });
   await conPagina({ estado: 404, cuerpo: '', ancho: 375, alto: 812 }, async ({ page }) => {
     assert.deepEqual(await clasesBody(page), ['estado-error']);
     assert.equal(await page.isVisible('#aviso-error'), true);
-    assert.equal(await page.isVisible('#nodo-lider'), false);
+    assert.equal(await page.isVisible('#grafo'), false);
     assert.equal(await page.isVisible('#consola'), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   });
@@ -572,39 +651,6 @@ test('sin JavaScript: se ve el texto exacto del noscript', async () => {
     assert.ok(visible.includes('Esta página necesita JavaScript para leer la foto.'), visible);
     assert.equal(await texto(page, 'noscript p'), 'Esta página necesita JavaScript para leer la foto.');
     assert.equal(await page.isVisible('.aviso-js'), true);
-  });
-});
-
-/** Márgenes izquierdo y derecho del lienzo dentro del interior del panel del mapa. @param {any} page */
-const margenesLienzo = (page) => page.evaluate(() => {
-  const mapa = /** @type {HTMLElement} */ (document.querySelector('#mapa'));
-  const l = /** @type {HTMLElement} */ (document.querySelector('#lienzo')).getBoundingClientRect();
-  const m = mapa.getBoundingClientRect();
-  const izq = l.left - (m.left + mapa.clientLeft);
-  const der = (m.left + mapa.clientLeft + mapa.clientWidth) - l.right;
-  return { izq, der, ancho: l.width, alto: l.height, desplazable: mapa.scrollWidth > mapa.clientWidth };
-});
-
-test('mapa: a 1280 y a 1440 px el lienzo queda centrado en el panel (márgenes iguales ±1 px) y mide lo de la FORMA', async () => {
-  const TOLERANCIA_PX = 1;
-  for (const ancho of [1280, 1440]) {
-    await conPagina({ ancho, alto: 900 }, async ({ page }) => {
-      const m = await margenesLienzo(page);
-      assert.ok(m.izq > TOLERANCIA_PX, `${ancho} izq ${m.izq}`);
-      assert.ok(Math.abs(m.izq - m.der) <= TOLERANCIA_PX, `${ancho} izq ${m.izq} der ${m.der}`);
-      assert.equal(m.ancho, 1090);
-      assert.equal(m.alto, 528);
-      assert.equal(m.desplazable, false);
-    });
-  }
-});
-
-test('mapa: a 1024 px sigue el desplazamiento horizontal y el lienzo arranca en el borde izquierdo', async () => {
-  await conPagina({ ancho: 1024, alto: 900 }, async ({ page }) => {
-    const m = await margenesLienzo(page);
-    assert.equal(m.desplazable, true);
-    assert.ok(Math.abs(m.izq) <= 1, `izq ${m.izq}`);
-    assert.equal(m.ancho, 1090);
   });
 });
 
@@ -621,6 +667,105 @@ test('metas: robots noindex y la CSP del meta siguen en el DOM', async () => {
   });
 });
 
+const MALICIOSO = '<img src=x onerror="window.__xss=1"> "comillas" \'simples\' <script>window.__xss=2</script>';
+
+test('CONTENIDO · texto con etiquetas se ve literal: no crea nodos, no ejecuta nada y la CSP no se toca', async () => {
+  const cuerpo = fotoCon((f) => {
+    f.eventos[0].texto = MALICIOSO;
+    f.eventos[2].detalle = `${MALICIOSO}\nsegunda línea ñ é «x»`;
+    f.bandeja[0].titulo = MALICIOSO;
+    f.bandeja[0].cuerpo = MALICIOSO;
+    f.nodos.lider.ultima_texto = MALICIOSO;
+  });
+  await conPagina({ cuerpo }, async ({ page, consola }) => {
+    assert.deepEqual(await clasesBody(page), ['estado-viva']);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('img, script[src=""], #filas img, #lista-bandeja img').length), 0);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('body img').length), 0);
+    assert.equal(await page.evaluate(() => /** @type {any} */ (window).__xss), undefined);
+    assert.ok((await filasDeConsola(page))[0][3].includes('<img src=x onerror="window.__xss=1">'));
+    assert.ok((await texto(page, '#lista-bandeja')).includes(MALICIOSO));
+    assert.ok((await textoGrafo(page)).includes(MALICIOSO) || (await textoGrafo(page)).includes('<img'), 'el texto de la caja del Líder está literal');
+    await page.locator('#grafo g.caja').nth(2).click();
+    assert.ok((await texto(page, '#hoja-cuerpo') ?? '').includes(MALICIOSO), 'y también en el panel');
+    assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).__violaciones), []);
+    assert.deepEqual(consola.filter((m) => /Content Security Policy|Refused/.test(m)), []);
+  });
+});
+
+test('CONTENIDO · una fila se abre con clic y muestra el texto completo (con saltos); solo una abierta; Esc la cierra', async () => {
+  const cuerpo = fotoCon((f) => { f.eventos[2].detalle = 'línea uno\nlínea dos <b>x</b>'; });
+  await conPagina({ cuerpo }, async ({ page }) => {
+    const boton = (/** @type {number} */ i) => `#filas > li:nth-child(${i + 1}) > button`;
+    assert.equal(await page.getAttribute(boton(2), 'aria-expanded'), 'false');
+    await page.click(boton(2));
+    assert.equal(await page.getAttribute(boton(2), 'aria-expanded'), 'true');
+    const detalle = await page.evaluate(() => { const d = document.querySelector('#filas > li:nth-child(3) > div'); return d === null ? null : [d.textContent, getComputedStyle(d).whiteSpace, getComputedStyle(d).fontFamily.includes('mono') || getComputedStyle(d).fontFamily.includes('Menlo'), d.getClientRects().length > 0]; });
+    assert.deepEqual(detalle, ['línea uno\nlínea dos <b>x</b>', 'pre-wrap', true, true]);
+    await page.click(boton(1));
+    assert.equal(await page.getAttribute(boton(2), 'aria-expanded'), 'false');
+    assert.equal(await page.getAttribute(boton(1), 'aria-expanded'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getAttribute(boton(1), 'aria-expanded'), 'false');
+  });
+});
+
+test('CONTENIDO · la fila de una sola línea corta a 140 caracteres con «…»', async () => {
+  const cuerpo = fotoCon((f) => { f.eventos[2].texto = 'x'.repeat(300); });
+  await conPagina({ cuerpo }, async ({ page }) => {
+    const t = (await filasDeConsola(page))[2][3];
+    assert.equal(t.length, 2 + 140);
+    assert.ok(t.endsWith('…'));
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#filas > li:nth-child(3) > button')[0].getClientRects().length), 1);
+  });
+});
+
+test('CONTENIDO · el panel de una caja con acción muestra «Ahora» y la acción completa; el CEO IDC dice su último ítem', async () => {
+  await conPagina({}, async ({ page }) => {
+    assert.match(await caja(page, 'CEO IDC') ?? '', /último ítem en BANDEJA: /);
+    await page.locator('#grafo g.caja').nth(2).click();
+    assert.match(await texto(page, '#hoja-cuerpo') ?? '', /Edit /);
+  });
+});
+
+test('CONTENIDO · listas de mensajes entre sesiones y de la BANDEJA con su texto', async () => {
+  await conPagina({}, async ({ page }) => {
+    assert.equal(await page.isVisible('#mensajes'), true);
+    assert.match(await texto(page, '#lista-mensajes'), /^10:12 · Líder de Fábrica → Fábrica Cerebro/);
+    assert.equal(await page.isVisible('#bandeja'), true);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#lista-bandeja > li').length), 2);
+  });
+});
+
+/** Proveedor de /eventos: abre el flujo con una foto buena y un ping. */
+const sseConFoto = (/** @type {string} */ cuerpo) => () => ({
+  estado: 200,
+  trozos: [`id: 1\nevent: foto\ndata: ${JSON.stringify(JSON.parse(cuerpo))}\n\n`, 'event: ping\ndata: 0\n\n'],
+});
+
+test('TIEMPO REAL · con /eventos el pie dice «en tiempo real» y la barra EN VIVO; un minuto sin latido: RECONECTANDO y vuelve la lectura', async () => {
+  await conPagina({ eventos: sseConFoto(FOTO) }, async ({ page, ctl }) => {
+    await hastaDom(page, () => document.querySelector('#pie-1')?.textContent?.includes('en tiempo real') === true);
+    assert.equal(await texto(page, '#barra-estado'), 'EN VIVO · foto 10:20');
+    const antes = ctl.lecturas;
+    await page.clock.runFor(MIN);
+    await hastaLectura(ctl, antes + 1);
+    await hastaDom(page, () => document.querySelector('#barra-estado')?.textContent === 'RECONECTANDO · foto 10:20');
+    assert.equal(await estilo(page, '#barra-estado', 'color'), AMBAR);
+  });
+});
+
+test('TIEMPO REAL · sin /eventos (404, como el servidor del PR 1) la página no se rompe y sigue con la lectura cada minuto', async () => {
+  await conPagina({}, async ({ page, ctl }) => {
+    assert.deepEqual(await clasesBody(page), ['estado-viva']);
+    assert.match(await texto(page, '#pie-1'), /se actualiza cada minuto/);
+    assert.equal(await texto(page, '#barra-estado'), 'EN VIVO · foto 10:20');
+    const antes = ctl.lecturas;
+    await page.clock.runFor(MIN);
+    await hastaLectura(ctl, antes + 1);
+    assert.deepEqual(await clasesBody(page), ['estado-viva']);
+  });
+});
+
 test('sesión caída · un 401 de la foto lleva a /login y no se pinta como «No se pudo leer la foto»', async () => {
   await conPagina({ estado: 401, cuerpo: 'No autorizado', esperar: false }, async ({ page, peticiones }) => {
     await page.waitForURL(/\/login$/, { timeout: 4000 });
@@ -631,15 +776,123 @@ test('sesión caída · un 401 de la foto lleva a /login y no se pinta como «No
 
 test('«Cerrar sesión» · botón de 44×44 como mínimo, visible, con foco; al enviarlo va a /login sin violar la CSP', async () => {
   await conPagina({}, async ({ page, consola }) => {
-    const boton = page.locator('.cerrar-sesion button');
+    const boton = page.locator('.cab-fila button');
     assert.equal(await boton.innerText(), 'Cerrar sesión');
     const caja = await boton.boundingBox();
     assert.ok(caja && caja.width >= 44 && caja.height >= 44, JSON.stringify(caja));
     await boton.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
-    assert.notEqual(await estilo(page, '.cerrar-sesion button:focus-visible', 'outline-style'), 'none');
+    assert.notEqual(await estilo(page, '.cab-fila button:focus-visible', 'outline-style'), 'none');
     await Promise.all([page.waitForURL(/\/login$/, { timeout: 4000 }), boton.click()]);
     assert.deepEqual(consola.filter((l) => /Content Security Policy|Refused/i.test(l)), []);
+  });
+});
+
+test('A2 · el foco recorre las 19 cajas y después las líneas encendidas; el enlace «Saltar» lleva a la lista', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const orden = await page.evaluate(() => [...document.querySelectorAll('#grafo [tabindex="0"]')].map((e) => (e.classList.contains('caja') ? 'caja' : 'zona')));
+    const ultimaCaja = orden.lastIndexOf('caja');
+    assert.equal(ultimaCaja, 18, 'las 19 cajas primero');
+    assert.ok(orden.length > 19 && orden.slice(19).every((x) => x === 'zona'), 'las zonas encendidas después');
+    const ys = await page.evaluate(() => [...document.querySelectorAll('#grafo .zona.viva')].map((z) => z.getBoundingClientRect().top));
+    assert.deepEqual(ys, [...ys].sort((a, b) => a - b), 'de arriba abajo');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cerrar sesión');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Saltar al flujo de mensajes', 'el enlace va antes del mapa');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'button', 'y después, la primera caja');
+    await page.focus('.saltar');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'consola');
+  });
+});
+
+test('D1 · en la lista, «De → Para» completo en la línea 1 con la hora a la derecha, y etiqueta y texto en una sola línea (375 y 130 %)', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto(), sinCsp: true }, async ({ page }) => {
+    for (const ampliado of [false, true]) {
+      if (ampliado) await page.addStyleTag({ content: 'html{font-size:130%}' });
+      const m = await page.evaluate(() => [...document.querySelectorAll('.fila-consola')].filter((li) => /→/.test(li.querySelector('.frase').textContent) && li.querySelector('.frase').textContent.length <= 40).slice(0, 4).map((li) => {
+        const [hora, etiqueta, frase, texto] = [...li.querySelectorAll('button > span')].map((e) => e.getBoundingClientRect());
+        const f = li.querySelector('.frase');
+        return { frase: f.textContent, recortada: f.scrollHeight > f.clientHeight + 1, aLaDerecha: hora.left >= frase.right - 1, misma: texto.width === 0 || Math.abs(etiqueta.top - texto.top) < 6 };
+      }));
+      assert.ok(m.length >= 3, `${m.length} filas «De → Para»`);
+      for (const f of m) {
+        assert.equal(f.recortada, false, `${ampliado ? '130 % ' : ''}«${f.frase}» pierde texto`);
+        assert.equal(f.aLaDerecha, true, `${f.frase}: la hora no está a la derecha`);
+        assert.equal(f.misma, true, `${f.frase}: etiqueta y texto en líneas distintas`);
+      }
+    }
+  });
+});
+
+test('DECIDE y DESPLIEGUE nuevos animan un punto: violeta hacia MISIÓN y uno por el tramo de GitHub a Producción; lo ya visto, no', async () => {
+  const nuevo = { de: 'lider', para: 'ceo_idc', fecha: '17-12 10:21', titulo: 'Decisión nueva de ejemplo · DECIDE DIRECCION', cuerpo: '' };
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page, ctl }) => {
+    await page.evaluate(() => {
+      /** @type {any} */ (window).__puntos = [];
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('punto-msg')) /** @type {any} */ (window).__puntos.push([...n.classList].join(' ')); })
+        .observe(document.querySelector('#grafo'), { childList: true });
+    });
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.bandeja.unshift(nuevo); f.generada = '2026-12-17T10:21-05:00'; });
+    await page.clock.runFor(MIN);
+    await hastaDom(page, () => /** @type {any} */ (window).__puntos.length >= 1);
+    assert.ok((await page.evaluate(() => /** @type {any} */ (window).__puntos)).some((c) => c.split(' ').includes('dec')), 'punto violeta');
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.bandeja.unshift(nuevo); f.generada = '2026-12-17T10:22-05:00'; });
+    await page.clock.runFor(MIN);
+    const total = await page.evaluate(() => /** @type {any} */ (window).__puntos.length);
+    assert.equal(total, 1, 'el ítem ya visto no vuelve a animar');
+  });
+});
+
+/** Puntos de la primera línea encendida en pantalla, con si caen dentro de alguna caja. */
+const PUNTOS_DE_LINEA = () => {
+  const toque = document.querySelector('#grafo .toque-linea.viva');
+  const m = toque.getScreenCTM();
+  const cajas = [...document.querySelectorAll('#grafo g.caja')].map((g) => g.querySelector('.borde').getBoundingClientRect());
+  const largo = toque.getTotalLength();
+  const fuera = (/** @type {number} */ x, /** @type {number} */ y) => !cajas.some((r) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1);
+  const dentro = (/** @type {number} */ x, /** @type {number} */ y) => cajas.some((r) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1);
+  const salida = { sobreCaja: null, libre: null };
+  for (let d = 0; d <= largo; d += 1) {
+    const p = toque.getPointAtLength(d);
+    const x = m.a * p.x + m.e;
+    const y = m.d * p.y + m.f;
+    if (y < 0 || y > window.innerHeight) continue;
+    if (salida.libre === null && fuera(x, y) && document.elementFromPoint(x, y)?.classList.contains('toque-linea')) salida.libre = { x, y };
+  }
+  // Los extremos de la línea tocan el borde de una caja: unos pocos px hacia dentro de la caja, el trazo de toque (44 px) la cubre.
+  const DIRECCIONES = [[0, 4], [0, -4], [4, 0], [-4, 0], [4, 4], [-4, -4], [4, -4], [-4, 4]];
+  for (const d of [0, largo]) {
+    const p = toque.getPointAtLength(d);
+    for (const [dx, dy] of DIRECCIONES) {
+      const x = m.a * p.x + m.e + dx;
+      const y = m.d * p.y + m.f + dy;
+      if (salida.sobreCaja === null && y > 0 && y < window.innerHeight && dentro(x, y)) salida.sobreCaja = { x, y };
+    }
+  }
+  return salida;
+};
+
+test('toque (375 × 812, táctil) · un toque donde una línea encendida pasa por encima de una caja abre la CAJA; fuera de las cajas, la LÍNEA', async () => {
+  await conPagina({ ancho: 375, alto: 812, tactil: true, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const { sobreCaja, libre } = await page.evaluate(PUNTOS_DE_LINEA);
+    assert.ok(libre !== null, 'hay un punto libre de la línea');
+    assert.ok(sobreCaja !== null, 'hay un punto de la línea encendida sobre una caja');
+    await page.touchscreen.tap(libre.x, libre.y);
+    assert.match(await texto(page, '#hoja-titulo') ?? '', /→/, 'abre la línea');
+    await page.keyboard.press('Escape');
+    await page.touchscreen.tap(sobreCaja.x, sobreCaja.y);
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), true);
+    assert.doesNotMatch(await texto(page, '#hoja-titulo') ?? '', /→/, 'abre la caja, no la línea');
+  });
+});
+
+test('toque · las zonas de foco no capturan toques (pointer-events none)', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const r = await page.evaluate(() => [...document.querySelectorAll('#grafo .zona')].map((z) => getComputedStyle(z).pointerEvents));
+    assert.ok(r.length === 22 && r.every((v) => v === 'none'), r.join());
   });
 });

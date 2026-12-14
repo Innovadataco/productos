@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { leerFoto } from '../../sitio/app/foto.mjs';
 
 /** Tope de la foto serializada (ESPECIFICACION §4, 64 KB). */
-const TOPE = 65536;
+const TOPE = 1024 * 1024;
 
 /**
  * Respuesta real de la plataforma, con el cuerpo como bytes.
  * @param {{status?: number, cuerpo?: string | ReadableStream | null, headers?: Record<string, string>, redirected?: boolean}} [o]
  */
-function respuesta({ status = 200, cuerpo = '{"esquema":"cerebro-1"}', headers = {}, redirected = false } = {}) {
+function respuesta({ status = 200, cuerpo = '{"esquema":"cerebro-2"}', headers = {}, redirected = false } = {}) {
   const r = new Response(cuerpo, { status, headers });
   return redirected ? Object.defineProperty(r, 'redirected', { value: true }) : r;
 }
@@ -152,7 +152,7 @@ test('dos lecturas seguidas son independientes (sin estado compartido)', async (
 /** @param {number} n @returns {string} */
 const espacios = (n) => ' '.repeat(n);
 
-test('tope: exactamente 65 536 bytes se valida; un byte más es ok false y no llega al validador', async () => {
+test('tope: exactamente 1 MiB se valida; un byte más es ok false y no llega al validador', async () => {
   const v = validarFalso(bueno);
   const justo = await leerFoto({ pedir: pedirFalso(() => respuesta({ cuerpo: espacios(TOPE) })).pedir, validar: v.validar });
   assert.equal(justo.ok, true);
@@ -247,13 +247,20 @@ test('señal: sin abortar, la lectura sigue siendo normal', async () => {
 test('señal ya abortada al llegar la respuesta: cancela el cuerpo, da ok false y no valida', async () => {
   const ctl = new AbortController();
   let cancelado = false;
-  const flujo = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"esquema":"cerebro-1"}')); }, cancel() { cancelado = true; } });
+  const flujo = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"esquema":"cerebro-2"}')); }, cancel() { cancelado = true; } });
   const v = validarFalso(bueno);
   const pedir = async () => { ctl.abort(); return respuesta({ cuerpo: flujo }); };
   assert.deepEqual(await leerFoto({ pedir, validar: v.validar, signal: ctl.signal }), { ok: false });
   await cederHasta(() => cancelado);
   assert.equal(cancelado, true);
   assert.equal(v.llamadas.length, 0);
+});
+
+test('el cuerpo se decodifica como UTF-8 real: tildes, eñes, comillas y emojis llegan intactos al validador', async () => {
+  const texto = '{"a":"ñandú «comillas» é 😀 <b>"}';
+  const v = validarFalso(bueno);
+  await leerFoto({ pedir: pedirFalso(() => respuesta({ cuerpo: texto })).pedir, validar: v.validar });
+  assert.equal(v.llamadas[0], texto);
 });
 
 test('401 de la foto: llama a irALogin una vez y devuelve sesión caída, sin pasar por el validador', async () => {

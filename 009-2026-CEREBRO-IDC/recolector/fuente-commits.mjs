@@ -1,11 +1,13 @@
 /**
  * Fuente commits del dia. Puerto: `leerCommits({desdeMs, hastaMs})` ->
- * `[{repo, ms, carpeta|null, autoSync}]`. Este es el adaptador de git local
- * (Fábrica Cerebro, P1): solo hora, primera carpeta (en `codigo`) y si el asunto
- * empieza con `auto-sync`. El mensaje, el autor y el hash no salen de aqui.
+ * `[{repo, ms, carpeta|null, autoSync, asunto}]`. Este es el adaptador de git local
+ * (Fábrica Cerebro, P1): hora, primera carpeta (en `codigo`), si el asunto empieza con
+ * `auto-sync` y el asunto con tope de 300 (cerebro-2, sin filtro). El cuerpo del mensaje,
+ * el autor y el hash no salen de aqui.
  */
 import path from 'node:path';
 import { REPOS } from './constantes.mjs';
+import { cortar, TOPE_TITULO } from './texto.mjs';
 import { falla } from './resultado.mjs';
 import { fechaValida } from './tiempo.mjs';
 
@@ -43,7 +45,7 @@ function primeraCarpeta(rutas) {
  * dos veces un commit; no sale del lector.
  * @param {string} salida
  * @param {string} repo
- * @returns {Array<{sha: string, repo: string, ms: number, carpeta: string|null, autoSync: boolean}>}
+ * @returns {Array<{sha: string, repo: string, ms: number, carpeta: string|null, autoSync: boolean, asunto: string}>}
  */
 function leerRegistros(salida, repo) {
   const registros = [];
@@ -57,6 +59,7 @@ function leerRegistros(salida, repo) {
       ms: Number(m[2]) * 1000,
       carpeta: repo === REPO_CON_CARPETA ? primeraCarpeta(rutas) : null,
       autoSync: m[3].startsWith('auto-sync'),
+      asunto: cortar(m[3], TOPE_TITULO),
     });
   }
   return registros;

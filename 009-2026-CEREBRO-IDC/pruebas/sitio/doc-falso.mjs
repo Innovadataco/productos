@@ -5,13 +5,11 @@
  * Sus elementos lanzan ante cualquier sumidero de HTML o de estilo.
  */
 import { readFileSync } from 'node:fs';
-import { CLASES_COLOR } from '../../sitio/app/textos.mjs';
+import { CLASES_ADMITIDAS as DEL_SITIO } from '../../sitio/app/dom.mjs';
 
 const HTML = readFileSync(new URL('../../sitio/index.html', import.meta.url), 'utf8');
 /** Clases que el pintado puede usar (lista cerrada). */
-export const CLASES_ADMITIDAS = Object.freeze([
-  ...CLASES_COLOR, 'oculto', 'linea', 'parpadea', 'estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja',
-]);
+export const CLASES_ADMITIDAS = Object.freeze([...DEL_SITIO]);
 
 /** @param {string} que @returns {never} */
 const prohibido = (que) => { throw new Error(`sumidero prohibido: ${que}`); };
@@ -23,6 +21,8 @@ export class ElementoFalso {
     this._texto = '';
     this.hijos = /** @type {ElementoFalso[]} */ ([]);
     this.atributos = /** @type {Record<string, string>} */ ({});
+    this.oyentes = /** @type {Record<string, Function[]>} */ ({});
+    this.hidden = false;
     const conjunto = new Set(clases);
     this.clases = conjunto;
     /** Cuántas veces se tocó la lista de clases (para probar que no se toca sin cambio). */
@@ -35,7 +35,22 @@ export class ElementoFalso {
     };
   }
 
+  /** @param {object} [_o] */
+  focus(_o) { this.enfocado = (this.enfocado ?? 0) + 1; }
+  remove() { this.quitado = true; }
   get childElementCount() { return this.hijos.length; }
+  get children() { return this.hijos; }
+  get lastElementChild() { return this.hijos.at(-1) ?? null; }
+  /** @param {ElementoFalso} hijo */
+  removeChild(hijo) { this.hijos.splice(this.hijos.indexOf(hijo), 1); return hijo; }
+  /** @param {string} nombre */
+  getAttribute(nombre) { return this.atributos[nombre] ?? null; }
+  /** @param {string} nombre */
+  removeAttribute(nombre) { delete this.atributos[nombre]; }
+  /** @param {string} tipo @param {Function} fn */
+  addEventListener(tipo, fn) { (this.oyentes[tipo] ??= []).push(fn); }
+  /** Dispara los oyentes de un tipo. @param {string} tipo @param {object} [evento] */
+  disparar(tipo, evento = {}) { for (const fn of this.oyentes[tipo] ?? []) fn(evento); }
   get textContent() { return this._texto; }
   set textContent(v) { this._texto = String(v); this.escrituras.push(String(v)); }
   get innerHTML() { return prohibido('innerHTML'); }
@@ -77,8 +92,19 @@ export function crearDocFalso() {
   const body = new ElementoFalso('body', bodyClases);
   Object.defineProperty(body, 'escrituras', { value: escrituras });
   const creados = /** @type {ElementoFalso[]} */ ([]);
+  const nuevo = (/** @type {string} */ etiqueta) => {
+    const el = new ElementoFalso(`nuevo-${etiqueta}`);
+    Object.defineProperty(el, 'escrituras', { value: escrituras });
+    Object.assign(el, { etiqueta });
+    creados.push(el);
+    return el;
+  };
   const doc = {
     body,
+    oyentes: /** @type {Record<string, Function[]>} */ ({}),
+    addEventListener(/** @type {string} */ tipo, /** @type {Function} */ fn) { (this.oyentes[tipo] ??= []).push(fn); },
+    disparar(/** @type {string} */ tipo, /** @type {object} */ evento) { for (const fn of this.oyentes[tipo] ?? []) fn(evento); },
+    createElement: nuevo,
     getElementById: (/** @type {string} */ id) => elementos.get(id) ?? null,
     createElementNS: (/** @type {string} */ ns, /** @type {string} */ etiqueta) => {
       const el = new ElementoFalso(`nuevo-${etiqueta}`);

@@ -1,16 +1,14 @@
 /**
  * Escenario completo con fuentes inventadas, todo dentro de un temporal: repos
  * de ODIN, codigo y gestion; BANDEJA; `sesiones.log` y transcripciones; estado
- * del vigia; carpetas de estado y de entrega; y detectores falsos que aprueban.
+ * del vigia; carpetas de estado y de entrega; (sin detectores: salieron del flujo).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { crearRepo, confirmar, fijarRefRemoto, revParse } from './repo-git.mjs';
-import { detectorFalso, pythonFalso } from './falsos.mjs';
 import { MINUTO_MS, HORA_MS, DIA_MS } from '../../../recolector/constantes.mjs';
 
 export const AHORA = Date.parse('2027-01-15T15:00:00Z');
-export const SALIDA_BUENA = 'coincidencias: 0 (tokens: 7, especies: 3)\n';
 const BASE_BANDEJA = '# BANDEJA\n\n';
 
 /**
@@ -35,6 +33,8 @@ function poblarRepo(repo, commits, { origen, ahora }) {
  * @param {Array<{archivos: Record<string, string>, ms: number, mensaje?: string}>} [op.commitsCodigo]
  * @param {Array<{archivos: Record<string, string>, ms: number, mensaje?: string}>} [op.commitsGestion]
  * @param {Array<{archivos: Record<string, string>, ms: number, mensaje?: string}>} [op.commitsOdin]
+ * @param {string[]} [op.despliegues] nombres (12 hex) de las carpetas de despliegue que se crean en `ejecutables`
+ * @param {string|null} [op.shaProduccion] sha12 que el plist inventado de la web pone en ProgramArguments
  */
 export async function montarEscenario(d, op = {}) {
   const ahora = op.ahoraMs ?? AHORA;
@@ -70,16 +70,17 @@ export async function montarEscenario(d, op = {}) {
   fs.chmodSync(estado, 0o700);
   const entrega = ruta('entrega');
   fs.mkdirSync(entrega, { mode: 0o750 });
-  const falsos = ruta('falsos');
-  fs.mkdirSync(falsos);
-  const python = await pythonFalso(falsos);
-  const detectorVivo = await detectorFalso({ dir: falsos, nombre: 'vivo', salida: SALIDA_BUENA });
-  const detectorR2f = await detectorFalso({ dir: falsos, nombre: 'r2f', salida: SALIDA_BUENA });
+  const ejecutables = ruta('ejecutables');
+  fs.mkdirSync(ejecutables);
+  for (const nombre of op.despliegues ?? []) fs.mkdirSync(path.join(ejecutables, nombre));
+  const plistWeb = ruta('web.plist');
+  const destino = op.shaProduccion ? `/inventado/ejecutable/${op.shaProduccion}/servidor.mjs` : '/inventado/servidor.mjs';
+  fs.writeFileSync(plistWeb, `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.inventado.web</string><key>ProgramArguments</key><array><string>/usr/bin/node</string><string>${destino}</string></array></dict></plist>\n`);
   const config = {
     odin, bandeja: path.join(odin, 'BANDEJA.md'), sesionesLog, proyectos, vigia, repoCodigo: codigo,
-    repoGestion: gestion, estado, entrega, python, detectorVivo, detectorR2f,
+    repoGestion: gestion, estado, entrega, ejecutables, plistWeb,
   };
-  return { config, rutas: { odin, codigo, gestion, sesionesLog, proyectos, vigia, estado, entrega, falsos }, ahoraMs: ahora };
+  return { config, rutas: { odin, codigo, gestion, sesionesLog, proyectos, vigia, estado, entrega, ejecutables, plistWeb }, ahoraMs: ahora };
 }
 
 /** @param {string} dir @returns {string[]} */

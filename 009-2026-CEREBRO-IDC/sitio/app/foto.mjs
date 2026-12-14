@@ -15,8 +15,8 @@ const FALLA = Object.freeze({ ok: false });
 const SESION_CAIDA = Object.freeze({ ok: false, sesionCaida: true });
 const NO_AUTORIZADO = 401;
 
-/** Tope de la foto serializada, en bytes (ESPECIFICACION §4: 64 KB). */
-export const TOPE_BYTES = 65536;
+/** Tope de la foto serializada, en bytes (ESPECIFICACION v0.19 §4: 1 MiB). */
+export const TOPE_BYTES = 1024 * 1024;
 
 /**
  * @param {unknown} dependencias

@@ -1,6 +1,6 @@
-// Analizador de la foto de Cerebro IDC (009): acepta un SUBCONJUNTO de JSON, no todo JSON
-// (ESPECIFICACION §4.2): solo ASCII, sin escapes de cadena, hasta 8 niveles de anidamiento.
-// Ve lo que JSON.parse esconde: claves duplicadas, escapes y lexemas de números.
+// Analizador de la foto de Cerebro IDC (009): JSON estricto con UTF-8 real (cerebro-2): admite
+// los escapes de JSON y el texto fuera de ASCII; rechaza controles crudos, sustitutos sueltos y
+// más de 8 niveles de anidamiento. Ve lo que JSON.parse esconde: claves duplicadas y lexemas de números.
 // Portable: sin node:, sin estado de módulo.
 
 /** Niveles máximos de arreglos y objetos anidados. */
@@ -20,11 +20,9 @@ const falla = (codigo) => {
   throw new ErrorAnalisis(codigo);
 };
 
-/** Código de la unidad en `pos`, FIN si no hay más; fuera de ASCII es NO_ASCII. */
+/** Código de la unidad en `pos`, FIN si no hay más. */
 function car(texto, pos) {
-  if (pos >= texto.length) return FIN;
-  const c = texto.charCodeAt(pos);
-  return c > 0x7f ? falla('NO_ASCII') : c;
+  return pos >= texto.length ? FIN : texto.charCodeAt(pos);
 }
 
 const esDigito = (c) => c >= 0x30 && c <= 0x39;
@@ -39,34 +37,45 @@ function saltarEspacios(texto, pos) {
   }
 }
 
+const ESCAPES = Object.freeze({
+  0x22: '"', 0x5c: '\\', 0x2f: '/', 0x62: '\b', 0x66: '\f', 0x6e: '\n', 0x72: '\r', 0x74: '\t',
+});
+
 /**
- * Tras `\`: el subconjunto no admite escapes. Siempre lanza: NO_ASCII si es `\uXXXX` que
- * decodifica fuera de ASCII; JSON para cualquier otro escape.
+ * Tras `\`: el escape de una letra o de `"`, `\` y `/`, o `\uXXXX`.
  * @param {string} texto
  * @param {number} pos posición de la barra
- * @returns {never}
+ * @returns {{texto: string, largo: number}} lo que decodifica y cuántas unidades ocupa
  */
-function revisarEscape(texto, pos) {
-  if (car(texto, pos + 1) !== 0x75) falla('JSON');
+function leerEscape(texto, pos) {
+  const c = car(texto, pos + 1);
+  if (Object.hasOwn(ESCAPES, c)) return { texto: ESCAPES[c], largo: 2 };
+  if (c !== 0x75) return falla('JSON');
   let valor = 0;
   for (let i = 2; i <= 5; i += 1) {
-    const c = car(texto, pos + i);
-    if (!esHex(c)) falla('JSON');
+    const h = car(texto, pos + i);
+    if (!esHex(h)) falla('JSON');
     valor = valor * 16 + Number.parseInt(texto[pos + i], 16);
   }
-  return valor > 0x7f ? falla('NO_ASCII') : falla('JSON');
+  return { texto: String.fromCharCode(valor), largo: 6 };
 }
+
+/** Un sustituto UTF-16 suelto no se puede escribir en UTF-8: no es texto válido. */
+const RE_SUSTITUTO_SUELTO = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 function leerTexto(texto, pos) {
   let p = pos + 1;
+  let valor = '';
   for (;;) {
     const c = car(texto, p);
     if (c === FIN || c < 0x20) falla('JSON');
     if (c === 0x22) {
-      return { nodo: Object.freeze({ tipo: 'texto', valor: texto.slice(pos + 1, p) }), pos: p + 1 };
+      if (RE_SUSTITUTO_SUELTO.test(valor)) falla('JSON');
+      return { nodo: Object.freeze({ tipo: 'texto', valor }), pos: p + 1 };
     }
-    if (c === 0x5c) revisarEscape(texto, p);
-    p += 1;
+    const e = c === 0x5c ? leerEscape(texto, p) : { texto: texto[p], largo: 1 };
+    valor += e.texto;
+    p += e.largo;
   }
 }
 
@@ -156,10 +165,9 @@ function leerValor(texto, pos, prof) {
 }
 
 /**
- * Analiza un texto del subconjunto de JSON que admite la foto (no todo JSON válido: sin
- * escapes de cadena, solo ASCII, máximo 8 niveles). Nunca lanza.
+ * Analiza un texto JSON estricto (máximo 8 niveles, claves únicas). Nunca lanza.
  * @param {string} texto
- * @returns {Readonly<{ok: true, nodo: object} | {ok: false, codigo: 'JSON'|'DUPLICADA'|'NO_ASCII'}>}
+ * @returns {Readonly<{ok: true, nodo: object} | {ok: false, codigo: 'JSON'|'DUPLICADA'}>}
  */
 export function analizar(texto) {
   try {

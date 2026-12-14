@@ -5,6 +5,7 @@
  * - Solo GET y HEAD; MIME de lista cerrada; el archivo se resuelve con `realpath` dentro de `sitio/`.
  * - Aplica a cada respuesta los encabezados del mismo `sitio/_headers` que se publica.
  * - `/foto.json` sale de un proveedor controlado por la prueba: nunca de disco.
+ * - `/eventos` (SSE) sale de otro proveedor; sin él da 404, como el servidor del PR 1 (sin SSE).
  * - `esquema/` (F2) se sirve como cualquier archivo de `sitio/`: el validador es el real.
  */
 import { createServer } from 'node:http';
@@ -122,6 +123,22 @@ async function respuestaDeFoto(proveedor) {
 }
 
 /**
+ * Abre el flujo de `/eventos`: escribe los trozos y deja la conexión abierta hasta que la cierre el cliente.
+ * @param {import('node:http').ServerResponse} res
+ * @param {ReadonlyMap<string, string>} encabezados
+ * @param {Function | undefined} proveedor `() => {estado, trozos?: string[]}`
+ */
+async function responderEventos(res, encabezados, proveedor) {
+  /** @type {any} */
+  let r = { estado: 404 };
+  try { if (typeof proveedor === 'function') r = await proveedor(); } catch { r = { estado: 500 }; }
+  if (r?.estado !== 200) return responder(res, encabezados, { estado: Number.isInteger(r?.estado) ? r.estado : 500 });
+  res.writeHead(200, { ...Object.fromEntries(encabezados), 'Cache-Control': 'no-store', 'Content-Type': `text/event-stream${UTF8}` });
+  for (const trozo of r.trozos ?? []) res.write(trozo);
+  return undefined;
+}
+
+/**
  * @param {string} raiz
  * @param {{encabezados?: ReadonlyMap<string, string>}} opciones
  * @returns {Promise<ReadonlyMap<string, string>>}
@@ -132,8 +149,9 @@ async function cargarEncabezados(raiz, opciones) {
 
 /**
  * Levanta el servidor. `opciones.raiz`: carpeta a servir; `opciones.foto`: proveedor de `/foto.json`
- * (`() => {estado, cuerpo, demoraMs?}`); `opciones.encabezados`: sustituye a `_headers`.
- * @param {{raiz?: string, foto?: Function, encabezados?: ReadonlyMap<string, string>}} [opciones]
+ * (`() => {estado, cuerpo, demoraMs?}`); `opciones.eventos`: proveedor de `/eventos` (`() => {estado, trozos?}`);
+ * `opciones.encabezados`: sustituye a `_headers`.
+ * @param {{raiz?: string, foto?: Function, eventos?: Function, encabezados?: ReadonlyMap<string, string>}} [opciones]
  * @returns {Promise<{url: string, puerto: number, cerrar: () => Promise<void>}>}
  */
 export async function iniciarServidor(opciones = {}) {
@@ -152,7 +170,7 @@ export async function iniciarServidor(opciones = {}) {
     if (!METODOS_ADMITIDOS.has(metodo)) return responder(res, encabezados, { ...base, estado: 405, extra: { Allow: 'GET, HEAD' } });
     const segmentos = segmentosSeguros(req.url);
     if (segmentos === null) return responder(res, encabezados, { ...base, estado: 404 });
-    return responderRuta(res, encabezados, { ...base, segmentos, raizReal, foto: opciones.foto });
+    return responderRuta(res, encabezados, { ...base, segmentos, raizReal, foto: opciones.foto, eventos: opciones.eventos });
   };
   const servidor = createServer((req, res) => { atender(req, res).catch(() => { if (!res.headersSent) responder(res, encabezados, { estado: 500 }); }); });
   await new Promise((ok) => servidor.listen(0, '127.0.0.1', () => ok(undefined)));
@@ -167,10 +185,11 @@ export async function iniciarServidor(opciones = {}) {
 /**
  * @param {import('node:http').ServerResponse} res
  * @param {ReadonlyMap<string, string>} encabezados
- * @param {{metodo: string, segmentos: string[], raizReal: string, foto?: Function}} c
+ * @param {{metodo: string, segmentos: string[], raizReal: string, foto?: Function, eventos?: Function}} c
  */
-async function responderRuta(res, encabezados, { metodo, segmentos, raizReal, foto }) {
+async function responderRuta(res, encabezados, { metodo, segmentos, raizReal, foto, eventos }) {
   const [primero] = segmentos;
+  if (segmentos.length === 1 && primero === 'eventos') return responderEventos(res, encabezados, eventos);
   if (segmentos.length === 1 && primero === 'foto.json') {
     const r = await respuestaDeFoto(foto);
     return responder(res, encabezados, { metodo, estado: r?.estado ?? 500, cuerpo: r?.cuerpo, tipo: `application/json${UTF8}` });

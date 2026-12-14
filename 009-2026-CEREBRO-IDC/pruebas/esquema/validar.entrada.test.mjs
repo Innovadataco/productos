@@ -1,4 +1,4 @@
-// S3: lo que validarFoto decide antes de mirar la estructura: tipo de entrada, tamaño y ASCII.
+// S3: lo que validarFoto decide antes de mirar la estructura: tipo de entrada, tamaño (1 MiB) y UTF-8.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validarFoto, CODIGOS } from '../../sitio/esquema/validar.mjs';
@@ -9,8 +9,8 @@ const HOSTIL = 2 ** 15;
 
 const rechaza = (texto, codigo) => assert.deepEqual(validarFoto(texto), { ok: false, codigo });
 
-test('entrada: exporta los 12 códigos del contrato, congelados y sin SIN_IMPLEMENTAR', () => {
-  assert.deepEqual([...CODIGOS], ['TAMANO', 'NO_ASCII', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO',
+test('entrada: exporta los 11 códigos del contrato, congelados y sin SIN_IMPLEMENTAR', () => {
+  assert.deepEqual([...CODIGOS], ['TAMANO', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO',
     'TIPO', 'LISTA', 'FORMATO', 'RANGO', 'CONDICION', 'COHERENCIA']);
   assert.ok(Object.isFrozen(CODIGOS));
 });
@@ -23,52 +23,44 @@ test('entrada: lo que no es texto -> JSON y nunca lanza', () => {
   }
 });
 
-test('entrada: 65 536 bytes exactos pasan y 65 537 -> TAMANO', () => {
-  assert.equal(validarFoto(rellenarA(fotoTexto(), 65536)).ok, true);
-  rechaza(rellenarA(fotoTexto(), 65537), 'TAMANO');
+test('entrada: 1 MiB exacto pasa y 1 MiB + 1 byte -> TAMANO', () => {
+  const mib = 1024 * 1024;
+  const base = fotoTexto();
+  const exacto = base + ' '.repeat(mib - Buffer.byteLength(base));
+  assert.equal(validarFoto(exacto).ok, true);
+  rechaza(`${exacto} `, 'TAMANO');
 });
 
 test('entrada: el tamaño se mide en bytes, no en caracteres', () => {
-  rechaza(`"${'é'.repeat(33000)}"`, 'TAMANO');
-  rechaza(`"${'😀'.repeat(20000)}"`, 'TAMANO');
-  rechaza(`"${'é'.repeat(32768)}"`, 'TAMANO');
-  rechaza(`"${'é'.repeat(32767)}"`, 'NO_ASCII');
+  const mib = 1024 * 1024;
+  rechaza(`"${'é'.repeat(mib / 2)}"`, 'TAMANO');
+  rechaza(`"${'😀'.repeat(mib / 4)}"`, 'TAMANO');
+  rechaza(`"${'é'.repeat(mib / 2 - 2)}"`, 'TIPO');
 });
 
-test('entrada: TAMANO se revisa antes que JSON y que NO_ASCII', () => {
-  rechaza('x'.repeat(70000), 'TAMANO');
-  rechaza(`１${' '.repeat(65536)}`, 'TAMANO');
+test('entrada: TAMANO se revisa antes que JSON', () => {
+  rechaza('x'.repeat(1024 * 1024 + 1), 'TAMANO');
 });
 
-test('entrada: carácter fuera de ASCII en cualquier lugar -> NO_ASCII', () => {
+test('entrada: el texto fuera de ASCII (tildes, emoji, ancho completo) es texto válido, no un rechazo', () => {
   const base = fotoTexto();
-  rechaza(base.replace('"10:15"', '"１０:１５"'), 'NO_ASCII');
-  rechaza(base.replace('"10:15"', '"10 15"'), 'NO_ASCII');
-  rechaza(`﻿${base}`, 'NO_ASCII');
-  rechaza(base.replace('"SANO"', '"SANO" '), 'NO_ASCII');
-  rechaza(base.replace('"SANO"', '"CAÍDO"'), 'NO_ASCII');
-  rechaza(base.replace('"SANO"', '"\ud800"'), 'NO_ASCII');
-  rechaza(base.replace('"esquema"', '"esquemá"'), 'NO_ASCII');
-});
-
-test('entrada: NO_ASCII crudo gana a un error de sintaxis posterior', () => {
-  rechaza('{"a":１,', 'NO_ASCII');
-  rechaza('{{ １', 'NO_ASCII');
+  assert.equal(validarFoto(base.replace('"10:15"', '"10:15" ')).ok, true);
+  assert.equal(validarFoto(base.replace('Revisar el plan', 'Revisar ñandú １０ 😀')).ok, true);
+  assert.equal(validarFoto(`\ufeff${base}`).ok, false);
 });
 
 test('entrada: texto vacío o mal formado -> JSON', () => {
   for (const t of ['', '   ', 'no es json', '{"a":', '{"a":1,}', 'NaN']) rechaza(t, 'JSON');
 });
 
-test('entrada: escapes fuera de ASCII -> NO_ASCII; escapes ASCII -> JSON', () => {
-  rechaza(fotoTexto().replace('"10:15"', '"\\uff11\\uff10:15"'), 'NO_ASCII');
-  rechaza(fotoTexto().replace('"10:15"', '"\\u0031\\u0030:15"'), 'JSON');
-  rechaza(fotoTexto().replace('"10:15"', '"10\\n15"'), 'JSON');
+test('entrada: los escapes de JSON (incluido \\u) se decodifican y pasan', () => {
+  const r = validarFoto(fotoTexto().replace('Revisar el plan', 'Revisar \\u00e9 \\n \\" \\\\ el plan'));
+  assert.equal(r.ok, true);
+  assert.equal(r.foto.bandeja[0].titulo, 'Revisar é \n " \\ el plan de ejemplo');
 });
 
 test('entrada: clave duplicada en la foto -> DUPLICADA', () => {
-  const dup = fotoTexto().replace('"lider": {"estado": "TRABAJANDO"}',
-    '"lider": {"estado": "TRABAJANDO", "estado": "ACTIVO"}');
+  const dup = fotoTexto().replace('"commits_hoy": 12', '"commits_hoy": 12,\n "commits_hoy": 13');
   assert.notEqual(dup, fotoTexto());
   rechaza(dup, 'DUPLICADA');
 });

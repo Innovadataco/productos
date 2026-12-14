@@ -83,7 +83,8 @@ test('al iniciar: pinta «cargando», el reloj y pide la foto una vez', async ()
   assert.equal(m.elementos.get('cab-estado-texto').textContent, 'SIN DATOS');
   assert.equal(m.elementos.get('reloj').textContent, '10:22:00');
   assert.deepEqual(m.llamadas, ['foto.json']);
-  assert.equal(m.creados.length, 11);
+  assert.equal(m.creados.filter((e) => e.etiqueta === 'g').length, 19, 'el grafo se dibuja al iniciar: 19 cajas');
+  assert.equal(m.creados.filter((e) => e.clases.has('linea')).length, 22, 'y 22 líneas fijas');
 });
 
 test('registra una lectura cada 60 s y un reloj cada 1 s, y nada más', () => {
@@ -95,8 +96,9 @@ test('foto buena: estado-viva con los valores de la foto', async () => {
   const m = montar();
   await asentar(m);
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
-  assert.equal(m.elementos.get('cab-bandeja').textContent, '3 abiertos');
-  assert.equal(m.elementos.get('fila-0-frase').textContent, '2 commits nuevos en el repo de código · Cerebro IDC');
+  assert.equal(m.elementos.get('cab-bandeja').textContent, '2 abiertos');
+  const fila = m.elementos.get('filas').hijos[1];
+  assert.equal(fila.hijos[0].hijos[2].textContent, '2 commits nuevos en el repo de código · Cerebro IDC');
 });
 
 test('cada 60 s vuelve a pedir la foto y cada 1 s repinta el reloj con la hora nueva', async () => {
@@ -139,7 +141,8 @@ test('E2: foto buena y luego mala vacía los valores; al recuperarse vuelve', as
   assert.equal(m.doc.body.clases.has('estado-viva'), true);
   lectura(); await asentar(m);
   assert.deepEqual([...m.doc.body.clases], ['estado-error']);
-  assert.equal(m.elementos.get('nodo-lider-estado').textContent, '');
+  assert.equal(m.elementos.get('cab-bandeja').textContent, '', 'la cabecera queda vacía');
+  assert.equal(m.elementos.get('hoja').clases.has('abierta'), false);
   lectura(); await asentar(m);
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
   assert.equal(m.llamadas.length, 3);
@@ -244,7 +247,7 @@ test('orden: una lectura vieja que llega antes que una nueva todavía pendiente 
   soltarVieja(resp(TEXTO_FOTO));
   await asentar(m);
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
-  assert.equal(m.elementos.get('cab-bandeja').textContent, '3 abiertos');
+  assert.equal(m.elementos.get('cab-bandeja').textContent, '2 abiertos');
 });
 
 test('orden: una lectura vieja que llega después de una nueva ya aplicada se descarta', async () => {

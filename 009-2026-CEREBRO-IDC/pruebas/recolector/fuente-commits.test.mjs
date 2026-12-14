@@ -126,13 +126,14 @@ test('commits: un rango mal formado da FUENTE', async () => {
   });
 });
 
-test('commits: ni el mensaje ni el autor ni el hash salen en el resultado', async () => {
+test('commits: sale el asunto, pero ni el cuerpo del mensaje ni el autor ni el hash ni los archivos', async () => {
   await conRepos(async ({ rutas, lector }) => {
-    const sha = confirmar(rutas.codigo, { archivos: { '002-2026-PROTECCION-INFANTIL/archivo-secreto-abc.txt': '1' }, mensaje: 'mensaje-inventado-777', ms: AHORA - HORA });
+    const sha = confirmar(rutas.codigo, { archivos: { '002-2026-PROTECCION-INFANTIL/archivo-inventado-abc.txt': '1' }, mensaje: 'asunto-inventado-777\n\ncuerpo-inventado-888', ms: AHORA - HORA });
     const r = await lector(rango(AHORA - 24 * HORA));
     const texto = JSON.stringify(r.valor);
-    for (const dato of ['mensaje-inventado', 'archivo-secreto', 'Prueba', 'example.invalid', sha.slice(0, 8)]) assert.equal(texto.includes(dato), false, dato);
-    assert.deepEqual(Object.keys(r.valor[0]).sort(), ['autoSync', 'carpeta', 'ms', 'nuevo', 'repo']);
+    for (const dato of ['cuerpo-inventado', 'archivo-inventado', 'Prueba', 'example.invalid', sha.slice(0, 8)]) assert.equal(texto.includes(dato), false, dato);
+    assert.ok(texto.includes('asunto-inventado-777'));
+    assert.deepEqual(Object.keys(r.valor[0]).sort(), ['asunto', 'autoSync', 'carpeta', 'ms', 'nuevo', 'repo']);
   });
 });
 

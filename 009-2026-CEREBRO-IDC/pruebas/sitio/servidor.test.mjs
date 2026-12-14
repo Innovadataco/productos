@@ -273,3 +273,50 @@ test('el sitio real trae el validador de F2 y no trae foto.json; el simulado ya 
   assert.throws(() => readFileSync(new URL('./simulado/validar.simulado.mjs', import.meta.url)), { code: 'ENOENT' });
   assert.equal(/simulad/i.test(readFileSync(new URL('./servidor.mjs', import.meta.url), 'utf8')), false);
 });
+
+test('/eventos sin proveedor da 404 (el PR 1 sale sin SSE en el servidor), aunque haya un archivo', async () => {
+  await conRaizTemporal(async ({ raiz }) => {
+    writeFileSync(join(raiz, 'eventos'), 'DEL-DISCO');
+    await conServidor({ raiz }, async (s) => {
+      const r = await pedir(s, '/eventos');
+      assert.equal(r.status, 404);
+      assert.equal(r.cuerpo.includes('DEL-DISCO'), false);
+    });
+  });
+});
+
+/** Lee el flujo de /eventos hasta tener los bytes pedidos y lo cierra. @param {{puerto: number}} s @param {number} minimo */
+function leerFlujo(s, minimo) {
+  return new Promise((ok, mal) => {
+    const req = http.request({ host: '127.0.0.1', port: s.puerto, path: '/eventos', agent: false }, (res) => {
+      let texto = '';
+      res.setEncoding('utf8');
+      const fin = () => { req.destroy(); ok({ status: res.statusCode, headers: res.headers, texto }); };
+      res.on('data', (t) => { texto += t; if (texto.length >= minimo) fin(); });
+      res.on('end', fin);
+    });
+    req.on('error', (e) => { if (/** @type {any} */ (e).code !== 'ECONNRESET') mal(e); });
+    req.end();
+  });
+}
+
+test('/eventos con proveedor: flujo text/event-stream con sus trozos, sin caché y con los encabezados del sitio', async () => {
+  const trozos = ['id: 1\nevent: foto\ndata: {"a":"ñ <b>"}\n\n', 'event: ping\ndata: 0\n\n'];
+  await conServidor({ eventos: () => ({ estado: 200, trozos }) }, async (s) => {
+    const r = /** @type {any} */ (await leerFlujo(s, trozos.join('').length));
+    assert.equal(r.status, 200);
+    assert.equal(r.headers['content-type'], 'text/event-stream; charset=utf-8');
+    assert.equal(r.headers['cache-control'], 'no-store');
+    assert.ok(NOMBRES.every((n) => r.headers[n.toLowerCase()] !== undefined), 'lleva los encabezados de _headers');
+    assert.equal(r.texto, trozos.join(''));
+  });
+});
+
+test('/eventos con un proveedor que da 404 o que lanza: 404 y 500 sin detalle', async () => {
+  await conServidor({ eventos: () => ({ estado: 404 }) }, async (s) => { assert.equal((await pedir(s, '/eventos')).status, 404); });
+  await conServidor({ eventos: () => { throw new Error('DETALLE-INTERNO'); } }, async (s) => {
+    const r = await pedir(s, '/eventos');
+    assert.equal(r.status, 500);
+    assert.equal(r.cuerpo.includes('DETALLE-INTERNO'), false);
+  });
+});

@@ -1,25 +1,234 @@
 {
-  "esquema": "cerebro-1",
-  "generada": "2026-12-17T10:20-05:00",
-  "cabecera": {"estado_general": "NOMINAL", "bandeja_abiertos": 3,
-               "odin_sincronizado": true, "odin_pendientes": "0", "odin_ultima_sync": "10:07"},
-  "nodos": {
-    "ceo_idc": {"estado": "ESPERANDO"},
-    "lider": {"estado": "TRABAJANDO"},
-    "fabrica_pi": {"estado": "EN_PAUSA"},
-    "desarrollo_pi": {"estado": "EN_PAUSA"},
-    "fabrica_inv": {"estado": "ACTIVO"},
-    "desarrollo_inv": {"estado": "TRABAJANDO"},
-    "fabrica_cerebro": {"estado": "ACTIVO"},
-    "desarrollo_cerebro": {"estado": "TRABAJANDO"},
-    "github": {"commits_hoy": 12},
-    "produccion": {"estado": "SANO", "arriba": 4, "total": 4}
+ "esquema": "cerebro-2",
+ "generada": "2026-12-17T10:20-05:00",
+ "cabecera": {
+  "estado_general": "NOMINAL",
+  "bandeja_abiertos": 2,
+  "odin_sincronizado": true,
+  "odin_pendientes": "0",
+  "odin_ultima_sync": "10:07"
+ },
+ "nodos": {
+  "ceo_idc": {
+   "estado": "ESPERANDO",
+   "ultima_hora": null,
+   "ultima_texto": null,
+   "rol_deducido": false
   },
-  "eventos": [
-    {"hora": "10:15", "tipo": "COMMIT", "de": "desarrollo_cerebro", "para": "github", "repo": "codigo", "producto": "cerebro", "cantidad": 2},
-    {"hora": "10:07", "tipo": "ODIN_SYNC", "de": "bandeja", "para": "github", "repo": null, "producto": null, "cantidad": null},
-    {"hora": "10:01", "tipo": "CIERRE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null},
-    {"hora": "09:58", "tipo": "MENSAJE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null},
-    {"hora": "09:40", "tipo": "RECUPERA", "de": null, "para": "produccion", "repo": null, "producto": "bi", "cantidad": null}
-  ]
+  "lider": {
+   "estado": "TRABAJANDO",
+   "ultima_hora": "10:19",
+   "ultima_texto": "Edit plan-ficticio.md · actualiza el plan de ejemplo",
+   "rol_deducido": false
+  },
+  "fabrica_pi": {
+   "estado": "EN_PAUSA",
+   "ultima_hora": null,
+   "ultima_texto": null,
+   "rol_deducido": false
+  },
+  "desarrollo_pi": {
+   "estado": "EN_PAUSA",
+   "ultima_hora": null,
+   "ultima_texto": null,
+   "rol_deducido": false
+  },
+  "fabrica_inv": {
+   "estado": "ACTIVO",
+   "ultima_hora": "09:30",
+   "ultima_texto": "Respondió: todo listo para la revisión de ejemplo.",
+   "rol_deducido": true
+  },
+  "desarrollo_inv": {
+   "estado": "TRABAJANDO",
+   "ultima_hora": "10:18",
+   "ultima_texto": "Bash · corre las pruebas de ejemplo",
+   "rol_deducido": false
+  },
+  "fabrica_cerebro": {
+   "estado": "ACTIVO",
+   "ultima_hora": "10:02",
+   "ultima_texto": "Respondió con «comillas» y <etiquetas> de ejemplo.",
+   "rol_deducido": false
+  },
+  "desarrollo_cerebro": {
+   "estado": "TRABAJANDO",
+   "ultima_hora": "10:20",
+   "ultima_texto": "Read · lee el archivo de ejemplo",
+   "rol_deducido": false
+  },
+  "auditoria": {
+   "estado": "EN_PAUSA",
+   "ultima_hora": null,
+   "ultima_texto": null,
+   "rol_deducido": false
+  },
+  "parte_diario": {
+   "estado": "ACTIVO",
+   "ultima_hora": "07:00",
+   "ultima_texto": "Escribió el parte diario de ejemplo.",
+   "rol_deducido": false
+  },
+  "github": {
+   "commits_hoy": 12,
+   "estado": "USADA",
+   "ultima_hora": "10:16",
+   "ultima_texto": "gh pr create · PR ficticio 12"
+  },
+  "google_mcp": {
+   "estado": "SIN_USO",
+   "ultima_hora": null,
+   "ultima_texto": null
+  },
+  "vps": {
+   "estado": "USADA",
+   "ultima_hora": "10:18",
+   "ultima_texto": "ssh · servidor-ficticio"
+  },
+  "cloudflare": {
+   "estado": "SIN_USO",
+   "ultima_hora": null,
+   "ultima_texto": null
+  },
+  "telegram": {
+   "estado": "SIN_USO",
+   "ultima_hora": null,
+   "ultima_texto": null
+  },
+  "produccion": {
+   "estado": "SANO",
+   "arriba": 4,
+   "total": 4
+  }
+ },
+ "bandeja": [
+  {
+   "de": "ceo_idc",
+   "para": "lider",
+   "fecha": "17-12 09:58",
+   "titulo": "Revisar el plan de ejemplo",
+   "cuerpo": "Primera línea del cuerpo.\n  - Segunda línea con ñ y «comillas»."
+  },
+  {
+   "de": null,
+   "para": "lider",
+   "fecha": "16-12",
+   "titulo": "Pendiente ficticio sin remitente",
+   "cuerpo": ""
+  }
+ ],
+ "eventos": [
+  {
+   "hora": "10:20",
+   "tipo": "SESION",
+   "de": "desarrollo_cerebro",
+   "para": null,
+   "repo": null,
+   "producto": null,
+   "cantidad": null,
+   "texto": "Read · lee el archivo de ejemplo",
+   "detalle": null,
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": null
+  },
+  {
+   "hora": "10:15",
+   "tipo": "COMMIT",
+   "de": "desarrollo_cerebro",
+   "para": "github",
+   "repo": "codigo",
+   "producto": "cerebro",
+   "cantidad": 2,
+   "texto": "feat: agrega el ejemplo uno",
+   "detalle": "feat: agrega el ejemplo uno\nfix: corrige el ejemplo dos",
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": null
+  },
+  {
+   "hora": "10:12",
+   "tipo": "SESION_MSG",
+   "de": "lider",
+   "para": "fabrica_cerebro",
+   "repo": null,
+   "producto": null,
+   "cantidad": null,
+   "texto": "Hola, esto es un mensaje de ejemplo.",
+   "detalle": null,
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": "Fábrica Cerebro"
+  },
+  {
+   "hora": "10:07",
+   "tipo": "ODIN_SYNC",
+   "de": "bandeja",
+   "para": "github",
+   "repo": null,
+   "producto": null,
+   "cantidad": null,
+   "texto": null,
+   "detalle": null,
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": null
+  },
+  {
+   "hora": "10:01",
+   "tipo": "CIERRE",
+   "de": "ceo_idc",
+   "para": "lider",
+   "repo": null,
+   "producto": null,
+   "cantidad": null,
+   "texto": "Título del ítem cerrado",
+   "detalle": null,
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": null
+  },
+  {
+   "hora": "09:58",
+   "tipo": "MENSAJE",
+   "de": "ceo_idc",
+   "para": "lider",
+   "repo": null,
+   "producto": null,
+   "cantidad": null,
+   "texto": "Revisar el plan de ejemplo",
+   "detalle": "Primera línea del cuerpo.\n  - Segunda línea con ñ y «comillas».",
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": null
+  },
+  {
+   "hora": "09:40",
+   "tipo": "RECUPERA",
+   "de": null,
+   "para": "produccion",
+   "repo": null,
+   "producto": "bi",
+   "cantidad": null,
+   "texto": null,
+   "detalle": null,
+   "herramienta": null,
+   "objetivo": null,
+   "para_nombre": null
+  },
+  {
+   "hora": "09:30",
+   "tipo": "INTEGRACION",
+   "de": "desarrollo_inv",
+   "para": "vps",
+   "repo": null,
+   "producto": "inversiones",
+   "cantidad": null,
+   "texto": null,
+   "detalle": null,
+   "herramienta": "ssh",
+   "objetivo": "servidor-ficticio",
+   "para_nombre": null
+  }
+ ]
 }

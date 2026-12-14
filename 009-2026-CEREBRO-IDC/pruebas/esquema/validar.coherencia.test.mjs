@@ -42,7 +42,7 @@ test('coherencia: odin_sincronizado true con "1_9" o "10_MAS" -> COHERENCIA', ()
 test('coherencia: se revisa al final: un error de campo gana a la incoherencia', () => {
   const r = validarFoto(conCambios([...produccion('SANO', 3, 4), [['cabecera', 'estado_general'], 'x']]));
   assert.deepEqual(r, { ok: false, codigo: 'LISTA' });
-  const e = validarFoto(conCambios([...produccion('SANO', 3, 4), [['eventos', 0, 'repo'], null]]));
+  const e = validarFoto(conCambios([...produccion('SANO', 3, 4), [['eventos', 1, 'repo'], null]]));
   assert.deepEqual(e, { ok: false, codigo: 'CONDICION' });
 });
 

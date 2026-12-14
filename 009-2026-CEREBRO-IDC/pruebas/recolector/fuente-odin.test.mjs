@@ -237,14 +237,14 @@ test('odin: el reflog se lee con log -g --date=unix y %gd (la hora del movimient
   });
 });
 
-test('odin: los ODIN_SYNC del reflog respetan el tope de 50 eventos y el orden al mezclarse', async () => {
+test('odin: los ODIN_SYNC del reflog respetan el tope de 200 eventos y el orden al mezclarse', async () => {
   await conRepo(async ({ repo }) => {
-    reflog(repo, Array.from({ length: 70 }, (_, i) => AHORA - (i + 1) * MIN));
+    reflog(repo, Array.from({ length: 250 }, (_, i) => AHORA - (i + 1) * MIN));
     const r = await leer(repo);
-    assert.equal(r.valor.syncs.length, 70);
+    assert.equal(r.valor.syncs.length, 250);
     const eventos = mezclarEventos({ bandeja: [], syncs: r.valor.syncs, estado: [], ahoraMs: AHORA });
-    assert.equal(eventos.length, 50);
-    assert.deepEqual(eventos.map((e) => e.ms), Array.from({ length: 50 }, (_, i) => AHORA - (i + 1) * MIN));
+    assert.equal(eventos.length, 200);
+    assert.deepEqual(eventos.map((e) => e.ms), Array.from({ length: 200 }, (_, i) => AHORA - (i + 1) * MIN));
     assert.ok(eventos.every((e) => e.tipo === 'ODIN_SYNC' && e.de === 'bandeja' && e.para === 'github'));
   });
 });

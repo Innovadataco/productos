@@ -1,14 +1,15 @@
 # AGENTS.md · 009 · CEREBRO IDC
 
-Centro de operación web de IDC, **público y de solo lectura**. Muestra el flujo de la operación: entre qué roles van los mensajes (nunca su texto), el estado de cada rol, los commits del día y la salud de los productos. La fase 1 es una sola página, «Control de operación»: cabecera de estado, mapa del flujo, consola de eventos de las últimas 24 horas y versión para celular. No tiene acciones, inicio de sesión ni búsqueda.
+Centro de operación web de IDC, **interno, de solo lectura y detrás de un inicio de sesión propio**. Muestra el flujo de la operación: qué hace cada agente, entre qué roles van los mensajes y su texto, las llamadas a las integraciones, los commits del día, los despliegues y la salud de los productos. Es una sola página, «Control de operación»: cabecera de estado, grafo vertical del flujo, lista cronológica de los mensajes y versión para celular. No tiene acciones ni búsqueda.
 
 El producto (contexto, especificación, FORMA y plan de despliegue) vive en la gestión de 009, que es privada. Lo que manda sobre qué sale a la página es la **especificación §4 (lista positiva)**, y el texto exacto de la pantalla es la **FORMA**. Lo que no está ahí no se construye.
 
 ## Stack
-- **Página:** archivos estáticos (HTML, CSS y JavaScript), sin construcción, sin servidor y **sin dependencias en tiempo de ejecución**. Se publica en Cloudflare Pages por subida directa, sin integración con Git. La página solo pide su propia foto, al mismo origen.
-- **Foto:** un JSON de esquema cerrado (`esquema: "cerebro-1"`), con valores de listas cerradas, formatos fijos y rangos. Es lo único que cambia entre publicaciones.
+- **Página:** archivos estáticos (HTML, CSS y JavaScript como módulos), sin construcción y **sin dependencias en tiempo de ejecución**. Solo pide su propia foto, al mismo origen.
+- **Servidor (`servidor/`):** Node sin dependencias, en `127.0.0.1` del Mac, detrás de un túnel de Cloudflare. Exige sesión (usuario y clave propios, cookie) para toda ruta salvo `/login`, y sirve la página y la foto. Lo programa la capa común; en este repo no se programa nada.
+- **Foto:** un JSON de esquema cerrado (`esquema: "cerebro-2"`): estados, tipos y nodos de listas cerradas, horas y formatos fijos, y textos libres con tope de largo. Máximo 200 eventos y 1 MiB; si no cabe, se recortan primero los detalles más viejos.
 - **Validador único:** un solo módulo que usan el recolector, el que publica y la página. Ningún componente tiene su propia validación.
-- **Recolector:** proceso del Mac que lee las fuentes, deriva la foto (nunca copia texto de una fuente) y la pasa por la compuerta. Lo programa la capa común; en este repo no se programa nada.
+- **Recolector:** proceso del Mac que lee las fuentes locales (BANDEJA y ODIN, commits, `sesiones.log`, las transcripciones de Claude Code de forma incremental y con topes, el plist del servidor y las carpetas de despliegue), arma la foto y la pasa por la compuerta. El comando completo de las llamadas de herramientas solo sale con `--integracion-detalle si`; por omisión (`no`) sale solo la herramienta y su objetivo. La herramienta de Bash, de telegram y los subcomandos salen de listas cerradas; la de MCP es el nombre que fija el servidor MCP, cortado a su tope, sin lista cerrada. El objetivo sale solo con formas estrictas y acotadas. Límite que queda (declarado, severidad BAJA): un valor con la forma de un nombre real sale tal cual, y no se distingue de uno: owner (hasta 39) y repo (hasta 100), un segmento de un endpoint de `gh api` (hasta 40), un host de ssh con forma de dominio o IPv4, un alias de ssh de hasta 24 caracteres (minúsculas, cifras y guion, empezando por letra), un destinatario de MCP con forma de correo (hasta 80) o un nombre corto o id de MCP (hasta 24). Lo programa la capa común.
 - Las herramientas de prueba y los comandos de los guardianes los fija el primer frente de código (esquema y validador) y se agregan en «Guardianes del CI».
 
 ## Cómo se trabaja: solo ECC
@@ -30,17 +31,22 @@ El producto (contexto, especificación, FORMA y plan de despliegue) vive en la g
 Los pone la capa común (Líder de Fábrica): workflow `cerebro.yml` con la compuerta `cerebro-gate`, candado de frontera `cerebro-frontera.yml` y la compuerta en el ruleset «Gate CI - main». Mientras no existan, ningún PR de 009 se mergea. Los comandos para correrlos en local se agregan aquí cuando existan.
 
 ## Privacidad (regla dura)
-El repo es público y la página también. Por eso todo va por **lista positiva**, nunca por lista de prohibidos.
-- **Lista positiva:** la foto solo lleva los campos de la especificación §4, con valores de listas cerradas, números con rango, horas o fechas. Todo en ASCII, sin campos adicionales ni claves duplicadas, y 64 KB como máximo.
-- **Nunca sale:** texto de los mensajes, mensajes de commit, autores, hashes, versiones, nombres de personas (el dueño es «Dirección»), montos, datos de 008, rutas, servidores, puertos, sesiones, llaves ni tokens.
-- **Compuerta antes de publicar:** derivar (nunca copiar) → esquema cerrado → los detectores de datos reales de 008 → entrega atómica. Quien publica revalida la foto, arma el sitio desde un manifiesto cerrado y solo entonces publica.
-- **Pintar solo desde la FORMA:** cada texto se escribe con `textContent` a partir de las tablas de la FORMA. Nunca `innerHTML` con datos. Un valor fuera de las tablas muestra «No se pudo leer la foto».
+**El repo es público; la página no.** Por decisión del dueño (especificación v0.19 y siguientes), la página muestra el contenido real sin enmascarar, y la barrera es el inicio de sesión. Por eso:
+- **En el repo, solo datos inventados** (ver «Datos»). Nada de transcripciones, rutas, sesiones, ids, comandos, hosts ni llaves reales en código, pruebas, fixtures, capturas o ejemplos.
+- **En la foto:** esquema cerrado, textos con tope de largo, el dueño siempre como «Dirección» y sin el comando completo de las herramientas salvo con el interruptor en `si`. Los detectores de 008 ya no forman parte de la compuerta de la foto (v0.19); siguen obligatorios sobre el repo antes de cada push.
+- **Compuerta antes de entregar:** armar → esquema cerrado → entrega atómica en modo 600, sin seguir enlaces.
+- **Pintar con `textContent`:** nunca `innerHTML`, `insertAdjacentHTML` ni `document.write` con datos. El SVG se arma con `createElementNS`. Un valor fuera del esquema muestra «No se pudo leer la foto».
 - **Encabezados:** CSP `default-src 'self'` sin scripts ni estilos en línea, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex` en todas las rutas. Sin analítica ni nada de terceros; las fuentes tipográficas, si las hay, alojadas en el mismo sitio.
 - **Errores:** un aviso o un error de validación lleva solo un código de una lista cerrada, nunca el valor que lo provocó.
 
+## Límites de accesibilidad declarados
+- **Control por voz o de interruptores por coordenadas (MEDIO):** en una línea con forma de L, el centro de su cuadro cae fuera del trazo y puede tocar la caja vecina. La lista cronológica lleva lo mismo que las líneas y se alcanza sin coordenadas. Si hace falta, el plan es envolver cada zona de foco en un `<g role="button">` con su propia zona de toque.
+- **Ruido del aviso de estado (BAJO):** al cargar se anuncia «EN VIVO» una vez, y con error «SIN DATOS» puede sonar dos veces.
+- El texto de las cajas del grafo no sigue el zoom de texto del sistema (la cabecera, la lista y el panel sí lo siguen). A 320 px queda por debajo del piso de 8,5 px, que se fija a 375 px.
+
 ## Datos
 - **Solo datos inventados** en código, pruebas, fixtures, commits y PR. Los archivos de prueba van marcados `.ficticio.`, como en 008.
-- En desarrollo, el recolector corre solo contra fuentes inventadas en carpetas temporales. La corrida contra las fuentes reales no se hace desde una rama y su salida no se versiona.
+- En desarrollo, el recolector corre solo contra fuentes inventadas en carpetas temporales. La corrida contra las fuentes reales no se hace desde una rama y su salida no se versiona. Una prueba que necesite algo con forma de llave lo arma en tiempo de ejecución, nunca como literal.
 - **Antes de cada push**, los detectores de 008 sobre las líneas agregadas de **todos** los commits del PR (`git diff -U0 origin/main...HEAD -- 009-2026-CEREBRO-IDC/`). Pasa solo con 0 coincidencias y ambos conteos de referencia mayores que 0. Una salida ilegible es falla. Ningún binario. Si no pasa, no hay push.
 
 ## Lo que no se toca
@@ -59,7 +65,12 @@ El repo es público y la página también. Por eso todo va por **lista positiva*
 ## Prohibido
 - Secretos, datos personales, negocio o legal en el repo.
 - Publicar desde una sesión de desarrollo o con una foto que no pasó la compuerta.
+- Exponer la página o la foto sin el inicio de sesión.
 - Tocar carpetas o workflows de otros productos.
 
 ---
-> **📋 Control del documento** · v1.0 · 2026-12-13 · Desarrollo Cerebro · creación (paso 4 del manual 02, Encargo 1 · F1), con el modelo del `AGENTS.md` de 008
+> **📋 Control del documento** · v2.3 · 2026-12-13 · Desarrollo Cerebro · por decisión de Fábrica Cerebro (M-1 del code-reviewer): un alias de ssh de hasta 24 caracteres sale tal cual y queda en el límite declarado; límites de accesibilidad declarados (N2 y N7 del a11y-architect, texto de las cajas)
+> v2.2 · 2026-12-13 · Desarrollo Cerebro · por la revisión final de seguridad: el límite declarado nombra también owner, host de ssh y destinatarios de MCP, y la herramienta de MCP no tiene lista cerrada
+> v2.1 · 2026-12-13 · Desarrollo Cerebro · delta de seguridad del recolector: el primer token de Bash, la herramienta de telegram y los subcomandos salen solo de listas cerradas; endpoint de `gh api`, repo, host de ssh y blancos de MCP con formas estrictas; la frase de «por omisión» declara el límite que queda
+> v2.0 · 2026-12-13 · Desarrollo Cerebro · por orden de Fábrica Cerebro (hallazgo H6 del security-reviewer): página interna con inicio de sesión, contenido real sin enmascarar (especificación v0.19+), esquema `cerebro-2`, servidor propio, interruptor `--integracion-detalle` y detectores solo sobre el repo
+> v1.0 · 2026-12-13 · Desarrollo Cerebro · creación (paso 4 del manual 02, Encargo 1 · F1), con el modelo del `AGENTS.md` de 008

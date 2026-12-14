@@ -27,11 +27,11 @@ function vistaCon(cambio, ahora = AHORA) {
 /** @param {any} vista @param {string} id */
 const nodo = (vista, id) => vista.nodos.find((/** @type {any} */ n) => n.id === id);
 
-test('foto de FORMA §10: cabecera NOMINAL verde, 3 abiertos ámbar, SINCRONIZADO · 10:07 verde', () => {
+test('foto de FORMA §10: cabecera NOMINAL verde, 2 abiertos ámbar, SINCRONIZADO · 10:07 verde', () => {
   const v = armarVista(foto(), AHORA);
   assert.equal(v.ok, true);
   assert.deepEqual(v.cabecera.estado, { texto: 'NOMINAL', color: 'c-verde' });
-  assert.deepEqual(v.cabecera.bandeja, { texto: '3 abiertos', color: 'c-ambar' });
+  assert.deepEqual(v.cabecera.bandeja, { texto: '2 abiertos', color: 'c-ambar' });
   assert.deepEqual(v.cabecera.odin, { texto: 'SINCRONIZADO · 10:07', color: 'c-verde' });
 });
 
@@ -46,7 +46,7 @@ test('foto de FORMA §10: los 12 nodos salen en el orden de la cuadrícula, con 
   const esperado = [
     ['direccion', 'DECIDE', 'c-violeta', false],
     ['ceo_idc', 'ESPERANDO', 'c-ambar', false],
-    ['bandeja', '3 ABIERTOS', 'c-ambar', false],
+    ['bandeja', '2 ABIERTOS', 'c-ambar', false],
     ['lider', 'TRABAJANDO', 'c-cian', false],
     ['fabrica_pi', 'EN PAUSA', 'c-gris', true],
     ['desarrollo_pi', 'EN PAUSA', 'c-gris', true],
@@ -165,6 +165,6 @@ test('foto vieja (15 min + 1 ms): SIN DATOS en cabecera y barra, rojo, nodos ate
 
 test('foto vieja: la cabecera de BANDEJA y ODIN conserva su último valor', () => {
   const v = armarVista(foto(), AHORA + 60 * MIN);
-  assert.deepEqual(v.cabecera.bandeja, { texto: '3 abiertos', color: 'c-ambar' });
+  assert.deepEqual(v.cabecera.bandeja, { texto: '2 abiertos', color: 'c-ambar' });
   assert.deepEqual(v.cabecera.odin, { texto: 'SINCRONIZADO · 10:07', color: 'c-verde' });
 });

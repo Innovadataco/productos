@@ -1,27 +1,124 @@
 /**
- * Orquestador de los pasos 1 a 4 de la compuerta (ESPECIFICACION §5), con todas
+ * Orquestador de la corrida: lee las fuentes (`fuentes.mjs`) y pasa por la compuerta
+ * (`compuerta.mjs`: derivar, validar la forma, entregar y guardar el estado), con todas
  * las dependencias inyectadas. Nunca lanza: devuelve `{ok:true}` o
- * `{ok:false, paso, codigo, salida}` con el codigo de salida del proceso. Una
- * excepcion no clasificada es `CAIDA` del paso donde ocurrio. Ningun texto de una
- * fuente, de una excepcion ni de un detector llega al resultado.
+ * `{ok:false, paso, codigo, salida}` con el codigo de salida del proceso. Una excepcion
+ * no clasificada es `CAIDA` del paso donde ocurrio. Ningun texto de una fuente ni de una
+ * excepcion llega al resultado.
  */
-import { leerBandeja, leerHistorial } from './fuente-bandeja.mjs';
-import { leerOdin } from './fuente-odin.mjs';
-import { leerRolesSesion, leerActividad } from './fuente-sesiones.mjs';
-import { leerVigia } from './fuente-vigia.mjs';
 import { crearLectorGit } from './fuente-commits.mjs';
-import { leerEstado, guardarEstado, siguienteEstado } from './estado.mjs';
-import { estadosRoles, transicionesVigia, produccion, eventosCommit, commitsHoy, mezclarEventos } from './derivar.mjs';
-import { armarFoto, serializar } from './foto.mjs';
-import { verificarDetectores } from './detectores.mjs';
+import { guardarEstado } from './estado.mjs';
 import { entregar } from './entrega.mjs';
-import { inicioDiaBogota, fechaValida } from './tiempo.mjs';
+import { escribirAtomico } from './atomico.mjs';
+import { abrirRegular } from './lectura.mjs';
+import { leerDespliegues } from './despliegues.mjs';
+import { estadoInicial } from './sesiones-incremental.mjs';
+import { leerFuentes } from './fuentes.mjs';
+import { compuerta } from './compuerta.mjs';
+import { fechaValida } from './tiempo.mjs';
 import { SALIDAS, salidaCaida } from './config.mjs';
-import { VENTANA_EVENTOS_MS } from './constantes.mjs';
 import { ok, congelar } from './resultado.mjs';
 
 /** Referencia de cada repo (Fabrica Cerebro, 13-12): codigo `origin/main` (nunca HEAD), gestion y odin `main`. Sin fetch. */
 const REFERENCIAS = congelar({ codigo: 'origin/main', gestion: 'main', odin: 'main' });
+
+/** El log de las fuentes: una linea por aviso, a stderr (recolectar.sh la descarta; el residente la deja en el log de launchd). */
+const registrarLinea = (linea) => { process.stderr.write(`${linea}\n`); };
+
+const ARCHIVO_SESIONES = 'sesiones.json';
+const MAXIMO_SESIONES_BYTES = 64 * 1024 * 1024;
+
+/** Version de la forma de `sesiones.json`: otra version (o ninguna) se descarta y se empieza de cero. */
+const VERSION_SESIONES = 1;
+const AVISO_SESIONES_GRANDE = 'aviso: sesiones.json pasa del tope y se descarta';
+
+/**
+ * Estado incremental -> JSON. Del archivo se guarda el desplazamiento menos los bytes pendientes, y NO los
+ * pendientes: la linea partida se vuelve a leer del archivo (la parte de una llamada a una herramienta no
+ * queda copiada en el estado).
+ */
+function sesionesAJson(estado) {
+  const archivos = Object.fromEntries(Object.entries(estado.archivos).map(([ruta, a]) => [ruta, {
+    desplazamiento: Math.max(0, a.desplazamiento - a.pendiente.length), ino: a.ino ?? null, mtimeMs: a.mtimeMs ?? null,
+  }]));
+  return JSON.stringify({
+    version: VERSION_SESIONES, archivos, sesiones: estado.sesiones, mensajes: estado.mensajes, llamadas: estado.llamadas, nombres: estado.nombres,
+  });
+}
+
+const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const esNumero = (v) => typeof v === 'number' && Number.isFinite(v);
+const esTexto = (v) => typeof v === 'string';
+const nuloOTexto = (v) => v === null || v === undefined || esTexto(v);
+
+const accionValida = (a) => a === null || a === undefined || (esObjeto(a) && esNumero(a.ms) && esTexto(a.texto));
+const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo);
+const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion);
+const llamadaValida = (l) => esObjeto(l) && esNumero(l.ms) && esTexto(l.para) && esTexto(l.herramienta) && nuloOTexto(l.objetivo) && nuloOTexto(l.detalle);
+const archivoValido = (a) => esObjeto(a) && Number.isSafeInteger(a.desplazamiento) && a.desplazamiento >= 0
+  && (a.ino === null || a.ino === undefined || esNumero(a.ino)) && (a.mtimeMs === null || a.mtimeMs === undefined || esNumero(a.mtimeMs));
+
+/** La forma interna completa del estado ya leido del JSON. */
+function formaValida(o) {
+  return Object.values(o.archivos).every(archivoValido) && Object.values(o.sesiones).every(sesionValida)
+    && o.mensajes.every(mensajeValido) && o.llamadas.every(llamadaValida) && Object.values(o.nombres).every(esTexto);
+}
+
+/**
+ * JSON -> estado incremental; `null` si no tiene la forma o es de otra version. Con `detalle` en falso
+ * (`--integracion-detalle no`) se descarta de las llamadas guardadas cualquier comando completo.
+ */
+function sesionesDeJson(texto, { detalle }) {
+  let o;
+  try {
+    o = JSON.parse(texto);
+  } catch {
+    return null;
+  }
+  if (!esObjeto(o) || o.version !== VERSION_SESIONES || !esObjeto(o.archivos) || !esObjeto(o.sesiones) || !Array.isArray(o.mensajes)) return null;
+  if (!Array.isArray(o.llamadas) || !esObjeto(o.nombres) || !formaValida(o)) return null;
+  const archivos = Object.fromEntries(Object.entries(o.archivos).map(([ruta, a]) => [ruta, { ...a, pendiente: Buffer.alloc(0) }]));
+  const llamadas = detalle ? o.llamadas : o.llamadas.map((l) => ({ ...l, detalle: null }));
+  const limpiado = !detalle && o.llamadas.some((l) => l.detalle !== null && l.detalle !== undefined);
+  return { estado: { archivos, sesiones: o.sesiones, mensajes: o.mensajes, llamadas, nombres: o.nombres }, limpiado };
+}
+
+/**
+ * Lee el estado incremental de las sesiones de `<estado>/sesiones.json`. Es solo un cache: ausente,
+ * ilegible, de otra version o con otra forma, se empieza de cero.
+ * @param {string} dir
+ * @param {boolean} detalle el interruptor `--integracion-detalle`
+ */
+async function leerSesionesGuardadas(dir, detalle) {
+  const abierto = await abrirRegular(`${dir}/${ARCHIVO_SESIONES}`);
+  if (!abierto.ok) return estadoInicial();
+  const { manejador, st } = abierto.valor;
+  try {
+    if (st.size > MAXIMO_SESIONES_BYTES) {
+      process.stderr.write(`${AVISO_SESIONES_GRANDE}\n`);
+      return estadoInicial();
+    }
+    const leido = sesionesDeJson(await manejador.readFile({ encoding: 'utf8' }), { detalle });
+    if (leido === null) return estadoInicial();
+    // Con `no`, el detalle viejo sale del disco ya, antes de que la corrida pueda fallar.
+    if (leido.limpiado) await guardarSesionesEn(dir, leido.estado);
+    return leido.estado;
+  } catch {
+    return estadoInicial();
+  } finally {
+    await manejador.close().catch(() => {});
+  }
+}
+
+/** @returns {Promise<{ok: boolean}>} */
+async function guardarSesionesEn(dir, estado) {
+  try {
+    const r = await escribirAtomico({ dir, nombre: ARCHIVO_SESIONES, contenido: sesionesAJson(estado), modo: 0o600 });
+    return { ok: r.ok === true };
+  } catch {
+    return { ok: false };
+  }
+}
 
 /**
  * Dependencias reales a partir de la configuracion.
@@ -37,125 +134,29 @@ export function dependenciasReales({ config, validarFoto, git }) {
     git,
     leerCommits: crearLectorGit({ git, repos }),
     validarFoto,
-    detectar: (bytes) => verificarDetectores({ bytes, python: config.python, vivo: config.detectorVivo, r2f: config.detectorR2f }),
+    cacheHistorial: new Map(),
+    leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrarLinea }),
+    leerEstadoSesiones: () => leerSesionesGuardadas(config.estado, config.integracionDetalle === true),
+    guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),
     guardarEstado: (estado) => guardarEstado({ dir: config.estado, estado }),
   };
 }
 
-/**
- * @param {number} paso
- * @param {string} codigo
- * @param {number} salida
- */
 const fallaDe = (paso, codigo, salida) => Object.freeze({ ok: false, paso, codigo, salida });
-
-/**
- * Lee una fuente; `null` si fallo.
- * @param {Promise<{ok: boolean, valor?: any}>} promesa
- */
-async function valorDe(promesa) {
-  const r = await promesa;
-  return r.ok ? r.valor : null;
-}
-
-/**
- * Paso 1: todas las fuentes, en orden. La primera que falla corta.
- * @returns {Promise<{valor: object}|{salida: number}>}
- */
-async function leerFuentes(config, ahoraMs, deps) {
-  const previo = await valorDe(leerEstado({ dir: config.estado }));
-  if (previo === null) return { salida: SALIDAS.ESTADO };
-  const abiertos = await valorDe(leerBandeja({ archivo: config.bandeja }));
-  if (abiertos === null) return { salida: SALIDAS.BANDEJA };
-  const historial = await valorDe(leerHistorial({ git: deps.git, repo: config.odin, ahoraMs }));
-  if (historial === null) return { salida: SALIDAS.HISTORIAL };
-  const odin = await valorDe(leerOdin({ git: deps.git, repo: config.odin, ahoraMs }));
-  if (odin === null) return { salida: SALIDAS.ODIN };
-  const sesiones = await valorDe(leerRolesSesion({ archivo: config.sesionesLog }));
-  const actividad = sesiones === null ? null : await valorDe(leerActividad({ proyectos: config.proyectos, sesiones, ahoraMs }));
-  if (actividad === null) return { salida: SALIDAS.SESIONES };
-  const vigia = await valorDe(leerVigia({ carpeta: config.vigia }));
-  if (vigia === null) return { salida: SALIDAS.VIGIA };
-  const leidos = await deps.leerCommits({ desdeMs: ahoraMs - VENTANA_EVENTOS_MS, hastaMs: ahoraMs, puntas: previo.puntas });
-  if (leidos?.ok !== true) return { salida: SALIDAS.COMMITS };
-  return { valor: { previo, abiertos, historial, odin, actividad, vigia, commits: leidos.valor, puntas: leidos.puntas } };
-}
-
-/**
- * Deriva la foto y el estado de la proxima corrida.
- * @returns {{foto: object, siguiente: object}}
- */
-function derivar(f, ahoraMs) {
-  const transiciones = transicionesVigia({ caidoPrevio: f.previo.caido, vigia: f.vigia, ahoraMs });
-  const nuevos = [...eventosCommit({ commits: f.commits, corteMs: f.previo.corteMs, ahoraMs }), ...transiciones.eventos];
-  const siguiente = siguienteEstado({ previo: f.previo, ahoraMs, caido: transiciones.caido, eventosNuevos: nuevos, puntas: f.puntas });
-  const foto = armarFoto({
-    ahoraMs,
-    bandejaAbiertos: f.abiertos.length,
-    roles: estadosRoles({ actividad: f.actividad, abiertos: f.abiertos, ahoraMs }),
-    odin: f.odin,
-    commitsHoy: commitsHoy({ commits: f.commits, inicioDiaMs: inicioDiaBogota(ahoraMs) }),
-    produccion: produccion(f.vigia),
-    eventos: mezclarEventos({ bandeja: f.historial, syncs: f.odin.syncs, estado: siguiente.eventos, ahoraMs }),
-  });
-  return { foto, siguiente };
-}
-
-/**
- * Paso 2: serializa y valida los mismos bytes que se entregaran.
- * @returns {Promise<{bytes: Buffer}|{salida: number}>}
- */
-async function validar(foto, deps) {
-  const bytes = serializar(foto);
-  if (!bytes.ok) return { salida: SALIDAS.ESQUEMA_FALLA };
-  let r;
-  try {
-    r = await deps.validarFoto(bytes.valor.toString('utf8'));
-  } catch {
-    return { salida: SALIDAS.ESQUEMA_FALLA };
-  }
-  if (r !== null && typeof r === 'object' && r.ok === true) return { bytes: bytes.valor };
-  const rechazada = r !== null && typeof r === 'object' && r.ok === false;
-  return { salida: rechazada ? SALIDAS.ESQUEMA_RECHAZA : SALIDAS.ESQUEMA_FALLA };
-}
-
-/**
- * Pasos 3 y 4 sobre los mismos bytes.
- * @returns {Promise<{salida: number}|null>} `null` si todo salio bien
- */
-async function detectarYEntregar(bytes, siguiente, deps, marca) {
-  marca.paso = 3;
-  const d = await deps.detectar(bytes);
-  if (d?.ok !== true) return { salida: d?.cual === 'r2f' ? SALIDAS.DETECTOR_R2F : SALIDAS.DETECTOR_VIVO };
-  marca.paso = 4;
-  const e = await deps.entregar(bytes);
-  if (e?.ok !== true) return { salida: SALIDAS.ENTREGA };
-  const g = await deps.guardarEstado(siguiente);
-  return g?.ok === true ? null : { salida: SALIDAS.ESTADO_GUARDAR };
-}
-
-const PASO_DE_SALIDA = (salida) => Math.floor(salida / 10) - 1;
 
 /**
  * @param {{config: Record<string, string>, ahoraMs: number, deps: object}} datos
  * @returns {Promise<Readonly<{ok: true, valor: true}|{ok: false, paso: number, codigo: string, salida: number}>>}
  */
 export async function recolectar({ config, ahoraMs, deps }) {
-  const marca = { paso: 1 };
   if (!fechaValida(ahoraMs)) return fallaDe(1, 'FUENTE', SALIDAS.RELOJ);
-  const falla = (salida, codigo) => fallaDe(PASO_DE_SALIDA(salida), codigo, salida);
   try {
-    const fuentes = await leerFuentes(config, ahoraMs, deps);
-    if (fuentes.salida) return falla(fuentes.salida, 'FUENTE');
-    const { foto, siguiente } = derivar(fuentes.valor, ahoraMs);
-    marca.paso = 2;
-    const v = await validar(foto, deps);
-    if (v.salida) return falla(v.salida, 'ESQUEMA');
-    const f = await detectarYEntregar(v.bytes, siguiente, deps, marca);
-    if (f === null) return ok(true);
-    return falla(f.salida, marca.paso === 3 ? 'DETECTOR' : 'ENTREGA');
+    const leidas = await leerFuentes({ config, deps, ahoraMs });
+    if (!leidas.ok) return fallaDe(1, 'FUENTE', leidas.salida);
+    const r = await compuerta({ leidos: leidas.valor, ahoraMs, deps });
+    return r.ok ? ok(true) : r;
   } catch {
-    return fallaDe(marca.paso, 'CAIDA', salidaCaida(marca.paso));
+    return fallaDe(1, 'CAIDA', salidaCaida(1));
   }
 }

@@ -83,6 +83,17 @@ export const NOMBRE_ROL = tablaCongelada([
   ['fabrica_cerebro', 'Fábrica Cerebro'], ['desarrollo_cerebro', 'Desarrollo Cerebro'],
 ]);
 
+/** Tareas programadas: tienen la forma de un rol (ESPEC v0.23). */
+export const NOMBRE_TAREA = tablaCongelada([['auditoria', 'Auditoría'], ['parte_diario', 'Parte diario']]);
+
+/** Quien actúa en un evento: un rol o una tarea programada. */
+export const NOMBRE_ACTOR = tablaCongelada([...NOMBRE_ROL, ...NOMBRE_TAREA]);
+
+/** Integraciones externas a las que apunta una llamada de herramienta. */
+export const NOMBRE_INTEGRACION = tablaCongelada([
+  ['github', 'GitHub'], ['google_mcp', 'Google MCP'], ['vps', 'VPS'], ['cloudflare', 'Cloudflare'], ['telegram', 'Telegram'],
+]);
+
 /** FORMA §6: `{repo}` en la frase de COMMIT. */
 export const FRASE_REPO = tablaCongelada([
   ['codigo', 'el repo de código'], ['gestion', 'la gestión'], ['odin', 'ODIN'],
@@ -101,12 +112,23 @@ export const ETIQUETA_EVENTO = tablaCongelada([
   ['ODIN_SYNC', celda('ODIN-SYNC', 'c-verde')],
   ['CAIDA', celda('CAÍDA', 'c-rojo')],
   ['RECUPERA', celda('RECUPERA', 'c-verde')],
+  ['SESION_MSG', celda('SESIÓN', 'c-violeta')],
+  ['SESION', celda('HACE', 'c-cian')],
+  ['DESPLIEGUE', celda('DESPLIEGUE', 'c-verde')],
+  ['INTEGRACION', celda('LLAMADA', 'c-ambar')],
 ]);
 
 /** Textos fijos de la consola y el pie (FORMA §6, §7). */
 export const TEXTOS_FIJOS = Object.freeze({
   sinEventos: 'Sin eventos en las últimas 24 horas.',
   odinSync: 'odin-sync sube ODIN a GitHub',
-  pie1: 'Solo lectura · se actualiza cada 5 minutos · última foto {fecha} · Cerebro IDC [009]',
-  pie2: 'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.',
+  pie1: 'Solo lectura · se actualiza cada minuto · última foto {fecha} · Cerebro IDC [009]',
+  pieTiempoReal: 'Solo lectura · en tiempo real · última foto {fecha} · Cerebro IDC [009]',
+  barraEnVivo: 'EN VIVO · foto {hora}',
+  barraReconectando: 'RECONECTANDO · foto {hora}',
+  barraSinDatos: 'SIN DATOS DESDE {hora}',
+  errorLecturaTiempoReal: 'No se pudo leer la foto. Se reintenta sola.',
+  sesionDesconocida: 'Sesión sin rol',
+  vigia: 'vigía',
+  sinDestino: '(destino desconocido)',
 });

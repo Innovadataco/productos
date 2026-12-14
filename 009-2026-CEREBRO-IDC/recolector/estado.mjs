@@ -10,6 +10,7 @@ import { PRODUCTOS, PRODUCTOS_VIGIA, REPOS, VENTANA_EVENTOS_MS } from './constan
 import { congelar, ok, falla } from './resultado.mjs';
 import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
+import { TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 
 const ARCHIVO = 'estado.json';
 const MAXIMO_BYTES = 1024 * 1024;
@@ -18,6 +19,7 @@ const DESARROLLOS = ['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro'];
 const CLAVES_ESTADO = ['caido', 'corteMs', 'eventos', 'puntas'];
 const RE_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const CLAVES_EVENTO = ['cantidad', 'de', 'ms', 'para', 'producto', 'repo', 'tipo'];
+const CLAVES_EVENTO_CON_TEXTO = [...CLAVES_EVENTO, 'detalle', 'texto'].sort();
 
 export const ESTADO_INICIAL = congelar({
   corteMs: null,
@@ -34,12 +36,23 @@ const esEntero = (v) => Number.isSafeInteger(v) && v >= 0;
 const clavesIguales = (o, claves) => JSON.stringify(Object.keys(o).sort()) === JSON.stringify(claves);
 
 /**
+ * `texto` y `detalle` son opcionales (un estado de antes de cerebro-2 no los trae): texto o null, con tope.
+ * @param {object} e
+ * @returns {boolean}
+ */
+function textosValidos(e) {
+  const vale = (v, max) => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+  return vale(e.texto, TOPE_TITULO) && vale(e.detalle, TOPE_TEXTO);
+}
+
+/**
  * Evento guardado: misma forma que el de la foto, mas `ms` en lugar de `hora`.
  * @param {unknown} e
  * @returns {boolean}
  */
 export function eventoValido(e) {
-  if (!esObjeto(e) || !clavesIguales(e, CLAVES_EVENTO) || !Number.isSafeInteger(e.ms) || e.ms <= 0) return false;
+  const claves = esObjeto(e) && (clavesIguales(e, CLAVES_EVENTO) || clavesIguales(e, CLAVES_EVENTO_CON_TEXTO));
+  if (!claves || !Number.isSafeInteger(e.ms) || e.ms <= 0 || !textosValidos(e)) return false;
   if (e.tipo === 'CAIDA' || e.tipo === 'RECUPERA') {
     return e.de === null && e.para === 'produccion' && e.repo === null && e.cantidad === null && PRODUCTOS.includes(e.producto);
   }

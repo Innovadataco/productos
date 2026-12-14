@@ -2,9 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pintarReloj, pintarVista, pintarSinFoto, dibujarLineas, marcarParpadeo } from '../../sitio/app/pintar.mjs';
+import { pintarReloj, pintarVista, pintarSinFoto, marcarParpadeo, instalarEscape } from '../../sitio/app/pintar.mjs';
 import { armarVista } from '../../sitio/app/vista.mjs';
-import { LINEAS } from '../../sitio/app/mapa.mjs';
 import { crearDocFalso } from './doc-falso.mjs';
 
 const AHORA = Date.UTC(2026, 11, 17, 15, 22, 0);
@@ -16,7 +15,7 @@ const clases = (els, id) => [...els.get(id).clases].sort();
 
 test('el documento falso tiene los ids del index.html y lanza ante innerHTML, outerHTML, style y setAttribute(style)', () => {
   const { elementos } = crearDocFalso();
-  assert.ok(elementos.size > 60);
+  assert.ok(elementos.size > 20);
   const el = elementos.get('reloj');
   assert.throws(() => { el.innerHTML = 'x'; });
   assert.throws(() => { el.outerHTML = 'x'; });
@@ -37,48 +36,167 @@ test('pintarVista: cabecera, barra y pie desde la vista, con su color por clase'
   pintarVista(doc, vistaBuena());
   assert.equal(t(elementos, 'cab-estado-texto'), 'NOMINAL');
   assert.deepEqual(clases(elementos, 'cab-estado'), ['c-verde']);
-  assert.equal(t(elementos, 'cab-bandeja'), '3 abiertos');
+  assert.equal(t(elementos, 'cab-bandeja'), '2 abiertos');
   assert.deepEqual(clases(elementos, 'cab-bandeja'), ['c-ambar']);
   assert.equal(t(elementos, 'cab-odin'), 'SINCRONIZADO · 10:07');
   assert.equal(t(elementos, 'barra-estado'), 'EN VIVO · foto 10:20');
   assert.deepEqual(clases(elementos, 'barra-estado'), ['c-cian']);
-  assert.equal(t(elementos, 'pie-1'), 'Solo lectura · se actualiza cada 5 minutos · última foto 17-12 10:20 · Cerebro IDC [009]');
+  assert.equal(t(elementos, 'pie-1'), 'Solo lectura · se actualiza cada minuto · última foto 17-12 10:20 · Cerebro IDC [009]');
   assert.deepEqual([...doc.body.clases], ['estado-viva']);
 });
 
-test('pintarVista: los 12 nodos con su línea y su color; el nombre en pausa se pinta de gris claro', () => {
-  const { doc, elementos } = crearDocFalso();
+test('pintarVista: el grafo con sus 19 cajas, su estado con color por clase y su nombre accesible', () => {
+  const { doc, creados } = crearDocFalso();
   pintarVista(doc, vistaBuena());
-  assert.equal(t(elementos, 'nodo-lider-estado'), 'TRABAJANDO');
-  assert.deepEqual(clases(elementos, 'nodo-lider-estado'), ['c-cian']);
-  assert.equal(t(elementos, 'nodo-produccion-estado'), 'SANO · 4/4 PRODUCTOS');
-  assert.equal(t(elementos, 'nodo-direccion-estado'), 'DECIDE');
-  assert.deepEqual(clases(elementos, 'nodo-fabrica_pi-nombre'), ['c-gris-claro']);
-  assert.deepEqual(clases(elementos, 'nodo-lider-nombre'), []);
+  assert.equal(cajas(creados).length, 19);
+  const textos = textosSvg(creados);
+  for (const esperado of ['TRABAJANDO', 'SANO · 4/4', 'AL DÍA', 'LÍDER DE FÁBRICA', '12 COMMITS HOY']) assert.ok(textos.some((x) => x.includes(esperado)), esperado);
+  assert.ok(creados.some((c) => c.etiqueta === 'tspan' && c.textContent === 'TRABAJANDO' && c.clases.has('c-cian')));
+  assert.match(cajas(creados)[2].atributos['aria-label'], /^Líder de Fábrica\. Estado: TRABAJANDO\./);
 });
 
-test('pintarVista: las filas de la consola se llenan y las sobrantes quedan vacías y ocultas', () => {
+/** Las 19 cajas del grafo dibujado, en el orden de la tabla. @param {any[]} creados */
+const cajas = (creados) => creados.filter((c) => c.etiqueta === 'g');
+/** Todo el texto escrito en el SVG del grafo. @param {any[]} creados */
+const textosSvg = (creados) => creados.filter((c) => c.etiqueta === 'text' || c.etiqueta === 'tspan').map((c) => c.textContent);
+
+const FOTO_RUTA = new URL('./foto-pagina.ficticio.json', import.meta.url);
+/** @returns {any} */
+const fotoBase = () => JSON.parse(readFileSync(FOTO_RUTA, 'utf8'));
+/** Hijos de la fila i de la consola: [botón, detalle], y los 4 spans del botón. @param {Map<string, any>} els @param {number} i */
+const fila = (els, i) => {
+  const li = els.get('filas').hijos[i];
+  return { li, boton: li.hijos[0], detalle: li.hijos[1], hora: li.hijos[0].hijos[0], etiqueta: li.hijos[0].hijos[1], frase: li.hijos[0].hijos[2], texto: li.hijos[0].hijos[3] };
+};
+
+test('pintarVista: una fila por evento (botón con hora, etiqueta, frase y texto) y el detalle oculto', () => {
   const { doc, elementos } = crearDocFalso();
   pintarVista(doc, vistaBuena());
-  assert.equal(t(elementos, 'fila-0-hora'), '10:15');
-  assert.equal(t(elementos, 'fila-0-etiqueta'), 'COMMIT');
-  assert.deepEqual(clases(elementos, 'fila-0-etiqueta'), ['c-verde']);
-  assert.equal(t(elementos, 'fila-4-frase'), 'BI · responde de nuevo');
-  assert.deepEqual(clases(elementos, 'fila-0'), []);
-  for (const i of [5, 6, 7]) {
-    assert.equal(t(elementos, `fila-${i}-frase`), '');
-    assert.deepEqual(clases(elementos, `fila-${i}`), ['oculto']);
-  }
+  assert.equal(elementos.get('filas').hijos.length, 8);
+  const f = fila(elementos, 1);
+  assert.equal(f.hora.textContent, '10:15');
+  assert.equal(f.etiqueta.textContent, 'COMMIT');
+  assert.deepEqual([...f.etiqueta.clases].sort(), ['c-verde', 'etiqueta-ev']);
+  assert.equal(f.frase.textContent, '2 commits nuevos en el repo de código · Cerebro IDC');
+  assert.equal(f.boton.atributos['aria-expanded'], 'false');
+  assert.equal(f.boton.atributos.type, 'button');
+  assert.equal(f.detalle.hidden, true);
+  assert.equal(fila(elementos, 6).frase.textContent, 'BI · responde de nuevo');
 });
 
-test('pintarVista: sin eventos muestra el texto de «sin eventos» y todas las filas ocultas', () => {
+test('pintarVista: el texto de la fila va en «· texto» y la fila sin texto queda con el botón inactivo', () => {
   const { doc, elementos } = crearDocFalso();
-  const f = JSON.parse(readFileSync(new URL('./foto-pagina.ficticio.json', import.meta.url), 'utf8'));
+  pintarVista(doc, vistaBuena());
+  assert.match(fila(elementos, 0).texto.textContent, /^· Read · /);
+  assert.equal(fila(elementos, 0).boton.disabled, false);
+  assert.equal(fila(elementos, 3).texto.textContent, '');
+  assert.equal(fila(elementos, 3).boton.disabled, true);
+});
+
+test('pintarVista: sin eventos muestra el texto de «sin eventos» y ninguna fila', () => {
+  const { doc, elementos } = crearDocFalso();
+  const f = fotoBase();
   f.eventos = [];
   pintarVista(doc, armarVista(f, AHORA));
   assert.equal(t(elementos, 'consola-vacia'), 'Sin eventos en las últimas 24 horas.');
   assert.deepEqual(clases(elementos, 'consola-vacia'), []);
-  assert.deepEqual(clases(elementos, 'fila-0'), ['oculto']);
+  assert.equal(elementos.get('filas').hijos.length, 0);
+});
+
+const MALICIOSO = '<img src=x onerror=alert(1)> "comillas" \'simples\' </script>';
+
+test('texto real con etiquetas: se ve literal (textContent) y no se crea ningún elemento de más', () => {
+  const { doc, elementos, creados } = crearDocFalso();
+  const f = fotoBase();
+  f.eventos[3] = { hora: '10:10', tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', repo: null, producto: null, cantidad: null, texto: MALICIOSO, detalle: `${MALICIOSO}\nlínea 2`, herramienta: null, objetivo: null, para_nombre: null };
+  f.bandeja[0].titulo = MALICIOSO;
+  f.bandeja[0].cuerpo = MALICIOSO;
+  f.nodos.lider.ultima_texto = MALICIOSO;
+  f.eventos[0].texto = MALICIOSO;
+  pintarVista(doc, armarVista(f, AHORA));
+  assert.equal(fila(elementos, 3).texto.textContent, `· ${MALICIOSO}`);
+  assert.equal(fila(elementos, 3).detalle.textContent, `${MALICIOSO}\n\n${MALICIOSO}\nlínea 2`);
+  assert.match(elementos.get('lista-bandeja').hijos[0].hijos[1].textContent, /<img src=x onerror=alert\(1\)>/);
+  assert.ok(textosSvg(creados).some((x) => x.includes(MALICIOSO)), 'la caja del Líder lleva el texto literal');
+  const etiquetas = new Set(creados.map((el) => /** @type {any} */ (el).etiqueta));
+  assert.deepEqual([...etiquetas].sort(), ['button', 'circle', 'div', 'g', 'li', 'path', 'rect', 'span', 'text', 'tspan'].filter((e) => e !== 'circle'));
+  for (const peligrosa of ['img', 'script', 'iframe']) assert.equal(etiquetas.has(peligrosa), false, peligrosa);
+});
+
+test('texto con etiquetas: el documento falso lanza ante innerHTML, así que ningún pintado lo usó', () => {
+  const { doc } = crearDocFalso();
+  const f = fotoBase();
+  f.eventos[0].texto = MALICIOSO;
+  assert.doesNotThrow(() => pintarVista(doc, armarVista(f, AHORA)));
+});
+
+test('abrir una fila muestra su texto completo y marca aria-expanded; solo una abierta a la vez', () => {
+  const { doc, elementos } = crearDocFalso();
+  pintarVista(doc, vistaBuena());
+  fila(elementos, 0).boton.disparar('click');
+  assert.equal(fila(elementos, 0).boton.atributos['aria-expanded'], 'true');
+  assert.equal(fila(elementos, 0).detalle.hidden, false);
+  fila(elementos, 5).boton.disparar('click');
+  assert.equal(fila(elementos, 0).boton.atributos['aria-expanded'], 'false');
+  assert.equal(fila(elementos, 0).detalle.hidden, true);
+  assert.equal(fila(elementos, 5).boton.atributos['aria-expanded'], 'true');
+  fila(elementos, 5).boton.disparar('click');
+  assert.equal(fila(elementos, 5).boton.atributos['aria-expanded'], 'false');
+});
+
+test('Esc cierra la fila abierta; otra tecla no', () => {
+  const { doc, elementos } = crearDocFalso();
+  instalarEscape(doc);
+  pintarVista(doc, vistaBuena());
+  fila(elementos, 0).boton.disparar('click');
+  doc.disparar('keydown', { key: 'a' });
+  assert.equal(fila(elementos, 0).detalle.hidden, false);
+  doc.disparar('keydown', { key: 'Escape' });
+  assert.equal(fila(elementos, 0).detalle.hidden, true);
+  assert.equal(fila(elementos, 0).boton.atributos['aria-expanded'], 'false');
+});
+
+test('repintar con la misma foto no cierra la fila abierta; con un evento distinto en esa fila, sí', () => {
+  const { doc, elementos } = crearDocFalso();
+  pintarVista(doc, vistaBuena());
+  fila(elementos, 0).boton.disparar('click');
+  pintarVista(doc, vistaBuena());
+  assert.equal(fila(elementos, 0).detalle.hidden, false);
+  const f = fotoBase();
+  f.eventos[0].texto = 'otra cosa';
+  pintarVista(doc, armarVista(f, AHORA));
+  assert.equal(fila(elementos, 0).detalle.hidden, true);
+});
+
+test('mensajes entre sesiones y BANDEJA: una lista por cada una, con de → para, hora y texto; ocultas si están vacías', () => {
+  const { doc, elementos } = crearDocFalso();
+  pintarVista(doc, vistaBuena());
+  assert.deepEqual(clases(elementos, 'mensajes'), []);
+  assert.deepEqual(clases(elementos, 'bandeja'), []);
+  const m = elementos.get('lista-mensajes').hijos[0];
+  assert.match(m.hijos[0].textContent, /^10:12 · Líder de Fábrica → Fábrica Cerebro$/);
+  assert.ok(m.hijos[1].textContent.length > 0);
+  assert.equal(elementos.get('lista-bandeja').hijos.length, 2);
+  const f = fotoBase();
+  f.eventos = f.eventos.filter((/** @type {any} */ e) => e.tipo !== 'SESION_MSG');
+  f.bandeja = [];
+  f.cabecera.bandeja_abiertos = 0;
+  pintarVista(doc, armarVista(f, AHORA));
+  assert.deepEqual(clases(elementos, 'mensajes'), ['oculto']);
+  assert.deepEqual(clases(elementos, 'bandeja'), ['oculto']);
+  assert.equal(elementos.get('lista-mensajes').hijos.length, 0);
+});
+
+test('panel de una caja: al activarla muestra la acción completa; un rol sin acción dice «sin acción registrada»', () => {
+  const { doc, elementos, creados } = crearDocFalso();
+  pintarVista(doc, vistaBuena());
+  cajas(creados)[2].disparar('click');
+  assert.equal(elementos.get('hoja').clases.has('abierta'), true);
+  assert.equal(elementos.get('hoja-titulo').textContent, 'LÍDER DE FÁBRICA');
+  const filas = elementos.get('hoja-cuerpo').hijos.map((h) => h.hijos.map((x) => x.textContent).join(' '));
+  assert.ok(filas.some((x) => x.startsWith('Ahora Edit plan-ficticio.md')));
+  assert.match(cajas(creados)[1].atributos['aria-label'], /^CEO IDC\. Estado: ESPERANDO\. último ítem en BANDEJA: Revisar el plan de ejemplo/);
+  assert.match(cajas(creados)[3].atributos['aria-label'], /sin acción registrada/);
 });
 
 test('pintarVista con foto vieja: clase estado-vieja y SIN DATOS en rojo', () => {
@@ -91,15 +209,16 @@ test('pintarVista con foto vieja: clase estado-vieja y SIN DATOS en rojo', () =>
 });
 
 test('repintar quita las clases de color anteriores (no se acumulan)', () => {
-  const { doc, elementos } = crearDocFalso();
+  const { doc, elementos, creados } = crearDocFalso();
   pintarVista(doc, vistaBuena());
   const f = JSON.parse(readFileSync(new URL('./foto-pagina.ficticio.json', import.meta.url), 'utf8'));
   f.cabecera.estado_general = 'FALLA';
   f.nodos.lider.estado = 'EN_PAUSA';
   pintarVista(doc, armarVista(f, AHORA));
   assert.deepEqual(clases(elementos, 'cab-estado'), ['c-rojo']);
-  assert.deepEqual(clases(elementos, 'nodo-lider-estado'), ['c-gris']);
-  assert.deepEqual(clases(elementos, 'nodo-lider-nombre'), ['c-gris-claro']);
+  assert.match(cajas(creados)[2].atributos['aria-label'], /Estado: EN PAUSA/);
+  assert.ok(creados.some((c) => c.etiqueta === 'tspan' && c.textContent === 'EN PAUSA' && c.clases.has('c-gris')));
+  assert.equal(creados.filter((c) => c.etiqueta === 'tspan' && c.textContent === 'TRABAJANDO').length, 0, 'el estado anterior no queda escrito en ninguna caja');
 });
 
 test('pintarVista solo usa textContent y clases de la lista: una clase ajena lanza', () => {
@@ -108,38 +227,38 @@ test('pintarVista solo usa textContent y clases de la lista: una clase ajena lan
   v.cabecera.estado.color = 'c-fucsia';
   assert.throws(() => pintarVista(doc, v), TypeError);
   const w = JSON.parse(JSON.stringify(vistaBuena()));
-  w.nodos[1].linea.color = 'estado-viva';
+  w.grafo.cajas[1].estado.color = 'estado-viva';
   assert.throws(() => pintarVista(doc, w), TypeError);
 });
 
 for (const estado of /** @type {const} */ (['cargando', 'error'])) {
   test(`pintarSinFoto(${estado}): vacía todo valor de una foto, sin texto en su lugar, y la cabecera dice SIN DATOS`, () => {
-    const { doc, elementos } = crearDocFalso();
+    const { doc, elementos, creados } = crearDocFalso();
     pintarVista(doc, vistaBuena());
     pintarSinFoto(doc, estado);
     assert.deepEqual([...doc.body.clases], [`estado-${estado}`]);
     assert.equal(t(elementos, 'cab-estado-texto'), 'SIN DATOS');
     assert.deepEqual(clases(elementos, 'cab-estado'), ['c-rojo']);
-    const vacios = ['cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1', 'consola-vacia', 'nodo-lider-estado', 'nodo-github-estado', 'nodo-direccion-estado', 'nodo-bandeja-estado'];
-    for (let i = 0; i < 8; i += 1) vacios.push(`fila-${i}-hora`, `fila-${i}-etiqueta`, `fila-${i}-frase`);
+    const vacios = ['cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1', 'consola-vacia'];
     for (const id of vacios) assert.equal(t(elementos, id), '', id);
-    for (const id of ['cab-bandeja', 'barra-estado', 'nodo-lider-estado', 'fila-0-etiqueta', 'nodo-fabrica_pi-nombre']) assert.deepEqual(clases(elementos, id), [], id);
-    assert.deepEqual(clases(elementos, 'fila-0'), ['oculto']);
+    for (const id of ['cab-bandeja', 'barra-estado']) assert.deepEqual(clases(elementos, id), [], id);
+    assert.deepEqual(textosSvg(creados).filter((x) => x !== '' && x !== 'ÁREA PRIVADA' && !/^(ROUTER|FÁBRICA|ESTADO COMPARTIDO|INTEGRADOR|HUMAN CHECKPOINT|SHIP)$/.test(x)), [], 'ninguna caja conserva un valor de la foto');
+    assert.equal(cajas(creados).some((g) => g.clases.has('activa') || g.atributos['aria-label'] !== undefined), false);
+    assert.equal(elementos.get('hoja').clases.has('abierta'), false);
+    assert.equal(elementos.get('filas').hijos.length, 0);
+    assert.equal(elementos.get('lista-mensajes').hijos.length, 0);
+    assert.equal(elementos.get('lista-bandeja').hijos.length, 0);
+    assert.deepEqual(clases(elementos, 'mensajes'), ['oculto']);
+    assert.deepEqual(clases(elementos, 'bandeja'), ['oculto']);
   });
 }
 
-test('dibujarLineas crea las 11 polilíneas SVG con points y clase linea, sin estilos', () => {
-  const { doc, elementos, creados } = crearDocFalso();
-  dibujarLineas(doc);
-  assert.equal(creados.length, 11);
-  assert.equal(elementos.get('lineas').hijos.length, 11);
-  creados.forEach((el, i) => {
-    assert.equal(/** @type {any} */ (el).ns, 'http://www.w3.org/2000/svg');
-    assert.equal(/** @type {any} */ (el).etiqueta, 'polyline');
-    assert.equal(el.atributos.points, LINEAS[i].puntos.map((p) => p.join(',')).join(' '));
-    assert.deepEqual([...el.clases], ['linea']);
-    assert.equal(el.atributos.id, `linea-${LINEAS[i].id}`);
-  });
+test('pintarSinFoto en tiempo real: el aviso dice «Se reintenta sola.»; sin tiempo real no lo cambia', () => {
+  const { doc, elementos } = crearDocFalso();
+  pintarSinFoto(doc, 'error');
+  assert.equal(t(elementos, 'aviso-error'), '');
+  pintarSinFoto(doc, 'error', true);
+  assert.equal(t(elementos, 'aviso-error'), 'No se pudo leer la foto. Se reintenta sola.');
 });
 
 test('poner solo escribe cuando el texto cambia: repintar lo mismo no escribe nada', () => {
@@ -153,7 +272,9 @@ test('poner solo escribe cuando el texto cambia: repintar lo mismo no escribe na
   const tras2 = escrituras.length;
   pintarSinFoto(doc, 'error');
   pintarSinFoto(doc, 'cargando');
-  assert.equal(escrituras.length, tras2);
+  assert.equal(escrituras.length, tras2 + 1, 'solo cambia la región viva de SIN DATOS a vacía');
+  pintarSinFoto(doc, 'cargando');
+  assert.equal(escrituras.length, tras2 + 1);
 });
 
 test('poner escribe solo lo que cambió: cambiar una celda escribe esa celda y nada más', () => {
@@ -163,7 +284,7 @@ test('poner escribe solo lo que cambió: cambiar una celda escribe esa celda y n
   const f = JSON.parse(readFileSync(new URL('./foto-pagina.ficticio.json', import.meta.url), 'utf8'));
   f.cabecera.bandeja_abiertos = 4;
   pintarVista(doc, armarVista(f, AHORA));
-  assert.deepEqual(escrituras.slice(antes), ['4 abiertos', '4 ABIERTOS']);
+  assert.deepEqual(escrituras.slice(antes), ['4 abiertos', '4 ABIERTOS', ' · 24m · Revisar el plan de ejemplo · CEO IDC → Líder de Fábrica'], 'la celda de la cabecera, el estado de la caja de ODIN y el recorte de su línea 2');
 });
 
 test('pintarVista y pintarSinFoto avisan si el texto de ESTADO cambió', () => {
@@ -230,19 +351,11 @@ test('marcarParpadeo y el ocultado de filas no tocan la lista si ya está como s
   marcarParpadeo(d.doc, true);
   assert.equal(d.elementos.get('cab-punto').operacionesClase, una);
   pintarVista(d.doc, vistaBuena());
-  const filas = d.elementos.get('fila-7').operacionesClase;
+  const creadosAntes = d.creados.length;
+  const toques = d.creados.map((el) => el.operacionesClase);
   pintarVista(d.doc, vistaBuena());
-  assert.equal(d.elementos.get('fila-7').operacionesClase, filas);
-});
-
-test('dibujarLineas es idempotente: llamarla dos veces deja las 11 líneas, sin duplicados', () => {
-  const { doc, creados } = crearDocFalso();
-  dibujarLineas(doc);
-  dibujarLineas(doc);
-  assert.equal(creados.length, LINEAS.length);
-  const svg = doc.getElementById('lineas');
-  assert.equal(svg.hijos.length, LINEAS.length);
-  assert.equal(new Set(svg.hijos.map((/** @type {any} */ h) => h.atributos.id)).size, LINEAS.length);
+  assert.equal(d.creados.length, creadosAntes, 'repintar lo mismo no crea elementos');
+  assert.deepEqual(d.creados.map((el) => el.operacionesClase), toques, 'ni toca sus clases');
 });
 
 test('ida y vuelta: foto buena, pintarSinFoto y la misma foto devuelven todos los textos y clases', () => {
@@ -253,7 +366,22 @@ test('ida y vuelta: foto buena, pintarSinFoto y la misma foto devuelven todos lo
   pintarSinFoto(d.doc, 'error');
   assert.notDeepEqual(instantanea(), primera);
   assert.equal(d.elementos.get('cab-bandeja').textContent, '');
-  assert.equal(d.elementos.get('nodo-lider-estado').textContent, '');
+  assert.equal(d.elementos.get('barra-estado').textContent, '');
   pintarVista(d.doc, vistaBuena());
   assert.deepEqual(instantanea(), primera);
+});
+
+test('DESPLIEGUE: «EN PRODUCCIÓN» se resalta con la clase en-produccion; el que no corre, sin ella; sin estilo en línea', () => {
+  const sha = '0123456789ab';
+  const dep = (/** @type {string} */ texto) => ({ hora: '10:00', tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', cantidad: null, texto, detalle: null, herramienta: null, objetivo: null, para_nombre: null });
+  const { doc, elementos } = crearDocFalso();
+  const f = fotoBase();
+  f.eventos = [dep(`${sha} · EN PRODUCCIÓN`), dep('fedcba987654')];
+  pintarVista(doc, armarVista(f, AHORA));
+  assert.equal(fila(elementos, 0).frase.textContent, `Despliegue ${sha}`);
+  assert.equal(fila(elementos, 0).texto.textContent, '· EN PRODUCCIÓN');
+  assert.ok(fila(elementos, 0).texto.clases.has('en-produccion'));
+  assert.equal(fila(elementos, 1).texto.textContent, '');
+  assert.equal(fila(elementos, 1).texto.clases.has('en-produccion'), false);
+  assert.equal(fila(elementos, 0).boton.disabled, true);
 });

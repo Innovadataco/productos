@@ -60,8 +60,8 @@ test('fifo: estado.json que es un FIFO da FUENTE sin colgarse', async () => {
 test('fifo: una transcripcion que se vuelve FIFO entre el listado y la apertura no cuelga y cuenta como lectura fallida', async () => {
   await conTemporal(async (d) => {
     fifo(path.join(d, 'x.jsonl'));
-    const cuerpo = `import { leerTranscripcion } from '${modulo('fuente-sesiones.mjs')}'; process.stdout.write(JSON.stringify(await leerTranscripcion(process.argv[2], new Map(), Date.now(), {})));`;
-    await exigir(d, cuerpo, [path.join(d, 'x.jsonl')], 'false');
+    const cuerpo = `import { leerArchivos, estadoInicial } from '${modulo('sesiones-incremental.mjs')}'; const r = await leerArchivos({ estado: estadoInicial(), archivos: [process.argv[2]], ahoraMs: Date.now() }); process.stdout.write(JSON.stringify(r.fallidas));`;
+    await exigir(d, cuerpo, [path.join(d, 'x.jsonl')], '1');
   });
 });
 
@@ -70,7 +70,7 @@ test('fifo: un *.jsonl FIFO reciente dentro de proyectos se salta sin colgarse',
     const proyectos = path.join(d, 'proyectos');
     fs.mkdirSync(path.join(proyectos, 'p1'), { recursive: true });
     fifo(path.join(proyectos, 'p1', 'x.jsonl'));
-    const cuerpo = `import { leerActividad } from '${modulo('fuente-sesiones.mjs')}'; const r = await leerActividad({ proyectos: process.argv[2], sesiones: [], ahoraMs: Date.now() }); process.stdout.write(JSON.stringify({ ok: r.ok }));`;
+    const cuerpo = `import { listarRecientes } from '${modulo('fuente-sesiones.mjs')}'; const r = await listarRecientes({ proyectos: process.argv[2], ahoraMs: Date.now(), ventanaMs: 86400000 }); process.stdout.write(JSON.stringify({ ok: Array.isArray(r) }));`;
     await exigir(d, cuerpo, [proyectos], JSON.stringify({ ok: true }));
   });
 });

@@ -1,66 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { armarFoto, serializar } from '../../recolector/foto.mjs';
+import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { MAXIMO_EVENTOS_FOTO, TOPE_BANDEJA_ABIERTOS, MINUTO_MS } from '../../recolector/constantes.mjs';
+import { AHORA, CUERPO, ev, NUL, accion, entradaFicticia } from './apoyo/foto-ficticia.mjs';
+import { TOPE_TEXTO } from '../../recolector/texto.mjs';
 
-/** Foto ficticia de la FORMA §10, reconstruida desde las entradas del armador. */
-const AHORA = Date.parse('2026-12-17T15:20:00Z');
-/** `hora` es la hora de Bogota (las 5 horas de desfase se suman aqui). */
-const ev = (hora, extra) => ({ ms: Date.parse(`2026-12-17T${hora}:00Z`) + 5 * 60 * MINUTO_MS, ...extra });
-const NUL = { repo: null, producto: null, cantidad: null };
+/** La foto ficticia de pruebas/fixtures, reconstruida desde las entradas del armador. */
+const FICTICIA = JSON.parse(fs.readFileSync(new URL('../fixtures/foto.ficticio.json', import.meta.url), 'utf8'));
+const entrada = entradaFicticia;
 
-function entrada(cambios = {}) {
-  return {
-    ahoraMs: AHORA,
-    bandejaAbiertos: 3,
-    roles: {
-      ceo_idc: 'ESPERANDO', lider: 'TRABAJANDO', fabrica_pi: 'EN_PAUSA', desarrollo_pi: 'EN_PAUSA', fabrica_inv: 'ACTIVO',
-      desarrollo_inv: 'TRABAJANDO', fabrica_cerebro: 'ACTIVO', desarrollo_cerebro: 'TRABAJANDO',
-    },
-    odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: ev('10:07').ms, masViejoSinSubirMs: null },
-    commitsHoy: 12,
-    produccion: { estado: 'SANO', arriba: 4, total: 4 },
-    eventos: [
-      ev('10:15', { tipo: 'COMMIT', de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', producto: 'cerebro', cantidad: 2 }),
-      ev('10:07', { tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', ...NUL }),
-      ev('10:01', { tipo: 'CIERRE', de: 'ceo_idc', para: 'lider', ...NUL }),
-      ev('09:58', { tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', ...NUL }),
-      ev('09:40', { tipo: 'RECUPERA', de: null, para: 'produccion', repo: null, producto: 'bi', cantidad: null }),
-    ],
-    ...cambios,
-  };
-}
-
-const FICTICIA = {
-  esquema: 'cerebro-1',
-  generada: '2026-12-17T10:20-05:00',
-  cabecera: { estado_general: 'NOMINAL', bandeja_abiertos: 3, odin_sincronizado: true, odin_pendientes: '0', odin_ultima_sync: '10:07' },
-  nodos: {
-    ceo_idc: { estado: 'ESPERANDO' }, lider: { estado: 'TRABAJANDO' }, fabrica_pi: { estado: 'EN_PAUSA' },
-    desarrollo_pi: { estado: 'EN_PAUSA' }, fabrica_inv: { estado: 'ACTIVO' }, desarrollo_inv: { estado: 'TRABAJANDO' },
-    fabrica_cerebro: { estado: 'ACTIVO' }, desarrollo_cerebro: { estado: 'TRABAJANDO' },
-    github: { commits_hoy: 12 }, produccion: { estado: 'SANO', arriba: 4, total: 4 },
-  },
-  eventos: [
-    { hora: '10:15', tipo: 'COMMIT', de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', producto: 'cerebro', cantidad: 2 },
-    { hora: '10:07', tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', repo: null, producto: null, cantidad: null },
-    { hora: '10:01', tipo: 'CIERRE', de: 'ceo_idc', para: 'lider', repo: null, producto: null, cantidad: null },
-    { hora: '09:58', tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', repo: null, producto: null, cantidad: null },
-    { hora: '09:40', tipo: 'RECUPERA', de: null, para: 'produccion', repo: null, producto: 'bi', cantidad: null },
-  ],
-};
-
-test('foto: reproduce exactamente la foto ficticia de la FORMA §10, con las claves en el mismo orden', () => {
+test('foto: reproduce exactamente la foto ficticia cerebro-2, con las claves en el mismo orden', () => {
   const foto = armarFoto(entrada());
   assert.deepEqual(JSON.parse(JSON.stringify(foto)), FICTICIA);
   assert.equal(JSON.stringify(foto), JSON.stringify(FICTICIA));
   assert.ok(Object.isFrozen(foto));
 });
 
+test('foto: la foto armada pasa el validador real de cerebro-2', () => {
+  const r = serializar(armarFoto(entrada()));
+  assert.equal(validarFoto(r.valor.toString('utf8')).ok, true);
+});
+
+test('foto: lleva el texto real de la bandeja, sin la clave interna', () => {
+  const foto = armarFoto(entrada());
+  assert.deepEqual(Object.keys(foto.bandeja[0]), ['de', 'para', 'fecha', 'titulo', 'cuerpo']);
+  assert.equal(foto.bandeja[0].cuerpo, CUERPO);
+  assert.equal(foto.cabecera.bandeja_abiertos, 2);
+  assert.equal(foto.nodos.lider.ultima_hora, '10:19');
+  assert.equal(foto.nodos.ceo_idc.ultima_texto, null);
+});
+
+test('foto: bandejaAbiertos manda sobre el largo de la lista (la lista sale con a lo sumo 99 ítems)', () => {
+  const item = { de: null, para: 'lider', clave: 'k', fecha: '1', titulo: 't', cuerpo: '' };
+  const foto = armarFoto(entrada({ bandeja: Array.from({ length: 120 }, () => item), bandejaAbiertos: undefined }));
+  assert.equal(foto.bandeja.length, 99);
+  assert.equal(foto.cabecera.bandeja_abiertos, 99);
+  assert.equal(armarFoto(entrada({ bandeja: [], bandejaAbiertos: 5 })).cabecera.bandeja_abiertos, 5);
+});
+
+test('foto: los textos se cortan en el armador (300 y 4000) y un sustituto suelto se cambia', () => {
+  const foto = armarFoto(entrada({
+    acciones: { lider: accion('10:19', `${'u'.repeat(400)}\ud800`) },
+    bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: 'f'.repeat(60), titulo: 't'.repeat(400), cuerpo: 'c'.repeat(TOPE_TEXTO + 500) }],
+  }));
+  assert.equal(foto.nodos.lider.ultima_texto.length, 300);
+  assert.equal(foto.bandeja[0].titulo.length, 300);
+  assert.equal(foto.bandeja[0].cuerpo.length, 4000);
+  assert.equal(foto.bandeja[0].fecha.length, 40);
+  assert.equal(validarFoto(serializar(foto).valor.toString('utf8')).ok, true);
+});
+
 test('foto (saturacion): bandeja_abiertos 98, 99, 100 y 150 salen como 98, 99, 99 y 99', () => {
   const casos = [[98, 98], [99, 99], [TOPE_BANDEJA_ABIERTOS + 1, 99], [TOPE_BANDEJA_ABIERTOS + 51, 99], [0, 0]];
   for (const [n, esperado] of casos) {
-    assert.equal(armarFoto(entrada({ bandejaAbiertos: n })).cabecera.bandeja_abiertos, esperado, String(n));
+    assert.equal(armarFoto(entrada({ bandeja: [], bandejaAbiertos: n })).cabecera.bandeja_abiertos, esperado, String(n));
   }
 });
 
@@ -78,18 +73,19 @@ test('foto: sin ultima sync, odin_ultima_sync es null', () => {
   assert.equal(foto.cabecera.odin_pendientes, '10_MAS');
 });
 
-test('foto: lleva los 8 roles mas github y produccion, y ni direccion ni bandeja', () => {
+test('foto: lleva los 16 nodos (8 roles, 2 tareas, 5 integraciones y produccion), y ni direccion ni bandeja', () => {
   const nodos = Object.keys(armarFoto(entrada()).nodos);
-  assert.deepEqual(nodos, ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion']);
+  assert.deepEqual(nodos, ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro',
+    'auditoria', 'parte_diario', 'github', 'google_mcp', 'vps', 'cloudflare', 'telegram', 'produccion']);
 });
 
-test('foto: cada evento lleva sus siete claves y sin los milisegundos internos', () => {
+test('foto: cada evento lleva sus doce claves y sin los milisegundos internos', () => {
   const foto = armarFoto(entrada());
-  for (const e of foto.eventos) assert.deepEqual(Object.keys(e), ['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad']);
+  for (const e of foto.eventos) assert.deepEqual(Object.keys(e), ['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle', 'herramienta', 'objetivo', 'para_nombre']);
   assert.equal(JSON.stringify(foto).includes('"ms"'), false);
 });
 
-test('foto: no lleva mas de 50 eventos aunque la entrada traiga mas', () => {
+test('foto: no lleva mas de 200 eventos aunque la entrada traiga mas', () => {
   const muchos = Array.from({ length: MAXIMO_EVENTOS_FOTO + 3 }, (_, i) => ev('10:07', { tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', ...NUL, ms: AHORA - i * MINUTO_MS }));
   assert.equal(armarFoto(entrada({ eventos: muchos })).eventos.length, MAXIMO_EVENTOS_FOTO);
 });
@@ -101,17 +97,32 @@ test('foto: la entrada no se modifica', () => {
   assert.equal(JSON.stringify(e), antes);
 });
 
-test('serializar: devuelve un Buffer ASCII imprimible, sin ningun escape (sin barra invertida) y con salto de linea final', () => {
+test('serializar: devuelve un Buffer UTF-8 real (tildes y comillas sin \\u), JSON compacto y salto de línea final', () => {
   const r = serializar(armarFoto(entrada()));
   assert.equal(r.ok, true);
   assert.ok(Buffer.isBuffer(r.valor));
-  const texto = r.valor.toString('latin1');
-  assert.equal(texto.includes('\\'), false);
-  assert.match(texto, /^[\x20-\x7e]+\n?$/);
+  const texto = r.valor.toString('utf8');
+  assert.match(texto, /Fábrica Cerebro/);
+  assert.match(texto, /«comillas»/);
+  assert.equal(texto.includes('\\u00'), false, 'sin escapes de tildes');
+  assert.ok(r.valor.includes(Buffer.from('ñ', 'utf8')));
   assert.ok(texto.endsWith('\n'));
-  assert.equal(texto.indexOf('\n'), texto.length - 1);
+  assert.equal(texto.indexOf('\n', 0), texto.indexOf('\n'));
   assert.deepEqual(JSON.parse(texto), FICTICIA);
   assert.ok(Object.isFrozen(r));
+});
+
+test('serializar: un texto con comillas, barra invertida, salto de línea o <script> se escapa como JSON y vuelve igual', () => {
+  const duro = 'a"b\\c\nd\te <script>x</script> \u0000 😀 café';
+  const foto = armarFoto(entrada({ acciones: { lider: accion('10:19', duro) } }));
+  const r = serializar(foto);
+  assert.equal(r.ok, true);
+  const texto = r.valor.toString('utf8');
+  assert.equal(texto.indexOf('\n'), texto.length - 1, 'una sola línea física');
+  assert.equal(JSON.parse(texto).nodos.lider.ultima_texto, duro);
+  const v = validarFoto(texto);
+  assert.equal(v.ok, true);
+  assert.equal(v.foto.nodos.lider.ultima_texto, duro);
 });
 
 test('serializar: la misma foto da siempre los mismos bytes', () => {
@@ -120,22 +131,15 @@ test('serializar: la misma foto da siempre los mismos bytes', () => {
   assert.ok(a.equals(b));
 });
 
-test('serializar: un texto con comillas, barra invertida, salto de linea o fuera de ASCII no se emite', () => {
-  const malos = ['a"b', 'a\\b', 'a\nb', 'a\tb', 'café', '😀', 'a\u0000b', '\u007f'];
-  for (const m of malos) {
-    const foto = armarFoto(entrada());
-    const hostil = { ...foto, cabecera: { ...foto.cabecera, odin_pendientes: m } };
-    assert.deepEqual({ ...serializar(hostil) }, { ok: false, codigo: 'ESQUEMA' }, JSON.stringify(m));
-  }
-});
-
-test('serializar: no hay anidamiento mayor de 8 niveles ni se pasa de 64 KB con 50 eventos', () => {
-  const eventos = Array.from({ length: MAXIMO_EVENTOS_FOTO }, (_, i) => ev('10:07', { tipo: 'COMMIT', de: 'desarrollo_inv', para: 'github', repo: 'gestion', producto: 'inversiones', cantidad: 99, ms: AHORA - i * MINUTO_MS }));
-  const r = serializar(armarFoto(entrada({ eventos })));
+test('serializar: no hay anidamiento mayor de 8 niveles ni se pasa de 1 MiB con 50 eventos y 99 ítems de texto lleno', () => {
+  const eventos = Array.from({ length: MAXIMO_EVENTOS_FOTO }, (_, i) => ev('10:07', { tipo: 'COMMIT', de: 'desarrollo_inv', para: 'github', repo: 'gestion', producto: 'inversiones', cantidad: 99, texto: 't'.repeat(300), detalle: 'd'.repeat(4000), ms: AHORA - i * MINUTO_MS }));
+  const item = { de: null, para: 'lider', clave: 'k', fecha: 'f'.repeat(40), titulo: 't'.repeat(300), cuerpo: 'c'.repeat(4000) };
+  const r = serializar(armarFoto(entrada({ eventos, bandeja: Array.from({ length: 99 }, () => item) })));
   assert.equal(r.ok, true);
-  assert.ok(r.valor.length < 64 * 1024);
+  assert.ok(r.valor.length < 1024 * 1024);
+  assert.equal(validarFoto(r.valor.toString('utf8')).ok, true);
   const profundidad = (v) => (v !== null && typeof v === 'object' ? 1 + Math.max(0, ...Object.values(v).map(profundidad)) : 0);
-  assert.ok(profundidad(JSON.parse(r.valor.toString('latin1'))) <= 8);
+  assert.ok(profundidad(JSON.parse(r.valor.toString('utf8'))) <= 8);
 });
 
 test('serializar: una entrada que no es objeto da ESQUEMA sin lanzar', () => {

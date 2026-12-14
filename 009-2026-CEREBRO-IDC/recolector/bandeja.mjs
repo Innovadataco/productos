@@ -1,29 +1,46 @@
 /**
- * BANDEJA abierta (puro, sin disco ni git). Solo se leen la cabecera de los
- * items `- [ ] **De X para Y · f` y `- [ ] **Para Y · f`: el titulo y el cuerpo
- * no se capturan nunca. La clave (de, para, fecha y hora escritas) vive solo en
- * memoria y no se publica (ESPECIFICACION §3 y §4.3).
+ * BANDEJA abierta (puro, sin disco ni git). De los items `- [ ] **De X para Y · f` y
+ * `- [ ] **Para Y · f` se leen la cabecera, el titulo (lo que sigue en la linea) y el cuerpo (las
+ * lineas con sangria que siguen), con tope de largo y sin filtro (cerebro-2). La clave (de, para,
+ * fecha y hora escritas) identifica al item para diferenciar y no se publica.
  */
 import { normalizarRol, limpiarTexto } from './roles.mjs';
 import { congelar } from './resultado.mjs';
+import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 
 const FECHA = String.raw`(\S{1,12})(?: ([0-9]{2}:[0-9]{2}))?`;
 const RE_DE = new RegExp(String.raw`^- \[ \] \*\*De (.{1,120}?) para (.{1,120}?) · ${FECHA}`);
 const RE_PARA = new RegExp(String.raw`^- \[ \] \*\*Para (.{1,120}?) · ${FECHA}`);
 
 /**
- * @typedef {{de: string|null, para: string|null, clave: string}} ItemAbierto
+ * @typedef {{de: string|null, para: string|null, clave: string, fecha: string, titulo: string, cuerpo: string}} ItemAbierto
  */
+
+const RE_SANGRIA = /^[ \t]+/;
+const RE_INICIO_TITULO = /^\s*(?:·\s*)?/;
 
 /**
  * @param {string} linea
- * @returns {ItemAbierto | null}
+ * @returns {{m: RegExpExecArray, de: boolean} | null}
+ */
+function cabecera(linea) {
+  const conDe = RE_DE.exec(linea);
+  if (conDe) return { m: conDe, de: true };
+  const soloPara = RE_PARA.exec(linea);
+  return soloPara ? { m: soloPara, de: false } : null;
+}
+
+/**
+ * @param {string} linea
+ * @returns {ItemAbierto | null} el item con su cabecera y su titulo; el cuerpo, vacio
  */
 function leerLinea(linea) {
-  const conDe = RE_DE.exec(linea);
-  if (conDe) return armar(conDe[1], conDe[2], conDe[3], conDe[4]);
-  const soloPara = RE_PARA.exec(linea);
-  return soloPara ? armar(null, soloPara[1], soloPara[2], soloPara[3]) : null;
+  const c = cabecera(linea);
+  if (c === null) return null;
+  const { m } = c;
+  const [de, para, fecha, hora] = c.de ? [m[1], m[2], m[3], m[4]] : [null, m[1], m[2], m[3]];
+  const resto = linea.slice(m[0].length).replace(RE_INICIO_TITULO, '').replaceAll('**', '').trim();
+  return { ...armar(de, para, fecha, hora), titulo: cortar(resto, TOPE_TITULO), cuerpo: '' };
 }
 
 /**
@@ -31,11 +48,21 @@ function leerLinea(linea) {
  * @param {string} para
  * @param {string} fecha
  * @param {string|undefined} hora
- * @returns {ItemAbierto}
  */
 function armar(de, para, fecha, hora) {
   const clave = [de === null ? '' : limpiarTexto(de), limpiarTexto(para), fecha, hora ?? ''].join('|');
-  return { de: de === null ? null : normalizarRol(de), para: normalizarRol(para), clave };
+  const escrita = hora === undefined ? fecha : `${fecha} ${hora}`;
+  return { de: de === null ? null : normalizarRol(de), para: normalizarRol(para), clave, fecha: escrita };
+}
+
+/**
+ * Cuerpo: las lineas con sangria que siguen a la cabecera, sin su sangria de dos espacios.
+ * @param {string[]} lineas
+ * @returns {string}
+ */
+function cuerpoDe(lineas) {
+  const quitar = (l) => l.replace(/^ {1,2}/, '').replace(/^\t/, '').trimEnd();
+  return cortar(lineas.map(quitar).join('\n').trim(), TOPE_TEXTO);
 }
 
 /**
@@ -46,10 +73,22 @@ function armar(de, para, fecha, hora) {
 export function parsearAbiertos(texto) {
   if (typeof texto !== 'string') return congelar([]);
   const items = [];
+  let actual = null;
+  let cuerpo = [];
+  const cerrar = () => {
+    if (actual !== null) items.push({ ...actual, cuerpo: cuerpoDe(cuerpo) });
+    actual = null;
+    cuerpo = [];
+  };
   for (const linea of texto.split(/\r?\n/)) {
-    const item = linea.startsWith('- [ ] **') ? leerLinea(linea) : null;
-    if (item) items.push(item);
+    if (RE_SANGRIA.test(linea) && actual !== null) {
+      cuerpo.push(linea);
+      continue;
+    }
+    cerrar();
+    if (linea.startsWith('- [ ] **')) actual = leerLinea(linea);
   }
+  cerrar();
   return congelar(items);
 }
 
@@ -91,13 +130,15 @@ export function diferenciar(antes, despues) {
 }
 
 /**
- * MENSAJE por cada item que entra y CIERRE por cada uno que sale. Un item con
- * destino desconocido cuenta en la BANDEJA pero no genera evento.
+ * MENSAJE por cada item que entra y CIERRE por cada uno que sale, con el titulo como `texto` y el
+ * cuerpo como `detalle`. Un item con destino desconocido cuenta en la BANDEJA pero no genera evento.
  * @param {{entran: ItemAbierto[], salen: ItemAbierto[]}} cambio
- * @returns {ReadonlyArray<Readonly<{tipo: string, de: string|null, para: string}>>}
+ * @returns {ReadonlyArray<Readonly<{tipo: string, de: string|null, para: string, texto: string|null, detalle: string|null}>>}
  */
 export function eventosDeCambio(cambio) {
-  const crear = (tipo) => (i) => ({ tipo, de: i.de, para: i.para });
+  const crear = (tipo) => (i) => ({
+    tipo, de: i.de, para: i.para, texto: i.titulo === '' ? null : i.titulo, detalle: i.cuerpo === '' ? null : i.cuerpo,
+  });
   const conDestino = (i) => i.para !== null;
   return congelar([
     ...cambio.entran.filter(conDestino).map(crear('MENSAJE')),

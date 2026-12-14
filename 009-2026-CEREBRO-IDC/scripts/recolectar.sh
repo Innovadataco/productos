@@ -12,9 +12,10 @@
 # total mas un margen (el pid pudo reutilizarse). Se retira con un mv atomico a un
 # nombre unico: de dos arranques sobre el mismo candado muerto, solo uno lo consigue.
 # Tope total: si node pasa de TOPE_SEGUNDOS se mata por su pid y se avisa
-# "paso 0 · CAIDA". TOPE_SEGUNDOS es menor que el periodo de 5 minutos.
-# Este es el unico lugar donde se arma el mensaje: nunca lleva texto de node, de un
-# detector ni de la foto; solo la hora de Bogota, el paso y un codigo de lista cerrada.
+# "paso 0 · CAIDA". TOPE_SEGUNDOS es mayor que el periodo de 60 s de launchd: una corrida
+# lenta hace que las siguientes salgan con 2 (candado ocupado) sin avisar.
+# Este es el unico lugar donde se arma el mensaje: nunca lleva texto de node ni de la
+# foto; solo la hora de Bogota, el paso y un codigo de lista cerrada.
 
 set -u
 
@@ -150,9 +151,8 @@ if [ "$SALIDA" -eq 0 ]; then exit 0; fi
 case "$SALIDA" in
   21|22|23|24|25|26|27|28) PASO=1; CODIGO=FUENTE ;;
   31|32) PASO=2; CODIGO=ESQUEMA ;;
-  41|42) PASO=3; CODIGO=DETECTOR ;;
   51|52) PASO=4; CODIGO=ENTREGA ;;
-  61|62|63|64) PASO=$((SALIDA - 60)); CODIGO=CAIDA ;;
+  61|62|64) PASO=$((SALIDA - 60)); CODIGO=CAIDA ;;
   *) PASO=0; CODIGO=CAIDA ;;
 esac
 
