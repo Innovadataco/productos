@@ -1,0 +1,12 @@
+{
+  "name": "cerebro-idc",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "lint": "bash scripts/ci/lint.sh",
+    "test": "node scripts/ci/correr-pruebas.mjs"
+  }
+}
