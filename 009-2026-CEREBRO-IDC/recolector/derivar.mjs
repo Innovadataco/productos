@@ -1,0 +1,210 @@
+/**
+ * Derivacion (puro, sin disco ni git): de las fuentes ya leidas a los valores
+ * de las listas cerradas de la ESPECIFICACION §4.3.
+ */
+import {
+  ROLES, TRABAJANDO_MS, ACTIVO_MS, PRODUCTOS_VIGIA, CARPETA_PRODUCTO, DESARROLLO_DE_PRODUCTO,
+  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO,
+} from './constantes.mjs';
+import { congelar } from './resultado.mjs';
+
+/**
+ * Estado de un rol con sesion, solo por su ultima actividad.
+ * @param {number|null|undefined} ultimoMs
+ * @param {number} ahoraMs
+ * @returns {'TRABAJANDO'|'ACTIVO'|'EN_PAUSA'}
+ */
+export function estadoRol(ultimoMs, ahoraMs) {
+  if (typeof ultimoMs !== 'number' || !Number.isFinite(ultimoMs)) return 'EN_PAUSA';
+  const edad = Math.max(0, ahoraMs - ultimoMs);
+  if (edad < TRABAJANDO_MS) return 'TRABAJANDO';
+  return edad <= ACTIVO_MS ? 'ACTIVO' : 'EN_PAUSA';
+}
+
+/**
+ * @param {string} rol
+ * @param {Record<string, number>} actividad
+ * @param {Set<string>} remitentes roles con un item abierto enviado por ellos
+ * @param {number} ahoraMs
+ * @returns {string}
+ */
+function estadoDe(rol, actividad, remitentes, ahoraMs) {
+  if (rol === 'ceo_idc') return remitentes.has(rol) ? 'ESPERANDO' : 'SIN_DATO';
+  const base = estadoRol(actividad[rol], ahoraMs);
+  return base !== 'TRABAJANDO' && remitentes.has(rol) ? 'ESPERANDO' : base;
+}
+
+/**
+ * Estado de los 8 roles, en el orden de la lista cerrada.
+ * @param {{
+ *   actividad?: Record<string, number>,
+ *   abiertos?: ReadonlyArray<{de: string|null}>,
+ *   ahoraMs: number
+ * }} entrada
+ * @returns {Readonly<Record<string, string>>}
+ */
+export function estadosRoles({ actividad = {}, abiertos = [], ahoraMs }) {
+  const remitentes = new Set(abiertos.map((i) => i.de).filter((de) => de !== null));
+  const estados = {};
+  for (const rol of ROLES) estados[rol] = estadoDe(rol, actividad, remitentes, ahoraMs);
+  return congelar(estados);
+}
+
+/** Un producto "responde" con 0 o 1 revisiones seguidas sin respuesta. */
+const RESPONDE_HASTA = 1;
+/** Con 2 o mas revisiones seguidas sin respuesta hay caida (el umbral del vigia). */
+const CAIDA_DESDE = 2;
+
+/**
+ * Estado de Produccion a partir del numero de cada producto.
+ * @param {Record<string, number>} vigia
+ * @returns {Readonly<{estado: 'SANO'|'DEGRADADO'|'CAIDO', arriba: number, total: number}>}
+ */
+export function produccion(vigia) {
+  const total = PRODUCTOS_VIGIA.length;
+  const arriba = PRODUCTOS_VIGIA.filter((p) => vigia[p] <= RESPONDE_HASTA).length;
+  const estado = arriba === total ? 'SANO' : arriba === 0 ? 'CAIDO' : 'DEGRADADO';
+  return congelar({ estado, arriba, total });
+}
+
+/**
+ * @param {'CAIDA'|'RECUPERA'} tipo
+ * @param {string} producto
+ * @param {number} ms
+ */
+function eventoVigia(tipo, producto, ms) {
+  return { tipo, ms, de: null, para: 'produccion', repo: null, producto, cantidad: null };
+}
+
+/**
+ * CAIDA cuando el numero llega a 2 o mas; RECUPERA cuando vuelve a 0 despues de
+ * haber estado caido. Un 1 no recupera ni cae.
+ * @param {{caidoPrevio: Record<string, boolean>, vigia: Record<string, number>, ahoraMs: number}} datos
+ * @returns {Readonly<{caido: Record<string, boolean>, eventos: object[]}>}
+ */
+export function transicionesVigia({ caidoPrevio, vigia, ahoraMs }) {
+  const caido = {};
+  const eventos = [];
+  for (const producto of PRODUCTOS_VIGIA) {
+    const n = vigia[producto];
+    const estaba = caidoPrevio[producto] === true;
+    if (!estaba && n >= CAIDA_DESDE) eventos.push(eventoVigia('CAIDA', producto, ahoraMs));
+    if (estaba && n === 0) eventos.push(eventoVigia('RECUPERA', producto, ahoraMs));
+    caido[producto] = estaba ? n !== 0 : n >= CAIDA_DESDE;
+  }
+  return congelar({ caido, eventos });
+}
+
+/**
+ * Desborde: se publica el tope, sin partir el evento (ESPECIFICACION §4.3).
+ * @param {number} n
+ * @param {number} tope
+ * @returns {number}
+ */
+export function saturar(n, tope) {
+  return Math.min(n, tope);
+}
+
+/**
+ * @param {unknown} carpeta primera carpeta que toca un commit de `productos`
+ * @returns {string|null} producto, o `null` si no es la carpeta de un producto
+ */
+export function productoDeCarpeta(carpeta) {
+  return typeof carpeta === 'string' && Object.hasOwn(CARPETA_PRODUCTO, carpeta) ? CARPETA_PRODUCTO[carpeta] : null;
+}
+
+/**
+ * @param {Array<{repo: string, producto: string|null, ms: number, n: number}>} grupos
+ * @returns {object[]}
+ */
+function aEventos(grupos) {
+  return grupos.map(({ repo, producto, ms, n }) => ({
+    tipo: 'COMMIT',
+    ms,
+    de: producto === null ? null : DESARROLLO_DE_PRODUCTO[producto],
+    para: 'github',
+    repo,
+    producto,
+    cantidad: saturar(n, TOPE_GRUPO_COMMIT),
+  }));
+}
+
+/**
+ * COMMIT por repo y producto con los commits nuevos: los que el lector marca
+ * `nuevo` (los de `punta..rama`) o, si no vienen marcados, los posteriores al corte.
+ * Un auto-sync de ODIN cuenta como ODIN_SYNC, no como COMMIT. Sin corte (primera
+ * corrida) el corte es ahora menos la ventana de eventos.
+ * @param {{commits?: ReadonlyArray<object>, corteMs: number|null, ahoraMs: number}} datos
+ * @returns {ReadonlyArray<object>} del mas nuevo al mas viejo
+ */
+export function eventosCommit({ commits = [], corteMs, ahoraMs }) {
+  const corte = corteMs === null ? ahoraMs - VENTANA_EVENTOS_MS : corteMs;
+  const grupos = new Map();
+  for (const commit of commits) {
+    const esNuevo = commit.nuevo ?? commit.ms > corte;
+    if (commit.autoSync || !esNuevo || commit.ms > ahoraMs) continue;
+    const producto = productoDeCarpeta(commit.carpeta);
+    const clave = `${commit.repo}|${producto}`;
+    const previo = grupos.get(clave);
+    grupos.set(clave, {
+      repo: commit.repo, producto, n: (previo?.n ?? 0) + 1, ms: Math.max(previo?.ms ?? 0, commit.ms),
+    });
+  }
+  const ordenados = [...grupos.values()].sort((a, b) => b.ms - a.ms || (a.repo < b.repo ? -1 : Number(a.repo > b.repo)));
+  return congelar(aEventos(ordenados));
+}
+
+/**
+ * Commits de los tres repos desde las 00:00 de Bogota (incluye los auto-sync).
+ * @param {{commits?: ReadonlyArray<{ms: number}>, inicioDiaMs: number}} datos
+ * @returns {number} a lo sumo 999
+ */
+export function commitsHoy({ commits = [], inicioDiaMs }) {
+  return saturar(commits.filter((c) => c.ms >= inicioDiaMs).length, TOPE_COMMITS_HOY);
+}
+
+/**
+ * FALLA si Produccion esta CAIDO; ATENCION si esta DEGRADADO u ODIN lleva sin
+ * sincronizar mas de lo permitido (sin sincronizar y su ultima sync es mas vieja
+ * o no existe); si no, NOMINAL.
+ * @param {{
+ *   produccion: {estado: string}, sincronizado: boolean,
+ *   ultimaSyncMs: number|null, ahoraMs: number
+ * }} datos
+ * @returns {'NOMINAL'|'ATENCION'|'FALLA'}
+ */
+export function estadoGeneral({ produccion: prod, sincronizado, ultimaSyncMs, ahoraMs }) {
+  if (prod.estado === 'CAIDO') return 'FALLA';
+  const sinSyncReciente = ultimaSyncMs === null || ahoraMs - ultimaSyncMs > SYNC_ATENCION_MS;
+  return prod.estado === 'DEGRADADO' || (!sincronizado && sinSyncReciente) ? 'ATENCION' : 'NOMINAL';
+}
+
+/**
+ * @param {object} e evento con `ms` y sin los campos opcionales
+ * @returns {object} evento completo (todas las claves)
+ */
+function completo(e) {
+  return {
+    tipo: e.tipo, ms: e.ms, de: e.de ?? null, para: e.para ?? null,
+    repo: e.repo ?? null, producto: e.producto ?? null, cantidad: e.cantidad ?? null,
+  };
+}
+
+/**
+ * Une los eventos de la BANDEJA, los auto-sync de ODIN y los del estado
+ * (COMMIT, CAIDA, RECUPERA): ultimas 24 h, del mas nuevo al mas viejo (con la
+ * misma hora, en ese orden de fuentes), a lo sumo 50.
+ * @param {{bandeja?: object[], syncs?: number[], estado?: object[], ahoraMs: number}} datos
+ * @returns {ReadonlyArray<object>}
+ */
+export function mezclarEventos({ bandeja = [], syncs = [], estado = [], ahoraMs }) {
+  const desde = ahoraMs - VENTANA_EVENTOS_MS;
+  const sync = syncs.map((ms) => ({ tipo: 'ODIN_SYNC', ms, de: 'bandeja', para: 'github' }));
+  const todos = [...bandeja, ...sync, ...estado].map(completo);
+  return congelar(
+    todos
+      .filter((e) => e.ms >= desde && e.ms <= ahoraMs)
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, MAXIMO_EVENTOS_FOTO),
+  );
+}
