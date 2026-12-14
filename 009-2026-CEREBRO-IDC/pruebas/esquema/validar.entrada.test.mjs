@@ -60,8 +60,7 @@ test('entrada: los escapes de JSON (incluido \\u) se decodifican y pasan', () =>
 });
 
 test('entrada: clave duplicada en la foto -> DUPLICADA', () => {
-  const dup = fotoTexto().replace('"github": {"commits_hoy": 12}',
-    '"github": {"commits_hoy": 12, "commits_hoy": 13}');
+  const dup = fotoTexto().replace('"commits_hoy": 12', '"commits_hoy": 12,\n "commits_hoy": 13');
   assert.notEqual(dup, fotoTexto());
   rechaza(dup, 'DUPLICADA');
 });

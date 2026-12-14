@@ -119,13 +119,13 @@ test('campos: hora de evento acepta HH:MM; 9:40, 24:00, 10:07:00 -> FORMATO; 101
   rechaza(un(['eventos', 0, 'hora'], 1015), 'TIPO');
 });
 
-test('campos: tipo, de, repo y producto con valor fuera de lista -> LISTA; para fuera de lista -> CONDICION', () => {
+test('campos: tipo, de, repo y producto con valor fuera de lista -> LISTA; para fuera de lista -> LISTA', () => {
   const malos = [['tipo', 'DEPLOY'], ['tipo', 'commit'], ['tipo', ''], ['de', 'persona_inventada'], ['de', 'Lider'],
     ['de', ''], ['repo', 'productos'], ['repo', 'Codigo'],
     ['producto', 'PI'], ['producto', 'mockups'], ['producto', '']];
   for (const [campo, v] of malos) rechaza(un(['eventos', 1, campo], v), 'LISTA', `${campo}=${v}`);
-  // `para` es texto libre (en SESION_MSG es el destinatario): cada tipo decide qué admite.
-  for (const v of ['persona_inventada', '', 'Github']) rechaza(un(['eventos', 1, 'para'], v), 'CONDICION', `para=${v}`);
+  // `para` también es una lista cerrada de nodos: el nombre visible de un destino vive en `para_nombre`.
+  for (const v of ['persona_inventada', '', 'Github']) rechaza(un(['eventos', 1, 'para'], v), 'LISTA', `para=${v}`);
 });
 
 test('campos: cada valor de cada lista de evento no da error de campo', () => {

@@ -15,12 +15,13 @@ test('cerebro-2: la foto ficticia pasa y conserva el texto tal cual', () => {
   const r = validarFoto(fotoTexto());
   assert.equal(r.ok, true);
   assert.equal(r.foto.bandeja[0].cuerpo, 'Primera línea del cuerpo.\n  - Segunda línea con ñ y «comillas».');
-  assert.equal(r.foto.eventos[2].para, 'Fábrica Cerebro');
+  assert.equal(r.foto.eventos[2].para, 'fabrica_cerebro');
+  assert.equal(r.foto.eventos[2].para_nombre, 'Fábrica Cerebro');
 });
 
 test('cerebro-2: un texto con <script>, comillas, tildes, saltos de línea, barra y emoji PASA en cada campo libre', () => {
   pasa(conCambio((f) => { f.bandeja[0].titulo = PELIGROSO; f.bandeja[0].cuerpo = PELIGROSO; }));
-  pasa(conCambio((f) => { f.eventos[2].texto = PELIGROSO; f.eventos[2].detalle = PELIGROSO; f.eventos[2].para = PELIGROSO; }));
+  pasa(conCambio((f) => { f.eventos[2].texto = PELIGROSO; f.eventos[2].detalle = PELIGROSO; f.eventos[2].para_nombre = PELIGROSO.slice(0, 80); }));
   pasa(conCambio((f) => { f.nodos.lider.ultima_texto = PELIGROSO; }));
   pasa(conCambio((f) => { f.eventos[1].texto = PELIGROSO; f.eventos[1].detalle = PELIGROSO; }));
 });
@@ -65,18 +66,18 @@ test('cerebro-2: tope de largo: títulos y asuntos 300, mensajes y cuerpos 4000 
   pasa(conCambio((f) => { f.eventos[2].detalle = 'm'.repeat(4000); }));
   rechaza(conCambio((f) => { f.eventos[2].detalle = 'm'.repeat(4001); }), 'RANGO');
   rechaza(conCambio((f) => { f.eventos[2].texto = 'm'.repeat(301); }), 'RANGO');
-  rechaza(conCambio((f) => { f.eventos[2].para = 'p'.repeat(301); }), 'RANGO');
+  rechaza(conCambio((f) => { f.eventos[2].para_nombre = 'p'.repeat(81); }), 'RANGO');
   rechaza(conCambio((f) => { f.nodos.lider.ultima_texto = 'u'.repeat(301); }), 'RANGO');
   rechaza(conCambio((f) => { f.bandeja[0].fecha = 'f'.repeat(41); }), 'RANGO');
 });
 
-test('cerebro-2: tope de largo de cada lista (bandeja 99, eventos 50)', () => {
+test('cerebro-2: tope de largo de cada lista (bandeja 99, eventos 200)', () => {
   const item = { de: null, para: null, fecha: '01-01', titulo: 't', cuerpo: '' };
   pasa(conCambios([[['bandeja'], Array.from({ length: 99 }, () => item)], [['cabecera', 'bandeja_abiertos'], 99]]));
   rechaza(conCambios([[['bandeja'], Array.from({ length: 100 }, () => item)], [['cabecera', 'bandeja_abiertos'], 99]]), 'RANGO');
   const ev = JSON.parse(fotoTexto()).eventos[3];
-  pasa(conCambio((f) => { f.eventos = Array.from({ length: 50 }, () => ev); }));
-  rechaza(conCambio((f) => { f.eventos = Array.from({ length: 51 }, () => ev); }), 'RANGO');
+  pasa(conCambio((f) => { f.eventos = Array.from({ length: 200 }, () => ev); }));
+  rechaza(conCambio((f) => { f.eventos = Array.from({ length: 201 }, () => ev); }), 'RANGO');
 });
 
 test('cerebro-2: más de 1 MiB -> TAMANO; justo 1 MiB pasa', () => {
@@ -107,8 +108,9 @@ test('cerebro-2: los tipos nuevos SESION_MSG y SESION: su condición', () => {
   pasa(ev({}));
   pasa(ev({ de: null })); // mensaje entrante cuyo remitente no se pudo resolver a un rol
   rechaza(ev({ de: 'github' }), 'CONDICION');
-  rechaza(ev({ para: null }), 'CONDICION');
-  rechaza(ev({ para: '' }), 'CONDICION');
+  pasa(ev({ para: null })); // destino sin resolver a un rol: queda el nombre
+  rechaza(ev({ para_nombre: null }), 'CONDICION');
+  rechaza(ev({ para: '' }), 'LISTA');
   rechaza(ev({ texto: null, detalle: null }), 'CONDICION');
   rechaza(ev({ repo: 'odin' }), 'CONDICION');
   const ses = (cambio) => conCambio((f) => { Object.assign(f.eventos[0], cambio); });

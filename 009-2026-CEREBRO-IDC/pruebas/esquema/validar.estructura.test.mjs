@@ -38,7 +38,8 @@ test('estructura: foto sin claves del texto que no estén en el esquema (orden d
   const r = validarFoto(fotoTexto());
   assert.deepEqual(Object.keys(r.foto), ['esquema', 'generada', 'cabecera', 'nodos', 'bandeja', 'eventos']);
   assert.deepEqual(Object.keys(r.foto.nodos), ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi',
-    'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion']);
+    'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'auditoria', 'parte_diario',
+    'github', 'google_mcp', 'vps', 'cloudflare', 'telegram', 'produccion']);
 });
 
 test('estructura: esquema distinto de "cerebro-2" -> ESQUEMA, antes que CAMPO', () => {

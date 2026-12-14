@@ -9,7 +9,7 @@ import { conCambio } from './apoyo.mjs';
 const SHA = '0123456789ab';
 const despliegue = (cambios = {}) => ({
   hora: '10:05', tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', cantidad: null,
-  texto: SHA, detalle: null, ...cambios,
+  texto: SHA, detalle: null, herramienta: null, objetivo: null, para_nombre: null, ...cambios,
 });
 const con = (ev) => conCambio((f) => { f.eventos.unshift(ev); });
 const codigo = (ev) => validarFoto(con(ev));
@@ -37,6 +37,6 @@ test('DESPLIEGUE: sin texto, con detalle, con de o para, otro repo, otro product
 });
 
 test('COMMIT sigue sin admitir el repo «cerebro»', () => {
-  const commit = { hora: '10:05', tipo: 'COMMIT', de: null, para: 'github', repo: 'cerebro', producto: null, cantidad: 1, texto: null, detalle: null };
+  const commit = { hora: '10:05', tipo: 'COMMIT', de: null, para: 'github', repo: 'cerebro', producto: null, cantidad: 1, texto: null, detalle: null, herramienta: null, objetivo: null, para_nombre: null };
   assert.deepEqual(codigo(commit), { ok: false, codigo: 'CONDICION' });
 });

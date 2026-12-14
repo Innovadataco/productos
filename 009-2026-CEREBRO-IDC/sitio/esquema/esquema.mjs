@@ -25,7 +25,7 @@ function congelar(valor) {
 export const ESQUEMA_VERSION = 'cerebro-2';
 
 /** Máximo de eventos en la foto. */
-export const EVENTOS_MAX = 50;
+export const EVENTOS_MAX = 200;
 
 /** Tamaño máximo de la foto en bytes UTF-8 (1 MiB). */
 export const TAMANO_MAX_BYTES = 1048576;
@@ -36,22 +36,31 @@ export const TOPES = congelar({
   texto: 4000, // mensajes entre sesiones y cuerpos de ítem
   fecha: 40, // la fecha que escribe el ítem de la BANDEJA
   bandeja: 99, // ítems abiertos con su texto
+  nombre: 80, // herramienta de una llamada y nombre visible de un destino sin resolver
 });
 
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv',
   'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro'];
 const PRODUCTOS = ['pi', 'bi', 'piweb', 'inversiones', 'cerebro'];
 const REPOS = ['codigo', 'gestion', 'odin'];
+const TAREAS = ['auditoria', 'parte_diario'];
+const INTEGRACIONES = ['github', 'google_mcp', 'vps', 'cloudflare', 'telegram'];
+/** Quien actúa: una sesión o una tarea programada. */
+const ACTORES = [...ROLES, ...TAREAS];
 
 /** Listas cerradas de §4.1. */
 export const LISTAS = congelar({
   nodo: ['direccion', 'ceo_idc', 'bandeja', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv',
-    'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion'],
+    'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion',
+    'google_mcp', 'vps', 'cloudflare', 'telegram', 'auditoria', 'parte_diario'],
   rol: ROLES,
+  tarea: TAREAS,
+  integracion: INTEGRACIONES,
+  estado_integracion: ['USADA', 'SIN_USO'],
   estado_rol: ['TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN_PAUSA', 'SIN_DATO'],
   estado_general: ['NOMINAL', 'ATENCION', 'FALLA'],
   estado_produccion: ['SANO', 'DEGRADADO', 'CAIDO'],
-  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION', 'DESPLIEGUE'],
+  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION', 'DESPLIEGUE', 'INTEGRACION'],
   repo: [...REPOS, 'cerebro'],
   producto: PRODUCTOS,
   tramo_pendientes: ['0', '1_9', '10_MAS'],
@@ -68,7 +77,6 @@ export const RANGOS = congelar({
 
 const DESARROLLOS = ['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro'];
 const regla = (valores, nulo) => ({ valores, nulo });
-const libre = () => ({ valores: [], nulo: false, libre: true });
 const mensaje = () => ({
   de: regla(ROLES, true), para: regla(ROLES, false),
   repo: regla([], true), producto: regla([], true), cantidad: { nulo: true },
@@ -96,8 +104,12 @@ export const CONDICIONAL = congelar({
   },
   CAIDA: caida(),
   RECUPERA: caida(),
-  SESION_MSG: { ...sesion(), de: regla(ROLES, true), para: libre() },
-  SESION: sesion(),
+  SESION_MSG: { ...sesion(), de: regla(ROLES, true), para: regla(ROLES, true) },
+  SESION: { ...sesion(), de: regla(ACTORES, false) },
+  INTEGRACION: {
+    de: regla(ACTORES, false), para: regla(INTEGRACIONES, false),
+    repo: regla([], true), producto: regla(PRODUCTOS, true), cantidad: { nulo: true },
+  },
   DESPLIEGUE: {
     de: regla([], true), para: regla([], true),
     repo: regla(['cerebro'], false), producto: regla(['cerebro'], false), cantidad: { nulo: true },
@@ -120,7 +132,9 @@ export const TEXTOS_EVENTO = congelar({
   ODIN_SYNC: sinTexto,
   CAIDA: sinTexto,
   RECUPERA: sinTexto,
-  SESION_MSG: textoRequerido,
+  SESION_MSG: { ...textoRequerido, para_nombre: 'requerido' },
+  // llamada de herramienta de un agente: herramienta (sin argumentos), objetivo legible y comando completo opcional
+  INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
   SESION: { texto: 'requerido', detalle: 'no' },
   // sha corto de 12 hex en minúscula, con « · EN PRODUCCIÓN» si es la copia que corre
   DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: /^[0-9a-f]{12}( · EN PRODUCCIÓN)?$/ },

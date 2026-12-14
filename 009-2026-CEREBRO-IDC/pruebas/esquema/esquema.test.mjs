@@ -11,12 +11,16 @@ const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv',
 // Copia independiente de §4.1: si la especificación cambia, esta prueba lo dice.
 const ESPERADAS = {
   nodo: ['direccion', 'ceo_idc', 'bandeja', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv',
-    'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion'],
+    'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion',
+    'google_mcp', 'vps', 'cloudflare', 'telegram', 'auditoria', 'parte_diario'],
   rol: ROLES,
+  tarea: ['auditoria', 'parte_diario'],
+  integracion: ['github', 'google_mcp', 'vps', 'cloudflare', 'telegram'],
+  estado_integracion: ['USADA', 'SIN_USO'],
   estado_rol: ['TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN_PAUSA', 'SIN_DATO'],
   estado_general: ['NOMINAL', 'ATENCION', 'FALLA'],
   estado_produccion: ['SANO', 'DEGRADADO', 'CAIDO'],
-  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION', 'DESPLIEGUE'],
+  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION', 'DESPLIEGUE', 'INTEGRACION'],
   repo: ['codigo', 'gestion', 'odin', 'cerebro'],
   producto: ['pi', 'bi', 'piweb', 'inversiones', 'cerebro'],
   tramo_pendientes: ['0', '1_9', '10_MAS'],
@@ -26,7 +30,7 @@ test('esquema: constante de versión es "cerebro-2"', () => {
   assert.equal(ESQUEMA_VERSION, 'cerebro-2');
 });
 
-test('esquema: las 9 listas son exactamente las de §4.1', () => {
+test('esquema: las 12 listas son exactamente las de §4.1', () => {
   assert.deepEqual(Object.keys(LISTAS).sort(), Object.keys(ESPERADAS).sort());
   for (const [nombre, valores] of Object.entries(ESPERADAS)) {
     assert.deepEqual([...LISTAS[nombre]], valores, nombre);
@@ -48,7 +52,7 @@ test('esquema: rangos de §4.2 y tope de eventos', () => {
   });
   assert.ok(Object.isFrozen(RANGOS));
   for (const par of Object.values(RANGOS)) assert.ok(Object.isFrozen(par));
-  assert.equal(EVENTOS_MAX, 50);
+  assert.equal(EVENTOS_MAX, 200);
 });
 
 test('esHora: acepta 00:00, 12:30 y 23:59', () => {
@@ -111,12 +115,17 @@ test('CONDICIONAL: ocho tipos, congelado, con la tabla de §4.2', () => {
     });
   }
   caso('SESION_MSG', {
-    de: { valores: ROLES, nulo: true }, para: { valores: [], nulo: false, libre: true },
+    de: { valores: ROLES, nulo: true }, para: { valores: ROLES, nulo: true },
     repo: { valores: [], nulo: true }, producto: { valores: [], nulo: true }, cantidad: { nulo: true },
   });
   caso('SESION', {
-    de: { valores: ROLES, nulo: false }, para: { valores: [], nulo: true },
+    de: { valores: [...ROLES, 'auditoria', 'parte_diario'], nulo: false }, para: { valores: [], nulo: true },
     repo: { valores: [], nulo: true }, producto: { valores: [], nulo: true }, cantidad: { nulo: true },
+  });
+  caso('INTEGRACION', {
+    de: { valores: [...ROLES, 'auditoria', 'parte_diario'], nulo: false },
+    para: { valores: ['github', 'google_mcp', 'vps', 'cloudflare', 'telegram'], nulo: false },
+    repo: { valores: [], nulo: true }, producto: { valores: ESPERADAS.producto, nulo: true }, cantidad: { nulo: true },
   });
   caso('DESPLIEGUE', {
     de: { valores: [], nulo: true }, para: { valores: [], nulo: true },
@@ -131,13 +140,14 @@ test('TEXTOS_EVENTO: qué tipos llevan texto y detalle', () => {
     MENSAJE: { texto: 'opcional', detalle: 'opcional' }, CIERRE: { texto: 'opcional', detalle: 'opcional' },
     COMMIT: { texto: 'opcional', detalle: 'opcional' }, ODIN_SYNC: { texto: 'no', detalle: 'no' },
     CAIDA: { texto: 'no', detalle: 'no' }, RECUPERA: { texto: 'no', detalle: 'no' },
-    SESION_MSG: { texto: 'requerido', detalle: 'opcional' }, SESION: { texto: 'requerido', detalle: 'no' },
+    SESION_MSG: { texto: 'requerido', detalle: 'opcional', para_nombre: 'requerido' }, SESION: { texto: 'requerido', detalle: 'no' },
     DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: {} },
+    INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
   });
 });
 
 test('topes: 300 para títulos y asuntos, 4000 para mensajes y cuerpos, 99 ítems, 1 MiB', () => {
-  assert.deepEqual({ ...TOPES }, { titulo: 300, texto: 4000, fecha: 40, bandeja: 99 });
+  assert.deepEqual({ ...TOPES }, { titulo: 300, texto: 4000, fecha: 40, bandeja: 99, nombre: 80 });
   assert.ok(Object.isFrozen(TOPES));
   assert.equal(TAMANO_MAX_BYTES, 1024 * 1024);
 });

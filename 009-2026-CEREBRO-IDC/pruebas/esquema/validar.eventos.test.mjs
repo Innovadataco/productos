@@ -1,4 +1,4 @@
-// S6: CONDICION por tipo de evento (tabla de ESPECIFICACION §4.2) y tope de 50 eventos.
+// S6: CONDICION por tipo de evento (tabla de ESPECIFICACION §4.2) y tope de 200 eventos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
@@ -7,7 +7,7 @@ import { conCambio, conCambios, fotoObjeto } from './apoyo.mjs';
 
 const BASE = {
   hora: '10:00', tipo: 'MENSAJE', de: null, para: 'lider', repo: null, producto: null, cantidad: null,
-  texto: null, detalle: null,
+  texto: null, detalle: null, herramienta: null, objetivo: null, para_nombre: null,
 };
 const ev = (cambios) => ({ ...BASE, ...cambios });
 const conEventos = (lista) => conCambio((f) => { f.eventos = lista; });
@@ -102,14 +102,14 @@ test('condicion: la foto ficticia, con sus 7 eventos, cumple la tabla', () => {
   assert.equal(validarFoto(conCambios([])).ok, true);
 });
 
-test('tope: 0 y 50 eventos pasan; 51 y 200 -> RANGO', () => {
+test('tope: 0 y 200 eventos pasan; 201 y 400 -> RANGO', () => {
   const bueno = fotoObjeto().eventos[3];
   assert.equal(validarFoto(conEventos([])).ok, true);
-  assert.equal(validarFoto(conEventos(Array(50).fill(bueno))).ok, true);
-  assert.deepEqual(validarFoto(conEventos(Array(51).fill(bueno))), { ok: false, codigo: 'RANGO' });
-  assert.deepEqual(validarFoto(conEventos(Array(200).fill(bueno))), { ok: false, codigo: 'RANGO' });
+  assert.equal(validarFoto(conEventos(Array(200).fill(bueno))).ok, true);
+  assert.deepEqual(validarFoto(conEventos(Array(201).fill(bueno))), { ok: false, codigo: 'RANGO' });
+  assert.deepEqual(validarFoto(conEventos(Array(400).fill(bueno))), { ok: false, codigo: 'RANGO' });
 });
 
-test('tope: 51 eventos con tipos mal puestos siguen dando RANGO (se cuenta antes)', () => {
-  assert.deepEqual(validarFoto(conEventos(Array(51).fill(null))), { ok: false, codigo: 'RANGO' });
+test('tope: 201 eventos con tipos mal puestos siguen dando RANGO (se cuenta antes)', () => {
+  assert.deepEqual(validarFoto(conEventos(Array(201).fill(null))), { ok: false, codigo: 'RANGO' });
 });

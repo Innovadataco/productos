@@ -52,15 +52,22 @@ function revisarCondicion(evento) {
 }
 
 /** Un valor no nulo cumple su regla: de la lista, o cualquier texto si es libre (y no vacío). */
-const admite = (regla, valor) => (regla.libre === true ? valor.length > 0 : regla.valores.includes(valor));
+const admite = (regla, valor) => regla.valores.includes(valor);
 
 /** `texto` y `detalle` según el tipo: `no`, `opcional` o `requerido`; `detalle` solo viene con `texto`. */
-function revisarTextos({ texto, detalle }, modo) {
-  if (modo.texto === 'no' && texto !== null) rechazar('CONDICION');
-  if (modo.texto === 'requerido' && texto === null) rechazar('CONDICION');
+function revisarTextos(evento, modo) {
+  const { texto, detalle } = evento;
+  for (const campo of CAMPOS_TEXTO) {
+    const valor = evento[campo];
+    const regla = modo[campo] ?? 'no';
+    if (regla === 'no' && valor !== null) rechazar('CONDICION');
+    if (regla === 'requerido' && valor === null) rechazar('CONDICION');
+  }
   if (modo.patron !== undefined && !modo.patron.test(texto)) rechazar('CONDICION');
-  if (detalle !== null && (modo.detalle === 'no' || texto === null)) rechazar('CONDICION');
+  if (detalle !== null && texto === null && modo.detalleSinTexto !== true) rechazar('CONDICION');
 }
+
+const CAMPOS_TEXTO = Object.freeze(['texto', 'detalle', 'herramienta', 'objetivo', 'para_nombre']);
 
 const rolDe = (nulo) => hoja('texto', { nulo, lista: 'rol' });
 const textoLibre = (max, nulo = false) => hoja('texto', { nulo, max });
@@ -77,13 +84,26 @@ function revisarUltima({ ultima_hora: hora, ultima_texto: texto }) {
   if ((hora === null) !== (texto === null)) rechazar('COHERENCIA');
 }
 
+/** Una integración: su estado (USADA si hubo una llamada en los últimos 5 min) y la última llamada. */
+const integracion = (extra) => objeto({
+  ...extra,
+  estado: hoja('texto', { lista: 'estado_integracion' }),
+  ultima_hora: hoja('texto', { nulo: true, formato: 'hora' }),
+  ultima_texto: textoLibre(TOPES.titulo, true),
+}, revisarUltima);
+
 const NODOS = objeto({
-  ...Object.fromEntries(LISTAS.rol.map((rol) => [rol, objeto({
+  ...Object.fromEntries([...LISTAS.rol, ...LISTAS.tarea].map((rol) => [rol, objeto({
     estado: hoja('texto', { lista: 'estado_rol' }),
     ultima_hora: hoja('texto', { nulo: true, formato: 'hora' }),
     ultima_texto: textoLibre(TOPES.titulo, true),
+    rol_deducido: hoja('booleano'),
   }, revisarUltima)])),
-  github: objeto({ commits_hoy: hoja('entero', { rango: 'commits_hoy' }) }),
+  github: integracion({ commits_hoy: hoja('entero', { rango: 'commits_hoy' }) }),
+  google_mcp: integracion({}),
+  vps: integracion({}),
+  cloudflare: integracion({}),
+  telegram: integracion({}),
   produccion: objeto({
     estado: hoja('texto', { lista: 'estado_produccion' }),
     arriba: hoja('entero', { rango: 'arriba' }),
@@ -94,12 +114,15 @@ const EVENTO = objeto({
   hora: hoja('texto', { formato: 'hora' }),
   tipo: hoja('texto', { lista: 'tipo_evento' }),
   de: hoja('texto', { nulo: true, lista: 'nodo' }),
-  para: textoLibre(TOPES.titulo, true),
+  para: hoja('texto', { nulo: true, lista: 'nodo' }),
   repo: hoja('texto', { nulo: true, lista: 'repo' }),
   producto: hoja('texto', { nulo: true, lista: 'producto' }),
   cantidad: hoja('entero', { nulo: true, rango: 'cantidad' }),
   texto: textoLibre(TOPES.titulo, true),
   detalle: textoLibre(TOPES.texto, true),
+  herramienta: textoLibre(TOPES.nombre, true),
+  objetivo: textoLibre(TOPES.titulo, true),
+  para_nombre: textoLibre(TOPES.nombre, true),
 }, revisarCondicion);
 const ITEM_BANDEJA = objeto({
   de: rolDe(true),
@@ -132,7 +155,6 @@ function comprobarReglas(condicional, listas) {
   const origen = { de: listas.nodo, para: listas.nodo, repo: listas.repo, producto: listas.producto };
   for (const regla of Object.values(condicional)) {
     for (const [campo, lista] of Object.entries(origen)) {
-      if (regla[campo].libre === true) continue;
       if (!incluidos(regla[campo].valores, lista)) throw new Error(`condicional: valor fuera de la lista en ${campo}`);
     }
   }
