@@ -10,6 +10,17 @@ El producto (contexto, especificación, FORMA y plan de despliegue) vive en la g
 - **Foto:** un JSON de esquema cerrado (`esquema: "cerebro-2"`): estados, tipos y nodos de listas cerradas, horas y formatos fijos, y textos libres con tope de largo. Máximo 200 eventos y 1 MiB; si no cabe, se recortan primero los detalles más viejos.
 - **Validador único:** un solo módulo que usan el recolector, el que publica y la página. Ningún componente tiene su propia validación.
 - **Recolector:** proceso del Mac que lee las fuentes locales (BANDEJA y ODIN, commits, `sesiones.log`, las transcripciones de Claude Code de forma incremental y con topes, el plist del servidor y las carpetas de despliegue), arma la foto y la pasa por la compuerta. El comando completo de las llamadas de herramientas solo sale con `--integracion-detalle si`; por omisión (`no`) sale solo la herramienta y su objetivo. La herramienta de Bash, de telegram y los subcomandos salen de listas cerradas; la de MCP es el nombre que fija el servidor MCP, cortado a su tope, sin lista cerrada. El objetivo sale solo con formas estrictas y acotadas. Límite que queda (declarado, severidad BAJA): un valor con la forma de un nombre real sale tal cual, y no se distingue de uno: owner (hasta 39) y repo (hasta 100), un segmento de un endpoint de `gh api` (hasta 40), un host de ssh con forma de dominio o IPv4, un alias de ssh de hasta 24 caracteres (minúsculas, cifras y guion, empezando por letra), un destinatario de MCP con forma de correo (hasta 80) o un nombre corto o id de MCP (hasta 24). Lo programa la capa común.
+- **Nombres, direcciones e integraciones del recolector:**
+  - **Rol del remitente y del destinatario:** se resuelve por nombre normalizado (sin tildes, sin mayúsculas y sin un sufijo final « [ref]» de 1 a 12 caracteres alfanuméricos) contra la tabla cerrada de roles, que incluye «Líder Fabrica». El remitente de un mensaje recibido se resuelve primero por el rol de su sesión de origen y después por su `from-name`. Un `from-name` de más de 120 caracteres o con caracteres de control da `null`. Lo que no resuelve sale `null`, nunca el texto crudo.
+  - **Destinatario dado como dirección de sesión** (`uds:/tmp/cc-socks/<número>.sock`, formato exacto validado): se resuelve con una tabla dirección→rol que se arma en memoria en cada corrida, a partir de los mensajes recibidos que traen juntos `from`, `from-session` y `from-name`. Una dirección vista con dos roles distintos da `null`.
+  - La dirección del recibido se guarda en el estado local (`sesiones.json`, versión 2, modo 600) para que la resolución dure entre corridas. La tabla no se guarda.
+  - Ni la dirección ni el `from-session` llegan a la foto ni al log.
+  - `para_nombre` es el nombre del rol si resuelve; si no, «Sin identificar».
+  - **Límite declarado (BAJO):** los ids `local_…` de `from-session` no son los ids de las transcripciones. El paso «primero la sesión de origen» solo acierta si ese id tiene línea ROL; casi siempre cae al `from-name`.
+  - **`--dominio-propio <dominio>`** (opcional; lo fija el Líder en la línea del recolector): un `curl` o `wget` con un argumento `http(s)://` cuyo host es ese dominio o un subdominio suyo sale como integración `cloudflare`, sin objetivo. Sin la opción, ningún `curl` es integración. El dominio no está en el repo, y su valor no llega a la foto, al estado ni al log.
+  - **Límite declarado (BAJO):** una URL del dominio puesta como valor de una opción (por ejemplo `-e https://<dominio>/` con otro destino) también cuenta como `cloudflare`. Es una clasificación de más, sin fuga; el mismo límite ya existe con telegram.
+  - **Conectores de Google con UUID:** una llamada `mcp__<uuid>__<herramienta>` cuenta como `google_mcp` solo si el servidor tiene forma de UUID en minúsculas y la herramienta está en la lista cerrada de Gmail, Drive y Calendar. Sale solo el nombre de la herramienta; el UUID no llega a la foto, al estado ni al log.
+  - **Límite declarado (BAJO):** si el conector agrega herramientas nuevas, la lista queda vieja y esas llamadas no encienden la caja. Es una clasificación de menos, sin fuga.
 - Las herramientas de prueba y los comandos de los guardianes los fija el primer frente de código (esquema y validador) y se agregan en «Guardianes del CI».
 
 ## Cómo se trabaja: solo ECC
@@ -42,6 +53,8 @@ Los pone la capa común (Líder de Fábrica): workflow `cerebro.yml` con la comp
 ## Límites de accesibilidad declarados
 - **Control por voz o de interruptores por coordenadas (MEDIO):** en una línea con forma de L, el centro de su cuadro cae fuera del trazo y puede tocar la caja vecina. La lista cronológica lleva lo mismo que las líneas y se alcanza sin coordenadas. Si hace falta, el plan es envolver cada zona de foco en un `<g role="button">` con su propia zona de toque.
 - **Ruido del aviso de estado (BAJO):** al cargar se anuncia «EN VIVO» una vez, y con error «SIN DATOS» puede sonar dos veces.
+- **Filas del panel sin semántica clave-valor (MEDIO, anterior a v2.4):** son `div`/`span`, no `dl`/`dt`/`dd`. Queda para un PR de accesibilidad aparte.
+- «Rol deducido» se dice solo en el panel de la caja, con texto, igual para quien ve y para quien oye. La caja no lleva «~» ni lo dice en su nombre accesible.
 - El texto de las cajas del grafo no sigue el zoom de texto del sistema (la cabecera, la lista y el panel sí lo siguen). A 320 px queda por debajo del piso de 8,5 px, que se fija a 375 px.
 
 ## Datos
@@ -69,7 +82,8 @@ Los pone la capa común (Líder de Fábrica): workflow `cerebro.yml` con la comp
 - Tocar carpetas o workflows de otros productos.
 
 ---
-> **📋 Control del documento** · v2.3 · 2026-12-13 · Desarrollo Cerebro · por decisión de Fábrica Cerebro (M-1 del code-reviewer): un alias de ssh de hasta 24 caracteres sale tal cual y queda en el límite declarado; límites de accesibilidad declarados (N2 y N7 del a11y-architect, texto de las cajas)
+> **📋 Control del documento** · v2.4 · 2026-12-14 · Desarrollo Cerebro · por orden del Líder y de Fábrica Cerebro: resolución de nombres y direcciones de sesión, `--dominio-propio`, conectores de Google con UUID, «rol deducido» solo en el panel y sus límites declarados
+> v2.3 · 2026-12-13 · Desarrollo Cerebro · por decisión de Fábrica Cerebro (M-1 del code-reviewer): un alias de ssh de hasta 24 caracteres sale tal cual y queda en el límite declarado; límites de accesibilidad declarados (N2 y N7 del a11y-architect, texto de las cajas)
 > v2.2 · 2026-12-13 · Desarrollo Cerebro · por la revisión final de seguridad: el límite declarado nombra también owner, host de ssh y destinatarios de MCP, y la herramienta de MCP no tiene lista cerrada
 > v2.1 · 2026-12-13 · Desarrollo Cerebro · delta de seguridad del recolector: el primer token de Bash, la herramienta de telegram y los subcomandos salen solo de listas cerradas; endpoint de `gh api`, repo, host de ssh y blancos de MCP con formas estrictas; la frase de «por omisión» declara el límite que queda
 > v2.0 · 2026-12-13 · Desarrollo Cerebro · por orden de Fábrica Cerebro (hallazgo H6 del security-reviewer): página interna con inicio de sesión, contenido real sin enmascarar (especificación v0.19+), esquema `cerebro-2`, servidor propio, interruptor `--integracion-detalle` y detectores solo sobre el repo
