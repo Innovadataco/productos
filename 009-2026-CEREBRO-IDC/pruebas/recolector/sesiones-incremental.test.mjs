@@ -35,8 +35,7 @@ test('incremental: la última acción es el último bloque; una herramienta llev
   const c = leerLinea(asistente('s-dev', AHORA, [herramienta('TodoWrite', {})]), AHORA);
   assert.equal(c.accion, 'TodoWrite');
   const d = leerLinea(asistente('s-dev', AHORA, [herramienta('Bash', { command: 'x'.repeat(500) })]), AHORA);
-  assert.equal(d.accion.length, 80);
-  assert.equal(d.accion.at(-1), '…');
+  assert.equal(d.accion, 'Bash', 'un primer token fuera de la lista de comandos conocidos es solo Bash');
   const e = leerLinea(asistente('s-dev', AHORA, [texto('t'.repeat(500))]), AHORA);
   assert.equal(e.accion.length, 300);
 });

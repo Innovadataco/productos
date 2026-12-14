@@ -409,3 +409,22 @@ test('B5: los avisos van por stderr con texto fijo, sin rutas ni contenido', asy
     assert.equal(todo.includes(d), false);
   });
 });
+
+// ---------- primer token de Bash: lista permitida ----------
+
+test('Bash: un primer token que no esta en la lista de comandos conocidos da solo "Bash" y el valor no sale', () => {
+  const llave = ['sk', '-', FALSO, 'abcdef1234567890'].join('');
+  for (const comando of [`${llave} --flag`, `./${llave} arg`, `/x/y/${llave} arg`, `sudo -u zz ${llave}`, `FOO=1 ${llave}`]) {
+    assert.equal(accionDeLlamada(bash(comando)), 'Bash', comando);
+    sinFalso(clasificar(bash(comando)));
+  }
+});
+
+test('Bash: los comandos conocidos siguen igual, tambien por ruta', () => {
+  assert.equal(accionDeLlamada(bash('git status')), 'git status');
+  assert.equal(accionDeLlamada(bash('/usr/bin/git status')), 'git status');
+  assert.equal(accionDeLlamada(bash('ls -la')), 'ls');
+  assert.equal(accionDeLlamada(bash('./gh-no-es')), 'Bash');
+  assert.equal(accionDeLlamada(bash('sudo -u zz ls')), 'ls');
+  assert.equal(accionDeLlamada(bash('timeout 5')), 'timeout');
+});

@@ -193,8 +193,16 @@ function describirNube(nombre, resto) {
   return { herramienta: [nombre, ...subs].join(' '), objetivo: null };
 }
 
+/** Lista permitida de comandos que pueden salir como accion; todo otro primer token es solo `Bash`. */
+const COMANDOS_CONOCIDOS = congelar(new Set([
+  'gh', 'git', 'ssh', 'scp', 'rsync', 'npm', 'npx', 'node', 'python3', 'curl', 'wget', 'docker', 'cloudflared', 'wrangler', 'launchctl', 'make',
+  'ls', 'cat', 'grep', 'find', 'sed', 'awk', 'cd', 'echo', 'test', 'bash', 'sh', 'zsh', 'plutil', 'md5', 'shasum', 'tar',
+  ...SUBCOMANDOS.generico, ...Object.keys(PREFIJOS),
+]));
+
 /** El comando de un tramo, sin argumentos: ejecutable y, en unos pocos, su subcomando. */
 function herramientaDeComando({ nombre, resto }) {
+  if (!COMANDOS_CONOCIDOS.has(nombre)) return 'Bash';
   const primero = resto[0];
   const conSub = SUBCOMANDOS.generico.has(nombre) && RE_SUBCOMANDO.test(primero ?? '');
   return conSub ? `${nombre} ${primero}` : nombre;
