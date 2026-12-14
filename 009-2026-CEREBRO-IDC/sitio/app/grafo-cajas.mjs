@@ -42,7 +42,7 @@ const desdeDe = (ts, c) => (ts === null ? null : duracion(c.ahoraMs - ts));
 /** Cajas de la rama y de los Desarrollo: su línea 2 muestra el objetivo de la última acción (FORMA §9b.6d). */
 const CAJAS_DE_RAMA = new Set(['fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
 const SEPARADOR = ' · ';
-const EXPLICA_DEDUCIDO = 'Sí. La sesión no declaró su rol: se dedujo de la carpeta de su proyecto. El «~» junto al estado lo marca.';
+const EXPLICA_DEDUCIDO = 'Sí. La sesión no declaró su rol: se dedujo de la carpeta de su proyecto.';
 
 /** Tipos de evento que son una acción del agente: lo que dice su línea 2. */
 const ACCIONES = new Set(['SESION', 'SESION_MSG', 'INTEGRACION']);
@@ -70,13 +70,12 @@ export function objetivoDe(texto, ultimo) {
 const ultimoEvento = (foto, id) => (foto.eventos ?? []).find((/** @type {any} */ e) => e.de === id && ACCIONES.has(e.tipo));
 
 /**
- * Rol con sesión: su última acción (ultima_texto) y desde cuándo. El rol deducido lleva «~» junto al estado.
+ * Rol con sesión: su última acción (ultima_texto) y desde cuándo. El rol deducido se dice solo en el panel.
  * @param {string} id @param {Contexto} c @returns {Nucleo}
  */
 export function cajaRol(id, c) {
   const n = c.foto.nodos[id];
-  const base = ESTADO_ROL.get(n.estado) ?? celda('SIN DATO', 'c-gris');
-  const estado = n.rol_deducido ? { ...base, texto: `${base.texto}~` } : base;
+  const estado = ESTADO_ROL.get(n.estado) ?? celda('SIN DATO', 'c-gris');
   const deducido = n.rol_deducido ? [['Rol deducido', EXPLICA_DEDUCIDO]] : [];
   if (n.ultima_texto === null) return { estado, linea2: SIN_ACCION, completo: SIN_ACCION, desde: null, ts: null, deducido: n.rol_deducido, filas: deducido };
   const ts = n.ultima_hora === null ? null : tsDeHora(n.ultima_hora, c.generadaMs);

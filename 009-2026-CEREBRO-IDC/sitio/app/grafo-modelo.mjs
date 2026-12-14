@@ -28,11 +28,10 @@ function nucleoDe(id, c) {
   return INTEGRACIONES.has(id) ? cajaIntegracion(id, c) : cajaRol(id, c);
 }
 
-/** @param {string} etiqueta @param {string} estado @param {string} linea2 @param {boolean} activa @param {boolean} [deducido] */
-const ariaDe = (etiqueta, estado, linea2, activa, deducido) => {
+/** @param {string} etiqueta @param {string} estado @param {string} linea2 @param {boolean} activa */
+const ariaDe = (etiqueta, estado, linea2, activa) => {
   const dicho = linea2.replace(/\.$/, '');
-  const estadoDicho = deducido === true ? `${estado.replace(/~$/, '')}, rol deducido` : estado;
-  return `${etiqueta}. Estado: ${estadoDicho}. ${dicho}${activa ? '. Con actividad en los últimos 5 minutos' : ''}. Abrir detalle.`;
+  return `${etiqueta}. Estado: ${estado}. ${dicho}${activa ? '. Con actividad en los últimos 5 minutos' : ''}. Abrir detalle.`;
 };
 
 /**
@@ -48,7 +47,7 @@ function armarCaja(id, c, enc, apagado) {
   const activa = !apagado && (enc.cajas.has(id) || reciente);
   const caja = {
     id, titulo: n.titulo ?? base.nombre, estado: n.estado, linea2: n.linea2, corta: conEdadAlInicio(n.linea2), completo: n.completo, desde: n.desde, activa,
-    aria: ariaDe(base.etiqueta, n.estado.texto, n.linea2, activa, n.deducido),
+    aria: ariaDe(base.etiqueta, n.estado.texto, n.linea2, activa),
   };
   return { ...caja, panel: panelCaja(caja, n, c, activa) };
 }
