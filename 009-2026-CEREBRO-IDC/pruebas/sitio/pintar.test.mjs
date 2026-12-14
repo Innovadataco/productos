@@ -193,7 +193,7 @@ test('panel de una caja: al activarla muestra la acción completa; un rol sin ac
   cajas(creados)[2].disparar('click');
   assert.equal(elementos.get('hoja').clases.has('abierta'), true);
   assert.equal(elementos.get('hoja-titulo').textContent, 'LÍDER DE FÁBRICA');
-  const filas = elementos.get('hoja-cuerpo').hijos.map((h) => h.hijos.map((x) => x.textContent).join(' '));
+  const filas = elementos.get('hoja-cuerpo').hijos.filter((h) => h.etiqueta === 'dl').flatMap((dl) => dl.hijos).map((h) => h.hijos.map((x) => x.textContent).join(' '));
   assert.ok(filas.some((x) => x.startsWith('Ahora Edit plan-ficticio.md')));
   assert.match(cajas(creados)[1].atributos['aria-label'], /^CEO IDC\. Estado: ESPERANDO\. último ítem en BANDEJA: Revisar el plan de ejemplo/);
   assert.match(cajas(creados)[3].atributos['aria-label'], /sin acción registrada/);

@@ -741,6 +741,29 @@ test('CONTENIDO · el panel de una caja con acción muestra «Ahora» y la acci�
   });
 });
 
+test('CONTENIDO · el panel abierto de una caja es una lista de definición dt/dd con el mismo texto visible', async () => {
+  await conPagina({}, async ({ page }) => {
+    await page.locator('#grafo g.caja').nth(2).click();
+    const r = await page.evaluate(() => {
+      const dl = document.querySelectorAll('#hoja-cuerpo dl');
+      const dt = [...document.querySelectorAll('#hoja-cuerpo dl dt')];
+      const dd = [...document.querySelectorAll('#hoja-cuerpo dl dd')];
+      return {
+        dls: dl.length, dt: dt.length, dd: dd.length,
+        pares: dt.every((e) => e.nextElementSibling?.tagName === 'DD' && e.nextElementSibling.nextElementSibling?.tagName !== 'DD'),
+        spans: document.querySelectorAll('#hoja-cuerpo span.panel-k, #hoja-cuerpo span.panel-v').length,
+        k: dt.map((e) => e.textContent), margenDd: getComputedStyle(dd[0]).marginLeft,
+      };
+    });
+    assert.equal(r.dls, 1);
+    assert.ok(r.dt > 0 && r.dt === r.dd, JSON.stringify(r));
+    assert.equal(r.pares, true);
+    assert.equal(r.spans, 0);
+    assert.equal(r.margenDd, '0px');
+    assert.match((await texto(page, '#hoja-cuerpo')) ?? '', /Edit /);
+  });
+});
+
 test('CONTENIDO · listas de mensajes entre sesiones y de la BANDEJA con su texto', async () => {
   await conPagina({}, async ({ page }) => {
     assert.equal(await page.isVisible('#mensajes'), true);
