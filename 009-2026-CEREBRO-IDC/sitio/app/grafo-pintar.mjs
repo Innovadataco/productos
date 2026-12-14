@@ -4,9 +4,9 @@
  * por `grafo-dibujo.mjs`, enciende cajas y líneas, abre los paneles y anima los mensajes nuevos de cada lectura.
  * Todo texto con `textContent`. Solo se escribe lo que cambió (el repintado del segundo a segundo es barato).
  */
-import { CAJA_POR_ID, LIENZO } from './grafo-tabla.mjs';
+import { CAJA_POR_ID, LINEA_POR_ID, LIENZO } from './grafo-tabla.mjs';
 import { dibujarGrafo } from './grafo-dibujo.mjs';
-import { eventosNuevos } from './grafo-eventos.mjs';
+import { eventosNuevos, deParaDe, MAX_LOTE } from './grafo-eventos.mjs';
 import { animarLote } from './grafo-animar.mjs';
 import { recortar, partir } from './grafo-texto.mjs';
 import { abrirPanel, contenidoCaja, contenidoLinea } from './panel.mjs';
@@ -18,7 +18,7 @@ const TOQUE_LINEA_MAX = 80;
 const NIVELES = Object.freeze(['nivel-1', 'nivel-2', 'nivel-3']);
 const NIVEL_CLASE = Object.freeze({ l1: 'nivel-1', l2: 'nivel-2', l3: 'nivel-3' });
 
-/** @typedef {{dibujo: ReturnType<typeof dibujarGrafo>, vistos: Map<string, number> | null, modelo: any, claves: Map<string, string>}} Estado */
+/** @typedef {{dibujo: ReturnType<typeof dibujarGrafo>, vistos: Map<string, number> | null, vistosDecide: Map<string, number> | null, modelo: any, claves: Map<string, string>}} Estado */
 /** @type {WeakMap<object, Estado>} */
 const ESTADOS = new WeakMap();
 
@@ -36,14 +36,7 @@ function ajustarEnLinea(r, linea2) {
   if (medir !== null) r.cola.textContent = recortar(completo, r.maxW, (/** @type {string} */ s) => { r.cola.textContent = s; return medir(); });
 }
 
-/** Línea 2 de la rama y de los desarrollos: una sola línea con «…». @param {any} r @param {string} linea2 */
-function ajustarUna(r, linea2) {
-  const medir = medidor(r.accion);
-  r.accion.textContent = linea2;
-  if (medir !== null) r.accion.textContent = recortar(linea2, r.maxW, (/** @type {string} */ s) => { r.accion.textContent = s; return medir(); });
-}
-
-/** Línea 2 de una caja lateral: hasta dos líneas. @param {any} r @param {string} linea2 */
+/** Línea 2 de la rama, los desarrollos y las cajas laterales: hasta dos renglones. @param {any} r @param {string} linea2 */
 function ajustarLateral(r, linea2) {
   const medir = medidor(r.accion);
   if (medir === null) { r.primera.textContent = linea2; r.accion2.textContent = ''; return; }
@@ -54,19 +47,21 @@ function ajustarLateral(r, linea2) {
 }
 
 /** @type {Readonly<Record<string, (r: any, linea2: string) => void>>} */
-const AJUSTE = Object.freeze({ ancho: ajustarEnLinea, medio: ajustarEnLinea, rama: ajustarUna, dev: ajustarUna, lat: ajustarLateral });
+const AJUSTE = Object.freeze({ ancho: ajustarEnLinea, medio: ajustarEnLinea, rama: ajustarLateral, dev: ajustarLateral, lat: ajustarLateral });
 
 /** @param {Estado} est @param {any} caja @param {boolean} forzar */
 function pintarCaja(est, caja, forzar) {
   const r = /** @type {any} */ (est.dibujo.cajas.get(caja.id));
   poner(r.nombre, caja.titulo);
   poner(r.estado, caja.estado.texto, caja.estado.color);
-  const clave = `${caja.linea2}|${caja.estado.texto}|${caja.titulo}`;
+  const clave = `${caja.corta}|${caja.estado.texto}|${caja.titulo}`;
   if (forzar || est.claves.get(caja.id) !== clave) {
     est.claves.set(caja.id, clave);
-    AJUSTE[/** @type {any} */ (CAJA_POR_ID.get(caja.id)).tipo](r, caja.linea2);
+    AJUSTE[/** @type {any} */ (CAJA_POR_ID.get(caja.id)).tipo](r, caja.corta);
   }
   fijarClase(r.g, 'activa', caja.activa);
+  sinAtributo(r.g, 'aria-hidden');
+  atributo(r.g, 'tabindex', '0');
   atributo(r.g, 'aria-label', caja.aria);
 }
 
@@ -112,7 +107,8 @@ function abrirCaja(doc, est, id) {
 function abrirLinea(doc, est, id) {
   const linea = est.modelo?.lineas.find((/** @type {any} */ l) => l.id === id);
   if (linea === undefined) return;
-  abrirPanel(doc, { titulo: linea.panel.titulo, construir: contenidoLinea(linea.panel) }, est.dibujo.lineas.get(id)?.zona);
+  abrirPanel(doc, { titulo: linea.panel.titulo, construir: contenidoLinea(linea.panel) }, est.dibujo.lineas.get(id)?.zona,
+    est.dibujo.cajas.get(/** @type {any} */ (LINEA_POR_ID.get(id)).a)?.g);
 }
 
 /** Enter y espacio activan igual que el clic. @param {() => void} abrir */
@@ -138,7 +134,7 @@ function enlazar(doc, est) {
 function estadoDe(doc) {
   const hecho = ESTADOS.get(doc);
   if (hecho !== undefined) return hecho;
-  const est = { dibujo: dibujarGrafo(doc), vistos: null, modelo: null, claves: new Map() };
+  const est = { dibujo: dibujarGrafo(doc), vistos: null, vistosDecide: null, modelo: null, claves: new Map() };
   enlazar(doc, est);
   ESTADOS.set(doc, est);
   return est;
@@ -159,8 +155,17 @@ export function reajustarGrafo(doc) {
   if (est.modelo !== null) for (const c of est.modelo.cajas) pintarCaja(est, c, true);
 }
 
+/** Cuántos mensajes nuevos nombra la región viva de una lectura. */
+const MAX_ANUNCIADOS = 3;
 const reducirPorOmision = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
 const rafPorOmision = () => (typeof globalThis.requestAnimationFrame === 'function' ? globalThis.requestAnimationFrame.bind(globalThis) : undefined);
+
+/** Lo que anuncia la región viva: «De → Para» de hasta 3 mensajes y «y N más». @param {ReadonlyArray<any>} nuevos */
+function anuncio(nuevos) {
+  const dichos = nuevos.slice(0, MAX_ANUNCIADOS).map(deParaDe).join('; ');
+  const resto = nuevos.length - MAX_ANUNCIADOS;
+  return `Mensaje nuevo: ${dichos}${resto > 0 ? `; y ${resto} más` : ''}`;
+}
 
 /**
  * Anuncia (aria-live) y anima los mensajes nuevos de esta lectura; la primera lectura no anima nada.
@@ -168,10 +173,13 @@ const rafPorOmision = () => (typeof globalThis.requestAnimationFrame === 'functi
  * @param {{vieja?: boolean, reducir?: boolean, raf?: any, camino?: (id: string) => any}} o
  */
 function avisarNuevos(doc, est, grafo, o) {
-  const { nuevos, vistos } = eventosNuevos(est.vistos, grafo.flujo);
+  const { nuevos: delFlujo, vistos } = eventosNuevos(est.vistos, grafo.flujo);
+  const decide = eventosNuevos(est.vistosDecide, grafo.decide ?? []);
   est.vistos = vistos;
+  est.vistosDecide = decide.vistos;
+  const nuevos = [...delFlujo, ...decide.nuevos].slice(-MAX_LOTE);
   if (o.vieja === true || nuevos.length === 0) return;
-  poner(elemento(doc, 'vivo'), nuevos.map((e) => `Mensaje nuevo: ${e.titulo}`).join('; '));
+  poner(elemento(doc, 'vivo'), anuncio(nuevos));
   animarLote({
     doc, svg: est.dibujo.raiz, lote: nuevos, reducir: o.reducir ?? reducirPorOmision(), raf: o.raf ?? rafPorOmision(),
     camino: o.camino ?? ((id) => est.dibujo.lineas.get(id)?.trazo ?? null),
@@ -204,6 +212,8 @@ export function vaciarGrafo(doc) {
     for (const el of textos) if (el && el.textContent !== '') el.textContent = '';
     fijarClase(r.g, 'activa', false);
     sinAtributo(r.g, 'aria-label');
+    atributo(r.g, 'aria-hidden', 'true');
+    atributo(r.g, 'tabindex', '-1');
   }
   for (const l of est.dibujo.lineas.values()) pintarLinea(l, undefined);
 }

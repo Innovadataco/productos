@@ -19,7 +19,7 @@ import { duracion } from './grafo-texto.mjs';
 /**
  * @typedef {Readonly<{
  *   estado: {texto: string, color: string}, linea2: string, completo: string, desde: string | null, ts: number | null,
- *   titulo?: string, items?: ReadonlyArray<object>, filas?: ReadonlyArray<readonly [string, string]>,
+ *   titulo?: string, deducido?: boolean, items?: ReadonlyArray<object>, filas?: ReadonlyArray<readonly [string, string]>,
  * }>} Nucleo
  */
 
@@ -39,17 +39,42 @@ const conDesde = (texto, ts, c) => (ts === null ? texto : `${texto} · desde hac
 /** @param {number | null} ts @param {Contexto} c */
 const desdeDe = (ts, c) => (ts === null ? null : duracion(c.ahoraMs - ts));
 
+/** Cajas de la rama y de los Desarrollo: su línea 2 muestra el objetivo de la última acción (FORMA §9b.6d). */
+const CAJAS_DE_RAMA = new Set(['fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
+/** Herramientas que son llamadas a una integración: se muestran tal cual, con su destino. */
+const LLAMADAS_A_INTEGRACION = /^(ssh|scp|gh|curl|wrangler|mcp__.*)$/u;
+const SEPARADOR = ' · ';
+const EXPLICA_DEDUCIDO = 'Sí. La sesión no declaró su rol: se dedujo de la carpeta de su proyecto. El «~» junto al estado lo marca.';
+
 /**
- * Rol con sesión: su última acción (ultima_texto) y desde cuándo.
+ * De la última acción («herramienta · objetivo») saca lo que va en la línea 2 y la herramienta que pasa al panel.
+ * Tal cual (sin herramienta aparte) si es un destino (SendMessage) o una llamada a una integración, o si no hay objetivo.
+ * @param {string} texto
+ * @returns {{linea: string, herramienta: string | null}}
+ */
+export function objetivoDe(texto) {
+  const corte = texto.indexOf(SEPARADOR);
+  if (corte < 0) return { linea: texto, herramienta: null };
+  const herramienta = texto.slice(0, corte);
+  const objetivo = texto.slice(corte + SEPARADOR.length);
+  const destino = herramienta.startsWith('SendMessage') || LLAMADAS_A_INTEGRACION.test(herramienta);
+  return destino || objetivo === '' ? { linea: texto, herramienta: null } : { linea: objetivo, herramienta };
+}
+
+/**
+ * Rol con sesión: su última acción (ultima_texto) y desde cuándo. El rol deducido lleva «~» junto al estado.
  * @param {string} id @param {Contexto} c @returns {Nucleo}
  */
 export function cajaRol(id, c) {
   const n = c.foto.nodos[id];
-  const estado = ESTADO_ROL.get(n.estado) ?? celda('SIN DATO', 'c-gris');
-  const marca = n.rol_deducido ? '(rol deducido) ' : '';
-  if (n.ultima_texto === null) return { estado, linea2: `${marca}${SIN_ACCION}`, completo: `${marca}${SIN_ACCION}`, desde: null, ts: null };
+  const base = ESTADO_ROL.get(n.estado) ?? celda('SIN DATO', 'c-gris');
+  const estado = n.rol_deducido ? { ...base, texto: `${base.texto}~` } : base;
+  const deducido = n.rol_deducido ? [['Rol deducido', EXPLICA_DEDUCIDO]] : [];
+  if (n.ultima_texto === null) return { estado, linea2: SIN_ACCION, completo: SIN_ACCION, desde: null, ts: null, deducido: n.rol_deducido, filas: deducido };
   const ts = n.ultima_hora === null ? null : tsDeHora(n.ultima_hora, c.generadaMs);
-  return { estado, linea2: conDesde(`${marca}${n.ultima_texto}`, ts, c), completo: `${marca}${n.ultima_texto}`, desde: desdeDe(ts, c), ts };
+  const { linea, herramienta } = CAJAS_DE_RAMA.has(id) ? objetivoDe(n.ultima_texto) : { linea: n.ultima_texto, herramienta: null };
+  const filas = [...(herramienta === null ? [] : [['Herramienta', herramienta]]), ...deducido];
+  return { estado, linea2: conDesde(linea, ts, c), completo: n.ultima_texto, desde: desdeDe(ts, c), ts, deducido: n.rol_deducido, filas };
 }
 
 /**

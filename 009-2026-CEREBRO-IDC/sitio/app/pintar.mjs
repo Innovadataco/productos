@@ -196,6 +196,10 @@ export function instalarEscape(doc) {
   });
 }
 
+const ESTADO_SIN_DATOS = 'SIN DATOS';
+/** Solo el estado de la barra («EN VIVO», «RECONECTANDO», «SIN DATOS»), sin la hora de la foto. @param {string} texto */
+const estadoDe = (texto) => (texto.startsWith(ESTADO_SIN_DATOS) ? ESTADO_SIN_DATOS : texto.split(' · ')[0]);
+
 /**
  * Pinta una vista ya armada (`ok: true`).
  * @param {any} doc
@@ -209,6 +213,7 @@ export function pintarVista(doc, vista) {
   poner(elemento(doc, 'cab-bandeja'), cabecera.bandeja.texto, cabecera.bandeja.color);
   poner(elemento(doc, 'cab-odin'), cabecera.odin.texto, cabecera.odin.color);
   poner(elemento(doc, 'barra-estado'), barra.texto, barra.color);
+  poner(elemento(doc, 'estado-vivo'), estadoDe(barra.texto));
   // Primero la clase de la página: con el mapa oculto (display: none) el navegador mide todo texto en 0 y no se recortaría nada.
   estadoPagina(doc, vista.vieja ? 'estado-vieja' : 'estado-viva');
   pintarGrafo(doc, grafo, { vieja: vista.vieja === true });
@@ -234,6 +239,7 @@ export function pintarSinFoto(doc, estado, tiempoReal = false) {
   const cambioEstado = poner(elemento(doc, 'cab-estado-texto'), FIJOS.sinDatos.texto);
   colorear(elemento(doc, 'cab-estado'), FIJOS.sinDatos.color);
   for (const id of ['cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1']) poner(elemento(doc, id), '');
+  poner(elemento(doc, 'estado-vivo'), estado === 'error' ? ESTADO_SIN_DATOS : '');
   cerrarPanel(doc);
   vaciarGrafo(doc);
   pintarConsola(doc, { filas: [], sinEventos: null });

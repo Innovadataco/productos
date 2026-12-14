@@ -272,7 +272,9 @@ test('poner solo escribe cuando el texto cambia: repintar lo mismo no escribe na
   const tras2 = escrituras.length;
   pintarSinFoto(doc, 'error');
   pintarSinFoto(doc, 'cargando');
-  assert.equal(escrituras.length, tras2);
+  assert.equal(escrituras.length, tras2 + 1, 'solo cambia la región viva de SIN DATOS a vacía');
+  pintarSinFoto(doc, 'cargando');
+  assert.equal(escrituras.length, tras2 + 1);
 });
 
 test('poner escribe solo lo que cambió: cambiar una celda escribe esa celda y nada más', () => {
@@ -282,7 +284,7 @@ test('poner escribe solo lo que cambió: cambiar una celda escribe esa celda y n
   const f = JSON.parse(readFileSync(new URL('./foto-pagina.ficticio.json', import.meta.url), 'utf8'));
   f.cabecera.bandeja_abiertos = 4;
   pintarVista(doc, armarVista(f, AHORA));
-  assert.deepEqual(escrituras.slice(antes), ['4 abiertos', '4 ABIERTOS', ' · Revisar el plan de ejemplo · CEO IDC → Líder de Fábrica · desde hace 24 min'], 'la celda de la cabecera, el estado de la caja de ODIN y el recorte de su línea 2');
+  assert.deepEqual(escrituras.slice(antes), ['4 abiertos', '4 ABIERTOS', ' · 24m · Revisar el plan de ejemplo · CEO IDC → Líder de Fábrica'], 'la celda de la cabecera, el estado de la caja de ODIN y el recorte de su línea 2');
 });
 
 test('pintarVista y pintarSinFoto avisan si el texto de ESTADO cambió', () => {

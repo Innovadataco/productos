@@ -12,7 +12,7 @@ export const MARCA_DECIDE = /·\s*DECIDE\s+\p{Lu}+(?!\p{L})/u;
 
 /**
  * @typedef {Readonly<{
- *   de: string | null, para: string | null, titulo: string, cuerpo: string, ts: number | null,
+ *   de: string | null, para: string | null, titulo: string, cuerpo: string, fecha: string, ts: number | null,
  *   ruta: string, hace: string | null,
  * }>} ItemBandeja
  */
@@ -34,7 +34,7 @@ export function itemsDe(bandeja, generadaMs, ahoraMs) {
   return bandeja.map((i) => {
     const ts = tsDeFecha(i.fecha, generadaMs);
     return Object.freeze({
-      de: i.de, para: i.para, titulo: i.titulo, cuerpo: i.cuerpo, ts, ruta: rutaDe(i.de, i.para),
+      de: i.de, para: i.para, titulo: i.titulo, cuerpo: i.cuerpo, fecha: i.fecha, ts, ruta: rutaDe(i.de, i.para),
       hace: ts === null ? null : duracion(ahoraMs - ts),
     });
   });

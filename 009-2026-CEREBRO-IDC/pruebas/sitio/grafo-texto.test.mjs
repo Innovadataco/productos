@@ -1,7 +1,7 @@
 // @ts-check
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recortar, partir, duracion } from '../../sitio/app/grafo-texto.mjs';
+import { recortar, partir, duracion, conEdadAlInicio } from '../../sitio/app/grafo-texto.mjs';
 
 /** Medida falsa: 5 unidades por carácter (el «…» también cuenta 5). */
 const ancho = (/** @type {string} */ t) => [...t].length * 5;
@@ -59,4 +59,13 @@ test('duracion: segundos, minutos, horas y días con horas', () => {
   assert.equal(duracion(DIA), '1 d');
   assert.equal(duracion(2 * DIA + 4 * HORA + 2 * MIN), '2 d 4 h');
   assert.equal(duracion(Number.NaN), '0 s');
+});
+
+test('conEdadAlInicio: «x · desde hace 3 min» pasa a «3m · x»; sin antigüedad, el mismo texto', () => {
+  assert.equal(conEdadAlInicio('Bash · corre las pruebas · desde hace 3 min'), '3m · Bash · corre las pruebas');
+  assert.equal(conEdadAlInicio('algo · desde hace 40 s'), '40s · algo');
+  assert.equal(conEdadAlInicio('algo · desde hace 2 h'), '2h · algo');
+  assert.equal(conEdadAlInicio('algo · desde hace 2 d 4 h'), '2d · algo');
+  assert.equal(conEdadAlInicio('sin acción registrada'), 'sin acción registrada');
+  assert.equal(conEdadAlInicio('última corrida 07:00'), 'última corrida 07:00');
 });

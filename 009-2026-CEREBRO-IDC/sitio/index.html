@@ -12,7 +12,7 @@
 </head>
 <body class="estado-cargando">
 <noscript><p class="aviso-js">Esta página necesita JavaScript para leer la foto.</p></noscript>
-<div class="pagina">
+<div class="pagina" id="fondo">
 <header class="cabecera">
 <div class="cab-fila">
 <div class="marca"><span class="etiqueta">IDC · CEREBRO</span> <h1 class="valor">CONTROL DE OPERACIÓN</h1></div>
@@ -26,15 +26,19 @@
 </div>
 </header>
 <main>
-<div role="status" class="barra">
+<div class="barra">
 <span class="barra-estado" id="barra-estado"></span>
+<div role="status">
 <p class="aviso" id="aviso-cargando">Cargando la foto…</p>
 <p class="aviso c-rojo" id="aviso-error">No se pudo leer la foto. Se reintenta cada minuto.</p>
 </div>
-<section class="mapa" id="mapa" aria-label="Mapa del flujo">
-<svg class="grafo" id="grafo" viewBox="0 0 360 664" role="group" aria-label="Mapa del flujo de operación: 19 cajas; los mismos mensajes están en la lista de abajo"></svg>
+<div class="sr" id="estado-vivo" aria-live="polite"></div>
+</div>
+<a class="saltar" href="#consola">Saltar al flujo de mensajes</a>
+<section class="mapa" id="mapa" tabindex="-1" aria-label="Mapa del flujo">
+<svg class="grafo" id="grafo" viewBox="0 0 360 682" role="group" aria-label="Mapa del flujo de operación: 19 cajas; los mismos mensajes están en la lista de abajo"></svg>
 </section>
-<section class="consola" id="consola" aria-label="Consola de eventos">
+<section class="consola" id="consola" tabindex="-1" aria-label="Consola de eventos">
 <h2 class="lista-titulo">FLUJO · MENSAJES</h2>
 <ol class="filas" id="filas"></ol>
 <p class="consola-vacia oculto" id="consola-vacia"></p>

@@ -64,15 +64,24 @@ function textoLinea(doc, g, c) {
   return { nombre: nombre.t, estado: linea.spans[0], cola: linea.spans[1], accion: linea.t, accion2: null, maxW: c.w - (tx - c.x) - 6, lineas: 1 };
 }
 
-/** Caja de la rama (Fábrica): rótulo, nombre, estado y una línea 2 centrados. @param {any} doc @param {any} g @param {any} c */
+/** Una línea 2 en dos renglones (tramos con su `x` y el salto `dy`), centrada en `cx`. @param {any} doc @param {any} g @param {number} cx @param {number} y */
+function accionDoble(doc, g, cx, y) {
+  const accion = texto(doc, g, ['accion'], { x: cx, y, 'text-anchor': 'middle' }, [[], []]);
+  accion.spans[0].setAttribute('x', String(cx));
+  accion.spans[1].setAttribute('x', String(cx));
+  accion.spans[1].setAttribute('dy', String(LINEA_SIGUIENTE));
+  return accion;
+}
+
+/** Caja de la rama (Fábrica): rótulo, nombre, estado y una línea 2 de dos renglones. @param {any} doc @param {any} g @param {any} c */
 function textoRama(doc, g, c) {
   const cx = c.x + c.w / 2;
   icono(doc, g, c.icono, c.x + 8, c.y + 9, 0.65);
   texto(doc, g, ['rotulo'], { x: c.x + 28, y: c.y + 17 }, []).t.textContent = c.rotulo;
   const nombre = texto(doc, g, ['nombre'], { x: c.x + 28, y: c.y + 30 }, []);
-  const estado = texto(doc, g, ['estado'], { x: cx, y: c.y + 46, 'text-anchor': 'middle' }, []);
-  const accion = texto(doc, g, ['accion'], { x: cx, y: c.y + 57, 'text-anchor': 'middle' }, []);
-  return { nombre: nombre.t, estado: estado.t, cola: null, accion: accion.t, accion2: null, maxW: c.w - 8, lineas: 1 };
+  const estado = texto(doc, g, ['estado'], { x: cx, y: c.y + 45, 'text-anchor': 'middle' }, []);
+  const accion = accionDoble(doc, g, cx, c.y + 56);
+  return { nombre: nombre.t, estado: estado.t, cola: null, accion: accion.t, accion2: accion.spans[1], maxW: c.w - 8, lineas: 2, primera: accion.spans[0] };
 }
 
 /** Subcaja «área privada» de cada Desarrollo. @param {any} doc @param {any} g @param {any} c */
@@ -82,8 +91,8 @@ function textoDev(doc, g, c) {
   texto(doc, g, ['rotulo'], { x: c.x + 18, y: c.y + 12 }, []).t.textContent = c.rotulo;
   const nombre = texto(doc, g, ['nombre'], { x: cx, y: c.y + 25, 'text-anchor': 'middle' }, []);
   const estado = texto(doc, g, ['estado'], { x: cx, y: c.y + 37, 'text-anchor': 'middle' }, []);
-  const accion = texto(doc, g, ['accion'], { x: cx, y: c.y + 48, 'text-anchor': 'middle' }, []);
-  return { nombre: nombre.t, estado: estado.t, cola: null, accion: accion.t, accion2: null, maxW: c.w - 6, lineas: 1 };
+  const accion = accionDoble(doc, g, cx, c.y + 48);
+  return { nombre: nombre.t, estado: estado.t, cola: null, accion: accion.t, accion2: accion.spans[1], maxW: c.w - 6, lineas: 2, primera: accion.spans[0] };
 }
 
 /** Caja lateral: nombre, estado y su línea 2 en hasta dos líneas. @param {any} doc @param {any} g @param {any} c */
@@ -91,19 +100,40 @@ function textoLateral(doc, g, c) {
   const cx = c.x + c.w / 2;
   const nombre = texto(doc, g, ['nombre'], { x: cx, y: c.y + 14, 'text-anchor': 'middle' }, []);
   const estado = texto(doc, g, ['estado'], { x: cx, y: c.y + 25, 'text-anchor': 'middle' }, []);
-  const accion = texto(doc, g, ['accion'], { x: cx, y: c.y + 36, 'text-anchor': 'middle' }, [[], []]);
-  accion.spans[0].setAttribute('x', String(cx));
-  accion.spans[1].setAttribute('x', String(cx));
-  accion.spans[1].setAttribute('dy', String(LINEA_SIGUIENTE));
+  const accion = accionDoble(doc, g, cx, c.y + 36);
   return { nombre: nombre.t, estado: estado.t, cola: null, accion: accion.t, accion2: accion.spans[1], maxW: c.w - 6, lineas: 2, primera: accion.spans[0] };
 }
+
+/** La y y la x más altas y a la izquierda de un trazo de línea (M, V, H): para ordenar las zonas de arriba abajo. @param {string} d */
+function esquinaDe(d) {
+  let x = 0;
+  let y = 0;
+  let minY = Infinity;
+  let minX = Infinity;
+  for (const m of d.matchAll(/([MVH])(-?[\d.]+)(?: (-?[\d.]+))?/g)) {
+    if (m[1] === 'M') { x = Number(m[2]); y = Number(m[3]); }
+    if (m[1] === 'V') y = Number(m[2]);
+    if (m[1] === 'H') x = Number(m[2]);
+    minY = Math.min(minY, y);
+    minX = Math.min(minX, x);
+  }
+  return [minY, minX];
+}
+
+/** Las líneas de arriba abajo (y luego de izquierda a derecha): el orden del foco de sus zonas. */
+const LINEAS_DE_ARRIBA_ABAJO = Object.freeze([...LINEAS].sort((a, b) => {
+  const [ya, xa] = esquinaDe(a.ruta);
+  const [yb, xb] = esquinaDe(b.ruta);
+  return ya - yb || xa - xb;
+}));
 
 const TEXTO_POR_TIPO = Object.freeze({ ancho: textoLinea, medio: textoLinea, rama: textoRama, dev: textoDev, lat: textoLateral });
 
 /** @param {any} doc @param {any} raiz @param {any} c @returns {RefCaja} */
 function dibujarCaja(doc, raiz, c) {
   const clases = ['caja', c.tipo, ...c.clases.split(' ').filter((x) => x !== '')];
-  const g = svg(doc, 'g', clases, { tabindex: 0, role: 'button' }, raiz);
+  // Ocultas y fuera del foco hasta el primer pintado (grafo-pintar las muestra).
+  const g = svg(doc, 'g', clases, { tabindex: -1, role: 'button', 'aria-hidden': 'true' }, raiz);
   const toque = svg(doc, 'rect', ['toque'], { x: c.x, y: c.y, width: c.w, height: c.h }, g);
   const brillo = svg(doc, 'rect', ['brillo'], { x: c.x, y: c.y, width: c.w, height: c.h, rx: 8 }, g);
   const borde = svg(doc, 'rect', ['borde'], { x: c.x, y: c.y, width: c.w, height: c.h, rx: 8 }, g);
@@ -121,9 +151,10 @@ export function dibujarGrafo(doc) {
   if (hecho !== undefined) return hecho;
   const raiz = elemento(doc, 'grafo');
   const trazos = LINEAS.map((l) => [l.id, svg(doc, 'path', l.punteada ? ['linea', 'punteada'] : ['linea'], { d: l.ruta, 'aria-hidden': 'true' }, raiz)]);
-  const zonas = LINEAS.map((l) => [l.id, svg(doc, 'path', ['zona'], { d: l.ruta, 'aria-hidden': 'true' }, raiz)]);
-  const lineas = new Map(trazos.map(([id, trazo], i) => [id, { trazo, zona: zonas[i][1] }]));
   const cajas = new Map(CAJAS.map((c) => [c.id, dibujarCaja(doc, raiz, c)]));
+  // Las zonas táctiles van AL FINAL, de arriba abajo: así el foco recorre las 19 cajas y después las líneas encendidas.
+  const zonas = new Map(LINEAS_DE_ARRIBA_ABAJO.map((l) => [l.id, svg(doc, 'path', ['zona'], { d: l.ruta, 'aria-hidden': 'true' }, raiz)]));
+  const lineas = new Map(trazos.map(([id, trazo]) => [id, { trazo, zona: zonas.get(id) }]));
   const dibujo = { raiz, cajas, lineas };
   DIBUJADOS.set(doc, dibujo);
   return dibujo;

@@ -50,7 +50,7 @@ test('con la foto sin acciones ni eventos, ninguna caja se queda sin línea 2 (c
 test('«desde hace» con reloj fijo: último ítem del CEO IDC, acción de un rol y de una integración', () => {
   const g = grafo();
   assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: Marca DECIDE de ejemplo en la BANDEJA · desde hace 6 min');
-  assert.match(caja(g, 'desarrollo_cerebro').linea2, /^Edit · pinta el grafo del flujo, .* · desde hace 2 min$/);
+  assert.match(caja(g, 'desarrollo_cerebro').linea2, /^pinta el grafo del flujo, .* · desde hace 2 min$/);
   assert.equal(caja(g, 'vps').linea2, 'ssh · servidor-ficticio · desde hace 4 min');
   assert.equal(caja(g, 'parte_diario').linea2, 'última corrida 07:00');
   const mas = grafo(undefined, AHORA_MS + 3 * 3600000);
@@ -80,11 +80,60 @@ test('Auditoría y Parte diario: con corrida, «última corrida hh:mm»; sin cor
   assert.equal(caja(sin, 'auditoria').linea2, 'sin corrida reciente');
 });
 
-test('rol_deducido: se marca «(rol deducido)» en la línea 2; si no, no', () => {
+/** @param {string} id @param {string} texto @param {Record<string, unknown>} [extra] */
+const conTexto = (id, texto, extra = {}) => grafo((f) => { f.nodos[id] = { estado: 'ACTIVO', ultima_hora: '10:18', ultima_texto: texto, rol_deducido: false, ...extra }; });
+const filaDe = (/** @type {any} */ c, /** @type {string} */ k) => c.panel.filas.find((/** @type {string[]} */ x) => x[0] === k)?.[1];
+
+test('línea 2 de la rama y los Desarrollo, con objetivo: se muestra el objetivo y la herramienta pasa al panel', () => {
+  const c = caja(conTexto('desarrollo_pi', 'Bash · corre las pruebas del importador'), 'desarrollo_pi');
+  assert.equal(c.linea2, 'corre las pruebas del importador · desde hace 4 min');
+  assert.equal(c.corta, '4m · corre las pruebas del importador');
+  assert.equal(filaDe(c, 'Herramienta'), 'Bash');
+  assert.equal(filaDe(c, 'Ahora'), 'Bash · corre las pruebas del importador', 'el panel conserva todo');
+  const f = caja(conTexto('fabrica_inv', 'Edit · pinta el grafo'), 'fabrica_inv');
+  assert.equal(f.corta, '4m · pinta el grafo');
+});
+
+test('línea 2, destino de SendMessage: se muestra tal cual, con su destino, y no hay fila de herramienta', () => {
+  const c = caja(conTexto('fabrica_cerebro', 'SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo'), 'fabrica_cerebro');
+  assert.equal(c.corta, '4m · SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo');
+  assert.equal(filaDe(c, 'Herramienta'), undefined);
+  const real = caja(conTexto('fabrica_pi', 'SendMessage · fabrica-cerebro'), 'fabrica_pi');
+  assert.equal(real.corta, '4m · SendMessage · fabrica-cerebro');
+});
+
+test('línea 2, llamada a una integración: se muestra tal cual, con su destino', () => {
+  for (const texto of ['ssh · servidor-ficticio', 'gh · pr create del repo de ejemplo', 'mcp__drive · lee la carpeta de ejemplo']) {
+    const c = caja(conTexto('desarrollo_inv', texto), 'desarrollo_inv');
+    assert.equal(c.corta, `4m · ${texto}`, texto);
+    assert.equal(filaDe(c, 'Herramienta'), undefined, texto);
+  }
+});
+
+test('línea 2, sin objetivo: la herramienta sola o la última frase', () => {
+  assert.equal(caja(conTexto('desarrollo_cerebro', 'Edit'), 'desarrollo_cerebro').corta, '4m · Edit');
+  assert.equal(caja(conTexto('fabrica_pi', 'Respondió con una frase de ejemplo.'), 'fabrica_pi').corta, '4m · Respondió con una frase de ejemplo.');
+  assert.equal(filaDe(caja(conTexto('desarrollo_cerebro', 'Edit'), 'desarrollo_cerebro'), 'Herramienta'), undefined);
+});
+
+test('las demás cajas con sesión (Líder, CEO IDC) no cambian su línea 2', () => {
+  assert.equal(caja(conTexto('lider', 'Edit · algo del Líder'), 'lider').corta, '4m · Edit · algo del Líder');
+});
+
+test('rol_deducido: «~» junto al estado; el nombre accesible dice «rol deducido» completo y el panel explica el «~»; la línea 2 ya no lo lleva', () => {
   const g = grafo();
-  assert.equal(caja(g, 'fabrica_inv').linea2.startsWith('(rol deducido) '), true);
-  assert.equal(caja(g, 'fabrica_cerebro').linea2.includes('rol deducido'), false);
-  assert.equal(caja(grafo((f) => { f.nodos.fabrica_pi.rol_deducido = true; }), 'fabrica_pi').linea2, '(rol deducido) sin acción registrada');
+  const inv = caja(g, 'fabrica_inv');
+  assert.equal(inv.estado.texto, 'ACTIVO~');
+  assert.match(inv.aria, /^Fábrica Inv\. Estado: ACTIVO, rol deducido\. /);
+  assert.equal(inv.aria.includes('~'), false, 'el «~» solo no se lee: va en palabras');
+  assert.equal(inv.linea2.includes('rol deducido'), false);
+  assert.match(filaDe(inv, 'Rol deducido') ?? '', /«~»/);
+  assert.match(filaDe(inv, 'Rol deducido') ?? '', /deduj/);
+  const normal = caja(g, 'fabrica_cerebro');
+  assert.equal(normal.estado.texto, 'ACTIVO');
+  assert.equal(normal.aria.includes('rol deducido'), false);
+  assert.equal(filaDe(normal, 'Rol deducido'), undefined);
+  assert.equal(caja(grafo((f) => { f.nodos.fabrica_pi.rol_deducido = true; }), 'fabrica_pi').estado.texto, 'EN PAUSA~');
 });
 
 test('marca DECIDE: seguida de una palabra en mayúsculas, con cualquier palabra', () => {
@@ -177,7 +226,7 @@ test('líneas encendidas: cada una con su aria y sus eventos; el brillo no se du
 
 test('aria de cada caja: nombre, estado, línea 2 y actividad', () => {
   const c = caja(grafo(), 'desarrollo_cerebro');
-  assert.match(c.aria, /^Desarrollo Cerebro\. Estado: TRABAJANDO\. Edit · pinta el grafo/);
+  assert.match(c.aria, /^Desarrollo Cerebro\. Estado: TRABAJANDO\. pinta el grafo/);
   assert.match(c.aria, /Con actividad en los últimos 5 minutos\. Abrir detalle\.$/);
   assert.match(caja(grafo(), 'fabrica_pi').aria, /sin acción registrada\. Abrir detalle\.$/);
 });
@@ -195,4 +244,14 @@ test('texto con etiquetas y comillas pasa tal cual al modelo (se pinta con textC
   const t = '<b>x</b> & "y" \'z\'';
   const g = grafo((f) => { f.nodos.lider = { estado: 'ACTIVO', ultima_hora: '10:20', ultima_texto: t, rol_deducido: false }; f.eventos.push(evento({ hora: '09:00', tipo: 'SESION', de: 'lider', texto: t })); });
   assert.ok(caja(g, 'lider').linea2.startsWith(t));
+});
+
+test('cada caja con antigüedad trae su línea 2 corta con la edad abreviada al principio; el nombre accesible conserva «desde hace»', () => {
+  const g = grafo();
+  assert.equal(caja(g, 'desarrollo_inv').corta, '4m · corre las pruebas de ejemplo del importador ficticio');
+  assert.match(caja(g, 'desarrollo_inv').aria, /desde hace 4 min/);
+  assert.match(caja(g, 'ceo_idc').corta, /^6m · último ítem en BANDEJA: /);
+  assert.match(caja(g, 'mision').corta, /^2d · /);
+  assert.equal(caja(g, 'fabrica_pi').corta, 'sin acción registrada', 'sin antigüedad no se inventa una');
+  for (const c of g.cajas) assert.ok(c.corta.length > 0, c.id);
 });

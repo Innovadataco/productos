@@ -46,7 +46,6 @@ test('aristas: SESION_MSG, MENSAJE, CIERRE, COMMIT, INTEGRACION y ODIN_SYNC con 
     ['SESION_MSG sin destino', { tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'otro', texto: 't' }],
     ['COMMIT sin origen', { tipo: 'COMMIT', de: null, para: 'github', repo: 'odin', cantidad: 1 }],
     ['SESION', { tipo: 'SESION', de: 'lider', texto: 't' }],
-    ['DESPLIEGUE', { tipo: 'DESPLIEGUE', repo: 'cerebro', producto: 'cerebro', texto: '4c1d7a90b2e3' }],
     ['CAIDA', { tipo: 'CAIDA', para: 'produccion', producto: 'pi' }],
     ['RECUPERA', { tipo: 'RECUPERA', para: 'produccion', producto: 'pi' }],
   ];
@@ -139,4 +138,33 @@ test('eventosNuevos: los que no tienen ruta (nada que recorrer) no se animan, pe
   const b = eventosNuevos(a.vistos, armarFlujo([s], GENERADA_MS));
   assert.deepEqual(b.nuevos, []);
   assert.equal(b.vistos.size, 1);
+});
+
+const DESPLIEGUE = evento({ hora: '10:19', tipo: 'DESPLIEGUE', repo: 'cerebro', producto: 'cerebro', texto: '4c1d7a90b2e3 · EN PRODUCCIÓN' });
+
+test('DESPLIEGUE: la ruta es GitHub · CI → Dirección → Producción, con sus dos tramos y su título', () => {
+  const e = armarFlujo([DESPLIEGUE], GENERADA_MS)[0];
+  assert.deepEqual(e.ruta?.nodos, ['github', 'direccion', 'produccion']);
+  assert.deepEqual(e.ruta?.tramos.map((t) => t.id), ['github-direccion', 'direccion-produccion']);
+  assert.equal(e.titulo, 'GitHub · CI → Ship · Producción · 10:19 · 4c1d7a90b2e3 · EN PRODUCCIÓN');
+  assert.equal(e.color, '');
+});
+
+test('DESPLIEGUE: enciende los dos tramos y las cajas GitHub y Producción durante 5 minutos, y luego nada', () => {
+  const f = armarFlujo([DESPLIEGUE], GENERADA_MS);
+  const e = encender(f, GENERADA_MS + MIN);
+  assert.deepEqual([...e.lineas.keys()].sort(), ['direccion-produccion', 'github-direccion']);
+  assert.deepEqual([...e.cajas.keys()].sort(), ['github', 'produccion']);
+  assert.equal(encender(f, GENERADA_MS + 6 * MIN).lineas.size, 0);
+});
+
+test('DESPLIEGUE: solo se anima si es nuevo en el lote (no en la primera lectura ni ya visto)', () => {
+  const previo = armarFlujo([evento({ hora: '10:10', tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github' })], GENERADA_MS);
+  const primera = eventosNuevos(null, armarFlujo([DESPLIEGUE], GENERADA_MS));
+  assert.deepEqual(primera.nuevos, [], 'primera lectura');
+  const base = eventosNuevos(null, previo);
+  const con = eventosNuevos(base.vistos, armarFlujo([DESPLIEGUE, ...previo], GENERADA_MS));
+  assert.deepEqual(con.nuevos.map((e) => e.tipo), ['DESPLIEGUE'], 'nuevo en el lote');
+  const otra = eventosNuevos(con.vistos, armarFlujo([DESPLIEGUE, ...previo], GENERADA_MS));
+  assert.deepEqual(otra.nuevos, [], 'ya visto');
 });

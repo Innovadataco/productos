@@ -22,7 +22,7 @@ const MIN = MS_MINUTO;
 const PETICIONES_ESPERADAS = Object.freeze([
   '/', '/estilos/pagina.css', '/app/principal.mjs', '/esquema/validar.mjs', '/esquema/esquema.mjs', '/esquema/json-estricto.mjs', '/esquema/delta.mjs',
   '/app/ciclo.mjs', '/app/foto.mjs', '/app/hora.mjs', '/app/vista.mjs', '/app/pintar.mjs', '/app/textos.mjs', '/app/dom.mjs', '/app/panel.mjs', '/app/grafo-animar.mjs', '/app/grafo-bandeja.mjs', '/app/grafo-cajas.mjs',
-  '/app/grafo-dibujo.mjs', '/app/grafo-eventos.mjs', '/app/grafo-fecha.mjs', '/app/grafo-modelo.mjs', '/app/grafo-panel.mjs', '/app/grafo-pintar.mjs',
+  '/app/grafo-decide.mjs', '/app/grafo-dibujo.mjs', '/app/grafo-eventos.mjs', '/app/grafo-fecha.mjs', '/app/grafo-modelo.mjs', '/app/grafo-panel.mjs', '/app/grafo-pintar.mjs',
   '/app/grafo-rutas.mjs', '/app/grafo-tabla.mjs', '/app/grafo-texto.mjs',
   '/app/conexion.mjs', '/app/sse.mjs', '/app/barra.mjs', '/app/consola.mjs', '/app/util.mjs', '/foto.json', '/eventos',
 ].sort());
@@ -316,13 +316,20 @@ test('sin desplazamiento horizontal y «Cerrar sesión» de 44 px o más, a 320,
   }
 });
 
-test('el grafo completo se ve a 375 × 812: de la caja MISIÓN a la última, sin recorte', async () => {
+/** Umbral del grafo a 375 × 812 (FORMA §9b.6c): la rama y SHARED STATE (ODIN · BANDEJA) completas en pantalla; el resto puede pasar un poco, hasta 1,15 pantallas. */
+const FACTOR_GRAFO_MAXIMO = 1.15;
+
+test('el grafo a 375 × 812: hasta la caja ODIN · BANDEJA completa a la vista y el grafo no pasa de 1,15 pantallas', async () => {
   await conPagina({ ancho: 375, alto: 812 }, async ({ page }) => {
-    const r = await page.evaluate(() => { const b = document.querySelector('#grafo').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, h: window.innerHeight }; });
-    assert.ok(r.top >= 0 && r.bottom <= r.h, JSON.stringify(r));
-    assert.ok(r.left >= 0 && r.right <= 375, JSON.stringify(r));
-    const fuera = await page.evaluate(() => [...document.querySelectorAll('#grafo g.caja')].filter((g) => { const b = g.getBoundingClientRect(); return b.bottom > window.innerHeight || b.top < 0; }).length);
-    assert.equal(fuera, 0, 'ninguna caja queda fuera de la pantalla');
+    const r = await page.evaluate(() => {
+      const caja = (/** @type {string} */ i) => [...document.querySelectorAll('#grafo g.caja')].find((g) => (g.getAttribute('aria-label') ?? '').startsWith(i)).getBoundingClientRect();
+      const g = document.querySelector('#grafo').getBoundingClientRect();
+      return { top: g.top, bottom: g.bottom, left: g.left, right: g.right, h: window.innerHeight, odin: caja('ODIN'), pi: caja('Fábrica PI') };
+    });
+    assert.ok(r.top >= 0 && r.left >= 0 && r.right <= 375, JSON.stringify(r));
+    assert.ok(r.pi.top >= 0, 'la rama empieza a la vista');
+    assert.ok(r.odin.bottom <= r.h, `ODIN · BANDEJA termina en ${r.odin.bottom} (pantalla ${r.h})`);
+    assert.ok(r.bottom <= r.h * FACTOR_GRAFO_MAXIMO, `el grafo termina en ${r.bottom}`);
   });
 });
 
@@ -376,17 +383,22 @@ test('130 %: la cabecera, la lista y el panel crecen y no hay desplazamiento hor
   });
 });
 
-test('abrir una caja con clic: un solo panel; Esc lo cierra y el foco vuelve a la caja', async () => {
+test('abrir una caja con clic: la hoja es la única activa y lo de atrás queda inerte; Esc la cierra y el foco vuelve a la caja', async () => {
   await conPagina({ ancho: 375, alto: 812 }, async ({ page }) => {
     const cajas = page.locator('#grafo g.caja');
+    assert.equal(await page.evaluate(() => document.querySelector('#fondo').inert), false);
     await cajas.nth(2).click();
     assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), true);
     assert.equal(await texto(page, '#hoja-titulo'), 'LÍDER DE FÁBRICA');
-    await cajas.nth(4).click();
+    assert.equal(await page.evaluate(() => document.querySelector('#fondo').inert), true, 'el contenido de atrás es inerte (M2)');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), false);
+    assert.equal(await page.evaluate(() => document.querySelector('#fondo').inert), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Líder de Fábrica')), true);
+    await cajas.nth(4).click({ position: { x: 20, y: 8 } });
     assert.equal(await page.evaluate(() => document.querySelectorAll('.hoja.abierta').length), 1);
     assert.equal(await texto(page, '#hoja-titulo'), 'FÁBRICA INV');
     await page.keyboard.press('Escape');
-    assert.equal(await page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta')), false);
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Fábrica Inv')), true);
   });
 });
@@ -493,7 +505,9 @@ test('FORMA v0.5 · a11y: estructura semántica, región status, región aria-li
   await conPagina({}, async ({ page }) => {
     assert.equal(await page.evaluate(() => document.querySelectorAll('#btn-pausa, #btn-repetir').length), 0);
     assert.equal(await page.evaluate(() => document.querySelectorAll('main header, main footer').length), 0);
-    assert.equal(await page.evaluate(() => document.querySelector('[role=status] #barra-estado') !== null), true);
+    assert.equal(await page.evaluate(() => document.querySelector('[role=status] #aviso-error') !== null), true);
+    assert.equal(await page.evaluate(() => document.querySelector('#barra-estado').closest('[role=status], [aria-live]') === null), true, 'la hora de la barra no es región viva (A1)');
+    assert.equal(await texto(page, '#estado-vivo'), 'EN VIVO');
     assert.equal(await page.evaluate(() => document.querySelector('h1')?.textContent), 'CONTROL DE OPERACIÓN');
     assert.equal(await page.evaluate(() => document.querySelector('#reloj')?.getAttribute('role')), 'timer');
     assert.equal(await page.evaluate(() => document.querySelector('#mapa')?.getAttribute('aria-label')), 'Mapa del flujo');
@@ -761,5 +775,63 @@ test('«Cerrar sesión» · botón de 44×44 como mínimo, visible, con foco; al
     assert.notEqual(await estilo(page, '.cab-fila button:focus-visible', 'outline-style'), 'none');
     await Promise.all([page.waitForURL(/\/login$/, { timeout: 4000 }), boton.click()]);
     assert.deepEqual(consola.filter((l) => /Content Security Policy|Refused/i.test(l)), []);
+  });
+});
+
+test('A2 · el foco recorre las 19 cajas y después las líneas encendidas; el enlace «Saltar» lleva a la lista', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const orden = await page.evaluate(() => [...document.querySelectorAll('#grafo [tabindex="0"]')].map((e) => (e.classList.contains('caja') ? 'caja' : 'zona')));
+    const ultimaCaja = orden.lastIndexOf('caja');
+    assert.equal(ultimaCaja, 18, 'las 19 cajas primero');
+    assert.ok(orden.length > 19 && orden.slice(19).every((x) => x === 'zona'), 'las zonas encendidas después');
+    const ys = await page.evaluate(() => [...document.querySelectorAll('#grafo .zona.viva')].map((z) => z.getBoundingClientRect().top));
+    assert.deepEqual(ys, [...ys].sort((a, b) => a - b), 'de arriba abajo');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cerrar sesión');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Saltar al flujo de mensajes', 'el enlace va antes del mapa');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'button', 'y después, la primera caja');
+    await page.focus('.saltar');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'consola');
+  });
+});
+
+test('D1 · en la lista, «De → Para» completo en la línea 1 con la hora a la derecha, y etiqueta y texto en una sola línea (375 y 130 %)', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto(), sinCsp: true }, async ({ page }) => {
+    for (const ampliado of [false, true]) {
+      if (ampliado) await page.addStyleTag({ content: 'html{font-size:130%}' });
+      const m = await page.evaluate(() => [...document.querySelectorAll('.fila-consola')].filter((li) => /→/.test(li.querySelector('.frase').textContent) && li.querySelector('.frase').textContent.length <= 40).slice(0, 4).map((li) => {
+        const [hora, etiqueta, frase, texto] = [...li.querySelectorAll('button > span')].map((e) => e.getBoundingClientRect());
+        const f = li.querySelector('.frase');
+        return { frase: f.textContent, recortada: f.scrollHeight > f.clientHeight + 1, aLaDerecha: hora.left >= frase.right - 1, misma: texto.width === 0 || Math.abs(etiqueta.top - texto.top) < 6 };
+      }));
+      assert.ok(m.length >= 3, `${m.length} filas «De → Para»`);
+      for (const f of m) {
+        assert.equal(f.recortada, false, `${ampliado ? '130 % ' : ''}«${f.frase}» pierde texto`);
+        assert.equal(f.aLaDerecha, true, `${f.frase}: la hora no está a la derecha`);
+        assert.equal(f.misma, true, `${f.frase}: etiqueta y texto en líneas distintas`);
+      }
+    }
+  });
+});
+
+test('DECIDE y DESPLIEGUE nuevos animan un punto: violeta hacia MISIÓN y uno por el tramo de GitHub a Producción; lo ya visto, no', async () => {
+  const nuevo = { de: 'lider', para: 'ceo_idc', fecha: '17-12 10:21', titulo: 'Decisión nueva de ejemplo · DECIDE DIRECCION', cuerpo: '' };
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page, ctl }) => {
+    await page.evaluate(() => {
+      /** @type {any} */ (window).__puntos = [];
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('punto-msg')) /** @type {any} */ (window).__puntos.push([...n.classList].join(' ')); })
+        .observe(document.querySelector('#grafo'), { childList: true });
+    });
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.bandeja.unshift(nuevo); f.generada = '2026-12-17T10:21-05:00'; });
+    await page.clock.runFor(MIN);
+    await hastaDom(page, () => /** @type {any} */ (window).__puntos.length >= 1);
+    assert.ok((await page.evaluate(() => /** @type {any} */ (window).__puntos)).some((c) => c.split(' ').includes('dec')), 'punto violeta');
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.bandeja.unshift(nuevo); f.generada = '2026-12-17T10:22-05:00'; });
+    await page.clock.runFor(MIN);
+    const total = await page.evaluate(() => /** @type {any} */ (window).__puntos.length);
+    assert.equal(total, 1, 'el ítem ya visto no vuelve a animar');
   });
 });

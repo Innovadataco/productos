@@ -67,3 +67,16 @@ export function duracion(ms) {
   const horas = Math.floor((t % MS_DIA) / MS_HORA);
   return horas === 0 ? `${dias} d` : `${dias} d ${horas} h`;
 }
+
+const UNIDAD_BREVE = Object.freeze({ s: 's', min: 'm', h: 'h', d: 'd' });
+const RE_DESDE = /^(.*) · desde hace (\d+) (s|min|h|d)(?: \d+ h)?$/su;
+
+/**
+ * Pasa la antigüedad del final al principio y abreviada: «x · desde hace 3 min» → «3m · x». Sin antigüedad, igual.
+ * @param {string} linea2
+ * @returns {string}
+ */
+export function conEdadAlInicio(linea2) {
+  const m = RE_DESDE.exec(linea2);
+  return m === null ? linea2 : `${m[2]}${UNIDAD_BREVE[/** @type {'s' | 'min' | 'h' | 'd'} */ (m[3])]} · ${m[1]}`;
+}

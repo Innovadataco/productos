@@ -30,7 +30,7 @@ test('dibujarGrafo: 19 cajas (botones con foco) y 22 líneas con su zona táctil
   const e = entorno();
   const gs = e.creados.filter((c) => /** @type {any} */ (c).etiqueta === 'g');
   assert.equal(gs.length, 19);
-  assert.ok(gs.every((g) => g.atributos.role === 'button' && g.atributos.tabindex === '0'));
+  assert.ok(gs.every((g) => g.atributos.role === 'button' && g.atributos.tabindex === '-1' && g.atributos['aria-hidden'] === 'true'), 'nacen ocultas y fuera del foco (M1)');
   const paths = e.creados.filter((c) => /** @type {any} */ (c).etiqueta === 'path' && c.atributos.d?.startsWith('M') && c.atributos['aria-hidden'] === 'true' && !c.clases.has('icono'));
   assert.equal(paths.length, 44);
   assert.equal(e.creados.filter((c) => c.clases.has('zona')).length, 22);
@@ -139,7 +139,7 @@ test('región aria-live: anuncia los mensajes nuevos del lote y nada en la prime
   pintarGrafo(e.doc, modelo(), e.opciones);
   assert.equal(e.elementos.get('vivo')?.textContent, '');
   pintarGrafo(e.doc, modelo((f) => { f.eventos.unshift(evento({ hora: '10:20', tipo: 'MENSAJE', de: 'lider', para: 'ceo_idc', texto: 'hola nuevo' })); }), e.opciones);
-  assert.equal(e.elementos.get('vivo')?.textContent, 'Mensaje nuevo: Líder de Fábrica → CEO IDC · 10:20 · hola nuevo');
+  assert.equal(e.elementos.get('vivo')?.textContent, 'Mensaje nuevo: Líder de Fábrica → CEO IDC');
 });
 
 test('texto con etiquetas, comillas y &: se escribe literal y no crea nodos', () => {
@@ -162,4 +162,35 @@ test('recorte de la línea 2 con «…» cuando no cabe (medida inyectada) y se 
   assert.ok(textos.every((t) => medir(t) <= 282), 'ninguna línea 2 pasa del ancho de su caja');
   assert.ok(textos.filter((t) => t.atributos['text-anchor'] === 'middle' && t.hijos.length === 0).every((t) => medir(t) <= 96), 'las de la rama, laterales y desarrollos caben en su caja angosta');
   reajustarGrafo(e.doc);
+});
+
+/** Mide cada `text` como 5 unidades por letra (incluye sus tramos). */
+function conMedida(/** @type {any} */ e) {
+  const letras = (/** @type {any} */ el) => el.textContent.length + el.hijos.reduce((/** @type {number} */ a, /** @type {any} */ h) => a + letras(h), 0);
+  for (const c of e.creados) if (/** @type {any} */ (c).etiqueta === 'text') c.getComputedTextLength = () => letras(c) * 5;
+}
+const tspans = (/** @type {any} */ e, /** @type {string} */ id) => cajaG(e, id).hijos.filter((h) => h.etiqueta === 'text' && h.clases.has('accion'))[0].hijos;
+
+test('rama: la línea 2 de fábricas y desarrollos va en DOS renglones, con la edad abreviada al principio', () => {
+  const e = entorno();
+  conMedida(e);
+  pintarGrafo(e.doc, modelo(), e.opciones);
+  const [uno, dos] = tspans(e, 'desarrollo_inv');
+  assert.ok(uno.textContent.startsWith('4m · corre'), uno.textContent);
+  assert.ok(dos.textContent.length > 0 && dos.textContent.endsWith('…'), `segundo renglón: ${dos.textContent}`);
+  assert.equal(dos.atributos.dy, '10.5');
+  const [fa, fb] = tspans(e, 'fabrica_cerebro');
+  assert.ok(fa.textContent.startsWith('20m · Respondió'), fa.textContent);
+  assert.ok(fb.textContent.length > 0);
+  const [sin, sin2] = tspans(e, 'fabrica_pi');
+  assert.equal(`${sin.textContent} ${sin2.textContent}`, 'sin acción registrada', 'sin antigüedad no se inventa una');
+});
+
+test('las demás cajas llevan también la edad abreviada al principio de su línea 2', () => {
+  const e = entorno();
+  conMedida(e);
+  pintarGrafo(e.doc, modelo(), e.opciones);
+  const cola = (/** @type {string} */ id) => cajaG(e, id).hijos.filter((h) => h.etiqueta === 'text' && h.clases.has('accion'))[0].hijos[1].textContent;
+  assert.ok(cola('ceo_idc').startsWith(' · 6m · '), cola('ceo_idc'));
+  assert.ok(cola('github').startsWith(' · 5m · '), cola('github'));
 });

@@ -61,6 +61,9 @@ const nombreCaja = (id, nombre = null) => (id !== null && CAJA_POR_ID.has(id)
   ? /** @type {any} */ (CAJA_POR_ID.get(id)).etiqueta
   : (typeof nombre === 'string' && nombre !== '' ? nombre : TEXTOS_FIJOS.sesionDesconocida));
 
+/** «De → Para» de un evento del flujo, sin hora ni texto (lo que anuncia la región viva). @param {FlujoEvento} ev */
+export const deParaDe = (ev) => `${nombreCaja(ev.de)} → ${nombreCaja(ev.para)}`;
+
 /**
  * Primera línea y texto completo de un evento.
  * @param {Record<string, any>} ev
@@ -91,8 +94,12 @@ function colorDe(de, para, tipo) {
   return '';
 }
 
+/** Un DESPLIEGUE no trae origen ni destino: recorre GitHub · CI → Dirección → Producción (FORMA §9b.6c). */
+const EXTREMOS_DESPLIEGUE = Object.freeze({ de: 'github', para: 'produccion' });
+
 /** La ruta del evento, o null si no es una arista con origen y destino conocidos. */
 function rutaDe(ev) {
+  if (ev.tipo === 'DESPLIEGUE') return ruta(EXTREMOS_DESPLIEGUE.de, EXTREMOS_DESPLIEGUE.para);
   const conocidos = TIPOS_ARISTA.has(ev.tipo) && CAJA_POR_ID.has(ev.de) && CAJA_POR_ID.has(ev.para);
   return conocidos ? ruta(ev.de, ev.para) : null;
 }
@@ -104,13 +111,14 @@ function rutaDe(ev) {
  */
 function armarEvento(ev, generadaMs) {
   const { primera, completo } = textosDe(ev);
-  const titulo = ev.de !== null && ev.para !== null
-    ? `${nombreCaja(ev.de)} → ${nombreCaja(ev.para, ev.para_nombre)} · ${ev.hora} · ${primera}`
+  const { de, para } = ev.tipo === 'DESPLIEGUE' ? EXTREMOS_DESPLIEGUE : ev;
+  const titulo = de !== null && para !== null
+    ? `${nombreCaja(de)} → ${nombreCaja(para, ev.para_nombre)} · ${ev.hora} · ${primera}`
     : `${ev.hora} · ${primera}`;
   return Object.freeze({
     clave: [ev.hora, ev.tipo, ev.de, ev.para, ev.texto, ev.detalle, ev.herramienta, ev.objetivo].join('|'),
-    ts: tsDeHora(ev.hora, generadaMs), hora: ev.hora, tipo: ev.tipo, de: ev.de, para: ev.para, texto: ev.texto, repo: ev.repo,
-    primera, completo, titulo, color: colorDe(ev.de, ev.para, ev.tipo), ruta: rutaDe(ev),
+    ts: tsDeHora(ev.hora, generadaMs), hora: ev.hora, tipo: ev.tipo, de, para, texto: ev.texto, repo: ev.repo,
+    primera, completo, titulo, color: colorDe(de, para, ev.tipo), ruta: rutaDe(ev),
   });
 }
 

@@ -16,7 +16,7 @@ const PERMITIDOS = [
   '_headers', 'index.html', 'estilos/pagina.css',
   'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs',
   'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/dom.mjs', 'app/foto.mjs',
-  'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
+  'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-decide.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
   'app/grafo-modelo.mjs', 'app/grafo-panel.mjs', 'app/grafo-pintar.mjs', 'app/grafo-rutas.mjs', 'app/grafo-tabla.mjs', 'app/grafo-texto.mjs',
   'app/hora.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/textos.mjs', 'app/util.mjs', 'app/vista.mjs',
 ];
@@ -46,7 +46,7 @@ test('index.html: un solo script de módulo, una sola hoja, y nada más que carg
   assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>/);
   assert.equal((HTML.match(/<link\b/g) ?? []).length, 1);
   assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">/);
-  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">/g, '')), false);
+  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#consola">/g, '')), false);
 });
 
 test('index.html: el grafo es un SVG vacío con el viewBox de la tabla, un nombre y el aviso de que la lista repite los mensajes', () => {
@@ -144,7 +144,8 @@ test('HTML (a11y): header y footer fuera de main, un h1 con el título y la regi
   assert.match(HTML, /<h1 class="valor">CONTROL DE OPERACIÓN<\/h1>/);
   const regiones = [...HTML.matchAll(/<div role="status"[^>]*>([\s\S]*?)<\/div>/g)];
   assert.equal(regiones.length, 1);
-  for (const id of ['barra-estado', 'aviso-cargando', 'aviso-error']) assert.ok(regiones[0][1].includes(`id="${id}"`), id);
+  for (const id of ['aviso-cargando', 'aviso-error']) assert.ok(regiones[0][1].includes(`id="${id}"`), id);
+  assert.equal(regiones[0][1].includes('barra-estado'), false, 'la hora de la barra no es una región viva (A1)');
 });
 
 test('HTML (a11y): reloj con role="timer", mapa y consola con nombre, y ya no hay botones PAUSA ni REPETIR', () => {
@@ -233,4 +234,41 @@ test('CSS: el botón de cerrar sesión mide 44×44 px como mínimo y tiene foco 
   assert.ok(regla.includes('min-width:44px'), regla);
   assert.ok(regla.includes('min-height:44px'), regla);
   assert.match(CSS, /:focus-visible\s*\{\s*outline:\s*2px solid #22d3ee/);
+});
+
+test('CSS B1: una caja encendida con el foco se distingue: contorno blanco grueso y sin el brillo encima', () => {
+  const regla = reglas(/^\.grafo \.caja\.activa:focus-visible \.borde$/).join(' ');
+  assert.match(regla, /stroke:\s*#fff/);
+  assert.match(regla, /stroke-width:\s*3/);
+  assert.match(reglas(/^\.grafo \.caja:focus-visible \.brillo$/).join(' '), /opacity:\s*0/);
+});
+
+test('CSS B2: la hoja respeta las zonas seguras izquierda y derecha y usa 62dvh con 62vh de respaldo', () => {
+  const hoja = cuerpo('.hoja');
+  assert.match(hoja, /max-height:62vh;/);
+  assert.match(hoja, /max-height:62dvh;/);
+  assert.ok(hoja.indexOf('62vh') < hoja.indexOf('62dvh'), 'el respaldo va antes');
+  assert.match(hoja, /env\(safe-area-inset-left\)/);
+  assert.match(hoja, /env\(safe-area-inset-right\)/);
+});
+
+test('CSS A2: el enlace «Saltar al flujo de mensajes» está fuera de la vista y aparece con el foco', () => {
+  assert.match(cuerpo('.saltar'), /position:absolute;/);
+  assert.match(cuerpo('.saltar:focus'), /position:static;|clip:auto;|top:/);
+});
+
+test('CSS D1: la fila de la lista pone «De → Para» completo en la línea 1 (normal, 2 renglones) con la hora a la derecha, y etiqueta y texto en una sola línea', () => {
+  const boton = cuerpo('.fila-boton');
+  assert.match(boton, /display:grid;/);
+  const frase = cuerpo('.frase');
+  assert.match(frase, /white-space:normal;/);
+  assert.match(frase, /-webkit-line-clamp:2;/);
+  assert.match(frase, /grid-area:frase;/);
+  assert.match(cuerpo('.hora'), /grid-area:hora;/);
+  assert.match(cuerpo('.etiqueta-ev'), /grid-area:etiqueta;/);
+  const texto = cuerpo('.texto-ev');
+  assert.match(texto, /grid-area:texto;/);
+  assert.match(texto, /white-space:nowrap;/);
+  assert.ok(boton.includes('grid-template-areas:"frasefrasehora""etiquetatextotexto";'), boton);
+  assert.ok(boton.includes('grid-template-columns:auto1frauto;'), boton);
 });

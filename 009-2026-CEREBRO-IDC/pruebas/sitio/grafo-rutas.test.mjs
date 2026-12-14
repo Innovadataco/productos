@@ -96,3 +96,41 @@ test('crearRutas con un nodo sin línea: no hay ruta y lo dice', () => {
   const sola = [...CAJAS, { ...CAJAS[0], id: 'isla' }];
   assert.throws(() => crearRutas(sola, LINEAS, INTEGRACIONES).ruta('isla', 'lider'), /sin ruta/);
 });
+
+/**
+ * Oráculo independiente: BFS sin pesos sobre la MISMA tabla de líneas, con la misma regla de que una integración
+ * solo puede ser extremo (nunca paso). Devuelve el número mínimo de tramos entre dos cajas, o null si no hay.
+ * @param {string} origen @param {string} destino
+ */
+function minimoDeTramos(origen, destino) {
+  const vecinos = new Map(IDS.map((id) => [id, /** @type {string[]} */ ([])]));
+  for (const l of LINEAS) { vecinos.get(l.a)?.push(l.b); vecinos.get(l.b)?.push(l.a); }
+  const dist = new Map([[origen, 0]]);
+  const cola = [origen];
+  for (let i = 0; i < cola.length; i += 1) {
+    const actual = cola[i];
+    if (actual === destino) return dist.get(actual) ?? null;
+    if (actual !== origen && INTEGRACIONES.includes(actual)) continue;
+    for (const v of vecinos.get(actual) ?? []) if (!dist.has(v)) { dist.set(v, (dist.get(actual) ?? 0) + 1); cola.push(v); }
+  }
+  return null;
+}
+
+test('oráculo BFS sin pesos: en los 342 pares la ruta elegida tiene a lo sumo un tramo más que el mínimo (el 1,05 solo desempata)', () => {
+  let pares = 0;
+  let masLarga = 0;
+  for (const a of IDS) {
+    for (const b of IDS) {
+      if (a === b) continue;
+      const minimo = minimoDeTramos(a, b);
+      assert.ok(minimo !== null, `${a}→${b} sin camino en el oráculo`);
+      const elegida = ruta(a, b).tramos.length;
+      assert.ok(elegida >= minimo, `${a}→${b}: ${elegida} < mínimo ${minimo}`);
+      assert.ok(elegida <= minimo + 1, `${a}→${b}: ${elegida} tramos, el mínimo es ${minimo}`);
+      if (elegida > minimo) masLarga += 1;
+      pares += 1;
+    }
+  }
+  assert.equal(pares, 342);
+  assert.ok(masLarga < pares, 'la mayoría de las rutas son de largo mínimo');
+});

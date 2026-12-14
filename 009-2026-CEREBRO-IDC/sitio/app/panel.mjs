@@ -3,9 +3,9 @@
  * Panel único (hoja inferior) del grafo: se abre al tocar una caja o una línea encendida. Un solo panel abierto a
  * la vez; Esc lo cierra y devuelve el foco a quien lo abrió. Todo el texto con `textContent`.
  */
-import { elemento, fijarClase, vaciar, crear, poner } from './dom.mjs';
+import { elemento, fijarClase, vaciar, crear, poner, atributo, sinAtributo } from './dom.mjs';
 
-/** @type {WeakMap<object, {desde: any}>} */
+/** @type {WeakMap<object, {desde: any, alterno: any}>} */
 const ESTADO = new WeakMap();
 
 /**
@@ -19,28 +19,36 @@ export const panelAbierto = (doc) => elemento(doc, 'hoja').classList.contains('a
  * @param {any} doc
  * @param {{titulo: string, construir: (cuerpo: any, doc: any) => void}} contenido
  * @param {any} desde quien lo abrió: recibe el foco al cerrar
+ * @param {any} [alterno] si `desde` ya no se puede enfocar, recibe el foco este (la caja de origen de una línea)
  */
-export function abrirPanel(doc, { titulo, construir }, desde) {
+export function abrirPanel(doc, { titulo, construir }, desde, alterno) {
   const hoja = elemento(doc, 'hoja');
   const cuerpo = elemento(doc, 'hoja-cuerpo');
   vaciar(cuerpo);
   poner(elemento(doc, 'hoja-titulo'), titulo);
   construir(cuerpo, doc);
-  ESTADO.set(doc, { desde });
+  ESTADO.set(doc, { desde, alterno });
+  atributo(elemento(doc, 'fondo'), 'inert', '');
   fijarClase(hoja, 'abierta', true);
   elemento(doc, 'hoja-titulo').focus?.({ preventScroll: true });
 }
 
+/** ¿Se puede enfocar? Conectado, visible para el lector y dentro del orden del foco. @param {any} el */
+const enfocable = (el) => el !== undefined && el !== null && el.isConnected !== false
+  && el.getAttribute?.('aria-hidden') !== 'true' && !['-1', null, undefined].includes(el.getAttribute?.('tabindex'));
+
 /**
- * Cierra el panel y devuelve el foco. @param {any} doc
+ * Cierra el panel y devuelve el foco: a quien lo abrió, o a su caja de origen, o a #mapa (que tiene tabindex -1). @param {any} doc
  * @returns {boolean} true si estaba abierto
  */
 export function cerrarPanel(doc) {
   if (!panelAbierto(doc)) return false;
   fijarClase(elemento(doc, 'hoja'), 'abierta', false);
-  const desde = ESTADO.get(doc)?.desde;
+  const { desde, alterno } = ESTADO.get(doc) ?? {};
   ESTADO.delete(doc);
-  if (desde?.isConnected !== false) desde?.focus?.({ preventScroll: true });
+  sinAtributo(elemento(doc, 'fondo'), 'inert');
+  const destino = [desde, alterno].find(enfocable) ?? elemento(doc, 'mapa');
+  destino.focus?.({ preventScroll: true });
   return true;
 }
 
