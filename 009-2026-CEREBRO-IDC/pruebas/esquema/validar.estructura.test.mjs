@@ -36,17 +36,17 @@ test('estructura: foto congelada en todos los niveles y nueva en cada llamada', 
 
 test('estructura: foto sin claves del texto que no estén en el esquema (orden de §4.2)', () => {
   const r = validarFoto(fotoTexto());
-  assert.deepEqual(Object.keys(r.foto), ['esquema', 'generada', 'cabecera', 'nodos', 'eventos']);
+  assert.deepEqual(Object.keys(r.foto), ['esquema', 'generada', 'cabecera', 'nodos', 'bandeja', 'eventos']);
   assert.deepEqual(Object.keys(r.foto.nodos), ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi',
     'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro', 'github', 'produccion']);
 });
 
-test('estructura: esquema distinto de "cerebro-1" -> ESQUEMA, antes que CAMPO', () => {
-  rechaza(conCambio((f) => { f.esquema = 'cerebro-2'; }), 'ESQUEMA');
-  rechaza(conCambio((f) => { f.esquema = 'cerebro-1 '; }), 'ESQUEMA');
+test('estructura: esquema distinto de "cerebro-2" -> ESQUEMA, antes que CAMPO', () => {
+  rechaza(conCambio((f) => { f.esquema = 'cerebro-1'; }), 'ESQUEMA');
+  rechaza(conCambio((f) => { f.esquema = 'cerebro-2 '; }), 'ESQUEMA');
   rechaza(conCambio((f) => { f.esquema = ''; }), 'ESQUEMA');
-  rechaza('{"esquema":"cerebro-2"}', 'ESQUEMA');
-  rechaza('{"esquema":"cerebro-2","extra":1}', 'ESQUEMA');
+  rechaza('{"esquema":"cerebro-1"}', 'ESQUEMA');
+  rechaza('{"esquema":"cerebro-1","extra":1}', 'ESQUEMA');
 });
 
 test('estructura: esquema ausente -> CAMPO; esquema que no es texto -> TIPO', () => {
@@ -142,7 +142,7 @@ test('estructura: los nulos permitidos no dan TIPO', () => {
   const r = validarFoto(conCambio((f) => { f.cabecera.odin_ultima_sync = null; }));
   assert.equal(r.ok, true);
   assert.equal(r.foto.cabecera.odin_ultima_sync, null);
-  assert.equal(r.foto.eventos[1].repo, null);
+  assert.equal(r.foto.eventos[0].repo, null);
 });
 
 test('estructura: una foto con eventos vacíos es válida', () => {

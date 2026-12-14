@@ -10,6 +10,13 @@ export const ROLES = congelar([
   'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro',
 ]);
 
+/** Nombre de cada rol, como lo escribe la gente (el destino de un mensaje entrante). */
+export const NOMBRE_ROL = congelar({
+  ceo_idc: 'CEO IDC', lider: 'Líder de Fábrica', fabrica_pi: 'Fábrica PI', desarrollo_pi: 'Desarrollo PI',
+  fabrica_inv: 'Fábrica Inv', desarrollo_inv: 'Desarrollo Inv', fabrica_cerebro: 'Fábrica Cerebro',
+  desarrollo_cerebro: 'Desarrollo Cerebro',
+});
+
 export const PRODUCTOS = congelar(['pi', 'bi', 'piweb', 'inversiones', 'cerebro']);
 
 /** Productos que lee el vigia (ESPECIFICACION §3): todos menos `cerebro`. */

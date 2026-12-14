@@ -1,0 +1,191 @@
+// @ts-check
+/**
+ * Consola de eventos y listas con texto real (FORMA §6 y §6.1): el modelo de pantalla puro de los
+ * eventos, de los mensajes entre sesiones y de los ítems de la BANDEJA. Un valor de una lista cerrada
+ * fuera de las tablas da `null` (la foto no se pinta); el texto libre pasa tal cual.
+ */
+import {
+  tablaCongelada, NOMBRE_ROL, FRASE_REPO, NOMBRE_PRODUCTO, ETIQUETA_EVENTO, TEXTOS_FIJOS,
+} from './textos.mjs';
+import { esEntero, tieneClaves, buscar, aUnaLinea } from './util.mjs';
+
+const MAX_EVENTOS = 50;
+const MAX_ITEMS = 99;
+const FORMATO_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+/** @typedef {(valor: unknown) => boolean} Regla */
+
+/** @type {Regla} */
+const nulo = (v) => v === null;
+/** @param {string} x @returns {Regla} */
+const igual = (x) => (v) => v === x;
+/** @param {ReadonlyMap<string, unknown>} tabla @returns {Regla} */
+const en = (tabla) => (v) => typeof v === 'string' && tabla.has(v);
+/** @param {Regla} a @param {Regla} b @returns {Regla} */
+const o = (a, b) => (v) => a(v) || b(v);
+/** @type {Regla} */
+const cantidad = (v) => esEntero(v, 1, 99);
+/** Texto libre no vacío (el destino de un mensaje entre sesiones). @type {Regla} */
+const textoLibre = (v) => typeof v === 'string' && v.length > 0;
+
+const DESARROLLOS = new Set(['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
+/** @type {Regla} */
+const esDesarrollo = (v) => typeof v === 'string' && DESARROLLOS.has(v);
+const rolONulo = o(nulo, en(NOMBRE_ROL));
+const rolReglas = Object.freeze([rolONulo, en(NOMBRE_ROL), nulo, nulo, nulo]);
+const caidaReglas = Object.freeze([nulo, igual('produccion'), nulo, en(NOMBRE_PRODUCTO), nulo]);
+
+/**
+ * Esquema condicional por tipo (ESPECIFICACION §4.2): reglas de `de`, `para`, `repo`, `producto`, `cantidad`.
+ * @type {ReadonlyMap<string, ReadonlyArray<Regla>>}
+ */
+const REGLAS_EVENTO = tablaCongelada([
+  ['MENSAJE', rolReglas],
+  ['CIERRE', rolReglas],
+  ['COMMIT', Object.freeze([o(nulo, esDesarrollo), igual('github'), en(FRASE_REPO), o(nulo, en(NOMBRE_PRODUCTO)), cantidad])],
+  ['ODIN_SYNC', Object.freeze([igual('bandeja'), igual('github'), nulo, nulo, nulo])],
+  ['CAIDA', caidaReglas],
+  ['RECUPERA', caidaReglas],
+  ['SESION_MSG', Object.freeze([rolONulo, textoLibre, nulo, nulo, nulo])],
+  ['SESION', Object.freeze([en(NOMBRE_ROL), nulo, nulo, nulo, nulo])],
+]);
+
+const CLAVES_EVENTO = Object.freeze(['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle']);
+const textoONulo = (/** @type {unknown} */ v) => v === null || typeof v === 'string';
+
+/**
+ * El evento tiene todas sus claves y la combinación de su tipo es admitida.
+ * @param {unknown} ev
+ * @returns {ev is Record<string, unknown>}
+ */
+function eventoValido(ev) {
+  if (!tieneClaves(ev, CLAVES_EVENTO)) return false;
+  if (typeof ev.hora !== 'string' || !FORMATO_HORA.test(ev.hora)) return false;
+  if (!textoONulo(ev.texto) || !textoONulo(ev.detalle)) return false;
+  const reglas = buscar(REGLAS_EVENTO, ev.tipo);
+  if (reglas === undefined) return false;
+  if ((ev.tipo === 'SESION_MSG' || ev.tipo === 'SESION') && typeof ev.texto !== 'string') return false;
+  return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));
+}
+
+/**
+ * @param {Record<string, unknown>} ev
+ * @param {string | undefined} producto
+ * @returns {string | null}
+ */
+function fraseCommit(ev, producto) {
+  const repo = buscar(FRASE_REPO, ev.repo);
+  const n = ev.cantidad;
+  if (repo === undefined || !esEntero(n, 1, 99)) return null;
+  const base = n === 1 ? `1 commit nuevo en ${repo}` : `${n} commits nuevos en ${repo}`;
+  return producto === undefined ? base : `${base} · ${producto}`;
+}
+
+/**
+ * Frase de un evento, o null si algún valor no está en las tablas.
+ * @param {Record<string, unknown>} ev
+ * @returns {string | null}
+ */
+function armarFrase(ev) {
+  const de = ev.de === null ? null : buscar(NOMBRE_ROL, ev.de);
+  const para = typeof ev.para === 'string' ? buscar(NOMBRE_ROL, ev.para) : undefined;
+  const producto = buscar(NOMBRE_PRODUCTO, ev.producto);
+  switch (ev.tipo) {
+    case 'MENSAJE':
+      if (de === undefined || para === undefined) return null;
+      return de === null ? `Mensaje nuevo para ${para} en la BANDEJA` : `${de} → ${para} · mensaje nuevo en la BANDEJA`;
+    case 'CIERRE':
+      if (de === undefined || para === undefined) return null;
+      return de === null ? `Se cierra un mensaje para ${para}` : `Se cierra un mensaje de ${de} para ${para}`;
+    case 'COMMIT': return fraseCommit(ev, producto);
+    case 'ODIN_SYNC': return TEXTOS_FIJOS.odinSync;
+    case 'CAIDA': return producto === undefined ? null : `${producto} · no responde`;
+    case 'RECUPERA': return producto === undefined ? null : `${producto} · responde de nuevo`;
+    case 'SESION_MSG': return `${de ?? TEXTOS_FIJOS.sesionDesconocida} → ${String(ev.para)}`;
+    case 'SESION': return de ?? null;
+    default: return null;
+  }
+}
+
+/**
+ * El texto completo de una fila al abrirla (FORMA §6.1): título y cuerpo, el mensaje entero, la lista de asuntos.
+ * @param {Record<string, unknown>} ev
+ * @returns {string | null}
+ */
+function textoCompleto(ev) {
+  const texto = /** @type {string | null} */ (ev.texto);
+  const detalle = /** @type {string | null} */ (ev.detalle);
+  if (texto === null) return null;
+  if (ev.tipo === 'MENSAJE' || ev.tipo === 'CIERRE') return detalle === null ? texto : `${texto}\n\n${detalle}`;
+  return detalle ?? texto;
+}
+
+/**
+ * @param {Record<string, unknown>} ev evento válido
+ * @returns {Readonly<object> | null} la fila de la consola
+ */
+function armarFila(ev) {
+  const etiqueta = buscar(ETIQUETA_EVENTO, ev.tipo);
+  const frase = armarFrase(ev);
+  if (etiqueta === undefined || frase === null) return null;
+  const texto = typeof ev.texto === 'string' ? aUnaLinea(ev.texto) : null;
+  return Object.freeze({
+    hora: ev.hora, etiqueta: etiqueta.texto, color: etiqueta.color, frase, texto, completo: textoCompleto(ev),
+    clave: `${ev.hora}|${ev.tipo}|${frase}|${texto ?? ''}`,
+  });
+}
+
+/**
+ * Las filas de la consola, con todos los eventos de la foto (la página muestra 8 y desplaza el resto).
+ * @param {unknown} eventos
+ * @returns {Readonly<{filas: ReadonlyArray<object>, sinEventos: string | null}> | null}
+ */
+export function armarConsola(eventos) {
+  if (!Array.isArray(eventos) || eventos.length > MAX_EVENTOS || !eventos.every(eventoValido)) return null;
+  const filas = eventos.map(armarFila);
+  if (filas.includes(null)) return null;
+  const sinEventos = eventos.length === 0 ? TEXTOS_FIJOS.sinEventos : null;
+  return Object.freeze({ filas: Object.freeze(filas), sinEventos });
+}
+
+/**
+ * Mensajes entre sesiones: los eventos `SESION_MSG`, con su texto entero.
+ * @param {ReadonlyArray<Record<string, any>>} eventos eventos ya validados
+ * @returns {ReadonlyArray<Readonly<{hora: string, de: string, para: string, texto: string}>>}
+ */
+export function armarMensajes(eventos) {
+  return Object.freeze(eventos.filter((e) => e.tipo === 'SESION_MSG').map((e) => Object.freeze({
+    hora: e.hora,
+    de: e.de === null ? TEXTOS_FIJOS.sesionDesconocida : (buscar(NOMBRE_ROL, e.de) ?? ''),
+    para: e.para,
+    texto: e.detalle ?? e.texto,
+  })));
+}
+
+const CLAVES_ITEM = Object.freeze(['de', 'para', 'fecha', 'titulo', 'cuerpo']);
+
+/**
+ * @param {unknown} item
+ * @returns {boolean}
+ */
+function itemValido(item) {
+  if (!tieneClaves(item, CLAVES_ITEM)) return false;
+  const rolONuloReg = o(nulo, en(NOMBRE_ROL));
+  return rolONuloReg(item.de) && rolONuloReg(item.para)
+    && [item.fecha, item.titulo, item.cuerpo].every((v) => typeof v === 'string');
+}
+
+/**
+ * Ítems abiertos de la BANDEJA con su texto.
+ * @param {unknown} items
+ * @returns {ReadonlyArray<Readonly<{cabecera: string, titulo: string, cuerpo: string}>> | null}
+ */
+export function armarBandeja(items) {
+  if (!Array.isArray(items) || items.length > MAX_ITEMS || !items.every(itemValido)) return null;
+  return Object.freeze(items.map((i) => {
+    const de = i.de === null ? null : buscar(NOMBRE_ROL, i.de);
+    const para = i.para === null ? TEXTOS_FIJOS.sinDestino : buscar(NOMBRE_ROL, i.para);
+    const ruta = de === null ? `Para ${para}` : `${de} → ${para}`;
+    return Object.freeze({ cabecera: i.fecha === '' ? ruta : `${ruta} · ${i.fecha}`, titulo: i.titulo, cuerpo: i.cuerpo });
+  }));
+}

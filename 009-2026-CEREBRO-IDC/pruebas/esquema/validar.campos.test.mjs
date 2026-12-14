@@ -65,7 +65,7 @@ test('campos: enteros con punto o exponente -> TIPO (3.0, 1e1, 1E1, 3.5, 1e0)', 
   for (const v of ['3.0', '1e1', '1E1', '3.5', '1e0', '3e+0', '0.0', '-3.0']) {
     rechaza(conCrudo(CAB('bandeja_abiertos'), v), 'TIPO', v);
     rechaza(conCrudo(['nodos', 'github', 'commits_hoy'], v), 'TIPO', v);
-    rechaza(conCrudo(['eventos', 0, 'cantidad'], v), 'TIPO', v);
+    rechaza(conCrudo(['eventos', 1, 'cantidad'], v), 'TIPO', v);
   }
   for (const v of ['"3"', 'true', 'null', '[]', '{}']) {
     rechaza(conCrudo(CAB('bandeja_abiertos'), v), 'TIPO', v);
@@ -80,7 +80,7 @@ test('campos: nodos.<rol>.estado acepta los 5 valores en los 8 roles; "EN PAUSA"
     }
     rechaza(un(['nodos', rol, 'estado'], 0), 'TIPO');
   }
-  rechaza(un(['nodos', 'lider'], { estado: 'ACTIVO', hora: '10:00' }), 'CAMPO');
+  rechaza(un(['nodos', 'lider'], { estado: 'ACTIVO', ultima_hora: null, ultima_texto: null, hora: '10:00' }), 'CAMPO');
 });
 
 test('campos: commits_hoy 0 y 999 pasan; 1000 y -1 -> RANGO; "12" -> TIPO', () => {
@@ -97,7 +97,7 @@ test('campos: produccion.estado acepta sus 3 valores (coherentes); "CAIDA" -> LI
   for (const v of ['CAIDA', 'sano', '']) {
     rechaza(un(['nodos', 'produccion', 'estado'], v), 'LISTA', v);
   }
-  rechaza(un(['nodos', 'produccion', 'estado'], 'CAÍDO'), 'NO_ASCII');
+  rechaza(un(['nodos', 'produccion', 'estado'], 'CAÍDO'), 'LISTA');
 });
 
 test('campos: arriba 0 a 9 y total 1 a 9; arriba 10 y total 0 o 10 -> RANGO', () => {
@@ -119,31 +119,33 @@ test('campos: hora de evento acepta HH:MM; 9:40, 24:00, 10:07:00 -> FORMATO; 101
   rechaza(un(['eventos', 0, 'hora'], 1015), 'TIPO');
 });
 
-test('campos: tipo, de, para, repo y producto con valor fuera de lista -> LISTA', () => {
+test('campos: tipo, de, repo y producto con valor fuera de lista -> LISTA; para fuera de lista -> CONDICION', () => {
   const malos = [['tipo', 'DEPLOY'], ['tipo', 'commit'], ['tipo', ''], ['de', 'persona_inventada'], ['de', 'Lider'],
-    ['de', ''], ['para', 'persona_inventada'], ['para', ''], ['repo', 'productos'], ['repo', 'Codigo'],
+    ['de', ''], ['repo', 'productos'], ['repo', 'Codigo'],
     ['producto', 'PI'], ['producto', 'mockups'], ['producto', '']];
-  for (const [campo, v] of malos) rechaza(un(['eventos', 0, campo], v), 'LISTA', `${campo}=${v}`);
+  for (const [campo, v] of malos) rechaza(un(['eventos', 1, campo], v), 'LISTA', `${campo}=${v}`);
+  // `para` es texto libre (en SESION_MSG es el destinatario): cada tipo decide qué admite.
+  for (const v of ['persona_inventada', '', 'Github']) rechaza(un(['eventos', 1, 'para'], v), 'CONDICION', `para=${v}`);
 });
 
 test('campos: cada valor de cada lista de evento no da error de campo', () => {
-  for (const v of LISTAS.tipo_evento) noEsDeCampo(un(['eventos', 0, 'tipo'], v), v);
+  for (const v of LISTAS.tipo_evento) noEsDeCampo(un(['eventos', 1, 'tipo'], v), v);
   for (const v of LISTAS.nodo) {
-    noEsDeCampo(un(['eventos', 0, 'de'], v), `de ${v}`);
-    noEsDeCampo(un(['eventos', 0, 'para'], v), `para ${v}`);
+    noEsDeCampo(un(['eventos', 1, 'de'], v), `de ${v}`);
+    noEsDeCampo(un(['eventos', 1, 'para'], v), `para ${v}`);
   }
-  for (const v of LISTAS.repo) noEsDeCampo(un(['eventos', 0, 'repo'], v), v);
-  for (const v of LISTAS.producto) noEsDeCampo(un(['eventos', 0, 'producto'], v), v);
+  for (const v of LISTAS.repo) noEsDeCampo(un(['eventos', 1, 'repo'], v), v);
+  for (const v of LISTAS.producto) noEsDeCampo(un(['eventos', 1, 'producto'], v), v);
 });
 
-test('campos: de, para, repo y producto con tipo equivocado -> TIPO', () => {
-  for (const campo of ['de', 'para', 'repo', 'producto']) {
-    for (const v of [1, true, [], {}]) rechaza(un(['eventos', 0, campo], v), 'TIPO', `${campo}=${JSON.stringify(v)}`);
+test('campos: de, para, repo, producto, texto y detalle con tipo equivocado -> TIPO', () => {
+  for (const campo of ['de', 'para', 'repo', 'producto', 'texto', 'detalle']) {
+    for (const v of [1, true, [], {}]) rechaza(un(['eventos', 1, campo], v), 'TIPO', `${campo}=${JSON.stringify(v)}`);
   }
 });
 
 test('campos: cantidad 1 y 99 pasan; 0, 100, -1 -> RANGO; "2" -> TIPO', () => {
-  const ruta = ['eventos', 0, 'cantidad'];
+  const ruta = ['eventos', 1, 'cantidad'];
   for (const v of [1, 99, 2]) pasa(un(ruta, v), String(v));
   for (const v of ['0', '100', '-1', '-0', '1000']) rechaza(conCrudo(ruta, v), 'RANGO', v);
   rechaza(un(ruta, '2'), 'TIPO');

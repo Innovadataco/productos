@@ -1,9 +1,11 @@
 // @ts-check
 /**
- * Ciclo de la página: lectura de la foto cada 60 s y reloj cada 1 s.
+ * Ciclo de la página: lectura de la foto cada 60 s y reloj cada 1 s. Con `crearFuente`, además la
+ * conexión en tiempo real (SSE): mientras esté sana manda ella, y si no, la lectura sigue de respaldo.
  * Todo lo del entorno entra por parámetro (documento, petición, validador, hora, temporizador).
  */
 import { leerFoto } from './foto.mjs';
+import { crearConexion } from './conexion.mjs';
 import { MS_MINUTO } from './hora.mjs';
 import { armarVista } from './vista.mjs';
 import { pintarReloj, pintarVista, pintarSinFoto, dibujarLineas, marcarParpadeo } from './pintar.mjs';
@@ -43,19 +45,21 @@ function unaVezPorOmision(fn, ms) {
  * @param {any} doc
  * @param {number} ahoraMs
  * @param {{ok: boolean, foto?: object}} lectura
+ * @param {{abierta: boolean, latidoMs: number} | null} tiempoReal
  * @returns {boolean} true si cambió el texto de ESTADO
  */
-function pintarLectura(doc, ahoraMs, lectura) {
-  const vista = lectura.ok ? armarVista(lectura.foto, ahoraMs) : { ok: false };
-  return vista.ok ? pintarVista(doc, vista) : pintarSinFoto(doc, 'error');
+function pintarLectura(doc, ahoraMs, lectura, tiempoReal) {
+  const vista = lectura.ok ? armarVista(lectura.foto, ahoraMs, tiempoReal) : { ok: false };
+  return vista.ok ? pintarVista(doc, vista) : pintarSinFoto(doc, 'error', tiempoReal !== null);
 }
 
 /**
  * @param {any} doc
+ * @param {boolean} [tiempoReal]
  * @returns {boolean} true si cambió el texto de ESTADO
  */
-function caerAError(doc) {
-  try { return pintarSinFoto(doc, 'error'); } catch { return false; /* el documento ya no responde */ }
+function caerAError(doc, tiempoReal = false) {
+  try { return pintarSinFoto(doc, 'error', tiempoReal); } catch { return false; /* el documento ya no responde */ }
 }
 
 /**
@@ -66,10 +70,14 @@ function caerAError(doc) {
  *   ahora: () => number,
  *   programar?: (fn: () => void, ms: number) => () => void,
  *   unaVez?: (fn: () => void, ms: number) => () => void,
+ *   crearFuente?: (url: string) => any,
+ *   azar?: () => number,
  * }} d
  * @returns {{detener: () => void, leer: () => Promise<void>}}
  */
-export function iniciarCiclo({ doc, pedir, validar, ahora, programar = programarPorOmision, unaVez = unaVezPorOmision }) {
+export function iniciarCiclo({
+  doc, pedir, validar, ahora, programar = programarPorOmision, unaVez = unaVezPorOmision, crearFuente, azar = Math.random,
+}) {
   let secuencia = 0;
   let ultimaAplicada = 0;
   let detenido = false;
@@ -77,6 +85,11 @@ export function iniciarCiclo({ doc, pedir, validar, ahora, programar = programar
   let controlVigente = null;
   /** @type {() => void} */
   let cancelarParpadeo = () => {};
+  /** @type {object | null} */
+  let ultimaFoto = null;
+  /** @type {ReturnType<typeof crearConexion> | null} */
+  let conexion = null;
+  const tiempoReal = () => conexion?.tiempoReal() ?? null;
 
   /** El punto de ESTADO parpadea solo PARPADEO_MS después de cada cambio de estado. */
   function parpadear() {
@@ -109,11 +122,18 @@ export function iniciarCiclo({ doc, pedir, validar, ahora, programar = programar
   function aplicar(/** @type {any} */ lectura) {
     let cambioEstado;
     try {
-      cambioEstado = pintarLectura(doc, ahora(), lectura);
+      ultimaFoto = lectura.ok ? lectura.foto : null;
+      cambioEstado = pintarLectura(doc, ahora(), lectura, tiempoReal());
       if (cambioEstado) parpadear();
     } catch {
-      if (caerAError(doc)) tratar(parpadear);
+      if (caerAError(doc, tiempoReal() !== null)) tratar(parpadear);
     }
+  }
+
+  /** Repinta la última foto con la hora de ahora (el estado de la barra depende del reloj). */
+  function repintar() {
+    if (detenido || ultimaFoto === null) return;
+    aplicar({ ok: true, foto: ultimaFoto });
   }
 
   /** Ejecuta `fn` y, si lanza, deja la página en error. @param {() => void} fn */
@@ -127,7 +147,7 @@ export function iniciarCiclo({ doc, pedir, validar, ahora, programar = programar
       secuencia += 1;
       const mia = secuencia;
       const lectura = await leerConLimite();
-      if (detenido || mia <= ultimaAplicada) return;
+      if (detenido || mia <= ultimaAplicada || conexion?.sana() === true) return;
       ultimaAplicada = mia;
       aplicar(lectura);
     } catch {
@@ -140,13 +160,23 @@ export function iniciarCiclo({ doc, pedir, validar, ahora, programar = programar
     if (pintarSinFoto(doc, 'cargando')) parpadear();
     pintarReloj(doc, ahora());
   });
-  const cancelarLectura = programar(() => { leer(); }, INTERVALO_LECTURA_MS);
-  const cancelarReloj = programar(() => tratar(() => pintarReloj(doc, ahora())), INTERVALO_RELOJ_MS);
+  const cancelarLectura = programar(() => { if (conexion?.sana() !== true) leer(); }, INTERVALO_LECTURA_MS);
+  const cancelarReloj = programar(() => tratar(() => {
+    pintarReloj(doc, ahora());
+    if (conexion !== null) repintar();
+  }), INTERVALO_RELOJ_MS);
+  if (crearFuente !== undefined) {
+    conexion = crearConexion({
+      crearFuente, validar, ahora, unaVez, azar,
+      alFoto: (foto) => aplicar({ ok: true, foto }),
+      alCambio: () => tratar(repintar),
+    });
+  }
   leer();
   return {
     detener() {
       detenido = true;
-      for (const paso of [cancelarLectura, cancelarReloj, () => cancelarParpadeo(), () => controlVigente?.abort(), () => marcarParpadeo(doc, false)]) {
+      for (const paso of [cancelarLectura, cancelarReloj, () => conexion?.detener(), () => cancelarParpadeo(), () => controlVigente?.abort(), () => marcarParpadeo(doc, false)]) {
         try { paso(); } catch { /* un paso que falla no debe saltar los siguientes */ }
       }
     },

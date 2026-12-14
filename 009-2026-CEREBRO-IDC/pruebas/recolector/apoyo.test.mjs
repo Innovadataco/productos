@@ -75,15 +75,15 @@ test('apoyo: escribirEjecutable deja un script que corre y devuelve su salida', 
 });
 
 test('apoyo: el validador simulado acepta una foto minima y nunca lanza', () => {
-  const buena = validarFoto('{"esquema":"cerebro-1"}');
+  const buena = validarFoto('{"esquema":"cerebro-2"}');
   assert.equal(buena.ok, true);
-  assert.deepEqual(buena.foto, { esquema: 'cerebro-1' });
+  assert.deepEqual(buena.foto, { esquema: 'cerebro-2' });
 });
 
 test('apoyo: el validador simulado solo da codigos de la lista y nunca lleva texto de la entrada', () => {
   const entradas = [
     undefined, null, 5, {}, '', '{', 'no json con secreto-12345', '[]', '{"esquema":"otro"}',
-    '{"esquema":"cerebro-1","x":"é"}', 'x'.repeat(70_000),
+    '{"esquema":"cerebro-1","x":"é"}', 'x'.repeat(1024 * 1024 + 1),
   ];
   for (const e of entradas) {
     const r = validarFoto(e);
@@ -94,5 +94,5 @@ test('apoyo: el validador simulado solo da codigos de la lista y nunca lleva tex
 });
 
 test('apoyo: CODIGOS es la lista del contrato entre frentes', () => {
-  assert.deepEqual([...CODIGOS], ['TAMANO', 'NO_ASCII', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO', 'TIPO', 'LISTA', 'FORMATO', 'RANGO', 'CONDICION', 'COHERENCIA']);
+  assert.deepEqual([...CODIGOS], ['TAMANO', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO', 'TIPO', 'LISTA', 'FORMATO', 'RANGO', 'CONDICION', 'COHERENCIA']);
 });

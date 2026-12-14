@@ -73,8 +73,8 @@ test('sh: el script es bash 3.2 valido y no usa nada de bash 4', () => {
   assert.equal(fs.statSync(SCRIPT).mode & 0o111, 0o111);
 });
 
-test('criterio 4: con esquema (31) y detector (42) el mensaje es solo la plantilla fija', async () => {
-  for (const [rc, paso, codigo] of [[31, 2, 'ESQUEMA'], [42, 3, 'DETECTOR']]) {
+test('criterio 4: con esquema (31) y entrega (51) el mensaje es solo la plantilla fija', async () => {
+  for (const [rc, paso, codigo] of [[31, 2, 'ESQUEMA'], [51, 4, 'ENTREGA']]) {
     await conTemporal(async (d) => {
       const m = await montar(d);
       const r = await correr(m, { rc, extra: { FALSO_RUIDO: 'valor-secreto-777 de la foto /ruta/real' } });
@@ -85,6 +85,18 @@ test('criterio 4: con esquema (31) y detector (42) el mensaje es solo la plantil
       assert.equal(`${r.stdout}${r.stderr}`.includes('secreto'), false);
     });
   }
+});
+
+test('sh: los detectores salieron del flujo: 41, 42 y 63 ya no tienen paso propio (paso 0 · CAIDA) y el script no los nombra', async () => {
+  for (const rc of [41, 42, 63]) {
+    await conTemporal(async (d) => {
+      const m = await montar(d);
+      const r = await correr(m, { rc });
+      assert.match(r.stdout, plantilla(0, 'CAIDA'), String(rc));
+    });
+  }
+  const texto = fs.readFileSync(SCRIPT, 'utf8');
+  for (const prohibido of [/DETECTOR/, /--python/, /--detector/, /detectores/i]) assert.equal(prohibido.test(texto), false, String(prohibido));
 });
 
 test('criterio 4: una caida del recolector (codigo fuera de tabla, senal o node que no arranca) es "paso 0 · CAIDA"', async () => {

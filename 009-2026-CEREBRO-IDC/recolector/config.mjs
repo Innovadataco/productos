@@ -16,14 +16,15 @@ const NOMBRES = congelar({
   '--repo-gestion': 'repoGestion',
   '--estado': 'estado',
   '--entrega': 'entrega',
-  '--python': 'python',
-  '--detector-vivo': 'detectorVivo',
-  '--detector-r2f': 'detectorR2f',
 });
 
 export const OPCIONES = congelar(Object.keys(NOMBRES));
 
-/** Codigos de salida del proceso, por paso y falla (el script los traduce a la plantilla). */
+/**
+ * Codigos de salida del proceso, por paso y falla (el script los traduce a la plantilla).
+ * Los detectores de 008 salieron del flujo (ESPECIFICACION v0.19): el paso 3 ya no existe y
+ * 41, 42 y 63 quedan sin uso; la entrega sigue siendo el paso 4 para no mover los codigos 5x.
+ */
 export const SALIDAS = congelar({
   CONFIG: 20,
   BANDEJA: 21,
@@ -36,8 +37,6 @@ export const SALIDAS = congelar({
   RELOJ: 28,
   ESQUEMA_RECHAZA: 31,
   ESQUEMA_FALLA: 32,
-  DETECTOR_VIVO: 41,
-  DETECTOR_R2F: 42,
   ENTREGA: 51,
   ESTADO_GUARDAR: 52,
 });
@@ -46,7 +45,7 @@ const BASE_CAIDA = 60;
 
 /**
  * Salida de una caida no clasificada dentro de un paso conocido.
- * @param {number} paso 1 a 4
+ * @param {number} paso 1, 2 o 4
  * @returns {number}
  */
 export function salidaCaida(paso) {
@@ -65,13 +64,10 @@ export const DESTINO = congelar({
   [SALIDAS.RELOJ]: { paso: 1, codigo: 'FUENTE' },
   [SALIDAS.ESQUEMA_RECHAZA]: { paso: 2, codigo: 'ESQUEMA' },
   [SALIDAS.ESQUEMA_FALLA]: { paso: 2, codigo: 'ESQUEMA' },
-  [SALIDAS.DETECTOR_VIVO]: { paso: 3, codigo: 'DETECTOR' },
-  [SALIDAS.DETECTOR_R2F]: { paso: 3, codigo: 'DETECTOR' },
   [SALIDAS.ENTREGA]: { paso: 4, codigo: 'ENTREGA' },
   [SALIDAS.ESTADO_GUARDAR]: { paso: 4, codigo: 'ENTREGA' },
   [salidaCaida(1)]: { paso: 1, codigo: 'CAIDA' },
   [salidaCaida(2)]: { paso: 2, codigo: 'CAIDA' },
-  [salidaCaida(3)]: { paso: 3, codigo: 'CAIDA' },
   [salidaCaida(4)]: { paso: 4, codigo: 'CAIDA' },
 });
 

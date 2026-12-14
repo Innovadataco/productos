@@ -5,16 +5,16 @@ import { OPCIONES, SALIDAS, DESTINO, salidaCaida, leerConfig } from '../../recol
 const CLAVES = {
   '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos',
   '--vigia': 'vigia', '--repo-codigo': 'repoCodigo', '--repo-gestion': 'repoGestion', '--estado': 'estado',
-  '--entrega': 'entrega', '--python': 'python', '--detector-vivo': 'detectorVivo', '--detector-r2f': 'detectorR2f',
+  '--entrega': 'entrega',
 };
 const completo = () => Object.keys(CLAVES).flatMap((o) => [o, `/ruta/inventada${o}`]);
 const FALLA = { ok: false, codigo: 'CONFIG' };
 
-test('config: las opciones son la lista cerrada de doce', () => {
+test('config: las opciones son la lista cerrada de nueve', () => {
   assert.deepEqual([...OPCIONES].sort(), Object.keys(CLAVES).sort());
 });
 
-test('config: con las doce opciones devuelve las doce rutas con su nombre', () => {
+test('config: con las nueve opciones devuelve las nueve rutas con su nombre', () => {
   const r = leerConfig(completo());
   assert.equal(r.ok, true);
   assert.deepEqual(Object.keys(r.valor).sort(), Object.values(CLAVES).sort());
@@ -61,10 +61,11 @@ test('salidas: valores distintos, entre 20 y 64, y la caida de cada paso es 60 m
   const valores = Object.values(SALIDAS);
   assert.equal(new Set(valores).size, valores.length);
   for (const v of valores) assert.ok(v >= 20 && v <= 64, String(v));
-  assert.deepEqual([1, 2, 3, 4].map(salidaCaida), [61, 62, 63, 64]);
+  assert.deepEqual([1, 2, 4].map(salidaCaida), [61, 62, 64]);
   assert.equal(SALIDAS.CONFIG, 20);
   assert.equal(SALIDAS.ESQUEMA_RECHAZA, 31);
-  assert.equal(SALIDAS.DETECTOR_R2F, 42);
+  assert.equal(SALIDAS.DETECTOR_VIVO, undefined);
+  assert.equal(SALIDAS.DETECTOR_R2F, undefined);
   assert.equal(SALIDAS.RELOJ, 28);
 });
 
@@ -73,9 +74,8 @@ test('salidas: la tabla DESTINO da el paso y el codigo de cada salida', () => {
     [SALIDAS.BANDEJA]: [1, 'FUENTE'], [SALIDAS.HISTORIAL]: [1, 'FUENTE'], [SALIDAS.ODIN]: [1, 'FUENTE'], [SALIDAS.SESIONES]: [1, 'FUENTE'],
     [SALIDAS.VIGIA]: [1, 'FUENTE'], [SALIDAS.COMMITS]: [1, 'FUENTE'], [SALIDAS.ESTADO]: [1, 'FUENTE'], [SALIDAS.RELOJ]: [1, 'FUENTE'],
     [SALIDAS.ESQUEMA_RECHAZA]: [2, 'ESQUEMA'], [SALIDAS.ESQUEMA_FALLA]: [2, 'ESQUEMA'],
-    [SALIDAS.DETECTOR_VIVO]: [3, 'DETECTOR'], [SALIDAS.DETECTOR_R2F]: [3, 'DETECTOR'],
     [SALIDAS.ENTREGA]: [4, 'ENTREGA'], [SALIDAS.ESTADO_GUARDAR]: [4, 'ENTREGA'],
-    61: [1, 'CAIDA'], 62: [2, 'CAIDA'], 63: [3, 'CAIDA'], 64: [4, 'CAIDA'],
+    61: [1, 'CAIDA'], 62: [2, 'CAIDA'], 64: [4, 'CAIDA'],
   };
   const obtenido = Object.fromEntries(Object.entries(DESTINO).map(([k, v]) => [k, [v.paso, v.codigo]]));
   assert.deepEqual(obtenido, Object.fromEntries(Object.entries(esperado).map(([k, v]) => [k, v])));
@@ -91,4 +91,11 @@ test('config: --estado y --entrega deben ser distintas y ninguna dentro de la ot
   ]) {
     assert.deepEqual({ ...leerConfig(con(estado, entrega)) }, FALLA, `${estado} ${entrega}`);
   }
+});
+
+test('config: las opciones de los detectores ya no existen (CONFIG si llegan)', () => {
+  for (const [o, v] of [['--python', '/x/python'], ['--detector-vivo', '/x/v'], ['--detector-r2f', '/x/r']]) {
+    assert.deepEqual({ ...leerConfig([...completo(), o, v]) }, FALLA, o);
+  }
+  assert.equal(OPCIONES.some((o) => /python|detector/.test(o)), false);
 });

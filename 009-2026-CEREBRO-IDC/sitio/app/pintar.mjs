@@ -5,17 +5,22 @@
  * salen de las clases `c-*` y jamás de estilos escritos desde el código.
  */
 import { horaBogota } from './hora.mjs';
-import { CLASES_COLOR, FIJOS } from './textos.mjs';
+import { CLASES_COLOR, FIJOS, TEXTOS_FIJOS } from './textos.mjs';
 import { LINEAS } from './mapa.mjs';
 
 const NAMESPACE_SVG = 'http://www.w3.org/2000/svg';
 const ESTADOS_PAGINA = Object.freeze(['estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja']);
-const CLASES_ADMITIDAS = new Set([...CLASES_COLOR, ...ESTADOS_PAGINA, 'oculto', 'linea', 'parpadea']);
+const CLASES_ADMITIDAS = new Set([
+  ...CLASES_COLOR, ...ESTADOS_PAGINA, 'oculto', 'linea', 'parpadea',
+  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto',
+]);
+const ROLES_CON_PANEL = Object.freeze([
+  'ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro',
+]);
 const NODOS = Object.freeze([
   'direccion', 'ceo_idc', 'bandeja', 'lider', 'fabrica_pi', 'desarrollo_pi',
   'github', 'fabrica_inv', 'desarrollo_inv', 'produccion', 'fabrica_cerebro', 'desarrollo_cerebro',
 ]);
-const FILAS_CONSOLA = 8;
 
 /**
  * @param {any} doc
@@ -78,6 +83,15 @@ function poner(el, texto, color = null) {
 }
 
 /**
+ * Escribe el texto sin tocar el color del elemento.
+ * @param {any} el
+ * @param {string} texto
+ */
+function escribirSinColor(el, texto) {
+  if (el.textContent !== texto) el.textContent = texto;
+}
+
+/**
  * @param {any} doc
  * @param {string} estado una de las cuatro clases de estado de la página
  */
@@ -97,31 +111,151 @@ export function pintarReloj(doc, ahoraMs) {
 }
 
 /**
+ * Panel de la última acción de un rol (FORMA §6.1): con acción, el nodo recibe el foco y el panel lleva
+ * hora y texto; sin acción, no hay panel. Todo con `textContent`.
  * @param {any} doc
- * @param {ReadonlyArray<{id: string, linea: {texto: string, color: string}, pausa: boolean}>} nodos
+ * @param {string} id
+ * @param {{hora: string, texto: string} | null} accion
  */
-function pintarNodos(doc, nodos) {
-  for (const n of nodos) {
-    poner(elemento(doc, `nodo-${n.id}-estado`), n.linea.texto, n.linea.color);
-    colorear(elemento(doc, `nodo-${n.id}-nombre`), n.pausa ? 'c-gris-claro' : null);
+function pintarPanel(doc, id, accion) {
+  const panel = elemento(doc, `nodo-${id}-panel`);
+  const nodo = elemento(doc, `nodo-${id}`);
+  poner(panel, accion === null ? '' : `${accion.hora} · ${accion.texto}`);
+  panel.hidden = accion === null;
+  if (accion === null) {
+    nodo.removeAttribute('tabindex');
+    nodo.removeAttribute('aria-describedby');
+  } else {
+    nodo.setAttribute('tabindex', '0');
+    nodo.setAttribute('aria-describedby', `nodo-${id}-panel`);
   }
 }
 
 /**
  * @param {any} doc
- * @param {{filas: ReadonlyArray<{hora: string, etiqueta: string, color: string, frase: string}>, sinEventos: string | null}} consola
+ * @param {ReadonlyArray<{id: string, linea: {texto: string, color: string}, pausa: boolean, accion?: {hora: string, texto: string} | null}>} nodos
+ */
+function pintarNodos(doc, nodos) {
+  for (const n of nodos) {
+    poner(elemento(doc, `nodo-${n.id}-estado`), n.linea.texto, n.linea.color);
+    colorear(elemento(doc, `nodo-${n.id}-nombre`), n.pausa ? 'c-gris-claro' : null);
+    if (ROLES_CON_PANEL.includes(n.id)) pintarPanel(doc, n.id, n.accion ?? null);
+  }
+}
+
+/** Deja `padre` con exactamente `n` hijos: crea los que faltan y quita los que sobran. */
+function ajustar(padre, n, crear) {
+  while (padre.childElementCount < n) padre.appendChild(crear());
+  while (padre.childElementCount > n) padre.removeChild(padre.lastElementChild);
+}
+
+/** @param {any} doc @param {string} clase @param {string} [etiqueta] */
+function nuevo(doc, etiqueta, clase) {
+  const el = doc.createElement(etiqueta);
+  el.classList.add(claseAdmitida(clase));
+  return el;
+}
+
+/** @param {any} fila */
+function cerrarFila(fila) {
+  fila.children[0].setAttribute('aria-expanded', 'false');
+  fila.children[1].hidden = true;
+}
+
+/** Cierra todas las filas abiertas de la consola (Esc). @param {any} doc */
+export function cerrarFilas(doc) {
+  for (const fila of Array.from(elemento(doc, 'filas').children)) cerrarFila(fila);
+}
+
+/** Abre la fila o la cierra; una sola abierta a la vez. */
+function alternar(contenedor, fila) {
+  const abierta = fila.children[0].getAttribute('aria-expanded') === 'true';
+  for (const otra of Array.from(contenedor.children)) cerrarFila(otra);
+  if (abierta) return;
+  fila.children[0].setAttribute('aria-expanded', 'true');
+  fila.children[1].hidden = false;
+}
+
+/**
+ * Una fila de la consola: un botón con hora, etiqueta, frase y texto, y debajo el texto completo.
+ * @param {any} doc
+ * @param {any} contenedor
+ */
+function crearFila(doc, contenedor) {
+  const fila = nuevo(doc, 'li', 'fila-consola');
+  const boton = nuevo(doc, 'button', 'fila-boton');
+  boton.setAttribute('type', 'button');
+  boton.setAttribute('aria-expanded', 'false');
+  for (const clase of ['hora', 'etiqueta-ev', 'frase', 'texto-ev']) boton.appendChild(nuevo(doc, 'span', clase));
+  boton.addEventListener('click', () => alternar(contenedor, fila));
+  const detalle = nuevo(doc, 'div', 'detalle');
+  detalle.hidden = true;
+  fila.appendChild(boton);
+  fila.appendChild(detalle);
+  return fila;
+}
+
+/**
+ * @param {any} fila
+ * @param {{hora: string, etiqueta: string, color: string, frase: string, texto: string | null, completo: string | null, clave: string}} f
+ */
+function pintarFila(fila, f) {
+  const boton = fila.children[0];
+  const [hora, etiqueta, frase, texto] = Array.from(boton.children);
+  if (fila.getAttribute('data-clave') !== f.clave) {
+    fila.setAttribute('data-clave', f.clave);
+    cerrarFila(fila);
+  }
+  poner(hora, f.hora);
+  poner(etiqueta, f.etiqueta, f.color);
+  poner(frase, f.frase);
+  poner(texto, f.texto === null ? '' : `· ${f.texto}`);
+  boton.disabled = f.completo === null;
+  poner(fila.children[1], f.completo ?? '');
+}
+
+/**
+ * @param {any} doc
+ * @param {{filas: ReadonlyArray<any>, sinEventos: string | null}} consola
  */
 function pintarConsola(doc, consola) {
-  for (let i = 0; i < FILAS_CONSOLA; i += 1) {
-    const f = consola.filas[i];
-    poner(elemento(doc, `fila-${i}-hora`), f?.hora ?? '');
-    poner(elemento(doc, `fila-${i}-etiqueta`), f?.etiqueta ?? '', f?.color ?? null);
-    poner(elemento(doc, `fila-${i}-frase`), f?.frase ?? '');
-    fijarClase(elemento(doc, `fila-${i}`), 'oculto', f === undefined);
-  }
+  const contenedor = elemento(doc, 'filas');
+  ajustar(contenedor, consola.filas.length, () => crearFila(doc, contenedor));
+  consola.filas.forEach((f, i) => pintarFila(contenedor.children[i], f));
   const vacia = elemento(doc, 'consola-vacia');
   poner(vacia, consola.sinEventos ?? '');
   fijarClase(vacia, 'oculto', consola.sinEventos === null);
+}
+
+/**
+ * Lista de ítems de texto (mensajes entre sesiones, BANDEJA): cada uno con su cabecera y su texto.
+ * @param {any} doc
+ * @param {{seccion: string, lista: string}} ids
+ * @param {ReadonlyArray<{cabecera: string, texto: string}>} items
+ */
+function pintarItems(doc, { seccion, lista }, items) {
+  const contenedor = elemento(doc, lista);
+  ajustar(contenedor, items.length, () => {
+    const item = nuevo(doc, 'li', 'item');
+    item.appendChild(nuevo(doc, 'div', 'item-cabecera'));
+    item.appendChild(nuevo(doc, 'div', 'item-texto'));
+    return item;
+  });
+  items.forEach((it, i) => {
+    poner(contenedor.children[i].children[0], it.cabecera);
+    poner(contenedor.children[i].children[1], it.texto);
+  });
+  fijarClase(elemento(doc, seccion), 'oculto', items.length === 0);
+}
+
+/**
+ * Escucha la tecla Esc en el documento: cierra la fila abierta de la consola.
+ * @param {any} doc
+ */
+export function instalarEscape(doc) {
+  doc.addEventListener('keydown', (/** @type {{key?: string}} */ e) => {
+    if (e?.key === 'Escape') cerrarFilas(doc);
+  });
 }
 
 /**
@@ -131,7 +265,7 @@ function pintarConsola(doc, consola) {
  * @returns {boolean} true si cambió el texto de ESTADO de la cabecera
  */
 export function pintarVista(doc, vista) {
-  const { cabecera, barra, nodos, consola, pie } = vista;
+  const { cabecera, barra, nodos, consola, pie, mensajes = [], bandeja = [] } = vista;
   const cambioEstado = poner(elemento(doc, 'cab-estado-texto'), cabecera.estado.texto);
   colorear(elemento(doc, 'cab-estado'), cabecera.estado.color);
   poner(elemento(doc, 'cab-bandeja'), cabecera.bandeja.texto, cabecera.bandeja.color);
@@ -139,6 +273,10 @@ export function pintarVista(doc, vista) {
   poner(elemento(doc, 'barra-estado'), barra.texto, barra.color);
   pintarNodos(doc, nodos);
   pintarConsola(doc, consola);
+  pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' },
+    mensajes.map((/** @type {any} */ m) => ({ cabecera: `${m.hora} · ${m.de} → ${m.para}`, texto: m.texto })));
+  pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' },
+    bandeja.map((/** @type {any} */ b) => ({ cabecera: b.cabecera, texto: b.cuerpo === '' ? b.titulo : `${b.titulo}\n\n${b.cuerpo}` })));
   poner(elemento(doc, 'pie-1'), pie.linea1);
   estadoPagina(doc, vista.vieja ? 'estado-vieja' : 'estado-viva');
   return cambioEstado;
@@ -149,17 +287,22 @@ export function pintarVista(doc, vista) {
  * en su lugar, y la cabecera dice SIN DATOS (FORMA §8).
  * @param {any} doc
  * @param {'cargando' | 'error'} estado
+ * @param {boolean} [tiempoReal] con la conexión en vivo, el aviso de error dice «Se reintenta sola.»
  * @returns {boolean} true si cambió el texto de ESTADO de la cabecera
  */
-export function pintarSinFoto(doc, estado) {
+export function pintarSinFoto(doc, estado, tiempoReal = false) {
+  if (tiempoReal) escribirSinColor(elemento(doc, 'aviso-error'), TEXTOS_FIJOS.errorLecturaTiempoReal);
   const cambioEstado = poner(elemento(doc, 'cab-estado-texto'), FIJOS.sinDatos.texto);
   colorear(elemento(doc, 'cab-estado'), FIJOS.sinDatos.color);
   for (const id of ['cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1']) poner(elemento(doc, id), '');
   for (const id of NODOS) {
     poner(elemento(doc, `nodo-${id}-estado`), '');
     colorear(elemento(doc, `nodo-${id}-nombre`), null);
+    if (ROLES_CON_PANEL.includes(id)) pintarPanel(doc, id, null);
   }
   pintarConsola(doc, { filas: [], sinEventos: null });
+  pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' }, []);
+  pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' }, []);
   estadoPagina(doc, `estado-${estado}`);
   return cambioEstado;
 }

@@ -2,17 +2,20 @@
  * Fuente sesiones de desarrollo (ESPECIFICACION §3). Dos lecturas:
  * 1) `sesiones.log`: lineas `<fecha> <hora> ROL <id> <clave>`; la clave ya es la
  *    del rol y se compara con la lista cerrada, sin normalizar.
- * 2) transcripciones `<proyectos>/<carpeta>/*.jsonl`: de cada linea solo
- *    `{timestamp, type, sessionId}`, validados. El contenido no se conserva.
+ * 2) transcripciones `<proyectos>/<carpeta>/*.jsonl`. `leerActividad` toma de cada linea solo
+ *    `{timestamp, type, sessionId}`; `leerContenido` (cerebro-2) toma ademas lo ultimo que hizo
+ *    cada rol y los mensajes entre sesiones, con el mismo lector que usa el residente
+ *    (`sesiones-incremental.mjs`).
  */
 import fs from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { abrirRegular } from './lectura.mjs';
 import {
-  ROLES, TOPE_SESIONES_LOG_BYTES, VENTANA_TRANSCRIPCION_MS,
+  ROLES, TOPE_SESIONES_LOG_BYTES, VENTANA_TRANSCRIPCION_MS, VENTANA_EVENTOS_MS,
 } from './constantes.mjs';
 import { ok, falla } from './resultado.mjs';
+import { estadoInicial, leerArchivos, contenidoDe } from './sesiones-incremental.mjs';
 
 const RE_ROL = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ROL ([A-Za-z0-9_-]{1,64}) ([a-z_]{1,32})$/;
 const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -121,9 +124,10 @@ export async function leerTranscripcion(archivo, roles, ahoraMs, acumulado) {
  * reciente al mas antiguo.
  * @param {string} proyectos
  * @param {number} ahoraMs
+ * @param {number} [ventanaMs]
  * @returns {Promise<string[]|null>} `null` si no se puede listar `proyectos`
  */
-async function listarRecientes(proyectos, ahoraMs) {
+async function listarRecientes(proyectos, ahoraMs, ventanaMs = VENTANA_TRANSCRIPCION_MS) {
   let carpetas;
   try {
     carpetas = (await fs.readdir(proyectos, { withFileTypes: true })).filter((e) => e.isDirectory());
@@ -137,7 +141,7 @@ async function listarRecientes(proyectos, ahoraMs) {
     for (const e of entradas.filter((x) => x.isFile() && x.name.endsWith('.jsonl'))) {
       const archivo = path.join(dir, e.name);
       const st = await fs.lstat(archivo).catch(() => null);
-      if (st?.isFile() && st.mtimeMs >= ahoraMs - VENTANA_TRANSCRIPCION_MS) recientes.push({ archivo, mtimeMs: st.mtimeMs });
+      if (st?.isFile() && st.mtimeMs >= ahoraMs - ventanaMs) recientes.push({ archivo, mtimeMs: st.mtimeMs });
     }
   }
   return recientes.sort((a, b) => b.mtimeMs - a.mtimeMs).map((r) => r.archivo);
@@ -161,4 +165,19 @@ export async function leerActividad({ proyectos, sesiones, ahoraMs, maximoArchiv
     if (!(await leerTranscripcion(archivo, roles, ahoraMs, acumulado))) fallidas += 1;
   }
   return fallidas * 2 > archivos.length ? falla('FUENTE') : ok(acumulado);
+}
+
+/**
+ * Actividad, ultima accion de cada rol y mensajes entre sesiones de las ultimas 24 h. Misma regla de
+ * falla que `leerActividad`: si fallan mas de la mitad de las lecturas, es FUENTE.
+ * @param {{proyectos: string, sesiones: Array<{id: string, rol: string}>, ahoraMs: number, maximoArchivos?: number}} opciones
+ */
+export async function leerContenido({ proyectos, sesiones, ahoraMs, maximoArchivos = MAXIMO_ARCHIVOS } = {}) {
+  if (typeof proyectos !== 'string' || !path.isAbsolute(proyectos)) return falla('FUENTE');
+  const listados = await listarRecientes(proyectos, ahoraMs, VENTANA_EVENTOS_MS);
+  if (listados === null) return falla('FUENTE');
+  const archivos = listados.slice(0, maximoArchivos);
+  const roles = new Map((Array.isArray(sesiones) ? sesiones : []).map((s) => [s.id, s.rol]));
+  const leido = await leerArchivos({ estado: estadoInicial(), archivos, roles, ahoraMs });
+  return leido.fallidas * 2 > archivos.length ? falla('FUENTE') : ok(contenidoDe(leido.estado, { roles, ahoraMs }));
 }

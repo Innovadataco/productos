@@ -5,7 +5,10 @@ import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { LISTAS } from '../../sitio/esquema/esquema.mjs';
 import { conCambio, conCambios, fotoObjeto } from './apoyo.mjs';
 
-const BASE = { hora: '10:00', tipo: 'MENSAJE', de: null, para: 'lider', repo: null, producto: null, cantidad: null };
+const BASE = {
+  hora: '10:00', tipo: 'MENSAJE', de: null, para: 'lider', repo: null, producto: null, cantidad: null,
+  texto: null, detalle: null,
+};
 const ev = (cambios) => ({ ...BASE, ...cambios });
 const conEventos = (lista) => conCambio((f) => { f.eventos = lista; });
 const veredicto = (evento) => validarFoto(conEventos([evento]));
@@ -86,17 +89,17 @@ test('condicion: el error de campo del evento gana a CONDICION', () => {
 });
 
 test('condicion: se revisan todos los eventos, no solo el primero', () => {
-  const bueno = fotoObjeto().eventos[0];
+  const bueno = fotoObjeto().eventos[3];
   assert.deepEqual(validarFoto(conEventos([bueno, bueno, ev({ tipo: 'ODIN_SYNC' })])), { ok: false, codigo: 'CONDICION' });
   assert.equal(validarFoto(conEventos([bueno, bueno])).ok, true);
 });
 
-test('condicion: la foto ficticia, con sus 5 eventos, cumple la tabla', () => {
+test('condicion: la foto ficticia, con sus 7 eventos, cumple la tabla', () => {
   assert.equal(validarFoto(conCambios([])).ok, true);
 });
 
 test('tope: 0 y 50 eventos pasan; 51 y 200 -> RANGO', () => {
-  const bueno = fotoObjeto().eventos[0];
+  const bueno = fotoObjeto().eventos[3];
   assert.equal(validarFoto(conEventos([])).ok, true);
   assert.equal(validarFoto(conEventos(Array(50).fill(bueno))).ok, true);
   assert.deepEqual(validarFoto(conEventos(Array(51).fill(bueno))), { ok: false, codigo: 'RANGO' });

@@ -37,9 +37,9 @@ test('commit: se agrupan por repo y producto, con la hora del mas nuevo y la can
   ]);
   assert.equal(eventos.length, 2);
   const pi = eventos.find((e) => e.producto === 'pi');
-  assert.deepEqual({ ...pi }, { tipo: 'COMMIT', ms: AHORA - 5 * MIN, de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 3 });
+  assert.deepEqual({ ...pi }, { tipo: 'COMMIT', ms: AHORA - 5 * MIN, de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 3, texto: null, detalle: null });
   const inv = eventos.find((e) => e.producto === 'inversiones');
-  assert.deepEqual({ ...inv }, { tipo: 'COMMIT', ms: AHORA - 6 * MIN, de: 'desarrollo_inv', para: 'github', repo: 'codigo', producto: 'inversiones', cantidad: 1 });
+  assert.deepEqual({ ...inv }, { tipo: 'COMMIT', ms: AHORA - 6 * MIN, de: 'desarrollo_inv', para: 'github', repo: 'codigo', producto: 'inversiones', cantidad: 1, texto: null, detalle: null });
 });
 
 test('commit: de segun el producto (pi, bi, piweb -> desarrollo_pi; inversiones; cerebro; sin producto -> null)', () => {

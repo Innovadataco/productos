@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ESQUEMA_VERSION, LISTAS, RANGOS, EVENTOS_MAX, CONDICIONAL, esHora, esGenerada,
+  ESQUEMA_VERSION, LISTAS, RANGOS, EVENTOS_MAX, CONDICIONAL, TEXTOS_EVENTO, TOPES, TAMANO_MAX_BYTES, esHora, esGenerada,
 } from '../../sitio/esquema/esquema.mjs';
 
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv',
@@ -16,14 +16,14 @@ const ESPERADAS = {
   estado_rol: ['TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN_PAUSA', 'SIN_DATO'],
   estado_general: ['NOMINAL', 'ATENCION', 'FALLA'],
   estado_produccion: ['SANO', 'DEGRADADO', 'CAIDO'],
-  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA'],
+  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION'],
   repo: ['codigo', 'gestion', 'odin'],
   producto: ['pi', 'bi', 'piweb', 'inversiones', 'cerebro'],
   tramo_pendientes: ['0', '1_9', '10_MAS'],
 };
 
-test('esquema: constante de versión es "cerebro-1"', () => {
-  assert.equal(ESQUEMA_VERSION, 'cerebro-1');
+test('esquema: constante de versión es "cerebro-2"', () => {
+  assert.equal(ESQUEMA_VERSION, 'cerebro-2');
 });
 
 test('esquema: las 9 listas son exactamente las de §4.1', () => {
@@ -78,7 +78,7 @@ test('esGenerada: rechaza fechas imposibles, zonas distintas y formas cercanas',
   for (const g of [null, undefined, 20261217, {}]) assert.equal(esGenerada(g), false);
 });
 
-test('CONDICIONAL: seis tipos, congelado, con la tabla de §4.2', () => {
+test('CONDICIONAL: ocho tipos, congelado, con la tabla de §4.2', () => {
   assert.deepEqual(Object.keys(CONDICIONAL).sort(), [...ESPERADAS.tipo_evento].sort());
   assert.ok(Object.isFrozen(CONDICIONAL));
   const DEV = ['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro'];
@@ -110,4 +110,29 @@ test('CONDICIONAL: seis tipos, congelado, con la tabla de §4.2', () => {
       cantidad: { nulo: true },
     });
   }
+  caso('SESION_MSG', {
+    de: { valores: ROLES, nulo: true }, para: { valores: [], nulo: false, libre: true },
+    repo: { valores: [], nulo: true }, producto: { valores: [], nulo: true }, cantidad: { nulo: true },
+  });
+  caso('SESION', {
+    de: { valores: ROLES, nulo: false }, para: { valores: [], nulo: true },
+    repo: { valores: [], nulo: true }, producto: { valores: [], nulo: true }, cantidad: { nulo: true },
+  });
+});
+
+test('TEXTOS_EVENTO: qué tipos llevan texto y detalle', () => {
+  assert.ok(Object.isFrozen(TEXTOS_EVENTO));
+  assert.deepEqual(Object.keys(TEXTOS_EVENTO).sort(), [...ESPERADAS.tipo_evento].sort());
+  assert.deepEqual(JSON.parse(JSON.stringify(TEXTOS_EVENTO)), {
+    MENSAJE: { texto: 'opcional', detalle: 'opcional' }, CIERRE: { texto: 'opcional', detalle: 'opcional' },
+    COMMIT: { texto: 'opcional', detalle: 'opcional' }, ODIN_SYNC: { texto: 'no', detalle: 'no' },
+    CAIDA: { texto: 'no', detalle: 'no' }, RECUPERA: { texto: 'no', detalle: 'no' },
+    SESION_MSG: { texto: 'requerido', detalle: 'opcional' }, SESION: { texto: 'requerido', detalle: 'no' },
+  });
+});
+
+test('topes: 300 para títulos y asuntos, 4000 para mensajes y cuerpos, 99 ítems, 1 MiB', () => {
+  assert.deepEqual({ ...TOPES }, { titulo: 300, texto: 4000, fecha: 40, bandeja: 99 });
+  assert.ok(Object.isFrozen(TOPES));
+  assert.equal(TAMANO_MAX_BYTES, 1024 * 1024);
 });

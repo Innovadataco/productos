@@ -41,9 +41,10 @@ export async function leerBandeja({ archivo } = {}) {
 
 /**
  * Commits de la BANDEJA, del mas nuevo al mas viejo.
+ * @param {{git: Function, repo: string}} datos
  * @returns {Promise<Array<{sha: string, ms: number}>|null>}
  */
-async function listarCommits(git, repo) {
+export async function listarCommits({ git, repo }) {
   const r = await git(repo, ['log', '--first-parent', '-n', String(MAXIMO_COMMITS), '--format=%H %ct', '--', RUTA_BANDEJA]);
   if (!r.ok) return null;
   const lineas = r.valor.split('\n').filter((l) => l !== '');
@@ -78,22 +79,39 @@ async function textoEn(git, repo, revision) {
   return Buffer.byteLength(r.valor, 'utf8') > TOPE_BANDEJA_BYTES ? null : r.valor;
 }
 
+const RE_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
 /**
- * Eventos MENSAJE y CIERRE de las ultimas 24 h.
- * @param {{git: Function, repo: string, ahoraMs: number}} opciones
+ * Eventos (sin hora) de un commit de la BANDEJA: lo que entra y sale respecto de su primer padre.
+ * El resultado se guarda en `cache` (un `Map` que pasa quien llama, sin estado global).
+ * @param {{git: Function, repo: string, sha: string, cache?: Map<string, object[]>}} datos
+ * @returns {Promise<object[]|null>} `null` si el sha no es valido o git falla
  */
-export async function leerHistorial({ git, repo, ahoraMs } = {}) {
-  const commits = await listarCommits(git, repo);
+export async function eventosDeCommit({ git, repo, sha, cache = new Map() }) {
+  if (typeof sha !== 'string' || !RE_SHA.test(sha)) return null;
+  if (cache.has(sha)) return cache.get(sha);
+  const padre = await primerPadre(git, repo, sha);
+  const antes = padre === null ? null : await textoEn(git, repo, padre);
+  const despues = await textoEn(git, repo, sha);
+  if (antes === null || despues === null) return null;
+  const eventos = eventosDeCambio(diferenciar(parsearAbiertos(antes), parsearAbiertos(despues))).map((e) => ({ ...e }));
+  cache.set(sha, eventos);
+  return eventos;
+}
+
+/**
+ * Eventos MENSAJE y CIERRE de las ultimas 24 h, con titulo y cuerpo.
+ * @param {{git: Function, repo: string, ahoraMs: number, cache?: Map<string, object[]>}} opciones
+ */
+export async function leerHistorial({ git, repo, ahoraMs, cache = new Map() } = {}) {
+  const commits = await listarCommits({ git, repo });
   if (commits === null) return falla('FUENTE');
   const desde = ahoraMs - VENTANA_EVENTOS_MS;
   const eventos = [];
   for (const { sha, ms } of commits.filter((c) => c.ms >= desde && c.ms <= ahoraMs)) {
-    const padre = await primerPadre(git, repo, sha);
-    const antes = padre === null ? null : await textoEn(git, repo, padre);
-    const despues = await textoEn(git, repo, sha);
-    if (antes === null || despues === null) return falla('FUENTE');
-    const cambio = diferenciar(parsearAbiertos(antes), parsearAbiertos(despues));
-    for (const e of eventosDeCambio(cambio)) eventos.push({ ...e, ms });
+    const delCommit = await eventosDeCommit({ git, repo, sha, cache });
+    if (delCommit === null) return falla('FUENTE');
+    for (const e of delCommit) eventos.push({ ...e, ms });
   }
   return ok(eventos);
 }

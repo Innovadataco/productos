@@ -1,25 +1,31 @@
 {
-  "esquema": "cerebro-1",
+  "esquema": "cerebro-2",
   "generada": "2026-12-17T10:20-05:00",
-  "cabecera": {"estado_general": "NOMINAL", "bandeja_abiertos": 3,
+  "cabecera": {"estado_general": "NOMINAL", "bandeja_abiertos": 2,
                "odin_sincronizado": true, "odin_pendientes": "0", "odin_ultima_sync": "10:07"},
   "nodos": {
-    "ceo_idc": {"estado": "ESPERANDO"},
-    "lider": {"estado": "TRABAJANDO"},
-    "fabrica_pi": {"estado": "EN_PAUSA"},
-    "desarrollo_pi": {"estado": "EN_PAUSA"},
-    "fabrica_inv": {"estado": "ACTIVO"},
-    "desarrollo_inv": {"estado": "TRABAJANDO"},
-    "fabrica_cerebro": {"estado": "ACTIVO"},
-    "desarrollo_cerebro": {"estado": "TRABAJANDO"},
+    "ceo_idc": {"estado": "ESPERANDO", "ultima_hora": null, "ultima_texto": null},
+    "lider": {"estado": "TRABAJANDO", "ultima_hora": "10:19", "ultima_texto": "Edit plan-ficticio.md · actualiza el plan de ejemplo"},
+    "fabrica_pi": {"estado": "EN_PAUSA", "ultima_hora": null, "ultima_texto": null},
+    "desarrollo_pi": {"estado": "EN_PAUSA", "ultima_hora": null, "ultima_texto": null},
+    "fabrica_inv": {"estado": "ACTIVO", "ultima_hora": "09:30", "ultima_texto": "Respondió: todo listo para la revisión de ejemplo."},
+    "desarrollo_inv": {"estado": "TRABAJANDO", "ultima_hora": "10:18", "ultima_texto": "Bash · corre las pruebas de ejemplo"},
+    "fabrica_cerebro": {"estado": "ACTIVO", "ultima_hora": "10:02", "ultima_texto": "Respondió con «comillas» y <etiquetas> de ejemplo."},
+    "desarrollo_cerebro": {"estado": "TRABAJANDO", "ultima_hora": "10:20", "ultima_texto": "Read · lee el archivo de ejemplo"},
     "github": {"commits_hoy": 12},
     "produccion": {"estado": "SANO", "arriba": 4, "total": 4}
   },
+  "bandeja": [
+    {"de": "ceo_idc", "para": "lider", "fecha": "17-12 09:58", "titulo": "Revisar el plan de ejemplo", "cuerpo": "Primera línea del cuerpo.\n  - Segunda línea con ñ y «comillas»."},
+    {"de": null, "para": "lider", "fecha": "16-12", "titulo": "Pendiente ficticio sin remitente", "cuerpo": ""}
+  ],
   "eventos": [
-    {"hora": "10:15", "tipo": "COMMIT", "de": "desarrollo_cerebro", "para": "github", "repo": "codigo", "producto": "cerebro", "cantidad": 2},
-    {"hora": "10:07", "tipo": "ODIN_SYNC", "de": "bandeja", "para": "github", "repo": null, "producto": null, "cantidad": null},
-    {"hora": "10:01", "tipo": "CIERRE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null},
-    {"hora": "09:58", "tipo": "MENSAJE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null},
-    {"hora": "09:40", "tipo": "RECUPERA", "de": null, "para": "produccion", "repo": null, "producto": "bi", "cantidad": null}
+    {"hora": "10:20", "tipo": "SESION", "de": "desarrollo_cerebro", "para": null, "repo": null, "producto": null, "cantidad": null, "texto": "Read · lee el archivo de ejemplo", "detalle": null},
+    {"hora": "10:15", "tipo": "COMMIT", "de": "desarrollo_cerebro", "para": "github", "repo": "codigo", "producto": "cerebro", "cantidad": 2, "texto": "feat: agrega el ejemplo uno", "detalle": "feat: agrega el ejemplo uno\nfix: corrige el ejemplo dos"},
+    {"hora": "10:12", "tipo": "SESION_MSG", "de": "lider", "para": "Fábrica Cerebro", "repo": null, "producto": null, "cantidad": null, "texto": "Hola, esto es un mensaje de ejemplo.", "detalle": null},
+    {"hora": "10:07", "tipo": "ODIN_SYNC", "de": "bandeja", "para": "github", "repo": null, "producto": null, "cantidad": null, "texto": null, "detalle": null},
+    {"hora": "10:01", "tipo": "CIERRE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null, "texto": "Título del ítem cerrado", "detalle": null},
+    {"hora": "09:58", "tipo": "MENSAJE", "de": "ceo_idc", "para": "lider", "repo": null, "producto": null, "cantidad": null, "texto": "Revisar el plan de ejemplo", "detalle": "Primera línea del cuerpo.\n  - Segunda línea con ñ y «comillas»."},
+    {"hora": "09:40", "tipo": "RECUPERA", "de": null, "para": "produccion", "repo": null, "producto": "bi", "cantidad": null, "texto": null, "detalle": null}
   ]
 }

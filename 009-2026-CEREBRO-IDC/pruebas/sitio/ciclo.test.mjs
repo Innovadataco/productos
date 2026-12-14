@@ -95,8 +95,9 @@ test('foto buena: estado-viva con los valores de la foto', async () => {
   const m = montar();
   await asentar(m);
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
-  assert.equal(m.elementos.get('cab-bandeja').textContent, '3 abiertos');
-  assert.equal(m.elementos.get('fila-0-frase').textContent, '2 commits nuevos en el repo de código · Cerebro IDC');
+  assert.equal(m.elementos.get('cab-bandeja').textContent, '2 abiertos');
+  const fila = m.elementos.get('filas').hijos[1];
+  assert.equal(fila.hijos[0].hijos[2].textContent, '2 commits nuevos en el repo de código · Cerebro IDC');
 });
 
 test('cada 60 s vuelve a pedir la foto y cada 1 s repinta el reloj con la hora nueva', async () => {
@@ -235,7 +236,7 @@ test('orden: una lectura vieja que llega antes que una nueva todavía pendiente 
   soltarVieja(resp(TEXTO_FOTO));
   await asentar(m);
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
-  assert.equal(m.elementos.get('cab-bandeja').textContent, '3 abiertos');
+  assert.equal(m.elementos.get('cab-bandeja').textContent, '2 abiertos');
 });
 
 test('orden: una lectura vieja que llega después de una nueva ya aplicada se descarta', async () => {

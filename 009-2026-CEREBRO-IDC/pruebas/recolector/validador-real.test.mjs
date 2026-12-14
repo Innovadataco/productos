@@ -20,6 +20,7 @@ import { tramoPendientes } from '../../recolector/fuente-odin.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { montarEscenario } from './apoyo/escenario.mjs';
 import { entorno } from './apoyo/repo-git.mjs';
+import { entradaFicticia } from './apoyo/foto-ficticia.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.resolve(AQUI, '../../scripts/recolectar.sh');
@@ -70,10 +71,12 @@ test('tablas: cada valor que producen las funciones de F4 esta en la lista de F2
 
 const ev = (tipo, i) => {
   const hora = AHORA - i * MINUTO_MS;
-  const base = { tipo, ms: hora, de: null, para: null, repo: null, producto: null, cantidad: null };
+  const base = { tipo, ms: hora, de: null, para: null, repo: null, producto: null, cantidad: null, texto: null, detalle: null };
   if (tipo === 'MENSAJE' || tipo === 'CIERRE') return { ...base, de: ROLES[i % ROLES.length], para: ROLES[(i + 1) % ROLES.length] };
   if (tipo === 'COMMIT') return { ...base, de: 'desarrollo_cerebro', para: 'github', repo: REPOS[i % REPOS.length], producto: PRODUCTOS[i % PRODUCTOS.length], cantidad: 1 + (i % 99) };
   if (tipo === 'ODIN_SYNC') return { ...base, de: 'bandeja', para: 'github' };
+  if (tipo === 'SESION_MSG') return { ...base, de: ROLES[i % ROLES.length], para: 'Destino inventado', texto: `mensaje ${i}`, detalle: `mensaje ${i}\n<b>completo</b>` };
+  if (tipo === 'SESION') return { ...base, de: ROLES[i % ROLES.length], texto: `Bash · acción ${i}` };
   return { ...base, para: 'produccion', producto: PRODUCTOS[i % PRODUCTOS.length] };
 };
 const eventos = (n) => Array.from({ length: n }, (_, i) => ev(LISTAS.tipo_evento[i % LISTAS.tipo_evento.length], i));
@@ -87,7 +90,7 @@ const foto = (cambios = {}) => armarFoto({
 function validar(f) {
   const bytes = serializar(f);
   assert.equal(bytes.ok, true);
-  return validarFoto(bytes.valor.toString('latin1'));
+  return validarFoto(bytes.valor.toString('utf8'));
 }
 
 const MATRIZ = {
@@ -140,9 +143,9 @@ test('foto real: estados de rol con todos los valores posibles pasan el validado
 });
 
 test('foto real: el validador real de F2 rechaza una foto que el recolector no armaria (control de que no es vacio)', () => {
-  const bytes = serializar(foto()).valor.toString('latin1').replace('"cerebro-1"', '"cerebro-9"');
+  const bytes = serializar(foto()).valor.toString('utf8').replace('"cerebro-2"', '"cerebro-9"');
   assert.equal(validarFoto(bytes).ok, false);
-  assert.equal(ESQUEMA_VERSION, 'cerebro-1');
+  assert.equal(ESQUEMA_VERSION, 'cerebro-2');
 });
 
 // ---------- prueba de oro contra la fixture de F2 ----------
@@ -153,25 +156,7 @@ test('oro: con las mismas entradas que la fixture de F2, el recolector arma la m
   const texto = fs.readFileSync(FIXTURE, 'utf8');
   const oro = JSON.parse(texto);
   assert.equal(validarFoto(texto).ok, true, 'la fixture es valida');
-  const ahora = Date.parse('2026-12-17T15:20:00Z');
-  const hm = (hh, mm) => Date.parse(`2026-12-17T${String(hh + 5).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00Z`);
-  const roles = {
-    ceo_idc: 'ESPERANDO', lider: 'TRABAJANDO', fabrica_pi: 'EN_PAUSA', desarrollo_pi: 'EN_PAUSA',
-    fabrica_inv: 'ACTIVO', desarrollo_inv: 'TRABAJANDO', fabrica_cerebro: 'ACTIVO', desarrollo_cerebro: 'TRABAJANDO',
-  };
-  const e = (hora, tipo, campos) => ({ tipo, ms: hora, de: null, para: null, repo: null, producto: null, cantidad: null, ...campos });
-  const mia = armarFoto({
-    ahoraMs: ahora, bandejaAbiertos: 3, roles,
-    odin: { sincronizado: true, pendientes: '0', ultimaSyncMs: hm(10, 7), masViejoSinSubirMs: null },
-    commitsHoy: 12, produccion: produccion({ pi: 0, bi: 0, piweb: 0, inversiones: 0 }),
-    eventos: [
-      e(hm(10, 15), 'COMMIT', { de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', producto: 'cerebro', cantidad: 2 }),
-      e(hm(10, 7), 'ODIN_SYNC', { de: 'bandeja', para: 'github' }),
-      e(hm(10, 1), 'CIERRE', { de: 'ceo_idc', para: 'lider' }),
-      e(hm(9, 58), 'MENSAJE', { de: 'ceo_idc', para: 'lider' }),
-      e(hm(9, 40), 'RECUPERA', { para: 'produccion', producto: 'bi' }),
-    ],
-  });
+  const mia = armarFoto(entradaFicticia());
   assert.deepEqual(JSON.parse(JSON.stringify(mia)), oro);
   assert.deepEqual(claves(mia), claves(oro));
 });
@@ -183,7 +168,7 @@ function correrScript(esc, d) {
   const args = [
     '--odin', c.odin, '--bandeja', c.bandeja, '--sesiones-log', c.sesionesLog, '--proyectos', c.proyectos,
     '--vigia', c.vigia, '--repo-codigo', c.repoCodigo, '--repo-gestion', c.repoGestion, '--estado', c.estado,
-    '--entrega', c.entrega, '--python', c.python, '--detector-vivo', c.detectorVivo, '--detector-r2f', c.detectorR2f,
+    '--entrega', c.entrega,
   ];
   const env = { ...entorno(Date.now()), CEREBRO_NODE: process.execPath, HOME: d };
   return new Promise((resolver) => {
@@ -208,7 +193,7 @@ test('punta a punta: recolectar.sh con fuentes inventadas entrega una foto que e
     assert.equal(v.foto.cabecera.bandeja_abiertos, 1);
     assert.ok(v.foto.eventos.some((x) => x.tipo === 'COMMIT' && x.producto === 'cerebro'));
     assert.deepEqual(fs.readdirSync(esc.rutas.entrega), ['foto.json']);
-    assert.equal(fs.statSync(path.join(esc.rutas.entrega, 'foto.json')).mode & 0o777, 0o644);
+    assert.equal(fs.statSync(path.join(esc.rutas.entrega, 'foto.json')).mode & 0o777, 0o600);
     assert.deepEqual(fs.readdirSync(esc.rutas.estado), ['estado.json']);
   });
 });
@@ -221,7 +206,6 @@ test('punta a punta: el recolector usa el validador real por omision (una foto q
     const argv = Object.entries({
       '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos', '--vigia': 'vigia',
       '--repo-codigo': 'repoCodigo', '--repo-gestion': 'repoGestion', '--estado': 'estado', '--entrega': 'entrega',
-      '--python': 'python', '--detector-vivo': 'detectorVivo', '--detector-r2f': 'detectorR2f',
     }).flatMap(([o, k]) => [o, esc.config[k]]);
     const { crearGit } = await import('../../recolector/git.mjs');
     const git = crearGit({ entorno: entorno(ahoraMs) });

@@ -101,6 +101,8 @@ export const ETIQUETA_EVENTO = tablaCongelada([
   ['ODIN_SYNC', celda('ODIN-SYNC', 'c-verde')],
   ['CAIDA', celda('CAÍDA', 'c-rojo')],
   ['RECUPERA', celda('RECUPERA', 'c-verde')],
+  ['SESION_MSG', celda('SESIÓN', 'c-violeta')],
+  ['SESION', celda('HACE', 'c-cian')],
 ]);
 
 /** Textos fijos de la consola y el pie (FORMA §6, §7). */
@@ -108,5 +110,12 @@ export const TEXTOS_FIJOS = Object.freeze({
   sinEventos: 'Sin eventos en las últimas 24 horas.',
   odinSync: 'odin-sync sube ODIN a GitHub',
   pie1: 'Solo lectura · se actualiza cada 5 minutos · última foto {fecha} · Cerebro IDC [009]',
+  pieTiempoReal: 'Solo lectura · en tiempo real · última foto {fecha} · Cerebro IDC [009]',
+  barraEnVivo: 'EN VIVO · foto {hora}',
+  barraReconectando: 'RECONECTANDO · foto {hora}',
+  barraSinDatos: 'SIN DATOS DESDE {hora}',
+  errorLecturaTiempoReal: 'No se pudo leer la foto. Se reintenta sola.',
+  sesionDesconocida: 'Otra sesión',
+  sinDestino: '(destino desconocido)',
   pie2: 'Esta página no muestra el texto de los mensajes, montos, datos personales ni detalles de los servidores.',
 });

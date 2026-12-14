@@ -66,9 +66,9 @@ test('eventos: se unen MENSAJE, CIERRE, ODIN_SYNC y los del estado, completos y 
     estado: [commit(AHORA - 7 * MINUTO_MS), caida(AHORA - 3 * MINUTO_MS)],
   });
   assert.deepEqual(r.map((e) => e.tipo), ['ODIN_SYNC', 'CAIDA', 'MENSAJE', 'COMMIT', 'CIERRE']);
-  assert.deepEqual({ ...r[0] }, { tipo: 'ODIN_SYNC', ms: AHORA - 2 * MINUTO_MS, de: 'bandeja', para: 'github', repo: null, producto: null, cantidad: null });
-  assert.deepEqual({ ...r[2] }, { tipo: 'MENSAJE', ms: AHORA - 5 * MINUTO_MS, de: 'lider', para: 'fabrica_pi', repo: null, producto: null, cantidad: null });
-  assert.deepEqual({ ...r[4] }, { tipo: 'CIERRE', ms: AHORA - 9 * MINUTO_MS, de: null, para: 'lider', repo: null, producto: null, cantidad: null });
+  assert.deepEqual({ ...r[0] }, { tipo: 'ODIN_SYNC', ms: AHORA - 2 * MINUTO_MS, de: 'bandeja', para: 'github', repo: null, producto: null, cantidad: null, texto: null, detalle: null });
+  assert.deepEqual({ ...r[2] }, { tipo: 'MENSAJE', ms: AHORA - 5 * MINUTO_MS, de: 'lider', para: 'fabrica_pi', repo: null, producto: null, cantidad: null, texto: null, detalle: null });
+  assert.deepEqual({ ...r[4] }, { tipo: 'CIERRE', ms: AHORA - 9 * MINUTO_MS, de: null, para: 'lider', repo: null, producto: null, cantidad: null, texto: null, detalle: null });
   assert.ok(Object.isFrozen(r));
 });
 

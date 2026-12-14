@@ -1,0 +1,81 @@
+// cerebro-2: eventos SESION_MSG y SESION, y su mezcla con el resto de los eventos.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { eventosSesion, mezclarEventos, estadosRoles } from '../../recolector/derivar.mjs';
+import { MINUTO_MS } from '../../recolector/constantes.mjs';
+
+const AHORA = Date.parse('2027-01-15T15:00:00Z');
+const MIN = MINUTO_MS;
+
+test('sesiones: cada mensaje es un SESION_MSG con texto de una línea y detalle solo si es largo', () => {
+  const largo = `${'a'.repeat(350)}\nfin`;
+  const eventos = eventosSesion({
+    mensajes: [
+      { ms: AHORA - MIN, de: 'lider', para: 'Fábrica Cerebro', texto: 'Hola «equipo»' },
+      { ms: AHORA - 2 * MIN, de: null, para: 'Líder de Fábrica', texto: largo },
+    ],
+    acciones: {},
+  });
+  assert.deepEqual({ ...eventos[0] }, {
+    tipo: 'SESION_MSG', ms: AHORA - MIN, de: 'lider', para: 'Fábrica Cerebro', repo: null, producto: null, cantidad: null,
+    texto: 'Hola «equipo»', detalle: null,
+  });
+  assert.equal(eventos[1].de, null);
+  assert.equal(eventos[1].texto.length, 300);
+  assert.equal(eventos[1].texto.at(-1), '…');
+  assert.equal(eventos[1].detalle, largo);
+});
+
+test('sesiones: un mensaje sin destino o sin texto no genera evento', () => {
+  const eventos = eventosSesion({
+    mensajes: [{ ms: AHORA, de: 'lider', para: '', texto: 'x' }, { ms: AHORA, de: 'lider', para: 'y', texto: '' }, { ms: AHORA, de: 'lider', para: 'y', texto: '  ' }],
+    acciones: {},
+  });
+  assert.deepEqual([...eventos], []);
+});
+
+test('sesiones: cada rol con acción da un SESION con su hora y su texto', () => {
+  const eventos = eventosSesion({
+    mensajes: [],
+    acciones: { desarrollo_cerebro: { ms: AHORA - MIN, texto: 'Read · a.txt' }, lider: { ms: AHORA - 5 * MIN, texto: 'Hecho' } },
+  });
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.de, e.para, e.texto, e.detalle, e.ms]), [
+    ['SESION', 'desarrollo_cerebro', null, 'Read · a.txt', null, AHORA - MIN],
+    ['SESION', 'lider', null, 'Hecho', null, AHORA - 5 * MIN],
+  ]);
+});
+
+test('sesiones: roles que no existen o acciones sin texto se descartan', () => {
+  const eventos = eventosSesion({ mensajes: [], acciones: { persona: { ms: AHORA, texto: 'x' }, lider: { ms: AHORA, texto: '' }, ceo_idc: null } });
+  assert.deepEqual([...eventos], []);
+});
+
+test('sesiones: mezclarEventos une los de sesión con el resto, del más nuevo al más viejo, en 24 h y a lo sumo 50', () => {
+  const sesiones = eventosSesion({
+    mensajes: Array.from({ length: 60 }, (_, i) => ({ ms: AHORA - (i + 1) * MIN, de: 'lider', para: 'x', texto: `m${i}` })),
+    acciones: {},
+  });
+  const todos = mezclarEventos({
+    bandeja: [{ tipo: 'MENSAJE', ms: AHORA - 30 * 1000, de: 'ceo_idc', para: 'lider', texto: 'Título', detalle: 'Cuerpo' }],
+    syncs: [AHORA - 90 * 1000], estado: [], sesiones, ahoraMs: AHORA,
+  });
+  assert.equal(todos.length, 50);
+  assert.deepEqual(todos.slice(0, 3).map((e) => e.tipo), ['MENSAJE', 'SESION_MSG', 'ODIN_SYNC']);
+  assert.equal(todos[0].texto, 'Título');
+  assert.equal(todos[0].detalle, 'Cuerpo');
+  assert.deepEqual(todos.map((e) => e.ms), [...todos.map((e) => e.ms)].sort((a, b) => b - a));
+});
+
+test('sesiones: los eventos sin texto (ODIN_SYNC y estado viejo) salen con texto y detalle null', () => {
+  const [sync, caida] = mezclarEventos({
+    syncs: [AHORA - MIN],
+    estado: [{ tipo: 'CAIDA', ms: AHORA - 2 * MIN, de: null, para: 'produccion', repo: null, producto: 'bi', cantidad: null }],
+    ahoraMs: AHORA,
+  });
+  assert.deepEqual([sync.texto, sync.detalle, caida.texto, caida.detalle], [null, null, null, null]);
+});
+
+test('sesiones: las reglas de estado de los roles no cambian (2 min y 60 min)', () => {
+  const roles = estadosRoles({ actividad: { lider: AHORA - MIN, fabrica_pi: AHORA - 30 * MIN, fabrica_inv: AHORA - 61 * MIN }, ahoraMs: AHORA });
+  assert.deepEqual([roles.lider, roles.fabrica_pi, roles.fabrica_inv], ['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']);
+});

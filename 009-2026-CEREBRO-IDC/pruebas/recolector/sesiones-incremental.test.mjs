@@ -1,0 +1,224 @@
+// Lector incremental de transcripciones (cerebro-2): desplazamiento por archivo, bytes nuevos con fh.read,
+// línea partida que espera, archivo que se acorta, último evento por sesión y mensajes entre sesiones.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  estadoInicial, leerLinea, aplicarLineas, leerArchivos, contenidoDe,
+} from '../../recolector/sesiones-incremental.mjs';
+import { conTemporal } from './apoyo/temporal.mjs';
+import { asistente, texto, herramienta, enviar, usuario, entrante } from './apoyo/transcripcion.mjs';
+
+const AHORA = Date.parse('2026-12-17T15:20:00Z');
+const MIN = 60 * 1000;
+const ROLES = new Map([['s-lider', 'lider'], ['s-dev', 'desarrollo_cerebro'], ['s-fab', 'fabrica_cerebro']]);
+const opc = { roles: ROLES, ahoraMs: AHORA };
+
+test('incremental: leerLinea saca la actividad y la última acción de un texto del asistente', () => {
+  const l = leerLinea(asistente('s-dev', AHORA - MIN, [texto('Listo, ñandú <b>1</b>')]), AHORA);
+  assert.equal(l.id, 's-dev');
+  assert.equal(l.ms, AHORA - MIN);
+  assert.equal(l.accion, 'Listo, ñandú <b>1</b>');
+  assert.deepEqual(l.mensajes, []);
+});
+
+test('incremental: la última acción es el último bloque; una herramienta lleva su descripción', () => {
+  const a = leerLinea(asistente('s-dev', AHORA, [texto('voy'), herramienta('Bash', { command: 'npm test', description: 'Corre las pruebas' })]), AHORA);
+  assert.equal(a.accion, 'Bash · Corre las pruebas');
+  const b = leerLinea(asistente('s-dev', AHORA, [herramienta('Read', { file_path: '/ruta/inventada/a.txt' })]), AHORA);
+  assert.equal(b.accion, 'Read · /ruta/inventada/a.txt');
+  const c = leerLinea(asistente('s-dev', AHORA, [herramienta('TodoWrite', {})]), AHORA);
+  assert.equal(c.accion, 'TodoWrite');
+  const d = leerLinea(asistente('s-dev', AHORA, [herramienta('Bash', { command: 'x'.repeat(500) })]), AHORA);
+  assert.equal(d.accion.length, 300);
+  assert.equal(d.accion.at(-1), '…');
+});
+
+test('incremental: un texto vacío o solo espacios no es acción; sin bloques útiles la acción es null', () => {
+  assert.equal(leerLinea(asistente('s-dev', AHORA, [texto('   ')]), AHORA).accion, null);
+  assert.equal(leerLinea(asistente('s-dev', AHORA, []), AHORA).accion, null);
+  assert.equal(leerLinea(usuario('s-dev', AHORA, 'hola'), AHORA).accion, null);
+});
+
+test('incremental: una llamada SendMessage es un mensaje con de (se asigna después), para, texto y hora', () => {
+  const l = leerLinea(asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'Hola «equipo»\n<b>x</b>')]), AHORA);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', entrante: false }]);
+  assert.match(l.accion, /^SendMessage/);
+});
+
+test('incremental: SendMessage sin destino o sin texto, o con otro tipo de campo, no es mensaje', () => {
+  for (const input of [{}, { to: 'x' }, { message: 'x' }, { to: 5, message: 'x' }, { to: 'x', message: { a: 1 } }, { to: 'x', message: '  ' }]) {
+    assert.deepEqual(leerLinea(asistente('s-lider', AHORA, [herramienta('SendMessage', input)]), AHORA).mensajes, [], JSON.stringify(input));
+  }
+});
+
+test('incremental: el texto del mensaje se corta en 4000 y el destino en 300', () => {
+  const l = leerLinea(asistente('s-lider', AHORA, [enviar('d'.repeat(400), 'm'.repeat(5000))]), AHORA);
+  assert.equal(l.mensajes[0].texto.length, 4000);
+  assert.equal(l.mensajes[0].para.length, 300);
+});
+
+test('incremental: un mensaje entrante (cross-session-message) sale con su remitente y su cuerpo', () => {
+  const l = leerLinea(entrante('s-fab', AHORA - MIN, 'Revisa esto, por favor.'), AHORA);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - MIN, de: 'lider', para: null, texto: 'Revisa esto, por favor.', entrante: true }]);
+  assert.equal(l.accion, null);
+});
+
+test('incremental: remitente desconocido en un entrante da de = null', () => {
+  const l = leerLinea(entrante('s-fab', AHORA, 'hola', 'Persona Inventada'), AHORA);
+  assert.equal(l.mensajes[0].de, null);
+});
+
+test('incremental: líneas inválidas (JSON roto, otro tipo, sin id, hora mala o del futuro) dan null', () => {
+  const malas = ['', '{', '[]', '5', JSON.stringify({ type: 'summary' }),
+    JSON.stringify({ type: 'user', timestamp: new Date(AHORA).toISOString() }),
+    JSON.stringify({ type: 'user', sessionId: 'a b', timestamp: new Date(AHORA).toISOString() }),
+    JSON.stringify({ type: 'user', sessionId: 's-dev', timestamp: 'ayer' }),
+    usuario('s-dev', AHORA + 10 * MIN, 'futuro')];
+  for (const m of malas) assert.equal(leerLinea(m, AHORA), null, m.slice(0, 40));
+});
+
+test('incremental: aplicarLineas guarda la última acción y la última actividad por sesión, sin mutar el estado', () => {
+  const e0 = estadoInicial();
+  const e1 = aplicarLineas(e0, [
+    asistente('s-dev', AHORA - 10 * MIN, [texto('primero')]),
+    asistente('s-dev', AHORA - 5 * MIN, [herramienta('Edit', { file_path: 'a.txt' })]),
+    usuario('s-dev', AHORA - 4 * MIN, 'ok'),
+    asistente('s-otra', AHORA, [texto('sin rol')]),
+  ], opc);
+  assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [] });
+  assert.deepEqual(Object.keys(e1.sesiones), ['s-dev']);
+  assert.equal(e1.sesiones['s-dev'].ms, AHORA - 4 * MIN);
+  assert.deepEqual(e1.sesiones['s-dev'].accion, { ms: AHORA - 5 * MIN, texto: 'Edit · a.txt' });
+  assert.ok(Object.isFrozen(e1));
+});
+
+test('incremental: una línea más vieja no pisa la acción más nueva', () => {
+  const e = aplicarLineas(aplicarLineas(estadoInicial(), [asistente('s-dev', AHORA, [texto('nueva')])], opc),
+    [asistente('s-dev', AHORA - 9 * MIN, [texto('vieja')])], opc);
+  assert.equal(e.sesiones['s-dev'].accion.texto, 'nueva');
+});
+
+test('incremental: contenidoDe da por rol la actividad y la acción, y los mensajes del más nuevo al más viejo', () => {
+  const e = aplicarLineas(estadoInicial(), [
+    asistente('s-lider', AHORA - 3 * MIN, [enviar('Desarrollo Cerebro', 'uno')]),
+    asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'dos')]),
+    asistente('s-dev', AHORA - MIN, [texto('trabajando')]),
+  ], opc);
+  const c = contenidoDe(e, opc);
+  assert.deepEqual(c.actividad, { lider: AHORA - 2 * MIN, desarrollo_cerebro: AHORA - MIN });
+  assert.equal(c.acciones.desarrollo_cerebro.texto, 'trabajando');
+  assert.deepEqual(c.mensajes.map((m) => [m.de, m.para, m.texto]), [
+    ['lider', 'Fábrica Cerebro', 'dos'], ['lider', 'Desarrollo Cerebro', 'uno'],
+  ]);
+});
+
+test('incremental: el saliente y el entrante del mismo mensaje se cuentan una vez (texto, hora y rol)', () => {
+  const e = aplicarLineas(estadoInicial(), [
+    asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'Revisa esto')]),
+    entrante('s-fab', AHORA - 2 * MIN + 2000, 'Revisa esto', 'Líder de Fábrica'),
+    entrante('s-fab', AHORA - MIN, 'Otro distinto', 'Líder de Fábrica'),
+  ], opc);
+  const m = contenidoDe(e, opc).mensajes;
+  assert.equal(m.length, 2);
+  const primero = m.find((x) => x.texto === 'Revisa esto');
+  assert.equal(primero.de, 'lider');
+  assert.equal(primero.para, 'Fábrica Cerebro');
+  assert.equal(m.find((x) => x.texto === 'Otro distinto').para, 'Fábrica Cerebro');
+});
+
+test('incremental: reaplicar las mismas líneas no duplica nada', () => {
+  const lineas = [asistente('s-lider', AHORA - MIN, [enviar('Fábrica Cerebro', 'hola')])];
+  const una = aplicarLineas(estadoInicial(), lineas, opc);
+  const dos = aplicarLineas(una, lineas, opc);
+  assert.equal(contenidoDe(dos, opc).mensajes.length, 1);
+});
+
+test('incremental: los mensajes de más de 24 horas se descartan', () => {
+  const e = aplicarLineas(estadoInicial(), [
+    asistente('s-lider', AHORA - 25 * 60 * MIN, [enviar('x', 'viejo')]),
+    asistente('s-lider', AHORA - MIN, [enviar('x', 'nuevo')]),
+  ], opc);
+  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.texto), ['nuevo']);
+});
+
+const linea = (t) => `${t}\n`;
+
+test('incremental: leerArchivos lee solo los bytes nuevos (desplazamiento por archivo)', async () => {
+  await conTemporal(async (d) => {
+    const f = path.join(d, 'a.jsonl');
+    fs.writeFileSync(f, linea(asistente('s-dev', AHORA - 5 * MIN, [texto('uno')])));
+    const r1 = await leerArchivos({ estado: estadoInicial(), archivos: [f], ...opc });
+    assert.equal(r1.fallidas, 0);
+    assert.equal(r1.estado.archivos[f].desplazamiento, fs.statSync(f).size);
+    assert.equal(r1.leidos, fs.statSync(f).size);
+    fs.appendFileSync(f, linea(asistente('s-dev', AHORA - MIN, [texto('dos')])));
+    const r2 = await leerArchivos({ estado: r1.estado, archivos: [f], ...opc });
+    assert.equal(r2.leidos, Buffer.byteLength(linea(asistente('s-dev', AHORA - MIN, [texto('dos')]))), 'solo lo nuevo');
+    assert.equal(r2.estado.sesiones['s-dev'].accion.texto, 'dos');
+    const r3 = await leerArchivos({ estado: r2.estado, archivos: [f], ...opc });
+    assert.equal(r3.leidos, 0);
+  });
+});
+
+test('incremental: una línea partida espera a la siguiente lectura (incluso a mitad de un carácter UTF-8)', async () => {
+  await conTemporal(async (d) => {
+    const f = path.join(d, 'a.jsonl');
+    const completa = Buffer.from(linea(asistente('s-dev', AHORA - MIN, [texto('ñandú «x»')])), 'utf8');
+    const corte = completa.indexOf(Buffer.from('ñ')) + 1;
+    fs.writeFileSync(f, completa.subarray(0, corte));
+    const r1 = await leerArchivos({ estado: estadoInicial(), archivos: [f], ...opc });
+    assert.deepEqual(r1.estado.sesiones, {});
+    fs.appendFileSync(f, completa.subarray(corte));
+    const r2 = await leerArchivos({ estado: r1.estado, archivos: [f], ...opc });
+    assert.equal(r2.estado.sesiones['s-dev'].accion.texto, 'ñandú «x»');
+  });
+});
+
+test('incremental: si el archivo se acorta, se relee entero', async () => {
+  await conTemporal(async (d) => {
+    const f = path.join(d, 'a.jsonl');
+    fs.writeFileSync(f, linea(asistente('s-dev', AHORA - 5 * MIN, [texto('largo '.repeat(50))])) + linea(asistente('s-dev', AHORA - 4 * MIN, [texto('x')])));
+    const r1 = await leerArchivos({ estado: estadoInicial(), archivos: [f], ...opc });
+    fs.writeFileSync(f, linea(asistente('s-lider', AHORA - MIN, [texto('nuevo contenido')])));
+    assert.ok(fs.statSync(f).size < r1.estado.archivos[f].desplazamiento);
+    const r2 = await leerArchivos({ estado: r1.estado, archivos: [f], ...opc });
+    assert.equal(r2.leidos, fs.statSync(f).size);
+    assert.equal(r2.estado.sesiones['s-lider'].accion.texto, 'nuevo contenido');
+  });
+});
+
+test('incremental: primera lectura de un archivo enorme: solo la cola, sin la línea partida del corte', async () => {
+  await conTemporal(async (d) => {
+    const f = path.join(d, 'a.jsonl');
+    const lineas = Array.from({ length: 200 }, (_, i) => linea(asistente('s-dev', AHORA - (200 - i) * 1000, [texto(`texto ${i}`)])));
+    fs.writeFileSync(f, lineas.join(''));
+    const r = await leerArchivos({ estado: estadoInicial(), archivos: [f], maximoBytes: 5000, ...opc });
+    assert.ok(r.leidos <= 5000);
+    assert.equal(r.estado.sesiones['s-dev'].accion.texto, 'texto 199');
+  });
+});
+
+test('incremental: archivo ausente, carpeta o enlace cuentan como fallidos y no rompen a los demás', async () => {
+  await conTemporal(async (d) => {
+    const f = path.join(d, 'a.jsonl');
+    fs.writeFileSync(f, linea(asistente('s-dev', AHORA - MIN, [texto('bien')])));
+    fs.symlinkSync(f, path.join(d, 'enlace.jsonl'));
+    fs.mkdirSync(path.join(d, 'carpeta.jsonl'));
+    const r = await leerArchivos({ estado: estadoInicial(), archivos: [path.join(d, 'no.jsonl'), path.join(d, 'enlace.jsonl'), path.join(d, 'carpeta.jsonl'), f], ...opc });
+    assert.equal(r.fallidas, 3);
+    assert.equal(r.estado.sesiones['s-dev'].accion.texto, 'bien');
+  });
+});
+
+test('incremental: el estado que entra no se modifica (se devuelve uno nuevo)', async () => {
+  await conTemporal(async (d) => {
+    const f = path.join(d, 'a.jsonl');
+    fs.writeFileSync(f, linea(asistente('s-dev', AHORA - MIN, [texto('x')])));
+    const e0 = estadoInicial();
+    const r = await leerArchivos({ estado: e0, archivos: [f], ...opc });
+    assert.deepEqual(e0, { archivos: {}, sesiones: {}, mensajes: [] });
+    assert.notEqual(r.estado, e0);
+  });
+});

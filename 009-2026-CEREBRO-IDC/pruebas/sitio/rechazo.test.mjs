@@ -36,9 +36,9 @@ test('la foto sin mutar sí pasa (control de las mutaciones)', () => {
   assert.equal(armarVista(foto(), AHORA).ok, true);
 });
 
-test('rechaza un esquema distinto de cerebro-1 y estructura de primer nivel rota', () => {
+test('rechaza un esquema distinto de cerebro-2 y estructura de primer nivel rota', () => {
   rechazarTodos([
-    ['esquema cerebro-2', (f) => { f.esquema = 'cerebro-2'; }],
+    ['esquema cerebro-1', (f) => { f.esquema = 'cerebro-1'; }],
     ['esquema con marca', (f) => { f.esquema = MARCA; }],
     ['esquema ausente', (f) => { delete f.esquema; }],
     ['campo de más', (f) => { f.extra = MARCA; }],

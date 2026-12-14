@@ -14,8 +14,9 @@ const CSS = readFileSync(join(SITIO, 'estilos/pagina.css'), 'utf8');
 /** Lo único que se publica de F3 en `sitio/` (más `esquema/`, que es de F2). */
 const PERMITIDOS = [
   '_headers', 'index.html', 'estilos/pagina.css',
-  'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs',
-  'app/ciclo.mjs', 'app/foto.mjs', 'app/hora.mjs', 'app/mapa.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/textos.mjs', 'app/vista.mjs',
+  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs',
+  'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/foto.mjs', 'app/hora.mjs', 'app/mapa.mjs', 'app/pintar.mjs',
+  'app/principal.mjs', 'app/sse.mjs', 'app/textos.mjs', 'app/util.mjs', 'app/vista.mjs',
 ];
 
 /** Nodos en el orden de la cuadrícula con su nombre fijo (FORMA §4). */
@@ -29,9 +30,9 @@ test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imág
   assert.deepEqual(fueraDeLista(listarArchivos(SITIO), PERMITIDOS), []);
 });
 
-test('en esquema/ solo se admiten los 3 archivos de F2: cualquier otro falla', () => {
+test('en esquema/ solo se admiten los 4 archivos del esquema: cualquier otro falla', () => {
   const base = listarArchivos(SITIO);
-  assert.deepEqual(fueraDeLista([...base, 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
+  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
   for (const intruso of ['esquema/x.js', 'esquema/foto.json', 'esquema/sub/validar.mjs', 'esquema/validar.mjs.bak', 'esquema/', 'foto.json']) {
     assert.deepEqual(fueraDeLista([...base, intruso], PERMITIDOS), [intruso], intruso);
   }
@@ -54,7 +55,7 @@ test('index.html: un solo script de módulo, una sola hoja, y nada más que carg
 });
 
 test('index.html: los 12 nodos, en el orden de la cuadrícula, con su nombre fijo y su línea vacía', () => {
-  const hallados = [...HTML.matchAll(/<li class="nodo [^"]*" id="nodo-([a-z_]+)"><span class="nombre" id="nodo-\1-nombre">([^<]*)<\/span><span class="linea-estado" id="nodo-\1-estado"><\/span><\/li>/g)];
+  const hallados = [...HTML.matchAll(/<li class="nodo [^"]*" id="nodo-([a-z_]+)"><span class="nombre" id="nodo-\1-nombre">([^<]*)<\/span><span class="linea-estado" id="nodo-\1-estado"><\/span>(?:<span class="panel-accion" id="nodo-\1-panel" role="tooltip" hidden><\/span>)?<\/li>/g)];
   assert.deepEqual(hallados.map((m) => [m[1], m[2]]), NODOS_HTML);
 });
 
@@ -76,12 +77,14 @@ test('index.html: textos fijos de cabecera, barra, avisos y pie de la FORMA', ()
   for (const f of fijos) assert.ok(HTML.includes(f), f);
 });
 
-test('index.html: ids únicos, 8 filas de consola y las zonas de la foto vacías', () => {
+test('index.html: ids únicos, la lista de filas de la consola vacía y las zonas de la foto vacías', () => {
   const ids = [...HTML.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length);
-  for (let i = 0; i < 8; i += 1) {
-    assert.match(HTML, new RegExp(`id="fila-${i}"`));
-    for (const parte of ['hora', 'etiqueta', 'frase']) assert.match(HTML, new RegExp(`id="fila-${i}-${parte}"></span>`));
+  assert.match(HTML, /<ol class="filas" id="filas"><\/ol>/);
+  assert.match(HTML, /<ol class="items" id="lista-mensajes"><\/ol>/);
+  assert.match(HTML, /<ol class="items" id="lista-bandeja"><\/ol>/);
+  for (const rol of ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro']) {
+    assert.match(HTML, new RegExp(`id="nodo-${rol}-panel" role="tooltip" hidden></span>`), rol);
   }
   for (const id of ['reloj', 'cab-estado-texto', 'cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1']) {
     assert.match(HTML, new RegExp(`id="${id}"[^>]*></(?:span|p)>`), id);
@@ -164,11 +167,8 @@ test('HTML (a11y): sin JavaScript se lee el aviso dentro de <noscript>', () => {
   assert.equal((HTML.match(/<noscript>/g) ?? []).length, 1);
 });
 
-test('HTML (a11y): un espacio entre los spans de las celdas y de las filas de la consola', () => {
+test('HTML (a11y): un espacio entre los spans de las celdas', () => {
   assert.equal((HTML.match(/<span class="etiqueta">[^<]*<\/span> <(?:span|h1) class="valor"/g) ?? []).length, 5);
-  for (let i = 0; i < 8; i += 1) {
-    assert.match(HTML, new RegExp(`id="fila-${i}-hora"></span> <span class="etiqueta-ev" id="fila-${i}-etiqueta"></span> <span class="frase" id="fila-${i}-frase"></span>`), `fila ${i}`);
-  }
 });
 
 test('CSS FORMA v0.5: textos y etiquetas en #7a889d; punto gris #5b6576; pie #6b7a8f; líneas del mapa #5b6576', () => {

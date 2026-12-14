@@ -154,7 +154,7 @@ test('historial: un commit que no toca BANDEJA.md no genera nada', async () => {
   });
 });
 
-test('historial: roles desconocidos cuentan sin evento y el texto no se filtra al resultado', async () => {
+test('historial: roles desconocidos cuentan sin evento (y su texto no genera evento)', async () => {
   await conRepo(async ({ repo, poner }) => {
     poner(bandeja(), AHORA - 6 * HORA);
     poner(bandeja(
@@ -163,19 +163,18 @@ test('historial: roles desconocidos cuentan sin evento y el texto no se filtra a
     ), AHORA - 2 * HORA);
     const r = await leer(repo);
     assert.deepEqual(resumen(r), [`MENSAJE:null>lider@${AHORA - 2 * HORA}`]);
-    const texto = JSON.stringify(r);
-    for (const dato of ['4.500.000', '/Users', 'secreto-xyz', 'Marta', 'pagar']) assert.equal(texto.includes(dato), false, dato);
+    assert.equal(r.valor[0].texto, 'pagar 4.500.000 en /Users/inventado');
   });
 });
 
-test('historial: del mas nuevo al mas viejo y con solo tipo, de, para y ms', async () => {
+test('historial: del mas nuevo al mas viejo y con tipo, de, para, texto, detalle y ms', async () => {
   await conRepo(async ({ repo, poner }) => {
     poner(bandeja(item(A)), AHORA - 9 * HORA);
     poner(bandeja(item(A), item(B)), AHORA - 5 * HORA);
     poner(bandeja(item(B)), AHORA - HORA);
     const r = await leer(repo);
     assert.deepEqual(r.valor.map((e) => e.ms), [AHORA - HORA, AHORA - 5 * HORA, AHORA - 9 * HORA]);
-    for (const e of r.valor) assert.deepEqual(Object.keys(e).sort(), ['de', 'ms', 'para', 'tipo']);
+    for (const e of r.valor) assert.deepEqual(Object.keys(e).sort(), ['de', 'detalle', 'ms', 'para', 'texto', 'tipo']);
     assert.ok(Object.isFrozen(r.valor));
   });
 });

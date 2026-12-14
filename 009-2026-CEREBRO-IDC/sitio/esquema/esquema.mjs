@@ -1,5 +1,6 @@
-// Esquema cerrado de la foto de Cerebro IDC (009): listas, rangos, formatos y tabla
-// condicional de ESPECIFICACION §4. Solo datos y formatos; el validador los usa.
+// Esquema `cerebro-2` de la foto de Cerebro IDC (009): listas cerradas SOLO para los estados
+// calculados, rangos, formatos, topes de largo del texto libre y tabla condicional de
+// ESPECIFICACION v0.19 §4. Solo datos y formatos; el validador los usa.
 // Portable: sin node:, sin estado de módulo.
 
 /**
@@ -21,10 +22,21 @@ function congelar(valor) {
 }
 
 /** Valor constante del campo `esquema`. */
-export const ESQUEMA_VERSION = 'cerebro-1';
+export const ESQUEMA_VERSION = 'cerebro-2';
 
 /** Máximo de eventos en la foto. */
 export const EVENTOS_MAX = 50;
+
+/** Tamaño máximo de la foto en bytes UTF-8 (1 MiB). */
+export const TAMANO_MAX_BYTES = 1048576;
+
+/** Topes de largo del texto libre (unidades UTF-16) y de las listas. */
+export const TOPES = congelar({
+  titulo: 300, // títulos de ítem, asuntos de commit, última acción y primera línea de un evento
+  texto: 4000, // mensajes entre sesiones y cuerpos de ítem
+  fecha: 40, // la fecha que escribe el ítem de la BANDEJA
+  bandeja: 99, // ítems abiertos con su texto
+});
 
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv',
   'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro'];
@@ -39,7 +51,7 @@ export const LISTAS = congelar({
   estado_rol: ['TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN_PAUSA', 'SIN_DATO'],
   estado_general: ['NOMINAL', 'ATENCION', 'FALLA'],
   estado_produccion: ['SANO', 'DEGRADADO', 'CAIDO'],
-  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA'],
+  tipo_evento: ['MENSAJE', 'CIERRE', 'COMMIT', 'ODIN_SYNC', 'CAIDA', 'RECUPERA', 'SESION_MSG', 'SESION'],
   repo: REPOS,
   producto: PRODUCTOS,
   tramo_pendientes: ['0', '1_9', '10_MAS'],
@@ -56,8 +68,13 @@ export const RANGOS = congelar({
 
 const DESARROLLOS = ['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro'];
 const regla = (valores, nulo) => ({ valores, nulo });
+const libre = () => ({ valores: [], nulo: false, libre: true });
 const mensaje = () => ({
   de: regla(ROLES, true), para: regla(ROLES, false),
+  repo: regla([], true), producto: regla([], true), cantidad: { nulo: true },
+});
+const sesion = () => ({
+  de: regla(ROLES, false), para: regla([], true),
   repo: regla([], true), producto: regla([], true), cantidad: { nulo: true },
 });
 const caida = () => ({
@@ -79,6 +96,28 @@ export const CONDICIONAL = congelar({
   },
   CAIDA: caida(),
   RECUPERA: caida(),
+  SESION_MSG: { ...sesion(), de: regla(ROLES, true), para: libre() },
+  SESION: sesion(),
+});
+
+const sinTexto = { texto: 'no', detalle: 'no' };
+const textoOpcional = { texto: 'opcional', detalle: 'opcional' };
+const textoRequerido = { texto: 'requerido', detalle: 'opcional' };
+
+/**
+ * Texto libre de cada tipo: `texto` (una línea, hasta TOPES.titulo) y `detalle` (completo, hasta
+ * TOPES.texto). `no`: debe ser null; `opcional`: puede ser null; `requerido`: no puede ser null.
+ * `detalle` solo viene con `texto`.
+ */
+export const TEXTOS_EVENTO = congelar({
+  MENSAJE: textoOpcional,
+  CIERRE: textoOpcional,
+  COMMIT: textoOpcional,
+  ODIN_SYNC: sinTexto,
+  CAIDA: sinTexto,
+  RECUPERA: sinTexto,
+  SESION_MSG: textoRequerido,
+  SESION: { texto: 'requerido', detalle: 'no' },
 });
 
 const RE_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;

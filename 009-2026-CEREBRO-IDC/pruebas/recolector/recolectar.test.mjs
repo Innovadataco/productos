@@ -20,11 +20,10 @@ const leerFoto = (esc) => fs.readFileSync(path.join(esc.rutas.entrega, 'foto.jso
 /** Dependencias reales con espias que cuentan cuantas veces se llamo a cada paso. */
 function conEspias(esc, cambios = {}) {
   const base = dependenciasReales({ config: esc.config, validarFoto: simulado, git });
-  const llamadas = { validar: [], detectar: [], entregar: [] };
+  const llamadas = { validar: [], entregar: [] };
   const deps = {
     ...base,
     validarFoto: (t) => { llamadas.validar.push(t); return base.validarFoto(t); },
-    detectar: (b) => { llamadas.detectar.push(b); return base.detectar(b); },
     entregar: (b) => { llamadas.entregar.push(b); return base.entregar(b); },
     ...cambios,
   };
@@ -51,7 +50,7 @@ test('recolectar: con todas las fuentes en orden entrega foto.json y avanza el e
   });
 });
 
-test('recolectar: la misma secuencia de bytes se valida, pasa por los detectores y se entrega', async () => {
+test('recolectar: la misma secuencia de bytes se valida y se entrega, sin detectores', async () => {
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     const { deps, llamadas } = conEspias(esc);
@@ -59,11 +58,10 @@ test('recolectar: la misma secuencia de bytes se valida, pasa por los detectores
     const entregada = fs.readFileSync(path.join(esc.rutas.entrega, 'foto.json'));
     assert.equal(llamadas.validar.length, 1);
     assert.equal(llamadas.validar[0], entregada.toString('utf8'));
-    assert.ok(llamadas.detectar[0].equals(entregada));
+    assert.equal(deps.detectar, undefined);
     assert.ok(llamadas.entregar[0].equals(entregada));
     assert.equal(fs.existsSync(path.join(esc.rutas.entrega, 'foto.sha256')), false);
-    assert.ok(fs.readFileSync(path.join(esc.rutas.falsos, 'recibido-vivo.bin')).equals(entregada));
-    assert.ok(fs.readFileSync(path.join(esc.rutas.falsos, 'recibido-r2f.bin')).equals(entregada));
+    assert.equal(fs.existsSync(esc.rutas.falsos ?? '/no/existe'), false);
   });
 });
 
@@ -85,7 +83,7 @@ test('recolectar: una fuente que falla corta los pasos siguientes, no entrega y 
       const { deps, llamadas } = conEspias(esc);
       const r = await correr(esc, deps);
       assert.deepEqual({ ...r }, FALLA(1, 'FUENTE', salida), nombre);
-      assert.deepEqual([llamadas.validar.length, llamadas.detectar.length, llamadas.entregar.length], [0, 0, 0], nombre);
+      assert.deepEqual([llamadas.validar.length, llamadas.entregar.length], [0, 0], nombre);
       assert.deepEqual(listar(esc.rutas.entrega), [], nombre);
       assert.equal(fs.existsSync(path.join(esc.rutas.estado, 'estado.json')), nombre === 'estado', nombre);
       if (nombre === 'estado') assert.equal(fs.readFileSync(path.join(esc.rutas.estado, 'estado.json'), 'utf8'), 'corrupto');
@@ -98,7 +96,7 @@ test('recolectar: un validador que rechaza es paso 2 ESQUEMA (31) y no sigue', a
     const esc = await montarEscenario(d);
     const { deps, llamadas } = conEspias(esc, { validarFoto: () => ({ ok: false, codigo: 'CAMPO' }) });
     assert.deepEqual({ ...(await correr(esc, deps)) }, FALLA(2, 'ESQUEMA', SALIDAS.ESQUEMA_RECHAZA));
-    assert.deepEqual([llamadas.detectar.length, llamadas.entregar.length], [0, 0]);
+    assert.deepEqual([llamadas.entregar.length], [0]);
     assert.deepEqual(listar(esc.rutas.entrega), []);
     assert.deepEqual(listar(esc.rutas.estado), []);
   });
@@ -116,21 +114,7 @@ test('recolectar: un validador que lanza o devuelve algo irreconocible es paso 2
       const r = await correr(esc, deps);
       assert.deepEqual({ ...r }, FALLA(2, 'ESQUEMA', SALIDAS.ESQUEMA_FALLA));
       assert.equal(JSON.stringify(r).includes('secreto'), false);
-      assert.deepEqual([llamadas.detectar.length, llamadas.entregar.length], [0, 0]);
-    });
-  }
-});
-
-test('recolectar: un detector que no pasa es paso 3 DETECTOR (41 el vivo, 42 el r2f) y no se entrega', async () => {
-  for (const [cual, salida] of [['vivo', SALIDAS.DETECTOR_VIVO], ['r2f', SALIDAS.DETECTOR_R2F]]) {
-    await conTemporal(async (d) => {
-      const esc = await montarEscenario(d);
-      fs.writeFileSync(path.join(esc.rutas.falsos, `${cual}.salida`), 'coincidencias: 0 (tokens: 0, especies: 0)\n');
-      const { deps, llamadas } = conEspias(esc);
-      assert.deepEqual({ ...(await correr(esc, deps)) }, FALLA(3, 'DETECTOR', salida), cual);
-      assert.equal(llamadas.entregar.length, 0);
-      assert.deepEqual(listar(esc.rutas.entrega), []);
-      assert.deepEqual(listar(esc.rutas.estado), []);
+      assert.deepEqual([llamadas.entregar.length], [0]);
     });
   }
 });
@@ -155,7 +139,7 @@ test('recolectar: si no se puede guardar el estado despues de entregar es paso 4
 });
 
 test('recolectar: una excepcion no clasificada es CAIDA en el paso donde ocurrio y nunca lanza ni lleva su texto', async () => {
-  const casos = [[1, 'leerCommits'], [3, 'detectar'], [4, 'entregar']];
+  const casos = [[1, 'leerCommits'], [4, 'entregar']];
   for (const [paso, dep] of casos) {
     await conTemporal(async (d) => {
       const esc = await montarEscenario(d);
@@ -282,7 +266,7 @@ test('recolectar: si una corrida falla, la punta guardada no avanza y el commit 
     const antes = leerEstadoGuardado(esc).puntas;
     const llegado = confirmar(esc.rutas.codigo, { archivos: { '006-2026-BI-INTELIGENCIA-NEGOCIO/b.txt': '1' }, mensaje: 'tarde', ms: AHORA - 2 * HORA_MS });
     fijarRefRemoto(esc.rutas.codigo, 'origin/main', llegado);
-    const mala = conEspias(esc, { detectar: async () => ({ ok: false, cual: 'vivo' }) });
+    const mala = conEspias(esc, { entregar: async () => ({ ok: false, codigo: 'ENTREGA' }) });
     assert.equal((await correr(esc, mala.deps, AHORA + 15 * MINUTO_MS)).ok, false);
     assert.deepEqual(leerEstadoGuardado(esc).puntas, antes);
     assert.equal((await correr(esc, conEspias(esc).deps, AHORA + 30 * MINUTO_MS)).ok, true);
@@ -364,5 +348,17 @@ test('recolectar: cada movimiento del reflog de origin/main es un ODIN_SYNC y od
     assert.deepEqual(foto.eventos.filter((e) => e.tipo === 'ODIN_SYNC').map((e) => e.hora), [horaBogota(AHORA - 20 * MINUTO_MS), horaBogota(AHORA - 2 * HORA_MS)]);
     assert.equal(foto.eventos.filter((e) => e.tipo === 'COMMIT' && e.repo === 'odin').length, 0);
     assert.ok(foto.nodos.github.commits_hoy >= 1);
+  });
+});
+
+test('recolectar: dependenciasReales ya no trae detectores y la compuerta nunca llama a uno', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d);
+    const base = dependenciasReales({ config: esc.config, validarFoto: simulado, git });
+    assert.deepEqual(Object.keys(base).sort(), ['entregar', 'git', 'guardarEstado', 'leerCommits', 'validarFoto']);
+    let llamado = 0;
+    const deps = { ...base, detectar: () => { llamado += 1; return { ok: false }; } };
+    assert.equal((await correr(esc, deps)).ok, true);
+    assert.equal(llamado, 0);
   });
 });

@@ -13,22 +13,21 @@ const MARCADOR = 'ZZMARCADORZZ';
 function bateria() {
   const base = fotoTexto();
   return [
-    ['TAMANO', rellenarA(base, 65537)],
-    ['NO_ASCII', base.replace('"10:15"', `"${MARCADOR}１"`)],
+    ['TAMANO', rellenarA(base, 1048577)],
     ['JSON', `{"${MARCADOR}":`],
     ['DUPLICADA', base.replace('{\n', `{\n  "${MARCADOR}": 1,\n  "${MARCADOR}": 2,\n`)],
-    ['ESQUEMA', base.replace('cerebro-1', MARCADOR)],
+    ['ESQUEMA', base.replace('cerebro-2', MARCADOR)],
     ['CAMPO', base.replace('"esquema"', `"${MARCADOR}": 1, "esquema"`)],
     ['TIPO', conCambios([[['cabecera', 'bandeja_abiertos'], MARCADOR]])],
     ['LISTA', conCambios([[['cabecera', 'estado_general'], MARCADOR]])],
     ['FORMATO', conCambios([[['generada'], MARCADOR]])],
     ['RANGO', conCrudo(['cabecera', 'bandeja_abiertos'], '123456789')],
-    ['CONDICION', conCambios([[['eventos', 0, 'repo'], null], [['eventos', 0, 'producto'], 'pi']])],
+    ['CONDICION', conCambios([[['eventos', 1, 'repo'], null], [['eventos', 1, 'producto'], 'pi']])],
     ['COHERENCIA', conCambios(produccion('SANO', 3, 4))],
   ];
 }
 
-test('contrato: la batería cubre los 12 códigos y cada uno sale con su caso', () => {
+test('contrato: la batería cubre los 11 códigos y cada uno sale con su caso', () => {
   const vistos = new Set();
   for (const [esperado, texto] of bateria()) {
     assert.equal(validarFoto(texto).codigo, esperado, esperado);
@@ -156,7 +155,7 @@ test('contrato: 2 000 mutaciones al azar (semilla fija) dan ok o un código de l
 
 test('contrato: entradas hostiles no lanzan y no contaminan el prototipo', () => {
   const hostiles = ['{"__proto__":{"polluted":1}}', '{"constructor":{"prototype":{"polluted":1}}}',
-    '['.repeat(HOSTIL), '{"a":'.repeat(HOSTIL), '\u0000'.repeat(100), '"'.repeat(65536), ' '.repeat(65536)];
+    '['.repeat(HOSTIL), '{"a":'.repeat(HOSTIL), '\u0000'.repeat(100), '"'.repeat(65536), ' '.repeat(65536), '\\'.repeat(65536)];
   for (const t of hostiles) {
     const r = validarFoto(t);
     assert.equal(r.ok, false);

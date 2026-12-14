@@ -1,16 +1,14 @@
 /**
  * Escenario completo con fuentes inventadas, todo dentro de un temporal: repos
  * de ODIN, codigo y gestion; BANDEJA; `sesiones.log` y transcripciones; estado
- * del vigia; carpetas de estado y de entrega; y detectores falsos que aprueban.
+ * del vigia; carpetas de estado y de entrega; (sin detectores: salieron del flujo).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { crearRepo, confirmar, fijarRefRemoto, revParse } from './repo-git.mjs';
-import { detectorFalso, pythonFalso } from './falsos.mjs';
 import { MINUTO_MS, HORA_MS, DIA_MS } from '../../../recolector/constantes.mjs';
 
 export const AHORA = Date.parse('2027-01-15T15:00:00Z');
-export const SALIDA_BUENA = 'coincidencias: 0 (tokens: 7, especies: 3)\n';
 const BASE_BANDEJA = '# BANDEJA\n\n';
 
 /**
@@ -70,16 +68,11 @@ export async function montarEscenario(d, op = {}) {
   fs.chmodSync(estado, 0o700);
   const entrega = ruta('entrega');
   fs.mkdirSync(entrega, { mode: 0o750 });
-  const falsos = ruta('falsos');
-  fs.mkdirSync(falsos);
-  const python = await pythonFalso(falsos);
-  const detectorVivo = await detectorFalso({ dir: falsos, nombre: 'vivo', salida: SALIDA_BUENA });
-  const detectorR2f = await detectorFalso({ dir: falsos, nombre: 'r2f', salida: SALIDA_BUENA });
   const config = {
     odin, bandeja: path.join(odin, 'BANDEJA.md'), sesionesLog, proyectos, vigia, repoCodigo: codigo,
-    repoGestion: gestion, estado, entrega, python, detectorVivo, detectorR2f,
+    repoGestion: gestion, estado, entrega,
   };
-  return { config, rutas: { odin, codigo, gestion, sesionesLog, proyectos, vigia, estado, entrega, falsos }, ahoraMs: ahora };
+  return { config, rutas: { odin, codigo, gestion, sesionesLog, proyectos, vigia, estado, entrega }, ahoraMs: ahora };
 }
 
 /** @param {string} dir @returns {string[]} */

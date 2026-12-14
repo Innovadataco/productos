@@ -1,4 +1,4 @@
-// S2: el analizador JSON estricto (claves duplicadas, solo ASCII, sin escapes, 8 niveles).
+// S2: el analizador JSON estricto (claves duplicadas, UTF-8 real y escapes de JSON, 8 niveles).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analizar, PROFUNDIDAD_MAX } from '../../sitio/esquema/json-estricto.mjs';
@@ -50,28 +50,36 @@ test('analizar: gana el primer error del texto (DUPLICADA antes que JSON y al re
   assert.equal(codigo('[x,"１"]'), 'JSON');
 });
 
-test('analizar: carácter fuera de ASCII, crudo, en clave, valor o fuera de cadenas -> NO_ASCII', () => {
-  for (const t of ['"１"', '{"１":1}', '{"a":"é"}', '["　"]', '[" "]', '["﻿"]', '[１]',
-    '["\ud800"]', '{"a":1} ', '{"a":"CAÍDO"}']) {
-    assert.equal(codigo(t), 'NO_ASCII', JSON.stringify(t));
+test('analizar: el texto fuera de ASCII, crudo, en clave y en valor, es UTF-8 válido', () => {
+  for (const t of ['"１"', '{"１":1}', '{"a":"é"}', '["　"]', '["﻿"]', '{"a":"CAÍDO"}', '["😀"]']) {
+    assert.equal(analizar(t).ok, true, JSON.stringify(t));
+    assert.deepEqual(aValor(analizar(t).nodo), JSON.parse(t), JSON.stringify(t));
   }
+  assert.equal(codigo('[１]'), 'JSON');
 });
 
-test('analizar: \\uXXXX que decodifica fuera de ASCII -> NO_ASCII, en clave y en valor', () => {
-  for (const t of ['"\\uff11"', '{"\\uff11":1}', '{"a":"\\u00e9"}', '"\\u00E9"', '"\\ud83d\\ude00"',
-    '"\\u0080"']) {
-    assert.equal(codigo(t), 'NO_ASCII', t);
-  }
-});
-
-test('analizar: cualquier escape que decodifica a ASCII -> JSON, en clave y en valor', () => {
-  const escapes = ['\\u0041', '\\u0000', '\\u007f', '\\n', '\\"', '\\\\', '\\/', '\\t', '\\b', '\\x'];
+test('analizar: los escapes de JSON se decodifican igual que JSON.parse, en clave y en valor', () => {
+  const escapes = ['\\u0041', '\\u00e9', '\\u00E9', '\\uff11', '\\ud83d\\ude00', '\\u0000', '\\u007f', '\\n', '\\"',
+    '\\\\', '\\/', '\\t', '\\b', '\\f', '\\r'];
   for (const e of escapes) {
-    assert.equal(codigo(`"${e}"`), 'JSON', e);
-    assert.equal(codigo(`{"${e}":1}`), 'JSON', e);
-    assert.equal(codigo(`{"a":"x${e}y"}`), 'JSON', e);
+    for (const t of [`"${e}"`, `{"${e}":1}`, `{"a":"x${e}y"}`]) {
+      const r = analizar(t);
+      assert.equal(r.ok, true, t);
+      assert.deepEqual(aValor(r.nodo), JSON.parse(t), t);
+    }
   }
-  for (const t of ['"\\u12"', '"\\uzzzz"', '"\\u12g4"', '"\\']) assert.equal(codigo(t), 'JSON', t);
+});
+
+test('analizar: escape inválido, \\u incompleto, control crudo o sustituto suelto -> JSON', () => {
+  for (const t of ['"\\x"', '"\\u12"', '"\\uzzzz"', '"\\u12g4"', '"\\', '"\\ud800"', '"\\udc00"', '"\\ud800x"',
+    '"\\udc00\\ud800"', '"a\u0001b"', '"a\tb"', '"a\nb"', '"\ud800"', '{"\\ud800":1}']) {
+    assert.equal(codigo(t), 'JSON', JSON.stringify(t));
+  }
+});
+
+test('analizar: una clave duplicada escrita con escape es la misma clave -> DUPLICADA', () => {
+  assert.equal(codigo('{"a":1,"\\u0061":2}'), 'DUPLICADA');
+  assert.equal(codigo('{"é":1,"\\u00e9":2}'), 'DUPLICADA');
 });
 
 test('analizar: sintaxis inválida -> JSON', () => {

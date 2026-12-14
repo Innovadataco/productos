@@ -12,8 +12,8 @@ const OPCIONES = Object.freeze({ cache: 'no-store', credentials: 'same-origin', 
 
 const FALLA = Object.freeze({ ok: false });
 
-/** Tope de la foto serializada, en bytes (ESPECIFICACION §4: 64 KB). */
-export const TOPE_BYTES = 65536;
+/** Tope de la foto serializada, en bytes (ESPECIFICACION v0.19 §4: 1 MiB). */
+export const TOPE_BYTES = 1024 * 1024;
 
 /**
  * @param {unknown} dependencias

@@ -56,20 +56,18 @@ test('bandeja: un rol desconocido cuenta como abierto pero con rol null', () => 
   assert.deepEqual([abiertos[1].de, abiertos[1].para], ['lider', null]);
 });
 
-test('bandeja: el titulo, el monto, la ruta y la hora mal escrita no salen en el resultado', () => {
-  const titulo = 'pagar 4.500.000 en /Users/inventado/ruta secreta-xyz';
-  const abiertos = parsearAbiertos(item('De Líder de Fábrica para Fábrica PI · 13-12 9h7', titulo));
-  const texto = JSON.stringify(abiertos);
-  for (const dato of ['4.500.000', '/Users', 'secreta-xyz', 'pagar', '9h7']) {
-    assert.equal(texto.includes(dato), false, dato);
-  }
-  assert.deepEqual(Object.keys(abiertos[0]).sort(), ['clave', 'de', 'para']);
+test('bandeja: cada item lleva exactamente clave, de, para, fecha, titulo y cuerpo (cerebro-2: el texto sale tal cual)', () => {
+  const titulo = 'texto inventado con <b>etiquetas</b> y «comillas»';
+  const abiertos = parsearAbiertos(item('De Líder de Fábrica para Fábrica PI · 13-12 09:07', titulo));
+  assert.deepEqual(Object.keys(abiertos[0]).sort(), ['clave', 'cuerpo', 'de', 'fecha', 'para', 'titulo']);
+  assert.equal(abiertos[0].titulo, titulo);
+  assert.equal(abiertos[0].fecha, '13-12 09:07');
 });
 
-test('bandeja: la cabecera sin cierre de negrita tampoco arrastra el titulo', () => {
-  const abiertos = parsearAbiertos('- [ ] **De Fábrica PI para Líder de Fábrica · 13-12 10:00 titulo-secreto-abc');
+test('bandeja: la cabecera sin cierre de negrita lleva el resto de la línea como título', () => {
+  const abiertos = parsearAbiertos('- [ ] **De Fábrica PI para Líder de Fábrica · 13-12 10:00 titulo-inventado-abc');
   assert.equal(abiertos.length, 1);
-  assert.equal(JSON.stringify(abiertos).includes('titulo-secreto-abc'), false);
+  assert.equal(abiertos[0].titulo, 'titulo-inventado-abc');
 });
 
 test('bandeja: acepta saltos de linea CRLF', () => {
@@ -143,7 +141,7 @@ test('bandeja: eventosDeCambio genera MENSAJE y CIERRE con de/para y omite roles
     'MENSAJE:null>ceo_idc',
     'MENSAJE:null>lider',
   ].sort());
-  for (const e of eventos) assert.deepEqual(Object.keys(e).sort(), ['de', 'para', 'tipo']);
+  for (const e of eventos) assert.deepEqual(Object.keys(e).sort(), ['de', 'detalle', 'para', 'texto', 'tipo']);
 });
 
 test('bandeja: resultados congelados', () => {
