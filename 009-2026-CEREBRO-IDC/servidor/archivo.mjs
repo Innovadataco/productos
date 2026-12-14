@@ -28,11 +28,11 @@ async function verificarCamino(raizReal, segmentos) {
 }
 
 /** Abre sin seguir enlaces ni bloquear (FIFO), exige archivo regular de un solo enlace duro dentro del tope y lo lee completo del descriptor. */
-async function leerDescriptor(ruta) {
+async function leerDescriptor(ruta, tope) {
   const fh = await open(ruta, ABRIR_SIN_ENLACES);
   try {
     const st = await fh.stat();
-    if (!st.isFile() || st.nlink > 1 || st.size > TOPE_ARCHIVO) return null;
+    if (!st.isFile() || st.nlink > 1 || st.size > tope) return null;
     const buffer = Buffer.alloc(st.size);
     const { bytesRead } = await fh.read(buffer, 0, st.size, 0);
     return buffer.subarray(0, bytesRead);
@@ -44,14 +44,15 @@ async function leerDescriptor(ruta) {
 /**
  * @param {string} raizReal realpath de la raíz
  * @param {readonly string[]} segmentos
+ * @param {number} [tope] bytes máximos del archivo (por omisión, `TOPE_ARCHIVO`)
  * @returns {Promise<Buffer | null>} null = no encontrado; lanza ante un error de lectura real
  */
-export async function leerArchivo(raizReal, segmentos) {
+export async function leerArchivo(raizReal, segmentos, tope = TOPE_ARCHIVO) {
   try {
     const ruta = await verificarCamino(raizReal, segmentos);
     if (ruta === null) return null;
     if (!(await realpath(ruta)).startsWith(raizReal + sep)) return null;
-    return await leerDescriptor(ruta);
+    return await leerDescriptor(ruta, tope);
   } catch (error) {
     if (AUSENTE.has(error?.code)) return null;
     throw error;

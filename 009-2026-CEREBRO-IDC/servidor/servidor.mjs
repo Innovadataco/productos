@@ -1,18 +1,21 @@
 // Servidor estático de producción de [009] Cerebro IDC. Solo 127.0.0.1; el túnel lo expone.
-// Uso: node servidor/servidor.mjs --raiz <carpeta absoluta> --puerto <n> --acceso <archivo absoluto>
+// Uso: node servidor/servidor.mjs --raiz <carpeta absoluta> --puerto <n> --acceso <archivo absoluto> [--login si|no]
 import { createServer } from 'node:http';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { leerArchivo, resolverRaiz } from './archivo.mjs';
+import { validarFoto } from '../sitio/esquema/validar.mjs';
 import { cargarAcceso, crearVerificador } from './acceso.mjs';
 import { leerSesion } from './cookie.mjs';
 import { cerrarSesion, iniciarSesion } from './login.mjs';
 import { armarEncabezados, redirigir, responder, responderError, responderFormulario } from './respuesta.mjs';
+import { crearCanal } from './canal.mjs';
 import { crearSesiones } from './sesiones.mjs';
 import { cargarEncabezados } from './encabezados.mjs';
 import { segmentosSeguros, tipoDe } from './ruta.mjs';
+import { crearVigilante, leerFoto } from './vigilar-foto.mjs';
 import {
-  ESTADOS, FRASES, LOOPBACK, MAX_CONEXIONES, PUERTO_MAX, PUERTO_MIN, SESION, TEXTOS, TIEMPO_SOCKET, TIEMPOS, TIPO_ERROR, TOPE_ENCABEZADOS,
+  ESTADOS, FOTO, FRASES, LOOPBACK, MAX_CONEXIONES, PUERTO_MAX, PUERTO_MIN, RUTA_EVENTOS, SESION, TEXTO_SIN_LOGIN, TEXTOS, TIEMPO_SOCKET, TIEMPOS, TIPO_ERROR, TOPE_ARCHIVO, TOPE_ENCABEZADOS, TOPE_FOTO,
 } from './constantes.mjs';
 
 const METODOS = new Set(['GET', 'HEAD']);
@@ -40,18 +43,26 @@ function sinSesion(contexto, req, res, ruta) {
   return responderError(res, contexto, ESTADOS.NO_AUTORIZADO, req.method === 'HEAD');
 }
 
+/** GET /eventos (flujo SSE, ya con sesión o en modo abierto); cualquier otro método da 405 con `Allow: GET`. */
+function atenderEventos(contexto, req, res) {
+  if (req.method !== 'GET') return responderError(res, contexto, ESTADOS.METODO_NO_PERMITIDO, false, { Allow: 'GET' });
+  return contexto.canal.conectar(req, res, leerSesion(req.headers.cookie));
+}
+
 async function atender(contexto, req, res) {
   const esHead = req.method === 'HEAD';
   const ruta = rutaDe(req.url);
   if (req.method === 'POST' && ruta === '/login') return iniciarSesion(contexto, req, res);
   if (req.method === 'POST' && ruta === '/logout') return cerrarSesion(contexto, req, res);
-  if (!contexto.sesiones.existe(leerSesion(req.headers.cookie))) return sinSesion(contexto, req, res, ruta);
+  if (!contexto.abierto && !contexto.sesiones.existe(leerSesion(req.headers.cookie))) return sinSesion(contexto, req, res, ruta);
   if (ruta === '/login' && req.method === 'GET') return redirigir(res, contexto, '/');
+  if (ruta === RUTA_EVENTOS) return atenderEventos(contexto, req, res);
   if (!METODOS.has(req.method)) return responderError(res, contexto, ESTADOS.METODO_NO_PERMITIDO, false, { Allow: 'GET, HEAD' });
   const segmentos = segmentosSeguros(req.url);
   const tipo = segmentos === null ? null : tipoDe(segmentos);
   if (tipo === null) return responderError(res, contexto, ESTADOS.NO_ENCONTRADO, esHead);
-  const datos = await leerArchivo(contexto.raizReal, segmentos);
+  const esFoto = segmentos.length === 1 && segmentos[0] === FOTO;
+  const datos = await leerArchivo(contexto.raizReal, segmentos, esFoto ? TOPE_FOTO : TOPE_ARCHIVO);
   if (datos === null) return responderError(res, contexto, ESTADOS.NO_ENCONTRADO, esHead);
   return responder(res, contexto, { estado: ESTADOS.OK, cuerpo: datos, tipo, esHead });
 }
@@ -62,12 +73,23 @@ function alFallar(res, contexto, esHead) {
   return responderError(res, contexto, ESTADOS.ERROR_INTERNO, esHead);
 }
 
+/** El canal de eventos (queda en `contexto.canal`) y su vigilante de la foto, con lo inyectado por las pruebas. */
+function armarFlujo(contexto, opcionesCanal, opcionesVigilante) {
+  contexto.canal = crearCanal({
+    contexto, leer: () => leerFoto(contexto.raizReal), validar: validarFoto, sesiones: contexto.sesiones, abierto: contexto.abierto, ...opcionesCanal,
+  });
+  return crearVigilante({ raizReal: contexto.raizReal, alCambiar: contexto.canal.revisar, ...opcionesVigilante });
+}
+
 /**
  * Arranca el servidor en 127.0.0.1 (fijo).
- * @param {{raiz: string, puerto: number, acceso: string, rutaEncabezados?: string | URL, tiempos?: object, reloj?: () => number, tiempoCuerpoMs?: number}} opciones
+ * @param {{raiz: string, puerto: number, acceso: string, rutaEncabezados?: string | URL, tiempos?: object, reloj?: () => number, tiempoCuerpoMs?: number, abierto?: boolean, canal?: object, vigilante?: object}} opciones
+ *   `abierto: true` (solo ese valor) salta el chequeo de sesión; `acceso` sigue siendo obligatorio y se carga igual.
+ *   `canal` y `vigilante` inyectan lo del flujo de eventos (ping, tope, avisos; vigilante de carpeta y reloj) para las pruebas.
+ *   El canal queda en `servidor.canal`.
  * @returns {Promise<import('node:http').Server>}
  */
-export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos = {}, maxConexiones = MAX_CONEXIONES, limite = {}, reloj, tiempoCuerpoMs = SESION.tiempoCuerpoMs }) {
+export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos = {}, maxConexiones = MAX_CONEXIONES, limite = {}, reloj, tiempoCuerpoMs = SESION.tiempoCuerpoMs, abierto = false, canal: opcionesCanal = {}, vigilante: opcionesVigilante = {} }) {
   if (!Number.isInteger(puerto) || puerto < 0 || (puerto !== 0 && (puerto < PUERTO_MIN || puerto > PUERTO_MAX))) {
     throw new Error('puerto inválido');
   }
@@ -77,7 +99,9 @@ export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos 
     verificar: crearVerificador(await cargarAcceso(acceso), limite),
     sesiones: crearSesiones({ ahora: reloj }),
     tiempoCuerpoMs,
+    abierto: abierto === true,
   };
+  const vigilante = armarFlujo(contexto, opcionesCanal, opcionesVigilante);
   const { socketTimeout = TIEMPO_SOCKET, ...config } = { ...TIEMPOS, ...tiempos };
   const servidor = createServer({ maxHeaderSize: TOPE_ENCABEZADOS, connectionsCheckingInterval: config.connectionsCheckingInterval, ...config }, (req, res) => {
     res.sendDate = false;
@@ -86,10 +110,19 @@ export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos 
   servidor.maxConnections = maxConexiones;
   servidor.setTimeout(socketTimeout);
   servidor.on('clientError', (error, socket) => errorDeSocket(contexto, socket, CODIGO_ERROR_CLIENTE[error.code] ?? ESTADOS.SOLICITUD_INVALIDA));
-  await new Promise((resolver, rechazar) => {
-    servidor.once('error', rechazar);
-    servidor.listen({ port: puerto, host: LOOPBACK }, () => { servidor.off('error', rechazar); resolver(); });
-  });
+  servidor.canal = contexto.canal;
+  servidor.on('close', () => { vigilante.detener(); contexto.canal.detener(); });
+  try {
+    await vigilante.revisar();
+    await new Promise((resolver, rechazar) => {
+      servidor.once('error', rechazar);
+      servidor.listen({ port: puerto, host: LOOPBACK }, () => { servidor.off('error', rechazar); resolver(); });
+    });
+  } catch (error) {
+    vigilante.detener();
+    contexto.canal.detener();
+    throw error;
+  }
   return servidor;
 }
 
@@ -101,24 +134,34 @@ export function cerrar(servidor) {
   });
 }
 
-const OPCIONES = ['--raiz', '--puerto', '--acceso'];
+const OBLIGATORIAS = ['--raiz', '--puerto', '--acceso'];
+const PERMITIDAS = [...OBLIGATORIAS, '--login'];
+const LARGO_MIN = OBLIGATORIAS.length * 2;
+const LARGO_MAX = PERMITIDAS.length * 2;
+const LOGIN = Object.freeze({ si: false, no: true });
 
-/** Lee `--raiz <ruta> --puerto <n> --acceso <ruta>`: lista cerrada, sin `=`, sin repetir. Devuelve null si no sirve. */
+/**
+ * Lee `--raiz <ruta> --puerto <n> --acceso <ruta> [--login si|no]`: lista cerrada, sin `=`, sin repetir.
+ * `abierto` es true solo con `--login no`. Devuelve null si no sirve.
+ */
 export function leerOpciones(argv) {
-  if (argv.length !== OPCIONES.length * 2) return null;
+  if (argv.length % 2 !== 0 || argv.length < LARGO_MIN || argv.length > LARGO_MAX) return null;
   const valores = new Map();
   for (let i = 0; i < argv.length; i += 2) {
     const [nombre, valor] = [argv[i], argv[i + 1]];
-    if (!OPCIONES.includes(nombre) || valores.has(nombre) || valor.startsWith('--')) return null;
+    if (!PERMITIDAS.includes(nombre) || valores.has(nombre) || valor.startsWith('--')) return null;
     valores.set(nombre, valor);
   }
+  if (!OBLIGATORIAS.every((nombre) => valores.has(nombre))) return null;
+  const login = valores.get('--login') ?? 'si';
+  if (!Object.hasOwn(LOGIN, login)) return null;
   const texto = valores.get('--puerto');
   const puerto = /^[1-9][0-9]{3,4}$/.test(texto) ? Number(texto) : NaN;
   if (!(puerto >= PUERTO_MIN && puerto <= PUERTO_MAX)) return null;
-  return { raiz: valores.get('--raiz'), puerto, acceso: valores.get('--acceso') };
+  return { raiz: valores.get('--raiz'), puerto, acceso: valores.get('--acceso'), abierto: LOGIN[login] };
 }
 
-const USO = 'uso: node servidor/servidor.mjs --raiz <carpeta absoluta> --puerto <n> --acceso <archivo absoluto>';
+const USO = 'uso: node servidor/servidor.mjs --raiz <carpeta absoluta> --puerto <n> --acceso <archivo absoluto> [--login si|no]';
 
 async function principal() {
   const opciones = leerOpciones(process.argv.slice(2));
@@ -128,6 +171,7 @@ async function principal() {
   }
   try {
     const servidor = await arrancar(opciones);
+    if (opciones.abierto) process.stdout.write(`${TEXTO_SIN_LOGIN}\n`);
     process.stdout.write(`escuchando en ${LOOPBACK}:${servidor.address().port}\n`);
     for (const senal of ['SIGTERM', 'SIGINT']) process.on(senal, () => cerrar(servidor).then(() => process.exit(0)));
   } catch {

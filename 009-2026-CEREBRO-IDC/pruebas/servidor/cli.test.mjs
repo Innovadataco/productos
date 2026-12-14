@@ -7,6 +7,7 @@ import { writeFile, mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cuerpoLogin, iniciarSesion, USUARIO_PRUEBA, CLAVE_PRUEBA, NOMBRE_COOKIE, crearArchivoAcceso, crearRaiz, pedir, pedirCrudo } from './ayuda.mjs';
+import { FOTO_BASE } from './ayuda-eventos.mjs';
 import { arrancar } from '../../servidor/servidor.mjs';
 
 const SERVIDOR = fileURLToPath(new URL('../../servidor/servidor.mjs', import.meta.url));
@@ -38,7 +39,7 @@ async function lanzar(raiz, puerto, acceso) {
 }
 
 test('9. arranca con la línea exacta, y peticiones normales y malas no escriben nada', async () => {
-  const t = await crearRaiz({ 'index.html': 'hola', 'foto.json': '{}' });
+  const t = await crearRaiz({ 'index.html': 'hola', 'foto.json': FOTO_BASE });
   const puerto = await puertoLibre();
   const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
@@ -70,7 +71,7 @@ test('9. arranca con la línea exacta, y peticiones normales y malas no escriben
 });
 
 test('9b. un error interno imprime solo un mensaje fijo, sin la ruta ni la raíz', async () => {
-  const t = await crearRaiz({ 'index.html': 'x', 'ilegible-unico.html': 'x' });
+  const t = await crearRaiz({ 'index.html': 'x', 'ilegible-unico.html': 'x', 'foto.json': FOTO_BASE });
   const puerto = await puertoLibre();
   const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
