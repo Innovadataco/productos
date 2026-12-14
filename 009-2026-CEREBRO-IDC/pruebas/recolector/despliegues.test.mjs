@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { leerDespliegues, leerPlist, MAXIMO_DESPLIEGUES } from '../../recolector/despliegues.mjs';
+import { leerDespliegues, leerPlist, MAXIMO_DESPLIEGUES, RUTA_PLUTIL } from '../../recolector/despliegues.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
@@ -173,16 +172,80 @@ test('despliegues: con el sistema de archivos real, la hora es el birthtime de l
   });
 });
 
-const hayPlutil = (() => { try { execFileSync('plutil', ['-help'], { stdio: 'ignore' }); return true; } catch (e) { return e.status !== undefined && e.code !== 'ENOENT'; } })();
+/** Ejecutable falso de plutil: solo responde si lo llaman con `-convert json -o - <plist>`; si no, sale con 1. */
+function crearPlutilFalso(dir, plist, json, { sale1 = false } = {}) {
+  const salida = path.join(dir, 'salida-falsa.json');
+  fs.writeFileSync(salida, typeof json === 'string' ? json : JSON.stringify(json));
+  const falso = path.join(dir, 'plutil-falso');
+  const guion = sale1 ? 'exit 1' : `[ "$#" -eq 5 ] && [ "$1" = "-convert" ] && [ "$2" = "json" ] && [ "$3" = "-o" ] && [ "$4" = "-" ] && [ "$5" = "${plist}" ] || exit 1\ncat "${salida}"`;
+  fs.writeFileSync(falso, `#!/bin/sh\n${guion}\n`, { mode: 0o700 });
+  fs.chmodSync(falso, 0o700);
+  return falso;
+}
 
-test('despliegues: con plutil real y un plist inventado en XML se marca el sha de produccion', { skip: !hayPlutil && 'sin plutil en este sistema' }, async () => {
+test('despliegues: el valor por omisión de la ruta de plutil es /usr/bin/plutil', async () => {
+  assert.equal(RUTA_PLUTIL, '/usr/bin/plutil');
+  const ruta = '/ruta/inventada/web.plist';
+  const a = plutilFalso({ json: plistCon(`/x/ejecutable/${SHA_A}/s.mjs`) });
+  await leerPlist({ ruta, execFile: a.execFile });
+  const b = plutilFalso({ json: plistCon(`/x/ejecutable/${SHA_A}/s.mjs`) });
+  await leerDespliegues({ ejecutables: '/no/existe', plistWeb: ruta, execFile: b.execFile, registrar: () => {} });
+  const c = plutilFalso({ json: plistCon(`/x/ejecutable/${SHA_A}/s.mjs`) });
+  await conTemporal(async (d) => {
+    await leerDespliegues({ ejecutables: montar(d, { carpetas: [SHA_A] }), plistWeb: ruta, execFile: c.execFile, registrar: () => {} });
+  });
+  for (const falso of [a, c]) {
+    assert.equal(falso.llamadas.length, 1);
+    assert.equal(falso.llamadas[0].cmd, '/usr/bin/plutil');
+    assert.deepEqual(falso.llamadas[0].args, ['-convert', 'json', '-o', '-', ruta]);
+  }
+  assert.equal(b.llamadas.length, 0);
+});
+
+test('despliegues: con un ejecutable falso de plutil (execFile real) se marca el sha de produccion', async () => {
   await conTemporal(async (d) => {
     const plist = path.join(d, 'web.plist');
-    fs.writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Label</key><string>com.inventado.web</string>
-<key>ProgramArguments</key><array><string>/usr/bin/node</string><string>/inventado/ejecutable/${SHA_C}/servidor.mjs</string></array></dict></plist>`);
-    const r = await leerPlist({ ruta: plist });
-    assert.deepEqual(r, { ok: true, valor: SHA_C });
+    const falso = crearPlutilFalso(d, plist, { Label: 'com.inventado.web', ProgramArguments: ['/usr/bin/node', `/inventado/ejecutable/${SHA_C}/servidor.mjs`] });
+    assert.deepEqual(await leerPlist({ ruta: plist, rutaPlutil: falso }), { ok: true, valor: SHA_C });
+    const raiz = montar(d, { carpetas: [SHA_C, SHA_A] });
+    const fechas = { [SHA_C]: { birthtimeMs: AHORA - 1000 }, [SHA_A]: { birthtimeMs: AHORA - 2000 } };
+    const r = await leerDespliegues({ ejecutables: raiz, plistWeb: plist, estadisticas: estadisticasDe(fechas), rutaPlutil: falso, registrar: () => {} });
+    assert.deepEqual(r.valor.map((e) => e.texto), [`${SHA_C} · EN PRODUCCIÓN`, SHA_A]);
   });
+});
+
+test('despliegues: con el ejecutable falso, otras claves con /ejecutable/<sha> fuera de ProgramArguments se ignoran', async () => {
+  await conTemporal(async (d) => {
+    const plist = path.join(d, 'web.plist');
+    const json = {
+      Otra: `/inventado/ejecutable/${SHA_A}/x`,
+      WorkingDirectory: `/inventado/ejecutable/${SHA_B}/y`,
+      EnvironmentVariables: { RUTA: `/inventado/ejecutable/${SHA_A}/z` },
+      ProgramArguments: ['/usr/bin/node', `/inventado/ejecutable/${SHA_C}/servidor.mjs`],
+    };
+    assert.deepEqual(await leerPlist({ ruta: plist, rutaPlutil: crearPlutilFalso(d, plist, json) }), { ok: true, valor: SHA_C });
+    const sin = { ...json, ProgramArguments: ['/usr/bin/node'] };
+    assert.deepEqual(await leerPlist({ ruta: plist, rutaPlutil: crearPlutilFalso(d, plist, sin) }), { ok: true, valor: null });
+  });
+});
+
+test('despliegues: con el ejecutable falso, si sale con 1 o lo llaman con otros argumentos da { ok: false }', async () => {
+  await conTemporal(async (d) => {
+    const plist = path.join(d, 'web.plist');
+    const json = { ProgramArguments: [`/inventado/ejecutable/${SHA_C}/s`] };
+    assert.deepEqual(await leerPlist({ ruta: plist, rutaPlutil: crearPlutilFalso(d, plist, json, { sale1: true }) }), { ok: false });
+    assert.deepEqual(await leerPlist({ ruta: path.join(d, 'otro.plist'), rutaPlutil: crearPlutilFalso(d, plist, json) }), { ok: false });
+  });
+});
+
+test('despliegues: rutaPlutil relativa o que no es cadena da { ok: false } y no ejecuta nada', async () => {
+  for (const mala of ['plutil', './plutil', '', null, 5, {}, ['/usr/bin/plutil']]) {
+    const falso = plutilFalso({ json: plistCon(`/x/ejecutable/${SHA_A}/s.mjs`) });
+    assert.deepEqual(await leerPlist({ ruta: '/p', execFile: falso.execFile, rutaPlutil: mala }), { ok: false });
+    assert.equal(falso.llamadas.length, 0);
+    const otro = plutilFalso({ json: plistCon(`/x/ejecutable/${SHA_A}/s.mjs`) });
+    const r = await leerDespliegues({ ejecutables: '/no/existe', plistWeb: '/p', execFile: otro.execFile, rutaPlutil: mala, registrar: () => {} });
+    assert.equal(r.ok, true);
+    assert.equal(otro.llamadas.length, 0);
+  }
 });

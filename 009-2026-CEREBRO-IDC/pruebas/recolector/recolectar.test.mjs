@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { recolectar, dependenciasReales } from '../../recolector/recolectar.mjs';
 import { SALIDAS, salidaCaida } from '../../recolector/config.mjs';
+import { leerDespliegues } from '../../recolector/despliegues.mjs';
 import { crearGit } from '../../recolector/git.mjs';
 import { MINUTO_MS, HORA_MS } from '../../recolector/constantes.mjs';
 import { horaBogota } from '../../recolector/tiempo.mjs';
@@ -433,13 +433,24 @@ test('recolectar: dependenciasReales trae un cache de sha para el historial y se
 
 // ---------- despliegues de Cerebro ----------
 
-const hayPlutil = (() => { try { execFileSync('plutil', ['-help'], { stdio: 'ignore' }); return true; } catch (e) { return e.code !== 'ENOENT'; } })();
+/** Ejecutable falso de plutil: exige `-convert json -o - <plist>` y, si coincide, imprime el JSON del sha de produccion. */
+function crearPlutilFalso(dir, plist, sha) {
+  const salida = path.join(dir, 'salida-falsa.json');
+  fs.writeFileSync(salida, JSON.stringify({ Label: 'com.inventado.web', ProgramArguments: ['/usr/bin/node', `/inventado/ejecutable/${sha}/servidor.mjs`] }));
+  const falso = path.join(dir, 'plutil-falso');
+  fs.writeFileSync(falso, `#!/bin/sh\n[ "$#" -eq 5 ] && [ "$1" = "-convert" ] && [ "$2" = "json" ] && [ "$3" = "-o" ] && [ "$4" = "-" ] && [ "$5" = "${plist}" ] || exit 1\ncat "${salida}"\n`, { mode: 0o700 });
+  fs.chmodSync(falso, 0o700);
+  return falso;
+}
 
-test('recolectar: las carpetas de ejecutables son eventos DESPLIEGUE y la del plist queda EN PRODUCCION', { skip: !hayPlutil && 'sin plutil en este sistema' }, async () => {
+test('recolectar: las carpetas de ejecutables son eventos DESPLIEGUE y la del plist queda EN PRODUCCION (con un ejecutable falso de plutil)', async () => {
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d, { despliegues: ['a1b2c3d4e5f6', '0123456789ab', 'no-es-un-sha'], shaProduccion: '0123456789ab' });
     fs.writeFileSync(path.join(esc.rutas.ejecutables, '0123456789ab.md5'), 'x');
-    const { deps } = conEspias(esc);
+    const falso = crearPlutilFalso(d, esc.config.plistWeb, '0123456789ab');
+    const { deps } = conEspias(esc, {
+      leerDespliegues: () => leerDespliegues({ ejecutables: esc.config.ejecutables, plistWeb: esc.config.plistWeb, registrar: () => {}, rutaPlutil: falso }),
+    });
     const antes = Date.now();
     assert.equal((await correr(esc, deps, antes)).ok, true);
     const foto = JSON.parse(leerFoto(esc));

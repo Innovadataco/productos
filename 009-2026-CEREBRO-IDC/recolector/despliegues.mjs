@@ -22,7 +22,7 @@ const MARCA_PRODUCCION = ' · EN PRODUCCIÓN';
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** `plutil` con ruta absoluta: no se toma del PATH. */
-const RUTA_PLUTIL = '/usr/bin/plutil';
+export const RUTA_PLUTIL = '/usr/bin/plutil';
 
 /** Ejecuta un proceso sin shell y devuelve su salida estandar. */
 const correr = (execFile, cmd, args) => new Promise((resolver, rechazar) => {
@@ -34,14 +34,17 @@ const correr = (execFile, cmd, args) => new Promise((resolver, rechazar) => {
 
 /**
  * El sha12 de produccion segun el plist: la primera cadena de `ProgramArguments` con `/ejecutable/<sha12>`.
- * @param {{ruta: string, execFile?: Function}} datos
+ * `rutaPlutil` es SOLO para pruebas: existe unicamente como argumento de la funcion (nunca por linea de
+ * comandos, entorno, config ni plist) y debe ser una ruta absoluta; si no, `{ ok: false }` sin ejecutar nada.
+ * @param {{ruta: string, execFile?: Function, rutaPlutil?: string}} datos
  * @returns {Promise<{ok: true, valor: string|null}|{ok: false}>} `valor` es `null` si ningun argumento lo trae
  */
-export async function leerPlist({ ruta, execFile = ejecutarProceso }) {
+export async function leerPlist({ ruta, execFile = ejecutarProceso, rutaPlutil = RUTA_PLUTIL }) {
   if (typeof ruta !== 'string' || !path.isAbsolute(ruta)) return { ok: false };
+  if (typeof rutaPlutil !== 'string' || !path.isAbsolute(rutaPlutil)) return { ok: false };
   let plist;
   try {
-    plist = JSON.parse(await correr(execFile, RUTA_PLUTIL, ['-convert', 'json', '-o', '-', ruta]));
+    plist = JSON.parse(await correr(execFile, rutaPlutil, ['-convert', 'json', '-o', '-', ruta]));
   } catch {
     return { ok: false };
   }
@@ -79,12 +82,12 @@ async function horaDe(ruta, estadisticas, avisos) {
 /**
  * @param {{
  *   ejecutables: string, plistWeb: string, estadisticas?: (ruta: string) => Promise<{birthtimeMs: number, mtimeMs: number}>,
- *   execFile?: Function, registrar?: (linea: string) => void
+ *   execFile?: Function, registrar?: (linea: string) => void, rutaPlutil?: string (solo pruebas, ver `leerPlist`)
  * }} datos
  * @returns {Promise<Readonly<{ok: true, valor: object[]}>>} eventos DESPLIEGUE internos (con `ms`), del mas nuevo al mas viejo
  */
 export async function leerDespliegues({
-  ejecutables, plistWeb, estadisticas = (ruta) => fs.lstat(ruta), execFile = ejecutarProceso, registrar = () => {},
+  ejecutables, plistWeb, estadisticas = (ruta) => fs.lstat(ruta), execFile = ejecutarProceso, registrar = () => {}, rutaPlutil = RUTA_PLUTIL,
 }) {
   const nombres = await listarCarpetas(ejecutables);
   if (nombres === null) {
@@ -99,7 +102,7 @@ export async function leerDespliegues({
   }
   if (avisos.sinBirthtime) registrar('despliegues: sin birthtime, se usa el mtime');
   const recientes = carpetas.sort((a, b) => b.ms - a.ms || (a.nombre < b.nombre ? -1 : 1)).slice(0, MAXIMO_DESPLIEGUES);
-  const plist = await leerPlist({ ruta: plistWeb, execFile });
+  const plist = await leerPlist({ ruta: plistWeb, execFile, rutaPlutil });
   if (!plist.ok) registrar('despliegues: el plist de la web no se pudo leer, ninguno queda EN PRODUCCION');
   const enProduccion = plist.ok ? plist.valor : null;
   return ok(recientes.map(({ nombre, ms }) => ({
