@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { OPCIONES, SALIDAS, DESTINO, salidaCaida, leerConfig } from '../../recolector/config.mjs';
+
+const CLAVES = {
+  '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos',
+  '--vigia': 'vigia', '--repo-codigo': 'repoCodigo', '--repo-gestion': 'repoGestion', '--estado': 'estado',
+  '--entrega': 'entrega', '--python': 'python', '--detector-vivo': 'detectorVivo', '--detector-r2f': 'detectorR2f',
+};
+const completo = () => Object.keys(CLAVES).flatMap((o) => [o, `/ruta/inventada${o}`]);
+const FALLA = { ok: false, codigo: 'CONFIG' };
+
+test('config: las opciones son la lista cerrada de doce', () => {
+  assert.deepEqual([...OPCIONES].sort(), Object.keys(CLAVES).sort());
+});
+
+test('config: con las doce opciones devuelve las doce rutas con su nombre', () => {
+  const r = leerConfig(completo());
+  assert.equal(r.ok, true);
+  assert.deepEqual(Object.keys(r.valor).sort(), Object.values(CLAVES).sort());
+  for (const [opcion, clave] of Object.entries(CLAVES)) assert.equal(r.valor[clave], `/ruta/inventada${opcion}`);
+  assert.ok(Object.isFrozen(r));
+  assert.ok(Object.isFrozen(r.valor));
+});
+
+test('config: el orden de las opciones no importa', () => {
+  const pares = Object.keys(CLAVES).map((o) => [o, `/r${o}`]).reverse();
+  assert.equal(leerConfig(pares.flat()).ok, true);
+});
+
+test('config: una opcion faltante, desconocida o repetida es CONFIG', () => {
+  const base = completo();
+  for (const o of Object.keys(CLAVES)) {
+    const i = base.indexOf(o);
+    assert.deepEqual({ ...leerConfig([...base.slice(0, i), ...base.slice(i + 2)]) }, FALLA, `falta ${o}`);
+  }
+  assert.deepEqual({ ...leerConfig([...base, '--otra', '/x']) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...base, '--odin', '/otra']) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...base, '--help']) }, FALLA);
+});
+
+test('config: valores que no son una ruta absoluta limpia son CONFIG', () => {
+  const con = (opcion, valor) => completo().map((x, i, a) => (a[i - 1] === opcion ? valor : x));
+  for (const malo of ['relativa', '', '--estado', 'a\0b', '/a/../b', '~/x', '/x\n']) {
+    assert.deepEqual({ ...leerConfig(con('--vigia', malo)) }, FALLA, JSON.stringify(malo));
+  }
+});
+
+test('config: sin valor al final, formato --opcion=valor o entradas que no son lista dan CONFIG', () => {
+  assert.deepEqual({ ...leerConfig([...completo(), '--estado']) }, FALLA);
+  assert.deepEqual({ ...leerConfig(completo().map((x) => (x === '--odin' ? '--odin=/x' : x))) }, FALLA);
+  for (const x of [undefined, null, 'texto', 5, {}, [], [1, 2], [null]]) assert.deepEqual({ ...leerConfig(x) }, FALLA);
+});
+
+test('config: el error no lleva el valor recibido', () => {
+  const r = leerConfig(['--odin', 'secreto-777']);
+  assert.equal(JSON.stringify(r).includes('secreto'), false);
+});
+
+test('salidas: valores distintos, entre 20 y 64, y la caida de cada paso es 60 mas el paso', () => {
+  const valores = Object.values(SALIDAS);
+  assert.equal(new Set(valores).size, valores.length);
+  for (const v of valores) assert.ok(v >= 20 && v <= 64, String(v));
+  assert.deepEqual([1, 2, 3, 4].map(salidaCaida), [61, 62, 63, 64]);
+  assert.equal(SALIDAS.CONFIG, 20);
+  assert.equal(SALIDAS.ESQUEMA_RECHAZA, 31);
+  assert.equal(SALIDAS.DETECTOR_R2F, 42);
+  assert.equal(SALIDAS.RELOJ, 28);
+});
+
+test('salidas: la tabla DESTINO da el paso y el codigo de cada salida', () => {
+  const esperado = {
+    [SALIDAS.BANDEJA]: [1, 'FUENTE'], [SALIDAS.HISTORIAL]: [1, 'FUENTE'], [SALIDAS.ODIN]: [1, 'FUENTE'], [SALIDAS.SESIONES]: [1, 'FUENTE'],
+    [SALIDAS.VIGIA]: [1, 'FUENTE'], [SALIDAS.COMMITS]: [1, 'FUENTE'], [SALIDAS.ESTADO]: [1, 'FUENTE'], [SALIDAS.RELOJ]: [1, 'FUENTE'],
+    [SALIDAS.ESQUEMA_RECHAZA]: [2, 'ESQUEMA'], [SALIDAS.ESQUEMA_FALLA]: [2, 'ESQUEMA'],
+    [SALIDAS.DETECTOR_VIVO]: [3, 'DETECTOR'], [SALIDAS.DETECTOR_R2F]: [3, 'DETECTOR'],
+    [SALIDAS.ENTREGA]: [4, 'ENTREGA'], [SALIDAS.ESTADO_GUARDAR]: [4, 'ENTREGA'],
+    61: [1, 'CAIDA'], 62: [2, 'CAIDA'], 63: [3, 'CAIDA'], 64: [4, 'CAIDA'],
+  };
+  const obtenido = Object.fromEntries(Object.entries(DESTINO).map(([k, v]) => [k, [v.paso, v.codigo]]));
+  assert.deepEqual(obtenido, Object.fromEntries(Object.entries(esperado).map(([k, v]) => [k, v])));
+  assert.equal(DESTINO[SALIDAS.CONFIG], undefined);
+});
+
+test('config: --estado y --entrega deben ser distintas y ninguna dentro de la otra', () => {
+  const con = (estado, entrega) => completo().map((v, i, a) => (a[i - 1] === '--estado' ? estado : a[i - 1] === '--entrega' ? entrega : v));
+  assert.equal(leerConfig(con('/x/a', '/x/b')).ok, true);
+  assert.equal(leerConfig(con('/x/a', '/x/ab')).ok, true, 'prefijo de texto no es anidamiento');
+  for (const [estado, entrega] of [
+    ['/x/a', '/x/a'], ['/x/a', '/x/a/'], ['/x/a/', '/x/a'], ['/x/a', '/x/a/b'], ['/x/a/b', '/x/a'], ['/x/a/b/', '/x/a'],
+  ]) {
+    assert.deepEqual({ ...leerConfig(con(estado, entrega)) }, FALLA, `${estado} ${entrega}`);
+  }
+});
