@@ -15,7 +15,7 @@
 <div class="pagina" id="fondo">
 <header class="cabecera">
 <div class="cab-fila">
-<div class="marca"><span class="etiqueta">IDC · CEREBRO</span> <h1 class="valor">CONTROL DE OPERACIÓN</h1></div>
+<div class="marca"><span class="etiqueta">IDC · CEREBRO</span> <h1 class="valor" id="titulo-pagina" tabindex="-1">CONTROL DE OPERACIÓN</h1></div>
 <form method="post" action="/logout"><button type="submit">Cerrar sesión</button></form>
 </div>
 <div class="celdas">
@@ -32,7 +32,6 @@
 <p class="aviso" id="aviso-cargando">Cargando la foto…</p>
 <p class="aviso c-rojo" id="aviso-error">No se pudo leer la foto. Se reintenta cada minuto.</p>
 </div>
-<div class="sr" id="estado-vivo" aria-live="polite"></div>
 </div>
 <a class="saltar" href="#consola">Saltar al flujo de mensajes</a>
 <section class="mapa" id="mapa" tabindex="-1" aria-label="Mapa del flujo">
@@ -57,6 +56,7 @@
 <p id="pie-1"></p>
 </footer>
 </div>
+<div class="sr" id="estado-vivo" aria-live="polite"></div>
 <div class="sr" id="vivo" aria-live="polite"></div>
 <div class="hoja" id="hoja" role="region" aria-labelledby="hoja-titulo">
 <div class="panel-cab"><h3 id="hoja-titulo" tabindex="-1"></h3><button type="button" class="panel-cerrar" id="hoja-cerrar" aria-label="Cerrar el panel">Cerrar</button></div>

@@ -99,9 +99,9 @@ test('N2: owner y repo de gh repo solo con su forma; K/K2 da null', () => {
   assert.equal(objetivoDe(`gh repo view o_x/r`), null);
 });
 
-test('N2: el host de ssh solo sale con forma de dominio o IPv4; sin punto da null', () => {
+test('N2: el host de ssh solo sale con forma de dominio, IPv4 o alias corto', () => {
   assert.equal(objetivoDe(`ssh ${K}`), null);
-  assert.equal(objetivoDe('ssh host-corto ls'), null);
+  assert.equal(objetivoDe('ssh host-corto ls'), 'host-corto');
   assert.equal(objetivoDe(`ssh u@${K}.example.invalid`), null);
   assert.equal(objetivoDe('ssh srv.example.invalid'), 'srv.example.invalid');
   assert.equal(objetivoDe('ssh -p 22 admin@srv.example.invalid ls'), 'srv.example.invalid');
@@ -210,4 +210,30 @@ test('N5: dos llamadas iguales en la misma linea se conservan en la primera lect
     const r = await leerArchivos({ estado: estadoInicial(), archivos: [archivo], ahoraMs: ahora });
     assert.equal(r.estado.llamadas.length, 2);
   });
+});
+
+// ---------- M-1: alias de ssh ----------
+
+test('M-1: alias legítimos de ssh salen: «ssh vps», «ssh admin@srv» y «ssh srv-1 ls»', () => {
+  assert.equal(objetivoDe('ssh vps'), 'vps');
+  assert.equal(objetivoDe('ssh admin@srv'), 'srv');
+  assert.equal(objetivoDe('ssh srv-1 ls'), 'srv-1');
+});
+
+test('M-1: un valor falso de 25 caracteres con la forma del alias NO sale', () => {
+  const largo = `a${'z9q'.repeat(8)}`;
+  assert.equal(largo.length, 25);
+  assert.equal(objetivoDe(`ssh ${largo}`), null);
+  assert.equal(objetivoDe(`ssh u@${largo} ls`), null);
+});
+
+test('M-1: límite declarado: un valor de 24 caracteres hexadecimales que empieza por letra SÍ sale', () => {
+  const hex = `a${'f09'.repeat(7)}b0`.slice(0, 24);
+  assert.equal(hex.length, 24);
+  assert.match(hex, /^[a-f][a-f0-9]{23}$/);
+  assert.equal(objetivoDe(`ssh ${hex}`), hex);
+});
+
+test('M-1: no salen alias con mayúsculas, guion bajo, cifra inicial ni vacío', () => {
+  for (const malo of ['Srv', 'srv_1', '1srv', '-srv', 'sr$v']) assert.equal(objetivoDe(`ssh ${malo}`), null, malo);
 });

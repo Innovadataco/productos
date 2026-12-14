@@ -125,6 +125,8 @@ function enlazar(doc, est) {
   }
   for (const [id, l] of est.dibujo.lineas) {
     l.toque.addEventListener('click', () => abrirLinea(doc, est, id));
+    // Un lector de pantalla activa la zona (aria-hidden el toque) con «click»: solo si la línea está viva.
+    l.zona.addEventListener('click', () => { if (l.zona.classList.contains('viva')) abrirLinea(doc, est, id); });
     l.zona.addEventListener('keydown', teclado(() => abrirLinea(doc, est, id)));
     l.zona.addEventListener('focus', () => fijarClase(l.trazo, 'foco', true));
     l.zona.addEventListener('blur', () => fijarClase(l.trazo, 'foco', false));

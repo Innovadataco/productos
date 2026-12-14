@@ -138,16 +138,16 @@ async function leerRango(manejador, desde, largo) {
   return buffer.subarray(0, total);
 }
 
-/**
- * Lo nuevo de un archivo: desde su desplazamiento, o desde cero si se acorto; solo la cola si es enorme.
- * @returns {Promise<{ok: boolean, lineas?: string[], archivo?: object, leidos?: number}>}
- */
 /** Otro inodo, o el mismo tamano con otra hora de modificacion: el archivo se reescribio y no se puede seguir por desplazamiento. */
 function reescrito(previo, st) {
   if (previo.ino === undefined || previo.ino === null) return false;
   return st.ino !== previo.ino || (st.size === previo.desplazamiento && st.mtimeMs !== previo.mtimeMs);
 }
 
+/**
+ * Lo nuevo de un archivo: desde su desplazamiento, o desde cero si se acorto; solo la cola si es enorme.
+ * @returns {Promise<{ok: boolean, lineas?: string[], archivo?: object, leidos?: number}>}
+ */
 async function leerNuevo(ruta, previo, maximoBytes) {
   const abierto = await abrirRegular(ruta);
   if (!abierto.ok) return { ok: false };

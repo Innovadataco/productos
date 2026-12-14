@@ -158,6 +158,8 @@ const RE_ETIQUETA = /^[a-z0-9-]{1,63}$/;
 const RE_TLD = /^[a-z]{2,63}$/;
 const RE_IPV4 = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
 const TOPE_HOST = 253;
+/** Un alias de ~/.ssh/config: una etiqueta de hasta 24 caracteres, en minúsculas, que empieza por letra. */
+const RE_ALIAS = /^[a-z][a-z0-9-]{0,23}$/;
 
 const cuadra = (re, v) => LITERALES_GH.has(v) || re.test(v);
 
@@ -172,10 +174,10 @@ function endpointValido(endpoint) {
   return p[0] === 'search' && p.length === 2 && RE_PALABRA.test(p[1]);
 }
 
-/** Un dominio (etiquetas y TLD alfabetico, al menos un punto) o una IPv4. */
+/** Un dominio (etiquetas y TLD alfabetico, al menos un punto), una IPv4 o un alias corto de ssh. */
 function hostValido(host) {
   if (host.length > TOPE_HOST) return false;
-  if (RE_IPV4.test(host)) return true;
+  if (RE_IPV4.test(host) || RE_ALIAS.test(host)) return true;
   const e = host.toLowerCase().split('.');
   return e.length >= 2 && e.slice(0, -1).every((x) => RE_ETIQUETA.test(x) && !x.startsWith('-') && !x.endsWith('-')) && RE_TLD.test(e.at(-1));
 }

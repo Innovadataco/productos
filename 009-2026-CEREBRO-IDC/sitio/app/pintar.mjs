@@ -240,12 +240,14 @@ export function pintarSinFoto(doc, estado, tiempoReal = false) {
   colorear(elemento(doc, 'cab-estado'), FIJOS.sinDatos.color);
   for (const id of ['cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1']) poner(elemento(doc, id), '');
   poner(elemento(doc, 'estado-vivo'), estado === 'error' ? ESTADO_SIN_DATOS : '');
-  cerrarPanel(doc);
+  const habiaPanel = cerrarPanel(doc);
   vaciarGrafo(doc);
   pintarConsola(doc, { filas: [], sinEventos: null });
   pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' }, []);
   pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' }, []);
   estadoPagina(doc, `estado-${estado}`);
+  // cerrarPanel dejó el foco en #mapa, que este estado oculta: pasa al título de la página.
+  if (habiaPanel) elemento(doc, 'titulo-pagina').focus?.({ preventScroll: true });
   return cambioEstado;
 }
 

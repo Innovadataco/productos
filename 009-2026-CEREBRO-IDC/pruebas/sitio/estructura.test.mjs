@@ -141,7 +141,7 @@ test('HTML (a11y): header y footer fuera de main, un h1 con el título y la regi
   assert.ok(HTML.indexOf('</main>') < HTML.indexOf('<footer'));
   assert.equal((HTML.match(/<main\b/g) ?? []).length, 1);
   assert.equal((HTML.match(/<h1\b/g) ?? []).length, 1);
-  assert.match(HTML, /<h1 class="valor">CONTROL DE OPERACIÓN<\/h1>/);
+  assert.match(HTML, /<h1 class="valor" id="titulo-pagina" tabindex="-1">CONTROL DE OPERACIÓN<\/h1>/);
   const regiones = [...HTML.matchAll(/<div role="status"[^>]*>([\s\S]*?)<\/div>/g)];
   assert.equal(regiones.length, 1);
   for (const id of ['aviso-cargando', 'aviso-error']) assert.ok(regiones[0][1].includes(`id="${id}"`), id);
@@ -279,4 +279,17 @@ test('CSS toque: la capa de foco de las líneas nunca recibe toques y la capa de
   assert.match(cuerpo('.grafo .zona'), /pointer-events:none;/);
   assert.match(cuerpo('.grafo .toque-linea'), /pointer-events:none;/);
   assert.match(cuerpo('.grafo .toque-linea.viva'), /pointer-events:stroke;/);
+});
+
+test('CSS N4: el aro de foco de una línea se distingue del estado encendido: trazo de 4 o más y halo oscuro', () => {
+  const regla = reglas(/^\.grafo \.foco$/).join(' ');
+  const ancho = Number(/stroke-width:\s*([\d.]+)/.exec(regla)?.[1]);
+  assert.ok(ancho >= 4, `stroke-width ${ancho}`);
+  assert.match(regla, /stroke:\s*#fff/);
+  assert.match(regla, /filter:\s*drop-shadow\([^)]*(?:#000|#0[0-9a-f]{2}\b|rgba?\(\s*0)/i, 'halo oscuro detrás');
+});
+
+test('N6: #estado-vivo está junto a #vivo, fuera de #fondo (que es inert con la hoja abierta)', () => {
+  assert.ok(HTML.indexOf('id="estado-vivo"') > HTML.indexOf('id="pie-1"'), 'va después del pie, o sea fuera de #fondo');
+  assert.match(HTML, /<div class="sr" id="estado-vivo" aria-live="polite"><\/div>\n<div class="sr" id="vivo" aria-live="polite"><\/div>/);
 });

@@ -122,7 +122,7 @@ h1.valor { margin: 0; overflow-wrap: anywhere; font: 700 .875rem var(--fuente-no
 .grafo .nivel-1 { stroke: var(--encendido); stroke-width: 2.6; filter: drop-shadow(0 0 3px var(--encendido)); }
 .grafo .nivel-2 { stroke: var(--encendido); stroke-width: 2.1; }
 .grafo .nivel-3 { stroke: #2fb8aa; stroke-width: 1.8; }
-.grafo .foco { stroke: #fff; stroke-width: 3; filter: none; }
+.grafo .foco { stroke: #fff; stroke-width: 5; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000); }
 .grafo .zona { fill: none; stroke: transparent; pointer-events: none; outline: none; }
 .grafo .toque-linea { fill: none; stroke: transparent; pointer-events: none; outline: none; }
 .grafo .toque-linea.viva { pointer-events: stroke; cursor: pointer; }

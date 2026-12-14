@@ -46,7 +46,7 @@ export function panelCaja(caja, nucleo, contexto, activa) {
   const base = /** @type {any} */ (CAJA_POR_ID.get(caja.id));
   const usa = quienLaUsa(caja.id, contexto.flujo);
   const filas = [
-    ['Estado', caja.estado.texto], ['Ahora', caja.completo], ['Desde', caja.desde === null ? 'sin dato' : `hace ${caja.desde}`],
+    ['Estado', caja.estado.texto.replace(/~$/, '')], ['Ahora', caja.completo], ['Desde', caja.desde === null ? 'sin dato' : `hace ${caja.desde}`],
     ['Actividad', activa ? MUCHAS : POCAS],
     ...(nucleo.filas ?? []), ...(usa === null ? [] : [['La usa más', usa]]),
   ];

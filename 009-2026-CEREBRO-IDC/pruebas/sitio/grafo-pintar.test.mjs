@@ -194,3 +194,24 @@ test('las demás cajas llevan también la edad abreviada al principio de su lín
   assert.ok(cola('ceo_idc').startsWith(' · 6m · '), cola('ceo_idc'));
   assert.ok(cola('github').startsWith(' · 5m · '), cola('github'));
 });
+
+test('N1: la zona de foco de una línea encendida abre el panel con «click» (lector de pantalla), sin pasar por el toque', () => {
+  const e = entorno();
+  pintarGrafo(e.doc, modelo(), e.opciones);
+  const viva = e.creados.filter((c) => c.clases.has('zona') && c.clases.has('viva'))[0];
+  assert.ok(viva !== undefined);
+  assert.equal(e.elementos.get('hoja')?.clases.has('abierta'), false);
+  viva.disparar('click');
+  assert.equal(e.elementos.get('hoja')?.clases.has('abierta'), true);
+  assert.match(e.elementos.get('hoja-titulo')?.textContent ?? '', /→/);
+});
+
+test('N1: el «click» sobre una zona apagada no abre nada', () => {
+  const e = entorno();
+  pintarGrafo(e.doc, modelo(), e.opciones);
+  const apagada = e.creados.filter((c) => c.clases.has('zona') && !c.clases.has('viva'))[0];
+  assert.ok(apagada !== undefined);
+  apagada.disparar('click');
+  assert.equal(e.elementos.get('hoja')?.clases.has('abierta'), false);
+  assert.equal(e.elementos.get('hoja-titulo')?.textContent, '');
+});

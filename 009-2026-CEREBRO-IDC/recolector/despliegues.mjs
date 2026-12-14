@@ -21,10 +21,10 @@ const MARCA_PRODUCCION = ' · EN PRODUCCIÓN';
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** Ejecuta un proceso sin shell y devuelve su salida estandar. */
 /** `plutil` con ruta absoluta: no se toma del PATH. */
 const RUTA_PLUTIL = '/usr/bin/plutil';
 
+/** Ejecuta un proceso sin shell y devuelve su salida estandar. */
 const correr = (execFile, cmd, args) => new Promise((resolver, rechazar) => {
   execFile(cmd, args, { shell: false, timeout: TIEMPO_PLUTIL_MS, maxBuffer: TOPE_PLIST_BYTES, windowsHide: true }, (error, stdout) => {
     if (error) rechazar(error);

@@ -39,7 +39,7 @@ const mensaje = (/** @type {string} */ de, /** @type {string} */ para, /** @type
 test('A1: el HTML separa la región viva (solo el estado, polite) del texto de la barra; el aviso de carga y error sigue como status', () => {
   assert.match(HTML, /<div class="sr" id="estado-vivo" aria-live="polite"><\/div>/);
   const barra = /<div class="barra">([\s\S]*?)\n<\/div>\n<a class="saltar"/.exec(HTML)?.[1] ?? '';
-  assert.ok(barra.includes('id="estado-vivo"') && barra.includes('id="barra-estado"'));
+  assert.ok(barra.includes('id="barra-estado"') && !barra.includes('id="estado-vivo"'), 'N6: la región del estado salió de #fondo');
   const status = /<div role="status">([\s\S]*?)<\/div>/.exec(barra)?.[1] ?? '';
   assert.ok(status.includes('id="aviso-cargando"') && status.includes('id="aviso-error"'));
   assert.equal(status.includes('barra-estado'), false, 'la hora de la barra no está en una región viva');
@@ -194,4 +194,30 @@ test('toque: la capa de toque (debajo de las cajas) no se enfoca; el clic abre l
   assert.equal(e.elementos.get('hoja')?.clases.has('abierta'), true);
   pintarGrafo(e.doc, modelo(undefined, true), e.opciones);
   assert.equal(toques.filter((t) => t.clases.has('viva')).length, 0);
+});
+
+// ---------- N3 y N6 ----------
+test('N3: si la página pasa a sin datos con el panel abierto, el foco queda en el título de la página, no en body', () => {
+  assert.match(HTML, /<h1 class="valor" id="titulo-pagina" tabindex="-1">/);
+  const e = entorno();
+  pintarGrafo(e.doc, modelo(), e.opciones);
+  e.cajas()[2].disparar('click');
+  const titulo = e.elementos.get('titulo-pagina');
+  const antes = titulo?.enfocado ?? 0;
+  pintarSinFoto(e.doc, 'error');
+  assert.equal(e.elementos.get('hoja')?.clases.has('abierta'), false);
+  assert.equal(titulo?.enfocado, antes + 1);
+});
+
+test('N6: con la hoja abierta, #estado-vivo no está inerte y recibe el estado', () => {
+  const e = entorno();
+  pintarGrafo(e.doc, modelo(), e.opciones);
+  e.cajas()[2].disparar('click');
+  assert.equal(e.elementos.get('fondo')?.atributos.inert, '');
+  const vivo = e.elementos.get('estado-vivo');
+  assert.equal(vivo?.atributos.inert, undefined);
+  assert.ok(HTML.indexOf('id="estado-vivo"') > HTML.indexOf('id="pie-1"'), 'va después del pie, o sea fuera de #fondo');
+  const foto = () => JSON.parse(readFileSync(new URL('./foto-pagina.ficticio.json', import.meta.url), 'utf8'));
+  pintarVista(e.doc, armarVista(foto(), AHORA_MS));
+  assert.equal(vivo?.textContent, 'EN VIVO');
 });

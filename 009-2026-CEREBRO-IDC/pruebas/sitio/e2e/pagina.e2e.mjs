@@ -420,6 +420,17 @@ test('una línea encendida se abre por el teclado y muestra «de → para · hh:
   });
 });
 
+test('N1 · un click sobre la zona de foco de una línea encendida abre su panel (lector de pantalla); sobre una apagada no abre nada', async () => {
+  await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page }) => {
+    const abierta = () => page.evaluate(() => document.querySelector('#hoja').classList.contains('abierta'));
+    await page.evaluate(() => document.querySelector('#grafo .zona:not(.viva)').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    assert.equal(await abierta(), false, 'una zona apagada no abre nada');
+    await page.evaluate(() => document.querySelector('#grafo .zona.viva').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    assert.equal(await abierta(), true);
+    assert.match(await texto(page, '#hoja-titulo'), /→/);
+  });
+});
+
 test('la región aria-live recibe «Mensaje nuevo» solo con un evento nuevo, y con movimiento reducido no hay punto', async () => {
   await conPagina({ ancho: 375, alto: 812, reducido: true, cuerpo: fotoGrafoTexto() }, async ({ page, ctl }) => {
     assert.equal(await texto(page, '#vivo'), '', 'la primera lectura no anuncia nada');

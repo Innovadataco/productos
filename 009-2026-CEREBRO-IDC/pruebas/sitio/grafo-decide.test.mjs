@@ -36,14 +36,14 @@ test('flujoDecide: si «de» es null, sale desde ODIN · BANDEJA hacia MISIÓN',
   assert.ok(!e.ruta?.nodos.some((n) => ['auditoria', 'parte_diario', 'telegram', 'google_mcp', 'vps', 'cloudflare'].includes(n)), 'ninguna integración sirve de paso');
 });
 
-test('flujoDecide: se identifica por título y fecha, no por la posición en la bandeja', () => {
+test('flujoDecide: se identifica por fecha y remitente, no por la posición en la bandeja', () => {
   const a = item({});
   const b = item({ titulo: 'Segundo · DECIDE OTRA', fecha: '17-12 10:05' });
   const antes = eventosNuevos(null, flujo([a, b]));
   const barajado = eventosNuevos(antes.vistos, flujo([b, a]));
   assert.deepEqual(barajado.nuevos, [], 'el mismo contenido en otro orden no es nuevo');
   const otraFecha = eventosNuevos(antes.vistos, flujo([item({ fecha: '17-12 10:30' }), b]));
-  assert.equal(otraFecha.nuevos.length, 1, 'mismo título con otra fecha sí es nuevo');
+  assert.equal(otraFecha.nuevos.length, 1, 'mismo contenido con otra fecha sí es nuevo');
 });
 
 /** Entorno de pintado con raf manual. */
@@ -110,4 +110,34 @@ test('pintar: un DESPLIEGUE nuevo anima su punto por GitHub · CI → Dirección
   pintarGrafo(e.doc, modelo((f) => { base(f); f.eventos.unshift({ hora: '10:21', tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', cantidad: null, texto: 'aaaaaaaaaaaa · EN PRODUCCIÓN', detalle: null, herramienta: null, objetivo: null, para_nombre: null }); }), opciones);
   assert.equal(e.puntos().length, 1);
   assert.deepEqual(caminos, ['github-direccion', 'direccion-produccion']);
+});
+
+// La identidad de un ítem es `fecha` + `de` y, si varios la comparten, su orden de aparición dentro de esa clave.
+// Límite declarado: si se edita la fecha de un ítem ya visto, cuenta como nuevo y vuelve a animar.
+test('B-2: reordenar la bandeja no vuelve a animar', () => {
+  const a = item({});
+  const b = item({ titulo: 'Segundo · DECIDE OTRA', fecha: '17-12 10:05', de: 'ceo_idc' });
+  const antes = eventosNuevos(null, flujo([a, b]));
+  assert.deepEqual(eventosNuevos(antes.vistos, flujo([b, a])).nuevos, []);
+});
+
+test('B-2: cambiar el título de un ítem ya visto NO vuelve a animar', () => {
+  const antes = eventosNuevos(null, flujo([item({})]));
+  const editado = eventosNuevos(antes.vistos, flujo([item({ titulo: 'Plan de respaldo v2 · DECIDE DIRECCION' })]));
+  assert.deepEqual(editado.nuevos, []);
+});
+
+test('B-2: un ítem nuevo de verdad (otra fecha) sí anima', () => {
+  const antes = eventosNuevos(null, flujo([item({})]));
+  const nuevo = eventosNuevos(antes.vistos, flujo([item({ fecha: '17-12 11:00', titulo: 'Otro · DECIDE ALCANCE' }), item({})]));
+  assert.equal(nuevo.nuevos.length, 1);
+});
+
+test('B-2: dos ítems nuevos con la misma fecha y el mismo «de» animan los dos', () => {
+  const antes = eventosNuevos(null, flujo([item({ fecha: '17-12 09:00', titulo: 'Previo · DECIDE X' })]));
+  const dos = eventosNuevos(antes.vistos, flujo([
+    item({ fecha: '17-12 09:00', titulo: 'Previo · DECIDE X' },), item({ titulo: 'Uno · DECIDE A' }), item({ titulo: 'Dos · DECIDE B' }),
+  ]));
+  assert.equal(dos.nuevos.length, 2);
+  assert.equal(new Set(dos.nuevos.map((e) => e.clave)).size, 2, 'claves distintas');
 });

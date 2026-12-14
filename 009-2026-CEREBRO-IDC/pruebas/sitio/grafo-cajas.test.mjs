@@ -275,3 +275,12 @@ test('cada caja con antigüedad trae su línea 2 corta con la edad abreviada al 
   assert.equal(caja(g, 'fabrica_pi').corta, 'sin acción registrada', 'sin antigüedad no se inventa una');
   for (const c of g.cajas) assert.ok(c.corta.length > 0, c.id);
 });
+
+test('N5: el panel de una caja de rol deducido muestra «Estado» sin «~»; la explicación queda en «Rol deducido»', () => {
+  const inv = caja(grafo(), 'fabrica_inv');
+  assert.equal(inv.estado.texto, 'ACTIVO~', 'la caja sí lleva el «~»');
+  const estado = inv.panel.filas.find(([k]) => k === 'Estado');
+  assert.deepEqual(estado, ['Estado', 'ACTIVO']);
+  assert.ok(inv.panel.filas.every(([, v]) => !/[~]$/.test(v)), 'ninguna fila termina en «~»');
+  assert.ok(inv.panel.filas.some(([k]) => k === 'Rol deducido'));
+});
