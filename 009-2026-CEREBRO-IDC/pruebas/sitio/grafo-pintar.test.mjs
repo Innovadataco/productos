@@ -87,7 +87,10 @@ test('tocar una caja abre su panel; Esc lo cierra y devuelve el foco; un solo pa
   lider.disparar('click');
   assert.equal(hoja?.clases.has('abierta'), true);
   assert.equal(e.elementos.get('hoja-titulo')?.textContent, 'LÍDER DE FÁBRICA');
-  assert.ok((e.elementos.get('hoja-cuerpo')?.hijos.length ?? 0) >= 3); // dl de filas + «ÚLTIMOS MENSAJES» + lista
+  const hs = e.elementos.get('hoja-cuerpo')?.hijos ?? [];
+  assert.equal(hs[0]?.etiqueta, 'dl', 'las filas van primero, en una lista de definición');
+  assert.equal(hs.filter((h) => h.etiqueta === 'dl').length, 1, 'exactamente un dl');
+  assert.deepEqual(hs.map((h) => h.etiqueta), ['dl', 'h4', 'ul']);
   cajaG(e, 'github').disparar('keydown', { key: 'Enter', preventDefault() {} });
   assert.equal(e.elementos.get('hoja-titulo')?.textContent, 'GITHUB · CI', 'el nuevo reemplaza al anterior');
   e.doc.disparar('keydown', { key: 'Escape' });
