@@ -59,7 +59,7 @@ test('incremental: SendMessage sin destino o sin texto, o con otro tipo de campo
 });
 
 test('incremental: el texto del mensaje se corta en 4000 y el destino en 300', () => {
-  const l = leerLinea(asistente('s-lider', AHORA, [enviar('d'.repeat(400), 'm'.repeat(5000))]), AHORA);
+  const l = leerLinea(asistente('s-lider', AHORA, [enviar('q'.repeat(400), 'm'.repeat(5000))]), AHORA);
   assert.equal(l.mensajes[0].texto.length, 4000);
   assert.equal(l.mensajes[0].para.length, 300);
 });

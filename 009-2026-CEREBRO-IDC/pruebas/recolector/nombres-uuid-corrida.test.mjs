@@ -14,12 +14,16 @@ import { asistente, herramienta } from './apoyo/transcripcion.mjs';
 
 const git = crearGit({ entorno: entorno(AHORA) });
 const UUID = '12345678-1234-4123-8123-123456789abc';
-const RE_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+// Con bordes: los hashes de commit de 40 hexadecimales de la foto no son un UUID sin guiones.
+const RE_UUID = /(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])/i;
 const llamadas = [
   herramienta(`mcp__${UUID}__search_files`, { query: 'inventado' }),
   herramienta(`mcp__${UUID}__otra`, { file_path: '/x/y' }),
   herramienta(`mcp__${UUID}__sin_argumentos`, {}),
   herramienta(`mcp__${UUID.toUpperCase()}__otra_mayuscula`, { file_path: '/x/z' }),
+  herramienta(`mcp__${UUID.replaceAll('-', '')}__sin_guiones`, { file_path: '/x/w' }),
+  herramienta('SendMessage', { to: `mcp__${UUID}__x`, message: 'hola', summary: 'resumen' }),
+  herramienta('SendMessage', { to: UUID.replaceAll('-', ''), message: 'hola', summary: 'resumen' }),
 ];
 
 test('uuid-corrida: ningun UUID en foto.json, sesiones.json, estado.json ni stderr', async () => {
