@@ -9,6 +9,7 @@ import {
   ESTADO_GENERAL, ESTADO_ROL, ESTADO_PRODUCCION, ODIN_PENDIENTES, FIJOS, TEXTOS_FIJOS,
 } from './textos.mjs';
 import { celda, esEntero, tieneClaves, buscar } from './util.mjs';
+import { RANGOS } from '../esquema/esquema.mjs';
 import { armarConsola, armarMensajes, armarBandeja } from './consola.mjs';
 import { estadoBarra, SIN_DATOS_MS } from './barra.mjs';
 import { armarGrafo } from './grafo-modelo.mjs';
@@ -39,7 +40,7 @@ const ORDEN_NODOS = Object.freeze([
 function armarCabecera(cab) {
   const estado = buscar(ESTADO_GENERAL, cab.estado_general);
   const n = cab.bandeja_abiertos;
-  if (estado === undefined || !esEntero(n, 0, 99)) return null;
+  if (estado === undefined || !esEntero(n, ...RANGOS.bandeja_abiertos)) return null;
   const odin = armarOdin(cab);
   if (odin === null) return null;
   const bandeja = n === 0 ? FIJOS.bandejaAlDia : celda(n === 1 ? '1 abierto' : `${n} abiertos`, 'c-ambar');
@@ -128,7 +129,7 @@ function extrasValidos(nodos) {
 
 /** @param {unknown} nodo */
 function armarGithub(nodo) {
-  if (!tieneClaves(nodo, ['commits_hoy', 'estado', 'ultima_hora', 'ultima_texto']) || !esEntero(nodo.commits_hoy, 0, 999)) return null;
+  if (!tieneClaves(nodo, ['commits_hoy', 'estado', 'ultima_hora', 'ultima_texto']) || !esEntero(nodo.commits_hoy, ...RANGOS.commits_hoy)) return null;
   const n = nodo.commits_hoy;
   const linea = n === 0 ? FIJOS.githubSin : celda(n === 1 ? '1 COMMIT HOY' : `${n} COMMITS HOY`, 'c-verde');
   return nodoVista('github', linea);
@@ -149,7 +150,7 @@ function estadoEsperado(arriba, total) {
 function armarProduccion(nodo) {
   if (!tieneClaves(nodo, ['estado', 'arriba', 'total'])) return null;
   const plantilla = buscar(ESTADO_PRODUCCION, nodo.estado);
-  if (plantilla === undefined || !esEntero(nodo.arriba, 0, 9) || !esEntero(nodo.total, 1, 9)) return null;
+  if (plantilla === undefined || !esEntero(nodo.arriba, ...RANGOS.arriba) || !esEntero(nodo.total, ...RANGOS.total)) return null;
   if (nodo.arriba > nodo.total || nodo.estado !== estadoEsperado(nodo.arriba, nodo.total)) return null;
   const texto = plantilla.texto.replace('{a}', String(nodo.arriba)).replace('{t}', String(nodo.total));
   return nodoVista('produccion', celda(texto, plantilla.color));

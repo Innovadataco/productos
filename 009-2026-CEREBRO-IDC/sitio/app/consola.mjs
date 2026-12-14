@@ -8,9 +8,8 @@ import {
   tablaCongelada, NOMBRE_ROL, NOMBRE_ACTOR, NOMBRE_INTEGRACION, FRASE_REPO, NOMBRE_PRODUCTO, ETIQUETA_EVENTO, TEXTOS_FIJOS,
 } from './textos.mjs';
 import { esEntero, tieneClaves, buscar, aUnaLinea } from './util.mjs';
+import { EVENTOS_MAX, RANGOS, TOPES } from '../esquema/esquema.mjs';
 
-const MAX_EVENTOS = 50;
-const MAX_ITEMS = 99;
 const FORMATO_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 /** @typedef {(valor: unknown) => boolean} Regla */
@@ -24,7 +23,7 @@ const en = (tabla) => (v) => typeof v === 'string' && tabla.has(v);
 /** @param {Regla} a @param {Regla} b @returns {Regla} */
 const o = (a, b) => (v) => a(v) || b(v);
 /** @type {Regla} */
-const cantidad = (v) => esEntero(v, 1, 99);
+const cantidad = (v) => esEntero(v, ...RANGOS.cantidad);
 
 const DESARROLLOS = new Set(['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
 /** @type {Regla} */
@@ -85,7 +84,7 @@ function eventoValido(ev) {
 function fraseCommit(ev, producto) {
   const repo = buscar(FRASE_REPO, ev.repo);
   const n = ev.cantidad;
-  if (repo === undefined || !esEntero(n, 1, 99)) return null;
+  if (repo === undefined || !esEntero(n, ...RANGOS.cantidad)) return null;
   const base = n === 1 ? `1 commit nuevo en ${repo}` : `${n} commits nuevos en ${repo}`;
   return producto === undefined ? base : `${base} · ${producto}`;
 }
@@ -163,7 +162,7 @@ function armarFila(ev) {
  * @returns {Readonly<{filas: ReadonlyArray<object>, sinEventos: string | null}> | null}
  */
 export function armarConsola(eventos) {
-  if (!Array.isArray(eventos) || eventos.length > MAX_EVENTOS || !eventos.every(eventoValido)) return null;
+  if (!Array.isArray(eventos) || eventos.length > EVENTOS_MAX || !eventos.every(eventoValido)) return null;
   const filas = eventos.map(armarFila);
   if (filas.includes(null)) return null;
   const sinEventos = eventos.length === 0 ? TEXTOS_FIJOS.sinEventos : null;
@@ -203,7 +202,7 @@ function itemValido(item) {
  * @returns {ReadonlyArray<Readonly<{cabecera: string, titulo: string, cuerpo: string}>> | null}
  */
 export function armarBandeja(items) {
-  if (!Array.isArray(items) || items.length > MAX_ITEMS || !items.every(itemValido)) return null;
+  if (!Array.isArray(items) || items.length > TOPES.bandeja || !items.every(itemValido)) return null;
   return Object.freeze(items.map((i) => {
     const de = i.de === null ? null : buscar(NOMBRE_ROL, i.de);
     const para = i.para === null ? TEXTOS_FIJOS.sinDestino : buscar(NOMBRE_ROL, i.para);
