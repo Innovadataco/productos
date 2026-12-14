@@ -5,7 +5,7 @@
  * fuera de las tablas da `null` (la foto no se pinta); el texto libre pasa tal cual.
  */
 import {
-  tablaCongelada, NOMBRE_ROL, FRASE_REPO, NOMBRE_PRODUCTO, ETIQUETA_EVENTO, TEXTOS_FIJOS,
+  tablaCongelada, NOMBRE_ROL, NOMBRE_ACTOR, NOMBRE_INTEGRACION, FRASE_REPO, NOMBRE_PRODUCTO, ETIQUETA_EVENTO, TEXTOS_FIJOS,
 } from './textos.mjs';
 import { esEntero, tieneClaves, buscar, aUnaLinea } from './util.mjs';
 
@@ -25,13 +25,12 @@ const en = (tabla) => (v) => typeof v === 'string' && tabla.has(v);
 const o = (a, b) => (v) => a(v) || b(v);
 /** @type {Regla} */
 const cantidad = (v) => esEntero(v, 1, 99);
-/** Texto libre no vacío (el destino de un mensaje entre sesiones). @type {Regla} */
-const textoLibre = (v) => typeof v === 'string' && v.length > 0;
 
 const DESARROLLOS = new Set(['desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
 /** @type {Regla} */
 const esDesarrollo = (v) => typeof v === 'string' && DESARROLLOS.has(v);
 const rolONulo = o(nulo, en(NOMBRE_ROL));
+const actor = en(NOMBRE_ACTOR);
 const rolReglas = Object.freeze([rolONulo, en(NOMBRE_ROL), nulo, nulo, nulo]);
 const caidaReglas = Object.freeze([nulo, igual('produccion'), nulo, en(NOMBRE_PRODUCTO), nulo]);
 
@@ -46,8 +45,9 @@ const REGLAS_EVENTO = tablaCongelada([
   ['ODIN_SYNC', Object.freeze([igual('bandeja'), igual('github'), nulo, nulo, nulo])],
   ['CAIDA', caidaReglas],
   ['RECUPERA', caidaReglas],
-  ['SESION_MSG', Object.freeze([rolONulo, textoLibre, nulo, nulo, nulo])],
-  ['SESION', Object.freeze([en(NOMBRE_ROL), nulo, nulo, nulo, nulo])],
+  ['SESION_MSG', Object.freeze([rolONulo, rolONulo, nulo, nulo, nulo])],
+  ['SESION', Object.freeze([actor, nulo, nulo, nulo, nulo])],
+  ['INTEGRACION', Object.freeze([actor, en(NOMBRE_INTEGRACION), nulo, o(nulo, en(NOMBRE_PRODUCTO)), nulo])],
   ['DESPLIEGUE', Object.freeze([nulo, nulo, igual('cerebro'), igual('cerebro'), nulo])],
 ]);
 
@@ -55,7 +55,8 @@ const REGLAS_EVENTO = tablaCongelada([
 const RE_DESPLIEGUE = /^([0-9a-f]{12})( · EN PRODUCCIÓN)?$/;
 const EN_PRODUCCION = 'EN PRODUCCIÓN';
 
-const CLAVES_EVENTO = Object.freeze(['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle']);
+const CLAVES_EVENTO = Object.freeze(['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle',
+  'herramienta', 'objetivo', 'para_nombre']);
 const textoONulo = (/** @type {unknown} */ v) => v === null || typeof v === 'string';
 
 /**
@@ -66,10 +67,12 @@ const textoONulo = (/** @type {unknown} */ v) => v === null || typeof v === 'str
 function eventoValido(ev) {
   if (!tieneClaves(ev, CLAVES_EVENTO)) return false;
   if (typeof ev.hora !== 'string' || !FORMATO_HORA.test(ev.hora)) return false;
-  if (!textoONulo(ev.texto) || !textoONulo(ev.detalle)) return false;
+  if (![ev.texto, ev.detalle, ev.herramienta, ev.objetivo, ev.para_nombre].every(textoONulo)) return false;
   const reglas = buscar(REGLAS_EVENTO, ev.tipo);
   if (reglas === undefined) return false;
   if ((ev.tipo === 'SESION_MSG' || ev.tipo === 'SESION') && typeof ev.texto !== 'string') return false;
+  if (ev.tipo === 'SESION_MSG' && typeof ev.para_nombre !== 'string') return false;
+  if (ev.tipo === 'INTEGRACION' && (typeof ev.herramienta !== 'string' || ev.texto !== null)) return false;
   if (ev.tipo === 'DESPLIEGUE' && (ev.detalle !== null || typeof ev.texto !== 'string' || !RE_DESPLIEGUE.test(ev.texto))) return false;
   return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));
 }
@@ -87,13 +90,16 @@ function fraseCommit(ev, producto) {
   return producto === undefined ? base : `${base} · ${producto}`;
 }
 
+/** Nombre visible de un destino sin resolver; sin nombre no se inventa uno. @param {unknown} nombre */
+const nombreSinResolver = (nombre) => (typeof nombre === 'string' && nombre !== '' ? nombre : TEXTOS_FIJOS.sesionDesconocida);
+
 /**
  * Frase de un evento, o null si algún valor no está en las tablas.
  * @param {Record<string, unknown>} ev
  * @returns {string | null}
  */
 function armarFrase(ev) {
-  const de = ev.de === null ? null : buscar(NOMBRE_ROL, ev.de);
+  const de = ev.de === null ? null : buscar(NOMBRE_ACTOR, ev.de);
   const para = typeof ev.para === 'string' ? buscar(NOMBRE_ROL, ev.para) : undefined;
   const producto = buscar(NOMBRE_PRODUCTO, ev.producto);
   switch (ev.tipo) {
@@ -107,7 +113,8 @@ function armarFrase(ev) {
     case 'ODIN_SYNC': return TEXTOS_FIJOS.odinSync;
     case 'CAIDA': return producto === undefined ? null : `${producto} · no responde`;
     case 'RECUPERA': return producto === undefined ? null : `${producto} · responde de nuevo`;
-    case 'SESION_MSG': return `${de ?? TEXTOS_FIJOS.sesionDesconocida} → ${String(ev.para)}`;
+    case 'SESION_MSG': return `${de ?? TEXTOS_FIJOS.sesionDesconocida} → ${para ?? nombreSinResolver(ev.para_nombre)}`;
+    case 'INTEGRACION': return `${de} → ${buscar(NOMBRE_INTEGRACION, ev.para)} · ${String(ev.herramienta)}`;
     case 'SESION': return de ?? null;
     case 'DESPLIEGUE': return `Despliegue ${RE_DESPLIEGUE.exec(String(ev.texto))?.[1]}`;
     default: return null;
@@ -122,10 +129,14 @@ function armarFrase(ev) {
 function textoCompleto(ev) {
   const texto = /** @type {string | null} */ (ev.texto);
   const detalle = /** @type {string | null} */ (ev.detalle);
+  if (ev.tipo === 'INTEGRACION') return detalle ?? /** @type {string | null} */ (ev.objetivo);
   if (texto === null) return null;
   if (ev.tipo === 'MENSAJE' || ev.tipo === 'CIERRE') return detalle === null ? texto : `${texto}\n\n${detalle}`;
   return detalle ?? texto;
 }
+
+/** Texto de una línea de una llamada: su objetivo, si lo hay. @param {Record<string, unknown>} ev */
+const textoDeIntegracion = (ev) => (typeof ev.objetivo === 'string' ? aUnaLinea(ev.objetivo) : null);
 
 /**
  * @param {Record<string, unknown>} ev evento válido
@@ -137,7 +148,8 @@ function armarFila(ev) {
   if (etiqueta === undefined || frase === null) return null;
   const enProduccion = ev.tipo === 'DESPLIEGUE' && String(ev.texto).endsWith(EN_PRODUCCION);
   const despliegue = ev.tipo === 'DESPLIEGUE';
-  const texto = despliegue ? (enProduccion ? EN_PRODUCCION : null) : (typeof ev.texto === 'string' ? aUnaLinea(ev.texto) : null);
+  const esVigia = ev.tipo === 'CAIDA' || ev.tipo === 'RECUPERA';
+  const texto = despliegue ? (enProduccion ? EN_PRODUCCION : null) : esVigia ? TEXTOS_FIJOS.vigia : (typeof ev.texto === 'string' ? aUnaLinea(ev.texto) : textoDeIntegracion(ev));
   return Object.freeze({
     hora: ev.hora, etiqueta: etiqueta.texto, color: etiqueta.color, frase, texto, enProduccion,
     completo: despliegue ? null : textoCompleto(ev),
@@ -166,8 +178,8 @@ export function armarConsola(eventos) {
 export function armarMensajes(eventos) {
   return Object.freeze(eventos.filter((e) => e.tipo === 'SESION_MSG').map((e) => Object.freeze({
     hora: e.hora,
-    de: e.de === null ? TEXTOS_FIJOS.sesionDesconocida : (buscar(NOMBRE_ROL, e.de) ?? ''),
-    para: e.para,
+    de: e.de === null ? TEXTOS_FIJOS.sesionDesconocida : (buscar(NOMBRE_ACTOR, e.de) ?? ''),
+    para: buscar(NOMBRE_ROL, e.para) ?? nombreSinResolver(e.para_nombre),
     texto: e.detalle ?? e.texto,
   })));
 }

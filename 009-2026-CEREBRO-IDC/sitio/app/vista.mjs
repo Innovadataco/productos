@@ -11,6 +11,7 @@ import {
 import { celda, esEntero, tieneClaves, buscar } from './util.mjs';
 import { armarConsola, armarMensajes, armarBandeja } from './consola.mjs';
 import { estadoBarra, SIN_DATOS_MS } from './barra.mjs';
+import { armarGrafo } from './grafo-modelo.mjs';
 
 /** @typedef {Readonly<{texto: string, color: string}>} Celda */
 
@@ -66,7 +67,10 @@ function armarOdin(cab) {
  */
 const nodoVista = (id, linea, pausa = false, accion = null) => Object.freeze({ id, linea, pausa, accion });
 
-const FORMATO_ULTIMA = Object.freeze(['estado', 'ultima_hora', 'ultima_texto']);
+const FORMATO_ULTIMA = Object.freeze(['estado', 'ultima_hora', 'ultima_texto', 'rol_deducido']);
+const FORMATO_INTEGRACION = Object.freeze(['estado', 'ultima_hora', 'ultima_texto']);
+const TAREAS = Object.freeze(['auditoria', 'parte_diario']);
+const INTEGRACIONES = Object.freeze(['google_mcp', 'vps', 'cloudflare', 'telegram']);
 
 /**
  * La última acción de un rol (hora y texto), o null si no hay; `undefined` si la forma es inválida.
@@ -92,9 +96,10 @@ function armarNodos(nodos, bandejaAbiertos) {
     ? FIJOS.bandejaNodoAlDia
     : celda(`${bandejaAbiertos} ABIERTO${bandejaAbiertos === 1 ? '' : 'S'}`, 'c-ambar');
   porId.set('bandeja', nodoVista('bandeja', bandeja));
+  if (!extrasValidos(nodos)) return null;
   for (const rol of ROLES) {
     const nodo = nodos[rol];
-    if (!tieneClaves(nodo, FORMATO_ULTIMA)) return null;
+    if (!tieneClaves(nodo, FORMATO_ULTIMA) || typeof nodo.rol_deducido !== 'boolean') return null;
     const linea = buscar(ESTADO_ROL, nodo.estado);
     const accion = armarAccion(nodo);
     if (linea === undefined || accion === undefined) return null;
@@ -108,9 +113,22 @@ function armarNodos(nodos, bandejaAbiertos) {
   return Object.freeze(ORDEN_NODOS.map((id) => porId.get(id)));
 }
 
+/**
+ * Tareas programadas e integraciones: su forma se valida; el mapa las pinta (FORMA §9b).
+ * @param {Record<string, unknown>} nodos
+ */
+function extrasValidos(nodos) {
+  const tareas = TAREAS.every((id) => tieneClaves(nodos[id], FORMATO_ULTIMA)
+    && typeof nodos[id].rol_deducido === 'boolean' && buscar(ESTADO_ROL, nodos[id].estado) !== undefined
+    && armarAccion(nodos[id]) !== undefined);
+  const integraciones = INTEGRACIONES.every((id) => tieneClaves(nodos[id], FORMATO_INTEGRACION)
+    && ['USADA', 'SIN_USO'].includes(String(nodos[id].estado)) && armarAccion(nodos[id]) !== undefined);
+  return tareas && integraciones;
+}
+
 /** @param {unknown} nodo */
 function armarGithub(nodo) {
-  if (!tieneClaves(nodo, ['commits_hoy']) || !esEntero(nodo.commits_hoy, 0, 999)) return null;
+  if (!tieneClaves(nodo, ['commits_hoy', 'estado', 'ultima_hora', 'ultima_texto']) || !esEntero(nodo.commits_hoy, 0, 999)) return null;
   const n = nodo.commits_hoy;
   const linea = n === 0 ? FIJOS.githubSin : celda(n === 1 ? '1 COMMIT HOY' : `${n} COMMITS HOY`, 'c-verde');
   return nodoVista('github', linea);
@@ -181,7 +199,7 @@ export function armarVista(foto, ahoraMs, tiempoReal = null) {
   if (!generada.ok || esAdelantada(generada.epocaMs, ahoraMs)) return RECHAZO;
   const { cabecera, nodos } = foto;
   if (!tieneClaves(cabecera, ['estado_general', 'bandeja_abiertos', 'odin_sincronizado', 'odin_pendientes', 'odin_ultima_sync'])) return RECHAZO;
-  if (!tieneClaves(nodos, [...ROLES, 'github', 'produccion'])) return RECHAZO;
+  if (!tieneClaves(nodos, [...ROLES, ...TAREAS, 'github', ...INTEGRACIONES, 'produccion'])) return RECHAZO;
   const cab = armarCabecera(cabecera);
   const lista = cab === null ? null : armarNodos(nodos, /** @type {number} */ (cabecera.bandeja_abiertos));
   const consola = armarConsola(foto.eventos);
@@ -195,6 +213,7 @@ export function armarVista(foto, ahoraMs, tiempoReal = null) {
     cabecera: Object.freeze({ ...cab, estado: vieja ? FIJOS.sinDatos : cab.estado }),
     barra: armarBarra(tiempoReal, edadMs, vieja, generada.hora),
     nodos: lista,
+    grafo: armarGrafo({ foto: /** @type {any} */ (foto), ahoraMs, generadaMs: generada.epocaMs, apagado: vieja }),
     consola,
     mensajes: armarMensajes(/** @type {any[]} */ (foto.eventos)),
     bandeja,

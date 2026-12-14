@@ -5,14 +5,11 @@
  * Sus elementos lanzan ante cualquier sumidero de HTML o de estilo.
  */
 import { readFileSync } from 'node:fs';
-import { CLASES_COLOR } from '../../sitio/app/textos.mjs';
+import { CLASES_ADMITIDAS as DEL_SITIO } from '../../sitio/app/dom.mjs';
 
 const HTML = readFileSync(new URL('../../sitio/index.html', import.meta.url), 'utf8');
 /** Clases que el pintado puede usar (lista cerrada). */
-export const CLASES_ADMITIDAS = Object.freeze([
-  ...CLASES_COLOR, 'oculto', 'linea', 'parpadea', 'estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja',
-  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto', 'en-produccion',
-]);
+export const CLASES_ADMITIDAS = Object.freeze([...DEL_SITIO]);
 
 /** @param {string} que @returns {never} */
 const prohibido = (que) => { throw new Error(`sumidero prohibido: ${que}`); };
@@ -38,6 +35,9 @@ export class ElementoFalso {
     };
   }
 
+  /** @param {object} [_o] */
+  focus(_o) { this.enfocado = (this.enfocado ?? 0) + 1; }
+  remove() { this.quitado = true; }
   get childElementCount() { return this.hijos.length; }
   get children() { return this.hijos; }
   get lastElementChild() { return this.hijos.at(-1) ?? null; }

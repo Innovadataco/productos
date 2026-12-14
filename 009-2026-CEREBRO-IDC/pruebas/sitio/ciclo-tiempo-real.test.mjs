@@ -60,7 +60,7 @@ test('servidor sin SSE (404 de /eventos): la página sigue con la lectura cada m
   await turnos();
   assert.deepEqual([...m.doc.body.clases], ['estado-viva']);
   assert.equal(t(m, 'barra-estado'), 'EN VIVO · foto 10:20');
-  assert.match(t(m, 'pie-1'), /^Solo lectura · se actualiza cada 5 minutos/);
+  assert.match(t(m, 'pie-1'), /^Solo lectura · se actualiza cada minuto/);
   m.tarea(INTERVALO_LECTURA_MS)?.fn();
   await turnos();
   assert.equal(m.llamadas.length, 2, 'la lectura del minuto se hace porque el SSE no está sano');

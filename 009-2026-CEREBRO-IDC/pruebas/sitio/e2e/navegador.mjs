@@ -27,11 +27,13 @@ export async function abrirNavegador() {
  * Página nueva con reloj fijo, registro de peticiones, de violaciones de CSP y de consola.
  * @param {any} navegador
  * @param {{url: string}} servidor
- * @param {{ancho?: number, alto?: number, reducido?: boolean, ahoraMs?: number, sinJs?: boolean}} [o]
+ * @param {{ancho?: number, alto?: number, reducido?: boolean, ahoraMs?: number, sinJs?: boolean, escala?: number, sinCsp?: boolean}} [o]
  */
-export async function abrirPagina(navegador, servidor, { ancho = 1280, alto = 800, reducido = false, ahoraMs = AHORA_MS, sinJs = false } = {}) {
+export async function abrirPagina(navegador, servidor, { ancho = 1280, alto = 800, reducido = false, ahoraMs = AHORA_MS, sinJs = false, escala = 1, sinCsp = false } = {}) {
   const contexto = await navegador.newContext({
     viewport: { width: ancho, height: alto },
+    deviceScaleFactor: escala,
+    bypassCSP: sinCsp,
     reducedMotion: reducido ? 'reduce' : 'no-preference',
     javaScriptEnabled: !sinJs,
   });

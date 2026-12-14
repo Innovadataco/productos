@@ -5,82 +5,15 @@
  * salen de las clases `c-*` y jamás de estilos escritos desde el código.
  */
 import { horaBogota } from './hora.mjs';
-import { CLASES_COLOR, FIJOS, TEXTOS_FIJOS } from './textos.mjs';
-import { LINEAS } from './mapa.mjs';
+import { FIJOS, TEXTOS_FIJOS } from './textos.mjs';
+import {
+  ESTADOS_PAGINA, elemento, claseAdmitida, colorear, fijarClase, poner,
+} from './dom.mjs';
+import { pintarGrafo, vaciarGrafo } from './grafo-pintar.mjs';
+import { cerrarPanel } from './panel.mjs';
 
-const NAMESPACE_SVG = 'http://www.w3.org/2000/svg';
-const ESTADOS_PAGINA = Object.freeze(['estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja']);
-const CLASES_ADMITIDAS = new Set([
-  ...CLASES_COLOR, ...ESTADOS_PAGINA, 'oculto', 'linea', 'parpadea',
-  'fila-consola', 'fila-boton', 'hora', 'etiqueta-ev', 'frase', 'texto-ev', 'detalle', 'item', 'item-cabecera', 'item-texto', 'en-produccion',
-]);
-const ROLES_CON_PANEL = Object.freeze([
-  'ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_inv', 'desarrollo_inv', 'fabrica_cerebro', 'desarrollo_cerebro',
-]);
-const NODOS = Object.freeze([
-  'direccion', 'ceo_idc', 'bandeja', 'lider', 'fabrica_pi', 'desarrollo_pi',
-  'github', 'fabrica_inv', 'desarrollo_inv', 'produccion', 'fabrica_cerebro', 'desarrollo_cerebro',
-]);
-
-/**
- * @param {any} doc
- * @param {string} id
- * @returns {any}
- */
-function elemento(doc, id) {
-  const el = doc.getElementById(id);
-  if (el === null || el === undefined) throw new Error(`falta el elemento #${id}`);
-  return el;
-}
-
-/**
- * @param {unknown} clase
- * @returns {string}
- */
-function claseAdmitida(clase) {
-  if (typeof clase !== 'string' || !CLASES_ADMITIDAS.has(clase)) throw new TypeError('clase fuera de la lista cerrada');
-  return clase;
-}
-
-/**
- * Deja como único color el de la clase indicada (o ninguno). Solo admite las clases `c-*`.
- * @param {any} el
- * @param {string | null} color
- */
-function colorear(el, color) {
-  if (color !== null && !CLASES_COLOR.includes(color)) throw new TypeError('color fuera de la lista cerrada');
-  const actual = CLASES_COLOR.find((c) => el.classList.contains(c)) ?? null;
-  if (actual === color) return;
-  el.classList.remove(...CLASES_COLOR);
-  if (color !== null) el.classList.add(color);
-}
-
-/**
- * Pone o quita una clase de la lista cerrada, y solo toca la lista si hace falta.
- * @param {any} el
- * @param {string} clase
- * @param {boolean} activa
- */
-function fijarClase(el, clase, activa) {
-  const admitida = claseAdmitida(clase);
-  if (el.classList.contains(admitida) === activa) return;
-  el.classList.toggle(admitida, activa);
-}
-
-/**
- * Escribe el texto (solo `textContent`) y su color. El texto se escribe solo si cambió:
- * así las regiones `role="status"` no repiten el aviso en cada lectura.
- * @param {any} el
- * @param {string} texto
- * @param {string | null} [color]
- * @returns {boolean} true si el texto cambió
- */
-function poner(el, texto, color = null) {
-  colorear(el, color);
-  if (el.textContent === texto) return false;
-  el.textContent = texto;
-  return true;
-}
+/** Filas de la lista cronológica a la vista antes de «Ver más» (FORMA §9b.4). */
+export const FILAS_VISIBLES = 20;
 
 /**
  * Escribe el texto sin tocar el color del elemento.
@@ -108,39 +41,6 @@ function estadoPagina(doc, estado) {
  */
 export function pintarReloj(doc, ahoraMs) {
   poner(elemento(doc, 'reloj'), horaBogota(ahoraMs));
-}
-
-/**
- * Panel de la última acción de un rol (FORMA §6.1): con acción, el nodo recibe el foco y el panel lleva
- * hora y texto; sin acción, no hay panel. Todo con `textContent`.
- * @param {any} doc
- * @param {string} id
- * @param {{hora: string, texto: string} | null} accion
- */
-function pintarPanel(doc, id, accion) {
-  const panel = elemento(doc, `nodo-${id}-panel`);
-  const nodo = elemento(doc, `nodo-${id}`);
-  poner(panel, accion === null ? '' : `${accion.hora} · ${accion.texto}`);
-  panel.hidden = accion === null;
-  if (accion === null) {
-    nodo.removeAttribute('tabindex');
-    nodo.removeAttribute('aria-describedby');
-  } else {
-    nodo.setAttribute('tabindex', '0');
-    nodo.setAttribute('aria-describedby', `nodo-${id}-panel`);
-  }
-}
-
-/**
- * @param {any} doc
- * @param {ReadonlyArray<{id: string, linea: {texto: string, color: string}, pausa: boolean, accion?: {hora: string, texto: string} | null}>} nodos
- */
-function pintarNodos(doc, nodos) {
-  for (const n of nodos) {
-    poner(elemento(doc, `nodo-${n.id}-estado`), n.linea.texto, n.linea.color);
-    colorear(elemento(doc, `nodo-${n.id}-nombre`), n.pausa ? 'c-gris-claro' : null);
-    if (ROLES_CON_PANEL.includes(n.id)) pintarPanel(doc, n.id, n.accion ?? null);
-  }
 }
 
 /** Deja `padre` con exactamente `n` hijos: crea los que faltan y quita los que sobran. */
@@ -215,6 +115,39 @@ function pintarFila(fila, f) {
   poner(fila.children[1], f.completo ?? '');
 }
 
+/** Si la lista cronológica está desplegada entera, por documento. @type {WeakMap<object, {abierta: boolean, enlazado: boolean, total: number}>} */
+const LISTA = new WeakMap();
+
+/** Muestra las primeras 20 filas, o todas si está desplegada, y pone el texto del botón «Ver más». @param {any} doc */
+function aplicarLimite(doc) {
+  const est = /** @type {{abierta: boolean, total: number}} */ (LISTA.get(doc));
+  const contenedor = elemento(doc, 'filas');
+  Array.from(contenedor.children).forEach((fila, i) => fijarClase(fila, 'oculto', !est.abierta && i >= FILAS_VISIBLES));
+  const boton = elemento(doc, 'ver-mas');
+  const sobran = est.total - FILAS_VISIBLES;
+  fijarClase(boton, 'oculto', sobran <= 0);
+  poner(boton, est.abierta ? 'Ver menos' : `Ver más (${Math.max(0, sobran)})`);
+  boton.setAttribute('aria-expanded', String(est.abierta));
+}
+
+/** @param {any} doc */
+function estadoLista(doc) {
+  let est = LISTA.get(doc);
+  if (est === undefined) {
+    est = { abierta: false, enlazado: false, total: 0 };
+    LISTA.set(doc, est);
+  }
+  if (!est.enlazado) {
+    est.enlazado = true;
+    elemento(doc, 'ver-mas').addEventListener('click', () => {
+      const actual = /** @type {{abierta: boolean}} */ (LISTA.get(doc));
+      actual.abierta = !actual.abierta;
+      aplicarLimite(doc);
+    });
+  }
+  return est;
+}
+
 /**
  * @param {any} doc
  * @param {{filas: ReadonlyArray<any>, sinEventos: string | null}} consola
@@ -226,6 +159,8 @@ function pintarConsola(doc, consola) {
   const vacia = elemento(doc, 'consola-vacia');
   poner(vacia, consola.sinEventos ?? '');
   fijarClase(vacia, 'oculto', consola.sinEventos === null);
+  estadoLista(doc).total = consola.filas.length;
+  aplicarLimite(doc);
 }
 
 /**
@@ -250,12 +185,14 @@ function pintarItems(doc, { seccion, lista }, items) {
 }
 
 /**
- * Escucha la tecla Esc en el documento: cierra la fila abierta de la consola.
+ * Escucha la tecla Esc en el documento: cierra el panel abierto (y devuelve el foco) y la fila abierta de la consola.
  * @param {any} doc
  */
 export function instalarEscape(doc) {
   doc.addEventListener('keydown', (/** @type {{key?: string}} */ e) => {
-    if (e?.key === 'Escape') cerrarFilas(doc);
+    if (e?.key !== 'Escape') return;
+    cerrarPanel(doc);
+    cerrarFilas(doc);
   });
 }
 
@@ -266,20 +203,21 @@ export function instalarEscape(doc) {
  * @returns {boolean} true si cambió el texto de ESTADO de la cabecera
  */
 export function pintarVista(doc, vista) {
-  const { cabecera, barra, nodos, consola, pie, mensajes = [], bandeja = [] } = vista;
+  const { cabecera, barra, grafo, consola, pie, mensajes = [], bandeja = [] } = vista;
   const cambioEstado = poner(elemento(doc, 'cab-estado-texto'), cabecera.estado.texto);
   colorear(elemento(doc, 'cab-estado'), cabecera.estado.color);
   poner(elemento(doc, 'cab-bandeja'), cabecera.bandeja.texto, cabecera.bandeja.color);
   poner(elemento(doc, 'cab-odin'), cabecera.odin.texto, cabecera.odin.color);
   poner(elemento(doc, 'barra-estado'), barra.texto, barra.color);
-  pintarNodos(doc, nodos);
+  // Primero la clase de la página: con el mapa oculto (display: none) el navegador mide todo texto en 0 y no se recortaría nada.
+  estadoPagina(doc, vista.vieja ? 'estado-vieja' : 'estado-viva');
+  pintarGrafo(doc, grafo, { vieja: vista.vieja === true });
   pintarConsola(doc, consola);
   pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' },
     mensajes.map((/** @type {any} */ m) => ({ cabecera: `${m.hora} · ${m.de} → ${m.para}`, texto: m.texto })));
   pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' },
     bandeja.map((/** @type {any} */ b) => ({ cabecera: b.cabecera, texto: b.cuerpo === '' ? b.titulo : `${b.titulo}\n\n${b.cuerpo}` })));
   poner(elemento(doc, 'pie-1'), pie.linea1);
-  estadoPagina(doc, vista.vieja ? 'estado-vieja' : 'estado-viva');
   return cambioEstado;
 }
 
@@ -296,32 +234,13 @@ export function pintarSinFoto(doc, estado, tiempoReal = false) {
   const cambioEstado = poner(elemento(doc, 'cab-estado-texto'), FIJOS.sinDatos.texto);
   colorear(elemento(doc, 'cab-estado'), FIJOS.sinDatos.color);
   for (const id of ['cab-bandeja', 'cab-odin', 'barra-estado', 'pie-1']) poner(elemento(doc, id), '');
-  for (const id of NODOS) {
-    poner(elemento(doc, `nodo-${id}-estado`), '');
-    colorear(elemento(doc, `nodo-${id}-nombre`), null);
-    if (ROLES_CON_PANEL.includes(id)) pintarPanel(doc, id, null);
-  }
+  cerrarPanel(doc);
+  vaciarGrafo(doc);
   pintarConsola(doc, { filas: [], sinEventos: null });
   pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' }, []);
   pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' }, []);
   estadoPagina(doc, `estado-${estado}`);
   return cambioEstado;
-}
-
-/**
- * Dibuja las 11 líneas fijas con las coordenadas de `mapa.mjs`.
- * @param {any} doc
- */
-export function dibujarLineas(doc) {
-  const svg = elemento(doc, 'lineas');
-  if (svg.childElementCount > 0) return;
-  for (const linea of LINEAS) {
-    const el = doc.createElementNS(NAMESPACE_SVG, 'polyline');
-    el.setAttribute('points', linea.puntos.map((p) => p.join(',')).join(' '));
-    el.setAttribute('id', `linea-${linea.id}`);
-    el.classList.add(claseAdmitida('linea'));
-    svg.appendChild(el);
-  }
 }
 
 /**

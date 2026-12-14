@@ -8,7 +8,8 @@ import { leerFoto } from './foto.mjs';
 import { crearConexion } from './conexion.mjs';
 import { MS_MINUTO } from './hora.mjs';
 import { armarVista } from './vista.mjs';
-import { pintarReloj, pintarVista, pintarSinFoto, dibujarLineas, marcarParpadeo } from './pintar.mjs';
+import { pintarReloj, pintarVista, pintarSinFoto, marcarParpadeo } from './pintar.mjs';
+import { iniciarGrafo } from './grafo-pintar.mjs';
 
 /** Cada cuánto se lee la foto (ESPECIFICACION §2: cada 60 segundos). */
 export const INTERVALO_LECTURA_MS = MS_MINUTO;
@@ -158,7 +159,7 @@ export function iniciarCiclo({
   }
 
   tratar(() => {
-    dibujarLineas(doc);
+    iniciarGrafo(doc);
     if (pintarSinFoto(doc, 'cargando')) parpadear();
     pintarReloj(doc, ahora());
   });
