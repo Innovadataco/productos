@@ -10,4 +10,5 @@ iniciarCiclo({
   pedir: (url, opciones) => fetch(url, opciones),
   validar: validarFoto,
   ahora: () => Date.now(),
+  irALogin: () => location.assign('/login'),
 });

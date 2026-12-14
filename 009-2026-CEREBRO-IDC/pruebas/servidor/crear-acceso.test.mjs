@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { crearAcceso, leerDeTerminal } from '../../servidor/crear-acceso.mjs';
 import { cargarAcceso } from '../../servidor/acceso.mjs';
-import { analizarBasic, derivarClave } from '../../servidor/credenciales.mjs';
+import { analizarLogin, derivarClave } from '../../servidor/credenciales.mjs';
 import { ACCESO } from '../../servidor/constantes.mjs';
-import { crearRaiz, basic, USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA } from './ayuda.mjs';
+import { crearRaiz, cuerpoLogin, USUARIO_PRUEBA, CLAVE_PRUEBA, PARAMETROS_PRUEBA } from './ayuda.mjs';
 
 const PROGRAMA = fileURLToPath(new URL('../../servidor/crear-acceso.mjs', import.meta.url));
 
@@ -135,7 +135,7 @@ test('la clave tiene tope: 1024 unidades se aceptan (y el servidor las acepta); 
     const larga = 'a'.repeat(ACCESO.claveDadaMax);
     const c = consola([USUARIO_PRUEBA, larga, larga]);
     await crearAcceso({ ruta, leer: c.leer, escribir: c.escribir, parametros: PARAMETROS_PRUEBA });
-    assert.deepEqual(analizarBasic(basic(USUARIO_PRUEBA, larga)), { usuario: USUARIO_PRUEBA, clave: larga });
+    assert.deepEqual(analizarLogin(cuerpoLogin(USUARIO_PRUEBA, larga)), { usuario: USUARIO_PRUEBA, clave: larga });
     const demasiada = `${larga}a`;
     const c2 = consola(['s', USUARIO_PRUEBA, demasiada, demasiada]);
     await assert.rejects(crearAcceso({ ruta, leer: c2.leer, escribir: c2.escribir, parametros: PARAMETROS_PRUEBA }));

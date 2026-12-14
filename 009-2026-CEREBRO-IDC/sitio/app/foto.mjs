@@ -7,10 +7,13 @@
 /** URL relativa: siempre el mismo origen. */
 export const RUTA_FOTO = 'foto.json';
 
-/** Opciones de la petición: sin caché, solo credenciales del mismo origen (Access o Basic Auth), sin seguir redirecciones. */
+/** Opciones de la petición: sin caché, solo la cookie de sesión del mismo origen, sin seguir redirecciones. */
 const OPCIONES = Object.freeze({ cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
 
 const FALLA = Object.freeze({ ok: false });
+/** La sesión cayó (401): no es un fallo de lectura y la página no lo pinta como tal. */
+const SESION_CAIDA = Object.freeze({ ok: false, sesionCaida: true });
+const NO_AUTORIZADO = 401;
 
 /** Tope de la foto serializada, en bytes (ESPECIFICACION §4: 64 KB). */
 export const TOPE_BYTES = 65536;
@@ -90,13 +93,14 @@ async function juntarBytes(lector, signal) {
 }
 
 /**
- * @param {{pedir: Function, validar: Function}} dependencias
+ * @param {{pedir: Function, validar: Function, irALogin?: () => void}} dependencias
  * @param {AbortSignal | undefined} signal
- * @returns {Promise<Readonly<{ok: true, foto: object}> | Readonly<{ok: false}>>}
+ * @returns {Promise<Readonly<{ok: true, foto: object}> | Readonly<{ok: false, sesionCaida?: true}>>}
  */
-async function leerSinLimite({ pedir, validar }, signal) {
+async function leerSinLimite({ pedir, validar, irALogin }, signal) {
   try {
     const respuesta = await pedir(RUTA_FOTO, signal ? { ...OPCIONES, signal } : OPCIONES);
+    if (respuesta?.status === NO_AUTORIZADO) return sesionCaida(irALogin);
     if (!respuesta?.ok || respuesta.redirected === true) return FALLA;
     const texto = await leerCuerpoAcotado(respuesta, signal);
     if (texto === null || signal?.aborted) return FALLA;
@@ -107,10 +111,20 @@ async function leerSinLimite({ pedir, validar }, signal) {
 }
 
 /**
+ * Lleva a /login y avisa que la sesión cayó. Si `irALogin` falla, no rompe la lectura.
+ * @param {(() => void) | undefined} irALogin
+ */
+function sesionCaida(irALogin) {
+  try { irALogin?.(); } catch { /* la lectura ya fracasó; no hay más que hacer */ }
+  return SESION_CAIDA;
+}
+
+/**
  * Pide `foto.json`, la pasa por el validador y devuelve `{ok: true, foto}` o `{ok: false}`.
  * Con `signal`, abortar en cualquier momento (petición o cuerpo) da `{ok: false}`.
- * @param {{pedir: (url: string, opciones: object) => Promise<any>, validar: (texto: string) => unknown, signal?: AbortSignal}} dependencias
- * @returns {Promise<Readonly<{ok: true, foto: object}> | Readonly<{ok: false}>>}
+ * Un 401 llama a `irALogin` (inyectado) y devuelve `{ok: false, sesionCaida: true}`.
+ * @param {{pedir: (url: string, opciones: object) => Promise<any>, validar: (texto: string) => unknown, signal?: AbortSignal, irALogin?: () => void}} dependencias
+ * @returns {Promise<Readonly<{ok: true, foto: object}> | Readonly<{ok: false, sesionCaida?: true}>>}
  */
 export async function leerFoto(dependencias) {
   if (!dependenciasValidas(dependencias)) return FALLA;

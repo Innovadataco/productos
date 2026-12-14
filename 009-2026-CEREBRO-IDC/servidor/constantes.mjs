@@ -19,11 +19,14 @@ export const TOPE_ENCABEZADOS = 8 * KIB;
 
 export const ESTADOS = Object.freeze({
   OK: 200,
+  VER_OTRO: 303,
   SOLICITUD_INVALIDA: 400,
   NO_AUTORIZADO: 401,
+  PROHIBIDO: 403,
   NO_ENCONTRADO: 404,
   METODO_NO_PERMITIDO: 405,
   TIEMPO_AGOTADO: 408,
+  CUERPO_GRANDE: 413,
   DEMASIADOS: 429,
   ENCABEZADOS_GRANDES: 431,
   ERROR_INTERNO: 500,
@@ -33,6 +36,8 @@ export const ESTADOS = Object.freeze({
 export const TEXTOS = Object.freeze({
   [ESTADOS.SOLICITUD_INVALIDA]: 'Solicitud inválida',
   [ESTADOS.NO_AUTORIZADO]: 'No autorizado',
+  [ESTADOS.PROHIBIDO]: 'Prohibido',
+  [ESTADOS.CUERPO_GRANDE]: 'Cuerpo demasiado grande',
   [ESTADOS.DEMASIADOS]: 'Demasiados intentos',
   [ESTADOS.NO_ENCONTRADO]: 'No encontrado',
   [ESTADOS.METODO_NO_PERMITIDO]: 'Método no permitido',
@@ -72,7 +77,17 @@ export const NOMBRES_ENCABEZADOS = Object.freeze([
 export const MAX_CONEXIONES = 200;
 export const TIEMPO_SOCKET = 30 * SEGUNDO;
 
-export const REALM_BASIC = 'Basic realm="Cerebro IDC", charset="UTF-8"';
+/** Sesión por cookie: vencimiento absoluto, tope de sesiones vivas, cuerpo del login y su tiempo límite. */
+export const SESION = Object.freeze({
+  cookie: '__Host-cerebro',
+  vigenciaMs: 12 * 60 * 60 * SEGUNDO,
+  tope: 20,
+  bytesAleatorios: 32,
+  cuerpoMax: 2 * KIB,
+  tiempoCuerpoMs: 5 * SEGUNDO,
+});
+export const TEXTO_FALLO = 'Usuario o clave incorrectos';
+export const TEXTO_BLOQUEO = 'Demasiados intentos. Espere un minuto';
 
 /** Tope global de fallos: máximo de fallos por ventana; el siguiente intento recibe 429 sin scrypt. */
 export const LIMITE_FALLOS = Object.freeze({ maxFallos: 10, ventanaMs: 60 * SEGUNDO });
@@ -97,6 +112,3 @@ export const ACCESO = Object.freeze({
   usuarioDadoMax: 256,
   claveDadaMax: 1024,
 });
-
-export const VIGENCIA_CACHE = 5 * 60 * SEGUNDO;
-export const MAX_CACHE = 4;

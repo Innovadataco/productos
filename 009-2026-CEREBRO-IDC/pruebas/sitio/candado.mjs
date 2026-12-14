@@ -24,10 +24,11 @@ export const REGLAS_JS = Object.freeze([
   ['http(s)://', /https?:\/\//i], ['// de protocolo', /['"`]\/\/[a-z0-9]/i], ['javascript:', /javascript:/i],
 ].map(([nombre, patron]) => Object.freeze({ nombre: String(nombre), patron: /** @type {RegExp} */ (patron) })));
 
+// `<form` solo se admite con la forma exacta del botón de /logout; que haya UN solo formulario lo impone estructura.test.mjs.
 /** @type {readonly Regla[]} */
 export const REGLAS_HTML = Object.freeze([
   ['<style', /<style/i], ['style=', /\sstyle\s*=/i], ['on...=', /\son[a-z]+\s*=/i], ['<iframe', /<iframe/i],
-  ['<object', /<object/i], ['<embed', /<embed/i], ['<form', /<form/i], ['<base', /<base/i], ['<img', /<img/i],
+  ['<object', /<object/i], ['<embed', /<embed/i], ['<form', /<form(?! method="post" action="\/logout">)/i], ['<base', /<base/i], ['<img', /<img/i],
   ['http(s)://', /https?:\/\//i], ['// de protocolo', /(?:src|href)\s*=\s*['"]\/\//i], ['javascript:', /javascript:/i],
   ['<script con contenido', /<script[^>]*>\s*[^\s<]/i], ['<script sin type=module', /<script(?![^>]*type\s*=\s*"module")/i],
   ['<link no stylesheet', /<link(?![^>]*rel\s*=\s*"stylesheet")/i],
