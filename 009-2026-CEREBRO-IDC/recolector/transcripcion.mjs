@@ -10,6 +10,7 @@
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { normalizarRol } from './roles.mjs';
 import { clasificarLlamada, accionDeLlamada } from './integraciones.mjs';
+import { esDireccionOSesion, direccionValida } from './direcciones.mjs';
 
 const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const RE_ISO = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$/;
@@ -24,15 +25,11 @@ export const MAXIMO_LINEA = 1024 * 1024;
 /** Tope del texto que se examina en busca de mensajes entrantes: 64 KiB. */
 const MAXIMO_TEXTO_ENTRANTE = 64 * 1024;
 const TOPE_NOMBRE = 120;
-/** La unica forma de direccion de sesion que se acepta (la de los sockets de las sesiones); otra cosa no se guarda. */
-export const RE_DIRECCION = /^uds:\/tmp\/cc-socks\/[0-9]{1,7}\.sock$/;
 const RE_CONTROL = /[\x00-\x1f\x7f]/;
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const textoNoVacio = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
 const atributo = (atributos, nombre) => new RegExp(`(?:^|\\s)${nombre}="([^"]*)"`).exec(atributos)?.[1] ?? null;
-/** @returns {string|null} la direccion si cumple el formato exacto; si no, `null` (nunca el texto crudo) */
-const direccionValida = (v) => (typeof v === 'string' && RE_DIRECCION.test(v) ? v : null);
 /** @returns {string|null} el nombre visible si cabe en el tope y no tiene saltos ni caracteres de control */
 const nombreValido = (v) => (typeof v === 'string' && v.length <= TOPE_NOMBRE && !RE_CONTROL.test(v) ? v : null);
 
@@ -44,8 +41,7 @@ function mensajeSaliente(bloque, ms) {
   if (bloque.type !== 'tool_use' || bloque.name !== 'SendMessage' || para === null || texto === null) return null;
   const resumen = textoNoVacio(entrada.summary);
   // Una direccion no se guarda como nombre: va aparte y solo si cumple el formato; si no, el destino queda sin dato.
-  const esDireccion = para.startsWith('uds:');
-  const destino = esDireccion ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }) } : { para: cortar(para, TOPE_TITULO) };
+  const destino = esDireccionOSesion(para) ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }) } : { para: cortar(para, TOPE_TITULO) };
   return {
     ms, entrante: false, de: null, ...destino, texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
   };

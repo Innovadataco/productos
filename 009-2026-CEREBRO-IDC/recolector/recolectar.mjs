@@ -13,7 +13,7 @@ import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
 import { leerDespliegues } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
-import { RE_DIRECCION } from './transcripcion.mjs';
+import { RE_DIRECCION } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
 import { compuerta } from './compuerta.mjs';
 import { fechaValida } from './tiempo.mjs';

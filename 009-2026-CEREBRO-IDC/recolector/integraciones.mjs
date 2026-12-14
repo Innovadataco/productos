@@ -10,6 +10,7 @@
  * Todo valor que sale se arma con un patron estricto o de una lista; lo que no cuadra es `null`.
  * Limite declarado: solo reconoce las formas de esta tabla.
  */
+import { esDireccionOSesion } from './direcciones.mjs';
 import { congelar } from './resultado.mjs';
 import { cortar } from './texto.mjs';
 
@@ -311,8 +312,7 @@ const TOPE_ELEMENTOS = 50;
 const esDestinatario = (v) => (v.length <= TOPE_CORREO && RE_CORREO.test(v)) || RE_ID_CORTO.test(v);
 
 /** Un conector de Google llega con un UUID (en minusculas) como nombre de servidor: `mcp__<uuid>__<herramienta>`. */
-const RE_MCP_UUID = /^mcp__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__(.*)$/;
-const RE_MCP_UUID_CUALQUIERA = /^mcp__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__/i;
+const RE_MCP_UUID = /^mcp__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__/i;
 /** Lista CERRADA de herramientas de los conectores de Gmail, Calendar y Drive; con UUID, solo estas cuentan. */
 const HERRAMIENTAS_GOOGLE = congelar(new Set([
   'apply_sensitive_message_label', 'apply_sensitive_thread_label', 'create_draft', 'create_label', 'delete_draft', 'delete_label',
@@ -328,9 +328,11 @@ const HERRAMIENTAS_GOOGLE = congelar(new Set([
 
 /** @returns {{para: string, herramienta: string}|null|undefined} con servidor UUID decide solo la lista; `undefined` si no es forma UUID */
 function mcpConUuid(nombre) {
-  if (!RE_MCP_UUID_CUALQUIERA.test(nombre)) return undefined;
-  const herramienta = RE_MCP_UUID.exec(nombre)?.[1];
-  return herramienta !== undefined && HERRAMIENTAS_GOOGLE.has(herramienta) ? { para: 'google_mcp', herramienta } : null;
+  const prefijo = RE_MCP_UUID.exec(nombre)?.[0];
+  if (prefijo === undefined) return undefined;
+  const herramienta = nombre.slice(prefijo.length);
+  // Un UUID en mayusculas tiene la forma, pero no es el de un conector real: no cuenta.
+  return prefijo === prefijo.toLowerCase() && HERRAMIENTAS_GOOGLE.has(herramienta) ? { para: 'google_mcp', herramienta } : null;
 }
 
 function nodoDeMcp(nombre) {
@@ -397,6 +399,7 @@ const RE_NOMBRE_DESTINO = /^[^\x00-\x1f\x7f]{1,80}$/;
 export function accionDeLlamada(llamada) {
   if (!esObjeto(llamada) || typeof llamada.nombre !== 'string' || llamada.nombre === '') return null;
   const entrada = esObjeto(llamada.entrada) ? llamada.entrada : {};
+  const nombre = llamada.nombre.replace(RE_MCP_UUID, ''); // el UUID del servidor se quita una sola vez
   const integracion = clasificarLlamada(llamada, { detalle: false });
   if (integracion !== null) return integracion.objetivo === null ? integracion.herramienta : `${integracion.herramienta} · ${integracion.objetivo}`;
   if (llamada.nombre === 'Bash' && typeof entrada.command === 'string') {
@@ -404,9 +407,9 @@ export function accionDeLlamada(llamada) {
     return e === undefined ? 'Bash' : cortar(herramientaDeComando(e), TOPE_HERRAMIENTA);
   }
   const campo = CAMPOS_ARCHIVO.find((c) => typeof entrada[c] === 'string' && RE_ARCHIVO.test(entrada[c]));
-  if (campo !== undefined) return cortar(`${llamada.nombre} · ${entrada[campo]}`, TOPE_OBJETIVO);
-  if (llamada.nombre === 'SendMessage' && typeof entrada.to === 'string' && !entrada.to.startsWith('uds:') && RE_NOMBRE_DESTINO.test(entrada.to)) return `SendMessage · ${entrada.to}`;
-  return cortar(llamada.nombre.replace(RE_MCP_UUID_CUALQUIERA, ''), TOPE_HERRAMIENTA);
+  if (campo !== undefined) return cortar(`${nombre} · ${entrada[campo]}`, TOPE_OBJETIVO);
+  if (nombre === 'SendMessage' && typeof entrada.to === 'string' && !esDireccionOSesion(entrada.to) && RE_NOMBRE_DESTINO.test(entrada.to)) return `SendMessage · ${entrada.to}`;
+  return cortar(nombre, TOPE_HERRAMIENTA);
 }
 
 /**
