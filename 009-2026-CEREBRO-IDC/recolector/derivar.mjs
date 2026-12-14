@@ -4,10 +4,14 @@
  */
 import {
   ROLES, TRABAJANDO_MS, ACTIVO_MS, PRODUCTOS_VIGIA, CARPETA_PRODUCTO, DESARROLLO_DE_PRODUCTO,
-  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO,
+  TOPE_COMMITS_HOY, TOPE_GRUPO_COMMIT, VENTANA_EVENTOS_MS, SYNC_ATENCION_MS, MAXIMO_EVENTOS_FOTO, PRODUCTO_DE_ROL,
 } from './constantes.mjs';
+import { INTEGRACIONES } from './integraciones.mjs';
 import { congelar } from './resultado.mjs';
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
+
+const TOPE_HERRAMIENTA = 80;
+const TOPE_NOMBRE = 80;
 
 /**
  * Estado de un rol con sesion, solo por su ultima actividad.
@@ -205,6 +209,7 @@ function completo(e) {
     tipo: e.tipo, ms: e.ms, de: e.de ?? null, para: e.para ?? null,
     repo: e.repo ?? null, producto: e.producto ?? null, cantidad: e.cantidad ?? null,
     texto: e.texto ?? null, detalle: e.detalle ?? null,
+    herramienta: e.herramienta ?? null, objetivo: e.objetivo ?? null, para_nombre: e.para_nombre ?? null,
   };
 }
 
@@ -230,19 +235,6 @@ export function mezclarEventos({ bandeja = [], syncs = [], estado = [], sesiones
 const sinTexto = (t) => typeof t !== 'string' || t.trim() === '';
 
 /**
- * @param {{ms: number, de: string|null, para: string, texto: string}} m mensaje entre sesiones
- * @returns {object|null} SESION_MSG: `texto` de una linea (300) y `detalle` completo (4000) si es mas largo
- */
-function eventoMensaje(m) {
-  if (sinTexto(m?.texto) || sinTexto(m?.para)) return null;
-  const texto = cortar(m.texto, TOPE_TITULO);
-  return {
-    tipo: 'SESION_MSG', ms: m.ms, de: ROLES.includes(m.de) ? m.de : null, para: cortar(m.para, TOPE_TITULO),
-    repo: null, producto: null, cantidad: null, texto, detalle: m.texto.length > TOPE_TITULO ? cortar(m.texto, TOPE_TEXTO) : null,
-  };
-}
-
-/**
  * @param {string} rol
  * @param {{ms: number, texto: string}} accion lo ultimo que hizo el rol
  * @returns {object} SESION
@@ -252,13 +244,35 @@ const eventoAccion = (rol, accion) => ({
   texto: cortar(accion.texto, TOPE_TITULO), detalle: null,
 });
 
+/** SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego. */
+function eventoMensaje(m) {
+  if (sinTexto(m?.texto)) return null;
+  return {
+    tipo: 'SESION_MSG', ms: m.ms, de: ROLES.includes(m.de) ? m.de : null, para: ROLES.includes(m.para) ? m.para : null,
+    para_nombre: sinTexto(m.para_nombre) ? null : cortar(m.para_nombre, TOPE_NOMBRE),
+    repo: null, producto: null, cantidad: null, texto: cortar(m.texto, TOPE_TITULO), detalle: sinTexto(m.detalle) ? null : cortar(m.detalle, TOPE_TEXTO),
+  };
+}
+
+/** INTEGRACION: `de` es un rol, `para` el nodo de la integracion; sin rol no hay evento. */
+function eventoLlamada(l) {
+  if (!ROLES.includes(l?.de) || !INTEGRACIONES.includes(l.para) || sinTexto(l.herramienta)) return null;
+  return {
+    tipo: 'INTEGRACION', ms: l.ms, de: l.de, para: l.para, repo: null, producto: PRODUCTO_DE_ROL[l.de] ?? null, cantidad: null,
+    herramienta: cortar(l.herramienta, TOPE_HERRAMIENTA), objetivo: sinTexto(l.objetivo) ? null : cortar(l.objetivo, TOPE_TITULO),
+    texto: null, detalle: sinTexto(l.detalle) ? null : cortar(l.detalle, TOPE_TEXTO),
+  };
+}
+
 /**
- * Eventos de sesion: un SESION_MSG por mensaje entre sesiones y un SESION por rol con ultima accion.
- * @param {{mensajes?: ReadonlyArray<object>, acciones?: Record<string, {ms: number, texto: string}|null>}} datos
+ * Eventos de sesion: un SESION_MSG por mensaje entre sesiones, un SESION por rol con ultima accion y un
+ * INTEGRACION por llamada a una integracion hecha por un rol.
+ * @param {{mensajes?: ReadonlyArray<object>, acciones?: Record<string, {ms: number, texto: string}|null>, llamadas?: ReadonlyArray<object>}} datos
  * @returns {ReadonlyArray<object>} del mas nuevo al mas viejo
  */
-export function eventosSesion({ mensajes = [], acciones = {} }) {
+export function eventosSesion({ mensajes = [], acciones = {}, llamadas = [] }) {
   const delMensaje = mensajes.map(eventoMensaje).filter((e) => e !== null);
   const delRol = ROLES.filter((rol) => !sinTexto(acciones[rol]?.texto)).map((rol) => eventoAccion(rol, acciones[rol]));
-  return congelar([...delMensaje, ...delRol].sort((a, b) => b.ms - a.ms));
+  const deLlamada = llamadas.map(eventoLlamada).filter((e) => e !== null);
+  return congelar([...delMensaje, ...delRol, ...deLlamada].sort((a, b) => b.ms - a.ms));
 }

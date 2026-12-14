@@ -51,3 +51,49 @@ export function normalizarRol(texto) {
   const clave = limpiarTexto(texto);
   return Object.hasOwn(TABLA, clave) ? TABLA[clave] : null;
 }
+
+/** Carpeta de proyecto de la sesion -> Desarrollo del producto (la carpeta sola no distingue Fabrica de Desarrollo). */
+const DESARROLLO_DE_CARPETA = [
+  [/inv-008/i, 'desarrollo_inv'],
+  [/cerebro/i, 'desarrollo_cerebro'],
+  [/(?:^|-)pi(?:-|\.|$)/i, 'desarrollo_pi'],
+];
+
+/**
+ * Rol de una sesion SIN linea ROL, deducido: primero por los nombres visibles que se le conocen (el
+ * `from-name` con que la anuncian los mensajes que envio y el titulo que se puso), y si ninguno es un rol,
+ * por la carpeta de su proyecto (inv-008 -> Desarrollo Inv, pi -> Desarrollo PI, cerebro -> Desarrollo
+ * Cerebro). La carpeta de la gestion no basta para elegir entre los roles de la Fabrica: da `null`.
+ * @param {{carpeta?: string|null, nombres?: ReadonlyArray<string|null|undefined>}} datos
+ * @returns {string|null}
+ */
+export function deducirRol({ carpeta = null, nombres = [] }) {
+  for (const n of nombres) {
+    const rol = normalizarRol(n);
+    if (rol !== null) return rol;
+  }
+  if (typeof carpeta !== 'string' || /gestion-de-proyectos/i.test(carpeta)) return null;
+  return DESARROLLO_DE_CARPETA.find(([re]) => re.test(carpeta))?.[1] ?? null;
+}
+
+/**
+ * Resuelve el rol de una sesion: la linea ROL manda; si no hay, se deduce.
+ * @param {{sesiones: Record<string, {carpeta?: string|null, titulo?: string|null, tarea?: string|null}>, nombres?: Record<string, string>}} estado
+ * @param {Map<string, string>} roles sesion -> rol de las lineas ROL
+ * @returns {(id: string) => {rol: string|null, deducido: boolean}}
+ */
+export function crearResolvedor(estado, roles) {
+  const memo = new Map();
+  return (id) => {
+    if (!memo.has(id)) {
+      const delLog = roles.get(id);
+      if (delLog !== undefined) memo.set(id, { rol: delLog, deducido: false });
+      else {
+        const s = estado.sesiones[id];
+        const rol = deducirRol({ carpeta: s?.carpeta ?? null, nombres: [estado.nombres?.[id], s?.titulo] });
+        memo.set(id, { rol, deducido: rol !== null });
+      }
+    }
+    return memo.get(id);
+  };
+}

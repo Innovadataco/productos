@@ -35,6 +35,9 @@ export function derivarFoto(f, ahoraMs) {
     bandeja: f.bandeja,
     roles: estadosRoles({ actividad: f.sesiones.actividad, abiertos: f.bandeja, ahoraMs }),
     acciones: f.sesiones.acciones,
+    deducidos: f.sesiones.deducidos,
+    integraciones: f.sesiones.integraciones,
+    tareas: f.sesiones.tareas,
     odin: f.odin,
     commitsHoy: commitsHoy({ commits: f.commits.commits, inicioDiaMs: inicioDiaBogota(ahoraMs) }),
     produccion: produccion(f.vigia),
@@ -44,7 +47,7 @@ export function derivarFoto(f, ahoraMs) {
       estado: siguiente.eventos,
       // `sesiones` es la lista de eventos que se leen de nuevo en cada corrida y no viven en el estado:
       // los de sesion y los DESPLIEGUE.
-      sesiones: [...eventosSesion({ mensajes: f.sesiones.mensajes, acciones: f.sesiones.acciones }), ...f.despliegues],
+      sesiones: [...eventosSesion({ mensajes: f.sesiones.mensajes, acciones: f.sesiones.acciones, llamadas: f.sesiones.llamadas }), ...f.despliegues],
       ahoraMs,
     }),
   });

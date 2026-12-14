@@ -31,7 +31,7 @@ const MAXIMO_SESIONES_BYTES = 64 * 1024 * 1024;
 /** Estado incremental -> JSON (los bytes pendientes de cada archivo van en base64). */
 function sesionesAJson(estado) {
   const archivos = Object.fromEntries(Object.entries(estado.archivos).map(([ruta, a]) => [ruta, { desplazamiento: a.desplazamiento, pendiente: Buffer.from(a.pendiente).toString('base64') }]));
-  return JSON.stringify({ archivos, sesiones: estado.sesiones, mensajes: estado.mensajes });
+  return JSON.stringify({ archivos, sesiones: estado.sesiones, mensajes: estado.mensajes, llamadas: estado.llamadas, nombres: estado.nombres });
 }
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -45,12 +45,13 @@ function sesionesDeJson(texto) {
     return null;
   }
   if (!esObjeto(o) || !esObjeto(o.archivos) || !esObjeto(o.sesiones) || !Array.isArray(o.mensajes)) return null;
+  if (!Array.isArray(o.llamadas) || !esObjeto(o.nombres)) return null;
   const archivos = {};
   for (const [ruta, a] of Object.entries(o.archivos)) {
     if (!esObjeto(a) || !Number.isSafeInteger(a.desplazamiento) || a.desplazamiento < 0 || typeof a.pendiente !== 'string') return null;
     archivos[ruta] = { desplazamiento: a.desplazamiento, pendiente: Buffer.from(a.pendiente, 'base64') };
   }
-  return { archivos, sesiones: o.sesiones, mensajes: o.mensajes };
+  return { archivos, sesiones: o.sesiones, mensajes: o.mensajes, llamadas: o.llamadas, nombres: o.nombres };
 }
 
 /**

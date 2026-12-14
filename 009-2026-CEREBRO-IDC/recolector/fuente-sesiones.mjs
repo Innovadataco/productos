@@ -178,6 +178,6 @@ export async function leerContenido({ proyectos, sesiones, ahoraMs, maximoArchiv
   if (listados === null) return falla('FUENTE');
   const archivos = listados.slice(0, maximoArchivos);
   const roles = new Map((Array.isArray(sesiones) ? sesiones : []).map((s) => [s.id, s.rol]));
-  const leido = await leerArchivos({ estado: estadoInicial(), archivos, roles, ahoraMs });
+  const leido = await leerArchivos({ estado: estadoInicial(), archivos, ahoraMs });
   return leido.fallidas * 2 > archivos.length ? falla('FUENTE') : ok(contenidoDe(leido.estado, { roles, ahoraMs }));
 }

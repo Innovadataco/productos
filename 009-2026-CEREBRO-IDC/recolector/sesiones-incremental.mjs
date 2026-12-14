@@ -7,96 +7,113 @@
  *   sin duplicar (mismo texto, mismo destino y hora a menos de un minuto).
  * Funcion pura: `leerLinea`, `aplicarLineas`, `contenidoDe`. Con disco: `leerArchivos`.
  */
+import path from 'node:path';
 import { abrirRegular } from './lectura.mjs';
 import { leerLinea } from './transcripcion.mjs';
 import { congelar } from './resultado.mjs';
-import { normalizarRol, limpiarTexto } from './roles.mjs';
-import { NOMBRE_ROL, TOPE_SESIONES_LOG_BYTES, VENTANA_EVENTOS_MS } from './constantes.mjs';
+import { crearResolvedor } from './roles.mjs';
+import { unirEnviadoYRecibido } from './mensajes-sesion.mjs';
+import { nodoDeTarea } from './tareas.mjs';
+import { ultimaPorNodo } from './integraciones.mjs';
+import { TOPE_SESIONES_LOG_BYTES, TOPE_CORRIDA_BYTES, VENTANA_EVENTOS_MS } from './constantes.mjs';
 
 export { leerLinea };
 
 const MAXIMO_MENSAJES = 500;
+const MAXIMO_LLAMADAS = 1000;
 const MAXIMO_PENDIENTE = 8 * 1024 * 1024;
-const MISMO_MENSAJE_MS = 60 * 1000;
 const SIN_BYTES = Buffer.alloc(0);
 
-/** @returns {{archivos: object, sesiones: object, mensajes: object[]}} estado vacio */
+/** @returns {{archivos: object, sesiones: object, mensajes: object[], llamadas: object[], nombres: object}} estado vacio */
 export function estadoInicial() {
-  return congelar({ archivos: {}, sesiones: {}, mensajes: [] });
+  return congelar({ archivos: {}, sesiones: {}, mensajes: [], llamadas: [], nombres: {} });
 }
 
-const claveDestino = (para) => normalizarRol(para) ?? limpiarTexto(para);
-
-/** Dos mensajes son el mismo si dicen lo mismo, al mismo destino, con la hora a menos de un minuto. */
-const mismo = (a, b) => a.texto === b.texto && claveDestino(a.para) === claveDestino(b.para)
-  && Math.abs(a.ms - b.ms) <= MISMO_MENSAJE_MS;
-
-/** Al unir dos copias del mismo mensaje se conserva la que sabe quien lo envia. */
-const fusionar = (a, b) => (a.de !== null || b.de === null ? a : { ...a, de: b.de });
-
-/**
- * @param {object} mensaje con `entrante`
- * @param {string} rol rol de la sesion cuyo archivo lo contiene
- * @returns {{ms: number, de: string|null, para: string, texto: string}}
- */
-function completar({ ms, de, para, texto, entrante }, rol) {
-  return entrante ? { ms, de, para: NOMBRE_ROL[rol], texto } : { ms, de: rol, para, texto };
-}
+/** Un mismo mensaje leido dos veces (el archivo se acorto y se releyo) no se guarda dos veces. */
+const igual = (a, b) => a.sesion === b.sesion && a.entrante === b.entrante && a.ms === b.ms && a.texto === b.texto;
 
 function unirMensajes(previos, nuevos, desde) {
   const lista = [...previos];
-  for (const n of nuevos) {
-    const i = lista.findIndex((m) => mismo(m, n));
-    if (i === -1) lista.push(n);
-    else lista[i] = fusionar(lista[i], n);
-  }
+  for (const n of nuevos) if (!lista.some((m) => igual(m, n))) lista.push(n);
   return lista.filter((m) => m.ms >= desde).sort((a, b) => b.ms - a.ms).slice(0, MAXIMO_MENSAJES);
 }
 
-/** Actualiza una sesion con una linea leida: la actividad mas nueva y la accion mas nueva. */
-function sesionActualizada(previa, linea) {
-  const accion = linea.accion !== null && linea.ms >= (previa?.accion?.ms ?? 0) ? { ms: linea.ms, texto: linea.accion } : (previa?.accion ?? null);
-  return { ms: Math.max(previa?.ms ?? 0, linea.ms), accion };
+/** Actualiza una sesion con una linea leida: la actividad mas nueva, la accion mas nueva, su carpeta, su tarea y su nombre. */
+function sesionActualizada(previa, linea, carpeta) {
+  const ms = linea.ms ?? 0;
+  const accion = linea.accion !== null && ms >= (previa?.accion?.ms ?? 0) ? { ms, texto: linea.accion } : (previa?.accion ?? null);
+  return {
+    ms: Math.max(previa?.ms ?? 0, ms),
+    accion,
+    carpeta: previa?.carpeta ?? carpeta ?? null,
+    tarea: previa?.tarea ?? linea.tarea ?? null,
+    titulo: linea.nombre ?? previa?.titulo ?? null,
+  };
 }
 
 /**
- * Aplica lineas ya cortadas a un estado y devuelve otro nuevo. Las sesiones sin rol se ignoran.
+ * Aplica lineas ya cortadas a un estado y devuelve otro nuevo. Se guardan todas las sesiones, tengan rol
+ * o no: el rol se resuelve al leer (`contenidoDe`), con las lineas ROL o deduciendolo.
  * @param {object} estado
  * @param {string[]} lineas
- * @param {{roles: Map<string, string>, ahoraMs: number}} opciones
+ * @param {{ahoraMs: number, carpeta?: string|null, detalle?: boolean}} opciones
  * @returns {object} estado nuevo (congelado)
  */
-export function aplicarLineas(estado, lineas, { roles, ahoraMs }) {
+export function aplicarLineas(estado, lineas, { ahoraMs, carpeta = null, detalle = false }) {
   const sesiones = { ...estado.sesiones };
-  const nuevos = [];
+  const nombres = { ...estado.nombres };
+  const mensajes = [];
+  const llamadas = [];
   for (const crudo of lineas) {
-    const linea = leerLinea(crudo, ahoraMs);
-    const rol = linea === null ? undefined : roles.get(linea.id);
-    if (linea === null || rol === undefined) continue;
-    sesiones[linea.id] = sesionActualizada(sesiones[linea.id], linea);
-    nuevos.push(...linea.mensajes.map((m) => completar(m, rol)));
+    const linea = leerLinea(crudo, ahoraMs, { detalle });
+    if (linea === null) continue;
+    sesiones[linea.id] = sesionActualizada(sesiones[linea.id], linea, carpeta);
+    for (const m of linea.mensajes) {
+      mensajes.push({ ...m, sesion: linea.id });
+      if (m.entrante && m.deSesion !== null && m.deNombre !== null) nombres[m.deSesion] = m.deNombre;
+    }
+    for (const l of linea.llamadas) llamadas.push({ ...l, sesion: linea.id });
   }
-  const mensajes = unirMensajes(estado.mensajes, nuevos, ahoraMs - VENTANA_EVENTOS_MS);
-  return congelar({ archivos: estado.archivos, sesiones, mensajes });
+  const desde = ahoraMs - VENTANA_EVENTOS_MS;
+  return congelar({
+    archivos: estado.archivos,
+    sesiones,
+    mensajes: unirMensajes(estado.mensajes, mensajes, desde),
+    llamadas: [...estado.llamadas, ...llamadas].filter((l) => l.ms >= desde).sort((a, b) => b.ms - a.ms).slice(0, MAXIMO_LLAMADAS),
+    nombres,
+  });
 }
 
 /**
- * Lo que la foto necesita del estado.
+ * Lo que la foto necesita del estado: por rol, la actividad, la ultima accion y si el rol se dedujo;
+ * los mensajes entre sesiones (el enviado y el recibido, unidos una sola vez); las llamadas a
+ * integraciones; y las tareas programadas.
  * @param {object} estado
- * @param {{roles: Map<string, string>, ahoraMs: number}} opciones
- * @returns {{actividad: Record<string, number>, acciones: Record<string, {ms: number, texto: string}>, mensajes: object[]}}
+ * @param {{roles: Map<string, string>, ahoraMs: number}} opciones `roles`: sesion -> rol de las lineas ROL
  */
 export function contenidoDe(estado, { roles, ahoraMs }) {
+  const resolver = crearResolvedor(estado, roles);
   const actividad = {};
   const acciones = {};
+  const deducidos = {};
+  const tareas = {};
   for (const [id, s] of Object.entries(estado.sesiones)) {
-    const rol = roles.get(id);
-    if (rol === undefined) continue;
-    if (s.ms > (actividad[rol] ?? 0)) actividad[rol] = s.ms;
+    const tarea = nodoDeTarea(s.tarea);
+    if (s.tarea !== null) {
+      if (tarea !== null && s.ms > (tareas[tarea]?.ms ?? 0)) tareas[tarea] = { ms: s.ms, accion: s.accion };
+      continue;
+    }
+    const { rol, deducido } = resolver(id);
+    if (rol === null || s.ms === 0) continue;
+    if (s.ms > (actividad[rol] ?? 0)) { actividad[rol] = s.ms; deducidos[rol] = deducido; }
     if (s.accion !== null && s.accion.ms > (acciones[rol]?.ms ?? 0)) acciones[rol] = s.accion;
   }
   const desde = ahoraMs - VENTANA_EVENTOS_MS;
-  return congelar({ actividad, acciones, mensajes: estado.mensajes.filter((m) => m.ms >= desde) });
+  const llamadas = estado.llamadas.filter((l) => l.ms >= desde).map((l) => ({ ...l, de: resolver(l.sesion).rol }));
+  return congelar({
+    actividad, acciones, deducidos, tareas, llamadas, integraciones: ultimaPorNodo(llamadas),
+    mensajes: unirEnviadoYRecibido(estado.mensajes.filter((m) => m.ms >= desde), resolver),
+  });
 }
 
 /** Lee `largo` bytes desde `desde`, hasta el fin de lo que haya. */
@@ -149,21 +166,27 @@ function partir(datos, saltarPrimera, desplazamiento) {
 
 /**
  * Lee lo nuevo de cada archivo y devuelve el estado nuevo. Un archivo que no se puede leer cuenta como
- * fallido y no detiene a los demas.
- * @param {{estado: object, archivos: string[], roles: Map<string, string>, ahoraMs: number, maximoBytes?: number}} datos
- * @returns {Promise<{estado: object, fallidas: number, leidos: number}>}
+ * fallido y no detiene a los demas. Tres topes: por archivo (`maximoBytes`, solo la cola de uno enorme),
+ * por linea (`MAXIMO_LINEA`, la que se pasa se descarta) y por corrida (`maximoCorrida`: al pasarlo, los
+ * archivos que faltan quedan para la corrida siguiente, con su desplazamiento intacto).
+ * @param {{estado: object, archivos: string[], ahoraMs: number, maximoBytes?: number, maximoCorrida?: number, detalle?: boolean}} datos
+ * @returns {Promise<{estado: object, fallidas: number, leidos: number, pendientes: number}>}
  */
-export async function leerArchivos({ estado, archivos, roles, ahoraMs, maximoBytes = TOPE_SESIONES_LOG_BYTES }) {
+export async function leerArchivos({
+  estado, archivos, ahoraMs, maximoBytes = TOPE_SESIONES_LOG_BYTES, maximoCorrida = TOPE_CORRIDA_BYTES, detalle = false,
+}) {
   let actual = estado;
   const registro = { ...estado.archivos };
   let fallidas = 0;
   let leidos = 0;
+  let pendientes = 0;
   for (const ruta of archivos) {
+    if (leidos >= maximoCorrida) { pendientes += 1; continue; }
     const r = await leerNuevo(ruta, registro[ruta], maximoBytes);
     if (!r.ok) { fallidas += 1; continue; }
     leidos += r.leidos;
     registro[ruta] = r.archivo;
-    actual = aplicarLineas(actual, r.lineas, { roles, ahoraMs });
+    actual = aplicarLineas(actual, r.lineas, { ahoraMs, carpeta: path.basename(path.dirname(ruta)), detalle });
   }
-  return { estado: congelar({ archivos: registro, sesiones: actual.sesiones, mensajes: actual.mensajes }), fallidas, leidos };
+  return { estado: congelar({ ...actual, archivos: registro }), fallidas, leidos, pendientes };
 }

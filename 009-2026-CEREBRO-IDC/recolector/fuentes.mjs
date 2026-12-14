@@ -76,6 +76,8 @@ function podar(estado, archivos, ahoraMs) {
     archivos: Object.fromEntries(Object.entries(estado.archivos).filter(([ruta]) => vigentes.has(ruta))),
     sesiones: Object.fromEntries(Object.entries(estado.sesiones).filter(([, s]) => s.ms >= desde)),
     mensajes: estado.mensajes,
+    llamadas: estado.llamadas,
+    nombres: estado.nombres,
   };
 }
 
@@ -92,7 +94,7 @@ async function leerSesiones(config, deps, ahoraMs) {
   if (archivos === null) return { ok: false };
   const roles = new Map(sesiones.valor.map((s) => [s.id, s.rol]));
   const previo = (await deps.leerEstadoSesiones?.()) ?? estadoInicial();
-  const leido = await leerArchivos({ estado: previo, archivos, roles, ahoraMs });
+  const leido = await leerArchivos({ estado: previo, archivos, ahoraMs, detalle: config.integracionDetalle === true });
   if (leido.fallidas * 2 > archivos.length) return { ok: false };
   const estado = podar(leido.estado, archivos, ahoraMs);
   return { ok: true, valor: { ...contenidoDe(estado, { roles, ahoraMs }), estado } };

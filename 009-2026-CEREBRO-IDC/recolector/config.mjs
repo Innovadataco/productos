@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import { congelar, ok, falla } from './resultado.mjs';
+import { leerDetalle, DETALLE_OMISION } from './integraciones.mjs';
 
 /** Opcion -> nombre en la configuracion. */
 const NOMBRES = congelar({
@@ -21,6 +22,9 @@ const NOMBRES = congelar({
 });
 
 export const OPCIONES = congelar(Object.keys(NOMBRES));
+
+/** El interruptor del comando completo de las integraciones: opcional, `si` o `no`, y por omision `no`. */
+const OPCION_DETALLE = '--integracion-detalle';
 
 /**
  * Codigos de salida del proceso, por paso y falla (el script los traduce a la plantilla).
@@ -98,12 +102,21 @@ function carpetasSeparadas({ estado, entrega }) {
  * @returns {Readonly<{ok: true, valor: Record<string, string>}|{ok: false, codigo: 'CONFIG'}>}
  */
 export function leerConfig(argv) {
-  if (!Array.isArray(argv) || argv.length !== OPCIONES.length * 2) return falla('CONFIG');
+  if (!Array.isArray(argv) || argv.length % 2 !== 0) return falla('CONFIG');
   const config = {};
+  let detalle = null;
   for (let i = 0; i < argv.length; i += 2) {
+    if (argv[i] === OPCION_DETALLE) {
+      detalle = detalle === null ? leerDetalle(argv[i + 1]) : null;
+      if (detalle === null) return falla('CONFIG');
+      config.integracionDetalle = detalle;
+      continue;
+    }
     const nombre = Object.hasOwn(NOMBRES, argv[i]) ? NOMBRES[argv[i]] : null;
     if (nombre === null || Object.hasOwn(config, nombre) || !rutaLimpia(argv[i + 1])) return falla('CONFIG');
     config[nombre] = argv[i + 1];
   }
+  if (Object.keys(config).filter((k) => k !== 'integracionDetalle').length !== OPCIONES.length) return falla('CONFIG');
+  config.integracionDetalle ??= leerDetalle(DETALLE_OMISION);
   return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');
 }
