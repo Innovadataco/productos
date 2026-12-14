@@ -113,3 +113,35 @@ test('mascaras-corrida: un sesiones.json con mensajes crudos (como los dejo una 
     assert.ok(fs.readFileSync(ruta, 'utf8').includes('cc-socks'), 'el estado guarda el texto en crudo: la mascara es solo de la foto');
   });
 });
+
+// El tope de 300 de la lectura corta el resumen y la ultima accion DENTRO de un UUID y de un local_: el fragmento
+// queda al final del texto y la foto no lo lleva.
+const CORTA_UUID = `${'r'.repeat(280)} ${UUID}`;
+const CORTA_SESION = `${'s'.repeat(290)} local_abcdef123456`;
+const FRAGMENTO_SESION = /local_[0-9a-z_-]+…?"/i;
+const FRAGMENTO_UUID = /[0-9a-f]{8}-[0-9a-f-]*…?"/i;
+
+test('mascaras-corrida: un resumen y una accion cortados por la lectura dentro de un UUID o de un local_ no dejan fragmento en la foto', async () => {
+  await conTemporal(async (d) => {
+    const esc = await montarEscenario(d, {
+      sesionesLog: ROL_LOG,
+      transcripciones: [{
+        id: 's-lid', edadMin: 1,
+        lineas: [
+          asistente('s-lid', AHORA - 4 * MINUTO_MS, [herramienta('SendMessage', { to: 'Fábrica Cerebro', message: CORTA_UUID, summary: CORTA_UUID })]),
+          asistente('s-lid', AHORA - 3 * MINUTO_MS, [herramienta('SendMessage', { to: 'Fábrica Cerebro', message: CORTA_SESION, summary: CORTA_SESION })]),
+          asistente('s-lid', AHORA - 2 * MINUTO_MS, [texto(CORTA_SESION)]),
+          asistente('s-lid', AHORA - MINUTO_MS, [texto(CORTA_UUID)]),
+        ],
+      }],
+    });
+    assert.equal((await correr(esc)).ok, true);
+    const s = leerFoto(esc);
+    const f = JSON.parse(s);
+    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[conector]')), 'el resumen cortado en el UUID sale con la marca');
+    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[sesión]')), 'el resumen cortado en el local_ sale con la marca');
+    assert.doesNotMatch(s, FRAGMENTO_SESION, 'local_ al final de un texto');
+    assert.doesNotMatch(s, FRAGMENTO_UUID, 'prefijo de UUID al final de un texto');
+    assert.doesNotMatch(f.nodos.lider.ultima_texto, /local_|[0-9a-f]{8}-/i);
+  });
+});

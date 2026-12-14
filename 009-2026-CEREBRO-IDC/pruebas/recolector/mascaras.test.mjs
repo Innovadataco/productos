@@ -130,3 +130,29 @@ test('foto: texto y detalle de cualquier evento (tambien los ya armados) salen e
   assert.doesNotMatch(JSON.stringify(dos), RE_PROHIBIDO);
   assert.doesNotMatch(serializar(foto).valor.toString('utf8'), RE_PROHIBIDO);
 });
+
+// ---------- fragmentos que deja el tope de la lectura: solo al FINAL del texto ----------
+
+test('mascara-final: local_ con 1 a 5 caracteres validos al final sale «[sesión]», con y sin la marca de corte', () => {
+  assert.equal(mascara('fin local_a'), 'fin [sesión]');
+  assert.equal(mascara('fin local_abcde'), 'fin [sesión]');
+  assert.equal(mascara('fin LOCAL_a-_9'), 'fin [sesión]');
+  assert.equal(mascara('fin local_ab…'), 'fin [sesión]…');
+  assert.equal(mascara('fin local_abcde…'), 'fin [sesión]…');
+});
+
+test('mascara-final: un prefijo de UUID (8 hex y guion, y luego hex o guiones) al final sale «[conector]», con y sin la marca de corte', () => {
+  assert.equal(mascara('fin 12345678-'), 'fin [conector]');
+  assert.equal(mascara('fin 12345678-1234-41'), 'fin [conector]');
+  assert.equal(mascara('fin 12345678-1234-4123-8123-1234'), 'fin [conector]');
+  assert.equal(mascara('fin 12345678-…'), 'fin [conector]…');
+  assert.equal(mascara('fin 12345678-1234-41…'), 'fin [conector]…');
+  assert.equal(mascara('fin ABCDEF01-12'), 'fin [conector]');
+});
+
+test('mascara-final: en medio del texto, o sin ser fragmento, no cambia nada', () => {
+  for (const intacto of [
+    'local_ab y mas', 'local_abcde. otra', 'fin local_', 'fin local_…', '12345678-1234 y mas', '12345678- y mas',
+    'fin 12345678', 'fin 1234567-', `fin ${SHA12}`, `fin ${SHA40}`, 'fin org-inventada.example', 'fin abcdef0123456789-',
+  ]) assert.equal(mascara(intacto), intacto, intacto);
+});
