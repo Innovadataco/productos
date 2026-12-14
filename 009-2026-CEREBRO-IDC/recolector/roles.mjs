@@ -10,6 +10,7 @@ const LARGO_MAXIMO = 120;
 const TABLA = congelar({
   'ceo idc': 'ceo_idc',
   'lider de fabrica': 'lider',
+  'lider fabrica': 'lider',
   'ceo proteccion infantil': 'lider',
   'ceo dev': 'lider',
   'ceo pi': 'lider',
@@ -25,7 +26,8 @@ const TABLA = congelar({
 
 /**
  * Forma normalizada: NFC, sin tildes, minusculas, sin lo que va entre
- * parentesis, solo letras y numeros separados por un espacio, sin articulo.
+ * parentesis, sin un sufijo final ` [ref]` (1 a 12 alfanumericos), solo letras y numeros separados por un
+ * espacio, sin articulo. Un corchete que no es ese sufijo vuelve la clave imposible de casar (`corchete`).
  * @param {unknown} texto
  * @returns {string} cadena vacia si no es texto
  */
@@ -37,6 +39,8 @@ export function limpiarTexto(texto) {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/\([^)]*\)?/g, ' ')
+    .replace(/\s+\[[a-z0-9]{1,12}\]\s*$/, ' ')
+    .replace(/[[\]]/g, ' corchete ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/^(el|la) /, '');

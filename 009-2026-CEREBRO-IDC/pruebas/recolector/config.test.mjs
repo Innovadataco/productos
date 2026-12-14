@@ -18,7 +18,7 @@ test('config: las opciones son la lista cerrada de once', () => {
 test('config: con las once opciones devuelve las once rutas con su nombre', () => {
   const r = leerConfig(completo());
   assert.equal(r.ok, true);
-  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle').sort(), Object.values(CLAVES).sort());
+  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio').sort(), Object.values(CLAVES).sort());
   for (const [opcion, clave] of Object.entries(CLAVES)) assert.equal(r.valor[clave], `/ruta/inventada${opcion}`);
   assert.ok(Object.isFrozen(r));
   assert.ok(Object.isFrozen(r.valor));

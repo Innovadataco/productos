@@ -13,6 +13,7 @@ import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
 import { leerDespliegues } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
+import { RE_DIRECCION } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
 import { compuerta } from './compuerta.mjs';
 import { fechaValida } from './tiempo.mjs';
@@ -29,7 +30,8 @@ const ARCHIVO_SESIONES = 'sesiones.json';
 const MAXIMO_SESIONES_BYTES = 64 * 1024 * 1024;
 
 /** Version de la forma de `sesiones.json`: otra version (o ninguna) se descarta y se empieza de cero. */
-const VERSION_SESIONES = 1;
+const VERSION_SESIONES = 2;
+const AVISO_SESIONES_VERSION = 'aviso: sesiones.json es de otra version y se rehace desde cero';
 const AVISO_SESIONES_GRANDE = 'aviso: sesiones.json pasa del tope y se descarta';
 
 /**
@@ -53,7 +55,9 @@ const nuloOTexto = (v) => v === null || v === undefined || esTexto(v);
 
 const accionValida = (a) => a === null || a === undefined || (esObjeto(a) && esNumero(a.ms) && esTexto(a.texto));
 const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo);
-const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion);
+const direccionOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_DIRECCION.test(v));
+const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion)
+  && direccionOpcional(m.deDireccion) && direccionOpcional(m.paraDireccion);
 const llamadaValida = (l) => esObjeto(l) && esNumero(l.ms) && esTexto(l.para) && esTexto(l.herramienta) && nuloOTexto(l.objetivo) && nuloOTexto(l.detalle);
 const archivoValido = (a) => esObjeto(a) && Number.isSafeInteger(a.desplazamiento) && a.desplazamiento >= 0
   && (a.ino === null || a.ino === undefined || esNumero(a.ino)) && (a.mtimeMs === null || a.mtimeMs === undefined || esNumero(a.mtimeMs));
@@ -75,6 +79,7 @@ function sesionesDeJson(texto, { detalle }) {
   } catch {
     return null;
   }
+  if (esObjeto(o) && o.version !== VERSION_SESIONES) process.stderr.write(`${AVISO_SESIONES_VERSION}\n`);
   if (!esObjeto(o) || o.version !== VERSION_SESIONES || !esObjeto(o.archivos) || !esObjeto(o.sesiones) || !Array.isArray(o.mensajes)) return null;
   if (!Array.isArray(o.llamadas) || !esObjeto(o.nombres) || !formaValida(o)) return null;
   const archivos = Object.fromEntries(Object.entries(o.archivos).map(([ruta, a]) => [ruta, { ...a, pendiente: Buffer.alloc(0) }]));

@@ -106,6 +106,20 @@ test('C6a · las 19 cajas del grafo con su estado y su nombre accesible', async 
   });
 });
 
+test('rol deducido · la caja no lleva «~» ni «deducido»; su panel sí dice «Rol deducido»', async () => {
+  await conPagina({ ancho: 375, alto: 812 }, async ({ page }) => {
+    const aria = await caja(page, 'Fábrica Inv') ?? '';
+    assert.match(aria, /^Fábrica Inv\. Estado: ACTIVO\./);
+    assert.equal(aria.includes('deducido') || aria.includes('~'), false);
+    assert.equal((await textoGrafo(page)).includes('~'), false, 'ninguna caja del grafo lleva «~»');
+    await page.locator('#grafo g.caja[aria-label^="Fábrica Inv"]').click({ position: { x: 20, y: 8 } });
+    const panel = await page.evaluate(() => document.querySelector('#hoja-cuerpo')?.textContent ?? '');
+    assert.ok(panel.includes('Rol deducido'), panel);
+    assert.ok(panel.includes('dedujo'), panel);
+    assert.equal(panel.includes('~'), false);
+  });
+});
+
 /** Filas de la consola: [hora, etiqueta, frase, texto] de cada una. @param {any} page */
 const filasDeConsola = (page) => page.evaluate(() => [...document.querySelectorAll('#filas > li')].map((li) => [...li.querySelectorAll('button > span')].map((e) => e.textContent)));
 

@@ -10,6 +10,7 @@
  * Todo valor que sale se arma con un patron estricto o de una lista; lo que no cuadra es `null`.
  * Limite declarado: solo reconoce las formas de esta tabla.
  */
+import { esDireccionOSesion, quitarUuid } from './direcciones.mjs';
 import { congelar } from './resultado.mjs';
 import { cortar } from './texto.mjs';
 
@@ -262,8 +263,23 @@ function herramientaDeComando({ nombre, resto, via }) {
 const EJECUTABLES_TELEGRAM = congelar(new Set(['telegram-send', 'telegram-cli']));
 const RE_URL_TELEGRAM = /^https?:\/\/api\.telegram\.org(?:[/?#:]|$)/i;
 
+/**
+ * @returns {boolean} un argumento `http(s)://...` cuyo host es el dominio propio o uno de sus subdominios. Solo
+ * mira el host que `new URL()` entiende: el dominio en la ruta, la consulta, una cabecera o el usuario no cuenta.
+ */
+function esUrlDelDominio(argumento, dominio) {
+  if (dominio === null || !/^https?:\/\//i.test(argumento)) return false;
+  let host;
+  try {
+    host = new URL(argumento).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === dominio || host.endsWith(`.${dominio}`);
+}
+
 /** @returns {{para: string, herramienta: string, objetivo: string|null}|null} la primera integracion de un comando */
-function integracionDeComando(comando) {
+function integracionDeComando(comando, dominio) {
   for (const tramo of tramos(comando)) {
     const e = ejecutableDe(tramo);
     if (e === null) continue;
@@ -273,6 +289,10 @@ function integracionDeComando(comando) {
     if (EJECUTABLES_TELEGRAM.has(e.nombre)) return { para: 'telegram', herramienta: 'telegram', objetivo: null };
     if ((e.nombre === 'curl' || e.nombre === 'wget') && e.resto.some((t) => RE_URL_TELEGRAM.test(t))) {
       return { para: 'telegram', herramienta: e.nombre, objetivo: null };
+    }
+    // Sin objetivo: el host del dominio propio no sale a ninguna parte.
+    if ((e.nombre === 'curl' || e.nombre === 'wget') && e.resto.some((t) => esUrlDelDominio(t, dominio))) {
+      return { para: 'cloudflare', herramienta: e.nombre, objetivo: null };
     }
   }
   return null;
@@ -290,6 +310,30 @@ const RE_ID_CORTO = /^[A-Za-z0-9_-]{1,24}$/;
 const TOPE_CORREO = 80;
 const TOPE_ELEMENTOS = 50;
 const esDestinatario = (v) => (v.length <= TOPE_CORREO && RE_CORREO.test(v)) || RE_ID_CORTO.test(v);
+
+/** Un conector de Google llega con un UUID (en minusculas) como nombre de servidor: `mcp__<uuid>__<herramienta>`. */
+const RE_MCP_UUID = /^mcp__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__/i;
+/** Lista CERRADA de herramientas de los conectores de Gmail, Calendar y Drive; con UUID, solo estas cuentan. */
+const HERRAMIENTAS_GOOGLE = congelar(new Set([
+  'apply_sensitive_message_label', 'apply_sensitive_thread_label', 'create_draft', 'create_label', 'delete_draft', 'delete_label',
+  'download_gmail_attachment', 'forward', 'get_draft', 'get_message', 'get_thread', 'label_message', 'label_thread', 'list_drafts',
+  'list_labels', 'mark_message_spam', 'mark_thread_spam', 'reply', 'search_threads', 'send_message', 'trash_message', 'trash_thread',
+  'unlabel_message', 'unlabel_thread', 'unmark_message_spam', 'unmark_thread_spam', 'untrash_message', 'untrash_thread', 'update_draft',
+  'update_label', 'update_message_labels',
+  'create_event', 'delete_event', 'get_event', 'list_calendars', 'list_events', 'respond_to_event', 'search_events', 'suggest_time', 'update_event',
+  'copy_file', 'create_file', 'download_file_content', 'get_file_metadata', 'get_file_permissions', 'get_shared_drive_metadata',
+  'list_file_revisions', 'list_recent_files', 'list_shared_drives', 'read_file_content', 'request_access', 'search_files', 'share_file',
+  'trash_file', 'update_file',
+]));
+
+/** @returns {{para: string, herramienta: string}|null|undefined} con servidor UUID decide solo la lista; `undefined` si no es forma UUID */
+function mcpConUuid(nombre) {
+  const prefijo = RE_MCP_UUID.exec(nombre)?.[0];
+  if (prefijo === undefined) return undefined;
+  const herramienta = nombre.slice(prefijo.length);
+  // Un UUID en mayusculas tiene la forma, pero no es el de un conector real: no cuenta.
+  return prefijo === prefijo.toLowerCase() && HERRAMIENTAS_GOOGLE.has(herramienta) ? { para: 'google_mcp', herramienta } : null;
+}
 
 function nodoDeMcp(nombre) {
   const n = nombre.toLowerCase();
@@ -311,22 +355,28 @@ function blancoDeMcp(entrada) {
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** El comando completo sin el dominio propio (que no debe quedar en ningun archivo de estado). */
+const enmascarar = (comando, dominio) => (dominio === null ? comando : comando.replaceAll(new RegExp(dominio.replaceAll('.', '\\.'), 'gi'), '[dominio]'));
+
 /**
  * @param {{nombre: unknown, entrada: unknown}|null|undefined} llamada un bloque `tool_use`
- * @param {{detalle: boolean}} opciones el interruptor `--integracion-detalle`
+ * @param {{detalle: boolean, dominio?: string|null}} opciones el interruptor `--integracion-detalle` y el dominio propio (de la config)
  * @returns {{para: string, herramienta: string, objetivo: string|null, detalle: string|null}|null} `null` si no es integracion
  */
-export function clasificarLlamada(llamada, { detalle }) {
+export function clasificarLlamada(llamada, { detalle, dominio = null }) {
   if (!esObjeto(llamada) || typeof llamada.nombre !== 'string') return null;
   const entrada = esObjeto(llamada.entrada) ? llamada.entrada : {};
   let hallada = null;
   let completo = null;
   if (llamada.nombre === 'Bash' && typeof entrada.command === 'string') {
-    hallada = integracionDeComando(entrada.command);
-    completo = entrada.command;
+    hallada = integracionDeComando(entrada.command, dominio);
+    completo = enmascarar(entrada.command, dominio);
   } else if (llamada.nombre.startsWith('mcp__')) {
-    const para = nodoDeMcp(llamada.nombre);
-    hallada = para === null ? null : { para, herramienta: llamada.nombre, objetivo: blancoDeMcp(entrada) };
+    const conUuid = mcpConUuid(llamada.nombre);
+    const limpio = quitarUuid(llamada.nombre);
+    const para = conUuid === undefined ? nodoDeMcp(limpio) : conUuid?.para ?? null;
+    // Con UUID la herramienta es solo su nombre: el UUID no sale a la foto ni al estado.
+    hallada = para === null ? null : { para, herramienta: conUuid?.herramienta ?? limpio, objetivo: blancoDeMcp(entrada) };
     completo = JSON.stringify(entrada);
   }
   if (hallada === null) return null;
@@ -350,6 +400,7 @@ const RE_NOMBRE_DESTINO = /^[^\x00-\x1f\x7f]{1,80}$/;
 export function accionDeLlamada(llamada) {
   if (!esObjeto(llamada) || typeof llamada.nombre !== 'string' || llamada.nombre === '') return null;
   const entrada = esObjeto(llamada.entrada) ? llamada.entrada : {};
+  const nombre = quitarUuid(llamada.nombre).trim() || 'MCP'; // ningun UUID, con o sin guiones, sale en la accion
   const integracion = clasificarLlamada(llamada, { detalle: false });
   if (integracion !== null) return integracion.objetivo === null ? integracion.herramienta : `${integracion.herramienta} · ${integracion.objetivo}`;
   if (llamada.nombre === 'Bash' && typeof entrada.command === 'string') {
@@ -357,9 +408,9 @@ export function accionDeLlamada(llamada) {
     return e === undefined ? 'Bash' : cortar(herramientaDeComando(e), TOPE_HERRAMIENTA);
   }
   const campo = CAMPOS_ARCHIVO.find((c) => typeof entrada[c] === 'string' && RE_ARCHIVO.test(entrada[c]));
-  if (campo !== undefined) return cortar(`${llamada.nombre} · ${entrada[campo]}`, TOPE_OBJETIVO);
-  if (llamada.nombre === 'SendMessage' && typeof entrada.to === 'string' && RE_NOMBRE_DESTINO.test(entrada.to)) return `SendMessage · ${entrada.to}`;
-  return cortar(llamada.nombre, TOPE_HERRAMIENTA);
+  if (campo !== undefined) return cortar(`${nombre} · ${entrada[campo]}`, TOPE_OBJETIVO);
+  if (nombre === 'SendMessage' && typeof entrada.to === 'string' && !esDireccionOSesion(entrada.to) && RE_NOMBRE_DESTINO.test(entrada.to)) return `SendMessage · ${entrada.to}`;
+  return cortar(nombre, TOPE_HERRAMIENTA);
 }
 
 /**

@@ -26,6 +26,22 @@ export const OPCIONES = congelar(Object.keys(NOMBRES));
 /** El interruptor del comando completo de las integraciones: opcional, `si` o `no`, y por omision `no`. */
 const OPCION_DETALLE = '--integracion-detalle';
 
+/** Dominio propio del operador: opcional, una sola vez, y solo para reconocer curl/wget hacia el. No entra al repo. */
+const OPCION_DOMINIO = '--dominio-propio';
+const TOPE_DOMINIO = 253;
+const RE_ETIQUETA_DOMINIO = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * @param {unknown} valor
+ * @returns {boolean} 2 a 5 etiquetas de 1 a 63 caracteres [a-z0-9-], sin guion al inicio ni al final, en
+ *   minusculas, de 253 caracteres como maximo, sin esquema, ruta ni puerto
+ */
+function dominioValido(valor) {
+  if (typeof valor !== 'string' || valor.length > TOPE_DOMINIO) return false;
+  const etiquetas = valor.split('.');
+  return etiquetas.length >= 2 && etiquetas.length <= 5 && etiquetas.every((e) => RE_ETIQUETA_DOMINIO.test(e));
+}
+
 /**
  * Codigos de salida del proceso, por paso y falla (el script los traduce a la plantilla).
  * Los detectores de 008 salieron del flujo (ESPECIFICACION v0.19): el paso 3 ya no existe y
@@ -105,6 +121,7 @@ export function leerConfig(argv) {
   if (!Array.isArray(argv) || argv.length % 2 !== 0) return falla('CONFIG');
   const config = {};
   let detalle = null;
+  let dominio = null;
   for (let i = 0; i < argv.length; i += 2) {
     if (argv[i] === OPCION_DETALLE) {
       detalle = detalle === null ? leerDetalle(argv[i + 1]) : null;
@@ -112,11 +129,18 @@ export function leerConfig(argv) {
       config.integracionDetalle = detalle;
       continue;
     }
+    if (argv[i] === OPCION_DOMINIO) {
+      if (dominio !== null || !dominioValido(argv[i + 1])) return falla('CONFIG');
+      dominio = argv[i + 1];
+      config.dominioPropio = dominio;
+      continue;
+    }
     const nombre = Object.hasOwn(NOMBRES, argv[i]) ? NOMBRES[argv[i]] : null;
     if (nombre === null || Object.hasOwn(config, nombre) || !rutaLimpia(argv[i + 1])) return falla('CONFIG');
     config[nombre] = argv[i + 1];
   }
-  if (Object.keys(config).filter((k) => k !== 'integracionDetalle').length !== OPCIONES.length) return falla('CONFIG');
+  if (Object.keys(config).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio').length !== OPCIONES.length) return falla('CONFIG');
   config.integracionDetalle ??= leerDetalle(DETALLE_OMISION);
+  config.dominioPropio ??= null;
   return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');
 }

@@ -65,16 +65,16 @@ function sesionActualizada(previa, linea, carpeta) {
  * o no: el rol se resuelve al leer (`contenidoDe`), con las lineas ROL o deduciendolo.
  * @param {object} estado
  * @param {string[]} lineas
- * @param {{ahoraMs: number, carpeta?: string|null, detalle?: boolean}} opciones
+ * @param {{ahoraMs: number, carpeta?: string|null, detalle?: boolean, dominio?: string|null}} opciones
  * @returns {object} estado nuevo (congelado)
  */
-export function aplicarLineas(estado, lineas, { ahoraMs, carpeta = null, detalle = false }) {
+export function aplicarLineas(estado, lineas, { ahoraMs, carpeta = null, detalle = false, dominio = null }) {
   const sesiones = { ...estado.sesiones };
   const nombres = { ...estado.nombres };
   const mensajes = [];
   const llamadas = [];
   for (const crudo of lineas) {
-    const linea = leerLinea(crudo, ahoraMs, { detalle });
+    const linea = leerLinea(crudo, ahoraMs, { detalle, dominio });
     if (linea === null) continue;
     sesiones[linea.id] = sesionActualizada(sesiones[linea.id], linea, carpeta);
     for (const m of linea.mensajes) {
@@ -186,11 +186,11 @@ function partir(datos, saltarPrimera, desplazamiento) {
  * fallido y no detiene a los demas. Tres topes: por archivo (`maximoBytes`, solo la cola de uno enorme),
  * por linea (`MAXIMO_LINEA`, la que se pasa se descarta) y por corrida (`maximoCorrida`: al pasarlo, los
  * archivos que faltan quedan para la corrida siguiente, con su desplazamiento intacto).
- * @param {{estado: object, archivos: string[], ahoraMs: number, maximoBytes?: number, maximoCorrida?: number, detalle?: boolean}} datos
+ * @param {{estado: object, archivos: string[], ahoraMs: number, maximoBytes?: number, maximoCorrida?: number, detalle?: boolean, dominio?: string|null}} datos
  * @returns {Promise<{estado: object, fallidas: number, leidos: number, pendientes: number}>}
  */
 export async function leerArchivos({
-  estado, archivos, ahoraMs, maximoBytes = TOPE_SESIONES_LOG_BYTES, maximoCorrida = TOPE_CORRIDA_BYTES, detalle = false,
+  estado, archivos, ahoraMs, maximoBytes = TOPE_SESIONES_LOG_BYTES, maximoCorrida = TOPE_CORRIDA_BYTES, detalle = false, dominio = null,
 }) {
   let actual = estado;
   const registro = { ...estado.archivos };
@@ -207,7 +207,7 @@ export async function leerArchivos({
     }
     leidos += r.leidos;
     registro[ruta] = r.archivo;
-    actual = aplicarLineas(actual, r.lineas, { ahoraMs, carpeta: path.basename(path.dirname(ruta)), detalle });
+    actual = aplicarLineas(actual, r.lineas, { ahoraMs, carpeta: path.basename(path.dirname(ruta)), detalle, dominio });
   }
   return { estado: congelar({ ...actual, archivos: registro }), fallidas, leidos, pendientes };
 }

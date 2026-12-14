@@ -244,12 +244,15 @@ const eventoAccion = (rol, accion) => ({
   texto: cortar(accion.texto, TOPE_TITULO), detalle: null,
 });
 
-/** SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego. */
+/** `para_nombre` de un mensaje cuyo destinatario no se pudo nombrar: el esquema lo exige en SESION_MSG. */
+const DESTINO_SIN_NOMBRE = 'Sin identificar';
+
+/** SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego (o `Sin identificar`). */
 function eventoMensaje(m) {
   if (sinTexto(m?.texto)) return null;
   return {
     tipo: 'SESION_MSG', ms: m.ms, de: ROLES.includes(m.de) ? m.de : null, para: ROLES.includes(m.para) ? m.para : null,
-    para_nombre: sinTexto(m.para_nombre) ? null : cortar(m.para_nombre, TOPE_NOMBRE),
+    para_nombre: sinTexto(m.para_nombre) ? DESTINO_SIN_NOMBRE : cortar(m.para_nombre, TOPE_NOMBRE),
     repo: null, producto: null, cantidad: null, texto: cortar(m.texto, TOPE_TITULO), detalle: sinTexto(m.detalle) ? null : cortar(m.detalle, TOPE_TEXTO),
   };
 }

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { armarGrafo, cajasSinLinea2 } from '../../sitio/app/grafo-modelo.mjs';
+import { cajaRol } from '../../sitio/app/grafo-cajas.mjs';
 import { MARCA_DECIDE } from '../../sitio/app/grafo-bandeja.mjs';
 import { CAJAS } from '../../sitio/app/grafo-tabla.mjs';
 import { leerGenerada } from '../../sitio/app/hora.mjs';
@@ -140,20 +141,21 @@ test('las demás cajas con sesión (Líder, CEO IDC) no cambian su línea 2', ()
   assert.equal(caja(conTexto('lider', 'Edit · algo del Líder'), 'lider').corta, '4m · Edit · algo del Líder');
 });
 
-test('rol_deducido: «~» junto al estado; el nombre accesible dice «rol deducido» completo y el panel explica el «~»; la línea 2 ya no lo lleva', () => {
+test('rol_deducido: la caja no lleva «~» ni «deducido» en estado ni en aria; el panel sí lo dice con texto', () => {
   const g = grafo();
   const inv = caja(g, 'fabrica_inv');
-  assert.equal(inv.estado.texto, 'ACTIVO~');
-  assert.match(inv.aria, /^Fábrica Inv\. Estado: ACTIVO, rol deducido\. /);
-  assert.equal(inv.aria.includes('~'), false, 'el «~» solo no se lee: va en palabras');
+  assert.equal(inv.estado.texto, 'ACTIVO');
+  assert.match(inv.aria, /^Fábrica Inv\. Estado: ACTIVO\. /);
+  assert.equal(inv.aria.includes('~'), false, 'el aria no lleva «~»');
+  assert.equal(inv.aria.includes('deducido'), false, 'el aria no dice «deducido»');
   assert.equal(inv.linea2.includes('rol deducido'), false);
-  assert.match(filaDe(inv, 'Rol deducido') ?? '', /«~»/);
   assert.match(filaDe(inv, 'Rol deducido') ?? '', /deduj/);
+  assert.equal((filaDe(inv, 'Rol deducido') ?? '').includes('~'), false, 'la explicación no menciona el símbolo');
   const normal = caja(g, 'fabrica_cerebro');
   assert.equal(normal.estado.texto, 'ACTIVO');
   assert.equal(normal.aria.includes('rol deducido'), false);
   assert.equal(filaDe(normal, 'Rol deducido'), undefined);
-  assert.equal(caja(grafo((f) => { f.nodos.fabrica_pi.rol_deducido = true; }), 'fabrica_pi').estado.texto, 'EN PAUSA~');
+  assert.equal(caja(grafo((f) => { f.nodos.fabrica_pi.rol_deducido = true; }), 'fabrica_pi').estado.texto, 'EN PAUSA');
 });
 
 test('marca DECIDE: seguida de una palabra en mayúsculas, con cualquier palabra', () => {
@@ -278,9 +280,29 @@ test('cada caja con antigüedad trae su línea 2 corta con la edad abreviada al 
 
 test('N5: el panel de una caja de rol deducido muestra «Estado» sin «~»; la explicación queda en «Rol deducido»', () => {
   const inv = caja(grafo(), 'fabrica_inv');
-  assert.equal(inv.estado.texto, 'ACTIVO~', 'la caja sí lleva el «~»');
+  assert.equal(inv.estado.texto, 'ACTIVO', 'la caja no lleva el «~»');
   const estado = inv.panel.filas.find(([k]) => k === 'Estado');
   assert.deepEqual(estado, ['Estado', 'ACTIVO']);
   assert.ok(inv.panel.filas.every(([, v]) => !/[~]$/.test(v)), 'ninguna fila termina en «~»');
   assert.ok(inv.panel.filas.some(([k]) => k === 'Rol deducido'));
+});
+
+test('rol deducido: el valor de la fila «Rol deducido» no empieza con «Sí» y dice «dedujo»', () => {
+  const valor = filaDe(caja(grafo(), 'fabrica_inv'), 'Rol deducido') ?? '';
+  assert.ok(valor.length > 0, 'la fila existe');
+  assert.equal(valor.startsWith('Sí'), false, `no empieza con «Sí»: ${valor}`);
+  assert.match(valor, /dedujo/);
+});
+
+test('modelo de caja (núcleo de rol): ni el rol deducido ni el no deducido llevan la clave muerta «deducido»', () => {
+  const foto = fotoGrafo();
+  const c = { foto, generadaMs: AHORA_MS, ahoraMs: AHORA_MS, flujo: [], items: [] };
+  const sinTexto = fotoGrafo();
+  sinTexto.nodos.fabrica_inv.ultima_texto = null;
+  const c2 = { ...c, foto: sinTexto };
+  assert.equal(foto.nodos.fabrica_inv.rol_deducido, true, 'la foto de prueba tiene un rol deducido');
+  assert.equal(foto.nodos.fabrica_cerebro.rol_deducido, false);
+  for (const [id, ctx] of [['fabrica_inv', c], ['fabrica_cerebro', c], ['fabrica_inv', c2]]) {
+    assert.equal(Object.hasOwn(cajaRol(id, ctx), 'deducido'), false, id);
+  }
 });
