@@ -56,7 +56,7 @@ test('autocomprobación: las claves de CONDICIONAL deben ser exactamente tipo_ev
 test('autocomprobación: los valores de CONDICIONAL deben existir en sus listas', () => {
   const rota = { ...CONDICIONAL, COMMIT: { ...CONDICIONAL.COMMIT, repo: { valores: ['productos'], nulo: false } } };
   assert.throws(() => comprobarEsquema(con({ condicional: rota })), /condicional/);
-  const rota2 = { ...CONDICIONAL, MENSAJE: { ...CONDICIONAL.MENSAJE, de: { valores: ['jelk'], nulo: true } } };
+  const rota2 = { ...CONDICIONAL, MENSAJE: { ...CONDICIONAL.MENSAJE, de: { valores: ['persona_inventada'], nulo: true } } };
   assert.throws(() => comprobarEsquema(con({ condicional: rota2 })), /condicional/);
 });
 

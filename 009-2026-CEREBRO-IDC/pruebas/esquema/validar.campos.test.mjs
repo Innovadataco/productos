@@ -120,8 +120,8 @@ test('campos: hora de evento acepta HH:MM; 9:40, 24:00, 10:07:00 -> FORMATO; 101
 });
 
 test('campos: tipo, de, para, repo y producto con valor fuera de lista -> LISTA', () => {
-  const malos = [['tipo', 'DEPLOY'], ['tipo', 'commit'], ['tipo', ''], ['de', 'jelk'], ['de', 'Lider'],
-    ['de', ''], ['para', 'jelk'], ['para', ''], ['repo', 'productos'], ['repo', 'Codigo'],
+  const malos = [['tipo', 'DEPLOY'], ['tipo', 'commit'], ['tipo', ''], ['de', 'persona_inventada'], ['de', 'Lider'],
+    ['de', ''], ['para', 'persona_inventada'], ['para', ''], ['repo', 'productos'], ['repo', 'Codigo'],
     ['producto', 'PI'], ['producto', 'mockups'], ['producto', '']];
   for (const [campo, v] of malos) rechaza(un(['eventos', 0, campo], v), 'LISTA', `${campo}=${v}`);
 });
