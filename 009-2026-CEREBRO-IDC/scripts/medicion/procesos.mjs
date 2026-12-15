@@ -19,6 +19,7 @@ const GUION = 'echo $$ > "$1"; shift; exec "$@"';
 const ESPERA_PID_MS = 5 * SEGUNDO_MS;
 const SONDEO_PID_MS = 20;
 const APAGADO_MAXIMO_MS = 15 * SEGUNDO_MS;
+const ESPERA_MUERTE_MS = 5 * SEGUNDO_MS;
 const STDERR_MAXIMO_BYTES = 1024 * 1024;
 const PREFIJO_AVISO = 'aviso:';
 const BANDERA_BSD = '-l';
@@ -64,6 +65,15 @@ export async function apagarPorPid(pid, padrePid, senal = 'SIGTERM') {
   } catch {
     return false;
   }
+}
+
+const existe = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+/** Espera (con tope) a que el PID medido ya no exista: `time` puede cerrar antes de que el kernel lo retire, o dejarlo huerfano. */
+async function esperarMuerte(pid) {
+  if (pid === null) return;
+  const limite = Date.now() + ESPERA_MUERTE_MS;
+  while (existe(pid) && Date.now() < limite) await dormir(SONDEO_PID_MS);
 }
 
 /** El PID que el envoltorio escribio en `archivo`, o `null` si aun no esta. */
@@ -122,10 +132,12 @@ export function lanzarMedido({ comando, argumentos = [], entorno, dir, nombre, t
     let reloj;
     const plazo = new Promise((resolver) => { reloj = setTimeout(() => resolver(false), esperaMs); });
     const salio = await Promise.race([termino.then(() => true), plazo]).finally(() => clearTimeout(reloj));
-    if (salio) return;
-    if (medido !== null) await apagarPorPid(medido, hijo.pid, 'SIGKILL');
-    hijo.kill('SIGKILL');
-    await termino;
+    if (!salio) {
+      if (medido !== null) await apagarPorPid(medido, hijo.pid, 'SIGKILL');
+      hijo.kill('SIGKILL');
+      await termino;
+    }
+    await esperarMuerte(medido);
   };
   return Object.freeze({ pid, termino, apagar });
 }
