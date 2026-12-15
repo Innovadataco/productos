@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { lanzarMedido, apagarPorPid, rssKb, banderaDeTime, CODIGOS_PID } from '../../scripts/medicion/procesos.mjs';
 import { crearTemporal, borrar } from '../recolector/apoyo/temporal.mjs';
+import { esperarHasta } from '../../scripts/medicion/contexto.mjs';
 
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const dormir = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -20,6 +21,8 @@ const temporal = async () => { const d = await crearTemporal('medicion-procesos-
 const ENTORNO = { PATH: process.env.PATH };
 const KIB = 2 ** 10;
 const TOPE_RAPIDO_MS = 3 * 10 ** 3;
+const PLAZO_AMPLIO_MS = 10 * 10 ** 3;
+const PLAZO_SIGKILL_MS = 400;
 
 test('lanzarMedido: el PID guardado es el del proceso medido, y la salida de time -l se lee (real, CPU, RSS)', async () => {
   const dir = await temporal();
@@ -35,37 +38,39 @@ test('lanzarMedido: el PID guardado es el del proceso medido, y la salida de tim
   assert.ok(fin.medidas.realS >= 0.25 && fin.medidas.realS < 5, `real ${fin.medidas.realS}`);
   assert.ok(fin.medidas.rssMaxBytes > 1024 * 1024);
   assert.ok(fin.medidas.cpuS >= 0);
-  assert.equal(vivo(pid), false);
+  assert.equal(await esperarHasta(() => !vivo(pid), PLAZO_AMPLIO_MS), true, 'el proceso medido sigue vivo tras terminar');
 });
 
 test('lanzarMedido: apagar() manda SIGTERM al proceso medido (no al envoltorio), espera su salida y no deja nada vivo', async () => {
   const dir = await temporal();
+  const marca = path.join(dir, 'handler-listo.txt');
   const m = lanzarMedido({
     comando: process.execPath, dir, nombre: 'largo', entorno: ENTORNO,
-    argumentos: ['-e', `process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 100)`],
+    argumentos: ['-e', `process.on('SIGTERM', () => process.exit(0)); require('fs').writeFileSync(process.argv[1], 'ok'); setInterval(() => {}, 100)`, marca],
   });
   const pid = await m.pid;
   assert.equal(vivo(pid), true);
   assert.ok((await rssKb(pid)) > 1000);
-  await dormir(400);
+  assert.equal(await esperarHasta(() => fs.existsSync(marca), PLAZO_AMPLIO_MS), true, 'el hijo instalo su manejador de SIGTERM');
   await m.apagar();
   const fin = await m.termino;
   assert.equal(fin.codigo, 0);
   assert.notEqual(fin.medidas, null, 'time imprimio sus medidas al salir el hijo');
-  assert.equal(vivo(pid), false);
+  assert.equal(await esperarHasta(() => !vivo(pid), PLAZO_AMPLIO_MS), true, 'el proceso medido sigue vivo tras apagar()');
 });
 
 test('lanzarMedido: si el proceso ignora SIGTERM, apagar() lo termina con SIGKILL pasado el plazo', async () => {
   const dir = await temporal();
+  const marca = path.join(dir, 'handler-listo.txt');
   const m = lanzarMedido({
     comando: process.execPath, dir, nombre: 'terco', entorno: ENTORNO,
-    argumentos: ['-e', `process.on('SIGTERM', () => {}); setInterval(() => {}, 100)`],
+    argumentos: ['-e', `process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.argv[1], 'ok'); setInterval(() => {}, 100)`, marca],
   });
   const pid = await m.pid;
-  await dormir(300);
-  await m.apagar({ esperaMs: 400 });
+  assert.equal(await esperarHasta(() => fs.existsSync(marca), PLAZO_AMPLIO_MS), true, 'el hijo instalo su manejador de SIGTERM');
+  await m.apagar({ esperaMs: PLAZO_SIGKILL_MS });
   await m.termino;
-  assert.equal(vivo(pid), false);
+  assert.equal(await esperarHasta(() => !vivo(pid), PLAZO_AMPLIO_MS), true, 'el proceso medido sigue vivo tras apagar()');
 });
 
 test('lanzarMedido: cuenta las lineas de aviso del hijo y no las confunde con otras; un comando que no existe sale con 126 o 127', async () => {
@@ -150,19 +155,20 @@ test('lanzarMedido con un time estilo GNU (solo -v): PID del proceso medido, apa
   assert.deepEqual(finCorto.medidas, { realS: 62.5, userS: 0.25, sysS: 0.5, cpuS: 0.75, rssMaxBytes: 512 * KIB });
   assert.equal(finCorto.error, null);
 
+  const marca = path.join(dir, 'handler-listo.txt');
   const largo = lanzarMedido({
     comando: process.execPath, dir, nombre: 'gnu-largo', entorno: ENTORNO, time, bandera: '-v',
-    argumentos: ['-e', `process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 100)`],
+    argumentos: ['-e', `process.on('SIGTERM', () => process.exit(0)); require('fs').writeFileSync(process.argv[1], 'ok'); setInterval(() => {}, 100)`, marca],
   });
   const pid = await largo.pid;
   assert.equal(vivo(pid), true);
   assert.ok((await rssKb(pid)) > 100);
-  await dormir(400);
+  assert.equal(await esperarHasta(() => fs.existsSync(marca), PLAZO_AMPLIO_MS), true, 'el hijo instalo su manejador de SIGTERM');
   await largo.apagar();
   const fin = await largo.termino;
   assert.equal(fin.codigo, 0);
   assert.notEqual(fin.medidas, null, 'el bloque -v se leyo al salir el hijo');
-  assert.equal(vivo(pid), false);
+  assert.equal(await esperarHasta(() => !vivo(pid), PLAZO_AMPLIO_MS), true, 'el proceso medido sigue vivo tras apagar()');
 });
 
 test('lanzarMedido con un time estilo GNU: un hijo que sale con error conserva su codigo, y el bloque se lee igual', async () => {
