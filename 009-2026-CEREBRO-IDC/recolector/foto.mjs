@@ -15,10 +15,10 @@ import { generada, horaBogota } from './tiempo.mjs';
 import { congelar, ok, falla } from './resultado.mjs';
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { enmascararTexto } from './direcciones.mjs';
+import { TAMANO_MAX_BYTES } from '../sitio/esquema/esquema.mjs';
 
 const ESQUEMA = 'cerebro-2';
 const TOPE_FECHA = 40;
-const TOPE_FOTO_BYTES = 1024 * 1024;
 const TOPE_NOMBRE = 80;
 const TOPE_HERRAMIENTA = 80;
 
@@ -128,7 +128,7 @@ export function serializar(foto) {
   const texto = JSON.stringify(foto);
   if (typeof texto !== 'string') return falla('ESQUEMA');
   const bytes = Buffer.from(`${texto}\n`, 'utf8');
-  return bytes.length <= TOPE_FOTO_BYTES ? ok(bytes) : recortarDetalles(foto);
+  return bytes.length <= TAMANO_MAX_BYTES ? ok(bytes) : recortarDetalles(foto);
 }
 
 /**
@@ -142,7 +142,7 @@ function recortarDetalles(foto) {
     if (eventos[i].detalle === null || eventos[i].detalle === undefined) continue;
     eventos[i].detalle = null;
     const bytes = Buffer.from(`${JSON.stringify({ ...foto, eventos })}\n`, 'utf8');
-    if (bytes.length <= TOPE_FOTO_BYTES) return ok(bytes);
+    if (bytes.length <= TAMANO_MAX_BYTES) return ok(bytes);
   }
   return falla('ESQUEMA');
 }

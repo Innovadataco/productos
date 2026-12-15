@@ -64,7 +64,7 @@ async function leerSesiones(config, deps, ahoraMs) {
   if (archivos === null) return { ok: false };
   const roles = new Map(sesiones.valor.map((s) => [s.id, s.rol]));
   const previo = (await deps.leerEstadoSesiones?.()) ?? estadoInicial();
-  const leido = await leerArchivos({ estado: previo, archivos, ahoraMs, detalle: config.integracionDetalle === true, dominio: config.dominioPropio ?? null });
+  const leido = await leerArchivos({ estado: previo, archivos, ahoraMs, detalle: config.integracionDetalle === true, dominio: config.dominioPropio ?? null, registrar: deps.registrar });
   if (leido.fallidas * 2 > archivos.length) return { ok: false };
   const estado = podar(leido.estado, archivos, ahoraMs);
   return { ok: true, valor: { ...contenidoDe(estado, { roles, ahoraMs }), estado } };

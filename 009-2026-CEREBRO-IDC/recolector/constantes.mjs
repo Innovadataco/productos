@@ -74,3 +74,24 @@ export const DIA_MS = 24 * HORA_MS;
 export const SYNC_ATENCION_MS = 70 * MINUTO_MS;
 /** Eventos que lleva la foto (ESPECIFICACION §4.2). */
 export const MAXIMO_EVENTOS_FOTO = 200;
+
+/** Un segundo en ms (los plazos del residente se escriben como producto, no como literal redondo). */
+export const SEGUNDO_MS = 1000;
+/** Residente: espera tras el primer cambio para juntar la rafaga de eventos de una misma escritura. */
+export const ANTIRREBOTE_MS = 200;
+/** Residente: espera minima entre el fin de una corrida y el inicio de la siguiente. */
+export const INTERVALO_MINIMO_MS = 2 * SEGUNDO_MS;
+/** Residente: latido. Releer todas las fuentes y volver a escribir la foto aunque nada haya cambiado. */
+export const LATIDO_FOTO_MS = MINUTO_MS;
+/** Residente: un `setTimeout` puede disparar unos ms antes; el latido que llega con tanto adelanto cuenta como vencido. */
+export const TOLERANCIA_LATIDO_MS = 100;
+/** Residente: el mismo aviso fijo se repite como mucho una vez por este plazo. */
+export const AVISO_REPETIR_MS = MINUTO_MS;
+/** Residente: tope de una corrida. Es el `TOPE_SEGUNDOS` de `scripts/recolectar.sh` (una prueba los cruza). */
+export const TOPE_CORRIDA_MS = 240 * SEGUNDO_MS;
+/** Residente: margen del candado sobre el tope. Es el `MARGEN_CANDADO_SEGUNDOS` del script. */
+export const MARGEN_CANDADO_MS = 60 * SEGUNDO_MS;
+/** Residente: cada cuanto reintenta el candado mientras lo tiene un `recolectar.sh` vivo. */
+export const ESPERA_CANDADO_MS = 5 * SEGUNDO_MS;
+/** Residente: lo que espera al cerrar a que termine la corrida en curso. */
+export const ESPERA_CIERRE_MS = 10 * SEGUNDO_MS;
