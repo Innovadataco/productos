@@ -5,6 +5,8 @@
 
 /** La unica forma de direccion de sesion que se acepta (la de los sockets de las sesiones); otra cosa no se guarda. */
 export const RE_DIRECCION = /^uds:\/tmp\/cc-socks\/[0-9]{1,7}\.sock$/;
+/** El id de una sesion de la app (`local_...`): la unica forma que se guarda como destino de un envio; el id nunca se muestra. */
+export const RE_SESION_LOCAL = /^local_[A-Za-z0-9_-]{1,58}$/;
 const RE_DIRECCION_O_SESION = /(?:uds:|local_)/i;
 /** Un UUID con o sin guiones, en mayusculas o minusculas, en cualquier posicion. */
 const FORMA_UUID = '[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}';
@@ -20,6 +22,9 @@ export const quitarUuid = (texto) => texto.replace(RE_PREFIJO_MCP_UUID, '').repl
 
 /** @returns {string|null} la direccion si cumple el formato exacto (sin recortar ni normalizar); si no, `null` (nunca el texto crudo) */
 export const direccionValida = (v) => (typeof v === 'string' && RE_DIRECCION.test(v) ? v : null);
+
+/** @returns {boolean} si el valor es un id `local_` con la forma exacta (sin recortar ni normalizar) */
+export const sesionLocalValida = (v) => typeof v === 'string' && RE_SESION_LOCAL.test(v);
 
 // Con `.sock`, o, si el tope de largo de la lectura cortó la ruta antes (`uds:/tmp/cc-socks/…`), hasta el fin de la palabra.
 const RE_SOCKET_EN_TEXTO = /(?:uds:)?\/tmp\/cc-socks(?:\/[^\s"'`]*?\.sock|[^\s"'`]*)/gi;

@@ -28,8 +28,10 @@ for (const to of MALOS) {
     assert.equal(l.mensajes.length, 1);
     assert.equal(l.mensajes[0].para, null);
     assert.doesNotMatch(l.accion ?? '', PROHIBIDO);
-    assert.doesNotMatch(JSON.stringify(l.mensajes), /local_|uds|cc-socks/i);
+    // El id `local_` exacto queda en `paraSesion` (solo para hallar el rol); nunca en otro campo ni, mas abajo, en eventos ni foto.
+    assert.doesNotMatch(JSON.stringify({ ...l.mensajes[0], paraSesion: null }), /local_|uds|cc-socks/i);
     assert.equal('paraDireccion' in l.mensajes[0], false);
+    assert.equal(l.mensajes[0].paraSesion ?? null, to === 'local_abc123' ? to : null);
     const guardados = l.mensajes.map((m) => ({ ...m, sesion: 's-1' }));
     const eventos = unirEnviadoYRecibido(guardados, () => ({ rol: null }));
     assert.doesNotMatch(JSON.stringify(eventos), PROHIBIDO);

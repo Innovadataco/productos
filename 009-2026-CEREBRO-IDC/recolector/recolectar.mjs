@@ -13,7 +13,7 @@ import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
 import { leerDespliegues } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
-import { RE_DIRECCION } from './direcciones.mjs';
+import { RE_DIRECCION, sesionLocalValida } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
 import { compuerta } from './compuerta.mjs';
 import { fechaValida } from './tiempo.mjs';
@@ -56,8 +56,9 @@ const nuloOTexto = (v) => v === null || v === undefined || esTexto(v);
 const accionValida = (a) => a === null || a === undefined || (esObjeto(a) && esNumero(a.ms) && esTexto(a.texto));
 const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo);
 const direccionOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_DIRECCION.test(v));
+const sesionOpcional = (v) => v === null || v === undefined || sesionLocalValida(v);
 const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion)
-  && direccionOpcional(m.deDireccion) && direccionOpcional(m.paraDireccion);
+  && direccionOpcional(m.deDireccion) && direccionOpcional(m.paraDireccion) && sesionOpcional(m.paraSesion);
 const llamadaValida = (l) => esObjeto(l) && esNumero(l.ms) && esTexto(l.para) && esTexto(l.herramienta) && nuloOTexto(l.objetivo) && nuloOTexto(l.detalle);
 const archivoValido = (a) => esObjeto(a) && Number.isSafeInteger(a.desplazamiento) && a.desplazamiento >= 0
   && (a.ino === null || a.ino === undefined || esNumero(a.ino)) && (a.mtimeMs === null || a.mtimeMs === undefined || esNumero(a.mtimeMs));

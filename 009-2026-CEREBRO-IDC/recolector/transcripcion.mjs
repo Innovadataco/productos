@@ -10,7 +10,7 @@
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { normalizarRol } from './roles.mjs';
 import { clasificarLlamada, accionDeLlamada } from './integraciones.mjs';
-import { esDireccionOSesion, direccionValida } from './direcciones.mjs';
+import { esDireccionOSesion, direccionValida, sesionLocalValida } from './direcciones.mjs';
 
 const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const RE_ISO = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$/;
@@ -33,15 +33,27 @@ const atributo = (atributos, nombre) => new RegExp(`(?:^|\\s)${nombre}="([^"]*)"
 /** @returns {string|null} el nombre visible si cabe en el tope y no tiene saltos ni caracteres de control */
 const nombreValido = (v) => (typeof v === 'string' && v.length <= TOPE_NOMBRE && !RE_CONTROL.test(v) ? v : null);
 
+/** La herramienta de mensajeria de la app (`mcp__<servidor>__send_message`) solo cuenta si trae un id `local_` como destino. */
+const RE_MENSAJERIA_MCP = /^mcp__[A-Za-z0-9_-]{1,80}__send_message$/;
+const CLAVES_SESION = ['to', 'session_id', 'sessionId'];
+
+/** @returns {string|null} el primer valor con la forma `local_` exacta entre las claves donde puede venir el destino */
+const sesionDeEntrada = (entrada) => CLAVES_SESION.map((k) => entrada[k]).find(sesionLocalValida) ?? null;
+
 /** @param {object} bloque @param {number} ms @returns {object|null} mensaje saliente de un `SendMessage` */
 function mensajeSaliente(bloque, ms) {
   const entrada = esObjeto(bloque.input) ? bloque.input : {};
+  const sesion = sesionDeEntrada(entrada);
+  const mensajeria = bloque.name === 'SendMessage' || (RE_MENSAJERIA_MCP.test(String(bloque.name)) && sesion !== null);
   const para = textoNoVacio(entrada.to);
   const texto = textoNoVacio(entrada.message);
-  if (bloque.type !== 'tool_use' || bloque.name !== 'SendMessage' || para === null || texto === null) return null;
+  if (bloque.type !== 'tool_use' || !mensajeria || (para === null && sesion === null) || texto === null) return null;
   const resumen = textoNoVacio(entrada.summary);
-  // Una direccion no se guarda como nombre: va aparte y solo si cumple el formato; si no, el destino queda sin dato.
-  const destino = esDireccionOSesion(para) ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }) } : { para: cortar(para, TOPE_TITULO) };
+  // Una direccion o un id `local_` no se guarda como nombre: va aparte y solo si cumple el formato; si no, el destino queda sin dato.
+  const aparte = para === null || esDireccionOSesion(para);
+  const destino = aparte
+    ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }), ...(sesion === null ? {} : { paraSesion: sesion }) }
+    : { para: cortar(para, TOPE_TITULO) };
   return {
     ms, entrante: false, de: null, ...destino, texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
   };

@@ -31,14 +31,14 @@ const bash = (command) => herramienta('Bash', { command });
 
 // ---------- SESION_MSG: enviado y recibido, una sola vez ----------
 
-test('mensajes: el enviado y el recibido del mismo texto se unen una sola vez; la diferencia de hora es de 60 s o menos', () => {
+test('mensajes: el enviado y el recibido del mismo texto se unen una sola vez; la diferencia de hora es de 15 min o menos', () => {
   const c = contenido([
     asistente('s-lider', AHORA - 5 * MIN, [enviar('Fábrica Cerebro', 'Hola  equipo\nMUNDO')]),
-    entranteCon('s-fab', AHORA - 5 * MIN + 60 * 1000, 'hola equipo mundo', { from: 'x', 'from-session': 's-lider', 'from-name': 'Líder de Fábrica' }),
-    asistente('s-lider', AHORA - 3 * MIN, [enviar('Fábrica Cerebro', 'otro igual')]),
-    entranteCon('s-fab', AHORA - 3 * MIN + 61 * 1000, 'otro igual', { 'from-name': 'Líder de Fábrica' }),
+    entranteCon('s-fab', AHORA - 5 * MIN + 4 * MIN, 'hola equipo mundo', { from: 'x', 'from-session': 's-lider', 'from-name': 'Líder de Fábrica' }),
+    asistente('s-lider', AHORA - 40 * MIN, [enviar('Fábrica Cerebro', 'otro igual')]),
+    entranteCon('s-fab', AHORA - 40 * MIN + 16 * MIN + 1000, 'otro igual', { 'from-name': 'Líder de Fábrica' }),
   ]);
-  assert.equal(c.mensajes.length, 3, 'el primero se une (60 s), el segundo no (61 s): sale enviado y recibido');
+  assert.equal(c.mensajes.length, 3, 'el primero se une (4 min), el segundo no (más de 15 min): sale enviado y recibido');
   const unido = c.mensajes.find((m) => m.detalle === 'Hola  equipo\nMUNDO');
   assert.deepEqual([unido.de, unido.para, unido.para_nombre], ['lider', 'fabrica_cerebro', 'Fábrica Cerebro']);
 });
@@ -51,13 +51,13 @@ test('mensajes: el texto se normaliza (espacios y mayusculas) y dos textos disti
   assert.equal(c.mensajes.length, 2);
 });
 
-test('mensajes: de un envio, para es el rol del nombre (o null) y para_nombre el nombre visible; texto es el resumen', () => {
+test('mensajes: de un envio, para es el rol del nombre (o null) y para_nombre el nombre visible; texto es la primera linea del cuerpo, no el resumen', () => {
   const c = contenido([
     asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'a')]),
     asistente('s-lider', AHORA - MIN, [herramienta('SendMessage', { to: 'agente-sin-rol', message: 'Primera linea\nsegunda linea' })]),
   ]);
   const [b, a] = c.mensajes;
-  assert.deepEqual([a.para, a.para_nombre, a.texto], ['fabrica_cerebro', 'Fábrica Cerebro', 'resumen inventado']);
+  assert.deepEqual([a.para, a.para_nombre, a.texto], ['fabrica_cerebro', 'Fábrica Cerebro', 'a']);
   assert.deepEqual([b.para, b.para_nombre, b.texto, b.detalle], [null, 'agente-sin-rol', 'Primera linea', 'Primera linea\nsegunda linea']);
 });
 
