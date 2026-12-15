@@ -3,7 +3,9 @@
  * recibido (`cross-session-message`) se unen 1 a 1, por cuerpo normalizado (entidades HTML desescapadas, NFC,
  * espacios y minusculas), dentro de una ventana larga (la recepcion puede llegar tarde, con el receptor ocupado),
  * por cercania y, si se conocen, con el mismo rol de origen y de destino. Las recepciones repetidas (mismo
- * receptor, mismo origen, mismo cuerpo, pocos segundos) cuentan una. El texto es la primera linea del cuerpo,
+ * receptor, mismo origen, mismo cuerpo, pocos segundos) cuentan una. Lo que quede sin pareja exacta se une por
+ * prefijo (el recibido empieza con el enviado y sigue tras un espacio, cuerpo de 8 o mas, 2 min): asi un aviso
+ * ajeno no listado no rompe la union, y el texto y el detalle salen siempre del enviado. El texto es la primera linea del cuerpo,
  * nunca el `summary`. Los ids `local_` no son los de las transcripciones: solo sirven para hallar el rol de
  * destino por el nombre que esa sesion uso al escribir, y nunca salen. `para` es un rol o `null`.
  */
@@ -18,6 +20,10 @@ export const VENTANA_UNION_MS = 15 * 60 * 1000;
 /** Sin ningun rol (origen o destino) conocido y coincidente en ambos lados, solo se une dentro de 60 s. */
 export const VENTANA_UNION_SIN_ROL_MS = 60 * 1000;
 export const MISMA_RECEPCION_MS = 10 * 1000;
+/** Recepcion = envio + aviso ajeno no listado: se une por prefijo a 2 min o menos. */
+export const VENTANA_PREFIJO_MS = 2 * 60 * 1000;
+/** Un cuerpo normalizado de menos de 8 caracteres solo une por igualdad. */
+export const MINIMO_PREFIJO = 8;
 const TOPE_NOMBRE = 80;
 const BASE_HEX = 16;
 const BASE_DEC = 10;
@@ -159,20 +165,41 @@ const origenFirme = (entrante, resolver) => (entrante.deSesion == null ? null : 
 /** @returns {boolean} si dos roles conocidos se contradicen (los deducidos no cuentan) */
 const sePisan = (a, b) => a !== null && b !== null && a !== b;
 
-/** @returns {boolean} si el recibido puede ser el del enviado: mismo cuerpo, dentro de la ventana y sin contradecir rol de destino ni de origen */
-function compatible(saliente, entrante, contexto) {
-  if (contexto.claveDe(entrante) !== contexto.claveDe(saliente)) return false;
+/**
+ * @returns {number} la ventana (ms) en que un recibido puede ser el del enviado segun sus roles, o -1 si los
+ * roles firmes de destino u origen se contradicen
+ */
+function ventanaPorRoles(saliente, entrante, contexto) {
   const { resolver } = contexto;
   const paraRol = paraDeSaliente(saliente, contexto);
   const receptor = resolver(entrante.sesion).rol;
-  if (sePisan(paraRol, rolFirme(resolver, entrante.sesion))) return false;
+  if (sePisan(paraRol, rolFirme(resolver, entrante.sesion))) return -1;
   const origen = resolver(saliente.sesion).rol;
   const rolEntrante = rolDeOrigen(entrante, resolver);
   const origenDuro = rolFirme(resolver, saliente.sesion);
   const entranteDuro = origenFirme(entrante, resolver) ?? entrante.de ?? null;
-  if (sePisan(origenDuro, entranteDuro)) return false;
+  if (sePisan(origenDuro, entranteDuro)) return -1;
   const hayRol = (paraRol !== null && receptor !== null && paraRol === receptor) || (origen !== null && rolEntrante !== null && origen === rolEntrante);
-  return Math.abs(entrante.ms - saliente.ms) <= (hayRol ? VENTANA_UNION_MS : VENTANA_UNION_SIN_ROL_MS);
+  return hayRol ? VENTANA_UNION_MS : VENTANA_UNION_SIN_ROL_MS;
+}
+
+/** @returns {boolean} si el recibido puede ser el del enviado: mismo cuerpo, dentro de la ventana y sin contradecir rol de destino ni de origen */
+function compatible(saliente, entrante, contexto) {
+  if (contexto.claveDe(entrante) !== contexto.claveDe(saliente)) return false;
+  return Math.abs(entrante.ms - saliente.ms) <= ventanaPorRoles(saliente, entrante, contexto);
+}
+
+/** @returns {boolean} si el cuerpo recibido empieza con el enviado y lo continua tras un espacio (nunca corta una palabra) */
+function empiezaCon(claveEntrante, claveSaliente) {
+  return claveSaliente.length >= MINIMO_PREFIJO && claveEntrante.length > claveSaliente.length
+    && claveEntrante.startsWith(claveSaliente) && claveEntrante[claveSaliente.length] === ' ';
+}
+
+/** @returns {boolean} si el recibido es el enviado mas un aviso ajeno (mismos roles y ventana corta, mas la de roles) */
+function compatiblePrefijo(saliente, entrante, contexto) {
+  if (!empiezaCon(contexto.claveDe(entrante), contexto.claveDe(saliente))) return false;
+  const ventana = ventanaPorRoles(saliente, entrante, contexto);
+  return ventana >= 0 && Math.abs(entrante.ms - saliente.ms) <= Math.min(ventana, VENTANA_PREFIJO_MS);
 }
 
 /** @returns {(mensaje: object) => string} la clave de un mensaje, calculada una sola vez */
@@ -184,18 +211,24 @@ function memoriaDeClaves(normalizar) {
   };
 }
 
-/** Une 1 a 1 los pares compatibles, primero los de menor diferencia de hora. @returns {Map<object, object>} saliente -> entrante */
-function emparejar(salientes, entrantes, contexto) {
-  const pares = salientes.flatMap((s) => entrantes.filter((e) => compatible(s, e, contexto)).map((e) => ({ s, e, dif: Math.abs(e.ms - s.ms) })))
+/** Une 1 a 1, por cercania de hora, los pares libres que cumplen `sirve`, sobre `unidos` y `usadas`. */
+function unirLibres(salientes, entrantes, sirve, { unidos, usadas }) {
+  const libres = entrantes.filter((e) => !usadas.has(e));
+  const pares = salientes.filter((s) => !unidos.has(s)).flatMap((s) => libres.filter((e) => sirve(s, e)).map((e) => ({ s, e, dif: Math.abs(e.ms - s.ms) })))
     .sort((a, b) => a.dif - b.dif);
-  const unidos = new Map();
-  const usadas = new Set();
   for (const { s, e } of pares) {
     if (unidos.has(s) || usadas.has(e)) continue;
     unidos.set(s, e);
     usadas.add(e);
   }
-  return unidos;
+}
+
+/** Une 1 a 1: primero los pares de cuerpo igual y, con lo que quede, los de prefijo. @returns {Map<object, object>} saliente -> entrante */
+function emparejar(salientes, entrantes, contexto) {
+  const union = { unidos: new Map(), usadas: new Set() };
+  unirLibres(salientes, entrantes, (s, e) => compatible(s, e, contexto), union);
+  unirLibres(salientes, entrantes, (s, e) => compatiblePrefijo(s, e, contexto), union);
+  return union.unidos;
 }
 
 /**
