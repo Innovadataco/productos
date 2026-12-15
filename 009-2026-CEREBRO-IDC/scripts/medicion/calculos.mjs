@@ -1,6 +1,6 @@
 /**
- * Calculos puros de la medicion (sin disco, sin procesos): lectura de la salida de `/usr/bin/time -l` de macOS,
- * pendiente del RSS por regresion simple, mediana, maximo, CPU extrapolada a la hora y el veredicto de
+ * Calculos puros de la medicion (sin disco, sin procesos): lectura de la salida de `/usr/bin/time -l` (macOS/BSD) o de
+ * `time -v` (GNU, Linux), pendiente del RSS por regresion simple, mediana, maximo, CPU extrapolada a la hora y el veredicto de
  * aceptacion (ESPECIFICACION de la etapa 2: CPU-s/h del residente <= la de recolectar.sh en el mismo escenario,
  * RSS sin pendiente sostenida, punta a punta < 5 s). Nada aqui lee ni escribe fuera de la memoria.
  */
@@ -19,20 +19,51 @@ export const UMBRALES = Object.freeze({ pendienteMbH: UMBRAL_PENDIENTE_MB_H, pun
 
 const RE_TIEMPOS = /^\s*([0-9]+(?:\.[0-9]+)?)\s+real\s+([0-9]+(?:\.[0-9]+)?)\s+user\s+([0-9]+(?:\.[0-9]+)?)\s+sys\s*$/m;
 const RE_RSS = /^\s*([0-9]+)\s+maximum resident set size\s*$/m;
+const RE_GNU_USER = /^\s*User time \(seconds\): ([0-9]+(?:\.[0-9]+)?)\s*$/gm;
+const RE_GNU_SYS = /^\s*System time \(seconds\): ([0-9]+(?:\.[0-9]+)?)\s*$/gm;
+const RE_GNU_RELOJ = /^\s*Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (?:([0-9]+):)?([0-9]+):([0-9]+(?:\.[0-9]+)?)\s*$/gm;
+const RE_GNU_RSS = /^\s*Maximum resident set size \(kbytes\): ([0-9]+)\s*$/gm;
+const SEGUNDOS_POR_MINUTO = MINUTO_MS / SEGUNDO_MS;
+const MICROS = 1e6;
 
 const esNumero = (v) => typeof v === 'number' && Number.isFinite(v);
 
-/**
- * @param {unknown} texto stderr de `/usr/bin/time -l` (puede traer lineas ajenas antes)
- * @returns {{ok: true, valor: {realS: number, userS: number, sysS: number, cpuS: number, rssMaxBytes: number}}|{ok: false}}
- */
-export function leerTimeL(texto) {
-  if (typeof texto !== 'string') return { ok: false };
+/** La ultima coincidencia de `re` (global y multilinea): el bloque de `time` va al final, lo que imprima el hijo antes no manda. */
+function ultima(re, texto) {
+  const todas = [...texto.matchAll(re)];
+  return todas.length === 0 ? null : todas[todas.length - 1];
+}
+
+const resultado = (realS, userS, sysS, rssMaxBytes) => ({
+  ok: true, valor: { realS, userS, sysS, cpuS: Math.round((userS + sysS) * MICROS) / MICROS, rssMaxBytes },
+});
+
+function leerFormatoBsd(texto) {
   const tiempos = RE_TIEMPOS.exec(texto);
   const rss = RE_RSS.exec(texto);
   if (tiempos === null || rss === null) return { ok: false };
   const [realS, userS, sysS] = [tiempos[1], tiempos[2], tiempos[3]].map(Number);
-  return { ok: true, valor: { realS, userS, sysS, cpuS: Math.round((userS + sysS) * 1e6) / 1e6, rssMaxBytes: Number(rss[1]) } };
+  return resultado(realS, userS, sysS, Number(rss[1]));
+}
+
+function leerFormatoGnu(texto) {
+  const [user, sys, reloj, rss] = [RE_GNU_USER, RE_GNU_SYS, RE_GNU_RELOJ, RE_GNU_RSS].map((re) => ultima(re, texto));
+  if (user === null || sys === null || reloj === null || rss === null) return { ok: false };
+  const [horas, minutos, segundos] = [reloj[1] ?? '0', reloj[2], reloj[3]].map(Number);
+  const realS = horas * SEGUNDOS_POR_HORA + minutos * SEGUNDOS_POR_MINUTO + segundos;
+  return resultado(realS, Number(user[1]), Number(sys[1]), Number(rss[1]) * KIB);
+}
+
+/**
+ * Lee el bloque de `time`: el de `/usr/bin/time -l` (macOS, RSS en bytes) o el de GNU `time -v` (Linux, RSS en kbytes,
+ * que se pasa a bytes). La forma del resultado es la misma. Gana el formato BSD si el texto trae los dos.
+ * @param {unknown} texto stderr de `time` (puede traer lineas ajenas antes)
+ * @returns {{ok: true, valor: {realS: number, userS: number, sysS: number, cpuS: number, rssMaxBytes: number}}|{ok: false}}
+ */
+export function leerTimeL(texto) {
+  if (typeof texto !== 'string') return { ok: false };
+  const bsd = leerFormatoBsd(texto);
+  return bsd.ok ? bsd : leerFormatoGnu(texto);
 }
 
 /**

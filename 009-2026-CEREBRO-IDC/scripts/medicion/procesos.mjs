@@ -1,7 +1,7 @@
 /**
- * Procesos de la medicion. Cada proceso medido se lanza bajo `/usr/bin/time -l` (que suma a sus hijos en el
- * `rusage`), pero por un `sh` que escribe su PID en un archivo y hace `exec` del programa: el PID guardado es el del
- * programa medido (no el del envoltorio). Se apaga SOLO por ese PID y solo si es hijo directo del `time` que lanzamos
+ * Procesos de la medicion. Cada proceso medido se lanza bajo `/usr/bin/time` (que suma a sus hijos en el `rusage`) con la
+ * bandera de su plataforma: `-l` en macOS/BSD y `-v` en GNU (Linux), que rechaza `-l` (`banderaDeTime`). Va por un `sh`
+ * que escribe su PID en un archivo y hace `exec` del programa: el PID guardado es el del programa medido (no el del envoltorio). Se apaga SOLO por ese PID y solo si es hijo directo del `time` que lanzamos
  * (`ps -o ppid=`): nunca por nombre y nunca un PID ajeno. Nada de `pkill`.
  */
 import fs from 'node:fs';
@@ -21,6 +21,17 @@ const SONDEO_PID_MS = 20;
 const APAGADO_MAXIMO_MS = 15 * SEGUNDO_MS;
 const STDERR_MAXIMO_BYTES = 1024 * 1024;
 const PREFIJO_AVISO = 'aviso:';
+const BANDERA_BSD = '-l';
+const BANDERA_GNU = '-v';
+const ERRORES_DE_TIME_AUSENTE = new Set(['ENOENT', 'EACCES', 'ENOTDIR', 'ELOOP']);
+
+/** Codigos cerrados de por que no hubo PID (nunca un valor ni una ruta). */
+export const CODIGOS_PID = Object.freeze({ TIME_AUSENTE: 'TIME_AUSENTE', PID_AUSENTE: 'PID_AUSENTE' });
+
+/** La bandera de `/usr/bin/time` que da el bloque de medidas: `-l` en macOS (`darwin`), `-v` (GNU) en el resto. */
+export const banderaDeTime = (plataforma) => (plataforma === 'darwin' ? BANDERA_BSD : BANDERA_GNU);
+
+const errorDePid = (codigo) => Object.assign(new Error(`pid: ${codigo}`), { codigo });
 
 const pidValido = (pid) => Number.isInteger(pid) && pid > 1;
 const dormir = (ms) => new Promise((resolver) => { setTimeout(resolver, ms); });
@@ -55,39 +66,53 @@ export async function apagarPorPid(pid, padrePid, senal = 'SIGTERM') {
   }
 }
 
-async function esperarArchivoPid(archivo) {
+/** El PID que el envoltorio escribio en `archivo`, o `null` si aun no esta. */
+function pidGuardado(archivo) {
+  const texto = fs.existsSync(archivo) ? fs.readFileSync(archivo, 'utf8').trim() : '';
+  return /^[0-9]+$/.test(texto) ? Number(texto) : null;
+}
+
+/** Espera el PID; si el lanzamiento ya fallo (`estado.fallo`: `time` ausente o salio sin guardarlo) rechaza enseguida. */
+async function esperarArchivoPid(archivo, estado) {
   const limite = Date.now() + ESPERA_PID_MS;
   while (Date.now() < limite) {
-    const texto = fs.existsSync(archivo) ? fs.readFileSync(archivo, 'utf8').trim() : '';
-    if (/^[0-9]+$/.test(texto)) return Number(texto);
+    const guardado = pidGuardado(archivo);
+    if (guardado !== null) return guardado;
+    if (estado.fallo !== null) throw errorDePid(estado.fallo);
     await dormir(SONDEO_PID_MS);
   }
-  throw new Error('pid: el proceso no guardo su PID');
+  throw errorDePid(CODIGOS_PID.PID_AUSENTE);
 }
 
 /**
- * Lanza `comando argumentos...` bajo `/usr/bin/time -l`, sin stdin ni stdout.
- * @param {{comando: string, argumentos?: string[], entorno: Record<string, string>, dir: string, nombre: string}} datos `dir` y `nombre` fijan el archivo del PID
+ * Lanza `comando argumentos...` bajo `/usr/bin/time`, sin stdin ni stdout.
+ * @param {{comando: string, argumentos?: string[], entorno: Record<string, string>, dir: string, nombre: string, time?: string, bandera?: string}} datos
+ *   `dir` y `nombre` fijan el archivo del PID; `time` y `bandera` (por omision `/usr/bin/time` y la de la plataforma) son inyectables para probar
  * @returns {{
  *   pid: Promise<number>,
- *   termino: Promise<{codigo: number|null, senal: string|null, medidas: object|null, avisos: number}>,
+ *   termino: Promise<{codigo: number|null, senal: string|null, medidas: object|null, avisos: number, error: string|null}>,
  *   apagar: (opciones?: {esperaMs?: number}) => Promise<void>
  * }}
  */
-export function lanzarMedido({ comando, argumentos = [], entorno, dir, nombre }) {
+export function lanzarMedido({ comando, argumentos = [], entorno, dir, nombre, time = TIME, bandera = banderaDeTime(process.platform) }) {
   const archivo = path.join(dir, `${nombre}.pid`);
-  const hijo = spawn(TIME, ['-l', SH, '-c', GUION, 'sh', archivo, comando, ...argumentos], { env: entorno, stdio: ['ignore', 'ignore', 'pipe'] });
+  const estado = { fallo: null };
+  const hijo = spawn(time, [bandera, SH, '-c', GUION, 'sh', archivo, comando, ...argumentos], { env: entorno, stdio: ['ignore', 'ignore', 'pipe'] });
   const texto = { stderr: '' };
   hijo.stderr.on('data', (t) => { texto.stderr = (texto.stderr + t).slice(-STDERR_MAXIMO_BYTES); });
-  const pid = esperarArchivoPid(archivo);
+  const pid = esperarArchivoPid(archivo, estado);
   pid.catch(() => {});
   const termino = new Promise((resolver) => {
     hijo.on('close', (codigo, senal) => {
       const medidas = leerTimeL(texto.stderr);
       const avisos = texto.stderr.split('\n').filter((l) => l.startsWith(PREFIJO_AVISO)).length;
-      resolver({ codigo, senal, medidas: medidas.ok ? medidas.valor : null, avisos });
+      if (pidGuardado(archivo) === null) estado.fallo ??= CODIGOS_PID.PID_AUSENTE;
+      resolver({ codigo, senal, medidas: medidas.ok ? medidas.valor : null, avisos, error: estado.fallo });
     });
-    hijo.on('error', () => resolver({ codigo: null, senal: null, medidas: null, avisos: 0 }));
+    hijo.on('error', (e) => {
+      estado.fallo = ERRORES_DE_TIME_AUSENTE.has(e?.code) ? CODIGOS_PID.TIME_AUSENTE : CODIGOS_PID.PID_AUSENTE;
+      resolver({ codigo: null, senal: null, medidas: null, avisos: 0, error: estado.fallo });
+    });
   });
   const apagar = async ({ esperaMs = APAGADO_MAXIMO_MS } = {}) => {
     if (hijo.exitCode !== null || hijo.signalCode !== null) return;

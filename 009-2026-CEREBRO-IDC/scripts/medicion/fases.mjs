@@ -1,8 +1,8 @@
 /**
  * Las cuatro fases de la medicion, sobre las fuentes ficticias de `contexto.mjs` (D9: nada real). Cada fase devuelve un
  * objeto con sus cifras; `medir.mjs` las imprime, las guarda y las juzga.
- *  1. recolectar.sh cada `intervaloS` x N corridas, cada una bajo `/usr/bin/time -l` (suma a sus hijos).
- *  2. el residente `duracion` en reposo y con cambios, bajo `time -l`, con `ps -o rss=` cada `muestreoS`; y un cliente SSE
+ *  1. recolectar.sh cada `intervaloS` x N corridas, cada una bajo `/usr/bin/time` (`-l` en macOS, `-v` en Linux; suma a sus hijos).
+ *  2. el residente `duracion` en reposo y con cambios, bajo `time`, con `ps -o rss=` cada `muestreoS`; y un cliente SSE
  *     contra el servidor real cuenta los bytes que recibe.
  *  3. el arnes de contadores: corridas por minuto y fuentes releidas por corrida.
  *  4. punta a punta: R marcas (un SendMessage inventado en una transcripcion) hasta que un cliente SSE recibe el delta.
@@ -25,7 +25,7 @@ const nombreDe = (base, conCambios) => `${base}-${conCambios ? 'cambios' : 'repo
 const dormirHasta = (ms) => dormir(Math.max(0, ms - Date.now()));
 const suma = (lista) => lista.reduce((s, n) => s + n, 0);
 
-/** Una corrida de `recolectar.sh` bajo `time -l`. @returns {Promise<{codigo: number|null, medidas: object|null}>} */
+/** Una corrida de `recolectar.sh` bajo `time`. @returns {Promise<{codigo: number|null, medidas: object|null}>} */
 async function correrRecolectarSh(ctx, esc, nombre) {
   const proceso = lanzarMedido({
     comando: BASH, argumentos: [RUTAS.recolectarSh, ...esc.argv], entorno: { ...ctx.entorno, CEREBRO_NODE: process.execPath }, dir: ctx.raiz, nombre,
@@ -66,7 +66,7 @@ export async function faseRecolectar(ctx, { conCambios }) {
   };
 }
 
-/** Residente bajo `time -l` + su primera foto + servidor + cliente SSE, listo para medir. */
+/** Residente bajo `time` + su primera foto + servidor + cliente SSE, listo para medir. */
 async function arrancarResidenteMedido(ctx, esc, nombre) {
   const proceso = lanzarMedido({ comando: process.execPath, argumentos: [RUTAS.residente, ...esc.argv], entorno: ctx.entorno, dir: ctx.raiz, nombre });
   ctx.alLimpiar(() => proceso.apagar());

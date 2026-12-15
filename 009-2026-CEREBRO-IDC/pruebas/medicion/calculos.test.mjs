@@ -1,5 +1,5 @@
-// Calculos puros de la medicion: salida de `/usr/bin/time -l` (macOS), pendiente de RSS, mediana, maximo,
-// CPU por hora y el veredicto de aceptacion. Todo con textos y numeros inventados.
+// Calculos puros de la medicion: salida de `/usr/bin/time -l` (macOS) y de `time -v` (GNU, Linux), pendiente de RSS,
+// mediana, maximo, CPU por hora y el veredicto de aceptacion. Todo con textos y numeros inventados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -25,6 +25,61 @@ test('leerTimeL: texto ajeno, vacio o sin la linea del RSS no es valido', () => 
   assert.deepEqual(leerTimeL(''), { ok: false });
   assert.deepEqual(leerTimeL(undefined), { ok: false });
   assert.deepEqual(leerTimeL('        2.50 real         1.20 user         0.30 sys\n'), { ok: false });
+});
+
+// Bloque de `time -v` de GNU (Linux). Sin cifras de 4 o mas digitos: el 512 son KiB (GNU) y se espera en bytes.
+const KIB = 2 ** 10;
+const bloqueGnu = ({ user = '1.20', sys = '0.30', reloj = '0:02.50', rss = '512', salida = '0' } = {}) => [
+  '\tCommand being timed: "sh -c ejemplo inventado"',
+  `\tUser time (seconds): ${user}`,
+  `\tSystem time (seconds): ${sys}`,
+  '\tPercent of CPU this job got: 60%',
+  `\tElapsed (wall clock) time (h:mm:ss or m:ss): ${reloj}`,
+  '\tAverage shared text size (kbytes): 0',
+  '\tAverage unshared data size (kbytes): 0',
+  `\tMaximum resident set size (kbytes): ${rss}`,
+  '\tMajor (requiring I/O) page faults: 0',
+  '\tMinor (reclaiming a frame) page faults: 345',
+  '\tVoluntary context switches: 12',
+  '\tSwaps: 0',
+  `\tExit status: ${salida}`,
+  '',
+].join('\n');
+
+test('leerTimeL (GNU -v): lee real, user, sys y el RSS en kbytes pasado a bytes, con la misma forma que el formato BSD', () => {
+  const r = leerTimeL(`aviso: uno\n${bloqueGnu()}`);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.valor, { realS: 2.5, userS: 1.2, sysS: 0.3, cpuS: 1.5, rssMaxBytes: 512 * KIB });
+  assert.deepEqual(Object.keys(r.valor), Object.keys(leerTimeL(SALIDA_TIME).valor));
+});
+
+test('leerTimeL (GNU -v): el reloj acepta m:ss.ff y h:mm:ss.ff, y suma minutos y horas', () => {
+  assert.equal(leerTimeL(bloqueGnu({ reloj: '1:02.25' })).valor.realS, 62.25);
+  assert.equal(leerTimeL(bloqueGnu({ reloj: '1:02:03.50' })).valor.realS, 60 * 60 + 2 * 60 + 3.5);
+  assert.equal(leerTimeL(bloqueGnu({ reloj: '0:00.00' })).valor.realS, 0);
+  assert.equal(leerTimeL(bloqueGnu({ reloj: '12:05' })).valor.realS, 725);
+});
+
+test('leerTimeL (GNU -v): con la linea «Command exited with non-zero status» antes, o salida de error del hijo, sigue leyendo; la ultima medida manda', () => {
+  const falso = '\tUser time (seconds): 99\n\tMaximum resident set size (kbytes): 999\n';
+  const r = leerTimeL(`${falso}Command exited with non-zero status 3\n${bloqueGnu({ salida: '3' })}`);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.valor, { realS: 2.5, userS: 1.2, sysS: 0.3, cpuS: 1.5, rssMaxBytes: 512 * KIB });
+});
+
+test('leerTimeL (GNU -v): sin una de las lineas, con un reloj mal formado o con un numero que no lo es, no es valido', () => {
+  const sin = (clave) => bloqueGnu().split('\n').filter((l) => !l.includes(clave)).join('\n');
+  for (const clave of ['User time', 'System time', 'Elapsed', 'Maximum resident']) assert.deepEqual(leerTimeL(sin(clave)), { ok: false }, clave);
+  for (const reloj of ['', '2.50', '1:2:3:4', 'a:bc', '0:-1.00', '0:01.2x']) assert.deepEqual(leerTimeL(bloqueGnu({ reloj })), { ok: false }, reloj);
+  assert.deepEqual(leerTimeL(bloqueGnu({ user: 'abc' })), { ok: false });
+  assert.deepEqual(leerTimeL(bloqueGnu({ sys: '-1' })), { ok: false });
+  assert.deepEqual(leerTimeL(bloqueGnu({ rss: '12.5' })), { ok: false });
+  assert.deepEqual(leerTimeL(bloqueGnu({ rss: '' })), { ok: false });
+});
+
+test('leerTimeL: con los dos formatos mezclados gana el BSD (el primero que cierra); un bloque GNU no se confunde con texto BSD ajeno', () => {
+  assert.deepEqual(leerTimeL(`${SALIDA_TIME}${bloqueGnu()}`), leerTimeL(SALIDA_TIME));
+  assert.deepEqual(leerTimeL('Command being timed: "x"\nExit status: 0\n'), { ok: false });
 });
 
 test('pendienteRss: una recta de 512 KB por minuto da 30 MiB por hora', () => {
