@@ -10,6 +10,7 @@
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { normalizarRol } from './roles.mjs';
 import { clasificarLlamada, accionDeLlamada } from './integraciones.mjs';
+import { quitarAvisos } from './avisos-entrantes.mjs';
 import { esDireccionOSesion, direccionValida, sesionLocalValida } from './direcciones.mjs';
 
 const RE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -83,7 +84,7 @@ function mensajesEntrantes(texto, ms) {
     const fin = acotado.indexOf(CIERRE, finApertura + 1);
     if (fin === -1) break;
     pos = fin + CIERRE.length;
-    const cuerpo = textoNoVacio(acotado.slice(finApertura + 1, fin).trim());
+    const cuerpo = textoNoVacio(quitarAvisos(acotado.slice(finApertura + 1, fin)));
     if (cuerpo === null) continue;
     const atributos = acotado.slice(ini + APERTURA.length, finApertura);
     const nombre = nombreValido(atributo(atributos, 'from-name'));

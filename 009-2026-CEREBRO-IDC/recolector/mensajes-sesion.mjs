@@ -99,7 +99,9 @@ function evento({ saliente, entrante }, contexto) {
   const base = saliente ?? entrante;
   const cuerpo = saliente === undefined ? desescapar(entrante.texto) : saliente.texto;
   const deSaliente = saliente === undefined ? null : resolver(saliente.sesion).rol;
-  const de = deSaliente ?? (entrante === undefined ? null : rolDeOrigen(entrante, resolver));
+  const deEntrante = entrante === undefined ? null : rolDeOrigen(entrante, resolver);
+  // Un rol deducido de la carpeta del emisor cede ante el nombre con que el propio mensaje se anuncio.
+  const de = (saliente !== undefined && rolFirme(resolver, saliente.sesion) !== null ? deSaliente : null) ?? deEntrante ?? deSaliente;
   const paraRol = saliente === undefined ? null : paraDeSaliente(saliente, contexto);
   const receptor = entrante === undefined ? null : resolver(entrante.sesion).rol;
   const para = paraRol ?? receptor;
@@ -145,17 +147,31 @@ function sinSalientesRepetidos(salientes, contexto) {
   return vistos;
 }
 
+/** Rol de una sesion solo si es firme (linea ROL): un rol deducido (carpeta, nombre) orienta pero no contradice a nadie. */
+const rolFirme = (resolver, id) => {
+  const r = resolver(id);
+  return r.deducido === true ? null : r.rol;
+};
+
+/** Origen del recibido solo si es firme: el de su sesion si es firme; si no, el `from-name` cuenta como dato propio de ese mensaje. */
+const origenFirme = (entrante, resolver) => (entrante.deSesion == null ? null : rolFirme(resolver, entrante.deSesion));
+
+/** @returns {boolean} si dos roles conocidos se contradicen (los deducidos no cuentan) */
+const sePisan = (a, b) => a !== null && b !== null && a !== b;
+
 /** @returns {boolean} si el recibido puede ser el del enviado: mismo cuerpo, dentro de la ventana y sin contradecir rol de destino ni de origen */
 function compatible(saliente, entrante, contexto) {
   if (contexto.claveDe(entrante) !== contexto.claveDe(saliente)) return false;
   const { resolver } = contexto;
   const paraRol = paraDeSaliente(saliente, contexto);
   const receptor = resolver(entrante.sesion).rol;
-  if (paraRol !== null && receptor !== null && receptor !== paraRol) return false;
+  if (sePisan(paraRol, rolFirme(resolver, entrante.sesion))) return false;
   const origen = resolver(saliente.sesion).rol;
   const rolEntrante = rolDeOrigen(entrante, resolver);
-  if (origen !== null && rolEntrante !== null && origen !== rolEntrante) return false;
-  const hayRol = (paraRol !== null && receptor !== null) || (origen !== null && rolEntrante !== null);
+  const origenDuro = rolFirme(resolver, saliente.sesion);
+  const entranteDuro = origenFirme(entrante, resolver) ?? entrante.de ?? null;
+  if (sePisan(origenDuro, entranteDuro)) return false;
+  const hayRol = (paraRol !== null && receptor !== null && paraRol === receptor) || (origen !== null && rolEntrante !== null && origen === rolEntrante);
   return Math.abs(entrante.ms - saliente.ms) <= (hayRol ? VENTANA_UNION_MS : VENTANA_UNION_SIN_ROL_MS);
 }
 
