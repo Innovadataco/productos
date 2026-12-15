@@ -8,7 +8,7 @@ export const asistente = (id, ms, bloques) => JSON.stringify({
 });
 
 export const texto = (t) => ({ type: 'text', text: t });
-export const herramienta = (name, input) => ({ type: 'tool_use', id: 'toolu_inventado', name, input });
+export const herramienta = (name, input, id = 'toolu_inventado') => ({ type: 'tool_use', id, name, input });
 export const enviar = (to, message) => herramienta('SendMessage', { to, message, summary: 'resumen inventado' });
 
 /** Mensaje de usuario con contenido de texto (cadena). */

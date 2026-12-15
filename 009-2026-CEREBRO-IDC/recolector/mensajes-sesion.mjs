@@ -128,6 +128,23 @@ function sinRepetidas(entrantes, contexto) {
   return vistas.map((v) => v.e);
 }
 
+const destinoDe = (m) => JSON.stringify([m.para ?? null, m.paraDireccion ?? null, m.paraSesion ?? null]);
+
+/** @returns {boolean} si dos salientes son el mismo envio: mismo cuerpo y destino y, o el mismo id de `tool_use`, o (sin ids que los distingan) mismo remitente a 10 s o menos */
+function mismoEnvio(a, b, contexto) {
+  if (contexto.claveDe(a) !== contexto.claveDe(b) || destinoDe(a) !== destinoDe(b)) return false;
+  if (!sinDato(a.idUso) && !sinDato(b.idUso)) return a.idUso === b.idUso;
+  const remitente = (m) => contexto.resolver(m.sesion).rol ?? m.sesion;
+  return remitente(a) === remitente(b) && Math.abs(a.ms - b.ms) <= MISMA_RECEPCION_MS;
+}
+
+/** Un envio visto dos veces (dos archivos, o dos lineas del mismo mensaje) queda en uno; dos envios con ids distintos o separados siguen siendo dos. */
+function sinSalientesRepetidos(salientes, contexto) {
+  const vistos = [];
+  for (const s of salientes) if (!vistos.some((v) => mismoEnvio(v, s, contexto))) vistos.push(s);
+  return vistos;
+}
+
 /** @returns {boolean} si el recibido puede ser el del enviado: mismo cuerpo, dentro de la ventana y sin contradecir rol de destino ni de origen */
 function compatible(saliente, entrante, contexto) {
   if (contexto.claveDe(entrante) !== contexto.claveDe(saliente)) return false;
@@ -172,8 +189,8 @@ function emparejar(salientes, entrantes, contexto) {
  * @returns {object[]} eventos SESION_MSG internos, del mas nuevo al mas viejo
  */
 export function unirEnviadoYRecibido(mensajes, resolver, normalizar = claveNormal) {
-  const salientes = mensajes.filter((m) => !m.entrante).sort((a, b) => a.ms - b.ms);
   const contexto = { resolver, rolDeDireccion: tablaDirecciones(mensajes, resolver), claveDe: memoriaDeClaves(normalizar) };
+  const salientes = sinSalientesRepetidos(mensajes.filter((m) => !m.entrante).sort((a, b) => a.ms - b.ms), contexto);
   const entrantes = sinRepetidas(mensajes.filter((m) => m.entrante), contexto);
   const unidos = emparejar(salientes, entrantes, contexto);
   const usadas = new Set(unidos.values());
