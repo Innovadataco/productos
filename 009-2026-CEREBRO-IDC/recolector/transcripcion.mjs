@@ -54,8 +54,9 @@ function mensajeSaliente(bloque, ms) {
   const destino = aparte
     ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }), ...(sesion === null ? {} : { paraSesion: sesion }) }
     : { para: cortar(para, TOPE_TITULO) };
+  const idUso = typeof bloque.id === 'string' && RE_ID.test(bloque.id) ? { idUso: bloque.id } : {};
   return {
-    ms, entrante: false, de: null, ...destino, texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
+    ms, entrante: false, de: null, ...destino, ...idUso, texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
   };
 }
 

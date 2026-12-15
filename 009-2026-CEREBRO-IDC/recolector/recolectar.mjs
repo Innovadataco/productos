@@ -48,6 +48,7 @@ function sesionesAJson(estado) {
   });
 }
 
+const RE_ID_USO = /^[A-Za-z0-9_-]{1,64}$/;
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const esNumero = (v) => typeof v === 'number' && Number.isFinite(v);
 const esTexto = (v) => typeof v === 'string';
@@ -57,8 +58,9 @@ const accionValida = (a) => a === null || a === undefined || (esObjeto(a) && esN
 const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo);
 const direccionOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_DIRECCION.test(v));
 const sesionOpcional = (v) => v === null || v === undefined || sesionLocalValida(v);
+const idUsoOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_ID_USO.test(v));
 const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion)
-  && direccionOpcional(m.deDireccion) && direccionOpcional(m.paraDireccion) && sesionOpcional(m.paraSesion);
+  && direccionOpcional(m.deDireccion) && direccionOpcional(m.paraDireccion) && sesionOpcional(m.paraSesion) && idUsoOpcional(m.idUso);
 const llamadaValida = (l) => esObjeto(l) && esNumero(l.ms) && esTexto(l.para) && esTexto(l.herramienta) && nuloOTexto(l.objetivo) && nuloOTexto(l.detalle);
 const archivoValido = (a) => esObjeto(a) && Number.isSafeInteger(a.desplazamiento) && a.desplazamiento >= 0
   && (a.ino === null || a.ino === undefined || esNumero(a.ino)) && (a.mtimeMs === null || a.mtimeMs === undefined || esNumero(a.mtimeMs));

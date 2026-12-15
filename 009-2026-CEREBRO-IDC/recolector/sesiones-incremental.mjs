@@ -31,8 +31,11 @@ export function estadoInicial() {
   return congelar({ archivos: {}, sesiones: {}, mensajes: [], llamadas: [], nombres: {} });
 }
 
-/** Un mismo mensaje leido dos veces (el archivo se acorto y se releyo) no se guarda dos veces. */
-const claveMensaje = (m) => JSON.stringify([m.sesion, m.entrante, m.ms, m.texto]);
+/** Un mismo mensaje leido dos veces (el archivo se acorto y se releyo, o el mismo `tool_use` en dos lineas) no se guarda dos veces. */
+const claveMensaje = (m) => (m.idUso == null
+  ? JSON.stringify([m.sesion, m.entrante, m.ms, m.texto])
+  // El mismo `tool_use` (mismo id, destino y cuerpo) visto en otra linea o archivo es el mismo envio, aunque cambie la hora o la sesion.
+  : JSON.stringify(['uso', m.idUso, m.texto, m.para ?? null, m.paraDireccion ?? null, m.paraSesion ?? null]));
 
 /** Una llamada leida dos veces (mismo instante, sesion, nodo, herramienta y objetivo) no se guarda dos veces. */
 const claveLlamada = (l) => JSON.stringify([l.sesion, l.ms, l.para, l.herramienta, l.objetivo]);

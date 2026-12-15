@@ -48,7 +48,7 @@ test('incremental: un texto vacío o solo espacios no es acción; sin bloques ú
 
 test('incremental: una llamada SendMessage es un mensaje con de (se asigna después), para, texto y hora', () => {
   const l = leerLinea(asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'Hola «equipo»\n<b>x</b>')]), AHORA);
-  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', resumen: 'resumen inventado', entrante: false }]);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', resumen: 'resumen inventado', idUso: 'toolu_inventado', entrante: false }]);
   assert.match(l.accion, /^SendMessage/);
 });
 
