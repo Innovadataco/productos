@@ -2,12 +2,19 @@
 // Todo se importa de su módulo; si alguien cambia un número, esta prueba dice qué relación se rompe.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PING_MS, TIEMPO_SOCKET, TOPE_CLIENTES_EVENTOS, TOPE_FOTO } from '../servidor/constantes.mjs';
 import { TAMANO_MAX_BYTES } from '../sitio/esquema/esquema.mjs';
 import { SILENCIO_MAXIMO_MS } from '../sitio/app/sse.mjs';
 import { LATIDO_VIVO_MS, SIN_DATOS_MS } from '../sitio/app/barra.mjs';
+import { INTERVALO_LECTURA_MS } from '../sitio/app/ciclo.mjs';
+import { LATIDO_FOTO_MS, TOPE_CORRIDA_MS, MARGEN_CANDADO_MS, SEGUNDO_MS } from '../recolector/constantes.mjs';
 
 const TOPE_INACTIVIDAD_TUNEL_MS = 100 * 1000;
+const SCRIPT_RECOLECTAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/recolectar.sh');
+const entero = (texto, nombre) => Number(new RegExp(`^${nombre}=([0-9]+)$`, 'm').exec(texto)?.[1]);
 
 test('valores acordados del flujo de eventos', () => {
   assert.equal(TOPE_CLIENTES_EVENTOS, 10);
@@ -34,4 +41,15 @@ test('la página corta por silencio después de que su latido ya dejó de ser «
 test('el tope de la foto que sirve el servidor es el del esquema (1 MiB), sin repetir el número', () => {
   assert.equal(TOPE_FOTO, TAMANO_MAX_BYTES);
   assert.equal(TOPE_FOTO, 1024 * 1024);
+});
+
+test('el latido del residente no pasa de la lectura de la página, que va antes de «sin datos»', () => {
+  assert.ok(LATIDO_FOTO_MS <= INTERVALO_LECTURA_MS);
+  assert.ok(INTERVALO_LECTURA_MS < SIN_DATOS_MS);
+});
+
+test('el tope de una corrida del residente es el TOPE_SEGUNDOS de recolectar.sh (leído de su texto)', () => {
+  const script = fs.readFileSync(SCRIPT_RECOLECTAR, 'utf8');
+  assert.equal(TOPE_CORRIDA_MS, entero(script, 'TOPE_SEGUNDOS') * SEGUNDO_MS);
+  assert.equal(MARGEN_CANDADO_MS, entero(script, 'MARGEN_CANDADO_SEGUNDOS') * SEGUNDO_MS);
 });

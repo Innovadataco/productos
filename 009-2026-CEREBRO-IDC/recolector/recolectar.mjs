@@ -127,9 +127,11 @@ async function guardarSesionesEn(dir, estado) {
 
 /**
  * Dependencias reales a partir de la configuracion.
- * @param {{config: Record<string, string>, validarFoto: Function, git: Function}} datos
+ * @param {{config: Record<string, string>, validarFoto: Function, git: Function, registrar?: (linea: string) => void}} datos
+ *   `registrar` (solo el residente) recibe las lineas fijas de las fuentes, que sin el van a stderr; si se da, tambien
+ *   queda en `deps.registrar` para la lectura de sesiones. Sin el, las `deps` son las de siempre (`principal.mjs`).
  */
-export function dependenciasReales({ config, validarFoto, git }) {
+export function dependenciasReales({ config, validarFoto, git, registrar }) {
   const repos = {
     codigo: { ruta: config.repoCodigo, ref: REFERENCIAS.codigo },
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
@@ -140,7 +142,8 @@ export function dependenciasReales({ config, validarFoto, git }) {
     leerCommits: crearLectorGit({ git, repos }),
     validarFoto,
     cacheHistorial: new Map(),
-    leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrarLinea }),
+    ...(registrar === undefined ? {} : { registrar }),
+    leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrar ?? registrarLinea }),
     leerEstadoSesiones: () => leerSesionesGuardadas(config.estado, config.integracionDetalle === true),
     guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),
@@ -151,13 +154,14 @@ export function dependenciasReales({ config, validarFoto, git }) {
 const fallaDe = (paso, codigo, salida) => Object.freeze({ ok: false, paso, codigo, salida });
 
 /**
- * @param {{config: Record<string, string>, ahoraMs: number, deps: object}} datos
+ * @param {{config: Record<string, string>, ahoraMs: number, deps: object, registro?: ReadonlyArray<{nombre: string, leer: Function}>}} datos
+ *   `registro` es opcional: el residente pasa el suyo, con memoria por fuente (`memoria-fuentes.mjs`).
  * @returns {Promise<Readonly<{ok: true, valor: true}|{ok: false, paso: number, codigo: string, salida: number}>>}
  */
-export async function recolectar({ config, ahoraMs, deps }) {
+export async function recolectar({ config, ahoraMs, deps, registro }) {
   if (!fechaValida(ahoraMs)) return fallaDe(1, 'FUENTE', SALIDAS.RELOJ);
   try {
-    const leidas = await leerFuentes({ config, deps, ahoraMs });
+    const leidas = await leerFuentes({ config, deps, ahoraMs, registro });
     if (!leidas.ok) return fallaDe(1, 'FUENTE', leidas.salida);
     const r = await compuerta({ leidos: leidas.valor, ahoraMs, deps });
     return r.ok ? ok(true) : r;

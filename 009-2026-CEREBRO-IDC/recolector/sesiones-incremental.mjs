@@ -186,11 +186,13 @@ function partir(datos, saltarPrimera, desplazamiento) {
  * fallido y no detiene a los demas. Tres topes: por archivo (`maximoBytes`, solo la cola de uno enorme),
  * por linea (`MAXIMO_LINEA`, la que se pasa se descarta) y por corrida (`maximoCorrida`: al pasarlo, los
  * archivos que faltan quedan para la corrida siguiente, con su desplazamiento intacto).
- * @param {{estado: object, archivos: string[], ahoraMs: number, maximoBytes?: number, maximoCorrida?: number, detalle?: boolean, dominio?: string|null}} datos
+ * @param {{estado: object, archivos: string[], ahoraMs: number, maximoBytes?: number, maximoCorrida?: number, detalle?: boolean, dominio?: string|null, registrar?: (linea: string) => void}} datos
+ *   `registrar` recibe la linea fija de una transcripcion ilegible (por omision, stderr).
  * @returns {Promise<{estado: object, fallidas: number, leidos: number, pendientes: number}>}
  */
 export async function leerArchivos({
   estado, archivos, ahoraMs, maximoBytes = TOPE_SESIONES_LOG_BYTES, maximoCorrida = TOPE_CORRIDA_BYTES, detalle = false, dominio = null,
+  registrar = (linea) => { process.stderr.write(`${linea}\n`); },
 }) {
   let actual = estado;
   const registro = { ...estado.archivos };
@@ -202,7 +204,7 @@ export async function leerArchivos({
     const r = await leerNuevo(ruta, registro[ruta], maximoBytes);
     if (!r.ok) {
       fallidas += 1;
-      process.stderr.write(`${AVISO_LECTURA}\n`);
+      registrar(AVISO_LECTURA);
       continue;
     }
     leidos += r.leidos;
