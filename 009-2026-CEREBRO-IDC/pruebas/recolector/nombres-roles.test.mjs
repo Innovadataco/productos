@@ -181,7 +181,7 @@ test('nombres 4 (flujo): dos transcripciones inventadas, la foto sale con de y p
   const c = contenido(lineas);
   const eventos = eventosSesion({ mensajes: c.mensajes, acciones: {} });
   const recibido = eventos.find((e) => e.texto === 'aviso de B');
-  const enviado = eventos.find((e) => e.texto === 'resumen inventado' || e.detalle === 'informe de A' || e.texto === 'informe de A');
+  const enviado = eventos.find((e) => e.texto === 'informe de A');
   assert.equal(recibido.de, 'lider');
   assert.deepEqual([enviado.de, enviado.para], ['fabrica_cerebro', 'lider']);
   const base = entradaFicticia();

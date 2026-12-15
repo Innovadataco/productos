@@ -47,3 +47,15 @@ test('validacion v2: el estado se carga solo con version 2 (una 1 se descarta)',
     assert.deepEqual({ ...(await cargar(d, { ...estado([]), version: 1 })).sesiones }, {});
   });
 });
+
+test('validacion v2: paraSesion con la forma local_ exacta se carga; con otra forma o tipo descarta el estado', async () => {
+  await conTemporal(async (d) => {
+    const bien = await cargar(d, estado([saliente({ paraSesion: 'local_zz8' }), saliente({ paraSesion: null }), saliente({})]));
+    assert.equal(bien.mensajes.length, 3);
+    for (const malo of ['zz8', 'local_', 'local_a b', 'local_/x', `local_${'a'.repeat(59)}`, 'uds:/tmp/cc-socks/1.sock', 7]) {
+      const c = await cargar(d, estado([saliente({ paraSesion: malo })]));
+      assert.deepEqual({ ...c.sesiones }, {}, String(malo));
+      assert.deepEqual(c.mensajes, []);
+    }
+  });
+});

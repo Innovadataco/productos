@@ -1,26 +1,65 @@
 /**
- * Mensajes entre sesiones listos para la foto: el enviado (`SendMessage`) y el recibido
- * (`cross-session-message`) del mismo mensaje se unen UNA sola vez, por texto normalizado y una
- * diferencia de hora de 60 s o menos. Los ids `local_...` de los mensajes no son los de las
- * transcripciones y no se cruzan. `para` es un rol o `null`; `para_nombre`, el nombre visible.
+ * Mensajes entre sesiones listos para la foto: UN mensaje es UNA flecha. El enviado (`SendMessage`) y el
+ * recibido (`cross-session-message`) se unen 1 a 1, por cuerpo normalizado (entidades HTML desescapadas, NFC,
+ * espacios y minusculas), dentro de una ventana larga (la recepcion puede llegar tarde, con el receptor ocupado),
+ * por cercania y, si se conocen, con el mismo rol de origen y de destino. Las recepciones repetidas (mismo
+ * receptor, mismo origen, mismo cuerpo, pocos segundos) cuentan una. El texto es la primera linea del cuerpo,
+ * nunca el `summary`. Los ids `local_` no son los de las transcripciones: solo sirven para hallar el rol de
+ * destino por el nombre que esa sesion uso al escribir, y nunca salen. `para` es un rol o `null`.
  */
 import { normalizarRol } from './roles.mjs';
 import { NOMBRE_ROL } from './constantes.mjs';
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { enmascararTexto } from './direcciones.mjs';
 
-const MISMO_MENSAJE_MS = 60 * 1000;
+/** Ventana para unir un enviado con su recibido: 15 min (el mensaje espera si el receptor esta ocupado). */
+export const VENTANA_UNION_MS = 15 * 60 * 1000;
+/** Dos recepciones iguales del mismo receptor y origen a 10 s o menos son la misma. */
+/** Sin ningun rol (origen o destino) conocido y coincidente en ambos lados, solo se une dentro de 60 s. */
+export const VENTANA_UNION_SIN_ROL_MS = 60 * 1000;
+export const MISMA_RECEPCION_MS = 10 * 1000;
 const TOPE_NOMBRE = 80;
+const BASE_HEX = 16;
+const BASE_DEC = 10;
+const MAXIMO_CODIGO = 0x10ffff;
+const TAB = 0x09;
+const SALTO = 0x0a;
+const ULTIMO_CONTROL_C0 = 0x1f;
+const PRIMER_CONTROL_C1 = 0x7f;
+const ULTIMO_CONTROL_C1 = 0x9f;
+const PRIMER_SUSTITUTO = 0xd800;
+const ULTIMO_SUSTITUTO = 0xdfff;
+const PRIMER_BIDI = 0x202a;
+const ULTIMO_BIDI = 0x202e;
+const PRIMER_AISLADO_BIDI = 0x2066;
+const ULTIMO_AISLADO_BIDI = 0x2069;
+const ENTIDADES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
-/** Texto normalizado: NFC, sin espacios de mas y en minusculas. */
-const clave = (texto) => texto.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+const entre = (c, a, b) => c >= a && c <= b;
+
+/** Codigos que nunca se materializan: sustitutos solitarios, controles (salvo tab y salto) y controles bidi. */
+const esCodigoPeligroso = (c) => entre(c, PRIMER_SUSTITUTO, ULTIMO_SUSTITUTO) || entre(c, PRIMER_BIDI, ULTIMO_BIDI)
+  || entre(c, PRIMER_AISLADO_BIDI, ULTIMO_AISLADO_BIDI) || entre(c, PRIMER_CONTROL_C1, ULTIMO_CONTROL_C1)
+  || (c <= ULTIMO_CONTROL_C0 && c !== TAB && c !== SALTO);
+
+/** Desescapa las entidades HTML mas comunes en una sola pasada (un `&amp;lt;` queda `&lt;`, no `<`). */
+function desescapar(texto) {
+  return texto.replace(/&(?:(lt|gt|amp|quot|apos)|#([0-9]{1,7})|#x([0-9a-f]{1,6}));/gi, (todo, nombre, dec, hex) => {
+    if (nombre !== undefined) return ENTIDADES[nombre.toLowerCase()];
+    const codigo = dec === undefined ? Number.parseInt(hex, BASE_HEX) : Number.parseInt(dec, BASE_DEC);
+    return codigo > 0 && codigo <= MAXIMO_CODIGO && !esCodigoPeligroso(codigo) ? String.fromCodePoint(codigo) : todo;
+  });
+}
+
+/** Cuerpo normalizado: sin entidades, NFC, sin espacios de mas y en minusculas. */
+const claveNormal = (texto) => desescapar(texto).normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const primeraLinea = (texto) => texto.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
 
 /**
  * Rol de quien envio un recibido: primero el de su sesion de origen (linea ROL o rol deducido) y, si no hay,
- * el del `from-name`. Limite: el `from-session` de un mensaje es un id `local_...` que no es el de las
- * transcripciones, asi que casi nunca tiene linea ROL; en la practica decide el nombre.
+ * el del `from-name`. El `from-session` es un id `local_...` que no es el de las transcripciones: decide, por la
+ * tabla de nombres, el rol que esa sesion declaro al escribir.
  * @returns {string|null}
  */
 function rolDeOrigen(entrante, resolver) {
@@ -50,62 +89,97 @@ function tablaDirecciones(mensajes, resolver) {
   };
 }
 
+/** @returns {string|null} el rol del destinatario de un saliente: por su nombre, por la tabla de direcciones o por la sesion `local_` */
+const paraDeSaliente = (saliente, contexto) => normalizarRol(saliente.para) ?? contexto.rolDeDireccion(saliente.paraDireccion)
+  ?? (typeof saliente.paraSesion === 'string' ? contexto.resolver(saliente.paraSesion).rol : null);
+
 /** @returns {object} el evento interno (con `ms`) de un mensaje, con la mejor informacion de las dos puntas */
-function evento({ saliente, entrante }, resolver, rolDeDireccion) {
+function evento({ saliente, entrante }, contexto) {
+  const { resolver } = contexto;
   const base = saliente ?? entrante;
+  const cuerpo = saliente === undefined ? desescapar(entrante.texto) : saliente.texto;
   const deSaliente = saliente === undefined ? null : resolver(saliente.sesion).rol;
   const de = deSaliente ?? (entrante === undefined ? null : rolDeOrigen(entrante, resolver));
-  const paraRol = saliente === undefined ? null : paraDeSaliente(saliente, rolDeDireccion);
+  const paraRol = saliente === undefined ? null : paraDeSaliente(saliente, contexto);
   const receptor = entrante === undefined ? null : resolver(entrante.sesion).rol;
   const para = paraRol ?? receptor;
-  // El nombre visible es el que se escribio o el del rol; una direccion no se escribe nunca.
+  // El nombre visible es el que se escribio o el del rol; una direccion o un id `local_` no se escribe nunca.
   const nombre = para === null ? (saliente?.para ?? null) : NOMBRE_ROL[para];
-  const texto = saliente?.resumen ?? primeraLinea(base.texto);
+  const texto = primeraLinea(cuerpo);
   return {
     tipo: 'SESION_MSG', ms: base.ms, de, para, para_nombre: nombre === null ? null : cortar(nombre, TOPE_NOMBRE),
-    texto: cortar(enmascararTexto(texto), TOPE_TITULO), detalle: base.texto === texto ? null : cortar(enmascararTexto(base.texto), TOPE_TEXTO),
+    texto: cortar(enmascararTexto(texto), TOPE_TITULO), detalle: cuerpo.trim() === texto ? null : cortar(enmascararTexto(cuerpo), TOPE_TEXTO),
   };
 }
 
-/** @returns {string|null} el rol del destinatario de un saliente: por su nombre o, si es una direccion, por la tabla */
-const paraDeSaliente = (saliente, rolDeDireccion) => normalizarRol(saliente.para) ?? rolDeDireccion(saliente.paraDireccion);
+const sinDato = (v) => v === null || v === undefined;
+/** Mismo origen: misma sesion `from-session`, o mismo `from-name`, o ninguno de los dos en ambas. */
+const mismoOrigen = (a, b) => (!sinDato(a.deSesion) && a.deSesion === b.deSesion) || (!sinDato(a.deNombre) && a.deNombre === b.deNombre)
+  || (sinDato(a.deSesion) && sinDato(a.deNombre) && sinDato(b.deSesion) && sinDato(b.deNombre));
 
-/**
- * La entrante libre que corresponde a un saliente: mismo texto, 60 s o menos, y si los dos lados traen el
- * destinatario, que coincida; entre las que cumplen, la de menor diferencia de hora.
- * @returns {number} su indice en `libres`, o -1
- */
-function mejorEntrante(libres, saliente, k, resolver, rolDeDireccion) {
-  const paraRol = paraDeSaliente(saliente, rolDeDireccion);
-  let mejor = -1;
-  let mejorDif = Infinity;
-  libres.forEach((e, i) => {
-    const dif = Math.abs(e.ms - saliente.ms);
-    if (clave(e.texto) !== k || dif > MISMO_MENSAJE_MS || dif >= mejorDif) return;
-    const receptor = resolver(e.sesion).rol;
-    if (paraRol !== null && receptor !== null && receptor !== paraRol) return;
-    mejor = i;
-    mejorDif = dif;
-  });
-  return mejor;
+/** Las recepciones repetidas (mismo receptor, origen y cuerpo, a 10 s o menos de la anterior) quedan en una. */
+function sinRepetidas(entrantes, contexto) {
+  const vistas = [];
+  for (const e of [...entrantes].sort((a, b) => a.ms - b.ms)) {
+    const k = contexto.claveDe(e);
+    const igual = vistas.some((v) => v.k === k && v.e.sesion === e.sesion && mismoOrigen(v.e, e) && e.ms - v.e.ms <= MISMA_RECEPCION_MS);
+    if (!igual) vistas.push({ k, e });
+  }
+  return vistas.map((v) => v.e);
+}
+
+/** @returns {boolean} si el recibido puede ser el del enviado: mismo cuerpo, dentro de la ventana y sin contradecir rol de destino ni de origen */
+function compatible(saliente, entrante, contexto) {
+  if (contexto.claveDe(entrante) !== contexto.claveDe(saliente)) return false;
+  const { resolver } = contexto;
+  const paraRol = paraDeSaliente(saliente, contexto);
+  const receptor = resolver(entrante.sesion).rol;
+  if (paraRol !== null && receptor !== null && receptor !== paraRol) return false;
+  const origen = resolver(saliente.sesion).rol;
+  const rolEntrante = rolDeOrigen(entrante, resolver);
+  if (origen !== null && rolEntrante !== null && origen !== rolEntrante) return false;
+  const hayRol = (paraRol !== null && receptor !== null) || (origen !== null && rolEntrante !== null);
+  return Math.abs(entrante.ms - saliente.ms) <= (hayRol ? VENTANA_UNION_MS : VENTANA_UNION_SIN_ROL_MS);
+}
+
+/** @returns {(mensaje: object) => string} la clave de un mensaje, calculada una sola vez */
+function memoriaDeClaves(normalizar) {
+  const memoria = new Map();
+  return (m) => {
+    if (!memoria.has(m)) memoria.set(m, normalizar(m.texto));
+    return memoria.get(m);
+  };
+}
+
+/** Une 1 a 1 los pares compatibles, primero los de menor diferencia de hora. @returns {Map<object, object>} saliente -> entrante */
+function emparejar(salientes, entrantes, contexto) {
+  const pares = salientes.flatMap((s) => entrantes.filter((e) => compatible(s, e, contexto)).map((e) => ({ s, e, dif: Math.abs(e.ms - s.ms) })))
+    .sort((a, b) => a.dif - b.dif);
+  const unidos = new Map();
+  const usadas = new Set();
+  for (const { s, e } of pares) {
+    if (unidos.has(s) || usadas.has(e)) continue;
+    unidos.set(s, e);
+    usadas.add(e);
+  }
+  return unidos;
 }
 
 /**
  * @param {ReadonlyArray<object>} mensajes los guardados en el estado (con `sesion`, `entrante`, `ms`, `texto`)
  * @param {(id: string) => {rol: string|null}} resolver
+ * @param {(texto: string) => string} [normalizar] normalizacion del cuerpo (inyectable para contarla en pruebas)
  * @returns {object[]} eventos SESION_MSG internos, del mas nuevo al mas viejo
  */
-export function unirEnviadoYRecibido(mensajes, resolver) {
+export function unirEnviadoYRecibido(mensajes, resolver, normalizar = claveNormal) {
   const salientes = mensajes.filter((m) => !m.entrante).sort((a, b) => a.ms - b.ms);
-  const libres = mensajes.filter((m) => m.entrante);
-  const rolDeDireccion = tablaDirecciones(mensajes, resolver);
-  const eventos = [];
-  for (const saliente of salientes) {
-    const k = clave(saliente.texto);
-    const i = mejorEntrante(libres, saliente, k, resolver, rolDeDireccion);
-    const [entrante] = i === -1 ? [undefined] : libres.splice(i, 1);
-    eventos.push(evento({ saliente, entrante }, resolver, rolDeDireccion));
-  }
-  for (const entrante of libres) eventos.push(evento({ entrante }, resolver, rolDeDireccion));
+  const contexto = { resolver, rolDeDireccion: tablaDirecciones(mensajes, resolver), claveDe: memoriaDeClaves(normalizar) };
+  const entrantes = sinRepetidas(mensajes.filter((m) => m.entrante), contexto);
+  const unidos = emparejar(salientes, entrantes, contexto);
+  const usadas = new Set(unidos.values());
+  const eventos = [
+    ...salientes.map((saliente) => evento({ saliente, entrante: unidos.get(saliente) }, contexto)),
+    ...entrantes.filter((e) => !usadas.has(e)).map((entrante) => evento({ entrante }, contexto)),
+  ];
   return eventos.sort((a, b) => b.ms - a.ms);
 }

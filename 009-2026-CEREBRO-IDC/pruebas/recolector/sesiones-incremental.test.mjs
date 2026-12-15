@@ -115,9 +115,9 @@ test('incremental: contenidoDe da por rol la actividad y la acción, y los mensa
   assert.deepEqual(c.actividad, { lider: AHORA - 2 * MIN, desarrollo_cerebro: AHORA - MIN });
   assert.equal(c.acciones.desarrollo_cerebro.texto, 'trabajando');
   assert.deepEqual(c.mensajes.map((m) => [m.de, m.para, m.para_nombre, m.detalle]), [
-    ['lider', 'fabrica_cerebro', 'Fábrica Cerebro', 'dos'], ['lider', 'desarrollo_cerebro', 'Desarrollo Cerebro', 'uno'],
+    ['lider', 'fabrica_cerebro', 'Fábrica Cerebro', null], ['lider', 'desarrollo_cerebro', 'Desarrollo Cerebro', null],
   ]);
-  assert.deepEqual(c.mensajes.map((m) => m.texto), ['resumen inventado', 'resumen inventado']);
+  assert.deepEqual(c.mensajes.map((m) => m.texto), ['dos', 'uno'], 'el texto es el cuerpo, nunca el summary');
 });
 
 test('incremental: el saliente y el entrante del mismo mensaje se cuentan una vez (texto, hora y rol)', () => {
@@ -128,7 +128,7 @@ test('incremental: el saliente y el entrante del mismo mensaje se cuentan una ve
   ], opc);
   const m = contenidoDe(e, opc).mensajes;
   assert.equal(m.length, 2);
-  const primero = m.find((x) => x.detalle === 'Revisa esto');
+  const primero = m.find((x) => x.texto === 'Revisa esto');
   assert.equal(primero.de, 'lider');
   assert.equal(primero.para, 'fabrica_cerebro');
   const solo = m.find((x) => x.texto === 'Otro distinto');
@@ -147,7 +147,7 @@ test('incremental: los mensajes de más de 24 horas se descartan', () => {
     asistente('s-lider', AHORA - 25 * 60 * MIN, [enviar('x', 'viejo')]),
     asistente('s-lider', AHORA - MIN, [enviar('x', 'nuevo')]),
   ], opc);
-  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.detalle), ['nuevo']);
+  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.texto), ['nuevo']);
 });
 
 const linea = (t) => `${t}\n`;
