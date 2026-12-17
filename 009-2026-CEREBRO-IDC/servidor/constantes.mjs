@@ -8,10 +8,13 @@ export const LOOPBACK = '127.0.0.1';
 export const PUERTO_MIN = 1024;
 export const PUERTO_MAX = 65535;
 
-/** Tiempos límite (ms). El corredor de conexiones revisa cada `connectionsCheckingInterval`. */
+/**
+ * Tiempos límite (ms). El corredor de conexiones revisa cada `connectionsCheckingInterval`.
+ * Orden exigido por Node: keepAliveTimeout < headersTimeout <= requestTimeout.
+ */
 export const TIEMPOS = Object.freeze({
   requestTimeout: 10 * SEGUNDO,
-  headersTimeout: 5 * SEGUNDO,
+  headersTimeout: 6 * SEGUNDO,
   keepAliveTimeout: 5 * SEGUNDO,
   connectionsCheckingInterval: 1 * SEGUNDO,
 });
@@ -87,9 +90,12 @@ export const NOMBRES_ENCABEZADOS = Object.freeze([
   'Referrer-Policy',
   'X-Content-Type-Options',
   'X-Robots-Tag',
+  'Strict-Transport-Security',
 ]);
 
 export const MAX_CONEXIONES = 200;
+/** Peticiones por conexión keep-alive: la última lleva `Connection: close`. El flujo SSE es una sola petición. */
+export const MAX_PETICIONES_POR_CONEXION = 100;
 export const TIEMPO_SOCKET = 30 * SEGUNDO;
 
 /** Sesión por cookie: vencimiento absoluto, tope de sesiones vivas, cuerpo del login y su tiempo límite. */

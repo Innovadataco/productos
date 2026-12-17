@@ -61,7 +61,7 @@ test('con sesión: 200 y el primer mensaje es la foto, con id 0 y el JSON en una
   assert.equal(t.servidor.canal.cuantos(), 1);
 });
 
-test('encabezados exactos: los 5 de _headers, no-store, Vary, text/event-stream y SIN Content-Length ni Date', async () => {
+test('encabezados exactos: los 6 de _headers, no-store, Vary, text/event-stream y SIN Content-Length ni Date', async () => {
   await servidor();
   const f = await abrir();
   const h = f.encabezados;

@@ -168,19 +168,21 @@ test('6b. _headers ilegible, incompleto o raro: no arranca (función exportada)'
     '  Referrer-Policy: no-referrer',
     '  X-Content-Type-Options: nosniff',
     '  X-Robots-Tag: noindex',
+    '  Strict-Transport-Security: max-age=1; includeSubDomains',
   ];
   const sin = (n) => base.filter((l) => !l.includes(n));
   const variantes = {
     'falta uno': sin('X-Robots-Tag').join('\n'),
+    'falta HSTS': sin('Strict-Transport').join('\n'),
     'nombre fuera de la lista': [...base, '  Server: x'].join('\n'),
     'otro bloque': [...base, '/otra', '  X-Robots-Tag: x'].join('\n'),
     'sin bloque': base.slice(1).join('\n'),
     'repetido': [...base, '  X-Frame-Options: SAMEORIGIN'].join('\n'),
-    'sin valor': [...base.slice(0, 5), '  X-Robots-Tag:'].join('\n'),
+    'sin valor': [...sin('X-Robots-Tag'), '  X-Robots-Tag:'].join('\n'),
     'sangría de tabulador': base.map((l, i) => (i ? `\t${l.trim()}` : l)).join('\n'),
     'vacío': '',
     'comentario': ['# x', ...base].join('\n'),
-    'valor con control': [...base.slice(0, 5), '  X-Robots-Tag: no\u0001index'].join('\n'),
+    'valor con control': [...sin('X-Robots-Tag'), '  X-Robots-Tag: no\u0001index'].join('\n'),
   };
   try {
     for (const [nombre, texto] of Object.entries(variantes)) {
