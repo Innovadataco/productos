@@ -532,7 +532,7 @@ DECLARE
   roles_obligatorios text[] := ARRAY['inv_app'];
   -- Los roles que crean crear-roles-prod.sql y crear-roles-prod.sh. El guardián no lee su propio texto: tests/unit/produccion/verificar-esquema.test.ts
   -- exige que esta lista sea esa y que todo nombre de rol de los `rolname IN (...)` de abajo esté aquí (un nombre mal escrito dejaría su bloque sin efecto).
-  roles_conocidos text[] := ARRAY['inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura'];
+  roles_conocidos text[] := ARRAY['inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura', 'inv_respaldo'];
   listados text[] := '{}';
   faltan text[] := '{}';
   distintos text[] := '{}';

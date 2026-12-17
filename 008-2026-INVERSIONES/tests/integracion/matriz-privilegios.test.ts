@@ -41,7 +41,7 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
       expect(cifras, aviso.error ?? "").not.toBeNull();
       expect(Number(cifras![1])).toBeGreaterThan(0);
       expect(cifras![2]).toBe(cifras![1]);
-      expect(cifras![3]).toBe("6");
+      expect(cifras![3]).toBe("7");
       // También corre como superusuario y fuera de READ ONLY (la matriz no depende de quién la corre).
       expect(await probar(tx, [], { como: null, soloLectura: false })).toEqual({ error: null, codigo: null });
 
@@ -191,6 +191,7 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
       const intrusa = rojo(await probar(tx, ["CREATE TABLE public.intrusa (id integer)"]));
       expect(intrusa.sobran.some((s) => /^dueño de intrusa: \S+ \(se espera inv_dueno\)$/.test(s)), intrusa.sobran.join(" | ")).toBe(true);
       expect(intrusa.faltan).toContain("inv_app SELECT en intrusa");
+      expect(intrusa.faltan).toContain("inv_respaldo SELECT en intrusa");
 
       // Una tabla que crea inv_dueno SÍ cuadra: los privilegios por omisión de crear-roles-prod.sql le dan SELECT a inv_app (el comodín '*tablas').
       expect(await probar(tx, ["SET LOCAL ROLE inv_dueno", "CREATE TABLE public.legitima (id integer)", "RESET ROLE"])).toEqual({ error: null, codigo: null });
@@ -207,6 +208,7 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
       const suelta = rojo(await probar(tx, ["CREATE SEQUENCE public.suelta"]));
       expect(suelta.sobran.some((s) => /^dueño de suelta: \S+ \(se espera inv_dueno\)$/.test(s)), suelta.sobran.join(" | ")).toBe(true);
       expect(suelta.faltan).toContain("inv_app USAGE en suelta");
+      expect(suelta.faltan).toContain("inv_respaldo SELECT en suelta");
       // Una secuencia que crea inv_dueno sí cuadra (el comodín '*secuencias' y los privilegios por omisión).
       expect(await probar(tx, ["SET LOCAL ROLE inv_dueno", "CREATE SEQUENCE public.suelta_legitima", "RESET ROLE"])).toEqual({ error: null, codigo: null });
 
@@ -217,18 +219,19 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
   });
 
   it("(k) rol opcional ausente: sin él la matriz pasa y su nombre no sale en ningún mensaje", async () => {
+    const opcionales = ["inv_precios", "inv_ia", "inv_alertas", "inv_lectura", "inv_respaldo"];
     await enRollback(db, async (tx) => {
-      for (const rol of ["inv_precios", "inv_ia", "inv_alertas", "inv_lectura"]) {
+      for (const rol of opcionales) {
         const quitar = [`DROP OWNED BY ${rol}`, `DROP ROLE ${rol}`];
         expect(await probar(tx, quitar), `sin ${rol}`).toEqual({ error: null, codigo: null });
         const aviso = await probar(tx, quitar, { matriz: matrizConAvisoComoError() });
-        expect(aviso.error, `sin ${rol}`).toContain("ninguno de más, en 5 roles conocidos");
+        expect(aviso.error, `sin ${rol}`).toContain("ninguno de más, en 6 roles conocidos");
         expect(aviso.error, `sin ${rol}`).not.toContain(rol);
       }
-      const todos = ["inv_precios", "inv_ia", "inv_alertas", "inv_lectura"].flatMap((rol) => [`DROP OWNED BY ${rol}`, `DROP ROLE ${rol}`]);
+      const todos = opcionales.flatMap((rol) => [`DROP OWNED BY ${rol}`, `DROP ROLE ${rol}`]);
       const aviso = await probar(tx, todos, { matriz: matrizConAvisoComoError() });
       expect(aviso.error).toContain("ninguno de más, en 2 roles conocidos");
-      expect(aviso.error).not.toMatch(/inv_(precios|ia|alertas|lectura)/);
+      expect(aviso.error).not.toMatch(/inv_(precios|ia|alertas|lectura|respaldo)/);
     });
   });
 
@@ -255,40 +258,194 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
     });
   });
 
-  it("(n) membresías: GRANT pg_read_all_data TO inv_app sobra; también pg_write_all_data, y para un rol desconocido", async () => {
+  it("(n) membresías en pg_read_all_data / pg_write_all_data: de un rol conocido o de uno desconocido, sobra", async () => {
     await enRollback(db, async (tx) => {
       const lee = rojo(await probar(tx, ["GRANT pg_read_all_data TO inv_app"]));
       expect(lee.sobran).toEqual(["inv_app miembro de pg_read_all_data"]);
       expect(lee.faltan).toEqual([]);
       const escribe = rojo(await probar(tx, ["GRANT pg_write_all_data TO inv_lectura"]));
       expect(escribe.sobran).toEqual(["inv_lectura miembro de pg_write_all_data"]);
+      const respaldo = rojo(await probar(tx, ["GRANT pg_read_all_data TO inv_respaldo"]));
+      expect(respaldo.sobran).toEqual(["inv_respaldo miembro de pg_read_all_data"]);
       const otro = rojo(await probar(tx, ["CREATE ROLE inv_curioso NOLOGIN", "GRANT pg_read_all_data TO inv_curioso"]));
       expect(otro.sobran).toEqual(["inv_curioso miembro de pg_read_all_data"]);
-      // Una membresía en un rol que no es de datos (pg_monitor) no es asunto de la matriz.
-      expect(await probar(tx, ["GRANT pg_monitor TO inv_app"])).toEqual({ error: null, codigo: null });
     });
   });
 
-  // Hueco medido (no se afirma como bueno): la matriz NO ve una membresía en inv_dueno o entre roles inv_* (GRANT inv_dueno TO inv_app pasa), ni atributos del rol
-  // (ALTER ROLE inv_app SUPERUSER pasa), ni pg_execute_server_program/pg_read_server_files, ni EXECUTE de funciones. Se deja anotado; el SQL no se toca aquí.
-  it.todo("membresías en inv_dueno o entre roles inv_*, y atributos de los roles, hoy pasan sin aviso");
-
-  it("(o) inv_respaldo (hoy sin privilegios en este árbol): creado vacío pasa; con cualquier ACL o membresía, en cualquier sentido, sobra", async () => {
+  // HUECO 1. Medido en PostgreSQL 16: tras el preludio de producción (roles creados por un superusuario) NINGÚN rol conocido tiene una fila en
+  // pg_auth_members, ni como miembro ni como rol otorgado: no hay excepciones que escribir. La única fila que PostgreSQL pone solo es el ADMIN OPTION
+  // (inherit y set en falso) que recibe quien crea un rol SIN ser superusuario (CREATEROLE): el rol creado por el superusuario de arranque no la tiene.
+  it("(p) membresías entre roles (hueco 1): GRANT inv_dueno TO inv_app, inv_lectura TO inv_app, inv_app TO inv_respaldo y a un rol desconocido sobran; sin excepciones", async () => {
     await enRollback(db, async (tx) => {
-      const crear = "CREATE ROLE inv_respaldo NOLOGIN";
-      expect(await probar(tx, [crear])).toEqual({ error: null, codigo: null });
-      const tabla = rojo(await probar(tx, [crear, "GRANT SELECT ON orden TO inv_respaldo"]));
-      expect(tabla.sobran.join(" | ")).toContain("inv_respaldo SELECT en orden");
-      const columna = rojo(await probar(tx, [crear, 'GRANT SELECT ("claveHash") ON usuario TO inv_respaldo']));
-      expect(columna.sobran.join(" | ")).toContain('inv_respaldo SELECT ("claveHash") en usuario');
-      const esquema = rojo(await probar(tx, [crear, "GRANT USAGE ON SCHEMA public TO inv_respaldo"]));
-      expect(esquema.sobran.join(" | ")).toContain("inv_respaldo USAGE en esquema public");
-      const miembro = rojo(await probar(tx, [crear, "GRANT inv_respaldo TO inv_app"]));
-      expect(miembro.sobran).toContain("inv_app miembro de inv_respaldo");
-      const alReves = rojo(await probar(tx, [crear, "GRANT inv_lectura TO inv_respaldo"]));
-      expect(alReves.sobran).toContain("inv_respaldo miembro de inv_lectura");
-      const datos = rojo(await probar(tx, [crear, "GRANT pg_read_all_data TO inv_respaldo"]));
-      expect(datos.sobran).toContain("inv_respaldo miembro de pg_read_all_data");
+      const filas = await tx.$queryRawUnsafe<{ n: bigint }[]>(
+        `SELECT count(*) AS n FROM pg_auth_members m WHERE m.member::regrole::text LIKE 'inv\\_%' OR m.roleid::regrole::text LIKE 'inv\\_%'`,
+      );
+      expect(Number(filas[0]!.n), "tras el preludio ningún rol inv_* tiene membresías").toBe(0);
+      const casos: [string, string][] = [
+        ["GRANT inv_dueno TO inv_app", "inv_app miembro de inv_dueno"],
+        ["GRANT inv_lectura TO inv_app", "inv_app miembro de inv_lectura"],
+        ["GRANT inv_app TO inv_respaldo", "inv_respaldo miembro de inv_app"],
+        ["GRANT inv_app TO inv_dueno", "inv_dueno miembro de inv_app"],
+        ["GRANT inv_ia TO inv_alertas WITH ADMIN OPTION", "inv_alertas miembro de inv_ia"],
+        ["GRANT inv_precios TO inv_ia WITH INHERIT FALSE, SET FALSE", "inv_ia miembro de inv_precios"],
+      ];
+      for (const [romper, sobra] of casos) {
+        const r = rojo(await probar(tx, [romper]));
+        expect(r.sobran, romper).toEqual([sobra]);
+        expect(r.faltan, romper).toEqual([]);
+      }
+      // Un rol desconocido como miembro de uno conocido (y al revés): también sobra.
+      const aDesconocido = rojo(await probar(tx, ["CREATE ROLE inv_curioso NOLOGIN", "GRANT inv_app TO inv_curioso"]));
+      expect(aDesconocido.sobran).toEqual(["inv_curioso miembro de inv_app"]);
+      const deDesconocido = rojo(await probar(tx, ["CREATE ROLE inv_curioso NOLOGIN", "GRANT inv_curioso TO inv_app"]));
+      expect(deDesconocido.sobran).toEqual(["inv_app miembro de inv_curioso"]);
+      // Control negativo: una membresía entre dos roles que no son conocidos no es asunto de la matriz.
+      expect(await probar(tx, ["CREATE ROLE inv_a NOLOGIN", "CREATE ROLE inv_b NOLOGIN", "GRANT inv_a TO inv_b"])).toEqual({ error: null, codigo: null });
+      // La fila que PostgreSQL pone solo al creador sin superusuario cuenta como de más (no hay excepción): un CREATEROLE crea inv_respaldo.
+      const creador = rojo(
+        await probar(tx, [
+          "DROP OWNED BY inv_respaldo",
+          "DROP ROLE inv_respaldo",
+          "CREATE ROLE inv_creador NOLOGIN CREATEROLE",
+          "SET LOCAL ROLE inv_creador",
+          "CREATE ROLE inv_respaldo NOLOGIN",
+          "RESET ROLE",
+        ]),
+      );
+      expect(creador.sobran).toContain("inv_creador miembro de inv_respaldo");
+    });
+  });
+
+  // HUECO 2. La regla general del hueco 1 cubre cada rol de sistema; una prueba por cada uno que exista en esta versión (PG16 trae los doce primeros).
+  it("(q) roles de sistema (hueco 2): ningún rol conocido es miembro de pg_execute_server_program, pg_read_server_files, pg_write_server_files, pg_signal_backend, pg_monitor, pg_read_all_settings, pg_read_all_stats, pg_stat_scan_tables, pg_checkpoint, pg_create_subscription, pg_use_reserved_connections, pg_maintain", async () => {
+    await enRollback(db, async (tx) => {
+      const sistema = [
+        "pg_read_all_data", "pg_write_all_data", "pg_execute_server_program", "pg_read_server_files", "pg_write_server_files", "pg_signal_backend",
+        "pg_monitor", "pg_read_all_settings", "pg_read_all_stats", "pg_stat_scan_tables", "pg_checkpoint", "pg_create_subscription",
+        "pg_use_reserved_connections", "pg_maintain",
+      ];
+      const hay = new Set((await tx.$queryRawUnsafe<{ rolname: string }[]>("SELECT rolname::text AS rolname FROM pg_roles WHERE rolname LIKE 'pg\\_%'")).map((f) => f.rolname));
+      const version = Number((await tx.$queryRawUnsafe<{ v: string }[]>("SELECT current_setting('server_version_num') AS v"))[0]!.v);
+      const existentes = sistema.filter((r) => hay.has(r));
+      // PostgreSQL 16 trae trece de los catorce (pg_maintain llega en 17): si falta uno de los trece, la prueba no mide lo que dice.
+      if (version >= 160000) expect(existentes.length).toBeGreaterThanOrEqual(13);
+      expect(existentes).toContain("pg_execute_server_program");
+      for (const rol of existentes) {
+        for (const miembro of ["inv_app", "inv_respaldo", "inv_dueno"]) {
+          const r = rojo(await probar(tx, [`GRANT ${rol} TO ${miembro}`]));
+          expect(r.sobran, `${rol} → ${miembro}`).toEqual([`${miembro} miembro de ${rol}`]);
+        }
+      }
+      // pg_database_owner no cuenta: PostgreSQL no deja darlo (su membresía es implícita y no sale en pg_auth_members).
+      await tx.$executeRawUnsafe("SAVEPOINT dueno_de_base");
+      await expect(tx.$executeRawUnsafe("GRANT pg_database_owner TO inv_app")).rejects.toThrow();
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT dueno_de_base");
+      await tx.$executeRawUnsafe("RELEASE SAVEPOINT dueno_de_base");
+      // Un rol desconocido miembro de uno de sistema que NO es de datos (un rol de monitoreo, por ejemplo) no es asunto de la matriz.
+      expect(await probar(tx, ["CREATE ROLE inv_monitoreo NOLOGIN", "GRANT pg_monitor TO inv_monitoreo"])).toEqual({ error: null, codigo: null });
+    });
+  });
+
+  // HUECO 3. Atributos de pg_roles.
+  it("(r) atributos de rol (hueco 3): SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB y REPLICATION de un rol conocido sobran; LOGIN según la matriz", async () => {
+    await enRollback(db, async (tx) => {
+      const atributos: [string, string][] = [
+        ["SUPERUSER", "SUPERUSER"],
+        ["BYPASSRLS", "BYPASSRLS"],
+        ["CREATEROLE", "CREATEROLE"],
+        ["CREATEDB", "CREATEDB"],
+        ["REPLICATION", "REPLICATION"],
+      ];
+      for (const rol of ["inv_app", "inv_dueno", "inv_lectura", "inv_respaldo", "inv_precios"]) {
+        for (const [dar, nombre] of atributos) {
+          const r = rojo(await probar(tx, [`ALTER ROLE ${rol} ${dar}`]));
+          expect(r.sobran, `${rol} ${dar}`).toEqual([`${rol} con ${nombre} (ningún rol conocido debe tenerlo)`]);
+          expect(r.faltan, `${rol} ${dar}`).toEqual([]);
+        }
+      }
+      // Dos a la vez: salen los dos, en orden.
+      const dos = rojo(await probar(tx, ["ALTER ROLE inv_app CREATEDB CREATEROLE"]));
+      expect(dos.sobran).toEqual(["inv_app con CREATEDB (ningún rol conocido debe tenerlo)", "inv_app con CREATEROLE (ningún rol conocido debe tenerlo)"]);
+      // LOGIN: inv_lectura nunca; inv_dueno e inv_app siempre.
+      const lectura = rojo(await probar(tx, ["ALTER ROLE inv_lectura LOGIN"]));
+      expect(lectura.sobran).toEqual(["inv_lectura con LOGIN (se espera NOLOGIN)"]);
+      expect(lectura.faltan).toEqual([]);
+      const app = rojo(await probar(tx, ["ALTER ROLE inv_app NOLOGIN"]));
+      expect(app.faltan).toEqual(["inv_app sin LOGIN (se espera LOGIN)"]);
+      expect(app.sobran).toEqual([]);
+      const dueno = rojo(await probar(tx, ["ALTER ROLE inv_dueno NOLOGIN"]));
+      expect(dueno.faltan).toEqual(["inv_dueno sin LOGIN (se espera LOGIN)"]);
+      // Los cuatro de secreto (LOGIN con clave, o sin él) pasan en los dos estados.
+      for (const rol of ["inv_precios", "inv_ia", "inv_alertas", "inv_respaldo"]) {
+        expect(await probar(tx, [`ALTER ROLE ${rol} LOGIN`]), `${rol} LOGIN`).toEqual({ error: null, codigo: null });
+        expect(await probar(tx, [`ALTER ROLE ${rol} NOLOGIN`]), `${rol} NOLOGIN`).toEqual({ error: null, codigo: null });
+      }
+      // Un rol desconocido con atributos de más no es asunto de la matriz (un superusuario de la instalación, por ejemplo).
+      expect(await probar(tx, ["CREATE ROLE inv_admin_ajeno SUPERUSER CREATEDB CREATEROLE REPLICATION BYPASSRLS LOGIN"])).toEqual({ error: null, codigo: null });
+    });
+  });
+
+  // inv_respaldo (M2 de E3b): lee todo lo de public por SELECT y usa USAGE del esquema; nada más.
+  it("(o) inv_respaldo con filas reales: SELECT en todas las tablas (_prisma_migrations incluida) y secuencias, USAGE del esquema; cualquier otra cosa, GRANT OPTION u otorgante ≠ inv_dueno sobra", async () => {
+    await enRollback(db, async (tx) => {
+      // Lo que tiene tras el preludio es lo esperado, incluida _prisma_migrations, que inv_app no lee y él sí.
+      const lee = await tx.$queryRawUnsafe<{ migraciones: boolean; app: boolean; secuencia: boolean }[]>(
+        `SELECT has_table_privilege('inv_respaldo', 'public._prisma_migrations', 'SELECT') AS migraciones,
+                has_table_privilege('inv_app', 'public._prisma_migrations', 'SELECT') AS app,
+                has_sequence_privilege('inv_respaldo', 'public.simulacion_guardada_numero_seq', 'SELECT') AS secuencia`,
+      );
+      expect(lee).toEqual([{ migraciones: true, app: false, secuencia: true }]);
+
+      const de_mas: [string, string][] = [
+        ["GRANT INSERT ON orden TO inv_respaldo", "inv_respaldo INSERT en orden"],
+        ["GRANT UPDATE ON orden TO inv_respaldo", "inv_respaldo UPDATE en orden"],
+        ["GRANT DELETE ON orden TO inv_respaldo", "inv_respaldo DELETE en orden"],
+        ["GRANT TRUNCATE ON orden TO inv_respaldo", "inv_respaldo TRUNCATE en orden"],
+        ["GRANT REFERENCES ON orden TO inv_respaldo", "inv_respaldo REFERENCES en orden"],
+        ["GRANT TRIGGER ON orden TO inv_respaldo", "inv_respaldo TRIGGER en orden"],
+        ["GRANT USAGE ON SEQUENCE simulacion_guardada_numero_seq TO inv_respaldo", "inv_respaldo USAGE en simulacion_guardada_numero_seq"],
+        ["GRANT UPDATE ON SEQUENCE simulacion_guardada_numero_seq TO inv_respaldo", "inv_respaldo UPDATE en simulacion_guardada_numero_seq"],
+        ['GRANT SELECT ("claveHash") ON usuario TO inv_respaldo', 'inv_respaldo SELECT ("claveHash") en usuario'],
+        ['GRANT UPDATE ("claveHash") ON usuario TO inv_respaldo', 'inv_respaldo UPDATE ("claveHash") en usuario'],
+        ["GRANT CREATE ON SCHEMA public TO inv_respaldo", "inv_respaldo CREATE en esquema public"],
+        ["GRANT SELECT ON _prisma_migrations TO inv_app", "inv_app SELECT en _prisma_migrations"],
+      ];
+      for (const [romper, sobra] of de_mas) {
+        const r = rojo(await probar(tx, [romper]));
+        expect(r.sobran, romper).toEqual([sobra]);
+        expect(r.faltan, romper).toEqual([]);
+      }
+      // GRANT OPTION (de tabla, de secuencia, de columna y del esquema).
+      for (const [romper, k] of [
+        ["GRANT SELECT ON lote TO inv_respaldo WITH GRANT OPTION", "inv_respaldo SELECT en lote"],
+        ["GRANT SELECT ON SEQUENCE simulacion_guardada_numero_seq TO inv_respaldo WITH GRANT OPTION", "inv_respaldo SELECT en simulacion_guardada_numero_seq"],
+        ["GRANT USAGE ON SCHEMA public TO inv_respaldo WITH GRANT OPTION", "inv_respaldo USAGE en esquema public"],
+      ] as const) {
+        const r = rojo(await probar(tx, [romper]));
+        expect(r.sobran, romper).toEqual([`${k} con GRANT OPTION`]);
+      }
+      // Otorgante que no es inv_dueno: inv_app, con la opción, le da a inv_respaldo un SELECT que ya tiene de inv_dueno (otra fila en la ACL).
+      const otorgante = rojo(await probar(tx, ["GRANT SELECT ON lote TO inv_app WITH GRANT OPTION", "SET LOCAL ROLE inv_app", "GRANT SELECT ON lote TO inv_respaldo", "RESET ROLE"]));
+      expect(otorgante.sobran).toContain("inv_respaldo SELECT en lote otorgado por inv_app (se espera inv_dueno)");
+      // De menos: cada una de sus tres filas.
+      for (const [romper, falta] of [
+        ["REVOKE SELECT ON orden FROM inv_respaldo", "inv_respaldo SELECT en orden"],
+        ["REVOKE SELECT ON _prisma_migrations FROM inv_respaldo", "inv_respaldo SELECT en _prisma_migrations"],
+        ["REVOKE SELECT ON SEQUENCE simulacion_guardada_numero_seq FROM inv_respaldo", "inv_respaldo SELECT en simulacion_guardada_numero_seq"],
+        ["REVOKE USAGE ON SCHEMA public FROM inv_respaldo", "inv_respaldo USAGE en esquema public"],
+      ] as const) {
+        const r = rojo(await probar(tx, [romper]));
+        expect(r.faltan, romper).toEqual([falta]);
+        expect(r.sobran, romper).toEqual([]);
+      }
+      // Sin sus GRANT del todo (rol recién creado sin nada): faltan todos, pero ninguno inventado.
+      const vacio = rojo(await probar(tx, ["DROP OWNED BY inv_respaldo"]));
+      expect(vacio.sobran).toEqual([]);
+      expect(vacio.faltan).toContain("inv_respaldo SELECT en orden");
+      expect(vacio.faltan).toContain("inv_respaldo SELECT en _prisma_migrations");
+      expect(vacio.faltan).toContain("inv_respaldo USAGE en esquema public");
+      // Con una tabla nueva de inv_dueno: los privilegios por omisión le dan el SELECT a inv_respaldo y la matriz pasa (la de otro rol, sin él, falta: caso (j)).
+      expect(await probar(tx, ["SET LOCAL ROLE inv_dueno", "CREATE TABLE public.legitima_respaldo (id integer)", "RESET ROLE"])).toEqual({ error: null, codigo: null });
     });
   });
 });

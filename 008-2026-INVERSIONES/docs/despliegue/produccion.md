@@ -46,7 +46,7 @@ Documentos relacionados:
 | Pieza | Qué es |
 |---|---|
 | `inv-008-app:<sha>` | La app (Next standalone). Usuario 10008, solo lectura, escucha en 5008 **sin publicar nada y sin salida a internet**. La misma imagen corre `inv-008-entrada`. |
-| `inv-008-migrador:<sha>` | `prisma migrate deploy`, el guardián del esquema y los privilegios de `inv_app`. Además corre las cargas y el acceso inicial (`tsx`, rol `inv_dueno`). Es de un solo uso. |
+| `inv-008-migrador:<sha>` | `prisma migrate deploy`, el guardián del esquema, los privilegios de `inv_app` y de los roles de servicio, y la matriz de privilegios (paso 4). Además corre las cargas y el acceso inicial (`tsx`, rol `inv_dueno`). Es de un solo uso. |
 | `inv-008-vigia:<sha>` | Imagen mínima: alpine, sin node ni prisma. Lleva `age`, `curl`, certificados y `pg_dump` 16. La usan el vigía y el respaldo. |
 | Servicios de `inv-008-prod` | Permanentes, con `restart: always`: `inv-008-db` (Postgres 16, 70:70, sin puertos, red interna), `inv-008-app` (solo redes internal), `inv-008-entrada` (el relé del túnel), `inv-008-vigia` (solo avisa), `inv-008-respaldo` (respaldo diario, `0:<gid respaldo>` sin capacidades: la excepción documentada) e `inv-008-precios` (servicio de precios, solo si la imagen del sha lo trae; §5). De un solo uso, con `restart: "no"` y `run --rm`: `inv-008-migrador`. |
 | `inv-008-entrada` | **Relé TCP (capa 4)** en `node -e`, con la imagen de la app: copia bytes entre `127.0.0.1:5008` del host y `inv-008-app:5008`, sin leer el HTTP. Por eso `Cf-Connecting-IP`, el Host y las cabeceras de la app (CSP, HSTS…) pasan tal cual, sin quitar ni duplicar nada. Destino fijo (no es un relé abierto), sin variables ni secretos, sin volúmenes, 32m y 32 pids, sin log de los clientes, inactividad de 120 s y 64 conexiones como máximo. Existe porque una red `internal` no publica puertos. Su código está en el compose y lo ejecuta `tests/unit/produccion/entrada.test.ts`. |
@@ -201,7 +201,7 @@ Después se agregan a mano con `sudo nano`, sin pegarlas en la terminal:
   - Debe imprimir `600 root` y `1`. La clave no sale en pantalla ni en el historial.
   - Si imprime `0`, la línea ya estaba con otro formato y el comando no la tocó. `crear-roles-prod.sh` abortaría con ella: corríjala con `sudo nano`, sin mostrar la pantalla.
 - **Después,** `sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh`. Imprime por el error estándar, cada mensaje con el prefijo `[crear-roles-prod] ` (el de `informar`): primero «levantando solo la base de …»; después las cuatro de «creando o actualizando…». La primera es para inv_dueno, inv_app e inv_precios juntos, con «claves por stdin» en plural, y dice «(con su clave; claves por stdin)» si la línea de inv_precios existe, o «(sin LOGIN; claves por stdin)» si no. Una es para inv_ia y otra para inv_alertas, con «clave por stdin» en singular, y cada una dice «con su clave» o «sin LOGIN» según su línea. Una es para inv_respaldo, siempre «con su clave», con «clave por stdin». Al final, la base imprime `roles listos:` con los 7 roles en orden alfabético (`inv_alertas, inv_app, inv_dueno, inv_ia, inv_lectura, inv_precios, inv_respaldo`); a cada rol sin LOGIN le sigue «(sin LOGIN)». `inv_lectura` siempre sale con «(sin LOGIN)». Sin la línea de `inv_precios`, sale «inv_precios (sin LOGIN)» en ese final y «(sin LOGIN; claves por stdin)» en su mensaje. Después sale «listo».
-- **Los permisos de tablas llegan con el siguiente despliegue que corra el migrador** (no con `--sin-migrar`): los da `privilegios.sql`. Hasta entonces `inv_precios` no lee nada.
+- **Los permisos de tablas llegan con el siguiente despliegue que corra el migrador** (no con `--sin-migrar`): los da `privilegios.sql`, y la matriz de privilegios (paso 4 del migrador, §5) comprueba después que quedaron justo los esperados. Hasta entonces `inv_precios` no lee nada.
 - **Lo que puede escribir lo acotan disparadores** (migración `20261121231049_precios_integridad`, para todo rol que no sea dueño de las tablas):
   - un cierre VERIFICADO solo si cuadra (±1 %) con la certificación de A&V de ese día, y con su referencia y su desviación exactas;
   - solo la fuente del servicio (`yahoo` o la SFC), sin precios ni valores fuera del rango del código (también NaN) ni días futuros;
@@ -333,7 +333,7 @@ docker run --rm --entrypoint age-keygen inv-008-vigia:<sha>
     ```sh
     INV_TAG="$(cat "$B/estado/sha-actual")" $COMPOSE run --rm -T inv-008-migrador; echo "salida: $?"
     ```
-    Criterio: salida 0 (`echo "salida: $?"`), «[migrador] listo» (`docker/migrar.sh` l.18) y «No pending migrations» (texto de Prisma, por verificar en el ensayo). Si algo falta, no se sigue: puede haber migraciones pendientes, que el migrador aplicaría.
+    Criterio: salida 0 (`echo "salida: $?"`), «[migrador] listo» (último aviso de `docker/migrar.sh`, tras los cuatro pasos) y «No pending migrations» (texto de Prisma, por verificar en el ensayo). Si algo falta, no se sigue: puede haber migraciones pendientes, que el migrador aplicaría.
   - **Secuencia** en una sola sesión, sin `exit`. Es una sola orden: cada paso corre solo si el anterior salió bien (&&):
     ```sh
     resguardos_previos && paso1_cambiar_clave &&
@@ -716,6 +716,10 @@ Contenedor propio, con la misma imagen de la app y otro entrypoint (`/app/alerta
   - las **extensiones**.
 
   Si algo falta o cambió, aborta antes de levantar la app. Si la migración misma falla, ver la §10.
+- **El migrador corre cuatro pasos** (`docker/migrar.sh`, con `set -eu`: el primero que falla corta y `desplegar-prod.sh` no levanta la app): 1/4 `migrate deploy`; 2/4 el guardián del esquema; 3/4 `docker/migrador/privilegios.sql`; 4/4 **la matriz de privilegios** (`scripts/verificar-privilegios.sql`, `prisma db execute --file`, el mismo comando del guardián). Es un solo bloque `DO` de solo lectura (su texto lo candadea `tests/unit/produccion/verificar-privilegios.test.ts` y la corrida en PostgreSQL real, dentro de `READ ONLY`, `tests/integracion/matriz-privilegios.test.ts`); el migrador la corre tal cual, sin envolverla en una transacción de solo lectura.
+  - **Qué aborta** («Matriz de privilegios: sobran N y faltan M», con cada privilegio nombrado): todo privilegio de más o de menos de tablas, vistas, columnas, secuencias y del esquema `public` frente a la matriz de los `GRANT` (incluido `PUBLIC`, un rol desconocido, `GRANT OPTION`, un otorgante que no sea `inv_dueno` y un dueño que no sea `inv_dueno`); **`inv_respaldo`** debe tener SELECT en todas las tablas (también `_prisma_migrations`) y secuencias y USAGE de `public`, y nada más; **cualquier membresía de un rol conocido** (`inv_*`) como miembro o como rol otorgado, y la de cualquier rol en `pg_read_all_data` o `pg_write_all_data` (así quedan cubiertos `pg_execute_server_program`, `pg_read_server_files`, `pg_write_server_files`, `pg_signal_backend`, `pg_monitor` y los demás roles de sistema); y los atributos de los roles conocidos: ninguno con SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB ni REPLICATION, `inv_dueno` e `inv_app` con LOGIN e `inv_lectura` sin él (el LOGIN de `inv_precios`, `inv_ia`, `inv_alertas` e `inv_respaldo` lo decide su secreto y no se vigila).
+  - **Qué queda fuera, y por qué:** `CONNECT` y `TEMP` de la base y `pg_default_acl` (los fija `crear-roles-prod.sql`/`.sh`, que corre Jelk como superusuario, no el migrador); y el EXECUTE de las funciones (las del árbol son solo disparadores `SECURITY INVOKER` y `crear-roles-prod.sql` quita el EXECUTE de PUBLIC por omisión). Un rol que no es conocido no se vigila salvo por sus privilegios en `public` y por pg_read_all_data/pg_write_all_data.
+  - **Si aborta** no es una migración fallida: no se usa `migrate resolve` (§10). Se lee la lista, se quita el privilegio o la membresía de más (o se vuelve a correr `crear-roles-prod.sh` si falta algo de `inv_respaldo`) y se despliega otra vez. Con `--sin-migrar` no corre.
 
 ## 6 · Respaldos
 - **El contenedor `inv-008-respaldo`** es permanente y programa el respaldo él mismo, sin systemd ni cron del host:
@@ -747,7 +751,7 @@ pbpaste | docker run --rm -i --network none -v ~/<copia>/inversiones:/r:ro --ent
 ```
 En el VPS:
 ```sh
-sudo env INV_TAG=<sha> $COMPOSE run --rm -T inv-008-migrador    # migraciones, guardián del esquema y privilegios
+sudo env INV_TAG=<sha> $COMPOSE run --rm -T inv-008-migrador    # migraciones, guardián del esquema, privilegios y matriz de privilegios
 ```
 - Use la imagen del sha que corría al tomar el respaldo, o una posterior. El guardián de una imagen anterior a una migración del respaldo se detiene: ve sus objetos como sobrantes (p. ej., los disparadores de `…_precios_integridad`).
 - Si lo que se restaura es un respaldo anterior a M2 (2026-12-17), su volcado no trae los GRANT de `inv_respaldo`: después de restaurar, y antes del primer respaldo, correr otra vez `crear-roles-prod.sh` para que el rol vuelva a tener sus GRANT.
@@ -1201,6 +1205,7 @@ El ensayo del CEO (ESTADO, 2026-11-21) mostró tres razones:
 3. **`pg_dump` avisa de FK circulares** en `lote`, `decision` y `enlace_decision_orden`. Su propio aviso dice que ese volcado de solo datos podría no restaurarse sin desactivar disparadores o quitar las restricciones.
 
 ---
+> v2.30 · 2026-12-17 · 09:00 (-05) · Inversiones · Desarrollo Inv (guardián · matriz de privilegios, parte 2) · §1, §2, §5, §6: el migrador corre un paso 4 (la matriz de privilegios, `scripts/verificar-privilegios.sql`): qué aborta (privilegios, `inv_respaldo`, membresías de roles conocidos y de sistema, atributos de los roles) y qué queda fuera
 > v2.29 · 2026-12-17 · 08:45 (-05) · Inversiones · Desarrollo Inv (E3b · M2, vuelta 2) · §2: redacción de qué acota la lectura de columnas con secretos y cuáles son
 > v2.28 · 2026-12-17 · 08:43 (-05) · Inversiones · Desarrollo Inv (E3b · M2, revisión) · §2: `inv_respaldo` ve las columnas con secretos de usuario y qué lo acota; una tabla creada por otro rol deja el respaldo en rojo hasta correr otra vez crear-roles-prod.sh
 > v2.27 · 2026-12-17 · 08:25 (-05) · Inversiones · Desarrollo Inv (E3b · M2) · inv_respaldo sin membresías (sale de pg_read_all_data) y con GRANT explícitos (§2, §6); criterio de `_prisma_migrations` con inv_respaldo (solo SELECT); nota de la ventana de M2 y de la restauración de un respaldo anterior a M2

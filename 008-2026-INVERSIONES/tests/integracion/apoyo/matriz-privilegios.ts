@@ -9,13 +9,16 @@ import { funcion, ruta008 } from "../../unit/produccion/falsos";
 
 export type Tx = Pick<PrismaClient, "$executeRawUnsafe" | "$queryRawUnsafe">;
 
-/** El texto de la matriz, tal cual está en scripts/. */
-export const MATRIZ = readFileSync(fileURLToPath(new URL("../../../scripts/verificar-privilegios.sql", import.meta.url)), "utf8");
+/**
+ * El texto de la matriz, tal cual está en scripts/. Para medir que cada regla tiene su prueba se puede apuntar a una copia mutada FUERA del repo con
+ * INV_MATRIZ_SQL (ruta absoluta de un archivo suelto); sin la variable, que es lo normal y lo del CI, es siempre el del repo.
+ */
+export const MATRIZ = readFileSync(process.env.INV_MATRIZ_SQL ?? fileURLToPath(new URL("../../../scripts/verificar-privilegios.sql", import.meta.url)), "utf8");
 const SQL_ROLES = readFileSync(ruta008("scripts/crear-roles-prod.sql"), "utf8");
 const SQL_PRIVILEGIOS = readFileSync(ruta008("docker/migrador/privilegios.sql"), "utf8");
 
-/** Las plantillas SQL de crear-roles-prod.sh que crean los cuatro roles opcionales (la misma lectura que roles-lectura-local.test.ts). */
-const PLANTILLAS = ["sql_rol_precios", "sql_rol_ia", "sql_rol_alertas", "sql_rol_lectura"] as const;
+/** Las plantillas SQL de crear-roles-prod.sh que crean los cinco roles opcionales (la misma lectura que roles-lectura-local.test.ts). */
+const PLANTILLAS = ["sql_rol_precios", "sql_rol_ia", "sql_rol_alertas", "sql_rol_lectura", "sql_rol_respaldo"] as const;
 const sqlDePlantilla = (nombre: string): string => {
   const r = funcion(ruta008("scripts/crear-roles-prod.sh"), nombre, { PATH: process.env.PATH });
   if (r.status !== 0) throw new Error(`${nombre}: ${r.stderr}`);
@@ -70,7 +73,7 @@ END
 $$`;
 
 /**
- * El preludio común, DENTRO de la transacción (como el que ya validó el Líder a mano): los roles de producción (crear-roles-prod.sql y las cuatro plantillas
+ * El preludio común, DENTRO de la transacción (como el que ya validó el Líder a mano): los roles de producción (crear-roles-prod.sql y las cinco plantillas
  * de crear-roles-prod.sh), el dueño del esquema public y de cada relación y secuencia pasa a inv_dueno, se limpia el residuo de otras pruebas
  * (pg_signal_backend con USAGE sobre public) y se corre privilegios.sql con SET ROLE inv_dueno, como el migrador. Pide superusuario.
  */

@@ -4,22 +4,31 @@
 --
 -- ENTRA (lo que se compara): los privilegios de las tablas, vistas, vistas materializadas, tablas foráneas y secuencias del esquema public (aclexplode de
 -- relacl), los de cada columna (aclexplode de attacl) y los del esquema public mismo (aclexplode de nspacl); el grantee PUBLIC (oid 0); todo rol que no sea
--- de los seis conocidos (inv_respaldo incluido: no existe en este árbol, así que cualquier ACL o membresía suya es de más); y las membresías en
--- pg_read_all_data y pg_write_all_data (pg_auth_members: cualquier miembro, conocido o no).
+-- de los siete conocidos (inv_respaldo incluido, que tiene sus tres filas: SELECT en todo lo de public y USAGE del esquema); las membresías (pg_auth_members)
+-- de TODO rol conocido, como miembro y como rol otorgado (GRANT inv_dueno TO inv_app, GRANT inv_app TO inv_respaldo, GRANT pg_monitor TO inv_app,
+-- pg_execute_server_program, pg_read_server_files, pg_write_server_files, pg_signal_backend…: cualquier fila es de más, sin excepciones; un rol creado por
+-- un superusuario no deja ninguna, medido en PostgreSQL 16) y las de cualquier miembro, conocido o no, de pg_read_all_data y pg_write_all_data; y los
+-- atributos de los roles conocidos en pg_roles: ninguno tiene SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB ni REPLICATION, inv_dueno e inv_app tienen LOGIN
+-- (crear-roles-prod.sql se lo fija) e inv_lectura NOLOGIN (crear-roles-prod.sh se lo fija siempre); el LOGIN de inv_precios, inv_ia, inv_alertas e
+-- inv_respaldo lo decide su secreto en el .sh, así que no se vigila. pg_database_owner no cuenta: su membresía es implícita y PostgreSQL no deja darla.
 --
--- FUERA (y por qué): la base (CONNECT y TEMP) y pg_default_acl (los privilegios por omisión de lo que se cree después). Los fijan crear-roles-prod.sql y
--- crear-roles-prod.sh, que corre Jelk como superusuario, no el migrador, y una migración no los cambia.
+-- FUERA (y por qué): la base (CONNECT y TEMP) y pg_default_acl (los privilegios por omisión de lo que se cree después): los fijan crear-roles-prod.sql (el
+-- REVOKE ALL a PUBLIC en la base y los de inv_app) y crear-roles-prod.sh (los de inv_respaldo), que corre Jelk como superusuario, no el migrador, y una
+-- migración no los cambia; y el EXECUTE de las funciones: las del árbol son solo disparadores SECURITY INVOKER, que no se llaman a mano, y el REVOKE ALL a
+-- PUBLIC de lo que cree inv_dueno lo deja crear-roles-prod.sql en pg_default_acl, así que no hay función ejecutable que vigilar aquí.
 --
 -- TAMBIÉN es de más: un privilegio con GRANT OPTION, un otorgante que no sea inv_dueno y un dueño (de una relación o del esquema public) que no sea
 -- inv_dueno. La fila del dueño consigo mismo se excluye solo cuando el dueño es inv_dueno. El dueño del esquema public es pg_database_owner por omisión en
 -- PostgreSQL 16; crear-roles-prod.sql lo pasa a inv_dueno (ALTER SCHEMA public OWNER TO inv_dueno) y aquí se exige que lo siga siendo.
 --
 -- LA MATRIZ `esperada`: filas [rol, objeto, columna o '', privilegio] que reflejan EXACTAMENTE docker/migrador/privilegios.sql (los GRANT de inv_app,
--- inv_precios, inv_ia, inv_alertas e inv_lectura, uno por columna y privilegio) y los USAGE sobre el esquema public de crear-roles-prod.sql y .sh;
--- PUBLIC no tiene nada (crear-roles-prod.sql le hace REVOKE ALL) y el dueño, inv_dueno, no lleva filas. Comodines de inv_app, que en privilegios.sql son
--- `ON ALL TABLES` y `ON ALL SEQUENCES`: '*tablas' (SELECT en toda relación de public menos _prisma_migrations) y '*secuencias' (USAGE en toda secuencia);
--- '*esquema' es el esquema public mismo. inv_dueno e inv_app son obligatorios (si faltan: «falta rol obligatorio»); los otros cuatro son opcionales y,
--- si no existen, se saltan sus filas. tests/unit/produccion/verificar-privilegios.test.ts exige que la matriz sea lo que dan esos GRANT (en los dos
+-- inv_precios, inv_ia, inv_alertas e inv_lectura, uno por columna y privilegio), los GRANT de inv_respaldo de crear-roles-prod.sh (SELECT en todas las
+-- tablas y secuencias de public, incluida _prisma_migrations, y USAGE del esquema) y los USAGE sobre el esquema public de crear-roles-prod.sql y .sh;
+-- PUBLIC no tiene nada (crear-roles-prod.sql le hace REVOKE ALL) y el dueño, inv_dueno, no lleva filas. Comodines, que en los GRANT son `ON ALL TABLES` y
+-- `ON ALL SEQUENCES`: '*tablas' (el privilegio de la fila en toda relación de public; para inv_app, SELECT, menos _prisma_migrations, porque privilegios.sql
+-- se lo quita: lista roles_sin_select_migraciones; para inv_respaldo, SELECT en todas) y '*secuencias' (el privilegio de la fila en toda secuencia: USAGE
+-- para inv_app, SELECT para inv_respaldo); '*esquema' es el esquema public mismo. inv_dueno e inv_app son obligatorios (si faltan: «falta rol obligatorio»);
+-- los otros cinco son opcionales y, si no existen, se saltan sus filas. tests/unit/produccion/verificar-privilegios.test.ts exige que la matriz sea lo que dan esos GRANT (en los dos
 -- sentidos), que los roles sean los de crear-roles-prod y que este texto sea de solo lectura; la lectura del catálogo real la prueba una base PostgreSQL.
 -- Los privilegios que sobran y los que faltan se nombran uno por uno («inv_ia SELECT ("claveHash") en usuario», «PUBLIC SELECT en orden»,
 -- «dueño de orden: X (se espera inv_dueno)»).
@@ -27,11 +36,14 @@ DO $$
 DECLARE
   roles_obligatorios text[] := ARRAY['inv_dueno', 'inv_app'];
   -- Los roles que crean crear-roles-prod.sql y crear-roles-prod.sh (lo exige tests/unit/produccion/verificar-privilegios.test.ts).
-  roles_conocidos text[] := ARRAY['inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura'];
-  -- No existe en este árbol: si aparece, con una ACL o una membresía, es de más.
-  roles_sin_privilegios text[] := ARRAY['inv_respaldo'];
-  -- Quien sea miembro de alguno de estos dos (lee o escribe todos los datos), conocido o no, es de más.
+  roles_conocidos text[] := ARRAY['inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura', 'inv_respaldo'];
+  -- Los roles a los que privilegios.sql les quita el SELECT de _prisma_migrations (el comodín '*tablas' la deja fuera para ellos; inv_respaldo sí la lee).
+  roles_sin_select_migraciones text[] := ARRAY['inv_app'];
+  -- Quien sea miembro de alguno de estos dos (lee o escribe todos los datos), conocido o no, es de más. Todo rol conocido, además, no es miembro ni rol de nada.
   roles_de_datos text[] := ARRAY['pg_read_all_data', 'pg_write_all_data'];
+  -- LOGIN según crear-roles-prod: los dos primeros siempre con él, inv_lectura nunca; los demás lo reciben con su secreto y no se vigilan.
+  roles_con_login text[] := ARRAY['inv_dueno', 'inv_app'];
+  roles_sin_login text[] := ARRAY['inv_lectura'];
   esperada text[] := ARRAY[
     -- inv_app
     ['inv_app', '*tablas', '', 'SELECT'],
@@ -543,8 +555,11 @@ DECLARE
     ['inv_precios', '*esquema', '', 'USAGE'],
     ['inv_ia', '*esquema', '', 'USAGE'],
     ['inv_alertas', '*esquema', '', 'USAGE'],
-    ['inv_lectura', '*esquema', '', 'USAGE']
-
+    ['inv_lectura', '*esquema', '', 'USAGE'],
+    -- inv_respaldo: crear-roles-prod.sh (GRANT SELECT ON ALL TABLES / ON ALL SEQUENCES y USAGE del esquema; SELECT de secuencia, no USAGE)
+    ['inv_respaldo', '*tablas', '', 'SELECT'],
+    ['inv_respaldo', '*secuencias', '', 'SELECT'],
+    ['inv_respaldo', '*esquema', '', 'USAGE']
   ];
   esperados text[] := '{}';
   actuales text[] := '{}';
@@ -569,7 +584,8 @@ BEGIN
     IF fila[2] = '*tablas' THEN
       FOR x IN
         SELECT c.relname::text FROM pg_catalog.pg_class c
-        WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND c.relname <> '_prisma_migrations'
+        WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+          AND NOT (fila[1] = ANY (roles_sin_select_migraciones) AND c.relname = '_prisma_migrations')
       LOOP
         esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], x));
       END LOOP;
@@ -662,16 +678,36 @@ BEGIN
     sobran := pg_catalog.array_append(sobran, pg_catalog.format('dueño del esquema public: %s (se espera inv_dueno)', r.dueno));
   END LOOP;
 
-  -- Membresías: cualquier miembro de pg_read_all_data o de pg_write_all_data (conocido o no) y toda membresía, en cualquier sentido, de un rol sin privilegios.
+  -- Membresías: todo rol conocido es miembro de nada y nada es miembro de él (conocidos entre sí, de pg_* o de un rol desconocido: cualquier fila de
+  -- pg_auth_members que lo toque, con cualquier opción), y cualquier miembro, conocido o no, de pg_read_all_data o de pg_write_all_data.
   FOR r IN
     SELECT pg_catalog.pg_get_userbyid(m.member) AS miembro, pg_catalog.pg_get_userbyid(m.roleid) AS rol
     FROM pg_catalog.pg_auth_members m
     WHERE pg_catalog.pg_get_userbyid(m.roleid) = ANY (roles_de_datos)
-       OR pg_catalog.pg_get_userbyid(m.roleid) = ANY (roles_sin_privilegios)
-       OR pg_catalog.pg_get_userbyid(m.member) = ANY (roles_sin_privilegios)
+       OR pg_catalog.pg_get_userbyid(m.roleid) = ANY (roles_conocidos)
+       OR pg_catalog.pg_get_userbyid(m.member) = ANY (roles_conocidos)
     ORDER BY 1, 2
   LOOP
     sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s miembro de %s', r.miembro, r.rol));
+  END LOOP;
+
+  -- Atributos de los roles conocidos (pg_roles; la clave no se lee): nada de superusuario, de saltarse RLS, de crear roles o bases, ni de replicación;
+  -- y el LOGIN que declaran roles_con_login y roles_sin_login.
+  FOR r IN
+    SELECT ro.rolname::text AS rol, v.atributo
+    FROM pg_catalog.pg_roles ro
+         CROSS JOIN LATERAL (VALUES ('SUPERUSER', ro.rolsuper), ('BYPASSRLS', ro.rolbypassrls), ('CREATEROLE', ro.rolcreaterole),
+                                    ('CREATEDB', ro.rolcreatedb), ('REPLICATION', ro.rolreplication)) AS v(atributo, tiene)
+    WHERE ro.rolname = ANY (roles_conocidos) AND v.tiene
+    ORDER BY 1, 2
+  LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s con %s (ningún rol conocido debe tenerlo)', r.rol, r.atributo));
+  END LOOP;
+  FOR r IN SELECT ro.rolname::text AS rol FROM pg_catalog.pg_roles ro WHERE ro.rolname = ANY (roles_con_login) AND NOT ro.rolcanlogin ORDER BY 1 LOOP
+    faltan := pg_catalog.array_append(faltan, pg_catalog.format('%s sin LOGIN (se espera LOGIN)', r.rol));
+  END LOOP;
+  FOR r IN SELECT ro.rolname::text AS rol FROM pg_catalog.pg_roles ro WHERE ro.rolname = ANY (roles_sin_login) AND ro.rolcanlogin ORDER BY 1 LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s con LOGIN (se espera NOLOGIN)', r.rol));
   END LOOP;
 
   IF pg_catalog.cardinality(sobran) > 0 OR pg_catalog.cardinality(faltan) > 0 THEN
