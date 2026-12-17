@@ -64,8 +64,11 @@ function violaciones(raiz: string): string[] {
 
 const RAIZ = resolve(process.cwd());
 
+// El recorrido parsea todo src/ con el compilador de TypeScript: ~0,3 s en local, ~1,3 s con cobertura v8 y más de 5 s (el plazo por omisión) en el CI, con la suite entera en paralelo.
+const PLAZO_DEL_RECORRIDO = 60_000;
+
 describe("ninguna ruta de producción llama al lector de filas guardadas (D-038 §4, criterio 10)", () => {
-  it("el alcance es el correcto: el recorrido ve src/ y el archivo que define las funciones", () => {
+  it("el alcance es el correcto: el recorrido ve src/ y el archivo que define las funciones", { timeout: PLAZO_DEL_RECORRIDO }, () => {
     const todos = fuentesBajo(RAIZ, join(RAIZ, "src"));
     expect(todos.length).toBeGreaterThan(50);
     for (const d of DEFINIDORES) expect(todos, d).toContain(d);
@@ -73,7 +76,7 @@ describe("ninguna ruta de producción llama al lector de filas guardadas (D-038 
     for (const n of NOMBRES) expect(readFileSync(join(RAIZ, DEFINIDORES[0]!), "utf8"), `${n} sigue definida`).toContain(`export function ${n}(`);
   });
 
-  it("hoy no hay ninguna referencia de producción fuera de donde se definen", () => {
+  it("hoy no hay ninguna referencia de producción fuera de donde se definen", { timeout: PLAZO_DEL_RECORRIDO }, () => {
     const v = violaciones(RAIZ);
     expect(v, `${MENSAJE}\n${v.join("\n")}`).toEqual([]);
   });
