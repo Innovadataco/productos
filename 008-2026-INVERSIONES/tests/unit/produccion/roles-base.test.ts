@@ -1778,12 +1778,15 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
       expect(chequeo).toEqual([{ crea_base: true, crea_en_public: true }]);
     });
 
-    it("mutación c: permisos de inv_respaldo sobre una tabla, una columna, una función, un esquema y los privilegios por defecto, y los cinco conteos los ven", async () => {
+    it("mutación c: un permiso más de inv_respaldo sobre una tabla, una columna, una función, un esquema y los privilegios por defecto, y cada uno de los cinco conteos sube exactamente 1 sobre la línea base", async () => {
       let contexto: Array<{ base: string }> = [];
+      let base: Array<Record<string, number>> = [];
       let chequeo: Array<Record<string, number>> = [];
       await expect(
         superBase.$transaction(async (tx) => {
           contexto = await tx.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+          // La línea base, medida aquí mismo y ANTES de mutar (en la misma transacción): la mutación se compara contra ella, no contra constantes.
+          base = await tx.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS);
           await tx.$executeRawUnsafe("CREATE SCHEMA rb_mut_esquema");
           await tx.$executeRawUnsafe("CREATE TABLE rb_mut_esquema.rb_mut_tabla (x int)");
           await tx.$executeRawUnsafe("CREATE FUNCTION rb_mut_esquema.rb_mut_funcion() RETURNS int LANGUAGE sql AS 'SELECT 1'");
@@ -1797,13 +1800,17 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
         }),
       ).rejects.toBeInstanceOf(Deshacer);
       expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      // Control: la línea base es la limpia (relaciones = las de public, 0 columnas, 0 funciones, 1 esquema, 2 por defecto); si no lo fuera, el «+1» no probaría nada.
+      expect(base).toEqual(await catalogosLimpios());
       expect(chequeo).toHaveLength(1);
-      const fila = chequeo[0]!;
-      expect(fila.relaciones).toBeGreaterThanOrEqual(1);
-      expect(fila.columnas).toBeGreaterThanOrEqual(1);
-      expect(fila.funciones).toBeGreaterThanOrEqual(1);
-      expect(fila.esquemas).toBeGreaterThanOrEqual(1);
-      expect(fila.por_defecto).toBeGreaterThanOrEqual(1);
+      const antes = base[0]!;
+      expect(chequeo[0]).toEqual({
+        relaciones: antes.relaciones! + 1,
+        columnas: antes.columnas! + 1,
+        funciones: antes.funciones! + 1,
+        esquemas: antes.esquemas! + 1,
+        por_defecto: antes.por_defecto! + 1,
+      });
     });
 
     it("después de las mutaciones: los tres chequeos vuelven a dar los valores limpios (las transacciones no dejaron nada)", async () => {

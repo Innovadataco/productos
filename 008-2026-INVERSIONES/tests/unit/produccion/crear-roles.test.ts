@@ -65,6 +65,24 @@ describe("crear-roles-prod.sh", () => {
     expect(silencio).toBeLessThan(sql.indexOf("\\set clave_dueno"));
   });
 
+  // La entrada corre como superusuario (-U postgres): con el search_path por omisión, un public.format(text, name) del dueño ganaría a pg_catalog.format dentro de los DO.
+  // Es la entrada ÚNICA de todos los bloques de roles (sql_rol_* y el .sql), así que basta fijarlo una vez, antes de cualquier sentencia.
+  it("fija SET search_path = pg_catalog, pg_temp como PRIMERA sentencia de la entrada (antes de todo bloque de roles) y ninguna otra sentencia lo cambia", async () => {
+    const { stdin, env } = preparar();
+    expect((await correr(SCRIPT, [], env)).status).toBe(0);
+    const sql = readFileSync(stdin, "utf8");
+    const sinComentarios = sql.replace(/--.*$/gm, "");
+    const lineas = sinComentarios.split("\n").filter((l) => l.trim() !== "" && !l.startsWith("\\"));
+    expect(lineas[0]).toBe("SET search_path = pg_catalog, pg_temp;");
+    expect([...sinComentarios.matchAll(/search_path/gi)], "una sola mención de search_path en toda la entrada").toHaveLength(1);
+    expect(sinComentarios).not.toMatch(/set_config\s*\(|RESET\s+ALL|\bRESET\s+search_path|\bDISCARD\b|\bRESET\s+SESSION/i);
+    // Va antes de los bloques de TODOS los roles, no solo del de inv_respaldo.
+    const buscapath = sql.indexOf("SET search_path = pg_catalog, pg_temp;");
+    for (const marca of [leer008("scripts/crear-roles-prod.sql").trim().slice(0, 20), "inv_precios", "inv_ia", "inv_alertas", "inv_lectura", "CREATE ROLE inv_respaldo"]) {
+      expect(buscapath, marca).toBeLessThan(sql.indexOf(marca));
+    }
+  });
+
   const malas: Array<[string, Record<string, string>]> = [
     ["clave corta", { INV_APP_DATABASE_URL: "postgresql://inv_app:corta@inv-008-db:5432/inversiones?schema=public" }],
     ["clave con comilla", { INV_APP_DATABASE_URL: `postgresql://inv_app:${"c".repeat(40)}'x@inv-008-db:5432/inversiones` }],

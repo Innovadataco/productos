@@ -595,8 +595,9 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
     // Y sin el bucle queda la membresía: el caso 9.
   });
 
-  it("15 · desvíos que la entrada NO repara y por eso corta: un privilegio de más, un GRANT OPTION, un permiso de columna, USAGE con GRANT OPTION y privilegios por defecto de más", async () => {
-    const desvios: Array<[string, string, RegExp]> = [
+  it("15 · desvíos que la entrada NO repara y por eso corta: un privilegio de más (propio, por PUBLIC o sobre pg_authid), un GRANT OPTION, un permiso de columna, CREATE en public, USAGE con GRANT OPTION y privilegios por defecto de más", async () => {
+    // El 4.º elemento (opcional) es una consulta que dice si inv_respaldo tiene el privilegio EFECTIVO que el desvío le da: false antes y true después (control positivo de que el desvío existe).
+    const desvios: Array<[string, string, RegExp, string?]> = [
       ["INSERT en una tabla", "GRANT INSERT ON public.rr_desvio_ficticio TO inv_respaldo", /cada tabla/],
       ["UPDATE en una secuencia", "GRANT UPDATE ON SEQUENCE public.rr_desvio_ficticio_id_seq TO inv_respaldo", /cada tabla/],
       ["SELECT con GRANT OPTION", "GRANT SELECT ON public.rr_desvio_ficticio TO inv_respaldo WITH GRANT OPTION", /cada tabla/],
@@ -605,16 +606,36 @@ describe("inv_respaldo REAL (sql_rol_respaldo) en PostgreSQL, todo en ROLLBACK",
       ["INSERT por defecto de inv_dueno", "ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public GRANT INSERT ON TABLES TO inv_respaldo", /por defecto/],
       ["EXECUTE por defecto de inv_dueno", "ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO inv_respaldo", /por defecto/],
       ["SELECT por defecto de otro rol", "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO inv_respaldo", /por defecto/],
+      // Privilegio EFECTIVO por PUBLIC: no aparece en la ACL de inv_respaldo (grantee = PUBLIC), así que solo lo ve el barrido con has_*_privilege.
+      ["INSERT en una tabla dado a PUBLIC", "GRANT INSERT ON public.rr_desvio_ficticio TO PUBLIC", /privilegio efectivo/, "SELECT has_table_privilege('inv_respaldo', 'public.rr_desvio_ficticio', 'INSERT') AS efecto"],
+      ["UPDATE en una secuencia dado a PUBLIC", "GRANT UPDATE ON SEQUENCE public.rr_desvio_ficticio_id_seq TO PUBLIC", /privilegio efectivo/, "SELECT has_sequence_privilege('inv_respaldo', 'public.rr_desvio_ficticio_id_seq', 'UPDATE') AS efecto"],
+      ["USAGE en una secuencia dado a PUBLIC", "GRANT USAGE ON SEQUENCE public.rr_desvio_ficticio_id_seq TO PUBLIC", /privilegio efectivo/, "SELECT has_sequence_privilege('inv_respaldo', 'public.rr_desvio_ficticio_id_seq', 'USAGE') AS efecto"],
+      ["TRUNCATE en una tabla dado a PUBLIC", "GRANT TRUNCATE ON public.rr_desvio_ficticio TO PUBLIC", /privilegio efectivo/, "SELECT has_table_privilege('inv_respaldo', 'public.rr_desvio_ficticio', 'TRUNCATE') AS efecto"],
+      ["TRIGGER en una tabla dado a PUBLIC", "GRANT TRIGGER ON public.rr_desvio_ficticio TO PUBLIC", /privilegio efectivo/, "SELECT has_table_privilege('inv_respaldo', 'public.rr_desvio_ficticio', 'TRIGGER') AS efecto"],
+      ["permiso de columna dado a PUBLIC", "GRANT UPDATE (nota) ON public.rr_desvio_ficticio TO PUBLIC", /privilegio efectivo/, "SELECT has_any_column_privilege('inv_respaldo', 'public.rr_desvio_ficticio', 'UPDATE') AS efecto"],
+      ["SELECT sobre pg_authid", "GRANT SELECT ON pg_catalog.pg_authid TO inv_respaldo", /pg_authid/, "SELECT has_table_privilege('inv_respaldo', 'pg_catalog.pg_authid', 'SELECT') AS efecto"],
+      ["CREATE en el esquema public", "GRANT CREATE ON SCHEMA public TO inv_respaldo", /crear/, "SELECT has_schema_privilege('inv_respaldo', 'public', 'CREATE') AS efecto"],
     ];
     await enRollback(async (tx) => {
       await tx.$executeRawUnsafe("CREATE TABLE public.rr_desvio_ficticio (id serial, nota text)");
       await aplicarRol(tx);
       expect(await mensajeDelCorte(tx, SQL_ROL), "control positivo: sin desvío, la segunda corrida no corta").toBeNull();
-      for (const [nombre, desvio, mensajeEsperado] of desvios) {
+      for (const [nombre, desvio, mensajeEsperado, efecto] of desvios) {
+        if (efecto !== undefined) {
+          // Control positivo del desvío: sin él inv_respaldo NO tiene ese privilegio; con él, SÍ (si no, «corta» no probaría nada sobre el barrido).
+          expect(await tx.$queryRawUnsafe(efecto), `${nombre}: sin el desvío no hay privilegio efectivo`).toEqual([{ efecto: false }]);
+          await tx.$executeRawUnsafe("SAVEPOINT efecto");
+          await tx.$executeRawUnsafe(desvio);
+          expect(await tx.$queryRawUnsafe(efecto), `${nombre}: con el desvío SÍ hay privilegio efectivo`).toEqual([{ efecto: true }]);
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT efecto");
+          await tx.$executeRawUnsafe("RELEASE SAVEPOINT efecto");
+        }
         const mensaje = await cortaConDesvio(tx, desvio);
         expect(mensaje, `${nombre}: la entrada debía cortar`).not.toBeNull();
         expect(mensaje, nombre).toMatch(mensajeEsperado);
+        expect(mensaje, nombre).toMatch(/inv_respaldo: /);
       }
+      expect(await mensajeDelCorte(tx, SQL_ROL), "tras deshacer todos los desvíos, la entrada vuelve a no cortar").toBeNull();
     });
   });
 });

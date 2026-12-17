@@ -270,6 +270,17 @@ BEGIN
                     OR EXISTS (SELECT 1 FROM pg_attribute t, aclexplode(t.attacl) a WHERE t.attrelid = c.oid AND a.grantee = r.oid))) THEN
     RAISE EXCEPTION 'inv_respaldo: cada tabla, partición y secuencia de public debe tener SELECT y nada más (sin opción de re-conceder ni permisos de columna), y alguna no lo cumple';
   END IF;
+  -- Privilegio EFECTIVO: la ACL de arriba solo mira lo dado a inv_respaldo; un INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES o TRIGGER dado a PUBLIC (o un USAGE/UPDATE de secuencia, o un permiso de
+  -- columna) no aparece en ella y sí lo puede usar. Aquí se pregunta lo que el rol puede hacer de verdad. El CREATE en public ya lo comprueba el chequeo de creación (has_schema_privilege).
+  IF EXISTS (SELECT 1 FROM pg_class c
+             WHERE c.relnamespace = 'public'::regnamespace
+               AND ((c.relkind IN ('r', 'p')
+                     AND (has_table_privilege('inv_respaldo', c.oid, 'INSERT') OR has_table_privilege('inv_respaldo', c.oid, 'UPDATE') OR has_table_privilege('inv_respaldo', c.oid, 'DELETE')
+                          OR has_table_privilege('inv_respaldo', c.oid, 'TRUNCATE') OR has_table_privilege('inv_respaldo', c.oid, 'REFERENCES') OR has_table_privilege('inv_respaldo', c.oid, 'TRIGGER')
+                          OR has_any_column_privilege('inv_respaldo', c.oid, 'INSERT') OR has_any_column_privilege('inv_respaldo', c.oid, 'UPDATE') OR has_any_column_privilege('inv_respaldo', c.oid, 'REFERENCES')))
+                    OR (c.relkind = 'S' AND (has_sequence_privilege('inv_respaldo', c.oid, 'USAGE') OR has_sequence_privilege('inv_respaldo', c.oid, 'UPDATE'))))) THEN
+    RAISE EXCEPTION 'inv_respaldo: privilegio efectivo de más (por PUBLIC, por herencia o por columna): en las tablas y secuencias de public solo puede leer (SELECT), sin escribir, truncar, referenciar, crear triggers ni usar las secuencias';
+  END IF;
   IF (SELECT count(*) FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid) <> 1
      OR (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid) IS DISTINCT FROM ARRAY['USAGE']::text[]
      OR EXISTS (SELECT 1 FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid AND a.is_grantable) THEN
@@ -291,6 +302,9 @@ SQL
 
 generar_entrada_psql() {
   printf '%s\n' '\set ON_ERROR_STOP on' '\set QUIET on' '\set VERBOSITY terse'
+  # Corre como superusuario (-U postgres): con el search_path por omisión, un public.format(text, name) del dueño ganaría a pg_catalog.format dentro de los DO. Esta entrada es la ÚNICA de
+  # todos los bloques de roles, así que se fija una vez, como primera sentencia, y ninguna otra la cambia (lo cubre crear-roles.test.ts).
+  printf '%s\n' "SET search_path = pg_catalog, pg_temp;"
   printf '%s\n' "SET log_min_error_statement = 'panic';" "SET log_statement = 'none';"
   cat "$INV_DIR_008/scripts/crear-roles-prod.sql"
   printf "\\\\set clave_dueno '%s'\n" "$clave_dueno"

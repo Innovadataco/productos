@@ -129,11 +129,11 @@ describe("crear-roles-prod.sh · sql_rol_respaldo (el texto)", () => {
     expect(sinComentarios).not.toMatch(/ON FUNCTIONS|ON ROUTINES|ON TYPES|ON SCHEMAS/i);
   });
 
-  // Ocho RAISE EXCEPTION, cada uno por su texto, en este orden. Salieron del diseño: parámetros propios, VALID UNTIL y permisos propios de otros objetos (y sus consultas).
-  it("exactamente 8 RAISE EXCEPTION, de inv_respaldo: atributos, membresía, CONNECT, creación, pg_authid, relaciones, esquema y privilegios por defecto", () => {
+  // Nueve RAISE EXCEPTION, cada uno por su texto, en este orden. Salieron del diseño: parámetros propios, VALID UNTIL y permisos propios de otros objetos (y sus consultas).
+  it("exactamente 9 RAISE EXCEPTION, de inv_respaldo: atributos, membresía, CONNECT, creación, pg_authid, relaciones, privilegio efectivo, esquema y privilegios por defecto", () => {
     const mensajes = [...sinComentarios.matchAll(/RAISE EXCEPTION '([^']*)'/g)].map((m) => m[1]!);
-    expect([...sinComentarios.matchAll(/RAISE EXCEPTION/g)]).toHaveLength(8);
-    expect(mensajes).toHaveLength(8);
+    expect([...sinComentarios.matchAll(/RAISE EXCEPTION/g)]).toHaveLength(9);
+    expect(mensajes).toHaveLength(9);
     for (const m of mensajes) expect(m).toMatch(/^inv_respaldo: /);
     expect(mensajes[0]).toMatch(/atributos/);
     expect(mensajes[1]).toMatch(/membresía/);
@@ -142,8 +142,9 @@ describe("crear-roles-prod.sh · sql_rol_respaldo (el texto)", () => {
     expect(mensajes[4]).toMatch(/pg_authid/);
     expect(mensajes[5]).toMatch(/cada tabla/);
     expect(mensajes[5]).toMatch(/SELECT/);
-    expect(mensajes[6]).toMatch(/esquema/);
-    expect(mensajes[7]).toMatch(/por defecto/);
+    expect(mensajes[6]).toMatch(/privilegio efectivo/);
+    expect(mensajes[7]).toMatch(/esquema/);
+    expect(mensajes[8]).toMatch(/por defecto/);
   });
 
   // Cada chequeo, su condición: el texto entre el IF y su RAISE.
@@ -181,6 +182,28 @@ describe("crear-roles-prod.sh · sql_rol_respaldo (el texto)", () => {
     expect(condicion).toMatch(/a\.is_grantable/);
     expect(condicion).toMatch(/aclexplode\(t\.attacl\)/);
     expect(condicion).toMatch(/t\.attrelid = c\.oid/);
+  });
+
+  // La ACL de inv_respaldo (grantee = r.oid) no ve lo que llega por PUBLIC (ni por una membresía): el barrido por privilegio EFECTIVO sí.
+  it("la comprobación del privilegio efectivo: sobre cada r/p de public, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES y TRIGGER deben ser false, y sobre cada S, USAGE y UPDATE (has_*_privilege, no la ACL)", () => {
+    const condicion = condicionDe("RAISE EXCEPTION 'inv_respaldo: privilegio efectivo");
+    expect(condicion).toMatch(/c\.relnamespace = 'public'::regnamespace/);
+    expect(condicion).not.toMatch(/aclexplode/);
+    const tablas = condicion.match(/c\.relkind IN \('r', 'p'\)[^]*?(?=c\.relkind = 'S'|$)/)?.[0] ?? "";
+    expect(tablas, "el barrido de r/p").not.toBe("");
+    for (const privilegio of ["INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"]) {
+      expect(tablas, privilegio).toMatch(new RegExp(`has_table_privilege\\('inv_respaldo', c\\.oid, '${privilegio}'\\)`));
+    }
+    const secuencias = condicion.slice(condicion.indexOf("c.relkind = 'S'"));
+    expect(secuencias, "el barrido de S").toMatch(/^c\.relkind = 'S'/);
+    for (const privilegio of ["USAGE", "UPDATE"]) expect(secuencias, privilegio).toMatch(new RegExp(`has_sequence_privilege\\('inv_respaldo', c\\.oid, '${privilegio}'\\)`));
+    // Un permiso de columna dado a PUBLIC tampoco se ve en la ACL de inv_respaldo: has_any_column_privilege lo suma (los tres privilegios que admiten columna).
+    for (const privilegio of ["INSERT", "UPDATE", "REFERENCES"]) expect(tablas, privilegio).toMatch(new RegExp(`has_any_column_privilege\\('inv_respaldo', c\\.oid, '${privilegio}'\\)`));
+    // Es un barrido de lo que NO debe tener: ningún término pide un privilegio positivo (SELECT) ni lo niega con NOT.
+    expect(condicion).not.toMatch(/\bNOT has_(table|sequence)_privilege/);
+    expect(condicion).not.toMatch(/'SELECT'/);
+    // Un solo término de CREATE en public: el de la comprobación de creación (no se duplica).
+    expect([...sinComentarios.matchAll(/has_schema_privilege\('inv_respaldo', 'public', 'CREATE'\)/g)]).toHaveLength(1);
   });
 
   it("la comprobación del esquema: en public solo USAGE de inv_respaldo, sin GRANT OPTION; la de los privilegios por defecto: exactamente 2 (r SELECT y S SELECT, de inv_dueno, en public)", () => {
