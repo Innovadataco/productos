@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MARGEN_RELOJ_BASE_MS, SUENO_MS, UMBRAL_SUENO_MS } from "./apoyo/reloj-base";
+import { PRELUDIO_INV_APP } from "./apoyo/guardian";
 
 const db = new PrismaClient();
 const NO_DUENO = "pg_write_all_data";
@@ -205,7 +206,7 @@ describe("guardián del esquema: las piezas de los instantes", () => {
     try {
       await db.$transaction(
         async (tx) => {
-          for (const sql of romper) await tx.$executeRawUnsafe(sql);
+          for (const sql of [PRELUDIO_INV_APP, ...romper]) await tx.$executeRawUnsafe(sql);
           try {
             await tx.$executeRawUnsafe(guardian);
           } catch (e) {

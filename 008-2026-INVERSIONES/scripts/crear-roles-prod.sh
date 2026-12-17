@@ -161,7 +161,7 @@ sql_alertas_sin_login() {
 # SQL puro del rol inv_lectura (el rol de lectura del Líder): sin clave ni LOGIN nunca (no hay secreto que se los dé), NOINHERIT, sin membresías y solo USAGE del
 # esquema; sin CONNECT (no se conecta: se usa con SET ROLE) y sin privilegios por defecto (el SELECT de la tabla de simulaciones lo da privilegios.sql). Idempotente:
 # los roles son de todo el clúster y en el de desarrollo conviven la base de trabajo y las de pruebas. Se prueba contra una PostgreSQL real de dos
-# maneras: tests/unit/produccion/roles-base.test.ts (solo CI, con GITHUB_ACTIONS; hoy no hay CI de GitHub) y, en local, la ejecución real con ROLLBACK de
+# maneras: tests/unit/produccion/roles-base.test.ts (solo CI, con GITHUB_ACTIONS: el job app-008 de inv.yml) y, en local, la ejecución real con ROLLBACK de
 # tests/integracion/roles-lectura-local.test.ts (base *_test, sin dejar ningún rol).
 sql_rol_lectura() {
   cat <<'SQL'

@@ -26,7 +26,8 @@
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de simulacion_guardada (D-038: la hora de la inserción; su solo inserción, su
 --    TRUNCATE bloqueado y sus CHECK también quedan vigilados, y un disparador en modo réplica cuenta como no habilitado);
 --  - el enum Moneda (COP y USD, en ese orden) y, en las tablas que no son decretos, el CHECK «*_moneda_cop_chk» (DIV-USD);
---  - las extensiones btree_gist y citext.
+--  - las extensiones btree_gist y citext;
+--  - cada tabla de las migraciones (una ausente se nombra «tabla x») y el rol obligatorio inv_app (sin él, los bloques de membresía no revisarían nada).
 -- Las definiciones son las canónicas de PostgreSQL 16 con search_path = public (sacadas de una base recién
 -- migrada); el guardián fija ese search_path para que otro no dé un falso positivo. La lista de nombres sale de
 -- prisma/migrations: tests/unit/produccion/verificar-esquema.test.ts exige que coincida, y
@@ -521,6 +522,17 @@ DECLARE
     ['umbral_senal_version', 'creadaEn', 'timestamp(6) with time zone']
   ];
   extensiones text[] := ARRAY['btree_gist', 'citext'];
+  -- Una por CREATE TABLE de prisma/migrations (tests/unit/produccion/verificar-esquema.test.ts exige que coincida). Sin esta lista, un DROP TABLE
+  -- abortaba pero con el nombre de una llave («llave x_pkey»), nunca con el de la tabla.
+  tablas text[] := ARRAY['ajuste_caja', 'alerta', 'alerta_vista', 'asignacion_venta', 'calendario_bvc', 'carga_archivo', 'certificacion', 'certificacion_fondo', 'certificacion_posicion', 'codigo_recuperacion', 'conciliacion', 'config_ia', 'control_conciliacion', 'correccion_precio_intradia', 'decision', 'dividendo', 'dividendo_decretado', 'dividendo_yahoo', 'enlace_decision_orden', 'evento_corporativo', 'fila_de_carga', 'fila_fuente', 'fila_lote_av', 'instrumento', 'intento_ingreso', 'lote', 'movimiento_caja', 'movimiento_fondo', 'orden', 'plan_version', 'precio_cierre', 'precio_intradia', 'precio_negocio', 'regla_plan', 'rendimiento_fondo', 'resumen_ia', 'simbolo_precio', 'simulacion_guardada', 'tarifa_comision', 'token_acceso', 'umbral_senal_version', 'umbral_version', 'usuario', 'valor_serie_oficial', 'valor_unidad_fondo'];
+  -- inv_app es obligatorio: crear-roles-prod.sql lo crea siempre y privilegios.sql aborta sin él. Sin él, los bloques de membresía de abajo
+  -- (`pg_roles r CROSS JOIN pg_class c WHERE r.rolname IN (...)`) no revisarían nada de él y pasarían en silencio. inv_dueno no se exige aquí
+  -- (la prueba de integración corre como superusuario; desplegar-prod.sh verificar_roles ya lo exige); inv_precios, inv_ia, inv_alertas e
+  -- inv_lectura son opcionales (privilegios.sql los trata con IF EXISTS).
+  roles_obligatorios text[] := ARRAY['inv_app'];
+  -- Los roles que crean crear-roles-prod.sql y crear-roles-prod.sh. El guardián no lee su propio texto: tests/unit/produccion/verificar-esquema.test.ts
+  -- exige que esta lista sea esa y que todo nombre de rol de los `rolname IN (...)` de abajo esté aquí (un nombre mal escrito dejaría su bloque sin efecto).
+  roles_conocidos text[] := ARRAY['inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura'];
   listados text[] := '{}';
   faltan text[] := '{}';
   distintos text[] := '{}';
@@ -537,6 +549,17 @@ DECLARE
   config text;
 BEGIN
   PERFORM set_config('search_path', 'public', true);
+
+  FOREACH x IN ARRAY tablas LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = x AND c.relkind IN ('r', 'p')) THEN
+      faltan := faltan || ('tabla ' || x);
+    END IF;
+  END LOOP;
+  FOREACH x IN ARRAY roles_obligatorios LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = x) THEN
+      faltan := faltan || ('rol obligatorio ' || x);
+    END IF;
+  END LOOP;
 
   FOREACH fila SLICE 1 IN ARRAY indices LOOP
     def := NULL;
