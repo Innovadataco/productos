@@ -129,7 +129,8 @@ Los pone la capa común (Líder de Fábrica): workflow `cerebro.yml` con la comp
 - Tocar carpetas o workflows de otros productos.
 
 ---
-> **📋 Control del documento** · v2.12 · 2026-12-15 · Desarrollo Cerebro · por orden de Fábrica Cerebro (`work/cerebro-prefijo`): unión por prefijo del envío en la recepción.
+> **📋 Control del documento** · v2.13 · 2026-12-16 · Desarrollo Cerebro · por orden de Fábrica Cerebro (`work/cerebro-endurecer`): B-4 del servidor con `keepAliveTimeout` 5 s explícito, `headersTimeout` 6 s (siempre mayor que keepAlive y menor que `requestTimeout` de 10 s) y tope de 100 peticiones por conexión (`maxRequestsPerSocket`); B-6 con `Strict-Transport-Security: max-age=31536000; includeSubDomains` (sin `preload`) como sexto encabezado de la lista cerrada de `sitio/_headers`, presente en todas las respuestas. M1 (límite de tasa de `POST /login`) sigue siendo regla de Cloudflare del Líder: el servidor solo tiene el tope global de 10 fallos por minuto.
+> v2.12 · 2026-12-15 · Desarrollo Cerebro · por orden de Fábrica Cerebro (`work/cerebro-prefijo`): unión por prefijo del envío en la recepción.
 > v2.11 · 2026-12-15 · Desarrollo Cerebro · por orden de Fábrica Cerebro (`work/cerebro-union`): unión de envío y recepción reales (avisos y roles deducidos).
 > v2.10 · 2026-12-15 · Desarrollo Cerebro · por orden de Fábrica Cerebro (`work/cerebro-envios`): cada envío sale una vez (id del `tool_use`).
 > v2.9 · 2026-12-15 · Desarrollo Cerebro · por orden de Fábrica Cerebro (`work/cerebro-flechas`): una flecha por mensaje, texto real, destino `local_…` resuelto y límites declarados.

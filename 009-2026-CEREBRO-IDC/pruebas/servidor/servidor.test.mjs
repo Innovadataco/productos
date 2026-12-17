@@ -75,7 +75,7 @@ test('5b. otras extensiones, ninguna, _headers y mayúsculas dan 404', async () 
   }
 });
 
-test('6. todas las respuestas llevan los cinco encabezados de sitio/_headers', async () => {
+test('6. todas las respuestas llevan los seis encabezados de sitio/_headers', async () => {
   const esperados = encabezadosEsperados();
   assert.equal(Object.keys(esperados).length, NOMBRES_OBLIGATORIOS.length);
   const respuestas = [

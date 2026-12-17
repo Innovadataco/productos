@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { arrancar, leerOpciones } from '../../servidor/servidor.mjs';
-import { TEXTO_SIN_LOGIN } from '../../servidor/constantes.mjs';
+import { NOMBRES_ENCABEZADOS, TEXTO_SIN_LOGIN } from '../../servidor/constantes.mjs';
 import { FOTO_BASE, abrirFlujo } from './ayuda-eventos.mjs';
 import { NOMBRE_COOKIE, conServidor, crearArchivoAcceso, crearRaiz, encabezadosEsperados, pedir } from './ayuda.mjs';
 
@@ -51,13 +51,13 @@ test('abierto distinto de true (no, 1, "si", "true", null, undefined) no abre na
   }
 });
 
-test('abierto: 200 sin cookie en la página, la foto y los módulos, con los 5 encabezados, no-store y Vary', async () => {
+test('abierto: 200 sin cookie en la página, la foto y los módulos, con los 6 encabezados, no-store y Vary', async () => {
   const esperados = encabezadosEsperados();
   for (const ruta of ['/', '/foto.json', '/app/principal.mjs', '/esquema/validar.mjs']) {
     const r = await pedir(abierto.puerto, ruta, 'GET', { cookie: null });
     assert.equal(r.estado, 200, ruta);
     for (const [nombre, valor] of Object.entries(esperados)) assert.equal(r.encabezados[nombre], valor, `${ruta} ${nombre}`);
-    assert.equal(Object.keys(esperados).length, 5);
+    assert.equal(Object.keys(esperados).length, NOMBRES_ENCABEZADOS.length);
     assert.equal(r.encabezados['cache-control'], 'no-store', ruta);
     assert.equal(r.encabezados.vary, 'Cookie', ruta);
     assert.equal(r.encabezados['set-cookie'], undefined, ruta);

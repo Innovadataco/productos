@@ -15,7 +15,7 @@ import { cargarEncabezados } from './encabezados.mjs';
 import { segmentosSeguros, tipoDe } from './ruta.mjs';
 import { crearVigilante, leerFoto } from './vigilar-foto.mjs';
 import {
-  ESTADOS, FOTO, FRASES, LOOPBACK, MAX_CONEXIONES, PUERTO_MAX, PUERTO_MIN, RUTA_EVENTOS, SESION, TEXTO_SIN_LOGIN, TEXTOS, TIEMPO_SOCKET, TIEMPOS, TIPO_ERROR, TOPE_ARCHIVO, TOPE_ENCABEZADOS, TOPE_FOTO,
+  ESTADOS, FOTO, FRASES, LOOPBACK, MAX_CONEXIONES, MAX_PETICIONES_POR_CONEXION, PUERTO_MAX, PUERTO_MIN, RUTA_EVENTOS, SESION, TEXTO_SIN_LOGIN, TEXTOS, TIEMPO_SOCKET, TIEMPOS, TIPO_ERROR, TOPE_ARCHIVO, TOPE_ENCABEZADOS, TOPE_FOTO,
 } from './constantes.mjs';
 
 const METODOS = new Set(['GET', 'HEAD']);
@@ -89,7 +89,7 @@ function armarFlujo(contexto, opcionesCanal, opcionesVigilante) {
  *   El canal queda en `servidor.canal`.
  * @returns {Promise<import('node:http').Server>}
  */
-export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos = {}, maxConexiones = MAX_CONEXIONES, limite = {}, reloj, tiempoCuerpoMs = SESION.tiempoCuerpoMs, abierto = false, canal: opcionesCanal = {}, vigilante: opcionesVigilante = {} }) {
+export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos = {}, maxConexiones = MAX_CONEXIONES, maxPeticionesPorConexion = MAX_PETICIONES_POR_CONEXION, limite = {}, reloj, tiempoCuerpoMs = SESION.tiempoCuerpoMs, abierto = false, canal: opcionesCanal = {}, vigilante: opcionesVigilante = {} }) {
   if (!Number.isInteger(puerto) || puerto < 0 || (puerto !== 0 && (puerto < PUERTO_MIN || puerto > PUERTO_MAX))) {
     throw new Error('puerto inválido');
   }
@@ -108,6 +108,7 @@ export async function arrancar({ raiz, puerto, acceso, rutaEncabezados, tiempos 
     atender(contexto, req, res).catch(() => alFallar(res, contexto, req.method === 'HEAD'));
   });
   servidor.maxConnections = maxConexiones;
+  servidor.maxRequestsPerSocket = maxPeticionesPorConexion;
   servidor.setTimeout(socketTimeout);
   servidor.on('clientError', (error, socket) => errorDeSocket(contexto, socket, CODIGO_ERROR_CLIENTE[error.code] ?? ESTADOS.SOLICITUD_INVALIDA));
   servidor.canal = contexto.canal;

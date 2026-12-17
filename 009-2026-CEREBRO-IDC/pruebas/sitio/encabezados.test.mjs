@@ -6,6 +6,9 @@ import { leerEncabezados } from './servidor.mjs';
 
 const RUTA_HEADERS = new URL('../../sitio/_headers', import.meta.url);
 
+const DIAS_ANIO = 365;
+const SEGUNDOS_DIA = 24 * 60 * 60;
+
 /** ESPECIFICACION v0.6 §6, texto literal. */
 const ESPERADO = Object.freeze({
   'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -13,9 +16,10 @@ const ESPERADO = Object.freeze({
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Robots-Tag': 'noindex',
+  'Strict-Transport-Security': `max-age=${DIAS_ANIO * SEGUNDOS_DIA}; includeSubDomains`,
 });
 
-test('_headers tiene exactamente una regla /* con los 5 encabezados de ESPECIFICACION §6 v0.6', () => {
+test('_headers tiene exactamente una regla /* con los 5 de ESPECIFICACION §6 v0.6 más HSTS (B-6)', () => {
   const texto = readFileSync(RUTA_HEADERS, 'utf8');
   const lineas = [
     '/*',
@@ -24,10 +28,10 @@ test('_headers tiene exactamente una regla /* con los 5 encabezados de ESPECIFIC
   assert.equal(texto, `${lineas.join('\n')}\n`);
 });
 
-test('_headers leído con el analizador da los 5 encabezados exactos, ninguno repetido ni de más', () => {
+test('_headers leído con el analizador da los 6 encabezados exactos, ninguno repetido ni de más', () => {
   const leidos = leerEncabezados(readFileSync(RUTA_HEADERS, 'utf8'));
   assert.deepEqual(Object.fromEntries(leidos), ESPERADO);
-  assert.equal(leidos.size, 5);
+  assert.equal(leidos.size, 6);
 });
 
 test('_headers no trae unsafe-inline, unsafe-eval, comodines ni orígenes externos', () => {

@@ -34,6 +34,7 @@ export const NOMBRES_OBLIGATORIOS = [
   'Referrer-Policy',
   'X-Content-Type-Options',
   'X-Robots-Tag',
+  'Strict-Transport-Security',
 ];
 
 /** Encabezados esperados, leídos con un análisis mínimo e independiente del sitio/_headers real. */
