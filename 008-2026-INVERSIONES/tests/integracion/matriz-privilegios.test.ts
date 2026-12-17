@@ -901,12 +901,13 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
       const dos = rojo(await probar(tx, ["CREATE SCHEMA zz_b_ficticio", "CREATE SCHEMA zz_a_ficticio"]));
       expect(dos.sobran).toEqual(["esquema ajeno: zz_a_ficticio", "esquema ajeno: zz_b_ficticio"]);
 
-      // Control negativo: una tabla temporal crea pg_temp_N (y pg_toast_temp_N con una columna text): no son «esquemas ajenos».
-      expect(await probar(tx, ["CREATE TEMP TABLE zz_temporal_ficticia (a text)"])).toEqual({ error: null, codigo: null });
-      const temporales = await tx.$queryRawUnsafe<{ n: number }[]>(
-        "SELECT count(*)::int AS n FROM pg_namespace WHERE nspname LIKE 'pg\\_temp\\_%' OR nspname LIKE 'pg\\_toast\\_temp\\_%'",
-      );
+      // Control negativo: una tabla temporal crea pg_temp_N (y pg_toast_temp_N con una columna text): no son «esquemas ajenos». La tabla se crea FUERA del SAVEPOINT de `probar`
+      // (que la deshace con el resto): en una base nueva, como la del CI, ese esquema nace dentro de esta transacción y un ROLLBACK TO SAVEPOINT se lo lleva (en una base ya usada
+      // quedan pg_temp_N de sesiones anteriores, y por eso la comprobación pasaba en local sin probar nada). Aquí se exige que el esquema exista de verdad y que la matriz lo deje pasar.
+      await tx.$executeRawUnsafe("CREATE TEMP TABLE zz_temporal_ficticia (a text)");
+      const temporales = await tx.$queryRawUnsafe<{ n: number }[]>("SELECT count(*)::int AS n FROM pg_namespace WHERE oid = pg_my_temp_schema() AND nspname LIKE 'pg\\_temp\\_%'");
       expect(temporales[0]!.n).toBeGreaterThan(0);
+      expect(await probar(tx, [])).toEqual({ error: null, codigo: null });
     });
   });
 });
