@@ -429,9 +429,21 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     expect(fuera).toMatch(/crear-roles-prod\.sql/);
     expect(fuera).toMatch(/crear-roles-prod\.sh/);
     expect(fuera).toMatch(/superusuario/);
-    // Lo que ya NO está fuera: funciones, CONNECT/CREATE/TEMP de la base y otros esquemas pasaron a ENTRA.
-    expect(fuera).not.toMatch(/\bCONNECT\b/);
-    expect(fuera).not.toMatch(/\bTEMP\b/);
+    // Lo que sigue fuera desde la vuelta de N-3 y N-4: objetos que la matriz no mira y las otras bases del clúster.
+    for (const palabra of ["pg_operator", "pg_cast", "pg_aggregate", "pg_rewrite", "pg_policy", "pg_event_trigger", "pg_publication", "prolang", "proconfig", "postgres", "template1"])
+      expect(fuera, palabra).toContain(palabra);
+    expect(fuera).toMatch(/operadores/);
+    expect(fuera).toMatch(/casts/);
+    expect(fuera).toMatch(/agregados/);
+    expect(fuera).toMatch(/reglas/);
+    expect(fuera).toMatch(/políticas RLS/);
+    expect(fuera).toMatch(/disparadores de evento/);
+    expect(fuera).toMatch(/publicaciones/);
+    expect(fuera).toMatch(/CONNECT\/TEMP a PUBLIC en otras bases del clúster/);
+    // Lo que ya NO está fuera: funciones, CONNECT/CREATE/TEMP de la base actual y otros esquemas pasaron a ENTRA (CONNECT/TEMP solo aparece por las OTRAS bases).
+    const sinOtrasBases = fuera!.replace("CONNECT/TEMP a PUBLIC en otras bases del clúster", "");
+    expect(sinOtrasBases).not.toMatch(/\bCONNECT\b/);
+    expect(sinOtrasBases).not.toMatch(/\bTEMP\b/);
     expect(fuera).not.toMatch(/\bEXECUTE\b/);
     expect(fuera).not.toMatch(/SECURITY INVOKER/);
     expect(fuera).not.toMatch(/\bENTRA\b/);
@@ -463,6 +475,19 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     expect(funciones).toMatch(/trigger/);
     expect(funciones).toMatch(/trigger functions can only be called as triggers/);
     expect(funciones).toMatch(/acldefault/);
+    // N-1: el SECURITY DEFINER también aplica a las de extensión; la limitación residual se dice, con su causa y lo que queda exento.
+    expect(funciones).toMatch(/también a las de extensión/);
+    const limitacion = parrafos.find((p) => /LIMITACIÓN RESIDUAL/.test(p));
+    expect(limitacion).toBeDefined();
+    expect(limitacion).toMatch(/ALTER EXTENSION … ADD FUNCTION/);
+    expect(limitacion).toMatch(/exenta de la lista, del dueño y del EXECUTE/);
+    expect(limitacion).toMatch(/lista cerrada de extensiones/);
+    expect(limitacion).toMatch(/Fábrica Inv/);
+    expect(limitacion).toMatch(/dueño de la función y de la extensión/);
+    expect(limitacion).toMatch(/consulta de las extensiones/);
+    // N-2: la matriz cuenta por nombre y nombra las firmas de una sobrecarga.
+    expect(funciones).toMatch(/sobrecarga/);
+    expect(funciones).toMatch(/pg_get_function_identity_arguments/);
     const base = parrafos.find((p) => /\bBASE\b/.test(p));
     expect(base).toBeDefined();
     for (const palabra of ["CONNECT", "CREATE", "TEMP", "datacl", "REVOKE ALL", "pg_temp_", "pg_toast_temp_", "information_schema", "pg_catalog", "pg_toast"]) expect(base, palabra).toContain(palabra);
@@ -513,6 +538,49 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     // Una palabra de escritura en un comentario o en un literal NO cuenta (los privilegios de la matriz se llaman INSERT y UPDATE).
     expect(violaciones(`${matriz.replace(/^DO\s+\$\$/m, () => "-- GRANT y INSERT en un comentario\nDO $$")}`)).toEqual([]);
   });
+
+  it("el encabezado trae las consultas de solo lectura de las extensiones (resumen y detalle), listas para pegar, sin DDL ni DML y con el catálogo calificado (el Líder las corre con la matriz)", () => {
+    const encabezado = matriz.slice(0, matriz.search(/^DO\s+\$\$/m));
+    const parrafos = encabezado.split(/\n--\s*\n/);
+    const bloque = parrafos.find((p) => /EXTENSIONES INSTALADAS/.test(p));
+    expect(bloque).toBeDefined();
+    const texto = bloque!.replace(/^--\s?/gm, "").replace(/\s+/g, " ");
+    expect(texto).toMatch(/solo lectura/);
+    expect(texto).toMatch(/Líder/);
+    expect(texto).toMatch(/antes de desplegar/);
+    // Las consultas son las líneas «--   » (tres espacios) del bloque.
+    const consultas = bloque!
+      .split("\n")
+      .filter((l) => l.startsWith("--   "))
+      .map((l) => l.slice(5))
+      .join("\n")
+      .split(";")
+      .map((q) => q.replace(/\s+/g, " ").trim())
+      .filter((q) => q !== "");
+    expect(consultas).toHaveLength(2);
+    for (const q of consultas) {
+      expect(q, q).toMatch(/^SELECT /);
+      expect(q, q).not.toMatch(ESCRITURA);
+      expect(q, q).not.toMatch(/\bINTO\b/i);
+      expect(q.match(DEL_CATALOGO), `catálogo sin calificar en: ${q}`).toBeNull();
+      for (const parte of ["pg_catalog.pg_extension", "pg_catalog.pg_depend", "pg_catalog.pg_proc", "deptype = 'e'", "extname", "pg_get_userbyid(e.extowner)", "extnamespace", "prosecdef"]) expect(q, parte).toContain(parte);
+    }
+    // El detalle trae, por función, su nombre, su firma, su dueño y su ACL; el resumen, cuántas son por extensión.
+    for (const parte of ["p.proname", "pg_get_function_identity_arguments(p.oid)", "pg_get_userbyid(p.proowner)", "p.proacl"]) expect(consultas[1], parte).toContain(parte);
+    expect(consultas[0]).toMatch(/pg_catalog\.count\(/);
+    expect(consultas[0]).toMatch(/GROUP BY/);
+    expect(consultas[1]).toMatch(/pg_get_userbyid\(p\.proowner\)/);
+    // Control positivo: con un DROP o un INSERT agregado, el candado lo ve.
+    expect(`${consultas[0]}; DROP TABLE x`).toMatch(ESCRITURA);
+    expect(`${consultas[1]} INSERT INTO x VALUES (1)`).toMatch(ESCRITURA);
+  });
+
+  it("el encabezado no dice la frase absoluta «PUBLIC no tiene nada» y dice con exactitud qué es lo de PUBLIC", () => {
+    const encabezado = matriz.slice(0, matriz.search(/^DO\s+\$\$/m)).replace(/^--\s?/gm, "").replace(/\s+/g, " ");
+    expect(encabezado).not.toMatch(/PUBLIC no tiene nada/);
+    expect(encabezado).toMatch(/PUBLIC no lleva filas/);
+    expect(encabezado).toMatch(/salvo lo que se acepta a propósito/);
+  });
 });
 
 // ───────────────────────────── T4 · funciones, base y esquemas (texto) ─────────────────────────────
@@ -546,16 +614,40 @@ describe("verificar-privilegios.sql · T4 funciones, CONNECT/CREATE/TEMP de la b
     expect(soloEnUna(delArbol(matriz), delGuardian(guardianConNueva))).toEqual({ soloEnA: [], soloEnB: ["inv_otra_funcion"] });
   });
 
-  it("las de extensión se excluyen por pg_depend (deptype 'e' sobre pg_proc), nunca por nombre: ni btree_gist ni citext escritos a mano", () => {
+  it("las de extensión se reconocen por pg_depend (deptype 'e' sobre pg_proc), nunca por nombre: ni btree_gist ni citext escritos a mano; y ya no se excluyen del bucle de funciones (N-1)", () => {
     const c = sinComentarios(matriz);
-    expect(c).toMatch(
-      /NOT EXISTS \(SELECT 1 FROM pg_catalog\.pg_depend d WHERE d\.classid = 'pg_catalog\.pg_proc'::pg_catalog\.regclass AND d\.objid = p\.oid AND d\.deptype = 'e'\)/,
-    );
+    const porDepend = "EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND d.objid = p.oid AND d.deptype = 'e')";
+    expect(c).toContain(`${porDepend} AS de_extension`);
     expect(c).not.toMatch(/btree_gist|citext/i);
+    // El bucle de funciones recorre TODAS las funciones de public: ningún NOT EXISTS de pg_depend en su WHERE (N-1: antes dejaba fuera a las de extensión).
+    const bucle = c.slice(c.indexOf("p.prosecdef AS definidor"), c.indexOf("IF r.de_extension THEN"));
+    expect(bucle.length).toBeGreaterThan(100);
+    expect(bucle).not.toMatch(/NOT EXISTS/);
+    expect(bucle).toMatch(/WHERE p\.pronamespace = 'public'::pg_catalog\.regnamespace\s+ORDER BY 2/);
     // Control positivo: sin la cláusula del deptype 'e' el texto cambia y deja de cumplir.
     const sin = c.replaceAll("AND d.deptype = 'e'", "");
     expect(sin).not.toBe(c);
     expect(sin).not.toMatch(/d\.deptype = 'e'/);
+  });
+
+  it("SECURITY DEFINER aplica TAMBIÉN a las funciones de extensión (N-1): rama propia de de_extension, con su mensaje, y sin lista cerrada de extensiones", () => {
+    const c = sinComentarios(matriz);
+    const desde = c.indexOf("IF r.de_extension THEN");
+    expect(desde).toBeGreaterThan(-1);
+    const rama = c.slice(desde, c.indexOf("ELSE", desde));
+    expect(rama).toMatch(/IF r\.definidor THEN/);
+    expect(rama).toContain("función de extensión %s con SECURITY DEFINER");
+    // Sin lista cerrada de extensiones (decisión de Fábrica Inv): ni pg_extension en el código ni listas de nombres.
+    expect(c).not.toMatch(/pg_extension|extensiones_permitidas|extensiones_del_esquema/);
+  });
+
+  it("la matriz sola ve las sobrecargas (N-2): cuenta por nombre entre las propias y nombra las firmas con pg_get_function_identity_arguments, una vez por nombre", () => {
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(/pg_catalog\.array_agg\(pg_catalog\.pg_get_function_identity_arguments\(q\.oid\) ORDER BY pg_catalog\.pg_get_function_identity_arguments\(q\.oid\)\)/);
+    expect(c).toMatch(/pg_catalog\.string_agg\(pg_catalog\.format\('%s\(%s\)', pg_catalog\.quote_ident\(q\.proname\), pg_catalog\.pg_get_function_identity_arguments\(q\.oid\)\), ' \| '\s+ORDER BY/);
+    expect(c).toMatch(/q\.proname = r\.nombre/);
+    expect(c).toMatch(/IF pg_catalog\.cardinality\(firmas_args\) > 1 AND r\.argumentos = firmas_args\[1\] THEN/);
+    expect(c).toContain("sobrecarga de %s: %s");
   });
 
   it("una función propia (no de extensión): fuera de la lista, dueño ≠ inv_dueno y SECURITY DEFINER abortan, con su nombre y argumentos", () => {
@@ -573,7 +665,7 @@ describe("verificar-privilegios.sql · T4 funciones, CONNECT/CREATE/TEMP de la b
     const c = sinComentarios(matriz);
     expect(c).toMatch(/p\.prorettype = 'pg_catalog\.trigger'::pg_catalog\.regtype\) AS es_disparador/);
     // Las propias: el PUBLIC de un disparador no se vigila (no es invocable: «trigger functions can only be called as triggers»); el de cualquier otra función propia sí.
-    expect(c).toMatch(/CONTINUE WHEN r\.grantee = 'PUBLIC' AND r\.es_disparador AND NOT r\.de_extension;/);
+    expect(c).toMatch(/CONTINUE WHEN r\.grantee = 'PUBLIC' AND r\.es_disparador AND NOT r\.de_extension AND NOT r\.delegable AND r\.otorgante = 'inv_dueno';/);
     // Las de extensión: PUBLIC (su EXECUTE por omisión), su dueño y inv_dueno no cuentan; cualquier otro rol sí.
     expect(c).toMatch(/CONTINUE WHEN r\.de_extension AND \(r\.grantee = 'PUBLIC' OR r\.grantee = r\.dueno OR r\.grantee = 'inv_dueno'\);/);
     // La fila del dueño consigo mismo se excluye solo cuando el dueño es inv_dueno (como en las relaciones).
@@ -604,13 +696,28 @@ describe("verificar-privilegios.sql · T4 funciones, CONNECT/CREATE/TEMP de la b
     expect(c).toContain("esquema ajeno");
   });
 
+  it("los nombres de los mensajes nuevos van con quote_ident (N-5): esquema ajeno, función, dueños, grantee y otorgante de las funciones y la base", () => {
+    const c = sinComentarios(matriz);
+    for (const fragmento of [
+      "pg_catalog.format('esquema ajeno: %s', pg_catalog.quote_ident(r.esquema))",
+      "pg_catalog.format('%s(%s)', pg_catalog.quote_ident(p.proname), pg_catalog.pg_get_function_identity_arguments(p.oid)) AS funcion",
+      "pg_catalog.format('dueño de la función %s: %s (se espera inv_dueno)', r.funcion, pg_catalog.quote_ident(r.dueno))",
+      "pg_catalog.format('dueño de la base: %s (se espera inv_dueno)', pg_catalog.quote_ident(r.dueno))",
+      "CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.quote_ident(pg_catalog.pg_get_userbyid(a.grantee)) END AS grantee",
+      "pg_catalog.quote_ident(pg_catalog.pg_get_userbyid(a.grantor)) AS otorgante",
+    ])
+      expect(c, fragmento).toContain(fragmento);
+    // La clave de la base entrecomilla al grantee salvo PUBLIC (que no es un rol).
+    expect(c).toMatch(/r\.objeto = '\*base' THEN pg_catalog\.format\('%s %s en la base', CASE WHEN r\.grantee = 'PUBLIC' THEN r\.grantee ELSE pg_catalog\.quote_ident\(r\.grantee\) END, r\.priv\)/);
+  });
+
   it("control positivo: quitar la cláusula de cada regla nueva deja el texto sin ella (las pruebas de integración la miden en PostgreSQL real)", () => {
     const c = sinComentarios(matriz);
     const reglas: Array<[string, string]> = [
       ["lista del guardián", "NOT r.nombre = ANY (funciones_del_arbol)"],
       ["dueño de la función", "r.dueno <> 'inv_dueno'"],
       ["SECURITY DEFINER", "IF r.definidor THEN"],
-      ["PUBLIC de los disparadores", "CONTINUE WHEN r.grantee = 'PUBLIC' AND r.es_disparador AND NOT r.de_extension;"],
+      ["PUBLIC de los disparadores", "CONTINUE WHEN r.grantee = 'PUBLIC' AND r.es_disparador AND NOT r.de_extension AND NOT r.delegable AND r.otorgante = 'inv_dueno';"],
       ["PUBLIC de las de extensión", "CONTINUE WHEN r.de_extension AND (r.grantee = 'PUBLIC' OR r.grantee = r.dueno OR r.grantee = 'inv_dueno');"],
       ["esquemas ajenos", "NOT n.nspname = ANY (esquemas_del_sistema)"],
       ["datacl", "pg_catalog.aclexplode(COALESCE(d.datacl,"],
@@ -642,8 +749,29 @@ describe("verificar-privilegios.sql · T5 docs/despliegue/produccion.md §5 coin
   });
 
   it("«Qué queda fuera» ya no lista funciones, CONNECT/TEMP/CREATE de la base ni otros esquemas, y no deja «pendiente de decisión»; sí lo que sigue fuera", () => {
-    expect(fuera).not.toMatch(/EXECUTE de las funciones|ninguna función propia|CONNECT|TEMP|Pendiente de decisión|otros esquemas/);
+    // CONNECT/TEMP solo por las OTRAS bases del clúster (N-4); los de la base actual están en «También aborta».
+    expect(fuera).toContain("CONNECT/TEMP a PUBLIC en otras bases del clúster");
+    expect(fuera.replace("CONNECT/TEMP a PUBLIC en otras bases del clúster", "")).not.toMatch(/EXECUTE de las funciones|ninguna función propia|CONNECT|TEMP|Pendiente de decisión|otros esquemas/);
     for (const palabra of ["pg_default_acl", "tipos y dominios", "objetos grandes", "FDW", "ALTER ROLE … SET", "rolinherit", "rolconnlimit", "rolvaliduntil", "rol que no es conocido"]) expect(fuera, palabra).toContain(palabra);
+    // N-3: lo que la matriz no mira de las funciones y de los objetos que las usan.
+    for (const palabra of ["operadores", "casts", "agregados propios", "reglas", "políticas RLS", "disparadores de evento", "publicaciones", "prolang", "proconfig", "postgres", "template1"]) expect(fuera, palabra).toContain(palabra);
+  });
+
+  it("«También aborta, funciones» dice que SECURITY DEFINER aplica también a las de extensión, la sobrecarga, la limitación residual del lavado con ALTER EXTENSION y la consulta de extensiones del Líder", () => {
+    const entra = seccion("  - **También aborta, funciones de `public`**", "  - **Qué queda fuera, y por qué:**");
+    expect(entra).toMatch(/`SECURITY DEFINER`.{0,200}también a las de extensión|también a las de extensión.{0,200}`SECURITY DEFINER`/s);
+    expect(entra).toMatch(/sobrecarga/);
+    expect(entra).toContain("pg_get_function_identity_arguments");
+    expect(entra).toMatch(/Limitación residual/);
+    expect(entra).toContain("ALTER EXTENSION … ADD FUNCTION");
+    expect(entra).toMatch(/lista cerrada de extensiones/);
+    expect(entra).toMatch(/exenta de la lista, del dueño y del EXECUTE/);
+    // La consulta de las extensiones y sus funciones: el Líder la corre con la matriz, antes de desplegar; vive en el encabezado del SQL.
+    expect(entra).toMatch(/consulta de las extensiones/);
+    expect(entra).toContain("scripts/verificar-privilegios.sql");
+    expect(entra).toMatch(/antes de desplegar/);
+    expect(entra).toMatch(/pg_extension/);
+    expect(entra).toMatch(/solo lectura/);
   });
 
   it("el Líder la corre en una transacción READ ONLY justo antes de desplegar y el migrador la corre tal cual", () => {
@@ -652,8 +780,9 @@ describe("verificar-privilegios.sql · T5 docs/despliegue/produccion.md §5 coin
     expect(corre).not.toMatch(/dentro de BEGIN READ ONLY/);
   });
 
-  it("el pie lleva la v2.32 con la hora de Bogotá (-05)", () => {
-    expect(doc).toMatch(/^> v2\.32 · 2026-12-17 · \d{2}:\d{2} \(-05\) · Inversiones · Desarrollo Inv /m);
+  it("el pie lleva la v2.33 con la hora de Bogotá (-05), encima de la v2.32", () => {
+    expect(doc).toMatch(/^> v2\.33 · 2026-12-17 · \d{2}:\d{2} \(-05\) · Inversiones · Desarrollo Inv /m);
+    expect(doc.indexOf("> v2.33 ·")).toBeLessThan(doc.indexOf("> v2.32 ·"));
     expect(doc.indexOf("> v2.32 ·")).toBeLessThan(doc.indexOf("> v2.31 ·"));
   });
 });

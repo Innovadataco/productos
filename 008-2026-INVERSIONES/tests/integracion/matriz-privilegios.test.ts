@@ -9,7 +9,7 @@
 // Funciones, CONNECT/CREATE/TEMP de la base y esquemas ajenos: casos (t) a (z), al final.
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { enRollback, listas, MATRIZ, matrizConAvisoComoError, probar, type Resultado } from "./apoyo/matriz-privilegios";
+import { consultasDeExtensiones, enRollback, listas, MATRIZ, matrizConAvisoComoError, probar, type Resultado } from "./apoyo/matriz-privilegios";
 
 const db = new PrismaClient();
 
@@ -628,12 +628,29 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
 
       // PUBLIC en una función propia que NO es disparador (de la lista por nombre, sobrecargada con otros argumentos): sobra, con el ACL nulo y con GRANT explícito.
       const entera = "CREATE FUNCTION public.inv_solo_insercion(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'";
+      // Además es una SOBRECARGA (N-2): la matriz sola la ve y nombra las dos firmas (el paso 2 del migrador también la frena, pero la corrida aparte del Líder no lo corre).
+      const SOBRECARGA = "sobrecarga de inv_solo_insercion: inv_solo_insercion() | inv_solo_insercion(integer)";
       const nulo = rojo(await probar(tx, [entera, "ALTER FUNCTION public.inv_solo_insercion(integer) OWNER TO inv_dueno"]));
-      expect(nulo.sobran).toEqual(["PUBLIC EXECUTE en función inv_solo_insercion(integer)"]);
+      expect(nulo.sobran).toEqual([SOBRECARGA, "PUBLIC EXECUTE en función inv_solo_insercion(integer)"]);
       const explicito = rojo(await probar(tx, [...COMO_DUENO(entera), "GRANT EXECUTE ON FUNCTION public.inv_solo_insercion(integer) TO PUBLIC"]));
-      expect(explicito.sobran).toEqual(["PUBLIC EXECUTE en función inv_solo_insercion(integer)"]);
-      // Y la misma, sin PUBLIC (lo que da el ALTER DEFAULT PRIVILEGES de crear-roles-prod.sql a lo que cree inv_dueno), pasa.
-      expect(await probar(tx, COMO_DUENO(entera))).toEqual({ error: null, codigo: null });
+      expect(explicito.sobran).toEqual([SOBRECARGA, "PUBLIC EXECUTE en función inv_solo_insercion(integer)"]);
+      // La misma, sin PUBLIC (lo que da el ALTER DEFAULT PRIVILEGES de crear-roles-prod.sql a lo que cree inv_dueno), YA NO pasa: la sobrecarga sola aborta (N-2).
+      const sola = rojo(await probar(tx, COMO_DUENO(entera)));
+      expect(sola.sobran).toEqual([SOBRECARGA]);
+      expect(sola.faltan).toEqual([]);
+      // Cada nombre cuenta aparte: una función propia nueva con otro nombre no se mezcla con la sobrecarga (el aviso sale una vez, y la nueva solo por no estar en la lista).
+      expect(rojo(await probar(tx, COMO_DUENO(entera, NUEVA_ENTERA))).sobran).toEqual([
+        SOBRECARGA,
+        "función zz_entera_ficticia() fuera de la lista del guardián del esquema",
+      ]);
+      // Tres firmas con el mismo nombre: un solo aviso, con las tres (y sin repetirlo por firma).
+      const triple = rojo(
+        await probar(tx, COMO_DUENO(entera, "CREATE FUNCTION public.inv_solo_insercion(text) RETURNS integer LANGUAGE sql AS 'SELECT 1'")),
+      );
+      expect(triple.sobran).toEqual(["sobrecarga de inv_solo_insercion: inv_solo_insercion() | inv_solo_insercion(integer) | inv_solo_insercion(text)"]);
+      // Solo cuentan las propias: una propia con el nombre de una función de EXTENSIÓN (citext_hash) no es una sobrecarga de las propias; solo sobra por no estar en la lista.
+      const comoExtension = rojo(await probar(tx, COMO_DUENO("CREATE FUNCTION public.citext_hash() RETURNS integer LANGUAGE sql AS 'SELECT 1'")));
+      expect(comoExtension.sobran).toEqual(["función citext_hash() fuera de la lista del guardián del esquema"]);
     });
   });
 
@@ -655,6 +672,146 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
       expect(conOpcionPublic.sobran).toEqual(["inv_respaldo EXECUTE en función de extensión citext_hash(citext)"]);
       // Una función de extensión de otro dueño (cambiado a inv_app) tampoco cuenta como «propia»: no se le exige dueño ni lista.
       expect(await probar(tx, [`ALTER FUNCTION ${EXT} OWNER TO inv_dueno`])).toEqual({ error: null, codigo: null });
+    });
+  });
+
+  const SIN_ERROR = { error: null, codigo: null };
+
+  it("(aa) N-1: una función de extensión con SECURITY DEFINER aborta; ninguna de btree_gist ni citext lo es (medido); la «lavada» con ALTER EXTENSION … ADD FUNCTION se ve si es definidor y queda exenta si no (limitación residual)", async () => {
+    await enRollback(db, async (tx) => {
+      // Medición: las funciones de btree_gist y citext (por pg_depend, no por nombre) son muchas y ninguna es SECURITY DEFINER; si alguna lo fuera, este caso no sigue.
+      const medida = await tx.$queryRawUnsafe<{ extname: string; n: number; definidores: number }[]>(
+        `SELECT e.extname::text AS extname, count(*)::int AS n, (count(*) FILTER (WHERE p.prosecdef))::int AS definidores
+         FROM pg_proc p JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+         JOIN pg_extension e ON e.oid = d.refobjid WHERE e.extname IN ('btree_gist', 'citext') GROUP BY 1 ORDER BY 1`,
+      );
+      expect(medida.map((m) => m.extname)).toEqual(["btree_gist", "citext"]);
+      for (const m of medida) {
+        expect(m.n, m.extname).toBeGreaterThan(20);
+        expect(m.definidores, `${m.extname}: funciones SECURITY DEFINER`).toBe(0);
+      }
+
+      const DEFINIDOR = "CREATE FUNCTION public.zz_lavada_ficticia() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'";
+      const NORMAL = "CREATE FUNCTION public.zz_lavada_normal() RETURNS integer LANGUAGE sql AS 'SELECT 1'";
+      const LAVAR = (f: string): string => `ALTER EXTENSION citext ADD FUNCTION public.${f}()`;
+      // Control: propia (sin lavar) aborta por la lista y por SECURITY DEFINER.
+      expect(rojo(await probar(tx, COMO_DUENO(DEFINIDOR))).sobran).toEqual([
+        "función zz_lavada_ficticia() fuera de la lista del guardián del esquema",
+        "función zz_lavada_ficticia() con SECURITY DEFINER",
+      ]);
+
+      // Lavada como de extensión (el superusuario de la conexión puede): ya no está en la lista ni se le mira el dueño, pero SECURITY DEFINER sigue abortando.
+      const lavada = rojo(await probar(tx, [...COMO_DUENO(DEFINIDOR), LAVAR("zz_lavada_ficticia")]));
+      expect(lavada.sobran).toEqual(["función de extensión zz_lavada_ficticia() con SECURITY DEFINER"]);
+      expect(lavada.faltan).toEqual([]);
+      // Con EXECUTE a PUBLIC (exento en las de extensión) igual: solo el definidor. Con EXECUTE a un rol, también ese EXECUTE.
+      const conPublic = rojo(await probar(tx, [...COMO_DUENO(DEFINIDOR, "GRANT EXECUTE ON FUNCTION public.zz_lavada_ficticia() TO PUBLIC"), LAVAR("zz_lavada_ficticia")]));
+      expect(conPublic.sobran).toEqual(["función de extensión zz_lavada_ficticia() con SECURITY DEFINER"]);
+      const conRol = rojo(await probar(tx, [...COMO_DUENO(DEFINIDOR), "GRANT EXECUTE ON FUNCTION public.zz_lavada_ficticia() TO inv_app", LAVAR("zz_lavada_ficticia")]));
+      expect(conRol.sobran).toEqual(["función de extensión zz_lavada_ficticia() con SECURITY DEFINER", "inv_app EXECUTE en función de extensión zz_lavada_ficticia()"]);
+
+      // El dueño de la función sin ser dueño de la extensión no puede lavarla: el error real de PostgreSQL.
+      await tx.$executeRawUnsafe("SAVEPOINT intento");
+      await tx.$executeRawUnsafe("SET LOCAL ROLE inv_dueno");
+      await tx.$executeRawUnsafe(DEFINIDOR);
+      await expect(tx.$executeRawUnsafe(LAVAR("zz_lavada_ficticia"))).rejects.toThrow(/must be owner of extension citext/);
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT intento");
+      await tx.$executeRawUnsafe("RELEASE SAVEPOINT intento");
+      // Pero si inv_dueno fuera el dueño de la extensión (se simula en el catálogo, en la transacción que se deshace; en producción NO está medido), sí puede, y la matriz lo ve.
+      const dueno = await probar(tx, ["UPDATE pg_extension SET extowner = 'inv_dueno'::regrole WHERE extname = 'citext'", ...COMO_DUENO(DEFINIDOR, LAVAR("zz_lavada_ficticia"))]);
+      expect(rojo(dueno).sobran).toEqual(["función de extensión zz_lavada_ficticia() con SECURITY DEFINER"]);
+
+      // Limitación residual, documentada: una función lavada que NO es definidora queda exenta de lista, dueño y EXECUTE (PUBLIC o inv_dueno) y la matriz pasa.
+      expect(await probar(tx, [...COMO_DUENO(NORMAL, "GRANT EXECUTE ON FUNCTION public.zz_lavada_normal() TO PUBLIC"), LAVAR("zz_lavada_normal")])).toEqual(SIN_ERROR);
+      expect(await probar(tx, [...COMO_DUENO(NORMAL), "ALTER FUNCTION public.zz_lavada_normal() OWNER TO inv_app", LAVAR("zz_lavada_normal")])).toEqual(SIN_ERROR);
+      // Sin lavar, la misma función sí aborta (el control mide algo).
+      expect(rojo(await probar(tx, COMO_DUENO(NORMAL))).sobran).toEqual(["función zz_lavada_normal() fuera de la lista del guardián del esquema"]);
+    });
+  });
+
+  it("(ab) L-1: PUBLIC con GRANT OPTION (solo por el catálogo) u otorgado por otro rol sobre un disparador sí se ve; el PUBLIC simple de inv_dueno no", async () => {
+    await enRollback(db, async (tx) => {
+      expect(await probar(tx, [`GRANT EXECUTE ON FUNCTION ${FUNCION} TO PUBLIC`])).toEqual(SIN_ERROR);
+      // GRANT … TO PUBLIC WITH GRANT OPTION no existe en PostgreSQL («grant options can only be granted to roles», medido): el ACL se siembra con un UPDATE del catálogo
+      // (superusuario, en la transacción que se deshace) para medir que la matriz lo vería si algún día existiera.
+      const sembrar = `UPDATE pg_proc SET proacl = ARRAY['=X*/inv_dueno', 'inv_dueno=X/inv_dueno']::aclitem[] WHERE oid = '${FUNCION}'::regprocedure`;
+      await tx.$executeRawUnsafe("SAVEPOINT grant_public");
+      await expect(tx.$executeRawUnsafe(`GRANT EXECUTE ON FUNCTION ${FUNCION} TO PUBLIC WITH GRANT OPTION`)).rejects.toThrow(/grant options can only be granted to roles/);
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT grant_public");
+      await tx.$executeRawUnsafe("RELEASE SAVEPOINT grant_public");
+      const opcion = rojo(await probar(tx, [sembrar]));
+      expect(opcion.sobran).toEqual([`PUBLIC EXECUTE en función ${FIRMA}`, `PUBLIC EXECUTE en función ${FIRMA} con GRANT OPTION`]);
+      const otorgante = rojo(
+        await probar(tx, [`GRANT EXECUTE ON FUNCTION ${FUNCION} TO inv_app WITH GRANT OPTION`, "SET LOCAL ROLE inv_app", `GRANT EXECUTE ON FUNCTION ${FUNCION} TO PUBLIC`, "RESET ROLE"]),
+      );
+      expect(otorgante.sobran).toContain(`PUBLIC EXECUTE en función ${FIRMA} otorgado por inv_app (se espera inv_dueno)`);
+    });
+  });
+
+  it("(ac) N-5: los nombres con mayúsculas, espacios o saltos de línea salen entre comillas (quote_ident) en esquema ajeno, función, dueño, grantee y otorgante", async () => {
+    await enRollback(db, async (tx) => {
+      const esquema = rojo(await probar(tx, ['CREATE SCHEMA "Zz Ajeno Ficticio"']));
+      expect(esquema.sobran).toEqual(['esquema ajeno: "Zz Ajeno Ficticio"']);
+      const conSalto = rojo(await probar(tx, ['CREATE SCHEMA "zz_falso\ninea"']));
+      expect(conSalto.sobran).toEqual(['esquema ajeno: "zz_falso\ninea"']);
+
+      const funcion = rojo(await probar(tx, COMO_DUENO(`CREATE FUNCTION public."Zz Función"() RETURNS integer LANGUAGE sql AS 'SELECT 1'`)));
+      expect(funcion.sobran).toEqual(['función "Zz Función"() fuera de la lista del guardián del esquema']);
+      const conExecute = rojo(await probar(tx, [...COMO_DUENO(`CREATE FUNCTION public."Zz Función"() RETURNS integer LANGUAGE sql AS 'SELECT 1'`), 'GRANT EXECUTE ON FUNCTION public."Zz Función"() TO inv_app']));
+      expect(conExecute.sobran).toEqual(['función "Zz Función"() fuera de la lista del guardián del esquema', 'inv_app EXECUTE en función "Zz Función"()']);
+
+      const dueno = rojo(await probar(tx, ['CREATE ROLE "Zz Dueño" NOLOGIN', `ALTER FUNCTION ${FUNCION} OWNER TO "Zz Dueño"`]));
+      expect(dueno.sobran).toContain(`dueño de la función ${FIRMA}: "Zz Dueño" (se espera inv_dueno)`);
+      expect(dueno.sobran).toContain(`"Zz Dueño" EXECUTE en función ${FIRMA}`);
+
+      const grantee = rojo(await probar(tx, ['CREATE ROLE "Zz Rol" NOLOGIN', `GRANT EXECUTE ON FUNCTION ${FUNCION} TO "Zz Rol" WITH GRANT OPTION`, `GRANT EXECUTE ON FUNCTION ${FUNCION} TO PUBLIC`]));
+      expect(grantee.sobran).toEqual([`"Zz Rol" EXECUTE en función ${FIRMA}`, `"Zz Rol" EXECUTE en función ${FIRMA} con GRANT OPTION`]);
+      const otorgante = rojo(
+        await probar(tx, ['CREATE ROLE "Zz Otorga" NOLOGIN', 'GRANT USAGE ON SCHEMA public TO "Zz Otorga"', `GRANT EXECUTE ON FUNCTION ${FUNCION} TO "Zz Otorga" WITH GRANT OPTION`, 'SET LOCAL ROLE "Zz Otorga"', `GRANT EXECUTE ON FUNCTION ${FUNCION} TO inv_lectura`, "RESET ROLE"]),
+      );
+      expect(otorgante.sobran).toContain(`inv_lectura EXECUTE en función ${FIRMA} otorgado por "Zz Otorga" (se espera inv_dueno)`);
+
+      const base = rojo(await probar(tx, ['CREATE ROLE "Zz Base" NOLOGIN', enBase('GRANT CONNECT ON DATABASE %I TO "Zz Base"')]));
+      expect(base.sobran).toEqual(['"Zz Base" CONNECT en la base (rol desconocido)']);
+      const duenoBase = rojo(await probar(tx, ['CREATE ROLE "Zz Dueño Base" NOLOGIN', enBase('ALTER DATABASE %I OWNER TO "Zz Dueño Base"')]));
+      expect(duenoBase.sobran).toContain('dueño de la base: "Zz Dueño Base" (se espera inv_dueno)');
+    });
+  });
+
+  it("(ad) las consultas de extensiones del encabezado corren en READ ONLY y dan el resumen (btree_gist, citext, con su dueño, su esquema y sus funciones) y el detalle por función", async () => {
+    await enRollback(db, async (tx) => {
+      const [resumen, detalle, ...demas] = consultasDeExtensiones();
+      expect(demas).toEqual([]);
+      expect(resumen).toBeDefined();
+      expect(detalle).toBeDefined();
+      await tx.$executeRawUnsafe("SAVEPOINT consultas");
+      await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+      const filas = await tx.$queryRawUnsafe<{ extname: string; extowner: string; esquema: string; funciones: number; definidores: number }[]>(resumen!);
+      const porNombre = Object.fromEntries(filas.map((f) => [f.extname, f]));
+      expect(Object.keys(porNombre).sort()).toEqual(["btree_gist", "citext", "plpgsql"]);
+      for (const nombre of ["btree_gist", "citext"]) {
+        expect(porNombre[nombre]!.esquema, nombre).toBe("public");
+        expect(Number(porNombre[nombre]!.funciones), nombre).toBeGreaterThan(20);
+        expect(Number(porNombre[nombre]!.definidores), nombre).toBe(0);
+        expect(porNombre[nombre]!.extowner, nombre).toEqual(expect.any(String));
+      }
+      expect(porNombre.plpgsql!.esquema).toBe("pg_catalog");
+      const det = await tx.$queryRawUnsafe<{ extname: string; proname: string; firma: string; dueno: string; prosecdef: boolean; proacl: string | null }[]>(detalle!);
+      expect(det.length).toBe(filas.reduce((n, f) => n + Number(f.funciones), 0));
+      expect(det.some((f) => f.extname === "citext" && f.proname === "citext_hash" && f.firma === "citext")).toBe(true);
+      expect(det.every((f) => typeof f.dueno === "string" && typeof f.prosecdef === "boolean")).toBe(true);
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT consultas");
+      await tx.$executeRawUnsafe("RELEASE SAVEPOINT consultas");
+      // Una función lavada aparece en el detalle: es lo que el Líder mira junto con la matriz.
+      await tx.$executeRawUnsafe("SAVEPOINT lavada");
+      await tx.$executeRawUnsafe("CREATE FUNCTION public.zz_lavada_ficticia() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'");
+      await tx.$executeRawUnsafe("ALTER EXTENSION citext ADD FUNCTION public.zz_lavada_ficticia()");
+      const lavada = (await tx.$queryRawUnsafe<{ extname: string; proname: string; prosecdef: boolean }[]>(detalle!)).filter((f) => f.proname === "zz_lavada_ficticia");
+      expect(lavada).toEqual([expect.objectContaining({ extname: "citext", prosecdef: true })]);
+      const res2 = (await tx.$queryRawUnsafe<{ extname: string; definidores: number }[]>(resumen!)).find((f) => f.extname === "citext");
+      expect(Number(res2!.definidores)).toBe(1);
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT lavada");
+      await tx.$executeRawUnsafe("RELEASE SAVEPOINT lavada");
     });
   });
 

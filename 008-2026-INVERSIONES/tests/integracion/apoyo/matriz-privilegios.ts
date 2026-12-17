@@ -14,6 +14,24 @@ export type Tx = Pick<PrismaClient, "$executeRawUnsafe" | "$queryRawUnsafe">;
  * INV_MATRIZ_SQL (ruta absoluta de un archivo suelto); sin la variable, que es lo normal y lo del CI, es siempre el del repo.
  */
 export const MATRIZ = readFileSync(process.env.INV_MATRIZ_SQL ?? fileURLToPath(new URL("../../../scripts/verificar-privilegios.sql", import.meta.url)), "utf8");
+
+/**
+ * Las consultas de solo lectura que el encabezado de la matriz deja listas para pegar (extensiones instaladas y sus funciones miembro): las líneas del encabezado
+ * que empiezan con «--» y tres espacios, partidas por «;». Cada una sin el «;» final.
+ */
+export function consultasDeExtensiones(matriz: string = MATRIZ): string[] {
+  const encabezado = matriz.slice(0, matriz.search(/^DO\s+\$\$/m));
+  const cuerpo = encabezado
+    .split("\n")
+    .filter((l) => l.startsWith("--   "))
+    .map((l) => l.slice(5))
+    .join("\n");
+  return cuerpo
+    .split(";")
+    .map((q) => q.trim())
+    .filter((q) => q !== "");
+}
+
 const SQL_ROLES = readFileSync(ruta008("scripts/crear-roles-prod.sql"), "utf8");
 const SQL_PRIVILEGIOS = readFileSync(ruta008("docker/migrador/privilegios.sql"), "utf8");
 
