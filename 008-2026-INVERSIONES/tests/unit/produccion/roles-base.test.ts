@@ -1585,8 +1585,9 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
     });
   });
 
-  // inv_respaldo (E3b-12, el respaldo diario): con el SQL de crear-roles-prod.sh (NOLOGIN) y, después, el LOGIN con su clave, como hace la entrada de psql. Lee
-  // TODA la base por pg_read_all_data (sin ningún GRANT de tabla) y no escribe nada. Aquí corren los roles de verdad (CI o INV_ROLES_PG_REAL=1); el
+  // inv_respaldo (E3b-12, el respaldo diario; M2 de E3b): con el SQL de crear-roles-prod.sh (NOLOGIN) y, después, el LOGIN con su clave, como hace la entrada de psql. Lee
+  // por GRANT EXPLÍCITOS (USAGE de public, SELECT de todas las tablas y secuencias de public, y los privilegios por defecto de inv_dueno para lo que se cree después), sin
+  // NINGUNA membresía (ni pg_read_all_data), nunca lee pg_authid y no escribe nada. Aquí corren los roles de verdad (CI o INV_ROLES_PG_REAL=1); el
   // `pg_dump -Fc` como inv_respaldo (rc 0) no se prueba en este archivo: va en el guion de la efímera de E3b-12 (necesita el cliente pg_dump de la versión del servidor).
   describe("inv_respaldo: el rol del respaldo diario", () => {
     const creaciones: Array<ReturnType<typeof ejecutarSql>> = [];
@@ -1614,7 +1615,10 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
     const SQL_CONTEXTO = "SELECT current_database() AS base";
     const CONNECT_LIMPIO = [{ grantee: "inv_respaldo", privilegio: "CONNECT", grantable: false }];
     const CREATE_LIMPIO = [{ crea_base: false, crea_en_public: false }];
-    const CATALOGOS_LIMPIOS = [{ relaciones: 0, columnas: 0, funciones: 0, esquemas: 0, por_defecto: 0 }];
+    // Relaciones: las tablas, particiones y secuencias de public (el esquema no tiene vistas), cada una con SELECT; ningún permiso de columna ni de función; 1 esquema (public,
+    // USAGE) y 2 privilegios por defecto (SELECT en tablas y en secuencias, de inv_dueno en public). `relaciones` se mide en cada corrida: lo que crea el migrador cambia.
+    const SQL_RELACIONES_DE_PUBLIC = "SELECT count(*)::int AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'S')";
+    const catalogosLimpios = async () => [{ relaciones: (await dueno.$queryRawUnsafe<Array<{ n: number }>>(SQL_RELACIONES_DE_PUBLIC))[0]!.n, columnas: 0, funciones: 0, esquemas: 1, por_defecto: 2 }];
 
     beforeAll(async () => {
       const sqlRol = funcion(ruta008("scripts/crear-roles-prod.sh"), "sql_rol_respaldo", { PATH: process.env.PATH });
@@ -1653,14 +1657,14 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
       expect(Number(ajustes[0]!.n)).toBe(0);
     });
 
-    // Fila 6 del encargo: una sola fila, admin f, inherit t, set f; el otorgante es un superusuario.
-    it("pg_auth_members: exactamente una fila de inv_respaldo (pg_read_all_data, admin f, inherit t, set f, otorgada por un superusuario) y ninguna con él como rol", async () => {
-      const filas = await admin.$queryRawUnsafe<Array<Record<string, unknown>>>(
-        `SELECT m.roleid::regrole::text AS rol, m.member::regrole::text AS miembro, m.admin_option, m.inherit_option, m.set_option, g.rolsuper AS otorgante_superusuario
-         FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.grantor
-         WHERE m.member = 'inv_respaldo'::regrole OR m.roleid = 'inv_respaldo'::regrole`,
+    // M2: ninguna membresía, en los dos sentidos, y no hereda pg_read_all_data.
+    it("pg_auth_members: cero filas de inv_respaldo, ni como miembro ni como rol, y pg_has_role de pg_read_all_data da false", async () => {
+      const filas = await admin.$queryRawUnsafe<Array<{ n: bigint }>>(
+        "SELECT count(*) AS n FROM pg_auth_members WHERE member = 'inv_respaldo'::regrole OR roleid = 'inv_respaldo'::regrole",
       );
-      expect(filas).toEqual([{ rol: "pg_read_all_data", miembro: "inv_respaldo", admin_option: false, inherit_option: true, set_option: false, otorgante_superusuario: true }]);
+      expect(Number(filas[0]!.n)).toBe(0);
+      const hereda = await admin.$queryRawUnsafe<Array<{ hereda: boolean }>>("SELECT pg_has_role('inv_respaldo', 'pg_read_all_data', 'USAGE') AS hereda");
+      expect(hereda).toEqual([{ hereda: false }]);
     });
 
     it("en la base solo tiene CONNECT, sin opción de re-conceder; no crea nada ni en la base ni en public", async () => {
@@ -1673,23 +1677,57 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
       expect(crea).toEqual(CREATE_LIMPIO);
     });
 
-    it("sin ningún permiso propio sobre objetos: 0 filas con inv_respaldo como grantee en relaciones, columnas, funciones, esquemas y privilegios por defecto", async () => {
+    it("solo los permisos de su diseño: SELECT en las relaciones de public, 0 en columnas y funciones, 1 esquema (USAGE) y 2 privilegios por defecto", async () => {
       // Los catálogos son de cada base: se leen desde dueno (BASE_PRUEBA), no desde admin.
       const contexto = await dueno.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
       expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
       const filas = await dueno.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS);
-      expect(filas).toEqual(CATALOGOS_LIMPIOS);
+      const esperado = await catalogosLimpios();
+      expect(esperado[0]!.relaciones, "precondición: public tiene relaciones").toBeGreaterThan(1);
+      expect(filas).toEqual(esperado);
+      // Cada relación r/p/S de public: exactamente SELECT, sin GRANT OPTION.
+      const distintas = await dueno.$queryRawUnsafe<Array<{ n: number }>>(
+        `SELECT count(*)::int AS n FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'S')
+         AND (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM aclexplode(c.relacl) a WHERE a.grantee = 'inv_respaldo'::regrole) IS DISTINCT FROM ARRAY['SELECT']::text[]`,
+      );
+      expect(distintas).toEqual([{ n: 0 }]);
     });
 
-    it("con su clave: lee las tablas del dueño sin ningún GRANT, también una creada DESPUÉS de la membresía", async () => {
+    it("con su clave: lee las tablas del dueño por sus GRANT, y también una que cree inv_dueno DESPUÉS (privilegios por defecto)", async () => {
       await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM orden")).resolves.toBeDefined();
       await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM usuario")).resolves.toBeDefined();
-      await dueno.$executeRawUnsafe("CREATE TABLE respaldo_posterior_ficticia (id int)");
+      await dueno.$executeRawUnsafe("CREATE TABLE respaldo_posterior_ficticia (id serial)");
       try {
         await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM respaldo_posterior_ficticia")).resolves.toBeDefined();
+        await expect(respaldo.$queryRawUnsafe("SELECT last_value FROM respaldo_posterior_ficticia_id_seq")).resolves.toBeDefined();
       } finally {
         await dueno.$executeRawUnsafe("DROP TABLE respaldo_posterior_ficticia");
       }
+    });
+
+    it("no lee pg_authid (42501), ni entera ni una columna", async () => {
+      await negadoAl("SELECT 1 FROM pg_catalog.pg_authid LIMIT 1");
+      await negadoAl("SELECT rolpassword FROM pg_catalog.pg_authid LIMIT 1");
+      const lee = await admin.$queryRawUnsafe<Array<{ lee: boolean }>>("SELECT has_table_privilege('inv_respaldo', 'pg_catalog.pg_authid', 'SELECT') AS lee");
+      expect(lee).toEqual([{ lee: false }]);
+    });
+
+    // El migrador (privilegios.sql) corre en cada despliegue como inv_dueno: no debe quitarle nada a inv_respaldo (su REVOKE ALL ON ALL TABLES nombra a los demás roles, no a este).
+    it("privilegios.sql, corrido otra vez, no le quita ni le da nada a inv_respaldo: mismos permisos y misma lectura", async () => {
+      const foto = async () => ({
+        catalogos: await dueno.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS),
+        relaciones: await dueno.$queryRawUnsafe(
+          `SELECT c.relname, a.privilege_type FROM pg_class c, aclexplode(c.relacl) a WHERE c.relnamespace = 'public'::regnamespace AND a.grantee = 'inv_respaldo'::regrole ORDER BY 1, 2`,
+        ),
+        esquema: await dueno.$queryRawUnsafe(`SELECT a.privilege_type FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = 'inv_respaldo'::regrole`),
+      });
+      const antes = await foto();
+      const r = ejecutarSql(ruta008("docker/migrador/privilegios.sql"), conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA));
+      expect(r.status, r.stderr).toBe(0);
+      expect(await foto()).toEqual(antes);
+      expect(antes.catalogos).toEqual(await catalogosLimpios());
+      await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM orden")).resolves.toBeDefined();
+      await negadoAl("SELECT 1 FROM pg_catalog.pg_authid LIMIT 1");
     });
 
     it("no escribe ni crea ni cambia estructura (42501) y no puede pasar a pg_read_all_data con SET ROLE", async () => {
@@ -1773,7 +1811,7 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
       expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
       expect(await dueno.$queryRawUnsafe(SQL_CONNECT_UNICO)).toEqual(CONNECT_LIMPIO);
       expect(await dueno.$queryRawUnsafe(SQL_CREATE)).toEqual(CREATE_LIMPIO);
-      expect(await dueno.$queryRawUnsafe(SQL_CATALOGOS)).toEqual(CATALOGOS_LIMPIOS);
+      expect(await dueno.$queryRawUnsafe(SQL_CATALOGOS)).toEqual(await catalogosLimpios());
     });
   });
 });

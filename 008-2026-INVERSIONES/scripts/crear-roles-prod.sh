@@ -194,12 +194,15 @@ GRANT USAGE ON SCHEMA public TO inv_lectura;
 SQL
 }
 
-# SQL puro del rol inv_respaldo (el pg_dump -Fc diario, E3b-12): solo lectura de TODA la base por la membresía en pg_read_all_data (INHERIT sí, SET no, ADMIN no),
-# CONNECT explícito a la base y nada más (sin USAGE de esquema, sin privilegios por defecto, sin parámetros propios, sin BYPASSRLS). Nace NOLOGIN: el LOGIN y la clave
-# los pone generar_entrada_psql (la línea INV_RESPALDO_DATABASE_URL es obligatoria). Idempotente: con el estado exacto no ejecuta ningún GRANT; si no, quita todas las
-# membresías del rol (en los dos sentidos, con el otorgante del catálogo) y las vuelve a dar. 2 conexiones: un pg_dump serial usa 1; con inv_dueno (5), inv_app (10),
-# inv_precios (4), inv_ia (2) e inv_alertas (2) suman 25 de las 30. Lo prueba el CI contra una PostgreSQL 16 real (tests/unit/produccion/roles-base.test.ts) y, en local,
-# la ejecución real con ROLLBACK de tests/integracion/rol-respaldo-local.test.ts.
+# SQL puro del rol inv_respaldo (el pg_dump -Fc diario, E3b-12; M2 de E3b): solo lectura por GRANT EXPLÍCITOS y SIN NINGUNA membresía (ni pg_read_all_data: con ella leía toda la
+# base, también pg_authid). Tiene CONNECT a la base, USAGE del esquema public y SELECT (y nada más) de cada tabla, partición y secuencia de public, las que ya existen
+# (GRANT … ON ALL TABLES / ON ALL SEQUENCES, que incluye _prisma_migrations) y las que cree inv_dueno después (ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public, de
+# tablas y de secuencias: son los únicos 2 privilegios por defecto del rol; cambian el «sin privilegios por defecto» de E3b-12). Sin parámetros propios y sin BYPASSRLS. Nace NOLOGIN: el
+# LOGIN y la clave los pone generar_entrada_psql (la línea INV_RESPALDO_DATABASE_URL es obligatoria). Idempotente: se lanza por entero en cada corrida. Las tablas de otro rol
+# que no sea inv_dueno quedan sin SELECT hasta la siguiente corrida (los GRANT ON ALL los dan). Este es el ÚNICO escritor de estos permisos y privilegios.sql no los toca: el
+# respaldo previo al despliegue (desplegar-prod.sh) corre con inv_respaldo ANTES del migrador. Cada paso se comprueba al final y la entrada se corta (RAISE EXCEPTION) si algo
+# no es lo del diseño. 2 conexiones: un pg_dump serial usa 1; con inv_dueno (5), inv_app (10), inv_precios (4), inv_ia (2) e inv_alertas (2) suman 25 de las 30. Lo prueba el CI contra
+# una PostgreSQL 16 real (tests/unit/produccion/roles-base.test.ts) y, en local, la ejecución real con ROLLBACK de tests/integracion/rol-respaldo-local.test.ts.
 sql_rol_respaldo() {
   cat <<'SQL'
 DO $$
@@ -210,24 +213,19 @@ BEGIN
 END
 $$;
 ALTER ROLE inv_respaldo WITH NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
--- Membresía exacta: una sola fila que toque al rol (pg_read_all_data, inv_respaldo), sin ADMIN, con INHERIT, sin SET y otorgada por un superusuario. Si no está así,
--- se revoca TODO lo del rol con el otorgante de cada fila (un REVOKE sin GRANTED BY solo quita lo del superusuario de arranque) y se da de nuevo.
+-- Ninguna membresía, en los dos sentidos: se quita toda fila de pg_auth_members que toque al rol (también la de pg_read_all_data que dejó la versión anterior) y no se vuelve a dar nada.
+-- En PG16 un REVOKE sin GRANTED BY solo quita la concesión hecha por el superusuario de arranque: se revoca con el otorgante de cada fila (pg_auth_members.grantor),
+-- con CASCADE por las concesiones que dependen de un ADMIN OPTION.
 DO $$
 DECLARE
   m record;
 BEGIN
-  IF (SELECT count(*) FROM pg_auth_members WHERE member = 'inv_respaldo'::regrole OR roleid = 'inv_respaldo'::regrole) <> 1
-     OR NOT EXISTS (SELECT 1 FROM pg_auth_members, pg_roles g WHERE g.oid = grantor AND roleid = 'pg_read_all_data'::regrole AND member = 'inv_respaldo'::regrole
-                    AND g.rolsuper AND NOT admin_option AND inherit_option AND NOT set_option) THEN
-    FOR m IN
-      SELECT roleid::regrole::text AS rol, member::regrole::text AS miembro, grantor::regrole::text AS otorgante
-      FROM pg_auth_members WHERE member = 'inv_respaldo'::regrole OR roleid = 'inv_respaldo'::regrole
-    LOOP
-      EXECUTE format('REVOKE %s FROM %s GRANTED BY %s CASCADE', m.rol, m.miembro, m.otorgante);
-    END LOOP;
-    GRANT pg_read_all_data TO inv_respaldo WITH INHERIT TRUE;
-    GRANT pg_read_all_data TO inv_respaldo WITH SET FALSE;
-  END IF;
+  FOR m IN
+    SELECT roleid::regrole::text AS rol, member::regrole::text AS miembro, grantor::regrole::text AS otorgante
+    FROM pg_auth_members WHERE member = 'inv_respaldo'::regrole OR roleid = 'inv_respaldo'::regrole
+  LOOP
+    EXECUTE format('REVOKE %s FROM %s GRANTED BY %s CASCADE', m.rol, m.miembro, m.otorgante);
+  END LOOP;
 END
 $$;
 DO $$
@@ -235,6 +233,12 @@ BEGIN
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO inv_respaldo', current_database());
 END
 $$;
+-- Lectura por GRANT: el esquema, lo que existe hoy y lo que cree inv_dueno (el migrador) mañana.
+GRANT USAGE ON SCHEMA public TO inv_respaldo;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO inv_respaldo;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO inv_respaldo;
+ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public GRANT SELECT ON TABLES TO inv_respaldo;
+ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public GRANT SELECT ON SEQUENCES TO inv_respaldo;
 -- Comprobaciones: si algo no es lo del diseño, la entrada se corta (ON_ERROR_STOP).
 DO $$
 DECLARE
@@ -244,10 +248,8 @@ BEGIN
   IF NOT FOUND OR r.rolsuper OR NOT r.rolinherit OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls OR r.rolconnlimit <> 2 THEN
     RAISE EXCEPTION 'inv_respaldo: los atributos no son los del diseño (sin superusuario, con INHERIT, sin CREATEDB, CREATEROLE ni REPLICATION, sin saltar RLS, tope de 2 conexiones)';
   END IF;
-  IF (SELECT count(*) FROM pg_auth_members WHERE member = r.oid OR roleid = r.oid) <> 1
-     OR NOT EXISTS (SELECT 1 FROM pg_auth_members, pg_roles g WHERE g.oid = grantor AND roleid = 'pg_read_all_data'::regrole AND member = r.oid
-                    AND g.rolsuper AND NOT admin_option AND inherit_option AND NOT set_option) THEN
-    RAISE EXCEPTION 'inv_respaldo: la membresía no es exactamente pg_read_all_data (INHERIT, sin SET ni ADMIN, otorgada por un superusuario) o hay membresías de más, en cualquiera de los dos sentidos';
+  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid OR roleid = r.oid) OR pg_has_role('inv_respaldo', 'pg_read_all_data', 'USAGE') THEN
+    RAISE EXCEPTION 'inv_respaldo: la membresía debe ser ninguna, en ninguno de los dos sentidos, y le queda alguna (o hereda un rol predefinido de lectura)';
   END IF;
   IF NOT has_database_privilege('inv_respaldo', current_database(), 'CONNECT')
      OR (SELECT count(*) FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database() AND a.grantee = r.oid) <> 1
@@ -257,6 +259,30 @@ BEGIN
   END IF;
   IF has_database_privilege('inv_respaldo', current_database(), 'CREATE') OR has_schema_privilege('inv_respaldo', 'public', 'CREATE') THEN
     RAISE EXCEPTION 'inv_respaldo: puede crear objetos en la base o en public';
+  END IF;
+  IF has_table_privilege('inv_respaldo', 'pg_catalog.pg_authid', 'SELECT') THEN
+    RAISE EXCEPTION 'inv_respaldo: puede leer pg_authid (las claves de los roles)';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c
+             WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'S')
+               AND ((SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid) IS DISTINCT FROM ARRAY['SELECT']::text[]
+                    OR EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid AND a.is_grantable)
+                    OR EXISTS (SELECT 1 FROM pg_attribute t, aclexplode(t.attacl) a WHERE t.attrelid = c.oid AND a.grantee = r.oid))) THEN
+    RAISE EXCEPTION 'inv_respaldo: cada tabla, partición y secuencia de public debe tener SELECT y nada más (sin opción de re-conceder ni permisos de columna), y alguna no lo cumple';
+  END IF;
+  IF (SELECT count(*) FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid) <> 1
+     OR (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid) IS DISTINCT FROM ARRAY['USAGE']::text[]
+     OR EXISTS (SELECT 1 FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid AND a.is_grantable) THEN
+    RAISE EXCEPTION 'inv_respaldo: en el esquema public solo debe tener USAGE, sin opción de re-conceder';
+  END IF;
+  IF (SELECT count(*) FROM pg_default_acl d, aclexplode(d.defaclacl) a WHERE a.grantee = r.oid) <> 2
+     OR NOT EXISTS (SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a
+                    WHERE a.grantee = r.oid AND d.defaclobjtype = 'r' AND d.defaclrole = 'inv_dueno'::regrole AND d.defaclnamespace = 'public'::regnamespace
+                      AND a.privilege_type = 'SELECT' AND NOT a.is_grantable)
+     OR NOT EXISTS (SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a
+                    WHERE a.grantee = r.oid AND d.defaclobjtype = 'S' AND d.defaclrole = 'inv_dueno'::regrole AND d.defaclnamespace = 'public'::regnamespace
+                      AND a.privilege_type = 'SELECT' AND NOT a.is_grantable) THEN
+    RAISE EXCEPTION 'inv_respaldo: los privilegios por defecto deben ser exactamente 2 (SELECT en tablas y SELECT en secuencias, de inv_dueno en public)';
   END IF;
 END
 $$;
