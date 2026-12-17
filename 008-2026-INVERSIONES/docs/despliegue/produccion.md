@@ -213,7 +213,8 @@ Después se agregan a mano con `sudo nano`, sin pegarlas en la terminal:
 
 **`INV_RESPALDO_DATABASE_URL`, el rol `inv_respaldo` del respaldo diario.** Es **obligatoria**: `docker-compose.prod.yml` la exige (`:?`) y `crear-roles-prod.sh` aborta sin ella.
 - **Quién la usa:** el contenedor `inv-008-respaldo`, que hace el `pg_dump -Fc` con este rol de solo lectura. `docker/respaldo/respaldo.sh` se niega a arrancar con otro usuario. Esto está leído en el código; **no está verificado con una base real**: esa comprobación es la prueba E5, pendiente.
-- **Rol:** `crear-roles-prod.sh` lo crea siempre, con LOGIN y la clave de esa línea, y con la única membresía de `pg_read_all_data` (solo lectura de toda la base).
+- **Rol:** `crear-roles-prod.sh` lo crea siempre, con LOGIN y la clave de esa línea, y **sin membresías** (ni de `pg_read_all_data` ni de otro rol, en ningún sentido; la versión anterior a M2 sí la tenía y la entrada la quita). Su lectura es por GRANT explícitos: CONNECT en la base, USAGE en el esquema `public`, SELECT en todas las tablas y secuencias de `public` (incluida `_prisma_migrations`) y, por omisión, SELECT en las que cree `inv_dueno` (`ALTER DEFAULT PRIVILEGES`). La entrada falla cerrado si queda una membresía, si el rol puede leer `pg_authid`, si una relación no tiene exactamente SELECT o si hay algo distinto en el esquema, la base o los privilegios por omisión.
+- **Ventana de M2:** al pasar de la versión anterior, el `REVOKE` de la membresía y los GRANT no van en una transacción única. `inv_respaldo` queda unos instantes sin lectura; por eso M2 se corre con el despliegue pausado o sin respaldo en curso.
 - **Formato:** `postgresql://inv_respaldo:<clave>@inv-008-db:5432/inversiones`, con una clave de `openssl rand -hex 32` distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_precios, inv_ia e inv_alertas) y de INV_POSTGRES_CLAVE, que el script no compara.
 - **La agrega Jelk en el VPS, sin verla,** igual que la de `inv_precios`. Agrega la línea solo si no existe, y deja el archivo en 600:
   ```sh
@@ -470,14 +471,14 @@ docker run --rm --entrypoint age-keygen inv-008-vigia:<sha>
   - Conserva la imagen y el `.tar` actuales y anteriores, y purga solo las `inv-008-*` viejas.
   - Después del despliegue, a mano (el script no lo hace), en una sesión con las variables de la §1 (B, R y COMPOSE, l.64-66): por verificar en el ensayo; no se corrió. Vale para cada versión siguiente, empezando por el paquete de producción.
     ```sh
-    sudo $COMPOSE exec -T inv-008-db psql -X -tA -U postgres -d inversiones -c "SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END FROM (SELECT relacl AS acl FROM pg_class WHERE oid = 'public._prisma_migrations'::regclass UNION ALL SELECT attacl FROM pg_attribute WHERE attrelid = 'public._prisma_migrations'::regclass AND attacl IS NOT NULL) x CROSS JOIN LATERAL aclexplode(x.acl) a ORDER BY 1"
+    sudo $COMPOSE exec -T inv-008-db psql -X -tA -U postgres -d inversiones -c "SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ' ' || a.privilege_type FROM (SELECT relacl AS acl FROM pg_class WHERE oid = 'public._prisma_migrations'::regclass UNION ALL SELECT attacl FROM pg_attribute WHERE attrelid = 'public._prisma_migrations'::regclass AND attacl IS NOT NULL) x CROSS JOIN LATERAL aclexplode(x.acl) a ORDER BY 1"
     sudo $COMPOSE exec -T inv-008-db psql -X -tA -U postgres -d inversiones -c "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public._prisma_migrations'::regclass"
     ```
-    - La primera imprime solo los nombres de quienes tienen permisos sobre `public._prisma_migrations`. Cuenta también PUBLIC (grantee 0) y los permisos de columna (attacl).
-    - Criterio: solo `inv_dueno`; si no sale ninguna línea (relacl NULL y sin permisos de columna), también vale, porque entonces solo tiene permisos el dueño; si aparece otro nombre, o si psql falla, PARE y avise.
+    - La primera imprime, una por línea, el nombre de quien tiene permisos sobre `public._prisma_migrations` y el privilegio. Cuenta también PUBLIC (grantee 0) y los permisos de columna (attacl).
+    - Criterio: solo `inv_dueno` (cualquier privilegio, es el dueño) e `inv_respaldo`, y de `inv_respaldo` solo `SELECT`; si no sale ninguna línea (relacl NULL y sin permisos de columna), también vale, porque entonces solo tiene permisos el dueño; si aparece otro nombre, si `inv_respaldo` tiene un privilegio distinto de `SELECT`, o si psql falla, PARE y avise.
     - La segunda imprime el dueño de la tabla: tiene que ser inv_dueno; si no, PARE y avise.
     - Por qué: un despliegue anterior pudo dejar a inv_app con SELECT sobre esa tabla; el respaldo de pruebas del 09-12 lo traía.
-    - Alcance: la lectura de inv_respaldo por su membresía en pg_read_all_data (§2) no está en esos permisos y es la prevista.
+    - Alcance: la lectura de inv_respaldo por GRANT SELECT (§2, desde M2) sí aparece en esos permisos y es la prevista.
 - **Reversa por etiqueta, sin migrar y sin consultar GitHub** (sirve con GitHub caído). Acepta la imagen actual o la anterior. **El clon NO se mueve:** se queda en el sha que corre (`estado/sha-actual`), o en uno posterior si un despliegue falló a medias, y solo la imagen vuelve atrás (`verificar_clon` y `verificar_sentido` lo exigen):
   ```sh
   sudo <raíz>/repo/008-2026-INVERSIONES/scripts/desplegar-prod.sh "inv-008-app:$(sudo cat <raíz>/estado/sha-anterior)" --sin-migrar
@@ -717,7 +718,7 @@ Contenedor propio, con la misma imagen de la app y otro entrypoint (`/app/alerta
 
 ## 6 · Respaldos
 - **El contenedor `inv-008-respaldo`** es permanente y programa el respaldo él mismo, sin systemd ni cron del host:
-  - hace `pg_dump -Fc`, con el rol `inv_respaldo` (solo lectura, miembro de `pg_read_all_data`; antes lo hacía con `inv_dueno`) y la clave en las variables de libpq, nunca en los argumentos. Esto está leído en `docker/respaldo/respaldo.sh`; **no está verificado con una base real**: esa comprobación es la prueba E5, pendiente;
+  - hace `pg_dump -Fc`, con el rol `inv_respaldo` (solo lectura por GRANT SELECT, sin membresías desde M2; antes lo hacía con `inv_dueno`) y la clave en las variables de libpq, nunca en los argumentos. Esto está leído en `docker/respaldo/respaldo.sh`; **no está verificado con una base real**: esa comprobación es la prueba E5, pendiente;
   - lo pasa por `age -r <pública>`, a las 02:30 COT;
   - deja `<respaldos>/inv-008-AAAAMMDD-HHMMSS[-semanal|-<motivo>].dump.age` con su `.sha256`, los dos `root:respaldo` en 0640;
   - el texto plano nunca toca el disco: si algo falla, no queda ningún archivo.
@@ -748,6 +749,7 @@ En el VPS:
 sudo env INV_TAG=<sha> $COMPOSE run --rm -T inv-008-migrador    # migraciones, guardián del esquema y privilegios
 ```
 - Use la imagen del sha que corría al tomar el respaldo, o una posterior. El guardián de una imagen anterior a una migración del respaldo se detiene: ve sus objetos como sobrantes (p. ej., los disparadores de `…_precios_integridad`).
+- Si lo que se restaura es un respaldo anterior a M2 (2026-12-17), su volcado no trae los GRANT de `inv_respaldo`: después de restaurar, y antes del primer respaldo, correr otra vez `crear-roles-prod.sh` para que el rol vuelva a tener sus GRANT.
 ```sh
 sudo env INV_TAG=<sha> $COMPOSE up -d --wait                    # app, entrada, vigía y respaldo (necesita $R: ver §1)
 ```
@@ -1198,6 +1200,7 @@ El ensayo del CEO (ESTADO, 2026-11-21) mostró tres razones:
 3. **`pg_dump` avisa de FK circulares** en `lote`, `decision` y `enlace_decision_orden`. Su propio aviso dice que ese volcado de solo datos podría no restaurarse sin desactivar disparadores o quitar las restricciones.
 
 ---
+> v2.27 · 2026-12-17 · 08:25 (-05) · Inversiones · Desarrollo Inv (E3b · M2) · inv_respaldo sin membresías (sale de pg_read_all_data) y con GRANT explícitos (§2, §6); criterio de `_prisma_migrations` con inv_respaldo (solo SELECT); nota de la ventana de M2 y de la restauración de un respaldo anterior a M2
 > v2.26 · 2026-12-10 · 14:56 (-05) · Inversiones · Desarrollo Inv (A8-e de E3b-12, doc-updater) · secuencia en una sola orden con && y su frase de parada; l.292-293 sin contradicción (grep -cx en 0: se para y se consulta al Líder; «no se cambió nada» y «no se pudo escribir» reempiezan por los resguardos); dueño de `_prisma_migrations` en el comando de la §5; el comando de la §5 pide las variables de la §1
 > v2.25 · 2026-12-10 · 14:39 (-05) · Inversiones · Desarrollo Inv (E3b-12, A8-d, doc-updater) · A8-d, cuatro arreglos de redacción: §2 «Son cuatro» con las cuatro que revisa resguardos_previos y la condición a mano en la frase; etiquetas «Por qué» y «Alcance» (sin «Frase»); la rotación y los párrafos del paso 1 y de la Secuencia sin « » (solo «no hecho» entre comillas); l.203 con lo que imprime crear-roles-prod.sh (prefijo, levantando, las cuatro «creando o actualizando…» y «listo»); paso 1: la línea vieja se valida con grep -cx sobre el archivo, sin BASH_REMATCH (no ensayado contra una base real)
 > v2.24 · 2026-12-10 · 14:27 (-05) · Inversiones · Desarrollo Inv (E3b-12, A6-corr, A8, A8-b, A8-c) · A8-c: §2 (l.194 y l.203 según lo que imprime crear-roles-prod.sh; rotación: cuatro resguardos antes del paso 1 y del 4, secuencia de la sesión, franja desde INV_RESPALDO_HORA, paso 1 valida la línea vieja antes de generar la clave y limpia sus variables, paso 3 corta si la clave vieja conecta antes del case); §5: control de permisos de `_prisma_migrations` después del despliegue (por verificar en el ensayo; no se corrió). A8-b: la cláusula de clave distinta por rol, sin el propio rol (R8); la sesión de la rotación es `sudo bash`; `resguardos_previos` compara `/api/salud` con jq (`estado` ok y `version` = sha, criterio de `salud_ok` l.118-123). A8: §1 el respaldo con `inv_respaldo` (R6); §2 la transición con cuatro pasos (la rotación después del despliegue), la rotación con sus resguardos, el control del respaldo y los controles de la clave con `pg_hba_file_rules` y la imagen vigía, y la cláusula de clave distinta por rol (R2, R3, R4, R8, R10); §6 el comentario de crear-roles-prod.sh por verificar en E6 (R7); Estado de la rotación. §2: línea `INV_RESPALDO_DATABASE_URL` (rol inv_respaldo), orden de la transición y rotación de `inv_dueno` sin la clave en pantalla ni en argumentos, con el migrador tras `crear-roles-prod.sh` y su control desde otro contenedor; §6: el `pg_dump` del respaldo con inv_respaldo (pendiente de verificar con una base real, E5) y el comentario de crear-roles-prod.sh
