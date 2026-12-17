@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { leer008, ruta008 } from "./falsos";
+import { rolesCreados } from "./roles-creados";
 
 interface Objetos {
   readonly indices: Set<string>;
@@ -610,10 +611,6 @@ describe("guardián del esquema: tablas y roles conocidos", () => {
     expect(planos("roles_obligatorios")).toEqual(["inv_app"]);
     expect(planos("roles_conocidos")).toContain("inv_app");
   });
-
-  /** Los roles que crean los dos archivos (sin sus comentarios, que van en líneas enteras). */
-  const rolesCreados = (sql: string, sh: string): string[] =>
-    [sql.replace(/^\s*--.*$/gm, ""), sh.replace(/^\s*#.*$/gm, "")].flatMap((t) => [...t.matchAll(/\bCREATE\s+ROLE\s+([a-z_]+)/g)].map((m) => m[1]!));
 
   it("roles_conocidos: justo los roles que crean crear-roles-prod.sql y crear-roles-prod.sh", () => {
     const creados = rolesCreados(leer008("scripts/crear-roles-prod.sql"), leer008("scripts/crear-roles-prod.sh"));

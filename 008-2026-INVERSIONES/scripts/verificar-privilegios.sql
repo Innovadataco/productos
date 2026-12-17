@@ -1,0 +1,686 @@
+-- Inversiones · matriz-candado de privilegios. Lo corre el migrador (docker/migrar.sh) como inv_dueno, dentro de BEGIN READ ONLY, después de
+-- privilegios.sql: compara lo que PostgreSQL le da DE VERDAD a cada rol con lo que debe tener, y aborta si no cuadra. Es de solo lectura: un solo
+-- bloque DO que únicamente consulta el catálogo (todo calificado con pg_catalog) y no escribe nada ni toca la sesión.
+--
+-- ENTRA (lo que se compara): los privilegios de las tablas, vistas, vistas materializadas, tablas foráneas y secuencias del esquema public (aclexplode de
+-- relacl), los de cada columna (aclexplode de attacl) y los del esquema public mismo (aclexplode de nspacl); el grantee PUBLIC (oid 0); todo rol que no sea
+-- de los seis conocidos (inv_respaldo incluido: no existe en este árbol, así que cualquier ACL o membresía suya es de más); y las membresías en
+-- pg_read_all_data y pg_write_all_data (pg_auth_members: cualquier miembro, conocido o no).
+--
+-- FUERA (y por qué): la base (CONNECT y TEMP) y pg_default_acl (los privilegios por omisión de lo que se cree después). Los fijan crear-roles-prod.sql y
+-- crear-roles-prod.sh, que corre Jelk como superusuario, no el migrador, y una migración no los cambia.
+--
+-- TAMBIÉN es de más: un privilegio con GRANT OPTION, un otorgante que no sea inv_dueno y un dueño (de una relación o del esquema public) que no sea
+-- inv_dueno. La fila del dueño consigo mismo se excluye solo cuando el dueño es inv_dueno. El dueño del esquema public es pg_database_owner por omisión en
+-- PostgreSQL 16; crear-roles-prod.sql lo pasa a inv_dueno (ALTER SCHEMA public OWNER TO inv_dueno) y aquí se exige que lo siga siendo.
+--
+-- LA MATRIZ `esperada`: filas [rol, objeto, columna o '', privilegio] que reflejan EXACTAMENTE docker/migrador/privilegios.sql (los GRANT de inv_app,
+-- inv_precios, inv_ia, inv_alertas e inv_lectura, uno por columna y privilegio) y los USAGE sobre el esquema public de crear-roles-prod.sql y .sh;
+-- PUBLIC no tiene nada (crear-roles-prod.sql le hace REVOKE ALL) y el dueño, inv_dueno, no lleva filas. Comodines de inv_app, que en privilegios.sql son
+-- `ON ALL TABLES` y `ON ALL SEQUENCES`: '*tablas' (SELECT en toda relación de public menos _prisma_migrations) y '*secuencias' (USAGE en toda secuencia);
+-- '*esquema' es el esquema public mismo. inv_dueno e inv_app son obligatorios (si faltan: «falta rol obligatorio»); los otros cuatro son opcionales y,
+-- si no existen, se saltan sus filas. tests/unit/produccion/verificar-privilegios.test.ts exige que la matriz sea lo que dan esos GRANT (en los dos
+-- sentidos), que los roles sean los de crear-roles-prod y que este texto sea de solo lectura; la lectura del catálogo real la prueba una base PostgreSQL.
+-- Los privilegios que sobran y los que faltan se nombran uno por uno («inv_ia SELECT ("claveHash") en usuario», «PUBLIC SELECT en orden»,
+-- «dueño de orden: X (se espera inv_dueno)»).
+DO $$
+DECLARE
+  roles_obligatorios text[] := ARRAY['inv_dueno', 'inv_app'];
+  -- Los roles que crean crear-roles-prod.sql y crear-roles-prod.sh (lo exige tests/unit/produccion/verificar-privilegios.test.ts).
+  roles_conocidos text[] := ARRAY['inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura'];
+  -- No existe en este árbol: si aparece, con una ACL o una membresía, es de más.
+  roles_sin_privilegios text[] := ARRAY['inv_respaldo'];
+  -- Quien sea miembro de alguno de estos dos (lee o escribe todos los datos), conocido o no, es de más.
+  roles_de_datos text[] := ARRAY['pg_read_all_data', 'pg_write_all_data'];
+  esperada text[] := ARRAY[
+    -- inv_app
+    ['inv_app', '*tablas', '', 'SELECT'],
+    ['inv_app', '*secuencias', '', 'USAGE'],
+    ['inv_app', 'usuario', 'claveHash', 'UPDATE'],
+    ['inv_app', 'usuario', 'sesionVersion', 'UPDATE'],
+    ['inv_app', 'usuario', 'bloqueadoHasta', 'UPDATE'],
+    ['inv_app', 'token_acceso', 'usadoEn', 'UPDATE'],
+    ['inv_app', 'intento_ingreso', '', 'INSERT'],
+    ['inv_app', 'codigo_recuperacion', '', 'INSERT'],
+    ['inv_app', 'codigo_recuperacion', 'usadoEn', 'UPDATE'],
+    ['inv_app', 'codigo_recuperacion', 'anuladoEn', 'UPDATE'],
+    ['inv_app', 'usuario', 'totpSecreto', 'UPDATE'],
+    ['inv_app', 'usuario', 'totpActivadoEn', 'UPDATE'],
+    ['inv_app', 'usuario', 'totpUltimoPaso', 'UPDATE'],
+    ['inv_app', 'usuario', 'presesionHash', 'UPDATE'],
+    ['inv_app', 'plan_version', 'id', 'INSERT'],
+    ['inv_app', 'plan_version', 'version', 'INSERT'],
+    ['inv_app', 'plan_version', 'vigenteDesde', 'INSERT'],
+    ['inv_app', 'plan_version', 'motivo', 'INSERT'],
+    ['inv_app', 'plan_version', 'aprobadaPorId', 'INSERT'],
+    ['inv_app', 'regla_plan', 'id', 'INSERT'],
+    ['inv_app', 'regla_plan', 'planVersionId', 'INSERT'],
+    ['inv_app', 'regla_plan', 'instrumentoId', 'INSERT'],
+    ['inv_app', 'regla_plan', 'condicion', 'INSERT'],
+    ['inv_app', 'regla_plan', 'nivel', 'INSERT'],
+    ['inv_app', 'regla_plan', 'accion', 'INSERT'],
+    ['inv_app', 'regla_plan', 'cantidad', 'INSERT'],
+    ['inv_app', 'regla_plan', 'plazoHasta', 'INSERT'],
+    ['inv_app', 'regla_plan', 'detalle', 'INSERT'],
+    ['inv_app', 'decision', 'id', 'INSERT'],
+    ['inv_app', 'decision', 'planVersionId', 'INSERT'],
+    ['inv_app', 'decision', 'reglaId', 'INSERT'],
+    ['inv_app', 'decision', 'instrumentoId', 'INSERT'],
+    ['inv_app', 'decision', 'accion', 'INSERT'],
+    ['inv_app', 'decision', 'cantidad', 'INSERT'],
+    ['inv_app', 'decision', 'excepcion', 'INSERT'],
+    ['inv_app', 'decision', 'motivo', 'INSERT'],
+    ['inv_app', 'decision', 'decididaPorId', 'INSERT'],
+    ['inv_app', 'decision', 'fechaDecision', 'INSERT'],
+    ['inv_app', 'decision', 'reemplazaId', 'INSERT'],
+    ['inv_app', 'enlace_decision_orden', 'id', 'INSERT'],
+    ['inv_app', 'enlace_decision_orden', 'ordenId', 'INSERT'],
+    ['inv_app', 'enlace_decision_orden', 'decisionId', 'INSERT'],
+    ['inv_app', 'enlace_decision_orden', 'reemplazaId', 'INSERT'],
+    ['inv_app', 'enlace_decision_orden', 'motivo', 'INSERT'],
+    ['inv_app', 'enlace_decision_orden', 'creadoPorId', 'INSERT'],
+    ['inv_app', 'config_ia', 'id', 'INSERT'],
+    ['inv_app', 'config_ia', 'version', 'INSERT'],
+    ['inv_app', 'config_ia', 'modo', 'INSERT'],
+    ['inv_app', 'config_ia', 'ollamaHost', 'INSERT'],
+    ['inv_app', 'config_ia', 'ollamaPuerto', 'INSERT'],
+    ['inv_app', 'config_ia', 'temperaturaLocal', 'INSERT'],
+    ['inv_app', 'config_ia', 'tareas', 'INSERT'],
+    ['inv_app', 'config_ia', 'modeloNube', 'INSERT'],
+    ['inv_app', 'config_ia', 'topeMensualUsd', 'INSERT'],
+    ['inv_app', 'config_ia', 'horaResumen', 'INSERT'],
+    ['inv_app', 'config_ia', 'limiteSegundos', 'INSERT'],
+    ['inv_app', 'config_ia', 'analisisDemanda', 'INSERT'],
+    ['inv_app', 'config_ia', 'esfuerzoNube', 'INSERT'],
+    ['inv_app', 'config_ia', 'motivo', 'INSERT'],
+    ['inv_app', 'config_ia', 'autorId', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'id', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'version', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'comisionista', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'lado', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'porcentaje', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'minimoPorOrden', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'fijoPorOrden', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'ivaPct', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'otrosCargos', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'vigenteDesde', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'motivo', 'INSERT'],
+    ['inv_app', 'tarifa_comision', 'autorId', 'INSERT'],
+    ['inv_app', 'umbral_version', 'id', 'INSERT'],
+    ['inv_app', 'umbral_version', 'version', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaCercaPct', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaCercaActiva', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaNivelCruzadoActiva', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaMovimientoPct', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaMovimientoActiva', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaCaidaPct', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaCaidaActiva', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaDatoViejoMin', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaDatoViejoActiva', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaExDiasHabiles', 'INSERT'],
+    ['inv_app', 'umbral_version', 'alertaExActiva', 'INSERT'],
+    ['inv_app', 'umbral_version', 'motivo', 'INSERT'],
+    ['inv_app', 'umbral_version', 'autorId', 'INSERT'],
+    ['inv_app', 'alerta_vista', 'id', 'INSERT'],
+    ['inv_app', 'alerta_vista', 'alertaId', 'INSERT'],
+    ['inv_app', 'alerta_vista', 'usuarioId', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'id', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'tipoFuente', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'nombreArchivo', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'sha256', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'estado', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'filasTotal', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'filasNuevas', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'filasRepetidas', 'INSERT'],
+    ['inv_app', 'carga_archivo', 'cargadoPorId', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'id', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'tipoFuente', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'claveNatural', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'ocurrencia', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'primeraCargaId', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'primeraFilaNo', 'INSERT'],
+    ['inv_app', 'fila_fuente', 'crudo', 'INSERT'],
+    ['inv_app', 'fila_de_carga', 'cargaId', 'INSERT'],
+    ['inv_app', 'fila_de_carga', 'filaNo', 'INSERT'],
+    ['inv_app', 'fila_de_carga', 'filaFuenteId', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'id', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'filaFuenteId', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'instrumentoId', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'tipo', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'valorPorAccion', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'fechaAnuncio', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'cuota', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'fechaEx', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'fechaPago', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'moneda', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'referenciaOficial', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'nota', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'version', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'anulada', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'registradoPorId', 'INSERT'],
+    ['inv_app', 'dividendo_decretado', 'reemplazadoEn', 'UPDATE'],
+    ['inv_app', 'simulacion_guardada', 'id', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'usuarioId', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'instrumentoId', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'nemotecnico', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'lado', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'cantidad', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'precioLimite', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'comisionista', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'saldo', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'fuentePrecio', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'precioUsado', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'semilla', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'trayectorias', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'huella', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'formato', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'entradas', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'precio', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'versiones', 'INSERT'],
+    ['inv_app', 'simulacion_guardada', 'resultado', 'INSERT'],
+    -- inv_precios
+    ['inv_precios', 'instrumento', 'id', 'SELECT'],
+    ['inv_precios', 'instrumento', 'tipo', 'SELECT'],
+    ['inv_precios', 'instrumento', 'nemotecnico', 'SELECT'],
+    ['inv_precios', 'instrumento', 'activo', 'SELECT'],
+    ['inv_precios', 'instrumento', 'codigoFic', 'SELECT'],
+    ['inv_precios', 'lote', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'simbolo_precio', 'id', 'SELECT'],
+    ['inv_precios', 'simbolo_precio', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'simbolo_precio', 'proveedor', 'SELECT'],
+    ['inv_precios', 'simbolo_precio', 'simbolo', 'SELECT'],
+    ['inv_precios', 'simbolo_precio', 'vigenteDesde', 'SELECT'],
+    ['inv_precios', 'simbolo_precio', 'vigenteHasta', 'SELECT'],
+    ['inv_precios', 'calendario_bvc', 'dia', 'SELECT'],
+    ['inv_precios', 'calendario_bvc', 'esHabil', 'SELECT'],
+    ['inv_precios', 'certificacion', 'id', 'SELECT'],
+    ['inv_precios', 'certificacion', 'fechaCorte', 'SELECT'],
+    ['inv_precios', 'certificacion', 'retiradaEn', 'SELECT'],
+    ['inv_precios', 'certificacion_posicion', 'certificacionId', 'SELECT'],
+    ['inv_precios', 'certificacion_posicion', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'certificacion_posicion', 'precioValoracion', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'id', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'fecha', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'precio', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'fuente', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'estado', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'fuenteReferencia', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'precioReferencia', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'desviacionPct', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'traidoEn', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'reemplazadoEn', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'moneda', 'SELECT'],
+    ['inv_precios', 'precio_cierre', 'id', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'instrumentoId', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'fecha', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'precio', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'fuente', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'estado', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'fuenteReferencia', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'precioReferencia', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'desviacionPct', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'traidoEn', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'moneda', 'INSERT'],
+    ['inv_precios', 'precio_cierre', 'reemplazadoEn', 'UPDATE'],
+    ['inv_precios', 'valor_unidad_fondo', 'id', 'SELECT'],
+    ['inv_precios', 'valor_unidad_fondo', 'fondoId', 'SELECT'],
+    ['inv_precios', 'valor_unidad_fondo', 'fechaValor', 'SELECT'],
+    ['inv_precios', 'valor_unidad_fondo', 'valorUnidad', 'SELECT'],
+    ['inv_precios', 'valor_unidad_fondo', 'valorFondo', 'SELECT'],
+    ['inv_precios', 'valor_unidad_fondo', 'reemplazadoEn', 'SELECT'],
+    ['inv_precios', 'valor_unidad_fondo', 'id', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'fondoId', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'fechaValor', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'valorUnidad', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'valorFondo', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'fuente', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'traidoEn', 'INSERT'],
+    ['inv_precios', 'valor_unidad_fondo', 'reemplazadoEn', 'UPDATE'],
+    ['inv_precios', 'plan_version', 'id', 'SELECT'],
+    ['inv_precios', 'plan_version', 'version', 'SELECT'],
+    ['inv_precios', 'plan_version', 'vigenteDesde', 'SELECT'],
+    ['inv_precios', 'regla_plan', 'id', 'SELECT'],
+    ['inv_precios', 'regla_plan', 'planVersionId', 'SELECT'],
+    ['inv_precios', 'regla_plan', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'id', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'instante', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'precio', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'fuente', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'conRetraso', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'traidoEn', 'SELECT'],
+    ['inv_precios', 'precio_intradia', 'id', 'INSERT'],
+    ['inv_precios', 'precio_intradia', 'instrumentoId', 'INSERT'],
+    ['inv_precios', 'precio_intradia', 'instante', 'INSERT'],
+    ['inv_precios', 'precio_intradia', 'precio', 'INSERT'],
+    ['inv_precios', 'precio_intradia', 'fuente', 'INSERT'],
+    ['inv_precios', 'precio_intradia', 'conRetraso', 'INSERT'],
+    ['inv_precios', 'precio_intradia', '', 'DELETE'],
+    ['inv_precios', 'precio_negocio', 'id', 'SELECT'],
+    ['inv_precios', 'precio_negocio', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'precio_negocio', 'instante', 'SELECT'],
+    ['inv_precios', 'precio_negocio', 'precio', 'SELECT'],
+    ['inv_precios', 'precio_negocio', 'fuente', 'SELECT'],
+    ['inv_precios', 'precio_negocio', 'traidoEn', 'SELECT'],
+    ['inv_precios', 'precio_negocio', 'id', 'INSERT'],
+    ['inv_precios', 'precio_negocio', 'instrumentoId', 'INSERT'],
+    ['inv_precios', 'precio_negocio', 'instante', 'INSERT'],
+    ['inv_precios', 'precio_negocio', 'precio', 'INSERT'],
+    ['inv_precios', 'precio_negocio', 'fuente', 'INSERT'],
+    ['inv_precios', 'precio_negocio', '', 'DELETE'],
+    ['inv_precios', 'correccion_precio_intradia', 'id', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'precioIntradiaId', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'instante', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'secuencia', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'precioAnterior', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'precio', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'fuente', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'observadaEn', 'SELECT'],
+    ['inv_precios', 'correccion_precio_intradia', 'id', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', 'precioIntradiaId', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', 'instante', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', 'secuencia', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', 'precioAnterior', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', 'precio', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', 'fuente', 'INSERT'],
+    ['inv_precios', 'correccion_precio_intradia', '', 'DELETE'],
+    ['inv_precios', 'dividendo_yahoo', 'id', 'SELECT'],
+    ['inv_precios', 'dividendo_yahoo', 'instrumentoId', 'SELECT'],
+    ['inv_precios', 'dividendo_yahoo', 'instante', 'SELECT'],
+    ['inv_precios', 'dividendo_yahoo', 'valor', 'SELECT'],
+    ['inv_precios', 'dividendo_yahoo', 'fuente', 'SELECT'],
+    ['inv_precios', 'dividendo_yahoo', 'traidoEn', 'SELECT'],
+    ['inv_precios', 'dividendo_yahoo', 'id', 'INSERT'],
+    ['inv_precios', 'dividendo_yahoo', 'instrumentoId', 'INSERT'],
+    ['inv_precios', 'dividendo_yahoo', 'instante', 'INSERT'],
+    ['inv_precios', 'dividendo_yahoo', 'valor', 'INSERT'],
+    ['inv_precios', 'dividendo_yahoo', 'fuente', 'INSERT'],
+    -- inv_ia
+    ['inv_ia', 'asignacion_venta', 'id', 'SELECT'],
+    ['inv_ia', 'asignacion_venta', 'ordenVentaId', 'SELECT'],
+    ['inv_ia', 'asignacion_venta', 'loteId', 'SELECT'],
+    ['inv_ia', 'asignacion_venta', 'cantidad', 'SELECT'],
+    ['inv_ia', 'asignacion_venta', 'costoBase', 'SELECT'],
+    ['inv_ia', 'calendario_bvc', 'dia', 'SELECT'],
+    ['inv_ia', 'calendario_bvc', 'esHabil', 'SELECT'],
+    ['inv_ia', 'carga_archivo', 'tipoFuente', 'SELECT'],
+    ['inv_ia', 'carga_archivo', 'estado', 'SELECT'],
+    ['inv_ia', 'carga_archivo', 'cargadoEn', 'SELECT'],
+    ['inv_ia', 'carga_archivo', 'revertidaEn', 'SELECT'],
+    ['inv_ia', 'certificacion', 'id', 'SELECT'],
+    ['inv_ia', 'certificacion', 'fechaCorte', 'SELECT'],
+    ['inv_ia', 'certificacion', 'retiradaEn', 'SELECT'],
+    ['inv_ia', 'conciliacion', 'id', 'SELECT'],
+    ['inv_ia', 'conciliacion', 'certificacionId', 'SELECT'],
+    ['inv_ia', 'conciliacion', 'fechaCorte', 'SELECT'],
+    ['inv_ia', 'conciliacion', 'calculadaEn', 'SELECT'],
+    ['inv_ia', 'conciliacion', 'resultado', 'SELECT'],
+    ['inv_ia', 'config_ia', 'id', 'SELECT'],
+    ['inv_ia', 'config_ia', 'version', 'SELECT'],
+    ['inv_ia', 'config_ia', 'modo', 'SELECT'],
+    ['inv_ia', 'config_ia', 'ollamaHost', 'SELECT'],
+    ['inv_ia', 'config_ia', 'ollamaPuerto', 'SELECT'],
+    ['inv_ia', 'config_ia', 'temperaturaLocal', 'SELECT'],
+    ['inv_ia', 'config_ia', 'tareas', 'SELECT'],
+    ['inv_ia', 'config_ia', 'modeloNube', 'SELECT'],
+    ['inv_ia', 'config_ia', 'topeMensualUsd', 'SELECT'],
+    ['inv_ia', 'config_ia', 'horaResumen', 'SELECT'],
+    ['inv_ia', 'config_ia', 'limiteSegundos', 'SELECT'],
+    ['inv_ia', 'config_ia', 'analisisDemanda', 'SELECT'],
+    ['inv_ia', 'config_ia', 'esfuerzoNube', 'SELECT'],
+    ['inv_ia', 'config_ia', 'creadaEn', 'SELECT'],
+    ['inv_ia', 'dividendo', 'id', 'SELECT'],
+    ['inv_ia', 'dividendo', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'dividendo', 'tipo', 'SELECT'],
+    ['inv_ia', 'dividendo', 'fechaPago', 'SELECT'],
+    ['inv_ia', 'dividendo', 'montoNeto', 'SELECT'],
+    ['inv_ia', 'dividendo', 'decretadoId', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'id', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'tipo', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'cuota', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'valorPorAccion', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'moneda', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'fechaAnuncio', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'fechaEx', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'fechaPago', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'referenciaOficial', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'version', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'anulada', 'SELECT'],
+    ['inv_ia', 'dividendo_decretado', 'reemplazadoEn', 'SELECT'],
+    ['inv_ia', 'evento_corporativo', 'id', 'SELECT'],
+    ['inv_ia', 'evento_corporativo', 'tipo', 'SELECT'],
+    ['inv_ia', 'evento_corporativo', 'fecha', 'SELECT'],
+    ['inv_ia', 'evento_corporativo', 'origenId', 'SELECT'],
+    ['inv_ia', 'evento_corporativo', 'destinoId', 'SELECT'],
+    ['inv_ia', 'evento_corporativo', 'razon', 'SELECT'],
+    ['inv_ia', 'instrumento', 'id', 'SELECT'],
+    ['inv_ia', 'instrumento', 'tipo', 'SELECT'],
+    ['inv_ia', 'instrumento', 'nemotecnico', 'SELECT'],
+    ['inv_ia', 'instrumento', 'nombre', 'SELECT'],
+    ['inv_ia', 'lote', 'id', 'SELECT'],
+    ['inv_ia', 'lote', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'lote', 'fechaCompra', 'SELECT'],
+    ['inv_ia', 'lote', 'cantidad', 'SELECT'],
+    ['inv_ia', 'lote', 'costoTotal', 'SELECT'],
+    ['inv_ia', 'lote', 'ordenId', 'SELECT'],
+    ['inv_ia', 'lote', 'origen', 'SELECT'],
+    ['inv_ia', 'movimiento_fondo', 'id', 'SELECT'],
+    ['inv_ia', 'movimiento_fondo', 'fondoId', 'SELECT'],
+    ['inv_ia', 'movimiento_fondo', 'fecha', 'SELECT'],
+    ['inv_ia', 'movimiento_fondo', 'unidades', 'SELECT'],
+    ['inv_ia', 'movimiento_fondo', 'tipo', 'SELECT'],
+    ['inv_ia', 'orden', 'id', 'SELECT'],
+    ['inv_ia', 'orden', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'orden', 'lado', 'SELECT'],
+    ['inv_ia', 'orden', 'estado', 'SELECT'],
+    ['inv_ia', 'orden', 'fechaOperacion', 'SELECT'],
+    ['inv_ia', 'orden', 'cantidadCompletada', 'SELECT'],
+    ['inv_ia', 'orden', 'totalInvertido', 'SELECT'],
+    ['inv_ia', 'orden', 'totalEstimado', 'SELECT'],
+    ['inv_ia', 'orden', 'comision', 'SELECT'],
+    ['inv_ia', 'plan_version', 'id', 'SELECT'],
+    ['inv_ia', 'plan_version', 'version', 'SELECT'],
+    ['inv_ia', 'plan_version', 'vigenteDesde', 'SELECT'],
+    ['inv_ia', 'plan_version', 'creadaEn', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'id', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'fecha', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'precio', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'fuente', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'estado', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'traidoEn', 'SELECT'],
+    ['inv_ia', 'precio_cierre', 'reemplazadoEn', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'id', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'instante', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'precio', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'fuente', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'conRetraso', 'SELECT'],
+    ['inv_ia', 'precio_intradia', 'traidoEn', 'SELECT'],
+    ['inv_ia', 'regla_plan', 'id', 'SELECT'],
+    ['inv_ia', 'regla_plan', 'planVersionId', 'SELECT'],
+    ['inv_ia', 'regla_plan', 'instrumentoId', 'SELECT'],
+    ['inv_ia', 'regla_plan', 'condicion', 'SELECT'],
+    ['inv_ia', 'regla_plan', 'nivel', 'SELECT'],
+    ['inv_ia', 'regla_plan', 'plazoHasta', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'id', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'tipo', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'fechaNegocio', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'estado', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'puerta', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'hechosHash', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'promptHash', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'modeloDigest', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'tokensEntrada', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'tokensSalida', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'generadoEn', 'SELECT'],
+    ['inv_ia', 'resumen_ia', 'id', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'tipo', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'fechaNegocio', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'estado', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'puerta', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'texto', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'salidaModelo', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'hechos', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'hechosHash', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'hechosVersion', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'modelo', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'modeloDigest', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'opciones', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'promptVersion', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'promptHash', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'validadorVersion', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'motivos', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'latenciaMs', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'tokensEntrada', 'INSERT'],
+    ['inv_ia', 'resumen_ia', 'tokensSalida', 'INSERT'],
+    ['inv_ia', 'valor_serie_oficial', 'id', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'serie', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'desde', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'hasta', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'valor', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'fuente', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'traidoEn', 'SELECT'],
+    ['inv_ia', 'valor_serie_oficial', 'reemplazadoEn', 'SELECT'],
+    ['inv_ia', 'valor_unidad_fondo', 'id', 'SELECT'],
+    ['inv_ia', 'valor_unidad_fondo', 'fondoId', 'SELECT'],
+    ['inv_ia', 'valor_unidad_fondo', 'fechaValor', 'SELECT'],
+    ['inv_ia', 'valor_unidad_fondo', 'valorUnidad', 'SELECT'],
+    ['inv_ia', 'valor_unidad_fondo', 'reemplazadoEn', 'SELECT'],
+    -- inv_alertas
+    ['inv_alertas', 'alerta', 'id', 'SELECT'],
+    ['inv_alertas', 'alerta', 'id', 'INSERT'],
+    ['inv_alertas', 'alerta', 'dia', 'INSERT'],
+    ['inv_alertas', 'alerta', 'tipo', 'INSERT'],
+    ['inv_alertas', 'alerta', 'instrumentoId', 'INSERT'],
+    ['inv_alertas', 'alerta', 'reglaId', 'INSERT'],
+    ['inv_alertas', 'alerta', 'decretoId', 'INSERT'],
+    ['inv_alertas', 'alerta', 'sentido', 'INSERT'],
+    ['inv_alertas', 'alerta', 'base', 'INSERT'],
+    ['inv_alertas', 'alerta', 'precio', 'INSERT'],
+    ['inv_alertas', 'alerta', 'referencia', 'INSERT'],
+    ['inv_alertas', 'alerta', 'variacionPct', 'INSERT'],
+    ['inv_alertas', 'alerta', 'umbral', 'INSERT'],
+    ['inv_alertas', 'alerta', 'instanteDato', 'INSERT'],
+    ['inv_alertas', 'alerta', 'traidoEn', 'INSERT'],
+    ['inv_alertas', 'alerta', 'fuente', 'INSERT'],
+    ['inv_alertas', 'alerta', 'conRetraso', 'INSERT'],
+    ['inv_alertas', 'alerta', 'minutosDeEdad', 'INSERT'],
+    ['inv_alertas', 'alerta', 'esFechaEx', 'INSERT'],
+    ['inv_alertas', 'alerta', 'umbralVersionId', 'INSERT'],
+    ['inv_alertas', 'alerta', 'motorVersion', 'INSERT'],
+    ['inv_alertas', 'calendario_bvc', 'dia', 'SELECT'],
+    ['inv_alertas', 'calendario_bvc', 'esHabil', 'SELECT'],
+    ['inv_alertas', 'dividendo_decretado', 'id', 'SELECT'],
+    ['inv_alertas', 'dividendo_decretado', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'dividendo_decretado', 'fechaEx', 'SELECT'],
+    ['inv_alertas', 'dividendo_decretado', 'fechaPago', 'SELECT'],
+    ['inv_alertas', 'dividendo_decretado', 'anulada', 'SELECT'],
+    ['inv_alertas', 'dividendo_decretado', 'reemplazadoEn', 'SELECT'],
+    ['inv_alertas', 'instrumento', 'id', 'SELECT'],
+    ['inv_alertas', 'instrumento', 'tipo', 'SELECT'],
+    ['inv_alertas', 'instrumento', 'nemotecnico', 'SELECT'],
+    ['inv_alertas', 'instrumento', 'activo', 'SELECT'],
+    ['inv_alertas', 'lote', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'lote', 'origen', 'SELECT'],
+    ['inv_alertas', 'lote', 'cantidad', 'SELECT'],
+    ['inv_alertas', 'lote', 'fechaCompra', 'SELECT'],
+    ['inv_alertas', 'orden', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'orden', 'lado', 'SELECT'],
+    ['inv_alertas', 'orden', 'estado', 'SELECT'],
+    ['inv_alertas', 'orden', 'fechaOperacion', 'SELECT'],
+    ['inv_alertas', 'orden', 'cantidadCompletada', 'SELECT'],
+    ['inv_alertas', 'plan_version', 'id', 'SELECT'],
+    ['inv_alertas', 'plan_version', 'version', 'SELECT'],
+    ['inv_alertas', 'plan_version', 'vigenteDesde', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'id', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'fecha', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'precio', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'fuente', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'traidoEn', 'SELECT'],
+    ['inv_alertas', 'precio_cierre', 'reemplazadoEn', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'id', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'instante', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'precio', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'fuente', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'conRetraso', 'SELECT'],
+    ['inv_alertas', 'precio_intradia', 'traidoEn', 'SELECT'],
+    ['inv_alertas', 'correccion_precio_intradia', 'precioIntradiaId', 'SELECT'],
+    ['inv_alertas', 'correccion_precio_intradia', 'secuencia', 'SELECT'],
+    ['inv_alertas', 'correccion_precio_intradia', 'precio', 'SELECT'],
+    ['inv_alertas', 'precio_negocio', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'precio_negocio', 'instante', 'SELECT'],
+    ['inv_alertas', 'precio_negocio', 'precio', 'SELECT'],
+    ['inv_alertas', 'precio_negocio', 'fuente', 'SELECT'],
+    ['inv_alertas', 'precio_negocio', 'traidoEn', 'SELECT'],
+    ['inv_alertas', 'regla_plan', 'id', 'SELECT'],
+    ['inv_alertas', 'regla_plan', 'planVersionId', 'SELECT'],
+    ['inv_alertas', 'regla_plan', 'instrumentoId', 'SELECT'],
+    ['inv_alertas', 'regla_plan', 'condicion', 'SELECT'],
+    ['inv_alertas', 'regla_plan', 'nivel', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'id', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'version', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaCercaPct', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaCercaActiva', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaNivelCruzadoActiva', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaMovimientoPct', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaMovimientoActiva', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaCaidaPct', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaCaidaActiva', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaDatoViejoMin', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaDatoViejoActiva', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaExDiasHabiles', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'alertaExActiva', 'SELECT'],
+    ['inv_alertas', 'umbral_version', 'creadaEn', 'SELECT'],
+    -- inv_lectura
+    ['inv_lectura', 'simulacion_guardada', '', 'SELECT'],
+    -- esquema public: crear-roles-prod.sql (inv_app) y crear-roles-prod.sh (los demás); el dueño inv_dueno no lleva fila
+    ['inv_app', '*esquema', '', 'USAGE'],
+    ['inv_precios', '*esquema', '', 'USAGE'],
+    ['inv_ia', '*esquema', '', 'USAGE'],
+    ['inv_alertas', '*esquema', '', 'USAGE'],
+    ['inv_lectura', '*esquema', '', 'USAGE']
+
+  ];
+  esperados text[] := '{}';
+  actuales text[] := '{}';
+  sobran text[] := '{}';
+  faltan text[] := '{}';
+  fila text[];
+  r record;
+  x text;
+  k text;
+  n_roles int;
+BEGIN
+  FOREACH x IN ARRAY roles_obligatorios LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = x) THEN
+      faltan := pg_catalog.array_append(faltan, pg_catalog.format('falta rol obligatorio %s', x));
+    END IF;
+  END LOOP;
+
+  -- Lo esperado, expandido a una clave por privilegio: «rol PRIVILEGIO en objeto», «rol PRIVILEGIO (columna) en objeto» o «rol PRIVILEGIO en esquema public».
+  -- Las filas de un rol que no existe se saltan (si era obligatorio, ya quedó en «faltan»).
+  FOREACH fila SLICE 1 IN ARRAY esperada LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = fila[1]);
+    IF fila[2] = '*tablas' THEN
+      FOR x IN
+        SELECT c.relname::text FROM pg_catalog.pg_class c
+        WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND c.relname <> '_prisma_migrations'
+      LOOP
+        esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], x));
+      END LOOP;
+    ELSIF fila[2] = '*secuencias' THEN
+      FOR x IN
+        SELECT c.relname::text FROM pg_catalog.pg_class c
+        WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind = 'S'
+      LOOP
+        esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], x));
+      END LOOP;
+    ELSIF fila[2] = '*esquema' THEN
+      esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en esquema public', fila[1], fila[4]));
+    ELSIF fila[3] = '' THEN
+      esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], fila[2]));
+    ELSE
+      esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s (%s) en %s', fila[1], fila[4], pg_catalog.quote_ident(fila[3]), fila[2]));
+    END IF;
+  END LOOP;
+
+  -- Lo que hay de verdad: relaciones y secuencias de public, sus columnas y el esquema public. La fila del dueño consigo mismo se excluye solo si el dueño es
+  -- inv_dueno (si no, sus privilegios salen como de más, junto con el aviso del dueño).
+  FOR r IN
+    SELECT c.relname::text AS objeto, ''::text AS columna,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END AS grantee,
+           pg_catalog.pg_get_userbyid(a.grantor) AS otorgante,
+           a.privilege_type::text AS priv, a.is_grantable AS delegable,
+           (a.grantee = c.relowner AND a.grantor = c.relowner AND pg_catalog.pg_get_userbyid(c.relowner) = 'inv_dueno') AS del_dueno
+    FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+    WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+    UNION ALL
+    SELECT c.relname::text, t.attname::text,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END,
+           pg_catalog.pg_get_userbyid(a.grantor),
+           a.privilege_type::text, a.is_grantable,
+           (a.grantee = c.relowner AND a.grantor = c.relowner AND pg_catalog.pg_get_userbyid(c.relowner) = 'inv_dueno')
+    FROM pg_catalog.pg_attribute t JOIN pg_catalog.pg_class c ON c.oid = t.attrelid
+         CROSS JOIN LATERAL pg_catalog.aclexplode(t.attacl) a
+    WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND t.attnum > 0 AND NOT t.attisdropped
+    UNION ALL
+    SELECT '*esquema'::text, ''::text,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END,
+           pg_catalog.pg_get_userbyid(a.grantor),
+           a.privilege_type::text, a.is_grantable,
+           (a.grantee = n.nspowner AND a.grantor = n.nspowner AND pg_catalog.pg_get_userbyid(n.nspowner) = 'inv_dueno')
+    FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) a
+    WHERE n.nspname = 'public'
+    ORDER BY 1, 2, 3, 5
+  LOOP
+    CONTINUE WHEN r.del_dueno;
+    k := CASE
+      WHEN r.objeto = '*esquema' THEN pg_catalog.format('%s %s en esquema public', r.grantee, r.priv)
+      WHEN r.columna = '' THEN pg_catalog.format('%s %s en %s', r.grantee, r.priv, r.objeto)
+      ELSE pg_catalog.format('%s %s (%s) en %s', r.grantee, r.priv, pg_catalog.quote_ident(r.columna), r.objeto)
+    END;
+    actuales := pg_catalog.array_append(actuales, k);
+    IF NOT k = ANY (esperados) THEN
+      sobran := pg_catalog.array_append(sobran, CASE
+        WHEN r.grantee <> 'PUBLIC' AND NOT r.grantee = ANY (roles_conocidos) THEN pg_catalog.format('%s (rol desconocido)', k)
+        ELSE k
+      END);
+    END IF;
+    IF r.delegable THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s con GRANT OPTION', k));
+    END IF;
+    IF r.otorgante <> 'inv_dueno' THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s otorgado por %s (se espera inv_dueno)', k, r.otorgante));
+    END IF;
+  END LOOP;
+
+  FOREACH k IN ARRAY esperados LOOP
+    IF NOT k = ANY (actuales) THEN
+      faltan := pg_catalog.array_append(faltan, k);
+    END IF;
+  END LOOP;
+
+  -- El dueño de cada relación y secuencia de public y el del esquema public: inv_dueno (en producción lo es quien migra).
+  FOR r IN
+    SELECT c.relname::text AS objeto, pg_catalog.pg_get_userbyid(c.relowner) AS dueno
+    FROM pg_catalog.pg_class c
+    WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+      AND pg_catalog.pg_get_userbyid(c.relowner) <> 'inv_dueno'
+    ORDER BY 1
+  LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('dueño de %s: %s (se espera inv_dueno)', r.objeto, r.dueno));
+  END LOOP;
+  FOR r IN
+    SELECT pg_catalog.pg_get_userbyid(n.nspowner) AS dueno FROM pg_catalog.pg_namespace n
+    WHERE n.nspname = 'public' AND pg_catalog.pg_get_userbyid(n.nspowner) <> 'inv_dueno'
+  LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('dueño del esquema public: %s (se espera inv_dueno)', r.dueno));
+  END LOOP;
+
+  -- Membresías: cualquier miembro de pg_read_all_data o de pg_write_all_data (conocido o no) y toda membresía, en cualquier sentido, de un rol sin privilegios.
+  FOR r IN
+    SELECT pg_catalog.pg_get_userbyid(m.member) AS miembro, pg_catalog.pg_get_userbyid(m.roleid) AS rol
+    FROM pg_catalog.pg_auth_members m
+    WHERE pg_catalog.pg_get_userbyid(m.roleid) = ANY (roles_de_datos)
+       OR pg_catalog.pg_get_userbyid(m.roleid) = ANY (roles_sin_privilegios)
+       OR pg_catalog.pg_get_userbyid(m.member) = ANY (roles_sin_privilegios)
+    ORDER BY 1, 2
+  LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s miembro de %s', r.miembro, r.rol));
+  END LOOP;
+
+  IF pg_catalog.cardinality(sobran) > 0 OR pg_catalog.cardinality(faltan) > 0 THEN
+    RAISE EXCEPTION 'Matriz de privilegios: sobran % y faltan %. Sobran: %. Faltan: %',
+      pg_catalog.cardinality(sobran), pg_catalog.cardinality(faltan),
+      pg_catalog.array_to_string(sobran, ', '), pg_catalog.array_to_string(faltan, ', ');
+  END IF;
+  SELECT count(*) INTO n_roles FROM pg_catalog.pg_roles WHERE rolname = ANY (roles_conocidos);
+  RAISE NOTICE 'Matriz de privilegios: % privilegios esperados y % presentes, ninguno de más, en % roles conocidos',
+    pg_catalog.cardinality(esperados), pg_catalog.cardinality(actuales), n_roles;
+END
+$$;
