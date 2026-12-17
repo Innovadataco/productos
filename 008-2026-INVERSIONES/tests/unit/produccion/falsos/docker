@@ -64,7 +64,15 @@ if [ "${1:-}" = "compose" ]; then
           [ "${FALSO_PGDUMP_RC:-0}" = "0" ] || exit "${FALSO_PGDUMP_RC}"
           printf 'PGDMP-TEXTO-PLANO-%s' "${FALSO_MARCA:-marca}"; exit 0 ;;
         *" psql "*)
-          if [ -n "${FALSO_STDIN:-}" ]; then cat >"${FALSO_STDIN}"; else cat >/dev/null; fi
+          # Con -c, psql no lee la entrada: lo capturado en FALSO_STDIN es siempre la entrada por stdin de los roles (crear-roles-prod.sh).
+          # Las dos lecturas del paso 0 y de verificar_roles (solo lectura, por -c) responden con lo que diga la prueba:
+          #   FALSO_ROLES_CON_LOGIN: los roles con LOGIN hoy (con \n); FALSO_PROBLEMAS_RESPALDO: lo que dice el SELECT de inv_respaldo (con \n).
+          case "$todo" in
+            *" -c "*rolcanlogin*) printf '%b' "${FALSO_ROLES_CON_LOGIN:-}"; exit "${FALSO_PSQL_LOGIN_RC:-0}" ;;
+            *" -c "*pg_auth_members*) printf '%b' "${FALSO_PROBLEMAS_RESPALDO:-}"; exit "${FALSO_PSQL_RESPALDO_RC:-0}" ;;
+            *" -c "*) ;;
+            *) if [ -n "${FALSO_STDIN:-}" ]; then cat >"${FALSO_STDIN}"; else cat >/dev/null; fi ;;
+          esac
           # Sin FALSO_ROLES, responde cuántos roles nombra la consulta (verificar_roles): así «están todos» vale para 2 o para 3 roles.
           n_roles_consulta="$(printf '%s' "$todo" | grep -o "'inv_[a-z_]*'" | wc -l | tr -d ' ')"; [ "$n_roles_consulta" != "0" ] || n_roles_consulta=2
           printf '%s\n' "${FALSO_ROLES:-$n_roles_consulta}"; exit "${FALSO_PSQL_RC:-0}" ;;

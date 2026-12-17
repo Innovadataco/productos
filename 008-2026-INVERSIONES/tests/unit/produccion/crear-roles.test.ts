@@ -97,6 +97,8 @@ describe("crear-roles-prod.sh", () => {
       const r = await correr(SCRIPT, [], env);
       expect(r.status).not.toBe(0);
       expect(falsos.llamadas().filter((l) => l[0] === "docker")).toEqual([]);
+      // La validación va ANTES de los candados: una clave mala no llega a pedirlos (ni siquiera el propio).
+      expect(falsos.llamadas().filter((l) => l[0] === "flock")).toEqual([]);
     });
   }
 
@@ -481,5 +483,198 @@ describe("crear-roles-prod.sh · inv_respaldo (línea obligatoria, LOGIN en dos 
     const script = leer008("scripts/crear-roles-prod.sh");
     expect(script).not.toMatch(/\b(19|21|23) de las 30\b/);
     expect([...script.matchAll(/suman\s+(?:#\s*)?25 de las 30/g)].length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+// Paso 0 de desplegar-prod.sh: aplicar_roles --sin-bajar-login aborta ANTES de cambiar nada si un rol con LOGIN hoy quedaría sin LOGIN por una línea ausente. El uso suelto
+// (crear-roles-prod.sh sin argumentos) NO cambia: un opcional sin línea queda NOLOGIN y sin clave aunque hoy tenga LOGIN, y ni siquiera lee los LOGIN.
+describe("crear-roles-prod.sh · uso suelto frente a aplicar_roles --sin-bajar-login", () => {
+  const todosConLogin = "inv_alertas\\ninv_app\\ninv_dueno\\ninv_ia\\ninv_precios\\ninv_respaldo\\n";
+  const lecturaDeLogin = (l: string[]) => l[0] === "docker" && l.includes("psql") && l.includes("-c") && (l[l.indexOf("-c") + 1] ?? "").includes("rolcanlogin");
+
+  it("suelto: un opcional con LOGIN hoy y sin línea queda NOLOGIN y sin clave, sin abortar y sin leer los LOGIN", async () => {
+    const { falsos, stdin, env } = preparar();
+    const r = await correr(SCRIPT, [], { ...env, FALSO_ROLES_CON_LOGIN: todosConLogin });
+    expect(r.status, r.stderr).toBe(0);
+    const sql = readFileSync(stdin, "utf8");
+    for (const rol of ["inv_precios", "inv_ia", "inv_alertas"]) expect(sql).toContain(`ALTER ROLE ${rol} WITH NOLOGIN PASSWORD NULL;`);
+    expect(falsos.llamadas().some(lecturaDeLogin), "el uso suelto no lee los LOGIN").toBe(false);
+  });
+
+  // Carga las funciones como lo hace desplegar-prod.sh (source) y llama aplicar_roles con las claves ya validadas, menos las que se vacían.
+  function aplicar(env: ReturnType<typeof preparar>["env"], vaciar: string, extra: Record<string, string>, opcion = "--sin-bajar-login") {
+    const codigo = `preparar_entorno; revisar_arbol; armar_compose --sin-respaldos; validar_claves_roles; ${vaciar}; aplicar_roles ${opcion}`;
+    return funcion(SCRIPT, codigo, { ...env, ...extra });
+  }
+
+  it("--sin-bajar-login con inv_respaldo con LOGIN y sin clave: aborta nombrándolo, sin ninguna sentencia de cambio y sin imprimir claves", () => {
+    const { falsos, stdin, env } = preparar();
+    const r = aplicar(env, 'clave_respaldo=""', { FALSO_ROLES_CON_LOGIN: "inv_respaldo\\n" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/dejaría sin LOGIN a: inv_respaldo\./);
+    expect(existsSync(stdin), "no se aplicó ninguna sentencia de roles").toBe(false);
+    expect(falsos.llamadas().some(lecturaDeLogin), "control: sí leyó los LOGIN").toBe(true);
+    const todo = readFileSync(falsos.registro, "utf8") + r.stdout + r.stderr;
+    for (const clave of [CLAVE_DUENO, CLAVE_APP, CLAVE_RESPALDO_FICTICIA]) expect(todo).not.toContain(clave);
+  });
+
+  it("--sin-bajar-login sin LOGIN previo en inv_respaldo: aplica (control positivo)", () => {
+    const { stdin, env } = preparar();
+    const r = aplicar(env, 'clave_respaldo="$clave_respaldo"', { FALSO_ROLES_CON_LOGIN: "" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(stdin, "utf8")).toContain(`\\set clave_respaldo '${CLAVE_RESPALDO_FICTICIA}'`);
+  });
+
+  it("una opción desconocida de aplicar_roles aborta sin cambiar nada", () => {
+    const { stdin, env } = preparar();
+    const r = aplicar(env, ":", {}, "--forzar");
+    expect(r.status).not.toBe(0);
+    expect(existsSync(stdin)).toBe(false);
+  });
+
+  it("main llama a aplicar_roles sin opciones (el uso suelto no cambia)", () => {
+    const script = leer008("scripts/crear-roles-prod.sh");
+    expect(script).toMatch(/^  aplicar_roles$/m);
+    expect(script).not.toMatch(/^  aplicar_roles --/m);
+  });
+});
+
+// Vuelta 2 del paso 0: entrada en UNA transacción (solo con --sin-bajar-login), guarda de LOGIN dentro del SQL, borrado de las claves, avisos en condicional y la consulta de
+// LOGIN fijada. El uso suelto no cambia: su entrada no lleva BEGIN ni COMMIT.
+describe("crear-roles-prod.sh · entrada transaccional del paso 0 y uso suelto sin cambios", () => {
+  const PASO0 = "preparar_entorno; revisar_arbol; armar_compose --sin-respaldos; validar_claves_roles --sin-bajar-login";
+  const entrada = (env: ReturnType<typeof preparar>["env"], opcion = "--transaccion") => {
+    const r = funcion(SCRIPT, `${PASO0}; generar_entrada_psql ${opcion}`, env);
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout;
+  };
+  const sentencia = (texto: string, patron: RegExp) => texto.search(patron);
+  const TODAS = {
+    INV_PRECIOS_DATABASE_URL: URL_PRECIOS,
+    INV_IA_DATABASE_URL: `postgresql://inv_ia:${"1".repeat(64)}@inv-008-db:5432/inversiones`,
+    INV_ALERTAS_DATABASE_URL: `postgresql://inv_alertas:${"2".repeat(64)}@inv-008-db:5432/inversiones`,
+  };
+
+  it("uso suelto: la entrada que recibe psql NO lleva BEGIN ni COMMIT ni la guarda de LOGIN", async () => {
+    const { stdin, env } = preparar();
+    expect((await correr(SCRIPT, [], env)).status).toBe(0);
+    const sql = readFileSync(stdin, "utf8");
+    expect(sql).not.toMatch(/^(BEGIN|COMMIT|START TRANSACTION|ROLLBACK);$/im);
+    expect(sql).not.toContain("dejaría sin LOGIN");
+    expect(sql).toContain("SELECT 'roles listos: '");
+  });
+
+  it("generar_entrada_psql sin opción es la del uso suelto; con --transaccion lleva exactamente un BEGIN; y un COMMIT;", () => {
+    const { env } = preparar();
+    const suelta = entrada(env, "");
+    expect(suelta).not.toMatch(/^(BEGIN|COMMIT);$/m);
+    const tx = entrada(env);
+    expect(tx.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(tx.match(/^COMMIT;$/gm)).toHaveLength(1);
+  });
+
+  it("--transaccion: BEGIN; va antes de toda sentencia que cambia (la guarda es la PRIMERA), y COMMIT; después de la última (los RAISE de sql_rol_respaldo y la clave de inv_respaldo) y antes del resumen", () => {
+    const { env } = preparar();
+    const tx = entrada(env);
+    const begin = sentencia(tx, /^BEGIN;$/m);
+    const guarda = sentencia(tx, /el despliegue dejaría sin LOGIN/);
+    const primeraQueCambia = sentencia(tx, /CREATE ROLE inv_dueno/);
+    // Con ON_ERROR_STOP (psql corta la sesión en la primera falla, sin COMMIT) activo ANTES del BEGIN.
+    expect(sentencia(tx, /^\\set ON_ERROR_STOP on$/m)).toBeGreaterThan(-1);
+    expect(sentencia(tx, /^\\set ON_ERROR_STOP on$/m)).toBeLessThan(begin);
+    expect(begin).toBeGreaterThan(sentencia(tx, /SET log_statement = 'none';/));
+    expect(begin).toBeLessThan(guarda);
+    expect(guarda).toBeLessThan(primeraQueCambia);
+    // Nada antes del BEGIN cambia roles: solo SET de sesión y metacomandos.
+    expect(tx.slice(0, begin)).not.toMatch(/\b(CREATE|ALTER|GRANT|REVOKE|DO)\b/);
+    const commit = sentencia(tx, /^COMMIT;$/m);
+    for (const ultima of [/RAISE EXCEPTION 'inv_respaldo: los privilegios por defecto/, /ALTER ROLE inv_respaldo WITH LOGIN PASSWORD/, /\\unset clave_respaldo/]) {
+      expect(sentencia(tx, ultima), String(ultima)).toBeGreaterThan(-1);
+      expect(sentencia(tx, ultima), String(ultima)).toBeLessThan(commit);
+    }
+    expect(commit).toBeLessThan(sentencia(tx, /SELECT 'roles listos: '/));
+  });
+
+  it("la guarda nombra solo los roles SIN línea en el archivo; sin ninguno sin línea, no hay guarda; nunca lleva una clave", () => {
+    const sin = preparar();
+    const guardaSin = entrada(sin.env);
+    expect(guardaSin).toContain("rolcanlogin AND rolname IN ('inv_precios', 'inv_ia', 'inv_alertas')");
+    expect(guardaSin).toContain("RAISE EXCEPTION 'el despliegue dejaría sin LOGIN a: %");
+    const parcial = preparar({ INV_IA_DATABASE_URL: TODAS.INV_IA_DATABASE_URL });
+    expect(entrada(parcial.env)).toContain("rolcanlogin AND rolname IN ('inv_precios', 'inv_alertas')");
+    const completa = preparar(TODAS);
+    expect(entrada(completa.env)).not.toContain("dejaría sin LOGIN");
+    // La guarda no lleva claves: el trozo entre BEGIN; y el CREATE ROLE no tiene ninguna.
+    const tx = guardaSin;
+    const trozo = tx.slice(tx.search(/^BEGIN;$/m), tx.search(/CREATE ROLE inv_dueno/));
+    for (const clave of [CLAVE_DUENO, CLAVE_APP, CLAVE_RESPALDO_FICTICIA]) expect(trozo).not.toContain(clave);
+  });
+
+  it("aplicar_roles --sin-bajar-login manda la entrada transaccional a psql; si psql falla, aborta diciendo que va en una transacción", async () => {
+    const buena = preparar();
+    const r = funcion(SCRIPT, `${PASO0}; aplicar_roles --sin-bajar-login`, buena.env);
+    expect(r.status, r.stderr).toBe(0);
+    const sql = readFileSync(buena.stdin, "utf8");
+    expect(sql).toMatch(/^BEGIN;$/m);
+    expect(sql).toMatch(/^COMMIT;$/m);
+    const mala = preparar();
+    const f = funcion(SCRIPT, `${PASO0}; aplicar_roles --sin-bajar-login`, { ...mala.env, FALSO_PSQL_RC: "1" });
+    expect(f.status).not.toBe(0);
+    expect(f.stderr).toMatch(/la aplicación de los roles falló: va en una sola transacción/);
+  });
+
+  it("--sin-bajar-login borra las claves de la memoria del despliegue al terminar; el uso suelto no las toca", () => {
+    const CLAVES = "clave_dueno clave_app clave_precios clave_ia clave_alertas clave_respaldo";
+    const visibles = `for v in ${CLAVES}; do if declare -p $v >/dev/null 2>&1; then echo "VISIBLE:$v"; fi; done; echo fin`;
+    const estricto = preparar(TODAS);
+    const a = funcion(SCRIPT, `${PASO0}; aplicar_roles --sin-bajar-login; ${visibles}`, estricto.env);
+    expect(a.status, a.stderr).toBe(0);
+    expect(a.stdout).not.toContain("VISIBLE:");
+    expect(a.stdout).toContain("fin");
+    const suelto = preparar(TODAS);
+    const b = funcion(SCRIPT, `${PASO0}; aplicar_roles; ${visibles}`, suelto.env);
+    expect(b.stdout.match(/VISIBLE:/g)).toHaveLength(6);
+  });
+
+  it("los avisos de validar_claves_roles hablan en condicional en el paso 0 y como siempre en el uso suelto", () => {
+    const p = preparar();
+    const paso0 = funcion(SCRIPT, PASO0, p.env);
+    expect(paso0.stderr).toMatch(/inv_precios quedaría sin LOGIN y sin clave/);
+    expect(paso0.stderr).toMatch(/inv_ia existiría sin LOGIN y sin clave/);
+    expect(paso0.stderr).toMatch(/inv_alertas existiría sin LOGIN y sin clave/);
+    expect(paso0.stderr).not.toMatch(/queda sin LOGIN|existe sin LOGIN/);
+    const suelto = funcion(SCRIPT, "preparar_entorno; revisar_arbol; armar_compose --sin-respaldos; validar_claves_roles", p.env);
+    expect(suelto.stderr).toMatch(/inv_precios queda sin LOGIN y sin clave/);
+    expect(suelto.stderr).toMatch(/inv_ia existe sin LOGIN y sin clave/);
+  });
+
+  it("sql_roles_con_login: el texto exacto (los seis roles, rolcanlogin sin NOT, search_path fijo, solo lectura)", () => {
+    const r = funcion(SCRIPT, "sql_roles_con_login", { PATH: process.env.PATH });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe(
+      "SET search_path = pg_catalog, pg_temp;\n" +
+        "SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname IN ('inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_respaldo') ORDER BY rolname;\n",
+    );
+    expect(r.stdout).not.toMatch(/NOT\s+rolcanlogin/i);
+    expect(r.stdout).not.toMatch(/pg_authid/);
+  });
+
+  it("la lista de roles del shell (ROLES_CON_CLAVE) es la misma de sql_roles_con_login", () => {
+    const r = funcion(SCRIPT, 'printf "%s\\n" "${ROLES_CON_CLAVE[@]}"; sql_roles_con_login', { PATH: process.env.PATH });
+    const [lista, sql] = [r.stdout.split("\n").slice(0, 6), r.stdout];
+    const enSql = [...(sql.match(/rolname IN \(([^)]*)\)/)?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    expect(lista).toEqual(["inv_dueno", "inv_app", "inv_precios", "inv_ia", "inv_alertas", "inv_respaldo"]);
+    expect(enSql).toEqual(lista);
+  });
+
+  it("roles_que_perderian_login lee los LOGIN con la consulta fija: la pasa a psql en una sola línea y con -c", () => {
+    const p = preparar();
+    const r = funcion(SCRIPT, `${PASO0}; roles_que_perderian_login`, { ...p.env, FALSO_ROLES_CON_LOGIN: "inv_ia\\n" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toBe("inv_ia");
+    const consulta = p.falsos.llamadas().find((l) => l.some((a) => a.includes("rolcanlogin")));
+    expect(consulta).toBeDefined();
+    const sql = consulta![consulta!.indexOf("-c") + 1]!;
+    expect(sql).toBe(funcion(SCRIPT, "sql_roles_con_login | tr '\\n' ' '", { PATH: process.env.PATH }).stdout);
   });
 });
