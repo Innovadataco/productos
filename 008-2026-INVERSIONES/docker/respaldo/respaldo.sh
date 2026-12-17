@@ -1,7 +1,7 @@
 #!/bin/sh
 # Inversiones · respaldo cifrado de la base (contenedor inv-008-respaldo, permanente, imagen inv-008-vigia).
 #
-#   pg_dump -Fc (rol inv_dueno, por la red interna) | age -r <pública> > /respaldos/<nombre>.dump.age
+#   pg_dump -Fc (rol inv_respaldo, de solo lectura, por la red interna) | age -r <pública> > /respaldos/<nombre>.dump.age
 #
 # - Sin texto plano en disco: el volcado va directo a age; si algo falla, no queda ningún archivo.
 # - La clave de la base viaja por las variables de libpq (PGPASSWORD…), nunca en los argumentos de pg_dump.
@@ -154,6 +154,7 @@ preparar_conexion() {
   PGPASSWORD="${credenciales#*:}"
   PGHOST="${hostpuerto%%:*}"
   PGPORT="${hostpuerto##*:}"
+  [ "$PGUSER" = "inv_respaldo" ] || { registrar "DATABASE_URL debe ser del rol inv_respaldo (solo lectura): este contenedor no respalda con otro rol"; exit 64; }
   PGDATABASE="${base%%\?*}"
   export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE
   printf '%s' "${AGE_PUBLICA:-}" | grep -Eq '^age1[0-9a-z]{58}$' || { registrar "AGE_PUBLICA no es una clave pública de age: no arranca"; exit 64; }

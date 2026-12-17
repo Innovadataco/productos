@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Inversiones · crea o actualiza los roles inv_dueno, inv_app, inv_precios, inv_ia, inv_alertas e inv_lectura en la base de producción (idempotente).
+# Inversiones · crea o actualiza los 7 roles inv_dueno, inv_app, inv_precios, inv_ia, inv_alertas, inv_lectura e inv_respaldo en la base de producción (idempotente).
 #
 # Uso (en el VPS, desde el clon, ANTES del primer despliegue y cada vez que se roten sus claves):
 #   sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh   (<raíz>: ver ESTADO en la gestión)
@@ -55,7 +55,7 @@ clave_de_url() {
 # Solo CONNECT a la base y USAGE del esquema; sin privilegios por defecto: cada permiso de tabla, por columna,
 # lo da privilegios.sql (que lo corre el migrador como inv_dueno). Topes por sesión de 60 s por sentencia y 30 s de
 # transacción quieta (revisión de base del servicio de precios, M3). 4 conexiones: dos veces el pool de su URL
-# (connection_limit=2); con inv_dueno (5) e inv_app (10) suman 19 de las 30 de la base (21 con las 2 de inv_ia). Lo prueba el CI contra una PostgreSQL 16 real
+# (connection_limit=2); con inv_dueno (5), inv_app (10), inv_ia (2), inv_alertas (2) e inv_respaldo (2) suman 25 de las 30 de la base. Lo prueba el CI contra una PostgreSQL 16 real
 # (tests/unit/produccion/roles-base.test.ts).
 sql_rol_precios() {
   cat <<'SQL'
@@ -88,8 +88,8 @@ sql_precios_sin_login() {
 # SQL puro del rol inv_ia (el servicio de los resúmenes con IA), igual que el de inv_precios: nace NOLOGIN (el LOGIN lo
 # decide su secreto, más abajo), NOINHERIT, solo CONNECT a la base y USAGE del esquema, sin privilegios por defecto (cada
 # permiso de tabla, por columna, lo da privilegios.sql) y con los mismos topes por sesión. 2 conexiones: el servicio hace
-# un pedido a la vez (su URL lleva connection_limit=1) y queda una de margen; con inv_dueno (5), inv_app (10) e
-# inv_precios (4) suman 21 de las 30 de la base. Lo prueba el CI contra una PostgreSQL 16 real
+# un pedido a la vez (su URL lleva connection_limit=1) y queda una de margen; con inv_dueno (5), inv_app (10), inv_precios (4),
+# inv_alertas (2) e inv_respaldo (2) suman 25 de las 30 de la base. Lo prueba el CI contra una PostgreSQL 16 real
 # (tests/unit/produccion/roles-base.test.ts).
 sql_rol_ia() {
   cat <<'SQL'
@@ -125,8 +125,8 @@ sql_ia_sin_login() {
 # SQL puro del rol inv_alertas (el servicio de las alertas), igual que el de inv_ia: nace NOLOGIN (el LOGIN lo decide su
 # secreto, más abajo), NOINHERIT, solo CONNECT a la base y USAGE del esquema, sin privilegios por defecto (cada permiso de
 # tabla, por columna, lo da privilegios.sql) y con los mismos topes por sesión. 2 conexiones: el servicio evalúa de a una vez
-# (su URL lleva connection_limit=1) y queda una de margen; con inv_dueno (5), inv_app (10), inv_precios (4) e inv_ia (2) suman
-# 23 de las 30 de la base. Lo prueba el CI contra una PostgreSQL 16 real (tests/unit/produccion/roles-base.test.ts).
+# (su URL lleva connection_limit=1) y queda una de margen; con inv_dueno (5), inv_app (10), inv_precios (4), inv_ia (2) e inv_respaldo (2)
+# suman 25 de las 30 de la base. Lo prueba el CI contra una PostgreSQL 16 real (tests/unit/produccion/roles-base.test.ts).
 sql_rol_alertas() {
   cat <<'SQL'
 DO $$
@@ -194,8 +194,117 @@ GRANT USAGE ON SCHEMA public TO inv_lectura;
 SQL
 }
 
+# SQL puro del rol inv_respaldo (el pg_dump -Fc diario, E3b-12; M2 de E3b): solo lectura por GRANT EXPLÍCITOS y SIN NINGUNA membresía (ni pg_read_all_data: con ella leía toda la
+# base, también pg_authid). Tiene CONNECT a la base, USAGE del esquema public y SELECT (y nada más) de cada tabla, partición y secuencia de public, las que ya existen
+# (GRANT … ON ALL TABLES / ON ALL SEQUENCES, que incluye _prisma_migrations) y las que cree inv_dueno después (ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public, de
+# tablas y de secuencias: son los únicos 2 privilegios por defecto del rol; cambian el «sin privilegios por defecto» de E3b-12). Sin parámetros propios y sin BYPASSRLS. Nace NOLOGIN: el
+# LOGIN y la clave los pone generar_entrada_psql (la línea INV_RESPALDO_DATABASE_URL es obligatoria). Idempotente: se lanza por entero en cada corrida. Las tablas de otro rol
+# que no sea inv_dueno quedan sin SELECT hasta la siguiente corrida (los GRANT ON ALL los dan). Este es el ÚNICO escritor de estos permisos y privilegios.sql no los toca: el
+# respaldo previo al despliegue (desplegar-prod.sh) corre con inv_respaldo ANTES del migrador. Cada paso se comprueba al final y la entrada se corta (RAISE EXCEPTION) si algo
+# no es lo del diseño. 2 conexiones: un pg_dump serial usa 1; con inv_dueno (5), inv_app (10), inv_precios (4), inv_ia (2) e inv_alertas (2) suman 25 de las 30. Lo prueba el CI contra
+# una PostgreSQL 16 real (tests/unit/produccion/roles-base.test.ts) y, en local, la ejecución real con ROLLBACK de tests/integracion/rol-respaldo-local.test.ts.
+sql_rol_respaldo() {
+  cat <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'inv_respaldo') THEN
+    CREATE ROLE inv_respaldo NOLOGIN;
+  END IF;
+END
+$$;
+ALTER ROLE inv_respaldo WITH NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
+-- Ninguna membresía, en los dos sentidos: se quita toda fila de pg_auth_members que toque al rol (también la de pg_read_all_data que dejó la versión anterior) y no se vuelve a dar nada.
+-- En PG16 un REVOKE sin GRANTED BY solo quita la concesión hecha por el superusuario de arranque: se revoca con el otorgante de cada fila (pg_auth_members.grantor),
+-- con CASCADE por las concesiones que dependen de un ADMIN OPTION.
+DO $$
+DECLARE
+  m record;
+BEGIN
+  FOR m IN
+    SELECT roleid::regrole::text AS rol, member::regrole::text AS miembro, grantor::regrole::text AS otorgante
+    FROM pg_auth_members WHERE member = 'inv_respaldo'::regrole OR roleid = 'inv_respaldo'::regrole
+  LOOP
+    EXECUTE format('REVOKE %s FROM %s GRANTED BY %s CASCADE', m.rol, m.miembro, m.otorgante);
+  END LOOP;
+END
+$$;
+DO $$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO inv_respaldo', current_database());
+END
+$$;
+-- Lectura por GRANT: el esquema, lo que existe hoy y lo que cree inv_dueno (el migrador) mañana.
+GRANT USAGE ON SCHEMA public TO inv_respaldo;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO inv_respaldo;
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO inv_respaldo;
+ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public GRANT SELECT ON TABLES TO inv_respaldo;
+ALTER DEFAULT PRIVILEGES FOR ROLE inv_dueno IN SCHEMA public GRANT SELECT ON SEQUENCES TO inv_respaldo;
+-- Comprobaciones: si algo no es lo del diseño, la entrada se corta (ON_ERROR_STOP).
+DO $$
+DECLARE
+  r pg_roles%ROWTYPE;
+BEGIN
+  SELECT * INTO r FROM pg_roles WHERE rolname = 'inv_respaldo';
+  IF NOT FOUND OR r.rolsuper OR NOT r.rolinherit OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls OR r.rolconnlimit <> 2 THEN
+    RAISE EXCEPTION 'inv_respaldo: los atributos no son los del diseño (sin superusuario, con INHERIT, sin CREATEDB, CREATEROLE ni REPLICATION, sin saltar RLS, tope de 2 conexiones)';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid OR roleid = r.oid) OR pg_has_role('inv_respaldo', 'pg_read_all_data', 'USAGE') THEN
+    RAISE EXCEPTION 'inv_respaldo: la membresía debe ser ninguna, en ninguno de los dos sentidos, y le queda alguna (o hereda un rol predefinido de lectura)';
+  END IF;
+  IF NOT has_database_privilege('inv_respaldo', current_database(), 'CONNECT')
+     OR (SELECT count(*) FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = current_database() AND a.grantee = r.oid) <> 1
+     OR NOT EXISTS (SELECT 1 FROM pg_database d, aclexplode(d.datacl) a
+                    WHERE d.datname = current_database() AND a.grantee = r.oid AND a.privilege_type = 'CONNECT' AND NOT a.is_grantable) THEN
+    RAISE EXCEPTION 'inv_respaldo: en la base solo debe tener CONNECT, sin opción de re-conceder';
+  END IF;
+  IF has_database_privilege('inv_respaldo', current_database(), 'CREATE') OR has_schema_privilege('inv_respaldo', 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'inv_respaldo: puede crear objetos en la base o en public';
+  END IF;
+  IF has_table_privilege('inv_respaldo', 'pg_catalog.pg_authid', 'SELECT') THEN
+    RAISE EXCEPTION 'inv_respaldo: puede leer pg_authid (las claves de los roles)';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c
+             WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'S')
+               AND ((SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid) IS DISTINCT FROM ARRAY['SELECT']::text[]
+                    OR EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid AND a.is_grantable)
+                    OR EXISTS (SELECT 1 FROM pg_attribute t, aclexplode(t.attacl) a WHERE t.attrelid = c.oid AND a.grantee = r.oid))) THEN
+    RAISE EXCEPTION 'inv_respaldo: cada tabla, partición y secuencia de public debe tener SELECT y nada más (sin opción de re-conceder ni permisos de columna), y alguna no lo cumple';
+  END IF;
+  -- Privilegio EFECTIVO: la ACL de arriba solo mira lo dado a inv_respaldo; un INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES o TRIGGER dado a PUBLIC (o un USAGE/UPDATE de secuencia, o un permiso de
+  -- columna) no aparece en ella y sí lo puede usar. Aquí se pregunta lo que el rol puede hacer de verdad. El CREATE en public ya lo comprueba el chequeo de creación (has_schema_privilege).
+  IF EXISTS (SELECT 1 FROM pg_class c
+             WHERE c.relnamespace = 'public'::regnamespace
+               AND ((c.relkind IN ('r', 'p')
+                     AND (has_table_privilege('inv_respaldo', c.oid, 'INSERT') OR has_table_privilege('inv_respaldo', c.oid, 'UPDATE') OR has_table_privilege('inv_respaldo', c.oid, 'DELETE')
+                          OR has_table_privilege('inv_respaldo', c.oid, 'TRUNCATE') OR has_table_privilege('inv_respaldo', c.oid, 'REFERENCES') OR has_table_privilege('inv_respaldo', c.oid, 'TRIGGER')
+                          OR has_any_column_privilege('inv_respaldo', c.oid, 'INSERT') OR has_any_column_privilege('inv_respaldo', c.oid, 'UPDATE') OR has_any_column_privilege('inv_respaldo', c.oid, 'REFERENCES')))
+                    OR (c.relkind = 'S' AND (has_sequence_privilege('inv_respaldo', c.oid, 'USAGE') OR has_sequence_privilege('inv_respaldo', c.oid, 'UPDATE'))))) THEN
+    RAISE EXCEPTION 'inv_respaldo: privilegio efectivo de más (por PUBLIC, por herencia o por columna): en las tablas y secuencias de public solo puede leer (SELECT), sin escribir, truncar, referenciar, crear triggers ni usar las secuencias';
+  END IF;
+  IF (SELECT count(*) FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid) <> 1
+     OR (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid) IS DISTINCT FROM ARRAY['USAGE']::text[]
+     OR EXISTS (SELECT 1 FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = r.oid AND a.is_grantable) THEN
+    RAISE EXCEPTION 'inv_respaldo: en el esquema public solo debe tener USAGE, sin opción de re-conceder';
+  END IF;
+  IF (SELECT count(*) FROM pg_default_acl d, aclexplode(d.defaclacl) a WHERE a.grantee = r.oid) <> 2
+     OR NOT EXISTS (SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a
+                    WHERE a.grantee = r.oid AND d.defaclobjtype = 'r' AND d.defaclrole = 'inv_dueno'::regrole AND d.defaclnamespace = 'public'::regnamespace
+                      AND a.privilege_type = 'SELECT' AND NOT a.is_grantable)
+     OR NOT EXISTS (SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a
+                    WHERE a.grantee = r.oid AND d.defaclobjtype = 'S' AND d.defaclrole = 'inv_dueno'::regrole AND d.defaclnamespace = 'public'::regnamespace
+                      AND a.privilege_type = 'SELECT' AND NOT a.is_grantable) THEN
+    RAISE EXCEPTION 'inv_respaldo: los privilegios por defecto deben ser exactamente 2 (SELECT en tablas y SELECT en secuencias, de inv_dueno en public)';
+  END IF;
+END
+$$;
+SQL
+}
+
 generar_entrada_psql() {
   printf '%s\n' '\set ON_ERROR_STOP on' '\set QUIET on' '\set VERBOSITY terse'
+  # Corre como superusuario (-U postgres): con el search_path por omisión, un public.format(text, name) del dueño ganaría a pg_catalog.format dentro de los DO. Esta entrada es la ÚNICA de
+  # todos los bloques de roles, así que se fija una vez, como primera sentencia, y ninguna otra la cambia (lo cubre crear-roles.test.ts).
+  printf '%s\n' "SET search_path = pg_catalog, pg_temp;"
   printf '%s\n' "SET log_min_error_statement = 'panic';" "SET log_statement = 'none';"
   cat "$INV_DIR_008/scripts/crear-roles-prod.sql"
   printf "\\\\set clave_dueno '%s'\n" "$clave_dueno"
@@ -228,7 +337,11 @@ generar_entrada_psql() {
   fi
   # inv_lectura va al final de todos: sin secreto, sin LOGIN y sin clave siempre.
   sql_rol_lectura
-  printf '%s\n' "SELECT 'roles listos: ' || string_agg(rolname || CASE WHEN NOT rolcanlogin THEN ' (sin LOGIN)' ELSE '' END, ', ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura');"
+  # inv_respaldo va al final: si su bloque fallara, las claves de los otros ya quedaron fijadas. Su URL es obligatoria y su clave ya se validó en main.
+  sql_rol_respaldo
+  printf "\\\\set clave_respaldo '%s'\n" "$clave_respaldo"
+  printf '%s\n' "ALTER ROLE inv_respaldo WITH LOGIN PASSWORD :'clave_respaldo';" '\unset clave_respaldo'
+  printf '%s\n' "SELECT 'roles listos: ' || string_agg(rolname || CASE WHEN NOT rolcanlogin THEN ' (sin LOGIN)' ELSE '' END, ', ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura', 'inv_respaldo');"
 }
 
 main() {
@@ -273,6 +386,15 @@ main() {
   else
     informar "⚠️  sin INV_ALERTAS_DATABASE_URL en el archivo de producción: inv_alertas existe sin LOGIN y sin clave (para los respaldos). El servicio de las alertas la necesita"
   fi
+  # inv_respaldo: obligatoria (el compose la exige con :?); su clave, distinta de las otras cinco.
+  local url_respaldo
+  url_respaldo="$(leer_variable_env "$INV_ENV_PROD" INV_RESPALDO_DATABASE_URL)" || morir "falta INV_RESPALDO_DATABASE_URL en $INV_ENV_PROD"
+  clave_respaldo="$(clave_de_url "$url_respaldo" inv_respaldo)"
+  [ "$clave_respaldo" != "$clave_dueno" ] && [ "$clave_respaldo" != "$clave_app" ] &&
+    { [ -z "$clave_precios" ] || [ "$clave_respaldo" != "$clave_precios" ]; } &&
+    { [ -z "$clave_ia" ] || [ "$clave_respaldo" != "$clave_ia" ]; } &&
+    { [ -z "$clave_alertas" ] || [ "$clave_respaldo" != "$clave_alertas" ]; } ||
+    morir "inv_respaldo debe tener una clave distinta de las de inv_dueno, inv_app, inv_precios, inv_ia e inv_alertas"
   tomar_candado_propio
   tomar_candado_comun
   negarse_si_pausado
@@ -288,6 +410,7 @@ main() {
   local alertas="sin LOGIN"
   [ -z "$clave_alertas" ] || alertas="con su clave"
   informar "creando o actualizando inv_alertas ($alertas; clave por stdin)"
+  informar "creando o actualizando inv_respaldo (con su clave; clave por stdin)"
   generar_entrada_psql | "${COMPOSE[@]}" exec -T inv-008-db psql -X -q -v ON_ERROR_STOP=1 -U postgres -d inversiones -tA
   informar "listo"
 }

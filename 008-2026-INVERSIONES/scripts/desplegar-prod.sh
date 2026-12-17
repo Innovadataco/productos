@@ -283,8 +283,8 @@ verificar_sentido() {
 verificar_roles() {
   local n
   n="$("${COMPOSE[@]}" exec -T inv-008-db psql -X -tA -U postgres -d inversiones \
-    -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app')" | tr -d '[:space:]')"
-  [ "$n" = "2" ] || morir "faltan los roles inv_dueno e inv_app: corra antes scripts/crear-roles-prod.sh"
+    -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app', 'inv_respaldo')" | tr -d '[:space:]')"
+  [ "$n" = "3" ] || morir "faltan los roles inv_dueno, inv_app e inv_respaldo: corra antes scripts/crear-roles-prod.sh"
 }
 
 # Con mem_limit = memswap_limit, HostConfig.Memory debe ser igual a MemorySwap y, si el cgroup lo expone,

@@ -222,6 +222,34 @@ describe("desplegar-prod.sh · guardas que abortan sin DEPLOY VERIFICADO", () =>
     });
   }
 
+  // E3b-12 (P-6): verificar_roles pide también inv_respaldo (3 roles) y su mensaje lo nombra.
+  it("verificar_roles consulta los tres roles: inv_dueno, inv_app e inv_respaldo", async () => {
+    const { falsos, env, script } = preparar();
+    expect((await correr(script, [ID], env)).status).toBe(0);
+    const consulta = falsos.llamadas().find((l) => l.includes("psql") && l.includes("-c"));
+    expect(consulta, "control: el registro ve la consulta de roles").toBeDefined();
+    const sql = consulta![consulta!.indexOf("-c") + 1] ?? "";
+    const nombres = [...(sql.match(/rolname IN \(([^)]*)\)/)?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+    expect(nombres).toEqual(["inv_app", "inv_dueno", "inv_respaldo"]);
+  });
+
+  for (const cuenta of ["0", "2"]) {
+    it(`con ${cuenta} de los 3 roles aborta y el mensaje nombra inv_respaldo`, async () => {
+      const { env, script } = preparar({ FALSO_ROLES: cuenta });
+      const r = await correr(script, [ID], env);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).not.toMatch(/DEPLOY VERIFICADO/);
+      expect(r.stderr).toMatch(/inv_respaldo/);
+    });
+  }
+
+  it("con los 3 roles (la cuenta que devuelve la base es 3) el despliegue sigue", async () => {
+    const { env, script } = preparar({ FALSO_ROLES: "3" });
+    const r = await correr(script, [ID], env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/DEPLOY VERIFICADO/);
+  });
+
   it("el candado común ocupado dice «PI desplegando»", async () => {
     const { env, script } = preparar({ FALSO_FLOCK_OCUPADO: "9" });
     expect((await correr(script, [ID], env)).stderr).toMatch(/PI desplegando/);

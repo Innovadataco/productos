@@ -65,7 +65,9 @@ if [ "${1:-}" = "compose" ]; then
           printf 'PGDMP-TEXTO-PLANO-%s' "${FALSO_MARCA:-marca}"; exit 0 ;;
         *" psql "*)
           if [ -n "${FALSO_STDIN:-}" ]; then cat >"${FALSO_STDIN}"; else cat >/dev/null; fi
-          printf '%s\n' "${FALSO_ROLES:-2}"; exit "${FALSO_PSQL_RC:-0}" ;;
+          # Sin FALSO_ROLES, responde cuántos roles nombra la consulta (verificar_roles): así «están todos» vale para 2 o para 3 roles.
+          n_roles_consulta="$(printf '%s' "$todo" | grep -o "'inv_[a-z_]*'" | wc -l | tr -d ' ')"; [ "$n_roles_consulta" != "0" ] || n_roles_consulta=2
+          printf '%s\n' "${FALSO_ROLES:-$n_roles_consulta}"; exit "${FALSO_PSQL_RC:-0}" ;;
       esac
       exit 0 ;;
     run)

@@ -61,7 +61,8 @@ const CLAVE_APP = "e".repeat(48);
 const CLAVE_PRECIOS = "f".repeat(48);
 const CLAVE_IA = "7c".repeat(24);
 const CLAVE_ALERTAS = "3b".repeat(24);
-const ROLES = "('inv_dueno','inv_app','inv_precios','inv_ia','inv_alertas','inv_lectura')";
+const CLAVE_RESPALDO = "9a".repeat(24);
+const ROLES = "('inv_dueno','inv_app','inv_precios','inv_ia','inv_alertas','inv_lectura','inv_respaldo')";
 
 const conBase = (usuario: string, clave: string | null, base: string) => {
   const u = new URL(URL_BASE);
@@ -133,6 +134,7 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
     await app?.$disconnect();
     if (creado) {
       await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${BASE_PRUEBA} WITH (FORCE)`);
+      await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_respaldo");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_lectura");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_alertas");
       await admin.$executeRawUnsafe("DROP ROLE IF EXISTS inv_ia");
@@ -1580,6 +1582,243 @@ describe.skipIf(!EN_CI && !PG_REAL_LOCAL)("roles de producción en PostgreSQL re
           if (!(e instanceof Deshacer)) throw e;
         });
       expect(resultados).toEqual([null, "42501", "42501"]);
+    });
+  });
+
+  // inv_respaldo (E3b-12, el respaldo diario; M2 de E3b): con el SQL de crear-roles-prod.sh (NOLOGIN) y, después, el LOGIN con su clave, como hace la entrada de psql. Lee
+  // por GRANT EXPLÍCITOS (USAGE de public, SELECT de todas las tablas y secuencias de public, y los privilegios por defecto de inv_dueno para lo que se cree después), sin
+  // NINGUNA membresía (ni pg_read_all_data), nunca lee pg_authid y no escribe nada. Aquí corren los roles de verdad (CI o INV_ROLES_PG_REAL=1); el
+  // `pg_dump -Fc` como inv_respaldo (rc 0) no se prueba en este archivo: va en el guion de la efímera de E3b-12 (necesita el cliente pg_dump de la versión del servidor).
+  describe("inv_respaldo: el rol del respaldo diario", () => {
+    const creaciones: Array<ReturnType<typeof ejecutarSql>> = [];
+    let respaldo: PrismaClient;
+    let dueno: PrismaClient;
+    const negadoAl = async (sql: string) => {
+      await expect(respaldo.$executeRawUnsafe(sql), sql).rejects.toThrow(/42501|permission denied|must be owner/);
+    };
+    // Cliente superusuario sobre BASE_PRUEBA, solo para las mutaciones de abajo (cada una dentro de una transacción que siempre se deshace).
+    let superBase: PrismaClient;
+    class Deshacer extends Error {}
+
+    // Los tres chequeos: el mismo texto corre limpio (desde dueno) y bajo su mutación (desde la transacción). BASE_PRUEBA es la base a la que están conectados los dos clientes.
+    const SQL_CONNECT_UNICO = `SELECT CASE WHEN a.grantee = 0::oid THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, a.privilege_type AS privilegio, a.is_grantable AS grantable
+      FROM pg_database d, aclexplode(d.datacl) a
+      WHERE d.datname = current_database() AND (a.grantee = 0::oid OR a.grantee = 'inv_respaldo'::regrole)
+      ORDER BY 1, 2`;
+    const SQL_CREATE = "SELECT has_database_privilege('inv_respaldo', current_database(), 'CREATE') AS crea_base, has_schema_privilege('inv_respaldo', 'public', 'CREATE') AS crea_en_public";
+    const SQL_CATALOGOS = `SELECT
+      (SELECT count(*)::int FROM pg_class c, aclexplode(c.relacl) a WHERE a.grantee = 'inv_respaldo'::regrole) AS relaciones,
+      (SELECT count(*)::int FROM pg_attribute t, aclexplode(t.attacl) a WHERE a.grantee = 'inv_respaldo'::regrole) AS columnas,
+      (SELECT count(*)::int FROM pg_proc p, aclexplode(p.proacl) a WHERE a.grantee = 'inv_respaldo'::regrole) AS funciones,
+      (SELECT count(*)::int FROM pg_namespace n, aclexplode(n.nspacl) a WHERE a.grantee = 'inv_respaldo'::regrole) AS esquemas,
+      (SELECT count(*)::int FROM pg_default_acl d, aclexplode(d.defaclacl) a WHERE a.grantee = 'inv_respaldo'::regrole) AS por_defecto`;
+    const SQL_CONTEXTO = "SELECT current_database() AS base";
+    const CONNECT_LIMPIO = [{ grantee: "inv_respaldo", privilegio: "CONNECT", grantable: false }];
+    const CREATE_LIMPIO = [{ crea_base: false, crea_en_public: false }];
+    // Relaciones: las tablas, particiones y secuencias de public (el esquema no tiene vistas), cada una con SELECT; ningún permiso de columna ni de función; 1 esquema (public,
+    // USAGE) y 2 privilegios por defecto (SELECT en tablas y en secuencias, de inv_dueno en public). `relaciones` se mide en cada corrida: lo que crea el migrador cambia.
+    const SQL_RELACIONES_DE_PUBLIC = "SELECT count(*)::int AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'S')";
+    const catalogosLimpios = async () => [{ relaciones: (await dueno.$queryRawUnsafe<Array<{ n: number }>>(SQL_RELACIONES_DE_PUBLIC))[0]!.n, columnas: 0, funciones: 0, esquemas: 1, por_defecto: 2 }];
+
+    beforeAll(async () => {
+      const sqlRol = funcion(ruta008("scripts/crear-roles-prod.sh"), "sql_rol_respaldo", { PATH: process.env.PATH });
+      if (sqlRol.status !== 0) throw new Error(`sql_rol_respaldo: ${sqlRol.stderr}`);
+      const archivo = path.join(carpetaTemporal("rol-respaldo"), "rol-respaldo.sql");
+      writeFileSync(archivo, sqlRol.stdout);
+      for (let i = 0; i < 2; i += 1) creaciones.push(ejecutarSql(archivo, superusuario(BASE_PRUEBA)));
+      const enPrueba = new PrismaClient({ datasources: { db: { url: superusuario(BASE_PRUEBA) } } });
+      await enPrueba.$executeRawUnsafe(`ALTER ROLE inv_respaldo WITH LOGIN PASSWORD '${CLAVE_RESPALDO}'`);
+      await enPrueba.$disconnect();
+      dueno = new PrismaClient({ datasources: { db: { url: conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA) } } });
+      respaldo = new PrismaClient({ datasources: { db: { url: `${conBase("inv_respaldo", CLAVE_RESPALDO, BASE_PRUEBA)}&connection_limit=1` } } });
+      superBase = new PrismaClient({ datasources: { db: { url: `${superusuario(BASE_PRUEBA)}&connection_limit=1` } } });
+    }, 120_000);
+
+    afterAll(async () => {
+      await superBase?.$disconnect();
+      await respaldo?.$disconnect();
+      await dueno?.$disconnect();
+    });
+
+    it("la función del script se ejecuta dos veces sin error", () => {
+      for (const c of creaciones) expect(c.status, c.stderr).toBe(0);
+    });
+
+    it("atributos: con LOGIN y clave, INHERIT, sin superusuario, sin crear bases ni roles, sin replicación ni BYPASSRLS, 2 conexiones y sin parámetros propios", async () => {
+      const filas = await admin.$queryRawUnsafe<Array<Record<string, unknown>>>(
+        "SELECT rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolconnlimit, rolconfig IS NULL AS sin_ajustes FROM pg_roles WHERE rolname = 'inv_respaldo'",
+      );
+      expect(filas).toEqual([
+        { rolcanlogin: true, rolinherit: true, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolconnlimit: 2, sin_ajustes: true },
+      ]);
+      const clave = await admin.$queryRawUnsafe<Array<{ con_clave: boolean }>>("SELECT rolpassword IS NOT NULL AS con_clave FROM pg_authid WHERE rolname = 'inv_respaldo'");
+      expect(clave).toEqual([{ con_clave: true }]);
+      const ajustes = await admin.$queryRawUnsafe<Array<{ n: bigint }>>("SELECT count(*) AS n FROM pg_db_role_setting WHERE setrole = 'inv_respaldo'::regrole");
+      expect(Number(ajustes[0]!.n)).toBe(0);
+    });
+
+    // M2: ninguna membresía, en los dos sentidos, y no hereda pg_read_all_data.
+    it("pg_auth_members: cero filas de inv_respaldo, ni como miembro ni como rol, y pg_has_role de pg_read_all_data da false", async () => {
+      const filas = await admin.$queryRawUnsafe<Array<{ n: bigint }>>(
+        "SELECT count(*) AS n FROM pg_auth_members WHERE member = 'inv_respaldo'::regrole OR roleid = 'inv_respaldo'::regrole",
+      );
+      expect(Number(filas[0]!.n)).toBe(0);
+      const hereda = await admin.$queryRawUnsafe<Array<{ hereda: boolean }>>("SELECT pg_has_role('inv_respaldo', 'pg_read_all_data', 'USAGE') AS hereda");
+      expect(hereda).toEqual([{ hereda: false }]);
+    });
+
+    it("en la base solo tiene CONNECT, sin opción de re-conceder; no crea nada ni en la base ni en public", async () => {
+      // Las tres lecturas van desde dueno (conectado a BASE_PRUEBA): admin está en otra base y vería otro datacl y otros catálogos.
+      const contexto = await dueno.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+      expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      const acl = await dueno.$queryRawUnsafe<Array<{ grantee: string; privilegio: string; grantable: boolean }>>(SQL_CONNECT_UNICO);
+      expect(acl).toEqual(CONNECT_LIMPIO);
+      const crea = await dueno.$queryRawUnsafe<Array<Record<string, boolean>>>(SQL_CREATE);
+      expect(crea).toEqual(CREATE_LIMPIO);
+    });
+
+    it("solo los permisos de su diseño: SELECT en las relaciones de public, 0 en columnas y funciones, 1 esquema (USAGE) y 2 privilegios por defecto", async () => {
+      // Los catálogos son de cada base: se leen desde dueno (BASE_PRUEBA), no desde admin.
+      const contexto = await dueno.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+      expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      const filas = await dueno.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS);
+      const esperado = await catalogosLimpios();
+      expect(esperado[0]!.relaciones, "precondición: public tiene relaciones").toBeGreaterThan(1);
+      expect(filas).toEqual(esperado);
+      // Cada relación r/p/S de public: exactamente SELECT, sin GRANT OPTION.
+      const distintas = await dueno.$queryRawUnsafe<Array<{ n: number }>>(
+        `SELECT count(*)::int AS n FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'S')
+         AND (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM aclexplode(c.relacl) a WHERE a.grantee = 'inv_respaldo'::regrole) IS DISTINCT FROM ARRAY['SELECT']::text[]`,
+      );
+      expect(distintas).toEqual([{ n: 0 }]);
+    });
+
+    it("con su clave: lee las tablas del dueño por sus GRANT, y también una que cree inv_dueno DESPUÉS (privilegios por defecto)", async () => {
+      await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM orden")).resolves.toBeDefined();
+      await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM usuario")).resolves.toBeDefined();
+      await dueno.$executeRawUnsafe("CREATE TABLE respaldo_posterior_ficticia (id serial)");
+      try {
+        await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM respaldo_posterior_ficticia")).resolves.toBeDefined();
+        await expect(respaldo.$queryRawUnsafe("SELECT last_value FROM respaldo_posterior_ficticia_id_seq")).resolves.toBeDefined();
+      } finally {
+        await dueno.$executeRawUnsafe("DROP TABLE respaldo_posterior_ficticia");
+      }
+    });
+
+    it("no lee pg_authid (42501), ni entera ni una columna", async () => {
+      await negadoAl("SELECT 1 FROM pg_catalog.pg_authid LIMIT 1");
+      await negadoAl("SELECT rolpassword FROM pg_catalog.pg_authid LIMIT 1");
+      const lee = await admin.$queryRawUnsafe<Array<{ lee: boolean }>>("SELECT has_table_privilege('inv_respaldo', 'pg_catalog.pg_authid', 'SELECT') AS lee");
+      expect(lee).toEqual([{ lee: false }]);
+    });
+
+    // El migrador (privilegios.sql) corre en cada despliegue como inv_dueno: no debe quitarle nada a inv_respaldo (su REVOKE ALL ON ALL TABLES nombra a los demás roles, no a este).
+    it("privilegios.sql, corrido otra vez, no le quita ni le da nada a inv_respaldo: mismos permisos y misma lectura", async () => {
+      const foto = async () => ({
+        catalogos: await dueno.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS),
+        relaciones: await dueno.$queryRawUnsafe(
+          `SELECT c.relname, a.privilege_type FROM pg_class c, aclexplode(c.relacl) a WHERE c.relnamespace = 'public'::regnamespace AND a.grantee = 'inv_respaldo'::regrole ORDER BY 1, 2`,
+        ),
+        esquema: await dueno.$queryRawUnsafe(`SELECT a.privilege_type FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'public' AND a.grantee = 'inv_respaldo'::regrole`),
+      });
+      const antes = await foto();
+      const r = ejecutarSql(ruta008("docker/migrador/privilegios.sql"), conBase("inv_dueno", CLAVE_DUENO, BASE_PRUEBA));
+      expect(r.status, r.stderr).toBe(0);
+      expect(await foto()).toEqual(antes);
+      expect(antes.catalogos).toEqual(await catalogosLimpios());
+      await expect(respaldo.$queryRawUnsafe("SELECT count(*) FROM orden")).resolves.toBeDefined();
+      await negadoAl("SELECT 1 FROM pg_catalog.pg_authid LIMIT 1");
+    });
+
+    it("no escribe ni crea ni cambia estructura (42501) y no puede pasar a pg_read_all_data con SET ROLE", async () => {
+      for (const sql of [
+        "INSERT INTO usuario (id) SELECT 'x' WHERE false",
+        "UPDATE usuario SET activo = activo WHERE false",
+        "DELETE FROM usuario WHERE false",
+        "TRUNCATE orden",
+        "CREATE TABLE intruso_respaldo (id int)",
+        "CREATE SCHEMA intruso_respaldo",
+        "ALTER TABLE orden DISABLE TRIGGER ALL",
+        "SET ROLE pg_read_all_data",
+      ]) {
+        await negadoAl(sql);
+      }
+    });
+
+    // Mutaciones de los tres chequeos (condición del Líder): cada una en su transacción, que siempre se deshace con Deshacer. Cualquier otro error deja el it en rojo.
+    it("mutación a: GRANT CONNECT sobre la base a PUBLIC, y el chequeo del CONNECT único lo ve", async () => {
+      let contexto: Array<{ base: string }> = [];
+      let chequeo: Array<{ grantee: string; privilegio: string; grantable: boolean }> = [];
+      await expect(
+        superBase.$transaction(async (tx) => {
+          contexto = await tx.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+          await tx.$executeRawUnsafe(`GRANT CONNECT ON DATABASE ${BASE_PRUEBA} TO PUBLIC`);
+          chequeo = await tx.$queryRawUnsafe<Array<{ grantee: string; privilegio: string; grantable: boolean }>>(SQL_CONNECT_UNICO);
+          throw new Deshacer();
+        }),
+      ).rejects.toBeInstanceOf(Deshacer);
+      expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      expect(chequeo).not.toEqual(CONNECT_LIMPIO);
+      expect(chequeo).toContainEqual({ grantee: "PUBLIC", privilegio: "CONNECT", grantable: false });
+    });
+
+    it("mutación b: GRANT CREATE sobre la base y sobre public a inv_respaldo, y el chequeo del CREATE lo ve", async () => {
+      let contexto: Array<{ base: string }> = [];
+      let chequeo: Array<Record<string, boolean>> = [];
+      await expect(
+        superBase.$transaction(async (tx) => {
+          contexto = await tx.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+          await tx.$executeRawUnsafe(`GRANT CREATE ON DATABASE ${BASE_PRUEBA} TO inv_respaldo`);
+          await tx.$executeRawUnsafe("GRANT CREATE ON SCHEMA public TO inv_respaldo");
+          chequeo = await tx.$queryRawUnsafe<Array<Record<string, boolean>>>(SQL_CREATE);
+          throw new Deshacer();
+        }),
+      ).rejects.toBeInstanceOf(Deshacer);
+      expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      expect(chequeo).toEqual([{ crea_base: true, crea_en_public: true }]);
+    });
+
+    it("mutación c: un permiso más de inv_respaldo sobre una tabla, una columna, una función, un esquema y los privilegios por defecto, y cada uno de los cinco conteos sube exactamente 1 sobre la línea base", async () => {
+      let contexto: Array<{ base: string }> = [];
+      let base: Array<Record<string, number>> = [];
+      let chequeo: Array<Record<string, number>> = [];
+      await expect(
+        superBase.$transaction(async (tx) => {
+          contexto = await tx.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+          // La línea base, medida aquí mismo y ANTES de mutar (en la misma transacción): la mutación se compara contra ella, no contra constantes.
+          base = await tx.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS);
+          await tx.$executeRawUnsafe("CREATE SCHEMA rb_mut_esquema");
+          await tx.$executeRawUnsafe("CREATE TABLE rb_mut_esquema.rb_mut_tabla (x int)");
+          await tx.$executeRawUnsafe("CREATE FUNCTION rb_mut_esquema.rb_mut_funcion() RETURNS int LANGUAGE sql AS 'SELECT 1'");
+          await tx.$executeRawUnsafe("GRANT SELECT ON rb_mut_esquema.rb_mut_tabla TO inv_respaldo");
+          await tx.$executeRawUnsafe("GRANT SELECT (x) ON rb_mut_esquema.rb_mut_tabla TO inv_respaldo");
+          await tx.$executeRawUnsafe("GRANT EXECUTE ON FUNCTION rb_mut_esquema.rb_mut_funcion() TO inv_respaldo");
+          await tx.$executeRawUnsafe("GRANT USAGE ON SCHEMA rb_mut_esquema TO inv_respaldo");
+          await tx.$executeRawUnsafe("ALTER DEFAULT PRIVILEGES IN SCHEMA rb_mut_esquema GRANT SELECT ON TABLES TO inv_respaldo");
+          chequeo = await tx.$queryRawUnsafe<Array<Record<string, number>>>(SQL_CATALOGOS);
+          throw new Deshacer();
+        }),
+      ).rejects.toBeInstanceOf(Deshacer);
+      expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      // Control: la línea base es la limpia (relaciones = las de public, 0 columnas, 0 funciones, 1 esquema, 2 por defecto); si no lo fuera, el «+1» no probaría nada.
+      expect(base).toEqual(await catalogosLimpios());
+      expect(chequeo).toHaveLength(1);
+      const antes = base[0]!;
+      expect(chequeo[0]).toEqual({
+        relaciones: antes.relaciones! + 1,
+        columnas: antes.columnas! + 1,
+        funciones: antes.funciones! + 1,
+        esquemas: antes.esquemas! + 1,
+        por_defecto: antes.por_defecto! + 1,
+      });
+    });
+
+    it("después de las mutaciones: los tres chequeos vuelven a dar los valores limpios (las transacciones no dejaron nada)", async () => {
+      const contexto = await dueno.$queryRawUnsafe<Array<{ base: string }>>(SQL_CONTEXTO);
+      expect(contexto).toEqual([{ base: BASE_PRUEBA }]);
+      expect(await dueno.$queryRawUnsafe(SQL_CONNECT_UNICO)).toEqual(CONNECT_LIMPIO);
+      expect(await dueno.$queryRawUnsafe(SQL_CREATE)).toEqual(CREATE_LIMPIO);
+      expect(await dueno.$queryRawUnsafe(SQL_CATALOGOS)).toEqual(await catalogosLimpios());
     });
   });
 });

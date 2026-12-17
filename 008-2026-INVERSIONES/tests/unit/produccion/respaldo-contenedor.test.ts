@@ -31,7 +31,7 @@ function preparar(extra: Record<string, string> = {}) {
     PATH: `${bin}:${process.env.PATH}`,
     HOME: dir,
     FALSO_REGISTRO: registro,
-    DATABASE_URL: `postgresql://inv_dueno:${CLAVE}@inv-008-db:5432/inversiones?schema=public&connection_limit=3`,
+    DATABASE_URL: `postgresql://inv_respaldo:${CLAVE}@inv-008-db:5432/inversiones`,
     AGE_PUBLICA: PUBLICA,
     RESPALDO_DIR: respaldos,
     RESPALDO_ESTADO_DIR: path.join(dir, "estado"),
@@ -120,7 +120,7 @@ describe("respaldo.sh --ahora", () => {
     const r = preparar();
     expect(r.correr(["--ahora"]).status).toBe(0);
     const registro = readFileSync(r.registro, "utf8");
-    expect(registro).toContain("PG:inv_dueno@inv-008-db:5432/inversiones");
+    expect(registro).toContain("PG:inv_respaldo@inv-008-db:5432/inversiones");
     expect(registro).not.toContain(CLAVE);
     expect(registro).toMatch(/^pg_dump\|-Fc$/m);
   });
@@ -185,6 +185,28 @@ describe("respaldo.sh --ahora", () => {
     const nuevo = res.stdout.trim();
     expect(nuevo).toMatch(new RegExp(`^${r.respaldos}/inv-008-\\d{8}-\\d{6}(-semanal)?\\.dump\\.age$`));
     expect(existsSync(nuevo) && existsSync(`${nuevo}.sha256`)).toBe(true);
+  });
+});
+
+// E3b-12 (P-6): el contenedor solo respalda con el rol de solo lectura. Si el compose volviera a pasarle la credencial del dueño (DDL y escritura), sale sin respaldar.
+describe("respaldo.sh · guarda: solo se conecta como inv_respaldo", () => {
+  for (const usuario of ["inv_dueno", "inv_app", "inv_respaldo2", "postgres"]) {
+    it(`con la URL de ${usuario}: sale con código distinto de 0 y un mensaje que nombra inv_respaldo, sin llamar a pg_dump ni dejar archivos`, () => {
+      const r = preparar();
+      const res = r.correr(["--ahora"], { DATABASE_URL: `postgresql://${usuario}:${CLAVE}@inv-008-db:5432/inversiones` });
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toMatch(/inv_respaldo/);
+      expect(res.stderr).not.toContain(CLAVE);
+      expect(readFileSync(r.registro, "utf8")).not.toMatch(/^pg_dump\|/m);
+      expect(archivosDe(r.respaldos)).toEqual([]);
+    });
+  }
+
+  it("con inv_respaldo sí respalda, y pg_dump va serial: sin -j ni --jobs (un solo pg_dump usa 1 de las 2 conexiones del rol)", () => {
+    const r = preparar();
+    expect(r.correr(["--ahora"]).status).toBe(0);
+    const llamadas = readFileSync(r.registro, "utf8").split("\n").filter((l) => l.startsWith("pg_dump|"));
+    expect(llamadas).toEqual(["pg_dump|-Fc"]);
   });
 });
 

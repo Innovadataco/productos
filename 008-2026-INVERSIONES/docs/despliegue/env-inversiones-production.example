@@ -13,16 +13,20 @@
 # Superusuario de PostgreSQL. Solo lo usa la imagen de la base al crearse.   openssl rand -hex 32
 INV_POSTGRES_CLAVE=
 
-# Rol inv_dueno: migrador, comandos de carga, acceso inicial y respaldo diario.   clave: openssl rand -hex 32
+# Rol inv_dueno: migrador, comandos de carga y acceso inicial.   clave: openssl rand -hex 32
 # (solo letras y números: va dentro de la URL sin codificar)
 INV_DUENO_DATABASE_URL=postgresql://inv_dueno:<clave>@inv-008-db:5432/inversiones?schema=public&connection_limit=3
 
 # Rol inv_app: la app. Clave DISTINTA de la de inv_dueno.   openssl rand -hex 32
 INV_APP_DATABASE_URL=postgresql://inv_app:<clave>@inv-008-db:5432/inversiones?schema=public&connection_limit=5
 
+# Rol inv_respaldo: el respaldo diario (pg_dump de solo lectura). OBLIGATORIA: el compose la exige y crear-roles-prod.sh aborta sin ella. Clave distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_precios, inv_ia e inv_alertas) y de INV_POSTGRES_CLAVE, que el script no compara.
+# openssl rand -hex 32   (solo letras y números)
+INV_RESPALDO_DATABASE_URL=postgresql://inv_respaldo:<clave>@inv-008-db:5432/inversiones
+
 # Rol inv_precios: el servicio de precios (cierres de Yahoo y valor de unidad de la SFC). crear-roles-prod.sh crea el
 # rol siempre: sin esta línea queda NOLOGIN y sin clave (también si ya la tenía); con ella, LOGIN y su clave; con la
-# línea vacía o mal formada, aborta. Clave DISTINTA de las otras dos.   openssl rand -hex 32   (cómo agregarla sin
+# línea vacía o mal formada, aborta. Clave distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_ia, inv_alertas e inv_respaldo) y de INV_POSTGRES_CLAVE, que el script no compara.   openssl rand -hex 32   (cómo agregarla sin
 # verla: produccion.md §2)
 # INV_PRECIOS_DATABASE_URL=postgresql://inv_precios:<clave>@inv-008-db:5432/inversiones?connection_limit=2
 
@@ -47,7 +51,7 @@ INV_APP_DATABASE_URL=postgresql://inv_app:<clave>@inv-008-db:5432/inversiones?sc
 
 # OPCIONALES · el servicio de IA (inv-008-ia, E6, D-026). Sin ellas nada se cae: el servicio queda en espera.
 # - La URL del rol inv_ia (el servicio de los resúmenes): la misma regla de inv_precios (el rol existe siempre; sin la
-#   línea queda NOLOGIN y sin clave). Clave DISTINTA de las otras tres.   openssl rand -hex 32   (produccion.md §2)
+#   línea queda NOLOGIN y sin clave). Clave distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_precios, inv_alertas e inv_respaldo) y de INV_POSTGRES_CLAVE, que el script no compara.   openssl rand -hex 32   (produccion.md §2)
 # INV_IA_DATABASE_URL=postgresql://inv_ia:<clave>@inv-008-db:5432/inversiones?connection_limit=2
 # - El token que comparten la app y el servicio de IA para los pedidos a demanda («Identificar» y «Probar»): 43 a 128
 #   caracteres de base64url.   openssl rand -base64 48 | tr -d '\n=' | tr '+/' '-_'
@@ -60,7 +64,7 @@ INV_APP_DATABASE_URL=postgresql://inv_app:<clave>@inv-008-db:5432/inversiones?sc
 
 # OPCIONAL · el servicio de las alertas (inv-008-alertas, contenedor propio). Sin la línea nada se cae: el servicio queda en espera.
 # - La URL del rol inv_alertas: la misma regla de inv_precios e inv_ia (el rol existe siempre; sin la línea queda NOLOGIN y sin clave).
-#   Clave DISTINTA de las otras.   openssl rand -hex 32   (produccion.md §2)
+#   Clave distinta de la de cada uno de los otros cinco roles (inv_dueno, inv_app, inv_precios, inv_ia e inv_respaldo) y de INV_POSTGRES_CLAVE, que el script no compara.   openssl rand -hex 32   (produccion.md §2)
 # INV_ALERTAS_DATABASE_URL=postgresql://inv_alertas:<clave>@inv-008-db:5432/inversiones?connection_limit=2
 # La rueda de las alertas (cada 5 min, de 9:30 a 16:05 COT) la enciende el MISMO INV_INTRADIA_ENCENDIDO de arriba (precios cada
 # minuto): una sola línea para los dos servicios. Apagado, las alertas se evalúan solo a las 18:15.
@@ -96,6 +100,7 @@ INV_RESPALDO_GID=
 # INV_RESPALDO_HORA=0230
 
 # ---
+# v1.6 · 2026-12-10 · 13:54 (-05) · Inversiones · Desarrollo Inv (E3b-12, A8-b) · la cláusula de clave distinta lista, en cada línea, los otros cinco roles sin el propio, y INV_POSTGRES_CLAVE; la de inv_respaldo queda igual; INV_RESPALDO_DATABASE_URL, con la cláusula nueva
 # v1.5 · 2026-11-26 · 06:10 (-05) · Inversiones · Fábrica Inversiones (frente alertas-pantalla, PR-C) · INV_ALERTAS_DATABASE_URL del rol inv_alertas, opcional; el intradía de las alertas es el mismo INV_INTRADIA_ENCENDIDO
 # v1.4 · 2026-11-23 · 20:11 (-05) · Inversiones · Fábrica Inversiones (frente servicio-ia) · INV_IA_DATABASE_URL, INV_IA_SERVICIO_TOKEN e INV_IA_DIR_COMPARTIDA, opcionales
 # v1.3 · 2026-11-21 · 18:32 (-05) · Inversiones · Fábrica Inversiones (frente precios-integridad) · inv_precios existe siempre: sin la línea queda NOLOGIN y sin clave

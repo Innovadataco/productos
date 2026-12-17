@@ -95,6 +95,7 @@ describe("inv-008-precios · solo la credencial de inv_precios (sin el secreto n
       [
         "INV_POSTGRES_CLAVE=clave-ficticia", "INV_APP_DATABASE_URL=postgresql://ficticio:ficticio@inv-008-db:5432/ficticia_test",
         "INV_DUENO_DATABASE_URL=postgresql://ficticio:ficticio@inv-008-db:5432/ficticia_test", "INV_AUTH_SECRET=ficticio",
+        "INV_RESPALDO_DATABASE_URL=postgresql://ficticio:ficticio@inv-008-db:5432/ficticia_test",
         "INV_CIFRADO_CLAVE_ACTIVA=v1", "INV_CIFRADO_CLAVE_V1=ficticia", "APP_ORIGEN=https://ficticio.invalid", "INV_AGE_PUBLICA=age1ficticia",
         "INV_RESPALDO_GID=14613", "INV_TELEGRAM_BOT_TOKEN=ficticio", "INV_TELEGRAM_CHAT_ID=1237", "",
       ].join("\n"),

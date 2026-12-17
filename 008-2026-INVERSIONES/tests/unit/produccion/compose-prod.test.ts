@@ -344,10 +344,10 @@ describe("docker-compose.prod.yml · variables: un solo archivo de producción, 
     expect(s("inv-008-migrador").environment?.DATABASE_URL).toBe("${INV_DUENO_DATABASE_URL:?falta INV_DUENO_DATABASE_URL}");
   });
 
-  it("el respaldo recibe su URL (rol inv_dueno), la clave PÚBLICA de age, la hora y el grupo de lectura", () => {
+  it("el respaldo recibe su URL (rol inv_respaldo, E3b-12), la clave PÚBLICA de age, la hora y el grupo de lectura", () => {
     expect(claves("inv-008-respaldo")).toEqual(["AGE_PUBLICA", "DATABASE_URL", "RESPALDO_GID", "RESPALDO_HORA", "TZ"]);
     expect(s("inv-008-respaldo").environment?.AGE_PUBLICA).toBe("${INV_AGE_PUBLICA:?falta INV_AGE_PUBLICA}");
-    expect(s("inv-008-respaldo").environment?.DATABASE_URL).toBe("${INV_DUENO_DATABASE_URL:?falta INV_DUENO_DATABASE_URL}");
+    expect(s("inv-008-respaldo").environment?.DATABASE_URL).toBe("${INV_RESPALDO_DATABASE_URL:?falta INV_RESPALDO_DATABASE_URL}");
     expect(s("inv-008-respaldo").environment?.RESPALDO_GID).toBe("${INV_RESPALDO_GID:?falta INV_RESPALDO_GID}");
   });
 
@@ -378,5 +378,32 @@ describe("docker-compose.prod.yml · variables: un solo archivo de producción, 
         else expect(v, `${nombre} · ${k}`).toMatch(/^\$\{[A-Z0-9_]+:\?[^}]+\}$/);
       }
     }
+  });
+});
+
+// E3b-12: la credencial del dueño (DDL y escritura) ya no la lleva ningún contenedor permanente; el respaldo lee con la suya, de solo lectura.
+describe("docker-compose.prod.yml · quién interpola cada credencial (E3b-12)", () => {
+  const quienesInterpolan = (variable: string) =>
+    Object.entries(compose.services)
+      .filter(([, srv]) => JSON.stringify(srv).includes(variable))
+      .map(([nombre]) => nombre)
+      .sort();
+
+  it("INV_DUENO_DATABASE_URL solo la interpola el migrador (un solo uso)", () => {
+    expect(quienesInterpolan("INV_DUENO_DATABASE_URL")).toEqual(["inv-008-migrador"]);
+  });
+
+  it("INV_RESPALDO_DATABASE_URL solo la interpola el respaldo", () => {
+    expect(quienesInterpolan("INV_RESPALDO_DATABASE_URL")).toEqual(["inv-008-respaldo"]);
+  });
+
+  it("el comentario del servicio de respaldo dice que usa el rol inv_respaldo y ya no el rol inv_dueno", () => {
+    const antes = texto.split("\n  inv-008-respaldo:\n")[0]!.split("\n");
+    const comentario: string[] = [];
+    for (let i = antes.length - 1; i >= 0 && antes[i]!.trim().startsWith("#"); i -= 1) comentario.unshift(antes[i]!);
+    const bloque = comentario.join("\n");
+    expect(bloque.length).toBeGreaterThan(0);
+    expect(bloque).toContain("inv_respaldo");
+    expect(bloque).not.toMatch(/rol inv_dueno/);
   });
 });
