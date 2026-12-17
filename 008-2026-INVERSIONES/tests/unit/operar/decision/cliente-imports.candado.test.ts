@@ -21,7 +21,7 @@ const HOJAS: Readonly<Record<string, string>> = {
 };
 /** PREVIOS (deuda, no hojas), por archivo: ya estaban antes de E2' y no se tocan en esta entrega. La verificación del bundle va a E3'. */
 const PREVIOS: Readonly<Record<string, readonly string[]>> = {
-  "src/app/operar/Simulador.tsx": ["@/operar/pantalla/aviso-precio", "@/operar/pantalla/precio-sugerido", "@/operar/pantalla/precio-yahoo"],
+  "src/app/operar/Simulador.tsx": ["@/operar/pantalla/aviso-precio", "@/operar/pantalla/precio-sugerido", "@/operar/pantalla/precio-yahoo", "@/operar/pantalla/marca-del-cliente"],
   "src/app/operar/hoja/GraficaHoja.tsx": ["@/operar/hoja/serie"],
   "src/app/operar/decision/formato.ts": ["@prisma/client"],
   "src/app/operar/decision/vista-senales.ts": ["@prisma/client"],
@@ -71,6 +71,13 @@ describe("el cliente solo importa del dominio lo que está en la lista", () => {
   });
   it("cada previo listado existe de verdad en su archivo (la lista no acumula basura)", () => {
     for (const [ruta, mods] of Object.entries(PREVIOS)) for (const m of mods) expect(enEjecucion(ruta), `${ruta} ya no importa ${m}`).toContain(m);
+  });
+  // E3b (a) · A5 · `marca-del-cliente` (la marca «escrito por Jelk» que pone el formulario) no es un previo de E2' ni una hoja (importa una hoja), pero los PREVIOS no se siguen: se comprueba aquí que solo trae
+  // la hoja de la clave y su valor, sin ningún módulo de servidor.
+  it("marca-del-cliente solo importa una hoja de la marca (sin imports de ejecución), y esa hoja no importa nada", () => {
+    const ruta = "src/operar/pantalla/marca-del-cliente.ts";
+    expect(enEjecucion(ruta)).toEqual(["./marca-precio-escrito"]);
+    expect(enEjecucion("src/operar/pantalla/marca-precio-escrito.ts")).toEqual([]);
   });
 });
 

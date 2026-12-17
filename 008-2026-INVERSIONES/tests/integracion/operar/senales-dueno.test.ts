@@ -71,14 +71,22 @@ const DIA_MS = 86_400_000;
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 const ORIGEN = ORIGENES_DESARROLLO[0]!;
 const ORD = "Fecha y hora,Símbolo de la acción,Tipo de orden,Estado,Acciones completadas,Acciones pendientes,Precio por acción,Total invertido,Valor comisión,Total estimado\n";
-const SEIS_CLAVES = ["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"];
-const CON_UMBRAL = ["dividendo", "comision", "puntas"];
+const SIETE_CLAVES = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"];
+const CON_UMBRAL = ["dividendo", "comision", "historia", "puntas"];
 const FORJADO = /"(?:AVISO|SIN_AVISO|ROJO)"/;
 const email = `dueno-sd-${corrida}@ejemplo.invalid`;
 let duenoId = "";
 let familiaId = "";
 const cargas: string[] = [];
 const versionesTarifa: number[] = [];
+
+/** Los 260 días hábiles sembrados por especie, ascendentes, hasta el 30-dic-2027 (E3b: la señal 5 los lee todos: están dentro de su ventana). */
+function diasSembrados(): Date[] {
+  const dias: Date[] = [];
+  for (let d = new Date("2027-12-30T00:00:00Z"); dias.length < 260; d = new Date(d.getTime() - DIA_MS)) if (d.getUTCDay() % 6 !== 0) dias.unshift(d);
+  return dias;
+}
+const precioSembrado = (j: number): Prisma.Decimal => D((1900 + 0.4 * j + 4 * Math.sin(j)).toFixed(2));
 
 interface SenalFila { readonly clave: string; readonly estado: string; readonly umbral: unknown; readonly valor: unknown; readonly motivoSinDato: unknown }
 interface SenalesFila { readonly version: string; readonly lista: readonly SenalFila[]; readonly historia: { readonly usados: number; readonly noVerificados: number } }
@@ -123,11 +131,10 @@ beforeAll(async () => {
     ids[k] = (await db.instrumento.findFirst({ where: { nemotecnico: NEMO[k] } }))?.id ?? (await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico: NEMO[k], nombre: `Especie ficticia ${k}` } })).id;
   }
   // 260 cierres de Yahoo (3 VERIFICADO) por especie, hasta el 30-dic-2027.
-  const dias: Date[] = [];
-  for (let d = new Date("2027-12-30T00:00:00Z"); dias.length < 260; d = new Date(d.getTime() - DIA_MS)) if (d.getUTCDay() % 6 !== 0) dias.unshift(d);
+  const dias = diasSembrados();
   for (const k of ["sin", "con"] as const) {
     await db.precioCierre.createMany({
-      data: dias.map((fecha, j) => ({ instrumentoId: ids[k], fecha, precio: D((1900 + 0.4 * j + 4 * Math.sin(j)).toFixed(2)), fuente: "yahoo", estado: j % 100 === 5 ? ("VERIFICADO" as const) : ("NO_VERIFICADO" as const) })),
+      data: dias.map((fecha, j) => ({ instrumentoId: ids[k], fecha, precio: precioSembrado(j), fuente: "yahoo", estado: j % 100 === 5 ? ("VERIFICADO" as const) : ("NO_VERIFICADO" as const) })),
     });
   }
   // La tarifa de Trii (compra y venta): cifras ficticias, versión nueva.
@@ -174,8 +181,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("a) las seis señales del dueño: tres con umbral (con la fila vigente) y tres sin él", () => {
-  it("COMPRA de una especie sin posición: las 6 claves en orden; 1, 2 y 7 con su umbral y AVISO o SIN_AVISO, el resto sin umbral; la fila cita la fila de umbrales usada; sin color en ninguna", async () => {
+describe("a) las siete señales del dueño: cuatro con umbral (con la fila vigente) y tres sin él", () => {
+  it("COMPRA de una especie sin posición: las 7 claves en orden; 1, 2, 5 y 7 con su umbral y AVISO o SIN_AVISO, el resto sin umbral; la fila cita la fila de umbrales usada; sin color en ninguna", async () => {
     comoDueno();
     const antes = await filas(duenoId);
     llamadas.lector = 0;
@@ -188,10 +195,10 @@ describe("a) las seis señales del dueño: tres con umbral (con la fila vigente)
     const senales = resultadoDe(await ultimaFila()).senales;
     expect(senales).toBeDefined();
     expect(senales).not.toBeNull();
-    expect(senales!.lista.map((s) => s.clave)).toEqual(SEIS_CLAVES);
+    expect(senales!.lista.map((s) => s.clave)).toEqual(SIETE_CLAVES);
     // T5b · la fila de umbrales con la que se calcularon las señales es la vigente, y la fila guardada la cita (id y versión, sin los valores)
     const vigente = await db.umbralSenalVersion.findFirstOrThrow({ orderBy: { version: "desc" }, select: { id: true, version: true } });
-    expect((await ultimaFila()).versiones).toMatchObject({ veredicto: "veredicto-v6", senales: "senales-v2", umbrales: { id: vigente.id, version: vigente.version } });
+    expect((await ultimaFila()).versiones).toMatchObject({ veredicto: "veredicto-v7", senales: "senales-v3", umbrales: { id: vigente.id, version: vigente.version } });
     for (const s of senales!.lista) {
       if (CON_UMBRAL.includes(s.clave)) {
         expect(["AVISO", "SIN_AVISO"], s.clave).toContain(s.estado);
@@ -202,12 +209,13 @@ describe("a) las seis señales del dueño: tres con umbral (con la fila vigente)
       }
       expect(s).not.toHaveProperty("color");
     }
-    // lo que dicen los datos sembrados: 6 con 260 cierres, 1 con el decreto, 4 «no aplica» en compra, 7 con las puntas escritas
+    // lo que dicen los datos sembrados: 6 con 260 cierres (los 250 más nuevos), 5 con los 260 de su ventana, 1 con el decreto, 4 «no aplica» en compra, 7 con las puntas escritas
     const por = Object.fromEntries(senales!.lista.map((s) => [s.clave, s]));
     expect(por["tendencia"]).toMatchObject({ estado: "INFORMATIVA" });
     expect(["AVISO", "SIN_AVISO"]).toContain(por["dividendo"]!.estado);
     expect(["AVISO", "SIN_AVISO"]).toContain(por["comision"]!.estado);
     expect(["AVISO", "SIN_AVISO"]).toContain(por["puntas"]!.estado);
+    expect(["AVISO", "SIN_AVISO"]).toContain(por["historia"]!.estado);
     expect(por["ganancia-real"]).toMatchObject({ estado: "INFORMATIVA", valor: { aplica: false, nota: "NO_APLICA_EN_COMPRA" } });
     expect(senales!.historia.usados).toBe(250);
     expect(senales!.historia.noVerificados).toBeLessThanOrEqual(250);
@@ -222,12 +230,12 @@ describe("a) las seis señales del dueño: tres con umbral (con la fila vigente)
     expect(llamadas.lector).toBe(1);
   });
 
-  it("VENTA con posición: las mismas 6 claves (1, 2 y 7 con umbral, el resto sin él), y la señal 4 trae su ganancia", async () => {
+  it("VENTA con posición: las mismas 7 claves (1, 2, 5 y 7 con umbral, el resto sin él), y la señal 4 trae su ganancia", async () => {
     comoDueno();
     const r = await pedir(cuerpoDe({ instrumentoId: ids.con, lado: "VENDER", cantidad: "40", precioLimite: "2.000" }));
     expect(r.status).toBe(200);
     const senales = resultadoDe(await ultimaFila()).senales!;
-    expect(senales.lista.map((s) => s.clave)).toEqual(SEIS_CLAVES);
+    expect(senales.lista.map((s) => s.clave)).toEqual(SIETE_CLAVES);
     expect(senales.lista.every((s) => (CON_UMBRAL.includes(s.clave) ? s.umbral !== null && ["AVISO", "SIN_AVISO", "SIN_DATO"].includes(s.estado) : s.umbral === null && ["INFORMATIVA", "SIN_DATO"].includes(s.estado)))).toBe(true);
     const gr = senales.lista.find((s) => s.clave === "ganancia-real")!;
     expect(gr.estado).toBe("INFORMATIVA");
@@ -614,5 +622,144 @@ describe("i) la señal 1 en dólares sin convertir, por el servidor", () => {
     const { aVistaSenales } = await import("@/app/operar/decision/vista-senales");
     const linea = aVistaSenales(http.senales as never, true)!.lineas.find((l) => l.clave === "dividendo")!;
     expect(linea.texto).toContain("en dólares y sin convertir");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+// E3b (a) · A4 · la señal 5 (precio frente a su historia) y la banda de la 7 (T4), por el camino real: ruta → simularYGuardar → ensamblador (con el lector propio de la ventana) → DTO → HTTP y jsonb → lectura de la fila.
+// Las dos especies traen 260 cierres hábiles de Yahoo, TODOS dentro de la ventana (hoy−365, hoy] de la 5 (hoy = 31-dic-2027): el lector de los 250 (señal 6) los recorta a 250 y el de la ventana (señal 5) trae los 260 (R4).
+// Prueba obligatoria de la spec (l.136): la compra de una especie con 0 acciones en el portafolio y con historia completa muestra la señal 5 con su valor.
+// La tabla de umbrales de la base de pruebas trae la v1 (aviso de historia 10 %, banda 10 %, tolerancia 0,5 %): los límites de la banda se calculan de la fila vigente, no de un literal.
+describe("j) E3b (a) · la señal 5 y la banda de la 7, de punta a punta", () => {
+  /** «1.980» o «1.980,5»: el número como lo escribe el dueño (puntos de miles, coma decimal). */
+  const comoLoEscribe = (n: Prisma.Decimal): string => {
+    const [entera, decimales] = n.toFixed(2).replace(/0+$/, "").replace(/\.$/, "").split(".");
+    return `${entera!.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${decimales === undefined ? "" : `,${decimales}`}`;
+  };
+  const vigente = () => db.umbralSenalVersion.findFirstOrThrow({ orderBy: { version: "desc" }, select: { id: true, version: true, historiaDistanciaPctAviso: true, puntasBandaPct: true, puntasBandaToleranciaPct: true } });
+  const SENAL_5 = (s: SenalesFila) => s.lista.find((l) => l.clave === "historia")! as SenalFila & { valor: Record<string, unknown> | null };
+  const PUNTAS = (s: SenalesFila) => s.lista.find((l) => l.clave === "puntas")! as SenalFila & { valor: Record<string, unknown> | null };
+  /** Un pedido con el precio de trii escrito y, aparte, la marca «escrito por Jelk». */
+  const conPrecio = (extra: { readonly instrumentoId: string } & Record<string, string>) => ({ precioActual: "2.000", ...extra });
+  const filaLeible = (f: Awaited<ReturnType<typeof ultimaFila>>) => ({ formato: f.formato, huella: f.huella, entradas: f.entradas, precio: f.precio, versiones: f.versiones, resultado: f.resultado });
+
+  it("la compra de una especie con 0 acciones y con historia completa muestra la señal 5 CON su valor: los 260 cierres de su ventana (el lector de la 6 trae 250), el máximo, el mínimo y las distancias al precio de la orden (spec l.136)", async () => {
+    comoDueno();
+    expect(await db.orden.count({ where: { instrumentoId: ids.sin, lado: "VENTA" } })).toBe(1); // comprada y vendida: 0 acciones hoy (como en g)
+    const r = await pedir(cuerpoDe({ instrumentoId: ids.sin }));
+    expect(r.status).toBe(200);
+    const http = (await r.json()) as { senales: SenalesFila };
+    const fila = resultadoDe(await ultimaFila()).senales!;
+    const h = SENAL_5(fila);
+    const u = await vigente();
+    expect(["AVISO", "SIN_AVISO"]).toContain(h.estado);
+    expect(h.umbral).toEqual({ valor: u.historiaDistanciaPctAviso.toFixed(), unidad: "%" });
+    // lo sembrado, a mano: 260 cierres de 1900 + 0,4 j + 4 sen(j) a dos decimales; precio de la orden 2.000
+    const precios = diasSembrados().map((_, j) => precioSembrado(j));
+    const maximo = precios.reduce((a, b) => (b.gte(a) ? b : a));
+    const minimo = precios.reduce((a, b) => (b.lte(a) ? b : a));
+    expect(h.valor).toMatchObject({ cierresEnVentana: 260 });
+    expect(D(String(h.valor!.maximo52 && (h.valor!.maximo52 as { precio: string }).precio)).eq(maximo)).toBe(true);
+    expect(D(String(h.valor!.minimo52 && (h.valor!.minimo52 as { precio: string }).precio)).eq(minimo)).toBe(true);
+    const distanciaMaximo = maximo.sub(2000).div(maximo).mul(100);
+    expect(D(String(h.valor!.distanciaMaximoPct)).sub(distanciaMaximo).abs().lt("1e-9")).toBe(true);
+    // R4 · la señal 6 y la historia de la fila siguen con los 250 más nuevos; la 5 no se recorta a 250
+    expect(fila.historia.usados).toBe(250);
+    expect(http.senales).toEqual(fila);
+  });
+
+  it("CONTROL POSITIVO · con posición (la especie con 100 acciones) la 5 sale igual de completa: «se tenga o no»", async () => {
+    comoDueno();
+    await pedir(cuerpoDe({ instrumentoId: ids.con, lado: "VENDER", cantidad: "40", precioLimite: "2.000" }));
+    const h = SENAL_5(resultadoDe(await ultimaFila()).senales!);
+    expect(h.valor).toMatchObject({ cierresEnVentana: 260 });
+  });
+
+  it("la señal 5 y todo el bloque se guardan en la fila v7 y se leen iguales (ida y vuelta por la base)", async () => {
+    comoDueno();
+    await pedir(cuerpoDe({ instrumentoId: ids.sin }));
+    const fila = await ultimaFila();
+    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7", senales: "senales-v3" });
+    const { leerFilaGuardada } = await import("@/operar/guardadas/senales-guardadas");
+    const leida = leerFilaGuardada(filaLeible(fila));
+    expect(leida.veredicto).toBe("veredicto-v7");
+    expect(leida.senales.tipo).toBe("CON_SENALES");
+    if (leida.senales.tipo !== "CON_SENALES") return;
+    const guardada = resultadoDe(fila).senales!;
+    expect(leida.senales.lista.map((l) => [l.clave, l.estado, l.valor, l.umbral, l.motivoSinDato])).toEqual(guardada.lista.map((l) => [l.clave, l.estado, l.valor, l.umbral, l.motivoSinDato]));
+    expect(leida.senales.lista.map((l) => l.clave)).toEqual(SIETE_CLAVES);
+  });
+
+  it("T4 · SIN la marca (aunque haya precio actual): las puntas salen con la banda SIN_PRECIO_TRII y las entradas guardan precioTrii null con la banda y la tolerancia de la fila de umbrales", async () => {
+    comoDueno();
+    const u = await vigente();
+    await pedir(cuerpoDe(conPrecio({ instrumentoId: ids.sin })));
+    const f = await ultimaFila();
+    const p = PUNTAS(resultadoDe(f).senales!);
+    expect(p.valor).toMatchObject({ banda: "SIN_PRECIO_TRII" });
+    expect((f.entradas as { banda: unknown }).banda).toEqual({ precioTrii: null, bandaPct: u.puntasBandaPct.toFixed(), toleranciaPct: u.puntasBandaToleranciaPct.toFixed() });
+    expect((f.entradas as { recibidas: Record<string, string> }).recibidas).not.toHaveProperty("precioActualEscritoPorDueno");
+  });
+
+  it("T4 · CON la marca y las puntas lejos de los límites: banda REVISADA y las entradas guardan el precio de trii con su marca", async () => {
+    comoDueno();
+    await pedir(cuerpoDe(conPrecio({ instrumentoId: ids.sin, precioActualEscritoPorDueno: "SI" })));
+    const f = await ultimaFila();
+    expect(PUNTAS(resultadoDe(f).senales!).valor).toMatchObject({ banda: "REVISADA" });
+    expect((f.entradas as { banda: { precioTrii: unknown } }).banda.precioTrii).toEqual({ precio: "2000", escritoPorJelk: true });
+    expect((f.entradas as { recibidas: Record<string, string> }).recibidas).toMatchObject({ precioActualEscritoPorDueno: "SI" });
+    const { leerFilaGuardada } = await import("@/operar/guardadas/senales-guardadas");
+    expect(() => leerFilaGuardada(filaLeible(f))).not.toThrow();
+  });
+
+  it("T4 · CON la marca y la punta de compra EN el límite de abajo de la banda: SIN_DATO «LIMITES_DE_BANDA»; SIN la marca la misma punta no lo dice (la banda no se revisa)", async () => {
+    comoDueno();
+    const u = await vigente();
+    const limiteBajo = D(2000).mul(D(1).sub(D(u.puntasBandaPct.toString()).div(100)));
+    const enLimite = { puntaCompra: comoLoEscribe(limiteBajo), puntaVenta: "2.005" };
+    await pedir(cuerpoDe(conPrecio({ instrumentoId: ids.sin, precioActualEscritoPorDueno: "SI", ...enLimite })));
+    const conMarca = await ultimaFila();
+    expect(PUNTAS(resultadoDe(conMarca).senales!)).toMatchObject({ estado: "SIN_DATO", valor: null, motivoSinDato: "LIMITES_DE_BANDA" });
+    // la fila v7 con LIMITES_DE_BANDA se guardó y se lee (el precio de trii marcado está en sus entradas)
+    const { leerFilaGuardada } = await import("@/operar/guardadas/senales-guardadas");
+    expect(() => leerFilaGuardada(filaLeible(conMarca))).not.toThrow();
+    await pedir(cuerpoDe(conPrecio({ instrumentoId: ids.sin, ...enLimite })));
+    const sinMarca = await ultimaFila();
+    expect(PUNTAS(resultadoDe(sinMarca).senales!).motivoSinDato).toBeNull();
+    expect(PUNTAS(resultadoDe(sinMarca).senales!).valor).toMatchObject({ banda: "SIN_PRECIO_TRII" });
+  });
+
+  it("una fila v7 con la banda incoherente se rechaza al leerla (FORMA, entradas.banda): precio de trii nulo con la marca puesta; puntas REVISADA sin precio de trii; y LIMITES_DE_BANDA sin precio de trii", async () => {
+    comoDueno();
+    const { leerFilaGuardada } = await import("@/operar/guardadas/senales-guardadas");
+    const { ErrorFilaSimulacion } = await import("@/operar/guardadas/fila");
+    const falla = (f: unknown): string => {
+      try {
+        leerFilaGuardada(f);
+        return "NO_LANZA";
+      } catch (e) {
+        return e instanceof ErrorFilaSimulacion ? `${e.code}:${e.campo}` : `OTRO:${String(e)}`;
+      }
+    };
+    type Leible = ReturnType<typeof filaLeible> & { entradas: { banda: { precioTrii: unknown } }; resultado: { senales: { lista: Record<string, any>[] } } };
+    const conLaPuntaDe = (f: Leible, cambios: Record<string, unknown>): Leible => {
+      const c = structuredClone(f);
+      c.resultado.senales.lista = c.resultado.senales.lista.map((l) => (l.clave === "puntas" ? { ...l, ...cambios } : l));
+      return c;
+    };
+    // con la marca: la fila buena se lee; con el precio de trii nulo, no
+    await pedir(cuerpoDe(conPrecio({ instrumentoId: ids.sin, precioActualEscritoPorDueno: "SI" })));
+    const conMarca = filaLeible(await ultimaFila()) as Leible;
+    expect(falla(conMarca)).toBe("NO_LANZA"); // control positivo
+    const sinPrecioConMarca = structuredClone(conMarca);
+    sinPrecioConMarca.entradas.banda.precioTrii = null;
+    expect(falla(sinPrecioConMarca)).toBe("FORMA:entradas.banda");
+    // sin la marca: la fila buena se lee; con las puntas REVISADA o con LIMITES_DE_BANDA, no
+    await pedir(cuerpoDe(conPrecio({ instrumentoId: ids.sin })));
+    const sinMarca = filaLeible(await ultimaFila()) as Leible;
+    expect(falla(sinMarca)).toBe("NO_LANZA"); // control positivo
+    const puntas = sinMarca.resultado.senales.lista.find((l) => l.clave === "puntas")!;
+    expect(falla(conLaPuntaDe(sinMarca, { valor: { ...puntas.valor, banda: "REVISADA" } }))).toBe("FORMA:entradas.banda");
+    expect(falla(conLaPuntaDe(sinMarca, { estado: "SIN_DATO", valor: null, motivoSinDato: "LIMITES_DE_BANDA" }))).toBe("FORMA:entradas.banda");
   });
 });

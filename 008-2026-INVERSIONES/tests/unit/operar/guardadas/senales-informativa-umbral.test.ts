@@ -7,6 +7,7 @@ import { ErrorFilaSimulacion } from "@/operar/guardadas/fila";
 import { valorCumpleForma } from "@/operar/guardadas/formas-valor";
 import { leerFilaGuardada } from "@/operar/guardadas/senales-guardadas";
 import { filaV6, LISTA_V6_FICTICIA } from "./apoyo/fila-v6.ficticio";
+import { a7Lineas } from "./apoyo/fila-v7.ficticio";
 
 /** El valor de cada clave en la forma SIN umbral (la de FORMAS_VALOR): lo que traería una INFORMATIVA. */
 const VALOR_INFORMATIVO = {
@@ -22,7 +23,7 @@ const conFila = (clave: (typeof CLAVES)[number]) => LISTA_V6_FICTICIA.map((l) =>
 /** Sin fila: dividendo, comisión y puntas SIN_UMBRALES, salvo esa clave que va INFORMATIVA. */
 const sinLaFila = (clave: (typeof CLAVES)[number]) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? informativa(clave) : sinFila(l)));
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
-const origen = (lista: readonly unknown[]) => ({ lista: lista.map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
+const origen = (lista: readonly unknown[]) => ({ lista: a7Lineas(lista as { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
 function falloDeLectura(fila: unknown): string {
   try {
     leerFilaGuardada(fila);

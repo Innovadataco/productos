@@ -8,6 +8,7 @@ import { sinControles } from "@/operar/guardadas/json";
 import { CLAVES_PUNTA, CLAVES_SIMULACION, CLAVES_YAHOO } from "@/operar/pantalla/entrada";
 import type { EntradasGuardadas, PrecioUsado, ResultadoGuardado, VersionesGuardadas } from "@/operar/guardadas/tipos";
 import { entradasFicticias, MOTOR, precioFicticio, senalesDuenoFicticias } from "./apoyo/fila.ficticio";
+import { CLAVES_PRECIO_ESCRITO } from "@/operar/pantalla/marca-precio-escrito";
 
 const codigoDe = (f: () => unknown): CodigoErrorFila | "NO_LANZO" => {
   try {
@@ -31,7 +32,7 @@ const partesManuales = (cambios: Record<string, unknown> = {}) => ({ entradas: e
 const INSTANTE = { instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 };
 /** Las cuatro partes COPIADAS (lo único que acepta `armarFilaDueno`). */
 const partes = (cambios: Partial<PartesDeLaFilaDueno> = {}): PartesDeLaFilaDueno => ({
-  entradas: copiarEntradasDueno(entradasDueno()),
+  entradas: copiarEntradasDueno(entradasDueno(), null),
   precio: copiarPrecioDueno(precioFicticio()),
   versiones: versionesDeDueno(INSTANTE, null),
   resultado: copiarResultadoDueno({ tecnica: copiarVistaDueno(tecnicaDueno() as never), decisionEnviada: true, decisionNoEnviada: null, degradadas: [], senales: senalesDuenoFicticias() }),
@@ -102,30 +103,30 @@ describe("H1 · tipos: `armarFilaDueno` solo acepta partes marcadas (producto de
 describe("2 · `recortadas` se cruza con lo que queda en `recibidas`", () => {
   const base = (recibidas: Record<string, string>, recortadas?: readonly string[]): EntradasGuardadas => ({ ...entradasFicticias(null), recibidas, ...(recortadas === undefined ? {} : { recortadas }) });
   it("una clave que no está en `recibidas` no queda en la marca; las repetidas salen una vez", () => {
-    const salida = copiarEntradasDueno(base({ puntaHora: "x".repeat(32), cantidad: "1" }, ["puntaHora", "puntaCompra", "puntaHora", "claveAjena"]));
+    const salida = copiarEntradasDueno(base({ puntaHora: "x".repeat(32), cantidad: "1" }, ["puntaHora", "puntaCompra", "puntaHora", "claveAjena"]), null);
     expect(salida.recortadas).toStrictEqual(["puntaHora"]);
   });
   it("si no queda ninguna, la marca se omite", () => {
-    const salida = copiarEntradasDueno(base({ cantidad: "1" }, ["puntaHora"]));
+    const salida = copiarEntradasDueno(base({ cantidad: "1" }, ["puntaHora"]), null);
     expect(salida).not.toHaveProperty("recortadas");
   });
 });
 
 describe("4 / 5 · `recibidas` sale de las claves del pedido", () => {
-  it("CLAVES_RECIBIDAS es la unión de las tres listas del pedido, en ese orden", () => {
-    expect([...CLAVES_RECIBIDAS]).toStrictEqual([...CLAVES_SIMULACION, ...CLAVES_PUNTA, ...CLAVES_YAHOO]);
+  it("CLAVES_RECIBIDAS es la unión de las cuatro listas del pedido (la cuarta, la marca del precio de trii escrito por el dueño), en ese orden", () => {
+    expect([...CLAVES_RECIBIDAS]).toStrictEqual([...CLAVES_SIMULACION, ...CLAVES_PUNTA, ...CLAVES_YAHOO, ...CLAVES_PRECIO_ESCRITO]);
   });
   it("`saldo` sale siempre null en la copia del dueño", () => {
-    expect(copiarEntradasDueno({ ...entradasFicticias("5"), recibidas: { cantidad: "1" } }).saldo).toBeNull();
+    expect(copiarEntradasDueno({ ...entradasFicticias("5"), recibidas: { cantidad: "1" } }, null).saldo).toBeNull();
   });
 });
 
 describe("9 · `saldoComisionista` de solo espacios se guarda vacío", () => {
   it.each(["   ", "\t", "   "])("«%s» pasa a «»", (blanco) => {
-    expect(copiarEntradasDueno({ ...entradasFicticias(null), recibidas: { saldoComisionista: blanco, cantidad: "1" } }).recibidas.saldoComisionista).toBe("");
+    expect(copiarEntradasDueno({ ...entradasFicticias(null), recibidas: { saldoComisionista: blanco, cantidad: "1" } }, null).recibidas.saldoComisionista).toBe("");
   });
   it("un valor con contenido no se toca", () => {
-    expect(copiarEntradasDueno({ ...entradasFicticias(null), recibidas: { saldoComisionista: "7", cantidad: "1" } }).recibidas.saldoComisionista).toBe("7");
+    expect(copiarEntradasDueno({ ...entradasFicticias(null), recibidas: { saldoComisionista: "7", cantidad: "1" } }, null).recibidas.saldoComisionista).toBe("7");
   });
 });
 
@@ -153,7 +154,7 @@ describe("8 · controles Unicode: `sinControles` y el escritor usan la misma lis
   const CARACTERES = ["͏", "ᅟ", "ᅠ", "ㅤ", "᠎", "⁣", "⁤", "⁪", "؜", "￹", "\u{E0041}", "\u{110BD}", "\u{1D173}", "­", "‍", "﻿"];
   it.each(CARACTERES.map((c) => [c.codePointAt(0)!.toString(16).toUpperCase(), c] as const))("U+%s: `sinControles` lo quita y `armarFilaDueno` lo rechaza con CONTROL", (_cp, c) => {
     expect(sinControles(`a${c}b`)).toBe("ab");
-    const p = partes({ entradas: copiarEntradasDueno({ ...entradasDueno(), recibidas: { cantidad: `1${c}` } }) });
+    const p = partes({ entradas: copiarEntradasDueno({ ...entradasDueno(), recibidas: { cantidad: `1${c}` } }, null) });
     expect(codigoDe(() => armarFilaDueno(p))).toBe("CONTROL");
   });
   it("el texto normal (acentos, ñ, emoji, ZWJ no) no se toca", () => {

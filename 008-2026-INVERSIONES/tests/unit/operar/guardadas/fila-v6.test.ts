@@ -13,10 +13,12 @@ import { VERSION_SENALES } from "@/operar/senales/version";
 import { entradasFicticias, precioFicticio } from "./apoyo/fila.ficticio";
 import { filaConSenales } from "./apoyo/fila-v5.ficticio";
 import { filaDelLector } from "../senales/apoyo/lector-umbrales.ficticio";
+import { a7Lineas } from "./apoyo/fila-v7.ficticio";
 import { filaV6, LISTA_V6_FICTICIA, SENALES_DE_LA_V6, UMBRALES_FICTICIOS } from "./apoyo/fila-v6.ficticio";
 
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
-const origenCrudoV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ lista: lista.map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } });
+// El escritor ya solo escribe la v7 (siete líneas): estas pruebas armaban filas con el escritor; la lectura de la v6 de seis líneas se prueba con `filaV6()` (sin pasar por el escritor).
+const origenCrudoV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ lista: a7Lineas(lista as readonly { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } });
 const origenV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => origenCrudoV6(lista) as never;
 const sinUmbral = (clave: string) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? { ...l, umbral: null } : l));
 const conLinea = (clave: string, cambios: object) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? { ...l, ...cambios } : l));
@@ -45,20 +47,20 @@ const resultadoV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) =>
 const FILA_MARCADA = await filaDelLector({ ...UMBRALES_FICTICIOS });
 const FILA_MAXIMA = await filaDelLector({ id: "u".repeat(36), version: 2147483647 });
 const conUmbrales = () => copiarVersionesDueno({ ...versionesDeDueno(BASE_VERSIONES, null) }, FILA_MARCADA);
-const partesV6 = (versiones: VersionesDueno = conUmbrales(), lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ entradas: copiarEntradasDueno(entradasFicticias(null)), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado: resultadoV6(lista) });
+const partesV6 = (versiones: VersionesDueno = conUmbrales(), lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ entradas: copiarEntradasDueno(entradasFicticias(null), (versiones as { umbrales?: unknown }).umbrales == null ? null : FILA_MARCADA), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado: resultadoV6(lista) });
 
-describe("1 · la v6 lleva el {id, version} de la fila de umbrales, y un literal lanza", () => {
-  it("la versión vigente es veredicto-v6 con senales-v2", () => {
-    expect(VERSION_VEREDICTO).toBe("veredicto-v6");
-    expect(VERSION_SENALES).toBe("senales-v2");
-    expect(SENALES_DE_VEREDICTO).toEqual({ "veredicto-v5": "senales-v1", "veredicto-v6": "senales-v2" });
+describe("1 · la v6 (lectura) y la v7 (la que se escribe) llevan el {id, version} de la fila de umbrales, y un literal lanza", () => {
+  it("la versión vigente es veredicto-v7 con senales-v3 (la v5 y la v6 solo se leen)", () => {
+    expect(VERSION_VEREDICTO).toBe("veredicto-v7");
+    expect(VERSION_SENALES).toBe("senales-v3");
+    expect(SENALES_DE_VEREDICTO).toEqual({ "veredicto-v5": "senales-v1", "veredicto-v6": "senales-v2", "veredicto-v7": "senales-v3" });
   });
   it("la fila armada lleva `versiones.umbrales` igual al {id, version} dado, y la lectura lo devuelve con huella igual", () => {
     const fila = armarFilaDueno(partesV6());
     expect((fila.versiones as unknown as Record<string, unknown>).umbrales).toEqual(UMBRALES_FICTICIOS);
-    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v6", senales: "senales-v2", fuenteCaja: "NO_APLICA" });
+    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7", senales: "senales-v3", fuenteCaja: "NO_APLICA" });
     const leida = leerFilaGuardada({ ...fila, id: "x", numero: "SIM-000001", creadaEn: "2027-03-02T15:26:40.000Z", usuarioId: "u" });
-    expect(leida.veredicto).toBe("veredicto-v6");
+    expect(leida.veredicto).toBe("veredicto-v7");
     expect(leida.senales.tipo).toBe("CON_SENALES");
   });
   it("sin fila de umbrales, `umbrales` va en null; un {id, version} mal formado se rechaza", () => {
@@ -156,10 +158,10 @@ describe("3 · un AVISO o SIN_AVISO de la v6 sin umbral no pasa; con él, sí, y
 });
 
 describe("4 · el escritor ya no escribe la v5", () => {
-  it("`versionesDeDueno` da veredicto-v6 y senales-v2", () => {
+  it("`versionesDeDueno` da veredicto-v7 y senales-v3", () => {
     const v = versionesDeDueno(BASE_VERSIONES, null);
-    expect(v.veredicto).toBe("veredicto-v6");
-    expect(v.senales).toBe("senales-v2");
+    expect(v.veredicto).toBe("veredicto-v7");
+    expect(v.senales).toBe("senales-v3");
   });
   it("armar la fila con las versiones de la v5 (copiadas, pero v5) lanza FORMA", () => {
     expect(() => armarFilaDueno(partesV6())).not.toThrow();
@@ -176,7 +178,7 @@ describe("4 · el escritor ya no escribe la v5", () => {
   });
 });
 
-describe("5 · el peor caso de la v6: el bloque queda bajo 4096 bytes y el resultado en 65.536 o menos", () => {
+describe("5 · el peor caso (la v7, con la señal `historia` completa y la banda de las puntas): el bloque queda bajo 4096 bytes y el resultado en 65.536 o menos", () => {
   const N = "9".repeat(48);
   const NU = `${"9".repeat(24)}.${"9".repeat(24)}`; // 49 caracteres, el más largo que admite un umbral decimal (DECIMAL_UMBRAL: 24 y 24 cifras)
   const DIAS = "999999999"; // el umbral del dividendo son días: entero de hasta 9 cifras
@@ -186,17 +188,18 @@ describe("5 · el peor caso de la v6: el bloque queda bajo 4096 bytes y el resul
     { clave: "comision", estado: "AVISO", valor: { total: N, pct: N, cantidadDesde: { tipo: "DESDE", cantidad: Q } }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
     { clave: "no-perder", estado: "INFORMATIVA", valor: { precio: N, distanciaPct: N }, umbral: null, motivoSinDato: null },
     { clave: "ganancia-real", estado: "INFORMATIVA", valor: { aplica: true, recibeNeto: N, costoPromedio: N, costoDeLoVendido: N, ganancia: N }, umbral: null, motivoSinDato: null },
+    { clave: "historia", estado: "AVISO", valor: { cierresEnVentana: 999999, maximo52: { precio: N, dia: "2026-10-01" }, minimo52: { precio: N, dia: "2026-03-02" }, media50: N, media200: N, distanciaMaximoPct: N, distanciaMinimoPct: N, distanciaMedia50Pct: N, distanciaMedia200Pct: N, extremoCercano: "MINIMO", distanciaCercanaPct: N, fueraDelRango: false }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
     { clave: "tendencia", estado: "INFORMATIVA", valor: { tendencia: "IGUAL", media50: N, media200: N, diferenciaPct: N, volatilidadMensualPct: N }, umbral: null, motivoSinDato: null },
-    { clave: "puntas", estado: "AVISO", valor: { compra: N, venta: N, diferencia: N, medio: N, diferenciaPct: N, hora: "23:59" }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
+    { clave: "puntas", estado: "AVISO", valor: { compra: N, venta: N, diferencia: N, medio: N, diferenciaPct: N, hora: "23:59", banda: "SIN_PRECIO_TRII" }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
   ] as const;
   const origenPeor = { lista: peor.map(conColor), historia: { usados: 999999, noVerificados: 999999 } } as never;
   const octetos = (s: unknown): number => Buffer.byteLength(JSON.stringify(s), "utf8");
 
   it("con todas las cifras y los umbrales de la comisión y las puntas a 49 caracteres, el de días a 9 y la cantidad a 15 cifras, el bloque mide menos de TOPE_BYTES_SENALES y `exigirTopeDeBytes` no lanza", () => {
     const s = copiarSenalesDueno(origenPeor);
-    expect(s.version).toBe("senales-v2");
-    // El recuento (E3' T5a): el peor caso legítimo mide 2276 de 4096 octetos (con las 15 cifras de la cantidad, 9 de los días y 49 de cada umbral decimal; antes 2346); el tope no se alcanza con valores legítimos.
-    expect(octetos(s)).toBe(2276);
+    expect(s.version).toBe("senales-v3");
+    // El recuento (E3b (a)): el peor caso legítimo de la v3 (las 7 señales; la historia con sus 12 campos a 48 caracteres y su umbral de 49) mide 3200 de 4096 octetos (la v2 medía 2276 con 6 señales); el tope no se alcanza con valores legítimos.
+    expect(octetos(s)).toBe(3200);
     expect(octetos(s), `mide ${octetos(s)} de ${TOPE_BYTES_SENALES}`).toBeLessThan(TOPE_BYTES_SENALES);
     expect(() => exigirTopeDeBytes(s)).not.toThrow();
   });
@@ -209,7 +212,7 @@ describe("5 · el peor caso de la v6: el bloque queda bajo 4096 bytes y el resul
     expect(octetos(con(relleno - 1))).toBe(4095);
     expect(() => exigirTopeDeBytes(con(relleno - 1))).not.toThrow();
   });
-  it("el peor caso del bloque cabe en la fila: el resultado completo mide 65.536 octetos o menos, con la versión v6", () => {
+  it("el peor caso del bloque cabe en la fila: el resultado completo mide 65.536 octetos o menos, con la versión v7", () => {
     const resultado = copiarResultadoDueno({
       tecnica: copiarVistaDueno({ tipo: "DUENO", especies: [{ nemotecnico: "FICTICIA-A", cantidadAntes: "1", cantidadDespues: "2" }], valorOrden: "$ 1", comision: { fuente: "TARIFA", valor: null, texto: "t" }, notas: [], decision: { sinCifras: "PASA_DEL_TOPE" }, condiciones: "c" } as never),
       decisionEnviada: true,
@@ -218,9 +221,9 @@ describe("5 · el peor caso de la v6: el bloque queda bajo 4096 bytes y el resul
       senales: copiarSenalesDueno(origenPeor),
     });
     const versiones = copiarVersionesDueno({ ...versionesDeDueno(BASE_VERSIONES, null) }, FILA_MAXIMA);
-    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradasFicticias(null)), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
+    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradasFicticias(null), FILA_MAXIMA), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
     expect(octetosJsonb(fila.resultado as never)).toBeLessThanOrEqual(TOPES_JSONB.resultado);
-    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v6" });
+    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7" });
   });
 });
 

@@ -57,7 +57,7 @@ export const partesFicticias = (saldo: string | null = null) => ({
   resultado: resultadoFicticio(),
 });
 
-// E2' · las señales del dueño de la fila (6 señales sin color, datos inventados). E3' T5a: las tres con umbral van SIN fila de umbrales (SIN_UMBRALES, umbral null), como `versionesDeDueno` sin `umbrales`: lo que `copiarResultadoDueno` recibe en `senales`.
+// E2' · las señales del dueño de la fila (siete señales sin color desde E3b (a), datos inventados). E3' T5a: las que tienen umbral (1, 2, 5 y 7) van SIN fila de umbrales (SIN_UMBRALES, umbral null), como `versionesDeDueno` sin `umbrales`: lo que `copiarResultadoDueno` recibe en `senales`.
 import { copiarSenalesDueno, type SenalesDueno } from "@/operar/guardadas/dto-dueno";
 
 export const senalesDuenoFicticias = (): SenalesDueno =>
@@ -67,6 +67,7 @@ export const senalesDuenoFicticias = (): SenalesDueno =>
       { clave: "comision", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
       { clave: "no-perder", estado: "INFORMATIVA", color: "NEUTRO", valor: { precio: "2207", distanciaPct: "0.3000" }, umbral: null, motivoSinDato: null },
       { clave: "ganancia-real", estado: "INFORMATIVA", color: "NEUTRO", valor: { aplica: false, nota: "NO_APLICA_EN_COMPRA" }, umbral: null, motivoSinDato: null },
+      { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
       { clave: "tendencia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "HISTORIA_INSUFICIENTE" },
       { clave: "puntas", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     ],

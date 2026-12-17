@@ -92,7 +92,9 @@ function entradasDe(hecha: SimulacionServidor, pedido: PedidoSimulacion): Entrad
 }
 
 /**
- * E2' · las señales del dueño (1, 2, 3, 4, 6 y 7), en su propio savepoint: emite, valida y copia en una sola llamada, ANTES de la decisión: la vista de la decisión se arma con esa misma copia (D10).
+ * E2' · las señales del dueño (1 a 7, E3b), en su propio savepoint: emite, valida y copia en una sola llamada, ANTES de la decisión: la vista de la decisión se arma con esa misma copia (D10).
+ * E3b (a) · D1 · la banda de la 7: el precio de trii cuenta SOLO si el pedido trae la marca «escrito por Jelk» (`precioEscritoPorDueno`, que `leerPedidoSimulacion` pone solo con la clave «SI» y un precio actual) y entonces es el precio actual del pedido;
+ * si no, null (el precio de Yahoo, el prellenado o sin marca nunca cuentan; la regla «hay precio y no hay instante de Yahoo» no es respaldo). Es la misma decisión que guardan las entradas (`entradas.banda`, dto-dueno.ts).
  * Si algo falla, devuelve null y deja la degradada SENALES (solo el nombre del error, también al registro); la simulación y la fila siguen.
  */
 export async function calcularSenales(
@@ -119,6 +121,7 @@ export async function calcularSenales(
       calendario,
       costo: operadaParaSenales.costoVivoConComision === undefined || operadaParaSenales.cantidad <= 0n ? null : { costoConComision: operadaParaSenales.costoVivoConComision, cantidad: operadaParaSenales.cantidad },
       punta: pedido.punta ?? null,
+      precioTrii: pedido.precioEscritoPorDueno === true && pedido.precioActual !== null ? { precio: pedido.precioActual, escritoPorJelk: true } : null,
     });
   });
   if (emitidas.ok) return emitidas.valor;
@@ -157,7 +160,9 @@ async function leerYArmar(foto: PrismaClient, usuarioId: string, pedido: PedidoS
     decision = sinCifras("PASA_DEL_TOPE");
   }
 
-  const entradas = copiarEntradasDueno(entradasDe(hecha, pedido));
+  // E3b (a) · la MISMA fila de umbrales (marcada, o null sin fila) va a las entradas (la banda de las puntas) y a las versiones: la fila v7 no las separa.
+  const umbrales = senales === null ? null : umbralesDeSenales(senales);
+  const entradas = copiarEntradasDueno(entradasDe(hecha, pedido), umbrales);
   const operada = hecha.entradas.estado.posiciones.find((p) => p.instrumentoId === pedido.operacion.instrumentoId);
   const cierre = operada?.cierre?.fecha === undefined || operada.cierre === null ? null : { ...operada.cierre, fecha: operada.cierre.fecha };
   const precio = await resolverPrecioUsado(foto, {
@@ -177,7 +182,7 @@ async function leerYArmar(foto: PrismaClient, usuarioId: string, pedido: PedidoS
     tarifas: hecha.entradas.contexto.tarifas ?? {},
     semilla: SEMILLA_PANTALLA,
     trayectorias: TRAYECTORIAS_PANTALLA,
-  }, senales === null ? null : umbralesDeSenales(senales));
+  }, umbrales);
   const condiciones = textoCondiciones({ nemotecnico: entradas.nemotecnico, lado: entradas.lado, cantidad: pedido.operacion.cantidad, precioLimite: pedido.operacion.precioLimite, precio });
 
   // La respuesta no tiene tope de tamaño (R8c): solo el bloque de la decisión tiene el suyo (arriba). D-039 fase 2: la respuesta es la vista reducida del dueño, que no trae partes que dependan de la caja.

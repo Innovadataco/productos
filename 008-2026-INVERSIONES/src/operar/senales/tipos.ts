@@ -42,9 +42,10 @@ export const MOTIVOS_SIN_DATO = {
   // COSTO: no hay costo de la posición. CANTIDAD_SOBRE_LO_TENIDO: la orden vende más acciones de las que se tienen.
   "no-perder": ["TARIFA", "TARIFA_INVIABLE", "AJUSTE_NO_CIERRA", "COSTO", "CANTIDAD_SOBRE_LO_TENIDO"],
   "ganancia-real": ["TARIFA", "COSTO", "CANTIDAD_SOBRE_LO_TENIDO"],
-  historia: ["HISTORIA_INSUFICIENTE", "EVENTO_EN_VENTANA"],
+  historia: ["HISTORIA_INSUFICIENTE", "EVENTO_EN_VENTANA", "SIN_UMBRALES"],
   tendencia: ["HISTORIA_INSUFICIENTE"],
-  puntas: ["PUNTAS_NO_ESCRITAS", ...MOTIVOS_PUNTA, "SIN_UMBRALES"],
+  // LIMITES_DE_BANDA (E3b, senales-v3): una punta coincide con un límite de la banda del precio de trii escrito por el dueño; solo existe en la lista v3 (`motivosSinDatoDe`, dto-dueno.ts).
+  puntas: ["PUNTAS_NO_ESCRITAS", ...MOTIVOS_PUNTA, "SIN_UMBRALES", "LIMITES_DE_BANDA"],
   escenarios: ["HISTORIA_INSUFICIENTE", "SIN_CIERRES"],
 } as const satisfies Record<ClaveSenal, readonly string[]>;
 export type MotivoSinDatoDe<C extends ClaveSenal> = (typeof MOTIVOS_SIN_DATO)[C][number];
@@ -132,6 +133,12 @@ export interface ValorHistoria {
   readonly distanciaMinimoPct: string;
   readonly distanciaMedia50Pct: string;
   readonly distanciaMedia200Pct: string;
+  /** El extremo del año más cercano al precio de la orden: el de menor distancia con signo (si empatan, el máximo). El aviso se mide contra ese. */
+  readonly extremoCercano: "MAXIMO" | "MINIMO";
+  /** La distancia con signo a ese extremo, en %: negativa = el precio queda FUERA del rango (sobre el máximo o bajo el mínimo). */
+  readonly distanciaCercanaPct: string;
+  /** El precio de la orden queda sobre el máximo o bajo el mínimo de la ventana (distancia cercana negativa): la vista dice «sobre el máximo del año» / «bajo el mínimo del año». */
+  readonly fueraDelRango: boolean;
 }
 
 export interface ValorTendencia {
@@ -144,6 +151,13 @@ export interface ValorTendencia {
   readonly volatilidadMensualPct: string;
 }
 
+/**
+ * E3b (a) · D3 · el estado de la banda de las puntas (senales-v3): REVISADA (hay precio de trii escrito por el dueño y se miró la banda) o SIN_PRECIO_TRII («sin precio de trii: no se revisó la banda»).
+ * No cambia el veredicto de las puntas (AVISO o SIN_AVISO según la diferencia): lo dice la línea. Si una punta coincide con un límite, la señal sale SIN_DATO «LIMITES_DE_BANDA» y no lleva valor.
+ */
+export const ESTADOS_BANDA = ["REVISADA", "SIN_PRECIO_TRII"] as const;
+export type EstadoBanda = (typeof ESTADOS_BANDA)[number];
+
 /** Señal 7 con umbral. */
 export interface ValorPuntas {
   readonly compra: string;
@@ -153,6 +167,8 @@ export interface ValorPuntas {
   /** La diferencia sobre el punto medio, en %, a la precisión de Decimal (20 cifras significativas). */
   readonly diferenciaPct: string;
   readonly hora: string | null;
+  /** E3b (a) · senales-v3: si se revisó la banda del precio de trii (las filas senales-v2 guardadas no la traen). */
+  readonly banda: EstadoBanda;
 }
 /** Señal 7 sin umbral: las dos puntas (compra = bid, venta = ask), su diferencia y esa diferencia en % del punto medio (la misma cuenta de la 7 con umbral: `costoDePunta`), sin interpretarlas. */
 export type ValorPuntasInformativa = Pick<ValorPuntas, "compra" | "venta" | "diferencia" | "diferenciaPct">;

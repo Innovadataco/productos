@@ -15,6 +15,7 @@ const leerProximosEnUsd = vi.hoisted(() => vi.fn());
 const leerPagosPendientesDeEspecie = vi.hoisted(() => vi.fn());
 const proximosPorMonedaDeEspecieEnFoto = vi.hoisted(() => vi.fn());
 const leerCierresDeSenales = vi.hoisted(() => vi.fn());
+const leerCierresDeLaVentana = vi.hoisted(() => vi.fn());
 const movimientosDeEspecies = vi.hoisted(() => vi.fn());
 const leerLotesAbiertos = vi.hoisted(() => vi.fn());
 const leerEntradas = vi.hoisted(() => vi.fn());
@@ -30,6 +31,7 @@ vi.mock("@/operar/pantalla/analisis", () => ({ analizarSimulacion }));
 vi.mock("@/datos-oficiales/decretos/leer", () => ({ leerProximos, leerProximosEnUsd, leerPagosPendientesDeEspecie, proximosPorMonedaDeEspecieEnFoto }));
 // E2' · el bloque de señales lee los decretos de la especie y los cierres: dobles, para que no se degrade.
 vi.mock("@/operar/senales-servidor/leer-historia", () => ({ leerCierresDeSenales }));
+vi.mock("@/operar/senales-servidor/leer-ventana-historia", () => ({ leerCierresDeLaVentana }));
 // E3' T3 · doble del lector de umbrales (el ensamblador lo llama): sirve la v1 ficticia (15 días, 1 %, 2 %) por el lector REAL, así la fila va marcada. Hasta T5a la copia del DTO rechaza el umbral.
 vi.mock("@/operar/senales/umbrales", async (importar) => {
   const real = await importar<typeof import("@/operar/senales/umbrales")>();
@@ -92,6 +94,7 @@ beforeEach(() => {
   leerPagosPendientesDeEspecie.mockResolvedValue([]);
   proximosPorMonedaDeEspecieEnFoto.mockImplementation(async () => ({ pesos: await leerProximos(), usd: await leerProximosEnUsd() }));
   leerCierresDeSenales.mockResolvedValue({ cierres: [], noVerificados: 0 });
+  leerCierresDeLaVentana.mockResolvedValue([]);
   movimientosDeEspecies.mockResolvedValue(new Map());
   leerLotesAbiertos.mockResolvedValue([lote("l1", 60n, "250000.0000"), lote("l2", 80n, "400000.0000")]);
   calendarioConRespaldo.mockResolvedValue({ noHabiles: new Set<string>(), aniosCubiertos: new Set([2027]) });
@@ -105,7 +108,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  for (const f of [exigirSesionApi, insertarSimulacion, leerEntradasSimulador, analizarSimulacion, leerProximos, leerProximosEnUsd, leerPagosPendientesDeEspecie, proximosPorMonedaDeEspecieEnFoto, leerCierresDeSenales, movimientosDeEspecies, leerLotesAbiertos, leerEntradas, calendarioConRespaldo]) f.mockReset();
+  for (const f of [exigirSesionApi, insertarSimulacion, leerEntradasSimulador, analizarSimulacion, leerProximos, leerProximosEnUsd, leerPagosPendientesDeEspecie, proximosPorMonedaDeEspecieEnFoto, leerCierresDeSenales, leerCierresDeLaVentana, movimientosDeEspecies, leerLotesAbiertos, leerEntradas, calendarioConRespaldo]) f.mockReset();
 });
 
 type Fila = { rotulo: string | null; texto: string };

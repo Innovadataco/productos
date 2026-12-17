@@ -28,6 +28,7 @@ import { COMISIONISTAS_SIMULADOR, ERROR_POR_CAMPO, LADOS_SIMULADOR, TEXTOS_SIMUL
 import { TEXTOS_SIMULADOR_DUENO } from "./textos-simulador-dueno";
 import { avisoDePrecio, textoAvisoPrecio, type AvisoPrecio, type ReferenciaPrecio } from "@/operar/pantalla/aviso-precio";
 import { precioSugerido, type PrecioSugerido } from "@/operar/pantalla/precio-sugerido";
+import { marcaDelPrecioEscrito } from "@/operar/pantalla/marca-del-cliente";
 import { valorDelCampo, type YahooVista } from "@/operar/pantalla/precio-yahoo";
 import { esRespuestaDueno, esVistaDueno, type EspecieSimulable, type RespuestaDueno, type RespuestaSimulacion, type SimulacionGuardadaVista, type VistaSimulacion } from "./tipos-simulador";
 
@@ -246,7 +247,9 @@ export function Simulador({ especies, explicar = false, especieInicial, esDueno 
       // D-038 · el puntero de la barra de Yahoo solo viaja si el campo trae la foto SIN TOCAR (lo que el usuario escribe manda y no lleva puntero).
       const instante = escritoActual === null ? yahoo?.instante : undefined;
       const conInstante: Record<string, string> = instante !== undefined && INSTANTE_YAHOO.test(instante) ? { instanteYahoo: instante } : {};
-      const nuevo = await simular({ ...pedido, ...(conPunta ? punta : {}), ...conInstante }, simulaciones.current, pedido, esDueno);
+      // E3b (a) · D1 · la marca «precio de trii escrito por Jelk» viaja solo si el dueño ESCRIBIÓ el campo (`escritoActual` no es null); el precio prellenado con Yahoo no la lleva (y entonces sí el instante: son excluyentes; el servidor además ignora la marca si llega `instanteYahoo`).
+      const conMarca = marcaDelPrecioEscrito(escritoActual, esDueno);
+      const nuevo = await simular({ ...pedido, ...(conPunta ? punta : {}), ...conInstante, ...conMarca }, simulaciones.current, pedido, esDueno);
       if (nuevo.tipo === "errores" && nuevo.campos.some((c) => CAMPOS_OPCIONALES.includes(c))) setMasDatos(true);
       setEstado(nuevo);
     } finally {

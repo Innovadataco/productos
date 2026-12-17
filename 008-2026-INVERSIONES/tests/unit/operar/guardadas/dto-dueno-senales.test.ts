@@ -32,13 +32,14 @@ const codigoDe = (f: () => unknown): CodigoErrorFila | "NO_LANZO" => {
   }
 };
 
-/** Las 6 señales como las deja el ensamblador SIN fila de umbrales (E3' T5a): CON `color` (la señal pura lo trae); las tres con umbral van SIN_UMBRALES con umbral null. */
+/** Las 7 señales (E3b (a): `historia` entre ganancia real y tendencia) como las deja el ensamblador SIN fila de umbrales (E3' T5a): CON `color` (la señal pura lo trae); las tres con umbral van SIN_UMBRALES con umbral null. */
 const senalesPuras = () =>
   [
     { clave: "dividendo", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     { clave: "comision", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     { clave: "no-perder", estado: "INFORMATIVA", color: "NEUTRO", valor: { precio: "2207", distanciaPct: "0.3000" }, umbral: null, motivoSinDato: null },
     { clave: "ganancia-real", estado: "INFORMATIVA", color: "NEUTRO", valor: { aplica: false, nota: "NO_APLICA_EN_COMPRA" }, umbral: null, motivoSinDato: null },
+    { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     { clave: "tendencia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "HISTORIA_INSUFICIENTE" },
     { clave: "puntas", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
   ] as const;
@@ -46,11 +47,11 @@ const origen = (lista: readonly unknown[] = senalesPuras(), historia: unknown = 
 const cambiar = (i: number, cambios: Record<string, unknown>) => senalesPuras().map((s, j) => (j === i ? { ...s, ...cambios } : s));
 
 describe("copiarSenalesDueno · copia campo por campo", () => {
-  it("la salida lleva la versión, las 6 señales SIN `color` y la historia", () => {
+  it("la salida lleva la versión, las 7 señales SIN `color` y la historia", () => {
     const s = copiarSenalesDueno(origen());
     expect(s.version).toBe(VERSION_SENALES);
     expect(s.historia).toEqual({ usados: 3, noVerificados: 2 });
-    expect(s.lista.map((x) => x.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"]);
+    expect(s.lista.map((x) => x.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
     for (const x of s.lista) {
       expect(Object.keys(x).sort(), x.clave).toEqual(["clave", "estado", "motivoSinDato", "umbral", "valor"]);
       expect(x.umbral).toBeNull();
@@ -89,11 +90,12 @@ describe("copiarSenalesDueno · copia campo por campo", () => {
     ["una señal en AVISO", () => origen(cambiar(1, { estado: "AVISO", color: "ROJO" }))],
     ["una señal SIN_AVISO", () => origen(cambiar(1, { estado: "SIN_AVISO" }))],
     ["un umbral distinto de null", () => origen(cambiar(1, { umbral: { clave: "comision", valor: "1", unidad: "%" } }))],
-    ["una clave que no es de las 6 de E2' (historia)", () => origen(cambiar(4, { clave: "historia" }))],
-    ["una clave repetida", () => origen(cambiar(5, { clave: "comision" }))],
+    ["una clave que no es de las 7 (una desconocida en lugar de tendencia)", () => origen(cambiar(5, { clave: "desconocida" }))],
+    ["una clave repetida", () => origen(cambiar(6, { clave: "comision" }))],
     ["las claves fuera de orden", () => origen([senalesPuras()[1], senalesPuras()[0], ...senalesPuras().slice(2)])],
+    ["6 señales (la lista de la v1 y la v2 ya no se escribe)", () => origen(senalesPuras().filter((x) => x.clave !== "historia"))],
     ["5 señales", () => origen(senalesPuras().slice(0, 5))],
-    ["7 señales", () => origen([...senalesPuras(), senalesPuras()[0]])],
+    ["8 señales", () => origen([...senalesPuras(), senalesPuras()[0]])],
     ["una historia con negativos", () => origen(senalesPuras(), { usados: -1, noVerificados: 0 })],
     ["una historia con decimales", () => origen(senalesPuras(), { usados: 1.5, noVerificados: 0 })],
     ["una historia con más no verificados que usados", () => origen(senalesPuras(), { usados: 1, noVerificados: 2 })],
@@ -135,13 +137,13 @@ describe("la fila del dueño con señales (v5): se arma, se valida y se vuelve a
     copiarVistaDueno({ tipo: "DUENO", especies: [especie], valorOrden: "$ 1", comision: { fuente: "TARIFA", valor: "$ 1", texto: "t" }, notas: [], decision: { sinCifras: "NO_CALCULADA" }, condiciones: "c" } as never);
   const versiones = () => versionesDeDueno({ instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 }, null);
   const resultado = (senales: unknown = copiarSenalesDueno(origen())) => copiarResultadoDueno({ tecnica: tecnica(), decisionEnviada: true, decisionNoEnviada: null, degradadas: [], senales } as never);
-  const partes = (r = resultado()) => ({ entradas: copiarEntradasDueno(entradasFicticias(null)), precio: copiarPrecioDueno(precioFicticio()), versiones: versiones(), resultado: r });
+  const partes = (r = resultado()) => ({ entradas: copiarEntradasDueno(entradasFicticias(null), null), precio: copiarPrecioDueno(precioFicticio()), versiones: versiones(), resultado: r });
 
   it("`copiarResultadoDueno` lleva `senales` y la fila las guarda: versiones.senales y resultado.senales.version coinciden", () => {
     const fila = armarFilaDueno(partes());
-    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v6", senales: "senales-v2", fuenteCaja: "NO_APLICA" });
-    expect((fila.resultado as unknown as { senales: { version: string; lista: unknown[] } }).senales.version).toBe("senales-v2");
-    expect((fila.resultado as unknown as { senales: { lista: unknown[] } }).senales.lista).toHaveLength(6);
+    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7", senales: "senales-v3", fuenteCaja: "NO_APLICA" });
+    expect((fila.resultado as unknown as { senales: { version: string; lista: unknown[] } }).senales.version).toBe("senales-v3");
+    expect((fila.resultado as unknown as { senales: { lista: unknown[] } }).senales.lista).toHaveLength(7);
   });
 
   it("`copiarResultadoDueno` rechaza unas señales que no salieron de `copiarSenalesDueno` (un spread o un literal)", () => {
@@ -159,7 +161,7 @@ describe("la fila del dueño con señales (v5): se arma, se valida y se vuelve a
   it("`senales` null con la degradada SENALES se arma; null sin la degradada, o la degradada con `senales`, dan FORMA (contrato §3, en las dos direcciones)", () => {
     const degradada = [{ parte: "SENALES", error: "ErrorFicticio" }];
     const conNulas = (degradadas: unknown[]) => partes(copiarResultadoDueno({ tecnica: tecnica(), decisionEnviada: true, decisionNoEnviada: null, degradadas, senales: null } as never));
-    expect(armarFilaDueno(conNulas(degradada)).versiones).toMatchObject({ senales: "senales-v2" });
+    expect(armarFilaDueno(conNulas(degradada)).versiones).toMatchObject({ senales: "senales-v3" });
     expect(codigoDe(() => armarFilaDueno(conNulas([])))).toBe("FORMA");
     const conSenales = partes(copiarResultadoDueno({ tecnica: tecnica(), decisionEnviada: true, decisionNoEnviada: null, degradadas: degradada, senales: copiarSenalesDueno(origen()) } as never));
     expect(codigoDe(() => armarFilaDueno(conSenales))).toBe("FORMA");
@@ -170,14 +172,14 @@ describe("la fila del dueño con señales (v5): se arma, se valida y se vuelve a
     expect((fila.resultado as unknown as { tecnica: { tipo: string } }).tecnica.tipo).toBe("DUENO");
   });
 
-  it("ida y vuelta: la fila que escribe `armarFilaDueno` la lee `leerFilaGuardada` con las 6 señales y la historia", () => {
+  it("ida y vuelta: la fila que escribe `armarFilaDueno` la lee `leerFilaGuardada` con las 7 señales y la historia", () => {
     const fila = armarFilaDueno(partes());
     const leida = leerFilaGuardada({ ...fila, id: "x", numero: "SIM-000001", creadaEn: "2027-03-02T15:26:40.000Z", usuarioId: "u-ficticio" });
-    expect(leida.veredicto).toBe("veredicto-v6");
+    expect(leida.veredicto).toBe("veredicto-v7");
     expect(leida.huella).toBe(fila.huella);
     expect(leida.senales.tipo).toBe("CON_SENALES");
     if (leida.senales.tipo === "CON_SENALES") {
-      expect(leida.senales.lista.map((s) => s.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"]);
+      expect(leida.senales.lista.map((s) => s.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
       expect(leida.senales.historia).toEqual({ usados: 3, noVerificados: 2 });
     }
   });

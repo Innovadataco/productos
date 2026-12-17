@@ -70,12 +70,12 @@ describe("D-039 fase 2 · el DTO del dueño · la fila", () => {
 
   it("copiarEntradasDueno: `saldoDelPortafolio` y una clave ajena en `recibidas` o en `punta` no salen; `recortadas` solo si trae algo", () => {
     const sucias = { ...entradas(), saldoDelPortafolio: "9", recibidas: { cantidad: "3", saldoComisionista: "", claveAjena: "x" }, punta: { estado: "OK", compra: "1", venta: "2", hora: null, caja: "5" }, recortadas: [] } as unknown as EntradasGuardadas;
-    const salida = copiarEntradasDueno(sucias);
+    const salida = copiarEntradasDueno(sucias, null);
     expect(clavesSobrantes(salida, ESQUEMA_ENTRADAS_DUENO)).toEqual([]);
     expect(salida).not.toHaveProperty("saldoDelPortafolio");
     expect(salida).not.toHaveProperty("recortadas");
     expect(salida.recibidas).toStrictEqual({ cantidad: "3", saldoComisionista: "" });
-    expect(copiarEntradasDueno({ ...entradas(), recibidas: { cantidad: "3", puntaHora: "x".repeat(32) }, recortadas: ["puntaHora"] }).recortadas).toStrictEqual(["puntaHora"]);
+    expect(copiarEntradasDueno({ ...entradas(), recibidas: { cantidad: "3", puntaHora: "x".repeat(32) }, recortadas: ["puntaHora"] }, null).recortadas).toStrictEqual(["puntaHora"]);
   });
   it("copiarVersionesDueno: siempre NO_APLICA, sin `certificacionId` ni `fechaCorte` aunque el origen las traiga", () => {
     const origen = { ...versiones(), fuenteCaja: "AV", certificacionId: "cert-ficticia", fechaCorte: "2027-03-12", saldoExtra: 1 } as unknown as VersionesGuardadas;

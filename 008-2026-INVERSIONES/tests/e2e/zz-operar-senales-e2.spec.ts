@@ -13,6 +13,8 @@
  *  7. El aviso de la punta del dueño sale SIEMPRE que la punta se ignoró (Fábrica 12:07), aunque la señal 7 también lo diga; si las señales se degradan, el aviso sale igual.
  *  8. La misma comisión (con centavos) en la señal 2, en el desglose y en lo que entra en «Paga» o «Recibe».
  *  9. La fila v5 y la respuesta del dueño (`{ ok, vista, senales }`), y la SIM v4 (fixture) que se sigue leyendo (c3).
+ * E3b (a) · A5: la v3 (senales-v3 y veredicto-v7) trae SIETE señales (la 5, «historia», entre la 4 y la 6) y la banda de las puntas; este archivo se ajustó a las siete (FICTS: 260 cierres en la ventana, la 5 en aviso a 2,72 % del mínimo del año;
+ * FICTA: sin 200 cierres en 365 días, la 5 sin dato; las puntas sin precio de trii escrito dicen «sin precio de trii: no se revisó la banda»). Los casos de la 5 y de la banda, y los 4 avisos a 375 × 667, van en zz-operar-senales-e3b.spec.ts.
  * La degradación de las señales (D9) se simula en el navegador: la respuesta del POST vuelve con `senales: null`; el servidor y la fila no se tocan.
  */
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
@@ -63,7 +65,8 @@ const bajoAA = (r: Locator) =>
     return { revisados, fallos };
   });
 
-const ORDEN_SENALES = ["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"] as const;
+// E3b (a) · A5 · la v3 trae SIETE señales: la 5 («historia») va entre la ganancia real y la tendencia (el orden de `ORDEN_SENALES_V3`, src/operar/senales/orden-senales.ts).
+const ORDEN_SENALES = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"] as const;
 /** Una orden de 10 acciones a $ 1.592,3: $ 15.923, y con la tarifa ficticia (0,3137 %) la comisión es $ 49,95 (la misma en la señal 2, el desglose y «Paga» o «Recibe»). */
 const PRECIO = "1.592,3";
 const COMISION = "$ 49,95";
@@ -157,7 +160,7 @@ for (const tema of ["light", "dark"] as const) {
     // -----------------------------------------------------------------------------------------------------------------------------------------------------------------
     // §6.1 · la compra de una especie FICT sin posición (y la misma comisión en los tres lugares, y D3 cuando todas tienen dato)
     // -----------------------------------------------------------------------------------------------------------------------------------------------------------------
-    test("§6.1 compra de FICTS sin posición: las 6 señales dentro de 375, estados, textos, sin colores en las 1, 2 y 7, la misma comisión con centavos y sin línea «Sin dato»", async ({ page }, info) => {
+    test("§6.1 compra de FICTS sin posición: las 7 señales dentro de 375, estados, textos, sin colores en las 1, 2, 5 y 7, la misma comisión con centavos y sin línea «Sin dato»", async ({ page }, info) => {
       await iniciarSesion(page, info, `dueno-senales-compra-${tema}`);
       const r = await simular(page, { especie: /FICTS/, lado: "COMPRAR", punta: PUNTA_BUENA });
       const d = r.locator("[data-decision]");
@@ -171,7 +174,7 @@ for (const tema of ["light", "dark"] as const) {
       const detalle = await abrirDetalle(r);
       const items = lineas(detalle);
       expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-senal"))), "las señales, en su orden").toEqual([...ORDEN_SENALES]);
-      expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-estado"))), "cambio por spec (D-039, E3'): la 1 en aviso (ex a 8 días, umbral 15), la 2 y la 7 sin aviso, las otras informativas").toEqual(["AVISO", "SIN_AVISO", "INFORMATIVA", "INFORMATIVA", "INFORMATIVA", "SIN_AVISO"]);
+      expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-estado"))), "E3b (a): la 1 en aviso (ex a 8 días, umbral 15), la 2 y la 7 sin aviso, la 5 en aviso (1.592,3 queda a 2,72 % del mínimo del año, umbral 10 %), las otras informativas").toEqual(["AVISO", "SIN_AVISO", "INFORMATIVA", "INFORMATIVA", "AVISO", "INFORMATIVA", "SIN_AVISO"]);
 
       // Cada línea dentro de 375 (left >= 0 y right <= 375) y sin desborde horizontal.
       const medidas: Record<string, { left: number; right: number }> = {};
@@ -195,31 +198,38 @@ for (const tema of ["light", "dark"] as const) {
       expect(await t("comision")).toMatch(new RegExp(`^Comisión \\(tarifa de Trii\\): ${COMISION.replace("$", "\\$")}, [\\d.,]+ % de la orden · avisa sobre 1 %$`)); // cambio por spec (D-039, E3')
       expect(await t("no-perder")).toMatch(/^Para no perder: vender sobre \$ [\d.,]+ \(/);
       expect(await t("ganancia-real")).toContain("Ganancia real: no aplica en una compra");
+      // E3b (a) · la 5: FICTS tiene 260 cierres en los 365 días (mínimo $ 1.550,07, máximo $ 1.649,37) y el precio de la orden queda más cerca del mínimo; el detalle es la línea larga y trae su umbral.
+      expect(await t("historia")).toMatch(/^Historia: máximo de 52 semanas \$ [\d.,]+, mínimo \$ [\d.,]+; el precio de la orden está a [\d,]+ % del máximo y a [\d,]+ % del mínimo · 260 cierres · media de 50 \$ [\d.,]+, media de 200 \$ [\d.,]+ · avisa a menos de 10 %$/);
       expect(await t("tendencia")).toMatch(/^Tendencia: la media de 50 cierres (está [\d.,]+ % (sobre|bajo) la de 200|es igual a la de 200) · volatilidad del mes [\d.,]+ %/);
-      expect(await t("puntas")).toMatch(/^Puntas: compra \$ 1\.590, venta \$ 1\.600, diferencia \$ 10 \(\d+,\d{2} %\) · avisa sobre 2 %$/); // cambio por spec (D-039, E3')
+      expect(await t("puntas")).toMatch(/^Puntas: compra \$ 1\.590, venta \$ 1\.600, diferencia \$ 10 \(\d+,\d{2} %\) · avisa sobre 2 % · sin precio de trii: no se revisó la banda$/); // E3b (a): el precio de trii no se escribió, la banda no se revisó
 
       // La misma comisión en la señal 2.
       expect(await t("comision"), "la comisión de la señal 2 es la del desglose").toContain(`: ${COMISION},`);
 
       // cambio por spec (D-039, E3'): las 1, 2 y 7 tienen umbral: no llevan «Informativa»; la 1 dice «avisa con 15 días o menos» y la 2 y la 7 «avisa sobre …»; ninguna lleva [data-color]; las 3, 4 y 6 llevan «Informativa».
-      for (const clave of ["dividendo", "comision", "puntas"] as const) expect(await t(clave), `${clave} no lleva «Informativa»`).not.toMatch(/informativa/i);
+      for (const clave of ["dividendo", "comision", "historia", "puntas"] as const) expect(await t(clave), `${clave} no lleva «Informativa»`).not.toMatch(/informativa/i);
       expect(await t("dividendo")).toMatch(/ · avisa con 15 días o menos$/);
-      for (const clave of ["comision", "puntas"] as const) expect(await t(clave), `${clave} dice su umbral`).toMatch(/ · avisa sobre \d+ %$/);
+      expect(await t("comision"), "comision dice su umbral").toMatch(/ · avisa sobre \d+ %$/);
+      expect(await t("puntas"), "puntas dice su umbral y, al final, que no se revisó la banda").toMatch(/ · avisa sobre \d+ % · sin precio de trii: no se revisó la banda$/);
+      expect(await t("historia"), "historia dice su umbral").toMatch(/ · avisa a menos de \d+ %$/);
       for (const clave of ["no-perder", "ganancia-real", "tendencia"] as const) expect(await t(clave), `${clave} lleva «Informativa»`).toMatch(/Informativa/);
       await expect(detalle.locator("[data-color]"), "ninguna señal lleva [data-color]").toHaveCount(0);
       const colores = await detalle.evaluate((el, claves) => {
         const normal = getComputedStyle(el.querySelector("[data-senales]")!).color;
         return { normal, de: claves.map((c) => [c, getComputedStyle(el.querySelector(`li[data-senal="${c}"]`)!).color] as const) };
-      }, ["dividendo", "comision", "puntas"]);
-      // cambio por spec (D-039, E3'): solo la señal en aviso (la 1) va en rojo (`data-aviso`); la 2 y la 7, sin aviso, con el color del texto normal.
+      }, ["dividendo", "comision", "historia", "puntas"]);
+      // E3b (a): solo las señales en aviso (la 1 y la 5) van en rojo (`data-aviso`); la 2 y la 7, sin aviso, con el color del texto normal.
       await expect(linea(detalle, "dividendo")).toHaveAttribute("data-aviso", "");
+      await expect(linea(detalle, "historia")).toHaveAttribute("data-aviso", "");
       for (const [clave, color] of colores.de) {
-        if (clave === "dividendo") expect(color, "la señal 1 en aviso no lleva el color del texto normal").not.toBe(colores.normal);
+        if (clave === "dividendo" || clave === "historia") expect(color, `la señal ${clave} en aviso no lleva el color del texto normal`).not.toBe(colores.normal);
         else expect(color, `${clave}: el color es el del texto normal de la sección`).toBe(colores.normal);
       }
       // Y el aviso de la vista principal, a la vista (la posición exacta y la medida a 375 × 667: por medir en T10).
       await expect(d.locator('[data-aviso="dividendo"]')).toHaveText("Dividendo: fecha ex en 8 días (" + fecha(sumarDias(hoyDelE2E(), DIAS_A_LA_EX).toISOString().slice(0, 10)) + " · $ 12,75 por acción)");
 
+      // La 5 en aviso, en la vista principal, con la palabra «Precio:» (E3b (a)): FICTS queda a 2,72 % del mínimo del año.
+      await expect(d.locator('[data-aviso="historia"]')).toHaveText(/^Precio: a \d+,\d{2} % del mínimo del año$/);
       // Lenguaje; con la señal 1 en aviso, no sale «Sin avisos» (cambio por spec (D-039, E3'): sigue cierto, ahora por una razón distinta).
       expect(await r.innerText()).not.toMatch(PROHIBIDAS);
       expect((await r.textContent()) ?? "").not.toMatch(/Sin avisos/i);
@@ -236,9 +246,10 @@ for (const tema of ["light", "dark"] as const) {
 
       // D3: FICTA NO tiene «tendencia sin dato»: además de sus 5 cierres (sembrar.ts:38) tiene cierres yahoo inventados de lunes a viernes de 2019 a 2021 (sembrar-proyecciones.ts:28 y :71) y
       // cierres generados del 2024-04-08 al 2024-11-15 (sembrar-graficas.ts:30): más que el mínimo de 250. Sin dato quedan el dividendo (sin decreto) y las puntas (no se escribieron):
-      // cambio por spec (D-039, E3'): la tabla está a la vista y la comisión no avisa (SIN_AVISO): la línea es «Sin avisos · sin dato: dividendo, puntas» (medida: E3-T6-medida-e2e.txt). La medida a 375 × 667 con la línea más larga: por medir en T10.
+      // E3b (a): FICTA no tiene 200 cierres en los últimos 365 días (los suyos son de 2019 a 2024 y 5 más): la 5 también queda sin dato. La tabla está a la vista y la comisión no avisa (SIN_AVISO): la línea es
+      // «Sin avisos · sin dato: dividendo, historia, puntas» (los nombres, en el orden de las señales).
       await expect(principal(r)).toHaveCount(1);
-      expect(await texto(principal(r))).toBe("Sin avisos · sin dato: dividendo, puntas");
+      expect(await texto(principal(r))).toBe("Sin avisos · sin dato: dividendo, historia, puntas");
       const reservado = await llevarAlTope(page, r);
       const c = await caja(principal(r));
       info.annotations.push({ type: "medicion-375x667", description: `venta ${nombre} (barras fijas: ${reservado} px): línea «Sin dato» ${JSON.stringify(c)}` });
@@ -327,7 +338,7 @@ for (const tema of ["light", "dark"] as const) {
       expect(cuerpo["ok"]).toBe(true);
       const senales = cuerpo["senales"] as { version?: string; lista?: { clave: string }[] } | null | undefined;
       expect(senales, "la respuesta del dueño trae `senales`").toBeTruthy();
-      expect(senales?.version).toBe("senales-v2"); // cambio por spec (D-039, E3')
+      expect(senales?.version).toBe("senales-v3"); // E3b (a)
       expect(senales?.lista?.map((x) => x.clave)).toEqual([...ORDEN_SENALES]);
       expect((cuerpo["vista"] as { tipo?: string }).tipo, "la vista del dueño trae `tipo`").toBe("DUENO");
       await abrirDetalle(r);
@@ -444,24 +455,24 @@ for (const tema of ["light", "dark"] as const) {
 // §6.5 · la SIM nueva es v5 y la v4 se sigue leyendo (c3)
 // -------------------------------------------------------------------------------------------------------------------------------------------------------------------
 test.describe("§6.5 la fila v5 y la SIM v4", () => {
-  test("la SIM nueva es v6: `versiones.senales` «senales-v2», `resultado.senales` con las 6 claves sin color, la respuesta del dueño `{ ok, vista, senales }` es espejo de la fila y sin claves del portafolio", async ({ page }, info: TestInfo) => {
+  test("la SIM nueva es v7: `versiones.senales` «senales-v3», `resultado.senales` con las 7 claves sin color, la respuesta del dueño `{ ok, vista, senales }` es espejo de la fila y sin claves del portafolio", async ({ page }, info: TestInfo) => {
     const cuenta = await iniciarSesion(page, info, "dueno-senales-v5");
     const { cuerpo } = await simularConRespuesta(page, { especie: /FICTS/, lado: "COMPRAR", punta: PUNTA_BUENA });
     const fila = await filaCompleta(cuenta.email);
     const versiones = fila.versiones as unknown as { veredicto: string; senales?: string };
     const resultado = fila.resultado as unknown as { senales?: { version: string; lista: Record<string, unknown>[]; historia: unknown } | null; tecnica?: { tipo?: string }; degradadas?: { parte: string }[] };
 
-    expect(versiones.veredicto).toBe("veredicto-v6"); // cambio por spec (D-039, E3')
-    expect(versiones.senales).toBe("senales-v2");
+    expect(versiones.veredicto).toBe("veredicto-v7"); // E3b (a): una sola subida por despliegue, la de T4 y la señal 5
+    expect(versiones.senales).toBe("senales-v3");
     expect(resultado.senales, "resultado.senales es null solo si SENALES se degradó").not.toBeNull();
     expect((resultado.degradadas ?? []).some((x) => x.parte === "SENALES")).toBe(false);
-    expect(resultado.senales?.version).toBe("senales-v2");
-    expect(resultado.senales?.lista.map((x) => x["clave"]), "las 6, en su orden").toEqual([...ORDEN_SENALES]);
+    expect(resultado.senales?.version).toBe("senales-v3");
+    expect(resultado.senales?.lista.map((x) => x["clave"]), "las 7, en su orden").toEqual([...ORDEN_SENALES]);
     expect(resultado.senales?.historia).toEqual({ usados: VENTANA_TENDENCIA, noVerificados: VENTANA_TENDENCIA - POSICIONES_VERIFICADAS.length });
     for (const l of resultado.senales?.lista ?? []) {
       expect(Object.keys(l).sort(), `${String(l["clave"])}: sin color`).toEqual(["clave", "estado", "motivoSinDato", "umbral", "valor"]);
-      // cambio por spec (D-039, E3'): las señales con umbral (1, 2 y 7) traen su umbral { valor, unidad }; las otras, null.
-      if (["dividendo", "comision", "puntas"].includes(String(l["clave"]))) expect(Object.keys(l["umbral"] as object).sort(), `${String(l["clave"])}: su umbral`).toEqual(["unidad", "valor"]);
+      // E3b (a): las señales con umbral (1, 2, 5 y 7) traen su umbral { valor, unidad }; las otras, null.
+      if (["dividendo", "comision", "historia", "puntas"].includes(String(l["clave"]))) expect(Object.keys(l["umbral"] as object).sort(), `${String(l["clave"])}: su umbral`).toEqual(["unidad", "valor"]);
       else expect(l["umbral"], `${String(l["clave"])}: sin umbral`).toBeNull();
       expect(["AVISO", "SIN_AVISO", "INFORMATIVA", "SIN_DATO"]).toContain(l["estado"]);
     }

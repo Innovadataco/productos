@@ -169,7 +169,7 @@ describe("D-039 fase 2 (G2) · la caja no aplica a la fila del dueño (`versione
     vi.stubEnv("APP_VERSION", MOTOR);
     const vista = { tipo: "DUENO" as const, especies: [{ nemotecnico: "FICTICIA-A", cantidadAntes: "1", cantidadDespues: "2" }], valorOrden: "$ 1", comision: { fuente: "TARIFA" as const, valor: null, texto: "t" }, notas: [], decision: { sinCifras: "NO_CALCULADA" as const }, condiciones: "c" };
     const sin = armarFilaDueno({
-      entradas: copiarEntradasDueno(entradasFicticias()),
+      entradas: copiarEntradasDueno(entradasFicticias(), null),
       precio: copiarPrecioDueno(precioFicticio()),
       versiones: versionesDeDueno(paraElDueno, null),
       resultado: copiarResultadoDueno({ tecnica: vista, decisionEnviada: true, decisionNoEnviada: null, degradadas: [], senales: senalesDuenoFicticias() }),

@@ -23,7 +23,7 @@ const tecnica = (especies = [especie("FICTICIA-A")]) =>
 const versiones = () => versionesDeDueno({ instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 }, null);
 const resultado = (especies?: ReturnType<typeof especie>[]) => copiarResultadoDueno({ tecnica: tecnica(especies), decisionEnviada: true, decisionNoEnviada: null, degradadas: [], senales: senalesDuenoFicticias() });
 const partes = (cambios: Record<string, unknown> = {}): PartesDeLaFilaDueno =>
-  ({ entradas: copiarEntradasDueno(entradasFicticias(null)), precio: copiarPrecioDueno(precioFicticio()), versiones: versiones(), resultado: resultado(), ...cambios }) as PartesDeLaFilaDueno;
+  ({ entradas: copiarEntradasDueno(entradasFicticias(null), null), precio: copiarPrecioDueno(precioFicticio()), versiones: versiones(), resultado: resultado(), ...cambios }) as PartesDeLaFilaDueno;
 
 describe("la marca de `copiar*` se comprueba en ejecución", () => {
   it("control: las cuatro partes copiadas se arman, y `salioDeCopiar` las reconoce", () => {

@@ -23,7 +23,7 @@ const BUENAS = ["0", "1", "100", "1.237", "1.000.000", "9.999.999.999.999", "1.0
 
 const versiones = () => versionesDeDueno({ instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 }, null);
 const partes = (antes: string, despues: string) => ({
-  entradas: copiarEntradasDueno(entradasFicticias(null)),
+  entradas: copiarEntradasDueno(entradasFicticias(null), null),
   precio: copiarPrecioDueno(precioFicticio()),
   versiones: versiones(),
   resultado: copiarResultadoDueno({

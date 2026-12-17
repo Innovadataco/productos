@@ -139,7 +139,7 @@ describe("tipos · N1 · el umbral solo sale de la fila", () => {
     // @ts-expect-error tampoco como SIN_DATO con umbral
     expect(() => senalSinDato("comision", "TARIFA", deLasPuntas.marca)).toThrow(TypeError);
     expect(() => senalConUmbral("comision", valorComision, deLasPuntas as never, MEDIDA)).toThrow(new TypeError("Señal: el umbral no sale de umbralDeFila para esta señal."));
-    expect(senalConUmbral("puntas", { compra: "1", venta: "2", diferencia: "1", medio: "1.5", diferenciaPct: "66", hora: null }, deLasPuntas, { numerador: D(3), denominador: D(100) }).estado).toBe("AVISO");
+    expect(senalConUmbral("puntas", { compra: "1", venta: "2", diferencia: "1", medio: "1.5", diferenciaPct: "66", hora: null, banda: "SIN_PRECIO_TRII" }, deLasPuntas, { numerador: D(3), denominador: D(100) }).estado).toBe("AVISO");
   });
   it("el objeto de la fila no se acepta donde va la marca, ni la marca donde va el objeto", () => {
     expect(() => senalSinDato("comision", "TARIFA", COMISION_FILA as never)).toThrow(TypeError);
@@ -229,7 +229,7 @@ describe("tipos · ALTO 4 · motivo de SIN_DATO por clave", () => {
     expectTypeOf<MotivoSinDatoDe<"no-perder">>().toEqualTypeOf<"TARIFA" | "TARIFA_INVIABLE" | "AJUSTE_NO_CIERRA" | "COSTO" | "CANTIDAD_SOBRE_LO_TENIDO">();
     expectTypeOf<MotivoSinDatoDe<"ganancia-real">>().toEqualTypeOf<"TARIFA" | "COSTO" | "CANTIDAD_SOBRE_LO_TENIDO">();
     expectTypeOf<MotivoSinDatoDe<"dividendo">>().toEqualTypeOf<"SIN_DECRETO" | "PROXIMA_EX_SIN_EFECTIVO" | "SIN_UMBRALES">();
-    expectTypeOf<MotivoSinDatoDe<"puntas">>().toEqualTypeOf<"PUNTAS_NO_ESCRITAS" | MotivoPunta | "SIN_UMBRALES">();
+    expectTypeOf<MotivoSinDatoDe<"puntas">>().toEqualTypeOf<"PUNTAS_NO_ESCRITAS" | MotivoPunta | "SIN_UMBRALES" | "LIMITES_DE_BANDA">();
     expect(MOTIVOS_SIN_DATO.puntas).toContain("PUNTAS_NO_ESCRITAS");
   });
   it("el mapa tiene una entrada por clave y nunca vacía salvo las que no pueden quedar sin dato", () => {

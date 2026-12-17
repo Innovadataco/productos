@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const proximosPorMonedaDeEspecieEnFoto = vi.hoisted(() => vi.fn());
 const leerCierresDeSenales = vi.hoisted(() => vi.fn());
+const leerCierresDeLaVentana = vi.hoisted(() => vi.fn());
 vi.mock("@/datos-oficiales/decretos/leer", () => ({ proximosPorMonedaDeEspecieEnFoto }));
 vi.mock("@/operar/senales-servidor/leer-historia", () => ({ leerCierresDeSenales }));
+vi.mock("@/operar/senales-servidor/leer-ventana-historia", () => ({ leerCierresDeLaVentana }));
 
 import * as ensamblar from "@/operar/senales-servidor/ensamblar";
 import { esFilaDeUmbrales } from "@/operar/senales/umbrales";
@@ -24,6 +26,7 @@ const refDe = (s: unknown) => (ensamblar as unknown as { umbralesDeSenales: (x: 
 beforeEach(() => {
   proximosPorMonedaDeEspecieEnFoto.mockReset().mockResolvedValue({ pesos: [], usd: [] });
   leerCierresDeSenales.mockReset().mockResolvedValue({ cierres: [], noVerificados: 0 });
+  leerCierresDeLaVentana.mockReset().mockResolvedValue([]);
 });
 
 describe("umbralesDeSenales · la fila marcada de las señales del ensamblador", () => {
@@ -35,10 +38,10 @@ describe("umbralesDeSenales · la fila marcada de las señales del ensamblador",
     expect({ id: fila.id, version: fila.version }).toEqual({ id: "umbrales-ficticio-5", version: 5 });
     expect(VALORES_V1_FICTICIOS.version).toBe(1); // la fila no es la del doble por omisión: es la de ESTA tabla
   });
-  it("sin fila: null, y las líneas 1, 2 y 7 dicen SIN_UMBRALES", async () => {
+  it("sin fila: null, y las líneas 1, 2, 5 y 7 dicen SIN_UMBRALES", async () => {
     const s = await ensamblar.senalesDelDueno(txCon(null), entrada);
     expect(refDe(s)).toBeNull();
-    expect(s.lista.filter((l) => l.estado === "SIN_DATO" && l.motivoSinDato === "SIN_UMBRALES").map((l) => l.clave)).toEqual(["dividendo", "comision", "puntas"]);
+    expect(s.lista.filter((l) => l.estado === "SIN_DATO" && l.motivoSinDato === "SIN_UMBRALES").map((l) => l.clave)).toEqual(["dividendo", "comision", "historia", "puntas"]);
   });
   it("cada llamada trae SU fila: dos tablas distintas no se mezclan", async () => {
     const a = await ensamblar.senalesDelDueno(txCon(FILA_BD), entrada);

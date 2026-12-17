@@ -1,8 +1,8 @@
 /**
- * D-039 fase 2 (E2', contrato §5) · la lectura de lo guardado: las filas v5 y v6 traen las señales; las v2, v3 y v4 se leen como «sin señales». Puro: sin base ni reloj.
+ * D-039 fase 2 (E2', contrato §5) · la lectura de lo guardado: las filas v5, v6 y v7 traen las señales; las v2, v3 y v4 se leen como «sin señales». Puro: sin base ni reloj.
  * - `leerFilaGuardada(fila)`: valida la forma según `versiones.veredicto` (las mismas reglas de `armarFila` más el DTO cerrado del dueño en la v5), RECALCULA la huella
  *   desde formato, entradas, precio y versiones, y devuelve las señales leídas. Lanza `ErrorFilaSimulacion` (FORMA) sin citar lo recibido.
- * - `leerSenalesGuardadas(resultado, versiones)`: en la v5 el estado se RECALCULA desde `valor` (con valor, INFORMATIVA; sin valor, SIN_DATO); en la v6 (E3' T5a) se lee el estado y el umbral guardados, ya validados.
+ * - `leerSenalesGuardadas(resultado, versiones)`: en la v5 el estado se RECALCULA desde `valor` (con valor, INFORMATIVA; sin valor, SIN_DATO); en la v6 (E3' T5a) y la v7 se lee el estado y el umbral guardados, ya validados.
  *   El color sale SOLO de `colorDe` (senales/construir.ts); nada del color se confía a lo guardado. Una fila v2, v3 o v4 da SIN_SENALES; si trae `senales`, se rechaza.
  */
 import { ErrorCanonico } from "@/ia/hash";

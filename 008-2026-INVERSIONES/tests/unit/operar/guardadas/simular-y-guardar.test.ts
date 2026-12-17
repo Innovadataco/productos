@@ -150,9 +150,9 @@ describe("D-039 fase 1 y 2 · la fila nueva (veredicto-v6) no trae nada del plan
     expect(filaGuardada().versiones).toMatchObject({ plan: null });
     expect(JSON.stringify(resultado)).not.toMatch(/TEXTO DEL PLAN|Su plan|Plan vigente desde|Plazo mínimo|no venda antes/);
   });
-  it("la versión del veredicto que escribe es la v5", async () => {
+  it("la versión del veredicto que escribe es la vigente (v7)", async () => {
     await simularYGuardar(db as never, "u-dueno", pedido(), AHORA);
-    expect(filaGuardada().versiones.veredicto).toBe("veredicto-v6");
+    expect(filaGuardada().versiones.veredicto).toBe("veredicto-v7");
     expect(filaGuardada().versiones.veredicto).toBe(VERSION_VEREDICTO);
   });
   it("Rojo 5 · `practica` es null, la técnica trae solo lo del dueño y `analizarSimulacion` y `aVistaPractica` no corren; ninguna clave del portafolio", async () => {

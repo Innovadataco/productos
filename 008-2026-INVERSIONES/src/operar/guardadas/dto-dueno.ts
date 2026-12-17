@@ -12,12 +12,13 @@
 import type { BloquePunta, CifraDecision, DecisionRespuesta, FilaDecision, SeccionDecision, VistaDecision } from "@/app/operar/decision/vista";
 import type { EspecieDeLaOrden, RespuestaDueno, VistaDueno } from "@/app/operar/tipos-simulador";
 import { CLAVES_PUNTA, CLAVES_SIMULACION, CLAVES_YAHOO } from "@/operar/pantalla/entrada";
-import { ORDEN_SENALES, type ClaveOrdenSenal } from "@/operar/senales/orden-senales";
-import { esEstadoConUmbral, MOTIVOS_SIN_DATO, type ClaveConUmbral, type EstadoSenal, type MotivoSinDatoDe, type Senal, type SenalAviso, type UnidadDe, type ValorConUmbral, type ValorInformativo } from "@/operar/senales/tipos";
+import { CLAVES_PRECIO_ESCRITO, CLAVE_PRECIO_ESCRITO, VALOR_PRECIO_ESCRITO } from "@/operar/pantalla/marca-precio-escrito";
+import { ORDEN_SENALES_VIGENTE, ordenDeSenales, type ClaveOrdenSenalV1, type ClaveOrdenSenalV2, type ClaveOrdenSenalV3 } from "@/operar/senales/orden-senales";
+import { esEstadoConUmbral, MOTIVOS_SIN_DATO, type ClaveConUmbral, type EstadoSenal, type MotivoSinDatoDe, type Senal, type SenalAviso, type UnidadDe, type ValorConUmbral, type ValorInformativo, type ValorPuntas } from "@/operar/senales/tipos";
 import { esFilaDeUmbrales, type RefUmbralesSenales, type UmbralesSenales } from "@/operar/senales/umbrales";
-import { VERSION_SENALES, VERSION_SENALES_V1 } from "@/operar/senales/version";
+import { VERSION_SENALES, VERSION_SENALES_V1, VERSION_SENALES_V2, VERSION_SENALES_V3 } from "@/operar/senales/version";
 import { elementosDe, esPlano, tieneToJSON, type Esquema } from "./esquema-claves";
-import { tieneUmbral, umbralCumple, valorCumpleForma } from "./formas-valor";
+import { tieneUmbral, umbralCumple, valorCumpleForma, type VersionForma } from "./formas-valor";
 import type { DecisionOmitida, EntradasGuardadas, FilaSimulacion, ParteDegradada, PrecioUsado, PuntaGuardada, VersionesGuardadas } from "./tipos";
 
 // ---- la comprobación de tipos de los esquemas
@@ -50,24 +51,39 @@ const marcar = <T extends Marca<string>>(valor: Omit<T, typeof MARCA_DUENO>): T 
 export const salioDeCopiar = (x: unknown): boolean => typeof x === "object" && x !== null && DE_COPIAR.has(x);
 
 // ---- `recibidas`: las claves del pedido
-/** Las claves que puede traer `entradas.recibidas`: las del pedido (siete, la punta y el instante de Yahoo). */
-export const CLAVES_RECIBIDAS = [...CLAVES_SIMULACION, ...CLAVES_PUNTA, ...CLAVES_YAHOO] as const;
+/** Las claves que puede traer `entradas.recibidas`: las del pedido (siete, la punta, el instante de Yahoo y la marca «escrito por Jelk» de E3b). */
+export const CLAVES_RECIBIDAS = [...CLAVES_SIMULACION, ...CLAVES_PUNTA, ...CLAVES_YAHOO, ...CLAVES_PRECIO_ESCRITO] as const;
 export type ClaveRecibida = (typeof CLAVES_RECIBIDAS)[number];
 export type RecibidasDueno = { readonly [K in ClaveRecibida]?: string };
 /** Verdadero si `k` es una clave del pedido (por su nombre exacto). */
 export const esClaveRecibida = (k: unknown): k is ClaveRecibida => typeof k === "string" && (CLAVES_RECIBIDAS as readonly string[]).includes(k);
 
 // ---- los tipos de la fila del dueño
+/**
+ * E3b (a) · D9 · lo de la banda de las puntas que guardan las entradas de una fila v7: el precio de trii CON su marca «escrito por Jelk» (null si no cuenta: el dueño no lo escribió, o no hay precio actual),
+ * la banda y la tolerancia de la fila de umbrales usada (null si no hubo fila). Con esto la línea «sin precio de trii» y los límites de la banda se pueden explicar desde la fila. La v6 no lo lleva.
+ */
+export interface BandaGuardada {
+  readonly precioTrii: { readonly precio: string; readonly escritoPorJelk: true } | null;
+  readonly bandaPct: string | null;
+  readonly toleranciaPct: string | null;
+}
 export type EntradasDueno = Omit<EntradasGuardadas, "saldo" | "recibidas" | "recortadas"> &
-  Marca<"entradas"> & { readonly saldo: null; readonly recibidas: RecibidasDueno; readonly recortadas?: readonly ClaveRecibida[] };
+  Marca<"entradas"> & { readonly saldo: null; readonly recibidas: RecibidasDueno; readonly recortadas?: readonly ClaveRecibida[]; /** Solo de la v7: en las filas v5 y v6 que se leen no existe (fila.ts). */ readonly banda: BandaGuardada };
 export type PrecioDueno = PrecioUsado & Marca<"precio">;
-/** E2' · `senales` es la versión del cálculo de las señales (senales/version.ts): va siempre en la fila, también con la parte SENALES degradada. E3' T5a · `umbrales` es la fila de umbrales usada ({id, version}), o null sin fila. */
-export type VersionesDueno = Omit<Extract<VersionesGuardadas, { readonly fuenteCaja: "NO_APLICA" }>, "plan"> & Marca<"versiones"> & {
-  readonly plan: null;
-  readonly senales: typeof VERSION_SENALES;
-  readonly umbrales: RefUmbralesSenales | null;
-};
-/** E3' · las versiones de la fila v6 CON la fila de umbrales: lo que devuelve `copiarVersionesDueno` cuando se le da el {id, version} (las líneas con umbral la citan). Sin fila, `VersionesDueno` con `umbrales` null. */
+/** Las versiones de una fila del dueño, sin lo que cambia por versión de las señales (la caja siempre NO_APLICA, el plan siempre null). */
+type VersionesDuenoBase = Omit<Extract<VersionesGuardadas, { readonly fuenteCaja: "NO_APLICA" }>, "plan"> & Marca<"versiones"> & { readonly plan: null };
+/**
+ * E2' · `senales` es la versión del cálculo de las señales (senales/version.ts): va siempre en la fila, también con la parte SENALES degradada. E3' T5a · `umbrales` es la fila de umbrales usada ({id, version}), o null sin fila.
+ * E3b (a) · ALTO-2 · por versión: la v1 (filas v5) no trae `umbrales`; la v2 (filas v6, solo lectura) y la v3 (filas v7, la vigente) sí. El tipo de `senales` de cada una es su literal.
+ */
+export type VersionesDuenoSenalesV1 = VersionesDuenoBase & { readonly senales: typeof VERSION_SENALES_V1 };
+export type VersionesDuenoSenalesV2 = VersionesDuenoBase & { readonly senales: typeof VERSION_SENALES_V2; readonly umbrales: RefUmbralesSenales | null };
+export type VersionesDuenoSenalesV3 = VersionesDuenoBase & { readonly senales: typeof VERSION_SENALES_V3; readonly umbrales: RefUmbralesSenales | null };
+export type VersionesDueno = VersionesDuenoSenalesV1 | VersionesDuenoSenalesV2 | VersionesDuenoSenalesV3;
+/** Las versiones de la fila que se ESCRIBE (la vigente: veredicto-v7 con senales-v3). */
+export type VersionesDuenoVigente = Extract<VersionesDueno, { readonly senales: typeof VERSION_SENALES }>;
+/** E3' · las versiones CON la fila de umbrales: lo que devuelve `copiarVersionesDueno` cuando se le da el {id, version} (las líneas con umbral la citan). Sin fila, `VersionesDuenoVigente` con `umbrales` null. */
 export type VersionesDuenoV6 = VersionesDueno & { readonly umbrales: RefUmbralesSenales };
 /** El resultado de la fila del dueño: sin vista práctica (`practica` siempre null). */
 export interface ResultadoDueno extends Marca<"resultado"> {
@@ -76,7 +92,7 @@ export interface ResultadoDueno extends Marca<"resultado"> {
   readonly decisionEnviada: boolean;
   readonly decisionNoEnviada: DecisionRespuesta | DecisionOmitida | null;
   readonly degradadas: readonly ParteDegradada[];
-  /** E2' · las 6 señales; null si y solo si `degradadas` trae SENALES (contrato §3). */
+  /** E2' · las señales; null si y solo si `degradadas` trae SENALES (contrato §3). Lo que se escribe es la v3; la v1 y la v2 solo se leen. */
   readonly senales: SenalesDueno | null;
 }
 /** Lo único que acepta `armarFilaDueno`. */
@@ -98,43 +114,74 @@ export interface FilaDueno extends Omit<FilaSimulacion, "entradas" | "precio" | 
   readonly resultado: ResultadoDueno;
 }
 
-// ---- las señales del dueño (E2', contrato §4)
-/** Las señales de E2': la 1, 2, 3, 4, 6 y 7 (la 5 y la 8 llegan en E3'). */
-export type ClaveSenalDueno = ClaveOrdenSenal;
-/** El orden de la lista: el de la spec, de UNA sola fuente (`senales/orden-senales.ts`, módulo hoja de la pantalla); aquí solo se re-exporta con su nombre de siempre. */
-export const ORDEN_SENALES_DUENO: readonly ClaveSenalDueno[] = ORDEN_SENALES;
-/** E3' · el umbral de una línea v6, en lo que se guarda: su valor en texto decimal y su unidad (días para el dividendo, % para las demás). Sin la marca de tipo de `UmbralSenal`. */
+// ---- las señales del dueño (E2', contrato §4; E3b: unión por versión)
+/** Las claves de las señales de la lista VIGENTE (la v3): las 6 de E2' y la 5 (`historia`). La 8 no va en la fila. */
+export type ClaveSenalDueno = ClaveOrdenSenalV3;
+/** El orden de la lista VIGENTE: el de la spec, de UNA sola fuente (`senales/orden-senales.ts`, módulo hoja de la pantalla); aquí solo se re-exporta. El de cada versión: `ordenDeSenales(version)`. */
+export const ORDEN_SENALES_DUENO: readonly ClaveSenalDueno[] = ORDEN_SENALES_VIGENTE;
+/** E3' · el umbral de una línea con umbral, en lo que se guarda: su valor en texto decimal y su unidad (días para el dividendo, % para las demás). Sin la marca de tipo de `UmbralSenal`. */
 export interface UmbralGuardado<C extends ClaveConUmbral = ClaveConUmbral> {
   readonly valor: string;
   readonly unidad: UnidadDe<C>;
 }
+/** Los motivos de SIN_DATO que existen SOLO desde la v3 (nunca en las filas v5 ni v6): el de la banda de las puntas. La señal `historia` entera es de la v3, y sus motivos van con ella. */
+const MOTIVOS_SOLO_V3 = ["LIMITES_DE_BANDA"] as const;
+type MotivoSoloV3 = (typeof MOTIVOS_SOLO_V3)[number];
+/** Los motivos de la señal C en la v2 (solo lectura): los de siempre con SIN_UMBRALES, sin los de la v3. */
+type MotivoDeV2<C extends ClaveSenalDueno> = Exclude<MotivoSinDatoDe<C>, MotivoSoloV3>;
+/** Los motivos de la señal C en la v1 (filas v5): nunca SIN_UMBRALES (una v5 guardada no lo trae) ni los de la v3. */
+type MotivoDeV1<C extends ClaveSenalDueno> = Exclude<MotivoDeV2<C>, "SIN_UMBRALES">;
+
 /**
- * E3' · las variantes v6 de una señal con umbral (las señales «muestran siempre su umbral, lo pasen o no»):
- * AVISO (su literal viene de `SenalAviso`: el candado lo deja solo en tipos.ts y construir.ts), SIN_AVISO y SIN_DATO CON fila (con su umbral y un motivo distinto de SIN_UMBRALES),
- * y SIN_DATO sin fila: SIN_UMBRALES, con umbral null. El invariante «umbral null <=> SIN_UMBRALES» vale en el dominio, aquí y en la fila (fila.ts).
+ * Las variantes de una señal con umbral (las señales «muestran siempre su umbral, lo pasen o no»): AVISO (su literal viene de `SenalAviso`: el candado lo deja solo en tipos.ts y construir.ts), SIN_AVISO y SIN_DATO CON fila
+ * (con su umbral y un motivo distinto de SIN_UMBRALES), y SIN_DATO sin fila: SIN_UMBRALES, con umbral null. El invariante «umbral null <=> SIN_UMBRALES» vale en el dominio, aquí y en la fila (fila.ts).
+ * `V` es el valor de la señal en esa versión y `M` sus motivos.
  */
-type LineaConUmbralDe<C extends ClaveSenalDueno> = C extends ClaveConUmbral
-  ?
-      | { readonly clave: C; readonly estado: SenalAviso<C>["estado"]; readonly valor: ValorConUmbral[C]; readonly umbral: UmbralGuardado<C>; readonly motivoSinDato: null }
-      | { readonly clave: C; readonly estado: "SIN_AVISO"; readonly valor: ValorConUmbral[C]; readonly umbral: UmbralGuardado<C>; readonly motivoSinDato: null }
-      | { readonly clave: C; readonly estado: "SIN_DATO"; readonly valor: null; readonly umbral: UmbralGuardado<C>; readonly motivoSinDato: Exclude<MotivoSinDatoDe<C>, "SIN_UMBRALES"> }
-      | { readonly clave: C; readonly estado: "SIN_DATO"; readonly valor: null; readonly umbral: null; readonly motivoSinDato: "SIN_UMBRALES" }
-  : never;
-/** Una señal de la clave C en lo que se guarda y se envía en la v5: INFORMATIVA con su valor, o SIN_DATO con su motivo (nunca SIN_UMBRALES: una v5 guardada no lo trae). Sin `color` (se deriva al leer) y sin umbral (siempre null en E2'). */
-type LineaDeV5<C extends ClaveSenalDueno> =
+type LineaConUmbral<C extends ClaveConUmbral, V, M extends string> =
+  | { readonly clave: C; readonly estado: SenalAviso<C>["estado"]; readonly valor: V; readonly umbral: UmbralGuardado<C>; readonly motivoSinDato: null }
+  | { readonly clave: C; readonly estado: "SIN_AVISO"; readonly valor: V; readonly umbral: UmbralGuardado<C>; readonly motivoSinDato: null }
+  | { readonly clave: C; readonly estado: "SIN_DATO"; readonly valor: null; readonly umbral: UmbralGuardado<C>; readonly motivoSinDato: Exclude<M, "SIN_UMBRALES"> }
+  | { readonly clave: C; readonly estado: "SIN_DATO"; readonly valor: null; readonly umbral: null; readonly motivoSinDato: Extract<M, "SIN_UMBRALES"> };
+/** Una señal sin umbral (o con umbral en una versión que no lo trae) en lo que se guarda: INFORMATIVA con su valor, o SIN_DATO con su motivo; sin `color` (se deriva al leer) y con umbral siempre null. */
+type LineaSinUmbral<C extends ClaveSenalDueno, M extends string> =
   | { readonly clave: C; readonly estado: "INFORMATIVA"; readonly valor: ValorInformativo[C]; readonly umbral: null; readonly motivoSinDato: null }
-  | { readonly clave: C; readonly estado: "SIN_DATO"; readonly valor: null; readonly umbral: null; readonly motivoSinDato: Exclude<MotivoSinDatoDe<C>, "SIN_UMBRALES"> };
-/** La línea de la v5, la que hoy se escribe y se lee: INFORMATIVA o SIN_DATO, con umbral null. */
-export type LineaSenalDuenoV5 = { readonly [C in ClaveSenalDueno]: LineaDeV5<C> }[ClaveSenalDueno];
-/** E3' · la línea del DTO: la de la v5 más las variantes v6 (AVISO, SIN_AVISO y SIN_DATO con y sin fila). T5a: `SenalesDueno.lista` es de este tipo ancho (las filas v5 leídas y las v6 escritas). */
-export type LineaSenalDueno = LineaSenalDuenoV5 | { readonly [C in ClaveSenalDueno]: LineaConUmbralDe<C> }[ClaveSenalDueno];
-export type SenalesDueno = Marca<"senales"> & {
-  /** E3' T5a · «senales-v2» lo que se escribe; «senales-v1» solo lo que se LEE de una fila v5 (esas líneas son INFORMATIVA o SIN_DATO, con umbral null). */
-  readonly version: typeof VERSION_SENALES | typeof VERSION_SENALES_V1;
-  /** Exactamente las 6, en `ORDEN_SENALES_DUENO`. */
-  readonly lista: readonly LineaSenalDueno[];
-  readonly historia: { readonly usados: number; readonly noVerificados: number };
-};
+  | { readonly clave: C; readonly estado: "SIN_DATO"; readonly valor: null; readonly umbral: null; readonly motivoSinDato: M };
+
+/**
+ * Los valores con umbral de la v2 (solo lectura): las puntas SIN el estado de la banda. `banda?: never` hace disjuntas las dos formas de las puntas (la de la v3 no es un caso particular de la de la v2: si lo fuera,
+ * TypeScript podría reducir la unión y perder la clave) y rechaza una `banda` colada en una línea v2.
+ */
+interface ValorConUmbralV2 {
+  readonly dividendo: ValorConUmbral["dividendo"];
+  readonly comision: ValorConUmbral["comision"];
+  readonly puntas: Omit<ValorPuntas, "banda"> & { readonly banda?: never };
+}
+type ClaveConUmbralV2 = keyof ValorConUmbralV2;
+
+/** La línea de la v1 (filas v5; solo lectura): INFORMATIVA o SIN_DATO, con umbral null, para las 6 señales de entonces. */
+export type LineaSenalDuenoV5 = { [C in ClaveOrdenSenalV1]: LineaSinUmbral<C, MotivoDeV1<C>> }[ClaveOrdenSenalV1];
+/** La línea de la v2 (filas v6; solo lectura): las 6 señales; la 1, la 2 y la 7 con umbral (las puntas sin `banda`), las demás INFORMATIVA o SIN_DATO. Sin LIMITES_DE_BANDA. */
+export type LineaSenalDuenoV6 = {
+  [C in ClaveOrdenSenalV2]: C extends ClaveConUmbralV2 ? LineaConUmbral<C, ValorConUmbralV2[C], MotivoDeV2<C>> : LineaSinUmbral<C, MotivoDeV2<C>>;
+}[ClaveOrdenSenalV2];
+/** La línea de la v3 (filas v7, la vigente): las 7 señales; la 1, la 2, la 5 y la 7 con umbral (las puntas con el estado de la banda), las demás INFORMATIVA o SIN_DATO. */
+export type LineaSenalDuenoV7 = { [C in ClaveSenalDueno]: C extends ClaveConUmbral ? LineaConUmbral<C, ValorConUmbral[C], MotivoSinDatoDe<C>> : LineaSinUmbral<C, MotivoSinDatoDe<C>> }[ClaveSenalDueno];
+/** La línea de cualquier versión: la unión de las tres. Quien necesite la forma exacta usa `SenalesDueno` discriminada por `version`. */
+export type LineaSenalDueno = LineaSenalDuenoV5 | LineaSenalDuenoV6 | LineaSenalDuenoV7;
+
+/** La historia que usó la tendencia (cierres usados y no verificados). Nada que ver con la línea `historia` de la señal 5. */
+interface HistoriaUsada {
+  readonly usados: number;
+  readonly noVerificados: number;
+}
+/**
+ * E3b (a) · ALTO-2 · las señales del dueño son una UNIÓN discriminada por `version`: la lista de cada versión solo admite las líneas de esa versión
+ * (la v1, las de la v5; la v2, las 6 de la v6; la v3, las 7 de la v7, con `historia` y las puntas con el estado de la banda). «senales-v3» es lo que se escribe; «senales-v1» y «senales-v2» solo se LEEN.
+ */
+export type SenalesDuenoV1 = Marca<"senales"> & { readonly version: typeof VERSION_SENALES_V1; readonly lista: readonly LineaSenalDuenoV5[]; readonly historia: HistoriaUsada };
+export type SenalesDuenoV2 = Marca<"senales"> & { readonly version: typeof VERSION_SENALES_V2; readonly lista: readonly LineaSenalDuenoV6[]; readonly historia: HistoriaUsada };
+export type SenalesDuenoV3 = Marca<"senales"> & { readonly version: typeof VERSION_SENALES_V3; readonly lista: readonly LineaSenalDuenoV7[]; readonly historia: HistoriaUsada };
+export type SenalesDueno = SenalesDuenoV1 | SenalesDuenoV2 | SenalesDuenoV3;
 /** Lo que entrega el ensamblador de A: las señales ya validadas (con `color`) y los cierres de la historia que usó la tendencia. */
 export interface OrigenSenalesDueno {
   readonly lista: readonly Senal[];
@@ -177,63 +224,70 @@ function congelarAFondo<T>(v: T): T {
 }
 
 /**
- * E3' T5a · los motivos de SIN_DATO válidos de la clave según la versión de las señales: la v5 («senales-v1») nunca trajo SIN_UMBRALES (una v5 guardada que lo cite no se acepta); la v6 trae todos.
- * UNA tabla para ESCRIBIR (`copiarLineaSenal`) y para LEER (`validarSenales`, fila.ts).
+ * Los motivos de SIN_DATO válidos de la clave según la versión de las señales. UNA tabla para ESCRIBIR (`copiarLineaSenal`) y para LEER (`validarSenales`, fila.ts).
+ * - v1 («senales-v1», filas v5): nunca SIN_UMBRALES (una v5 guardada que lo cite no se acepta) ni los de la v3.
+ * - v2 («senales-v2», filas v6, solo lectura): todos los de siempre, sin LIMITES_DE_BANDA ni la señal `historia` (no es una señal de la v2).
+ * - v3 («senales-v3», la vigente): todos, también LIMITES_DE_BANDA (puntas) y los de `historia`.
+ * Una clave que no es señal de esa versión, o una versión que no existe, no tiene motivos (cierra).
  */
-export function motivosSinDatoDe(clave: ClaveSenalDueno, version: string): readonly string[] {
-  const todos: readonly string[] = MOTIVOS_SIN_DATO[clave];
-  return version === VERSION_SENALES_V1 ? todos.filter((m) => m !== "SIN_UMBRALES") : todos;
+export function motivosSinDatoDe(clave: string, version: unknown): readonly string[] {
+  const orden: readonly string[] | undefined = ordenDeSenales(version);
+  if (orden === undefined || !orden.includes(clave) || !Object.hasOwn(MOTIVOS_SIN_DATO, clave)) return [];
+  const todos: readonly string[] = MOTIVOS_SIN_DATO[clave as ClaveSenalDueno];
+  if (version === VERSION_SENALES_V3) return todos;
+  const sinLosDeLaV3 = todos.filter((m) => !(MOTIVOS_SOLO_V3 as readonly string[]).includes(m));
+  return version === VERSION_SENALES_V1 ? sinLosDeLaV3.filter((m) => m !== "SIN_UMBRALES") : sinLosDeLaV3;
 }
 
-/** El umbral de una línea v6 copiado campo por campo: solo `valor` y `unidad` (la `clave` que trae el umbral de la señal, si viene, debe ser la de la línea). */
-function copiarUmbral(u: unknown, clave: ClaveSenalDueno): UmbralGuardado {
+/** El umbral de una línea con umbral copiado campo por campo: solo `valor` y `unidad` (la `clave` que trae el umbral de la señal, si viene, debe ser la de la línea). */
+function copiarUmbral(u: unknown, clave: ClaveSenalDueno, version: VersionForma): UmbralGuardado {
   if (!esPlano(u)) return fallaSenales();
   if (Object.keys(u).some((k) => k !== "valor" && k !== "unidad" && k !== "clave") || (Object.hasOwn(u, "clave") && u.clave !== clave)) return fallaSenales();
   const copia = { valor: u.valor, unidad: u.unidad } as { readonly valor: string; readonly unidad: UmbralGuardado["unidad"] };
-  if (!umbralCumple(clave, copia)) return fallaSenales();
+  if (!umbralCumple(clave, copia, version)) return fallaSenales();
   return Object.freeze(copia);
 }
 
-/** AVISO o SIN_AVISO: solo en las señales con umbral, con el valor de forma con umbral y el umbral {valor, unidad}. */
-function copiarConUmbral(s: Record<string, unknown>, clave: ClaveSenalDueno, estado: string): LineaSenalDueno {
-  if (!tieneUmbral(clave) || s.valor === null || s.valor === undefined || s.motivoSinDato !== null) return fallaSenales();
+/** AVISO o SIN_AVISO: solo en las señales con umbral, con el valor de forma con umbral (la de la versión) y el umbral {valor, unidad}. */
+function copiarConUmbral(s: Record<string, unknown>, clave: ClaveSenalDueno, estado: string, version: VersionForma): LineaSenalDuenoV7 {
+  if (!tieneUmbral(clave, version) || s.valor === null || s.valor === undefined || s.motivoSinDato !== null) return fallaSenales();
   const valor = copiarValorJson(s.valor);
-  if (!valorCumpleForma(clave, valor, true)) return fallaSenales();
-  return Object.freeze({ clave, estado, valor: congelarAFondo(valor), umbral: copiarUmbral(s.umbral, clave), motivoSinDato: null }) as LineaSenalDueno;
+  if (!valorCumpleForma(clave, valor, true, version)) return fallaSenales();
+  return Object.freeze({ clave, estado, valor: congelarAFondo(valor), umbral: copiarUmbral(s.umbral, clave, version), motivoSinDato: null }) as LineaSenalDuenoV7;
 }
 
 /** INFORMATIVA: solo las señales SIN umbral (en las que lo tienen, el dominio ya no la emite: GATE #3), con su valor y umbral null. */
-function copiarInformativa(s: Record<string, unknown>, clave: ClaveSenalDueno): LineaSenalDueno {
-  if (tieneUmbral(clave) || s.umbral !== null || s.valor === null || s.valor === undefined || s.motivoSinDato !== null) return fallaSenales();
+function copiarInformativa(s: Record<string, unknown>, clave: ClaveSenalDueno, version: VersionForma): LineaSenalDuenoV7 {
+  if (tieneUmbral(clave, version) || s.umbral !== null || s.valor === null || s.valor === undefined || s.motivoSinDato !== null) return fallaSenales();
   const valor = copiarValorJson(s.valor);
   // #3 · la MISMA tabla de formas que usa la lectura (formas-valor.ts): ni una clave de más o de menos, ni una hoja de otro tipo.
   if (!valorCumpleForma(clave, valor)) return fallaSenales();
-  return Object.freeze({ clave, estado: "INFORMATIVA", valor: congelarAFondo(valor), umbral: null, motivoSinDato: null }) as LineaSenalDueno;
+  return Object.freeze({ clave, estado: "INFORMATIVA", valor: congelarAFondo(valor), umbral: null, motivoSinDato: null }) as LineaSenalDuenoV7;
 }
 
 /** SIN_DATO: en las señales con umbral, «SIN_UMBRALES» va con umbral null y cualquier otro motivo (hay fila) con su umbral; en las demás, umbral null. */
-function copiarSinDato(s: Record<string, unknown>, clave: ClaveSenalDueno): LineaSenalDueno {
+function copiarSinDato(s: Record<string, unknown>, clave: ClaveSenalDueno, version: VersionForma): LineaSenalDuenoV7 {
   const motivo = s.motivoSinDato;
-  if (s.valor !== null || typeof motivo !== "string" || !motivosSinDatoDe(clave, VERSION_SENALES).includes(motivo)) return fallaSenales();
-  if (!tieneUmbral(clave)) return s.umbral === null ? (Object.freeze({ clave, estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: motivo }) as LineaSenalDueno) : fallaSenales();
-  if (motivo === "SIN_UMBRALES") return s.umbral === null ? (Object.freeze({ clave, estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: motivo }) as LineaSenalDueno) : fallaSenales();
-  return Object.freeze({ clave, estado: "SIN_DATO", valor: null, umbral: copiarUmbral(s.umbral, clave), motivoSinDato: motivo }) as LineaSenalDueno;
+  if (s.valor !== null || typeof motivo !== "string" || !motivosSinDatoDe(clave, version).includes(motivo)) return fallaSenales();
+  if (!tieneUmbral(clave, version)) return s.umbral === null ? (Object.freeze({ clave, estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: motivo }) as LineaSenalDuenoV7) : fallaSenales();
+  if (motivo === "SIN_UMBRALES") return s.umbral === null ? (Object.freeze({ clave, estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: motivo }) as LineaSenalDuenoV7) : fallaSenales();
+  return Object.freeze({ clave, estado: "SIN_DATO", valor: null, umbral: copiarUmbral(s.umbral, clave, version), motivoSinDato: motivo }) as LineaSenalDuenoV7;
 }
 
-function copiarLineaSenal(s: unknown, clave: ClaveSenalDueno): LineaSenalDueno {
+function copiarLineaSenal(s: unknown, clave: ClaveSenalDueno, version: VersionForma): LineaSenalDuenoV7 {
   if (!esPlano(s) || s.clave !== clave || typeof s.estado !== "string") return fallaSenales();
-  if (esEstadoConUmbral(s.estado as EstadoSenal)) return copiarConUmbral(s, clave, s.estado);
-  if (s.estado === "INFORMATIVA") return copiarInformativa(s, clave);
-  if (s.estado === "SIN_DATO") return copiarSinDato(s, clave);
+  if (esEstadoConUmbral(s.estado as EstadoSenal)) return copiarConUmbral(s, clave, s.estado, version);
+  if (s.estado === "INFORMATIVA") return copiarInformativa(s, clave, version);
+  if (s.estado === "SIN_DATO") return copiarSinDato(s, clave, version);
   return fallaSenales();
 }
 
 /**
- * Las señales del dueño copiadas campo por campo: sin `color` (se deriva al leer), con el valor copiado en profundidad y solo las 6 de E2' en su orden, siempre con la versión vigente («senales-v2»).
+ * Las señales del dueño copiadas campo por campo: sin `color` (se deriva al leer), con el valor copiado en profundidad y solo las 7 de la v3 en su orden (la 5, `historia`, entre la ganancia real y la tendencia), siempre con la versión vigente («senales-v3»).
  * Las señales con umbral (`tieneUmbral`) traen SIEMPRE su umbral: AVISO, SIN_AVISO y SIN_DATO con fila lo llevan; SIN_UMBRALES (sin fila) lo lleva null; INFORMATIVA no existe en ellas.
  * Las demás: INFORMATIVA o SIN_DATO con umbral null. Cualquier otra cosa (un umbral que falta o que sobra, otra clave, otro orden, una historia que no cuadra) lanza RangeError de mensaje fijo, sin citar lo recibido.
  */
-export function copiarSenalesDueno(origen: OrigenSenalesDueno): SenalesDueno {
+export function copiarSenalesDueno(origen: OrigenSenalesDueno): SenalesDuenoV3 {
   const o: unknown = origen;
   if (!esPlano(o)) return fallaSenales();
   const lista = o.lista;
@@ -246,9 +300,9 @@ export function copiarSenalesDueno(origen: OrigenSenalesDueno): SenalesDueno {
   if (!esContador(h.usados) || !esContador(h.noVerificados) || h.noVerificados > h.usados) return fallaSenales();
   // #6 · la copia sale congelada a fondo: el objeto, la lista, cada línea con su valor y la historia.
   return Object.freeze(
-    marcar<SenalesDueno>({
+    marcar<SenalesDuenoV3>({
       version: VERSION_SENALES,
-      lista: Object.freeze(ORDEN_SENALES_DUENO.map((clave, i) => copiarLineaSenal(elementos[i]!.valor, clave))),
+      lista: Object.freeze(ORDEN_SENALES_DUENO.map((clave, i) => copiarLineaSenal(elementos[i]!.valor, clave, VERSION_SENALES))),
       historia: Object.freeze({ usados: h.usados, noVerificados: h.noVerificados }),
     }),
   );
@@ -313,8 +367,27 @@ function recortadasDe(origen: readonly string[] | undefined, recibidas: Recibida
   return quedan.length === 0 ? undefined : quedan;
 }
 
-/** Las entradas de la fila del dueño: `saldo` siempre null, `recibidas` con las claves del pedido y `recortadas` solo si queda alguna. */
-export function copiarEntradasDueno(e: EntradasGuardadas): EntradasDueno {
+/**
+ * E3b (a) · D1 y D9 · lo de la banda que guarda la fila v7. La marca «escrito por Jelk» la DECIDE EL SERVIDOR en UN solo sitio (`leerPedidoSimulacion`: valor exacto, precio actual escrito y sin `instanteYahoo`); `recibidasDe` solo escribe la clave de la marca cuando esa decisión es true,
+ * así que aquí la clave de `recibidas` es «SI» o no existe (nunca un valor limpiado que decida) y cuenta con un precio actual escrito;
+ * sin la clave (o con otro valor, o sin precio actual) `precioTrii` es null: la banda dice «sin precio de trii» y nunca se revisa. La regla «hay precio y no hay instante de Yahoo» no es respaldo.
+ * La banda y la tolerancia salen de la fila de umbrales usada (marcada por el lector); null si no hubo fila.
+ */
+export function bandaDeLaOrden(recibidas: RecibidasDueno, precioActual: string | null, umbrales: UmbralesSenales | null): BandaGuardada {
+  if (umbrales !== null && !esFilaDeUmbrales(umbrales)) throw new RangeError("Banda del dueño: umbrales no salió del lector de umbrales (o falta el argumento).");
+  const escrito = precioActual !== null && recibidas[CLAVE_PRECIO_ESCRITO] === VALOR_PRECIO_ESCRITO;
+  return {
+    precioTrii: escrito ? { precio: precioActual, escritoPorJelk: true } : null,
+    bandaPct: umbrales === null ? null : String(umbrales.puntasBandaPct),
+    toleranciaPct: umbrales === null ? null : String(umbrales.puntasBandaToleranciaPct),
+  };
+}
+
+/**
+ * Las entradas de la fila del dueño: `saldo` siempre null, `recibidas` con las claves del pedido y `recortadas` solo si queda alguna. E3b · `banda` (solo de la v7): lo de la banda de las puntas (`bandaDeLaOrden`);
+ * `umbrales` es OBLIGATORIO, la MISMA fila marcada que cita `copiarVersionesDueno` (o null sin fila): sin valor por omisión, para que la banda y la fila de umbrales nunca se separen.
+ */
+export function copiarEntradasDueno(e: EntradasGuardadas, umbrales: UmbralesSenales | null): EntradasDueno {
   const recibidas = copiarRecibidas(e.recibidas);
   const recortadas = recortadasDe(e.recortadas, recibidas);
   return marcar<EntradasDueno>({
@@ -329,6 +402,7 @@ export function copiarEntradasDueno(e: EntradasGuardadas): EntradasDueno {
     punta: copiarPuntaGuardada(e.punta),
     recibidas,
     ...(recortadas === undefined ? {} : { recortadas }),
+    banda: bandaDeLaOrden(recibidas, e.precioActual, umbrales),
   });
 }
 
@@ -339,13 +413,13 @@ export function copiarPrecioDueno(p: PrecioUsado): PrecioDueno {
 
 const copiarTarifa = (x: VersionesGuardadas["tarifaCompra"]) => (x === null ? null : { version: x.version, comisionista: x.comisionista, vigenteDesde: x.vigenteDesde });
 
-/** Las versiones de la fila del dueño: `fuenteCaja` «NO_APLICA», sin `certificacionId` ni `fechaCorte`, y `plan` null. E3' T5b · `umbrales` es OBLIGATORIO: la fila MARCADA que entregó `leerUmbralesSenales` (se guarda solo su {id, version}) o null sin fila. Un literal, un spread, una copia por JSON o `undefined` lanzan. */
-export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: UmbralesSenales): VersionesDuenoV6;
-export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: null): VersionesDueno;
-export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: UmbralesSenales | null): VersionesDueno;
-export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: UmbralesSenales | null): VersionesDueno {
+/** Las versiones de la fila del dueño: `fuenteCaja` «NO_APLICA», sin `certificacionId` ni `fechaCorte`, y `plan` null. E3' T5b · `umbrales` es OBLIGATORIO: la fila MARCADA que entregó `leerUmbralesSenales` (se guarda solo su {id, version}) o null sin fila. Un literal, un spread, una copia por JSON o `undefined` lanzan. E3b · siempre la versión vigente de las señales («senales-v3»). */
+export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: UmbralesSenales): VersionesDuenoVigente & { readonly umbrales: RefUmbralesSenales };
+export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: null): VersionesDuenoVigente;
+export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: UmbralesSenales | null): VersionesDuenoVigente;
+export function copiarVersionesDueno(v: VersionesGuardadas, umbrales: UmbralesSenales | null): VersionesDuenoVigente {
   if (umbrales !== null && !esFilaDeUmbrales(umbrales)) throw new RangeError("Versiones del dueño: umbrales no salió del lector de umbrales (o falta el argumento).");
-  return marcar<VersionesDueno>({
+  return marcar<VersionesDuenoVigente>({
     instanteCalculo: v.instanteCalculo,
     hoy: v.hoy,
     cierre: v.cierre === null ? null : { fecha: v.cierre.fecha, fuente: v.cierre.fuente, traidoEn: v.cierre.traidoEn },
@@ -438,10 +512,12 @@ export const ESQUEMA_ENTRADAS_DUENO = {
   punta: ESQUEMA_PUNTA_GUARDADA,
   recibidas: ESQUEMA_RECIBIDAS,
   recortadas: [H],
+  /** E3b · solo la v7 (la v5 y la v6 que se leen no la traen: la forma de cada versión la exige `validarEntradas`, fila.ts). */
+  banda: { precioTrii: { precio: H, escritoPorJelk: H }, bandaPct: H, toleranciaPct: H },
 } as const satisfies Esquema;
 type _EntradasExactas = Comprobar<Exacto<typeof ESQUEMA_ENTRADAS_DUENO, EsquemaDe<EntradasDueno>>>;
 
-/** El árbol de claves de las señales del dueño (`resultado.senales` y `senales` de la respuesta): el `valor` junta las claves de los 6 valores posibles. */
+/** El árbol de claves de las señales del dueño (`resultado.senales` y `senales` de la respuesta): el `valor` junta las claves de los valores posibles de las 7 señales (de las tres versiones). */
 export const ESQUEMA_SENALES_DUENO = {
   version: H,
   lista: [
@@ -453,6 +529,9 @@ export const ESQUEMA_SENALES_DUENO = {
         pct: H, precio: H, distanciaPct: H, aplica: H, recibeNeto: H, costoPromedio: H, costoDeLoVendido: H, ganancia: H, nota: H,
         tendencia: H, media50: H, media200: H, diferenciaPct: H, volatilidadMensualPct: H, compra: H, venta: H, diferencia: H,
         medio: H, hora: H, cantidadDesde: { tipo: H, cantidad: H },
+        // E3b · la señal 5 (`ValorHistoria`) y el estado de la banda de las puntas.
+        cierresEnVentana: H, maximo52: { precio: H, dia: H }, minimo52: { precio: H, dia: H }, distanciaMaximoPct: H, distanciaMinimoPct: H, distanciaMedia50Pct: H, distanciaMedia200Pct: H,
+        extremoCercano: H, distanciaCercanaPct: H, fueraDelRango: H, banda: H,
       },
       umbral: { valor: H, unidad: H },
       motivoSinDato: H,

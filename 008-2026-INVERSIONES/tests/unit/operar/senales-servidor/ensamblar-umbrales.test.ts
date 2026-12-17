@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const orden: string[] = [];
 const proximosPorMonedaDeEspecieEnFoto = vi.hoisted(() => vi.fn());
 const leerCierresDeSenales = vi.hoisted(() => vi.fn());
+const leerCierresDeLaVentana = vi.hoisted(() => vi.fn());
 vi.mock("@/datos-oficiales/decretos/leer", () => ({ proximosPorMonedaDeEspecieEnFoto }));
 vi.mock("@/operar/senales-servidor/leer-historia", () => ({ leerCierresDeSenales }));
+vi.mock("@/operar/senales-servidor/leer-ventana-historia", () => ({ leerCierresDeLaVentana }));
 
 import { senalesDelDueno, type EntradaSenalesDueno } from "@/operar/senales-servidor/ensamblar";
 import { D } from "../senales/apoyo/tarifas.ficticio";
@@ -30,19 +32,20 @@ beforeEach(() => {
   orden.length = 0;
   proximosPorMonedaDeEspecieEnFoto.mockReset().mockImplementation(() => lectura("decretos", { pesos: [], usd: [] }));
   leerCierresDeSenales.mockReset().mockImplementation(() => lectura("historia", { cierres: [], noVerificados: 0 }));
+  leerCierresDeLaVentana.mockReset().mockImplementation(() => lectura("ventana", []));
 });
 
 describe("senalesDelDueno · la fila de umbrales", () => {
-  it("sin fila: las señales 1, 2 y 7 salen SIN_DATO «SIN_UMBRALES», sin umbral", async () => {
+  it("sin fila: las señales 1, 2, 5 y 7 salen SIN_DATO «SIN_UMBRALES», sin umbral", async () => {
     const r = await senalesDelDueno(txCon(async () => null), entrada);
     const por = (clave: string) => r.lista.find((l) => l.clave === clave);
-    for (const clave of ["dividendo", "comision", "puntas"]) expect(por(clave), clave).toMatchObject({ estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" });
+    for (const clave of ["dividendo", "comision", "historia", "puntas"]) expect(por(clave), clave).toMatchObject({ estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" });
   });
-  it("el lector se llama una vez y las tres lecturas corren EN SECUENCIA (H6): cada una termina antes de que empiece la siguiente", async () => {
+  it("el lector se llama una vez y las cuatro lecturas corren EN SECUENCIA (H6): cada una termina antes de que empiece la siguiente", async () => {
     const findFirst = vi.fn(() => lectura("umbrales", null));
     await senalesDelDueno(txCon(findFirst), entrada);
     expect(findFirst).toHaveBeenCalledTimes(1);
-    expect(orden).toEqual(["ini:umbrales", "fin:umbrales", "ini:decretos", "fin:decretos", "ini:historia", "fin:historia"]);
+    expect(orden).toEqual(["ini:umbrales", "fin:umbrales", "ini:decretos", "fin:decretos", "ini:historia", "fin:historia", "ini:ventana", "fin:ventana"]);
   });
   it("si el lector lanza, rechaza con ese mismo error", async () => {
     const falla = new Error("base caída");

@@ -15,6 +15,7 @@ const origen = (comision: unknown = COMISION, extra: { linea?: unknown; historia
       extra.linea ?? lineaUmbral("comision", comision),
       linea("no-perder", { precio: "1303", distanciaPct: "0.230769" }),
       linea("ganancia-real", { aplica: false, nota: "NO_APLICA_EN_COMPRA" }),
+      { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
       { clave: "tendencia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "HISTORIA_INSUFICIENTE" },
       { clave: "puntas", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     ],

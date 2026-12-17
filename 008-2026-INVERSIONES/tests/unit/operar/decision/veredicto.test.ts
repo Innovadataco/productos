@@ -37,14 +37,14 @@ const venta = (c: Partial<EntradaVeredicto> = {}) => entrada({ lado: "VENDER", g
 const codigos = (v: ReturnType<typeof veredicto>) => v.motivos.map((m) => m.codigo);
 
 describe("veredicto · constantes", () => {
-  it("umbral 0,5, horizonte 3 meses y versión veredicto-v6", () => {
+  it("umbral 0,5, horizonte 3 meses y versión veredicto-v7", () => {
     expect(UMBRAL_PROBABILIDAD_BAJA_OMISION).toBe(0.5);
     expect(HORIZONTE_VEREDICTO_MESES).toBe(3);
-    expect(VERSION_VEREDICTO).toBe("veredicto-v6");
+    expect(VERSION_VEREDICTO).toBe("veredicto-v7");
   });
   it("lleva la versión y el horizonte en la salida", () => {
     const v = veredicto(entrada(), U);
-    expect(v.version).toBe("veredicto-v6");
+    expect(v.version).toBe("veredicto-v7");
     expect(v.horizonteMeses).toBe(3);
   });
 });

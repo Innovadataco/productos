@@ -15,6 +15,7 @@ const leerProximosEnUsd = vi.hoisted(() => vi.fn());
 const leerPagosPendientesDeEspecie = vi.hoisted(() => vi.fn());
 const proximosPorMonedaDeEspecieEnFoto = vi.hoisted(() => vi.fn());
 const leerCierresDeSenales = vi.hoisted(() => vi.fn());
+const leerCierresDeLaVentana = vi.hoisted(() => vi.fn());
 const movimientosDeEspecies = vi.hoisted(() => vi.fn());
 const leerLotesAbiertos = vi.hoisted(() => vi.fn());
 const leerEntradas = vi.hoisted(() => vi.fn());
@@ -30,6 +31,7 @@ vi.mock("@/operar/pantalla/analisis", () => ({ analizarSimulacion }));
 vi.mock("@/datos-oficiales/decretos/leer", () => ({ leerProximos, leerProximosEnUsd, leerPagosPendientesDeEspecie, proximosPorMonedaDeEspecieEnFoto }));
 // E2' · las señales del dueño leen los decretos de la especie y los cierres: dobles, para que el bloque de señales no se degrade en estas pruebas.
 vi.mock("@/operar/senales-servidor/leer-historia", () => ({ leerCierresDeSenales }));
+vi.mock("@/operar/senales-servidor/leer-ventana-historia", () => ({ leerCierresDeLaVentana }));
 // E3' T3 · doble del lector de umbrales (el ensamblador lo llama): sirve la v1 ficticia (15 días, 1 %, 2 %) por el lector REAL, así la fila va marcada. Hasta T5a la copia del DTO rechaza el umbral.
 vi.mock("@/operar/senales/umbrales", async (importar) => {
   const real = await importar<typeof import("@/operar/senales/umbrales")>();
@@ -117,6 +119,7 @@ beforeEach(() => {
   leerPagosPendientesDeEspecie.mockResolvedValue([]);
   proximosPorMonedaDeEspecieEnFoto.mockImplementation(async () => ({ pesos: await leerProximos(), usd: await leerProximosEnUsd() }));
   leerCierresDeSenales.mockResolvedValue({ cierres: [], noVerificados: 0 });
+  leerCierresDeLaVentana.mockResolvedValue([]);
   movimientosDeEspecies.mockResolvedValue(new Map());
   leerLotesAbiertos.mockResolvedValue([lote("l1", 60n, "250000.0000"), lote("l2", 80n, "400000.0000")]);
   calendarioConRespaldo.mockResolvedValue({ noHabiles: new Set<string>(), aniosCubiertos: new Set([2027]) });
@@ -134,7 +137,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  for (const f of [exigirSesionApi, insertarSimulacion, leerEntradasSimulador, analizarSimulacion, leerProximos, leerProximosEnUsd, leerPagosPendientesDeEspecie, proximosPorMonedaDeEspecieEnFoto, leerCierresDeSenales, movimientosDeEspecies, leerLotesAbiertos, leerEntradas, calendarioConRespaldo]) f.mockReset();
+  for (const f of [exigirSesionApi, insertarSimulacion, leerEntradasSimulador, analizarSimulacion, leerProximos, leerProximosEnUsd, leerPagosPendientesDeEspecie, proximosPorMonedaDeEspecieEnFoto, leerCierresDeSenales, leerCierresDeLaVentana, movimientosDeEspecies, leerLotesAbiertos, leerEntradas, calendarioConRespaldo]) f.mockReset();
 });
 
 type Fila = { rotulo: string | null; texto: string };
@@ -199,9 +202,9 @@ describe("POST /api/operar/simular · lo que calcula el sistema", () => {
 describe("POST /api/operar/simular · E2' · las señales se arman ANTES de la decisión (D10) y se degradan solas (D9)", () => {
   type ConSenales = { ok: boolean; vista: { decision?: Decision }; senales: { lista: { clave: string }[] } | null; guardada?: { numero: string } };
   const corre = async () => (await (await simular(pedido("COMPRAR"))).json()) as ConSenales;
-  it("con todo servido: las 6 señales llegan, y la decisión sale con las cifras", async () => {
+  it("con todo servido: las 7 señales llegan, y la decisión sale con las cifras", async () => {
     const c = await corre();
-    expect(c.senales!.lista.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"]);
+    expect(c.senales!.lista.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
     expect(c.vista.decision).toHaveProperty("cifras");
     // La decisión se arma con las señales (no con null): «Paga» trae cifra y no «sin dato».
     expect((c.vista.decision as Vista).cifras.map((x) => x.texto).join(" | ")).not.toMatch(/Paga: sin dato/);
@@ -422,7 +425,7 @@ describe("POST /api/operar/simular · D-038 R8c: la decisión solo tiene el tope
     expect((fila as unknown as { versiones: { plan: unknown } }).versiones.plan).toBeNull();
     expect(JSON.stringify(c.vista)).not.toMatch(/TEXTO DEL PLAN|Su plan|veredicto|Plazo mínimo/);
     expect(JSON.stringify(fila.resultado)).not.toMatch(/TEXTO DEL PLAN|Su plan|"veredicto"|Plazo mínimo/);
-    expect(fila.versiones.veredicto).toBe("veredicto-v6");
+    expect(fila.versiones.veredicto).toBe("veredicto-v7");
   });
 
   it("D-039 fase 2 · Rojo 3 · ni la respuesta ni la fila del dueño traen ninguna clave del portafolio (versiones v4 y NO_APLICA); la familia, con el mismo pedido y su salida real, las trae todas las de la vista", async () => {
@@ -437,7 +440,7 @@ describe("POST /api/operar/simular · D-038 R8c: la decisión solo tiene el tope
     expect(clavesDelDueno(c, OPCIONES_HTTP_DUENO)).toEqual([]);
     expect(clavesDelDueno(fila, OPCIONES_FILA_DUENO)).toEqual([]);
     expect(clavesDelPlanEn(fila)).toEqual([]);
-    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v6", fuenteCaja: "NO_APLICA" });
+    expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7", fuenteCaja: "NO_APLICA" });
     expect(fila.versiones).not.toHaveProperty("certificacionId");
     expect(fila.versiones).not.toHaveProperty("fechaCorte");
     expect(fila.resultado.practica).toBeNull();
