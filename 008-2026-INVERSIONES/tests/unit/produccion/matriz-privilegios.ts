@@ -1,11 +1,12 @@
 // Apoyo de verificar-privilegios.test.ts: lee la matriz esperada de scripts/verificar-privilegios.sql y la reconstruye desde los GRANT de
 // docker/migrador/privilegios.sql y de los que dan crear-roles-prod.sql/.sh al esquema public. No es una prueba (no termina en .test.ts).
 // Cada fila es «rol|objeto|columna|PRIVILEGIO». Objetos simbólicos: '*tablas' (toda relación de public menos _prisma_migrations),
-// '*secuencias' (toda secuencia de public) y '*esquema' (el esquema public mismo).
+// '*secuencias' (toda secuencia de public), '*esquema' (el esquema public mismo) y '*base' (la base actual: su CONNECT).
 
 export const TABLAS = "*tablas";
 export const SECUENCIAS = "*secuencias";
 export const ESQUEMA = "*esquema";
+export const BASE = "*base";
 
 /** Quita los comentarios de línea (`--` de SQL y `#` de shell, solo cuando ocupan la línea entera o la cola de una línea SQL sin comillas). */
 export const sinComentarios = (texto: string): string => texto.replace(/^\s*#.*$/gm, "").replace(/--.*$/gm, "");
@@ -40,6 +41,9 @@ const GRANT = new RegExp(
   "g",
 );
 
+/** `GRANT CONNECT ON DATABASE %I TO rol` dentro de un EXECUTE format(...) de crear-roles-prod.sql/.sh: la base actual (current_database()). */
+const GRANT_BASE = /\bGRANT\s+CONNECT\s+ON\s+DATABASE\s+%I\s+TO\s+([A-Za-z0-9_]+)'/g;
+
 /** Los GRANT del texto (sin comentarios), expandidos a filas. `soloEsquema` deja pasar los demás como no interpretados. */
 export function grantsDe(texto: string): Grants {
   const limpio = sinComentarios(texto);
@@ -51,6 +55,10 @@ export function grantsDe(texto: string): Grants {
     const columnas = m[2] === undefined ? [""] : m[2].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
     const objeto = /^ALL\s+TABLES/.test(m[3]!) ? TABLAS : /^ALL\s+SEQUENCES/.test(m[3]!) ? SECUENCIAS : /^SCHEMA/.test(m[3]!) ? ESQUEMA : m[4]!;
     for (const p of privilegios) for (const c of columnas) filas.push([m[5]!, objeto, c, p].join("|"));
+  }
+  for (const m of limpio.matchAll(GRANT_BASE)) {
+    entendidos.add(m.index ?? 0);
+    filas.push([m[1]!, BASE, "", "CONNECT"].join("|"));
   }
   const sinInterpretar = [...limpio.matchAll(/\bGRANT\b[^;]*;?/g)].filter((m) => !entendidos.has(m.index ?? 0)).map((m) => m[0].replace(/\s+/g, " ").slice(0, 100));
   return { filas, sinInterpretar };

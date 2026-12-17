@@ -3,10 +3,11 @@
 // la lectura del catálogo real la prueban tests/integracion y la corrida contra PostgreSQL de la entrega.
 //   T1  los roles del SQL son los que crean crear-roles-prod.sql y crear-roles-prod.sh;
 //   T2  la matriz esperada es EXACTAMENTE lo que dan los GRANT de docker/migrador/privilegios.sql y de crear-roles-prod.sql/.sh (en los dos sentidos);
-//   T3  el SQL es de solo lectura, de un solo bloque, sin lo que escribe, y su encabezado dice qué queda fuera y por qué.
+//   T3  el SQL es de solo lectura, de un solo bloque, sin lo que escribe, y su encabezado dice qué entra, qué queda fuera y por qué;
+//   T4  funciones (EXECUTE, dueño, SECURITY DEFINER, lista del guardián del esquema), CONNECT/CREATE/TEMP de la base y esquemas ajenos.
 import { describe, expect, it } from "vitest";
 import { leer008 } from "./falsos";
-import { claveDeFila, diferencias, ESQUEMA, filasDeLaMatriz, grantsDe, listaPlana, SECUENCIAS, sinComentarios, TABLAS } from "./matriz-privilegios";
+import { BASE, claveDeFila, diferencias, ESQUEMA, filasDeLaMatriz, grantsDe, listaPlana, SECUENCIAS, sinComentarios, TABLAS } from "./matriz-privilegios";
 import { rolesCreados } from "./roles-creados";
 
 const RUTA = "scripts/verificar-privilegios.sql";
@@ -52,7 +53,10 @@ describe("verificar-privilegios.sql · T1 los roles son los de crear-roles-prod"
   });
 
   it("todo nombre inv_* entre comillas del SQL (fuera de comentarios) es un rol conocido (un nombre mal escrito dejaría su comparación sin efecto)", () => {
-    const nombres = [...sinComentarios(matriz).matchAll(/'(inv_[A-Za-z0-9_]*)'/g)].map((m) => m[1]!);
+    // Los nombres de funciones (funciones_del_arbol: inv_alerta_insercion…) también empiezan por inv_: su lista tiene su propia prueba (T4) y aquí no cuenta.
+    const sinFunciones = sinComentarios(matriz).replace(/\bfunciones_del_arbol\s+text\[\]\s*:=\s*ARRAY\[[\s\S]*?\];/, "");
+    expect(sinFunciones).not.toBe(sinComentarios(matriz));
+    const nombres = [...sinFunciones.matchAll(/'(inv_[A-Za-z0-9_]*)'/g)].map((m) => m[1]!);
     expect(nombres.length).toBeGreaterThan(0);
     expect(nombres.filter((n) => !conocidos(matriz).includes(n))).toEqual([]);
   });
@@ -87,7 +91,8 @@ describe("verificar-privilegios.sql · T1 los roles son los de crear-roles-prod"
     const malEscrito = matriz.replace(/<> 'inv_dueno'/, "<> 'inv_duenio'");
     expect(malEscrito).not.toBe(matriz);
     const permitidos = conocidos(matriz);
-    expect([...sinComentarios(malEscrito).matchAll(/'(inv_[A-Za-z0-9_]*)'/g)].map((m) => m[1]!).filter((n) => !permitidos.includes(n))).toEqual(["inv_duenio"]);
+    const malSinFunciones = sinComentarios(malEscrito).replace(/\bfunciones_del_arbol\s+text\[\]\s*:=\s*ARRAY\[[\s\S]*?\];/, "");
+    expect([...malSinFunciones.matchAll(/'(inv_[A-Za-z0-9_]*)'/g)].map((m) => m[1]!).filter((n) => !permitidos.includes(n))).toEqual(["inv_duenio"]);
     // Una fila de un rol inventado.
     const conFila = matriz.replace(/(esperada\s+text\[\]\s*:=\s*ARRAY\[)/, "$1['inv_zz', 'usuario', '', 'SELECT'], ");
     expect(conFila).not.toBe(matriz);
@@ -106,9 +111,8 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
       sinInterpretar: [...dePriv.sinInterpretar, ...deRoles.flatMap((g) => g.sinInterpretar)],
     };
   }
-  /** Lo único que crear-roles-prod.sql/.sh dan y que NO es del esquema (la matriz no lo vigila: base y pg_default_acl quedan fuera). */
+  /** Lo único que crear-roles-prod.sql/.sh dan y la matriz no compara con filas: los privilegios por omisión (pg_default_acl). El CONNECT de la base sí entra ('*base'). */
   const FUERA_DE_ALCANCE = [
-    /^GRANT CONNECT ON DATABASE /,
     /^GRANT SELECT ON TABLES TO inv_app;/,
     /^GRANT USAGE ON SEQUENCES TO inv_app;/,
     /^GRANT SELECT ON TABLES TO inv_respaldo;/,
@@ -121,11 +125,11 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
     expect(filas.length).toBeGreaterThan(100);
     for (const f of filas) expect(f).toHaveLength(4);
     expect(new Set(filas.map(claveDeFila)).size).toBe(filas.length);
-    for (const f of filas) expect(["SELECT", "INSERT", "UPDATE", "DELETE", "USAGE"]).toContain(f[3]);
+    for (const f of filas) expect(["SELECT", "INSERT", "UPDATE", "DELETE", "USAGE", "CONNECT"]).toContain(f[3]);
   });
 
-  it("los comodines son de inv_app (SELECT en '*tablas', USAGE en '*secuencias') y de inv_respaldo (solo SELECT en las dos); '*esquema' solo da USAGE; ninguna fila es de PUBLIC", () => {
-    const vistos: Record<string, string[]> = { [TABLAS]: [], [SECUENCIAS]: [], [ESQUEMA]: [] };
+  it("los comodines son de inv_app (SELECT en '*tablas', USAGE en '*secuencias') y de inv_respaldo (solo SELECT en las dos); '*esquema' solo da USAGE y '*base' solo CONNECT; ninguna fila es de PUBLIC", () => {
+    const vistos: Record<string, string[]> = { [TABLAS]: [], [SECUENCIAS]: [], [ESQUEMA]: [], [BASE]: [] };
     for (const [rol, objeto, columna, privilegio] of filasDeLaMatriz(matriz)) {
       if (objeto === TABLAS) {
         expect(columna).toBe("");
@@ -136,16 +140,19 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
         expect(["inv_app|USAGE", "inv_respaldo|SELECT"]).toContain(`${rol}|${privilegio}`);
       }
       if (objeto === ESQUEMA) expect([columna, privilegio]).toEqual(["", "USAGE"]);
+      if (objeto === BASE) expect([columna, privilegio]).toEqual(["", "CONNECT"]);
       if (objeto in vistos) vistos[objeto]!.push(rol);
       expect(rol).not.toMatch(/public/i);
     }
     expect(vistos[TABLAS]!.sort()).toEqual(["inv_app", "inv_respaldo"]);
     expect(vistos[SECUENCIAS]!.sort()).toEqual(["inv_app", "inv_respaldo"]);
+    // CONNECT a la base: los cinco roles de servicio que se conectan; inv_lectura (NOLOGIN, se usa con SET ROLE) y el dueño no llevan fila.
+    expect(vistos[BASE]!.sort()).toEqual(["inv_alertas", "inv_app", "inv_ia", "inv_precios", "inv_respaldo"]);
   });
 
-  it("inv_respaldo: exactamente tres filas (SELECT en todas las tablas, SELECT en todas las secuencias, USAGE del esquema), como sus GRANT de crear-roles-prod.sh", () => {
+  it("inv_respaldo: exactamente cuatro filas (SELECT en todas las tablas, SELECT en todas las secuencias, USAGE del esquema y CONNECT a la base), como sus GRANT de crear-roles-prod.sh", () => {
     const suyas = filasDeLaMatriz(matriz).filter((f) => f[0] === "inv_respaldo").map(claveDeFila);
-    expect(suyas.sort()).toEqual(["inv_respaldo|*esquema||USAGE", "inv_respaldo|*secuencias||SELECT", "inv_respaldo|*tablas||SELECT"]);
+    expect(suyas.sort()).toEqual(["inv_respaldo|*base||CONNECT", "inv_respaldo|*esquema||USAGE", "inv_respaldo|*secuencias||SELECT", "inv_respaldo|*tablas||SELECT"]);
     const deSh = grantsDe(crearSh).filas.filter((f) => f.startsWith("inv_respaldo|"));
     expect(deSh.sort()).toEqual(suyas);
   });
@@ -153,7 +160,7 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
   it("los objetos con nombre propio son tablas de la lista del guardián del esquema (ninguna escrita mal ni inventada)", () => {
     const tablas = [...(/\btablas\s+text\[\]\s*:=\s*ARRAY\[([\s\S]*?)\];/.exec(sinComentarios(guardianEsquema))?.[1] ?? "").matchAll(/'([^']*)'/g)].map((m) => m[1]!);
     expect(tablas.length).toBeGreaterThan(20);
-    const propios = new Set(filasDeLaMatriz(matriz).map((f) => f[1]!).filter((o) => ![TABLAS, SECUENCIAS, ESQUEMA].includes(o)));
+    const propios = new Set(filasDeLaMatriz(matriz).map((f) => f[1]!).filter((o) => ![TABLAS, SECUENCIAS, ESQUEMA, BASE].includes(o)));
     expect([...propios].filter((o) => !tablas.includes(o))).toEqual([]);
   });
 
@@ -164,11 +171,23 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
     expect(diferencias(enMatriz(matriz), filas)).toEqual({ soloEnA: [], soloEnB: [] });
   });
 
-  it("privilegios.sql no deja ningún GRANT sin interpretar, y los de crear-roles solo dejan base y pg_default_acl", () => {
+  it("privilegios.sql no deja ningún GRANT sin interpretar, y los de crear-roles solo dejan pg_default_acl (el CONNECT de la base ya se interpreta)", () => {
     expect(grantsDe(privilegios).sinInterpretar).toEqual([]);
     const deRoles = [...grantsDe(crearSql).sinInterpretar, ...grantsDe(crearSh).sinInterpretar];
     expect(deRoles.length).toBeGreaterThan(0);
     expect(deRoles.filter((s) => !FUERA_DE_ALCANCE.some((re) => re.test(s)))).toEqual([]);
+  });
+
+  it("la base: PUBLIC sin nada (REVOKE ALL … FROM PUBLIC), dueño inv_dueno, y CONNECT a los cinco roles que se conectan (los de crear-roles-prod.sql y .sh)", () => {
+    const sinComent = sinComentarios(crearSql);
+    expect(sinComent).toMatch(/REVOKE ALL ON DATABASE %I FROM PUBLIC/);
+    expect(sinComent).toMatch(/ALTER DATABASE %I OWNER TO inv_dueno/);
+    const deSql = grantsDe(crearSql).filas.filter((f) => f.includes("|*base|"));
+    const deSh = grantsDe(crearSh).filas.filter((f) => f.includes("|*base|"));
+    expect(deSql).toEqual(["inv_app|*base||CONNECT"]);
+    expect(deSh.sort()).toEqual(["inv_alertas|*base||CONNECT", "inv_ia|*base||CONNECT", "inv_precios|*base||CONNECT", "inv_respaldo|*base||CONNECT"]);
+    expect(filasDeLaMatriz(matriz).filter((f) => f[1] === BASE).map((f) => f[0]!).sort()).toEqual(["inv_alertas", "inv_app", "inv_ia", "inv_precios", "inv_respaldo"]);
+    expect(codigoDe(matriz)).toMatch(/datdba/);
   });
 
   it("el esquema: PUBLIC sin nada (REVOKE ALL … FROM PUBLIC), dueño inv_dueno, y USAGE a los seis roles de servicio (crear-roles-prod)", () => {
@@ -214,6 +233,16 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
     // Un GRANT de CREATE al esquema en crear-roles-prod.sh (el que dejaría crear objetos) descuadra.
     const conCreate = derivadas(privilegios, crearSql, `${crearSh}\nGRANT CREATE ON SCHEMA public TO inv_lectura;`).filas;
     expect(diferencias(base, conCreate).soloEnB).toEqual([["inv_lectura", ESQUEMA, "", "CREATE"].join("|")]);
+    // Un GRANT de CREATE (o de TEMP) a la base en una plantilla de crear-roles-prod.sh no se entiende y la prueba lo rechaza: la base solo da CONNECT.
+    for (const priv of ["CREATE", "TEMP"]) {
+      const sinEntender = grantsDe(`${crearSh}\nEXECUTE format('GRANT ${priv} ON DATABASE %I TO inv_lectura', current_database());`).sinInterpretar;
+      expect(sinEntender.filter((s) => !FUERA_DE_ALCANCE.some((re) => re.test(s))), priv).toHaveLength(1);
+    }
+    // El CONNECT de la base de más (a inv_lectura) o de menos (el de inv_ia) descuadra con la matriz.
+    const conConnect = derivadas(privilegios, crearSql, `${crearSh}\nEXECUTE format('GRANT CONNECT ON DATABASE %I TO inv_lectura', current_database());`).filas;
+    expect(diferencias(base, conConnect).soloEnB).toEqual(["inv_lectura|*base||CONNECT"]);
+    const sinConnectIa = derivadas(privilegios, crearSql, crearSh.replace("GRANT CONNECT ON DATABASE %I TO inv_ia'", "GRANT CONNECT ON DATABASE %I TO inv_ia_x'")).filas;
+    expect(diferencias(base, sinConnectIa).soloEnA).toEqual(["inv_ia|*base||CONNECT"]);
     // Un GRANT al esquema para PUBLIC también.
     const aPublic = derivadas(privilegios, `${crearSql}\nGRANT USAGE ON SCHEMA public TO PUBLIC;`, crearSh).filas;
     expect(diferencias(base, aPublic).soloEnB).toEqual([["PUBLIC", ESQUEMA, "", "USAGE"].join("|")]);
@@ -250,7 +279,7 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
 describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabezado y mensaje", () => {
   const ESCRITURA = /\b(CREATE|INSERT|UPDATE|DELETE|TRUNCATE|COPY|GRANT|REVOKE|ALTER|DROP|TEMP|TEMPORARY|SET|PERFORM|EXECUTE|VACUUM|LOCK|COMMENT|REASSIGN|SET_CONFIG)\b/i;
   const DEL_CATALOGO =
-    /(?<!pg_catalog\.)\b(pg_class|pg_namespace|pg_attribute|pg_roles|pg_auth_members|pg_get_userbyid|aclexplode|format|quote_ident|cardinality|array_append|array_to_string|count|sum|min|max|avg|array_agg|string_agg|bool_and|bool_or|every)\b/;
+    /(?<!pg_catalog\.)\b(pg_class|pg_namespace|pg_attribute|pg_roles|pg_auth_members|pg_proc|pg_depend|pg_database|pg_get_userbyid|pg_get_function_identity_arguments|aclexplode|acldefault|current_database|starts_with|format|quote_ident|cardinality|array_append|array_to_string|count|sum|min|max|avg|array_agg|string_agg|bool_and|bool_or|every)\b/;
   const MENSAJE = "RAISE EXCEPTION 'Matriz de privilegios: sobran % y faltan %. Sobran: %. Faltan: %'";
 
   /** Lo que el encabezado debe decir de la solo lectura (y lo que no): el migrador la corre tal cual, sin transacción; el candado de texto la garantiza. */
@@ -306,6 +335,11 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     expect(codigoDe(matriz)).toMatch(/pg_catalog\.aclexplode\(c\.relacl\)/);
     expect(codigoDe(matriz)).toMatch(/pg_catalog\.aclexplode\(t\.attacl\)/);
     expect(codigoDe(matriz)).toMatch(/pg_catalog\.aclexplode\(n\.nspacl\)/);
+    // Funciones y base: el ACL nulo es el de omisión (PUBLIC con EXECUTE; PUBLIC con CONNECT y TEMP), así que se normaliza con acldefault antes de aclexplode.
+    expect(codigoDe(matriz)).toMatch(/pg_catalog\.aclexplode\(COALESCE\(p\.proacl, pg_catalog\.acldefault\(''\, p\.proowner\)\)\)/);
+    expect(codigoDe(matriz)).toMatch(/pg_catalog\.aclexplode\(COALESCE\(d\.datacl, pg_catalog\.acldefault\(''\, d\.datdba\)\)\)/);
+    expect(sinComentarios(matriz)).toMatch(/acldefault\('f', p\.proowner\)/);
+    expect(sinComentarios(matriz)).toMatch(/acldefault\('d', d\.datdba\)/);
   });
 
   it("aborta con el RAISE EXCEPTION de la matriz y avisa con un RAISE NOTICE si todo cuadra", () => {
@@ -376,26 +410,34 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     for (const atributo of ["SUPERUSER", "BYPASSRLS", "CREATEROLE", "CREATEDB", "REPLICATION"]) expect(sinComentarios(matriz), atributo).toContain(`'${atributo}'`);
   });
 
-  it("el encabezado dice qué queda FUERA (la base y pg_default_acl, no el esquema) y por qué, y qué entra", () => {
+  it("el encabezado dice qué ENTRA (también funciones, la base y los esquemas), qué queda FUERA y por qué", () => {
     const encabezado = matriz.slice(0, matriz.search(/^DO\s+\$\$/m));
     expect(encabezado.length).toBeGreaterThan(200);
     expect(encabezado.split("\n").every((l) => l === "" || l.startsWith("--"))).toBe(true);
     const parrafos = encabezado.split(/\n--\s*\n/).map((p) => p.replace(/^--\s?/gm, "").replace(/\s+/g, " "));
     const fuera = parrafos.find((p) => /\bFUERA\b/.test(p));
     expect(fuera).toBeDefined();
+    // Lo que sigue fuera, con su porqué.
     expect(fuera).toMatch(/pg_default_acl/);
-    expect(fuera).toMatch(/\bCONNECT\b/);
-    expect(fuera).toMatch(/\bTEMP\b/);
-    expect(fuera).toMatch(/\bEXECUTE\b/);
-    expect(fuera).toMatch(/SECURITY INVOKER/);
-    expect(fuera).toMatch(/REVOKE ALL/);
-    expect(fuera).toMatch(/inv_respaldo/);
+    expect(fuera).toMatch(/tipos/);
+    expect(fuera).toMatch(/dominios/);
+    expect(fuera).toMatch(/objetos grandes/);
+    expect(fuera).toMatch(/FDW/);
+    expect(fuera).toMatch(/ALTER ROLE … SET/);
+    for (const atributo of ["rolinherit", "rolconnlimit", "rolvaliduntil"]) expect(fuera, atributo).toMatch(new RegExp(atributo));
+    expect(fuera).toMatch(/rol desconocido/);
     expect(fuera).toMatch(/crear-roles-prod\.sql/);
     expect(fuera).toMatch(/crear-roles-prod\.sh/);
     expect(fuera).toMatch(/superusuario/);
-    expect(fuera).not.toMatch(/esquema/i);
+    // Lo que ya NO está fuera: funciones, CONNECT/CREATE/TEMP de la base y otros esquemas pasaron a ENTRA.
+    expect(fuera).not.toMatch(/\bCONNECT\b/);
+    expect(fuera).not.toMatch(/\bTEMP\b/);
+    expect(fuera).not.toMatch(/\bEXECUTE\b/);
+    expect(fuera).not.toMatch(/SECURITY INVOKER/);
+    expect(fuera).not.toMatch(/\bENTRA\b/);
     const entra = parrafos.find((p) => /\bENTRA\b/.test(p));
     expect(entra).toBeDefined();
+    expect(entra).not.toMatch(/\bFUERA\b/);
     expect(entra).toMatch(/esquema public/);
     expect(entra).toMatch(/pg_auth_members/);
     expect(entra).toMatch(/pg_read_all_data/);
@@ -406,6 +448,25 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     expect(entra).toMatch(/pg_execute_server_program/);
     expect(entra).not.toMatch(/no existe en este árbol/);
     expect(redaccionDeSoloLectura(encabezado)).toEqual([]);
+    // Lo nuevo: funciones, base y esquemas, cada uno con su regla.
+    const funciones = parrafos.find((p) => /\bFUNCIONES\b/.test(p));
+    expect(funciones).toBeDefined();
+    expect(funciones).toMatch(/pg_depend/);
+    expect(funciones).toMatch(/deptype/);
+    expect(funciones).toMatch(/miembro de una extensión/);
+    expect(funciones).toMatch(/lista de funciones del guardián del esquema/);
+    expect(funciones).toMatch(/verificar-esquema\.sql/);
+    expect(funciones).toMatch(/\bEXECUTE\b/);
+    expect(funciones).toMatch(/SECURITY DEFINER/);
+    expect(funciones).toMatch(/inv_dueno/);
+    expect(funciones).toMatch(/PUBLIC/);
+    expect(funciones).toMatch(/trigger/);
+    expect(funciones).toMatch(/trigger functions can only be called as triggers/);
+    expect(funciones).toMatch(/acldefault/);
+    const base = parrafos.find((p) => /\bBASE\b/.test(p));
+    expect(base).toBeDefined();
+    for (const palabra of ["CONNECT", "CREATE", "TEMP", "datacl", "REVOKE ALL", "pg_temp_", "pg_toast_temp_", "information_schema", "pg_catalog", "pg_toast"]) expect(base, palabra).toContain(palabra);
+    expect(base).toMatch(/inv_lectura/);
   });
 
   it("el encabezado no dice que el migrador la corre dentro de BEGIN READ ONLY (docker/migrar.sh usa `prisma db execute --file`, sin transacción): la corre tal cual y su solo lectura la da el candado de texto", () => {
@@ -451,5 +512,148 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     }
     // Una palabra de escritura en un comentario o en un literal NO cuenta (los privilegios de la matriz se llaman INSERT y UPDATE).
     expect(violaciones(`${matriz.replace(/^DO\s+\$\$/m, () => "-- GRANT y INSERT en un comentario\nDO $$")}`)).toEqual([]);
+  });
+});
+
+// ───────────────────────────── T4 · funciones, base y esquemas (texto) ─────────────────────────────
+describe("verificar-privilegios.sql · T4 funciones, CONNECT/CREATE/TEMP de la base y esquemas ajenos", () => {
+  /** Los nombres de la lista `funciones` del guardián del esquema (el primer campo de cada fila), sin comentarios. */
+  const delGuardian = (sql: string): string[] => {
+    const bloque = /\bfunciones\s+text\[\]\s*:=\s*ARRAY\[([\s\S]*?)\n\s*\];/.exec(sinComentarios(sql))?.[1] ?? "";
+    return [...bloque.matchAll(/\[\s*'([^']*)'/g)].map((m) => m[1]!);
+  };
+  const delArbol = (sql: string): string[] => listaPlana(sql, "funciones_del_arbol");
+  const soloEnUna = (a: readonly string[], b: readonly string[]) => diferencias(a, b);
+
+  it("la lista de funciones de la matriz es la del guardián del esquema, en los dos sentidos, sin repetidos (una sola fuente por prueba)", () => {
+    const g = delGuardian(guardianEsquema);
+    expect(g.length).toBeGreaterThan(30);
+    expect(new Set(g).size).toBe(g.length);
+    expect(new Set(delArbol(matriz)).size).toBe(delArbol(matriz).length);
+    expect(soloEnUna(delArbol(matriz), g)).toEqual({ soloEnA: [], soloEnB: [] });
+  });
+
+  it("control positivo: una función de más o de menos en cualquiera de las dos listas descuadra", () => {
+    const g = delGuardian(guardianEsquema);
+    const conNueva = matriz.replace(/(funciones_del_arbol\s+text\[\]\s*:=\s*ARRAY\[)/, "$1'inv_nueva_funcion', ");
+    expect(conNueva).not.toBe(matriz);
+    expect(soloEnUna(delArbol(conNueva), g)).toEqual({ soloEnA: ["inv_nueva_funcion"], soloEnB: [] });
+    const sinUna = matriz.replace(`'${g[0]}', `, "");
+    expect(sinUna).not.toBe(matriz);
+    expect(soloEnUna(delArbol(sinUna), g)).toEqual({ soloEnA: [], soloEnB: [g[0]!] });
+    const guardianConNueva = guardianEsquema.replace(/(funciones\s+text\[\]\s*:=\s*ARRAY\[\s*)/, "$1['inv_otra_funcion', 'x', ''],\n    ");
+    expect(guardianConNueva).not.toBe(guardianEsquema);
+    expect(soloEnUna(delArbol(matriz), delGuardian(guardianConNueva))).toEqual({ soloEnA: [], soloEnB: ["inv_otra_funcion"] });
+  });
+
+  it("las de extensión se excluyen por pg_depend (deptype 'e' sobre pg_proc), nunca por nombre: ni btree_gist ni citext escritos a mano", () => {
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(
+      /NOT EXISTS \(SELECT 1 FROM pg_catalog\.pg_depend d WHERE d\.classid = 'pg_catalog\.pg_proc'::pg_catalog\.regclass AND d\.objid = p\.oid AND d\.deptype = 'e'\)/,
+    );
+    expect(c).not.toMatch(/btree_gist|citext/i);
+    // Control positivo: sin la cláusula del deptype 'e' el texto cambia y deja de cumplir.
+    const sin = c.replaceAll("AND d.deptype = 'e'", "");
+    expect(sin).not.toBe(c);
+    expect(sin).not.toMatch(/d\.deptype = 'e'/);
+  });
+
+  it("una función propia (no de extensión): fuera de la lista, dueño ≠ inv_dueno y SECURITY DEFINER abortan, con su nombre y argumentos", () => {
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(/NOT r\.nombre = ANY \(funciones_del_arbol\)/);
+    expect(c).toMatch(/pg_catalog\.pg_get_userbyid\(p\.proowner\) AS dueno/);
+    expect(c).toMatch(/r\.dueno <> 'inv_dueno'/);
+    expect(c).toMatch(/p\.prosecdef AS definidor/);
+    expect(c).toMatch(/IF r\.definidor THEN/);
+    expect(c).toMatch(/pg_catalog\.pg_get_function_identity_arguments\(p\.oid\)/);
+    for (const mensaje of ["fuera de la lista del guardián del esquema", "con SECURITY DEFINER", "(se espera inv_dueno)"]) expect(c, mensaje).toContain(mensaje);
+  });
+
+  it("el EXECUTE de las funciones: ACL nulo = el de omisión (acldefault 'f'); PUBLIC solo se deja pasar a los disparadores y a las de extensión; cualquier otro rol, GRANT OPTION u otorgante ≠ inv_dueno sobra", () => {
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(/p\.prorettype = 'pg_catalog\.trigger'::pg_catalog\.regtype\) AS es_disparador/);
+    // Las propias: el PUBLIC de un disparador no se vigila (no es invocable: «trigger functions can only be called as triggers»); el de cualquier otra función propia sí.
+    expect(c).toMatch(/CONTINUE WHEN r\.grantee = 'PUBLIC' AND r\.es_disparador AND NOT r\.de_extension;/);
+    // Las de extensión: PUBLIC (su EXECUTE por omisión), su dueño y inv_dueno no cuentan; cualquier otro rol sí.
+    expect(c).toMatch(/CONTINUE WHEN r\.de_extension AND \(r\.grantee = 'PUBLIC' OR r\.grantee = r\.dueno OR r\.grantee = 'inv_dueno'\);/);
+    // La fila del dueño consigo mismo se excluye solo cuando el dueño es inv_dueno (como en las relaciones).
+    expect(c).toMatch(/\(a\.grantee = p\.proowner AND a\.grantor = p\.proowner AND pg_catalog\.pg_get_userbyid\(p\.proowner\) = 'inv_dueno'\)/);
+    for (const mensaje of ["EXECUTE en función", "EXECUTE en función de extensión", "con GRANT OPTION", "otorgado por"]) expect(c, mensaje).toContain(mensaje);
+    // El otorgante solo se compara en las propias (el de una de extensión es su dueño, que puede no ser inv_dueno).
+    expect(c).toMatch(/IF r\.otorgante <> 'inv_dueno' AND NOT r\.de_extension THEN/);
+    // Ninguna lista de roles permitidos para EXECUTE: la única excepción escrita es inv_dueno.
+    expect(c).not.toMatch(/roles_con_execute|roles_ejecutan/);
+  });
+
+  it("la base actual: dueño inv_dueno y su datacl (CONNECT, CREATE y TEMP) compara con la matriz '*base', con el ACL nulo normalizado por acldefault 'd'", () => {
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(/FROM pg_catalog\.pg_database d CROSS JOIN LATERAL pg_catalog\.aclexplode\(COALESCE\(d\.datacl, pg_catalog\.acldefault\('d', d\.datdba\)\)\) a/);
+    expect(c).toMatch(/WHERE d\.datname = pg_catalog\.current_database\(\)/);
+    expect(c).toMatch(/r\.objeto = '\*base' THEN pg_catalog\.format\('%s %s en la base'/);
+    expect(c).toMatch(/dueño de la base: %s \(se espera inv_dueno\)/);
+    expect(c).toMatch(/\(a\.grantee = d\.datdba AND a\.grantor = d\.datdba AND pg_catalog\.pg_get_userbyid\(d\.datdba\) = 'inv_dueno'\)/);
+    expect(c).toMatch(/pg_catalog\.format\('%s %s en la base', fila\[1\], fila\[4\]\)/);
+  });
+
+  it("los esquemas: todo esquema distinto de public, pg_catalog, information_schema, pg_toast y los pg_temp_* / pg_toast_temp_* sobra", () => {
+    expect(listaPlana(matriz, "esquemas_del_sistema")).toEqual(["public", "pg_catalog", "information_schema", "pg_toast"]);
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(/NOT n\.nspname = ANY \(esquemas_del_sistema\)/);
+    expect(c).toMatch(/NOT pg_catalog\.starts_with\(n\.nspname::text, 'pg_temp_'\)/);
+    expect(c).toMatch(/NOT pg_catalog\.starts_with\(n\.nspname::text, 'pg_toast_temp_'\)/);
+    expect(c).toContain("esquema ajeno");
+  });
+
+  it("control positivo: quitar la cláusula de cada regla nueva deja el texto sin ella (las pruebas de integración la miden en PostgreSQL real)", () => {
+    const c = sinComentarios(matriz);
+    const reglas: Array<[string, string]> = [
+      ["lista del guardián", "NOT r.nombre = ANY (funciones_del_arbol)"],
+      ["dueño de la función", "r.dueno <> 'inv_dueno'"],
+      ["SECURITY DEFINER", "IF r.definidor THEN"],
+      ["PUBLIC de los disparadores", "CONTINUE WHEN r.grantee = 'PUBLIC' AND r.es_disparador AND NOT r.de_extension;"],
+      ["PUBLIC de las de extensión", "CONTINUE WHEN r.de_extension AND (r.grantee = 'PUBLIC' OR r.grantee = r.dueno OR r.grantee = 'inv_dueno');"],
+      ["esquemas ajenos", "NOT n.nspname = ANY (esquemas_del_sistema)"],
+      ["datacl", "pg_catalog.aclexplode(COALESCE(d.datacl,"],
+    ];
+    for (const [nombre, fragmento] of reglas) expect(c, nombre).toContain(fragmento);
+  });
+});
+
+// ───────────────────────────── T5 · el runbook dice lo mismo que el SQL ─────────────────────────────
+describe("verificar-privilegios.sql · T5 docs/despliegue/produccion.md §5 coincide con el encabezado del SQL", () => {
+  const doc = leer008("docs/despliegue/produccion.md");
+  const seccion = (titulo: string, hasta: string): string => {
+    const desde = doc.indexOf(titulo);
+    expect(desde, titulo).toBeGreaterThan(-1);
+    return doc.slice(desde, doc.indexOf(hasta, desde));
+  };
+  const aborta = seccion("  - **Qué aborta**", "  - **Qué queda fuera, y por qué:**");
+  const fuera = seccion("  - **Qué queda fuera, y por qué:**", "  - **Si aborta**");
+  const corre = seccion("- **El migrador corre cuatro pasos**", "  - **Requisito previo");
+
+  it("«Qué aborta» y las dos viñetas siguientes cubren funciones, la base y los esquemas, con su regla", () => {
+    const entra = seccion("  - **También aborta, funciones de `public`**", "  - **Qué queda fuera, y por qué:**");
+    expect(`${aborta}${entra}`).toMatch(/pg_depend/);
+    expect(entra).toMatch(/lista de funciones del guardián del esquema/);
+    expect(entra).toMatch(/SECURITY DEFINER/);
+    expect(entra).toMatch(/trigger functions can only be called as triggers/);
+    expect(entra).toMatch(/proacl/);
+    for (const palabra of ["CREATE", "TEMP", "CONNECT", "datacl", "pg_temp_\\*", "pg_toast_temp_\\*", "information_schema", "pg_toast"]) expect(entra, palabra).toMatch(new RegExp(palabra));
+  });
+
+  it("«Qué queda fuera» ya no lista funciones, CONNECT/TEMP/CREATE de la base ni otros esquemas, y no deja «pendiente de decisión»; sí lo que sigue fuera", () => {
+    expect(fuera).not.toMatch(/EXECUTE de las funciones|ninguna función propia|CONNECT|TEMP|Pendiente de decisión|otros esquemas/);
+    for (const palabra of ["pg_default_acl", "tipos y dominios", "objetos grandes", "FDW", "ALTER ROLE … SET", "rolinherit", "rolconnlimit", "rolvaliduntil", "rol que no es conocido"]) expect(fuera, palabra).toContain(palabra);
+  });
+
+  it("el Líder la corre en una transacción READ ONLY justo antes de desplegar y el migrador la corre tal cual", () => {
+    expect(corre).toMatch(/El Líder la corre aparte, en una transacción `READ ONLY`, justo antes de desplegar/);
+    expect(corre).toMatch(/el migrador la corre tal cual/);
+    expect(corre).not.toMatch(/dentro de BEGIN READ ONLY/);
+  });
+
+  it("el pie lleva la v2.32 con la hora de Bogotá (-05)", () => {
+    expect(doc).toMatch(/^> v2\.32 · 2026-12-17 · \d{2}:\d{2} \(-05\) · Inversiones · Desarrollo Inv /m);
+    expect(doc.indexOf("> v2.32 ·")).toBeLessThan(doc.indexOf("> v2.31 ·"));
   });
 });

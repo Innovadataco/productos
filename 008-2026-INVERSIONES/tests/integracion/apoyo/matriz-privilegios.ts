@@ -51,7 +51,11 @@ async function correr(tx: Tx, texto: string): Promise<void> {
   for (const s of sentencias(texto)) await tx.$executeRawUnsafe(s);
 }
 
-/** Pasa el dueño de TODA relación y secuencia de public (y del esquema) a inv_dueno, como lo es en producción quien migra. */
+/**
+ * Pasa el dueño de TODA relación y secuencia de public (y del esquema) a inv_dueno, como lo es en producción quien migra, y el de TODA función propia de public
+ * (las que no son de una extensión: los disparadores de las migraciones). Medido: la base de pruebas se migra con el superusuario de la conexión, así que sus 45
+ * disparadores nacen con ese dueño y con el ACL nulo (EXECUTE implícito a PUBLIC); en producción los crea inv_dueno. Las funciones de extensión no se tocan.
+ */
 const PASAR_DUENO = `
 DO $$
 DECLARE r record;
@@ -68,6 +72,18 @@ BEGIN
   -- Las secuencias de una columna cambian de dueño con su tabla; las sueltas, arriba. Si queda alguna, se dice.
   IF EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND c.relowner <> 'inv_dueno'::regrole) THEN
     RAISE EXCEPTION 'preludio: quedó una relación de public con un dueño que no es inv_dueno';
+  END IF;
+  FOR r IN
+    SELECT 'public.' || quote_ident(p.proname) || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS firma,
+           CASE p.prokind WHEN 'p' THEN 'PROCEDURE' WHEN 'a' THEN 'AGGREGATE' ELSE 'FUNCTION' END AS tipo
+    FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proowner <> 'inv_dueno'::regrole
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('ALTER %s %s OWNER TO inv_dueno', r.tipo, r.firma);
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proowner <> 'inv_dueno'::regrole
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')) THEN
+    RAISE EXCEPTION 'preludio: quedó una función propia de public con un dueño que no es inv_dueno';
   END IF;
 END
 $$`;
@@ -96,7 +112,11 @@ export async function instantanea(db: PrismaClient): Promise<string> {
     "SELECT jsonb_build_array(roleid::regrole::text, member::regrole::text, grantor::regrole::text, admin_option, inherit_option, set_option)::text AS j FROM pg_auth_members ORDER BY 1",
     "SELECT jsonb_build_array(setdatabase, setrole::regrole::text, setconfig)::text AS j FROM pg_db_role_setting ORDER BY 1",
     "SELECT jsonb_build_array(datname, datdba::regrole::text, datacl)::text AS j FROM pg_database ORDER BY 1",
-    "SELECT jsonb_build_array(nspname, nspowner::regrole::text, nspacl)::text AS j FROM pg_namespace WHERE nspname = 'public'",
+    // Funciones de public (propias y de extensión): dueño, ACL y si son SECURITY DEFINER; y los esquemas que hay (sin los temporales de otras sesiones).
+    `SELECT jsonb_build_array(p.oid::regprocedure::text, p.proowner::regrole::text, p.proacl, p.prosecdef)::text AS j
+     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace ORDER BY 1`,
+    `SELECT jsonb_build_array(nspname, nspowner::regrole::text, nspacl)::text AS j FROM pg_namespace
+     WHERE nspname NOT LIKE 'pg\\_temp\\_%' AND nspname NOT LIKE 'pg\\_toast\\_temp\\_%' ORDER BY nspname`,
     // Las ACL, dueños y ACL de columna de todo lo de public: un digest por objeto.
     `SELECT jsonb_build_array(c.relname, c.relkind, c.relowner::regrole::text, c.relacl,
               (SELECT jsonb_agg(jsonb_build_array(a.attname, a.attacl) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attacl IS NOT NULL))::text AS j
@@ -123,7 +143,7 @@ export async function enRollback(db: PrismaClient, pasos: (tx: Tx) => Promise<vo
   } catch (e) {
     if (!(e instanceof Deshacer)) throw e;
   }
-  if ((await instantanea(db)) !== antes) throw new Error("el clúster (roles, membresías, ajustes, base, esquema public o ACL de sus objetos) quedó distinto tras el ROLLBACK");
+  if ((await instantanea(db)) !== antes) throw new Error("el clúster (roles, membresías, ajustes, base, esquemas, funciones o ACL de los objetos de public) quedó distinto tras el ROLLBACK");
 }
 
 export type Resultado = { error: string | null; codigo: string | null };

@@ -2,6 +2,7 @@
 -- propia, después de privilegios.sql: compara lo que PostgreSQL le da DE VERDAD a cada rol con lo que debe tener, y aborta si no cuadra. Es de solo lectura: un solo
 -- bloque DO que únicamente consulta el catálogo (todo calificado con pg_catalog) y no escribe nada ni toca la sesión. Esa solo lectura no la impone una transacción:
 -- la garantiza el candado de texto (tests/unit/produccion/verificar-privilegios.test.ts), y la prueba de integración la corre además dentro de READ ONLY como control.
+-- Antes de desplegar, el Líder la corre aparte, en una transacción READ ONLY, y el migrador la corre tal cual.
 --
 -- ENTRA (lo que se compara): los privilegios de las tablas, vistas, vistas materializadas, tablas foráneas y secuencias del esquema public (aclexplode de
 -- relacl), los de cada columna (aclexplode de attacl) y los del esquema public mismo (aclexplode de nspacl); el grantee PUBLIC (oid 0); todo rol que no sea
@@ -13,26 +14,44 @@
 -- (crear-roles-prod.sql se lo fija) e inv_lectura NOLOGIN (crear-roles-prod.sh se lo fija siempre); el LOGIN de inv_precios, inv_ia, inv_alertas e
 -- inv_respaldo lo decide su secreto en el .sh, así que no se vigila. pg_database_owner no cuenta: su membresía es implícita y PostgreSQL no deja darla.
 --
--- FUERA (y por qué): la base (CONNECT y TEMP) y pg_default_acl (los privilegios por omisión de lo que se cree después): los fijan crear-roles-prod.sql (el
--- REVOKE ALL a PUBLIC en la base y los de inv_app) y crear-roles-prod.sh (los de inv_respaldo), que corre Jelk como superusuario, no el migrador, y una
--- migración no los cambia; y el EXECUTE de las funciones: las del árbol son solo disparadores SECURITY INVOKER, que no se llaman a mano, y el REVOKE ALL a
--- PUBLIC de lo que cree inv_dueno lo deja crear-roles-prod.sql en pg_default_acl, así que no hay función ejecutable que vigilar aquí.
+-- ENTRA TAMBIÉN, FUNCIONES (pg_proc de public). Las funciones miembro de una extensión (las que tienen una fila en pg_depend con deptype 'e' sobre pg_proc: btree_gist y citext
+-- hoy, y cualquier otra mañana; no se listan a mano) no están sujetas a la lista, al dueño ni a PUBLIC: traen EXECUTE a PUBLIC por omisión y eso es lo normal;
+-- solo aborta darles EXECUTE a un rol con nombre que no sea su dueño ni inv_dueno (su otorgante es su dueño y no se compara). Toda función propia (no de extensión) debe: estar en la lista de funciones
+-- del guardián del esquema (scripts/verificar-esquema.sql, `funciones`; los nombres se repiten aquí en funciones_del_arbol y la prueba unitaria exige que las
+-- dos listas sean iguales, en los dos sentidos); ser de inv_dueno; no ser SECURITY DEFINER (hoy no hay ninguna); y no dar EXECUTE a ningún rol distinto de inv_dueno,
+-- ni con GRANT OPTION ni otorgado por otro. El ACL nulo (proacl) es el de omisión y se lee como tal (acldefault: PUBLIC con EXECUTE). Medido: las funciones que
+-- crea inv_dueno después del ALTER DEFAULT PRIVILEGES de crear-roles-prod.sql quedan con {inv_dueno=X/inv_dueno} (sin PUBLIC), pero las de una base migrada antes
+-- (la de pruebas, con el preludio de producción) quedan con proacl nulo, es decir, con EXECUTE implícito a PUBLIC. Por eso el EXECUTE de PUBLIC no se vigila
+-- en las funciones que retornan trigger: PostgreSQL no deja llamarlas a mano («trigger functions can only be called as triggers»); en cualquier otra función
+-- propia, PUBLIC con EXECUTE aborta.
 --
--- TAMBIÉN es de más: un privilegio con GRANT OPTION, un otorgante que no sea inv_dueno y un dueño (de una relación o del esquema public) que no sea
--- inv_dueno. La fila del dueño consigo mismo se excluye solo cuando el dueño es inv_dueno. El dueño del esquema public es pg_database_owner por omisión en
--- PostgreSQL 16; crear-roles-prod.sql lo pasa a inv_dueno (ALTER SCHEMA public OWNER TO inv_dueno) y aquí se exige que lo siga siendo.
+-- ENTRA TAMBIÉN, LA BASE actual (pg_database.datacl, también normalizado con acldefault: un datacl nulo da CONNECT y TEMP a PUBLIC). Esperado, tras el
+-- REVOKE ALL a PUBLIC de crear-roles-prod.sql: CONNECT a inv_app, inv_precios, inv_ia, inv_alertas e inv_respaldo (los que existan; inv_lectura no se conecta:
+-- se usa con SET ROLE) y NADA más. Todo CREATE, TEMP o CONNECT de más, a PUBLIC o a cualquier rol, con GRANT OPTION o otorgado por otro, aborta; el dueño de la
+-- base debe ser inv_dueno (ALTER DATABASE … OWNER TO, de crear-roles-prod.sql) y su fila consigo mismo (CONNECT, CREATE y TEMP) no se cuenta. Y todo ESQUEMA
+-- distinto de public, pg_catalog, information_schema, pg_toast, pg_temp_* y pg_toast_temp_* aborta (un esquema con el nombre de un rol se cuela por el search_path).
+--
+-- FUERA (y por qué): pg_default_acl (los privilegios por omisión de lo que se cree después: los fijan crear-roles-prod.sql y crear-roles-prod.sh, que corre
+-- Jelk como superusuario, no el migrador, y una migración no los cambia; lo que cuenta es lo que dejan en los objetos, que sí se compara); los tipos y dominios
+-- (typacl: el enum Moneda), los objetos grandes, los FDW y sus servidores (las tablas foráneas de public sí entran), ALTER ROLE … SET, los atributos rolinherit,
+-- rolconnlimit y rolvaliduntil de los roles conocidos; las ACL de pg_catalog, information_schema y pg_toast; y un rol desconocido, que no se vigila salvo por sus privilegios
+-- en public y la base, y por su membresía en pg_read_all_data o pg_write_all_data (un rol desconocido miembro de pg_execute_server_program, por ejemplo, no se ve).
+--
+-- TAMBIÉN es de más: un privilegio con GRANT OPTION, un otorgante que no sea inv_dueno y un dueño (de una relación, de una función propia, de la base o del esquema
+-- public) que no sea inv_dueno. La fila del dueño consigo mismo se excluye solo cuando el dueño es inv_dueno. El dueño del esquema public es pg_database_owner por
+-- omisión en PostgreSQL 16; crear-roles-prod.sql lo pasa a inv_dueno (ALTER SCHEMA public OWNER TO inv_dueno) y aquí se exige que lo siga siendo.
 --
 -- LA MATRIZ `esperada`: filas [rol, objeto, columna o '', privilegio] que reflejan EXACTAMENTE docker/migrador/privilegios.sql (los GRANT de inv_app,
 -- inv_precios, inv_ia, inv_alertas e inv_lectura, uno por columna y privilegio), los GRANT de inv_respaldo de crear-roles-prod.sh (SELECT en todas las
--- tablas y secuencias de public, incluida _prisma_migrations, y USAGE del esquema) y los USAGE sobre el esquema public de crear-roles-prod.sql y .sh;
+-- tablas y secuencias de public, incluida _prisma_migrations, y USAGE del esquema), los USAGE sobre el esquema public y los CONNECT a la base de crear-roles-prod.sql y .sh;
 -- PUBLIC no tiene nada (crear-roles-prod.sql le hace REVOKE ALL) y el dueño, inv_dueno, no lleva filas. Comodines, que en los GRANT son `ON ALL TABLES` y
 -- `ON ALL SEQUENCES`: '*tablas' (el privilegio de la fila en toda relación de public; para inv_app, SELECT, menos _prisma_migrations, porque privilegios.sql
 -- se lo quita: lista roles_sin_select_migraciones; para inv_respaldo, SELECT en todas) y '*secuencias' (el privilegio de la fila en toda secuencia: USAGE
--- para inv_app, SELECT para inv_respaldo); '*esquema' es el esquema public mismo. inv_dueno e inv_app son obligatorios (si faltan: «falta rol obligatorio»);
+-- para inv_app, SELECT para inv_respaldo); '*esquema' es el esquema public mismo y '*base' la base actual. inv_dueno e inv_app son obligatorios (si faltan: «falta rol obligatorio»);
 -- los otros cinco son opcionales y, si no existen, se saltan sus filas. tests/unit/produccion/verificar-privilegios.test.ts exige que la matriz sea lo que dan esos GRANT (en los dos
 -- sentidos), que los roles sean los de crear-roles-prod y que este texto sea de solo lectura; la lectura del catálogo real la prueba una base PostgreSQL.
 -- Los privilegios que sobran y los que faltan se nombran uno por uno («inv_ia SELECT ("claveHash") en usuario», «PUBLIC SELECT en orden»,
--- «dueño de orden: X (se espera inv_dueno)»).
+-- «dueño de orden: X (se espera inv_dueno)», «inv_app EXECUTE en función f()», «PUBLIC CONNECT en la base», «esquema ajeno: x»).
 DO $$
 DECLARE
   roles_obligatorios text[] := ARRAY['inv_dueno', 'inv_app'];
@@ -45,6 +64,26 @@ DECLARE
   -- LOGIN según crear-roles-prod: los dos primeros siempre con él, inv_lectura nunca; los demás lo reciben con su secreto y no se vigilan.
   roles_con_login text[] := ARRAY['inv_dueno', 'inv_app'];
   roles_sin_login text[] := ARRAY['inv_lectura'];
+  -- Los nombres de las funciones propias del árbol: los de la lista `funciones` de scripts/verificar-esquema.sql (la prueba unitaria exige que sean los mismos).
+  funciones_del_arbol text[] := ARRAY[
+    'inv_alerta_insercion', 'inv_alerta_vista_insercion', 'inv_umbral_version_autor',
+    'inv_umbral_version_instante', 'inv_umbral_senal_version_autor', 'inv_umbral_senal_version_instante',
+    'inv_umbral_senal_version_secuencia', 'inv_asignacion_coherente', 'inv_carga_reversion',
+    'inv_certificacion_fondo_solo_encargo', 'inv_certificacion_solo_retiro', 'inv_certificacion_vigente',
+    'inv_codigo_un_solo_uso', 'inv_config_ia_instante', 'inv_correccion_precio_intradia_insercion',
+    'inv_correccion_precio_intradia_retiro', 'inv_tarifa_comision_instante', 'inv_decretos_carga_insercion',
+    'inv_decretos_fila_de_carga_insercion', 'inv_decretos_fila_fuente_insercion', 'inv_decretos_version_previa',
+    'inv_decretos_retiro_sucesor', 'inv_decretos_fila_fuente_usada', 'inv_decision_instante',
+    'inv_enlace_decision_orden_instante', 'inv_lote_fijo', 'inv_movimiento_fondo_coherente',
+    'inv_plan_version_instante', 'inv_precio_cierre_insercion', 'inv_precio_intradia_insercion',
+    'inv_precio_intradia_retiro', 'inv_precio_negocio_insercion', 'inv_precio_negocio_retiro',
+    'inv_dividendo_yahoo_insercion', 'inv_dividendo_yahoo_retiro', 'inv_simulacion_guardada_inmutable',
+    'inv_simulacion_guardada_insercion', 'inv_rendimiento_fondo_coherente', 'inv_resumen_ia_instante',
+    'inv_retiro_vigente', 'inv_solo_insercion', 'inv_solo_retiro',
+    'inv_token_un_solo_uso', 'inv_usuario_transiciones', 'inv_valor_unidad_fondo_insercion'
+  ];
+  -- Los únicos esquemas que puede haber (más los temporales de cada sesión: pg_temp_* y pg_toast_temp_*).
+  esquemas_del_sistema text[] := ARRAY['public', 'pg_catalog', 'information_schema', 'pg_toast'];
   esperada text[] := ARRAY[
     -- inv_app
     ['inv_app', '*tablas', '', 'SELECT'],
@@ -560,7 +599,13 @@ DECLARE
     -- inv_respaldo: crear-roles-prod.sh (GRANT SELECT ON ALL TABLES / ON ALL SEQUENCES y USAGE del esquema; SELECT de secuencia, no USAGE)
     ['inv_respaldo', '*tablas', '', 'SELECT'],
     ['inv_respaldo', '*secuencias', '', 'SELECT'],
-    ['inv_respaldo', '*esquema', '', 'USAGE']
+    ['inv_respaldo', '*esquema', '', 'USAGE'],
+    -- la base actual: crear-roles-prod.sql (inv_app) y crear-roles-prod.sh (los demás que se conectan); inv_lectura no se conecta (SET ROLE) y el dueño no lleva fila
+    ['inv_app', '*base', '', 'CONNECT'],
+    ['inv_precios', '*base', '', 'CONNECT'],
+    ['inv_ia', '*base', '', 'CONNECT'],
+    ['inv_alertas', '*base', '', 'CONNECT'],
+    ['inv_respaldo', '*base', '', 'CONNECT']
   ];
   esperados text[] := '{}';
   actuales text[] := '{}';
@@ -601,6 +646,8 @@ BEGIN
       END LOOP;
     ELSIF fila[2] = '*esquema' THEN
       esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en esquema public', fila[1], fila[4]));
+    ELSIF fila[2] = '*base' THEN
+      esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en la base', fila[1], fila[4]));
     ELSIF fila[3] = '' THEN
       esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], fila[2]));
     ELSE
@@ -608,7 +655,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- Lo que hay de verdad: relaciones y secuencias de public, sus columnas y el esquema public. La fila del dueño consigo mismo se excluye solo si el dueño es
+  -- Lo que hay de verdad: relaciones y secuencias de public, sus columnas, el esquema public y la base actual (su datacl; el ACL nulo es el de omisión). La fila del dueño consigo mismo se excluye solo si el dueño es
   -- inv_dueno (si no, sus privilegios salen como de más, junto con el aviso del dueño).
   FOR r IN
     SELECT c.relname::text AS objeto, ''::text AS columna,
@@ -635,11 +682,20 @@ BEGIN
            (a.grantee = n.nspowner AND a.grantor = n.nspowner AND pg_catalog.pg_get_userbyid(n.nspowner) = 'inv_dueno')
     FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) a
     WHERE n.nspname = 'public'
+    UNION ALL
+    SELECT '*base'::text, ''::text,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END,
+           pg_catalog.pg_get_userbyid(a.grantor),
+           a.privilege_type::text, a.is_grantable,
+           (a.grantee = d.datdba AND a.grantor = d.datdba AND pg_catalog.pg_get_userbyid(d.datdba) = 'inv_dueno')
+    FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(d.datacl, pg_catalog.acldefault('d', d.datdba))) a
+    WHERE d.datname = pg_catalog.current_database()
     ORDER BY 1, 2, 3, 5, 4, 6
   LOOP
     CONTINUE WHEN r.del_dueno;
     k := CASE
       WHEN r.objeto = '*esquema' THEN pg_catalog.format('%s %s en esquema public', r.grantee, r.priv)
+      WHEN r.objeto = '*base' THEN pg_catalog.format('%s %s en la base', r.grantee, r.priv)
       WHEN r.columna = '' THEN pg_catalog.format('%s %s en %s', r.grantee, r.priv, r.objeto)
       ELSE pg_catalog.format('%s %s (%s) en %s', r.grantee, r.priv, pg_catalog.quote_ident(r.columna), r.objeto)
     END;
@@ -679,6 +735,81 @@ BEGIN
     WHERE n.nspname = 'public' AND pg_catalog.pg_get_userbyid(n.nspowner) <> 'inv_dueno'
   LOOP
     sobran := pg_catalog.array_append(sobran, pg_catalog.format('dueño del esquema public: %s (se espera inv_dueno)', r.dueno));
+  END LOOP;
+
+  -- El dueño de la base actual: inv_dueno (crear-roles-prod.sql: ALTER DATABASE … OWNER TO).
+  FOR r IN
+    SELECT pg_catalog.pg_get_userbyid(d.datdba) AS dueno FROM pg_catalog.pg_database d
+    WHERE d.datname = pg_catalog.current_database() AND pg_catalog.pg_get_userbyid(d.datdba) <> 'inv_dueno'
+  LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('dueño de la base: %s (se espera inv_dueno)', r.dueno));
+  END LOOP;
+
+  -- Esquemas: solo public y los del sistema (más los temporales de cada sesión). Cualquier otro, con lo que tenga dentro, es de más.
+  FOR r IN
+    SELECT n.nspname::text AS esquema FROM pg_catalog.pg_namespace n
+    WHERE NOT n.nspname = ANY (esquemas_del_sistema)
+      AND NOT pg_catalog.starts_with(n.nspname::text, 'pg_temp_')
+      AND NOT pg_catalog.starts_with(n.nspname::text, 'pg_toast_temp_')
+    ORDER BY 1
+  LOOP
+    sobran := pg_catalog.array_append(sobran, pg_catalog.format('esquema ajeno: %s', r.esquema));
+  END LOOP;
+
+  -- Funciones propias de public (las que no son de una extensión): en la lista del guardián, de inv_dueno y sin SECURITY DEFINER. Las de extensión se
+  -- reconocen por pg_depend (deptype 'e'), no por nombre.
+  FOR r IN
+    SELECT p.proname::text AS nombre,
+           pg_catalog.format('%s(%s)', p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid)) AS funcion,
+           pg_catalog.pg_get_userbyid(p.proowner) AS dueno,
+           p.prosecdef AS definidor
+    FROM pg_catalog.pg_proc p
+    WHERE p.pronamespace = 'public'::pg_catalog.regnamespace
+      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND d.objid = p.oid AND d.deptype = 'e')
+    ORDER BY 2
+  LOOP
+    IF NOT r.nombre = ANY (funciones_del_arbol) THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('función %s fuera de la lista del guardián del esquema', r.funcion));
+    END IF;
+    IF r.dueno <> 'inv_dueno' THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('dueño de la función %s: %s (se espera inv_dueno)', r.funcion, r.dueno));
+    END IF;
+    IF r.definidor THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('función %s con SECURITY DEFINER', r.funcion));
+    END IF;
+  END LOOP;
+
+  -- EXECUTE de TODAS las funciones de public (el ACL nulo es el de omisión: PUBLIC y el dueño). Las propias: ni PUBLIC (salvo los disparadores, que no se
+  -- pueden llamar a mano), ni otro rol, ni GRANT OPTION, ni otorgado por otro; la fila del dueño inv_dueno consigo mismo no cuenta. Las de extensión:
+  -- PUBLIC, su dueño e inv_dueno no cuentan; cualquier otro rol sí.
+  FOR r IN
+    SELECT pg_catalog.format('%s(%s)', p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid)) AS funcion,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END AS grantee,
+           pg_catalog.pg_get_userbyid(a.grantor) AS otorgante,
+           a.is_grantable AS delegable,
+           pg_catalog.pg_get_userbyid(p.proowner) AS dueno,
+           (p.prorettype = 'pg_catalog.trigger'::pg_catalog.regtype) AS es_disparador,
+           EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND d.objid = p.oid AND d.deptype = 'e') AS de_extension,
+           (a.grantee = p.proowner AND a.grantor = p.proowner AND pg_catalog.pg_get_userbyid(p.proowner) = 'inv_dueno') AS del_dueno
+    FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+    WHERE p.pronamespace = 'public'::pg_catalog.regnamespace
+    ORDER BY 1, 2, 3
+  LOOP
+    CONTINUE WHEN r.del_dueno AND NOT r.de_extension;
+    CONTINUE WHEN r.de_extension AND (r.grantee = 'PUBLIC' OR r.grantee = r.dueno OR r.grantee = 'inv_dueno');
+    CONTINUE WHEN r.grantee = 'PUBLIC' AND r.es_disparador AND NOT r.de_extension;
+    k := CASE
+      WHEN r.de_extension THEN pg_catalog.format('%s EXECUTE en función de extensión %s', r.grantee, r.funcion)
+      ELSE pg_catalog.format('%s EXECUTE en función %s', r.grantee, r.funcion)
+    END;
+    sobran := pg_catalog.array_append(sobran, k);
+    IF r.delegable THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s con GRANT OPTION', k));
+    END IF;
+    -- El otorgante solo se exige en las propias: el de una función de extensión es su dueño, que quien creó la extensión no tiene por qué ser inv_dueno.
+    IF r.otorgante <> 'inv_dueno' AND NOT r.de_extension THEN
+      sobran := pg_catalog.array_append(sobran, pg_catalog.format('%s otorgado por %s (se espera inv_dueno)', k, r.otorgante));
+    END IF;
   END LOOP;
 
   -- Membresías: todo rol conocido es miembro de nada y nada es miembro de él (conocidos entre sí, de pg_* o de un rol desconocido: cualquier fila de
