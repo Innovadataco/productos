@@ -17,7 +17,7 @@
 # 600 s si cambian los servicios, los límites o la imagen base, o si no se sabe) → límites reaplicados a lo que corre
 # (mem = memswap, sin reiniciar; si no se puede, aborta sin tocar nada más) → medición → (redes de una versión
 # anterior: down sin -v) → base y respaldo → roles → PI otra vez → (si migra) app vieja detenida → respaldo cifrado →
-# (si migra) respaldo diario detenido → migrador (migraciones, guardián del esquema y privilegios) → app,
+# (si migra) respaldo diario detenido → migrador (migraciones, guardián del esquema, privilegios y la matriz de privilegios) → app,
 # entrada, vigía, respaldo, IA, alertas y precios → imagen, salud por la entrada, la app y la base sin puertos y solo en redes
 # internal con la puerta de enlace aislada; el servicio de IA healthy, sin puertos y con su entorno; el de las alertas igual, solo en
 # la red interna, y con el mismo interruptor del intradía que precios → la app sin salida
@@ -1033,7 +1033,7 @@ main() {
   if [ "$sin_migrar" = 0 ]; then
     informar "deteniendo el respaldo diario: su pg_dump no se cruza con la migración"
     "${COMPOSE[@]}" stop inv-008-respaldo
-    informar "migrador (un solo uso, antes de servir): migraciones, guardián del esquema y privilegios"
+    informar "migrador (un solo uso, antes de servir): migraciones, guardián del esquema, privilegios y la matriz de privilegios"
     "${COMPOSE[@]}" run --rm -T inv-008-migrador
   fi
 

@@ -1,5 +1,5 @@
 // Matriz-candado de privilegios (scripts/verificar-privilegios.sql): lo que PostgreSQL le da de verdad a cada rol sobre las tablas, columnas y
-// secuencias de public y sobre el esquema public mismo, contra lo que debe tener. Lo corre el migrador, de solo lectura. Estas pruebas solo ven TEXTO;
+// secuencias de public y sobre el esquema public mismo, contra lo que debe tener. Lo corre el migrador tal cual; su solo lectura la garantiza el candado de texto de T3. Estas pruebas solo ven TEXTO;
 // la lectura del catálogo real la prueban tests/integracion y la corrida contra PostgreSQL de la entrega.
 //   T1  los roles del SQL son los que crean crear-roles-prod.sql y crear-roles-prod.sh;
 //   T2  la matriz esperada es EXACTAMENTE lo que dan los GRANT de docker/migrador/privilegios.sql y de crear-roles-prod.sql/.sh (en los dos sentidos);
@@ -250,8 +250,20 @@ describe("verificar-privilegios.sql · T2 la matriz es exactamente lo que dan lo
 describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabezado y mensaje", () => {
   const ESCRITURA = /\b(CREATE|INSERT|UPDATE|DELETE|TRUNCATE|COPY|GRANT|REVOKE|ALTER|DROP|TEMP|TEMPORARY|SET|PERFORM|EXECUTE|VACUUM|LOCK|COMMENT|REASSIGN|SET_CONFIG)\b/i;
   const DEL_CATALOGO =
-    /(?<!pg_catalog\.)\b(pg_class|pg_namespace|pg_attribute|pg_roles|pg_auth_members|pg_get_userbyid|aclexplode|format|quote_ident|cardinality|array_append|array_to_string)\b/;
+    /(?<!pg_catalog\.)\b(pg_class|pg_namespace|pg_attribute|pg_roles|pg_auth_members|pg_get_userbyid|aclexplode|format|quote_ident|cardinality|array_append|array_to_string|count|sum|min|max|avg|array_agg|string_agg|bool_and|bool_or|every)\b/;
   const MENSAJE = "RAISE EXCEPTION 'Matriz de privilegios: sobran % y faltan %. Sobran: %. Faltan: %'";
+
+  /** Lo que el encabezado debe decir de la solo lectura (y lo que no): el migrador la corre tal cual, sin transacción; el candado de texto la garantiza. */
+  function redaccionDeSoloLectura(encabezado: string): string[] {
+    const t = encabezado.replace(/^--\s?/gm, "").replace(/\s+/g, " ");
+    const motivos: string[] = [];
+    if (/dentro de BEGIN READ ONLY/.test(t)) motivos.push("dice que el migrador la corre dentro de BEGIN READ ONLY");
+    if (!/tal cual/.test(t)) motivos.push("no dice que el migrador la corre tal cual");
+    if (!/sin transacción/.test(t)) motivos.push("no dice que corre sin transacción");
+    if (!/candado de texto/.test(t)) motivos.push("no dice que su solo lectura la garantiza el candado de texto");
+    if (!/prueba de integración la corre además dentro de READ ONLY como control/.test(t)) motivos.push("no dice que la prueba de integración la corre además en READ ONLY como control");
+    return motivos;
+  }
 
   /** Cada razón por la que el texto deja de ser de solo lectura, de un solo bloque o de catálogo calificado. */
   function violaciones(sql: string): string[] {
@@ -313,6 +325,39 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     expect(c).toMatch(/NOT t\.attisdropped/);
   });
 
+  it("las listas de relkind: '*tablas' = r, p, v, m, f; secuencias = S; las consultas de lo que hay y del dueño = r, p, v, m, f, S (y exactamente esas veces)", () => {
+    const c = sinComentarios(matriz);
+    // '*tablas' (lo esperado): tablas, particionadas, vistas, vistas materializadas y tablas foráneas; sin secuencias.
+    expect(c.match(/c\.relkind IN \('r', 'p', 'v', 'm', 'f'\)/g)).toHaveLength(1);
+    // '*secuencias': solo S.
+    expect(c.match(/c\.relkind = 'S'/g)).toHaveLength(1);
+    // Lo que hay de verdad (relacl y attacl) y el dueño de cada relación: las seis clases.
+    expect(c.match(/c\.relkind IN \('r', 'p', 'v', 'm', 'f', 'S'\)/g)).toHaveLength(3);
+    // Ninguna otra lista de relkind (por ejemplo, un índice 'i' o un tipo compuesto 'c' no son relaciones vigiladas).
+    expect(c.match(/relkind/g)).toHaveLength(5);
+    // Control positivo: quitar 'v' o 'm' de la lista de '*tablas' cambia el texto y deja de cumplir.
+    for (const letra of ["v", "m"]) {
+      const mutada = c.replace("c.relkind IN ('r', 'p', 'v', 'm', 'f')", `c.relkind IN (${["r", "p", "v", "m", "f"].filter((l) => l !== letra).map((l) => `'${l}'`).join(", ")})`);
+      expect(mutada, letra).not.toBe(c);
+      expect(mutada.match(/c\.relkind IN \('r', 'p', 'v', 'm', 'f'\)/g), letra).toBeNull();
+    }
+  });
+
+  it("orden determinista: la lista de actuales ordena por 1, 2, 3, 5, 4, 6 y los recorridos de los comodines por c.relname", () => {
+    const c = sinComentarios(matriz);
+    expect(c).toMatch(/ORDER BY 1, 2, 3, 5, 4, 6\s+LOOP/);
+    expect(c.match(/ORDER BY c\.relname\s+LOOP/g)).toHaveLength(2);
+    // Los dos recorridos de comodines (tablas y secuencias) son los que llevan ese ORDER BY.
+    expect(c).toMatch(/c\.relkind IN \('r', 'p', 'v', 'm', 'f'\)[\s\S]*?ORDER BY c\.relname\s+LOOP/);
+    expect(c).toMatch(/c\.relkind = 'S'\s+ORDER BY c\.relname\s+LOOP/);
+  });
+
+  it("el conteo de roles va calificado: pg_catalog.count(*) y ninguna función agregada sin calificar", () => {
+    const c = codigoDe(matriz);
+    expect(c).toMatch(/SELECT pg_catalog\.count\(\*\) INTO n_roles/);
+    expect(c).not.toMatch(/(?<!pg_catalog\.)\bcount\s*\(/);
+  });
+
   it("las membresías vigiladas: cualquier miembro de los dos roles de datos y toda membresía de un rol conocido, como miembro y como rol otorgado (inv_*, pg_* y los demás)", () => {
     const c = codigoDe(matriz);
     expect(c).toMatch(/pg_catalog\.pg_get_userbyid\(m\.roleid\) = ANY \(roles_de_datos\)/);
@@ -360,7 +405,25 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
     expect(entra).toMatch(/SUPERUSER/);
     expect(entra).toMatch(/pg_execute_server_program/);
     expect(entra).not.toMatch(/no existe en este árbol/);
-    expect(encabezado).toMatch(/READ ONLY/);
+    expect(redaccionDeSoloLectura(encabezado)).toEqual([]);
+  });
+
+  it("el encabezado no dice que el migrador la corre dentro de BEGIN READ ONLY (docker/migrar.sh usa `prisma db execute --file`, sin transacción): la corre tal cual y su solo lectura la da el candado de texto", () => {
+    const migrar = leer008("docker/migrar.sh");
+    expect(migrar).toMatch(/prisma db execute --schema prisma\/schema\.prisma --file scripts\/verificar-privilegios\.sql/);
+    expect(sinComentarios(migrar)).not.toMatch(/BEGIN|READ ONLY/i);
+    const encabezado = matriz.slice(0, matriz.search(/^DO\s+\$\$/m));
+    expect(encabezado).not.toMatch(/dentro de BEGIN READ ONLY/);
+    // Control positivo: la redacción vieja (falsa) y una sin la mención del control de la prueba de integración hacen fallar.
+    const vieja = encabezado.replace(/tal cual,/, "dentro de BEGIN READ ONLY,");
+    expect(vieja).not.toBe(encabezado);
+    expect(redaccionDeSoloLectura(vieja).join(" | ")).toMatch(/dentro de BEGIN READ ONLY/);
+    const sinControl = encabezado.replace(/y la prueba de integración la corre además dentro de READ ONLY como control/g, "");
+    expect(sinControl).not.toBe(encabezado);
+    expect(redaccionDeSoloLectura(sinControl).join(" | ")).toMatch(/control/);
+    const sinCandado = encabezado.replace(/el candado de texto/g, "algo");
+    expect(sinCandado).not.toBe(encabezado);
+    expect(redaccionDeSoloLectura(sinCandado).join(" | ")).toMatch(/candado de texto/);
   });
 
   it("control positivo: un GRANT, un INSERT, un segundo DO, pg_authid, set_config, un catálogo sin calificar o sin el RAISE hacen fallar", () => {
@@ -379,6 +442,7 @@ describe("verificar-privilegios.sql · T3 solo lectura, un solo bloque, encabeza
       ["set_config", antes("  x := set_config('a', 'b', true);"), /nombra set_config/],
       ["sin calificar", matriz.replace(/pg_catalog\.pg_class/, "pg_class"), /catálogo sin pg_catalog\.: pg_class/],
       ["función sin calificar", matriz.replace(/pg_catalog\.aclexplode/, "aclexplode"), /catálogo sin pg_catalog\.: aclexplode/],
+      ["agregada sin calificar", matriz.replace(/pg_catalog\.count\(\*\)/, "count(*)"), /catálogo sin pg_catalog\.: count/],
       ["sin RAISE EXCEPTION", matriz.replace("RAISE EXCEPTION 'Matriz de privilegios:", "RAISE NOTICE 'Matriz de privilegios:"), /falta el RAISE EXCEPTION/],
     ];
     for (const [nombre, texto, esperado] of casos) {

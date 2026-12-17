@@ -131,9 +131,9 @@ export type Resultado = { error: string | null; codigo: string | null };
 type OpcionesDeProbar = {
   /** La matriz que se corre (por omisión, la del archivo; los controles positivos pasan una mutada). */
   matriz?: string;
-  /** El rol con que corre la matriz: por omisión inv_dueno, como el migrador; null = el superusuario de la conexión. */
+  /** El rol con que corre la matriz: por omisión inv_dueno, el rol con que la corre el migrador; null = el superusuario de la conexión. */
   como?: string | null;
-  /** Corre la matriz dentro de SET TRANSACTION READ ONLY (por omisión sí, como el migrador). */
+  /** Corre la matriz dentro de SET TRANSACTION READ ONLY (por omisión sí: es un control de la prueba; el migrador la corre sin transacción, `prisma db execute --file`). */
   soloLectura?: boolean;
 };
 
@@ -143,7 +143,7 @@ function errorDe(e: unknown): { mensaje: string; codigo: string | null } {
 }
 
 /**
- * Rompe algo (`romper`, como superusuario y en escritura), corre la matriz como la corre el migrador (rol inv_dueno, READ ONLY) y deshace TODO con un
+ * Rompe algo (`romper`, como superusuario y en escritura), corre la matriz como inv_dueno y, además, dentro de READ ONLY (control de la prueba: el migrador la corre sin transacción) y deshace TODO con un
  * SAVEPOINT: dentro de la misma transacción se pueden probar varios casos seguidos. Devuelve el mensaje del error de la matriz (sin el texto de la consulta)
  * y su SQLSTATE, o null si pasó. Un NOTICE no se ve desde Prisma: para leer el texto del aviso final se corre una matriz con RAISE NOTICE → RAISE EXCEPTION.
  */

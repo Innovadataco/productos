@@ -1,6 +1,7 @@
--- Inversiones · matriz-candado de privilegios. Lo corre el migrador (docker/migrar.sh) como inv_dueno, dentro de BEGIN READ ONLY, después de
--- privilegios.sql: compara lo que PostgreSQL le da DE VERDAD a cada rol con lo que debe tener, y aborta si no cuadra. Es de solo lectura: un solo
--- bloque DO que únicamente consulta el catálogo (todo calificado con pg_catalog) y no escribe nada ni toca la sesión.
+-- Inversiones · matriz-candado de privilegios. Lo corre el migrador (docker/migrar.sh, con `prisma db execute --file`) tal cual, como inv_dueno y sin transacción
+-- propia, después de privilegios.sql: compara lo que PostgreSQL le da DE VERDAD a cada rol con lo que debe tener, y aborta si no cuadra. Es de solo lectura: un solo
+-- bloque DO que únicamente consulta el catálogo (todo calificado con pg_catalog) y no escribe nada ni toca la sesión. Esa solo lectura no la impone una transacción:
+-- la garantiza el candado de texto (tests/unit/produccion/verificar-privilegios.test.ts), y la prueba de integración la corre además dentro de READ ONLY como control.
 --
 -- ENTRA (lo que se compara): los privilegios de las tablas, vistas, vistas materializadas, tablas foráneas y secuencias del esquema public (aclexplode de
 -- relacl), los de cada columna (aclexplode de attacl) y los del esquema public mismo (aclexplode de nspacl); el grantee PUBLIC (oid 0); todo rol que no sea
@@ -586,6 +587,7 @@ BEGIN
         SELECT c.relname::text FROM pg_catalog.pg_class c
         WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
           AND NOT (fila[1] = ANY (roles_sin_select_migraciones) AND c.relname = '_prisma_migrations')
+        ORDER BY c.relname
       LOOP
         esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], x));
       END LOOP;
@@ -593,6 +595,7 @@ BEGIN
       FOR x IN
         SELECT c.relname::text FROM pg_catalog.pg_class c
         WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relkind = 'S'
+        ORDER BY c.relname
       LOOP
         esperados := pg_catalog.array_append(esperados, pg_catalog.format('%s %s en %s', fila[1], fila[4], x));
       END LOOP;
@@ -632,7 +635,7 @@ BEGIN
            (a.grantee = n.nspowner AND a.grantor = n.nspowner AND pg_catalog.pg_get_userbyid(n.nspowner) = 'inv_dueno')
     FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) a
     WHERE n.nspname = 'public'
-    ORDER BY 1, 2, 3, 5
+    ORDER BY 1, 2, 3, 5, 4, 6
   LOOP
     CONTINUE WHEN r.del_dueno;
     k := CASE
@@ -715,7 +718,7 @@ BEGIN
       pg_catalog.cardinality(sobran), pg_catalog.cardinality(faltan),
       pg_catalog.array_to_string(sobran, ', '), pg_catalog.array_to_string(faltan, ', ');
   END IF;
-  SELECT count(*) INTO n_roles FROM pg_catalog.pg_roles WHERE rolname = ANY (roles_conocidos);
+  SELECT pg_catalog.count(*) INTO n_roles FROM pg_catalog.pg_roles WHERE rolname = ANY (roles_conocidos);
   RAISE NOTICE 'Matriz de privilegios: % privilegios esperados y % presentes, ninguno de más, en % roles conocidos',
     pg_catalog.cardinality(esperados), pg_catalog.cardinality(actuales), n_roles;
 END

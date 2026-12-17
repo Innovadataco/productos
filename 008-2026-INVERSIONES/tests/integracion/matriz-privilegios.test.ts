@@ -4,7 +4,7 @@
 //
 // Base: SOLO *_test. Todo dentro de BEGIN … ROLLBACK (CREATE ROLE, ALTER … OWNER, GRANT y REVOKE son transaccionales): no queda ni un rol, ni un permiso, ni una
 // ACL (cada caso compara pg_roles, pg_auth_members, pg_db_role_setting, la base y las ACL de public antes y después). Cada `it` es UNA transacción con su
-// preludio; dentro, cada ruptura va en un SAVEPOINT que se deshace. La matriz corre como la corre el migrador: rol inv_dueno, dentro de SET TRANSACTION READ ONLY.
+// preludio; dentro, cada ruptura va en un SAVEPOINT que se deshace. La matriz corre con el rol del migrador (inv_dueno) y, como control de la prueba, dentro de SET TRANSACTION READ ONLY (el migrador la corre sin transacción).
 // Se afirman SUBCADENAS y elementos de las listas «Sobran» y «Faltan», no el texto entero del encabezado. Solo nombres ficticios.
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -382,6 +382,63 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
       }
       // Un rol desconocido con atributos de más no es asunto de la matriz (un superusuario de la instalación, por ejemplo).
       expect(await probar(tx, ["CREATE ROLE inv_admin_ajeno SUPERUSER CREATEDB CREATEROLE REPLICATION BYPASSRLS LOGIN"])).toEqual({ error: null, codigo: null });
+    });
+  });
+
+  // Relaciones que no son tablas (r, p) ni secuencias: vistas (v), vistas materializadas (m) y tablas foráneas (f) de public. Si 'v', 'm' o 'f' salieran de las listas
+  // de relkind del SQL, una vista con SELECT a PUBLIC o de otro dueño pasaría sin ruido: cada lista (la de '*tablas', la de lo que hay y la del dueño) tiene su mutación.
+  it("(s) vistas, vistas materializadas y tablas foráneas de public: la propia pasa; con GRANT a PUBLIC sobra; la ajena (otro dueño, sin privilegios por omisión) sobra y le faltan sus SELECT", async () => {
+    await enRollback(db, async (tx) => {
+      // Una tabla foránea necesita un servidor: un FDW sin handler y sin extensión basta para CREATE FOREIGN TABLE (nada se consulta). Todo se deshace con el ROLLBACK.
+      const fdw = [
+        "CREATE FOREIGN DATA WRAPPER fdw_ficticio",
+        "CREATE SERVER srv_ficticio FOREIGN DATA WRAPPER fdw_ficticio",
+        "GRANT USAGE ON FOREIGN SERVER srv_ficticio TO inv_dueno",
+      ];
+      const casos = [
+        { tipo: "vista", nombre: "vista_ficticia", previa: [] as string[], crear: "CREATE VIEW public.vista_ficticia AS SELECT 1 AS a", cambiarDueno: "ALTER VIEW public.vista_ficticia" },
+        {
+          tipo: "vista materializada",
+          nombre: "vistamat_ficticia",
+          previa: [] as string[],
+          crear: "CREATE MATERIALIZED VIEW public.vistamat_ficticia AS SELECT 1 AS a",
+          cambiarDueno: "ALTER MATERIALIZED VIEW public.vistamat_ficticia",
+        },
+        {
+          tipo: "tabla foránea",
+          nombre: "foranea_ficticia",
+          previa: fdw,
+          crear: "CREATE FOREIGN TABLE public.foranea_ficticia (a integer) SERVER srv_ficticio",
+          cambiarDueno: "ALTER FOREIGN TABLE public.foranea_ficticia",
+        },
+      ];
+      for (const c of casos) {
+        // La que crea inv_dueno cuadra: los privilegios por omisión de crear-roles-prod.sql le dan SELECT a inv_app y a inv_respaldo (el comodín '*tablas' la incluye).
+        const propia = [...c.previa, "SET LOCAL ROLE inv_dueno", c.crear, "RESET ROLE"];
+        expect(await probar(tx, propia), `${c.tipo} propia`).toEqual({ error: null, codigo: null });
+
+        // La propia, con SELECT a PUBLIC (otorgado por inv_dueno, su dueño): es lo único que sobra.
+        const publica = rojo(await probar(tx, [...c.previa, "SET LOCAL ROLE inv_dueno", c.crear, `GRANT SELECT ON public.${c.nombre} TO PUBLIC`, "RESET ROLE"]));
+        expect(publica.sobran, `${c.tipo} a PUBLIC`).toEqual([`PUBLIC SELECT en ${c.nombre}`]);
+        expect(publica.faltan, `${c.tipo} a PUBLIC`).toEqual([]);
+
+        // La ajena: la crea el superusuario de la conexión (sin los privilegios por omisión de inv_dueno) y pasa a otro rol, distinto de inv_dueno.
+        const ajena = rojo(await probar(tx, ["CREATE ROLE inv_otro_dueno NOLOGIN", ...c.previa, c.crear, `${c.cambiarDueno} OWNER TO inv_otro_dueno`]));
+        expect(ajena.sobran, `${c.tipo} ajena`).toContain(`dueño de ${c.nombre}: inv_otro_dueno (se espera inv_dueno)`);
+        expect(ajena.faltan, `${c.tipo} ajena`).toEqual(expect.arrayContaining([`inv_app SELECT en ${c.nombre}`, `inv_respaldo SELECT en ${c.nombre}`]));
+
+        // La ajena con SELECT a PUBLIC (otorgado por su dueño ajeno): sobran el dueño, el SELECT de PUBLIC y el otorgante que no es inv_dueno.
+        const ajenaPublica = rojo(
+          await probar(tx, ["CREATE ROLE inv_otro_dueno NOLOGIN", ...c.previa, c.crear, `${c.cambiarDueno} OWNER TO inv_otro_dueno`, `GRANT SELECT ON public.${c.nombre} TO PUBLIC`]),
+        );
+        expect(ajenaPublica.sobran, `${c.tipo} ajena a PUBLIC`).toEqual(
+          expect.arrayContaining([
+            `dueño de ${c.nombre}: inv_otro_dueno (se espera inv_dueno)`,
+            `PUBLIC SELECT en ${c.nombre}`,
+            `PUBLIC SELECT en ${c.nombre} otorgado por inv_otro_dueno (se espera inv_dueno)`,
+          ]),
+        );
+      }
     });
   });
 
