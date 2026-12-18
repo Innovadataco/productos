@@ -28,15 +28,26 @@ function fuentesDeOdin(rel) {
   return segundo === OBJETOS ? [] : ['odin', 'historial'];
 }
 
+const soloNombre = (nombre, fuente) => (rel) => (rel === null || rel === nombre ? [fuente] : []);
+
+/**
+ * El TABLERO opcional (`--tablero`): solo hace falta vigilar su carpeta si no cuelga de ODIN, que ya se vigila entero.
+ * Se relee en cada corrida (no tiene memoria): un cambio solo dispara la corrida.
+ */
+function vigilanciaTablero(config) {
+  if (typeof config.tablero !== 'string' || config.tablero.startsWith(`${config.odin}${path.sep}`)) return [];
+  return [{ id: 'tablero', ruta: path.dirname(config.tablero), recursivo: false, fuentes: soloNombre(path.basename(config.tablero), 'tablero'), aviso: 'tablero' }];
+}
+
 /** @returns {Array<{id: string, ruta: string, recursivo: boolean, fuentes: (rel: string|null) => string[], aviso: string}>} */
 function vigilanciasDe(config) {
-  const soloNombre = (nombre, fuente) => (rel) => (rel === null || rel === nombre ? [fuente] : []);
   return [
     { id: 'bandeja', ruta: path.dirname(config.bandeja), recursivo: false, fuentes: soloNombre(path.basename(config.bandeja), 'bandeja'), aviso: 'bandeja' },
     { id: 'odin', ruta: config.odin, recursivo: true, fuentes: fuentesDeOdin, aviso: 'odin' },
     { id: 'sesiones-log', ruta: path.dirname(config.sesionesLog), recursivo: false, fuentes: soloNombre(path.basename(config.sesionesLog), 'sesiones'), aviso: 'sesiones' },
     { id: 'proyectos', ruta: config.proyectos, recursivo: true, fuentes: (rel) => (rel === null || rel.endsWith(TRANSCRIPCION) ? ['sesiones'] : []), aviso: 'sesiones' },
     { id: 'vigia', ruta: config.vigia, recursivo: false, fuentes: () => ['vigia'], aviso: 'vigia' },
+    ...vigilanciaTablero(config),
   ];
 }
 

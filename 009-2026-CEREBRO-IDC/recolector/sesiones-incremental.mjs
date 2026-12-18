@@ -50,16 +50,36 @@ export function unirMensajes(previos, nuevos, desde) {
   return lista.filter((m) => m.ms >= desde).sort((a, b) => b.ms - a.ms).slice(0, MAXIMO_MENSAJES);
 }
 
+/** Las senales de etapa de la sesion (`etapa|proyecto` -> ultima hora), con las de una linea nueva. */
+function etapasActualizadas(previas, senales, ms) {
+  if (senales === undefined) return previas;
+  const etapas = { ...previas };
+  for (const { etapa, proyecto } of senales) {
+    const clave = `${etapa}|${proyecto ?? '-'}`;
+    etapas[clave] = Math.max(etapas[clave] ?? 0, ms);
+  }
+  return etapas;
+}
+
+/** La ultima llamada de la sesion: la de la linea si no es mas vieja que la guardada. */
+function ultimaActualizada(previa, ultima, ms) {
+  return ultima !== undefined && ms >= (previa?.ms ?? 0) ? { ms, ...ultima } : previa;
+}
+
 /** Actualiza una sesion con una linea leida: la actividad mas nueva, la accion mas nueva, su carpeta, su tarea y su nombre. */
 function sesionActualizada(previa, linea, carpeta) {
   const ms = linea.ms ?? 0;
   const accion = linea.accion !== null && ms >= (previa?.accion?.ms ?? 0) ? { ms, texto: linea.accion } : (previa?.accion ?? null);
+  const etapas = etapasActualizadas(previa?.etapas, linea.senales, ms);
+  const ultima = ultimaActualizada(previa?.ultima, linea.ultima, ms);
   return {
     ms: Math.max(previa?.ms ?? 0, ms),
     accion,
     carpeta: previa?.carpeta ?? carpeta ?? null,
     tarea: previa?.tarea ?? linea.tarea ?? null,
     titulo: linea.nombre ?? previa?.titulo ?? null,
+    ...(etapas === undefined ? {} : { etapas }),
+    ...(ultima === undefined ? {} : { ultima }),
   };
 }
 

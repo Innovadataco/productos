@@ -34,7 +34,7 @@ function lineaDeAviso(r) {
  * Escritura por contenido: envuelve la entrega real. Devuelve `entregar(bytes)` y `estado()`.
  * Omitida (contenido igual y sin latido) devuelve `{ok:true, valor:false}`; escrita, lo que devuelva la real.
  */
-function crearEntregaPorContenido({ entregar, reloj }) {
+export function crearEntregaPorContenido({ entregar, reloj }) {
   let huella = null;
   let entregaMs = null;
   let escribio = false;

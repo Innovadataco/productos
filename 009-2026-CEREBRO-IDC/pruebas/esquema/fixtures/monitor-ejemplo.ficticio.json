@@ -1,0 +1,326 @@
+{
+ "esquema": "monitor-1",
+ "generado": "2026-12-17T23:59:00-05:00",
+ "contadores": {
+  "trabajando": 2,
+  "en_revision": 1,
+  "decide_jelk": 1,
+  "agentes": 4
+ },
+ "ceo_idc": {
+  "estado": "ESPERANDO",
+  "origen": "dato",
+  "ultimo_item_bandeja_hace_min": 5760,
+  "abiertos": 11
+ },
+ "proyectos": [
+  {
+   "id": "002",
+   "codigo": "[002]",
+   "area": "IDC",
+   "titulo": "Protección Infantil",
+   "estado": "EN_PAUSA",
+   "fecha": "2026-12-13",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "006",
+   "codigo": "[006]",
+   "area": "IDC",
+   "titulo": "BI",
+   "estado": "EN_PAUSA",
+   "fecha": "2026-12-11",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "007",
+   "codigo": "[007]",
+   "area": "IDC",
+   "titulo": "piweb",
+   "estado": "EN_PAUSA",
+   "fecha": "2026-10-26",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "008",
+   "codigo": "[008]",
+   "area": "IDC",
+   "titulo": "Inversiones",
+   "estado": "EN_CURSO",
+   "fecha": "2026-12-17",
+   "agentes": 2,
+   "etapa": {
+    "valor": "CONSTRUYE",
+    "origen": "inferido"
+   },
+   "ahora": {
+    "rol": "Desarrollo Inv",
+    "herramienta": "Edit",
+    "objetivo": null,
+    "origen": "dato"
+   }
+  },
+  {
+   "id": "009",
+   "codigo": "[009]",
+   "area": "IDC",
+   "titulo": "Cerebro IDC",
+   "estado": "EN_CURSO",
+   "fecha": "2026-12-17",
+   "agentes": 2,
+   "etapa": {
+    "valor": "REVISION",
+    "origen": "inferido"
+   },
+   "ahora": {
+    "rol": "Revisor",
+    "herramienta": "Read",
+    "objetivo": "diff",
+    "origen": "dato"
+   }
+  },
+  {
+   "id": "i1",
+   "codigo": "",
+   "area": "IDC",
+   "titulo": "Negocio de ejemplo A",
+   "estado": "CERRADO",
+   "fecha": "2026-12-13",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "i2",
+   "codigo": "",
+   "area": "IDC",
+   "titulo": "Contrato de ejemplo B",
+   "estado": "ESPERA",
+   "fecha": "2026-12-15",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "c1",
+   "codigo": "",
+   "area": "CGR",
+   "titulo": "Estudio de ejemplo 1",
+   "estado": "ESPERA",
+   "fecha": "2026-12-09",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "c5",
+   "codigo": "",
+   "area": "CGR",
+   "titulo": "Estudio de ejemplo 2",
+   "estado": "EN_CURSO",
+   "fecha": "2026-12-17",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  },
+  {
+   "id": "v1",
+   "codigo": "",
+   "area": "INV",
+   "titulo": "Ahorro de ejemplo",
+   "estado": "EN_CURSO",
+   "fecha": "2026-12-07",
+   "agentes": 0,
+   "etapa": {
+    "valor": null,
+    "origen": "sin_dato"
+   },
+   "ahora": null
+  }
+ ],
+ "eventos": [
+  {
+   "id": "e01",
+   "hace_min": 1,
+   "proyecto": "009",
+   "tipo": "COMMIT",
+   "titulo": "Integración del PR en main",
+   "de": null,
+   "para": null,
+   "origen": "dato"
+  },
+  {
+   "id": "e02",
+   "hace_min": 3,
+   "proyecto": "008",
+   "tipo": "SESION_MSG",
+   "titulo": null,
+   "de": "Fábrica Inv",
+   "para": "Líder de Fábrica",
+   "origen": "dato"
+  },
+  {
+   "id": "e03",
+   "hace_min": 6,
+   "proyecto": "009",
+   "tipo": "CI",
+   "titulo": "Revisión automática · verde",
+   "de": null,
+   "para": null,
+   "origen": "dato"
+  },
+  {
+   "id": "e04",
+   "hace_min": 9,
+   "proyecto": "009",
+   "tipo": "SESION_MSG",
+   "titulo": null,
+   "de": "Desarrollo Cerebro",
+   "para": "Fábrica Cerebro",
+   "origen": "dato"
+  },
+  {
+   "id": "e05",
+   "hace_min": 22,
+   "proyecto": null,
+   "tipo": "PROGRAMADA",
+   "titulo": "odin-sync · corrida OK",
+   "de": null,
+   "para": null,
+   "origen": "dato"
+  },
+  {
+   "id": "e06",
+   "hace_min": 40,
+   "proyecto": "008",
+   "tipo": "DESPLIEGUE",
+   "titulo": "Despliegue verificado",
+   "de": null,
+   "para": null,
+   "origen": "dato"
+  },
+  {
+   "id": "e07",
+   "hace_min": 95,
+   "proyecto": "i2",
+   "tipo": "TAREA",
+   "titulo": "Tarea abierta: ejemplo",
+   "de": null,
+   "para": null,
+   "origen": "dato"
+  },
+  {
+   "id": "e08",
+   "hace_min": 400,
+   "proyecto": "c5",
+   "tipo": "DECISION",
+   "titulo": "Decide Jelk: ejemplo",
+   "de": null,
+   "para": null,
+   "origen": "dato"
+  }
+ ],
+ "programadas": [
+  {
+   "nombre": "Parte diario de fábrica",
+   "cron": "3 7 * * 1-5",
+   "activa": true,
+   "ultima": "2026-12-17T07:03:00-05:00",
+   "proxima": "2026-12-18T07:00:00-05:00",
+   "estado": "OK"
+  },
+  {
+   "nombre": "odin-sync",
+   "cron": "0 * * * *",
+   "activa": true,
+   "ultima": "2026-12-17T23:00:00-05:00",
+   "proxima": "2026-12-18T00:00:00-05:00",
+   "estado": "OK"
+  },
+  {
+   "nombre": "Respaldo de ejemplo",
+   "cron": "0 3 * * 0",
+   "activa": true,
+   "ultima": "2026-12-13T03:00:00-05:00",
+   "proxima": "2026-12-20T03:00:00-05:00",
+   "estado": "FALLO"
+  }
+ ],
+ "pulso": [
+  0,
+  7,
+  5,
+  3,
+  1,
+  8,
+  6,
+  4,
+  2,
+  0,
+  7,
+  5,
+  3,
+  1,
+  8,
+  6,
+  4,
+  2,
+  0,
+  7,
+  5,
+  3,
+  1,
+  8,
+  6,
+  4,
+  2,
+  0,
+  7,
+  5,
+  3,
+  1,
+  8,
+  6,
+  4,
+  2,
+  0,
+  7,
+  5,
+  3,
+  1,
+  8,
+  6,
+  4,
+  2,
+  0,
+  7,
+  5
+ ]
+}

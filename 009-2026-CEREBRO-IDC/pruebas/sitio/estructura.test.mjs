@@ -14,7 +14,7 @@ const CSS = readFileSync(join(SITIO, 'estilos/pagina.css'), 'utf8');
 /** Lo único que se publica de F3 en `sitio/` (más `esquema/`, que es de F2). */
 const PERMITIDOS = [
   '_headers', 'index.html', 'estilos/pagina.css',
-  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs',
+  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs',
   'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/dom.mjs', 'app/foto.mjs',
   'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-decide.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
   'app/grafo-modelo.mjs', 'app/grafo-panel.mjs', 'app/grafo-pintar.mjs', 'app/grafo-rutas.mjs', 'app/grafo-tabla.mjs', 'app/grafo-texto.mjs',
@@ -25,9 +25,9 @@ test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imág
   assert.deepEqual(fueraDeLista(listarArchivos(SITIO), PERMITIDOS), []);
 });
 
-test('en esquema/ solo se admiten los 4 archivos del esquema: cualquier otro falla', () => {
+test('en esquema/ solo se admiten los 7 archivos del esquema: cualquier otro falla', () => {
   const base = listarArchivos(SITIO);
-  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
+  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
   for (const intruso of ['esquema/x.js', 'esquema/foto.json', 'esquema/sub/validar.mjs', 'esquema/validar.mjs.bak', 'esquema/', 'foto.json']) {
     assert.deepEqual(fueraDeLista([...base, intruso], PERMITIDOS), [intruso], intruso);
   }

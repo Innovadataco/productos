@@ -1,0 +1,213 @@
+// Validador portable de `monitor.json` (esquema `monitor-1`) y del historial del monitor. Datos inventados.
+import test from 'node:test';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { validarMonitor, validarHistorial, validarEventoHistorial } from '../../sitio/esquema/validar-monitor.mjs';
+import { MARCA_DECIDE } from '../../sitio/esquema/marcas.mjs';
+import { MARCA_DECIDE as REEXPORTADA } from '../../sitio/app/grafo-bandeja.mjs';
+
+const MS = 5 * 100 * 100 * 100 * 100;
+const FIXTURE = fs.readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
+
+const evento = (extra = {}) => ({ ms: MS, proyecto: '009', tipo: 'COMMIT', etapa: 'INTEGRA', rol: 'desarrollo_cerebro', titulo: 'cambio inventado', ...extra });
+
+/** El fixture del contrato (inventado) con un cambio opcional por nivel. */
+function monitor({ raiz = {}, proyecto = {}, evento: ev = {}, contadores = {} } = {}) {
+  const base = JSON.parse(FIXTURE);
+  base.contadores = { ...base.contadores, ...contadores };
+  base.proyectos = base.proyectos.map((p) => (p.id === '009' ? { ...p, ...proyecto } : p));
+  base.eventos = [{ ...base.eventos[0], ...ev }, ...base.eventos.slice(1)];
+  return { ...base, ...raiz };
+}
+const validar = (m) => validarMonitor(JSON.stringify(m));
+const codigo = (m) => validar(m).codigo;
+
+test('el fixture del contrato (MONITOR-CONTRATO.md, inventado) pasa tal cual y la copia de prueba no se toca', () => {
+  const r = validarMonitor(FIXTURE);
+  assert.equal(r.ok, true, r.codigo);
+  assert.equal(r.monitor.proyectos.length, 10);
+  assert.equal(r.monitor.pulso.length, 48);
+  assert.equal(r.monitor.proyectos.find((p) => p.id === '008').ahora.objetivo, null);
+});
+
+test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, en un evento y en una programada', () => {
+  assert.equal(codigo(monitor({ raiz: { extra: 1 } })), 'CAMPO');
+  assert.equal(codigo(monitor({ proyecto: { sha: 'x' } })), 'CAMPO');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: null, origen: 'sin_dato', x: 1 } } })), 'CAMPO');
+  assert.equal(codigo(monitor({ evento: { sha: 'x' } })), 'CAMPO');
+  const m = monitor();
+  m.programadas = [{ ...m.programadas[0], id: 'x' }];
+  assert.equal(codigo(m), 'CAMPO');
+  const sinPulso = monitor();
+  delete sinPulso.pulso;
+  assert.equal(codigo(sinPulso), 'CAMPO');
+});
+
+test('esquema distinto (incluida la foto cerebro-2) da ESQUEMA', () => {
+  for (const v of ['cerebro-2', 'monitor-2', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+});
+
+test('listas cerradas: etapa, estado, area, origen, tipo de evento y estado de programada fuera de la lista dan LISTA', () => {
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'OTRA', origen: 'inferido' } } })), 'LISTA');
+  assert.equal(codigo(monitor({ proyecto: { estado: 'TRABAJANDO' } })), 'LISTA');
+  assert.equal(codigo(monitor({ proyecto: { area: 'XYZ' } })), 'LISTA');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'PLAN', origen: 'real' } } })), 'LISTA');
+  assert.equal(codigo(monitor({ evento: { tipo: 'SESION' } })), 'LISTA');
+  assert.equal(codigo(monitor({ raiz: { ceo_idc: { ...JSON.parse(FIXTURE).ceo_idc, estado: 'DORMIDO' } } })), 'LISTA');
+  const m = monitor();
+  m.programadas = [{ ...m.programadas[0], estado: 'RARO' }];
+  assert.equal(codigo(m), 'LISTA');
+});
+
+test('[008]: su objetivo es siempre null (CONDICION); rol y herramienta si caben, como en el fixture', () => {
+  const con = (ahora) => {
+    const m = monitor();
+    m.proyectos = m.proyectos.map((p) => (p.id === '008' ? { ...p, ahora } : p));
+    return m;
+  };
+  assert.equal(codigo(con({ rol: 'Desarrollo Inv', herramienta: 'Edit', objetivo: 'algo', origen: 'dato' })), 'CONDICION');
+  assert.equal(validar(con({ rol: 'Desarrollo Inv', herramienta: 'Edit', objetivo: null, origen: 'dato' })).ok, true);
+  assert.equal(validar(con(null)).ok, true);
+});
+
+test('un titulo de evento u objetivo que nombra 008 es CONDICION; 1008 o 0089 no son 008', () => {
+  assert.equal(codigo(monitor({ evento: { titulo: 'Revisar inv-008 hoy' } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'x', herramienta: 'gh', objetivo: 'PR 008', origen: 'dato' } } })), 'CONDICION');
+  assert.equal(validar(monitor({ evento: { titulo: 'Item 1008 y 0089' } })).ok, true);
+});
+
+test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y objetivos (CONDICION); el 008 y las filas INV quedan exentas de las palabras', () => {
+  const malos = ['fix (a1b2c3d4e5f6) listo', 'abre /Users/inventado/x', 'mira ~/otra/ruta', 'en /private/tmp/y', 'Cierre de Fábrica Inversiones', 'Algo de Inv', 'Tema INV', 'Inversión nueva'];
+  for (const t of malos) {
+    assert.equal(codigo(monitor({ evento: { titulo: t } })), 'CONDICION', t);
+    assert.equal(codigo(monitor({ proyecto: { titulo: t } })), 'CONDICION', t);
+    assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: t, origen: 'dato' } } })), 'CONDICION', t);
+  }
+  assert.equal(validar(monitor({ evento: { titulo: 'Item abcdef y 1234567 y invitado' } })).ok, true, 'ni hex sin cifra, ni numero, ni invitado');
+  const inv = monitor();
+  inv.proyectos = inv.proyectos.map((p) => (p.area === 'INV' || p.id === '008' ? { ...p, titulo: 'Inversiones' } : p));
+  assert.equal(validar(inv).ok, true);
+  const conRuta = monitor();
+  conRuta.proyectos = conRuta.proyectos.map((p) => (p.id === '008' ? { ...p, titulo: '/Users/x/y' } : p));
+  assert.equal(codigo(conRuta), 'CONDICION');
+});
+
+test('SESION_MSG lleva titulo null: con titulo es CONDICION', () => {
+  assert.equal(codigo(monitor({ evento: { tipo: 'SESION_MSG', titulo: 'texto', de: 'a', para: 'b' } })), 'CONDICION');
+  assert.equal(validar(monitor({ evento: { tipo: 'SESION_MSG', titulo: null, de: 'a', para: 'b' } })).ok, true);
+});
+
+test('topes de largo: titulo de 300 pasa, de 301 da RANGO (evento, proyecto, objetivo); herramienta de 81 da RANGO', () => {
+  assert.equal(validar(monitor({ evento: { titulo: 'x'.repeat(300) } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(301) } })), 'RANGO');
+  assert.equal(codigo(monitor({ proyecto: { titulo: 'x'.repeat(301) } })), 'RANGO');
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: 'x'.repeat(301), origen: 'dato' } } })), 'RANGO');
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'x'.repeat(81), objetivo: null, origen: 'dato' } } })), 'RANGO');
+});
+
+test('etapa y origen van juntos: valor null con dato, PLAN con dato, INTEGRA inferido o DESPLIEGUE fuera de 009 dan CONDICION', () => {
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: null, origen: 'dato' } } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'PLAN', origen: 'dato' } } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'INTEGRA', origen: 'inferido' } } })), 'CONDICION');
+  const fuera = monitor();
+  fuera.proyectos = fuera.proyectos.map((p) => (p.id === '002' ? { ...p, etapa: { valor: 'DESPLIEGUE', origen: 'dato' } } : p));
+  assert.equal(codigo(fuera), 'CONDICION');
+  assert.equal(validar(monitor({ proyecto: { etapa: { valor: 'DESPLIEGUE', origen: 'dato' } } })).ok, true);
+});
+
+test('un objetivo exige herramienta (CONDICION); ids repetidos, evento de un proyecto que no esta y eventos repetidos tambien', () => {
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: null, objetivo: 'x', origen: 'dato' } } })), 'CONDICION');
+  const repetido = monitor();
+  repetido.proyectos = [...repetido.proyectos, { ...repetido.proyectos[0] }];
+  assert.equal(codigo(repetido), 'CONDICION');
+  assert.equal(codigo(monitor({ evento: { proyecto: 'zzz' } })), 'CONDICION');
+  const ids = monitor();
+  ids.eventos = [ids.eventos[0], { ...ids.eventos[0] }];
+  assert.equal(codigo(ids), 'CONDICION');
+});
+
+test('numeros: decimales (TIPO), negativos (RANGO), hace_min mas de 24 h (RANGO)', () => {
+  assert.equal(validarMonitor(FIXTURE.replace('"trabajando": 2', '"trabajando": 1.5')).codigo, 'TIPO');
+  assert.equal(validarMonitor(FIXTURE.replace('"trabajando": 2', '"trabajando": -1')).codigo, 'RANGO');
+  assert.equal(validar(monitor({ evento: { hace_min: 24 * 60 } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { hace_min: 24 * 60 + 1 } })), 'RANGO');
+});
+
+test('pulso: exactamente 48 enteros; 47 o 49 dan RANGO, uno negativo o decimal tambien', () => {
+  const con = (pulso) => codigo(monitor({ raiz: { pulso } }));
+  assert.equal(con(Array(47).fill(0)), 'RANGO');
+  assert.equal(con(Array(49).fill(0)), 'RANGO');
+  assert.equal(validar(monitor({ raiz: { pulso: Array(48).fill(0) } })).ok, true);
+  assert.equal(validarMonitor(FIXTURE.replace(/"pulso": \[\s*0,/, '"pulso": [\n  0.5,')).codigo, 'TIPO');
+});
+
+test('cantidad de eventos (300) y de proyectos (100): el tope pasa, uno mas da RANGO', () => {
+  const ev = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).eventos[0], id: `e${i}` }));
+  assert.equal(validar(monitor({ raiz: { eventos: ev(300) } })).ok, true);
+  assert.equal(codigo(monitor({ raiz: { eventos: ev(301) } })), 'RANGO');
+  const pr = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).proyectos[0], id: `p${i}` }));
+  const sinEventos = { eventos: [] };
+  assert.equal(validar(monitor({ raiz: { ...sinEventos, proyectos: pr(100) } })).ok, true);
+  assert.equal(codigo(monitor({ raiz: { ...sinEventos, proyectos: pr(101) } })), 'RANGO');
+});
+
+test('generado y fechas: ISO con zona (Z o -05:00, con o sin segundos) y AAAA-MM-DD; otro formato da FORMATO', () => {
+  for (const ok of ['2027-01-15T10:00-05:00', '2027-01-15T10:00:30Z', '2027-01-15T10:00:30+00:00']) assert.equal(validar(monitor({ raiz: { generado: ok } })).ok, true, ok);
+  for (const mal of ['2027-01-15', '2027-01-15T10:00', '2027-13-15T10:00Z', '2027-01-15T25:00Z', 'ayer']) assert.equal(codigo(monitor({ raiz: { generado: mal } })), 'FORMATO', mal);
+  assert.equal(codigo(monitor({ proyecto: { fecha: '15-01-2027' } })), 'FORMATO');
+  assert.equal(codigo(monitor({ proyecto: { fecha: '2027-02-45' } })), 'FORMATO');
+  assert.equal(validar(monitor({ proyecto: { fecha: null } })).ok, true);
+});
+
+test('mas de 256 KiB es TAMANO, aunque el JSON sea valido', () => {
+  assert.equal(validarMonitor(`${FIXTURE}${' '.repeat(256 * 1024)}`).codigo, 'TAMANO');
+});
+
+test('entrada ilegible: JSON, clave duplicada y no texto; nunca lanza', () => {
+  assert.equal(validarMonitor('{').codigo, 'JSON');
+  assert.equal(validarMonitor('{"a":1,"a":2}').codigo, 'DUPLICADA');
+  for (const malo of [null, undefined, 7, {}, []]) assert.equal(validarMonitor(malo).ok, false, String(malo));
+  assert.equal(validarMonitor('[]').ok, false);
+});
+
+test('evento del historial: el mismo evento del monitor; campo de mas, rol de Inversiones y 008 se rechazan', () => {
+  assert.equal(validarEventoHistorial(evento()).ok, true);
+  assert.equal(validarEventoHistorial({ ...evento(), sha: 'abc' }).codigo, 'CAMPO');
+  assert.equal(validarEventoHistorial(evento({ rol: 'fabrica_inv' })).codigo, 'LISTA');
+  assert.equal(validarEventoHistorial(evento({ proyecto: '008' })).codigo, 'LISTA');
+  assert.equal(validarEventoHistorial(evento({ titulo: 'sobre 008' })).codigo, 'CONDICION');
+  const sinTitulo = evento();
+  delete sinTitulo.titulo;
+  assert.equal(validarEventoHistorial(sinTitulo).codigo, 'CAMPO');
+  assert.equal(validarEventoHistorial(1n).ok, false);
+  assert.equal(validarEventoHistorial(undefined).ok, false);
+});
+
+test('archivo de un dia: version 1 con hasta 2000 eventos y 512 KiB', () => {
+  const dia = (eventos, version = 1) => JSON.stringify({ version, eventos });
+  assert.equal(validarHistorial(dia([evento()])).ok, true);
+  assert.equal(validarHistorial(dia([evento()], 2)).codigo, 'ESQUEMA');
+  assert.equal(validarHistorial(dia(Array.from({ length: 2000 }, () => evento()))).ok, true);
+  assert.equal(validarHistorial(dia(Array.from({ length: 2001 }, () => evento()))).codigo, 'RANGO');
+  assert.equal(validarHistorial(dia([evento({ titulo: 'x'.repeat(301) })])).codigo, 'RANGO');
+  assert.equal(validarHistorial(`${dia([])}${' '.repeat(512 * 1024)}`).codigo, 'TAMANO');
+  assert.equal(validarHistorial('no es json').codigo, 'JSON');
+});
+
+test('MARCA_DECIDE: una sola copia en sitio/esquema, reexportada por el grafo, con el comportamiento de siempre', () => {
+  assert.equal(REEXPORTADA, MARCA_DECIDE);
+  for (const si of ['x · DECIDE JELK', 'x ·DECIDE CEO', 'x · \u00a0DECIDE\u2003JELK', 'x ·\tDECIDE\nÁLVARO']) assert.ok(MARCA_DECIDE.test(si), JSON.stringify(si));
+  for (const no of ['DECIDE JELK', 'x · decide JELK', 'x · DECIDE jelk', 'x · DECIDE ', 'x · DECIDE Jelk']) assert.equal(MARCA_DECIDE.test(no), false, JSON.stringify(no));
+});
+
+test('MARCA_DECIDE: el espacio es el mismo conjunto que la clase abreviada para todos los puntos de codigo', () => {
+  const original = /·\s*DECIDE\s+\p{Lu}+(?!\p{L})/u;
+  const ultimo = 0x10ffff;
+  const distintos = [];
+  for (let cp = 0; cp <= ultimo; cp += 1) {
+    if (cp >= 0xd800 && cp <= 0xdfff) continue;
+    const texto = `·${String.fromCodePoint(cp)}DECIDE${String.fromCodePoint(cp)}A`;
+    if (original.test(texto) !== MARCA_DECIDE.test(texto)) distintos.push(cp);
+  }
+  assert.deepEqual(distintos, []);
+});

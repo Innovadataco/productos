@@ -1,0 +1,68 @@
+/**
+ * Compuerta del Monitor de trabajo, DESPUES de la de la foto y sin tocarla (misma forma: derivar, validar, entregar):
+ * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO opcional; 2) valida los MISMOS bytes
+ * con el validador portable `monitor-1`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
+ * los eventos en el historial del dia (`historial-monitor.mjs`). Los pasos conservan el numero de la compuerta de la
+ * foto (1 derivar, 2 esquema, 4 entrega). El historial y el TABLERO NUNCA cortan: su falla no cambia el resultado.
+ * Con todo inyectado y sin lanzar: `{ok: true, valor: {monitor, bytes}}` o `{ok: false, paso, codigo}`; una excepcion
+ * sin clasificar es `CAIDA` del paso donde ocurrio, sin su texto.
+ */
+import { derivarMonitor } from './monitor.mjs';
+import { validarMonitor } from '../sitio/esquema/validar-monitor.mjs';
+
+const PASO_DERIVAR = 1;
+const PASO_ESQUEMA = 2;
+const PASO_ENTREGA = 4;
+
+const fallaDe = (paso, codigo) => Object.freeze({ ok: false, paso, codigo });
+
+/** El TABLERO opcional: una lista vacia si no hay, no se puede leer o la lectura lanza. */
+async function leerTableroSeguro(deps) {
+  try {
+    const r = await deps.leerTablero?.();
+    return r?.ok === true && Array.isArray(r.valor) ? r.valor : [];
+  } catch {
+    return [];
+  }
+}
+
+/** @returns {Promise<boolean>} los bytes pasan el validador; un validador que lanza o que rechaza es `false` */
+async function esValido(texto, deps) {
+  try {
+    const r = await (deps.validarMonitor ?? validarMonitor)(texto);
+    return r !== null && typeof r === 'object' && r.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/** El historial del dia: ni una falla ni una excepcion cambian el resultado del monitor. */
+async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
+  try {
+    await deps.guardarHistorial?.({ eventos, ahoraMs });
+  } catch {
+    // el almacen avisa por su cuenta; un fallo no corta el monitor
+  }
+}
+
+/**
+ * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function}}} datos
+ * @returns {Promise<Readonly<{ok: true, valor: {monitor: object, bytes: Buffer}}|{ok: false, paso: number, codigo: string}>>}
+ */
+export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
+  let paso = PASO_DERIVAR;
+  try {
+    const tablero = await leerTableroSeguro(deps);
+    const { monitor, historial } = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, ahoraMs });
+    paso = PASO_ESQUEMA;
+    const bytes = Buffer.from(`${JSON.stringify(monitor)}\n`, 'utf8');
+    if (!(await esValido(bytes.toString('utf8'), deps))) return fallaDe(PASO_ESQUEMA, 'ESQUEMA');
+    paso = PASO_ENTREGA;
+    const e = await deps.entregarMonitor(bytes);
+    if (e?.ok !== true) return fallaDe(PASO_ENTREGA, 'ENTREGA');
+    await guardarHistorialSeguro(deps, historial ?? [], ahoraMs);
+    return Object.freeze({ ok: true, valor: Object.freeze({ monitor, bytes }) });
+  } catch {
+    return fallaDe(paso, 'CAIDA');
+  }
+}

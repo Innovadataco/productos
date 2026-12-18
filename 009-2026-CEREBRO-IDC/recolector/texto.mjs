@@ -26,3 +26,15 @@ export function cortar(texto, max) {
   if (fin > 0 && ultimo >= 0xd800 && ultimo <= 0xdbff) fin -= 1;
   return `${limpio.slice(0, fin)}${ELIPSIS}`;
 }
+
+const RE_NUMERO_ANIO = /(?<![0-9A-Za-z])[0-9]{1,3}-(?:19|20)[0-9]{2}(?![0-9A-Za-z])/g;
+
+/**
+ * Quita el numero-ano de un contrato (`453-2025`, de 1 a 3 cifras, guion y un ano 19xx/20xx) y los espacios sobrantes.
+ * Un rango de anos (`2026-2030`) queda intacto. Ambiguedad residual: un rango corto como `26-2030` tambien se quita.
+ * @param {string} texto
+ * @returns {string}
+ */
+export function quitarNumeroAnio(texto) {
+  return String(texto).replace(RE_NUMERO_ANIO, ' ').replace(/\s+/g, ' ').trim();
+}

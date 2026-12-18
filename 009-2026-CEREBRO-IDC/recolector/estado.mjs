@@ -92,7 +92,7 @@ function estadoValido(s) {
  * @param {unknown} dir
  * @returns {Promise<boolean>}
  */
-async function carpetaValida(dir) {
+export async function carpetaValida(dir) {
   if (typeof dir !== 'string' || !path.isAbsolute(dir)) return false;
   const st = await fs.lstat(dir).catch(() => null);
   if (st === null || !st.isDirectory()) return false;

@@ -28,6 +28,8 @@ const OPCION_DETALLE = '--integracion-detalle';
 
 /** Dominio propio del operador: opcional, una sola vez, y solo para reconocer curl/wget hacia el. No entra al repo. */
 const OPCION_DOMINIO = '--dominio-propio';
+/** El TABLERO.md de ODIN para el Monitor de trabajo: opcional, una sola vez y con ruta absoluta; sin ella el monitor sigue sin su lista. */
+const OPCION_TABLERO = '--tablero';
 const TOPE_DOMINIO = 253;
 const RE_ETIQUETA_DOMINIO = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -135,11 +137,16 @@ export function leerConfig(argv) {
       config.dominioPropio = dominio;
       continue;
     }
+    if (argv[i] === OPCION_TABLERO) {
+      if (Object.hasOwn(config, 'tablero') || !rutaLimpia(argv[i + 1])) return falla('CONFIG');
+      config.tablero = argv[i + 1];
+      continue;
+    }
     const nombre = Object.hasOwn(NOMBRES, argv[i]) ? NOMBRES[argv[i]] : null;
     if (nombre === null || Object.hasOwn(config, nombre) || !rutaLimpia(argv[i + 1])) return falla('CONFIG');
     config[nombre] = argv[i + 1];
   }
-  if (Object.keys(config).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio').length !== OPCIONES.length) return falla('CONFIG');
+  if (Object.keys(config).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio' && k !== 'tablero').length !== OPCIONES.length) return falla('CONFIG');
   config.integracionDetalle ??= leerDetalle(DETALLE_OMISION);
   config.dominioPropio ??= null;
   return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');

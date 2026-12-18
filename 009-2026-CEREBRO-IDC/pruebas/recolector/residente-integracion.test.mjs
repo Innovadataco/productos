@@ -81,11 +81,11 @@ test('integracion: arranca, entrega foto.json (600) y un cambio en la BANDEJA fi
       const nueva = leerFoto(foto);
       assert.notEqual(huellaDeFoto(nueva).valor, huellaDeFoto(primera).valor);
       assert.equal(fs.statSync(foto).mode & 0o777, 0o600);
-      assert.deepEqual(fs.readdirSync(esc.rutas.entrega), ['foto.json'], 'solo foto.json: ningun temporal');
+      assert.deepEqual(fs.readdirSync(esc.rutas.entrega).sort(), ['foto.json', 'monitor.json'], 'solo foto.json y monitor.json: ningun temporal');
       const salida = await apagar(r);
       assert.deepEqual(salida, { codigo: 0, senal: null });
       assert.equal(fs.existsSync(path.join(esc.rutas.estado, 'recolector.candado')), false, 'candado liberado');
-      assert.deepEqual(fs.readdirSync(esc.rutas.entrega), ['foto.json']);
+      assert.deepEqual(fs.readdirSync(esc.rutas.entrega).sort(), ['foto.json', 'monitor.json']);
       for (const linea of r.stderr().split('\n').filter((l) => l !== '')) {
         assert.equal(linea.includes(d) || linea.includes(MARCA), false, 'el log no lleva rutas ni valores');
       }

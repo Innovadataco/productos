@@ -1,0 +1,307 @@
+// Validador de `monitor.json` (esquema `monitor-1`) y de los archivos del historial del monitor (009).
+// Texto crudo -> {ok, monitor} o {ok:false, codigo}. Solo revisa la FORMA y las reglas de [008]: el texto
+// libre pasa con tope de largo. Se apoya en el analizador estricto de la foto (`json-estricto.mjs`): claves
+// duplicadas, controles y profundidad se rechazan igual, y un campo de más es CAMPO.
+// Portable: sin node:, sin estado de módulo.
+import { analizar } from './json-estricto.mjs';
+import { esGenerada } from './esquema.mjs';
+import {
+  MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
+  MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
+  LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR,
+} from './monitor-esquema.mjs';
+
+/** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
+export const CODIGOS_MONITOR = Object.freeze([
+  'TAMANO', 'JSON', 'DUPLICADA', 'ESQUEMA', 'CAMPO', 'TIPO', 'LISTA', 'FORMATO', 'RANGO', 'CONDICION',
+]);
+
+/** Rechazo interno; las funciones públicas lo convierten en resultado y nunca sale del módulo. */
+class Rechazo extends Error {
+  constructor(codigo) {
+    super(codigo);
+    this.codigo = codigo;
+  }
+}
+
+const rechazar = (codigo) => {
+  throw new Rechazo(codigo);
+};
+
+const rechazo = (codigo) => Object.freeze({ ok: false, codigo });
+
+const hoja = (k, reglas = {}) => Object.freeze({ k, nulo: false, ...reglas });
+const objeto = (campos, verificar) => Object.freeze({ k: 'objeto', campos: Object.freeze(campos), verificar });
+const arreglo = (item, max, min = 0) => Object.freeze({ k: 'arreglo', item, max, min });
+
+const CONJUNTOS = new Map(Object.entries(LISTAS_MONITOR).map(([nombre, valores]) => [nombre, new Set(valores)]));
+const MONITOR_TOPE_ID = 12;
+const TIENE_008 = /(^|[^0-9])008([^0-9]|$)/;
+const RE_ISO = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+const RE_FECHA = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+const MESES = 12;
+const DIAS_MAX = 31;
+const HORAS = 24;
+const MINUTOS = 60;
+
+const entre = (texto, minimo, maximo) => Number(texto) >= minimo && Number(texto) <= maximo;
+
+/** Fecha `AAAA-MM-DD` con mes y día en su rango. */
+const esFecha = (valor) => {
+  const m = RE_FECHA.exec(valor);
+  return m !== null && entre(m[2], 1, MESES) && entre(m[3], 1, DIAS_MAX);
+};
+
+/** ISO-8601 con zona (`Z` o `±HH:MM`), con o sin segundos. */
+const esIsoConZona = (valor) => {
+  const m = RE_ISO.exec(valor);
+  return m !== null && entre(m[2], 1, MESES) && entre(m[3], 1, DIAS_MAX) && entre(m[4], 0, HORAS - 1) && entre(m[5], 0, MINUTOS - 1);
+};
+
+const FORMATOS = Object.freeze({ generada: esGenerada, iso: esIsoConZona, fecha: esFecha });
+
+const lista = (nombre, nulo = false) => hoja('texto', { lista: nombre, nulo });
+const libre = (max, nulo = false) => hoja('texto', { max, nulo });
+const formato = (nombre, nulo = false) => hoja('texto', { formato: nombre, nulo });
+const entero = (rango, nulo = false) => hoja('entero', { rango, nulo });
+
+const RE_RUTA = /(~|\/(Users|private|home|var|tmp|opt|etc|Volumes))\//;
+const RE_HEX = /^[0-9a-f]{7,40}$/;
+
+const esPalabraReservada = (t) => t === '008' || t === 'inv' || t.startsWith('inversi');
+const esCommit = (t) => RE_HEX.test(t) && /[0-9]/.test(t) && /[a-f]/.test(t);
+
+/**
+ * Defensa en profundidad de un texto libre: sin ruta absoluta, sin commit (7 a 40 hex con cifra y letra) y, salvo
+ * `exentoPalabras` (la fila de [008] y las de INV, que van fijas «Inversiones»), sin 008, Inv ni Inversiones.
+ */
+function textoSeguro(texto, exentoPalabras = false) {
+  if (typeof texto !== 'string') return;
+  if (RE_RUTA.test(texto)) rechazar('CONDICION');
+  const tokens = texto.toLowerCase().normalize('NFD').split(/[^a-z0-9]+/);
+  if (tokens.some(esCommit)) rechazar('CONDICION');
+  if (!exentoPalabras && (TIENE_008.test(texto) || tokens.some(esPalabraReservada))) rechazar('CONDICION');
+}
+
+const sin008 = (texto) => textoSeguro(texto);
+
+/** Evento del HISTORIAL (instante exacto, sin id): la forma que guarda el almacén de 30 días. */
+const EVENTO = objeto({
+  ms: entero(RANGOS_MONITOR.ms),
+  proyecto: lista('proyecto_publico', true),
+  tipo: lista('tipo_evento'),
+  etapa: lista('etapa', true),
+  rol: lista('rol', true),
+  titulo: libre(MONITOR_TOPE_TEXTO, true),
+}, (e) => sin008(e.titulo));
+
+/** Evento de `monitor.json`: SESION_MSG sin título (solo `de`/`para`). */
+const EVENTO_MONITOR = objeto({
+  id: libre(MONITOR_TOPE_ID),
+  hace_min: entero(RANGOS_MONITOR.hace_min),
+  proyecto: libre(MONITOR_TOPE_ID, true),
+  tipo: lista('tipo_evento_monitor'),
+  titulo: libre(MONITOR_TOPE_TEXTO, true),
+  de: libre(MONITOR_TOPE_HERRAMIENTA, true),
+  para: libre(MONITOR_TOPE_HERRAMIENTA, true),
+  origen: lista('origen'),
+}, (e) => {
+  sin008(e.titulo);
+  if (e.tipo === 'SESION_MSG' && e.titulo !== null) rechazar('CONDICION');
+});
+
+const PROGRAMADA = objeto({
+  nombre: libre(MONITOR_TOPE_HERRAMIENTA),
+  cron: libre(MONITOR_TOPE_HERRAMIENTA),
+  activa: hoja('booleano'),
+  ultima: formato('iso', true),
+  proxima: formato('iso', true),
+  estado: lista('estado_programada'),
+});
+
+/** La etapa y su origen van juntos: sin dato, inferida (PLAN, CONSTRUYE, REVISION) o dato (INTEGRA, DESPLIEGUE); DESPLIEGUE solo en 009. */
+function revisarEtapa({ id, etapa }) {
+  const sinDato = etapa.valor === null;
+  if (sinDato !== (etapa.origen === 'sin_dato')) rechazar('CONDICION');
+  if (ETAPAS_INFERIDAS.includes(etapa.valor) && etapa.origen !== 'inferido') rechazar('CONDICION');
+  if (ETAPAS_DATO.includes(etapa.valor) && etapa.origen !== 'dato') rechazar('CONDICION');
+  if (etapa.valor === 'DESPLIEGUE' && id !== '009') rechazar('CONDICION');
+}
+
+/** La línea «ahora»: un objetivo exige herramienta y no nombra a [008]; en [008] el objetivo es siempre null. */
+function revisarAhora({ id, ahora }) {
+  if (ahora === null) return;
+  if (ahora.objetivo !== null && ahora.herramienta === null) rechazar('CONDICION');
+  if (id === PROYECTO_RESERVADO && ahora.objetivo !== null) rechazar('CONDICION');
+  sin008(ahora.objetivo);
+}
+
+const PROYECTO = objeto({
+  id: libre(MONITOR_TOPE_ID),
+  codigo: libre(MONITOR_TOPE_ID),
+  area: lista('area'),
+  titulo: libre(MONITOR_TOPE_TEXTO),
+  estado: lista('estado_proyecto'),
+  fecha: formato('fecha', true),
+  agentes: entero(RANGOS_MONITOR.conteo),
+  etapa: objeto({ valor: lista('etapa_valor', true), origen: lista('origen') }),
+  ahora: Object.freeze({
+    ...objeto({ rol: libre(MONITOR_TOPE_HERRAMIENTA, true), herramienta: libre(MONITOR_TOPE_HERRAMIENTA, true), objetivo: libre(MONITOR_TOPE_TEXTO, true), origen: lista('origen') }),
+    nulo: true,
+  }),
+}, (p) => {
+  revisarEtapa(p);
+  revisarAhora(p);
+  textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
+});
+
+/** Ids únicos, y todo evento nombra un proyecto que está en la lista (o ninguno). */
+function revisarCruces(m) {
+  const ids = new Set(m.proyectos.map((p) => p.id));
+  if (ids.size !== m.proyectos.length) rechazar('CONDICION');
+  if (new Set(m.eventos.map((e) => e.id)).size !== m.eventos.length) rechazar('CONDICION');
+  if (m.eventos.some((e) => e.proyecto !== null && !ids.has(e.proyecto))) rechazar('CONDICION');
+}
+
+const CONTADORES = objeto(Object.fromEntries(['trabajando', 'en_revision', 'decide_jelk', 'agentes'].map((c) => [c, entero(RANGOS_MONITOR.conteo)])));
+
+/** Estructura de `monitor.json` (MONITOR-CONTRATO.md). */
+export const ESTRUCTURA_MONITOR = objeto({
+  esquema: hoja('texto', { max: 20 }),
+  generado: formato('iso'),
+  contadores: CONTADORES,
+  ceo_idc: objeto({
+    estado: lista('ceo_estado'),
+    origen: lista('origen'),
+    ultimo_item_bandeja_hace_min: entero(RANGOS_MONITOR.conteo, true),
+    abiertos: entero(RANGOS_MONITOR.conteo),
+  }),
+  proyectos: arreglo(PROYECTO, MONITOR_PROYECTOS_MAX),
+  eventos: arreglo(EVENTO_MONITOR, MONITOR_EVENTOS_MAX),
+  programadas: arreglo(PROGRAMADA, MONITOR_PROGRAMADAS_MAX),
+  pulso: arreglo(entero(RANGOS_MONITOR.conteo), MONITOR_PULSO_LARGO, MONITOR_PULSO_LARGO),
+}, revisarCruces);
+
+/** Estructura del archivo de un día del historial. */
+export const ESTRUCTURA_HISTORIAL = objeto({
+  version: entero([HISTORIAL_VERSION, HISTORIAL_VERSION]),
+  eventos: arreglo(EVENTO, HISTORIAL_EVENTOS_MAX),
+});
+
+/** Entero por lexema: con punto o exponente es TIPO; con signo o fuera del rango, RANGO. */
+function revisarEntero(nodo, descripcion) {
+  if (nodo.tipo !== 'numero') rechazar('TIPO');
+  if (/[.eE]/.test(nodo.lexema)) rechazar('TIPO');
+  if (nodo.lexema.startsWith('-')) rechazar('RANGO');
+  const [minimo, maximo] = descripcion.rango;
+  const valor = Number(nodo.lexema);
+  return valor >= minimo && valor <= maximo ? valor : rechazar('RANGO');
+}
+
+/** Texto: de su lista cerrada (LISTA), con su formato (FORMATO) y dentro de su largo (RANGO). */
+function revisarTexto(valor, descripcion) {
+  if (descripcion.max !== undefined && valor.length > descripcion.max) rechazar('RANGO');
+  if (descripcion.lista !== undefined && !CONJUNTOS.get(descripcion.lista).has(valor)) rechazar('LISTA');
+  if (descripcion.formato !== undefined && !FORMATOS[descripcion.formato](valor)) rechazar('FORMATO');
+  return valor;
+}
+
+function revisarHoja(nodo, descripcion) {
+  if (nodo.tipo === 'nulo') return descripcion.nulo ? null : rechazar('TIPO');
+  if (descripcion.k === 'entero') return revisarEntero(nodo, descripcion);
+  if (descripcion.k === 'texto' && nodo.tipo === 'texto') return revisarTexto(nodo.valor, descripcion);
+  if (descripcion.k === 'booleano' && nodo.tipo === 'booleano') return nodo.valor;
+  return rechazar('TIPO');
+}
+
+function revisarObjeto(nodo, descripcion) {
+  if (nodo.tipo !== 'objeto') rechazar('TIPO');
+  const presentes = new Map(nodo.pares);
+  const nombres = Object.keys(descripcion.campos);
+  if ([...presentes.keys()].some((clave) => !Object.hasOwn(descripcion.campos, clave))) rechazar('CAMPO');
+  if (nombres.some((nombre) => !presentes.has(nombre))) rechazar('CAMPO');
+  const salida = {};
+  for (const nombre of nombres) salida[nombre] = revisar(presentes.get(nombre), descripcion.campos[nombre]);
+  if (descripcion.verificar !== undefined) descripcion.verificar(salida);
+  return Object.freeze(salida);
+}
+
+function revisarArreglo(nodo, descripcion) {
+  if (nodo.tipo !== 'arreglo') rechazar('TIPO');
+  if (nodo.items.length > descripcion.max || nodo.items.length < descripcion.min) rechazar('RANGO');
+  return Object.freeze(nodo.items.map((item) => revisar(item, descripcion.item)));
+}
+
+function revisar(nodo, descripcion) {
+  if (descripcion.nulo === true && nodo.tipo === 'nulo') return null;
+  if (descripcion.k === 'objeto') return revisarObjeto(nodo, descripcion);
+  if (descripcion.k === 'arreglo') return revisarArreglo(nodo, descripcion);
+  return revisarHoja(nodo, descripcion);
+}
+
+/** Código de rechazo previo al análisis, o null si la entrada es admisible. */
+function revisarEntrada(texto, maximo) {
+  if (typeof texto !== 'string') return 'JSON';
+  if (texto.length > maximo) return 'TAMANO';
+  return new TextEncoder().encode(texto).length > maximo ? 'TAMANO' : null;
+}
+
+/** La versión va primero: un archivo de otra versión da ESQUEMA y no CAMPO. */
+function revisarVersion(raiz, clave, esperada) {
+  if (raiz.tipo !== 'objeto') rechazar('TIPO');
+  const par = raiz.pares.find(([k]) => k === clave);
+  if (par === undefined) rechazar('CAMPO');
+  const valor = clave === 'esquema' ? par[1].valor : par[1].lexema;
+  if (par[1].tipo !== (clave === 'esquema' ? 'texto' : 'numero')) rechazar('TIPO');
+  if (valor !== esperada) rechazar('ESQUEMA');
+}
+
+/** Valida un texto contra una estructura; nunca lanza y el rechazo no lleva ruta, valor ni mensaje. */
+function validarTexto(texto, { estructura, maximo, clave, version }) {
+  try {
+    const previo = revisarEntrada(texto, maximo);
+    if (previo !== null) return rechazo(previo);
+    const analisis = analizar(texto);
+    if (!analisis.ok) return rechazo(analisis.codigo);
+    if (clave !== undefined) revisarVersion(analisis.nodo, clave, version);
+    return Object.freeze({ ok: true, valor: revisar(analisis.nodo, estructura) });
+  } catch (error) {
+    return rechazo(error instanceof Rechazo ? error.codigo : 'JSON');
+  }
+}
+
+/**
+ * Valida el texto crudo de `monitor.json`.
+ * @param {unknown} texto
+ * @returns {Readonly<{ok: true, monitor: object} | {ok: false, codigo: string}>}
+ */
+export function validarMonitor(texto) {
+  const r = validarTexto(texto, { estructura: ESTRUCTURA_MONITOR, maximo: MONITOR_TAMANO_MAX_BYTES, clave: 'esquema', version: MONITOR_VERSION });
+  return r.ok ? Object.freeze({ ok: true, monitor: r.valor }) : r;
+}
+
+/**
+ * Valida el texto crudo del archivo de un día del historial: `{version: 1, eventos: [...]}`.
+ * @param {unknown} texto
+ * @returns {Readonly<{ok: true, historial: object} | {ok: false, codigo: string}>}
+ */
+export function validarHistorial(texto) {
+  const r = validarTexto(texto, { estructura: ESTRUCTURA_HISTORIAL, maximo: HISTORIAL_TAMANO_MAX_BYTES, clave: 'version', version: String(HISTORIAL_VERSION) });
+  return r.ok ? Object.freeze({ ok: true, historial: r.valor }) : r;
+}
+
+/**
+ * Valida un evento del historial ANTES de escribirlo: la misma forma y las mismas reglas que un evento del monitor.
+ * @param {unknown} evento
+ * @returns {Readonly<{ok: true, evento: object} | {ok: false, codigo: string}>}
+ */
+export function validarEventoHistorial(evento) {
+  let texto;
+  try {
+    texto = JSON.stringify(evento);
+  } catch {
+    return rechazo('JSON');
+  }
+  const r = validarTexto(texto, { estructura: EVENTO, maximo: MONITOR_TAMANO_MAX_BYTES });
+  return r.ok ? Object.freeze({ ok: true, evento: r.valor }) : r;
+}
