@@ -118,7 +118,7 @@ test('launchd: un calendario de las 06:30 sale «30 6 * * *» y su proxima es la
 });
 
 test('launchd: un intervalo sale legible (h, min o s) y no tiene proxima', () => {
-  const casos = [[3600, 'cada 1 h'], [7200, 'cada 2 h'], [900, 'cada 15 min'], [60, 'cada 1 min'], [90, 'cada 90 s'], [3660, 'cada 61 min']];
+  const casos = [[10800, 'cada 3 h'], [14400, 'cada 4 h'], [900, 'cada 15 min'], [60, 'cada 1 min'], [90, 'cada 90 s'], [4260, 'cada 71 min']];
   for (const [intervaloS, esperado] of casos) {
     const [p] = deLaunchd([fila({ intervaloS, calendarios: [] })], new Map([['ejemplo-diaria', 0]]));
     assert.deepEqual([p.cron, p.proxima, p.ultima], [esperado, null, null], esperado);
