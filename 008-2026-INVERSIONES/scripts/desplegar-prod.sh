@@ -924,20 +924,53 @@ retencion_permitida() {
   [ "${INV_PROYECTO_ACTIVO:-}" = "$INV_PROYECTO_PROD" ]
 }
 
+# Lo que la retención de este despliegue borró de verdad (nombres con el sha corto de 7), para el resumen del final y
+# para la vuelta atrás: si el proceso muere a mitad de la retención (EN_RETENCION=1), esta dice hasta dónde llegó.
+RETENIDOS_BORRADOS=""
+RETENIDOS_N=0
+EN_RETENCION=0
+
+# Anota un nombre ($1) como borrado de verdad. Solo se llama después de que el borrado salió bien.
+retenido_borrado() {
+  RETENIDOS_N=$((RETENIDOS_N + 1))
+  RETENIDOS_BORRADOS="${RETENIDOS_BORRADOS:+$RETENIDOS_BORRADOS, }$1"
+}
+
+# «repo:<sha de 40 hex>» como «repo:<7 primeros>»: identificable y sin el hex completo en el log. Falla (sin imprimir)
+# si la referencia no tiene esa forma.
+ref_corta() {
+  [[ "$1" =~ ^(inv-008-[a-z]+):([0-9a-f]{40})$ ]] || return 1
+  printf '%s:%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]:0:7}"
+}
+
 # Las guardas van con return explícito: estas funciones corren dentro de `||`, donde set -e no corta.
+# Cada borrado se anota y se avisa DESPUÉS de que `docker image rm` salió bien; si falla, se avisa que no se pudo y no
+# entra al resumen. Si `docker image ls` falla, se avisa y lo que no se pudo listar no se borra.
 purgar_imagenes() {
-  local anterior ref repo
+  local anterior ref repo lista listado="" corta err
   retencion_permitida || return 0
   anterior="$(leer_estado sha-anterior)"
+  for repo in inv-008-app inv-008-migrador inv-008-vigia; do
+    if lista="$(docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo")"; then
+      listado="$listado$lista"$'\n'
+    else
+      informar "⚠️  retención: no se pudo listar las imágenes de $repo: no se borra ninguna de ellas (se sigue)"
+    fi
+  done
   while IFS= read -r ref; do
-    informar "retención: borrando $ref"
-    docker image rm "$ref" >/dev/null || informar "⚠️  no se pudo borrar $ref (se sigue)"
-  done < <(for repo in inv-008-app inv-008-migrador inv-008-vigia; do docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo"; done |
-    imagenes_a_purgar "$SHA" "$anterior")
+    [ -n "$ref" ] || continue
+    corta="$(ref_corta "$ref")" || continue
+    if err="$( { docker image rm "$ref" >/dev/null; } 2>&1 )"; then
+      informar "retención: imagen borrada $corta"
+      retenido_borrado "$corta"
+    else
+      informar "⚠️  retención: no se pudo borrar la imagen $corta (se sigue)${err:+: ${err%%$'\n'*}}"
+    fi
+  done < <(printf '%s' "$listado" | imagenes_a_purgar "$SHA" "$anterior")
 }
 
 purgar_tars() {
-  local dir anterior archivo nombre
+  local dir anterior archivo nombre sha_tar corto destino
   retencion_permitida || return 0
   dir="$INV_RAIZ/imagenes"
   [ -d "$dir" ] || return 0
@@ -947,21 +980,41 @@ purgar_tars() {
     [ -f "$archivo" ] || continue
     nombre="${archivo##*/}"
     [[ "$nombre" =~ ^inv-008-([0-9a-f]{40})\.tar(\.sha256)?$ ]] || continue
-    [ "${BASH_REMATCH[1]}" = "$SHA" ] || [ "${BASH_REMATCH[1]}" = "$anterior" ] && continue
-    rm -f "$(ruta_escribible "$archivo")"
-    informar "retención: borrado $nombre"
+    sha_tar="${BASH_REMATCH[1]}"
+    corto="inv-008-${sha_tar:0:7}.tar${BASH_REMATCH[2]}"
+    if [ "$sha_tar" = "$SHA" ] || [ "$sha_tar" = "$anterior" ]; then continue; fi
+    # Si la ruta no pasa el candado (p. ej. un enlace simbólico), no se borra y no se dice que se borró.
+    destino="$(ruta_escribible "$archivo")" || { informar "⚠️  retención: no se borra $corto: su ruta no pasó el candado de rutas (se sigue)"; continue; }
+    if rm -f "$destino"; then
+      informar "retención: borrado $corto"
+      retenido_borrado "$corto"
+    else
+      informar "⚠️  retención: no se pudo borrar $corto (se sigue)"
+    fi
   done
 }
 
+# El resumen de lo que la retención borró de verdad (una sola línea).
+resumir_retencion() {
+  if [ "$RETENIDOS_N" = 0 ]; then
+    informar "retención: no borró ninguna imagen ni .tar"
+  else
+    informar "retención: borró $RETENIDOS_N: $RETENIDOS_BORRADOS"
+  fi
+}
+
 # La retención del final del despliegue. Sus fallas no afectan el despliegue; en modo prueba no borra nada y lo
-# dice en una sola línea.
+# dice en una sola línea. El resumen sale aunque una de las dos partes falle.
 retener() {
   if ! retencion_permitida; then
     informar "retención: modo prueba (${INV_PROYECTO_ACTIVO:-}), no se borra ninguna imagen ni .tar"
     return 0
   fi
+  EN_RETENCION=1
   purgar_imagenes || informar "⚠️  la retención de imágenes falló; no afecta el despliegue"
   purgar_tars || informar "⚠️  la retención de los .tar falló; no afecta el despliegue"
+  resumir_retencion
+  EN_RETENCION=0
 }
 
 # Vuelta atrás: si el despliegue falla después de tocar contenedores, vuelve a levantar los permanentes con
@@ -979,6 +1032,7 @@ UP_PERMANENTES=()
 IP_SONDA=""
 vuelta_atras() {
   local codigo=$? sha="$SHA_VUELTA"
+  [ "$EN_RETENCION" = 0 ] || informar "⚠️  retención cortada; alcanzó a borrar: ${RETENIDOS_BORRADOS:-nada}"
   [ -n "$sha" ] || [ "$DETENIDOS" = 0 ] || sha="$SHA_CORRIA"
   if [ "$VERIFICADO" = 0 ] && [ -n "$sha" ] && ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
     informar "⚠️  estado/sha-actual no es un sha de 40 hex: no se vuelve a ninguna imagen. Revise a mano (produccion.md §5)."

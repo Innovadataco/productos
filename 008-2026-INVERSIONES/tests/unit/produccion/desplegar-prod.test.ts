@@ -82,7 +82,8 @@ const tresEtiquetas = (sha: string) => [`inv-008-app:${sha}`, `inv-008-migrador:
 const ultimaLinea = (s: string) => s.trim().split("\n").at(-1);
 /** La única línea que la retención imprime en modo prueba (con el prefijo de informar). */
 const MENSAJE_RETENCION_PRUEBA = "[desplegar-prod] retención: modo prueba (inv-008-prueba), no se borra ninguna imagen ni .tar";
-const lineasDeRetencion = (stderr: string) => stderr.split("\n").filter((l) => l.includes("retención"));
+// Solo las de desplegar-prod.sh: el resumen que respaldar-base.sh imprime de la retención del respaldo (A-5) también dice «retención».
+const lineasDeRetencion = (stderr: string) => stderr.split("\n").filter((l) => l.startsWith("[desplegar-prod]") && l.includes("retención"));
 const indice = (ll: Llamada[], pred: (l: Llamada) => boolean) => ll.findIndex(pred);
 const compose = (sub: string, ...mas: string[]) => (l: Llamada) => l[0] === "docker" && l[1] === "compose" && l.includes(sub) && mas.every((m) => l.includes(m));
 const llamadasCompose = (ll: Llamada[]) => ll.filter((l) => l[0] === "docker" && l[1] === "compose");

@@ -54,12 +54,21 @@ if [ "${1:-}" = "compose" ]; then
       case "$todo" in
         *" inv-008-respaldo "*)
           [ "${FALSO_RESPALDO_RC:-0}" = "0" ] || exit "${FALSO_RESPALDO_RC}"
+          # FALSO_RESPALDO_ESPERA: archivo que crea y se queda esperando (hasta que lo maten): un pedido que se corta.
+          if [ -n "${FALSO_RESPALDO_ESPERA:-}" ]; then : >"$FALSO_RESPALDO_ESPERA"; exec tail -f /dev/null; fi
           motivo=""; prev=""; for a in "$@"; do [ "$prev" != "--motivo" ] || motivo="-$a"; prev="$a"; done
           n="inv-008-20261121-023000${motivo}.dump.age"
           if [ "${FALSO_RESPALDO_CORRUPTO:-}" = "1" ]; then printf 'no-es-age' >"$FALSO_RESPALDOS_DIR/$n"; else printf 'age-encryption.org/v1\ncifrado' >"$FALSO_RESPALDOS_DIR/$n"; fi
           (cd "$FALSO_RESPALDOS_DIR" && shasum -a 256 "$n" >"$n.sha256")
           [ "${FALSO_RESPALDO_SHA_MALO:-}" != "1" ] || printf '%064d  %s\n' 0 "$n" >"$FALSO_RESPALDOS_DIR/$n.sha256"
-          printf '/respaldos/%s\n' "$n"; exit 0 ;;
+          # FALSO_RESPALDO_BORRAR: archivos de la carpeta de respaldos (nombres separados por espacio) que la retención del
+          # contenedor ya borró (para el caso en que el .age ya no existe y su .sha256 sí, se lista solo el .age).
+          for borrar in ${FALSO_RESPALDO_BORRAR:-}; do rm -f "$FALSO_RESPALDOS_DIR/$borrar"; done
+          # FALSO_RESPALDO_STDERR: lo que el contenedor escribe por stderr (printf %b: con \n), antes de la ruta.
+          [ -z "${FALSO_RESPALDO_STDERR:-}" ] || printf '%b' "$FALSO_RESPALDO_STDERR" >&2
+          printf '/respaldos/%s\n' "$n"
+          # FALSO_RESPALDO_RC_TRAS: sale con este código DESPUÉS de haber escrito el respaldo, la retención y la ruta.
+          exit "${FALSO_RESPALDO_RC_TRAS:-0}" ;;
         *" pg_dump "*)
           [ "${FALSO_PGDUMP_RC:-0}" = "0" ] || exit "${FALSO_PGDUMP_RC}"
           printf 'PGDMP-TEXTO-PLANO-%s' "${FALSO_MARCA:-marca}"; exit 0 ;;
@@ -111,8 +120,14 @@ case "${1:-} ${2:-}" in
         esac ;;
     esac
     exit 0 ;;
-  "image ls") printf '%b' "${FALSO_IMAGENES:-}"; exit 0 ;;
-  "image rm") exit 0 ;;
+  # FALSO_IMAGE_LS_RC: el código de `image ls` (después de imprimir la lista, como un docker que falla a medias).
+  "image ls") printf '%b' "${FALSO_IMAGENES:-}"; exit "${FALSO_IMAGE_LS_RC:-0}" ;;
+  # FALSO_RM_IMAGEN_RC: el código de `image rm`; con FALSO_RM_IMAGEN_REF, solo para esa referencia (las demás salen bien).
+  "image rm")
+    [ "${FALSO_RM_IMAGEN_RC:-0}" != "0" ] || exit 0
+    [ -z "${FALSO_RM_IMAGEN_REF:-}" ] || [ "${3:-}" = "$FALSO_RM_IMAGEN_REF" ] || exit 0
+    echo "Error response from daemon: unable to delete ${3:-}: ficticio" >&2
+    exit "$FALSO_RM_IMAGEN_RC" ;;
 esac
 # El contenedor (o la red) del que se pregunta: el último argumento.
 objeto="${!#}"

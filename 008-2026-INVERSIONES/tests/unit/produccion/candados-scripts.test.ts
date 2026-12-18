@@ -197,6 +197,9 @@ describe("controles positivos del revisor (si dejan de morder, el candado no sir
     expect(revisar("scripts/construir-imagen.sh", 'if docker image rm "$r:$tag" >&2; then')).toEqual([]);
     expect(revisar("scripts/desplegar-prod.sh", 'docker image rm "$ref" >/dev/null || informar "⚠️  no se pudo borrar $ref (se sigue)"')).toEqual([]);
     expect(revisar("scripts/construir-imagen.sh", 'docker image rm "$ref"')).toEqual([]);
+    // La forma de purgar_imagenes (A-5b): captura el stderr sin $( dentro del comando ni -f.
+    expect(revisar("scripts/desplegar-prod.sh", 'if err="$( { docker image rm "$ref" >/dev/null; } 2>&1 )"; then')).toEqual([]);
+    expect(revisar("scripts/desplegar-prod.sh", 'if err="$( { docker image rm -f "$ref" >/dev/null; } 2>&1 )"; then').map((h) => h.regla)).toContain("docker-global");
   });
 
   it("docker info (solo lectura, para el data-root) pasa; docker info con nombres ajenos no", () => {
