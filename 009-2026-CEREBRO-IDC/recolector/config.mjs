@@ -6,6 +6,7 @@ import path from 'node:path';
 import { congelar, ok, falla } from './resultado.mjs';
 import { leerDetalle, DETALLE_OMISION } from './integraciones.mjs';
 import { marcaDecideValida } from './marca-decide.mjs';
+import { nombreDuenoValido, chocaConListas } from './nombre-dueno.mjs';
 
 /** Opcion -> nombre en la configuracion. */
 const NOMBRES = congelar({
@@ -32,13 +33,16 @@ const OPCION_DOMINIO = '--dominio-propio';
 
 /** La marca de decision de la BANDEJA: opcional, una sola vez, un literal validado. Va fuera del repo (en el plist). */
 const OPCION_MARCA_DECIDE = '--marca-decide';
+
+/** El nombre del dueno a limpiar de lo servido: opcional, una sola vez, un literal validado. Va fuera del repo (en el plist); no se registra. */
+const OPCION_NOMBRE_DUENO = '--nombre-dueno';
 /**
  * Rutas OPCIONALES del Monitor de trabajo (una sola vez cada una, ruta absoluta limpia; se permiten espacios, como el de
  * «Application Support»): el TABLERO.md de ODIN, el archivo de tareas programadas de la app y la carpeta de agentes de
  * launchd. Sin ellas el monitor sigue sin esa parte. No entran a `OPCIONES`.
  */
 const OPCIONALES_RUTA = congelar({ '--tablero': 'tablero', '--programadas': 'programadas', '--launchd': 'launchd' });
-const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', ...Object.values(OPCIONALES_RUTA)]);
+const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', 'nombreDueno', ...Object.values(OPCIONALES_RUTA)]);
 const TOPE_DOMINIO = 253;
 const RE_ETIQUETA_DOMINIO = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -134,6 +138,7 @@ export function leerConfig(argv) {
   let detalle = null;
   let dominio = null;
   let marca = null;
+  let nombreDueno = null;
   for (let i = 0; i < argv.length; i += 2) {
     if (argv[i] === OPCION_DETALLE) {
       detalle = detalle === null ? leerDetalle(argv[i + 1]) : null;
@@ -153,6 +158,13 @@ export function leerConfig(argv) {
       config.marcaDecide = marca;
       continue;
     }
+    if (argv[i] === OPCION_NOMBRE_DUENO) {
+      // Un literal que limpiaria un valor de una lista cerrada haria rechazar la foto en cada corrida: es CONFIG, sin el valor.
+      if (nombreDueno !== null || !nombreDuenoValido(argv[i + 1]) || chocaConListas(argv[i + 1])) return falla('CONFIG');
+      nombreDueno = argv[i + 1];
+      config.nombreDueno = nombreDueno;
+      continue;
+    }
     if (Object.hasOwn(OPCIONALES_RUTA, argv[i])) {
       const clave = OPCIONALES_RUTA[argv[i]];
       if (Object.hasOwn(config, clave) || !rutaLimpia(argv[i + 1])) return falla('CONFIG');
@@ -167,5 +179,6 @@ export function leerConfig(argv) {
   config.integracionDetalle ??= leerDetalle(DETALLE_OMISION);
   config.dominioPropio ??= null;
   config.marcaDecide ??= null;
+  config.nombreDueno ??= null;
   return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');
 }

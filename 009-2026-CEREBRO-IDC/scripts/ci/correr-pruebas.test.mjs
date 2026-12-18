@@ -122,14 +122,15 @@ test('package.json apunta a los guardianes (lint y corredor) y no trae dependenc
   assert.equal(readFileSync(join(RAIZ_009, '.nvmrc'), 'utf8').trim(), '22');
 });
 
-test('la lista obligatoria incluye las siete pruebas guardianas, sin repetidos', () => {
-  const siete = [
+test('la lista obligatoria incluye las nueve pruebas guardianas, sin repetidos', () => {
+  const nueve = [
     'scripts/ci/correr-pruebas.test.mjs', 'scripts/ci/pruebas-shell.test.mjs', 'scripts/ci/verificar-base.test.mjs',
     'scripts/ci/flujo-yaml.test.mjs', 'scripts/ci/frontera-009.test.mjs', 'scripts/ci/cerebro-yml.test.mjs',
-    'pruebas/sin-nombre-dueno.test.mjs',
+    'pruebas/sin-nombre-dueno.test.mjs', 'pruebas/recolector/nombre-dueno-no-fuga.test.mjs',
+    'pruebas/agents-estructura.test.mjs',
   ];
-  assert.equal(OBLIGATORIAS.length, siete.length);
-  for (const ruta of siete) {
+  assert.equal(OBLIGATORIAS.length, nueve.length);
+  for (const ruta of nueve) {
     assert.ok(OBLIGATORIAS.includes(ruta), `falta en OBLIGATORIAS: ${ruta}`);
   }
   assert.equal(new Set(OBLIGATORIAS).size, OBLIGATORIAS.length, 'hay rutas repetidas');

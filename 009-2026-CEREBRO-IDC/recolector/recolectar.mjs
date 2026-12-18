@@ -20,6 +20,7 @@ import { leerFuentes } from './fuentes.mjs';
 import { compuerta } from './compuerta.mjs';
 import { compuertaMonitor } from './compuerta-monitor.mjs';
 import { crearHistorial } from './historial-monitor.mjs';
+import { crearLimpiaNombre } from './nombre-dueno.mjs';
 import { leerTablero } from './fuente-tablero.mjs';
 import { crearLectorProgramadas } from './programadas.mjs';
 import { fechaValida } from './tiempo.mjs';
@@ -157,6 +158,8 @@ async function guardarSesionesEn(dir, estado) {
  *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y
  *   SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
  *   El lector de programadas se crea aqui, una vez por proceso: su cache de 60 s vive tanto como las `deps`.
+ *   `config.nombreDueno` (`--nombre-dueno`, `null` si falta): `deps.limpiaNombre` (o `null`) y `deps.avisoSinNombre` (`limpiaNombre === null`); el aviso de log
+ *   NO sale de aqui, sino del arranque del programa (`principal.mjs`, `residente.mjs`).
  */
 export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl }) {
   const repos = {
@@ -165,7 +168,9 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     odin: { ruta: config.odin, ref: REFERENCIAS.odin },
   };
   const avisar = registrar ?? registrarLinea;
-  const historial = crearHistorial({ dir: config.estado, registrar: avisar });
+  // `--nombre-dueno`: la limpieza se crea aqui, una vez; el literal NO queda en las `deps` (solo la clausura de `limpiar`).
+  const limpiaNombre = crearLimpiaNombre(config.nombreDueno ?? null);
+  const historial = crearHistorial({ dir: config.estado, registrar: avisar, limpia: limpiaNombre });
   const programadas = crearLectorProgramadas({ config, registrar: avisar, execFile, rutaPlutil, rutaLaunchctl });
   return {
     git,
@@ -173,6 +178,10 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     validarFoto,
     // La marca de decision de la BANDEJA (`--marca-decide`): la consume el monitor; nunca se registra ni se imprime.
     marcaDecide: config.marcaDecide ?? null,
+    // El nombre del dueno (`--nombre-dueno`): `limpiaNombre` lo saca de lo que se sirve; `avisoSinNombre` (`true` siempre que no
+    // haya limpieza: opcion ausente, o una configuracion a mano con la clave ausente o un literal invalido) pasa la foto NOMINAL a ATENCION (`compuerta.mjs`).
+    limpiaNombre,
+    avisoSinNombre: limpiaNombre === null,
     cacheHistorial: new Map(),
     ...(registrar === undefined ? {} : { registrar }),
     leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrar ?? registrarLinea }),

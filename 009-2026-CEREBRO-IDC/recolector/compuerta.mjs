@@ -14,12 +14,35 @@ import { armarFoto, serializar } from './foto.mjs';
 import { inicioDiaBogota } from './tiempo.mjs';
 import { SALIDAS, salidaCaida } from './config.mjs';
 import { congelar } from './resultado.mjs';
+import { limpiarTodo } from './nombre-dueno.mjs';
+import { TOPES } from '../sitio/esquema/esquema.mjs';
 
 const PASO_DERIVAR = 1;
 const PASO_ESQUEMA = 2;
 const PASO_ENTREGA = 4;
 
 const fallaDe = (paso, codigo, salida) => Object.freeze({ ok: false, paso, codigo, salida });
+
+/** Tope de la foto (esquema) de cada clave de texto libre. Toda otra clave (listas cerradas, horas) no lleva tope. */
+const TOPE_POR_CLAVE = Object.freeze({
+  texto: TOPES.titulo, titulo: TOPES.titulo, objetivo: TOPES.titulo, ultima_texto: TOPES.titulo,
+  detalle: TOPES.texto, cuerpo: TOPES.texto,
+  fecha: TOPES.fecha,
+  herramienta: TOPES.nombre, para_nombre: TOPES.nombre,
+});
+const topeDe = (clave) => (Object.hasOwn(TOPE_POR_CLAVE, clave) ? TOPE_POR_CLAVE[clave] : undefined);
+
+/**
+ * `--nombre-dueno` ausente (`deps.avisoSinNombre === true`, que solo fija `dependenciasReales`): una foto NOMINAL pasa a
+ * ATENCION; FALLA y ATENCION no se tocan. Copia nueva: la foto derivada va congelada.
+ */
+function conAvisoSinNombre(foto, deps) {
+  if (deps.avisoSinNombre !== true || foto.cabecera.estado_general !== 'NOMINAL') return foto;
+  return { ...foto, cabecera: { ...foto.cabecera, estado_general: 'ATENCION' } };
+}
+
+/** La foto que sale: con el aviso de «sin nombre» y todos sus textos sin el nombre del dueno (`deps.limpiaNombre`, o ninguna). Puede lanzar: es CAIDA. */
+const prepararFoto = (derivada, deps) => limpiarTodo(conAvisoSinNombre(derivada, deps), deps.limpiaNombre ?? null, topeDe);
 
 /**
  * Deriva la foto y el estado de la proxima corrida desde lo que devolvio `leerFuentes`.
@@ -94,7 +117,9 @@ async function entregarYGuardar(bytes, siguiente, sesiones, deps) {
 export async function compuerta({ leidos, ahoraMs, deps }) {
   let paso = PASO_DERIVAR;
   try {
-    const { foto, siguiente } = derivarFoto(leidos, ahoraMs);
+    const derivada = derivarFoto(leidos, ahoraMs);
+    const { siguiente } = derivada;
+    const foto = prepararFoto(derivada.foto, deps);
     paso = PASO_ESQUEMA;
     const v = await validar(foto, deps);
     if (v.salida) return fallaDe(PASO_ESQUEMA, 'ESQUEMA', v.salida);

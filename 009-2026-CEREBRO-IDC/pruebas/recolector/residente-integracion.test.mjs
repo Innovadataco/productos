@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { OPCIONES, SALIDAS } from '../../recolector/config.mjs';
 import { huellaDeFoto } from '../../recolector/contenido.mjs';
+import { AVISO_SIN_NOMBRE } from '../../recolector/nombre-dueno.mjs';
 import { SEGUNDO_MS } from '../../recolector/constantes.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { montarEscenario } from './apoyo/escenario.mjs';
@@ -164,13 +165,15 @@ test('integracion: SIGTERM mientras espera el candado de otro sale con 0 y no lo
 test('integracion: sin opciones o con una opcion de mas sale con 20, y con una carpeta de estado inexistente tambien', async () => {
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d, { ahoraMs: Date.now() });
-    const casos = [[], ['--odin', esc.config.odin], [...argvDe(esc.config), '--otra', '/x'], argvDe({ ...esc.config, estado: path.join(d, 'no-existe') })];
-    for (const argv of casos) {
+    // Con la configuracion invalida no se escribe nada; con una valida (aunque la carpeta de estado no exista) solo el aviso fijo de «sin --nombre-dueno».
+    const casos = [[[], ''], [['--odin', esc.config.odin], ''], [[...argvDe(esc.config), '--otra', '/x'], ''],
+      [argvDe({ ...esc.config, estado: path.join(d, 'no-existe') }), `${AVISO_SIN_NOMBRE}\n`]];
+    for (const [argv, stderr] of casos) {
       const r = lanzar(d, argv);
       const { codigo } = await conTope(r.salida);
       if (r.hijo.exitCode === null && r.hijo.signalCode === null) r.hijo.kill('SIGKILL');
       assert.equal(codigo, SALIDAS.CONFIG, JSON.stringify(argv.slice(0, 2)));
-      assert.equal(r.stderr(), '');
+      assert.equal(r.stderr(), stderr);
     }
     assert.deepEqual(fs.readdirSync(esc.rutas.entrega), []);
   });
