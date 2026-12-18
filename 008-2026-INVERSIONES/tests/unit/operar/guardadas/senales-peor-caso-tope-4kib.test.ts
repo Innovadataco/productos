@@ -19,8 +19,9 @@ const peorCaso = (acciones: string) =>
       { clave: "comision", estado: "AVISO", color: "ROJO", valor: { total: N(), pct: N(), cantidadDesde: { tipo: "DESDE", cantidad: Q } }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
       senalInformativa("no-perder", { precio: N(), distanciaPct: N() }),
       senalInformativa("ganancia-real", { aplica: true, recibeNeto: N(), costoPromedio: N(), costoDeLoVendido: N(), ganancia: N() }),
+      { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
       senalInformativa("tendencia", { tendencia: "IGUAL", media50: N(), media200: N(), diferenciaPct: N(), volatilidadMensualPct: N() }),
-      { clave: "puntas", estado: "AVISO", color: "ROJO", valor: { compra: N(), venta: N(), diferencia: N(), medio: N(), diferenciaPct: N(), hora: "23:59" }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
+      { clave: "puntas", estado: "AVISO", color: "ROJO", valor: { compra: N(), venta: N(), diferencia: N(), medio: N(), diferenciaPct: N(), hora: "23:59", banda: "SIN_PRECIO_TRII" }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
     ],
     historia: { usados: 999999, noVerificados: 999999 },
   } as never);

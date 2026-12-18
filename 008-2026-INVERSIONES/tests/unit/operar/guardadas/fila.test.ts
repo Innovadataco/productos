@@ -388,7 +388,7 @@ describe("D-039 fase 2 (G2) · versiones.fuenteCaja NO_APLICA", () => {
   const copiadas = () => {
     const tecnica = copiarVistaDueno({ tipo: "DUENO", especies: [{ nemotecnico: "FICTICIA-A", cantidadAntes: "1", cantidadDespues: "2" }], valorOrden: "$ 1", comision: { fuente: "TARIFA", valor: null, texto: "t" }, notas: [], decision: { sinCifras: "NO_CALCULADA" }, condiciones: "c" });
     return {
-      entradas: copiarEntradasDueno(partesFicticias().entradas),
+      entradas: copiarEntradasDueno(partesFicticias().entradas, null),
       precio: copiarPrecioDueno(partesFicticias().precio),
       versiones: versionesDeDueno({ instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 }, null),
       resultado: copiarResultadoDueno({ tecnica, decisionEnviada: true, decisionNoEnviada: null, degradadas: [], senales: senalesDuenoFicticias() }),

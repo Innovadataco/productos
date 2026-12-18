@@ -14,13 +14,13 @@ describe("contrato E3' · umbrales", () => {
 });
 
 describe("contrato E3' · motivo SIN_UMBRALES", () => {
-  it("lo incluyen dividendo, comisión y puntas", () => {
+  it("lo incluyen dividendo, comisión, historia (E3b) y puntas", () => {
     expectTypeOf<"SIN_UMBRALES">().toExtend<MotivoSinDatoDe<"dividendo">>();
     expectTypeOf<"SIN_UMBRALES">().toExtend<MotivoSinDatoDe<"comision">>();
+    expectTypeOf<"SIN_UMBRALES">().toExtend<MotivoSinDatoDe<"historia">>();
     expectTypeOf<"SIN_UMBRALES">().toExtend<MotivoSinDatoDe<"puntas">>();
   });
-  it("no lo incluyen las otras cinco (la historia va a E3b)", () => {
-    expectTypeOf<"SIN_UMBRALES">().not.toExtend<MotivoSinDatoDe<"historia">>();
+  it("no lo incluyen las otras cuatro, que no tienen umbral", () => {
     expectTypeOf<"SIN_UMBRALES">().not.toExtend<MotivoSinDatoDe<"no-perder">>();
     expectTypeOf<"SIN_UMBRALES">().not.toExtend<MotivoSinDatoDe<"ganancia-real">>();
     expectTypeOf<"SIN_UMBRALES">().not.toExtend<MotivoSinDatoDe<"tendencia">>();

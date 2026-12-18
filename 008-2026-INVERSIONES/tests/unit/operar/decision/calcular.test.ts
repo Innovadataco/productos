@@ -57,7 +57,7 @@ const profundo = (x: unknown, f: (v: unknown) => void): void => {
 describe("calcularTodo · COMPRA", () => {
   const r = calcularTodo(entrada());
   it("trae las secciones: equilibrio, decisión, dividendo y escenarios (sin plan ni veredicto)", () => {
-    expect(r.version).toBe("veredicto-v6");
+    expect(r.version).toBe("veredicto-v7");
     expect(r.lado).toBe("COMPRAR");
     expect(r.equilibrio).toMatchObject({ estado: "CALCULADO" });
     expect(r.decision).toMatchObject({ estado: "OK" });
@@ -118,14 +118,14 @@ describe("calcularTodo · COMPRA", () => {
 
 describe("calcularTodo · D-039 fase 1: sin plan, sin plazo mínimo y sin veredicto", () => {
   const CLAVES_ESPERADAS = ["decision", "dividendo", "equilibrio", "escenarios", "lado", "orden", "tick", "venta", "version"];
-  it("el resultado de una COMPRA no trae plan, plazoMinimo ni veredicto, y la versión es veredicto-v6", () => {
+  it("el resultado de una COMPRA no trae plan, plazoMinimo ni veredicto, y la versión es veredicto-v7", () => {
     const r = calcularTodo(entrada());
-    expect(r.version).toBe("veredicto-v6");
+    expect(r.version).toBe("veredicto-v7");
     expect(Object.keys(r).sort()).toEqual(CLAVES_ESPERADAS);
   });
   it("lo mismo en una VENTA", () => {
     const r = calcularTodo(entrada({ costoDeLotes: D(1_000_000), tenenciaActual: 100n }, { lado: "VENDER" }));
-    expect(r.version).toBe("veredicto-v6");
+    expect(r.version).toBe("veredicto-v7");
     expect(Object.keys(r).sort()).toEqual(CLAVES_ESPERADAS);
   });
   it("las reglas del plan no mueven ninguna cifra: con reglas duras o sin reglas, el resultado es el mismo", () => {
@@ -144,7 +144,7 @@ describe("calcularTodo · D-039 fase 1: sin plan, sin plazo mínimo y sin veredi
     expect(CLAVES_ESPERADAS).not.toContain("veredicto");
     expect(CLAVES_ESPERADAS).not.toContain("plan");
     expect(CLAVES_ESPERADAS).not.toContain("plazoMinimo");
-    expect("veredicto-v5").not.toBe("veredicto-v6");
+    expect("veredicto-v5").not.toBe("veredicto-v7");
   });
 });
 
@@ -307,7 +307,7 @@ describe("calcularTodo · VENTA · el equilibrio de los lotes sigue siendo «pre
   it("D1: la probabilidad es solo un dato: no cambia con el costo de los lotes y la versión es v3", () => {
     const a = venta("5000");
     const b = venta("1000");
-    expect(a.version).toBe("veredicto-v6");
+    expect(a.version).toBe("veredicto-v7");
     expect(a.decision).toEqual(b.decision);
   });
 });

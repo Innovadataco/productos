@@ -301,14 +301,14 @@ describe("el estado se recalcula y el color sale de `colorDe`", () => {
 });
 
 describe("las versiones que escribe el dueño", () => {
-  it("`versionesDeDueno` da «veredicto-v6» y «senales-v2» (E3' T5a)", () => {
+  it("`versionesDeDueno` da «veredicto-v7» y «senales-v3» (E3b (a))", () => {
     const v = versionesDeDueno({ instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 }, null) as unknown as Record<string, unknown>;
-    expect(v.veredicto).toBe("veredicto-v6");
-    expect(v.senales).toBe("senales-v2");
+    expect(v.veredicto).toBe("veredicto-v7");
+    expect(v.senales).toBe("senales-v3");
     expect(v.senales).toBe(VERSION_SENALES);
   });
 
-  it("`VERSION_VEREDICTO` es «veredicto-v6» (D8; E3' T5a)", () => {
-    expect(VERSION_VEREDICTO).toBe("veredicto-v6");
+  it("`VERSION_VEREDICTO` es «veredicto-v7» (D8; E3b (a))", () => {
+    expect(VERSION_VEREDICTO).toBe("veredicto-v7");
   });
 });

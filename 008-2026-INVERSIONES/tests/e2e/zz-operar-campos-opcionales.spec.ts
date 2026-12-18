@@ -65,7 +65,8 @@ async function entradasDe(email: string) {
 }
 
 const titulo = (page: Page) => seccion(page).getByRole("heading", { level: 3, name: "Resultado de la simulación" });
-const CLAVES_PUNTA = ["puntaCompra", "puntaVenta", "puntaHora", "instanteYahoo"];
+// E3b (a) · A3 · la última es la marca «precio de trii escrito por Jelk»: con el campo vacío no viaja ni se guarda.
+const CLAVES_PUNTA = ["puntaCompra", "puntaVenta", "puntaHora", "instanteYahoo", "precioActualEscritoPorDueno"];
 
 test.describe("los campos opcionales del simulador del dueño", () => {
   test("llenos y válidos: llegan al servidor y se guardan", async ({ page }, info) => {
@@ -75,14 +76,16 @@ test.describe("los campos opcionales del simulador del dueño", () => {
     await llenarOpcionales(page, "10:35");
     const { cuerpo, respuesta } = await simular(page);
 
-    expect(cuerpo).toMatchObject({ saldoComisionista: "", precioActual: "1.010", puntaCompra: "995", puntaVenta: "1.005", puntaHora: "10:35" });
+    // E3b (a) · A3 · el dueño ESCRIBIÓ el precio de trii («1.010»): viaja la marca y no el puntero de Yahoo.
+    expect(cuerpo).toMatchObject({ saldoComisionista: "", precioActual: "1.010", puntaCompra: "995", puntaVenta: "1.005", puntaHora: "10:35", precioActualEscritoPorDueno: "SI" });
+    expect(cuerpo).not.toHaveProperty("instanteYahoo");
     expect(respuesta.status()).toBe(200);
     await expect(titulo(page)).toBeVisible();
     await expect(seccion(page).locator("[data-numero-simulacion]")).toHaveText(/^SIM-\d{6,}$/);
     await expect(seccion(page).locator("[data-punta-ignorada]")).toHaveCount(0);
 
     const e = await entradasDe(cuenta.email);
-    expect(e.recibidas).toMatchObject({ saldoComisionista: "", precioActual: "1.010", puntaCompra: "995", puntaVenta: "1.005", puntaHora: "10:35" });
+    expect(e.recibidas).toMatchObject({ saldoComisionista: "", precioActual: "1.010", puntaCompra: "995", puntaVenta: "1.005", puntaHora: "10:35", precioActualEscritoPorDueno: "SI" });
     expect(e.saldo).toBeNull();
     expect(e.precioActual).toBe("1010");
     expect(e.punta).toEqual({ estado: "OK", compra: "995", venta: "1005", hora: "10:35" });

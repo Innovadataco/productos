@@ -8,7 +8,9 @@ export const UMBRAL_PROBABILIDAD_BAJA_OMISION = 0.5;
 /** El horizonte, en meses, de la probabilidad que mira el veredicto (uno de `HORIZONTES_DECISION`). */
 export const HORIZONTE_VEREDICTO_MESES = 3;
 /**
- * Versión vigente: veredicto-v6. Las versiones anteriores, de la más nueva a la más vieja:
+ * Versión vigente: veredicto-v7. Las versiones anteriores, de la más nueva a la más vieja:
+ *
+ * E3b (a) · veredicto-v7 es la versión de la FILA con las señales v3 (`versiones.senales` «senales-v3»): siete señales (la 5, `historia`, entre la ganancia real y la tendencia), las puntas con el estado de la banda y el motivo LIMITES_DE_BANDA, y en `entradas` lo de la banda (`banda`: el precio de trii con su marca «escrito por Jelk», la banda y la tolerancia). `calcularTodo` NO cambió. Las filas v5 y v6 se siguen leyendo con sus reglas (solo lectura).
  *
  * E3' T5a · veredicto-v6 es la versión de la FILA con las señales v2 (`versiones.senales` «senales-v2» y `versiones.umbrales`, la fila de umbrales usada, o null sin fila): AVISO y SIN_AVISO con su umbral. `calcularTodo` NO cambió. Las filas v5 se siguen leyendo.
  *
@@ -24,4 +26,4 @@ export const HORIZONTE_VEREDICTO_MESES = 3;
  * veredicto-v2 · reglas de precedencia del veredicto: NO_COMPRAR, NO_VENDER y NO_TOCAR dan NO por regla dura según el lado (con el
  * texto de la regla y la precedencia de la condicional que se cumple); el equilibrio con dividendo va al tick; el NO cita todas las reglas duras.
  */
-export const VERSION_VEREDICTO = "veredicto-v6";
+export const VERSION_VEREDICTO = "veredicto-v7";

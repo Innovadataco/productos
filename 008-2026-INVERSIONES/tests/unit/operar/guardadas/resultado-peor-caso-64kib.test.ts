@@ -21,6 +21,7 @@ const origenSenales = (relleno: number) => ({
     { clave: "comision", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     lineaDe("no-perder", { precio: "x".repeat(relleno), distanciaPct: "0.3" }),
     lineaDe("ganancia-real", { aplica: false, nota: "NO_APLICA_EN_COMPRA" }),
+    { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
     { clave: "tendencia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "HISTORIA_INSUFICIENTE" },
     { clave: "puntas", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
   ],
@@ -60,7 +61,7 @@ describe("el peor caso del resultado del dueño cabe en 64 KiB", () => {
     const total = octetosJsonb(resultado);
     const holgura = TOPES_JSONB.resultado - total;
     expect(total, `resultado=${total} octetos, tecnica=${octetosJsonb(resultado.tecnica)}, holgura=${holgura}`).toBeLessThanOrEqual(65536);
-    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradasFicticias(null)), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
+    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradasFicticias(null), null), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
     expect(octetosJsonb(fila.resultado as never)).toBeLessThanOrEqual(TOPES_JSONB.resultado);
   });
 

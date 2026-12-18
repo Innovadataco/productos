@@ -11,6 +11,7 @@ import { Prisma } from "@prisma/client";
 import { volatilidadAnual } from "@/analisis/volatilidad";
 import type { Historia } from "@/proyecciones/tipos";
 import { CIEN, senalInformativa, senalSinDato, texto } from "./construir";
+import { mediasDe50y200 } from "./medias";
 import { MINIMO_CIERRES_TENDENCIA } from "./minimo-cierres";
 import type { SenalTendencia, ValorTendencia } from "./tipos";
 
@@ -18,13 +19,11 @@ type Decimal = Prisma.Decimal;
 
 /** Cierres mínimos de la serie: la constante vive en un módulo hoja (la pantalla del dueño no importa el dominio) y se reexporta aquí. */
 export { MINIMO_CIERRES_TENDENCIA };
-const VENTANA_CORTA = 50;
-const VENTANA_LARGA = 200;
 const MESES_POR_ANIO_RAIZ = Math.sqrt(12);
 const DECIMALES_VOLATILIDAD = 6;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 /** Con formato AAAA-MM-DD Y que el día exista (no «2026-13-45» ni «2026-02-30»). */
-const esDiaReal = (dia: string): boolean => DIA.test(dia) && new Date(`${dia}T00:00:00Z`).toISOString().startsWith(dia);
+export const esDiaReal = (dia: string): boolean => DIA.test(dia) && new Date(`${dia}T00:00:00Z`).toISOString().startsWith(dia);
 
 export interface CierreDelDia {
   /** «AAAA-MM-DD». */
@@ -36,14 +35,13 @@ export interface EntradaTendencia {
   readonly cierres: readonly CierreDelDia[];
 }
 
-function exigirSerie(cierres: readonly CierreDelDia[]): void {
+/** La serie de cierres de una señal: día real y ascendente, sin repetir, y precio mayor que cero. `quien` es la señal que lo pide (va en el mensaje). */
+export function exigirSerie(cierres: readonly CierreDelDia[], quien = "Tendencia"): void {
   cierres.forEach((c, i) => {
-    if (!esDiaReal(c.dia) || (i > 0 && c.dia <= cierres[i - 1].dia)) throw new RangeError("Tendencia: los cierres deben venir por día ascendente y sin repetir.");
-    if (!(c.precio instanceof Prisma.Decimal) || !c.precio.isFinite() || !c.precio.gt(0)) throw new RangeError("Tendencia: cada cierre debe ser mayor que cero.");
+    if (!esDiaReal(c.dia) || (i > 0 && c.dia <= cierres[i - 1].dia)) throw new RangeError(`${quien}: los cierres deben venir por día ascendente y sin repetir.`);
+    if (!(c.precio instanceof Prisma.Decimal) || !c.precio.isFinite() || !c.precio.gt(0)) throw new RangeError(`${quien}: cada cierre debe ser mayor que cero.`);
   });
 }
-
-const mediaDe = (cierres: readonly CierreDelDia[], n: number): Decimal => cierres.slice(-n).reduce((s, c) => s.add(c.precio), new Prisma.Decimal(0)).div(n);
 
 function volatilidadMensualPct(cierres: readonly CierreDelDia[]): string {
   const T = cierres.length - 1;
@@ -66,8 +64,7 @@ function volatilidadMensualPct(cierres: readonly CierreDelDia[]): string {
 export function senalTendencia(entrada: EntradaTendencia): SenalTendencia {
   exigirSerie(entrada.cierres);
   if (entrada.cierres.length < MINIMO_CIERRES_TENDENCIA) return senalSinDato("tendencia", "HISTORIA_INSUFICIENTE");
-  const media50 = mediaDe(entrada.cierres, VENTANA_CORTA);
-  const media200 = mediaDe(entrada.cierres, VENTANA_LARGA);
+  const { media50, media200 } = mediasDe50y200(entrada.cierres);
   const valor: ValorTendencia = {
     tendencia: media50.gt(media200) ? "SUBE" : media50.lt(media200) ? "BAJA" : "IGUAL",
     media50: texto(media50),

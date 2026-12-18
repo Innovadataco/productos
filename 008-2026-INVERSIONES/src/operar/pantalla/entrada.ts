@@ -8,6 +8,7 @@ import { objetoConClaves } from "@/plan/edicion/comun";
 import { leerEnteroEs, leerMontoEs } from "@/plan/importar/valores-es";
 import { COMISIONISTAS, type Comisionista, type LadoSimulado, type OperacionSimulada } from "../simulador/tipos";
 import { MAX_LARGO_NUMERO, PRECIO_MAX, precioOpcionalEs } from "./precio-es";
+import { CLAVES_PRECIO_ESCRITO, CLAVE_PRECIO_ESCRITO, VALOR_PRECIO_ESCRITO } from "./marca-precio-escrito";
 import { leerPunta, type LecturaPunta } from "./punta";
 
 export const CLAVES_SIMULACION = ["instrumentoId", "lado", "cantidad", "precioLimite", "comisionista", "saldoComisionista", "precioActual"] as const;
@@ -20,7 +21,7 @@ export const CLAVES_PUNTA = ["puntaCompra", "puntaVenta", "puntaHora"] as const;
 
 /**
  * D-038 · la clave OPCIONAL que apunta a la barra de Yahoo de la que salió el precio actual (instante UTC al minuto). Exige un precio actual escrito;
- * que exista o coincida lo decide el servidor después (si no, la fuente es «escrito»): aquí solo se valida el formato. Combinaciones: 7, 8, 10 u 11 claves.
+ * que exista o coincida lo decide el servidor después (si no, la fuente es «escrito»): aquí solo se valida el formato. Combinaciones: 7 a 12 claves (con la punta, el instante y la marca de E3b; la marca junto al instante es una forma válida pero se ignora).
  */
 export const CLAVES_YAHOO = ["instanteYahoo"] as const;
 const INSTANTE_YAHOO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/;
@@ -45,6 +46,8 @@ export interface PedidoSimulacion {
   readonly punta?: LecturaPunta;
   /** El puntero a la barra de Yahoo (ya con formato válido y con precio actual escrito); sin la propiedad si no llegó. */
   readonly instanteYahoo?: string;
+  /** E3b (a) · D1 · `true` solo si llegó la clave de la marca con el valor exacto «SI», hay un precio actual escrito y NO llegó `instanteYahoo`; sin la propiedad en cualquier otro caso. La decisión del cliente («lo escribió el dueño») no se confía: esta es la ÚNICA decisión; `recibidasDe` y la fila derivan de ella. */
+  readonly precioEscritoPorDueno?: true;
   /** Las claves recibidas tal como llegaron: texto como texto; lo que no era texto, en su JSON. */
   readonly crudo: Readonly<Record<string, string>>;
 }
@@ -67,16 +70,17 @@ function saldoDe(v: unknown): null | undefined {
   return typeof v === "string" && v.length <= MAX_LARGO_NUMERO && v.trim() === "" ? null : undefined;
 }
 
-const COMBINACIONES: readonly (readonly string[])[] = [
-  CLAVES_SIMULACION,
-  [...CLAVES_SIMULACION, ...CLAVES_YAHOO],
-  [...CLAVES_SIMULACION, ...CLAVES_PUNTA],
-  [...CLAVES_SIMULACION, ...CLAVES_PUNTA, ...CLAVES_YAHOO],
-];
+/**
+ * Las siete claves, más cada subconjunto de los tres grupos opcionales (la punta, el instante de Yahoo y la marca «escrito por Jelk»): 7, 8, 9, 10, 11 o 12 claves. La marca sola o con cualquiera de los otros dos.
+ */
+const COMBINACIONES: readonly (readonly string[])[] = [[], CLAVES_PUNTA, CLAVES_YAHOO, [...CLAVES_PUNTA, ...CLAVES_YAHOO]].flatMap((otras) => [
+  [...CLAVES_SIMULACION, ...otras],
+  [...CLAVES_SIMULACION, ...otras, ...CLAVES_PRECIO_ESCRITO],
+]);
 
 const comoTexto = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)));
 
-/** null si el cuerpo no es un objeto con las claves de una combinación válida (7, 8, 10 u 11), si algún texto lleva U+0000 o si `instanteYahoo` está mal o sin precio; si no, el pedido o los campos que no se pudieron leer. */
+/** null si el cuerpo no es un objeto con las claves de una combinación válida (7 a 12), si algún texto lleva U+0000 o si `instanteYahoo` está mal o sin precio; si no, el pedido o los campos que no se pudieron leer. */
 export function leerPedidoSimulacion(valor: unknown): LecturaSimulacion | null {
   const r = COMBINACIONES.reduce<Record<string, unknown> | null>((a, c) => a ?? objetoConClaves(valor, c), null);
   if (r === null) return null;
@@ -102,5 +106,7 @@ export function leerPedidoSimulacion(valor: unknown): LecturaSimulacion | null {
   ];
   if (instrumentoId === null || lado === null || cantidad === null || precioLimite === null || comisionista === null || saldo === undefined || precioActual === undefined) return { ok: false, campos };
   const punta = leerPunta(r["puntaCompra"], r["puntaVenta"], r["puntaHora"]);
-  return { ok: true, valor: { operacion: { instrumentoId, lado, cantidad, precioLimite }, comisionista, saldo, precioActual, ...(punta === null ? {} : { punta }), ...(typeof instante === "string" ? { instanteYahoo: instante } : {}), crudo } };
+  // E3b (a) · D1 · LA decisión de la marca, en un solo sitio: el valor EXACTO «SI», con un precio actual escrito y SIN `instanteYahoo` (con el instante el precio es de Yahoo: la marca se ignora). Todo lo demás deriva de este booleano.
+  const escrito = r[CLAVE_PRECIO_ESCRITO] === VALOR_PRECIO_ESCRITO && precioActual !== null && typeof instante !== "string";
+  return { ok: true, valor: { operacion: { instrumentoId, lado, cantidad, precioLimite }, comisionista, saldo, precioActual, ...(escrito ? { precioEscritoPorDueno: true as const } : {}), ...(punta === null ? {} : { punta }), ...(typeof instante === "string" ? { instanteYahoo: instante } : {}), crudo } };
 }

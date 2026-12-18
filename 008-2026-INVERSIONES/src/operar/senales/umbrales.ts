@@ -2,7 +2,7 @@
  * Umbrales de las señales del simulador de /operar (D-039 F1): el lector de la versión vigente y los rangos con los que se validan.
  *
  * Los umbrales NO son constantes del código: viven en la tabla umbral_senal_version (versionada, de solo inserción, sembrada con la v1 por
- * su migración). Sin ninguna fila, `leerUmbralesSenales` devuelve null y las señales 1, 2 y 7 salen SIN_DATO «SIN_UMBRALES» (GATE #3): aquí no hay valores por omisión.
+ * su migración). Sin ninguna fila, `leerUmbralesSenales` devuelve null y las señales 1, 2, 5 y 7 salen SIN_DATO «SIN_UMBRALES» (GATE #3): aquí no hay valores por omisión.
  * A6: la fila que sale de `leerUmbralesSenales` va marcada en un WeakSet privado de este módulo; `esFilaDeUmbrales` es lo único que se exporta de la marca.
  * Límite de la garantía: la marca prueba que la fila PASÓ por el lector, no que VINO de la tabla. `leerUmbralesSenales` acepta cualquier objeto con la forma de
  * `umbralSenalVersion`: un doble de `findFirst` marca cualquier valor. Solo código en proceso puede hacerlo (nada que llegue del dueño ni de la red).

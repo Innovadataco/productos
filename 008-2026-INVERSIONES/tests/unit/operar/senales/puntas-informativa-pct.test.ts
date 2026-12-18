@@ -12,10 +12,10 @@ const sinFila = (compra: string, venta: string) => senalPuntas({ punta: punta(co
 const conUmbral = (compra: string, venta: string) => senalPuntas({ punta: punta(compra, venta), cantidad: 100n, umbrales: FILA_FICTICIA });
 
 describe("señal 7 · diferenciaPct", () => {
-  it("con fila trae compra, venta, diferencia, medio, diferenciaPct y hora (400 sobre el punto medio 15320: 2,6 %)", () => {
+  it("con fila trae compra, venta, diferencia, medio, diferenciaPct, hora y banda (400 sobre el punto medio 15320: 2,6 %)", () => {
     const s = conUmbral("15120", "15520");
     expect(s.estado).toBe("AVISO");
-    expect(Object.keys(s.valor!).sort()).toEqual(["compra", "diferencia", "diferenciaPct", "hora", "medio", "venta"]);
+    expect(Object.keys(s.valor!).sort()).toEqual(["banda", "compra", "diferencia", "diferenciaPct", "hora", "medio", "venta"]);
     expect(D(s.valor!.diferenciaPct).toDecimalPlaces(1).toString()).toBe("2.6");
   });
   it("es el MISMO texto que calcula `costoDePunta` (una sola fórmula), en varias puntas", () => {

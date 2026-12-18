@@ -11,11 +11,13 @@ import { jsonGuardado, huellaSimulacion, FORMATO_SIMULACION } from "./huella";
 import { PATRON_CONTROLES } from "./json";
 import { TOPE_VALOR_RECIBIDO } from "./recibidas";
 import { VERSION_VEREDICTO } from "@/operar/decision/parametros";
+import { CLAVE_PRECIO_ESCRITO, VALOR_PRECIO_ESCRITO } from "@/operar/pantalla/marca-precio-escrito";
+import { ordenDeSenales } from "@/operar/senales/orden-senales";
 import { esEstadoConUmbral, type EstadoSenal } from "@/operar/senales/tipos";
 import { CIFRAS_ORDEN } from "@/operar/senales/cifras-orden";
 import { HORA, tieneUmbral, umbralCumple, valorCumpleForma } from "./formas-valor";
-import { senalesDeVeredicto, traeSenales, traeUmbrales } from "./versiones-con-senales";
-import { ESQUEMA_ENTRADAS_DUENO, motivosSinDatoDe, ORDEN_SENALES_DUENO, ESQUEMA_PRECIO_DUENO, ESQUEMA_RESULTADO_DUENO, ESQUEMA_VERSIONES_DUENO, salioDeCopiar, type EntradasDueno, type PartesDeLaFilaDueno, type PrecioDueno, type ResultadoDueno, type VersionesDueno } from "./dto-dueno";
+import { senalesDeVeredicto, traeBanda, traeSenales, traeUmbrales } from "./versiones-con-senales";
+import { ESQUEMA_ENTRADAS_DUENO, motivosSinDatoDe, ESQUEMA_PRECIO_DUENO, ESQUEMA_RESULTADO_DUENO, ESQUEMA_VERSIONES_DUENO, salioDeCopiar, type EntradasDueno, type PartesDeLaFilaDueno, type PrecioDueno, type ResultadoDueno, type VersionesDueno } from "./dto-dueno";
 import { clavesSobrantes, type Esquema } from "./esquema-claves";
 import type { EntradasGuardadas, FilaSimulacion, JsonObjeto, JsonValor, PrecioUsado, ResultadoGuardado, VersionesGuardadas } from "./tipos";
 
@@ -219,9 +221,57 @@ function validarRecortadas(recortadas: unknown, recibidas: unknown): void {
 }
 
 const BASE_ENTRADAS = ["instrumentoId", "nemotecnico", "lado", "cantidad", "precioLimite", "comisionista", "saldo", "precioActual", "punta", "recibidas"];
+/** E3b (a) · D9 · las entradas de una fila v7 guardan además lo de la banda de las puntas (`banda`); las de la v5 y la v6 no (se leen como hoy). */
+const BASE_ENTRADAS_V7 = [...BASE_ENTRADAS, "banda"];
+/** La banda y la tolerancia de la fila de umbrales en texto decimal sin signo ni exponente (la misma regla del umbral que se guarda: `DECIMAL_UMBRAL`, formas-valor.ts). */
+const PCT_BANDA = /^\d{1,24}(\.\d{1,24})?$/;
 
-function validarEntradas(e: unknown): void {
-  const x = claves("entradas", e, esObjeto(e) && Object.hasOwn(e, "recortadas") ? [...BASE_ENTRADAS, "recortadas"] : BASE_ENTRADAS);
+/**
+ * E3b (a) · `entradas.banda` de la v7: {precioTrii, bandaPct, toleranciaPct}. El precio de trii lleva su marca `escritoPorJelk: true` o es null, y la marca NO PUEDE MENTIR: existe si y solo si `recibidas` trae la clave
+ * explícita con su valor exacto y hay precio actual escrito, y entonces el precio es el de las entradas. La banda y la tolerancia van las dos (texto decimal) o las dos null (sin fila de umbrales).
+ */
+function validarBanda(banda: unknown, entradas: Record<string, unknown>): void {
+  const campo = "entradas.banda";
+  const b = claves(campo, banda, ["precioTrii", "bandaPct", "toleranciaPct"]);
+  const recibidas = entradas.recibidas as Record<string, unknown>;
+  const escrito = esTexto(entradas.precioActual) && recibidas[CLAVE_PRECIO_ESCRITO] === VALOR_PRECIO_ESCRITO;
+  if (b.precioTrii === null) {
+    if (escrito) falla(campo);
+  } else {
+    const t = claves(campo, b.precioTrii, ["precio", "escritoPorJelk"]);
+    if (!escrito || t.escritoPorJelk !== true || t.precio !== entradas.precioActual) falla(campo);
+  }
+  if ((b.bandaPct === null) !== (b.toleranciaPct === null)) falla(campo);
+  for (const pct of [b.bandaPct, b.toleranciaPct]) if (pct !== null && (!esTexto(pct) || !PCT_BANDA.test(pct))) falla(campo);
+}
+
+/** E3b (a) · la banda y la fila de umbrales no se separan: `bandaPct` es null si y solo si `versiones.umbrales` es null (sin fila de umbrales no hay banda que guardar). */
+function exigirBandaCitada(entradas: unknown, versiones: unknown): void {
+  if (!esObjeto(entradas) || !esObjeto(versiones) || !traeBanda(versiones.veredicto) || !esObjeto(entradas.banda)) return;
+  if ((entradas.banda.bandaPct === null) !== (versiones.umbrales === null)) falla("entradas.banda");
+}
+
+/**
+ * E3b (a) · D3 · la banda de las puntas y el precio de trii de las entradas dicen lo mismo: cuando las puntas traen valor, `valor.banda` es REVISADA si y solo si `entradas.banda.precioTrii` no es nulo
+ * (SIN_PRECIO_TRII si y solo si es nulo). Sin valor en las puntas (SIN_DATO) no hay estado que cruzar, salvo LIMITES_DE_BANDA (A4): coincidir con un límite de la banda es imposible sin precio de trii marcado, así que exige `precioTrii` no nulo.
+ * Además (MEDIUM-2): `precio.fuente` YAHOO exige `precioTrii` nulo. Va después de `validarResultado`, que ya garantizó que `valor.banda` es uno de los dos estados y que el motivo es de la lista de la versión.
+ */
+function exigirBandaCoherente(entradas: unknown, resultado: unknown, versiones: unknown, precio: unknown): void {
+  if (!esObjeto(entradas) || !esObjeto(versiones) || !traeBanda(versiones.veredicto) || !esObjeto(entradas.banda)) return;
+  // MEDIUM-2 · segunda capa: un precio de Yahoo no es un precio de trii escrito por el dueño (el servidor ignora la marca si llega `instanteYahoo`): fuente YAHOO exige `precioTrii` nulo.
+  if (esObjeto(precio) && precio.fuente === "YAHOO" && entradas.banda.precioTrii !== null) falla("entradas.banda");
+  if (!esObjeto(resultado) || !esObjeto(resultado.senales) || !Array.isArray(resultado.senales.lista)) return;
+  const puntas: unknown = resultado.senales.lista.find((l: unknown) => esObjeto(l) && l.clave === "puntas");
+  if (!esObjeto(puntas)) return;
+  // A4 · sin precio de trii marcado la banda no se revisa: unas puntas SIN_DATO «LIMITES_DE_BANDA» (sin valor) son imposibles. El motivo ya lo validó `validarResultado` (solo existe en la lista v3).
+  if (puntas.motivoSinDato === "LIMITES_DE_BANDA" && entradas.banda.precioTrii === null) falla("entradas.banda");
+  if (!esObjeto(puntas.valor)) return;
+  if ((puntas.valor.banda === "REVISADA") !== (entradas.banda.precioTrii !== null)) falla("entradas.banda");
+}
+
+function validarEntradas(e: unknown, conBanda: boolean): void {
+  const base = conBanda ? BASE_ENTRADAS_V7 : BASE_ENTRADAS;
+  const x = claves("entradas", e, esObjeto(e) && Object.hasOwn(e, "recortadas") ? [...base, "recortadas"] : base);
   if (!esTexto(x.instrumentoId) || !ID.test(x.instrumentoId)) falla("entradas.instrumentoId");
   if (!esTexto(x.nemotecnico) || x.nemotecnico.length < 1 || x.nemotecnico.length > MAX_NEMOTECNICO) falla("entradas.nemotecnico");
   if (!esTexto(x.lado) || !LADOS.includes(x.lado)) falla("entradas.lado");
@@ -233,6 +283,7 @@ function validarEntradas(e: unknown): void {
   validarPunta(x.punta);
   validarRecibidas(x.recibidas);
   if (Object.hasOwn(x, "recortadas")) validarRecortadas(x.recortadas, x.recibidas);
+  if (conBanda) validarBanda(x.banda, x);
 }
 
 function validarPrecio(p: unknown): void {
@@ -319,30 +370,33 @@ interface ResumenUmbrales {
 }
 
 /**
- * E2' · `resultado.senales` (no nulo): versión, las 6 señales en su orden, sin color, con el estado coherente con `valor`, `umbral` y `motivoSinDato`, y la historia.
+ * E2' · `resultado.senales` (no nulo): versión, las señales en su orden (6 en la v5 y la v6; 7 en la v7, la vigente), sin color, con el estado coherente con `valor`, `umbral` y `motivoSinDato`, y la historia.
  * E3' T5a · por versión: la v5 («senales-v1») solo INFORMATIVA o SIN_DATO con umbral null y sin SIN_UMBRALES (una v5 guardada nunca lo trae).
- * La v6 («senales-v2»): las señales con umbral (`tieneUmbral`) traen SIEMPRE su umbral (AVISO, SIN_AVISO y SIN_DATO con fila) o son SIN_UMBRALES con umbral null; no hay INFORMATIVA en ellas.
+ * La v6 («senales-v2») y la v7 («senales-v3»): las señales con umbral (`tieneUmbral`, por versión: la 1, la 2 y la 7; en la v3 también la 5) traen SIEMPRE su umbral (AVISO, SIN_AVISO y SIN_DATO con fila) o son SIN_UMBRALES con umbral null; no hay INFORMATIVA en ellas.
+ * E3b · la lista, su orden y la forma de cada valor son los de la versión de la fila: la v6 son seis (sin `historia`, sin `banda` en las puntas, sin LIMITES_DE_BANDA); la v7, siete.
  * Devuelve el resumen de esas líneas (v6) para cruzarlo con `versiones.umbrales`; null en la v5.
  */
 function validarSenales(senales: unknown, veredicto: unknown): ResumenUmbrales | null {
   const campo = "resultado.senales";
   const x = claves(campo, senales, ["version", "lista", "historia"]);
   const version = senalesDeVeredicto(veredicto);
-  if (version === undefined) return falla(campo);
+  // E3b · la lista (qué señales y en qué orden) y las formas de sus valores son las de la versión de las señales de la fila, no las vigentes.
+  const orden = ordenDeSenales(version);
+  if (version === undefined || orden === undefined) return falla(campo);
   if (x.version !== version) falla(campo);
   const conUmbrales = traeUmbrales(veredicto);
   const h = claves(campo, x.historia, ["usados", "noVerificados"]);
   if (!esContador(h.usados) || !esContador(h.noVerificados) || h.noVerificados > h.usados) falla(campo);
   const lista: unknown = x.lista;
-  if (!Array.isArray(lista) || lista.length !== ORDEN_SENALES_DUENO.length) return falla(campo);
+  if (!Array.isArray(lista) || lista.length !== orden.length) return falla(campo);
   let conUmbral = 0;
   let sinUmbrales = 0;
-  ORDEN_SENALES_DUENO.forEach((clave, i) => {
+  orden.forEach((clave, i) => {
     const l = claves(campo, lista[i] as unknown, ["clave", "estado", "valor", "umbral", "motivoSinDato"]);
     if (l.clave !== clave) falla(campo);
-    const delUmbral = conUmbrales && tieneUmbral(clave);
+    const delUmbral = conUmbrales && tieneUmbral(clave, version);
     if (delUmbral && esEstadoConUmbral(l.estado as EstadoSenal)) {
-      if (!valorCumpleForma(clave, l.valor, true) || !umbralCumple(clave, l.umbral) || l.motivoSinDato !== null) falla(campo);
+      if (!valorCumpleForma(clave, l.valor, true, version) || !umbralCumple(clave, l.umbral, version) || l.motivoSinDato !== null) falla(campo);
       conUmbral += 1;
       return;
     }
@@ -356,7 +410,7 @@ function validarSenales(senales: unknown, veredicto: unknown): ResumenUmbrales |
       return;
     }
     // SIN_DATO en una señal con umbral: sin fila (SIN_UMBRALES) va con umbral null; con fila, con su umbral.
-    if (l.motivoSinDato === "SIN_UMBRALES" ? l.umbral !== null : !umbralCumple(clave, l.umbral)) falla(campo);
+    if (l.motivoSinDato === "SIN_UMBRALES" ? l.umbral !== null : !umbralCumple(clave, l.umbral, version)) falla(campo);
     if (l.motivoSinDato === "SIN_UMBRALES") sinUmbrales += 1;
     else conUmbral += 1;
   });
@@ -395,7 +449,7 @@ function validarResultado(r: unknown, veredicto: unknown): ResumenUmbrales | nul
 }
 
 /**
- * E3' T5a · el invariante entre las líneas y `versiones.umbrales`: la referencia NO nula <=> toda línea de una clave con umbral (`tieneUmbral`: la lista de las claves de `ClaveConUmbral` que están en las 6) trae su umbral;
+ * E3' T5a · el invariante entre las líneas y `versiones.umbrales`: la referencia NO nula <=> toda línea de una clave con umbral (`tieneUmbral`: la lista de las claves de `ClaveConUmbral` que están en las de la versión: 6 en la v6, 7 en la v7) trae su umbral;
  * la referencia nula <=> todas son SIN_UMBRALES. Una mezcla no la emite el dominio (una sola lectura de umbrales por orden) y se rechaza.
  */
 function exigirUmbralesCitados(versiones: unknown, resumen: ResumenUmbrales | null): void {
@@ -539,10 +593,12 @@ export function validarPartesLeidas(partes: PartesSinTipo): void {
   const versiones: unknown = partes.versiones;
   // La fila del dueño (v4 y v5, caja NO_APLICA) pasa por el DTO cerrado: una clave de más, también en lo anidado, se rechaza. La v4 no trae `tipo` ni `senales` y se lee como está (el esquema solo mira lo que sobra).
   if (esObjeto(versiones) && versiones.fuenteCaja === "NO_APLICA") exigirDtoDelDueno(partes);
-  validarEntradas(partes.entradas);
+  validarEntradas(partes.entradas, esObjeto(versiones) && traeBanda(versiones.veredicto));
   validarPrecio(partes.precio);
   validarVersiones(partes.versiones, saldoDe(partes.entradas));
   exigirUmbralesCitados(versiones, validarResultado(partes.resultado, esObjeto(versiones) ? versiones.veredicto : undefined));
+  exigirBandaCitada(partes.entradas, versiones);
+  exigirBandaCoherente(partes.entradas, partes.resultado, versiones, partes.precio);
 }
 
 /** E2' · la forma de `resultado` según la versión (para `leerSenalesGuardadas`): lanza FORMA igual que la lectura de la fila. */
@@ -553,10 +609,12 @@ export function validarResultadoLeido(resultado: unknown, versiones: unknown): v
 /** El cuerpo común, no exportado: valida forma, controles y topes y arma la fila. `dueno` lo fija quien llama (no un dato de las partes): con él, el DTO cerrado y `fuenteCaja` NO_APLICA se exigen siempre. */
 function construirFila(partes: PartesDeLaFila, dueno: boolean): FilaValidada {
   if (dueno) exigirDtoDelDueno(partes);
-  validarEntradas(partes.entradas);
+  validarEntradas(partes.entradas, esObjeto(partes.versiones) && traeBanda(partes.versiones.veredicto));
   validarPrecio(partes.precio);
   validarVersiones(partes.versiones, partes.entradas.saldo);
   exigirUmbralesCitados(partes.versiones, validarResultado(partes.resultado, esObjeto(partes.versiones) ? partes.versiones.veredicto : undefined));
+  exigirBandaCitada(partes.entradas, partes.versiones);
+  exigirBandaCoherente(partes.entradas, partes.resultado, partes.versiones, partes.precio);
   const guardadas = {
     entradas: jsonGuardado(partes.entradas),
     precio: jsonGuardado(partes.precio),

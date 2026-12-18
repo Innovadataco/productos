@@ -7,7 +7,7 @@
  *  - Yahoo: con la foto sin tocar la línea de condiciones dice «Yahoo» con su hora; con el campo editado, «escrito por usted en trii Pro».
  * D-039 fase 1 (evidencia 4 del Líder: D-038 sigue funcionando), cada caso con un dueño propio (`entradasDe` espera 1 fila por usuario):
  *  a) simular SIN saldo guarda la SIM (el formulario no tiene el campo; `entradas.saldo` null; D-039 fase 2: la fila no cita la caja, `fuenteCaja` NO_APLICA, y ni la respuesta del POST ni la fila traen nada del portafolio);
- *  b) la SIM nueva trae `versiones.veredicto` = "veredicto-v6" (E3' T5a; la v5 era la de D-039 fase 2) y la pantalla muestra su número;
+ *  b) la SIM nueva trae `versiones.veredicto` = "veredicto-v7" (E3b: la v6 era la de E3' T5a y la v5 la de D-039 fase 2) y la pantalla muestra su número;
  *  c) una SIM vieja v2 (FIXTURE ficticia, sembrada con Prisma, sin SQL) se sigue leyendo: pasa los validadores de la fila, su huella recalculada con el código actual es la
  *     guardada y conserva "veredicto-v2";
  *  d) la fila v3 no trae NINGUNA clave del plan (CLAVES_DEL_PLAN, misma función de comprobación) y la fixture v2 SÍ las trae (control positivo); `versiones.plan` null en la v3.
@@ -209,7 +209,7 @@ test.describe("D-039 fase 1: lo de D-038 sigue funcionando", () => {
   // El 400 del POST directo lo registra el navegador en la consola: es lo que se prueba.
   test.use({ erroresEsperados: [/\/api\/operar\/simular/] });
 
-  test("a) sin campo de saldo, simular guarda la SIM: saldo null, caja NO_APLICA y nada del portafolio en el POST ni en la fila; b) la fila nueva es veredicto-v6 y la pantalla muestra su número", async ({ page }, info: TestInfo) => {
+  test("a) sin campo de saldo, simular guarda la SIM: saldo null, caja NO_APLICA y nada del portafolio en el POST ni en la fila; b) la fila nueva es veredicto-v7 y la pantalla muestra su número", async ({ page }, info: TestInfo) => {
     const cuenta = await iniciarSesion(page, info, "dueno-fase1-guarda");
     await page.goto("/operar");
     const s = seccion(page);
@@ -237,7 +237,7 @@ test.describe("D-039 fase 1: lo de D-038 sigue funcionando", () => {
     expect(versiones.fuenteCaja, "la fila del dueño no cita la caja").toBe("NO_APLICA");
     expect(versiones, "sin certificación ni corte").not.toHaveProperty("certificacionId");
     expect(versiones, "sin certificación ni corte").not.toHaveProperty("fechaCorte");
-    expect(versiones.veredicto).toBe("veredicto-v6");
+    expect(versiones.veredicto).toBe("veredicto-v7");
     expect(fila.formato).toBe("simulacion-guardada-v1");
     await expect(numeroEnPantalla(page)).toHaveText(`SIM-${String(fila.numero).padStart(6, "0")}`);
     await expect(numeroEnPantalla(page)).toHaveText(NUMERO);
@@ -278,7 +278,7 @@ test.describe("D-039 fase 1: lo de D-038 sigue funcionando", () => {
     await simular(page);
     await expect(titulo(page)).toBeVisible();
     const nueva = await filaCompleta(cuenta.email);
-    expect((nueva.versiones as unknown as VersionesGuardadas).veredicto).toBe("veredicto-v6");
+    expect((nueva.versiones as unknown as VersionesGuardadas).veredicto).toBe("veredicto-v7");
     expect(clavesDelPlanEn(nueva), "la fila v3 (resultado y versiones) no trae ninguna clave del plan").toEqual([]);
     for (const clave of ["reglas", "suPlan"]) expect(JSON.stringify(nueva.resultado)).not.toContain(`"${clave}"`);
     expect(JSON.stringify(nueva.resultado)).not.toMatch(/Su plan dice|Plan vigente desde|MONTO_ORDEN_BAJO|veredicto-v2/);
@@ -307,7 +307,7 @@ test.describe("D-039 fase 1: lo de D-038 sigue funcionando", () => {
     await simular(page);
     await expect(titulo(page)).toBeVisible();
     const nueva = await filaCompleta(cuenta.email);
-    expect((nueva.versiones as unknown as VersionesGuardadas).veredicto).toBe("veredicto-v6");
+    expect((nueva.versiones as unknown as VersionesGuardadas).veredicto).toBe("veredicto-v7");
     expect(clavesDelDueno(filaDeLaBase(nueva), OPCIONES_FILA_DUENO)).toEqual([]);
   });
 

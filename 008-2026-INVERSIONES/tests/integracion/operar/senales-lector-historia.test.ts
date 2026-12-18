@@ -7,13 +7,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enSoloLectura } from "@/conciliacion/leer";
 import { FUENTE } from "@/precios/guardar";
 import { senalTendencia, type CierreDelDia } from "@/operar/senales/tendencia";
+import { MINIMO_CIERRES_HISTORIA, VENTANA_DIAS_HISTORIA } from "@/operar/senales/minimo-cierres";
+import { senalHistoria } from "@/operar/senales/historia";
+import { filaDelLector } from "../../unit/operar/senales/apoyo/lector-umbrales.ficticio";
 import { leerCierresDeSenales } from "@/operar/senales-servidor/leer-historia";
+import { leerCierresDeLaVentana } from "@/operar/senales-servidor/leer-ventana-historia";
 import { limpiarEspecies } from "../apoyo/limpiar-especies";
 
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-5);
-const NEMO = { grande: `FICT${corrida}G`, b249: `FICT${corrida}B`, c250: `FICT${corrida}C`, ajena: `FICT${corrida}X` } as const;
-const ids: Record<keyof typeof NEMO, string> = { grande: "", b249: "", c250: "", ajena: "" };
+const NEMO = { grande: `FICT${corrida}G`, b249: `FICT${corrida}B`, c250: `FICT${corrida}C`, ajena: `FICT${corrida}X`, v199: `FICT${corrida}D`, v200: `FICT${corrida}E`, b364: `FICT${corrida}F`, b365: `FICT${corrida}H` } as const;
+const ids: Record<keyof typeof NEMO, string> = { grande: "", b249: "", c250: "", ajena: "", v199: "", v200: "", b364: "", b365: "" };
 const HOY = new Date("2027-06-15T00:00:00.000Z"); // un martes
 const DIA_MS = 86_400_000;
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -67,6 +71,14 @@ beforeAll(async () => {
   // Los bordes: 249 y 250 cierres exactos.
   await db.precioCierre.createMany({ data: diasHabiles(249).map((d, j) => ({ ...base_, instrumentoId: ids.b249, fecha: d, precio: D(precioLiso(j)) })) });
   await db.precioCierre.createMany({ data: diasHabiles(250).map((d, j) => ({ ...base_, instrumentoId: ids.c250, fecha: d, precio: D(precioLiso(j)) })) });
+  // E3b (a) · los bordes de la ventana de la señal 5: 199 y 200 cierres dentro de (hoy−365, hoy], y el día 364 (entra) frente al 365 (no entra) con 199 más recientes.
+  await db.precioCierre.createMany({ data: diasHabiles(199).map((d, j) => ({ ...base_, instrumentoId: ids.v199, fecha: d, precio: D(precioLiso(j)) })) });
+  await db.precioCierre.createMany({ data: diasHabiles(200).map((d, j) => ({ ...base_, instrumentoId: ids.v200, fecha: d, precio: D(precioLiso(j)) })) });
+  for (const [k, atras] of [["b364", 364], ["b365", 365]] as const) {
+    await db.precioCierre.createMany({
+      data: [...diasHabiles(199), new Date(HOY.getTime() - atras * DIA_MS)].map((d, j) => ({ ...base_, instrumentoId: ids[k], fecha: d, precio: D(precioLiso(j)) })),
+    });
+  }
   // Otra especie FICT: 5 cierres que no pueden entrar a ninguna lectura de las demás.
   await db.precioCierre.createMany({ data: diasHabiles(5).map((d, j) => ({ ...base_, instrumentoId: ids.ajena, fecha: d, precio: D(9000 + j) })) });
 }, 120_000);
@@ -184,5 +196,95 @@ describe("lector de historia · los bordes de 249 y 250 cierres (§1c:129)", () 
     const r = await leer(ids.ajena);
     expect(r.cierres).toHaveLength(5);
     expect(r.cierres.every((c) => Number(c.precio.toFixed()) >= 9000)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+// E3b (a) · A4 · el lector PROPIO de la señal 5 (leerCierresDeLaVentana): la ventana (hoy−365, hoy], sin `take`. Mismas exclusiones que el de las señales 6 y 8 (otra fuente, retirado, posterior a hoy, otra especie), se tenga o no la especie.
+// R4: la serie «grande» (300 hábiles) tiene MÁS de 250 cierres dentro de la ventana y sus 50 más viejos son salvajes: el lector de los 250 los recorta y el de la ventana no, así que el máximo y el conteo de la 5 salen distintos.
+const RELOJ_5 = iso(HOY);
+const DESDE_5 = new Date(HOY.getTime() - VENTANA_DIAS_HISTORIA * DIA_MS);
+const leerVentana = (instrumentoId: string) => enSoloLectura(db, (tx) => leerCierresDeLaVentana(tx, instrumentoId, HOY));
+
+describe("lector de la ventana de la señal 5 · serie grande (300 cierres, más de 250 dentro de la ventana)", () => {
+  it("R4 · trae TODOS los cierres de la ventana, no los 250 más nuevos: el conteo y el máximo de la 5 cambian frente al lector de la 6", async () => {
+    const dentro = serieGrande.filter((f) => new Date(`${f.dia}T00:00:00Z`) > DESDE_5);
+    expect(dentro.length).toBeGreaterThan(250); // la siembra muerde: hay más de 250 en la ventana
+    const r = await leerVentana(ids.grande);
+    expect(pares(r)).toEqual(esperados(dentro));
+    // el lector de los 250 recorta justo lo que la 5 necesita (los viejos salvajes de la ventana)
+    const de250 = (await leer(ids.grande)).cierres;
+    expect(de250).toHaveLength(250);
+    expect(r.length).toBeGreaterThan(de250.length);
+  });
+
+  it("R4 · con la fila de umbrales, la 5 sobre la ventana completa ve el máximo salvaje (9000) y cuenta TODOS los cierres; sobre los 250 más nuevos no lo ve", async () => {
+    const umbrales = await filaDelLector();
+    const completa = senalHistoria({ cierres: await leerVentana(ids.grande), hoy: RELOJ_5, precio: D("2000"), umbrales });
+    const recortada = senalHistoria({ cierres: (await leer(ids.grande)).cierres, hoy: RELOJ_5, precio: D("2000"), umbrales });
+    const dentro = serieGrande.filter((f) => new Date(`${f.dia}T00:00:00Z`) > DESDE_5);
+    expect(completa.valor?.cierresEnVentana).toBe(dentro.length);
+    expect(completa.valor?.maximo52.precio).toBe("9000");
+    expect(recortada.valor?.cierresEnVentana).toBe(250);
+    expect(recortada.valor?.maximo52.precio).not.toBe("9000");
+  });
+
+  it("deja fuera lo mismo que el lector de los 250: un retirado, un posterior a hoy, otra fuente y otra especie; una fila por día en orden ascendente", async () => {
+    const r = await leerVentana(ids.grande);
+    const precios = r.map((c) => c.precio.toFixed());
+    for (const intruso of ["777", "4242", "3131", "3232", "9001"]) expect(precios).not.toContain(intruso);
+    expect(r.every((c) => c.dia <= iso(HOY))).toBe(true);
+    const dias = r.map((c) => c.dia);
+    expect(new Set(dias).size).toBe(dias.length);
+    expect(dias).toEqual([...dias].sort());
+    // del día retirado entra solo la versión nueva (la vigente)
+    const retirado = serieGrande[200]!;
+    expect(r.filter((c) => c.dia === retirado.dia).map((c) => c.precio.toFixed())).toEqual([D(retirado.precio).toFixed()]);
+  });
+
+  it("el lector no escribe: corre en solo lectura y no deja filas nuevas", async () => {
+    const antes = await db.precioCierre.count({ where: { instrumentoId: ids.grande } });
+    await leerVentana(ids.grande);
+    expect(await db.precioCierre.count({ where: { instrumentoId: ids.grande } })).toBe(antes);
+  });
+});
+
+describe("lector de la ventana de la señal 5 · los bordes: 199 y 200 cierres dentro de la ventana, el día 364 y el día 365", () => {
+  const señalCon = async (id: string) => senalHistoria({ cierres: await leerVentana(id), hoy: RELOJ_5, precio: D("2000"), umbrales: await filaDelLector() });
+
+  it("199 cierres: el lector trae 199 y la 5 sale SIN_DATO HISTORIA_INSUFICIENTE", async () => {
+    expect(MINIMO_CIERRES_HISTORIA).toBe(200);
+    expect(await leerVentana(ids.v199)).toHaveLength(199);
+    expect(await señalCon(ids.v199)).toMatchObject({ estado: "SIN_DATO", motivoSinDato: "HISTORIA_INSUFICIENTE", valor: null });
+  });
+  it("200 cierres: el lector trae 200 y la 5 sale con valor, y cuenta 200 (la especie no tiene órdenes ni lotes: «se tenga o no»)", async () => {
+    expect(await db.orden.count({ where: { instrumentoId: ids.v200 } })).toBe(0);
+    expect(await db.lote.count({ where: { instrumentoId: ids.v200 } })).toBe(0);
+    expect(await leerVentana(ids.v200)).toHaveLength(200);
+    const s = await señalCon(ids.v200);
+    expect(["AVISO", "SIN_AVISO"]).toContain(s.estado);
+    expect(s.valor).toMatchObject({ cierresEnVentana: 200 });
+  });
+  it("el cierre de hace 364 días ENTRA (199 + 1 = 200: la 5 tiene valor) y el de hace 365 días NO entra (199: historia insuficiente)", async () => {
+    const dentro = await leerVentana(ids.b364);
+    expect(dentro).toHaveLength(200);
+    expect(dentro[0]!.dia).toBe(iso(new Date(HOY.getTime() - 364 * DIA_MS)));
+    expect(await señalCon(ids.b364)).toMatchObject({ valor: { cierresEnVentana: 200 } });
+    const fuera = await leerVentana(ids.b365);
+    expect(fuera).toHaveLength(199);
+    expect(fuera.map((c) => c.dia)).not.toContain(iso(new Date(HOY.getTime() - 365 * DIA_MS)));
+    expect(await señalCon(ids.b365)).toMatchObject({ estado: "SIN_DATO", motivoSinDato: "HISTORIA_INSUFICIENTE" });
+  });
+  it("las series de 249 y 250 cierres (bordes de la 6) quedan dentro de la ventana de la 5: la 5 tiene valor con las dos", async () => {
+    for (const id of [ids.b249, ids.c250]) expect((await señalCon(id)).valor).not.toBeNull();
+  });
+  it("una especie sin cierres: vacío (la 5 saldrá SIN_DATO); la otra especie FICT no se mezcla (solo sus 5 cierres)", async () => {
+    const sinCierres = await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico: `FICT${corrida}Y`, nombre: "Especie ficticia sin cierres" } });
+    try {
+      expect(await leerVentana(sinCierres.id)).toEqual([]);
+    } finally {
+      await limpiarEspecies(db, { instrumentos: [sinCierres.id], cargas: [] });
+    }
+    expect(await leerVentana(ids.ajena)).toHaveLength(5);
   });
 });

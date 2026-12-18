@@ -304,7 +304,7 @@ describe("criterio 5 · lo que trae la fila", () => {
     expect(versiones["fuenteCaja"]).toBe("NO_APLICA");
     expect(versiones).not.toHaveProperty("certificacionId");
     expect(versiones).not.toHaveProperty("fechaCorte");
-    expect(versiones["veredicto"]).toBe("veredicto-v6");
+    expect(versiones["veredicto"]).toBe("veredicto-v7");
     // D-039 fase 2: lo guardado es lo que recibió el dueño (su vista), sin la pestaña práctica ni nada del portafolio.
     const resultado = fila.resultado as { practica: unknown; tecnica: Record<string, unknown>; decisionEnviada: boolean; decisionNoEnviada: unknown; degradadas: unknown[] };
     expect(resultado.practica).toBeNull();
@@ -511,7 +511,7 @@ describe("criterio 4 (D-039) · sin saldo escrito y sin plan en lo que se guarda
     expect(fila.saldo).toBeNull();
     expect((fila.versiones as { fuenteCaja: string }).fuenteCaja).toBe("NO_APLICA");
     expect(clavesDelDueno(filaDeLaBase(fila), OPCIONES_FILA_DUENO)).toEqual([]);
-    expect((fila.versiones as { veredicto: string }).veredicto).toBe("veredicto-v6");
+    expect((fila.versiones as { veredicto: string }).veredicto).toBe("veredicto-v7");
     expect(fila.formato).toBe("simulacion-guardada-v1");
     expect(huellaSimulacion({ formato: fila.formato, entradas: fila.entradas as never, precio: fila.precio as never, versiones: fila.versiones as never })).toBe(fila.huella);
   }, 90_000);

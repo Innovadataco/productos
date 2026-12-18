@@ -7,10 +7,11 @@ import { ENTERO_CANTIDAD_DESDE, valorCumpleForma } from "@/operar/guardadas/form
 import { leerFilaGuardada } from "@/operar/guardadas/senales-guardadas";
 import { CIFRAS_CANTIDAD_DESDE } from "@/operar/senales/comision";
 import { filaV6, LISTA_V6_FICTICIA } from "./apoyo/fila-v6.ficticio";
+import { a7Lineas } from "./apoyo/fila-v7.ficticio";
 
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
 const listaCon = (cantidadDesde: unknown) => LISTA_V6_FICTICIA.map((l) => (l.clave === "comision" ? { ...l, valor: { total: "330.0000", pct: "0.3000", cantidadDesde } } : l));
-const origen = (cantidadDesde: unknown) => ({ lista: listaCon(cantidadDesde).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
+const origen = (cantidadDesde: unknown) => ({ lista: a7Lineas(listaCon(cantidadDesde)).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
 function falloDeLectura(cantidadDesde: unknown): string {
   try {
     leerFilaGuardada(filaV6({ lista: listaCon(cantidadDesde) }));

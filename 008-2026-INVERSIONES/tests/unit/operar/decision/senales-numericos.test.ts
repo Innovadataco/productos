@@ -10,6 +10,7 @@ import { FORMAS_VALOR } from "@/operar/guardadas/formas-valor";
 import { senalComision } from "@/operar/senales/comision";
 import { senalDividendo } from "@/operar/senales/dividendo";
 import { senalGananciaReal } from "@/operar/senales/ganancia-real";
+import { senalHistoria } from "@/operar/senales/historia";
 import { senalNoPerder } from "@/operar/senales/no-perder";
 import { senalPuntas } from "@/operar/senales/puntas";
 import { senalTendencia, type CierreDelDia } from "@/operar/senales/tendencia";
@@ -87,7 +88,7 @@ describe("una prueba cruza la lista con FORMAS_VALOR: una clave nueva no se cuel
   });
 });
 
-// ---- la salida REAL de los constructores (las 6 señales), copiada como la copia el servidor
+// ---- la salida REAL de los constructores (las 7 señales de la v3), copiada como la copia el servidor
 const dia = (iso: string): Date => new Date(`${iso}T00:00:00Z`);
 const HOY = dia("2026-12-07");
 const CAL: CalendarioBvc = { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026, 2027]) };
@@ -103,13 +104,15 @@ function reales(lado: "COMPRA" | "VENTA", decretos: DecretoVigente[], umbrales: 
     senalComision({ lado, cantidad: 37n, precio: D("8430.55"), tarifas: dosLados(), umbrales } as never),
     senalNoPerder(orden),
     senalGananciaReal(orden),
+    senalHistoria({ cierres: cierres(260), hoy: "2026-12-07", precio: D("8430.55"), umbrales } as never),
     senalTendencia({ cierres: cierres(260) }),
     senalPuntas({ punta: leerPunta("15120", "15520", "10:35"), cantidad: 37n, umbrales } as never),
   ];
   return copiarSenalesDueno({ lista, historia: { usados: 260, noVerificados: 3 } });
 }
-const ESTADOS_CON_FILA = ["dividendo:AVISO:null", "comision:AVISO:null", "no-perder:INFORMATIVA:null", "ganancia-real:INFORMATIVA:null", "tendencia:INFORMATIVA:null", "puntas:AVISO:null"];
-const ESTADOS_DE_VISTA = ["AVISO", "AVISO", "INFORMATIVA", "INFORMATIVA", "INFORMATIVA", "AVISO"];
+// la 5: el precio de la orden (8.430,55) queda sobre el máximo de los cierres ficticios (~1.100): avisa («sobre el máximo del año»).
+const ESTADOS_CON_FILA = ["dividendo:AVISO:null", "comision:AVISO:null", "no-perder:INFORMATIVA:null", "ganancia-real:INFORMATIVA:null", "historia:AVISO:null", "tendencia:INFORMATIVA:null", "puntas:AVISO:null"];
+const ESTADOS_DE_VISTA = ["AVISO", "AVISO", "INFORMATIVA", "INFORMATIVA", "AVISO", "INFORMATIVA", "AVISO"];
 describe("la salida real de los constructores pasa el control sin degradar", () => {
   // E3' · los constructores se llaman con la fila de umbrales que entrega el lector (marca A6, `filaDelLector`), así dividendo, comisión y puntas dan su valor y esta prueba vuelve a controlar su contenido numérico.
   const CASOS = [
@@ -118,17 +121,21 @@ describe("la salida real de los constructores pasa el control sin degradar", () 
     ["COMPRA con el dividendo en dólares", "COMPRA", [{ ...decreto(), id: "usd-1", moneda: "USD", valorPorAccion: D("0.25") }]],
     ["VENTA con el dividendo en dólares", "VENTA", [{ ...decreto(), id: "usd-1", moneda: "USD", valorPorAccion: D("0.25") }]],
   ] as const;
-  it.each(CASOS)("%s: las seis salen, ninguna degrada y nada dice «—»", async (_n, lado, decretos) => {
+  it.each(CASOS)("%s: las siete salen, ninguna degrada y nada dice «—»", async (_n, lado, decretos) => {
     const s = reales(lado, [...decretos] as DecretoVigente[], await filaDelLector());
     expect(s.lista.map((l) => `${l.clave}:${l.estado}:${l.motivoSinDato}`)).toEqual(ESTADOS_CON_FILA);
     const v = aVistaSenales(s);
     expect(v).not.toBeNull();
-    expect(v!.lineas).toHaveLength(6);
+    expect(v!.lineas).toHaveLength(7);
     expect(v!.lineas.map((l) => l.estado)).toEqual(ESTADOS_DE_VISTA);
     expect(v!.lineas.every((l) => l.estado !== "SIN_DATO" && !l.texto.includes("—"))).toBe(true);
     expect(new Prisma.Decimal(s.historia.usados).isFinite()).toBe(true);
     // el contenido numérico de las tres señales con umbral: su valor viaja (no null) y cada campo numérico pasa el control
-    for (const clave of ["dividendo", "comision", "puntas"]) expect(linea(s.lista, clave).valor, clave).not.toBeNull();
+    for (const clave of ["dividendo", "comision", "historia", "puntas"]) expect(linea(s.lista, clave).valor, clave).not.toBeNull();
+    // la 5 con su valor real: 260 cierres en la ventana, y el texto sale con las cifras de verdad (nada de «—»)
+    expect(linea(s.lista, "historia").valor).toMatchObject({ cierresEnVentana: 260, extremoCercano: "MAXIMO", fueraDelRango: true });
+    expect(v!.avisos.map((a) => a.texto)).toContain("Precio: sobre el máximo del año");
+    expect(v!.lineas[4]!.texto).toMatch(/^Historia: máximo de 52 semanas \$ [\d.]+(,\d+)?, mínimo \$ [\d.]+(,\d+)?; el precio de la orden está sobre el máximo y a [\d.,]+ % del mínimo · 260 cierres · media de 50 \$ /);
   });
   it("COMPRA en pesos · el contenido numérico de dividendo, comisión y puntas viaja y se dice bien (cuentas a mano: 2,613719 × 37 = 96,707603; 14875 / (37 × 8430,55) = 4,77 %; 400 / 15320 = 2,61 %)", async () => {
     const s = reales("COMPRA", [decreto()], await filaDelLector());
@@ -139,20 +146,20 @@ describe("la salida real de los constructores pasa el control sin degradar", () 
     expect(textos[0]).toContain("en 8 días");
     expect(textos[0]).toContain("$ 96,71 por sus 37");
     expect(textos[1]).toContain("4,77 % de la orden");
-    expect(textos[5]).toContain("diferencia $ 400 (2,61 %)");
+    expect(textos[6]).toContain("diferencia $ 400 (2,61 %)");
   });
   it("COMPRA con el dividendo en dólares · el total es el valor por acción por las acciones (0,25 × 37 = 9,25)", async () => {
     const s = reales("COMPRA", [{ ...decreto(), id: "usd-1", moneda: "USD", valorPorAccion: D("0.25") }], await filaDelLector());
     expect(linea(s.lista, "dividendo").valor).toMatchObject({ moneda: "USD", valorPorAccion: "0.25", total: "9.25", acciones: "37" });
   });
-  it.each(CASOS)("%s · sin fila (umbrales null): dividendo, comisión y puntas dan SIN_UMBRALES y las otras tres siguen INFORMATIVA", (_n, lado, decretos) => {
+  it.each(CASOS)("%s · sin fila (umbrales null): dividendo, comisión, historia y puntas dan SIN_UMBRALES y las otras tres siguen INFORMATIVA", (_n, lado, decretos) => {
     const s = reales(lado, [...decretos] as DecretoVigente[], null);
     expect(s.lista.map((l) => `${l.clave}:${l.estado}:${l.motivoSinDato}`)).toEqual([
-      "dividendo:SIN_DATO:SIN_UMBRALES", "comision:SIN_DATO:SIN_UMBRALES", "no-perder:INFORMATIVA:null", "ganancia-real:INFORMATIVA:null", "tendencia:INFORMATIVA:null", "puntas:SIN_DATO:SIN_UMBRALES",
+      "dividendo:SIN_DATO:SIN_UMBRALES", "comision:SIN_DATO:SIN_UMBRALES", "no-perder:INFORMATIVA:null", "ganancia-real:INFORMATIVA:null", "historia:SIN_DATO:SIN_UMBRALES", "tendencia:INFORMATIVA:null", "puntas:SIN_DATO:SIN_UMBRALES",
     ]);
-    for (const clave of ["dividendo", "comision", "puntas"]) expect(linea(s.lista, clave).valor, clave).toBeNull();
+    for (const clave of ["dividendo", "comision", "historia", "puntas"]) expect(linea(s.lista, clave).valor, clave).toBeNull();
     const v = aVistaSenales(s);
     expect(v).not.toBeNull();
-    expect(v!.lineas.map((l) => l.estado)).toEqual(["SIN_DATO", "SIN_DATO", "INFORMATIVA", "INFORMATIVA", "INFORMATIVA", "SIN_DATO"]);
+    expect(v!.lineas.map((l) => l.estado)).toEqual(["SIN_DATO", "SIN_DATO", "INFORMATIVA", "INFORMATIVA", "SIN_DATO", "INFORMATIVA", "SIN_DATO"]);
   });
 });

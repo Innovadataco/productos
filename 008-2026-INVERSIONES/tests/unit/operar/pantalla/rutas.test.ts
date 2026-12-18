@@ -34,6 +34,7 @@ vi.mock("@/operar/tarifa/crear", () => ({ crearVersionTarifa }));
 // E2' · las señales del dueño leen los decretos de la especie y los cierres de la base; aquí la base es falsa: dobles para esas dos lecturas, para que el camino TARIFA de la señal 2 quede probado. El camino real lo prueba la integración (senales-dueno.test.ts).
 vi.mock("@/datos-oficiales/decretos/leer", async (importar) => ({ ...(await importar<typeof import("@/datos-oficiales/decretos/leer")>()), proximosPorMonedaDeEspecieEnFoto: async () => ({ pesos: [], usd: [] }) }));
 vi.mock("@/operar/senales-servidor/leer-historia", () => ({ leerCierresDeSenales: async () => ({ cierres: [], noVerificados: 0 }) }));
+vi.mock("@/operar/senales-servidor/leer-ventana-historia", () => ({ leerCierresDeLaVentana: async () => [] }));
 // E3' T3 · doble del lector de umbrales (el ensamblador lo llama): sirve la v1 ficticia (15 días, 1 %, 2 %) por el lector REAL, así la fila va marcada. Hasta T5a la copia del DTO rechaza el umbral.
 vi.mock("@/operar/senales/umbrales", async (importar) => {
   const real = await importar<typeof import("@/operar/senales/umbrales")>();
@@ -289,7 +290,7 @@ describe("POST /api/operar/simular · D-038: el dueño simula y guarda en la mis
     expect(fila.entradas.recibidas).toMatchObject({ cantidad: "3", precioLimite: "4.613,27", saldoComisionista: "" });
     expect(fila.precio.fuente).toBe("ULTIMO_CIERRE");
     // D-039 fase 2 · G2: la fila del dueño no cita la caja (ni certificación ni corte) y no trae el portafolio.
-    expect(fila.versiones).toMatchObject({ fuenteCaja: "NO_APLICA", veredicto: "veredicto-v6", reproduccion: { semilla: expect.any(Number), trayectorias: expect.any(Number) } });
+    expect(fila.versiones).toMatchObject({ fuenteCaja: "NO_APLICA", veredicto: "veredicto-v7", reproduccion: { semilla: expect.any(Number), trayectorias: expect.any(Number) } });
     expect(fila.versiones).not.toHaveProperty("certificacionId");
     expect(fila.versiones).not.toHaveProperty("fechaCorte");
     expect(fila.huella).toMatch(/^[0-9a-f]{64}$/);

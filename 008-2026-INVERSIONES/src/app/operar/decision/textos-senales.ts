@@ -1,7 +1,7 @@
 /**
  * E2' · D-039 fase 2 · los textos de las señales del dueño (D1 de E2-GATE1.md, con las decisiones de Fábrica del 10:41 y 10:50) y el texto de la ayuda del «?».
  * Dicen lo que se calculó con sus datos: no aconsejan ni juzgan (candado: tests/unit/operar/decision/lenguaje-senales.candado.test.ts). Las plantillas reciben cifras ya
- * escritas. Sin imports: lo usa el componente de cliente; el mínimo de cierres de la tendencia lo pasa quien llama (viene de MINIMO_CIERRES_TENDENCIA).
+ * escritas. Sin imports: lo usa el componente de cliente; los mínimos de cierres de la 5 y de la 6 los pasa quien llama (vienen de minimo-cierres.ts).
  */
 export const TEXTOS_SENALES = {
   /** Las señales sin umbral (3, 4 y 6) llevan esta palabra; las 1, 2 y 7 no (spec §1b). */
@@ -12,7 +12,7 @@ export const TEXTOS_SENALES = {
   /** La línea de las señales cuando se degradaron (D9), y de lo que no tiene dato en la vista principal («Sin dato: puntas, historia»). */
   sinDato: (nombres: readonly string[]): string => `Sin dato: ${nombres.join(", ")}`,
   /** Los nombres de las señales en las líneas de «sin dato». */
-  NOMBRE: { dividendo: "dividendo", comision: "comisión", "no-perder": "para no perder", "ganancia-real": "ganancia real", tendencia: "tendencia", puntas: "puntas" },
+  NOMBRE: { dividendo: "dividendo", comision: "comisión", "no-perder": "para no perder", "ganancia-real": "ganancia real", historia: "historia", tendencia: "tendencia", puntas: "puntas" },
   /** El nombre de la señal con su motivo, para la línea del final del detalle: «puntas, no las escribió». */
   conMotivo: (nombre: string, motivo: string): string => `${nombre}, ${motivo}`,
   /** Cuando las señales se degradaron no hay nombres que decir: una sola línea. */
@@ -36,15 +36,35 @@ export const TEXTOS_SENALES = {
   gananciaReal: (monto: string, costoPromedio: string): string => `Ganancia real ${monto} · costo promedio ${costoPromedio} por acción, ya con comisiones`,
   perdidaReal: (monto: string, costoPromedio: string): string => `Pérdida real ${monto} · costo promedio ${costoPromedio} por acción, ya con comisiones`,
   SIN_GANANCIA_NI_PERDIDA: (costoPromedio: string): string => `Sin ganancia ni pérdida · costo promedio ${costoPromedio} por acción, ya con comisiones`,
+  // ---- señal 5 · historia (E3b (a), textos autorizados por Fábrica Inv, 17-12). Las cifras llegan ya escritas; la señal solo dice lo que se calculó.
+  /** La palabra en negrita con la que empieza el detalle de la 5 (en el aviso de la vista principal es «Precio:», `PALABRA_AVISO`). */
+  PALABRA_DETALLE_HISTORIA: "Historia:",
+  /** Aviso del precio cerca de un extremo del año: «Precio: a 2,5 % del máximo del año». La cifra es el valor absoluto de la distancia. */
+  avisoHistoria: (distancia: string, extremo: "MAXIMO" | "MINIMO"): string => `Precio: a ${distancia} del ${extremo === "MAXIMO" ? "máximo" : "mínimo"} del año`,
+  /** Aviso con el precio fuera del rango del año: sin cifra. */
+  AVISO_SOBRE_EL_MAXIMO: "Precio: sobre el máximo del año",
+  AVISO_BAJO_EL_MINIMO: "Precio: bajo el mínimo del año",
+  /** Cada lado del detalle de la 5: la distancia al extremo, o que el precio queda fuera del rango. */
+  aDelMaximo: (distancia: string): string => `a ${distancia} del máximo`,
+  aDelMinimo: (distancia: string): string => `a ${distancia} del mínimo`,
+  SOBRE_EL_MAXIMO: "sobre el máximo",
+  BAJO_EL_MINIMO: "bajo el mínimo",
+  /** El detalle de la 5: «Historia: máximo de 52 semanas $ 16.900, mínimo $ 12.100; el precio de la orden está a 2,5 % del máximo y a 31 % del mínimo · 231 cierres · media de 50 $ 15.200, media de 200 $ 14.800». Las medias solo salen aquí y no avisan. */
+  historia: (maximo: string, minimo: string, delMaximo: string, delMinimo: string, cierres: number, media50: string, media200: string): string =>
+    `Historia: máximo de 52 semanas ${maximo}, mínimo ${minimo}; el precio de la orden está ${delMaximo} y ${delMinimo} · ${cierres} cierres · media de 50 ${media50}, media de 200 ${media200}`,
+  /** El umbral de la 5, al final de su línea de detalle. */
+  AVISA_A_MENOS_DE: (umbral: string): string => ` · avisa a menos de ${umbral}`,
   // ---- señal 6 · tendencia
   tendencia: (sentido: "SUBE" | "BAJA" | "IGUAL", diferencia: string, volatilidad: string): string =>
     `Tendencia: la media de 50 cierres ${sentido === "IGUAL" ? "es igual a la de 200" : `está ${diferencia} ${sentido === "SUBE" ? "sobre" : "bajo"} la de 200`} · volatilidad del mes ${volatilidad}`,
   noVerificados: (n: number, m: number): string => `${n} de los ${m} cierres que usa la tendencia no están verificados`,
   // ---- señal 7 · puntas
+  /** E3b (a) · la banda del precio de trii no se revisó (no hay precio escrito por el dueño): se dice al final de la línea, con aviso o sin él. Con la banda revisada no se agrega nada. */
+  SIN_PRECIO_TRII: " · sin precio de trii: no se revisó la banda",
   puntas: (compra: string, venta: string, diferencia: string, porcentaje: string): string => `Puntas: compra ${compra}, venta ${venta}, diferencia ${diferencia} (${porcentaje})`,
   // ---- E3' · T6 · los avisos (spec §1b) y el detalle con umbral (B4). Textos fijados por Fábrica (09-12, 11:20:16), con SIN_UMBRALES.
   /** La palabra en negrita con la que empieza cada aviso. */
-  PALABRA_AVISO: { dividendo: "Dividendo:", comision: "Comisión:", puntas: "Puntas:" },
+  PALABRA_AVISO: { dividendo: "Dividendo:", comision: "Comisión:", historia: "Precio:", puntas: "Puntas:" },
   /** Aviso del dividendo: «Dividendo: fecha ex en 8 días (17-jun-2027 · $ 420 por acción)»; en una venta, la frase de la spec (:49). */
   avisoDividendo: (dias: number, fechaEx: string, porAccion: string, vendeAntes: boolean): string =>
     `Dividendo: fecha ex en ${dias} ${dias === 1 ? "día" : "días"} (${fechaEx} · ${porAccion} por acción)${vendeAntes ? "; si vende antes, no lo recibe" : ""}`,
@@ -71,6 +91,8 @@ export const TEXTOS_SENALES = {
   CANTIDAD_SOBRE_LO_TENIDO: "la orden vende más acciones de las que tiene",
   FALTA_TARIFA_GANANCIA: "falta la tarifa de compra o de venta de Trii",
   historiaInsuficiente: (minimo: number): string => `historia insuficiente: menos de ${minimo} cierres`,
+  /** E3b (a) · la 5 mide la ventana de un año, no la serie entera: su texto es propio y no comparte constante con la 6 (`historiaInsuficiente`). */
+  historiaInsuficienteAnual: (minimo: number, dias: number): string => `historia insuficiente: menos de ${minimo} cierres en ${dias} días`,
   /** Fijado por Fábrica (09-12, 11:20:16) con los textos de T6. */
   SIN_UMBRALES: "no hay umbrales configurados",
   PUNTAS_NO_ESCRITAS: "no las escribió",
@@ -78,6 +100,8 @@ export const TEXTOS_SENALES = {
   NO_VALIDA: "no son válidas, se ignoraron",
   COMPRA_MAYOR_QUE_VENTA: "la compra es mayor que la venta, se ignoraron",
   HORA_NO_VALIDA: "la hora no es válida, se ignoraron",
+  /** E3b (a) · una punta coincide con un límite de la banda del precio de trii (T4). */
+  LIMITES_DE_BANDA: "límites de la banda, no son órdenes",
   /** Un motivo que este texto no conoce (la lista es cerrada, no ocurre): se dice sin inventar. */
   MOTIVO_DESCONOCIDO: "sin motivo registrado",
 } as const;

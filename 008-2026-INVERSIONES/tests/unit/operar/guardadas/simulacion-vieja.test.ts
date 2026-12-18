@@ -40,9 +40,9 @@ describe("la fila vieja (veredicto-v2) del fixture e2e", () => {
     expect(comoV3.huella).not.toBe(HUELLA_VIEJA);
     expect(armarFila(p).huella).toBe(HUELLA_VIEJA);
   });
-  it("las versiones: la vieja dice veredicto-v2 y el sistema de hoy escribe veredicto-v6", () => {
+  it("las versiones: la vieja dice veredicto-v2 y el sistema de hoy escribe veredicto-v7", () => {
     expect(VERSION_VEREDICTO_VIEJA).toBe("veredicto-v2");
-    expect(VERSION_VEREDICTO).toBe("veredicto-v6");
+    expect(VERSION_VEREDICTO).toBe("veredicto-v7");
     expect(vieja.versiones.veredicto).not.toBe(VERSION_VEREDICTO);
   });
   it("CONTROL POSITIVO: la función encuentra en la v2 TODAS las claves exportadas, y la lista exportada tiene nombres estables", () => {

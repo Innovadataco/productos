@@ -53,7 +53,7 @@ describe("veredicto · el borde del umbral y la versión", () => {
     expect(v.motivos).toEqual([{ codigo: "PROBABILIDAD_BAJA", probabilidad: 0.499, umbral: 0.5 }]);
   });
   it("sube la versión de las reglas del veredicto", () => {
-    expect(VERSION_VEREDICTO).toBe("veredicto-v6");
-    expect(veredicto(entrada(), U).version).toBe("veredicto-v6");
+    expect(VERSION_VEREDICTO).toBe("veredicto-v7");
+    expect(veredicto(entrada(), U).version).toBe("veredicto-v7");
   });
 });

@@ -1,7 +1,8 @@
 // E2' · segunda ronda · #12 (una sola fuente del orden), #3 (la misma tabla de formas al ESCRIBIR) y #6 (la copia sale congelada a fondo). ROJO primero. Datos inventados.
 import { describe, expect, it } from "vitest";
 import { copiarSenalesDueno, ORDEN_SENALES_DUENO } from "@/operar/guardadas/dto-dueno";
-import { ORDEN_SENALES } from "@/operar/senales/orden-senales";
+import { ORDEN_SENALES_VIGENTE } from "@/operar/senales/orden-senales";
+import { a7Lineas } from "./apoyo/fila-v7.ficticio";
 
 const lineaInformativa = (clave: string, valor: unknown) => ({ clave, estado: "INFORMATIVA", color: "NEUTRO", valor, umbral: null, motivoSinDato: null });
 const lineaUmbral = (clave: string, estado: string, valor: unknown, unidad: string) => ({ clave, estado, color: "NEUTRO", valor, umbral: { valor: "15", unidad }, motivoSinDato: null });
@@ -14,11 +15,11 @@ const base = (cambios: Record<string, unknown> = {}) => [
   lineaInformativa("tendencia", { tendencia: "SUBE", media50: "1300", media200: "1268.29", diferenciaPct: "2.5", volatilidadMensualPct: "6.1" }),
   lineaUmbral("puntas", "SIN_AVISO", { compra: "1295", venta: "1305", diferencia: "10", medio: "1300", diferenciaPct: "0.76923076923076923077", hora: null }, "%"),
 ];
-const origen = (lista: unknown) => ({ lista, historia: { usados: 3, noVerificados: 1 } }) as never;
+const origen = (lista: unknown) => ({ lista: a7Lineas(lista as { clave: string }[]), historia: { usados: 3, noVerificados: 1 } }) as never;
 
 describe("#12 · una sola fuente del orden de las señales", () => {
   it("ORDEN_SENALES_DUENO ES el de orden-senales.ts (el mismo objeto), no una copia", () => {
-    expect(ORDEN_SENALES_DUENO).toBe(ORDEN_SENALES);
+    expect(ORDEN_SENALES_DUENO).toBe(ORDEN_SENALES_VIGENTE);
   });
 });
 

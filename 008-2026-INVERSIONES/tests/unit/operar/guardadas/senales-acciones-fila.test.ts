@@ -8,6 +8,7 @@ import { versionesDeDueno } from "@/operar/guardadas/versiones";
 import { entradasFicticias, precioFicticio } from "./apoyo/fila.ficticio";
 import { copiaJson, filaConSenales } from "./apoyo/fila-v5.ficticio";
 import { filaDelLector } from "../senales/apoyo/lector-umbrales.ficticio";
+import { a7Lineas } from "./apoyo/fila-v7.ficticio";
 
 const FILA_UMBRALES = await filaDelLector({ id: "umbrales-ficticio-1", version: 1 });
 
@@ -19,14 +20,14 @@ const linea = (clave: string, valor: unknown) => ({ clave, estado: "INFORMATIVA"
 // E3' T5a: las tres señales con umbral van como SIN_AVISO, con su umbral (la fila cita la fila de umbrales).
 const lineaUmbral = (clave: string, valor: unknown, unidad: string) => ({ clave, estado: "SIN_AVISO", color: "NEUTRO", valor, umbral: { valor: "15", unidad }, motivoSinDato: null });
 const origen = (dividendo: unknown) => ({
-  lista: [
+  lista: a7Lineas([
     lineaUmbral("dividendo", dividendo, "dias"),
     lineaUmbral("comision", { total: "150.0000", pct: "0.31185031", cantidadDesde: { tipo: "NUNCA_BAJA" } }, "%"),
     linea("no-perder", { precio: "1303", distanciaPct: "0.230769" }),
     linea("ganancia-real", { aplica: false, nota: "NO_APLICA_EN_COMPRA" }),
     linea("tendencia", { tendencia: "SUBE", media50: "1300", media200: "1268.29", diferenciaPct: "2.5", volatilidadMensualPct: "6.1" }),
     lineaUmbral("puntas", { compra: "1295", venta: "1305", diferencia: "10", medio: "1300", diferenciaPct: "0.76923076923076923077", hora: null }, "%"),
-  ],
+  ]),
   historia: { usados: 3, noVerificados: 1 },
 }) as never;
 const codigoDe = (f: () => unknown): string => {
@@ -55,7 +56,7 @@ describe("`acciones` · ida y vuelta de la fila v5", () => {
   const tecnica = () => copiarVistaDueno({ tipo: "DUENO", especies: [{ nemotecnico: "FICTICIA-A", cantidadAntes: "1", cantidadDespues: "2" }], valorOrden: "$ 1", comision: { fuente: "TARIFA", valor: "$ 1", texto: "t" }, notas: [], decision: { sinCifras: "NO_CALCULADA" }, condiciones: "c" } as never);
   const versiones = () => copiarVersionesDueno({ ...versionesDeDueno({ instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 }, null) }, FILA_UMBRALES);
   const partes = (dividendo: unknown) => ({
-    entradas: copiarEntradasDueno(entradasFicticias(null)), precio: copiarPrecioDueno(precioFicticio()), versiones: versiones(),
+    entradas: copiarEntradasDueno(entradasFicticias(null), FILA_UMBRALES), precio: copiarPrecioDueno(precioFicticio()), versiones: versiones(),
     resultado: copiarResultadoDueno({ tecnica: tecnica(), decisionEnviada: true, decisionNoEnviada: null, degradadas: [], senales: copiarSenalesDueno(origen(dividendo)) } as never),
   });
   it.each([["pesos", COP], ["dólares", USD]])("el dividendo en %s: lo que escribe `armarFilaDueno` lo lee `leerFilaGuardada` igual, con `acciones`", (_n, v) => {
