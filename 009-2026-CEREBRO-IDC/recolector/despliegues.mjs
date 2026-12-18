@@ -11,26 +11,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile as ejecutarProceso } from 'node:child_process';
 import { ok } from './resultado.mjs';
+import { leerPlistJson, RUTA_PLUTIL } from './plist.mjs';
+
+export { RUTA_PLUTIL };
+
+/** El `execFile` real: con este modulo y `git.mjs` son los unicos que importan `child_process`; el resto lo recibe inyectado. */
+export const EXEC_REAL = ejecutarProceso;
 
 export const MAXIMO_DESPLIEGUES = 10;
 const RE_SHA12 = /^[0-9a-f]{12}$/;
 const RE_RUTA_EJECUTABLE = /\/ejecutable\/([0-9a-f]{12})(?:\/|$)/;
-const TIEMPO_PLUTIL_MS = 5 * 1000;
-const TOPE_PLIST_BYTES = 256 * 1024;
 const MARCA_PRODUCCION = ' · EN PRODUCCIÓN';
-
-const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-/** `plutil` con ruta absoluta: no se toma del PATH. */
-export const RUTA_PLUTIL = '/usr/bin/plutil';
-
-/** Ejecuta un proceso sin shell y devuelve su salida estandar. */
-const correr = (execFile, cmd, args) => new Promise((resolver, rechazar) => {
-  execFile(cmd, args, { shell: false, timeout: TIEMPO_PLUTIL_MS, maxBuffer: TOPE_PLIST_BYTES, windowsHide: true }, (error, stdout) => {
-    if (error) rechazar(error);
-    else resolver(String(stdout));
-  });
-});
 
 /**
  * El sha12 de produccion segun el plist: la primera cadena de `ProgramArguments` con `/ejecutable/<sha12>`.
@@ -40,15 +31,9 @@ const correr = (execFile, cmd, args) => new Promise((resolver, rechazar) => {
  * @returns {Promise<{ok: true, valor: string|null}|{ok: false}>} `valor` es `null` si ningun argumento lo trae
  */
 export async function leerPlist({ ruta, execFile = ejecutarProceso, rutaPlutil = RUTA_PLUTIL }) {
-  if (typeof ruta !== 'string' || !path.isAbsolute(ruta)) return { ok: false };
-  if (typeof rutaPlutil !== 'string' || !path.isAbsolute(rutaPlutil)) return { ok: false };
-  let plist;
-  try {
-    plist = JSON.parse(await correr(execFile, rutaPlutil, ['-convert', 'json', '-o', '-', ruta]));
-  } catch {
-    return { ok: false };
-  }
-  if (!esObjeto(plist)) return { ok: false };
+  const leido = await leerPlistJson({ ruta, execFile, rutaPlutil });
+  if (!leido.ok) return { ok: false };
+  const plist = leido.valor;
   const argumentos = Array.isArray(plist.ProgramArguments) ? plist.ProgramArguments : [];
   for (const a of argumentos) {
     const m = typeof a === 'string' ? RE_RUTA_EJECUTABLE.exec(a) : null;

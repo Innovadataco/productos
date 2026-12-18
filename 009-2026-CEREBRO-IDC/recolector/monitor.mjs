@@ -4,7 +4,8 @@
  *
  * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
  * origen y la linea «ahora»; cuatro contadores; el estado del CEO IDC; la tira de eventos de 24 h (a lo sumo 300) y
- * el pulso de 48 intervalos de 30 s. `programadas` va vacio hasta que el PR de las tareas programadas lo llene.
+ * el pulso de 48 intervalos de 30 s; y las tareas programadas (de la app y de launchd, `monitor-programadas.mjs`),
+ * que vienen ya leidas por `programadas.mjs` y van vacias si no hay fuente.
  * Nunca el cuerpo de un mensaje, un sha, una ruta ni un id de sesion. Todo texto pasa por `enmascararTexto`.
  *
  * [008]: su objetivo es siempre null y su titulo de proyecto es fijo; los titulos de eventos y mensajes de 008 o de
@@ -21,6 +22,7 @@ import { MARCA_DECIDE } from '../sitio/esquema/marcas.mjs';
 import { MONITOR_VERSION, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';
 import { RE_ETIQUETA_INV } from './etiqueta-inv.mjs';
+import { derivarProgramadas, PROGRAMADAS_VACIAS } from './monitor-programadas.mjs';
 
 const ORDEN_ESTADO = congelar(['EN_PAUSA', 'ACTIVO', 'TRABAJANDO']);
 const TITULO_FIJO = congelar({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
@@ -120,10 +122,11 @@ function ceoIdc(leidos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, ahoraMs: number}} datos
+ * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, programadas?: object, ahoraMs: number}} datos
+ *   `programadas` tiene la forma que documenta `monitor-programadas.mjs` (por omision, vacia)
  * @returns {{monitor: object, historial: object[]}} `monitor.json` armado y congelado y los eventos del historial; validar y entregar es de `compuerta-monitor.mjs`
  */
-export function derivarMonitor({ leidos, tablero = [], ahoraMs }) {
+export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_VACIAS, ahoraMs }) {
   const despliegues = leidos.despliegues ?? [];
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
   const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues, ahoraMs }));
@@ -142,7 +145,7 @@ export function derivarMonitor({ leidos, tablero = [], ahoraMs }) {
       ceo_idc: ceoIdc(leidos, ahoraMs),
       proyectos,
       eventos,
-      programadas: [],
+      programadas: derivarProgramadas(programadas, ahoraMs),
       pulso,
     }),
     historial,

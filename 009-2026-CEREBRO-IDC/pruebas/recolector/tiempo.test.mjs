@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { horaBogota, generada, inicioDiaBogota } from '../../recolector/tiempo.mjs';
+import { horaBogota, generada, inicioDiaBogota, instanteBogota, paredBogota } from '../../recolector/tiempo.mjs';
 
 const Z = (s) => Date.parse(s);
 
@@ -48,4 +48,19 @@ test('tiempo: entradas no finitas lanzan RangeError controlado', () => {
   assert.throws(() => horaBogota(NaN), RangeError);
   assert.throws(() => generada(Infinity), RangeError);
   assert.throws(() => inicioDiaBogota(undefined), RangeError);
+});
+
+test('tiempo: instanteBogota convierte la hora de pared de Bogota a ms UTC', () => {
+  assert.equal(instanteBogota({ anio: 2026, mes: 12, dia: 14, hora: 0, minuto: 0 }), Z('2026-12-14T05:00:00Z'));
+  assert.equal(instanteBogota({ anio: 2026, mes: 12, dia: 31, hora: 23, minuto: 59 }), Z('2027-01-01T04:59:00Z'));
+});
+
+test('tiempo: paredBogota descompone el instante en hora de Bogota con dia de la semana', () => {
+  assert.deepEqual(paredBogota(Z('2026-12-14T04:30:00Z')), { anio: 2026, mes: 12, dia: 13, hora: 23, minuto: 30, semana: 0 });
+  assert.deepEqual(paredBogota(Z('2026-12-18T12:04:59Z')), { anio: 2026, mes: 12, dia: 18, hora: 7, minuto: 4, semana: 5 });
+});
+
+test('tiempo: paredBogota e instanteBogota son inversas al minuto', () => {
+  const ms = Z('2027-03-05T17:41:00Z');
+  assert.equal(instanteBogota(paredBogota(ms)), ms);
 });
