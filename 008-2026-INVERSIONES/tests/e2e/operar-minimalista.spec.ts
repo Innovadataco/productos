@@ -157,8 +157,9 @@ for (const tema of ["light", "dark"] as const) {
       //   · la probabilidad (h5 y sus filas) y el rótulo del salto de precio: 20 (eran los 27 de antes menos los 7 de «equilibrio» y del dividendo próximo, que D5 saca: h5 + 2 filas con rótulo = 5, y h5 + 1 fila = 2);
       //   · las señales: el título «Señales de la orden» (1), el «?» (su `?` y su rótulo para lectores de pantalla: 2), 7 líneas `li[data-senal]` (7: la 5 «historia» es nueva), la palabra «Informativa» de las dos con valor
       //     sin umbral de una compra de FICTA (no-perder y ganancia-real «no aplica»: 2; la tendencia de FICTA es SIN_DATO y no la lleva) y la línea del final «Sin dato: …» (1) = 13.
-      // Total: 20 + 13 = 33. Si la corrida da otro número es un hallazgo: se reporta, no se ajusta.
-      expect(abierto.revisados, "abierto se revisan más textos que cerrado").toBeGreaterThanOrEqual(cerrado.revisados + 33);
+      //   · B5 (la 8 «escenarios» es la octava línea): MEDIDO, el detalle abierto suma 2 textos más que sin la pantalla de la 8 (la corrida con HEAD sin B5 dio 35 de diferencia y con B5, 37).
+      // Total: 37 (medido; los 33 de la cuenta de arriba ya eran 35 antes de B5, así que la lista de arriba no cubre todo). Si la corrida da otro número es un hallazgo: se reporta, no se ajusta.
+      expect(abierto.revisados, "abierto se revisan más textos que cerrado").toBeGreaterThanOrEqual(cerrado.revisados + 37);
       expect(abierto.fallos, "contraste AA con los plegados abiertos").toEqual([]);
       await page.screenshot({ path: info.outputPath(`operar-minimalista-375-${tema}-abierto.png`), fullPage: true });
     });

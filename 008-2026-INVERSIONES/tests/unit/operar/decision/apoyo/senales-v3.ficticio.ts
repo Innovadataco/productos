@@ -1,6 +1,7 @@
-// E3b (a) · A5 · ayuda de las pruebas de la vista de las siete señales (senales-v3) del dueño (no es una prueba). Señales INVENTADAS (`.ficticio.`, FICTA, 2027), con la forma del DTO: sin `color`.
+// E3b (a) · A5 · ayuda de las pruebas de la vista de las señales de la v3 (senales-v3; ocho desde B4) del dueño (no es una prueba). Señales INVENTADAS (`.ficticio.`, FICTA, 2027), con la forma del DTO: sin `color`.
 // Las cifras de la 5 son las del ejemplo autorizado por Fábrica Inv (17-12): no son coherentes entre sí (la vista solo las dice, no las recalcula).
 import type { SenalesDueno } from "@/operar/guardadas/dto-dueno";
+import { LINEA_ESCENARIOS_FICTICIA } from "../../guardadas/apoyo/fila-v7.ficticio";
 import {
   comisionSinAviso, conUmbral, dividendoSinAviso, gananciaCompra, noPerder, sinDato, tendencia, umbralDe,
 } from "./senales.ficticio";
@@ -52,12 +53,38 @@ export const puntasV3Aviso = (banda: "REVISADA" | "SIN_PRECIO_TRII" = "REVISADA"
 /** Señal 7 sin dato con fila: una punta coincide con un límite de la banda. */
 export const puntasLimitesDeBanda = (): Obj => ({ clave: "puntas", estado: "SIN_DATO", valor: null, umbral: umbralDe("2", "%"), motivoSinDato: "LIMITES_DE_BANDA" });
 
-/** Las siete de la v3 con la tabla de umbrales a la vista y ningún aviso (la 1, la 2, la 5 y la 7 en SIN_AVISO). */
-export const LISTA_V3_CON_TABLA: readonly Obj[] = [dividendoSinAviso(), comisionSinAviso(), noPerder(), gananciaCompra(), historiaSinAviso(), tendencia(), puntasV3SinAviso()];
+/** La señal 8 de la v3 (B4): INFORMATIVA, sin umbral, con la forma D3 (4 plazos). Cómo se dice en pantalla es de B5 (los textos los aprueba Fábrica Inv). */
+export const escenariosV3 = (): Obj => ({ ...LINEA_ESCENARIOS_FICTICIA });
 
-/** El DTO del dueño de la v3: las 7 claves, sin color, y la historia que usó la tendencia. */
+/** Las ocho de la v3 con la tabla de umbrales a la vista y ningún aviso (la 1, la 2, la 5 y la 7 en SIN_AVISO; la 8 al final, informativa). */
+export const LISTA_V3_CON_TABLA: readonly Obj[] = [dividendoSinAviso(), comisionSinAviso(), noPerder(), gananciaCompra(), historiaSinAviso(), tendencia(), puntasV3SinAviso(), escenariosV3()];
+
+/** El DTO del dueño de la v3: las 8 claves, sin color, y la historia que usó la tendencia. */
 export const senalesDuenoV3 = (lista: readonly Obj[] = LISTA_V3_CON_TABLA, noVerificados = 247, usados = 250): SenalesDueno =>
   ({ version: "senales-v3", lista, historia: { usados, noVerificados } }) as unknown as SenalesDueno;
 /** La misma lista, pero con la versión que se pida (para probar que el orden y la forma salen de la versión de la fila). */
 export const senalesConVersion = (version: string, lista: readonly Obj[]): SenalesDueno =>
   ({ version, lista, historia: { usados: 250, noVerificados: 0 } }) as unknown as SenalesDueno;
+
+// ---- B5 · la 8 «escenarios» en pantalla: valores INVENTADOS para decir sus textos (los aprobados por Fábrica Inv). Cifras con 2 decimales fijos, como las guarda la fila.
+type PlazoMeses = 1 | 3 | 6 | 12;
+export const plazoOk = (meses: PlazoMeses, probabilidadPct: string, p5: string): Obj => ({ meses, estado: "OK", probabilidadPct, p5 });
+export const plazoCorto = (meses: PlazoMeses, cierres: number, minimo: number): Obj => ({ meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres, minimo });
+/** Los cuatro plazos con la misma probabilidad y p5 (para probar una cifra sola). */
+export const plazosIguales = (probabilidadPct: string, p5: string): Obj[] => ([1, 3, 6, 12] as const).map((m) => plazoOk(m, probabilidadPct, p5));
+export const ochoConValor = (valor: Obj): Obj => ({ clave: "escenarios", estado: "INFORMATIVA", valor, umbral: null, motivoSinDato: null });
+export const ochoSinDato = (motivo: string): Obj => sinDato("escenarios", motivo);
+/** COMPRA (el ejemplo aprobado): sobre $ 15.460; 1, 3 y 6 meses con dato (6 con ganancia en el 5 % más bajo) y 12 meses sin historia (410 de 500 cierres). */
+export const VALOR_OCHO_COMPRA: Obj = {
+  lado: "COMPRA",
+  referencia: "15460.00",
+  plazos: [plazoOk(1, "48.00", "-21300.00"), plazoOk(3, "52.00", "-35800.00"), plazoOk(6, "55.00", "4100.00"), plazoCorto(12, 410, 500)],
+};
+/** VENTA (el ejemplo aprobado): lo que recibe hoy, $ 2.421.100; 6 meses con el p5 en cero y 12 con p5 positivo. */
+export const VALOR_OCHO_VENTA: Obj = {
+  lado: "VENTA",
+  referencia: "2421100.00",
+  plazos: [plazoOk(1, "45.00", "-90400.00"), plazoOk(3, "47.00", "-70200.00"), plazoOk(6, "49.00", "0.00"), plazoOk(12, "52.00", "12500.00")],
+};
+export const ochoCompra = (): Obj => ochoConValor(VALOR_OCHO_COMPRA);
+export const ochoVenta = (): Obj => ochoConValor(VALOR_OCHO_VENTA);

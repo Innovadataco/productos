@@ -13,12 +13,12 @@ import { VERSION_SENALES } from "@/operar/senales/version";
 import { entradasFicticias, precioFicticio } from "./apoyo/fila.ficticio";
 import { filaConSenales } from "./apoyo/fila-v5.ficticio";
 import { filaDelLector } from "../senales/apoyo/lector-umbrales.ficticio";
-import { a7Lineas } from "./apoyo/fila-v7.ficticio";
+import { a8Lineas } from "./apoyo/fila-v7.ficticio";
 import { filaV6, LISTA_V6_FICTICIA, SENALES_DE_LA_V6, UMBRALES_FICTICIOS } from "./apoyo/fila-v6.ficticio";
 
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
-// El escritor ya solo escribe la v7 (siete líneas): estas pruebas armaban filas con el escritor; la lectura de la v6 de seis líneas se prueba con `filaV6()` (sin pasar por el escritor).
-const origenCrudoV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ lista: a7Lineas(lista as readonly { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } });
+// El escritor ya solo escribe la v7 (ocho líneas): estas pruebas armaban filas con el escritor; la lectura de la v6 de seis líneas se prueba con `filaV6()` (sin pasar por el escritor).
+const origenCrudoV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ lista: a8Lineas(lista as readonly { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } });
 const origenV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => origenCrudoV6(lista) as never;
 const sinUmbral = (clave: string) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? { ...l, umbral: null } : l));
 const conLinea = (clave: string, cambios: object) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? { ...l, ...cambios } : l));
@@ -178,7 +178,7 @@ describe("4 · el escritor ya no escribe la v5", () => {
   });
 });
 
-describe("5 · el peor caso (la v7, con la señal `historia` completa y la banda de las puntas): el bloque queda bajo 4096 bytes y el resultado en 65.536 o menos", () => {
+describe("5 · el peor caso (la v7, con la señal `historia` completa, la banda de las puntas y la 8 con sus cuatro plazos): el bloque queda bajo 4096 bytes y el resultado en 65.536 o menos", () => {
   const N = "9".repeat(48);
   const NU = `${"9".repeat(24)}.${"9".repeat(24)}`; // 49 caracteres, el más largo que admite un umbral decimal (DECIMAL_UMBRAL: 24 y 24 cifras)
   const DIAS = "999999999"; // el umbral del dividendo son días: entero de hasta 9 cifras
@@ -191,6 +191,8 @@ describe("5 · el peor caso (la v7, con la señal `historia` completa y la banda
     { clave: "historia", estado: "AVISO", valor: { cierresEnVentana: 999999, maximo52: { precio: N, dia: "2026-10-01" }, minimo52: { precio: N, dia: "2026-03-02" }, media50: N, media200: N, distanciaMaximoPct: N, distanciaMinimoPct: N, distanciaMedia50Pct: N, distanciaMedia200Pct: N, extremoCercano: "MINIMO", distanciaCercanaPct: N, fueraDelRango: false }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
     { clave: "tendencia", estado: "INFORMATIVA", valor: { tendencia: "IGUAL", media50: N, media200: N, diferenciaPct: N, volatilidadMensualPct: N }, umbral: null, motivoSinDato: null },
     { clave: "puntas", estado: "AVISO", valor: { compra: N, venta: N, diferencia: N, medio: N, diferenciaPct: N, hora: "23:59", banda: "SIN_PRECIO_TRII" }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
+    // E3b (b) · B4 · la 8 en su peor caso legítimo: la referencia y el peor 5 % de cada plazo con 30 enteras y 2 decimales (lo más largo que admite la fila), la probabilidad «100.00».
+    { clave: "escenarios", estado: "INFORMATIVA", valor: { lado: "VENTA", referencia: `${"9".repeat(30)}.99`, plazos: [1, 3, 6, 12].map((meses) => ({ meses, estado: "OK", probabilidadPct: "100.00", p5: `-${"9".repeat(30)}.99` })) }, umbral: null, motivoSinDato: null },
   ] as const;
   const origenPeor = { lista: peor.map(conColor), historia: { usados: 999999, noVerificados: 999999 } } as never;
   const octetos = (s: unknown): number => Buffer.byteLength(JSON.stringify(s), "utf8");
@@ -198,8 +200,9 @@ describe("5 · el peor caso (la v7, con la señal `historia` completa y la banda
   it("con todas las cifras y los umbrales de la comisión y las puntas a 49 caracteres, el de días a 9 y la cantidad a 15 cifras, el bloque mide menos de TOPE_BYTES_SENALES y `exigirTopeDeBytes` no lanza", () => {
     const s = copiarSenalesDueno(origenPeor);
     expect(s.version).toBe("senales-v3");
-    // El recuento (E3b (a)): el peor caso legítimo de la v3 (las 7 señales; la historia con sus 12 campos a 48 caracteres y su umbral de 49) mide 3200 de 4096 octetos (la v2 medía 2276 con 6 señales); el tope no se alcanza con valores legítimos.
-    expect(octetos(s)).toBe(3200);
+    // El recuento (E3b (b) · B4): el peor caso legítimo de la v3 (las 8 señales; la historia con sus 12 campos a 48 caracteres y su umbral de 49; la 8 con cifras de 33 caracteres en los cuatro plazos) mide 3747 de 4096 octetos
+    // (7 señales: 3200; la v2 medía 2276 con 6 señales); el tope no se alcanza con valores legítimos.
+    expect(octetos(s)).toBe(3747);
     expect(octetos(s), `mide ${octetos(s)} de ${TOPE_BYTES_SENALES}`).toBeLessThan(TOPE_BYTES_SENALES);
     expect(() => exigirTopeDeBytes(s)).not.toThrow();
   });
@@ -221,7 +224,9 @@ describe("5 · el peor caso (la v7, con la señal `historia` completa y la banda
       senales: copiarSenalesDueno(origenPeor),
     });
     const versiones = copiarVersionesDueno({ ...versionesDeDueno(BASE_VERSIONES, null) }, FILA_MAXIMA);
-    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradasFicticias(null), FILA_MAXIMA), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
+    // B6a · T1-lado · la 8 del peor caso es de VENTA: la orden de las entradas también (VENDER).
+    const entradas = { ...entradasFicticias(null), lado: "VENDER" as const, recibidas: { ...entradasFicticias(null).recibidas, lado: "VENDER" } };
+    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradas, FILA_MAXIMA), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
     expect(octetosJsonb(fila.resultado as never)).toBeLessThanOrEqual(TOPES_JSONB.resultado);
     expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7" });
   });

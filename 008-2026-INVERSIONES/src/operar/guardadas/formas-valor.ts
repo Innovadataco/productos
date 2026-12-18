@@ -1,13 +1,14 @@
 /**
- * E2' · la forma de lo que se guarda en `valor` de cada señal del dueño: UNA tabla para ESCRIBIR (`copiarSenalesDueno`, dto-dueno.ts) y para LEER (`validarSenales`, fila.ts). Módulo hoja: sin imports.
+ * E2' · la forma de lo que se guarda en `valor` de cada señal del dueño: UNA tabla para ESCRIBIR (`copiarSenalesDueno`, dto-dueno.ts) y para LEER (`validarSenales`, fila.ts). Módulo hoja: sin imports en ejecución.
  */
 const esObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * E3' T5a · `horaONula` (la hora de las puntas: null o HH:MM) y `cantidadDesde` (la de la comisión: {tipo: "DESDE", cantidad} o {tipo: "NUNCA_BAJA"}) son las hojas que trae el valor con umbral.
  * E3b (a) · `precioDia` ({precio, dia}: el máximo o el mínimo del año de la señal 5), `extremo` (MAXIMO o MINIMO) y `estadoBanda` (REVISADA o SIN_PRECIO_TRII: el estado de la banda de las puntas) son las de la v3.
+ * E3b (b) · B4 · las de la señal 8 (`ValorEscenariosV3`, tipos.ts), también de la v3: `ladoOrden` (COMPRA o VENTA), `pesos2` (pesos en texto con 2 decimales FIJOS, sin notación científica) y `plazosEscenarios` (los 4 plazos, en el orden 1, 3, 6, 12).
  */
-type Hoja = "texto" | "numero" | "booleano" | "horaONula" | "cantidadDesde" | "precioDia" | "extremo" | "estadoBanda";
+type Hoja = "texto" | "numero" | "booleano" | "horaONula" | "cantidadDesde" | "precioDia" | "extremo" | "estadoBanda" | "ladoOrden" | "pesos2" | "plazosEscenarios";
 /** La versión de las señales cuya forma se pide (módulo hoja: sin importar las constantes de version.ts). La v1 es la de las filas v5; la v2, la de las v6 (solo lectura); la v3, la vigente. */
 export type VersionForma = "senales-v1" | "senales-v2" | "senales-v3";
 type FormaValor = Readonly<Record<string, Hoja>>;
@@ -23,6 +24,8 @@ export const FORMAS_VALOR: Readonly<Record<string, readonly FormaConDiscriminant
   "ganancia-real": [[{ aplica: "booleano", recibeNeto: T, costoPromedio: T, costoDeLoVendido: T, ganancia: T }, ["aplica", true]], [{ aplica: "booleano", nota: T }, ["aplica", false]]],
   tendencia: [[{ tendencia: T, media50: T, media200: T, diferenciaPct: T, volatilidadMensualPct: T }]],
   puntas: [[{ compra: T, venta: T, diferencia: T, diferenciaPct: T }]],
+  // E3b (b) · B4 · la 8 (sin umbral: solo INFORMATIVA o SIN_DATO). Es señal solo de la lista v3 (`ORDEN_SENALES_V3`): las listas v1 y v2 no la traen, así que una fila v5 o v6 con ella se rechaza por el orden, no por esta tabla.
+  escenarios: [[{ lado: "ladoOrden", referencia: "pesos2", plazos: "plazosEscenarios" }]],
 };
 const PUNTAS_V2 = { compra: T, venta: T, diferencia: T, medio: T, diferenciaPct: T, hora: "horaONula" } as const satisfies FormaValor;
 /** E3' T5a · el valor de las señales 1, 2 y 7 CON umbral (AVISO y SIN_AVISO) de la v2 (solo lectura): el dividendo es el mismo; la comisión suma `cantidadDesde`; las puntas suman `medio` y `hora`. */
@@ -64,16 +67,62 @@ const cantidadDesdeCumple = (v: unknown): boolean => {
 };
 /** `precioDia`: exactamente {precio, dia}, los dos de texto. */
 const precioDiaCumple = (v: unknown): boolean => esObjeto(v) && Object.keys(v).length === 2 && typeof v.precio === "string" && typeof v.dia === "string";
-const hojaCumple = (hoja: Hoja, v: unknown): boolean => {
-  if (hoja === "texto") return typeof v === "string";
-  if (hoja === "precioDia") return precioDiaCumple(v);
-  if (hoja === "extremo") return v === "MAXIMO" || v === "MINIMO";
-  if (hoja === "estadoBanda") return v === "REVISADA" || v === "SIN_PRECIO_TRII";
-  if (hoja === "numero") return typeof v === "number" && Number.isFinite(v);
-  if (hoja === "horaONula") return v === null || (typeof v === "string" && HORA.test(v));
-  if (hoja === "cantidadDesde") return cantidadDesdeCumple(v);
-  return typeof v === "boolean";
-};
+/** E3b (b) · B4 · pesos con 2 decimales FIJOS: entero sin ceros a la izquierda (hasta 30 cifras), «.», 2 decimales; con signo menos solo si no es cero («-0.00» no existe: el dominio lo escribe «0.00»). Nunca notación científica. */
+const PESOS_DOS_DECIMALES = /^-?(0|[1-9]\d{0,29})\.\d{2}$/;
+/** La probabilidad en %, de «0.00» a «100.00», con 2 decimales fijos. */
+const PORCENTAJE_DOS_DECIMALES = /^(100\.00|(0|[1-9]\d?)\.\d{2})$/;
+const pesos2Cumple = (v: unknown): boolean => typeof v === "string" && PESOS_DOS_DECIMALES.test(v) && v !== "-0.00";
+const enteroNoNegativo = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+/**
+ * Los meses de los plazos de la 8, en su orden (`PLAZOS_ESCENARIO`, tipos.ts). Módulo hoja: no importa el dominio en ejecución, así que la lista va escrita aquí y la ata una prueba REAL que importa las dos y las compara (`formas-valor-hojas.test.ts`).
+ * B6a · T6 · exportada para esa prueba.
+ */
+export const MESES_DE_LOS_PLAZOS: readonly number[] = [1, 3, 6, 12];
+/**
+ * B6a · T2 · el plazo principal: el de la línea principal de la pantalla (`PLAZO_PRINCIPAL_ESCENARIOS`, minimo-cierres.ts, la fuente única; aquí va escrito por la misma razón que la lista de arriba y lo ata la misma prueba).
+ * Sin historia para este plazo la señal entera es SIN_DATO (D2): una INFORMATIVA lo trae siempre con dato.
+ */
+export const MESES_DEL_PLAZO_PRINCIPAL = 3;
+/** Un plazo de la 8: OK con exactamente {meses, estado, probabilidadPct, p5}, o INSUFICIENTE con exactamente {meses, estado, motivo, cierres, minimo} (cierres por debajo del mínimo que se pedía). Sin p50 ni p95 (D3). */
+function plazoCumple(p: unknown, meses: number): boolean {
+  if (!esObjeto(p) || p.meses !== meses) return false;
+  const llaves = Object.keys(p);
+  if (p.estado === "OK") {
+    return llaves.length === 4 && Object.hasOwn(p, "probabilidadPct") && Object.hasOwn(p, "p5") && typeof p.probabilidadPct === "string" && PORCENTAJE_DOS_DECIMALES.test(p.probabilidadPct) && pesos2Cumple(p.p5);
+  }
+  return p.estado === "INSUFICIENTE" && llaves.length === 5 && p.motivo === "HISTORIA_INSUFICIENTE" && enteroNoNegativo(p.cierres) && enteroNoNegativo(p.minimo) && p.minimo > 0 && p.cierres < p.minimo;
+}
+/**
+ * Los 4 plazos, cada uno con su forma, y dos invariantes que el dominio cumple por construcción (`senalEscenarios`, escenarios.ts) y que la fila exige también (B6a · T2): el plazo principal (3 meses) es OK (sin historia para él la señal entera es SIN_DATO)
+ * y todos los INSUFICIENTE comparten `cierres` (son los de la misma serie). SIN regla de monotonía entre plazos: no se exige que un plazo INSUFICIENTE arrastre a los de más meses.
+ */
+function plazosEscenariosCumplen(v: unknown): boolean {
+  if (!Array.isArray(v) || v.length !== MESES_DE_LOS_PLAZOS.length || !v.every((p, i) => plazoCumple(p, MESES_DE_LOS_PLAZOS[i]!))) return false;
+  const plazos = v as readonly Record<string, unknown>[];
+  if (plazos[MESES_DE_LOS_PLAZOS.indexOf(MESES_DEL_PLAZO_PRINCIPAL)]!.estado !== "OK") return false;
+  return new Set(plazos.filter((p) => p.estado === "INSUFICIENTE").map((p) => p.cierres)).size <= 1;
+}
+/** Una hoja sin rama es un error de tipos (`default: never`) y, si llegara una en ejecución, no cumple: falla cerrado, nunca pasa como booleano. */
+function hojaCumple(hoja: Hoja, v: unknown): boolean {
+  switch (hoja) {
+    case "ladoOrden": return v === "COMPRA" || v === "VENTA";
+    case "pesos2": return pesos2Cumple(v);
+    case "plazosEscenarios": return plazosEscenariosCumplen(v);
+    case "texto": return typeof v === "string";
+    case "precioDia": return precioDiaCumple(v);
+    case "extremo": return v === "MAXIMO" || v === "MINIMO";
+    case "estadoBanda": return v === "REVISADA" || v === "SIN_PRECIO_TRII";
+    case "numero": return typeof v === "number" && Number.isFinite(v);
+    case "horaONula": return v === null || (typeof v === "string" && HORA.test(v));
+    case "cantidadDesde": return cantidadDesdeCumple(v);
+    case "booleano": return typeof v === "boolean";
+    default: {
+      const hojaSinRama: never = hoja;
+      void hojaSinRama;
+      return false;
+    }
+  }
+}
 /**
  * El valor trae exactamente las claves de alguna de las formas de su señal (la de dividendo se distingue por `cobra`; la de ganancia, por `aplica`), con hojas del tipo que toca.
  * `conUmbral`: las formas de AVISO y SIN_AVISO, que dependen de la versión de las señales (`version`, por omisión «senales-v2»: lo que conocen quienes aún no leen la v3; la fila v7 se valida con «senales-v3»).

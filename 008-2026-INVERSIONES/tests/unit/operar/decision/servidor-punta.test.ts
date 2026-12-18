@@ -40,7 +40,8 @@ vi.mock("@/operar/senales/umbrales", async (importar) => {
 });
 vi.mock("@/plan/resultados-lote", () => ({ movimientosDeEspecies }));
 vi.mock("@/operar/pantalla/lotes-abiertos", () => ({ leerLotesAbiertos }));
-vi.mock("@/proyecciones/leer", () => ({ leerEntradas }));
+// B3 · la decisión ya no lee su propia historia: el lector ampliado de la señal 8 trae la de la especie operada (doble).
+vi.mock("@/operar/senales-servidor/leer-escenarios", () => ({ leerEntradasDeEscenarios: leerEntradas }));
 vi.mock("@/app/_comun/calendario-con-respaldo", () => ({ calendarioConRespaldo }));
 
 vi.mock("@/app/operar/practico/vista", async (importar) => {

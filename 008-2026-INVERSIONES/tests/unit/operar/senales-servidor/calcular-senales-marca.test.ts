@@ -20,7 +20,7 @@ const hecha = { entradas: { estado: { posiciones: [{ instrumentoId: ID, nemotecn
 const opcional = async <T>(fn: () => Promise<T>) => ({ ok: true as const, valor: await fn() });
 const precioTriiQueRecibio = async (pedido: PedidoSimulacion): Promise<unknown> => {
   senalesDelDueno.mockClear();
-  await calcularSenales({} as never, hecha, pedido, {} as never, opcional as never, vi.fn());
+  await calcularSenales({} as never, hecha, pedido, {} as never, { estado: "OCUPADO" }, opcional as never, vi.fn());
   return (senalesDelDueno.mock.calls[0]![1] as { precioTrii?: unknown }).precioTrii;
 };
 

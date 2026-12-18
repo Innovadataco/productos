@@ -3,6 +3,9 @@
  * Dicen lo que se calculó con sus datos: no aconsejan ni juzgan (candado: tests/unit/operar/decision/lenguaje-senales.candado.test.ts). Las plantillas reciben cifras ya
  * escritas. Sin imports: lo usa el componente de cliente; los mínimos de cierres de la 5 y de la 6 los pasa quien llama (vienen de minimo-cierres.ts).
  */
+/** «historia insuficiente (410 de 500 cierres)»: una sola plantilla para el plazo de la línea del detalle y para la fila de la sección «Probabilidad». */
+const S_INSUFICIENTE = (cierres: string, minimo: string): string => `historia insuficiente (${cierres} de ${minimo} cierres)`;
+
 export const TEXTOS_SENALES = {
   /** Las señales sin umbral (3, 4 y 6) llevan esta palabra; las 1, 2 y 7 no (spec §1b). */
   INFORMATIVA: "Informativa",
@@ -12,7 +15,7 @@ export const TEXTOS_SENALES = {
   /** La línea de las señales cuando se degradaron (D9), y de lo que no tiene dato en la vista principal («Sin dato: puntas, historia»). */
   sinDato: (nombres: readonly string[]): string => `Sin dato: ${nombres.join(", ")}`,
   /** Los nombres de las señales en las líneas de «sin dato». */
-  NOMBRE: { dividendo: "dividendo", comision: "comisión", "no-perder": "para no perder", "ganancia-real": "ganancia real", historia: "historia", tendencia: "tendencia", puntas: "puntas" },
+  NOMBRE: { dividendo: "dividendo", comision: "comisión", "no-perder": "para no perder", "ganancia-real": "ganancia real", historia: "historia", tendencia: "tendencia", puntas: "puntas", escenarios: "escenarios" },
   /** El nombre de la señal con su motivo, para la línea del final del detalle: «puntas, no las escribió». */
   conMotivo: (nombre: string, motivo: string): string => `${nombre}, ${motivo}`,
   /** Cuando las señales se degradaron no hay nombres que decir: una sola línea. */
@@ -62,6 +65,33 @@ export const TEXTOS_SENALES = {
   /** E3b (a) · la banda del precio de trii no se revisó (no hay precio escrito por el dueño): se dice al final de la línea, con aviso o sin él. Con la banda revisada no se agrega nada. */
   SIN_PRECIO_TRII: " · sin precio de trii: no se revisó la banda",
   puntas: (compra: string, venta: string, diferencia: string, porcentaje: string): string => `Puntas: compra ${compra}, venta ${venta}, diferencia ${diferencia} (${porcentaje})`,
+  // ---- señal 8 · escenarios (E3b (b) · B5, textos aprobados por Fábrica Inv, 18-12). Informativa, sin umbral; las cifras llegan ya escritas. Nunca «peor» ni «mejor»: el signo del 5 % más bajo se dice en palabras.
+  /** El plazo como se dice: «1 mes», «3 meses». */
+  plazoMeses: (meses: number): string => (meses === 1 ? "1 mes" : `${meses} meses`),
+  /** El comienzo de la línea de la 8: la COMPRA mide contra el precio para no perder; la VENTA, contra lo que recibe hoy. */
+  escenariosCompra: (referencia: string): string => `Escenarios: probabilidad de estar sobre ${referencia}`,
+  escenariosVenta: (referencia: string): string => `Escenarios: probabilidad de recibir más que hoy (${referencia})`,
+  /** Cada plazo con dato: «1 mes: 48 %; en el 5 % de los casos más bajos, pérdida de $ 21.300». Los plazos y el comienzo se unen con « · ». */
+  plazoEscenario: (plazo: string, probabilidad: string, cincoPorCiento: string): string => `${plazo}: ${probabilidad}; en el 5 % de los casos más bajos, ${cincoPorCiento}`,
+  /** Un plazo sin historia suficiente: lo que hay y lo que hace falta salen del valor. */
+  plazoInsuficiente: (plazo: string, cierres: string, minimo: string): string => `${plazo}: ${S_INSUFICIENTE(cierres, minimo)}`,
+  /** Solo el texto del plazo insuficiente, sin el plazo (la sección «Probabilidad» lo lleva como rótulo de la fila). */
+  historiaInsuficientePlazo: (cierres: string, minimo: string): string => S_INSUFICIENTE(cierres, minimo),
+  unirEscenarios: (partes: readonly string[]): string => partes.join(" · "),
+  /** El 5 % más bajo de una COMPRA: la ganancia neta, con su signo en palabras. */
+  perdidaEn5: (monto: string): string => `pérdida de ${monto}`,
+  gananciaEn5: (monto: string): string => `ganancia de ${monto}`,
+  SIN_GANANCIA_NI_PERDIDA_EN_5: "sin ganancia ni pérdida",
+  /** El 5 % más bajo de una VENTA: la diferencia con lo que recibe hoy. */
+  menosQueHoyEn5: (monto: string): string => `${monto} menos que hoy`,
+  masQueHoyEn5: (monto: string): string => `${monto} más que hoy`,
+  IGUAL_QUE_HOY_EN_5: "igual que hoy",
+  // los motivos de «sin dato» de la 8 (cinco, distintos entre sí y de cualquier otro estado)
+  historiaInsuficienteEscenarios: (plazo: string, minimo: number): string => `historia insuficiente para ${plazo}: menos de ${minimo} cierres`,
+  SIN_CIERRES: "la especie no tiene cierres guardados",
+  OCUPADO: "el cálculo estaba ocupado en ese momento",
+  SIN_REFERENCIA_ESCENARIOS: "sin precio de referencia para esta orden",
+  NO_CALCULADA: "el cálculo con la historia falló en esta simulación",
   // ---- E3' · T6 · los avisos (spec §1b) y el detalle con umbral (B4). Textos fijados por Fábrica (09-12, 11:20:16), con SIN_UMBRALES.
   /** La palabra en negrita con la que empieza cada aviso. */
   PALABRA_AVISO: { dividendo: "Dividendo:", comision: "Comisión:", historia: "Precio:", puntas: "Puntas:" },

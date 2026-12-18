@@ -1,9 +1,9 @@
 /**
  * E2E de E3b (a) · A5 · lo que el spec de 375 × 667 con 4 avisos (zz-operar-senales-e3b) dejó sin medir: la VENTA con los 4 avisos y el escenario a 3 meses con dato REAL.
  * Va al final del orden alfabético a propósito («zzzzz-»): su especie, FICTV, tiene 10 acciones vivas y valora el portafolio (tests/e2e/sembrar-senales-e2.ts, `sembrarSenalesE3bVenta`); las demás de E3b quedan en cero.
- * La causa del «Con la historia, a 3 meses: sin dato» de FICTG: el motor del escenario lee la historia de las posiciones VIVAS (src/operar/pantalla/simular-servidor.ts:200 `leerEntradas` y :207 `?? sinCierres(...)`;
- * src/lotes/posiciones.ts: «Posiciones con cantidad > 0»); FICTG tiene cantidad 0 y cae en SIN_CIERRES (src/operar/decision/escenarios-especie.ts:54), que da `probabilidadMes3` null (src/app/operar/decision/vista.ts:120) y
- * «sin dato» (vista.ts:153). FICTV tiene los MISMOS cierres y el mismo decreto que FICTG y solo difiere en las 10 acciones: la primera prueba cruza las dos.
+ * B3 (señal 8, un solo motor): el escenario a 3 meses ya no depende de las acciones vivas. Antes la causa del «Con la historia, a 3 meses: sin dato» de FICTG era que el motor del escenario leía la historia de las posiciones VIVAS
+ * (`leerEntradas` + `sinCierres`, SIN_CIERRES en src/operar/decision/escenarios-especie.ts) y FICTG tiene cantidad 0. Ahora la corrida única lee la historia de la especie OPERADA (src/operar/senales-servidor/leer-escenarios.ts, cantidad 0 incluida):
+ * FICTG (364 cierres) y FICTV (los mismos cierres y 10 acciones) dan el escenario con dato; la primera prueba cruza las dos.
  * Las medidas salen por consola («MEDIDA-375x667 …») y, con E2E_CAPTURAS_DIR, en esa carpeta junto con las capturas.
  */
 import { expect, type Locator } from "@playwright/test";
@@ -42,10 +42,10 @@ const textoDe = async (l: Locator): Promise<string> => (await l.innerText()).rep
 test.describe("E3b (a) · el escenario a 3 meses y la posición viva", () => {
   test.use({ viewport: VENTANA });
 
-  test("la causa del «sin dato»: FICTG (cantidad 0) lo deja sin dato y FICTV (los mismos cierres, 10 acciones) lo da con dato; en la venta de FICTV también", async ({ page }, info) => {
+  test("B3 · el escenario a 3 meses con dato NO depende de las acciones vivas: FICTG (cantidad 0) y FICTV (10 acciones, los mismos cierres) lo dan con dato; en la venta de FICTV también", async ({ page }, info) => {
     await iniciarSesion(page, info, "e3b-causa-sin-dato");
     const sin = await simular(page, { ...COMPRA, especie: new RegExp(NEMO_HISTORIA) });
-    expect(await textoDe(sin.r.locator('[data-decision] [data-cifra="escenario"]')), "FICTG: 364 cierres, 400 con los de fuera de la ventana, pero cantidad 0").toBe("Con la historia, a 3 meses: sin dato");
+    expect(await textoDe(sin.r.locator('[data-decision] [data-cifra="escenario"]')), "FICTG: 364 cierres y cantidad 0: con dato desde B3").toMatch(/^Con la historia: (\d{1,2}|más de 99|menos de 1) % de estar sobre \$ [\d.,]+ en 3 meses$/);
 
     const con = await simular(page, COMPRA);
     expect(await textoDe(con.r.locator('[data-decision] [data-cifra="escenario"]')), "FICTV: los mismos cierres y 10 acciones vivas").toMatch(/^Con la historia: (\d{1,2}|más de 99|menos de 1) % de estar sobre \$ [\d.,]+ en 3 meses$/);
@@ -93,6 +93,11 @@ for (const tema of ["light", "dark"] as const) {
       expect(cifras, "las cifras de una venta").toEqual(["recibe", "ganancia", "escenario"]);
       const escenario = await textoDe(d.locator('[data-cifra="escenario"]'));
       expect(escenario, "el escenario de la venta con dato real").toMatch(/^Si espera 3 meses: (\d{1,2}|más de 99|menos de 1) % de recibir más que hoy \(\$ [\d.,]+\)$/);
+      // B5 · la referencia de la 8 y «Recibe» son la MISMA cifra (la venta con comisión de centavos: un acuerdo a centavos, no «sin dato»).
+      const recibe = await textoDe(d.locator('[data-cifra="recibe"]'));
+      const montoRecibe = /\$ ([\d.,]+)/.exec(recibe)?.[1];
+      expect(montoRecibe, "«Recibe» trae su monto").toBeTruthy();
+      expect(escenario, "B5: el $ del escenario es el de «Recibe»").toContain(`($ ${montoRecibe})`);
       const cortados: string[] = [];
       for (const [clave, el] of [
         ["sim", r.locator("[data-numero-simulacion]")],
@@ -109,7 +114,7 @@ for (const tema of ["light", "dark"] as const) {
       const reservado = await llevarAlTope(page, r);
       await medirSinBajar(page, info, `venta-4-avisos-${nombre}`, r, cifras, reservado, { escenario });
 
-      // «Ver detalle»: las siete (la 3 «Para no perder» y la 4 con su valor) dentro de 375, la de la 5 completa.
+      // «Ver detalle»: las ocho (la 3 «Para no perder» y la 4 con su valor) dentro de 375, la de la 5 completa.
       const detalle = await abrirDetalle(r);
       const medidasDetalle: Record<string, Caja> = {};
       const fueraDetalle: string[] = [];
@@ -122,7 +127,7 @@ for (const tema of ["light", "dark"] as const) {
         cortadosDetalle.push(...(await cortes(linea(detalle, clave))).map((m) => `${clave} → ${m}`));
       }
       guardarMedida(info, `venta-4-avisos-ver-detalle-${nombre}`, { medidas: medidasDetalle, desborde: await desborde(page), historia: await textoDe(linea(detalle, "historia")), dividendo: await textoDe(linea(detalle, "dividendo")), ganancia: await textoDe(linea(detalle, "ganancia-real")) });
-      expect(fueraDetalle, "las siete del detalle dentro de 375").toEqual([]);
+      expect(fueraDetalle, "las ocho del detalle dentro de 375").toEqual([]);
       expect(cortadosDetalle, "ninguna línea del detalle cortada").toEqual([]);
       for (const clave of CLAVES_AVISOS) await expect(linea(detalle, clave)).toHaveAttribute("data-aviso", "");
       expect(await textoDe(linea(detalle, "dividendo")), "el detalle del dividendo de una venta").toContain("Si vende antes de la fecha ex, no lo recibe.");

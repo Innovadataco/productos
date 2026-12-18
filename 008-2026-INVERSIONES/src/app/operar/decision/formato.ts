@@ -45,6 +45,17 @@ export function porcentaje(p: number): string {
   if (entero >= CIEN) return T.masDe99;
   return entero < 1 ? T.menosDe1 : `${entero} %`;
 }
+/**
+ * B5 · el % de la señal 8 («escenarios») desde su TEXTO Decimal («28.50»), mitad hacia arriba exacta (28,50 es «29 %»; el float 28,499999… diría «28 %»). Un solo formateador para la línea principal, el detalle y la sección «Probabilidad».
+ * Nunca «100 %» ni «0 %» por redondeo: «más de 99 %» (desde 99,50) y «menos de 1 %» (bajo 0,50). Lo que no es un número finito no inventa una cifra: «—».
+ */
+export function pctEscenario(texto: string): string {
+  const p = aDecimal(texto);
+  if (p === null) return "—";
+  const entero = p.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+  if (entero.gte(CIEN)) return T.masDe99;
+  return entero.lt(1) ? T.menosDe1 : `${entero.toFixed(0)} %`;
+}
 /** Una fracción como porcentaje con `decimales` fijos y coma («0,82 %», «+1,7 %»); con `conSigno`, el «+» de lo positivo. El signo menos es «−». Sobre Decimal, sin flotante. */
 export function porcentajeDe(fraccion: Prisma.Decimal, decimales: number, conSigno: boolean): string {
   const p = fraccion.mul(CIEN).toDecimalPlaces(decimales, Prisma.Decimal.ROUND_HALF_UP);

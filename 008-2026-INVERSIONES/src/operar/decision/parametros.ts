@@ -10,7 +10,7 @@ export const HORIZONTE_VEREDICTO_MESES = 3;
 /**
  * Versión vigente: veredicto-v7. Las versiones anteriores, de la más nueva a la más vieja:
  *
- * E3b (a) · veredicto-v7 es la versión de la FILA con las señales v3 (`versiones.senales` «senales-v3»): siete señales (la 5, `historia`, entre la ganancia real y la tendencia), las puntas con el estado de la banda y el motivo LIMITES_DE_BANDA, y en `entradas` lo de la banda (`banda`: el precio de trii con su marca «escrito por Jelk», la banda y la tolerancia). `calcularTodo` NO cambió. Las filas v5 y v6 se siguen leyendo con sus reglas (solo lectura).
+ * E3b (a) · veredicto-v7 es la versión de la FILA con las señales v3 (`versiones.senales` «senales-v3»): ocho señales (la 5, `historia`, entre la ganancia real y la tendencia; y desde E3b (b) · B4 la 8, `escenarios`, al final, en la misma versión), las puntas con el estado de la banda y el motivo LIMITES_DE_BANDA, y en `entradas` lo de la banda (`banda`: el precio de trii con su marca «escrito por Jelk», la banda y la tolerancia). `calcularTodo` NO cambió. Las filas v5 y v6 se siguen leyendo con sus reglas (solo lectura).
  *
  * E3' T5a · veredicto-v6 es la versión de la FILA con las señales v2 (`versiones.senales` «senales-v2» y `versiones.umbrales`, la fila de umbrales usada, o null sin fila): AVISO y SIN_AVISO con su umbral. `calcularTodo` NO cambió. Las filas v5 se siguen leyendo.
  *

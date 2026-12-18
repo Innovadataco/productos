@@ -8,8 +8,8 @@
  * E3b (a) · A5 · `sembrarSenalesE3b` suma las dos especies de la señal 5 (precio frente a su historia) y de la banda de la 7, también en CERO acciones y con datos inventados:
  *  - FICTG · 364 cierres de «yahoo» dentro de la ventana de 365 días (hoy − 364 a ayer: más que los 200 de la señal 5 y que los 250 de la 6), una rampa de 300 (el mínimo, el más viejo) a 500 (el máximo, el de ayer), y un decreto con la ex a 8 días y $ 6 por acción.
  *    Más atrás, FUERA de la ventana, 36 cierres de extremos que no deben contar: el de hoy − 365 (justo afuera) a $ 900 y los de hoy − 366 a hoy − 400 a $ 100. Si la ventana se corriera un día, el máximo y el mínimo de 52 semanas cambiarían. Con ellos la
- *    especie junta más de 250 días hábiles de cierres, pero su escenario a 3 meses SALE «sin dato» igual: FICTG tiene cantidad 0 y el motor solo lee la historia de las posiciones vivas
- *    (src/operar/pantalla/simular-servidor.ts:200 y :207). El escenario con dato se mide en FICTV (abajo), que tiene los mismos cierres y 10 acciones.
+ *    especie junta más de 250 días hábiles de cierres, y su escenario a 3 meses sale CON DATO aunque FICTG tenga cantidad 0 (B3: la corrida única lee la historia de la especie operada, no la de las posiciones vivas;
+ *    antes salía «sin dato» por eso). FICTV (abajo) tiene los mismos cierres y 10 acciones: la venta se mide ahí.
  *    Es barata a propósito: con una acción a $ 488 la comisión mínima ($ 9,17) pasa del 1 % y las cuatro señales con umbral (1, 2, 5 y 7) pueden avisar a la vez.
  *  - FICTQ · solo 2 cierres: la historia es insuficiente para la 5 (menos de 200 cierres en 365 días), la 6 y la 8.
  *  - FICTV (`sembrarSenalesE3bVenta`) · los mismos cierres y decreto de FICTG, pero con 10 acciones vivas: la venta con 4 avisos y el escenario a 3 meses con dato.
@@ -189,4 +189,57 @@ export async function sembrarSenalesE3bVenta(db: PrismaClient): Promise<void> {
   const { id } = await db.instrumento.findFirstOrThrow({ where: { nemotecnico: NEMO_VENTA }, select: { id: true } });
   await sembrarCierresDeHistoria(db, id, d);
   await decretar(db, dueno.id, id, NEMO_VENTA, d(-3), d(DIAS_A_LA_EX), d(DIAS_AL_PAGO), DIVIDENDO_HISTORIA);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// B5 · la señal 8 «escenarios» en pantalla · FICTW y FICTY (con historia de días HÁBILES reales) y FICTQ (la de E3b, solo 2 cierres)
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+/** B5 · FICTW: más de 320 días hábiles de cierres (pasa los 250 de 1, 3 y 6 meses y NO llega a los 500 de 12): 4 avisos como FICTG, escenario a 3 meses con dato y el plazo de 12 meses INSUFICIENTE. 0 acciones. */
+export const NEMO_OCHO_12_INSUFICIENTE = "FICTW";
+/** B5 · FICTY: más de 520 días hábiles de cierres: los 4 plazos (1, 3, 6 y 12 meses) con dato. 0 acciones. */
+export const NEMO_OCHO_COMPLETA = "FICTY";
+/** Los cierres sembrados de cada una (todos en lunes a viernes sin festivos del calendario de la base e2e: son días hábiles reales, no días corridos). */
+export const HABILES_FICTW = 330;
+export const HABILES_FICTY = 530;
+
+/** Los `n` días hábiles más recientes ANTES de hoy (lunes a viernes que no están en `noHabiles`), del más viejo al más nuevo. Pura y sin reloj: `hoy` y el calendario entran. */
+export function habilesHastaAyer(hoy: Date, n: number, noHabiles: ReadonlySet<string>): Date[] {
+  const dias: Date[] = [];
+  for (let atras = 1; dias.length < n; atras++) {
+    const dia = sumarDias(hoy, -atras);
+    const finDeSemana = dia.getUTCDay() === 0 || dia.getUTCDay() === 6;
+    if (!finDeSemana && !noHabiles.has(dia.toISOString().slice(0, 10))) dias.unshift(dia);
+  }
+  return dias;
+}
+
+/** El cierre de FICTW: dentro de los últimos 364 días corridos, la rampa de 300 a 500 de FICTG (para los 4 avisos a $ 488); más atrás, una onda inventada cerca de $ 400. */
+const cierreDeFictw = (dia: Date, hoy: Date, i: number): string => {
+  const atras = Math.round((hoy.getTime() - dia.getTime()) / 86_400_000);
+  return atras <= CIERRES_HISTORIA ? cierreDeHistoria(CIERRES_HISTORIA + 1 - atras).toFixed(2) : (Math.round((400 + 20 * Math.sin(i * 0.7)) * 100) / 100).toFixed(2);
+};
+/** El cierre de FICTY: una subida lenta de $ 400 a $ 500 con una onda de $ 12 (volatilidad real, no una recta). */
+const cierreDeFicty = (i: number, n: number): string => (Math.round((400 + (100 * i) / n + 12 * Math.sin(i * 0.9)) * 100) / 100).toFixed(2);
+
+export async function sembrarSenalesE3b8(db: PrismaClient): Promise<void> {
+  if ((await db.instrumento.count({ where: { nemotecnico: NEMO_OCHO_COMPLETA } })) > 0) return;
+  const hoy = fechaEnBogota(new Date());
+  const dueno = await db.usuario.findFirstOrThrow({ where: { rol: "DUENO" }, select: { id: true } });
+  const noHabiles = new Set((await db.calendarioBvc.findMany({ where: { esHabil: false }, select: { dia: true } })).map((f) => f.dia.toISOString().slice(0, 10)));
+
+  const dia = new Date("2024-06-03T00:00:00Z");
+  const filas = [NEMO_OCHO_12_INSUFICIENTE, NEMO_OCHO_COMPLETA].flatMap((nemo) => [orden(nemo, dia, 10, "Compra"), orden(nemo, dia, 14, "Venta")]);
+  const r = await importarArchivoTrii(db, { nombreArchivo: "senales-e3b-8.ficticio.csv", contenido: new TextEncoder().encode(ENCABEZADO + filas.join("\n") + "\n"), usuarioId: dueno.id });
+  if (r.estado !== "CARGADO") throw new Error(`senales-e3b-8.ficticio.csv quedó ${r.estado}: ${r.errores.map((e) => e.codigo).join(", ")}`);
+  const lotes = await construirLotes(db);
+  if (lotes.especiesRechazadas.length > 0) throw new Error("La siembra de la señal 8 no debía rechazar ninguna especie.");
+
+  const { id: corta } = await db.instrumento.findFirstOrThrow({ where: { nemotecnico: NEMO_OCHO_12_INSUFICIENTE }, select: { id: true } });
+  const { id: larga } = await db.instrumento.findFirstOrThrow({ where: { nemotecnico: NEMO_OCHO_COMPLETA }, select: { id: true } });
+  const diasCorta = habilesHastaAyer(hoy, HABILES_FICTW, noHabiles);
+  const diasLarga = habilesHastaAyer(hoy, HABILES_FICTY, noHabiles);
+  const comoCierre = (instrumentoId: string, fecha: Date, precio: string) => ({ instrumentoId, fecha, precio: new Prisma.Decimal(precio), fuente: "yahoo", estado: "NO_VERIFICADO" as const });
+  await db.precioCierre.createMany({ data: diasCorta.map((f, i) => comoCierre(corta, f, cierreDeFictw(f, hoy, i))) });
+  await db.precioCierre.createMany({ data: diasLarga.map((f, i) => comoCierre(larga, f, cierreDeFicty(i, diasLarga.length))) });
+  await decretar(db, dueno.id, corta, NEMO_OCHO_12_INSUFICIENTE, sumarDias(hoy, -3), sumarDias(hoy, DIAS_A_LA_EX), sumarDias(hoy, DIAS_AL_PAGO), DIVIDENDO_HISTORIA);
 }

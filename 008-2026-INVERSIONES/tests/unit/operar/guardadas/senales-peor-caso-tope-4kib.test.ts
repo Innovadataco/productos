@@ -22,6 +22,8 @@ const peorCaso = (acciones: string) =>
       { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" },
       senalInformativa("tendencia", { tendencia: "IGUAL", media50: N(), media200: N(), diferenciaPct: N(), volatilidadMensualPct: N() }),
       { clave: "puntas", estado: "AVISO", color: "ROJO", valor: { compra: N(), venta: N(), diferencia: N(), medio: N(), diferenciaPct: N(), hora: "23:59", banda: "SIN_PRECIO_TRII" }, umbral: { valor: NU, unidad: "%" }, motivoSinDato: null },
+      // E3b (b) · B4 · la 8 con sus cuatro plazos y las cifras más largas que admite la fila (30 enteras y 2 decimales).
+      senalInformativa("escenarios", { lado: "VENTA", referencia: `${"9".repeat(30)}.99`, plazos: [1, 3, 6, 12].map((meses) => ({ meses: meses as 1 | 3 | 6 | 12, estado: "OK" as const, probabilidadPct: "100.00", p5: `-${"9".repeat(30)}.99` })) }),
     ],
     historia: { usados: 999999, noVerificados: 999999 },
   } as never);

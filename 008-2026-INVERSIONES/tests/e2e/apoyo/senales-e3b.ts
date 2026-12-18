@@ -1,5 +1,5 @@
 /**
- * Apoyo de los e2e de las siete señales (E3b (a) · A5): el formulario del dueño, las cajas de 375 × 667 y la medida que se guarda en E2E_CAPTURAS_DIR. Lo comparten
+ * Apoyo de los e2e de las ocho señales (E3b (a) · A5): el formulario del dueño, las cajas de 375 × 667 y la medida que se guarda en E2E_CAPTURAS_DIR. Lo comparten
  * zz-operar-senales-e3b.spec.ts y zzzzz-operar-senales-e3b-venta.spec.ts. Solo especies FICT; no es una prueba.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { simularSiguiendoElAviso } from "./aviso-precio";
 export const VENTANA = { width: 375, height: 667 };
 export const PROHIBIDAS = /compre|venda|conviene|vale la pena/i;
 export const CAMPO_PRECIO_ACTUAL = "Precio actual en trii Pro ($, opcional)";
-export const ORDEN_V3 = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"] as const;
+export const ORDEN_V3 = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"] as const;
 
 export const seccion = (page: Page) => page.locator("section.op-simulador");
 export const resultado = (page: Page) => seccion(page).locator(".op-sim-resultado");

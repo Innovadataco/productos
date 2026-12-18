@@ -8,6 +8,7 @@ import { simularOperacion } from "@/operar/simulador/simular";
 import { A, CONTEXTO, ESTADO, idDe, operacion } from "../simulador/apoyo/estado.ficticio";
 import { compra, venta } from "./apoyo/calculos.ficticio";
 import { conSenal, conUmbral, LISTA_COMPRA, LISTA_VENTA, senalesDueno, umbralDe } from "./apoyo/senales.ficticio";
+import { ochoConValor, senalesDuenoV3, VALOR_OCHO_VENTA } from "./apoyo/senales-v3.ficticio";
 
 const COMISION = "$ 49,95";
 // Cambio por spec (D-039, E3'): la comisión del dueño ya no sale INFORMATIVA; con la fila de umbrales es SIN_AVISO con su umbral. El total y el pct son los mismos de antes: las cifras esperadas no cambian.
@@ -45,7 +46,8 @@ describe("la comisión con centavos es la misma cifra en las tres partes de la p
     expect(comisionDeLaVista(s)).toBe("$ 49,96");
   });
   it("VENTA: el medio centavo (49,955) sube a $ 49,96 UNA vez y «Recibe» usa ese valor: $ 48.100 − 49,96 = $ 48.050,04", () => {
-    const s = senalesDueno(conSenal(LISTA_VENTA, conCentavos("49.955")));
+    // B5: la línea del escenario sale de la 8, cuya referencia (lo que recibe hoy) es la MISMA cifra que «Recibe» (la 8 usa la comisión de la señal 2 a centavos)
+    const s = senalesDuenoV3([...conSenal(LISTA_VENTA, conCentavos("49.955")), ochoConValor({ ...VALOR_OCHO_VENTA, referencia: "48050.04" })]);
     const v = aVistaDecision(venta(), s);
     expect(lineaSenal2(s)).toContain("$ 49,96,");
     expect(cifra(v, "recibe")).toBe("Recibe $ 48.050,04");

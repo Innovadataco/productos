@@ -76,11 +76,11 @@ describe("1 · las versiones: una sola subida, senales-v3 con veredicto-v7", () 
 });
 
 describe("2 · el orden de las señales es por versión", () => {
-  it("v1 y v2: las seis de siempre; v3: siete, con `historia` entre la ganancia real y la tendencia, como en CLAVES_SENAL", () => {
+  it("v1 y v2: las seis de siempre; v3: ocho, con `historia` entre la ganancia real y la tendencia y `escenarios` al final, como en CLAVES_SENAL", () => {
     expect([...ORDEN_SENALES_V1]).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"]);
     expect([...ORDEN_SENALES_V2]).toEqual([...ORDEN_SENALES_V1]);
-    expect([...ORDEN_SENALES_V3]).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
-    expect([...ORDEN_SENALES_V3]).toEqual(CLAVES_SENAL.filter((c) => c !== "escenarios"));
+    expect([...ORDEN_SENALES_V3]).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"]);
+    expect([...ORDEN_SENALES_V3]).toEqual([...CLAVES_SENAL]);
   });
   it("`ordenDeSenales` da la lista de la versión y undefined para lo que no es versión; el orden vigente (el del escritor) es el de la v3", () => {
     expect(ordenDeSenales("senales-v1")).toBe(ORDEN_SENALES_V1);
@@ -139,13 +139,13 @@ describe("4 · la v6 no admite nada de la v7 (el motivo nuevo y la señal 5 solo
 });
 
 describe("5 · una fila v7 con senales-v3 se lee", () => {
-  it("la fila v7 ficticia se lee: veredicto-v7, las 7 señales en su orden, con el estado y el color guardados y la historia", () => {
+  it("la fila v7 ficticia se lee: veredicto-v7, las 8 señales en su orden, con el estado y el color guardados y la historia", () => {
     const leida = leerFilaGuardada(filaV7());
     expect(leida.veredicto).toBe(VEREDICTO_V7);
     expect(leida.senales.tipo).toBe("CON_SENALES");
     if (leida.senales.tipo !== "CON_SENALES") return;
     expect(leida.senales.lista.map((s) => s.clave)).toEqual([...ORDEN_SENALES_V3]);
-    expect(leida.senales.lista.map((s) => s.color)).toEqual(["ROJO", "NEUTRO", "NEUTRO", "NEUTRO", "ROJO", "NEUTRO", "ROJO"]);
+    expect(leida.senales.lista.map((s) => s.color)).toEqual(["ROJO", "NEUTRO", "NEUTRO", "NEUTRO", "ROJO", "NEUTRO", "ROJO", "NEUTRO"]);
     expect(leida.senales.lista[4]).toMatchObject({ clave: "historia", estado: "AVISO", umbral: { valor: "10", unidad: "%" } });
     expect(leida.senales.lista[6]).toMatchObject({ clave: "puntas", valor: { banda: "REVISADA" } });
     expect(leida.senales.historia).toEqual({ usados: 3, noVerificados: 1 });
@@ -338,7 +338,7 @@ describe("8 · el escritor del dueño escribe la v7 y solo la v7", () => {
     expect(v.veredicto).toBe("veredicto-v7");
     expect(v.senales).toBe("senales-v3");
   });
-  it("`copiarSenalesDueno` escribe senales-v3 con las siete, `historia` en su sitio; seis líneas, o `historia` al final, lanzan", () => {
+  it("`copiarSenalesDueno` escribe senales-v3 con las ocho, `historia` en su sitio y la 8 al final; seis líneas, o `historia` al final, lanzan", () => {
     const s = copiarSenalesDueno(origen());
     expect(s.version).toBe("senales-v3");
     expect(s.lista.map((l) => l.clave)).toEqual([...ORDEN_SENALES_V3]);
@@ -353,7 +353,7 @@ describe("8 · el escritor del dueño escribe la v7 y solo la v7", () => {
     expect(() => copiarSenalesDueno(origen(conLinea(LISTA_V7_FICTICIA, "historia", { estado: "SIN_DATO", valor: null, motivoSinDato: "LIMITES_DE_BANDA" })))).toThrow(RangeError);
     expect(() => copiarSenalesDueno(origen(conLinea(LISTA_V7_FICTICIA, "dividendo", { estado: "SIN_DATO", valor: null, motivoSinDato: "LIMITES_DE_BANDA" })))).toThrow(RangeError);
   });
-  it("ida y vuelta: la fila v7 que arma `armarFilaDueno` la lee `leerFilaGuardada` con las siete y la banda en las entradas", () => {
+  it("ida y vuelta: la fila v7 que arma `armarFilaDueno` la lee `leerFilaGuardada` con las ocho y la banda en las entradas", () => {
     const fila = armarFilaDueno(partes());
     expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7", senales: "senales-v3", fuenteCaja: "NO_APLICA" });
     expect((fila.entradas as unknown as { banda: unknown }).banda).toEqual({ precioTrii: { precio: "1499.000000", escritoPorJelk: true }, bandaPct: "1", toleranciaPct: "0.5" });

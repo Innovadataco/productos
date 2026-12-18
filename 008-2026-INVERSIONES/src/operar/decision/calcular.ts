@@ -2,8 +2,8 @@
  * S4 · calcularTodo (frente R, D-035: «el sistema calcula, la IA opina»): llama a S1 (equilibrio y resultado de venta), S2
  * (probabilidad y ganancia a 1, 3, 6 y 12 meses) y S3 (dividendo), y devuelve UN objeto inmutable y
  * serializable (Decimal y bigint a texto, fechas AAAA-MM-DD) para la pantalla y el paquete de la IA. Solo códigos: ningún
- * texto de pantalla ni texto libre de una regla. Puro (síncrono: las trayectorias bloquean; quien lo llama lo corre dentro
- * del turno de las proyecciones).
+ * texto de pantalla ni texto libre de una regla. Puro y síncrono: NO corre el motor de trayectorias, recibe los
+ * escenarios ya corridos (`entrada.escenarios`, la MISMA corrida que usa la señal 8; la corre quien lo llama, dentro del turno de las proyecciones).
  * En una VENTA el «equilibrio» es el menor precio de venta que recupera el costo de los lotes (se busca con S1 por bisección,
  * en el paso del precio): es el «precio para no perder» y alimenta la espera por dividendo. La probabilidad y la ganancia a 1, 3, 6 y
  * 12 meses (hallazgo 16) se miden contra lo que se recibe HOY: Δ = neto de vender entonces con la tarifa de hoy − neto de vender hoy.
@@ -21,11 +21,11 @@ import { alSiguienteTick, tickDe, unTickMas, type RotuloTick } from "@/bolsa/tic
 import { equilibrioDeCompra, resultadoDeVenta } from "./equilibrio";
 import { escenariosDe } from "./plazo";
 import { seccionDecision, seccionDividendo, seccionEquilibrioCompra, seccionEquilibrioLotes, seccionEscenarios } from "./secciones";
-import { escenariosEspecie, type EntradaEscenariosEspecie } from "./escenarios-especie";
+import type { EscenariosEspecie } from "./escenarios-especie";
 import { mantenerContraNetoDeHoy } from "./neto-hoy";
 import { VERSION_VEREDICTO } from "./parametros";
 import { costoDePunta, type Punta, type PuntaCalculada } from "./punta";
-import { calcularDecision, type DecisionProbabilidad, type HorizonteDecision } from "./probabilidad";
+import { decisionDesdeEscenarios, type DecisionProbabilidad, type HorizonteDecision } from "./probabilidad";
 
 type Decimal = Prisma.Decimal;
 const D = (v: string | number): Decimal => new Prisma.Decimal(v);
@@ -48,7 +48,8 @@ export interface EntradaCalcular {
   readonly pagosPendientes?: readonly Proximo[];
   readonly movimientos?: readonly MovimientoTenencia[];
   readonly calendario: CalendarioBvc;
-  readonly escenarios: EntradaEscenariosEspecie;
+  /** Los escenarios de la especie YA calculados (B3: UNA sola corrida del motor por simulación, la misma de la señal 8; `calcularTodo` no sortea nada). */
+  readonly escenarios: EscenariosEspecie;
   /** La punta que escribió el dueño (ya validada); solo suma su bloque `punta` al resultado: no entra al equilibrio ni a la probabilidad. */
   readonly punta?: Punta | undefined;
 }
@@ -160,7 +161,7 @@ function paraVenta(e: EntradaCalcular): Equilibrado {
 
 /** VENTA (16): la probabilidad y la ganancia a cada plazo se miden contra lo que se recibe HOY (neto-hoy.ts), no contra el costo de los lotes. */
 function decisionDeVenta(e: EntradaCalcular, tarifaVenta: TarifaSimulada): DecisionProbabilidad {
-  const esc = escenariosEspecie(e.escenarios);
+  const esc = e.escenarios;
   if (esc.estado !== "OK") return esc;
   const m = mantenerContraNetoDeHoy({ cantidad: e.operacion.cantidad, precioLimite: e.operacion.precioLimite, tarifaVenta, trayectorias: esc.precios });
   const horizontes = m.horizontes.map((h): HorizonteDecision => ({ mes: h.mes, probabilidad: h.probabilidad, ganancia: h.ganancia, abanico: esc.abanicos.get(h.mes)! }));
@@ -173,8 +174,8 @@ function decisionDe(e: EntradaCalcular, q: Equilibrado): DecisionProbabilidad | 
   // venta exista; por eso el desvío de VENDER va tras esta guarda y no antes (moverlo mostraría una probabilidad sin equilibrio).
   if (q.sEstrella === null || q.costoEntrada === null || tarifaVenta === undefined) return null;
   if (e.operacion.lado === "VENDER") return decisionDeVenta(e, tarifaVenta);
-  return calcularDecision({
-    ...e.escenarios, cantidad: D(e.operacion.cantidad.toString()), costoEntrada: q.costoEntrada, sEstrella: q.sEstrella,
+  return decisionDesdeEscenarios(e.escenarios, {
+    cantidad: D(e.operacion.cantidad.toString()), costoEntrada: q.costoEntrada, sEstrella: q.sEstrella,
     comisionVenta: (valor) => desgloseConTarifa(valor, tarifaVenta).total,
   });
 }

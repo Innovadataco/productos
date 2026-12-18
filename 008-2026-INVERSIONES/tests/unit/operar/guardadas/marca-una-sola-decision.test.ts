@@ -185,7 +185,7 @@ describe("MEDIUM-2 · segunda capa en la fila: `precio.fuente` YAHOO exige `entr
     expect(falloDeArmar(() => leerFilaGuardada(f))).toBe("NO_LANZA");
   });
   it("el ejemplo dorado de la lista v7 sigue siendo el de siempre (la regla no toca otras fuentes)", () => {
-    expect(LISTA_V7_FICTICIA).toHaveLength(7);
+    expect(LISTA_V7_FICTICIA).toHaveLength(8);
     expect(falloDeArmar(() => leerFilaGuardada(filaV7()))).toBe("NO_LANZA");
   });
 });

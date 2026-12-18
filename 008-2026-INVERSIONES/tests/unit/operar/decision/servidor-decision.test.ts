@@ -40,7 +40,8 @@ vi.mock("@/operar/senales/umbrales", async (importar) => {
 });
 vi.mock("@/plan/resultados-lote", () => ({ movimientosDeEspecies }));
 vi.mock("@/operar/pantalla/lotes-abiertos", () => ({ leerLotesAbiertos }));
-vi.mock("@/proyecciones/leer", () => ({ leerEntradas }));
+// B3 · UN SOLO MOTOR: la decisión ya no lee su propia historia (`leerEntradas`): el lector ampliado de la señal 8 trae la de la especie operada (doble: la `historia` del motor ficticio).
+vi.mock("@/operar/senales-servidor/leer-escenarios", () => ({ leerEntradasDeEscenarios: leerEntradas }));
 vi.mock("@/app/_comun/calendario-con-respaldo", () => ({ calendarioConRespaldo }));
 
 vi.mock("@/app/operar/practico/vista", async (importar) => {
@@ -202,9 +203,9 @@ describe("POST /api/operar/simular · lo que calcula el sistema", () => {
 describe("POST /api/operar/simular · E2' · las señales se arman ANTES de la decisión (D10) y se degradan solas (D9)", () => {
   type ConSenales = { ok: boolean; vista: { decision?: Decision }; senales: { lista: { clave: string }[] } | null; guardada?: { numero: string } };
   const corre = async () => (await (await simular(pedido("COMPRAR"))).json()) as ConSenales;
-  it("con todo servido: las 7 señales llegan, y la decisión sale con las cifras", async () => {
+  it("con todo servido: las 8 señales llegan (la 8, escenarios, al final), y la decisión sale con las cifras", async () => {
     const c = await corre();
-    expect(c.senales!.lista.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
+    expect(c.senales!.lista.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"]);
     expect(c.vista.decision).toHaveProperty("cifras");
     // La decisión se arma con las señales (no con null): «Paga» trae cifra y no «sin dato».
     expect((c.vista.decision as Vista).cifras.map((x) => x.texto).join(" | ")).not.toMatch(/Paga: sin dato/);
@@ -272,13 +273,11 @@ describe("POST /api/operar/simular · topes de tamaño", () => {
     expect(Buffer.byteLength(JSON.stringify(d), "utf8")).toBeGreaterThan(200);
     expect(Buffer.byteLength(JSON.stringify(d), "utf8")).toBeLessThan(6 * 1024);
   });
-  it("si el bloque pasa del tope: «PASA_DEL_TOPE», con su código propio al registro y sin montos", async () => {
-    const { calcularDecisionEnServidor, simularEnServidor } = await import("@/operar/pantalla/simular-servidor");
+  it("si el bloque pasa del tope: «PASA_DEL_TOPE», con su código propio al registro y sin montos (B3: por el camino único, `simularYGuardar`; `calcularDecisionEnServidor` se borró, D-B3-2)", async () => {
     const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const pedidoServidor = { operacion: { instrumentoId: idDe(A), lado: "COMPRAR", cantidad: 100n, precioLimite: D("4613.27") }, comisionista: "TRII", saldo: null, precioActual: null } as never;
-    const hecha = await simularEnServidor({ soy: "la base" } as never, "u1", pedidoServidor);
-    const r = await calcularDecisionEnServidor({ soy: "la base" } as never, "u1", hecha, pedidoServidor, 200);
-    expect(r).toEqual({ sinCifras: "PASA_DEL_TOPE" });
+    grande.decision = 7000; // una fila de relleno que lleva el bloque de la decisión por encima de los 6 KiB
+    const { vista } = await cuerpo(await simular(pedido("COMPRAR")));
+    expect(vista.decision).toEqual({ sinCifras: "PASA_DEL_TOPE" });
     expect(registro.mock.calls.flat().join(" ")).toContain("DECISION_PASA_DEL_TOPE");
     expect(registro.mock.calls.flat().join(" ")).not.toMatch(/4613|\$/);
   });

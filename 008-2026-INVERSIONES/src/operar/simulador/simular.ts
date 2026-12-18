@@ -4,15 +4,12 @@
  * orden, la comisión (con la tarifa vigente que cargó el dueño, O5, o estimada con su historia) y las reglas de su
  * plan que la orden toca. Determinista, sin IA, sin base, sin red y sin reloj. Muestra efectos; la decisión es del dueño.
  */
-import type { LadoOrden } from "@prisma/client";
 import { estimarComision, tasaComisionHistorica } from "./comision";
 import { calcularEfectos } from "./efectos";
 import { reglasAfectadas } from "./reglas";
 import { comisionConTarifa } from "./tarifa";
-import type { ComisionEstimada, ContextoSimulacion, EstadoSimulado, LadoSimulado, OperacionSimulada, ResultadoSimulacion } from "./tipos";
+import { LADO_DE_LA_ORDEN, type ComisionEstimada, type ContextoSimulacion, type EstadoSimulado, type OperacionSimulada, type ResultadoSimulacion } from "./tipos";
 import { revisarOperacion, validarContexto, validarEstado } from "./validar";
-
-const LADO_DE_LA_ORDEN = { COMPRAR: "COMPRA", VENDER: "VENTA" } as const satisfies Record<LadoSimulado, LadoOrden>;
 
 /**
  * Los errores de la operación vuelven como datos (`ok: false`), todos juntos. Lanza RangeError si el estado o el

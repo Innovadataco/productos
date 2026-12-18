@@ -28,6 +28,8 @@ const COMPARACION = {
 vi.mock("@/auth/sesion", () => ({ exigirSesionApi, exigirDuenoApi }));
 vi.mock("@/lib/db", async () => ({ db: (await import("../apoyo/db-transaccion")).dbFalsa() }));
 vi.mock("@/operar/guardadas/guardar", () => ({ insertarSimulacion }));
+// B3 · el lector ampliado de la señal 8 como doble (la base de esta prueba es falsa): la historia inventada de la especie operada.
+vi.mock("@/operar/senales-servidor/leer-escenarios", async () => (await import("../apoyo/escenarios-doble.ficticio")).dobleDelLector("id-ficticia-a"));
 vi.mock("@/operar/pantalla/leer", () => ({ leerEntradasSimulador }));
 vi.mock("@/operar/pantalla/analisis", () => ({ analizarSimulacion }));
 vi.mock("@/operar/tarifa/crear", () => ({ crearVersionTarifa }));
@@ -45,6 +47,7 @@ vi.mock("@/operar/senales/umbrales", async (importar) => {
 import { POST as simular } from "@/app/api/operar/simular/route";
 import { POST as guardarTarifa } from "@/app/api/operar/tarifas/route";
 import { reiniciarFrecuenciaSimulador, SIMULACIONES_POR_MINUTO } from "@/operar/pantalla/frecuencia";
+import { reiniciarTurnoParaPruebas } from "@/app/proyecciones/turno";
 import { db } from "@/lib/db";
 import type { DbFalsa } from "../apoyo/db-transaccion";
 
@@ -75,6 +78,7 @@ beforeEach(() => {
   base.sentencias.length = 0;
   base.transacciones.length = 0;
   reiniciarFrecuenciaSimulador();
+  reiniciarTurnoParaPruebas(); // B3 · el paso de los escenarios toma turno en cada simulación del dueño
 });
 afterEach(() => {
   vi.unstubAllEnvs();

@@ -20,6 +20,8 @@ vi.mock("@/datos-oficiales/decretos/leer", () => ({ leerProximos, leerProximosEn
 vi.mock("@/operar/pantalla/leer", () => ({ leerEntradasSimulador }));
 vi.mock("@/operar/pantalla/analisis", () => ({ analizarSimulacion }));
 vi.mock("@/operar/guardadas/guardar", () => ({ insertarSimulacion }));
+// B3 · el lector ampliado de la señal 8 como doble (la base de esta prueba es falsa): la historia inventada de la especie operada.
+vi.mock("@/operar/senales-servidor/leer-escenarios", async () => (await import("../apoyo/escenarios-doble.ficticio")).dobleDelLector("id-ficticia-a"));
 
 import { simularYGuardar } from "@/operar/guardadas/simular-y-guardar";
 import { leerPedidoSimulacion } from "@/operar/pantalla/entrada";

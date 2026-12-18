@@ -39,6 +39,8 @@ export type EscenariosEspecie =
       readonly precios: ReadonlyMap<number, Float64Array>;
       /** Mes → p5, p50 y p95 del precio (los mismos de `proyectarEspecie` a 3 y 12 meses). */
       readonly abanicos: ReadonlyMap<number, AbanicoPrecio>;
+      /** Los días HÁBILES con cierre propio de la especie (`posicion.diasTotales`): la cuenta de cierres de la señal 8 sale de aquí, no de las filas que lee el lector (que no filtra fines de semana ni festivos). */
+      readonly dias: number;
     }
   | { readonly estado: "HISTORIA_CORTA"; readonly dias: number }
   | { readonly estado: "SIN_CIERRES" };
@@ -57,5 +59,5 @@ export function escenariosEspecie(e: EntradaEscenariosEspecie): EscenariosEspeci
   const t = simularTrayectorias(armado.historia, { valores: Float64Array.of(e.referencia), fijo: 0 }, parametros);
   const precios = new Map(HORIZONTES_DECISION.map((m) => [m, t.valores.slice(m * t.N, (m + 1) * t.N)] as const));
   const abanicos = new Map([...precios].map(([m, p]) => [m, abanicoDe(p)] as const));
-  return { estado: "OK", referencia: e.referencia, precios, abanicos };
+  return { estado: "OK", referencia: e.referencia, precios, abanicos, dias: posicion.diasTotales };
 }

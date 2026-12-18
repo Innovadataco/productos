@@ -15,6 +15,7 @@ import { CLAVE_PRECIO_ESCRITO, VALOR_PRECIO_ESCRITO } from "@/operar/pantalla/ma
 import { ordenDeSenales } from "@/operar/senales/orden-senales";
 import { esEstadoConUmbral, type EstadoSenal } from "@/operar/senales/tipos";
 import { CIFRAS_ORDEN } from "@/operar/senales/cifras-orden";
+import { LADO_DE_LA_ORDEN, type LadoSimulado } from "@/operar/simulador/tipos";
 import { HORA, tieneUmbral, umbralCumple, valorCumpleForma } from "./formas-valor";
 import { senalesDeVeredicto, traeBanda, traeSenales, traeUmbrales } from "./versiones-con-senales";
 import { ESQUEMA_ENTRADAS_DUENO, motivosSinDatoDe, ESQUEMA_PRECIO_DUENO, ESQUEMA_RESULTADO_DUENO, ESQUEMA_VERSIONES_DUENO, salioDeCopiar, type EntradasDueno, type PartesDeLaFilaDueno, type PrecioDueno, type ResultadoDueno, type VersionesDueno } from "./dto-dueno";
@@ -269,6 +270,18 @@ function exigirBandaCoherente(entradas: unknown, resultado: unknown, versiones: 
   if ((puntas.valor.banda === "REVISADA") !== (entradas.banda.precioTrii !== null)) falla("entradas.banda");
 }
 
+/**
+ * B6a · T1-lado · el `lado` de la señal 8 INFORMATIVA («COMPRA» o «VENTA») y el de la orden de las entradas («COMPRAR» o «VENDER», mapa `LADO_DE_LA_ORDEN`) dicen lo mismo: la 8 de venta en una compra, o al revés, es una contradicción
+ * (la pantalla la degradaría a «sin dato» sin avisar). Con la 8 SIN_DATO no hay lado que cruzar. Va después de `validarResultado`, que ya garantizó que `valor.lado` es uno de los dos, y de `validarEntradas`, que ya garantizó el lado de la orden.
+ */
+function exigirEscenariosCoherentes(entradas: unknown, resultado: unknown): void {
+  if (!esObjeto(entradas) || !esObjeto(resultado) || !esObjeto(resultado.senales) || !Array.isArray(resultado.senales.lista)) return;
+  const ocho: unknown = resultado.senales.lista.find((l: unknown) => esObjeto(l) && l.clave === "escenarios");
+  if (!esObjeto(ocho) || ocho.estado !== "INFORMATIVA" || !esObjeto(ocho.valor)) return;
+  const ladoDeLaOrden = typeof entradas.lado === "string" && Object.hasOwn(LADO_DE_LA_ORDEN, entradas.lado) ? LADO_DE_LA_ORDEN[entradas.lado as LadoSimulado] : undefined;
+  if (ocho.valor.lado !== ladoDeLaOrden) falla("entradas.lado");
+}
+
 function validarEntradas(e: unknown, conBanda: boolean): void {
   const base = conBanda ? BASE_ENTRADAS_V7 : BASE_ENTRADAS;
   const x = claves("entradas", e, esObjeto(e) && Object.hasOwn(e, "recortadas") ? [...base, "recortadas"] : base);
@@ -370,10 +383,10 @@ interface ResumenUmbrales {
 }
 
 /**
- * E2' · `resultado.senales` (no nulo): versión, las señales en su orden (6 en la v5 y la v6; 7 en la v7, la vigente), sin color, con el estado coherente con `valor`, `umbral` y `motivoSinDato`, y la historia.
+ * E2' · `resultado.senales` (no nulo): versión, las señales en su orden (6 en la v5 y la v6; 8 en la v7, la vigente, con la 8 «escenarios» al final), sin color, con el estado coherente con `valor`, `umbral` y `motivoSinDato`, y la historia.
  * E3' T5a · por versión: la v5 («senales-v1») solo INFORMATIVA o SIN_DATO con umbral null y sin SIN_UMBRALES (una v5 guardada nunca lo trae).
  * La v6 («senales-v2») y la v7 («senales-v3»): las señales con umbral (`tieneUmbral`, por versión: la 1, la 2 y la 7; en la v3 también la 5) traen SIEMPRE su umbral (AVISO, SIN_AVISO y SIN_DATO con fila) o son SIN_UMBRALES con umbral null; no hay INFORMATIVA en ellas.
- * E3b · la lista, su orden y la forma de cada valor son los de la versión de la fila: la v6 son seis (sin `historia`, sin `banda` en las puntas, sin LIMITES_DE_BANDA); la v7, siete.
+ * E3b · la lista, su orden y la forma de cada valor son los de la versión de la fila: la v6 son seis (sin `historia`, sin `banda` en las puntas, sin LIMITES_DE_BANDA, sin `escenarios`); la v7, ocho (una fila v7 de siete, sin la 8, no es válida: B4, sin migración).
  * Devuelve el resumen de esas líneas (v6) para cruzarlo con `versiones.umbrales`; null en la v5.
  */
 function validarSenales(senales: unknown, veredicto: unknown): ResumenUmbrales | null {
@@ -599,6 +612,7 @@ export function validarPartesLeidas(partes: PartesSinTipo): void {
   exigirUmbralesCitados(versiones, validarResultado(partes.resultado, esObjeto(versiones) ? versiones.veredicto : undefined));
   exigirBandaCitada(partes.entradas, versiones);
   exigirBandaCoherente(partes.entradas, partes.resultado, versiones, partes.precio);
+  exigirEscenariosCoherentes(partes.entradas, partes.resultado);
 }
 
 /** E2' · la forma de `resultado` según la versión (para `leerSenalesGuardadas`): lanza FORMA igual que la lectura de la fila. */
@@ -615,6 +629,7 @@ function construirFila(partes: PartesDeLaFila, dueno: boolean): FilaValidada {
   exigirUmbralesCitados(partes.versiones, validarResultado(partes.resultado, esObjeto(partes.versiones) ? partes.versiones.veredicto : undefined));
   exigirBandaCitada(partes.entradas, partes.versiones);
   exigirBandaCoherente(partes.entradas, partes.resultado, partes.versiones, partes.precio);
+  exigirEscenariosCoherentes(partes.entradas, partes.resultado);
   const guardadas = {
     entradas: jsonGuardado(partes.entradas),
     precio: jsonGuardado(partes.precio),

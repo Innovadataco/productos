@@ -76,7 +76,7 @@ test.describe("E3b (a) · señal 5 · precio frente a su historia", () => {
     await expect(aviso(r, "historia").locator("strong")).toHaveText("Precio:");
     const detalle = await abrirDetalle(r);
     const items = detalle.locator("li[data-senal]");
-    expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-senal"))), "las siete, con la 5 entre la 4 y la 6").toEqual([...ORDEN_V3]);
+    expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-senal"))), "las ocho, con la 5 entre la 4 y la 6 y la 8 al final").toEqual([...ORDEN_V3]);
     const h = linea(detalle, "historia");
     await expect(h).toHaveAttribute("data-estado", "AVISO");
     await expect(h).toHaveAttribute("data-aviso", "");
@@ -300,7 +300,7 @@ for (const tema of ["light", "dark"] as const) {
       const textoHistoria = await texto(linea(detalle, "historia"));
       guardarMedida(info, `4-avisos-ver-detalle-${nombre}`, { medidas: medidasDetalle, desborde: await desborde(page), historia: textoHistoria });
       expect(textoHistoria, "la línea de la 5 en el detalle, entera").toMatch(/^Historia: máximo de 52 semanas \$ 500, mínimo \$ 300; el precio de la orden está a 2,4 % del máximo y a 62,67 % del mínimo · 364 cierres · media de 50 \$ [\d.,]+, media de 200 \$ [\d.,]+ · avisa a menos de 10 %$/);
-      expect(fueraDetalle, "las siete señales del detalle dentro de 375").toEqual([]);
+      expect(fueraDetalle, "las ocho señales del detalle dentro de 375").toEqual([]);
       expect(cortadosDetalle, "ninguna línea del detalle cortada").toEqual([]);
       expect(await desborde(page), "sin desborde horizontal con el detalle abierto").toBe(0);
       for (const clave of ["dividendo", "comision", "historia", "puntas"] as const) await expect(linea(detalle, clave)).toHaveAttribute("data-aviso", "");
@@ -336,14 +336,15 @@ for (const tema of ["light", "dark"] as const) {
         medidas[clave] = { top: c.top, bottom: c.bottom, alto: c.alto };
         if (!(c.top >= 0 && c.bottom <= VENTANA.height)) fallos.push(`${clave}: top ${c.top}, bottom ${c.bottom} (la ventana mide ${VENTANA.height})`);
       }
-      // La especie de la prueba no junta los días hábiles que pide el motor del escenario: la línea sale «Con la historia, a 3 meses: sin dato» (una sola línea). Con dato, esa línea es más larga: se mide con el texto con dato
-      // puesto en el mismo elemento (solo en la página de la prueba; el producto no se toca), en un caso más largo que el del boceto (un porcentaje de tres cifras y un precio de siete).
+      // B3: FICTG (cantidad 0) ya trae el escenario CON DATO (la corrida única lee la historia de la especie operada): lo medido arriba es la línea real. Para el caso más largo que el del boceto (un porcentaje de tres cifras
+      // y un precio de siete) se mide además con ese texto puesto en el mismo elemento (solo en la página de la prueba; el producto no se toca).
       const escenario = d.locator('[data-cifra="escenario"]');
       const textoEscenario = await texto(escenario);
+      expect(textoEscenario, "B3: el escenario real de FICTG, con dato").toMatch(/^Con la historia: (\d{1,2}|más de 99|menos de 1) % de estar sobre \$ [\d.,]+ en 3 meses$/);
       await page.screenshot({ path: rutaCaptura(info, `4-avisos-sin-bajar-${nombre}`) });
       const conDato = await escenario.evaluate((el) => {
         const antes = el.getBoundingClientRect();
-        el.textContent = "Con la historia: 100 % de estar sobre $ 1.234.567 en 3 meses";
+        el.textContent = "Con la historia: más de 99 % de estar sobre $ 1.234.567 en 3 meses";
         const despues = el.getBoundingClientRect();
         return { top: Math.round(despues.top * 100) / 100, bottom: Math.round(despues.bottom * 100) / 100, alto: Math.round(despues.height * 100) / 100, altoAntes: Math.round(antes.height * 100) / 100, left: despues.left, right: despues.right };
       });

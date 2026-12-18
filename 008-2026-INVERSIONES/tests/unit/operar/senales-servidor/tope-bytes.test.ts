@@ -15,6 +15,7 @@ const bloque = (relleno: number): SenalesDueno =>
       senalSinDato("historia", "SIN_UMBRALES", null),
       senalInformativa("tendencia", { tendencia: "SUBE", media50: "10", media200: "9", diferenciaPct: "x".repeat(relleno), volatilidadMensualPct: "2.5" }),
       senalSinDato("puntas", "SIN_UMBRALES", null),
+      senalSinDato("escenarios", "OCUPADO"),
     ],
     historia: { usados: 250, noVerificados: 248 },
   });
@@ -42,7 +43,7 @@ describe("el tope de bytes del bloque de señales", () => {
     expect(() => exigirTopeDeBytes(conOctetos(4097))).toThrow(RangeError);
     expect(() => exigirTopeDeBytes(conOctetos(20_000))).toThrow(RangeError);
   });
-  it("CONTROL · un bloque normal de las 7 señales pesa mucho menos que el tope", () => {
+  it("CONTROL · un bloque normal de las 8 señales pesa mucho menos que el tope", () => {
     expect(octetos(bloque(10))).toBeLessThan(TOPE_BYTES_SENALES / 2);
     expect(() => exigirTopeDeBytes(bloque(10))).not.toThrow();
   });
@@ -56,6 +57,7 @@ describe("el tope de bytes del bloque de señales", () => {
         senalSinDato("historia", "SIN_UMBRALES", null),
         senalInformativa("tendencia", { tendencia: "SUBE", media50: "10", media200: "9", diferenciaPct: "é".repeat(2000), volatilidadMensualPct: "2.5" }),
         senalSinDato("puntas", "SIN_UMBRALES", null),
+        senalSinDato("escenarios", "OCUPADO"),
       ],
       historia: { usados: 250, noVerificados: 0 },
     });

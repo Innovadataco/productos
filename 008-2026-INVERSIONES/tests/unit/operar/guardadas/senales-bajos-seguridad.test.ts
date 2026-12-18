@@ -9,11 +9,11 @@ import { ErrorFilaSimulacion } from "@/operar/guardadas/fila";
 import { leerFilaGuardada } from "@/operar/guardadas/senales-guardadas";
 import { umbralCumple, valorCumpleForma } from "@/operar/guardadas/formas-valor";
 import { filaV6, LISTA_V6_FICTICIA, UMBRALES_FICTICIOS } from "./apoyo/fila-v6.ficticio";
-import { a7Lineas } from "./apoyo/fila-v7.ficticio";
+import { a8Lineas } from "./apoyo/fila-v7.ficticio";
 
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
 const conLinea = (clave: string, cambios: object) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? { ...l, ...cambios } : l));
-const origen = (lista: readonly unknown[]) => ({ lista: a7Lineas(lista as { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
+const origen = (lista: readonly unknown[]) => ({ lista: a8Lineas(lista as { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
 function falloDe(fila: unknown): string {
   try {
     leerFilaGuardada(fila);

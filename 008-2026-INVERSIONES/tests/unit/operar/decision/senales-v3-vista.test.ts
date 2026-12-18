@@ -1,4 +1,4 @@
-// E3b (a) · A5 · la vista PURA de las siete señales (senales-v3): la 5 «historia» (aviso en el máximo y en el mínimo, sobre el máximo, bajo el mínimo, sin aviso con detalle y medias, historia
+// E3b (a) · A5 · la vista PURA de las señales de la v3 (siete en A5; ocho desde B5, con la 8 al final): la 5 «historia» (aviso en el máximo y en el mínimo, sobre el máximo, bajo el mínimo, sin aviso con detalle y medias, historia
 // insuficiente 200/365, SIN_UMBRALES), la 7 «puntas» con la banda (REVISADA sin texto extra, SIN_PRECIO_TRII con el sufijo, LIMITES_DE_BANDA como SIN_DATO), «Sin avisos» con cuatro señales con
 // umbral y el orden POR VERSIÓN de la fila. Los textos son los autorizados por Fábrica Inv (17-12) y se fijan aquí LITERALES (no se leen de textos-senales.ts). Rojo primero. Datos ficticios (FICTA, 2027).
 import { describe, expect, it } from "vitest";
@@ -217,8 +217,8 @@ describe("«Sin avisos» con cuatro señales con umbral (la 1, la 2, la 5 y la 7
 });
 
 describe("el orden y la forma salen de la VERSIÓN de la fila", () => {
-  it("v3: siete líneas, la 5 entre la ganancia real y la tendencia", () => {
-    expect(ver(LISTA_V3_CON_TABLA)!.lineas.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
+  it("v3: ocho líneas, la 5 entre la ganancia real y la tendencia y la 8 «escenarios» al final", () => {
+    expect(ver(LISTA_V3_CON_TABLA)!.lineas.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"]);
   });
   it("v2 y v1: seis líneas, sin la 5", () => {
     expect(aVistaSenales(senalesConVersion("senales-v2", LISTA_CON_TABLA))!.lineas.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"]);

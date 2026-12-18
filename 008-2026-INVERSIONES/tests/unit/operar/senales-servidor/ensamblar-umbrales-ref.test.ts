@@ -16,7 +16,7 @@ import { VALORES_V1_FICTICIOS } from "../senales/apoyo/lector-doble.ficticio";
 const HOY = new Date("2026-12-07T00:00:00Z");
 const entrada: ensamblar.EntradaSenalesDueno = {
   instrumentoId: "ins-a", nemotecnico: "FICTA", lado: "COMPRA", cantidad: 10n, precio: D("100"), tenencia: 0n, hoy: HOY, tarifas: {},
-  calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null, punta: null,
+  calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null, punta: null, corrida: { estado: "OCUPADO" },
 };
 const dec = (n: number) => ({ toNumber: () => n });
 const FILA_BD = { id: "umbrales-ficticio-5", version: 5, dividendoDiasAviso: 15, comisionPctAviso: dec(1), historiaDistanciaPctAviso: dec(10), puntasDiferenciaPctAviso: dec(2), puntasBandaPct: dec(1), puntasBandaToleranciaPct: dec(0.5) };
