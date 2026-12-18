@@ -627,15 +627,17 @@ test('estados de FORMA §2, §4 y §6: cada valor sale con su texto y su color e
   }
 });
 
-test('columna única de 520 px como máximo, centrada, a 768 px y a 1280 px; a 767 px ocupa el ancho', async () => {
+test('columna de 520 px como máximo, centrada, a 768 px; a 1280 × 900 (horizontal) ancho completo; a 767 px ocupa el ancho', async () => {
   const COLUMNA_PX = 520;
-  for (const ancho of [768, 1280]) {
-    await conPagina({ ancho, alto: 900 }, async ({ page }) => {
-      const m = await page.evaluate(() => { const b = document.querySelector('.pagina').getBoundingClientRect(); return { ancho: b.width, izq: b.left, der: window.innerWidth - b.right }; });
-      assert.ok(m.ancho <= COLUMNA_PX, `${ancho}: ${m.ancho}`);
-      assert.ok(Math.abs(m.izq - m.der) <= 1, `${ancho}: centrada ${m.izq} ${m.der}`);
-    });
-  }
+  await conPagina({ ancho: 768, alto: 900 }, async ({ page }) => {
+    const m = await page.evaluate(() => { const b = document.querySelector('.pagina').getBoundingClientRect(); return { ancho: b.width, izq: b.left, der: window.innerWidth - b.right }; });
+    assert.ok(m.ancho <= COLUMNA_PX, `768: ${m.ancho}`);
+    assert.ok(Math.abs(m.izq - m.der) <= 1, `768: centrada ${m.izq} ${m.der}`);
+  });
+  await conPagina({ ancho: 1280, alto: 900 }, async ({ page }) => {
+    const m = await page.evaluate(() => { const b = document.querySelector('.pagina').getBoundingClientRect(); return { ancho: b.width, ventana: window.innerWidth }; });
+    assert.equal(m.ancho, m.ventana, `1280: ancho completo ${m.ancho}`);
+  });
   await conPagina({ ancho: 400, alto: 900 }, async ({ page }) => {
     assert.equal(await page.evaluate(() => Math.round(document.querySelector('.pagina').getBoundingClientRect().width)), 400);
   });
