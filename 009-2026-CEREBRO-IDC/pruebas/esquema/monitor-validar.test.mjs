@@ -211,3 +211,22 @@ test('MARCA_DECIDE: el espacio es el mismo conjunto que la clase abreviada para 
   }
   assert.deepEqual(distintos, []);
 });
+
+test('INV: el validador acepta las etiquetas de la lista cerrada y rechaza un titulo INV fuera del patron; la fila 008 sigue exenta', () => {
+  const conInv = (titulo, codigo = '') => {
+    const m = monitor();
+    m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo, codigo } : p));
+    return m;
+  };
+  for (const t of ['Ahorro', 'Acciones 2', 'Crédito', 'Inmueble 10', 'Impuestos', 'Inversiones', 'Inversiones 3', 'Inmueble 99']) assert.equal(validar(conInv(t)).ok, true, t);
+  for (const t of ['Ahorro de ejemplo', 'Zzcentinela', 'Inmueble 0x', 'inmueble', 'Inversiones  1', '', 'Inversiones 99999999', 'Inmueble 100']) assert.equal(codigo(conInv(t)), 'CONDICION', t);
+  assert.equal(validar(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'Browser', objetivo: null, origen: 'dato' } } })).ok, true);
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'mcp__x__op', objetivo: null, origen: 'dato' } } })), 'CONDICION');
+});
+
+test('INV: el codigo de una fila INV es siempre vacio; herramienta con 008/inv o familia fuera de lista es CONDICION', () => {
+  for (const c of ['[SECRETO1]', '[009]', 'x']) assert.equal(codigo((() => { const m = monitor(); m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo: 'Inmueble', codigo: c } : p)); return m; })()), 'CONDICION', c);
+  const ahora = (herramienta) => monitor({ proyecto: { ahora: { rol: 'r', herramienta, objetivo: null, origen: 'dato' } } });
+  for (const h of ['inv-008', 'Inversiones', 'x 008', 'INV']) assert.equal(codigo(ahora(h)), 'CONDICION', h);
+  for (const h of ['Browser', 'MCP', 'claude-artifacts', 'git commit']) assert.equal(validar(ahora(h)).ok, true, h);
+});

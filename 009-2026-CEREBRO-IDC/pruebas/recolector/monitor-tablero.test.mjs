@@ -38,9 +38,9 @@ test('parsearTablero: titulo sin codigo, sin filas de 008, cortado antes de « �
     ['[TAR]', 'Tarea de ejemplo', 'IDC', 'EN_CURSO', '2026-01-05'],
     ['', 'Estudio de ejemplo', 'CGR', 'EN_PAUSA', '2026-12-13'],
     ['', 'Estudio con monto y inventados', 'CGR', 'CERRADO', null],
-    ['', 'Ahorro de ejemplo', 'INV', 'CERRADO', '2026-03-02'],
-    ['', 'Análisis de ejemplo', 'INV', 'ESPERA', null],
-    ['', 'Otro de ejemplo', 'INV', 'ESPERA', '2026-02-09'],
+    ['', 'Ahorro', 'INV', 'CERRADO', '2026-03-02'],
+    ['', 'Inversiones 1', 'INV', 'ESPERA', null],
+    ['', 'Inversiones 2', 'INV', 'ESPERA', '2026-02-09'],
   ]);
 });
 
@@ -103,4 +103,35 @@ test('leerTablero: lee un archivo regular; ausente, enlace, relativo o demasiado
     fs.writeFileSync(justo, `${CABECERA}| IDC | Fila | En curso | — | — | — | ${'x'.repeat(1024 * 1024 - 200)} |`);
     assert.equal((await leerTablero({ archivo: justo, ahoraMs: AHORA })).ok, true, 'justo en el tope se lee');
   });
+});
+
+const filasInv = (...titulos) => parsearTablero(CABECERA + titulos.map((t) => `| INV | ${t} | En curso | — | — | — | x |`).join('\n'), { ahoraMs: AHORA }).map((f) => f.titulo);
+
+test('INV: el titulo real pasa a una categoria de la lista cerrada, por palabra clave sin tildes ni mayusculas', () => {
+  assert.deepEqual(filasInv('Ahorro programado de ejemplo'), ['Ahorro']);
+  assert.deepEqual(filasInv('Portafolio demo', 'Trii demo'), ['Acciones 1', 'Acciones 2']);
+  assert.deepEqual(filasInv('Portafolio demo'), ['Acciones']);
+  assert.deepEqual(filasInv('Crédito ficticio A'), ['Crédito']);
+  assert.deepEqual(filasInv('CREDITOS varios', 'Préstamo demo', 'Deuda demo').map((t) => t.replace(/ \d+$/, '')), ['Crédito', 'Crédito', 'Crédito']);
+  assert.deepEqual(filasInv('Lote de prueba'), ['Inmueble']);
+  assert.deepEqual(filasInv('Retención demo'), ['Impuestos']);
+  assert.deepEqual(filasInv('Pago DIAN demo', 'Impuestos demo').map((t) => t.replace(/ \d+$/, '')), ['Impuestos', 'Impuestos']);
+  assert.deepEqual(filasInv('Algo sin palabra'), ['Inversiones']);
+});
+
+test('INV: con varias categorias gana la primera de la lista; repetida lleva numeral por posicion; unica no', () => {
+  assert.deepEqual(filasInv('Lote con retención y ahorro'), ['Ahorro']);
+  assert.deepEqual(filasInv('Crédito para lote demo'), ['Crédito']);
+  assert.deepEqual(filasInv('Lote uno', 'Ahorro demo', 'Apto dos', 'Algo raro', 'Otra cosa'), ['Inmueble 1', 'Ahorro', 'Inmueble 2', 'Inversiones 1', 'Inversiones 2']);
+});
+
+test('INV candado: ninguna etiqueta sale fuera de la lista cerrada y el marcador no sale en ninguna parte', () => {
+  const RE = /^(Ahorro|Acciones|Crédito|Inmueble|Impuestos|Inversiones)( \d+)?$/;
+  const marcador = 'Zzcentinela';
+  const titulos = [`${marcador} Medellin apto`, `Casa ${marcador} 99 M`, `${marcador}`, `Lote ${marcador} de Bogotá`, `Retención ${marcador}`, 'Ahorro Zzcentinela', '¿?! rarísimo', 'Portafolio Zzcentinela'];
+  const filas = parsearTablero(CABECERA + titulos.map((t) => `| INV | ${t} | En curso | — | — | — | x |`).join('\n'), { ahoraMs: AHORA });
+  assert.equal(filas.length, titulos.length);
+  for (const f of filas) assert.match(f.titulo, RE, f.titulo);
+  assert.ok(!JSON.stringify(filas).includes(marcador));
+  assert.ok(!JSON.stringify(filas).toLowerCase().includes('zzcentinela'));
 });

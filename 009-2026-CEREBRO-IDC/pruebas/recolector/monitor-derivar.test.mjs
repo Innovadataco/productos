@@ -212,6 +212,12 @@ test('M1: una fila INV del TABLERO no emite su titulo: va fija como Inversiones,
   const m = derivar({}, [{ codigo: '', titulo: 'Bono ficticio 50.000 USD', area: 'INV', estado: 'EN_CURSO', fecha: null }]);
   const f = fila(m, 'v1');
   assert.deepEqual([f.titulo, f.area], ['Inversiones', 'INV']);
+  const etiquetada = fila(derivar({}, [{ codigo: '', titulo: 'Inmueble', area: 'INV', estado: 'EN_CURSO', fecha: null }]), 'v1');
+  assert.equal(etiquetada.titulo, 'Inmueble');
+  const conCodigo = derivar({}, [{ codigo: '[SECRETO1]', titulo: 'Inmueble', area: 'INV', estado: 'EN_CURSO', fecha: null }]);
+  assert.equal(fila(conCodigo, 'v1').codigo, '');
+  assert.ok(!JSON.stringify(conCodigo).includes('SECRETO1'));
+  assert.equal(validarMonitor(JSON.stringify(conCodigo)).ok, true);
   assert.ok(!JSON.stringify(m).includes('50.000'));
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });

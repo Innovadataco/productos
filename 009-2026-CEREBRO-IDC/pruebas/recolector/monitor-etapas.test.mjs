@@ -193,3 +193,29 @@ test('etapaDe: CI y PR abiertos sin llamada gh no dan etapa (solo cuentan las se
   const r = etapaDe({ proyecto: '009', registros: [{ ...registro('009', {}), ahora: { ms: AHORA, herramienta: 'Bash', objetivo: null } }], commits: [], despliegues: [], ahoraMs: AHORA });
   assert.deepEqual(r, { etapa: 'SIN_DATO', origen: 'sin_dato' });
 });
+
+test('ahoraDeLlamada: una herramienta MCP sale por su familia (lista cerrada), sin operacion ni argumentos', () => {
+  const h = (nombre) => ahoraDeLlamada(llamada(nombre, { texto: 'Zzcentinela', url: 'https://ejemplo.invalido/x' })).herramienta;
+  assert.equal(h('mcp__Claude_Browser__browser_batch'), 'Browser');
+  assert.equal(h('mcp__Claude_Browser__navigate'), 'Browser');
+  assert.equal(h('mcp__claude-artifacts__publish_version'), 'claude-artifacts');
+  assert.equal(h('mcp__ccd_session__x'), 'ccd_session');
+  assert.equal(h('mcp__2d4875dc-8d93-478e-8f6e-ecc672c64fd0__op'), 'MCP');
+  assert.equal(h('mcp__2d4875dc8d93478e8f6e0ecc672c64fd__op'), 'MCP');
+  assert.equal(h('mcp__servidor_con_un_nombre_larguisimo__op'), 'MCP');
+  for (const raro of ['mcp__', 'mcp____op', 'mcp__a b__x', 'mcp__ñandú__x', 'mcp__a/b__x', 'mcp__a.b']) assert.equal(h(raro), 'MCP', raro);
+  for (const nombre of ['mcp__Claude_Browser__browser_batch', 'mcp__claude-artifacts__publish_version', 'mcp__x__y']) {
+    const r = JSON.stringify(ahoraDeLlamada(llamada(nombre, { texto: 'Zzcentinela' })));
+    for (const crudo of ['browser_batch', 'publish_version', 'Zzcentinela', 'mcp__']) assert.ok(!r.includes(crudo), crudo);
+  }
+  assert.equal(h('Read'), 'Read');
+  assert.equal(h('SendMessage'), 'SendMessage');
+});
+
+test('ahoraDeLlamada: lista blanca de servidores MCP; todo lo demas, y todo nombre con 008/inv/inversion, sale «MCP»', () => {
+  const h = (nombre) => ahoraDeLlamada(llamada(nombre, {})).herramienta;
+  for (const ok of ['ccd_session', 'ccd_session_mgmt', 'ccd_view', 'ccd_window', 'ccd_pr', 'ccd_settings', 'ccd_host', 'ccd_sidebar', 'ccd_directory', 'ccd_connectors', 'computer-use', 'scheduled-tasks', 'terminal', 'visualize', 'easel', 'headroom', 'mcp-registry', 'claude-artifacts']) assert.equal(h(`mcp__${ok}__op`), ok, ok);
+  assert.equal(h('mcp__plugin_claude-platform_docs__search'), 'claude-platform-docs');
+  assert.equal(h('mcp__hostinger-hosting__x'), 'hostinger-hosting');
+  for (const raro of ['acme-bank', 'claude_ai_Gmail', 'abc123def456', 'inv-008', 'Inversiones', 'mi-INV', 'hostinger-inv', 'hostinger-008', 'hostinger-', 'Terminal', 'hostinger-un-sufijo-largo-x']) assert.equal(h(`mcp__${raro}__op`), 'MCP', raro);
+});
