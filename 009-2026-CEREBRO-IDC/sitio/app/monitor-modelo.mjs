@@ -1,0 +1,300 @@
+// @ts-check
+import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
+
+/**
+ * Lógica pura del Mapa vivo (contrato `monitor-1`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
+ * `null` o `sin_dato`.
+ */
+
+/** Tope de `monitor.json`: 256 KiB (contrato). */
+export const TOPE_MONITOR_BYTES = 256 * 2 ** 10;
+export const HORAS_TIRA = 24;
+const MIN_HORA = 60;
+const MIN_DIA = HORAS_TIRA * MIN_HORA;
+const LARGO_TEXTO = 200;
+const TOPE_ORBITAS = 4;
+const ALTURA_MAX_PULSO = 8;
+const PULSO_LARGO = 48;
+
+/** Las cinco etapas del recorrido (modelo de ECC), de izquierda a derecha. */
+export const ETAPAS = Object.freeze([
+  ['PLAN', 'Plan'], ['CONSTRUYE', 'Construye'], ['REVISION', 'Revisión'], ['INTEGRA', 'Integra'], ['DESPLIEGUE', 'Despliegue'],
+].map(([valor, texto]) => Object.freeze({ valor, texto })));
+
+/** Los cuatro estados normalizados del TABLERO, de izquierda a derecha. */
+export const ESTADOS_PROYECTO = Object.freeze([
+  ['EN_CURSO', 'EN CURSO'], ['ESPERA', 'ESPERA'], ['EN_PAUSA', 'EN PAUSA'], ['CERRADO', 'CERRADO'],
+].map(([valor, texto]) => Object.freeze({ valor, texto })));
+
+export const AREAS = Object.freeze(['IDC', 'CGR', 'INV']);
+const ORIGENES = Object.freeze(['dato', 'inferido', 'sin_dato']);
+const ESTADOS_CEO = Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']);
+const TIPOS_EVENTO = Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG']);
+const ESTADOS_PROGRAMADA = Object.freeze(['OK', 'FALLO', 'SIN_DATO']);
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const esObjeto = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** @param {unknown} v @returns {string} texto corto, o vacío si no es texto */
+const texto = (v) => (typeof v === 'string' ? v.trim().slice(0, LARGO_TEXTO) : '');
+/** @param {unknown} v @returns {number | null} */
+const entero = (v) => (Number.isInteger(v) && /** @type {number} */ (v) >= 0 ? /** @type {number} */ (v) : null);
+/** @param {unknown} v @param {readonly string[]} lista @returns {string | null} */
+const deLista = (v, lista) => (typeof v === 'string' && lista.includes(v) ? v : null);
+/** @param {unknown} v @returns {string} */
+const origenDe = (v) => deLista(v, ORIGENES) ?? 'sin_dato';
+
+/** @param {unknown} e @returns {{valor: string | null, origen: string}} */
+function etapaDe(e) {
+  if (!esObjeto(e)) return { valor: null, origen: 'sin_dato' };
+  const valor = deLista(e.valor, ETAPAS.map((x) => x.valor));
+  return { valor, origen: valor === null ? 'sin_dato' : origenDe(e.origen) };
+}
+
+/** @param {unknown} a @returns {null | {rol: string, herramienta: string, objetivo: string, origen: string}} */
+function ahoraDe(a) {
+  if (!esObjeto(a)) return null;
+  return { rol: texto(a.rol), herramienta: texto(a.herramienta), objetivo: texto(a.objetivo), origen: origenDe(a.origen) };
+}
+
+/** @param {unknown} p */
+function proyectoDe(p) {
+  if (!esObjeto(p)) return null;
+  return {
+    id: texto(p.id), codigo: texto(p.codigo), area: texto(p.area), titulo: texto(p.titulo),
+    estado: deLista(p.estado, ESTADOS_PROYECTO.map((x) => x.valor)), fecha: texto(p.fecha),
+    agentes: entero(p.agentes) ?? 0, etapa: etapaDe(p.etapa), ahora: ahoraDe(p.ahora),
+  };
+}
+
+/** @param {unknown} e */
+function eventoDe(e) {
+  if (!esObjeto(e)) return null;
+  const tipo = deLista(e.tipo, TIPOS_EVENTO);
+  if (tipo === null) return null;
+  return {
+    id: texto(e.id), haceMin: entero(e.hace_min), proyecto: typeof e.proyecto === 'string' ? e.proyecto : null,
+    tipo, titulo: texto(e.titulo), de: texto(e.de), para: texto(e.para), origen: origenDe(e.origen),
+  };
+}
+
+/** @param {unknown} p */
+function programadaDe(p) {
+  if (!esObjeto(p)) return null;
+  return {
+    nombre: texto(p.nombre), cron: texto(p.cron), activa: p.activa === true, ultima: texto(p.ultima), proxima: texto(p.proxima),
+    estado: deLista(p.estado, ESTADOS_PROGRAMADA) ?? 'SIN_DATO',
+  };
+}
+
+/** @param {unknown} c */
+function ceoDe(c) {
+  if (!esObjeto(c)) return { estado: 'SIN_DATO', origen: 'sin_dato', haceMin: null, abiertos: null };
+  const estado = deLista(c.estado, ESTADOS_CEO) ?? 'SIN_DATO';
+  return { estado, origen: estado === 'SIN_DATO' ? 'sin_dato' : origenDe(c.origen), haceMin: entero(c.ultimo_item_bandeja_hace_min), abiertos: entero(c.abiertos) };
+}
+
+/** @param {unknown} c */
+function contadoresDe(c) {
+  const o = esObjeto(c) ? c : {};
+  return { trabajando: entero(o.trabajando), enRevision: entero(o.en_revision), decideJelk: entero(o.decide_jelk), agentes: entero(o.agentes) };
+}
+
+/** @param {unknown} x @returns {boolean} */
+const noNulo = (x) => x !== null;
+
+/** Descarta los proyectos sin id o con id repetido (queda el primero). @param {any[]} proyectos @returns {any[]} */
+function conIdUnico(proyectos) {
+  const vistos = new Set();
+  return proyectos.filter((p) => { if (p.id === '' || vistos.has(p.id)) return false; vistos.add(p.id); return true; });
+}
+
+/**
+ * Lee `monitor.json` (texto). Solo exige el esquema y la lista de proyectos; el resto es tolerante.
+ * @param {unknown} entrada
+ * @returns {{ok: true, monitor: any} | {ok: false, motivo: string}}
+ */
+export function leerMonitor(entrada) {
+  if (typeof entrada !== 'string' || entrada === '') return { ok: false, motivo: 'vacío' };
+  if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
+  let o;
+  try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
+  if (!esObjeto(o) || o.esquema !== 'monitor-1') return { ok: false, motivo: 'esquema distinto' };
+  if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
+  const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
+  const pulso = Array.isArray(o.pulso) ? o.pulso.slice(-PULSO_LARGO).map((x) => entero(x) ?? 0) : [];
+  return {
+    ok: true,
+    monitor: {
+      generado: texto(o.generado), contadores: contadoresDe(o.contadores), ceo: ceoDe(o.ceo_idc),
+      proyectos: conIdUnico(lista(o.proyectos, proyectoDe)), eventos: lista(o.eventos, eventoDe), programadas: lista(o.programadas, programadaDe), pulso,
+    },
+  };
+}
+
+/** @param {unknown} valor @returns {number} columna 0 a 4, o -1 */
+export const columnaEtapa = (valor) => (typeof valor === 'string' ? ETAPAS.findIndex((e) => e.valor === valor) : -1);
+
+/**
+ * Cómo se dibuja la etapa de un proyecto. Dato = sólido, inferido = punteado, sin dato = gris sin posición.
+ * Los proyectos en pausa o cerrados van tenues y sin ficha.
+ * @param {{estado: string | null, etapa: {valor: string | null, origen: string}}} p
+ * @returns {{clase: string, columna: number, ficha: boolean, tenue: boolean}}
+ */
+export function nodoEtapa(p) {
+  const tenue = p.estado === 'EN_PAUSA' || p.estado === 'CERRADO';
+  const columna = columnaEtapa(p.etapa.valor);
+  const colocable = columna >= 0 && p.etapa.origen !== 'sin_dato' && !tenue;
+  if (!colocable) return { clase: 'sin_dato', columna: -1, ficha: false, tenue };
+  return { clase: p.etapa.origen, columna, ficha: true, tenue };
+}
+
+/** @param {string | null | undefined} filtro @returns {boolean} */
+const hayFiltro = (filtro) => typeof filtro === 'string' && filtro !== '';
+
+/**
+ * Filas del recorrido: los proyectos con código, en orden de código; el filtro deja solo uno.
+ * @template {{id: string, codigo: string}} P
+ * @param {P[]} proyectos @param {string | null} filtro @returns {P[]}
+ */
+export function filasRecorrido(proyectos, filtro) {
+  return proyectos
+    .filter((p) => p.codigo !== '' && (!hayFiltro(filtro) || p.id === filtro))
+    .sort((a, b) => (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
+}
+
+/** Fecha más reciente primero; la vacía al final. */
+const porFecha = (/** @type {any} */ a, /** @type {any} */ b) => {
+  if (a.fecha === b.fecha) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  if (a.fecha === '') return 1;
+  if (b.fecha === '') return -1;
+  return a.fecha < b.fecha ? 1 : -1;
+};
+
+/**
+ * Las filas del TABLERO en tres bandas por área; cada proyecto va a la columna de su estado y a la primera fila libre.
+ * @param {any[]} proyectos @param {string | null} filtro
+ * @returns {{area: string, alto: number, items: {proyecto: any, columna: number, fila: number}[]}[]}
+ */
+export function bandasPorArea(proyectos, filtro) {
+  const estados = ESTADOS_PROYECTO.map((e) => e.valor);
+  return AREAS.map((area) => {
+    const propios = proyectos
+      .filter((p) => p.area === area && estados.includes(p.estado) && (!hayFiltro(filtro) || p.id === filtro))
+      .sort(porFecha);
+    const siguiente = estados.map(() => 0);
+    const items = propios.map((proyecto) => {
+      const columna = estados.indexOf(proyecto.estado);
+      const fila = siguiente[columna];
+      siguiente[columna] += 1;
+      return { proyecto, columna, fila };
+    });
+    return { area, alto: Math.max(1, ...siguiente), items };
+  });
+}
+
+/**
+ * Eventos por hora de las últimas 24 h: 24 casillas, la última es la hora más reciente.
+ * @param {{haceMin: number | null, proyecto: string | null}[]} eventos @param {string | null} filtro @returns {number[]}
+ */
+export function tira24h(eventos, filtro) {
+  const casillas = Array.from({ length: HORAS_TIRA }, () => 0);
+  for (const e of eventos) {
+    if (!Number.isInteger(e.haceMin) || /** @type {number} */ (e.haceMin) < 0 || /** @type {number} */ (e.haceMin) >= MIN_DIA || (hayFiltro(filtro) && e.proyecto !== filtro)) continue;
+    casillas[HORAS_TIRA - 1 - Math.floor(/** @type {number} */ (e.haceMin) / MIN_HORA)] += 1;
+  }
+  return casillas;
+}
+
+/**
+ * «hace N min / h / d».
+ * @param {unknown} min @returns {string}
+ */
+export function haceTexto(min) {
+  if (typeof min !== 'number' || !Number.isInteger(min) || min < 0) return '—';
+  if (min < MIN_HORA) return `hace ${min} min`;
+  if (min < MIN_DIA) return `hace ${Math.floor(min / MIN_HORA)} h`;
+  return `hace ${Math.floor(min / MIN_DIA)} d`;
+}
+
+/** @param {{titulo: string, de: string, para: string, tipo: string}} e @returns {string} */
+function textoEvento(e) {
+  if (e.tipo === 'SESION_MSG') return `${e.de || '—'} → ${e.para || '—'}`;
+  return e.titulo || '—';
+}
+
+/**
+ * Historial de 24 h: del más reciente al más viejo. Solo títulos y estados; los mensajes entre sesiones, sin texto.
+ * @param {any[]} eventos @param {string | null} filtro
+ * @returns {{id: string, tipo: string, texto: string, hace: string, proyecto: string | null}[]}
+ */
+export function historial(eventos, filtro) {
+  return eventos
+    .filter((e) => e.haceMin !== null && e.haceMin < MIN_DIA && (!hayFiltro(filtro) || e.proyecto === filtro))
+    .sort((a, b) => a.haceMin - b.haceMin)
+    .map((e) => ({ id: e.id, tipo: e.tipo, texto: textoEvento(e), hace: haceTexto(e.haceMin), proyecto: e.proyecto }));
+}
+
+/**
+ * Cambios de etapa y de estado entre dos lecturas (solo de proyectos que ya estaban).
+ * @param {any | null} antes @param {any} despues
+ * @returns {{id: string, tipo: 'estado' | 'etapa', de: string | null, a: string | null}[]}
+ */
+export function cambios(antes, despues) {
+  if (antes === null || antes === undefined) return [];
+  const previos = new Map(antes.proyectos.map((/** @type {any} */ p) => [p.id, p]));
+  /** @type {{id: string, tipo: 'estado' | 'etapa', de: string | null, a: string | null}[]} */
+  const salida = [];
+  for (const p of despues.proyectos) {
+    const q = /** @type {any} */ (previos.get(p.id));
+    if (q === undefined) continue;
+    if (q.estado !== p.estado) salida.push({ id: p.id, tipo: 'estado', de: q.estado, a: p.estado });
+    if (q.etapa.valor !== p.etapa.valor) salida.push({ id: p.id, tipo: 'etapa', de: q.etapa.valor, a: p.etapa.valor });
+  }
+  return salida;
+}
+
+/**
+ * Altura de una barra del pulso, de 0 a 8, proporcional al máximo.
+ * @param {unknown} valor @param {unknown} max @returns {number}
+ */
+export function alturaPulso(valor, max) {
+  if (typeof valor !== 'number' || typeof max !== 'number' || !(max > 0) || !(valor > 0)) return 0;
+  return Math.min(ALTURA_MAX_PULSO, Math.ceil((valor / max) * ALTURA_MAX_PULSO));
+}
+
+/** Puntos que orbitan: uno por agente, hasta 4. @param {unknown} agentes @returns {number} */
+export const orbitas = (agentes) => Math.min(TOPE_ORBITAS, entero(agentes) ?? 0);
+
+/**
+ * Proyectos que no caben en ninguna banda (área o estado desconocidos): se cuentan aparte, no desaparecen.
+ * @param {any[]} proyectos @param {string | null} filtro @returns {any[]}
+ */
+export function sinClasificar(proyectos, filtro) {
+  const estados = ESTADOS_PROYECTO.map((e) => e.valor);
+  return proyectos.filter((p) => (!AREAS.includes(p.area) || !estados.includes(p.estado)) && (!hayFiltro(filtro) || p.id === filtro));
+}
+
+const ISO_CON_ZONA = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)$/;
+
+/** @param {number} n @returns {string} */
+const dos = (n) => String(n).padStart(2, '0');
+
+/**
+ * Pasa un instante ISO con zona (`Z`, `+00:00`, `-05:00`...) a la hora de America/Bogota (-05:00 fijo).
+ * Sin zona o inválido da null: nunca se muestra UTC sin convertir ni se adivina la zona.
+ * @param {unknown} iso @returns {{dia: string, hora: string} | null}
+ */
+export function aBogota(iso) {
+  const m = typeof iso === 'string' ? ISO_CON_ZONA.exec(iso) : null;
+  if (m === null) return null;
+  const [anio, mes, dia, hora, minuto, segundo] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? '0'].map(Number);
+  const escrito = new Date(Date.UTC(anio, mes - 1, dia, hora, minuto, segundo));
+  const igual = escrito.getUTCMonth() === mes - 1 && escrito.getUTCDate() === dia && escrito.getUTCHours() === hora && escrito.getUTCMinutes() === minuto && escrito.getUTCSeconds() === segundo;
+  if (!igual) return null;
+  const desfaseMin = m[7] === 'Z' ? 0 : (m[7][0] === '-' ? -1 : 1) * (Number(m[7].slice(1, 3)) * MIN_HORA + Number(m[7].slice(-2)));
+  const utc = Date.UTC(anio, mes - 1, dia, hora, minuto, segundo) - desfaseMin * MS_MINUTO;
+  const local = new Date(utc - DESFASE_BOGOTA_H * MIN_HORA * MS_MINUTO);
+  if (Number.isNaN(local.getTime())) return null;
+  return { dia: `${dos(local.getUTCMonth() + 1)}-${dos(local.getUTCDate())}`, hora: `${dos(local.getUTCHours())}:${dos(local.getUTCMinutes())}` };
+}

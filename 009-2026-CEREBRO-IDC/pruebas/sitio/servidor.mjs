@@ -150,8 +150,8 @@ async function cargarEncabezados(raiz, opciones) {
 /**
  * Levanta el servidor. `opciones.raiz`: carpeta a servir; `opciones.foto`: proveedor de `/foto.json`
  * (`() => {estado, cuerpo, demoraMs?}`); `opciones.eventos`: proveedor de `/eventos` (`() => {estado, trozos?}`);
- * `opciones.encabezados`: sustituye a `_headers`.
- * @param {{raiz?: string, foto?: Function, eventos?: Function, encabezados?: ReadonlyMap<string, string>}} [opciones]
+ * `opciones.encabezados`: sustituye a `_headers`; `opciones.monitor`: proveedor de `/monitor.json` (mismo formato que `foto`; sin él da 404).
+ * @param {{raiz?: string, foto?: Function, monitor?: Function, eventos?: Function, encabezados?: ReadonlyMap<string, string>}} [opciones]
  * @returns {Promise<{url: string, puerto: number, cerrar: () => Promise<void>}>}
  */
 export async function iniciarServidor(opciones = {}) {
@@ -170,7 +170,7 @@ export async function iniciarServidor(opciones = {}) {
     if (!METODOS_ADMITIDOS.has(metodo)) return responder(res, encabezados, { ...base, estado: 405, extra: { Allow: 'GET, HEAD' } });
     const segmentos = segmentosSeguros(req.url);
     if (segmentos === null) return responder(res, encabezados, { ...base, estado: 404 });
-    return responderRuta(res, encabezados, { ...base, segmentos, raizReal, foto: opciones.foto, eventos: opciones.eventos });
+    return responderRuta(res, encabezados, { ...base, segmentos, raizReal, foto: opciones.foto, monitor: opciones.monitor, eventos: opciones.eventos });
   };
   const servidor = createServer((req, res) => { atender(req, res).catch(() => { if (!res.headersSent) responder(res, encabezados, { estado: 500 }); }); });
   await new Promise((ok) => servidor.listen(0, '127.0.0.1', () => ok(undefined)));
@@ -185,13 +185,13 @@ export async function iniciarServidor(opciones = {}) {
 /**
  * @param {import('node:http').ServerResponse} res
  * @param {ReadonlyMap<string, string>} encabezados
- * @param {{metodo: string, segmentos: string[], raizReal: string, foto?: Function, eventos?: Function}} c
+ * @param {{metodo: string, segmentos: string[], raizReal: string, foto?: Function, monitor?: Function, eventos?: Function}} c
  */
-async function responderRuta(res, encabezados, { metodo, segmentos, raizReal, foto, eventos }) {
+async function responderRuta(res, encabezados, { metodo, segmentos, raizReal, foto, monitor, eventos }) {
   const [primero] = segmentos;
   if (segmentos.length === 1 && primero === 'eventos') return responderEventos(res, encabezados, eventos);
-  if (segmentos.length === 1 && primero === 'foto.json') {
-    const r = await respuestaDeFoto(foto);
+  if (segmentos.length === 1 && (primero === 'foto.json' || primero === 'monitor.json')) {
+    const r = await respuestaDeFoto(primero === 'foto.json' ? foto : monitor);
     return responder(res, encabezados, { metodo, estado: r?.estado ?? 500, cuerpo: r?.cuerpo, tipo: `application/json${UTF8}` });
   }
   const archivo = await leerEstatico(raizReal, segmentos);

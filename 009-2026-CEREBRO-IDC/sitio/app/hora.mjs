@@ -6,7 +6,7 @@
 
 /** Un minuto, en milisegundos: unidad física de la que se derivan los demás tiempos. */
 export const MS_MINUTO = 60 * 1000;
-const DESFASE_BOGOTA_H = 5;
+export const DESFASE_BOGOTA_H = 5;
 const ANIO_MINIMO = 1970;
 
 /** Tope de edad de una foto viva, en milisegundos (15 min exactos siguen vivos). */
