@@ -34,7 +34,8 @@
 # como cinturón contra un error y no como frontera. Sin ninguna URL y sin tope de conexiones (no abre sesiones propias). Su único permiso de tabla (SELECT de
 # simulacion_guardada) lo da privilegios.sql; aquí solo el esquema (USAGE). Los roles son de TODO el clúster: se crea idempotente.
 set -euo pipefail
-INV_SCRIPT=crear-roles-prod
+# Con `source` (desplegar-prod.sh carga estas funciones en su paso 0) el rótulo de los mensajes sigue siendo el de quien las carga.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then INV_SCRIPT=crear-roles-prod; fi
 # shellcheck source=produccion-comun.sh
 source "$(dirname "${BASH_SOURCE[0]}")/produccion-comun.sh"
 
@@ -300,12 +301,21 @@ $$;
 SQL
 }
 
+# La entrada de psql. Con --transaccion (el paso 0 de desplegar-prod.sh) todo lo que cambia va dentro de BEGIN; … COMMIT; (CREATE/ALTER ROLE, GRANT, REVOKE, ALTER DATABASE OWNER y
+# ALTER DEFAULT PRIVILEGES son transaccionales; los \set son de psql): con ON_ERROR_STOP, una sentencia que falla corta la sesión antes del COMMIT y la base queda como estaba.
+# Como PRIMERA sentencia de la transacción va la guarda de LOGIN (sql_guarda_login). Sin la opción (el uso suelto) la entrada es la de siempre: sin BEGIN ni COMMIT.
 generar_entrada_psql() {
+  local transaccion=0
+  [ "${1:-}" != "--transaccion" ] || transaccion=1
   printf '%s\n' '\set ON_ERROR_STOP on' '\set QUIET on' '\set VERBOSITY terse'
   # Corre como superusuario (-U postgres): con el search_path por omisión, un public.format(text, name) del dueño ganaría a pg_catalog.format dentro de los DO. Esta entrada es la ÚNICA de
   # todos los bloques de roles, así que se fija una vez, como primera sentencia, y ninguna otra la cambia (lo cubre crear-roles.test.ts).
   printf '%s\n' "SET search_path = pg_catalog, pg_temp;"
   printf '%s\n' "SET log_min_error_statement = 'panic';" "SET log_statement = 'none';"
+  if [ "$transaccion" = 1 ]; then
+    printf '%s\n' "BEGIN;"
+    sql_guarda_login
+  fi
   cat "$INV_DIR_008/scripts/crear-roles-prod.sql"
   printf "\\\\set clave_dueno '%s'\n" "$clave_dueno"
   printf "\\\\set clave_app '%s'\n" "$clave_app"
@@ -341,15 +351,60 @@ generar_entrada_psql() {
   sql_rol_respaldo
   printf "\\\\set clave_respaldo '%s'\n" "$clave_respaldo"
   printf '%s\n' "ALTER ROLE inv_respaldo WITH LOGIN PASSWORD :'clave_respaldo';" '\unset clave_respaldo'
+  [ "$transaccion" = 0 ] || printf '%s\n' "COMMIT;"
   printf '%s\n' "SELECT 'roles listos: ' || string_agg(rolname || CASE WHEN NOT rolcanlogin THEN ' (sin LOGIN)' ELSE '' END, ', ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_lectura', 'inv_respaldo');"
 }
 
-main() {
-  [ $# -eq 0 ] || morir "no lleva argumentos"
-  preparar_entorno
-  revisar_arbol
-  # Solo levanta la base: no necesita la carpeta de respaldos (sirve también en una restauración).
-  armar_compose --sin-respaldos
+# Los seis roles con clave en el archivo de producción (inv_lectura no lleva clave) y, en el mismo orden, la variable clave_<nombre sin inv_> de cada uno.
+ROLES_CON_CLAVE=(inv_dueno inv_app inv_precios inv_ia inv_alertas inv_respaldo)
+
+# El SELECT de solo lectura de los roles que HOY tienen LOGIN entre los seis con clave, con su SET search_path (corre como superusuario). Sin comentarios `--`: desplegar-prod.sh
+# lo aplana a una sola línea para `psql -c`.
+sql_roles_con_login() {
+  cat <<'SQL'
+SET search_path = pg_catalog, pg_temp;
+SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname IN ('inv_dueno', 'inv_app', 'inv_precios', 'inv_ia', 'inv_alertas', 'inv_respaldo') ORDER BY rolname;
+SQL
+}
+
+# Los roles (de los seis) cuya línea falta en el archivo de producción, uno por línea: solo nombres, nunca claves. Una clave no definida cuenta como línea ausente.
+roles_sin_linea() {
+  local rol variable
+  for rol in "${ROLES_CON_CLAVE[@]}"; do
+    variable="clave_${rol#inv_}"
+    [ -n "${!variable:-}" ] || printf '%s\n' "$rol"
+  done
+}
+
+# La guarda de LOGIN dentro de la transacción del paso 0 (primera sentencia): un DO que corta con RAISE EXCEPTION, con SOLO los nombres, si algún rol sin línea en el archivo tiene
+# LOGIN en el momento de aplicar. Cubre el hueco entre la lectura previa del shell (que solo da el mensaje temprano) y los ALTER. Sin roles sin línea no imprime nada.
+sql_guarda_login() {
+  local lista="" rol
+  while IFS= read -r rol; do
+    [ -n "$rol" ] || continue
+    lista="${lista:+$lista, }'$rol'"
+  done < <(roles_sin_linea)
+  [ -n "$lista" ] || return 0
+  printf '%s\n' \
+    'DO $$' \
+    'DECLARE' \
+    '  perdidos text;' \
+    'BEGIN' \
+    "  SELECT string_agg(rolname::text, ', ' ORDER BY rolname) INTO perdidos FROM pg_roles WHERE rolcanlogin AND rolname IN ($lista);" \
+    '  IF perdidos IS NOT NULL THEN' \
+    "    RAISE EXCEPTION 'el despliegue dejaría sin LOGIN a: %. El archivo de producción no trae su línea. No se cambió ningún rol', perdidos;" \
+    '  END IF;' \
+    'END' \
+    '$$;'
+}
+
+# Valida las claves del archivo de producción y las deja en clave_dueno, clave_app, clave_precios, clave_ia, clave_alertas y clave_respaldo (las opcionales,
+# vacías si su línea falta). Aborta (sin tocar Docker) con cualquier línea vacía, mal formada o con la clave de otro rol. Va ANTES de los candados.
+# Necesita INV_ENV_PROD (preparar_entorno).
+validar_claves_roles() {
+  # En el paso 0 (--sin-bajar-login) los avisos hablan en condicional: un rol con LOGIN hoy y sin línea no se deja pasar, aborta (aplicar_roles).
+  local queda="queda" existe="existe"
+  [ "${1:-}" != "--sin-bajar-login" ] || { queda="quedaría"; existe="existiría"; }
   local url_dueno url_app
   url_dueno="$(leer_variable_env "$INV_ENV_PROD" INV_DUENO_DATABASE_URL)" || morir "falta INV_DUENO_DATABASE_URL en $INV_ENV_PROD"
   url_app="$(leer_variable_env "$INV_ENV_PROD" INV_APP_DATABASE_URL)" || morir "falta INV_APP_DATABASE_URL en $INV_ENV_PROD"
@@ -364,7 +419,7 @@ main() {
     [ "$clave_precios" != "$clave_dueno" ] && [ "$clave_precios" != "$clave_app" ] ||
       morir "inv_precios debe tener una clave distinta de las de inv_dueno e inv_app"
   else
-    informar "⚠️  sin INV_PRECIOS_DATABASE_URL en el archivo de producción: inv_precios queda sin LOGIN y sin clave (el rol existe igual, para los respaldos). El servicio de precios la necesita (produccion.md §2)"
+    informar "⚠️  sin INV_PRECIOS_DATABASE_URL en el archivo de producción: inv_precios $queda sin LOGIN y sin clave (el rol existe igual, para los respaldos). El servicio de precios la necesita (produccion.md §2)"
   fi
   # inv_ia: igual que inv_precios; su clave, distinta de las otras tres.
   local url_ia
@@ -374,7 +429,7 @@ main() {
     [ "$clave_ia" != "$clave_dueno" ] && [ "$clave_ia" != "$clave_app" ] && { [ -z "$clave_precios" ] || [ "$clave_ia" != "$clave_precios" ]; } ||
       morir "inv_ia debe tener una clave distinta de las de inv_dueno, inv_app e inv_precios"
   else
-    informar "⚠️  sin INV_IA_DATABASE_URL en el archivo de producción: inv_ia existe sin LOGIN y sin clave (para los respaldos). El servicio de los resúmenes con IA la necesita"
+    informar "⚠️  sin INV_IA_DATABASE_URL en el archivo de producción: inv_ia $existe sin LOGIN y sin clave (para los respaldos). El servicio de los resúmenes con IA la necesita"
   fi
   # inv_alertas: igual; su clave, distinta de las otras cuatro.
   local url_alertas
@@ -384,7 +439,7 @@ main() {
     [ "$clave_alertas" != "$clave_dueno" ] && [ "$clave_alertas" != "$clave_app" ] && { [ -z "$clave_precios" ] || [ "$clave_alertas" != "$clave_precios" ]; } && { [ -z "$clave_ia" ] || [ "$clave_alertas" != "$clave_ia" ]; } ||
       morir "inv_alertas debe tener una clave distinta de las de inv_dueno, inv_app, inv_precios e inv_ia"
   else
-    informar "⚠️  sin INV_ALERTAS_DATABASE_URL en el archivo de producción: inv_alertas existe sin LOGIN y sin clave (para los respaldos). El servicio de las alertas la necesita"
+    informar "⚠️  sin INV_ALERTAS_DATABASE_URL en el archivo de producción: inv_alertas $existe sin LOGIN y sin clave (para los respaldos). El servicio de las alertas la necesita"
   fi
   # inv_respaldo: obligatoria (el compose la exige con :?); su clave, distinta de las otras cinco.
   local url_respaldo
@@ -395,12 +450,39 @@ main() {
     { [ -z "$clave_ia" ] || [ "$clave_respaldo" != "$clave_ia" ]; } &&
     { [ -z "$clave_alertas" ] || [ "$clave_respaldo" != "$clave_alertas" ]; } ||
     morir "inv_respaldo debe tener una clave distinta de las de inv_dueno, inv_app, inv_precios, inv_ia e inv_alertas"
-  tomar_candado_propio
-  tomar_candado_comun
-  negarse_si_pausado
+}
 
-  informar "levantando solo la base de $INV_PROYECTO_ACTIVO"
-  "${COMPOSE[@]}" up -d --wait inv-008-db
+# Roles con LOGIN hoy en la base cuya línea de claves no está en el archivo de producción (los nombres, uno por línea; nunca una clave). Solo lee pg_roles (sql_roles_con_login).
+# Es el aviso temprano del shell; la guarda que manda va dentro de la transacción (sql_guarda_login). Necesita COMPOSE (armar_compose), la base arriba y las claves ya validadas.
+roles_que_perderian_login() {
+  local con_login rol sin_linea
+  con_login="$("${COMPOSE[@]}" exec -T inv-008-db psql -X -q -tA -U postgres -d inversiones -c "$(sql_roles_con_login | tr '\n' ' ')")" ||
+    morir "no pude leer qué roles tienen LOGIN: no se cambió ningún rol"
+  sin_linea="$(roles_sin_linea)"
+  while IFS= read -r rol; do
+    [ -n "$rol" ] || continue
+    case $'\n'"$sin_linea"$'\n' in *$'\n'"$rol"$'\n'*) printf '%s\n' "$rol" ;; esac
+  done <<<"$con_login"
+}
+
+# Aplica los roles a la base YA levantada, con las claves ya validadas: no toma los candados (los tiene quien la llama) ni levanta nada.
+#   aplicar_roles                    uso suelto (main): un opcional sin línea queda NOLOGIN y sin clave, como siempre.
+#   aplicar_roles --sin-bajar-login  paso 0 de desplegar-prod.sh: ANTES de cambiar nada, aborta si algún rol con LOGIN hoy quedaría sin LOGIN
+#                                    por una línea ausente del archivo (lectura previa del shell y, dentro de la transacción, la guarda de sql_guarda_login). Dice solo los
+#                                    nombres de los roles, nunca claves, líneas ni URLs. La entrada va en UNA transacción (BEGIN … COMMIT): todo o nada. Al terminar borra las claves.
+aplicar_roles() {
+  local estricto=0
+  case "${1:-}" in
+    "") ;;
+    --sin-bajar-login) estricto=1 ;;
+    *) morir "aplicar_roles: opción desconocida" ;;
+  esac
+  if [ "$estricto" = 1 ]; then
+    local afectados
+    afectados="$(roles_que_perderian_login)"
+    [ -z "$afectados" ] ||
+      morir "el despliegue dejaría sin LOGIN a: $(printf '%s' "$afectados" | paste -sd ',' - | sed 's/,/, /g'). El archivo de producción no trae su línea. No se cambió ningún rol (si corría un sha anterior, la vuelta atrás vuelve a levantar su imagen): agregue la línea, o quite el LOGIN a mano con scripts/crear-roles-prod.sh si es a propósito"
+  fi
   local precios="sin LOGIN"
   [ -z "$clave_precios" ] || precios="con su clave"
   informar "creando o actualizando inv_dueno, inv_app e inv_precios ($precios; claves por stdin)"
@@ -411,10 +493,33 @@ main() {
   [ -z "$clave_alertas" ] || alertas="con su clave"
   informar "creando o actualizando inv_alertas ($alertas; clave por stdin)"
   informar "creando o actualizando inv_respaldo (con su clave; clave por stdin)"
-  generar_entrada_psql | "${COMPOSE[@]}" exec -T inv-008-db psql -X -q -v ON_ERROR_STOP=1 -U postgres -d inversiones -tA
+  if [ "$estricto" = 1 ]; then
+    generar_entrada_psql --transaccion | "${COMPOSE[@]}" exec -T inv-008-db psql -X -q -v ON_ERROR_STOP=1 -U postgres -d inversiones -tA ||
+      morir "la aplicación de los roles falló: va en una sola transacción, así que si cortó antes del COMMIT no cambió ningún rol"
+    # Las claves no se quedan en la memoria del despliegue, que sigue por minutos.
+    unset clave_dueno clave_app clave_precios clave_ia clave_alertas clave_respaldo
+  else
+    generar_entrada_psql | "${COMPOSE[@]}" exec -T inv-008-db psql -X -q -v ON_ERROR_STOP=1 -U postgres -d inversiones -tA
+  fi
   informar "listo"
 }
 
+crear_roles_main() {
+  [ $# -eq 0 ] || morir "no lleva argumentos"
+  preparar_entorno
+  revisar_arbol
+  # Solo levanta la base: no necesita la carpeta de respaldos (sirve también en una restauración).
+  armar_compose --sin-respaldos
+  validar_claves_roles
+  tomar_candado_propio
+  tomar_candado_comun
+  negarse_si_pausado
+
+  informar "levantando solo la base de $INV_PROYECTO_ACTIVO"
+  "${COMPOSE[@]}" up -d --wait inv-008-db
+  aplicar_roles
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-  main "$@"
+  crear_roles_main "$@"
 fi

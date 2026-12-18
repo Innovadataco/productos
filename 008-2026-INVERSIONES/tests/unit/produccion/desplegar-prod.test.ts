@@ -20,6 +20,8 @@ const COPIAR = [
   "docker-compose.prod.yml",
   "scripts/produccion-comun.sh",
   "scripts/desplegar-prod.sh",
+  "scripts/crear-roles-prod.sh",
+  "scripts/crear-roles-prod.sql",
   "scripts/respaldar-base.sh",
   "scripts/medir-memoria.sh",
   "scripts/vigilar-convivencia.sh",
@@ -226,7 +228,7 @@ describe("desplegar-prod.sh · guardas que abortan sin DEPLOY VERIFICADO", () =>
   it("verificar_roles consulta los tres roles: inv_dueno, inv_app e inv_respaldo", async () => {
     const { falsos, env, script } = preparar();
     expect((await correr(script, [ID], env)).status).toBe(0);
-    const consulta = falsos.llamadas().find((l) => l.includes("psql") && l.includes("-c"));
+    const consulta = falsos.llamadas().find((l) => l.includes("psql") && l.includes("-c") && (l[l.indexOf("-c") + 1] ?? "").includes("count(*)"));
     expect(consulta, "control: el registro ve la consulta de roles").toBeDefined();
     const sql = consulta![consulta!.indexOf("-c") + 1] ?? "";
     const nombres = [...(sql.match(/rolname IN \(([^)]*)\)/)?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();

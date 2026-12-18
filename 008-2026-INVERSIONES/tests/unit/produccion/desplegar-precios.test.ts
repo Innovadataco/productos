@@ -11,7 +11,7 @@ import { carpetaTemporal, correr, crearFalsos, crearRepo, entorno, envProduccion
 
 vi.setConfig({ testTimeout: 60_000 });
 
-const COPIAR = ["Dockerfile", "docker-compose.prod.yml", "scripts/produccion-comun.sh", "scripts/desplegar-prod.sh", "scripts/respaldar-base.sh", "scripts/medir-memoria.sh", "scripts/vigilar-convivencia.sh"];
+const COPIAR = ["Dockerfile", "docker-compose.prod.yml", "scripts/produccion-comun.sh", "scripts/desplegar-prod.sh", "scripts/crear-roles-prod.sh", "scripts/crear-roles-prod.sql", "scripts/respaldar-base.sh", "scripts/medir-memoria.sh", "scripts/vigilar-convivencia.sh"];
 const BUCLE = "src/servicio-precios/bucle.ts";
 const CON_SERVICIO = { [BUCLE]: "// el servicio de precios (ficticio para la prueba)\n" };
 const ID = `sha256:${"d".repeat(64)}`;

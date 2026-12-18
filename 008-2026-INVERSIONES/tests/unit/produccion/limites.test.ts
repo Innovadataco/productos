@@ -26,7 +26,7 @@ const ID_AJENO = "5c08".repeat(16);
 const NOMBRE_APP = `${PROYECTO}-inv-008-app-1`;
 const NOMBRE_DB = `${PROYECTO}-inv-008-db-1`;
 const IMAGEN = `sha256:${"d".repeat(64)}`;
-const COPIAR = ["Dockerfile", "docker-compose.prod.yml", "scripts/produccion-comun.sh", "scripts/desplegar-prod.sh", "scripts/respaldar-base.sh", "scripts/medir-memoria.sh", "scripts/vigilar-convivencia.sh", "scripts/reanudar-008.sh"];
+const COPIAR = ["Dockerfile", "docker-compose.prod.yml", "scripts/produccion-comun.sh", "scripts/desplegar-prod.sh", "scripts/crear-roles-prod.sh", "scripts/crear-roles-prod.sql", "scripts/respaldar-base.sh", "scripts/medir-memoria.sh", "scripts/vigilar-convivencia.sh", "scripts/reanudar-008.sh"];
 const CHECKS = JSON.stringify({
   total_count: 2,
   check_runs: [

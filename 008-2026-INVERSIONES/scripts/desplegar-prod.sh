@@ -151,8 +151,18 @@ pool_app_ok() {
   [[ "$n" =~ ^[1-9][0-9]*$ ]] && [ "$n" -le "$TOPE_POOL_APP" ]
 }
 
-# Solo avisa (no bloquea): el despliegue sigue. Lee el archivo de producción sin ejecutarlo.
+# Solo avisa (no bloquea): el despliegue sigue. Lee el archivo de producción sin ejecutarlo. La URL lleva la clave de inv_app: con xtrace (bash -x o SHELLOPTS=xtrace) el
+# shell imprimiría su valor al asignarla, al compararla y dentro de leer_variable_env. Por eso el xtrace se APAGA solo mientras se maneja la URL (ni el cuerpo ni leer_variable_env
+# la dejan en la traza) y se RESTAURA al terminar. Sin xtrace no cambia nada. El apagado va a /dev/null: su propia línea de traza no lleva nada secreto.
 avisar_pool_app() {
+  local trazando=0
+  case $- in *x*) trazando=1 ;; esac
+  { set +x; } 2>/dev/null
+  avisar_pool_app_sin_traza
+  [ "$trazando" = 0 ] || set -x
+}
+
+avisar_pool_app_sin_traza() {
   local url
   url="$(leer_variable_env "$INV_ENV_PROD" INV_APP_DATABASE_URL)" || return 0
   case "$url" in
@@ -280,11 +290,61 @@ verificar_sentido() {
   fi
 }
 
+# SELECT de solo lectura y VERIFICACIÓN MÍNIMA de inv_respaldo: una fila por cada cosa de esta lista que falta o sobra (vacío = en regla). Sin leer pg_authid:
+#  - el rol no existe;
+#  - es miembro de algo (cualquier fila de pg_auth_members con inv_respaldo de miembro; pg_read_all_data va aparte, con su propio texto, porque le da toda la base);
+#  - le falta SELECT, por privilegio EFECTIVO (has_table_privilege / has_sequence_privilege: lo dado a PUBLIC también cuenta), en alguna tabla, partición, vista, vista
+#    materializada o tabla foránea de public, o en alguna secuencia.
+# NO es la comprobación integral: no mira USAGE del esquema, CONNECT, los privilegios por defecto, los privilegios de más ni la membresía en el otro sentido. Esa es la del bloque
+# DO de sql_rol_respaldo (crear-roles-prod.sh), que corre ANTES, en el paso 0; esto es una segunda capa que se ve en el mensaje del despliegue. El CASE es obligatorio: sin él, el
+# planificador puede llamar has_sequence_privilege con una tabla (y falla con «is not a sequence»).
+sql_problemas_respaldo() {
+  cat <<'SQL'
+SET search_path = pg_catalog, pg_temp;
+WITH r AS (SELECT oid FROM pg_roles WHERE rolname = 'inv_respaldo')
+SELECT 'inv_respaldo no existe' WHERE NOT EXISTS (SELECT 1 FROM r)
+UNION ALL
+SELECT CASE WHEN m.roleid = 'pg_read_all_data'::regrole THEN 'inv_respaldo es miembro de pg_read_all_data (lee toda la base)'
+            ELSE 'inv_respaldo es miembro del rol ' || m.roleid::regrole::text END
+  FROM pg_auth_members m WHERE m.member = (SELECT oid FROM r)
+UNION ALL
+SELECT 'a inv_respaldo le falta SELECT en la tabla ' || c.oid::regclass::text
+  FROM pg_class c
+  WHERE EXISTS (SELECT 1 FROM r) AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND CASE WHEN c.relkind IN ('r', 'p', 'v', 'm', 'f') THEN NOT has_table_privilege('inv_respaldo', c.oid, 'SELECT') END
+UNION ALL
+SELECT 'a inv_respaldo le falta SELECT en la secuencia ' || c.oid::regclass::text
+  FROM pg_class c
+  WHERE EXISTS (SELECT 1 FROM r) AND c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
+    AND CASE WHEN c.relkind = 'S' THEN NOT has_sequence_privilege('inv_respaldo', c.oid, 'SELECT') END;
+SQL
+}
+
+# Paso 0 del despliegue que migra: crea o actualiza los roles con las claves del archivo de producción (crear-roles-prod.sh del clon, cargado con
+# `source`: ni ejecuta su entrada ni pide otra vez los candados). Aborta ANTES de cambiar nada si un rol con LOGIN hoy quedaría sin LOGIN por una línea ausente.
+# Efecto: cada despliegue reescribe las claves de los roles con las del archivo (el mismo valor, sin corte) y deja sin LOGIN a los opcionales sin línea. La entrada de psql va en una
+# sola transacción (todo o nada) con la guarda de LOGIN como primera sentencia; las claves se borran de la memoria al terminar; no corre con xtrace.
+aplicar_roles_previo() {
+  # Con xtrace (bash -x, o SHELLOPTS=xtrace) las claves que carga validar_claves_roles saldrían en la traza (y en el log si se usa tee): se niega antes de leerlas.
+  [[ $- != *x* ]] || morir "el paso 0 maneja las claves de los roles y no corre con xtrace (bash -x o SHELLOPTS=xtrace): su traza las imprimiría. Corra el script sin -x"
+  informar "paso 0: roles de la base con las claves del archivo de producción (crear-roles-prod.sh del clon, sin pedir los candados otra vez)"
+  # shellcheck source=crear-roles-prod.sh
+  source "$INV_DIR_008/scripts/crear-roles-prod.sh"
+  validar_claves_roles --sin-bajar-login
+  aplicar_roles --sin-bajar-login
+}
+
 verificar_roles() {
-  local n
-  n="$("${COMPOSE[@]}" exec -T inv-008-db psql -X -tA -U postgres -d inversiones \
-    -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app', 'inv_respaldo')" | tr -d '[:space:]')"
+  local n problemas
+  n="$("${COMPOSE[@]}" exec -T inv-008-db psql -X -q -tA -U postgres -d inversiones \
+    -c "SET search_path = pg_catalog, pg_temp; SELECT count(*) FROM pg_roles WHERE rolname IN ('inv_dueno', 'inv_app', 'inv_respaldo')" | tr -d '[:space:]')"
   [ "$n" = "3" ] || morir "faltan los roles inv_dueno, inv_app e inv_respaldo: corra antes scripts/crear-roles-prod.sh"
+  # Solo al migrar: la reversa (--sin-migrar) no toca roles ni exige nada más que los tres de arriba.
+  [ "${1:-}" = "--migrando" ] || return 0
+  problemas="$("${COMPOSE[@]}" exec -T inv-008-db psql -X -q -tA -U postgres -d inversiones -c "$(sql_problemas_respaldo | tr '\n' ' ')")" ||
+    morir "no pude revisar los permisos de inv_respaldo: no se migra"
+  [ -z "$problemas" ] ||
+    morir "inv_respaldo no está listo para el respaldo previo (sin tocar la app ni migrar): $(printf '%s' "$problemas" | paste -sd ';' - | sed 's/;/; /g'). Corra scripts/crear-roles-prod.sh"
 }
 
 # Con mem_limit = memswap_limit, HostConfig.Memory debe ser igual a MemorySwap y, si el cgroup lo expone,
@@ -1019,7 +1079,10 @@ main() {
   bajar_si_redes_viejas
   informar "base y respaldo: up --wait"
   "${COMPOSE[@]}" up -d --wait --wait-timeout 180 inv-008-db inv-008-respaldo
-  verificar_roles
+  # Paso 0 (solo al migrar): los roles del archivo de producción se aplican aquí, con las funciones de crear-roles-prod.sh del clon (que
+  # verificar_clon ya exigió en el sha nuevo) y bajo los candados que este script ya tiene. Si falla, sale sin parar la app y sin migrar.
+  [ "$sin_migrar" = 1 ] || aplicar_roles_previo
+  if [ "$sin_migrar" = 1 ]; then verificar_roles; else verificar_roles --migrando; fi
   if [ "$sin_migrar" = 0 ]; then
     revisar_pi "antes de migrar"
     # Desde aquí la vuelta atrás vuelve a levantar la app aunque el sha sea el mismo.
