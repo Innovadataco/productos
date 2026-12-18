@@ -156,6 +156,30 @@ describe("enmascarar · locales (el bash 3.2 del Mac en UTF-8 y en C)", () => {
       expect(r.stdout).toBe(`a ${HEX} b ${S} c ${P} d postgresql://«credencial»@h/x e ${HEX} ñ «ya»`);
     });
   }
+
+  // M-1 (security-reviewer, PR #1147): con un byte UTF-8 inválido en un locale UTF-8, `regexec` da error (no «no coincide»)
+  // y los dos `[[ =~ ]]` fallan abiertos: no se enmascaraba NADA de la línea. `enmascarar` trabaja por bytes (LC_ALL=C
+  // local). Los bytes inválidos se arman con printf dentro de bash (el entorno de Node solo lleva UTF-8 válido).
+  const BYTES_INVALIDOS = [
+    ["\\xff suelto", "x\\377y abcdef123456 http://u:p@h", "x\uFFFDy «hex» http://«credencial»@h"],
+    ["\\xc2 suelto (UTF-8 cortado)", "x\\302 abcdef123456 http://u:p@h", "x\uFFFD «hex» http://«credencial»@h"],
+  ] as const;
+  for (const locale of ["es_ES.UTF-8", "en_US.UTF-8"]) {
+    for (const [nombre, entrada, esperado] of BYTES_INVALIDOS) {
+      it(`E14b (${locale}): con ${nombre} en la línea, el hex y la credencial se enmascaran igual`, () => {
+        const r = funcion(script, `texto="$(printf '${entrada}')"; enmascarar "$texto"`, { ...envUnidad(), LC_ALL: locale });
+        expect(r.stderr).toBe("");
+        expect(r.status).toBe(0);
+        expect(r.stdout).toBe(esperado);
+      });
+    }
+  }
+
+  it("E14c: LC_ALL=C dentro de enmascarar no se escapa: el locale de quien llama queda intacto", () => {
+    const r = funcion(script, 'LC_ALL=es_ES.UTF-8; enmascarar "abcdef123456" >/dev/null; printf "%s" "$LC_ALL"', envUnidad());
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe("es_ES.UTF-8");
+  });
 });
 
 describe("limpiar_control", () => {

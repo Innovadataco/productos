@@ -82,11 +82,14 @@ LOG_SHA_PROD=""
 
 # Imprime $1 (sin salto de línea al final) con cada tramo de 12 hex o más cambiado por «hex», salvo que sea exactamente S
 # o el sha que corre, y con la credencial de una URL («esquema://usuario:clave@») cambiada por «credencial». Bash puro: sin
-# awk ni sed, y sirve en el bash 3.2 del Mac y en el 5 del CI. La clase hex va ENUMERADA (sin rangos: no depende del
-# locale). Toda variable pegada a «» va entre llaves: el bash 3.2 del Mac, en un locale UTF-8, lee `$antes«` como
+# awk ni sed, y sirve en el bash 3.2 del Mac y en el 5 del CI. Trabaja por bytes (LC_ALL=C local) y la clase hex va
+# ENUMERADA (sin rangos). Toda variable pegada a «» va entre llaves: el bash 3.2 del Mac, en un locale UTF-8, lee `$antes«` como
 # `$antes\xC2` (set -u: «unbound variable»). El recorrido toma la coincidencia más a la izquierda y más larga, acumula lo
 # ya tratado aparte y sigue con el resto: nunca se reemplaza sobre el mismo texto (no hay bucle infinito).
 enmascarar() {
+  # Por BYTES: con un byte UTF-8 inválido en un locale UTF-8, `regexec` da error (no «no coincide») y los dos `[[ =~ ]]`
+  # fallan abiertos (no se enmascara nada de la línea). `local`: el locale de quien llama queda intacto.
+  local LC_ALL=C
   local resto="$1" salida="" antes tramo esquema
   local s="${SHA:-}" p="${LOG_SHA_PROD:-}"
   local re_sha='^[0-9a-f]{40}$' re_url='([[:alpha:]][[:alnum:]+.-]*://)[^[:space:]/@]+@' re_hex='[0123456789abcdefABCDEF]{12,}'
