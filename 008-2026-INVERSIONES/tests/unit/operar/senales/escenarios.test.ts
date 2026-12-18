@@ -8,6 +8,7 @@ import { equilibrioDeCompra } from "@/operar/decision/equilibrio";
 import { mantenerContraNetoDeHoy } from "@/operar/decision/neto-hoy";
 import { decisionDesdeEscenarios, gananciaNeta } from "@/operar/decision/probabilidad";
 import { desgloseConTarifa } from "@/operar/simulador/tarifa";
+import { senalSinDato } from "@/operar/senales/construir";
 import { senalNoPerder } from "@/operar/senales/no-perder";
 import {
   DECIMALES_PESOS_ESCENARIOS,
@@ -288,6 +289,28 @@ describe("compra · reutiliza la señal 3 y `decisionDesdeEscenarios` (sin repet
     const sen3 = noPerderDeCompra(tarifas);
     expect(sen3.estado).toBe("SIN_DATO");
     expect(compra(500, ordenCompra({ tarifas, noPerder: sen3 }))).toEqual(SIN_DATO("TARIFA"));
+  });
+  // B6b · el caso que motivó T15: la señal 3 SIN_DATO con la tarifa de venta PRESENTE (no entra por la falta de tarifa). Sin la mitad «la 3 no es INFORMATIVA» de la guarda de `prepararOrden`, la 8 intentaría
+  // el equilibrio o leería `.valor` de una señal sin valor: lanzaría en vez de salir SIN_DATO «TARIFA» (y quien llama degradaría SENALES entera).
+  describe("la señal 3 SIN_DATO con la tarifa de venta presente: la 8 sale SIN_DATO «TARIFA» (no lanza)", () => {
+    const INVIABLE = dosLados({ porcentaje: D("100"), ivaPct: D("0"), minimoPorOrden: D("0") });
+    it("TARIFA_INVIABLE (una tarifa que se come todo el valor, la de venta presente): señal 3 SIN_DATO real, la 8 SIN_DATO TARIFA", () => {
+      const sen3 = noPerderDeCompra(INVIABLE);
+      expect(sen3).toMatchObject({ estado: "SIN_DATO", motivoSinDato: "TARIFA_INVIABLE" });
+      expect(INVIABLE.VENTA).toBeDefined();
+      expect(() => compra(500, ordenCompra({ tarifas: INVIABLE, noPerder: sen3 }))).not.toThrow();
+      expect(compra(500, ordenCompra({ tarifas: INVIABLE, noPerder: sen3 }))).toEqual(SIN_DATO("TARIFA"));
+    });
+    it("AJUSTE_NO_CIERRA (el tipo lo permite en la 3; el dominio hoy solo lo da en venta): la 8 de una compra con esa 3 sale SIN_DATO TARIFA, sin leer `.valor`", () => {
+      const sen3 = senalSinDato("no-perder", "AJUSTE_NO_CIERRA");
+      expect(TARIFAS.VENTA).toBeDefined();
+      expect(compra(500, ordenCompra({ noPerder: sen3 }))).toEqual(SIN_DATO("TARIFA"));
+    });
+    it("el motivo TARIFA de la 8 no depende de la historia: con historia corta manda HISTORIA_INSUFICIENTE (precedencia), y con historia completa TARIFA", () => {
+      const sen3 = noPerderDeCompra(INVIABLE);
+      expect(compra(249, ordenCompra({ tarifas: INVIABLE, noPerder: sen3 }))).toEqual(SIN_DATO("HISTORIA_INSUFICIENTE"));
+      expect(compra(250, ordenCompra({ tarifas: INVIABLE, noPerder: sen3 }))).toEqual(SIN_DATO("TARIFA"));
+    });
   });
   it("una señal 3 de otra orden es un defecto de quien llama (RangeError): la referencia no sería la de esta compra", () => {
     expect(() => compra(500, ordenCompra({ noPerder: noPerderDeCompra(TARIFAS, 500n) }))).toThrow(RangeError);

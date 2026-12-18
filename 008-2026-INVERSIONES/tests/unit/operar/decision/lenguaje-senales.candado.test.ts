@@ -112,7 +112,7 @@ describe("B5 · los textos de la 8 no aconsejan ni juzgan", () => {
     const { TEXTOS_SENALES: S } = await import("@/app/operar/decision/textos-senales");
     const textos = [
       S.escenariosCompra("$ 1"), S.escenariosVenta("$ 1"), S.plazoEscenario("3 meses", "52 %", S.perdidaEn5("$ 1")), S.plazoInsuficiente("12 meses", "410", "500"), S.gananciaEn5("$ 1"), S.SIN_GANANCIA_NI_PERDIDA_EN_5,
-      S.menosQueHoyEn5("$ 1"), S.masQueHoyEn5("$ 1"), S.IGUAL_QUE_HOY_EN_5, S.historiaInsuficienteEscenarios("3 meses", 250), S.SIN_CIERRES, S.OCUPADO, S.FALTA_TARIFA_ESCENARIOS, S.NO_CALCULADA,
+      S.menosQueHoyEn5("$ 1"), S.masQueHoyEn5("$ 1"), S.IGUAL_QUE_HOY_EN_5, S.historiaInsuficienteEscenarios("3 meses", 250), S.SIN_CIERRES, S.OCUPADO, S.SIN_REFERENCIA_ESCENARIOS, S.NO_CALCULADA,
     ];
     for (const t of textos) {
       expect(hallazgos(t), t).toEqual([]);

@@ -76,7 +76,7 @@ const PALABRAS: Readonly<Record<MotivoLinea, (clave: ClaveLinea, conPosicion: bo
   SIN_DECRETO: (_c, conPosicion) => (conPosicion ? S.SIN_DECRETO_CON_POSICION : S.SIN_DECRETO_SIN_POSICION),
   PROXIMA_EX_SIN_EFECTIVO: () => S.PROXIMA_EX_SIN_EFECTIVO,
   // la 8 sin referencia (B6a · T15: sin tarifa, o la señal 3 sin dato, o el equilibrio sin calcular; ni precio para no perder ni lo que recibe hoy): su texto es propio y distinto del de la 2, la 3 y la 4.
-  TARIFA: (clave) => (clave === "ganancia-real" ? S.FALTA_TARIFA_GANANCIA : clave === "escenarios" ? S.FALTA_TARIFA_ESCENARIOS : S.FALTA_TARIFA_TRII),
+  TARIFA: (clave) => (clave === "ganancia-real" ? S.FALTA_TARIFA_GANANCIA : clave === "escenarios" ? S.SIN_REFERENCIA_ESCENARIOS : S.FALTA_TARIFA_TRII),
   TARIFA_INVIABLE: () => S.TARIFA_INVIABLE,
   AJUSTE_NO_CIERRA: () => S.AJUSTE_NO_CIERRA,
   COSTO: () => S.COSTO,

@@ -108,6 +108,17 @@ describe("U4 · la señal 8 usa la MISMA señal 3 que la lista", () => {
     expect(s.lista).toHaveLength(8);
     expect(ocho(s)).toMatchObject({ estado: "SIN_DATO", motivoSinDato: "TARIFA", valor: null });
   });
+  it("B6b · compra con la señal 3 SIN_DATO «TARIFA_INVIABLE» y la tarifa de venta PRESENTE: la 8 sale SIN_DATO «TARIFA» (no lanza ni degrada); las otras 7 siguen y la lista trae 8 claves", async () => {
+    const tarifas = dosLados({ porcentaje: D("100"), ivaPct: D("0"), minimoPorOrden: D("0") });
+    expect(tarifas.VENTA).toBeDefined();
+    const s = await senalesDelDueno(txCon(), base({ tarifas }));
+    expect(por(s, "no-perder")).toMatchObject({ estado: "SIN_DATO", motivoSinDato: "TARIFA_INVIABLE" });
+    expect(ocho(s)).toEqual({ clave: "escenarios", estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: "TARIFA" });
+    expect(s.lista.map((l) => l.clave)).toEqual([...ORDEN_SENALES_V3]);
+    expect(s.lista).toHaveLength(8);
+    expect(s.lista.slice(0, 7).map((l) => l.clave)).not.toContain("escenarios");
+    expect(por(s, "comision").estado).not.toBe("SIN_DATO");
+  });
   it.each([
     ["HISTORIA_INSUFICIENTE (249 cierres: no llega al plazo de 3 meses)", { estado: "CORRIDA", escenarios: CORRIDA_REAL.escenarios, cierres: 249 } as CorridaEscenarios, "HISTORIA_INSUFICIENTE"],
     ["SIN_CIERRES (0 cierres)", { estado: "CORRIDA", escenarios: CORRIDA_REAL.escenarios, cierres: 0 } as CorridaEscenarios, "SIN_CIERRES"],

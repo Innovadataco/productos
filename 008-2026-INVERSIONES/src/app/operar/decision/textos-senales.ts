@@ -90,7 +90,7 @@ export const TEXTOS_SENALES = {
   historiaInsuficienteEscenarios: (plazo: string, minimo: number): string => `historia insuficiente para ${plazo}: menos de ${minimo} cierres`,
   SIN_CIERRES: "la especie no tiene cierres guardados",
   OCUPADO: "el cálculo estaba ocupado en ese momento",
-  FALTA_TARIFA_ESCENARIOS: "sin precio de referencia para esta orden",
+  SIN_REFERENCIA_ESCENARIOS: "sin precio de referencia para esta orden",
   NO_CALCULADA: "el cálculo con la historia falló en esta simulación",
   // ---- E3' · T6 · los avisos (spec §1b) y el detalle con umbral (B4). Textos fijados por Fábrica (09-12, 11:20:16), con SIN_UMBRALES.
   /** La palabra en negrita con la que empieza cada aviso. */

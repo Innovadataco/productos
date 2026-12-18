@@ -15,7 +15,7 @@
  * B3 · D-B3-1 · el motivo «NO_CALCULADA»: el lector o el motor FALLARON (la corrida es `{ estado: "FALLO" }`); la señal sale SIN_DATO, distinta de OCUPADO, y las otras siete siguen. Solo en la lista v3.
  *
  * Precedencia del SIN_DATO (la primera que se cumple): OCUPADO · NO_CALCULADA · SIN_CIERRES (el motor lo dice o hay 0 cierres) · HISTORIA_INSUFICIENTE (el motor dice HISTORIA_CORTA o no
- * alcanza el plazo de 3 meses) · TARIFA (sin tarifa de venta, o sin tarifa en uno de los lados de una compra: la señal 3 sale SIN_DATO). Un defecto de quien llama
+ * alcanza el plazo de 3 meses) · TARIFA (no hay referencia: falta la tarifa de venta, o en una compra la señal 3 sale SIN_DATO —por falta de tarifa en un lado, o CON tarifa: TARIFA_INVIABLE, AJUSTE_NO_CIERRA— o el equilibrio no se calcula). Un defecto de quien llama
  * (orden mal formada, cierres que no son un entero, una señal 3 de otra orden o forjada, trayectorias que faltan) lanza, en cualquier estado salvo OCUPADO y FALLO (que no traen cierres ni trayectorias); la orden se revisa siempre.
  *
  * Cifras: el porcentaje y los pesos van a 2 decimales fijos, redondeo «mitad hacia arriba» (el de Decimal) sobre la cuenta exacta. La probabilidad del motor es un `number`
@@ -126,6 +126,7 @@ function prepararOrden(orden: OrdenEscenarios): OrdenCompraLista | OrdenVentaLis
   const tarifaVenta = orden.tarifas.VENTA;
   if (orden.noPerder.estado !== "INFORMATIVA" || tarifaVenta === undefined) return "TARIFA";
   const equilibrio = equilibrioDeCompra({ cantidad, precioCompra: precio }, orden.tarifas);
+  // B6b · angosta el tipo (`Calculo` trae SIN_TARIFA). Con la señal 3 INFORMATIVA de ESTA orden y sus tarifas no ocurre: la 3 INFORMATIVA ya requirió las dos tarifas (y la de venta se miró arriba), así que `equilibrioDeCompra` da CALCULADO.
   if (equilibrio.estado !== "CALCULADO") return "TARIFA";
   const sEstrella = new Prisma.Decimal(orden.noPerder.valor.precio);
   if (!sEstrella.eq(equilibrio.precioEquilibrio)) throw new RangeError("Escenarios: la señal 3 no es la de esta orden.");

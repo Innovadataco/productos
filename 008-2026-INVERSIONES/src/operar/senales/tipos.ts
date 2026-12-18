@@ -47,7 +47,7 @@ export const MOTIVOS_SIN_DATO = {
   // LIMITES_DE_BANDA (E3b, senales-v3): una punta coincide con un límite de la banda del precio de trii escrito por el dueño; solo existe en la lista v3 (`motivosSinDatoDe`, dto-dueno.ts).
   puntas: ["PUNTAS_NO_ESCRITAS", ...MOTIVOS_PUNTA, "SIN_UMBRALES", "LIMITES_DE_BANDA"],
   // E3b (b) · B4 · la 8 (escenarios, D3 y D6): HISTORIA_INSUFICIENTE (no alcanza el plazo de 3 meses) y SIN_CIERRES (0 cierres); OCUPADO (el turno de la decisión está ocupado, no hay corrida) y NO_CALCULADA (el lector o el motor fallaron);
-  // TARIFA (sin tarifa de venta, o de un lado de la compra: no hay precio para no perder ni neto de hoy). OCUPADO y NO_CALCULADA existen SOLO en la lista v3 (`motivosSinDatoDe`, dto-dueno.ts), como LIMITES_DE_BANDA.
+  // TARIFA (no hay referencia —ni precio para no perder ni neto de hoy—: falta la tarifa de venta; o, en una compra, la señal 3 sale SIN_DATO, sin tarifa de un lado o con ella: TARIFA_INVIABLE, AJUSTE_NO_CIERRA; o el equilibrio no se calcula). OCUPADO y NO_CALCULADA existen SOLO en la lista v3 (`motivosSinDatoDe`, dto-dueno.ts), como LIMITES_DE_BANDA.
   escenarios: ["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"],
 } as const satisfies Record<ClaveSenal, readonly string[]>;
 export type MotivoSinDatoDe<C extends ClaveSenal> = (typeof MOTIVOS_SIN_DATO)[C][number];
