@@ -13,12 +13,12 @@ const CSS = readFileSync(join(SITIO, 'estilos/pagina.css'), 'utf8');
 
 /** Lo único que se publica de F3 en `sitio/` (más `esquema/`, que es de F2). */
 const PERMITIDOS = [
-  '_headers', 'index.html', 'estilos/pagina.css',
+  '_headers', 'index.html', 'monitor.html', 'estilos/pagina.css', 'estilos/monitor.css',
   'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs',
   'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/dom.mjs', 'app/foto.mjs',
   'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-decide.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
   'app/grafo-modelo.mjs', 'app/grafo-panel.mjs', 'app/grafo-pintar.mjs', 'app/grafo-rutas.mjs', 'app/grafo-tabla.mjs', 'app/grafo-texto.mjs',
-  'app/hora.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/textos.mjs', 'app/util.mjs', 'app/vista.mjs',
+  'app/hora.mjs', 'app/monitor-app.mjs', 'app/monitor-bandas.mjs', 'app/monitor-ciclo.mjs', 'app/monitor-dom.mjs', 'app/monitor-lateral.mjs', 'app/monitor-modelo.mjs', 'app/monitor-panel.mjs', 'app/monitor-pintar.mjs', 'app/monitor-principal.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/textos.mjs', 'app/util.mjs', 'app/vista.mjs',
 ];
 
 test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imágenes ni foto.json)', () => {
@@ -46,7 +46,7 @@ test('index.html: un solo script de módulo, una sola hoja, y nada más que carg
   assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>/);
   assert.equal((HTML.match(/<link\b/g) ?? []).length, 1);
   assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">/);
-  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#consola">/g, '')), false);
+  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#consola">|<a href="monitor\.html">/g, '')), false);
 });
 
 test('index.html: el grafo es un SVG vacío con el viewBox de la tabla, un nombre y el aviso de que la lista repite los mensajes', () => {

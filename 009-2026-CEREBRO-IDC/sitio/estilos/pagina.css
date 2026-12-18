@@ -192,6 +192,7 @@ h1.valor { margin: 0; overflow-wrap: anywhere; font: 700 .875rem var(--fuente-no
 /* Pie (FORMA §7) */
 .pie { text-align: center; font: 400 .6875rem var(--fuente-nombres); color: #6b7a8f; padding: 18px 0 40px; }
 .pie p { margin: 2px 0; }
+.pie a { color: #8b99ad; }
 
 /* A 768 px o más: la cabecera de escritorio, con las celdas en recuadro */
 @media (min-width: 768px) {

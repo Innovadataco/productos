@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Cerebro IDC · Mapa vivo</title>
+<link rel="stylesheet" href="estilos/pagina.css">
+<link rel="stylesheet" href="estilos/monitor.css">
+<script type="module" src="app/monitor-principal.mjs"></script>
+</head>
+<body class="mv-cargando">
+<noscript><p class="aviso-js">Esta página necesita JavaScript para leer el monitor.</p></noscript>
+<div class="mv-pagina" id="mv-fondo">
+<header class="mv-cab">
+<button type="button" class="mv-menu" id="mv-menu" aria-controls="mv-lateral" aria-expanded="false" aria-label="Abrir el panel lateral">☰</button>
+<h1 class="mv-titulo" id="mv-titulo" tabindex="-1">MAPA VIVO</h1>
+<dl class="mv-contadores" role="group" aria-label="Contadores">
+<div class="mv-contador mv-c-trabajando"><dt>TRABAJANDO</dt><dd id="mv-c-trabajando"></dd></div>
+<div class="mv-contador mv-c-revision"><dt>EN REVISIÓN</dt><dd id="mv-c-revision"></dd></div>
+<div class="mv-contador mv-c-decide"><dt>DECIDE JELK</dt><dd id="mv-c-decide"></dd></div>
+</dl>
+<button type="button" class="mv-pausa" id="mv-pausa">Pausar</button>
+</header>
+<main class="mv-main">
+<div role="status" class="mv-estado"><p class="mv-aviso oculto" id="mv-aviso"></p><p class="mv-aviso" id="mv-cargando">Cargando el monitor…</p></div>
+<section class="mv-ceo" id="mv-ceo" aria-labelledby="mv-ceo-t">
+<h2 id="mv-ceo-t">CEO IDC</h2>
+<dl class="mv-ceo-dl">
+<div><dt>Estado</dt><dd id="mv-ceo-estado"></dd></div>
+<div><dt>Último ítem de BANDEJA</dt><dd id="mv-ceo-hace"></dd></div>
+<div><dt>Abiertos</dt><dd id="mv-ceo-abiertos"></dd></div>
+</dl>
+</section>
+<section class="mv-recorrido" aria-labelledby="mv-rec-t">
+<h2 id="mv-rec-t">PROYECTOS · RECORRIDO</h2>
+<div class="mv-etapas" aria-hidden="true"><span></span><span class="mv-etapas-via"><span>Plan</span><span>Construye</span><span>Revisión</span><span>Integra</span><span>Despliegue</span></span></div>
+<ol class="mv-filas" id="mv-filas"></ol>
+</section>
+<section class="mv-tablero" aria-labelledby="mv-tab-t">
+<h2 id="mv-tab-t">TABLERO POR ÁREA</h2>
+<div class="mv-cols" aria-hidden="true"><span>EN CURSO</span><span>ESPERA</span><span>EN PAUSA</span><span>CERRADO</span></div>
+<div class="mv-bandas" id="mv-bandas"></div>
+<p class="mv-sinclas oculto" id="mv-sinclas"></p>
+</section>
+<section class="mv-pulso" aria-labelledby="mv-pul-t">
+<h2 id="mv-pul-t">PULSO · EVENTOS POR 30 S</h2>
+<div class="mv-barras" id="mv-pulso" role="img" aria-label="Pulso sin datos"></div>
+</section>
+</main>
+<footer class="mv-pie"><p id="mv-pie"></p><p><a class="mv-volver" href="./">Control de operación</a></p></footer>
+</div>
+<div class="sr" id="mv-vivo" aria-live="polite"></div>
+<aside class="mv-lateral" id="mv-lateral" aria-labelledby="mv-lateral-t">
+<div class="mv-lat-cab"><h2 id="mv-lateral-t" tabindex="-1">Panel</h2><button type="button" class="mv-cerrar" id="mv-cerrar" aria-label="Cerrar el panel">Cerrar</button></div>
+<div class="mv-filtro"><label for="mv-filtro">Proyecto</label><select id="mv-filtro"><option value="">Todos</option></select></div>
+<section class="oculto" id="mv-detalle-sec" aria-labelledby="mv-detalle-t"><h3 id="mv-detalle-t">Detalle</h3><dl class="mv-detalle" id="mv-detalle"></dl></section>
+<section aria-labelledby="mv-hist-t"><h3 id="mv-hist-t">Historial · 24 h</h3><div class="mv-barras mv-tira" id="mv-tira" role="img" aria-label="Eventos por hora sin datos"></div><ol class="mv-lista" id="mv-hist"></ol></section>
+<section aria-labelledby="mv-tar-t"><h3 id="mv-tar-t">Tareas</h3><ol class="mv-lista" id="mv-tareas"></ol></section>
+<section aria-labelledby="mv-prog-t"><h3 id="mv-prog-t">Programadas</h3><ol class="mv-lista" id="mv-prog"></ol></section>
+</aside>
+</body>
+</html>
