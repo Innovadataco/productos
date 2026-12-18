@@ -72,16 +72,13 @@ test('derivar: un item recibido, de origen desconocido o "Para Y" no pone a nadi
   assert.equal(r.fabrica_inv, 'EN_PAUSA');
 });
 
-test('derivar (criterio 3): CEO IDC es ESPERANDO con un item abierto enviado por el, y SIN_DATO si no', () => {
-  const con = estadosRoles({ actividad: {}, abiertos: [abierto('ceo_idc')], ahoraMs: AHORA });
-  const sin = estadosRoles({ actividad: {}, abiertos: [abierto('lider', 'ceo_idc')], ahoraMs: AHORA });
-  assert.equal(con.ceo_idc, 'ESPERANDO');
+test('derivar (FORMA v0.28): CEO IDC sin sesion es SIN_DATO aunque tenga items en la BANDEJA; con sesion sigue la regla de los demas', () => {
+  const sin = estadosRoles({ actividad: {}, abiertos: [abierto('ceo_idc')], ahoraMs: AHORA });
+  const viva = estadosRoles({ actividad: { ceo_idc: hace(1) }, abiertos: [], ahoraMs: AHORA });
+  const espera = estadosRoles({ actividad: { ceo_idc: hace(600) }, abiertos: [abierto('ceo_idc')], ahoraMs: AHORA });
   assert.equal(sin.ceo_idc, 'SIN_DATO');
-});
-
-test('derivar: la actividad del CEO IDC en el Mac se ignora (su estado sale solo de la BANDEJA)', () => {
-  const r = estadosRoles({ actividad: { ceo_idc: hace(1) }, abiertos: [], ahoraMs: AHORA });
-  assert.equal(r.ceo_idc, 'SIN_DATO');
+  assert.equal(viva.ceo_idc, 'TRABAJANDO');
+  assert.equal(espera.ceo_idc, 'ESPERANDO');
 });
 
 test('derivar: solo salen valores de la lista estado_rol', () => {

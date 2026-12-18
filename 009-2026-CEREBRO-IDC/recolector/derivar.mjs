@@ -38,7 +38,8 @@ export function estadoRol(ultimoMs, ahoraMs) {
  * @returns {string}
  */
 function estadoDe(rol, actividad, remitentes, ahoraMs) {
-  if (rol === 'ceo_idc') return remitentes.has(rol) ? 'ESPERANDO' : 'SIN_DATO';
+  // El CEO IDC es una sesion de Claude Code (FORMA v0.28 §9c(a)): sin actividad suya no hay dato y la BANDEJA no lo infiere.
+  if (rol === 'ceo_idc' && actividad[rol] === undefined) return 'SIN_DATO';
   const base = estadoRol(actividad[rol], ahoraMs);
   return base !== 'TRABAJANDO' && remitentes.has(rol) ? 'ESPERANDO' : base;
 }
