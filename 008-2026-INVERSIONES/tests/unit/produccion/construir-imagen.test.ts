@@ -559,8 +559,8 @@ describe("construir-imagen.sh", () => {
       while (ultimo >= 0 && tarGit[ultimo] === 0) ultimo--;
       const hasta = Math.ceil((ultimo + 1) / 512) * 512 + 1024;
       expect(hasta).toBeGreaterThan(0);
-      // Si no hay relleno después de la marca de fin, la prueba no demuestra nada.
-      expect(tarGit.length).toBeGreaterThan(hasta);
+      // El relleno que queda por escribir después de la marca de fin lo pone el propio doble de git (4096 ceros, como el que
+      // dejó git en el caso medido), para que la prueba no dependa de cuánto relleno deje `git archive` con estos archivos.
 
       const bandera = path.join(p.tmp, "tar-ya-salio.bandera");
       const temporal = path.join(p.tmp, "git-archive.tar");
@@ -590,6 +590,7 @@ for a in "$@"; do
 done
 if [ "$sub" = archive ] && [ "$salida" = 0 ]; then
   "$FALSO_GIT_REAL" "$@" >"$FALSO_ARCHIVO_TEMPORAL" || exit $?
+  head -c 4096 /dev/zero >>"$FALSO_ARCHIVO_TEMPORAL"
   head -c "$FALSO_TAR_HASTA" "$FALSO_ARCHIVO_TEMPORAL"
   for _ in $(seq 1 200); do [ -e "$FALSO_BANDERA" ] && break; "$FALSO_SLEEP_REAL" 0.05; done
   exec tail -c +$((FALSO_TAR_HASTA + 1)) "$FALSO_ARCHIVO_TEMPORAL"
@@ -630,6 +631,7 @@ exec "$FALSO_GIT_REAL" "$@"
       const r = await correr(p.script, [p.repo.sha], { ...p.env, FALSO_GIT_REAL: gitReal });
       expect(r.status, r.stderr).toBe(7);
       expect(p.falsos.llamadas().some((l) => l[0] === "docker" && l[1] === "buildx")).toBe(false);
+      expect(readdirSync(p.tmp).filter((n) => n.startsWith("inv-008-imagen."))).toEqual([]);
     });
   });
 
