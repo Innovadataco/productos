@@ -2,7 +2,8 @@
 // verifica en la carpeta de respaldos de la configuración (inv-008.conf) que el archivo exista, sea de age y
 // cuadre con su sha256.
 // El cifrado y la retención los prueba respaldo-contenedor.test.ts.
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { carpetaTemporal, confFicticia, correr, crearFalsos, entorno, envProduccionFicticio, ruta008 } from "./falsos";
@@ -82,5 +83,149 @@ describe("respaldar-base.sh", () => {
     const falsos = crearFalsos(base);
     const env = entorno(falsos, { INV_PROYECTO: "inv-008-prueba", INV_BASE: base, FALSO_RESPALDOS_DIR: afuera });
     expect((await correr(SCRIPT, [], env)).status).not.toBe(0);
+  });
+
+  // A-5 · la retención del respaldo: lo que el contenedor borra se avisa ANTES de validar, aunque después falle.
+  describe("retención del contenedor: avisa lo que borró", () => {
+    const X = "inv-008-20261101-020000.dump.age";
+    const Y = "inv-008-20261102-020000-pre-migracion.dump.age";
+    const RUTA_NUEVA = "inv-008-20261121-023000.dump.age";
+    /** La línea que escribe `registrar` de respaldo.sh (con su fecha y su prefijo) y sus textos de retención. */
+    const registro = (texto: string) => `2026-12-17 23:30 COT [respaldo] ${texto}\n`;
+    const borrado = (nombre: string) => registro(`retención: borrado ${nombre}`);
+    /** La línea del resumen (la que escribe respaldar-base.sh; no las que reemite tal cual del contenedor). */
+    const resumen = (stderr: string) => stderr.split("\n").filter((l) => /\[respaldar-base\] .*retención del respaldo:/.test(l));
+    const conPar = (respaldos: string, nombre: string) => {
+      writeFileSync(path.join(respaldos, nombre), "age-encryption.org/v1\nviejo");
+      writeFileSync(path.join(respaldos, `${nombre}.sha256`), `${"0".repeat(64)}  ${nombre}\n`);
+    };
+
+    // T-A5-1
+    it("resume lo que borró («borró 2: X, Y») y el stdout queda igual: solo la ruta nueva", async () => {
+      const { respaldos, env } = preparar({ FALSO_RESPALDO_STDERR: borrado(X) + borrado(Y) });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe(`${path.join(respaldos, RUTA_NUEVA)}\n`);
+      expect(resumen(r.stderr)).toEqual([`[respaldar-base] retención del respaldo: borró 2: ${X}, ${Y}`]);
+    });
+
+    it("sin borrados dice «no borró ningún respaldo»; las demás líneas del contenedor se reemiten tal cual", async () => {
+      const aviso = registro("retención: no se borra inv-008-20261101-020000.dump.age: su .sha256 falta o no cuadra (revisarlo a mano)");
+      const { env } = preparar({ FALSO_RESPALDO_STDERR: aviso });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(resumen(r.stderr)).toEqual(["[respaldar-base] retención del respaldo: no borró ningún respaldo"]);
+      expect(r.stderr).toContain(aviso.trim());
+    });
+
+    // T-A5-2 (el principal): hoy el host valida primero y muere sin decir qué borró la retención.
+    it("si el sha256 no cuadra, igual avisa lo que ya borró y sale con error (primero se avisa, después se valida)", async () => {
+      const { env } = preparar({ FALSO_RESPALDO_STDERR: borrado(X), FALSO_RESPALDO_SHA_MALO: "1" });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toBe("");
+      const lineas = r.stderr.split("\n");
+      const iResumen = lineas.findIndex((l) => l.includes(`retención del respaldo: borró 1: ${X}`));
+      const iError = lineas.findIndex((l) => l.includes("no cuadra"));
+      expect(iResumen, r.stderr).toBeGreaterThan(-1);
+      expect(iError, r.stderr).toBeGreaterThan(iResumen);
+    });
+
+    it("también avisa lo que borró si después falla porque el archivo no es de age", async () => {
+      const { env } = preparar({ FALSO_RESPALDO_STDERR: borrado(X), FALSO_RESPALDO_CORRUPTO: "1" });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(`retención del respaldo: borró 1: ${X}`);
+      expect(r.stderr).toContain("no es un archivo de age");
+    });
+
+    // T-A5-3
+    it("si el contenedor sale con error DESPUÉS de borrar, igual avisa lo que borró", async () => {
+      const { env } = preparar({ FALSO_RESPALDO_STDERR: borrado(X), FALSO_RESPALDO_RC_TRAS: "1" });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toContain(`retención del respaldo: borró 1: ${X}`);
+      expect(r.stderr).toContain("el contenedor de respaldo falló");
+    });
+
+    // T-A5-4: respaldo.sh borra el .age y después el .sha256; si falla el segundo dice «no se pudo borrar X o su .sha256».
+    it("concilia «no se pudo borrar X o su .sha256»: si el .age ya no está, cuenta «borró X; quedó su .sha256 suelto»", async () => {
+      const { respaldos, env } = preparar({ FALSO_RESPALDO_STDERR: registro(`retención: no se pudo borrar ${X} o su .sha256`), FALSO_RESPALDO_BORRAR: X });
+      conPar(respaldos, X);
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain(`borró ${X}; quedó su .sha256 suelto`);
+      expect(resumen(r.stderr).join("\n")).toContain(`borró 1: ${X}`);
+    });
+
+    it("si el .age sigue en la carpeta (el par quedó entero), «no se pudo borrar» NO cuenta como borrado", async () => {
+      const { respaldos, env } = preparar({ FALSO_RESPALDO_STDERR: registro(`retención: no se pudo borrar ${X} o su .sha256`) });
+      conPar(respaldos, X);
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).not.toContain("quedó su .sha256 suelto");
+      expect(resumen(r.stderr)).toEqual(["[respaldar-base] retención del respaldo: no borró ningún respaldo"]);
+    });
+
+    // T-A5-5: el contenedor es de fiar a medias: nada que no tenga la forma de un respaldo entra al resumen.
+    it("una línea con un nombre fuera de forma (../, 64 hex, otra terminación, motivo largo) no entra al resumen", async () => {
+      const falsos = [
+        "../../etc/passwd",
+        `inv-008-${"a".repeat(64)}.dump.age`,
+        `${X}.sha256`,
+        `${X} y otra cosa`,
+        `inv-008-20261101-020000-${"m".repeat(33)}.dump.age`,
+        "inv-008-20261101-020000-MAYUS.dump.age",
+        `../${X}`,
+        `${X}\u001b[31m`,
+      ];
+      const { env } = preparar({ FALSO_RESPALDO_STDERR: falsos.map(borrado).join("") + borrado(Y) });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(resumen(r.stderr)).toEqual([`[respaldar-base] retención del respaldo: borró 1: ${Y}`]);
+    });
+
+    it("un nombre repetido cuenta una sola vez", async () => {
+      const { env } = preparar({ FALSO_RESPALDO_STDERR: borrado(X) + borrado(X) });
+      const r = await correr(SCRIPT, [], env);
+      expect(resumen(r.stderr)).toEqual([`[respaldar-base] retención del respaldo: borró 1: ${X}`]);
+    });
+
+    it("la ruta sale de la ÚLTIMA línea con forma de ruta, aunque antes haya otra con esa forma", async () => {
+      const { respaldos, env } = preparar({ FALSO_RESPALDO_STDERR: "/respaldos/inv-008-19990101-000000.dump.age\n" + borrado(X) });
+      const r = await correr(SCRIPT, [], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe(`${path.join(respaldos, RUTA_NUEVA)}\n`);
+    });
+
+    // La trampa: si el pedido se corta no se sabe qué alcanzó a borrar la retención. Se corta el grupo entero de
+    // procesos, como una desconexión de ssh o Ctrl-C (bash difiere la trampa hasta que termine el hijo en primer plano).
+    it("si el pedido se corta (SIGTERM al grupo), dice que no sabe qué borró y dónde revisar", async () => {
+      const marca = path.join(carpetaTemporal("respaldo-marca"), "esperando");
+      const { respaldos, env } = preparar({ FALSO_RESPALDO_ESPERA: marca });
+      const hijo = spawn("bash", [SCRIPT], { env: env as NodeJS.ProcessEnv, detached: true });
+      let stdout = "";
+      let stderr = "";
+      hijo.stdout.on("data", (c: Buffer) => (stdout += c));
+      hijo.stderr.on("data", (c: Buffer) => (stderr += c));
+      const cierre = new Promise<number | null>((ok) => hijo.on("close", (status) => ok(status)));
+      try {
+        for (let i = 0; i < 300 && !existsSync(marca); i++) await new Promise((ok) => setTimeout(ok, 100));
+        expect(existsSync(marca), "el docker falso nunca llegó a esperar").toBe(true);
+        process.kill(-hijo.pid!, "SIGTERM");
+        const status = await cierre;
+        expect(status).not.toBe(0);
+        expect(stdout).toBe("");
+        expect(stderr).toContain("retención del respaldo: no se sabe qué borró (el pedido se cortó)");
+        expect(stderr).toContain(`revise ${respaldos}`);
+      } finally {
+        try {
+          process.kill(-hijo.pid!, "SIGKILL");
+        } catch {
+          // ya terminó
+        }
+      }
+    });
   });
 });
