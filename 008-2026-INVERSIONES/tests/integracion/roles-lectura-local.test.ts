@@ -1,6 +1,6 @@
 // D-038 R1b (MEDIO-1, ALTO-1 y BAJO-3) · el SQL REAL de inv_lectura contra PostgreSQL, en local: sql_rol_lectura (scripts/crear-roles-prod.sh) y
 // docker/migrador/privilegios.sql, sin emular nada de lo suyo. Lo mismo que prueba roles-base.test.ts, pero ese corre solo en GitHub Actions
-// y hoy no hay CI: esta es la única ejecución real que hay en el Mac.
+// y corre solo en el CI de GitHub (job app-008 de inv.yml): esta es la ejecución real que hay en el Mac.
 //
 // Base: SOLO *_test (la de PRUEBAS). Todo dentro de BEGIN … ROLLBACK (CREATE ROLE, ALTER ROLE, GRANT y REVOKE son transaccionales), así que no
 // queda ni un rol, ni un permiso, ni una fila. Salvo la secuencia: `nextval` no es transaccional, así que cada corrida gasta números de simulacion_guardada_numero_seq en la base *_test. Los roles son de TODO el clúster: cada caso compara pg_roles, pg_auth_members y

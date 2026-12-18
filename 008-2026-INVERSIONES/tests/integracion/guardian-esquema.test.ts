@@ -8,33 +8,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { crearGuardianTras, guardian } from "./apoyo/guardian";
 
 const db = new PrismaClient();
-const guardian = readFileSync(fileURLToPath(new URL("../../scripts/verificar-esquema.sql", import.meta.url)), "utf8");
-
-class Deshacer extends Error {}
-
-/** Corre `romper` y luego el guardián en una transacción que siempre se deshace; devuelve su error o null. */
-async function guardianTras(romper: readonly string[]): Promise<string | null> {
-  let error: string | null = null;
-  try {
-    await db.$transaction(
-      async (tx) => {
-        for (const sql of romper) await tx.$executeRawUnsafe(sql);
-        try {
-          await tx.$executeRawUnsafe(guardian);
-        } catch (e) {
-          error = e instanceof Error ? e.message : String(e);
-        }
-        throw new Deshacer();
-      },
-      { timeout: 30_000 },
-    );
-  } catch (e) {
-    if (!(e instanceof Deshacer)) throw e;
-  }
-  return error;
-}
+const guardianTras = crearGuardianTras(db);
 
 beforeAll(async () => {
   const nombreBase = (await db.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`)[0]?.db ?? "";

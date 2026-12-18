@@ -10,6 +10,7 @@ import { ErrorLote, registrarLoteEscision } from "@/lotes/escision";
 import { posiciones } from "@/lotes/posiciones";
 import { leerLotesAbiertos } from "@/operar/pantalla/lotes-abiertos";
 import { costoDeLotesDeVenta } from "@/operar/pantalla/simular-servidor";
+import { PRELUDIO_INV_APP } from "./apoyo/guardian";
 
 const db = new PrismaClient();
 const corrida = Date.now().toString(36).toUpperCase().slice(-5);
@@ -405,7 +406,7 @@ describe("el guardián del esquema vigila los disparadores y funciones nuevos", 
     let error: string | null = null;
     await db
       .$transaction(async (tx) => {
-        for (const sql of romper) await tx.$executeRawUnsafe(sql);
+        for (const sql of [PRELUDIO_INV_APP, ...romper]) await tx.$executeRawUnsafe(sql);
         try {
           await tx.$executeRawUnsafe(guardian);
         } catch (e) {

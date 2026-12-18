@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { leer008, ruta008 } from "./falsos";
+import { rolesCreados } from "./roles-creados";
 
 interface Objetos {
   readonly indices: Set<string>;
@@ -547,5 +548,86 @@ describe("guardián del esquema: sin tablas foráneas en public", () => {
     expect(privilegios).toContain("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM inv_app;");
     expect(privilegios).toContain("GRANT SELECT ON ALL TABLES IN SCHEMA public TO inv_app;");
     expect(guardian).toContain("c.relkind = 'f'");
+  });
+});
+
+// Tablas y roles del guardián. El SQL no puede leer su propio texto: que cada nombre de rol de una lista de membresía sea un rol
+// conocido (un nombre mal escrito dejaría ese bloque sin efecto, en silencio) y que la lista de tablas siga a las migraciones
+// lo vigila esta prueba. La parte que sí ve el SQL (tabla ausente, rol obligatorio) la corre
+// tests/integracion/guardian-esquema-tablas-roles.test.ts contra PostgreSQL.
+describe("guardián del esquema: tablas y roles conocidos", () => {
+  /** Las tablas que dejan las migraciones: CREATE TABLE menos DROP TABLE, en orden (el lector exige nombres entre comillas). */
+  const tablasDeMigraciones = (): string[] => {
+    const vivas = new Set<string>();
+    for (const sql of migraciones()) {
+      for (const m of sql.matchAll(/\b(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"([^"]+)"|DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?"([^"]+)")/gi)) {
+        if (m[1]) vivas.add(m[1]);
+        else vivas.delete(m[2]!);
+      }
+    }
+    return [...vivas];
+  };
+
+  /** Los nombres entre comillas de cada `rolname IN (...)` del texto del guardián (sin los comentarios, que van en líneas enteras). */
+  const rolesEnListas = (texto: string): string[][] =>
+    [...texto.replace(/^\s*--.*$/gm, "").matchAll(/\brolname\s+IN\s*\(([^)]*)\)/g)].map((m) => [...m[1]!.matchAll(/'([^']*)'/g)].map((n) => n[1]!));
+  const desconocidos = (listas: string[][], conocidos: readonly string[]): string[] =>
+    listas.flat().filter((r) => !conocidos.includes(r));
+
+  it("tablas: una por cada CREATE TABLE de las migraciones, sin repetidos", () => {
+    const enGuardian = planos("tablas");
+    const esperado = tablasDeMigraciones();
+    expect(esperado.length).toBeGreaterThan(0);
+    expect(new Set(enGuardian).size).toBe(enGuardian.length);
+    expect([...enGuardian].sort()).toEqual([...esperado].sort());
+  });
+
+  it("las migraciones nombran entre comillas cada tabla que crean o borran (si no, la prueba anterior no las vería)", () => {
+    const sinComillas = migraciones().flatMap((sql) => [...sql.matchAll(/\b(?:CREATE|DROP)\s+TABLE\s+(?!(?:IF\s+(?:NOT\s+)?EXISTS\s+)?")\S+/gi)]).map((m) => m[0]);
+    expect(sinComillas).toEqual([]);
+  });
+
+  it("cada rolname IN (...) del guardián nombra solo roles conocidos (uno por cada bloque de membresía, sin que se le escape ninguno)", () => {
+    const listas = rolesEnListas(guardian);
+    const bloques = guardian.replace(/^\s*--.*$/gm, "").match(/\bpg_roles r CROSS JOIN pg_class c\b/g) ?? [];
+    expect(bloques.length).toBeGreaterThan(0);
+    expect(listas.length).toBe(bloques.length);
+    for (const l of listas) expect(l.length).toBeGreaterThan(0);
+    expect(desconocidos(listas, planos("roles_conocidos"))).toEqual([]);
+  });
+
+  it("control positivo: un nombre de rol mal escrito o de más en una lista de membresía se detecta (la prueba anterior muerde)", () => {
+    const conocidos = planos("roles_conocidos");
+    const codigo = guardian.replace(/^\s*--.*$/gm, "");
+    const malEscrito = codigo.replace(/\brolname IN \('inv_[a-z]+'/, "rolname IN ('inv_zz'");
+    expect(malEscrito).not.toBe(codigo);
+    expect(desconocidos(rolesEnListas(malEscrito), conocidos)).toEqual(["inv_zz"]);
+    const demas = codigo.replace(/\brolname IN \(([^)]*)\)/, "rolname IN ($1, 'inv_dueño')");
+    expect(demas).not.toBe(codigo);
+    expect(desconocidos(rolesEnListas(demas), conocidos)).toEqual(["inv_dueño"]);
+  });
+
+  it("roles_obligatorios: solo inv_app, y es uno de los conocidos (los otros cuatro siguen opcionales, como en privilegios.sql)", () => {
+    expect(planos("roles_obligatorios")).toEqual(["inv_app"]);
+    expect(planos("roles_conocidos")).toContain("inv_app");
+  });
+
+  it("roles_conocidos: justo los roles que crean crear-roles-prod.sql y crear-roles-prod.sh", () => {
+    const creados = rolesCreados(leer008("scripts/crear-roles-prod.sql"), leer008("scripts/crear-roles-prod.sh"));
+    expect(creados.length).toBeGreaterThan(0);
+    expect(new Set(creados).size).toBe(creados.length);
+    const enGuardian = planos("roles_conocidos");
+    expect(new Set(enGuardian).size).toBe(enGuardian.length);
+    expect([...enGuardian].sort()).toEqual([...creados].sort());
+  });
+
+  it("control positivo: un rol nuevo en crear-roles-prod.sh que el guardián no conoce descuadra la comparación", () => {
+    const sql = leer008("scripts/crear-roles-prod.sql");
+    const sh = leer008("scripts/crear-roles-prod.sh");
+    const conNuevo = rolesCreados(sql, `${sh}\n  CREATE ROLE inv_nuevo NOLOGIN;`);
+    expect(conNuevo).toContain("inv_nuevo");
+    expect([...planos("roles_conocidos")].sort()).not.toEqual([...conNuevo].sort());
+    // Un CREATE ROLE comentado no cuenta.
+    expect(rolesCreados(sql, `${sh}\n# CREATE ROLE inv_comentado NOLOGIN;`)).not.toContain("inv_comentado");
   });
 });
