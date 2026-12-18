@@ -107,6 +107,34 @@ test('un cuerpo que no es JSON, de otro esquema o sin proyectos cuenta como fall
   }
 });
 
+/** @param {(o: any) => void} mutar @returns {string} el fixture con `mutar` aplicado */
+const cuerpoCon = (mutar) => { const o = JSON.parse(TEXTO); mutar(o); return JSON.stringify(o); };
+
+test('monitor.json con decide_direccion null: DECIDE dice «sin dato» (línea y tarjeta) y trabajando sigue con su cifra', async () => {
+  const { d, ciclo } = montar({ cuerpo: cuerpoCon((o) => { o.contadores.decide_direccion = null; }) });
+  await ciclo.espera();
+  assert.equal(d.el('home-c-decide').textContent, 'sin dato');
+  assert.equal(d.el('home-op-decide').textContent, 'sin dato');
+  assert.equal(`${d.el('home-l-decide').textContent}${d.el('home-c-decide').textContent}${d.el('home-d-decide').textContent}`, 'Decisiones por Dirección: sin dato');
+  assert.equal(d.el('home-c-trabajando').textContent, '2');
+  assert.equal(d.el('home-op-trabajando').textContent, '2');
+});
+
+test('monitor.json con decide_direccion 0 dice «0», no «sin dato»; con programadas null el Home no se inmuta', async () => {
+  const { d, ciclo } = montar({ cuerpo: cuerpoCon((o) => { o.contadores.decide_direccion = 0; o.programadas = null; }) });
+  await ciclo.espera();
+  assert.equal(d.el('home-c-decide').textContent, '0');
+  assert.equal(d.el('home-op-decide').textContent, '0');
+  assert.equal(d.el('home-proyectos').hijos.length, 4);
+});
+
+test('un monitor.json del esquema anterior (monitor-1), aunque lo demás sea válido, es «sin dato» en todo: nunca un 0', async () => {
+  const { d, ciclo } = montar({ cuerpo: cuerpoCon((o) => { o.esquema = 'monitor-1'; }) });
+  await ciclo.espera();
+  for (const id of IDS_CIFRAS) assert.equal(d.el(id).textContent, 'sin dato', id);
+  assert.equal(d.el('home-estado').textContent, 'Sin datos del monitor: no se pudo leer.');
+});
+
 test('si la respuesta declara más del tope de 256 KiB, no se lee el cuerpo y las cifras dicen «sin dato»', async () => {
   const { d, ciclo } = montar({ cabecera: String(TOPE_MONITOR_BYTES + 1) });
   await ciclo.espera();

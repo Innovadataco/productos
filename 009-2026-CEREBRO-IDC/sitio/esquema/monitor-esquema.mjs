@@ -1,9 +1,9 @@
-// Esquema `monitor-1` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Esquema `monitor-2` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
 /** Valor constante del campo `esquema`. */
-export const MONITOR_VERSION = 'monitor-1';
+export const MONITOR_VERSION = 'monitor-2';
 
 /** Tamaño máximo de `monitor.json` en bytes UTF-8: el tope de los archivos que sirve el servidor (256 KiB). */
 export const MONITOR_TAMANO_MAX_BYTES = 256 * 1024;
@@ -14,7 +14,7 @@ export const HISTORIAL_TAMANO_MAX_BYTES = 512 * 1024;
 /** Versión de la forma del archivo de un día del historial. */
 export const HISTORIAL_VERSION = 1;
 
-/** Máximos de `monitor.json` (contrato `monitor-1`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
+/** Máximos de `monitor.json` (contrato `monitor-2`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
 export const MONITOR_EVENTOS_MAX = 300;
 export const MONITOR_PROYECTOS_MAX = 100;
 export const MONITOR_PROGRAMADAS_MAX = 100;
@@ -49,7 +49,7 @@ export const LISTAS_MONITOR = Object.freeze({
   estado: Object.freeze(['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']),
   tipo_evento: Object.freeze(['ACTIVIDAD', 'COMMIT', 'MENSAJE', 'CIERRE', 'DESPLIEGUE']),
   rol: Object.freeze(ROLES),
-  // contrato monitor-1 (MONITOR-CONTRATO.md)
+  // contrato monitor-2 (MONITOR-CONTRATO.md)
   area: Object.freeze(['IDC', 'CGR', 'INV']),
   estado_proyecto: Object.freeze(['EN_CURSO', 'ESPERA', 'EN_PAUSA', 'CERRADO']),
   etapa_valor: Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']),

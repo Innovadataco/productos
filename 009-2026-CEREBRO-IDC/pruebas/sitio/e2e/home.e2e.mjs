@@ -30,6 +30,16 @@ after(async () => { await navegador?.close(); });
 /** @param {any} page @param {string} id @returns {Promise<string>} */
 const textoDe = (page, id) => page.evaluate((/** @type {string} */ i) => document.getElementById(i)?.textContent ?? '', id);
 
+/**
+ * Como `hastaHomeListo`, pero para un monitor con DECIDE «sin dato» (aquella espera la cifra de DECIDE): espera a que llegue
+ * «trabajando» (2 en el fixture) y a que la barra haya pintado su estado. @param {any} page
+ */
+const hastaTrabajandoListo = (page) => page.waitForFunction(
+  () => document.getElementById('home-c-trabajando')?.textContent === '2' && (document.querySelector('#bn-vivo')?.textContent ?? '') !== '',
+  null,
+  { timeout: ESPERA_MS },
+);
+
 /** Las cuatro filas del Home como `[codigo, titulo, estado]`. @param {any} page @returns {Promise<string[][]>} */
 const filasDe = (page) => page.evaluate(() => [...document.querySelectorAll('#home-proyectos > li')].map((li) => [...li.children].map((s) => s.textContent ?? '')));
 
@@ -204,7 +214,7 @@ test('el monitor sondea cada 5 s: un cambio en proyectos se ve en el Home sin re
     await ir('/');
     await hastaHomeListo(page);
     assert.equal(await textoDe(page, 'home-c-decide'), '1');
-    ctlMonitor.cuerpo = jsonCon((o) => { o.contadores[Object.keys(o.contadores).find((k) => k.startsWith('decide')) ?? ''] = 3; });
+    ctlMonitor.cuerpo = jsonCon((o) => { o.contadores.decide_direccion = 3; });
     const antes = ctlMonitor.lecturas;
     await page.clock.runFor(INTERVALO_MS);
     for (let i = 0; i < 50 && ctlMonitor.lecturas === antes; i += 1) await asentar();
@@ -262,10 +272,40 @@ test('M4 · la línea de cifras concuerda en número («1 decisión espera por D
     await hastaHomeListo(page);
     assert.equal(await page.innerText('.hm-linea'), '1 decisión espera por Dirección · 1 sesión trabajando');
   });
-  await conTableros(navegador, { monitor: jsonCon((o) => { o.contadores[Object.keys(o.contadores).find((k) => k.startsWith('decide')) ?? ''] = 0; }) }, async ({ page, ir }) => {
+  await conTableros(navegador, { monitor: jsonCon((o) => { o.contadores.decide_direccion = 0; }) }, async ({ page, ir }) => {
     await ir('/');
     await hastaHomeListo(page);
     assert.equal(await page.innerText('.hm-linea'), '0 decisiones esperan por Dirección · 2 sesiones trabajando');
+  });
+  await conTableros(navegador, { monitor: jsonCon((o) => { o.contadores.decide_direccion = null; }) }, async ({ page, ir }) => {
+    await ir('/');
+    await hastaTrabajandoListo(page);
+    assert.equal(await page.innerText('.hm-linea'), 'Decisiones por Dirección: sin dato · 2 sesiones trabajando');
+  });
+});
+
+test('sin dato: decide_direccion null y programadas null: «sin dato» en la línea y en la tarjeta (nunca 0), trabajando con su cifra y el resto del Home vivo', async () => {
+  const monitor = jsonCon((o) => { o.contadores.decide_direccion = null; o.programadas = null; });
+  await conTableros(navegador, { monitor }, async ({ page, ir }) => {
+    await ir('/');
+    await hastaTrabajandoListo(page);
+    assert.equal(await textoDe(page, 'home-c-decide'), TEXTO_SIN_DATO);
+    assert.equal(await textoDe(page, 'home-op-decide'), TEXTO_SIN_DATO);
+    assert.equal(await page.innerText('.hm-linea'), 'Decisiones por Dirección: sin dato · 2 sesiones trabajando');
+    assert.equal(await textoDe(page, 'home-c-trabajando'), '2');
+    assert.equal(await textoDe(page, 'home-op-trabajando'), '2');
+    assert.equal(await page.locator('#home-proyectos > li').count(), 4);
+    assert.equal(await textoDe(page, 'home-estado'), '', 'un contador sin dato no es un fallo de lectura');
+  });
+});
+
+test('un monitor.json del esquema anterior (monitor-1) deja todo el Home en «sin dato» y avisa una vez: nunca un 0', async () => {
+  const monitor = jsonCon((o) => { o.esquema = 'monitor-1'; });
+  await conTableros(navegador, { monitor }, async ({ page, ir }) => {
+    await ir('/');
+    await page.waitForFunction(() => document.getElementById('home-c-decide')?.textContent === 'sin dato', null, { timeout: ESPERA_MS });
+    for (const id of ['home-c-decide', 'home-c-trabajando', 'home-op-decide', 'home-op-trabajando']) assert.equal(await textoDe(page, id), TEXTO_SIN_DATO, id);
+    assert.equal(await textoDe(page, 'home-estado'), 'Sin datos del monitor: no se pudo leer.');
   });
 });
 

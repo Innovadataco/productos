@@ -14,6 +14,7 @@ import { pintarBandas } from './monitor-bandas.mjs';
 export const DESTELLO_MS = 6 * 200;
 const MAX_AVISOS = 3;
 const RAYA = '—';
+const TEXTO_SIN_DATO = 'SIN DATO';
 const TEXTO_ESTADO = tablaCongelada(ESTADOS_PROYECTO.map((e) => /** @type {const} */ ([e.valor, e.texto])));
 const TEXTO_ETAPA = tablaCongelada(ETAPAS.map((e) => /** @type {const} */ ([e.valor, e.texto])));
 const TEXTO_ORIGEN = tablaCongelada([['dato', ''], ['inferido', ' · inferido'], ['sin_dato', '']]);
@@ -23,6 +24,9 @@ const FILAS = new WeakMap();
 
 /** @param {unknown} n @returns {string} */
 const cifra = (n) => (typeof n === 'number' ? String(n) : RAYA);
+
+/** DECIDE sin dato (el recolector no tiene la marca) se dice con todas sus letras, no con la raya. @param {unknown} n @returns {string} */
+const cifraDecide = (n) => (typeof n === 'number' ? String(n) : TEXTO_SIN_DATO);
 
 /** @param {any} doc @param {any} p */
 function crearFila(doc, p) {
@@ -141,7 +145,7 @@ export function pintarPie(doc, m, pausada) {
 function pintarCabecera(doc, m, pausada) {
   escribir(elemento(doc, 'mv-c-trabajando'), cifra(m.contadores.trabajando));
   escribir(elemento(doc, 'mv-c-revision'), cifra(m.contadores.enRevision));
-  escribir(elemento(doc, 'mv-c-decide'), cifra(m.contadores.decideJelk));
+  escribir(elemento(doc, 'mv-c-decide'), cifraDecide(m.contadores.decideDireccion));
   pintarPie(doc, m, pausada);
 }
 

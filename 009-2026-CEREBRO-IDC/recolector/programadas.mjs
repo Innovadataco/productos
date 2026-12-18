@@ -2,21 +2,26 @@
  * Lector de las tareas programadas del Monitor (OPCIONAL): une la app (`--programadas`, un archivo) y launchd
  * (`--launchd`, una carpeta de plists, mas `launchctl list`). Sin ninguna de las dos opciones no ejecuta ni avisa nada.
  *
- * Forma de `leer(ahoraMs)`, la unica y la que consume `derivarProgramadas` (`monitor-programadas.mjs`):
+ * «Sin dato»: `PROGRAMADAS_SIN_DATO` (`{sinDato: true}`) si no hay ninguna fuente configurada, o si UNA fuente configurada no se
+ * pudo leer (el archivo de la app ausente o ilegible, la carpeta de launchd ilegible, o una lectura que lanza): una lista
+ * parcial se leeria como completa. La lista vacia (`app: []`, `filas: []`) es solo «se leyo y no hay tareas». Un plist suelto
+ * que no se pudo leer NO es sin dato (se omite, con su aviso); `launchctl` que falla deja las filas sin estados.
+ *
+ * Forma de `leer(ahoraMs)`, la unica (o `PROGRAMADAS_SIN_DATO`) y la que consume `derivarProgramadas` (`monitor-programadas.mjs`):
  *   `{app: [{displayName, cronExpression, enabled, lastRunAt}], launchd: {filas: [...de leerPlistsIdc], estados: Map|null}}`
  * `estados` va de la etiqueta (sin `com.idc.`) a su codigo de `launchctl`, o `null` si launchctl fallo. Nunca lanza.
  *
  * Costo: el resultado ENTERO se guarda 60 s (`LATIDO_FOTO_MS`), asi que en el residente (corridas cada 2 s)
  * `launchctl` y `plutil` corren a lo sumo una vez por minuto; ademas, un plist cuyo `mtime` y tamano no cambiaron no
  * vuelve a pasar por `plutil` (se guarda solo lo que la fuente mira de el, nunca sus argumentos ni su entorno).
- * Una fuente que falla deja UNA linea fija por `registrar` (nunca ruta ni valor) y su lista queda vacia; el
+ * Una fuente que falla deja UNA linea fija por `registrar` (nunca ruta ni valor) y todo sale sin dato; el
  * residente repite cada linea a lo sumo una vez por minuto (`guardian-avisos.mjs`).
  * Este modulo no importa `child_process`: `execFile` llega inyectado (`EXEC_REAL` de `despliegues.mjs`).
  */
 import fs from 'node:fs/promises';
 import { leerTareasApp } from './fuente-programadas-app.mjs';
 import { leerLaunchctl, leerPlistsIdc } from './fuente-launchd.mjs';
-import { PROGRAMADAS_VACIAS } from './monitor-programadas.mjs';
+import { PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
 import { LATIDO_FOTO_MS } from './constantes.mjs';
 import { congelar } from './resultado.mjs';
 
@@ -78,7 +83,7 @@ function crearCachePlists(execFile) {
   };
 }
 
-/** @returns {Promise<Array<object>>} las tareas de la app; con falla, el aviso fijo y la lista vacia */
+/** @returns {Promise<Array<object>|null>} las tareas de la app (`[]` si no hay fuente); con falla, el aviso fijo y `null` */
 async function leerApp(archivo, avisar) {
   if (archivo === null) return [];
   let r;
@@ -89,12 +94,15 @@ async function leerApp(archivo, avisar) {
   }
   if (r.ok !== true) {
     avisar(AVISO_APP);
-    return [];
+    return null;
   }
   return r.valor;
 }
 
-/** @returns {Promise<{filas: object[], estados: Map<string, number>|null}>} launchd; cada falla deja su aviso fijo y se sigue con vacio */
+/**
+ * @returns {Promise<{filas: object[], estados: Map<string, number>|null}|null>} launchd; cada falla deja su aviso fijo. Una carpeta
+ *   ilegible da `null` (sin dato); `launchctl` que falla deja las filas sin estados y un plist suelto ilegible se omite
+ */
 async function leerLaunchd({ carpeta, execFile, rutaPlutil, rutaLaunchctl, cache, avisar }) {
   if (carpeta === null) return { filas: [], estados: null };
   cache.empezar();
@@ -111,19 +119,20 @@ async function leerLaunchd({ carpeta, execFile, rutaPlutil, rutaLaunchctl, cache
   ]);
   cache.terminar();
   if (codigos.ok !== true || plists.ok !== true) avisar(AVISO_LAUNCHD);
-  if (plists.ok === true && plists.valor.omitidos > 0) avisar(AVISO_PLIST);
-  return { filas: plists.ok === true ? plists.valor.filas : [], estados: codigos.ok === true ? codigos.valor : null };
+  if (plists.ok !== true) return null;
+  if (plists.valor.omitidos > 0) avisar(AVISO_PLIST);
+  return { filas: plists.valor.filas, estados: codigos.ok === true ? codigos.valor : null };
 }
 
 /**
  * @param {{config: {programadas?: string, launchd?: string}, registrar?: (linea: string) => void, execFile?: Function, rutaPlutil?: string, rutaLaunchctl?: string}} datos
  *   `execFile` es el de `despliegues.mjs` (`EXEC_REAL`) o uno falso; `rutaPlutil` y `rutaLaunchctl` son solo para pruebas
- * @returns {Readonly<{leer: (ahoraMs: number) => Promise<{app: object[], launchd: {filas: object[], estados: Map<string, number>|null}}>}>}
+ * @returns {Readonly<{leer: (ahoraMs: number) => Promise<{app: object[], launchd: {filas: object[], estados: Map<string, number>|null}}|{sinDato: true}>}>}
  */
 export function crearLectorProgramadas({ config, registrar = () => {}, execFile, rutaPlutil, rutaLaunchctl } = {}) {
   const archivo = esTexto(config?.programadas) ? config.programadas : null;
   const carpeta = esTexto(config?.launchd) ? config.launchd : null;
-  if (archivo === null && carpeta === null) return Object.freeze({ leer: async () => PROGRAMADAS_VACIAS });
+  if (archivo === null && carpeta === null) return Object.freeze({ leer: async () => PROGRAMADAS_SIN_DATO });
   const avisar = (linea) => {
     try {
       registrar(linea);
@@ -140,7 +149,8 @@ export function crearLectorProgramadas({ config, registrar = () => {}, execFile,
       leerApp(archivo, avisar),
       leerLaunchd({ carpeta, execFile, rutaPlutil, rutaLaunchctl, cache, avisar }),
     ]);
-    return congelar({ app, launchd });
+    // si una fuente configurada fallo, toda la lista sale sin dato: una lista parcial se leeria completa
+    return app === null || launchd === null ? PROGRAMADAS_SIN_DATO : congelar({ app, launchd });
   }
 
   return Object.freeze({
@@ -150,7 +160,7 @@ export function crearLectorProgramadas({ config, registrar = () => {}, execFile,
         memoria.enVuelo = leerFuentes().then((valor) => {
           Object.assign(memoria, { valor, desde: ahoraMs });
           return valor;
-        }).catch(() => PROGRAMADAS_VACIAS).finally(() => { memoria.enVuelo = null; });
+        }).catch(() => PROGRAMADAS_SIN_DATO).finally(() => { memoria.enVuelo = null; });
       }
       return memoria.enVuelo;
     },

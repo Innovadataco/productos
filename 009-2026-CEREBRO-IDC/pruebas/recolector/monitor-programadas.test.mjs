@@ -1,7 +1,7 @@
 // Monitor de trabajo: derivar `programadas` (app + launchd) de lo ya leido. Todo en memoria, datos inventados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { derivarProgramadas, PROGRAMADAS_VACIAS } from '../../recolector/monitor-programadas.mjs';
+import { derivarProgramadas, PROGRAMADAS_SIN_DATO } from '../../recolector/monitor-programadas.mjs';
 import { derivarMonitor } from '../../recolector/monitor.mjs';
 import { validarMonitor, validarProgramada } from '../../sitio/esquema/validar-monitor.mjs';
 import { congelar } from '../../recolector/resultado.mjs';
@@ -101,12 +101,22 @@ test('la salida va congelada, no cambia la entrada y es determinista', () => {
   assert.deepEqual(derivarProgramadas(entradaCongelada, AHORA), a);
 });
 
-test('sin datos, con datos que no son de la forma o con la entrada vacia: lista vacia', () => {
-  assert.deepEqual([...derivarProgramadas(PROGRAMADAS_VACIAS, AHORA)], []);
-  for (const raro of [undefined, null, 5, 'x', {}, { app: 'x', launchd: 3 }, { app: null, launchd: { filas: 'x', estados: 'y' } }]) {
-    assert.deepEqual([...derivarProgramadas(raro, AHORA)], [], JSON.stringify(raro));
+test('SIN DATO: PROGRAMADAS_SIN_DATO es exactamente {sinDato: true}, congelado, y deriva null (no una lista vacia)', () => {
+  assert.deepEqual({ ...PROGRAMADAS_SIN_DATO }, { sinDato: true });
+  assert.ok(Object.isFrozen(PROGRAMADAS_SIN_DATO));
+  assert.equal(derivarProgramadas(PROGRAMADAS_SIN_DATO, AHORA), null);
+  assert.equal(derivarProgramadas({ sinDato: true, app: [app()], launchd: { filas: [fila()], estados: null } }, AHORA), null, 'sinDato manda sobre lo demas');
+});
+
+test('una entrada que no es un objeto (o un arreglo) es sin dato: null; un objeto de otra forma o sin tareas es una lista vacia', () => {
+  for (const raro of [undefined, null, 5, 'x', true, [], [app()]]) {
+    assert.equal(derivarProgramadas(raro, AHORA), null, JSON.stringify(raro));
   }
-  assert.ok(Object.isFrozen(PROGRAMADAS_VACIAS));
+  for (const vacio of [{}, { app: [], launchd: { filas: [], estados: null } }, { app: 'x', launchd: 3 }, { app: null, launchd: { filas: 'x', estados: 'y' } }, { sinDato: false }]) {
+    const r = derivarProgramadas(vacio, AHORA);
+    assert.deepEqual([Array.isArray(r), r?.length], [true, 0], JSON.stringify(vacio));
+    assert.ok(Object.isFrozen(r));
+  }
 });
 
 test('launchd: un calendario de las 06:30 sale «30 6 * * *» y su proxima es la de manana a esa hora', () => {
@@ -190,9 +200,16 @@ test('la salida completa dentro de monitor.json pasa validarMonitor y ninguna fi
   assert.equal(JSON.stringify(monitor.programadas).includes('"id"'), false);
 });
 
-test('derivarMonitor sin programadas las deja vacias', () => {
+test('derivarMonitor sin programadas las deja sin dato (null) y con fuentes leidas sin tareas las deja en []', () => {
   const leidos = { bandeja: [], historial: [], commits: { commits: [] }, despliegues: [], sesiones: { registros: [], mensajes: [], actividad: {} } };
-  assert.deepEqual([...derivarMonitor({ leidos: congelar(leidos), ahoraMs: AHORA }).monitor.programadas], []);
+  const sin = derivarMonitor({ leidos: congelar(leidos), ahoraMs: AHORA }).monitor;
+  assert.equal(sin.programadas, null);
+  assert.equal(validarMonitor(JSON.stringify(sin)).monitor.programadas, null);
+  const explicito = derivarMonitor({ leidos: congelar(leidos), programadas: PROGRAMADAS_SIN_DATO, ahoraMs: AHORA }).monitor;
+  assert.equal(explicito.programadas, null);
+  const leidas = derivarMonitor({ leidos: congelar(leidos), programadas: { app: [], launchd: { filas: [], estados: null } }, ahoraMs: AHORA }).monitor;
+  assert.deepEqual([...leidas.programadas], []);
+  assert.equal(validarMonitor(JSON.stringify(leidas)).ok, true);
 });
 
 test('el validador es la ultima guarda: una fila que el filtro del nombre deja pasar pero el validador rechaza (008 pegado a una letra) no sale, y la buena si', () => {

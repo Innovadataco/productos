@@ -8,6 +8,8 @@ import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, historial, tira24h } fr
 import { nuevo, atributoMv, grupo, limpiar, llenarDl, marcar } from './monitor-dom.mjs';
 
 const RAYA = '—';
+/** `programadas` null: la fuente no se leyó. No es lo mismo que «Sin tareas programadas.» (leída y vacía). */
+const VACIO_PROGRAMADAS_SIN_DATO = 'Tareas programadas: sin dato.';
 /** Filas que se dibujan por lista: el resto se resume en una línea. */
 const TOPE_FILAS = 60;
 const TIPOS_TAREA = Object.freeze(['TAREA', 'DECISION']);
@@ -83,16 +85,16 @@ function pintarTira(doc, m, filtro) {
 function pintarListas(doc, m, filtro) {
   const hist = historial(m.eventos, filtro).map((h) => ({ texto: h.texto, hace: h.hace, tipo: h.tipo }));
   const tareas = hist.filter((h) => TIPOS_TAREA.includes(h.tipo));
-  const programadas = m.programadas.map((/** @type {any} */ p) => ({
+  const programadas = (m.programadas ?? []).map((/** @type {any} */ p) => ({
     tipo: p.estado === 'SIN_DATO' ? 'SIN DATO' : p.estado,
     texto: `${p.nombre || RAYA}${p.activa ? '' : ' · inactiva'}`,
     hace: `próxima ${cortoIso(p.proxima)}`,
     clase: CLASE_PROGRAMADA.get(p.estado) ?? null,
   }));
   for (const [clave, id, filas, vacio] of /** @type {const} */ ([
-    ['hist', 'mv-hist', hist, 'Sin eventos en las últimas 24 horas.'], ['tareas', 'mv-tareas', tareas, 'Sin tareas.'], ['prog', 'mv-prog', programadas, 'Sin tareas programadas.'],
+    ['hist', 'mv-hist', hist, 'Sin eventos en las últimas 24 horas.'], ['tareas', 'mv-tareas', tareas, 'Sin tareas.'], ['prog', 'mv-prog', programadas, m.programadas === null ? VACIO_PROGRAMADAS_SIN_DATO : 'Sin tareas programadas.'],
   ])) {
-    if (cambio(doc, clave, JSON.stringify(filas))) llenarLista(doc, elemento(doc, id), /** @type {any} */ (filas), vacio);
+    if (cambio(doc, clave, JSON.stringify([filas, vacio]))) llenarLista(doc, elemento(doc, id), /** @type {any} */ (filas), vacio);
   }
 }
 

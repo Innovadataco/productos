@@ -8,7 +8,7 @@ import { tsDeFecha } from './grafo-fecha.mjs';
 import { duracion } from './grafo-texto.mjs';
 import { MARCA_DECIDE } from '../esquema/marcas.mjs';
 
-/** La marca `· DECIDE` vive en `sitio/esquema/marcas.mjs` (la comparte el recolector); aquí se reexporta tal cual. */
+/** La marca `· DECIDE` vive en `sitio/esquema/marcas.mjs` (solo la usa la consola `cerebro-2`); aquí se reexporta tal cual. */
 export { MARCA_DECIDE };
 
 /**

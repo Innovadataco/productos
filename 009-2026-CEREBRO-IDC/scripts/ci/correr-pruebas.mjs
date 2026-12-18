@@ -54,6 +54,7 @@ export const OBLIGATORIAS = Object.freeze([
   'scripts/ci/flujo-yaml.test.mjs',
   'scripts/ci/frontera-009.test.mjs',
   'scripts/ci/cerebro-yml.test.mjs',
+  'pruebas/sin-nombre-dueno.test.mjs',
 ]);
 
 const porCodigo = (a, b) => (a < b ? -1 : a > b ? 1 : 0);

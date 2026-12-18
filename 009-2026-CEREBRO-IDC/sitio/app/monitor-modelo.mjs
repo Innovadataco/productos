@@ -2,7 +2,7 @@
 import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 
 /**
- * Lógica pura del Mapa vivo (contrato `monitor-1`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * Lógica pura del Mapa vivo (contrato `monitor-2`): lectura tolerante, etapas, bandas por área, tira de 24 h y
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
@@ -97,7 +97,7 @@ function ceoDe(c) {
 /** @param {unknown} c */
 function contadoresDe(c) {
   const o = esObjeto(c) ? c : {};
-  return { trabajando: entero(o.trabajando), enRevision: entero(o.en_revision), decideJelk: entero(o.decide_jelk), agentes: entero(o.agentes) };
+  return { trabajando: entero(o.trabajando), enRevision: entero(o.en_revision), decideDireccion: entero(o.decide_direccion), agentes: entero(o.agentes) };
 }
 
 /** @param {unknown} x @returns {boolean} */
@@ -119,15 +119,17 @@ export function leerMonitor(entrada) {
   if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
   let o;
   try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
-  if (!esObjeto(o) || o.esquema !== 'monitor-1') return { ok: false, motivo: 'esquema distinto' };
+  if (!esObjeto(o) || o.esquema !== 'monitor-2') return { ok: false, motivo: 'esquema distinto' };
   if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
   const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
+  // `programadas` null = «sin dato» (la fuente no se leyó); [] = leída y sin tareas.
+  const programadas = Array.isArray(o.programadas) ? lista(o.programadas, programadaDe) : null;
   const pulso = Array.isArray(o.pulso) ? o.pulso.slice(-PULSO_LARGO).map((x) => entero(x) ?? 0) : [];
   return {
     ok: true,
     monitor: {
       generado: texto(o.generado), contadores: contadoresDe(o.contadores), ceo: ceoDe(o.ceo_idc),
-      proyectos: conIdUnico(lista(o.proyectos, proyectoDe)), eventos: lista(o.eventos, eventoDe), programadas: lista(o.programadas, programadaDe), pulso,
+      proyectos: conIdUnico(lista(o.proyectos, proyectoDe)), eventos: lista(o.eventos, eventoDe), programadas, pulso,
     },
   };
 }

@@ -1,4 +1,4 @@
-// Validador de `monitor.json` (esquema `monitor-1`) y de los archivos del historial del monitor (009).
+// Validador de `monitor.json` (esquema `monitor-2`) y de los archivos del historial del monitor (009).
 // Texto crudo -> {ok, monitor} o {ok:false, codigo}. Solo revisa la FORMA y las reglas de [008]: el texto
 // libre pasa con tope de largo. Se apoya en el analizador estricto de la foto (`json-estricto.mjs`): claves
 // duplicadas, controles y profundidad se rechazan igual, y un campo de más es CAMPO.
@@ -172,7 +172,13 @@ function revisarCruces(m) {
   if (m.eventos.some((e) => e.proyecto !== null && !ids.has(e.proyecto))) rechazar('CONDICION');
 }
 
-const CONTADORES = objeto(Object.fromEntries(['trabajando', 'en_revision', 'decide_jelk', 'agentes'].map((c) => [c, entero(RANGOS_MONITOR.conteo)])));
+// `decide_direccion` admite null («sin dato»: sin marca configurada); los demás contadores son siempre enteros.
+const CONTADORES = objeto({
+  trabajando: entero(RANGOS_MONITOR.conteo),
+  en_revision: entero(RANGOS_MONITOR.conteo),
+  decide_direccion: entero(RANGOS_MONITOR.conteo, true),
+  agentes: entero(RANGOS_MONITOR.conteo),
+});
 
 /** Estructura de `monitor.json` (MONITOR-CONTRATO.md). */
 export const ESTRUCTURA_MONITOR = objeto({
@@ -187,7 +193,8 @@ export const ESTRUCTURA_MONITOR = objeto({
   }),
   proyectos: arreglo(PROYECTO, MONITOR_PROYECTOS_MAX),
   eventos: arreglo(EVENTO_MONITOR, MONITOR_EVENTOS_MAX),
-  programadas: arreglo(PROGRAMADA, MONITOR_PROGRAMADAS_MAX),
+  // null = «sin dato» (sin fuente configurada o una fuente que no se pudo leer); [] = se leyó y no hay tareas.
+  programadas: Object.freeze({ ...arreglo(PROGRAMADA, MONITOR_PROGRAMADAS_MAX), nulo: true }),
   pulso: arreglo(entero(RANGOS_MONITOR.conteo), MONITOR_PULSO_LARGO, MONITOR_PULSO_LARGO),
 }, revisarCruces);
 

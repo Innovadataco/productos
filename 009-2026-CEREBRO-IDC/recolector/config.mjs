@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { congelar, ok, falla } from './resultado.mjs';
 import { leerDetalle, DETALLE_OMISION } from './integraciones.mjs';
+import { marcaDecideValida } from './marca-decide.mjs';
 
 /** Opcion -> nombre en la configuracion. */
 const NOMBRES = congelar({
@@ -28,13 +29,16 @@ const OPCION_DETALLE = '--integracion-detalle';
 
 /** Dominio propio del operador: opcional, una sola vez, y solo para reconocer curl/wget hacia el. No entra al repo. */
 const OPCION_DOMINIO = '--dominio-propio';
+
+/** La marca de decision de la BANDEJA: opcional, una sola vez, un literal validado. Va fuera del repo (en el plist). */
+const OPCION_MARCA_DECIDE = '--marca-decide';
 /**
  * Rutas OPCIONALES del Monitor de trabajo (una sola vez cada una, ruta absoluta limpia; se permiten espacios, como el de
  * «Application Support»): el TABLERO.md de ODIN, el archivo de tareas programadas de la app y la carpeta de agentes de
  * launchd. Sin ellas el monitor sigue sin esa parte. No entran a `OPCIONES`.
  */
 const OPCIONALES_RUTA = congelar({ '--tablero': 'tablero', '--programadas': 'programadas', '--launchd': 'launchd' });
-const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', ...Object.values(OPCIONALES_RUTA)]);
+const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', ...Object.values(OPCIONALES_RUTA)]);
 const TOPE_DOMINIO = 253;
 const RE_ETIQUETA_DOMINIO = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -129,6 +133,7 @@ export function leerConfig(argv) {
   const config = {};
   let detalle = null;
   let dominio = null;
+  let marca = null;
   for (let i = 0; i < argv.length; i += 2) {
     if (argv[i] === OPCION_DETALLE) {
       detalle = detalle === null ? leerDetalle(argv[i + 1]) : null;
@@ -140,6 +145,12 @@ export function leerConfig(argv) {
       if (dominio !== null || !dominioValido(argv[i + 1])) return falla('CONFIG');
       dominio = argv[i + 1];
       config.dominioPropio = dominio;
+      continue;
+    }
+    if (argv[i] === OPCION_MARCA_DECIDE) {
+      if (marca !== null || !marcaDecideValida(argv[i + 1])) return falla('CONFIG');
+      marca = argv[i + 1];
+      config.marcaDecide = marca;
       continue;
     }
     if (Object.hasOwn(OPCIONALES_RUTA, argv[i])) {
@@ -155,5 +166,6 @@ export function leerConfig(argv) {
   if (Object.keys(config).filter((k) => !CLAVES_OPCIONALES.includes(k)).length !== OPCIONES.length) return falla('CONFIG');
   config.integracionDetalle ??= leerDetalle(DETALLE_OMISION);
   config.dominioPropio ??= null;
+  config.marcaDecide ??= null;
   return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');
 }

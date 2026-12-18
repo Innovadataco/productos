@@ -146,28 +146,31 @@ test('home.html: la línea de cifras, el pie y los literales prohibidos', () => 
   assert.doesNotMatch(CSS, PROHIBIDOS);
 });
 
-/** El unico lugar del Home que nombra la propiedad heredada del modelo del Mapa: su lectura, traducida a «decide». */
-const PROPIEDAD = ['decide', NOMBRE_DUENO].join('');
-const ADAPTACION = `contadores.${PROPIEDAD}`;
+/** La propiedad vieja del contrato `monitor-1` (camelCase del modelo y snake_case del JSON), armadas por partes. */
+const PROPIEDADES_VIEJAS = [['decide', NOMBRE_DUENO].join(''), ['decide', NOMBRE_DUENO.toLowerCase()].join('_')];
+const LECTURA = 'contadores.decideDireccion';
 
-test('el nombre del dueño no aparece en ningún módulo del Home salvo UNA lectura de la propiedad heredada del Mapa, en home-modelo.mjs (el punto de adaptación)', () => {
-  for (const [m, fuente] of FUENTES) {
-    const sin = m === 'home-modelo.mjs' ? fuente.replace(ADAPTACION, '') : fuente;
-    assert.doesNotMatch(sin, PROHIBIDOS, m);
-  }
-  const modelo = FUENTES.get('home-modelo.mjs') ?? '';
-  assert.equal(modelo.split(ADAPTACION).length - 1, 1, 'exactamente una lectura');
-  assert.equal(modelo.split(PROPIEDAD).length - 1, 1, 'y ninguna otra mención de la propiedad, ni en comentarios');
-  assert.ok(modelo.includes(`decide: ${ADAPTACION},`), 'la lectura la traduce a `decide`');
-  for (const [m, fuente] of FUENTES) if (m !== 'home-modelo.mjs') assert.equal(fuente.includes(PROPIEDAD), false, m);
+/** @param {string} fuente @returns {boolean} true si nombra la propiedad vieja o el nombre del dueño, sea cual sea la forma */
+const nombraLoViejo = (fuente) => new RegExp(NOMBRE_DUENO, 'i').test(fuente) || PROPIEDADES_VIEJAS.some((p) => fuente.includes(p));
+
+test('ningún módulo del Home nombra la propiedad vieja del contrato ni el nombre del dueño (ni en comentarios)', () => {
+  assert.ok(FUENTES.size >= MODULOS_ESPERADOS.length, 'el candado recorre los módulos del Home');
+  for (const [m, fuente] of FUENTES) assert.equal(nombraLoViejo(fuente), false, m);
 });
 
-test('mutación del candado: una segunda mención de la propiedad, o el nombre en otro módulo, hacen saltar el candado', () => {
+test('home-modelo.mjs lee la cifra de decisiones de contadores.decideDireccion, una sola vez, y la traduce a `decide`', () => {
   const modelo = FUENTES.get('home-modelo.mjs') ?? '';
-  const sinPunto = (/** @type {string} */ f) => f.replace(ADAPTACION, '');
-  assert.match(sinPunto(`${modelo}\nconst x = ${ADAPTACION};\n`), PROHIBIDOS, 'segunda lectura');
-  assert.match(sinPunto(`${modelo}\n// la propiedad ${PROPIEDAD}\n`), PROHIBIDOS, 'mencion en un comentario');
-  assert.match(`${FUENTES.get('home-pintar.mjs')}\nconst y = cifras.${PROPIEDAD};\n`, PROHIBIDOS, 'otro modulo');
+  assert.equal(modelo.split(LECTURA).length - 1, 1, 'exactamente una lectura');
+  assert.ok(modelo.includes(`decide: ${LECTURA},`), 'la lectura la traduce a `decide`');
+});
+
+test('mutación del candado: la propiedad vieja (en camelCase o snake_case), o el nombre del dueño, en cualquier módulo del Home hacen saltar el candado', () => {
+  const [camel, snake] = PROPIEDADES_VIEJAS;
+  const mutaciones = [`const x = contadores.${camel};`, `// la propiedad ${camel}`, `const y = o.contadores.${snake};`, `// ${NOMBRE_DUENO.toUpperCase()} decide`, `const z = '${NOMBRE_DUENO.toLowerCase()}';`];
+  for (const [m, fuente] of FUENTES) {
+    assert.equal(nombraLoViejo(fuente), false, `${m} limpio`);
+    for (const mutacion of mutaciones) assert.equal(nombraLoViejo(`${fuente}\n${mutacion}\n`), true, `${m} con ${mutacion}`);
+  }
 });
 
 test('home.html: #home-continuar es un enlace oculto de origen, sin href, y las cifras y la lista nacen vacías', () => {

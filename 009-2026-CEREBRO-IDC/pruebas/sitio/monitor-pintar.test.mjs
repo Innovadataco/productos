@@ -99,6 +99,10 @@ test('campos faltantes o null: el [008] sin título ni objetivo, sin ceo_idc, si
   pintar(d, m);
   pintarLateral(d.doc, m, null);
   assert.equal(d.el('mv-c-trabajando').textContent, '—');
+  assert.equal(d.el('mv-c-revision').textContent, '—');
+  assert.equal(d.el('mv-c-decide').textContent, 'SIN DATO');
+  assert.equal(d.el('mv-prog').hijos.length, 1);
+  assert.equal(d.el('mv-prog').hijos[0].textContent, 'Tareas programadas: sin dato.');
   assert.equal(d.el('mv-ceo-estado').textContent, 'SIN DATO');
   assert.equal(fila(d, '008').conClase('mv-nombre')[0].textContent, '—');
   assert.match(fila(d, '008').todoElTexto(), /Desarrollo Inv · Edit · —/);
@@ -282,4 +286,43 @@ test('«próxima» de las programadas va en Bogotá aunque llegue en UTC o sin z
   const m = leer((o) => { o.programadas[0].proxima = '2026-12-18T12:00:00Z'; o.programadas[1].proxima = '2026-12-18T05:00:00+00:00'; o.programadas[2].proxima = '2026-12-20T03:00'; });
   pintarLateral(d.doc, m, null);
   assert.deepEqual(d.el('mv-prog').conClase('mv-item-h').map((/** @type {any} */ h) => h.textContent), ['próxima 12-18 07:00', 'próxima 12-18 00:00', 'próxima —']);
+});
+
+test('contador DECIDE: null pinta «SIN DATO» (no 0, no «—»), 0 pinta «0» y trabajando y en revisión sin dato siguen con «—»', () => {
+  const d = crearDocMonitor();
+  const ids = ['mv-c-trabajando', 'mv-c-revision', 'mv-c-decide'];
+  pintar(d, leer((o) => { o.contadores = { trabajando: null, en_revision: null, decide_direccion: null, agentes: 4 }; }));
+  assert.deepEqual(ids.map((id) => d.el(id).textContent), ['—', '—', 'SIN DATO']);
+  pintar(d, leer((o) => { o.contadores = { trabajando: 0, en_revision: 0, decide_direccion: 0, agentes: 4 }; }));
+  assert.deepEqual(ids.map((id) => d.el(id).textContent), ['0', '0', '0']);
+  pintar(d, leer((o) => { o.contadores.decide_direccion = null; }));
+  assert.deepEqual(ids.map((id) => d.el(id).textContent), ['2', '1', 'SIN DATO'], 'del dato al sin dato en el mismo documento');
+  pintar(d, leer());
+  assert.deepEqual(ids.map((id) => d.el(id).textContent), ['2', '1', '1'], 'y de vuelta');
+});
+
+test('#mv-prog: null dice «Tareas programadas: sin dato.», [] dice «Sin tareas programadas.» y con tareas, sus filas; cada cambio se repinta', () => {
+  const d = crearDocMonitor();
+  const textoVacio = () => d.el('mv-prog').hijos.map((/** @type {any} */ h) => [h.classes.has('mv-vacio'), h.textContent]);
+  pintarLateral(d.doc, leer((o) => { o.programadas = null; }), null);
+  assert.deepEqual(textoVacio(), [[true, 'Tareas programadas: sin dato.']]);
+  pintarLateral(d.doc, leer((o) => { o.programadas = []; }), null);
+  assert.deepEqual(textoVacio(), [[true, 'Sin tareas programadas.']], 'de sin dato a sin tareas: la firma de la lista cuenta el texto vacío');
+  pintarLateral(d.doc, leer((o) => { o.programadas = null; }), null);
+  assert.deepEqual(textoVacio(), [[true, 'Tareas programadas: sin dato.']], 'y de sin tareas a sin dato');
+  pintarLateral(d.doc, leer(), null);
+  assert.equal(d.el('mv-prog').hijos.length, 3);
+  assert.equal(d.el('mv-prog').conClase('mv-vacio').length, 0);
+  pintarLateral(d.doc, leer((o) => { o.programadas = null; }), null);
+  assert.deepEqual(textoVacio(), [[true, 'Tareas programadas: sin dato.']], 'de las filas al sin dato');
+});
+
+test('programadas null con el filtro de un proyecto: el panel sigue pintando historial y detalle sin romperse', () => {
+  const d = crearDocMonitor();
+  const m = leer((o) => { o.programadas = null; o.contadores.decide_direccion = null; });
+  pintar(d, m, { filtro: '009' });
+  pintarLateral(d.doc, m, '009');
+  assert.equal(d.el('mv-detalle-sec').classes.has('oculto'), false);
+  assert.equal(d.el('mv-prog').hijos[0].textContent, 'Tareas programadas: sin dato.');
+  assert.equal(d.el('mv-c-decide').textContent, 'SIN DATO');
 });

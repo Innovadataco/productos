@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { crearLectorProgramadas } from '../../recolector/programadas.mjs';
-import { PROGRAMADAS_VACIAS } from '../../recolector/monitor-programadas.mjs';
+import { PROGRAMADAS_SIN_DATO } from '../../recolector/monitor-programadas.mjs';
 import { recolectar, dependenciasReales } from '../../recolector/recolectar.mjs';
 import { EXEC_REAL } from '../../recolector/despliegues.mjs';
 import { compuertaMonitor } from '../../recolector/compuerta-monitor.mjs';
@@ -121,12 +121,15 @@ test('config: relativa, con .., con control, vacia, sin valor o repetida falla C
 
 // ---------------------------------------------------------------- lector
 
-test('lector: sin --programadas ni --launchd da listas vacias, sin ejecutar nada ni avisar', async () => {
+test('lector: sin --programadas ni --launchd (no configurado) da SIN DATO, sin ejecutar nada ni avisar', async () => {
   const e = crearEjecutor();
   const avisos = [];
-  const lector = crearLectorProgramadas({ config: {}, registrar: (l) => avisos.push(l), execFile: e.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL });
-  const r = await lector.leer(AHORA);
-  assert.deepEqual([r.app.length, r.launchd.filas.length], [0, 0]);
+  for (const config of [{}, undefined, { programadas: '', launchd: '' }]) {
+    const lector = crearLectorProgramadas({ config, registrar: (l) => avisos.push(l), execFile: e.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL });
+    const r = await lector.leer(AHORA);
+    assert.equal(r, PROGRAMADAS_SIN_DATO);
+    assert.deepEqual({ ...r }, { sinDato: true });
+  }
   assert.deepEqual([e.launchctl, e.plutil.length, avisos.length], [0, 0, 0]);
 });
 
@@ -223,27 +226,103 @@ test('lector: lecturas simultaneas comparten una sola ejecucion y un reloj que r
   });
 });
 
-test('lector: un archivo de la app ilegible deja el aviso fijo y la lista vacia, sin ruta ni valor', async () => {
+test('lector: un archivo de la app ausente o ilegible (JSON roto) da SIN DATO y deja el aviso fijo, sin ruta ni valor', async () => {
   await conTemporal(async (d) => {
     const avisos = [];
     const malo = path.join(d, 'secreto-777.json');
     fs.writeFileSync(malo, '{ esto no es json secreto-777');
     for (const archivo of [malo, path.join(d, 'no-esta-secreto-777.json')]) {
       const lector = crearLectorProgramadas({ config: { programadas: archivo }, registrar: (l) => avisos.push(l), execFile: crearEjecutor().execFile });
-      const r = await lector.leer(AHORA);
-      assert.deepEqual([r.app.length, r.launchd.filas.length], [0, 0]);
+      assert.equal(await lector.leer(AHORA), PROGRAMADAS_SIN_DATO);
     }
     assert.deepEqual(avisos, [AVISO_APP, AVISO_APP]);
+    assert.ok(!avisos.join('').includes('secreto'));
   });
 });
 
-test('lector: launchd falla (carpeta, launchctl o un plist) con una linea fija cada una y sigue con lo que si leyo', async () => {
+test('lector: un archivo legible sin tareas NO es sin dato: da la forma de siempre con la app vacia, y sin avisos', async () => {
+  await conTemporal(async (d) => {
+    const avisos = [];
+    const lector = crearLectorProgramadas({ config: { programadas: archivoTareas(d, []) }, registrar: (l) => avisos.push(l), execFile: crearEjecutor().execFile });
+    const r = await lector.leer(AHORA);
+    assert.notEqual(r, PROGRAMADAS_SIN_DATO);
+    assert.equal(Object.hasOwn(r, 'sinDato'), false);
+    assert.deepEqual([r.app, r.launchd.filas], [[], []]);
+    assert.deepEqual(avisos, []);
+  });
+});
+
+test('lector: una carpeta de launchd legible y vacia tampoco es sin dato (filas vacias, sin avisos)', async () => {
+  await conTemporal(async (d) => {
+    const avisos = [];
+    const e = crearEjecutor({ launchctl: '' });
+    const lector = crearLectorProgramadas({ config: { launchd: carpetaAgentes(d, []) }, registrar: (l) => avisos.push(l), execFile: e.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL });
+    const r = await lector.leer(AHORA);
+    assert.equal(Object.hasOwn(r, 'sinDato'), false);
+    assert.deepEqual([r.app, r.launchd.filas], [[], []]);
+    assert.deepEqual(avisos, []);
+  });
+});
+
+test('lector: si UNA fuente configurada falla, TODA la lista sale sin dato (una lista parcial se leeria completa), cada una con su aviso', async () => {
+  await conTemporal(async (d) => {
+    const plists = { 'com.idc.uno.plist': diario('uno') };
+    const e = crearEjecutor({ launchctl: '-\t0\tcom.idc.uno\n', plists });
+    const buena = { app: archivoTareas(d, [tarea()]), launchd: carpetaAgentes(d, Object.keys(plists)) };
+    const ausentes = { app: path.join(d, 'no-esta.json'), launchd: path.join(d, 'no-esta') };
+    const casos = [
+      ['app buena, carpeta de launchd ausente', { programadas: buena.app, launchd: ausentes.launchd }, [AVISO_LAUNCHD]],
+      ['archivo de la app ausente, launchd bueno', { programadas: ausentes.app, launchd: buena.launchd }, [AVISO_APP]],
+      ['las dos ausentes', { programadas: ausentes.app, launchd: ausentes.launchd }, [AVISO_APP, AVISO_LAUNCHD]],
+    ];
+    for (const [nombre, config, esperados] of casos) {
+      const avisos = [];
+      const r = await crearLectorProgramadas({ config, registrar: (l) => avisos.push(l), execFile: e.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL }).leer(AHORA);
+      assert.equal(r, PROGRAMADAS_SIN_DATO, nombre);
+      assert.deepEqual([...avisos].sort(), [...esperados].sort(), nombre);
+    }
+    // con las dos buenas, la lista completa
+    const completa = await crearLectorProgramadas({ config: { programadas: buena.app, launchd: buena.launchd }, registrar: () => {}, execFile: e.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL }).leer(AHORA);
+    assert.deepEqual([completa.app.length, completa.launchd.filas.length], [1, 1]);
+  });
+});
+
+test('lector: el sin dato tambien queda en la cache de 60 s (no relee la fuente caida a cada corrida)', async () => {
+  await conTemporal(async (d) => {
+    const avisos = [];
+    const lector = crearLectorProgramadas({ config: { programadas: path.join(d, 'no-esta.json') }, registrar: (l) => avisos.push(l), execFile: crearEjecutor().execFile });
+    const a = await lector.leer(AHORA);
+    const b = await lector.leer(AHORA + 2 * SEGUNDO_MS);
+    assert.deepEqual([a, b], [PROGRAMADAS_SIN_DATO, PROGRAMADAS_SIN_DATO]);
+    assert.deepEqual(avisos, [AVISO_APP], 'un aviso por lectura real, no por corrida');
+  });
+});
+
+test('lector: si la lectura entera lanza (el .catch de la cache) el resultado es sin dato, no una lista vacia', async () => {
+  await conTemporal(async (d) => {
+    const original = Object.freeze;
+    // `congelar({app, launchd})` es lo ultimo que hace una lectura: se hace fallar justo ahi
+    Object.freeze = (o) => {
+      if (o !== null && typeof o === 'object' && Object.hasOwn(o, 'app') && Object.hasOwn(o, 'launchd')) throw new Error('falla inyectada');
+      return original(o);
+    };
+    let r;
+    try {
+      r = await crearLectorProgramadas({ config: { programadas: archivoTareas(d, [tarea()]) }, registrar: () => {}, execFile: crearEjecutor().execFile }).leer(AHORA);
+    } finally {
+      Object.freeze = original;
+    }
+    assert.equal(r, PROGRAMADAS_SIN_DATO);
+  });
+});
+
+test('lector: launchd falla (carpeta ilegible: sin dato; launchctl o un plist suelto: sigue con lo que si leyo) con una linea fija cada una', async () => {
   await conTemporal(async (d) => {
     // carpeta inexistente
     const avisos = [];
     const e = crearEjecutor({ launchctl: '-\t0\tcom.idc.uno\n' });
     const sinCarpeta = crearLectorProgramadas({ config: { launchd: path.join(d, 'no-esta') }, registrar: (l) => avisos.push(l), execFile: e.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL });
-    assert.deepEqual((await sinCarpeta.leer(AHORA)).launchd.filas, []);
+    assert.equal(await sinCarpeta.leer(AHORA), PROGRAMADAS_SIN_DATO, 'una carpeta de launchd ilegible es sin dato');
     assert.deepEqual(avisos, [AVISO_LAUNCHD]);
     // launchctl falla: las filas salen, sin estados
     const carpeta = carpetaAgentes(d, ['com.idc.uno.plist']);
@@ -264,25 +343,24 @@ test('lector: launchd falla (carpeta, launchctl o un plist) con una linea fija c
   });
 });
 
-test('lector: un execFile que lanza no tumba la lectura y las lineas de aviso no traen ruta ni valor', async () => {
+test('lector: un execFile que lanza no tumba la lectura (sin dato) y las lineas de aviso no traen ruta ni valor', async () => {
   await conTemporal(async (d) => {
     const avisos = [];
     const lector = crearLectorProgramadas({
       config: { launchd: carpetaAgentes(d, ['com.idc.uno.plist']), programadas: path.join(d, 'secreto-888.json') },
       registrar: (l) => avisos.push(l), execFile: () => { throw new Error('secreto-888'); }, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL,
     });
-    const r = await lector.leer(AHORA);
-    assert.deepEqual([r.app.length, r.launchd.filas.length], [0, 0]);
+    assert.equal(await lector.leer(AHORA), PROGRAMADAS_SIN_DATO);
     assert.ok(avisos.length > 0);
     assert.ok(avisos.every((l) => [AVISO_APP, AVISO_LAUNCHD, AVISO_PLIST].includes(l)), avisos.join('|'));
   });
 });
 
-test('lector: sin execFile inyectado, launchd no corre nada y avisa', async () => {
+test('lector: sin execFile inyectado, launchd no corre nada, avisa y sale sin dato', async () => {
   await conTemporal(async (d) => {
     const avisos = [];
     const lector = crearLectorProgramadas({ config: { launchd: carpetaAgentes(d, ['com.idc.uno.plist']) }, registrar: (l) => avisos.push(l) });
-    assert.deepEqual((await lector.leer(AHORA)).launchd.filas, []);
+    assert.equal(await lector.leer(AHORA), PROGRAMADAS_SIN_DATO);
     assert.deepEqual(avisos, [AVISO_LAUNCHD]);
   });
 });
@@ -291,7 +369,7 @@ test('lector: sin execFile inyectado, launchd no corre nada y avisa', async () =
 
 const LEIDOS = { bandeja: [], historial: [], commits: { commits: [] }, despliegues: [], sesiones: { registros: [], mensajes: [], actividad: {} } };
 
-test('compuerta: leerProgramadas recibe el instante, y si falla, lanza o devuelve basura, el monitor sale con programadas vacias', async () => {
+test('compuerta: leerProgramadas recibe el instante, y si falla, lanza o devuelve basura, el monitor sale con programadas SIN DATO (null)', async () => {
   const llamadas = [];
   const entregados = [];
   const base = { entregarMonitor: async (bytes) => { entregados.push(bytes); return { ok: true, valor: true }; } };
@@ -300,10 +378,13 @@ test('compuerta: leerProgramadas recibe el instante, y si falla, lanza o devuelv
   assert.deepEqual([r.ok, llamadas, r.valor.monitor.programadas.map((p) => p.nombre)], [true, [AHORA], ['Parte inventado']]);
   for (const leerProgramadas of [() => { throw new Error('x'); }, async () => { throw new Error('x'); }, () => null, () => 'basura', () => 7, undefined]) {
     const x = await compuertaMonitor({ leidos: LEIDOS, ahoraMs: AHORA, deps: { ...base, leerProgramadas } });
-    assert.deepEqual([x.ok, [...x.valor.monitor.programadas]], [true, []], String(leerProgramadas));
+    assert.deepEqual([x.ok, x.valor.monitor.programadas], [true, null], String(leerProgramadas));
   }
-  assert.deepEqual([...PROGRAMADAS_VACIAS.app], []);
-  assert.equal(entregados.length, 7);
+  const sinDato = await compuertaMonitor({ leidos: LEIDOS, ahoraMs: AHORA, deps: { ...base, leerProgramadas: () => PROGRAMADAS_SIN_DATO } });
+  assert.deepEqual([sinDato.ok, sinDato.valor.monitor.programadas], [true, null]);
+  const vacia = await compuertaMonitor({ leidos: LEIDOS, ahoraMs: AHORA, deps: { ...base, leerProgramadas: () => ({ app: [], launchd: { filas: [], estados: null } }) } });
+  assert.deepEqual([vacia.ok, [...vacia.valor.monitor.programadas]], [true, []], 'leido y sin tareas es [], no null');
+  assert.equal(entregados.length, 9);
 });
 
 // ---------------------------------------------------------------- recolectar de punta a punta
@@ -369,18 +450,19 @@ test('punta a punta: las programadas de la app y de launchd salen en monitor.jso
   });
 });
 
-test('sin --programadas ni --launchd las programadas quedan [] y no hay avisos ni procesos', async () => {
+test('sin --programadas ni --launchd las programadas quedan null (sin dato) y no hay avisos ni procesos', async () => {
   await conTemporal(async (d) => {
     const ejecutor = crearEjecutor();
     const x = await correr(d, { ejecutor });
     assert.equal(x.r.ok, true);
     assert.deepEqual(x.avisos, []);
     assert.deepEqual([ejecutor.launchctl, ejecutor.plutil.length], [0, 0]);
-    assert.deepEqual([...validarMonitor(fs.readFileSync(x.monitor, 'utf8')).monitor.programadas], []);
+    const v = validarMonitor(fs.readFileSync(x.monitor, 'utf8'));
+    assert.deepEqual([v.ok, v.monitor.programadas], [true, null]);
   });
 });
 
-test('un archivo de la app ilegible deja el aviso fijo, monitor.json se entrega y foto.json queda igual', async () => {
+test('un archivo de la app ilegible deja el aviso fijo, programadas sale null, monitor.json se entrega y foto.json queda igual', async () => {
   const base = await conTemporal((d) => correr(d).then((x) => ({ foto: fs.readFileSync(x.foto), r: x.r })));
   await conTemporal(async (d) => {
     const malo = path.join(d, 'tareas-rotas.json');
@@ -390,16 +472,38 @@ test('un archivo de la app ilegible deja el aviso fijo, monitor.json se entrega 
     assert.deepEqual(x.avisos, [AVISO_APP]);
     assert.ok(fs.readFileSync(x.foto).equals(base.foto), 'misma foto');
     const v = validarMonitor(fs.readFileSync(x.monitor, 'utf8'));
-    assert.deepEqual([v.ok, [...v.monitor.programadas]], [true, []]);
+    assert.deepEqual([v.ok, v.monitor.programadas], [true, null]);
     assert.equal(textoDe(x.esc.rutas.estado).includes('tareas-rotas'), false);
   });
 });
 
-test('launchd con la carpeta ausente deja su aviso fijo y el monitor se entrega igual', async () => {
+test('launchd con la carpeta ausente deja su aviso fijo, programadas sale null y el monitor se entrega igual', async () => {
   await conTemporal(async (d) => {
     const x = await correr(d, { launchd: path.join(d, 'no-esta') });
     assert.equal(x.r.ok, true);
     assert.deepEqual(x.avisos, [AVISO_LAUNCHD]);
-    assert.equal(validarMonitor(fs.readFileSync(x.monitor, 'utf8')).ok, true);
+    const v = validarMonitor(fs.readFileSync(x.monitor, 'utf8'));
+    assert.deepEqual([v.ok, v.monitor.programadas], [true, null]);
+  });
+});
+
+test('un archivo de la app legible sin tareas deja programadas en [] (no null) y sin avisos', async () => {
+  await conTemporal(async (d) => {
+    const x = await correr(d, { programadas: archivoTareas(d, []) });
+    assert.deepEqual(x.avisos, []);
+    const v = validarMonitor(fs.readFileSync(x.monitor, 'utf8'));
+    assert.deepEqual([v.ok, v.monitor.programadas && [...v.monitor.programadas]], [true, []]);
+  });
+});
+
+test('una fuente que cae con la otra buena: programadas sale null en monitor.json y nada de la fuente buena se cuela', async () => {
+  await conTemporal(async (d) => {
+    const programadas = archivoTareas(d, [tarea()]);
+    const x = await correr(d, { programadas, launchd: path.join(d, 'no-esta') });
+    assert.deepEqual(x.avisos, [AVISO_LAUNCHD]);
+    const texto = fs.readFileSync(x.monitor, 'utf8');
+    const v = validarMonitor(texto);
+    assert.deepEqual([v.ok, v.monitor.programadas], [true, null]);
+    assert.equal(texto.includes('Parte inventado'), false);
   });
 });

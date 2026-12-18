@@ -189,17 +189,29 @@ test('textoContinuar: inicio, valores raros y claves de Object.prototype dan nul
   }
 });
 
-/** La propiedad heredada del modelo del Mapa, sin escribir su nombre: la unica que empieza por «decide». @param {any} contadores */
-const claveDecide = (contadores) => Object.keys(contadores).find((k) => k.startsWith('decide')) ?? '';
+/** @param {(o: any) => void} mutar @returns {any} el monitor normalizado del fixture, con `mutar` aplicado antes de leerlo */
+const monitorCon = (mutar) => {
+  const o = JSON.parse(readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
+  mutar(o);
+  const r = /** @type {any} */ (leerMonitor(JSON.stringify(o)));
+  assert.equal(r.ok, true);
+  return r.monitor;
+};
 
-test('cifrasDeMonitor: traduce la propiedad heredada del Mapa a «decide»; con el monitor de ejemplo, decide 1 y trabajando 2', () => {
-  const monitor = /** @type {any} */ (leerMonitor(readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'))).monitor;
+test('cifrasDeMonitor: lee contadores.decideDireccion y trabajando; con el monitor de ejemplo, decide 1 y trabajando 2', () => {
+  const monitor = monitorCon(() => {});
   assert.deepEqual(cifrasDeMonitor(monitor), { decide: 1, trabajando: 2 });
   assert.equal(Object.isFrozen(cifrasDeMonitor(monitor)), true);
   assert.deepEqual(Object.keys(cifrasDeMonitor(monitor) ?? {}).sort(), ['decide', 'trabajando']);
-  const clave = claveDecide(monitor.contadores);
-  assert.ok(clave !== '', 'el modelo del Mapa sigue trayendo la propiedad');
-  assert.deepEqual(cifrasDeMonitor({ contadores: { trabajando: 5, [clave]: 0 } }), { decide: 0, trabajando: 5 });
+  assert.deepEqual(cifrasDeMonitor({ contadores: { trabajando: 5, decideDireccion: 0 } }), { decide: 0, trabajando: 5 });
+  assert.deepEqual(cifrasDeMonitor({ contadores: { trabajando: 5, decide: 9, decideX: 9 } }), { decide: undefined, trabajando: 5 }, 'solo esa propiedad');
+});
+
+test('cifrasDeMonitor: decide_direccion null del contrato llega como null (sin dato) y no se vuelve 0; trabajando sigue con su dato', () => {
+  const monitor = monitorCon((o) => { o.contadores.decide_direccion = null; });
+  assert.deepEqual(cifrasDeMonitor(monitor), { decide: null, trabajando: 2 });
+  assert.equal(cifra(cifrasDeMonitor(monitor)?.decide), SIN_DATO);
+  assert.equal(cifra(cifrasDeMonitor(monitorCon((o) => { o.contadores.decide_direccion = 0; }))?.decide), '0');
 });
 
 test('cifrasDeMonitor: sin monitor o sin contadores da null; un contador que falta queda undefined (el pintado dice «sin dato»)', () => {
