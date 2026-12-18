@@ -148,9 +148,9 @@ describe("privilegios del plan y del diario (área de edición)", () => {
     for (const m of delPlan) for (const instante of INSTANTES) expect(m[0], instante).not.toContain(`"${instante}"`);
   });
 
-  it("ningún otro INSERT de inv_app fuera del login, del TOTP, del plan, de la configuración, de las alertas y de los decretos", () => {
+  it("ningún otro INSERT de inv_app fuera del login, del TOTP, del plan, de la configuración, de las alertas, de los umbrales de las señales y de los decretos", () => {
     const inserts = grants.filter((g) => g.startsWith("INSERT ")).map((g) => g.split(" ").at(-1)!).sort();
-    expect(inserts).toEqual(["alerta_vista", "carga_archivo", "codigo_recuperacion", "config_ia", "dividendo_decretado", "fila_de_carga", "fila_fuente", "intento_ingreso", "simulacion_guardada", "tarifa_comision", "umbral_version", ...TABLAS_DEL_PLAN].sort());
+    expect(inserts).toEqual(["alerta_vista", "carga_archivo", "codigo_recuperacion", "config_ia", "dividendo_decretado", "fila_de_carga", "fila_fuente", "intento_ingreso", "simulacion_guardada", "tarifa_comision", "umbral_senal_version", "umbral_version", ...TABLAS_DEL_PLAN].sort());
   });
 
   it("las cuatro tablas son de solo inserción en su migración (el disparador manda aunque alguien diera UPDATE)", () => {
@@ -665,43 +665,47 @@ describe("privilegios de la tabla simulacion_guardada (D-038)", () => {
   });
 });
 
-// D-039 F2 (decisión #6) · umbral_senal_version: inv_app solo la LEE (con el SELECT general (ON ALL TABLES)); no tiene INSERT, UPDATE, DELETE ni TRUNCATE
-// hasta F6 (la pantalla /edicion/senales). Ningún otro rol recibe nada de ella (inv_lectura incluido: el valor del umbral queda copiado en cada señal
-// guardada). Que muerda en PostgreSQL lo prueba tests/integracion/umbrales-senales-privilegios.test.ts.
-describe("privilegios de la tabla umbral_senal_version (D-039, decisión #6: inv_app solo SELECT)", () => {
+// D-039 F6 · umbral_senal_version: inv_app la LEE (SELECT general) y la ESCRIBE solo con INSERT por columna, SIN "creadaEn" (la pone la base); no tiene UPDATE, DELETE,
+// TRUNCATE, REFERENCES ni TRIGGER. Ningún otro rol recibe nada de ella (inv_lectura incluido: el valor del umbral queda copiado en cada señal guardada).
+// Que muerda en PostgreSQL lo prueba tests/integracion/umbrales-senales-privilegios.test.ts.
+describe("privilegios de la tabla umbral_senal_version (D-039 F6: inv_app lee e INSERTa por columna, sin creadaEn)", () => {
   const T = "umbral_senal_version";
   const concedeAApp = (texto: string): string[] => [...texto.replace(/--.*$/gm, "").matchAll(/GRANT[^;]*\bumbral_senal_version\b[^;]*\bTO\s+inv_app\b[^;]*;/g)].map((m) => m[0]);
   const concedeInsertAApp = (texto: string): boolean => concedeAApp(texto).some((g) => /GRANT\s+(INSERT|ALL)\b/.test(g));
+  const COLUMNAS_F6 = ["id", "version", "dividendoDiasAviso", "comisionPctAviso", "historiaDistanciaPctAviso", "puntasDiferenciaPctAviso", "puntasBandaPct", "puntasBandaToleranciaPct", "motivo", "autorId"];
 
-  it("la lista de lo que inv_app recibe sobre la tabla está vacía (no hay INSERT por columna)", () => {
-    expect(PERMISOS_APP_UMBRALES_SENALES).toEqual([]);
+  it("la lista de lo que inv_app recibe sobre la tabla es UN INSERT por columna con las 10 columnas, sin creadaEn", () => {
+    expect(PERMISOS_APP_UMBRALES_SENALES).toEqual([{ tabla: T, privilegio: "INSERT", columnas: COLUMNAS_F6 }]);
+    expect(PERMISOS_APP_UMBRALES_SENALES[0]!.columnas).not.toContain("creadaEn");
   });
 
-  it("hasta F6 la lista de permisos de inv_app sobre la tabla está vacía y privilegios.sql no concede ningún INSERT (cuando F6 lo reponga, esta prueba se invierte a propósito)", () => {
-    expect(PERMISOS_APP_UMBRALES_SENALES).toHaveLength(0);
-    expect(concedeInsertAApp(sql)).toBe(false);
-    expect(sql).not.toMatch(/GRANT\s+INSERT[^;]*\bumbral_senal_version\b/);
+  it("privilegios.sql trae un único GRANT a inv_app sobre la tabla: INSERT por columna con esas 10 columnas, sin creadaEn", () => {
+    const g = concedeAApp(sql);
+    expect(g).toHaveLength(1);
+    const m = /^GRANT\s+INSERT\s*\(([^)]*)\)\s+ON\s+TABLE\s+public\.umbral_senal_version\s+TO\s+inv_app\s*;$/.exec(g[0]!);
+    expect(m, g[0]).not.toBeNull();
+    const columnas = m![1]!.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    expect(columnas).toEqual(COLUMNAS_F6);
+    expect(columnas).not.toContain("creadaEn");
   });
 
-  it("inv_app SÍ la lee: el GRANT SELECT ON ALL TABLES da SELECT a inv_app en cada tabla (incluida esta, que ningún GRANT nombra)", () => {
+  it("inv_app SÍ la lee: el GRANT SELECT ON ALL TABLES da SELECT a inv_app en cada tabla (incluida esta); el único GRANT que la nombra es el INSERT por columna", () => {
     expect(sql).toContain("GRANT SELECT ON ALL TABLES IN SCHEMA public TO inv_app;");
     expect(grants).toContain("SELECT ALL TABLES");
-    expect(grants.filter((g) => g.endsWith(" umbral_senal_version"))).toEqual([]);
+    expect(grants.filter((g) => g.endsWith(" umbral_senal_version"))).toHaveLength(1);
   });
 
-  it("privilegios.sql no concede NADA específico de la tabla a inv_app: ni INSERT, ni UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ni ALL (el SELECT llega por el GRANT SELECT ON ALL TABLES)", () => {
-    expect(concedeAApp(sql)).toEqual([]);
-    expect(concedeInsertAApp(sql)).toBe(false);
-    expect(sql).not.toMatch(/GRANT[^;]*(INSERT|UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER|ALL)[^;]*\bpublic\.umbral_senal_version\b/);
+  it("UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER y ALL siguen prohibidos: ningún GRANT de esos sobre la tabla", () => {
+    expect(sql).not.toMatch(/GRANT[^;]*\b(UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER|ALL)\b[^;]*\bpublic\.umbral_senal_version\b/);
+    expect(concedeAApp(sql).filter((g) => !/^GRANT\s+INSERT\s*\(/.test(g))).toEqual([]);
   });
 
-  it("control positivo del detector: con el GRANT INSERT por columna que F1 traía, SÍ lo ve; con un GRANT UPDATE o ALL, también", () => {
-    const f1 = `${sql}\n  GRANT INSERT (id, version, motivo) ON TABLE public.umbral_senal_version TO inv_app;`;
-    expect(concedeInsertAApp(f1)).toBe(true);
-    expect(concedeAApp(f1)).toHaveLength(1);
+  it("control positivo del detector: con un GRANT UPDATE, ALL o un INSERT con creadaEn, SÍ lo ve (y el de otra tabla, no)", () => {
     expect(concedeInsertAApp(`${sql}\n GRANT ALL ON TABLE public.umbral_senal_version TO inv_app;`)).toBe(true);
-    expect(concedeAApp(`${sql}\n GRANT UPDATE (motivo) ON TABLE public.umbral_senal_version TO inv_app;`)).toHaveLength(1);
-    expect(concedeInsertAApp(`${sql}\n GRANT SELECT ON TABLE public.otra TO inv_app;`)).toBe(false);
+    expect(concedeAApp(`${sql}\n GRANT UPDATE (motivo) ON TABLE public.umbral_senal_version TO inv_app;`)).toHaveLength(2);
+    expect(concedeAApp(`${sql}\n GRANT INSERT ("creadaEn") ON TABLE public.umbral_senal_version TO inv_app;`)).toHaveLength(2);
+    expect(concedeInsertAApp(`${sql}\n GRANT SELECT ON TABLE public.otra TO inv_app;`)).toBe(concedeInsertAApp(sql));
+    expect(concedeAApp(`${sql}\n GRANT SELECT ON TABLE public.otra TO inv_app;`)).toHaveLength(1);
   });
 
   it.each(ROLES_SIN_UMBRALES_SENALES)("%s no recibe nada de la tabla: ni GRANT con su nombre ni lista que la cite", (rol) => {
@@ -713,12 +717,35 @@ describe("privilegios de la tabla umbral_senal_version (D-039, decisión #6: inv
     expect(sql).not.toMatch(new RegExp(`GRANT\\s+SELECT[^;]*ON\\s+TABLE\\s+public\\.${T}\\b`));
   });
 
-  it("el comentario de privilegios.sql cita la migración, dice que inv_lectura no tiene nada y que inv_app no inserta hasta F6", () => {
+  it("el GRANT INSERT de umbral_senal_version va después del REVOKE ALL ON ALL TABLES (si no, el REVOKE lo quitaría en cada corrida)", () => {
+    const revoke = sql.indexOf("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM inv_app;");
+    expect(revoke).toBeGreaterThan(-1);
+    const grant = sql.search(/GRANT INSERT \([^)]*\) ON TABLE public\.umbral_senal_version TO inv_app;/);
+    expect(grant).toBeGreaterThan(revoke);
+  });
+
+  it("el comentario de privilegios.sql cita la migración, dice que inv_lectura no tiene nada y que la lista va sin creadaEn", () => {
     const crudoSql = leer008("docker/migrador/privilegios.sql");
-    const bloque = crudoSql.slice(crudoSql.indexOf("Umbrales de las señales (D-039"), crudoSql.indexOf("Umbrales de las señales (D-039") + 1070);
+    const ini = crudoSql.indexOf("Umbrales de las señales (D-039");
+    const bloque = crudoSql.slice(ini, crudoSql.indexOf("inv_lectura (el rol de lectura del"));
+    expect(ini).toBeGreaterThan(-1);
     expect(bloque).toMatch(/umbral_senal_version[^\n]*20\d{12}_umbrales_senales|20\d{12}_umbrales_senales[^\n]*umbral_senal_version/);
     expect(bloque).toMatch(/inv_lectura[^\n]*umbral_senal_version|umbral_senal_version[^\n]*inv_lectura/);
-    expect(bloque).toMatch(/F6/);
-    expect(bloque).not.toMatch(/INSERTa POR COLUMNA/);
+    expect(bloque).toMatch(/sin "creadaEn"/);
+    expect(bloque).not.toMatch(/no inserta hasta F6|NO tiene INSERT|SOLO la LEE/);
+  });
+
+  // El riesgo residual de inv_app con la tabla, escrito junto a sus permisos (patrón del BAJO-5 de D-038).
+  describe("riesgo residual de inv_app sobre umbral_senal_version (comentario)", () => {
+    const crudo = leer008("docker/migrador/privilegios.sql");
+    const cab = crudo.slice(crudo.indexOf("Umbrales de las señales (D-039"), crudo.indexOf("inv_lectura (el rol de lectura del"));
+    it("el bloque nombra el riesgo residual de inv_app: versiones falsas firmadas como el DUENO", () => {
+      expect(cab).toMatch(/Riesgo residual de inv_app/);
+      expect(cab).toMatch(/versiones falsas firmadas como el DUENO/);
+    });
+    it("dice que se gastan números de versión y que no se puede fijar la fecha, ni editar, ni borrar", () => {
+      expect(cab).toMatch(/números de versión/);
+      expect(cab).toMatch(/no se puede fijar la fecha, ni editar, ni borrar/);
+    });
   });
 });

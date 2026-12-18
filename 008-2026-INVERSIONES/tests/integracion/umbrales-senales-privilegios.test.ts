@@ -1,7 +1,7 @@
 // D-039 F1 · los privilegios REALES (docker/migrador/privilegios.sql aplicado tal cual) de inv_app y de inv_lectura sobre umbral_senal_version,
 // contra PostgreSQL, todo en ROLLBACK. Mismo patrón que el ALTO-2 de D-038 (roles-lectura-local.test.ts, simulacion_guardada):
-// D-039 F2 (decisión #6): inv_app SOLO lee (SELECT general); INSERT, UPDATE, DELETE y TRUNCATE dan 42501 hasta F6; inv_lectura no recibe NADA (42501).
-// Los disparadores y las reglas de la tabla se prueban con la conexión del DUEÑO (superusuario de pruebas), que es quien inserta hoy.
+// D-039 F6: inv_app lee (SELECT general) e INSERTa por columna SIN "creadaEn" (la pone la base; nombrarla da 42501); UPDATE, DELETE y TRUNCATE dan 42501; inv_lectura no recibe NADA (42501).
+// Los disparadores y las reglas de la tabla se prueban como inv_app con el archivo REAL (el camino que usa /api/senales/umbrales).
 // Base: solo *_test; los roles son de todo el clúster: cada caso compara pg_roles, pg_auth_members y pg_db_role_setting antes y después.
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,11 +119,11 @@ async function comoApp(tx: Tx, texto: string): Promise<void> {
 }
 
 /**
- * inv_app con el GRANT INSERT que traerá F6 repuesto DENTRO de la transacción de la prueba (que termina en ROLLBACK): los disparadores del autor y de la versión
- * dependen del rol (para el dueño de la tabla el del autor deja pasar el nulo), así que solo se prueban por el camino que usará F6: como inv_app.
+ * inv_app con el archivo REAL de privilegios (que ya trae el GRANT INSERT de F6), dentro de la transacción de la prueba (que termina en ROLLBACK): los disparadores del autor
+ * y de la versión dependen del rol (para el dueño de la tabla el del autor deja pasar el nulo), así que solo se prueban por el camino de F6: como inv_app.
  */
 async function comoAppConInsert(tx: Tx): Promise<void> {
-  await comoApp(tx, `${SQL_PRIVILEGIOS}\n${GRANT_INSERT_F6}`);
+  await comoApp(tx, SQL_PRIVILEGIOS);
 }
 
 beforeAll(async () => {
@@ -137,19 +137,19 @@ afterAll(async () => {
 });
 
 describe("inv_app REAL (privilegios.sql) sobre umbral_senal_version, todo en ROLLBACK", () => {
-  it("el texto de privilegios.sql NO trae el GRANT INSERT y sí el SELECT general; la lista única no nombra creadaEn (control del apoyo)", () => {
-    expect(SQL_PRIVILEGIOS).not.toMatch(GRANT_INSERT);
+  it("el texto de privilegios.sql trae el GRANT INSERT de F6 (exacto) y el SELECT general; la lista única no nombra creadaEn (control del apoyo)", () => {
+    expect(SQL_PRIVILEGIOS).toMatch(GRANT_INSERT);
+    expect(SQL_PRIVILEGIOS).toContain(GRANT_INSERT_F6);
     expect(SQL_PRIVILEGIOS).toContain(EJECUTA_SELECT_TABLAS);
     expect(UMBRAL_SENAL_VERSION_INSERT).not.toContain("creadaEn");
     expect(Object.keys(VALORES).sort()).toEqual([...UMBRAL_SENAL_VERSION_INSERT].sort());
   });
 
-  it("con el archivo REAL: SELECT funciona; INSERT (el de F1), UPDATE, DELETE y TRUNCATE dan 42501", async () => {
+  it("con el archivo REAL: SELECT e INSERT (las 10 columnas de F6) funcionan; UPDATE, DELETE y TRUNCATE dan 42501", async () => {
     await enRollback(async (tx) => {
       await comoApp(tx, SQL_PRIVILEGIOS);
       expect(await intentar(tx, `SELECT version, motivo, "autorId", "creadaEn" FROM ${T}`)).toBeNull();
-      expect(await intentar(tx, INSERT_PRODUCCION)).toBe("42501");
-      expect(await intentar(tx, `INSERT INTO ${T} (id) VALUES ('x-${corrida}')`)).toBe("42501");
+      expect(await intentar(tx, INSERT_PRODUCCION)).toBeNull();
       expect(await intentar(tx, `UPDATE ${T} SET motivo = 'otro'`)).toBe("42501");
       expect(await intentar(tx, `DELETE FROM ${T}`)).toBe("42501");
       expect(await intentar(tx, `TRUNCATE ${T}`)).toBe("42501");
@@ -157,12 +157,27 @@ describe("inv_app REAL (privilegios.sql) sobre umbral_senal_version, todo en ROL
     });
   });
 
-  it("control positivo: con el GRANT INSERT de F1 agregado, la misma prueba detecta que inv_app SÍ inserta (null) y UPDATE, DELETE y TRUNCATE siguen en 42501", async () => {
-    const conInsert = `${SQL_PRIVILEGIOS}\n${GRANT_INSERT_F6}`;
-    expect(conInsert).not.toBe(SQL_PRIVILEGIOS);
+  it("un INSERT que nombra creadaEn da 42501 (la hora la pone la base: el GRANT no la incluye)", async () => {
     await enRollback(async (tx) => {
-      await comoApp(tx, conInsert);
-      expect(await intentar(tx, INSERT_PRODUCCION)).toBeNull();
+      await comoApp(tx, SQL_PRIVILEGIOS);
+      const conHora = INSERT_PRODUCCION.replace(`${COLUMNAS})`, `${COLUMNAS}, "creadaEn")`).replace(/ VALUES \((.*)\) RETURNING/, " VALUES ($1, now()) RETURNING");
+      expect(conHora).not.toBe(INSERT_PRODUCCION);
+      expect(conHora).toMatch(/"creadaEn"\) VALUES/);
+      expect(await intentar(tx, conHora)).toBe("42501");
+      // Control positivo: el mismo INSERT sin creadaEn pasa y la hora la puso la base (no es el reloj del cliente).
+      const r = await tx.$queryRawUnsafe<{ cuando: Date; ahora: Date }[]>(`${INSERT_PRODUCCION.replace(/RETURNING.*$/, "RETURNING \"creadaEn\" AS cuando, clock_timestamp() AS ahora")}`);
+      expect(r).toHaveLength(1);
+      expect(Math.abs(r[0]!.ahora.getTime() - r[0]!.cuando.getTime())).toBeLessThan(5000);
+      await tx.$executeRawUnsafe("RESET ROLE");
+    });
+  });
+
+  it("control positivo por mutación: sin el GRANT INSERT de F6, el mismo INSERT vuelve a dar 42501 (la prueba sí distingue)", async () => {
+    const mutado = SQL_PRIVILEGIOS.replace(GRANT_INSERT_F6, "");
+    expect(mutado).not.toBe(SQL_PRIVILEGIOS);
+    await enRollback(async (tx) => {
+      await comoApp(tx, mutado);
+      expect(await intentar(tx, INSERT_PRODUCCION)).toBe("42501");
       expect(await intentar(tx, `UPDATE ${T} SET motivo = 'otro'`)).toBe("42501");
       expect(await intentar(tx, `DELETE FROM ${T}`)).toBe("42501");
       expect(await intentar(tx, `TRUNCATE ${T}`)).toBe("42501");
@@ -203,7 +218,7 @@ describe("inv_app REAL (privilegios.sql) sobre umbral_senal_version, todo en ROL
     });
   });
 
-  it("columna por columna: inv_app tiene SELECT y nada más (ni INSERT ni UPDATE) en TODAS; inv_lectura nada; un INSERT sin puntasBandaPct falla por NOT NULL (23502, como inv_app con el GRANT de F6)", async () => {
+  it("columna por columna: inv_app tiene SELECT en TODAS, INSERT en las 10 de F6 y no en creadaEn, UPDATE en ninguna; inv_lectura nada; un INSERT sin puntasBandaPct falla por NOT NULL (23502)", async () => {
     await enRollback(async (tx) => {
       await correr(tx, SQL_ROL);
       await correr(tx, SQL_PRIVILEGIOS);
@@ -214,7 +229,9 @@ describe("inv_app REAL (privilegios.sql) sobre umbral_senal_version, todo en ROL
       );
       expect(cols.length).toBeGreaterThanOrEqual(10);
       expect(cols.filter((x) => !x.sel)).toEqual([]);
-      expect(cols.filter((x) => x.ins || x.upd || x.lec)).toEqual([]);
+      expect(cols.filter((x) => x.ins).map((x) => x.c).sort()).toEqual([...UMBRAL_SENAL_VERSION_INSERT].sort());
+      expect(cols.find((x) => x.c === "creadaEn")?.ins).toBe(false);
+      expect(cols.filter((x) => x.upd || x.lec)).toEqual([]);
     });
     await enRollback(async (tx) => {
       await comoAppConInsert(tx);
@@ -226,18 +243,20 @@ describe("inv_app REAL (privilegios.sql) sobre umbral_senal_version, todo en ROL
     });
   });
 
-  it("la tolerancia de la banda: inv_app la LEE (SELECT de la columna) pero ni la inserta ni la actualiza (42501); inv_lectura nada", async () => {
+  it("la tolerancia de la banda: inv_app la LEE y la INSERTa (va en la lista de F6) pero no la actualiza (42501); inv_lectura nada", async () => {
     await enRollback(async (tx) => {
       await comoApp(tx, SQL_PRIVILEGIOS);
       expect(await intentar(tx, `SELECT "puntasBandaToleranciaPct" FROM ${T}`)).toBeNull();
-      expect(await intentar(tx, `INSERT INTO ${T} (id, "puntasBandaToleranciaPct") VALUES ('t-${corrida}', 0.5)`)).toBe("42501");
+      expect(await intentar(tx, INSERT_PRODUCCION.replace(`${VALORES.puntasBandaToleranciaPct}`, "0.7"))).toBeNull();
+      const leida = await tx.$queryRawUnsafe<{ t: string }[]>(`SELECT "puntasBandaToleranciaPct"::text AS t FROM ${T} ORDER BY version DESC LIMIT 1`);
+      expect(leida).toEqual([{ t: "0.70" }]);
       expect(await intentar(tx, `UPDATE ${T} SET "puntasBandaToleranciaPct" = 0.6`)).toBe("42501");
       await tx.$executeRawUnsafe("RESET ROLE");
       const f = await tx.$queryRawUnsafe<Record<string, boolean>[]>(
         `SELECT has_column_privilege('inv_app', 'public.${T}', 'puntasBandaToleranciaPct', 'SELECT') AS app_sel, has_column_privilege('inv_app', 'public.${T}', 'puntasBandaToleranciaPct', 'INSERT') AS app_ins,
                 has_column_privilege('inv_app', 'public.${T}', 'puntasBandaToleranciaPct', 'UPDATE') AS app_upd, has_column_privilege('inv_lectura', 'public.${T}', 'puntasBandaToleranciaPct', 'SELECT') AS lec_sel`,
       );
-      expect(f).toEqual([{ app_sel: true, app_ins: false, app_upd: false, lec_sel: false }]);
+      expect(f).toEqual([{ app_sel: true, app_ins: true, app_upd: false, lec_sel: false }]);
     });
   });
 

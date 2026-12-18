@@ -159,12 +159,14 @@
 -- Riesgo residual de inv_app con esta tabla: con su clave se pueden insertar simulaciones falsas a nombre del DUENO y gastar números (nextval de la secuencia);
 -- no se puede fijar la fecha, ni editar, ni borrar. La familia también entra como inv_app, así que la lectura de simulaciones solo la protege la app
 -- (importa para el anexo «Mis simulaciones»).
--- Umbrales de las señales (D-039, tabla umbral_senal_version; migración 20261207120000_umbrales_senales): decisión #6 de F2, inv_app SOLO la LEE, con el SELECT general. NO tiene INSERT, UPDATE, DELETE ni TRUNCATE
--- sobre ella hasta F6 (la pantalla /edicion/senales, que traerá su GRANT INSERT por columna sin "creadaEn"). Hoy las versiones las inserta el dueño de la tabla (la migración y, después, quien opere la base).
+-- Umbrales de las señales (D-039, tabla umbral_senal_version; migración 20261207120000_umbrales_senales; la tolerancia, 20261209140000_umbrales_senales_banda_tolerancia): F6, la pantalla /edicion/senales y su ruta. inv_app la LEE con el SELECT general
+-- e INSERTa POR COLUMNA, sin "creadaEn" (la pone la base: clock_timestamp(); nombrarla da 42501), con "puntasBandaToleranciaPct" incluida (de la v2 en adelante la da quien edita, sin valor por omisión). La tabla no tiene número ni secuencia propia: la versión
+-- debe ser la siguiente a la mayor (lo exige el disparador inv_umbral_senal_version_secuencia). Nunca UPDATE, DELETE, TRUNCATE ni REFERENCES (solo inserción por su disparador, y además nadie tiene el privilegio).
 -- inv_ia, inv_precios, inv_alertas e inv_lectura NO reciben NADA de ella: su REVOKE ALL ON ALL TABLES, más abajo, ya la deja fuera y ninguna
 -- lista les da nada (el valor del umbral queda copiado en cada señal guardada: la auditoría no necesita leerla; el barrido de D-038 §4.8 pide que inv_lectura solo lea simulacion_guardada).
 -- inv_lectura no tiene nada de umbral_senal_version (ni SELECT, ni columnas): el Líder solo lee simulacion_guardada.
--- Sin riesgo residual de inv_app con esta tabla mientras no tenga INSERT: con su clave solo se leen los umbrales. El de F6 (versiones falsas a nombre del DUENO) se evalúa cuando vuelva el INSERT.
+-- Riesgo residual de inv_app con esta tabla: con su clave se pueden insertar versiones falsas firmadas como el DUENO (los disparadores del autor y de la versión lo limitan, no lo impiden) y ocupar los números de versión;
+-- no se puede fijar la fecha, ni editar, ni borrar. La versión falsa pasa a ser la vigente (la de mayor número).
 -- inv_lectura (el rol de lectura del Líder, VB 04-12; lo crea crear-roles-prod.sh: NOLOGIN, sin clave, NOINHERIT, miembro de ningún rol): solo si el rol
 -- existe, como los demás. SELECT SOLO de simulacion_guardada: nada de otras tablas ni de la secuencia; del esquema, solo USAGE (lo dan el script de roles y este archivo, que lo vuelve a dar y lo comprueba).
 -- El Líder lo usa con SET ROLE desde psql, como cinturón contra un error suyo y no como frontera. Riesgo residual: con SET ROLE inv_lectura se leen todas
@@ -210,6 +212,9 @@ BEGIN
   -- los instantes (los pone la base). Nada se edita ni se borra; NUNCA INSERT en alerta (la escribe solo inv_alertas).
   GRANT INSERT (id, version, "alertaCercaPct", "alertaCercaActiva", "alertaNivelCruzadoActiva", "alertaMovimientoPct", "alertaMovimientoActiva", "alertaCaidaPct", "alertaCaidaActiva", "alertaDatoViejoMin", "alertaDatoViejoActiva", "alertaExDiasHabiles", "alertaExActiva", motivo, "autorId") ON TABLE public.umbral_version TO inv_app;
   GRANT INSERT (id, "alertaId", "usuarioId") ON TABLE public.alerta_vista TO inv_app;
+
+  -- Los umbrales de las señales del simulador (D-039 F6, /edicion/senales): solo INSERT, por columna y sin "creadaEn" (la pone la base). Nada se edita ni se borra.
+  GRANT INSERT (id, version, "dividendoDiasAviso", "comisionPctAviso", "historiaDistanciaPctAviso", "puntasDiferenciaPctAviso", "puntasBandaPct", "puntasBandaToleranciaPct", motivo, "autorId") ON TABLE public.umbral_senal_version TO inv_app;
 
   -- Decretos de dividendo (D1, /edicion/decretos): lo que escribe el camino único (guardar.ts), por columna. Sin los instantes
   -- ("cargadoEn", "registradoEn": los pone la base), sin lo de la reversión de una carga ni sus errores, y "reemplazadoEn" solo
