@@ -3,7 +3,7 @@
  * y el peor 5 % (la ganancia neta en el percentil 5, el «Escenario malo» del detalle). No decide nada ni recomienda comprar o vender.
  * - COMPRA: la referencia es el PRECIO PARA NO PERDER, el de la señal 3 (se recibe esa señal ya calculada: no se recalcula). Probabilidad = `probabilidadAlcanzar`
  *   y peor 5 % = `gananciaNeta`, ambas de `decision/probabilidad.ts`.
- * - VENTA: la referencia es lo que se recibe HOY (`mantenerContraNetoDeHoy`, `decision/neto-hoy.ts`): probabilidad de recibir MÁS que hoy y peor 5 % de esa diferencia.
+ * - VENTA: la referencia es lo que se recibe HOY («Recibe» de la pantalla: el valor de la orden menos la comisión de la señal 2 a centavos, B5); la probabilidad de recibir MÁS que hoy y el peor 5 % de esa diferencia salen de `mantenerContraNetoDeHoy` (`decision/neto-hoy.ts`).
  * Función PURA: recibe el `EscenariosEspecie` YA calculado por el motor (aquí no se corre ninguna simulación), la cuenta de cierres que se usaron (para el mínimo por plazo)
  * y la orden. No lee la tenencia: con 0 acciones, la compra de una especie con historia completa trae valor. Determinista: la misma entrada da la misma salida.
  *
@@ -32,7 +32,7 @@ import { mantenerContraNetoDeHoy } from "@/operar/decision/neto-hoy";
 import { gananciaNeta, probabilidadAlcanzar } from "@/operar/decision/probabilidad";
 import { desgloseConTarifa } from "@/operar/simulador/tarifa";
 import type { TarifaSimulada, TarifasVigentes } from "@/operar/simulador/tipos";
-import { aDecimal, CIEN, exigirOrden, senalInformativa, senalSinDato, validarSenal } from "./construir";
+import { aDecimal, CIEN, exigirOrden, senalInformativa, senalSinDato, validarSenal, valorDeLaOrden } from "./construir";
 import { MINIMO_CIERRES_ESCENARIOS } from "./minimo-cierres";
 import { MOTIVOS_SIN_DATO, PLAZOS_ESCENARIO, type MotivoSinDatoDe, type PlazoEscenarioMeses, type PlazoEscenarioV3, type SenalDe, type SenalNoPerder, type ValorEscenariosV3 } from "./tipos";
 
@@ -165,7 +165,11 @@ function cifrasDeVenta(o: OrdenVentaLista, precios: Trayectorias, plazos: readon
   const trayectorias = new Map(plazos.map((meses) => [meses, preciosDelPlazo(precios, meses)] as const));
   const r = mantenerContraNetoDeHoy({ cantidad: o.cantidad, precioLimite: o.precio, tarifaVenta: o.tarifaVenta, trayectorias });
   const porPlazo = new Map(r.horizontes.map((h) => [h.mes, { probabilidadPct: aPorcentaje(h.probabilidad), p5: aPesos(h.ganancia.p5) }] as const));
-  return { referencia: aPesos(r.netoHoy), porPlazo };
+  // B5 · la referencia es lo que la pantalla llama «Recibe»: el valor de la orden menos la comisión de la señal 2 (su `total`, el de `desgloseConTarifa` sobre el mismo valor de 40 cifras) redondeada a centavos UNA vez. Con el neto exacto
+  // (`r.netoHoy`, redondeado al final) a veces difiere en un centavo (doble redondeo) y la pantalla tendría que decir «sin dato». Las probabilidades y el p5 siguen midiéndose contra el neto exacto del motor.
+  const valorOrden = valorDeLaOrden(o.cantidad, o.precio);
+  const comisionDeLaSenal2 = desgloseConTarifa(valorOrden, o.tarifaVenta).total.toDecimalPlaces(DECIMALES_PESOS_ESCENARIOS, Prisma.Decimal.ROUND_HALF_UP);
+  return { referencia: aPesos(valorOrden.sub(comisionDeLaSenal2)), porPlazo };
 }
 
 // ---------------------------------------------------------------- la señal

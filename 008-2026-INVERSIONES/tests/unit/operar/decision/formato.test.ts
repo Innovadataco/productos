@@ -2,7 +2,7 @@
 // Number().toFixed(2) salía $ 0,01 porque 0,015 en binario queda un pelo abajo). Y lo que ya estaba a centavos no cambia. Datos inventados.
 import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
-import { pesos, pesosAbs, porcentajeDe, signoDe } from "@/app/operar/decision/formato";
+import { pctEscenario, pesos, pesosAbs, porcentajeDe, signoDe } from "@/app/operar/decision/formato";
 import { numero } from "@/app/tablero/formato";
 
 /** El `pesos` de antes (Number().toFixed): el oráculo de «lo que ya estaba a centavos no cambia». */
@@ -88,5 +88,27 @@ describe("porcentajeDe · una fracción como porcentaje con decimales fijos, des
   it("el cero con signo es «0,0 %», sin «+»; y sin conSigno lo positivo no lleva «+»", () => {
     expect(porcentajeDe(f("0"), 1, true)).toBe("0,0 %");
     expect(porcentajeDe(f("0.017"), 1, false)).toBe("1,7 %");
+  });
+});
+
+describe("pctEscenario · el % de la señal 8, desde el TEXTO Decimal (B5): mitad hacia arriba exacta, sin float", () => {
+  it.each([
+    ["52.00", "52 %"], ["28.50", "29 %"], ["28.49", "28 %"], ["52.50", "53 %"], ["0.50", "1 %"], ["1.00", "1 %"], ["98.50", "99 %"], ["99.49", "99 %"],
+  ])("%s es «%s»", (texto, dicho) => {
+    expect(pctEscenario(texto)).toBe(dicho);
+  });
+  it.each([["99.50"], ["99.99"], ["100.00"], ["100"]])("%s es «más de 99 %» (nunca «100 %»)", (texto) => {
+    expect(pctEscenario(texto)).toBe("más de 99 %");
+  });
+  it.each([["0.49"], ["0.00"], ["0"], ["0.01"]])("%s es «menos de 1 %» (nunca «0 %»)", (texto) => {
+    expect(pctEscenario(texto)).toBe("menos de 1 %");
+  });
+  it("un texto que no es un número finito no inventa una cifra: «—»", () => {
+    for (const malo of ["abc", "", "   ", "NaN", "Infinity"]) expect(pctEscenario(malo), malo).toBe("—");
+  });
+  it("no pasa por el float: el borde 28,50 (que como número es 0,285 × 100 = 28,499999…) da 29", () => {
+    expect(Math.round(0.285 * 100)).toBe(28);
+    expect(pctEscenario("28.50")).toBe("29 %");
+    expect(pctEscenario(String(0.285 * 100))).toBe("28 %"); // el flotante ya llegó mal escrito: aquí no hay nada que arreglar
   });
 });

@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { prohibidasEn } from "../informe/lenguaje";
 import { conSenal, dividendoUsd, gananciaVenta, LISTA_COMPRA, LISTA_VENTA, senalesDueno, sinDato } from "./apoyo/senales.ficticio";
 import {
-  historiaAvisoMaximo, historiaAvisoMinimo, historiaBajoMinimo, historiaInsuficiente, historiaSinUmbrales, historiaSobreMaximo, LISTA_V3_CON_TABLA, puntasLimitesDeBanda, puntasV3Aviso, puntasV3SinAviso, senalesDuenoV3,
+  historiaAvisoMaximo, historiaAvisoMinimo, historiaBajoMinimo, historiaInsuficiente, historiaSinUmbrales, historiaSobreMaximo, LISTA_V3_CON_TABLA, ochoCompra, ochoConValor, ochoSinDato, ochoVenta, plazoCorto, plazoOk, puntasLimitesDeBanda, puntasV3Aviso, puntasV3SinAviso, senalesDuenoV3,
+  VALOR_OCHO_COMPRA, VALOR_OCHO_VENTA,
 } from "./apoyo/senales-v3.ficticio";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "src", "app", "operar", "decision");
@@ -77,6 +78,45 @@ describe("E3b · los textos de la 5 y de la banda de las puntas no aconsejan ni 
     for (const t of textos) {
       expect(t.length, t).toBeGreaterThan(0);
       expect(hallazgos(t), t).toEqual([]);
+      expect(hallazgos(`${t} conviene`).length, t).toBeGreaterThan(0);
+    }
+  });
+});
+
+// E3b (b) · B5 · los textos de la 8 «escenarios» (aprobados por Fábrica Inv, 18-12): ni consejo (`prohibidasEn`) ni juicio. «peor» y «mejor» no pueden aparecer: el 5 % más bajo se dice con su signo en palabras.
+describe("B5 · los textos de la 8 no aconsejan ni juzgan", () => {
+  const JUICIO = /(?<![\p{L}\p{N}])(va a|suba|baje|subir[aá]|bajar[aá]|peor|mejor)(?![\p{L}\p{N}])/iu;
+  const variantes = () => [
+    ochoCompra(), ochoVenta(), ...["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"].map(ochoSinDato),
+    ochoConValor({ ...VALOR_OCHO_COMPRA, plazos: [plazoOk(1, "0.49", "0.00"), plazoOk(3, "99.50", "1.50"), plazoOk(6, "28.50", "-1.50"), plazoCorto(12, 1234, 5000)] }),
+    ochoConValor({ ...VALOR_OCHO_VENTA, plazos: [plazoOk(1, "50.00", "0.00"), plazoOk(3, "50.00", "9.00"), plazoOk(6, "50.00", "-9.00"), plazoCorto(12, 1, 500)] }),
+  ].map((o) => senalesDuenoV3(conSenal(LISTA_V3_CON_TABLA, o)));
+  const salida = async (): Promise<string> => {
+    const { aVistaSenales } = await import("@/app/operar/decision/vista-senales");
+    return variantes().flatMap((s) => { const v = aVistaSenales(s)!; return [...v.lineas.map((l) => l.texto), v.sinDato ?? "", v.principal ?? ""]; }).join("\n");
+  };
+  it("lo que la vista escribe con la 8 (compra, venta, el p5 en cero, los cinco motivos) no tiene consejo ni juicio, y trae sus frases", async () => {
+    const t = await salida();
+    for (const frase of ["Escenarios: probabilidad de estar sobre $ 15.460", "Escenarios: probabilidad de recibir más que hoy ($ 2.421.100)", "en el 5 % de los casos más bajos, pérdida de $ 21.300", "sin ganancia ni pérdida", "igual que hoy", "menos que hoy", "historia insuficiente (1.234 de 5.000 cierres)", "Sin dato: escenarios, el cálculo estaba ocupado en ese momento"]) {
+      expect(t, frase).toContain(frase);
+    }
+    expect(hallazgos(t)).toEqual([]);
+    expect(t.split("\n").filter((l) => JUICIO.test(l))).toEqual([]);
+  });
+  it("control positivo: un consejo o un juicio plantado en la salida de la 8 se atrapa", async () => {
+    const t = await salida();
+    for (const consejo of ["Conviene esperar", "compre ya", "es buen momento"]) expect(hallazgos(`${t}\n${consejo}`).length, consejo).toBeGreaterThan(0);
+    for (const juicio of ["el peor caso", "el mejor caso", "el precio va a bajar"]) expect(JUICIO.test(`${t}\n${juicio}`), juicio).toBe(true);
+  });
+  it("las plantillas de la 8 mismas, con un «conviene» pegado, se atrapan; sin él, no", async () => {
+    const { TEXTOS_SENALES: S } = await import("@/app/operar/decision/textos-senales");
+    const textos = [
+      S.escenariosCompra("$ 1"), S.escenariosVenta("$ 1"), S.plazoEscenario("3 meses", "52 %", S.perdidaEn5("$ 1")), S.plazoInsuficiente("12 meses", "410", "500"), S.gananciaEn5("$ 1"), S.SIN_GANANCIA_NI_PERDIDA_EN_5,
+      S.menosQueHoyEn5("$ 1"), S.masQueHoyEn5("$ 1"), S.IGUAL_QUE_HOY_EN_5, S.historiaInsuficienteEscenarios("3 meses", 250), S.SIN_CIERRES, S.OCUPADO, S.FALTA_TARIFA_ESCENARIOS, S.NO_CALCULADA,
+    ];
+    for (const t of textos) {
+      expect(hallazgos(t), t).toEqual([]);
+      expect(JUICIO.test(t), t).toBe(false);
       expect(hallazgos(`${t} conviene`).length, t).toBeGreaterThan(0);
     }
   });

@@ -95,26 +95,34 @@ describe("vista de la decisión · M1 · la recompra que no alcanza (D5: la reco
 });
 
 describe("vista de la decisión · probabilidad y plazo", () => {
-  it("una fila por plazo (1, 3, 6 y 12 meses) con probabilidad, rango y ganancia neta mediana", () => {
-    const filas = vistaDe(compra()).secciones[0]!.filas.filter((f) => /^\d+ mes/.test(f.rotulo ?? ""));
+  // B5 · D-B5-2: el % por plazo es el de la señal 8; los 12 meses piden 500 cierres (la serie ficticia de 300 no alcanza) y la sección lo dice con sus cierres.
+  const con520 = () => escenariosFicticios("FICT-A", diasHabiles("2019-01-02", 520));
+  it("una fila por plazo (1, 3, 6 y 12 meses) con probabilidad, rango y ganancia neta mediana (con historia para los cuatro: 520 cierres)", () => {
+    const filas = vistaDe(compra({ escenarios: con520() })).secciones[0]!.filas.filter((f) => /^\d+ mes/.test(f.rotulo ?? ""));
     expect(filas.map((f) => f.rotulo)).toEqual(["1 mes", "3 meses", "6 meses", "12 meses"]);
     for (const f of filas) {
-      expect(f.texto).toMatch(/\d{1,3} %/);
+      expect(f.texto).toMatch(/\d{1,3} %|más de 99 %|menos de 1 %/);
       expect(f.texto).toMatch(/mediana/);
       expect(f.texto).toMatch(/rango de .* a /);
     }
   });
-  it("historia corta: lo dice en palabras, con los días", () => {
+  it("con 300 cierres los 12 meses dicen su historia (300 de 500 cierres), sin probabilidad ni rango; los otros tres plazos, sus cifras", () => {
+    const filas = vistaDe(compra()).secciones[0]!.filas.filter((f) => /^\d+ mes/.test(f.rotulo ?? ""));
+    expect(filas.map((f) => f.rotulo)).toEqual(["1 mes", "3 meses", "6 meses", "12 meses"]);
+    expect(filas[3]!.texto).toBe("historia insuficiente (300 de 500 cierres)");
+    for (const f of filas.slice(0, 3)) expect(f.texto).toMatch(/mediana.*rango de .* a /);
+  });
+  it("historia corta: la 8 lo dice con su motivo (menos de 250 cierres para 3 meses) en una sola fila", () => {
     const r = compra({ escenarios: escenariosFicticios("FICT-A", diasHabiles("2019-01-02", 30)) });
-    expect(textoDe(vistaDe(r), "probabilidad")).toMatch(/historia de cierres es corta \(30 días\)/);
+    expect(vistaDe(r).secciones[0]!.filas).toEqual([{ rotulo: null, texto: "Sin dato: escenarios, historia insuficiente para 3 meses: menos de 250 cierres" }]);
   });
   it("sin cierres: lo dice en palabras", () => {
     const base = escenariosFicticios();
     const sin = { ...base, accion: { ...base.accion, cierres: [] } };
-    expect(textoDe(vistaDe(compra({ escenarios: sin })), "probabilidad")).toMatch(/no tiene cierres guardados/);
+    expect(vistaDe(compra({ escenarios: sin })).secciones[0]!.filas).toEqual([{ rotulo: null, texto: "Sin dato: escenarios, la especie no tiene cierres guardados" }]);
   });
   it("sin tarifa: no hay probabilidad y lo dice", () => {
-    expect(textoDe(vistaDe(compra({ tarifas: {} })), "probabilidad")).toMatch(/Sin tarifa de comisión no se calcula/);
+    expect(vistaDe(compra({ tarifas: {} })).secciones[0]!.filas).toEqual([{ rotulo: null, texto: "Sin dato: escenarios, sin la tarifa de Trii no hay referencia" }]);
   });
 });
 
@@ -141,13 +149,15 @@ describe("vista de la decisión · dividendo (D5: el próximo dividendo ya no sa
 });
 
 describe("vista de la decisión · lo que trae S4", () => {
-  it("escenario malo: la ganancia o pérdida del p5 por plazo", () => {
-    const filas = vistaDe(compra()).secciones[0]!.filas.filter((f) => f.rotulo?.startsWith("Escenario malo"));
+  it("escenario malo: la ganancia o pérdida del p5 por plazo (solo en los plazos con dato en la 8: con 300 cierres, sin el de 12 meses)", () => {
+    const rotulos = (r: ReturnType<typeof compra>) => vistaDe(r).secciones[0]!.filas.filter((f) => f.rotulo?.startsWith("Escenario malo")).map((f) => f.rotulo);
+    expect(rotulos(compra())).toEqual(["Escenario malo, 1 mes", "Escenario malo, 3 meses", "Escenario malo, 6 meses"]);
+    const filas = vistaDe(compra({ escenarios: escenariosFicticios("FICT-A", diasHabiles("2019-01-02", 520)) })).secciones[0]!.filas.filter((f) => f.rotulo?.startsWith("Escenario malo"));
     expect(filas.map((f) => f.rotulo)).toEqual(["Escenario malo, 1 mes", "Escenario malo, 3 meses", "Escenario malo, 6 meses", "Escenario malo, 12 meses"]);
     expect(filas[0]!.texto).toMatch(/^(ganancia|pérdida) de \$ [\d.,]+ en el 5 % de los casos más bajos\.$/);
   });
   it("escenario malo de una venta: es la diferencia frente a lo que recibe hoy, no una ganancia contra el costo", () => {
-    const filas = vistaDe(venta()).secciones[0]!.filas.filter((f) => f.rotulo?.startsWith("Escenario malo"));
+    const filas = vistaDe(venta("61250", { escenarios: escenariosFicticios("FICT-A", diasHabiles("2019-01-02", 520)) })).secciones[0]!.filas.filter((f) => f.rotulo?.startsWith("Escenario malo"));
     expect(filas).toHaveLength(4);
     for (const f of filas) expect(f.texto).toMatch(/^(\$ [\d.,]+ (menos|más) que|igual que) recibir hoy en el 5 % de los casos más bajos\.$/);
   });

@@ -76,7 +76,7 @@ test.describe("E3b (a) · señal 5 · precio frente a su historia", () => {
     await expect(aviso(r, "historia").locator("strong")).toHaveText("Precio:");
     const detalle = await abrirDetalle(r);
     const items = detalle.locator("li[data-senal]");
-    expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-senal"))), "las siete, con la 5 entre la 4 y la 6").toEqual([...ORDEN_V3]);
+    expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-senal"))), "las ocho, con la 5 entre la 4 y la 6 y la 8 al final").toEqual([...ORDEN_V3]);
     const h = linea(detalle, "historia");
     await expect(h).toHaveAttribute("data-estado", "AVISO");
     await expect(h).toHaveAttribute("data-aviso", "");
@@ -300,7 +300,7 @@ for (const tema of ["light", "dark"] as const) {
       const textoHistoria = await texto(linea(detalle, "historia"));
       guardarMedida(info, `4-avisos-ver-detalle-${nombre}`, { medidas: medidasDetalle, desborde: await desborde(page), historia: textoHistoria });
       expect(textoHistoria, "la línea de la 5 en el detalle, entera").toMatch(/^Historia: máximo de 52 semanas \$ 500, mínimo \$ 300; el precio de la orden está a 2,4 % del máximo y a 62,67 % del mínimo · 364 cierres · media de 50 \$ [\d.,]+, media de 200 \$ [\d.,]+ · avisa a menos de 10 %$/);
-      expect(fueraDetalle, "las siete señales del detalle dentro de 375").toEqual([]);
+      expect(fueraDetalle, "las ocho señales del detalle dentro de 375").toEqual([]);
       expect(cortadosDetalle, "ninguna línea del detalle cortada").toEqual([]);
       expect(await desborde(page), "sin desborde horizontal con el detalle abierto").toBe(0);
       for (const clave of ["dividendo", "comision", "historia", "puntas"] as const) await expect(linea(detalle, clave)).toHaveAttribute("data-aviso", "");
@@ -344,7 +344,7 @@ for (const tema of ["light", "dark"] as const) {
       await page.screenshot({ path: rutaCaptura(info, `4-avisos-sin-bajar-${nombre}`) });
       const conDato = await escenario.evaluate((el) => {
         const antes = el.getBoundingClientRect();
-        el.textContent = "Con la historia: 100 % de estar sobre $ 1.234.567 en 3 meses";
+        el.textContent = "Con la historia: más de 99 % de estar sobre $ 1.234.567 en 3 meses";
         const despues = el.getBoundingClientRect();
         return { top: Math.round(despues.top * 100) / 100, bottom: Math.round(despues.bottom * 100) / 100, alto: Math.round(despues.height * 100) / 100, altoAntes: Math.round(antes.height * 100) / 100, left: despues.left, right: despues.right };
       });

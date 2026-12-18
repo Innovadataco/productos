@@ -144,7 +144,7 @@ describe("la zona de decisión · los plegados, todos cerrados", () => {
   });
   it("sin dato (sin tarifa): el motivo queda dentro del detalle plegado, no en una línea a la vista", async () => {
     await pintar(compra({ tarifas: {} }));
-    expect(texto(plegado("calculo"))).toContain("Sin tarifa de comisión no se calcula la probabilidad ni la ganancia");
+    expect(texto(plegado("calculo"))).toContain("Sin dato: escenarios, sin la tarifa de Trii no hay referencia");
     expect(visible(zona())).not.toContain("cárguela");
   });
 });

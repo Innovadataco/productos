@@ -66,7 +66,9 @@ const bajoAA = (r: Locator) =>
   });
 
 // E3b (a) · A5 · la v3 trae SIETE señales: la 5 («historia») va entre la ganancia real y la tendencia (el orden de `ORDEN_SENALES_V3`, src/operar/senales/orden-senales.ts).
-const ORDEN_SENALES = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"] as const;
+const ORDEN_SENALES = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"] as const;
+/** B5 · la 8 («escenarios») va al final. FICTS tiene 260 cierres en días CORRIDOS (unos 186 hábiles, menos de los 250 que pide la 8 a 3 meses): la 8 sale SIN_DATO por HISTORIA_INSUFICIENTE. */
+const OCHO_SIN_DATO_FICTS = "Sin dato: escenarios, historia insuficiente para 3 meses: menos de 250 cierres";
 /** Una orden de 10 acciones a $ 1.592,3: $ 15.923, y con la tarifa ficticia (0,3137 %) la comisión es $ 49,95 (la misma en la señal 2, el desglose y «Paga» o «Recibe»). */
 const PRECIO = "1.592,3";
 const COMISION = "$ 49,95";
@@ -167,14 +169,16 @@ for (const tema of ["light", "dark"] as const) {
       const cifra = (c: string) => d.locator(`[data-cifra="${c}"]`);
 
       // La comisión, con centavos, en el desglose y en lo que entra en «Paga»; D3: con todas las señales con dato, la línea «Sin dato» no sale.
-      await expect(principal(r), "con todas las señales con dato no sale la línea «Sin dato»").toHaveCount(0);
+      // B5: FICTS no llega a 250 hábiles, así que la 8 es SIN_DATO y la línea «Sin dato» dice SOLO su nombre (el motivo va al final del detalle).
+      await expect(principal(r), "la 8 sin dato: una sola línea «Sin dato», con el nombre y sin el motivo").toHaveCount(1);
+      expect(await texto(principal(r))).toBe("Sin dato: escenarios");
       expect(await texto(cifra("desglose"))).toBe(DESGLOSE);
       expect(await texto(cifra("paga"))).toBe(PAGA);
 
       const detalle = await abrirDetalle(r);
       const items = lineas(detalle);
       expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-senal"))), "las señales, en su orden").toEqual([...ORDEN_SENALES]);
-      expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-estado"))), "E3b (a): la 1 en aviso (ex a 8 días, umbral 15), la 2 y la 7 sin aviso, la 5 en aviso (1.592,3 queda a 2,72 % del mínimo del año, umbral 10 %), las otras informativas").toEqual(["AVISO", "SIN_AVISO", "INFORMATIVA", "INFORMATIVA", "AVISO", "INFORMATIVA", "SIN_AVISO"]);
+      expect(await items.evaluateAll((l) => l.map((x) => x.getAttribute("data-estado"))), "E3b (a): la 1 en aviso (ex a 8 días, umbral 15), la 2 y la 7 sin aviso, la 5 en aviso (1.592,3 queda a 2,72 % del mínimo del año, umbral 10 %), las otras informativas").toEqual(["AVISO", "SIN_AVISO", "INFORMATIVA", "INFORMATIVA", "AVISO", "INFORMATIVA", "SIN_AVISO", "SIN_DATO"]);
 
       // Cada línea dentro de 375 (left >= 0 y right <= 375) y sin desborde horizontal.
       const medidas: Record<string, { left: number; right: number }> = {};
@@ -201,6 +205,8 @@ for (const tema of ["light", "dark"] as const) {
       // E3b (a) · la 5: FICTS tiene 260 cierres en los 365 días (mínimo $ 1.550,07, máximo $ 1.649,37) y el precio de la orden queda más cerca del mínimo; el detalle es la línea larga y trae su umbral.
       expect(await t("historia")).toMatch(/^Historia: máximo de 52 semanas \$ [\d.,]+, mínimo \$ [\d.,]+; el precio de la orden está a [\d,]+ % del máximo y a [\d,]+ % del mínimo · 260 cierres · media de 50 \$ [\d.,]+, media de 200 \$ [\d.,]+ · avisa a menos de 10 %$/);
       expect(await t("tendencia")).toMatch(/^Tendencia: la media de 50 cierres (está [\d.,]+ % (sobre|bajo) la de 200|es igual a la de 200) · volatilidad del mes [\d.,]+ %/);
+      expect(await t("escenarios"), "B5: la 8 sin dato, una línea").toBe("Escenarios: sin dato");
+      expect(await texto(detalle.locator("[data-sin-dato]")), "B5: el motivo de la 8, al final del detalle").toBe(OCHO_SIN_DATO_FICTS);
       expect(await t("puntas")).toMatch(/^Puntas: compra \$ 1\.590, venta \$ 1\.600, diferencia \$ 10 \(\d+,\d{2} %\) · avisa sobre 2 % · sin precio de trii: no se revisó la banda$/); // E3b (a): el precio de trii no se escribió, la banda no se revisó
 
       // La misma comisión en la señal 2.
@@ -353,7 +359,7 @@ for (const tema of ["light", "dark"] as const) {
       const r = await simular(page, { especie: /FICTS/, lado: "COMPRAR" });
       const d = r.locator("[data-decision]");
       await expect(principal(r)).toHaveCount(1);
-      expect(await texto(principal(r)), "solo el nombre, sin el motivo").toBe("Sin dato: puntas");
+      expect(await texto(principal(r)), "solo los nombres, sin los motivos (B5: la 8 de FICTS también es sin dato)").toBe("Sin dato: puntas, escenarios");
       expect(await principal(r).evaluate((e) => e.closest("details") === null), "la línea va a la vista, fuera de todo plegado").toBe(true);
 
       // Sin bajar: el resultado llevado al borde de arriba (bajo las barras fijas), la línea dentro de 375 × 667 junto con la SIM y las cifras.
@@ -376,7 +382,7 @@ for (const tema of ["light", "dark"] as const) {
       await expect(linea(detalle, "puntas")).toHaveAttribute("data-estado", "SIN_DATO");
       const final = detalle.locator("[data-sin-dato]");
       await expect(final).toHaveCount(1);
-      expect(await texto(final)).toBe("Sin dato: puntas, no las escribió");
+      expect(await texto(final)).toBe("Sin dato: puntas, no las escribió, escenarios, historia insuficiente para 3 meses: menos de 250 cierres");
       expect(await final.evaluate((e) => e.closest("li[data-senal]") === null), "la línea del final no es una de las señales").toBe(true);
       expect(await detalle.evaluate((el) => {
         const ultima = [...el.querySelectorAll("li[data-senal]")].at(-1)!;
@@ -427,7 +433,7 @@ for (const tema of ["light", "dark"] as const) {
       const r = await simular(page, { especie: /FICTS/, lado: "COMPRAR", punta: PUNTA_CRUZADA });
       const detalle = await abrirDetalle(r);
       await expect(linea(detalle, "puntas")).toHaveAttribute("data-estado", "SIN_DATO");
-      await expect(detalle.locator("[data-sin-dato]")).toHaveText("Sin dato: puntas, la compra es mayor que la venta, se ignoraron");
+      await expect(detalle.locator("[data-sin-dato]")).toHaveText("Sin dato: puntas, la compra es mayor que la venta, se ignoraron, escenarios, historia insuficiente para 3 meses: menos de 250 cierres");
       const aviso = seccion(page).locator("[data-punta-ignorada]");
       await expect(aviso, "el aviso de la punta sale aunque la señal 7 lo diga").toBeVisible();
       await expect(aviso).toHaveText(PUNTA_IGNORADA.COMPRA_MAYOR_QUE_VENTA);
@@ -467,7 +473,7 @@ test.describe("§6.5 la fila v5 y la SIM v4", () => {
     expect(resultado.senales, "resultado.senales es null solo si SENALES se degradó").not.toBeNull();
     expect((resultado.degradadas ?? []).some((x) => x.parte === "SENALES")).toBe(false);
     expect(resultado.senales?.version).toBe("senales-v3");
-    expect(resultado.senales?.lista.map((x) => x["clave"]), "las 7, en su orden").toEqual([...ORDEN_SENALES]);
+    expect(resultado.senales?.lista.map((x) => x["clave"]), "las 8, en su orden").toEqual([...ORDEN_SENALES]);
     expect(resultado.senales?.historia).toEqual({ usados: VENTANA_TENDENCIA, noVerificados: VENTANA_TENDENCIA - POSICIONES_VERIFICADAS.length });
     for (const l of resultado.senales?.lista ?? []) {
       expect(Object.keys(l).sort(), `${String(l["clave"])}: sin color`).toEqual(["clave", "estado", "motivoSinDato", "umbral", "valor"]);

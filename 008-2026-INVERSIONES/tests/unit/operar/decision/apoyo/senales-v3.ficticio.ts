@@ -65,3 +65,26 @@ export const senalesDuenoV3 = (lista: readonly Obj[] = LISTA_V3_CON_TABLA, noVer
 /** La misma lista, pero con la versión que se pida (para probar que el orden y la forma salen de la versión de la fila). */
 export const senalesConVersion = (version: string, lista: readonly Obj[]): SenalesDueno =>
   ({ version, lista, historia: { usados: 250, noVerificados: 0 } }) as unknown as SenalesDueno;
+
+// ---- B5 · la 8 «escenarios» en pantalla: valores INVENTADOS para decir sus textos (los aprobados por Fábrica Inv). Cifras con 2 decimales fijos, como las guarda la fila.
+type PlazoMeses = 1 | 3 | 6 | 12;
+export const plazoOk = (meses: PlazoMeses, probabilidadPct: string, p5: string): Obj => ({ meses, estado: "OK", probabilidadPct, p5 });
+export const plazoCorto = (meses: PlazoMeses, cierres: number, minimo: number): Obj => ({ meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres, minimo });
+/** Los cuatro plazos con la misma probabilidad y p5 (para probar una cifra sola). */
+export const plazosIguales = (probabilidadPct: string, p5: string): Obj[] => ([1, 3, 6, 12] as const).map((m) => plazoOk(m, probabilidadPct, p5));
+export const ochoConValor = (valor: Obj): Obj => ({ clave: "escenarios", estado: "INFORMATIVA", valor, umbral: null, motivoSinDato: null });
+export const ochoSinDato = (motivo: string): Obj => sinDato("escenarios", motivo);
+/** COMPRA (el ejemplo aprobado): sobre $ 15.460; 1, 3 y 6 meses con dato (6 con ganancia en el 5 % más bajo) y 12 meses sin historia (410 de 500 cierres). */
+export const VALOR_OCHO_COMPRA: Obj = {
+  lado: "COMPRA",
+  referencia: "15460.00",
+  plazos: [plazoOk(1, "48.00", "-21300.00"), plazoOk(3, "52.00", "-35800.00"), plazoOk(6, "55.00", "4100.00"), plazoCorto(12, 410, 500)],
+};
+/** VENTA (el ejemplo aprobado): lo que recibe hoy, $ 2.421.100; 6 meses con el p5 en cero y 12 con p5 positivo. */
+export const VALOR_OCHO_VENTA: Obj = {
+  lado: "VENTA",
+  referencia: "2421100.00",
+  plazos: [plazoOk(1, "45.00", "-90400.00"), plazoOk(3, "47.00", "-70200.00"), plazoOk(6, "49.00", "0.00"), plazoOk(12, "52.00", "12500.00")],
+};
+export const ochoCompra = (): Obj => ochoConValor(VALOR_OCHO_COMPRA);
+export const ochoVenta = (): Obj => ochoConValor(VALOR_OCHO_VENTA);

@@ -23,6 +23,7 @@ import {
 import { MINIMO_CIERRES_ESCENARIOS } from "@/operar/senales/minimo-cierres";
 import { MINIMO_DIAS } from "@/proyecciones/metodo";
 import { dosLados, SIN_COMISION } from "./apoyo/tarifas.ficticio";
+import { tarifaSimple } from "../tarifa/apoyo/tarifa.ficticio";
 import { D, entradaReal, escenariosFabricados, escenariosReales, preciosDe, type PreciosPorPlazo } from "./apoyo/escenarios.ficticio";
 
 // ---------------------------------------------------------------- la compra y la venta de la mano
@@ -196,6 +197,24 @@ describe("D3 · venta: probabilidad de recibir más que hoy (neto de hoy) y peor
   });
   it("sin la tarifa de venta: SIN_DATO TARIFA", () => {
     expect(senalEscenarios({ corrida: corrida(500), orden: ordenVenta({ tarifas: { COMPRA: TARIFAS.COMPRA! } }) })).toEqual(SIN_DATO("TARIFA"));
+  });
+  // B5 · la referencia es lo que la pantalla dice en «Recibe»: el valor de la orden menos la comisión de la señal 2 (su `total` a 4 decimales) redondeada a centavos UNA vez. Con el neto exacto (valor − total a 4 decimales,
+  // redondeado al final) a veces difiere en un centavo (doble redondeo); la pantalla tendría que decir «sin dato», así que se arregla aquí, en el origen.
+  it("la referencia de la venta es el valor menos la comisión a centavos (la de la señal 2), también cuando el neto exacto redondearía distinto", () => {
+    const tarifas = { COMPRA: tarifaSimple("COMPRA"), VENTA: tarifaSimple("VENTA") };
+    const valor = D(61).mul(D("999.995")); // 60.999,695 · comisión 0,2731 % = 166,5902 (señal 2: 166,59) · neto exacto 60.833,1048
+    const total = desgloseConTarifa(valor, tarifas.VENTA!).total;
+    expect(total.toFixed()).toBe("166.5902");
+    expect(valor.sub(total).toFixed(2)).toBe("60833.10"); // control: el neto exacto, al final, daría 60.833,10
+    const s = senalEscenarios({ corrida: corrida(500), orden: { lado: "VENTA", cantidad: 61n, precio: D("999.995"), tarifas } });
+    if (s.estado !== "INFORMATIVA") throw new Error("esperaba INFORMATIVA");
+    // «Recibe» = 60.999,695 − 166,59 = 60.833,105, que sube al centavo: 60.833,11
+    expect(s.valor.referencia).toBe("60833.11");
+  });
+  it("la referencia de la venta no cambia donde la comisión ya estaba a centavos (85.125,00)", () => {
+    const s = venta(500);
+    if (s.estado !== "INFORMATIVA") throw new Error("esperaba INFORMATIVA");
+    expect(s.valor.referencia).toBe("85125.00");
   });
 });
 

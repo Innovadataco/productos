@@ -93,6 +93,11 @@ for (const tema of ["light", "dark"] as const) {
       expect(cifras, "las cifras de una venta").toEqual(["recibe", "ganancia", "escenario"]);
       const escenario = await textoDe(d.locator('[data-cifra="escenario"]'));
       expect(escenario, "el escenario de la venta con dato real").toMatch(/^Si espera 3 meses: (\d{1,2}|más de 99|menos de 1) % de recibir más que hoy \(\$ [\d.,]+\)$/);
+      // B5 · la referencia de la 8 y «Recibe» son la MISMA cifra (la venta con comisión de centavos: un acuerdo a centavos, no «sin dato»).
+      const recibe = await textoDe(d.locator('[data-cifra="recibe"]'));
+      const montoRecibe = /\$ ([\d.,]+)/.exec(recibe)?.[1];
+      expect(montoRecibe, "«Recibe» trae su monto").toBeTruthy();
+      expect(escenario, "B5: el $ del escenario es el de «Recibe»").toContain(`($ ${montoRecibe})`);
       const cortados: string[] = [];
       for (const [clave, el] of [
         ["sim", r.locator("[data-numero-simulacion]")],
@@ -109,7 +114,7 @@ for (const tema of ["light", "dark"] as const) {
       const reservado = await llevarAlTope(page, r);
       await medirSinBajar(page, info, `venta-4-avisos-${nombre}`, r, cifras, reservado, { escenario });
 
-      // «Ver detalle»: las siete (la 3 «Para no perder» y la 4 con su valor) dentro de 375, la de la 5 completa.
+      // «Ver detalle»: las ocho (la 3 «Para no perder» y la 4 con su valor) dentro de 375, la de la 5 completa.
       const detalle = await abrirDetalle(r);
       const medidasDetalle: Record<string, Caja> = {};
       const fueraDetalle: string[] = [];
@@ -122,7 +127,7 @@ for (const tema of ["light", "dark"] as const) {
         cortadosDetalle.push(...(await cortes(linea(detalle, clave))).map((m) => `${clave} → ${m}`));
       }
       guardarMedida(info, `venta-4-avisos-ver-detalle-${nombre}`, { medidas: medidasDetalle, desborde: await desborde(page), historia: await textoDe(linea(detalle, "historia")), dividendo: await textoDe(linea(detalle, "dividendo")), ganancia: await textoDe(linea(detalle, "ganancia-real")) });
-      expect(fueraDetalle, "las siete del detalle dentro de 375").toEqual([]);
+      expect(fueraDetalle, "las ocho del detalle dentro de 375").toEqual([]);
       expect(cortadosDetalle, "ninguna línea del detalle cortada").toEqual([]);
       for (const clave of CLAVES_AVISOS) await expect(linea(detalle, clave)).toHaveAttribute("data-aviso", "");
       expect(await textoDe(linea(detalle, "dividendo")), "el detalle del dividendo de una venta").toContain("Si vende antes de la fecha ex, no lo recibe.");

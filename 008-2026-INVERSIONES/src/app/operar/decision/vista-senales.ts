@@ -9,11 +9,11 @@ import { Prisma } from "@prisma/client";
 import { dolares } from "@/datos-oficiales/decretos/moneda";
 import type { LineaSenalDueno, SenalesDueno } from "@/operar/guardadas/dto-dueno";
 import { ENTERO_CANTIDAD_DESDE, umbralCumple, valorCumpleForma, type VersionForma } from "@/operar/guardadas/formas-valor";
-import { MINIMO_CIERRES_HISTORIA, MINIMO_CIERRES_TENDENCIA, VENTANA_DIAS_HISTORIA } from "@/operar/senales/minimo-cierres";
+import { MINIMO_CIERRES_ESCENARIOS, MINIMO_CIERRES_HISTORIA, MINIMO_CIERRES_TENDENCIA, VENTANA_DIAS_HISTORIA } from "@/operar/senales/minimo-cierres";
 import { ORDEN_SENALES, ordenDeSenales } from "@/operar/senales/orden-senales";
-import { esEstadoAviso, esEstadoConUmbral, ESTADOS_BANDA, MOTIVOS_SIN_DATO, type ClaveSenal, type EstadoSenal, type MotivoSinDatoDe } from "@/operar/senales/tipos";
+import { esEstadoAviso, esEstadoConUmbral, ESTADOS_BANDA, MOTIVOS_SIN_DATO, type ClaveSenal, type EstadoSenal, type MotivoSinDatoDe, type PlazoEscenarioV3, type ValorEscenariosV3 } from "@/operar/senales/tipos";
 import { fecha } from "../../tablero/formato";
-import { aCentavos, pesos, pesosAbs, porcentajeDe, signoDe } from "./formato";
+import { aCentavos, pctEscenario, pesos, pesosAbs, porcentajeDe, signoDe } from "./formato";
 import { TEXTOS_SENALES as S } from "./textos-senales";
 
 /**
@@ -22,7 +22,7 @@ import { TEXTOS_SENALES as S } from "./textos-senales";
  */
 export type SenalesParaVista = Omit<SenalesDueno, "lista"> & { readonly lista: readonly LineaSenalDueno[] };
 
-/** Una línea de «Ver detalle»: una por señal de la versión de la fila (v3: 1, 2, 3, 4, 5, 6, 7; v1 y v2: sin la 5), en ese orden. */
+/** Una línea de «Ver detalle»: una por señal de la versión de la fila (v3: 1, 2, 3, 4, 5, 6, 7 y 8; v1 y v2: las seis de siempre), en ese orden. */
 export interface LineaSenal {
   readonly clave: ClaveSenal;
   readonly estado: EstadoSenal;
@@ -31,7 +31,7 @@ export interface LineaSenal {
   readonly aviso: boolean;
   /** Solo en un aviso: la palabra con la que empieza el texto («Comisión:», «Historia:»), que el detalle pone en negrita (el color no es el único indicador). */
   readonly palabra?: string;
-  /** Solo las señales sin umbral (3, 4 y 6) llevan la palabra «Informativa». */
+  /** Solo las señales sin umbral (3, 4, 6 y 8) llevan la palabra «Informativa». */
   readonly informativa: boolean;
   /** Solo en la señal 6, con valor y con N > 0: «N de los M cierres que usa la tendencia no están verificados». */
   readonly noVerificados?: string;
@@ -70,18 +70,25 @@ const deClave = <C extends LineaDeLista["clave"]>(lista: readonly LineaDeLista[]
 export const ORDEN_LINEAS = ORDEN_SENALES;
 type ClaveLinea = (typeof ORDEN_LINEAS)[number];
 
+/** El plazo con el que la 8 decide si tiene dato (el de la línea principal): 3 meses. */
+export const MESES_PRINCIPAL = 3;
 type MotivoLinea = MotivoSinDatoDe<ClaveLinea>;
 /** Las palabras de cada motivo de «sin dato»: exhaustivo; un motivo nuevo en MOTIVOS_SIN_DATO no compila sin su texto. `conPosicion` solo importa para SIN_DECRETO (D2). */
 const PALABRAS: Readonly<Record<MotivoLinea, (clave: ClaveLinea, conPosicion: boolean) => string>> = {
   SIN_DECRETO: (_c, conPosicion) => (conPosicion ? S.SIN_DECRETO_CON_POSICION : S.SIN_DECRETO_SIN_POSICION),
   PROXIMA_EX_SIN_EFECTIVO: () => S.PROXIMA_EX_SIN_EFECTIVO,
-  TARIFA: (clave) => (clave === "ganancia-real" ? S.FALTA_TARIFA_GANANCIA : S.FALTA_TARIFA_TRII),
+  // la 8 sin tarifa no tiene referencia (ni precio para no perder ni lo que recibe hoy): su texto es propio y distinto del de la 2, la 3 y la 4.
+  TARIFA: (clave) => (clave === "ganancia-real" ? S.FALTA_TARIFA_GANANCIA : clave === "escenarios" ? S.FALTA_TARIFA_ESCENARIOS : S.FALTA_TARIFA_TRII),
   TARIFA_INVIABLE: () => S.TARIFA_INVIABLE,
   AJUSTE_NO_CIERRA: () => S.AJUSTE_NO_CIERRA,
   COSTO: () => S.COSTO,
   CANTIDAD_SOBRE_LO_TENIDO: () => S.CANTIDAD_SOBRE_LO_TENIDO,
   // cada señal con su texto y su mínimo, sin constante compartida: la 5 mide 200 cierres en 365 días; la 6 (y la 8), 250 cierres de la serie.
-  HISTORIA_INSUFICIENTE: (clave) => (clave === "historia" ? S.historiaInsuficienteAnual(MINIMO_CIERRES_HISTORIA, VENTANA_DIAS_HISTORIA) : S.historiaInsuficiente(MINIMO_CIERRES_TENDENCIA)),
+  // la 8 mira el plazo de 3 meses: su mínimo sale de MINIMO_CIERRES_ESCENARIOS (nunca un literal).
+  HISTORIA_INSUFICIENTE: (clave) =>
+    clave === "historia" ? S.historiaInsuficienteAnual(MINIMO_CIERRES_HISTORIA, VENTANA_DIAS_HISTORIA)
+      : clave === "escenarios" ? S.historiaInsuficienteEscenarios(S.plazoMeses(MESES_PRINCIPAL), MINIMO_CIERRES_ESCENARIOS[MESES_PRINCIPAL])
+      : S.historiaInsuficiente(MINIMO_CIERRES_TENDENCIA),
   // la 5 no emite EVENTO_EN_VENTANA (spec E3b, 17-12) y no tiene texto autorizado: si llegara, se dice sin inventar.
   EVENTO_EN_VENTANA: () => S.MOTIVO_DESCONOCIDO,
   SIN_UMBRALES: () => S.SIN_UMBRALES,
@@ -91,6 +98,10 @@ const PALABRAS: Readonly<Record<MotivoLinea, (clave: ClaveLinea, conPosicion: bo
   COMPRA_MAYOR_QUE_VENTA: () => S.COMPRA_MAYOR_QUE_VENTA,
   HORA_NO_VALIDA: () => S.HORA_NO_VALIDA,
   LIMITES_DE_BANDA: () => S.LIMITES_DE_BANDA,
+  // la 8 (E3b (b) · B5): tres motivos propios
+  SIN_CIERRES: () => S.SIN_CIERRES,
+  OCUPADO: () => S.OCUPADO,
+  NO_CALCULADA: () => S.NO_CALCULADA,
 };
 
 /** El motivo de «sin dato» de la señal, en palabras. MOTIVO_DESCONOCIDO queda solo para la señal AUSENTE de la lista (#13: `motivo` null): un motivo que no es de MOTIVOS_SIN_DATO ya degradó en `sinDatoValido`, y una prueba cruza esa lista con PALABRAS. */
@@ -126,6 +137,8 @@ export const CAMPOS_NUMERICOS: Readonly<Record<string, readonly string[]>> = {
   "ganancia-real": ["recibeNeto", "costoPromedio", "costoDeLoVendido", "ganancia"],
   tendencia: ["media50", "media200", "diferenciaPct", "volatilidadMensualPct"],
   puntas: ["compra", "venta", "diferencia", "diferenciaPct"],
+  // la 8: la referencia (pesos con 2 decimales fijos); sus plazos son una lista de objetos que la forma (`valorCumpleForma`) ya revisa campo por campo
+  escenarios: ["referencia"],
 };
 /** Lo que NO es numérico: fechas (`fecha()` es tolerante), enums, el booleano `aplica`, la nota y `dias` (un número ya tipado por la forma). Su contenido va a E3'. */
 export const CAMPOS_NO_NUMERICOS: Readonly<Record<string, readonly string[]>> = {
@@ -135,6 +148,7 @@ export const CAMPOS_NO_NUMERICOS: Readonly<Record<string, readonly string[]>> = 
   "ganancia-real": ["aplica", "nota"],
   tendencia: ["tendencia"],
   puntas: [],
+  escenarios: ["lado", "plazos"],
 };
 /**
  * E3b (a) · la 5 (`historia`, solo con umbral, solo en la v3): sus campos por clase, como las listas de arriba. Una prueba cruza estas tres listas con la forma de la 5 (`FORMAS_VALOR_CON_UMBRAL_V3`).
@@ -289,13 +303,33 @@ function textoConValor(s: LineaInformativa): string {
     }
     case "tendencia": return S.tendencia(s.valor.tendencia, puntos(sinSigno(s.valor.diferenciaPct), UN_DECIMAL, false), puntos(sinSigno(s.valor.volatilidadMensualPct), UN_DECIMAL, false));
     case "puntas": return S.puntas(pesos(s.valor.compra), pesos(s.valor.venta), pesos(s.valor.diferencia), puntos(s.valor.diferenciaPct, DOS_DECIMALES, false));
+    case "escenarios": return textoEscenarios(s.valor);
   }
+}
+
+/** El 5 % de los casos más bajos de un plazo, con su signo en palabras (nunca «peor» ni «mejor»): en una compra, ganancia o pérdida (o ninguna de las dos); en una venta, más, menos o igual que hoy. El signo es el de la cifra redondeada a centavos. */
+function cincoPorCiento(lado: ValorEscenariosV3["lado"], p5: string): string {
+  const signo = signoDe(p5);
+  const monto = pesosAbs(p5);
+  if (lado === "COMPRA") return signo === 0 ? S.SIN_GANANCIA_NI_PERDIDA_EN_5 : signo > 0 ? S.gananciaEn5(monto) : S.perdidaEn5(monto);
+  return signo === 0 ? S.IGUAL_QUE_HOY_EN_5 : signo > 0 ? S.masQueHoyEn5(monto) : S.menosQueHoyEn5(monto);
+}
+/** «historia insuficiente (410 de 500 cierres)» sin el plazo: los cierres y el mínimo salen del valor, con puntos de mil. */
+export const insuficienteDe = (p: Extract<PlazoEscenarioV3, { readonly estado: "INSUFICIENTE" }>): string => S.historiaInsuficientePlazo(conMiles(String(p.cierres)), conMiles(String(p.minimo)));
+function textoPlazoEscenario(lado: ValorEscenariosV3["lado"], p: PlazoEscenarioV3): string {
+  const plazo = S.plazoMeses(p.meses);
+  return p.estado === "OK" ? S.plazoEscenario(plazo, pctEscenario(p.probabilidadPct), cincoPorCiento(lado, p.p5)) : S.plazoInsuficiente(plazo, conMiles(String(p.cierres)), conMiles(String(p.minimo)));
+}
+/** La línea de la 8 (una sola, con los plazos en el orden 1, 3, 6 y 12 que trae el valor; la forma ya lo exigió): el comienzo con su referencia y los 4 plazos unidos con « · ». */
+function textoEscenarios(v: ValorEscenariosV3): string {
+  const referencia = pesos(v.referencia);
+  return S.unirEscenarios([v.lado === "COMPRA" ? S.escenariosCompra(referencia) : S.escenariosVenta(referencia), ...v.plazos.map((p) => textoPlazoEscenario(v.lado, p))]);
 }
 
 /** Un entero escrito con puntos de mil: «1237» es «1.237». */
 const conMiles = (entero: string): string => entero.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
-const INFORMATIVAS: ReadonlySet<string> = new Set(["no-perder", "ganancia-real", "tendencia"]);
+const INFORMATIVAS: ReadonlySet<string> = new Set(["no-perder", "ganancia-real", "tendencia", "escenarios"]);
 
 /** «Dividendo: sin dato», y con el umbral de su fila (v6) «Dividendo: sin dato · avisa con 15 días o menos». Ya validado: el umbral es null o válido. */
 function sinDatoLinea(clave: ClaveLinea, s?: LineaSenalDueno): LineaSenal {
@@ -330,6 +364,20 @@ function hayTablaSinAvisos(lista: readonly LineaSenalDueno[], avisos: readonly A
   const miradaOSinOtroMotivo = (s: LineaSenalDueno | undefined): boolean =>
     s !== undefined && (esEstadoConUmbral(s.estado) || (s.estado === "SIN_DATO" && s.motivoSinDato !== "SIN_UMBRALES"));
   return conUmbral.every(miradaOSinOtroMotivo) && conUmbral.some((s) => s !== undefined && esEstadoConUmbral(s.estado));
+}
+
+/** Lo que la zona lee de la 8: su valor (INFORMATIVA, del lado que se pide) o, si no hay valor, la línea que lo dice («Sin dato: escenarios, <motivo>»). */
+export type OchoLeida = { readonly tipo: "VALOR"; readonly valor: ValorEscenariosV3 } | { readonly tipo: "SIN_DATO"; readonly texto: string };
+/**
+ * B5 · D4 y D-B5-2: la línea principal de probabilidad y la sección «Probabilidad» salen SOLO de la 8, nunca del motor. `senales` ya cumple su forma (null si no: las degradadas dicen «Sin dato: las señales»);
+ * la 8 ausente de la lista (v1 y v2, solo lectura) o SIN_DATO dice su motivo; una 8 de otro lado que la orden no se lee (el cruce de la referencia con lo que la zona muestra lo hace vista.ts).
+ */
+export function leerOcho(senales: SenalesParaVista | null, lado: ValorEscenariosV3["lado"]): OchoLeida {
+  if (senales === null) return { tipo: "SIN_DATO", texto: S.DEGRADADAS };
+  const s = deClave(senales.lista, "escenarios");
+  if (s !== undefined && s.estado === "INFORMATIVA") return s.valor.lado === lado ? { tipo: "VALOR", valor: s.valor } : { tipo: "SIN_DATO", texto: S.sinDato([S.NOMBRE.escenarios]) };
+  const motivo = s === undefined || s.estado !== "SIN_DATO" ? null : s.motivoSinDato;
+  return { tipo: "SIN_DATO", texto: S.sinDato([S.conMotivo(S.NOMBRE.escenarios, motivoEnPalabras("escenarios", motivo, false))]) };
 }
 
 /** `conPosicion`: si la orden es sobre una especie que se tiene (D2); solo cambia el motivo de SIN_DECRETO. */

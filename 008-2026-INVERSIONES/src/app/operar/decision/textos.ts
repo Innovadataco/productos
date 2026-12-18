@@ -39,8 +39,6 @@ export const TEXTOS = {
   PROBABILIDAD: "Probabilidad",
   NOTA_COMPRA: "Simulación con la historia de cierres de la especie; no es una predicción. Es la probabilidad de que el precio esté en el equilibrio o por encima.",
   NOTA_VENTA: "Simulación con la historia de cierres de la especie; no es una predicción. Supone mantener las acciones y venderlas en cada plazo: es la probabilidad de recibir más de lo que recibe hoy. La comisión futura se calcula con la tarifa de hoy.",
-  SIN_CIERRES: "La especie no tiene cierres guardados: no se calcula la probabilidad.",
-  SIN_TARIFA_PROBABILIDAD: "Sin tarifa de comisión no se calcula la probabilidad ni la ganancia.",
   // plantillas del detalle (reciben cifras ya escritas)
   plazo: (mes: number): string => (mes === 1 ? "1 mes" : `${mes} meses`),
   filaPlazo: (probabilidad: string, mediana: string, p5: string, p95: string): string =>
@@ -48,7 +46,6 @@ export const TEXTOS = {
   filaPlazoVenta: (probabilidad: string, mediana: string, p5: string, p95: string): string =>
     `${probabilidad}; diferencia mediana ${mediana} frente a recibir hoy, rango de ${p5} a ${p95}.`,
   escenarioMaloVenta: (signo: number, monto: string): string => `${signo === 0 ? "igual que" : `${monto} ${signo > 0 ? "más" : "menos"} que`} recibir hoy en el 5 % de los casos más bajos.`,
-  historiaCorta: (dias: number): string => `La historia de cierres es corta (${dias} días): no alcanza para calcular la probabilidad.`,
   porCobrar: (bruto: string, pago: string): string => `Dividendo por cobrar: ${bruto} brutos el ${pago}; lo recibe aun si vende`,
   porCobrarPorVerificar: (bruto: string, pago: string): string => `Dividendo de ${bruto} brutos el ${pago}: por verificar si lo cobra (lotes comprados cerca de la ex)`,
   porCobrarMasPorVerificar: (bruto: string): string => `${bruto} brutos más, por verificar si lo cobra (lotes comprados cerca de la ex)`,

@@ -2,8 +2,7 @@
 // ni la vista ni las líneas a la vista dependen de ellas. El caso inverso (la familia ve sus reglas) lo cubren las pruebas de la práctica.
 // Datos inventados (FICT-A, FICTICIA-*), 2027.
 import { describe, expect, it } from "vitest";
-import { calcularTodo } from "@/operar/decision/calcular";
-import { compra, D, entradaCalcular, reglaFicticia, reglasDeLaEntrada, venta } from "./apoyo/calculos.ficticio";
+import { calcular, compra, D, entradaCalcular, reglaFicticia, reglasDeLaEntrada, venta } from "./apoyo/calculos.ficticio";
 import { vistaDe } from "./apoyo/senales-del-motor.ficticio";
 
 const prohibe = (accion: "NO_COMPRAR" | "NO_VENDER" | "NO_TOCAR", detalle: string) =>
@@ -19,7 +18,7 @@ describe("la vista del dueño ignora las reglas duras del plan", () => {
     expect(t).not.toMatch(/FICTICIA-A|Fuera de regla|En regla|987\.654\.321|Mínimo por orden/);
   });
   it("una venta con todas las reglas duras da la misma vista que sin reglas", () => {
-    const conReglas = calcularTodo(entradaCalcular({ costoDeLotes: D("1000") }, { lado: "VENDER" }, reglas));
+    const conReglas = calcular(entradaCalcular({ costoDeLotes: D("1000") }, { lado: "VENDER" }, reglas));
     expect(vistaDe(conReglas)).toEqual(vistaDe(venta("1000")));
     const t = JSON.stringify(vistaDe(conReglas));
     expect(t).not.toMatch(/FICTICIA-A|no aplica a ventas|Mínimo por orden|comprar ni vender/);

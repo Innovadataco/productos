@@ -190,3 +190,56 @@ export async function sembrarSenalesE3bVenta(db: PrismaClient): Promise<void> {
   await sembrarCierresDeHistoria(db, id, d);
   await decretar(db, dueno.id, id, NEMO_VENTA, d(-3), d(DIAS_A_LA_EX), d(DIAS_AL_PAGO), DIVIDENDO_HISTORIA);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// B5 · la señal 8 «escenarios» en pantalla · FICTW y FICTY (con historia de días HÁBILES reales) y FICTQ (la de E3b, solo 2 cierres)
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+/** B5 · FICTW: más de 320 días hábiles de cierres (pasa los 250 de 1, 3 y 6 meses y NO llega a los 500 de 12): 4 avisos como FICTG, escenario a 3 meses con dato y el plazo de 12 meses INSUFICIENTE. 0 acciones. */
+export const NEMO_OCHO_12_INSUFICIENTE = "FICTW";
+/** B5 · FICTY: más de 520 días hábiles de cierres: los 4 plazos (1, 3, 6 y 12 meses) con dato. 0 acciones. */
+export const NEMO_OCHO_COMPLETA = "FICTY";
+/** Los cierres sembrados de cada una (todos en lunes a viernes sin festivos del calendario de la base e2e: son días hábiles reales, no días corridos). */
+export const HABILES_FICTW = 330;
+export const HABILES_FICTY = 530;
+
+/** Los `n` días hábiles más recientes ANTES de hoy (lunes a viernes que no están en `noHabiles`), del más viejo al más nuevo. Pura y sin reloj: `hoy` y el calendario entran. */
+export function habilesHastaAyer(hoy: Date, n: number, noHabiles: ReadonlySet<string>): Date[] {
+  const dias: Date[] = [];
+  for (let atras = 1; dias.length < n; atras++) {
+    const dia = sumarDias(hoy, -atras);
+    const finDeSemana = dia.getUTCDay() === 0 || dia.getUTCDay() === 6;
+    if (!finDeSemana && !noHabiles.has(dia.toISOString().slice(0, 10))) dias.unshift(dia);
+  }
+  return dias;
+}
+
+/** El cierre de FICTW: dentro de los últimos 364 días corridos, la rampa de 300 a 500 de FICTG (para los 4 avisos a $ 488); más atrás, una onda inventada cerca de $ 400. */
+const cierreDeFictw = (dia: Date, hoy: Date, i: number): string => {
+  const atras = Math.round((hoy.getTime() - dia.getTime()) / 86_400_000);
+  return atras <= CIERRES_HISTORIA ? cierreDeHistoria(CIERRES_HISTORIA + 1 - atras).toFixed(2) : (Math.round((400 + 20 * Math.sin(i * 0.7)) * 100) / 100).toFixed(2);
+};
+/** El cierre de FICTY: una subida lenta de $ 400 a $ 500 con una onda de $ 12 (volatilidad real, no una recta). */
+const cierreDeFicty = (i: number, n: number): string => (Math.round((400 + (100 * i) / n + 12 * Math.sin(i * 0.9)) * 100) / 100).toFixed(2);
+
+export async function sembrarSenalesE3b8(db: PrismaClient): Promise<void> {
+  if ((await db.instrumento.count({ where: { nemotecnico: NEMO_OCHO_COMPLETA } })) > 0) return;
+  const hoy = fechaEnBogota(new Date());
+  const dueno = await db.usuario.findFirstOrThrow({ where: { rol: "DUENO" }, select: { id: true } });
+  const noHabiles = new Set((await db.calendarioBvc.findMany({ where: { esHabil: false }, select: { dia: true } })).map((f) => f.dia.toISOString().slice(0, 10)));
+
+  const dia = new Date("2024-06-03T00:00:00Z");
+  const filas = [NEMO_OCHO_12_INSUFICIENTE, NEMO_OCHO_COMPLETA].flatMap((nemo) => [orden(nemo, dia, 10, "Compra"), orden(nemo, dia, 14, "Venta")]);
+  const r = await importarArchivoTrii(db, { nombreArchivo: "senales-e3b-8.ficticio.csv", contenido: new TextEncoder().encode(ENCABEZADO + filas.join("\n") + "\n"), usuarioId: dueno.id });
+  if (r.estado !== "CARGADO") throw new Error(`senales-e3b-8.ficticio.csv quedó ${r.estado}: ${r.errores.map((e) => e.codigo).join(", ")}`);
+  const lotes = await construirLotes(db);
+  if (lotes.especiesRechazadas.length > 0) throw new Error("La siembra de la señal 8 no debía rechazar ninguna especie.");
+
+  const { id: corta } = await db.instrumento.findFirstOrThrow({ where: { nemotecnico: NEMO_OCHO_12_INSUFICIENTE }, select: { id: true } });
+  const { id: larga } = await db.instrumento.findFirstOrThrow({ where: { nemotecnico: NEMO_OCHO_COMPLETA }, select: { id: true } });
+  const diasCorta = habilesHastaAyer(hoy, HABILES_FICTW, noHabiles);
+  const diasLarga = habilesHastaAyer(hoy, HABILES_FICTY, noHabiles);
+  const comoCierre = (instrumentoId: string, fecha: Date, precio: string) => ({ instrumentoId, fecha, precio: new Prisma.Decimal(precio), fuente: "yahoo", estado: "NO_VERIFICADO" as const });
+  await db.precioCierre.createMany({ data: diasCorta.map((f, i) => comoCierre(corta, f, cierreDeFictw(f, hoy, i))) });
+  await db.precioCierre.createMany({ data: diasLarga.map((f, i) => comoCierre(larga, f, cierreDeFicty(i, diasLarga.length))) });
+  await decretar(db, dueno.id, corta, NEMO_OCHO_12_INSUFICIENTE, sumarDias(hoy, -3), sumarDias(hoy, DIAS_A_LA_EX), sumarDias(hoy, DIAS_AL_PAGO), DIVIDENDO_HISTORIA);
+}
