@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OPCIONES, SALIDAS, DESTINO, salidaCaida, leerConfig } from '../../recolector/config.mjs';
+import { nombreDuenoValido } from '../../recolector/nombre-dueno.mjs';
+import { LISTAS } from '../../sitio/esquema/esquema.mjs';
+import { LISTAS_MONITOR } from '../../sitio/esquema/monitor-esquema.mjs';
 
 const CLAVES = {
   '--odin': 'odin', '--bandeja': 'bandeja', '--sesiones-log': 'sesionesLog', '--proyectos': 'proyectos',
@@ -18,7 +21,7 @@ test('config: las opciones son la lista cerrada de once', () => {
 test('config: con las once opciones devuelve las once rutas con su nombre', () => {
   const r = leerConfig(completo());
   assert.equal(r.ok, true);
-  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio' && k !== 'marcaDecide').sort(), Object.values(CLAVES).sort());
+  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio' && k !== 'marcaDecide' && k !== 'nombreDueno').sort(), Object.values(CLAVES).sort());
   for (const [opcion, clave] of Object.entries(CLAVES)) assert.equal(r.valor[clave], `/ruta/inventada${opcion}`);
   assert.ok(Object.isFrozen(r));
   assert.ok(Object.isFrozen(r.valor));
@@ -159,4 +162,74 @@ test('config: el error de una --marca-decide invalida no lleva el valor', () => 
   const r = leerConfig([...completo(), '--marca-decide', 'DECIDE  Junta-Secreta-Ficticia']);
   assert.equal(r.ok, false);
   assert.equal(JSON.stringify(r).includes('Secreta'), false);
+});
+
+// --nombre-dueno <literal>: opcion propia (fuera de las once obligatorias), una sola vez, validada; el literal es inventado
+// y no se registra en ningun lugar.
+const NOMBRE = 'Zeltrion';
+
+test('config: --nombre-dueno no es obligatoria y sin ella config.nombreDueno es null', () => {
+  assert.equal(OPCIONES.includes('--nombre-dueno'), false);
+  const r = leerConfig(completo());
+  assert.equal(r.ok, true);
+  assert.equal(Object.hasOwn(r.valor, 'nombreDueno'), true, 'la clave siempre esta');
+  assert.equal(r.valor.nombreDueno, null);
+});
+
+test('config: --nombre-dueno valida queda en config.nombreDueno, en cualquier posicion', () => {
+  assert.equal(leerConfig([...completo(), '--nombre-dueno', NOMBRE]).valor.nombreDueno, NOMBRE);
+  assert.equal(leerConfig(['--nombre-dueno', NOMBRE, ...completo()]).valor.nombreDueno, NOMBRE);
+  assert.equal(leerConfig([...completo(), '--nombre-dueno', 'Zelt']).ok, true, '4 letras, el minimo');
+  assert.equal(leerConfig([...completo(), '--nombre-dueno', 'a'.repeat(64)]).ok, true, '64 unidades');
+  assert.equal(leerConfig([...completo(), '--nombre-dueno', 'Zeltri\u00f3n']).ok, true, 'con tilde (NFC)');
+});
+
+test('config: --nombre-dueno invalida es CONFIG', () => {
+  const malos = [
+    '', 'Zel', 'a'.repeat(65), 'Zel trion', 'Zel\u00a0trion', 'Zeltrion1', '--Zeltrion', '--nombre-dueno', 'Zel-trion',
+    'Zel\u200btrion', 'Zeltrion\u200b', 'Zel\ttrion', 'Zel\ntrion', ' Zeltrion', 'Zeltrion ', 'Zeltrion\ue000', 'Zeltrion\ufffd',
+    'Zeltrione\u0301', 'Direccion', 'Dirk', undefined, null, 5,
+  ];
+  for (const malo of malos) assert.deepEqual({ ...leerConfig([...completo(), '--nombre-dueno', malo]) }, FALLA, JSON.stringify(malo));
+});
+
+test('config: --nombre-dueno repetida es CONFIG, aunque los dos valores sean validos e iguales', () => {
+  assert.deepEqual({ ...leerConfig([...completo(), '--nombre-dueno', NOMBRE, '--nombre-dueno', 'Zeltrian']) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...completo(), '--nombre-dueno', NOMBRE, '--nombre-dueno', NOMBRE]) }, FALLA);
+});
+
+test('config: --nombre-dueno sola o sin valor no reemplaza a las once obligatorias', () => {
+  assert.deepEqual({ ...leerConfig(['--nombre-dueno', NOMBRE]) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...completo(), '--nombre-dueno']) }, FALLA);
+});
+
+test('config: el error de una --nombre-dueno invalida no lleva el valor', () => {
+  const r = leerConfig([...completo(), '--nombre-dueno', 'Zeltrion Secreto1']);
+  assert.equal(r.ok, false);
+  assert.equal(JSON.stringify(r).includes('Secreto'), false);
+  assert.equal(JSON.stringify(r).includes('Zeltrion'), false);
+});
+
+test('config: --nombre-dueno convive con --marca-decide y su valor no cambia las otras claves', () => {
+  const r = leerConfig([...completo(), '--nombre-dueno', NOMBRE, '--marca-decide', MARCA]);
+  assert.equal(r.ok, true);
+  assert.equal(r.valor.nombreDueno, NOMBRE);
+  assert.equal(r.valor.marcaDecide, MARCA);
+  assert.equal(leerConfig([...completo(), '--marca-decide', MARCA]).valor.nombreDueno, null);
+});
+
+// Autoprueba (M1c): un literal que limpiaria un valor de una lista cerrada (foto o monitor) es CONFIG, igual que uno invalido.
+test('config: --nombre-dueno que es parte de un valor de una lista cerrada es CONFIG, y el error no lleva el valor', () => {
+  const deLaFoto = LISTAS.estado_rol.find((v) => v.length >= 8);
+  const deMonitor = LISTAS_MONITOR.etapa.find((v) => v.length >= 8);
+  for (const valor of [deLaFoto, deMonitor]) {
+    const literal = valor.slice(2, 8);
+    assert.equal(nombreDuenoValido(literal), true, 'sin la autoprueba el literal seria valido');
+    const r = leerConfig([...completo(), '--nombre-dueno', literal]);
+    assert.deepEqual({ ...r }, FALLA, literal);
+    assert.equal(JSON.stringify(r).toLowerCase().includes(literal.toLowerCase()), false);
+  }
+  assert.equal(nombreDuenoValido('ABAJANDO'), true);
+  assert.deepEqual({ ...leerConfig([...completo(), '--nombre-dueno', 'ABAJANDO']) }, FALLA);
+  assert.equal(leerConfig([...completo(), '--nombre-dueno', NOMBRE]).ok, true, 'un nombre inventado que no esta en ninguna lista pasa');
 });

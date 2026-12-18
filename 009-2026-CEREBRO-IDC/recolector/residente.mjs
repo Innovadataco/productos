@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { leerConfig, SALIDAS } from './config.mjs';
 import { recolectar as recolectarReal, dependenciasReales } from './recolectar.mjs';
 import { crearGit } from './git.mjs';
+import { AVISO_SIN_NOMBRE } from './nombre-dueno.mjs';
 import { crearCandado } from './candado.mjs';
 import { crearMemoriaFuentes } from './memoria-fuentes.mjs';
 import { crearBucle, crearEntregaPorContenido } from './bucle.mjs';
@@ -220,4 +221,9 @@ function esElPrograma() {
   }
 }
 
-if (esElPrograma()) ejecutarPrograma(process);
+if (esElPrograma()) {
+  // Sin `--nombre-dueno` el nombre no se limpia: una linea fija por stderr, UNA vez por arranque (no por corrida; solo si la configuracion vale).
+  const configurada = leerConfig(process.argv.slice(2));
+  if (configurada.ok && configurada.valor.nombreDueno === null) escribirAviso(AVISO_SIN_NOMBRE);
+  ejecutarPrograma(process);
+}

@@ -36,7 +36,9 @@ const FALLA = (paso, codigo, salida) => ({ ok: false, paso, codigo, salida });
 
 test('recolectar: con todas las fuentes en orden entrega foto.json y avanza el estado', async () => {
   await conTemporal(async (d) => {
-    const esc = await montarEscenario(d);
+    // Con un nombre configurado (inventado): sin limpieza, `dependenciasReales` avisa y la foto NOMINAL pasa a ATENCION.
+    const base = await montarEscenario(d);
+    const esc = { ...base, config: { ...base.config, nombreDueno: 'Zeltrion' } };
     const { deps } = conEspias(esc);
     const r = await correr(esc, deps);
     assert.deepEqual({ ...r }, { ok: true, valor: true });
@@ -356,7 +358,7 @@ test('recolectar: dependenciasReales ya no trae detectores y la compuerta nunca 
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     const base = dependenciasReales({ config: esc.config, validarFoto: simulado, git });
-    assert.deepEqual(Object.keys(base).sort(), ['cacheHistorial', 'entregar', 'entregarMonitor', 'git', 'guardarEstado', 'guardarHistorial', 'guardarSesiones', 'leerCommits', 'leerDespliegues', 'leerEstadoSesiones', 'leerProgramadas', 'leerTablero', 'marcaDecide', 'validarFoto']);
+    assert.deepEqual(Object.keys(base).sort(), ['avisoSinNombre', 'cacheHistorial', 'entregar', 'entregarMonitor', 'git', 'guardarEstado', 'guardarHistorial', 'guardarSesiones', 'leerCommits', 'leerDespliegues', 'leerEstadoSesiones', 'leerProgramadas', 'leerTablero', 'limpiaNombre', 'marcaDecide', 'validarFoto']);
     let llamado = 0;
     const deps = { ...base, detectar: () => { llamado += 1; return { ok: false }; } };
     assert.equal((await correr(esc, deps)).ok, true);

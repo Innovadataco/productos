@@ -1,14 +1,16 @@
 /**
  * Entrada de linea de comandos del recolector. No imprime nada: lo unico que sale
  * es el codigo de salida (config.mjs), que `scripts/recolectar.sh` traduce a la
- * plantilla fija del aviso. El validador de F2 se carga de `sitio/esquema/` en
- * el momento de correr; si no se puede cargar, es paso 2 ESQUEMA.
+ * plantilla fija del aviso. La unica linea que escribe, como programa y sin `--nombre-dueno`, es `AVISO_SIN_NOMBRE`
+ * (una vez, por stderr). El validador de F2 se carga de `sitio/esquema/` en el momento de correr; si no se puede
+ * cargar, es paso 2 ESQUEMA.
  */
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { leerConfig, SALIDAS } from './config.mjs';
 import { recolectar, dependenciasReales } from './recolectar.mjs';
 import { crearGit } from './git.mjs';
+import { AVISO_SIN_NOMBRE } from './nombre-dueno.mjs';
 
 /**
  * @param {string[]} argv opciones `--nombre valor`
@@ -45,5 +47,8 @@ function esElPrograma() {
 
 if (esElPrograma()) {
   process.on('uncaughtException', () => process.exit(1));
+  // Sin `--nombre-dueno` el nombre no se limpia: una linea fija por stderr, UNA vez por proceso (solo si la configuracion vale).
+  const configurada = leerConfig(process.argv.slice(2));
+  if (configurada.ok && configurada.valor.nombreDueno === null) process.stderr.write(`${AVISO_SIN_NOMBRE}\n`);
   ejecutar(process.argv.slice(2)).then((codigo) => process.exit(codigo), () => process.exit(1));
 }

@@ -34,10 +34,14 @@ const FALLO = Object.freeze({ ok: false, escrito: false });
 /** @returns {string} `AAAA-MM-DD` de Bogota */
 const fechaDe = (ms) => generada(ms).slice(0, 10);
 
-/** El evento con SOLO sus seis campos y el titulo enmascarado; `null` si no valida. */
-function normalizar(e) {
+/**
+ * El evento con SOLO sus seis campos y el titulo enmascarado (y sin el nombre del dueno si hay `limpia`: tras cortar, la
+ * limpieza deja el resultado dentro del tope); `null` si no valida. Idempotente.
+ */
+function normalizar(e, limpia) {
   if (e === null || typeof e !== 'object') return null;
-  const titulo = typeof e.titulo === 'string' ? cortar(enmascararTexto(e.titulo), MONITOR_TOPE_TEXTO) : null;
+  const cortado = typeof e.titulo === 'string' ? cortar(enmascararTexto(e.titulo), MONITOR_TOPE_TEXTO) : null;
+  const titulo = limpia === null || cortado === null ? cortado : limpia.limpiar(cortado, MONITOR_TOPE_TEXTO);
   const limpio = {
     ms: e.ms, proyecto: e.proyecto ?? null, tipo: e.tipo, etapa: e.etapa ?? null, rol: e.rol ?? null, titulo: titulo === '' ? null : titulo,
   };
@@ -71,20 +75,28 @@ async function podar(carpeta, ahoraMs) {
   }
 }
 
-/** @returns {Promise<{estado: 'ausente'|'bloqueado'|'ilegible'|'ok', eventos: object[]}>} el archivo del dia tal como esta en disco */
-async function leerDia(ruta) {
+/**
+ * @returns {Promise<{estado: 'ausente'|'bloqueado'|'ilegible'|'ok', eventos: object[], claves: Set<string>}>} el archivo del
+ *   dia: `eventos` ya limpios y revalidados (el que no valida se descarta) y `claves` las del disco TAL COMO ESTAN, para
+ *   saber si la limpieza cambio algo
+ */
+async function leerDia(ruta, limpia) {
+  const sinDatos = (estado) => ({ estado, eventos: [], claves: new Set() });
   const st = await fs.lstat(ruta).catch((err) => (err?.code === 'ENOENT' ? undefined : null));
-  if (st === undefined) return { estado: 'ausente', eventos: [] };
-  if (st === null || !st.isFile()) return { estado: 'bloqueado', eventos: [] };
+  if (st === undefined) return sinDatos('ausente');
+  if (st === null || !st.isFile()) return sinDatos('bloqueado');
   const abierto = await abrirRegular(ruta);
-  if (!abierto.ok) return { estado: 'ilegible', eventos: [] };
+  if (!abierto.ok) return sinDatos('ilegible');
   const { manejador, st: abierta } = abierto.valor;
   try {
-    if (abierta.size > HISTORIAL_TAMANO_MAX_BYTES) return { estado: 'ilegible', eventos: [] };
+    if (abierta.size > HISTORIAL_TAMANO_MAX_BYTES) return sinDatos('ilegible');
     const v = validarHistorial(await manejador.readFile({ encoding: 'utf8' }));
-    return v.ok ? { estado: 'ok', eventos: [...v.historial.eventos] } : { estado: 'ilegible', eventos: [] };
+    if (!v.ok) return sinDatos('ilegible');
+    const crudos = [...v.historial.eventos];
+    const eventos = limpia === null ? crudos : crudos.map((e) => normalizar(e, limpia)).filter((e) => e !== null);
+    return { estado: 'ok', eventos, claves: new Set(crudos.map(claveDe)) };
   } catch {
-    return { estado: 'ilegible', eventos: [] };
+    return sinDatos('ilegible');
   } finally {
     await manejador.close().catch(() => {});
   }
@@ -105,10 +117,13 @@ function serializar(eventos) {
 }
 
 /**
- * @param {{dir: string, registrar?: (linea: string) => void}} datos `dir` es la carpeta de estado (`--estado`)
+ * @param {{dir: string, registrar?: (linea: string) => void, limpia?: {limpiar: Function}|null}} datos `dir` es la carpeta de
+ *   estado (`--estado`); `limpia` es el objeto de `crearLimpiaNombre` (null = sin limpieza, como antes): se aplica al
+ *   titulo al escribir y al releer el archivo del dia, que se reescribe limpio si traia el nombre (los dias anteriores
+ *   no se tocan: quedan hasta la poda)
  * @returns {Readonly<{guardar: (datos: {eventos: ReadonlyArray<object>, ahoraMs: number}) => Promise<{ok: boolean, escrito: boolean}>}>}
  */
-export function crearHistorial({ dir, registrar = () => {} }) {
+export function crearHistorial({ dir, registrar = () => {}, limpia = null }) {
   const carpeta = path.join(dir, SUBCARPETA);
   const memoria = { dia: null, eventos: new Map(), poda: null };
   const avisar = () => { try { registrar(AVISO_HISTORIAL); } catch { /* un aviso que falla no tumba nada */ } };
@@ -122,13 +137,13 @@ export function crearHistorial({ dir, registrar = () => {} }) {
       memoria.poda = dia;
     }
     const inicio = inicioDiaBogota(ahoraMs);
-    const nuevos = eventos.filter((e) => e?.ms >= inicio && e.ms < inicio + DIA_MS).map(normalizar).filter((e) => e !== null);
+    const nuevos = eventos.filter((e) => e?.ms >= inicio && e.ms < inicio + DIA_MS).map((e) => normalizar(e, limpia)).filter((e) => e !== null);
     for (const e of nuevos) memoria.eventos.set(claveDe(e), e);
     const ruta = path.join(carpeta, `${dia}.json`);
-    const disco = await leerDia(ruta);
+    const disco = await leerDia(ruta, limpia);
     if (disco.estado === 'bloqueado') return avisarYFallar();
     if (disco.estado === 'ilegible') avisar();
-    const enDisco = new Set(disco.eventos.map(claveDe));
+    const enDisco = disco.claves;
     const todos = new Map([...disco.eventos.map((e) => [claveDe(e), e]), ...memoria.eventos]);
     const { texto, quedan } = serializar([...todos.values()]);
     memoria.eventos = new Map(quedan.map((e) => [claveDe(e), e]));

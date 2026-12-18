@@ -10,13 +10,26 @@
 import { derivarMonitor } from './monitor.mjs';
 import { PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
 import { crearMarcaDecide } from './marca-decide.mjs';
+import { limpiarTodo } from './nombre-dueno.mjs';
 import { validarMonitor } from '../sitio/esquema/validar-monitor.mjs';
+import { MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA } from '../sitio/esquema/monitor-esquema.mjs';
 
 const PASO_DERIVAR = 1;
 const PASO_ESQUEMA = 2;
 const PASO_ENTREGA = 4;
 
 const fallaDe = (paso, codigo) => Object.freeze({ ok: false, paso, codigo });
+
+/**
+ * Tope del esquema `monitor-2` de cada clave de texto libre (`titulo` y `objetivo` de 300; `herramienta`, `rol`, `de`, `para`,
+ * `nombre` y `cron` de 80). Toda otra clave (ids, listas cerradas, fechas) no lleva tope aqui: el validador la acota.
+ */
+const TOPE_POR_CLAVE = Object.freeze({
+  titulo: MONITOR_TOPE_TEXTO, objetivo: MONITOR_TOPE_TEXTO,
+  herramienta: MONITOR_TOPE_HERRAMIENTA, rol: MONITOR_TOPE_HERRAMIENTA, de: MONITOR_TOPE_HERRAMIENTA, para: MONITOR_TOPE_HERRAMIENTA,
+  nombre: MONITOR_TOPE_HERRAMIENTA, cron: MONITOR_TOPE_HERRAMIENTA,
+});
+const topeDe = (clave) => (Object.hasOwn(TOPE_POR_CLAVE, clave) ? TOPE_POR_CLAVE[clave] : undefined);
 
 /** El TABLERO opcional: una lista vacia si no hay, no se puede leer o la lectura lanza. */
 async function leerTableroSeguro(deps) {
@@ -48,10 +61,13 @@ async function esValido(texto, deps) {
   }
 }
 
-/** El historial del dia: ni una falla ni una excepcion cambian el resultado del monitor. */
+/**
+ * El historial del dia, con los titulos ya sin el nombre del dueno (el almacen tambien limpia, es idempotente): ni una falla
+ * ni una excepcion cambian el resultado del monitor, y si limpiar lanza no se guarda nada.
+ */
 async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
   try {
-    await deps.guardarHistorial?.({ eventos, ahoraMs });
+    await deps.guardarHistorial?.({ eventos: limpiarTodo(eventos, deps.limpiaNombre ?? null, topeDe), ahoraMs });
   } catch {
     // el almacen avisa por su cuenta; un fallo no corta el monitor
   }
@@ -68,7 +84,10 @@ export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
     const programadas = await leerProgramadasSeguro(deps, ahoraMs);
     // La marca de decision (`--marca-decide`) llega como literal en `deps.marcaDecide`; sin ella (o invalida) no hay marca.
     const marcaDecide = crearMarcaDecide(deps.marcaDecide);
-    const { monitor, historial } = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, marcaDecide, ahoraMs });
+    // La marca, el conteo DECIDE y los eventos DECISION salen del texto CRUDO, dentro de `derivarMonitor`; despues se limpia todo lo que sale.
+    const derivado = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, marcaDecide, ahoraMs });
+    const { historial } = derivado;
+    const monitor = limpiarTodo(derivado.monitor, deps.limpiaNombre ?? null, topeDe);
     paso = PASO_ESQUEMA;
     const bytes = Buffer.from(`${JSON.stringify(monitor)}\n`, 'utf8');
     if (!(await esValido(bytes.toString('utf8'), deps))) return fallaDe(PASO_ESQUEMA, 'ESQUEMA');
