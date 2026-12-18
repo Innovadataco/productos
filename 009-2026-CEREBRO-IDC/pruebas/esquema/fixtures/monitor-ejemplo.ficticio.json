@@ -250,7 +250,7 @@
  "programadas": [
   {
    "nombre": "Parte diario de fábrica",
-   "cron": "3 7 * * 1-5",
+   "cron": "0 7 * * 1-5",
    "activa": true,
    "ultima": "2026-12-17T07:03:00-05:00",
    "proxima": "2026-12-18T07:00:00-05:00",

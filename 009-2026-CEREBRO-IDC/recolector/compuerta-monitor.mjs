@@ -1,13 +1,14 @@
 /**
  * Compuerta del Monitor de trabajo, DESPUES de la de la foto y sin tocarla (misma forma: derivar, validar, entregar):
- * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO opcional; 2) valida los MISMOS bytes
+ * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO y las programadas opcionales; 2) valida los MISMOS bytes
  * con el validador portable `monitor-1`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
  * los eventos en el historial del dia (`historial-monitor.mjs`). Los pasos conservan el numero de la compuerta de la
- * foto (1 derivar, 2 esquema, 4 entrega). El historial y el TABLERO NUNCA cortan: su falla no cambia el resultado.
+ * foto (1 derivar, 2 esquema, 4 entrega). El historial, el TABLERO y las programadas NUNCA cortan: su falla no cambia el resultado.
  * Con todo inyectado y sin lanzar: `{ok: true, valor: {monitor, bytes}}` o `{ok: false, paso, codigo}`; una excepcion
  * sin clasificar es `CAIDA` del paso donde ocurrio, sin su texto.
  */
 import { derivarMonitor } from './monitor.mjs';
+import { PROGRAMADAS_VACIAS } from './monitor-programadas.mjs';
 import { validarMonitor } from '../sitio/esquema/validar-monitor.mjs';
 
 const PASO_DERIVAR = 1;
@@ -23,6 +24,16 @@ async function leerTableroSeguro(deps) {
     return r?.ok === true && Array.isArray(r.valor) ? r.valor : [];
   } catch {
     return [];
+  }
+}
+
+/** Las tareas programadas opcionales: lo que da `deps.leerProgramadas(ahoraMs)`, o las vacias si no hay, falla o lanza. */
+async function leerProgramadasSeguro(deps, ahoraMs) {
+  try {
+    const r = await deps.leerProgramadas?.(ahoraMs);
+    return r !== null && typeof r === 'object' && !Array.isArray(r) ? r : PROGRAMADAS_VACIAS;
+  } catch {
+    return PROGRAMADAS_VACIAS;
   }
 }
 
@@ -46,14 +57,15 @@ async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function}}} datos
+ * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function, leerProgramadas?: Function}}} datos
  * @returns {Promise<Readonly<{ok: true, valor: {monitor: object, bytes: Buffer}}|{ok: false, paso: number, codigo: string}>>}
  */
 export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
   let paso = PASO_DERIVAR;
   try {
     const tablero = await leerTableroSeguro(deps);
-    const { monitor, historial } = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, ahoraMs });
+    const programadas = await leerProgramadasSeguro(deps, ahoraMs);
+    const { monitor, historial } = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, ahoraMs });
     paso = PASO_ESQUEMA;
     const bytes = Buffer.from(`${JSON.stringify(monitor)}\n`, 'utf8');
     if (!(await esValido(bytes.toString('utf8'), deps))) return fallaDe(PASO_ESQUEMA, 'ESQUEMA');

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { validarMonitor, validarHistorial, validarEventoHistorial } from '../../sitio/esquema/validar-monitor.mjs';
+import { validarMonitor, validarHistorial, validarEventoHistorial, validarProgramada } from '../../sitio/esquema/validar-monitor.mjs';
 import { MARCA_DECIDE } from '../../sitio/esquema/marcas.mjs';
 import { MARCA_DECIDE as REEXPORTADA } from '../../sitio/app/grafo-bandeja.mjs';
 
@@ -229,4 +229,33 @@ test('INV: el codigo de una fila INV es siempre vacio; herramienta con 008/inv o
   const ahora = (herramienta) => monitor({ proyecto: { ahora: { rol: 'r', herramienta, objetivo: null, origen: 'dato' } } });
   for (const h of ['inv-008', 'Inversiones', 'x 008', 'INV']) assert.equal(codigo(ahora(h)), 'CONDICION', h);
   for (const h of ['Browser', 'MCP', 'claude-artifacts', 'git commit']) assert.equal(validar(ahora(h)).ok, true, h);
+});
+
+test('PROGRAMADA: el nombre y el cron pasan por el filtro de texto (008/inv/inversiones, ruta, commit) en monitor.json', () => {
+  const con = (extra) => {
+    const m = monitor();
+    m.programadas = [{ ...m.programadas[0], ...extra }, ...m.programadas.slice(1)];
+    return m;
+  };
+  assert.equal(validar(con({})).ok, true);
+  for (const nombre of ['Respaldo inv', 'Respaldo 008', 'Cierre de Inversiones', '/Users/x/y', 'revisa ~/otra/ruta', 'tarea a1b2c3d4e5f6']) assert.equal(codigo(con({ nombre })), 'CONDICION', nombre);
+  for (const cron of ['/Users/x/y', '/private/tmp/z']) assert.equal(codigo(con({ cron })), 'CONDICION', cron);
+  assert.equal(validar(con({ nombre: 'Parte de fábrica abcdef y 1234567' })).ok, true, 'ni hex sin cifra ni numero');
+});
+
+test('validarProgramada: acepta una fila del fixture y rechaza campo de mas, lista, formato y filtro de texto', () => {
+  const fila = JSON.parse(FIXTURE).programadas[0];
+  const r = validarProgramada(fila);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.programada, fila);
+  assert.equal(Object.isFrozen(r.programada), true);
+  for (const f of JSON.parse(FIXTURE).programadas) assert.equal(validarProgramada(f).ok, true, f.nombre);
+  assert.equal(validarProgramada({ ...fila, id: 'x' }).codigo, 'CAMPO');
+  assert.equal(validarProgramada({ ...fila, estado: 'RARO' }).codigo, 'LISTA');
+  assert.equal(validarProgramada({ ...fila, proxima: 'manana' }).codigo, 'FORMATO');
+  assert.equal(validarProgramada({ ...fila, nombre: 'Respaldo inv' }).codigo, 'CONDICION');
+  assert.equal(validarProgramada({ ...fila, nombre: '/Users/x/y' }).codigo, 'CONDICION');
+  assert.equal(validarProgramada({ ...fila, cron: '/home/x/y' }).codigo, 'CONDICION');
+  assert.equal(validarProgramada({ ...fila, nombre: 'tarea a1b2c3d4e5f6' }).codigo, 'CONDICION');
+  for (const malo of [null, undefined, 1n, 'x', []]) assert.equal(validarProgramada(malo).ok, false, String(malo));
 });

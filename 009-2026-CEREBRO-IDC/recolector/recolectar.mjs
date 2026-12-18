@@ -13,7 +13,7 @@ import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
 import { cargarClaveUnion } from './clave-union.mjs';
 import fs from 'node:fs/promises';
-import { leerDespliegues } from './despliegues.mjs';
+import { leerDespliegues, EXEC_REAL } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
 import { RE_DIRECCION, sesionLocalValida } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
@@ -21,6 +21,7 @@ import { compuerta } from './compuerta.mjs';
 import { compuertaMonitor } from './compuerta-monitor.mjs';
 import { crearHistorial } from './historial-monitor.mjs';
 import { leerTablero } from './fuente-tablero.mjs';
+import { crearLectorProgramadas } from './programadas.mjs';
 import { fechaValida } from './tiempo.mjs';
 import { SALIDAS, salidaCaida } from './config.mjs';
 import { ok, congelar } from './resultado.mjs';
@@ -149,11 +150,15 @@ async function guardarSesionesEn(dir, estado) {
 
 /**
  * Dependencias reales a partir de la configuracion.
- * @param {{config: Record<string, string>, validarFoto: Function, git: Function, registrar?: (linea: string) => void}} datos
+ * @param {{config: Record<string, string>, validarFoto: Function, git: Function, registrar?: (linea: string) => void,
+ *   execFile?: Function, rutaPlutil?: string, rutaLaunchctl?: string}} datos
  *   `registrar` (solo el residente) recibe las lineas fijas de las fuentes, que sin el van a stderr; si se da, tambien
  *   queda en `deps.registrar` para la lectura de sesiones. Sin el, las `deps` son las de siempre (`principal.mjs`).
+ *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y
+ *   SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
+ *   El lector de programadas se crea aqui, una vez por proceso: su cache de 60 s vive tanto como las `deps`.
  */
-export function dependenciasReales({ config, validarFoto, git, registrar }) {
+export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl }) {
   const repos = {
     codigo: { ruta: config.repoCodigo, ref: REFERENCIAS.codigo },
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
@@ -161,6 +166,7 @@ export function dependenciasReales({ config, validarFoto, git, registrar }) {
   };
   const avisar = registrar ?? registrarLinea;
   const historial = crearHistorial({ dir: config.estado, registrar: avisar });
+  const programadas = crearLectorProgramadas({ config, registrar: avisar, execFile, rutaPlutil, rutaLaunchctl });
   return {
     git,
     leerCommits: crearLectorGit({ git, repos }),
@@ -172,10 +178,11 @@ export function dependenciasReales({ config, validarFoto, git, registrar }) {
     guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),
     guardarEstado: (estado) => guardarEstado({ dir: config.estado, estado }),
-    // Monitor de trabajo (despues de la foto): su entrega, su historial y el TABLERO opcional.
+    // Monitor de trabajo (despues de la foto): su entrega, su historial, el TABLERO y las programadas opcionales.
     entregarMonitor: (bytes) => entregar({ dir: config.entrega, bytes, nombre: 'monitor.json' }),
     guardarHistorial: historial.guardar,
     leerTablero: () => leerTableroOpcional(config, avisar),
+    leerProgramadas: (ahoraMs) => programadas.leer(ahoraMs),
   };
 }
 

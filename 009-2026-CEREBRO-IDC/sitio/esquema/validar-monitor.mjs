@@ -118,6 +118,9 @@ const PROGRAMADA = objeto({
   ultima: formato('iso', true),
   proxima: formato('iso', true),
   estado: lista('estado_programada'),
+}, (p) => {
+  sin008(p.nombre);
+  textoSeguro(p.cron);
 });
 
 /** La etapa y su origen van juntos: sin dato, inferida (PLAN, CONSTRUYE, REVISION) o dato (INTEGRA, DESPLIEGUE); DESPLIEGUE solo en 009. */
@@ -310,4 +313,20 @@ export function validarEventoHistorial(evento) {
   }
   const r = validarTexto(texto, { estructura: EVENTO, maximo: MONITOR_TAMANO_MAX_BYTES });
   return r.ok ? Object.freeze({ ok: true, evento: r.valor }) : r;
+}
+
+/**
+ * Valida una fila de programada ANTES de ponerla en `monitor.json`: la misma forma y las mismas reglas que en el monitor.
+ * @param {unknown} fila
+ * @returns {Readonly<{ok: true, programada: object} | {ok: false, codigo: string}>}
+ */
+export function validarProgramada(fila) {
+  let texto;
+  try {
+    texto = JSON.stringify(fila);
+  } catch {
+    return rechazo('JSON');
+  }
+  const r = validarTexto(texto, { estructura: PROGRAMADA, maximo: MONITOR_TAMANO_MAX_BYTES });
+  return r.ok ? Object.freeze({ ok: true, programada: r.valor }) : r;
 }
