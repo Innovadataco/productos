@@ -431,6 +431,10 @@ async function escenarioVivo(d) {
 const textoDeCarpeta = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'utf8')).join('\n');
 const lineas = (t) => t.split('\n').filter((l) => l !== '');
+// Lineas fijas que el programa real escribe segun la MAQUINA, no segun el nombre: sin `plutil` (el runner de CI es Linux) no se
+// puede leer el plist de la web. No son del aviso ni de la limpieza; el resto de stderr y stdout se exige exacto.
+const LINEAS_DEL_ENTORNO = new Set(['despliegues: el plist de la web no se pudo leer, ninguno queda EN PRODUCCION']);
+const lineasPropias = (t) => lineas(t).filter((l) => !LINEAS_DEL_ENTORNO.has(l));
 
 function lanzar(programa, argv, { listo = null } = {}) {
   return new Promise((resolver) => {
@@ -452,7 +456,7 @@ test('principal como programa: sin la opcion el aviso sale UNA vez por stderr y 
     assert.equal(x.codigo, 0, x.stderr);
     assert.equal(x.stdout, '');
     assert.deepEqual(lineas(x.stderr).filter((l) => l === AVISO_SIN_NOMBRE).length, 1);
-    assert.deepEqual(lineas(x.stderr), [AVISO_SIN_NOMBRE], 'ninguna otra linea');
+    assert.deepEqual(lineasPropias(x.stderr), [AVISO_SIN_NOMBRE], 'ninguna otra linea, salvo las que dependen de la maquina');
     assert.equal(JSON.parse(fs.readFileSync(path.join(esc.rutas.entrega, 'foto.json'), 'utf8')).cabecera.estado_general, 'ATENCION');
   });
 });
@@ -462,7 +466,8 @@ test('principal como programa: con la opcion valida no hay aviso, la foto es NOM
     const esc = await escenarioVivo(d);
     const x = await lanzar(PRINCIPAL, argvDe(esc.config, [OPCION, LITERAL]));
     assert.equal(x.codigo, 0, x.stderr);
-    assert.equal(x.stdout + x.stderr, '');
+    assert.deepEqual(lineasPropias(x.stdout + x.stderr), [], 'ni el aviso ni otra linea, salvo las que dependen de la maquina');
+    assert.equal(aparece(x.stdout + x.stderr), false);
     const foto = JSON.parse(fs.readFileSync(path.join(esc.rutas.entrega, 'foto.json'), 'utf8'));
     assert.equal(foto.cabecera.estado_general, 'NOMINAL');
     assert.ok(foto.bandeja.some((i) => i.titulo.includes('Direcci\u00f3n') && i.cuerpo.includes('DIRECCI\u00d3N')));
