@@ -1,6 +1,6 @@
 /**
  * Decision del dueno (ESPECIFICACION v0.19): la foto lleva el contenido real, sin filtro de
- * privacidad, SALVO el texto de los mensajes entre sesiones (SESION_MSG), que no sale (orden de Jelk, 17-12).
+ * privacidad, SALVO el texto de los mensajes entre sesiones (SESION_MSG), que no sale (orden de Dirección, 17-12).
  * Lo que SI vale y fijan estas pruebas: esquema cerebro-2, foto.json en modo 600, el texto de la BANDEJA y la
  * ultima accion de las sesiones llegan tal cual dentro de los topes, y el estado en disco no guarda texto de la BANDEJA. Datos inventados: el repo es publico.
  */

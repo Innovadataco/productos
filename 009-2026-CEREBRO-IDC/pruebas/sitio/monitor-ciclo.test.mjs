@@ -174,7 +174,7 @@ test('Reanudar y volver a ver la pestaña reactivan aunque haya una lectura colg
 test('una respuesta que declara más de 256 KiB se rechaza ANTES de leer el cuerpo; el texto demasiado grande también', async () => {
   const { e, ciclo, tic } = entorno();
   let leido = false;
-  e.respuestas.push(() => ({ ok: true, status: 200, headers: { get: () => String(256 * 2 ** 10 + 1) }, text: async () => { leido = true; return TEXTO; } }), ok(`{"esquema":"monitor-1","proyectos":[],"x":"${'a'.repeat(256 * 2 ** 10)}"}`));
+  e.respuestas.push(() => ({ ok: true, status: 200, headers: { get: () => String(256 * 2 ** 10 + 1) }, text: async () => { leido = true; return TEXTO; } }), ok(`{"esquema":"monitor-2","proyectos":[],"x":"${'a'.repeat(256 * 2 ** 10)}"}`));
   ciclo.iniciar();
   await ciclo.espera();
   assert.equal(leido, false);

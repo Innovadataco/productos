@@ -1,11 +1,13 @@
 /**
- * `programadas` de `monitor.json` (contrato `monitor-1`): derivacion PURA, sin disco ni reloj, de lo que leyeron
+ * `programadas` de `monitor.json` (contrato `monitor-2`): derivacion PURA, sin disco ni reloj, de lo que leyeron
  * `fuente-programadas-app.mjs` (la app) y `fuente-launchd.mjs` (los plists `com.idc.*` y el codigo de `launchctl`).
  *
  * Forma de entrada (la que entrega `programadas.mjs`):
  *   `{app: [{displayName, cronExpression, enabled, lastRunAt}], launchd: {filas: [fila de leerPlistsIdc], estados: Map|null}}`
  *   donde `estados` va de la etiqueta (sin `com.idc.`) a su ultimo codigo de salida, o `null` si launchctl fallo.
- * Forma de salida: filas congeladas `{nombre, cron, activa, ultima, proxima, estado}`, sin mas claves (ni id).
+ * Forma de salida: filas congeladas `{nombre, cron, activa, ultima, proxima, estado}`, sin mas claves (ni id), o `null`
+ * («sin dato»): la entrada es `PROGRAMADAS_SIN_DATO` (no hay fuente configurada o una configurada no se pudo leer) o no es un
+ * objeto. `[]` solo significa que se leyeron las fuentes y no hay tareas.
  *
  * App: el estado es OK si hay ultima corrida y, si no, SIN_DATO (no hay fuente de FALLO). La proxima solo existe
  * si esta activa y la expresion es valida. launchd: la ultima corrida no se observa (`ultima` null); un intervalo no
@@ -23,8 +25,8 @@ import { enmascarar, nombraReservado } from './monitor-eventos.mjs';
 import { MONITOR_PROGRAMADAS_MAX, MONITOR_TOPE_HERRAMIENTA } from '../sitio/esquema/monitor-esquema.mjs';
 import { validarProgramada } from '../sitio/esquema/validar-monitor.mjs';
 
-/** Sin programadas: lo que se usa si no hay fuentes o una fuente no se pudo leer. */
-export const PROGRAMADAS_VACIAS = congelar({ app: [], launchd: { filas: [], estados: null } });
+/** «Sin dato»: lo que se usa si no hay fuentes configuradas o una fuente configurada no se pudo leer. Deriva `null`, nunca `[]`. */
+export const PROGRAMADAS_SIN_DATO = congelar({ sinDato: true });
 
 const SEPARADOR = ' · ';
 const HORA_S = 3600;
@@ -131,13 +133,15 @@ function validas(lista, derivar) {
 }
 
 /**
- * @param {{app?: unknown, launchd?: unknown}} programadas lo que entrega `programadas.mjs` (cualquier otra forma da lista vacia)
+ * @param {{app?: unknown, launchd?: unknown, sinDato?: true}} programadas lo que entrega `programadas.mjs`: con `sinDato` o si no es
+ *   un objeto sale `null`; un objeto de otra forma, lista vacia
  * @param {number} ahoraMs
- * @returns {ReadonlyArray<{nombre: string, cron: string, activa: boolean, ultima: string|null, proxima: string|null, estado: string}>}
- *   a lo sumo `MONITOR_PROGRAMADAS_MAX`: primero las de la app, luego las de launchd, cada grupo por nombre
+ * @returns {ReadonlyArray<{nombre: string, cron: string, activa: boolean, ultima: string|null, proxima: string|null, estado: string}>|null}
+ *   a lo sumo `MONITOR_PROGRAMADAS_MAX`: primero las de la app, luego las de launchd, cada grupo por nombre; `null` si es sin dato
  */
 export function derivarProgramadas(programadas, ahoraMs) {
-  const origen = esObjeto(programadas) ? programadas : {};
+  if (!esObjeto(programadas) || programadas.sinDato === true) return null;
+  const origen = programadas;
   const launchd = esObjeto(origen.launchd) ? origen.launchd : {};
   const deLaApp = validas(origen.app, (t) => filaDeApp(t, ahoraMs));
   const deLaunchd = validas(launchd.filas, (f) => filaDeLaunchd(f, launchd.estados, ahoraMs));

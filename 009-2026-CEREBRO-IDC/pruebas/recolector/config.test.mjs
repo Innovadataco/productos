@@ -18,7 +18,7 @@ test('config: las opciones son la lista cerrada de once', () => {
 test('config: con las once opciones devuelve las once rutas con su nombre', () => {
   const r = leerConfig(completo());
   assert.equal(r.ok, true);
-  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio').sort(), Object.values(CLAVES).sort());
+  assert.deepEqual(Object.keys(r.valor).filter((k) => k !== 'integracionDetalle' && k !== 'dominioPropio' && k !== 'marcaDecide').sort(), Object.values(CLAVES).sort());
   for (const [opcion, clave] of Object.entries(CLAVES)) assert.equal(r.valor[clave], `/ruta/inventada${opcion}`);
   assert.ok(Object.isFrozen(r));
   assert.ok(Object.isFrozen(r.valor));
@@ -114,4 +114,49 @@ test('config: --integracion-detalle con otro valor, sin valor o repetida es CONF
   }
   assert.deepEqual({ ...leerConfig([...completo(), '--integracion-detalle']) }, FALLA);
   assert.deepEqual({ ...leerConfig([...completo(), '--integracion-detalle', 'si', '--integracion-detalle', 'no']) }, FALLA);
+});
+
+// --marca-decide <literal>: opcion propia (fuera de las once obligatorias), una sola vez, validada; el literal es inventado.
+const MARCA = '\u00b7 DECIDE Junta Ficticia';
+
+test('config: --marca-decide no es obligatoria y sin ella config.marcaDecide es null', () => {
+  assert.equal(OPCIONES.includes('--marca-decide'), false);
+  const r = leerConfig(completo());
+  assert.equal(r.ok, true);
+  assert.equal(r.valor.marcaDecide, null);
+});
+
+test('config: --marca-decide valida queda en config.marcaDecide, en cualquier posicion', () => {
+  assert.equal(leerConfig([...completo(), '--marca-decide', MARCA]).valor.marcaDecide, MARCA);
+  assert.equal(leerConfig(['--marca-decide', MARCA, ...completo()]).valor.marcaDecide, MARCA);
+  assert.equal(leerConfig([...completo(), '--marca-decide', 'a'.repeat(6)]).ok, true, '6 unidades');
+  assert.equal(leerConfig([...completo(), '--marca-decide', 'abcd\u00b7\u00b7']).ok, true, '4 letras, el minimo');
+  assert.equal(leerConfig([...completo(), '--marca-decide', 'a'.repeat(64)]).ok, true, '64 unidades');
+  assert.equal(leerConfig([...completo(), '--marca-decide', 'DECIDE\u00a0Junta']).ok, true, 'un espacio no ASCII dentro');
+});
+
+test('config: --marca-decide invalida es CONFIG', () => {
+  const malos = [
+    '', 'a'.repeat(5), 'a'.repeat(65), 'DECIDE \u0007 Junta', 'DECIDE\u200bJunta', 'DECIDE\tJunta', 'DECIDE\nJunta',
+    ' DECIDE Junta', 'DECIDE Junta ', '\u00a0DECIDE Junta', 'DECIDE Junta\u00a0', 'DECIDE  Junta', 'DECIDE \u00a0Junta',
+    '--DECIDE Junta', '--marca-decide', 'DECIDE Juntae\u0301', '\u2028DECIDE Junta', 'DECIDE\u2029Junta',
+    '\u00b7 123456 \u00b7', 'DECIDE Junta\ue000', 'DECIDE Junta\ufffd', 'abc\u00b7\u00b7\u00b7\u00b7\u00b7', 'a\u00b7\u00b7\u00b7\u00b7\u00b7', undefined, null, 5,
+  ];
+  for (const malo of malos) assert.deepEqual({ ...leerConfig([...completo(), '--marca-decide', malo]) }, FALLA, JSON.stringify(malo));
+});
+
+test('config: --marca-decide repetida es CONFIG, aunque los dos valores sean validos e iguales', () => {
+  assert.deepEqual({ ...leerConfig([...completo(), '--marca-decide', MARCA, '--marca-decide', 'DECIDE Otra Junta']) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...completo(), '--marca-decide', MARCA, '--marca-decide', MARCA]) }, FALLA);
+});
+
+test('config: --marca-decide sola o sin valor no reemplaza a las once obligatorias', () => {
+  assert.deepEqual({ ...leerConfig(['--marca-decide', MARCA]) }, FALLA);
+  assert.deepEqual({ ...leerConfig([...completo(), '--marca-decide']) }, FALLA);
+});
+
+test('config: el error de una --marca-decide invalida no lleva el valor', () => {
+  const r = leerConfig([...completo(), '--marca-decide', 'DECIDE  Junta-Secreta-Ficticia']);
+  assert.equal(r.ok, false);
+  assert.equal(JSON.stringify(r).includes('Secreta'), false);
 });

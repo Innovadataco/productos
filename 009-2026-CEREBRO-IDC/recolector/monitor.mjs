@@ -1,15 +1,16 @@
 /**
- * `monitor.json` (contrato `monitor-1`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
+ * `monitor.json` (contrato `monitor-2`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
  * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
  *
  * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
  * origen y la linea «ahora»; cuatro contadores; el estado del CEO IDC; la tira de eventos de 24 h (a lo sumo 300) y
  * el pulso de 48 intervalos de 30 s; y las tareas programadas (de la app y de launchd, `monitor-programadas.mjs`),
- * que vienen ya leidas por `programadas.mjs` y van vacias si no hay fuente.
+ * que vienen ya leidas por `programadas.mjs` y van en `null` («sin dato») si no hay fuente o una fuente no se pudo leer.
  * Nunca el cuerpo de un mensaje, un sha, una ruta ni un id de sesion. Todo texto pasa por `enmascararTexto`.
  *
  * [008]: su objetivo es siempre null y su titulo de proyecto es fijo; los titulos de eventos y mensajes de 008 o de
- * los roles de Inversiones no salen. El contador DECIDE_JELK cuenta los items abiertos de la BANDEJA con la marca.
+ * los roles de Inversiones no salen. El contador DECIDE cuenta los items abiertos de la BANDEJA que llevan la marca
+ * dada por `--marca-decide`; sin marca es `null` («sin dato»), nunca 0.
  * Tambien devuelve `historial`: los eventos de 24 h con su hora exacta para el almacen de 30 dias.
  */
 import { estadoRol, productoDeCarpeta } from './derivar.mjs';
@@ -18,11 +19,10 @@ import { derivarEventos, titulo, nombraReservado, nombreDeRol, enmascarar } from
 import { cortar } from './texto.mjs';
 import { congelar } from './resultado.mjs';
 import { ACTIVO_MS, MINUTO_MS } from './constantes.mjs';
-import { MARCA_DECIDE } from '../sitio/esquema/marcas.mjs';
 import { MONITOR_VERSION, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';
 import { RE_ETIQUETA_INV } from './etiqueta-inv.mjs';
-import { derivarProgramadas, PROGRAMADAS_VACIAS } from './monitor-programadas.mjs';
+import { derivarProgramadas, PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
 
 const ORDEN_ESTADO = congelar(['EN_PAUSA', 'ACTIVO', 'TRABAJANDO']);
 const TITULO_FIJO = congelar({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
@@ -104,8 +104,8 @@ function otrasFilas(tablero) {
   return filas;
 }
 
-/** Los items abiertos de la BANDEJA que piden decidir a Jelk. */
-const decideDe = (bandeja) => bandeja.filter((i) => MARCA_DECIDE.test(i.titulo)).length;
+/** Los items abiertos de la BANDEJA que llevan la marca dada (se mira el titulo CRUDO), o `null` («sin dato») si no hay marca. */
+const decideDe = (bandeja, marca) => (marca === null ? null : enteroAcotado(bandeja.filter((i) => marca.lleva(i.titulo)).length));
 
 /** El CEO IDC: TRABAJANDO si hizo algo hace menos de 2 min; ESPERANDO si tiene items abiertos; si no, sin dato. */
 function ceoIdc(leidos, ahoraMs) {
@@ -122,16 +122,18 @@ function ceoIdc(leidos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, programadas?: object, ahoraMs: number}} datos
- *   `programadas` tiene la forma que documenta `monitor-programadas.mjs` (por omision, vacia)
+ * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, programadas?: object, marcaDecide?: {lleva: (titulo: unknown) => boolean}|null, ahoraMs: number}} datos
+ *   `programadas` tiene la forma que documenta `monitor-programadas.mjs` (por omision, sin dato); `marcaDecide` es lo que da
+ *   `crearMarcaDecide` (`marca-decide.mjs`), o `null` (por omision): sin marca no hay contador DECIDE ni eventos DECISION
  * @returns {{monitor: object, historial: object[]}} `monitor.json` armado y congelado y los eventos del historial; validar y entregar es de `compuerta-monitor.mjs`
  */
-export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_VACIAS, ahoraMs }) {
+export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, ahoraMs }) {
+  const marca = typeof marcaDecide?.lleva === 'function' ? marcaDecide : null;
   const despliegues = leidos.despliegues ?? [];
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
   const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues, ahoraMs }));
   const proyectos = [...desarrollo.map(({ _estadoRol, ...fila }) => fila), ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
-  const { eventos, historial, pulso } = derivarEventos({ leidos, despliegues, ahoraMs });
+  const { eventos, historial, pulso } = derivarEventos({ leidos, despliegues, marcaDecide: marca, ahoraMs });
   return {
     monitor: congelar({
       esquema: MONITOR_VERSION,
@@ -139,7 +141,7 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
       contadores: {
         trabajando: desarrollo.filter((p) => p._estadoRol === 'TRABAJANDO').length,
         en_revision: desarrollo.filter((p) => p.etapa.valor === 'REVISION').length,
-        decide_jelk: enteroAcotado(decideDe(leidos.bandeja)),
+        decide_direccion: decideDe(leidos.bandeja, marca),
         agentes: enteroAcotado(desarrollo.reduce((suma, p) => suma + p.agentes, 0)),
       },
       ceo_idc: ceoIdc(leidos, ahoraMs),

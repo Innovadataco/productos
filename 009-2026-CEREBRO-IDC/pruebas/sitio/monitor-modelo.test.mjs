@@ -1,5 +1,5 @@
 // @ts-check
-/** Lógica pura del Mapa vivo (monitor-1): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
+/** Lógica pura del Mapa vivo (monitor-2): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import {
   leerMonitor, ETAPAS, ESTADOS_PROYECTO, AREAS, columnaEtapa, nodoEtapa, filasRecorrido, bandasPorArea,
   tira24h, historial, cambios, alturaPulso, haceTexto, orbitas, TOPE_MONITOR_BYTES, HORAS_TIRA, sinClasificar, aBogota,
 } from '../../sitio/app/monitor-modelo.mjs';
+import { MONITOR_VERSION } from '../../sitio/esquema/monitor-esquema.mjs';
 
 const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 /** @param {(o: any) => void} [mutar] @returns {any} */
@@ -20,16 +21,16 @@ test('leerMonitor: el fixture es válido y trae 10 proyectos, 8 eventos, 3 progr
   assert.equal(m.eventos.length, 8);
   assert.equal(m.programadas.length, 3);
   assert.equal(m.pulso.length, 48);
-  assert.deepEqual(m.contadores, { trabajando: 2, enRevision: 1, decideJelk: 1, agentes: 4 });
+  assert.deepEqual(m.contadores, { trabajando: 2, enRevision: 1, decideDireccion: 1, agentes: 4 });
 });
 
 test('leerMonitor: rechaza texto vacío, no JSON, esquema distinto, proyectos que no es lista, y lo que pasa del tope de 256 KiB', () => {
-  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-1","proyectos":{}}', '{"esquema":"monitor-1"}']) {
+  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-3","proyectos":[]}', '{"esquema":"monitor-2","proyectos":{}}', '{"esquema":"monitor-2"}']) {
     assert.equal(leerMonitor(malo).ok, false, malo);
   }
   assert.equal(leerMonitor(/** @type {any} */ (7)).ok, false);
   assert.equal(TOPE_MONITOR_BYTES, 256 * 2 ** 10);
-  assert.equal(leerMonitor(`{"esquema":"monitor-1","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
+  assert.equal(leerMonitor(`{"esquema":"monitor-2","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
 });
 
 test('leerMonitor: campos faltantes o null no rompen: el [008] sin objetivo, sin título, sin etapa y sin ahora quedan en valores vacíos explícitos', () => {
@@ -53,10 +54,10 @@ test('leerMonitor: campos faltantes o null no rompen: el [008] sin objetivo, sin
   assert.equal(proy(m, 'i1').fecha, '');
   assert.equal(proy(m, 'i2').agentes, 0);
   assert.equal(m.ceo.estado, 'SIN_DATO');
-  assert.deepEqual(m.contadores, { trabajando: null, enRevision: null, decideJelk: null, agentes: null });
+  assert.deepEqual(m.contadores, { trabajando: null, enRevision: null, decideDireccion: null, agentes: null });
   assert.deepEqual(m.pulso, []);
   assert.deepEqual(m.eventos, []);
-  assert.deepEqual(m.programadas, []);
+  assert.equal(m.programadas, null, 'sin la clave `programadas` no hay dato: null, no una lista vacía');
 });
 
 test('leerMonitor: un valor fuera de las listas no se finge: etapa inválida pasa a sin dato, origen desconocido es sin_dato, estado desconocido queda null', () => {
@@ -236,4 +237,37 @@ test('aBogota: convierte Z, +00:00 y otros desfases a America/Bogota (-05:00); s
   assert.deepEqual(aBogota('2026-01-01T00:00:00Z'), { dia: '12-31', hora: '19:00' });
   assert.deepEqual(aBogota('2026-12-18T07:03'), null, 'sin zona no se adivina');
   for (const x of ['', null, undefined, 5, 'ayer', '2026-13-40T99:99:00Z']) assert.equal(aBogota(x), null, String(x));
+});
+
+test('leerMonitor: acepta exactamente `monitor-2` y rechaza `monitor-1` con «esquema distinto»', () => {
+  const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
+  assert.equal(con('monitor-2').ok, true);
+  assert.deepEqual(con('monitor-1'), { ok: false, motivo: 'esquema distinto' });
+  for (const otro of ['monitor-3', 'monitor-20', 'Monitor-2', 'monitor-2 ', ' monitor-2', 'monitor-', '2', '']) assert.equal(con(otro).ok, false, otro);
+  assert.equal(leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema: 2 })).ok, false);
+});
+
+test('leerMonitor: la versión que acepta es la constante del esquema (MONITOR_VERSION): web y recolector no se separan', () => {
+  assert.equal(MONITOR_VERSION, 'monitor-2');
+  const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
+  assert.equal(con(MONITOR_VERSION).ok, true);
+  assert.deepEqual(con(`${MONITOR_VERSION}x`), { ok: false, motivo: 'esquema distinto' });
+});
+
+test('contadores: decide_direccion entero queda entero, 0 queda 0 (no es «sin dato») y null o un valor que no es entero ≥ 0 queda null', () => {
+  const decide = (/** @type {unknown} */ v) => monitor((o) => { o.contadores.decide_direccion = v; }).contadores.decideDireccion;
+  assert.equal(decide(0), 0);
+  assert.equal(decide(7), 7);
+  for (const malo of [null, -1, 1.5, '3', true, [], {}]) assert.equal(decide(malo), null, JSON.stringify(malo));
+  assert.equal(monitor((o) => { delete o.contadores.decide_direccion; }).contadores.decideDireccion, null);
+  const resto = monitor((o) => { o.contadores.decide_direccion = null; }).contadores;
+  assert.deepEqual(resto, { trabajando: 2, enRevision: 1, decideDireccion: null, agentes: 4 }, 'los demás contadores siguen con su dato');
+});
+
+test('programadas: `null` es «sin dato» y se conserva null; `[]` es «sin tareas» y se conserva []; lo que no es arreglo es null', () => {
+  const prog = (/** @type {unknown} */ v) => monitor((o) => { o.programadas = v; }).programadas;
+  assert.equal(prog(null), null);
+  assert.deepEqual(prog([]), []);
+  for (const malo of [{}, 'x', 7, true, { length: 3 }]) assert.equal(prog(malo), null, JSON.stringify(malo));
+  assert.equal(prog([{ nombre: 'Tarea inventada', cron: '0 * * * *', activa: true, ultima: null, proxima: null, estado: 'OK' }]).length, 1);
 });

@@ -23,7 +23,7 @@ const PERMITIDAS = new Set([
   'DESFASE_BOGOTA_MIN', 'NIVEL_1_MS', 'NIVEL_2_MS', 'MAX_MENSAJES', 'TOQUE_MIN_PX', 'TOQUE_LINEA_MAX', 'MAX_ANUNCIADOS',
   'PESO_NORMAL', 'PESO_FABRICA_ODIN', 'MS_DIA', 'ANIO_MINIMO', 'EDAD_MAXIMA_MS', 'ADELANTO_MAXIMO_MS', 'HORAS_DIA', 'MIN_HORA',
   'SEG_MINUTO', 'FILAS_VISIBLES', 'ESPERA_INICIAL_MS', 'ESPERA_MAXIMA_MS', 'SILENCIO_MAXIMO_MS', 'VARIACION', 'LARGO_LINEA',
-  // Mapa vivo (monitor-1): dibujo y presentación; TOPE_MONITOR_BYTES es el tope propio del contrato de monitor.json (256 KiB), no un tope de foto.json.
+  // Mapa vivo (monitor-2): dibujo y presentación; TOPE_MONITOR_BYTES es el tope propio del contrato de monitor.json (256 KiB), no un tope de foto.json.
   'MAX_FILAS', 'COLUMNAS', 'ALTURAS', 'PUNTOS', 'TOPE_FILAS', 'TOPE_MONITOR_BYTES', 'HORAS_TIRA', 'LARGO_TEXTO', 'TOPE_ORBITAS', 'ALTURA_MAX_PULSO', 'PULSO_LARGO', 'MAX_AVISOS', 'DESTELLO_MS',
 ]);
 

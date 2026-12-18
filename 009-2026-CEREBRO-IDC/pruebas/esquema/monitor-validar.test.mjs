@@ -1,8 +1,9 @@
-// Validador portable de `monitor.json` (esquema `monitor-1`) y del historial del monitor. Datos inventados.
+// Validador portable de `monitor.json` (esquema `monitor-2`) y del historial del monitor. Datos inventados.
 import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { validarMonitor, validarHistorial, validarEventoHistorial, validarProgramada } from '../../sitio/esquema/validar-monitor.mjs';
+import { MONITOR_VERSION, MONITOR_PROGRAMADAS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
 import { MARCA_DECIDE } from '../../sitio/esquema/marcas.mjs';
 import { MARCA_DECIDE as REEXPORTADA } from '../../sitio/app/grafo-bandeja.mjs';
 
@@ -44,7 +45,8 @@ test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, e
 });
 
 test('esquema distinto (incluida la foto cerebro-2) da ESQUEMA', () => {
-  for (const v of ['cerebro-2', 'monitor-2', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+  for (const v of ['cerebro-2', 'monitor-1', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+  assert.equal(MONITOR_VERSION, 'monitor-2');
 });
 
 test('listas cerradas: etapa, estado, area, origen, tipo de evento y estado de programada fuera de la lista dan LISTA', () => {
@@ -194,10 +196,57 @@ test('archivo de un dia: version 1 con hasta 2000 eventos y 512 KiB', () => {
   assert.equal(validarHistorial('no es json').codigo, 'JSON');
 });
 
-test('MARCA_DECIDE: una sola copia en sitio/esquema, reexportada por el grafo, con el comportamiento de siempre', () => {
+/** Un campo de contadores que el contrato no conoce (como el nombre que tenia antes de monitor-2): da CAMPO. */
+const CAMPO_AJENO = 'decide_otro';
+
+test('contadores.decide_direccion: entero >= 0 o null (sin dato); un campo ajeno y los valores raros se rechazan', () => {
+  assert.equal(JSON.parse(FIXTURE).contadores.decide_direccion, 1);
+  for (const v of [0, 1, 7]) assert.equal(validar(monitor({ contadores: { decide_direccion: v } })).ok, true, String(v));
+  const nulo = validar(monitor({ contadores: { decide_direccion: null } }));
+  assert.equal(nulo.ok, true, nulo.codigo);
+  assert.equal(nulo.monitor.contadores.decide_direccion, null);
+  for (const v of [-1, 2 ** 21]) assert.equal(codigo(monitor({ contadores: { decide_direccion: v } })), 'RANGO', String(v));
+  for (const v of ['1', 1.5, true, [], {}]) assert.equal(codigo(monitor({ contadores: { decide_direccion: v } })), 'TIPO', JSON.stringify(v));
+  const sinCampo = monitor();
+  delete sinCampo.contadores.decide_direccion;
+  assert.equal(codigo(sinCampo), 'CAMPO');
+});
+
+test('un campo de contadores ajeno al contrato da CAMPO (solo o junto al nuevo) y los demas contadores siguen sin admitir null', () => {
+  const viejo = monitor();
+  viejo.contadores = { ...viejo.contadores, [CAMPO_AJENO]: viejo.contadores.decide_direccion };
+  delete viejo.contadores.decide_direccion;
+  assert.equal(codigo(viejo), 'CAMPO');
+  const ambos = monitor({ contadores: { [CAMPO_AJENO]: 1 } });
+  assert.equal(codigo(ambos), 'CAMPO');
+  for (const c of ['trabajando', 'en_revision', 'agentes']) assert.equal(codigo(monitor({ contadores: { [c]: null } })), 'TIPO', c);
+});
+
+test('programadas: arreglo o null (sin dato); un objeto o un texto da TIPO y [] sigue siendo valido', () => {
+  const nula = validar(monitor({ raiz: { programadas: null } }));
+  assert.equal(nula.ok, true, nula.codigo);
+  assert.equal(nula.monitor.programadas, null);
+  const vacia = validar(monitor({ raiz: { programadas: [] } }));
+  assert.deepEqual([vacia.ok, [...vacia.monitor.programadas]], [true, []]);
+  for (const v of [{}, 'x', 0, true]) assert.equal(codigo(monitor({ raiz: { programadas: v } })), 'TIPO', JSON.stringify(v));
+  const sin = monitor();
+  delete sin.programadas;
+  assert.equal(codigo(sin), 'CAMPO');
+  const demas = monitor({ raiz: { programadas: Array.from({ length: MONITOR_PROGRAMADAS_MAX + 1 }, () => JSON.parse(FIXTURE).programadas[0]) } });
+  assert.equal(codigo(demas), 'RANGO');
+});
+
+test('las dos variantes sin dato juntas (decide null y programadas null) validan y no cambian nada mas', () => {
+  const m = monitor({ contadores: { decide_direccion: null }, raiz: { programadas: null } });
+  const r = validar(m);
+  assert.equal(r.ok, true, r.codigo);
+  assert.deepEqual([r.monitor.contadores.decide_direccion, r.monitor.programadas, r.monitor.proyectos.length], [null, null, 10]);
+});
+
+test('MARCA_DECIDE (solo la consola cerebro-2; el recolector usa --marca-decide): una sola copia en sitio/esquema, reexportada por el grafo, con el comportamiento de siempre', () => {
   assert.equal(REEXPORTADA, MARCA_DECIDE);
-  for (const si of ['x · DECIDE JELK', 'x ·DECIDE CEO', 'x · \u00a0DECIDE\u2003JELK', 'x ·\tDECIDE\nÁLVARO']) assert.ok(MARCA_DECIDE.test(si), JSON.stringify(si));
-  for (const no of ['DECIDE JELK', 'x · decide JELK', 'x · DECIDE jelk', 'x · DECIDE ', 'x · DECIDE Jelk']) assert.equal(MARCA_DECIDE.test(no), false, JSON.stringify(no));
+  for (const si of ['x · DECIDE JUNTA', 'x ·DECIDE CEO', 'x · \u00a0DECIDE\u2003JUNTA', 'x ·\tDECIDE\nÁLVARO']) assert.ok(MARCA_DECIDE.test(si), JSON.stringify(si));
+  for (const no of ['DECIDE JUNTA', 'x · decide JUNTA', 'x · DECIDE junta', 'x · DECIDE ', 'x · DECIDE Junta']) assert.equal(MARCA_DECIDE.test(no), false, JSON.stringify(no));
 });
 
 test('MARCA_DECIDE: el espacio es el mismo conjunto que la clase abreviada para todos los puntos de codigo', () => {

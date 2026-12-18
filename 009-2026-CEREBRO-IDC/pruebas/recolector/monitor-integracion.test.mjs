@@ -30,7 +30,9 @@ const hasta = async (cond, limiteMs = 3 * SEGUNDO_MS) => {
 
 const git = crearGit({ entorno: entorno(AHORA) });
 const RUTA_009 = '/x/009-2026-CEREBRO-IDC/recolector/a.mjs';
-const BANDEJA_1 = '# BANDEJA\n\n- [ ] **Para Líder de Fábrica · 15-01 09:30** Titulo inventado local_abcdef123456 · DECIDE JELK\n  Cuerpo privado inventado\n';
+/** Marca de decision INVENTADA, la que llega por `--marca-decide`: la expresion vieja («· DECIDE» + mayusculas) no la reconoce. */
+const MARCA = '\u00b7 DECIDE Junta Ficticia';
+const BANDEJA_1 = `# BANDEJA\n\n- [ ] **Para Líder de Fábrica · 15-01 09:30** Titulo inventado local_abcdef123456 ${MARCA}\n  Cuerpo privado inventado\n- [ ] **Para Líder de Fábrica · 15-01 09:31** Otro titulo inventado · DECIDE OTRA\n  Cuerpo privado dos\n`;
 
 /** Un escenario con un rol de Cerebro trabajando, un commit en la carpeta de 009 y un item de BANDEJA. */
 const escenario = (d) => montarEscenario(d, {
@@ -46,16 +48,24 @@ const escenario = (d) => montarEscenario(d, {
   commitsCodigo: [{ archivos: { '009-2026-CEREBRO-IDC/x.txt': 'x' }, ms: AHORA - 10 * MINUTO_MS, mensaje: 'cambio inventado de cerebro' }],
 });
 
+/** Todos los archivos bajo una carpeta, como texto. */
+function textoDe(dir) {
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath ?? e.path, e.name), 'utf8')).join('\n');
+}
+
 /** Sin depender de la maquina: `plutil` solo existe en macOS, asi que los despliegues se inyectan (vacios). */
 const SIN_DESPLIEGUES = () => async () => ({ ok: true, valor: [] });
 
-async function correr(d, { quitarMonitor = false, ajustar = (deps) => deps } = {}) {
+async function correr(d, { quitarMonitor = false, ajustar = (deps) => deps, marca = undefined } = {}) {
   const esc = await escenario(d);
   fs.writeFileSync(esc.config.bandeja, BANDEJA_1);
   const avisos = [];
-  const base = { ...dependenciasReales({ config: esc.config, validarFoto, git, registrar: (l) => avisos.push(l) }), leerDespliegues: SIN_DESPLIEGUES() };
+  // con marca, la configuracion sale de `leerConfig` con la opcion `--marca-decide` (el camino real hasta las dependencias)
+  const config = marca === undefined ? esc.config : { ...esc.config, marcaDecide: leerConfig(ARGV(esc.config, ['--marca-decide', marca])).valor.marcaDecide };
+  const base = { ...dependenciasReales({ config, validarFoto, git, registrar: (l) => avisos.push(l) }), leerDespliegues: SIN_DESPLIEGUES() };
   const deps = ajustar(quitarMonitor ? { ...base, entregarMonitor: undefined } : base);
-  const r = await recolectar({ config: esc.config, ahoraMs: AHORA, deps });
+  const r = await recolectar({ config, ahoraMs: AHORA, deps });
   return { esc, r, avisos, foto: path.join(esc.rutas.entrega, 'foto.json'), monitor: path.join(esc.rutas.entrega, 'monitor.json') };
 }
 
@@ -107,9 +117,9 @@ test('config: --tablero es opcional (no cambia la lista obligatoria), absoluto y
   });
 });
 
-test('punta a punta: monitor.json valido en modo 600, con etapa, titulos enmascarados y sin cuerpos ni ids', async () => {
+test('punta a punta CON --marca-decide: la marca llega hasta monitor.json (cuenta solo lo suyo, y el item con la forma vieja no cuenta)', async () => {
   await conTemporal(async (d) => {
-    const { r, monitor, avisos } = await correr(d);
+    const { r, monitor, avisos } = await correr(d, { marca: MARCA });
     assert.equal(r.ok, true);
     assert.deepEqual(avisos, []);
     assert.equal(fs.statSync(monitor).mode & 0o777, 0o600);
@@ -118,10 +128,60 @@ test('punta a punta: monitor.json valido en modo 600, con etapa, titulos enmasca
     assert.equal(v.ok, true, v.codigo);
     const p = v.monitor.proyectos.find((x) => x.id === '009');
     assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'CONSTRUYE', origen: 'inferido' }, 'Desarrollo Cerebro', 'Edit', 'dato']);
-    assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_jelk: 1, agentes: 1 });
+    assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: 1, agentes: 1 });
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
-    assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === 'Titulo inventado [sesión] · DECIDE JELK'), 'el titulo sale enmascarado');
+    assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === `Titulo inventado [sesión] ${MARCA}`), 'el titulo sale enmascarado');
+    assert.deepEqual(v.monitor.eventos.filter((e) => e.tipo === 'DECISION').length, 1);
     for (const crudo of ['local_abcdef', 'Cuerpo privado', 'recolector/a.mjs', 'cc-socks']) assert.ok(!texto.includes(crudo), crudo);
+  });
+});
+
+test('punta a punta SIN --marca-decide: DECIDE sale null (nunca 0), ningun evento DECISION, y el resto del monitor igual', async () => {
+  await conTemporal(async (d) => {
+    const { r, monitor, avisos } = await correr(d);
+    assert.equal(r.ok, true);
+    assert.deepEqual(avisos, []);
+    const texto = fs.readFileSync(monitor, 'utf8');
+    const v = validarMonitor(texto);
+    assert.equal(v.ok, true, v.codigo);
+    assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: null, agentes: 1 });
+    assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
+    assert.equal(JSON.parse(texto).esquema, 'monitor-2');
+    assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
+  });
+});
+
+test('la marca llega por dependenciasReales a la compuerta: otra marca cuenta lo suyo y una marca que ningun titulo lleva cuenta 0 (no null)', async () => {
+  await conTemporal(async (d) => {
+    const otra = await correr(d, { marca: '\u00b7 DECIDE OTRA' });
+    assert.equal(validarMonitor(fs.readFileSync(otra.monitor, 'utf8')).monitor.contadores.decide_direccion, 1);
+  });
+  await conTemporal(async (d) => {
+    const ninguna = await correr(d, { marca: '\u00b7 DECIDE Sin Coincidencia' });
+    const v = validarMonitor(fs.readFileSync(ninguna.monitor, 'utf8'));
+    assert.equal(v.monitor.contadores.decide_direccion, 0);
+    assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
+  });
+});
+
+test('el valor de --marca-decide no sale en el log, en el estado, en el historial ni en monitor.json cuando ningun titulo lo lleva', async () => {
+  await conTemporal(async (d) => {
+    const secreta = '\u00b7 DECIDE Marca Secreta Inventada';
+    const x = await correr(d, { marca: secreta });
+    assert.equal(x.r.ok, true);
+    const mundo = [x.avisos.join('\n'), JSON.stringify(x.r), textoDe(x.esc.rutas.estado), fs.readFileSync(x.monitor, 'utf8')].join('\n');
+    for (const fragmento of ['Marca Secreta', 'DECIDE Marca']) assert.equal(mundo.includes(fragmento), false, fragmento);
+    assert.equal(validarMonitor(fs.readFileSync(x.monitor, 'utf8')).monitor.contadores.decide_direccion, 0);
+  });
+});
+
+test('con un titulo que lleva la marca: ni el log ni la salida ni estado.json la repiten (solo el titulo del evento, como cualquier otro titulo)', async () => {
+  await conTemporal(async (d) => {
+    const x = await correr(d, { marca: MARCA });
+    assert.equal(x.avisos.join('\n').includes('Junta Ficticia'), false);
+    assert.equal(JSON.stringify(x.r).includes('Junta Ficticia'), false);
+    const estado = fs.readFileSync(path.join(x.esc.rutas.estado, 'estado.json'), 'utf8');
+    assert.equal(estado.includes('Junta Ficticia'), false);
   });
 });
 
@@ -226,7 +286,7 @@ test('residente: monitor.json se escribe solo si cambia la huella (sin `generada
     const tiempo = crearRelojFalso(T0);
     const proceso = Object.assign(new EventEmitter(), { argv: ['node', 'residente.mjs', ...ARGV(esc.config)], exit() {}, stderr: { write() {} } });
     const escrituras = [];
-    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-1', generada, x })}\n`);
+    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-2', generada, x })}\n`);
     const falsoObservar = () => ({ close() {}, on() { return this; } });
     let corrida = 0;
     const vivo = await ejecutarPrograma(proceso, {

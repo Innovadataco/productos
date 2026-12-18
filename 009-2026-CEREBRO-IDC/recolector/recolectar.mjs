@@ -171,6 +171,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     git,
     leerCommits: crearLectorGit({ git, repos }),
     validarFoto,
+    // La marca de decision de la BANDEJA (`--marca-decide`): la consume el monitor; nunca se registra ni se imprime.
+    marcaDecide: config.marcaDecide ?? null,
     cacheHistorial: new Map(),
     ...(registrar === undefined ? {} : { registrar }),
     leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrar ?? registrarLinea }),

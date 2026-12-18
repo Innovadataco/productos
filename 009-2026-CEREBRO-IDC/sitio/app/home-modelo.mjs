@@ -120,15 +120,15 @@ export function textoContinuar(ultimo) {
 }
 
 /**
- * UNICO punto del Home que lee la propiedad de `contadores` heredada del modelo del Mapa (monitor-modelo.mjs) para las
- * decisiones que espera Direccion, y la traduce a `decide`. Ningun otro modulo del Home la nombra.
+ * Las cifras del Home salen de `contadores` del modelo del Mapa (monitor-modelo.mjs): `decideDireccion` pasa a `decide`.
+ * Un contador null (sin dato) se queda null: el pintado dice «sin dato», nunca 0.
  * @param {unknown} monitor monitor ya validado (`leerMonitor`)
  * @returns {Readonly<{decide: unknown, trabajando: unknown}> | null} null si no hay contadores; cada cifra se valida al pintarla
  */
 export function cifrasDeMonitor(monitor) {
   const contadores = esObjeto(monitor) ? monitor.contadores : null;
   if (!esObjeto(contadores)) return null;
-  return Object.freeze({ decide: contadores.decideJelk, trabajando: contadores.trabajando });
+  return Object.freeze({ decide: contadores.decideDireccion, trabajando: contadores.trabajando });
 }
 
 /**

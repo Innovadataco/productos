@@ -1,5 +1,5 @@
 /**
- * Eventos de `monitor.json` (contrato `monitor-1`) y del historial: PURO, sobre lo que ya leyo la corrida.
+ * Eventos de `monitor.json` (contrato `monitor-2`) y del historial: PURO, sobre lo que ya leyo la corrida.
  * Dos salidas del mismo origen: la tira del contrato (sin `ms`, con `hace_min`, `de`/`para` y un id propio) y los
  * eventos del historial (con `ms` exacto y el rol de la senal). Nunca un sha, una ruta ni un id de sesion; el titulo
  * pasa por `enmascararTexto`, y los de [008] y los de roles de Inversiones no llevan titulo ni salen del historial.
@@ -9,7 +9,6 @@ import { productoDeCarpeta } from './derivar.mjs';
 import { PROYECTO_DE_PRODUCTO, PROYECTO_DE_ROL } from './monitor-etapas.mjs';
 import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
-import { MARCA_DECIDE } from '../sitio/esquema/marcas.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
 
 const RE_PROYECTO_EN_TITULO = /(?<![0-9])(00[26789])(?![0-9])/g;
@@ -88,11 +87,14 @@ function paraHistorial(crudos, ahoraMs) {
     .sort((a, b) => b.ms - a.ms);
 }
 
-/** El tipo del contrato: DECISION si el titulo lleva la marca de decision de Jelk, TAREA para un cierre. @returns {string|null} `null` si no es de la tira */
-function tipoDelContrato(e) {
+/**
+ * El tipo del contrato: DECISION solo si hay marca configurada (`--marca-decide`) y el texto CRUDO la lleva (sin marca, todo
+ * mensaje es MENSAJE); TAREA para un cierre. @returns {string|null} `null` si no es de la tira
+ */
+function tipoDelContrato(e, marca) {
   if (e.tipo === 'COMMIT' || e.tipo === 'DESPLIEGUE' || e.tipo === 'SESION_MSG') return e.tipo;
   if (e.tipo === 'CIERRE') return 'TAREA';
-  return e.tipo === 'MENSAJE' ? (typeof e.texto === 'string' && MARCA_DECIDE.test(e.texto) ? 'DECISION' : 'MENSAJE') : null;
+  return e.tipo === 'MENSAJE' ? (marca !== null && typeof e.texto === 'string' && marca.lleva(e.texto) ? 'DECISION' : 'MENSAJE') : null;
 }
 
 /** El evento del contrato; los mensajes entre sesiones sin titulo y los de [008] sin titulo. */
@@ -111,13 +113,13 @@ function aContrato(e, tipo, ahoraMs, n) {
 }
 
 /** La tira de 24 h del contrato: lo del 008 y lo de Inversiones nunca lleva titulo; sale del mas nuevo al mas viejo, a lo sumo 300. */
-function paraContrato(crudos, ahoraMs) {
+function paraContrato(crudos, ahoraMs, marca) {
   return crudos
-    .filter((e) => dentroDe24h(e, ahoraMs) && tipoDelContrato(e) !== null)
+    .filter((e) => dentroDe24h(e, ahoraMs) && tipoDelContrato(e, marca) !== null)
     .filter((e) => e.tipo === 'SESION_MSG' || (e.tipo === 'COMMIT' && e.proyecto === '008') || (sinTituloReservado(e) && !esDeInversiones(e.de) && !esDeInversiones(e.para)))
     .sort((a, b) => b.ms - a.ms)
     .slice(0, MONITOR_EVENTOS_MAX)
-    .map((e, n) => aContrato(e, tipoDelContrato(e), ahoraMs, n));
+    .map((e, n) => aContrato(e, tipoDelContrato(e, marca), ahoraMs, n));
 }
 
 /** 48 intervalos de 30 s, el ultimo a la derecha: cuantos eventos (cualquiera) cayeron en cada uno. */
@@ -131,10 +133,11 @@ function pulsoDe(crudos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, despliegues: ReadonlyArray<{ms: number}>, ahoraMs: number}} datos
+ * @param {{leidos: Record<string, any>, despliegues: ReadonlyArray<{ms: number}>, marcaDecide?: {lleva: (texto: unknown) => boolean}|null, ahoraMs: number}} datos
+ *   `marcaDecide` es lo que da `crearMarcaDecide`; sin ella ningun evento es DECISION
  * @returns {{eventos: object[], historial: object[], pulso: number[]}}
  */
-export function derivarEventos({ leidos, despliegues, ahoraMs }) {
+export function derivarEventos({ leidos, despliegues, marcaDecide = null, ahoraMs }) {
   const crudos = crudosDe(leidos, despliegues);
-  return { eventos: paraContrato(crudos, ahoraMs), historial: paraHistorial(crudos, ahoraMs), pulso: pulsoDe(crudos, ahoraMs) };
+  return { eventos: paraContrato(crudos, ahoraMs, marcaDecide), historial: paraHistorial(crudos, ahoraMs), pulso: pulsoDe(crudos, ahoraMs) };
 }

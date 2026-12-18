@@ -193,6 +193,62 @@ test('campos nulos: el [008] sin título ni objetivo, sin ceo_idc, sin pulso, si
   });
 });
 
+test('sin dato: decide_direccion null y programadas null: el contador dice SIN DATO, las programadas dicen «sin dato» y la página sigue completa y sin errores', async () => {
+  const cuerpo = monitorCon((o) => { o.contadores.decide_direccion = null; o.programadas = null; });
+  await conMapa({ cuerpo }, async ({ page, consola }) => {
+    assert.equal(await page.locator('#mv-filas > li').count(), 5);
+    const contadores = await page.evaluate(() => [...document.querySelectorAll('.mv-contador')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('dd')?.textContent}`));
+    assert.deepEqual(contadores, ['TRABAJANDO=2', 'EN REVISIÓN=1', 'DECIDE DIRECCIÓN=SIN DATO']);
+    await page.click('#mv-menu');
+    assert.equal(await page.textContent('#mv-prog'), 'Tareas programadas: sin dato.');
+    assert.equal(await page.locator('#mv-prog li.mv-vacio').count(), 1);
+    assert.deepEqual(await page.evaluate(() => (/** @type {any} */ (window).__violaciones)), [], 'sin violaciones de la CSP');
+    assert.deepEqual(consola.filter((/** @type {string} */ l) => l.startsWith('error')), []);
+  });
+});
+
+test('sin dato: programadas [] dice «Sin tareas programadas.» y decide_direccion 0 dice 0; del sin dato al dato y de vuelta, en la misma página', async () => {
+  await conMapa({ cuerpo: monitorCon((o) => { o.contadores.decide_direccion = null; o.programadas = null; }) }, async (c) => {
+    const { page, ctl } = c;
+    await page.click('#mv-menu');
+    assert.equal(await page.textContent('#mv-prog'), 'Tareas programadas: sin dato.');
+    ctl.cuerpo = monitorCon((o) => { o.contadores.decide_direccion = 0; o.programadas = []; });
+    await sondear(c);
+    await hastaDom(page, () => document.getElementById('mv-c-decide')?.textContent === '0');
+    assert.equal(await page.textContent('#mv-prog'), 'Sin tareas programadas.');
+    ctl.cuerpo = monitorCon((o) => { o.contadores.decide_direccion = null; o.programadas = null; });
+    await sondear(c);
+    await hastaDom(page, () => document.getElementById('mv-c-decide')?.textContent === 'SIN DATO');
+    assert.equal(await page.textContent('#mv-prog'), 'Tareas programadas: sin dato.');
+  });
+});
+
+test('sin dato: «SIN DATO» en el contador cabe sin desbordar ni recortarse en una pantalla ancha y en una angosta', async () => {
+  const cuerpo = monitorCon((o) => { o.contadores.decide_direccion = null; });
+  for (const [ancho, alto] of [TAMANOS_HORIZONTALES[0], TAMANOS_VERTICALES[0]]) {
+    await conMapa({ cuerpo, ancho, alto }, async ({ page }) => {
+      assert.equal(await page.textContent('#mv-c-decide'), 'SIN DATO');
+      const m = await medir(page);
+      assert.ok(m.ancho <= ancho, `ancho de página ${m.ancho} en ${ancho}`);
+      assert.deepEqual(m.fuera, [], 'nada sale por la derecha de la ventana');
+      const recortado = await page.evaluate(() => { const dd = /** @type {HTMLElement} */ (document.getElementById('mv-c-decide')); return dd.scrollWidth > dd.clientWidth + 1; });
+      assert.equal(recortado, false, 'el texto del contador no se recorta');
+    });
+  }
+});
+
+test('un monitor.json de otro esquema (monitor-1) se trata como lectura fallida: avisa y conserva lo último, nunca pinta 0', async () => {
+  await conMapa({}, async (c) => {
+    const { page, ctl } = c;
+    ctl.cuerpo = monitorCon((o) => { o.esquema = 'monitor-1'; o.contadores.decide_direccion = 0; });
+    await sondear(c);
+    await hastaDom(page, () => !document.querySelector('#mv-aviso')?.classList.contains('oculto'));
+    assert.match(await page.textContent('#mv-aviso') ?? '', /No se pudo leer el monitor/);
+    assert.equal(await page.textContent('#mv-c-decide'), '1', 'lo último se conserva');
+    assert.equal(await page.locator('#mv-filas > li').count(), 5);
+  });
+});
+
 test('panel lateral con teclado: Enter en ☰ abre, el foco va al título y el fondo queda inerte; Esc cierra y devuelve el foco a ☰', async () => {
   await conMapa({}, async ({ page }) => {
     await page.focus('#mv-menu');

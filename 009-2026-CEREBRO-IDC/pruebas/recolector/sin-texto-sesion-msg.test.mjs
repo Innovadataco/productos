@@ -1,4 +1,4 @@
-// PRIVACIDAD (orden de Jelk): Cerebro no muestra ni guarda el TEXTO de los mensajes entre sesiones (SendMessage).
+// PRIVACIDAD (orden de Dirección): Cerebro no muestra ni guarda el TEXTO de los mensajes entre sesiones (SendMessage).
 // SESION_MSG lleva solo de, para, para_nombre y hora. El cuerpo se usa en memoria para unir envio y recepcion y
 // no sale en la foto, en /eventos, en el estado persistido ni en la salida. Todo inventado.
 import test from 'node:test';

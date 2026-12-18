@@ -240,6 +240,23 @@ test('M4 · pintarCifras: sin dato la línea se lee «Decisiones por Dirección:
   assert.deepEqual(linea(d), ['', ' decisiones esperan por Dirección', 'Sesiones trabajando: ', '']);
 });
 
+test('decide_direccion null del contrato (sin marca configurada): «sin dato» en la línea y la tarjeta, nunca 0; trabajando sigue con su cifra', () => {
+  const o = JSON.parse(TEXTO);
+  o.contadores.decide_direccion = null;
+  const cifras = cifrasDeMonitor(/** @type {any} */ (leerMonitor(JSON.stringify(o))).monitor);
+  const d = crearDocHome();
+  pintarCifras(d.doc, cifras);
+  assert.equal(d.el('home-c-decide').textContent, 'sin dato');
+  assert.equal(d.el('home-op-decide').textContent, 'sin dato');
+  assert.equal(d.el('home-op-decide').classes.has('hm-sd'), true);
+  assert.equal(`${d.el('home-l-decide').textContent}${d.el('home-c-decide').textContent}${d.el('home-d-decide').textContent}`, 'Decisiones por Dirección: sin dato');
+  assert.equal(d.el('home-c-trabajando').textContent, '2');
+  assert.equal(d.el('home-op-trabajando').textContent, '2');
+  pintarCifras(d.doc, CIFRAS);
+  assert.equal(d.el('home-op-decide').classes.has('hm-sd'), false, 'al volver el dato, deja de ser sin dato');
+  assert.equal(d.el('home-c-decide').textContent, '1');
+});
+
 test('M3 · pintarCargando: cifras, conteos y lista dicen «cargando» (no «sin dato») y la línea se lee con su rótulo', () => {
   const d = crearDocHome();
   pintarCargando(d.doc);

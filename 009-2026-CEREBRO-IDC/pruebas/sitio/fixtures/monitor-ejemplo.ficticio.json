@@ -1,10 +1,10 @@
 {
- "esquema": "monitor-1",
+ "esquema": "monitor-2",
  "generado": "2026-12-17T23:59:00-05:00",
  "contadores": {
   "trabajando": 2,
   "en_revision": 1,
-  "decide_jelk": 1,
+  "decide_direccion": 1,
   "agentes": 4
  },
  "ceo_idc": {
@@ -241,7 +241,7 @@
    "hace_min": 400,
    "proyecto": "c5",
    "tipo": "DECISION",
-   "titulo": "Decide Jelk: ejemplo",
+   "titulo": "Decide Dirección: ejemplo",
    "de": null,
    "para": null,
    "origen": "dato"
