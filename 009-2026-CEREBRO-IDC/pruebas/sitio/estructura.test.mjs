@@ -126,6 +126,22 @@ test('CSS: estados de la página, celular de menos de 768 px y movimiento reduci
   assert.match(CSS, /@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.punto\.parpadea\s*\{[^}]*animation:\s*none/);
 });
 
+test('CSS: media query horizontal (orientation: landscape, 1024 × 600 o más) con la página a ventana completa y el desplazamiento por dentro', () => {
+  const MEDIA = /@media \(orientation: landscape\) and \(min-width: 1024px\) and \(min-height: 600px\)\s*\{([\s\S]*?)\n\}/;
+  const bloque = MEDIA.exec(CSS)?.[1] ?? '';
+  assert.notEqual(bloque, '', 'falta la media query horizontal');
+  assert.match(bloque, /\.pagina\s*\{[^}]*max-width:\s*none;[^}]*height:\s*100vh;\s*height:\s*100dvh;[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/);
+  assert.match(bloque, /\.pagina\s*\{[^}]*height:\s*calc\(100dvh - env\(safe-area-inset-top, 0px\) - env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(bloque, /main\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:[^;}]*;[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+  for (const id of ['\\.mapa', '\\.consola']) assert.match(bloque, new RegExp(`${id}\\s*\\{[^}]*min-height:\\s*0;[^}]*overflow-y:\\s*auto`), id);
+  assert.match(bloque, /\.panel\.lista\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
+  assert.match(bloque, /\.items\s*\{[^}]*max-height:\s*none/);
+  assert.match(bloque, /#mensajes\.oculto ~ #bandeja\s*\{[^}]*grid-row:\s*2 \/ 4/);
+  assert.equal(/--grafo-fuente|font-size/.test(bloque), false, 'la letra no cambia en horizontal');
+  // La columna de 520 px sigue fuera de la media query: vertical y apaisado bajo no cambian.
+  assert.match(CSS.replace(MEDIA, ''), /\.pagina\s*\{[^}]*max-width:\s*520px/);
+});
+
 test('CSS: no usa fuentes ni recursos externos', () => {
   for (const prohibido of ['@font-face', 'url(', '@import', 'http']) assert.equal(CSS.includes(prohibido), false, prohibido);
   assert.equal(/\sstyle=/.test(HTML), false);
