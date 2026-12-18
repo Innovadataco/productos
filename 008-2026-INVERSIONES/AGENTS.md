@@ -1,12 +1,12 @@
 # AGENTS.md · 008 · INVERSIONES
 
-Sistema personal de seguimiento de un portafolio de inversiones: importa las exportaciones de la casa de bolsa, calcula posiciones, costo, dividendos y rentabilidad (TWR), trae precios y envía reportes por Telegram y en una web con gráficas. Es de solo lectura: no opera ni guarda credenciales de plataformas de inversión.
+Sistema personal de seguimiento de un portafolio de inversiones: importa las exportaciones de la casa de bolsa, calcula posiciones, costo, dividendos y rentabilidad (TWR), trae precios y los muestra en una web con gráficas; los reportes por Telegram (D-006) aún no están construidos. Es de solo lectura: no opera ni guarda credenciales de plataformas de inversión.
 
 ## Stack (D-008, igual al de la fábrica)
 - Web y API: Next.js (App Router) + React, Node 22 (fijar en `.nvmrc` y `engines`, igual que el CI).
 - Datos: Prisma + PostgreSQL 16 en **contenedor propio** (`docker-compose.yml` del producto, sobre Colima). Puerto local **5438**.
 - Tareas programadas: sin pg-boss (D-018). El servicio propio `inv-008-precios` corre de lunes a viernes a las 18:00 COT los precios al cierre, el valor del fondo y los dividendos. El reporte diario por Telegram no existe (no está construido). Las alertas y los resúmenes de IA (incluido el resumen diario del tablero) son servicios aparte: `inv-008-alertas` e `inv-008-ia`.
-- Reportes: bot de Telegram.
+- Reportes: bot de Telegram (D-006; el envío de reportes no está construido).
 - App local en el puerto **5008**. Producción: `docker-compose.prod.yml` en el VPS compartido con PI, proyecto `inv-008-prod`. Procedimiento en la sección «Producción» de abajo.
 - **No crear otras bases de datos ni otros servicios** fuera del compose del producto.
 
@@ -207,7 +207,7 @@ Barra con la hora de Colombia y el estado de la bolsa en el layout raíz (`src/a
 - Tocar carpetas o workflows de otros productos.
 
 ---
-> v1.58 · 2026-12-18 · 11:40 (-05) · INV · Desarrollo Inv (`work/inv-agents-pgboss`) · «Stack»: la línea de tareas programadas ya no dice pg-boss (D-018 lo reemplazó por `inv-008-precios`); dice lo que corre hoy (precios, fondo y dividendos L-V 18:00 COT; sin reporte diario por Telegram; alertas e IA, servicios aparte)
+> v1.58 · 2026-12-18 · 11:43 (-05) · INV · Desarrollo Inv (`work/inv-agents-pgboss`) · «Stack» y resumen: la línea de tareas programadas ya no dice pg-boss (D-018 lo reemplazó por `inv-008-precios`) y dice lo que corre hoy (precios, fondo y dividendos L-V 18:00 COT; sin reporte diario por Telegram; alertas e IA, servicios aparte); la línea 3 y la de «Reportes» dejan de afirmar un envío por Telegram que no está construido (el canal sigue siendo Telegram, D-006)
 > v1.57 · 2026-12-18 · 08:35 (-05) · INV · Desarrollo Inv (F6 P5, `work/inv-senales-edicion`) · fila del e2e `zzzzzz-senales-edicion.spec.ts` (escribe una versión irreversible en la base e2e; no prueba el GRANT de `inv_app`)
 > v1.56 · 2026-12-18 · 08:32 (-05) · INV · Desarrollo Inv (F6 P4, `work/inv-senales-edicion`) · fila de la pantalla `/edicion/senales` y de su ruta `POST /api/senales/umbrales` (umbrales de las señales del simulador, versión nueva por guardado)
 > v1.55 · 2026-12-18 · 02:19 (-05) · INV · Desarrollo Inv (E3b b1) · fila de la señal 8 «escenarios» del simulador: un solo motor por simulación, invariantes de plazos, cruce de lado, tope de 4 KiB con prueba, pantalla con un solo formateador
