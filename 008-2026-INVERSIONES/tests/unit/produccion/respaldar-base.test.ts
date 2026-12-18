@@ -2,8 +2,8 @@
 // verifica en la carpeta de respaldos de la configuración (inv-008.conf) que el archivo exista, sea de age y
 // cuadre con su sha256.
 // El cifrado y la retención los prueba respaldo-contenedor.test.ts.
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { carpetaTemporal, confFicticia, correr, crearFalsos, entorno, envProduccionFicticio, ruta008 } from "./falsos";
@@ -201,31 +201,118 @@ describe("respaldar-base.sh", () => {
 
     // La trampa: si el pedido se corta no se sabe qué alcanzó a borrar la retención. Se corta el grupo entero de
     // procesos, como una desconexión de ssh o Ctrl-C (bash difiere la trampa hasta que termine el hijo en primer plano).
-    it("si el pedido se corta (SIGTERM al grupo), dice que no sabe qué borró y dónde revisar", async () => {
-      const marca = path.join(carpetaTemporal("respaldo-marca"), "esperando");
-      const { respaldos, env } = preparar({ FALSO_RESPALDO_ESPERA: marca });
+    // Cada señal de la trampa (INT, TERM, HUP) tiene su caso: si se quita una de `trap pedido_cortado INT TERM HUP`,
+    // falla la suya.
+    const AVISO_CORTE = "retención del respaldo: no se sabe qué borró (el pedido se cortó)";
+
+    // Lanza el script en su propio grupo (detached) y junta su salida; el cierre y el matado final son del que llama.
+    function lanzar(env: Record<string, string | undefined>) {
       const hijo = spawn("bash", [SCRIPT], { env: env as NodeJS.ProcessEnv, detached: true });
-      let stdout = "";
-      let stderr = "";
-      hijo.stdout.on("data", (c: Buffer) => (stdout += c));
-      hijo.stderr.on("data", (c: Buffer) => (stderr += c));
+      const salida = { stdout: "", stderr: "" };
+      hijo.stdout.on("data", (c: Buffer) => (salida.stdout += c));
+      hijo.stderr.on("data", (c: Buffer) => (salida.stderr += c));
       const cierre = new Promise<number | null>((ok) => hijo.on("close", (status) => ok(status)));
-      try {
-        for (let i = 0; i < 300 && !existsSync(marca); i++) await new Promise((ok) => setTimeout(ok, 100));
-        expect(existsSync(marca), "el docker falso nunca llegó a esperar").toBe(true);
-        process.kill(-hijo.pid!, "SIGTERM");
-        const status = await cierre;
-        expect(status).not.toBe(0);
-        expect(stdout).toBe("");
-        expect(stderr).toContain("retención del respaldo: no se sabe qué borró (el pedido se cortó)");
-        expect(stderr).toContain(`revise ${respaldos}`);
-      } finally {
+      const matarGrupo = () => {
         try {
           process.kill(-hijo.pid!, "SIGKILL");
         } catch {
           // ya terminó
         }
+      };
+      return { hijo, salida, cierre, matarGrupo };
+    }
+
+    // Espera (con tope) a que exista el archivo; devuelve si apareció.
+    async function esperarArchivo(archivo: string, topeMs = 30_000) {
+      for (let t = 0; t < topeMs && !existsSync(archivo); t += 100) await new Promise((ok) => setTimeout(ok, 100));
+      return existsSync(archivo);
+    }
+
+    for (const senal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      it(`si el pedido se corta (${senal} al grupo), dice que no sabe qué borró y dónde revisar`, async () => {
+        const marca = path.join(carpetaTemporal("respaldo-marca"), "esperando");
+        const { respaldos, env } = preparar({ FALSO_RESPALDO_ESPERA: marca });
+        const { hijo, salida, cierre, matarGrupo } = lanzar(env);
+        try {
+          expect(await esperarArchivo(marca), "el docker falso nunca llegó a esperar").toBe(true);
+          process.kill(-hijo.pid!, senal);
+          const status = await cierre;
+          expect(status).not.toBe(0);
+          expect(salida.stdout).toBe("");
+          expect(salida.stderr).toContain(AVISO_CORTE);
+          expect(salida.stderr).toContain(`revise ${respaldos}`);
+        } finally {
+          matarGrupo();
+        }
+      });
+    }
+
+    // La señal llega SOLO al script (no al grupo): el docker falso sigue vivo, y bash difiere la trampa hasta que el hijo
+    // en primer plano termine. Mientras tanto no hay aviso; al terminar el hijo sale el aviso y el código no es 0.
+    it("una señal solo al pid del script difiere la trampa hasta que el hijo termina", async () => {
+      const carpeta = carpetaTemporal("respaldo-marca-pid");
+      const marca = path.join(carpeta, "esperando");
+      const fin = path.join(carpeta, "fin");
+      const { respaldos, env } = preparar({ FALSO_RESPALDO_ESPERA_FIN: fin, FALSO_RESPALDO_ESPERA: marca });
+      const { hijo, salida, cierre, matarGrupo } = lanzar(env);
+      let cerrado = false;
+      void cierre.then(() => (cerrado = true));
+      try {
+        expect(await esperarArchivo(marca), "el docker falso nunca llegó a esperar").toBe(true);
+        process.kill(hijo.pid!, "SIGTERM");
+        // Con el hijo vivo, la trampa no corre: se le da un rato (con tope fijo, solo para probar la ausencia) y el
+        // script sigue vivo y sin aviso.
+        await new Promise((ok) => setTimeout(ok, 1500));
+        expect(cerrado, "el script terminó con el hijo todavía vivo").toBe(false);
+        expect(salida.stderr).not.toContain(AVISO_CORTE);
+        writeFileSync(fin, "");
+        const status = await cierre;
+        expect(status).not.toBe(0);
+        expect(salida.stdout).toBe("");
+        expect(salida.stderr).toContain(AVISO_CORTE);
+        expect(salida.stderr).toContain(`revise ${respaldos}`);
+      } finally {
+        matarGrupo();
       }
     });
+  });
+});
+
+// L-3 (security-reviewer, PR #1147): la espera del docker falso (FALSO_RESPALDO_ESPERA_FIN) no puede ser eterna: si el
+// runner muere antes de que el `finally` mate el grupo, el falso quedaría vivo para siempre. Tiene un tope de
+// iteraciones de 1 s (FALSO_RESPALDO_ESPERA_TOPE, 120 por omisión) y, agotado, termina solo.
+describe("docker falso · la espera con marca de fin tiene tope", () => {
+  const FALSO_DOCKER = ruta008("tests/unit/produccion/falsos/docker");
+
+  it("sin la marca «fin», el falso termina por sí solo al agotar el tope (con tope pequeño)", () => {
+    const { base, falsos } = preparar();
+    const marca = path.join(base, "esperando");
+    const env = entorno(falsos, { FALSO_RESPALDO_ESPERA: marca, FALSO_RESPALDO_ESPERA_FIN: path.join(base, "fin-que-nunca-llega"), FALSO_RESPALDO_ESPERA_TOPE: "2" });
+    const r = spawnSync("bash", [FALSO_DOCKER, "compose", "-p", "inv-008-prueba", "exec", "-T", "inv-008-respaldo", "/usr/local/bin/inv-respaldo", "--ahora"], {
+      env: env as NodeJS.ProcessEnv,
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    expect(r.error, "el falso no terminó solo: se agotó la espera de la prueba").toBeUndefined();
+    expect(r.signal).toBeNull();
+    expect(existsSync(marca)).toBe(true);
+    expect(r.status).toBe(0);
+  });
+
+  it("con la marca «fin» ya creada, termina de inmediato con 0 (el tope no cambia el caso normal)", () => {
+    const { base, falsos } = preparar();
+    const fin = path.join(base, "fin");
+    writeFileSync(fin, "");
+    const env = entorno(falsos, { FALSO_RESPALDO_ESPERA: path.join(base, "esperando"), FALSO_RESPALDO_ESPERA_FIN: fin });
+    const r = spawnSync("bash", [FALSO_DOCKER, "compose", "-p", "inv-008-prueba", "exec", "-T", "inv-008-respaldo", "/usr/local/bin/inv-respaldo", "--ahora"], {
+      env: env as NodeJS.ProcessEnv,
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    expect(r.status).toBe(0);
+  });
+
+  it("el tope por omisión es de 120 iteraciones", () => {
+    expect(readFileSync(FALSO_DOCKER, "utf8")).toContain("FALSO_RESPALDO_ESPERA_TOPE:-120");
   });
 });

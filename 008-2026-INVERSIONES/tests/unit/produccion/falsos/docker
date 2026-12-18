@@ -55,6 +55,16 @@ if [ "${1:-}" = "compose" ]; then
         *" inv-008-respaldo "*)
           [ "${FALSO_RESPALDO_RC:-0}" = "0" ] || exit "${FALSO_RESPALDO_RC}"
           # FALSO_RESPALDO_ESPERA: archivo que crea y se queda esperando (hasta que lo maten): un pedido que se corta.
+          # FALSO_RESPALDO_ESPERA_FIN (junto con FALSO_RESPALDO_ESPERA): en vez de esperar para siempre, espera (sleep del
+          # sistema, no el falso del PATH) a que exista ese archivo y entonces termina con 0: un hijo que acaba más tarde.
+          if [ -n "${FALSO_RESPALDO_ESPERA:-}" ] && [ -n "${FALSO_RESPALDO_ESPERA_FIN:-}" ]; then
+            : >"$FALSO_RESPALDO_ESPERA"
+            # Con tope (FALSO_RESPALDO_ESPERA_TOPE iteraciones de 1 s, 120 por omisión): si nadie crea el archivo (el que
+            # lanzó la prueba murió), el falso termina solo y no queda vivo para siempre.
+            espera_n=0
+            while [ ! -e "$FALSO_RESPALDO_ESPERA_FIN" ] && [ "$espera_n" -lt "${FALSO_RESPALDO_ESPERA_TOPE:-120}" ]; do command -p sleep 1; espera_n=$((espera_n + 1)); done
+            exit 0
+          fi
           if [ -n "${FALSO_RESPALDO_ESPERA:-}" ]; then : >"$FALSO_RESPALDO_ESPERA"; exec tail -f /dev/null; fi
           motivo=""; prev=""; for a in "$@"; do [ "$prev" != "--motivo" ] || motivo="-$a"; prev="$a"; done
           n="inv-008-20261121-023000${motivo}.dump.age"
@@ -126,7 +136,8 @@ case "${1:-} ${2:-}" in
   "image rm")
     [ "${FALSO_RM_IMAGEN_RC:-0}" != "0" ] || exit 0
     [ -z "${FALSO_RM_IMAGEN_REF:-}" ] || [ "${3:-}" = "$FALSO_RM_IMAGEN_REF" ] || exit 0
-    echo "Error response from daemon: unable to delete ${3:-}: ficticio" >&2
+    # FALSO_RM_IMAGEN_ERR: el texto del error que escribe el demonio (printf %b: con \n, \033); sin él, el de siempre.
+    if [ -n "${FALSO_RM_IMAGEN_ERR:-}" ]; then printf '%b\n' "$FALSO_RM_IMAGEN_ERR" >&2; else echo "Error response from daemon: unable to delete ${3:-}: ficticio" >&2; fi
     exit "$FALSO_RM_IMAGEN_RC" ;;
 esac
 # El contenedor (o la red) del que se pregunta: el último argumento.
@@ -275,7 +286,8 @@ case "${1:-}" in
     exit 0 ;;
   ps) printf '%b' "${FALSO_PI_NOMBRES:-}"; exit 0 ;;
   stats) printf 'NAME\tMEM USAGE / LIMIT\tMEM %%\tCPU %%\ninv-008-prod-inv-008-app-1\t140MiB / 384MiB\t36%%\t1%%\n'; exit 0 ;;
-  load) exit "${FALSO_LOAD_RC:-0}" ;;
+  # FALSO_LOAD_SALIDA: lo que `docker load` escribe por stdout (printf %b: con \n, \r y \033); sin él, nada, como siempre.
+  load) [ -z "${FALSO_LOAD_SALIDA:-}" ] || printf '%b' "$FALSO_LOAD_SALIDA"; exit "${FALSO_LOAD_RC:-0}" ;;
   save)
     while [ $# -gt 0 ]; do case "$1" in -o) printf 'tar-falso' >"$2"; shift 2 ;; *) shift ;; esac; done
     exit 0 ;;

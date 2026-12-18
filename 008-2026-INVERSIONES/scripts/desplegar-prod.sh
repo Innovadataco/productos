@@ -74,6 +74,59 @@ PAUSA_CONTROL_S=2
 # inv_app tiene CONNECTION LIMIT 10 (crear-roles-prod.sql): el pool de la app deja margen para una sesión a mano.
 TOPE_POOL_APP=8
 
+# Enmascarado del log (H-1). El sha que corre (estado/sha-actual) se lee en main, bajo los candados; S es el sha de la
+# imagen enviada (SHA). Solo un tramo hex que sea EXACTAMENTE S o EXACTAMENTE el que corre sale tal cual (si no, «hex»).
+# No se redefinen informar ni morir (el paso 0 hace source de crear-roles-prod.sh, que recarga produccion-comun.sh y los
+# restauraría): las dos versiones enmascaradas las llaman. Candado: desplegar-log.test.ts.
+LOG_SHA_PROD=""
+
+# Imprime $1 (sin salto de línea al final) con cada tramo de 12 hex o más cambiado por «hex», salvo que sea exactamente S
+# o el sha que corre, y con la credencial de una URL («esquema://usuario:clave@») cambiada por «credencial». Bash puro: sin
+# awk ni sed, y sirve en el bash 3.2 del Mac y en el 5 del CI. Trabaja por bytes (LC_ALL=C local) y la clase hex va
+# ENUMERADA (sin rangos). Toda variable pegada a «» va entre llaves: el bash 3.2 del Mac, en un locale UTF-8, lee `$antes«` como
+# `$antes\xC2` (set -u: «unbound variable»). El recorrido toma la coincidencia más a la izquierda y más larga, acumula lo
+# ya tratado aparte y sigue con el resto: nunca se reemplaza sobre el mismo texto (no hay bucle infinito).
+enmascarar() {
+  # Por BYTES: con un byte UTF-8 inválido en un locale UTF-8, `regexec` da error (no «no coincide») y los dos `[[ =~ ]]`
+  # fallan abiertos (no se enmascara nada de la línea). `local`: el locale de quien llama queda intacto.
+  local LC_ALL=C
+  local resto="$1" salida="" antes tramo esquema
+  local s="${SHA:-}" p="${LOG_SHA_PROD:-}"
+  local re_sha='^[0-9a-f]{40}$' re_url='([[:alpha:]][[:alnum:]+.-]*://)[^[:space:]/@]+@' re_hex='[0123456789abcdefABCDEF]{12,}'
+  [[ "$s" =~ $re_sha ]] || s=""
+  [[ "$p" =~ $re_sha ]] || p=""
+  while [[ "$resto" =~ $re_url ]]; do
+    tramo="${BASH_REMATCH[0]}"
+    esquema="${BASH_REMATCH[1]}"
+    antes="${resto%%"$tramo"*}"
+    salida="${salida}${antes}${esquema}«credencial»@"
+    resto="${resto#*"$tramo"}"
+  done
+  resto="${salida}${resto}"
+  salida=""
+  while [[ "$resto" =~ $re_hex ]]; do
+    tramo="${BASH_REMATCH[0]}"
+    antes="${resto%%"$tramo"*}"
+    if { [ -n "$s" ] && [ "$tramo" = "$s" ]; } || { [ -n "$p" ] && [ "$tramo" = "$p" ]; }; then
+      salida="${salida}${antes}${tramo}"
+    else
+      salida="${salida}${antes}«hex»"
+    fi
+    resto="${resto#*"$tramo"}"
+  done
+  printf '%s%s' "$salida" "$resto"
+}
+
+# Para la salida CRUDA de un programa (docker load, docker image rm): el \r de las barras de progreso pasa a salto de línea
+# (si no, una línea pisaría a otra en la terminal y en el log) y se borran los códigos de control (ESC de los colores, NUL…);
+# el tabulador y el salto de línea se conservan.
+limpiar_control() {
+  printf '%s' "$1" | tr '\r' '\n' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+}
+
+informar_enmascarado() { informar "$(enmascarar "$*")"; }
+morir_enmascarado() { morir "$(enmascarar "$*")"; }
+
 # «ABORTAR» si los GB libres ($1) están bajo el umbral ($2); «SEGUIR» si no (el umbral es el mínimo).
 decidir_disco() {
   if [ "$1" -lt "$2" ]; then echo ABORTAR; else echo SEGUIR; fi
@@ -205,18 +258,25 @@ guarda_disco() {
 }
 
 cargar_tar() {
-  local tar="$1" esperado="$2" sha_tar real tamano_kb
+  local tar="$1" esperado="$2" sha_tar real tamano_kb salida rc=0 linea
   [[ "$esperado" =~ ^[0-9a-f]{64}$ ]] || morir "--cargar necesita el sha256 de 64 hex calculado en el Mac"
   [ -r "$tar" ] || morir "no se puede leer $tar"
   real="$(sha256_de "$tar")"
-  [ "$real" = "$esperado" ] || morir "el sha256 del .tar no coincide con el del Mac: $real ≠ $esperado. No se carga."
+  [ "$real" = "$esperado" ] || morir_enmascarado "el sha256 del .tar no coincide con el del Mac: $real ≠ $esperado. No se carga."
   sha_tar="$(tar -xOf "$tar" manifest.json 2>/dev/null | jq -r '.[].RepoTags[]? // empty' 2>/dev/null | sed -n 's/^inv-008-app:\([0-9a-f]\{40\}\)$/\1/p' | head -n 1)"
   tar -xOf "$tar" manifest.json 2>/dev/null | jq -r '.[].RepoTags[]? // empty' 2>/dev/null | etiquetas_del_tar_ok "${sha_tar:-ninguno}" ||
     morir "el .tar no trae exactamente inv-008-app, inv-008-migrador e inv-008-vigia del mismo sha: no se carga"
   tamano_kb=$(($(wc -c <"$tar") / 1024 + 1))
   guarda_disco $((2 * tamano_kb))
   informar "sha256 y etiquetas del .tar verificados; docker load"
-  docker load -i "$tar"
+  # La salida de docker load (ids de capa, barras de progreso con \r, el ID de la imagen) pasa por limpiar_control y enmascarar:
+  # sale por stderr, línea a línea, al terminar. Si docker load falla, se aborta (esta función corre dentro de un `||`).
+  salida="$(docker load -i "$tar" 2>&1)" || rc=$?
+  { limpiar_control "$salida"; printf '\n'; } | while IFS= read -r linea; do
+    [ -z "$linea" ] || informar_enmascarado "docker load: $linea"
+  done
+  [ "$rc" = 0 ] || morir "docker load falló (código $rc): no se carga"
+  return 0
 }
 
 verificar_ci() {
@@ -247,19 +307,19 @@ verificar_clon() {
   if [ "$sin_migrar" = 1 ] && [[ "$corre" =~ ^[0-9a-f]{40}$ ]] &&
     git -C "$INV_DIR_008" merge-base --is-ancestor "$corre" "$cabeza" 2>/dev/null &&
     git -C "$INV_DIR_008" merge-base --is-ancestor "$sha" "$cabeza" 2>/dev/null; then
-    informar "reversa con el compose del clon ($cabeza, desde el sha que corre $corre): solo la imagen vuelve a $sha"
+    informar_enmascarado "reversa con el compose del clon ($cabeza, desde el sha que corre $corre): solo la imagen vuelve a $sha"
     return 0
   fi
   if [ "$sin_migrar" = 1 ]; then
-    morir "reversa: el clon está en $cabeza; debe estar en el sha que corre (${corre:-ninguno}) o más adelante, con la imagen $sha anterior a él. No mueva el clon a un sha viejo para una reversa"
+    morir_enmascarado "reversa: el clon está en $cabeza; debe estar en el sha que corre (${corre:-ninguno}) o más adelante, con la imagen $sha anterior a él. No mueva el clon a un sha viejo para una reversa"
   fi
-  morir "el clon está en $cabeza, no en $sha: git -C $(dirname "$INV_DIR_008") fetch && git -C $(dirname "$INV_DIR_008") checkout $sha"
+  morir_enmascarado "el clon está en $cabeza, no en $sha: git -C $(dirname "$INV_DIR_008") fetch && git -C $(dirname "$INV_DIR_008") checkout $sha"
 }
 
 verificar_imagenes() {
   local ref="$1" arquitectura_esperada="amd64" imagen
-  ID="$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)" || morir "no existe la imagen $ref en este Docker"
-  ID="$(normalizar_id "$ID")" || morir "la imagen $ref tiene un ID inesperado"
+  ID="$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)" || morir_enmascarado "no existe la imagen $ref en este Docker"
+  ID="$(normalizar_id "$ID")" || morir_enmascarado "la imagen $ref tiene un ID inesperado"
   SHA="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ID")"
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || morir "la imagen no trae la etiqueta org.opencontainers.image.revision con un sha"
   if [ -n "${INV_ARQUITECTURA:-}" ]; then
@@ -267,12 +327,12 @@ verificar_imagenes() {
     arquitectura_esperada="$INV_ARQUITECTURA"
   fi
   for imagen in "$ID" "inv-008-migrador:$SHA" "inv-008-vigia:$SHA"; do
-    docker image inspect -f '{{.Id}}' "$imagen" >/dev/null 2>&1 || morir "falta la imagen $imagen (se construyen y envían las tres juntas)"
-    [ "$(docker image inspect -f '{{.Architecture}}' "$imagen")" = "$arquitectura_esperada" ] || morir "$imagen no es $arquitectura_esperada (el VPS es x86_64)"
+    docker image inspect -f '{{.Id}}' "$imagen" >/dev/null 2>&1 || morir_enmascarado "falta la imagen $imagen (se construyen y envían las tres juntas)"
+    [ "$(docker image inspect -f '{{.Architecture}}' "$imagen")" = "$arquitectura_esperada" ] || morir_enmascarado "$imagen no es $arquitectura_esperada (el VPS es x86_64)"
     [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$imagen")" = "$SHA" ] ||
-      morir "$imagen no es del mismo sha que la app"
+      morir_enmascarado "$imagen no es del mismo sha que la app"
   done
-  informar "imagen $ID · sha $SHA · migrador y vigía del mismo sha"
+  informar_enmascarado "imagen $ID · sha $SHA · migrador y vigía del mismo sha"
 }
 
 verificar_sentido() {
@@ -282,7 +342,7 @@ verificar_sentido() {
   anterior="$(leer_estado imagen-anterior)"
   if [ "$sin_migrar" = 1 ]; then
     { [ -n "$imagen_actual" ] && [ "$imagen_actual" = "$ID" ]; } || { [ -n "$anterior" ] && [ "$anterior" = "$ID" ]; } ||
-      morir "--sin-migrar es solo para volver a la imagen actual o a la anterior (${imagen_actual:-ninguna} / ${anterior:-ninguna})"
+      morir_enmascarado "--sin-migrar es solo para volver a la imagen actual o a la anterior (${imagen_actual:-ninguna} / ${anterior:-ninguna})"
     informar "reversa sin migrar (las migraciones son aditivas) y sin consultar GitHub"
   elif [ -n "$actual" ]; then
     git -C "$INV_DIR_008" merge-base --is-ancestor "$actual" "$SHA" 2>/dev/null ||
@@ -356,11 +416,11 @@ verificar_memswap() {
   while IFS= read -r cid; do
     [ -n "$cid" ] || continue
     read -r mem swap <<<"$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$cid")"
-    [ "${mem:-0}" -gt 0 ] && [ "$mem" = "$swap" ] || morir "el contenedor $cid tiene Memory=$mem y MemorySwap=$swap: el tope de memoria no es real"
+    [ "${mem:-0}" -gt 0 ] && [ "$mem" = "$swap" ] || morir_enmascarado "el contenedor $cid tiene Memory=$mem y MemorySwap=$swap: el tope de memoria no es real"
     largo="$(docker inspect -f '{{.Id}}' "$cid")"
     for archivo in "$raiz/system.slice/docker-$largo.scope/memory.swap.max" "$raiz/docker/$largo/memory.swap.max"; do
       [ -r "$archivo" ] || continue
-      [ "$(cat "$archivo")" = "0" ] || morir "el contenedor $cid puede usar swap (memory.swap.max = $(cat "$archivo"))"
+      [ "$(cat "$archivo")" = "0" ] || morir_enmascarado "el contenedor $cid puede usar swap (memory.swap.max = $(cat "$archivo"))"
     done
   done < <("${COMPOSE[@]}" ps -q)
   informar "mem = memswap en todos los contenedores de $INV_PROYECTO_ACTIVO"
@@ -516,10 +576,10 @@ decidir_espera() {
   fi
   if [ -n "$explicita" ]; then
     ESPERA="$explicita"
-    informar "espera de la medición: $ESPERA s · INV_ESPERA_MEDICION_S explícito (la comparación daba $base s: $porque)"
+    informar_enmascarado "espera de la medición: $ESPERA s · INV_ESPERA_MEDICION_S explícito (la comparación daba $base s: $porque)"
   else
     ESPERA="$base"
-    informar "espera de la medición: $ESPERA s · $porque"
+    informar_enmascarado "espera de la medición: $ESPERA s · $porque"
   fi
 }
 
@@ -569,7 +629,7 @@ verificar_corriendo() {
   corriendo="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$cid")"
   [ "$corriendo" = "running 0" ] || morir "$quien no quedó corriendo de una vez (estado y reinicios: $corriendo): revise sus logs"
   imagen="$(normalizar_id "$(docker inspect -f '{{.Image}}' "$cid")")" || morir "no se pudo leer la imagen de $quien"
-  [ "$imagen" = "$ID" ] || morir "$quien corre $imagen y no la imagen enviada $ID"
+  [ "$imagen" = "$ID" ] || morir_enmascarado "$quien corre $imagen y no la imagen enviada $ID"
 }
 
 # Sin puertos y solo en redes internal (sin salida a internet) con la puerta de enlace aislada: cada red del
@@ -616,7 +676,7 @@ permanentes_para() {
     CON_PRECIOS=1
     return 0
   fi
-  [ "$rc" = 1 ] || [ "${2:-}" != "--estricto" ] || morir "no se pudo saber si la imagen de $1 trae el servicio de precios (el clon no tiene ese commit, o git no pudo leerlo)"
+  [ "$rc" = 1 ] || [ "${2:-}" != "--estricto" ] || morir_enmascarado "no se pudo saber si la imagen de $1 trae el servicio de precios (el clon no tiene ese commit, o git no pudo leerlo)"
   UP_PERMANENTES=(--scale "$PRECIOS=0" "${PERMANENTES[@]}" "$PRECIOS")
   CON_PRECIOS=0
 }
@@ -801,7 +861,7 @@ verificar_servicio() {
   verificar_corriendo "la entrada" "$cid"
   # La salud se pide DENTRO de la entrada: es el camino del túnel (entrada → app), no un atajo a la app.
   salud="$(docker exec "$cid" wget -qO- http://127.0.0.1:5008/api/salud)" || morir "/api/salud no respondió 200 por la entrada"
-  salud_ok "$salud" "$SHA" || morir "/api/salud por la entrada no dice ok con la versión $SHA: $(printf '%s' "$salud" | head -c 200)"
+  salud_ok "$salud" "$SHA" || morir_enmascarado "/api/salud por la entrada no dice ok con la versión $SHA: $(printf '%s' "$salud" | head -c 200)"
   if [ "$INV_PROYECTO_ACTIVO" = "$INV_PROYECTO_PROD" ]; then
     puerto_publicado_ok "$(docker port "$cid" 5008)" || morir "la entrada no está publicada solo en 127.0.0.1:5008"
     # Lo que ve el túnel: el puerto del host, por la entrada, hasta la app.
@@ -964,7 +1024,7 @@ purgar_imagenes() {
       informar "retención: imagen borrada $corta"
       retenido_borrado "$corta"
     else
-      informar "⚠️  retención: no se pudo borrar la imagen $corta (se sigue)${err:+: ${err%%$'\n'*}}"
+      informar_enmascarado "⚠️  retención: no se pudo borrar la imagen $corta (se sigue)${err:+: $(limpiar_control "$err" | head -n 1)}"
     fi
   done < <(printf '%s' "$listado" | imagenes_a_purgar "$SHA" "$anterior")
 }
@@ -1079,8 +1139,8 @@ main() {
     case "$1" in
       --sin-migrar) sin_migrar=1; shift ;;
       --cargar) tar="${2:-}"; tar_sha="${3:-}"; shift 3 || morir "--cargar necesita <archivo.tar> <sha256>" ;;
-      -*) morir "opción desconocida: $1" ;;
-      *) [ -z "$referencia" ] || morir "sobra el argumento $1"; referencia="$1"; shift ;;
+      -*) morir_enmascarado "opción desconocida: $1" ;;
+      *) [ -z "$referencia" ] || morir_enmascarado "sobra el argumento $1"; referencia="$1"; shift ;;
     esac
   done
   [[ "$referencia" =~ ^(sha256:)?[0-9a-f]{64}$ || "$referencia" =~ ^inv-008-app:[0-9a-f]{40}$ ]] ||
@@ -1098,6 +1158,9 @@ main() {
   fi
   tomar_candado_propio
   tomar_candado_comun
+  # La lista blanca del log: el sha que corre, solo si es un sha de 40 hex (un archivo de estado dañado no deja pasar nada).
+  LOG_SHA_PROD="$(leer_estado sha-actual)"
+  [[ "$LOG_SHA_PROD" =~ ^[0-9a-f]{40}$ ]] || LOG_SHA_PROD=""
   negarse_si_pausado
   guarda_disco
   revisar_pi "antes de empezar"
