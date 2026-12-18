@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // /edicion · el índice de la configuración (frente menu-configuracion), con el guardián simulado: solo el dueño (a la
-// familia, exigirDueno le da 404); enlaza la configuración de la IA, las tarifas de comisión, las alertas y la edición del plan, cada
+// familia, exigirDueno le da 404); enlaza la configuración de la IA, las tarifas de comisión, las alertas, las señales del simulador y la edición del plan, cada
 // uno con una línea que dice para qué sirve; marca «Configuración» como la sección actual; sin base, el aviso de
 // siempre; ningún texto recomienda comprar ni vender. Inventado.
 import { renderToStaticMarkup } from "react-dom/server";
@@ -35,7 +35,7 @@ describe("/edicion · índice de la configuración", () => {
     await expect(PaginaConfiguracion()).rejects.toThrow("NOT_FOUND");
   });
 
-  it("el dueño ve el título y los cinco enlaces, cada uno con la línea de para qué sirve", async () => {
+  it("el dueño ve el título y los seis enlaces, cada uno con la línea de para qué sirve", async () => {
     const raiz = await pantalla();
     expect(exigirDueno).toHaveBeenCalledTimes(1);
     expect(texto(raiz.querySelector("h1"))).toBe("Configuración");
@@ -44,6 +44,7 @@ describe("/edicion · índice de la configuración", () => {
       ["Configuración de la IA", "/edicion/ia"],
       ["Tarifas de comisión", "/edicion/tarifas"],
       ["Alertas", "/edicion/alertas"],
+      ["Señales del simulador", "/edicion/senales"],
       ["Decretos de dividendos", "/edicion/decretos"],
       ["Mi plan", "/mi-plan"],
     ]);
@@ -89,8 +90,8 @@ describe("/edicion · índice de la configuración", () => {
   it("cada enlace lleva su línea como descripción (aria-describedby a un id que existe y es único)", async () => {
     const raiz = await pantalla();
     const ids = [...raiz.querySelectorAll("main ul.configuracion > li > a")].map((a) => a.getAttribute("aria-describedby"));
-    expect(ids).toHaveLength(5);
-    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
     for (const id of ids) {
       expect(id).toMatch(/^[\w-]+$/);
       expect(raiz.querySelectorAll(`#${id}`)).toHaveLength(1);
