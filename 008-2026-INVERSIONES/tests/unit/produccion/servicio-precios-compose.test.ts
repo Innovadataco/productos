@@ -26,6 +26,19 @@ type Servicio = Record<string, unknown> & {
 type Red = { internal?: boolean; driver?: string; driver_opts?: Record<string, string>; ipam?: unknown; enable_ipv6?: boolean };
 type Compose = { services: Record<string, Servicio>; networks: Record<string, Red>; volumes: Record<string, { driver?: string; driver_opts?: Record<string, string> } | null> };
 
+/**
+ * Tope de la prueba que lanza `docker compose config` DE VERDAD (la única de este archivo que lanza un proceso). Es un colchón
+ * contra picos del runner de CI, no la corrección de una prueba lenta: en limpio tarda ~52 ms (local, Node 22, N=5: 58, 48, 52, 52, 48 ms;
+ * mediana 52, máximo 58; docker compose 5.3.1). En el CI de `inv` (duración de la prueba, o «<300 ms» si bajó de ese umbral, que el
+ * log no imprime): run 50233661541 (job unitario 427 s) <300 ms; 50251317730 (467 s) <300 ms; 50313828803 (519 s) 587 ms;
+ * 50315754043 (547 s) 1880 ms; 50323826281, intento 1 (673 s) 6005 ms: falló con el tope por omisión de 5000 ms. Que el tiempo suba con la
+ * duración del job es una asociación de 5 puntos, no una causa demostrada. Regla: 4 × el peor caso observado (6005 → 24 020),
+ * redondeado a los 10 s hacia arriba = 30 000 ms. Riesgo: `spawnSync` bloquea el hilo y vitest no puede cortarlo; un docker colgado lo corta
+ * el `timeout-minutes: 30` del job, no este tope (y NO se le pone `timeout` a `spawnSync`: con `r.error` la prueba vuelve en silencio). Nada
+ * impide quitar este tope, y la misma clase de falla puede repetirse en otros archivos.
+ */
+const TOPE_DOCKER_COMPOSE_MS = 30_000;
+
 const texto = leer008("docker-compose.prod.yml");
 const compose = parse(texto) as Compose;
 /** Lo que Compose interpreta: sin las líneas de comentario. */
@@ -88,7 +101,7 @@ describe("inv-008-precios · solo la credencial de inv_precios (sin el secreto n
     expect(sinComentarios.match(/INV_PRECIOS_DATABASE_URL/g)).toHaveLength(1);
   });
 
-  it("el compose se interpola SIN la variable (como en la pausa y antes del secreto) y el servicio queda con DATABASE_URL vacía", () => {
+  it("el compose se interpola SIN la variable (como en la pausa y antes del secreto) y el servicio queda con DATABASE_URL vacía", { timeout: TOPE_DOCKER_COMPOSE_MS }, () => {
     const vars = path.join(carpetaTemporal("compose-precios"), "prueba.ficticio.vars");
     writeFileSync(
       vars,
@@ -105,7 +118,7 @@ describe("inv-008-precios · solo la credencial de inv_precios (sin el secreto n
       encoding: "utf8",
       env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "test" },
     });
-    if (r.error || /unknown (shorthand )?flag|is not a docker command/.test(r.stderr)) return; // sin docker compose (p. ej. en el CI): lo cubre el texto
+    if (r.error || /unknown (shorthand )?flag|is not a docker command/.test(r.stderr)) return; // sin docker compose (p. ej. un equipo sin el plugin): lo cubre el texto. El runner del CI SÍ lo trae: el 18-12 la prueba corrió de verdad y tardó hasta 6005 ms
     expect(r.status, r.stderr).toBe(0);
     const env = (JSON.parse(r.stdout) as { services: Record<string, { environment: Record<string, string | null> }> }).services["inv-008-precios"]?.environment;
     expect(env?.DATABASE_URL ?? "").toBe("");

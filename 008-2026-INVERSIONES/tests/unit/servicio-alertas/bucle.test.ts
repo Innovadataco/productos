@@ -7,6 +7,22 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ARCHIVO_MARCA, INTENTOS_RANURA, PAUSA_RANURA_MS, REINTENTO_TARDIO_MS, TOPE_CIERRE_MS, crearBucle, iniciarBucle, type DependenciasBucle, type ResumenEvaluacion } from "@/servicio-alertas/bucle";
 
+/**
+ * Tope por prueba de TODO este archivo (`vi.setConfig`, como ~35 archivos de tests/unit: 33 en produccion y 2 en precios). Es un colchón contra picos del
+ * runner de CI, no la corrección de una prueba lenta: las 21 pruebas con ~500 a 870 tics (minuto simulado, con una escritura atómica
+ * real del latido en el tmp: `writeFile` wx + `rename`) tardan ~140 ms en limpio (local, Node 22, N=5, «un día entero»: 136, 172, 135, 134,
+ * 148 ms sin cobertura, mediana 136, máximo 172; con `--coverage` mediana 137, máximo 144; «sigue cada 10 min…», la de más tics: mediana 139
+ * sin cobertura y 141 con). En el CI de `inv`, «un día entero» (lo que baja de 300 ms solo se sabe como «<300 ms»): run 50233661541 416 ms;
+ * 50251317730 458 ms; 50313828803 993 ms; 50323826281 intento 1 660 ms; 50315754043 **5009 ms: falló con el tope por omisión de 5000 ms** (job
+ * unitario de 547 s, más corto que el de 673 s donde esa misma prueba hizo 660 ms). Pico aislado: causa de la
+ * falla de 547 s no demostrada (hipótesis sin medir: E/S de archivo del runner). Regla: 4 × el peor caso observado (la cota 5009, censurada:
+ * falló al llegar al tope, no es un máximo medido → 20 036) redondeado a los 10 s hacia arriba = 30 000 ms. Costo: una prueba barata
+ * colgada (promesa que nunca se resuelve) tarda hasta 30 s en fallar en vez de 5 s; solo retrasa la falla, no la oculta. Nada impide quitar
+ * este tope, y la misma clase de falla puede repetirse en otros archivos.
+ */
+const TOPE_BUCLE_MS = 30_000;
+vi.setConfig({ testTimeout: TOPE_BUCLE_MS });
+
 const cot = (texto: string): number => new Date(`${texto}:00.000-05:00`).getTime();
 const MINUTO = 60_000;
 const BIEN: ResumenEvaluacion = { codigoSalida: 0, resultado: { evaluadas: 4, insertadas: 1, duplicadas: 3, fallidas: 0 } };
