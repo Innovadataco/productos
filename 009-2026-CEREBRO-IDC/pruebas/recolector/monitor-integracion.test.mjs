@@ -46,11 +46,14 @@ const escenario = (d) => montarEscenario(d, {
   commitsCodigo: [{ archivos: { '009-2026-CEREBRO-IDC/x.txt': 'x' }, ms: AHORA - 10 * MINUTO_MS, mensaje: 'cambio inventado de cerebro' }],
 });
 
+/** Sin depender de la maquina: `plutil` solo existe en macOS, asi que los despliegues se inyectan (vacios). */
+const SIN_DESPLIEGUES = () => async () => ({ ok: true, valor: [] });
+
 async function correr(d, { quitarMonitor = false, ajustar = (deps) => deps } = {}) {
   const esc = await escenario(d);
   fs.writeFileSync(esc.config.bandeja, BANDEJA_1);
-  const base = dependenciasReales({ config: esc.config, validarFoto, git, registrar: (l) => avisos.push(l) });
   const avisos = [];
+  const base = { ...dependenciasReales({ config: esc.config, validarFoto, git, registrar: (l) => avisos.push(l) }), leerDespliegues: SIN_DESPLIEGUES() };
   const deps = ajustar(quitarMonitor ? { ...base, entregarMonitor: undefined } : base);
   const r = await recolectar({ config: esc.config, ahoraMs: AHORA, deps });
   return { esc, r, avisos, foto: path.join(esc.rutas.entrega, 'foto.json'), monitor: path.join(esc.rutas.entrega, 'monitor.json') };

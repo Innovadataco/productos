@@ -11,7 +11,7 @@
  * lo demas, null. No pasan el proximo hito, el bloqueo ni la ficha. Una fila que no se entiende se omite.
  */
 import { abrirRegular } from './lectura.mjs';
-import { cortar } from './texto.mjs';
+import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { TOPE_BANDEJA_BYTES } from './constantes.mjs';
 import { ok, falla } from './resultado.mjs';
 import { generada } from './tiempo.mjs';
@@ -79,7 +79,7 @@ function fechaDe(texto, anio) {
 /** @returns {{codigo: string, titulo: string}|null} el codigo entre corchetes y el titulo corto y sin montos */
 function iniciativaDe(celda) {
   const m = RE_CODIGO.exec(celda);
-  const resto = (m === null ? celda : m[2]).split(RE_CORTE)[0].replace(RE_MONTO, ' ').replace(/\s+/g, ' ').trim();
+  const resto = quitarNumeroAnio(m === null ? celda : m[2]).split(RE_CORTE)[0].replace(RE_MONTO, ' ').replace(/\s+/g, ' ').trim();
   const titulo = cortar(resto, TOPE_TITULO_FILA).trim();
   return titulo === '' || RE_008.test(titulo) ? null : { codigo: m === null ? '' : m[1], titulo };
 }

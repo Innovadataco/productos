@@ -215,3 +215,14 @@ test('M1: una fila INV del TABLERO no emite su titulo: va fija como Inversiones,
   assert.ok(!JSON.stringify(m).includes('50.000'));
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
+
+test('numero-ano de contrato: se quita de titulos de commits, mensajes y filas; los rangos de anos quedan', () => {
+  const r = derivarTodo({
+    commits: { commits: [commit(C009, 5 * MINUTO_MS, { asunto: 'Contrato 453-2025 de ejemplo' })] },
+    historial: [{ tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: 'Plan 2026-2030 y estudio 12-2026', detalle: null, ms: AHORA - MINUTO_MS }],
+  }, [{ ...TABLERO[1], titulo: 'A 7-2025 y B 99-2024' }]);
+  const titulos = r.monitor.eventos.map((e) => e.titulo).sort();
+  assert.deepEqual(titulos, ['Contrato de ejemplo', 'Plan 2026-2030 y estudio']);
+  assert.equal(fila(r.monitor, 'i1').titulo, 'A y B');
+  assert.deepEqual(r.historial.map((e) => e.titulo).sort(), ['Contrato de ejemplo', 'Plan 2026-2030 y estudio']);
+});

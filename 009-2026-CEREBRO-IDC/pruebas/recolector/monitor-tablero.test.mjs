@@ -73,6 +73,17 @@ test('B5: el titulo del TABLERO pierde controles, bidi y ancho cero', () => {
   assert.equal(f[0].titulo, 'Tema inventado con marca');
 });
 
+test('numero-ano de contrato: se quita antes de cortar; un rango de anos y el limite de 60 quedan', () => {
+  const titulo = (t) => parsearTablero(`${CABECERA}| IDC | ${t} | En curso | — | — | — | x |`, { ahoraMs: AHORA })[0].titulo;
+  assert.equal(titulo('Contrato 453-2025 de ejemplo'), 'Contrato de ejemplo');
+  assert.equal(titulo('Plan 2026-2030'), 'Plan 2026-2030');
+  assert.equal(titulo('Plan 2022-2026 de ejemplo'), 'Plan 2022-2026 de ejemplo');
+  assert.equal(titulo('Estudio 12-2026'), 'Estudio');
+  assert.equal(titulo('A 7-2025 y B 99-2024'), 'A y B');
+  assert.equal(titulo('Contrato 453-2025 — detalle'), 'Contrato');
+  assert.equal(titulo(`${'x'.repeat(50)} 12-2026 ${'y'.repeat(30)}`).length, 60);
+});
+
 test('leerTablero: lee un archivo regular; ausente, enlace, relativo o demasiado grande es una falla (sin texto)', async () => {
   await conTemporal(async (d) => {
     const archivo = path.join(d, 'TABLERO.md');

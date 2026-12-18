@@ -7,7 +7,7 @@
 import { enmascararTexto } from './direcciones.mjs';
 import { productoDeCarpeta } from './derivar.mjs';
 import { PROYECTO_DE_PRODUCTO, PROYECTO_DE_ROL } from './monitor-etapas.mjs';
-import { cortar } from './texto.mjs';
+import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
 import { MARCA_DECIDE } from '../sitio/esquema/marcas.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
@@ -31,7 +31,7 @@ const pareceCommit = (h) => /[0-9]/.test(h) && /[a-fA-F]/.test(h);
  * @returns {string}
  */
 export function enmascarar(texto) {
-  return enmascararTexto(String(texto).replace(RE_INVISIBLES, ''))
+  return quitarNumeroAnio(enmascararTexto(String(texto).replace(RE_INVISIBLES, '')))
     .replace(RE_RUTA, '[ruta]')
     .replace(RE_HEX, (h) => (pareceCommit(h) ? '[commit]' : h));
 }
