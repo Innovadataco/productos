@@ -8,7 +8,7 @@ import { esGenerada } from './esquema.mjs';
 import {
   MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
-  LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR,
+  LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -73,7 +73,7 @@ const esCommit = (t) => RE_HEX.test(t) && /[0-9]/.test(t) && /[a-f]/.test(t);
 
 /**
  * Defensa en profundidad de un texto libre: sin ruta absoluta, sin commit (7 a 40 hex con cifra y letra) y, salvo
- * `exentoPalabras` (la fila de [008] y las de INV, que van fijas «Inversiones»), sin 008, Inv ni Inversiones.
+ * `exentoPalabras` (la fila de [008] y las de INV, que van con su categoria cerrada), sin 008, Inv ni Inversiones.
  */
 function textoSeguro(texto, exentoPalabras = false) {
   if (typeof texto !== 'string') return;
@@ -84,6 +84,7 @@ function textoSeguro(texto, exentoPalabras = false) {
 }
 
 const sin008 = (texto) => textoSeguro(texto);
+
 
 /** Evento del HISTORIAL (instante exacto, sin id): la forma que guarda el almacén de 30 días. */
 const EVENTO = objeto({
@@ -133,6 +134,9 @@ function revisarAhora({ id, ahora }) {
   if (ahora === null) return;
   if (ahora.objetivo !== null && ahora.herramienta === null) rechazar('CONDICION');
   if (id === PROYECTO_RESERVADO && ahora.objetivo !== null) rechazar('CONDICION');
+  if (typeof ahora.herramienta === 'string' && ahora.herramienta.startsWith('mcp__')) rechazar('CONDICION'); // una herramienta MCP sale por su familia
+  // No hay lista blanca aqui: `herramienta` tambien lleva nombres que no son MCP (Edit, git commit); la lista cerrada de familias la aplica el recolector (`familiaMcp`).
+  sin008(ahora.herramienta);
   sin008(ahora.objetivo);
 }
 
@@ -152,6 +156,8 @@ const PROYECTO = objeto({
 }, (p) => {
   revisarEtapa(p);
   revisarAhora(p);
+  // Fila INV: titulo de categoria cerrada y codigo vacio (nada del TABLERO sale tal cual).
+  if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '')) rechazar('CONDICION');
   textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
 });
 

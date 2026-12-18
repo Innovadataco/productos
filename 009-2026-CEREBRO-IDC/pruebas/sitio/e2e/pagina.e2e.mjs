@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { iniciarServidor } from '../servidor.mjs';
 import { fotoGrafoTexto } from '../foto-grafo.mjs';
+import { peticionesEsperadas } from './peticiones-esperadas.mjs';
 import { MS_MINUTO } from '../../../sitio/app/hora.mjs';
 import { PARPADEO_MS } from '../../../sitio/app/ciclo.mjs';
 import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom, AHORA_MS } from './navegador.mjs';
@@ -18,14 +19,8 @@ import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearPr
 const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.url), 'utf8');
 const MARCA = 'MARCA-ZZ9-NO-DEBE-SALIR';
 const MIN = MS_MINUTO;
-/** Todo lo que la página pide al cargar: documento, estilos, sus módulos, los 4 del esquema, la foto y `eventos`; nada más (sin favicon ni terceros). */
-const PETICIONES_ESPERADAS = Object.freeze([
-  '/', '/estilos/pagina.css', '/app/principal.mjs', '/esquema/validar.mjs', '/esquema/esquema.mjs', '/esquema/json-estricto.mjs', '/esquema/delta.mjs',
-  '/app/ciclo.mjs', '/app/foto.mjs', '/app/hora.mjs', '/app/vista.mjs', '/app/pintar.mjs', '/app/textos.mjs', '/app/dom.mjs', '/app/panel.mjs', '/app/grafo-animar.mjs', '/app/grafo-bandeja.mjs', '/app/grafo-cajas.mjs',
-  '/app/grafo-decide.mjs', '/app/grafo-dibujo.mjs', '/app/grafo-eventos.mjs', '/app/grafo-fecha.mjs', '/app/grafo-modelo.mjs', '/app/grafo-panel.mjs', '/app/grafo-pintar.mjs',
-  '/app/grafo-rutas.mjs', '/app/grafo-tabla.mjs', '/app/grafo-texto.mjs',
-  '/app/conexion.mjs', '/app/sse.mjs', '/app/barra.mjs', '/app/consola.mjs', '/app/util.mjs', '/foto.json', '/eventos',
-].sort());
+/** Todo lo que la página pide al cargar, derivado de `index.html` y de sus `import` reales (nada más: sin favicon ni terceros). */
+const PETICIONES_ESPERADAS = Object.freeze(peticionesEsperadas(new URL('../../../sitio', import.meta.url).pathname));
 /** Directivas que el navegador reporta al intentar un estilo y un script en línea, un atributo style y una imagen ajena. */
 const DIRECTIVAS_VIOLADAS = Object.freeze(['img-src', 'script-src-elem', 'style-src-attr', 'style-src-elem']);
 const VERDE = 'rgb(34, 197, 94)';

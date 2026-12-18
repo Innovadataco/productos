@@ -20,6 +20,7 @@ import { ACTIVO_MS, MINUTO_MS } from './constantes.mjs';
 import { MARCA_DECIDE } from '../sitio/esquema/marcas.mjs';
 import { MONITOR_VERSION, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';
+import { RE_ETIQUETA_INV } from './etiqueta-inv.mjs';
 
 const ORDEN_ESTADO = congelar(['EN_PAUSA', 'ACTIVO', 'TRABAJANDO']);
 const TITULO_FIJO = congelar({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
@@ -76,9 +77,9 @@ function filaDelTablero(fila, n) {
   const numero = RE_NUMERO.exec(fila.codigo);
   return {
     id: numero === null ? `${PREFIJO_AREA[fila.area]}${n}` : numero[1],
-    codigo: fila.codigo,
+    codigo: fila.area === 'INV' ? '' : fila.codigo, // el codigo de una fila INV no sale: solo el id v<n>
     area: fila.area,
-    titulo: fila.area === 'INV' ? TITULO_FIJO[PROYECTO_RESERVADO] : titulo(fila.titulo),
+    titulo: fila.area === 'INV' ? (RE_ETIQUETA_INV.test(fila.titulo) ? fila.titulo : TITULO_FIJO[PROYECTO_RESERVADO]) : titulo(fila.titulo),
     estado: fila.estado,
     fecha: fila.fecha,
     agentes: 0,

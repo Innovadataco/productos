@@ -12,6 +12,7 @@
  *   proyecto propio (`desarrollo_pi`, `fabrica_pi`, `lider`, `ceo_idc`) SIN una ruta NNN-AAAA-* no se atribuye a nadie.
  * Ni la ruta ni el comando salen de aqui: solo la etapa, el proyecto, el nombre de la herramienta y el subagente.
  */
+import { familiaMcp } from '../sitio/esquema/monitor-esquema.mjs';
 import { accionDeLlamada, clasificarLlamada, subagenteDeLlamada, herramientasDeBash } from './integraciones.mjs';
 import { productoDeCarpeta } from './derivar.mjs';
 import { crearResolvedor } from './roles.mjs';
@@ -98,6 +99,16 @@ export function senalesDeLlamada(llamada) {
 }
 
 /**
+ * La familia de una herramienta MCP (`mcp__<servidor>__<operacion>`): lista cerrada de servidores conocidos
+ * (`familiaMcp`, compartida con el validador) y `MCP` para todo lo demas. La operacion nunca sale.
+ * @returns {string|null} `null` si no es una herramienta MCP
+ */
+function familiaDeLlamada(nombre) {
+  if (typeof nombre !== 'string' || !nombre.startsWith('mcp__')) return null;
+  return familiaMcp(nombre.slice('mcp__'.length).split('__')[0]);
+}
+
+/**
  * Lo que una llamada hizo, para la linea «ahora»: el nombre de la herramienta (sin ruta ni argumentos) y un
  * objetivo cerrado (el subagente de ECC o el numero de PR de `gh`), mas el proyecto de la ruta si la trae.
  * @param {{nombre: unknown, entrada: unknown}|null|undefined} llamada
@@ -106,10 +117,11 @@ export function senalesDeLlamada(llamada) {
 export function ahoraDeLlamada(llamada) {
   const accion = accionDeLlamada(llamada);
   if (accion === null) return null;
+  const familia = familiaDeLlamada(llamada.nombre);
   const entrada = esObjeto(llamada.entrada) ? llamada.entrada : {};
   const integracion = clasificarLlamada(llamada, { detalle: false });
   return {
-    herramienta: cortar(accion.split(SEPARADOR_ACCION)[0], TOPE_HERRAMIENTA),
+    herramienta: familia ?? cortar(accion.split(SEPARADOR_ACCION)[0], TOPE_HERRAMIENTA),
     objetivo: subagenteDeLlamada(llamada) ?? integracion?.objetivo ?? null,
     proyecto: proyectoDeRuta(rutaDeEntrada(entrada)),
   };

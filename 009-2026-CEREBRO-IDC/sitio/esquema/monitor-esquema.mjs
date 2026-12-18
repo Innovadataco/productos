@@ -64,3 +64,24 @@ export const ETAPAS_DATO = Object.freeze(['INTEGRA', 'DESPLIEGUE']);
 
 /** Rango [mínimo, máximo] de los instantes del historial. */
 export const RANGOS_MONITOR = Object.freeze({ ms: MONITOR_RANGO_MS, conteo: Object.freeze([0, MONITOR_ENTERO_MAX]), hace_min: Object.freeze([0, MONITOR_HACE_MIN_MAX]) });
+
+/** Unica forma del titulo de una fila INV: categoria cerrada con numeral de 1 o 2 cifras (la comparten el recolector y el validador). */
+export const RE_ETIQUETA_INV = /^(Ahorro|Acciones|Crédito|Inmueble|Impuestos|Inversiones)( [0-9]{1,2})?$/;
+
+/** Servidores MCP conocidos -> su familia en la linea «ahora». Todo lo que no este aqui sale «MCP». */
+const FAMILIAS_MCP = Object.freeze({
+  Claude_Browser: 'Browser', 'claude-artifacts': 'claude-artifacts', ccd_session: 'ccd_session', ccd_session_mgmt: 'ccd_session_mgmt',
+  ccd_view: 'ccd_view', ccd_window: 'ccd_window', ccd_pr: 'ccd_pr', ccd_settings: 'ccd_settings', ccd_host: 'ccd_host', ccd_sidebar: 'ccd_sidebar',
+  ccd_directory: 'ccd_directory', ccd_connectors: 'ccd_connectors', 'computer-use': 'computer-use', 'scheduled-tasks': 'scheduled-tasks',
+  terminal: 'terminal', visualize: 'visualize', easel: 'easel', headroom: 'headroom', 'mcp-registry': 'mcp-registry',
+  'plugin_claude-platform_docs': 'claude-platform-docs',
+});
+const RE_HOSTINGER = /^hostinger-[a-z0-9-]{1,13}$/;
+const RE_RESERVADA = /008|inv/i;
+
+/** @returns {string} la familia de un servidor MCP (lista cerrada, `hostinger-*` aparte) o `MCP`; nunca nombra a 008 ni a Inversiones */
+export function familiaMcp(servidor) {
+  if (typeof servidor !== 'string' || RE_RESERVADA.test(servidor)) return 'MCP';
+  if (Object.hasOwn(FAMILIAS_MCP, servidor)) return FAMILIAS_MCP[servidor];
+  return RE_HOSTINGER.test(servidor) ? servidor : 'MCP';
+}

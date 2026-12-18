@@ -4,7 +4,7 @@
  * desarrollo y sin las demas filas.
  *
  * FORMATO (confirmado por Fabrica Cerebro): tabla markdown con cabecera `Area | Iniciativa | Estado | Proximo hito |
- * Fecha | Bloqueo | Ficha`. Area: IDC, CGR o INV. Iniciativa: `[COD] Titulo`, con el codigo entre corchetes solo en las
+ * Fecha | Bloqueo | Ficha`. Area: IDC, CGR o INV (el titulo de una fila INV se reemplaza por su categoria, `etiqueta-inv.mjs`). Iniciativa: `[COD] Titulo`, con el codigo entre corchetes solo en las
  * de desarrollo; el titulo se corta antes de « — », « (» o « · », a 60 como mucho, y sin montos (`$...` y cifras con M).
  * Estado: texto libre; se normaliza por la PRIMERA palabra clave (pausa, cerrad, en curso / maxima prioridad / en
  * produccion; el resto, ESPERA) y su texto NO pasa. Fecha: solo `dd-mm` o `dd-mes` (el anio, el actual de Bogota);
@@ -15,6 +15,7 @@ import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { TOPE_BANDEJA_BYTES } from './constantes.mjs';
 import { ok, falla } from './resultado.mjs';
 import { generada } from './tiempo.mjs';
+import { etiquetasInv } from './etiqueta-inv.mjs';
 
 /** Filas que salen del TABLERO como mucho. */
 export const TOPE_TABLERO_FILAS = 99;
@@ -111,7 +112,14 @@ export function parsearTablero(texto, { ahoraMs = Date.now() } = {}) {
     const fila = columnas === null ? null : filaDe(celdasDe(linea), columnas, anio);
     if (fila !== null) filas.push(fila);
   });
-  return filas.slice(0, TOPE_TABLERO_FILAS);
+  return conEtiquetasInv(filas.slice(0, TOPE_TABLERO_FILAS));
+}
+
+/** Las filas INV pierden su titulo real: quedan con su etiqueta de categoria (lista cerrada, numeral por posicion). */
+function conEtiquetasInv(filas) {
+  const etiquetas = etiquetasInv(filas.filter((f) => f.area === 'INV').map((f) => f.titulo));
+  let i = 0;
+  return filas.map((f) => (f.area === 'INV' ? { ...f, titulo: etiquetas[i++] } : f));
 }
 
 /**
