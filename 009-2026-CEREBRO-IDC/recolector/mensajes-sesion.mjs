@@ -5,14 +5,19 @@
  * por cercania y, si se conocen, con el mismo rol de origen y de destino. Las recepciones repetidas (mismo
  * receptor, mismo origen, mismo cuerpo, pocos segundos) cuentan una. Lo que quede sin pareja exacta se une por
  * prefijo (el recibido empieza con el enviado y sigue tras un espacio, cuerpo de 8 o mas, 2 min): asi un aviso
- * ajeno no listado no rompe la union, y el texto y el detalle salen siempre del enviado. El texto es la primera linea del cuerpo,
- * nunca el `summary`. Los ids `local_` no son los de las transcripciones: solo sirven para hallar el rol de
- * destino por el nombre que esa sesion uso al escribir, y nunca salen. `para` es un rol o `null`.
+ * ajeno no listado no rompe la union.
+ *
+ * PRIVACIDAD: el TEXTO del mensaje nunca sale ni se guarda. El evento es solo de, para, para_nombre y hora. El
+ * cuerpo se usa en memoria, al leer la linea, para calcular su ficha (`fichaDeCuerpo`: huella sha256 truncada del
+ * cuerpo normalizado con una CLAVE SECRETA por instalacion (HMAC-SHA256, `clave-union.mjs`) y, en los recibidos, las
+ * huellas de sus prefijos que acaban en un espacio y miden 8 o mas; sin la clave no se puede adivinar un mensaje); el
+ * estado guarda solo la ficha y la union compara huellas. Los ids `local_` no son los de las transcripciones: solo
+ * sirven para hallar el rol de destino por el nombre que esa sesion uso al escribir, y nunca salen. `para` es un rol o `null`.
  */
+import { createHmac, randomBytes } from 'node:crypto';
 import { normalizarRol } from './roles.mjs';
 import { NOMBRE_ROL } from './constantes.mjs';
-import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
-import { enmascararTexto } from './direcciones.mjs';
+import { cortar } from './texto.mjs';
 
 /** Ventana para unir un enviado con su recibido: 15 min (el mensaje espera si el receptor esta ocupado). */
 export const VENTANA_UNION_MS = 15 * 60 * 1000;
@@ -58,9 +63,37 @@ function desescapar(texto) {
 }
 
 /** Cuerpo normalizado: sin entidades, NFC, sin espacios de mas y en minusculas. */
-const claveNormal = (texto) => desescapar(texto).normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+export const claveNormal = (texto) => desescapar(texto).normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
-const primeraLinea = (texto) => texto.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
+/** Largo (hex) de las huellas: 64 bits del HMAC-SHA256. */
+const LARGO_HUELLA = 16;
+const ESPACIO = ' ';
+/** Clave de este proceso para los mensajes que aun traen su cuerpo y no pasaron por el estado (pruebas); la real viene del estado. */
+export const CLAVE_EFIMERA = randomBytes(32).toString('hex');
+
+/** @returns {string} la huella (HMAC-SHA256 truncado) de un cuerpo ya normalizado: sin la clave no se puede volver al texto ni comprobar una frase */
+const huellaDe = (clave, normal) => createHmac('sha256', Buffer.from(clave, 'hex')).update(normal).digest('hex').slice(0, LARGO_HUELLA);
+
+/** @returns {string[]} las huellas de cada prefijo del cuerpo normalizado que acaba antes de un espacio y mide `MINIMO_PREFIJO` o mas */
+function huellasDePrefijos(clave, normal) {
+  const huellas = [];
+  for (let i = normal.indexOf(ESPACIO); i !== -1; i = normal.indexOf(ESPACIO, i + 1)) {
+    if (i >= MINIMO_PREFIJO) huellas.push(huellaDe(clave, normal.slice(0, i)));
+  }
+  return huellas;
+}
+
+/**
+ * La ficha de union de un cuerpo: lo unico que se guarda de el (ni el texto ni su largo).
+ * @param {string} cuerpo
+ * @param {{entrante?: boolean, normalizar?: (texto: string) => string, clave?: string}} [opciones] `clave`: hex de 64; solo los recibidos llevan huellas de prefijos
+ * @returns {{clave: string, prefijos?: string[]}}
+ */
+export function fichaDeCuerpo(cuerpo, { entrante = false, normalizar = claveNormal, clave = CLAVE_EFIMERA } = {}) {
+  const normal = normalizar(cuerpo);
+  const ficha = { clave: huellaDe(clave, normal) };
+  return entrante ? { ...ficha, prefijos: huellasDePrefijos(clave, normal) } : ficha;
+}
 
 /**
  * Rol de quien envio un recibido: primero el de su sesion de origen (linea ROL o rol deducido) y, si no hay,
@@ -99,11 +132,10 @@ function tablaDirecciones(mensajes, resolver) {
 const paraDeSaliente = (saliente, contexto) => normalizarRol(saliente.para) ?? contexto.rolDeDireccion(saliente.paraDireccion)
   ?? (typeof saliente.paraSesion === 'string' ? contexto.resolver(saliente.paraSesion).rol : null);
 
-/** @returns {object} el evento interno (con `ms`) de un mensaje, con la mejor informacion de las dos puntas */
+/** @returns {object} el evento interno (con `ms`) de un mensaje, con la mejor informacion de las dos puntas; sin texto ni detalle */
 function evento({ saliente, entrante }, contexto) {
   const { resolver } = contexto;
   const base = saliente ?? entrante;
-  const cuerpo = saliente === undefined ? desescapar(entrante.texto) : saliente.texto;
   const deSaliente = saliente === undefined ? null : resolver(saliente.sesion).rol;
   const deEntrante = entrante === undefined ? null : rolDeOrigen(entrante, resolver);
   // Un rol deducido de la carpeta del emisor cede ante el nombre con que el propio mensaje se anuncio.
@@ -113,11 +145,7 @@ function evento({ saliente, entrante }, contexto) {
   const para = paraRol ?? receptor;
   // El nombre visible es el que se escribio o el del rol; una direccion o un id `local_` no se escribe nunca.
   const nombre = para === null ? (saliente?.para ?? null) : NOMBRE_ROL[para];
-  const texto = primeraLinea(cuerpo);
-  return {
-    tipo: 'SESION_MSG', ms: base.ms, de, para, para_nombre: nombre === null ? null : cortar(nombre, TOPE_NOMBRE),
-    texto: cortar(enmascararTexto(texto), TOPE_TITULO), detalle: cuerpo.trim() === texto ? null : cortar(enmascararTexto(cuerpo), TOPE_TEXTO),
-  };
+  return { tipo: 'SESION_MSG', ms: base.ms, de, para, para_nombre: nombre === null ? null : cortar(nombre, TOPE_NOMBRE) };
 }
 
 const sinDato = (v) => v === null || v === undefined;
@@ -189,24 +217,28 @@ function compatible(saliente, entrante, contexto) {
   return Math.abs(entrante.ms - saliente.ms) <= ventanaPorRoles(saliente, entrante, contexto);
 }
 
-/** @returns {boolean} si el cuerpo recibido empieza con el enviado y lo continua tras un espacio (nunca corta una palabra) */
-function empiezaCon(claveEntrante, claveSaliente) {
-  return claveSaliente.length >= MINIMO_PREFIJO && claveEntrante.length > claveSaliente.length
-    && claveEntrante.startsWith(claveSaliente) && claveEntrante[claveSaliente.length] === ' ';
+/** @returns {boolean} si el cuerpo recibido empieza con el enviado y lo continua tras un espacio (nunca corta una palabra), por huellas */
+function empiezaCon(entrante, saliente, contexto) {
+  // los prefijos guardados miden 8 o mas: un enviado mas corto no puede coincidir (la regla del minimo vive en `huellasDePrefijos`)
+  return contexto.fichaDe(entrante).prefijos.includes(contexto.fichaDe(saliente).clave);
 }
 
 /** @returns {boolean} si el recibido es el enviado mas un aviso ajeno (mismos roles y ventana corta, mas la de roles) */
 function compatiblePrefijo(saliente, entrante, contexto) {
-  if (!empiezaCon(contexto.claveDe(entrante), contexto.claveDe(saliente))) return false;
+  if (!empiezaCon(entrante, saliente, contexto)) return false;
   const ventana = ventanaPorRoles(saliente, entrante, contexto);
   return ventana >= 0 && Math.abs(entrante.ms - saliente.ms) <= Math.min(ventana, VENTANA_PREFIJO_MS);
 }
 
-/** @returns {(mensaje: object) => string} la clave de un mensaje, calculada una sola vez */
-function memoriaDeClaves(normalizar) {
+/**
+ * @param {(texto: string) => string} normalizar
+ * @returns {(mensaje: object) => {clave: string, prefijos?: string[]}} la ficha de un mensaje, calculada una sola vez:
+ *   la que ya trae el estado (`clave`) o, si el mensaje aun trae su cuerpo en memoria (`texto`), la que sale de el
+ */
+function memoriaDeFichas(normalizar, clave) {
   const memoria = new Map();
   return (m) => {
-    if (!memoria.has(m)) memoria.set(m, normalizar(m.texto));
+    if (!memoria.has(m)) memoria.set(m, typeof m.clave === 'string' ? m : fichaDeCuerpo(m.texto, { entrante: m.entrante, normalizar, clave }));
     return memoria.get(m);
   };
 }
@@ -232,13 +264,15 @@ function emparejar(salientes, entrantes, contexto) {
 }
 
 /**
- * @param {ReadonlyArray<object>} mensajes los guardados en el estado (con `sesion`, `entrante`, `ms`, `texto`)
+ * @param {ReadonlyArray<object>} mensajes los guardados en el estado (con `sesion`, `entrante`, `ms` y su ficha `clave`, `prefijos`)
  * @param {(id: string) => {rol: string|null}} resolver
  * @param {(texto: string) => string} [normalizar] normalizacion del cuerpo (inyectable para contarla en pruebas)
+ * @param {string} [clave] clave de las huellas, la del estado
  * @returns {object[]} eventos SESION_MSG internos, del mas nuevo al mas viejo
  */
-export function unirEnviadoYRecibido(mensajes, resolver, normalizar = claveNormal) {
-  const contexto = { resolver, rolDeDireccion: tablaDirecciones(mensajes, resolver), claveDe: memoriaDeClaves(normalizar) };
+export function unirEnviadoYRecibido(mensajes, resolver, normalizar = claveNormal, clave = CLAVE_EFIMERA) {
+  const fichaDe = memoriaDeFichas(normalizar, clave);
+  const contexto = { resolver, rolDeDireccion: tablaDirecciones(mensajes, resolver), fichaDe, claveDe: (m) => fichaDe(m).clave };
   const salientes = sinSalientesRepetidos(mensajes.filter((m) => !m.entrante).sort((a, b) => a.ms - b.ms), contexto);
   const entrantes = sinRepetidas(mensajes.filter((m) => m.entrante), contexto);
   const unidos = emparejar(salientes, entrantes, contexto);

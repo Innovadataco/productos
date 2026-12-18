@@ -1,9 +1,11 @@
 // Union envio/recepcion con el formato real (avisos pegados a la recepcion, roles deducidos, varios receptores).
-// Todo inventado: ids, sesiones, direcciones y textos no existen.
+// Los mensajes ya no llevan texto (privacidad): lo que se prueba es que la flecha sale UNA vez y que `quitarAvisos`
+// deja el cuerpo exacto (el emparejamiento depende de eso). Todo inventado: ids, sesiones, direcciones y textos no existen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estadoInicial, aplicarLineas, contenidoDe } from '../../recolector/sesiones-incremental.mjs';
 import { asistente, enviar, usuario } from './apoyo/transcripcion.mjs';
+import { quitarAvisos } from '../../recolector/avisos-entrantes.mjs';
 
 const AHORA = Date.parse('2026-12-17T15:20:00Z');
 const MIN = 60 * 1000;
@@ -31,14 +33,15 @@ test('causa 1: aviso de etiqueta DENTRO del tag tras el cuerpo: una sola flecha,
   const m = ver(correr([envio(AHORA - 5 * MIN), recibido('s-fab', AHORA - 5 * MIN + 3 * SEG, `${CUERPO}\n${AVISO_ETIQUETA}`)]));
   assert.equal(m.length, 1);
   assert.deepEqual([m[0].de, m[0].para], ['lider', 'fabrica_cerebro']);
-  assert.equal(m[0].detalle, CUERPO);
+  assert.deepEqual(Object.keys(m[0]).sort(), ['de', 'ms', 'para', 'para_nombre', 'tipo']);
+  assert.equal(quitarAvisos(`${CUERPO}\n${AVISO_ETIQUETA}`), CUERPO);
   sinFuga(m);
 });
 
 test('causa 1: parrafo «This came from another Claude session…» dentro del tag: una sola flecha', () => {
   const m = ver(correr([envio(AHORA - 5 * MIN), recibido('s-fab', AHORA - 5 * MIN + 2 * SEG, `${CUERPO}\n\n${AVISO_FRASE}\nSegunda frase del aviso.`)]));
   assert.equal(m.length, 1);
-  assert.equal(m[0].detalle, CUERPO);
+  assert.equal(quitarAvisos(`${CUERPO}\n\n${AVISO_FRASE}\nSegunda frase del aviso.`), CUERPO);
   sinFuga(m);
 });
 
@@ -52,7 +55,7 @@ test('causa 1: el cuerpo que menciona la frase en medio de una linea no se corta
   const cuerpo = `Linea uno\nel aviso dice: ${AVISO_FRASE.slice(0, 40)} y sigue`;
   const m = ver(correr([envio(AHORA - 5 * MIN, 'Fábrica Cerebro', cuerpo), recibido('s-fab', AHORA - 5 * MIN, `${cuerpo}\n${AVISO_ETIQUETA}`)]));
   assert.equal(m.length, 1);
-  assert.equal(m[0].detalle, cuerpo);
+  assert.equal(quitarAvisos(`${cuerpo}\n${AVISO_ETIQUETA}`), cuerpo, 'el cuerpo que cita la frase en medio de una linea no se corta');
 });
 
 const FRASE_INICIAL = 'This came from another Claude session';
@@ -62,21 +65,22 @@ test('aviso: la frase al inicio de una linea intermedia seguida de texto largo c
   const cuerpo = `Linea uno\n${FRASE_INICIAL} dijo algo\n${TEXTO_LARGO}final`;
   const m = ver(correr([envio(AHORA - 5 * MIN, 'Fábrica Cerebro', cuerpo), recibido('s-fab', AHORA - 5 * MIN + 2 * SEG, cuerpo)]));
   assert.equal(m.length, 1);
-  assert.ok(m[0].detalle.includes('final'));
-  assert.ok(m[0].detalle.includes('dijo algo'));
+  const conservado = quitarAvisos(cuerpo);
+  assert.ok(conservado.includes('final'));
+  assert.ok(conservado.includes('dijo algo'));
 });
 
 test('aviso: el aviso real completo al final sigue descartandose', () => {
   const m = ver(correr([envio(AHORA - 5 * MIN), recibido('s-fab', AHORA - 5 * MIN + 2 * SEG, `${CUERPO}\n${AVISO_FRASE}`)]));
   assert.equal(m.length, 1);
-  assert.equal(m[0].detalle, CUERPO);
+  assert.equal(quitarAvisos(`${CUERPO}\n${AVISO_FRASE}`), CUERPO);
 });
 
 test('aviso: la frase como inicio absoluto con texto de usuario despues no deja el cuerpo vacio', () => {
   const cuerpo = `${FRASE_INICIAL} dijo algo\n\n${TEXTO_LARGO}final`;
   const m = ver(correr([recibido('s-fab', AHORA - MIN, cuerpo)]));
   assert.equal(m.length, 1);
-  assert.ok(m[0].detalle.includes('final'));
+  assert.ok(quitarAvisos(cuerpo).includes('final'));
 });
 
 test('causa 1: una recepcion cuyo unico contenido es el aviso no es un mensaje', () => {

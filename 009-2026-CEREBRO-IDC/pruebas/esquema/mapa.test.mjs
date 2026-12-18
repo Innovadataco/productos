@@ -88,7 +88,7 @@ test('herramienta y objetivo fuera de INTEGRACION deben ser null', () => {
 });
 
 test('SESION_MSG: para es rol o null y para_nombre (≤80) es obligatorio; el rol resuelto y el nombre pueden ir juntos', () => {
-  const m = { hora: '10:00', tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_cerebro', repo: null, producto: null, cantidad: null, texto: 'hola', detalle: null, herramienta: null, objetivo: null, para_nombre: 'Fábrica Cerebro' };
+  const m = { hora: '10:00', tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_cerebro', repo: null, producto: null, cantidad: null, texto: null, detalle: null, herramienta: null, objetivo: null, para_nombre: 'Fábrica Cerebro' };
   ok(conEv(m));
   ok(conEv({ ...m, para: null, para_nombre: 'Nombre sin resolver <b>' }));
   ok(conEv({ ...m, para_nombre: 'n'.repeat(80) }));

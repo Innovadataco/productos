@@ -76,11 +76,11 @@ test('delta: es puro: no cambia a, b ni la foto ni el delta; el resultado es nue
 test('delta: el resultado, serializado, pasa por validarFoto igual que la foto de b', () => {
   const a = fotoObjeto();
   const b = fotoObjeto();
-  b.eventos[2].texto = 'Texto con <script>alert("x")</script> y ñ';
+  b.eventos[5].texto = 'Texto con <script>alert("x")</script> y ñ';
   const r = aplicar(a, diferencia(a, b));
   const v = validarFoto(JSON.stringify(r.foto));
   assert.equal(v.ok, true);
-  assert.equal(v.foto.eventos[2].texto, b.eventos[2].texto);
+  assert.equal(v.foto.eventos[5].texto, b.eventos[5].texto);
   assert.equal(validarFoto(fotoTexto()).ok, true);
 });
 

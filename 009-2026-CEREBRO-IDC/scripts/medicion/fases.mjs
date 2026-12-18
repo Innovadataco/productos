@@ -5,7 +5,7 @@
  *  2. el residente `duracion` en reposo y con cambios, bajo `time`, con `ps -o rss=` cada `muestreoS`; y un cliente SSE
  *     contra el servidor real cuenta los bytes que recibe.
  *  3. el arnes de contadores: corridas por minuto y fuentes releidas por corrida.
- *  4. punta a punta: R marcas (un SendMessage inventado en una transcripcion) hasta que un cliente SSE recibe el delta.
+ *  4. punta a punta: R marcas (una frase inventada tras un SendMessage en una transcripcion) hasta que un cliente SSE recibe el delta.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -146,9 +146,12 @@ export async function faseArnes(ctx, { conCambios }) {
   return { fase: 3, escenario: nombre, ...JSON.parse(fs.readFileSync(salida, 'utf8')) };
 }
 
-/** Una marca: un mensaje inventado en una transcripcion con rol; devuelve los ms hasta que el cliente SSE la recibe, o `null`. */
+/** La marca es un numero de PR largo e inventado (`gh pr view <numero>`): llega a la foto como el objetivo de un evento INTEGRACION. */
+const BASE_MARCA = 9 * 10 ** 8;
+
+/** Una marca: una llamada inventada en una transcripcion con rol; devuelve los ms hasta que el cliente SSE la recibe, o `null`. */
 async function medirUnaMarca({ ctx, cliente, i }) {
-  const marca = `marca de medicion ${i + 1}`;
+  const marca = String(BASE_MARCA + i + 1);
   const roles = Math.min(ROLES.length, ctx.fuentes.transcripciones.length);
   const espera = cliente.esperarMarca(marca, TOPE_MARCA_MS);
   const t0 = Date.now();

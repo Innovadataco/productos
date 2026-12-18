@@ -33,7 +33,7 @@ export const TAMANO_MAX_BYTES = 1048576;
 /** Topes de largo del texto libre (unidades UTF-16) y de las listas. */
 export const TOPES = congelar({
   titulo: 300, // títulos de ítem, asuntos de commit, última acción y primera línea de un evento
-  texto: 4000, // mensajes entre sesiones y cuerpos de ítem
+  texto: 4000, // detalle de eventos (cuerpos de ítem, asuntos de commit); los mensajes entre sesiones no llevan texto
   fecha: 40, // la fecha que escribe el ítem de la BANDEJA
   bandeja: 99, // ítems abiertos con su texto
   nombre: 80, // herramienta de una llamada y nombre visible de un destino sin resolver
@@ -118,7 +118,6 @@ export const CONDICIONAL = congelar({
 
 const sinTexto = { texto: 'no', detalle: 'no' };
 const textoOpcional = { texto: 'opcional', detalle: 'opcional' };
-const textoRequerido = { texto: 'requerido', detalle: 'opcional' };
 
 /**
  * Texto libre de cada tipo: `texto` (una línea, hasta TOPES.titulo) y `detalle` (completo, hasta
@@ -132,7 +131,8 @@ export const TEXTOS_EVENTO = congelar({
   ODIN_SYNC: sinTexto,
   CAIDA: sinTexto,
   RECUPERA: sinTexto,
-  SESION_MSG: { ...textoRequerido, para_nombre: 'requerido' },
+  // mensaje entre sesiones (privacidad): solo flecha, hora y tipo; el texto NO viaja (texto y detalle deben ser null)
+  SESION_MSG: { ...sinTexto, para_nombre: 'requerido' },
   // llamada de herramienta de un agente: herramienta (sin argumentos), objetivo legible y comando completo opcional
   INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
   SESION: { texto: 'requerido', detalle: 'no' },

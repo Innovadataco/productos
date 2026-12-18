@@ -43,11 +43,12 @@ test('flujo: un evento INTEGRACION lleva herramienta y objetivo, y para_nombre s
   const foto = armarFoto(entradaFicticia({
     eventos: [
       { ms: AHORA - MINUTO_MS, tipo: 'INTEGRACION', de: 'lider', para: 'github', repo: null, producto: null, cantidad: null, herramienta: 'gh pr view', objetivo: '42', texto: null, detalle: null },
-      { ms: AHORA - 2 * MINUTO_MS, tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'Nombre sin resolver', repo: null, producto: null, cantidad: null, texto: 'hola', detalle: null },
+      { ms: AHORA - 2 * MINUTO_MS, tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'Nombre sin resolver', repo: null, producto: null, cantidad: null, texto: 'hola', detalle: 'hola completo' },
     ],
   }));
   assert.deepEqual([foto.eventos[0].herramienta, foto.eventos[0].objetivo, foto.eventos[0].para_nombre], ['gh pr view', '42', null]);
   assert.deepEqual([foto.eventos[1].para, foto.eventos[1].para_nombre, foto.eventos[1].herramienta], [null, 'Nombre sin resolver', null]);
+  assert.deepEqual([foto.eventos[1].texto, foto.eventos[1].detalle], [null, null], 'privacidad: el texto de un SESION_MSG no pasa a la foto, ni aunque el evento interno lo traiga');
 });
 
 test('flujo: el tope es de 200 eventos', () => {
@@ -59,7 +60,7 @@ test('flujo: el tope es de 200 eventos', () => {
 /** 200 eventos con detalle de 4000 y 99 items de bandeja con cuerpo lleno: pasa de 1 MiB. */
 function fotoGrande() {
   const eventos = Array.from({ length: 200 }, (_, i) => ({
-    ms: AHORA - i * MINUTO_MS, tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_pi', para_nombre: 'Fábrica PI', repo: null, producto: null, cantidad: null,
+    ms: AHORA - i * MINUTO_MS, tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', repo: null, producto: null, cantidad: null,
     texto: `mensaje ${i}`, detalle: `${i}`.padEnd(4000, 'ñ'),
   }));
   const item = { de: null, para: 'lider', clave: 'k', fecha: 'f'.repeat(40), titulo: 't'.repeat(300), cuerpo: 'c'.repeat(4000) };

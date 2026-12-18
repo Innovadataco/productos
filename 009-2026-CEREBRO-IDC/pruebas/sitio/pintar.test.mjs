@@ -168,14 +168,16 @@ test('repintar con la misma foto no cierra la fila abierta; con un evento distin
   assert.equal(fila(elementos, 0).detalle.hidden, true);
 });
 
-test('mensajes entre sesiones y BANDEJA: una lista por cada una, con de → para, hora y texto; ocultas si están vacías', () => {
+test('mensajes entre sesiones y BANDEJA: una lista por cada una; los mensajes son solo «hora · de → para · SESIÓN» sin texto; ocultas si están vacías', () => {
   const { doc, elementos } = crearDocFalso();
   pintarVista(doc, vistaBuena());
   assert.deepEqual(clases(elementos, 'mensajes'), []);
   assert.deepEqual(clases(elementos, 'bandeja'), []);
   const m = elementos.get('lista-mensajes').hijos[0];
-  assert.match(m.hijos[0].textContent, /^10:12 · Líder de Fábrica → Fábrica Cerebro$/);
-  assert.ok(m.hijos[1].textContent.length > 0);
+  assert.match(m.hijos[0].textContent, /^10:12 · Líder de Fábrica → Fábrica Cerebro · SESIÓN$/);
+  assert.equal(m.hijos[1].textContent, '', 'un mensaje entre sesiones no muestra texto');
+  assert.ok(m.hijos[1].clases.has('oculto'), 'y su bloque de texto vacío no ocupa lugar');
+  assert.ok(!elementos.get('lista-bandeja').hijos[0].hijos[1].clases.has('oculto'), 'la BANDEJA sí muestra su texto');
   assert.equal(elementos.get('lista-bandeja').hijos.length, 2);
   const f = fotoBase();
   f.eventos = f.eventos.filter((/** @type {any} */ e) => e.tipo !== 'SESION_MSG');

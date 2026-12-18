@@ -55,7 +55,7 @@ test('mascara: varios en un mismo texto, idempotente, y lo que no es texto pasa 
   assert.equal(mascara(undefined), undefined);
 });
 
-test('derivar: SESION_MSG, SESION, INTEGRACION y COMMIT enmascaran texto y detalle', () => {
+test('derivar: SESION_MSG no lleva texto; SESION, INTEGRACION y COMMIT enmascaran texto y detalle', () => {
   const crudo = `a uds:/tmp/cc-socks/12345.sock b local_abcdef c ${UUID}`;
   const limpio = 'a [dirección] b [sesión] c [conector]';
   const [msg, ses, integ] = [
@@ -63,8 +63,8 @@ test('derivar: SESION_MSG, SESION, INTEGRACION y COMMIT enmascaran texto y detal
     eventosSesion({ acciones: { lider: { ms: AHORA, texto: crudo } } })[0],
     eventosSesion({ llamadas: [{ ms: AHORA, de: 'lider', para: 'github', herramienta: 'gh', objetivo: crudo, detalle: crudo }] })[0],
   ];
-  assert.equal(msg.texto, limpio);
-  assert.equal(msg.detalle, `${limpio}\nlinea ${limpio}`);
+  assert.deepEqual([msg.texto, msg.detalle], [null, null]);
+  assert.equal(RE_PROHIBIDO.test(JSON.stringify(msg)), false);
   assert.equal(ses.texto, limpio);
   assert.equal(integ.objetivo === null || !RE_PROHIBIDO.test(integ.objetivo), true);
   assert.equal(integ.detalle, limpio);
@@ -81,10 +81,8 @@ test('derivar: la mascara va ANTES del tope: un id o un socket que cruza el tope
   const conSocket = `${'y'.repeat(280)} uds:/tmp/cc-socks/12345.sock fin`;
   const largo = `${'z'.repeat(3990)} ${UUID} local_abcdef123456`;
   const eventos = eventosSesion({
-    mensajes: [
-      { ms: AHORA, de: 'lider', para: 'lider', texto: conId, detalle: largo },
-      { ms: AHORA - MIN, de: 'lider', para: 'lider', texto: conSocket, detalle: null },
-    ],
+    acciones: { lider: { ms: AHORA, texto: conId }, fabrica_cerebro: { ms: AHORA - MIN, texto: conSocket } },
+    llamadas: [{ ms: AHORA - 2 * MIN, de: 'lider', para: 'github', herramienta: 'gh', objetivo: null, detalle: largo }],
   });
   for (const e of eventos) assert.doesNotMatch(JSON.stringify(e), RE_PROHIBIDO);
   assert.match(eventos[0].texto, /\[sesión\]/);
@@ -106,14 +104,15 @@ test('derivar: para_nombre sale canonico cuando para es un rol; sin rol queda el
   assert.equal(d.para_nombre, 'Sin identificar');
 });
 
-test('mensajes-sesion: el para_nombre de un enviado a un rol es el canonico y el texto sale enmascarado antes del tope', () => {
+test('mensajes-sesion: el para_nombre de un enviado a un rol es el canonico y el evento no lleva el cuerpo', () => {
   const resolver = () => ({ rol: 'lider' });
   const [e] = unirEnviadoYRecibido([
     { ms: AHORA, entrante: false, sesion: 's', para: 'Líder Fabrica [a1b2c3]', texto: `${'q'.repeat(290)} local_abcdef123456 fin`, resumen: null },
   ], resolver);
   assert.equal(e.para, 'lider');
   assert.equal(e.para_nombre, 'Líder de Fábrica');
-  assert.doesNotMatch(e.texto, RE_PROHIBIDO);
+  assert.equal(Object.hasOwn(e, 'texto') || Object.hasOwn(e, 'detalle'), false);
+  assert.equal(JSON.stringify(e).includes('qqqq'), false);
 });
 
 test('foto: texto y detalle de cualquier evento (tambien los ya armados) salen enmascarados, con el tope despues', () => {

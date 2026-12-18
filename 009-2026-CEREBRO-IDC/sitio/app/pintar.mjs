@@ -164,7 +164,8 @@ function pintarConsola(doc, consola) {
 }
 
 /**
- * Lista de ítems de texto (mensajes entre sesiones, BANDEJA): cada uno con su cabecera y su texto.
+ * Lista de ítems (mensajes entre sesiones, BANDEJA): cada uno con su cabecera y, si lo hay, su texto (un mensaje entre
+ * sesiones no tiene: es solo «hora · de → para»).
  * @param {any} doc
  * @param {{seccion: string, lista: string}} ids
  * @param {ReadonlyArray<{cabecera: string, texto: string}>} items
@@ -180,6 +181,7 @@ function pintarItems(doc, { seccion, lista }, items) {
   items.forEach((it, i) => {
     poner(contenedor.children[i].children[0], it.cabecera);
     poner(contenedor.children[i].children[1], it.texto);
+    fijarClase(contenedor.children[i].children[1], 'oculto', it.texto === '');
   });
   fijarClase(elemento(doc, seccion), 'oculto', items.length === 0);
 }
@@ -219,7 +221,7 @@ export function pintarVista(doc, vista) {
   pintarGrafo(doc, grafo, { vieja: vista.vieja === true });
   pintarConsola(doc, consola);
   pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' },
-    mensajes.map((/** @type {any} */ m) => ({ cabecera: `${m.hora} · ${m.de} → ${m.para}`, texto: m.texto })));
+    mensajes.map((/** @type {any} */ m) => ({ cabecera: `${m.hora} · ${m.de} → ${m.para} · ${TEXTOS_FIJOS.mensajeSesion}`, texto: '' })));
   pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' },
     bandeja.map((/** @type {any} */ b) => ({ cabecera: b.cabecera, texto: b.cuerpo === '' ? b.titulo : `${b.titulo}\n\n${b.cuerpo}` })));
   poner(elemento(doc, 'pie-1'), pie.linea1);

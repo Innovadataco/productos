@@ -76,6 +76,7 @@ function textosDe(ev) {
       return { primera, completo: ev.detalle ?? ev.objetivo ?? String(ev.herramienta) };
     }
     case 'ODIN_SYNC': return { primera: TEXTOS_FIJOS.odinSync, completo: TEXTOS_FIJOS.odinSync };
+    case 'SESION_MSG': return { primera: TEXTOS_FIJOS.mensajeSesion, completo: TEXTOS_FIJOS.mensajeSesion };
     case 'CAIDA': case 'RECUPERA': {
       const producto = NOMBRE_PRODUCTO.get(ev.producto) ?? '';
       const dicho = `${producto} · ${ev.tipo === 'CAIDA' ? 'no responde' : 'responde de nuevo'}`;

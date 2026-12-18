@@ -56,6 +56,8 @@ const EN_PRODUCCION = 'EN PRODUCCIÓN';
 
 const CLAVES_EVENTO = Object.freeze(['hora', 'tipo', 'de', 'para', 'repo', 'producto', 'cantidad', 'texto', 'detalle',
   'herramienta', 'objetivo', 'para_nombre']);
+/** Campos de texto que un SESION_MSG debe traer en `null`. */
+const SIN_CONTENIDO = Object.freeze(['texto', 'detalle', 'herramienta', 'objetivo']);
 const textoONulo = (/** @type {unknown} */ v) => v === null || typeof v === 'string';
 
 /**
@@ -69,8 +71,9 @@ function eventoValido(ev) {
   if (![ev.texto, ev.detalle, ev.herramienta, ev.objetivo, ev.para_nombre].every(textoONulo)) return false;
   const reglas = buscar(REGLAS_EVENTO, ev.tipo);
   if (reglas === undefined) return false;
-  if ((ev.tipo === 'SESION_MSG' || ev.tipo === 'SESION') && typeof ev.texto !== 'string') return false;
-  if (ev.tipo === 'SESION_MSG' && typeof ev.para_nombre !== 'string') return false;
+  if (ev.tipo === 'SESION' && typeof ev.texto !== 'string') return false;
+  // Privacidad: un mensaje entre sesiones es solo la flecha; con texto o detalle no es un evento valido.
+  if (ev.tipo === 'SESION_MSG' && (typeof ev.para_nombre !== 'string' || !SIN_CONTENIDO.every((campo) => ev[campo] === null))) return false;
   if (ev.tipo === 'INTEGRACION' && (typeof ev.herramienta !== 'string' || ev.texto !== null)) return false;
   if (ev.tipo === 'DESPLIEGUE' && (ev.detalle !== null || typeof ev.texto !== 'string' || !RE_DESPLIEGUE.test(ev.texto))) return false;
   return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));
@@ -170,16 +173,15 @@ export function armarConsola(eventos) {
 }
 
 /**
- * Mensajes entre sesiones: los eventos `SESION_MSG`, con su texto entero.
+ * Mensajes entre sesiones: los eventos `SESION_MSG`, solo la flecha y la hora (el texto no viaja ni se muestra).
  * @param {ReadonlyArray<Record<string, any>>} eventos eventos ya validados
- * @returns {ReadonlyArray<Readonly<{hora: string, de: string, para: string, texto: string}>>}
+ * @returns {ReadonlyArray<Readonly<{hora: string, de: string, para: string}>>}
  */
 export function armarMensajes(eventos) {
   return Object.freeze(eventos.filter((e) => e.tipo === 'SESION_MSG').map((e) => Object.freeze({
     hora: e.hora,
     de: e.de === null ? TEXTOS_FIJOS.sesionDesconocida : (buscar(NOMBRE_ACTOR, e.de) ?? ''),
     para: buscar(NOMBRE_ROL, e.para) ?? nombreSinResolver(e.para_nombre),
-    texto: e.detalle ?? e.texto,
   })));
 }
 

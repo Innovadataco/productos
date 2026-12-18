@@ -262,7 +262,7 @@ test('ciclo: el estado de las sesiones vive en memoria, y al cerrar sin corrida 
     assert.equal(fs.existsSync(sesiones), false, 'sin entrega real no se escribe en cada corrida');
     await m.vivo.cerrar();
     assert.equal(fs.statSync(sesiones).mode & 0o777, 0o600);
-    assert.equal(JSON.parse(fs.readFileSync(sesiones, 'utf8')).version, 2);
+    assert.equal(JSON.parse(fs.readFileSync(sesiones, 'utf8')).version, 3);
   });
 });
 

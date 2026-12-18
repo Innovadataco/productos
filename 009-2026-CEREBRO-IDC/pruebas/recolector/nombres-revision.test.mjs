@@ -9,6 +9,7 @@ import { unirEnviadoYRecibido } from '../../recolector/mensajes-sesion.mjs';
 import { eventosSesion } from '../../recolector/derivar.mjs';
 import { dependenciasReales } from '../../recolector/recolectar.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
+import { plantarClave } from './apoyo/clave.mjs';
 
 const AHORA = Date.parse('2026-12-17T15:20:00Z');
 const UUID = '12345678-1234-4123-8123-123456789abc';
@@ -67,20 +68,26 @@ test('revision: el UUID en mayusculas tampoco se filtra', () => {
   assert.doesNotMatch(accion, new RegExp(UUID, 'i'));
 });
 
-// B6: un sesiones.json v2 con una direccion fuera de formato se descarta entero (como mensajeValido hoy).
-test('revision B6: sesiones.json v2 con direcciones en mayuscula, con espacio o local_ se descarta entero', async () => {
+// B6: un sesiones.json con una direccion fuera de formato se descarta entero (como mensajeValido hoy).
+test('revision B6: sesiones.json con direcciones en mayuscula, con espacio o local_ se descarta entero', async () => {
   const sesionOk = { ms: 5000, accion: { ms: 5000, texto: 'hizo algo' }, carpeta: 'p1', tarea: null, titulo: null };
-  const base = { ms: 5000, texto: 'hola', sesion: 's-1', de: null, para: null };
+  const base = { ms: 5000, clave: '0123456789abcdef', sesion: 's-1', de: null, para: null };
   const malos = [
-    { ...base, entrante: true, deNombre: null, deSesion: null, deDireccion: 'UDS:/tmp/cc-socks/9.sock' },
-    { ...base, entrante: true, deNombre: null, deSesion: null, deDireccion: ' uds:/tmp/cc-socks/9.sock' },
-    { ...base, entrante: true, deNombre: null, deSesion: null, deDireccion: 'local_abc123' },
-    { ...base, entrante: false, resumen: null, paraDireccion: 'uds:/tmp/cc-socks/9.sock ' },
-    { ...base, entrante: false, resumen: null, paraDireccion: 'local_abc123' },
+    { ...base, prefijos: [], entrante: true, deNombre: null, deSesion: null, deDireccion: 'UDS:/tmp/cc-socks/9.sock' },
+    { ...base, prefijos: [], entrante: true, deNombre: null, deSesion: null, deDireccion: ' uds:/tmp/cc-socks/9.sock' },
+    { ...base, prefijos: [], entrante: true, deNombre: null, deSesion: null, deDireccion: 'local_abc123' },
+    { ...base, entrante: false, paraDireccion: 'uds:/tmp/cc-socks/9.sock ' },
+    { ...base, entrante: false, paraDireccion: 'local_abc123' },
   ];
   await conTemporal(async (d) => {
+    // control: con la direccion bien formada el mismo mensaje SI carga (el rechazo de abajo es por la direccion)
+    plantarClave(d);
+    fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify({ version: 3, archivos: {}, sesiones: { 's-1': sesionOk }, mensajes: [{ ...base, entrante: false, paraDireccion: 'uds:/tmp/cc-socks/9.sock' }], llamadas: [], nombres: {} }));
+    const control = dependenciasReales({ config: { estado: d, integracionDetalle: false }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
+    assert.equal((await control.leerEstadoSesiones()).mensajes.length, 1);
     for (const m of malos) {
-      fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify({ version: 2, archivos: {}, sesiones: { 's-1': sesionOk }, mensajes: [m], llamadas: [], nombres: {} }));
+      plantarClave(d);
+      fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify({ version: 3, archivos: {}, sesiones: { 's-1': sesionOk }, mensajes: [m], llamadas: [], nombres: {} }));
       const deps = dependenciasReales({ config: { estado: d, integracionDetalle: false }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
       const original = process.stderr.write;
       let avisos = '';

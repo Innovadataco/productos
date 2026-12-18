@@ -14,6 +14,7 @@ import { dependenciasReales } from '../../recolector/recolectar.mjs';
 import { MINUTO_MS } from '../../recolector/constantes.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { asistente, herramienta } from './apoyo/transcripcion.mjs';
+import { plantarClave } from './apoyo/clave.mjs';
 
 const AHORA_BASE = Date.parse('2026-12-17T15:20:00Z');
 const K = ['gh', 'p_', 'ZZ9Q'.repeat(9)].join('');
@@ -150,13 +151,14 @@ test('N3: unirMensajes une doce mil mensajes unicos en menos de cien milisegundo
 
 const depsEn = (d, integracionDetalle) => dependenciasReales({ config: { estado: d, integracionDetalle }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
 const guardado = () => ({
-  version: 2, archivos: {}, sesiones: {}, mensajes: [], nombres: {},
+  version: 3, archivos: {}, sesiones: {}, mensajes: [], nombres: {},
   llamadas: [{ ms: 2000, para: 'github', herramienta: 'gh pr view', objetivo: '3', detalle: `gh pr view 3 ${K}` }],
 });
 
 test('N4: con no, cargar un estado con detalle reescribe sesiones.json sin detalle antes de seguir la corrida', async () => {
   await conTemporal(async (d) => {
     const archivo = path.join(d, 'sesiones.json');
+    plantarClave(d);
     fs.writeFileSync(archivo, JSON.stringify(guardado()), { mode: 0o600 });
     const cargado = await depsEn(d, false).leerEstadoSesiones();
     assert.equal(cargado.llamadas[0].detalle, null);
@@ -165,7 +167,7 @@ test('N4: con no, cargar un estado con detalle reescribe sesiones.json sin detal
     assert.equal(JSON.parse(disco).llamadas[0].detalle, null);
     assert.equal(JSON.parse(disco).llamadas[0].objetivo, '3');
     assert.equal(fs.statSync(archivo).mode & 0o777, 0o600);
-    assert.deepEqual(fs.readdirSync(d), ['sesiones.json']);
+    assert.deepEqual(fs.readdirSync(d).sort(), ['clave-union', 'sesiones.json']);
   });
 });
 
@@ -173,6 +175,7 @@ test('N4: con si el disco no cambia, y con no sin detalle guardado tampoco se re
   await conTemporal(async (d) => {
     const archivo = path.join(d, 'sesiones.json');
     const texto = JSON.stringify(guardado());
+    plantarClave(d);
     fs.writeFileSync(archivo, texto, { mode: 0o600 });
     await depsEn(d, true).leerEstadoSesiones();
     assert.equal(fs.readFileSync(archivo, 'utf8'), texto);

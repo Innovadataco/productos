@@ -28,7 +28,7 @@ const uno = (p) => armarFlujo([evento({ hora: '10:19', ...p })], GENERADA_MS)[0]
 
 test('aristas: SESION_MSG, MENSAJE, CIERRE, COMMIT, INTEGRACION y ODIN_SYNC con origen y destino traen ruta; el resto no', () => {
   const con = [
-    ['SESION_MSG', { de: 'lider', para: 'fabrica_cerebro', para_nombre: 'x', texto: 't' }, 1],
+    ['SESION_MSG', { de: 'lider', para: 'fabrica_cerebro', para_nombre: 'x' }, 1],
     ['MENSAJE', { de: 'ceo_idc', para: 'lider', texto: 't' }, 1],
     ['CIERRE', { de: 'ceo_idc', para: 'lider', texto: 't' }, 1],
     ['COMMIT', { de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', cantidad: 2, texto: 'feat' }, 3],
@@ -42,8 +42,8 @@ test('aristas: SESION_MSG, MENSAJE, CIERRE, COMMIT, INTEGRACION y ODIN_SYNC con 
   }
   const sin = [
     ['MENSAJE sin origen', { tipo: 'MENSAJE', de: null, para: 'lider', texto: 't' }],
-    ['SESION_MSG sin origen', { tipo: 'SESION_MSG', de: null, para: 'lider', para_nombre: 'x', texto: 't' }],
-    ['SESION_MSG sin destino', { tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'otro', texto: 't' }],
+    ['SESION_MSG sin origen', { tipo: 'SESION_MSG', de: null, para: 'lider', para_nombre: 'x' }],
+    ['SESION_MSG sin destino', { tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'otro' }],
     ['COMMIT sin origen', { tipo: 'COMMIT', de: null, para: 'github', repo: 'odin', cantidad: 1 }],
     ['SESION', { tipo: 'SESION', de: 'lider', texto: 't' }],
     ['CAIDA', { tipo: 'CAIDA', para: 'produccion', producto: 'pi' }],
@@ -52,10 +52,11 @@ test('aristas: SESION_MSG, MENSAJE, CIERRE, COMMIT, INTEGRACION y ODIN_SYNC con 
   for (const [nombre, p] of sin) assert.equal(uno(p).ruta, null, nombre);
 });
 
-test('título «{de} → {para} · {hh:mm} · {primera línea}» y mensaje completo', () => {
-  const e = uno({ tipo: 'SESION_MSG', hora: '22:31', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'x', texto: 'Primera\nSegunda', detalle: 'Primera\nSegunda\nTercera' });
-  assert.equal(e.titulo, 'Líder de Fábrica → Fábrica Cerebro · 22:31 · Primera');
-  assert.equal(e.completo, 'Primera\nSegunda\nTercera');
+test('título «{de} → {para} · {hh:mm} · {primera línea}» y mensaje completo; un SESION_MSG es solo la flecha, sin texto', () => {
+  const e = uno({ tipo: 'SESION_MSG', hora: '22:31', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'x' });
+  assert.equal(e.titulo, 'Líder de Fábrica → Fábrica Cerebro · 22:31 · SESIÓN');
+  assert.equal(e.completo, 'SESIÓN');
+  assert.ok(e.ruta !== null, 'sin texto sigue siendo una flecha del grafo');
   const m = uno({ tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', texto: 'Título', detalle: 'Cuerpo' });
   assert.equal(m.completo, 'Título\n\nCuerpo');
   const i = uno({ tipo: 'INTEGRACION', de: 'desarrollo_inv', para: 'vps', herramienta: 'Bash', objetivo: 'ssh x', detalle: 'ssh x uptime' });

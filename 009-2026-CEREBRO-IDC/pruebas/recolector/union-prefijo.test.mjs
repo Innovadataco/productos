@@ -22,12 +22,15 @@ const envio = (ms, cuerpo, para = 'Fábrica Inv', idUso = 'toolu_p1') => asisten
 ]);
 const conAviso = (cuerpo, aviso = AVISO) => `${cuerpo}\n\n\n${aviso}`;
 
-test('prefijo: aviso inventado no listado tras el cuerpo = 1 flecha con el texto del envio', () => {
+const CERRADA = ['de', 'ms', 'para', 'para_nombre', 'tipo'];
+
+test('prefijo: aviso inventado no listado tras el cuerpo = 1 flecha, sin texto ni detalle', () => {
   const m = ver([envio(T0, VARIAS), recibido('s-inv', T0 + 3 * SEG, conAviso(VARIAS))]);
   assert.equal(m.length, 1);
-  assert.deepEqual([m[0].de, m[0].para, m[0].texto], ['lider', 'fabrica_inv', 'Encargo inventado']);
-  assert.equal(m[0].detalle, VARIAS);
+  assert.deepEqual([m[0].de, m[0].para], ['lider', 'fabrica_inv']);
+  assert.deepEqual(Object.keys(m[0]).sort(), CERRADA);
   assert.ok(!JSON.stringify(m).includes('Aviso ficticio'));
+  assert.ok(!JSON.stringify(m).includes('Encargo inventado'));
 });
 
 test('prefijo: un aviso parafraseado distinto tambien da 1 flecha', () => {
@@ -36,17 +39,16 @@ test('prefijo: un aviso parafraseado distinto tambien da 1 flecha', () => {
   assert.ok(!JSON.stringify(m).includes('Nota inventada'));
 });
 
-test('prefijo: envio de una linea y recepcion con \\n\\n\\n y aviso = 1 flecha con detalle vacio', () => {
+test('prefijo: envio de una linea y recepcion con \\n\\n\\n y aviso = 1 flecha', () => {
   const m = ver([envio(T0, UNA_LINEA), recibido('s-inv', T0 + 2 * SEG, conAviso(UNA_LINEA))]);
   assert.equal(m.length, 1);
-  assert.equal(m[0].texto, UNA_LINEA);
-  assert.equal(m[0].detalle, null);
+  assert.deepEqual(Object.keys(m[0]).sort(), CERRADA);
 });
 
 test('prefijo: el aviso tras un solo salto de linea tambien une', () => {
   const m = ver([envio(T0, UNA_LINEA), recibido('s-inv', T0 + SEG, `${UNA_LINEA}\n${AVISO}`)]);
   assert.equal(m.length, 1);
-  assert.equal(m[0].detalle, null);
+  assert.deepEqual(Object.keys(m[0]).sort(), CERRADA);
 });
 
 test('prefijo: A y «A mas largo» con la union exacta ya hecha no se mezclan; el aviso sin pareja sale propio', () => {
@@ -57,9 +59,9 @@ test('prefijo: A y «A mas largo» con la union exacta ya hecha no se mezclan; e
     recibido('s-inv', T0 + 1 * SEG, A), recibido('s-inv', T0 + 11 * SEG, B), recibido('s-inv', T0 + 2 * SEG, conAviso(A)),
   ]);
   assert.equal(m.length, 3);
-  assert.equal(m.filter((x) => (x.detalle ?? '').includes('Aviso ficticio')).length, 1);
-  assert.equal(m.filter((x) => x.texto === A).length, 2);
-  assert.equal(m.filter((x) => x.texto === B).length, 1);
+  // A y B unidos con su propia recepcion (T0 y T0 + 10 s) y el recibido con aviso, sin pareja, sale propio (T0 + 2 s)
+  assert.deepEqual(m.map((x) => x.ms), [T0 + 10 * SEG, T0 + 2 * SEG, T0]);
+  assert.equal(JSON.stringify(m).includes('Aviso ficticio'), false);
 });
 
 test('prefijo: un envio de 5 caracteres no une por prefijo, pero la igualdad exacta de 5 si', () => {
@@ -106,11 +108,11 @@ test('prefijo: dos envios iguales siguen siendo dos; tres recepciones repetidas 
   assert.equal(una.length, 1);
 });
 
-test('prefijo: las mascaras siguen aplicando y nada con forma de direccion o sesion llega a la foto', () => {
+test('prefijo: nada con forma de direccion o sesion, ni el cuerpo, llega a la foto', () => {
   const cuerpo = 'Responder a uds:/tmp/cc-socks/5.sock\ncon local_inventada09 y el informe';
   const m = ver([envio(T0, cuerpo), recibido('s-inv', T0 + SEG, conAviso(cuerpo))]);
   assert.equal(m.length, 1);
   const crudo = JSON.stringify(m);
   for (const prohibido of ['cc-socks', 'local_', 'uds:', 'Aviso ficticio']) assert.ok(!crudo.includes(prohibido), prohibido);
-  assert.ok(m[0].texto.includes('[dirección]'));
+  assert.ok(!crudo.includes('informe'));
 });

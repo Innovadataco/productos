@@ -7,7 +7,7 @@ import { MINUTO_MS } from '../../recolector/constantes.mjs';
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const MIN = MINUTO_MS;
 
-test('sesiones: cada mensaje unido es un SESION_MSG con para (rol o null), para_nombre, texto de una línea y detalle', () => {
+test('sesiones: cada mensaje unido es un SESION_MSG con para (rol o null) y para_nombre, SIN texto ni detalle aunque el de entrada los traiga', () => {
   const largo = `${'a'.repeat(350)}\nfin`;
   const eventos = eventosSesion({
     mensajes: [
@@ -18,20 +18,21 @@ test('sesiones: cada mensaje unido es un SESION_MSG con para (rol o null), para_
   });
   assert.deepEqual({ ...eventos[0] }, {
     tipo: 'SESION_MSG', ms: AHORA - MIN, de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', repo: null, producto: null, cantidad: null,
-    texto: 'Hola «equipo»', detalle: 'Hola «equipo» completo',
+    texto: null, detalle: null,
   });
-  assert.deepEqual([eventos[1].de, eventos[1].para, eventos[1].para_nombre], [null, null, 'Nombre que no se resolvió']);
-  assert.equal(eventos[1].texto.length, 300);
-  assert.equal(eventos[1].texto.at(-1), '…');
+  assert.deepEqual([eventos[1].de, eventos[1].para, eventos[1].para_nombre, eventos[1].texto, eventos[1].detalle], [null, null, 'Nombre que no se resolvió', null, null]);
+  assert.equal(JSON.stringify(eventos).includes('equipo'), false);
+  assert.equal(JSON.stringify(eventos).includes('aaaaaaaa'), false);
 });
 
-test('sesiones: un mensaje sin texto no genera evento; un rol fuera de la lista pasa a null', () => {
+test('sesiones: un mensaje no necesita texto para ser una flecha; un rol fuera de la lista pasa a null', () => {
   const eventos = eventosSesion({
     mensajes: [{ ms: AHORA, de: 'lider', para: 'lider', texto: '' }, { ms: AHORA, de: 'lider', para: 'lider', texto: '  ' }, { ms: AHORA, de: 'persona', para: 'otro', para_nombre: 'x', texto: 'hola' }],
     acciones: {},
   });
-  assert.equal(eventos.length, 1);
-  assert.deepEqual([eventos[0].de, eventos[0].para], [null, null]);
+  assert.equal(eventos.length, 3);
+  assert.deepEqual([eventos[2].de, eventos[2].para], [null, null]);
+  assert.deepEqual(eventos.map((e) => [e.texto, e.detalle]), [[null, null], [null, null], [null, null]]);
 });
 
 test('sesiones: una llamada de un rol a una integracion es un INTEGRACION con herramienta, objetivo y detalle', () => {

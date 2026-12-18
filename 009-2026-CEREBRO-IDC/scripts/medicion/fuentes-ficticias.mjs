@@ -3,7 +3,7 @@
  * `crearFuentes` arma: un ODIN git con BANDEJA y su historia de 24 h, dos repos git mas (codigo y gestion), `sesiones.log`,
  * N transcripciones jsonl inventadas (mtime reciente), la carpeta del vigia, la de ejecutables y un plist ficticio, y
  * devuelve las opciones de linea de comandos de `residente.mjs`/`principal.mjs`. `aplicarCambio` es el cambio unitario
- * (una linea a una transcripcion, un item en la BANDEJA, un commit; y `mensaje`, un SendMessage con una marca, para el punta a punta) y el modo `cambios` es el «script de cambios»
+ * (una linea a una transcripcion, un item en la BANDEJA, un commit; y `mensaje`, un SendMessage y la marca como ultima frase del agente, para el punta a punta) y el modo `cambios` es el «script de cambios»
  * idéntico para recolectar.sh y para el residente:
  *   node fuentes-ficticias.mjs cambios --raiz <carpeta> [--transcripcion-cada-s 2] [--bandeja-cada-s 300]
  *     [--commit-cada-s 600] [--duracion-s <n>]        (una tasa en 0 la apaga; sin duracion corre hasta SIGTERM)
@@ -218,7 +218,7 @@ function cambioDeCommit({ fuentes, ahoraMs }) {
 
 /**
  * Un cambio unitario sobre las fuentes ficticias. `transcripcion` anade una linea a la transcripcion `indice` (con el
- * `texto` dado, o uno numerado); `mensaje` anade un SendMessage con `texto` (obligatorio); `bandeja` anade un item abierto sin commitear; `commit` hace un commit en un repo y
+ * `texto` dado, o uno numerado); `mensaje` anade un SendMessage y `texto` como ultima frase del agente (obligatorio); `bandeja` anade un item abierto sin commitear; `commit` hace un commit en un repo y
  * adelanta su `origin/main` (rota entre codigo, gestion y ODIN).
  * @returns {{tipo: string}}
  */

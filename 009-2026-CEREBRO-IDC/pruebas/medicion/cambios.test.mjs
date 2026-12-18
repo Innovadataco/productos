@@ -57,7 +57,7 @@ test('aplicarCambio transcripcion: con `texto` la marca va tal cual en la linea;
   assert.throws(() => aplicarCambio({ fuentes, tipo: 'transcripcion', indice: -1 }), /indice/);
 });
 
-test('aplicarCambio mensaje: anade un SendMessage con la marca, que el recolector lee como mensaje saliente', async () => {
+test('aplicarCambio mensaje: anade un SendMessage y la marca como ultima frase del agente (el texto del SendMessage ya no sale del recolector)', async () => {
   const { fuentes } = await nueva();
   aplicarCambio({ fuentes, tipo: 'mensaje', indice: 2, texto: 'marca inventada beta' });
   const ultima = fs.readFileSync(fuentes.transcripciones[2], 'utf8').trimEnd().split('\n').at(-1);
@@ -65,6 +65,7 @@ test('aplicarCambio mensaje: anade un SendMessage con la marca, que el recolecto
   assert.equal(leida.mensajes.length, 1);
   assert.equal(leida.mensajes[0].texto, 'marca inventada beta');
   assert.equal(leida.mensajes[0].entrante, false);
+  assert.equal(leida.accion, 'marca inventada beta', 'la marca llega a la foto por la ultima frase del agente');
   assert.throws(() => aplicarCambio({ fuentes, tipo: 'mensaje', indice: 2 }), /texto/);
 });
 

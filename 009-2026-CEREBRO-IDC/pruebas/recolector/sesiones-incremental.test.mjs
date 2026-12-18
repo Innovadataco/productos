@@ -46,9 +46,9 @@ test('incremental: un texto vacío o solo espacios no es acción; sin bloques ú
   assert.equal(leerLinea(usuario('s-dev', AHORA, 'hola'), AHORA).accion, null);
 });
 
-test('incremental: una llamada SendMessage es un mensaje con de (se asigna después), para, texto y hora', () => {
+test('incremental: una llamada SendMessage es un mensaje con de (se asigna después), para, hora y su cuerpo solo en memoria (sin summary)', () => {
   const l = leerLinea(asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'Hola «equipo»\n<b>x</b>')]), AHORA);
-  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', resumen: 'resumen inventado', idUso: 'toolu_inventado', entrante: false }]);
+  assert.deepEqual(l.mensajes, [{ ms: AHORA - 2 * MIN, de: null, para: 'Fábrica Cerebro', texto: 'Hola «equipo»\n<b>x</b>', idUso: 'toolu_inventado', entrante: false }]);
   assert.match(l.accion, /^SendMessage/);
 });
 
@@ -58,10 +58,11 @@ test('incremental: SendMessage sin destino o sin texto, o con otro tipo de campo
   }
 });
 
-test('incremental: el texto del mensaje se corta en 4000 y el destino en 300', () => {
+test('incremental: el texto del mensaje se corta en 4000 y un destino de mas de 80 caracteres no es un nombre (null)', () => {
   const l = leerLinea(asistente('s-lider', AHORA, [enviar('q'.repeat(400), 'm'.repeat(5000))]), AHORA);
   assert.equal(l.mensajes[0].texto.length, 4000);
-  assert.equal(l.mensajes[0].para.length, 300);
+  assert.equal(l.mensajes[0].para, null);
+  assert.equal(leerLinea(asistente('s-lider', AHORA, [enviar('q'.repeat(80), 'm')]), AHORA).mensajes[0].para.length, 80);
 });
 
 test('incremental: un mensaje entrante (cross-session-message) sale con su remitente y su cuerpo', () => {
@@ -114,10 +115,10 @@ test('incremental: contenidoDe da por rol la actividad y la acción, y los mensa
   const c = contenidoDe(e, opc);
   assert.deepEqual(c.actividad, { lider: AHORA - 2 * MIN, desarrollo_cerebro: AHORA - MIN });
   assert.equal(c.acciones.desarrollo_cerebro.texto, 'trabajando');
-  assert.deepEqual(c.mensajes.map((m) => [m.de, m.para, m.para_nombre, m.detalle]), [
-    ['lider', 'fabrica_cerebro', 'Fábrica Cerebro', null], ['lider', 'desarrollo_cerebro', 'Desarrollo Cerebro', null],
+  assert.deepEqual(c.mensajes.map((m) => [m.de, m.para, m.para_nombre, m.ms]), [
+    ['lider', 'fabrica_cerebro', 'Fábrica Cerebro', AHORA - 2 * MIN], ['lider', 'desarrollo_cerebro', 'Desarrollo Cerebro', AHORA - 3 * MIN],
   ]);
-  assert.deepEqual(c.mensajes.map((m) => m.texto), ['dos', 'uno'], 'el texto es el cuerpo, nunca el summary');
+  assert.equal(c.mensajes.some((m) => Object.hasOwn(m, 'texto') || Object.hasOwn(m, 'detalle') || Object.hasOwn(m, 'resumen')), false, 'el mensaje no lleva texto');
 });
 
 test('incremental: el saliente y el entrante del mismo mensaje se cuentan una vez (texto, hora y rol)', () => {
@@ -128,11 +129,25 @@ test('incremental: el saliente y el entrante del mismo mensaje se cuentan una ve
   ], opc);
   const m = contenidoDe(e, opc).mensajes;
   assert.equal(m.length, 2);
-  const primero = m.find((x) => x.texto === 'Revisa esto');
+  const primero = m.find((x) => x.ms === AHORA - 2 * MIN);
   assert.equal(primero.de, 'lider');
   assert.equal(primero.para, 'fabrica_cerebro');
-  const solo = m.find((x) => x.texto === 'Otro distinto');
+  const solo = m.find((x) => x.ms === AHORA - MIN);
   assert.deepEqual([solo.de, solo.para, solo.para_nombre], ['lider', 'fabrica_cerebro', 'Fábrica Cerebro']);
+});
+
+test('incremental: el estado guarda de cada mensaje solo su ficha (huella, largo y prefijos de los recibidos), nunca el cuerpo ni el summary', () => {
+  const e = aplicarLineas(estadoInicial(), [
+    asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'cuerpo privado zzq uno')]),
+    entrante('s-fab', AHORA - MIN, 'cuerpo privado zzq dos', 'Líder de Fábrica'),
+  ], opc);
+  const [recibido, enviado] = e.mensajes;
+  assert.deepEqual(Object.keys(enviado).sort(), ['clave', 'de', 'entrante', 'idUso', 'ms', 'para', 'sesion']);
+  assert.deepEqual(Object.keys(recibido).sort(), ['clave', 'de', 'deDireccion', 'deNombre', 'deSesion', 'entrante', 'ms', 'para', 'prefijos', 'sesion']);
+  assert.match(enviado.clave, /^[0-9a-f]{16}$/);
+  assert.ok(recibido.prefijos.every((h) => /^[0-9a-f]{16}$/.test(h)));
+  const guardado = JSON.stringify(e);
+  for (const prohibido of ['privado', 'zzq', 'resumen']) assert.equal(guardado.includes(prohibido), false, prohibido);
 });
 
 test('incremental: reaplicar las mismas líneas no duplica nada', () => {
@@ -147,7 +162,7 @@ test('incremental: los mensajes de más de 24 horas se descartan', () => {
     asistente('s-lider', AHORA - 25 * 60 * MIN, [enviar('x', 'viejo')]),
     asistente('s-lider', AHORA - MIN, [enviar('x', 'nuevo')]),
   ], opc);
-  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.texto), ['nuevo']);
+  assert.deepEqual(contenidoDe(e, opc).mensajes.map((m) => m.ms), [AHORA - MIN]);
 });
 
 const linea = (t) => `${t}\n`;

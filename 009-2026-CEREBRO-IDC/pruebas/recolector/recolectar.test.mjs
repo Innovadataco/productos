@@ -41,7 +41,7 @@ test('recolectar: con todas las fuentes en orden entrega foto.json y avanza el e
     const r = await correr(esc, deps);
     assert.deepEqual({ ...r }, { ok: true, valor: true });
     assert.deepEqual(listar(esc.rutas.entrega), ['foto.json', 'monitor.json']);
-    assert.deepEqual(listar(esc.rutas.estado), ['estado.json', 'historial', 'sesiones.json']);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union', 'estado.json', 'historial', 'sesiones.json']);
     const foto = JSON.parse(leerFoto(esc));
     assert.equal(foto.esquema, 'cerebro-2');
     assert.equal(foto.generada, '2027-01-15T10:00-05:00');
@@ -99,7 +99,7 @@ test('recolectar: un validador que rechaza es paso 2 ESQUEMA (31) y no sigue', a
     assert.deepEqual({ ...(await correr(esc, deps)) }, FALLA(2, 'ESQUEMA', SALIDAS.ESQUEMA_RECHAZA));
     assert.deepEqual([llamadas.entregar.length], [0]);
     assert.deepEqual(listar(esc.rutas.entrega), []);
-    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union']);
   });
 });
 
@@ -126,7 +126,7 @@ test('recolectar: si la entrega falla es paso 4 ENTREGA (51) y el estado no avan
     fs.rmSync(esc.rutas.entrega, { recursive: true });
     const { deps } = conEspias(esc);
     assert.deepEqual({ ...(await correr(esc, deps)) }, FALLA(4, 'ENTREGA', SALIDAS.ENTREGA));
-    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union']);
   });
 });
 
@@ -379,7 +379,7 @@ test('recolectar: el estado de las sesiones se guarda en --estado (sesiones.json
     const esc = await conSesion(d, [lineaSesion('sesion-inventada-uno', AHORA - MINUTO_MS, 'primera accion')]);
     const mala = conEspias(esc, { entregar: async () => ({ ok: false, codigo: 'ENTREGA' }) });
     assert.equal((await correr(esc, mala.deps)).ok, false);
-    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union']);
     assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
     const archivo = path.join(esc.rutas.estado, 'sesiones.json');
     assert.equal(fs.statSync(archivo).mode & 0o777, 0o600);

@@ -197,7 +197,7 @@ test('punta a punta: recolectar.sh con fuentes inventadas entrega una foto que e
     assert.ok(v.foto.eventos.some((x) => x.tipo === 'COMMIT' && x.producto === 'cerebro'));
     assert.deepEqual(fs.readdirSync(esc.rutas.entrega).sort(), ['foto.json', 'monitor.json']);
     assert.equal(fs.statSync(path.join(esc.rutas.entrega, 'foto.json')).mode & 0o777, 0o600);
-    assert.deepEqual(fs.readdirSync(esc.rutas.estado).sort(), ['estado.json', 'historial', 'sesiones.json']);
+    assert.deepEqual(fs.readdirSync(esc.rutas.estado).sort(), ['clave-union', 'estado.json', 'historial', 'sesiones.json']);
   });
 });
 

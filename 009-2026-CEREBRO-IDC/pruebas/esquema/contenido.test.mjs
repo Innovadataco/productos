@@ -21,7 +21,7 @@ test('cerebro-2: la foto ficticia pasa y conserva el texto tal cual', () => {
 
 test('cerebro-2: un texto con <script>, comillas, tildes, saltos de línea, barra y emoji PASA en cada campo libre', () => {
   pasa(conCambio((f) => { f.bandeja[0].titulo = PELIGROSO; f.bandeja[0].cuerpo = PELIGROSO; }));
-  pasa(conCambio((f) => { f.eventos[2].texto = PELIGROSO; f.eventos[2].detalle = PELIGROSO; f.eventos[2].para_nombre = PELIGROSO.slice(0, 80); }));
+  pasa(conCambio((f) => { f.eventos[5].texto = PELIGROSO; f.eventos[5].detalle = PELIGROSO; f.eventos[2].para_nombre = PELIGROSO.slice(0, 80); }));
   pasa(conCambio((f) => { f.nodos.lider.ultima_texto = PELIGROSO; }));
   pasa(conCambio((f) => { f.eventos[1].texto = PELIGROSO; f.eventos[1].detalle = PELIGROSO; }));
 });
@@ -34,9 +34,9 @@ test('cerebro-2: el UTF-8 va crudo (sin escapes) y también pasa', () => {
 
 test('cerebro-2: una cadena con forma de llave no se filtra ni se enmascara', () => {
   const texto = `clave_${'x'.repeat(30)}`;
-  const r = validarFoto(conCambio((f) => { f.eventos[2].detalle = texto; }));
+  const r = validarFoto(conCambio((f) => { f.eventos[5].detalle = texto; }));
   assert.equal(r.ok, true);
-  assert.equal(r.foto.eventos[2].detalle, texto);
+  assert.equal(r.foto.eventos[5].detalle, texto);
 });
 
 test('cerebro-2: otra versión del esquema -> ESQUEMA (cerebro-1 y cerebro-3)', () => {
@@ -53,7 +53,7 @@ test('cerebro-2: tipo malo en un texto libre (número, objeto, arreglo, booleano
   for (const malo of [5, {}, [], true]) {
     rechaza(conCambio((f) => { f.bandeja[0].titulo = malo; }), 'TIPO');
   }
-  rechaza(conCambio((f) => { f.eventos[2].texto = 7; }), 'TIPO');
+  rechaza(conCambio((f) => { f.eventos[5].texto = 7; }), 'TIPO');
   rechaza(conCambio((f) => { f.nodos.lider.ultima_texto = false; }), 'TIPO');
   rechaza(conCambio((f) => { f.bandeja = {}; }), 'TIPO');
 });
@@ -63,9 +63,9 @@ test('cerebro-2: tope de largo: títulos y asuntos 300, mensajes y cuerpos 4000 
   rechaza(conCambio((f) => { f.bandeja[0].titulo = 'a'.repeat(301); }), 'RANGO');
   pasa(conCambio((f) => { f.bandeja[0].cuerpo = 'ñ'.repeat(4000); }));
   rechaza(conCambio((f) => { f.bandeja[0].cuerpo = 'ñ'.repeat(4001); }), 'RANGO');
-  pasa(conCambio((f) => { f.eventos[2].detalle = 'm'.repeat(4000); }));
-  rechaza(conCambio((f) => { f.eventos[2].detalle = 'm'.repeat(4001); }), 'RANGO');
-  rechaza(conCambio((f) => { f.eventos[2].texto = 'm'.repeat(301); }), 'RANGO');
+  pasa(conCambio((f) => { f.eventos[5].detalle = 'm'.repeat(4000); }));
+  rechaza(conCambio((f) => { f.eventos[5].detalle = 'm'.repeat(4001); }), 'RANGO');
+  rechaza(conCambio((f) => { f.eventos[5].texto = 'm'.repeat(301); }), 'RANGO');
   rechaza(conCambio((f) => { f.eventos[2].para_nombre = 'p'.repeat(81); }), 'RANGO');
   rechaza(conCambio((f) => { f.nodos.lider.ultima_texto = 'u'.repeat(301); }), 'RANGO');
   rechaza(conCambio((f) => { f.bandeja[0].fecha = 'f'.repeat(41); }), 'RANGO');
@@ -111,7 +111,9 @@ test('cerebro-2: los tipos nuevos SESION_MSG y SESION: su condición', () => {
   pasa(ev({ para: null })); // destino sin resolver a un rol: queda el nombre
   rechaza(ev({ para_nombre: null }), 'CONDICION');
   rechaza(ev({ para: '' }), 'LISTA');
-  rechaza(ev({ texto: null, detalle: null }), 'CONDICION');
+  rechaza(ev({ texto: 'algo' }), 'CONDICION'); // privacidad: un mensaje entre sesiones no lleva texto
+  rechaza(ev({ detalle: 'algo' }), 'CONDICION');
+  rechaza(ev({ texto: 'algo', detalle: 'algo' }), 'CONDICION');
   rechaza(ev({ repo: 'odin' }), 'CONDICION');
   const ses = (cambio) => conCambio((f) => { Object.assign(f.eventos[0], cambio); });
   pasa(ses({}));
