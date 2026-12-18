@@ -52,8 +52,10 @@ const hallazgos = (fuente) => [...hallazgosCrudos(fuente), ...hallazgosCodigo(fu
 
 const archivos = readdirSync(DIR).filter((n) => n.endsWith('.mjs')).sort();
 
-test('portable: sitio/esquema/ tiene exactamente los cuatro módulos del contrato y nada más', () => {
-  assert.deepEqual(readdirSync(DIR).sort(), ['delta.mjs', 'esquema.mjs', 'json-estricto.mjs', 'validar.mjs']);
+test('portable: sitio/esquema/ tiene exactamente los módulos del contrato (los cuatro de la foto y los del monitor) y nada más', () => {
+  assert.deepEqual(readdirSync(DIR).sort(), [
+    'delta.mjs', 'esquema.mjs', 'json-estricto.mjs', 'marcas.mjs', 'monitor-esquema.mjs', 'validar-monitor.mjs', 'validar.mjs',
+  ]);
 });
 
 for (const nombre of archivos) {

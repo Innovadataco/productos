@@ -40,8 +40,8 @@ test('recolectar: con todas las fuentes en orden entrega foto.json y avanza el e
     const { deps } = conEspias(esc);
     const r = await correr(esc, deps);
     assert.deepEqual({ ...r }, { ok: true, valor: true });
-    assert.deepEqual(listar(esc.rutas.entrega), ['foto.json']);
-    assert.deepEqual(listar(esc.rutas.estado), ['estado.json', 'sesiones.json']);
+    assert.deepEqual(listar(esc.rutas.entrega), ['foto.json', 'monitor.json']);
+    assert.deepEqual(listar(esc.rutas.estado), ['estado.json', 'historial', 'sesiones.json']);
     const foto = JSON.parse(leerFoto(esc));
     assert.equal(foto.esquema, 'cerebro-2');
     assert.equal(foto.generada, '2027-01-15T10:00-05:00');
@@ -356,7 +356,7 @@ test('recolectar: dependenciasReales ya no trae detectores y la compuerta nunca 
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     const base = dependenciasReales({ config: esc.config, validarFoto: simulado, git });
-    assert.deepEqual(Object.keys(base).sort(), ['cacheHistorial', 'entregar', 'git', 'guardarEstado', 'guardarSesiones', 'leerCommits', 'leerDespliegues', 'leerEstadoSesiones', 'validarFoto']);
+    assert.deepEqual(Object.keys(base).sort(), ['cacheHistorial', 'entregar', 'entregarMonitor', 'git', 'guardarEstado', 'guardarHistorial', 'guardarSesiones', 'leerCommits', 'leerDespliegues', 'leerEstadoSesiones', 'leerTablero', 'validarFoto']);
     let llamado = 0;
     const deps = { ...base, detectar: () => { llamado += 1; return { ok: false }; } };
     assert.equal((await correr(esc, deps)).ok, true);

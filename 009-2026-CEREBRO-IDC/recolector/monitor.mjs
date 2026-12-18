@@ -1,0 +1,149 @@
+/**
+ * `monitor.json` (contrato `monitor-1`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
+ * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
+ *
+ * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
+ * origen y la linea «ahora»; cuatro contadores; el estado del CEO IDC; la tira de eventos de 24 h (a lo sumo 300) y
+ * el pulso de 48 intervalos de 30 s. `programadas` va vacio hasta que el PR de las tareas programadas lo llene.
+ * Nunca el cuerpo de un mensaje, un sha, una ruta ni un id de sesion. Todo texto pasa por `enmascararTexto`.
+ *
+ * [008]: su objetivo es siempre null y su titulo de proyecto es fijo; los titulos de eventos y mensajes de 008 o de
+ * los roles de Inversiones no salen. El contador DECIDE_JELK cuenta los items abiertos de la BANDEJA con la marca.
+ * Tambien devuelve `historial`: los eventos de 24 h con su hora exacta para el almacen de 30 dias.
+ */
+import { estadoRol, productoDeCarpeta } from './derivar.mjs';
+import { etapaDe, PROYECTO_DE_PRODUCTO } from './monitor-etapas.mjs';
+import { derivarEventos, titulo, nombraReservado, nombreDeRol, enmascarar } from './monitor-eventos.mjs';
+import { cortar } from './texto.mjs';
+import { congelar } from './resultado.mjs';
+import { ACTIVO_MS, MINUTO_MS } from './constantes.mjs';
+import { MARCA_DECIDE } from '../sitio/esquema/marcas.mjs';
+import { MONITOR_VERSION, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
+import { generada } from './tiempo.mjs';
+
+const ORDEN_ESTADO = congelar(['EN_PAUSA', 'ACTIVO', 'TRABAJANDO']);
+const TITULO_FIJO = congelar({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
+const PREFIJO_AREA = congelar({ IDC: 'i', CGR: 'c', INV: 'v' });
+const RE_NUMERO = /^\[([0-9]{3})\]$/;
+
+const enteroAcotado = (n) => Math.min(Math.max(n, 0), MONITOR_ENTERO_MAX);
+
+/** Los commits de un proyecto: del repo de codigo, de su carpeta, sin los auto-sync. */
+const commitsDe = (commits, proyecto) => commits.filter((c) => c.repo === 'codigo' && c.autoSync !== true
+  && PROYECTO_DE_PRODUCTO[productoDeCarpeta(c.carpeta)] === proyecto);
+
+/** @returns {'TRABAJANDO'|'ACTIVO'|'EN_PAUSA'} del rol mas activo; sin rol activo pero con commits de 24 h, ACTIVO */
+function estadoDe(registros, commits, ahoraMs) {
+  const delRol = registros.map((r) => estadoRol(r.ms, ahoraMs)).reduce((a, e) => (ORDEN_ESTADO.indexOf(e) > ORDEN_ESTADO.indexOf(a) ? e : a), 'EN_PAUSA');
+  return delRol === 'EN_PAUSA' && commits.length > 0 ? 'ACTIVO' : delRol;
+}
+
+/** La linea «ahora» del rol con la llamada mas reciente dentro de 60 min, o `null`; el objetivo de [008] es siempre null. */
+function lineaAhora(registros, proyecto, ahoraMs) {
+  const vigentes = registros.filter((r) => r.ahora !== null && ahoraMs - r.ahora.ms <= ACTIVO_MS);
+  const ultimo = vigentes.reduce((a, r) => (a === null || r.ahora.ms > a.ahora.ms ? r : a), null);
+  if (ultimo === null) return null;
+  const objetivo = proyecto === PROYECTO_RESERVADO || ultimo.ahora.objetivo === null || nombraReservado(ultimo.ahora.objetivo) ? null : titulo(ultimo.ahora.objetivo);
+  return {
+    rol: nombreDeRol(ultimo.rol),
+    herramienta: cortar(enmascarar(ultimo.ahora.herramienta), MONITOR_TOPE_HERRAMIENTA),
+    objetivo,
+    origen: 'dato',
+  };
+}
+
+/** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO. */
+function filaDeDesarrollo(id, fila, { leidos, despliegues, ahoraMs }) {
+  const registros = leidos.sesiones.registros.filter((r) => r.proyecto === id);
+  const estado = estadoDe(registros, commitsDe(leidos.commits.commits, id), ahoraMs);
+  const { etapa, origen } = etapaDe({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs });
+  return {
+    id,
+    codigo: `[${id}]`,
+    area: 'IDC',
+    titulo: id === PROYECTO_RESERVADO ? TITULO_FIJO[id] : (titulo(fila?.titulo ?? '') ?? TITULO_FIJO[id]),
+    estado: estado === 'EN_PAUSA' ? 'EN_PAUSA' : 'EN_CURSO',
+    fecha: fila?.fecha ?? null,
+    agentes: registros.filter((r) => estadoRol(r.ms, ahoraMs) !== 'EN_PAUSA').length,
+    etapa: { valor: etapa === 'SIN_DATO' ? null : etapa, origen },
+    ahora: lineaAhora(registros, id, ahoraMs),
+    _estadoRol: estado,
+  };
+}
+
+/** Una fila que no es de desarrollo: solo lo que dice el TABLERO; sin etapa ni linea «ahora». */
+function filaDelTablero(fila, n) {
+  const numero = RE_NUMERO.exec(fila.codigo);
+  return {
+    id: numero === null ? `${PREFIJO_AREA[fila.area]}${n}` : numero[1],
+    codigo: fila.codigo,
+    area: fila.area,
+    titulo: fila.area === 'INV' ? TITULO_FIJO[PROYECTO_RESERVADO] : titulo(fila.titulo),
+    estado: fila.estado,
+    fecha: fila.fecha,
+    agentes: 0,
+    etapa: { valor: null, origen: 'sin_dato' },
+    ahora: null,
+  };
+}
+
+/** Las demas filas del TABLERO: sin las de desarrollo ni las que nombran a [008]; sus ids por area. */
+function otrasFilas(tablero) {
+  const dev = new Set(LISTAS_MONITOR.proyecto.map((p) => `[${p}]`));
+  const porArea = {};
+  const usadas = new Set(LISTAS_MONITOR.proyecto);
+  const filas = [];
+  for (const fila of tablero.filter((f) => !dev.has(f.codigo) && (f.area === 'INV' || titulo(f.titulo) !== null))) {
+    porArea[fila.area] = (porArea[fila.area] ?? 0) + 1;
+    const f = filaDelTablero(fila, porArea[fila.area]);
+    if (!usadas.has(f.id)) { usadas.add(f.id); filas.push(f); }
+  }
+  return filas;
+}
+
+/** Los items abiertos de la BANDEJA que piden decidir a Jelk. */
+const decideDe = (bandeja) => bandeja.filter((i) => MARCA_DECIDE.test(i.titulo)).length;
+
+/** El CEO IDC: TRABAJANDO si hizo algo hace menos de 2 min; ESPERANDO si tiene items abiertos; si no, sin dato. */
+function ceoIdc(leidos, ahoraMs) {
+  const abiertos = leidos.bandeja.filter((i) => i.para === 'ceo_idc').length;
+  const ultimo = leidos.historial.filter((h) => h.para === 'ceo_idc').reduce((a, h) => Math.max(a, h.ms), 0);
+  const actividad = leidos.sesiones.actividad?.ceo_idc ?? 0;
+  const estado = estadoRol(actividad, ahoraMs) === 'TRABAJANDO' ? 'TRABAJANDO' : (abiertos > 0 ? 'ESPERANDO' : 'SIN_DATO');
+  return {
+    estado,
+    origen: estado === 'SIN_DATO' ? 'sin_dato' : 'dato',
+    ultimo_item_bandeja_hace_min: ultimo > 0 && ultimo <= ahoraMs ? Math.floor((ahoraMs - ultimo) / MINUTO_MS) : null,
+    abiertos: enteroAcotado(abiertos),
+  };
+}
+
+/**
+ * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, ahoraMs: number}} datos
+ * @returns {{monitor: object, historial: object[]}} `monitor.json` armado y congelado y los eventos del historial; validar y entregar es de `compuerta-monitor.mjs`
+ */
+export function derivarMonitor({ leidos, tablero = [], ahoraMs }) {
+  const despliegues = leidos.despliegues ?? [];
+  const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
+  const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues, ahoraMs }));
+  const proyectos = [...desarrollo.map(({ _estadoRol, ...fila }) => fila), ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
+  const { eventos, historial, pulso } = derivarEventos({ leidos, despliegues, ahoraMs });
+  return {
+    monitor: congelar({
+      esquema: MONITOR_VERSION,
+      generado: generada(ahoraMs),
+      contadores: {
+        trabajando: desarrollo.filter((p) => p._estadoRol === 'TRABAJANDO').length,
+        en_revision: desarrollo.filter((p) => p.etapa.valor === 'REVISION').length,
+        decide_jelk: enteroAcotado(decideDe(leidos.bandeja)),
+        agentes: enteroAcotado(desarrollo.reduce((suma, p) => suma + p.agentes, 0)),
+      },
+      ceo_idc: ceoIdc(leidos, ahoraMs),
+      proyectos,
+      eventos,
+      programadas: [],
+      pulso,
+    }),
+    historial,
+  };
+}

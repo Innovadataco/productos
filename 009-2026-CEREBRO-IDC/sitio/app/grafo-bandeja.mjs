@@ -6,9 +6,10 @@
 import { NOMBRE_ROL, TEXTOS_FIJOS } from './textos.mjs';
 import { tsDeFecha } from './grafo-fecha.mjs';
 import { duracion } from './grafo-texto.mjs';
+import { MARCA_DECIDE } from '../esquema/marcas.mjs';
 
-/** La marca `· DECIDE` seguida de una palabra en mayúsculas (cualquiera). */
-export const MARCA_DECIDE = /·\s*DECIDE\s+\p{Lu}+(?!\p{L})/u;
+/** La marca `· DECIDE` vive en `sitio/esquema/marcas.mjs` (la comparte el recolector); aquí se reexporta tal cual. */
+export { MARCA_DECIDE };
 
 /**
  * @typedef {Readonly<{

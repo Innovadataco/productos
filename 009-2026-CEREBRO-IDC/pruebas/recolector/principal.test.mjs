@@ -33,7 +33,7 @@ test('principal: con todo en orden sale con 0 y deja la foto entregada', async (
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     assert.equal(await ejecutar(argvDe(esc.config), conValidador(simulado)), 0);
-    assert.deepEqual(listar(esc.rutas.entrega), ['foto.json']);
+    assert.deepEqual(listar(esc.rutas.entrega), ['foto.json', 'monitor.json']);
   });
 });
 

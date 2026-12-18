@@ -10,6 +10,7 @@
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { normalizarRol } from './roles.mjs';
 import { clasificarLlamada, accionDeLlamada } from './integraciones.mjs';
+import { senalesDeLlamada, ahoraDeLlamada } from './monitor-etapas.mjs';
 import { quitarAvisos } from './avisos-entrantes.mjs';
 import { esDireccionOSesion, direccionValida, sesionLocalValida } from './direcciones.mjs';
 
@@ -118,6 +119,7 @@ function contenidoDeLinea(objeto, ms, detalle, dominio) {
   }
   const acciones = [];
   const llamadas = [];
+  const monitor = { senales: [], ultima: null };
   for (const b of bloques) {
     if (!esObjeto(b)) continue;
     if (b.type === 'text' && textoNoVacio(b.text) !== null) acciones.push(cortar(b.text, TOPE_TITULO));
@@ -127,11 +129,21 @@ function contenidoDeLinea(objeto, ms, detalle, dominio) {
       if (accion !== null) acciones.push(cortar(accion, TOPE_TITULO));
       const integracion = clasificarLlamada(llamada, { detalle, dominio });
       if (integracion !== null) llamadas.push({ ms, ...integracion });
+      anotarMonitor(monitor, llamada);
     }
   }
   return {
     ...VACIO, accion: acciones.at(-1) ?? null, llamadas, mensajes: bloques.map((b) => (esObjeto(b) ? mensajeSaliente(b, ms) : null)).filter((m) => m !== null),
+    ...(monitor.senales.length > 0 ? { senales: monitor.senales } : {}), ...(monitor.ultima === null ? {} : { ultima: monitor.ultima }),
   };
+}
+
+/** Monitor de trabajo: las senales de etapa y la ultima llamada de la linea (sin ruta ni argumentos; `monitor-etapas.mjs`). */
+function anotarMonitor(monitor, llamada) {
+  for (const s of senalesDeLlamada(llamada)) {
+    if (!monitor.senales.some((x) => x.etapa === s.etapa && x.proyecto === s.proyecto)) monitor.senales.push(s);
+  }
+  monitor.ultima = ahoraDeLlamada(llamada) ?? monitor.ultima;
 }
 
 /** Linea sin actividad que solo trae el nombre de la sesion (`customTitle` o `agentName`). */
@@ -146,8 +158,9 @@ function lineaDeNombre(objeto) {
  * @param {string} crudo una linea del JSONL
  * @param {number} ahoraMs
  * @param {{detalle?: boolean, dominio?: string|null}} [opciones] `detalle`: el interruptor `--integracion-detalle`; `dominio`: el dominio propio de la config
- * @returns {{id: string, ms: number|null, accion: string|null, mensajes: object[], llamadas: object[], tarea: string|null, nombre?: string}|null}
- *   `null` si no es una linea util
+ * @returns {{id: string, ms: number|null, accion: string|null, mensajes: object[], llamadas: object[], tarea: string|null, nombre?: string,
+ *   senales?: Array<{etapa: string, proyecto: string|null}>, ultima?: {herramienta: string, objetivo: string|null, proyecto: string|null}}|null}
+ *   `null` si no es una linea util; `senales` y `ultima` (Monitor de trabajo) solo vienen si la linea llama una herramienta
  */
 export function leerLinea(crudo, ahoraMs, { detalle = false, dominio = null } = {}) {
   if (typeof crudo !== 'string' || crudo.length === 0 || crudo.length > MAXIMO_LINEA) return null;

@@ -1,5 +1,6 @@
 /**
- * Paso 4 de la compuerta: escribe SOLO `foto.json` (modo 600) en la carpeta de
+ * Paso 4 de la compuerta: escribe SOLO `foto.json` (modo 600; o `monitor.json`, el otro nombre de la lista
+ * cerrada, que usa el Monitor de trabajo) en la carpeta de
  * entrega, que es la que sirve el tunel y tambien trae la pagina. Primero a un
  * temporal de la misma carpeta (`.foto.json.tmp-<pid>`), con `fsync`; se relee
  * y se compara su sha256 con el de los bytes esperados; solo entonces `rename`
@@ -15,8 +16,13 @@ import { ok, falla } from './resultado.mjs';
 
 const MODO_FOTO = 0o600;
 const NOMBRE_FOTO = 'foto.json';
+/** Los unicos nombres que se entregan (lista cerrada). */
+export const ARCHIVOS_ENTREGA = Object.freeze([NOMBRE_FOTO, 'monitor.json']);
 const SIN_ESCRITURA_AJENA = 0o022;
-const TEMPORAL_PROPIO = /^\.foto\.json\.tmp-[A-Za-z0-9]+$/;
+const TEMPORAL_FOTO = /^\.foto\.json\.tmp-[A-Za-z0-9]+$/;
+const TEMPORAL_MONITOR = /^\.monitor\.json\.tmp-[A-Za-z0-9]+$/;
+/** @returns {RegExp} el patron del temporal huerfano de ese nombre */
+const temporalDe = (nombre) => (nombre === NOMBRE_FOTO ? TEMPORAL_FOTO : TEMPORAL_MONITOR);
 const BANDERAS_LECTURA = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW;
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -42,15 +48,16 @@ async function destinoUsable(ruta) {
 }
 
 /**
- * Borra los `.foto.json.tmp-*` que dejo una corrida que murio a medias: solo
- * archivos regulares, nunca enlaces ni otros nombres. Se llama con el candado
+ * Borra los temporales de ese archivo (`.foto.json.tmp-*` o `.monitor.json.tmp-*`) que dejo una corrida que
+ * murio a medias: solo archivos regulares, nunca enlaces ni otros nombres. Se llama con el candado
  * ya tomado, asi que no hay otra corrida viva.
  * @param {string} dir
+ * @param {string} archivo `foto.json` o `monitor.json`
  * @returns {Promise<void>}
  */
-async function limpiarTemporales(dir) {
+async function limpiarTemporales(dir, archivo) {
   const nombres = await fs.readdir(dir).catch(() => []);
-  for (const nombre of nombres.filter((n) => TEMPORAL_PROPIO.test(n))) {
+  for (const nombre of nombres.filter((n) => temporalDe(archivo).test(n))) {
     const ruta = path.join(dir, nombre);
     const st = await fs.lstat(ruta).catch(() => null);
     if (st?.isFile()) await fs.rm(ruta, { force: true }).catch(() => {});
@@ -121,20 +128,21 @@ async function cuadra(temporal, bytes, releer) {
 
 /**
  * @param {{
- *   dir: string, bytes: Buffer, renombrar?: (de: string, a: string) => Promise<void>,
+ *   dir: string, bytes: Buffer, nombre?: 'foto.json'|'monitor.json', renombrar?: (de: string, a: string) => Promise<void>,
  *   sincronizar?: (dir: string) => Promise<void>, uid?: number,
  *   releer?: (ruta: string) => Promise<Buffer>
  * }} datos
  * @returns {Promise<Readonly<{ok: true, valor: true}|{ok: false, codigo: 'ENTREGA'}>>}
  */
 export async function entregar({
-  dir, bytes, renombrar = fs.rename, sincronizar = sincronizarCarpeta, uid = process.getuid(), releer = releerArchivo,
+  dir, bytes, nombre = NOMBRE_FOTO, renombrar = fs.rename, sincronizar = sincronizarCarpeta, uid = process.getuid(), releer = releerArchivo,
 }) {
+  if (!ARCHIVOS_ENTREGA.includes(nombre)) return falla('ENTREGA');
   if (!(await carpetaValida(dir, uid)) || !Buffer.isBuffer(bytes) || bytes.length === 0) return falla('ENTREGA');
-  const destino = path.join(dir, NOMBRE_FOTO);
+  const destino = path.join(dir, nombre);
   if (!(await destinoUsable(destino))) return falla('ENTREGA');
-  await limpiarTemporales(dir);
-  const temporal = path.join(dir, `.${NOMBRE_FOTO}.tmp-${process.pid}`);
+  await limpiarTemporales(dir, nombre);
+  const temporal = path.join(dir, `.${nombre}.tmp-${process.pid}`);
   const descartar = () => fs.rm(temporal, { force: true }).catch(() => {});
   if (!(await escribirTemporal(temporal, bytes))) {
     await descartar();

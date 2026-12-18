@@ -22,7 +22,7 @@ import { recolectar as recolectarReal, dependenciasReales } from './recolectar.m
 import { crearGit } from './git.mjs';
 import { crearCandado } from './candado.mjs';
 import { crearMemoriaFuentes } from './memoria-fuentes.mjs';
-import { crearBucle } from './bucle.mjs';
+import { crearBucle, crearEntregaPorContenido } from './bucle.mjs';
 import { crearGuardianAvisos } from './guardian-avisos.mjs';
 import { crearVigilancia } from './vigilancia.mjs';
 import { inicioDiaBogota } from './tiempo.mjs';
@@ -86,13 +86,13 @@ function terminaAntes(promesa, ms) {
  * estado de sesiones en memoria; vacia la cache del historial al cambiar el dia (Bogota); suelta la memoria de las
  * fuentes tras una corrida fallida; y un tope de corrida.
  */
-function crearCorrida({ config, base, memoria, sesiones, recolectar, programar, topeMs, alTope }) {
+function crearCorrida({ config, base, memoria, sesiones, entregaMonitor, recolectar, programar, topeMs, alTope }) {
   const dia = { actual: null };
   return async ({ ahoraMs, entregar, escribio }) => {
     const hoy = inicioDiaBogota(ahoraMs);
     if (dia.actual !== null && hoy !== dia.actual) base.cacheHistorial.clear();
     dia.actual = hoy;
-    const deps = { ...base, entregar, leerEstadoSesiones: sesiones.leer, guardarSesiones: sesiones.guardarSegun(escribio) };
+    const deps = { ...base, entregar, entregarMonitor: entregaMonitor.entregar, leerEstadoSesiones: sesiones.leer, guardarSesiones: sesiones.guardarSegun(escribio) };
     const cancelarTope = programar(alTope, topeMs);
     let guardada = false;
     try {
@@ -158,7 +158,9 @@ export async function arrancar(argv, {
   const base = dependenciasReales({ config, validarFoto, git, registrar: guardian.registrar });
   const memoria = crearMemoriaFuentes();
   const sesiones = crearMemoriaSesiones(base);
-  const corrida = crearCorrida({ config, base, memoria, sesiones, recolectar, programar, topeMs: topeCorridaMs, alTope: () => salirCon(SALIDA_CAIDA) });
+  // `monitor.json` se escribe solo si cambia su huella (sin `generada`) o toca el latido, como la foto.
+  const entregaMonitor = crearEntregaPorContenido({ entregar: base.entregarMonitor, reloj });
+  const corrida = crearCorrida({ config, base, memoria, sesiones, entregaMonitor, recolectar, programar, topeMs: topeCorridaMs, alTope: () => salirCon(SALIDA_CAIDA) });
   const bucle = crearBucle({
     recolectar: corrida, entregar: base.entregar, reloj, programar, avisar,
     marcarSucias: () => { memoria.marcarTodas(); vigilancia.reintentar(); },

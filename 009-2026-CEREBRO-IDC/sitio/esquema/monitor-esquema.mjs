@@ -1,0 +1,66 @@
+// Esquema `monitor-1` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
+// (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
+
+/** Valor constante del campo `esquema`. */
+export const MONITOR_VERSION = 'monitor-1';
+
+/** Tamaño máximo de `monitor.json` en bytes UTF-8: el tope de los archivos que sirve el servidor (256 KiB). */
+export const MONITOR_TAMANO_MAX_BYTES = 256 * 1024;
+
+/** Tamaño máximo de un archivo del historial (un día) en bytes UTF-8 (512 KiB). */
+export const HISTORIAL_TAMANO_MAX_BYTES = 512 * 1024;
+
+/** Versión de la forma del archivo de un día del historial. */
+export const HISTORIAL_VERSION = 1;
+
+/** Máximos de `monitor.json` (contrato `monitor-1`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
+export const MONITOR_EVENTOS_MAX = 300;
+export const MONITOR_PROYECTOS_MAX = 100;
+export const MONITOR_PROGRAMADAS_MAX = 100;
+export const HISTORIAL_EVENTOS_MAX = 2000;
+
+/** Largo exacto de `pulso` (eventos por intervalo de 30 s), minutos que cubre `hace_min` y tope de los enteros de conteo. */
+export const MONITOR_PULSO_LARGO = 48;
+export const MONITOR_HACE_MIN_MAX = 24 * 60;
+export const MONITOR_ENTERO_MAX = 2 ** 20;
+
+/** Tope de largo de los textos libres (título y objetivo) y de la herramienta, en unidades UTF-16. */
+export const MONITOR_TOPE_TEXTO = 300;
+export const MONITOR_TOPE_HERRAMIENTA = 80;
+
+/** El proyecto que no muestra títulos, objetivos ni roles. */
+export const PROYECTO_RESERVADO = '008';
+
+/** Instantes en milisegundos desde la época: de 1 a 2 elevado a 50 (unos 35 mil años). */
+export const MONITOR_RANGO_MS = Object.freeze([1, 2 ** 50]);
+
+const PROYECTOS = ['002', '006', '007', '008', '009'];
+
+/** Los roles que el monitor puede nombrar: sin los de Inversiones. */
+const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cerebro', 'desarrollo_cerebro'];
+
+/** Listas cerradas del monitor. `proyecto_publico` es la de las listas de eventos y de tareas: sin 008. */
+export const LISTAS_MONITOR = Object.freeze({
+  proyecto: Object.freeze(PROYECTOS),
+  proyecto_publico: Object.freeze(PROYECTOS.filter((p) => p !== PROYECTO_RESERVADO)),
+  etapa: Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE', 'SIN_DATO']),
+  origen: Object.freeze(['dato', 'inferido', 'sin_dato']),
+  estado: Object.freeze(['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']),
+  tipo_evento: Object.freeze(['ACTIVIDAD', 'COMMIT', 'MENSAJE', 'CIERRE', 'DESPLIEGUE']),
+  rol: Object.freeze(ROLES),
+  // contrato monitor-1 (MONITOR-CONTRATO.md)
+  area: Object.freeze(['IDC', 'CGR', 'INV']),
+  estado_proyecto: Object.freeze(['EN_CURSO', 'ESPERA', 'EN_PAUSA', 'CERRADO']),
+  etapa_valor: Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']),
+  ceo_estado: Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']),
+  tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG']),
+  estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
+});
+
+/** Etapas que son una señal INFERIDA de lo que hace una sesión y las que son un DATO. */
+export const ETAPAS_INFERIDAS = Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION']);
+export const ETAPAS_DATO = Object.freeze(['INTEGRA', 'DESPLIEGUE']);
+
+/** Rango [mínimo, máximo] de los instantes del historial. */
+export const RANGOS_MONITOR = Object.freeze({ ms: MONITOR_RANGO_MS, conteo: Object.freeze([0, MONITOR_ENTERO_MAX]), hace_min: Object.freeze([0, MONITOR_HACE_MIN_MAX]) });

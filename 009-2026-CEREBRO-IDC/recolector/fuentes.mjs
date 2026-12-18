@@ -10,6 +10,7 @@ import { leerOdin } from './fuente-odin.mjs';
 import { leerRolesSesion, listarRecientes } from './fuente-sesiones.mjs';
 import { estadoInicial, leerArchivos, contenidoDe } from './sesiones-incremental.mjs';
 import { leerVigia } from './fuente-vigia.mjs';
+import { registrosDeSesiones } from './monitor-etapas.mjs';
 import { leerEstado } from './estado.mjs';
 import { SALIDAS, salidaCaida } from './config.mjs';
 import { VENTANA_EVENTOS_MS } from './constantes.mjs';
@@ -67,7 +68,7 @@ async function leerSesiones(config, deps, ahoraMs) {
   const leido = await leerArchivos({ estado: previo, archivos, ahoraMs, detalle: config.integracionDetalle === true, dominio: config.dominioPropio ?? null, registrar: deps.registrar });
   if (leido.fallidas * 2 > archivos.length) return { ok: false };
   const estado = podar(leido.estado, archivos, ahoraMs);
-  return { ok: true, valor: { ...contenidoDe(estado, { roles, ahoraMs }), estado } };
+  return { ok: true, valor: { ...contenidoDe(estado, { roles, ahoraMs }), registros: registrosDeSesiones(estado, { roles }), estado } };
 }
 
 async function leerCommitsDesde(_config, deps, ahoraMs, previos) {

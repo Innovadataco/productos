@@ -39,7 +39,8 @@ async function correr(esc, config) {
     process.stderr.write = original;
   }
 }
-const todoLoEscrito = (esc) => [esc.rutas.entrega, esc.rutas.estado].flatMap((dir) => fs.readdirSync(dir).map((n) => fs.readFileSync(path.join(dir, n), 'utf8')));
+const archivosDe = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? archivosDe(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+const todoLoEscrito = (esc) => [esc.rutas.entrega, esc.rutas.estado].flatMap((dir) => archivosDe(dir).map((f) => fs.readFileSync(f, 'utf8')));
 
 for (const detalle of [false, true]) {
   test(`dominio-corrida (detalle ${detalle ? 'si' : 'no'}): cloudflare por curl y google_mcp por UUID salen en la foto, sin el dominio ni el UUID en ninguna parte`, async () => {

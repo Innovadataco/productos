@@ -16,6 +16,9 @@ import { estadoInicial } from './sesiones-incremental.mjs';
 import { RE_DIRECCION, sesionLocalValida } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
 import { compuerta } from './compuerta.mjs';
+import { compuertaMonitor } from './compuerta-monitor.mjs';
+import { crearHistorial } from './historial-monitor.mjs';
+import { leerTablero } from './fuente-tablero.mjs';
 import { fechaValida } from './tiempo.mjs';
 import { SALIDAS, salidaCaida } from './config.mjs';
 import { ok, congelar } from './resultado.mjs';
@@ -55,7 +58,10 @@ const esTexto = (v) => typeof v === 'string';
 const nuloOTexto = (v) => v === null || v === undefined || esTexto(v);
 
 const accionValida = (a) => a === null || a === undefined || (esObjeto(a) && esNumero(a.ms) && esTexto(a.texto));
-const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo);
+const etapasValidas = (e) => e === undefined || (esObjeto(e) && Object.values(e).every(esNumero));
+const ultimaValida = (u) => u === undefined || (esObjeto(u) && esNumero(u.ms) && esTexto(u.herramienta) && nuloOTexto(u.objetivo) && nuloOTexto(u.proyecto));
+const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.accion) && nuloOTexto(s.carpeta) && nuloOTexto(s.tarea) && nuloOTexto(s.titulo)
+  && etapasValidas(s.etapas) && ultimaValida(s.ultima);
 const direccionOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_DIRECCION.test(v));
 const sesionOpcional = (v) => v === null || v === undefined || sesionLocalValida(v);
 const idUsoOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_ID_USO.test(v));
@@ -140,6 +146,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar }) {
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
     odin: { ruta: config.odin, ref: REFERENCIAS.odin },
   };
+  const avisar = registrar ?? registrarLinea;
+  const historial = crearHistorial({ dir: config.estado, registrar: avisar });
   return {
     git,
     leerCommits: crearLectorGit({ git, repos }),
@@ -151,7 +159,35 @@ export function dependenciasReales({ config, validarFoto, git, registrar }) {
     guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),
     guardarEstado: (estado) => guardarEstado({ dir: config.estado, estado }),
+    // Monitor de trabajo (despues de la foto): su entrega, su historial y el TABLERO opcional.
+    entregarMonitor: (bytes) => entregar({ dir: config.entrega, bytes, nombre: 'monitor.json' }),
+    guardarHistorial: historial.guardar,
+    leerTablero: () => leerTableroOpcional(config, avisar),
   };
+}
+
+const AVISO_TABLERO = 'aviso: tablero no disponible';
+
+/** El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. */
+async function leerTableroOpcional(config, avisar) {
+  if (typeof config.tablero !== 'string') return ok([]);
+  const r = await leerTablero({ archivo: config.tablero });
+  if (r.ok !== true) avisar(AVISO_TABLERO);
+  return r;
+}
+
+/**
+ * El Monitor de trabajo: corre DESPUES de la foto y nunca cambia su salida. Una falla deja la linea fija
+ * `aviso: monitor no entregado · paso N · CODIGO` (sin ningun valor) y nada mas. Sin `deps.entregarMonitor` no corre.
+ */
+async function correrMonitor({ leidos, ahoraMs, deps }) {
+  if (typeof deps.entregarMonitor !== 'function') return;
+  try {
+    const m = await compuertaMonitor({ leidos, ahoraMs, deps });
+    if (!m.ok) (deps.registrar ?? registrarLinea)(`aviso: monitor no entregado · paso ${m.paso} · ${m.codigo}`);
+  } catch {
+    // ni el aviso ni el monitor pueden cambiar la salida de la foto
+  }
 }
 
 const fallaDe = (paso, codigo, salida) => Object.freeze({ ok: false, paso, codigo, salida });
@@ -167,7 +203,9 @@ export async function recolectar({ config, ahoraMs, deps, registro }) {
     const leidas = await leerFuentes({ config, deps, ahoraMs, registro });
     if (!leidas.ok) return fallaDe(1, 'FUENTE', leidas.salida);
     const r = await compuerta({ leidos: leidas.valor, ahoraMs, deps });
-    return r.ok ? ok(true) : r;
+    if (!r.ok) return r;
+    await correrMonitor({ leidos: leidas.valor, ahoraMs, deps });
+    return ok(true);
   } catch {
     return fallaDe(1, 'CAIDA', salidaCaida(1));
   }

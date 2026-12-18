@@ -95,3 +95,6 @@ export const MARGEN_CANDADO_MS = 60 * SEGUNDO_MS;
 export const ESPERA_CANDADO_MS = 5 * SEGUNDO_MS;
 /** Residente: lo que espera al cerrar a que termine la corrida en curso. */
 export const ESPERA_CIERRE_MS = 10 * SEGUNDO_MS;
+
+/** Monitor de trabajo: dias que se guarda el historial de eventos (`<estado>/historial/AAAA-MM-DD.json`); los archivos mas viejos se podan. */
+export const RETENCION_DIAS = 30;

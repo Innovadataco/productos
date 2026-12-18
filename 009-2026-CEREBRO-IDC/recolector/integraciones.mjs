@@ -413,6 +413,50 @@ export function accionDeLlamada(llamada) {
   return cortar(nombre, TOPE_HERRAMIENTA);
 }
 
+// ---------- Monitor de trabajo: subagente y comandos de un Bash (solo nombres de listas cerradas) ----------
+
+/**
+ * Lista CERRADA de los agentes de ECC (`.claude/AGENTS.md`). Un `subagent_type` que no esta aqui, con o sin el
+ * prefijo `ecc:`, no sale: `general-purpose` o un nombre inventado dan `null`.
+ */
+export const AGENTES_ECC = congelar(new Set([
+  'planner', 'architect', 'tdd-guide', 'code-reviewer', 'security-reviewer', 'spec-miner', 'build-error-resolver', 'e2e-runner',
+  'refactor-cleaner', 'doc-updater', 'cpp-reviewer', 'cpp-build-resolver', 'fsharp-reviewer', 'docs-lookup', 'go-reviewer',
+  'go-build-resolver', 'kotlin-reviewer', 'kotlin-build-resolver', 'database-reviewer', 'python-reviewer', 'django-reviewer',
+  'django-build-resolver', 'java-reviewer', 'java-build-resolver', 'loop-operator', 'harness-optimizer', 'rust-reviewer',
+  'rust-build-resolver', 'pytorch-build-resolver', 'mle-reviewer', 'rag-pipeline-reviewer', 'typescript-reviewer', 'react-reviewer',
+  'react-build-resolver', 'vue-reviewer', 'swift-reviewer', 'swift-build-resolver', 'flutter-reviewer', 'dart-build-resolver',
+  'csharp-reviewer', 'fastapi-reviewer', 'php-reviewer', 'harmonyos-app-resolver', 'healthcare-reviewer', 'a11y-architect',
+  'code-architect', 'network-architect', 'homelab-architect', 'network-config-reviewer', 'network-troubleshooter',
+  'performance-optimizer', 'silent-failure-hunter', 'type-design-analyzer', 'pr-test-analyzer', 'code-explorer', 'code-simplifier',
+  'comment-analyzer', 'agent-evaluator', 'chief-of-staff', 'conversation-analyzer', 'marketing-agent', 'seo-specialist',
+  'opensource-forker', 'opensource-sanitizer', 'opensource-packager', 'gan-planner', 'gan-generator', 'gan-evaluator',
+]));
+
+const PREFIJO_ECC = 'ecc:';
+
+/**
+ * @param {{nombre: unknown, entrada: unknown}|null|undefined} llamada un bloque `tool_use`
+ * @returns {string|null} el `subagent_type` de una llamada `Agent` si es de la lista cerrada de ECC (sin el prefijo `ecc:`); si no, `null`
+ */
+export function subagenteDeLlamada(llamada) {
+  if (!esObjeto(llamada) || llamada.nombre !== 'Agent' || !esObjeto(llamada.entrada)) return null;
+  const valor = llamada.entrada.subagent_type;
+  if (typeof valor !== 'string') return null;
+  const nombre = valor.startsWith(PREFIJO_ECC) ? valor.slice(PREFIJO_ECC.length) : valor;
+  return AGENTES_ECC.has(nombre) ? nombre : null;
+}
+
+/**
+ * @param {unknown} comando el `command` de una llamada Bash
+ * @returns {string[]} la herramienta de cada tramo del comando (`git commit`, `gh pr view`, `Bash`...), sin argumentos
+ */
+export function herramientasDeBash(comando) {
+  if (typeof comando !== 'string') return [];
+  return tramos(comando).map(ejecutableDe).filter((e) => e !== null)
+    .map((e) => cortar(e.nombre === 'gh' ? describirGh(e.resto).herramienta : herramientaDeComando(e), TOPE_HERRAMIENTA));
+}
+
 /**
  * La llamada mas reciente de cada nodo de integracion.
  * @param {ReadonlyArray<{ms: number, para: string, herramienta: string, objetivo: string|null}>} llamadas
