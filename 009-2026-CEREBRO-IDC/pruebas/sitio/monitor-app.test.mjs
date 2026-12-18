@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { iniciarMonitor } from '../../sitio/app/monitor-app.mjs';
 import { crearDocMonitor } from './monitor-doc.mjs';
 
-const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.json', import.meta.url), 'utf8');
+const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 
 /** @param {string} primero */
 function montar(primero = TEXTO) {

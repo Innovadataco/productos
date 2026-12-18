@@ -11,7 +11,7 @@ import { iniciarServidor } from '../servidor.mjs';
 import { INTERVALO_MS, PLAZO_LECTURA_MS } from '../../../sitio/app/monitor-ciclo.mjs';
 import { abrirNavegador, abrirPagina, crearProveedor, hastaDom } from './navegador.mjs';
 
-const FIXTURE = readFileSync(new URL('../fixtures/monitor-ejemplo.json', import.meta.url), 'utf8');
+const FIXTURE = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 const CAPTURAS = process.env.CAPTURAS_MAPA ?? '';
 const PISO_LETRA_PX = 8.5;
 const TAMANOS_HORIZONTALES = Object.freeze([[1366, 768], [1440, 900]]);

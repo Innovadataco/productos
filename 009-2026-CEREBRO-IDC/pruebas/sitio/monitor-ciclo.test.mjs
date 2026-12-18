@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { crearCicloMonitor, INTERVALO_MS, PLAZO_LECTURA_MS } from '../../sitio/app/monitor-ciclo.mjs';
 
 const PLAZO = 7;
-const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.json', import.meta.url), 'utf8');
+const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 
 /**
  * Entorno falso: temporizadores manuales y respuestas en cola.

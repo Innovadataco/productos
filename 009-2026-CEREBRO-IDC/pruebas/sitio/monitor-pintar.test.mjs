@@ -9,7 +9,7 @@ import { pintarLateral } from '../../sitio/app/monitor-lateral.mjs';
 import { abrirLateral, cerrarLateral, lateralAbierto } from '../../sitio/app/monitor-panel.mjs';
 import { crearDocMonitor } from './monitor-doc.mjs';
 
-const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.json', import.meta.url), 'utf8');
+const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 /** @param {(o: any) => void} [mutar] @returns {any} */
 const leer = (mutar) => { const o = JSON.parse(TEXTO); mutar?.(o); const r = leerMonitor(JSON.stringify(o)); assert.equal(r.ok, true); return /** @type {any} */ (r).monitor; };
 const SIN_TEMPORIZADOR = (/** @type {() => void} */ _fn, /** @type {number} */ _ms) => () => {};

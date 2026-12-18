@@ -8,7 +8,7 @@ import {
   tira24h, historial, cambios, alturaPulso, haceTexto, orbitas, TOPE_MONITOR_BYTES, HORAS_TIRA, sinClasificar, aBogota,
 } from '../../sitio/app/monitor-modelo.mjs';
 
-const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.json', import.meta.url), 'utf8');
+const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 /** @param {(o: any) => void} [mutar] @returns {any} */
 const monitor = (mutar) => { const o = JSON.parse(TEXTO); mutar?.(o); const r = leerMonitor(JSON.stringify(o)); assert.equal(r.ok, true); return /** @type {any} */ (r).monitor; };
 /** @param {string} id @param {any} m */
