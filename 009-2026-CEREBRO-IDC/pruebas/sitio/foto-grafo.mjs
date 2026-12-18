@@ -23,7 +23,7 @@ const uso = (estado, hora, texto) => ({ estado, ultima_hora: hora, ultima_texto:
 function eventosBase() {
   return [
     evento({ hora: '10:20', tipo: 'SESION', de: 'desarrollo_cerebro', texto: `Edit · pinta el grafo del flujo, ${LARGO}` }),
-    evento({ hora: '10:19', tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', texto: 'Dirección pide el grafo vertical con textos de ejemplo bien largos para la prueba del recorte', detalle: 'Dirección pide el grafo vertical.\nCapturas a 375 × 812 y 1280 × 800.\nSi algo bloquea, avise por aquí.' }),
+    evento({ hora: '10:19', tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro' }),
     evento({ hora: '10:18', tipo: 'INTEGRACION', de: 'desarrollo_inv', para: 'vps', herramienta: 'Bash', objetivo: 'ssh servidor-ficticio', detalle: 'ssh servidor-ficticio uptime' }),
     evento({ hora: '10:17', tipo: 'COMMIT', de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', producto: 'cerebro', cantidad: 2, texto: 'feat: caja de estado de ejemplo con textContent', detalle: 'feat: caja de estado de ejemplo con textContent\nfix: recorte de la línea dos con puntos suspensivos' }),
     evento({ hora: '10:16', tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', texto: 'Marca DECIDE de ejemplo en la BANDEJA', detalle: 'Se agrega la marca a los ítems de ejemplo.\nDos ítems abiertos con la marca.' }),
@@ -31,7 +31,7 @@ function eventosBase() {
     evento({ hora: '10:14', tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github' }),
     evento({ hora: '10:12', tipo: 'DESPLIEGUE', repo: 'cerebro', producto: 'cerebro', texto: '4c1d7a90b2e3 · EN PRODUCCIÓN' }),
     evento({ hora: '10:10', tipo: 'CIERRE', de: 'ceo_idc', para: 'lider', texto: 'Título del ítem cerrado de ejemplo' }),
-    evento({ hora: '10:05', tipo: 'SESION_MSG', de: 'desarrollo_pi', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', texto: 'Pide VB para montar la imagen de prueba ficticia' }),
+    evento({ hora: '10:05', tipo: 'SESION_MSG', de: 'desarrollo_pi', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro' }),
     evento({ hora: '09:40', tipo: 'RECUPERA', para: 'produccion', producto: 'bi' }),
   ];
 }

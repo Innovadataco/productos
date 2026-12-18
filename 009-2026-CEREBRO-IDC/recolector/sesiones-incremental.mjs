@@ -4,7 +4,7 @@
  * - Lleva el desplazamiento por archivo y lee solo los bytes nuevos con `fh.read`.
  * - Si el archivo se acorta, lo relee entero; una linea partida espera a la siguiente lectura.
  * - Guarda, por sessionId, la ultima actividad y la ultima accion; y los mensajes entre sesiones de 24 h,
- *   sin duplicar (mismo texto, mismo destino y hora a menos de un minuto).
+ *   sin duplicar (misma huella del cuerpo, mismo destino y hora a menos de un minuto). Del cuerpo solo se guarda la huella.
  * Funcion pura: `leerLinea`, `aplicarLineas`, `contenidoDe`. Con disco: `leerArchivos`.
  */
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { abrirRegular } from './lectura.mjs';
 import { leerLinea } from './transcripcion.mjs';
 import { congelar } from './resultado.mjs';
 import { crearResolvedor } from './roles.mjs';
-import { unirEnviadoYRecibido } from './mensajes-sesion.mjs';
+import { unirEnviadoYRecibido, fichaDeCuerpo, claveNormal, CLAVE_EFIMERA } from './mensajes-sesion.mjs';
 import { nodoDeTarea } from './tareas.mjs';
 import { ultimaPorNodo } from './integraciones.mjs';
 import { TOPE_SESIONES_LOG_BYTES, TOPE_CORRIDA_BYTES, VENTANA_EVENTOS_MS } from './constantes.mjs';
@@ -33,12 +33,21 @@ export function estadoInicial() {
 
 /** Un mismo mensaje leido dos veces (el archivo se acorto y se releyo, o el mismo `tool_use` en dos lineas) no se guarda dos veces. */
 const claveMensaje = (m) => (m.idUso == null
-  ? JSON.stringify([m.sesion, m.entrante, m.ms, m.texto])
+  ? JSON.stringify([m.sesion, m.entrante, m.ms, m.clave])
   // El mismo `tool_use` (mismo id, destino y cuerpo) visto en otra linea o archivo es el mismo envio, aunque cambie la hora o la sesion.
-  : JSON.stringify(['uso', m.idUso, m.texto, m.para ?? null, m.paraDireccion ?? null, m.paraSesion ?? null]));
+  : JSON.stringify(['uso', m.idUso, m.clave, m.para ?? null, m.paraDireccion ?? null, m.paraSesion ?? null]));
 
 /** Una llamada leida dos veces (mismo instante, sesion, nodo, herramienta y objetivo) no se guarda dos veces. */
 const claveLlamada = (l) => JSON.stringify([l.sesion, l.ms, l.para, l.herramienta, l.objetivo]);
+
+/**
+ * El mensaje tal como se guarda: sin su cuerpo (`texto`), solo con su ficha de union (huella, largo y, si es
+ * recibido, huellas de prefijos). El cuerpo vive aqui lo que dura esta llamada.
+ * @param {object} m mensaje recien leido, con `texto`
+ */
+export function sinCuerpo({ texto, ...resto }, clave = CLAVE_EFIMERA) {
+  return { ...resto, ...fichaDeCuerpo(texto, { entrante: resto.entrante, clave }) };
+}
 
 export function unirMensajes(previos, nuevos, desde) {
   const lista = [...previos];
@@ -101,7 +110,7 @@ export function aplicarLineas(estado, lineas, { ahoraMs, carpeta = null, detalle
     if (linea === null) continue;
     sesiones[linea.id] = sesionActualizada(sesiones[linea.id], linea, carpeta);
     for (const m of linea.mensajes) {
-      mensajes.push({ ...m, sesion: linea.id });
+      mensajes.push(sinCuerpo({ ...m, sesion: linea.id }, estado.claveUnion));
       if (m.entrante && m.deSesion !== null && m.deNombre !== null) nombres[m.deSesion] = m.deNombre;
     }
     for (const l of linea.llamadas) llamadas.push({ ...l, sesion: linea.id });
@@ -109,6 +118,7 @@ export function aplicarLineas(estado, lineas, { ahoraMs, carpeta = null, detalle
   const previasLlamadas = new Set(estado.llamadas.map(claveLlamada));
   const desde = ahoraMs - VENTANA_EVENTOS_MS;
   return congelar({
+    ...(estado.claveUnion === undefined ? {} : { claveUnion: estado.claveUnion }),
     archivos: estado.archivos,
     sesiones,
     mensajes: unirMensajes(estado.mensajes, mensajes, desde),
@@ -145,7 +155,7 @@ export function contenidoDe(estado, { roles, ahoraMs }) {
   const llamadas = estado.llamadas.filter((l) => l.ms >= desde).map((l) => ({ ...l, de: resolver(l.sesion).rol }));
   return congelar({
     actividad, acciones, deducidos, tareas, llamadas, integraciones: ultimaPorNodo(llamadas),
-    mensajes: unirEnviadoYRecibido(estado.mensajes.filter((m) => m.ms >= desde), resolver),
+    mensajes: unirEnviadoYRecibido(estado.mensajes.filter((m) => m.ms >= desde), resolver, claveNormal, estado.claveUnion ?? CLAVE_EFIMERA),
   });
 }
 

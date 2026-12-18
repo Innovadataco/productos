@@ -11,6 +11,8 @@ import { guardarEstado } from './estado.mjs';
 import { entregar } from './entrega.mjs';
 import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
+import { cargarClaveUnion } from './clave-union.mjs';
+import fs from 'node:fs/promises';
 import { leerDespliegues } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
 import { RE_DIRECCION, sesionLocalValida } from './direcciones.mjs';
@@ -33,7 +35,7 @@ const ARCHIVO_SESIONES = 'sesiones.json';
 const MAXIMO_SESIONES_BYTES = 64 * 1024 * 1024;
 
 /** Version de la forma de `sesiones.json`: otra version (o ninguna) se descarta y se empieza de cero. */
-const VERSION_SESIONES = 2;
+const VERSION_SESIONES = 3;
 const AVISO_SESIONES_VERSION = 'aviso: sesiones.json es de otra version y se rehace desde cero';
 const AVISO_SESIONES_GRANDE = 'aviso: sesiones.json pasa del tope y se descarta';
 
@@ -65,7 +67,12 @@ const sesionValida = (s) => esObjeto(s) && esNumero(s.ms) && accionValida(s.acci
 const direccionOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_DIRECCION.test(v));
 const sesionOpcional = (v) => v === null || v === undefined || sesionLocalValida(v);
 const idUsoOpcional = (v) => v === null || v === undefined || (esTexto(v) && RE_ID_USO.test(v));
-const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && esTexto(m.texto) && typeof m.entrante === 'boolean' && esTexto(m.sesion)
+const RE_HUELLA = /^[0-9a-f]{16}$/;
+/** Un mensaje guardado lleva su ficha de union y NUNCA su cuerpo: uno con `texto`, `resumen` o `largo` invalida el estado. */
+const fichaValida = (m) => esTexto(m.clave) && RE_HUELLA.test(m.clave)
+  && !Object.hasOwn(m, 'texto') && !Object.hasOwn(m, 'resumen') && !Object.hasOwn(m, 'largo')
+  && (m.entrante ? Array.isArray(m.prefijos) && m.prefijos.every((h) => esTexto(h) && RE_HUELLA.test(h)) : !Object.hasOwn(m, 'prefijos'));
+const mensajeValido = (m) => esObjeto(m) && esNumero(m.ms) && fichaValida(m) && typeof m.entrante === 'boolean' && esTexto(m.sesion)
   && direccionOpcional(m.deDireccion) && direccionOpcional(m.paraDireccion) && sesionOpcional(m.paraSesion) && idUsoOpcional(m.idUso);
 const llamadaValida = (l) => esObjeto(l) && esNumero(l.ms) && esTexto(l.para) && esTexto(l.herramienta) && nuloOTexto(l.objetivo) && nuloOTexto(l.detalle);
 const archivoValido = (a) => esObjeto(a) && Number.isSafeInteger(a.desplazamiento) && a.desplazamiento >= 0
@@ -104,24 +111,30 @@ function sesionesDeJson(texto, { detalle }) {
  * @param {boolean} detalle el interruptor `--integracion-detalle`
  */
 async function leerSesionesGuardadas(dir, detalle) {
+  const { clave, nueva } = await cargarClaveUnion(dir);
+  const inicial = clave === null ? estadoInicial() : congelar({ ...estadoInicial(), claveUnion: clave });
   const abierto = await abrirRegular(`${dir}/${ARCHIVO_SESIONES}`);
-  if (!abierto.ok) return estadoInicial();
+  if (!abierto.ok) return inicial;
   const { manejador, st } = abierto.valor;
+  let valido = null;
   try {
-    if (st.size > MAXIMO_SESIONES_BYTES) {
-      process.stderr.write(`${AVISO_SESIONES_GRANDE}\n`);
-      return estadoInicial();
-    }
-    const leido = sesionesDeJson(await manejador.readFile({ encoding: 'utf8' }), { detalle });
-    if (leido === null) return estadoInicial();
-    // Con `no`, el detalle viejo sale del disco ya, antes de que la corrida pueda fallar.
-    if (leido.limpiado) await guardarSesionesEn(dir, leido.estado);
-    return leido.estado;
+    // Con clave nueva las huellas guardadas no sirven; con otra version o forma (p. ej. un v2 con texto) el archivo sobra.
+    if (!nueva && st.size <= MAXIMO_SESIONES_BYTES) valido = sesionesDeJson(await manejador.readFile({ encoding: 'utf8' }), { detalle });
+    if (st.size > MAXIMO_SESIONES_BYTES) process.stderr.write(`${AVISO_SESIONES_GRANDE}\n`);
   } catch {
-    return estadoInicial();
+    valido = null;
   } finally {
     await manejador.close().catch(() => {});
   }
+  if (valido === null) {
+    // Borrado ya, sin esperar al rename de la corrida: un texto viejo no sobrevive a un arranque que luego falle. `rm` no sigue enlaces.
+    await fs.rm(`${dir}/${ARCHIVO_SESIONES}`, { force: true }).catch(() => {});
+    return inicial;
+  }
+  const estado = clave === null ? valido.estado : congelar({ ...valido.estado, claveUnion: clave });
+  // Con `no`, el detalle viejo sale del disco ya, antes de que la corrida pueda fallar.
+  if (valido.limpiado) await guardarSesionesEn(dir, estado);
+  return estado;
 }
 
 /** @returns {Promise<{ok: boolean}>} */

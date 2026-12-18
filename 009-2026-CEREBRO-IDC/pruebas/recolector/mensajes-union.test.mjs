@@ -2,7 +2,7 @@
 // Todo inventado: ids, roles y textos no existen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { unirEnviadoYRecibido, VENTANA_UNION_MS, VENTANA_UNION_SIN_ROL_MS } from '../../recolector/mensajes-sesion.mjs';
+import { unirEnviadoYRecibido, fichaDeCuerpo, VENTANA_UNION_MS, VENTANA_UNION_SIN_ROL_MS } from '../../recolector/mensajes-sesion.mjs';
 
 const MIN = 60 * 1000;
 const BASE = Date.parse('2026-12-17T15:00:00Z');
@@ -66,14 +66,32 @@ test('M3: normaliza una sola vez por mensaje y el resultado no cambia', () => {
   assert.equal(contado.length, MENSAJES_GRANDES);
 });
 
-const cuerpoDe = (texto) => unirEnviadoYRecibido([entrante('s-c', BASE, texto)], sinRol)[0].texto;
+// El cuerpo ya no sale en el evento: el desescapado se ve en la huella de su ficha (que es lo unico que se guarda).
+const identidad = (t) => t;
+const huellaDe = (texto) => fichaDeCuerpo(texto).clave;
+const huellaLiteral = (normal) => fichaDeCuerpo(normal, { normalizar: identidad }).clave;
 
 test('B4: sustitutos solitarios, controles y bidi quedan sin convertir', () => {
   for (const ent of ['&#xD800;', '&#55296;', '&#xDFFF;', '&#1;', '&#x1F;', '&#127;', '&#x85;', '&#x202E;', '&#x202A;', '&#x2066;', '&#x2069;']) {
-    assert.equal(cuerpoDe(`a${ent}b`), `a${ent}b`, ent);
+    assert.equal(huellaDe(`a${ent}b`), huellaLiteral(`a${ent}b`.toLowerCase()), ent);
   }
 });
 
 test('B4: tab, salto de linea y caracteres normales si se convierten', () => {
-  assert.equal(cuerpoDe('a&#9;b &#65; &#x1F600; &lt;'), 'a\tb A \u{1F600} <');
+  assert.equal(huellaDe('a&#9;b &#65; &#x1F600; &lt;'), huellaLiteral('a b a \u{1F600} <'));
+});
+
+test('B4: un envio y su recepcion con el cuerpo escapado se unen en una flecha, y el evento no trae texto', () => {
+  const eventos = unirEnviadoYRecibido([saliente('s-a', BASE, 'usa <b> & x', { para: 'Nadie' }), entrante('s-c', BASE + 1000, 'usa &lt;b&gt; &amp; x')], sinRol);
+  assert.equal(eventos.length, 1);
+  assert.deepEqual(Object.keys(eventos[0]).sort(), ['de', 'ms', 'para', 'para_nombre', 'tipo']);
+});
+
+test('ficha: solo guarda huellas hex (sin el largo); los recibidos suman las huellas de sus prefijos y los enviados no', () => {
+  const sal = fichaDeCuerpo('Hola equipo mundo');
+  const ent = fichaDeCuerpo('Hola equipo mundo aviso ajeno', { entrante: true });
+  assert.deepEqual(Object.keys(sal).sort(), ['clave']);
+  assert.match(sal.clave, /^[0-9a-f]{16}$/);
+  assert.ok(ent.prefijos.includes(sal.clave), 'el recibido guarda la huella del cuerpo enviado como prefijo');
+  assert.equal(JSON.stringify([sal, ent]).includes('equipo'), false);
 });

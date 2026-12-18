@@ -36,10 +36,12 @@ const libreONulo = (texto, max) => textoONulo(enmascararTexto(texto), max);
  * @returns {object} evento de la foto (con `hora`)
  */
 function eventoDeFoto(e) {
+  // Privacidad: un mensaje entre sesiones jamas lleva texto a la foto, venga lo que venga del evento interno.
+  const sinContenido = e.tipo === 'SESION_MSG';
   return {
     hora: horaBogota(e.ms), tipo: e.tipo, de: e.de, para: e.para,
     repo: e.repo, producto: e.producto, cantidad: e.cantidad,
-    texto: libreONulo(e.texto, TOPE_TITULO), detalle: libreONulo(e.detalle, TOPE_TEXTO),
+    texto: sinContenido ? null : libreONulo(e.texto, TOPE_TITULO), detalle: sinContenido ? null : libreONulo(e.detalle, TOPE_TEXTO),
     herramienta: textoONulo(e.herramienta, TOPE_HERRAMIENTA), objetivo: textoONulo(e.objetivo, TOPE_TITULO),
     para_nombre: textoONulo(e.para_nombre, TOPE_NOMBRE),
   };

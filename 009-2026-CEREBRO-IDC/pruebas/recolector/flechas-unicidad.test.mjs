@@ -1,5 +1,5 @@
-// Una flecha por mensaje (cerebro-flechas): sin duplicados, con el texto real (nunca el summary) y con el destino
-// resuelto aunque `to` sea un id `local_`. Todo inventado: los roles, los ids y los textos no existen.
+// Una flecha por mensaje (cerebro-flechas): sin duplicados, SIN texto (privacidad: ni el cuerpo ni el summary) y con el
+// destino resuelto aunque `to` sea un id `local_`. Todo inventado: los roles, los ids y los textos no existen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,7 +37,7 @@ test('flechas: 3 envios y 3 recepciones con 90 s de retraso son 3 flechas', () =
   assert.deepEqual(f.map((e) => [e.de, e.para, e.para_nombre]), Array(3).fill(['lider', 'desarrollo_cerebro', 'Desarrollo Cerebro']));
 });
 
-test('flechas: la respuesta sale una vez con la primera linea del cuerpo, nunca el summary (en ingles)', () => {
+test('flechas: la respuesta sale una vez, sin texto ni detalle y sin el summary (en ingles)', () => {
   const cuerpo = 'Listo, quedó hecho.\nSegunda línea del informe.';
   const c = contenido([
     envio('s-dev', AHORA - 5 * MIN, 'local_zz9', cuerpo, 'Done, report attached'),
@@ -45,18 +45,19 @@ test('flechas: la respuesta sale una vez con la primera linea del cuerpo, nunca 
   ]);
   const f = flechas(c);
   assert.equal(f.length, 1);
-  assert.equal(f[0].texto, 'Listo, quedó hecho.');
-  assert.equal(f[0].detalle, cuerpo);
-  assert.equal(JSON.stringify(c.mensajes).includes('Done, report'), false, 'el summary no llega a los mensajes');
+  assert.deepEqual([f[0].texto, f[0].detalle], [null, null]);
+  assert.equal(JSON.stringify([c.mensajes, f]).includes('Done, report'), false, 'el summary no llega a los mensajes');
+  assert.equal(JSON.stringify([c.mensajes, f]).includes('Listo'), false, 'el cuerpo no llega a los mensajes');
   assert.deepEqual([f[0].de, f[0].para], ['desarrollo_cerebro', 'lider']);
 });
 
-test('flechas: caso real, envio con summary en ingles y recepcion en español sin summary, sale la frase en español', () => {
+test('flechas: caso real, envio con summary en ingles y recepcion en español sin summary, sale una sola flecha sin texto', () => {
   const f = flechas(contenido([
     envio('s-dev', AHORA - 4 * MIN, 'local_zz9', 'Pruebas en verde, sigo con el PR', 'Tests green, continuing with PR'),
     recibo('s-lider', AHORA - 4 * MIN + 2 * SEG, 'Pruebas en verde, sigo con el PR', DE_DEV),
   ]));
-  assert.deepEqual(f.map((e) => e.texto), ['Pruebas en verde, sigo con el PR']);
+  assert.deepEqual(f.map((e) => [e.de, e.para, e.texto]), [['desarrollo_cerebro', 'lider', null]]);
+  assert.equal(JSON.stringify(f).includes('Pruebas'), false);
 });
 
 test('flechas: el mismo cross-session-message en dos lineas del receptor es una sola flecha', () => {
@@ -81,7 +82,7 @@ test('flechas: to=local_ se resuelve por el from-name conocido de esa sesion', (
     recibo('s-fab', AHORA - 9 * MIN, 'hola desde la otra', { 'from-name': 'Líder de Fábrica', 'from-session': 'local_zz5' }),
     envio('s-dev', AHORA - 2 * MIN, 'local_zz5', 'respuesta inventada', 'summary'),
   ]));
-  const r = f.find((e) => e.texto === 'respuesta inventada');
+  const r = f.find((e) => e.de === 'desarrollo_cerebro');
   assert.deepEqual([r.de, r.para, r.para_nombre], ['desarrollo_cerebro', 'lider', 'Líder de Fábrica']);
   assert.equal(f.length, 2);
 });
@@ -107,15 +108,17 @@ test('flechas: dos mensajes iguales separados 20 min son dos flechas, y dos envi
   assert.equal(flechas(contenido(juntos)).length, 2);
 });
 
-test('flechas: una recepcion con el cuerpo escapado se une y sale desescapada; las mascaras se aplican despues', () => {
+test('flechas: una recepcion con el cuerpo escapado se une con su envio (una flecha) y ningun cuerpo sale', () => {
   const f = flechas(contenido([
     envio('s-lider', AHORA - 5 * MIN, 'Desarrollo Cerebro', 'usa <b> & «x» con local_abcdef12'),
     recibo('s-dev', AHORA - 5 * MIN + RETRASO, 'usa &lt;b&gt; &amp; «x» con local_abcdef12', DE_LIDER),
   ]));
   assert.equal(f.length, 1);
-  assert.equal(f[0].texto, 'usa <b> & «x» con [sesión]');
+  assert.deepEqual([f[0].texto, f[0].detalle], [null, null]);
   const sola = flechas(contenido([recibo('s-dev', AHORA - MIN, '&lt;local_abcdef12&gt; &amp;&amp; fin', DE_LIDER)]));
-  assert.equal(sola[0].texto, '<[sesión]> && fin');
+  assert.equal(sola.length, 1);
+  assert.equal(JSON.stringify([f, sola]).includes('local_abcdef12'), false);
+  assert.equal(JSON.stringify([f, sola]).includes('fin'), false);
 });
 
 test('flechas: el local_ no llega a foto.json, a sesiones.json de salida ni al log, y la foto es valida', async () => {
@@ -139,6 +142,7 @@ test('flechas: el local_ no llega a foto.json, a sesiones.json de salida ni al l
     assert.equal(log.join('').includes('local_'), false);
     assert.equal(simulado(fotoTexto).ok, true);
     const msg = JSON.parse(fotoTexto).eventos.filter((e) => e.tipo === 'SESION_MSG');
-    assert.deepEqual(msg.map((e) => [e.texto, e.para_nombre]), [['informe sin destino', 'Sin identificar']]);
+    assert.deepEqual(msg.map((e) => [e.texto, e.detalle, e.para_nombre]), [[null, null, 'Sin identificar']]);
+    assert.equal(fotoTexto.includes('informe sin destino'), false);
   });
 });

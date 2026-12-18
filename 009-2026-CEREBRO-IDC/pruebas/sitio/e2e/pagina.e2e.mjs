@@ -688,7 +688,7 @@ const MALICIOSO = '<img src=x onerror="window.__xss=1"> "comillas" \'simples\' <
 test('CONTENIDO · texto con etiquetas se ve literal: no crea nodos, no ejecuta nada y la CSP no se toca', async () => {
   const cuerpo = fotoCon((f) => {
     f.eventos[0].texto = MALICIOSO;
-    f.eventos[2].detalle = `${MALICIOSO}\nsegunda línea ñ é «x»`;
+    f.eventos[5].detalle = `${MALICIOSO}\nsegunda línea ñ é «x»`;
     f.bandeja[0].titulo = MALICIOSO;
     f.bandeja[0].cuerpo = MALICIOSO;
     f.nodos.lider.ultima_texto = MALICIOSO;
@@ -709,16 +709,16 @@ test('CONTENIDO · texto con etiquetas se ve literal: no crea nodos, no ejecuta 
 });
 
 test('CONTENIDO · una fila se abre con clic y muestra el texto completo (con saltos); solo una abierta; Esc la cierra', async () => {
-  const cuerpo = fotoCon((f) => { f.eventos[2].detalle = 'línea uno\nlínea dos <b>x</b>'; });
+  const cuerpo = fotoCon((f) => { f.eventos[5].detalle = 'línea uno\nlínea dos <b>x</b>'; }); // el MENSAJE de la BANDEJA (un SESION_MSG ya no lleva texto)
   await conPagina({ cuerpo }, async ({ page }) => {
     const boton = (/** @type {number} */ i) => `#filas > li:nth-child(${i + 1}) > button`;
-    assert.equal(await page.getAttribute(boton(2), 'aria-expanded'), 'false');
-    await page.click(boton(2));
-    assert.equal(await page.getAttribute(boton(2), 'aria-expanded'), 'true');
-    const detalle = await page.evaluate(() => { const d = document.querySelector('#filas > li:nth-child(3) > div'); return d === null ? null : [d.textContent, getComputedStyle(d).whiteSpace, getComputedStyle(d).fontFamily.includes('mono') || getComputedStyle(d).fontFamily.includes('Menlo'), d.getClientRects().length > 0]; });
-    assert.deepEqual(detalle, ['línea uno\nlínea dos <b>x</b>', 'pre-wrap', true, true]);
+    assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'false');
+    await page.click(boton(5));
+    assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'true');
+    const detalle = await page.evaluate(() => { const d = document.querySelector('#filas > li:nth-child(6) > div'); return d === null ? null : [d.textContent, getComputedStyle(d).whiteSpace, getComputedStyle(d).fontFamily.includes('mono') || getComputedStyle(d).fontFamily.includes('Menlo'), d.getClientRects().length > 0]; });
+    assert.deepEqual(detalle, ['Revisar el plan de ejemplo\n\nlínea uno\nlínea dos <b>x</b>', 'pre-wrap', true, true]);
     await page.click(boton(1));
-    assert.equal(await page.getAttribute(boton(2), 'aria-expanded'), 'false');
+    assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'false');
     assert.equal(await page.getAttribute(boton(1), 'aria-expanded'), 'true');
     await page.keyboard.press('Escape');
     assert.equal(await page.getAttribute(boton(1), 'aria-expanded'), 'false');
@@ -726,12 +726,12 @@ test('CONTENIDO · una fila se abre con clic y muestra el texto completo (con sa
 });
 
 test('CONTENIDO · la fila de una sola línea corta a 140 caracteres con «…»', async () => {
-  const cuerpo = fotoCon((f) => { f.eventos[2].texto = 'x'.repeat(300); });
+  const cuerpo = fotoCon((f) => { f.eventos[5].texto = 'x'.repeat(300); });
   await conPagina({ cuerpo }, async ({ page }) => {
-    const t = (await filasDeConsola(page))[2][3];
+    const t = (await filasDeConsola(page))[5][3];
     assert.equal(t.length, 2 + 140);
     assert.ok(t.endsWith('…'));
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#filas > li:nth-child(3) > button')[0].getClientRects().length), 1);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#filas > li:nth-child(6) > button')[0].getClientRects().length), 1);
   });
 });
 
@@ -766,10 +766,13 @@ test('CONTENIDO · el panel abierto de una caja es una lista de definición dt/d
   });
 });
 
-test('CONTENIDO · listas de mensajes entre sesiones y de la BANDEJA con su texto', async () => {
+test('CONTENIDO · lista de mensajes entre sesiones (solo la flecha, hora y SESIÓN, sin texto) y de la BANDEJA con su texto', async () => {
   await conPagina({}, async ({ page }) => {
     assert.equal(await page.isVisible('#mensajes'), true);
-    assert.match(await texto(page, '#lista-mensajes'), /^10:12 · Líder de Fábrica → Fábrica Cerebro/);
+    assert.equal(await texto(page, '#lista-mensajes'), '10:12 · Líder de Fábrica → Fábrica Cerebro · SESIÓN');
+    const fila = (await filasDeConsola(page)).find((f) => f.includes('SESIÓN'));
+    assert.ok(fila !== undefined && fila.some((c) => c === 'Líder de Fábrica → Fábrica Cerebro'), 'un SESION_MSG sin texto se pinta como flecha en la consola y no se descarta');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#lista-mensajes .item-texto')].every((e) => e.textContent === '' && e.classList.contains('oculto'))), true);
     assert.equal(await page.isVisible('#bandeja'), true);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#lista-bandeja > li').length), 2);
   });

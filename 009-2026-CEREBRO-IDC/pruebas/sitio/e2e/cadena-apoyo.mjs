@@ -14,7 +14,7 @@ import { SEGUNDO_MS } from '../../../recolector/constantes.mjs';
 import { crearArchivoAcceso } from '../../servidor/ayuda.mjs';
 import { conTemporal } from '../../recolector/apoyo/temporal.mjs';
 import { montarEscenario } from '../../recolector/apoyo/escenario.mjs';
-import { asistente, herramienta } from '../../recolector/apoyo/transcripcion.mjs';
+import { asistente, enviar } from '../../recolector/apoyo/transcripcion.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const SITIO = path.resolve(AQUI, '../../../sitio');
@@ -101,6 +101,7 @@ export async function conCadena(fn) {
   return conTemporal(async (d) => {
     const esc = await montarEscenario(d, {
       ahoraMs: Date.now(),
+      sesionesLog: [`${new Date().toISOString().slice(0, 19).replace('T', ' ')} ROL ${SESION} lider`], // con rol: sin rol no hay evento SESION
       transcripciones: [{ id: SESION, lineas: [asistente(SESION, Date.now(), [{ type: 'text', text: 'Arranque inventado' }])] }],
     });
     const raiz = esc.rutas.entrega;
@@ -114,8 +115,11 @@ export async function conCadena(fn) {
       foto: path.join(raiz, 'foto.json'), puerto, residente: r.hijo, residenteLog: r.stderr,
       get servidor() { return servidor; },
       leerFoto: () => (fs.existsSync(path.join(raiz, 'foto.json')) ? fs.readFileSync(path.join(raiz, 'foto.json'), 'utf8') : ''),
-      /** Agrega a la transcripción ficticia un envío con `marca` (resumen y mensaje). */
-      anadirMensaje: (/** @type {string} */ marca) => fs.appendFileSync(transcripcion, `${asistente(SESION, Date.now(), [herramienta('SendMessage', { to: 'Fábrica Cerebro', message: marca, summary: marca })])}\n`),
+      /**
+       * Agrega a la transcripción ficticia un SendMessage (una fila nueva SESION_MSG: sin texto, es solo la flecha) y, tras él,
+       * una frase del agente con `marca` (su ultima accion, el evento SESION, que sigue con su texto y es lo que el DOM muestra).
+       */
+      anadirMensaje: (/** @type {string} */ marca) => fs.appendFileSync(transcripcion, `${asistente(SESION, Date.now(), [enviar('Fábrica Cerebro', marca), { type: 'text', text: marca }])}\n`),
       arrancarServidor: async () => { servidor = await lanzarServidor(d, raiz, acceso, puerto); },
       matarServidor: async () => { if (servidor) await terminar(servidor); },
     };

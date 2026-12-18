@@ -390,7 +390,7 @@ export function clasificarLlamada(llamada, { detalle, dominio = null }) {
 
 const CAMPOS_ARCHIVO = ['file_path', 'notebook_path'];
 const RE_ARCHIVO = /^[^\x00-\x1f\x7f]{1,300}$/;
-const RE_NOMBRE_DESTINO = /^[^\x00-\x1f\x7f]{1,80}$/;
+export const RE_NOMBRE_DESTINO = /^[^\x00-\x1f\x7f]{1,80}$/;
 
 /**
  * Lo que una llamada hizo, en una linea: la herramienta y su objetivo, nunca el resto de los argumentos.

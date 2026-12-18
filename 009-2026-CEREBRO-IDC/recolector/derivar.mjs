@@ -258,13 +258,16 @@ function nombreDestino(m) {
   return sinTexto(m.para_nombre) ? DESTINO_SIN_NOMBRE : cortar(m.para_nombre, TOPE_NOMBRE);
 }
 
-/** SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego (o `Sin identificar`). */
+/**
+ * SESION_MSG: `para` es un rol o `null` y `para_nombre` el nombre visible tal como llego (o `Sin identificar`).
+ * Privacidad: sin texto ni detalle, aunque el mensaje de entrada los traiga: solo la flecha, la hora y el tipo.
+ */
 function eventoMensaje(m) {
-  if (sinTexto(m?.texto)) return null;
+  if (m === null || typeof m !== 'object' || !Number.isFinite(m.ms)) return null;
   return {
     tipo: 'SESION_MSG', ms: m.ms, de: ROLES.includes(m.de) ? m.de : null, para: ROLES.includes(m.para) ? m.para : null,
     para_nombre: nombreDestino(m),
-    repo: null, producto: null, cantidad: null, texto: limitar(m.texto, TOPE_TITULO), detalle: sinTexto(m.detalle) ? null : limitar(m.detalle, TOPE_TEXTO),
+    repo: null, producto: null, cantidad: null, texto: null, detalle: null,
   };
 }
 

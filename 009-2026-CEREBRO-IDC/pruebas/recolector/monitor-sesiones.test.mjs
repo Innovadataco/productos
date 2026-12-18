@@ -9,6 +9,7 @@ import { dependenciasReales } from '../../recolector/recolectar.mjs';
 import { MINUTO_MS } from '../../recolector/constantes.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { asistente, herramienta, texto } from './apoyo/transcripcion.mjs';
+import { plantarClave } from './apoyo/clave.mjs';
 
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const RUTA_009 = '/x/009-2026-CEREBRO-IDC/recolector/a.mjs';
@@ -55,14 +56,15 @@ test('aplicarLineas: una sesion sin llamadas de etapa queda sin `etapas` ni `ult
 
 const sesionBase = { ms: 5, accion: null, carpeta: 'p1', tarea: null, titulo: null };
 const cargar = async (d, sesion) => {
-  fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify({ version: 2, archivos: {}, sesiones: { s1: sesion }, mensajes: [], llamadas: [], nombres: {} }));
+  plantarClave(d);
+  fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify({ version: 3, archivos: {}, sesiones: { s1: sesion }, mensajes: [], llamadas: [], nombres: {} }));
   const deps = dependenciasReales({ config: { estado: d, integracionDetalle: false }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
   const original = process.stderr.write;
   process.stderr.write = () => true;
   try { return await deps.leerEstadoSesiones(); } finally { process.stderr.write = original; }
 };
 
-test('sesiones.json v2: `etapas` y `ultima` son opcionales; con forma buena cargan y con mala forma se descarta el estado', async () => {
+test('sesiones.json v3: `etapas` y `ultima` son opcionales; con forma buena cargan y con mala forma se descarta el estado', async () => {
   await conTemporal(async (d) => {
     assert.equal(Object.keys((await cargar(d, sesionBase)).sesiones).length, 1, 'un estado viejo sin los campos carga');
     const bien = { ...sesionBase, etapas: { 'PLAN|-': 5 }, ultima: { ms: 5, herramienta: 'Edit', objetivo: null, proyecto: '009' } };

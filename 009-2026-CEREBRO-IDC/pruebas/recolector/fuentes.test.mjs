@@ -114,7 +114,7 @@ test('fuentes: con el registro real, una fuente rota da su salida y no toca la e
     const r = await leerFuentes({ config: esc.config, deps, ahoraMs: esc.ahoraMs });
     assert.deepEqual({ ...r }, { ok: false, fuente: 'vigia', salida: SALIDAS.VIGIA });
     assert.deepEqual(fs.readdirSync(esc.rutas.entrega), []);
-    assert.deepEqual(fs.readdirSync(esc.rutas.estado), []);
+    assert.deepEqual(fs.readdirSync(esc.rutas.estado), ['clave-union']);
   });
 });
 

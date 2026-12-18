@@ -100,14 +100,14 @@ test('tocar una caja abre su panel; Esc lo cierra y devuelve el foco; un solo pa
   assert.equal(hoja?.clases.has('abierta'), false);
 });
 
-test('tocar una línea encendida muestra «{de} → {para} · {hh:mm} · {primera línea}» y el mensaje completo', () => {
+test('tocar una línea encendida muestra «{de} → {para} · {hh:mm} · SESIÓN», sin el texto del mensaje', () => {
   const e = entorno();
   pintarGrafo(e.doc, modelo(), e.opciones);
   const viva = e.creados.filter((c) => c.clases.has('viva') && /Fábrica Cerebro, 10:19/.test(c.atributos['aria-label']))[0];
   [...dibujarGrafo(e.doc).lineas.values()].find((l) => l.zona === viva).toque.disparar('click'); // el toque va por su capa, no por la de foco
-  assert.match(e.elementos.get('hoja-titulo')?.textContent ?? '', /^Líder de Fábrica → Fábrica Cerebro · 10:19 · Dirección pide el grafo/);
+  assert.match(e.elementos.get('hoja-titulo')?.textContent ?? '', /^Líder de Fábrica → Fábrica Cerebro · 10:19 · SESIÓN$/);
   const dentro = JSON.stringify(e.elementos.get('hoja-cuerpo')?.hijos.map((h) => h.hijos.map((x) => x.textContent)));
-  assert.match(dentro, /Capturas a 375 × 812 y 1280 × 800\./);
+  assert.doesNotMatch(dentro, /Capturas|Dirección pide/, 'el texto del mensaje no se muestra');
   assert.match(dentro, /Línea directa: Líder de Fábrica → Fábrica Cerebro · 1 tramo/);
 });
 

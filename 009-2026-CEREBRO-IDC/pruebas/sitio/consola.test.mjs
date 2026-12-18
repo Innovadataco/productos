@@ -173,34 +173,40 @@ test('COMMIT: el texto completo es la lista de asuntos del grupo; sin lista, el 
   assert.equal(v.consola.filas[1].completo, 'solo');
 });
 
-test('SESION_MSG: «de → para» (rol o nombre sin resolver) y el mensaje entero al abrir; sin remitente, «Sesión sin rol»', () => {
+test('SESION_MSG: solo «de → para» (rol o nombre sin resolver), la hora y el tipo; sin remitente, «Sesión sin rol»; no hay texto que abrir', () => {
   const v = vistaConEventos([
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'nombre libre <b>', texto: 'corto', detalle: 'mensaje largo entero' }),
-    evento({ tipo: 'SESION_MSG', de: null, para: 'lider', para_nombre: 'Líder', texto: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'nombre libre <b>' }),
+    evento({ tipo: 'SESION_MSG', de: null, para: 'lider', para_nombre: 'Líder' }),
   ]);
   assert.equal(v.consola.filas[0].frase, 'Líder de Fábrica → nombre libre <b>');
-  assert.equal(v.consola.filas[0].completo, 'mensaje largo entero');
+  assert.deepEqual([v.consola.filas[0].texto, v.consola.filas[0].completo], [null, null], 'la fila no tiene texto ni se abre');
+  assert.equal(v.consola.filas[0].etiqueta, 'SESIÓN');
   assert.equal(v.consola.filas[1].frase, 'Sesión sin rol → Líder de Fábrica');
-  assert.deepEqual(v.mensajes.map((/** @type {any} */ m) => [m.de, m.para, m.hora, m.texto]), [
-    ['Líder de Fábrica', 'nombre libre <b>', '10:00', 'mensaje largo entero'],
-    ['Sesión sin rol', 'Líder de Fábrica', '10:00', 'x'],
+  assert.deepEqual(v.mensajes.map((/** @type {any} */ m) => [m.de, m.para, m.hora]), [
+    ['Líder de Fábrica', 'nombre libre <b>', '10:00'],
+    ['Sesión sin rol', 'Líder de Fábrica', '10:00'],
   ]);
+  assert.deepEqual(Object.keys(v.mensajes[0]).sort(), ['de', 'hora', 'para'], 'un mensaje de la lista no tiene campo de texto');
 });
 
 test('SESION_MSG sin destino resuelto y sin para_nombre: «Sesión sin rol», sin inventar un nombre', () => {
   const v = vistaConEventos([
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: '', texto: 'a' }),
-    evento({ tipo: 'SESION_MSG', de: null, para: null, para_nombre: '', texto: 'b' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: '' }),
+    evento({ tipo: 'SESION_MSG', de: null, para: null, para_nombre: '' }),
   ]);
   assert.equal(v.consola.filas[0].frase, 'Líder de Fábrica → Sesión sin rol');
   assert.equal(v.consola.filas[1].frase, 'Sesión sin rol → Sesión sin rol');
   assert.equal(v.mensajes[0].para, 'Sesión sin rol');
 });
 
-test('tipos nuevos: SESION_MSG sin texto, SESION sin rol o con destino, y claves de menos o de más, se rechazan', () => {
+test('tipos nuevos: SESION_MSG con texto, detalle, herramienta u objetivo (privacidad), SESION sin rol o con destino, y claves de menos o de más, se rechazan', () => {
   const malos = [
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x' }),
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: 'lider', texto: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', texto: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', detalle: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', texto: 'x', detalle: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', herramienta: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', objetivo: 'x' }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: 'lider' }),
     evento({ tipo: 'SESION_MSG', de: 'lider', para: 'Libre', para_nombre: 'x', texto: 'x' }),
     evento({ tipo: 'SESION', de: null, texto: 'x' }),
     evento({ tipo: 'SESION', de: 'lider', para: 'github', texto: 'x' }),

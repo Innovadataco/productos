@@ -129,6 +129,8 @@ export const TEXTOS_FIJOS = Object.freeze({
   barraSinDatos: 'SIN DATOS DESDE {hora}',
   errorLecturaTiempoReal: 'No se pudo leer la foto. Se reintenta sola.',
   sesionDesconocida: 'Sesión sin rol',
+  // un mensaje entre sesiones no muestra su texto (privacidad): solo la flecha, la hora y este tipo
+  mensajeSesion: 'SESIÓN',
   vigia: 'vigía',
   sinDestino: '(destino desconocido)',
 });

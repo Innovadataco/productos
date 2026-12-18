@@ -15,6 +15,7 @@ import { unirEnviadoYRecibido } from '../../recolector/mensajes-sesion.mjs';
 import { dependenciasReales } from '../../recolector/recolectar.mjs';
 import { TOPE_SESIONES_LOG_BYTES, MINUTO_MS } from '../../recolector/constantes.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
+import { plantarClave } from './apoyo/clave.mjs';
 
 const bash = (command) => ({ nombre: 'Bash', entrada: { command } });
 const clasificar = (llamada, detalle = false) => clasificarLlamada(llamada, { detalle });
@@ -162,10 +163,11 @@ test('H4: un archivo mayor que el tope se lee solo desde la cola y con el tope, 
 
 const depsEn = (d, integracionDetalle) => dependenciasReales({ config: { estado: d, integracionDetalle }, validarFoto: () => ({ ok: true }), git: async () => ({ ok: false }) });
 const llamadaConDetalle = (ms) => ({ ms, para: 'github', herramienta: 'gh pr view', objetivo: '3', detalle: `gh pr view 3 ${FALSO}` });
-const estadoGuardado = () => ({ version: 2, archivos: {}, sesiones: {}, mensajes: [], llamadas: [llamadaConDetalle(2000), llamadaConDetalle(1000)], nombres: {} });
+const estadoGuardado = () => ({ version: 3, archivos: {}, sesiones: {}, mensajes: [], llamadas: [llamadaConDetalle(2000), llamadaConDetalle(1000)], nombres: {} });
 
 test('H5: un estado con detalle de una corrida en si, cargado con no, da detalle null (carga y guardado)', async () => {
   await conTemporal(async (d) => {
+    plantarClave(d);
     fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify(estadoGuardado()));
     const cargado = await depsEn(d, false).leerEstadoSesiones();
     assert.equal(cargado.llamadas.length, 2);
@@ -177,6 +179,7 @@ test('H5: un estado con detalle de una corrida en si, cargado con no, da detalle
 
 test('H5: con si, el detalle guardado se conserva', async () => {
   await conTemporal(async (d) => {
+    plantarClave(d);
     fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify(estadoGuardado()));
     const cargado = await depsEn(d, true).leerEstadoSesiones();
     assert.ok(cargado.llamadas.every((l) => l.detalle !== null));
@@ -185,6 +188,7 @@ test('H5: con si, el detalle guardado se conserva', async () => {
 
 test('H5: el pendiente no se guarda: solo el desplazamiento para releerlo', async () => {
   await conTemporal(async (d) => {
+    plantarClave(d);
     const parcial = Buffer.from(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"gh pr view 3 ${FALSO}`);
     const estado = { ...estadoGuardado(), llamadas: [], archivos: { '/x/a.jsonl': { desplazamiento: 5000, pendiente: parcial } } };
     await depsEn(d, true).guardarSesiones(estado);
@@ -248,8 +252,9 @@ test('H1: en MCP solo salen las claves de la lista; el resto de la entrada no sa
 // ---------- M2 ----------
 
 const sesionOk = (extra = {}) => ({ ms: 5000, accion: { ms: 5000, texto: 'hizo algo' }, carpeta: 'p1', tarea: null, titulo: null, ...extra });
-const estadoJson = (extra = {}) => ({ version: 2, archivos: {}, sesiones: { 'sesion-inventada-0001': sesionOk() }, mensajes: [], llamadas: [], nombres: {}, ...extra });
+const estadoJson = (extra = {}) => ({ version: 3, archivos: {}, sesiones: { 'sesion-inventada-0001': sesionOk() }, mensajes: [], llamadas: [], nombres: {}, ...extra });
 const cargar = async (d, objeto, detalle = false) => {
+  plantarClave(d);
   fs.writeFileSync(path.join(d, 'sesiones.json'), JSON.stringify(objeto));
   return depsEn(d, detalle).leerEstadoSesiones();
 };
@@ -271,7 +276,7 @@ test('M2: un estado con la forma interna rota se descarta y no hace caer la corr
       estadoJson({ sesiones: { x: sesionOk({ accion: { ms: 'a', texto: 1 } }) } }),
       estadoJson({ sesiones: { x: sesionOk({ tarea: 7 }) } }),
       estadoJson({ sesiones: { x: null } }),
-      estadoJson({ mensajes: [{ ms: 'x', texto: 'a', entrante: true, sesion: 's' }] }),
+      estadoJson({ mensajes: [{ ms: 'x', clave: '0123456789abcdef', prefijos: [], entrante: true, sesion: 's' }] }),
       estadoJson({ llamadas: [{ ms: 1, para: 5, herramienta: 'gh' }] }),
       estadoJson({ nombres: { a: 4 } }),
     ];
@@ -295,8 +300,9 @@ test('M2: una sesion guardada sin el campo tarea se carga y cuenta como activida
 
 test('M2: lo que se guarda lleva version y se vuelve a cargar igual', async () => {
   await conTemporal(async (d) => {
+    plantarClave(d);
     await depsEn(d, false).guardarSesiones({ ...estadoInicial(), sesiones: { 'sesion-inventada-0001': sesionOk() } });
-    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'sesiones.json'), 'utf8')).version, 2);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'sesiones.json'), 'utf8')).version, 3);
     assert.equal(Object.keys((await depsEn(d, false).leerEstadoSesiones()).sesiones).length, 1);
   });
 });

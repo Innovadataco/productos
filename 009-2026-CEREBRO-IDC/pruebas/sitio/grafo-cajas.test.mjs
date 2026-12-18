@@ -263,7 +263,7 @@ test('líneas encendidas: cada una con su aria y sus eventos; el brillo no se du
   assert.ok(ids.includes('lider-fabrica_cerebro'));
   const l = g.lineas.find((x) => x.id === 'lider-fabrica_cerebro');
   assert.match(String(l?.aria), /^Línea encendida: Líder de Fábrica → Fábrica Cerebro, 10:19\. Abrir mensaje\.$/);
-  assert.match(String(l?.panel.titulo), /^Líder de Fábrica → Fábrica Cerebro · 10:19 · Dirección pide/);
+  assert.match(String(l?.panel.titulo), /^Líder de Fábrica → Fábrica Cerebro · 10:19 · SESIÓN$/);
 });
 
 test('aria de cada caja: nombre, estado, línea 2 y actividad', () => {

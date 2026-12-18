@@ -1,5 +1,6 @@
-// cerebro-mascaras: corrida completa. La foto SERIALIZADA no lleva direcciones, ids de sesion ni UUID,
-// aunque el estado guardado (sesiones.json) los conserve crudos. Todo inventado, en carpetas temporales.
+// cerebro-mascaras: corrida completa. La foto SERIALIZADA no lleva direcciones, ids de sesion ni UUID. El texto de los
+// mensajes entre sesiones ya no sale ni se guarda (privacidad): las mascaras se prueban con commits y ultima accion.
+// Todo inventado, en carpetas temporales.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,7 +36,10 @@ const LARGO_SOCKET = `${'y'.repeat(280)} uds:/tmp/cc-socks/12345.sock ${'y'.repe
 
 const escenario = (d) => montarEscenario(d, {
   sesionesLog: ROL_LOG,
-  commitsCodigo: [{ archivos: { '009-2026-CEREBRO-IDC/a.txt': 'a' }, ms: AHORA - 3 * MINUTO_MS, mensaje: `feat: ${FORMAS[0]} ${UUID}` }],
+  commitsCodigo: [
+    { archivos: { '009-2026-CEREBRO-IDC/a.txt': 'a' }, ms: AHORA - 3 * MINUTO_MS, mensaje: `feat: ${FORMAS[0]} ${UUID} ${SHA12} ${SHA40} ${DOMINIO}` },
+    { archivos: { '009-2026-CEREBRO-IDC/b.txt': 'b' }, ms: AHORA - 3 * MINUTO_MS - 1000, mensaje: `fix: ${FORMAS[6]} ${FORMAS[8]} local_abcdef y ${UUID}` },
+  ],
   transcripciones: [
     {
       id: 's-lid', edadMin: 1,
@@ -83,6 +87,7 @@ test('mascaras-corrida: la foto serializada no trae direcciones, ids ni UUID, tr
     const f = JSON.parse(s);
     const tipos = new Set(f.eventos.map((e) => e.tipo));
     for (const t of ['SESION_MSG', 'SESION', 'COMMIT']) assert.ok(tipos.has(t), t);
+    for (const m of f.eventos.filter((e) => e.tipo === 'SESION_MSG')) assert.deepEqual([m.texto, m.detalle], [null, null]);
     assert.ok(f.eventos.some((e) => e.detalle !== null && e.detalle.includes('\n')), 'un detalle de varias lineas');
   });
 });
@@ -98,19 +103,23 @@ test('mascaras-corrida: el para_nombre de un enviado a un rol es el nombre canon
   });
 });
 
-test('mascaras-corrida: un sesiones.json con mensajes crudos (como los dejo una version vieja) produce una foto limpia en la primera corrida', async () => {
+test('mascaras-corrida: un sesiones.json de la version vieja (con el texto de los mensajes) se descarta y el estado nuevo no guarda texto', async () => {
   await conTemporal(async (d) => {
     const esc = await escenario(d);
     assert.equal((await correr(esc)).ok, true);
     const ruta = path.join(esc.rutas.estado, 'sesiones.json');
     const g = JSON.parse(fs.readFileSync(ruta, 'utf8'));
     assert.ok(g.mensajes.length > 0);
-    g.mensajes = g.mensajes.map((m) => ({ ...m, texto: `${m.texto} ${CRUDO}`, resumen: m.resumen === undefined ? m.resumen : `${m.resumen} ${CRUDO}` }));
-    fs.writeFileSync(ruta, JSON.stringify(g), { mode: 0o600 });
+    const viejo = { ...g, version: 2, mensajes: g.mensajes.map(({ clave, largo, prefijos, ...m }) => ({ ...m, texto: `texto-viejo ${CRUDO}`, resumen: `resumen-viejo ${CRUDO}` })) };
+    fs.writeFileSync(ruta, JSON.stringify(viejo), { mode: 0o600 });
     fs.rmSync(path.join(esc.rutas.entrega, 'foto.json'));
     assert.equal((await correr(esc, AHORA + MINUTO_MS)).ok, true);
     limpia(leerFoto(esc));
-    assert.ok(fs.readFileSync(ruta, 'utf8').includes('cc-socks'), 'el estado guarda el texto en crudo: la mascara es solo de la foto');
+    const nuevo = fs.readFileSync(ruta, 'utf8');
+    for (const prohibido of ['texto-viejo', 'resumen-viejo']) assert.equal(nuevo.includes(prohibido), false, prohibido);
+    const guardados = JSON.stringify(JSON.parse(nuevo).mensajes);
+    for (const prohibido of ['segunda uds', 'tercera', 'xxxxxxxx', ' | ', 'texto-viejo']) assert.equal(guardados.includes(prohibido), false, prohibido);
+    assert.equal(JSON.parse(nuevo).version, 3);
   });
 });
 
@@ -121,7 +130,7 @@ const CORTA_SESION = `${'s'.repeat(290)} local_abcdef123456`;
 const FRAGMENTO_SESION = /local_[0-9a-z_-]+…?"/i;
 const FRAGMENTO_UUID = /[0-9a-f]{8}-[0-9a-f-]*…?"/i;
 
-test('mascaras-corrida: un resumen y una accion cortados por la lectura dentro de un UUID o de un local_ no dejan fragmento en la foto', async () => {
+test('mascaras-corrida: un asunto de commit y una accion cortados por la lectura dentro de un UUID o de un local_ no dejan fragmento en la foto', async () => {
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d, {
       sesionesLog: ROL_LOG,
@@ -134,12 +143,13 @@ test('mascaras-corrida: un resumen y una accion cortados por la lectura dentro d
           asistente('s-lid', AHORA - MINUTO_MS, [texto(CORTA_UUID)]),
         ],
       }],
+      commitsCodigo: [{ archivos: { '009-2026-CEREBRO-IDC/c.txt': 'c' }, ms: AHORA - 5 * MINUTO_MS, mensaje: CORTA_SESION }],
     });
     assert.equal((await correr(esc)).ok, true);
     const s = leerFoto(esc);
     const f = JSON.parse(s);
-    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[conector]')), 'el resumen cortado en el UUID sale con la marca');
-    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[sesión]')), 'el resumen cortado en el local_ sale con la marca');
+    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[conector]')), 'la ultima accion cortada en el UUID sale con la marca');
+    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[sesión]')), 'el asunto cortado en el local_ sale con la marca');
     assert.doesNotMatch(s, FRAGMENTO_SESION, 'local_ al final de un texto');
     assert.doesNotMatch(s, FRAGMENTO_UUID, 'prefijo de UUID al final de un texto');
     assert.doesNotMatch(f.nodos.lider.ultima_texto, /local_|[0-9a-f]{8}-/i);

@@ -45,7 +45,7 @@ test('compuerta: deriva, valida, entrega y guarda el estado, en ese orden y sobr
     assert.ok(visto[1][1].equals(entregada));
     assert.ok(r.valor.bytes.equals(entregada));
     assert.deepEqual(listar(esc.rutas.entrega), ['foto.json']);
-    assert.deepEqual(listar(esc.rutas.estado), ['estado.json', 'sesiones.json']);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union', 'estado.json', 'sesiones.json']);
   });
 });
 
@@ -56,7 +56,7 @@ test('compuerta: una foto que el validador rechaza no se entrega ni avanza el es
     assert.deepEqual({ ...r }, FALLA(2, 'ESQUEMA', SALIDAS.ESQUEMA_RECHAZA));
     assert.deepEqual(pasos(visto), []);
     assert.deepEqual(listar(esc.rutas.entrega), []);
-    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union']);
   });
 });
 
@@ -94,7 +94,7 @@ test('compuerta: si la entrega falla es 51 y el estado no avanza; si el estado n
   await conTemporal(async (d) => {
     const { esc, deps, leidos } = await preparar(d, { entregar: async () => ({ ok: false, codigo: 'ENTREGA' }) });
     assert.deepEqual({ ...(await compuerta({ leidos, ahoraMs: esc.ahoraMs, deps })) }, FALLA(4, 'ENTREGA', SALIDAS.ENTREGA));
-    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union']);
   });
   await conTemporal(async (d) => {
     const { esc, deps, leidos } = await preparar(d, { guardarEstado: async () => ({ ok: false, codigo: 'FUENTE' }) });
@@ -139,6 +139,6 @@ test('compuerta: guarda el estado de las sesiones despues de entregar y antes de
   await conTemporal(async (d) => {
     const { esc, deps, leidos } = await preparar(d, { guardarSesiones: async () => ({ ok: false, codigo: 'FUENTE' }) });
     assert.deepEqual({ ...(await compuerta({ leidos, ahoraMs: esc.ahoraMs, deps })) }, FALLA(4, 'ENTREGA', SALIDAS.ESTADO_GUARDAR));
-    assert.deepEqual(listar(esc.rutas.estado), []);
+    assert.deepEqual(listar(esc.rutas.estado), ['clave-union']);
   });
 });

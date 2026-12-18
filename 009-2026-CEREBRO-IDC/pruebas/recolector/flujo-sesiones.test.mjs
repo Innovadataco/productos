@@ -39,7 +39,7 @@ test('mensajes: el enviado y el recibido del mismo texto se unen una sola vez; l
     entranteCon('s-fab', AHORA - 40 * MIN + 16 * MIN + 1000, 'otro igual', { 'from-name': 'Líder de Fábrica' }),
   ]);
   assert.equal(c.mensajes.length, 3, 'el primero se une (4 min), el segundo no (más de 15 min): sale enviado y recibido');
-  const unido = c.mensajes.find((m) => m.detalle === 'Hola  equipo\nMUNDO');
+  const unido = c.mensajes.find((m) => m.ms === AHORA - 5 * MIN);
   assert.deepEqual([unido.de, unido.para, unido.para_nombre], ['lider', 'fabrica_cerebro', 'Fábrica Cerebro']);
 });
 
@@ -51,14 +51,17 @@ test('mensajes: el texto se normaliza (espacios y mayusculas) y dos textos disti
   assert.equal(c.mensajes.length, 2);
 });
 
-test('mensajes: de un envio, para es el rol del nombre (o null) y para_nombre el nombre visible; texto es la primera linea del cuerpo, no el resumen', () => {
+test('mensajes: de un envio, para es el rol del nombre (o null) y para_nombre el nombre visible; el evento no trae texto, ni cuerpo, ni resumen', () => {
   const c = contenido([
     asistente('s-lider', AHORA - 2 * MIN, [enviar('Fábrica Cerebro', 'a')]),
     asistente('s-lider', AHORA - MIN, [herramienta('SendMessage', { to: 'agente-sin-rol', message: 'Primera linea\nsegunda linea' })]),
   ]);
   const [b, a] = c.mensajes;
-  assert.deepEqual([a.para, a.para_nombre, a.texto], ['fabrica_cerebro', 'Fábrica Cerebro', 'a']);
-  assert.deepEqual([b.para, b.para_nombre, b.texto, b.detalle], [null, 'agente-sin-rol', 'Primera linea', 'Primera linea\nsegunda linea']);
+  assert.deepEqual([a.para, a.para_nombre], ['fabrica_cerebro', 'Fábrica Cerebro']);
+  assert.deepEqual([b.para, b.para_nombre], [null, 'agente-sin-rol']);
+  for (const m of [a, b]) assert.deepEqual(Object.keys(m).sort(), ['de', 'ms', 'para', 'para_nombre', 'tipo']);
+  assert.equal(JSON.stringify(c.mensajes).includes('Primera linea'), false);
+  assert.equal(JSON.stringify(c.mensajes).includes('resumen inventado'), false);
 });
 
 test('mensajes: de un recibido solo, de sale del from-name y es null si solo viene from=; para es el rol de quien lo recibio', () => {
@@ -66,11 +69,12 @@ test('mensajes: de un recibido solo, de sale del from-name y es null si solo vie
     entranteCon('s-fab', AHORA - 2 * MIN, 'con nombre', { from: 'x', 'from-session': 's-lider', 'from-name': 'Líder de Fábrica' }),
     entranteCon('s-fab', AHORA - MIN, 'solo from', { from: 'canal-inventado-Q7' }),
   ]);
-  const solo = c.mensajes.find((m) => m.detalle === 'solo from' || m.texto === 'solo from');
+  const solo = c.mensajes.find((m) => m.de === null);
   assert.deepEqual([solo.de, solo.para, solo.para_nombre], [null, 'fabrica_cerebro', 'Fábrica Cerebro']);
   assert.equal(JSON.stringify(c.mensajes).includes('canal-inventado-Q7'), false, 'el valor de from= no llega a ninguna parte');
-  const con = c.mensajes.find((m) => m.texto === 'con nombre');
-  assert.equal(con.de, 'lider');
+  const con = c.mensajes.find((m) => m.de === 'lider');
+  assert.equal(con.para, 'fabrica_cerebro');
+  assert.equal(c.mensajes.length, 2);
 });
 
 test('mensajes: los ids local_ de un mensaje no se cruzan con los ids de las transcripciones', () => {

@@ -48,9 +48,18 @@ export function lineaDeTexto({ id, ms, texto }) {
   return JSON.stringify(asistente(id, ms, [{ type: 'text', text: texto }]));
 }
 
-/** Un `SendMessage` saliente con `texto` (la marca de la medicion punta a punta), a un rol inventado de la lista. */
+/**
+ * La linea de la marca de la medicion punta a punta: un `SendMessage` saliente, una llamada `gh pr view <texto>` y la frase
+ * del agente `texto`. El texto de un SendMessage ya no sale del recolector (privacidad), y la frase del agente la pisan los
+ * cambios de fondo en la misma transcripcion; la llamada deja su marca (un numero de PR) en un evento INTEGRACION que se
+ * queda en la foto. Con un `texto` que no es un numero, la llamada sale sin objetivo.
+ */
 export function lineaDeMensaje({ id, ms, texto }) {
-  return JSON.stringify(asistente(id, ms, [herramienta('SendMessage', { to: 'Líder de Fábrica', message: texto, summary: 'resumen inventado' })]));
+  return JSON.stringify(asistente(id, ms, [
+    herramienta('SendMessage', { to: 'Líder de Fábrica', message: texto, summary: 'resumen inventado' }),
+    herramienta('Bash', { command: `gh pr view ${texto} --json state` }),
+    { type: 'text', text: texto },
+  ]));
 }
 
 /** Objeto de la linea `i` del bloque, sin hora todavia; `largo` es el tamano de su relleno. */

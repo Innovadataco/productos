@@ -1,8 +1,8 @@
 /**
  * Decision del dueno (ESPECIFICACION v0.19): la foto lleva el contenido real, sin filtro de
- * privacidad. Lo que SI vale y fijan estas pruebas: esquema cerebro-2, foto.json en modo 600, el texto
- * de la BANDEJA y de las sesiones llega tal cual dentro de los topes, y el estado en disco no guarda
- * texto de la BANDEJA. Datos inventados: el repo es publico.
+ * privacidad, SALVO el texto de los mensajes entre sesiones (SESION_MSG), que no sale (orden de Jelk, 17-12).
+ * Lo que SI vale y fijan estas pruebas: esquema cerebro-2, foto.json en modo 600, el texto de la BANDEJA y la
+ * ultima accion de las sesiones llegan tal cual dentro de los topes, y el estado en disco no guarda texto de la BANDEJA. Datos inventados: el repo es publico.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -112,7 +112,7 @@ const linea = (id, tipo, ms, bloques) => JSON.stringify({
   type: tipo, timestamp: new Date(ms).toISOString(), sessionId: id, message: { role: tipo, content: bloques },
 });
 
-test('contenido: las sesiones aportan SESION_MSG con el mensaje entero y la ultima accion de cada rol; los estados siguen igual', async () => {
+test('contenido: las sesiones aportan SESION_MSG solo como flecha (sin el texto del mensaje) y la ultima accion de cada rol; los estados siguen igual', async () => {
   await conTemporal(async (d) => {
     const t = textos();
     const esc = await montarEscenario(d, {
@@ -140,7 +140,8 @@ test('contenido: las sesiones aportan SESION_MSG con el mensaje entero y la ulti
     assert.equal(foto.nodos.lider.ultima_hora, horaBogota(AHORA - MINUTO_MS / 2));
     const msg = foto.eventos.filter((e) => e.tipo === 'SESION_MSG');
     assert.equal(msg.length, 1);
-    assert.deepEqual([msg[0].de, msg[0].texto, msg[0].hora], ['fabrica_pi', t.mensaje, horaBogota(AHORA - 10 * MINUTO_MS)]);
+    assert.deepEqual([msg[0].de, msg[0].para, msg[0].texto, msg[0].detalle, msg[0].hora], ['fabrica_pi', 'lider', null, null, horaBogota(AHORA - 10 * MINUTO_MS)]);
+    assert.equal(JSON.stringify(msg).includes(t.mensaje), false, 'el texto del mensaje no esta en el SESION_MSG');
     assert.ok(foto.eventos.some((e) => e.tipo === 'SESION' && e.de === 'lider' && e.texto === `haciendo ${t.mensaje}`));
   });
 });

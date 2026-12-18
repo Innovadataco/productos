@@ -140,7 +140,7 @@ test('TEXTOS_EVENTO: qué tipos llevan texto y detalle', () => {
     MENSAJE: { texto: 'opcional', detalle: 'opcional' }, CIERRE: { texto: 'opcional', detalle: 'opcional' },
     COMMIT: { texto: 'opcional', detalle: 'opcional' }, ODIN_SYNC: { texto: 'no', detalle: 'no' },
     CAIDA: { texto: 'no', detalle: 'no' }, RECUPERA: { texto: 'no', detalle: 'no' },
-    SESION_MSG: { texto: 'requerido', detalle: 'opcional', para_nombre: 'requerido' }, SESION: { texto: 'requerido', detalle: 'no' },
+    SESION_MSG: { texto: 'no', detalle: 'no', para_nombre: 'requerido' }, SESION: { texto: 'requerido', detalle: 'no' },
     DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: {} },
     INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
   });

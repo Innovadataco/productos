@@ -1,15 +1,17 @@
 /**
  * Una linea de transcripcion de sesion (JSONL), en puro: la actividad, lo ultimo que hizo el asistente
  * (la herramienta y su objetivo, o su ultima frase), los mensajes entre sesiones (llamadas `SendMessage`
- * con `to`, `summary` y `message`, y mensajes entrantes `cross-session-message`), las llamadas a
+ * con `to` y `message`, y mensajes entrantes `cross-session-message`), las llamadas a
  * integraciones (`integraciones.mjs`), si la sesion es una corrida de tarea programada
  * (`<scheduled-task name="...">` al empezar su primer mensaje de usuario) y el nombre que la sesion
- * se puso (`customTitle` o `agentName`). El texto sale tal cual, solo con tope de largo.
+ * se puso (`customTitle` o `agentName`). El texto sale tal cual, solo con tope de largo, EXCEPTO el de los
+ * mensajes entre sesiones: su `texto` es del paso en memoria hacia `aplicarLineas`, que lo cambia por su
+ * ficha de union (huellas) y no lo guarda; el `summary` ni se lee.
  * Una linea corrupta, de otro tipo o fuera de tiempo es `null` y la corrida sigue.
  */
 import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
 import { normalizarRol } from './roles.mjs';
-import { clasificarLlamada, accionDeLlamada } from './integraciones.mjs';
+import { clasificarLlamada, accionDeLlamada, RE_NOMBRE_DESTINO } from './integraciones.mjs';
 import { senalesDeLlamada, ahoraDeLlamada } from './monitor-etapas.mjs';
 import { quitarAvisos } from './avisos-entrantes.mjs';
 import { esDireccionOSesion, direccionValida, sesionLocalValida } from './direcciones.mjs';
@@ -50,15 +52,14 @@ function mensajeSaliente(bloque, ms) {
   const para = textoNoVacio(entrada.to);
   const texto = textoNoVacio(entrada.message);
   if (bloque.type !== 'tool_use' || !mensajeria || (para === null && sesion === null) || texto === null) return null;
-  const resumen = textoNoVacio(entrada.summary);
   // Una direccion o un id `local_` no se guarda como nombre: va aparte y solo si cumple el formato; si no, el destino queda sin dato.
   const aparte = para === null || esDireccionOSesion(para);
   const destino = aparte
     ? { para: null, ...(direccionValida(para) === null ? {} : { paraDireccion: para }), ...(sesion === null ? {} : { paraSesion: sesion }) }
-    : { para: cortar(para, TOPE_TITULO) };
+    : { para: RE_NOMBRE_DESTINO.test(para) ? para : null }; // un `to` largo o con controles no es un nombre: sale «Sin identificar»
   const idUso = typeof bloque.id === 'string' && RE_ID.test(bloque.id) ? { idUso: bloque.id } : {};
   return {
-    ms, entrante: false, de: null, ...destino, ...idUso, texto: cortar(texto, TOPE_TEXTO), resumen: resumen === null ? null : cortar(resumen, TOPE_TITULO),
+    ms, entrante: false, de: null, ...destino, ...idUso, texto: cortar(texto, TOPE_TEXTO),
   };
 }
 

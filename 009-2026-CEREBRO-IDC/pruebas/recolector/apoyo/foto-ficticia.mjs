@@ -40,7 +40,7 @@ export function entradaFicticia(cambios = {}) {
     eventos: [
       ev('10:20', { tipo: 'SESION', de: 'desarrollo_cerebro', para: null, ...NUL, texto: 'Read · lee el archivo de ejemplo' }),
       ev('10:15', { tipo: 'COMMIT', de: 'desarrollo_cerebro', para: 'github', repo: 'codigo', producto: 'cerebro', cantidad: 2, texto: 'feat: agrega el ejemplo uno', detalle: 'feat: agrega el ejemplo uno\nfix: corrige el ejemplo dos' }),
-      ev('10:12', { tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', ...NUL, texto: 'Hola, esto es un mensaje de ejemplo.' }),
+      ev('10:12', { tipo: 'SESION_MSG', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'Fábrica Cerebro', ...NUL }),
       ev('10:07', { tipo: 'ODIN_SYNC', de: 'bandeja', para: 'github', ...NUL }),
       ev('10:01', { tipo: 'CIERRE', de: 'ceo_idc', para: 'lider', ...NUL, texto: 'Título del ítem cerrado' }),
       ev('09:58', { tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', ...NUL, texto: 'Revisar el plan de ejemplo', detalle: CUERPO }),

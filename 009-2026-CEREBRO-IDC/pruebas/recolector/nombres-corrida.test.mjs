@@ -12,6 +12,7 @@ import { entorno } from './apoyo/repo-git.mjs';
 import { validarFoto as simulado } from './apoyo/validar-simulado.mjs';
 import { montarEscenario, AHORA } from './apoyo/escenario.mjs';
 import { asistente, herramienta, entranteCon } from './apoyo/transcripcion.mjs';
+import { plantarClave } from './apoyo/clave.mjs';
 
 const git = crearGit({ entorno: entorno(AHORA) });
 const DIR = 'uds:/tmp/cc-socks/12345.sock';
@@ -75,15 +76,16 @@ test('corrida: sesiones.json guarda deDireccion solo si el formato es bueno (si 
     const esc = await escenario(d);
     assert.equal((await correr(esc)).r.ok, true);
     const g = sesiones(esc);
-    const bueno = g.mensajes.find((m) => m.texto === 'aviso de B');
-    const malo = g.mensajes.find((m) => m.texto === 'aviso malo');
+    const bueno = g.mensajes.find((m) => m.ms === AHORA - 5 * MINUTO_MS);
+    const malo = g.mensajes.find((m) => m.ms === AHORA - 4 * MINUTO_MS);
     assert.equal(bueno.deDireccion, DIR);
     assert.equal(malo.deDireccion, null, 'con formato malo se guarda sin direccion');
-    assert.equal(JSON.stringify(malo).includes('..'), false, 'ni el texto crudo');
+    assert.equal(JSON.stringify(malo).includes('..'), false, 'ni la direccion cruda');
+    assert.equal(JSON.stringify(g.mensajes).includes('aviso'), false, 'ni el texto de los mensajes');
     assert.deepEqual(Object.keys(g).sort(), ['archivos', 'llamadas', 'mensajes', 'nombres', 'sesiones', 'version']);
     const todas = claves(g.sesiones).concat(claves(g.nombres), Object.keys(g));
     assert.equal(todas.some((k) => k.startsWith('uds:')), false, 'ninguna clave es una direccion (no hay tabla)');
-    assert.equal(g.version, 2);
+    assert.equal(g.version, 3);
   });
 });
 
@@ -95,10 +97,11 @@ test('corrida: sesiones.json se crea con modo 600', async () => {
   });
 });
 
-test('corrida: un sesiones.json de version 1 se descarta con aviso, se rehace en version 2 con modo 600 y la corrida entrega', async () => {
+test('corrida: un sesiones.json de version 1 se descarta con aviso, se rehace en version 3 con modo 600 y la corrida entrega', async () => {
   await conTemporal(async (d) => {
     const esc = await escenario(d);
     const archivo = path.join(esc.rutas.estado, 'sesiones.json');
+    plantarClave(esc.rutas.estado);
     fs.writeFileSync(archivo, JSON.stringify({ version: 1, archivos: {}, sesiones: {}, mensajes: [], llamadas: [], nombres: {} }), { mode: 0o644 });
     fs.chmodSync(archivo, 0o644);
     const { r, log } = await correr(esc);
@@ -106,7 +109,7 @@ test('corrida: un sesiones.json de version 1 se descarta con aviso, se rehace en
     assert.ok(fs.existsSync(path.join(esc.rutas.entrega, 'foto.json')), 'entrega igual');
     assert.match(log, /sesiones\.json/, 'avisa en el log');
     assert.match(log, /versi/i, 'el aviso dice que es por la version');
-    assert.equal(sesiones(esc).version, 2);
+    assert.equal(sesiones(esc).version, 3);
     assert.equal(fs.statSync(archivo).mode & 0o777, 0o600);
   });
 });
