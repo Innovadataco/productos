@@ -83,8 +83,9 @@ LOG_SHA_PROD=""
 # Imprime $1 (sin salto de línea al final) con cada tramo de 12 hex o más cambiado por «hex», salvo que sea exactamente S
 # o el sha que corre, y con la credencial de una URL («esquema://usuario:clave@») cambiada por «credencial». Bash puro: sin
 # awk ni sed, y sirve en el bash 3.2 del Mac y en el 5 del CI. La clase hex va ENUMERADA (sin rangos: no depende del
-# locale). El recorrido toma la coincidencia más a la izquierda y más larga, acumula lo ya tratado aparte y sigue con el
-# resto: nunca se reemplaza sobre el mismo texto (no hay bucle infinito).
+# locale). Toda variable pegada a «» va entre llaves: el bash 3.2 del Mac, en un locale UTF-8, lee `$antes«` como
+# `$antes\xC2` (set -u: «unbound variable»). El recorrido toma la coincidencia más a la izquierda y más larga, acumula lo
+# ya tratado aparte y sigue con el resto: nunca se reemplaza sobre el mismo texto (no hay bucle infinito).
 enmascarar() {
   local resto="$1" salida="" antes tramo esquema
   local s="${SHA:-}" p="${LOG_SHA_PROD:-}"
@@ -95,18 +96,18 @@ enmascarar() {
     tramo="${BASH_REMATCH[0]}"
     esquema="${BASH_REMATCH[1]}"
     antes="${resto%%"$tramo"*}"
-    salida="$salida$antes$esquema«credencial»@"
+    salida="${salida}${antes}${esquema}«credencial»@"
     resto="${resto#*"$tramo"}"
   done
-  resto="$salida$resto"
+  resto="${salida}${resto}"
   salida=""
   while [[ "$resto" =~ $re_hex ]]; do
     tramo="${BASH_REMATCH[0]}"
     antes="${resto%%"$tramo"*}"
     if { [ -n "$s" ] && [ "$tramo" = "$s" ]; } || { [ -n "$p" ] && [ "$tramo" = "$p" ]; }; then
-      salida="$salida$antes$tramo"
+      salida="${salida}${antes}${tramo}"
     else
-      salida="$salida$antes«hex»"
+      salida="${salida}${antes}«hex»"
     fi
     resto="${resto#*"$tramo"}"
   done

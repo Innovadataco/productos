@@ -144,6 +144,20 @@ describe("enmascarar · URLs con credencial", () => {
   });
 });
 
+// El bash 3.2 del Mac, en un locale UTF-8 (el de una terminal normal), toma el primer byte de «»  como parte del nombre de
+// la variable: `$antes«hex»` se lee como `$antes\xC2` (set -u: «unbound variable»). Todo `$var` pegado a «» va entre llaves.
+describe("enmascarar · locales (el bash 3.2 del Mac en UTF-8 y en C)", () => {
+  for (const locale of ["C", "en_US.UTF-8", "es_CO.UTF-8", "en_US.ISO8859-1"]) {
+    it(`E14 (${locale}): hex, S, PROD y URL con clave dan lo mismo que en el locale por omisión`, () => {
+      const texto = `a ${hex("a", 12)} b ${S} c ${P} d postgresql://u:clave-ficticia-4613@h/x e ${hex("B", 64)} ñ «ya»`;
+      const r = funcion(script, `SHA='${S}'; LOG_SHA_PROD='${P}'; enmascarar "$TEXTO"`, { ...envUnidad(), TEXTO: texto, LC_ALL: locale });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe(`a ${HEX} b ${S} c ${P} d postgresql://«credencial»@h/x e ${HEX} ñ «ya»`);
+    });
+  }
+});
+
 describe("limpiar_control", () => {
   const limpiar = (texto: string) => {
     const r = funcion(script, 'limpiar_control "$TEXTO"', { ...envUnidad(), TEXTO: texto });
@@ -402,6 +416,30 @@ describe("desplegar-prod.sh · log enmascarado · sitios del despliegue", () => 
     expect(r.status).not.toBe(0);
     expect(linea(r.stderr, "no existe la imagen")).toBe(`❌ [desplegar-prod] no existe la imagen sha256:${HEX} en este Docker`);
     expect(tramosSueltos(r.stderr, [p.repo.sha]), r.stderr).toEqual([]);
+  });
+
+  it("S6c (l.262): una imagen con un ID que no es de 64 hex no imprime la referencia con el id", async () => {
+    const p = preparar({ FALSO_ID: "no-es-un-id" });
+    const r = await correr(p.script, [ID], p.env);
+    expect(r.status).not.toBe(0);
+    expect(linea(r.stderr, "ID inesperado")).toBe(`❌ [desplegar-prod] la imagen sha256:${HEX} tiene un ID inesperado`);
+    expect(tramosSueltos(r.stderr, [p.repo.sha])).toEqual([]);
+  });
+
+  it("S6d (l.271): una imagen que no es amd64 no imprime su id", async () => {
+    const p = preparar({ FALSO_ARQ: "arm64" });
+    const r = await correr(p.script, [ID], p.env);
+    expect(r.status).not.toBe(0);
+    expect(linea(r.stderr, "no es amd64")).toBe(`❌ [desplegar-prod] sha256:${HEX} no es amd64 (el VPS es x86_64)`);
+    expect(tramosSueltos(r.stderr, [p.repo.sha])).toEqual([]);
+  });
+
+  it("S6e (l.270 y 273): el migrador o el vigía que faltan o son de otro sha se nombran con el sha enviado (S), que pasa intacto", async () => {
+    const p = preparar();
+    const falta = await correr(p.script, [ID], { ...p.env, FALSO_IMAGEN_FALTA: `inv-008-vigia:${p.repo.sha}` });
+    expect(linea(falta.stderr, "falta la imagen")).toBe(`❌ [desplegar-prod] falta la imagen inv-008-vigia:${p.repo.sha} (se construyen y envían las tres juntas)`);
+    const otro = await correr(p.script, [ID], { ...p.env, FALSO_SHA_MIGRADOR: hex("e", 40) });
+    expect(linea(otro.stderr, "no es del mismo sha")).toBe(`❌ [desplegar-prod] inv-008-migrador:${p.repo.sha} no es del mismo sha que la app`);
   });
 
   it("S6b (l.1083): un argumento sobrante con un id sale «hex»; l.1082: una opción desconocida con 12 hex también", async () => {
