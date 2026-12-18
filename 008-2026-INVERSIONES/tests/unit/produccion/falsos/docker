@@ -55,6 +55,13 @@ if [ "${1:-}" = "compose" ]; then
         *" inv-008-respaldo "*)
           [ "${FALSO_RESPALDO_RC:-0}" = "0" ] || exit "${FALSO_RESPALDO_RC}"
           # FALSO_RESPALDO_ESPERA: archivo que crea y se queda esperando (hasta que lo maten): un pedido que se corta.
+          # FALSO_RESPALDO_ESPERA_FIN (junto con FALSO_RESPALDO_ESPERA): en vez de esperar para siempre, espera (sleep del
+          # sistema, no el falso del PATH) a que exista ese archivo y entonces termina con 0: un hijo que acaba más tarde.
+          if [ -n "${FALSO_RESPALDO_ESPERA:-}" ] && [ -n "${FALSO_RESPALDO_ESPERA_FIN:-}" ]; then
+            : >"$FALSO_RESPALDO_ESPERA"
+            while [ ! -e "$FALSO_RESPALDO_ESPERA_FIN" ]; do command -p sleep 1; done
+            exit 0
+          fi
           if [ -n "${FALSO_RESPALDO_ESPERA:-}" ]; then : >"$FALSO_RESPALDO_ESPERA"; exec tail -f /dev/null; fi
           motivo=""; prev=""; for a in "$@"; do [ "$prev" != "--motivo" ] || motivo="-$a"; prev="$a"; done
           n="inv-008-20261121-023000${motivo}.dump.age"
