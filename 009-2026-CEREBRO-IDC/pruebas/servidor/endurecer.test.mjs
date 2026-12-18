@@ -3,7 +3,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { readFileSync } from 'node:fs';
-import { MAX_PETICIONES_POR_CONEXION, NOMBRES_ENCABEZADOS, PING_MS, TIEMPOS } from '../../servidor/constantes.mjs';
+import { INDICE, MAX_PETICIONES_POR_CONEXION, NOMBRES_ENCABEZADOS, PING_MS, TIEMPOS } from '../../servidor/constantes.mjs';
 import { analizarEncabezados } from '../../servidor/encabezados.mjs';
 import { FOTO_BASE, VIGILANTE_QUIETO, abrirFlujo, hasta } from './ayuda-eventos.mjs';
 import { conServidor, pedir, pedirCrudo, RUTA_HEADERS } from './ayuda.mjs';
@@ -14,7 +14,7 @@ const SEGUNDOS_DIA = 24 * 60 * 60;
 const HSTS = `max-age=${DIAS_ANIO * SEGUNDOS_DIA}; includeSubDomains`;
 const KEEP_CORTO_MS = 150;
 const TIEMPOS_CORTOS = Object.freeze({ requestTimeout: 2 * SEGUNDO_MS, headersTimeout: 1 * SEGUNDO_MS, keepAliveTimeout: KEEP_CORTO_MS, socketTimeout: 5 * SEGUNDO_MS, connectionsCheckingInterval: 50 });
-const ARCHIVOS = { 'index.html': 'x', 'foto.json': FOTO_BASE };
+const ARCHIVOS = { [INDICE]: 'x', 'foto.json': FOTO_BASE };
 let t;
 const abiertos = [];
 

@@ -16,7 +16,7 @@ function decodificar(crudo) {
 
 /**
  * Parte la URL cruda en segmentos de archivo, o devuelve null si algo huele a escape.
- * `/` equivale a index.html. Una barra final (carpeta) o un segmento vacío intermedio dan null.
+ * `/` equivale a home.html (el Home; index.html y monitor.html se sirven por su ruta). Una barra final (carpeta) o un segmento vacío intermedio dan null.
  * @param {string | undefined} urlCruda
  * @returns {readonly string[] | null}
  */

@@ -164,7 +164,7 @@ export function filasRecorrido(proyectos, filtro) {
 }
 
 /** Fecha más reciente primero; la vacía al final. */
-const porFecha = (/** @type {any} */ a, /** @type {any} */ b) => {
+export const porFecha = (/** @type {any} */ a, /** @type {any} */ b) => {
   if (a.fecha === b.fecha) return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   if (a.fecha === '') return 1;
   if (b.fecha === '') return -1;

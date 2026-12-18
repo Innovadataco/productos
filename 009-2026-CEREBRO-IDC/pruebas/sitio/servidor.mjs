@@ -14,8 +14,15 @@ import { setTimeout as esperar } from 'node:timers/promises';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tablaCongelada } from '../../sitio/app/textos.mjs';
+import { NOMBRE_HTML } from './nombre-html.mjs';
 
 const RAIZ_POR_OMISION = fileURLToPath(new URL('../../sitio/', import.meta.url));
+/**
+ * OJO: el servidor real sirve `home.html` en `/` (INDICE de servidor/constantes.mjs). Este arnes conserva `index.html` por omision
+ * para los e2e de la consola, que piden `/`; las pruebas del Home y de la barra abren el servidor con `indice: 'home.html'`
+ * (ver `conTableros` en e2e/tableros-apoyo.mjs) para reproducir al real.
+ */
+const INDICE_POR_OMISION = 'index.html';
 const METODOS_ADMITIDOS = new Set(['GET', 'HEAD']);
 const UTF8 = '; charset=utf-8';
 /** Sustituto mínimo de /login (el real es de servidor/): solo para comprobar a dónde va la página. */
@@ -91,10 +98,11 @@ function responder(res, encabezados, { estado, cuerpo = '', tipo, metodo, extra 
  * Archivo estático de `sitio/`, o null si no existe, sale de la raíz o no es de la lista.
  * @param {string} raizReal
  * @param {string[]} segmentos
+ * @param {string} indice archivo que sirve `/`
  * @returns {Promise<{cuerpo: Buffer, tipo: string} | null>}
  */
-async function leerEstatico(raizReal, segmentos) {
-  const destino = segmentos.at(-1) === '' ? [...segmentos.slice(0, -1), 'index.html'] : segmentos;
+async function leerEstatico(raizReal, segmentos, indice) {
+  const destino = segmentos.at(-1) === '' ? [...segmentos.slice(0, -1), indice] : segmentos;
   const tipo = MIME.get(extname(destino.at(-1) ?? ''));
   if (tipo === undefined || (segmentos.length > 1 && segmentos.at(-1) === '')) return null;
   try {
@@ -150,12 +158,15 @@ async function cargarEncabezados(raiz, opciones) {
 /**
  * Levanta el servidor. `opciones.raiz`: carpeta a servir; `opciones.foto`: proveedor de `/foto.json`
  * (`() => {estado, cuerpo, demoraMs?}`); `opciones.eventos`: proveedor de `/eventos` (`() => {estado, trozos?}`);
+ * `opciones.indice`: archivo que sirve `/` (por omision `index.html`; el servidor real sirve `home.html`);
  * `opciones.encabezados`: sustituye a `_headers`; `opciones.monitor`: proveedor de `/monitor.json` (mismo formato que `foto`; sin él da 404).
- * @param {{raiz?: string, foto?: Function, monitor?: Function, eventos?: Function, encabezados?: ReadonlyMap<string, string>}} [opciones]
+ * @param {{raiz?: string, indice?: string, foto?: Function, monitor?: Function, eventos?: Function, encabezados?: ReadonlyMap<string, string>}} [opciones]
  * @returns {Promise<{url: string, puerto: number, cerrar: () => Promise<void>}>}
  */
 export async function iniciarServidor(opciones = {}) {
   const raiz = opciones.raiz ?? RAIZ_POR_OMISION;
+  const indice = opciones.indice === undefined ? INDICE_POR_OMISION : opciones.indice;
+  if (typeof indice !== 'string' || !NOMBRE_HTML.test(indice)) throw new Error('indice: se espera el nombre de un .html simple');
   const raizReal = await realpath(raiz);
   const encabezados = await cargarEncabezados(raizReal, opciones);
   let puerto = 0;
@@ -170,7 +181,7 @@ export async function iniciarServidor(opciones = {}) {
     if (!METODOS_ADMITIDOS.has(metodo)) return responder(res, encabezados, { ...base, estado: 405, extra: { Allow: 'GET, HEAD' } });
     const segmentos = segmentosSeguros(req.url);
     if (segmentos === null) return responder(res, encabezados, { ...base, estado: 404 });
-    return responderRuta(res, encabezados, { ...base, segmentos, raizReal, foto: opciones.foto, monitor: opciones.monitor, eventos: opciones.eventos });
+    return responderRuta(res, encabezados, { ...base, segmentos, raizReal, indice, foto: opciones.foto, monitor: opciones.monitor, eventos: opciones.eventos });
   };
   const servidor = createServer((req, res) => { atender(req, res).catch(() => { if (!res.headersSent) responder(res, encabezados, { estado: 500 }); }); });
   await new Promise((ok) => servidor.listen(0, '127.0.0.1', () => ok(undefined)));
@@ -185,16 +196,16 @@ export async function iniciarServidor(opciones = {}) {
 /**
  * @param {import('node:http').ServerResponse} res
  * @param {ReadonlyMap<string, string>} encabezados
- * @param {{metodo: string, segmentos: string[], raizReal: string, foto?: Function, monitor?: Function, eventos?: Function}} c
+ * @param {{metodo: string, segmentos: string[], raizReal: string, indice: string, foto?: Function, monitor?: Function, eventos?: Function}} c
  */
-async function responderRuta(res, encabezados, { metodo, segmentos, raizReal, foto, monitor, eventos }) {
+async function responderRuta(res, encabezados, { metodo, segmentos, raizReal, indice, foto, monitor, eventos }) {
   const [primero] = segmentos;
   if (segmentos.length === 1 && primero === 'eventos') return responderEventos(res, encabezados, eventos);
   if (segmentos.length === 1 && (primero === 'foto.json' || primero === 'monitor.json')) {
     const r = await respuestaDeFoto(primero === 'foto.json' ? foto : monitor);
     return responder(res, encabezados, { metodo, estado: r?.estado ?? 500, cuerpo: r?.cuerpo, tipo: `application/json${UTF8}` });
   }
-  const archivo = await leerEstatico(raizReal, segmentos);
+  const archivo = await leerEstatico(raizReal, segmentos, indice);
   if (archivo === null) return responder(res, encabezados, { metodo, estado: 404 });
   return responder(res, encabezados, { metodo, estado: 200, ...archivo });
 }

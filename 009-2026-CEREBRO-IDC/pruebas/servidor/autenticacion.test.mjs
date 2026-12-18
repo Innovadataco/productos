@@ -2,12 +2,12 @@
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
-import { LIMITE_FALLOS, SESION, TEXTOS } from '../../servidor/constantes.mjs';
+import { INDICE, LIMITE_FALLOS, SESION, TEXTOS } from '../../servidor/constantes.mjs';
 import {
   ATRIBUTOS_COOKIE, NOMBRE_COOKIE, USUARIO_PRUEBA, CLAVE_PRUEBA, conServidor, cookieDe, cuerpoLogin, encabezadosEsperados, iniciarSesion, pedir, pedirCrudo,
 } from './ayuda.mjs';
 
-const ARCHIVOS = { 'index.html': '<h1>privado</h1>', 'foto.json': '{"dato":1}', 'app/a.mjs': 'export const a = 1;', 'estilos/c.css': 'body{}' };
+const ARCHIVOS = { [INDICE]: '<h1>privado</h1>', 'foto.json': '{"dato":1}', 'app/a.mjs': 'export const a = 1;', 'estilos/c.css': 'body{}' };
 const HTML = { Accept: 'text/html,application/xhtml+xml' };
 const MALA = cuerpoLogin(USUARIO_PRUEBA, 'otra-clave-inventada');
 const ERRADO = cuerpoLogin('otro-usuario', CLAVE_PRUEBA);

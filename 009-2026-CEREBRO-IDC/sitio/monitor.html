@@ -9,9 +9,12 @@
 <title>Cerebro IDC · Mapa vivo</title>
 <link rel="stylesheet" href="estilos/pagina.css">
 <link rel="stylesheet" href="estilos/monitor.css">
+<link rel="stylesheet" href="estilos/barra-nav.css">
 <script type="module" src="app/monitor-principal.mjs"></script>
+<script type="module" src="app/barra-nav.mjs"></script>
 </head>
 <body class="mv-cargando">
+<a class="saltar" href="#principal">Saltar al contenido</a>
 <noscript><p class="aviso-js">Esta página necesita JavaScript para leer el monitor.</p></noscript>
 <div class="mv-pagina" id="mv-fondo">
 <header class="mv-cab">
@@ -20,11 +23,11 @@
 <dl class="mv-contadores" role="group" aria-label="Contadores">
 <div class="mv-contador mv-c-trabajando"><dt>TRABAJANDO</dt><dd id="mv-c-trabajando"></dd></div>
 <div class="mv-contador mv-c-revision"><dt>EN REVISIÓN</dt><dd id="mv-c-revision"></dd></div>
-<div class="mv-contador mv-c-decide"><dt>DECIDE JELK</dt><dd id="mv-c-decide"></dd></div>
+<div class="mv-contador mv-c-decide"><dt>DECIDE DIRECCIÓN</dt><dd id="mv-c-decide"></dd></div>
 </dl>
 <button type="button" class="mv-pausa" id="mv-pausa">Pausar</button>
 </header>
-<main class="mv-main">
+<main class="mv-main" id="principal" tabindex="-1">
 <div role="status" class="mv-estado"><p class="mv-aviso oculto" id="mv-aviso"></p><p class="mv-aviso" id="mv-cargando">Cargando el monitor…</p></div>
 <section class="mv-ceo" id="mv-ceo" aria-labelledby="mv-ceo-t">
 <h2 id="mv-ceo-t">CEO IDC</h2>
@@ -50,7 +53,7 @@
 <div class="mv-barras" id="mv-pulso" role="img" aria-label="Pulso sin datos"></div>
 </section>
 </main>
-<footer class="mv-pie"><p id="mv-pie"></p><p><a class="mv-volver" href="./">Control de operación</a></p></footer>
+<footer class="mv-pie"><p id="mv-pie"></p><p><a class="mv-volver" href="index.html">Control de operación</a></p></footer>
 </div>
 <div class="sr" id="mv-vivo" aria-live="polite"></div>
 <aside class="mv-lateral" id="mv-lateral" aria-labelledby="mv-lateral-t">

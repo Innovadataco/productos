@@ -11,6 +11,16 @@ export const AHORA_MS = Date.UTC(2026, 11, 17, 15, 22, 0);
 /** Espera máxima de la página para salir de «cargando». */
 const ESPERA_REPOSO_MS = 4000;
 
+/**
+ * URL de una ruta del mismo servidor; rechaza lo que no sea una ruta absoluta de ese origen.
+ * @param {{url: string}} servidor
+ * @param {string} ruta
+ */
+function urlDe(servidor, ruta) {
+  if (typeof ruta !== 'string' || !/^\/(?![/\\])/.test(ruta)) throw new Error('ruta: se espera una ruta absoluta del mismo servidor');
+  return `${servidor.url}${ruta}`;
+}
+
 /** @returns {any} el módulo `playwright-core` */
 export function cargarPlaywright() {
   const dir = process.env.PLAYWRIGHT_CORE;
@@ -25,6 +35,7 @@ export async function abrirNavegador() {
 
 /**
  * Página nueva con reloj fijo, registro de peticiones, de violaciones de CSP y de consola.
+ * Devuelve, entre otras cosas, `ir(ruta = '/')`: navega a esa ruta del servidor.
  * @param {any} navegador
  * @param {{url: string}} servidor
  * @param {{ancho?: number, alto?: number, reducido?: boolean, ahoraMs?: number, sinJs?: boolean, escala?: number, sinCsp?: boolean, tactil?: boolean}} [o]
@@ -43,14 +54,14 @@ export async function abrirPagina(navegador, servidor, { ancho = 1280, alto = 80
   /** @type {string[]} */ const consola = [];
   page.on('request', (/** @type {any} */ r) => peticiones.push(r.url()));
   page.on('console', (/** @type {any} */ m) => consola.push(`${m.type()}: ${m.text()}`));
-  if (sinJs) return { page, contexto, peticiones, consola, servidor, ir: () => page.goto(`${servidor.url}/`, { waitUntil: 'load' }) };
+  if (sinJs) return { page, contexto, peticiones, consola, servidor, ir: (ruta = '/') => page.goto(urlDe(servidor, ruta), { waitUntil: 'load' }) };
   await page.addInitScript(() => {
     /** @type {any} */ (window).__violaciones = [];
     document.addEventListener('securitypolicyviolation', (e) => /** @type {any} */ (window).__violaciones.push(e.violatedDirective));
   });
   await page.clock.install({ time: ahoraMs - 1000 });
   await page.clock.pauseAt(ahoraMs);
-  return { page, contexto, peticiones, consola, servidor, ir: () => page.goto(`${servidor.url}/`, { waitUntil: 'load' }) };
+  return { page, contexto, peticiones, consola, servidor, ir: (ruta = '/') => page.goto(urlDe(servidor, ruta), { waitUntil: 'load' }) };
 }
 
 /**

@@ -51,6 +51,7 @@ test('iniciar lee monitor.json sin caché, mismo origen, y programa la siguiente
   assert.equal(e.pedidas[0].url, 'monitor.json');
   assert.equal(e.pedidas[0].opciones.cache, 'no-store');
   assert.equal(e.pedidas[0].opciones.credentials, 'same-origin');
+  assert.equal(e.pedidas[0].opciones.redirect, 'error', 'B-4: una redireccion (p. ej. a /login) no se sigue: cuenta como fallo');
   assert.equal(e.recibidos.length, 1);
   assert.equal(e.recibidos[0].previo, null);
   assert.equal(e.temporizadores.filter((t) => t.vivo).length, 1);

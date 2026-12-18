@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Cerebro IDC · Inicio</title>
+<link rel="stylesheet" href="estilos/pagina.css">
+<link rel="stylesheet" href="estilos/home.css">
+<link rel="stylesheet" href="estilos/barra-nav.css">
+<script type="module" src="app/home-principal.mjs"></script>
+<script type="module" src="app/barra-nav.mjs"></script>
+</head>
+<body>
+<a class="saltar" href="#principal">Saltar al contenido</a>
+<noscript><p class="aviso-js">Esta página necesita JavaScript para leer los datos. Los tableros se abren desde las tarjetas.</p></noscript>
+<div class="hm-pagina">
+<main class="hm-main" id="principal" tabindex="-1">
+<p class="hm-fecha" id="home-fecha"></p>
+<h1 class="hm-saludo" id="home-saludo" tabindex="-1">Cerebro IDC</h1>
+<p class="hm-linea"><span id="home-l-decide"></span><span class="hm-n" id="home-c-decide"></span><span id="home-d-decide"></span> · <span id="home-l-trabajando"></span><span class="hm-n" id="home-c-trabajando"></span><span id="home-d-trabajando"></span></p>
+<a class="hm-continuar oculto" id="home-continuar"></a>
+<div class="hm-tarjetas">
+<article class="hm-tarjeta" aria-labelledby="home-t-operacion">
+<p class="hm-tarjeta-cab"><span class="hm-etiqueta">TABLERO 1</span><span class="hm-entrar">Entrar →</span></p>
+<h2 class="hm-tarjeta-titulo" id="home-t-operacion"><a href="index.html">Control de operación</a></h2>
+<p class="hm-frase">Quién trabaja, qué mensajes se cruzan y qué espera en la BANDEJA.</p>
+<svg class="hm-ilus" viewBox="0 0 280 112" aria-hidden="true" focusable="false">
+<line class="hm-ilus-lin" x1="140" y1="30" x2="140" y2="46"/>
+<line class="hm-ilus-lin" x1="140" y1="68" x2="140" y2="84"/>
+<rect class="hm-ilus-caja hm-ilus-dir" x="80" y="4" width="120" height="26" rx="8"/>
+<text class="hm-ilus-txt hm-ilus-txt-dir" x="140" y="21" text-anchor="middle">Dirección</text>
+<rect class="hm-ilus-caja" x="80" y="46" width="120" height="22" rx="8"/>
+<text class="hm-ilus-txt" x="140" y="61" text-anchor="middle">Líder</text>
+<rect class="hm-ilus-caja hm-ilus-fab" x="30" y="84" width="220" height="24" rx="8"/>
+<text class="hm-ilus-txt" x="140" y="100" text-anchor="middle">Fábricas</text>
+</svg>
+<dl class="hm-datos hm-datos-2">
+<div class="hm-dato hm-d-trab"><dt>TRABAJANDO</dt><dd id="home-op-trabajando"></dd></div>
+<div class="hm-dato hm-d-decide"><dt>DECIDE DIRECCIÓN</dt><dd id="home-op-decide"></dd></div>
+</dl>
+</article>
+<article class="hm-tarjeta" aria-labelledby="home-t-mapa">
+<p class="hm-tarjeta-cab"><span class="hm-etiqueta">TABLERO 2</span><span class="hm-entrar">Entrar →</span></p>
+<h2 class="hm-tarjeta-titulo" id="home-t-mapa"><a href="monitor.html">Mapa vivo · Proyectos</a></h2>
+<p class="hm-frase">Todos los proyectos, con su etapa y lo que corre hoy.</p>
+<ol class="hm-proyectos" id="home-proyectos"></ol>
+<dl class="hm-datos hm-datos-4">
+<div class="hm-dato hm-d-curso"><dt>EN CURSO</dt><dd id="home-n-en-curso"></dd></div>
+<div class="hm-dato hm-d-espera"><dt>EN ESPERA</dt><dd id="home-n-espera"></dd></div>
+<div class="hm-dato hm-d-pausa"><dt>EN PAUSA</dt><dd id="home-n-en-pausa"></dd></div>
+<div class="hm-dato hm-d-cerrado"><dt>CERRADO</dt><dd id="home-n-cerrado"></dd></div>
+</dl>
+</article>
+</div>
+<p class="hm-pie">Desde cualquier tablero: la barra de arriba. Con el foco en la barra, las teclas 0, 1 y 2 abren Inicio, Control de operación y Mapa vivo. El logo vuelve aquí. Se recuerda el último tablero abierto.</p>
+</main>
+</div>
+<div class="sr" id="home-estado" role="status"></div>
+</body>
+</html>

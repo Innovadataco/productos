@@ -6,11 +6,12 @@ import { execFileSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
-import { TEXTOS, TIEMPOS, TOPE_ARCHIVO, MAX_CONEXIONES, TIEMPO_SOCKET } from '../../servidor/constantes.mjs';
+import { INDICE, TEXTOS, TIEMPOS, TOPE_ARCHIVO, MAX_CONEXIONES, TIEMPO_SOCKET } from '../../servidor/constantes.mjs';
 import { crearArchivoAcceso, conServidor, pedir, pedirCrudo, encabezadosEsperados, NOMBRES_OBLIGATORIOS } from './ayuda.mjs';
 
 const ARCHIVOS = {
-  'index.html': '<h1>inicio</h1>',
+  [INDICE]: '<h1>inicio</h1>',
+  'index.html': '<h1>control</h1>',
   'app/a.mjs': 'export const a = 1;',
   'app/b.js': 'var b;',
   'estilos/c.css': 'body{}',
@@ -43,14 +44,14 @@ test('2. GET sirve; HEAD igual pero sin cuerpo; otros métodos dan 405 con Allow
   }
 });
 
-test('3. sin listado: / sirve index.html; carpetas dan 404 con o sin barra', async () => {
+test('3. sin listado: / sirve el INDICE (home.html); carpetas dan 404 con o sin barra', async () => {
   for (const ruta of ['/app', '/app/', '/estilos', '/estilos/']) {
     assert.equal((await pedir(t.puerto, ruta)).estado, 404, ruta);
   }
 });
 
-test('3b. si falta index.html, / da 404', async () => {
-  const s = await conServidor({ 'a.html': 'x' });
+test('3b. si falta el INDICE (home.html), / da 404 aunque haya index.html', async () => {
+  const s = await conServidor({ 'a.html': 'x', 'index.html': 'x' });
   try { assert.equal((await pedir(s.puerto, '/')).estado, 404); } finally { await s.cerrar(); }
 });
 
@@ -148,7 +149,7 @@ test('11. archivo mayor que el tope da 404; el del tope exacto se sirve', async 
 });
 
 test('12. un error de lectura da 500 mínimo y el servidor sigue vivo', async () => {
-  const s = await conServidor({ 'ilegible.html': 'x', 'index.html': 'ok' });
+  const s = await conServidor({ 'ilegible.html': 'x', [INDICE]: 'ok' });
   try {
     await chmod(join(s.raiz, 'ilegible.html'), 0o000);
     const r = await pedir(s.puerto, '/ilegible.html');

@@ -102,3 +102,31 @@ test('candado: solo se ignoran comentarios bien formados; el tipo JSDoc real y l
   assert.deepEqual(buscarSumideros('x.mjs', "const a = 1; // import(x)\n// import(y)\n"), []);
   assert.deepEqual(buscarSumideros('x.mjs', "const u = 'https://ajeno.example/'; const m = import(x);\n").sort(), ['http(s)://', 'import()']);
 });
+
+/** Unico archivo con permiso para `localStorage` (y solo `localStorage`): el ultimo tablero. Se prueba con texto, el archivo puede no existir aun. */
+const ARCHIVO_ALMACEN = 'app/ultimo-tablero.mjs';
+const USA_LOCAL = "export const leer = () => globalThis.localStorage.getItem('k');\n";
+const USA_SESSION = "export const leer = () => globalThis.sessionStorage.getItem('k');\n";
+
+test('candado de almacenamiento: localStorage solo pasa en app/ultimo-tablero.mjs', () => {
+  assert.deepEqual(buscarSumideros(ARCHIVO_ALMACEN, USA_LOCAL), []);
+  assert.deepEqual(buscarSumideros('app/hora.mjs', USA_LOCAL), ['almacenamiento']);
+  assert.deepEqual(buscarSumideros('app/otro.mjs', 'localStorage.setItem(k, v);'), ['almacenamiento']);
+});
+
+test('candado de almacenamiento: sessionStorage salta tambien en el archivo exento', () => {
+  assert.deepEqual(buscarSumideros(ARCHIVO_ALMACEN, USA_SESSION), ['almacenamiento']);
+  assert.deepEqual(buscarSumideros(ARCHIVO_ALMACEN, `${USA_LOCAL}${USA_SESSION}`), ['almacenamiento']);
+  assert.deepEqual(buscarSumideros('app/hora.mjs', USA_SESSION), ['almacenamiento']);
+});
+
+test('candado de almacenamiento: la excepcion es de ruta exacta, no de nombre ni de prefijo', () => {
+  const parecidas = ['ultimo-tablero.mjs', './app/ultimo-tablero.mjs', 'x/app/ultimo-tablero.mjs', 'app/ultimo-tablero2.mjs', 'APP/ultimo-tablero.mjs', 'app/sub/ultimo-tablero.mjs'];
+  for (const ruta of parecidas) assert.deepEqual(buscarSumideros(ruta, USA_LOCAL), ['almacenamiento'], ruta);
+});
+
+test('candado de almacenamiento: el archivo exento sigue pasando por las demas reglas', () => {
+  for (const sumidero of ['el.innerHTML = x;', 'document.cookie = x;', "const u = 'https://ajeno.example/';", 'new WebSocket(u);']) {
+    assert.notDeepEqual(buscarSumideros(ARCHIVO_ALMACEN, `${USA_LOCAL}${sumidero}\n`), [], sumidero);
+  }
+});

@@ -8,9 +8,12 @@
 <meta name="color-scheme" content="dark">
 <title>Cerebro IDC · Control de operación</title>
 <link rel="stylesheet" href="estilos/pagina.css">
+<link rel="stylesheet" href="estilos/barra-nav.css">
 <script type="module" src="app/principal.mjs"></script>
+<script type="module" src="app/barra-nav.mjs"></script>
 </head>
 <body class="estado-cargando">
+<a class="saltar" href="#principal">Saltar al contenido</a>
 <noscript><p class="aviso-js">Esta página necesita JavaScript para leer la foto.</p></noscript>
 <div class="pagina" id="fondo">
 <header class="cabecera">
@@ -25,7 +28,7 @@
 <div class="celda"><span class="etiqueta">ODIN</span> <span class="valor" id="cab-odin"></span></div>
 </div>
 </header>
-<main>
+<main id="principal" tabindex="-1">
 <div class="barra">
 <span class="barra-estado" id="barra-estado"></span>
 <div role="status">

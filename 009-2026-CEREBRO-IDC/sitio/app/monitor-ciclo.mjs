@@ -31,7 +31,7 @@ const RUTA_MONITOR = 'monitor.json';
  * @returns {Promise<any>}
  */
 async function pedirMonitor(o, signal) {
-  const r = await o.pedir(RUTA_MONITOR, { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal });
+  const r = await o.pedir(RUTA_MONITOR, { cache: 'no-store', credentials: 'same-origin', redirect: 'error', headers: { Accept: 'application/json' }, signal });
   if (r?.ok !== true) throw new Error(`HTTP ${r?.status}`);
   const declarado = Number(r.headers?.get?.('content-length'));
   if (Number.isFinite(declarado) && declarado > TOPE_MONITOR_BYTES) throw new Error('pasa del tope');

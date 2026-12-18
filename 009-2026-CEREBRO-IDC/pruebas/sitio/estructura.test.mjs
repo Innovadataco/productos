@@ -13,12 +13,13 @@ const CSS = readFileSync(join(SITIO, 'estilos/pagina.css'), 'utf8');
 
 /** Lo único que se publica de F3 en `sitio/` (más `esquema/`, que es de F2). */
 const PERMITIDOS = [
-  '_headers', 'index.html', 'monitor.html', 'estilos/pagina.css', 'estilos/monitor.css',
+  '_headers', 'index.html', 'monitor.html', 'home.html', 'estilos/pagina.css', 'estilos/monitor.css', 'estilos/barra-nav.css', 'estilos/home.css',
   'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs',
   'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/dom.mjs', 'app/foto.mjs',
   'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-decide.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
   'app/grafo-modelo.mjs', 'app/grafo-panel.mjs', 'app/grafo-pintar.mjs', 'app/grafo-rutas.mjs', 'app/grafo-tabla.mjs', 'app/grafo-texto.mjs',
-  'app/hora.mjs', 'app/monitor-app.mjs', 'app/monitor-bandas.mjs', 'app/monitor-ciclo.mjs', 'app/monitor-dom.mjs', 'app/monitor-lateral.mjs', 'app/monitor-modelo.mjs', 'app/monitor-panel.mjs', 'app/monitor-pintar.mjs', 'app/monitor-principal.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/textos.mjs', 'app/util.mjs', 'app/vista.mjs',
+  'app/barra-nav.mjs', 'app/barra-nav-modelo.mjs', 'app/barra-nav-vista.mjs', 'app/home-app.mjs', 'app/home-modelo.mjs', 'app/home-pintar.mjs', 'app/home-principal.mjs',
+  'app/hora.mjs', 'app/monitor-app.mjs', 'app/monitor-bandas.mjs', 'app/monitor-ciclo.mjs', 'app/monitor-dom.mjs', 'app/monitor-lateral.mjs', 'app/monitor-modelo.mjs', 'app/monitor-panel.mjs', 'app/monitor-pintar.mjs', 'app/monitor-principal.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/tableros.mjs', 'app/textos.mjs', 'app/ultimo-tablero.mjs', 'app/util.mjs', 'app/vista.mjs',
 ];
 
 test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imágenes ni foto.json)', () => {
@@ -41,12 +42,12 @@ test('index.html: doctype, lang es, charset, viewport, título exacto', () => {
   assert.match(HTML, /<title>Cerebro IDC · Control de operación<\/title>/);
 });
 
-test('index.html: un solo script de módulo, una sola hoja, y nada más que cargue recursos', () => {
-  assert.equal((HTML.match(/<script\b/g) ?? []).length, 1);
-  assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>/);
-  assert.equal((HTML.match(/<link\b/g) ?? []).length, 1);
-  assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">/);
-  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#consola">|<a href="monitor\.html">/g, '')), false);
+test('index.html: sus dos scripts de módulo (la página y la barra), sus dos hojas, y nada más que cargue recursos', () => {
+  assert.equal((HTML.match(/<script\b/g) ?? []).length, 2);
+  assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>\n<script type="module" src="app\/barra-nav\.mjs"><\/script>/);
+  assert.equal((HTML.match(/<link\b/g) ?? []).length, 2);
+  assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">\n<link rel="stylesheet" href="estilos\/barra-nav\.css">/);
+  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#principal">|<a class="saltar" href="#consola">|<a href="monitor\.html">/g, '')), false);
 });
 
 test('index.html: el grafo es un SVG vacío con el viewBox de la tabla, un nombre y el aviso de que la lista repite los mensajes', () => {
@@ -130,8 +131,8 @@ test('CSS: media query horizontal (orientation: landscape, 1024 × 600 o más) c
   const MEDIA = /@media \(orientation: landscape\) and \(min-width: 1024px\) and \(min-height: 600px\)\s*\{([\s\S]*?)\n\}/;
   const bloque = MEDIA.exec(CSS)?.[1] ?? '';
   assert.notEqual(bloque, '', 'falta la media query horizontal');
-  assert.match(bloque, /\.pagina\s*\{[^}]*max-width:\s*none;[^}]*height:\s*100vh;\s*height:\s*100dvh;[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/);
-  assert.match(bloque, /\.pagina\s*\{[^}]*height:\s*calc\(100dvh - env\(safe-area-inset-top, 0px\) - env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(bloque, /\.pagina\s*\{[^}]*max-width:\s*none;[^}]*height:\s*calc\(100vh - var\(--barra-h, 0px\)\);\s*height:\s*calc\(100dvh - var\(--barra-h, 0px\)\);[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/);
+  assert.match(bloque, /\.pagina\s*\{[^}]*height:\s*calc\(100dvh - var\(--barra-h, 0px\) - env\(safe-area-inset-top, 0px\) - env\(safe-area-inset-bottom, 0px\)\)/);
   assert.match(bloque, /main\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:[^;}]*;[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) minmax\(0, 1fr\)/);
   for (const id of ['\\.mapa', '\\.consola']) assert.match(bloque, new RegExp(`${id}\\s*\\{[^}]*min-height:\\s*0;[^}]*overflow-y:\\s*auto`), id);
   assert.match(bloque, /\.panel\.lista\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);

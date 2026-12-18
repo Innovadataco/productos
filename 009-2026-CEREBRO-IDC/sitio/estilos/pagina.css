@@ -28,7 +28,7 @@ body {
 .pagina { max-width: 520px; margin: 0 auto; padding: 0 calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); }
 .oculto { display: none !important; }
 .saltar { position: absolute; left: -999px; top: 0; z-index: 10; padding: 10px 14px; background: #05070b; color: #fff; border: 2px solid #22d3ee; border-radius: 8px; }
-.saltar:focus { left: 12px; top: 8px; }
+.saltar:focus { left: 12px; top: calc(env(safe-area-inset-top, 0px) + 8px); } /* z-index 10: queda por encima de la barra de tableros (z-index 8) */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Clases de color: lista cerrada (FORMA §1). */
@@ -206,7 +206,7 @@ h1.valor { margin: 0; overflow-wrap: anywhere; font: 700 .875rem var(--fuente-no
    Mapa a la izquierda, consola al centro, mensajes sobre la BANDEJA a la derecha; cada panel se desplaza por dentro.
    El aro de foco (2 px + 2 px) cabe en el relleno de 4 px de mapa y consola. Los avisos de lectura (.sr) se anclan arriba: tras la página medirían 1 px de más. El resto (vertical y apaisado bajo) conserva la columna de 520 px. La letra del grafo no cambia. */
 @media (orientation: landscape) and (min-width: 1024px) and (min-height: 600px) {
-  .pagina { max-width: none; height: 100vh; height: 100dvh; height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .pagina { max-width: none; height: calc(100vh - var(--barra-h, 0px)); height: calc(100dvh - var(--barra-h, 0px)); height: calc(100dvh - var(--barra-h, 0px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
   .cabecera { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
   .cab-fila { display: contents; }
   .cab-fila form { grid-column: 3; grid-row: 1; }

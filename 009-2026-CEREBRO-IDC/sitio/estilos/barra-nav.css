@@ -1,0 +1,67 @@
+/* Barra de tableros · 009 Cerebro IDC. Se carga DESPUES de pagina.css y monitor.css; el prefijo bn- evita chocar con .barra, .punto y #barra-estado.
+   La barra va «pegada» arriba (sticky) y ocupa su sitio en el flujo: si el texto crece o el ancho se estrecha, la barra crece y empuja el
+   contenido, sin solaparlo. Una fila desde 640 px; bajo 640 px dos filas (logo y estado arriba, pestañas abajo). --barra-h es la altura MINIMA
+   de la barra sin la zona segura: las hojas de las páginas la restan en horizontal con var(--barra-h, 0px). Sin JS la barra no existe pero esas
+   reglas siguen restando esa altura: queda una franja libre (aceptado). Sin recursos externos. */
+:root { --barra-h: 92px; }
+@media (min-width: 640px) { :root { --barra-h: 52px; } }
+
+html { scroll-padding-top: max(calc(var(--barra-h) + env(safe-area-inset-top, 0px)), 8rem); }
+body { padding-top: 0; }
+#principal:focus { outline: none; }
+
+.bn, .bn * { box-sizing: border-box; }
+.bn {
+  position: sticky; top: 0; z-index: 8;
+  min-height: calc(var(--barra-h) + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
+  background: #0b1018; border-bottom: 1px solid #1c2533;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto;
+  grid-template-areas: "logo vivo" "lista lista";
+  align-content: center; align-items: center; column-gap: 12px;
+  font: 400 .75rem var(--fuente-nombres, system-ui, sans-serif);
+}
+.bn-logo { grid-area: logo; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; color: #3fe0cf; border-radius: 8px; }
+.bn-logo svg { width: 30px; height: 30px; }
+.bn-lista { grid-area: lista; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.bn-item { flex: 1 1 0; display: flex; } /* base 0 y minimo = su palabra mas larga: el texto se parte antes de que la pestaña baje de fila */
+.bn-item:first-child { flex: none; } /* «Inicio» no se parte; las otras dos pestañas se reparten el resto y, si falta sitio, bajan de fila */
+.bn-enlace {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border-bottom: 3px solid transparent; border-radius: 8px; color: #8b99ad; text-decoration: none; text-align: center; overflow-wrap: break-word; line-height: 1.2;
+}
+.bn-enlace:hover { color: #d7e0ea; }
+.bn-enlace[aria-current="page"] { background: #163a3a; color: #3fe0cf; border-bottom-color: #3fe0cf; }
+.bn-texto { min-width: 0; }
+.bn-tecla { flex: none; padding: 1px 6px; border: 1px solid currentColor; border-radius: 6px; font: 700 .6875rem var(--fuente-mono, ui-monospace, monospace); line-height: 1.4; }
+.bn-vivo { grid-area: vivo; justify-self: end; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; color: #8b99ad; font: 400 .75rem var(--fuente-mono, ui-monospace, monospace); }
+.bn-vivo-texto { min-width: 0; overflow-wrap: break-word; }
+.bn-punto { flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: #3fe0cf; animation: bn-latido 1.6s ease-in-out infinite; }
+@keyframes bn-latido { 50% { opacity: .25; } }
+.bn-vivo.bn-sin-datos { color: #ef4444; }
+.bn-sin-datos .bn-punto { background: #ef4444; animation: none; }
+
+.bn a:focus-visible { outline: 2px solid #22d3ee; outline-offset: -2px; }
+
+@media (min-width: 640px) {
+  .bn { grid-template-columns: auto auto minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "logo lista vivo"; }
+  .bn-lista { gap: 6px; }
+  .bn-item { flex: none; }
+  .bn-enlace { flex: none; padding: 0 12px; font-size: .8125rem; }
+}
+
+/* Pantalla baja (teléfono apaisado): la barra deja de ir pegada y se desplaza con la página */
+@media (max-height: 480px) {
+  html { scroll-padding-top: 0; }
+  .bn { position: static; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bn-punto { animation: none; }
+}
+
+/* Colores forzados: la pestaña activa se sigue distinguiendo por su borde inferior */
+@media (forced-colors: active) {
+  .bn-enlace { border-bottom-color: Canvas; }
+  .bn-enlace[aria-current="page"] { border-bottom-color: Highlight; }
+}
