@@ -137,8 +137,28 @@ test('línea 2, sin objetivo: la herramienta sola o la última frase', () => {
   assert.equal(filaDe(caja(conTexto('desarrollo_cerebro', 'Edit'), 'desarrollo_cerebro'), 'Herramienta'), undefined);
 });
 
-test('las demás cajas con sesión (Líder, CEO IDC) no cambian su línea 2', () => {
+test('las demás cajas con sesión (Líder) no cambian su línea 2', () => {
   assert.equal(caja(conTexto('lider', 'Edit · algo del Líder'), 'lider').corta, '4m · Edit · algo del Líder');
+});
+
+test('CEO IDC con sesión viva: muestra su última acción y hora como la caja del Líder, con textContent y sin desbordar', () => {
+  const t = '<b>x</b> & "y" Edit · algo del CEO';
+  const ceo = caja(conTexto('ceo_idc', t, { estado: 'TRABAJANDO' }), 'ceo_idc');
+  const lider = caja(conTexto('lider', t, { estado: 'TRABAJANDO' }), 'lider');
+  assert.equal(ceo.estado.texto, 'TRABAJANDO');
+  assert.equal(ceo.linea2, `${t} · desde hace 4 min`);
+  assert.equal(ceo.corta, `4m · ${t}`);
+  assert.equal(ceo.corta, lider.corta);
+  assert.equal(filaDe(ceo, 'Ahora'), t);
+  assert.match(ceo.aria, /desde hace 4 min/);
+  assert.equal(ceo.linea2.includes('BANDEJA'), false);
+});
+
+test('CEO IDC sin sesión: SIN DATO y la línea del último ítem en BANDEJA, sin inferir estado', () => {
+  const c = caja(grafo((f) => { f.nodos.ceo_idc = { estado: 'SIN_DATO', ultima_hora: null, ultima_texto: null, rol_deducido: false }; }), 'ceo_idc');
+  assert.equal(c.estado.texto, 'SIN DATO');
+  assert.match(c.linea2, /^último ítem en BANDEJA: /);
+  assert.match(c.corta, /^6m · último ítem en BANDEJA: /);
 });
 
 test('rol_deducido: la caja no lleva «~» ni «deducido» en estado ni en aria; el panel sí lo dice con texto', () => {

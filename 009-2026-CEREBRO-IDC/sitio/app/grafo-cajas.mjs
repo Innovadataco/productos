@@ -99,10 +99,12 @@ export function cajaTarea(id, c) {
 }
 
 /**
- * CEO IDC: un chat sin transcripción; su línea 2 es el último ítem suyo en la BANDEJA.
+ * CEO IDC: con sesión (acción en el nodo) se muestra como las demás cajas de agentes (FORMA v0.28 §9c(a));
+ * sin ella (SIN DATO) su línea 2 es el último ítem suyo en la BANDEJA, sin inferir estado.
  * @param {Contexto} c @returns {Nucleo}
  */
 export function cajaCeo(c) {
+  if (c.foto.nodos.ceo_idc.ultima_texto !== null) return cajaRol('ceo_idc', c);
   const estado = ESTADO_ROL.get(c.foto.nodos.ceo_idc.estado) ?? celda('SIN DATO', 'c-gris');
   const item = ultimoItem(c.items, 'ceo_idc');
   if (item === null) return { estado, linea2: 'sin ítems del CEO IDC en la BANDEJA', completo: 'sin ítems del CEO IDC en la BANDEJA', desde: null, ts: null };
