@@ -7,6 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { iniciarServidor, leerEncabezados } from './servidor.mjs';
+import { abrirPagina } from './e2e/navegador.mjs';
 
 const RAIZ_REAL = new URL('../../sitio/', import.meta.url);
 const ENCABEZADOS = readFileSync(new URL('../../sitio/_headers', import.meta.url), 'utf8');
@@ -319,4 +320,59 @@ test('/eventos con un proveedor que da 404 o que lanza: 404 y 500 sin detalle', 
     assert.equal(r.status, 500);
     assert.equal(r.cuerpo.includes('DETALLE-INTERNO'), false);
   });
+});
+
+test('opcion indice: por omision "/" es index.html; con indice:"home.html" "/" es el Home y index.html sigue por su ruta', async () => {
+  await conRaizTemporal(async ({ raiz }) => {
+    writeFileSync(join(raiz, 'home.html'), '<!doctype html><title>home</title>');
+    await conServidor({ raiz }, async (s) => {
+      assert.match((await pedir(s, '/')).cuerpo, /<title>x<\/title>/);
+    });
+    await conServidor({ raiz, indice: 'home.html' }, async (s) => {
+      const raizPedida = await pedir(s, '/');
+      assert.equal(raizPedida.status, 200);
+      assert.match(raizPedida.cuerpo, /<title>home<\/title>/);
+      assert.equal(raizPedida.headers['content-type'], 'text/html; charset=utf-8');
+      assert.match((await pedir(s, '/index.html')).cuerpo, /<title>x<\/title>/);
+      assert.match((await pedir(s, '/home.html')).cuerpo, /<title>home<\/title>/);
+      assert.equal((await pedir(s, '/', { method: 'HEAD' })).cuerpo, '');
+      assert.equal((await pedir(s, '/%2e%2e/secreto.mjs')).status, 404);
+    });
+  });
+});
+
+test('opcion indice: sin ese archivo "/" da 404; un indice que no es un .html simple se rechaza al arrancar', async () => {
+  await conRaizTemporal(async ({ raiz }) => {
+    await conServidor({ raiz, indice: 'no-existe.html' }, async (s) => {
+      assert.equal((await pedir(s, '/')).status, 404);
+      assert.equal((await pedir(s, '/index.html')).status, 200);
+    });
+    for (const malo of ['', '../secreto.mjs', 'app/a.mjs', '/index.html', 'a\\b.html', 'index', '.html', 7, null]) {
+      await assert.rejects(iniciarServidor({ raiz, indice: /** @type {any} */ (malo) }), /indice/, String(malo));
+    }
+  });
+});
+
+/** Pagina falsa: registra a donde navega `ir`. */
+function paginaFalsa() {
+  const visitas = [];
+  const page = {
+    on() {}, addInitScript: async () => {}, clock: { install: async () => {}, pauseAt: async () => {} },
+    goto: async (/** @type {string} */ url) => { visitas.push(url); return null; },
+  };
+  const navegador = { newContext: async () => ({ newPage: async () => page }) };
+  return { visitas, navegador };
+}
+
+test('arnés e2e: ir() sin ruta va a "/" como antes; ir(ruta) va a esa ruta; una ruta que no es del mismo origen se rechaza', async () => {
+  const servidor = { url: 'http://127.0.0.1:9' };
+  for (const sinJs of [false, true]) {
+    const { visitas, navegador } = paginaFalsa();
+    const p = await abrirPagina(navegador, servidor, { sinJs });
+    await p.ir();
+    await p.ir('/monitor.html');
+    await p.ir('/index.html');
+    assert.deepEqual(visitas, ['http://127.0.0.1:9/', 'http://127.0.0.1:9/monitor.html', 'http://127.0.0.1:9/index.html'], `sinJs=${sinJs}`);
+    for (const mala of ['monitor.html', '//ajeno.example/', 'http://ajeno.example/', '']) await assert.rejects(async () => p.ir(mala), /ruta/, mala);
+  }
 });

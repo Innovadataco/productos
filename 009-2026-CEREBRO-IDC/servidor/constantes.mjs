@@ -72,7 +72,8 @@ export const MIME = new Map([
 ]);
 export const TIPO_ERROR = `text/plain${UTF8}`;
 export const SUFIJOS_PROHIBIDOS = Object.freeze(['~', '.tmp', '.map', '.swp']);
-export const INDICE = 'index.html';
+/** Archivo que sirve `/`: el Home. index.html (Control de operacion) y monitor.html (Mapa vivo) salen por su ruta. */
+export const INDICE = 'home.html';
 export const FOTO = 'foto.json';
 
 /** Flujo de eventos (SSE): ruta, tipo, tope de clientes y tiempos (ms). */

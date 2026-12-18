@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { arrancar, leerOpciones } from '../../servidor/servidor.mjs';
-import { NOMBRES_ENCABEZADOS, TEXTO_SIN_LOGIN } from '../../servidor/constantes.mjs';
+import { INDICE, NOMBRES_ENCABEZADOS, TEXTO_SIN_LOGIN } from '../../servidor/constantes.mjs';
 import { FOTO_BASE, abrirFlujo } from './ayuda-eventos.mjs';
 import { NOMBRE_COOKIE, conServidor, crearArchivoAcceso, crearRaiz, encabezadosEsperados, pedir } from './ayuda.mjs';
 
@@ -16,7 +16,7 @@ const CARPETA_SERVIDOR = new URL('../../servidor/', import.meta.url);
 const ESPERA_MS = 10 * 1000;
 const NAVEGACION = { Accept: 'text/html' };
 const ARCHIVOS = {
-  'index.html': '<h1>inicio</h1>',
+  [INDICE]: '<h1>inicio</h1>',
   'foto.json': '{"x":1}',
   'app/principal.mjs': 'export const a = 1;',
   'esquema/validar.mjs': 'export const b = 2;',

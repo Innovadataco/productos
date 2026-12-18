@@ -40,6 +40,15 @@ export const REGLAS_CSS = Object.freeze([
   ['http(s)://', /https?:\/\//i], ['javascript:', /javascript:/i], ['behavior', /behavior\s*:/i],
 ].map(([nombre, patron]) => Object.freeze({ nombre: String(nombre), patron: /** @type {RegExp} */ (patron) })));
 
+/**
+ * Excepciones por archivo (ruta relativa exacta): sustituyen el patron de UNA regla solo para ese archivo.
+ * `app/ultimo-tablero.mjs` puede usar `localStorage` (el ultimo tablero elegido); `sessionStorage` sigue prohibido.
+ * @type {ReadonlyMap<string, ReadonlyMap<string, RegExp>>}
+ */
+const EXCEPCIONES = new Map([
+  ['app/ultimo-tablero.mjs', new Map([['almacenamiento', /sessionStorage/]])],
+]);
+
 /** Comentarios bien formados: de bloque (`/* ... *\/`) y de línea (`//` tras inicio, espacio o puntuación; no el de `https://`). */
 const COMENTARIO_BLOQUE = /\/\*[\s\S]*?\*\//g;
 const COMENTARIO_LINEA = /(^|[\s;{}(,])\/\/.*$/gm;
@@ -48,7 +57,7 @@ const COMENTARIO_LINEA = /(^|[\s;{}(,])\/\/.*$/gm;
 const POR_EXTENSION = new Map([['.mjs', REGLAS_JS], ['.html', REGLAS_HTML], ['.css', REGLAS_CSS]]);
 
 /**
- * @param {string} archivo nombre o ruta relativa (solo importa la extensión)
+ * @param {string} archivo ruta relativa a `sitio/` (importan la extensión y, para las excepciones, la ruta exacta)
  * @param {string} texto
  * @returns {string[]} nombres de las reglas que saltan
  */
@@ -57,7 +66,10 @@ export function buscarSumideros(archivo, texto) {
   if (reglas === undefined) return [];
   const limpio = texto.replace(NAMESPACE_SVG, "''");
   const sinComentarios = limpio.replace(COMENTARIO_BLOQUE, ' ').replace(COMENTARIO_LINEA, '$1');
-  return reglas.filter((r) => r.patron.test(r.nombre === 'import()' ? sinComentarios : limpio)).map((r) => r.nombre);
+  const propias = EXCEPCIONES.get(archivo);
+  return reglas
+    .filter((r) => (propias?.get(r.nombre) ?? r.patron).test(r.nombre === 'import()' ? sinComentarios : limpio))
+    .map((r) => r.nombre);
 }
 
 /**

@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import { symlink, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { arrancar, cerrar } from '../../servidor/servidor.mjs';
+import { INDICE } from '../../servidor/constantes.mjs';
 import { crearArchivoAcceso, crearRaiz, conServidor, iniciarSesion, pedir, pedirCrudo } from './ayuda.mjs';
 
 let t;
 before(async () => {
   t = await conServidor({
-    'index.html': 'dentro',
+    [INDICE]: 'dentro',
     'app/a.mjs': 'ok',
     'foto.json': '{}',
     '.foto.json.tmp-123': '{}',
@@ -26,10 +27,10 @@ before(async () => {
   await mkdir(join(t.base, 'afuera'));
   await writeFile(join(t.base, 'afuera', 'x.html'), 'FUERA');
   await symlink(join(t.base, 'secreto.html'), join(t.raiz, 'enlace-fuera.html'));
-  await symlink(join(t.raiz, 'index.html'), join(t.raiz, 'enlace-dentro.html'));
+  await symlink(join(t.raiz, INDICE), join(t.raiz, 'enlace-dentro.html'));
   await symlink(join(t.base, 'afuera'), join(t.raiz, 'carpeta-fuera'));
   await symlink(join(t.raiz, 'app'), join(t.raiz, 'carpeta-dentro'));
-  await symlink('index.html', join(t.raiz, 'relativo.html'));
+  await symlink(INDICE, join(t.raiz, 'relativo.html'));
   await symlink('nada-existe.html', join(t.raiz, 'roto.html'));
 });
 after(async () => { await t.cerrar(); });
@@ -86,7 +87,7 @@ test('4f. los HEAD sobre enlaces también dan 404', async () => {
 });
 
 test('4g. la raíz que es enlace no arranca', async () => {
-  const s = await crearRaiz({ 'index.html': 'x' });
+  const s = await crearRaiz({ [INDICE]: 'x' });
   try {
     const enlace = join(s.base, 'enlace-raiz');
     await symlink(s.raiz, enlace);
@@ -95,7 +96,7 @@ test('4g. la raíz que es enlace no arranca', async () => {
 });
 
 test('4h. la raíz con enlace ya resuelto sí arranca y se cierra', async () => {
-  const s = await crearRaiz({ 'index.html': 'x' });
+  const s = await crearRaiz({ [INDICE]: 'x' });
   const servidor = await arrancar({ raiz: s.raiz, puerto: 0, acceso: await crearArchivoAcceso(s.base) });
   try { await iniciarSesion(servidor.address().port); assert.equal((await pedir(servidor.address().port, '/')).estado, 200); } finally { await cerrar(servidor); await s.borrar(); }
 });

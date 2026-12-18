@@ -20,12 +20,12 @@ const CONTRASTE_MINIMO = 4.5;
 const LIMITE_FUNCION = 50;
 const LIMITE_ARCHIVO = 800;
 
-test('monitor.html: CSP exacta de la página actual, un solo script de módulo, dos hojas y nada que cargue algo ajeno', () => {
+test('monitor.html: CSP exacta de la página actual, sus dos scripts de módulo (la página y la barra), tres hojas (la última, la de la barra) y nada que cargue algo ajeno', () => {
   const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(HTML)?.[1];
   assert.equal(csp, /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(INDEX)?.[1]);
-  assert.equal((HTML.match(/<script\b/g) ?? []).length, 1);
-  assert.match(HTML, /<script type="module" src="app\/monitor-principal\.mjs"><\/script>/);
-  assert.deepEqual([...HTML.matchAll(/<link\b[^>]*href="([^"]+)"/g)].map((m) => m[1]), ['estilos/pagina.css', 'estilos/monitor.css']);
+  assert.equal((HTML.match(/<script\b/g) ?? []).length, 2);
+  assert.match(HTML, /<script type="module" src="app\/monitor-principal\.mjs"><\/script>\n<script type="module" src="app\/barra-nav\.mjs"><\/script>/);
+  assert.deepEqual([...HTML.matchAll(/<link\b[^>]*href="([^"]+)"/g)].map((m) => m[1]), ['estilos/pagina.css', 'estilos/monitor.css', 'estilos/barra-nav.css']);
   assert.deepEqual(buscarSumideros('monitor.html', HTML), []);
   assert.match(HTML, /<html lang="es">/);
   assert.match(HTML, /<title>Cerebro IDC · Mapa vivo<\/title>/);
@@ -64,7 +64,7 @@ test('monitor.html: contadores y franja del CEO como listas de descripción (dl 
 
 test('index.html: un enlace discreto «Mapa vivo» en el pie lleva a monitor.html; el resto de la pantalla actual no cambia', () => {
   assert.match(INDEX, /<footer class="pie">\n<p id="pie-1"><\/p>\n<p><a href="monitor\.html">Mapa vivo<\/a><\/p>\n<\/footer>/);
-  assert.match(HTML, /<a class="mv-volver" href="\.\/">Control de operación<\/a>/);
+  assert.match(HTML, /<a class="mv-volver" href="index\.html">Control de operación<\/a>/);
   assert.match(INDEX, /<h1 class="valor" id="titulo-pagina" tabindex="-1">CONTROL DE OPERACIÓN<\/h1>/);
   assert.match(PAGINA_CSS, /\.pie a \{ color: #8b99ad; \}/);
 });
@@ -150,7 +150,7 @@ test('CSS: cada clase que el código puede poner tiene regla en alguna de las ho
 });
 
 test('CSS: horizontal (1024 × 600 o más) a página completa sin desplazamiento y vertical en columna; la pantalla actual no se toca', () => {
-  assert.match(CSS, /@media \(orientation: landscape\) and \(min-width: 1024px\) and \(min-height: 600px\) \{[\s\S]*\.mv-pagina \{ max-width: none; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; \}/);
+  assert.match(CSS, /@media \(orientation: landscape\) and \(min-width: 1024px\) and \(min-height: 600px\) \{[\s\S]*\.mv-pagina \{ max-width: none; height: calc\(100vh - var\(--barra-h, 0px\)\); height: calc\(100dvh - var\(--barra-h, 0px\) - env\(safe-area-inset-top, 0px\) - env\(safe-area-inset-bottom, 0px\)\); min-height: 0; overflow: hidden; \}/);
   assert.match(CSS, /\.mv-pagina \{ max-width: 760px;/);
   assert.equal(/(^|\n)(?:body|main|html)\b/.test(CSS), false, 'la hoja no redefine etiquetas globales');
 });
@@ -184,4 +184,20 @@ test('el ciclo no deja pasar un fetch sin plazo ni lee el cuerpo sin mirar el ta
   assert.match(ciclo, /content-length/);
   assert.equal(/reducido/.test(ciclo.replace(/\/\*[\s\S]*?\*\//g, '')), false);
   assert.equal(/matchMedia/.test(readFileSync(join(SITIO, 'app/monitor-principal.mjs'), 'utf8')), false);
+});
+
+test('rotulo del contador de decisiones: «DECIDE DIRECCIÓN», sin el nombre del dueño en ningun texto de monitor.html', () => {
+  assert.match(HTML, /<dt>DECIDE DIRECCIÓN<\/dt><dd id="mv-c-decide">/);
+  assert.equal(new RegExp(['Je', 'lk'].join(''), 'i').test(HTML), false);
+});
+
+test('M2 · monitor.html e index.html: «Saltar al contenido» es lo primero de body y apunta a <main id="principal" tabindex="-1"> (y el salto propio de index.html sigue)', () => {
+  for (const html of [HTML, INDEX]) {
+    assert.match(html, /<body[^>]*>\n<a class="saltar" href="#principal">Saltar al contenido<\/a>\n<noscript>/);
+    assert.equal((html.match(/id="principal"/g) ?? []).length, 1);
+    assert.equal((html.match(/<main\b/g) ?? []).length, 1);
+  }
+  assert.match(HTML, /<main class="mv-main" id="principal" tabindex="-1">/);
+  assert.match(INDEX, /<main id="principal" tabindex="-1">/);
+  assert.match(INDEX, /<a class="saltar" href="#consola">Saltar al flujo de mensajes<\/a>/);
 });

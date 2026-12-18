@@ -835,12 +835,18 @@ test('A2 · el foco recorre las 19 cajas y después las líneas encendidas; el e
     const ys = await page.evaluate(() => [...document.querySelectorAll('#grafo .zona.viva')].map((z) => z.getBoundingClientRect().top));
     assert.deepEqual(ys, [...ys].sort((a, b) => a - b), 'de arriba abajo');
     await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Saltar al contenido', 'M2: el salto va antes que todo');
+    for (const id of ['bn-logo', 'bn-inicio', 'bn-operacion', 'bn-mapa']) {
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), id, 'la barra de tableros va después del salto y en su orden');
+    }
+    await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cerrar sesión');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Saltar al flujo de mensajes', 'el enlace va antes del mapa');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'button', 'y después, la primera caja');
-    await page.focus('.saltar');
+    await page.focus('a.saltar[href="#consola"]');
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'consola');
   });

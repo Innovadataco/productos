@@ -10,8 +10,10 @@ import { readFileSync } from 'node:fs';
 import { iniciarServidor } from '../servidor.mjs';
 import { INTERVALO_MS, PLAZO_LECTURA_MS } from '../../../sitio/app/monitor-ciclo.mjs';
 import { abrirNavegador, abrirPagina, crearProveedor, hastaDom } from './navegador.mjs';
+import { PETICIONES_DEL_MAPA } from './tableros-apoyo.mjs';
 
 const FIXTURE = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
+const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.url), 'utf8');
 const CAPTURAS = process.env.CAPTURAS_MAPA ?? '';
 const PISO_LETRA_PX = 8.5;
 const TAMANOS_HORIZONTALES = Object.freeze([[1366, 768], [1440, 900]]);
@@ -34,7 +36,7 @@ function monitorCon(mutar) { const o = JSON.parse(FIXTURE); mutar?.(o); return J
 async function conMapa({ cuerpo = monitorCon(), estado = 200, ...vista }, fn) {
   const ctl = crearProveedor(cuerpo);
   ctl.estado = estado;
-  const servidor = await iniciarServidor({ monitor: ctl.proveedor });
+  const servidor = await iniciarServidor({ monitor: ctl.proveedor, foto: crearProveedor(FOTO).proveedor });
   const p = await abrirPagina(navegador, servidor, vista);
   try {
     await p.page.addInitScript(() => {
@@ -66,7 +68,7 @@ test('carga el fixture: 5 filas de proyecto, 3 contadores con su texto, CEO IDC 
   await conMapa({}, async ({ page }) => {
     assert.equal(await page.locator('#mv-filas > li').count(), 5);
     const contadores = await page.evaluate(() => [...document.querySelectorAll('.mv-contador')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('dd')?.textContent}`));
-    assert.deepEqual(contadores, ['TRABAJANDO=2', 'EN REVISIÓN=1', 'DECIDE JELK=1']);
+    assert.deepEqual(contadores, ['TRABAJANDO=2', 'EN REVISIÓN=1', 'DECIDE DIRECCIÓN=1']);
     assert.equal(await page.locator('#mv-bandas section').count(), 3);
     assert.equal(await page.locator('#mv-bandas .mv-pastilla').count(), 10);
     assert.equal(await page.textContent('#mv-ceo-estado'), 'ESPERANDO');
@@ -76,13 +78,13 @@ test('carga el fixture: 5 filas de proyecto, 3 contadores con su texto, CEO IDC 
   });
 });
 
-test('solo pide lo suyo: el documento, dos hojas, sus módulos y monitor.json; nada ajeno', async () => {
+test('solo pide lo suyo: el documento, sus hojas y módulos, monitor.json y la foto de la barra; nada ajeno', async () => {
   await conMapa({}, async ({ page, peticiones, servidor }) => {
     await page.waitForLoadState('load');
-    const rutas = peticiones.map((/** @type {string} */ u) => u.replace(servidor.url, '')).sort();
-    assert.ok(rutas.includes('/monitor.json'));
-    assert.ok(rutas.every((/** @type {string} */ r) => r === '/monitor.html' || r === '/estilos/pagina.css' || r === '/estilos/monitor.css' || r === '/monitor.json' || /^\/app\/[a-z-]+\.mjs$/.test(r)), rutas.join(' '));
+    const rutas = [...new Set(peticiones.map((/** @type {string} */ u) => u.replace(servidor.url, '')))].sort();
+    assert.deepEqual(rutas, PETICIONES_DEL_MAPA);
     assert.equal(rutas.some((/** @type {string} */ r) => r.includes('eventos')), false, 'sin SSE');
+    assert.equal(peticiones.filter((/** @type {string} */ u) => u.endsWith('/foto.json')).length, 1, 'la barra lee la foto una vez al cargar');
   });
 });
 
@@ -160,7 +162,8 @@ test('pausar detiene el sondeo y reanudar lo retoma; es solo del navegador (no h
     assert.match(await page.textContent('#mv-pie') ?? '', /se actualiza cada 5 s/);
     for (let i = 0; i < 50 && ctl.lecturas === antes; i += 1) await new Promise((r) => setTimeout(r, 20));
     assert.ok(ctl.lecturas > antes, 'reanudado: lee al instante');
-    assert.equal(peticiones.filter((/** @type {string} */ u) => !/monitor|estilos|\/app\//.test(u)).length, 0);
+    const ajenas = peticiones.map((/** @type {string} */ u) => u.replace(c.servidor.url, '')).filter((/** @type {string} */ r) => !PETICIONES_DEL_MAPA.includes(r));
+    assert.deepEqual(ajenas, [], 'ninguna petición fuera de las del Mapa (ni de pausa)');
   });
 });
 

@@ -33,6 +33,8 @@ const PASO_MS = 20;
 const ESPERA_MS = 5000;
 const EN_VIVO = 'EN VIVO · foto 10:20';
 const RECONECTANDO = 'RECONECTANDO · foto 10:20';
+/** Ruta del Control de operación: `/` ahora es el Home. */
+const CONSOLA = '/index.html';
 const AMBAR = 'rgb(245, 158, 11)';
 
 /** @type {any} */ let navegador;
@@ -115,7 +117,7 @@ async function conEntorno({ abierto = true, reducido = false, ahoraMs = AHORA_MS
 
 /** La página carga y queda EN VIVO por el canal (pie «en tiempo real»). @param {any} c */
 async function hastaEnVivo({ page, ir }) {
-  await ir();
+  await ir(CONSOLA);
   await esperarTexto(page, '#barra-estado', EN_VIVO);
   await page.waitForFunction(() => document.querySelector('#pie-1')?.textContent?.includes('en tiempo real') === true, null, { timeout: ESPERA_MS });
 }
@@ -137,6 +139,7 @@ test('(i) llega `foto` por el canal: EN VIVO y «en tiempo real»; en más de un
     await avanzarConLatidos(c, INTERVALO_LECTURA_MS + MS_SEGUNDO);
     assert.equal(await textoDe(c.page, '#barra-estado'), EN_VIVO);
     assert.equal(c.proxy.cuenta('/foto.json'), 1, 'con el canal sano la lectura periódica no pide la foto');
+    assert.equal(await textoDe(c.page, '#bn-vivo'), 'En vivo · foto de 10:20', 'la barra de tableros copia el estado de la consola y no pide la foto');
     assert.ok(c.proxy.eventos('ping') >= INTERVALO_LECTURA_MS / MS_SEGUNDO);
     assert.deepEqual(c.errores, []);
   });
@@ -178,6 +181,7 @@ test('(iii) el proxy corta /eventos: RECONECTANDO; +1 minuto = +1 lectura de /fo
     await hastaEnVivo(c);
     c.proxy.cortar();
     await esperarTexto(c.page, '#barra-estado', RECONECTANDO);
+    assert.equal(await textoDe(c.page, '#bn-vivo'), 'Reconectando · foto de 10:20', 'B9: reconectando, la barra no dice «En vivo» y muestra la hora de la foto');
     assert.equal(await c.page.evaluate(() => getComputedStyle(document.querySelector('#barra-estado')).color), AMBAR);
     const lecturas = c.proxy.cuenta('/foto.json');
     await c.page.clock.runFor(INTERVALO_LECTURA_MS);
@@ -192,6 +196,7 @@ test('(iii) el proxy corta /eventos: RECONECTANDO; +1 minuto = +1 lectura de /fo
     await c.page.clock.runFor(MS_SEGUNDO);
     await esperarTexto(c.page, '#barra-estado', 'SIN DATOS', true);
     assert.equal(await textoDe(c.page, '#estado-vivo'), 'SIN DATOS');
+    await c.page.waitForFunction(() => document.getElementById('bn-vivo')?.textContent === 'SIN DATOS', null, { timeout: ESPERA_MS });
     c.proxy.dejarPasar();
     assert.deepEqual(c.errores, []);
   });
@@ -273,7 +278,7 @@ test('(vii) con login: la cookie de prueba abre el canal (EN VIVO); sin cookie /
     assert.deepEqual(c.errores, []);
   });
   await conEntorno({ abierto: false }, async (c) => {
-    await c.ir();
+    await c.ir(CONSOLA);
     await c.page.waitForURL(/\/login$/, { timeout: ESPERA_MS });
     const sinCookie = await fetch(`${c.proxy.url}/eventos`);
     await sinCookie.body?.cancel();

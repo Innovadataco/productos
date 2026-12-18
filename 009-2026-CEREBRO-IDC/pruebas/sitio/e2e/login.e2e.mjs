@@ -55,6 +55,8 @@ test('login real: sin sesión va al formulario; clave mala lo repite; la buena e
     await page.waitForURL(`${base}/`);
     const [cookie] = await contexto.cookies();
     assert.deepEqual([cookie.name, cookie.httpOnly, cookie.secure, cookie.sameSite, cookie.path], ['__Host-cerebro', true, true, 'Strict', '/']);
+    assert.equal(await page.locator('#home-saludo').count(), 1, 'tras entrar, «/» es el Home');
+    await page.goto(`${base}/index.html`);
     await page.waitForFunction(() => !document.body.classList.contains('estado-cargando'), null, { timeout: 5000 });
     await Promise.all([page.waitForURL(`${base}/login`), page.click('.cab-fila button')]);
     assert.deepEqual(await contexto.cookies(), []);

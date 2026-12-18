@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { cuerpoLogin, iniciarSesion, USUARIO_PRUEBA, CLAVE_PRUEBA, NOMBRE_COOKIE, crearArchivoAcceso, crearRaiz, pedir, pedirCrudo } from './ayuda.mjs';
 import { FOTO_BASE } from './ayuda-eventos.mjs';
 import { arrancar } from '../../servidor/servidor.mjs';
+import { INDICE } from '../../servidor/constantes.mjs';
 
 const SERVIDOR = fileURLToPath(new URL('../../servidor/servidor.mjs', import.meta.url));
 const ESPERA_MS = 10 * 1000;
@@ -39,7 +40,7 @@ async function lanzar(raiz, puerto, acceso) {
 }
 
 test('9. arranca con la línea exacta, y peticiones normales y malas no escriben nada', async () => {
-  const t = await crearRaiz({ 'index.html': 'hola', 'foto.json': FOTO_BASE });
+  const t = await crearRaiz({ [INDICE]: 'hola', 'foto.json': FOTO_BASE });
   const puerto = await puertoLibre();
   const s = await lanzar(t.raiz, puerto, await crearArchivoAcceso(t.base));
   try {
@@ -159,7 +160,7 @@ test('si el puerto está ocupado, no arranca y sale con código distinto de 0', 
 });
 
 test('6b. _headers ilegible, incompleto o raro: no arranca (función exportada)', async () => {
-  const t = await crearRaiz({ 'index.html': 'x' });
+  const t = await crearRaiz({ [INDICE]: 'x' });
   const acceso = await crearArchivoAcceso(t.base);
   const base = [
     '/*',

@@ -68,7 +68,7 @@ async function abrirPaginaReal(/** @type {any} */ navegador, /** @type {string} 
     });
   }, MARCA.source);
   await page.clock.install({ time: Date.now() });
-  await page.goto(`${url}/`, { waitUntil: 'load' });
+  await page.goto(`${url}/index.html`, { waitUntil: 'load' });
   return { page, contexto, errores, vistas };
 }
 
