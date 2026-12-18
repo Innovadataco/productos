@@ -73,8 +73,16 @@ const PESOS_DOS_DECIMALES = /^-?(0|[1-9]\d{0,29})\.\d{2}$/;
 const PORCENTAJE_DOS_DECIMALES = /^(100\.00|(0|[1-9]\d?)\.\d{2})$/;
 const pesos2Cumple = (v: unknown): boolean => typeof v === "string" && PESOS_DOS_DECIMALES.test(v) && v !== "-0.00";
 const enteroNoNegativo = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-/** Los meses de los plazos de la 8, en su orden (`PLAZOS_ESCENARIO`, tipos.ts; módulo hoja: la lista va escrita aquí y una prueba la cruza). */
-const MESES_DE_LOS_PLAZOS: readonly number[] = [1, 3, 6, 12];
+/**
+ * Los meses de los plazos de la 8, en su orden (`PLAZOS_ESCENARIO`, tipos.ts). Módulo hoja: no importa el dominio en ejecución, así que la lista va escrita aquí y la ata una prueba REAL que importa las dos y las compara (`formas-valor-hojas.test.ts`).
+ * B6a · T6 · exportada para esa prueba.
+ */
+export const MESES_DE_LOS_PLAZOS: readonly number[] = [1, 3, 6, 12];
+/**
+ * B6a · T2 · el plazo principal: el de la línea principal de la pantalla (`PLAZO_PRINCIPAL_ESCENARIOS`, minimo-cierres.ts, la fuente única; aquí va escrito por la misma razón que la lista de arriba y lo ata la misma prueba).
+ * Sin historia para este plazo la señal entera es SIN_DATO (D2): una INFORMATIVA lo trae siempre con dato.
+ */
+export const MESES_DEL_PLAZO_PRINCIPAL = 3;
 /** Un plazo de la 8: OK con exactamente {meses, estado, probabilidadPct, p5}, o INSUFICIENTE con exactamente {meses, estado, motivo, cierres, minimo} (cierres por debajo del mínimo que se pedía). Sin p50 ni p95 (D3). */
 function plazoCumple(p: unknown, meses: number): boolean {
   if (!esObjeto(p) || p.meses !== meses) return false;
@@ -84,20 +92,37 @@ function plazoCumple(p: unknown, meses: number): boolean {
   }
   return p.estado === "INSUFICIENTE" && llaves.length === 5 && p.motivo === "HISTORIA_INSUFICIENTE" && enteroNoNegativo(p.cierres) && enteroNoNegativo(p.minimo) && p.minimo > 0 && p.cierres < p.minimo;
 }
-const plazosEscenariosCumplen = (v: unknown): boolean => Array.isArray(v) && v.length === MESES_DE_LOS_PLAZOS.length && v.every((p, i) => plazoCumple(p, MESES_DE_LOS_PLAZOS[i]!));
-const hojaCumple = (hoja: Hoja, v: unknown): boolean => {
-  if (hoja === "ladoOrden") return v === "COMPRA" || v === "VENTA";
-  if (hoja === "pesos2") return pesos2Cumple(v);
-  if (hoja === "plazosEscenarios") return plazosEscenariosCumplen(v);
-  if (hoja === "texto") return typeof v === "string";
-  if (hoja === "precioDia") return precioDiaCumple(v);
-  if (hoja === "extremo") return v === "MAXIMO" || v === "MINIMO";
-  if (hoja === "estadoBanda") return v === "REVISADA" || v === "SIN_PRECIO_TRII";
-  if (hoja === "numero") return typeof v === "number" && Number.isFinite(v);
-  if (hoja === "horaONula") return v === null || (typeof v === "string" && HORA.test(v));
-  if (hoja === "cantidadDesde") return cantidadDesdeCumple(v);
-  return typeof v === "boolean";
-};
+/**
+ * Los 4 plazos, cada uno con su forma, y dos invariantes que el dominio cumple por construcción (`senalEscenarios`, escenarios.ts) y que la fila exige también (B6a · T2): el plazo principal (3 meses) es OK (sin historia para él la señal entera es SIN_DATO)
+ * y todos los INSUFICIENTE comparten `cierres` (son los de la misma serie). SIN regla de monotonía entre plazos: no se exige que un plazo INSUFICIENTE arrastre a los de más meses.
+ */
+function plazosEscenariosCumplen(v: unknown): boolean {
+  if (!Array.isArray(v) || v.length !== MESES_DE_LOS_PLAZOS.length || !v.every((p, i) => plazoCumple(p, MESES_DE_LOS_PLAZOS[i]!))) return false;
+  const plazos = v as readonly Record<string, unknown>[];
+  if (plazos[MESES_DE_LOS_PLAZOS.indexOf(MESES_DEL_PLAZO_PRINCIPAL)]!.estado !== "OK") return false;
+  return new Set(plazos.filter((p) => p.estado === "INSUFICIENTE").map((p) => p.cierres)).size <= 1;
+}
+/** Una hoja sin rama es un error de tipos (`default: never`) y, si llegara una en ejecución, no cumple: falla cerrado, nunca pasa como booleano. */
+function hojaCumple(hoja: Hoja, v: unknown): boolean {
+  switch (hoja) {
+    case "ladoOrden": return v === "COMPRA" || v === "VENTA";
+    case "pesos2": return pesos2Cumple(v);
+    case "plazosEscenarios": return plazosEscenariosCumplen(v);
+    case "texto": return typeof v === "string";
+    case "precioDia": return precioDiaCumple(v);
+    case "extremo": return v === "MAXIMO" || v === "MINIMO";
+    case "estadoBanda": return v === "REVISADA" || v === "SIN_PRECIO_TRII";
+    case "numero": return typeof v === "number" && Number.isFinite(v);
+    case "horaONula": return v === null || (typeof v === "string" && HORA.test(v));
+    case "cantidadDesde": return cantidadDesdeCumple(v);
+    case "booleano": return typeof v === "boolean";
+    default: {
+      const hojaSinRama: never = hoja;
+      void hojaSinRama;
+      return false;
+    }
+  }
+}
 /**
  * El valor trae exactamente las claves de alguna de las formas de su señal (la de dividendo se distingue por `cobra`; la de ganancia, por `aplica`), con hojas del tipo que toca.
  * `conUmbral`: las formas de AVISO y SIN_AVISO, que dependen de la versión de las señales (`version`, por omisión «senales-v2»: lo que conocen quienes aún no leen la v3; la fila v7 se valida con «senales-v3»).

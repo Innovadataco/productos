@@ -87,17 +87,22 @@ type Cambios = {
   readonly banda?: unknown;
   readonly recibidas?: Readonly<Record<string, string>>;
   readonly precioActual?: string | null;
+  /** B6a · T1-lado · el lado de la orden de las entradas. Por omisión, el de la 8 de la lista si es INFORMATIVA («COMPRA» → COMPRAR, «VENTA» → VENDER); sin 8 con valor, COMPRAR (el de `entradasFicticias`). */
+  readonly ladoOrden?: "COMPRAR" | "VENDER";
 };
 export const AUSENTE = Symbol("ausente");
 
 /** La fila v7, con la huella recalculada desde las partes. Por omisión: el precio de trii escrito por el dueño (marca en `recibidas`), la banda con su precio y las puntas REVISADA; con `banda` sin precio de trii, las puntas salen SIN_PRECIO_TRII. */
 export function filaV7(cambios: Cambios = {}) {
   const f = copiaJson(filaV6({ ...("umbrales" in cambios ? { umbrales: cambios.umbrales } : {}) })) as unknown as Record<string, any>;
+  const ocho = (cambios.lista ?? LISTA_V7_FICTICIA).find((l) => (l as { clave?: unknown }).clave === "escenarios") as { estado?: unknown; valor?: { lado?: unknown } | null } | undefined;
+  const ladoOrden = cambios.ladoOrden ?? (ocho?.estado === "INFORMATIVA" && ocho.valor?.lado === "VENTA" ? "VENDER" : "COMPRAR");
   const conMarca = !("banda" in cambios) || (cambios.banda !== AUSENTE && (cambios.banda as { precioTrii?: unknown } | null)?.precioTrii !== null);
   f.entradas = {
     ...f.entradas,
+    lado: ladoOrden,
     ...("precioActual" in cambios ? { precioActual: cambios.precioActual } : {}),
-    recibidas: { ...f.entradas.recibidas, ...(conMarca ? { [CLAVE_MARCA]: VALOR_MARCA } : {}), ...cambios.recibidas },
+    recibidas: { ...f.entradas.recibidas, lado: ladoOrden, ...(conMarca ? { [CLAVE_MARCA]: VALOR_MARCA } : {}), ...cambios.recibidas },
   };
   if (cambios.banda !== AUSENTE) f.entradas.banda = copiaJson("banda" in cambios ? cambios.banda : BANDA_CON_PRECIO);
   f.versiones = { ...f.versiones, veredicto: cambios.veredicto ?? VEREDICTO_V7, senales: cambios.senales ?? SENALES_DE_LA_V7, umbrales: "umbrales" in cambios ? cambios.umbrales : { ...UMBRALES_FICTICIOS } };

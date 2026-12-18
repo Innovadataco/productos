@@ -85,9 +85,9 @@ describe("la 8 INFORMATIVA: forma exacta, plazos en el orden 1, 3, 6, 12", () =>
     expect(() => acepta(con8(venta))).not.toThrow();
     expect(() => acepta(con8({ ...venta, lado: "COMPRA" }))).not.toThrow();
   });
-  it("los cuatro plazos INSUFICIENTE (la señal no se descarta aquí: eso lo decide el dominio) valen con su forma", () => {
+  it("B6a · T2 · los cuatro plazos INSUFICIENTE se RECHAZAN: en una INFORMATIVA el plazo de 3 meses tiene que ser OK (sin historia para el de 3 meses la señal entera es SIN_DATO, D2)", () => {
     const todos = [1, 3, 6, 12].map((meses) => ({ meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres: 10, minimo: meses === 12 ? 500 : 250 }));
-    expect(() => acepta(con8({ lado: "COMPRA", referencia: "10.00", plazos: todos }))).not.toThrow();
+    rechaza(con8({ lado: "COMPRA", referencia: "10.00", plazos: todos }));
   });
   it("una cifra negativa del peor 5 % vale; el cero va «0.00» y el «-0.00» no", () => {
     expect(() => acepta(plazosCon((p) => p.map((x, i) => (i === 0 ? { ...x, p5: "-0.01" } : x))))).not.toThrow();
@@ -192,14 +192,22 @@ describe("la 8 SIN_DATO: cada motivo de su lista y solo esos", () => {
       }
     }
   });
-  it("`OCUPADO` y `NO_CALCULADA` valen SOLO en la lista v3 (como LIMITES_DE_BANDA): ni la v1 ni la v2 los traen para ninguna clave, 8 incluida (segunda capa: el filtro de `MOTIVOS_SOLO_V3`)", () => {
+  it("B6a · T4 · la garantía «OCUPADO y NO_CALCULADA solo en la v3» la da el ORDEN, no una lista de motivos: la 8 no está en el orden de la v1 ni de la v2, así que `motivosSinDatoDe` no le da ningún motivo allí (ni esos dos ni los demás)", () => {
     for (const version of ["senales-v1", "senales-v2"]) {
-      for (const clave of ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"]) {
-        for (const motivo of ["OCUPADO", "NO_CALCULADA", "LIMITES_DE_BANDA"]) expect(motivosSinDatoDe(clave, version), `${clave} en ${version}`).not.toContain(motivo);
+      expect(ordenDeSenales(version), version).not.toContain("escenarios");
+      expect(motivosSinDatoDe("escenarios", version), version).toEqual([]);
+      for (const motivo of ["OCUPADO", "NO_CALCULADA"]) {
+        for (const clave of ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"]) expect(motivosSinDatoDe(clave, version), `${clave} en ${version}`).not.toContain(motivo);
       }
     }
     expect(motivosSinDatoDe("escenarios", "senales-v3")).toEqual(expect.arrayContaining(["OCUPADO", "NO_CALCULADA"]));
+  });
+  it("B6a · T4 · el filtro `MOTIVOS_SOLO_V3` es solo el de LIMITES_DE_BANDA (la única señal de la v1 y la v2 con un motivo que nació en la v3): las puntas no lo traen en la v1 ni en la v2 y sí en la v3", () => {
+    for (const version of ["senales-v1", "senales-v2"]) expect(motivosSinDatoDe("puntas", version), version).not.toContain("LIMITES_DE_BANDA");
     expect(motivosSinDatoDe("puntas", "senales-v3")).toContain("LIMITES_DE_BANDA");
+    // y lo que SÍ traen las puntas en la v2 sigue ahí (el filtro no se come lo demás)
+    expect(motivosSinDatoDe("puntas", "senales-v2")).toEqual(expect.arrayContaining(["PUNTAS_NO_ESCRITAS", "SIN_UMBRALES"]));
+    expect(motivosSinDatoDe("puntas", "senales-v1")).not.toContain("SIN_UMBRALES");
   });
   it("`escenarios` no es señal de la v1 ni de la v2: sin motivos allí (cierra); en la v3, los cinco", () => {
     expect(motivosSinDatoDe("escenarios", "senales-v1")).toEqual([]);
@@ -223,9 +231,21 @@ describe("la forma del valor (la tabla que usa el DTO y la lectura)", () => {
     expect(valorCumpleForma("escenarios", null)).toBe(false);
     expect(valorCumpleForma("escenarios", [])).toBe(false);
   });
-  it("el DTO acepta la 8 con el mínimo que le toca a cada plazo (250 en 1, 3 y 6 meses; 500 en 12) y con cualquier mínimo entero positivo coherente", () => {
-    const mini = (meses: number, cierres: number, minimo: number) => ({ meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres, minimo });
-    expect(() => acepta(con8({ lado: "COMPRA", referencia: "1.00", plazos: [mini(1, 249, 250), mini(3, 249, 250), mini(6, 249, 250), mini(12, 499, 500)] }))).not.toThrow();
+  const mini = (meses: number, cierres: number, minimo: number) => ({ meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres, minimo });
+  const ok = (meses: number) => ({ meses, estado: "OK", probabilidadPct: "50.00", p5: "-1.00" });
+  it("B6a · T2 · el DTO acepta la 8 con el 12 meses INSUFICIENTE con el mínimo que le toca (500) y con cualquier mínimo entero positivo coherente; 6 y 12 INSUFICIENTE valen si comparten `cierres`", () => {
+    expect(() => acepta(con8({ lado: "COMPRA", referencia: "1.00", plazos: [ok(1), ok(3), ok(6), mini(12, 499, 500)] }))).not.toThrow();
+    expect(() => acepta(con8({ lado: "VENTA", referencia: "1.00", plazos: [ok(1), ok(3), mini(6, 300, 400), mini(12, 300, 500)] }))).not.toThrow();
+  });
+  it("B6a · T2 · el plazo de 3 meses INSUFICIENTE se rechaza aunque los demás den dato o sean INSUFICIENTE con su mínimo (la señal entera sería SIN_DATO)", () => {
+    rechaza(con8({ lado: "COMPRA", referencia: "1.00", plazos: [ok(1), mini(3, 249, 250), ok(6), ok(12)] }));
+    rechaza(con8({ lado: "COMPRA", referencia: "1.00", plazos: [mini(1, 249, 250), mini(3, 249, 250), mini(6, 249, 250), mini(12, 249, 500)] }));
+    rechaza(con8({ lado: "VENTA", referencia: "1.00", plazos: [ok(1), mini(3, 249, 250), mini(6, 249, 250), mini(12, 249, 500)] }));
+  });
+  it("B6a · T2 · todos los INSUFICIENTE comparten `cierres` (son los de la misma serie): con valores distintos se rechaza; con el mismo, vale", () => {
+    rechaza(con8({ lado: "COMPRA", referencia: "1.00", plazos: [ok(1), ok(3), mini(6, 300, 400), mini(12, 299, 500)] }));
+    rechaza(con8({ lado: "COMPRA", referencia: "1.00", plazos: [ok(1), ok(3), mini(6, 299, 400), mini(12, 300, 500)] }));
+    expect(() => acepta(con8({ lado: "COMPRA", referencia: "1.00", plazos: [ok(1), ok(3), mini(6, 299, 400), mini(12, 299, 500)] }))).not.toThrow();
   });
   it("la lista de líneas con la 8 sin dato por completo (como sale sin cierres) se copia con las otras siete intactas", () => {
     const base = acepta(LISTA_V7_FICTICIA);

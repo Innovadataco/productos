@@ -21,6 +21,7 @@ import { SEMILLA_PANTALLA, TRAYECTORIAS_PANTALLA } from "@/app/proyecciones/cont
 import { calendarioConRespaldo } from "@/app/_comun/calendario-con-respaldo";
 import type { PedidoSimulacion } from "@/operar/pantalla/entrada";
 import type { PrecioVerificado } from "@/app/operar/serializar-simulacion";
+import { LADO_DE_LA_ORDEN } from "@/operar/simulador/tipos";
 import { respuestaDueno, respuestaDuenoConErrores } from "@/operar/pantalla/respuesta-simulacion";
 import { DECISION_MAX_BYTES, decisionCalculada, simularEnServidor, type SimulacionServidor } from "@/operar/pantalla/simular-servidor";
 import { COMISIONISTA_DUENO } from "./comisionista-dueno";
@@ -118,7 +119,7 @@ export async function calcularSenales(
     return senalesDelDueno(foto, {
       instrumentoId: pedido.operacion.instrumentoId,
       nemotecnico: operadaParaSenales.nemotecnico,
-      lado: pedido.operacion.lado === "COMPRAR" ? "COMPRA" : "VENTA",
+      lado: LADO_DE_LA_ORDEN[pedido.operacion.lado],
       cantidad: pedido.operacion.cantidad,
       precio: pedido.operacion.precioLimite,
       tenencia: operadaParaSenales.cantidad,

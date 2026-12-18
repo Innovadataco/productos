@@ -2,14 +2,14 @@
  * E2' · D-039 fase 2 · la vista de las señales del dueño: de `SenalesDueno` (DTO cerrado, sin color) a las líneas de «Ver detalle», a la línea de lo que no tiene dato (vista
  * principal y final del detalle) y a la marca de cierres no verificados. Puro y determinista; todo texto sale de textos-senales.ts. E3' · T6: las líneas con aviso y sin aviso (v6, con su
  * umbral) se leen si cumplen su forma; el color no viaja: «aviso» sale del estado de aviso y solo de él, y «Sin avisos» solo con la tabla a la vista (ninguna con umbral en SIN_UMBRALES,
- * GATE #3). `null` = las señales se degradaron (D9). E3b (a) · A5: la pantalla pinta el orden y lee la forma de la VERSIÓN de la fila (`ordenDeSenales(version)`): la v3 trae siete señales (la 5 «historia» entre la ganancia
- * real y la tendencia, y las puntas con el estado de su banda); la v1 y la v2 (solo lectura) siguen con las seis de siempre.
+ * GATE #3). `null` = las señales se degradaron (D9). E3b (a) · A5: la pantalla pinta el orden y lee la forma de la VERSIÓN de la fila (`ordenDeSenales(version)`): la v3 trae ocho señales (la 5 «historia» entre la ganancia
+ * real y la tendencia, las puntas con el estado de su banda y, al final, la 8 «escenarios»); la v1 y la v2 (solo lectura) siguen con las seis de siempre.
  */
 import { Prisma } from "@prisma/client";
 import { dolares } from "@/datos-oficiales/decretos/moneda";
 import type { LineaSenalDueno, SenalesDueno } from "@/operar/guardadas/dto-dueno";
 import { ENTERO_CANTIDAD_DESDE, umbralCumple, valorCumpleForma, type VersionForma } from "@/operar/guardadas/formas-valor";
-import { MINIMO_CIERRES_ESCENARIOS, MINIMO_CIERRES_HISTORIA, MINIMO_CIERRES_TENDENCIA, VENTANA_DIAS_HISTORIA } from "@/operar/senales/minimo-cierres";
+import { MINIMO_CIERRES_ESCENARIOS, MINIMO_CIERRES_HISTORIA, MINIMO_CIERRES_TENDENCIA, PLAZO_PRINCIPAL_ESCENARIOS, VENTANA_DIAS_HISTORIA } from "@/operar/senales/minimo-cierres";
 import { ORDEN_SENALES, ordenDeSenales } from "@/operar/senales/orden-senales";
 import { esEstadoAviso, esEstadoConUmbral, ESTADOS_BANDA, MOTIVOS_SIN_DATO, type ClaveSenal, type EstadoSenal, type MotivoSinDatoDe, type PlazoEscenarioV3, type ValorEscenariosV3 } from "@/operar/senales/tipos";
 import { fecha } from "../../tablero/formato";
@@ -66,18 +66,16 @@ type LineaDeLista = LineaSenalDueno;
 const deClave = <C extends LineaDeLista["clave"]>(lista: readonly LineaDeLista[], clave: C): Extract<LineaDeLista, { clave: C }> | undefined =>
   lista.find((x): x is Extract<LineaDeLista, { clave: C }> => x.clave === clave);
 
-/** El orden VIGENTE (el de la v3: siete), el del módulo hoja (una sola fuente con el DTO). El de cada fila sale de su versión: `ordenDeSenales(version)`. */
+/** El orden VIGENTE (el de la v3: ocho), el del módulo hoja (una sola fuente con el DTO). El de cada fila sale de su versión: `ordenDeSenales(version)`. */
 export const ORDEN_LINEAS = ORDEN_SENALES;
 type ClaveLinea = (typeof ORDEN_LINEAS)[number];
 
-/** El plazo con el que la 8 decide si tiene dato (el de la línea principal): 3 meses. */
-export const MESES_PRINCIPAL = 3;
 type MotivoLinea = MotivoSinDatoDe<ClaveLinea>;
 /** Las palabras de cada motivo de «sin dato»: exhaustivo; un motivo nuevo en MOTIVOS_SIN_DATO no compila sin su texto. `conPosicion` solo importa para SIN_DECRETO (D2). */
 const PALABRAS: Readonly<Record<MotivoLinea, (clave: ClaveLinea, conPosicion: boolean) => string>> = {
   SIN_DECRETO: (_c, conPosicion) => (conPosicion ? S.SIN_DECRETO_CON_POSICION : S.SIN_DECRETO_SIN_POSICION),
   PROXIMA_EX_SIN_EFECTIVO: () => S.PROXIMA_EX_SIN_EFECTIVO,
-  // la 8 sin tarifa no tiene referencia (ni precio para no perder ni lo que recibe hoy): su texto es propio y distinto del de la 2, la 3 y la 4.
+  // la 8 sin referencia (B6a · T15: sin tarifa, o la señal 3 sin dato, o el equilibrio sin calcular; ni precio para no perder ni lo que recibe hoy): su texto es propio y distinto del de la 2, la 3 y la 4.
   TARIFA: (clave) => (clave === "ganancia-real" ? S.FALTA_TARIFA_GANANCIA : clave === "escenarios" ? S.FALTA_TARIFA_ESCENARIOS : S.FALTA_TARIFA_TRII),
   TARIFA_INVIABLE: () => S.TARIFA_INVIABLE,
   AJUSTE_NO_CIERRA: () => S.AJUSTE_NO_CIERRA,
@@ -87,7 +85,7 @@ const PALABRAS: Readonly<Record<MotivoLinea, (clave: ClaveLinea, conPosicion: bo
   // la 8 mira el plazo de 3 meses: su mínimo sale de MINIMO_CIERRES_ESCENARIOS (nunca un literal).
   HISTORIA_INSUFICIENTE: (clave) =>
     clave === "historia" ? S.historiaInsuficienteAnual(MINIMO_CIERRES_HISTORIA, VENTANA_DIAS_HISTORIA)
-      : clave === "escenarios" ? S.historiaInsuficienteEscenarios(S.plazoMeses(MESES_PRINCIPAL), MINIMO_CIERRES_ESCENARIOS[MESES_PRINCIPAL])
+      : clave === "escenarios" ? S.historiaInsuficienteEscenarios(S.plazoMeses(PLAZO_PRINCIPAL_ESCENARIOS), MINIMO_CIERRES_ESCENARIOS[PLAZO_PRINCIPAL_ESCENARIOS])
       : S.historiaInsuficiente(MINIMO_CIERRES_TENDENCIA),
   // la 5 no emite EVENTO_EN_VENTANA (spec E3b, 17-12) y no tiene texto autorizado: si llegara, se dice sin inventar.
   EVENTO_EN_VENTANA: () => S.MOTIVO_DESCONOCIDO,

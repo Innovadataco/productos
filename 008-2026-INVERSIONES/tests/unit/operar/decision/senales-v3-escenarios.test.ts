@@ -110,9 +110,10 @@ describe("la 8 · un plazo insuficiente dice los cierres y el mínimo que salen 
     expect(con(0, 321)).toMatch(/\(0 de 321 cierres\)$/);
   });
   it("cualquier plazo puede ser el insuficiente, sin cifras de probabilidad ni de p5 en él", () => {
-    const t = texto8(valorCon({ plazos: [plazoCorto(1, 100, 250), plazoOk(3, "52.00", "-1.00"), plazoOk(6, "55.00", "-1.00"), plazoCorto(12, 410, 500)] }));
+    const t = texto8(valorCon({ plazos: [plazoCorto(1, 100, 250), plazoOk(3, "52.00", "-1.00"), plazoOk(6, "55.00", "-1.00"), plazoCorto(12, 100, 500)] }));
+    // B6a · T2 · todos los INSUFICIENTE comparten los `cierres` de la misma serie (100); cada uno trae su mínimo.
     expect(t).toContain("estar sobre $ 15.460 · 1 mes: historia insuficiente (100 de 250 cierres) · 3 meses: 52 %");
-    expect(t).toMatch(/ · 12 meses: historia insuficiente \(410 de 500 cierres\)$/);
+    expect(t).toMatch(/ · 12 meses: historia insuficiente \(100 de 500 cierres\)$/);
   });
 });
 
@@ -123,7 +124,7 @@ describe("la 8 en SIN_DATO · el nombre, el motivo y la lista de nombres", () =>
     HISTORIA_INSUFICIENTE: `historia insuficiente para 3 meses: menos de ${MINIMO_3} cierres`,
     SIN_CIERRES: "la especie no tiene cierres guardados",
     OCUPADO: "el cálculo estaba ocupado en ese momento",
-    TARIFA: "sin la tarifa de Trii no hay referencia",
+    TARIFA: "sin precio de referencia para esta orden",
     NO_CALCULADA: "el cálculo con la historia falló en esta simulación",
   };
   const sinDatoDe = (motivo: string, lista: readonly Obj[] = LISTA_V3_CON_TABLA) => aVistaSenales(senalesDuenoV3(conSenal(lista, ochoSinDato(motivo))))!;

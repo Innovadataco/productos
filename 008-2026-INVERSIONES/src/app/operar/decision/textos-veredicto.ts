@@ -52,8 +52,6 @@ export const TEXTOS_VEREDICTO = {
   // probabilidad
   NOTA_COMPRA: "Simulación con la historia de cierres de la especie; no es una predicción. Es la probabilidad de que el precio esté en el equilibrio o por encima.",
   NOTA_VENTA: "Simulación con la historia de cierres de la especie; no es una predicción. Supone mantener las acciones y venderlas en cada plazo: es la probabilidad de recibir más de lo que recibe hoy. La comisión futura se calcula con la tarifa de hoy.",
-  SIN_CIERRES: "La especie no tiene cierres guardados: no se calcula la probabilidad.",
-  SIN_TARIFA_PROBABILIDAD: "Sin tarifa de comisión no se calcula la probabilidad ni la ganancia.",
   // dividendo
   SIN_DECRETO: "No hay decreto de dividendo próximo cargado para esta especie.",
   SOLO_USD: "Hay un decreto de dividendo solo en USD: no se convierte a pesos y no entra al cálculo del dividendo.",

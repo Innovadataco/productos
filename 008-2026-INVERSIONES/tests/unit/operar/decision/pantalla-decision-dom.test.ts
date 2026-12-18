@@ -144,7 +144,7 @@ describe("la zona de decisión · los plegados, todos cerrados", () => {
   });
   it("sin dato (sin tarifa): el motivo queda dentro del detalle plegado, no en una línea a la vista", async () => {
     await pintar(compra({ tarifas: {} }));
-    expect(texto(plegado("calculo"))).toContain("Sin dato: escenarios, sin la tarifa de Trii no hay referencia");
+    expect(texto(plegado("calculo"))).toContain("Sin dato: escenarios, sin precio de referencia para esta orden");
     expect(visible(zona())).not.toContain("cárguela");
   });
 });

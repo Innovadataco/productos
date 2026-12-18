@@ -30,10 +30,10 @@ const FILA_MARCADA = await filaDelLector({ ...UMBRALES_FICTICIOS, puntasBandaPct
 const BASE_VERSIONES = { instanteCalculo: new Date("2027-03-02T15:26:40.000Z"), hoy: new Date("2027-03-02T00:00:00Z"), cierre: null, tarifas: {}, semilla: 1, trayectorias: 2 };
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
 const origen = (lista: readonly unknown[] = LISTA_V7_FICTICIA) => ({ lista: lista.map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } }) as never;
-const partes = (lista: readonly unknown[] = LISTA_V7_FICTICIA) => {
+const partes = (lista: readonly unknown[] = LISTA_V7_FICTICIA, ladoOrden: "COMPRAR" | "VENDER" = "COMPRAR") => {
   const base = entradasFicticias(null);
   return {
-    entradas: copiarEntradasDueno({ ...base, recibidas: { ...base.recibidas, [CLAVE_MARCA]: VALOR_MARCA } }, FILA_MARCADA),
+    entradas: copiarEntradasDueno({ ...base, lado: ladoOrden, recibidas: { ...base.recibidas, lado: ladoOrden, [CLAVE_MARCA]: VALOR_MARCA } }, FILA_MARCADA),
     precio: copiarPrecioDueno(precioFicticio()),
     versiones: copiarVersionesDueno(versionesDeDueno(BASE_VERSIONES, null), FILA_MARCADA),
     resultado: copiarResultadoDueno({
@@ -101,6 +101,8 @@ describe("la lectura valida la 8 con la misma tabla (una fila guardada manipulad
   it.each([
     ["p50 en un plazo (lo ataja el DTO cerrado: la clave no existe en el esquema)", { ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, plazos: VALOR_ESCENARIOS_FICTICIO.plazos.map((p, i) => (i === 0 ? { ...p, p50: "1.00" } : p)) } }, "FORMA:resultado"],
     ["3 plazos", { ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, plazos: VALOR_ESCENARIOS_FICTICIO.plazos.slice(0, 3) } }],
+    ["B6a · T2 · el plazo de 3 meses INSUFICIENTE (la señal entera sería SIN_DATO)", { ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, plazos: VALOR_ESCENARIOS_FICTICIO.plazos.map((p, i) => (i === 1 ? { meses: 3, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres: 300, minimo: 400 } : p)) } }],
+    ["B6a · T2 · dos INSUFICIENTE con `cierres` distintos", { ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, plazos: VALOR_ESCENARIOS_FICTICIO.plazos.map((p, i) => (i === 2 ? { meses: 6, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres: 299, minimo: 400 } : p)) } }],
     ["plazos en otro orden", { ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, plazos: [...VALOR_ESCENARIOS_FICTICIO.plazos].reverse() } }],
     ["una cifra con notación científica", { ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, referencia: "2.2e3" } }],
     ["la 8 con umbral", { ...LINEA_ESCENARIOS_FICTICIA, umbral: { valor: "1", unidad: "%" } }],
@@ -115,6 +117,52 @@ describe("la lectura valida la 8 con la misma tabla (una fila guardada manipulad
     const leida = leerSenalesGuardadas(f.resultado, f.versiones);
     if (leida.tipo !== "CON_SENALES") throw new Error("se esperaban señales");
     expect(leida.lista[7]).toMatchObject({ clave: "escenarios", color: "NEUTRO", umbral: null });
+  });
+});
+
+// B6a · T1-lado · el `lado` de la 8 INFORMATIVA («COMPRA» o «VENTA») y el de la orden de las entradas («COMPRAR» o «VENDER») dicen lo mismo, en las DOS rutas: la que escribe (`armarFilaDueno`) y la que lee (`leerFilaGuardada`).
+// Una fila con la 8 de venta en una compra (o al revés) es una contradicción: la pantalla la tendría que degradar a «sin dato» sin avisar. Con la 8 SIN_DATO no hay lado que cruzar.
+describe("T1-lado · el lado de la 8 INFORMATIVA es el de la orden de las entradas", () => {
+  const ocho = (lado: string) => ({ ...LINEA_ESCENARIOS_FICTICIA, valor: { ...VALOR_ESCENARIOS_FICTICIO, lado } });
+  const listaCon = (linea: unknown) => [...sinOcho, linea];
+  const filaLeida = (ladoOrden: "COMPRAR" | "VENDER", linea: unknown) => {
+    const f = filaV7({ lista: listaCon(linea) });
+    f.entradas = { ...f.entradas, lado: ladoOrden, recibidas: { ...f.entradas.recibidas, lado: ladoOrden } };
+    f.huella = huellaSimulacion({ formato: f.formato, entradas: f.entradas, precio: f.precio, versiones: f.versiones });
+    return f;
+  };
+  const escribe = (ladoOrden: "COMPRAR" | "VENDER", linea: unknown) => armarFilaDueno(partes(listaCon(linea), ladoOrden));
+  const falloDeEscritura = (ladoOrden: "COMPRAR" | "VENDER", linea: unknown): string => {
+    try {
+      escribe(ladoOrden, linea);
+      return "NO_LANZA";
+    } catch (e) {
+      return e instanceof ErrorFilaSimulacion ? `${e.code}:${e.campo}` : `OTRO:${String(e)}`;
+    }
+  };
+  const CASOS = [
+    ["COMPRAR", "COMPRA", true],
+    ["VENDER", "VENTA", true],
+    ["COMPRAR", "VENTA", false],
+    ["VENDER", "COMPRA", false],
+  ] as const;
+  it.each(CASOS)("LECTURA · orden %s con la 8 de %s: %s", (ladoOrden, lado8, vale) => {
+    expect(falloDeLectura(filaLeida(ladoOrden, ocho(lado8)))).toBe(vale ? "NO_LANZA" : "FORMA:entradas.lado");
+  });
+  it.each(CASOS)("ESCRITURA · orden %s con la 8 de %s: %s", (ladoOrden, lado8, vale) => {
+    expect(falloDeEscritura(ladoOrden, ocho(lado8))).toBe(vale ? "NO_LANZA" : "FORMA:entradas.lado");
+  });
+  it("la 8 SIN_DATO no tiene lado: con cualquier orden, en las dos rutas, la fila vale", () => {
+    for (const ladoOrden of ["COMPRAR", "VENDER"] as const) {
+      for (const motivo of ["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"]) {
+        expect(falloDeLectura(filaLeida(ladoOrden, lineaEscenariosSinDato(motivo))), `lee ${ladoOrden} ${motivo}`).toBe("NO_LANZA");
+        expect(falloDeEscritura(ladoOrden, lineaEscenariosSinDato(motivo)), `escribe ${ladoOrden} ${motivo}`).toBe("NO_LANZA");
+      }
+    }
+  });
+  it("lo que lee `leerSenalesGuardadas` (la otra ruta de lectura, sin las entradas) no cruza: el cruce es de la fila entera", () => {
+    const f = filaLeida("VENDER", ocho("COMPRA"));
+    expect(() => leerSenalesGuardadas(f.resultado, f.versiones)).not.toThrow();
   });
 });
 

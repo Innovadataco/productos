@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { escenariosEspecie } from "@/operar/decision/escenarios-especie";
 import { equilibrioDeCompra } from "@/operar/decision/equilibrio";
 import { mantenerContraNetoDeHoy } from "@/operar/decision/neto-hoy";
-import { decisionDesdeEscenarios } from "@/operar/decision/probabilidad";
+import { decisionDesdeEscenarios, gananciaNeta } from "@/operar/decision/probabilidad";
 import { desgloseConTarifa } from "@/operar/simulador/tarifa";
 import { senalNoPerder } from "@/operar/senales/no-perder";
 import {
@@ -22,6 +22,7 @@ import {
 } from "@/operar/senales/escenarios";
 import { MINIMO_CIERRES_ESCENARIOS } from "@/operar/senales/minimo-cierres";
 import { MINIMO_DIAS } from "@/proyecciones/metodo";
+import { Prisma } from "@prisma/client";
 import { dosLados, SIN_COMISION } from "./apoyo/tarifas.ficticio";
 import { tarifaSimple } from "../tarifa/apoyo/tarifa.ficticio";
 import { D, entradaReal, escenariosFabricados, escenariosReales, preciosDe, type PreciosPorPlazo } from "./apoyo/escenarios.ficticio";
@@ -215,6 +216,68 @@ describe("D3 · venta: probabilidad de recibir más que hoy (neto de hoy) y peor
     const s = venta(500);
     if (s.estado !== "INFORMATIVA") throw new Error("esperaba INFORMATIVA");
     expect(s.valor.referencia).toBe("85125.00");
+  });
+});
+
+// ---------------------------------------------------------------- B6a · (P) · la venta mide contra el neto EXACTO, no contra la referencia redondeada
+// La referencia que se escribe en la fila (lo que la pantalla llama «Recibe») sale de la comisión a centavos y a veces difiere en un centavo del neto exacto del motor. Las cifras de CADA plazo (probabilidad y peor 5 %) se siguen midiendo contra el neto
+// exacto, como en `mantenerContraNetoDeHoy`: aquí se prueba con el caso fijo de 61 acciones a $ 999,995 (valor 60.999,695; comisión 166,5902; neto exacto 60.833,1048; referencia «60833.11») y trayectorias hechas para que medir contra la referencia dé OTRAS cifras.
+describe("(P) venta · la probabilidad y el peor 5 % de cada plazo son los del neto EXACTO (no los de la referencia redondeada)", () => {
+  const tarifas = { COMPRA: tarifaSimple("COMPRA"), VENTA: tarifaSimple("VENTA") };
+  const orden: OrdenEscenarios = { lado: "VENTA", cantidad: 61n, precio: D("999.995"), tarifas };
+  /** Un precio entre el neto exacto (60.833,1048) y la referencia (60.833,11): «mayor que hoy» contra el exacto, no contra la referencia. */
+  const ENTRE = 999.99505;
+  // n = 21 por plazo (el p5 cae en el 2.º menor). El 2.º menor de cada plazo es el que fija el peor 5 %: elegidos para que el neto exacto y la referencia den centavos distintos.
+  const plazo = (segundoMenor: number, entre: number, arriba: number): number[] => {
+    const lista = [500, segundoMenor, ...Array.from({ length: entre }, () => ENTRE), ...Array.from({ length: arriba }, () => 1100), ...Array.from({ length: 19 - entre - arriba }, () => 950)];
+    return [...lista.slice(7), ...lista.slice(0, 7)];
+  };
+  const PRECIOS_61: PreciosPorPlazo = { 1: plazo(900.02, 1, 15), 3: plazo(900.03, 0, 10), 6: plazo(900.04, 2, 5), 12: plazo(900.08, 0, 8) };
+  const escenarios = escenariosFabricados(PRECIOS_61);
+  const senal = senalEscenarios({ corrida: { estado: "CORRIDA", escenarios, cierres: 500 }, orden });
+  const motor = mantenerContraNetoDeHoy({ cantidad: 61n, precioLimite: D("999.995"), tarifaVenta: tarifas.VENTA!, trayectorias: escenarios.precios });
+
+  it("el caso: la referencia que se guarda es «60833.11» y el neto exacto del motor es 60.833,1048 (control: no son lo mismo)", () => {
+    if (senal.estado !== "INFORMATIVA") throw new Error("esperaba INFORMATIVA");
+    expect(senal.valor.referencia).toBe("60833.11");
+    expect(motor.netoHoy.toFixed()).toBe("60833.1048");
+    expect(motor.netoHoy.toFixed(2)).toBe("60833.10");
+  });
+  it("cada plazo: probabilidad y p5 son EXACTAMENTE los de una llamada directa a `mantenerContraNetoDeHoy` sobre las mismas trayectorias, a 2 decimales", () => {
+    const esperado = motor.horizontes.map((h) => ({ meses: h.mes, estado: "OK", probabilidadPct: D(h.probabilidad).mul(100).toFixed(2), p5: h.ganancia.p5.toFixed(2) }));
+    expect(plazosDe(senal)).toEqual(esperado);
+  });
+  it("las cifras, escritas a mano (a partir de la cuenta de las trayectorias contra el neto exacto 60.833,1048)", () => {
+    // p5 = neto(2.º menor) − 60.833,1048: 900,02 → −6.081,82 · 900,03 → −6.081,21 · 900,04 → −6.080,60 · 900,08 → −6.078,17.
+    // probabilidad = trayectorias con neto MAYOR que 60.833,1048 / 21: plazo 1: 15 + 1 «entre» = 16 · plazo 3: 10 · plazo 6: 5 + 2 «entre» = 7 · plazo 12: 8.
+    expect(plazosDe(senal)).toEqual([
+      { meses: 1, estado: "OK", probabilidadPct: "76.19", p5: "-6081.82" },
+      { meses: 3, estado: "OK", probabilidadPct: "47.62", p5: "-6081.21" },
+      { meses: 6, estado: "OK", probabilidadPct: "33.33", p5: "-6080.60" },
+      { meses: 12, estado: "OK", probabilidadPct: "38.10", p5: "-6078.17" },
+    ]);
+  });
+  it("CONTROL: medir contra la referencia redondeada «60833.11» daría OTRAS cifras en cada plazo (el peor 5 % a 1 centavo) y otra probabilidad en los plazos con precios «entre» (1 y 6): la prueba distingue", () => {
+    const referencia = D("60833.11");
+    const comision = (valor: Prisma.Decimal) => desgloseConTarifa(valor, tarifas.VENTA!).total;
+    const contraLaReferencia = [1, 3, 6, 12].map((mes) => {
+      const precios = escenarios.precios.get(mes)!;
+      const p5 = gananciaNeta(precios, { cantidad: D(61), costoEntrada: referencia, comisionVenta: comision }).p5;
+      const mas = Array.from(precios).filter((p) => D(61).mul(D(p)).sub(comision(D(61).mul(D(p)))).gt(referencia)).length;
+      return { meses: mes, probabilidadPct: D(mas / precios.length).mul(100).toFixed(2), p5: p5.toFixed(2) };
+    });
+    const real = plazosDe(senal).map((p) => (p.estado === "OK" ? { meses: p.meses, probabilidadPct: p.probabilidadPct, p5: p.p5 } : null));
+    for (let i = 0; i < 4; i += 1) expect(contraLaReferencia[i]!.p5, `p5 del plazo ${contraLaReferencia[i]!.meses}`).not.toBe(real[i]!.p5);
+    expect(contraLaReferencia[0]!.probabilidadPct).not.toBe(real[0]!.probabilidadPct);
+    expect(contraLaReferencia[2]!.probabilidadPct).not.toBe(real[2]!.probabilidadPct);
+  });
+  it("CONTROL de la otra cara: cuando la comisión cae justo en centavos la referencia ES el neto exacto (99.750,00) y las cifras siguen siendo las del motor", () => {
+    const aCentavos = { COMPRA: tarifaSimple("COMPRA", { porcentaje: D("0.25") }), VENTA: tarifaSimple("VENTA", { porcentaje: D("0.25") }) };
+    const s = senalEscenarios({ corrida: { estado: "CORRIDA", escenarios, cierres: 500 }, orden: { lado: "VENTA", cantidad: 100n, precio: D(1000), tarifas: aCentavos } });
+    const m = mantenerContraNetoDeHoy({ cantidad: 100n, precioLimite: D(1000), tarifaVenta: aCentavos.VENTA!, trayectorias: escenarios.precios });
+    if (s.estado !== "INFORMATIVA") throw new Error("esperaba INFORMATIVA");
+    expect(s.valor.referencia).toBe(m.netoHoy.toFixed(2)); // sin doble redondeo la referencia ES el neto: 99.750,00
+    expect(plazosDe(s)).toEqual(m.horizontes.map((h) => ({ meses: h.mes, estado: "OK", probabilidadPct: D(h.probabilidad).mul(100).toFixed(2), p5: h.ganancia.p5.toFixed(2) })));
   });
 });
 

@@ -122,7 +122,7 @@ describe("vista de la decisión · probabilidad y plazo", () => {
     expect(vistaDe(compra({ escenarios: sin })).secciones[0]!.filas).toEqual([{ rotulo: null, texto: "Sin dato: escenarios, la especie no tiene cierres guardados" }]);
   });
   it("sin tarifa: no hay probabilidad y lo dice", () => {
-    expect(vistaDe(compra({ tarifas: {} })).secciones[0]!.filas).toEqual([{ rotulo: null, texto: "Sin dato: escenarios, sin la tarifa de Trii no hay referencia" }]);
+    expect(vistaDe(compra({ tarifas: {} })).secciones[0]!.filas).toEqual([{ rotulo: null, texto: "Sin dato: escenarios, sin precio de referencia para esta orden" }]);
   });
 });
 

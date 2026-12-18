@@ -73,7 +73,8 @@ export function umbralesDeSenales(senales: SenalesDueno): UmbralesSenales | null
   return UMBRALES_DE_LA_COPIA.get(senales) ?? null;
 }
 
-export async function senalesDelDueno(tx: Prisma.TransactionClient, entrada: EntradaSenalesDueno): Promise<SenalesDueno> {
+/** `tope` (B6a · M7/a): el tope de bytes del bloque; por omisión el real (`TOPE_BYTES_SENALES`, 4096). Solo lo cambia una prueba, para forzar el bloque sobre el tope. */
+export async function senalesDelDueno(tx: Prisma.TransactionClient, entrada: EntradaSenalesDueno, tope: number = TOPE_BYTES_SENALES): Promise<SenalesDueno> {
   const { instrumentoId, nemotecnico, cantidad, precio, tenencia, hoy, tarifas, calendario, costo, punta, precioTrii, corrida } = entrada;
   const lado = entrada.lado;
   // H6 · en secuencia: las cuatro lecturas comparten el mismo cliente de transacción (el savepoint de `opcional`); no se lanzan a la vez.
@@ -101,7 +102,7 @@ export async function senalesDelDueno(tx: Prisma.TransactionClient, entrada: Ent
   // La frontera (D10): nada que no haya salido de un constructor pasa a la copia (las 8, la 8 también).
   for (const senal of lista) validarSenal(senal);
   const copia = copiarSenalesDueno({ lista, historia: { usados: historia.cierres.length, noVerificados: historia.noVerificados } });
-  exigirTopeDeBytes(copia);
+  exigirTopeDeBytes(copia, tope);
   UMBRALES_DE_LA_COPIA.set(copia, umbrales);
   return copia;
 }

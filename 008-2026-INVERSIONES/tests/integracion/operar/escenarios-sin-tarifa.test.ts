@@ -96,7 +96,7 @@ describe("sin tarifa vigente, con historia suficiente: la 8 dice TARIFA y lo dem
     expect(d.sinCifras, "la decisión sale (no «sin cifras» global): lo que depende de la tarifa dice «sin dato»").toBeUndefined();
     expect(d.cifras!.map((c) => c.clave)).toEqual(["paga", "no-perder", "escenario"]);
     for (const c of d.cifras!) expect(c.texto, c.clave).toMatch(/sin dato$/);
-    expect(d.secciones!.find((x) => x.clave === "probabilidad")!.filas.map((f) => f.texto)).toEqual(["Sin dato: escenarios, sin la tarifa de Trii no hay referencia"]); // B5 · D-B5-2: la sección toma el motivo de la 8, una sola fila
+    expect(d.secciones!.find((x) => x.clave === "probabilidad")!.filas.map((f) => f.texto)).toEqual(["Sin dato: escenarios, sin precio de referencia para esta orden"]); // B5 · D-B5-2: la sección toma el motivo de la 8, una sola fila
     // las otras siete siguen con su valor: la 3 (no-perder) es la que dice la falta de tarifa; la 6 y la 5 traen su historia
     const otras = http.senales!.lista.slice(0, 7);
     expect(otras.map((s) => s.clave)).toEqual(OCHO.slice(0, 7));

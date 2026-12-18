@@ -9,9 +9,10 @@
 import { Prisma } from "@prisma/client";
 import type { ResultadoCalculo } from "@/operar/decision/calcular";
 import type { LineaSenalDueno } from "@/operar/guardadas/dto-dueno";
+import { PLAZO_PRINCIPAL_ESCENARIOS } from "@/operar/senales/minimo-cierres";
 import type { EstadoSenal } from "@/operar/senales/tipos";
 import { fecha } from "../../tablero/formato";
-import { insuficienteDe, leerOcho, MESES_PRINCIPAL, senalesCumplenForma, type SenalesParaVista } from "./vista-senales";
+import { insuficienteDe, leerOcho, senalesCumplenForma, type SenalesParaVista } from "./vista-senales";
 import { aCentavos, pctEscenario, pesos, pesosAbs, porcentajeDe, signoDe } from "./formato";
 import { TEXTOS as T } from "./textos";
 
@@ -128,7 +129,7 @@ interface OrdenLlega { readonly valor: string }
 function ochoA3Meses(senales: SenalesParaVista | null, lado: "COMPRA" | "VENTA"): { readonly pct: string; readonly referencia: string } | null {
   const ocho = leerOcho(senales, lado);
   if (ocho.tipo !== "VALOR") return null;
-  const plazo = ocho.valor.plazos.find((p) => p.meses === MESES_PRINCIPAL);
+  const plazo = ocho.valor.plazos.find((p) => p.meses === PLAZO_PRINCIPAL_ESCENARIOS);
   return plazo === undefined || plazo.estado !== "OK" ? null : { pct: pctEscenario(plazo.probabilidadPct), referencia: ocho.valor.referencia };
 }
 /** Las dos cifras son la misma a centavos (la que la zona muestra): nunca dos $ distintos en pantalla. Un texto que no es número no es igual a nada. */
@@ -148,7 +149,7 @@ function conValor<C extends LineaSenalDueno["clave"]>(senales: SenalesParaVista 
   return s === undefined || s.estado === "SIN_DATO" ? null : (s as ConValor<C>);
 }
 
-/** COMPRA: Paga (orden + comisión de la señal 2), su desglose, el precio para no perder (señal 3) y el escenario a 3 meses (motor). */
+/** COMPRA: Paga (orden + comisión de la señal 2), su desglose, el precio para no perder (señal 3) y el escenario a 3 meses (sale de la señal 8, no del motor). */
 function cifrasCompra(r: ResultadoCalculo, senales: SenalesParaVista | null): readonly CifraDecision[] {
   const valorOrden = aDecimalONull((r.orden as unknown as OrdenLlega).valor);
   const com = conValor(senales, "comision");
@@ -178,7 +179,7 @@ function lineaGanancia(senales: SenalesParaVista | null): string {
   return signo > 0 ? T.gananciaReal(pesosAbs(g.valor.ganancia)) : T.perdidaReal(pesosAbs(g.valor.ganancia));
 }
 
-/** VENTA: Recibe (orden menos la comisión de la señal 2), la ganancia real (señal 4) y el escenario a 3 meses (motor). */
+/** VENTA: Recibe (orden menos la comisión de la señal 2), la ganancia real (señal 4) y el escenario a 3 meses (sale de la señal 8, no del motor). */
 function cifrasVenta(r: ResultadoCalculo, senales: SenalesParaVista | null): readonly CifraDecision[] {
   const valorOrden = aDecimalONull((r.orden as unknown as OrdenLlega).valor);
   const com = conValor(senales, "comision");

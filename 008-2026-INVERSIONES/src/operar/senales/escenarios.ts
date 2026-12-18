@@ -19,8 +19,9 @@
  * (orden mal formada, cierres que no son un entero, una señal 3 de otra orden o forjada, trayectorias que faltan) lanza, en cualquier estado salvo OCUPADO y FALLO (que no traen cierres ni trayectorias); la orden se revisa siempre.
  *
  * Cifras: el porcentaje y los pesos van a 2 decimales fijos, redondeo «mitad hacia arriba» (el de Decimal) sobre la cuenta exacta. La probabilidad del motor es un `number`
- * (fracción de trayectorias, k/n): `Decimal` lo toma por su forma decimal más corta (no por la expansión binaria), así que k/n que termina (p. ej. 3/800 = 0,00375) entra exacto y
- * no hay ruido de punto flotante en los bordes del redondeo (una prueba recorre las 801 cuentas de 800 trayectorias). Un cero negativo se escribe «0.00».
+ * (fracción de trayectorias, k/n): `Decimal` lo toma por su forma decimal más corta (no por la expansión binaria), así que k/n que termina entra exacto y no hay ruido de punto flotante en los bordes del redondeo.
+ * En producción n = 2.000 (`TRAYECTORIAS_PANTALLA`, src/app/proyecciones/controles.ts): k/2000 × 100 = k/20 % tiene a lo más 2 decimales y no hay borde de redondeo; el redondeo se prueba con n = 800 (k/8 %, tercer decimal en 5 para k impar:
+ * una prueba recorre las 801 cuentas), que sí lo tiene. Un cero negativo se escribe «0.00».
  *
  * B4: los tipos de la 8 (forma D3, motivos) viven en `tipos.ts` (aquí se re-exportan con los nombres de B2) y la señal sale por `senalInformativa`/`senalSinDato` de `construir.ts`, así que `validarSenal` y `invariantesOk` la aceptan
  * como a las demás (INFORMATIVA o SIN_DATO, sin umbral, con el motivo validado contra `MOTIVOS_SIN_DATO`). El mínimo de cierres por plazo vive en `minimo-cierres.ts` (módulo hoja que la pantalla puede importar).
@@ -33,7 +34,7 @@ import { gananciaNeta, probabilidadAlcanzar } from "@/operar/decision/probabilid
 import { desgloseConTarifa } from "@/operar/simulador/tarifa";
 import type { TarifaSimulada, TarifasVigentes } from "@/operar/simulador/tipos";
 import { aDecimal, CIEN, exigirOrden, senalInformativa, senalSinDato, validarSenal, valorDeLaOrden } from "./construir";
-import { MINIMO_CIERRES_ESCENARIOS } from "./minimo-cierres";
+import { MINIMO_CIERRES_ESCENARIOS, PLAZO_PRINCIPAL_ESCENARIOS } from "./minimo-cierres";
 import { MOTIVOS_SIN_DATO, PLAZOS_ESCENARIO, type MotivoSinDatoDe, type PlazoEscenarioMeses, type PlazoEscenarioV3, type SenalDe, type SenalNoPerder, type ValorEscenariosV3 } from "./tipos";
 
 type Decimal = Prisma.Decimal;
@@ -41,8 +42,7 @@ type Decimal = Prisma.Decimal;
 // ---------------------------------------------------------------- constantes de historia (D2)
 // Los cierres hábiles mínimos por plazo (PROVISIONALES, D2) están en `minimo-cierres.ts` (`MINIMO_CIERRES_ESCENARIOS`): una sola definición, módulo hoja.
 
-/** El plazo con el que se decide si la señal entera tiene dato (la línea principal lo muestra a 3 meses). */
-const PLAZO_PRINCIPAL: PlazoEscenarioMeses = 3;
+// El plazo con el que se decide si la señal entera tiene dato (la línea principal lo muestra a 3 meses) es `PLAZO_PRINCIPAL_ESCENARIOS` (`minimo-cierres.ts`): una sola fuente con la pantalla (B6a · T5).
 
 /** Decimales fijos de las cifras (D3). */
 export const DECIMALES_PROBABILIDAD_PCT = 2;
@@ -180,7 +180,7 @@ export function senalEscenarios(entrada: EntradaEscenarios): SenalEscenariosV3 {
   if (corrida.estado === "FALLO") return sinDato("NO_CALCULADA");
   const { escenarios, cierres } = corrida;
   // `historiaAlcanzaParaPlazo` lanza si `cierres` no es un entero no negativo: se mira antes que el estado del motor.
-  const alcanzaElPrincipal = historiaAlcanzaParaPlazo(PLAZO_PRINCIPAL, cierres);
+  const alcanzaElPrincipal = historiaAlcanzaParaPlazo(PLAZO_PRINCIPAL_ESCENARIOS, cierres);
   if (escenarios.estado === "SIN_CIERRES" || cierres === 0) return sinDato("SIN_CIERRES");
   if (escenarios.estado === "HISTORIA_CORTA" || !alcanzaElPrincipal) return sinDato("HISTORIA_INSUFICIENTE");
   if (orden === "TARIFA") return sinDato("TARIFA");
@@ -188,10 +188,11 @@ export function senalEscenarios(entrada: EntradaEscenarios): SenalEscenariosV3 {
   const conHistoria = PLAZOS_ESCENARIO.filter((meses) => historiaAlcanzaParaPlazo(meses, cierres));
   const { referencia, porPlazo } = orden.lado === "COMPRA" ? cifrasDeCompra(orden, escenarios.precios, conHistoria) : cifrasDeVenta(orden, escenarios.precios, conHistoria);
   const plazos = PLAZOS_ESCENARIO.map((meses): PlazoEscenarioV3 => {
+    // B6a · T3 · el plazo se decide por la HISTORIA, no por si hay cifras: con historia y sin cifras es un defecto (del motor o de quien llama), no un plazo «insuficiente» con cierres por encima del mínimo.
+    if (!conHistoria.includes(meses)) return { meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres, minimo: MINIMO_CIERRES_ESCENARIOS[meses] };
     const cifras = porPlazo.get(meses);
-    return cifras === undefined
-      ? { meses, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres, minimo: MINIMO_CIERRES_ESCENARIOS[meses] }
-      : { meses, estado: "OK", probabilidadPct: cifras.probabilidadPct, p5: cifras.p5 };
+    if (cifras === undefined) throw new RangeError(`Escenarios: hay historia para el plazo de ${meses} meses y faltan sus cifras.`);
+    return { meses, estado: "OK", probabilidadPct: cifras.probabilidadPct, p5: cifras.p5 };
   });
   return informativa({ lado: orden.lado, referencia, plazos });
 }

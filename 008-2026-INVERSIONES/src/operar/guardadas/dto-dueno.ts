@@ -125,10 +125,11 @@ export interface UmbralGuardado<C extends ClaveConUmbral = ClaveConUmbral> {
   readonly unidad: UnidadDe<C>;
 }
 /**
- * Los motivos de SIN_DATO que existen SOLO desde la v3 (nunca en las filas v5 ni v6): el de la banda de las puntas y los dos exclusivos de la 8, «OCUPADO» y «NO_CALCULADA» (E3b (b) · B4).
- * Las señales `historia` y `escenarios` enteras son de la v3, y sus motivos van con ellas (los de la 8 que comparte con otras señales, como TARIFA y SIN_CIERRES, no son exclusivos).
+ * Los motivos de SIN_DATO de una señal que ya existía en la v1 y la v2 y que nacieron en la v3 (nunca en las filas v5 ni v6): el de la banda de las puntas. B6a · T4 · no están aquí «OCUPADO» ni «NO_CALCULADA» (los de la 8): la garantía de que
+ * existen solo en la v3 la da el ORDEN, no esta lista: la 8 no está en `ORDEN_SENALES_V1` ni en `ORDEN_SENALES_V2`, así que `motivosSinDatoDe` no le da ningún motivo en esas versiones (devuelve [] antes de filtrar). Lo mismo con las señales
+ * enteras de la v3 (`historia` y `escenarios`): sus motivos van con ellas, por el orden. Esta lista solo pesa para las señales que están en el orden de la v1 y la v2.
  */
-const MOTIVOS_SOLO_V3 = ["LIMITES_DE_BANDA", "OCUPADO", "NO_CALCULADA"] as const;
+const MOTIVOS_SOLO_V3 = ["LIMITES_DE_BANDA"] as const satisfies readonly MotivoSinDatoDe<ClaveSenalDueno>[];
 type MotivoSoloV3 = (typeof MOTIVOS_SOLO_V3)[number];
 /** Los motivos de la señal C en la v2 (solo lectura): los de siempre con SIN_UMBRALES, sin los de la v3. */
 type MotivoDeV2<C extends ClaveSenalDueno> = Exclude<MotivoSinDatoDe<C>, MotivoSoloV3>;

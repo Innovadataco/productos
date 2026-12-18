@@ -20,6 +20,8 @@ export type NoVacia<T> = readonly [T, ...T[]];
 
 /** El lado de la operación, con las palabras del plan. */
 export type LadoSimulado = Extract<AccionPlan, "COMPRAR" | "VENDER">;
+/** El lado de la operación (las palabras del plan) en el de la orden de la base («COMPRA» o «VENTA»): UNA sola fuente (B6a · T1-lado: la usan el simulador, la simulación guardada y la fila guardada). */
+export const LADO_DE_LA_ORDEN = { COMPRAR: "COMPRA", VENDER: "VENTA" } as const satisfies Record<LadoSimulado, LadoOrden>;
 
 /** Decimales del precio límite, los cierres, los niveles y la caja: la escala de `orden.precioUnitario`. */
 export const DECIMALES_PRECIO = 6;

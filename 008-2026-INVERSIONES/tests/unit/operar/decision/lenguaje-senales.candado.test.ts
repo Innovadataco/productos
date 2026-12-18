@@ -57,7 +57,7 @@ describe("E3b · los textos de la 5 y de la banda de las puntas no aconsejan ni 
     const { aVistaSenales } = await import("@/app/operar/decision/vista-senales");
     return variantesV3().flatMap((s) => { const v = aVistaSenales(s)!; return [...v.lineas.map((l) => l.texto), ...v.avisos.map((a) => a.texto), v.sinDato ?? "", v.principal ?? ""]; }).join("\n");
   };
-  it("lo que la vista escribe con las siete señales (los avisos, el detalle, las medias, los motivos y la banda) no tiene expresiones prohibidas", async () => {
+  it("lo que la vista escribe con las ocho señales (los avisos, el detalle, las medias, los motivos y la banda) no tiene expresiones prohibidas", async () => {
     const salida = await textosDeLaVista();
     expect(salida.length).toBeGreaterThan(800); // control: se escribió texto de verdad
     for (const frase of ["Precio: a 2,5 % del máximo del año", "Precio: a 3 % del mínimo del año", "Precio: sobre el máximo del año", "Precio: bajo el mínimo del año", "media de 50 $ 15.200", "menos de 200 cierres en 365 días", "límites de la banda, no son órdenes", "sin precio de trii: no se revisó la banda"]) {

@@ -149,11 +149,11 @@ describe("la sección «Probabilidad» (D-B5-2, opción A): el % por plazo de la
     expect(filaDe(v(), "Escenario malo, 12 meses")).toBeUndefined();
     expect(filaDe(v(), "Escenario malo, 3 meses")).toBeDefined();
   });
-  it("el mínimo y los cierres de la sección salen del valor de cada plazo (6 meses con 180 de 250; 12 meses con 1.037 de 1.500): ninguno es una constante", () => {
-    const plazos = (VALOR_OCHO_COMPRA.plazos as Obj[]).map((p) => (p.meses === 6 ? plazoCorto(6, 180, 250) : p.meses === 12 ? plazoCorto(12, 1037, 1500) : p));
+  it("el mínimo y los cierres de la sección salen del valor de cada plazo (6 meses con 180 de 250; 12 meses con 180 de 1.500: los mismos cierres, B6a · T2): ninguno es una constante", () => {
+    const plazos = (VALOR_OCHO_COMPRA.plazos as Obj[]).map((p) => (p.meses === 6 ? plazoCorto(6, 180, 250) : p.meses === 12 ? plazoCorto(12, 180, 1500) : p));
     const x = compraCon(ochoConValor({ ...VALOR_OCHO_COMPRA, plazos }));
     expect(filaDe(x, "6 meses")!.texto).toBe("historia insuficiente (180 de 250 cierres)");
-    expect(filaDe(x, "12 meses")!.texto).toBe("historia insuficiente (1.037 de 1.500 cierres)");
+    expect(filaDe(x, "12 meses")!.texto).toBe("historia insuficiente (180 de 1.500 cierres)");
     expect(filaDe(x, "Escenario malo, 6 meses")).toBeUndefined();
   });
   it("la línea del 3 meses a la vista y la fila del 3 meses de la sección dicen el mismo %", () => {
@@ -170,7 +170,7 @@ describe("la sección «Probabilidad» (D-B5-2, opción A): el % por plazo de la
     ["HISTORIA_INSUFICIENTE", "Sin dato: escenarios, historia insuficiente para 3 meses: menos de 250 cierres"],
     ["SIN_CIERRES", "Sin dato: escenarios, la especie no tiene cierres guardados"],
     ["OCUPADO", "Sin dato: escenarios, el cálculo estaba ocupado en ese momento"],
-    ["TARIFA", "Sin dato: escenarios, sin la tarifa de Trii no hay referencia"],
+    ["TARIFA", "Sin dato: escenarios, sin precio de referencia para esta orden"],
     ["NO_CALCULADA", "Sin dato: escenarios, el cálculo con la historia falló en esta simulación"],
   ])("la 8 SIN_DATO (%s): una sola fila, con su motivo", (motivo, esperado) => {
     const filas = seccion(compraCon(ochoSinDato(motivo))).filas;

@@ -152,6 +152,30 @@ describe("D10 · un defecto en la señal 8 (no un dato que falta) lanza y SENALE
   });
 });
 
+// B6a · M7/a · la guarda de 4 KiB del ensamblador (`exigirTopeDeBytes(copia)` dentro de `senalesDelDueno`): hasta ahora ninguna prueba la mordía (las de tope llamaban a `exigirTopeDeBytes` directo y medían que el ensamblado real cabe).
+// `senalesDelDueno` recibe el tope como tercer parámetro OPCIONAL (por omisión `TOPE_BYTES_SENALES`, 4096, que no cambia): aquí se fuerza el bloque sobre el tope y se exige que LANCE.
+describe("B6a · M7/a · el ensamblador rechaza el bloque que llega o pasa del tope de bytes", () => {
+  const octetos = (s: unknown): number => Buffer.byteLength(JSON.stringify(s), "utf8");
+  it("con el tope real (4096) el ensamblado de siempre no lanza y mide menos que el tope", async () => {
+    const s = await senalesDelDueno(txCon(), base());
+    expect(octetos(s)).toBeLessThan(ensamblar.TOPE_BYTES_SENALES);
+    expect(ensamblar.TOPE_BYTES_SENALES).toBe(4096);
+  });
+  it("con un tope por debajo de lo que mide el bloque, `senalesDelDueno` LANZA RangeError (quien llama pone `senales: null` y degrada SENALES)", async () => {
+    await expect(senalesDelDueno(txCon(), base(), 100)).rejects.toThrow(RangeError);
+    await expect(senalesDelDueno(txCon(), base(), 100)).rejects.toThrow("Señales: el bloque pasa del tope de bytes.");
+  });
+  it("el borde es exacto: con el tope igual a lo que mide el bloque lanza (se rechaza al LLEGAR) y con uno más no", async () => {
+    const medido = octetos(await senalesDelDueno(txCon(), base()));
+    await expect(senalesDelDueno(txCon(), base(), medido)).rejects.toThrow(RangeError);
+    await expect(senalesDelDueno(txCon(), base(), medido + 1)).resolves.toMatchObject({ version: "senales-v3" });
+  });
+  it("lanza también con la 8 sin dato y en venta (la guarda es de la copia entera, no de la 8)", async () => {
+    await expect(senalesDelDueno(txCon(), base({ corrida: { estado: "OCUPADO" } }), 100)).rejects.toThrow(RangeError);
+    await expect(senalesDelDueno(txCon(), base({ lado: "VENTA", tenencia: 10n, costo: { costoConComision: D("1400"), cantidad: 10n } }), 100)).rejects.toThrow(RangeError);
+  });
+});
+
 describe("B4 · una sola vía para la 8: la lista (el puente de B3 ya no existe)", () => {
   const fuente = readFileSync(new URL("../../../../src/operar/senales-servidor/ensamblar.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   it("cada copia trae SU 8 en la lista: dos copias distintas, dos 8 distintas; `copiarSenalesDueno` las copió (no son la instancia del dominio)", async () => {

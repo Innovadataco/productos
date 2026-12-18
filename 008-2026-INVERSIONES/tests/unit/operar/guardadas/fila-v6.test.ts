@@ -17,7 +17,7 @@ import { a8Lineas } from "./apoyo/fila-v7.ficticio";
 import { filaV6, LISTA_V6_FICTICIA, SENALES_DE_LA_V6, UMBRALES_FICTICIOS } from "./apoyo/fila-v6.ficticio";
 
 const conColor = (l: { readonly estado: string }) => ({ ...l, color: l.estado === "AVISO" ? "ROJO" : "NEUTRO" });
-// El escritor ya solo escribe la v7 (siete líneas): estas pruebas armaban filas con el escritor; la lectura de la v6 de seis líneas se prueba con `filaV6()` (sin pasar por el escritor).
+// El escritor ya solo escribe la v7 (ocho líneas): estas pruebas armaban filas con el escritor; la lectura de la v6 de seis líneas se prueba con `filaV6()` (sin pasar por el escritor).
 const origenCrudoV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => ({ lista: a8Lineas(lista as readonly { clave: string }[]).map((l) => conColor(l as { estado: string })), historia: { usados: 3, noVerificados: 1 } });
 const origenV6 = (lista: readonly unknown[] = LISTA_V6_FICTICIA) => origenCrudoV6(lista) as never;
 const sinUmbral = (clave: string) => LISTA_V6_FICTICIA.map((l) => (l.clave === clave ? { ...l, umbral: null } : l));
@@ -224,7 +224,9 @@ describe("5 · el peor caso (la v7, con la señal `historia` completa, la banda 
       senales: copiarSenalesDueno(origenPeor),
     });
     const versiones = copiarVersionesDueno({ ...versionesDeDueno(BASE_VERSIONES, null) }, FILA_MAXIMA);
-    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradasFicticias(null), FILA_MAXIMA), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
+    // B6a · T1-lado · la 8 del peor caso es de VENTA: la orden de las entradas también (VENDER).
+    const entradas = { ...entradasFicticias(null), lado: "VENDER" as const, recibidas: { ...entradasFicticias(null).recibidas, lado: "VENDER" } };
+    const fila = armarFilaDueno({ entradas: copiarEntradasDueno(entradas, FILA_MAXIMA), precio: copiarPrecioDueno(precioFicticio()), versiones, resultado });
     expect(octetosJsonb(fila.resultado as never)).toBeLessThanOrEqual(TOPES_JSONB.resultado);
     expect(fila.versiones).toMatchObject({ veredicto: "veredicto-v7" });
   });

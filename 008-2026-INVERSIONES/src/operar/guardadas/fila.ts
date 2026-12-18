@@ -15,6 +15,7 @@ import { CLAVE_PRECIO_ESCRITO, VALOR_PRECIO_ESCRITO } from "@/operar/pantalla/ma
 import { ordenDeSenales } from "@/operar/senales/orden-senales";
 import { esEstadoConUmbral, type EstadoSenal } from "@/operar/senales/tipos";
 import { CIFRAS_ORDEN } from "@/operar/senales/cifras-orden";
+import { LADO_DE_LA_ORDEN, type LadoSimulado } from "@/operar/simulador/tipos";
 import { HORA, tieneUmbral, umbralCumple, valorCumpleForma } from "./formas-valor";
 import { senalesDeVeredicto, traeBanda, traeSenales, traeUmbrales } from "./versiones-con-senales";
 import { ESQUEMA_ENTRADAS_DUENO, motivosSinDatoDe, ESQUEMA_PRECIO_DUENO, ESQUEMA_RESULTADO_DUENO, ESQUEMA_VERSIONES_DUENO, salioDeCopiar, type EntradasDueno, type PartesDeLaFilaDueno, type PrecioDueno, type ResultadoDueno, type VersionesDueno } from "./dto-dueno";
@@ -267,6 +268,18 @@ function exigirBandaCoherente(entradas: unknown, resultado: unknown, versiones: 
   if (puntas.motivoSinDato === "LIMITES_DE_BANDA" && entradas.banda.precioTrii === null) falla("entradas.banda");
   if (!esObjeto(puntas.valor)) return;
   if ((puntas.valor.banda === "REVISADA") !== (entradas.banda.precioTrii !== null)) falla("entradas.banda");
+}
+
+/**
+ * B6a · T1-lado · el `lado` de la señal 8 INFORMATIVA («COMPRA» o «VENTA») y el de la orden de las entradas («COMPRAR» o «VENDER», mapa `LADO_DE_LA_ORDEN`) dicen lo mismo: la 8 de venta en una compra, o al revés, es una contradicción
+ * (la pantalla la degradaría a «sin dato» sin avisar). Con la 8 SIN_DATO no hay lado que cruzar. Va después de `validarResultado`, que ya garantizó que `valor.lado` es uno de los dos, y de `validarEntradas`, que ya garantizó el lado de la orden.
+ */
+function exigirEscenariosCoherentes(entradas: unknown, resultado: unknown): void {
+  if (!esObjeto(entradas) || !esObjeto(resultado) || !esObjeto(resultado.senales) || !Array.isArray(resultado.senales.lista)) return;
+  const ocho: unknown = resultado.senales.lista.find((l: unknown) => esObjeto(l) && l.clave === "escenarios");
+  if (!esObjeto(ocho) || ocho.estado !== "INFORMATIVA" || !esObjeto(ocho.valor)) return;
+  const ladoDeLaOrden = typeof entradas.lado === "string" && Object.hasOwn(LADO_DE_LA_ORDEN, entradas.lado) ? LADO_DE_LA_ORDEN[entradas.lado as LadoSimulado] : undefined;
+  if (ocho.valor.lado !== ladoDeLaOrden) falla("entradas.lado");
 }
 
 function validarEntradas(e: unknown, conBanda: boolean): void {
@@ -599,6 +612,7 @@ export function validarPartesLeidas(partes: PartesSinTipo): void {
   exigirUmbralesCitados(versiones, validarResultado(partes.resultado, esObjeto(versiones) ? versiones.veredicto : undefined));
   exigirBandaCitada(partes.entradas, versiones);
   exigirBandaCoherente(partes.entradas, partes.resultado, versiones, partes.precio);
+  exigirEscenariosCoherentes(partes.entradas, partes.resultado);
 }
 
 /** E2' · la forma de `resultado` según la versión (para `leerSenalesGuardadas`): lanza FORMA igual que la lectura de la fila. */
@@ -615,6 +629,7 @@ function construirFila(partes: PartesDeLaFila, dueno: boolean): FilaValidada {
   exigirUmbralesCitados(partes.versiones, validarResultado(partes.resultado, esObjeto(partes.versiones) ? partes.versiones.veredicto : undefined));
   exigirBandaCitada(partes.entradas, partes.versiones);
   exigirBandaCoherente(partes.entradas, partes.resultado, partes.versiones, partes.precio);
+  exigirEscenariosCoherentes(partes.entradas, partes.resultado);
   const guardadas = {
     entradas: jsonGuardado(partes.entradas),
     precio: jsonGuardado(partes.precio),
