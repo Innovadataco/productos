@@ -191,7 +191,14 @@ main() {
   # Global (no local): la trampa EXIT corre después de que main termina.
   INV_TMP_IMAGEN="$(mktemp -d "${TMPDIR:-/tmp}/inv-008-imagen.XXXXXX")"
   trap 'rm -rf "$INV_TMP_IMAGEN"' EXIT
-  git -C "$repo" archive --format=tar "$sha" 008-2026-INVERSIONES | tar -x -C "$INV_TMP_IMAGEN"
+  # SIN pipe a propósito (T-3): con `git archive | tar -x` bajo pipefail, si tar sale con 0 al leer la marca de fin del archivo
+  # sin leer el relleno que git aún escribe, git muere por SIGPIPE y el script sale con 141 (bsdtar del Mac; 4096 bytes de
+  # relleno en un archivo de ~20 MB). Con -o git escribe a un archivo y su estado es el suyo. El .tar queda en $INV_TMP_IMAGEN,
+  # FUERA del contexto ($INV_TMP_IMAGEN/008-2026-INVERSIONES): ni verificar_permisos_contexto ni el build lo ven; se borra
+  # al extraer y, si algo falla antes, la trampa EXIT borra todo el directorio.
+  git -C "$repo" archive --format=tar -o "$INV_TMP_IMAGEN/contexto.tar" "$sha" 008-2026-INVERSIONES
+  tar -x -f "$INV_TMP_IMAGEN/contexto.tar" -C "$INV_TMP_IMAGEN"
+  rm -f "$INV_TMP_IMAGEN/contexto.tar"
   local contexto="$INV_TMP_IMAGEN/008-2026-INVERSIONES"
   [ -f "$contexto/Dockerfile" ] || morir "el commit $sha no tiene 008-2026-INVERSIONES/Dockerfile"
 
