@@ -17,6 +17,7 @@ export const TEXTOS_CONFIGURACION = {
     { clave: "ia", texto: "Configuración de la IA", href: "/edicion/ia", para: "Qué modelo usa cada tarea de la IA, local o en la nube, y el tope mensual de gasto de la nube." },
     { clave: "tarifas", texto: "Tarifas de comisión", href: "/edicion/tarifas", para: "La tarifa real de cada casa de bolsa, por lado, que usa el simulador «¿Y si…?» de Operar." },
     { clave: "alertas", texto: "Alertas", href: "/edicion/alertas", para: "Cuándo avisa el sistema: los umbrales de cada alerta (cerca del nivel, movimiento del día, caída del portafolio, dato viejo y fecha ex) y cuáles están encendidas." },
+    { clave: "senales", texto: "Señales del simulador", href: "/edicion/senales", para: "Cuándo avisan las señales del simulador de Operar: los umbrales del dividendo, de la comisión, de la historia del precio y de las puntas. Cada cambio es una versión nueva y la anterior queda en la historia." },
     { clave: "decretos", texto: "Decretos de dividendos", href: "/edicion/decretos", para: "Los decretos de dividendo por especie, con sus cuotas, la referencia oficial y el historial de cada versión; anular una cuota exige su nota." },
     { clave: "mi-plan", texto: "Mi plan", href: "/mi-plan", para: "El plan en sus palabras: una fila por especie con lo que está permitido y hasta cuándo, y las reglas generales. Nada se guarda hasta que usted pulse «Guardar»; cada guardado es una versión nueva y la anterior queda en la historia." },
   ],
@@ -137,6 +138,13 @@ export const ETIQUETAS_CAMPO: Readonly<Record<string, string>> = {
   alertaDatoViejoMin: "Minutos sin renovarse",
   alertaExActiva: "Avisar de la fecha ex de un dividendo",
   alertaExDiasHabiles: "Días hábiles de anticipación",
+  // Las de /edicion/senales (iguales a ETIQUETAS_SENALES de senales/textos-senales.ts; una prueba lo exige).
+  dividendoDiasAviso: "Dividendo: días de aviso antes de la fecha ex (días)",
+  comisionPctAviso: "Comisión: peso sobre el valor de la orden (%)",
+  historiaDistanciaPctAviso: "Historia: distancia al máximo o al mínimo de 52 semanas (%)",
+  puntasDiferenciaPctAviso: "Puntas: diferencia entre compra y venta (%)",
+  puntasBandaPct: "Puntas: banda alrededor del precio de trii (%)",
+  puntasBandaToleranciaPct: "Puntas: tolerancia para coincidir con un límite de la banda (%)",
   // Las de /edicion/decretos (los campos de cada cuota, «cuotaN.campo», salen por mensajeDeCampo).
   especie: "Especie",
   tipo: "Tipo",
