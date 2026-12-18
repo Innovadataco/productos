@@ -206,7 +206,7 @@ describe("respaldar-base.sh", () => {
     const AVISO_CORTE = "retención del respaldo: no se sabe qué borró (el pedido se cortó)";
 
     // Lanza el script en su propio grupo (detached) y junta su salida; el cierre y el matado final son del que llama.
-    function lanzar(env: Record<string, string>) {
+    function lanzar(env: Record<string, string | undefined>) {
       const hijo = spawn("bash", [SCRIPT], { env: env as NodeJS.ProcessEnv, detached: true });
       const salida = { stdout: "", stderr: "" };
       hijo.stdout.on("data", (c: Buffer) => (salida.stdout += c));
