@@ -3,8 +3,11 @@ import "server-only";
  * D-038 · «Simular» del DUEÑO: calcula y guarda en UNA sola transacción (el orquestador de la ruta de simular; solo ella lo alcanza).
  *   enFotoYGuardar: lee y calcula en la foto de solo lectura (simularEnServidor sin análisis ni práctico, y la decisión) → arma la fila (precio usado verificado, versiones, condiciones, huella) → ya de lectura-escritura, `insertarSimulacion`.
  *   Después del COMMIT solo se formatea el número y la fecha (puro). Si algo falla, no hay fila, ni número, ni resultado: la excepción sube a la ruta.
- * - Partes OPCIONALES (D12): el calendario y la decisión leen en su propio savepoint; si fallan se degradan como hoy y la simulación igual se
+ * - Partes OPCIONALES (D12): el calendario, los escenarios, las señales y la decisión leen cada una en su propio savepoint (en ese orden); si fallan se degradan como hoy y la simulación igual se
  *   guarda, con `degradadas` (solo el nombre del error, tal como lo vio la pantalla).
+ * - E3b (b) · B3 · UN SOLO MOTOR: el paso de los ESCENARIOS (lector ampliado + `escenariosEspecie`, dentro del turno de la decisión) corre UNA vez, ANTES de las señales; de esa corrida salen la señal 8 y la decisión.
+ *   Turno no concedido: la 8 sale SIN_DATO «OCUPADO» y la decisión «OCUPADO» (nada se degrada). Falla el lector o el motor: la 8 sale SIN_DATO «NO_CALCULADA» y la decisión «NO_CALCULADA», con UNA sola degradada «DECISION»
+ *   (con el error original; el paso de escenarios no registra nada por su cuenta); las otras 7 señales siguen.
  * - D-039 fase 2 · lo que el dueño recibe y lo que se guarda es su vista reducida (`VistaDueno`, serializar-dueno.ts): la orden, las notas del precio, la decisión y las condiciones. NO el análisis, NI la vista
  *   práctica (`practica` va null), NI la caja ni los pesos: el cálculo del dueño no depende de la caja, y `versiones.fuenteCaja` es NO_APLICA (veredicto-v4).
  * - Solo el bloque de la decisión tiene tope (6 KiB, `>=`); la respuesta completa ya no lo tiene (R8c: la medía contra 16 KiB y el saldo podía voltear la decisión). Si el bloque no cabe, a la pantalla va
@@ -23,7 +26,9 @@ import { DECISION_MAX_BYTES, decisionCalculada, simularEnServidor, type Simulaci
 import { COMISIONISTA_DUENO } from "./comisionista-dueno";
 import { textoCondiciones } from "./condiciones";
 import { decisionParaGuardar } from "./decision-guardada";
+import { correrEscenarios } from "@/operar/senales-servidor/corrida-escenarios";
 import { senalesDelDueno, umbralesDeSenales } from "@/operar/senales-servidor/ensamblar";
+import type { CorridaEscenarios } from "@/operar/senales/escenarios";
 import { copiarEntradasDueno, copiarPrecioDueno, copiarResultadoDueno, ESQUEMA_RESPUESTA_DUENO, type SenalesDueno } from "./dto-dueno";
 import { clavesSobrantes } from "./esquema-claves";
 import { armarFilaDueno, type FilaValidada } from "./fila";
@@ -54,7 +59,7 @@ export interface OpcionesSimularYGuardar {
   readonly decisionMaxBytes?: number;
 }
 
-const sinCifras = (motivo: "NO_CALCULADA" | "PASA_DEL_TOPE"): DecisionRespuesta => ({ sinCifras: motivo });
+const sinCifras = (motivo: "NO_CALCULADA" | "OCUPADO" | "PASA_DEL_TOPE"): DecisionRespuesta => ({ sinCifras: motivo });
 const bytesDe = (valor: unknown): number => Buffer.byteLength(JSON.stringify(valor), "utf8");
 const trae = (d: DecisionRespuesta): boolean => "secciones" in d;
 
@@ -102,6 +107,7 @@ export async function calcularSenales(
   hecha: SimulacionServidor,
   pedido: PedidoSimulacion,
   calendario: Awaited<ReturnType<typeof calendarioConRespaldo>>,
+  corrida: CorridaEscenarios,
   ejecutarOpcional: <T>(fn: () => Promise<T>) => ReturnType<typeof opcional<T>>,
   degradar: (parte: ParteDegradable, error: string) => void,
 ): Promise<SenalesDueno | null> {
@@ -122,12 +128,35 @@ export async function calcularSenales(
       costo: operadaParaSenales.costoVivoConComision === undefined || operadaParaSenales.cantidad <= 0n ? null : { costoConComision: operadaParaSenales.costoVivoConComision, cantidad: operadaParaSenales.cantidad },
       punta: pedido.punta ?? null,
       precioTrii: pedido.precioEscritoPorDueno === true && pedido.precioActual !== null ? { precio: pedido.precioActual, escritoPorJelk: true } : null,
+      corrida,
     });
   });
   if (emitidas.ok) return emitidas.valor;
   console.error(`[operar:simular] señales no calculadas (${emitidas.error})`);
   degradar("SENALES", emitidas.error);
   return null;
+}
+
+/** Lo que dejó el paso de los escenarios: la corrida para la señal 8 (OCUPADO o FALLO sin cifras) y, si falló, el nombre del error original (para la UNA degradada de la decisión). */
+interface PasoEscenarios {
+  readonly corrida: CorridaEscenarios;
+  readonly error: string | null;
+}
+
+/**
+ * B3 · el paso de los ESCENARIOS, en su propio savepoint y ANTES de las señales (orden: calendario, escenarios, señales, decisión): lector ampliado y UNA corrida del motor dentro del turno de la decisión.
+ * No registra nada si falla: la corrida queda `FALLO` y el error original lo registra, una sola vez, la decisión. Sin la posición operada (inalcanzable por la ruta) no se afirma nada: falla igual.
+ */
+async function pasoDeEscenarios(foto: PrismaClient, usuarioId: string, hecha: SimulacionServidor, pedido: PedidoSimulacion, ejecutarOpcional: <T>(fn: () => Promise<T>) => ReturnType<typeof opcional<T>>): Promise<PasoEscenarios> {
+  const operada = hecha.entradas.estado.posiciones.find((p) => p.instrumentoId === pedido.operacion.instrumentoId);
+  const hecho = await ejecutarOpcional(async () => {
+    if (operada === undefined) throw new RangeError("Escenarios: la especie operada no está entre las posiciones.");
+    return correrEscenarios(foto, {
+      usuarioId, hoy: hecha.entradas.contexto.hoy, instrumentoId: pedido.operacion.instrumentoId, nemotecnico: operada.nemotecnico, cantidad: operada.cantidad,
+      precioActual: pedido.precioActual, cierrePosicion: operada.cierre?.precio ?? null, ahoraMs: Date.now(),
+    });
+  });
+  return hecho.ok ? { corrida: hecho.valor, error: null } : { corrida: { estado: "FALLO" }, error: hecho.error };
 }
 
 /** El simulado más lo que hace falta para guardarlo: lo que lee y calcula dentro de la foto, y la fila (todo puro menos el precio usado, que lee la base). */
@@ -141,16 +170,28 @@ async function leerYArmar(foto: PrismaClient, usuarioId: string, pedido: PedidoS
   // El calendario (opcional, en su savepoint): lo usan las señales y la decisión.
   const calendario = await calendarioConRespaldo(foto, "operar:simular", { ejecutar: ejecutarOpcional, alDegradar: (e) => degradar("CALENDARIO", e) });
 
-  const senales = await calcularSenales(foto, hecha, pedido, calendario, ejecutarOpcional, degradar);
+  // Los escenarios (opcional, en su savepoint): UNA corrida del motor; de ella salen la señal 8 y la decisión.
+  const escenarios = await pasoDeEscenarios(foto, usuarioId, hecha, pedido, ejecutarOpcional);
 
-  // La decisión: cálculo (opcional, en su savepoint); si falla, «no calculada» como la ve la pantalla.
-  const calculada = await ejecutarOpcional(() => decisionCalculada(foto, usuarioId, hecha, pedido, calendario, senales));
+  const senales = await calcularSenales(foto, hecha, pedido, calendario, escenarios.corrida, ejecutarOpcional, degradar);
+
+  // La decisión: sobre esa misma corrida (opcional, en su savepoint); si el turno estaba ocupado, «ocupado»; si falló el lector o el motor o el cálculo, «no calculada» como la ve la pantalla y UNA sola degradada «DECISION».
   let decision: DecisionRespuesta;
-  if (calculada.ok) decision = calculada.valor;
-  else {
-    console.error(`[operar:simular] decisión no calculada (${calculada.error})`);
-    degradar("DECISION", calculada.error);
+  if (escenarios.corrida.estado === "OCUPADO") decision = sinCifras("OCUPADO");
+  else if (escenarios.corrida.estado === "FALLO") {
+    const error = escenarios.error ?? "desconocido";
+    console.error(`[operar:simular] decisión no calculada (${error})`);
+    degradar("DECISION", error);
     decision = sinCifras("NO_CALCULADA");
+  } else {
+    const calculos = escenarios.corrida.escenarios;
+    const calculada = await ejecutarOpcional(() => decisionCalculada(foto, hecha, pedido, calendario, senales, calculos));
+    if (calculada.ok) decision = calculada.valor;
+    else {
+      console.error(`[operar:simular] decisión no calculada (${calculada.error})`);
+      degradar("DECISION", calculada.error);
+      decision = sinCifras("NO_CALCULADA");
+    }
   }
   // D8: la decisión calculada que no cabe va a la pantalla como PASA_DEL_TOPE y se guarda, marcada.
   const noCabe = trae(decision) && bytesDe(decision) >= (opciones.decisionMaxBytes ?? DECISION_MAX_BYTES);

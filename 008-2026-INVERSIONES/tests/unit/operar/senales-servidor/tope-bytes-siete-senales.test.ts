@@ -41,7 +41,7 @@ describe("el tope de 4 KiB con las siete señales", () => {
       instrumentoId: "ins-a", nemotecnico: "FICTA", lado: "COMPRA", cantidad: 1n, precio, tenencia: 0n, hoy: HOY, tarifas: {},
       calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null,
       punta: { estado: "OK", punta: { compra: D("9999999999999.999999"), venta: D("10000000000000.999999"), hora: "23:59" } },
-      precioTrii: { precio, escritoPorJelk: true },
+      precioTrii: { precio, escritoPorJelk: true }, corrida: { estado: "OCUPADO" },
     };
     const s = await senalesDelDueno(tx, entrada);
     const historia = s.lista.find((l) => l.clave === "historia")!;

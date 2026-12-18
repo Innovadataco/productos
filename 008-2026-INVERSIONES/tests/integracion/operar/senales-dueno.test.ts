@@ -496,7 +496,7 @@ describe("e) ALTO-1 · la venta y las señales, con cifras derivadas a mano", ()
     const copia = await senalesDelDueno(db, {
       instrumentoId: idVen, nemotecnico: NEMO_VEN, lado: "VENTA", cantidad: 40n, precio: D("2000"), tenencia: 30n, hoy: new Date("2027-12-31T00:00:00Z"),
       tarifas: { COMPRA: tarifa({ lado: "COMPRA" }), VENTA: tarifa({ lado: "VENTA" }) }, calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2027, 2028]) },
-      costo: { costoConComision: D("45112.5"), cantidad: 30n }, punta: null,
+      costo: { costoConComision: D("45112.5"), cantidad: 30n }, punta: null, corrida: { estado: "OCUPADO" },
     });
     const por = (clave: string) => copia.lista.find((s) => s.clave === clave)! as unknown as { estado: string; valor: Record<string, unknown> | null; motivoSinDato: string | null };
     expect(["AVISO", "SIN_AVISO"]).toContain(por("dividendo").estado);

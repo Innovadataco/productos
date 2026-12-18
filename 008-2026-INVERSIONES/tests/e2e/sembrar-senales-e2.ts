@@ -8,8 +8,8 @@
  * E3b (a) · A5 · `sembrarSenalesE3b` suma las dos especies de la señal 5 (precio frente a su historia) y de la banda de la 7, también en CERO acciones y con datos inventados:
  *  - FICTG · 364 cierres de «yahoo» dentro de la ventana de 365 días (hoy − 364 a ayer: más que los 200 de la señal 5 y que los 250 de la 6), una rampa de 300 (el mínimo, el más viejo) a 500 (el máximo, el de ayer), y un decreto con la ex a 8 días y $ 6 por acción.
  *    Más atrás, FUERA de la ventana, 36 cierres de extremos que no deben contar: el de hoy − 365 (justo afuera) a $ 900 y los de hoy − 366 a hoy − 400 a $ 100. Si la ventana se corriera un día, el máximo y el mínimo de 52 semanas cambiarían. Con ellos la
- *    especie junta más de 250 días hábiles de cierres, pero su escenario a 3 meses SALE «sin dato» igual: FICTG tiene cantidad 0 y el motor solo lee la historia de las posiciones vivas
- *    (src/operar/pantalla/simular-servidor.ts:200 y :207). El escenario con dato se mide en FICTV (abajo), que tiene los mismos cierres y 10 acciones.
+ *    especie junta más de 250 días hábiles de cierres, y su escenario a 3 meses sale CON DATO aunque FICTG tenga cantidad 0 (B3: la corrida única lee la historia de la especie operada, no la de las posiciones vivas;
+ *    antes salía «sin dato» por eso). FICTV (abajo) tiene los mismos cierres y 10 acciones: la venta se mide ahí.
  *    Es barata a propósito: con una acción a $ 488 la comisión mínima ($ 9,17) pasa del 1 % y las cuatro señales con umbral (1, 2, 5 y 7) pueden avisar a la vez.
  *  - FICTQ · solo 2 cierres: la historia es insuficiente para la 5 (menos de 200 cierres en 365 días), la 6 y la 8.
  *  - FICTV (`sembrarSenalesE3bVenta`) · los mismos cierres y decreto de FICTG, pero con 10 acciones vivas: la venta con 4 avisos y el escenario a 3 meses con dato.

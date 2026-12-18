@@ -29,7 +29,7 @@ const FILA_BD = { id: "umbrales-ficticio-7", version: 7, dividendoDiasAviso: 15,
 const txCon = (fila: unknown = FILA_BD) => ({ umbralSenalVersion: { findFirst: async () => fila } }) as never;
 const base: EntradaSenalesDueno = {
   instrumentoId: "ins-a", nemotecnico: "FICTA", lado: "COMPRA", cantidad: 10n, precio: D("150"), tenencia: 0n, hoy: HOY, tarifas: {},
-  calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null, punta: null,
+  calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null, punta: null, corrida: { estado: "OCUPADO" },
 };
 /** Un libro escrito por el dueño. Con el precio de trii de 2.000 y la banda de 1 % los límites son 1.980 y 2.020; la tolerancia de 0,5 % da ±9,9 y ±10,1. */
 const libro = (compra: string, venta: string) => ({ estado: "OK", punta: { compra: D(compra), venta: D(venta), hora: "09:45" } }) as const;

@@ -28,14 +28,14 @@ beforeEach(() => {
 describe("calcularSenales · la especie operada", () => {
   it("sin la posición operada: devuelve null, degrada SENALES con el nombre del error y NO llama al ensamblador (no se afirma SIN_DECRETO sin comprobarlo)", async () => {
     const degradar = vi.fn();
-    const r = await calcularSenales({} as never, hechaCon([]), pedido, {} as never, opcional, degradar);
+    const r = await calcularSenales({} as never, hechaCon([]), pedido, {} as never, { estado: "OCUPADO" }, opcional, degradar);
     expect(r).toBeNull();
     expect(degradar).toHaveBeenCalledWith("SENALES", "RangeError");
     expect(senalesDelDueno).not.toHaveBeenCalled();
   });
   it("CONTROL · con la posición operada llama al ensamblador con su nemotécnico y no degrada", async () => {
     const degradar = vi.fn();
-    const r = await calcularSenales({} as never, hechaCon([{ instrumentoId: ID, nemotecnico: "ACC-FICT", cantidad: 5n }]), pedido, {} as never, opcional, degradar);
+    const r = await calcularSenales({} as never, hechaCon([{ instrumentoId: ID, nemotecnico: "ACC-FICT", cantidad: 5n }]), pedido, {} as never, { estado: "OCUPADO" }, opcional, degradar);
     expect(r).not.toBeNull();
     expect(degradar).not.toHaveBeenCalled();
     expect(senalesDelDueno.mock.calls[0]![1]).toMatchObject({ nemotecnico: "ACC-FICT", tenencia: 5n });

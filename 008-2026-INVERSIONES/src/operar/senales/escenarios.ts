@@ -12,10 +12,11 @@
  * «HISTORIA_INSUFICIENTE» (la vista principal dirá «sin dato»); si solo falla el de 12, la señal sale con ese plazo INSUFICIENTE y los demás con su dato.
  * D3 · por plazo se guarda SOLO la probabilidad y el peor 5 % (sin p50 ni p95), en texto con decimales FIJOS (nunca `String(number)`, nunca notación científica).
  * D6 · el motivo «OCUPADO»: el turno de la decisión está ocupado o la frecuencia superada; no hay corrida y la señal sale SIN_DATO sin tocar a las otras siete.
+ * B3 · D-B3-1 · el motivo «NO_CALCULADA»: el lector o el motor FALLARON (la corrida es `{ estado: "FALLO" }`); la señal sale SIN_DATO, distinta de OCUPADO, y las otras siete siguen. Solo en la lista v3.
  *
- * Precedencia del SIN_DATO (la primera que se cumple): OCUPADO · SIN_CIERRES (el motor lo dice o hay 0 cierres) · HISTORIA_INSUFICIENTE (el motor dice HISTORIA_CORTA o no
+ * Precedencia del SIN_DATO (la primera que se cumple): OCUPADO · NO_CALCULADA · SIN_CIERRES (el motor lo dice o hay 0 cierres) · HISTORIA_INSUFICIENTE (el motor dice HISTORIA_CORTA o no
  * alcanza el plazo de 3 meses) · TARIFA (sin tarifa de venta, o sin tarifa en uno de los lados de una compra: la señal 3 sale SIN_DATO). Un defecto de quien llama
- * (orden mal formada, cierres que no son un entero, una señal 3 de otra orden o forjada, trayectorias que faltan) lanza, en cualquier estado salvo OCUPADO (que no trae cierres ni trayectorias).
+ * (orden mal formada, cierres que no son un entero, una señal 3 de otra orden o forjada, trayectorias que faltan) lanza, en cualquier estado salvo OCUPADO y FALLO (que no traen cierres ni trayectorias); la orden se revisa siempre.
  *
  * Cifras: el porcentaje y los pesos van a 2 decimales fijos, redondeo «mitad hacia arriba» (el de Decimal) sobre la cuenta exacta. La probabilidad del motor es un `number`
  * (fracción de trayectorias, k/n): `Decimal` lo toma por su forma decimal más corta (no por la expansión binaria), así que k/n que termina (p. ej. 3/800 = 0,00375) entra exacto y
@@ -47,8 +48,8 @@ export const DECIMALES_PROBABILIDAD_PCT = 2;
 export const DECIMALES_PESOS_ESCENARIOS = 2;
 
 // ---------------------------------------------------------------- tipos de la señal (forma D3 y D6)
-/** Los motivos de SIN_DATO de la señal 8: los dos que ya trae `tipos.ts`, «OCUPADO» (D6, solo la lista v3) y «TARIFA» (propuesta de B2: sin tarifa no hay precio para no perder ni neto de hoy). */
-export const MOTIVOS_SIN_DATO_ESCENARIOS = ["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA"] as const;
+/** Los motivos de SIN_DATO de la señal 8: los dos que ya trae `tipos.ts`, «OCUPADO» (D6, solo la lista v3), «TARIFA» (propuesta de B2: sin tarifa no hay precio para no perder ni neto de hoy) y «NO_CALCULADA» (B3 · D-B3-1: el lector o el motor fallaron). */
+export const MOTIVOS_SIN_DATO_ESCENARIOS = ["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"] as const;
 export type MotivoSinDatoEscenarios = (typeof MOTIVOS_SIN_DATO_ESCENARIOS)[number];
 
 /** Un plazo con su historia: la probabilidad (en %) y el peor 5 % (ganancia neta p5, en pesos), ambos en texto con decimales fijos; o INSUFICIENTE con lo que hay y lo que hace falta. */
@@ -82,7 +83,7 @@ export interface SenalEscenariosSinDatoV3 extends SenalEscenariosBase {
 export type SenalEscenariosV3 = SenalEscenariosInformativaV3 | SenalEscenariosSinDatoV3;
 
 // ---------------------------------------------------------------- entrada
-/** Lo que pasó con el motor: corrió (con su resultado y la cuenta de cierres usados) o el turno de la decisión estaba ocupado (D6). */
+/** Lo que pasó con el motor: corrió (con su resultado y la cuenta de cierres usados), el turno de la decisión estaba ocupado (D6) o el lector o el motor fallaron (B3 · D-B3-1; el error original lo registra quien llama, una sola vez). */
 export type CorridaEscenarios =
   | {
       readonly estado: "CORRIDA";
@@ -90,7 +91,8 @@ export type CorridaEscenarios =
       /** Cierres hábiles de la serie que se usó (los de la historia de la especie): un entero no negativo. */
       readonly cierres: number;
     }
-  | { readonly estado: "OCUPADO" };
+  | { readonly estado: "OCUPADO" }
+  | { readonly estado: "FALLO" };
 
 /** La orden. En compra, `noPerder` es la señal 3 de ESTA orden, ya calculada: su precio es la referencia. */
 export type OrdenEscenarios =
@@ -202,6 +204,7 @@ export function senalEscenarios(entrada: EntradaEscenarios): SenalEscenariosV3 {
   const orden = prepararOrden(entrada.orden);
   const { corrida } = entrada;
   if (corrida.estado === "OCUPADO") return sinDato("OCUPADO");
+  if (corrida.estado === "FALLO") return sinDato("NO_CALCULADA");
   const { escenarios, cierres } = corrida;
   // `historiaAlcanzaParaPlazo` lanza si `cierres` no es un entero no negativo: se mira antes que el estado del motor.
   const alcanzaElPrincipal = historiaAlcanzaParaPlazo(PLAZO_PRINCIPAL, cierres);

@@ -336,10 +336,11 @@ for (const tema of ["light", "dark"] as const) {
         medidas[clave] = { top: c.top, bottom: c.bottom, alto: c.alto };
         if (!(c.top >= 0 && c.bottom <= VENTANA.height)) fallos.push(`${clave}: top ${c.top}, bottom ${c.bottom} (la ventana mide ${VENTANA.height})`);
       }
-      // La especie de la prueba no junta los días hábiles que pide el motor del escenario: la línea sale «Con la historia, a 3 meses: sin dato» (una sola línea). Con dato, esa línea es más larga: se mide con el texto con dato
-      // puesto en el mismo elemento (solo en la página de la prueba; el producto no se toca), en un caso más largo que el del boceto (un porcentaje de tres cifras y un precio de siete).
+      // B3: FICTG (cantidad 0) ya trae el escenario CON DATO (la corrida única lee la historia de la especie operada): lo medido arriba es la línea real. Para el caso más largo que el del boceto (un porcentaje de tres cifras
+      // y un precio de siete) se mide además con ese texto puesto en el mismo elemento (solo en la página de la prueba; el producto no se toca).
       const escenario = d.locator('[data-cifra="escenario"]');
       const textoEscenario = await texto(escenario);
+      expect(textoEscenario, "B3: el escenario real de FICTG, con dato").toMatch(/^Con la historia: (\d{1,2}|más de 99|menos de 1) % de estar sobre \$ [\d.,]+ en 3 meses$/);
       await page.screenshot({ path: rutaCaptura(info, `4-avisos-sin-bajar-${nombre}`) });
       const conDato = await escenario.evaluate((el) => {
         const antes = el.getBoundingClientRect();

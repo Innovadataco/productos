@@ -46,7 +46,7 @@ function entrada(c: Partial<EntradaCalcular> = {}, op: Partial<OperacionSimulada
   return {
     operacion, tarifas: dosLados(tarifaSimple()),
     hoy: HOY, costoDeLotes: null, tenenciaActual: 100n, especie: "FICTA", proximos: proximos([decreto()], new Map(), HOY), calendario: CAL,
-    escenarios: escenarios(), ...c, reglas,
+    escenarios: escenariosEspecie(escenarios()), ...c, reglas,
   } as unknown as EntradaCalcular;
 }
 const profundo = (x: unknown, f: (v: unknown) => void): void => {
@@ -165,7 +165,7 @@ describe("calcularTodo · sin datos", () => {
     expect(r.equilibrio).toMatchObject({ estado: "SIN_TARIFA", calidad: "DATOS_INSUFICIENTES", motivo: "SIN_TARIFA", precioEquilibrio: null, costoEntrada: null });
   });
   it("historia corta: la decisión dice HISTORIA_CORTA", () => {
-    const r = calcularTodo(entrada({ escenarios: escenarios(diasHabiles("2019-01-02", 30)) }));
+    const r = calcularTodo(entrada({ escenarios: escenariosEspecie(escenarios(diasHabiles("2019-01-02", 30))) }));
     expect(r.decision).toMatchObject({ estado: "HISTORIA_CORTA" });
   });
 });
@@ -179,7 +179,7 @@ describe("calcularTodo · calidad por sección", () => {
     for (const s of [r.equilibrio, r.decision, r.dividendo, r.escenarios]) expect(seccion(s)).toMatchObject({ calidad: "OK", motivo: null });
   });
   it("HISTORIA CORTA (30 cierres): la decisión y los escenarios son DATOS_INSUFICIENTES, sin ninguna cifra; el equilibrio sigue OK", () => {
-    const r = calcularTodo(entrada({ escenarios: escenarios(diasHabiles("2019-01-02", 30)) }));
+    const r = calcularTodo(entrada({ escenarios: escenariosEspecie(escenarios(diasHabiles("2019-01-02", 30))) }));
     expect(r.decision).toMatchObject({ calidad: "DATOS_INSUFICIENTES", motivo: "HISTORIA_CORTA", estado: "HISTORIA_CORTA", referencia: null, horizontes: null });
     expect(r.escenarios).toEqual({ calidad: "DATOS_INSUFICIENTES", motivo: "HISTORIA_CORTA", horizontes: null });
     expect(seccion(r.equilibrio).calidad).toBe("OK");
@@ -198,7 +198,7 @@ describe("calcularTodo · calidad por sección", () => {
     expect(hs.every((h) => h.dividendo === "0")).toBe(true);
   });
   it("ninguna sección insuficiente trae un número: todo valor que no es un código es null", () => {
-    const r = calcularTodo(entrada({ tarifas: {}, escenarios: escenarios(diasHabiles("2019-01-02", 30)), calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set<number>() } }));
+    const r = calcularTodo(entrada({ tarifas: {}, escenarios: escenariosEspecie(escenarios(diasHabiles("2019-01-02", 30))), calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set<number>() } }));
     for (const s of [r.equilibrio, r.decision, r.escenarios]) {
       for (const [k, v] of Object.entries(seccion(s))) if (typeof v === "number") throw new Error(`${k} trae un número en una sección insuficiente`);
     }

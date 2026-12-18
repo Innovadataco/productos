@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { escenariosEspecie } from "@/operar/decision/escenarios-especie";
 import { equilibrioDeCompra } from "@/operar/decision/equilibrio";
 import { mantenerContraNetoDeHoy } from "@/operar/decision/neto-hoy";
-import { calcularDecision } from "@/operar/decision/probabilidad";
+import { decisionDesdeEscenarios } from "@/operar/decision/probabilidad";
 import { desgloseConTarifa } from "@/operar/simulador/tarifa";
 import { senalNoPerder } from "@/operar/senales/no-perder";
 import {
@@ -200,7 +200,7 @@ describe("D3 · venta: probabilidad de recibir más que hoy (neto de hoy) y peor
 });
 
 // ---------------------------------------------------------------- la compra reutiliza la señal 3 y el motor
-describe("compra · reutiliza la señal 3 y `calcularDecision` (sin repetir cuentas)", () => {
+describe("compra · reutiliza la señal 3 y `decisionDesdeEscenarios` (sin repetir cuentas)", () => {
   it("si la señal 3 está SIN_DATO (sin la tarifa de un lado), la 8 sale SIN_DATO TARIFA", () => {
     const tarifas = { COMPRA: TARIFAS.COMPRA! };
     const sen3 = noPerderDeCompra(tarifas);
@@ -214,12 +214,12 @@ describe("compra · reutiliza la señal 3 y `calcularDecision` (sin repetir cuen
     const forjada = { ...noPerderDeCompra() } as never;
     expect(() => compra(500, ordenCompra({ noPerder: forjada }))).toThrow(TypeError);
   });
-  it("con el motor real: probabilidad y p5 de cada plazo son los de `calcularDecision` (la cuenta que la pantalla muestra hoy)", () => {
+  it("con el motor real: probabilidad y p5 de cada plazo son los de `decisionDesdeEscenarios` (la cuenta que la pantalla muestra hoy)", () => {
     const entrada = entradaReal({ cantidad: 37, dias: 520 });
     const eq = equilibrioDeCompra({ cantidad: CANTIDAD, precioCompra: PRECIO }, TARIFAS);
     if (eq.estado !== "CALCULADO") throw new Error("esperaba CALCULADO");
-    const decision = calcularDecision({
-      ...entrada, cantidad: D(CANTIDAD.toString()), costoEntrada: eq.costoEntrada, sEstrella: eq.precioEquilibrio,
+    const decision = decisionDesdeEscenarios(escenariosEspecie(entrada), {
+      cantidad: D(CANTIDAD.toString()), costoEntrada: eq.costoEntrada, sEstrella: eq.precioEquilibrio,
       comisionVenta: (valor) => desgloseConTarifa(valor, TARIFAS.VENTA!).total,
     });
     if (decision.estado !== "OK") throw new Error("el motor debía dar OK");
@@ -254,11 +254,20 @@ describe("SIN_DATO y sus motivos", () => {
     expect(senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: ordenCompra() })).toEqual(SIN_DATO("OCUPADO"));
     expect(senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: ordenVenta() })).toEqual(SIN_DATO("OCUPADO"));
   });
-  it("la lista de motivos de esta señal (para tipos.ts en B4): los dos que ya existen, OCUPADO (D6) y TARIFA", () => {
-    expect([...MOTIVOS_SIN_DATO_ESCENARIOS]).toEqual(["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA"]);
+  it("FALLO (B3 · D-B3-1): el lector o el motor fallaron; la señal sale SIN_DATO «NO_CALCULADA», distinto de OCUPADO, en compra y en venta", () => {
+    expect(senalEscenarios({ corrida: { estado: "FALLO" }, orden: ordenCompra() })).toEqual(SIN_DATO("NO_CALCULADA"));
+    expect(senalEscenarios({ corrida: { estado: "FALLO" }, orden: ordenVenta() })).toEqual(SIN_DATO("NO_CALCULADA"));
+    expect(SIN_DATO("NO_CALCULADA").motivoSinDato).not.toBe(SIN_DATO("OCUPADO").motivoSinDato);
+  });
+  it("FALLO no tapa los defectos de quien llama: una señal 3 de otra orden lanza (RangeError) también con FALLO, como con OCUPADO", () => {
+    expect(() => senalEscenarios({ corrida: { estado: "FALLO" }, orden: ordenCompra({ noPerder: noPerderDeCompra(TARIFAS, 500n) }) })).toThrow(RangeError);
+    expect(() => senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: ordenCompra({ noPerder: noPerderDeCompra(TARIFAS, 500n) }) })).toThrow(RangeError);
+  });
+  it("la lista de motivos de esta señal (para tipos.ts en B4): los dos que ya existen, OCUPADO (D6), TARIFA y NO_CALCULADA (D-B3-1)", () => {
+    expect([...MOTIVOS_SIN_DATO_ESCENARIOS]).toEqual(["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"]);
   });
   it("siempre sin color, sin umbral y sin valor", () => {
-    for (const s of [compra(249), compra(0), senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: ordenCompra() })]) {
+    for (const s of [compra(249), compra(0), senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: ordenCompra() }), senalEscenarios({ corrida: { estado: "FALLO" }, orden: ordenCompra() })]) {
       expect(s).toMatchObject({ estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null });
     }
   });
@@ -359,7 +368,7 @@ describe("el porcentaje de la probabilidad: redondeo exacto (mitad hacia arriba)
       const obtenido = plazosDe(s)[1]!;
       if (obtenido.estado !== "OK" || obtenido.probabilidadPct !== esperado) throw new Error(`k=${k}: salió ${JSON.stringify(obtenido)} y se esperaba ${esperado}`);
     }
-  });
+  }, 60_000); // 801 corridas de la señal: en el CI, con la suite en paralelo, los 5 s por omisión se agotan (como el candado de (a))
 });
 
 // ---------------------------------------------------------------- determinismo, inmutabilidad y peso

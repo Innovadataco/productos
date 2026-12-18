@@ -21,21 +21,16 @@ import type { PedidoSimulacion } from "./entrada";
 import { leerEntradasSimulador, type EntradasSimulador } from "./leer";
 import { conPrecioActual } from "./precio-actual";
 import { calendarioConRespaldo } from "@/app/_comun/calendario-con-respaldo";
-import { SEMILLA_PANTALLA, TRAYECTORIAS_PANTALLA } from "@/app/proyecciones/controles";
-import { conTurno } from "@/app/proyecciones/turno";
 import { leerPagosPendientesDeEspecie, leerProximos, leerProximosEnUsd } from "@/datos-oficiales/decretos/leer";
 import type { Proximo } from "@/datos-oficiales/decretos/proximos";
 import type { CalendarioBvc } from "@/precios/negociacion";
 import type { SenalesDueno } from "@/operar/guardadas/dto-dueno";
 import type { MovimientoTenencia } from "@/plan/tenencia";
 import { movimientosDeEspecies } from "@/plan/resultados-lote";
-import { aVistaDecision, type DecisionRespuesta, type SinCifras } from "@/app/operar/decision/vista";
+import { aVistaDecision, type DecisionRespuesta } from "@/app/operar/decision/vista";
 import { calcularTodo } from "@/operar/decision/calcular";
 import { asignarFifo, type LoteFifo } from "@/lotes/fifo";
-import { PARAMETROS_ESPECIE } from "@/operar/practico/proyeccion";
-import { validarParametros } from "@/proyecciones/parametros";
-import { leerEntradas } from "@/proyecciones/leer";
-import type { AccionEntrada, Cierre } from "@/proyecciones/tipos";
+import type { EscenariosEspecie } from "@/operar/decision/escenarios-especie";
 import { leerLotesAbiertos } from "./lotes-abiertos";
 import { puntaLeida } from "./punta";
 
@@ -142,8 +137,6 @@ export async function simularEnServidor(db: PrismaClient, usuarioId: string, val
 /** Tope del bloque de la decisión en la respuesta (JSON en UTF-8): las filas a pintar, no el resultado crudo. */
 export const DECISION_MAX_BYTES = 6 * 1024;
 const VENTA_SIMULADA = "venta-simulada";
-/** Sufijo de la clave del turno de la decisión: cuota propia, distinta de la del análisis de la misma simulación. */
-const CLAVE_TURNO = ":decision";
 
 /** El costo de los lotes que vendería una orden de `cantidad` acciones hoy (FIFO sobre los lotes abiertos); null si no alcanzan. */
 export function costoDeLotesDeVenta(lotes: readonly LoteFifo[], cantidad: bigint, hoy: Date): Decimal | null {
@@ -151,81 +144,37 @@ export function costoDeLotesDeVenta(lotes: readonly LoteFifo[], cantidad: bigint
   return r.ok ? r.asignaciones.reduce((suma, a) => suma.add(a.costoBase), new Prisma.Decimal(0)) : null;
 }
 
-/** Un nombre de error para el registro: nunca su mensaje (puede traer montos). */
-const nombreDe = (error: unknown): string => (error instanceof Error ? error.name : "desconocido");
-const sinCifras = (motivo: SinCifras): DecisionRespuesta => ({ sinCifras: motivo });
-
-/**
- * «El sistema calcula, la IA opina» (D-035): lo que calcula el sistema para una simulación válida del DUEÑO (quien llama decide
- * que sea el dueño: la familia ni lo calcula, D-030), ya como las filas a pintar (`aVistaDecision`): ni el resultado crudo ni campos
- * que no se pintan viajan. Lee los decretos próximos, los lotes abiertos de la especie (el costo FIFO de una venta), la historia de
- * cierres y el calendario; las tarifas de los dos lados y el plan son los de la simulación. Corre `calcularTodo` dentro del turno de
- * las proyecciones con SU clave (síncrono: bloquea). Sin cifras: NO_CALCULADA si algo falla (al registro, solo el nombre del
- * error), OCUPADO si el turno no corre (al registro, el motivo) y PASA_DEL_TOPE (código DECISION_PASA_DEL_TOPE) si las filas pasan
- * de `maxBytes`. Solo lectura.
- */
-export async function calcularDecisionEnServidor(db: PrismaClient, usuarioId: string, hecha: SimulacionServidor, pedido: PedidoSimulacion, maxBytes = DECISION_MAX_BYTES, senales: SenalesDueno | null = null): Promise<DecisionRespuesta> {
-  if (!hecha.resultado.ok) return sinCifras("NO_CALCULADA");
-  try {
-    const vista = await decisionCalculada(db, usuarioId, hecha, pedido, undefined, senales);
-    if ("sinCifras" in vista) return vista;
-    if (Buffer.byteLength(JSON.stringify(vista), "utf8") >= maxBytes) {
-      console.error("[operar:simular] decisión no enviada (DECISION_PASA_DEL_TOPE)");
-      return sinCifras("PASA_DEL_TOPE");
-    }
-    return vista;
-  } catch (error) {
-    console.error(`[operar:simular] decisión no calculada (${nombreDe(error)})`);
-    return sinCifras("NO_CALCULADA");
-  }
-}
-
 /**
  * La decisión calculada, SIN tope de tamaño y SIN tragar errores (D-038: quien guarda necesita la calculada aunque no quepa en la pantalla, D8, y que un
- * error de la base llegue a su savepoint, D12). Lanza si algo falla; devuelve `OCUPADO` si el turno no corre. `calendario` ya leído (si no, lo lee con respaldo).
- * Requiere una simulación válida. Solo lectura.
+ * error de la base llegue a su savepoint, D12). Lanza si algo falla. `calendario` ya leído (si no, lo lee con respaldo). Requiere una simulación válida. Solo lectura.
+ * B3 · UN SOLO MOTOR: `escenarios` es la corrida única de la simulación (`correrEscenarios`, la misma que usa la señal 8): aquí no se lee la historia ni se corre el motor ni se toma turno (si el turno
+ * estaba ocupado o la corrida falló, quien llama ni llega aquí). `calcularTodo` es síncrono y trabaja sobre esos escenarios.
  * `senales` (E2', D10): la MISMA copia de las señales del dueño que va a la respuesta y a la fila, o null si SENALES se degradó: las cifras de dinero de la vista salen de ellas (P8) o dicen «sin dato».
  */
-export async function decisionCalculada(db: PrismaClient, usuarioId: string, hecha: SimulacionServidor, pedido: PedidoSimulacion, calendarioLeido: CalendarioBvc | undefined, senales: SenalesDueno | null): Promise<DecisionRespuesta> {
-  const { operacion, precioActual } = pedido;
+export async function decisionCalculada(db: PrismaClient, hecha: SimulacionServidor, pedido: PedidoSimulacion, calendarioLeido: CalendarioBvc | undefined, senales: SenalesDueno | null, escenarios: EscenariosEspecie): Promise<DecisionRespuesta> {
+  const { operacion } = pedido;
   if (!hecha.resultado.ok) throw new RangeError("La simulación no es válida: no hay decisión que calcular.");
   const simulacion = hecha.resultado.simulacion;
   const hoy = hecha.entradas.contexto.hoy;
-  const [proximos, proximosUsd, pagosPendientes, movimientos, lotes, historia, calendario] = await Promise.all([
+  const [proximos, proximosUsd, pagosPendientes, movimientos, lotes, calendario] = await Promise.all([
     leerProximos(db, hoy),
     leerProximosEnUsd(db, hoy),
     // La ex ya pasada con el pago pendiente: lo cobra quien tenía las acciones a tiempo, aunque venda (solo una venta lo muestra).
     operacion.lado === "VENDER" ? leerPagosPendientesDeEspecie(db, hoy, operacion.instrumentoId) : Promise.resolve([] as readonly Proximo[]),
     operacion.lado === "VENDER" ? movimientosDeEspecies(db, [operacion.instrumentoId], hoy) : Promise.resolve(new Map<string, MovimientoTenencia[]>()),
     operacion.lado === "VENDER" ? leerLotesAbiertos(db, operacion.instrumentoId) : Promise.resolve([] as LoteFifo[]),
-    leerEntradas(db, hoy),
     calendarioLeido ?? calendarioConRespaldo(db, "operar:simular"),
   ]);
   const costoDeLotes = operacion.lado === "VENDER" ? costoDeLotesDeVenta(lotes, operacion.cantidad, hoy) : null;
   if (operacion.lado === "VENDER" && costoDeLotes === null) throw new RangeError("Los lotes abiertos no alcanzan para la venta.");
   const posicion = hecha.estado.posiciones.find((p) => p.instrumentoId === operacion.instrumentoId);
-  const accion = historia.posiciones.find((p): p is AccionEntrada => p.tipo === "ACCION" && p.instrumentoId === operacion.instrumentoId) ?? sinCierres(operacion.instrumentoId, posicion?.nemotecnico ?? "");
-  const referencia = (precioActual ?? posicion?.cierre?.precio)?.toNumber() ?? ultimoCierre(accion.cierres) ?? REFERENCIA_SIN_CIERRES;
-  const parametros = validarParametros({ ...PARAMETROS_ESPECIE, trayectorias: TRAYECTORIAS_PANTALLA, semilla: SEMILLA_PANTALLA });
-  if (!parametros.ok) throw new RangeError("Parámetros de la decisión inválidos.");
-  const turno = await conTurno(`${usuarioId}${CLAVE_TURNO}`, Date.now(), async () =>
-    calcularTodo({
-      operacion, tarifas: hecha.entradas.contexto.tarifas ?? {}, hoy, costoDeLotes, tenenciaActual: tenenciaDe(simulacion, operacion.instrumentoId),
-      especie: posicion?.nemotecnico ?? "", proximos, proximosUsd, calendario,
-      ...(operacion.lado === "VENDER" ? { pagosPendientes, movimientos: movimientos.get(operacion.instrumentoId) ?? [] } : {}), escenarios: { historia, accion, referencia, parametros: parametros.valor },
-      punta: puntaLeida(pedido),
-    }),
-  );
-  if (!turno.ok) {
-    console.error(`[operar:simular] decisión no calculada (TURNO_${turno.motivo})`);
-    return sinCifras("OCUPADO");
-  }
-  return aVistaDecision(turno.valor, senales);
+  const resultado = calcularTodo({
+    operacion, tarifas: hecha.entradas.contexto.tarifas ?? {}, hoy, costoDeLotes, tenenciaActual: tenenciaDe(simulacion, operacion.instrumentoId),
+    especie: posicion?.nemotecnico ?? "", proximos, proximosUsd, calendario,
+    ...(operacion.lado === "VENDER" ? { pagosPendientes, movimientos: movimientos.get(operacion.instrumentoId) ?? [] } : {}), escenarios,
+    punta: puntaLeida(pedido),
+  });
+  return aVistaDecision(resultado, senales);
 }
 
-/** Una acción sin cierres: el motor la da por «sin cierres» y no sortea nada. */
-const sinCierres = (instrumentoId: string, nombre: string): AccionEntrada => ({ tipo: "ACCION", instrumentoId, nombre, cantidad: 0, cierres: [], dividendos: [], decretos: [], movimientos: [] });
-/** Solo para una especie sin ningún precio: el motor ni lo mira (sin cierres no hay trayectorias). */
-const REFERENCIA_SIN_CIERRES = 1;
-const ultimoCierre = (cierres: readonly Cierre[]): number | null => cierres[cierres.length - 1]?.precio ?? null;
 const tenenciaDe = (s: Simulacion, instrumentoId: string): bigint => s.especies.find((e) => e.instrumentoId === instrumentoId)?.antes.cantidad ?? 0n;

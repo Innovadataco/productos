@@ -5,7 +5,7 @@
 import { Prisma } from "@prisma/client";
 import { proximos, type DecretoVigente } from "@/datos-oficiales/decretos/proximos";
 import { calcularTodo, type EntradaCalcular, type ResultadoCalculo } from "@/operar/decision/calcular";
-import type { EntradaEscenariosEspecie } from "@/operar/decision/escenarios-especie";
+import { escenariosEspecie, type EntradaEscenariosEspecie, type EscenariosEspecie } from "@/operar/decision/escenarios-especie";
 import { PARAMETROS_ESPECIE } from "@/operar/practico/proyeccion";
 import type { OperacionSimulada, ReglaSimulada, TarifasVigentes } from "@/operar/simulador/tipos";
 import { validarParametros } from "@/proyecciones/parametros";
@@ -43,20 +43,25 @@ export const reglaFicticia = (c: Partial<ReglaSimulada> = {}): ReglaSimulada => 
  * D-039 fase 1: `calcularTodo` ya no lee las reglas del plan (el tipo `EntradaCalcular` no las tiene). Las `reglas` SÍ se meten en la entrada en tiempo de ejecución (con un cast,
  * `ENTRADA_CON_REGLAS`): así, una implementación que volviera a leerlas cambiaría el resultado y las pruebas de «no mueven nada» fallarían.
  */
-export function entradaCalcular(c: Partial<EntradaCalcular> = {}, op: Partial<OperacionSimulada> = {}, reglas: ReglaSimulada[] = [reglaFicticia()]): EntradaCalcular {
+/** B3 · `calcularTodo` recibe los escenarios YA calculados (una sola corrida por simulación): las pruebas pueden darle la ENTRADA del motor (se corre aquí, una vez) o los escenarios ya hechos. */
+export type ParcialCalcular = Omit<Partial<EntradaCalcular>, "escenarios"> & { readonly escenarios?: EntradaEscenariosEspecie | EscenariosEspecie };
+export const escenariosCalculados = (e: EntradaEscenariosEspecie | EscenariosEspecie): EscenariosEspecie => ("historia" in e ? escenariosEspecie(e) : e);
+
+export function entradaCalcular(cc: ParcialCalcular = {}, op: Partial<OperacionSimulada> = {}, reglas: ReglaSimulada[] = [reglaFicticia()]): EntradaCalcular {
   const operacion: OperacionSimulada = { instrumentoId: "FICT-A", lado: "COMPRAR", cantidad: 37n, precioLimite: D(1300), ...op };
+  const c = { ...cc, escenarios: escenariosCalculados(cc.escenarios ?? escenariosFicticios()) };
   return {
     operacion, tarifas: DOS_LADOS,
     hoy: HOY, costoDeLotes: null, tenenciaActual: 100n, especie: "FICTA", proximos: proximos([decreto()], new Map(), HOY), calendario: CALENDARIO,
-    escenarios: escenariosFicticios(), ...c, reglas,
+    ...c, reglas,
   } as unknown as EntradaCalcular;
 }
 /** Las reglas que lleva (en tiempo de ejecución) una entrada armada con `entradaCalcular`: el control de que la prueba no es vacua. */
 export const reglasDeLaEntrada = (e: EntradaCalcular): readonly unknown[] => (e as unknown as { reglas?: readonly unknown[] }).reglas ?? [];
 
-export const compra = (c: Partial<EntradaCalcular> = {}, reglas?: ReglaSimulada[]): ResultadoCalculo => calcularTodo(entradaCalcular(c, {}, reglas));
+export const compra = (c: ParcialCalcular = {}, reglas?: ReglaSimulada[]): ResultadoCalculo => calcularTodo(entradaCalcular(c, {}, reglas));
 /** Una venta de 37 a 1.300 con el costo de los lotes dado (por omisión, 61.250: una pérdida). */
-export const venta = (costoDeLotes = "61250", c: Partial<EntradaCalcular> = {}): ResultadoCalculo =>
+export const venta = (costoDeLotes = "61250", c: ParcialCalcular = {}): ResultadoCalculo =>
   calcularTodo(entradaCalcular({ costoDeLotes: D(costoDeLotes), ...c }, { lado: "VENDER" }, []));
 
 /** M1: el mismo resultado con las probabilidades de cada mes cambiadas (`porMes`: mes a probabilidad), para que los meses 1, 3 y 6 den cifras DISTINTAS. */

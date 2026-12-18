@@ -16,7 +16,7 @@ import { D } from "../senales/apoyo/tarifas.ficticio";
 const HOY = new Date("2026-12-07T00:00:00Z");
 const entrada: EntradaSenalesDueno = {
   instrumentoId: "ins-a", nemotecnico: "FICTA", lado: "COMPRA", cantidad: 10n, precio: D("100"), tenencia: 0n, hoy: HOY, tarifas: {},
-  calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null, punta: null,
+  calendario: { noHabiles: new Set<string>(), aniosCubiertos: new Set([2026]) }, costo: null, punta: null, corrida: { estado: "OCUPADO" },
 };
 const txCon = (findFirst: () => Promise<unknown>) => ({ umbralSenalVersion: { findFirst } }) as never;
 

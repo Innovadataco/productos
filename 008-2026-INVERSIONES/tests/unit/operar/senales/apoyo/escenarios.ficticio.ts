@@ -21,10 +21,10 @@ function abanicoDe(precios: readonly number[]): AbanicoPrecio {
 }
 
 /** Los precios de cada trayectoria a 1, 3, 6 y 12 meses, tal cual (el motor los entrega SIN ordenar). */
-export function escenariosFabricados(porPlazo: PreciosPorPlazo, referencia = 1000): Extract<EscenariosEspecie, { estado: "OK" }> {
+export function escenariosFabricados(porPlazo: PreciosPorPlazo, referencia = 1000, dias = 520): Extract<EscenariosEspecie, { estado: "OK" }> {
   const precios = new Map(HORIZONTES_DECISION.map((m) => [m, Float64Array.from(porPlazo[m])] as const));
   const abanicos = new Map(HORIZONTES_DECISION.map((m) => [m, abanicoDe(porPlazo[m])] as const));
-  return { estado: "OK", referencia, precios, abanicos };
+  return { estado: "OK", referencia, precios, abanicos, dias };
 }
 
 /** n precios: 2 bajos (`bajo1` y `bajo2`), `intermedios` de 1.290 y `arriba` valores de `valorArriba`; el orden queda revuelto de forma fija (rotado 7 lugares). */

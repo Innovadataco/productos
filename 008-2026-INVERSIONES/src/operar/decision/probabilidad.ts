@@ -8,7 +8,7 @@
  * lo que recibe.
  */
 import { Prisma } from "@prisma/client";
-import { escenariosEspecie, HORIZONTES_DECISION, type AbanicoPrecio, type EntradaEscenariosEspecie } from "./escenarios-especie";
+import { HORIZONTES_DECISION, type AbanicoPrecio, type EscenariosEspecie } from "./escenarios-especie";
 
 export { HORIZONTES_DECISION };
 type Decimal = Prisma.Decimal;
@@ -35,7 +35,7 @@ export interface HorizonteDecision {
   readonly abanico: AbanicoPrecio;
 }
 
-export interface EntradaDecision extends EntradaEscenariosEspecie, EntradaGanancia {
+export interface EntradaDecision extends EntradaGanancia {
   /** El precio de equilibrio S*. */
   readonly sEstrella: Decimal;
 }
@@ -75,8 +75,11 @@ export function gananciaNeta(precios: ArrayLike<number>, e: EntradaGanancia): Ra
   return { mediana: percentilDecimal(ganancias, 50), p5: percentilDecimal(ganancias, 5), p95: percentilDecimal(ganancias, 95) };
 }
 
-export function calcularDecision(e: EntradaDecision): DecisionProbabilidad {
-  const esc = escenariosEspecie(e);
+/**
+ * La decisión de una COMPRA sobre los escenarios YA calculados (B3: un solo motor por simulación; aquí no se corre ninguna simulación: la corrida es la misma que la de la señal 8).
+ * Sin historia suficiente o sin cierres, el estado del motor pasa tal cual.
+ */
+export function decisionDesdeEscenarios(esc: EscenariosEspecie, e: EntradaDecision): DecisionProbabilidad {
   if (esc.estado !== "OK") return esc;
   const horizontes = HORIZONTES_DECISION.map((mes): HorizonteDecision => {
     const precios = esc.precios.get(mes)!;

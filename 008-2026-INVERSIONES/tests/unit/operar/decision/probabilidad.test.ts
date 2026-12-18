@@ -2,8 +2,8 @@
 // escenarios de la especie. Puro. Datos inventados (FICTICIA-*), fechas de 2027 en los casos con calendario.
 import { Prisma } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { calcularDecision, gananciaNeta, HORIZONTES_DECISION, probabilidadAlcanzar } from "@/operar/decision/probabilidad";
-import { escenariosEspecie } from "@/operar/decision/escenarios-especie";
+import { decisionDesdeEscenarios, gananciaNeta, HORIZONTES_DECISION, probabilidadAlcanzar, type EntradaDecision } from "@/operar/decision/probabilidad";
+import { escenariosEspecie, type EntradaEscenariosEspecie } from "@/operar/decision/escenarios-especie";
 import { PARAMETROS_ESPECIE, proyectarEspecie } from "@/operar/practico/proyeccion";
 import { validarParametros } from "@/proyecciones/parametros";
 import type { AccionEntrada, EntradasProyeccion } from "@/proyecciones/tipos";
@@ -77,7 +77,11 @@ describe("gananciaNeta", () => {
   });
 });
 
-describe("escenariosEspecie y calcularDecision", () => {
+/** B3 · el motor corre UNA vez fuera (`escenariosEspecie`) y la decisión de la compra se arma sobre esos escenarios (`decisionDesdeEscenarios`): la misma cuenta que antes hacía `calcularDecision` de un tirón. */
+const calcularDecision = ({ historia, accion, referencia, parametros, ...resto }: EntradaEscenariosEspecie & EntradaDecision) =>
+  decisionDesdeEscenarios(escenariosEspecie({ historia, accion, referencia, parametros }), resto);
+
+describe("escenariosEspecie y decisionDesdeEscenarios", () => {
   it("el abanico de 3 y 12 meses es igual al de proyectarEspecie (misma semilla)", () => {
     const { historia, accion } = entradas(largo);
     const referencia = 1300;
