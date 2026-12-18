@@ -144,11 +144,55 @@ describe("enmascarar · URLs con credencial", () => {
   });
 });
 
+// Los locales de E14 y E14b dependen del sistema: el Mac los tiene todos y el runner Ubuntu del CI solo C y en_US.UTF-8. Un
+// locale que no existe hace que bash escriba «setlocale: LC_ALL: cannot change locale» en stderr y la prueba falle por eso,
+// no por el enmascarado. Cada caso corre solo si el sistema tiene el locale; el que no se prueba sale OMITIDO con su nombre,
+// nunca pasa en silencio, y E14d falla si no queda ningún locale UTF-8 donde probar.
+/** Mismo nombre para el mismo locale en glibc (`en_US.utf8`) y en macOS (`en_US.UTF-8`): la codificación en minúsculas y sin guiones. */
+function normalizarLocale(locale: string): string {
+  const [base, codificacion] = locale.trim().split(".");
+  return codificacion === undefined ? base : `${base}.${codificacion.toLowerCase().replace(/-/g, "")}`;
+}
+/** Los locales que el sistema tiene de verdad (`locale -a`, normalizados). Vacío si `locale` no existe: entonces solo cuenta C. */
+const LOCALES_DEL_SISTEMA = new Set(
+  spawnSync("locale", ["-a"], { encoding: "utf8" })
+    .stdout.split("\n")
+    .map(normalizarLocale)
+    .filter((l) => l !== ""),
+);
+const hayLocale = (locale: string): boolean => locale === "C" || LOCALES_DEL_SISTEMA.has(normalizarLocale(locale));
+const LOCALES_E14 = ["C", "en_US.UTF-8", "es_CO.UTF-8", "en_US.ISO8859-1"];
+const LOCALES_E14B = ["es_ES.UTF-8", "en_US.UTF-8"];
+
+describe("locales del sistema (para E14 y E14b)", () => {
+  it("normalizarLocale: el mismo locale se llama igual en glibc (en_US.utf8) y en macOS (en_US.UTF-8)", () => {
+    expect(normalizarLocale("en_US.UTF-8")).toBe("en_US.utf8");
+    expect(normalizarLocale("en_US.utf8")).toBe("en_US.utf8");
+    expect(normalizarLocale("en_US.ISO8859-1")).toBe("en_US.iso88591");
+    expect(normalizarLocale("C")).toBe("C");
+  });
+
+  it("hayLocale: C siempre; un locale que el sistema no tiene, no", () => {
+    expect(hayLocale("C")).toBe(true);
+    expect(hayLocale("xx_XX.UTF-8")).toBe(false);
+  });
+
+  // El bash 3.2 de macOS no avisa con un locale inexistente (pasaría en silencio: otra razón para omitir); el de Linux sí.
+  it.skipIf(process.platform === "darwin")("premisa: con un locale inexistente bash avisa por stderr (por eso el caso se omite y no se compara con vacío)", () => {
+    const r = funcion(script, "enmascarar abcdef123456", { ...envUnidad(), LC_ALL: "xx_XX.UTF-8" });
+    expect(r.stderr).toContain("setlocale");
+  });
+
+  it("E14d: el sistema tiene al menos un locale UTF-8 de E14b donde probar el byte inválido", () => {
+    expect(LOCALES_E14B.filter(hayLocale), `locales de E14b que existen: ninguno (el sistema tiene: ${[...LOCALES_DEL_SISTEMA].join(" ")})`).not.toHaveLength(0);
+  });
+});
+
 // El bash 3.2 del Mac, en un locale UTF-8 (el de una terminal normal), toma el primer byte de «»  como parte del nombre de
 // la variable: `$antes«hex»` se lee como `$antes\xC2` (set -u: «unbound variable»). Todo `$var` pegado a «» va entre llaves.
 describe("enmascarar · locales (el bash 3.2 del Mac en UTF-8 y en C)", () => {
-  for (const locale of ["C", "en_US.UTF-8", "es_CO.UTF-8", "en_US.ISO8859-1"]) {
-    it(`E14 (${locale}): hex, S, PROD y URL con clave dan lo mismo que en el locale por omisión`, () => {
+  for (const locale of LOCALES_E14) {
+    it.skipIf(!hayLocale(locale))(`E14 (${locale}): hex, S, PROD y URL con clave dan lo mismo que en el locale por omisión`, () => {
       const texto = `a ${hex("a", 12)} b ${S} c ${P} d postgresql://u:clave-ficticia-4613@h/x e ${hex("B", 64)} ñ «ya»`;
       const r = funcion(script, `SHA='${S}'; LOG_SHA_PROD='${P}'; enmascarar "$TEXTO"`, { ...envUnidad(), TEXTO: texto, LC_ALL: locale });
       expect(r.stderr).toBe("");
@@ -160,13 +204,16 @@ describe("enmascarar · locales (el bash 3.2 del Mac en UTF-8 y en C)", () => {
   // M-1 (security-reviewer, PR #1147): con un byte UTF-8 inválido en un locale UTF-8, `regexec` da error (no «no coincide»)
   // y los dos `[[ =~ ]]` fallan abiertos: no se enmascaraba NADA de la línea. `enmascarar` trabaja por bytes (LC_ALL=C
   // local). Los bytes inválidos se arman con printf dentro de bash (el entorno de Node solo lleva UTF-8 válido).
+  // OJO: estos casos solo DISTINGUEN el defecto donde `regexec` falla abierto, que es el bash 3.2 del Mac: sin la línea
+  // `local LC_ALL=C` los cuatro dan rojo allí. En Linux (glibc, bash 5.2.15, probado en un contenedor Debian) el enmascarado
+  // funciona con o sin la línea: en el CI estos casos pasan, pero no prueban el arreglo. Los locales ausentes salen omitidos.
   const BYTES_INVALIDOS = [
     ["\\xff suelto", "x\\377y abcdef123456 http://u:p@h", "x\uFFFDy «hex» http://«credencial»@h"],
     ["\\xc2 suelto (UTF-8 cortado)", "x\\302 abcdef123456 http://u:p@h", "x\uFFFD «hex» http://«credencial»@h"],
   ] as const;
-  for (const locale of ["es_ES.UTF-8", "en_US.UTF-8"]) {
+  for (const locale of LOCALES_E14B) {
     for (const [nombre, entrada, esperado] of BYTES_INVALIDOS) {
-      it(`E14b (${locale}): con ${nombre} en la línea, el hex y la credencial se enmascaran igual`, () => {
+      it.skipIf(!hayLocale(locale))(`E14b (${locale}): con ${nombre} en la línea, el hex y la credencial se enmascaran igual`, () => {
         const r = funcion(script, `texto="$(printf '${entrada}')"; enmascarar "$texto"`, { ...envUnidad(), LC_ALL: locale });
         expect(r.stderr).toBe("");
         expect(r.status).toBe(0);
