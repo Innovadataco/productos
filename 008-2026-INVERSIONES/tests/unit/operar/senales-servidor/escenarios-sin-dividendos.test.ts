@@ -17,7 +17,7 @@ const REFERENCIA = 1000;
 const conDividendos = (a: AccionEntrada): AccionEntrada => ({
   ...a,
   cantidad: 25,
-  dividendos: [{ fechaPago: dias[300]!, montoNeto: 2_500, decretadoId: null }],
+  dividendos: [{ fechaPago: dias[300]!, montoNeto: 88_317, decretadoId: null }],
   decretos: [{ id: "decreto-ficticio-1", fechaEx: dias[190]!, fechaPago: dias[200]!, valorPorAccion: 40, recibido: false }],
   movimientos: [{ fecha: dias[5]!, cantidad: 25n }],
 });
