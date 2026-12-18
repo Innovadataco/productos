@@ -2,8 +2,8 @@
  * S4 · calcularTodo (frente R, D-035: «el sistema calcula, la IA opina»): llama a S1 (equilibrio y resultado de venta), S2
  * (probabilidad y ganancia a 1, 3, 6 y 12 meses) y S3 (dividendo), y devuelve UN objeto inmutable y
  * serializable (Decimal y bigint a texto, fechas AAAA-MM-DD) para la pantalla y el paquete de la IA. Solo códigos: ningún
- * texto de pantalla ni texto libre de una regla. Puro (síncrono: las trayectorias bloquean; quien lo llama lo corre dentro
- * del turno de las proyecciones).
+ * texto de pantalla ni texto libre de una regla. Puro y síncrono: NO corre el motor de trayectorias, recibe los
+ * escenarios ya corridos (`entrada.escenarios`, la MISMA corrida que usa la señal 8; la corre quien lo llama, dentro del turno de las proyecciones).
  * En una VENTA el «equilibrio» es el menor precio de venta que recupera el costo de los lotes (se busca con S1 por bisección,
  * en el paso del precio): es el «precio para no perder» y alimenta la espera por dividendo. La probabilidad y la ganancia a 1, 3, 6 y
  * 12 meses (hallazgo 16) se miden contra lo que se recibe HOY: Δ = neto de vender entonces con la tarifa de hoy − neto de vender hoy.

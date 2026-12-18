@@ -1,4 +1,4 @@
-// E3b (a): las siete señales de la v3 (historia entre ganancia real y tendencia). La señal 7 del dominio ya emite el estado de la banda (`banda`) y el motivo LIMITES_DE_BANDA (A2).
+// E3b (a): las siete señales de la v3 (historia entre ganancia real y tendencia); E3b (b) · B4: la 8 (`escenarios`, con los constructores REALES del dominio) al final, las ocho. La señal 7 del dominio ya emite el estado de la banda (`banda`) y el motivo LIMITES_DE_BANDA (A2).
 // E3' T5a · ronda 2a · PARIDAD dominio ↔ DTO: toda `Senal` válida que emiten los constructores REALES del dominio (src/operar/senales/**) da una línea válida del DTO,
 // en la copia (`copiarSenalesDueno`) y en la vuelta por la lectura de la fila (`leerFilaGuardada`). Es el candado entre T2/T5 (el DTO) y T3 (el dominio) que faltaba (ALTO-1 del type-design).
 // Decisión de Fábrica (11:27:35, opción (a)): las señales 1, 2 y 7 «muestran siempre su umbral»: AVISO, SIN_AVISO y SIN_DATO con fila traen su umbral; SIN_UMBRALES (sin fila) lo trae null.
@@ -12,6 +12,7 @@ import { leerFilaGuardada } from "@/operar/guardadas/senales-guardadas";
 import { leerPunta } from "@/operar/pantalla/punta";
 import { senalComision } from "@/operar/senales/comision";
 import { senalDividendo, type EntradaDividendoSenal } from "@/operar/senales/dividendo";
+import { senalEscenarios, type CorridaEscenarios } from "@/operar/senales/escenarios";
 import { senalGananciaReal } from "@/operar/senales/ganancia-real";
 import { senalHistoria } from "@/operar/senales/historia";
 import { senalNoPerder } from "@/operar/senales/no-perder";
@@ -19,6 +20,7 @@ import { senalPuntas } from "@/operar/senales/puntas";
 import { senalTendencia, type CierreDelDia } from "@/operar/senales/tendencia";
 import { CLAVES_SENAL, MOTIVOS_SIN_DATO, type ClaveConUmbral, type Senal } from "@/operar/senales/tipos";
 import type { CalendarioBvc } from "@/precios/negociacion";
+import { escenariosFabricados, preciosDe } from "../senales/apoyo/escenarios.ficticio";
 import { D, dosLados } from "../senales/apoyo/tarifas.ficticio";
 import { FILA_FICTICIA } from "../senales/apoyo/umbrales.ficticio";
 import { UMBRALES_FICTICIOS } from "./apoyo/fila-v6.ficticio";
@@ -47,6 +49,11 @@ const orden = { lado: "COMPRA", cantidad: 100n, precio: D("15100"), tarifas: dos
 const CIERRES_DEL_ANIO: readonly CierreDelDia[] = Array.from({ length: 250 }, (_x, i) => ({ dia: enDias(-(250 - i)), precio: D(i % 2 === 0 ? "10000" : "20000") }));
 const historia = (precio: string, cierres: readonly CierreDelDia[] = CIERRES_DEL_ANIO, umbrales: typeof FILA_FICTICIA | null = FILA_FICTICIA) =>
   senalHistoria({ cierres, hoy: enDias(0), precio: D(precio), umbrales } as never);
+/** La 8 con los constructores reales: una corrida fabricada con 500 cierres (los cuatro plazos con dato), o con los cierres que se pidan. */
+const PRECIOS_8 = { 1: preciosDe(21, 900, 1100, 6), 3: preciosDe(21, 900, 1000, 11), 6: preciosDe(21, 900, 1200, 16), 12: preciosDe(21, 900, 1250, 1) } as const;
+const corrida8 = (cierres: number): CorridaEscenarios => ({ estado: "CORRIDA", escenarios: escenariosFabricados(PRECIOS_8), cierres });
+const escenarios = (corrida: CorridaEscenarios, lado: "COMPRA" | "VENTA" = "COMPRA", tarifas = dosLados()) =>
+  senalEscenarios({ corrida, orden: lado === "COMPRA" ? { lado, cantidad: 100n, precio: D("15100"), tarifas, noPerder: senalNoPerder({ lado, cantidad: 100n, precio: D("15100"), tarifas }) } : { lado, cantidad: 100n, precio: D("15100"), tarifas } });
 const SENALES_BASE: Record<string, Senal> = {
   dividendo: dividendo([exEn(8)]),
   comision: comision(),
@@ -55,6 +62,7 @@ const SENALES_BASE: Record<string, Senal> = {
   historia: historia("15100", []),
   tendencia: senalTendencia({ cierres: [] }),
   puntas: puntas(leerPunta("15120", "15520", "10:35")),
+  escenarios: escenarios({ estado: "OCUPADO" }),
 };
 /** Las cuatro señales con umbral cuando NO hay fila de umbrales (todas SIN_UMBRALES). */
 const SENALES_BASE_SIN_FILA: Record<string, Senal> = {
@@ -64,11 +72,11 @@ const SENALES_BASE_SIN_FILA: Record<string, Senal> = {
   historia: historia("15100", [], null),
   puntas: puntas(null, null),
 };
-const ORDEN = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"] as const;
+const ORDEN = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"] as const;
 
 /** Un solo `versiones.umbrales` para toda la fila: la señal sin fila (SIN_UMBRALES) va con las otras tres sin fila; las demás, con fila. */
 const sinFila = (s: Senal): boolean => s.motivoSinDato === "SIN_UMBRALES";
-/** Las siete señales: las de base (con o sin fila, como la que se prueba) y, en el lugar de su clave, la que se prueba. */
+/** Las ocho señales: las de base (con o sin fila, como la que se prueba) y, en el lugar de su clave, la que se prueba. */
 const listaCon = (s: Senal): Senal[] => ORDEN.map((c) => (c === s.clave ? s : (sinFila(s) ? SENALES_BASE_SIN_FILA : SENALES_BASE)[c]!));
 /** Las puntas dicen que se revisó la banda (REVISADA) o que una punta coincidió con un límite: en las dos hubo precio de trii escrito por el dueño; las entradas deben traerlo (la lectura cruza ambos). */
 const conPrecioDeTrii = (lista: readonly unknown[]): boolean =>
@@ -107,6 +115,15 @@ const CASOS: ReadonlyArray<readonly [string, Senal]> = [
   ["historia AVISO con el precio fuera del rango (sobre el máximo)", historia("25000")],
   ["historia SIN_DATO HISTORIA_INSUFICIENTE, CON fila", historia("15100", [])],
   ["historia SIN_DATO SIN_UMBRALES (sin fila)", historia("15100", CIERRES_DEL_ANIO, null)],
+  // E3b (b) · B4 · la 8, del constructor real: INFORMATIVA de compra y de venta (los cuatro plazos, o con el de 12 meses sin historia) y SIN_DATO con cada motivo.
+  ["escenarios INFORMATIVA de compra (500 cierres: los cuatro plazos con dato)", escenarios(corrida8(500))],
+  ["escenarios INFORMATIVA de venta", escenarios(corrida8(500), "VENTA")],
+  ["escenarios INFORMATIVA de compra con el plazo de 12 meses INSUFICIENTE (300 cierres)", escenarios(corrida8(300))],
+  ["escenarios SIN_DATO HISTORIA_INSUFICIENTE (249 cierres)", escenarios(corrida8(249))],
+  ["escenarios SIN_DATO SIN_CIERRES (0 cierres)", escenarios(corrida8(0))],
+  ["escenarios SIN_DATO OCUPADO", escenarios({ estado: "OCUPADO" })],
+  ["escenarios SIN_DATO TARIFA (sin tarifa de venta)", escenarios(corrida8(500), "VENTA", {})],
+  ["escenarios SIN_DATO NO_CALCULADA (el lector o el motor fallaron)", escenarios({ estado: "FALLO" })],
 ];
 
 describe("paridad · toda señal válida del dominio da una línea válida del DTO", () => {
@@ -123,9 +140,9 @@ describe("paridad · toda señal válida del dominio da una línea válida del D
   });
 
   it("sin fila de umbrales en las cuatro: todas SIN_UMBRALES, la fila va con `umbrales` null y se lee", () => {
-    const sin = [dividendo([decreto()], { umbrales: null }), comision({ umbrales: null }), SENALES_BASE["no-perder"]!, SENALES_BASE["ganancia-real"]!, historia("15100", [], null), SENALES_BASE.tendencia!, puntas(null, null)];
+    const sin = [dividendo([decreto()], { umbrales: null }), comision({ umbrales: null }), SENALES_BASE["no-perder"]!, SENALES_BASE["ganancia-real"]!, historia("15100", [], null), SENALES_BASE.tendencia!, puntas(null, null), SENALES_BASE.escenarios!];
     const copia = copiarSenalesDueno(origen(sin));
-    expect(copia.lista.map((l) => l.umbral)).toEqual([null, null, null, null, null, null, null]);
+    expect(copia.lista.map((l) => l.umbral)).toEqual([null, null, null, null, null, null, null, null]);
     expect(leerFilaGuardada(filaV6({ lista: copia.lista, umbrales: null })).senales.tipo).toBe("CON_SENALES");
   });
 

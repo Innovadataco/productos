@@ -1,7 +1,7 @@
-// E3b (a) A0 · ayuda de las pruebas de la fila v7 (no es una prueba): una fila v7 válida («veredicto-v7» con «senales-v3») armada de la v6, con la `banda` en las entradas, las 7 señales y la huella recalculada. Datos inventados.
+// E3b (a) A0 · ayuda de las pruebas de la fila v7 (no es una prueba): una fila v7 válida («veredicto-v7» con «senales-v3») armada de la v6, con la `banda` en las entradas, las 8 señales (E3b (b) · B4: la 8, «escenarios», al final) y la huella recalculada. Datos inventados.
 // Los literales son a propósito (la prueba no depende de las constantes que se cambian).
 import { huellaSimulacion } from "@/operar/guardadas/huella";
-import type { ValorHistoria } from "@/operar/senales/tipos";
+import type { ValorEscenariosV3, ValorHistoria } from "@/operar/senales/tipos";
 import { filaV6, UMBRALES_FICTICIOS } from "./fila-v6.ficticio";
 import { copiaJson } from "./fila-v5.ficticio";
 
@@ -29,7 +29,23 @@ export const VALOR_HISTORIA_FICTICIO: ValorHistoria = {
   fueraDelRango: false,
 };
 
-/** Las siete de la v7 tal como se guardan: las de la v6 más `historia` (entre ganancia real y tendencia) y las puntas con el estado de la banda. */
+/** La 8 (E3b (b) · B4), tipada con `ValorEscenariosV3`: compra, los 4 plazos en su orden (3 con dato y 12 meses sin historia suficiente), cifras con 2 decimales fijos. */
+export const VALOR_ESCENARIOS_FICTICIO: ValorEscenariosV3 = {
+  lado: "COMPRA",
+  referencia: "2207.00",
+  plazos: [
+    { meses: 1, estado: "OK", probabilidadPct: "48.25", p5: "-310.50" },
+    { meses: 3, estado: "OK", probabilidadPct: "52.00", p5: "-540.75" },
+    { meses: 6, estado: "OK", probabilidadPct: "55.50", p5: "-720.00" },
+    { meses: 12, estado: "INSUFICIENTE", motivo: "HISTORIA_INSUFICIENTE", cierres: 300, minimo: 500 },
+  ],
+};
+/** La línea de la 8 tal como se guarda (INFORMATIVA, sin umbral). */
+export const LINEA_ESCENARIOS_FICTICIA = { clave: "escenarios", estado: "INFORMATIVA", valor: VALOR_ESCENARIOS_FICTICIO, umbral: null, motivoSinDato: null } as const;
+/** La 8 sin dato, por cada motivo. */
+export const lineaEscenariosSinDato = (motivo: string) => ({ clave: "escenarios", estado: "SIN_DATO", valor: null, umbral: null, motivoSinDato: motivo }) as const;
+
+/** Las ocho de la v7 tal como se guardan: las de la v6 más `historia` (entre ganancia real y tendencia), las puntas con el estado de la banda y, al final, la 8 (`escenarios`). */
 export const LISTA_V7_FICTICIA = [
   {
     clave: "dividendo",
@@ -50,6 +66,7 @@ export const LISTA_V7_FICTICIA = [
     umbral: U("0.5", "%"),
     motivoSinDato: null,
   },
+  LINEA_ESCENARIOS_FICTICIA,
 ] as const;
 
 /** La misma lista con el estado de la banda de las puntas cambiado (REVISADA o SIN_PRECIO_TRII): la coherencia con `entradas.banda.precioTrii` la exige la lectura. */
@@ -89,7 +106,7 @@ export function filaV7(cambios: Cambios = {}) {
   return f;
 }
 
-/** La línea `historia` sin dato (como sale sin fila de umbrales): el relleno mínimo para llevar una lista de seis líneas (v5/v6) a las siete de la v7. */
+/** La línea `historia` sin dato (como sale sin fila de umbrales): el relleno mínimo para llevar una lista de seis líneas (v5/v6) a las ocho de la v7. */
 export const LINEA_HISTORIA_SIN_DATO = { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: "SIN_UMBRALES" } as const;
 
 /** Las puntas de la v7 llevan el estado de la banda; las de seis líneas no: se le pone `SIN_PRECIO_TRII` si trae valor y no la trae. */
@@ -102,12 +119,12 @@ const conBanda = <T extends { readonly clave: string }>(l: T): T => {
 export const LINEA_HISTORIA_CORTA = { clave: "historia", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: { valor: "10", unidad: "%" }, motivoSinDato: "HISTORIA_INSUFICIENTE" } as const;
 
 /**
- * Lleva una lista de seis líneas a las siete de la v7 (historia entre ganancia real y tendencia, y la banda en las puntas); si ya trae `historia`, la deja igual.
- * La historia que agrega es coherente con la lista: SIN_UMBRALES si ninguna línea cita umbral (lista sin fila de umbrales), HISTORIA_INSUFICIENTE si alguna lo cita.
+ * Lleva una lista de seis líneas a las ocho de la v7 (historia entre ganancia real y tendencia, la banda en las puntas y, al final, la 8 «escenarios»); si ya trae `historia`, no la agrega, y si ya trae `escenarios`, tampoco.
+ * La historia que agrega es coherente con la lista: SIN_UMBRALES si ninguna línea cita umbral (lista sin fila de umbrales), HISTORIA_INSUFICIENTE si alguna lo cita. La 8 que agrega es la INFORMATIVA ficticia.
  */
-export const a7Lineas = <T extends { readonly clave: string }>(lista: readonly T[]): readonly (T | typeof LINEA_HISTORIA_SIN_DATO | typeof LINEA_HISTORIA_CORTA)[] => {
-  if (lista.some((l) => l.clave === "historia")) return lista;
-  const cita = lista.some((l) => (l as { umbral?: unknown }).umbral != null);
-  const historia = cita ? LINEA_HISTORIA_CORTA : LINEA_HISTORIA_SIN_DATO;
-  return lista.flatMap((l) => (l.clave === "tendencia" ? [historia, conBanda(l)] : [conBanda(l)]));
+export const a8Lineas = <T extends { readonly clave: string }>(lista: readonly T[]): readonly (T | typeof LINEA_HISTORIA_SIN_DATO | typeof LINEA_HISTORIA_CORTA | typeof LINEA_ESCENARIOS_FICTICIA)[] => {
+  const conHistoria = lista.some((l) => l.clave === "historia")
+    ? lista
+    : lista.flatMap((l) => (l.clave === "tendencia" ? [lista.some((x) => (x as { umbral?: unknown }).umbral != null) ? LINEA_HISTORIA_CORTA : LINEA_HISTORIA_SIN_DATO, conBanda(l)] : [conBanda(l)]));
+  return conHistoria.some((l) => l.clave === "escenarios") ? conHistoria : [...conHistoria, LINEA_ESCENARIOS_FICTICIA];
 };

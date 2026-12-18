@@ -8,7 +8,7 @@ import { versionesDeDueno } from "@/operar/guardadas/versiones";
 import { entradasFicticias, precioFicticio } from "./apoyo/fila.ficticio";
 import { copiaJson, filaConSenales } from "./apoyo/fila-v5.ficticio";
 import { filaDelLector } from "../senales/apoyo/lector-umbrales.ficticio";
-import { a7Lineas } from "./apoyo/fila-v7.ficticio";
+import { a8Lineas } from "./apoyo/fila-v7.ficticio";
 
 const FILA_UMBRALES = await filaDelLector({ id: "umbrales-ficticio-1", version: 1 });
 
@@ -20,7 +20,7 @@ const linea = (clave: string, valor: unknown) => ({ clave, estado: "INFORMATIVA"
 // E3' T5a: las tres señales con umbral van como SIN_AVISO, con su umbral (la fila cita la fila de umbrales).
 const lineaUmbral = (clave: string, valor: unknown, unidad: string) => ({ clave, estado: "SIN_AVISO", color: "NEUTRO", valor, umbral: { valor: "15", unidad }, motivoSinDato: null });
 const origen = (dividendo: unknown) => ({
-  lista: a7Lineas([
+  lista: a8Lineas([
     lineaUmbral("dividendo", dividendo, "dias"),
     lineaUmbral("comision", { total: "150.0000", pct: "0.31185031", cantidadDesde: { tipo: "NUNCA_BAJA" } }, "%"),
     linea("no-perder", { precio: "1303", distanciaPct: "0.230769" }),

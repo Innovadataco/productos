@@ -22,7 +22,8 @@
  * (fracción de trayectorias, k/n): `Decimal` lo toma por su forma decimal más corta (no por la expansión binaria), así que k/n que termina (p. ej. 3/800 = 0,00375) entra exacto y
  * no hay ruido de punto flotante en los bordes del redondeo (una prueba recorre las 801 cuentas de 800 trayectorias). Un cero negativo se escribe «0.00».
  *
- * Está en su archivo: `tipos.ts` y `construir.ts` todavía traen la forma vieja (con p50 y p95, sin OCUPADO). En B4 se mueven allá (ver el informe de B2).
+ * B4: los tipos de la 8 (forma D3, motivos) viven en `tipos.ts` (aquí se re-exportan con los nombres de B2) y la señal sale por `senalInformativa`/`senalSinDato` de `construir.ts`, así que `validarSenal` y `invariantesOk` la aceptan
+ * como a las demás (INFORMATIVA o SIN_DATO, sin umbral, con el motivo validado contra `MOTIVOS_SIN_DATO`). El mínimo de cierres por plazo vive en `minimo-cierres.ts` (módulo hoja que la pantalla puede importar).
  */
 import { Prisma } from "@prisma/client";
 import type { EscenariosEspecie } from "@/operar/decision/escenarios-especie";
@@ -31,14 +32,14 @@ import { mantenerContraNetoDeHoy } from "@/operar/decision/neto-hoy";
 import { gananciaNeta, probabilidadAlcanzar } from "@/operar/decision/probabilidad";
 import { desgloseConTarifa } from "@/operar/simulador/tarifa";
 import type { TarifaSimulada, TarifasVigentes } from "@/operar/simulador/tipos";
-import { aDecimal, CIEN, exigirOrden, validarSenal } from "./construir";
-import { PLAZOS_ESCENARIO, type PlazoEscenarioMeses, type SenalNoPerder } from "./tipos";
+import { aDecimal, CIEN, exigirOrden, senalInformativa, senalSinDato, validarSenal } from "./construir";
+import { MINIMO_CIERRES_ESCENARIOS } from "./minimo-cierres";
+import { MOTIVOS_SIN_DATO, PLAZOS_ESCENARIO, type MotivoSinDatoDe, type PlazoEscenarioMeses, type PlazoEscenarioV3, type SenalDe, type SenalNoPerder, type ValorEscenariosV3 } from "./tipos";
 
 type Decimal = Prisma.Decimal;
 
 // ---------------------------------------------------------------- constantes de historia (D2)
-/** Cierres hábiles mínimos por plazo (PROVISIONALES, D2). No es un umbral editable ni comparte constante con las señales 5 y 6. 250 = el `MINIMO_DIAS` del motor (una prueba lo cruza). */
-export const MINIMO_CIERRES_ESCENARIOS: Readonly<Record<PlazoEscenarioMeses, number>> = Object.freeze({ 1: 250, 3: 250, 6: 250, 12: 500 });
+// Los cierres hábiles mínimos por plazo (PROVISIONALES, D2) están en `minimo-cierres.ts` (`MINIMO_CIERRES_ESCENARIOS`): una sola definición, módulo hoja.
 
 /** El plazo con el que se decide si la señal entera tiene dato (la línea principal lo muestra a 3 meses). */
 const PLAZO_PRINCIPAL: PlazoEscenarioMeses = 3;
@@ -47,40 +48,16 @@ const PLAZO_PRINCIPAL: PlazoEscenarioMeses = 3;
 export const DECIMALES_PROBABILIDAD_PCT = 2;
 export const DECIMALES_PESOS_ESCENARIOS = 2;
 
-// ---------------------------------------------------------------- tipos de la señal (forma D3 y D6)
-/** Los motivos de SIN_DATO de la señal 8: los dos que ya trae `tipos.ts`, «OCUPADO» (D6, solo la lista v3), «TARIFA» (propuesta de B2: sin tarifa no hay precio para no perder ni neto de hoy) y «NO_CALCULADA» (B3 · D-B3-1: el lector o el motor fallaron). */
-export const MOTIVOS_SIN_DATO_ESCENARIOS = ["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"] as const;
-export type MotivoSinDatoEscenarios = (typeof MOTIVOS_SIN_DATO_ESCENARIOS)[number];
+// ---------------------------------------------------------------- tipos de la señal (forma D3 y D6; definidos en tipos.ts desde B4)
+/** Los motivos de SIN_DATO de la señal 8: los de `MOTIVOS_SIN_DATO.escenarios` (tipos.ts): «HISTORIA_INSUFICIENTE» y «SIN_CIERRES», «OCUPADO» (D6), «TARIFA» (sin tarifa no hay precio para no perder ni neto de hoy) y «NO_CALCULADA» (B3 · D-B3-1: el lector o el motor fallaron). */
+export const MOTIVOS_SIN_DATO_ESCENARIOS = MOTIVOS_SIN_DATO.escenarios;
+export type MotivoSinDatoEscenarios = MotivoSinDatoDe<"escenarios">;
+export type { PlazoEscenarioV3, ValorEscenariosV3 };
 
-/** Un plazo con su historia: la probabilidad (en %) y el peor 5 % (ganancia neta p5, en pesos), ambos en texto con decimales fijos; o INSUFICIENTE con lo que hay y lo que hace falta. */
-export type PlazoEscenarioV3 =
-  | { readonly meses: PlazoEscenarioMeses; readonly estado: "OK"; readonly probabilidadPct: string; readonly p5: string }
-  | { readonly meses: PlazoEscenarioMeses; readonly estado: "INSUFICIENTE"; readonly motivo: "HISTORIA_INSUFICIENTE"; readonly cierres: number; readonly minimo: number };
-
-export interface ValorEscenariosV3 {
-  readonly lado: "COMPRA" | "VENTA";
-  /** Compra: el precio para no perder (señal 3). Venta: lo que se recibe hoy (neto de la comisión). En pesos, 2 decimales fijos. */
-  readonly referencia: string;
-  /** Siempre los 4 plazos, en el orden de `PLAZOS_ESCENARIO`. */
-  readonly plazos: readonly PlazoEscenarioV3[];
-}
-
-interface SenalEscenariosBase {
-  readonly clave: "escenarios";
-  readonly color: "NEUTRO";
-  readonly umbral: null;
-}
-export interface SenalEscenariosInformativaV3 extends SenalEscenariosBase {
-  readonly estado: "INFORMATIVA";
-  readonly valor: ValorEscenariosV3;
-  readonly motivoSinDato: null;
-}
-export interface SenalEscenariosSinDatoV3 extends SenalEscenariosBase {
-  readonly estado: "SIN_DATO";
-  readonly valor: null;
-  readonly motivoSinDato: MotivoSinDatoEscenarios;
-}
-export type SenalEscenariosV3 = SenalEscenariosInformativaV3 | SenalEscenariosSinDatoV3;
+/** La señal 8 en sus dos estados válidos (INFORMATIVA con valor, o SIN_DATO con motivo): la unión de `tipos.ts`. */
+export type SenalEscenariosV3 = SenalDe<"escenarios">;
+export type SenalEscenariosInformativaV3 = Extract<SenalEscenariosV3, { readonly estado: "INFORMATIVA" }>;
+export type SenalEscenariosSinDatoV3 = Extract<SenalEscenariosV3, { readonly estado: "SIN_DATO" }>;
 
 // ---------------------------------------------------------------- entrada
 /** Lo que pasó con el motor: corrió (con su resultado y la cuenta de cierres usados), el turno de la decisión estaba ocupado (D6) o el lector o el motor fallaron (B3 · D-B3-1; el error original lo registra quien llama, una sola vez). */
@@ -120,17 +97,9 @@ export function historiaAlcanzaParaPlazo(meses: PlazoEscenarioMeses, cierres: nu
 }
 
 // ---------------------------------------------------------------- emisión
-/** Congela a fondo (listas y objetos simples). En B4 estos dos constructores se cambian por `senalInformativa`/`senalSinDato` de construir.ts, para que `validarSenal` los reconozca. */
-function congelar<T>(valor: T): T {
-  if (typeof valor !== "object" || valor === null || Object.isFrozen(valor)) return valor;
-  Object.freeze(valor);
-  for (const hijo of Object.values(valor)) congelar(hijo);
-  return valor;
-}
-const informativa = (valor: ValorEscenariosV3): SenalEscenariosInformativaV3 =>
-  congelar({ clave: "escenarios", estado: "INFORMATIVA", color: "NEUTRO", valor, umbral: null, motivoSinDato: null });
-const sinDato = (motivo: MotivoSinDatoEscenarios): SenalEscenariosSinDatoV3 =>
-  congelar({ clave: "escenarios", estado: "SIN_DATO", color: "NEUTRO", valor: null, umbral: null, motivoSinDato: motivo });
+// La 8 sale por los constructores de `construir.ts` (emitidos y congelados a fondo): `validarSenal` la reconoce y el DTO la copia.
+const informativa = (valor: ValorEscenariosV3): SenalEscenariosInformativaV3 => senalInformativa("escenarios", valor);
+const sinDato = (motivo: MotivoSinDatoEscenarios): SenalEscenariosSinDatoV3 => senalSinDato("escenarios", motivo);
 
 // ---------------------------------------------------------------- la orden, ya revisada
 type OrdenCompraLista = {

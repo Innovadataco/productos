@@ -1,4 +1,4 @@
-// E3b (a) · A4 · el ensamblador emite las SIETE señales de la v3 en su orden (`ORDEN_SENALES_V3`): la 5 `historia` (con su lector propio de la ventana) y la 7 `puntas` con la banda del precio de trii marcado. Rojo primero.
+// E3b (a) · A4 · el ensamblador emite las OCHO señales de la v3 en su orden (`ORDEN_SENALES_V3`; la 8, `escenarios`, al final: B4): la 5 `historia` (con su lector propio de la ventana) y la 7 `puntas` con la banda del precio de trii marcado. Rojo primero.
 // Los lectores de la base van con dobles; la fila de umbrales sale de `leerUmbralesSenales` con el doble de la tabla. Datos FICTICIOS.
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,13 +43,13 @@ beforeEach(() => {
   leerCierresDeLaVentana.mockReset().mockResolvedValue(serie(231));
 });
 
-describe("senalesDelDueno · las siete señales de la v3", () => {
-  it("emite la versión vigente y las 7 claves EN EL ORDEN de la v3 (la 5 entre la ganancia real y la tendencia)", async () => {
+describe("senalesDelDueno · las ocho señales de la v3", () => {
+  it("emite la versión vigente y las 8 claves EN EL ORDEN de la v3 (la 5 entre la ganancia real y la tendencia; la 8 al final)", async () => {
     const s = await senalesDelDueno(txCon(), base);
     expect(s.version).toBe(VERSION_SENALES);
     expect(s.version).toBe("senales-v3");
     expect(s.lista.map((l) => l.clave)).toEqual([...ORDEN_SENALES_V3]);
-    expect(s.lista).toHaveLength(7);
+    expect(s.lista).toHaveLength(8);
   });
 
   it("la 5 con historia completa (231 cierres en la ventana): con valor y umbral; cuenta los cierres que usó", async () => {
@@ -157,7 +157,7 @@ describe("senalesDelDueno · la banda de las puntas (T4)", () => {
   });
 });
 
-describe("senalesDelDueno · el tope de bytes con las siete señales", () => {
+describe("senalesDelDueno · el tope de bytes con las ocho señales", () => {
   it("el bloque normal (con la 5 completa y la banda revisada) cabe muy por debajo de 4 KiB", async () => {
     const s = await senalesDelDueno(txCon(), { ...base, punta: PUNTA, precioTrii: { precio: D("2000"), escritoPorJelk: true } });
     expect(Buffer.byteLength(JSON.stringify(s), "utf8")).toBeLessThan(TOPE_BYTES_SENALES);

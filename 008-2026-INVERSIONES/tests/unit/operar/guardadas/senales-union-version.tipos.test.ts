@@ -1,11 +1,13 @@
 // E3b (a) A0 · ALTO-2 del type-design: las señales del dueño son una UNIÓN por versión (`SenalesDueno` discriminada por `version`), no una lista ancha. Prueba de TIPOS: corre en tsc.
 // ROJO con tsc mientras `SenalesDueno` sea la lista ancha: cada `@ts-expect-error` sobra (TS2578) y los controles positivos de la v3 no compilan. Datos inventados.
-//   v1 (filas v5): INFORMATIVA o SIN_DATO, umbral null. v2 (filas v6): las 6 claves, con umbral en 1, 2 y 7, y la 7 sin banda. v3 (filas v7): las 7 claves, con `historia` y la 7 con su estado de banda.
+//   v1 (filas v5): INFORMATIVA o SIN_DATO, umbral null. v2 (filas v6): las 6 claves, con umbral en 1, 2 y 7, y la 7 sin banda. v3 (filas v7): las 8 claves (la 8, `escenarios`, al final), con `historia` y la 7 con su estado de banda.
 import { describe, expect, it } from "vitest";
 import type { Exacto, LineaSenalDuenoV5, SenalesDueno, VersionesDueno } from "@/operar/guardadas/dto-dueno";
 import type { VersionForma } from "@/operar/guardadas/formas-valor";
 import { SENALES_DE_VEREDICTO, type VersionSenalesDeVeredicto } from "@/operar/guardadas/versiones-con-senales";
-import { ORDEN_SENALES_POR_VERSION, type VersionOrdenSenales } from "@/operar/senales/orden-senales";
+import { ORDEN_SENALES_POR_VERSION, ORDEN_SENALES_V1, ORDEN_SENALES_V3, type ClaveOrdenSenalV1, type ClaveOrdenSenalV3, type VersionOrdenSenales } from "@/operar/senales/orden-senales";
+import { CLAVES_SENAL, type ClaveSenal, type MotivoSinDatoDe, type PlazoEscenarioMeses } from "@/operar/senales/tipos";
+import { MINIMO_CIERRES_ESCENARIOS } from "@/operar/senales/minimo-cierres";
 
 /** Quita la marca de tipo (la que solo ponen los `copiar*`) para poder escribir un literal y que el compilador revise lo demás. */
 type SinMarca<T> = T extends unknown ? { -readonly [K in keyof T as K extends symbol ? never : K]: T[K] } : never;
@@ -151,5 +153,62 @@ describe("las uniones de versión de las señales dicen lo mismo (una versión n
 
   it("en ejecución las tablas con clave por versión tienen las mismas versiones que el mapa del veredicto", () => {
     expect(Object.keys(ORDEN_SENALES_POR_VERSION).sort()).toEqual(Object.values(SENALES_DE_VEREDICTO).sort());
+  });
+});
+
+// B4 · la señal 8 «escenarios» queda atada: sus claves, sus motivos y sus plazos son EXACTAMENTE los de las demás tablas. Quitarla o añadirla en una sola unión rompe tsc.
+describe("la señal 8 (escenarios) está atada en todas las uniones (a nivel de tipos)", () => {
+  it("`ClaveSenal`, la clave de la lista v3 y la del orden v3 son EXACTAMENTE las mismas 8; v1 y v2 no traen ni `historia` ni `escenarios`", () => {
+    type _Orden = Comprobar<Exacto<ClaveOrdenSenalV3, ClaveSenal>>;
+    type _Linea = Comprobar<Exacto<LineaDe<"senales-v3">["clave"], ClaveSenal>>;
+    type _OchoEnV3 = Comprobar<Exacto<Extract<LineaDe<"senales-v3">["clave"], "escenarios">, "escenarios">>;
+    type _V2 = Comprobar<Exacto<LineaDe<"senales-v2">["clave"], Exclude<ClaveSenal, "historia" | "escenarios">>>;
+    type _V1 = Comprobar<Exacto<LineaDe<"senales-v1">["clave"], ClaveOrdenSenalV1>>;
+    type _V1sin8 = Comprobar<Exacto<Extract<LineaDe<"senales-v1">["clave"] | LineaDe<"senales-v2">["clave"], "escenarios">, never>>;
+    expect([...ORDEN_SENALES_V3]).toEqual([...CLAVES_SENAL]);
+    expect(ORDEN_SENALES_V3.at(-1)).toBe("escenarios");
+    expect([...ORDEN_SENALES_V1]).not.toContain("escenarios");
+  });
+
+  it("los motivos de la 8: OCUPADO y NO_CALCULADA son de la v3 y no de la v1 ni de la v2 (la 8 no existe en ellas); la 8 trae solo los suyos", () => {
+    type MotivoDe<V extends string> = Extract<LineaDe<V>, { readonly clave: "escenarios" }>["motivoSinDato"];
+    type _V3 = Comprobar<Exacto<MotivoDe<"senales-v3">, MotivoSinDatoDe<"escenarios"> | null>>;
+    type _Cinco = Comprobar<Exacto<MotivoSinDatoDe<"escenarios">, "HISTORIA_INSUFICIENTE" | "SIN_CIERRES" | "OCUPADO" | "TARIFA" | "NO_CALCULADA">>;
+    type _V2 = Comprobar<Exacto<MotivoDe<"senales-v2">, never>>;
+    type _V1 = Comprobar<Exacto<MotivoDe<"senales-v1">, never>>;
+    expect(true).toBe(true);
+  });
+
+  it("la forma D3 del valor: 4 plazos con `probabilidadPct` y `p5` (texto); no hay `p50` ni `p95`", () => {
+    type Valor = Extract<LineaDe<"senales-v3">, { readonly clave: "escenarios"; readonly estado: "INFORMATIVA" }>["valor"];
+    type Plazo = Valor["plazos"][number];
+    type Ok = Extract<Plazo, { readonly estado: "OK" }>;
+    type _CamposOk = Comprobar<Exacto<keyof Ok, "meses" | "estado" | "probabilidadPct" | "p5">>;
+    type _TextoOk = Comprobar<Exacto<Ok["probabilidadPct"] | Ok["p5"], string>>;
+    type _SinP50 = Comprobar<Exacto<Extract<keyof Plazo, "p50" | "p95">, never>>;
+    type _Meses = Comprobar<Exacto<Plazo["meses"], PlazoEscenarioMeses>>;
+    type _Lado = Comprobar<Exacto<Valor["lado"], "COMPRA" | "VENTA">>;
+    // @ts-expect-error · un plazo con `p50` de más ya no es la forma D3
+    const conP50: Ok = { meses: 3, estado: "OK", probabilidadPct: "60.00", p5: "-100.00", p50: "1.00" };
+    expect(conP50.meses).toBe(3);
+  });
+
+  it("los plazos de la hoja de mínimos son EXACTAMENTE los meses del plazo (quitar o añadir un plazo en una sola tabla rompe tsc)", () => {
+    type _Claves = Comprobar<Exacto<keyof typeof MINIMO_CIERRES_ESCENARIOS, PlazoEscenarioMeses>>;
+    // @ts-expect-error · un plazo de 24 meses de más ya no es PlazoEscenarioMeses
+    type _De24 = Comprobar<Exacto<keyof typeof MINIMO_CIERRES_ESCENARIOS | 24, PlazoEscenarioMeses>>;
+    // @ts-expect-error · sin el plazo de 12 meses ya no es PlazoEscenarioMeses
+    type _Sin12 = Comprobar<Exacto<Exclude<keyof typeof MINIMO_CIERRES_ESCENARIOS, 12>, PlazoEscenarioMeses>>;
+    expect(Object.keys(MINIMO_CIERRES_ESCENARIOS).map(Number)).toEqual([1, 3, 6, 12]);
+  });
+
+  it("CONTROLES NEGATIVOS: añadir o quitar una clave en UNA sola unión deja de ser exacto", () => {
+    // @ts-expect-error · el orden v3 con una clave inventada de más ya no es `ClaveSenal`
+    type _Mas = Comprobar<Exacto<ClaveOrdenSenalV3 | "otra", ClaveSenal>>;
+    // @ts-expect-error · el orden v3 sin `escenarios` ya no es `ClaveSenal`
+    type _Menos = Comprobar<Exacto<Exclude<ClaveOrdenSenalV3, "escenarios">, ClaveSenal>>;
+    // @ts-expect-error · la lista v2 con `escenarios` de más ya no es la de la v2
+    type _V2Mas = Comprobar<Exacto<LineaDe<"senales-v2">["clave"] | "escenarios", Exclude<ClaveSenal, "historia" | "escenarios">>>;
+    expect(true).toBe(true);
   });
 });

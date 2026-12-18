@@ -8,6 +8,7 @@ import { aVistaSenales, CAMPOS_NO_NUMERICOS, CAMPOS_NUMERICOS } from "@/app/oper
 import { copiarSenalesDueno } from "@/operar/guardadas/dto-dueno";
 import { FORMAS_VALOR } from "@/operar/guardadas/formas-valor";
 import { senalComision } from "@/operar/senales/comision";
+import { senalEscenarios } from "@/operar/senales/escenarios";
 import { senalDividendo } from "@/operar/senales/dividendo";
 import { senalGananciaReal } from "@/operar/senales/ganancia-real";
 import { senalHistoria } from "@/operar/senales/historia";
@@ -107,11 +108,13 @@ function reales(lado: "COMPRA" | "VENTA", decretos: DecretoVigente[], umbrales: 
     senalHistoria({ cierres: cierres(260), hoy: "2026-12-07", precio: D("8430.55"), umbrales } as never),
     senalTendencia({ cierres: cierres(260) }),
     senalPuntas({ punta: leerPunta("15120", "15520", "10:35"), cantidad: 37n, umbrales } as never),
+    // B4 · la 8 sale de su constructor real; con el turno ocupado no corre el motor (su valor numérico lo cubren las pruebas de la 8). Cómo se dice en pantalla es de B5.
+    senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: lado === "COMPRA" ? { ...orden, noPerder: senalNoPerder(orden) } : orden } as never),
   ];
   return copiarSenalesDueno({ lista, historia: { usados: 260, noVerificados: 3 } });
 }
 // la 5: el precio de la orden (8.430,55) queda sobre el máximo de los cierres ficticios (~1.100): avisa («sobre el máximo del año»).
-const ESTADOS_CON_FILA = ["dividendo:AVISO:null", "comision:AVISO:null", "no-perder:INFORMATIVA:null", "ganancia-real:INFORMATIVA:null", "historia:AVISO:null", "tendencia:INFORMATIVA:null", "puntas:AVISO:null"];
+const ESTADOS_CON_FILA = ["dividendo:AVISO:null", "comision:AVISO:null", "no-perder:INFORMATIVA:null", "ganancia-real:INFORMATIVA:null", "historia:AVISO:null", "tendencia:INFORMATIVA:null", "puntas:AVISO:null", "escenarios:SIN_DATO:OCUPADO"];
 const ESTADOS_DE_VISTA = ["AVISO", "AVISO", "INFORMATIVA", "INFORMATIVA", "AVISO", "INFORMATIVA", "AVISO"];
 describe("la salida real de los constructores pasa el control sin degradar", () => {
   // E3' · los constructores se llaman con la fila de umbrales que entrega el lector (marca A6, `filaDelLector`), así dividendo, comisión y puntas dan su valor y esta prueba vuelve a controlar su contenido numérico.
@@ -121,7 +124,7 @@ describe("la salida real de los constructores pasa el control sin degradar", () 
     ["COMPRA con el dividendo en dólares", "COMPRA", [{ ...decreto(), id: "usd-1", moneda: "USD", valorPorAccion: D("0.25") }]],
     ["VENTA con el dividendo en dólares", "VENTA", [{ ...decreto(), id: "usd-1", moneda: "USD", valorPorAccion: D("0.25") }]],
   ] as const;
-  it.each(CASOS)("%s: las siete salen, ninguna degrada y nada dice «—»", async (_n, lado, decretos) => {
+  it.each(CASOS)("%s: las ocho salen, ninguna degrada y nada dice «—»", async (_n, lado, decretos) => {
     const s = reales(lado, [...decretos] as DecretoVigente[], await filaDelLector());
     expect(s.lista.map((l) => `${l.clave}:${l.estado}:${l.motivoSinDato}`)).toEqual(ESTADOS_CON_FILA);
     const v = aVistaSenales(s);

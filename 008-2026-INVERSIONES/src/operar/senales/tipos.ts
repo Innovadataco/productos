@@ -5,7 +5,7 @@
  *
  * Forma: `Senal` es la suma de las 8 señales, discriminada por `clave` y, dentro de cada una, por `estado`. Cada estado fija su color,
  * su umbral y su motivo, así que las combinaciones inválidas (AVISO neutro, SIN_DATO con valor, motivo de otra señal, umbral en una
- * señal informativa) no compilan. Las señales con umbral (1, 2 y 7; la 5 llega en E3b) sin fila de umbrales salen SIN_DATO «SIN_UMBRALES»: sin color,
+ * señal informativa) no compilan. Las señales con umbral (1, 2, 5 y 7) sin fila de umbrales salen SIN_DATO «SIN_UMBRALES»: sin color,
  * sin valor y sin umbral (GATE #3); con fila, AVISO (rojo) o SIN_AVISO con su umbral.
  */
 
@@ -46,7 +46,9 @@ export const MOTIVOS_SIN_DATO = {
   tendencia: ["HISTORIA_INSUFICIENTE"],
   // LIMITES_DE_BANDA (E3b, senales-v3): una punta coincide con un límite de la banda del precio de trii escrito por el dueño; solo existe en la lista v3 (`motivosSinDatoDe`, dto-dueno.ts).
   puntas: ["PUNTAS_NO_ESCRITAS", ...MOTIVOS_PUNTA, "SIN_UMBRALES", "LIMITES_DE_BANDA"],
-  escenarios: ["HISTORIA_INSUFICIENTE", "SIN_CIERRES"],
+  // E3b (b) · B4 · la 8 (escenarios, D3 y D6): HISTORIA_INSUFICIENTE (no alcanza el plazo de 3 meses) y SIN_CIERRES (0 cierres); OCUPADO (el turno de la decisión está ocupado, no hay corrida) y NO_CALCULADA (el lector o el motor fallaron);
+  // TARIFA (sin tarifa de venta, o de un lado de la compra: no hay precio para no perder ni neto de hoy). OCUPADO y NO_CALCULADA existen SOLO en la lista v3 (`motivosSinDatoDe`, dto-dueno.ts), como LIMITES_DE_BANDA.
+  escenarios: ["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"],
 } as const satisfies Record<ClaveSenal, readonly string[]>;
 export type MotivoSinDatoDe<C extends ClaveSenal> = (typeof MOTIVOS_SIN_DATO)[C][number];
 
@@ -175,14 +177,19 @@ export type ValorPuntasInformativa = Pick<ValorPuntas, "compra" | "venta" | "dif
 
 export const PLAZOS_ESCENARIO = [1, 3, 6, 12] as const;
 export type PlazoEscenarioMeses = (typeof PLAZOS_ESCENARIO)[number];
-/** Señal 8 por plazo: cada plazo con su historia mínima (adenda §2). */
-export type PlazoEscenario =
-  | { readonly meses: PlazoEscenarioMeses; readonly estado: "OK"; readonly p5: string; readonly p50: string; readonly p95: string; readonly probabilidadPct: string }
-  | { readonly meses: PlazoEscenarioMeses; readonly estado: "INSUFICIENTE"; readonly motivo: "HISTORIA_INSUFICIENTE" | "SIN_CIERRES"; readonly cierres: number; readonly minimo: number };
-export interface ValorEscenarios {
+/**
+ * Señal 8 por plazo (forma D3, E3b (b) · B4): SOLO la probabilidad de estar sobre la referencia y el peor 5 % (la ganancia neta en el percentil 5), en texto con 2 decimales fijos (nunca notación científica); sin p50 ni p95.
+ * OK trae sus dos cifras; INSUFICIENTE (el plazo no alcanza su historia mínima) trae lo que hay (`cierres`) y lo que hace falta (`minimo`), sin cifras.
+ */
+export type PlazoEscenarioV3 =
+  | { readonly meses: PlazoEscenarioMeses; readonly estado: "OK"; readonly probabilidadPct: string; readonly p5: string }
+  | { readonly meses: PlazoEscenarioMeses; readonly estado: "INSUFICIENTE"; readonly motivo: "HISTORIA_INSUFICIENTE"; readonly cierres: number; readonly minimo: number };
+export interface ValorEscenariosV3 {
   readonly lado: "COMPRA" | "VENTA";
+  /** Compra: el precio para no perder (señal 3). Venta: lo que se recibe hoy (neto de la comisión). En pesos, 2 decimales fijos. */
   readonly referencia: string;
-  readonly plazos: readonly PlazoEscenario[];
+  /** Siempre los 4 plazos, en el orden de `PLAZOS_ESCENARIO` (1, 3, 6, 12). */
+  readonly plazos: readonly PlazoEscenarioV3[];
 }
 
 /** El valor de cada señal cuando tiene umbral y su fila. */
@@ -201,7 +208,7 @@ export interface ValorInformativo {
   readonly historia: ValorHistoria;
   readonly tendencia: ValorTendencia;
   readonly puntas: ValorPuntasInformativa;
-  readonly escenarios: ValorEscenarios;
+  readonly escenarios: ValorEscenariosV3;
 }
 
 // ---------------------------------------------------------------- estados

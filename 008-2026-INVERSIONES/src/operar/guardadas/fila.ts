@@ -370,10 +370,10 @@ interface ResumenUmbrales {
 }
 
 /**
- * E2' · `resultado.senales` (no nulo): versión, las señales en su orden (6 en la v5 y la v6; 7 en la v7, la vigente), sin color, con el estado coherente con `valor`, `umbral` y `motivoSinDato`, y la historia.
+ * E2' · `resultado.senales` (no nulo): versión, las señales en su orden (6 en la v5 y la v6; 8 en la v7, la vigente, con la 8 «escenarios» al final), sin color, con el estado coherente con `valor`, `umbral` y `motivoSinDato`, y la historia.
  * E3' T5a · por versión: la v5 («senales-v1») solo INFORMATIVA o SIN_DATO con umbral null y sin SIN_UMBRALES (una v5 guardada nunca lo trae).
  * La v6 («senales-v2») y la v7 («senales-v3»): las señales con umbral (`tieneUmbral`, por versión: la 1, la 2 y la 7; en la v3 también la 5) traen SIEMPRE su umbral (AVISO, SIN_AVISO y SIN_DATO con fila) o son SIN_UMBRALES con umbral null; no hay INFORMATIVA en ellas.
- * E3b · la lista, su orden y la forma de cada valor son los de la versión de la fila: la v6 son seis (sin `historia`, sin `banda` en las puntas, sin LIMITES_DE_BANDA); la v7, siete.
+ * E3b · la lista, su orden y la forma de cada valor son los de la versión de la fila: la v6 son seis (sin `historia`, sin `banda` en las puntas, sin LIMITES_DE_BANDA, sin `escenarios`); la v7, ocho (una fila v7 de siete, sin la 8, no es válida: B4, sin migración).
  * Devuelve el resumen de esas líneas (v6) para cruzarlo con `versiones.umbrales`; null en la v5.
  */
 function validarSenales(senales: unknown, veredicto: unknown): ResumenUmbrales | null {

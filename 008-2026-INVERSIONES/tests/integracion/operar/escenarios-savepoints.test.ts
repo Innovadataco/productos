@@ -82,10 +82,11 @@ import { AHORA, crearEntorno, diasHabilesHasta, type Entorno, type Especie } fro
 const db = new PrismaClient();
 const ORIGEN = ORIGENES_DESARROLLO[0]!;
 const SIETE = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"];
+const OCHO = [...SIETE, "escenarios"];
 let entorno: Entorno;
 let especie: Especie;
 
-interface Fila { readonly clave: string; readonly estado: string }
+interface Fila { readonly clave: string; readonly estado: string; readonly motivoSinDato?: string | null }
 interface Http { readonly ok: boolean; readonly vista: { readonly decision: { readonly sinCifras?: string; readonly cifras?: unknown[] } }; readonly senales: { readonly lista: Fila[] } | null }
 const pedir = async (): Promise<Response> => {
   reiniciarFrecuenciaSimulador();
@@ -134,7 +135,9 @@ describe("(d) CONTROL POSITIVO · sin interruptores: todo con dato", () => {
     expect(visto.lector).toBe(1);
     expect(visto.motor).toBe(1);
     expect(http.vista.decision.sinCifras).toBeUndefined();
-    expect(http.senales!.lista.map((s) => s.clave)).toEqual(SIETE);
+    expect(http.senales!.lista.map((s) => s.clave)).toEqual(OCHO);
+    expect(http.senales!.lista.at(-1)).toMatchObject({ clave: "escenarios", estado: "INFORMATIVA", motivoSinDato: null });
+    expect((resultadoDe(await ultimaFila()).senales!.lista.at(-1)), "jsonb: la 8 con valor").toMatchObject({ clave: "escenarios", estado: "INFORMATIVA" });
     expect(visto.ocho).toHaveLength(1);
     expect(visto.ocho[0]).toMatchObject({ corrida: "CORRIDA", salida: { estado: "INFORMATIVA", motivoSinDato: null } });
     expect(resultadoDe(await ultimaFila()).degradadas).toEqual([]);
@@ -148,7 +151,7 @@ const FALLAS = [
 ] as const;
 
 describe.each(FALLAS)("%s", (_nombre, interruptor) => {
-  it("200, fila guardada, las otras 7 señales con valor (HTTP y jsonb), UN solo DECISION degradado, la 8 NO_CALCULADA y la decisión NO_CALCULADA; sin 25P02", async () => {
+  it("200, fila guardada, las otras 7 señales con valor y la 8 NO_CALCULADA (HTTP y jsonb), UN solo DECISION degradado, la 8 NO_CALCULADA y la decisión NO_CALCULADA; sin 25P02", async () => {
     modo[interruptor] = true;
     const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const antes = await filas();
@@ -160,12 +163,14 @@ describe.each(FALLAS)("%s", (_nombre, interruptor) => {
     expect(await filas()).toBe(antes + 1);
     // las 7 de la lista siguen, con valor, por HTTP y en el jsonb de la fila
     expect(http.senales).not.toBeNull();
-    expect(http.senales!.lista.map((s) => s.clave)).toEqual(SIETE);
-    expect(conValor(http.senales!.lista), "HTTP").toBeGreaterThanOrEqual(5);
+    expect(http.senales!.lista.map((s) => s.clave)).toEqual(OCHO);
+    expect(conValor(http.senales!.lista.slice(0, 7)), "HTTP: las otras 7").toBeGreaterThanOrEqual(5);
+    expect(http.senales!.lista.at(-1), "HTTP: la 8").toMatchObject({ clave: "escenarios", estado: "SIN_DATO", motivoSinDato: "NO_CALCULADA" });
     const guardada = resultadoDe(await ultimaFila());
     expect(guardada.senales).not.toBeNull();
-    expect(guardada.senales!.lista.map((s) => s.clave)).toEqual(SIETE);
-    expect(conValor(guardada.senales!.lista), "jsonb").toBeGreaterThanOrEqual(5);
+    expect(guardada.senales!.lista.map((s) => s.clave)).toEqual(OCHO);
+    expect(conValor(guardada.senales!.lista.slice(0, 7)), "jsonb: las otras 7").toBeGreaterThanOrEqual(5);
+    expect(guardada.senales!.lista.at(-1), "jsonb: la 8").toMatchObject({ clave: "escenarios", estado: "SIN_DATO", motivoSinDato: "NO_CALCULADA" });
     // una sola degradación: la decisión, con el nombre del error y no «SENALES»
     expect(guardada.degradadas.map((d) => d.parte)).toEqual(["DECISION"]);
     expect(JSON.stringify(guardada.degradadas)).not.toMatch(/25P02/);

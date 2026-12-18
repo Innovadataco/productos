@@ -45,7 +45,7 @@ let entorno: Entorno;
 let sin: Especie;
 let con: Especie;
 
-interface VistaHttp { readonly ok: boolean; readonly vista: { readonly decision: { readonly sinCifras?: string; readonly cifras?: { clave: string; texto: string }[]; readonly secciones?: { clave: string; filas: { texto: string }[] }[] } }; readonly senales: { readonly lista: { clave: string; estado: string }[] } | null }
+interface VistaHttp { readonly ok: boolean; readonly vista: { readonly decision: { readonly sinCifras?: string; readonly cifras?: { clave: string; texto: string }[]; readonly secciones?: { clave: string; filas: { texto: string }[] }[] } }; readonly senales: { readonly lista: { clave: string; estado: string; umbral?: unknown; motivoSinDato?: string | null; valor?: unknown }[] } | null }
 const cuerpoDe = (instrumentoId: string, lado: "COMPRAR" | "VENDER") => ({
   lado, instrumentoId, cantidad: "10", precioLimite: "2.000", comisionista: "TRII", saldoComisionista: "", precioActual: "", puntaCompra: "1.990", puntaVenta: "2.010", puntaHora: "09:45",
 });
@@ -105,6 +105,16 @@ describe("I1 · D5: la compra de una especie con 0 acciones y historia completa"
     expect(visto.ocho).toHaveLength(1);
     expect(visto.ocho[0]!.salida.estado).toBe("INFORMATIVA");
     expect(visto.ocho[0]!.entrada.orden.lado).toBe("COMPRA");
+    // B4 · y la 8 con valor llega al DTO y al jsonb guardado: los 4 plazos en orden 1, 3, 6, 12 y la compra con 0 acciones
+    const http = await pedir(cuerpoDe(sin.id, "COMPRAR"));
+    const enDto = http.senales!.lista.at(-1)!;
+    expect(enDto).toMatchObject({ clave: "escenarios", estado: "INFORMATIVA", umbral: null, valor: { lado: "COMPRA" } });
+    const plazosDto = (enDto.valor as { plazos: { meses: number; estado: string }[] }).plazos;
+    expect(plazosDto.map((p) => p.meses)).toEqual([1, 3, 6, 12]);
+    expect(plazosDto.find((p) => p.meses === 3)!.estado).toBe("OK");
+    const guardada = (await ultimaFila()).resultado as { senales: { lista: { clave: string; estado: string; valor: unknown }[] } };
+    expect(guardada.senales.lista.map((l) => l.clave).at(-1)).toBe("escenarios");
+    expect(guardada.senales.lista.at(-1)).toEqual(enDto);
   });
 });
 
@@ -141,8 +151,9 @@ describe("el turno ocupado: 0 corridas, la 8 y la decisión «OCUPADO», las otr
       expect(visto.ocho[0]!.salida).toMatchObject({ estado: "SIN_DATO", motivoSinDato: "OCUPADO" });
       expect(http.senales).not.toBeNull();
       const lista = http.senales!.lista;
-      expect(lista).toHaveLength(7);
-      expect(lista.filter((s) => s.estado !== "SIN_DATO").length, "las otras 7 señales con valor").toBeGreaterThanOrEqual(5);
+      expect(lista).toHaveLength(8);
+      expect(lista.at(-1), "la 8 va al final y dice OCUPADO también en el DTO").toMatchObject({ clave: "escenarios", estado: "SIN_DATO", motivoSinDato: "OCUPADO" });
+      expect(lista.slice(0, 7).filter((s) => s.estado !== "SIN_DATO").length, "las otras 7 señales con valor").toBeGreaterThanOrEqual(5);
       expect(await filas()).toBe(antes + 1);
       expect(degradadasDe(await ultimaFila()), "OCUPADO no es una degradación").toEqual([]);
     } finally {

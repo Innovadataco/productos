@@ -1,11 +1,11 @@
 /**
  * Módulo HOJA (sin imports en ejecución): el orden de las señales del dueño, el de la spec, POR VERSIÓN de las señales. Lo toman la pantalla (vista-senales.ts) y el DTO (dto-dueno.ts, fila.ts).
  * - senales-v1 y senales-v2 (solo lectura): las seis de E2' (la 5 y la 8 no existen en esas filas).
- * - senales-v3 (la vigente, E3b): siete; `historia` va entre la ganancia real y la tendencia, como en `CLAVES_SENAL` (tipos.ts; la 8 no va en la fila).
+ * - senales-v3 (la vigente, E3b): ocho; `historia` va entre la ganancia real y la tendencia y `escenarios` (la 8, E3b (b) · B4) AL FINAL, como en `CLAVES_SENAL` (tipos.ts). La misma versión: una sola subida por despliegue (D-039).
  */
 export const ORDEN_SENALES_V1 = ["dividendo", "comision", "no-perder", "ganancia-real", "tendencia", "puntas"] as const;
 export const ORDEN_SENALES_V2 = ORDEN_SENALES_V1;
-export const ORDEN_SENALES_V3 = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"] as const;
+export const ORDEN_SENALES_V3 = ["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"] as const;
 export type ClaveOrdenSenalV1 = (typeof ORDEN_SENALES_V1)[number];
 export type ClaveOrdenSenalV2 = (typeof ORDEN_SENALES_V2)[number];
 export type ClaveOrdenSenalV3 = (typeof ORDEN_SENALES_V3)[number];
@@ -23,7 +23,7 @@ export function ordenDeSenales(version: unknown): readonly ClaveOrdenSenalV3[] |
 export const ORDEN_SENALES_VIGENTE = ORDEN_SENALES_V3;
 
 /**
- * El orden VIGENTE de las señales (el de la v3, siete): lo que escribe el dueño. La pantalla ya no lo usa para pintar: pinta el orden de la versión de la FILA (`ordenDeSenales(version)`, vista-senales.ts),
+ * El orden VIGENTE de las señales (el de la v3, ocho): lo que escribe el dueño. La pantalla ya no lo usa para pintar: pinta el orden de la versión de la FILA (`ordenDeSenales(version)`, vista-senales.ts),
  * y este nombre queda como el de la versión vigente (E3b (a), tanda A5).
  */
 export const ORDEN_SENALES = ORDEN_SENALES_VIGENTE;

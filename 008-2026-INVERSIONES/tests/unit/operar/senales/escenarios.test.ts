@@ -13,7 +13,6 @@ import {
   DECIMALES_PESOS_ESCENARIOS,
   DECIMALES_PROBABILIDAD_PCT,
   historiaAlcanzaParaPlazo,
-  MINIMO_CIERRES_ESCENARIOS,
   MOTIVOS_SIN_DATO_ESCENARIOS,
   senalEscenarios,
   type CorridaEscenarios,
@@ -21,6 +20,7 @@ import {
   type PlazoEscenarioV3,
   type SenalEscenariosV3,
 } from "@/operar/senales/escenarios";
+import { MINIMO_CIERRES_ESCENARIOS } from "@/operar/senales/minimo-cierres";
 import { MINIMO_DIAS } from "@/proyecciones/metodo";
 import { dosLados, SIN_COMISION } from "./apoyo/tarifas.ficticio";
 import { D, entradaReal, escenariosFabricados, escenariosReales, preciosDe, type PreciosPorPlazo } from "./apoyo/escenarios.ficticio";
@@ -263,7 +263,7 @@ describe("SIN_DATO y sus motivos", () => {
     expect(() => senalEscenarios({ corrida: { estado: "FALLO" }, orden: ordenCompra({ noPerder: noPerderDeCompra(TARIFAS, 500n) }) })).toThrow(RangeError);
     expect(() => senalEscenarios({ corrida: { estado: "OCUPADO" }, orden: ordenCompra({ noPerder: noPerderDeCompra(TARIFAS, 500n) }) })).toThrow(RangeError);
   });
-  it("la lista de motivos de esta señal (para tipos.ts en B4): los dos que ya existen, OCUPADO (D6), TARIFA y NO_CALCULADA (D-B3-1)", () => {
+  it("la lista de motivos de esta señal (la de tipos.ts desde B4): los dos que ya existen, OCUPADO (D6), TARIFA y NO_CALCULADA (D-B3-1)", () => {
     expect([...MOTIVOS_SIN_DATO_ESCENARIOS]).toEqual(["HISTORIA_INSUFICIENTE", "SIN_CIERRES", "OCUPADO", "TARIFA", "NO_CALCULADA"]);
   });
   it("siempre sin color, sin umbral y sin valor", () => {

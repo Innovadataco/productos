@@ -203,9 +203,9 @@ describe("POST /api/operar/simular · lo que calcula el sistema", () => {
 describe("POST /api/operar/simular · E2' · las señales se arman ANTES de la decisión (D10) y se degradan solas (D9)", () => {
   type ConSenales = { ok: boolean; vista: { decision?: Decision }; senales: { lista: { clave: string }[] } | null; guardada?: { numero: string } };
   const corre = async () => (await (await simular(pedido("COMPRAR"))).json()) as ConSenales;
-  it("con todo servido: las 7 señales llegan, y la decisión sale con las cifras", async () => {
+  it("con todo servido: las 8 señales llegan (la 8, escenarios, al final), y la decisión sale con las cifras", async () => {
     const c = await corre();
-    expect(c.senales!.lista.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas"]);
+    expect(c.senales!.lista.map((l) => l.clave)).toEqual(["dividendo", "comision", "no-perder", "ganancia-real", "historia", "tendencia", "puntas", "escenarios"]);
     expect(c.vista.decision).toHaveProperty("cifras");
     // La decisión se arma con las señales (no con null): «Paga» trae cifra y no «sin dato».
     expect((c.vista.decision as Vista).cifras.map((x) => x.texto).join(" | ")).not.toMatch(/Paga: sin dato/);

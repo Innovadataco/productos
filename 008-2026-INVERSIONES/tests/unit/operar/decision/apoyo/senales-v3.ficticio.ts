@@ -1,6 +1,7 @@
-// E3b (a) · A5 · ayuda de las pruebas de la vista de las siete señales (senales-v3) del dueño (no es una prueba). Señales INVENTADAS (`.ficticio.`, FICTA, 2027), con la forma del DTO: sin `color`.
+// E3b (a) · A5 · ayuda de las pruebas de la vista de las señales de la v3 (senales-v3; ocho desde B4) del dueño (no es una prueba). Señales INVENTADAS (`.ficticio.`, FICTA, 2027), con la forma del DTO: sin `color`.
 // Las cifras de la 5 son las del ejemplo autorizado por Fábrica Inv (17-12): no son coherentes entre sí (la vista solo las dice, no las recalcula).
 import type { SenalesDueno } from "@/operar/guardadas/dto-dueno";
+import { LINEA_ESCENARIOS_FICTICIA } from "../../guardadas/apoyo/fila-v7.ficticio";
 import {
   comisionSinAviso, conUmbral, dividendoSinAviso, gananciaCompra, noPerder, sinDato, tendencia, umbralDe,
 } from "./senales.ficticio";
@@ -52,10 +53,13 @@ export const puntasV3Aviso = (banda: "REVISADA" | "SIN_PRECIO_TRII" = "REVISADA"
 /** Señal 7 sin dato con fila: una punta coincide con un límite de la banda. */
 export const puntasLimitesDeBanda = (): Obj => ({ clave: "puntas", estado: "SIN_DATO", valor: null, umbral: umbralDe("2", "%"), motivoSinDato: "LIMITES_DE_BANDA" });
 
-/** Las siete de la v3 con la tabla de umbrales a la vista y ningún aviso (la 1, la 2, la 5 y la 7 en SIN_AVISO). */
-export const LISTA_V3_CON_TABLA: readonly Obj[] = [dividendoSinAviso(), comisionSinAviso(), noPerder(), gananciaCompra(), historiaSinAviso(), tendencia(), puntasV3SinAviso()];
+/** La señal 8 de la v3 (B4): INFORMATIVA, sin umbral, con la forma D3 (4 plazos). Cómo se dice en pantalla es de B5 (los textos los aprueba Fábrica Inv). */
+export const escenariosV3 = (): Obj => ({ ...LINEA_ESCENARIOS_FICTICIA });
 
-/** El DTO del dueño de la v3: las 7 claves, sin color, y la historia que usó la tendencia. */
+/** Las ocho de la v3 con la tabla de umbrales a la vista y ningún aviso (la 1, la 2, la 5 y la 7 en SIN_AVISO; la 8 al final, informativa). */
+export const LISTA_V3_CON_TABLA: readonly Obj[] = [dividendoSinAviso(), comisionSinAviso(), noPerder(), gananciaCompra(), historiaSinAviso(), tendencia(), puntasV3SinAviso(), escenariosV3()];
+
+/** El DTO del dueño de la v3: las 8 claves, sin color, y la historia que usó la tendencia. */
 export const senalesDuenoV3 = (lista: readonly Obj[] = LISTA_V3_CON_TABLA, noVerificados = 247, usados = 250): SenalesDueno =>
   ({ version: "senales-v3", lista, historia: { usados, noVerificados } }) as unknown as SenalesDueno;
 /** La misma lista, pero con la versión que se pida (para probar que el orden y la forma salen de la versión de la fila). */

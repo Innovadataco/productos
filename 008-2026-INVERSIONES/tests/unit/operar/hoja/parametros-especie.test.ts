@@ -41,10 +41,11 @@ describe("la copia de los parámetros vive en un solo lugar", () => {
     expect(ARMA_LOS_PARAMETROS(t)).toBe(false);
   });
 
-  // Las dos copias de /operar (analisis.ts y simular-servidor.ts) siguen como estaban: tocarlas no es aditivo (otro frente trabaja
-  // /operar). Esta lista solo puede ENCOGER: una copia nueva, o la de la hoja, rompe la prueba.
+  // Las dos copias de /operar (analisis.ts y la de la corrida única de escenarios) siguen como estaban: tocarlas no es aditivo (otro frente trabaja
+  // /operar). E3b (b) · B3 movió la segunda de `pantalla/simular-servidor.ts` a `senales-servidor/corrida-escenarios.ts` (un solo motor por simulación; B4 corrige aquí la ruta que B3 dejó vieja).
+  // Esta lista solo puede ENCOGER: una copia nueva, o la de la hoja, rompe la prueba.
   it("fuera de parametros-especie.ts solo quedan las copias conocidas de /operar", () => {
     const copias = fuentes(SRC).filter((f) => !f.endsWith("parametros-especie.ts") && ARMA_LOS_PARAMETROS(readFileSync(f, "utf8"))).map((f) => relative(SRC, f)).sort();
-    expect(copias).toEqual([join("operar", "pantalla", "analisis.ts"), join("operar", "pantalla", "simular-servidor.ts")]);
+    expect(copias).toEqual([join("operar", "pantalla", "analisis.ts"), join("operar", "senales-servidor", "corrida-escenarios.ts")]);
   });
 });
