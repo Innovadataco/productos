@@ -220,13 +220,13 @@ describe("privilegios de inv_precios", () => {
     expect(sql).not.toMatch(/EXECUTE\s+format\s*\(\s*'GRANT[^']*inv_precios/);
   });
 
-  it("solo esas 14 tablas; INSERT y UPDATE solo en precio_cierre, valor_unidad_fondo y (INSERT) precio_intradia, precio_negocio, correccion_precio_intradia y dividendo_yahoo; DELETE solo en esas tres; UPDATE solo de \"reemplazadoEn\"", () => {
+  it("solo esas 15 tablas; INSERT y UPDATE solo en precio_cierre, valor_unidad_fondo, valor_serie_oficial y (INSERT) precio_intradia, precio_negocio, correccion_precio_intradia y dividendo_yahoo; DELETE solo en esas tres; UPDATE solo de \"reemplazadoEn\"", () => {
     expect([...new Set(PERMISOS_PRECIOS.map((p) => p.tabla))].sort()).toEqual(
-      ["calendario_bvc", "certificacion", "certificacion_posicion", "correccion_precio_intradia", "dividendo_yahoo", "instrumento", "lote", "plan_version", "precio_cierre", "precio_intradia", "precio_negocio", "regla_plan", "simbolo_precio", "valor_unidad_fondo"],
+      ["calendario_bvc", "certificacion", "certificacion_posicion", "correccion_precio_intradia", "dividendo_yahoo", "instrumento", "lote", "plan_version", "precio_cierre", "precio_intradia", "precio_negocio", "regla_plan", "simbolo_precio", "valor_serie_oficial", "valor_unidad_fondo"],
     );
-    for (const p of PERMISOS_PRECIOS.filter((x) => x.privilegio !== "SELECT")) expect(["precio_cierre", "valor_unidad_fondo", "precio_intradia", "precio_negocio", "correccion_precio_intradia", "dividendo_yahoo"], p.tabla).toContain(p.tabla);
+    for (const p of PERMISOS_PRECIOS.filter((x) => x.privilegio !== "SELECT")) expect(["precio_cierre", "valor_unidad_fondo", "valor_serie_oficial", "precio_intradia", "precio_negocio", "correccion_precio_intradia", "dividendo_yahoo"], p.tabla).toContain(p.tabla);
     expect(PERMISOS_PRECIOS.filter((x) => x.privilegio === "DELETE").map((p) => p.tabla)).toEqual(["precio_intradia", "precio_negocio", "correccion_precio_intradia"]);
-    expect(PERMISOS_PRECIOS.filter((x) => x.privilegio === "UPDATE").map((p) => p.tabla).sort()).toEqual(["precio_cierre", "valor_unidad_fondo"]);
+    expect(PERMISOS_PRECIOS.filter((x) => x.privilegio === "UPDATE").map((p) => p.tabla).sort()).toEqual(["precio_cierre", "valor_serie_oficial", "valor_unidad_fondo"]);
     for (const p of PERMISOS_PRECIOS.filter((x) => x.privilegio === "UPDATE")) expect(p.columnas).toEqual(["reemplazadoEn"]);
   });
 
@@ -278,6 +278,44 @@ describe("privilegios de inv_precios", () => {
     for (const f of ["certificacion.id", "certificacion.fechaCorte", "certificacion_posicion.certificacionId", "certificacion_posicion.instrumentoId", "certificacion_posicion.precioValoracion"]) {
       expect(filas).toContain(`${f} SELECT`);
     }
+  });
+});
+
+// La TRM por el servicio (migración *_series_trm_precios): inv_precios lee, inserta y retira la serie oficial por columna. Sin DELETE ni TRUNCATE;
+// "reemplazadoEn" solo se actualiza (la inserción nace vigente). inv_app y los demás roles no cambian.
+describe("privilegios de inv_precios sobre valor_serie_oficial (la TRM del servicio)", () => {
+  const deSerie = [...sql.matchAll(/GRANT\s+([A-Z]+)\s*(?:\(([^)]*)\))?\s+ON\s+TABLE\s+public\.valor_serie_oficial\s+TO\s+(\w+)\s*;/g)].map((m) => ({
+    privilegio: m[1]!,
+    columnas: m[2] ? m[2].split(",").map((c) => c.trim().replace(/^"|"$/g, "")) : [],
+    rol: m[3]!,
+  }));
+
+  it("tres GRANT por columna a inv_precios: SELECT de las ocho, INSERT de siete (sin reemplazadoEn) y UPDATE solo de reemplazadoEn", () => {
+    expect(deSerie.filter((g) => g.rol === "inv_precios")).toEqual([
+      { rol: "inv_precios", privilegio: "SELECT", columnas: ["id", "serie", "desde", "hasta", "valor", "fuente", "traidoEn", "reemplazadoEn"] },
+      { rol: "inv_precios", privilegio: "INSERT", columnas: ["id", "serie", "desde", "hasta", "valor", "fuente", "traidoEn"] },
+      { rol: "inv_precios", privilegio: "UPDATE", columnas: ["reemplazadoEn"] },
+    ]);
+  });
+
+  it("ningún otro rol escribe valor_serie_oficial (solo leen), y a inv_precios nunca DELETE, TRUNCATE ni de tabla completa", () => {
+    expect(deSerie.filter((g) => g.rol !== "inv_precios" && g.privilegio !== "SELECT")).toEqual([]);
+    expect(sql).not.toMatch(/GRANT[^;]*\b(DELETE|TRUNCATE|ALL)\b[^;]*public\.valor_serie_oficial[^;]*TO\s+inv_precios/);
+    expect(sql).not.toMatch(/GRANT\s+(SELECT|INSERT|UPDATE)\s+ON\s+TABLE\s+public\.valor_serie_oficial\s+TO\s+inv_precios/);
+  });
+
+  it("las columnas existen en el esquema de Prisma", () => {
+    const esquema = leer008("prisma/schema.prisma").replace(/\/\/.*$/gm, "");
+    const cuerpo = /model ValorSerieOficial \{([\s\S]*?)\n\}/.exec(esquema)![1]!;
+    for (const c of ["id", "serie", "desde", "hasta", "valor", "fuente", "traidoEn", "reemplazadoEn"]) expect(cuerpo, c).toMatch(new RegExp(`^\\s+${c}\\s`, "m"));
+  });
+
+  it("el comentario de cabecera dice el riesgo residual de la TRM (clave de inv_precios: TRM falsa dentro de la banda o retiro de TRM vigentes)", () => {
+    const cabecera = leer008("docker/migrador/privilegios.sql").replace(/\s*--\s*/g, " ");
+    expect(cabecera).toMatch(/valor_serie_oficial/);
+    expect(cabecera).toMatch(/insertar una TRM falsa dentro de la banda/);
+    expect(cabecera).toMatch(/retirar TRM vigentes y dejar días sin vigencia/);
+    expect(cabecera).toMatch(/la base no puede cotejar con la SFC/);
   });
 });
 
@@ -458,7 +496,7 @@ describe("privilegios de correccion_precio_intradia", () => {
     expect(dirs.indexOf(nueva!)).toBeGreaterThan(dirs.indexOf("20261127170000_precio_negocio"));
     // Después de ella van, en orden: las dos de D1 (decreto_registrado_por, decretos_integridad), las dos del frente R (M1 el valor del enum y M2 las CHECK de
     // config_ia, solo local), la de D2 (dividendo_yahoo) la de D1 (decretos_cadena) y las dos de la moneda USD (DIV-USD: el valor del enum y los CHECK de COP). R solo toca config_ia y el enum: no depende de D1 ni de D2.
-    expect(dirs.slice(dirs.indexOf(nueva!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["decreto_registrado_por", "decretos_integridad", "tipo_resumen_recomendacion", "config_ia_recomendacion", "dividendo_yahoo", "decretos_cadena", "moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia"]);
+    expect(dirs.slice(dirs.indexOf(nueva!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["decreto_registrado_por", "decretos_integridad", "tipo_resumen_recomendacion", "config_ia_recomendacion", "dividendo_yahoo", "decretos_cadena", "moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios"]);
     expect(nueva! > "20261127170000").toBe(true);
     const texto = leer008(`prisma/migrations/${nueva!}/migration.sql`);
     expect(texto).toContain("SET LOCAL lock_timeout = '5s';");

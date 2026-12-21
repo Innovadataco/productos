@@ -631,3 +631,33 @@ describe("guardián del esquema: tablas y roles conocidos", () => {
     expect(rolesCreados(sql, `${sh}\n# CREATE ROLE inv_comentado NOLOGIN;`)).not.toContain("inv_comentado");
   });
 });
+
+// La TRM por el servicio (migración *_series_trm_precios): el disparador valor_serie_oficial_rol acota a inv_precios (serie, fuente, banda, largo y adelanto) y exime
+// al dueño de la tabla. Sin su disparador, su función exacta (md5, SECURITY INVOKER y search_path = pg_catalog, pg_temp) o con inv_app o inv_precios como miembros del
+// dueño, la serie oficial quedaría abierta a esa clave. Bloque propio; la conducta la prueba tests/integracion/guardian-esquema.test.ts contra PostgreSQL.
+describe("guardián del esquema: valor_serie_oficial_rol (la TRM de inv_precios)", () => {
+  const guardian = leer008("scripts/verificar-esquema.sql");
+  const F = "inv_valor_serie_oficial_rol";
+
+  it("exige el disparador exacto (BEFORE INSERT OR UPDATE, por fila) junto al de inv_solo_retiro, que se queda", () => {
+    expect(guardian).toContain(`['valor_serie_oficial', 'valor_serie_oficial_rol', 'CREATE TRIGGER valor_serie_oficial_rol BEFORE INSERT OR UPDATE ON public.valor_serie_oficial FOR EACH ROW EXECUTE FUNCTION ${F}()']`);
+    expect(guardian).toContain("['valor_serie_oficial', 'valor_serie_oficial_retiro', 'CREATE TRIGGER valor_serie_oficial_retiro BEFORE INSERT OR DELETE OR UPDATE ON public.valor_serie_oficial FOR EACH ROW EXECUTE FUNCTION inv_solo_retiro(''traidoEn'')']");
+  });
+
+  it("la función lleva el md5 del cuerpo que tiene en la migración, sin SECURITY DEFINER y con search_path = pg_catalog, pg_temp", () => {
+    const dir = readdirSync(ruta008("prisma/migrations")).find((d) => d.endsWith("_series_trm_precios"));
+    expect(dir).toBeDefined();
+    const migracion = leer008(`prisma/migrations/${dir}/migration.sql`);
+    const cuerpo = new RegExp(`CREATE FUNCTION "${F}"\\(\\) RETURNS trigger LANGUAGE plpgsql\\nSET search_path = pg_catalog, pg_temp AS \\$\\$([\\s\\S]*?)\\$\\$;`).exec(migracion)?.[1];
+    expect(cuerpo).toBeDefined();
+    const fila = new RegExp(`\\['${F}', '([0-9a-f]{32})', '([^']*)'\\]`).exec(guardian);
+    expect(fila?.[1]).toBe(createHash("md5").update(cuerpo!).digest("hex"));
+    expect(fila?.[2]).toBe("search_path=pg_catalog, pg_temp");
+  });
+
+  it("inv_app e inv_precios no son miembros del dueño de valor_serie_oficial (la exención del dueño sería la de ellos)", () => {
+    const m = /WHERE r\.rolname IN \('inv_app', 'inv_precios'\)\s+AND c\.oid IN \(([^)]*(?:\)[^)]*)*?)\)\s+AND pg_has_role\(r\.oid, c\.relowner, 'MEMBER'\)/.exec(guardian);
+    expect(m).not.toBeNull();
+    expect(m![1]).toContain("to_regclass('public.valor_serie_oficial')");
+  });
+});

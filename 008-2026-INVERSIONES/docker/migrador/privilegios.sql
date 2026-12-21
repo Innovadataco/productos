@@ -105,6 +105,16 @@
 --          suma ninguna excepción de tabla completa. inv_app solo la lee; inv_ia e inv_alertas no la nombran. Riesgo residual: con la clave de
 --          inv_precios se pueden insertar dividendos falsos de cualquier especie, dentro de los topes del valor y de la antigüedad, y no se
 --          corrigen sin el dueño (no caducan); la base no puede comparar contra Yahoo y el guardián no lo detecta.
+--   valor_serie_oficial (la TRM de la SFC, tarea `trm` del servicio por el camino único src/datos-oficiales/series/guardar.ts; migración
+--          20261221030000_series_trm_precios): SELECT de todas las columnas (el filtro de los vigentes, el último "hasta" y la huella de frescura
+--          que lee estadoSerie), INSERT de todas menos "reemplazadoEn" (lo que inserta nace vigente; "traidoEn" sí: createMany de Prisma 5.22 la
+--          manda, medido con su registro de consultas, y la base la reemplaza por su hora) y UPDATE solo de "reemplazadoEn" (el retiro). Sin
+--          DELETE ni TRUNCATE (la historia no se borra) y sin ninguna excepción de tabla completa. Lo acota el disparador
+--          valor_serie_oficial_rol (para todo rol que no sea dueño): solo la serie TRM, de la fuente sfc:32sa-8pi3, con valor entre 100 y
+--          50000, vigencia de a lo sumo 7 días y que empiece a lo sumo un día después de hoy; el retiro, solo de filas de la TRM (inv_solo_retiro
+--          ya limita todo UPDATE a marcar el retiro, una vez). inv_app y los demás roles solo leen esa tabla, como antes.
+--          Riesgo residual: con la clave de inv_precios se puede insertar una TRM falsa dentro de la banda, o retirar TRM vigentes y dejar días
+--          sin vigencia (la historia queda, y la lectura los marca como atrasados o sin cubrir); la base no puede cotejar con la SFC.
 -- Nada de usuario, órdenes, filas crudas, cantidades ni costos; sin TRUNCATE, REFERENCES, TRIGGER ni DDL, y
 -- sin privilegios por defecto: una tabla o columna nueva no le llega hasta que se agregue aquí.
 -- Lo acotan los disparadores de la migración 20261121231049_precios_integridad (para todo rol que no sea dueño): un
@@ -270,6 +280,10 @@ BEGIN
     -- El historial de dividendos de Yahoo (src/dividendos/captura/guardar.ts; migración 20261128120000_dividendo_yahoo): permanente, sin DELETE ni UPDATE.
     GRANT SELECT (id, "instrumentoId", instante, valor, fuente, "traidoEn") ON TABLE public.dividendo_yahoo TO inv_precios;
     GRANT INSERT (id, "instrumentoId", instante, valor, fuente) ON TABLE public.dividendo_yahoo TO inv_precios;
+    -- La TRM de la SFC (src/datos-oficiales/series/guardar.ts, camino único; migración 20261221030000_series_trm_precios): por columna, sin DELETE ni TRUNCATE.
+    GRANT SELECT (id, serie, desde, hasta, valor, fuente, "traidoEn", "reemplazadoEn") ON TABLE public.valor_serie_oficial TO inv_precios;
+    GRANT INSERT (id, serie, desde, hasta, valor, fuente, "traidoEn") ON TABLE public.valor_serie_oficial TO inv_precios;
+    GRANT UPDATE ("reemplazadoEn") ON TABLE public.valor_serie_oficial TO inv_precios;
   END IF;
 
   -- inv_ia: solo si el rol existe (desde la primera corrida de crear-roles-prod.sh). Sin él, el despliegue sigue igual.

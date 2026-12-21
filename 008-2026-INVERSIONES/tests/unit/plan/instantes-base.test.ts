@@ -79,11 +79,11 @@ describe("migración *_instantes_base", () => {
 // MEDIO). El guardián ya lo exigía para las tablas de precios; ahora también para las tres de los instantes.
 describe("guardián del esquema: nadie de la web ni del servicio es miembro del dueño de las tablas de los instantes", () => {
   const guardian = readFileSync(path.join(raiz, "scripts/verificar-esquema.sql"), "utf8");
-  it("la revisión de membresía nombra plan_version, decision y enlace_decision_orden (además de las de precios)", () => {
+  it("la revisión de membresía nombra plan_version, decision y enlace_decision_orden (además de las de precios y de valor_serie_oficial)", () => {
     const m = /WHERE r\.rolname IN \('inv_app', 'inv_precios'\)\s+AND c\.oid IN \(([^)]*(?:\)[^)]*)*?)\)\s+AND pg_has_role\(r\.oid, c\.relowner, 'MEMBER'\)/.exec(guardian);
     expect(m, "bloque de membresía").not.toBeNull();
     const tablas = [...m![1]!.matchAll(/to_regclass\('public\.([a-z_]+)'\)/g)].map((x) => x[1]);
-    expect(tablas.sort()).toEqual(["decision", "enlace_decision_orden", "plan_version", "precio_cierre", "valor_unidad_fondo"]);
+    expect(tablas.sort()).toEqual(["decision", "enlace_decision_orden", "plan_version", "precio_cierre", "valor_serie_oficial", "valor_unidad_fondo"]);
   });
 });
 

@@ -15,7 +15,8 @@
 --    ningún disparador de más en el esquema, y ninguno deshabilitado, ni siquiera los internos de las FK;
 --  - las funciones escritas a mano: una sola por nombre, con el md5 exacto de su código, sin SECURITY DEFINER y con su
 --    SET exacto (proconfig): un ALTER FUNCTION … SECURITY DEFINER no cambia el md5;
---  - que inv_app e inv_precios no sean miembros del dueño de precio_cierre ni de valor_unidad_fondo, ni de plan_version,
+--  - que inv_app e inv_precios no sean miembros del dueño de precio_cierre ni de valor_unidad_fondo, ni de valor_serie_oficial (el disparador
+--    valor_serie_oficial_rol, que acota la TRM de inv_precios, también exime al dueño), ni de plan_version,
 --    decision y enlace_decision_orden (los disparadores de integridad de precios y los de los instantes eximen al dueño);
 --    ni inv_ia del de ninguna de ellas ni del de resumen_ia, ni inv_app o inv_precios del de resumen_ia (fase E: el
 --    disparador de la hora del registro de los resúmenes con IA también exime al dueño); ni inv_app, inv_ia o inv_precios
@@ -455,6 +456,7 @@ DECLARE
     ['token_acceso', 'token_acceso_un_solo_uso', 'CREATE TRIGGER token_acceso_un_solo_uso BEFORE DELETE OR UPDATE ON public.token_acceso FOR EACH ROW EXECUTE FUNCTION inv_token_un_solo_uso()'],
     ['usuario', 'usuario_transiciones', 'CREATE TRIGGER usuario_transiciones BEFORE UPDATE ON public.usuario FOR EACH ROW EXECUTE FUNCTION inv_usuario_transiciones()'],
     ['valor_serie_oficial', 'valor_serie_oficial_retiro', 'CREATE TRIGGER valor_serie_oficial_retiro BEFORE INSERT OR DELETE OR UPDATE ON public.valor_serie_oficial FOR EACH ROW EXECUTE FUNCTION inv_solo_retiro(''traidoEn'')'],
+    ['valor_serie_oficial', 'valor_serie_oficial_rol', 'CREATE TRIGGER valor_serie_oficial_rol BEFORE INSERT OR UPDATE ON public.valor_serie_oficial FOR EACH ROW EXECUTE FUNCTION inv_valor_serie_oficial_rol()'],
     ['valor_unidad_fondo', 'valor_unidad_fondo_insercion', 'CREATE TRIGGER valor_unidad_fondo_insercion BEFORE INSERT ON public.valor_unidad_fondo FOR EACH ROW EXECUTE FUNCTION inv_valor_unidad_fondo_insercion()'],
     ['valor_unidad_fondo', 'valor_unidad_fondo_retiro', 'CREATE TRIGGER valor_unidad_fondo_retiro BEFORE DELETE OR UPDATE ON public.valor_unidad_fondo FOR EACH ROW EXECUTE FUNCTION inv_retiro_vigente()']
   ];
@@ -504,6 +506,7 @@ DECLARE
     ['inv_solo_retiro', 'cabe3b51e599c2a5c6cdf4c16aadcb83', 'search_path=pg_catalog, pg_temp'],
     ['inv_token_un_solo_uso', 'eef69326d8da1a1ed8a4f5086d212546', ''],
     ['inv_usuario_transiciones', '368539024fbeaeb771669ff741aa7ed3', ''],
+    ['inv_valor_serie_oficial_rol', '8a731f3e3c8de0994a5e59605a0c7c67', 'search_path=pg_catalog, pg_temp'],
     ['inv_valor_unidad_fondo_insercion', '200c0ff4c9421344a810814a97568db0', 'search_path=pg_catalog, public, pg_temp']
   ];
   -- [tabla, columna, format_type]: el tipo de cada columna de umbral_senal_version (D-039). Un entero que pasa a decimal, o un numeric(5,2) que cambia de escala
@@ -678,7 +681,7 @@ BEGIN
   FOR x IN
     SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
     WHERE r.rolname IN ('inv_app', 'inv_precios')
-      AND c.oid IN (to_regclass('public.precio_cierre'), to_regclass('public.valor_unidad_fondo'), to_regclass('public.plan_version'), to_regclass('public.decision'), to_regclass('public.enlace_decision_orden'))
+      AND c.oid IN (to_regclass('public.precio_cierre'), to_regclass('public.valor_unidad_fondo'), to_regclass('public.valor_serie_oficial'), to_regclass('public.plan_version'), to_regclass('public.decision'), to_regclass('public.enlace_decision_orden'))
       AND pg_has_role(r.oid, c.relowner, 'MEMBER')
     ORDER BY 1
   LOOP
