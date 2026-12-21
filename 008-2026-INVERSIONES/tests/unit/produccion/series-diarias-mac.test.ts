@@ -2,10 +2,10 @@
 // del DANE. Todo con dobles (./falsos-series-mac/: curl, ssh, npx y node que nunca tocan la red, el VPS ni un exportador
 // real) y datos inventados. Corre con /bin/bash, que en el Mac es bash 3.2. Candado estático: series-diarias-mac.candado.test.ts.
 import { spawn } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { carpetaTemporal, crearFalsos, entorno, ruta008, type Entorno, type Llamada } from "./falsos";
+import { carpetaTemporal, clonGitLimpio, crearFalsos, entorno, git, ruta008, type Entorno, type Llamada } from "./falsos";
 
 // La primera ejecución de cada falso en un clon recién sacado pasa por la revisión de macOS: segundos con el Mac cargado.
 vi.setConfig({ testTimeout: 60_000 });
@@ -23,6 +23,7 @@ type Prueba = ReturnType<typeof preparar>;
 
 function preparar(opciones: { conf?: string; modoConf?: number; env?: Record<string, string> } = {}) {
   const base = carpetaTemporal("series-mac");
+  chmodSync(base, 0o700); // la carpeta que contiene la configuración: del usuario y sin escritura para grupo ni otros
   const falsos = crearFalsos(base);
   const clon = path.join(base, "clon");
   const scripts = path.join(clon, "008-2026-INVERSIONES", "scripts");
@@ -32,6 +33,7 @@ function preparar(opciones: { conf?: string; modoConf?: number; env?: Record<str
     copyFileSync(ruta008(`scripts/${nombre}`), path.join(scripts, nombre));
     chmodSync(path.join(scripts, nombre), 0o755);
   }
+  clonGitLimpio(clon); // el script exige un clon limpio (git status --porcelain vacío)
   const [home, sobres, tmp] = ["home", "sobres", "tmp"].map((n) => {
     mkdirSync(path.join(base, n), { recursive: true });
     return path.join(base, n);
@@ -115,6 +117,14 @@ function estado(p: Prueba): Record<string, string> {
 /** El CSV que viajó en el sobre: lo que sigue al bloque de cabecera. */
 const csvDelSobre = (p: Prueba, n: number) => sobre(p, n).subarray(BLOQUE).toString("utf8");
 const ningunaLlamada = (p: Prueba) => expect(llamadas(p)).toEqual([]);
+/** Un ejecutable propio de la prueba (en una carpeta aparte) que va PRIMERO en el PATH: `contenido` es el cuerpo bash. */
+function conEjecutablePrimero(p: Prueba, nombre: string, contenido: string): Entorno {
+  const dir = path.join(p.base, "primero");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, nombre), `#!/bin/bash\n${contenido}\n`);
+  chmodSync(path.join(dir, nombre), 0o755);
+  return { ...p.env, PATH: `${dir}:${p.env.PATH ?? ""}` };
+}
 
 describe("series-diarias-mac.sh · todo bien", () => {
   it("TPM e IBR_3M_EA se exportan, viajan en un sobre por la vía B (importar-series) una vez por serie y la corrida sale 0", async () => {
@@ -134,7 +144,12 @@ describe("series-diarias-mac.sh · todo bien", () => {
     expect(llamadasSsh).toHaveLength(2);
     for (const l of llamadasSsh) {
       expect(l.slice(0, 5)).toEqual(["ssh", "-o", "BatchMode=yes", "-o", expect.stringMatching(/^ConnectTimeout=\d+$/)]);
-      expect(l.slice(-2)).toEqual(["vps-ficticio", REMOTO]);
+      // Opciones exactas (B-1): sin agente, sin reenvíos, huella del servidor exigida, y «--» antes del destino.
+      expect(l.slice(0, -3)).toEqual([
+        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4",
+        "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "StrictHostKeyChecking=yes",
+      ]);
+      expect(l.slice(-3)).toEqual(["--", "vps-ficticio", REMOTO]);
     }
     // Los sobres: cabecera de 4096 bytes con --bytes y --sha256, y después el CSV de cada serie, tal cual.
     expect(csvDelSobre(p, 1)).toBe(CSV_TPM);
@@ -169,7 +184,7 @@ describe("series-diarias-mac.sh · todo bien", () => {
     const con = preparar();
     writeFileSync(con.rutaConf, readFileSync(con.rutaConf, "utf8").replace("INV_VPS_SUDO=no", "INV_VPS_SUDO=si"));
     expect((await correr(con.env)).status).toBe(0);
-    for (const l of ssh(con)) expect(l.slice(-2)).toEqual(["vps-ficticio", `sudo -n ${REMOTO}`]);
+    for (const l of ssh(con)) expect(l.slice(-3)).toEqual(["--", "vps-ficticio", `sudo -n ${REMOTO}`]);
     const sin = preparar();
     expect((await correr(sin.env)).status).toBe(0);
     for (const l of ssh(sin)) expect(l.at(-1)).not.toMatch(/sudo/);
@@ -280,6 +295,17 @@ describe("series-diarias-mac.sh · IPC del DANE", () => {
     expect(estado(p).ipc_ultimo_mes_cargado).toBeUndefined();
   });
 
+  it("404: el log NO se llena con lo que curl cuenta por stderr (solo la línea informativa «aún no publicado»)", async () => {
+    const p = preparar();
+    const r = await correr(p.env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toBe("");
+    const log = textoLog(p);
+    expect(log).not.toMatch(/curl: \(\d+\)|returned error/);
+    expect(log.split("\n").filter((l) => /IPC/.test(l))).toHaveLength(1);
+    expect(log).toMatch(/INFO[^\n]*IPC[^\n]*no publicado/);
+  });
+
   it("publicado: baja el anexo con la forma exacta de curl (https fijo, sin -L, topes), valida, exporta y manda el CSV; anota el mes", async () => {
     const p = preparar({ env: { FALSO_CURL_RC: "0", FALSO_CURL_HTTP: "200" } });
     const r = await correr(p.env);
@@ -287,10 +313,11 @@ describe("series-diarias-mac.sh · IPC del DANE", () => {
     expect(curl(p)).toHaveLength(1);
     const c = curl(p)[0]!;
     expect(c).toEqual([
-      "curl", "--proto", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "60", "--max-filesize", "5242880", "-fsS",
+      "curl", "-q", "--proto", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "60", "--max-filesize", "5242880", "-fsS",
       "-o", expect.stringMatching(/\/anex\.xlsx$/), "-w", "%{http_code}",
       "https://www.dane.gov.co/files/operaciones/IPC/nov2026/anex-IPC-Indices-nov2026.xlsx",
     ]);
+    expect(c[1]).toBe("-q"); // B-5: -q PRIMERO, para que no lea ~/.curlrc
     expect(c).not.toContain("-L");
     expect(c.join(" ")).not.toMatch(/--location|--insecure|-k\b|--cookie|--user-agent|--retry/);
     expect(ipc(p)).toHaveLength(1);
@@ -405,6 +432,20 @@ describe("series-diarias-mac.sh · IPC del DANE", () => {
     expect(textoLog(p)).toMatch(/FALLO[^\n]*IPC[^\n]*rc=1/);
   });
 
+  it("la carga del IPC sale 3 (con avisos): NO se anota el mes y al día siguiente se vuelve a pedir el anexo", async () => {
+    const p = preparar({ env: { FALSO_CURL_RC: "0", FALSO_CURL_HTTP: "200", FALSO_SSH_RC_3: "3" } });
+    const r = await correr(p.env);
+    expect(r.status, r.stderr).toBe(3);
+    expect(estado(p).ipc_ultimo_mes_cargado).toBeUndefined();
+    expect(textoLog(p)).toMatch(/AVISO[^\n]*IPC[^\n]*avisos[^\n]*rc=3[^\n]*revisar si entró todo/);
+    expect(curl(p)).toHaveLength(1);
+    const manana = await correr({ ...p.env, INV_HOY: "2026-12-22" });
+    expect(manana.status, manana.stderr).toBe(0); // FALSO_SSH_RC_3 era solo de la tercera llamada de ssh: las de mañana salen 0
+    expect(curl(p)).toHaveLength(2);
+    expect(ipc(p)).toHaveLength(2);
+    expect(estado(p).ipc_ultimo_mes_cargado).toBe("2026-11");
+  });
+
   it("si la carga del IPC por SSH falla, no se anota el mes (mañana se reintenta)", async () => {
     const p = preparar({ env: { FALSO_CURL_RC: "0", FALSO_CURL_HTTP: "200", FALSO_SSH_RC_3: "1" } });
     const r = await correr(p.env);
@@ -424,7 +465,7 @@ describe("series-diarias-mac.sh · SSH", () => {
     expect(estado(p).ibr_3m_ea_ultimo_ok).toBe("2026-12-21");
   });
 
-  for (const rc of ["255", "64", "2"]) {
+  for (const rc of ["255", "64", "2", "1", "126", "127"]) {
     it(`ssh/cargar-prod sale ${rc}: fallo registrado con su código, sin reintento, y no se anota la serie`, async () => {
       const p = preparar({ env: { FALSO_SSH_RC: rc } });
       const r = await correr(p.env);
@@ -436,12 +477,66 @@ describe("series-diarias-mac.sh · SSH", () => {
     });
   }
 
-  it("la carga sale 3 (con avisos): los datos entraron, se anota la serie, se registra el aviso y la corrida sale 3", async () => {
+  it("la carga sale 3 (terminó con avisos): NO se anota la serie (se reintenta mañana), se registra el aviso y la corrida sale 3", async () => {
     const p = preparar({ env: { FALSO_SSH_RC_1: "3" } });
     const r = await correr(p.env);
     expect(r.status, r.stderr).toBe(3);
-    expect(textoLog(p)).toMatch(/AVISO[^\n]*TPM[^\n]*avisos[^\n]*rc=3/);
-    expect(estado(p).tpm_ultimo_ok).toBe("2026-12-21");
+    const log = textoLog(p);
+    expect(log).toMatch(/AVISO[^\n]*TPM[^\n]*avisos[^\n]*rc=3[^\n]*revisar si entró todo/);
+    expect(log).not.toMatch(/datos entraron/);
+    expect(estado(p).tpm_ultimo_ok).toBeUndefined();
+    expect(estado(p).ibr_3m_ea_ultimo_ok).toBe("2026-12-21"); // la otra serie sigue y se anota
+    expect(ssh(p)).toHaveLength(2);
+    // Mañana TPM vuelve a mandarse (una vigencia igual no escribe) y, si ahora sale 0, se anota.
+    const manana = await correr({ ...p.env, INV_HOY: "2026-12-22" });
+    expect(manana.status, manana.stderr).toBe(0);
+    expect(estado(p).tpm_ultimo_ok).toBe("2026-12-22");
+  });
+
+  it("la corrida con solo un aviso (rc=3) sale 3 aunque no haya ningún fallo", async () => {
+    const p = preparar({ env: { FALSO_SSH_RC: "3" } });
+    expect((await correr(p.env)).status).toBe(3);
+    expect(textoLog(p)).not.toMatch(/FALLO/);
+    expect(textoLog(p)).toMatch(/fallos=0 avisos=2/);
+  });
+
+  for (const [rc, texto] of [
+    ["1", "CSV rechazado, o cargar-prod se negó: candado, pausa o PI desplegando"],
+    ["126", "comando no encontrado o no ejecutable en el destino"],
+    ["127", "comando no encontrado o no ejecutable en el destino"],
+    ["255", "ssh no pudo conectar"],
+  ] as const) {
+    it(`el significado de rc=${rc} en el log: «${texto}»`, async () => {
+      const p = preparar({ env: { FALSO_SSH_RC_1: rc } });
+      expect((await correr(p.env)).status).toBe(3);
+      expect(textoLog(p)).toMatch(new RegExp(`FALLO[^\\n]*TPM[^\\n]*rc=${rc}: [^\\n]*${texto}`));
+    });
+  }
+
+  it("127 no se rotula como «CSV rechazado»", async () => {
+    const p = preparar({ env: { FALSO_SSH_RC_1: "127" } });
+    expect((await correr(p.env)).status).toBe(3);
+    expect(textoLog(p).split("\n").filter((l) => /rc=127/.test(l)).join("")).not.toMatch(/CSV rechazado/);
+  });
+
+  for (const rc of ["0", "1", "3", "255"]) {
+    it(`M-3: con ssh rc=${rc} el log NO copia la salida del servidor (nombre de host, ruta): solo el rc, su significado y el NÚMERO de líneas`, async () => {
+      const p = preparar({
+        env: { FALSO_SSH_RC_1: rc, FALSO_SSH_OUT: "host-ficticio-secreto.ejemplo.invalid\n/srv/ruta-ficticia/secreta/repo", FALSO_SSH_ERR: "sha desplegado 0123abcd" },
+      });
+      await correr(p.env);
+      const log = textoLog(p);
+      for (const prohibido of ["host-ficticio-secreto", "ejemplo.invalid", "/srv/ruta-ficticia", "secreta", "sha desplegado", "0123abcd"]) expect(log, prohibido).not.toContain(prohibido);
+      // Tres líneas por llamada (dos por stdout y una por stderr): el conteo sí está, para TPM (llamada 1) y para IBR_3M_EA (llamada 2).
+      expect(log).toMatch(/TPM[^\n]*salida remota[^\n]*3 líneas/);
+      expect(log).toMatch(/IBR_3M_EA[^\n]*salida remota[^\n]*3 líneas/);
+    });
+  }
+
+  it("M-3: sin salida del servidor no se registra ninguna línea de «salida remota»", async () => {
+    const p = preparar();
+    expect((await correr(p.env)).status).toBe(0);
+    expect(textoLog(p)).not.toMatch(/salida remota/);
   });
 
   it("--sin-cargar: hace todo menos el SSH, arma el sobre (en el temporal), no anota series y sale con el mismo criterio", async () => {
@@ -457,6 +552,8 @@ describe("series-diarias-mac.sh · SSH", () => {
     }
     expect(estado(p).tpm_ultimo_ok).toBeUndefined();
     expect(estado(p).ipc_ultimo_mes_cargado).toBeUndefined();
+    expect(estado(p).ultima_corrida).toBeUndefined();
+    expect(existsSync(path.join(p.estado, "estado"))).toBe(false); // ni siquiera se crea el archivo de estado
     expect(readdirSync(p.tmp)).toEqual([]);
   });
 
@@ -563,6 +660,9 @@ describe("series-diarias-mac.sh · configuración (sale 2 sin tocar la red)", ()
   for (const [reemplazo, motivo] of [
     ["INV_VPS_SUDO=quizas", "INV_VPS_SUDO distinto de si/no"],
     ["INV_SSH_DESTINO=-oProxyCommand", "destino que parece una opción de ssh"],
+    ["INV_SSH_DESTINO=usuario@-oProxyCommand", "destino cuya parte tras @ parece una opción de ssh"],
+    ["INV_SSH_DESTINO=@-oProxyCommand", "destino vacío antes de @ y con opción tras @"],
+    ["INV_SSH_DESTINO=a@b@-oX", "destino con dos @ y una opción al final"],
     ["INV_RAIZ_VPS=srv/relativa", "raíz del VPS no absoluta"],
     ["INV_RAIZ_VPS=/srv/../etc", "raíz del VPS con .."],
     ["INV_RAIZ_VPS=/srv/con espacio", "raíz del VPS con espacio (iría mal al shell remoto)"],
@@ -586,6 +686,96 @@ describe("series-diarias-mac.sh · configuración (sale 2 sin tocar la red)", ()
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/clon/);
     ningunaLlamada(p);
+  });
+
+  it("un destino usuario@host normal sirve y se pasa tal cual tras «--»", async () => {
+    const p = preparar();
+    writeFileSync(p.rutaConf, BUENA(p).replace("INV_SSH_DESTINO=vps-ficticio", "INV_SSH_DESTINO=usuario.ficticio@vps-ficticio.ejemplo.invalid"));
+    expect((await correr(p.env)).status).toBe(0);
+    for (const l of ssh(p)) expect(l.slice(-3, -1)).toEqual(["--", "usuario.ficticio@vps-ficticio.ejemplo.invalid"]);
+  });
+
+  // B-2: la carpeta que contiene la configuración. Una carpeta escribible por grupo u otros deja cambiar la conf (renombrarla,
+  // reemplazarla) entre la comprobación y la lectura: se rechaza sin tocar la red.
+  for (const modo of [0o770, 0o775, 0o757, 0o707, 0o777, 0o720, 0o702]) {
+    it(`B-2: la carpeta de la configuración con modo ${modo.toString(8)} (escribible por grupo u otros) sale 2 sin red`, async () => {
+      const p = preparar();
+      chmodSync(p.base, modo);
+      try {
+        const r = await correr(p.env);
+        expect(r.status).toBe(2);
+        expect(r.stderr).toMatch(/carpeta de la configuración/);
+        ningunaLlamada(p);
+      } finally {
+        chmodSync(p.base, 0o700);
+      }
+    });
+  }
+
+  for (const modo of [0o700, 0o750, 0o755]) {
+    it(`B-2: la carpeta de la configuración con modo ${modo.toString(8)} (sin escritura para grupo ni otros) sirve`, async () => {
+      const p = preparar();
+      chmodSync(p.base, modo);
+      try {
+        const r = await correr(p.env);
+        expect(r.status, r.stderr + textoLog(p)).toBe(0);
+      } finally {
+        chmodSync(p.base, 0o700);
+      }
+    });
+  }
+
+  it("el clon dedicado con un archivo sin seguimiento (sucio): sale 2 con el motivo, sin red", async () => {
+    const p = preparar();
+    writeFileSync(path.join(p.clon, "basura.txt"), "x\n");
+    const r = await correr(p.env);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/clon[^\n]*limpio/);
+    ningunaLlamada(p);
+  });
+
+  it("el clon dedicado con un archivo versionado modificado (sucio): sale 2 sin red", async () => {
+    const p = preparar();
+    writeFileSync(path.join(p.clon, "008-2026-INVERSIONES", "scripts", "produccion-comun.sh"), "# cambiado\n");
+    expect((await correr(p.env)).status).toBe(2);
+    ningunaLlamada(p);
+  });
+
+  it("el clon dedicado que no es un repositorio git: sale 2 con el motivo, sin red", async () => {
+    const p = preparar();
+    rmSync(path.join(p.clon, ".git"), { recursive: true });
+    const r = await correr(p.env);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/git/);
+    ningunaLlamada(p);
+  });
+
+  it("si git falla (falso que sale 1): sale 2 con el motivo, sin red", async () => {
+    const p = preparar();
+    const r = await correr(conEjecutablePrimero(p, "git", 'echo "git falso: roto" >&2\nexit 1'));
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/git/);
+    ningunaLlamada(p);
+  });
+
+  it("el clon limpio pasa y el HEAD corto queda en la PRIMERA línea del log", async () => {
+    const p = preparar();
+    const head = git(p.clon, ["rev-parse", "--short", "HEAD"]);
+    expect(head).toMatch(/^[0-9a-f]{7,}$/);
+    expect((await correr(p.env)).status).toBe(0);
+    const primera = textoLog(p).split("\n")[0] ?? "";
+    expect(primera).toMatch(/INFO inicio: hoy=2026-12-21/);
+    expect(primera).toContain(`clon=${head}`);
+  });
+
+  it("el clon con un archivo ignorado por git (p. ej. node_modules) sigue contando como limpio", async () => {
+    const p = preparar();
+    writeFileSync(path.join(p.clon, ".gitignore"), "node_modules/\n");
+    git(p.clon, ["add", ".gitignore"]);
+    git(p.clon, ["commit", "-q", "-m", "ignorar"]);
+    mkdirSync(path.join(p.clon, "node_modules"));
+    writeFileSync(path.join(p.clon, "node_modules", "x.js"), "//\n");
+    expect((await correr(p.env)).status).toBe(0);
   });
 
   it("~/ al principio de una ruta se expande con HOME", async () => {
@@ -677,6 +867,48 @@ describe("series-diarias-mac.sh · candado de una corrida a la vez", () => {
     expect(readdirSync(p.tmp)).toEqual([]);
   });
 
+  it("§3: tomar un candado viejo es atómico: no queda ningún candado-viejo.* ni otro resto en la carpeta de estado", async () => {
+    const p = preparar();
+    ponerCandado(p, await pidMuerto());
+    expect((await correr(p.env)).status).toBe(0);
+    expect(readdirSync(p.estado).sort()).toEqual(["estado"]);
+  });
+
+  it("§3: candado viejo con un stat que falla (mtime ilegible): cuenta como NO viejo → 75, sin error de aritmética ni tocar el candado", async () => {
+    const p = preparar();
+    ponerCandado(p, await pidMuerto(), 7); // por edad y por pid sería viejo; sin poder leer su fecha se respeta
+    const r = await correr(
+      conEjecutablePrimero(
+        p,
+        "stat",
+        'for a in "$@"; do case "$a" in *corrida.candado.d) exit 1 ;; esac; done\nexec /usr/bin/stat "$@"',
+      ),
+    );
+    expect(r.status, r.stderr).toBe(75);
+    expect(r.stderr).not.toMatch(/syntax|aritm|operand/i);
+    ningunaLlamada(p);
+    expect(existsSync(dirCandado(p))).toBe(true);
+  });
+
+  it("§3: al salir solo se borra el candado propio: si otra corrida lo tomó (otro pid), queda donde está", async () => {
+    const p = preparar();
+    // El npx de esta prueba cambia el pid del candado (como si otra corrida lo hubiera tomado por antigüedad) y sigue con el falso.
+    const env = conEjecutablePrimero(
+      p,
+      "npx",
+      `printf '%s\\n' 424242 >"${dirCandado(p)}/pid"\nexec "${FALSOS_SERIES}/npx" "$@"`,
+    );
+    expect((await correr(env)).status).toBe(0);
+    expect(existsSync(dirCandado(p))).toBe(true);
+    expect(readFileSync(path.join(dirCandado(p), "pid"), "utf8").trim()).toBe("424242");
+  });
+
+  it("§3: al salir sí borra el candado cuando el pid escrito es el propio (control)", async () => {
+    const p = preparar();
+    expect((await correr(p.env)).status).toBe(0);
+    expect(existsSync(dirCandado(p))).toBe(false);
+  });
+
   it("la carpeta de estado abierta a otros (más de 700) se rechaza: el script no cambia permisos de carpetas ajenas", async () => {
     const p = preparar();
     mkdirSync(p.estado, { recursive: true });
@@ -718,6 +950,20 @@ describe("series-diarias-mac.sh · el log", () => {
     for (const l of log.split("\n")) expect(l.length).toBeLessThan(500);
     expect(log.split("\n").filter((l) => /\| linea \d+/.test(l)).length).toBe(18); // 20 líneas de stderr: la larga, la de control y 18 más
     expect(log).not.toContain("linea 18");
+  });
+
+  it("§7: la última línea de lo que cuenta un exportador, aunque no termine en salto de línea, también queda en el log", async () => {
+    const p = preparar({ env: { FALSO_NPX_RC_TPM: "1", FALSO_NPX_ERR_TPM: "❌ BANREP_TIPO · primera línea\nsegunda y última sin salto" } });
+    expect((await correr(p.env)).status).toBe(3);
+    const log = textoLog(p);
+    expect(log).toContain("primera línea");
+    expect(log).toContain("segunda y última sin salto");
+  });
+
+  it("una sola línea sin salto de línea (lo que cuenta ssh o un exportador) tampoco se pierde", async () => {
+    const p = preparar({ env: { FALSO_NPX_RC_IBR_3M_EA: "1", FALSO_NPX_ERR_IBR_3M_EA: "solo esta línea" } });
+    expect((await correr(p.env)).status).toBe(3);
+    expect(textoLog(p)).toMatch(/IBR_3M_EA \| solo esta línea/);
   });
 
   it("rotación a 1 MiB: el log lleno pasa a .1 (se reemplaza el .1 anterior) y el nuevo empieza chico", async () => {

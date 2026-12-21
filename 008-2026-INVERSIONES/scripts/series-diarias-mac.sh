@@ -9,6 +9,8 @@
 #   series ni «ultima_corrida» en el estado: es para probar a mano.
 # Salida: 0 todo bien (o nada que hacer) · 3 alguna serie falló, no se pudo cargar o cargó con avisos, pero la corrida
 #   terminó · 2 uso o configuración (sin tocar la red) · 75 otra corrida está viva.
+#   El rc=3 de la carga (importar-series) es «terminó con avisos: revisar si entró todo», no «los datos entraron»: esa serie
+#   NO se anota en el estado (se reintenta mañana; reimportar lo mismo no escribe) y la corrida cuenta un AVISO.
 #
 # Reglas:
 #  - Cada serie es independiente: el fallo de una no frena a las otras. TPM e IBR se cargan solo si su exportador salió 0
@@ -19,7 +21,10 @@
 #    leída línea por línea con una lista blanca de claves y de caracteres: nunca se ejecuta ni se interpreta como código.
 #      INV_SSH_DESTINO · INV_RAIZ_VPS · INV_CLON_MAC · INV_VPS_SUDO (si|no, por omisión no) · INV_SERIES_ESTADO_DIR · INV_SERIES_LOG
 #  - El aviso es solo el log local (una línea por evento, hora de Colombia, rotado a 1 MiB con un .1). Nunca imprime valores
-#    de series: solo series, conteos, códigos de salida y fechas.
+#    de series. De la salida remota (ssh y el servidor) registra solo el código, su significado y el NÚMERO de líneas; lo que
+#    cuenta el exportador local (nuestros mensajes con códigos y la URL pública de BanRep) sí se vuelca, acotado.
+#  - Exige un clon dedicado LIMPIO (git status --porcelain vacío) y registra su HEAD corto en la línea de inicio, y que la
+#    carpeta que contiene la configuración sea del usuario y no sea escribible por grupo ni otros.
 #  - No instala nada ni escribe fuera de la carpeta de estado, el log y su temporal (que se borra al salir).
 #  - Una corrida a la vez: candado de carpeta con pid (viejo si el pid no vive o pasa de 6 horas → sale 75 si sigue vivo).
 #  - El PATH lo fija el plist (node 22): este script no lo toca. INV_HOY (AAAA-MM-DD) fija «hoy» solo para pruebas.
@@ -35,7 +40,7 @@ readonly DIAS_ATRAS=35
 readonly RE_VALOR='^[A-Za-z0-9_./@:~ -]*$'
 readonly RE_LINEA='^(INV_[A-Z_]+)=(.*)$'
 readonly RE_VACIA='^[[:space:]]*(#.*)?$'
-readonly RE_DESTINO='^[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*$'
+readonly RE_DESTINO='^([A-Za-z0-9_.][A-Za-z0-9_.-]*@)?[A-Za-z0-9_.:][A-Za-z0-9_.:-]*$'
 readonly RE_RUTA_VPS='^/[A-Za-z0-9_./-]+$'
 readonly RE_FECHA='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
 readonly RE_MES='^[0-9]{4}-[0-9]{2}$'
@@ -57,6 +62,7 @@ CFG_CLON=""
 CFG_SUDO=""
 CFG_ESTADO=""
 CFG_LOG=""
+CLON_HEAD=""
 
 # ---------------------------------------------------------------- registro y salida
 
@@ -109,15 +115,20 @@ volcar_salida() {
   local serie="$1" archivo="$2" linea
   [ -s "$archivo" ] || return 0
   {
-    tr -d '\000-\010\013-\037\177' <"$archivo" | head -n "$MAX_LINEAS_ERROR" | cut -c1-300 | while IFS= read -r linea; do
+    tr -d '\000-\010\013-\037\177' <"$archivo" | head -n "$MAX_LINEAS_ERROR" | cut -c1-300 | while IFS= read -r linea || [ -n "$linea" ]; do
       info "$serie | $linea"
     done
   } || true
 }
 
+# Solo se borra el candado si el pid escrito es el propio: otra corrida pudo tomarlo por antigüedad.
 limpiar() {
+  local pid=""
   [ -z "$TMP" ] || rm -rf "$TMP" || true
-  if [ "$TENGO_CANDADO" -eq 1 ]; then rm -rf "$CANDADO" || true; fi
+  if [ "$TENGO_CANDADO" -eq 1 ]; then
+    pid="$(head -n 1 "$CANDADO/pid" 2>/dev/null)" || pid=""
+    if [ "$pid" = "$$" ]; then rm -rf "$CANDADO" || true; fi
+  fi
 }
 
 # ---------------------------------------------------------------- fechas (solo aritmética de shell: igual en macOS y Linux)
@@ -213,6 +224,17 @@ comprobar_permisos() {
   [ -O "$1" ] || salir_uso "la configuración no es del usuario que corre el script"
 }
 
+# La carpeta que contiene la configuración: del usuario y sin escritura para grupo ni otros (si no, la conf se podría
+# reemplazar entre la comprobación y la lectura).
+comprobar_carpeta_conf() {
+  local carpeta modo
+  carpeta="$(dirname "$1")"
+  modo="$(modo_de "$carpeta")" || salir_uso "no se pudieron leer los permisos de la carpeta de la configuración"
+  [[ "$modo" =~ ^[0-7]+$ ]] || salir_uso "los permisos de la carpeta de la configuración no se pudieron interpretar"
+  [ $((8#$modo & 8#022)) -eq 0 ] || salir_uso "la carpeta de la configuración es escribible por grupo u otros (debe ser 700)"
+  [ -O "$carpeta" ] || salir_uso "la carpeta de la configuración no es del usuario que corre el script"
+}
+
 asignar_clave() {
   case "$VISTAS" in *" $1 "*) salir_uso "la clave $1 está repetida en la configuración" ;; esac
   VISTAS="$VISTAS$1 "
@@ -235,6 +257,7 @@ leer_configuracion() {
   fi
   if [ ! -f "$archivo" ] || [ -L "$archivo" ]; then salir_uso "no existe el archivo de configuración (o es un enlace)"; fi
   comprobar_permisos "$archivo"
+  comprobar_carpeta_conf "$archivo"
   while IFS= read -r linea || [ -n "$linea" ]; do
     n=$((n + 1))
     if [[ "$linea" =~ $RE_VACIA ]]; then continue; fi
@@ -279,10 +302,16 @@ validar_configuracion() {
 }
 
 verificar_clon() {
+  local sucio
   DIR_008="$CFG_CLON/008-2026-INVERSIONES"
   if [ ! -d "$DIR_008/scripts" ] || [ ! -x "$DIR_008/scripts/armar-sobre.sh" ]; then
     salir_uso "el clon dedicado de 008 no existe o no trae scripts/armar-sobre.sh"
   fi
+  command -v git >/dev/null 2>&1 || salir_uso "git no está en el PATH: no se puede comprobar que el clon dedicado esté limpio"
+  sucio="$(git --no-optional-locks -C "$CFG_CLON" status --porcelain 2>/dev/null)" || salir_uso "git status falló en el clon dedicado (¿no es un repositorio?)"
+  [ -z "$sucio" ] || salir_uso "el clon dedicado no está limpio (cambios o archivos sin seguimiento): no se corre"
+  CLON_HEAD="$(git -C "$CFG_CLON" rev-parse --short HEAD 2>/dev/null)" || salir_uso "git no pudo leer el HEAD del clon dedicado"
+  [[ "$CLON_HEAD" =~ ^[0-9a-f]+$ ]] || salir_uso "el HEAD del clon dedicado no se pudo interpretar"
 }
 
 verificar_node() {
@@ -325,9 +354,12 @@ estado_poner() {
   mv -f "$nuevo" "$ESTADO_ARCHIVO"
 }
 
+# Viejo: más de 6 horas o su pid ya no vive. Si no se puede leer su fecha (stat falla), cuenta como NO viejo.
 candado_viejo() {
-  local pid edad
-  edad=$(($(date +%s) - $(mtime_de "$1")))
+  local pid mtime edad
+  mtime="$(mtime_de "$1" 2>/dev/null)" || return 1
+  [[ "$mtime" =~ ^[0-9]+$ ]] || return 1
+  edad=$(($(date +%s) - mtime))
   if [ "$edad" -gt "$EDAD_MAX_CANDADO" ]; then return 0; fi
   pid="$(head -n 1 "$1/pid" 2>/dev/null | tr -cd '0-9')" || pid=""
   [ -n "$pid" ] || return 1
@@ -340,12 +372,21 @@ otra_corrida_viva() {
   exit 75
 }
 
+# Toma atómica del candado viejo: se MUEVE (mv) a un nombre único y solo entonces se borra y se hace el mkdir. Si dos
+# corridas llegan a la vez, solo una logra el mv. Si lo movido no era viejo (otra corrida ya lo había retomado), se devuelve.
 tomar_candado() {
+  local viejo
   CANDADO="$CFG_ESTADO/corrida.candado.d"
   if ! mkdir "$CANDADO" 2>/dev/null; then
     candado_viejo "$CANDADO" || otra_corrida_viva
+    viejo="$CFG_ESTADO/candado-viejo.$$.$RANDOM"
+    mv "$CANDADO" "$viejo" 2>/dev/null || otra_corrida_viva
+    if ! candado_viejo "$viejo"; then
+      mv "$viejo" "$CANDADO" 2>/dev/null || rm -rf "$viejo"
+      otra_corrida_viva
+    fi
     info "candado viejo (pid muerto o de más de 6 horas): se toma"
-    rm -rf "$CANDADO"
+    rm -rf "$viejo"
     mkdir "$CANDADO" 2>/dev/null || otra_corrida_viva
   fi
   TENGO_CANDADO=1
@@ -390,22 +431,31 @@ exportar_ipc() {
 
 significado_rc() {
   case "$1" in
+    1) printf 'CSV rechazado, o cargar-prod se negó: candado, pausa o PI desplegando' ;;
     2) printf 'uso o archivo ilegible' ;;
     64) printf 'inv-cargar se negó' ;;
+    126 | 127) printf 'comando no encontrado o no ejecutable en el destino' ;;
     255) printf 'ssh no pudo conectar o la conexión se cortó' ;;
-    *) printf 'CSV rechazado, error de la carga, o cargar-prod se negó (candado, pausa o PI desplegando)' ;;
+    *) printf 'error de la carga no previsto' ;;
   esac
 }
 
+# Sale 0 solo si la carga salió 0. Con rc=3 (terminó con avisos) cuenta un AVISO y sale 1; con otro código, un FALLO y sale 1: en
+# los dos casos quien llama NO anota la serie en el estado.
+# De la salida de ssh y del servidor NO se copia nada al log: solo el rc, su significado y el número de líneas.
 enviar_sobre() {
-  local nombre="$1" sobre="$2" rc=0 remoto
+  local nombre="$1" sobre="$2" rc=0 remoto lineas
   remoto="$CFG_RAIZ/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series"
   if [ "$CFG_SUDO" = "si" ]; then remoto="sudo -n $remoto"; fi
-  ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "$CFG_DESTINO" "$remoto" <"$sobre" >"$TMP/envio.out" 2>&1 || rc=$?
-  volcar_salida "$nombre" "$TMP/envio.out"
+  ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$CFG_DESTINO" "$remoto" <"$sobre" >"$TMP/envio.out" 2>&1 || rc=$?
+  lineas="$(grep -c '' "$TMP/envio.out" || true)"
+  if [ "${lineas:-0}" -gt 0 ]; then info "$nombre salida remota: $lineas líneas (no se copian al log)"; fi
   case "$rc" in
     0) info "$nombre cargada por importar-series (rc=0)" ;;
-    3) aviso "$nombre la carga terminó con avisos (rc=3): los datos entraron, revisar" ;;
+    3)
+      aviso "$nombre la carga terminó con avisos (rc=3): revisar si entró todo; no se anota la serie, se reintenta mañana"
+      return 1
+      ;;
     *)
       fallo "$nombre" "ssh/cargar-prod: la carga no se confirmó (rc=$rc: $(significado_rc "$rc")); se reintenta mañana"
       return 1
@@ -446,10 +496,11 @@ serie_banrep() {
 # 0 = anexo descargado · 2 = aún no publicado (404) · 1 = fallo registrado.
 descargar_anexo() {
   local etiqueta="$1" destino="$2" http rc=0
-  http="$(curl --proto '=https' --max-redirs 0 --connect-timeout 15 --max-time 60 --max-filesize 5242880 -fsS -o "$destino" -w '%{http_code}' "https://www.dane.gov.co/files/operaciones/IPC/$etiqueta/anex-IPC-Indices-$etiqueta.xlsx" 2>"$TMP/descarga.err")" || rc=$?
-  volcar_salida IPC "$TMP/descarga.err"
+  http="$(curl -q --proto '=https' --max-redirs 0 --connect-timeout 15 --max-time 60 --max-filesize 5242880 -fsS -o "$destino" -w '%{http_code}' "https://www.dane.gov.co/files/operaciones/IPC/$etiqueta/anex-IPC-Indices-$etiqueta.xlsx" 2>"$TMP/descarga.err")" || rc=$?
   if [ "$rc" -eq 0 ] && [ "$http" = "200" ]; then return 0; fi
+  # Lo que el cliente HTTP cuenta por stderr de un 404 no se vuelca: solo la línea informativa de serie_ipc.
   if [ "$http" = "404" ]; then return 2; fi
+  volcar_salida IPC "$TMP/descarga.err"
   fallo IPC "la descarga del anexo falló: rc=$rc http=${http:-000}; no se reintenta, mañana otra vez"
   return 1
 }
@@ -523,7 +574,7 @@ main() {
   tomar_candado
   crear_temporal
   verificar_node
-  info "inicio: hoy=$HOY sin_cargar=$SIN_CARGAR"
+  info "inicio: hoy=$HOY sin_cargar=$SIN_CARGAR clon=$CLON_HEAD"
   correr_series
   terminar
 }

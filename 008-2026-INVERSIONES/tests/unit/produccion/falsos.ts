@@ -129,6 +129,13 @@ export function git(dir: string, args: string[]): string {
   return r.stdout.trim();
 }
 
+/** Deja el clon dedicado falso de series-diarias-mac.sh como un repo git limpio (un solo commit con todo lo que lleva). */
+export function clonGitLimpio(clon: string): void {
+  git(clon, ["init", "-q", "-b", "main"]);
+  git(clon, ["add", "-A"]);
+  git(clon, ["commit", "-q", "-m", "clon de prueba"]);
+}
+
 /** Repo git temporal con archivos bajo 008-2026-INVERSIONES/. `copiar` toma archivos reales de este clon. */
 export function crearRepo(copiar: string[], archivos: Record<string, string> = {}): { dir: string; dir008: string; sha: string } {
   const dir = carpetaTemporal("repo");

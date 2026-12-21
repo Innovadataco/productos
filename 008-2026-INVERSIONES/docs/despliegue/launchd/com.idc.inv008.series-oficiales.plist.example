@@ -6,7 +6,8 @@
     __CLON_MAC__  carpeta del clon dedicado (la que contiene 008-2026-INVERSIONES)
     __HOME__      carpeta personal del usuario que corre la tarea
   Una vez al dia, a las 10:30 hora local del Mac (hora de Colombia). No corre al cargarse ni se reinicia sola.
-  Sin claves ni datos privados: la configuracion privada vive fuera del repo (INV_SERIES_CONF, modo 600). El PATH fija node 22.
+  Sin claves ni datos privados: la configuracion privada vive fuera del repo (INV_SERIES_CONF, modo 600). El PATH fija node 22
+  y solo trae /usr/bin y /bin. Umask 63 (decimal; es 077 en octal): los .out.log y .err.log que crea launchd quedan en modo 600.
 -->
 <plist version="1.0">
 <dict>
@@ -22,10 +23,13 @@
   <key>WorkingDirectory</key>
   <string>__CLON_MAC__</string>
 
+  <key>Umask</key>
+  <integer>63</integer>
+
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <string>/opt/homebrew/opt/node@22/bin:/usr/bin:/bin</string>
     <key>INV_SERIES_CONF</key>
     <string>__HOME__/.config/inv-008/series-diarias.conf</string>
   </dict>

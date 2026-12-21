@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # ssh falso de series-diarias-mac.test.ts: nunca se conecta. Registra la llamada en FALSO_REGISTRO y guarda la entrada
 # estándar completa (el sobre) en $FALSO_SERIES_DIR/ssh-<n>.stdin, con n = el número de llamada (1, 2, …).
+# Lo que se le pide que cuente: FALSO_SSH_OUT por stdout y FALSO_SSH_ERR por stderr (con un salto de línea al final cada uno).
 # Código de salida: FALSO_SSH_RC_<n> si existe; si no, FALSO_SSH_RC; si no, 0. Lee TODA la entrada aunque falle (como ssh).
 linea_falso="$(basename "$0")"; for a in "$@"; do linea_falso="$linea_falso"$'\t'"$a"; done; printf '%s\n' "$linea_falso" >>"$FALSO_REGISTRO" # una sola escritura: atómica entre procesos
 [ -n "${FALSO_SERIES_DIR:-}" ] || { echo "ssh falso: falta FALSO_SERIES_DIR" >&2; exit 97; }
 n=1; while [ -e "$FALSO_SERIES_DIR/ssh-$n.stdin" ]; do n=$((n + 1)); done
 cat >"$FALSO_SERIES_DIR/ssh-$n.stdin"
+[ -z "${FALSO_SSH_OUT:-}" ] || printf '%s\n' "$FALSO_SSH_OUT"
+[ -z "${FALSO_SSH_ERR:-}" ] || printf '%s\n' "$FALSO_SSH_ERR" >&2
 por_llamada="FALSO_SSH_RC_$n"
 exit "${!por_llamada:-${FALSO_SSH_RC:-0}}"

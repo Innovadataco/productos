@@ -11,9 +11,12 @@ import { DIR_008 } from "./falsos";
 // Archivos de infraestructura: documentación, scripts, imágenes, compose, pruebas de producción y AGENTS.md.
 const ALCANCE = /^(docs\/|scripts\/|docker\/|tests\/unit\/produccion\/|AGENTS\.md$|README\.md$|Dockerfile$|docker-compose[^/]*\.yml$|\.env\.example$|\.dockerignore$)/;
 
+// Excepción única: la cadena EXACTA del PATH de node 22 del Mac de Apple Silicon (plist de series-diarias), que no es del VPS.
+// Se quita de la línea antes de aplicar los patrones; cualquier otra carpeta bajo opt/ (también bajo opt/homebrew) sigue marcada.
+const EXCEPCION_NODE_MAC = "/opt/homebrew/opt/node@22/bin";
+
 const PATRONES: Array<[string, RegExp]> = [
-  // Excepción: el prefijo de Homebrew del Mac de Apple Silicon (opt/homebrew y su opt/node@22 interno), que es el PATH de node 22 del plist de series-diarias; no es del VPS.
-  ["una carpeta bajo la raíz de software opcional del host", /(?<!\/opt\/homebrew)\/opt\/(?!homebrew\/)/],
+  ["una carpeta bajo la raíz de software opcional del host", /\/opt\//],
   ["la carpeta de respaldos del host", /\/var\/backups/],
   ["la configuración del túnel en el host", /\/etc\/cloudflared/],
   // El home de root del host. Excepción: la caché de npm de la etapa de build del Dockerfile (es del contenedor de
@@ -43,7 +46,8 @@ function archivosDelAlcance(): string[] {
 /** Hallazgos de un texto: solo el patrón y el número de línea, nunca el contenido. */
 function hallazgos(texto: string): string[] {
   const salida: string[] = [];
-  texto.split("\n").forEach((linea, i) => {
+  texto.split("\n").forEach((cruda, i) => {
+    const linea = cruda.split(EXCEPCION_NODE_MAC).join("");
     for (const [nombre, patron] of PATRONES) if (patron.test(linea)) salida.push(`línea ${i + 1}: ${nombre}`);
     for (const m of linea.matchAll(IPV4)) if (esIpPublica(m)) salida.push(`línea ${i + 1}: una IPv4 pública`);
   });
@@ -70,8 +74,11 @@ describe("controles positivos del candado (si dejan de morder, no sirve)", () =>
   const base = ["", "opt", "inversiones-ficticia", "repo"].join("/");
   for (const [linea, esperado] of [
     [`sudo ${base}/scripts/pausar-008.sh`, "raíz de software opcional"],
-    // Solo Homebrew del Mac queda fuera (el PATH de node 22 del plist de la carga diaria de series): cualquier otra carpeta bajo la raíz opcional sigue marcada.
+    // Solo la cadena exacta del PATH de node 22 queda fuera: cualquier otra carpeta bajo la raíz opcional sigue marcada, también bajo opt/homebrew.
     [["", "opt", "homebrewx", "bin"].join("/"), "raíz de software opcional"],
+    [["", "opt", "homebrew", "inversiones"].join("/"), "raíz de software opcional"],
+    [["", "opt", "homebrew", "opt", "node@20", "bin"].join("/"), "raíz de software opcional"],
+    [`PATH=${["", "opt", "homebrew", "opt", "node@22", "bin"].join("/")}:${["", "opt", "x"].join("/")}`, "raíz de software opcional"],
     [["", "var", "backups", "x", "y"].join("/"), "carpeta de respaldos"],
     [["", "etc", "cloudflared", "config.yml"].join("/"), "configuración del túnel"],
     [["", "root", ".ficticio", "cert.pem"].join("/"), "home de root"],

@@ -8,7 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { carpetaTemporal, crearFalsos, entorno, leer008, ruta008 } from "./falsos";
+import { carpetaTemporal, clonGitLimpio, crearFalsos, entorno, leer008, ruta008 } from "./falsos";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -17,7 +17,7 @@ const CONF = "docs/despliegue/series-diarias.conf.example";
 const GUIA = "docs/despliegue/launchd/instalar-series-diarias.md";
 const SCRIPT = "scripts/series-diarias-mac.sh";
 const FALSOS_SERIES = ruta008("tests/unit/produccion/falsos-series-mac");
-const PATH_DEL_PLIST = "/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+const PATH_DEL_PLIST = "/opt/homebrew/opt/node@22/bin:/usr/bin:/bin";
 const CLAVES_PERMITIDAS_DEL_PLIST = new Set([
   "Label",
   "ProgramArguments",
@@ -30,6 +30,7 @@ const CLAVES_PERMITIDAS_DEL_PLIST = new Set([
   "WorkingDirectory",
   "StandardOutPath",
   "StandardErrorPath",
+  "Umask",
 ]);
 const SECRETOS = /\btoken\b|\bpassw|\bsecret|credential|api[_-]?key|BEGIN [A-Z ]*PRIVATE|ssh-(rsa|ed25519)|\bghp_|DATABASE_URL|INV_[A-Z_]*(KEY|CLAVE|SECRET)/i;
 const hayPlutil = spawnSync("plutil", ["-help"], { encoding: "utf8" }).error === undefined;
@@ -84,6 +85,18 @@ describe("el plist de ejemplo de la tarea diaria del Mac", () => {
     expect(dentro).toMatch(/<key>INV_SERIES_CONF<\/key>\s*<string>__HOME__\/\.config\/inv-008\/series-diarias\.conf<\/string>/);
   });
 
+  it("B-6: Umask 63 (0o077 en decimal): los logs que crea launchd (.out.log y .err.log) quedan 600, no 644", () => {
+    expect(texto).toMatch(/<key>Umask<\/key>\s*<integer>63<\/integer>/);
+    expect(texto.match(/<key>Umask<\/key>/g)).toHaveLength(1);
+  });
+
+  it("B-6: el PATH no trae /usr/sbin ni /sbin (no hacen falta) ni ninguna carpeta fuera de node 22, /usr/bin y /bin", () => {
+    const path_ = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(texto);
+    expect(path_).not.toBeNull();
+    expect((path_ as RegExpExecArray)[1]).toBe("/opt/homebrew/opt/node@22/bin:/usr/bin:/bin");
+    expect(texto).not.toMatch(/\/usr\/sbin|:\/sbin/);
+  });
+
   it("el log de launchd va bajo ~/Library/Logs/inv-008/ (salida y error)", () => {
     expect(texto).toMatch(/<key>StandardOutPath<\/key>\s*<string>__HOME__\/Library\/Logs\/inv-008\/[A-Za-z0-9._-]+<\/string>/);
     expect(texto).toMatch(/<key>StandardErrorPath<\/key>\s*<string>__HOME__\/Library\/Logs\/inv-008\/[A-Za-z0-9._-]+<\/string>/);
@@ -113,6 +126,7 @@ describe("el plist de ejemplo de la tarea diaria del Mac", () => {
     expect(p.StartCalendarInterval).toEqual({ Hour: 10, Minute: 30 });
     expect(p.RunAtLoad).toBeUndefined();
     expect(p.KeepAlive).toBeUndefined();
+    expect(p.Umask).toBe(63);
     expect(Object.keys(p.EnvironmentVariables as object).sort()).toEqual(["INV_SERIES_CONF", "PATH"]);
     expect((p.EnvironmentVariables as Record<string, string>).PATH).toBe(PATH_DEL_PLIST);
     expect(p.ProgramArguments).toEqual(["/bin/bash", path.join(dir, "clon", "008-2026-INVERSIONES", "scripts", "series-diarias-mac.sh")]);
@@ -168,6 +182,8 @@ describe("la configuración de ejemplo (series-diarias.conf.example)", () => {
       copyFileSync(ruta008(`scripts/${nombre}`), path.join(scripts, nombre));
       chmodSync(path.join(scripts, nombre), 0o755);
     }
+    clonGitLimpio(clon); // el script exige un clon limpio
+    chmodSync(base, 0o700); // la carpeta de la configuración: sin escritura para grupo ni otros
     const [home, tmp, sobres] = ["home", "tmp", "sobres"].map((n) => {
       mkdirSync(path.join(base, n), { recursive: true });
       return path.join(base, n);
@@ -199,7 +215,9 @@ describe("la configuración de ejemplo (series-diarias.conf.example)", () => {
     });
     expect(r.status, r.stderr).toBe(0);
     expect(falsos.llamadas().filter((l) => l[0] === "ssh")).toEqual([]);
-    expect(readFileSync(path.join(home, "Library", "Logs", "inv-008", "series-diarias.log"), "utf8")).toContain("fin: todo bien");
+    const log = readFileSync(path.join(home, "Library", "Logs", "inv-008", "series-diarias.log"), "utf8");
+    expect(log).toContain("fin: todo bien");
+    expect(log.split("\n")[0]).toMatch(/inicio: hoy=2026-12-21 sin_cargar=1 clon=[0-9a-f]{7,}/);
   });
 });
 
@@ -217,6 +235,89 @@ describe("la guía de instalación (instalar-series-diarias.md)", () => {
     expect(texto).toContain("npm ci");
     expect(texto).toMatch(/git -C "\$CLON" checkout --detach <sha verde de main>/);
     expect(texto).toMatch(/node --version[^\n]*v22|v22[^\n]*node --version/);
+  });
+
+  it("M-1: «Antes de instalar (condiciones)»: D-040 lo hacen cumplir el script y los textos, NO el servidor; clave SSH dedicada con restrict,command en authorized_keys; sudoers exacto; no lo hace este PR", () => {
+    const i = texto.indexOf("## Antes de instalar (condiciones)");
+    expect(i, "falta la sección «Antes de instalar (condiciones)»").toBeGreaterThan(-1);
+    const sig = texto.indexOf("\n## ", i + 5);
+    const seccion = texto.slice(i, sig === -1 ? undefined : sig);
+    expect(seccion).toMatch(/D-040[^\n]*solo `importar-series`[^\n]*(script|texto)/);
+    expect(seccion).toMatch(/no el servidor/);
+    expect(seccion).toMatch(/clave SSH dedicada/);
+    expect(seccion).toContain("authorized_keys");
+    expect(seccion).toContain('restrict,command="<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series"');
+    expect(seccion).toMatch(/sudoers/);
+    expect(seccion).toMatch(/NOPASSWD/);
+    expect(seccion).toMatch(/exacta[^\n]*(comando|argumento)/);
+    expect(seccion).toMatch(/clave de la prueba de restauración[^\n]*sin restricción/);
+    expect(seccion).toMatch(/otros comandos de la vía B/);
+    expect(seccion).toMatch(/NO la hace este PR/);
+    // La sección va ANTES de la instalación (antes del clon, sección 1).
+    expect(i).toBeLessThan(texto.indexOf("## 1. Clon dedicado"));
+  });
+
+  it("M-2: `npm ci --ignore-scripts` en el clon (no está probado que no haga falta un postinstall; `npx --no-install tsx --version` y la prueba en seco lo confirman); el clon limpio y en un sha verde", () => {
+    expect(texto).toContain("npm ci --ignore-scripts");
+    expect(texto).not.toMatch(/npm ci(?! --ignore-scripts)/);
+    expect(texto).toMatch(/[Nn]o está probado que el proyecto no necesite un postinstall/);
+    expect(texto).toContain("npx --no-install tsx --version");
+    expect(texto).toMatch(/clon[^\n]*(limpio)[^\n]*sha verde de `main`|sha verde de `main`[^\n]*limpio/);
+    expect(texto).toMatch(/exige[^\n]*clon[^\n]*limpio|clon[^\n]*limpio[^\n]*exige|git status --porcelain/);
+  });
+
+  it("B-2: mkdir -p y luego chmod 700 de ~/.config/inv-008, la carpeta de estado y ~/Library/Logs/inv-008", () => {
+    expect(texto).toMatch(/mkdir -p[^\n]*\.config\/inv-008/);
+    expect(texto).toMatch(/chmod 700[^\n]*\.config\/inv-008/);
+    expect(texto).toMatch(/chmod 700[^\n]*Library\/Logs\/inv-008/);
+    expect(texto).toMatch(/chmod 700[^\n]*(\.local\/state\/inv-008-series|INV_SERIES_ESTADO_DIR)/);
+    expect(texto).toMatch(/escribible por grupo u otros/);
+  });
+
+  it("B-4: un ssh colgado bloquea las corridas siguientes (launchd no lanza otra instancia del mismo label) y solo avisa el vigía a los 7 días; cómo detectarlo", () => {
+    expect(texto).toMatch(/ssh[^\n]*colgado/);
+    expect(texto).toMatch(/launchd no lanza otra instancia/);
+    expect(texto).toMatch(/vigía[^\n]*7 días/);
+    expect(texto).toMatch(/launchctl print[^\n]*(state|last exit code|pid)/);
+  });
+
+  it("B-9: BanRep se consulta todos los días aunque la serie esté al día, sin enfriamiento tras un 403 o 429 (decisión declarada)", () => {
+    expect(texto).toMatch(/BanRep se consulta todos los días/);
+    expect(texto).toMatch(/sin enfriamiento/);
+    expect(texto).toMatch(/403[^\n]*429/);
+  });
+
+  it("con BanRep atrasado más del umbral el exportador sale 3 y no se carga: FALLO en el log", () => {
+    expect(texto).toMatch(/atrasad[ao][^\n]*umbral[^\n]*(sale 3|salida 3|rc=3)/);
+    expect(texto).toMatch(/no se carga[^\n]*FALLO|FALLO[^\n]*no se carga/);
+  });
+
+  it("IPC: un 404 es informativo siempre; si persiste pasado el día 20 del mes, revisar el nombre del anexo (la escalada es decisión del Líder)", () => {
+    expect(texto).toMatch(/404[^\n]*informativ/);
+    expect(texto).toMatch(/día 20/);
+    expect(texto).toMatch(/nombre del anexo/);
+    expect(texto).toMatch(/decisión de escalada[^\n]*Líder|escalada[^\n]*decisión del Líder/);
+  });
+
+  it("M-3: el log solo trae el código y los conteos de la salida remota (no la copia)", () => {
+    expect(texto).toMatch(/salida (remota|del servidor)[^\n]*(código|rc)[^\n]*(conteo|número de líneas)/);
+    expect(texto).not.toMatch(/El log nunca imprime valores de las series: solo series, conteos, códigos de salida y fechas\./);
+  });
+
+  it("rc=3 de la carga es «terminó con avisos: revisar si entró todo»: no se anota la serie y se reintenta mañana", () => {
+    expect(texto).toMatch(/revisar si entró todo/);
+    expect(texto).toMatch(/no se anota/);
+    expect(texto).not.toMatch(/los datos entraron/);
+  });
+
+  it("el PATH de la prueba en seco es el del plist (sin /usr/sbin ni /sbin)", () => {
+    expect(texto).toContain("export PATH=/opt/homebrew/opt/node@22/bin:/usr/bin:/bin\n");
+    expect(texto).not.toMatch(/\/usr\/sbin|:\/sbin/);
+  });
+
+  it("las mayúsculas tras punto: ninguna oración de la guía empieza en minúscula tras un punto final (salvo abreviaturas y código)", () => {
+    const sinCodigo = texto.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "X");
+    expect(sinCodigo.match(/[a-záéíóú)]\. [a-záéíóú]/g)?.filter((m) => !/p\. ej|etc\. /.test(m)) ?? []).toEqual([]);
   });
 
   it("la configuración se crea desde el ejemplo con modo 600 y los marcadores se llenan con los valores del ESTADO privado", () => {
@@ -267,6 +368,7 @@ describe("la guía de instalación (instalar-series-diarias.md)", () => {
     expect(texto).toMatch(/sin passphrase/);
     expect(texto).toMatch(/sin agente/);
     expect(texto).toMatch(/prueba de restauración/);
+    expect(texto).not.toMatch(/es \*\*la que ya usa la prueba de restauración\*\*/);
     expect(texto).toContain("D-040");
     expect(texto).toMatch(/solo `importar-series`/);
   });

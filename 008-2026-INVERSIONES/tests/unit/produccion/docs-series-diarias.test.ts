@@ -30,7 +30,36 @@ describe("produccion.md · las series oficiales (paso 16): la tarea diaria del M
     expect(seccion).toContain("com.idc.inv008.series-oficiales");
     expect(seccion).toMatch(/10:30/);
     expect(seccion).toMatch(/launchd\/instalar-series-diarias\.md/);
-    expect(seccion).toMatch(/lo instala el Líder/);
+    expect(seccion).toMatch(/[Ll]o instala el Líder/);
+  });
+
+  it("§6: mayúscula tras punto («. Lo instala el Líder», no «. lo instala»)", () => {
+    expect(seccion).toMatch(/\. Lo instala el Líder/);
+    expect(seccion).not.toMatch(/\. lo instala/);
+  });
+
+  it("§6: el bullet «IPC (DANE)» ya no dice que el dueño lo baja del DANE para la tarea diaria (la tarea lo baja sola); el CLI se puede correr a mano", () => {
+    const i = produccion.indexOf("- **IPC (DANE):**");
+    expect(i).toBeGreaterThan(-1);
+    const bullet = produccion.slice(i, produccion.indexOf("\n", i));
+    expect(bullet).not.toMatch(/el dueño lo baja del DANE/);
+    expect(bullet).toMatch(/tarea diaria[^\n]*(baja|descarga)/);
+    expect(bullet).toMatch(/a mano/);
+    expect(bullet).toMatch(/`--archivo`/);
+  });
+
+  it("rc=3 de la carga es «terminó con avisos: revisar si entró todo»: esa serie no se anota y se reintenta mañana; BanRep atrasado más del umbral: FALLO, no se carga; 404 del IPC pasado el día 20: revisar el anexo", () => {
+    expect(seccion).toMatch(/revisar si entró todo/);
+    expect(seccion).toMatch(/no se anota/);
+    expect(seccion).toMatch(/atrasad[ao][^\n]*umbral/);
+    expect(seccion).toMatch(/día 20/);
+    expect(seccion).not.toMatch(/los datos entraron/);
+  });
+
+  it("M-1: antes de instalar hace falta la clave SSH dedicada con restrict,command (en la guía; esa configuración del VPS no la hace este PR)", () => {
+    expect(seccion).toMatch(/clave SSH dedicada/);
+    expect(seccion).toMatch(/Antes de instalar \(condiciones\)/);
+    expect(seccion).toMatch(/instalar-series-diarias\.md/);
   });
 
   it("dice que hasta que el Líder la instale las series siguen a mano, como toda la vía B", () => {
@@ -80,10 +109,16 @@ describe("produccion.md · las series oficiales (paso 16): la tarea diaria del M
 });
 
 describe("produccion.md · el pie de versión", () => {
-  it("la v2.40 va arriba del pie, con hora de Bogotá (-05), la rama work/inv-series-mac y encima de la v2.38", () => {
+  it("la v2.41 va arriba del pie, con hora de Bogotá (-05), la rama work/inv-series-mac y encima de la v2.40", () => {
+    const linea = produccion.split("\n").find((l) => l.startsWith("> v2.41 ·")) ?? "";
+    expect(linea).toMatch(/^> v2\.41 · 2026-12-2\d · \d\d:\d\d \(-05\) · Inversiones · /);
+    expect(linea).toContain("work/inv-series-mac");
+    expect(produccion.indexOf("> v2.41 ·")).toBeLessThan(produccion.indexOf("> v2.40 ·"));
+  });
+
+  it("la v2.40 sigue debajo, encima de la v2.38", () => {
     const linea = produccion.split("\n").find((l) => l.startsWith("> v2.40 ·")) ?? "";
     expect(linea).toMatch(/^> v2\.40 · 2026-12-2\d · \d\d:\d\d \(-05\) · Inversiones · /);
-    expect(linea).toContain("work/inv-series-mac");
     expect(produccion.indexOf("> v2.40 ·")).toBeLessThan(produccion.indexOf("> v2.38 ·"));
   });
 });
@@ -101,13 +136,34 @@ describe("AGENTS.md · series-diarias-mac.sh", () => {
     expect(filaAgentes).toMatch(/IBR_3M_EA/);
     expect(filaAgentes).toMatch(/IPC/);
     expect(filaAgentes).toMatch(/Salidas: 0 [^|]*· 3 [^|]*· 2 [^|]*· 75/);
-    expect(filaAgentes).toMatch(/lo instala el Líder/);
+    expect(filaAgentes).toMatch(/[Ll]o instala el Líder/);
     expect(filaAgentes).toContain("D-040");
     expect(filaAgentes).toContain("importar-series");
     expect(filaAgentes).toContain("launchd/instalar-series-diarias.md");
   });
 
-  it("la v1.60 va arriba del pie, con hora de Bogotá (-05), y encima de la v1.58", () => {
+  it("§6: la fila dice «. Lo instala el Líder» con mayúscula; rc=3 y clon limpio", () => {
+    expect(filaAgentes).toMatch(/\. Lo instala el Líder/);
+    expect(filaAgentes).not.toMatch(/\. lo instala/);
+    expect(filaAgentes).toMatch(/clon[^|]*limpio/);
+    expect(filaAgentes).toMatch(/avisos[^|]*no se anota|no se anota[^|]*avisos/);
+  });
+
+  it("§6: la fila de exportar-ipc ya no dice que el dueño baja el anexo (la tarea diaria lo baja sola); a mano sigue pudiéndose", () => {
+    const filaIpc = agentes.split("\n").find((l) => l.startsWith("| `npx tsx scripts/exportar-ipc.ts")) ?? "";
+    expect(filaIpc).not.toBe("");
+    expect(filaIpc).not.toMatch(/cada mes y el dueño lo baja\./);
+    expect(filaIpc).toMatch(/tarea diaria[^|]*(baja|descarga)/);
+    expect(filaIpc).toMatch(/a mano/);
+  });
+
+  it("la v1.61 va arriba del pie, con hora de Bogotá (-05), y encima de la v1.60", () => {
+    const linea = agentes.split("\n").find((l) => l.startsWith("> v1.61 ·")) ?? "";
+    expect(linea).toMatch(/^> v1\.61 · 2026-12-2\d · \d\d:\d\d \(-05\) · INV · /);
+    expect(agentes.indexOf("> v1.61 ·")).toBeLessThan(agentes.indexOf("> v1.60 ·"));
+  });
+
+  it("la v1.60 sigue debajo, encima de la v1.58", () => {
     const linea = agentes.split("\n").find((l) => l.startsWith("> v1.60 ·")) ?? "";
     expect(linea).toMatch(/^> v1\.60 · 2026-12-2\d · \d\d:\d\d \(-05\) · INV · /);
     expect(agentes.indexOf("> v1.60 ·")).toBeLessThan(agentes.indexOf("> v1.58 ·"));

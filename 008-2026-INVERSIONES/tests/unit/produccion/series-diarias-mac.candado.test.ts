@@ -9,8 +9,11 @@ import { leer008, ruta008 } from "./falsos";
 
 const ARCHIVO = "scripts/series-diarias-mac.sh";
 const MAX_LINEAS_FUNCION = 50;
-// Las únicas opciones de curl que el script puede usar (la forma exacta del anexo del DANE).
-const OPCIONES_CURL = new Set(["--proto", "--max-redirs", "--connect-timeout", "--max-time", "--max-filesize", "-fsS", "-o", "-w"]);
+// Las únicas opciones de curl que el script puede usar (la forma exacta del anexo del DANE). «-q» va PRIMERO: curl no lee ~/.curlrc.
+const OPCIONES_CURL = new Set(["-q", "--proto", "--max-redirs", "--connect-timeout", "--max-time", "--max-filesize", "-fsS", "-o", "-w"]);
+// Las únicas opciones de ssh (todas con «-o»): sin agente, sin reenvíos, huella del servidor exigida, sin contraseña por teclado.
+const OPCIONES_SSH = /^(BatchMode=yes|ConnectTimeout=\d+|ServerAliveInterval=\d+|ServerAliveCountMax=\d+|ForwardAgent=no|ClearAllForwardings=yes|StrictHostKeyChecking=yes)$/;
+const OPCIONES_SSH_OBLIGATORIAS = ["BatchMode=yes", "ForwardAgent=no", "ClearAllForwardings=yes", "StrictHostKeyChecking=yes"];
 const OTROS_COMANDOS_CARGA =
   /\b(importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|exportar-hechos-ia|importar-historia|importar-catalogo)\b/;
 
@@ -56,11 +59,21 @@ function revisar(texto: string): string[] {
         .split(/\s+/)
         .filter((tok) => tok.startsWith("-") && !OPCIONES_CURL.has(tok));
       marcar("curl-opcion-fuera-de-lista", fuera.length > 0);
+      marcar("curl-sin-q-primero", !/(^|[\s;|&($`])curl -q\s/.test(t));
       marcar("curl-solo-https-fijo", !/--proto\s+'?=https'?\s/.test(t) || !/https:\/\/www\.dane\.gov\.co\//.test(t));
     }
   }
   const ssh = lineas.filter(({ t }) => /(^|[\s;|&(])ssh\s/.test(t));
   marcar("una-sola-llamada-a-ssh", ssh.length !== 1);
+  for (const { t } of ssh) {
+    const fichas = t.split(/\s+/);
+    const dentro = fichas.slice(fichas.indexOf("ssh") + 1);
+    const opciones = dentro.flatMap((f, i) => (dentro[i - 1] === "-o" ? [f] : []));
+    marcar("ssh-opcion-fuera-de-lista", opciones.some((o) => !OPCIONES_SSH.test(o)));
+    marcar("ssh-opcion-fuera-de-lista", dentro.some((f, i) => f.startsWith("-") && f !== "-o" && f !== "--" && !(dentro[i - 1] === "-o")));
+    marcar("ssh-sin-opciones-obligatorias", OPCIONES_SSH_OBLIGATORIAS.some((o) => !opciones.includes(o)));
+    marcar("ssh-sin-doble-guion-antes-del-destino", !/\s--\s+"\$\w+"\s/.test(` ${t}`));
+  }
   marcar("sin-cargar-prod", !lineas.some(({ t }) => /cargar-prod\.sh\s+importar-series\b/.test(t)));
   marcar("sin-shebang-bin-bash", !texto.startsWith("#!/bin/bash\n"));
   marcar("sin-set-estricto", !lineas.some(({ t }) => t === "set -euo pipefail"));
@@ -90,8 +103,8 @@ const BUENO = [
   "set -euo pipefail",
   "umask 077",
   'mkdir -p "$estado"',
-  'curl --proto \'=https\' --max-redirs 0 --connect-timeout 15 --max-time 60 --max-filesize 5242880 -fsS -o "$tmp/anex.xlsx" -w \'%{http_code}\' "https://www.dane.gov.co/files/x.xlsx"',
-  'ssh -o BatchMode=yes -o ConnectTimeout=20 "$destino" "$raiz/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series" <"$sobre"',
+  'curl -q --proto \'=https\' --max-redirs 0 --connect-timeout 15 --max-time 60 --max-filesize 5242880 -fsS -o "$tmp/anex.xlsx" -w \'%{http_code}\' "https://www.dane.gov.co/files/x.xlsx"',
+  'ssh -o BatchMode=yes -o ConnectTimeout=20 -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$destino" "$raiz/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series" <"$sobre"',
   '(cd "$dir" && npx --no-install tsx scripts/exportar-banrep.ts --serie "$s" --desde "$d") >"$parcial"',
   "",
 ].join("\n");
@@ -157,6 +170,19 @@ describe("controles del candado de series-diarias-mac.sh (si dejan de morder, el
     ["curl sin --proto", 'curl -fsS -o "$t" "https://www.dane.gov.co/x"', "curl-solo-https-fijo"],
     ["curl a otro host", 'curl --proto \'=https\' -fsS -o "$t" "https://ejemplo.invalid/x"', "curl-solo-https-fijo"],
     ["curl a BanRep", 'curl --proto \'=https\' -fsS -o "$t" "https://suameca.banrep.gov.co/x"', "curl-solo-https-fijo"],
+    ["curl sin -q", 'curl --proto \'=https\' -fsS -o "$t" "https://www.dane.gov.co/x"', "curl-sin-q-primero"],
+    ["curl con -q que no va primero", 'curl --proto \'=https\' -q -fsS -o "$t" "https://www.dane.gov.co/x"', "curl-sin-q-primero"],
+    ["curl -K (lee un archivo de opciones)", 'curl -q -K "$f" --proto \'=https\' -o "$t" "https://www.dane.gov.co/x"', "curl-opcion-fuera-de-lista"],
+    ["ssh sin «--» antes del destino", 'ssh -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-sin-doble-guion-antes-del-destino"],
+    ["ssh StrictHostKeyChecking=no", 'ssh -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=no -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-opcion-fuera-de-lista"],
+    ["ssh sin StrictHostKeyChecking=yes", 'ssh -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-sin-opciones-obligatorias"],
+    ["ssh sin ForwardAgent=no", 'ssh -o BatchMode=yes -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-sin-opciones-obligatorias"],
+    ["ssh sin ClearAllForwardings=yes", 'ssh -o BatchMode=yes -o ForwardAgent=no -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-sin-opciones-obligatorias"],
+    ["ssh sin BatchMode=yes", 'ssh -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-sin-opciones-obligatorias"],
+    ["ssh -A", 'ssh -A -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-opcion-fuera-de-lista"],
+    ["ssh -L", 'ssh -L 5432:localhost:5432 -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-opcion-fuera-de-lista"],
+    ["ssh -o ProxyCommand", 'ssh -o ProxyCommand=x -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-opcion-fuera-de-lista"],
+    ["ssh -i", 'ssh -i "$k" -o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$d" "$r/scripts/cargar-prod.sh importar-series"', "ssh-opcion-fuera-de-lista"],
     ["otro comando de carga", 'ssh d "$r/scripts/cargar-prod.sh importar-trii"', "sin-otro-comando-de-carga"],
     ["cargar-prod sin comando", 'ssh d "$r/scripts/cargar-prod.sh"', "ssh-solo-importar-series"],
     ["cargar-prod con otro comando", 'ssh d "$r/scripts/cargar-prod.sh importar-precios"', "ssh-solo-importar-series"],
@@ -169,7 +195,7 @@ describe("controles del candado de series-diarias-mac.sh (si dejan de morder, el
     ["clave privada", 'echo "-----BEGIN OPENSSH PRIVATE KEY-----"', "sin-secretos"],
     ["ssh absoluto", "/usr/bin/ssh d true", "sin-ruta-absoluta-de-herramienta"],
     ["curl absoluto", "/usr/bin/curl -fsS x", "sin-ruta-absoluta-de-herramienta"],
-    ["homebrew", "/opt/homebrew/bin/node --version", "sin-ruta-absoluta-de-herramienta"],
+    ["homebrew", `${["", "opt", "homebrew", "bin", "node"].join("/")} --version`, "sin-ruta-absoluta-de-herramienta"],
     ["PATH=", `PATH="${["", "opt", "x"].join("/")}:$PATH"`, "sin-cambiar-el-path"],
     ["export PATH", 'export PATH=/x', "sin-cambiar-el-path"],
     ["sleep", "sleep 30", "sin-sleep"],
