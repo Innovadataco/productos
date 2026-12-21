@@ -32,7 +32,7 @@ export const cierre = (iso: string, precio: number): CierreHoja => ({
 export function especieViva(extra: Partial<DatosEspecie> = {}): DatosEspecie {
   return {
     hoy: dia("2027-06-15"),
-    instrumento: { id: "id-fict-a", nemotecnico: "FICTICIA-A", nombre: "Ficticia A S.A." },
+    instrumento: { id: "id-fict-a", nemotecnico: "FICTICIA-A", nombre: "Ficticia A S.A.", dominioEmisor: null },
     // Compra de 100 con comisión 7, 40 vendidas: quedan 60 → con comisión 600 + 7 × 60 / 100 = 604,2.
     posicion: { cantidad: 60n, costoVivo: D(600), costoVivoConComision: D("604.2"), lotesVivos: 1 },
     incompleta: false,

@@ -250,6 +250,8 @@ describe("guardián del esquema: datos oficiales", () => {
     ['DROP INDEX "dividendo_decretado_vigente_key"', "dividendo_decretado_vigente_key"],
     ['DROP INDEX "dividendo_decretado_version_key"', "dividendo_decretado_version_key"],
     ['ALTER TABLE "dividendo_decretado" DROP CONSTRAINT "dividendo_decretado_referencia_chk"', "dividendo_decretado_referencia_chk"],
+    // INV-SPEC-17 / D-042 (migración de F3: el guardián y scripts/verificar-esquema.sql lo nombran): sin este CHECK cualquier texto pasaría por dominio del emisor.
+    ['ALTER TABLE "instrumento" DROP CONSTRAINT "instrumento_dominio_emisor_chk"', "instrumento_dominio_emisor_chk"],
   ])("falla si se quita una regla (%s)", async (romper, nombre) => {
     expect(await guardianTras([romper])).toContain(nombre);
   });
@@ -988,5 +990,32 @@ describe("guardián del esquema: valor_serie_oficial_rol (la TRM de inv_precios)
       ];
       expect(await guardianTras(sql), rol).toMatch(new RegExp(`rol con privilegios del dueño ${rol} en ${T}\\b`));
     }
+  });
+});
+
+describe("guardián del esquema: la columna \"dominioEmisor\" de instrumento (D-042)", () => {
+  it("falla si la columna se borra (la referencia del emisor se compararía contra nada)", async () => {
+    expect(await guardianTras(['ALTER TABLE "instrumento" DROP COLUMN "dominioEmisor" CASCADE'])).toMatch(/dominioEmisor|instrumento_dominio_emisor_chk/);
+  });
+
+  it("falla si el CHECK del dominio se cambia por uno que lo deja pasar todo (aunque se llame igual)", async () => {
+    const romper = ['ALTER TABLE "instrumento" DROP CONSTRAINT "instrumento_dominio_emisor_chk"', 'ALTER TABLE "instrumento" ADD CONSTRAINT "instrumento_dominio_emisor_chk" CHECK (true)'];
+    expect(await guardianTras(romper)).toContain("instrumento_dominio_emisor_chk");
+  });
+
+  it("falla si el CHECK queda sin validar (NOT VALID)", async () => {
+    const romper = [
+      'ALTER TABLE "instrumento" DROP CONSTRAINT "instrumento_dominio_emisor_chk"',
+      `ALTER TABLE "instrumento" ADD CONSTRAINT "instrumento_dominio_emisor_chk" CHECK ("dominioEmisor" IS NULL OR "dominioEmisor" ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$') NOT VALID`,
+    ];
+    expect(await guardianTras(romper)).toContain("instrumento_dominio_emisor_chk");
+  });
+
+  it("falla si se agrega un disparador sobre instrumento que cambie lo que vale como dominio (la lista de disparadores del guardián es cerrada)", async () => {
+    const romper = [
+      `CREATE FUNCTION inv_falso_dominio() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NEW; END $f$`,
+      'CREATE TRIGGER "instrumento_falso_dominio" BEFORE UPDATE ON "instrumento" FOR EACH ROW EXECUTE FUNCTION inv_falso_dominio()',
+    ];
+    expect(await guardianTras(romper)).toContain("instrumento_falso_dominio");
   });
 });

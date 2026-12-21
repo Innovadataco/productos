@@ -6,8 +6,8 @@
 // - el cruce con lo recibido de Trii en otra tabla, una fila por grupo (especie y fecha de pago): sus decretos, el bruto
 //   esperado, el neto de Trii, la «diferencia bruto − neto» (nunca otro nombre), el estado en texto y por qué; el pago
 //   en disputa, marcado a la vista;
-// - la referencia oficial es enlace SOLO si es https a la SFC o a la BVC (la condición de C1); el radicado y lo demás,
-//   texto. Sin target y sin mandar la página de origen;
+// - la referencia oficial es enlace SOLO si es https a la SFC o a la BVC o a un host del dominio del emisor de SU especie
+//   (INV-SPEC-17 / D-042: el dominio llega por fila); el radicado y lo demás, texto. Sin target y sin mandar la página de origen;
 // - cada tabla en una región con nombre que se desplaza con el teclado, encabezados con scope; estados vacíos en texto;
 // - sin formularios ni botones (la familia la ve en solo lectura).
 import { createElement } from "react";
@@ -20,7 +20,10 @@ import { EXPLICACION_ESTADO, TEXTO_ESTADO_CRUCE, TEXTO_MOTIVO } from "@/app/dato
 import { HOSTS_REFERENCIAS, enlaceSeguro } from "@/app/datos-oficiales/fuentes";
 import type { DecretosVista } from "@/app/datos-oficiales/tipos";
 import { datos } from "./ficticio";
-import { CRUCE, DECRETOS, DECRETOS_CON_USD, DECRETOS_VACIOS, EN_DISPUTA, PROXIMOS, RECIBIDO, SIN_DECRETO, TENENCIA_NEGATIVA, fila, proximo } from "./ficticio-decretos";
+import {
+  CRUCE, DECRETOS, DECRETOS_CON_USD, DECRETOS_VACIOS, DOMINIO_FICTA, DOMINIO_FICTB, EN_DISPUTA, PROXIMOS, RECIBIDO, REF_EMISOR_A, REF_EMISOR_B, SIN_DECRETO, TENENCIA_NEGATIVA, decreto, fila, proximo, proximoUsd,
+} from "./ficticio-decretos";
+import { RECHAZADAS } from "../datos-oficiales/decretos/dominio-emisor.casos";
 
 const texto = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 
@@ -249,6 +252,66 @@ describe("la referencia oficial", () => {
     const s = seccion(pantalla({ ...DECRETOS, proximos: [proximo({ referencia })], cruce: [] }));
     expect(s.querySelector("a")).toBeNull();
     expect(celdas(filas(tabla(s as HTMLElement, "t-proximos"))[0]!)[7]).toBe(`${visible} · versión 2`);
+  });
+
+  it("D-042 · la página del emisor de la especie es enlace (rel noopener noreferrer, sin target) y el rótulo de la fuente es el del EMISOR, no SFC", () => {
+    const s = seccion(pantalla({ ...DECRETOS, proximos: [proximo({ referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTA })], cruce: [] }));
+    const a = s.querySelector("a")!;
+    expect(a.getAttribute("href")).toBe(REF_EMISOR_A);
+    expect((a.getAttribute("rel") ?? "").split(" ").sort()).toEqual(["noopener", "noreferrer"]);
+    expect(a.hasAttribute("target")).toBe(false);
+    expect(a.getAttribute("data-fuente")).toBe("EMISOR");
+    expect(texto(a)).not.toMatch(/SFC|BVC/);
+  });
+
+  it("D-042 · cada fila usa el dominio de SU especie: la referencia del emisor B no es enlace en la fila de A, ni al revés", () => {
+    const s = seccion(pantalla({
+      ...DECRETOS, cruce: [],
+      proximos: [
+        proximo({ clave: "dec-pa", especie: "FICTA", referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTA }),
+        proximo({ clave: "dec-pb", especie: "FICTB", referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTB }),
+        proximo({ clave: "dec-pc", especie: "FICTI", referencia: REF_EMISOR_B, dominioEmisor: DOMINIO_FICTB }),
+        proximo({ clave: "dec-pd", especie: "FICTJ", referencia: REF_EMISOR_B, dominioEmisor: DOMINIO_FICTA }),
+      ],
+    }));
+    const porFila = filas(tabla(s as HTMLElement, "t-proximos")).map((tr) => tr.querySelector("a")?.getAttribute("href") ?? null);
+    expect(porFila).toEqual([REF_EMISOR_A, null, REF_EMISOR_B, null]);
+  });
+
+  it("D-042 · la especie sin dominio guardado (null): el https de un emisor sale como texto; el de la SFC y la BVC, enlace", () => {
+    const s = seccion(pantalla({ ...DECRETOS, cruce: [], proximos: [proximo({ referencia: REF_EMISOR_A, dominioEmisor: null })] }));
+    expect(s.querySelector("a")).toBeNull();
+    expect(celdas(filas(tabla(s as HTMLElement, "t-proximos"))[0]!)[7]).toBe(`${REF_EMISOR_A} · versión 2`);
+    expect(seccion(pantalla({ ...DECRETOS, cruce: [], proximos: [proximo({ dominioEmisor: null })] })).querySelector("a")).not.toBeNull();
+  });
+
+  it.each(RECHAZADAS.map((c) => [c.caso, c.referencia] as const))("D-042 · con el dominio de la especie, NO es enlace: %s", (_caso, referencia) => {
+    const s = seccion(pantalla({ ...DECRETOS, proximos: [proximo({ referencia, dominioEmisor: DOMINIO_FICTA })], cruce: [] }));
+    expect(s.querySelector("a")).toBeNull();
+  });
+
+  it("D-042 · lo mismo en las tres tablas (próximos en pesos, próximos en USD y el cruce): cada una pinta el enlace con el dominio de su fila", () => {
+    const raiz = pantalla({
+      ...DECRETOS_CON_USD,
+      proximos: [proximo({ referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTA })],
+      proximosUsd: [proximoUsd({ referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTA }), proximoUsd({ clave: "dec-u9", referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTB })],
+      cruce: [fila({ decretos: [decreto({ referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTA }), decreto({ clave: "dec-9", referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTB })] })],
+    });
+    const enlaces = (id: string) => [...(raiz.querySelector(`table[aria-labelledby="${id}"]`)?.querySelectorAll("tbody a") ?? [])].map((a) => a.getAttribute("href"));
+    expect(enlaces("t-proximos")).toEqual([REF_EMISOR_A]);
+    expect(enlaces("t-proximos-usd")).toEqual([REF_EMISOR_A]);
+    expect(enlaces("t-cruce")).toEqual([REF_EMISOR_A]);
+  });
+
+  it("D-042 · el dominio guardado no se pinta en ninguna parte de la sección (solo se usa para decidir el enlace)", () => {
+    const html = seccion(pantalla({ ...DECRETOS, proximos: [proximo({ referencia: "https://otro-emisor-ficticio.test/x", dominioEmisor: DOMINIO_FICTA })], cruce: [] })).outerHTML;
+    expect(html).not.toContain(`>${DOMINIO_FICTA}<`);
+    expect(html).not.toMatch(/data-dominio|dominioEmisor/);
+  });
+
+  it("D-042 · el texto de la sección ya no dice que la referencia es solo de la SFC o de la BVC", () => {
+    expect(texto(seccion(pantalla()).querySelector(".do-lead"))).not.toMatch(/SFC o de la BVC/);
+    expect(texto(seccion(pantalla()).querySelector(".do-lead"))).toMatch(/emisor/i);
   });
 
   it("el radicado de la SFC es texto, con su número", () => {

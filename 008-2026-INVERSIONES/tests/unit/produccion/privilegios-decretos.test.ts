@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { leer008 } from "./falsos";
 import { CARGA_ARCHIVO_INSERT, DIVIDENDO_DECRETADO_INSERT, FILA_DE_CARGA_INSERT, FILA_FUENTE_INSERT, PERMISOS_APP_DECRETOS, PROHIBIDAS_APP_DECRETOS } from "./permisos-decretos";
 import { filasPermisos, type Permiso } from "./permisos-precios";
+import { grantsDe } from "./matriz-privilegios";
 
 const crudo = leer008("docker/migrador/privilegios.sql");
 const sql = crudo.replace(/--.*$/gm, "");
@@ -95,5 +96,36 @@ describe("privilegios de inv_app para los decretos (D1)", () => {
     expect(sql).toMatch(/GRANT SELECT \(id, "instrumentoId", tipo, cuota, "valorPorAccion", moneda, "fechaAnuncio", "fechaEx", "fechaPago", "referenciaOficial", version, anulada, "reemplazadoEn"\) ON TABLE public\.dividendo_decretado TO inv_ia;/);
     expect(sql).toMatch(/GRANT SELECT \(id, "instrumentoId", "fechaEx", "fechaPago", anulada, "reemplazadoEn"\) ON TABLE public\.dividendo_decretado TO inv_alertas;/);
     expect(sql).not.toMatch(/registradoPorId[^;]*\bTO\s+inv_(ia|alertas)/);
+  });
+
+  // INV-SPEC-17 / D-042: la columna "dominioEmisor" de instrumento la escribe SOLO inv_dueno; inv_app la lee (SELECT de la tabla entera, de crear-roles-prod.sql).
+  it("D-042 · inv_app NO tiene UPDATE ni INSERT sobre instrumento (ni de tabla ni de columna, ni de \"dominioEmisor\"): la columna la escribe solo inv_dueno", () => {
+    const deInstrumento = [...sql.matchAll(/GRANT\s+([^;]*?)\s+ON\s+TABLE\s+public\.instrumento\s+TO\s+([a-z_,\s]+);/g)];
+    expect(deInstrumento.length).toBeGreaterThan(0); // control positivo: inv_precios, inv_ia e inv_alertas sí tienen su SELECT por columna
+    for (const m of deInstrumento.filter((x) => /\binv_app\b/.test(x[2]!))) expect(m[0], m[0]).not.toMatch(/UPDATE|INSERT|DELETE|ALL/);
+    expect(sql).not.toMatch(/dominioEmisor[^;]*\bTO\s+inv_app/);
+    expect(sql).not.toMatch(/GRANT\s+(UPDATE|INSERT)[^;]*ON\s+TABLE\s+public\.instrumento\s+TO\s+inv_app/);
+    expect(deApp().filter((p) => p.tabla === "instrumento")).toEqual([]);
+  });
+
+  it("D-042 · inv_app LEE el dominio: tiene SELECT de toda tabla de public (privilegios.sql), instrumento incluida", () => {
+    expect(sql).toMatch(/GRANT\s+SELECT\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public\s+TO\s+inv_app/);
+    expect(grantsDe(crudo).filas).toContain("inv_app|*tablas||SELECT");
+  });
+
+  it("D-042 · inv_ia, inv_alertas e inv_precios no leen el dominio: sus SELECT sobre instrumento son por columna y ninguna es \"dominioEmisor\" (falla cerrada)", () => {
+    const filas = grantsDe(crudo).filas.filter((f) => f.startsWith("inv_ia|instrumento|") || f.startsWith("inv_alertas|instrumento|") || f.startsWith("inv_precios|instrumento|"));
+    expect(filas.length).toBeGreaterThan(0);
+    for (const f of filas) {
+      expect(f, f).toMatch(/\|SELECT$/);
+      expect(f, f).not.toContain("dominioEmisor");
+      expect(f.split("|")[2], f).not.toBe(""); // nunca de tabla completa
+    }
+    expect(sql).not.toMatch(/dominioEmisor/);
+  });
+
+  it("D-042 · fuera de inv_app (que lee toda tabla), solo inv_ia, inv_alertas e inv_precios tocan instrumento, y por columna", () => {
+    const matriz = grantsDe(crudo).filas.filter((f) => /\|instrumento\|/.test(f)).map((f) => f.split("|")[0]);
+    expect(new Set(matriz)).toEqual(new Set(["inv_ia", "inv_alertas", "inv_precios"]));
   });
 });

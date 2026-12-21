@@ -75,6 +75,26 @@ describe("inv_app y los decretos · los GRANT del archivo, por columna", () => {
   });
 });
 
+describe("inv_app y los decretos · el dominio del emisor de la especie (D-042)", () => {
+  const conPagina = (referencia: string, fechaAnuncio: string): PedidoDecreto => ({ ...pedido("46", 0), referencia, fechaAnuncio });
+
+  it("el camino único lee el dominio de la especie con SOLO el SELECT de inv_app y compara con él: la página del emisor se guarda; la de otro dominio, no", async () => {
+    await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = 'emisor-ficticio.test' WHERE nemotecnico = ${especie}`;
+    expect(await registrarDecreto(rol.cliente, conPagina("https://ir.emisor-ficticio.test/aviso", "2027-02-01"), { autorId, llavero: LLAVERO, ahora: AHORA })).toMatchObject({ estado: "APLICADO", conteos: { nuevos: 1 } });
+    expect(await registrarDecreto(rol.cliente, conPagina("https://otro-emisor-ficticio.test/aviso", "2027-02-02"), { autorId, llavero: LLAVERO, ahora: AHORA })).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }] });
+    await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = NULL WHERE nemotecnico = ${especie}`;
+    expect(await registrarDecreto(rol.cliente, conPagina("https://emisor-ficticio.test/aviso", "2027-02-03"), { autorId, llavero: LLAVERO, ahora: AHORA })).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "EMISOR_SIN_DOMINIO" }] });
+  });
+
+  it("lee la columna y no la escribe: SELECT sí; UPDATE, INSERT y DELETE sobre instrumento dan 42501", async () => {
+    await expect(rol.cliente.$queryRawUnsafe(`SELECT "dominioEmisor" FROM instrumento LIMIT 1`)).resolves.toBeDefined();
+    await negado(`UPDATE instrumento SET "dominioEmisor" = 'otro-emisor-ficticio.test'`);
+    await negado(`UPDATE instrumento SET "dominioEmisor" = NULL`);
+    await negado(`INSERT INTO instrumento (id, tipo, nemotecnico, nombre, "dominioEmisor") VALUES ('x-perm-dom', 'ACCION', 'FICTX${corrida}', 'x', 'emisor-ficticio.test')`);
+    await negado("DELETE FROM instrumento");
+  });
+});
+
 describe("inv_app y los decretos · lo que inserta solo puede ser de REGISTRO_DECRETOS (A1), de esta transacción y con dueño (M-1), y no retira sin sucesora (M1)", () => {
   const AJENAS = ["TRII_CAJA", "TRII_ORDENES", "TRII_DIVIDENDOS", "AV_CERTIFICACION", "AV_LOTES", "REGISTRO_RENDIMIENTOS_FIC"];
   const rechazado = async (sql: string) => {

@@ -358,31 +358,59 @@ describe("dividendo_decretado reformado: lo que entra", () => {
     expect(await con("   ")).toMatch(/dividendo_decretado_nota_chk/);
   });
 
-  it("la referencia oficial: https de la SFC o de la BVC con ruta, o sfc:<radicado>; nada más", async () => {
+  it("la referencia oficial (INV-SPEC-17 / D-042): solo el FORMATO: https con host en minúsculas, con punto, sin usuario ni puerto ni IP, y ruta; o sfc:<radicado>; hasta 500", async () => {
     const con = (referencia: string) => enTransaccionDeshecha(async (tx) => void (await decreto(tx, await base(tx), { referencia })));
+    // Lo que ya valía en C1 sigue valiendo (el CHECK nuevo es un superconjunto).
     expect(await con("https://www.superfinanciera.gov.co/SIMEV2/informacionrelevantegeneral?id=4613&t=A")).toBeNull();
     expect(await con("https://www.bvc.com.co/emisores/ficticio#cuotas")).toBeNull();
     expect(await con("sfc:2027-1237-01")).toBeNull();
     expect(await con(`sfc:${"7".repeat(60)}`)).toBeNull();
     expect(await con(`https://www.bvc.com.co/${"a".repeat(477)}`)).toBeNull(); // 500 en total
+    // Lo nuevo: el formato ya no fija el host (el dominio del emisor de la especie lo compara el camino de escritura, no la base).
+    for (const buena of [
+      "https://emisor-ficticio.test/ir/aviso?id=1&t=a#parte", "https://ir.emisor-ficticio.test/x", "https://otro-emisor-ficticio.test/x", "https://superfinanciera.gov.co/x",
+      "https://www.superfinanciera.gov.co.ficticio.example/x", `https://emisor-ficticio.test/${"a".repeat(471)}`, // 500 en total
+    ]) {
+      expect(await con(buena), buena).toBeNull();
+    }
     for (const mala of [
       `https://www.bvc.com.co/${"a".repeat(478)}`, // 501
+      `https://emisor-ficticio.test/${"a".repeat(472)}`, // 501
       `sfc:${"7".repeat(61)}`,
       "sfc:",
       "sfc:12 34",
       "http://www.superfinanciera.gov.co/x",
+      "http://emisor-ficticio.test/x",
       "https://www.superfinanciera.gov.co/",
-      "https://www.superfinanciera.gov.co.ficticio.example/x",
+      "https://emisor-ficticio.test",
+      "https://emisor-ficticio.test/",
       "https://www.superfinanciera.gov.co@ficticio.example/x",
-      "https://superfinanciera.gov.co/x",
+      "https://usuario@emisor-ficticio.test/x",
+      "https://usuario:clave@emisor-ficticio.test/x",
+      "https://emisor-ficticio.test:8443/x",
+      "https://emisor-ficticio.test:443/x",
+      "https://EMISOR-FICTICIO.TEST/x",
+      "https://Emisor-ficticio.test/x",
+      "https://emisor-ficticio.test./x",
+      "https://192.0.2.10/x",
+      "https://[2001:db8::1]/x",
+      "https://localhost/x",
+      "https://emisor-ficticio.test\\@otro.test/x",
+      "https://émisor-ficticio.test/x",
+      "https://-emisor.test/x",
+      "https://emisor-.test/x",
+      "https://emisor..test/x",
       "https://www.bvc.com.co/a b",
       'https://www.bvc.com.co/a"b',
       "https://www.bvc.com.co/a<b",
       "https://www.bvc.com.co/a\\b",
+      "https://www.bvc.com.co/a\tb",
+      "https://www.bvc.com.co/a\nb",
+      "ftp://emisor-ficticio.test/x",
       "javascript:alert(1)",
       "ficticia",
     ]) {
-      expect(await con(mala), mala).toMatch(/dividendo_decretado_referencia_chk/);
+      expect(await con(mala), JSON.stringify(mala)).toMatch(/dividendo_decretado_referencia_chk/);
     }
   });
 
