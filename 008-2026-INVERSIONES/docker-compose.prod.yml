@@ -374,8 +374,11 @@ services:
         max-size: "10m"
         max-file: "5"
 
-  # Servicio de precios (D-018): de lunes a viernes a las 18:00 COT trae los cierres de Yahoo y el valor de unidad de
-  # la SFC, una vez al día, con plazo por tarea y sin reintentos (src/servicio-precios/).
+  # Servicio de precios (D-018): de lunes a viernes a las 18:00 COT corre, de a una y en este orden, cinco tareas: precios
+  # (los cierres de Yahoo), fondo (el valor de unidad de la SFC), dividendos (el historial de dividendos de Yahoo), TRM
+  # (la TRM de la SFC) y series (la frescura de las series oficiales, solo SELECT, sin red), una vez al día, con plazo por
+  # tarea y sin reintentos (src/servicio-precios/). Además, al arrancar el servicio corre UNA vez series, para que la huella
+  # exista tras cada despliegue sin esperar al siguiente día hábil; si falla, solo se registra.
   # Además, durante la rueda (lunes a viernes, 09:30 a 16:25 COT por omisión) trae cada minuto las barras de 1 minuto de
   # Yahoo de las especies con posición o con regla en el plan y las guarda en precio_intradia, sin duplicar (ciclo aparte, con
   # su plazo y su espera exponencial ante un 429; la depuración de lo de más de 60 días, una vez al día). La imagen de la app con otro
@@ -390,7 +393,8 @@ services:
   #   www.datos.gov.co por https, redirect "error", y solo a IPv4 públicas (nunca la puerta de enlace ni la IP del
   #   host vista desde el contenedor).
   # - Huella para el vigía (PR 4) en el volumen inv-008-precios-estado (/estado): bucle (latido y estado, cada
-  #   minuto: es el healthcheck), ultima-corrida y corrida.candado, en clave=valor (src/servicio-precios/estado.ts).
+  #   minuto: es el healthcheck), ultima-corrida, series (hasta dónde llegan las series oficiales; la escribe la tarea
+  #   series al arrancar y en cada corrida) y corrida.candado, en clave=valor (src/servicio-precios/estado.ts).
   # - 96m sin swap, también con el hijo. Medido en el Mac (arm64 nativo, 2026-11-21; el VPS es amd64 y se mide allí con
   #   medir-memoria.sh): en espera 14 MiB (pico 17) y 13 pids; una corrida de 10 días, pico de 41 MiB y 34 pids; la
   #   carga de un año, pico de 52 MiB. Sin OOM y sin /tmp (no lo necesita).

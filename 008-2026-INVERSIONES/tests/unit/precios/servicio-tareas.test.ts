@@ -1,4 +1,4 @@
-// Corredor de tareas del servicio de precios: cada tarea (precios, fondo) es un proceso hijo del MISMO bundle con el
+// Corredor de tareas del servicio de precios: cada tarea (precios, fondo, dividendos, trm, series…) es un proceso hijo del MISMO bundle con el
 // MISMO CLI de scripts/, con plazo (timeout): al vencer, SIGTERM, y SIGKILL si no sale en la gracia. Sin reintentos.
 // Aquí el «bundle» es un guion de node -e que se porta como se le pida (salir con un código, colgarse, ignorar SIGTERM).
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { GRACIA_MS, PLAZO_TAREA_MS, crearCorredor } from "../../../src/servicio-precios/tareas";
+import { GRACIA_MS, PLAZO_TAREA_MS, crearCorredor, type Tarea } from "../../../src/servicio-precios/tareas";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -69,6 +69,15 @@ describe("crearCorredor · el hijo", () => {
     expect(opciones?.shell).toBeUndefined();
     expect(opciones?.env?.DATABASE_URL).toContain("inv_precios");
   });
+
+  for (const tarea of ["trm", "series"] as const satisfies readonly Tarea[]) {
+    it(`la tarea «${tarea}» es del mismo bundle: se lanza con su nombre como primer argumento y devuelve su código`, async () => {
+      const archivo = path.join(mkdtempSync(path.join(tmpdir(), "inv-008-tareas-")), "anotado.json");
+      const r = await corredor().correr(tarea, ["--anotar", archivo], 10_000);
+      expect(r).toMatchObject({ tarea, codigo: "0" });
+      expect((JSON.parse(readFileSync(archivo, "utf8")) as { argv: string[] }).argv).toEqual(["servicio-precios.ficticio.mjs", tarea, "--anotar", archivo]);
+    });
+  }
 
   for (const codigo of [0, 1, 2, 3]) {
     it(`sale con ${codigo} → codigo «${codigo}», con su duración`, async () => {

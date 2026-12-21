@@ -26,6 +26,12 @@
 //  - dividendo_yahoo (el historial de dividendos de Yahoo, src/dividendos/captura/guardar.ts): SELECT de todas las columnas (el INSERT … ON CONFLICT DO
 //    NOTHING de createMany las lee) e INSERT de todas MENOS "traidoEn" (la pone la base). SIN DELETE ni UPDATE: el historial es permanente (su
 //    disparador dividendo_yahoo_retiro rechaza todo UPDATE y todo DELETE salvo la corrección del dueño). No añade ninguna excepción de tabla completa;
+//  - valor_serie_oficial (la TRM de la SFC, tarea `trm` del servicio: src/datos-oficiales/series/guardar.ts, camino único): SELECT de las columnas que
+//    lee y devuelve el camino (el filtro de los vigentes, el RETURNING de createMany y el último "hasta"; las lee también estadoSerie, la huella
+//    de frescura), INSERT de lo que manda createMany (id, serie, desde, hasta, valor, fuente y "traidoEn" que Prisma 5.22 genera en el cliente por su
+//    `@default(now())`; sin "reemplazadoEn": lo insertado nace vigente) y UPDATE solo de "reemplazadoEn" (el retiro). SIN DELETE ni TRUNCATE. Lo acota
+//    el disparador valor_serie_oficial_rol (migración 20261221030000_series_trm_precios): solo la serie TRM, de la fuente del catálogo, en su banda y su
+//    largo, sin vigencias de más de un día de adelanto; el retiro, solo de la TRM;
 //  - plan_version y regla_plan: SELECT de lo mínimo para saber qué especies tienen regla en el plan vigente, medido con el
 //    SQL que genera Prisma (la versión y su vigencia; de la regla, su llave, su versión y la especie): ni la acción, ni la cantidad, ni el nivel, ni el detalle.
 // Nada de usuario, órdenes, filas crudas, cantidades ni costos. Sin TRUNCATE, y de tabla completa solo esos tres DELETE (dividendo_yahoo no tiene ninguno).
@@ -47,6 +53,9 @@ export const CORRECCION_PRECIO_INTRADIA_COLUMNAS = ["id", "precioIntradiaId", "i
 
 /** dividendo_yahoo: el historial de dividendos de Yahoo (src/dividendos/captura/guardar.ts). Solo inserción, sin retención. */
 export const DIVIDENDO_YAHOO_COLUMNAS = ["id", "instrumentoId", "instante", "valor", "fuente", "traidoEn"] as const;
+
+/** valor_serie_oficial: la TRM de la SFC (src/datos-oficiales/series/guardar.ts). Lo que lee el camino único y lo que la huella de frescura (estadoSerie) necesita. */
+export const VALOR_SERIE_OFICIAL_SELECT = ["id", "serie", "desde", "hasta", "valor", "fuente", "traidoEn", "reemplazadoEn"] as const;
 
 export const PERMISOS_PRECIOS: readonly Permiso[] = [
   { tabla: "instrumento", privilegio: "SELECT", columnas: ["id", "tipo", "nemotecnico", "activo", "codigoFic"] },
@@ -74,6 +83,9 @@ export const PERMISOS_PRECIOS: readonly Permiso[] = [
   { tabla: "correccion_precio_intradia", privilegio: "DELETE", columnas: [] },
   { tabla: "dividendo_yahoo", privilegio: "SELECT", columnas: DIVIDENDO_YAHOO_COLUMNAS },
   { tabla: "dividendo_yahoo", privilegio: "INSERT", columnas: DIVIDENDO_YAHOO_COLUMNAS.filter((c) => c !== "traidoEn") },
+  { tabla: "valor_serie_oficial", privilegio: "SELECT", columnas: VALOR_SERIE_OFICIAL_SELECT },
+  { tabla: "valor_serie_oficial", privilegio: "INSERT", columnas: VALOR_SERIE_OFICIAL_SELECT.filter((c) => c !== "reemplazadoEn") },
+  { tabla: "valor_serie_oficial", privilegio: "UPDATE", columnas: ["reemplazadoEn"] },
 ];
 
 /** Una línea por (tabla, privilegio, columna), ordenada: así se comparan la lista, el SQL y el catálogo. */

@@ -49,8 +49,8 @@ export interface SerieCatalogo {
   readonly fuente: string;
   /** De dónde sale, para la pantalla. */
   readonly origen: string;
-  /** VIA_B: la carga el dueño con `importar-series` (§11 del runbook). El servicio de la TRM (C7) no está en esta versión. */
-  readonly entrada: "VIA_B";
+  /** VIA_B: la carga el dueño con `importar-series` (§11 del runbook). SERVICIO: la trae el servicio de precios (tarea `trm`, lunes a viernes). */
+  readonly entrada: "VIA_B" | "SERVICIO";
 }
 
 /** La tasa de referencia de la fase D (decisión P1 de la Fábrica). */
@@ -96,7 +96,7 @@ export const CATALOGO: readonly SerieCatalogo[] = Object.freeze([
     umbralFrescuraDias: FRESCURA_TRM_DIAS,
     fuente: "sfc:32sa-8pi3",
     origen: "Superintendencia Financiera · datos.gov.co, dataset 32sa-8pi3",
-    entrada: "VIA_B",
+    entrada: "SERVICIO",
   }),
   serieCongelada({
     codigo: "TPM",

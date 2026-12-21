@@ -428,6 +428,10 @@ describe("la corrida de las 18:00 sigue igual junto al ciclo intradía", () => {
     falso.soltar();
     await vi.waitFor(() => expect(falso.llamadas.map((l) => l.tarea)).toContain("dividendos"));
     falso.soltar();
+    await vi.waitFor(() => expect(falso.llamadas.map((l) => l.tarea)).toContain("trm"));
+    falso.soltar();
+    await vi.waitFor(() => expect(falso.llamadas.map((l) => l.tarea)).toContain("series"));
+    falso.soltar();
     await bucle.esperar();
   });
 });

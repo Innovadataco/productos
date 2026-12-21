@@ -96,7 +96,7 @@ describe("servirAhora", () => {
     await new Promise((ok) => setTimeout(ok, 137));
     p.emitir("SIGTERM");
     expect(await corrida).toBe(SALIDA.FALLO);
-    expect(leerClaveValor(readFileSync(path.join(dir, "ultima-corrida"), "utf8"))).toMatchObject({ modo: "ahora", resultado: "FALLO", precios: "SENAL_SIGTERM", fondo: "DETENIDO" });
+    expect(leerClaveValor(readFileSync(path.join(dir, "ultima-corrida"), "utf8"))).toMatchObject({ modo: "ahora", resultado: "FALLO", precios: "SENAL_SIGTERM", fondo: "DETENIDO", dividendos: "DETENIDO", trm: "DETENIDO", series: "DETENIDO" });
     expect(p.oyentes()).toBe(0);
   });
 });

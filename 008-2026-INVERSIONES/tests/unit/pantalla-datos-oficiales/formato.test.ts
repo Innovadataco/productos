@@ -71,6 +71,7 @@ describe("frescura y estado", () => {
     expect(traidoEl("2021-03-16 18:41")).toBe("16-mar-2021 a las 18:41 (hora de Colombia)");
     expect(traidoEl("roto")).toBe("—");
     expect(TEXTO_ENTRADA.VIA_B).toBe("A mano: la carga el dueño (vía B)");
+    expect(TEXTO_ENTRADA.SERVICIO).toBe("Automática: la trae el servicio de precios (lunes a viernes)");
   });
 
   it("la sigla de cada serie del catálogo; otra sale con su código", () => {

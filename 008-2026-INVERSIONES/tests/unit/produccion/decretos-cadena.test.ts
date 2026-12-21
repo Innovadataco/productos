@@ -19,7 +19,7 @@ const cuerpo = /CREATE FUNCTION "inv_decretos_version_previa"\(\)[\s\S]*?AS \$\$
 describe("migración *_decretos_cadena", () => {
   it("existe, es posterior a las demás salvo las de la moneda USD (DIV-USD; también a la de dividendo_yahoo) y nace con lock_timeout de 5 s", () => {
     expect(nombre).toBeDefined();
-    expect(dirs.slice(dirs.indexOf(nombre!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia"]);
+    expect(dirs.slice(dirs.indexOf(nombre!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios"]);
     expect(nombre! > "20261128120000_dividendo_yahoo").toBe(true);
     expect(codigo).toMatch(/^\s*SET LOCAL lock_timeout = '5s';/);
   });

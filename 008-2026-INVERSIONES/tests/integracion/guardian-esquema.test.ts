@@ -946,3 +946,47 @@ describe("guardián del esquema: tablas foráneas en public", () => {
     expect(await guardianTras(["CREATE SCHEMA otro_e3_prueba", ...fdw, "CREATE FOREIGN TABLE otro_e3_prueba.foranea_e3_prueba (a integer) SERVER srv_e3_prueba"])).toBeNull();
   });
 });
+
+// La TRM por el servicio (migración *_series_trm_precios): el disparador valor_serie_oficial_rol acota a inv_precios y exime al dueño. Sin él, con otra función
+// (otro código, SECURITY DEFINER, otro search_path), deshabilitado, o con inv_app o inv_precios como miembros del dueño de la tabla, la serie oficial quedaría abierta.
+describe("guardián del esquema: valor_serie_oficial_rol (la TRM de inv_precios)", () => {
+  const T = "valor_serie_oficial";
+  const D = "valor_serie_oficial_rol";
+  const F = "inv_valor_serie_oficial_rol";
+
+  it("pasa sin cambios con el disparador y la función presentes", async () => {
+    const filas = await db.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM pg_trigger WHERE tgname = '${D}' AND tgrelid = 'public.${T}'::regclass AND tgenabled = 'O'`);
+    expect(Number(filas[0]!.n)).toBe(1);
+    expect(await guardianTras([])).toBeNull();
+  });
+
+  it("falla si falta el disparador, queda deshabilitado o solo para réplica, o cambia a otros eventos", async () => {
+    expect(await guardianTras([`DROP TRIGGER "${D}" ON "${T}"`])).toContain(D);
+    expect(await guardianTras([`ALTER TABLE "${T}" DISABLE TRIGGER "${D}"`])).toContain(D);
+    expect(await guardianTras([`ALTER TABLE "${T}" ENABLE REPLICA TRIGGER "${D}"`])).toContain(D);
+    const soloInsercion = [`DROP TRIGGER "${D}" ON "${T}"`, `CREATE TRIGGER "${D}" BEFORE INSERT ON "${T}" FOR EACH ROW EXECUTE FUNCTION "${F}"()`];
+    expect(await guardianTras(soloInsercion)).toContain(D);
+  });
+
+  it("falla si a la tabla le sobra un disparador", async () => {
+    expect(await guardianTras([`CREATE TRIGGER "intruso_serie" BEFORE INSERT ON "${T}" FOR EACH ROW EXECUTE FUNCTION "${F}"()`])).toContain("intruso_serie");
+  });
+
+  it("falla si la función cambia de código, pasa a SECURITY DEFINER o cambia su search_path", async () => {
+    const reemplazo = `CREATE OR REPLACE FUNCTION "${F}"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN NEW; END; $$`;
+    expect(await guardianTras([reemplazo])).toContain(F);
+    expect(await guardianTras([`ALTER FUNCTION "${F}"() SECURITY DEFINER`])).toContain(F);
+    expect(await guardianTras([`ALTER FUNCTION "${F}"() SET search_path = pg_catalog, public, pg_temp`])).toContain(F);
+    expect(await guardianTras([`ALTER FUNCTION "${F}"() RESET search_path`])).toContain(F);
+  });
+
+  it("falla si inv_app o inv_precios es miembro del dueño de valor_serie_oficial (la exención del dueño sería la de ellos)", async () => {
+    for (const rol of ["inv_app", "inv_precios"]) {
+      const sql = [
+        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${rol}') THEN CREATE ROLE ${rol} NOLOGIN; END IF; END $$`,
+        `DO $$ BEGIN EXECUTE format('GRANT %I TO ${rol}', (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.${T}'::regclass)); END $$`,
+      ];
+      expect(await guardianTras(sql), rol).toMatch(new RegExp(`rol con privilegios del dueño ${rol} en ${T}\\b`));
+    }
+  });
+});

@@ -13,7 +13,12 @@
  *                   estado (ESPERANDO | CORRIENDO | SIN_SECRETO | SECRETO_INVALIDO | DETENIDO), arranque, proxima, latido
  *   ultima-corrida  al terminar cada corrida (del bucle o de --ahora):
  *                   modo (bucle | ahora), desde (AAAA-MM-DD o vacío), resultado (OK | AVISO | FALLO), inicio, fin,
- *                   precios y fondo (el código de salida del CLI, o TIEMPO, SENAL_<señal>, NO_ARRANCO, DETENIDO)
+ *                   y, por tarea, su código (precios, fondo, dividendos, trm, series: el de salida del CLI, o TIEMPO,
+ *                   SENAL_<señal>, NO_ARRANCO, DETENIDO)
+ *   series          lo reescribe la tarea `series` (huella-series.ts) al arrancar el bucle y al final de cada corrida, sin leer valores:
+ *                   calculado (instante) y, por serie (trm, tpm, ibr, ipc), `<s>_hasta` (AAAA-MM-DD del último vigente;
+ *                   vacío sin datos) y `<s>_atrasada_desde` (instante, en segundos, de las 00:00 de Colombia desde el
+ *                   que cuenta como atrasada; 0 sin datos). Con la base caída no se reescribe: queda la anterior
  *   corrida.candado mientras hay una corrida: modo, inicio, pid y token. Su dueño lo refresca cada minuto; si pasan
  *                   CANDADO_VIEJO_MS sin refresco (su dueño murió), el siguiente lo rompe. Queda una ventana mínima
  *                   si dos rompen el mismo candado viejo a la vez (solo compiten el bucle y un --ahora).
@@ -25,6 +30,7 @@ import path from "node:path";
 export const ESTADO_DIR_POR_DEFECTO = "/estado";
 export const ARCHIVO_BUCLE = "bucle";
 export const ARCHIVO_ULTIMA = "ultima-corrida";
+export const ARCHIVO_SERIES = "series";
 export const ARCHIVO_CANDADO = "corrida.candado";
 export const FORMATO_HUELLA = 1;
 /** Sin refresco por más de esto, el candado es de un dueño que murió (se refresca cada minuto). */

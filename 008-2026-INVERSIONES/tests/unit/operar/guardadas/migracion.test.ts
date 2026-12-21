@@ -19,7 +19,7 @@ describe("migración *_simulacion_guardada", () => {
   it("existe exactamente una, ordenada después de las demás salvo las de los umbrales de señales (D-039)", () => {
     expect(carpeta).toHaveLength(1);
     const todas = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-    expect(todas.slice(todas.indexOf(carpeta[0]!.name) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["umbrales_senales", "umbrales_senales_banda_tolerancia"]);
+    expect(todas.slice(todas.indexOf(carpeta[0]!.name) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios"]);
   });
 
   it("empieza con el tope de espera de candados (SET LOCAL lock_timeout = '5s')", () => {

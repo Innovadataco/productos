@@ -601,6 +601,16 @@ describe("verificar-privilegios.sql · T4 funciones, CONNECT/CREATE/TEMP de la b
     expect(soloEnUna(delArbol(matriz), g)).toEqual({ soloEnA: [], soloEnB: [] });
   });
 
+  // Series de la TRM por el servicio (migración *_series_trm_precios): la matriz espera las 16 filas de inv_precios sobre valor_serie_oficial y la función nueva.
+  it("la matriz espera las filas de inv_precios sobre valor_serie_oficial (SELECT de ocho, INSERT de siete, UPDATE de reemplazadoEn) y la función inv_valor_serie_oficial_rol", () => {
+    const filas = filasDeLaMatriz(matriz).filter((f) => f[0] === "inv_precios" && f[1] === "valor_serie_oficial").map((f) => `${f[2]} ${f[3]}`).sort();
+    const select = ["id", "serie", "desde", "hasta", "valor", "fuente", "traidoEn", "reemplazadoEn"].map((c) => `${c} SELECT`);
+    const insert = ["id", "serie", "desde", "hasta", "valor", "fuente", "traidoEn"].map((c) => `${c} INSERT`);
+    expect(filas).toEqual([...select, ...insert, "reemplazadoEn UPDATE"].sort());
+    expect(delArbol(matriz)).toContain("inv_valor_serie_oficial_rol");
+    expect(delGuardian(guardianEsquema)).toContain("inv_valor_serie_oficial_rol");
+  });
+
   it("control positivo: una función de más o de menos en cualquiera de las dos listas descuadra", () => {
     const g = delGuardian(guardianEsquema);
     const conNueva = matriz.replace(/(funciones_del_arbol\s+text\[\]\s*:=\s*ARRAY\[)/, "$1'inv_nueva_funcion', ");
