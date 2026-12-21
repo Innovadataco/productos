@@ -88,7 +88,7 @@ export interface ProximoVista {
   readonly ex: string;
   readonly pago: string;
   readonly estimado: string | null;
-  readonly fuente: "SFC" | "BVC" | "sin fuente reconocida";
+  readonly fuente: "SFC" | "BVC" | "EMISOR" | "sin fuente reconocida";
   readonly referencia: { readonly tipo: "ENLACE"; readonly href: string } | { readonly tipo: "TEXTO"; readonly texto: string };
   /** La nota cargada con el decreto, TEXTO (la pantalla no la interpreta); null si no tiene. */
   readonly nota: string | null;

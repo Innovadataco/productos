@@ -232,7 +232,7 @@ describe("datosOficiales · los decretos (C6b)", () => {
     leerDecretos.mockResolvedValueOnce(CON_FILAS);
     const vista = await datosOficiales(base(FILAS, extra).db, HOY);
     expect(consultas).toEqual([
-      { modelo: "instrumento", args: { where: { id: { in: ["ins-a", "ins-b"] } }, select: { id: true, nemotecnico: true, nombre: true } } },
+      { modelo: "instrumento", args: { where: { id: { in: ["ins-a", "ins-b"] } }, select: { id: true, nemotecnico: true, nombre: true, dominioEmisor: true } } },
       { modelo: "dividendoDecretado", args: { where: { id: { in: ["dec-1"] } }, select: { id: true, referenciaOficial: true, version: true } } },
     ]);
     expect(vista.decretos.cruce.map((f) => [f.especie, f.estado, f.decretos.map((d) => [d.referencia, d.version])])).toEqual([["FICTA", "RECIBIDO", [["https://www.bvc.com.co/ficticio/c6b-1", 2]]]]);

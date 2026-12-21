@@ -1,7 +1,7 @@
 /**
  * El plegable «Dividendos de la empresa» de la hoja de vida (HOJA-DP), puro. Arriba, los decretos por venir: los próximos (ex desde
- * hoy) y los pagos pendientes (ex pasada, pago desde hoy), cada uno con su fecha ex, su fecha de pago, su valor, su fuente (SFC o
- * BVC, de su referencia oficial), la nota que se cargó en D1 (si la tiene) y los chips «por verificar» de D2. Debajo, lo pagado por año. Nada se calcula aquí:
+ * hoy) y los pagos pendientes (ex pasada, pago desde hoy), cada uno con su fecha ex, su fecha de pago, su valor, su fuente (SFC,
+ * BVC o EMISOR, de su referencia oficial), la nota que se cargó en D1 (si la tiene) y los chips «por verificar» de D2. Debajo, lo pagado por año. Nada se calcula aquí:
  * - lo pagado es `pagadoNeto` (src/dividendos/pagado.ts), el de D2: los últimos 12 meses son lo que el panel da para la especie, y
  *   cada año es la misma función sobre los pagos de ese año (la fracción de una escisión no es un dividendo y no cuenta);
  * - los chips salen de `controlar` y `eventosVigentes` (src/dividendos/controles.ts) sobre las filas de ESTA especie y se pintan
@@ -27,15 +27,13 @@ import type { DatosEspecie, DecretoProximo, DividendosEspecie, FuenteDecreto, Pa
 const MESES_DEL_ANIO = 12;
 const FIN_DE_ANIO_MES = 11;
 const FIN_DE_ANIO_DIA = 31;
-const HOSTS_BVC: ReadonlySet<string> = new Set(["www.bvc.com.co"]);
 
 const porId = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** Quién respalda la referencia: la dice `referenciaOficial` (que decide con `referenciaAceptada`); aquí no se compara ningún host. El radicado es de la SFC. */
 function fuenteDe(r: ReferenciaPintada): FuenteDecreto {
   if (r.tipo === "RADICADO") return "SFC";
-  if (r.tipo === "TEXTO") return null;
-  const host = new URL(r.href).hostname;
-  return HOSTS_BVC.has(host) ? "BVC" : "SFC";
+  return r.tipo === "ENLACE" ? r.fuente : null;
 }
 
 /** El evento de Yahoo más cercano a la fecha ex del decreto, a ±VENTANA_DECRETO_DIAS (el mismo cruce de D2); el más viejo si empatan. */
@@ -60,8 +58,8 @@ const notaDe = (texto: string | null | undefined): string | null => {
   return t === "" ? null : t;
 };
 
-function aDecreto(p: Proximo, clase: DecretoProximo["clase"], hoy: Date, controlados: readonly EventoControlado[], notasDeDecretos: ReadonlyMap<string, string | null>): DecretoProximo {
-  const referencia = referenciaOficial(p.referenciaOficial);
+function aDecreto(p: Proximo, dominioEmisor: string | null, clase: DecretoProximo["clase"], hoy: Date, controlados: readonly EventoControlado[], notasDeDecretos: ReadonlyMap<string, string | null>): DecretoProximo {
+  const referencia = referenciaOficial(p.referenciaOficial, dominioEmisor);
   return {
     id: p.id, clase, tipo: p.tipo, cuota: p.cuota, moneda: "COP", valorPorAccion: p.valorPorAccion, fechaEx: p.fechaEx, fechaPago: p.fechaPago, tenencia: p.tenencia,
     brutoEstimado: p.tenencia > 0n ? p.brutoEstimado : null, brutoEstimadoUsd: null, fuente: fuenteDe(referencia), referencia, version: p.version, nota: notaDe(notasDeDecretos.get(p.id)),
@@ -70,8 +68,8 @@ function aDecreto(p: Proximo, clase: DecretoProximo["clase"], hoy: Date, control
 }
 
 /** Un decreto en USD: su valor y su bruto, en dólares y sin convertir; ni chips (Yahoo es en pesos) ni bruto en pesos. */
-function aDecretoUsd(p: ProximoEnUsd, clase: DecretoProximo["clase"]): DecretoProximo {
-  const referencia = referenciaOficial(p.referenciaOficial);
+function aDecretoUsd(p: ProximoEnUsd, dominioEmisor: string | null, clase: DecretoProximo["clase"]): DecretoProximo {
+  const referencia = referenciaOficial(p.referenciaOficial, dominioEmisor);
   return {
     id: p.id, clase, tipo: p.tipo, cuota: p.cuota, moneda: "USD", valorPorAccionUsd: p.valorPorAccionUsd, fechaEx: p.fechaEx, fechaPago: p.fechaPago, tenencia: p.tenencia,
     brutoEstimado: null, brutoEstimadoUsd: p.tenencia > 0n ? p.brutoEstimadoUsd : null, fuente: fuenteDe(referencia), referencia, version: p.version, nota: null, chips: [], notas: [],
@@ -92,6 +90,8 @@ function pagadoDelAnio(pagos: readonly PagoCobrado[], anio: number, hoy: Date): 
 
 export function armarDividendos(d: DatosEspecie): Seccion<DividendosEspecie> {
   const id = d.instrumento.id;
+  // El dominio es el de ESTA especie (los próximos y pendientes que siguen se filtran por su id), nunca el de otra.
+  const dominioEmisor = d.instrumento.dominioEmisor;
   const pagos: PagoCobrado[] = d.dividendos.map((x) => ({ instrumentoId: id, tipo: x.tipo, fechaPago: x.fechaPago, montoNeto: x.montoNeto }));
   const accion = d.entradas.posiciones.find((p): p is AccionEntrada => p.tipo === "ACCION" && p.instrumentoId === id);
   const decretos = d.decretos.filter((x) => x.instrumentoId === id);
@@ -103,10 +103,10 @@ export function armarDividendos(d: DatosEspecie): Seccion<DividendosEspecie> {
   const proximos = [
     ...d.pagosPendientes
       .filter((p) => p.instrumentoId === id && p.fechaEx.getTime() < hoy && p.fechaPago.getTime() >= hoy)
-      .map((p) => aDecreto(p, "PAGO_PENDIENTE", d.hoy, controlados, notasDeDecretos)),
-    ...d.proximos.filter((p) => p.instrumentoId === id && p.fechaEx.getTime() >= hoy).map((p) => aDecreto(p, "PROXIMO", d.hoy, controlados, notasDeDecretos)),
-    ...d.pagosPendientesUsd.filter((p) => p.instrumentoId === id && p.fechaEx.getTime() < hoy && p.fechaPago.getTime() >= hoy).map((p) => aDecretoUsd(p, "PAGO_PENDIENTE")),
-    ...d.proximosUsd.filter((p) => p.instrumentoId === id && p.fechaEx.getTime() >= hoy).map((p) => aDecretoUsd(p, "PROXIMO")),
+      .map((p) => aDecreto(p, dominioEmisor, "PAGO_PENDIENTE", d.hoy, controlados, notasDeDecretos)),
+    ...d.proximos.filter((p) => p.instrumentoId === id && p.fechaEx.getTime() >= hoy).map((p) => aDecreto(p, dominioEmisor, "PROXIMO", d.hoy, controlados, notasDeDecretos)),
+    ...d.pagosPendientesUsd.filter((p) => p.instrumentoId === id && p.fechaEx.getTime() < hoy && p.fechaPago.getTime() >= hoy).map((p) => aDecretoUsd(p, dominioEmisor, "PAGO_PENDIENTE")),
+    ...d.proximosUsd.filter((p) => p.instrumentoId === id && p.fechaEx.getTime() >= hoy).map((p) => aDecretoUsd(p, dominioEmisor, "PROXIMO")),
   ].sort((a, b) => a.fechaEx.getTime() - b.fechaEx.getTime() || a.cuota - b.cuota || porId(a, b));
   const anios = [...new Set(pagos.filter((p) => p.tipo !== TIPO_FRACCION_ESCISION).map((p) => p.fechaPago.getUTCFullYear()))].sort((a, b) => b - a);
   const pagadoPorAnio = anios.flatMap((anio) => pagadoDelAnio(pagos, anio, d.hoy) ?? []);

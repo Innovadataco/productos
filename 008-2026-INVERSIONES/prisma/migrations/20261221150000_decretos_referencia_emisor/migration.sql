@@ -14,8 +14,9 @@
 --     es de la app (src/datos-oficiales/decretos/dominio-emisor.ts).
 -- (c) dividendo_decretado_referencia_chk pasa de «solo la SFC o la BVC» a un CHECK de FORMATO: hasta 500 caracteres y un https genérico (host en
 --     minúscula con punto, sin usuario, puerto ni IP, y ruta no vacía) o el radicado de la SFC (sfc:<radicado>). Es un SUPERCONJUNTO del anterior:
---     lo que ya está guardado lo cumple, así que no revisa ni cambia filas. Qué dominio respalda cada referencia (SFC, BVC o el del emisor de la
---     especie) lo decide el camino de escritura (src/datos-oficiales/decretos/guardar.ts), que conoce la especie.
+--     Aun así el ADD CONSTRAINT SÍ valida TODAS las filas de la tabla (con un candado fuerte mientras lo hace: por eso va con las cargas detenidas)
+--     y las cumplen porque el nuevo es superconjunto del anterior; no cambia ninguna fila. Qué dominio respalda cada referencia (SFC, BVC o el del
+--     emisor de la especie) lo decide el camino de escritura (src/datos-oficiales/decretos/guardar.ts), que conoce la especie.
 --
 -- Riesgo residual (declarado en docker/migrador/privilegios.sql): SIN función ni disparador que compare la referencia con el dominio de la especie.
 -- Con la clave de inv_app se puede insertar un decreto con un https de formato válido de OTRO dominio (la base lo acepta; lo rechaza la app al

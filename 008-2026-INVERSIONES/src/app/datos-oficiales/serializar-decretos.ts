@@ -19,6 +19,8 @@ import type { DecretoDelCruceVista, DecretosVista, FilaCruceVista, ProximoUsdVis
 export interface EspecieLeida {
   readonly nemotecnico: string | null;
   readonly nombre: string;
+  /** D-042 · el dominio guardado del emisor de la especie (null si no tiene). */
+  readonly dominioEmisor: string | null;
 }
 
 export interface ReferenciaLeida {
@@ -46,6 +48,10 @@ function especieDe(especies: LecturaDecretosPantalla["especies"], instrumentoId:
   return e.nemotecnico ?? e.nombre;
 }
 
+function dominioDe(especies: LecturaDecretosPantalla["especies"], instrumentoId: string): string | null {
+  return especies.get(instrumentoId)?.dominioEmisor ?? null;
+}
+
 function referenciaDe(referencias: LecturaDecretosPantalla["referencias"], decretoId: string): ReferenciaLeida {
   const r = referencias.get(decretoId);
   if (r === undefined) throw new Error("Falta la referencia de un decreto del cruce en la lectura.");
@@ -54,21 +60,21 @@ function referenciaDe(referencias: LecturaDecretosPantalla["referencias"], decre
 
 const proximo = (l: LecturaDecretosPantalla) => (p: Proximo): ProximoVista => ({
   clave: p.id, especie: p.nemotecnico ?? especieDe(l.especies, p.instrumentoId), tipo: p.tipo, cuota: p.cuota, valorPorAccion: decimal(p.valorPorAccion),
-  fechaEx: dia(p.fechaEx), fechaPago: dia(p.fechaPago), referencia: p.referenciaOficial, version: p.version, tenencia: p.tenencia.toString(),
+  fechaEx: dia(p.fechaEx), fechaPago: dia(p.fechaPago), referencia: p.referenciaOficial, dominioEmisor: dominioDe(l.especies, p.instrumentoId), version: p.version, tenencia: p.tenencia.toString(),
   brutoEstimado: decimalONulo(p.brutoEstimado),
 });
 
 const proximoUsd = (l: LecturaDecretosPantalla) => (p: ProximoEnUsd): ProximoUsdVista => ({
   clave: p.id, especie: p.nemotecnico ?? especieDe(l.especies, p.instrumentoId), tipo: p.tipo, cuota: p.cuota, valorPorAccionUsd: decimal(p.valorPorAccionUsd),
-  fechaEx: dia(p.fechaEx), fechaPago: dia(p.fechaPago), referencia: p.referenciaOficial, version: p.version, tenencia: p.tenencia.toString(),
+  fechaEx: dia(p.fechaEx), fechaPago: dia(p.fechaPago), referencia: p.referenciaOficial, dominioEmisor: dominioDe(l.especies, p.instrumentoId), version: p.version, tenencia: p.tenencia.toString(),
   brutoEstimadoUsd: decimalONulo(p.brutoEstimadoUsd),
 });
 
-const decretoDelCruce = (l: LecturaDecretosPantalla) => (d: DecretoCruzado): DecretoDelCruceVista => {
+const decretoDelCruce = (l: LecturaDecretosPantalla, instrumentoId: string) => (d: DecretoCruzado): DecretoDelCruceVista => {
   const r = referenciaDe(l.referencias, d.decretoId);
   return {
     clave: d.decretoId, tipo: d.tipo, cuota: d.cuota, moneda: d.moneda, fechaEx: dia(d.fechaEx), valorPorAccion: decimal(d.valorPorAccion),
-    tenenciaAntesDeLaEx: d.tenenciaAntesDeLaEx.toString(), bruto: decimal(d.bruto), referencia: r.referenciaOficial, version: r.version,
+    tenenciaAntesDeLaEx: d.tenenciaAntesDeLaEx.toString(), bruto: decimal(d.bruto), referencia: r.referenciaOficial, dominioEmisor: dominioDe(l.especies, instrumentoId), version: r.version,
   };
 };
 
@@ -82,7 +88,7 @@ function claveDeFila(f: FilaCruce): string {
 const filaDelCruce = (l: LecturaDecretosPantalla) => (f: FilaCruce): FilaCruceVista => ({
   clave: claveDeFila(f),
   estado: f.estado, especie: especieDe(l.especies, f.instrumentoId), fechaPago: dia(f.fechaPago),
-  decretos: f.decretos.map(decretoDelCruce(l)),
+  decretos: f.decretos.map(decretoDelCruce(l, f.instrumentoId)),
   pagos: f.pagos.map((p) => ({ clave: p.id, fechaPago: dia(p.fechaPago), montoNeto: decimal(p.montoNeto) })),
   brutoEsperado: decimalONulo(f.brutoEsperado), netoRecibido: decimalONulo(f.netoRecibido), diferenciaBrutoNeto: decimalONulo(f.diferenciaBrutoNeto),
   motivos: [...f.motivos],

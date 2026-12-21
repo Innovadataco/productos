@@ -109,8 +109,10 @@ export interface ProximoVista {
   readonly valorPorAccion: string;
   readonly fechaEx: DiaIso;
   readonly fechaPago: DiaIso;
-  /** Tal como la registró el dueño: https de la SFC o de la BVC, o sfc:<radicado> (la pantalla decide si es enlace). */
+  /** Tal como la registró el dueño: https de la SFC, de la BVC o del emisor de la especie, o sfc:<radicado> (la pantalla decide si es enlace). */
   readonly referencia: string;
+  /** D-042 · el dominio guardado del emisor de ESTA especie (null si no tiene): con él se decide si la referencia es enlace. Nunca se pinta. */
+  readonly dominioEmisor: string | null;
   readonly version: number;
   /** La de hoy (o la del cierre de ayer si la ex es hoy); puede ser negativa si faltan órdenes cargadas. */
   readonly tenencia: string;
@@ -128,6 +130,8 @@ export interface ProximoUsdVista {
   readonly fechaEx: DiaIso;
   readonly fechaPago: DiaIso;
   readonly referencia: string;
+  /** D-042 · el dominio guardado del emisor de ESTA especie (null si no tiene). */
+  readonly dominioEmisor: string | null;
   readonly version: number;
   readonly tenencia: string;
   /** valor × tenencia en dólares, ESTIMADO; null con la tenencia negativa. */
@@ -148,6 +152,8 @@ export interface DecretoDelCruceVista {
   /** valor × tenencia antes de la ex, ESTIMADO. */
   readonly bruto: string;
   readonly referencia: string;
+  /** D-042 · el dominio guardado del emisor de la especie de la fila (null si no tiene). */
+  readonly dominioEmisor: string | null;
   readonly version: number;
 }
 
