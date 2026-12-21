@@ -52,7 +52,10 @@ export function validarDominioEmisor(texto: unknown): ResultadoDominio {
   return { ok: true, dominio: texto };
 }
 
-/** Las etiquetas del host con el criterio del CHECK de la base (referencia): al menos dos, cada una LDH de 1 a 63, la última solo letras, hasta 253. */
+/**
+ * Las etiquetas del host con el criterio del CHECK de la base (referencia): al menos dos, cada una LDH de 1 a 63 y la última solo letras (espejo-check.test.ts lo ata).
+ * El tope de 253 caracteres NO es del CHECK de la referencia (que solo limita el total a 500): es el del CHECK de `dominioEmisor`, y aquí es una restricción más estricta de la app.
+ */
 function hostBienFormado(host: string): boolean {
   if (host.length > MAX_DOMINIO) return false;
   const etiquetas = host.split(".");
@@ -73,9 +76,10 @@ export function hostDeReferencia(referencia: string): string | null {
   const host = u.hostname;
   if (host.startsWith("[") || host.endsWith(".") || SOLO_DIGITOS_Y_PUNTOS.test(host)) return null;
   if (!hostBienFormado(host)) return null;
-  // Como el CHECK: al menos un carácter después de la barra del host (la consulta o el ancla bastan: «/?id=1» vale; «/» solo no).
-  const resto = u.pathname + u.search + u.hash;
-  if (resto === "/" || !RUTA_SEGURA.test(resto)) return null;
+  // Exactamente el CHECK: «/» y al menos UN carácter más de la clase, y «?» y «#» cuentan aunque queden vacíos («/?», «/#» y «/?#» valen; «/» solo, no).
+  // Se toma del texto original (href === referencia, sin usuario ni puerto): WHATWG deja search y hash en "" cuando están vacíos y los perdería.
+  const resto = referencia.slice("https://".length + host.length);
+  if (resto.length < 2 || !RUTA_SEGURA.test(resto)) return null;
   return host;
 }
 

@@ -32,7 +32,7 @@ import { diaIso } from "../../precios/horario";
 import { crearCarga, guardarFilaCruda, tomarCandado, verFila, type FilaCruda } from "../registro/carga";
 import type { Hallazgo } from "../registro/hallazgos";
 import type { FilaDecreto } from "./csv";
-import { hostDeReferencia, referenciaAceptada } from "./dominio-emisor";
+import { hostDeReferencia, referenciaAceptada, validarDominioEmisor } from "./dominio-emisor";
 import type { DecretoLeido, TipoDecreto } from "./filas";
 import type { MonedaDecreto } from "./moneda";
 
@@ -183,9 +183,11 @@ function versionQueSeRetira(versiones: readonly VersionGuardada[], plan: { reado
 function codigoDeReferencia(plan: Planificado["plan"], d: DecretoLeido, versiones: readonly VersionGuardada[], dominio: string | null): "REFERENCIA_FUERA_DEL_EMISOR" | "EMISOR_SIN_DOMINIO" | null {
   if (plan.accion === "SIN_CAMBIOS") return null;
   if (plan.accion === "NUEVA_VERSION" && d.anulada && versionQueSeRetira(versiones, plan)?.referenciaOficial === d.referencia) return null;
-  if (referenciaAceptada(d.referencia, dominio) !== null) return null;
-  // Una https bien formada de una especie sin dominio guardado: falta registrar el dominio; en cualquier otro caso, la referencia no es del emisor.
-  return dominio === null && hostDeReferencia(d.referencia) !== null ? "EMISOR_SIN_DOMINIO" : "REFERENCIA_FUERA_DEL_EMISOR";
+  // El dominio EFECTIVO: uno guardado que no pasa validarDominioEmisor (la base solo exige el formato: com.co, www., xn--…) cuenta como ausente, igual que en referenciaAceptada.
+  const efectivo = dominio !== null && validarDominioEmisor(dominio).ok ? dominio : null;
+  if (referenciaAceptada(d.referencia, efectivo) !== null) return null;
+  // Una https bien formada de una especie sin dominio efectivo (falta o no es válido): hay que revisar el dominio guardado; en cualquier otro caso, la referencia no es del emisor.
+  return efectivo === null && hostDeReferencia(d.referencia) !== null ? "EMISOR_SIN_DOMINIO" : "REFERENCIA_FUERA_DEL_EMISOR";
 }
 
 export function planificarTodos(

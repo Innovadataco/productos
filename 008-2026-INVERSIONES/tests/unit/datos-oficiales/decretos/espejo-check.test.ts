@@ -10,9 +10,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CUOTA_MAX, CUOTA_MIN, ESCALA_VALOR, MAX_NOTA, MAX_REFERENCIA, REFERENCIAS_OFICIALES } from "@/datos-oficiales/decretos/filas";
-import { RUTA_SEGURA } from "@/datos-oficiales/decretos/dominio-emisor";
+import { hostDeReferencia, RUTA_SEGURA } from "@/datos-oficiales/decretos/dominio-emisor";
 import { MONEDAS_DECRETO } from "@/datos-oficiales/decretos/moneda";
-import { DOMINIOS_BUENOS } from "./dominio-emisor.casos";
+import { DOMINIOS_BUENOS, HOSTS_MALOS } from "./dominio-emisor.casos";
 
 const RAIZ = path.join(__dirname, "..", "..", "..", "..");
 const SQL = readFileSync(path.join(RAIZ, "prisma", "migrations", "20261122030100_datos_oficiales", "migration.sql"), "utf8");
@@ -90,6 +90,36 @@ describe("decretos · el lector es espejo de las reglas de la base", () => {
     for (let c = 0; c < 0x250; c += 1) {
       const ch = String.fromCodePoint(c);
       expect(RUTA_SEGURA.test(ch), `U+${c.toString(16)} ${JSON.stringify(ch)}`).toBe(delCheck.test(ch));
+    }
+  });
+
+  it("la ruta: lo que `hostDeReferencia` (la app) deja pasar es EXACTAMENTE lo que el CHECK y `filas.ts` aceptan, con «?» y «#» vacíos incluidos (ni «/» solo ni sin barra)", () => {
+    const delCheck = new RegExp(HTTPS_GENERICO);
+    const filas = REFERENCIAS_OFICIALES.map((r) => new RegExp(r));
+    const sufijos = ["", "/", "/?", "/#", "/?#", "/?id=1", "/#parte", "/x", "/x?", "/x#", "/?#x", "/??", "/##", "/@", "/?@x", "/x y"];
+    for (const host of ["emisor-ficticio.test", "www.superfinanciera.gov.co", "www.bvc.com.co"]) {
+      for (const sufijo of sufijos) {
+        const referencia = `https://${host}${sufijo}`;
+        const veredictoCheck = delCheck.test(referencia);
+        expect(filas.some((r) => r.test(referencia)), `filas.ts ${referencia}`).toBe(veredictoCheck);
+        expect(hostDeReferencia(referencia) !== null, `la app ${referencia}`).toBe(veredictoCheck);
+      }
+    }
+  });
+
+  it("las etiquetas del host de la app (ETIQUETA, ULTIMA_ETIQUETA y el tope de 253) y el CHECK: cada host malo lo rechaza el CHECK, salvo el que es solo de la app (254)", () => {
+    const delCheck = new RegExp(HTTPS_GENERICO);
+    for (const c of HOSTS_MALOS) {
+      expect(hostDeReferencia(c.referencia), c.caso).toBeNull();
+      expect(delCheck.test(c.referencia), `el CHECK ${c.caso}`).toBe(!c.checkLoRechaza);
+    }
+    expect(HOSTS_MALOS.filter((c) => !c.checkLoRechaza).map((c) => c.caso)).toEqual(["un host de 254 caracteres (app más estricta: el CHECK lo acepta)"]);
+    // Los buenos: la app y el CHECK dicen lo mismo (etiquetas de 63, 253 en total, guion en medio).
+    const host253 = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
+    for (const host of [host253, `${"a".repeat(63)}.emisor-ficticio.test`, "a-b.emisor-ficticio.test", "a.b.emisor-ficticio.test", "emisor-ficticio.ab"]) {
+      const referencia = `https://${host}/a`;
+      expect(delCheck.test(referencia), `el CHECK ${host.length}`).toBe(true);
+      expect(hostDeReferencia(referencia), `la app ${host.length}`).toBe(host);
     }
   });
 

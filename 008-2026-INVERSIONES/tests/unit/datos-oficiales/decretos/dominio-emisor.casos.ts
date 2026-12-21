@@ -221,3 +221,21 @@ export const RECHAZADAS_POR_DOMINIO: readonly CasoReferencia[] = RECHAZADAS.filt
 export const RECHAZADAS_POR_FORMA: readonly CasoReferencia[] = RECHAZADAS.filter((c) => !pasaElFormato(c.referencia));
 /** Las que caben en una celda de CSV sin comillas ni recorte (el CSV de las pruebas de integración une con comas, sin comillas). */
 export const cabeEnCsv = (c: CasoReferencia): boolean => c.referencia === c.referencia.trim() && !/[\n\r\t",]/.test(c.referencia) && c.referencia !== "";
+
+/**
+ * Hosts de referencia que `hostDeReferencia` rechaza por el criterio de las etiquetas. `checkLoRechaza`: ¿el CHECK de la base (REFERENCIAS_OFICIALES) también los
+ * rechaza? Solo el host de 254 caracteres es una restricción MÁS ESTRICTA de la app: el CHECK de la referencia no limita el host (solo el total, a 500); el 253 es
+ * el del CHECK de `dominioEmisor`. espejo-check.test.ts ata el resto (ETIQUETA y ULTIMA_ETIQUETA) al CHECK.
+ */
+export const HOSTS_MALOS: readonly { readonly referencia: string; readonly caso: string; readonly checkLoRechaza: boolean }[] = [
+  { referencia: "https://_x.emisor-ficticio.test/a", caso: "una etiqueta con guion bajo", checkLoRechaza: true },
+  { referencia: "https://-x.emisor-ficticio.test/a", caso: "una etiqueta que empieza con guion", checkLoRechaza: true },
+  { referencia: "https://x-.emisor-ficticio.test/a", caso: "una etiqueta que termina con guion", checkLoRechaza: true },
+  { referencia: "https://a..emisor-ficticio.test/a", caso: "una etiqueta vacía", checkLoRechaza: true },
+  { referencia: `https://${"a".repeat(64)}.emisor-ficticio.test/a`, caso: "una etiqueta de 64 caracteres", checkLoRechaza: true },
+  { referencia: `https://emisor-ficticio.${"z".repeat(64)}/a`, caso: "la última etiqueta de 64 letras", checkLoRechaza: true },
+  { referencia: "https://emisor-ficticio.t3st/a", caso: "la última etiqueta con un dígito", checkLoRechaza: true },
+  { referencia: "https://emisor-ficticio.t/a", caso: "la última etiqueta de una letra", checkLoRechaza: true },
+  { referencia: "https://localhost/a", caso: "un host de una sola etiqueta", checkLoRechaza: true },
+  { referencia: `https://${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(57)}.test/a`, caso: "un host de 254 caracteres (app más estricta: el CHECK lo acepta)", checkLoRechaza: false },
+];

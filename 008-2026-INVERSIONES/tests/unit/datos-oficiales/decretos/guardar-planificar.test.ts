@@ -204,6 +204,23 @@ describe("decretos · la referencia contra el dominio de la especie (D-042)", ()
     }
   });
 
+  it("un dominio guardado INVÁLIDO (la base solo exige el formato) cuenta como ausente: un https bien formado de un emisor sale EMISOR_SIN_DOMINIO, no REFERENCIA_FUERA_DEL_EMISOR", () => {
+    for (const guardado of ["com.co", "gov.co", "www.emisor-ficticio.test", "a-xn--b.test", "emisor"]) {
+      expect(codigoDe("ins-a", "https://ir.empresa-ficticia.com.co/a", dominios(["ins-a", guardado])), guardado).toBe("2:referencia:EMISOR_SIN_DOMINIO");
+      // «emisor» (una sola etiqueta) no es un host https bien formado: esa referencia no es del emisor de nadie.
+      if (guardado.includes(".")) expect(codigoDe("ins-a", `https://${guardado}/a`, dominios(["ins-a", guardado])), guardado).toBe("2:referencia:EMISOR_SIN_DOMINIO");
+      // La SFC, la BVC y el radicado no dependen del dominio guardado.
+      expect(codigoDe("ins-a", "https://www.bvc.com.co/a", dominios(["ins-a", guardado])), guardado).toBe("ok");
+    }
+    // Una referencia mal formada sigue siendo «fuera del emisor» aunque falte el dominio efectivo (no es una página que se pueda registrar).
+    expect(codigoDe("ins-a", "http://ir.empresa-ficticia.com.co/a", dominios(["ins-a", "com.co"]))).toBe("2:referencia:REFERENCIA_FUERA_DEL_EMISOR");
+  });
+
+  it("con un dominio VÁLIDO y un host ajeno sigue REFERENCIA_FUERA_DEL_EMISOR; con dominio null y un https bien formado, EMISOR_SIN_DOMINIO", () => {
+    expect(codigoDe("ins-a", "https://otro-emisor-ficticio.test/x", A)).toBe("2:referencia:REFERENCIA_FUERA_DEL_EMISOR");
+    expect(codigoDe("ins-a", "https://emisor-ficticio.test/x", dominios(["ins-a", null]))).toBe("2:referencia:EMISOR_SIN_DOMINIO");
+  });
+
   it("cada fila usa el dominio de SU especie: la referencia de A no sirve en B, ni la de B en A", () => {
     const dos = dominios(["ins-a", DOMINIO], ["ins-b", DOMINIO_B]);
     const refA = "https://emisor-ficticio.test/x";

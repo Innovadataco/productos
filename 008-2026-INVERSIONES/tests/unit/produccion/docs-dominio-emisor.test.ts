@@ -1,7 +1,9 @@
 // La documentación del dominio del emisor de una especie (INV-SPEC-17 / D-042, W4) dice lo que el código hace y lo que Fábrica Inv ordenó:
 // - el rastro del dominio NO va en el ESTADO.md de la gestión ni en ningún repo: el Líder lo anota en su registro privado, fuera del repo y fuera de la gestión
 //   (el dominio junto al nemotécnico delata qué especies tiene el dueño); el pie de versión lleva solo la línea, sin valores;
-// - la sentencia del UPDATE no interpola el valor en el texto: usa \set y :'dom' / :'nem', con los SET de registro al inicio, por stdin y nunca con -c;
+// - la sentencia del UPDATE no interpola el valor en el texto: usa \set y :'dom' / :'nem', SIN SET log_* (inv_dueno no es superusuario: no hacen nada), por stdin y nunca con -c;
+// - antes de escribir, el Líder lee como postgres los tres SHOW de registro (lectura previa obligatoria) y decide con Jelk si el servidor deja la sentencia en su registro;
+//   el ALTER ROLE ... SET va solo como OPCIÓN persistente del Líder, con su costo; el archivo con dominio y nemotécnico se escribe con umask 077 y se borra al terminar;
 // - la app NO rechaza el dominio «al escribir» (no lo escribe): lo revalida al leer y un dominio guardado que no pasa validarDominioEmisor no respalda enlaces;
 // - la cabecera de la migración y §10 no afirman que «no corre nada de Inversiones que retenga tablas»: solo se detienen la app y el respaldo.
 // Solo lee texto del repo; sin valores reales.
@@ -61,13 +63,43 @@ describe("W4 · la sentencia del UPDATE", () => {
     expect(w4).not.toMatch(/nemotecnico = '<NEMOTECNICO>'/);
   });
 
-  it("al inicio fija log_statement = 'none' y log_min_error_statement = 'panic' (el patrón de crear-roles-prod.sh)", () => {
+  it("el bloque SQL NO trae SET log_* (inv_dueno no es superusuario: no hacen nada); fuera de la opción ALTER ROLE del Líder, ninguna línea de W4 manda un SET de registro", () => {
     const sentencia = /```sql\n([\s\S]*?)```/.exec(w4)?.[1] ?? "";
-    expect(sentencia.indexOf("SET log_statement = 'none';")).toBeGreaterThan(-1);
-    expect(sentencia.indexOf("SET log_min_error_statement = 'panic';")).toBeGreaterThan(-1);
-    expect(sentencia.indexOf("SET log_statement")).toBeLessThan(sentencia.indexOf("UPDATE"));
-    expect(sentencia.indexOf("SET log_min_error_statement")).toBeLessThan(sentencia.indexOf("UPDATE"));
-    expect(leer("scripts/crear-roles-prod.sh")).toContain(`"SET log_min_error_statement = 'panic';" "SET log_statement = 'none';"`);
+    expect(sentencia).toContain("UPDATE");
+    expect(sentencia).not.toMatch(/\bSET\s+log_/i);
+    const fuera = w4.split("\n").filter((l) => !/ALTER ROLE/.test(l)).join("\n");
+    expect(fuera).not.toMatch(/\bSET\s+log_(statement|min_error_statement)\s*=/);
+    expect(w4).not.toMatch(/ni siquiera si falla/);
+  });
+
+  it("paso 0 del procedimiento, ANTES del paso 1: LECTURA PREVIA obligatoria del Líder, como postgres, con los tres SHOW; si el servidor deja la sentencia en su registro, decide con Jelk antes de escribir", () => {
+    const procedimiento = w4.slice(w4.indexOf("**Procedimiento:**"));
+    const previo = /\n {2}0\. [^\n]*/.exec(procedimiento)?.[0] ?? "";
+    expect(previo, "falta el paso 0 del procedimiento").not.toBe("");
+    expect(procedimiento.indexOf(previo)).toBeLessThan(procedimiento.indexOf("\n  1. "));
+    expect(previo).toMatch(/obligatoria/);
+    expect(previo).toContain("`SHOW log_statement; SHOW log_min_duration_statement; SHOW log_min_error_statement;`");
+    expect(previo).toMatch(/como `postgres`/);
+    expect(previo).toMatch(/`log_statement` es `all` o `mod`, o `log_min_duration_statement` es `0`/);
+    expect(previo).toMatch(/quedará en el registro del servidor/);
+    expect(previo).toMatch(/decide con Jelk antes de escribir/);
+    expect(previo).toMatch(/delata qué especies tiene el dueño/);
+  });
+
+  it("deja dicho que con inv_dueno NO hay forma de silenciarlo (esos parámetros son de superusuario)", () => {
+    expect(w4).toMatch(/Con `inv_dueno` no hay forma de silenciarlo[^\n]*superusuario/);
+  });
+
+  it("el ALTER ROLE inv_dueno SET va SOLO como opción del Líder: persistente, sin ejecutarse sin su orden y su decisión con Jelk, y con su costo (con 'panic' se pierde el texto de las sentencias fallidas)", () => {
+    const opcion = /\n {3}- \*\*Opción del Líder[^\n]*/.exec(w4)?.[0] ?? "";
+    expect(opcion, "falta la opción del Líder").not.toBe("");
+    expect(opcion).toContain("ALTER ROLE inv_dueno SET log_statement = 'none';");
+    expect(opcion).toContain("ALTER ROLE inv_dueno SET log_min_error_statement = 'panic';");
+    expect(opcion).toMatch(/persistente/);
+    expect(opcion).toMatch(/no se ejecuta sin su orden y su decisión con Jelk/);
+    expect(opcion).toMatch(/con `'panic'` se pierde también el texto de las sentencias fallidas de `inv_dueno`[^\n]*único rastro de error/);
+    // Es la única mención de ALTER ROLE en W4: no está en el bloque SQL ni en otro paso.
+    expect(w4.match(/ALTER ROLE/g)?.length).toBe(2);
   });
 
   it("COMMIT solo si el UPDATE tocó UNA fila y ROLLBACK si no; sigue por stdin y nunca con -c", () => {
@@ -83,6 +115,31 @@ describe("W4 · la sentencia del UPDATE", () => {
     expect(w4).toMatch(/UPDATE posterior[^\n]*degrada a texto/);
     expect(w4).toMatch(/sin historial del dominio/);
     expect(w4).toMatch(/subdominios del dominio guardado se aceptan/);
+  });
+});
+
+describe("W4 · el comando de verificación y el archivo con dominio y nemotécnico", () => {
+  const procedimiento = w4.slice(w4.indexOf("**Procedimiento:**"));
+
+  it("el valor que se valida es, byte a byte, el que se teclea: el comando no recorta nada", () => {
+    expect(w4).not.toMatch(/\.trim\(\)/);
+    expect(w4).toContain("validarDominioEmisor(require('node:fs').readFileSync(0,'utf8'))");
+    expect(w4).toMatch(/sin recortar/);
+  });
+
+  it("el archivo con dominio y nemotécnico se escribe con `umask 077` y se borra al terminar (con su `rm` explícito)", () => {
+    const paso4 = /\n {2}4\. [\s\S]*?(?=\n {2}5\. )/.exec(procedimiento)?.[0] ?? "";
+    expect(paso4, "falta el paso 4").not.toBe("");
+    expect(paso4).toMatch(/`umask 077`/);
+    expect(paso4).toMatch(/`rm [^`]*run\/[^`]*`/);
+    expect(paso4.indexOf("umask 077")).toBeLessThan(paso4.indexOf("rm "));
+    expect(paso4).toMatch(/se borra al terminar/);
+  });
+
+  it("el nemotécnico es solo [A-Z0-9] y se verifica con un `case` simple antes del `\\set`", () => {
+    expect(w4).toMatch(/nemotécnico es solo `\[A-Z0-9\]`/);
+    expect(w4).toMatch(/case "\$NEM" in[^\n]*\*\[!A-Z0-9\]\*/);
+    expect(w4).toMatch(/antes del `\\set`/);
   });
 });
 

@@ -47,6 +47,9 @@ describe("mensajes de los códigos de decretos", () => {
     }
     expect(MENSAJES["REFERENCIA_FUERA_DEL_EMISOR"]).toMatch(/emisor/i);
     expect(MENSAJES["EMISOR_SIN_DOMINIO"]).toMatch(/dominio/i);
+    // El código cubre también un dominio guardado inválido: el texto dice «falta o no es válido» y no manda a «registrar primero» lo que puede estar registrado.
+    expect(MENSAJES["EMISOR_SIN_DOMINIO"]).toMatch(/falta o no es válido/);
+    expect(MENSAJES["EMISOR_SIN_DOMINIO"]).not.toMatch(/registre primero|no tiene dominio/i);
     expect(mensajeDeCampo({ campo: "referencia", codigo: "EMISOR_SIN_DOMINIO" })).toBe(`Referencia oficial: ${MENSAJES["EMISOR_SIN_DOMINIO"]}`);
   });
 

@@ -116,6 +116,12 @@ describe("decretos · salida del CLI · la referencia contra el dominio del emis
     expect(texto(rechazo("EMISOR_SIN_DOMINIO")).todo).toMatch(/dominio/i);
   });
 
+  it("la explicación de EMISOR_SIN_DOMINIO dice que el dominio guardado falta o no es válido (el código cubre los dos casos) y no manda a «registrar primero»", () => {
+    const todo = texto(rechazo("EMISOR_SIN_DOMINIO")).todo;
+    expect(todo).toMatch(/falta o no es válido/);
+    expect(todo).not.toMatch(/registre primero|no tiene dominio/i);
+  });
+
   it("lo impreso no lleva ningún dominio ni referencia, ni manda a «avisar al CEO»", () => {
     for (const codigo of ["REFERENCIA_FUERA_DEL_EMISOR", "EMISOR_SIN_DOMINIO"]) {
       expect(texto(rechazo(codigo), PROD).todo).not.toMatch(/ficticio|https?:|\.test\b/);
