@@ -44,7 +44,7 @@ function tramoExcepcion(textoCabecera: string): string {
 function excepcionAplica(textoCabecera: string, comando: string): boolean {
   const tramo = tramoExcepcion(textoCabecera);
   if (!tramo.includes("D-040") || !tramo.includes(CITA)) return false;
-  const nombrados = tramo.match(/importar-[a-z]+/g) ?? [];
+  const nombrados: string[] = tramo.match(/importar-[a-z]+/g) ?? [];
   return nombrados.includes(comando);
 }
 
