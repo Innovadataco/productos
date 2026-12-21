@@ -205,15 +205,20 @@ describe("decretos · la referencia contra el dominio de la especie (D-042)", ()
   });
 
   it("un dominio guardado INVÁLIDO (la base solo exige el formato) cuenta como ausente: un https bien formado de un emisor sale EMISOR_SIN_DOMINIO, no REFERENCIA_FUERA_DEL_EMISOR", () => {
+    const ajena = "https://ir.empresa-ficticia.test/a";
+    // Control: con un dominio guardado VÁLIDO esa misma referencia es de un host ajeno; por eso, abajo, la causa es el dominio guardado inválido y no el host.
+    expect(codigoDe("ins-a", ajena, A)).toBe("2:referencia:REFERENCIA_FUERA_DEL_EMISOR");
     for (const guardado of ["com.co", "gov.co", "www.emisor-ficticio.test", "a-xn--b.test", "emisor"]) {
-      expect(codigoDe("ins-a", "https://ir.empresa-ficticia.com.co/a", dominios(["ins-a", guardado])), guardado).toBe("2:referencia:EMISOR_SIN_DOMINIO");
+      expect(codigoDe("ins-a", ajena, dominios(["ins-a", guardado])), guardado).toBe("2:referencia:EMISOR_SIN_DOMINIO");
       // «emisor» (una sola etiqueta) no es un host https bien formado: esa referencia no es del emisor de nadie.
       if (guardado.includes(".")) expect(codigoDe("ins-a", `https://${guardado}/a`, dominios(["ins-a", guardado])), guardado).toBe("2:referencia:EMISOR_SIN_DOMINIO");
       // La SFC, la BVC y el radicado no dependen del dominio guardado.
-      expect(codigoDe("ins-a", "https://www.bvc.com.co/a", dominios(["ins-a", guardado])), guardado).toBe("ok");
+      for (const oficial of ["https://www.superfinanciera.gov.co/ficticio/aviso", "https://www.bvc.com.co/a", "sfc:FICT-9"]) {
+        expect(codigoDe("ins-a", oficial, dominios(["ins-a", guardado])), `${guardado} · ${oficial}`).toBe("ok");
+      }
     }
     // Una referencia mal formada sigue siendo «fuera del emisor» aunque falte el dominio efectivo (no es una página que se pueda registrar).
-    expect(codigoDe("ins-a", "http://ir.empresa-ficticia.com.co/a", dominios(["ins-a", "com.co"]))).toBe("2:referencia:REFERENCIA_FUERA_DEL_EMISOR");
+    expect(codigoDe("ins-a", "http://ir.empresa-ficticia.test/a", dominios(["ins-a", "com.co"]))).toBe("2:referencia:REFERENCIA_FUERA_DEL_EMISOR");
   });
 
   it("con un dominio VÁLIDO y un host ajeno sigue REFERENCIA_FUERA_DEL_EMISOR; con dominio null y un https bien formado, EMISOR_SIN_DOMINIO", () => {

@@ -127,6 +127,12 @@ describe("W4 · el comando de verificación y el archivo con dominio y nemotécn
     expect(w4).toMatch(/sin recortar/);
   });
 
+  it("el comando lee el dominio con `IFS= read -rs D`: sin `IFS=` vacío, read recorta espacios y tabuladores y la frase «sin recortar nada» sería falsa", () => {
+    expect(w4).toContain("`IFS= read -rs D;");
+    // Ninguna lectura del dominio sin IFS= delante (en zsh y en bash, `read -rs D` a secas recorta los bordes).
+    expect(w4).not.toMatch(/(?<!IFS= )read -rs D/);
+  });
+
   it("el archivo con dominio y nemotécnico se escribe con `umask 077` y se borra al terminar (con su `rm` explícito)", () => {
     const paso4 = /\n {2}4\. [\s\S]*?(?=\n {2}5\. )/.exec(procedimiento)?.[0] ?? "";
     expect(paso4, "falta el paso 4").not.toBe("");
@@ -140,6 +146,19 @@ describe("W4 · el comando de verificación y el archivo con dominio y nemotécn
     expect(w4).toMatch(/nemotécnico es solo `\[A-Z0-9\]`/);
     expect(w4).toMatch(/case "\$NEM" in[^\n]*\*\[!A-Z0-9\]\*/);
     expect(w4).toMatch(/antes del `\\set`/);
+  });
+
+  it("el nemotécnico se lee con `IFS= read -r NEM` (no un literal que el Líder edita en la línea) y el `case` corre con LC_ALL=C: el rango [A-Z] no depende de la configuración regional", () => {
+    const paso4 = /\n {2}4\. [\s\S]*?(?=\n {2}5\. )/.exec(procedimiento)?.[0] ?? "";
+    expect(paso4).toContain("IFS= read -r NEM");
+    expect(paso4).not.toMatch(/NEM='/);
+    expect(paso4).toMatch(/LC_ALL=C[^\n]*case "\$NEM" in/);
+  });
+
+  it("el largo «2 a 20 caracteres» lo comprueba el mismo comando (${#NEM}), o la frase no está", () => {
+    const dice = /2 a 20 caracteres/.test(w4);
+    const comprueba = /\$\{#NEM\}[^\n]*-ge 2/.test(w4) && /\$\{#NEM\}[^\n]*-le 20/.test(w4);
+    expect(!dice || comprueba).toBe(true);
   });
 });
 
@@ -185,5 +204,13 @@ describe("guardar.ts · el comentario del orden de bloqueos", () => {
     expect(cabecera).toMatch(/instrumento/);
     expect(cabecera).toMatch(/instrumento y luego dividendo_decretado/);
     expect(cabecera).toMatch(/no reordenar/i);
+  });
+});
+
+describe("pruebas de decretos · los dominios ficticios son .test (convención de AGENTS y de dominio-emisor.casos.ts)", () => {
+  it("guardar-planificar.test.ts no usa un host https/http con sufijo .com.co (un espacio registrable real)", () => {
+    const hosts = leer("tests/unit/datos-oficiales/decretos/guardar-planificar.test.ts").match(/https?:\/\/[^\s"'`/]*\.com\.co\b/g) ?? [];
+    // Solo la BVC, que es real y pública y está en la lista cerrada de respaldos de la app.
+    expect(hosts.filter((h) => !/^https?:\/\/www\.bvc\.com\.co$/.test(h))).toEqual([]);
   });
 });
