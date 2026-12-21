@@ -1,0 +1,29 @@
+# Inversiones 008 · configuración de scripts/series-diarias-mac.sh (carga diaria de series desde el Mac, D-040).
+#
+# Se copia a ~/.config/inv-008/series-diarias.conf (o a la ruta de INV_SERIES_CONF del plist) y va FUERA del repo, con
+# modo 600 y del usuario que corre la tarea: el script se niega si es más abierta, si es un enlace o si no es del usuario.
+# El script la lee línea por línea, con lista blanca de claves y de caracteres (letras, números, _ . / @ : ~ espacio -):
+# nunca la ejecuta. Una clave repetida o una desconocida sale con 2. Sin comillas ni $.
+#
+# Este ejemplo solo trae MARCADORES, no valores reales (el repo es público). Los valores reales están en el ESTADO
+# privado de la gestión. Los marcadores __HOME__ y __CLON_MAC__ se reemplazan por rutas absolutas del Mac (o se usa «~/…»).
+# Los de __DESTINO_SSH__ y /__RAIZ_DEL_VPS__ llevan los valores del ESTADO privado: el destino de ssh (<destino-ssh>) y
+# la raíz de 008 en el VPS (<raíz-del-vps>, ruta absoluta simple, sin .. ni espacios).
+
+# OBLIGATORIA · destino de ssh con clave sin passphrase (la misma que usa la prueba de restauración).
+INV_SSH_DESTINO=__DESTINO_SSH__
+
+# OBLIGATORIA · raíz de 008 en el VPS; el script corre <raíz>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series.
+INV_RAIZ_VPS=/__RAIZ_DEL_VPS__
+
+# OBLIGATORIA · clon dedicado del Mac (la carpeta que contiene 008-2026-INVERSIONES), fijo en un sha verde de main.
+INV_CLON_MAC=__CLON_MAC__
+
+# OPCIONAL · si | no (por omisión no): si | no antepone «sudo -n» al comando remoto.
+INV_VPS_SUDO=no
+
+# OBLIGATORIA · carpeta de estado (últimas cargas; la crea el script, la que ya exista debe ser 700).
+INV_SERIES_ESTADO_DIR=__HOME__/.local/state/inv-008-series
+
+# OBLIGATORIA · log local, una línea por evento y rotado a 1 MiB: es el único aviso del mismo día.
+INV_SERIES_LOG=__HOME__/Library/Logs/inv-008/series-diarias.log

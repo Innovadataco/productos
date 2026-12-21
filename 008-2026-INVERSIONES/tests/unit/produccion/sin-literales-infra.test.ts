@@ -12,7 +12,8 @@ import { DIR_008 } from "./falsos";
 const ALCANCE = /^(docs\/|scripts\/|docker\/|tests\/unit\/produccion\/|AGENTS\.md$|README\.md$|Dockerfile$|docker-compose[^/]*\.yml$|\.env\.example$|\.dockerignore$)/;
 
 const PATRONES: Array<[string, RegExp]> = [
-  ["una carpeta bajo la raíz de software opcional del host", /\/opt\//],
+  // Excepción: el prefijo de Homebrew del Mac de Apple Silicon (opt/homebrew y su opt/node@22 interno), que es el PATH de node 22 del plist de series-diarias; no es del VPS.
+  ["una carpeta bajo la raíz de software opcional del host", /(?<!\/opt\/homebrew)\/opt\/(?!homebrew\/)/],
   ["la carpeta de respaldos del host", /\/var\/backups/],
   ["la configuración del túnel en el host", /\/etc\/cloudflared/],
   // El home de root del host. Excepción: la caché de npm de la etapa de build del Dockerfile (es del contenedor de
@@ -69,6 +70,8 @@ describe("controles positivos del candado (si dejan de morder, no sirve)", () =>
   const base = ["", "opt", "inversiones-ficticia", "repo"].join("/");
   for (const [linea, esperado] of [
     [`sudo ${base}/scripts/pausar-008.sh`, "raíz de software opcional"],
+    // Solo Homebrew del Mac queda fuera (el PATH de node 22 del plist de la carga diaria de series): cualquier otra carpeta bajo la raíz opcional sigue marcada.
+    [["", "opt", "homebrewx", "bin"].join("/"), "raíz de software opcional"],
     [["", "var", "backups", "x", "y"].join("/"), "carpeta de respaldos"],
     [["", "etc", "cloudflared", "config.yml"].join("/"), "configuración del túnel"],
     [["", "root", ".ficticio", "cert.pem"].join("/"), "home de root"],
@@ -81,7 +84,7 @@ describe("controles positivos del candado (si dejan de morder, no sirve)", () =>
     });
   }
 
-  for (const linea of ["127.0.0.1:5008", "0.0.0.0", [192, 168, 0, 10].join("."), [10, 0, 0, 1].join("."), "203.0.113.7", "RUN --mount=type=cache,target=/root/.npm npm ci", "el túnel de Cloudflare", "postgres:16-alpine"]) {
+  for (const linea of ["127.0.0.1:5008", "0.0.0.0", [192, 168, 0, 10].join("."), [10, 0, 0, 1].join("."), "203.0.113.7", "RUN --mount=type=cache,target=/root/.npm npm ci", "PATH=/opt/homebrew/opt/node@22/bin:/usr/bin:/bin", "el túnel de Cloudflare", "postgres:16-alpine"]) {
     it(`deja pasar «${linea}»`, () => {
       expect(hallazgos(linea)).toEqual([]);
     });

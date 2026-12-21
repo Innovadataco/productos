@@ -170,7 +170,7 @@ describe("controles del candado de series-diarias-mac.sh (si dejan de morder, el
     ["ssh absoluto", "/usr/bin/ssh d true", "sin-ruta-absoluta-de-herramienta"],
     ["curl absoluto", "/usr/bin/curl -fsS x", "sin-ruta-absoluta-de-herramienta"],
     ["homebrew", "/opt/homebrew/bin/node --version", "sin-ruta-absoluta-de-herramienta"],
-    ["PATH=", 'PATH="/opt/x:$PATH"', "sin-cambiar-el-path"],
+    ["PATH=", `PATH="${["", "opt", "x"].join("/")}:$PATH"`, "sin-cambiar-el-path"],
     ["export PATH", 'export PATH=/x', "sin-cambiar-el-path"],
     ["sleep", "sleep 30", "sin-sleep"],
     ["segundo plano con &", 'npx --no-install tsx scripts/x.ts &', "sin-segundo-plano"],

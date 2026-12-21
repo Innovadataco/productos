@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Inversiones 008: carga diaria de las series oficiales desde el Mac (decision D-040 de Jelk).
+  Plantilla con marcadores. La guia instalar-series-diarias.md (misma carpeta) la convierte en el plist real con sed:
+    __CLON_MAC__  carpeta del clon dedicado (la que contiene 008-2026-INVERSIONES)
+    __HOME__      carpeta personal del usuario que corre la tarea
+  Una vez al dia, a las 10:30 hora local del Mac (hora de Colombia). No corre al cargarse ni se reinicia sola.
+  Sin claves ni datos privados: la configuracion privada vive fuera del repo (INV_SERIES_CONF, modo 600). El PATH fija node 22.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.idc.inv008.series-oficiales</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__CLON_MAC__/008-2026-INVERSIONES/scripts/series-diarias-mac.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__CLON_MAC__</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>INV_SERIES_CONF</key>
+    <string>__HOME__/.config/inv-008/series-diarias.conf</string>
+  </dict>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>10</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/inv-008/series-oficiales.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/inv-008/series-oficiales.err.log</string>
+</dict>
+</plist>

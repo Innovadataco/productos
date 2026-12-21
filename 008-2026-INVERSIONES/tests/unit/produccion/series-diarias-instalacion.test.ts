@@ -1,0 +1,300 @@
+// La instalación de la carga diaria de las series (D-040) en el Mac: el plist de ejemplo, la configuración de ejemplo y la
+// guía del Líder (quien instala; nadie la ejecuta desde el desarrollo). Aquí no se instala ni se carga nada: se revisa el
+// TEXTO de los tres archivos, se valida el plist con `plutil -lint` (se salta limpiamente si no hay plutil, p. ej. en el CI
+// Linux) y se corre el script real en `--sin-cargar` con los dobles de ./falsos-series-mac/ y la configuración de ejemplo
+// con sus marcadores sustituidos. Repo PÚBLICO: los tres archivos solo llevan marcadores (__CLON_MAC__, __HOME__,
+// __DESTINO_SSH__, __RAIZ_DEL_VPS__); los valores reales viven en el ESTADO privado de la gestión.
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { carpetaTemporal, crearFalsos, entorno, leer008, ruta008 } from "./falsos";
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const PLIST = "docs/despliegue/launchd/com.idc.inv008.series-oficiales.plist.example";
+const CONF = "docs/despliegue/series-diarias.conf.example";
+const GUIA = "docs/despliegue/launchd/instalar-series-diarias.md";
+const SCRIPT = "scripts/series-diarias-mac.sh";
+const FALSOS_SERIES = ruta008("tests/unit/produccion/falsos-series-mac");
+const PATH_DEL_PLIST = "/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+const CLAVES_PERMITIDAS_DEL_PLIST = new Set([
+  "Label",
+  "ProgramArguments",
+  "StartCalendarInterval",
+  "Hour",
+  "Minute",
+  "EnvironmentVariables",
+  "PATH",
+  "INV_SERIES_CONF",
+  "WorkingDirectory",
+  "StandardOutPath",
+  "StandardErrorPath",
+]);
+const SECRETOS = /\btoken\b|\bpassw|\bsecret|credential|api[_-]?key|BEGIN [A-Z ]*PRIVATE|ssh-(rsa|ed25519)|\bghp_|DATABASE_URL|INV_[A-Z_]*(KEY|CLAVE|SECRET)/i;
+const hayPlutil = spawnSync("plutil", ["-help"], { encoding: "utf8" }).error === undefined;
+
+/** Las claves de la lista blanca del script: lo que `asignar_clave` acepta (se lee del script, no se copia a mano). */
+function clavesDelScript(): string[] {
+  const texto = leer008(SCRIPT);
+  const inicio = texto.indexOf("asignar_clave() {");
+  expect(inicio, "no se encontró asignar_clave en el script").toBeGreaterThan(-1);
+  const cuerpo = texto.slice(inicio, texto.indexOf("\n}\n", inicio));
+  return [...cuerpo.matchAll(/^\s+(INV_[A-Z_]+)\) CFG_[A-Z]+="\$2" ;;$/gm)].map((m) => m[1] as string);
+}
+
+/** Las claves asignadas en el ejemplo (líneas que no son comentario). */
+function clavesDelEjemplo(texto: string): string[] {
+  return texto
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("#"))
+    .flatMap((l) => (/^(INV_[A-Z_]+)=/.exec(l) ? [(/^(INV_[A-Z_]+)=/.exec(l) as RegExpExecArray)[1] as string] : []));
+}
+
+const sustituir = (texto: string, valores: Record<string, string>): string =>
+  Object.entries(valores).reduce((t, [marcador, valor]) => t.split(marcador).join(valor), texto);
+
+describe("el plist de ejemplo de la tarea diaria del Mac", () => {
+  const texto = leer008(PLIST);
+
+  it("trae la etiqueta com.idc.inv008.series-oficiales y corre /bin/bash con el script del clon", () => {
+    expect(texto).toMatch(/<key>Label<\/key>\s*<string>com\.idc\.inv008\.series-oficiales<\/string>/);
+    expect(texto).toMatch(
+      /<key>ProgramArguments<\/key>\s*<array>\s*<string>\/bin\/bash<\/string>\s*<string>__CLON_MAC__\/008-2026-INVERSIONES\/scripts\/series-diarias-mac\.sh<\/string>\s*<\/array>/,
+    );
+    expect(texto).toMatch(/<key>WorkingDirectory<\/key>\s*<string>__CLON_MAC__<\/string>/);
+  });
+
+  it("corre una vez por día a las 10:30 (hora local del Mac, que es la de Colombia): un solo StartCalendarInterval, sin Weekday ni Day", () => {
+    expect(texto).toMatch(/<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Hour<\/key>\s*<integer>10<\/integer>\s*<key>Minute<\/key>\s*<integer>30<\/integer>\s*<\/dict>/);
+    expect(texto.match(/<key>StartCalendarInterval<\/key>/g)).toHaveLength(1);
+    expect(texto).not.toMatch(/<key>(Weekday|Day|Month)<\/key>/);
+  });
+
+  it("no corre al cargarse ni se reinicia sola: sin RunAtLoad, sin KeepAlive, sin StartInterval ni ThrottleInterval", () => {
+    expect(texto).not.toMatch(/RunAtLoad|KeepAlive|StartInterval|ThrottleInterval|WatchPaths|QueueDirectories/);
+  });
+
+  it("el entorno es SOLO el PATH de node 22 (exacto) y la ruta de la configuración", () => {
+    const entornoPlist = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(texto);
+    expect(entornoPlist, "falta EnvironmentVariables").not.toBeNull();
+    const dentro = (entornoPlist as RegExpExecArray)[1] as string;
+    expect([...dentro.matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1])).toEqual(["PATH", "INV_SERIES_CONF"]);
+    expect(dentro).toMatch(new RegExp(`<key>PATH</key>\\s*<string>${PATH_DEL_PLIST}</string>`));
+    expect(dentro).toMatch(/<key>INV_SERIES_CONF<\/key>\s*<string>__HOME__\/\.config\/inv-008\/series-diarias\.conf<\/string>/);
+  });
+
+  it("el log de launchd va bajo ~/Library/Logs/inv-008/ (salida y error)", () => {
+    expect(texto).toMatch(/<key>StandardOutPath<\/key>\s*<string>__HOME__\/Library\/Logs\/inv-008\/[A-Za-z0-9._-]+<\/string>/);
+    expect(texto).toMatch(/<key>StandardErrorPath<\/key>\s*<string>__HOME__\/Library\/Logs\/inv-008\/[A-Za-z0-9._-]+<\/string>/);
+  });
+
+  it("solo usa las claves previstas y no trae ningún secreto, ruta privada, host ni usuario", () => {
+    const claves = [...texto.matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1] as string);
+    expect(claves.filter((c) => !CLAVES_PERMITIDAS_DEL_PLIST.has(c))).toEqual([]);
+    expect(texto).not.toMatch(SECRETOS);
+    expect(texto).not.toMatch(/\/Users\/|\/root\b|\b\d{1,3}(\.\d{1,3}){3}\b|[A-Za-z0-9._-]+@[A-Za-z]/);
+  });
+
+  it("los comentarios XML no contienen «--» (sería XML inválido)", () => {
+    for (const c of texto.matchAll(/<!--([\s\S]*?)-->/g)) expect((c[1] as string).includes("--"), c[1]).toBe(false);
+  });
+
+  it.skipIf(!hayPlutil)("con los marcadores sustituidos pasa `plutil -lint` y sale lo esperado al convertirlo a JSON", () => {
+    const dir = carpetaTemporal("plist");
+    const ruta = path.join(dir, "com.idc.inv008.series-oficiales.plist");
+    writeFileSync(ruta, sustituir(texto, { __CLON_MAC__: path.join(dir, "clon"), __HOME__: path.join(dir, "home") }));
+    const lint = spawnSync("plutil", ["-lint", ruta], { encoding: "utf8" });
+    expect(lint.status, lint.stdout + lint.stderr).toBe(0);
+    const json = spawnSync("plutil", ["-convert", "json", "-o", "-", ruta], { encoding: "utf8" });
+    expect(json.status, json.stderr).toBe(0);
+    const p = JSON.parse(json.stdout) as Record<string, unknown>;
+    expect(p.Label).toBe("com.idc.inv008.series-oficiales");
+    expect(p.StartCalendarInterval).toEqual({ Hour: 10, Minute: 30 });
+    expect(p.RunAtLoad).toBeUndefined();
+    expect(p.KeepAlive).toBeUndefined();
+    expect(Object.keys(p.EnvironmentVariables as object).sort()).toEqual(["INV_SERIES_CONF", "PATH"]);
+    expect((p.EnvironmentVariables as Record<string, string>).PATH).toBe(PATH_DEL_PLIST);
+    expect(p.ProgramArguments).toEqual(["/bin/bash", path.join(dir, "clon", "008-2026-INVERSIONES", "scripts", "series-diarias-mac.sh")]);
+    expect(p.WorkingDirectory).toBe(path.join(dir, "clon"));
+  });
+
+  it("control negativo: un plist con RunAtLoad o con un PATH distinto no pasaría las comprobaciones de texto", () => {
+    const conRunAtLoad = texto.replace("<key>Label</key>", "<key>RunAtLoad</key><true/><key>Label</key>");
+    expect(conRunAtLoad).toMatch(/RunAtLoad/);
+    expect(texto.replace(PATH_DEL_PLIST, `${PATH_DEL_PLIST}:/usr/local/bin`)).not.toContain(`<string>${PATH_DEL_PLIST}</string>`);
+    expect("<key>password</key>").toMatch(SECRETOS);
+    expect("<key>API_KEY</key>").toMatch(SECRETOS);
+  });
+});
+
+describe("la configuración de ejemplo (series-diarias.conf.example)", () => {
+  const texto = leer008(CONF);
+
+  it("control: la lista blanca se extrae del script (seis claves)", () => {
+    expect(clavesDelScript().sort()).toEqual(["INV_CLON_MAC", "INV_RAIZ_VPS", "INV_SERIES_ESTADO_DIR", "INV_SERIES_LOG", "INV_SSH_DESTINO", "INV_VPS_SUDO"]);
+  });
+
+  it("sus claves son EXACTAMENTE las de la lista blanca del script, cada una una sola vez", () => {
+    expect(clavesDelEjemplo(texto).sort()).toEqual(clavesDelScript().sort());
+  });
+
+  it("dice que va fuera del repo con modo 600 y cuáles claves son obligatorias (INV_VPS_SUDO no)", () => {
+    expect(texto).toMatch(/modo 600/);
+    expect(texto).toMatch(/fuera del repo/i);
+    expect(texto).toMatch(/obligatori/i);
+    expect(texto).toMatch(/INV_VPS_SUDO[^\n]*(si|no)/);
+  });
+
+  it("solo trae marcadores: ningún valor real, host, ruta del VPS ni secreto", () => {
+    const asignaciones = texto.split("\n").filter((l) => /^INV_[A-Z_]+=/.test(l));
+    const marcadores = ["__DESTINO_SSH__", "/__RAIZ_DEL_VPS__", "__CLON_MAC__", "__HOME__"];
+    for (const a of asignaciones) {
+      const valor = a.slice(a.indexOf("=") + 1);
+      if (valor === "no" || valor === "si") continue;
+      expect(marcadores.some((m) => valor.includes(m)), a).toBe(true);
+    }
+    expect(texto).not.toMatch(SECRETOS);
+    expect(texto).not.toMatch(/\/Users\/|\/root\b|\b\d{1,3}(\.\d{1,3}){3}\b/);
+  });
+
+  it("con los marcadores sustituidos pasa la validación del propio script (`--sin-cargar`, con dobles): sale 0 y no abre ssh", async () => {
+    const base = carpetaTemporal("series-conf");
+    const falsos = crearFalsos(base);
+    const clon = path.join(base, "clon");
+    const scripts = path.join(clon, "008-2026-INVERSIONES", "scripts");
+    mkdirSync(scripts, { recursive: true });
+    for (const nombre of ["armar-sobre.sh", "produccion-comun.sh"]) {
+      copyFileSync(ruta008(`scripts/${nombre}`), path.join(scripts, nombre));
+      chmodSync(path.join(scripts, nombre), 0o755);
+    }
+    const [home, tmp, sobres] = ["home", "tmp", "sobres"].map((n) => {
+      mkdirSync(path.join(base, n), { recursive: true });
+      return path.join(base, n);
+    }) as [string, string, string];
+    const rutaConf = path.join(base, "series-diarias.conf");
+    writeFileSync(rutaConf, sustituir(texto, { "/__RAIZ_DEL_VPS__": "/srv/ficticio", __DESTINO_SSH__: "vps-ficticio", __CLON_MAC__: clon, __HOME__: home }));
+    chmodSync(rutaConf, 0o600);
+    const cuerpo = path.join(base, "anex.xlsx");
+    writeFileSync(cuerpo, Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(100, "x")]));
+    const env = entorno(falsos, {
+      PATH: `${falsos.bin}:${FALSOS_SERIES}:${process.env.PATH ?? ""}`,
+      HOME: home,
+      TMPDIR: tmp,
+      FALSO_SERIES_DIR: sobres,
+      INV_SERIES_CONF: rutaConf,
+      INV_HOY: "2026-12-21",
+      FALSO_CURL_RC: "22",
+      FALSO_CURL_HTTP: "404",
+      FALSO_CURL_BODY: cuerpo,
+    });
+    const r = await new Promise<{ status: number | null; stdout: string; stderr: string }>((ok, fallo) => {
+      const hijo = spawn("/bin/bash", [ruta008(SCRIPT), "--sin-cargar"], { env: env as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      hijo.stdout.on("data", (c: Buffer) => (stdout += c));
+      hijo.stderr.on("data", (c: Buffer) => (stderr += c));
+      hijo.on("error", fallo);
+      hijo.on("close", (status) => ok({ status, stdout, stderr }));
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(falsos.llamadas().filter((l) => l[0] === "ssh")).toEqual([]);
+    expect(readFileSync(path.join(home, "Library", "Logs", "inv-008", "series-diarias.log"), "utf8")).toContain("fin: todo bien");
+  });
+});
+
+describe("la guía de instalación (instalar-series-diarias.md)", () => {
+  const texto = leer008(GUIA);
+
+  it("dice que la instala el Líder y que nadie la ejecuta desde el desarrollo", () => {
+    expect(texto).toMatch(/Líder de Fábrica/);
+    expect(texto).toMatch(/nadie la ejecuta desde el desarrollo/i);
+  });
+
+  it("el clon dedicado va fijo en un sha verde de main, con `npm ci`, y dice qué comprobar", () => {
+    expect(texto).toMatch(/clon dedicado/);
+    expect(texto).toMatch(/sha verde de `main`/);
+    expect(texto).toContain("npm ci");
+    expect(texto).toMatch(/git -C "\$CLON" checkout --detach <sha verde de main>/);
+    expect(texto).toMatch(/node --version[^\n]*v22|v22[^\n]*node --version/);
+  });
+
+  it("la configuración se crea desde el ejemplo con modo 600 y los marcadores se llenan con los valores del ESTADO privado", () => {
+    expect(texto).toContain("docs/despliegue/series-diarias.conf.example");
+    expect(texto).toMatch(/chmod 600/);
+    expect(texto).toMatch(/ESTADO privado/);
+    expect(texto).toContain("<destino-ssh>");
+    expect(texto).toContain("<raíz-del-vps>");
+  });
+
+  it("la prueba en seco es `series-diarias-mac.sh --sin-cargar` y dice qué debe verse", () => {
+    expect(texto).toMatch(/series-diarias-mac\.sh --sin-cargar/);
+    expect(texto).toContain("fin: todo bien");
+    expect(texto).toMatch(/salida 0/);
+  });
+
+  it("el plist se genera con `sed` en ~/Library/LaunchAgents y se valida con `plutil -lint`", () => {
+    expect(texto).toMatch(/\bsed\b[^\n]*__CLON_MAC__/);
+    expect(texto).toMatch(/\bsed\b[^\n]*__HOME__|__HOME__[^\n]*\bsed\b|-e 's\|__HOME__\|/);
+    expect(texto).toContain("Library/LaunchAgents/com.idc.inv008.series-oficiales.plist");
+    expect(texto).toContain("plutil -lint");
+    expect(texto).toMatch(/mkdir -p[^\n]*Library\/Logs\/inv-008/);
+  });
+
+  it("se instala con `launchctl bootstrap gui/$(id -u)`, se dispara una vez con `launchctl kickstart` y se desinstala con `launchctl bootout`", () => {
+    expect(texto).toMatch(/launchctl bootstrap gui\/\$\(id -u\) \S*com\.idc\.inv008\.series-oficiales\.plist/);
+    expect(texto).toMatch(/launchctl kickstart[^\n]*gui\/\$\(id -u\)\/com\.idc\.inv008\.series-oficiales/);
+    expect(texto).toMatch(/launchctl bootout gui\/\$\(id -u\)[^\n]*com\.idc\.inv008\.series-oficiales/);
+  });
+
+  it("dice dónde mirar el log (el del script y los de launchd) y cómo actualizar el clon a otro sha", () => {
+    expect(texto).toMatch(/Library\/Logs\/inv-008\/series-diarias\.log/);
+    expect(texto).toMatch(/series-oficiales\.(out|err)\.log/);
+    expect(texto).toMatch(/Actualizar el clon/);
+    expect(texto).toMatch(/otro sha/);
+  });
+
+  it("trae la tabla de salidas 0 / 3 / 2 / 75 del script", () => {
+    for (const rc of ["0", "3", "2", "75"]) expect(texto, `salida ${rc}`).toMatch(new RegExp(`^\\| ${rc} \\|`, "m"));
+  });
+
+  it("advierte: BanRep caído (BANREP_TIPO), el filtro de Cerebro (009), la clave SSH sin passphrase y la decisión D-040", () => {
+    expect(texto).toContain("BANREP_TIPO");
+    expect(texto).toMatch(/no insiste/);
+    expect(texto).toMatch(/009/);
+    expect(texto).toContain("008|inv|inversion");
+    expect(texto).toMatch(/no se toca/);
+    expect(texto).toMatch(/sin passphrase/);
+    expect(texto).toMatch(/sin agente/);
+    expect(texto).toMatch(/prueba de restauración/);
+    expect(texto).toContain("D-040");
+    expect(texto).toMatch(/solo `importar-series`/);
+  });
+
+  it("repo público: sin usuarios, hosts, IPs ni rutas absolutas del Mac o del VPS, y sin la palabra «Funcionalidades:»", () => {
+    expect(texto).not.toMatch(/\/Users\/|\/root\b|\/srv\/|\b\d{1,3}(\.\d{1,3}){3}\b/);
+    expect(texto).not.toContain("Funcionalidades:");
+    expect(leer008(PLIST)).not.toContain("Funcionalidades:");
+    expect(leer008(CONF)).not.toContain("Funcionalidades:");
+  });
+});
+
+describe("launchctl solo existe en la guía: nunca en un script", () => {
+  const scripts = readdirSync(ruta008("scripts"), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && /\.(sh|ts|mjs)$/.test(e.name))
+    .map((e) => path.join(e.parentPath, e.name));
+
+  it("revisa los scripts (si la lista quedara vacía, el candado no serviría)", () => {
+    expect(scripts.length).toBeGreaterThan(20);
+    expect(scripts.map((s) => path.basename(s))).toContain("series-diarias-mac.sh");
+  });
+
+  it("ningún archivo de scripts/ menciona `launchctl bootstrap|kickstart|bootout|load|unload`", () => {
+    const culpables = scripts.filter((s) => /launchctl\s+(bootstrap|kickstart|bootout|load|unload|enable|submit)/.test(readFileSync(s, "utf8")));
+    expect(culpables.map((s) => path.relative(ruta008("scripts"), s))).toEqual([]);
+  });
+
+  it("control positivo: la guía sí los trae", () => {
+    expect(/launchctl\s+(bootstrap|kickstart|bootout)/.test(leer008(GUIA))).toBe(true);
+  });
+});
