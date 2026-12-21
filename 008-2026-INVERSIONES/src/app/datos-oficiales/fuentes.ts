@@ -10,6 +10,7 @@
  * canónica (la misma que deja el analizador de URL: sin barras invertidas, tabuladores, saltos, espacios, comillas, puerto
  * por defecto ni mayúsculas en el host; revisión security-reviewer de C6b). Lo que no cumple queda como texto.
  */
+import { HOST_BVC, HOST_SFC, referenciaAceptada, type FuenteReferencia } from "@/datos-oficiales/decretos/dominio-emisor";
 
 export const HOSTS_FUENTES: ReadonlySet<string> = new Set(["www.datos.gov.co", "suameca.banrep.gov.co", "www.dane.gov.co"]);
 
@@ -46,23 +47,27 @@ export function enlaceDeFuente(fuente: string): string | null {
 // ───────────── La referencia oficial de un decreto (frente datos-oficiales-decretos-pantalla, C6b) ─────────────
 
 /**
- * Los hosts de las referencias https que acepta C1 (dividendo_decretado_referencia_chk; REFERENCIAS_OFICIALES de
- * src/datos-oficiales/decretos/filas.ts, que no se importa aquí). Una prueba los ata: tests/unit/pantalla-datos-oficiales/fuentes.test.ts.
+ * Los hosts FIJOS de las referencias https de un decreto: la SFC y la BVC. NO deciden: la decisión de qué referencia es enlace es solo de
+ * `referenciaAceptada` (dominio-emisor.ts), que además admite la página del emisor de la especie (su dominio sale de la base, por especie, y no es fijo).
+ * Se conservan como conjunto para las pruebas y para quien necesite saber cuáles son (tests/unit/pantalla-datos-oficiales/fuentes.test.ts).
  */
-export const HOSTS_REFERENCIAS: ReadonlySet<string> = new Set(["www.superfinanciera.gov.co", "www.bvc.com.co"]);
-
-/** El radicado de la SFC, con el mismo patrón de C1. */
-const RADICADO_SFC = /^sfc:([A-Za-z0-9._-]{1,60})$/;
+export const HOSTS_REFERENCIAS: ReadonlySet<string> = new Set([HOST_SFC, HOST_BVC]);
 
 export type ReferenciaPintada =
-  | { readonly tipo: "ENLACE"; readonly href: string }
+  | { readonly tipo: "ENLACE"; readonly href: string; readonly fuente: FuenteReferencia }
   | { readonly tipo: "RADICADO"; readonly radicado: string }
   | { readonly tipo: "TEXTO"; readonly texto: string };
 
-/** Enlace solo si es https a la SFC o a la BVC (validado otra vez al pintar); el radicado y lo demás, texto. */
-export function referenciaOficial(referencia: string): ReferenciaPintada {
-  const href = enlaceSeguro(referencia, HOSTS_REFERENCIAS);
-  if (href !== null) return { tipo: "ENLACE", href };
-  const radicado = RADICADO_SFC.exec(referencia)?.[1];
-  return radicado === undefined ? { tipo: "TEXTO", texto: referencia } : { tipo: "RADICADO", radicado };
+const PREFIJO_RADICADO = "sfc:";
+
+/**
+ * Enlace solo si `referenciaAceptada` la respalda: https en forma canónica a la SFC, a la BVC o a un host del dominio del emisor de SU especie
+ * (`dominioEmisor`, OBLIGATORIO: null si la especie no tiene; olvidarlo no compila); el radicado de la SFC, texto con su número; lo demás, texto tal cual
+ * (para que se vea qué es y se corrija).
+ */
+export function referenciaOficial(referencia: string, dominioEmisor: string | null): ReferenciaPintada {
+  const fuente = referenciaAceptada(referencia, dominioEmisor);
+  if (fuente === null) return { tipo: "TEXTO", texto: referencia };
+  if (referencia.startsWith(PREFIJO_RADICADO)) return { tipo: "RADICADO", radicado: referencia.slice(PREFIJO_RADICADO.length) };
+  return { tipo: "ENLACE", href: referencia, fuente };
 }

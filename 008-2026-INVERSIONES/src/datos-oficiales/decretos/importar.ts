@@ -16,7 +16,7 @@ import { enTodoElArchivo, recortar, type Hallazgo } from "../registro/hallazgos"
 import { bien, fallo, lineasHallazgos, type OpcionesSalida, type SalidaCli } from "../registro/reporte";
 import { MAX_BYTES_DECRETOS, leerCsvDecretos, type FilaDecreto } from "./csv";
 import {
-  claveDecreto, contar, guardarDecretos, hayCambios, leerVersiones, planificarTodos, type ConteosDecretos, type DecretoResuelto,
+  claveDecreto, contar, guardarDecretos, hayCambios, leerDominios, leerVersiones, planificarTodos, type ConteosDecretos, type DecretoResuelto,
 } from "./guardar";
 
 export interface EntradaDecretos {
@@ -88,7 +88,9 @@ function resolver(filas: readonly FilaDecreto[], ids: ReadonlyMap<string, Resolu
 }
 
 async function ensayo(db: PrismaClient, resueltos: readonly DecretoResuelto[]): Promise<ResultadoDecretos> {
-  const { planes, hallazgos } = planificarTodos(resueltos, await leerVersiones(db, resueltos.map((r) => r.instrumentoId)));
+  const instrumentoIds = resueltos.map((r) => r.instrumentoId);
+  const versiones = await leerVersiones(db, instrumentoIds);
+  const { planes, hallazgos } = planificarTodos(resueltos, versiones, await leerDominios(db, instrumentoIds));
   if (hallazgos.length > 0) return { modo: "ENSAYO", estado: "RECHAZADO", ...recortar(hallazgos) };
   const conteos = contar(planes);
   return { modo: "ENSAYO", estado: hayCambios(conteos) ? "LISTO" : "SIN_CAMBIOS", conteos, cargaId: null };
@@ -123,6 +125,8 @@ const QUE_REVISAR: Readonly<Record<string, string>> = {
   ANULACION_SIN_DECRETO: "no hay un decreto registrado con esa clave que anular",
   CADENA_ROTA: "las versiones guardadas de ese decreto no son 1..n con la última vigente: avise al CEO de 008 antes de seguir",
   MONEDA_MEZCLADA: "las cuotas de un mismo decreto (especie, tipo y fecha de anuncio) van todas en la misma moneda: no se mezclan pesos y dólares",
+  REFERENCIA_FUERA_DEL_EMISOR: "la referencia debe ser una página de la SFC, de la BVC o del emisor de esa especie (en https, en su dominio registrado), o el radicado sfc:; revise la columna referencia",
+  EMISOR_SIN_DOMINIO: "esa especie no tiene dominio del emisor registrado: use una página de la SFC o de la BVC o el radicado sfc:, o registre primero el dominio de la especie",
   CONFLICTO_CONCURRENTE: "otra carga de decretos se adelantó",
   CLAVE_OCUPADA: "la fila cruda de esa versión ya existe con su llave y no es la de ningún decreto que se pueda continuar: otra fila ocupa su lugar; avise al CEO de 008 antes de seguir",
 };

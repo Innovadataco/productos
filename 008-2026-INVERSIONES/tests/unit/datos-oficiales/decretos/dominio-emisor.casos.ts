@@ -114,7 +114,7 @@ export const DOMINIOS_BUENOS: readonly string[] = [
   "emisor-ficticio.example",
   "e.test",
   `${"a".repeat(63)}.test`,
-  `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(55)}.test`, // 253 en total
+  `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`, // 253 en total (la prueba de abajo lo cuenta)
   "emisor-ficticio.co",
   "emisor-ficticio.com.co",
 ];
@@ -170,13 +170,15 @@ export const DOMINIOS_MALOS: readonly { readonly texto: string; readonly caso: s
   { texto: "emisor-ficticio.123", caso: "la última etiqueta numérica" },
   { texto: `${"a".repeat(64)}.test`, caso: "una etiqueta de 64 caracteres" },
   { texto: `emisor-ficticio.${"z".repeat(64)}`, caso: "la última etiqueta de 64 letras" },
-  { texto: `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`, caso: "de 254 caracteres" },
+  { texto: `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(57)}.test`, caso: "de 254 caracteres" },
   { texto: "emisór-ficticio.test", caso: "con una letra que no es ASCII (IDN)" },
   { texto: "\u0435misor-ficticio.test", caso: "con la «e» cirílica (homógrafo)" },
   { texto: "xn--emisr-ficticio-ubb.test", caso: "una etiqueta punycode (todo IDN se rechaza)" },
   { texto: "emisor-ficticio.xn--p1ai", caso: "un TLD punycode" },
   { texto: "ir.xn--emisor-ficticio-ubb.test", caso: "un subdominio punycode" },
   { texto: "XN--emisr-ficticio-ubb.test", caso: "punycode en mayúsculas" },
+  { texto: "www.emisor-ficticio.test", caso: "empieza por www. (se guarda el dominio registrable; los subdominios los cubre hostEnDominio)" },
+  { texto: "www.ir.emisor-ficticio.test", caso: "empieza por www., con otro subdominio detrás" },
 ];
 
 /** Lo que no es texto no es un dominio. */

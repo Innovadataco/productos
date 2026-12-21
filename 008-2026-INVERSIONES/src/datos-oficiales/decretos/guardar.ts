@@ -28,6 +28,7 @@ import { diaIso } from "../../precios/horario";
 import { crearCarga, guardarFilaCruda, tomarCandado, verFila, type FilaCruda } from "../registro/carga";
 import type { Hallazgo } from "../registro/hallazgos";
 import type { FilaDecreto } from "./csv";
+import { hostDeReferencia, referenciaAceptada } from "./dominio-emisor";
 import type { DecretoLeido, TipoDecreto } from "./filas";
 import type { MonedaDecreto } from "./moneda";
 
@@ -38,7 +39,8 @@ export const TIPO_FUENTE = "REGISTRO_DECRETOS" as const;
 const TRANSACCION = { timeout: 60_000, maxWait: 10_000 } as const;
 export const NOMBRE_ARCHIVO = "decretos.csv";
 
-export type CodigoDecretos = "CADENA_ROTA" | "ANULACION_SIN_DECRETO" | "CONFLICTO_CONCURRENTE" | "CLAVE_OCUPADA" | "MONEDA_MEZCLADA";
+export type CodigoDecretos =
+  | "CADENA_ROTA" | "ANULACION_SIN_DECRETO" | "CONFLICTO_CONCURRENTE" | "CLAVE_OCUPADA" | "MONEDA_MEZCLADA" | "REFERENCIA_FUERA_DEL_EMISOR" | "EMISOR_SIN_DOMINIO";
 
 export class ErrorDecretos extends Error {
   constructor(readonly codigo: CodigoDecretos, readonly linea = 0) {
@@ -157,8 +159,33 @@ function decretosConMonedasMezcladas(resueltos: readonly DecretoResuelto[], vers
   return new Set([...porDecreto].filter(([, cuotas]) => new Set(cuotas.values()).size > 1).map(([decreto]) => decreto));
 }
 
+/** El dominio del emisor de cada especie por id (null o sin clave: la especie no tiene). */
+export type DominiosEmisor = ReadonlyMap<string, string | null>;
+
+/**
+ * La versión vigente que reemplaza el plan (la que retira): la de su `retirarId`. Solo la vigente exime: no una retirada ni la de otra cuota.
+ */
+function versionQueSeRetira(versiones: readonly VersionGuardada[], plan: { readonly retirarId: string }): VersionGuardada | undefined {
+  return versiones.find((v) => v.id === plan.retirarId);
+}
+
+/**
+ * D-042: ¿la referencia de esta fila vale para su especie? La decisión de aceptar es SOLO de `referenciaAceptada` (la SFC, la BVC o el dominio del emisor
+ * de la especie). Devuelve el código del hallazgo, o null si vale. Exenciones (no hay escritura nueva de una referencia que el dominio actual no vio):
+ * - SIN_CAMBIOS: la fila idéntica a la vigente, referencia incluida, no se escribe: no se revalida;
+ * - la anulación cuya referencia es idéntica, byte a byte, a la de la versión vigente que reemplaza.
+ * Cualquier otro cambio, incluida otra referencia, pasa por la validación completa. El código no repite el dominio ni la referencia.
+ */
+function codigoDeReferencia(plan: Planificado["plan"], d: DecretoLeido, versiones: readonly VersionGuardada[], dominio: string | null): "REFERENCIA_FUERA_DEL_EMISOR" | "EMISOR_SIN_DOMINIO" | null {
+  if (plan.accion === "SIN_CAMBIOS") return null;
+  if (plan.accion === "NUEVA_VERSION" && d.anulada && versionQueSeRetira(versiones, plan)?.referenciaOficial === d.referencia) return null;
+  if (referenciaAceptada(d.referencia, dominio) !== null) return null;
+  // Una https bien formada de una especie sin dominio guardado: falta registrar el dominio; en cualquier otro caso, la referencia no es del emisor.
+  return dominio === null && hostDeReferencia(d.referencia) !== null ? "EMISOR_SIN_DOMINIO" : "REFERENCIA_FUERA_DEL_EMISOR";
+}
+
 export function planificarTodos(
-  resueltos: readonly DecretoResuelto[], versiones: ReadonlyMap<string, readonly VersionGuardada[]>,
+  resueltos: readonly DecretoResuelto[], versiones: ReadonlyMap<string, readonly VersionGuardada[]>, dominios: DominiosEmisor,
 ): { readonly planes: readonly Planificado[]; readonly hallazgos: readonly Hallazgo[] } {
   const planes: Planificado[] = [];
   const hallazgos: Hallazgo[] = [];
@@ -170,8 +197,15 @@ export function planificarTodos(
       hallazgos.push({ linea: d.linea, columna: null, codigo: "MONEDA_MEZCLADA" });
       continue;
     }
-    const plan = planificar(versiones.get(clave) ?? [], d);
-    if (plan.accion === "RECHAZO") hallazgos.push({ linea: d.linea, columna: null, codigo: plan.codigo });
+    const guardadas = versiones.get(clave) ?? [];
+    const plan = planificar(guardadas, d);
+    if (plan.accion === "RECHAZO") {
+      hallazgos.push({ linea: d.linea, columna: null, codigo: plan.codigo });
+      continue;
+    }
+    const codigo = codigoDeReferencia(plan, d, guardadas, dominios.get(resuelto.instrumentoId) ?? null);
+    if (codigo === "REFERENCIA_FUERA_DEL_EMISOR") hallazgos.push({ linea: d.linea, columna: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" });
+    else if (codigo === "EMISOR_SIN_DOMINIO") hallazgos.push({ linea: d.linea, columna: "referencia", codigo: "EMISOR_SIN_DOMINIO" });
     else planes.push({ resuelto, plan });
   }
   return { planes, hallazgos };
@@ -208,6 +242,22 @@ export async function leerVersiones(db: Db, instrumentoIds: readonly string[]): 
     porClave.set(clave, [...(porClave.get(clave) ?? []), v]);
   }
   return porClave;
+}
+
+/**
+ * Lo mínimo del acceso a `instrumento` que necesita `leerDominios`. `dominioEmisor` (D-042) es una columna que la migración de F3 crea y que el cliente de
+ * Prisma generado todavía no conoce: hasta que F3 regenere el cliente, el acceso se tipa con esta interfaz (un cast documentado, en una sola línea) y no con
+ * `any`. Con F3, el cliente trae la columna: se sustituye `instrumentoConDominio(db)` por `db.instrumento` y se borra esta interfaz (la llamada no cambia).
+ */
+interface InstrumentoConDominio {
+  findMany(args: { readonly where: { readonly id: { readonly in: string[] } }; readonly select: { readonly id: true; readonly dominioEmisor: true } }): Promise<{ readonly id: string; readonly dominioEmisor: string | null }[]>;
+}
+const instrumentoConDominio = (db: Db): InstrumentoConDominio => db.instrumento as unknown as InstrumentoConDominio;
+
+/** El dominio del emisor de las especies de las filas, por id (null si la especie no lo tiene), en una sola consulta con solo `id` y `dominioEmisor`. */
+export async function leerDominios(db: Db, instrumentoIds: readonly string[]): Promise<DominiosEmisor> {
+  const filas = await instrumentoConDominio(db).findMany({ where: { id: { in: [...new Set(instrumentoIds)] } }, select: { id: true, dominioEmisor: true } });
+  return new Map(filas.map((f) => [f.id, f.dominioEmisor]));
 }
 
 async function escribir(tx: Tx, cargaId: string, p: Planificado, llavero: Llavero, registradoPorId: string): Promise<void> {
@@ -303,9 +353,11 @@ async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuarda
   // por un candado de tabla (una migración) son 10 s.
   await tomarCandado(tx, TIPO_FUENTE);
   await tx.$executeRaw`SET LOCAL lock_timeout = '10s'`;
-  const versiones = await leerVersiones(tx, e.resueltos.map((r) => r.instrumentoId));
+  const instrumentoIds = e.resueltos.map((r) => r.instrumentoId);
+  const versiones = await leerVersiones(tx, instrumentoIds);
+  const dominios = await leerDominios(tx, instrumentoIds);
   exigirEsperadas(e, versiones);
-  const { planes, hallazgos } = planificarTodos(e.resueltos, versiones);
+  const { planes, hallazgos } = planificarTodos(e.resueltos, versiones, dominios);
   if (hallazgos.length > 0) return { estado: "RECHAZADO", hallazgos };
   const conteos = contar(planes);
   if (!hayCambios(conteos)) return { estado: "SIN_CAMBIOS", conteos };

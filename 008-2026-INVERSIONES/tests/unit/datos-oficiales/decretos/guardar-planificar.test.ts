@@ -308,3 +308,34 @@ describe("decretos · la referencia contra el dominio de la especie (D-042)", ()
     });
   });
 });
+
+// INV-SPEC-17 / D-042 (decisión de Fábrica Inv) · SIN_CAMBIOS no revalida la referencia: una fila IDÉNTICA a la versión vigente (referencia incluida) no es una
+// escritura nueva, así que sale SIN_CAMBIOS aunque el dominio vigente de la especie ya no la acepte (coherente con la exención de la anulación idéntica).
+// Cualquier cambio de la referencia pasa por la validación completa.
+describe("decretos · SIN_CAMBIOS y el dominio del emisor (D-042)", () => {
+  const REF_VIEJA = "https://otro-emisor-ficticio.test/vieja";
+  const resuelto = (d: Partial<DecretoLeido>): DecretoResuelto => ({ instrumentoId: "ins-a", fila: { decreto: con({ referencia: REF_VIEJA, ...d }), crudo: {} } });
+  const versiones = new Map([[claveDecreto("ins-a", "ORDINARIO", DECRETO.fechaAnuncio, 1), [guardada(1, true, { referenciaOficial: REF_VIEJA })]]]);
+  const dominios = (dominio: string | null): Dominios => new Map([["ins-a", dominio]]);
+  const planificarCon = (d: Partial<DecretoLeido>, dominio: string | null) => planificarTodos([resuelto(d)], versiones, dominios(dominio));
+
+  it("la fila idéntica a la vigente sale SIN_CAMBIOS aunque el dominio de la especie ya no acepte su referencia (otro dominio, o ninguno)", () => {
+    for (const dominio of [DOMINIO, DOMINIO_B, null]) {
+      const r = planificarCon({}, dominio);
+      expect(r.hallazgos, String(dominio)).toEqual([]);
+      expect(r.planes.map((p) => p.plan), String(dominio)).toEqual([{ accion: "SIN_CAMBIOS", filaFuenteId: "fila-1" }]);
+    }
+  });
+
+  it("con UN campo distinto (la referencia o cualquier otro), pasa por la validación completa: la referencia vieja ya no vale y se rechaza", () => {
+    expect(planificarCon({ valorPorAccion: "99" }, DOMINIO).hallazgos).toEqual([{ linea: 2, columna: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }]);
+    expect(planificarCon({ nota: "corregida" }, null).hallazgos).toEqual([{ linea: 2, columna: "referencia", codigo: "EMISOR_SIN_DOMINIO" }]);
+    expect(planificarCon({ referencia: `${REF_VIEJA}2` }, DOMINIO).hallazgos).toEqual([{ linea: 2, columna: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }]);
+    expect(planificarCon({ referencia: "https://ir.emisor-ficticio.test/nueva" }, DOMINIO).planes.map((p) => p.plan)).toEqual([{ accion: "NUEVA_VERSION", version: 2, retirarId: "dec-1" }]);
+  });
+
+  it("solo exime lo idéntico a la VIGENTE: una fila nueva (sin versiones) con esa misma referencia sí se rechaza", () => {
+    const r = planificarTodos([resuelto({})], new Map(), dominios(DOMINIO));
+    expect(r.hallazgos).toEqual([{ linea: 2, columna: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }]);
+  });
+});

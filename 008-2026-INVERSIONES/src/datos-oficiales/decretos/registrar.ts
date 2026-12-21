@@ -49,7 +49,12 @@ export async function registrarDecreto(db: PrismaClient, pedido: PedidoDecreto, 
   if (r.estado !== "RECHAZADO") return { estado: r.estado, conteos: r.conteos };
   const choque = r.hallazgos.find((h) => h.codigo === "CONFLICTO_CONCURRENTE" || h.codigo === "CADENA_ROTA" || h.codigo === "CLAVE_OCUPADA");
   if (choque) return { estado: "CONFLICTO", codigo: choque.codigo as "CONFLICTO_CONCURRENTE" | "CADENA_ROTA" | "CLAVE_OCUPADA" };
-  return { estado: "INVALIDO", campos: r.hallazgos.map((h) => campoDelRechazo(h, pedido)) };
+  return { estado: "INVALIDO", campos: sinRepetidos(r.hallazgos.map((h) => campoDelRechazo(h, pedido))) };
+}
+
+/** La referencia es una sola por decreto: si la rechazan varias cuotas, el campo sale una vez. */
+function sinRepetidos(campos: readonly ErrorCampo[]): ErrorCampo[] {
+  return campos.filter((c, i) => campos.findIndex((o) => o.campo === c.campo && o.codigo === c.codigo) === i);
 }
 
 /** Cada código de RECHAZO del camino único con su campo; uno nuevo sin mapa no cae en silencio en el campo de la anulación. */
@@ -60,6 +65,9 @@ function campoDelRechazo(h: Hallazgo, pedido: PedidoDecreto): ErrorCampo {
       return { campo: `cuota${pedido.cuotas[h.linea - PRIMERA_LINEA]?.cuota ?? 0}.anulada`, codigo };
     case "MONEDA_MEZCLADA":
       return { campo: "moneda", codigo };
+    case "REFERENCIA_FUERA_DEL_EMISOR":
+    case "EMISOR_SIN_DOMINIO":
+      return { campo: "referencia", codigo };
     case "CONFLICTO_CONCURRENTE":
     case "CADENA_ROTA":
     case "CLAVE_OCUPADA":

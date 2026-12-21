@@ -369,4 +369,21 @@ describe("importar-decretos · la referencia contra el dominio de la especie (D-
     const v = await db.dividendoDecretado.findMany({ where: { instrumentoId: por["B"]!, fechaAnuncio: dia("2021-02-03") }, orderBy: { version: "asc" } });
     expect(v.map((x) => [x.version, x.anulada, x.referenciaOficial])).toEqual([[1, false, vieja], [2, true, vieja]]);
   });
+
+  // Decisión de Fábrica Inv: la fila IDÉNTICA a la vigente (referencia incluida) no es una escritura nueva y no se revalida contra el dominio de hoy.
+  it("SIN_CAMBIOS: reimportar la fila idéntica a la vigente no se rechaza aunque el dominio de la especie ya no la acepte; con otro valor, se valida completa", async () => {
+    const vigente = "https://ir.emisor-ficticio.test/vigente";
+    const mismaFila = () => con(e.A, vigente, { fecha_anuncio: "2021-03-04" });
+    expect(await importar([mismaFila()], true)).toMatchObject({ estado: "APLICADO", conteos: { nuevos: 1 } });
+    try {
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO_B} WHERE id = ${por["A"]!}`;
+      const antes = await huella();
+      for (const aplicar of [false, true]) expect(await importar([mismaFila()], aplicar), String(aplicar)).toMatchObject({ estado: "SIN_CAMBIOS", cargaId: null, conteos: { sinCambios: 1 } });
+      expect(await huella()).toEqual(antes);
+      expect(codigos(await importar([{ ...mismaFila(), valor_por_accion: "99" }], true))).toEqual(["2:REFERENCIA_FUERA_DEL_EMISOR"]);
+      expect(await huella()).toEqual(antes);
+    } finally {
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO} WHERE id = ${por["A"]!}`;
+    }
+  });
 });

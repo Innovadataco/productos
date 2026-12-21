@@ -10,7 +10,8 @@
  * - cuota de 1 a 12; valor por acción con punto, hasta 6 decimales y mayor que 0;
  * - P11: siempre en dinero (forma DINERO) y en pesos o en dólares (moneda COP o USD, DIV-USD; el dólar no se convierte): otra moneda o un
  *   decreto en acciones rechaza el archivo;
- * - referencia oficial: una página de la SFC o de la BVC (https) o el radicado de la SFC (sfc:…), hasta 500;
+ * - referencia oficial (solo el formato, espejo del CHECK; D-042): una página https o el radicado de la SFC (sfc:…), hasta 500. Que sea de la SFC, la
+ *   BVC o del emisor de la especie lo decide el camino de escritura (guardar.ts), que conoce la especie;
  * - anulada SI (o SÍ), NO o vacía; nota de hasta 500 caracteres, obligatoria si la fila va anulada (P10).
  */
 import { leerDecimal, leerFechaIso, leerNemotecnico, type ResultadoValor } from "../../importacion/trii/valores";
@@ -30,10 +31,13 @@ export const CUOTA_MIN = 1;
 export const CUOTA_MAX = 12;
 export const MAX_NOTA = 500;
 export const MAX_REFERENCIA = 500;
-/** Los mismos patrones que dividendo_decretado_referencia_chk, carácter por carácter. */
+/**
+ * Los mismos patrones que dividendo_decretado_referencia_chk, carácter por carácter (D-042): solo el FORMATO. Un https genérico (host en minúscula
+ * con punto, sin usuario, puerto ni IP, y ruta no vacía) o el radicado de la SFC. El dominio del emisor de la especie NO se compara aquí (el lector no
+ * conoce la especie en la base): lo compara `planificarTodos` con `referenciaAceptada`.
+ */
 export const REFERENCIAS_OFICIALES: readonly string[] = [
-  String.raw`^https://www\.superfinanciera\.gov\.co/[A-Za-z0-9._~/?=&%#:+-]+$`,
-  String.raw`^https://www\.bvc\.com\.co/[A-Za-z0-9._~/?=&%#:+-]+$`,
+  String.raw`^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/[A-Za-z0-9._~/?=&%#:+-]+$`,
   String.raw`^sfc:[A-Za-z0-9._-]{1,60}$`,
 ];
 const REFERENCIAS = REFERENCIAS_OFICIALES.map((r) => new RegExp(r));

@@ -31,6 +31,22 @@ describe("validarDominioEmisor · el dominio que se guarda de una especie", () =
     }
   });
 
+  it("el tope es de 253 caracteres: el caso bueno más largo mide 253 y el malo más corto de los largos mide 254 (los casos se cuentan, no se suponen)", () => {
+    expect(Math.max(...DOMINIOS_BUENOS.map((d) => d.length))).toBe(253);
+    expect(DOMINIOS_MALOS.find((c) => c.caso === "de 254 caracteres")?.texto.length).toBe(254);
+  });
+
+  it("un dominio que EMPIEZA por «www.» se rechaza (se guarda el registrable; sus subdominios, www incluido, los cubre hostEnDominio); «www» en otro lugar o pegado a otra palabra sí vale", () => {
+    for (const www of ["www.emisor-ficticio.test", "www.ir.emisor-ficticio.test", "www.a.b"]) {
+      const r = validarDominioEmisor(www);
+      expect(r, www).toMatchObject({ ok: false });
+      expect(JSON.stringify(r), www).not.toContain(www);
+    }
+    for (const bueno of ["wwwemisor-ficticio.test", "www2.emisor-ficticio.test", "ir.www.emisor-ficticio.test", "emisor-www.test"]) expect(validarDominioEmisor(bueno), bueno).toEqual({ ok: true, dominio: bueno });
+    // El subdominio www de un dominio guardado sin www sigue valiendo como referencia.
+    expect(referenciaAceptada("https://www.emisor-ficticio.test/x", DOMINIO)).toBe("EMISOR");
+  });
+
   it("la lista de primeras etiquetas genéricas es la de la decisión: com, net, org, gov, gob, edu, mil, nom, co y ac (cada una sola, con otra etiqueta detrás)", () => {
     for (const generica of ["com", "net", "org", "gov", "gob", "edu", "mil", "nom", "co", "ac"]) {
       expect(validarDominioEmisor(`${generica}.pais`).ok, generica).toBe(false);
