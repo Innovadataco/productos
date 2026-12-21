@@ -111,10 +111,18 @@
 --          manda, medido con su registro de consultas, y la base la reemplaza por su hora) y UPDATE solo de "reemplazadoEn" (el retiro). Sin
 --          DELETE ni TRUNCATE (la historia no se borra) y sin ninguna excepción de tabla completa. Lo acota el disparador
 --          valor_serie_oficial_rol (para todo rol que no sea dueño): solo la serie TRM, de la fuente sfc:32sa-8pi3, con valor entre 100 y
---          50000, vigencia de a lo sumo 7 días y que empiece a lo sumo un día después de hoy; el retiro, solo de filas de la TRM (inv_solo_retiro
---          ya limita todo UPDATE a marcar el retiro, una vez). inv_app y los demás roles solo leen esa tabla, como antes.
+--          50000, vigencia de a lo sumo 7 días y que empiece a lo sumo un día después de hoy, y nada con hasta anterior a hoy − 40 días (la
+--          tarea `trm` solo vuelve a pedir los últimos 35); el retiro, solo de filas de la TRM con hasta de los últimos 40 días (inv_solo_retiro
+--          ya limita todo UPDATE a marcar el retiro, una vez). El retiro NO mira la fuente a propósito: el planificador retira los vigentes
+--          solapados de cualquier fuente (p. ej. una TRM de BanRep cargada por la vía B) y sin eso la exclusión impediría reemplazarla.
+--          El disparador valor_serie_oficial_retiro corre antes que valor_serie_oficial_rol (PostgreSQL los ordena por nombre). Reversa por
+--          código: DROP TRIGGER valor_serie_oficial_rol ON valor_serie_oficial; DROP FUNCTION inv_valor_serie_oficial_rol();
+--          La leen inv_app (el SELECT general de arriba) e inv_ia (por columna); inv_alertas e inv_lectura no la tocan.
 --          Riesgo residual: con la clave de inv_precios se puede insertar una TRM falsa dentro de la banda, o retirar TRM vigentes y dejar días
---          sin vigencia (la historia queda, y la lectura los marca como atrasados o sin cubrir); la base no puede cotejar con la SFC.
+--          sin vigencia (la historia queda, y la lectura los marca como atrasados o sin cubrir); la base no puede cotejar con la SFC. Alcance
+--          real: se puede retirar y reemplazar por valores falsos dentro de la banda 100–50000 cualquier TRM de los últimos 40 días (la tarea
+--          corrige lo de los últimos 35 en su corrida siguiente, no lo más antiguo); la banda es un filtro de cordura, no una prueba de
+--          verdad; y una `hasta` falsa de hasta hoy + 7 puede esconder la TRM atrasada hasta unos 10 días.
 -- Nada de usuario, órdenes, filas crudas, cantidades ni costos; sin TRUNCATE, REFERENCES, TRIGGER ni DDL, y
 -- sin privilegios por defecto: una tabla o columna nueva no le llega hasta que se agregue aquí.
 -- Lo acotan los disparadores de la migración 20261121231049_precios_integridad (para todo rol que no sea dueño): un

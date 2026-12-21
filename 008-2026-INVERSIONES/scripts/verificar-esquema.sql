@@ -506,7 +506,7 @@ DECLARE
     ['inv_solo_retiro', 'cabe3b51e599c2a5c6cdf4c16aadcb83', 'search_path=pg_catalog, pg_temp'],
     ['inv_token_un_solo_uso', 'eef69326d8da1a1ed8a4f5086d212546', ''],
     ['inv_usuario_transiciones', '368539024fbeaeb771669ff741aa7ed3', ''],
-    ['inv_valor_serie_oficial_rol', '8a731f3e3c8de0994a5e59605a0c7c67', 'search_path=pg_catalog, pg_temp'],
+    ['inv_valor_serie_oficial_rol', '0b1e158dd9d75a589de5f0cb3d70f68a', 'search_path=pg_catalog, pg_temp'],
     ['inv_valor_unidad_fondo_insercion', '200c0ff4c9421344a810814a97568db0', 'search_path=pg_catalog, public, pg_temp']
   ];
   -- [tabla, columna, format_type]: el tipo de cada columna de umbral_senal_version (D-039). Un entero que pasa a decimal, o un numeric(5,2) que cambia de escala

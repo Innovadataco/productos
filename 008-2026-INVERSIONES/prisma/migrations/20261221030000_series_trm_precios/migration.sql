@@ -19,15 +19,28 @@
 --    ordena por encima de todo, también se frena), vigencia de a lo sumo 7 días contados (hasta − desde ≤ 6: MAX_DIAS_VIGENCIA_TRM
 --    es 7), que empiece a lo sumo un día después de hoy (ADELANTO_TRM_DIAS es 1; hoy es el de Bogotá, UTC − 5 h, como en
 --    *_precios_integridad), y nacida vigente. Otra serie u otra fuente es insufficient_privilege; lo demás, check_violation.
---  - UPDATE: solo el retiro (inv_solo_retiro ya limita el UPDATE a marcar reemplazadoEn, una vez y con la hora de la base) y solo de
---    filas de la TRM; el de otra serie es insufficient_privilege. Los permisos por columna ya le impiden cambiar otra cosa, y no tiene
---    DELETE ni TRUNCATE.
+--    Cota inferior de fecha (40 días, sobre los 35 que la tarea `trm` vuelve a pedir: MARGEN_TRM_DIAS en
+--    src/datos-oficiales/fuentes/actualizar-trm.ts): el INSERT rechaza hasta < hoy − 40 (check_violation) y el retiro rechaza una fila
+--    vieja con hasta < hoy − 40 (insufficient_privilege). Sin esa cota, con la clave de inv_precios se podría retirar una TRM vigente de
+--    cualquier fecha e insertar valores falsos en el hueco, y la tarea no lo corregiría nunca (solo reescribe hoy − 35 en adelante). El
+--    retiro legítimo del planificador (los vigentes que solapan lo que reescribe) siempre tiene hasta ≥ hoy − 35, así que pasa con holgura.
+--  - UPDATE: solo el retiro (inv_solo_retiro ya limita el UPDATE a marcar reemplazadoEn, una vez y con la hora de la base), solo de
+--    filas de la TRM (el de otra serie es insufficient_privilege) y solo de filas con hasta ≥ hoy − 40. El retiro NO mira la fuente a
+--    propósito: el planificador retira los vigentes solapados de cualquier fuente (p. ej. una TRM de BanRep cargada por la vía B), y sin eso
+--    la exclusión impediría reemplazarla. Los permisos por columna ya le impiden cambiar otra cosa, y no tiene DELETE ni TRUNCATE.
 -- Orden: PostgreSQL ejecuta los disparadores BEFORE por nombre, así que valor_serie_oficial_retiro corre antes que valor_serie_oficial_rol
 -- (re va antes que ro); da igual, cada uno revisa lo suyo y ninguno depende de que el otro haya corrido.
 --
+-- Reversa por código (una migración aditiva no se revierte con Prisma; esto es lo que habría que correr como dueño):
+--   DROP TRIGGER valor_serie_oficial_rol ON valor_serie_oficial;
+--   DROP FUNCTION inv_valor_serie_oficial_rol();
+-- (y quitar la fila de la función del guardián en scripts/verificar-esquema.sql, que de lo contrario detendría el siguiente despliegue).
+--
 -- Lo que NO cierra (riesgo residual): con la clave de inv_precios se puede insertar una TRM falsa dentro de la banda (100 a 50000), o
 -- retirar TRM vigentes y dejar días sin vigencia (la historia queda, y la lectura los marca sin cubrir): la base no puede cotejar con la
--- SFC.
+-- SFC. Alcance real: se puede retirar y reemplazar por valores falsos dentro de la banda 100–50000 cualquier TRM de los últimos 40 días;
+-- la tarea corrige lo de los últimos 35 días en su corrida siguiente, no lo más antiguo. La banda es un filtro de cordura, no una prueba
+-- de verdad. Y una `hasta` falsa de hasta hoy + 7 (la vigencia admite 7 días contados) puede esconder la TRM atrasada hasta unos 10 días.
 SET LOCAL lock_timeout = '5s';
 
 CREATE FUNCTION "inv_valor_serie_oficial_rol"() RETURNS trigger LANGUAGE plpgsql
@@ -41,6 +54,9 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF OLD."serie" IS DISTINCT FROM 'TRM' THEN
       RAISE EXCEPTION 'valor_serie_oficial: el servicio solo retira vigencias de la TRM' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF OLD."hasta" < hoy - 40 THEN
+      RAISE EXCEPTION 'valor_serie_oficial: inv_precios solo retira vigencias de la TRM de los últimos 40 días' USING ERRCODE = 'insufficient_privilege';
     END IF;
     RETURN NEW;
   END IF;
@@ -61,6 +77,9 @@ BEGIN
   END IF;
   IF NEW."desde" > hoy + 1 THEN
     RAISE EXCEPTION 'valor_serie_oficial: la TRM empieza más allá del adelanto permitido' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW."hasta" < hoy - 40 THEN
+    RAISE EXCEPTION 'valor_serie_oficial: la TRM es más antigua de lo que el servicio puede guardar' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END;
