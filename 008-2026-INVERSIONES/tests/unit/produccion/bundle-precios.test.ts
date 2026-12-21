@@ -1,15 +1,15 @@
-// El bundle de precios (`npm run build:precios`): un solo .mjs con los CLI de `precios:actualizar` y de
-// `actualizar-fondo`, para el servicio inv-008-precios con la imagen de la app, sin tsx en producción.
+// El bundle de precios (`npm run build:precios`): un solo .mjs con los CLI de `precios:actualizar`, de
+// `actualizar-fondo`, de dividendos, de la TRM (actualizar-trm) y de la revisión de series (revisar-series), para el servicio inv-008-precios con la imagen de la app, sin tsx en producción.
 // Se construye con las MISMAS banderas de package.json; solo cambia --outfile, a una carpeta temporal bajo
 // node_modules/.cache, para que @prisma/client resuelva como en /app de la imagen. Después corre como proceso
 // con un entorno mínimo: sin red y con la base inalcanzable (puerto 1). Datos inventados.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { comprobar, entornoMinimo } from "../../ayudas/cli";
-import { DIR_008, leer008, ruta008 } from "./falsos";
+import { DIR_008, carpetaTemporal, leer008, ruta008 } from "./falsos";
 
 // Cada prueba lanza node (y la última, Prisma): con la suite en paralelo puede pasar de 5 s.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -84,6 +84,8 @@ describe("build:precios · banderas", () => {
     for (const b of ["--bundle", "--platform=node", "--format=esm", "--target=node22", "--external:@prisma/client", `--outfile=${SALIDA}`]) {
       expect(args).toContain(b);
     }
+    // revisar-series importa series/leer.ts, que trae `import "server-only"`: sin la condición react-server, el bundle lanzaría al cargar esa tarea.
+    expect(args).toContain("--conditions=react-server");
     // Un solo archivo y solo Prisma afuera: sin splitting, sin --packages=external y sin otros externos.
     expect(args.filter((a) => a.startsWith("--external:"))).toEqual(["--external:@prisma/client"]);
     expect(args.some((a) => a.startsWith("--splitting") || a.startsWith("--packages") || a.startsWith("--outdir"))).toBe(false);
@@ -114,10 +116,12 @@ describe("bundle construido", () => {
       expect(construccion.stderr).toBe("");
     });
 
-    it("trae la entrada y los CLI (precios, fondo, dividendos), y nada de node_modules (ni tsx ni esbuild)", () => {
+    it("trae la entrada y los CLI (precios, fondo, dividendos, trm, series), y de node_modules solo el módulo vacío de server-only (ni tsx ni esbuild)", () => {
       const entradas = Object.keys(meta.inputs);
-      expect(entradas).toEqual(expect.arrayContaining([ENTRADA, "scripts/actualizar-precios.ts", "scripts/actualizar-fondo.ts", "scripts/actualizar-dividendos.ts"]));
-      expect(entradas.filter((e) => e.includes("node_modules"))).toEqual([]);
+      expect(entradas).toEqual(
+        expect.arrayContaining([ENTRADA, "scripts/actualizar-precios.ts", "scripts/actualizar-fondo.ts", "scripts/actualizar-dividendos.ts", "scripts/actualizar-trm.ts", "scripts/revisar-series.ts"]),
+      );
+      expect(entradas.filter((e) => e.includes("node_modules"))).toEqual(["node_modules/server-only/empty.js"]);
     });
 
     it("solo importa @prisma/client (estático, para que el humo pruebe que resuelve) y módulos node:", () => {
@@ -145,6 +149,8 @@ describe("bundle construido", () => {
       expect(s.stdout).toMatch(/^ {2}precios\b/m);
       expect(s.stdout).toMatch(/^ {2}fondo\b/m);
       expect(s.stdout).toMatch(/^ {2}dividendos\b/m);
+      expect(s.stdout).toMatch(/^ {2}trm\b/m);
+      expect(s.stdout).toMatch(/^ {2}series\b/m);
       expect(s.stderr).toBe("");
     });
 
@@ -187,6 +193,28 @@ describe("bundle construido", () => {
     it("dividendos con la base inalcanzable: el CLI llega a Prisma y sale con SU 1, sin imprimir la URL", async () => {
       const s = await servicio(["dividendos"], { DATABASE_URL: INALCANZABLE });
       comprobar(s, 1, "No se trajeron los dividendos: PrismaClientInitializationError", NUNCA);
+    });
+
+    for (const tarea of ["trm", "series"]) {
+      it(`${tarea}: el CLI no lleva opciones: una opción mala sale con 2 y su mensaje, sin tocar la base ni repetir lo que llegó`, async () => {
+        const s = await servicio([tarea, "--opcion-mala"], { DATABASE_URL: INALCANZABLE });
+        comprobar(s, 2, "Argumentos inválidos", [...NUNCA, "opcion-mala"]);
+        expect(s.texto).not.toContain("PrismaClient");
+      });
+    }
+
+    it("trm con la base inalcanzable: sale con SU 1 antes de pedir nada a la SFC, sin imprimir la URL", async () => {
+      const s = await servicio(["trm"], { DATABASE_URL: INALCANZABLE });
+      comprobar(s, 1, "No se actualizó la TRM: PrismaClientInitializationError", NUNCA);
+      expect(s.texto).not.toContain("datos.gov.co");
+    });
+
+    it("series con la base inalcanzable: carga el CLI (server-only resuelto), sale con SU 1 y no escribe la huella", async () => {
+      const dir = carpetaTemporal("series-base-caida");
+      const s = await servicio(["series"], { DATABASE_URL: INALCANZABLE, PRECIOS_ESTADO_DIR: dir });
+      comprobar(s, 1, "BASE_ERROR · PrismaClientInitializationError", NUNCA);
+      expect(s.texto).not.toContain("This module cannot be imported from a Client Component");
+      expect(existsSync(path.join(dir, "series"))).toBe(false);
     });
 
     it("--ayuda después de la tarea es una opción de la tarea: la rechaza con 2 (está dicho en el uso)", async () => {

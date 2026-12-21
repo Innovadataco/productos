@@ -9,7 +9,7 @@
     "dev": "next dev -H 127.0.0.1 -p 5008",
     "dev:https": "next dev --experimental-https -H 127.0.0.1 -p 5008",
     "build": "next build",
-    "build:precios": "esbuild scripts/servicio-precios.ts --bundle --platform=node --format=esm --target=node22 --external:@prisma/client --outfile=.next/precios/servicio-precios.mjs",
+    "build:precios": "esbuild scripts/servicio-precios.ts --bundle --platform=node --format=esm --target=node22 --conditions=react-server --external:@prisma/client --outfile=.next/precios/servicio-precios.mjs",
     "start": "next start -H 127.0.0.1 -p 5008",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",

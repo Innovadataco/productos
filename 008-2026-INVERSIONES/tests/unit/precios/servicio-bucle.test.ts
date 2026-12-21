@@ -1,5 +1,5 @@
 // Bucle y corridas del servicio inv-008-precios (D-018): de lunes a viernes a las 18:00 COT, una vez al día, precios y
-// luego fondo y luego dividendos, sin reintentos; latido cada minuto aun durante la corrida; sin el secreto NO se cae (queda en espera);
+// luego fondo, dividendos, la TRM (trm) y la revisión de las series (series, siempre después de trm, aunque trm falle), sin reintentos; latido cada minuto aun durante la corrida; sin el secreto NO se cae (queda en espera);
 // --ahora [--desde] para la carga histórica. Reloj, corredor y temporizador falsos; huella en una carpeta temporal.
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,27 +98,53 @@ describe("resultadoDe y hacerCorrida", () => {
     for (const codigo of ["7", "5", "1", "2", "TIEMPO", "DETENIDO"]) expect(resultadoDe(con(codigo)), codigo).toBe("FALLO");
   });
 
-  it("corre precios, LUEGO fondo y LUEGO dividendos, cada uno con su plazo; las demás corren aunque una falle; código de salida 0 · 3 · 1", async () => {
+  it("trm y series: un 3 (descartes, días sin vigencia) es AVISO; un 1, un 2, el plazo o una señal es FALLO; el peor de todas manda", () => {
+    const con = (trm: string, series: string): ResultadoTarea[] => [...t("0", "0"), { tarea: "trm", codigo: trm, duracionMs: 1 }, { tarea: "series", codigo: series, duracionMs: 1 }];
+    expect(resultadoDe(con("0", "0"))).toBe("OK");
+    expect(resultadoDe(con("3", "0"))).toBe("AVISO");
+    expect(resultadoDe(con("3", "3"))).toBe("AVISO");
+    for (const codigo of ["1", "2", "TIEMPO", "SENAL_SIGTERM", "NO_ARRANCO", "DETENIDO"]) {
+      expect(resultadoDe(con(codigo, "0")), `trm ${codigo}`).toBe("FALLO");
+      expect(resultadoDe(con("3", codigo)), `series ${codigo}`).toBe("FALLO");
+    }
+  });
+
+  it("corre precios, fondo, dividendos, LUEGO trm y LUEGO series, cada uno con su plazo; las demás corren aunque una falle; código de salida 0 · 3 · 1", async () => {
     const f = corredorFalso({ precios: "1", fondo: "0" });
     const r = await hacerCorrida(f.corredor, null, 4613);
     expect(f.llamadas).toEqual([
       { tarea: "precios", args: [], plazoMs: 4613 },
       { tarea: "fondo", args: [], plazoMs: 4613 },
       { tarea: "dividendos", args: [], plazoMs: 4613 },
+      { tarea: "trm", args: [], plazoMs: 4613 },
+      { tarea: "series", args: [], plazoMs: 4613 },
     ]);
     expect(r).toMatchObject({ resultado: "FALLO", codigoSalida: 1 });
     expect((await hacerCorrida(corredorFalso({ fondo: "3" }).corredor, null)).codigoSalida).toBe(3);
     expect((await hacerCorrida(corredorFalso({ dividendos: "7" }).corredor, null)).codigoSalida).toBe(1);
+    expect((await hacerCorrida(corredorFalso({ trm: "3" }).corredor, null)).codigoSalida).toBe(3);
+    expect((await hacerCorrida(corredorFalso({ series: "1" }).corredor, null)).codigoSalida).toBe(1);
     expect((await hacerCorrida(corredorFalso().corredor, null)).codigoSalida).toBe(0);
   });
 
-  it("con --desde, precios y fondo lo reciben y dividendos no (su pedido es de 5 años, sin desde); por defecto, el plazo de 15 minutos", async () => {
+  it("series corre DESPUÉS de trm aunque trm falle (o venza su plazo): la huella dice hasta dónde quedó la TRM guardada", async () => {
+    for (const codigo of ["1", "TIEMPO", "NO_ARRANCO", "SENAL_SIGKILL"]) {
+      const f = corredorFalso({ trm: codigo });
+      const r = await hacerCorrida(f.corredor, null);
+      expect(f.llamadas.map((l) => l.tarea), codigo).toEqual(["precios", "fondo", "dividendos", "trm", "series"]);
+      expect(r, codigo).toMatchObject({ resultado: "FALLO", codigoSalida: 1 });
+    }
+  });
+
+  it("con --desde, precios y fondo lo reciben; dividendos, trm y series no (su pedido es de 5 años o de 35 días, sin desde); por defecto, el plazo de 15 minutos", async () => {
     const f = corredorFalso();
     await hacerCorrida(f.corredor, "2019-08-23");
     expect(f.llamadas.map((l) => [l.tarea, l.args, l.plazoMs])).toEqual([
       ["precios", ["--desde", "2019-08-23"], 15 * 60_000],
       ["fondo", ["--desde", "2019-08-23"], 15 * 60_000],
       ["dividendos", [], 15 * 60_000],
+      ["trm", [], 15 * 60_000],
+      ["series", [], 15 * 60_000],
     ]);
   });
 });
@@ -131,11 +157,11 @@ describe("corridaRegistrada · candado y huella de la última corrida", () => {
     const r = await corridaRegistrada({ ...deps, corredor: f.corredor }, "ahora", "2019-08-23");
     expect(r?.resultado).toBe("AVISO");
     expect(leer(deps.dir, "ultima-corrida")).toEqual({
-      formato: "1", modo: "ahora", desde: "2019-08-23", resultado: "AVISO", inicio: seg(inicio), fin: seg(inicio + 3 * 1_237), precios: "0", fondo: "3", dividendos: "0",
+      formato: "1", modo: "ahora", desde: "2019-08-23", resultado: "AVISO", inicio: seg(inicio), fin: seg(inicio + 5 * 1_237), precios: "0", fondo: "3", dividendos: "0", trm: "0", series: "0",
     });
     expect(existsSync(path.join(deps.dir, "corrida.candado"))).toBe(false);
     expect(mensajes.join("\n")).toContain("corrida (ahora) empieza desde 2019-08-23");
-    expect(mensajes.join("\n")).toContain("corrida (ahora) terminó: precios → 0 · fondo → 3 · dividendos → 0 · AVISO");
+    expect(mensajes.join("\n")).toContain("corrida (ahora) terminó: precios → 0 · fondo → 3 · dividendos → 0 · trm → 0 · series → 0 · AVISO");
   });
 
   it("mientras corre, el candado existe y se refresca cada minuto; al terminar se cancela el refresco", async () => {
@@ -160,6 +186,10 @@ describe("corridaRegistrada · candado y huella de la última corrida", () => {
     await hasta(() => f.llamadas.length === 2);
     f.soltar();
     await hasta(() => f.llamadas.length === 3);
+    f.soltar();
+    await hasta(() => f.llamadas.length === 4);
+    f.soltar();
+    await hasta(() => f.llamadas.length === 5);
     f.soltar();
     await enCurso;
     expect(refresco.cancelado).toBe(true);
@@ -194,7 +224,7 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
     const { deps, mensajes } = dependencias();
     const b = crearBucle(deps);
     await b.tic();
-    expect(mensajes[0]).toBe("arranca: una corrida de lunes a viernes a las 18:00 COT (precios, fondo y luego dividendos, sin reintentos); la próxima: 2027-01-08 18:00 COT");
+    expect(mensajes[0]).toBe("arranca: una corrida de lunes a viernes a las 18:00 COT (precios, fondo, dividendos, TRM y series, sin reintentos); la próxima: 2027-01-08 18:00 COT");
     expect(leer(deps.dir, "bucle")).toEqual({
       formato: "1", estado: "ESPERANDO", arranque: seg(cot("2027-01-08 17:58")), proxima: seg(cot("2027-01-08 18:00")), latido: seg(cot("2027-01-08 17:58")),
     });
@@ -221,12 +251,16 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
     f.soltar();
     await hasta(() => f.llamadas.length === 3);
     f.soltar();
+    await hasta(() => f.llamadas.length === 4);
+    f.soltar();
+    await hasta(() => f.llamadas.length === 5);
+    f.soltar();
     await b.esperar();
     ir("2027-01-08 18:02");
     await b.tic();
     expect(leer(deps.dir, "bucle")).toMatchObject({ estado: "ESPERANDO" });
-    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ modo: "bucle", resultado: "OK" });
-    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo", "dividendos"]);
+    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ modo: "bucle", resultado: "OK", trm: "0", series: "0" });
+    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo", "dividendos", "trm", "series"]);
   });
 
   it("sin reintentos: una corrida que falla no se repite hasta el lunes a las 18:00", async () => {
@@ -238,12 +272,12 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
       await b.tic();
       await b.esperar();
     }
-    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo", "dividendos"]);
-    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "1", fondo: "TIEMPO", dividendos: "0" });
+    expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios", "fondo", "dividendos", "trm", "series"]);
+    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "1", fondo: "TIEMPO", dividendos: "0", trm: "0", series: "0" });
     ir("2027-01-11 18:00");
     await b.tic();
     await b.esperar();
-    expect(f.llamadas).toHaveLength(6);
+    expect(f.llamadas).toHaveLength(10);
   });
 
   it("si arranca después de las 18:00, la de ese día no se recupera (la próxima es el día hábil siguiente)", async () => {
@@ -321,7 +355,7 @@ describe("crearBucle · programa, latido y sin reintentos", () => {
     await b.esperar();
     expect(leer(deps.dir, "bucle")).toMatchObject({ estado: "DETENIDO" });
     expect(f.llamadas.map((l) => l.tarea)).toEqual(["precios"]);
-    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "0", fondo: "DETENIDO", dividendos: "DETENIDO" });
+    expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ resultado: "FALLO", precios: "0", fondo: "DETENIDO", dividendos: "DETENIDO", trm: "DETENIDO", series: "DETENIDO" });
   });
 
   it("detener sin corrida en curso también deja DETENIDO", async () => {
@@ -337,14 +371,14 @@ describe("correrAhora · --ahora [--desde AAAA-MM-DD]", () => {
   it("una corrida ya: 0 si todo bien, con la huella en modo ahora", async () => {
     const { deps, falso } = dependencias();
     expect(await correrAhora(deps, [])).toBe(SALIDA.BIEN);
-    expect(falso.llamadas.map((l) => [l.tarea, l.args])).toEqual([["precios", []], ["fondo", []], ["dividendos", []]]);
+    expect(falso.llamadas.map((l) => [l.tarea, l.args])).toEqual([["precios", []], ["fondo", []], ["dividendos", []], ["trm", []], ["series", []]]);
     expect(leer(deps.dir, "ultima-corrida")).toMatchObject({ modo: "ahora", desde: "", resultado: "OK" });
   });
 
-  it("--desde: carga histórica desde ese día en precios y fondo (dividendos no lo recibe)", async () => {
+  it("--desde: carga histórica desde ese día en precios y fondo (dividendos, trm y series no lo reciben)", async () => {
     const { deps, falso } = dependencias();
     expect(await correrAhora(deps, ["--desde", "2019-08-23"])).toBe(SALIDA.BIEN);
-    expect(falso.llamadas.map((l) => l.args)).toEqual([["--desde", "2019-08-23"], ["--desde", "2019-08-23"], []]);
+    expect(falso.llamadas.map((l) => l.args)).toEqual([["--desde", "2019-08-23"], ["--desde", "2019-08-23"], [], [], []]);
   });
 
   it("aviso → 3 · fallo → 1", async () => {

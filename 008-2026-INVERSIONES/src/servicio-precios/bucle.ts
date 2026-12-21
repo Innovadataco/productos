@@ -138,7 +138,7 @@ export function crearBucle(deps: Dependencias): Bucle {
       });
   };
 
-  deps.registrar(`arranca: una corrida de lunes a viernes a las 18:00 COT (precios, fondo y luego dividendos, sin reintentos); la próxima: ${textoCot(new Date(proxima))}`);
+  deps.registrar(`arranca: una corrida de lunes a viernes a las 18:00 COT (precios, fondo, dividendos, TRM y series, sin reintentos); la próxima: ${textoCot(new Date(proxima))}`);
   if (!deps.credencial.ok) deps.registrar(deps.credencial.motivo);
 
   return {
