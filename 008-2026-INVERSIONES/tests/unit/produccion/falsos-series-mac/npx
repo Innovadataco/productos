@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# npx falso de series-diarias-mac.test.ts: no corre ningún exportador. Registra la llamada y el directorio de trabajo
+# (línea «npx-cwd») en FALSO_REGISTRO. Según el script que se le pide:
+#  - exportar-banrep.ts --serie S: sale con FALSO_NPX_RC_<S> (por omisión 0), escribe por stdout FALSO_NPX_CSV_<S>
+#    (por omisión una fila inventada) y por stderr FALSO_NPX_ERR_<S>;
+#  - exportar-ipc.ts: lo mismo con el sufijo IPC.
+# Cualquier otra cosa sale con 97.
+linea_falso="$(basename "$0")"; for a in "$@"; do linea_falso="$linea_falso"$'\t'"$a"; done; printf '%s\n' "$linea_falso" >>"$FALSO_REGISTRO" # una sola escritura: atómica entre procesos
+printf 'npx-cwd\t%s\n' "$PWD" >>"$FALSO_REGISTRO"
+clave=""; previo=""
+for a in "$@"; do
+  case "$a" in */exportar-ipc.ts | scripts/exportar-ipc.ts) clave="IPC" ;; esac
+  [ "$previo" != "--serie" ] || clave="$a"
+  previo="$a"
+done
+[ -n "$clave" ] || { echo "npx falso: no sé qué exportador es" >&2; exit 97; }
+csv="FALSO_NPX_CSV_$clave"; err="FALSO_NPX_ERR_$clave"; rc="FALSO_NPX_RC_$clave"
+if [ -n "${!csv+x}" ]; then printf '%s' "${!csv}"; else printf 'serie,fecha,valor\n%s,2026-12-01,1.5\n' "$clave"; fi
+[ -z "${!err:-}" ] || printf '%s\n' "${!err}" >&2
+exit "${!rc:-0}"

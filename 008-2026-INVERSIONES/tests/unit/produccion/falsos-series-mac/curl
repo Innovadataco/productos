@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# curl falso de series-diarias-mac.test.ts: nunca toca la red. Registra la llamada (tabulador entre argumentos) en
+# FALSO_REGISTRO. FALSO_CURL_RC: código de salida (por omisión 0); FALSO_CURL_HTTP: lo que imprime -w
+# «%{http_code}» (por omisión 200); FALSO_CURL_BODY: archivo que se copia al destino de -o, solo si el código es 0
+# (como curl -f, que no escribe nada si falla).
+linea_falso="$(basename "$0")"; for a in "$@"; do linea_falso="$linea_falso"$'\t'"$a"; done; printf '%s\n' "$linea_falso" >>"$FALSO_REGISTRO" # una sola escritura: atómica entre procesos
+salida=""; con_w=""; previo=""
+for a in "$@"; do
+  [ "$previo" != "-o" ] || salida="$a"
+  [ "$previo" != "-w" ] || con_w="$a"
+  previo="$a"
+done
+rc="${FALSO_CURL_RC:-0}"
+if [ "$rc" = "0" ] && [ -n "$salida" ] && [ -n "${FALSO_CURL_BODY:-}" ]; then cp "$FALSO_CURL_BODY" "$salida" || exit 97; fi
+[ -z "$con_w" ] || printf '%s' "${FALSO_CURL_HTTP:-200}"
+exit "$rc"
