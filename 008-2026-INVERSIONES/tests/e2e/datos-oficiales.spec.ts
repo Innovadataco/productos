@@ -20,14 +20,18 @@ import { emitirAccesoFamiliar } from "../../src/auth/familia";
 import { baseE2E, cerrarBaseE2E, sufijo } from "./cuentas";
 import { PaginaDatosOficiales, SERIES, TITULOS_GRAFICAS } from "./pagina-datos-oficiales";
 import { PaginaTablero } from "./pagina-tablero";
-import { ESPERADO } from "./sembrar-datos-oficiales";
+import { DECRETOS_EMISOR_E2E, DOMINIO_EMISOR_E2E, ESPERADO } from "./sembrar-datos-oficiales";
 import { enrolarEnPagina, pasarClave, test } from "./sesion";
 
 const ANCHO_CELULAR = { width: 375, height: 812 };
 const PIE = "Inversiones informa; no recomienda comprar ni vender.";
 const HOSTS = new Set(["www.datos.gov.co", "suameca.banrep.gov.co", "www.dane.gov.co"]);
-/** Las referencias oficiales de los decretos (la condición de C1). */
-const HOSTS_REFERENCIAS = new Set(["www.superfinanciera.gov.co", "www.bvc.com.co"]);
+/** Los hosts FIJOS de las referencias oficiales de los decretos: la SFC y la BVC, con el rótulo `data-fuente` de cada uno (D-042). */
+const FUENTE_DE_HOST: Readonly<Record<string, string>> = { "www.superfinanciera.gov.co": "SFC", "www.bvc.com.co": "BVC" };
+/** La especie ficticia que tiene dominio de emisor (la única: sembrar-datos-oficiales.ts) y sus dos decretos: el del emisor (enlace) y el de otro dominio (texto). */
+const ESPECIE_CON_EMISOR = "FICTF";
+const [DECRETO_DEL_EMISOR, DECRETO_DE_OTRO_DOMINIO] = DECRETOS_EMISOR_E2E;
+const DOMINIO_OTRO_E2E = new URL(DECRETO_DE_OTRO_DOMINIO.referencia).hostname;
 /** Las tablas del login y del TOTP: las únicas que una visita puede tocar (intentos, pre-sesión, último paso). */
 const TABLAS_DE_AUTENTICACION = new Set(["usuario", "intento_ingreso", "token_acceso", "codigo_recuperacion", "_prisma_migrations"]);
 
@@ -117,8 +121,8 @@ test.describe("pantalla de datos oficiales", () => {
 
     const proximos = p.tablaDecretos("Próximos ex-dividendos");
     await expect(proximos.getByRole("columnheader")).toHaveText(["Especie", "Decreto", "Valor por acción", "Fecha ex", "Fecha de pago", "Tenencia", "Bruto estimado", "Referencia oficial"]);
-    // Por fecha ex: FICTE (hoy + 2), FICTD (hoy + 12) y FICTI (hoy + 20).
-    await expect(proximos.getByRole("rowheader")).toHaveText(["FICTE", "FICTD", "FICTI"]);
+    // Por fecha ex: FICTE (hoy + 2), FICTF (hoy + 4 y hoy + 6: el del emisor y el de otro dominio), FICTD (hoy + 12) y FICTI (hoy + 20).
+    await expect(proximos.getByRole("rowheader")).toHaveText(["FICTE", "FICTF", "FICTF", "FICTD", "FICTI"]);
     const fictd = p.filaDecretos(proximos, "FICTD");
     await expect(fictd).toContainText("Ordinario · cuota 2");
     await expect(fictd).toContainText("$ 37,91");
@@ -142,20 +146,55 @@ test.describe("pantalla de datos oficiales", () => {
     await expect(ficti).toContainText("× −10 acciones = −$ 174,30");
     await expect(p.decretos.locator(".do-sin-tenencia")).toHaveText("1 decreto con fecha ex pasada no esperaba pago: no había acciones de la especie antes de la ex.");
 
+    // Ningún enlace sale hacia un host que no sea la SFC, la BVC o el dominio ficticio de SU especie (D-042): un host del emisor vale solo en la fila de la
+    // especie que lo tiene guardado, y su rótulo `data-fuente` dice quién lo respalda.
     const enlaces = p.decretos.getByRole("link");
     expect(await enlaces.count()).toBeGreaterThan(0);
+    const vistos = new Set<string>();
     for (const a of await enlaces.all()) {
       const href = new URL((await a.getAttribute("href")) ?? "");
+      const especie = (await a.locator("xpath=ancestor::tr").getByRole("rowheader").innerText()).trim();
+      const fuente = await a.getAttribute("data-fuente");
       expect(href.protocol).toBe("https:");
-      expect(HOSTS_REFERENCIAS.has(href.hostname), href.hostname).toBe(true);
+      const delEmisor = especie === ESPECIE_CON_EMISOR && href.hostname.endsWith(`.${DOMINIO_EMISOR_E2E}`);
+      expect(Object.hasOwn(FUENTE_DE_HOST, href.hostname) || delEmisor, `${especie}: host ${href.hostname}`).toBe(true);
+      expect(fuente, `${especie}: ${href.hostname}`).toBe(delEmisor ? "EMISOR" : FUENTE_DE_HOST[href.hostname]);
+      vistos.add(fuente ?? "");
       expect(((await a.getAttribute("rel")) ?? "").split(" ").sort()).toEqual(["noopener", "noreferrer"]);
       expect(await a.getAttribute("target")).toBeNull();
     }
+    // La siembra no pone ninguna página de la SFC en un decreto a futuro (la de FICTD cuota 1 es de una ex pasada y no sale en la tabla): salen BVC y EMISOR.
+    expect([...vistos].sort(), "los rótulos que salen en la página").toEqual(["BVC", "EMISOR"]);
+    await expect(p.decretos.locator(`a[href*="${DOMINIO_OTRO_E2E}"]`)).toHaveCount(0);
     expect(await page.content()).not.toMatch(/retenci[oó]n/i);
     // El glosario para la familia; en escritorio, la pista de deslizar la tabla no se muestra.
     await expect(p.decretos.locator("dl.do-glosario dt")).toHaveText(["Fecha ex", "Tenencia", "Bruto", "Neto", "Cuota", "Revisar"]);
     await expect(p.decretos.locator(".do-desliza").first()).toBeHidden();
     await expect(page.locator("footer.pie")).toHaveText(PIE);
+  });
+
+  test("referencia del emisor: la página del dominio de la especie sale como ENLACE rotulado EMISOR, con noopener y noreferrer", async ({ page }, info) => {
+    const p = await PaginaDatosOficiales.abrir(page, info);
+    const proximos = p.tablaDecretos("Próximos ex-dividendos");
+    const fila = p.filaDecretos(proximos, ESPECIE_CON_EMISOR).filter({ hasText: "cuota 1" });
+    await expect(fila).toHaveCount(1);
+    const enlace = fila.getByRole("link", { name: `Referencia oficial de ${ESPECIE_CON_EMISOR}, ordinario cuota 1 (sitio externo)` });
+    await expect(enlace).toHaveAttribute("href", DECRETO_DEL_EMISOR.referencia);
+    await expect(enlace).toHaveAttribute("data-fuente", "EMISOR");
+    expect(new URL((await enlace.getAttribute("href"))!).hostname).toBe(`ir.${DOMINIO_EMISOR_E2E}`);
+    expect(((await enlace.getAttribute("rel")) ?? "").split(" ").sort()).toEqual(["noopener", "noreferrer"]);
+    expect(await enlace.getAttribute("target")).toBeNull();
+  });
+
+  test("referencia de otro dominio: la página que no es del emisor de la especie sale como TEXTO, sin enlace", async ({ page }, info) => {
+    const p = await PaginaDatosOficiales.abrir(page, info);
+    const proximos = p.tablaDecretos("Próximos ex-dividendos");
+    const fila = p.filaDecretos(proximos, ESPECIE_CON_EMISOR).filter({ hasText: "cuota 2" });
+    await expect(fila).toHaveCount(1);
+    await expect(fila).toContainText(DECRETO_DE_OTRO_DOMINIO.referencia);
+    await expect(fila.getByRole("link")).toHaveCount(0);
+    await expect(fila.locator("a")).toHaveCount(0);
+    await expect(fila.locator("[data-fuente]")).toHaveCount(0);
   });
 
   test("cada gráfica: con el teclado el deslizador dice el último valor, y «Ver los datos» abre su tabla", async ({ page }, info) => {

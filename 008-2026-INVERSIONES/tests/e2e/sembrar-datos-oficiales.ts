@@ -16,9 +16,15 @@
  *     (las cargas de Trii, de hoy, no cubren la segunda) → PENDIENTE; FICTD con ex pasada y sin acciones → no esperaba
  *     pago (se cuenta aparte).
  * Sin órdenes ni pagos nuevos: el tablero, la conciliación y el plan no cambian, y las proyecciones solo leen los
- * decretos de las especies vivas (FICTI es incompleta). No toca nada de lo que miran las demás pantallas.
+ * decretos de las especies vivas (FICTI es incompleta).
+ * Y la referencia del EMISOR (INV-SPEC-17, D-042): FICTF, una especie con `"dominioEmisor"` = `emisor-ficticio.test` y dos decretos con ex a futuro:
+ * uno con una página del subdominio del emisor (`ir.emisor-ficticio.test`: sale ENLACE rotulado EMISOR) y otro con una página de OTRO dominio
+ * (`otro-emisor-ficticio.test`: la app no la respalda, sale TEXTO). Se siembran directo en la base, con el dueño de la base de pruebas (la columna
+ * solo la escribe el dueño; inv_app no puede) y no por importarDecretos, que rechazaría la segunda al escribir.
+ * No toca nada de lo que miran las demás pantallas.
  */
 import type { PrismaClient } from "@prisma/client";
+import { cifrarCrudo } from "../../src/cifrado/campos";
 import { serieDelCatalogo } from "../../src/datos-oficiales/catalogo";
 import { ENCABEZADO_DECRETOS } from "../../src/datos-oficiales/decretos/csv";
 import { importarDecretos } from "../../src/datos-oficiales/decretos/importar";
@@ -79,6 +85,35 @@ export const DECRETOS_E2E = [
   { especie: "FICTI", tipo: "ORDINARIO", cuota: 2, valor: "19.37", anuncio: -10, ex: 20, pago: 27, referencia: "https://www.bvc.com.co/ficticio/e2e-c6b-ficti-2" },
 ] as const;
 
+/** La especie ficticia con dominio de emisor y sus dos decretos (ex a futuro, entre FICTE y FICTD por fecha ex). Los dominios son `.test` (reservado, nunca resuelve). */
+export const DOMINIO_EMISOR_E2E = "emisor-ficticio.test";
+export const DECRETOS_EMISOR_E2E = [
+  { cuota: 1, valor: "11.11", anuncio: -5, ex: 4, pago: 11, referencia: "https://ir.emisor-ficticio.test/ficticio/e2e-spec17-decreto-1", enlace: true },
+  { cuota: 2, valor: "22.22", anuncio: -4, ex: 6, pago: 13, referencia: "https://otro-emisor-ficticio.test/ficticio/e2e-spec17-decreto-2", enlace: false },
+] as const;
+
+async function sembrarDecretosEmisor(db: PrismaClient, hoy: Date): Promise<void> {
+  const nemotecnico = "FICTF";
+  const dueno = await db.usuario.findFirstOrThrow({ where: { rol: "DUENO" }, select: { id: true } });
+  const { id: instrumentoId } = await db.instrumento.create({
+    data: { tipo: "ACCION", nemotecnico, nombre: "Especie ficticia FICTF (referencia del emisor del e2e)", dominioEmisor: DOMINIO_EMISOR_E2E },
+    select: { id: true },
+  });
+  const carga = await db.cargaArchivo.create({
+    data: { tipoFuente: "REGISTRO_DECRETOS", nombreArchivo: "decretos-emisor-e2e.ficticio.csv", sha256: "e".repeat(64), estado: "CARGADO", cargadoPorId: dueno.id },
+  });
+  for (const [k, d] of DECRETOS_EMISOR_E2E.entries()) {
+    const llave = { tipoFuente: "REGISTRO_DECRETOS" as const, claveNatural: `emisor${d.cuota}`.padStart(64, "0"), ocurrencia: 1 };
+    const fila = await db.filaFuente.create({ data: { ...llave, primeraCargaId: carga.id, primeraFilaNo: k + 1, crudo: cifrarCrudo({ especie: nemotecnico, valor: d.valor }, llave) } });
+    await db.dividendoDecretado.create({
+      data: {
+        filaFuenteId: fila.id, instrumentoId, tipo: "ORDINARIO", valorPorAccion: d.valor, cuota: d.cuota, referenciaOficial: d.referencia,
+        fechaAnuncio: sumarDias(hoy, d.anuncio), fechaEx: sumarDias(hoy, d.ex), fechaPago: sumarDias(hoy, d.pago),
+      },
+    });
+  }
+}
+
 async function sembrarDecretos(db: PrismaClient, hoy: Date): Promise<void> {
   for (const nemotecnico of ["FICTD", "FICTE"]) {
     await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico, nombre: `Especie ficticia ${nemotecnico} (decretos del e2e)` } });
@@ -100,4 +135,5 @@ export async function sembrarDatosOficiales(db: PrismaClient): Promise<void> {
   const fallas = r.series.filter((s) => s.fallo !== null).map((s) => s.codigo);
   if (fallas.length > 0) throw new Error(`No se guardaron las series del E2E: ${fallas.join(", ")}`);
   await sembrarDecretos(db, hoy);
+  await sembrarDecretosEmisor(db, hoy);
 }
