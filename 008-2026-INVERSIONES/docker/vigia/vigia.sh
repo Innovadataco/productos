@@ -7,6 +7,9 @@
 #  - la huella `intradia` del servicio de precios (/precios-estado, el volumen inv-008-precios-estado en solo lectura): si el
 #    ciclo de precios cada minuto quedó detenido hasta mañana (estado=LIMITADO con limitados >= 4: Yahoo bloqueó 4 veces
 #    seguidas), avisa una vez y avisa una vez cuando vuelve;
+#  - la huella `series` del mismo volumen (formato en src/servicio-precios/huella-series.ts): por cada serie oficial (TRM, TPM,
+#    IBR_3M_EA, IPC) avisa una vez cuando llega su `<s>_atrasada_desde` y una vez cuando vuelve al día; y avisa una vez si la
+#    huella no se recalcula en VIGIA_SERIES_HUELLA_MAX_S (4 días: el servicio la reescribe L-V). Sin huella o dañada, no avisa;
 #  - los OOM: el oom_kill JERÁRQUICO de /host/cgroup/system.slice/memory.events (driver systemd) o
 #    /host/cgroup/docker/memory.events (cgroupfs). Persiste aunque el scope del contenedor muerto se borre.
 #    Para identificar el contenedor mira además cada docker-<id>.scope: si su contador bajó, se recreó.
@@ -35,6 +38,8 @@ PEOR_MIB="${VIGIA_PEOR_MIB:-256}"
 PASADAS_OK="${VIGIA_PASADAS_OK:-3}"
 OOM_CALMA_S="${VIGIA_OOM_CALMA_S:-900}"
 INTERVALO_S="${VIGIA_INTERVALO_S:-60}"
+# La huella `series` se reescribe cada día hábil: con más de 4 días sin recalcularse (un puente largo cabe) el servicio no la mantiene.
+HUELLA_SERIES_MAX_S="${VIGIA_SERIES_HUELLA_MAX_S:-345600}"
 API="${TELEGRAM_API:-https://api.telegram.org}"
 # El comando de corte: la ruta de pausar-008.sh la pasan los scripts (derivada del clon). Si falta o no es una
 # ruta absoluta de caracteres [A-Za-z0-9_./-], el aviso lleva el marcador: la ruta real no va en el repo.
@@ -63,8 +68,8 @@ validar() {
   case "${TELEGRAM_CHAT_ID:-}" in
     '' | *[!0-9-]*) registrar "TELEGRAM_CHAT_ID falta o no es numérico: no arranca"; exit 64 ;;
   esac
-  for n in "$UMBRAL_MIB" "$PEOR_MIB" "$PASADAS_OK" "$OOM_CALMA_S" "$INTERVALO_S"; do
-    entero "$n" || { registrar "umbral, margen, pasadas, calma e intervalo deben ser enteros"; exit 64; }
+  for n in "$UMBRAL_MIB" "$PEOR_MIB" "$PASADAS_OK" "$OOM_CALMA_S" "$INTERVALO_S" "$HUELLA_SERIES_MAX_S"; do
+    entero "$n" || { registrar "umbral, margen, pasadas, calma, intervalo y tope de la huella de series deben ser enteros"; exit 64; }
   done
 }
 
@@ -184,12 +189,96 @@ revisar_intradia() {
   if enviar "$texto"; then rm -f "$bandera"; registrar "aviso de precios cada minuto resuelto enviado"; else registrar "no se pudo enviar el RESUELTO de precios cada minuto; se reintenta en la próxima pasada"; fi
 }
 
+# Series oficiales atrasadas: lee la huella `series` (clave=valor) que escribe el servicio de precios. Por serie (trm, tpm, ibr, ipc):
+# con `ahora >= <s>_atrasada_desde` (0 = sin datos) y sin bandera, UN aviso y crea `serie-<s>.avisado`; al día y con bandera, UN
+# RESUELTO y la borra. Si la huella lleva más de HUELLA_SERIES_MAX_S sin recalcularse, un aviso propio (`series-huella.avisado`) y, con
+# la huella vieja, no se evalúan las series (no se puede confiar en ellas). Sin huella (tmpfs vacío), huella dañada o envío fallido:
+# no cambia nada y se reintenta en la próxima pasada. Los textos no llevan valores ni instantes: solo nombre, último día y qué hacer.
+SERIES_HUELLA="trm tpm ibr ipc"
+clave_series() { awk -F= -v k="$1" '$1 == k { print $2; exit }' "$PRECIOS_DIR/series" 2>/dev/null; }
+
+series_validas() {
+  [ "$(clave_series formato)" = "1" ] || return 1
+  entero "$(clave_series calculado)" || return 1
+  # calculado entra a la aritmética de sh: con ceros a la izquierda sería octal (un 8 o un 9 mata el shell).
+  case "$(clave_series calculado)" in 0?*) return 1 ;; esac
+  for serie in $SERIES_HUELLA; do
+    entero "$(clave_series "${serie}_atrasada_desde")" || return 1
+    case "$(clave_series "${serie}_hasta")" in
+      '' | [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+nombre_serie() {
+  case "$1" in trm) printf 'TRM' ;; tpm) printf 'TPM' ;; ibr) printf 'IBR_3M_EA' ;; ipc) printf 'IPC' ;; esac
+}
+
+que_hacer_serie() {
+  case "$1" in
+    trm) printf '%s' 'el servicio de precios no pudo traer la TRM de la SFC; revise el log de inv-008-precios.' ;;
+    ipc) printf '%s' 'el DANE aún no publicó o la carga del Mac no corrió; revise el anexo del mes (produccion.md §11).' ;;
+    *) printf '%s' 'si BanRep bloquea, abra la URL pública en el navegador, guarde el XML y repita exportar-banrep con --archivo y el sobre (produccion.md §11).' ;;
+  esac
+}
+
+armar_aviso_serie() {
+  serie="$1"
+  hasta_s="$(clave_series "${serie}_hasta")"
+  printf '⚠️ Inversiones · serie oficial atrasada: %s\\n' "$(nombre_serie "$serie")"
+  printf 'Hora: %s\\n' "$(hora_cot)"
+  if [ -n "$hasta_s" ]; then printf 'Último día con dato: %s.\\n' "$hasta_s"; else printf 'Sin ningún dato en la base todavía.\\n'; fi
+  printf 'Qué hacer: %s\\n' "$(escapar_json "$(que_hacer_serie "$serie")")"
+  printf 'El vigía no actúa: solo avisa.'
+}
+
+# Una serie: avisa o resuelve según su bandera. `ahora_s` es el reloj de esta revisión.
+revisar_serie() {
+  serie="$1" ahora_s="$2"
+  bandera_s="$ESTADO_DIR/serie-$serie.avisado"
+  nombre_s="$(nombre_serie "$serie")"
+  if [ "$ahora_s" -ge "$(clave_series "${serie}_atrasada_desde")" ]; then
+    [ ! -e "$bandera_s" ] || return 0
+    if enviar "$(armar_aviso_serie "$serie")"; then : >"$bandera_s"; registrar "aviso de serie atrasada $nombre_s enviado"; else registrar "no se pudo enviar el aviso de serie atrasada $nombre_s; se reintenta en la próxima pasada"; fi
+    return 0
+  fi
+  [ -e "$bandera_s" ] || return 0
+  texto="$(printf '✅ RESUELTO · Inversiones · serie oficial %s\\nHora: %s\\nLa serie volvió al día.\\nEl vigía no actúa: solo avisa.' "$nombre_s" "$(hora_cot)")"
+  if enviar "$texto"; then rm -f "$bandera_s"; registrar "aviso de serie $nombre_s resuelto enviado"; else registrar "no se pudo enviar el RESUELTO de la serie $nombre_s; se reintenta en la próxima pasada"; fi
+}
+
+# La huella vieja: avisa una vez y el RESUELTO cuando se recalcula. Devuelve 0 si está vieja (no se evalúan las series).
+revisar_huella_series() {
+  bandera_h="$ESTADO_DIR/series-huella.avisado"
+  if [ $(($1 - $(clave_series calculado))) -gt "$HUELLA_SERIES_MAX_S" ]; then
+    [ -e "$bandera_h" ] && return 0
+    texto="$(printf '⚠️ Inversiones · la frescura de las series no se recalcula\\nHora: %s\\nLa huella series del servicio de precios lleva demasiado sin actualizarse: no se sabe si la TRM, la TPM, el IBR_3M_EA o el IPC están al día. Revise que inv-008-precios corra la tarea series (log de inv-008-precios).\\nEl vigía no actúa: solo avisa.' "$(hora_cot)")"
+    if enviar "$texto"; then : >"$bandera_h"; registrar "aviso de huella de series sin recalcular enviado"; else registrar "no se pudo enviar el aviso de huella de series sin recalcular; se reintenta en la próxima pasada"; fi
+    return 0
+  fi
+  if [ -e "$bandera_h" ]; then
+    texto="$(printf '✅ RESUELTO · Inversiones · frescura de las series\\nHora: %s\\nLa huella de las series volvió a recalcularse.\\nEl vigía no actúa: solo avisa.' "$(hora_cot)")"
+    if enviar "$texto"; then rm -f "$bandera_h"; registrar "aviso de huella de series resuelto enviado"; else registrar "no se pudo enviar el RESUELTO de la huella de series; se reintenta en la próxima pasada"; fi
+  fi
+  return 1
+}
+
+revisar_series() {
+  [ -r "$PRECIOS_DIR/series" ] || return 0
+  series_validas || { registrar "huella series dañada o de otro formato: no se avisa nada esta pasada"; return 0; }
+  ahora_h="$(date +%s)"
+  if revisar_huella_series "$ahora_h"; then return 0; fi
+  for serie in $SERIES_HUELLA; do revisar_serie "$serie" "$ahora_h" || true; done
+}
+
 guardar_estado() { printf '%s %s %s %s\n' "$1" "$2" "$3" "$4" >"$ESTADO_DIR/estado"; }
 
 pasada() {
   mkdir -p "$ESTADO_DIR"
   : >"$ESTADO_DIR/latido"
   revisar_intradia || true
+  revisar_series || true
   disponible_kb="$(leer_kb MemAvailable)"
   swap_kb="$(leer_kb SwapFree)"
   if ! entero "$disponible_kb" || ! entero "$swap_kb"; then
