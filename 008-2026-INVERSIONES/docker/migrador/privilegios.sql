@@ -115,8 +115,8 @@
 --          tarea `trm` solo vuelve a pedir los últimos 35); el retiro, solo de filas de la TRM con hasta de los últimos 40 días (inv_solo_retiro
 --          ya limita todo UPDATE a marcar el retiro, una vez). El retiro NO mira la fuente a propósito: el planificador retira los vigentes
 --          solapados de cualquier fuente (p. ej. una TRM de BanRep cargada por la vía B) y sin eso la exclusión impediría reemplazarla.
---          El disparador valor_serie_oficial_retiro corre antes que valor_serie_oficial_rol (PostgreSQL los ordena por nombre). Reversa por
---          código: DROP TRIGGER valor_serie_oficial_rol ON valor_serie_oficial; DROP FUNCTION inv_valor_serie_oficial_rol();
+--          El disparador valor_serie_oficial_retiro corre antes que valor_serie_oficial_rol (PostgreSQL los ordena por nombre). La reversa
+--          por código (quitar el disparador y su función) está en el encabezado de la migración 20261221030000_series_trm_precios.
 --          La leen inv_app (el SELECT general de arriba) e inv_ia (por columna); inv_alertas e inv_lectura no la tocan.
 --          Riesgo residual: con la clave de inv_precios se puede insertar una TRM falsa dentro de la banda, o retirar TRM vigentes y dejar días
 --          sin vigencia (la historia queda, y la lectura los marca como atrasados o sin cubrir); la base no puede cotejar con la SFC. Alcance
