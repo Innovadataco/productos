@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# node falso de series-diarias-mac.test.ts: solo contesta --version (FALSO_NODE_VERSION, por omisión v22.11.0).
+linea_falso="$(basename "$0")"; for a in "$@"; do linea_falso="$linea_falso"$'\t'"$a"; done; printf '%s\n' "$linea_falso" >>"$FALSO_REGISTRO" # una sola escritura: atómica entre procesos
+[ "${1:-}" = "--version" ] || { echo "node falso: solo --version" >&2; exit 97; }
+printf '%s\n' "${FALSO_NODE_VERSION:-v22.11.0}"

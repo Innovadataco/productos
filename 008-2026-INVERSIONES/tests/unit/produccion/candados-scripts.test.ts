@@ -5,7 +5,9 @@
 //  2. un nombre pi-, bi-, gesmovil o hermes en CUALQUIER comando de docker (ni siquiera de lectura: el OOM
 //     de PI se lee del cgroup jerárquico, sin Docker);
 //  3. un `docker compose` que no salga de la variable COMPOSE (proyecto inv-008-prod);
-//  4. ufw, systemctl (salvo --user), /etc/, crontab, iptables o cloudflared.
+//  4. ufw, systemctl (salvo --user), /etc/, crontab, iptables o cloudflared;
+//  5. (mac-launchd, solo los scripts que corren en el Mac) launchctl, osascript, LaunchAgents, tg.sh, api.telegram.org o
+//     TELEGRAM_BOT_TOKEN: la tarea programada la instala el Líder y el aviso de la carga diaria es solo su log.
 // Cada regla tiene su control positivo: si el revisor deja de morder, la prueba se pone en rojo.
 import { readdirSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -29,6 +31,13 @@ const SCRIPTS = [
   "docker/migrar.sh",
   "docker/migrador/cargar.sh",
 ];
+
+// Scripts que corren en el Mac (no en el VPS). series-diarias-mac.sh NO va en SCRIPTS: no carga produccion-comun.sh (corre
+// bajo launchd con su propia configuración y no toca Docker ni el árbol del VPS), y la prueba «todo script de producción
+// carga produccion-comun.sh» lo exige de todos los de SCRIPTS. Aquí se le aplican las mismas reglas de arriba más mac-launchd;
+// su candado propio (texto, opciones de curl, comando fijo de SSH, umask) está en series-diarias-mac.candado.test.ts.
+const SCRIPTS_MAC = ["scripts/series-diarias-mac.sh", "scripts/armar-sobre.sh"];
+const MAC_LAUNCHD = /\blaunchctl\b|\bosascript\b|LaunchAgents|\btg\.sh\b|api\.telegram\.org|TELEGRAM_BOT_TOKEN/;
 
 type Hallazgo = { regla: string; linea: number; texto: string };
 
@@ -68,6 +77,7 @@ function revisar(archivo: string, contenido: string): Hallazgo[] {
     }
     if (/\bufw\b|\biptables\b|\bcrontab\b|\bcloudflared\b|\/etc\//.test(texto)) agregar("sistema");
     if (/\bsystemctl\b(?!\s+--user)/.test(texto)) agregar("sistema");
+    if (SCRIPTS_MAC.includes(archivo) && MAC_LAUNCHD.test(texto)) agregar("mac-launchd");
   });
   return hallazgos;
 }
@@ -75,6 +85,12 @@ function revisar(archivo: string, contenido: string): Hallazgo[] {
 describe("candados de los scripts de producción", () => {
   for (const archivo of SCRIPTS) {
     it(`${archivo}: sin docker global, sin tocar PI, BI, Gesmovil ni Hermes, sin tocar el sistema`, () => {
+      expect(revisar(archivo, leer008(archivo))).toEqual([]);
+    });
+  }
+
+  for (const archivo of SCRIPTS_MAC) {
+    it(`${archivo} (corre en el Mac): sin launchctl, osascript, LaunchAgents ni Telegram, y con las mismas reglas de arriba`, () => {
       expect(revisar(archivo, leer008(archivo))).toEqual([]);
     });
   }
@@ -185,6 +201,28 @@ describe("controles positivos del revisor (si dejan de morder, el candado no sir
       expect(revisar(archivo, linea).map((h) => h.regla)).toContain(regla);
     });
   }
+
+  // mac-launchd: solo los scripts del Mac, y solo en líneas de código.
+  const macLaunchd: Array<[string, string]> = [
+    ["launchctl kickstart -k gui/501/com.ejemplo.series", "scripts/series-diarias-mac.sh"],
+    ["launchctl bootstrap gui/501 x.plist", "scripts/armar-sobre.sh"],
+    ["osascript -e 'display notification \"x\"'", "scripts/series-diarias-mac.sh"],
+    ['cp x.plist "$HOME/Library/LaunchAgents/"', "scripts/series-diarias-mac.sh"],
+    ['"$HOME/bin/tg.sh" "aviso"', "scripts/series-diarias-mac.sh"],
+    ['curl -fsS "https://api.telegram.org/botX/sendMessage"', "scripts/series-diarias-mac.sh"],
+    ['echo "$TELEGRAM_BOT_TOKEN"', "scripts/armar-sobre.sh"],
+  ];
+  for (const [linea, archivo] of macLaunchd) {
+    it(`detecta «${linea}» en ${archivo} (mac-launchd)`, () => {
+      expect(revisar(archivo, linea).map((h) => h.regla)).toContain("mac-launchd");
+    });
+  }
+
+  it("mac-launchd: pasa en un comentario, y no se aplica a los scripts del VPS (que ya tienen sus reglas)", () => {
+    expect(revisar("scripts/series-diarias-mac.sh", "# no usa launchctl ni osascript ni tg.sh")).toEqual([]);
+    expect(revisar("scripts/series-diarias-mac.sh", 'ssh -o BatchMode=yes destino "$remoto" <"$sobre"')).toEqual([]);
+    expect(revisar("scripts/desplegar-prod.sh", "launchctl list").map((h) => h.regla)).not.toContain("mac-launchd");
+  });
 
   it("deja pasar lo permitido: COMPOSE, stats de los ids del proyecto, systemctl --user y comentarios", () => {
     expect(revisar("scripts/medir-memoria.sh", 'docker stats --no-stream $ids')).toEqual([]);
