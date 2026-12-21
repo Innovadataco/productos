@@ -625,6 +625,11 @@ describe("vigía · series atrasadas (huella `series` del servicio de precios)",
       ["un atrasada_desde ausente", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^tpm_atrasada_desde=\d+\n/m, "")],
       ["un hasta que no es una fecha", () => huella({ atrasadaDesde: { trm: atrasada() }, hasta: { ibr: "2026-12-1x" } })],
       ["un archivo vacío", () => ""],
+      ["calculado de 20 dígitos (desbordaría la aritmética de sh)", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^calculado=\d+/m, "calculado=99999999999999999999")],
+      ["calculado de 13 dígitos (tope de largo: 12)", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^calculado=\d+/m, "calculado=1000000000000")],
+      ["un atrasada_desde de 20 dígitos", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^ipc_atrasada_desde=\d+/m, "ipc_atrasada_desde=99999999999999999999")],
+      ["un atrasada_desde de 13 dígitos (tope de largo: 12)", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^ipc_atrasada_desde=\d+/m, "ipc_atrasada_desde=1000000000000")],
+      ["calculado dos días en el futuro (la huella «vieja» nunca se detectaría)", () => huella({ calculado: ahoraS() + 2 * DIA, atrasadaDesde: { trm: atrasada() } })],
     ];
     for (const [que, texto] of dañadas) {
       it(`${que}: sin aviso, sin bandera y la pasada sale en 0`, async () => {
@@ -638,7 +643,80 @@ describe("vigía · series atrasadas (huella `series` del servicio de precios)",
       });
     }
 
-    it("una huella dañada NO resuelve un aviso abierto: la bandera queda y el RESUELTO llega cuando la huella vuelve sana", async () => {
+    describe("una huella con un entero desmesurado no mata al vigía: la pasada sigue con la memoria", () => {
+    const desmesuradas: ReadonlyArray<readonly [string, () => string]> = [
+      ["calculado de 20 dígitos", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^calculado=\d+/m, "calculado=99999999999999999999")],
+      ["un atrasada_desde de 20 dígitos", () => huella({ atrasadaDesde: { trm: atrasada() } }).replace(/^trm_atrasada_desde=\d+/m, "trm_atrasada_desde=99999999999999999999")],
+    ];
+    for (const [que, texto] of desmesuradas) {
+      it(`${que}: sale 0, no avisa series y un aviso de memoria de la misma pasada SÍ llega`, async () => {
+        mensajes = [];
+        const { v, escribir, pasada, bandera } = conHuellaSeries();
+        escribir(texto());
+        v.fijarMemoria(900);
+        const r = await pasada();
+        expect(r.status, r.stderr).toBe(0);
+        expect(textos().filter((t) => /serie oficial|series/i.test(t))).toHaveLength(0);
+        expect(textos().filter((t) => /ALERTA/.test(t) && /MemAvailable/.test(t))).toHaveLength(1);
+        for (const s of SERIES) expect(bandera(`serie-${s}.avisado`)).toBe(false);
+        expect(bandera("series-huella.avisado")).toBe(false);
+        expect(r.stderr).not.toMatch(/Illegal number|arithmetic|overflow/i);
+      });
+    }
+  });
+
+  it("calculado en el futuro (ahora + 2 días) es huella dañada: no resuelve ni avisa ni toca banderas abiertas", async () => {
+    mensajes = [];
+    const { escribir, pasada, bandera } = conHuellaSeries();
+    escribir(huella({ atrasadaDesde: { trm: atrasada() } }));
+    await pasada();
+    expect(textos()).toHaveLength(1);
+    expect(bandera("serie-trm.avisado")).toBe(true);
+    escribir(huella({ calculado: ahoraS() + 2 * DIA }));
+    expect((await pasada()).status).toBe(0);
+    expect(textos()).toHaveLength(1);
+    expect(bandera("serie-trm.avisado")).toBe(true);
+    expect(bandera("series-huella.avisado")).toBe(false);
+  });
+
+  it("calculado una hora en el futuro (deriva de reloj) es sana y se evalúa", async () => {
+    mensajes = [];
+    const { escribir, pasada } = conHuellaSeries();
+    escribir(huella({ calculado: ahoraS() + 3600, atrasadaDesde: { trm: atrasada() } }));
+    expect((await pasada()).status).toBe(0);
+    expect(textos()).toHaveLength(1);
+    expect(textos()[0]).toMatch(/TRM/);
+  });
+
+  it("un atrasada_desde de exactamente 12 dígitos es válido (al día) y las demás series se evalúan", async () => {
+    mensajes = [];
+    const { escribir, pasada } = conHuellaSeries();
+    escribir(huella({ atrasadaDesde: { trm: 999999999999, tpm: atrasada() } }));
+    expect((await pasada()).status).toBe(0);
+    expect(textos()).toHaveLength(1);
+    expect(textos()[0]).toMatch(/TPM/);
+  });
+
+  it("un archivo con líneas de ruido (sin =, vacías, comentarios, claves repetidas) sigue siendo válido si el formato lo es", async () => {
+    mensajes = [];
+    const { escribir, pasada } = conHuellaSeries();
+    escribir(huella({ atrasadaDesde: { trm: atrasada() }, extra: "ruido sin igual\n\n# comentario\nxyz=1\ntrm_hasta=2020-01-01\n" }));
+    expect((await pasada()).status).toBe(0);
+    expect(textos()).toHaveLength(1);
+    expect(textos()[0]).toMatch(/TRM/);
+    expect(textos()[0]).toContain("2026-12-18");
+  });
+
+  it("solo se lee el comienzo del archivo (4 KiB): una huella válida seguida de basura enorme sigue evaluándose", async () => {
+    mensajes = [];
+    const { escribir, pasada } = conHuellaSeries();
+    escribir(huella({ atrasadaDesde: { trm: atrasada() }, extra: `${"basura=".concat("x".repeat(200), "\n").repeat(200)}` }));
+    expect((await pasada()).status).toBe(0);
+    expect(textos()).toHaveLength(1);
+    expect(textos()[0]).toMatch(/TRM/);
+  });
+
+  it("una huella dañada NO resuelve un aviso abierto: la bandera queda y el RESUELTO llega cuando la huella vuelve sana", async () => {
       mensajes = [];
       const { escribir, pasada, bandera } = conHuellaSeries();
       escribir(huella({ atrasadaDesde: { trm: atrasada() } }));

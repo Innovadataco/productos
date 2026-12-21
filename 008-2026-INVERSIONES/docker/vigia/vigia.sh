@@ -59,6 +59,9 @@ fi
 hora_cot() { TZ=COT5 date '+%Y-%m-%d %H:%M COT'; }
 registrar() { printf '%s [vigia] %s\n' "$(hora_cot)" "$*" >&2; }
 entero() { case "${1:-}" in '' | *[!0-9]*) return 1 ;; esac; }
+# Entero de la huella: la escribe el contenedor con salida a internet (el comprometible), así que además de dígitos lleva tope de
+# largo (12): uno más largo desborda la aritmética de sh, que mata el vigía entero.
+entero_huella() { entero "${1:-}" && [ "${#1}" -le 12 ]; }
 leer_kb() { awk -v c="$1:" '$1 == c { print $2; exit }' "$MEMINFO" 2>/dev/null; }
 escapar_json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
@@ -195,15 +198,22 @@ revisar_intradia() {
 # la huella vieja, no se evalúan las series (no se puede confiar en ellas). Sin huella (tmpfs vacío), huella dañada o envío fallido:
 # no cambia nada y se reintenta en la próxima pasada. Los textos no llevan valores ni instantes: solo nombre, último día y qué hacer.
 SERIES_HUELLA="trm tpm ibr ipc"
-clave_series() { awk -F= -v k="$1" '$1 == k { print $2; exit }' "$PRECIOS_DIR/series" 2>/dev/null; }
+# El archivo se lee UNA sola vez por pasada (4 KiB) a HUELLA_TXT: se valida y se usa esa misma copia (sin TOCTOU: el contenedor
+# comprometible podría cambiar el archivo entre dos lecturas).
+HUELLA_TXT=""
+leer_huella_series() { HUELLA_TXT="$(head -c 4096 "$PRECIOS_DIR/series" 2>/dev/null)"; }
+clave_series() { printf '%s\n' "$HUELLA_TXT" | awk -F= -v k="$1" '$1 == k { print $2; exit }'; }
 
+# `$1` = ahora (segundos). Una huella con `calculado` más de un día en el futuro no es creíble: la «vieja» nunca se detectaría.
 series_validas() {
   [ "$(clave_series formato)" = "1" ] || return 1
-  entero "$(clave_series calculado)" || return 1
+  calculado_v="$(clave_series calculado)"
+  entero_huella "$calculado_v" || return 1
   # calculado entra a la aritmética de sh: con ceros a la izquierda sería octal (un 8 o un 9 mata el shell).
-  case "$(clave_series calculado)" in 0?*) return 1 ;; esac
+  case "$calculado_v" in 0?*) return 1 ;; esac
+  [ "$calculado_v" -le $(($1 + 86400)) ] || return 1
   for serie in $SERIES_HUELLA; do
-    entero "$(clave_series "${serie}_atrasada_desde")" || return 1
+    entero_huella "$(clave_series "${serie}_atrasada_desde")" || return 1
     case "$(clave_series "${serie}_hasta")" in
       '' | [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
       *) return 1 ;;
@@ -228,7 +238,7 @@ armar_aviso_serie() {
   hasta_s="$(clave_series "${serie}_hasta")"
   printf '⚠️ Inversiones · serie oficial atrasada: %s\\n' "$(nombre_serie "$serie")"
   printf 'Hora: %s\\n' "$(hora_cot)"
-  if [ -n "$hasta_s" ]; then printf 'Último día con dato: %s.\\n' "$hasta_s"; else printf 'Sin ningún dato en la base todavía.\\n'; fi
+  if [ -n "$hasta_s" ]; then printf 'Último día con dato: %s.\\n' "$(escapar_json "$hasta_s")"; else printf 'Sin ningún dato en la base todavía.\\n'; fi
   printf 'Qué hacer: %s\\n' "$(escapar_json "$(que_hacer_serie "$serie")")"
   printf 'El vigía no actúa: solo avisa.'
 }
@@ -266,8 +276,9 @@ revisar_huella_series() {
 
 revisar_series() {
   [ -r "$PRECIOS_DIR/series" ] || return 0
-  series_validas || { registrar "huella series dañada o de otro formato: no se avisa nada esta pasada"; return 0; }
+  leer_huella_series
   ahora_h="$(date +%s)"
+  series_validas "$ahora_h" || { registrar "huella series dañada o de otro formato: no se avisa nada esta pasada"; return 0; }
   if revisar_huella_series "$ahora_h"; then return 0; fi
   for serie in $SERIES_HUELLA; do revisar_serie "$serie" "$ahora_h" || true; done
 }
