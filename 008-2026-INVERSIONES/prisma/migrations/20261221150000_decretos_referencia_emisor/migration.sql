@@ -1,9 +1,10 @@
 -- INV-SPEC-17 / D-042 · la referencia oficial de un decreto puede ser la página del emisor de la especie, y la especie guarda su dominio.
 -- Se escribió a mano: Prisma no modela los CHECK. La columna sí está en schema.prisma (Instrumento.dominioEmisor).
 --
--- VA CON LAS CARGAS DETENIDAS (pausar-008.sh / reanudar-008.sh; docs/despliegue/produccion.md) y la despliega el Líder de Fábrica, no esta sesión
--- de desarrollo: el ADD CONSTRAINT revisa toda la tabla de decretos y, como las demás migraciones, falla si no consigue el candado en 5 s
--- (lock_timeout) en vez de dejar esperando a las escrituras. Una sola transacción: o entra todo o no entra nada.
+-- VA SIN CARGAS EN CURSO y la despliega el Líder de Fábrica con desplegar-prod.sh, no esta sesión de desarrollo. NO se pausa antes: desplegar-prod.sh se
+-- niega si existe la marca de pausa. El propio despliegue toma el candado propio (una carga en curso lo tiene: el despliegue no arranca) y, al migrar, baja
+-- la app y el respaldo diario (docs/despliegue/produccion.md, §4 paso 3 y §10). El ADD CONSTRAINT revisa toda la tabla de decretos y, como las demás
+-- migraciones, falla si no consigue el candado en 5 s (lock_timeout) en vez de dejar esperando a las escrituras. Una sola transacción: o entra todo o no entra nada.
 --
 -- (a) instrumento."dominioEmisor": texto NULO y SIN valor por omisión (la gran mayoría de las especies no tiene dominio; un fondo nunca lo tiene).
 --     Lo escribe SOLO el dueño de la base (inv_dueno, un UPDATE puntual del Líder con autorización de Jelk); inv_app lo LEE con su SELECT general
