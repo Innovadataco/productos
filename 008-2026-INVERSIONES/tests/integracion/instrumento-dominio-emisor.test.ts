@@ -123,7 +123,11 @@ describe("instrumento_dominio_emisor_chk · el formato del dominio", () => {
       await tx.$executeRawUnsafe(`INSERT INTO instrumento (id, tipo, nemotecnico, nombre) VALUES ('${id}', 'ACCION', 'FICTD${unico()}', 'Ficticia')`);
       await tx.$executeRaw`UPDATE instrumento SET "dominioEmisor" = 'emisor-ficticio.test' WHERE id = ${id}`;
       const carga = `car-dom-${unico()}`;
-      await tx.$executeRawUnsafe(`INSERT INTO carga_archivo (id, "tipoFuente", "nombreArchivo", sha256, estado) VALUES ('${carga}', 'REGISTRO_DECRETOS', 'x.ficticio.csv', '${"e".repeat(64)}', 'CARGADO')`);
+      const dueno = `usu-dom-${unico()}`;
+      await tx.$executeRawUnsafe(`INSERT INTO usuario (id, email, rol) VALUES ('${dueno}', 'dominio-${unico()}@ejemplo.invalid', 'DUENO')`);
+      await tx.$executeRawUnsafe(
+        `INSERT INTO carga_archivo (id, "tipoFuente", "nombreArchivo", sha256, estado, "cargadoPorId") VALUES ('${carga}', 'REGISTRO_DECRETOS', 'x.ficticio.csv', '${"e".repeat(64)}', 'CARGADO', '${dueno}')`,
+      );
       const ff = `ff-dom-${unico()}`;
       await tx.$executeRawUnsafe(`INSERT INTO fila_fuente (id, "tipoFuente", "claveNatural", ocurrencia, "primeraCargaId", "primeraFilaNo", crudo) VALUES ('${ff}', 'REGISTRO_DECRETOS', '${unico().padEnd(64, "0")}', 1, '${carga}', 2, '{}')`);
       await tx.$executeRawUnsafe(

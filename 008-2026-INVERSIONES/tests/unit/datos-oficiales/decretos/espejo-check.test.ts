@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CUOTA_MAX, CUOTA_MIN, ESCALA_VALOR, MAX_NOTA, MAX_REFERENCIA, REFERENCIAS_OFICIALES } from "@/datos-oficiales/decretos/filas";
+import { RUTA_SEGURA } from "@/datos-oficiales/decretos/dominio-emisor";
 import { MONEDAS_DECRETO } from "@/datos-oficiales/decretos/moneda";
 import { DOMINIOS_BUENOS } from "./dominio-emisor.casos";
 
@@ -77,6 +78,19 @@ describe("decretos · el lector es espejo de las reglas de la base", () => {
       "https://EMISOR-FICTICIO.TEST/x", "https://emisor-ficticio.test./x", "https://192.0.2.10/x", "https://[2001:db8::1]/x", "http://emisor-ficticio.test/x",
       "https://emisor-ficticio.test", "https://emisor-ficticio.test/", "https://emisor-ficticio.test/x y", "https://emisor-ficticio.test/x\ty", "https://localhost/x",
     ]) expect(https.test(mala), JSON.stringify(mala)).toBe(false);
+  });
+
+  it("la ruta segura de la app (dominio-emisor.ts) es EXACTAMENTE el conjunto de caracteres de ruta del CHECK, sin «@» ni uno más ni uno menos", () => {
+    const vigente = restriccionVigente("dividendo_decretado_referencia_chk");
+    const clase = /(\[[^\]]+\])\+\$$/.exec([...vigente!.texto.matchAll(/~ '([^']+)'/g)][0]![1]!)?.[1];
+    expect(clase, "el patrón https del CHECK no termina en una clase de caracteres de ruta").toBeDefined();
+    const delCheck = new RegExp(`^${clase}$`);
+    expect(delCheck.test("@")).toBe(false);
+    expect(RUTA_SEGURA.test("@")).toBe(false);
+    for (let c = 0; c < 0x250; c += 1) {
+      const ch = String.fromCodePoint(c);
+      expect(RUTA_SEGURA.test(ch), `U+${c.toString(16)} ${JSON.stringify(ch)}`).toBe(delCheck.test(ch));
+    }
   });
 
   it("la cuota, la nota y la escala del valor por acción", () => {

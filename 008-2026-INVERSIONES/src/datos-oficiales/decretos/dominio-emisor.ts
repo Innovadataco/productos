@@ -26,11 +26,11 @@ const ULTIMA_ETIQUETA = /^[a-z]{2,63}$/;
 const PRIMERA_GENERICA: ReadonlySet<string> = new Set(["com", "net", "org", "gov", "gob", "edu", "mil", "nom", "co", "ac"]);
 const RADICADO_SFC = /^sfc:[A-Za-z0-9._-]{1,60}$/;
 /**
- * Los caracteres que se admiten en la ruta, la consulta y el ancla: los del CHECK de la base más «@» (que el analizador deja tal cual y no cambia el
- * host: lo que ya vale como forma lo corta el lector con el formato de la base). Las que el analizador deja pasar sin codificar y que no son de
- * una página corriente (la barra vertical, el acento circunflejo, los corchetes…) no.
+ * Los caracteres que se admiten en la ruta, la consulta y el ancla: EXACTAMENTE los del CHECK de la base (dividendo_decretado_referencia_chk), sin «@» ni
+ * ningún otro. Las que el analizador deja pasar sin codificar y que no son de una página corriente (la arroba, la barra vertical, el acento circunflejo, los
+ * corchetes…) no. tests/unit/datos-oficiales/decretos/espejo-check.test.ts ata este conjunto al de la migración.
  */
-const RUTA_SEGURA = /^[A-Za-z0-9._~/?=&%#:+@-]+$/;
+export const RUTA_SEGURA = /^[A-Za-z0-9._~/?=&%#:+-]+$/;
 const SOLO_DIGITOS_Y_PUNTOS = /^[0-9.]+$/;
 
 const rechazo = (motivo: string): ResultadoDominio => ({ ok: false, motivo });

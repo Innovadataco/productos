@@ -244,19 +244,9 @@ export async function leerVersiones(db: Db, instrumentoIds: readonly string[]): 
   return porClave;
 }
 
-/**
- * Lo mínimo del acceso a `instrumento` que necesita `leerDominios`. `dominioEmisor` (D-042) es una columna que la migración de F3 crea y que el cliente de
- * Prisma generado todavía no conoce: hasta que F3 regenere el cliente, el acceso se tipa con esta interfaz (un cast documentado, en una sola línea) y no con
- * `any`. Con F3, el cliente trae la columna: se sustituye `instrumentoConDominio(db)` por `db.instrumento` y se borra esta interfaz (la llamada no cambia).
- */
-interface InstrumentoConDominio {
-  findMany(args: { readonly where: { readonly id: { readonly in: string[] } }; readonly select: { readonly id: true; readonly dominioEmisor: true } }): Promise<{ readonly id: string; readonly dominioEmisor: string | null }[]>;
-}
-const instrumentoConDominio = (db: Db): InstrumentoConDominio => db.instrumento as unknown as InstrumentoConDominio;
-
 /** El dominio del emisor de las especies de las filas, por id (null si la especie no lo tiene), en una sola consulta con solo `id` y `dominioEmisor`. */
 export async function leerDominios(db: Db, instrumentoIds: readonly string[]): Promise<DominiosEmisor> {
-  const filas = await instrumentoConDominio(db).findMany({ where: { id: { in: [...new Set(instrumentoIds)] } }, select: { id: true, dominioEmisor: true } });
+  const filas = await db.instrumento.findMany({ where: { id: { in: [...new Set(instrumentoIds)] } }, select: { id: true, dominioEmisor: true } });
   return new Map(filas.map((f) => [f.id, f.dominioEmisor]));
 }
 

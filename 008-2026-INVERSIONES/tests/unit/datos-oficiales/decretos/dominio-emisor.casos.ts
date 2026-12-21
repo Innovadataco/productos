@@ -44,12 +44,12 @@ export const RECHAZADAS: readonly CasoReferencia[] = [
   { referencia: "https://ir.www.bvc.com.co/x", con: null, buenaForma: true, caso: "un subdominio de la BVC (los hosts de la SFC y la BVC son exactos)" },
   { referencia: "https://otro.test/emisor-ficticio.test", con: null, buenaForma: true, caso: "el dominio del emisor solo en la ruta" },
   { referencia: "https://otro.test/x?u=emisor-ficticio.test", con: null, buenaForma: true, caso: "el dominio del emisor solo en la consulta" },
-  { referencia: "https://emisor-ficticio.test.otro.test/@emisor-ficticio.test/x", con: null, buenaForma: true, caso: "el dominio del emisor como arroba falsa en la ruta" },
   // Mal formadas.
   { referencia: "https://usuario@emisor-ficticio.test/x", con: null, buenaForma: false, caso: "con usuario" },
   { referencia: "https://usuario:clave@emisor-ficticio.test/x", con: null, buenaForma: false, caso: "con usuario y clave" },
   { referencia: "https://:clave@emisor-ficticio.test/x", con: null, buenaForma: false, caso: "con clave y sin usuario" },
   { referencia: "https://emisor-ficticio.test@otro.test/x", con: null, buenaForma: false, caso: "el dominio del emisor como usuario de otro host" },
+  { referencia: "https://emisor-ficticio.test.otro.test/@emisor-ficticio.test/x", con: null, buenaForma: false, caso: "el dominio del emisor como arroba falsa en la ruta (la «@» no es de la ruta segura: la del CHECK de la base)" },
   { referencia: "https://emisor-ficticio.test:8443/x", con: null, buenaForma: false, caso: "con puerto" },
   { referencia: "https://emisor-ficticio.test:443/x", con: null, buenaForma: false, caso: "con el puerto por defecto escrito" },
   { referencia: "https://emisor-ficticio.test:/x", con: null, buenaForma: false, caso: "con los dos puntos y sin puerto" },
