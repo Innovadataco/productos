@@ -47,6 +47,7 @@ describe("textos de /datos-oficiales", () => {
   it("el candado muerde", () => {
     for (const frase of ["Compre dólares", "Le conviene vender", "Mantenga sus acciones", "Debería esperar", "Señal de compra"]) expect(frase).toMatch(PROHIBIDO);
     expect("A mano: la carga el dueño (vía B)").not.toMatch(PROHIBIDO);
+    expect("Automática: la trae el servicio de precios (lunes a viernes)").not.toMatch(PROHIBIDO);
     expect("Corre npx tsx scripts/importar-series.ts").toMatch(COMANDO);
     expect('<td aria-label="Retención en la fuente">').toMatch(RETENCION);
     expect("Diferencia bruto − neto").not.toMatch(RETENCION);

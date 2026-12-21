@@ -67,7 +67,7 @@ export interface SerieBase {
   /** Decimales que publica la fuente: la cifra se completa a esta escala (nunca se trunca). */
   readonly escala: number;
   readonly vigencia: FormaVigencia;
-  readonly entrada: "VIA_B";
+  readonly entrada: "VIA_B" | "SERVICIO";
   readonly umbralDias: number;
   readonly ventana: Ventana;
 }

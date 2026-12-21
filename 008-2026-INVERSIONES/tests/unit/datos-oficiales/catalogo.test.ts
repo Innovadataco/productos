@@ -52,8 +52,13 @@ describe("catálogo de series oficiales · decisión P1", () => {
     ]);
   });
 
-  it("las cuatro entran por la vía B (el servicio de la TRM, C7, no está en esta versión)", () => {
-    expect(new Set(CATALOGO.map((s) => s.entrada))).toEqual(new Set(["VIA_B"]));
+  it("la TRM entra por el servicio de precios; TPM, IBR e IPC siguen por la vía B", () => {
+    expect(CATALOGO.map((s) => [s.codigo, s.entrada])).toEqual([
+      ["TRM", "SERVICIO"],
+      ["TPM", "VIA_B"],
+      ["IBR_3M_EA", "VIA_B"],
+      ["IPC_INDICE", "VIA_B"],
+    ]);
   });
 
   it("solo la TRM se publica por adelantado; los umbrales de frescura sugeridos por el plan (TRM 3, TPM e IBR 7, IPC 45)", () => {

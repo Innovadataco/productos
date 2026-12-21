@@ -73,9 +73,17 @@ describe("cada tarjeta", () => {
     expect(pares(t)).toEqual([
       ["Fuente", `${TRM.origen} ${externo(TRM.nombre)} sfc:32sa-8pi3`],
       ["Traído el", "16-mar-2021 a las 18:41 (hora de Colombia)"],
-      ["Cómo entra", "A mano: la carga el dueño (vía B)"],
+      ["Cómo entra", "Automática: la trae el servicio de precios (lunes a viernes)"],
       ["Frescura", "Su vigencia todavía corre."],
     ]);
+  });
+
+  it("TPM, IBR e IPC siguen diciendo que las carga el dueño a mano (vía B)", () => {
+    const raiz = pantalla();
+    for (const s of [TPM, IBR, IPC]) {
+      const entra = pares(tarjeta(raiz, s.nombre)).find(([dt]) => dt === "Cómo entra");
+      expect(entra).toEqual(["Cómo entra", "A mano: la carga el dueño (vía B)"]);
+    }
   });
 
   it("la insignia, para el lector de pantalla, dice que es el estado de la serie; lo visible no cambia", () => {

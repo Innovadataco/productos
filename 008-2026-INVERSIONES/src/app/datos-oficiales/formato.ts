@@ -71,7 +71,10 @@ export function traidoEl(hora: string): string {
   return m && DIA_ISO.test(m[1]!) ? `${fecha(m[1]!)} a las ${m[2]!} (hora de Colombia)` : SIN_DATO;
 }
 
-export const TEXTO_ENTRADA: Readonly<Record<SerieBase["entrada"], string>> = { VIA_B: "A mano: la carga el dueño (vía B)" };
+export const TEXTO_ENTRADA: Readonly<Record<SerieBase["entrada"], string>> = {
+  VIA_B: "A mano: la carga el dueño (vía B)",
+  SERVICIO: "Automática: la trae el servicio de precios (lunes a viernes)",
+};
 
 const SIGLAS: Readonly<Record<string, string>> = { TRM: "TRM", TPM: "TPM", IBR_3M_EA: "IBR 3M", IPC_INDICE: "IPC" };
 /** La sigla de una serie del catálogo; otra sale con su código. */
