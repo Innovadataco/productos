@@ -11,6 +11,10 @@
 #   series o el de decretos (importar-trii, importar-plan, importar-certificacion, corregir-corte-certificacion,
 #   importar-precios, importar-valores-fondo, importar-series e importar-decretos). Los comandos sin archivo van con la
 #   cabecera vacía (/dev/null) o solo con sus opciones.
+# ÚNICA excepción a esa regla: la carga automática diaria de `importar-series`, autorizada por D-040 (Jelk, 20-12-2026
+# 23:04 COT: «Sí, autorizo la carga automática diaria»), limitada al comando `importar-series` y a las cuatro series
+# públicas (TRM, TPM, IBR_3M_EA, IPC_INDICE). Todo lo demás (importar-decretos, importar-trii, etc.) sigue con la
+# autorización directa de Jelk, en persona.
 #
 # Formato (lo lee docker/migrador/cargar.sh): una cabecera de EXACTAMENTE 4096 bytes (los argumentos, uno por
 # línea; con archivo, además --bytes <N> y --sha256 <H>; una línea vacía; relleno de líneas vacías) y después el

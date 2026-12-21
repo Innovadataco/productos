@@ -10,6 +10,10 @@
 # Lo corre Jelk o quien él designe, con su autorización directa (la da Jelk en persona, no otra sesión). Desde el Mac:
 #   scripts/armar-sobre.sh <cabecera-privada> [<archivo>] | ssh <vps> <raíz>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh <comando>
 #   (con `sudo -n` delante si el SSH no entra como root; <raíz>: ver ESTADO en la gestión)
+# ÚNICA excepción a esa regla: la carga automática diaria de `importar-series`, autorizada por D-040 (Jelk, 20-12-2026
+# 23:04 COT: «Sí, autorizo la carga automática diaria»), limitada al comando `importar-series` y a las cuatro series
+# públicas (TRM, TPM, IBR_3M_EA, IPC_INDICE). Todo lo demás (importar-decretos, importar-trii, etc.) sigue con la
+# autorización directa de Jelk, en persona.
 # Comandos: importar-trii · registrar-escision · lote-escision · construir-lotes · importar-plan · registrar-fondo ·
 #   importar-certificacion · importar-valores-fondo · importar-precios · conciliar-certificacion ·
 #   corregir-corte-certificacion · registrar-movimiento-fondo · importar-series · importar-decretos ·
