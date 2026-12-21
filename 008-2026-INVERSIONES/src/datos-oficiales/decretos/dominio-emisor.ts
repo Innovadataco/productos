@@ -5,7 +5,8 @@
  * - `hostDeReferencia`: el host de una referencia https en forma canónica y bien formada (lo que el navegador abriría es exactamente lo validado).
  * - `hostEnDominio`: igual o subdominio, con límite de punto.
  * - `referenciaAceptada`: quién respalda la referencia: la SFC (su página o el radicado `sfc:`), la BVC (hosts fijos y exactos) o la página del
- *   emisor de la especie (su dominio guardado o un subdominio). Sin dominio guardado, el https de un emisor no vale.
+ *   emisor de la especie (su dominio guardado o un subdominio). Sin dominio guardado, el https de un emisor no vale, y un dominio guardado que no pase
+ *   `validarDominioEmisor` (la base solo exige el formato: `com.co`, `www.`, `xn--`…) se trata como ausente (falla cerrado).
  * Los códigos de motivo son fijos y nunca repiten lo que se escribió.
  */
 
@@ -41,13 +42,21 @@ export function validarDominioEmisor(texto: unknown): ResultadoDominio {
   if (texto.length === 0 || texto.length > MAX_DOMINIO) return rechazo("DOMINIO_LARGO");
   const etiquetas = texto.split(".");
   if (etiquetas.length < 2) return rechazo("DOMINIO_UNA_ETIQUETA");
-  if (etiquetas.some((e) => e.startsWith("xn--"))) return rechazo("DOMINIO_PUNYCODE");
+  // Como el CHECK de la base (position('xn--' in ...) = 0): «xn--» en CUALQUIER parte, no solo al inicio de una etiqueta.
+  if (etiquetas.some((e) => e.includes("xn--"))) return rechazo("DOMINIO_PUNYCODE");
   if (!etiquetas.every((e) => ETIQUETA.test(e))) return rechazo("DOMINIO_FORMATO");
   if (!ULTIMA_ETIQUETA.test(etiquetas[etiquetas.length - 1]!)) return rechazo("DOMINIO_FORMATO");
   if (PRIMERA_GENERICA.has(etiquetas[0]!)) return rechazo("DOMINIO_GENERICO");
   // Se guarda el dominio registrable: «www.» al inicio es un subdominio, y los subdominios (www incluido) ya los cubre hostEnDominio.
   if (etiquetas[0] === "www") return rechazo("DOMINIO_CON_WWW");
   return { ok: true, dominio: texto };
+}
+
+/** Las etiquetas del host con el criterio del CHECK de la base (referencia): al menos dos, cada una LDH de 1 a 63, la última solo letras, hasta 253. */
+function hostBienFormado(host: string): boolean {
+  if (host.length > MAX_DOMINIO) return false;
+  const etiquetas = host.split(".");
+  return etiquetas.length >= 2 && etiquetas.every((e) => ETIQUETA.test(e)) && ULTIMA_ETIQUETA.test(etiquetas[etiquetas.length - 1]!);
 }
 
 /** El host de una referencia https en forma canónica y bien formada; null si no lo es. */
@@ -63,7 +72,10 @@ export function hostDeReferencia(referencia: string): string | null {
   if (u.username !== "" || u.password !== "" || u.port !== "") return null;
   const host = u.hostname;
   if (host.startsWith("[") || host.endsWith(".") || SOLO_DIGITOS_Y_PUNTOS.test(host)) return null;
-  if (u.pathname === "/" || !RUTA_SEGURA.test(u.pathname + u.search + u.hash)) return null;
+  if (!hostBienFormado(host)) return null;
+  // Como el CHECK: al menos un carácter después de la barra del host (la consulta o el ancla bastan: «/?id=1» vale; «/» solo no).
+  const resto = u.pathname + u.search + u.hash;
+  if (resto === "/" || !RUTA_SEGURA.test(resto)) return null;
   return host;
 }
 
@@ -79,5 +91,6 @@ export function referenciaAceptada(referencia: string, dominio: string | null): 
   if (host === null) return null;
   if (host === HOST_SFC) return "SFC";
   if (host === HOST_BVC) return "BVC";
-  return typeof dominio === "string" && hostEnDominio(host, dominio) ? "EMISOR" : null;
+  // Falla cerrado: el dominio lo escribe inv_dueno por psql y la base solo exige FORMATO; uno que no pase validarDominioEmisor (com.co, www., xn--…) se trata como ausente.
+  return typeof dominio === "string" && validarDominioEmisor(dominio).ok && hostEnDominio(host, dominio) ? "EMISOR" : null;
 }

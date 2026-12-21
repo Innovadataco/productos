@@ -69,7 +69,7 @@ interface PropsReferencia {
 function Referencia({ texto, dominioEmisor, version, de }: PropsReferencia) {
   const r = referenciaOficial(texto, dominioEmisor);
   const cual =
-    r.tipo === "ENLACE" ? <a href={r.href} rel="noopener noreferrer" referrerPolicy="no-referrer" data-fuente={r.fuente}>Referencia oficial<span className="sr"> de {de} (sitio externo)</span></a>
+    r.tipo === "ENLACE" ? <a href={r.href} rel="noopener noreferrer" referrerPolicy="no-referrer" data-fuente={r.fuente}>Referencia oficial<span className="sr"> de {de} ({r.fuente === "EMISOR" ? "sitio del emisor" : "sitio externo"})</span></a>
       : r.tipo === "RADICADO" ? <span className="do-radicado">Radicado SFC <span className="do-codigo">{r.radicado}</span></span>
         : <span className="do-codigo">{r.texto}</span>;
   return <>{cual} <span className="do-version">· versión {version}</span></>;

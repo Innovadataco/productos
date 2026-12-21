@@ -158,6 +158,7 @@ describe("decretos · la columna \"dominioEmisor\" de instrumento y su CHECK (D-
     expect(t).toContain('"dominioEmisor" IS NULL');
     expect(t).toContain("'ACCION'");
     expect(t).toMatch(/xn--/);
+    expect(t).toContain(`position('xn--' in "dominioEmisor") = 0`); // en CUALQUIER parte: la app (validarDominioEmisor) lo rechaza igual
     expect(t).toContain('char_length("dominioEmisor") <= 253');
   });
 
@@ -166,7 +167,7 @@ describe("decretos · la columna \"dominioEmisor\" de instrumento y su CHECK (D-
     expect(formato, "el CHECK no trae un patrón ~").toBeDefined();
     const re = new RegExp(formato!);
     for (const d of DOMINIOS_BUENOS) expect(re.test(d), d).toBe(true);
-    for (const d of ["xn--emisr-ficticio-ubb.test", "EMISOR-FICTICIO.TEST", "emisor-ficticio.test.", "https://emisor-ficticio.test", "emisor"]) {
+    for (const d of ["xn--emisr-ficticio-ubb.test", "a-xn--b.test", "axn--b.test", "EMISOR-FICTICIO.TEST", "emisor-ficticio.test.", "https://emisor-ficticio.test", "emisor"]) {
       expect(re.test(d) && !/xn--/.test(d), d).toBe(false);
     }
   });

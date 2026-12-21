@@ -27,7 +27,7 @@ import type {
   VistaDividendos, VistaHistorial, VistaPlan,
 } from "./tipos-vista";
 import { diaIso } from "@/operar/hoja/dia";
-import type { DatosEspecie, DecisionConResultado, DecretoProximo, FilaHistorial, ResultadoPlazo, Seccion } from "@/operar/hoja/tipos";
+import type { DatosEspecie, DecisionConResultado, DecretoProximo, FilaHistorial, FuenteDecreto, ResultadoPlazo, Seccion } from "@/operar/hoja/tipos";
 
 const DEC = (v: number): Prisma.Decimal => new Prisma.Decimal(v);
 const diaTexto = (d: Date): string => fecha(diaIso(d));
@@ -97,6 +97,12 @@ function estimadoDelDecreto(p: DecretoProximo): string | null {
   return p.brutoEstimado === null ? null : `${textoPesos(p.brutoEstimado)} bruto (estimado, con ${acciones} acciones)`;
 }
 
+/** El rótulo visible de la fuente: la sigla de la SFC o la BVC, «el emisor» (nunca la sigla interna EMISOR) o «sin fuente reconocida». */
+function rotuloDeFuente(fuente: FuenteDecreto): ProximoVista["fuente"] {
+  if (fuente === null) return "sin fuente reconocida";
+  return fuente === "EMISOR" ? "el emisor" : fuente;
+}
+
 export function armarVistaDividendos(d: DatosEspecie): VistaDividendos {
   const s = armarDividendos(d);
   if (s.tipo !== "OK") return { tipo: "VACIO", texto: SIN_DIVIDENDOS };
@@ -107,7 +113,7 @@ export function armarVistaDividendos(d: DatosEspecie): VistaDividendos {
     proximos: proximos.map((p): ProximoVista => ({
       clave: p.id, clase: p.clase === "PROXIMO" ? "Próximo" : "Pago pendiente", valor: valorDelDecreto(p), ex: diaTexto(p.fechaEx), pago: diaTexto(p.fechaPago),
       estimado: estimadoDelDecreto(p),
-      fuente: p.fuente ?? "sin fuente reconocida",
+      fuente: rotuloDeFuente(p.fuente),
       referencia: p.referencia.tipo === "ENLACE" ? { tipo: "ENLACE", href: p.referencia.href } : { tipo: "TEXTO", texto: (p.referencia.tipo === "RADICADO" ? `radicado ${p.referencia.radicado}` : p.referencia.texto).slice(0, TOPE_NOTA_DECRETO) },
       nota: recortar(p.nota, TOPE_NOTA_DECRETO), chips: p.chips, notas: p.notas,
     })),

@@ -55,6 +55,95 @@ describe("validarDominioEmisor · el dominio que se guarda de una especie", () =
   });
 });
 
+describe("referenciaAceptada · el dominio guardado que no pasa validarDominioEmisor NO respalda ningún enlace (falla cerrado)", () => {
+  // Lo escribe inv_dueno por psql y la base solo exige FORMATO: la app revalida al leer. Con un dominio inválido, «https://evil.<dominio>/a» no es del emisor.
+  const INVALIDOS_GUARDADOS = ["com.co", "gov.co", "co.uk", "www.emisor-ficticio.test", "www.ir.emisor-ficticio.test", "a-xn--b.test", "axn--b.test", "xn--emisr-ficticio-ubb.test", "emisor", "EMISOR-FICTICIO.TEST", "emisor-ficticio.test."];
+
+  it.each(INVALIDOS_GUARDADOS)("con el dominio guardado %j, ni el dominio ni un subdominio suyo son EMISOR", (guardado) => {
+    expect(validarDominioEmisor(guardado).ok, `${guardado} debía ser inválido`).toBe(false);
+    expect(referenciaAceptada(`https://evil.${guardado}/a`, guardado)).toBeNull();
+    expect(referenciaAceptada(`https://${guardado}/a`, guardado)).toBeNull();
+  });
+
+  it("un dominio guardado inválido no le quita nada a la SFC, la BVC ni al radicado", () => {
+    for (const guardado of INVALIDOS_GUARDADOS) {
+      expect(referenciaAceptada("https://www.superfinanciera.gov.co/a", guardado), guardado).toBe("SFC");
+      expect(referenciaAceptada("https://www.bvc.com.co/a", guardado), guardado).toBe("BVC");
+      expect(referenciaAceptada("sfc:FICT-1", guardado), guardado).toBe("SFC");
+    }
+  });
+
+  it("un dominio guardado que no es texto (o está vacío) tampoco respalda nada", () => {
+    for (const guardado of [undefined, 7, {}, ""] as const) expect(referenciaAceptada("https://emisor-ficticio.test/a", guardado as never), String(guardado)).toBeNull();
+  });
+
+  it("el dominio válido sigue igual: el dominio y sus subdominios son EMISOR", () => {
+    expect(referenciaAceptada("https://emisor-ficticio.test/a", DOMINIO)).toBe("EMISOR");
+    expect(referenciaAceptada("https://ir.emisor-ficticio.test/a", DOMINIO)).toBe("EMISOR");
+    expect(referenciaAceptada("https://evil.emisor-ficticio.test/a", DOMINIO)).toBe("EMISOR");
+  });
+});
+
+describe("validarDominioEmisor · xn-- en CUALQUIER parte (como el CHECK de la base, position('xn--' ...) = 0)", () => {
+  it.each(["a-xn--b.test", "axn--b.test", "ir.a-xn--b.test", "emisor-xn--.test"])("%s se rechaza con DOMINIO_PUNYCODE", (texto) => {
+    expect(validarDominioEmisor(texto)).toEqual({ ok: false, motivo: "DOMINIO_PUNYCODE" });
+  });
+});
+
+describe("hostDeReferencia · las etiquetas del host cumplen el criterio del CHECK de la base (si no, el INSERT revienta con 23514 en vez de un código)", () => {
+  const MALOS: readonly (readonly [string, string])[] = [
+    ["https://_x.emisor-ficticio.test/a", "una etiqueta con guion bajo"],
+    ["https://-x.emisor-ficticio.test/a", "una etiqueta que empieza con guion"],
+    ["https://x-.emisor-ficticio.test/a", "una etiqueta que termina con guion"],
+    ["https://a..emisor-ficticio.test/a", "una etiqueta vacía"],
+    [`https://${"a".repeat(64)}.emisor-ficticio.test/a`, "una etiqueta de 64 caracteres"],
+    [`https://emisor-ficticio.${"z".repeat(64)}/a`, "la última etiqueta de 64 letras"],
+    ["https://emisor-ficticio.t3st/a", "la última etiqueta con un dígito"],
+    ["https://emisor-ficticio.t/a", "la última etiqueta de una letra"],
+    ["https://localhost/a", "un host de una sola etiqueta"],
+    [`https://${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(57)}.test/a`, "un host de 254 caracteres"],
+  ];
+
+  it.each(MALOS)("%s (%s): null, y no es del emisor", (referencia) => {
+    expect(hostDeReferencia(referencia)).toBeNull();
+    expect(referenciaAceptada(referencia, DOMINIO)).toBeNull();
+    expect(referenciaAceptada(referencia, "emisor-ficticio.test")).toBeNull();
+  });
+
+  it("las etiquetas de 63 caracteres y un host de 253 siguen valiendo; SFC y BVC siguen valiendo", () => {
+    const host253 = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(56)}.test`;
+    expect(host253.length).toBe(253);
+    expect(hostDeReferencia(`https://${host253}/a`)).toBe(host253);
+    expect(hostDeReferencia(`https://${"a".repeat(63)}.emisor-ficticio.test/a`)).toBe(`${"a".repeat(63)}.emisor-ficticio.test`);
+    expect(hostDeReferencia("https://a-b.emisor-ficticio.test/a")).toBe("a-b.emisor-ficticio.test");
+    expect(hostDeReferencia("https://www.superfinanciera.gov.co/a")).toBe("www.superfinanciera.gov.co");
+    expect(hostDeReferencia("https://www.bvc.com.co/a")).toBe("www.bvc.com.co");
+  });
+
+  it("el tope del host: uno de 253 caracteres cabe y uno de 254 no", () => {
+    const base = `${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.${"e".repeat(56)}.test`;
+    expect(base.length).toBe(253);
+    expect(hostDeReferencia(`https://${base}/a`)).toBe(base);
+    expect(hostDeReferencia(`https://${base}x/a`)).toBeNull();
+  });
+});
+
+describe("hostDeReferencia · la ruta del CHECK: al menos un carácter después de la barra del host (la consulta o el ancla bastan)", () => {
+  it.each([
+    ["https://www.superfinanciera.gov.co/?id=1", "SFC"],
+    ["https://www.bvc.com.co/?id=1", "BVC"],
+    ["https://emisor-ficticio.test/?id=1", "EMISOR"],
+    ["https://emisor-ficticio.test/#parte", "EMISOR"],
+  ] as const)("%s respalda %s", (referencia, esperado) => {
+    expect(referenciaAceptada(referencia, DOMINIO)).toBe(esperado);
+  });
+
+  it.each(["https://emisor-ficticio.test/", "https://emisor-ficticio.test", "https://www.superfinanciera.gov.co/", "https://www.superfinanciera.gov.co"])("%s (sin nada después de la barra): null", (referencia) => {
+    expect(referenciaAceptada(referencia, DOMINIO)).toBeNull();
+    expect(hostDeReferencia(referencia)).toBeNull();
+  });
+});
+
 describe("hostEnDominio · igual o subdominio, con límite de punto", () => {
   it.each(HOSTS_EN_DOMINIO)("%s en %s: %s", (host, dominio, esperado) => {
     expect(hostEnDominio(host, dominio)).toBe(esperado);

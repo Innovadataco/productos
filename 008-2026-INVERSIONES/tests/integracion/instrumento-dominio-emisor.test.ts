@@ -1,6 +1,7 @@
 // La columna "dominioEmisor" de instrumento (INV-SPEC-17 / D-042; migración de F3) contra la base de PRUEBAS:
 // - su CHECK instrumento_dominio_emisor_chk: nulo, o de una ACCION con el formato de un dominio (minúsculas, etiquetas LDH, al menos dos, la última solo letras,
-//   hasta 253 caracteres, sin punycode «xn--»); solo FORMATO: la heurística de los sufijos genéricos (com.co, gov.co) es de la app, no de la base;
+//   hasta 253 caracteres, sin punycode «xn--»); solo FORMATO: la base NO frena sufijos genéricos (com.co, gov.co), «www.» ni plataformas (github.io); la app los revalida al LEER
+//   (referenciaAceptada trata como texto un dominio guardado que no pase validarDominioEmisor) y el Líder los compara a mano antes del UPDATE;
 // - los permisos: inv_app REAL (privilegios.sql aplicado tal cual y SET LOCAL ROLE inv_app, todo en ROLLBACK) LEE la columna y NO puede actualizarla ni insertarla
 //   (42501); la escribe el dueño de la base (inv_dueno en producción). inv_ia, inv_alertas e inv_precios no la leen: lo prueba el texto de privilegios.sql en
 //   tests/unit/produccion/privilegios-decretos.test.ts (sus SELECT sobre instrumento son por columna y ninguna es esta).

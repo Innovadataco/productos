@@ -178,7 +178,7 @@ test.describe("pantalla de datos oficiales", () => {
     const proximos = p.tablaDecretos("Próximos ex-dividendos");
     const fila = p.filaDecretos(proximos, ESPECIE_CON_EMISOR).filter({ hasText: "cuota 1" });
     await expect(fila).toHaveCount(1);
-    const enlace = fila.getByRole("link", { name: `Referencia oficial de ${ESPECIE_CON_EMISOR}, ordinario cuota 1 (sitio externo)` });
+    const enlace = fila.getByRole("link", { name: `Referencia oficial de ${ESPECIE_CON_EMISOR}, ordinario cuota 1 (sitio del emisor)` });
     await expect(enlace).toHaveAttribute("href", DECRETO_DEL_EMISOR.referencia);
     await expect(enlace).toHaveAttribute("data-fuente", "EMISOR");
     expect(new URL((await enlace.getAttribute("href"))!).hostname).toBe(`ir.${DOMINIO_EMISOR_E2E}`);

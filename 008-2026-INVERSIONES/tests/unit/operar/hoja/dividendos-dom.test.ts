@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // El plegable «Dividendos de la empresa» de la hoja de vida PINTADO (INV-SPEC-17 / D-042): la página del emisor de la especie es un enlace con
-// rel="noopener noreferrer" y target="_blank", y su rótulo es «EMISOR» (nunca «SFC»); la referencia que no es de la SFC, de la BVC ni del
+// rel="noopener noreferrer" y target="_blank", y su rótulo visible es «el emisor» (nunca «SFC»; el token interno sigue siendo EMISOR); la referencia que no es de la SFC, de la BVC ni del
 // emisor de ESA especie es texto, sin enlace. De servidor puro: se pinta con renderToStaticMarkup sobre la vista que arma armarVistaDividendos
 // desde datos inventados (especies ficticias, dominios `.test`).
 import { createElement } from "react";
@@ -28,20 +28,33 @@ const enlace = (el: HTMLElement) => el.querySelector<HTMLAnchorElement>("a");
 const rotulo = (el: HTMLElement) => el.querySelector(".nota b")?.textContent;
 
 describe("DividendosHoja · la referencia oficial pintada", () => {
-  it.each(["https://emisor-ficticio.test/ir/aviso", "https://ir.emisor-ficticio.test/ir/aviso"])("la página del emisor (%s) es un enlace seguro y se rotula EMISOR, no SFC", (ref) => {
+  it.each(["https://emisor-ficticio.test/ir/aviso", "https://ir.emisor-ficticio.test/ir/aviso"])("la página del emisor (%s) es un enlace seguro y se rotula «el emisor», no SFC", (ref) => {
     const el = pintar(ref, DOMINIO);
     const a = enlace(el)!;
     expect(a.getAttribute("href")).toBe(ref);
     expect((a.getAttribute("rel") ?? "").split(" ").sort()).toEqual(["noopener", "noreferrer"]);
     expect(a.getAttribute("target")).toBe("_blank");
-    expect(rotulo(el)).toBe("EMISOR");
+    expect(rotulo(el)).toBe("el emisor");
     expect(el.textContent).not.toMatch(/Fuente:\s*SFC/);
+  });
+
+  it("el enlace de otra pestaña lo dice al lector de pantalla (clase y fecha ex del decreto) y no manda el referente, como en /datos-oficiales", () => {
+    for (const [ref, dominio] of [["https://ir.emisor-ficticio.test/ir/aviso", DOMINIO], ["https://www.superfinanciera.gov.co/ficticio/a", null], ["https://www.bvc.com.co/ficticio/a", null]] as const) {
+      const a = enlace(pintar(ref, dominio))!;
+      expect(a.getAttribute("referrerpolicy"), ref).toBe("no-referrer");
+      const sr = a.querySelector(".sr");
+      expect(sr, ref).not.toBeNull();
+      expect(sr!.textContent, ref).toMatch(/Próximo/);
+      expect(sr!.textContent, ref).toMatch(/fecha ex/i);
+      expect(sr!.textContent, ref).toMatch(/otra pestaña/);
+      expect((a.textContent ?? "").startsWith("referencia oficial"), ref).toBe(true);
+    }
   });
 
   it("también el decreto en USD de la hoja", () => {
     const el = pintar("https://ir.emisor-ficticio.test/usd", DOMINIO, true);
     expect(enlace(el)?.getAttribute("href")).toBe("https://ir.emisor-ficticio.test/usd");
-    expect(rotulo(el)).toBe("EMISOR");
+    expect(rotulo(el)).toBe("el emisor");
   });
 
   it.each([

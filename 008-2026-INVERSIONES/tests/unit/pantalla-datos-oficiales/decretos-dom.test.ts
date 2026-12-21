@@ -264,6 +264,16 @@ describe("la referencia oficial", () => {
     expect(texto(a)).not.toMatch(/SFC|BVC/);
   });
 
+  it("D-042 · el lector de pantalla oye de quién es el sitio: «(sitio del emisor)» si la fuente es EMISOR y «(sitio externo)» si es SFC o BVC", () => {
+    const delEmisor = seccion(pantalla({ ...DECRETOS, proximos: [proximo({ referencia: REF_EMISOR_A, dominioEmisor: DOMINIO_FICTA })], cruce: [] })).querySelector("a")!;
+    expect(texto(delEmisor.querySelector(".sr"))).toBe("de FICTA, ordinario cuota 2 (sitio del emisor)");
+    expect(texto(delEmisor)).not.toMatch(/sitio externo/);
+    const dela = seccion(pantalla({ ...DECRETOS, proximos: [PROXIMOS[0]!], cruce: [] })).querySelector("a")!;
+    expect(dela.getAttribute("data-fuente")).not.toBe("EMISOR");
+    expect(texto(dela.querySelector(".sr"))).toBe("de FICTA, ordinario cuota 2 (sitio externo)");
+    expect(texto(dela)).not.toMatch(/sitio del emisor/);
+  });
+
   it("D-042 · cada fila usa el dominio de SU especie: la referencia del emisor B no es enlace en la fila de A, ni al revés", () => {
     const s = seccion(pantalla({
       ...DECRETOS, cruce: [],

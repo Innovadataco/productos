@@ -13,8 +13,12 @@
  *   que retiró la guarda de C4a (candado tests/unit/datos-oficiales/decretos/sin-guarda.test.ts).
  * - Después del candado consultivo, la transacción fija lock_timeout (10 s): con la tabla tomada por una migración no
  *   espera los 60 s; la espera de otra carga de decretos la acota el timeout de la transacción. El orden
- *   de lectura es dividendo_decretado y después fila_fuente; la migración de C1 toma fila_fuente primero: una migración
- *   futura que tome las dos debe correr con las cargas detenidas (si se cruzan, PostgreSQL aborta una; nada se corrompe).
+ *   de lectura es dividendo_decretado y después fila_fuente, y luego instrumento (`leerDominios`, el dominio de cada especie
+ *   para `referenciaAceptada`); la migración de C1 toma fila_fuente primero: una migración futura que tome las dos debe
+ *   correr con las cargas detenidas (si se cruzan, PostgreSQL aborta una; nada se corrompe). La migración de D-042
+ *   (20261221150000) toma instrumento y luego dividendo_decretado: no reordenar la migración (el servicio de alertas toma
+ *   instrumento y luego dividendo_decretado, y reordenarla la cruzaría con él); el cruce con este escritor lo evita el
+ *   despliegue, que detiene la app y toma el candado propio (una carga en curso lo hace fallar).
  * - El nombre del archivo del dueño no se guarda (puede nombrar una especie): la carga dice NOMBRE_ARCHIVO; la identifica
  *   su sha256. El formulario de /edicion/decretos (D1) entra por este mismo camino con `origen` (su nombre de carga y su
  *   autor, que sale de la sesión) y `esperadas` (la versión que vio quien edita, contra la que se compara antes de retirar).

@@ -176,6 +176,8 @@ export const DOMINIOS_MALOS: readonly { readonly texto: string; readonly caso: s
   { texto: "xn--emisr-ficticio-ubb.test", caso: "una etiqueta punycode (todo IDN se rechaza)" },
   { texto: "emisor-ficticio.xn--p1ai", caso: "un TLD punycode" },
   { texto: "ir.xn--emisor-ficticio-ubb.test", caso: "un subdominio punycode" },
+  { texto: "a-xn--b.test", caso: "xn-- en medio de una etiqueta (el CHECK de la base lo busca en cualquier parte)" },
+  { texto: "axn--b.test", caso: "xn-- pegado a otra letra dentro de una etiqueta" },
   { texto: "XN--emisr-ficticio-ubb.test", caso: "punycode en mayúsculas" },
   { texto: "www.emisor-ficticio.test", caso: "empieza por www. (se guarda el dominio registrable; los subdominios los cubre hostEnDominio)" },
   { texto: "www.ir.emisor-ficticio.test", caso: "empieza por www., con otro subdominio detrás" },

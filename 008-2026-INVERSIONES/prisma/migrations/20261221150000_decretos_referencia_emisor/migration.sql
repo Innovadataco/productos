@@ -3,8 +3,12 @@
 --
 -- VA SIN CARGAS EN CURSO y la despliega el Líder de Fábrica con desplegar-prod.sh, no esta sesión de desarrollo. NO se pausa antes: desplegar-prod.sh se
 -- niega si existe la marca de pausa. El propio despliegue toma el candado propio (una carga en curso lo tiene: el despliegue no arranca) y, al migrar, baja
--- la app y el respaldo diario (docs/despliegue/produccion.md, §4 paso 3 y §10). El ADD CONSTRAINT revisa toda la tabla de decretos y, como las demás
--- migraciones, falla si no consigue el candado en 5 s (lock_timeout) en vez de dejar esperando a las escrituras. Una sola transacción: o entra todo o no entra nada.
+-- la app y el respaldo diario (docs/despliegue/produccion.md, §4 paso 3 y §10). Solo se detienen la app y el respaldo (scripts/desplegar-prod.sh, líneas
+-- 1208 y 1215): siguen corriendo ia, alertas, precios y vigía, y una transacción larga suya sobre «instrumento» puede agotar los 5 s del lock_timeout; entonces
+-- la migración revierte entera, el despliegue queda P3009 y se reintenta tras el procedimiento de §10. El ADD CONSTRAINT revisa toda la tabla de decretos y,
+-- como las demás migraciones, falla si no consigue el candado en 5 s (lock_timeout) en vez de dejar esperando a las escrituras. Una sola transacción: o entra
+-- todo o no entra nada. Orden de bloqueos: esta migración toma «instrumento» y luego «dividendo_decretado»; NO reordenarla (el servicio de alertas toma
+-- «instrumento» y luego «dividendo_decretado» al insertar en «alerta»).
 --
 -- (a) instrumento."dominioEmisor": texto NULO y SIN valor por omisión (la gran mayoría de las especies no tiene dominio; un fondo nunca lo tiene).
 --     Lo escribe SOLO el dueño de la base (inv_dueno, un UPDATE puntual del Líder con autorización de Jelk); inv_app lo LEE con su SELECT general
