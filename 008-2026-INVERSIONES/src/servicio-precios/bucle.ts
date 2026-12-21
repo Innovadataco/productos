@@ -14,6 +14,12 @@
  *   depuración diaria, que no usa la red), con su propio
  *   temporizador (intradia.ts). No cambia la corrida de las 18:00: esta espera a que termine un ciclo en curso y el ciclo
  *   no corre mientras la de las 18:00 está pendiente.
+ * - Al arrancar, UNA vez, la tarea `series` (solo SELECT, sin red) para dejar la huella `series` que el vigía lee: esa huella vive en un
+ *   tmpfs que se vacía en cada reinicio y la corrida de las 18:00 solo llega el siguiente día hábil (sin esto, tras cada despliegue o, si `series`
+ *   fallara siempre, nunca habría huella y el vigía no avisaría). Va por el mismo corredor (un hijo a la vez, plazo de 15 min, sin reintentos),
+ *   espera a una corrida de las 18:00 o a un ciclo intradía en curso y los hace esperar a ella. Un fallo solo se registra: no tumba el bucle, no
+ *   escribe `ultima-corrida` ni toca la próxima corrida (no es la corrida diaria). No toma el candado (una `--ahora` en paralelo es otro proceso
+ *   que ya termina con su propia `series`). Sin credencial válida no corre: la tarea necesita la base.
  */
 import { leerArgumentosAhora, type Credencial } from "./configuracion";
 import { hacerCorrida, type ResultadoCorrida } from "./corrida";
@@ -21,7 +27,7 @@ import { ARCHIVO_BUCLE, ARCHIVO_CANDADO, ARCHIVO_ULTIMA, CANDADO_VIEJO_MS, escri
 import { crearIntradia } from "./intradia";
 import type { ConfigIntradia } from "./intradia-configuracion";
 import { proximaCorrida, textoCot } from "./programa";
-import type { Corredor } from "./tareas";
+import { PLAZO_TAREA_MS, type Corredor } from "./tareas";
 
 export const TIC_MS = 60_000;
 export const SALIDA = { BIEN: 0, FALLO: 1, USO: 2, AVISO: 3, CONFIGURACION: 64, OCUPADO: 75 } as const;
@@ -99,6 +105,8 @@ export interface Bucle {
   esperar(): Promise<void>;
   /** Un ciclo de precios intradía, si toca (ventana, interruptor, espera ante un 429); espera a que termine. Nunca lanza. */
   cicloIntradia(): Promise<void>;
+  /** La tarea `series` una vez, al arrancar el servicio (deja la huella para el vigía). Nunca lanza; un fallo solo se registra. */
+  arranqueSeries(): Promise<void>;
 }
 
 export function crearBucle(deps: Dependencias): Bucle {
@@ -106,6 +114,9 @@ export function crearBucle(deps: Dependencias): Bucle {
   let proxima = proximaCorrida(new Date(arranque)).getTime();
   let enCurso: Promise<void> | null = null;
   let detenido = false;
+  /** El arranque de `series` en vuelo (null fuera de él) y si ya se lanzó (solo una vez por proceso). */
+  let seriesAlArrancar: Promise<void> | null = null;
+  let seriesLanzado = false;
   const intradia = deps.intradia
     ? crearIntradia({
         config: deps.intradia,
@@ -114,7 +125,7 @@ export function crearBucle(deps: Dependencias): Bucle {
         registrar: deps.registrar,
         corredor: deps.corredor,
         escribirHuella: (nombre, campos) => escribirHuella(deps, nombre, campos),
-        corridaDiariaPendiente: () => enCurso !== null,
+        corridaDiariaPendiente: () => enCurso !== null || seriesAlArrancar !== null,
       })
     : null;
 
@@ -126,8 +137,8 @@ export function crearBucle(deps: Dependencias): Bucle {
   const latir = (): Promise<void> =>
     escribirHuella(deps, ARCHIVO_BUCLE, { estado: estado(), arranque: segundos(arranque), proxima: segundos(proxima), latido: segundos(deps.ahora()) });
   const lanzarCorrida = (): void => {
-    // Si un ciclo intradía sigue en curso, la corrida de las 18:00 espera a que termine (el corredor corre una tarea a la vez).
-    enCurso = (intradia ? intradia.esperar() : Promise.resolve())
+    // Si un ciclo intradía o el arranque de `series` siguen en curso, la corrida de las 18:00 espera a que terminen (el corredor corre una tarea a la vez).
+    enCurso = Promise.all([intradia ? intradia.esperar() : undefined, seriesAlArrancar])
       .then(() => corridaRegistrada(deps, "bucle", null))
       .then(
         () => undefined,
@@ -140,6 +151,27 @@ export function crearBucle(deps: Dependencias): Bucle {
 
   deps.registrar(`arranca: una corrida de lunes a viernes a las 18:00 COT (precios, fondo, dividendos, TRM y series, sin reintentos); la próxima: ${textoCot(new Date(proxima))}`);
   if (!deps.credencial.ok) deps.registrar(deps.credencial.motivo);
+
+  /** `series` al arrancar: espera la corrida diaria y el ciclo en curso (los que ya había), corre y registra; nunca lanza. */
+  const correrSeries = async (previa: Promise<void> | null): Promise<void> => {
+    try {
+      await Promise.all([previa, intradia?.esperar()]);
+      if (detenido) return;
+      const r = await deps.corredor.correr("series", [], deps.plazoMs ?? PLAZO_TAREA_MS);
+      // El servicio se apaga: no es un fallo (el hijo puede salir con DETENIDO o muerto por la SIGTERM).
+      if (detenido || r.codigo === "DETENIDO") return;
+      const duracion = `${segundos(r.duracionMs)} s`;
+      deps.registrar(
+        r.codigo === "0" || r.codigo === "3"
+          ? `arranque: series terminó (código ${r.codigo}, ${duracion})`
+          : `arranque: series falló (código ${r.codigo}, ${duracion}); el bucle sigue y la huella series queda para la corrida de las 18:00`,
+      );
+    } catch (error) {
+      deps.registrar(`arranque: series no se pudo hacer: ${codigoDeError(error)}`);
+    } finally {
+      seriesAlArrancar = null;
+    }
+  };
 
   return {
     async tic() {
@@ -159,6 +191,7 @@ export function crearBucle(deps: Dependencias): Bucle {
       intradia?.detener();
       deps.corredor.detener();
       await enCurso;
+      await seriesAlArrancar;
       await intradia?.esperar();
       await latir();
     },
@@ -167,6 +200,18 @@ export function crearBucle(deps: Dependencias): Bucle {
     },
     async cicloIntradia() {
       await intradia?.ciclo();
+    },
+    arranqueSeries() {
+      if (seriesLanzado) return seriesAlArrancar ?? Promise.resolve();
+      seriesLanzado = true;
+      if (detenido) return Promise.resolve();
+      if (!deps.credencial.ok) {
+        deps.registrar(`arranque: series no corre: ${deps.credencial.estado}`);
+        return Promise.resolve();
+      }
+      const hecho = correrSeries(enCurso);
+      seriesAlArrancar = hecho;
+      return hecho;
     },
   };
 }
@@ -187,6 +232,7 @@ export function iniciarBucle(deps: Dependencias, senales: Senales): Promise<numb
     cancelarIntradia?.();
   };
   void bucle.tic();
+  void bucle.arranqueSeries();
   return new Promise((resolver) => {
     const parar = (senal: NodeJS.Signals): void => {
       senales.removeListener("SIGTERM", parar);

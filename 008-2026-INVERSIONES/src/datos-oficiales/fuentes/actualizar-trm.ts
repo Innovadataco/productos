@@ -44,6 +44,7 @@ const INDICACION: ReadonlyMap<string, string> = new Map([
   ["TRM_RANGO_INVALIDO", "el rango pedido está al revés"],
   ["SIN_FILAS", "la SFC no trajo vigencias en el rango (o todas se descartaron)"],
   ["SIN_BALANCE", "guardarSeries no devolvió el balance de la TRM"],
+  ["ERROR_BASE", "la base de datos falló al guardar"],
 ]);
 const INDICACION_HTTP = "la SFC respondió con error HTTP";
 

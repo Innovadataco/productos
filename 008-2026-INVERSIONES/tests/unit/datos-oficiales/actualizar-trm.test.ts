@@ -182,6 +182,10 @@ describe("correrActualizarTrm · salida 1", () => {
     const m = montar({ guardar: async () => { throw Object.assign(new Error("postgresql://u:clave-ficticia-4613@inv-008-db/x"), { name: "PrismaClientInitializationError" }); } });
     expect(await correrActualizarTrm(m.entorno)).toBe(1);
     expect(m.todo()).toContain("ERROR_BASE");
+    // El fallo es de la base, no de la SFC: la línea no puede decir «fuente» ni caer al texto por omisión.
+    expect(m.todo()).toContain("la base de datos falló al guardar");
+    expect(m.todo()).not.toMatch(/fuente/i);
+    expect(m.todo()).not.toContain("SFC");
     expect(m.todo()).toContain("PrismaClientInitializationError");
     expect(m.todo()).not.toContain("clave-ficticia-4613");
     expect(m.todo()).not.toContain("postgresql://");

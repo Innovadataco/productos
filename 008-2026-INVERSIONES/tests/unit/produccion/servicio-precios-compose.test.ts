@@ -213,3 +213,30 @@ describe("inv-008-precios · la huella para el vigía (PR 4)", () => {
     expect(correr()).not.toBe(0);
   });
 });
+
+describe("inv-008-precios · los comentarios dicen lo que el servicio hace hoy", () => {
+  const desde = texto.indexOf("  # Servicio de precios (D-018)");
+  const hasta = texto.indexOf("  inv-008-precios:");
+  const comentario = desde >= 0 && hasta > desde ? texto.slice(desde, hasta) : "";
+  const unaLinea = comentario.replace(/\n\s*#/g, " ").replace(/\s+/g, " ");
+
+  it("el bloque de comentarios se encuentra", () => {
+    expect(comentario.length).toBeGreaterThan(0);
+  });
+
+  it("nombra las cinco tareas de la corrida de las 18:00: precios, fondo, dividendos, TRM y series", () => {
+    for (const tarea of ["dividendos", "TRM", "series"]) expect(unaLinea, tarea).toContain(tarea);
+    expect(unaLinea).toMatch(/precios.*fondo.*dividendos.*TRM.*series/);
+  });
+
+  it("dice que series corre también al arrancar y que su huella (solo SELECT) es la que lee el vigía", () => {
+    expect(unaLinea).toMatch(/series[^.]*arranc/i);
+    expect(unaLinea).toMatch(/SELECT/);
+  });
+
+  it("la lista de la huella incluye series junto a bucle, ultima-corrida y corrida.candado", () => {
+    const huella = unaLinea.slice(unaLinea.indexOf("Huella para el vigía"), unaLinea.indexOf("96m sin swap"));
+    expect(huella.length).toBeGreaterThan(0);
+    for (const archivo of ["bucle", "ultima-corrida", "series", "corrida.candado"]) expect(huella, archivo).toContain(archivo);
+  });
+});

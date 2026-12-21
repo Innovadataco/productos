@@ -15,7 +15,7 @@
  *                   modo (bucle | ahora), desde (AAAA-MM-DD o vacío), resultado (OK | AVISO | FALLO), inicio, fin,
  *                   y, por tarea, su código (precios, fondo, dividendos, trm, series: el de salida del CLI, o TIEMPO,
  *                   SENAL_<señal>, NO_ARRANCO, DETENIDO)
- *   series          lo reescribe la tarea `series` (huella-series.ts) al final de cada corrida, sin leer valores:
+ *   series          lo reescribe la tarea `series` (huella-series.ts) al arrancar el bucle y al final de cada corrida, sin leer valores:
  *                   calculado (instante) y, por serie (trm, tpm, ibr, ipc), `<s>_hasta` (AAAA-MM-DD del último vigente;
  *                   vacío sin datos) y `<s>_atrasada_desde` (instante, en segundos, de las 00:00 de Colombia desde el
  *                   que cuenta como atrasada; 0 sin datos). Con la base caída no se reescribe: queda la anterior
