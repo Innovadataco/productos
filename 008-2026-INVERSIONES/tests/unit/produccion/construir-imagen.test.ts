@@ -1,6 +1,7 @@
 // construir-imagen.sh <sha>: en el Mac, desde `git archive` (nunca la carpeta de trabajo), con
 // npm audit de producción, buildx linux/amd64 sin attestations, las dos imágenes con la etiqueta revision,
 // y opcionalmente el .tar con su sha256 para verificarlo en el VPS antes de `docker load`.
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -534,6 +535,104 @@ describe("construir-imagen.sh", () => {
         expect(falsos.llamadas().some((l) => l[0] === "npm")).toBe(false);
       });
     }
+
+    // Defecto: `git archive | tar -x` bajo pipefail. Un tar legítimo sale con 0 al leer la marca de fin (dos bloques en
+    // ceros) sin leer el relleno que git escribe después; si git aún tiene bytes por escribir recibe SIGPIPE (141).
+    // Aquí el orden se fuerza con una bandera, no con el reloj: git escribe hasta la marca de fin, espera a que tar
+    // haya salido y solo entonces escribe el resto, a un pipe ya sin lector.
+    it("el contexto se extrae aunque tar deje de leer en la marca de fin y git siga escribiendo (sin SIGPIPE)", async () => {
+      const p = preparar();
+      const real = { ...p.env, PATH: process.env.PATH ?? "" };
+      const gitReal = rutaEnPath(real, "git");
+      const tarReal = rutaEnPath(real, "tar");
+      const sleepReal = rutaEnPath(real, "sleep");
+      expect([gitReal, tarReal, sleepReal].every((r) => r !== "")).toBe(true);
+
+      // N = fin de la marca de fin del tar que produce `git archive` de este repo (último byte no nulo, a múltiplo de 512, + 1024).
+      const generado = spawnSync(gitReal, ["-C", p.repo.dir, "archive", "--format=tar", p.repo.sha, "008-2026-INVERSIONES"], {
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      expect(generado.status, String(generado.stderr)).toBe(0);
+      const tarGit = generado.stdout;
+      let ultimo = tarGit.length - 1;
+      while (ultimo >= 0 && tarGit[ultimo] === 0) ultimo--;
+      const hasta = Math.ceil((ultimo + 1) / 512) * 512 + 1024;
+      expect(hasta).toBeGreaterThan(0);
+      // El relleno que queda por escribir después de la marca de fin lo pone el propio doble de git (4096 ceros, como el que
+      // dejó git en el caso medido), para que la prueba no dependa de cuánto relleno deje `git archive` con estos archivos.
+
+      const bandera = path.join(p.tmp, "tar-ya-salio.bandera");
+      const temporal = path.join(p.tmp, "git-archive.tar");
+      const escribir = (nombre: string, cuerpo: string) => {
+        const doble = path.join(p.falsos.bin, nombre);
+        writeFileSync(doble, `#!/usr/bin/env bash\n${cuerpo}\n`);
+        chmodSync(doble, 0o755);
+      };
+      // tar: con -f (lee de archivo) es el tar real; si no, lee del pipe como un lector legítimo que se detiene en la marca de fin.
+      escribir(
+        "tar",
+        `for a in "$@"; do
+  case "$a" in -f | -[!-]*f* | --file | --file=*) exec "$FALSO_TAR_REAL" "$@" ;; esac
+done
+head -c "$FALSO_TAR_HASTA" | "$FALSO_TAR_REAL" "$@" || exit $?
+exec 0<&-
+: >"$FALSO_BANDERA"
+exit 0`,
+      );
+      // git: solo `archive` hacia stdout cambia; todo lo demás va tal cual al git real.
+      escribir(
+        "git",
+        `sub="\${1:-}"; [ "$sub" != -C ] || sub="\${3:-}"
+salida=0
+for a in "$@"; do
+  case "$a" in -o | --output | --output=*) salida=1 ;; esac
+done
+if [ "$sub" = archive ] && [ "$salida" = 0 ]; then
+  "$FALSO_GIT_REAL" "$@" >"$FALSO_ARCHIVO_TEMPORAL" || exit $?
+  head -c 4096 /dev/zero >>"$FALSO_ARCHIVO_TEMPORAL"
+  head -c "$FALSO_TAR_HASTA" "$FALSO_ARCHIVO_TEMPORAL"
+  for _ in $(seq 1 200); do [ -e "$FALSO_BANDERA" ] && break; "$FALSO_SLEEP_REAL" 0.05; done
+  exec tail -c +$((FALSO_TAR_HASTA + 1)) "$FALSO_ARCHIVO_TEMPORAL"
+fi
+exec "$FALSO_GIT_REAL" "$@"`,
+      );
+
+      const env = {
+        ...p.env,
+        FALSO_GIT_REAL: gitReal,
+        FALSO_TAR_REAL: tarReal,
+        FALSO_SLEEP_REAL: sleepReal,
+        FALSO_TAR_HASTA: String(hasta),
+        FALSO_BANDERA: bandera,
+        FALSO_ARCHIVO_TEMPORAL: temporal,
+      };
+      const r = await correr(p.script, [p.repo.sha], env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(p.contexto, "utf8")).toContain("Dockerfile");
+    });
+
+    // Guarda del arreglo (no estaba en rojo antes: con el pipe viejo bsdtar sin entrada salía con 0 y el 7 de git llegaba igual):
+    // sin el pipe, si `git archive -o` falla el script se detiene con el código de git (set -e) y no llega a docker. 7 = falla simulada.
+    it("si git archive falla, el script se detiene con el código de git y no construye", async () => {
+      const p = preparar();
+      const gitReal = rutaEnPath({ ...p.env, PATH: process.env.PATH ?? "" }, "git");
+      expect(gitReal).not.toBe("");
+      const doble = path.join(p.falsos.bin, "git");
+      writeFileSync(
+        doble,
+        `#!/usr/bin/env bash
+sub="\${1:-}"; [ "$sub" != -C ] || sub="\${3:-}"
+[ "$sub" != archive ] || { echo "falso git: archive falla" >&2; exit 7; }
+exec "$FALSO_GIT_REAL" "$@"
+`,
+      );
+      chmodSync(doble, 0o755);
+      const r = await correr(p.script, [p.repo.sha], { ...p.env, FALSO_GIT_REAL: gitReal });
+      expect(r.status, r.stderr).toBe(7);
+      expect(p.falsos.llamadas().some((l) => l[0] === "docker" && l[1] === "buildx")).toBe(false);
+      expect(readdirSync(p.tmp).filter((n) => n.startsWith("inv-008-imagen."))).toEqual([]);
+    });
   });
 
 });
