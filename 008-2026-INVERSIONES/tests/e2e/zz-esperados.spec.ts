@@ -242,7 +242,8 @@ test.describe("hoja de /operar · el esperado dentro del plegable «Dividendos»
     expect(await plegableDividendos(page).innerText()).not.toContain(CANTIDAD_AJENA_TEXTO);
     // Abrir el plegable no suma cifras destacadas: viven dentro de él.
     expect((await cifrasDestacadas(h)).length).toBeLessThanOrEqual(5);
-    await sinConsejo(page);
+    // Acotado al plegable «Dividendos»: la hoja trae el plegable «Recomendaciones de la IA» (anterior a F4), cuyo título dice «recomendaciones».
+    expect(prohibidasEn(await plegableDividendos(page).innerText())).toEqual([]);
     await capturar(page, info, "esperados-hoja-escritorio");
   });
 

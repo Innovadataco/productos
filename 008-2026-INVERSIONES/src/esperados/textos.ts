@@ -16,7 +16,7 @@ export const PROVISIONAL_SIN_TRM = "provisional: sin TRM oficial";
 // ───────────── F4 · lo que se pinta en /dividendos y en la hoja ─────────────
 
 export const NOTA_NO_ES_CAJA =
-  "No es caja: es una estimación desde el decreto vigente y no entra a ningún total ni a la conciliación. Se calcula cuando se guarda un decreto o cuando se recalcula a mano; mire la fecha de cada fila.";
+  "Estimado desde el decreto vigente y las acciones al cierre del día anterior a la fecha ex. No es caja: no entra a lo cobrado, a la proyección ni a ningún total. Se calcula cuando se guarda un decreto o cuando se recalcula a mano; mire la fecha de cada fila.";
 export const NOTA_DOS_CIFRAS =
   "La proyección de pagos es bruta y usa la tenencia de hoy; el esperado descuenta la retención estimada (o indica que falta) y usa la tenencia a la fecha ex. Para un mismo pago las dos cifras pueden diferir.";
 export const NOTA_HOJA_DOS_CIFRAS =
@@ -24,7 +24,7 @@ export const NOTA_HOJA_DOS_CIFRAS =
 export const ETIQUETA_ESPERADO_HOJA = "Esperado";
 export const ACCIONES_PUEDEN_CAMBIAR = "puede cambiar hasta la fecha ex";
 export const RETENCION_POR_DEFECTO_NOTA = "retención por defecto (sin pago anterior de la especie)";
-export const VER_DETALLE_ESPERADOS = "Ver el detalle de los movimientos esperados";
+export const VER_DETALLE_ESPERADOS = "Ver el detalle de lo esperado";
 export const ESPERADOS_VACIO = "No hay movimientos esperados para mostrar.";
 export const ESPERADOS_ERROR = "No se pudieron leer los movimientos esperados.";
 export const ESPECIE_SIN_NOMBRE = "especie sin nombre";
@@ -38,12 +38,12 @@ const plural = (n: number, uno: string, varios: string): string => (n === 1 ? un
 
 /** El aviso de lo que no se pinta por no coincidir con su decreto vigente: solo el conteo, sin códigos, ids ni valores. */
 export function avisoDescartados(cuantos: number): string {
-  return `${cuantos} ${plural(cuantos, "movimiento esperado no se muestra porque no coincide", "movimientos esperados no se muestran porque no coinciden")} con su decreto vigente.`;
+  return `${cuantos} ${plural(cuantos, "esperado no coincide", "esperados no coinciden")} con su decreto vigente y ${plural(cuantos, "no se muestra", "no se muestran")}.`;
 }
 
 /** El aviso de lo que quedó por revisar: solo el conteo. */
 export function avisoPorRevisar(cuantos: number): string {
-  return `${cuantos} ${plural(cuantos, "movimiento esperado está por revisar y no se muestra", "movimientos esperados están por revisar y no se muestran")}.`;
+  return `${cuantos} ${plural(cuantos, "esperado", "esperados")} por revisar (tenencia negativa o decreto repetido).`;
 }
 
 /** La TRM usada no es la del día de pago: dice de qué día es. */

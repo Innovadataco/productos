@@ -56,6 +56,11 @@ const OTROS: readonly Comprobacion[] = [
     const r = unir(m, { esperados: [esperadoDe(decretoBase())], decretos: decretos([d]), hoy: HOY });
     return r.unidos.length === 0 && r.descartados.length === 1 && r.descartados[0] === "DECRETO_NO_VIGENTE";
   }],
+  ["DECRETO_ANULADO: un decreto anulado dentro de vigentes Y en anulados se descarta como anulado y no se pinta", (m) => {
+    const d = decretoBase({ anulada: true });
+    const r = unir(m, { esperados: [esperadoDe(decretoBase())], decretos: decretos([d], [d]), hoy: HOY });
+    return r.unidos.length === 0 && r.descartados.length === 1 && r.descartados[0] === "DECRETO_ANULADO";
+  }],
   ["VENCIDO: pago ayer sí, pago hoy no (estricto), pago mañana no", (m) => vencidoDe(m, dia("2028-03-19")) === true && vencidoDe(m, dia("2028-03-20")) === false && vencidoDe(m, dia("2028-03-21")) === false],
   ["VENCIDO: un esperado vencido se une (no es un descarte)", (m) => {
     const d = decretoBase({ fechaPago: dia("2028-03-01") });
