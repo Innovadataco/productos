@@ -12,6 +12,7 @@ import {
   CASOS_DE_MOTIVO, CASOS_FELICES_DE_MONTOS, OFICIAL_DEL_PAGO, RETENCION_8, RUTA_UNION, SIN_RETENCION_ESTIMADA, decretoBase, decretoUsd, entradaDe, esperadoConMontos, esperadoDe, trmDelPago, trmOficialDe,
   unirEntrada, type EntradaUnion, type ModuloUnion,
 } from "./apoyo-union";
+import { desacuerdosProvisional, type MutacionProvisional } from "./apoyo-provisional-acotado";
 
 const CARPETA = join(dirname(fileURLToPath(import.meta.url)), `mutados-union-montos-tmp-${process.pid}`);
 const original = (): string => readFileSync(RUTA_UNION, "utf8");
@@ -156,5 +157,21 @@ describe("cada mutante de los montos muere: la batería lo detecta", () => {
     expect(mutado, "la mutación debe cambiar el código").not.toBe(texto);
     const muertas = fallas(await cargarCopia(mutado));
     expect(muertas.length, "el mutante sobrevivió: ninguna comprobación lo detecta").toBeGreaterThan(0);
+  });
+});
+
+// BAJO-1 (ROJO): la rama provisional=true acotada (desde ≤ pago Y hasta < pago; hasta nulo descarta). La regla aún no existe en union.ts, así que estos 3 mutantes se aplican al MODELO del verde
+// esperado (apoyo-provisional-acotado.ts, con los mismos casos de union-provisional-acotado.test.ts), no al texto. Al llegar el verde pueden pasar a mutar el texto real con `cambiar`.
+describe("BAJO-1: cada mutante de la rama provisional acotada muere (sobre el modelo del verde esperado)", () => {
+  const PROVISIONAL: readonly (readonly [string, MutacionProvisional])[] = [
+    ["quitar desde ≤ pago (el desde posterior al pago ya no descarta)", "SIN_DESDE_ANTES_DEL_PAGO"],
+    ["quitar hasta < pago (la vigencia que cubre el pago ya no descarta)", "SIN_HASTA_ANTES_DEL_PAGO"],
+    ["hasta nulo acepta (la vigencia abierta se une como provisional)", "ABIERTA_ACEPTA"],
+  ];
+  it("sin mutar, el modelo cumple todos los casos: cero desacuerdos", () => {
+    expect(desacuerdosProvisional(new Set())).toEqual([]);
+  });
+  it.each(PROVISIONAL.map((m) => [m[0], m[1]] as const))("%s", (_nombre, mutacion) => {
+    expect(desacuerdosProvisional(new Set([mutacion])).length, "el mutante sobrevivió: ningún caso lo detecta").toBeGreaterThan(0);
   });
 });
