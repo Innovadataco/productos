@@ -42,6 +42,13 @@ describe("produccion.md · la captura de dividendos", () => {
     expect(produccion).toMatch(/llega a 5 valores/);
   });
 
+  it("dice que un evento que llega a 5 valores ya NO deja la especie en fallidas: el servicio omite el valor nuevo (TOPE_VALORES_EVENTO, solo informativo) y el tope de 2.000 filas sale con su propio código (TOPE_FILAS_ESPECIE)", () => {
+    expect(produccion).toContain("TOPE_VALORES_EVENTO");
+    expect(produccion).toContain("TOPE_FILAS_ESPECIE");
+    expect(produccion).not.toMatch(/llega a 5 valores y Yahoo cambia de nuevo, el servicio recibe el rechazo/);
+    expect(produccion).not.toMatch(/llega a 5 valores[^\n]*la especie queda en fallidas con DATO_RECHAZADO_BASE/);
+  });
+
   it("trae el procedimiento del dueño con inv.reversion para corregir o borrar en dividendo_yahoo", () => {
     expect(produccion).toMatch(/Corregir o borrar en `dividendo_yahoo` \(procedimiento del dueño\)/);
     expect(produccion).toMatch(/DELETE FROM dividendo_yahoo WHERE id = '<id>'/);

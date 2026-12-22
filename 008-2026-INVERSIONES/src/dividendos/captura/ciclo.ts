@@ -50,6 +50,10 @@ export interface ResultadoCaptura {
   readonly sinDividendos: number;
   /** Especies cuyo valor vigente difiere de lo que Yahoo publica hoy. */
   readonly vigentesDistintos: number;
+  /** STUB (fase roja): valores omitidos por el tope de 5 valores por evento, sumados una sola vez por corrida (informativo: no deja la corrida en AVISO). */
+  readonly omitidosPorTope: number;
+  /** STUB (fase roja): por especie con omitidos > 0, su id interno y el conteo (sin valores ni nemotécnico). */
+  readonly omitidosPorEspecie: readonly { readonly instrumentoId: string; readonly omitidos: number }[];
   readonly fallidas: readonly FalloCaptura[];
   /** Avisos de la corrida (topes): sin nemotécnicos ni cifras del portafolio. */
   readonly avisos: readonly string[];
@@ -86,7 +90,7 @@ const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const dormirReal = (ms: number): Promise<void> => new Promise((resolver) => setTimeout(resolver, ms));
 
 const vacio = (codigo: ResultadoCaptura["codigo"], yaHecho: boolean, avisos: readonly string[] = []): ResultadoCaptura => ({
-  codigo, yaHecho, especies: 0, peticiones: 0, nuevos: 0, corregidos: 0, yaNoPublicados: 0, descartados: 0, sinDividendos: 0, vigentesDistintos: 0, fallidas: [], avisos,
+  codigo, yaHecho, especies: 0, peticiones: 0, nuevos: 0, corregidos: 0, yaNoPublicados: 0, descartados: 0, sinDividendos: 0, vigentesDistintos: 0, omitidosPorTope: 0, omitidosPorEspecie: [], fallidas: [], avisos,
 });
 
 /** Lo que se lleva la corrida, SIN mutar: cada paso devuelve uno nuevo. */
@@ -218,5 +222,5 @@ export async function correrCapturaDividendos(db: PrismaClient, opciones: Opcion
   const avisosDelEstado = await guardarEstado(opciones, dia, antes.peticiones, acc);
   if (acc.error !== null) throw acc.error.causa;
   const { error: _error, bloqueado: _bloqueado, truncadas, ...cuentas } = acc;
-  return { ...cuentas, codigo: codigoDe(acc), yaHecho: false, especies: especies.length, avisos: [...avisos, ...avisoDeTruncadas(truncadas), ...avisosDelEstado] };
+  return { ...cuentas, codigo: codigoDe(acc), yaHecho: false, omitidosPorTope: 0, omitidosPorEspecie: [], especies: especies.length, avisos: [...avisos, ...avisoDeTruncadas(truncadas), ...avisosDelEstado] };
 }

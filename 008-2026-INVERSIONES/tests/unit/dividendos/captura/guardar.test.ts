@@ -102,3 +102,159 @@ describe("guardarDividendos · corregidos cuenta lo realmente insertado", () => 
     expect(r).toMatchObject({ nuevos: 1, rechazados: 1, corregidos: 1 });
   });
 });
+
+// ───────────── El tope de 5 valores distintos por evento (defecto: «DATO_RECHAZADO_BASE» todos los días) ─────────────
+// La base (disparador inv_dividendo_yahoo_insercion) rechaza el 6.º valor distinto de un (especie, instante). Yahoo republica cada día toda la serie con otra
+// conversión: llega un valor nuevo por evento. `guardarDividendos` usa lo ya leído para NO enviar a la base lo que ésta rechazaría; lo omitido se cuenta
+// aparte (`omitidosPorTope`, informativo) y no es un rechazo. Un valor que YA está guardado no es «nuevo»: no se cuenta como omitido y sigue como hoy
+// (se envía y el ON CONFLICT lo ignora). El tope de 2.000 filas de la especie se clasifica con su propio contador (`rechazadosPorTopeFilas`).
+const MENSAJE_TOPE_EVENTO = "dividendo_yahoo: demasiados valores para el mismo evento (tope 5)";
+const MENSAJE_TOPE_FILAS = "dividendo_yahoo: demasiadas filas para la especie (tope 2000)";
+const MENSAJE_FUTURO = "dividendo_yahoo: no hay dividendos del futuro";
+
+const E1 = "2027-03-10T14:30:00.000Z"; // eventos de 2027, dentro de la ventana de 5 años de AHORA
+const E2 = "2027-03-11T14:30:00.000Z";
+const E3 = "2027-03-12T14:30:00.000Z";
+type Enviado = readonly [instante: string, valor: string];
+const guardada = (instante: string, valor: string): Fila => ({ instante: new Date(instante), valor: new Prisma.Decimal(valor), traidoEn: new Date("2027-03-15T00:00:00Z") });
+/** Un evento ya guardado con estos valores (el mismo instante). */
+const evento = (instante: string, ...valores: string[]): Fila[] => valores.map((v) => guardada(instante, v));
+const nuevo = (instante: string, valor: string): DividendoYahoo => ({ instante: new Date(instante), valor });
+
+/**
+ * Cómo llega de verdad el rechazo de un disparador por `createMany` (medido en la base de pruebas): un PrismaClientUnknownRequestError SIN `code` ni `meta`, con el
+ * SQLSTATE y el mensaje del disparador DENTRO del texto. Lo que no es de un disparador (una CHECK) trae el SQLSTATE en `meta.code`.
+ */
+const rechazoDeLaBase = (mensaje: string): Error =>
+  mensaje.startsWith("dividendo_yahoo: ")
+    ? new Error(`\nInvalid \`prisma.dividendoYahoo.createMany()\` invocation:\n\nError occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "23514", message: "${mensaje}", severity: "ERROR" }) })`)
+    : Object.assign(new Error(mensaje), { code: "P2010", meta: { code: "23514" } });
+
+/** Base falsa fiel en lo que importa: `createMany` devuelve solo lo que NO estaba (ON CONFLICT DO NOTHING) y puede rechazar con un mensaje de disparador. */
+function baseDeTope(existentes: Fila[] = [], rechaza: (e: Enviado) => string | null = () => null) {
+  const enviadas: Enviado[][] = [];
+  const db = {
+    dividendoYahoo: {
+      findMany: async () => existentes,
+      createMany: async ({ data }: { data: Array<{ instante: Date; valor: Prisma.Decimal }> }) => {
+        const lote = data.map((x): Enviado => [x.instante.toISOString(), x.valor.toString()]);
+        enviadas.push(lote);
+        const mensaje = lote.map(rechaza).find((m) => m !== null);
+        if (mensaje) throw rechazoDeLaBase(mensaje);
+        return { count: data.filter((x) => !existentes.some((f) => f.instante.getTime() === x.instante.getTime() && f.valor.equals(x.valor))).length };
+      },
+    },
+  };
+  return { db: db as never, enviadas };
+}
+
+describe("guardarDividendos · tope de 5 valores por evento: no se envía lo que la base rechazaría", () => {
+  it("un evento lleno (5 guardados) y uno con 4: del lleno no se envía el 6.º; del de 4 sí el nuevo; se cuenta como omitido, no como rechazado", async () => {
+    const { db, enviadas } = baseDeTope([...evento(E1, "1", "2", "3", "4", "5"), ...evento(E2, "1", "2", "3", "4")]);
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "6"), nuevo(E2, "5")], AHORA);
+    expect(enviadas).toEqual([[[E2, "5"]]]);
+    expect(r).toMatchObject({ nuevos: 1, omitidosPorTope: 1, rechazados: 0, rechazadosPorTopeFilas: 0 });
+  });
+
+  it("si TODO el lote es de eventos llenos, no toca la base (ni intenta ni reintenta) y todo es omitido", async () => {
+    const { db, enviadas } = baseDeTope([...evento(E1, "1", "2", "3", "4", "5"), ...evento(E2, "1", "2", "3", "4", "5")]);
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "6"), nuevo(E2, "7")], AHORA);
+    expect(enviadas).toEqual([]);
+    expect(r).toMatchObject({ nuevos: 0, omitidosPorTope: 2, rechazados: 0 });
+  });
+
+  it("el orden no importa: el evento lleno va PRIMERO (o en medio) y los eventos nuevos o con espacio que van después SÍ entran, en un solo envío", async () => {
+    const { db, enviadas } = baseDeTope([...evento(E1, "1", "2", "3", "4", "5"), ...evento(E3, "1")]);
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "6"), nuevo(E2, "10"), nuevo(E1, "7"), nuevo(E3, "11")], AHORA);
+    expect(enviadas).toEqual([[[E2, "10"], [E3, "11"]]]);
+    expect(r).toMatchObject({ nuevos: 2, omitidosPorTope: 2, rechazados: 0 });
+  });
+
+  it("un valor que YA está guardado de un evento lleno no es nuevo: no se cuenta como omitido y sigue como hoy (se envía y la base lo ignora, 0 nuevos)", async () => {
+    const { db, enviadas } = baseDeTope(evento(E1, "1", "2", "3", "4", "5"));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "3")], AHORA);
+    expect(enviadas).toEqual([[[E1, "3"]]]);
+    expect(r).toMatchObject({ nuevos: 0, omitidosPorTope: 0, rechazados: 0 });
+  });
+
+  it("un valor ya guardado cuenta igual aunque venga escrito distinto (100.5 y 100.50 son el mismo Decimal) y junto a un 6.º distinto: solo el 6.º se omite", async () => {
+    const { db, enviadas } = baseDeTope(evento(E1, "100.50", "2", "3", "4", "5"));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "100.5"), nuevo(E1, "6")], AHORA);
+    expect(enviadas).toEqual([[[E1, "100.5"]]]);
+    expect(r).toMatchObject({ nuevos: 0, omitidosPorTope: 1, rechazados: 0 });
+  });
+
+  it("un evento con 3 guardados admite 2 valores nuevos distintos (queda en 5) y no omite nada", async () => {
+    const { db, enviadas } = baseDeTope(evento(E1, "1", "2", "3"));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "4"), nuevo(E1, "5")], AHORA);
+    expect(enviadas).toEqual([[[E1, "4"], [E1, "5"]]]);
+    expect(r).toMatchObject({ nuevos: 2, omitidosPorTope: 0 });
+  });
+
+  it("un evento con 3 guardados y 4 valores nuevos admite los 2 primeros que llegaron y omite los otros 2", async () => {
+    const { db, enviadas } = baseDeTope(evento(E1, "1", "2", "3"));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "4"), nuevo(E1, "5"), nuevo(E1, "6"), nuevo(E1, "7")], AHORA);
+    expect(enviadas).toEqual([[[E1, "4"], [E1, "5"]]]);
+    expect(r).toMatchObject({ nuevos: 2, omitidosPorTope: 2, rechazados: 0 });
+  });
+
+  it("un evento con 4 guardados y 2 valores nuevos admite 1 (el primero en llegar) y omite 1", async () => {
+    const { db, enviadas } = baseDeTope(evento(E1, "1", "2", "3", "4"));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "8"), nuevo(E1, "9")], AHORA);
+    expect(enviadas).toEqual([[[E1, "8"]]]);
+    expect(r).toMatchObject({ nuevos: 1, omitidosPorTope: 1, rechazados: 0 });
+  });
+
+  it("un evento sin nada guardado con 6 valores distintos (un solo INSERT de seis lo rechazaría): entran 5 y se omite 1", async () => {
+    const { db, enviadas } = baseDeTope();
+    const r = await guardarDividendos(db, "esp", ["1", "2", "3", "4", "5", "6"].map((v) => nuevo(E1, v)), AHORA);
+    expect(enviadas).toEqual([[[E1, "1"], [E1, "2"], [E1, "3"], [E1, "4"], [E1, "5"]]]);
+    expect(r).toMatchObject({ nuevos: 5, omitidosPorTope: 1, rechazados: 0 });
+  });
+
+  it("un evento con 4 valores en la base cuenta aparte de otro instante: el tope es POR evento, no por especie", async () => {
+    const { db, enviadas } = baseDeTope([...evento(E1, "1", "2", "3", "4", "5"), ...evento(E2, "1")]);
+    const r = await guardarDividendos(db, "esp", [nuevo(E2, "2"), nuevo(E2, "3"), nuevo(E2, "4"), nuevo(E2, "5")], AHORA);
+    expect(enviadas).toEqual([[[E2, "2"], [E2, "3"], [E2, "4"], [E2, "5"]]]);
+    expect(r).toMatchObject({ nuevos: 4, omitidosPorTope: 0 });
+  });
+});
+
+describe("guardarDividendos · tope de 5: el reintento de a uno clasifica la causa del rechazo de la base", () => {
+  it("la carrera: la base rechaza con el mensaje del tope de 5 aunque la lectura veía espacio → el reintento de a uno lo cuenta como OMITIDO, no como rechazado", async () => {
+    const { db, enviadas } = baseDeTope(evento(E1, "1", "2", "3"), ([, v]) => (v === "11" ? MENSAJE_TOPE_EVENTO : null));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "10"), nuevo(E1, "11")], AHORA);
+    expect(enviadas).toEqual([[[E1, "10"], [E1, "11"]], [[E1, "10"]], [[E1, "11"]]]);
+    expect(r).toMatchObject({ nuevos: 1, omitidosPorTope: 1, rechazados: 0, rechazadosPorTopeFilas: 0 });
+  });
+
+  it("el tope de 2.000 filas de la especie se clasifica con su PROPIO contador (→ TOPE_FILAS_ESPECIE), no como rechazado sin clasificar ni como omitido", async () => {
+    const { db } = baseDeTope([], () => MENSAJE_TOPE_FILAS);
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "10"), nuevo(E2, "11")], AHORA);
+    expect(r).toMatchObject({ nuevos: 0, rechazadosPorTopeFilas: 2, rechazados: 0, omitidosPorTope: 0 });
+  });
+
+  it("otro mensaje de disparador (del futuro) sigue contando como rechazado sin clasificar (→ DATO_RECHAZADO_BASE) y no toca los otros contadores", async () => {
+    const { db } = baseDeTope([], ([, v]) => (v === "11" ? MENSAJE_FUTURO : null));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "10"), nuevo(E2, "11")], AHORA);
+    expect(r).toMatchObject({ nuevos: 1, rechazados: 1, omitidosPorTope: 0, rechazadosPorTopeFilas: 0 });
+  });
+
+  it("un rechazo por SQLSTATE sin mensaje de disparador (CHECK del valor) tampoco se confunde con un tope: sin clasificar", async () => {
+    const { db } = baseDeTope([], ([, v]) => (v === "11" ? 'new row for relation "dividendo_yahoo" violates check constraint "dividendo_yahoo_valor_chk"' : null));
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "10"), nuevo(E2, "11")], AHORA);
+    expect(r).toMatchObject({ nuevos: 1, rechazados: 1, omitidosPorTope: 0, rechazadosPorTopeFilas: 0 });
+  });
+
+  it("mezcla en un mismo lote: un tope de 5 (carrera), uno de 2.000 filas y uno del futuro se cuentan cada uno en su contador", async () => {
+    const mensajes: Record<string, string> = { "20": MENSAJE_TOPE_EVENTO, "21": MENSAJE_TOPE_FILAS, "22": MENSAJE_FUTURO };
+    const { db } = baseDeTope([], ([, v]) => mensajes[v] ?? null);
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "19"), nuevo(E1, "20"), nuevo(E2, "21"), nuevo(E3, "22")], AHORA);
+    expect(r).toMatchObject({ nuevos: 1, omitidosPorTope: 1, rechazadosPorTopeFilas: 1, rechazados: 1 });
+  });
+
+  it("un error que no es un rechazo de dato (permisos) sigue propagándose aunque haya omitidos por tope", async () => {
+    const db = { dividendoYahoo: { findMany: async () => evento(E1, "1", "2", "3", "4", "5"), createMany: async () => { throw Object.assign(new Error("permission denied for table dividendo_yahoo"), { code: "P2010", meta: { code: "42501" } }); } } };
+    await expect(guardarDividendos(db as never, "esp", [nuevo(E1, "6"), nuevo(E2, "7")], AHORA)).rejects.toThrow("permission denied");
+  });
+});

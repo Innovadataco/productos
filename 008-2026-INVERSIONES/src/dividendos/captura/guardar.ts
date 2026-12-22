@@ -36,8 +36,12 @@ export interface ResultadoGuardado {
   readonly yaNoPublicados: number;
   /** Eventos que ni se intentaron: de más de 6 años o del futuro (la base los rechazaría). */
   readonly fueraDeVentana: number;
-  /** Eventos que la base rechazó uno por uno (los demás de la especie sí entraron). */
+  /** Eventos que la base rechazó uno por uno (los demás de la especie sí entraron) por una causa NO clasificada (DATO_RECHAZADO_BASE). */
   readonly rechazados: number;
+  /** STUB (fase roja): valores que NO se enviaron (o que la base rechazó por la carrera) porque su evento ya tenía 5 valores distintos (tope del disparador). */
+  readonly omitidosPorTope: number;
+  /** STUB (fase roja): valores que la base rechazó por el tope de 2.000 filas de la especie (código TOPE_FILAS_ESPECIE). */
+  readonly rechazadosPorTopeFilas: number;
   /** Eventos cuyo valor vigente (el de la traída más reciente) no es el que Yahoo publica hoy. */
   readonly vigentesDistintos: number;
   /** Había más filas guardadas de la especie que el tope de la lectura: ya no publicados y vigentes pueden estar incompletos. */
@@ -126,6 +130,8 @@ export async function guardarDividendos(db: Db, instrumentoId: string, dividendo
   return {
     nuevos: resultado.nuevos,
     rechazados: resultado.rechazados,
+    omitidosPorTope: 0, // STUB (fase roja)
+    rechazadosPorTopeFilas: 0, // STUB (fase roja)
     fueraDeVentana: dividendos.length - validos.length,
     yaNoPublicados: [...previos.keys()].filter((t) => !traidos.has(t)).length,
     corregidos: conPrevios(resultado.insertados).filter(({ d, lista }) => !lista.some((g) => g.valor.equals(d.valor))).length,

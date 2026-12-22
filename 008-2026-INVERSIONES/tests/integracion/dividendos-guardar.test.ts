@@ -37,7 +37,7 @@ describe("guardarDividendos · sin duplicar", () => {
   it("guarda cada evento con la fuente yahoo:div, su hora exacta, su valor exacto y la hora de traída de la base", async () => {
     const id = await accion("A1");
     const r = await guardarDividendos(db, id, [div("2027-03-10 09:30:17", "123.456789"), div("2027-05-10 09:30:00", "50")], AHORA);
-    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 2, corregidos: 0, yaNoPublicados: 0 });
+    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 2, corregidos: 0, yaNoPublicados: 0 });
     const [a, b, ...resto] = await filas(id);
     expect(resto).toEqual([]);
     expect(a).toMatchObject({ fuente: FUENTE_DIVIDENDOS });
@@ -53,7 +53,7 @@ describe("guardarDividendos · sin duplicar", () => {
     const evento = div("2027-03-10 09:30:00", "100");
     expect((await guardarDividendos(db, id, [evento], AHORA)).nuevos).toBe(1);
     const segunda = await guardarDividendos(db, id, [evento], AHORA);
-    expect(segunda).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 0, corregidos: 0, yaNoPublicados: 0 });
+    expect(segunda).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 0, corregidos: 0, yaNoPublicados: 0 });
     const [f, ...resto] = await filas(id);
     expect(resto).toEqual([]);
     expect(f!.valor.toString()).toBe("100");
@@ -64,7 +64,7 @@ describe("guardarDividendos · sin duplicar", () => {
     await guardarDividendos(db, id, [div("2027-03-10 09:30:00", "100")], AHORA);
     const [vieja] = await filas(id);
     const r = await guardarDividendos(db, id, [div("2027-03-10 09:30:00", "120")], AHORA);
-    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 1, corregidos: 1, yaNoPublicados: 0 });
+    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 1, corregidos: 1, yaNoPublicados: 0 });
     const todas = await filas(id);
     expect(todas.map((f) => f.valor.toString())).toEqual(["100", "120"]);
     expect(todas[0]).toEqual(vieja); // ni el valor ni la hora de traída de la vieja cambian
@@ -78,7 +78,7 @@ describe("guardarDividendos · sin duplicar", () => {
     const id = await accion("A4");
     await guardarDividendos(db, id, [div("2027-03-10 09:30:00", "100")], AHORA);
     const r = await guardarDividendos(db, id, [div("2027-03-10 09:30:00", "100"), div("2027-05-10 09:30:00", "110")], AHORA);
-    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 1, corregidos: 0, yaNoPublicados: 0 });
+    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 1, corregidos: 0, yaNoPublicados: 0 });
     expect(await filas(id)).toHaveLength(2);
   });
 
@@ -91,7 +91,7 @@ describe("guardarDividendos · sin duplicar", () => {
 
   it("sin eventos no escribe nada ni toca la base", async () => {
     const id = await accion("A7");
-    expect(await guardarDividendos(db, id, [], AHORA)).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 0, corregidos: 0, yaNoPublicados: 0 });
+    expect(await guardarDividendos(db, id, [], AHORA)).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 0, corregidos: 0, yaNoPublicados: 0 });
     expect(await filas(id)).toEqual([]);
   });
 });
@@ -101,7 +101,7 @@ describe("guardarDividendos · lo que Yahoo ya no publica no se borra", () => {
     const id = await accion("N1");
     await guardarDividendos(db, id, [div("2027-03-10 09:30:00", "100"), div("2027-05-10 09:30:00", "110")], AHORA);
     const r = await guardarDividendos(db, id, [div("2027-05-10 09:30:00", "110")], AHORA);
-    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 0, corregidos: 0, yaNoPublicados: 1 });
+    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 0, corregidos: 0, yaNoPublicados: 1 });
     expect(await filas(id)).toHaveLength(2);
   });
 
@@ -109,7 +109,7 @@ describe("guardarDividendos · lo que Yahoo ya no publica no se borra", () => {
     const id = await accion("N2");
     await db.dividendoYahoo.createMany({ data: [{ instrumentoId: id, instante: cot("2021-01-04 09:30:00"), valor: 10, fuente: FUENTE_DIVIDENDOS }] });
     const r = await guardarDividendos(db, id, [div("2027-05-10 09:30:00", "110")], AHORA);
-    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false, nuevos: 1, corregidos: 0, yaNoPublicados: 0 });
+    expect(r).toEqual({ fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, nuevos: 1, corregidos: 0, yaNoPublicados: 0 });
   });
 
   it("un corregido no cuenta como ya no publicado (el instante sigue en la respuesta)", async () => {

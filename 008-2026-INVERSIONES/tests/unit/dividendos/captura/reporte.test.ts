@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ResultadoCaptura } from "@/dividendos/captura/ciclo";
 import { reporteCaptura } from "@/dividendos/captura/reporte";
 
-const base: ResultadoCaptura = { codigo: 0, yaHecho: false, especies: 3, peticiones: 3, nuevos: 5, corregidos: 1, yaNoPublicados: 2, descartados: 4, sinDividendos: 1, vigentesDistintos: 0, fallidas: [], avisos: [] };
+const base: ResultadoCaptura = { codigo: 0, yaHecho: false, especies: 3, peticiones: 3, nuevos: 5, corregidos: 1, yaNoPublicados: 2, descartados: 4, sinDividendos: 1, vigentesDistintos: 0, omitidosPorTope: 0, omitidosPorEspecie: [], fallidas: [], avisos: [] };
 
 describe("reporteCaptura", () => {
   it("la línea de conteos y el código 0", () => {
@@ -41,5 +41,23 @@ describe("reporteCaptura", () => {
     const tope = reporteCaptura({ ...base, codigo: 5, avisos: ["tope de peticiones por día (60) alcanzado: hoy no se piden más dividendos"] });
     expect(tope.codigoSalida).toBe(5);
     expect(tope.lineas.at(-1)).toBe("Tope diario de peticiones alcanzado: no se pide más hoy.");
+  });
+
+  it("sin omitidos por tope no agrega líneas (ni total ni por especie)", () => {
+    expect(reporteCaptura({ ...base, omitidosPorTope: 0, omitidosPorEspecie: [] }).lineas).toHaveLength(1);
+  });
+
+  it("con omitidos por tope: el total UNA vez («N valores omitidos por tope.») y UNA línea por especie con su id interno y su conteo; la salida sigue en 0 (no es una falla)", () => {
+    const r = reporteCaptura({ ...base, omitidosPorTope: 3, omitidosPorEspecie: [{ instrumentoId: "esp-01", omitidos: 2 }, { instrumentoId: "esp-02", omitidos: 1 }] });
+    expect(r.codigoSalida).toBe(0);
+    expect(r.lineas.filter((l) => /valores omitidos por tope/.test(l))).toEqual(["3 valores omitidos por tope."]);
+    expect(r.lineas.filter((l) => l.startsWith("Especie "))).toEqual(["Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO).", "Especie esp-02: 1 omitidos (TOPE_VALORES_EVENTO)."]);
+    expect(r.lineas.some((l) => /^(Aviso|Falló)/.test(l))).toBe(false);
+  });
+
+  it("la especie que pasó el tope de filas se imprime con su código propio, junto al código 3", () => {
+    const r = reporteCaptura({ ...base, codigo: 3, fallidas: [{ instrumentoId: "esp-01", codigo: "TOPE_FILAS_ESPECIE" }] });
+    expect(r.codigoSalida).toBe(3);
+    expect(r.lineas).toContain("Falló la especie esp-01: TOPE_FILAS_ESPECIE.");
   });
 });
