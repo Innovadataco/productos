@@ -4,6 +4,7 @@
 // NADA para inv_precios (aún), inv_alertas, inv_ia ni inv_lectura (ni SELECT); nadie tiene DELETE, TRUNCATE ni REFERENCES. El parámetro: inv_app solo SELECT.
 // Rojo hoy por TABLA AUSENTE (la migración es de la F3b): la primera prueba lo dice, las demás fallan con «relation does not exist» en vez de dar 42501/éxito.
 // Base: solo *_test; los roles son de todo el clúster: cada caso compara pg_roles, pg_auth_members y pg_db_role_setting antes y después. Datos inventados.
+import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { funcion, leer008, ruta008 } from "../unit/produccion/falsos";
@@ -100,9 +101,14 @@ const COLUMNAS = [
   "id", "tipo", "clave", "version", "instrumentoId", "tipoDividendo", "fechaAnuncio", "cuota", "decretoId", "decretoVersion", "estado", "motivo", "fechaDerecho", "fechaPago",
   "cantidad", "cantidadFija", "monedaDecreto", "valorPorAccion", "bruto", "brutoCop", "retencionCop", "netoCop", "retencionOrigen", "retencionTasa", "trmValor", "trmDesde", "provisional",
 ] as const;
+/**
+ * La clave de las filas que inserta inv_app (cuota 2): la REAL, sha256 de ["DIVIDENDO", especie, tipo, anuncio, cuota]. Desde N1 la base rechaza a un no dueño una clave que no
+ * corresponde a sus campos naturales (esperados-clave-natural.test.ts); la semilla del dueño sí puede traer la clave inventada «a» (cuota 1).
+ */
+const claveRealCuota2 = (instrumentoId: string): string => createHash("sha256").update(JSON.stringify(["DIVIDENDO", instrumentoId, "ORDINARIO", "2027-03-17", 2])).digest("hex");
 /** Una fila válida (COP, ESPERADO, sin retención conocida); `clave` y `cuota` distintas de las de la semilla (la clave «a», cuota 1) para que no choquen con el índice de la clave natural de los vigentes. */
 const valores = (b: { instrumentoId: string; decretoId: string }, id: string, clave: string): Record<(typeof COLUMNAS)[number], string> => ({
-  id: `'${id}'`, tipo: "'DIVIDENDO'", clave: `'${clave.repeat(64)}'`, version: "1", instrumentoId: `'${b.instrumentoId}'`, tipoDividendo: "'ORDINARIO'", fechaAnuncio: "'2027-03-17'", cuota: clave === "a" ? "1" : "2",
+  id: `'${id}'`, tipo: "'DIVIDENDO'", clave: `'${clave === "a" ? clave.repeat(64) : claveRealCuota2(b.instrumentoId)}'`, version: "1", instrumentoId: `'${b.instrumentoId}'`, tipoDividendo: "'ORDINARIO'", fechaAnuncio: "'2027-03-17'", cuota: clave === "a" ? "1" : "2",
   decretoId: `'${b.decretoId}'`, decretoVersion: "1", estado: "'ESPERADO'", motivo: "NULL", fechaDerecho: "'2027-05-12'", fechaPago: "'2027-05-19'", cantidad: "100", cantidadFija: "true",
   monedaDecreto: "'COP'", valorPorAccion: "37.91", bruto: "3791.00", brutoCop: "3791.00", retencionCop: "NULL", netoCop: "3791.00", retencionOrigen: "'SIN_DATO'", retencionTasa: "NULL",
   trmValor: "NULL", trmDesde: "NULL", provisional: "false",

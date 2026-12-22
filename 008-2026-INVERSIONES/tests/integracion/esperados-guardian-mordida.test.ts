@@ -5,6 +5,8 @@
 //   - la siembra v1 (id `parametro-esperados-v1`, version 1, sin autor): borrarla, cambiarle la versión o ponerle autor hace abortar el guardián (el mensaje nombra la tabla);
 //   - lo nuevo de la F3c está en el guardián: el índice único parcial de la clave natural, los cinco CHECK nuevos de movimiento_esperado, el del autor del parámetro y el disparador de
 //     la secuencia de la versión: quitar cualquiera aborta y el mensaje trae su nombre.
+// F3c · N-4 (revisión de base de datos del delta e006a27ff): el guardián vigila los VALORES de la v1 sembrada, no solo que exista: toleranciaPct = 2.00, toleranciaPesos = 2000 y retencionPorDefectoPct IS NULL
+//   (una retención por defecto con número haría que el módulo la aplicara sin que nadie la decidiera). F3c · N1: también el disparador `movimiento_esperado_clave_natural` y la función `inv_esperados_clave_natural`.
 // NO se cubren (deuda heredada de todo el guardián): defaults, CHECK de más, columnas extra y RLS. Solo bases *_test; el rol que corre debe ser superusuario (como en guardian-esquema.test.ts).
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -60,6 +62,11 @@ describe("el guardián comprueba la siembra v1 del parámetro (M-3)", () => {
     expect(v1).toEqual([{ id: SIEMBRA, version: 1, sin_autor: true }]);
   });
 
+  it("(control) los valores de la v1: toleranciaPct 2.00, toleranciaPesos 2000 y retencionPorDefectoPct nula", async () => {
+    const v1 = await db.$queryRawUnsafe<{ pct: string; pesos: string; retencion: string | null }[]>(`SELECT "toleranciaPct"::text AS pct, "toleranciaPesos"::text AS pesos, "retencionPorDefectoPct"::text AS retencion FROM ${T_PAR} WHERE id = '${SIEMBRA}'`);
+    expect(v1).toEqual([{ pct: "2.00", pesos: "2000.00", retencion: null }]);
+  });
+
   it("borrar la v1 aborta el guardián y el mensaje nombra la tabla", async () => {
     const error = await guardianTras([...SIN_TRIGGERS, `DELETE FROM ${T_PAR} WHERE id = '${SIEMBRA}'`, ...CON_TRIGGERS]);
     expect(error, "el guardián NO vio que falta la v1").not.toBeNull();
@@ -82,6 +89,28 @@ describe("el guardián comprueba la siembra v1 del parámetro (M-3)", () => {
       ...CON_TRIGGERS,
     ]);
     expect(error, "el guardián NO vio que la v1 ya tiene autor").not.toBeNull();
+    expect(error).toContain(T_PAR);
+  });
+});
+
+describe("el guardián comprueba los VALORES de la v1 sembrada, no solo que exista (N-4)", () => {
+  /** Edita la v1 con los disparadores apagados (el dueño o el modo réplica pueden: la tabla es de solo inserción) y corre el guardián con los disparadores de vuelta. */
+  const editarV1 = (cambios: string) => guardianTras([...SIN_TRIGGERS, `UPDATE ${T_PAR} SET ${cambios} WHERE id = '${SIEMBRA}'`, ...CON_TRIGGERS]);
+
+  it("(control) reescribir la v1 con los MISMOS valores (por el mismo camino que los casos de abajo) no aborta el guardián", async () => {
+    expect(await editarV1(`"toleranciaPct" = 2.00, "toleranciaPesos" = 2000, "retencionPorDefectoPct" = NULL`)).toBeNull();
+  });
+
+  it.each([
+    ["toleranciaPct = 3.50", `"toleranciaPct" = 3.50`],
+    ["toleranciaPct = 99.99", `"toleranciaPct" = 99.99`],
+    ["toleranciaPesos = 2468", `"toleranciaPesos" = 2468`],
+    ["toleranciaPesos = 0", `"toleranciaPesos" = 0`],
+    ["retencionPorDefectoPct = 50 (de «sin dato» a un número que nadie decidió)", `"retencionPorDefectoPct" = 50`],
+    ["retencionPorDefectoPct = 0", `"retencionPorDefectoPct" = 0`],
+  ])("alterar la v1 con %s aborta el guardián y el mensaje nombra parametro_esperados_version", async (_nombre, cambios) => {
+    const error = await editarV1(cambios);
+    expect(error, "el guardián NO vio que la v1 cambió de valor").not.toBeNull();
     expect(error).toContain(T_PAR);
   });
 });
@@ -135,5 +164,37 @@ describe("lo nuevo de la F3c está en el guardián: quitarlo aborta y el mensaje
     const error = await guardianTras([`ALTER TABLE "${T_MOV}" DISABLE TRIGGER "movimiento_esperado_version_secuencia"`]);
     expect(error, "el guardián NO vio el disparador deshabilitado").not.toBeNull();
     expect(error).toContain("movimiento_esperado_version_secuencia");
+  });
+
+  // F3c · N1: el disparador de la clave natural y su función.
+  const funcion = (nombre: string) => existe(`SELECT 1 FROM pg_proc WHERE proname = '${nombre}' AND pronamespace = 'public'::regnamespace`, `la función ${nombre}`);
+  const CUERPO_VACIO = `BEGIN RETURN NEW; END;`;
+
+  it("el disparador de la clave natural", async () => {
+    await disparador("movimiento_esperado_clave_natural");
+    const error = await guardianTras([`DROP TRIGGER "movimiento_esperado_clave_natural" ON "${T_MOV}"`]);
+    expect(error, "el guardián NO vio que falta el disparador de la clave natural").not.toBeNull();
+    expect(error).toContain("movimiento_esperado_clave_natural");
+  });
+
+  it("el disparador de la clave natural deshabilitado (ALTER TABLE … DISABLE TRIGGER) aborta", async () => {
+    await disparador("movimiento_esperado_clave_natural");
+    const error = await guardianTras([`ALTER TABLE "${T_MOV}" DISABLE TRIGGER "movimiento_esperado_clave_natural"`]);
+    expect(error, "el guardián NO vio el disparador de la clave natural deshabilitado").not.toBeNull();
+    expect(error).toContain("movimiento_esperado_clave_natural");
+  });
+
+  it("la función de la clave natural con otro cuerpo (md5 distinto), sin su search_path o como SECURITY DEFINER aborta y el mensaje nombra la función", async () => {
+    await funcion("inv_esperados_clave_natural");
+    const reemplazo = `CREATE OR REPLACE FUNCTION "inv_esperados_clave_natural"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$ ${CUERPO_VACIO} $$`;
+    for (const [que, romper] of [
+      ["el cuerpo", [reemplazo]],
+      ["el search_path", [`ALTER FUNCTION "inv_esperados_clave_natural"() RESET search_path`]],
+      ["SECURITY DEFINER", [`ALTER FUNCTION "inv_esperados_clave_natural"() SECURITY DEFINER`]],
+    ] as const) {
+      const error = await guardianTras(romper);
+      expect(error, `el guardián NO vio que cambió ${que} de la función`).not.toBeNull();
+      expect(error, que).toContain("inv_esperados_clave_natural");
+    }
   });
 });

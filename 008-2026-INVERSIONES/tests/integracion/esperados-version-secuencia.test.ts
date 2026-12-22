@@ -7,95 +7,20 @@
 //   - función `inv_esperados_version_secuencia`, disparador `movimiento_esperado_version_secuencia` (BEFORE INSERT, por fila);
 //   - el rechazo es un check_violation (23514) con el texto «la versión debe ser la siguiente a la mayor»;
 //   - el disparador diferido `movimiento_esperado_retiro_sucesor` NO se debilita (una prueba de guarda lo vigila).
+// Las filas que inserta inv_app llevan su clave REAL (sha256 de sus campos naturales: tests/integracion/apoyo/esperados-filas.ts): desde N1 (esperados-clave-natural.test.ts) la base rechaza a un
+// no dueño una clave que no corresponde a sus campos, así que aquí solo el DUEÑO (la siembra) podría usar una clave inventada.
 // Datos inventados; fechas de 2027. Solo bases *_test.
-import { createHash } from "node:crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { guardarPlan } from "@/esperados/guardar";
 import { claveDeEsperado, type Escritura, type Plan } from "@/esperados/planificar";
 import type { Esperado } from "@/esperados/tipos";
+import { ANUNCIO, EX, FILA, PAGO, claveDe, insertar, intentar, rechazado, retirar, sembrarBase, sqlInsertar, versionesDe, type Base, type Valor } from "./apoyo/esperados-filas";
 import { enRollbackComoApp, exigirBaseYSuperusuario, type TxApp } from "./apoyo/inv-app-real";
 
 const db = new PrismaClient();
-const corrida = Date.now().toString(36);
-let n = 0;
-const unico = () => `${corrida}-${(n += 1)}`;
-
-type Valor = string | number | boolean | null;
-const lit = (v: Valor): string => (v === null ? "NULL" : typeof v === "string" ? `'${v.replace(/'/g, "''")}'` : String(v));
-
-interface Base {
-  readonly instrumentoId: string;
-  readonly decretoId: string;
-}
-
-const ANUNCIO = "2027-03-17";
-const EX = "2027-05-12";
-const PAGO = "2027-05-19";
-
-/** Un hash que no sea el de ninguna clave natural: para las claves sembradas a mano, que no pasan por guardarPlan. */
-const claveFicticia = (c: string): string => c.repeat(64);
-
-/** Lo que siembra el dueño: usuario, especie, carga, fila de origen y decreto. Devuelve a qué apuntan los esperados. */
-async function sembrarBase(tx: TxApp): Promise<Base> {
-  const u = await tx.usuario.create({ data: { email: `esperados-sec-${unico()}@ejemplo.invalid`, rol: "DUENO" } });
-  const instrumentoId = (await tx.instrumento.create({ data: { tipo: "ACCION", nemotecnico: `FICTS${unico().toUpperCase()}`, nombre: "Acción ficticia" } })).id;
-  const carga = await tx.cargaArchivo.create({ data: { tipoFuente: "REGISTRO_DECRETOS", nombreArchivo: "decretos.ficticio.csv", sha256: "c".repeat(64), estado: "CARGADO", cargadoPorId: u.id } });
-  // La llave natural que exige el disparador diferido fila_fuente_decretos_usada (guardarPlan fuerza los diferidos): sha256 de ["REGISTRO_DECRETOS", especie, tipo, anuncio, cuota, versión].
-  const claveNatural = createHash("sha256").update(JSON.stringify(["REGISTRO_DECRETOS", instrumentoId, "ORDINARIO", ANUNCIO, 1, 1])).digest("hex");
-  const fila = await tx.filaFuente.create({ data: { tipoFuente: "REGISTRO_DECRETOS", claveNatural, ocurrencia: 1, primeraCargaId: carga.id, primeraFilaNo: 2, crudo: { ficticio: true } } });
-  const decretoId = `dd-${unico()}`;
-  await tx.$executeRawUnsafe(
-    `INSERT INTO "dividendo_decretado" ("id", "instrumentoId", "tipo", "valorPorAccion", "fechaPago", "referenciaOficial", "filaFuenteId", "fechaAnuncio", "cuota", "fechaEx", "version", "anulada", "moneda")
-     VALUES ('${decretoId}', '${instrumentoId}', 'ORDINARIO'::"TipoDividendo", 37.91, '${PAGO}', 'https://www.superfinanciera.gov.co/ficticio/decreto?id=1237', '${fila.id}', '${ANUNCIO}', 1, '${EX}', 1, false, 'COP'::"Moneda")`,
-  );
-  return { instrumentoId, decretoId };
-}
-
-/** Un esperado COP vigente, sin retención, con solo las columnas que inv_app puede insertar (27 + parametrosVersionId y calculoVersion por omisión). */
-const FILA = (b: Base, cambios: Record<string, Valor> = {}): Record<string, Valor> => ({
-  id: `esp-${unico()}`, tipo: "DIVIDENDO", clave: claveFicticia("a"), version: 1, instrumentoId: b.instrumentoId, tipoDividendo: "ORDINARIO", fechaAnuncio: ANUNCIO, cuota: 1,
-  decretoId: b.decretoId, decretoVersion: 1, estado: "ESPERADO", motivo: null, fechaDerecho: EX, fechaPago: PAGO, cantidad: 100, cantidadFija: true,
-  monedaDecreto: "COP", valorPorAccion: "37.91", bruto: "3791.00", brutoCop: "3791.00", retencionCop: null, netoCop: "3791.00", retencionOrigen: "SIN_DATO", retencionTasa: null,
-  trmValor: null, trmDesde: null, provisional: false, ...cambios,
-});
-
-const sqlInsertar = (f: Record<string, Valor>): string =>
-  `INSERT INTO "movimiento_esperado" (${Object.keys(f).map((k) => `"${k}"`).join(", ")}) VALUES (${Object.values(f).map(lit).join(", ")})`;
-
-/** Inserta por SQL con el rol de la transacción (el dueño en la siembra, inv_app en los pasos). */
-async function insertar(tx: TxApp, f: Record<string, Valor>): Promise<string> {
-  await tx.$executeRawUnsafe(sqlInsertar(f));
-  return String(f["id"]);
-}
-
-const retirar = (tx: TxApp, clave: string, version: number): Promise<number> =>
-  tx.$executeRawUnsafe(`UPDATE "movimiento_esperado" SET "reemplazadoEn" = now() WHERE tipo = 'DIVIDENDO' AND clave = '${clave}' AND version = ${version} AND "reemplazadoEn" IS NULL`);
-
-/** Corre `sentencia` en un SAVEPOINT; devuelve «SQLSTATE: mensaje» si falló (la transacción sigue viva) o null. */
-async function intentar(tx: TxApp, sentencia: string): Promise<string | null> {
-  await tx.$executeRawUnsafe("SAVEPOINT intento");
-  try {
-    await tx.$executeRawUnsafe(sentencia);
-    await tx.$executeRawUnsafe("RELEASE SAVEPOINT intento");
-    return null;
-  } catch (e) {
-    await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT intento");
-    const meta = (e as { meta?: { code?: string; message?: string } }).meta;
-    return `${meta?.code ?? "?"}: ${meta?.message ?? (e instanceof Error ? e.message : String(e))}`;
-  }
-}
-
-/** El caso debe RECHAZARSE y por lo dicho: si la base lo aceptó (null), el mensaje lo dice. */
-function rechazado(error: string | null, patron: RegExp, que: string): void {
-  expect(error, `${que}: la base lo ACEPTÓ (debía rechazarlo)`).not.toBeNull();
-  expect(error ?? "").toMatch(patron);
-}
 
 const SIGUIENTE = /23514[\s\S]*la versión debe ser la siguiente a la mayor/;
-
-const versionesDe = async (tx: TxApp, clave: string): Promise<{ version: number; vigente: boolean }[]> =>
-  (await tx.$queryRawUnsafe<{ version: number; vigente: boolean }[]>(`SELECT version::int AS version, "reemplazadoEn" IS NULL AS vigente FROM movimiento_esperado WHERE tipo = 'DIVIDENDO' AND clave = '${clave}' ORDER BY version`));
 
 beforeAll(async () => {
   await exigirBaseYSuperusuario(db);
@@ -132,10 +57,10 @@ describe("inv_app (no dueño): la versión que inserta es la siguiente a la mayo
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b));
     }, async (tx) => {
-      expect(await retirar(tx, claveFicticia("a"), 1)).toBe(1);
+      expect(await retirar(tx, claveDe(b), 1)).toBe(1);
       expect(await intentar(tx, sqlInsertar(FILA(b, { version: 2 })))).toBeNull();
       expect(await intentar(tx, "SET CONSTRAINTS movimiento_esperado_retiro_sucesor IMMEDIATE")).toBeNull();
-      expect(await versionesDe(tx, claveFicticia("a"))).toEqual([{ version: 1, vigente: false }, { version: 2, vigente: true }]);
+      expect(await versionesDe(tx, claveDe(b))).toEqual([{ version: 1, vigente: false }, { version: 2, vigente: true }]);
     });
   });
 
@@ -145,7 +70,7 @@ describe("inv_app (no dueño): la versión que inserta es la siguiente a la mayo
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b));
     }, async (tx) => {
-      expect(await retirar(tx, claveFicticia("a"), 1)).toBe(1);
+      expect(await retirar(tx, claveDe(b), 1)).toBe(1);
       rechazado(await intentar(tx, sqlInsertar(FILA(b, { version: 3 }))), SIGUIENTE, "salto de la 1 a la 3");
     });
   });
@@ -156,7 +81,7 @@ describe("inv_app (no dueño): la versión que inserta es la siguiente a la mayo
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b));
     }, async (tx) => {
-      expect(await retirar(tx, claveFicticia("a"), 1)).toBe(1);
+      expect(await retirar(tx, claveDe(b), 1)).toBe(1);
       rechazado(await intentar(tx, sqlInsertar(FILA(b, { version: 1 }))), /23514|23505/, "la versión 1 repetida");
     });
   });
@@ -166,7 +91,7 @@ describe("inv_app (no dueño): la versión que inserta es la siguiente a la mayo
     const sembrar = async (tx: TxApp) => {
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b));
-      await retirar(tx, claveFicticia("a"), 1);
+      await retirar(tx, claveDe(b), 1);
     };
     await enRollbackComoApp(db, sembrar, async (tx) => {
       rechazado(await intentar(tx, sqlInsertar(FILA(b, { version: 3 }))), SIGUIENTE, "v3 con la v1 retirada y sin v2");
@@ -182,11 +107,11 @@ describe("inv_app (no dueño): la versión que inserta es la siguiente a la mayo
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b, { version: 5 }));
     }, async (tx) => {
-      expect(await intentar(tx, sqlInsertar(FILA(b, { clave: claveFicticia("b"), cuota: 2 })))).toBeNull();
-      expect(await retirar(tx, claveFicticia("a"), 5)).toBe(1);
+      expect(await intentar(tx, sqlInsertar(FILA(b, { cuota: 2 })))).toBeNull();
+      expect(await retirar(tx, claveDe(b), 5)).toBe(1);
       expect(await intentar(tx, sqlInsertar(FILA(b, { version: 6 })))).toBeNull();
-      expect(await retirar(tx, claveFicticia("b"), 1)).toBe(1);
-      rechazado(await intentar(tx, sqlInsertar(FILA(b, { clave: claveFicticia("b"), cuota: 2, version: 3 }))), SIGUIENTE, "otra clave: de la 1 (retirada) a la 3");
+      expect(await retirar(tx, claveDe(b, 2), 1)).toBe(1);
+      rechazado(await intentar(tx, sqlInsertar(FILA(b, { cuota: 2, version: 3 }))), SIGUIENTE, "otra clave: de la 1 (retirada) a la 3");
     });
   });
 });
@@ -198,8 +123,8 @@ describe("el dueño queda exento: siembra con la versión que quiera", () => {
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b, { version: 7 }));
     }, async (tx) => {
-      expect(await versionesDe(tx, claveFicticia("a"))).toEqual([{ version: 7, vigente: true }]);
-      expect(await retirar(tx, claveFicticia("a"), 7)).toBe(1);
+      expect(await versionesDe(tx, claveDe(b))).toEqual([{ version: 7, vigente: true }]);
+      expect(await retirar(tx, claveDe(b), 7)).toBe(1);
       rechazado(await intentar(tx, sqlInsertar(FILA(b, { version: 9 }))), SIGUIENTE, "salto de la 7 a la 9");
       expect(await intentar(tx, sqlInsertar(FILA(b, { version: 8 })))).toBeNull();
     });
@@ -213,7 +138,7 @@ describe("el tope de la versión (CHECK movimiento_esperado_version_tope_chk: ve
       b = await sembrarBase(tx);
       await insertar(tx, FILA(b, { version: 100000 }));
     }, async (tx) => {
-      expect(await retirar(tx, claveFicticia("a"), 100000)).toBe(1);
+      expect(await retirar(tx, claveDe(b), 100000)).toBe(1);
       rechazado(await intentar(tx, sqlInsertar(FILA(b, { version: 100001 }))), /movimiento_esperado_version_tope_chk/, "versión 100001, la siguiente de la 100000");
     });
   });
@@ -227,7 +152,7 @@ describe("el disparador diferido de retiro-con-sucesora no se debilita (guarda: 
       await insertar(tx, FILA(b));
     }, async (tx) => {
       expect(b.decretoId).toBeTruthy();
-      expect(await retirar(tx, claveFicticia("a"), 1)).toBe(1);
+      expect(await retirar(tx, claveDe(b), 1)).toBe(1);
       rechazado(await intentar(tx, "SET CONSTRAINTS movimiento_esperado_retiro_sucesor IMMEDIATE"), /no se retira una versión sin crear la siguiente/, "retiro sin sucesora");
     });
   });

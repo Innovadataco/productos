@@ -404,8 +404,9 @@ describe("movimiento_esperado y su parámetro: la lista exacta de CHECK, índice
     expect(await checks("parametro_esperados_version")).toEqual(nombresEsperados.sort());
   });
 
-  it("disparadores: tres en movimiento_esperado (retiro, retiro_sucesor y la secuencia de la versión) y uno en el parámetro", async () => {
-    expect(await disparadores("movimiento_esperado")).toEqual(["movimiento_esperado_retiro", "movimiento_esperado_retiro_sucesor", "movimiento_esperado_version_secuencia"]);
+  it("disparadores: cuatro en movimiento_esperado (la clave natural, el retiro, retiro_sucesor y la secuencia de la versión) y uno en el parámetro", async () => {
+    // movimiento_esperado_clave_natural (F3c · N1): BEFORE INSERT, exige a todo no dueño que `clave` sea el sha256 de sus campos naturales. Su nombre no acaba en `_solo_insercion`.
+    expect(await disparadores("movimiento_esperado")).toEqual(["movimiento_esperado_clave_natural", "movimiento_esperado_retiro", "movimiento_esperado_retiro_sucesor", "movimiento_esperado_version_secuencia"]);
     expect(await disparadores("parametro_esperados_version")).toEqual(["parametro_esperados_version_solo_insercion"]);
   });
 
