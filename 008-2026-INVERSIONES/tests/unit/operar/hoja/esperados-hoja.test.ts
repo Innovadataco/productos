@@ -1,0 +1,364 @@
+// @vitest-environment jsdom
+// INV-SPEC-18 · F4 (ROJO) · los movimientos esperados en la hoja de vida de /operar. Dos mitades:
+//  1) LA CARGA (`cargarHoja` con una base falsa de solo lectura): el esperado se une al próximo por id Y versión de su decreto; con otro id u otra versión, `esperado` es null; un
+//     esperado vigente de otra versión del decreto no se pinta; la vista sigue siendo texto y no pasa de TOPE_BYTES_VISTA_HOJA con muchos próximos; y quien no es dueño NO llega a leer:
+//     `esperadosDeLaHoja` se llama solo tras `datosDeHoja` (que exige al dueño) y nunca si ésta lanza o devuelve un error.
+//  2) EL DOM (`DividendosHoja`): dentro del plegable «Dividendos» (que nace cerrado), «Esperado» (ETIQUETA_ESPERADO_HOJA, a secas) junto a la «Estimado» bruta de siempre, las
+//     etiquetas como `hoja-chip`, y NADA con la clase de las cifras grandes de la hoja. Con retención por confirmar nunca dice «neto».
+// SUPUESTOS (a confirmar en el verde): `ProximoVista.esperado: EsperadoVista | null` (siempre presente, null si no hay); `esperadosDeLaHoja(db, datos, hoy)` en
+// src/app/operar/hoja/esperados.ts lo llama `cargarHoja`; la unión usa `unirConDecreto` con los decretos vigentes leídos de la base. NOTA para el verde: tests/unit/operar/hoja/cargar-hoja.test.ts
+// pasa `DB = {}`; cuando `cargarHoja` lea los esperados esa prueba deberá darle una base falsa (o doblar `@/app/operar/hoja/esperados`) o `esperadosDeLaHoja` tolerar el fallo.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { D, dia, decretoHoja, proximo } from "./ficticio";
+import { analisisDe, datosCompletos, HOY, ID } from "./apoyo-vista.ficticio";
+import { decreto as decretoDeEsperado } from "../../esperados/apoyo";
+import { dolares } from "@/datos-oficiales/decretos/moneda";
+import { RETENCION_POR_CONFIRMAR, RETENCION_ESTIMADA_NOTA } from "@/esperados/textos";
+import { fecha } from "@/app/tablero/formato";
+import { armarVistaDividendos } from "@/app/operar/hoja/vista-plegables";
+import { DividendosHoja } from "@/app/operar/hoja/PlegablesHoja";
+import { bytesDeLaVista, TOPE_BYTES_VISTA_HOJA } from "@/app/operar/hoja/tope";
+import type { ProximoVista } from "@/app/operar/hoja/tipos-vista";
+import type { EstadoHoja } from "@/app/operar/hoja/vista";
+import { prohibidasEn } from "../informe/lenguaje";
+import {
+  aprendidaEnPesos, baseFalsa, filaDeBase, fuenteDe, guardado, noEsTexto, textoNuevo, type EsperadoGuardadoF4,
+} from "../../dividendos/apoyo/esperados.ficticio";
+
+// ───────────── Dobles de la carga (como cargar-hoja.test.ts; NO se dobla esperados.ts) ─────────────
+const m = vi.hoisted(() => ({ datosDeHoja: vi.fn(), conTurno: vi.fn(), leerVigentesDelDia: vi.fn(), leerAnalisis: vi.fn() }));
+vi.mock("@/app/operar/hoja/datos", () => ({ datosDeHoja: m.datosDeHoja }));
+vi.mock("@/app/proyecciones/turno", () => ({ conTurno: m.conTurno }));
+vi.mock("@/precios/intradia/vigente", () => ({ leerVigentesDelDia: m.leerVigentesDelDia }));
+vi.mock("@/app/operar/hoja/analisis", () => ({ leerAnalisisDelPortafolio: m.leerAnalisis }));
+
+import { cargarHoja } from "@/app/operar/hoja/cargar";
+
+const AHORA = new Date("2027-06-15T20:30:00Z");
+const ANUNCIO = dia("2027-05-01");
+
+/** El decreto vigente tal como lo lee la base (y como lo ve la hoja): el de datosCompletos, con su id, su versión y sus fechas. */
+const decretoFila = (c: Record<string, unknown> = {}) =>
+  decretoDeEsperado({ id: "dec-1", instrumentoId: ID, fechaAnuncio: ANUNCIO, valorPorAccion: D(25), fechaEx: dia("2027-07-08"), fechaPago: dia("2027-07-20"), version: 1, ...c } as never);
+
+/** Un esperado coherente con ese decreto: 60 acciones × 25 = 1.500, sin retención conocida. */
+const esperadoDe = (c: Partial<EsperadoGuardadoF4> = {}): EsperadoGuardadoF4 =>
+  guardado({
+    instrumentoId: ID, fechaAnuncio: ANUNCIO, cuota: 1, decretoId: "dec-1", decretoVersion: 1, valorPorAccion: D(25), fechaDerecho: dia("2027-07-08"), fechaPago: dia("2027-07-20"),
+    cantidad: 60n, bruto: D(1500), brutoCop: D("1500.00"), netoCop: D("1500.00"), ...c,
+  });
+
+interface Escenario {
+  readonly proximos?: ReturnType<typeof proximo>[];
+  readonly decretosHoja?: ReturnType<typeof decretoHoja>[];
+  readonly decretosBase?: ReturnType<typeof decretoFila>[];
+  readonly esperados?: EsperadoGuardadoF4[];
+}
+
+async function cargar(e: Escenario = {}) {
+  const proximos = e.proximos ?? [proximo({ id: "dec-1", version: 1, referenciaOficial: "sfc:FICT-1" })];
+  const decretos = e.decretosHoja ?? proximos.map((p) => decretoHoja({ id: p.id, version: p.version, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaEx: p.fechaEx, fechaPago: p.fechaPago, referenciaOficial: "sfc:FICT-1" }));
+  m.datosDeHoja.mockResolvedValue({ tipo: "OK", valor: datosCompletos({ proximos, decretos }) });
+  const base = baseFalsa({
+    esperados: (e.esperados ?? []).map(filaDeBase),
+    decretos: e.decretosBase ?? proximos.map((p) => decretoFila({ id: p.id, version: p.version, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaEx: p.fechaEx, fechaPago: p.fechaPago })),
+  });
+  const estado: EstadoHoja = await cargarHoja(base.db, { usuarioId: "u-dueno", especie: ID, hoy: HOY, ahora: AHORA });
+  return { estado, base };
+}
+
+function proximosDe(estado: EstadoHoja): readonly (ProximoVista & { esperado?: unknown })[] {
+  if (estado.tipo !== "OK") throw new Error(`la hoja debía cargar: ${JSON.stringify(estado)}`);
+  if (estado.vista.dividendos.tipo !== "OK") throw new Error("la hoja debía traer dividendos");
+  return estado.vista.dividendos.proximos;
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  for (const f of Object.values(m)) f.mockReset();
+  m.leerVigentesDelDia.mockResolvedValue([{ id: "b1", instante: AHORA, precio: D(12.5), secuencia: 0 }]);
+  m.leerAnalisis.mockResolvedValue({ tipo: "OK", valor: analisisDe() });
+  m.conTurno.mockImplementation(async (_k: string, _t: number, tarea: () => Promise<unknown>) => ({ ok: true, valor: await tarea() }));
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+describe("controles positivos (la carga de hoy, sin esperados)", () => {
+  it("la base falsa contesta lo que se le pide y deja la cuenta de consultas", async () => {
+    const { db, modelos, llamadas } = baseFalsa({ esperados: [filaDeBase(esperadoDe())] });
+    const r = await (db as unknown as { movimientoEsperado: { findMany(a: unknown): Promise<unknown[]> } }).movimientoEsperado.findMany({ where: { reemplazadoEn: null, instrumentoId: { in: [ID] } } });
+    expect(r).toHaveLength(1);
+    expect(modelos.movimientoEsperado.findMany).toHaveBeenCalledTimes(1);
+    expect(llamadas()).toBe(1);
+    expect(() => (db as unknown as { usuario: { delete(): void } }).usuario.delete()).toThrow(/consulta inesperada/);
+  });
+
+  it("la carga normal da su vista con un próximo y sin tocar nada de esperados en la vista", async () => {
+    m.datosDeHoja.mockResolvedValue({ tipo: "OK", valor: datosCompletos() });
+    const estado = await cargarHoja(baseFalsa().db, { usuarioId: "u-dueno", especie: ID, hoy: HOY, ahora: AHORA });
+    expect(proximosDe(estado)).toHaveLength(1);
+  });
+
+  it("el esperado de las fábricas es coherente con el decreto (60 × 25 = 1.500) y la clave es la de su clave natural", () => {
+    const e = esperadoDe();
+    expect(e.bruto?.toString()).toBe("1500");
+    expect(e.clave).toMatch(/^[0-9a-f]{64}$/);
+    expect(esperadoDe({ cuota: 2 }).clave).not.toBe(e.clave);
+  });
+});
+
+describe("la unión con el próximo: por id Y por versión del decreto", () => {
+  it("un esperado de su decreto (mismo id, misma versión): el próximo lo trae, en texto, con su fecha de pago y sus acciones", async () => {
+    const { estado } = await cargar({ esperados: [esperadoDe()] });
+    const p = proximosDe(estado)[0]!;
+    expect(p.esperado).not.toBeNull();
+    expect(p.esperado).toMatchObject({ fechaPago: fecha("2027-07-20"), vencido: false });
+    expect((p.esperado as { acciones: string }).acciones).toContain("60");
+    expect(p.esperado).toEqual(expect.objectContaining({ etiquetas: expect.arrayContaining([RETENCION_POR_CONFIRMAR]) }));
+  });
+
+  it("sin esperados guardados: el próximo trae `esperado: null` (no se omite ni es undefined) y lo demás de la vista no cambia", async () => {
+    const { estado } = await cargar();
+    const p = proximosDe(estado)[0]!;
+    expect(p.esperado).toBeNull();
+    expect(p.estimado).toMatch(/bruto \(estimado, con 60 acciones\)/);
+  });
+
+  it("el esperado apunta a la versión 2 del decreto y el próximo es la 1: no se une (null)", async () => {
+    const { estado } = await cargar({ esperados: [esperadoDe({ decretoVersion: 2 })] });
+    expect(proximosDe(estado)[0]!.esperado).toBeNull();
+  });
+
+  it("el decreto vigente ya es la versión 2 (el próximo la muestra) y el esperado sigue en la 1: no se une (null)", async () => {
+    const { estado } = await cargar({
+      proximos: [proximo({ id: "dec-1", version: 2, referenciaOficial: "sfc:FICT-1" })],
+      esperados: [esperadoDe({ decretoVersion: 1 })],
+    });
+    expect(proximosDe(estado)[0]!.esperado).toBeNull();
+  });
+
+  it("el esperado apunta a OTRO decreto (id ajeno): no se une (null)", async () => {
+    const { estado } = await cargar({ esperados: [esperadoDe({ decretoId: "dec-otro" })] });
+    expect(proximosDe(estado)[0]!.esperado).toBeNull();
+  });
+
+  it("dos próximos, un solo esperado: cada uno trae el suyo o null, sin cruzarse", async () => {
+    const dos = [
+      proximo({ id: "dec-1", version: 1, cuota: 1, referenciaOficial: "sfc:FICT-1" }),
+      proximo({ id: "dec-2", version: 1, cuota: 2, fechaAnuncio: dia("2027-05-02"), fechaEx: dia("2027-09-08"), fechaPago: dia("2027-09-20"), referenciaOficial: "sfc:FICT-2" }),
+    ];
+    const { estado } = await cargar({ proximos: dos, esperados: [esperadoDe()] });
+    const porClave = new Map(proximosDe(estado).map((p) => [p.clave, p.esperado]));
+    expect(porClave.get("dec-1") ?? null).not.toBeNull();
+    expect(porClave.get("dec-2")).toBeNull();
+  });
+
+  it("la vista sigue siendo solo texto (sin Decimal, Date ni bigint) y se puede serializar", async () => {
+    const { estado } = await cargar({ esperados: [esperadoDe(aprendidaEnPesos({ retencionCop: D("150.00"), netoCop: D("1350.00") }))] });
+    expect(noEsTexto(estado)).toEqual([]);
+    expect(() => JSON.stringify(estado)).not.toThrow();
+  });
+
+  it("solo se lee de la especie de la hoja: el `where` de la lectura de esperados trae el id de la especie", async () => {
+    const { base } = await cargar({ esperados: [esperadoDe()] });
+    const donde = base.modelos.movimientoEsperado.findMany.mock.calls.map((c) => JSON.stringify((c[0] as { where?: unknown } | undefined)?.where ?? {}));
+    expect(donde.length).toBeGreaterThan(0);
+    for (const d of donde) expect(d).toContain(ID);
+  });
+});
+
+describe("el tope de bytes con el máximo de próximos", () => {
+  const N = 60;
+  const proximos = Array.from({ length: N }, (_, k) =>
+    proximo({ id: `dec-${k}`, version: 1, cuota: (k % 12) + 1, fechaAnuncio: new Date(Date.UTC(2027, 4, 1 + k)), fechaEx: new Date(Date.UTC(2027, 6, 1 + k)), fechaPago: new Date(Date.UTC(2027, 7, 1 + k)), referenciaOficial: `sfc:FICT-${k}` }));
+  const esperados = proximos.map((p) =>
+    esperadoDe({ decretoId: p.id, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaDerecho: p.fechaEx, fechaPago: p.fechaPago, ...(p.cuota % 2 === 0 ? aprendidaEnPesos({ retencionCop: D("150.00"), netoCop: D("1350.00") }) : {}) }));
+
+  it("con 60 próximos, cada uno con su esperado: la hoja carga (no pasa el tope), cada próximo lo trae y la vista pesa poco más que sin ellos", async () => {
+    const sin = await cargar({ proximos });
+    const con = await cargar({ proximos, esperados });
+    if (con.estado.tipo !== "OK" || sin.estado.tipo !== "OK") throw new Error(`debía cargar: ${JSON.stringify(con.estado)}`);
+    for (const p of proximosDe(con.estado)) expect(p.esperado ?? null, p.clave).not.toBeNull();
+    const extra = bytesDeLaVista(con.estado.vista) - bytesDeLaVista(sin.estado.vista);
+    expect(bytesDeLaVista(con.estado.vista)).toBeLessThan(TOPE_BYTES_VISTA_HOJA);
+    expect(extra / N, "bytes que suma cada esperado").toBeLessThan(2048);
+  });
+});
+
+describe("la familia y el dueño sin sesión no llegan a leer esperados", () => {
+  const base = () => baseFalsa({ esperados: [filaDeBase(esperadoDe())], decretos: [decretoFila()] });
+  const pedir = (b: ReturnType<typeof base>) => cargarHoja(b.db, { usuarioId: "u-familiar", especie: ID, hoy: HOY, ahora: AHORA });
+
+  it("datosDeHoja lanza (la redirección a /ingresar y el 404 de la familia): se propaga y la base de esperados no se toca", async () => {
+    const siguiente = Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    m.datosDeHoja.mockRejectedValue(siguiente);
+    const b = base();
+    await expect(pedir(b)).rejects.toBe(siguiente);
+    expect(b.llamadas()).toBe(0);
+  });
+
+  it.each(["ESPECIE_NO_ENCONTRADA", "LECTURA_FALLIDA"] as const)("datosDeHoja da %s: ninguna consulta de esperados", async (codigo) => {
+    m.datosDeHoja.mockResolvedValue({ tipo: "ERROR", codigo });
+    const b = base();
+    expect(await pedir(b)).toEqual({ tipo: "ERROR", codigo });
+    expect(b.llamadas()).toBe(0);
+  });
+
+  it("sin especie elegida: tampoco", async () => {
+    const b = base();
+    expect(await cargarHoja(b.db, { usuarioId: "u", especie: undefined, hoy: HOY, ahora: AHORA })).toEqual({ tipo: "SIN_ELEGIR" });
+    expect(b.llamadas()).toBe(0);
+  });
+
+  it("con el dueño: la primera consulta de esperados ocurre DESPUÉS de datosDeHoja", async () => {
+    m.datosDeHoja.mockResolvedValue({ tipo: "OK", valor: datosCompletos() });
+    const b = base();
+    await pedir(b);
+    const primera = Math.min(...Object.values(b.modelos).flatMap((x) => x.findMany.mock.invocationCallOrder));
+    expect(Number.isFinite(primera)).toBe(true);
+    expect(primera).toBeGreaterThan(m.datosDeHoja.mock.invocationCallOrder[0]!);
+  });
+
+  it("el código: cargar.ts llama esperadosDeLaHoja una vez y DESPUÉS de datosDeHoja; esperados.ts es solo del servidor, solo lee y no abre otra puerta a la hoja", () => {
+    const cargarTs = fuenteDe("app/operar/hoja/cargar.ts");
+    const llamadas = cargarTs.match(/esperadosDeLaHoja\s*\(/g) ?? [];
+    expect(llamadas).toHaveLength(1);
+    expect(cargarTs.search(/datosDeHoja\s*\(/)).toBeLessThan(cargarTs.search(/esperadosDeLaHoja\s*\(/));
+    const esperados = fuenteDe("app/operar/hoja/esperados.ts");
+    expect(esperados.trimStart()).toMatch(/^import "server-only";/);
+    expect(esperados).toMatch(/export (async )?function esperadosDeLaHoja\s*\(/);
+    expect(esperados).not.toMatch(/\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(|\$executeRaw|\$queryRawUnsafe/);
+    expect(esperados).not.toMatch(/@\/operar\/hoja\/leer|yahoo/i);
+  });
+});
+
+// ───────────── El DOM ─────────────
+
+const raiz = (markup: string): HTMLElement => {
+  const el = document.createElement("div");
+  el.innerHTML = markup;
+  return el;
+};
+const texto = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+interface EsperadoVistaHoja {
+  clave: string; especie: string; cuota: string; fechaEx: string; fechaPago: string; acciones: string; bruto: string | null; retencion: string | null; neto: string | null;
+  calculado: string; etiquetas: string[]; vencido: boolean;
+}
+const fila = (c: Partial<EsperadoVistaHoja> = {}): EsperadoVistaHoja => ({
+  clave: "k1", especie: "FICTICIA-A", cuota: "1", fechaEx: "8-jul-2027", fechaPago: "20-jul-2027", acciones: "60", bruto: "$ 1.500", retencion: null, neto: "$ 1.500",
+  calculado: "CALCULADO-FICT 14-jun-2027", etiquetas: [RETENCION_POR_CONFIRMAR], vencido: false, ...c,
+});
+
+function pintar(esperado: EsperadoVistaHoja | null): HTMLElement {
+  const d = armarVistaDividendos(datosCompletos());
+  if (d.tipo !== "OK") throw new Error("la fábrica debía traer dividendos");
+  const conEsperado = { ...d, proximos: d.proximos.map((p, i) => (i === 0 ? { ...p, esperado } : p)) };
+  return raiz(renderToStaticMarkup(createElement(DividendosHoja, { d: conEsperado as never })));
+}
+const bloque = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-decreto]")!;
+const rotuloEsperado = (b: HTMLElement) => [...b.querySelectorAll("dt")].find((dt) => texto(dt) === textoNuevo("ETIQUETA_ESPERADO_HOJA"));
+
+describe("DividendosHoja · controles positivos (lo de hoy)", () => {
+  it("el plegable «Dividendos» nace cerrado y el próximo trae su «Estimado» bruta", () => {
+    const el = pintar(null);
+    const plegable = el.querySelector("details[data-plegable=dividendos]")!;
+    expect(plegable.hasAttribute("open")).toBe(false);
+    expect([...bloque(el).querySelectorAll("dt")].map((dt) => texto(dt))).toEqual(expect.arrayContaining(["Estimado"]));
+  });
+});
+
+describe("DividendosHoja · el esperado dentro del plegable", () => {
+  it("«Esperado» (ETIQUETA_ESPERADO_HOJA) junto a «Estimado», en el mismo desglose del próximo y dentro del plegable «Dividendos»", () => {
+    const el = pintar(fila());
+    const b = bloque(el);
+    const dt = rotuloEsperado(b);
+    expect(dt, "falta el rótulo «Esperado»").toBeDefined();
+    expect(dt!.closest("details[data-plegable=dividendos]")).not.toBeNull();
+    expect(dt!.closest("dl")).toBe([...b.querySelectorAll("dt")].find((x) => texto(x) === "Estimado")!.closest("dl"));
+    expect(el.querySelector("details[data-plegable=dividendos]")!.hasAttribute("open")).toBe(false);
+  });
+
+  it("el rótulo es «Esperado» a secas: no «Esperado (neto)» ni nada con «neto»", () => {
+    const dt = rotuloEsperado(bloque(pintar(fila())))!;
+    expect(texto(dt)).toBe("Esperado");
+    expect(texto(dt)).not.toMatch(/neto/i);
+  });
+
+  it("su valor está en el dd del rótulo, y las etiquetas y «calculado» a la vista del próximo, las etiquetas como `hoja-chip`", () => {
+    const f = fila({ etiquetas: [RETENCION_POR_CONFIRMAR, "ETIQUETA-FICT-2"] });
+    const b = bloque(pintar(f));
+    const dd = rotuloEsperado(b)!.parentElement!.querySelector("dd")!;
+    expect(texto(dd)).toContain(f.neto!);
+    const chips = [...b.querySelectorAll(".hoja-chip")].map((c) => texto(c));
+    for (const e of f.etiquetas) expect(chips, e).toContain(e);
+    expect(texto(b)).toContain(f.calculado);
+  });
+
+  it("con un esperado, el plegable trae la aclaratoria de las dos cifras («Estimado» y «Esperado»), una sola vez y fuera de las cifras grandes", () => {
+    const el = pintar(fila());
+    const nota = textoNuevo("NOTA_HOJA_DOS_CIFRAS");
+    const p = [...el.querySelectorAll("p")].filter((x) => texto(x).includes(nota));
+    expect(p, "una sola aclaratoria").toHaveLength(1);
+    expect(p[0]!.closest("details[data-plegable=dividendos]")).not.toBeNull();
+    expect(p[0]!.className).not.toMatch(/cifra|chip/);
+  });
+
+  it("el «Estimado» bruto de siempre sigue donde estaba", () => {
+    const b = bloque(pintar(fila()));
+    const estimado = [...b.querySelectorAll("dt")].find((dt) => texto(dt) === "Estimado")!.parentElement!.querySelector("dd")!;
+    expect(texto(estimado)).toMatch(/bruto \(estimado, con 60 acciones\)/);
+  });
+
+  it("con retención por confirmar, nada del esperado dice «neto»", () => {
+    const b = bloque(pintar(fila()));
+    expect(texto(b)).toContain(RETENCION_POR_CONFIRMAR);
+    expect(texto(b)).not.toMatch(/neto/i);
+  });
+
+  it("con retención estimada, la fila dice de dónde sale (la nota del último pago)", () => {
+    const b = bloque(pintar(fila({ retencion: "$ 150", neto: "$ 1.350", etiquetas: [RETENCION_ESTIMADA_NOTA] })));
+    expect(texto(b)).toContain(RETENCION_ESTIMADA_NOTA);
+    expect(texto(rotuloEsperado(b)!.parentElement!.querySelector("dd"))).toContain("$ 1.350");
+  });
+
+  it("USD sin TRM: el dd trae el bruto en dólares y nunca «$ 0»", () => {
+    const b = bloque(pintar(fila({ bruto: dolares("15"), neto: "—", retencion: null, etiquetas: [RETENCION_POR_CONFIRMAR] })));
+    const dd = texto(rotuloEsperado(b)!.parentElement!.querySelector("dd"));
+    expect(dd).toContain(dolares("15"));
+    expect(dd).not.toMatch(/\$ 0(?![\d.,])/);
+  });
+
+  it("lo vencido lo dice (ETIQUETA_VENCIDO) como una etiqueta más", () => {
+    const b = bloque(pintar(fila({ vencido: true, etiquetas: [RETENCION_POR_CONFIRMAR, textoNuevo("ETIQUETA_VENCIDO")] })));
+    expect([...b.querySelectorAll(".hoja-chip")].map((c) => texto(c))).toContain(textoNuevo("ETIQUETA_VENCIDO"));
+  });
+
+  it("NO es una cifra grande: ningún elemento del próximo lleva la clase de las cifras de la hoja ni su marca", () => {
+    const b = bloque(pintar(fila()));
+    expect(b.querySelector(".hoja-cifra, .hoja-cifras, [data-cifra]")).toBeNull();
+    const dd = rotuloEsperado(b)!.parentElement!;
+    for (const x of [dd, ...dd.querySelectorAll("*")]) expect(x.getAttribute("class") ?? "", x.tagName).not.toMatch(/cifra|grande/);
+  });
+
+  it("el texto de la etiqueta en el HTML no se interpreta: es texto de React", () => {
+    const b = bloque(pintar(fila({ etiquetas: ["<img src=x onerror=1>"], calculado: "<b>x</b>" })));
+    expect(b.querySelector("img, script")).toBeNull();
+    expect(texto(b)).toContain("<img src=x onerror=1>");
+    expect(texto(b)).toContain("<b>x</b>");
+  });
+
+  it("sin esperado (null): no aparece el rótulo ni nada de lo suyo", () => {
+    const b = bloque(pintar(null));
+    expect(rotuloEsperado(b)).toBeUndefined();
+    expect(texto(b)).not.toContain("CALCULADO-FICT");
+    expect(texto(b)).not.toContain(RETENCION_POR_CONFIRMAR);
+  });
+
+  it("nada de lo pintado da consejo, promete frescura diaria ni nombra comandos", () => {
+    const t = texto(pintar(fila({ etiquetas: [RETENCION_POR_CONFIRMAR, textoNuevo("ETIQUETA_VENCIDO")], vencido: true })));
+    expect(prohibidasEn(t)).toEqual([]);
+    expect(t).not.toMatch(/cada d[ií]a|diari[oa]|se actualiza solo|en tiempo real|recalcular-esperados|\bCLI\b|launchd|cargar/i);
+  });
+});
