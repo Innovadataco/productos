@@ -97,7 +97,7 @@ describe("los tres renglones", () => {
 
   it("pago pendiente: el monto estimado y la fecha de pago; nunca «sin decretos» si hay dinero por recibir", () => {
     const d = datosCompletos({ proximos: [], pagosPendientes: [proximo({ id: "dec-2", fechaEx: dia("2027-06-01"), fechaPago: dia("2027-06-20"), brutoEstimado: D(1500) })] });
-    expect(vista(d).renglones.dividendo).toEqual({ rotulo: "Pago pendiente", texto: "$ 1.500 estimado · pago 20-jun-2027" }); // H10-REV B6: el monto es una estimación y lo dice
+    expect(vista(d).renglones.dividendo).toEqual({ rotulo: "Pago pendiente", texto: "$ 1.500,00 estimado · pago 20-jun-2027" }); // H10-REV B6: el monto es una estimación y lo dice
   });
 
   it("sin decretos: lo dice con palabras", () => {

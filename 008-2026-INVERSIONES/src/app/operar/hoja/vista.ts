@@ -17,6 +17,7 @@ import type { ProyeccionHoja } from "@/operar/hoja/proyeccion";
 import type { DatosEspecie, Encabezado, RenglonProyeccion, Seccion } from "@/operar/hoja/tipos";
 import { textoPesos } from "@/operar/simulador/textos";
 import { resultadosPorVenta } from "@/tablero/realizada";
+import { pesosFijos } from "../../dividendos/serializar-esperados";
 import type { MotivoTurno } from "../../proyecciones/turno";
 import type { PropsGraficaHoja } from "./GraficaHoja";
 import { armarIaPrevia } from "./RecomendacionesHoja";
@@ -102,7 +103,8 @@ function renglonDividendo(datos: DatosEspecie): RenglonesVista["dividendo"] {
     if (r.estado === "PAGO_PENDIENTE") return { rotulo: ROTULOS.dividendoPendiente, texto: `${dolares(r.brutoEstimadoUsd!.toFixed())} ${ESTIMADO} (${NOTA_USD_SIN_CONVERTIR}) · pago ${fecha(diaIso(r.fechaPago))}` };
     return { rotulo: ROTULOS.dividendoProximo, texto: `${dolares(r.valorPorAccionUsd.toFixed())} por acción (${NOTA_USD_SIN_CONVERTIR}) · ex ${fecha(diaIso(r.fechaEx))}` };
   }
-  if (r.estado === "PAGO_PENDIENTE") return { rotulo: ROTULOS.dividendoPendiente, texto: `${textoPesos(r.brutoEstimado!)} ${ESTIMADO} · pago ${fecha(diaIso(r.fechaPago))}` };
+  // el estimado de un decreto, con dos decimales fijos (pesosFijos), como el «Estimado» del plegable
+  if (r.estado === "PAGO_PENDIENTE") return { rotulo: ROTULOS.dividendoPendiente, texto: `${pesosFijos(r.brutoEstimado!)} ${ESTIMADO} · pago ${fecha(diaIso(r.fechaPago))}` };
   return { rotulo: ROTULOS.dividendoProximo, texto: `${textoPesos(r.valorPorAccion)} por acción · ex ${fecha(diaIso(r.fechaEx))}` };
 }
 

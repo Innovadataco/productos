@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // INV-SPEC-18 · F4 (ROJO, alcance nuevo) · en la hoja de /operar, plegable «Dividendos», la línea «Estimado» del decreto próximo en PESOS («$ X bruto (estimado, con N acciones)») se pinta con DOS DECIMALES
 // FIJOS con el MISMO formateador `pesosFijos` (serializar-esperados.ts) que el «Esperado» vecino: la mezcla «$ 450,5» (Estimado) contra «$ 450,50» (Esperado) desaparece. El cambio es UNA línea de
-// `estimadoDelDecreto` (src/app/operar/hoja/vista-plegables.ts). NO cambia: el decreto en USD, el «valor por acción» (textoPesos), el renglón «Pago pendiente» (vista.ts), los costos, los precios del historial,
+// `estimadoDelDecreto` (src/app/operar/hoja/vista-plegables.ts). El renglón «Pago pendiente» (vista.ts) también usa `pesosFijos` desde este ciclo. NO cambia: el decreto en USD, el «valor por acción» (textoPesos), los costos, los precios del historial,
 // «Pagado por año» ni la hoja de esperados. Cuatro bloques: (1) la vista de datos, (2) el componente `DividendosHoja` con el «Esperado» vecino, (3) controles verdes con nombre, (4) mutantes sobre el TEXTO REAL
 // de vista-plegables.ts: una copia con la línea ya cambiada (en memoria) pasa la batería (VERDE hoy: la batería es alcanzable), la copia REAL sin mutar no (ROJA hoy), y cada mutante de la copia cambiada muere.
 // El caso del bruto estimado NEGATIVO («−$ …») depende del signo de `pesosFijos` (otro ciclo): rojo hoy, verde después; va marcado «(depende del signo)» y FUERA de la batería de los mutantes. Solo datos ficticios.
@@ -195,14 +195,14 @@ describe("3 · CONTROLES VERDES con nombre: lo que no cambia", () => {
     expect(texto(ddDe(pintarVista(datosCop({ bruto: 1530, valor: "25.5" })), "Decreto"))).toBe("$ 25,5 por acción");
   });
 
-  it("CONTROL · el renglón «Pago pendiente» sigue «$ 1.500 estimado · pago 20-jun-2027» (textoPesos de vista.ts, otro texto)", () => {
+  it("el renglón «Pago pendiente» también pasa a «$ 1.500,00 estimado · pago 20-jun-2027» (pesosFijos, mismo criterio que el «Estimado» del plegable)", () => {
     const d = datosCompletos({ proximos: [], pagosPendientes: [proximo({ id: "dec-2", fechaEx: dia("2027-06-01"), fechaPago: dia("2027-06-20"), brutoEstimado: D(1500) })] });
-    expect(vistaHoja(d).renglones.dividendo).toEqual({ rotulo: "Pago pendiente", texto: "$ 1.500 estimado · pago 20-jun-2027" });
+    expect(vistaHoja(d).renglones.dividendo).toEqual({ rotulo: "Pago pendiente", texto: "$ 1.500,00 estimado · pago 20-jun-2027" });
   });
 
-  it("CONTROL · el renglón «Pago pendiente» con 450,5 sigue «$ 450,5 estimado …» (aunque el «Estimado» del plegable pase a «$ 450,50»)", () => {
+  it("el renglón «Pago pendiente» con 450,5 también pasa a «$ 450,50 estimado · pago 20-jun-2027» (pesosFijos, como el «Estimado» del plegable)", () => {
     const d = datosCompletos({ proximos: [], pagosPendientes: [proximo({ id: "dec-2", fechaEx: dia("2027-06-01"), fechaPago: dia("2027-06-20"), brutoEstimado: D("450.5") })] });
-    expect(vistaHoja(d).renglones.dividendo).toEqual({ rotulo: "Pago pendiente", texto: "$ 450,5 estimado · pago 20-jun-2027" });
+    expect(vistaHoja(d).renglones.dividendo).toEqual({ rotulo: "Pago pendiente", texto: "$ 450,50 estimado · pago 20-jun-2027" });
   });
 
   it("CONTROL · el costo promedio sigue con decimales variables: «$ 10 sin comisiones · $ 10,07 con comisiones»", () => {
