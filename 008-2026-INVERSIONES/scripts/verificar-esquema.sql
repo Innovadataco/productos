@@ -24,6 +24,8 @@
 --    instante de la tarifa de comisión), ni del de precio_intradia, precio_negocio, correccion_precio_intradia ni dividendo_yahoo (precios cada minuto, último negocio de la meta, correcciones del pedido final y dividendos de Yahoo: la inserción del servicio); ni inv_app,
 --    inv_alertas, inv_ia o inv_precios del de umbral_version, alerta y alerta_vista (alertas: el instante, la inserción y el dueño);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de umbral_senal_version (D-039: la hora y el autor; la v1 sin autor solo la inserta el dueño);
+--    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de movimiento_esperado ni del de parametro_esperados_version (INV-SPEC-18: la versión siguiente al retirar un esperado
+--    la exige un disparador que exime al dueño; su solo inserción y retiro, sus CHECK, el índice único parcial de los vigentes y el tipo de cada columna también quedan vigilados);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de simulacion_guardada (D-038: la hora de la inserción; su solo inserción, su
 --    TRUNCATE bloqueado y sus CHECK también quedan vigilados, y un disparador en modo réplica cuenta como no habilitado);
 --  - el enum Moneda (COP y USD, en ese orden) y, en las tablas que no son decretos, el CHECK «*_moneda_cop_chk» (DIV-USD);
@@ -46,6 +48,9 @@ DECLARE
     ['alerta', 'alerta_decreto_key', 'CREATE UNIQUE INDEX alerta_decreto_key ON public.alerta USING btree ("decretoId") WHERE (tipo = ''FECHA_EX''::text)'],
     ['umbral_version', 'umbral_version_version_key', 'CREATE UNIQUE INDEX umbral_version_version_key ON public.umbral_version USING btree (version)'],
     ['umbral_senal_version', 'umbral_senal_version_version_key', 'CREATE UNIQUE INDEX umbral_senal_version_version_key ON public.umbral_senal_version USING btree (version)'],
+    ['movimiento_esperado', 'movimiento_esperado_version_key', 'CREATE UNIQUE INDEX movimiento_esperado_version_key ON public.movimiento_esperado USING btree (tipo, clave, version)'],
+    ['movimiento_esperado', 'movimiento_esperado_vigente_key', 'CREATE UNIQUE INDEX movimiento_esperado_vigente_key ON public.movimiento_esperado USING btree (tipo, clave) WHERE ("reemplazadoEn" IS NULL)'],
+    ['parametro_esperados_version', 'parametro_esperados_version_version_key', 'CREATE UNIQUE INDEX parametro_esperados_version_version_key ON public.parametro_esperados_version USING btree (version)'],
     ['asignacion_venta', 'asignacion_venta_ordenVentaId_loteId_key', 'CREATE UNIQUE INDEX "asignacion_venta_ordenVentaId_loteId_key" ON public.asignacion_venta USING btree ("ordenVentaId", "loteId")'],
     ['certificacion', 'certificacion_cargaId_key', 'CREATE UNIQUE INDEX "certificacion_cargaId_key" ON public.certificacion USING btree ("cargaId")'],
     ['certificacion', 'certificacion_fechaCorte_key', 'CREATE UNIQUE INDEX "certificacion_fechaCorte_key" ON public.certificacion USING btree ("fechaCorte")'],
@@ -126,6 +131,29 @@ DECLARE
     ['umbral_senal_version', 'umbral_senal_version_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
     ['umbral_senal_version', 'umbral_senal_version_puntas_chk', 'CHECK ((("puntasDiferenciaPctAviso" >= 0.10) AND ("puntasDiferenciaPctAviso" <= (20)::numeric)))'],
     ['umbral_senal_version', 'umbral_senal_version_version_chk', 'CHECK ((version >= 1))'],
+    -- INV-SPEC-18: los esperados (movimiento_esperado) y su parámetro versionado (parametro_esperados_version); migración 20261222030000_movimientos_esperados.
+    ['movimiento_esperado', 'movimiento_esperado_cantidad_chk', 'CHECK ((((estado <> ''ESPERADO''::text) OR (cantidad > 0)) AND ((estado <> ''SIN_DERECHO''::text) OR (cantidad = 0))))'],
+    ['movimiento_esperado', 'movimiento_esperado_clave_chk', 'CHECK ((clave ~ ''^[0-9a-f]{64}$''::text))'],
+    ['movimiento_esperado', 'movimiento_esperado_cuota_chk', 'CHECK (((cuota >= 1) AND (cuota <= 12)))'],
+    ['movimiento_esperado', 'movimiento_esperado_esperado_chk', 'CHECK (((estado <> ''ESPERADO''::text) OR ((bruto IS NOT NULL) AND (("brutoCop" IS NULL) = ("netoCop" IS NULL)) AND (("brutoCop" IS NOT NULL) OR ("retencionCop" IS NULL)))))'],
+    ['movimiento_esperado', 'movimiento_esperado_estado_chk', 'CHECK ((estado = ANY (ARRAY[''ESPERADO''::text, ''SIN_DERECHO''::text, ''ANULADO''::text, ''REVISAR''::text])))'],
+    ['movimiento_esperado', 'movimiento_esperado_fechas_chk', 'CHECK ((isfinite("fechaAnuncio") AND isfinite("fechaDerecho") AND isfinite("fechaPago") AND ("fechaAnuncio" <= "fechaDerecho") AND ("fechaDerecho" <= "fechaPago")))'],
+    ['movimiento_esperado', 'movimiento_esperado_moneda_decreto_chk', 'CHECK ((("monedaDecreto" = ''USD''::"Moneda") OR (("trmValor" IS NULL) AND ("trmDesde" IS NULL) AND (NOT provisional))))'],
+    ['movimiento_esperado', 'movimiento_esperado_motivo_chk', 'CHECK ((((estado = ''REVISAR''::text) = (motivo IS NOT NULL)) AND ((motivo IS NULL) OR (motivo = ANY (ARRAY[''TENENCIA_NEGATIVA''::text, ''DECRETO_REPETIDO''::text])))))'],
+    ['movimiento_esperado', 'movimiento_esperado_movimiento_real_chk', 'CHECK (("movimientoRealId" IS NULL))'],
+    ['movimiento_esperado', 'movimiento_esperado_neto_chk', 'CHECK ((("netoCop" IS NULL) OR ("netoCop" = ("brutoCop" - COALESCE("retencionCop", (0)::numeric)))))'],
+    ['movimiento_esperado', 'movimiento_esperado_retencion_chk', 'CHECK ((("retencionOrigen" = ANY (ARRAY[''APRENDIDA''::text, ''POR_DEFECTO''::text, ''SIN_DATO''::text])) AND (("retencionOrigen" = ''SIN_DATO''::text) = ("retencionTasa" IS NULL)) AND (("retencionTasa" IS NULL) OR (("retencionTasa" >= (0)::numeric) AND ("retencionTasa" < (1)::numeric))) AND (("retencionCop" IS NOT NULL) = (("retencionTasa" IS NOT NULL) AND ("brutoCop" IS NOT NULL))) AND (("retencionDividendoId" IS NULL) OR ("retencionOrigen" = ''APRENDIDA''::text))))'],
+    ['movimiento_esperado', 'movimiento_esperado_sin_montos_chk', 'CHECK (((estado = ''ESPERADO''::text) OR ((bruto IS NULL) AND ("brutoCop" IS NULL) AND ("retencionCop" IS NULL) AND ("netoCop" IS NULL) AND ("retencionTasa" IS NULL) AND ("retencionOrigen" = ''SIN_DATO''::text) AND ("retencionDividendoId" IS NULL) AND ("trmValor" IS NULL) AND ("trmDesde" IS NULL) AND (NOT provisional))))'],
+    ['movimiento_esperado', 'movimiento_esperado_tipo_chk', 'CHECK ((tipo = ''DIVIDENDO''::text))'],
+    ['movimiento_esperado', 'movimiento_esperado_tipo_dividendo_chk', 'CHECK (("tipoDividendo" <> ''FRACCION_ESCISION''::"TipoDividendo"))'],
+    ['movimiento_esperado', 'movimiento_esperado_usd_trm_chk', 'CHECK ((("monedaDecreto" = ''COP''::"Moneda") OR ((("brutoCop" IS NOT NULL) = ("trmValor" IS NOT NULL)) AND (("trmValor" IS NULL) = ("trmDesde" IS NULL)) AND (("trmValor" IS NULL) OR (("trmValor" > (0)::numeric) AND ("trmValor" <> ''NaN''::numeric) AND isfinite("trmDesde"))) AND ((estado <> ''ESPERADO''::text) OR ("trmValor" IS NOT NULL) OR provisional))))'],
+    ['movimiento_esperado', 'movimiento_esperado_valores_chk', 'CHECK ((("valorPorAccion" > (0)::numeric) AND ("valorPorAccion" <> ''NaN''::numeric) AND ((bruto IS NULL) OR ((bruto >= (0)::numeric) AND (bruto <> ''NaN''::numeric))) AND (("brutoCop" IS NULL) OR (("brutoCop" >= (0)::numeric) AND ("brutoCop" <> ''NaN''::numeric))) AND (("retencionCop" IS NULL) OR (("retencionCop" >= (0)::numeric) AND ("retencionCop" <> ''NaN''::numeric))) AND (("netoCop" IS NULL) OR (("netoCop" >= (0)::numeric) AND ("netoCop" <> ''NaN''::numeric)))))'],
+    ['movimiento_esperado', 'movimiento_esperado_versiones_chk', 'CHECK (((version >= 1) AND ("decretoVersion" >= 1) AND ("calculoVersion" >= 1)))'],
+    ['parametro_esperados_version', 'parametro_esperados_version_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
+    ['parametro_esperados_version', 'parametro_esperados_version_retencion_chk', 'CHECK ((("retencionPorDefectoPct" IS NULL) OR (("retencionPorDefectoPct" >= (0)::numeric) AND ("retencionPorDefectoPct" < (100)::numeric))))'],
+    ['parametro_esperados_version', 'parametro_esperados_version_tolerancia_pct_chk', 'CHECK ((("toleranciaPct" >= (0)::numeric) AND ("toleranciaPct" <= (100)::numeric)))'],
+    ['parametro_esperados_version', 'parametro_esperados_version_tolerancia_pesos_chk', 'CHECK ((("toleranciaPesos" >= (0)::numeric) AND ("toleranciaPesos" <> ''NaN''::numeric)))'],
+    ['parametro_esperados_version', 'parametro_esperados_version_version_chk', 'CHECK ((version >= 1))'],
     ['ajuste_caja', 'ajuste_caja_fraccion_chk', 'CHECK (((categoria = ''FRACCION_ESCISION''::"CategoriaAjusteCaja") = ("eventoId" IS NOT NULL)))'],
     ['ajuste_caja', 'ajuste_caja_monto_chk', 'CHECK ((monto <> (0)::numeric))'],
     ['ajuste_caja', 'ajuste_caja_rendimiento_fic_chk', 'CHECK (((categoria <> ''RENDIMIENTO_FIC''::"CategoriaAjusteCaja") OR ((monto > (0)::numeric) AND (monto <> ''NaN''::numeric))))'],
@@ -278,6 +306,12 @@ DECLARE
     ['umbral_version', 'umbral_version_pkey', 'PRIMARY KEY (id)'],
     ['umbral_senal_version', 'umbral_senal_version_autorId_fkey', 'FOREIGN KEY ("autorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['umbral_senal_version', 'umbral_senal_version_pkey', 'PRIMARY KEY (id)'],
+    ['movimiento_esperado', 'movimiento_esperado_pkey', 'PRIMARY KEY (id)'],
+    ['movimiento_esperado', 'movimiento_esperado_decretoId_fkey', 'FOREIGN KEY ("decretoId") REFERENCES dividendo_decretado(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['movimiento_esperado', 'movimiento_esperado_instrumentoId_fkey', 'FOREIGN KEY ("instrumentoId") REFERENCES instrumento(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['movimiento_esperado', 'movimiento_esperado_parametrosVersionId_fkey', 'FOREIGN KEY ("parametrosVersionId") REFERENCES parametro_esperados_version(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
+    ['parametro_esperados_version', 'parametro_esperados_version_pkey', 'PRIMARY KEY (id)'],
+    ['parametro_esperados_version', 'parametro_esperados_version_autorId_fkey', 'FOREIGN KEY ("autorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['ajuste_caja', 'ajuste_caja_pkey', 'PRIMARY KEY (id)'],
     ['ajuste_caja', 'ajuste_caja_creadoPorId_fkey', 'FOREIGN KEY ("creadoPorId") REFERENCES usuario(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
     ['ajuste_caja', 'ajuste_caja_eventoId_fkey', 'FOREIGN KEY ("eventoId") REFERENCES evento_corporativo(id) ON UPDATE RESTRICT ON DELETE RESTRICT'],
@@ -399,6 +433,9 @@ DECLARE
     ['umbral_senal_version', 'umbral_senal_version_instante', 'CREATE TRIGGER umbral_senal_version_instante BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_instante()'],
     ['umbral_senal_version', 'umbral_senal_version_secuencia', 'CREATE TRIGGER umbral_senal_version_secuencia BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_secuencia()'],
     ['umbral_senal_version', 'umbral_senal_version_solo_insercion', 'CREATE TRIGGER umbral_senal_version_solo_insercion BEFORE DELETE OR UPDATE ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['movimiento_esperado', 'movimiento_esperado_retiro', 'CREATE TRIGGER movimiento_esperado_retiro BEFORE INSERT OR DELETE OR UPDATE ON public.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_solo_retiro(''calculadoEn'')'],
+    ['movimiento_esperado', 'movimiento_esperado_retiro_sucesor', 'CREATE CONSTRAINT TRIGGER movimiento_esperado_retiro_sucesor AFTER UPDATE ON public.movimiento_esperado DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inv_esperados_retiro_sucesor()'],
+    ['parametro_esperados_version', 'parametro_esperados_version_solo_insercion', 'CREATE TRIGGER parametro_esperados_version_solo_insercion BEFORE DELETE OR UPDATE ON public.parametro_esperados_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['ajuste_caja', 'ajuste_caja_solo_insercion', 'CREATE TRIGGER ajuste_caja_solo_insercion BEFORE DELETE OR UPDATE ON public.ajuste_caja FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['asignacion_venta', 'asignacion_venta_coherente', 'CREATE TRIGGER asignacion_venta_coherente BEFORE INSERT OR UPDATE OF "ordenVentaId", "loteId", cantidad ON public.asignacion_venta FOR EACH ROW EXECUTE FUNCTION inv_asignacion_coherente()'],
     ['carga_archivo', 'carga_archivo_reversion', 'CREATE TRIGGER carga_archivo_reversion BEFORE UPDATE ON public.carga_archivo FOR EACH ROW WHEN (((old.estado = ''REVERTIDO''::"EstadoCarga") OR (new.estado = ''REVERTIDO''::"EstadoCarga") OR (new."revertidaEn" IS DISTINCT FROM old."revertidaEn") OR (new."revertidaPorId" IS DISTINCT FROM old."revertidaPorId"))) EXECUTE FUNCTION inv_carga_reversion()'],
@@ -471,6 +508,7 @@ DECLARE
     ['inv_umbral_senal_version_autor', 'd3fd0336861d474c3e71068b1d52dd7f', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_umbral_senal_version_instante', 'abf0179024dd5f3151006171b5d76bb5', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_umbral_senal_version_secuencia', '450101322e6e95852374a23a3f8c5d53', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_esperados_retiro_sucesor', '1525ad2e42dc4caf1d9eb0879b7ba821', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_asignacion_coherente', 'e102cbd2ac508ce492a6081f44c8818d', ''],
     ['inv_carga_reversion', 'de8fc0662b39f8ccad6b91dd8bde5083', ''],
     ['inv_certificacion_fondo_solo_encargo', '0c694690f57d13c0fbd819a28130c975', ''],
@@ -524,12 +562,54 @@ DECLARE
     ['umbral_senal_version', 'puntasBandaToleranciaPct', 'numeric(5,2)'],
     ['umbral_senal_version', 'motivo', 'text'],
     ['umbral_senal_version', 'autorId', 'text'],
-    ['umbral_senal_version', 'creadaEn', 'timestamp(6) with time zone']
+    ['umbral_senal_version', 'creadaEn', 'timestamp(6) with time zone'],
+    -- INV-SPEC-18: el tipo de cada columna de los esperados (montos NUMERIC(24,6), tasa NUMERIC(12,10), valor por acción NUMERIC(20,6), cantidad BIGINT) y de su parámetro; sin una columna `moneda`.
+    ['movimiento_esperado', 'id', 'text'],
+    ['movimiento_esperado', 'tipo', 'text'],
+    ['movimiento_esperado', 'clave', 'text'],
+    ['movimiento_esperado', 'version', 'integer'],
+    ['movimiento_esperado', 'instrumentoId', 'text'],
+    ['movimiento_esperado', 'tipoDividendo', '"TipoDividendo"'],
+    ['movimiento_esperado', 'fechaAnuncio', 'date'],
+    ['movimiento_esperado', 'cuota', 'smallint'],
+    ['movimiento_esperado', 'decretoId', 'text'],
+    ['movimiento_esperado', 'decretoVersion', 'integer'],
+    ['movimiento_esperado', 'estado', 'text'],
+    ['movimiento_esperado', 'motivo', 'text'],
+    ['movimiento_esperado', 'fechaDerecho', 'date'],
+    ['movimiento_esperado', 'fechaPago', 'date'],
+    ['movimiento_esperado', 'cantidad', 'bigint'],
+    ['movimiento_esperado', 'cantidadFija', 'boolean'],
+    ['movimiento_esperado', 'monedaDecreto', '"Moneda"'],
+    ['movimiento_esperado', 'valorPorAccion', 'numeric(20,6)'],
+    ['movimiento_esperado', 'bruto', 'numeric(24,6)'],
+    ['movimiento_esperado', 'brutoCop', 'numeric(24,6)'],
+    ['movimiento_esperado', 'retencionCop', 'numeric(24,6)'],
+    ['movimiento_esperado', 'netoCop', 'numeric(24,6)'],
+    ['movimiento_esperado', 'retencionOrigen', 'text'],
+    ['movimiento_esperado', 'retencionTasa', 'numeric(12,10)'],
+    ['movimiento_esperado', 'retencionDividendoId', 'text'],
+    ['movimiento_esperado', 'trmValor', 'numeric(20,8)'],
+    ['movimiento_esperado', 'trmDesde', 'date'],
+    ['movimiento_esperado', 'provisional', 'boolean'],
+    ['movimiento_esperado', 'parametrosVersionId', 'text'],
+    ['movimiento_esperado', 'calculoVersion', 'integer'],
+    ['movimiento_esperado', 'movimientoRealId', 'text'],
+    ['movimiento_esperado', 'calculadoEn', 'timestamp(6) with time zone'],
+    ['movimiento_esperado', 'reemplazadoEn', 'timestamp(6) with time zone'],
+    ['parametro_esperados_version', 'id', 'text'],
+    ['parametro_esperados_version', 'version', 'integer'],
+    ['parametro_esperados_version', 'toleranciaPct', 'numeric(5,2)'],
+    ['parametro_esperados_version', 'toleranciaPesos', 'numeric(20,2)'],
+    ['parametro_esperados_version', 'retencionPorDefectoPct', 'numeric(5,2)'],
+    ['parametro_esperados_version', 'motivo', 'text'],
+    ['parametro_esperados_version', 'autorId', 'text'],
+    ['parametro_esperados_version', 'creadaEn', 'timestamp(6) with time zone']
   ];
   extensiones text[] := ARRAY['btree_gist', 'citext'];
   -- Una por CREATE TABLE de prisma/migrations (tests/unit/produccion/verificar-esquema.test.ts exige que coincida). Sin esta lista, un DROP TABLE
   -- abortaba pero con el nombre de una llave («llave x_pkey»), nunca con el de la tabla.
-  tablas text[] := ARRAY['ajuste_caja', 'alerta', 'alerta_vista', 'asignacion_venta', 'calendario_bvc', 'carga_archivo', 'certificacion', 'certificacion_fondo', 'certificacion_posicion', 'codigo_recuperacion', 'conciliacion', 'config_ia', 'control_conciliacion', 'correccion_precio_intradia', 'decision', 'dividendo', 'dividendo_decretado', 'dividendo_yahoo', 'enlace_decision_orden', 'evento_corporativo', 'fila_de_carga', 'fila_fuente', 'fila_lote_av', 'instrumento', 'intento_ingreso', 'lote', 'movimiento_caja', 'movimiento_fondo', 'orden', 'plan_version', 'precio_cierre', 'precio_intradia', 'precio_negocio', 'regla_plan', 'rendimiento_fondo', 'resumen_ia', 'simbolo_precio', 'simulacion_guardada', 'tarifa_comision', 'token_acceso', 'umbral_senal_version', 'umbral_version', 'usuario', 'valor_serie_oficial', 'valor_unidad_fondo'];
+  tablas text[] := ARRAY['ajuste_caja', 'alerta', 'alerta_vista', 'asignacion_venta', 'calendario_bvc', 'carga_archivo', 'certificacion', 'certificacion_fondo', 'certificacion_posicion', 'codigo_recuperacion', 'conciliacion', 'config_ia', 'control_conciliacion', 'correccion_precio_intradia', 'decision', 'dividendo', 'dividendo_decretado', 'dividendo_yahoo', 'enlace_decision_orden', 'evento_corporativo', 'fila_de_carga', 'fila_fuente', 'fila_lote_av', 'instrumento', 'intento_ingreso', 'lote', 'movimiento_caja', 'movimiento_esperado', 'movimiento_fondo', 'orden', 'parametro_esperados_version', 'plan_version', 'precio_cierre', 'precio_intradia', 'precio_negocio', 'regla_plan', 'rendimiento_fondo', 'resumen_ia', 'simbolo_precio', 'simulacion_guardada', 'tarifa_comision', 'token_acceso', 'umbral_senal_version', 'umbral_version', 'usuario', 'valor_serie_oficial', 'valor_unidad_fondo'];
   -- inv_app es obligatorio: crear-roles-prod.sql lo crea siempre y privilegios.sql aborta sin él. Sin él, los bloques de membresía de abajo
   -- (`pg_roles r CROSS JOIN pg_class c WHERE r.rolname IN (...)`) no revisarían nada de él y pasarían en silencio. inv_dueno no se exige aquí
   -- (la prueba de integración corre como superusuario; desplegar-prod.sh verificar_roles ya lo exige); inv_precios, inv_ia, inv_alertas e
@@ -780,6 +860,19 @@ BEGIN
     SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
     WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas', 'inv_lectura')
       AND c.oid = to_regclass('public.umbral_senal_version')
+      AND pg_has_role(r.oid, c.relowner, 'MEMBER')
+    ORDER BY 1
+  LOOP
+    distintos := distintos || ('rol con privilegios del dueño ' || x);
+  END LOOP;
+
+  -- INV-SPEC-18 (esperados): el CONSTRAINT TRIGGER movimiento_esperado_retiro_sucesor (la versión siguiente al retirar) también exime al dueño de la tabla, y el dueño puede desactivar
+  -- cualquier disparador. Ni inv_app (que escribe movimiento_esperado), ni inv_ia, ni inv_precios, ni inv_alertas, ni inv_lectura pueden ser miembros del dueño de movimiento_esperado
+  -- ni de parametro_esperados_version.
+  FOR x IN
+    SELECT r.rolname || ' en ' || c.relname FROM pg_roles r CROSS JOIN pg_class c
+    WHERE r.rolname IN ('inv_app', 'inv_ia', 'inv_precios', 'inv_alertas', 'inv_lectura')
+      AND c.oid IN (to_regclass('public.movimiento_esperado'), to_regclass('public.parametro_esperados_version'))
       AND pg_has_role(r.oid, c.relowner, 'MEMBER')
     ORDER BY 1
   LOOP

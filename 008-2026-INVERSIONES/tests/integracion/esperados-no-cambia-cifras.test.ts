@@ -48,9 +48,9 @@ const ids: Record<string, string> = {};
 let decretoUsdId = "";
 let sinEsperados: Awaited<ReturnType<typeof cifras>>;
 
-/** El primer miércoles de 2027 sin certificación ni festivo: cada corrida usa el suyo (la fecha de corte es única). */
+/** El primer miércoles sin certificación ni festivo desde el 3-nov-2027: cada corrida usa el suyo (la fecha de corte es única) y queda lejos de los miércoles de marzo a julio de 2027 que usan otras pruebas con fechas fijas (importar-certificacion, tablero-evolucion, series-leer). */
 async function corteLibre(): Promise<Date> {
-  for (let d = new Date(Date.UTC(2027, 2, 3)); ; d = mas(d, 7)) {
+  for (let d = new Date(Date.UTC(2027, 10, 3)); ; d = mas(d, 7)) {
     const ocupado = await db.certificacion.findFirst({ where: { fechaCorte: { gte: mas(d, -3), lte: mas(d, 3) } }, select: { id: true } });
     const festivo = await db.calendarioBvc.findFirst({ where: { dia: { gte: mas(d, -5), lte: mas(d, 1) }, esHabil: false }, select: { dia: true } });
     if (!ocupado && !festivo) return d;

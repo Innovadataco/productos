@@ -37,13 +37,15 @@ describe("verificar-esquema.sql nombra las dos tablas", () => {
     expect(filas).toMatch(/CREATE UNIQUE INDEX \S+ ON public\.movimiento_esperado USING btree \(tipo, clave\) WHERE \("reemplazadoEn" IS NULL\)'/);
   });
 
-  it("movimiento_esperado · restricciones: tipo = 'DIVIDENDO', movimientoRealId IS NULL, coherencia por estado y moneda del decreto (…_moneda_cop_chk)", () => {
+  it("movimiento_esperado · restricciones: tipo = 'DIVIDENDO', movimientoRealId IS NULL, coherencia por estado y moneda del decreto (…_moneda_decreto_chk)", () => {
     const filas = filasDe("restricciones", T_MOV).join("\n");
     expect(filas).toMatch(/tipo = ''DIVIDENDO''/);
     expect(filas).toMatch(/"movimientoRealId" IS NULL/);
     expect(filas).toMatch(/estado/);
     expect(filas).toMatch(/"monedaDecreto"/);
-    expect(nombresDe("restricciones", T_MOV).some((n) => /_moneda_cop_chk$/.test(n)), "el candado espejo-check exige una restricción *_moneda_cop_chk").toBe(true);
+    // NO se llama *_moneda_cop_chk: ese sufijo está reservado (espejo-check.test.ts exige UNA sola migración con él y reglas-datos-oficiales.test.ts lista todas las de la base).
+    expect(nombresDe("restricciones", T_MOV).some((n) => /_moneda_decreto_chk$/.test(n)), "la coherencia por moneda del decreto").toBe(true);
+    expect(nombresDe("restricciones", T_MOV).some((n) => /_moneda_cop_chk$/.test(n)), "el sufijo *_moneda_cop_chk está reservado a las otras seis tablas").toBe(false);
   });
 
   it("movimiento_esperado · disparador: inv_solo_retiro('calculadoEn') para INSERT, UPDATE y DELETE", () => {
