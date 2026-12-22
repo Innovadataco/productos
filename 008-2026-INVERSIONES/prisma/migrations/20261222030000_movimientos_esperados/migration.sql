@@ -1,14 +1,17 @@
--- INV-SPEC-18 (D-041) · los movimientos ESPERADOS y su parámetro. ADITIVA: dos tablas nuevas, un índice único parcial, cuatro llaves (tres hacia tablas que ya
--- existen), veintidós CHECK (diecisiete en los esperados y cinco en el parámetro), una función, dos disparadores de la tabla de esperados, uno del parámetro y la siembra de
+-- INV-SPEC-18 (D-041) · los movimientos ESPERADOS y su parámetro. ADITIVA: dos tablas nuevas, dos índices únicos parciales (los vigentes por clave y por clave natural), cuatro llaves (tres hacia tablas que ya
+-- existen), veintiocho CHECK (veintidós en los esperados y seis en el parámetro), dos funciones, tres disparadores de la tabla de esperados (uno de ellos diferido), uno del parámetro y la siembra de
 -- la v1; no toca ninguna fila ni ninguna tabla que ya exista (solo toma, al crear sus llaves, el candado corto de las tablas que referencia). Se escribió a mano sobre lo que Prisma genera (schema.prisma, modelos
--- MovimientoEsperado y ParametroEsperadosVersion): Prisma no modela los CHECK, el índice parcial ni los disparadores.
+-- MovimientoEsperado y ParametroEsperadosVersion): Prisma no modela los CHECK, los índices parciales ni los disparadores.
 --
 --  movimiento_esperado         una ESTIMACIÓN (nunca caja ni parte de un total: la SPEC 20 la confirma) calculada desde el decreto VIGENTE, nunca desde Yahoo. Genérica:
 --                              `tipo` = 'DIVIDENDO' por CHECK (texto, no enum: otro tipo será otra migración). `clave` es el sha256 (hex) de la clave natural SIN la versión;
 --                              `version` >= 1. De SOLO INSERCIÓN y retiro: inv_solo_retiro('calculadoEn') para TODOS los roles, el dueño y el superusuario incluidos (lo que se
 --                              inserta nace vigente y con la hora de la base; nada se borra ni se edita; lo único que cambia es el retiro, una vez, sin tocar nada más; lo
---                              retirado no se reabre). Una sola versión vigente por (tipo, clave) (índice parcial) y la misma versión no se repite (índice único). Una
---                              versión nueva retira a la anterior en la MISMA transacción: para todo rol que NO tenga los privilegios del dueño, un CONSTRAINT TRIGGER
+--                              retirado no se reabre). Una sola versión vigente por (tipo, clave) (índice parcial) y también una sola por clave NATURAL (tipo, instrumento, tipo de dividendo,
+--                              fecha de anuncio y cuota: otro índice parcial, porque dos hash distintos podrían describir lo mismo) y la misma versión no se repite (índice único). La
+--                              versión de lo que inserta un rol que NO sea el dueño la fija la base (inv_esperados_version_secuencia: la siguiente a la mayor de la clave, contando las
+--                              retiradas) y la versión tiene un tope (version <= 100000) para todos: sin eso, con la clave de inv_app se inserta una fila vigente con la versión
+--                              2147483647 y el recálculo de esa clave desborda el INTEGER para siempre. Una versión nueva retira a la anterior en la MISMA transacción: para todo rol que NO tenga los privilegios del dueño, un CONSTRAINT TRIGGER
 --                              diferido exige, al cerrar, la versión siguiente vigente de la misma clave (copia de inv_decretos_retiro_sucesor).
 --                              CERO columnas cifradas: no hay nada privado (ni cantidades reales en las pruebas); la cantidad es la tenencia, no un dato personal de la fila.
 --                              `monedaDecreto` y NO `moneda`: la moneda del decreto (COP o USD) no es la «moneda» de las demás tablas, que la migración *_moneda_usd_solo_decretos
@@ -17,10 +20,10 @@
 --                              `movimiento_esperado_moneda_decreto_chk`.
 --                              `movimientoRealId` (el movimiento real que confirmará la SPEC 20) nace con un CHECK IS NULL y SIN llave: la SPEC 20 lo cambia en su migración.
 --                              `retencionDividendoId` (el pago real del que se aprendió la tasa) va SIN llave a propósito: la reversión de una carga puede borrar ese pago y una
---                              llave RESTRICT la bloquearía; es solo trazabilidad.
+--                              llave RESTRICT la bloquearía; es solo trazabilidad. inv_app NO la inserta (ni con NULL) hasta que la SPEC 20 la use: no tiene el privilegio.
 --  parametro_esperados_version la banda de tolerancia para confirmar (la usa la SPEC 20: toleranciaPct, 2,00 %, o toleranciaPesos, $2.000) y la retención por defecto en %
---                              (NULA en la v1: «sin dato», nunca un número fijo en el código). Versionada, de SOLO INSERCIÓN (inv_solo_insercion), con quién (autorId, nulo en
---                              la v1 sembrada) y por qué (motivo), como las demás tablas de versión. La v1 la SIEMBRA ESTA MIGRACIÓN (sin autor). Una versión nueva la inserta
+--                              (NULA en la v1: «sin dato», nunca un número fijo en el código). Versionada, de SOLO INSERCIÓN (inv_solo_insercion), con quién (autorId, nulo SOLO en
+--                              la v1 sembrada: el CHECK parametro_esperados_version_autor_chk exige autor a toda versión >= 2) y por qué (motivo), como las demás tablas de versión. La v1 la SIEMBRA ESTA MIGRACIÓN (sin autor). Una versión nueva la inserta
 --                              solo el dueño de la base (inv_dueno): inv_app solo lee (docker/migrador/privilegios.sql). El CHECK de la retención por defecto es 0 <= pct < 100
 --                              (NO <= 100: con 100 el módulo ya la trata como «no informado»).
 --
@@ -34,22 +37,35 @@
 -- en COP no tiene TRM ni es provisional; uno en USD trae la TRM junto con los pesos, y sin TRM es provisional. Los montos son >= 0 y nunca NaN (NaN > 0 es verdadero en PostgreSQL).
 -- Nada compara bruto con valorPorAccion × cantidad: el módulo lo calcula y la prueba de ida y vuelta lo ata; una columna que lo repita solo daría un segundo lugar donde fallar.
 --
+-- Coherencia de los montos (M-2): un ESPERADO en COP trae brutoCop (`_cop_bruto_chk`); los pesos (brutoCop, retencionCop, netoCop) tienen a lo sumo centavos (`_pesos_centavos_chk`: la columna guarda seis
+-- decimales, pero el módulo ya redondea a centavos y un monto con tres decimales no lo escribió él); un ESPERADO tiene bruto POSITIVO (`_bruto_positivo_chk`; sin derecho es otro estado); y la tenencia
+-- negativa (REVISAR por TENENCIA_NEGATIVA) es una cantidad negativa (`_tenencia_negativa_chk`). El tope de la versión es `_version_tope_chk` (version <= 100000, para todos los roles).
+--
 -- Orden de bloqueos: las llaves se crean en este orden: instrumento, dividendo_decretado (lo que ya hacen el servicio de alertas y la migración de decretos), después la tabla de parámetros
 -- (nueva) y, al final, usuario. NO reordenarla. Una sola transacción: o entra todo o no entra nada. lock_timeout de 5 s: si una carga en curso retiene «instrumento» o
 -- «dividendo_decretado», la migración revierte entera (P3009; produccion.md §10) en vez de dejar esperando a las escrituras.
 --
--- La función inv_esperados_retiro_sucesor es SECURITY INVOKER (dentro de una SECURITY DEFINER, current_user sería el dueño y nadie quedaría alcanzado) y con search_path fijo, con
+-- Las funciones inv_esperados_retiro_sucesor e inv_esperados_version_secuencia son SECURITY INVOKER (dentro de una SECURITY DEFINER, current_user sería el dueño y nadie quedaría alcanzado) y con search_path fijo, con
 -- pg_temp al final. El dueño (inv_dueno: el migrador y el CLI) y el superusuario quedan fuera: pueden desactivar un disparador, así que no son la frontera; el guardián del esquema
 -- (scripts/verificar-esquema.sql) detiene el siguiente despliegue si algo de esto falta, cambia o queda deshabilitado, o si inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura
--- son miembros del dueño.
+-- son miembros del dueño. El guardián vigila además cada columna NOT NULL de las dos tablas (los CHECK de estado, provisional y monedaDecreto tratan NULL como válido: sin el NOT NULL dejarían de defender)
+-- y la siembra v1 del parámetro.
 --
 -- Privilegios (docker/migrador/privilegios.sql; lista única de la prueba: scripts/verificar-privilegios.sql): inv_dueno es el dueño; inv_app lee (el SELECT general), inserta por
--- COLUMNA sin calculadoEn, reemplazadoEn ni movimientoRealId, y actualiza solo reemplazadoEn (el retiro); del parámetro, solo lee. Nadie tiene DELETE, TRUNCATE ni REFERENCES.
+-- COLUMNA (29 de las 33: sin calculadoEn, reemplazadoEn, movimientoRealId ni retencionDividendoId; nombrar cualquiera da 42501), y actualiza solo reemplazadoEn (el retiro); del parámetro, solo lee. Nadie tiene DELETE, TRUNCATE ni REFERENCES.
 -- inv_precios, inv_alertas, inv_ia e inv_lectura NO reciben NADA (si el ciclo diario de precios llega a escribir esperados, será otra migración y otra decisión).
 --
--- Reversa por código (una migración aditiva no se revierte con Prisma; esto es lo que habría que correr como dueño, con las tablas vacías o sin ellas ya en uso):
---   DROP TABLE movimiento_esperado;  DROP TABLE parametro_esperados_version;  DROP FUNCTION inv_esperados_retiro_sucesor();
--- (y quitar sus filas del guardián del esquema y de la matriz de privilegios, que de lo contrario detendrían el siguiente despliegue).
+-- Ventana de la migración: al crear sus llaves toma SHARE ROW EXCLUSIVE sobre `instrumento`, `dividendo_decretado` y `usuario` (en ese orden; un SHARE ROW EXCLUSIVE no deja escribir en esas tablas
+-- mientras dura, aunque sea corto): se corre sin cargas en curso (ni de decretos ni de movimientos) y con el lock_timeout de 5 s de abajo.
+--
+-- `calculadoEn` es la hora de inicio de la transacción (now()), no la del INSERT: inv_solo_retiro('calculadoEn') la fija con now() para TODO INSERT, de modo que todos los esperados que escribe una misma
+-- transacción llevan el mismo instante; el DEFAULT clock_timestamp() de la columna solo sirve a quien no pase por el disparador (nadie, mientras el disparador exista).
+--
+-- Reversa: una migración aditiva no se revierte con Prisma. Si falla a medias, queda en P3009 (Prisma la marca fallida y no sigue): como es UNA transacción, no queda nada a medias en la base;
+-- se corrige la causa, se corre `prisma migrate resolve --rolled-back 20261222030000_movimientos_esperados` (la marca revertida) y se repite el despliegue. Para deshacerla YA APLICADA, como dueño:
+--   DROP TABLE movimiento_esperado;  DROP TABLE parametro_esperados_version;  DROP FUNCTION inv_esperados_retiro_sucesor();  DROP FUNCTION inv_esperados_version_secuencia();
+-- DROP TABLE movimiento_esperado PIERDE todos los esperados vigentes (y los retirados: son el historial); se regeneran con el CLI `recalcular-esperados` desde los decretos y los movimientos, que no se tocan.
+-- (Hay que quitar también sus filas del guardián del esquema y de la matriz de privilegios, que de lo contrario detendrían el siguiente despliegue.)
 SET LOCAL lock_timeout = '5s';
 
 -- ───────────── Generado por Prisma (schema.prisma), revisado a mano ─────────────
@@ -129,6 +145,8 @@ ALTER TABLE "parametro_esperados_version" ADD CONSTRAINT "parametro_esperados_ve
 ALTER TABLE "parametro_esperados_version" ADD CONSTRAINT "parametro_esperados_version_tolerancia_pesos_chk" CHECK ("toleranciaPesos" >= 0 AND "toleranciaPesos" <> 'NaN');
 ALTER TABLE "parametro_esperados_version" ADD CONSTRAINT "parametro_esperados_version_retencion_chk" CHECK ("retencionPorDefectoPct" IS NULL OR ("retencionPorDefectoPct" >= 0 AND "retencionPorDefectoPct" < 100));
 ALTER TABLE "parametro_esperados_version" ADD CONSTRAINT "parametro_esperados_version_motivo_chk" CHECK ("motivo" ~ '[^[:space:]]' AND char_length("motivo") <= 2000);
+-- Toda versión >= 2 trae autor (quién la puso): una fila sin responsable no entra. La v1 sembrada (sin autor) pasa porque el CHECK la exime por su número.
+ALTER TABLE "parametro_esperados_version" ADD CONSTRAINT "parametro_esperados_version_autor_chk" CHECK ("version" = 1 OR "autorId" IS NOT NULL);
 
 -- Solo inserción, con la función de siempre (inv_solo_insercion).
 CREATE TRIGGER "parametro_esperados_version_solo_insercion" BEFORE UPDATE OR DELETE ON "parametro_esperados_version" FOR EACH ROW EXECUTE FUNCTION "inv_solo_insercion"();
@@ -190,8 +208,23 @@ ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_usd_trm_ch
 -- Preparado para la SPEC 20: hoy ningún esperado apunta a un movimiento real (sin llave).
 ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_movimiento_real_chk" CHECK ("movimientoRealId" IS NULL);
 
+-- Coherencia de los montos (M-2, F3c). Cada uno nace con su nombre; ver el encabezado.
+-- Un ESPERADO en COP trae su bruto en pesos (con esperado_chk, también el neto).
+ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_cop_bruto_chk" CHECK ("estado" <> 'ESPERADO' OR "monedaDecreto" = 'USD' OR "brutoCop" IS NOT NULL);
+-- Los pesos, a lo sumo con centavos (un valor escrito con seis decimales pero de centavos exactos, como 3791.500000, pasa).
+ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_pesos_centavos_chk"
+  CHECK (("brutoCop" IS NULL OR "brutoCop" = round("brutoCop", 2)) AND ("retencionCop" IS NULL OR "retencionCop" = round("retencionCop", 2)) AND ("netoCop" IS NULL OR "netoCop" = round("netoCop", 2)));
+-- Un ESPERADO tiene bruto positivo (cantidad > 0 y valor > 0); lo que no cobra es SIN_DERECHO.
+ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_bruto_positivo_chk" CHECK ("estado" <> 'ESPERADO' OR "bruto" > 0);
+-- La tenencia negativa es una cantidad negativa.
+ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_tenencia_negativa_chk" CHECK ("motivo" IS DISTINCT FROM 'TENENCIA_NEGATIVA' OR "cantidad" < 0);
+-- El tope de la versión, para todos los roles (el dueño incluido).
+ALTER TABLE "movimiento_esperado" ADD CONSTRAINT "movimiento_esperado_version_tope_chk" CHECK ("version" <= 100000);
+
 -- Una sola versión vigente por (tipo, clave); retirada la anterior, entra la siguiente. La misma versión no se repite (índice único de Prisma, arriba).
 CREATE UNIQUE INDEX "movimiento_esperado_vigente_key" ON "movimiento_esperado" ("tipo", "clave") WHERE "reemplazadoEn" IS NULL;
+-- Y una sola vigente por clave NATURAL (M-1): dos hash distintos (otra versión del decreto, otra huella) no pueden describir a la vez el mismo dividendo de la misma especie.
+CREATE UNIQUE INDEX "movimiento_esperado_vigente_natural_key" ON "movimiento_esperado" ("tipo", "instrumentoId", "tipoDividendo", "fechaAnuncio", "cuota") WHERE "reemplazadoEn" IS NULL;
 
 -- Solo inserción y retiro para TODOS los roles (la función es la de la migración *_datos_oficiales; la hora del cálculo la pone la base).
 CREATE TRIGGER "movimiento_esperado_retiro" BEFORE INSERT OR UPDATE OR DELETE ON "movimiento_esperado" FOR EACH ROW EXECUTE FUNCTION "inv_solo_retiro"('calculadoEn');
@@ -219,3 +252,25 @@ CREATE CONSTRAINT TRIGGER "movimiento_esperado_retiro_sucesor"
   AFTER UPDATE ON "movimiento_esperado"
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION "inv_esperados_retiro_sucesor"();
+
+-- La versión de lo que inserta un rol que NO sea el dueño es SIEMPRE la siguiente a la mayor de su clave, contando las RETIRADAS (patrón de inv_umbral_senal_version_secuencia). Sin esto, con la clave de
+-- inv_app se inserta una fila vigente con la versión 2147483647 (irrevocable: solo inserción y retiro) y el recálculo de esa clave desborda el INTEGER para siempre. El dueño (inv_dueno: el migrador y el CLI)
+-- y el superusuario quedan exentos, como en inv_esperados_retiro_sucesor: pueden desactivar un disparador, no son la frontera, y siembran con la versión que quieran. El tope (version <= 100000) vale
+-- para todos. Dos inserciones concurrentes de la misma versión pasan el disparador (ninguna ve a la otra) y la segunda cae en el índice único (23505). El camino único (retirar la vigente e insertar la
+-- siguiente, que es el de guardarPlan) la cumple: la retirada cuenta. SECURITY INVOKER: inv_app lee la tabla con su SELECT general. No toca el disparador diferido del retiro con sucesora.
+CREATE FUNCTION "inv_esperados_version_secuencia"() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF pg_catalog.pg_has_role((SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid OPERATOR(pg_catalog.=) TG_RELID), 'USAGE') THEN
+    RETURN NEW;
+  END IF;
+  IF NEW."version"::bigint IS DISTINCT FROM (
+    SELECT COALESCE(max(m."version"), 0)::bigint + 1 FROM public.movimiento_esperado m WHERE m.tipo = NEW.tipo AND m.clave = NEW.clave
+  ) THEN
+    RAISE EXCEPTION '%: la versión debe ser la siguiente a la mayor', TG_TABLE_NAME USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "movimiento_esperado_version_secuencia" BEFORE INSERT ON "movimiento_esperado" FOR EACH ROW EXECUTE FUNCTION "inv_esperados_version_secuencia"();

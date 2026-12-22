@@ -7,10 +7,8 @@ import type { Prisma } from "@prisma/client";
 import { aCentavos, multiplicar } from "./montos";
 import type { MonedaDecreto, TrmLeida } from "./tipos";
 
-/** AAAA-MM-DD de una fecha de negocio (medianoche UTC): la llave de las TRM por día. */
-export function diaIso(fecha: Date): string {
-  return fecha.toISOString().slice(0, 10);
-}
+/** AAAA-MM-DD de una fecha de negocio (medianoche UTC): la llave de las TRM por día. Vive en precios/horario.ts; aquí solo se reexporta para el módulo. */
+export { diaIso } from "../precios/horario";
 
 /** El día de la TRM que se lee: la fecha de pago, o hoy si la fecha de pago aún no llega (la última TRM que ya empezó). */
 export function fechaDeLecturaTrm(fechaPago: Date, hoy: Date): Date {

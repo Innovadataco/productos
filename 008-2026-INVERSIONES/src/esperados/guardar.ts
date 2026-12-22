@@ -1,19 +1,20 @@
 /**
  * INV-SPEC-18 · F3b · Escribe el plan de `planificar` en `movimiento_esperado`: el único escritor de esa tabla.
  * - UNA transacción para todo el plan: o entra todo o no entra nada. Si `db` ya es una transacción, escribe en ella.
- * - Primero el candado consultivo (un escritor de esperados a la vez: dos corridas del mismo plan no se pisan) y después lock_timeout de 10 s, como
- *   el camino único de decretos: con una tabla tomada por una migración no se espera para siempre.
+ * - Primero lock_timeout de 10 s y después el candado consultivo (un escritor de esperados a la vez: dos corridas del mismo plan no se pisan): el
+ *   tope vale también para esperar el candado y, con una tabla tomada por una migración, no se espera para siempre.
  * - Una escritura que retira una versión la marca (reemplazadoEn, que pone la base) y debe contar 1; después inserta la siguiente. El orden es el
- *   del índice único de la vigente, que no se puede diferir. Al final `SET CONSTRAINTS ALL IMMEDIATE` fuerza aquí el disparador diferido de la base
- *   (un retiro sin su sucesora): un rechazo sale como error y no al confirmar.
+ *   del índice único de la vigente, que no se puede diferir. Al final `SET CONSTRAINTS movimiento_esperado_retiro_sucesor IMMEDIATE` fuerza aquí
+ *   SOLO el disparador diferido de la base (un retiro sin su sucesora; ALL adelantaría cualquier otro): un rechazo sale como error y no al confirmar.
  * - Las escrituras van ordenadas por especie y clave: dos escritores toman las filas en el mismo orden (la migración fija el de las tablas).
  * - Un valor que no cabe en su columna es VALOR_FUERA_DE_RANGO (cabida.ts), sin repetirlo y sin tocar la base; un choque con otro escritor (índice
- *   único, retiro que no cuenta 1, serialización) es CONFLICTO_CONCURRENTE. Cualquier otro error sube tal cual: quien llama lo traduce.
+ *   único, retiro que no cuenta 1, serialización) es CONFLICTO_CONCURRENTE; una restricción violada, RESTRICCION_VIOLADA; una base que no responde,
+ *   BASE_NO_DISPONIBLE (errores.ts). Cualquier otro error sube tal cual: quien llama lo traduce.
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { CODIGO_SERIALIZACION, CODIGO_UNICIDAD, tieneCodigo } from "../lib/choques";
 import { exigirCabidaDelPlan } from "./cabida";
-import { ErrorEsperados } from "./errores";
+import { ErrorEsperados, errorDeBase } from "./errores";
 import type { Escritura, Plan } from "./planificar";
 import { TIPO_ESPERADO } from "./tipos";
 
@@ -77,23 +78,23 @@ async function versionesAInsertar(tx: Tx, escrituras: readonly Escritura[]): Pro
 }
 
 async function escribirTodo(tx: Tx, plan: Plan, opciones: OpcionesGuardarPlan): Promise<ResultadoGuardarPlan> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CANDADO_ESPERADOS}))`;
   await tx.$executeRaw`SET LOCAL lock_timeout = '10s'`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CANDADO_ESPERADOS}))`;
   const versiones = await versionesAInsertar(tx, plan.escrituras);
   for (const e of [...plan.escrituras].sort(porEspecieYClave)) {
     if (e.retira !== null) await retirar(tx, e);
     await tx.movimientoEsperado.create({ data: filaDe(e, versiones.get(e.clave)!, opciones), select: { id: true } });
   }
-  await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+  await tx.$executeRaw`SET CONSTRAINTS movimiento_esperado_retiro_sucesor IMMEDIATE`;
   return { escritas: plan.escrituras.length };
 }
 
-/** Un error de la base que es un choque con otro escritor o un desborde se vuelve un código; el resto sube sin tocar (su mensaje no se lee aquí). */
+/** Un error de la base que es un choque con otro escritor, un desborde, una restricción violada o una base que no responde se vuelve un código; el resto sube sin tocar. */
 function aErrorEsperados(error: unknown): unknown {
   if (error instanceof ErrorEsperados) return error;
   if (tieneCodigo(error, CODIGO_UNICIDAD, CODIGO_SERIALIZACION)) return new ErrorEsperados("CONFLICTO_CONCURRENTE");
   if (error instanceof Error && error.name.startsWith("PrismaClient") && DESBORDE_DE_LA_BASE.test(error.message)) return new ErrorEsperados("VALOR_FUERA_DE_RANGO");
-  return error;
+  return errorDeBase(error) ?? error;
 }
 
 export async function guardarPlan(db: Escritor, plan: Plan, opciones: OpcionesGuardarPlan = {}): Promise<ResultadoGuardarPlan> {

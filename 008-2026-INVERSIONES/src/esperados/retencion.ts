@@ -33,11 +33,14 @@ const ESTADO_DE_REFERENCIA: Readonly<Record<MonedaDecreto, EstadoCruce>> = { COP
 const SIN_DATO: RetencionEstimada = { origen: "SIN_DATO", tasa: null, base: null };
 const CIEN = new Prisma.Decimal(100);
 
-/** El grupo de referencia: de la especie, del estado de la moneda, con pago anterior; el de fecha de pago mayor. */
+/**
+ * El grupo de referencia: de la especie, del estado de la moneda, con pago anterior Y con un pago real (netoRecibido): un grupo EN_USD sin pagos
+ * (el cruce lo marca EN_USD aunque nada se haya pagado) no es un pago y no puede tapar al último pago real. El de fecha de pago mayor.
+ */
 function ultimoPagoAnterior(entrada: EntradaRetencion): FilaCruce | null {
   const estado = ESTADO_DE_REFERENCIA[entrada.monedaDecreto];
   return entrada.grupos
-    .filter((g) => g.instrumentoId === entrada.instrumentoId && g.estado === estado && g.fechaPago.getTime() < entrada.fechaPago.getTime())
+    .filter((g) => g.instrumentoId === entrada.instrumentoId && g.estado === estado && g.netoRecibido !== null && g.fechaPago.getTime() < entrada.fechaPago.getTime())
     .reduce<FilaCruce | null>((ultimo, g) => (ultimo === null || g.fechaPago.getTime() > ultimo.fechaPago.getTime() ? g : ultimo), null);
 }
 

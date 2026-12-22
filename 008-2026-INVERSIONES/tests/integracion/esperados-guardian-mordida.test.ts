@@ -67,7 +67,9 @@ describe("el guardián comprueba la siembra v1 del parámetro (M-3)", () => {
   });
 
   it("cambiarle el número de versión (la v1 deja de ser la versión 1) aborta el guardián", async () => {
-    const error = await guardianTras([...SIN_TRIGGERS, `UPDATE ${T_PAR} SET version = 2 WHERE id = '${SIEMBRA}'`, ...CON_TRIGGERS]);
+    // Una versión >= 2 sin autor no cabe en parametro_esperados_version_autor_chk (los CHECK valen aun con los disparadores apagados): se quita en la misma transacción para poder
+    // romper SOLO la siembra; el guardián la ve primero (su aborto es inmediato) y el mensaje nombra la tabla.
+    const error = await guardianTras([...SIN_TRIGGERS, `ALTER TABLE ${T_PAR} DROP CONSTRAINT "parametro_esperados_version_autor_chk"`, `UPDATE ${T_PAR} SET version = 2 WHERE id = '${SIEMBRA}'`, ...CON_TRIGGERS]);
     expect(error, "el guardián NO vio que la v1 ya no es la versión 1").not.toBeNull();
     expect(error).toContain(T_PAR);
   });

@@ -1,7 +1,8 @@
 /**
- * INV-SPEC-18 · movimientos esperados (F1, ROJO): los tipos del módulo. Puro: sin base ni servidor. Un esperado es una ESTIMACIÓN: no es caja y no
+ * INV-SPEC-18 · movimientos esperados: los tipos del módulo. Puro: sin base ni servidor. Un esperado es una ESTIMACIÓN: no es caja y no
  * entra a ningún total ni a la conciliación (la SPEC 20 lo confirma). Se calcula desde el decreto VIGENTE, nunca desde Yahoo.
- * Estos tipos son el contrato que fijan las pruebas de tests/unit/esperados/; los módulos hermanos son stubs hasta la F2.
+ * Estos tipos son el contrato que fijan las pruebas de tests/unit/esperados/. Un esperado se recalcula al guardar un decreto y con el CLI
+ * (scripts/recalcular-esperados.ts); no hay ciclo diario, así que puede quedar viejo (p. ej. una TRM nueva) hasta el siguiente recálculo.
  */
 import type { Prisma, TipoDividendo } from "@prisma/client";
 import type { MonedaDecreto } from "../datos-oficiales/decretos/moneda";

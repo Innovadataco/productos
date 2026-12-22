@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Llavero } from "../../cifrado/llavero";
-import { huellaDeFallo } from "../../esperados/errores";
+import { ErrorEsperados, huellaDeFallo } from "../../esperados/errores";
 import { CODIGO_UNICIDAD, esErrorPrisma } from "../../lib/choques";
 import { diaIso } from "../../precios/horario";
 import { crearCarga, guardarFilaCruda, tomarCandado, verFila, type FilaCruda } from "../registro/carga";
@@ -323,11 +323,20 @@ export interface OrigenGuardar {
 export type RecalcularTrasGuardar = (db: PrismaClient, instrumentoIds: readonly string[]) => Promise<unknown>;
 
 /**
- * Por omisión: `recalcularEsperados` con origen «decreto», aplicando, y su huella de éxito en el log. Se carga al llamarlo y no al importar este
- * módulo: el recálculo lee con módulos «server-only» y los CLI de decretos (importar-decretos) importan este archivo sin esa condición de Node.
+ * El módulo del recálculo, cargado al llamarlo y no al importar este archivo: lee con módulos «server-only» y quien importa este archivo puede no
+ * tener la condición `react-server` de Node. Si no carga, sube MODULO_NO_CARGA, sin el mensaje del import (puede traer rutas, nemotécnicos o valores).
  */
+async function cargarRecalculo(): Promise<typeof import("../../esperados/recalcular")> {
+  try {
+    return await import("../../esperados/recalcular");
+  } catch {
+    throw new ErrorEsperados("MODULO_NO_CARGA");
+  }
+}
+
+/** Por omisión: `recalcularEsperados` con origen «decreto», aplicando, y su huella de éxito en el log. */
 const recalcularEsperadosTrasGuardar: RecalcularTrasGuardar = async (db, instrumentoIds) => {
-  const { recalcularEsperados } = await import("../../esperados/recalcular");
+  const { recalcularEsperados } = await cargarRecalculo();
   const r = await recalcularEsperados(db, { origen: "decreto", aplicar: true, instrumentoIds });
   console.log(r.huella);
 };

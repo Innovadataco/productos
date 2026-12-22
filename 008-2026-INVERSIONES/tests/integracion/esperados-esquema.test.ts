@@ -244,6 +244,7 @@ describe("movimiento_esperado: lo que entra", () => {
 
 describe("movimiento_esperado: la precisión de las columnas (tasa NUMERIC(12,10), montos NUMERIC(24,6), cantidad BIGINT)", () => {
   const TOPE = "999999999999999999.999999";
+  const TOPE_PESOS = "999999999999999999.990000";
   const lectura = (cambios: Record<string, Valor>) => {
     let leida: unknown = null;
     return enTransaccionDeshecha(async (tx) => {
@@ -259,9 +260,10 @@ describe("movimiento_esperado: la precisión de las columnas (tasa NUMERIC(12,10
   });
 
   it("los montos guardan 6 decimales exactos y un bruto del tope (18 cifras enteras y 6 decimales) entra y se lee igual", async () => {
-    const r = await lectura({ bruto: TOPE, brutoCop: TOPE, netoCop: TOPE, cantidad: 9223372036854775807n });
+    // Los pesos (brutoCop, netoCop) son de centavos como mucho (movimiento_esperado_pesos_centavos_chk): el tope en pesos lleva dos decimales; el bruto en la moneda del decreto, los seis.
+    const r = await lectura({ bruto: TOPE, brutoCop: TOPE_PESOS, netoCop: TOPE_PESOS, cantidad: 9223372036854775807n });
     expect(r.error).toBeNull();
-    expect(r.leida).toEqual([{ tasa: null, bruto: TOPE, bruto_cop: TOPE, neto: TOPE, cantidad: "9223372036854775807" }]);
+    expect(r.leida).toEqual([{ tasa: null, bruto: TOPE, bruto_cop: TOPE_PESOS, neto: TOPE_PESOS, cantidad: "9223372036854775807" }]);
     const seis = await lectura({ valorPorAccion: "0.123457", bruto: "0.864199", brutoCop: "0.86", netoCop: "0.86", cantidad: 7 });
     expect(seis.error).toBeNull();
     expect(seis.leida).toEqual([expect.objectContaining({ bruto: "0.864199" })]);
@@ -421,7 +423,8 @@ describe("movimiento_esperado y su parámetro: la lista exacta de CHECK, índice
 });
 
 describe("movimiento_esperado: una sola vigente por clave NATURAL, no solo por el hash (M-1)", () => {
-  const NATURAL = /movimiento_esperado_vigente_natural_key/;
+  // Prisma no entrega el nombre del índice en un 23505 (solo `Key (columnas)=(valores) already exists.`): lo que identifica al índice es su lista de columnas.
+  const NATURAL = /23505[\s\S]*Key \(tipo, \W*instrumentoId\W*, \W*tipoDividendo\W*, \W*fechaAnuncio\W*, cuota\)=/;
 
   it("el índice es único parcial sobre (tipo, instrumentoId, tipoDividendo, fechaAnuncio, cuota) WHERE reemplazadoEn IS NULL", async () => {
     const d = await db.$queryRawUnsafe<{ indexdef: string }[]>(`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'movimiento_esperado_vigente_natural_key'`);

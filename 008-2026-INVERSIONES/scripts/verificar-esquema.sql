@@ -25,7 +25,8 @@
 --    inv_alertas, inv_ia o inv_precios del de umbral_version, alerta y alerta_vista (alertas: el instante, la inserción y el dueño);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de umbral_senal_version (D-039: la hora y el autor; la v1 sin autor solo la inserta el dueño);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de movimiento_esperado ni del de parametro_esperados_version (INV-SPEC-18: la versión siguiente al retirar un esperado
---    la exige un disparador que exime al dueño; su solo inserción y retiro, sus CHECK, el índice único parcial de los vigentes y el tipo de cada columna también quedan vigilados);
+--    la exige un disparador que exime al dueño, y la versión de lo que inserta un no dueño, otro; su solo inserción y retiro, sus CHECK, los dos índices únicos parciales de los vigentes, el tipo y el NOT NULL de cada columna
+--    y la siembra v1 del parámetro también quedan vigilados);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de simulacion_guardada (D-038: la hora de la inserción; su solo inserción, su
 --    TRUNCATE bloqueado y sus CHECK también quedan vigilados, y un disparador en modo réplica cuenta como no habilitado);
 --  - el enum Moneda (COP y USD, en ese orden) y, en las tablas que no son decretos, el CHECK «*_moneda_cop_chk» (DIV-USD);
@@ -50,6 +51,7 @@ DECLARE
     ['umbral_senal_version', 'umbral_senal_version_version_key', 'CREATE UNIQUE INDEX umbral_senal_version_version_key ON public.umbral_senal_version USING btree (version)'],
     ['movimiento_esperado', 'movimiento_esperado_version_key', 'CREATE UNIQUE INDEX movimiento_esperado_version_key ON public.movimiento_esperado USING btree (tipo, clave, version)'],
     ['movimiento_esperado', 'movimiento_esperado_vigente_key', 'CREATE UNIQUE INDEX movimiento_esperado_vigente_key ON public.movimiento_esperado USING btree (tipo, clave) WHERE ("reemplazadoEn" IS NULL)'],
+    ['movimiento_esperado', 'movimiento_esperado_vigente_natural_key', 'CREATE UNIQUE INDEX movimiento_esperado_vigente_natural_key ON public.movimiento_esperado USING btree (tipo, "instrumentoId", "tipoDividendo", "fechaAnuncio", cuota) WHERE ("reemplazadoEn" IS NULL)'],
     ['parametro_esperados_version', 'parametro_esperados_version_version_key', 'CREATE UNIQUE INDEX parametro_esperados_version_version_key ON public.parametro_esperados_version USING btree (version)'],
     ['asignacion_venta', 'asignacion_venta_ordenVentaId_loteId_key', 'CREATE UNIQUE INDEX "asignacion_venta_ordenVentaId_loteId_key" ON public.asignacion_venta USING btree ("ordenVentaId", "loteId")'],
     ['certificacion', 'certificacion_cargaId_key', 'CREATE UNIQUE INDEX "certificacion_cargaId_key" ON public.certificacion USING btree ("cargaId")'],
@@ -132,8 +134,10 @@ DECLARE
     ['umbral_senal_version', 'umbral_senal_version_puntas_chk', 'CHECK ((("puntasDiferenciaPctAviso" >= 0.10) AND ("puntasDiferenciaPctAviso" <= (20)::numeric)))'],
     ['umbral_senal_version', 'umbral_senal_version_version_chk', 'CHECK ((version >= 1))'],
     -- INV-SPEC-18: los esperados (movimiento_esperado) y su parámetro versionado (parametro_esperados_version); migración 20261222030000_movimientos_esperados.
+    ['movimiento_esperado', 'movimiento_esperado_bruto_positivo_chk', 'CHECK (((estado <> ''ESPERADO''::text) OR (bruto > (0)::numeric)))'],
     ['movimiento_esperado', 'movimiento_esperado_cantidad_chk', 'CHECK ((((estado <> ''ESPERADO''::text) OR (cantidad > 0)) AND ((estado <> ''SIN_DERECHO''::text) OR (cantidad = 0))))'],
     ['movimiento_esperado', 'movimiento_esperado_clave_chk', 'CHECK ((clave ~ ''^[0-9a-f]{64}$''::text))'],
+    ['movimiento_esperado', 'movimiento_esperado_cop_bruto_chk', 'CHECK (((estado <> ''ESPERADO''::text) OR ("monedaDecreto" = ''USD''::"Moneda") OR ("brutoCop" IS NOT NULL)))'],
     ['movimiento_esperado', 'movimiento_esperado_cuota_chk', 'CHECK (((cuota >= 1) AND (cuota <= 12)))'],
     ['movimiento_esperado', 'movimiento_esperado_esperado_chk', 'CHECK (((estado <> ''ESPERADO''::text) OR ((bruto IS NOT NULL) AND (("brutoCop" IS NULL) = ("netoCop" IS NULL)) AND (("brutoCop" IS NOT NULL) OR ("retencionCop" IS NULL)))))'],
     ['movimiento_esperado', 'movimiento_esperado_estado_chk', 'CHECK ((estado = ANY (ARRAY[''ESPERADO''::text, ''SIN_DERECHO''::text, ''ANULADO''::text, ''REVISAR''::text])))'],
@@ -142,13 +146,17 @@ DECLARE
     ['movimiento_esperado', 'movimiento_esperado_motivo_chk', 'CHECK ((((estado = ''REVISAR''::text) = (motivo IS NOT NULL)) AND ((motivo IS NULL) OR (motivo = ANY (ARRAY[''TENENCIA_NEGATIVA''::text, ''DECRETO_REPETIDO''::text])))))'],
     ['movimiento_esperado', 'movimiento_esperado_movimiento_real_chk', 'CHECK (("movimientoRealId" IS NULL))'],
     ['movimiento_esperado', 'movimiento_esperado_neto_chk', 'CHECK ((("netoCop" IS NULL) OR ("netoCop" = ("brutoCop" - COALESCE("retencionCop", (0)::numeric)))))'],
+    ['movimiento_esperado', 'movimiento_esperado_pesos_centavos_chk', 'CHECK (((("brutoCop" IS NULL) OR ("brutoCop" = round("brutoCop", 2))) AND (("retencionCop" IS NULL) OR ("retencionCop" = round("retencionCop", 2))) AND (("netoCop" IS NULL) OR ("netoCop" = round("netoCop", 2)))))'],
     ['movimiento_esperado', 'movimiento_esperado_retencion_chk', 'CHECK ((("retencionOrigen" = ANY (ARRAY[''APRENDIDA''::text, ''POR_DEFECTO''::text, ''SIN_DATO''::text])) AND (("retencionOrigen" = ''SIN_DATO''::text) = ("retencionTasa" IS NULL)) AND (("retencionTasa" IS NULL) OR (("retencionTasa" >= (0)::numeric) AND ("retencionTasa" < (1)::numeric))) AND (("retencionCop" IS NOT NULL) = (("retencionTasa" IS NOT NULL) AND ("brutoCop" IS NOT NULL))) AND (("retencionDividendoId" IS NULL) OR ("retencionOrigen" = ''APRENDIDA''::text))))'],
     ['movimiento_esperado', 'movimiento_esperado_sin_montos_chk', 'CHECK (((estado = ''ESPERADO''::text) OR ((bruto IS NULL) AND ("brutoCop" IS NULL) AND ("retencionCop" IS NULL) AND ("netoCop" IS NULL) AND ("retencionTasa" IS NULL) AND ("retencionOrigen" = ''SIN_DATO''::text) AND ("retencionDividendoId" IS NULL) AND ("trmValor" IS NULL) AND ("trmDesde" IS NULL) AND (NOT provisional))))'],
+    ['movimiento_esperado', 'movimiento_esperado_tenencia_negativa_chk', 'CHECK (((motivo IS DISTINCT FROM ''TENENCIA_NEGATIVA''::text) OR (cantidad < 0)))'],
     ['movimiento_esperado', 'movimiento_esperado_tipo_chk', 'CHECK ((tipo = ''DIVIDENDO''::text))'],
     ['movimiento_esperado', 'movimiento_esperado_tipo_dividendo_chk', 'CHECK (("tipoDividendo" <> ''FRACCION_ESCISION''::"TipoDividendo"))'],
     ['movimiento_esperado', 'movimiento_esperado_usd_trm_chk', 'CHECK ((("monedaDecreto" = ''COP''::"Moneda") OR ((("brutoCop" IS NOT NULL) = ("trmValor" IS NOT NULL)) AND (("trmValor" IS NULL) = ("trmDesde" IS NULL)) AND (("trmValor" IS NULL) OR (("trmValor" > (0)::numeric) AND ("trmValor" <> ''NaN''::numeric) AND isfinite("trmDesde"))) AND ((estado <> ''ESPERADO''::text) OR ("trmValor" IS NOT NULL) OR provisional))))'],
     ['movimiento_esperado', 'movimiento_esperado_valores_chk', 'CHECK ((("valorPorAccion" > (0)::numeric) AND ("valorPorAccion" <> ''NaN''::numeric) AND ((bruto IS NULL) OR ((bruto >= (0)::numeric) AND (bruto <> ''NaN''::numeric))) AND (("brutoCop" IS NULL) OR (("brutoCop" >= (0)::numeric) AND ("brutoCop" <> ''NaN''::numeric))) AND (("retencionCop" IS NULL) OR (("retencionCop" >= (0)::numeric) AND ("retencionCop" <> ''NaN''::numeric))) AND (("netoCop" IS NULL) OR (("netoCop" >= (0)::numeric) AND ("netoCop" <> ''NaN''::numeric)))))'],
+    ['movimiento_esperado', 'movimiento_esperado_version_tope_chk', 'CHECK ((version <= 100000))'],
     ['movimiento_esperado', 'movimiento_esperado_versiones_chk', 'CHECK (((version >= 1) AND ("decretoVersion" >= 1) AND ("calculoVersion" >= 1)))'],
+    ['parametro_esperados_version', 'parametro_esperados_version_autor_chk', 'CHECK (((version = 1) OR ("autorId" IS NOT NULL)))'],
     ['parametro_esperados_version', 'parametro_esperados_version_motivo_chk', 'CHECK (((motivo ~ ''[^[:space:]]''::text) AND (char_length(motivo) <= 2000)))'],
     ['parametro_esperados_version', 'parametro_esperados_version_retencion_chk', 'CHECK ((("retencionPorDefectoPct" IS NULL) OR (("retencionPorDefectoPct" >= (0)::numeric) AND ("retencionPorDefectoPct" < (100)::numeric))))'],
     ['parametro_esperados_version', 'parametro_esperados_version_tolerancia_pct_chk', 'CHECK ((("toleranciaPct" >= (0)::numeric) AND ("toleranciaPct" <= (100)::numeric)))'],
@@ -435,6 +443,7 @@ DECLARE
     ['umbral_senal_version', 'umbral_senal_version_solo_insercion', 'CREATE TRIGGER umbral_senal_version_solo_insercion BEFORE DELETE OR UPDATE ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['movimiento_esperado', 'movimiento_esperado_retiro', 'CREATE TRIGGER movimiento_esperado_retiro BEFORE INSERT OR DELETE OR UPDATE ON public.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_solo_retiro(''calculadoEn'')'],
     ['movimiento_esperado', 'movimiento_esperado_retiro_sucesor', 'CREATE CONSTRAINT TRIGGER movimiento_esperado_retiro_sucesor AFTER UPDATE ON public.movimiento_esperado DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inv_esperados_retiro_sucesor()'],
+    ['movimiento_esperado', 'movimiento_esperado_version_secuencia', 'CREATE TRIGGER movimiento_esperado_version_secuencia BEFORE INSERT ON public.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_esperados_version_secuencia()'],
     ['parametro_esperados_version', 'parametro_esperados_version_solo_insercion', 'CREATE TRIGGER parametro_esperados_version_solo_insercion BEFORE DELETE OR UPDATE ON public.parametro_esperados_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['ajuste_caja', 'ajuste_caja_solo_insercion', 'CREATE TRIGGER ajuste_caja_solo_insercion BEFORE DELETE OR UPDATE ON public.ajuste_caja FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
     ['asignacion_venta', 'asignacion_venta_coherente', 'CREATE TRIGGER asignacion_venta_coherente BEFORE INSERT OR UPDATE OF "ordenVentaId", "loteId", cantidad ON public.asignacion_venta FOR EACH ROW EXECUTE FUNCTION inv_asignacion_coherente()'],
@@ -509,6 +518,7 @@ DECLARE
     ['inv_umbral_senal_version_instante', 'abf0179024dd5f3151006171b5d76bb5', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_umbral_senal_version_secuencia', '450101322e6e95852374a23a3f8c5d53', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_esperados_retiro_sucesor', '1525ad2e42dc4caf1d9eb0879b7ba821', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_esperados_version_secuencia', 'af8362bb19953556e652b70d5c537d73', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_asignacion_coherente', 'e102cbd2ac508ce492a6081f44c8818d', ''],
     ['inv_carga_reversion', 'de8fc0662b39f8ccad6b91dd8bde5083', ''],
     ['inv_certificacion_fondo_solo_encargo', '0c694690f57d13c0fbd819a28130c975', ''],
@@ -610,6 +620,38 @@ DECLARE
   -- Una por CREATE TABLE de prisma/migrations (tests/unit/produccion/verificar-esquema.test.ts exige que coincida). Sin esta lista, un DROP TABLE
   -- abortaba pero con el nombre de una llave («llave x_pkey»), nunca con el de la tabla.
   tablas text[] := ARRAY['ajuste_caja', 'alerta', 'alerta_vista', 'asignacion_venta', 'calendario_bvc', 'carga_archivo', 'certificacion', 'certificacion_fondo', 'certificacion_posicion', 'codigo_recuperacion', 'conciliacion', 'config_ia', 'control_conciliacion', 'correccion_precio_intradia', 'decision', 'dividendo', 'dividendo_decretado', 'dividendo_yahoo', 'enlace_decision_orden', 'evento_corporativo', 'fila_de_carga', 'fila_fuente', 'fila_lote_av', 'instrumento', 'intento_ingreso', 'lote', 'movimiento_caja', 'movimiento_esperado', 'movimiento_fondo', 'orden', 'parametro_esperados_version', 'plan_version', 'precio_cierre', 'precio_intradia', 'precio_negocio', 'regla_plan', 'rendimiento_fondo', 'resumen_ia', 'simbolo_precio', 'simulacion_guardada', 'tarifa_comision', 'token_acceso', 'umbral_senal_version', 'umbral_version', 'usuario', 'valor_serie_oficial', 'valor_unidad_fondo'];
+  -- INV-SPEC-18: las columnas NOT NULL de las dos tablas de los esperados (una fila ['tabla', 'columna'] por cada NOT NULL de su CREATE TABLE, la `id` incluida;
+  -- tests/unit/produccion/esperados-guardian.test.ts exige que coincida con las migraciones). Los CHECK de estado, provisional y monedaDecreto tratan NULL como
+  -- válido (un CHECK pasa con NULL): sin el NOT NULL dejan de defender, y `tipos_columnas` solo ve el TIPO de la columna.
+  no_nulas text[] := ARRAY[
+    ['movimiento_esperado', 'id'],
+    ['movimiento_esperado', 'tipo'],
+    ['movimiento_esperado', 'clave'],
+    ['movimiento_esperado', 'version'],
+    ['movimiento_esperado', 'instrumentoId'],
+    ['movimiento_esperado', 'tipoDividendo'],
+    ['movimiento_esperado', 'fechaAnuncio'],
+    ['movimiento_esperado', 'cuota'],
+    ['movimiento_esperado', 'decretoId'],
+    ['movimiento_esperado', 'decretoVersion'],
+    ['movimiento_esperado', 'estado'],
+    ['movimiento_esperado', 'fechaDerecho'],
+    ['movimiento_esperado', 'fechaPago'],
+    ['movimiento_esperado', 'cantidad'],
+    ['movimiento_esperado', 'cantidadFija'],
+    ['movimiento_esperado', 'monedaDecreto'],
+    ['movimiento_esperado', 'valorPorAccion'],
+    ['movimiento_esperado', 'retencionOrigen'],
+    ['movimiento_esperado', 'provisional'],
+    ['movimiento_esperado', 'calculoVersion'],
+    ['movimiento_esperado', 'calculadoEn'],
+    ['parametro_esperados_version', 'id'],
+    ['parametro_esperados_version', 'version'],
+    ['parametro_esperados_version', 'toleranciaPct'],
+    ['parametro_esperados_version', 'toleranciaPesos'],
+    ['parametro_esperados_version', 'motivo'],
+    ['parametro_esperados_version', 'creadaEn']
+  ];
   -- inv_app es obligatorio: crear-roles-prod.sql lo crea siempre y privilegios.sql aborta sin él. Sin él, los bloques de membresía de abajo
   -- (`pg_roles r CROSS JOIN pg_class c WHERE r.rolname IN (...)`) no revisarían nada de él y pasarían en silencio. inv_dueno no se exige aquí
   -- (la prueba de integración corre como superusuario; desplegar-prod.sh verificar_roles ya lo exige); inv_precios, inv_ia, inv_alertas e
@@ -675,6 +717,19 @@ BEGIN
       faltan := faltan || ('columna ' || fila[1] || '.' || fila[2]);
     ELSIF def <> fila[3] THEN
       distintos := distintos || ('tipo de columna ' || fila[1] || '.' || fila[2]);
+    END IF;
+  END LOOP;
+
+  -- INV-SPEC-18: cada columna NOT NULL de los esperados sigue siéndolo (el mensaje nombra la tabla y la columna).
+  FOREACH fila SLICE 1 IN ARRAY no_nulas LOOP
+    sano := NULL;
+    SELECT a.attnotnull INTO sano
+      FROM pg_attribute a
+      WHERE a.attrelid = to_regclass('public.' || quote_ident(fila[1])) AND a.attname = fila[2] AND a.attnum > 0 AND NOT a.attisdropped;
+    IF sano IS NULL THEN
+      faltan := faltan || ('columna ' || fila[1] || '.' || fila[2]);
+    ELSIF NOT sano THEN
+      distintos := distintos || ('columna sin NOT NULL ' || fila[1] || '.' || fila[2]);
     END IF;
   END LOOP;
 
@@ -943,6 +998,14 @@ BEGIN
     distintos := distintos || ('tabla foránea en public (privilegios.sql usa ON ALL TABLES): ' ||
       (SELECT string_agg(c.relname::text, ', ' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind = 'f'));
+  END IF;
+
+  -- INV-SPEC-18: la siembra v1 de la banda de tolerancia y la retención por defecto (la inserta la migración, sin autor). Sin ella, la SPEC 20 no tendría banda y el módulo, nada que citar
+  -- como `parametrosVersionId`; es solo inserción, así que solo una edición hecha por el dueño o en modo réplica la cambia. Si falta la tabla, ya está en `faltan` («tabla …»).
+  IF to_regclass('public.parametro_esperados_version') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.parametro_esperados_version p WHERE p.id = 'parametro-esperados-v1' AND p.version = 1 AND p."autorId" IS NULL) THEN
+      RAISE EXCEPTION 'Guardián del esquema: falta la siembra v1 de parametro_esperados_version (id parametro-esperados-v1, version 1, sin autor)';
+    END IF;
   END IF;
 
   FOREACH x IN ARRAY extensiones LOOP

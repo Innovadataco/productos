@@ -100,9 +100,9 @@ const COLUMNAS = [
   "id", "tipo", "clave", "version", "instrumentoId", "tipoDividendo", "fechaAnuncio", "cuota", "decretoId", "decretoVersion", "estado", "motivo", "fechaDerecho", "fechaPago",
   "cantidad", "cantidadFija", "monedaDecreto", "valorPorAccion", "bruto", "brutoCop", "retencionCop", "netoCop", "retencionOrigen", "retencionTasa", "trmValor", "trmDesde", "provisional",
 ] as const;
-/** Una fila válida (COP, ESPERADO, sin retención conocida); `clave` y `version` distintas de las de la semilla para que no choquen. */
+/** Una fila válida (COP, ESPERADO, sin retención conocida); `clave` y `cuota` distintas de las de la semilla (la clave «a», cuota 1) para que no choquen con el índice de la clave natural de los vigentes. */
 const valores = (b: { instrumentoId: string; decretoId: string }, id: string, clave: string): Record<(typeof COLUMNAS)[number], string> => ({
-  id: `'${id}'`, tipo: "'DIVIDENDO'", clave: `'${clave.repeat(64)}'`, version: "1", instrumentoId: `'${b.instrumentoId}'`, tipoDividendo: "'ORDINARIO'", fechaAnuncio: "'2027-03-17'", cuota: "1",
+  id: `'${id}'`, tipo: "'DIVIDENDO'", clave: `'${clave.repeat(64)}'`, version: "1", instrumentoId: `'${b.instrumentoId}'`, tipoDividendo: "'ORDINARIO'", fechaAnuncio: "'2027-03-17'", cuota: clave === "a" ? "1" : "2",
   decretoId: `'${b.decretoId}'`, decretoVersion: "1", estado: "'ESPERADO'", motivo: "NULL", fechaDerecho: "'2027-05-12'", fechaPago: "'2027-05-19'", cantidad: "100", cantidadFija: "true",
   monedaDecreto: "'COP'", valorPorAccion: "37.91", bruto: "3791.00", brutoCop: "3791.00", retencionCop: "NULL", netoCop: "3791.00", retencionOrigen: "'SIN_DATO'", retencionTasa: "NULL",
   trmValor: "NULL", trmDesde: "NULL", provisional: "false",

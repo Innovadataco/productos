@@ -1,10 +1,13 @@
 /**
  * INV-SPEC-18 · F3b · El recálculo completo: lee los decretos vigentes (en pesos y en USD) y los anulados, la tenencia, la retención aprendida y la TRM
  * (contexto.ts, en una foto de solo lectura); calcula cada esperado (objetivos.ts), lo planifica contra lo guardado (planificar) y, con `aplicar`, lo
- * escribe (guardarPlan). Lo usan el guardado del decreto (origen «decreto», DESPUÉS del COMMIT), el ciclo diario (origen «diario») y
- * scripts/recalcular-esperados.ts (origen «cli»).
+ * escribe (guardarPlan). Lo usan el guardado del decreto (origen «decreto», DESPUÉS del COMMIT) y scripts/recalcular-esperados.ts (origen «cli»). No hay
+ * ciclo diario: un esperado puede quedar viejo (p. ej. con una TRM nueva) hasta el siguiente guardado de un decreto o la corrida del CLI.
  * - `instrumentoIds` acota el recálculo a esas especies (las que tocó el decreto); sin él, todas las que tienen decreto.
- * - Sin `aplicar` (ensayo) no escribe NADA: dice qué haría (los conteos del plan) y valida que todo cabe en las columnas. Idempotente: contenido igual no escribe.
+ * - Sin `aplicar` (ensayo) no escribe NADA: dice qué haría (los conteos del plan) y valida que todo cabe en las columnas (exigirCabidaDelPlan, una vez;
+ *   al aplicar la valida guardarPlan, una vez). Idempotente: contenido igual no escribe.
+ * - La lectura y la escritura van en transacciones distintas: si otro recálculo de la misma especie se adelanta, guardarPlan falla cerrado con
+ *   CONFLICTO_CONCURRENTE. Se reintenta UNA vez, releyendo todo (contexto y plan nuevos); un segundo conflicto se reporta.
  * - La huella es la de huella.ts: solo conteos y código; sin valores, nemotécnicos ni ids.
  * - `db` es el cliente, no una transacción (abre las suyas): si no lo es, CLIENTE_INVALIDO.
  * - Un fallo sube como `ErrorEsperados` con su código (A-Z, 0-9, _); cualquier otro error, como ERROR_INTERNO, sin su mensaje (errores.ts).
@@ -51,15 +54,30 @@ function fechaDeHoy(opciones: OpcionesRecalculo): Date {
   return hoy;
 }
 
-async function recalcular(db: PrismaClient, opciones: OpcionesRecalculo): Promise<ResultadoRecalculo> {
-  exigirCliente(db);
-  const hoy = fechaDeHoy(opciones);
+/** Un intento completo: lee, calcula, planifica y (con `aplicar`) escribe. El ensayo valida la cabida aquí; al aplicar la valida guardarPlan. */
+async function intentar(db: PrismaClient, opciones: OpcionesRecalculo, hoy: Date): Promise<ResultadoRecalculo> {
   const pedido = { hoy, ...(opciones.instrumentoIds === undefined ? {} : { instrumentoIds: opciones.instrumentoIds }) };
   const contexto = await enSoloLectura(db, (tx) => leerContexto(tx, pedido));
   const plan = planificar(calcularObjetivos(contexto, hoy), contexto.guardados);
-  exigirCabidaDelPlan(plan);
-  const escritas = opciones.aplicar ? (await guardarPlan(db, plan, { parametrosVersionId: contexto.parametro?.id ?? null })).escritas : 0;
+  if (!opciones.aplicar) {
+    exigirCabidaDelPlan(plan);
+    return { conteos: plan.conteos, escritas: 0, huella: huellaDeRecalculo(opciones.origen, plan.conteos, "OK") };
+  }
+  const { escritas } = await guardarPlan(db, plan, { parametrosVersionId: contexto.parametro?.id ?? null });
   return { conteos: plan.conteos, escritas, huella: huellaDeRecalculo(opciones.origen, plan.conteos, "OK") };
+}
+
+const esConflicto = (error: unknown): boolean => error instanceof ErrorEsperados && error.codigo === "CONFLICTO_CONCURRENTE";
+
+async function recalcular(db: PrismaClient, opciones: OpcionesRecalculo): Promise<ResultadoRecalculo> {
+  exigirCliente(db);
+  const hoy = fechaDeHoy(opciones);
+  try {
+    return await intentar(db, opciones, hoy);
+  } catch (error) {
+    if (!opciones.aplicar || !esConflicto(error)) throw error;
+    return await intentar(db, opciones, hoy);
+  }
 }
 
 export async function recalcularEsperados(db: PrismaClient, opciones: OpcionesRecalculo): Promise<ResultadoRecalculo> {

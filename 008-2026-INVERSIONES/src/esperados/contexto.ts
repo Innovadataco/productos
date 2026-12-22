@@ -4,7 +4,9 @@
  * y lotes de escisión), los pagos reales de Trii agrupados con el cruce (de ahí sale la retención aprendida), la TRM oficial por fecha de pago, la
  * versión VIGENTE del parámetro y los esperados vigentes guardados. Nada de Yahoo.
  * - El cruce se hace con la cobertura real de las cargas de Trii (coberturaTrii): sin ella un grupo con pagos sale REVISAR y nunca RECIBIDO, y no
- *   habría retención aprendida. `ultimoPagoTrii` va nulo: solo decide entre NO_RECIBIDO y PENDIENTE de un grupo sin pagos, y de ahí no sale ningún monto.
+ *   habría retención aprendida. `ultimoPagoTrii` va nulo: solo decide entre NO_RECIBIDO y PENDIENTE de un grupo EN PESOS sin pagos, y de ahí no sale
+ *   ningún monto. En USD no vale: un grupo sin pagos sale EN_USD con netoRecibido nulo (en pesos saldría PENDIENTE), así que la retención aprendida
+ *   exige un pago real (netoRecibido), no solo el estado EN_USD.
  * - La TRM del día de pago es la vigente en esa fecha (valorVigenteEn); sin ella, la última que ya empezó a min(pago, hoy) y el monto es provisional.
  */
 import { Prisma } from "@prisma/client";

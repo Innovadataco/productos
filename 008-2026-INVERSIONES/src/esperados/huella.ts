@@ -1,5 +1,6 @@
 /**
  * INV-SPEC-18 · F2 · La huella del recálculo en el log: SOLO conteos y un código. Sin valores, sin nemotécnicos y sin ids.
+ * El origen «diario» está reservado: hoy no hay ciclo diario que recalcule; un esperado puede quedar viejo hasta el siguiente guardado de un decreto o la corrida del CLI.
  * `[esperados] origen=decreto|diario|cli nuevos=N versiones=N anulados=N sin_cambios=N provisionales=N revisar=N codigo=OK|<CODIGO>`
  */
 import type { ConteosPlan } from "./planificar";
