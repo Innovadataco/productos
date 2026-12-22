@@ -49,6 +49,17 @@ describe("produccion.md · la captura de dividendos", () => {
     expect(produccion).not.toMatch(/llega a 5 valores[^\n]*la especie queda en fallidas con DATO_RECHAZADO_BASE/);
   });
 
+  it("dice en afirmativo, en el riesgo residual: el servicio OMITE el valor nuevo de un evento lleno (5 valores), eso NO deja la especie en fallidas ni la corrida en AVISO, y el tope de filas sale con TOPE_FILAS_ESPECIE", () => {
+    const riesgo = produccion.split("\n").find((l) => l.includes("**Riesgo residual de `dividendo_yahoo`:**")) ?? "";
+    expect(riesgo).not.toBe("");
+    expect(riesgo).toMatch(/llega a 5 valores/);
+    expect(riesgo).toMatch(/el servicio OMITE el valor nuevo de un evento lleno \(5 valores\)/);
+    expect(riesgo).toMatch(/TOPE_VALORES_EVENTO/);
+    expect(riesgo).toMatch(/NO deja la especie en fallidas/);
+    expect(riesgo).toMatch(/NO deja la corrida en AVISO/);
+    expect(riesgo).toMatch(/TOPE_FILAS_ESPECIE/);
+  });
+
   it("trae el procedimiento del dueño con inv.reversion para corregir o borrar en dividendo_yahoo", () => {
     expect(produccion).toMatch(/Corregir o borrar en `dividendo_yahoo` \(procedimiento del dueño\)/);
     expect(produccion).toMatch(/DELETE FROM dividendo_yahoo WHERE id = '<id>'/);

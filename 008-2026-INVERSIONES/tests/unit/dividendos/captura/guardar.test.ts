@@ -133,9 +133,13 @@ const rechazoDeLaBase = (mensaje: string): Error =>
 /** Base falsa fiel en lo que importa: `createMany` devuelve solo lo que NO estaba (ON CONFLICT DO NOTHING) y puede rechazar con un mensaje de disparador. */
 function baseDeTope(existentes: Fila[] = [], rechaza: (e: Enviado) => string | null = () => null) {
   const enviadas: Enviado[][] = [];
+  let lecturas = 0;
   const db = {
     dividendoYahoo: {
-      findMany: async () => existentes,
+      findMany: async () => {
+        lecturas += 1;
+        return existentes;
+      },
       createMany: async ({ data }: { data: Array<{ instante: Date; valor: Prisma.Decimal }> }) => {
         const lote = data.map((x): Enviado => [x.instante.toISOString(), x.valor.toString()]);
         enviadas.push(lote);
@@ -145,7 +149,7 @@ function baseDeTope(existentes: Fila[] = [], rechaza: (e: Enviado) => string | n
       },
     },
   };
-  return { db: db as never, enviadas };
+  return { db: db as never, enviadas, lecturas: () => lecturas };
 }
 
 describe("guardarDividendos · tope de 5 valores por evento: no se envía lo que la base rechazaría", () => {
@@ -256,5 +260,84 @@ describe("guardarDividendos · tope de 5: el reintento de a uno clasifica la cau
   it("un error que no es un rechazo de dato (permisos) sigue propagándose aunque haya omitidos por tope", async () => {
     const db = { dividendoYahoo: { findMany: async () => evento(E1, "1", "2", "3", "4", "5"), createMany: async () => { throw Object.assign(new Error("permission denied for table dividendo_yahoo"), { code: "P2010", meta: { code: "42501" } }); } } };
     await expect(guardarDividendos(db as never, "esp", [nuevo(E1, "6"), nuevo(E2, "7")], AHORA)).rejects.toThrow("permission denied");
+  });
+});
+
+describe("guardarDividendos · el filtro previo usa SOLO la lectura que la captura ya hace (sin lecturas extra por evento)", () => {
+  it("con varios eventos, llenos y no, la base se lee UNA sola vez (findMany = 1)", async () => {
+    const { db, lecturas } = baseDeTope([...evento(E1, "1", "2", "3", "4", "5"), ...evento(E2, "1")]);
+    await guardarDividendos(db, "esp", [nuevo(E1, "6"), nuevo(E2, "2"), nuevo(E3, "9")], AHORA);
+    expect(lecturas()).toBe(1);
+  });
+});
+
+// La lectura es ACOTADA (solo los últimos 5 años, a lo sumo TOPE + 1 filas) y la base acepta eventos de hasta 6 años: lo que la lectura no vio, el filtro no
+// lo da por lleno ni por no lleno. Lo decide la base, y su rechazo del tope se clasifica por mensaje en el reintento de a uno.
+describe("guardarDividendos · el filtro no decide sobre lo que la lectura no vio", () => {
+  const relleno = (n: number): Fila[] => Array.from({ length: n }, (_, i) => guardada(new Date(Date.UTC(2023, 0, 1) + i * 86_400_000).toISOString(), String(i + 100)));
+  const SEIS = ["1", "2", "3", "4", "5", "6"];
+
+  it("con la lectura truncada (más de 2.000 filas) NO se filtra nada: se envían los 6 valores del evento aunque lo leído lo muestre lleno, y `truncada` sigue en el resultado", async () => {
+    const lleno = evento(E1, "1", "2", "3", "4", "5");
+    const { db, enviadas } = baseDeTope([...lleno, ...relleno(TOPE_FILAS_POR_ESPECIE + 1 - lleno.length)]);
+    const r = await guardarDividendos(db, "esp", SEIS.map((v) => nuevo(E1, v)), AHORA);
+    expect(enviadas).toEqual([SEIS.map((v): Enviado => [E1, v])]);
+    expect(r).toMatchObject({ truncada: true, omitidosPorTope: 0, nuevos: 1, rechazados: 0 });
+  });
+
+  it("con la lectura truncada, si la base rechaza por el tope de 5, el reintento de a uno lo cuenta como omitido (la base decide)", async () => {
+    const lleno = evento(E1, "1", "2", "3", "4", "5");
+    const { db, enviadas } = baseDeTope([...lleno, ...relleno(TOPE_FILAS_POR_ESPECIE + 1 - lleno.length)], ([, v]) => (v === "6" ? MENSAJE_TOPE_EVENTO : null));
+    const r = await guardarDividendos(db, "esp", SEIS.map((v) => nuevo(E1, v)), AHORA);
+    expect(enviadas).toEqual([SEIS.map((v): Enviado => [E1, v]), ...SEIS.map((v): Enviado[] => [[E1, v]])]);
+    expect(r).toMatchObject({ truncada: true, nuevos: 0, omitidosPorTope: 1, rechazados: 0 });
+  });
+
+  it("con la lectura justo en el tope (2.000, sin pasarse) el filtro sí actúa", async () => {
+    const lleno = evento(E1, "1", "2", "3", "4", "5");
+    const { db, enviadas } = baseDeTope([...lleno, ...relleno(TOPE_FILAS_POR_ESPECIE - lleno.length)]);
+    const r = await guardarDividendos(db, "esp", [nuevo(E1, "6")], AHORA);
+    expect(enviadas).toEqual([]);
+    expect(r).toMatchObject({ truncada: false, omitidosPorTope: 1 });
+  });
+
+  it("un evento de 5,5 años (dentro de los 6 que acepta la base, fuera de lo que la lectura cubre) NO se filtra por lo leído: se envía y decide la base", async () => {
+    const VIEJO = "2021-12-30T14:30:00.000Z"; // AHORA = 2027-06-30: la ventana leída empieza el 2022-07-07
+    const { db, enviadas } = baseDeTope(evento(VIEJO, "1", "2", "3", "4", "5"));
+    const r = await guardarDividendos(db, "esp", [nuevo(VIEJO, "6"), nuevo(E2, "7")], AHORA);
+    expect(enviadas).toEqual([[[VIEJO, "6"], [E2, "7"]]]);
+    expect(r).toMatchObject({ omitidosPorTope: 0, rechazados: 0 });
+  });
+
+  it("el evento de 5,5 años que la base rechaza por el tope de 5 se cuenta como omitido en el reintento de a uno, y el reciente entra", async () => {
+    const VIEJO = "2021-12-30T14:30:00.000Z";
+    const { db } = baseDeTope([], ([i]) => (i === VIEJO ? MENSAJE_TOPE_EVENTO : null));
+    const r = await guardarDividendos(db, "esp", [nuevo(VIEJO, "6"), nuevo(E2, "7")], AHORA);
+    expect(r).toMatchObject({ nuevos: 1, omitidosPorTope: 1, rechazados: 0 });
+  });
+});
+
+// Un reintento de a uno dentro de una transacción ya abortada (el arnés de la prueba de integración envuelve todo en una; el servicio NO usa transacción) lanza
+// 25P02. NO es un rechazo de dato: no se cuenta como omitido ni como rechazado ni se pierde en silencio; se propaga y la corrida lo registra como cualquier otro error de la base.
+describe("guardarDividendos · un 25P02 en el reintento de a uno se propaga", () => {
+  const ERROR_25P02 = new Error(
+    '\nInvalid `prisma.dividendoYahoo.createMany()` invocation:\n\nError occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "25P02", message: "current transaction is aborted, commands ignored until end of transaction block", severity: "ERROR" }) })',
+  );
+
+  it("el lote falla por el tope de 5 → el primero de a uno es omitido; el siguiente lanza 25P02 → la promesa RECHAZA con ese mismo error", async () => {
+    const llamadas: string[][] = [];
+    const db = {
+      dividendoYahoo: {
+        findMany: async () => [],
+        createMany: async ({ data }: { data: Array<{ valor: Prisma.Decimal }> }) => {
+          llamadas.push(data.map((x) => x.valor.toString()));
+          if (llamadas.length === 1) throw rechazoDeLaBase(MENSAJE_TOPE_EVENTO);
+          if (llamadas.length === 2) throw rechazoDeLaBase(MENSAJE_TOPE_EVENTO);
+          throw ERROR_25P02;
+        },
+      },
+    };
+    await expect(guardarDividendos(db as never, "esp", [nuevo(E1, "10"), nuevo(E2, "11")], AHORA)).rejects.toBe(ERROR_25P02);
+    expect(llamadas).toEqual([["10", "11"], ["10"], ["11"]]);
   });
 });

@@ -385,3 +385,17 @@ describe("correrCapturaDividendos + reporteCaptura · lo que se imprime con omit
     expect(reporte.lineas.join("\n")).not.toMatch(/FICT|DATO_RECHAZADO_BASE/);
   });
 });
+
+describe("correrCapturaDividendos · un 25P02 que propaga el guardado NO es un rechazo de dato", () => {
+  // Hoy `ciclo.ts` no pone en `fallidas` ningún error de la base que no sea un rechazo de dato: lo propaga después de guardar el estado del día (el CLI sale con 1, no con 3).
+  // Un 25P02 («current transaction is aborted…») cae ahí: no se disfraza de DATO_RECHAZADO_BASE ni de TOPE_FILAS_ESPECIE, y no se pierde.
+  const error25P02 = new Error('Invalid `prisma.dividendoYahoo.createMany()` invocation: PostgresError { code: "25P02", message: "current transaction is aborted, commands ignored until end of transaction block" }');
+
+  it("se propaga tal cual, la petición cuenta y el día NO queda hecho; las especies siguientes no se piden", async () => {
+    const estado = estadoEnMemoria();
+    const t = armar({ n: 3, estado, guardar: async (id) => { if (id === "esp-01") throw error25P02; return guardado({ nuevos: 1 }); } });
+    await expect(correrCapturaDividendos(DB, t.opciones)).rejects.toBe(error25P02);
+    expect(estado.guardados).toEqual([[DIA, { peticiones: 2, hecho: false }]]);
+    expect(t.urls).toHaveLength(2);
+  });
+});

@@ -13,3 +13,18 @@ export function esRechazoDeDato(error: unknown): boolean {
   const sqlstate = typeof meta === "object" && meta !== null ? String((meta as { code?: unknown }).code ?? "") : "";
   return code === CODIGO_PRISMA_RESTRICCION || SQLSTATE_DE_RESTRICCION.test(sqlstate) || error.message.includes(PREFIJO_DE_LOS_DISPARADORES);
 }
+
+/**
+ * La causa de un rechazo de dato, por el TEXTO exacto de su disparador (el error real llega como un PrismaClientUnknownRequestError sin `code` ni `meta`, con el
+ * mensaje dentro del texto): el tope de 5 valores distintos por evento, el tope de 2.000 filas de la especie, u otro (SIN_CLASIFICAR). No decide si el error es un
+ * rechazo de dato: eso es `esRechazoDeDato`; un 25P02 u otro error de la base no trae estos textos y sigue sin clasificarse.
+ */
+export type CausaDelRechazo = "TOPE_VALORES_EVENTO" | "TOPE_FILAS_ESPECIE" | "SIN_CLASIFICAR";
+const MENSAJE_TOPE_VALORES_EVENTO = "dividendo_yahoo: demasiados valores para el mismo evento (tope 5)";
+const MENSAJE_TOPE_FILAS_ESPECIE = "dividendo_yahoo: demasiadas filas para la especie (tope 2000)";
+
+export function causaDelRechazo(error: unknown): CausaDelRechazo {
+  if (!(error instanceof Error)) return "SIN_CLASIFICAR";
+  if (error.message.includes(MENSAJE_TOPE_VALORES_EVENTO)) return "TOPE_VALORES_EVENTO";
+  return error.message.includes(MENSAJE_TOPE_FILAS_ESPECIE) ? "TOPE_FILAS_ESPECIE" : "SIN_CLASIFICAR";
+}
