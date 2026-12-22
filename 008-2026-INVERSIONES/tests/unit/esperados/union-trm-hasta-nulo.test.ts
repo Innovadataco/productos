@@ -23,10 +23,11 @@ describe("vigencia oficial con hasta nulo (abierta)", () => {
     }
   });
 
-  it("el provisional=true también se une con una vigencia abierta", async () => {
+  it("el provisional=true NO se une con una vigencia abierta: cubre todo día desde su desde, así que nunca es provisional (BAJO-1)", async () => {
     const d = decretoUsd();
     const e = esperadoConMontos(d, { valor: D("3999.5"), desde: dia("2028-03-15"), esDelDia: false }, SIN_RETENCION_ESTIMADA);
-    expect((await unir(entradaDe(d, e, abierta("2028-03-15", "3999.5")))).unidos).toHaveLength(1);
+    const r = await unir(entradaDe(d, e, abierta("2028-03-15", "3999.5")));
+    expect([r.unidos.length, r.descartados]).toEqual([0, ["TRM_INCOHERENTE"]]);
   });
 
   it("sigue cruzando el valor: la vigencia abierta con otro valor descarta con TRM_INCOHERENTE", async () => {

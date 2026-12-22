@@ -77,13 +77,19 @@ function pesosCoherentes(e: EsperadoGuardado, d: DecretoDeEsperado): boolean {
   return e.netoCop !== null && e.netoCop.eq(e.retencionCop === null ? e.brutoCop : restar(e.brutoCop, e.retencionCop));
 }
 
-/** ¿La TRM de un USD con `trmValor` es la oficial de su día y su `provisional` es cierto? Sin `provisional`, la vigencia debe cubrir el día de pago. */
+/** Un provisional legítimo usa una TRM que ya empezó (desde ≤ pago) y que NO cubre el pago (hasta < pago; si lo cubriera sería la del día). Vigencia abierta (hasta nulo) cubre todo día desde su desde: nunca es provisional. No mira `hoy`. */
+function provisionalAcotado(desde: Date, hasta: Date | null, pago: string): boolean {
+  return diaIso(desde) <= pago && hasta !== null && diaIso(hasta) < pago;
+}
+
+/** ¿La TRM de un USD con `trmValor` es la oficial de su día? Con `provisional`, además acotada (provisionalAcotado); sin `provisional`, la vigencia debe cubrir el día de pago. */
 function trmDeUsdCoherente(e: EsperadoGuardado, trmValor: Prisma.Decimal, oficial: TrmOficial): boolean {
   if (e.trmDesde === null) return false;
   const vigencia = oficial.get(diaIso(e.trmDesde));
   if (vigencia === undefined || !vigencia.valor.eq(trmValor)) return false;
-  if (e.provisional) return true;
   const pago = diaIso(e.fechaPago);
+  if (e.provisional) return provisionalAcotado(e.trmDesde, vigencia.hasta, pago);
+  // `hasta === null`: estado imposible: valor_serie_oficial.hasta es NOT NULL; se mantiene como defensa.
   return diaIso(e.trmDesde) <= pago && (vigencia.hasta === null || pago <= diaIso(vigencia.hasta));
 }
 
