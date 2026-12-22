@@ -10,7 +10,7 @@
  */
 import { Prisma } from "@prisma/client";
 import type { EstadoCruce, FilaCruce } from "../datos-oficiales/decretos/cruce";
-import { aCentavos, dividir, multiplicar, restar } from "./montos";
+import { aCentavos, aTasa, dividir, multiplicar, restar } from "./montos";
 import { diaIso } from "./trm";
 import type { MonedaDecreto, RetencionEstimada } from "./tipos";
 
@@ -50,19 +50,25 @@ function brutoEnPesos(g: FilaCruce, trmPorFecha: ReadonlyMap<string, Prisma.Deci
   return dolares === null ? null : multiplicar(dolares, trm);
 }
 
-/** La tasa (bruto − neto) / bruto del pago, o null si no es una retención: bruto ≤ 0, neto ausente, o tasa fuera de [0, 1). */
+/** Una tasa ya redondeada que sigue siendo una retención: en [0, 1) (con 0,99999999999 el redondeo daría 1, que la columna no admite). */
+const cabeEnLaColumna = (tasa: Prisma.Decimal): boolean => tasa.gte(0) && tasa.lt(1);
+
+/** La tasa (bruto − neto) / bruto del pago a 10 decimales, o null si no es una retención: bruto ≤ 0, neto ausente, o tasa fuera de [0, 1). */
 function tasaDelPago(g: FilaCruce, trmPorFecha: ReadonlyMap<string, Prisma.Decimal>): Prisma.Decimal | null {
   const bruto = brutoEnPesos(g, trmPorFecha);
   const neto = g.netoRecibido;
   if (bruto === null || neto === null || bruto.lte(0)) return null;
-  const tasa = dividir(restar(bruto, neto), bruto);
-  return tasa.gte(0) && tasa.lt(1) ? tasa : null;
+  const exacta = dividir(restar(bruto, neto), bruto);
+  if (exacta.lt(0)) return null;
+  const tasa = aTasa(exacta);
+  return cabeEnLaColumna(tasa) ? tasa : null;
 }
 
-/** El parámetro por defecto (7 = 7 %), si está informado y cabe en [0, 100): la tasa es pct / 100. Sin él, SIN_DATO. */
+/** El parámetro por defecto (7 = 7 %), si está informado y cabe en [0, 100): la tasa es pct / 100, a 10 decimales. Sin él, SIN_DATO. */
 function tasaPorDefecto(pct: Prisma.Decimal | null): RetencionEstimada {
   if (pct === null || pct.lt(0) || pct.gte(CIEN)) return SIN_DATO;
-  return { origen: "POR_DEFECTO", tasa: dividir(pct, CIEN), base: null };
+  const tasa = aTasa(dividir(pct, CIEN));
+  return cabeEnLaColumna(tasa) ? { origen: "POR_DEFECTO", tasa, base: null } : SIN_DATO;
 }
 
 export function estimarRetencion(entrada: EntradaRetencion): RetencionEstimada {

@@ -15,6 +15,9 @@ import { PROVISIONAL_SIN_TRM, RETENCION_POR_CONFIRMAR, etiquetaProvisional } fro
 import { convertirConTrm } from "./trm";
 import type { DecretoDeEsperado, EntradaCalculo, Esperado, EstadoEsperado, MotivoRevisarEsperado } from "./tipos";
 
+/** La estimación de la retención entra al cálculo por aquí: así quien arma las entradas (objetivos.ts) no abre otro módulo con el nombre de una columna vieja de dividendo (candado columnas-viejas). */
+export { estimarRetencion } from "./retencion";
+
 interface Veredicto {
   readonly estado: EstadoEsperado;
   readonly motivo: MotivoRevisarEsperado | null;

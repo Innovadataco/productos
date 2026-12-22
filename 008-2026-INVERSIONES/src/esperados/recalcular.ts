@@ -1,23 +1,27 @@
 /**
- * INV-SPEC-18 · F3a (STUB, ROJO) · el recálculo completo: lee los decretos vigentes (en pesos y en USD) y los anulados, la tenencia, la retención aprendida
- * y la TRM; calcula cada esperado, lo planifica contra lo guardado y, con `aplicar`, lo escribe (guardarPlan). Lo usan el guardado del decreto (origen
- * «decreto», DESPUÉS del COMMIT), el ciclo diario (origen «diario») y scripts/recalcular-esperados.ts (origen «cli»). Lanza «no implementado» hasta la F3b.
- * Contrato que fijan las pruebas (esperados-recalculo-al-guardar.test.ts y cli-recalcular-esperados.test.ts):
- *  - `instrumentoIds` acota el recálculo a esas especies (las que tocó el decreto); sin él, todas las que tienen decreto.
- *  - Sin `aplicar` no escribe nada y dice qué haría (los conteos del plan). Idempotente: contenido igual no escribe.
- *  - La huella es la de huella.ts: solo conteos y código; sin valores, nemotécnicos ni ids.
- *  - Un fallo sube como `ErrorEsperados` con su código (A-Z, 0-9, _); cualquier otro error, como ERROR_INTERNO en la huella, sin su mensaje.
+ * INV-SPEC-18 · F3b · El recálculo completo: lee los decretos vigentes (en pesos y en USD) y los anulados, la tenencia, la retención aprendida y la TRM
+ * (contexto.ts, en una foto de solo lectura); calcula cada esperado (objetivos.ts), lo planifica contra lo guardado (planificar) y, con `aplicar`, lo
+ * escribe (guardarPlan). Lo usan el guardado del decreto (origen «decreto», DESPUÉS del COMMIT), el ciclo diario (origen «diario») y
+ * scripts/recalcular-esperados.ts (origen «cli»).
+ * - `instrumentoIds` acota el recálculo a esas especies (las que tocó el decreto); sin él, todas las que tienen decreto.
+ * - Sin `aplicar` (ensayo) no escribe NADA: dice qué haría (los conteos del plan) y valida que todo cabe en las columnas. Idempotente: contenido igual no escribe.
+ * - La huella es la de huella.ts: solo conteos y código; sin valores, nemotécnicos ni ids.
+ * - `db` es el cliente, no una transacción (abre las suyas): si no lo es, CLIENTE_INVALIDO.
+ * - Un fallo sube como `ErrorEsperados` con su código (A-Z, 0-9, _); cualquier otro error, como ERROR_INTERNO, sin su mensaje (errores.ts).
  */
 import type { PrismaClient } from "@prisma/client";
-import type { OrigenRecalculo } from "./huella";
-import type { ConteosPlan } from "./planificar";
+import { enSoloLectura } from "../conciliacion/leer";
+import { esFechaDeNegocio } from "../plan/fechas";
+import { fechaEnBogota } from "../precios/horario";
+import { exigirCabidaDelPlan } from "./cabida";
+import { leerContexto } from "./contexto";
+import { ErrorEsperados, comoErrorEsperados } from "./errores";
+import { guardarPlan } from "./guardar";
+import { huellaDeRecalculo, type OrigenRecalculo } from "./huella";
+import { calcularObjetivos } from "./objetivos";
+import { planificar, type ConteosPlan } from "./planificar";
 
-export class ErrorEsperados extends Error {
-  constructor(readonly codigo: string) {
-    super(codigo);
-    this.name = "ErrorEsperados";
-  }
-}
+export { ErrorEsperados };
 
 export interface OpcionesRecalculo {
   readonly origen: OrigenRecalculo;
@@ -36,6 +40,32 @@ export interface ResultadoRecalculo {
   readonly huella: string;
 }
 
-export async function recalcularEsperados(_db: PrismaClient, _opciones: OpcionesRecalculo): Promise<ResultadoRecalculo> {
-  throw new Error("no implementado: INV-SPEC-18 F3");
+/** El recálculo abre sus propias transacciones (una de lectura y otra de escritura): necesita el CLIENTE, no una transacción ni otra cosa. */
+function exigirCliente(db: unknown): asserts db is PrismaClient {
+  if (typeof (db as { readonly $connect?: unknown } | null)?.$connect !== "function") throw new ErrorEsperados("CLIENTE_INVALIDO");
+}
+
+function fechaDeHoy(opciones: OpcionesRecalculo): Date {
+  const hoy = opciones.hoy ?? fechaEnBogota(new Date());
+  if (!esFechaDeNegocio(hoy)) throw new ErrorEsperados("HOY_INVALIDO");
+  return hoy;
+}
+
+async function recalcular(db: PrismaClient, opciones: OpcionesRecalculo): Promise<ResultadoRecalculo> {
+  exigirCliente(db);
+  const hoy = fechaDeHoy(opciones);
+  const pedido = { hoy, ...(opciones.instrumentoIds === undefined ? {} : { instrumentoIds: opciones.instrumentoIds }) };
+  const contexto = await enSoloLectura(db, (tx) => leerContexto(tx, pedido));
+  const plan = planificar(calcularObjetivos(contexto, hoy), contexto.guardados);
+  exigirCabidaDelPlan(plan);
+  const escritas = opciones.aplicar ? (await guardarPlan(db, plan, { parametrosVersionId: contexto.parametro?.id ?? null })).escritas : 0;
+  return { conteos: plan.conteos, escritas, huella: huellaDeRecalculo(opciones.origen, plan.conteos, "OK") };
+}
+
+export async function recalcularEsperados(db: PrismaClient, opciones: OpcionesRecalculo): Promise<ResultadoRecalculo> {
+  try {
+    return await recalcular(db, opciones);
+  } catch (error) {
+    throw comoErrorEsperados(error);
+  }
 }

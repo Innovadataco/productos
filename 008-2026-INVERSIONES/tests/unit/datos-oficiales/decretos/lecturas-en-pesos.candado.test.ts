@@ -28,6 +28,7 @@ const SIN_FILTRO_DE_MONEDA: Readonly<Record<string, string>> = {
   "src/datos-oficiales/decretos/historial.ts#1": "el libro de versiones de D1: todas, cada una con su moneda",
   "src/app/datos-oficiales/datos.ts#1": "lee la referencia y la versión de los decretos del cruce por su id: no hay cifra",
   "src/alertas/leer-entrada.ts#1": "FECHA_EX: solo fechas e ids; el aviso de una fecha ex vale en cualquier moneda",
+  "src/esperados/leer.ts#3": "los decretos ANULADOS vigentes de los esperados: un anulado no afirma ningún monto (su esperado sale ANULADO, sin bruto ni pesos); solo hace falta que la clave exista para retirar el esperado vigente, sea cual sea su moneda",
 };
 
 const lecturas = CARPETAS.flatMap(archivos).flatMap((f) => lecturasDe(readFileSync(f, "utf8")).map((l) => ({ ...l, llave: `${rel(f)}#${l.indice}` })));

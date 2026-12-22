@@ -21,9 +21,20 @@ const ancho = (d: Decimal): Decimal => new Exacto(d);
 /** Vuelve al `Prisma.Decimal` normal, con todos sus dígitos: el constructor no redondea. */
 const normal = (d: Decimal): Decimal => new Prisma.Decimal(d.toFixed());
 
+/** Los decimales de la tasa de retención: la columna `retencionTasa` es NUMERIC(12,10). */
+const DECIMALES_TASA = 10;
+
 /** A 2 decimales, mitad hacia arriba (0,005 → 0,01; 0,025 → 0,03). */
 export function aCentavos(monto: Decimal): Decimal {
   return normal(ancho(monto).toDecimalPlaces(CENTAVOS, Prisma.Decimal.ROUND_HALF_UP));
+}
+
+/**
+ * La tasa de retención a 10 decimales, mitad hacia arriba: lo que cabe en la columna. Se redondea ANTES de aplicarla, así lo que se calcula es
+ * idéntico a lo que se guarda y la segunda corrida no ve un «cambio» donde no lo hay.
+ */
+export function aTasa(tasa: Decimal): Decimal {
+  return normal(ancho(tasa).toDecimalPlaces(DECIMALES_TASA, Prisma.Decimal.ROUND_HALF_UP));
 }
 
 export const multiplicar = (a: Decimal, b: Decimal): Decimal => normal(ancho(a).mul(b));

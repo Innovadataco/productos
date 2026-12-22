@@ -23,10 +23,13 @@
  *   su sha256. El formulario de /edicion/decretos (D1) entra por este mismo camino con `origen` (su nombre de carga y su
  *   autor, que sale de la sesión) y `esperadas` (la versión que vio quien edita, contra la que se compara antes de retirar).
  * - Cada versión guarda quién la registró (registradoPorId, D-032): quien carga el CSV, o el `origen`. En lo anterior es nulo.
+ * - INV-SPEC-18: tras el COMMIT de un guardado APLICADO se recalculan los movimientos esperados de las especies tocadas (`recalcular`, abajo). Es
+ *   un efecto aparte y nunca lanza: si falla, el decreto ya está guardado y el fallo queda en el log con su huella (sin valores, nemotécnicos ni ids).
  */
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Llavero } from "../../cifrado/llavero";
+import { huellaDeFallo } from "../../esperados/errores";
 import { CODIGO_UNICIDAD, esErrorPrisma } from "../../lib/choques";
 import { diaIso } from "../../precios/horario";
 import { crearCarga, guardarFilaCruda, tomarCandado, verFila, type FilaCruda } from "../registro/carga";
@@ -313,12 +316,21 @@ export interface OrigenGuardar {
 }
 
 /**
- * INV-SPEC-18 · F3a: lo que corre DESPUÉS del COMMIT de un guardado APLICADO, con las especies que tocó (un decreto nuevo, una versión o una anulación).
- * Por omisión, `recalcularEsperados` con origen «decreto» (F3b). Un fallo suyo NO revierte ni frena el guardado: el decreto queda, el guardado
- * devuelve éxito y el fallo se registra con la huella `[esperados] origen=decreto … codigo=<CODIGO>`, sin valores, nemotécnicos ni ids.
- * Aún sin efecto: solo el tipo (lo usan tests/integracion/esperados-recalculo-al-guardar.test.ts).
+ * INV-SPEC-18 · F3b: lo que corre DESPUÉS del COMMIT de un guardado APLICADO, con las especies que tocó (un decreto nuevo, una versión o una anulación;
+ * no las filas SIN_CAMBIOS) y con el cliente de la base, nunca con la transacción. Un fallo suyo NO revierte ni frena el guardado: el decreto queda,
+ * el guardado devuelve éxito y el fallo se registra con la huella `[esperados] origen=decreto … codigo=<CODIGO>`, sin valores, nemotécnicos ni ids.
  */
 export type RecalcularTrasGuardar = (db: PrismaClient, instrumentoIds: readonly string[]) => Promise<unknown>;
+
+/**
+ * Por omisión: `recalcularEsperados` con origen «decreto», aplicando, y su huella de éxito en el log. Se carga al llamarlo y no al importar este
+ * módulo: el recálculo lee con módulos «server-only» y los CLI de decretos (importar-decretos) importan este archivo sin esa condición de Node.
+ */
+const recalcularEsperadosTrasGuardar: RecalcularTrasGuardar = async (db, instrumentoIds) => {
+  const { recalcularEsperados } = await import("../../esperados/recalcular");
+  const r = await recalcularEsperados(db, { origen: "decreto", aplicar: true, instrumentoIds });
+  console.log(r.huella);
+};
 
 export interface EntradaGuardar {
   readonly usuarioId: string;
@@ -353,7 +365,18 @@ function exigirEsperadas(e: EntradaGuardar, versiones: ReadonlyMap<string, reado
   }
 }
 
-async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuardar> {
+/** Lo que devuelve la transacción: el resultado y las especies cuyos decretos se escribieron (para el recálculo posterior). */
+interface Transaccion {
+  readonly resultado: ResultadoGuardar;
+  readonly tocados: readonly string[];
+}
+
+const sinTocar = (resultado: ResultadoGuardar): Transaccion => ({ resultado, tocados: [] });
+
+/** Las especies de los decretos que SÍ se escribieron: sin las filas SIN_CAMBIOS. */
+const especiesTocadas = (planes: readonly Planificado[]): string[] => [...new Set(planes.filter((p) => p.plan.accion !== "SIN_CAMBIOS").map((p) => p.resuelto.instrumentoId))];
+
+async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<Transaccion> {
   // Primero el candado consultivo, sin lock_timeout (que también lo cortaría): otra carga de decretos puede tardar más
   // de 10 s (2.000 cambios, unos 21 s); esa espera la acota el timeout de la transacción. Después, lo más que se espera
   // por un candado de tabla (una migración) son 10 s.
@@ -364,9 +387,9 @@ async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuarda
   const dominios = await leerDominios(tx, instrumentoIds);
   exigirEsperadas(e, versiones);
   const { planes, hallazgos } = planificarTodos(e.resueltos, versiones, dominios);
-  if (hallazgos.length > 0) return { estado: "RECHAZADO", hallazgos };
+  if (hallazgos.length > 0) return sinTocar({ estado: "RECHAZADO", hallazgos });
   const conteos = contar(planes);
-  if (!hayCambios(conteos)) return { estado: "SIN_CAMBIOS", conteos };
+  if (!hayCambios(conteos)) return sinTocar({ estado: "SIN_CAMBIOS", conteos });
   const cargaId = await crearCarga(tx, {
     tipoFuente: TIPO_FUENTE, nombreArchivo: e.origen?.nombreArchivo ?? NOMBRE_ARCHIVO, sha256: e.sha256, usuarioId: e.usuarioId,
     filasTotal: conteos.filas, filasNuevas: conteos.filas - conteos.sinCambios, filasRepetidas: conteos.sinCambios,
@@ -376,7 +399,19 @@ async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuarda
   // Los constraint triggers diferidos (retiro con sucesora, fila cruda con su decreto) se revisan al confirmar, y un error del COMMIT
   // puede no llegar a quien llama: se fuerzan aquí, para que un rechazo salga como error y no como APLICADO.
   await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
-  return { estado: "APLICADO", cargaId, conteos };
+  return { resultado: { estado: "APLICADO", cargaId, conteos }, tocados: especiesTocadas(planes) };
+}
+
+/**
+ * Después del COMMIT: recalcula los esperados de las especies tocadas. NUNCA lanza: un fallo (o un defecto) del recálculo deja el decreto guardado
+ * y se registra con la huella del fallo, que lleva solo el código (el mensaje de un error puede traer nemotécnicos, ids o valores).
+ */
+async function recalcularEsperadosTras(db: PrismaClient, e: EntradaGuardar, tocados: readonly string[]): Promise<void> {
+  try {
+    await (e.recalcular ?? recalcularEsperadosTrasGuardar)(db, tocados);
+  } catch (error) {
+    console.error(huellaDeFallo("decreto", error));
+  }
 }
 
 /**
@@ -384,10 +419,14 @@ async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<ResultadoGuarda
  * vuelven como RECHAZADO sin haber escrito nada; cualquier otro error sube (puede haber ocurrido al confirmar).
  */
 export async function guardarDecretos(db: PrismaClient, e: EntradaGuardar): Promise<ResultadoGuardar> {
+  let hecho: Transaccion;
   try {
-    return await db.$transaction((tx) => enTransaccion(tx, e), TRANSACCION);
+    hecho = await db.$transaction((tx) => enTransaccion(tx, e), TRANSACCION);
   } catch (error) {
     if (error instanceof ErrorDecretos) return { estado: "RECHAZADO", hallazgos: [{ linea: error.linea, columna: null, codigo: error.codigo }] };
     throw error;
   }
+  // INV-SPEC-18: ya con el COMMIT hecho (el decreto es visible para todos), y solo si algo se escribió.
+  if (hecho.resultado.estado === "APLICADO") await recalcularEsperadosTras(db, e, hecho.tocados);
+  return hecho.resultado;
 }
