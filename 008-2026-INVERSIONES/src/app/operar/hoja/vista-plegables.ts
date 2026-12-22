@@ -18,6 +18,7 @@ import type { ReglaLeida } from "@/plan/lectura";
 import { textoPesos } from "@/operar/simulador/textos";
 import { textoAccionDecision } from "../../_plan/textos";
 import { textoReglaCorta } from "../textos";
+import { pesosFijos } from "../../dividendos/serializar-esperados";
 import { TOPE_NOTA_DECRETO } from "./tope";
 import {
   ETIQUETAS_RANGO, SIN_DIVIDENDOS, SIN_HISTORIAL_INCOMPLETA, SIN_HISTORIAL_MOVIMIENTOS, SIN_PLAN, SIN_RIESGO, unaOVarias,
@@ -94,7 +95,7 @@ const valorDelDecreto = (p: DecretoProximo): string =>
 function estimadoDelDecreto(p: DecretoProximo): string | null {
   const acciones = numero(Number(p.tenencia));
   if (p.moneda === "USD") return p.brutoEstimadoUsd === null ? null : `${dolares(p.brutoEstimadoUsd.toFixed())} bruto (estimado, con ${acciones} acciones; ${NOTA_USD_SIN_CONVERTIR})`;
-  return p.brutoEstimado === null ? null : `${textoPesos(p.brutoEstimado)} bruto (estimado, con ${acciones} acciones)`;
+  return p.brutoEstimado === null ? null : `${pesosFijos(p.brutoEstimado)} bruto (estimado, con ${acciones} acciones)`;
 }
 
 /** El rótulo visible de la fuente: la sigla de la SFC o la BVC, «el emisor» (nunca la sigla interna EMISOR) o «sin fuente reconocida». */

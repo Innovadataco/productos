@@ -242,7 +242,7 @@ describe("DIV-USD · la hoja muestra el decreto en USD sin convertir, con su uni
     const d = vista(datosCompletos({ proximosUsd: [proximoUsd({ fechaEx: dia("2027-09-01"), fechaPago: dia("2027-09-15") })] })).dividendos;
     if (d.tipo !== "OK") throw new Error("debía haber dividendos");
     const [cop, usd] = d.proximos;
-    expect(cop).toMatchObject({ clave: "dec-1", valor: "$ 25 por acción", estimado: "$ 1.500 bruto (estimado, con 60 acciones)" });
+    expect(cop).toMatchObject({ clave: "dec-1", valor: "$ 25 por acción", estimado: "$ 1.500,00 bruto (estimado, con 60 acciones)" });
     expect(usd).toMatchObject({
       clave: "dec-usd", clase: "Próximo", valor: "US$ 0,20 por acción (en USD, no se convierte)", ex: "1-sep-2027", pago: "15-sep-2027",
       estimado: "US$ 12,00 bruto (estimado, con 60 acciones; en USD, no se convierte)", chips: [], notas: [],
