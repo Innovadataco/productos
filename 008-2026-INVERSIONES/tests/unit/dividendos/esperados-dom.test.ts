@@ -314,3 +314,129 @@ describe("la conexión de la página y del componente", () => {
     expect(f).toMatch(/TITULO_SECCION/);
   });
 });
+
+// ───────────── Arreglos de pantalla de F4 (ROJO): MEDIO-6 (h2 del bloque), MEDIO-4 (eslint-disable acotado) y BAJO-14 (comentario) del react-review ─────────────
+// CONTRATO DEL VERDE: `TITULO_BLOQUE_ESPERADOS = "Movimientos esperados"` es un export de src/app/dividendos/textos-dividendos.ts y `Dividendos` lo pinta en el <h2 class="sr"> del bloque
+// (id t-esperados), distinto del <h3> de TITULO_SECCION; en Esperados.tsx los `eslint-disable` van SOLO dentro de `Fila` y `Tabla` (los 6 elementos con rol explícito).
+const TEXTOS_DIVIDENDOS = async (): Promise<Record<string, unknown>> => (await import(/* @vite-ignore */ "@/app/dividendos/textos-dividendos")) as Record<string, unknown>;
+async function tituloDelBloque(): Promise<string> {
+  const v = (await TEXTOS_DIVIDENDOS())["TITULO_BLOQUE_ESPERADOS"];
+  if (typeof v !== "string") throw new Error("F4 rojo: «TITULO_BLOQUE_ESPERADOS» aún no existe como texto en src/app/dividendos/textos-dividendos.ts");
+  return v;
+}
+
+describe("MEDIO-6 · el h2 del bloque no repite el h3 de la sección", () => {
+  const VISTA = aVistaDividendos(resultadosFicticios("1a"));
+  const conSeccion = () => raiz(renderToStaticMarkup(createElement(Dividendos as ComponentType<Record<string, unknown>>, { vista: VISTA, esperados: ok() })));
+  const h2DelBloque = (el: HTMLElement) => el.querySelector("section[aria-labelledby=t-esperados] h2#t-esperados");
+
+  it("control: hoy el bloque trae un h2 con id t-esperados, solo para lectores (clase sr), antes del h3 de la sección", () => {
+    const h2 = h2DelBloque(conSeccion());
+    expect(h2).not.toBeNull();
+    expect(h2!.classList.contains("sr")).toBe(true);
+    const h3 = [...conSeccion().querySelectorAll("h3")].find((h) => texto(h) === TITULO_SECCION)!;
+    expect(h2!.compareDocumentPosition(h3) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("el texto fijo del h2 es «Movimientos esperados» (fijado a mano: si alguien lo cambia, esta aserción lo dice)", async () => {
+    expect(await tituloDelBloque()).toBe("Movimientos esperados");
+  });
+
+  it("el h2 sr del bloque dice TITULO_BLOQUE_ESPERADOS (importado por nombre) y el texto literal «Movimientos esperados»", async () => {
+    const h2 = h2DelBloque(conSeccion())!;
+    expect(texto(h2)).toBe(await tituloDelBloque());
+    expect(texto(h2)).toBe("Movimientos esperados");
+  });
+
+  it("el h2 es distinto del h3 de la sección (ni igual ni «casi idéntico»: no contiene su título ni lo contiene)", async () => {
+    const h2 = texto(h2DelBloque(conSeccion())!);
+    expect(h2).not.toBe(TITULO_SECCION);
+    expect(h2).not.toBe("Esperado, estimado, no es caja");
+    expect(h2.toLowerCase()).not.toContain(TITULO_SECCION.toLowerCase());
+    expect(TITULO_SECCION.toLowerCase()).not.toContain(h2.toLowerCase());
+    expect(await tituloDelBloque()).not.toBe(TITULO_SECCION);
+  });
+
+  it("el h3 de la sección no cambia (sigue siendo TITULO_SECCION) y el bloque sigue apuntando a su h2 con aria-labelledby", () => {
+    const el = conSeccion();
+    const bloque = el.querySelector("section[aria-labelledby=t-esperados]")!;
+    expect(texto(bloque.querySelector("h3"))).toBe(TITULO_SECCION);
+    expect(bloque.querySelector("#t-esperados")).not.toBeNull();
+  });
+
+  it("el texto del h2 no está duro en Dividendos.tsx: sale de la constante de textos-dividendos.ts", () => {
+    const f = fuenteDe("app/dividendos/Dividendos.tsx");
+    expect(f).toMatch(/TITULO_BLOQUE_ESPERADOS/);
+    expect(f).not.toContain("Esperado, estimado, no es caja");
+  });
+});
+
+describe("MEDIO-4 · el eslint-disable de Esperados.tsx se acota a Fila y Tabla", () => {
+  const f = () => fuenteDe("app/dividendos/Esperados.tsx");
+  /** El rango [inicio, fin) de una función de primer nivel: de `function Nombre(` al `\n}\n` que la cierra. */
+  const rangoDe = (fuente: string, nombre: string): readonly [number, number] => {
+    const inicio = fuente.indexOf(`function ${nombre}(`);
+    if (inicio < 0) throw new Error(`no existe function ${nombre}( en Esperados.tsx`);
+    const fin = fuente.indexOf("\n}\n", inicio);
+    return [inicio, fin < 0 ? fuente.length : fin];
+  };
+  const directivas = (fuente: string) => [...fuente.matchAll(/eslint-(disable-next-line|disable-line|disable|enable)\b/g)].map((m) => ({ tipo: m[1]!, en: m.index! }));
+
+  it("control: el archivo trae Fila y Tabla, y hoy usa directivas de eslint (los roles explícitos las necesitan)", () => {
+    expect(f()).toMatch(/function Fila\(/);
+    expect(f()).toMatch(/function Tabla\(/);
+    expect(directivas(f()).length).toBeGreaterThan(0);
+  });
+
+  it("el archivo NO empieza con un `/* eslint-disable` que valga para todo el archivo", () => {
+    expect(f().trimStart()).not.toMatch(/^\/\*\s*eslint-disable/);
+  });
+
+  it("ninguna directiva `eslint-disable` de bloque queda antes de `Fila` ni entre una función y otra: todas caen dentro de Fila o de Tabla", () => {
+    const fuente = f();
+    const rangos = [rangoDe(fuente, "Fila"), rangoDe(fuente, "Tabla")];
+    const fuera = directivas(fuente).filter((d) => !rangos.some(([a, b]) => d.en >= a && d.en < b));
+    expect(fuera.map((d) => `${d.tipo}@${d.en}`), "directivas fuera de Fila y Tabla").toEqual([]);
+  });
+
+  it("los pares disable/enable de bloque cierran dentro de la misma función (tantos `enable` como `disable` de bloque)", () => {
+    const fuente = f();
+    const ds = directivas(fuente);
+    const abre = ds.filter((d) => d.tipo === "disable").length;
+    const cierra = ds.filter((d) => d.tipo === "enable").length;
+    expect(cierra, "cada /* eslint-disable */ de bloque debe cerrarse con /* eslint-enable */").toBe(abre);
+    for (const nombre of ["Fila", "Tabla"]) {
+      const [a, b] = rangoDe(fuente, nombre);
+      const dentro = ds.filter((d) => d.en >= a && d.en < b);
+      expect(dentro.filter((d) => d.tipo === "disable").length, nombre).toBe(dentro.filter((d) => d.tipo === "enable").length);
+    }
+  });
+
+  it("las directivas siguen existiendo en Fila y en Tabla (los 6 elementos con rol explícito: 4 td, thead y tbody) y cada `disable` dice por qué (` -- `)", () => {
+    const fuente = f();
+    const [fa, fb] = rangoDe(fuente, "Fila");
+    const [ta, tb] = rangoDe(fuente, "Tabla");
+    const ds = directivas(fuente);
+    expect(ds.some((d) => d.en >= fa && d.en < fb), "Fila necesita su directiva (td role=cell)").toBe(true);
+    expect(ds.some((d) => d.en >= ta && d.en < tb), "Tabla necesita su directiva (thead y tbody role=rowgroup)").toBe(true);
+    for (const d of ds.filter((x) => x.tipo !== "enable")) {
+      const linea = fuente.slice(d.en, fuente.indexOf("\n", d.en));
+      expect(linea, `la directiva en ${d.en} debe llevar su justificación`).toMatch(/ -- \S/);
+    }
+  });
+
+  it("ninguna directiva nombra reglas de más: solo las dos de a11y que el código incumple a propósito", () => {
+    const reglas = [...f().matchAll(/eslint-(?:disable|disable-next-line|disable-line)\s+([^\n*]*?)(?:\s+--|\s*\*\/|\n)/g)].flatMap((m) => m[1]!.split(",").map((r) => r.trim()).filter(Boolean));
+    expect(new Set(reglas)).toEqual(new Set(["jsx-a11y/no-redundant-roles", "jsx-a11y/no-interactive-element-to-noninteractive-role"]));
+  });
+});
+
+describe("BAJO-14 · el comentario de Esperados.tsx ya no dice «ninguna cifra grande»", () => {
+  it("control: Esperados.tsx sigue diciendo que un esperado no es caja ni un total", () => {
+    expect(fuenteDe("app/dividendos/Esperados.tsx")).toMatch(/NO es caja ni un total/);
+  });
+
+  it("el archivo no contiene la frase «ninguna cifra grande» (a ≤480 px el valor va a 30 px)", () => {
+    expect(fuenteDe("app/dividendos/Esperados.tsx")).not.toMatch(/ninguna cifra grande/i);
+  });
+});

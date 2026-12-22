@@ -4,7 +4,7 @@
 // dólares y «—» de neto (nunca «$ 0»); lo vencido lo dice; los descartes y lo por revisar van al aviso solo con su conteo. Los textos se IMPORTAN de
 // `@/esperados/textos` (los nuevos, por nombre): nada de frases copiadas aquí. `datosEsperados` (datos.ts) lee y arma, y un fallo de la lectura se vuelve un ERROR sin
 // el mensaje del sistema. Controles positivos: los que no dependen de lo nuevo (fábricas, recorrido de «solo texto», lo que ya hace el cálculo) pasan hoy.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dolares, NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/moneda";
 import { diaIso } from "@/esperados/trm";
 import { PROVISIONAL_SIN_TRM, RETENCION_ESTIMADA_NOTA, RETENCION_POR_CONFIRMAR, etiquetaProvisional } from "@/esperados/textos";
@@ -13,7 +13,7 @@ import { fecha } from "@/app/tablero/formato";
 import { D, dia, FICT_A } from "../esperados/apoyo";
 import {
   aprendidaEnPesos, baseFalsa, CALCULADO_EN, cargarModulo, filaDeBase, fuenteDe, funcionNueva, guardado, HOY, noEsTexto, porDefectoEnPesos, resultado, textoNuevo,
-  textosDe, unido, usdProvisional, usdSinTrm, type ResultadoUnionF4,
+  textosDe, unido, usdProvisional, usdSinTrm, type ResultadoUnionF4, type UnidoF4,
 } from "./apoyo/esperados.ficticio";
 
 interface EsperadoVista {
@@ -293,5 +293,151 @@ describe("datosEsperados(db, hoy)", () => {
     expect(f).toMatch(/export async function datosDividendos\(db: PrismaClient, hoy: Date, horizonte: ClaveHorizonte\): Promise<VistaDividendos>/);
     const desde = f.slice(f.indexOf("export async function datosDividendos"));
     expect(desde.split(/\n}\n/)[0]).not.toMatch(/esperad/i);
+  });
+});
+
+// ───────────── Arreglos de pantalla de F4 (ROJO): la nota de retención con USD sin TRM (code-review BAJO-2) y el registro de descartes (seguridad BAJO-3) ─────────────
+// CONTRATO DEL VERDE: (5) con `monedaDecreto: "USD"` y `brutoCop: null` (no hay neto en pesos) la fila NO lleva `RETENCION_ESTIMADA_NOTA` ni `RETENCION_POR_DEFECTO_NOTA`, sea cual sea `retencionOrigen`
+// (no se descontó nada: decirlo sería falso); (8) `datosEsperados` hace UN `console.warn("[esperados] DESCARTADOS CODIGO=n …")` si hubo descartes, con SOLO los códigos de MOTIVOS_DESCARTE y su conteo
+// (en el orden de MOTIVOS_DESCARTE), sin ids, claves, valores ni nombres; sin descartes, ningún warn. El detalle del formato y del orden está en esperados-descartes-log.test.ts.
+describe("USD sin TRM con retención aprendida o por defecto: la fila no promete un descuento que no se aplicó", () => {
+  const NOTAS_DE_DESCUENTO = () => [RETENCION_ESTIMADA_NOTA, textoNuevo("RETENCION_POR_DEFECTO_NOTA")];
+
+  it("control (hoy): USD sin TRM con la retención por confirmar lleva «en USD, no se convierte», «provisional: sin TRM» y «por confirmar»", async () => {
+    const f = await unica(resultado([unido(usdSinTrm())]));
+    expect(f.etiquetas).toEqual(expect.arrayContaining([NOTA_USD_SIN_CONVERTIR, PROVISIONAL_SIN_TRM, RETENCION_POR_CONFIRMAR]));
+  });
+
+  it("control (hoy): COP con retención aprendida y neto en pesos SÍ lleva la nota de retención estimada", async () => {
+    const f = await unica(resultado([unido(aprendidaEnPesos())]));
+    expect(f.etiquetas).toContain(RETENCION_ESTIMADA_NOTA);
+    expect(f.neto).toBe(textoPesos(D("1610.00")));
+  });
+
+  it.each([
+    ["APRENDIDA", { retencionOrigen: "APRENDIDA" as const, retencionTasa: D("0.08") }],
+    ["POR_DEFECTO", { retencionOrigen: "POR_DEFECTO" as const, retencionTasa: D("0.07") }],
+  ])("USD sin ninguna TRM y retención %s: ninguna etiqueta de retención estimada o por defecto y el neto sigue en «—»", async (_origen, cambios) => {
+    const f = await unica(resultado([unido(usdSinTrm(cambios))]));
+    expect(f.neto).toBe("—");
+    expect(f.bruto).toBe(dolares("25"));
+    for (const nota of NOTAS_DE_DESCUENTO()) expect(f.etiquetas, `la fila no puede decir «${nota}»`).not.toContain(nota);
+    for (const t of textosDe(f)) expect(t, t).not.toMatch(/neto de retenci[óo]n|retenci[óo]n estimada|retenci[óo]n por defecto/i);
+    expect(f.etiquetas).toEqual(expect.arrayContaining([NOTA_USD_SIN_CONVERTIR, PROVISIONAL_SIN_TRM]));
+  });
+
+  it("USD CON TRM provisional y retención aprendida: hay neto en pesos y la nota sí sale (la regla es «sin neto en pesos», no «USD»)", async () => {
+    const f = await unica(resultado([unido(usdProvisional({ retencionOrigen: "APRENDIDA", retencionTasa: D("0.08"), retencionCop: D("8001.00"), netoCop: D("92011.50") }))]));
+    expect(f.neto).toBe(textoPesos(D("92011.50")));
+    expect(f.etiquetas).toContain(RETENCION_ESTIMADA_NOTA);
+  });
+
+  it("ninguna etiqueta se repite en esos casos", async () => {
+    for (const o of ["APRENDIDA", "POR_DEFECTO", "SIN_DATO"] as const) {
+      const f = await unica(resultado([unido(usdSinTrm({ retencionOrigen: o }))]));
+      expect(new Set(f.etiquetas).size, f.etiquetas.join(" | ")).toBe(f.etiquetas.length);
+    }
+  });
+});
+
+describe("datosEsperados · un descarte deja una señal en el registro (solo códigos y conteos)", () => {
+  const FORMATO = /^\[esperados\] DESCARTADOS( [A-Z_]+=\d+)+$/;
+  const modulo = () => cargarModulo<ModuloDatos>("app/dividendos/datos.ts", "@/app/dividendos/datos");
+  const instrumentos = [{ id: FICT_A, nemotecnico: "FICT-A", nombre: "Ficticia A" }];
+  const coherente = () => guardado();
+  const ajena = () => guardado({ cuota: 2, fechaAnuncio: dia("2028-02-21"), decretoId: "fict-decreto-ajeno", cantidad: 7777n });
+  const registro = (): string => [console.error, console.warn, console.log, console.info, console.debug].flatMap((f) => vi.mocked(f).mock.calls.map((a) => JSON.stringify(a))).join("\n");
+
+  beforeEach(() => {
+    for (const f of ["warn", "error", "log", "info", "debug"] as const) vi.spyOn(console, f).mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("control: sin descartes (un esperado coherente) no hay ningún console.warn", async () => {
+    const { db } = baseFalsa({ esperados: [filaDeBase(coherente())], decretos: [decretoFila], instrumentos });
+    const s = await (await modulo()).datosEsperados(db, HOY);
+    expect(s).toMatchObject({ tipo: "OK" });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("control: sin ningún esperado guardado tampoco hay warn", async () => {
+    const { db } = baseFalsa({ decretos: [decretoFila] });
+    await (await modulo()).datosEsperados(db, HOY);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("con un descarte: UN console.warn de un solo argumento con el formato fijo `[esperados] DESCARTADOS CODIGO=n`", async () => {
+    const { db } = baseFalsa({ esperados: [filaDeBase(coherente()), filaDeBase(ajena())], decretos: [decretoFila], instrumentos });
+    const s = await (await modulo()).datosEsperados(db, HOY);
+    if (s.tipo !== "OK") throw new Error("debía ser OK");
+    expect(s.aviso).toContain(funcionNueva<[number]>("avisoDescartados")(1));
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    const args = vi.mocked(console.warn).mock.calls[0]!;
+    expect(args).toHaveLength(1);
+    expect(String(args[0])).toMatch(FORMATO);
+  });
+
+  it("lo registrado no trae ids, claves, valores, cantidades ni nombres de lo sembrado", async () => {
+    const mala = ajena();
+    const { db } = baseFalsa({ esperados: [filaDeBase(coherente()), filaDeBase(mala)], decretos: [decretoFila], instrumentos });
+    await (await modulo()).datosEsperados(db, HOY);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    for (const x of [mala.clave, coherente().clave, "fict-decreto-ajeno", "fict-decreto-1", FICT_A, "FICT-A", "Ficticia A", "7777", "7.777", "17,5", "17.5", "1750", "1.750"]) {
+      expect(registro(), `el registro no puede decir «${x}»`).not.toContain(x);
+    }
+  });
+
+  it("un fallo de la lectura sigue siendo un ERROR sin señal de descartes (no se confunde con un descarte)", async () => {
+    const { db } = baseFalsa({ fallaEsperados: new Error("connect ECONNREFUSED postgres://usuario:clave@base.test/db") });
+    const s = await (await modulo()).datosEsperados(db, HOY);
+    expect(s).toEqual({ tipo: "ERROR", texto: textoNuevo("ESPERADOS_ERROR") });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
+// ───────────── El contrato nuevo de la seguridad BAJO-4: `aFila` por unido ─────────────
+// `aFila(u: EsperadoUnido<EsperadoLeido>, nemotecnicos: ReadonlyMap<string, string>): EsperadoVista`, exportada desde serializar-esperados.ts. La hoja arma la fila de cada decreto DESDE su unido
+// (ya no empareja `unidos[i]` con `filas[i]`); el emparejo mismo se prueba en tests/unit/operar/hoja/esperados-emparejo.test.ts.
+describe("`aFila`: la fila de UN unido, exportada", () => {
+  type AFila = (u: UnidoF4, nemotecnicos: ReadonlyMap<string, string>) => EsperadoVista;
+  async function aFila(): Promise<AFila> {
+    const m = await cargarModulo<Record<string, unknown>>("app/dividendos/serializar-esperados.ts", "@/app/dividendos/serializar-esperados");
+    if (typeof m["aFila"] !== "function") throw new Error("F4 rojo: «aFila» aún no se exporta desde src/app/dividendos/serializar-esperados.ts (la fila de cada decreto se construye desde su unido)");
+    return m["aFila"] as AFila;
+  }
+
+  it("`aFila` es una función exportada", async () => {
+    expect(typeof (await aFila())).toBe("function");
+  });
+
+  it("devuelve la fila de ESE unido: su clave, su especie (del mapa) y su valor", async () => {
+    const u = unido({ cuota: 2, fechaAnuncio: dia("2028-02-21"), cantidad: 40n, valorPorAccion: D("30"), bruto: D("1200"), brutoCop: D("1200.00"), netoCop: D("1200.00") });
+    const f = (await aFila())(u, NEMOS);
+    expect(f.clave).toBe(u.esperado.clave);
+    expect(f.especie).toBe("FICT-A");
+    expect(f.neto).toBe(textoPesos(D("1200.00")));
+  });
+
+  it("es la misma fila que `aVistaEsperados` arma para ese unido, en todos los casos de la sección (una sola manera de armar una fila)", async () => {
+    const unidos = [unido(), unido(aprendidaEnPesos({ cuota: 2 })), unido(usdProvisional({ cuota: 3 })), unido(usdSinTrm({ cuota: 4 })), unido({ cuota: 5, fechaPago: dia("2028-03-17") })];
+    const filasDelResultado = await filas(resultado(unidos));
+    const una = await aFila();
+    unidos.forEach((u, i) => expect(una(u, NEMOS), `unido ${i}`).toEqual(filasDelResultado[i]));
+  });
+
+  it("es pura: no cambia el unido ni el mapa, y con lo mismo da lo mismo", async () => {
+    const u = unido();
+    const nemos = new Map(NEMOS);
+    const una = await aFila();
+    const a = una(u, nemos);
+    expect(una(u, nemos)).toEqual(a);
+    expect([...nemos]).toEqual([...NEMOS]);
+    expect(u.esperado.cantidad).toBe(100n);
+  });
+
+  it("sin nombre en el mapa, la especie no es el id interno (como en la sección)", async () => {
+    const f = (await aFila())(unido(), new Map());
+    expect(f.especie).not.toBe(FICT_A);
+    expect(f.especie.length).toBeGreaterThan(0);
   });
 });

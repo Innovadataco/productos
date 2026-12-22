@@ -10,12 +10,12 @@
 // pasa `DB = {}`; cuando `cargarHoja` lea los esperados esa prueba deberá darle una base falsa (o doblar `@/app/operar/hoja/esperados`) o `esperadosDeLaHoja` tolerar el fallo.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { D, dia, decretoHoja, proximo } from "./ficticio";
 import { analisisDe, datosCompletos, HOY, ID } from "./apoyo-vista.ficticio";
 import { decreto as decretoDeEsperado } from "../../esperados/apoyo";
-import { dolares } from "@/datos-oficiales/decretos/moneda";
-import { RETENCION_POR_CONFIRMAR, RETENCION_ESTIMADA_NOTA } from "@/esperados/textos";
+import { dolares, NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/moneda";
+import { PROVISIONAL_SIN_TRM, RETENCION_POR_CONFIRMAR, RETENCION_ESTIMADA_NOTA, SIN_CIFRA } from "@/esperados/textos";
 import { fecha } from "@/app/tablero/formato";
 import { armarVistaDividendos } from "@/app/operar/hoja/vista-plegables";
 import { DividendosHoja } from "@/app/operar/hoja/PlegablesHoja";
@@ -473,5 +473,109 @@ describe("DividendosHoja · el esperado dentro del plegable", () => {
     const t = texto(pintar(fila({ etiquetas: [RETENCION_POR_CONFIRMAR, textoNuevo("ETIQUETA_VENCIDO")], vencido: true })));
     expect(prohibidasEn(t)).toEqual([]);
     expect(t).not.toMatch(/cada d[ií]a|diari[oa]|se actualiza solo|en tiempo real|recalcular-esperados|\bCLI\b|launchd|cargar/i);
+  });
+});
+
+// ───────────── Arreglos de pantalla de F4 (ROJO): el chip «neto de retención» (code-review MEDIO-1 y BAJO-2), la salvedad de dólares dentro del <dd> (BAJO-9) y el registro de descartes (seguridad BAJO-3) ─────────────
+// CONTRATO DEL VERDE: (5) sin neto en pesos (neto «—», bruto en dólares) la hoja NO pinta el chip «neto de retención» aunque la etiqueta sea retención estimada o por defecto, y el serializador (esperados-vista.test.ts)
+// no emite esas notas de retención; (6) en esa misma fila el <dd> de «Esperado» es `<valor en USD> · <NOTA_USD_SIN_CONVERTIR>`; (8) un descarte deja UN console.warn `[esperados] DESCARTADOS CODIGO=n …`, solo códigos y conteos.
+const textoDelDd = (b: HTMLElement) => texto(rotuloEsperado(b)!.parentElement!.querySelector("dd"));
+const chipsDe = (b: HTMLElement) => [...b.querySelectorAll(".hoja-chip")].map((c) => texto(c));
+const CHIP_NETO = "neto de retención";
+const usdSinTrmFila = (c: Partial<EsperadoVistaHoja> = {}) =>
+  fila({ bruto: dolares("15"), neto: SIN_CIFRA, retencion: null, etiquetas: [NOTA_USD_SIN_CONVERTIR, PROVISIONAL_SIN_TRM, RETENCION_POR_CONFIRMAR], ...c });
+
+describe("DividendosHoja · el chip «neto de retención» solo sale sobre un neto en pesos", () => {
+  it("control (hoy): con retención estimada y un neto en pesos, el chip «neto de retención» SÍ sale, junto a la nota de retención estimada", () => {
+    const b = bloque(pintar(fila({ retencion: "$ 150", neto: "$ 1.350", etiquetas: [RETENCION_ESTIMADA_NOTA] })));
+    expect(chipsDe(b)).toContain(CHIP_NETO);
+    expect(chipsDe(b)).toContain(RETENCION_ESTIMADA_NOTA);
+  });
+
+  it("control (hoy): con retención por defecto y un neto en pesos, el chip también sale", () => {
+    const b = bloque(pintar(fila({ retencion: "$ 105", neto: "$ 1.395", etiquetas: [textoNuevo("RETENCION_POR_DEFECTO_NOTA")] })));
+    expect(chipsDe(b)).toContain(CHIP_NETO);
+  });
+
+  it.each(["retención estimada (aprendida)", "retención por defecto"])("neto «—» y bruto en dólares con %s: NO hay chip «neto de retención» y el dd no dice «neto»", (nombre) => {
+    const nota: string = nombre.includes("estimada") ? RETENCION_ESTIMADA_NOTA : textoNuevo("RETENCION_POR_DEFECTO_NOTA");
+    const b = bloque(pintar(usdSinTrmFila({ etiquetas: [NOTA_USD_SIN_CONVERTIR, PROVISIONAL_SIN_TRM, nota] })));
+    expect(chipsDe(b)).not.toContain(CHIP_NETO);
+    expect(texto(b)).not.toMatch(/neto de retenci[óo]n/i);
+    expect(textoDelDd(b)).not.toMatch(/neto/i);
+  });
+});
+
+describe("DividendosHoja · USD sin TRM: la salvedad va DENTRO del <dd> de «Esperado»", () => {
+  it("control: la constante dice «en USD, no se convierte» (fijada a mano)", () => {
+    expect(NOTA_USD_SIN_CONVERTIR).toBe("en USD, no se convierte");
+  });
+
+  it("el dd es `<valor en USD> · <NOTA_USD_SIN_CONVERTIR>` y nunca «$ 0»", () => {
+    const dd = textoDelDd(bloque(pintar(usdSinTrmFila())));
+    expect(dd).toBe(`${dolares("15")} · ${NOTA_USD_SIN_CONVERTIR}`);
+    expect(dd).toContain(dolares("15"));
+    expect(dd).toContain(NOTA_USD_SIN_CONVERTIR);
+    expect(dd).not.toMatch(/\$ 0(?![\d.,])/);
+  });
+
+  it("la salvedad sigue a la vista como chip (no se quita de las etiquetas) y «Estimado» (en pesos) no cambia", () => {
+    const b = bloque(pintar(usdSinTrmFila()));
+    expect(chipsDe(b)).toContain(NOTA_USD_SIN_CONVERTIR);
+    expect(texto([...b.querySelectorAll("dt")].find((dt) => texto(dt) === "Estimado")!.parentElement!.querySelector("dd"))).toMatch(/bruto \(estimado, con 60 acciones\)/);
+  });
+
+  it("con un neto en pesos el dd NO lleva la salvedad: solo la cifra", () => {
+    const dd = textoDelDd(bloque(pintar(fila({ neto: "$ 1.500" }))));
+    expect(dd).toBe("$ 1.500");
+    expect(dd).not.toContain(NOTA_USD_SIN_CONVERTIR);
+  });
+});
+
+describe("la carga registra los descartes: solo códigos y conteos, ningún id, clave ni valor", () => {
+  const FORMATO = /^\[esperados\] DESCARTADOS( [A-Z_]+=\d+)+$/;
+  let aviso: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const f of ["log", "info", "debug"] as const) vi.spyOn(console, f).mockImplementation(() => undefined);
+  });
+  const todo = (): string => [console.error, console.warn, console.log, console.info, console.debug].flatMap((f) => vi.mocked(f).mock.calls.map((a) => JSON.stringify(a))).join("\n");
+
+  it("control: un esperado coherente con su decreto no deja ningún console.warn", async () => {
+    await cargar({ esperados: [esperadoDe()] });
+    expect(aviso).not.toHaveBeenCalled();
+  });
+
+  it("control: sin esperados guardados tampoco hay aviso", async () => {
+    await cargar();
+    expect(aviso).not.toHaveBeenCalled();
+  });
+
+  it("un esperado de otra versión del decreto se descarta: UN console.warn con el formato fijo y la hoja sale igual", async () => {
+    const { estado } = await cargar({ esperados: [esperadoDe({ decretoVersion: 2 })] });
+    expect(estado.tipo).toBe("OK");
+    expect(aviso).toHaveBeenCalledTimes(1);
+    const args = aviso.mock.calls[0]!;
+    expect(args).toHaveLength(1);
+    expect(String(args[0])).toMatch(FORMATO);
+  });
+
+  it("lo registrado no trae ids, claves, valores ni nombres sembrados", async () => {
+    const e = esperadoDe({ decretoVersion: 2 });
+    await cargar({ esperados: [e] });
+    expect(aviso).toHaveBeenCalledTimes(1);
+    const registro = todo();
+    for (const x of [e.clave, "dec-1", ID, "1500", "1.500", "1.500,00", "60", "2027-07", "sfc:FICT-1", String(e.instrumentoId)]) expect(registro, `el registro no puede decir «${x}»`).not.toContain(x);
+  });
+
+  it("dos descartes de la misma especie siguen siendo UN solo console.warn (con el conteo)", async () => {
+    const dos = [
+      proximo({ id: "dec-1", version: 1, cuota: 1, referenciaOficial: "sfc:FICT-1" }),
+      proximo({ id: "dec-2", version: 1, cuota: 2, fechaAnuncio: dia("2027-05-02"), fechaEx: dia("2027-09-08"), fechaPago: dia("2027-09-20"), referenciaOficial: "sfc:FICT-2" }),
+    ];
+    await cargar({ proximos: dos, esperados: [esperadoDe({ decretoVersion: 2 }), esperadoDe({ decretoId: "dec-2", cuota: 2, fechaAnuncio: dia("2027-05-02"), decretoVersion: 2, fechaDerecho: dia("2027-09-08"), fechaPago: dia("2027-09-20") })] });
+    expect(aviso).toHaveBeenCalledTimes(1);
+    expect(String(aviso.mock.calls[0]![0])).toMatch(FORMATO);
+    expect(String(aviso.mock.calls[0]![0])).toMatch(/=2\b/);
   });
 });
