@@ -57,10 +57,16 @@ interface Escenario {
   readonly esperados?: EsperadoGuardadoF4[];
 }
 
-async function cargar(e: Escenario = {}) {
+/** Los datos de la hoja de un escenario (por omisión, un próximo `dec-1` en su versión 1) y la fijación del doble de `datosDeHoja`. */
+function prepararDatos(e: Escenario = {}) {
   const proximos = e.proximos ?? [proximo({ id: "dec-1", version: 1, referenciaOficial: "sfc:FICT-1" })];
   const decretos = e.decretosHoja ?? proximos.map((p) => decretoHoja({ id: p.id, version: p.version, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaEx: p.fechaEx, fechaPago: p.fechaPago, referenciaOficial: "sfc:FICT-1" }));
   m.datosDeHoja.mockResolvedValue({ tipo: "OK", valor: datosCompletos({ proximos, decretos }) });
+  return proximos;
+}
+
+async function cargar(e: Escenario = {}) {
+  const proximos = prepararDatos(e);
   const base = baseFalsa({
     esperados: (e.esperados ?? []).map(filaDeBase),
     decretos: e.decretosBase ?? proximos.map((p) => decretoFila({ id: p.id, version: p.version, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaEx: p.fechaEx, fechaPago: p.fechaPago })),
@@ -230,6 +236,113 @@ describe("la familia y el dueño sin sesión no llegan a leer esperados", () => 
     expect(esperados).toMatch(/export (async )?function esperadosDeLaHoja\s*\(/);
     expect(esperados).not.toMatch(/\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(|\$executeRaw|\$queryRawUnsafe/);
     expect(esperados).not.toMatch(/@\/operar\/hoja\/leer|yahoo/i);
+  });
+});
+
+// ───────────── Degradación: si los esperados no se pueden leer, la hoja sale igual ─────────────
+// La hoja es del dueño y los esperados son un extra (como el precio de Yahoo): un fallo de SU lectura no tumba la hoja. Cada próximo trae `esperado: null`, el resto de la
+// hoja es idéntico al de una carga sin fallo, el registro lleva UN código en mayúsculas (nunca el mensaje, la URL, ids ni valores) y lo que no es de esperados SÍ se propaga.
+describe("degradación: un fallo de la lectura de esperados", () => {
+  const MENSAJE = "connect ECONNREFUSED postgresql://usuario:clave@db.invalid:5438/x";
+  const SUELTO = "secreto-suelto-fict";
+  const PROHIBIDO_EN_REGISTRO = ["ECONNREFUSED", "postgresql", "usuario", "clave", "db.invalid", "5438", "dec-1", ID, "1500", "1.500", MENSAJE, SUELTO];
+  const CODIGO = /^[A-Z][A-Z0-9_]+$/;
+
+  /** Una base cuya lectura de `movimientoEsperado` falla de la manera que diga `lectura`; lo demás (decretos, instrumento) contesta normal. */
+  function baseQueFalla(lectura: () => unknown) {
+    const normal = baseFalsa({ decretos: [decretoFila()] });
+    const findMany = vi.fn(lectura);
+    const db = { movimientoEsperado: { findMany }, dividendoDecretado: normal.modelos.dividendoDecretado, instrumento: normal.modelos.instrumento } as never;
+    return { db, findMany };
+  }
+  const pedir = (db: never) => cargarHoja(db, { usuarioId: "u-dueno", especie: ID, hoy: HOY, ahora: AHORA });
+  /** El estado sin el campo `esperado` de cada próximo: lo demás de la hoja. */
+  function sinEsperado(estado: EstadoHoja): unknown {
+    if (estado.tipo !== "OK" || estado.vista.dividendos.tipo !== "OK") throw new Error(`la hoja debía cargar: ${JSON.stringify(estado)}`);
+    const proximos = estado.vista.dividendos.proximos.map((p) => { const { esperado: _esperado, ...resto } = p as ProximoVista & { esperado?: unknown }; return resto; });
+    return { ...estado, vista: { ...estado.vista, dividendos: { ...estado.vista.dividendos, proximos } } };
+  }
+  const registro = (): string[] =>
+    [console.error, console.warn, console.log, console.info, console.debug].flatMap((f) => vi.mocked(f).mock.calls.map((args) => JSON.stringify(args)));
+  const codigosEnElRegistro = (): string[] =>
+    vi.mocked(console.error).mock.calls.flatMap((args) => args.map(String).join(" ").split(/[\s[\]():,]+/).filter((t) => CODIGO.test(t)));
+
+  const FALLOS: readonly (readonly [string, () => unknown])[] = [
+    ["un Error con una URL de base en el mensaje (rechazo)", () => Promise.reject(new Error(MENSAJE))],
+    ["un Error lanzado de forma síncrona", () => { throw new Error(MENSAJE); }],
+    ["un texto lanzado (throw \"…\")", () => { throw SUELTO; }],
+    ["un rechazo con un texto", () => Promise.reject(SUELTO)],
+    ["un rechazo sin valor (undefined)", () => Promise.reject(undefined)],
+  ];
+
+  beforeEach(() => {
+    for (const f of ["warn", "log", "info", "debug"] as const) vi.spyOn(console, f).mockImplementation(() => undefined);
+  });
+
+  it("control: una corrida sin fallo no registra nada y dos corridas dan la misma hoja (la comparación de abajo es estable)", async () => {
+    const a = await cargar({ esperados: [esperadoDe()] });
+    const b = await cargar({ esperados: [esperadoDe()] });
+    expect(sinEsperado(a.estado)).toEqual(sinEsperado(b.estado));
+    expect(registro()).toEqual([]);
+  });
+
+  it.each(FALLOS)("con %s: la hoja carga, cada próximo trae esperado null y lo demás es idéntico al de la corrida sin fallo", async (_nombre, lectura) => {
+    const sinFallo = (await cargar({ esperados: [esperadoDe()] })).estado;
+    m.datosDeHoja.mockReset();
+    prepararDatos();
+    const { db, findMany } = baseQueFalla(lectura);
+    const estado = await pedir(db);
+    expect(findMany, "la hoja debía intentar leer los esperados").toHaveBeenCalled();
+    const proximos = proximosDe(estado);
+    expect(proximos.length).toBeGreaterThan(0);
+    for (const p of proximos) expect(p.esperado, p.clave).toBe(null);
+    expect(sinEsperado(estado)).toEqual(sinEsperado(sinFallo));
+  });
+
+  it.each(FALLOS)("con %s: se registra UN código en mayúsculas y nada del mensaje, la URL, «clave», ids ni valores; nada por log, warn, info ni debug", async (_nombre, lectura) => {
+    prepararDatos();
+    await pedir(baseQueFalla(lectura).db);
+    expect(vi.mocked(console.error)).toHaveBeenCalled();
+    expect(codigosEnElRegistro(), `registro: ${registro().join(" | ")}`).toHaveLength(1);
+    expect(codigosEnElRegistro()[0]).toMatch(CODIGO);
+    const todo = registro().join("\n");
+    for (const x of PROHIBIDO_EN_REGISTRO) expect(todo, `el registro no puede decir «${x}»`).not.toContain(x);
+    for (const f of [console.warn, console.log, console.info, console.debug]) expect(f).not.toHaveBeenCalled();
+  });
+
+  it("la vista que sale no filtra el mensaje ni el valor lanzado", async () => {
+    prepararDatos();
+    for (const [, lectura] of FALLOS) {
+      const texto = JSON.stringify(await pedir(baseQueFalla(lectura).db));
+      for (const x of [MENSAJE, SUELTO, "ECONNREFUSED", "postgresql", "db.invalid"]) expect(texto).not.toContain(x);
+    }
+  });
+
+  it("la degradación es SOLO de esperados: si falla `datosDeHoja` el error se propaga (rechaza la promesa) y no se lee ningún esperado", async () => {
+    const { db, findMany } = baseQueFalla(() => Promise.reject(new Error(MENSAJE)));
+    m.datosDeHoja.mockRejectedValue(new Error("falla de la hoja"));
+    await expect(pedir(db)).rejects.toThrow("falla de la hoja");
+    const siguiente = Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    m.datosDeHoja.mockRejectedValue(siguiente);
+    await expect(pedir(db)).rejects.toBe(siguiente);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("la lectura de la proyección o del análisis que falla NO se confunde con la de esperados: un error de armado sigue siendo LECTURA_FALLIDA de toda la hoja", async () => {
+    prepararDatos();
+    m.conTurno.mockRejectedValue(new Error(MENSAJE));
+    const estado = await pedir(baseQueFalla(() => Promise.resolve([])).db);
+    expect(estado).toEqual({ tipo: "ERROR", codigo: "LECTURA_FALLIDA" });
+  });
+
+  it("un familiar o el dueño sin sesión siguen sin llegar a leer esperados, también cuando la lectura fallaría: ni se intenta ni se registra", async () => {
+    const { db, findMany } = baseQueFalla(() => Promise.reject(new Error(MENSAJE)));
+    m.datosDeHoja.mockResolvedValue({ tipo: "ERROR", codigo: "ESPECIE_NO_ENCONTRADA" });
+    expect(await pedir(db)).toEqual({ tipo: "ERROR", codigo: "ESPECIE_NO_ENCONTRADA" });
+    m.datosDeHoja.mockRejectedValue(Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" }));
+    await expect(pedir(db)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(findMany).not.toHaveBeenCalled();
+    expect(registro()).toEqual([]);
   });
 });
 
