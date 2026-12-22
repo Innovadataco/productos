@@ -42,6 +42,52 @@ describe("produccion.md · la captura de dividendos", () => {
     expect(produccion).toMatch(/llega a 5 valores/);
   });
 
+  it("dice que un evento que llega a 5 valores ya NO deja la especie en fallidas: el servicio omite el valor nuevo (TOPE_VALORES_EVENTO, solo informativo) y el tope de 2.000 filas sale con su propio código (TOPE_FILAS_ESPECIE)", () => {
+    expect(produccion).toContain("TOPE_VALORES_EVENTO");
+    expect(produccion).toContain("TOPE_FILAS_ESPECIE");
+    expect(produccion).not.toMatch(/llega a 5 valores y Yahoo cambia de nuevo, el servicio recibe el rechazo/);
+    expect(produccion).not.toMatch(/llega a 5 valores[^\n]*la especie queda en fallidas con DATO_RECHAZADO_BASE/);
+  });
+
+  it("dice en afirmativo, en el riesgo residual: el servicio OMITE el valor nuevo de un evento lleno (5 valores), eso NO deja la especie en fallidas ni la corrida en AVISO, y el tope de filas sale con TOPE_FILAS_ESPECIE", () => {
+    const riesgo = produccion.split("\n").find((l) => l.includes("**Riesgo residual de `dividendo_yahoo`:**")) ?? "";
+    expect(riesgo).not.toBe("");
+    expect(riesgo).toMatch(/llega a 5 valores/);
+    expect(riesgo).toMatch(/el servicio OMITE el valor nuevo de un evento lleno \(5 valores\)/);
+    expect(riesgo).toMatch(/TOPE_VALORES_EVENTO/);
+    expect(riesgo).toMatch(/NO deja la especie en fallidas/);
+    expect(riesgo).toMatch(/NO deja la corrida en AVISO/);
+    expect(riesgo).toMatch(/TOPE_FILAS_ESPECIE/);
+  });
+
+  it("dice con precisión qué NO filtra el servicio: la lectura cubre solo `ahora − 5 años + 7 días` en adelante; lo anterior (hasta los 6 años de la base) lo decide la base y el reintento de a uno lo cuenta omitido, sin AVISO", () => {
+    const riesgo = produccion.split("\n").find((l) => l.includes("**Riesgo residual de `dividendo_yahoo`:**")) ?? "";
+    expect(riesgo).not.toBe("");
+    expect(riesgo).not.toMatch(/evento de más de 5 años/);
+    expect(riesgo).toMatch(/solo se lee desde `ahora − 5 años \+ 7 días`/);
+    expect(riesgo).toMatch(/hasta los 6 años que acepta la base/);
+    expect(riesgo).toMatch(/range=5y/);
+    expect(riesgo).toMatch(/margen de 7 días/);
+    expect(riesgo).toMatch(/la base decide, el lote falla y el reintento de a uno lo resuelve/);
+    expect(riesgo).toMatch(/contado como omitido \(sin AVISO; cuesta unas sentencias más por corrida\)/);
+    const pie = produccion.split("\n").find((l) => l.startsWith("> v2.46 ")) ?? "";
+    expect(pie).not.toBe("");
+    expect(pie).not.toMatch(/eventos de más de 5 años/);
+    expect(pie).toMatch(/ahora − 5 años \+ 7 días/);
+  });
+
+  it("dice qué señal da el conteo de omitidos: los de eventos LLENOS son ESPERADOS y NO son anomalía; la anomalía es un evento NUEVO omitido o TOPE_FILAS_ESPECIE; y una corrección real omitida deja en pantalla el valor guardado viejo (control manual, chips D2)", () => {
+    const riesgo = produccion.split("\n").find((l) => l.includes("**Riesgo residual de `dividendo_yahoo`:**")) ?? "";
+    expect(riesgo).not.toBe("");
+    expect(riesgo).not.toMatch(/omitidos que no esperaba/);
+    expect(riesgo).toMatch(/el conteo de omitidos de eventos LLENOS es ESPERADO mientras Yahoo reescale la serie \(cada día llega un valor nuevo por evento\) y NO es señal de anomalía/);
+    expect(riesgo).toMatch(/La anomalía real es un evento NUEVO \(que no estaba lleno\) que sale omitido, o un `TOPE_FILAS_ESPECIE` \(la corrida queda en AVISO\)/);
+    expect(riesgo).toMatch(/Un valor omitido sale con código 0 y, si fuera una corrección real de Yahoo, la pantalla sigue mostrando el valor guardado viejo/);
+    expect(riesgo).toMatch(/el control es manual, por el log y por el cruce con lo decretado y lo cobrado \(chips D2\)/);
+    const pie = produccion.split("\n").find((l) => l.startsWith("> v2.46 ")) ?? "";
+    expect(pie).toMatch(/omitidos de eventos llenos son esperados/);
+  });
+
   it("trae el procedimiento del dueño con inv.reversion para corregir o borrar en dividendo_yahoo", () => {
     expect(produccion).toMatch(/Corregir o borrar en `dividendo_yahoo` \(procedimiento del dueño\)/);
     expect(produccion).toMatch(/DELETE FROM dividendo_yahoo WHERE id = '<id>'/);

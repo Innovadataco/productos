@@ -14,6 +14,8 @@
  *   donde terminó el anterior (rotación por día): en días seguidos se cubren todas. Con el tope del día alcanzado (o un estado ilegible) no pide nada y sale con 5.
  * - Un evento defectuoso no tumba a los demás: el parser lo descarta y solo se cuenta (`descartados`).
  * - Lo que Yahoo ya no publica no se borra (la base lo prohíbe): `guardar.ts` lo cuenta en `yaNoPublicados`.
+ * - Lo que el tope de 5 valores por evento omite (`guardar.ts`) NO es una falla: se cuenta (`omitidosPorTope`, y por especie `omitidosPorEspecie`), no deja la
+ *   especie en `fallidas` ni pone avisos, y la salida sigue en 0. El rechazo por el tope de 2.000 filas de la especie sale con su propio código (`TOPE_FILAS_ESPECIE`, salida 3).
  * Salida: 0 bien (o ya hecho) · 3 alguna especie falló · 5 tope diario de peticiones · 7 bloqueo. Un error de la base que no es un rechazo se
  * propaga (el CLI sale con 1).
  */
@@ -24,7 +26,7 @@ import { fechaEnBogota } from "../../precios/horario";
 import type { Buscar } from "../../precios/yahoo";
 import { TOPE_ESPECIES_CORRIDA, TOPE_PETICIONES_DIA, type EstadoDividendos } from "./estado";
 import { guardarDividendos, TOPE_FILAS_POR_ESPECIE, type ResultadoGuardado } from "./guardar";
-import { esRechazoDeDato } from "./rechazo";
+import { causaDelRechazo, esRechazoDeDato } from "./rechazo";
 import { obtenerDividendosYahoo, type DividendoYahoo } from "./yahoo-div";
 
 export interface FalloCaptura {
@@ -50,6 +52,10 @@ export interface ResultadoCaptura {
   readonly sinDividendos: number;
   /** Especies cuyo valor vigente difiere de lo que Yahoo publica hoy. */
   readonly vigentesDistintos: number;
+  /** Valores omitidos por el tope de 5 valores por evento, sumados una sola vez por corrida (informativo: no deja especies en fallidas ni la corrida en AVISO). */
+  readonly omitidosPorTope: number;
+  /** Por especie con omitidos > 0, su id interno y el conteo (sin valores ni nemotécnico). */
+  readonly omitidosPorEspecie: readonly { readonly instrumentoId: string; readonly omitidos: number }[];
   readonly fallidas: readonly FalloCaptura[];
   /** Avisos de la corrida (topes): sin nemotécnicos ni cifras del portafolio. */
   readonly avisos: readonly string[];
@@ -81,12 +87,16 @@ export interface OpcionesCaptura {
 const BLOQUEO: ReadonlySet<string> = new Set(["YAHOO_HTTP_429", "YAHOO_HTTP_401", "YAHOO_HTTP_403", "YAHOO_HTTP_999"]);
 /** Código de la especie cuyos datos la base rechazó (un CHECK o un disparador): sin valores ni mensajes. */
 export const CODIGO_RECHAZO_BASE = "DATO_RECHAZADO_BASE";
+/** Código de la especie que la base rechazó por su tope de 2.000 filas (una anomalía: sale con 3). */
+export const CODIGO_TOPE_FILAS = "TOPE_FILAS_ESPECIE";
+/** Etiqueta de lo omitido por el tope de 5 valores por evento (informativa: no es una falla; solo la imprime el reporte). */
+export const CODIGO_TOPE_VALORES_EVENTO = "TOPE_VALORES_EVENTO";
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 
 const dormirReal = (ms: number): Promise<void> => new Promise((resolver) => setTimeout(resolver, ms));
 
 const vacio = (codigo: ResultadoCaptura["codigo"], yaHecho: boolean, avisos: readonly string[] = []): ResultadoCaptura => ({
-  codigo, yaHecho, especies: 0, peticiones: 0, nuevos: 0, corregidos: 0, yaNoPublicados: 0, descartados: 0, sinDividendos: 0, vigentesDistintos: 0, fallidas: [], avisos,
+  codigo, yaHecho, especies: 0, peticiones: 0, nuevos: 0, corregidos: 0, yaNoPublicados: 0, descartados: 0, sinDividendos: 0, vigentesDistintos: 0, omitidosPorTope: 0, omitidosPorEspecie: [], fallidas: [], avisos,
 });
 
 /** Lo que se lleva la corrida, SIN mutar: cada paso devuelve uno nuevo. */
@@ -98,6 +108,8 @@ interface Acumulado {
   readonly descartados: number;
   readonly sinDividendos: number;
   readonly vigentesDistintos: number;
+  readonly omitidosPorTope: number;
+  readonly omitidosPorEspecie: readonly { readonly instrumentoId: string; readonly omitidos: number }[];
   /** Especies que pasaron el tope de filas guardadas de la lectura. */
   readonly truncadas: number;
   readonly fallidas: readonly FalloCaptura[];
@@ -106,7 +118,7 @@ interface Acumulado {
   readonly error: { readonly causa: unknown } | null;
 }
 
-const INICIAL: Acumulado = { peticiones: 0, nuevos: 0, corregidos: 0, yaNoPublicados: 0, descartados: 0, sinDividendos: 0, vigentesDistintos: 0, truncadas: 0, fallidas: [], bloqueado: false, error: null };
+const INICIAL: Acumulado = { peticiones: 0, nuevos: 0, corregidos: 0, yaNoPublicados: 0, descartados: 0, sinDividendos: 0, vigentesDistintos: 0, omitidosPorTope: 0, omitidosPorEspecie: [], truncadas: 0, fallidas: [], bloqueado: false, error: null };
 
 interface Contexto {
   readonly opciones: OpcionesCaptura;
@@ -118,7 +130,10 @@ interface Contexto {
 
 const conFallo = (acc: Acumulado, instrumentoId: string, codigo: string): Acumulado => ({ ...acc, fallidas: [...acc.fallidas, { instrumentoId, codigo }] });
 
-/** Suma lo que devolvió el guardado de una especie; si la base rechazó eventos uno por uno, la especie queda en fallidas. */
+/** Las fallas de una especie según lo que la base rechazó uno por uno: cada causa una vez. */
+const fallosDelGuardado = (g: ResultadoGuardado): readonly string[] => [...(g.rechazados > 0 ? [CODIGO_RECHAZO_BASE] : []), ...(g.rechazadosPorTopeFilas > 0 ? [CODIGO_TOPE_FILAS] : [])];
+
+/** Suma lo que devolvió el guardado de una especie; lo omitido por el tope de 5 solo se cuenta; si la base rechazó eventos uno por uno, la especie queda en fallidas. */
 function sumarGuardado(acc: Acumulado, instrumentoId: string, g: ResultadoGuardado, descartados: number): Acumulado {
   const sumado: Acumulado = {
     ...acc,
@@ -127,10 +142,15 @@ function sumarGuardado(acc: Acumulado, instrumentoId: string, g: ResultadoGuarda
     yaNoPublicados: acc.yaNoPublicados + g.yaNoPublicados,
     descartados: acc.descartados + descartados + g.fueraDeVentana,
     vigentesDistintos: acc.vigentesDistintos + (g.vigentesDistintos > 0 ? 1 : 0),
+    omitidosPorTope: acc.omitidosPorTope + g.omitidosPorTope,
+    omitidosPorEspecie: g.omitidosPorTope > 0 ? [...acc.omitidosPorEspecie, { instrumentoId, omitidos: g.omitidosPorTope }] : acc.omitidosPorEspecie,
     truncadas: acc.truncadas + (g.truncada ? 1 : 0),
   };
-  return g.rechazados > 0 ? conFallo(sumado, instrumentoId, CODIGO_RECHAZO_BASE) : sumado;
+  return fallosDelGuardado(g).reduce((a, codigo) => conFallo(a, instrumentoId, codigo), sumado);
 }
+
+/** El código de una especie cuyo rechazo de dato llegó propagado: por el texto de su disparador; lo no clasificado, DATO_RECHAZADO_BASE. */
+const codigoDelRechazo = (causa: unknown): string => (causaDelRechazo(causa) === "TOPE_FILAS_ESPECIE" ? CODIGO_TOPE_FILAS : CODIGO_RECHAZO_BASE);
 
 /** Guarda los eventos de una especie. Un rechazo de dato de la base a UNA especie no corta la corrida; otro error de la base sí. */
 async function guardarEspecie(ctx: Contexto, acc: Acumulado, especie: EspecieIntradia, dividendos: readonly DividendoYahoo[], descartados: number): Promise<Acumulado> {
@@ -138,7 +158,7 @@ async function guardarEspecie(ctx: Contexto, acc: Acumulado, especie: EspecieInt
   try {
     return sumarGuardado(sinDatos, especie.id, await ctx.guardar(especie.id, dividendos, ctx.opciones.ahora), descartados);
   } catch (causa) {
-    return esRechazoDeDato(causa) ? conFallo({ ...sinDatos, descartados: sinDatos.descartados + descartados }, especie.id, CODIGO_RECHAZO_BASE) : { ...sinDatos, error: { causa } };
+    return esRechazoDeDato(causa) ? conFallo({ ...sinDatos, descartados: sinDatos.descartados + descartados }, especie.id, codigoDelRechazo(causa)) : { ...sinDatos, error: { causa } };
   }
 }
 

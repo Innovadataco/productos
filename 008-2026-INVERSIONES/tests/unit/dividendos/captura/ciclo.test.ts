@@ -2,9 +2,11 @@
 // el guardado inyectados, el estado del día en memoria. Especies `FICTICIA`, valores inventados, fechas de 2027.
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { correrCapturaDividendos, type OpcionesCaptura } from "@/dividendos/captura/ciclo";
+import { CODIGO_TOPE_FILAS, CODIGO_TOPE_VALORES_EVENTO, correrCapturaDividendos, type OpcionesCaptura } from "@/dividendos/captura/ciclo";
 import type { EstadoDia, EstadoDividendos } from "@/dividendos/captura/estado";
+import { causaDelRechazo, MENSAJE_TOPE_FILAS_ESPECIE, MENSAJE_TOPE_VALORES_EVENTO } from "@/dividendos/captura/rechazo";
 import type { ResultadoGuardado } from "@/dividendos/captura/guardar";
+import { reporteCaptura } from "@/dividendos/captura/reporte";
 import type { DividendoYahoo } from "@/dividendos/captura/yahoo-div";
 import type { Buscar } from "@/precios/yahoo";
 
@@ -54,7 +56,7 @@ function armar(extra: Partial<OpcionesCaptura> & { respuestas?: (url: string) =>
     simbolo: async (e) => `${e.nemotecnico}.CL`,
     guardar: async (id, dividendos): Promise<ResultadoGuardado> => {
       guardadas.push({ id, dividendos });
-      return { nuevos: dividendos.length, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false };
+      return { nuevos: dividendos.length, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false };
     },
     ...extra,
   };
@@ -78,13 +80,13 @@ describe("correrCapturaDividendos · la corrida", () => {
 
   it("suma los corregidos y los ya no publicados que devuelve el guardado, y cuenta los eventos descartados por el parser (sin valores)", async () => {
     const malo = respuesta(evento("2027-01-11 09:30", 100), evento("2027-01-12 09:30", -5), evento("2027-01-13 09:30", "x"));
-    const t = armar({ respuestas: () => new Response(JSON.stringify(malo)), guardar: async () => ({ nuevos: 1, corregidos: 1, yaNoPublicados: 2, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false }) });
+    const t = armar({ respuestas: () => new Response(JSON.stringify(malo)), guardar: async () => ({ nuevos: 1, corregidos: 1, yaNoPublicados: 2, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false }) });
     const r = await correrCapturaDividendos(DB, t.opciones);
     expect(r).toMatchObject({ nuevos: 2, corregidos: 2, yaNoPublicados: 4, descartados: 4, codigo: 0 });
   });
 
   it("una especie sin dividendos en el período ({}) cuenta como sin dividendos, no como falla; el guardado recibe la lista vacía para contar lo que Yahoo ya no publica", async () => {
-    const t = armar({ respuestas: () => new Response(JSON.stringify(respuesta())), n: 1, guardar: async () => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 3, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false }) });
+    const t = armar({ respuestas: () => new Response(JSON.stringify(respuesta())), n: 1, guardar: async () => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 3, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false }) });
     const r = await correrCapturaDividendos(DB, t.opciones);
     expect(r).toMatchObject({ codigo: 0, sinDividendos: 1, nuevos: 0, yaNoPublicados: 3, fallidas: [] });
   });
@@ -126,12 +128,12 @@ describe("correrCapturaDividendos · ronda de arreglos", () => {
   });
 
   it("si el guardado rechazó eventos uno por uno, la especie queda en fallidas pero lo guardado cuenta; lo fuera de ventana suma a los descartados", async () => {
-    const r = await correrCapturaDividendos(DB, armar({ n: 1, guardar: async () => ({ nuevos: 2, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 3, rechazados: 1, vigentesDistintos: 0, truncada: false }) }).opciones);
+    const r = await correrCapturaDividendos(DB, armar({ n: 1, guardar: async () => ({ nuevos: 2, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 3, rechazados: 1, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false }) }).opciones);
     expect(r).toMatchObject({ codigo: 3, nuevos: 2, descartados: 3 + 0, fallidas: [{ instrumentoId: "esp-00", codigo: "DATO_RECHAZADO_BASE" }] });
   });
 
   it("avisa, sin nombres, cuántas especies pasaron el tope de filas guardadas (2.000)", async () => {
-    const g = (trunca: (id: string) => boolean) => async (id: string) => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: trunca(id) });
+    const g = (trunca: (id: string) => boolean) => async (id: string) => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: trunca(id) });
     const r = await correrCapturaDividendos(DB, armar({ n: 3, guardar: g((id) => id !== "esp-00") }).opciones);
     expect(r.avisos).toEqual(["2 especies pasaron el tope de filas guardadas (2000): lo de «ya no publicados» y «vigentes distintos» puede estar incompleto"]);
     const una = await correrCapturaDividendos(DB, armar({ n: 2, guardar: g((id) => id === "esp-01") }).opciones);
@@ -139,7 +141,7 @@ describe("correrCapturaDividendos · ronda de arreglos", () => {
   });
 
   it("cuenta las especies cuyo valor vigente difiere del de Yahoo", async () => {
-    const r = await correrCapturaDividendos(DB, armar({ n: 3, guardar: async (id) => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: id === "esp-01" ? 2 : 0, truncada: false }) }).opciones);
+    const r = await correrCapturaDividendos(DB, armar({ n: 3, guardar: async (id) => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: id === "esp-01" ? 2 : 0, truncada: false }) }).opciones);
     expect(r.vigentesDistintos).toBe(1);
   });
 });
@@ -198,7 +200,7 @@ describe("correrCapturaDividendos · fallas", () => {
       n: 2,
       guardar: async (id, dividendos) => {
         if (++i === 1) throw Object.assign(new Error("new row for relation \"dividendo_yahoo\" violates check constraint \"dividendo_yahoo_valor_chk\" 12345"), { code: "P2004" });
-        return { nuevos: dividendos.length, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false };
+        return { nuevos: dividendos.length, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false };
       },
     });
     const r = await correrCapturaDividendos(DB, t.opciones);
@@ -308,5 +310,101 @@ describe("correrCapturaDividendos · topes", () => {
     const t = armar({ n: 3, pausaMs: 0 });
     await correrCapturaDividendos(DB, t.opciones);
     expect(t.esperas).toEqual([]);
+  });
+});
+
+// ───────────── El tope de 5 valores por evento y la causa de un rechazo de dato (defecto: AVISO todos los días con DATO_RECHAZADO_BASE) ─────────────
+// Omitir por tope NO es una falla: la corrida sale con 0, no deja especie en `fallidas`, no pone avisos (el vigía no se entera) y el día queda hecho. Se
+// suma UNA vez por corrida (`omitidosPorTope`) y por especie con omitidos > 0 (`omitidosPorEspecie`: id interno y conteo, sin valores ni nemotécnico).
+// La causa de un rechazo de dato ya no se pierde: TOPE_FILAS_ESPECIE (sigue en AVISO, es una anomalía) y DATO_RECHAZADO_BASE para lo no clasificado.
+const guardado = (parcial: Partial<ResultadoGuardado> = {}): ResultadoGuardado => ({
+  nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false, ...parcial,
+});
+const porEspecie = (resultados: Record<string, Partial<ResultadoGuardado>>) => async (id: string): Promise<ResultadoGuardado> => guardado(resultados[id]);
+
+describe("correrCapturaDividendos · omitidos por el tope de 5 valores por evento", () => {
+  it("una corrida con omitidos sale con 0 (no 3), sin fallidas ni avisos, deja el día hecho, y suma los omitidos UNA vez (por especie solo las de omitidos > 0)", async () => {
+    const estado = estadoEnMemoria();
+    const t = armar({ n: 3, estado, guardar: porEspecie({ "esp-01": { nuevos: 1, omitidosPorTope: 2 }, "esp-02": { omitidosPorTope: 1 } }) });
+    const r = await correrCapturaDividendos(DB, t.opciones);
+    expect(r).toMatchObject({ codigo: 0, nuevos: 1, fallidas: [], avisos: [], omitidosPorTope: 3 });
+    expect(r.omitidosPorEspecie).toEqual([{ instrumentoId: "esp-01", omitidos: 2 }, { instrumentoId: "esp-02", omitidos: 1 }]);
+    expect(estado.guardados).toEqual([[DIA, { peticiones: 3, hecho: true }]]);
+  });
+
+  it("sin omitidos, el total es 0 y no hay filas por especie", async () => {
+    const r = await correrCapturaDividendos(DB, armar({ n: 2, guardar: porEspecie({}) }).opciones);
+    expect(r).toMatchObject({ codigo: 0, omitidosPorTope: 0, omitidosPorEspecie: [] });
+  });
+
+  it("un rechazo no clasificado sigue saliendo con 3 y DATO_RECHAZADO_BASE aunque la misma especie tenga omitidos; los omitidos se cuentan igual", async () => {
+    const r = await correrCapturaDividendos(DB, armar({ n: 1, guardar: porEspecie({ "esp-00": { nuevos: 1, rechazados: 1, omitidosPorTope: 2 } }) }).opciones);
+    expect(r).toMatchObject({ codigo: 3, nuevos: 1, omitidosPorTope: 2, fallidas: [{ instrumentoId: "esp-00", codigo: "DATO_RECHAZADO_BASE" }] });
+  });
+
+  it("el rechazo por el tope de 2.000 filas de la especie sale con 3 y su PROPIO código TOPE_FILAS_ESPECIE (no DATO_RECHAZADO_BASE)", async () => {
+    const r = await correrCapturaDividendos(DB, armar({ n: 2, guardar: porEspecie({ "esp-01": { rechazadosPorTopeFilas: 2 } }) }).opciones);
+    expect(r.codigo).toBe(3);
+    expect(r.fallidas).toEqual([{ instrumentoId: "esp-01", codigo: "TOPE_FILAS_ESPECIE" }]);
+  });
+
+  it("si la especie tiene las dos causas (tope de filas y sin clasificar), quedan los dos códigos, cada uno una vez", async () => {
+    const r = await correrCapturaDividendos(DB, armar({ n: 1, guardar: porEspecie({ "esp-00": { rechazados: 3, rechazadosPorTopeFilas: 2 } }) }).opciones);
+    expect([...r.fallidas].sort((a, b) => a.codigo.localeCompare(b.codigo))).toEqual([
+      { instrumentoId: "esp-00", codigo: "DATO_RECHAZADO_BASE" },
+      { instrumentoId: "esp-00", codigo: "TOPE_FILAS_ESPECIE" },
+    ]);
+  });
+
+  it("un rechazo que el guardado propaga con el mensaje del tope de 2.000 filas también se clasifica TOPE_FILAS_ESPECIE (la causa no se pierde); con otro mensaje de disparador, DATO_RECHAZADO_BASE", async () => {
+    const lanza = (mensaje: string) => armar({ n: 1, guardar: async () => { throw new Error(`Invalid createMany invocation: ${mensaje}`); } });
+    const filas = await correrCapturaDividendos(DB, lanza("dividendo_yahoo: demasiadas filas para la especie (tope 2000)").opciones);
+    expect(filas.fallidas).toEqual([{ instrumentoId: "esp-00", codigo: "TOPE_FILAS_ESPECIE" }]);
+    const futuro = await correrCapturaDividendos(DB, lanza("dividendo_yahoo: no hay dividendos del futuro").opciones);
+    expect(futuro.fallidas).toEqual([{ instrumentoId: "esp-00", codigo: "DATO_RECHAZADO_BASE" }]);
+  });
+});
+
+describe("correrCapturaDividendos + reporteCaptura · lo que se imprime con omitidos (sin valores ni nemotécnicos)", () => {
+  it("la corrida con omitidos imprime el total UNA vez y UNA línea por especie con omitidos > 0 (id interno y conteo), sale con 0, y no trae valores, nemotécnicos ni fechas", async () => {
+    const t = armar({ n: 3, guardar: porEspecie({ "esp-01": { nuevos: 1, omitidosPorTope: 2 }, "esp-02": { omitidosPorTope: 1 } }) });
+    const reporte = reporteCaptura(await correrCapturaDividendos(DB, t.opciones));
+    expect(reporte.codigoSalida).toBe(0);
+    expect(reporte.lineas.filter((l) => /omitidos por tope/.test(l))).toEqual(["3 valores omitidos por tope."]);
+    expect(reporte.lineas.filter((l) => /^Especie /.test(l))).toEqual(["Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO).", "Especie esp-02: 1 omitido (TOPE_VALORES_EVENTO)."]);
+    const texto = reporte.lineas.join("\n");
+    expect(texto).not.toMatch(/FICT/); // el nemotécnico
+    expect(texto).not.toMatch(/\b(100|90)\b/); // los valores de la respuesta de Yahoo (BUENA)
+    expect(texto).not.toMatch(/2027|2026/); // las fechas de los eventos
+    expect(texto).not.toMatch(/Aviso|Falló/);
+  });
+
+  it("el rechazo por tope de filas se imprime con su código y el id interno de la especie, y la salida es 3", async () => {
+    const reporte = reporteCaptura(await correrCapturaDividendos(DB, armar({ n: 1, guardar: porEspecie({ "esp-00": { rechazadosPorTopeFilas: 1 } }) }).opciones));
+    expect(reporte.codigoSalida).toBe(3);
+    expect(reporte.lineas).toContain("Falló la especie esp-00: TOPE_FILAS_ESPECIE.");
+    expect(reporte.lineas.join("\n")).not.toMatch(/FICT|DATO_RECHAZADO_BASE/);
+  });
+});
+
+describe("correrCapturaDividendos · un 25P02 que propaga el guardado NO es un rechazo de dato", () => {
+  // Hoy `ciclo.ts` no pone en `fallidas` ningún error de la base que no sea un rechazo de dato: lo propaga después de guardar el estado del día (el CLI sale con 1, no con 3).
+  // Un 25P02 («current transaction is aborted…») cae ahí: no se disfraza de DATO_RECHAZADO_BASE ni de TOPE_FILAS_ESPECIE, y no se pierde.
+  const error25P02 = new Error('Invalid `prisma.dividendoYahoo.createMany()` invocation: PostgresError { code: "25P02", message: "current transaction is aborted, commands ignored until end of transaction block" }');
+
+  it("se propaga tal cual, la petición cuenta y el día NO queda hecho; las especies siguientes no se piden", async () => {
+    const estado = estadoEnMemoria();
+    const t = armar({ n: 3, estado, guardar: async (id) => { if (id === "esp-01") throw error25P02; return guardado({ nuevos: 1 }); } });
+    await expect(correrCapturaDividendos(DB, t.opciones)).rejects.toBe(error25P02);
+    expect(estado.guardados).toEqual([[DIA, { peticiones: 2, hecho: false }]]);
+    expect(t.urls).toHaveLength(2);
+  });
+});
+
+// Los códigos de causa viven en dos módulos (el tipo `CausaDelRechazo` de rechazo.ts y las constantes de ciclo.ts, que usa el reporte): esta prueba los ata.
+describe("los códigos de causa del rechazo coinciden entre rechazo.ts y ciclo.ts", () => {
+  it("la causa que clasifica rechazo.ts por el mensaje del disparador es el mismo literal que exporta ciclo.ts", () => {
+    expect(causaDelRechazo(new Error(MENSAJE_TOPE_VALORES_EVENTO))).toBe(CODIGO_TOPE_VALORES_EVENTO);
+    expect(causaDelRechazo(new Error(MENSAJE_TOPE_FILAS_ESPECIE))).toBe(CODIGO_TOPE_FILAS);
   });
 });

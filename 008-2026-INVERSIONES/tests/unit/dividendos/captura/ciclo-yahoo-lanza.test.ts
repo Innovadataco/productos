@@ -17,7 +17,7 @@ describe("correrCapturaDividendos · Yahoo lanza", () => {
     const opciones = {
       buscar: async () => new Response("{}"), ahora, urlYahoo: "https://query1.finance.yahoo.com", pausaMs: 0, estado,
       especies: async () => [{ id: "a", nemotecnico: "FICTA" }, { id: "b", nemotecnico: "FICTB" }, { id: "c", nemotecnico: "FICTC" }],
-      simbolo: async () => "X.CL", guardar: async () => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, vigentesDistintos: 0, truncada: false }),
+      simbolo: async () => "X.CL", guardar: async () => ({ nuevos: 0, corregidos: 0, yaNoPublicados: 0, fueraDeVentana: 0, rechazados: 0, omitidosPorTope: 0, rechazadosPorTopeFilas: 0, vigentesDistintos: 0, truncada: false }),
     };
     await expect(correrCapturaDividendos({} as PrismaClient, opciones)).rejects.toThrow("boom de Yahoo");
     expect(guardados).toEqual([["2027-02-12", { peticiones: 2, hecho: false }]]);

@@ -2,7 +2,7 @@
 // disparadores («dividendo_yahoo: ») o por el SQLSTATE de una restricción (23514 CHECK, 23001 restrict). Nombrar la tabla no basta: una falta de GRANT
 // también la nombra y NO es un dato rechazado.
 import { describe, expect, it } from "vitest";
-import { esRechazoDeDato } from "@/dividendos/captura/rechazo";
+import { causaDelRechazo, esRechazoDeDato } from "@/dividendos/captura/rechazo";
 
 const conMeta = (mensaje: string, meta: unknown, code = "P2010") => Object.assign(new Error(mensaje), { code, meta });
 
@@ -25,7 +25,25 @@ describe("esRechazoDeDato", () => {
     ["algo que no es un Error", "dividendo_yahoo: texto suelto"],
     ["un SQLSTATE suelto en el mensaje (solo cuenta el de meta.code)", new Error("Code: `23514`. Message: `new row violates check constraint`")],
     ["null", null],
+    ["un 25P02 (transacción abortada): no es un dato rechazado, se propaga", new Error('PostgresError { code: "25P02", message: "current transaction is aborted, commands ignored until end of transaction block" }')],
   ])("no: %s", (_n, error) => {
     expect(esRechazoDeDato(error)).toBe(false);
+  });
+});
+
+// La causa se lee del TEXTO exacto del disparador: el error real llega como PrismaClientUnknownRequestError sin `code` ni `meta`.
+describe("causaDelRechazo", () => {
+  const prisma = (mensaje: string) => new Error(`Invalid \`prisma.dividendoYahoo.createMany()\` invocation: PostgresError { code: "23514", message: "${mensaje}", severity: "ERROR" }`);
+
+  it.each([
+    ["el tope de 5 valores por evento", prisma("dividendo_yahoo: demasiados valores para el mismo evento (tope 5)"), "TOPE_VALORES_EVENTO"],
+    ["el tope de 2.000 filas de la especie", prisma("dividendo_yahoo: demasiadas filas para la especie (tope 2000)"), "TOPE_FILAS_ESPECIE"],
+    ["otro mensaje de disparador", prisma("dividendo_yahoo: no hay dividendos del futuro"), "SIN_CLASIFICAR"],
+    ["una CHECK por SQLSTATE sin mensaje de disparador", conMeta("fallo", { code: "23514" }), "SIN_CLASIFICAR"],
+    ["un 25P02", new Error('PostgresError { code: "25P02", message: "current transaction is aborted, commands ignored until end of transaction block" }'), "SIN_CLASIFICAR"],
+    ["algo que no es un Error aunque diga el texto", "dividendo_yahoo: demasiadas filas para la especie (tope 2000)", "SIN_CLASIFICAR"],
+    ["null", null, "SIN_CLASIFICAR"],
+  ])("%s → %s", (_n, error, causa) => {
+    expect(causaDelRechazo(error)).toBe(causa);
   });
 });
