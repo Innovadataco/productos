@@ -1,8 +1,10 @@
 /**
  * La moneda de un decreto de dividendo (DIV-USD). COP o USD, siempre en dinero. Puro, sin base ni servidor: lo importan el lector del
  * CSV (filas.ts) y las vistas.
- * - Un decreto en USD se guarda y se muestra en dólares, SIN CONVERTIR: no hay TRM ni tasa inventada en ningún lado. Quien suma o
- *   compara pesos no lo cuenta (vigentes.ts: DECRETOS_EN_PESOS) y lo muestra aparte con la nota «en USD, no se convierte».
+ * - Un decreto en USD se guarda y se muestra en dólares. El USD se convierte a COP solo para los movimientos esperados, con la TRM
+ *   oficial de la fecha de pago (si aún no hay la del día, la última anterior, marcada provisional); el resto de las cuentas (caja,
+ *   totales, proyección) no convierte. Quien suma o compara pesos no lo cuenta (vigentes.ts: DECRETOS_EN_PESOS) y lo muestra aparte
+ *   con la nota «en USD, no se convierte».
  * - `MONEDAS_DECRETO` son las etiquetas del enum Moneda de la base (tests/unit/datos-oficiales/decretos/espejo-check.test.ts).
  */
 export const MONEDAS_DECRETO = ["COP", "USD"] as const;
