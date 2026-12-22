@@ -312,6 +312,14 @@ export interface OrigenGuardar {
   readonly registradoPorId: string;
 }
 
+/**
+ * INV-SPEC-18 · F3a: lo que corre DESPUÉS del COMMIT de un guardado APLICADO, con las especies que tocó (un decreto nuevo, una versión o una anulación).
+ * Por omisión, `recalcularEsperados` con origen «decreto» (F3b). Un fallo suyo NO revierte ni frena el guardado: el decreto queda, el guardado
+ * devuelve éxito y el fallo se registra con la huella `[esperados] origen=decreto … codigo=<CODIGO>`, sin valores, nemotécnicos ni ids.
+ * Aún sin efecto: solo el tipo (lo usan tests/integracion/esperados-recalculo-al-guardar.test.ts).
+ */
+export type RecalcularTrasGuardar = (db: PrismaClient, instrumentoIds: readonly string[]) => Promise<unknown>;
+
 export interface EntradaGuardar {
   readonly usuarioId: string;
   readonly sha256: string;
@@ -320,6 +328,8 @@ export interface EntradaGuardar {
   readonly origen?: OrigenGuardar;
   /** La versión vigente que vio quien edita, por clave (0 = no había): si cambió, CONFLICTO_CONCURRENTE. */
   readonly esperadas?: ReadonlyMap<string, number>;
+  /** Ver `RecalcularTrasGuardar`. Solo se inyecta en pruebas. */
+  readonly recalcular?: RecalcularTrasGuardar;
 }
 
 export type ResultadoGuardar =

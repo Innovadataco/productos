@@ -119,14 +119,15 @@ describe("precisión de 80 dígitos de punta a punta (montos.ts)", () => {
     expect(r.brutoCop?.toFixed()).toBe(BRUTO_COP);
   });
 
-  it("con una retención aprendida de 1/3 (80 dígitos): la retención y el neto en pesos, a centavos, son exactos", () => {
+  it("con una retención aprendida de 1/3 (tasa de 10 decimales, INV-SPEC-18 F3): la retención y el neto en pesos, a centavos, salen de la tasa YA redondeada y son exactos", () => {
     const tercio = estimarRetencion({
       instrumentoId: decretoGrande.instrumentoId, monedaDecreto: "COP", fechaPago: F.pago, trmPorFechaDePago: new Map(), retencionPorDefectoPct: null,
       grupos: [grupo({ estado: "RECIBIDO", fechaPago: F.exMenos1, bruto: "3", neto: "2" })],
     });
-    expect(tercio.tasa?.toFixed()).toBe(`0.${"3".repeat(80)}`);
+    // Contrato nuevo (F3): la tasa sale redondeada a 10 decimales, mitad hacia arriba (antes: 80 treses). La columna será NUMERIC(12,10).
+    expect(tercio.tasa?.toFixed()).toBe("0.3333333333");
     const r = calcularEsperado(entrada({ decretos: [decretoGrande], movimientos: tenenciaGrande, retencionEstimada: tercio }));
-    expect([r.brutoCop?.toFixed(2), r.retencionCop?.toFixed(2), r.netoCop?.toFixed(2)]).toEqual([BRUTO_COP, "4064399126613623502520718.36", "8128798253227247005041436.72"]);
+    expect([r.brutoCop?.toFixed(2), r.retencionCop?.toFixed(2), r.netoCop?.toFixed(2)]).toEqual([BRUTO_COP, "4064399126207183589859356.01", "8128798253633686917702799.07"]);
   });
 
   it("en USD, la conversión con la TRM también es exacta: 25 cifras antes de los centavos", () => {

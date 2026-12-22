@@ -7,6 +7,10 @@
 // SUPUESTOS del tdd-guide (se ajustan en la F3 si el diseño dice otra cosa; están juntos en `FILA` y en «coherencia»): los nombres de columna son los del tipo `Esperado`
 // de src/esperados/tipos.ts; la coherencia por estado es SIN_DERECHO y ANULADO sin montos, REVISAR con motivo (y los demás sin él), una moneda COP sin TRM y sin provisional;
 // la clave es sha256 en hexadecimal (64); movimientoRealId aún no tiene llave foránea (solo el CHECK).
+// F3a (decisiones aprobadas por Fábrica Inv y el Líder): (1) `retencionTasa` NUMERIC(12,10): la tasa sale del módulo redondeada a 10 decimales; (2) los montos caben en columnas
+// NUMERIC(24,6) (18 cifras enteras y 6 decimales: 999.999.999.999.999.999,999999; todo el PIB de Colombia son unos 2·10^15 pesos) y `cantidad` es BIGINT (el tope
+// de la tenencia: 9.223.372.036.854.775.807 acciones); lo que no cabe se rechaza con «numeric field overflow» / «out of range», nunca se redondea en silencio;
+// (3) el CHECK de `retencionPorDefectoPct` es 0 ≤ pct < 100 (NO ≤ 100: con 100 el módulo ya dice «no informado»); (4) la v1 del parámetro (2,00 % y $2.000) la siembra la migración.
 // Cada caso corre en una transacción que siempre se deshace: no deja filas. Datos inventados; fechas de 2027.
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -86,7 +90,7 @@ afterAll(async () => {
 });
 
 const columnasDe = async (tabla: string) =>
-  db.$queryRaw<{ column_name: string; data_type: string }[]>`SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ${tabla} ORDER BY ordinal_position`;
+  db.$queryRaw<{ column_name: string; data_type: string; numeric_precision: number | null; numeric_scale: number | null }[]>`SELECT column_name, data_type, numeric_precision::int AS numeric_precision, numeric_scale::int AS numeric_scale FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ${tabla} ORDER BY ordinal_position`;
 
 describe("las tablas y sus columnas", () => {
   it("movimiento_esperado existe con las columnas del diseño", async () => {
@@ -101,6 +105,16 @@ describe("las tablas y sus columnas", () => {
     const c = (await columnasDe("movimiento_esperado")).map((x) => x.column_name);
     expect(c).toContain("monedaDecreto");
     expect(c).not.toContain("moneda");
+  });
+
+  it("la tasa es NUMERIC(12,10); los montos, NUMERIC(24,6); el valor por acción, NUMERIC(20,6) como el decreto; la cantidad, BIGINT", async () => {
+    const c = new Map((await columnasDe("movimiento_esperado")).map((x) => [x.column_name, x]));
+    expect(c.size, "la tabla movimiento_esperado no existe").toBeGreaterThan(0);
+    const tipo = (col: string) => { const x = c.get(col); return `${x?.data_type}(${x?.numeric_precision},${x?.numeric_scale})`; };
+    expect(tipo("retencionTasa")).toBe("numeric(12,10)");
+    for (const col of ["bruto", "brutoCop", "retencionCop", "netoCop"]) expect(tipo(col), col).toBe("numeric(24,6)");
+    expect(tipo("valorPorAccion")).toBe("numeric(20,6)");
+    expect(c.get("cantidad")?.data_type).toBe("bigint");
   });
 
   it("no hay ninguna columna cifrada (ni bytea ni json ni nombre de cifrado): lo privado de los esperados no se guarda en la tabla", async () => {
@@ -142,9 +156,14 @@ describe("parametro_esperados_version: la v1 sembrada, los rangos y la solo inse
     ["toleranciaPct mayor que 100", { toleranciaPct: 100.01 }],
     ["toleranciaPesos negativa", { toleranciaPesos: -1 }],
     ["retencionPorDefectoPct negativa", { retencionPorDefectoPct: -1 }],
+    ["retencionPorDefectoPct igual a 100 (el módulo ya la trata como «no informado»)", { retencionPorDefectoPct: 100 }],
     ["retencionPorDefectoPct mayor que 100", { retencionPorDefectoPct: 100.01 }],
   ])("%s: la base la rechaza (CHECK de rango)", async (_nombre, cambios) => {
     expect(await nueva(cambios)).toMatch(/check constraint/i);
+  });
+
+  it.each([["0", 0], ["99.99", 99.99]])("retencionPorDefectoPct %s: está en [0, 100) y entra", async (_texto, pct) => {
+    expect(await nueva({ retencionPorDefectoPct: pct })).toBeNull();
   });
 
   it("solo inserción: la v1 no se edita ni se borra", async () => {
@@ -191,6 +210,41 @@ describe("movimiento_esperado: lo que entra", () => {
 
   it("la moneda del decreto: COP o USD", async () => {
     expect(await conCambios({ monedaDecreto: "EUR" })).toMatch(/invalid input value for enum|check constraint/i);
+  });
+});
+
+describe("movimiento_esperado: la precisión de las columnas (tasa NUMERIC(12,10), montos NUMERIC(24,6), cantidad BIGINT)", () => {
+  const TOPE = "999999999999999999.999999";
+  const lectura = (cambios: Record<string, Valor>) => {
+    let leida: unknown = null;
+    return enTransaccionDeshecha(async (tx) => {
+      const id = await insertar(tx, fila(await decretoFicticio(tx), cambios));
+      leida = await tx.$queryRawUnsafe(`SELECT "retencionTasa"::text AS tasa, bruto::text AS bruto, "brutoCop"::text AS bruto_cop, "netoCop"::text AS neto, cantidad::text AS cantidad FROM movimiento_esperado WHERE id = '${id}'`);
+    }).then((error) => ({ error, leida }));
+  };
+
+  it("la tasa guarda 10 decimales exactos (1/3 = 0.3333333333) y lo que se escribe es lo que se lee", async () => {
+    const r = await lectura({ retencionOrigen: "APRENDIDA", retencionTasa: "0.3333333333", retencionCop: "1.00", netoCop: "3790.00" });
+    expect(r.error).toBeNull();
+    expect(r.leida).toEqual([expect.objectContaining({ tasa: "0.3333333333" })]);
+  });
+
+  it("los montos guardan 6 decimales exactos y un bruto del tope (18 cifras enteras y 6 decimales) entra y se lee igual", async () => {
+    const r = await lectura({ bruto: TOPE, brutoCop: TOPE, netoCop: TOPE, cantidad: 9223372036854775807n });
+    expect(r.error).toBeNull();
+    expect(r.leida).toEqual([{ tasa: null, bruto: TOPE, bruto_cop: TOPE, neto: TOPE, cantidad: "9223372036854775807" }]);
+    const seis = await lectura({ valorPorAccion: "0.123457", bruto: "0.864199", brutoCop: "0.86", netoCop: "0.86", cantidad: 7 });
+    expect(seis.error).toBeNull();
+    expect(seis.leida).toEqual([expect.objectContaining({ bruto: "0.864199" })]);
+  });
+
+  it.each([
+    ["un monto de 19 cifras enteras (10^18)", { bruto: "1000000000000000000", brutoCop: "1000000000000000000", netoCop: "1000000000000000000" }, /numeric field overflow/i],
+    ["un bruto en dólares con 19 cifras enteras", { monedaDecreto: "USD", bruto: "1000000000000000000", brutoCop: null, netoCop: null, provisional: true }, /numeric field overflow/i],
+    ["una cantidad de una acción más que el tope de BIGINT", { cantidad: 9223372036854775808n }, /out of range/i],
+    ["una tasa de 100 (NUMERIC(12,10) llega a 99,9999999999)", { retencionOrigen: "APRENDIDA", retencionTasa: "100", retencionCop: "1.00", netoCop: "3790.00" }, /numeric field overflow/i],
+  ])("%s: la base lo rechaza claro, no lo redondea ni lo recorta", async (_nombre, cambios, mensaje) => {
+    expect(await conCambios(cambios)).toMatch(mensaje);
   });
 });
 
