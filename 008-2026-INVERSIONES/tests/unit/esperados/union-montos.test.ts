@@ -348,8 +348,7 @@ describe("mezcla, pureza y volumen", () => {
     const m = await cargarUnion();
     const base = decretoUsd();
     const ds = Array.from({ length: 10_000 }, (_v, i): DecretoDeEsperado => ({ ...base, id: `fict-decreto-${i}`, cuota: i + 1 }));
-    const bueno = esperadoConMontos(base, trmDelPago(), RETENCION_8);
-    const es = ds.map((d, i) => esperadoDe(d, { ...bueno, ...(i % 10 === 0 ? { brutoCop: D("1.00") } : {}) }));
+    const es = ds.map((d, i) => esperadoConMontos(d, trmDelPago(), RETENCION_8, i % 10 === 0 ? { brutoCop: D("1.00") } : {}));
     const t0 = performance.now();
     const r = m.unirConDecreto(es, decretos(ds), HOY, OFICIAL_DEL_PAGO);
     expect(performance.now() - t0).toBeLessThan(5000);

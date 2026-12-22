@@ -14,6 +14,7 @@ import { ESPERADOS_ERROR } from "@/esperados/textos";
 import { leerTodosLosEsperadosUnidos } from "@/esperados/unidos";
 import { HORIZONTES } from "./parametros";
 import { aVistaDividendos } from "./serializar";
+import { registrarDescartes } from "./registrar-descartes";
 import { aVistaEsperados, type SeccionEsperadosVista } from "./serializar-esperados";
 import type { ClaveHorizonte, VistaDividendos } from "./tipos";
 
@@ -44,6 +45,7 @@ const CODIGO_FALLO_ESPERADOS = "ESPERADOS_LECTURA_FALLIDA";
 export async function datosEsperados(db: PrismaClient, hoy: Date): Promise<SeccionEsperadosVista> {
   try {
     const unidos = await leerTodosLosEsperadosUnidos(db, hoy);
+    registrarDescartes(unidos.descartados);
     const ids = [...new Set(unidos.unidos.map((u) => u.esperado.instrumentoId))];
     const instrumentos = ids.length === 0 ? [] : await db.instrumento.findMany({ where: { id: { in: ids } }, select: { id: true, nemotecnico: true } });
     const nemotecnicos = new Map(instrumentos.flatMap((i) => (i.nemotecnico === null ? [] : [[i.id, i.nemotecnico] as const])));

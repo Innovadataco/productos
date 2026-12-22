@@ -4,6 +4,7 @@
  * decreto, la referencia, el detalle de una regla): ninguno interpreta HTML. Cerrados por omisión, con `<details>`: funcionan sin JavaScript.
  */
 import type { ReactNode } from "react";
+import { NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/moneda";
 import {
   ETIQUETA_ESPERADO_HOJA, ETIQUETA_VENCIDO, NOTA_HOJA_DOS_CIFRAS, PROVISIONAL_SIN_TRM, RETENCION_ESTIMADA_NOTA, RETENCION_POR_CONFIRMAR,
   RETENCION_POR_DEFECTO_NOTA, SIN_CIFRA,
@@ -62,14 +63,16 @@ export function HistorialHoja({ h }: { readonly h: VistaHistorial }) {
 }
 
 // ───────────── El esperado dentro del plegable «Dividendos» (INV-SPEC-18 · F4) ─────────────
-/** Solo con la retención ya conocida (aprendida del último pago o por defecto) la cifra puede decir «neto de retención»; con la por confirmar, nada dice «neto». */
+/** Solo con la retención ya conocida Y un neto en pesos la cifra puede decir «neto de retención»; con la por confirmar, o sin cifra en pesos (USD sin TRM), nada dice «neto». */
 const NETO_DE_RETENCION = "neto de retención";
-const conRetencionConocida = (e: EsperadoVista): boolean => e.etiquetas.includes(RETENCION_ESTIMADA_NOTA) || e.etiquetas.includes(RETENCION_POR_DEFECTO_NOTA);
+const tieneNetoEnPesos = (e: EsperadoVista): boolean => e.neto !== null && e.neto !== SIN_CIFRA;
+const conRetencionConocida = (e: EsperadoVista): boolean => tieneNetoEnPesos(e) && (e.etiquetas.includes(RETENCION_ESTIMADA_NOTA) || e.etiquetas.includes(RETENCION_POR_DEFECTO_NOTA));
 /** Lo que queda por confirmar, vencido o provisional (la TRM provisional dice «provisional: …»): color de aviso, siempre con su palabra. */
 const esPorConfirmar = (t: string): boolean => t === RETENCION_POR_CONFIRMAR || t === ETIQUETA_VENCIDO || t === PROVISIONAL_SIN_TRM || t.startsWith("provisional");
 
-/** Lo que se espera recibir; sin cifra en pesos (USD sin TRM), el bruto en dólares y nunca «$ 0». */
-const valorDelEsperado = (e: EsperadoVista): string => (e.neto === SIN_CIFRA && e.bruto !== null ? e.bruto : (e.neto ?? SIN_CIFRA));
+/** Lo que se espera recibir; sin cifra en pesos (USD sin TRM), el bruto en dólares CON su salvedad en el mismo renglón, y nunca «$ 0». */
+const valorDelEsperado = (e: EsperadoVista): string =>
+  e.neto === SIN_CIFRA && e.bruto !== null ? `${e.bruto} · ${NOTA_USD_SIN_CONVERTIR}` : (e.neto ?? SIN_CIFRA);
 
 /** La fila «Esperado»: en letra normal de la lista, igual que «Estimado», y NUNCA una cifra destacada. Va en el mismo desglose que «Estimado». */
 function FilaEsperado({ e }: { readonly e: EsperadoVista }) {

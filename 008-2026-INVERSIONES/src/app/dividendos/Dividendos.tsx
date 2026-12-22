@@ -10,7 +10,7 @@ import { Diales, Pagado, Tarjeta } from "./Panel";
 import { Proyeccion } from "./Proyeccion";
 import { Usd } from "./Usd";
 import { Yahoo } from "./Yahoo";
-import { EYEBROW, PIE, TITULO, USD_TITULO as T_USD_TITULO } from "./textos-dividendos";
+import { EYEBROW, PIE, TITULO, TITULO_BLOQUE_ESPERADOS, USD_TITULO as T_USD_TITULO } from "./textos-dividendos";
 import type { SeccionEsperadosVista } from "./serializar-esperados";
 import type { VistaDividendos } from "./tipos";
 import "../_plan/plan.css";
@@ -48,7 +48,7 @@ export function Dividendos({ vista, esperados }: { readonly vista: VistaDividend
         )}
         {esperados === undefined ? null : (
           <section className="bloque" aria-labelledby="t-esperados">
-            <h2 id="t-esperados" className="sr">Esperado, estimado, no es caja</h2>
+            <h2 id="t-esperados" className="sr">{TITULO_BLOQUE_ESPERADOS}</h2>
             <Esperados seccion={esperados} />
           </section>
         )}

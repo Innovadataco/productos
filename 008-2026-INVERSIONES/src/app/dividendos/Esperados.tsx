@@ -1,11 +1,9 @@
-/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- A PROPÓSITO: a 480 px o menos cada fila de la tabla es una tarjeta (display:grid/block en el CSS) y varios navegadores
-   pierden la estructura de una <table> con ese display; los roles explícitos (table, rowgroup, row, columnheader, rowheader, cell) la conservan para el lector. */
 /**
  * INV-SPEC-18 · F4 · La sección «Esperado · estimado · no es caja» de /dividendos. Componente de servidor: sin estado, sin script, sin botones y sin tocar la base.
  * Todo texto sale de src/esperados/textos.ts o de la vista ya armada (serializar-esperados.ts) y lo escapa React; ningún HTML se interpreta.
  * - A la vista siempre: el título (h3), las dos notas, el aviso de descartes y por revisar, el vacío o el error. Solo la tabla va en un <details> CERRADO.
  * - La tabla: Especie, Fecha de pago, Valor esperado, Acciones, Cómo se calculó. A 480 px o menos cada fila es una tarjeta (misma <table>, ver dividendos.css).
- * - Un esperado NO es caja ni un total: aquí no hay ninguna cifra grande y nada de esto se suma a otra pantalla.
+ * - Un esperado NO es caja ni un total: nada de esto se suma a otra pantalla.
  */
 import { NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/moneda";
 import * as T from "@/esperados/textos";
@@ -61,6 +59,7 @@ function Calculo({ fila }: { readonly fila: EsperadoVista }) {
 
 function Fila({ fila }: { readonly fila: EsperadoVista }) {
   const [, fecha, valor, acciones, calculo] = T.ESPERADOS_COLUMNAS;
+  /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- A PROPÓSITO: a 480 px o menos cada fila de la tabla es una tarjeta (display:grid/block en el CSS) y varios navegadores pierden la estructura de una <table> con ese display; los roles explícitos la conservan para el lector. */
   return (
     <tr role="row">
       <th scope="row" role="rowheader">{fila.especie}</th>
@@ -70,11 +69,13 @@ function Fila({ fila }: { readonly fila: EsperadoVista }) {
       <td className="texto" role="cell" data-label={calculo}><Calculo fila={fila} /></td>
     </tr>
   );
+  /* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 }
 
 function Tabla({ filas }: { readonly filas: readonly EsperadoVista[] }) {
+  /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- A PROPÓSITO: a 480 px o menos cada fila de la tabla es una tarjeta (display:grid/block en el CSS) y varios navegadores pierden la estructura de una <table> con ese display; los roles explícitos la conservan para el lector. */
   return (
-    <div className="tabla" role="region" aria-label={ETIQUETA_TABLA} tabIndex={0}>
+    <div className="tabla tabla-esperados" role="region" aria-label={ETIQUETA_TABLA} tabIndex={0}>
       <table className="t-esperado" role="table">
         <caption className="sr">{ETIQUETA_TABLA}</caption>
         <thead role="rowgroup">
@@ -86,6 +87,7 @@ function Tabla({ filas }: { readonly filas: readonly EsperadoVista[] }) {
       </table>
     </div>
   );
+  /* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 }
 
 function Cuerpo({ seccion }: { readonly seccion: Extract<SeccionEsperadosVista, { tipo: "OK" }> }) {

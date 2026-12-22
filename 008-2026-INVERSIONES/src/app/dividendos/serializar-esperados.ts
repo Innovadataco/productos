@@ -61,12 +61,18 @@ const NOTA_DE_RETENCION: Readonly<Record<EsperadoLeido["retencionOrigen"], strin
   SIN_DATO: T.RETENCION_POR_CONFIRMAR,
 };
 
+/** La nota de retención. Sin valor en pesos (USD sin ninguna TRM) no hay descuento aplicado: ni «estimada» ni «por defecto»; solo «por confirmar» se queda. */
+function notaDeRetencion(e: EsperadoLeido, sinConvertir: boolean): readonly string[] {
+  if (sinConvertir && e.retencionOrigen !== "SIN_DATO") return [];
+  return [NOTA_DE_RETENCION[e.retencionOrigen]];
+}
+
 /** Las etiquetas de la fila, sin repetir, en el orden: moneda y TRM, retención, vencido. Salen de los campos del esperado. */
 function etiquetasDe(u: Unido): readonly string[] {
   const e = u.esperado;
-  const sinConvertir = e.monedaDecreto === "USD" && e.brutoCop === null ? [NOTA_USD_SIN_CONVERTIR] : [];
+  const sinConvertir = e.monedaDecreto === "USD" && e.brutoCop === null;
   const vencido = u.vencido ? [T.ETIQUETA_VENCIDO] : [];
-  return [...new Set([...sinConvertir, ...etiquetasDeTrm(e), NOTA_DE_RETENCION[e.retencionOrigen], ...vencido])];
+  return [...new Set([...(sinConvertir ? [NOTA_USD_SIN_CONVERTIR] : []), ...etiquetasDeTrm(e), ...notaDeRetencion(e, sinConvertir), ...vencido])];
 }
 
 function bruto(e: EsperadoLeido): string | null {
@@ -75,7 +81,8 @@ function bruto(e: EsperadoLeido): string | null {
   return dolares(e.bruto.toFixed());
 }
 
-function aFila(u: Unido, nemotecnicos: ReadonlyMap<string, string>): EsperadoVista {
+/** La fila de UN esperado unido a su decreto: pura, y la única manera de armar una fila (la usan la sección de /dividendos y la hoja, cada una desde su unido). */
+export function aFila(u: Unido, nemotecnicos: ReadonlyMap<string, string>): EsperadoVista {
   const e = u.esperado;
   return {
     clave: e.clave,

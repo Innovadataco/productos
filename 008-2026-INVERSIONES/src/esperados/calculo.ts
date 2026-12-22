@@ -13,7 +13,7 @@ import { deCantidad, multiplicar } from "./montos";
 import { aplicarRetencion } from "./retencion";
 import { PROVISIONAL_SIN_TRM, RETENCION_POR_CONFIRMAR, etiquetaProvisional } from "./textos";
 import { convertirConTrm } from "./trm";
-import type { DecretoDeEsperado, EntradaCalculo, Esperado, EstadoEsperado, MotivoRevisarEsperado } from "./tipos";
+import type { DecretoDeEsperado, EntradaCalculo, Esperado, EstadoEsperado, MotivoRevisarEsperado, RetencionEstimada, TrmLeida } from "./tipos";
 
 /** La estimación de la retención entra al cálculo por aquí: así quien arma las entradas (objetivos.ts) no abre otro módulo con el nombre de una columna vieja de dividendo (candado columnas-viejas). */
 export { estimarRetencion } from "./retencion";
@@ -23,7 +23,7 @@ interface Veredicto {
   readonly motivo: MotivoRevisarEsperado | null;
 }
 
-type MontosDe = Pick<Esperado,
+export type MontosDe = Pick<Esperado,
   "bruto" | "brutoCop" | "retencionCop" | "netoCop" | "retencionOrigen" | "retencionTasa" | "trmValor" | "trmDesde" | "provisional" | "etiquetas">;
 
 /** Entre varias vigentes (un decreto repetido) se usa la de mayor versión y, a igual versión, la de menor id: siempre la misma. */
@@ -58,11 +58,13 @@ const sinMontos = (): MontosDe => ({
   trmValor: null, trmDesde: null, provisional: false, etiquetas: [],
 });
 
-/** Los montos de un esperado que sí se afirma: bruto, pesos (con la TRM si es USD), retención y las etiquetas que aplican. */
-function montosDe(entrada: EntradaCalculo, decreto: DecretoDeEsperado, cantidad: bigint): MontosDe {
+/**
+ * Los montos de un esperado que sí se afirma: bruto, pesos (con la TRM si es USD), retención y las etiquetas que aplican. Es LA cuenta: la usan el cálculo y la
+ * unión (union.ts), que con ella rehace los montos guardados y los cruza antes de pintarlos; así no hay dos cuentas ni dos redondeos.
+ */
+export function montosEsperadosDe(decreto: DecretoDeEsperado, cantidad: bigint, trm: TrmLeida | null, retencionEstimada: RetencionEstimada): MontosDe {
   const bruto = multiplicar(decreto.valorPorAccion, deCantidad(cantidad));
-  const conversion = convertirConTrm(bruto, decreto.moneda, entrada.trm);
-  const { retencionEstimada } = entrada;
+  const conversion = convertirConTrm(bruto, decreto.moneda, trm);
   const enPesos = conversion.brutoCop === null ? null : aplicarRetencion(conversion.brutoCop, retencionEstimada);
   const etiquetas = [
     ...(conversion.provisional ? [conversion.trmDesde === null ? PROVISIONAL_SIN_TRM : etiquetaProvisional(conversion.trmDesde)] : []),
@@ -82,7 +84,7 @@ export function calcularEsperado(entrada: EntradaCalculo): Esperado {
   const decreto = vigentes[0]!;
   const { cantidad, fija } = cantidadQueCobra(entrada, decreto);
   const veredicto = veredictoDe(vigentes, cantidad);
-  const montos = veredicto.estado === "ESPERADO" ? montosDe(entrada, decreto, cantidad) : sinMontos();
+  const montos = veredicto.estado === "ESPERADO" ? montosEsperadosDe(decreto, cantidad, entrada.trm, entrada.retencionEstimada) : sinMontos();
   return {
     ...veredicto,
     instrumentoId: decreto.instrumentoId, tipoDividendo: decreto.tipo, fechaAnuncio: decreto.fechaAnuncio, cuota: decreto.cuota,

@@ -161,7 +161,7 @@ describe("la unión con el próximo: por id Y por versión del decreto", () => {
   });
 
   it("la vista sigue siendo solo texto (sin Decimal, Date ni bigint) y se puede serializar", async () => {
-    const { estado } = await cargar({ esperados: [esperadoDe(aprendidaEnPesos({ retencionCop: D("150.00"), netoCop: D("1350.00") }))] });
+    const { estado } = await cargar({ esperados: [esperadoDe(aprendidaEnPesos({ retencionCop: D("120.00"), netoCop: D("1380.00") }))] });
     expect(noEsTexto(estado)).toEqual([]);
     expect(() => JSON.stringify(estado)).not.toThrow();
   });
@@ -179,7 +179,7 @@ describe("el tope de bytes con el máximo de próximos", () => {
   const proximos = Array.from({ length: N }, (_, k) =>
     proximo({ id: `dec-${k}`, version: 1, cuota: (k % 12) + 1, fechaAnuncio: new Date(Date.UTC(2027, 4, 1 + k)), fechaEx: new Date(Date.UTC(2027, 6, 1 + k)), fechaPago: new Date(Date.UTC(2027, 7, 1 + k)), referenciaOficial: `sfc:FICT-${k}` }));
   const esperados = proximos.map((p) =>
-    esperadoDe({ decretoId: p.id, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaDerecho: p.fechaEx, fechaPago: p.fechaPago, ...(p.cuota % 2 === 0 ? aprendidaEnPesos({ retencionCop: D("150.00"), netoCop: D("1350.00") }) : {}) }));
+    esperadoDe({ decretoId: p.id, fechaAnuncio: p.fechaAnuncio, cuota: p.cuota, fechaDerecho: p.fechaEx, fechaPago: p.fechaPago, ...(p.cuota % 2 === 0 ? aprendidaEnPesos({ retencionCop: D("120.00"), netoCop: D("1380.00") }) : {}) }));
 
   it("con 60 próximos, cada uno con su esperado: la hoja carga (no pasa el tope), cada próximo lo trae y la vista pesa poco más que sin ellos", async () => {
     const sin = await cargar({ proximos });
