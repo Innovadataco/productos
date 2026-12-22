@@ -10,7 +10,6 @@ import { dolares, NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/mone
 import type { EsperadoLeido, EsperadoUnido, ResultadoUnion } from "@/esperados/unidos";
 import * as T from "@/esperados/textos";
 import { diaIso } from "@/esperados/trm";
-import { textoPesos } from "@/operar/simulador/textos";
 import { cantidadEs } from "@/plan/edicion/formato";
 import { fechaEnBogota } from "@/precios/horario";
 import { fecha } from "../tablero/formato";
@@ -40,7 +39,20 @@ export type SeccionEsperadosVista =
 type Unido = EsperadoUnido<EsperadoLeido>;
 
 const dia = (d: Date): string => fecha(diaIso(d));
-const montoEnPesos = (d: EsperadoLeido["brutoCop"]): string | null => (d === null ? null : textoPesos(d));
+type Decimal = NonNullable<EsperadoLeido["brutoCop"]>;
+const MILES = /\B(?=(\d{3})+(?!\d))/g;
+const ESCALA = 2;
+/** ROUND_HALF_UP de Decimal.js, como número: este módulo es solo texto y no importa el cliente de la base (lo exige esperados-vista.test.ts). */
+const REDONDEO = 4;
+
+/** Todo importe en pesos de un esperado: «$ 1.234.567,00». Siempre dos decimales (HALF_UP, con Decimal y sin pasar por Number); miles con «.» y decimales con «,». */
+export function pesosFijos(valor: Decimal): string {
+  const redondeado = valor.toDecimalPlaces(ESCALA, REDONDEO);
+  const [entero, fraccion] = redondeado.abs().toFixed(ESCALA).split(".");
+  return "$ " + entero!.replace(MILES, ".") + "," + fraccion;
+}
+
+const montoEnPesos = (d: EsperadoLeido["brutoCop"]): string | null => (d === null ? null : pesosFijos(d));
 
 /** Las acciones que cobran; si todavía pueden cambiar (la ex no ha llegado), lo dice. */
 function textoAcciones(e: EsperadoLeido): string {

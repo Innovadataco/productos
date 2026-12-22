@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dolares, NOTA_USD_SIN_CONVERTIR } from "@/datos-oficiales/decretos/moneda";
 import { diaIso } from "@/esperados/trm";
 import { PROVISIONAL_SIN_TRM, RETENCION_ESTIMADA_NOTA, RETENCION_POR_CONFIRMAR, etiquetaProvisional } from "@/esperados/textos";
-import { textoPesos } from "@/operar/simulador/textos";
 import { fecha } from "@/app/tablero/formato";
 import { D, dia, FICT_A } from "../esperados/apoyo";
 import {
@@ -157,16 +156,16 @@ describe("la fila: datos, fechas y acciones", () => {
 describe("pesos: COP con retención APRENDIDA, POR_DEFECTO y SIN_DATO", () => {
   it("APRENDIDA: bruto, retención y neto en pesos con textoPesos y la nota de la retención estimada; sin «por confirmar»", async () => {
     const f = await unica(resultado([unido(aprendidaEnPesos())]));
-    expect(f.bruto).toBe(textoPesos(D("1750.00")));
-    expect(f.retencion).toBe(textoPesos(D("140.00")));
-    expect(f.neto).toBe(textoPesos(D("1610.00")));
+    expect(f.bruto).toBe("$ 1.750,00");
+    expect(f.retencion).toBe("$ 140,00");
+    expect(f.neto).toBe("$ 1.610,00");
     expect(f.etiquetas).toContain(RETENCION_ESTIMADA_NOTA);
     expect(f.etiquetas).not.toContain(RETENCION_POR_CONFIRMAR);
   });
 
   it("POR_DEFECTO: lleva la nota de la retención por defecto (no la de «último pago») y tampoco «por confirmar»", async () => {
     const f = await unica(resultado([unido(porDefectoEnPesos())]));
-    expect(f.neto).toBe(textoPesos(D("1627.50")));
+    expect(f.neto).toBe("$ 1.627,50");
     expect(f.etiquetas).toContain(textoNuevo("RETENCION_POR_DEFECTO_NOTA"));
     expect(f.etiquetas).not.toContain(RETENCION_ESTIMADA_NOTA);
     expect(f.etiquetas).not.toContain(RETENCION_POR_CONFIRMAR);
@@ -175,7 +174,7 @@ describe("pesos: COP con retención APRENDIDA, POR_DEFECTO y SIN_DATO", () => {
   it("SIN_DATO: el valor es el bruto, dice «sin retención: por confirmar» y ningún texto de la fila usa la palabra «neto»", async () => {
     const f = await unica(resultado([unido()]));
     expect(f.neto).toBe(f.bruto);
-    expect(f.bruto).toBe(textoPesos(D("1750.00")));
+    expect(f.bruto).toBe("$ 1.750,00");
     expect(f.etiquetas).toContain(RETENCION_POR_CONFIRMAR);
     for (const t of textosDe(f)) expect(t, `«${t}» no puede llamar neto a lo que no tiene retención`).not.toMatch(/neto/i);
   });
@@ -191,7 +190,7 @@ describe("pesos: COP con retención APRENDIDA, POR_DEFECTO y SIN_DATO", () => {
 describe("dólares: con TRM provisional, con la TRM del día y sin ninguna", () => {
   it("USD con la TRM de otro día: el bruto convertido en pesos con textoPesos y la etiqueta «provisional: TRM del <fecha>»", async () => {
     const f = await unica(resultado([unido(usdProvisional())]));
-    expect(f.bruto).toBe(textoPesos(D("100012.50")));
+    expect(f.bruto).toBe("$ 100.012,50");
     expect(f.etiquetas).toContain(etiquetaProvisional(dia("2028-03-15")));
     expect(f.etiquetas).toContain(RETENCION_POR_CONFIRMAR);
   });
@@ -311,7 +310,7 @@ describe("USD sin TRM con retención aprendida o por defecto: la fila no promete
   it("control (hoy): COP con retención aprendida y neto en pesos SÍ lleva la nota de retención estimada", async () => {
     const f = await unica(resultado([unido(aprendidaEnPesos())]));
     expect(f.etiquetas).toContain(RETENCION_ESTIMADA_NOTA);
-    expect(f.neto).toBe(textoPesos(D("1610.00")));
+    expect(f.neto).toBe("$ 1.610,00");
   });
 
   it.each([
@@ -328,7 +327,7 @@ describe("USD sin TRM con retención aprendida o por defecto: la fila no promete
 
   it("USD CON TRM provisional y retención aprendida: hay neto en pesos y la nota sí sale (la regla es «sin neto en pesos», no «USD»)", async () => {
     const f = await unica(resultado([unido(usdProvisional({ retencionOrigen: "APRENDIDA", retencionTasa: D("0.08"), retencionCop: D("8001.00"), netoCop: D("92011.50") }))]));
-    expect(f.neto).toBe(textoPesos(D("92011.50")));
+    expect(f.neto).toBe("$ 92.011,50");
     expect(f.etiquetas).toContain(RETENCION_ESTIMADA_NOTA);
   });
 
@@ -415,7 +414,7 @@ describe("`aFila`: la fila de UN unido, exportada", () => {
     const f = (await aFila())(u, NEMOS);
     expect(f.clave).toBe(u.esperado.clave);
     expect(f.especie).toBe("FICT-A");
-    expect(f.neto).toBe(textoPesos(D("1200.00")));
+    expect(f.neto).toBe("$ 1.200,00");
   });
 
   it("es la misma fila que `aVistaEsperados` arma para ese unido, en todos los casos de la sección (una sola manera de armar una fila)", async () => {
