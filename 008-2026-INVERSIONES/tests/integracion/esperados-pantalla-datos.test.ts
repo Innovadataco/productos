@@ -73,7 +73,7 @@ describe("datosEsperados: solo lo unido a su decreto vigente", () => {
     expect(descartados.filter((c) => c === "ESPECIE_DISTINTA"), "la fila ajena se descarta por especie").toHaveLength(1);
     expect(unidas.unidos.map((u) => u.esperado.clave)).not.toContain(claveAjena);
     expect(r.filas).toHaveLength(unidas.unidos.length);
-    expect(r.vacio).toBe(false);
+    expect(r.vacio).toBeNull();
     expect(comoTexto(r.filas)).not.toContain(idFilaAjena);
     sinNinguno(comoTexto(r.filas), [claveAjena, idFilaAjena, e.decretoDeBId], "filas");
     // El aviso dice cuántos se descartaron con la frase de la constante (sin ids ni valores) y, si hay por revisar, también cuántos.
@@ -93,7 +93,7 @@ describe("datosEsperados: solo lo unido a su decreto vigente", () => {
     if (unidas.descartados.length === 1) expect(comoTexto(r.aviso)).toContain(avisos.descartados(1));
   });
 
-  it("solo con esperados del escenario hay filas: `vacio` es false y cada fila viene sin ids ni claves", async () => {
+  it("solo con esperados del escenario hay filas: `vacio` es null y cada fila viene sin ids ni claves", async () => {
     const datosEsperados = await cargarDatosEsperados();
     const r = await datosEsperados(db, e.hoy);
     if (r.tipo !== "OK") throw new Error("datosEsperados devolvió ERROR con la base sana");

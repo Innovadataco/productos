@@ -27,7 +27,7 @@ import {
   avisoInsuficiente, avisoSinPosicion, ERROR_PROYECCION, ESTIMADO, HOY, MOTIVO_INSUFICIENTE, ROTULOS, SIN_DECRETOS, SIN_POSICION, SIN_REGLA, textoRechazo, textoSinProyeccion, unaOVarias,
 } from "./textos";
 import { masRecientes, TOPE_CIERRES_VISTA, TOPE_FECHAS_EX_VISTA, TOPE_ORDENES_VISTA } from "./tope";
-import type { CifraVista, LineaVista, RenglonesVista, RenglonProyeccionVista, VistaHoja, VistaProyeccion } from "./tipos-vista";
+import type { CifraVista, EsperadosPorDecreto, LineaVista, RenglonesVista, RenglonProyeccionVista, VistaHoja, VistaProyeccion } from "./tipos-vista";
 import type { Prisma } from "@prisma/client";
 
 export type { EstadoHoja, VistaHoja } from "./tipos-vista";
@@ -48,6 +48,8 @@ export interface EntradaVistaHoja {
   readonly datos: DatosEspecie;
   readonly yahoo: PrecioActualEntrada | null;
   readonly calculo: CalculoHoja;
+  /** Los esperados de la especie por decreto (INV-SPEC-18 · F4); sin ellos, cada próximo trae `esperado: null`. */
+  readonly esperados?: EsperadosPorDecreto;
 }
 
 /** El precio actual con el que se proyecta y el día al que corresponde: el de Yahoo (de hoy) o el último cierre con su fecha; sin ninguno, null. */
@@ -173,7 +175,7 @@ function estadoDe(e: Encabezado, nemo: string): Pick<VistaHoja, "estado" | "avis
 /** Una cifra sin valor cuyo motivo ya dice el aviso queda en «—» sin nota; si su motivo es otro, lo conserva. */
 const sinRepetir = (c: CifraVista, motivo: string | null): CifraVista => (c.valor === null && motivo !== null && c.nota === motivo ? { ...c, nota: "" } : c);
 
-export function armarVistaHoja({ datos, yahoo, calculo }: EntradaVistaHoja): VistaHoja {
+export function armarVistaHoja({ datos, yahoo, calculo, esperados }: EntradaVistaHoja): VistaHoja {
   const e = armarEncabezado(datos, yahoo);
   const nemo = datos.instrumento.nemotecnico ?? datos.instrumento.nombre;
   const estado = estadoDe(e, nemo);
@@ -187,7 +189,7 @@ export function armarVistaHoja({ datos, yahoo, calculo }: EntradaVistaHoja): Vis
     grafica: graficaDe(datos, e),
     renglones: { dividendo: renglonDividendo(datos), plan: renglonPlan(datos), proyeccion: renglonProyeccion(calculo) },
     historial: armarVistaHistorial(datos, desglose),
-    dividendos: armarVistaDividendos(datos),
+    dividendos: armarVistaDividendos(datos, esperados),
     comportamiento: armarVistaComportamiento(datos, analisis),
     plan: armarVistaPlan(datos),
     proyeccion: proyeccionDe(calculo),

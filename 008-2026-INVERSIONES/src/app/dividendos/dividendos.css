@@ -53,3 +53,35 @@ html:has(main.dividendos) { scroll-padding-top: 304px; }
 .dividendos details > summary { cursor: pointer; font-weight: 600; color: var(--gold); padding: 8px 0; min-height: 44px; display: flex; align-items: center; }
 .dividendos details > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .dividendos table { min-width: 560px; }
+
+/* INV-SPEC-18 · F4 · sección «Esperado · estimado · no es caja». Estilo aprobado en el boceto del 22-dic-2026. Los colores son los mismos tokens de arriba (claro y oscuro salen del tema).
+   Por encima de 480 px: tabla de 720 px como mínimo, con su propio scroll horizontal dentro de .tabla; celdas arriba, no al medio. */
+.dividendos table.t-esperado { min-width: 720px; }
+.dividendos .t-esperado td, .dividendos .t-esperado th[scope="row"] { vertical-align: top; }
+.dividendos .t-esperado td.texto { min-width: 250px; }
+.dividendos .t-esperado td.valor { font-size: 15px; }
+/* Chips multilínea: radio fijo de 10 px (una línea se ve igual de redonda; dos o más no se vuelven un óvalo; nunca 999). */
+.dividendos .t-esperado .chip { border-radius: 10px; }
+/* «puede cambiar hasta la fecha ex» (y el bruto en dólares sin TRM): línea de texto pequeña bajo la cifra, NO un chip. */
+.dividendos .ex-aviso { display: block; max-width: 150px; margin: 2px 0 0 auto; font-family: var(--body); font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--muted); white-space: normal; text-align: right; }
+.dividendos .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.dividendos .chips .chip { margin: 2px 0; }
+.dividendos .calc { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+
+/* A 480 px o menos NO hay tabla con scroll: cada fila es una tarjeta (misma <table>; los roles ARIA explícitos de Esperados.tsx conservan su estructura con display:block y display:grid).
+   Arriba, la especie (18 px) y la fecha de pago; debajo, el valor esperado a 30 px y completo dentro de la ventana; luego «Acciones» y «Cómo se calculó», cada uno con su etiqueta
+   (data-label con ::before y texto alternativo vacío: el lector ya oye el encabezado). El encabezado de columnas queda oculto a la vista y presente para el lector. */
+@media (max-width: 480px) {
+  .dividendos details > .tabla { overflow: visible; background: none; border: 0; border-radius: 0; }
+  .dividendos table.t-esperado, .dividendos .t-esperado tbody { display: block; width: 100%; min-width: 0; }
+  .dividendos .t-esperado thead { display: block; position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dividendos .t-esperado tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "esp fecha" "valor valor" "acc acc" "como como"; gap: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 0 0 12px; }
+  .dividendos .t-esperado th[scope="row"] { grid-area: esp; display: block; padding: 0; border: 0; font-size: 18px; line-height: 1.2; align-self: baseline; overflow-wrap: anywhere; }
+  .dividendos .t-esperado td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+  .dividendos .t-esperado td::before { content: attr(data-label); content: attr(data-label) / ""; display: block; font-family: var(--body); font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); line-height: 1.4; }
+  .dividendos .t-esperado td.fecha { grid-area: fecha; text-align: right; font-size: 14px; white-space: nowrap; }
+  .dividendos .t-esperado td.valor { grid-area: valor; font-size: 30px; line-height: 1.1; margin: 2px 0 4px; }
+  .dividendos .t-esperado td.acc { grid-area: acc; font-size: 15px; }
+  .dividendos .t-esperado td.texto { grid-area: como; max-width: none; font-size: 13px; }
+  .dividendos .ex-aviso { max-width: none; margin: 0; text-align: left; }
+}

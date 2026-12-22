@@ -50,7 +50,7 @@ const SELECCION_ESPERADO = {
   clave: true, version: true, estado: true, motivo: true, instrumentoId: true, tipoDividendo: true, fechaAnuncio: true, cuota: true,
   decretoId: true, decretoVersion: true, monedaDecreto: true, valorPorAccion: true, fechaDerecho: true, fechaPago: true, cantidad: true,
   cantidadFija: true, bruto: true, brutoCop: true, retencionCop: true, netoCop: true, retencionOrigen: true, retencionTasa: true,
-  trmValor: true, trmDesde: true, provisional: true,
+  trmValor: true, trmDesde: true, provisional: true, calculadoEn: true,
 } as const satisfies Prisma.MovimientoEsperadoSelect;
 
 type FilaEsperado = Prisma.MovimientoEsperadoGetPayload<{ select: typeof SELECCION_ESPERADO }>;
@@ -64,7 +64,10 @@ function etiquetasDe(f: FilaEsperado): readonly string[] {
   ];
 }
 
-const aGuardado = (f: FilaEsperado): EsperadoGuardado => ({
+/** Un esperado guardado tal como se lee: además de lo que `planificar` entiende, cuándo se calculó (lo pone la base; la pantalla lo muestra). */
+export type EsperadoLeido = EsperadoGuardado & { readonly calculadoEn: Date };
+
+const aGuardado = (f: FilaEsperado): EsperadoLeido => ({
   ...f,
   motivo: f.motivo as MotivoRevisarEsperado | null,
   retencionOrigen: f.retencionOrigen as OrigenRetencion,
@@ -72,10 +75,10 @@ const aGuardado = (f: FilaEsperado): EsperadoGuardado => ({
 });
 
 /** Los esperados VIGENTES (reemplazadoEn nulo) de esas especies; sin especies, ninguno. */
-export async function leerEsperados(db: LectorEsperados, instrumentoIds: readonly string[]): Promise<readonly EsperadoGuardado[]> {
+export async function leerEsperados(db: LectorEsperados, instrumentoIds: readonly string[]): Promise<readonly EsperadoLeido[]> {
   if (instrumentoIds.length === 0) return [];
   const filas = await db.movimientoEsperado.findMany({
-    where: { tipo: TIPO_ESPERADO, reemplazadoEn: null, instrumentoId: { in: [...instrumentoIds] } },
+    where: { tipo: { equals: TIPO_ESPERADO }, reemplazadoEn: null, instrumentoId: { in: [...instrumentoIds] } },
     select: SELECCION_ESPERADO,
     orderBy: [{ instrumentoId: "asc" }, { clave: "asc" }],
   });

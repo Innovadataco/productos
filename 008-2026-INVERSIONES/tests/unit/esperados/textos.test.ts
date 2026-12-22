@@ -13,8 +13,8 @@ describe("los textos exactos", () => {
     expect(T.TITULO_SECCION).toBe("Esperado · estimado · no es caja");
   });
 
-  it("la etiqueta de la retención sin dato: «retención por confirmar»", () => {
-    expect(T.RETENCION_POR_CONFIRMAR).toBe("retención por confirmar");
+  it("la etiqueta de la retención sin dato: «sin retención: por confirmar»", () => {
+    expect(T.RETENCION_POR_CONFIRMAR).toBe("sin retención: por confirmar");
   });
 
   it("la nota de la retención: «retención estimada (bruto − neto del último pago)» (con el signo menos, U+2212)", () => {
@@ -83,7 +83,7 @@ describe("las etiquetas del cálculo usan esos textos", () => {
     expect(e.etiquetas.join("|")).not.toMatch(/provisional/);
   });
 
-  it("retención SIN_DATO: «retención por confirmar»; con retención aprendida: no", () => {
+  it("retención SIN_DATO: «sin retención: por confirmar»; con retención aprendida: no", () => {
     expect(calcularEsperado(entrada()).etiquetas).toContain(T.RETENCION_POR_CONFIRMAR);
     expect(calcularEsperado(entrada({ retencionEstimada: aprendida("0.08") })).etiquetas).not.toContain(T.RETENCION_POR_CONFIRMAR);
   });

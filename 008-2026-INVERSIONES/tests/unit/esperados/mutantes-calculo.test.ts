@@ -90,7 +90,7 @@ describe("ramas de error de calcularEsperado (contrato)", () => {
 });
 
 describe("retención SIN_DATO con decreto en USD", () => {
-  it("con la TRM del día: bruto en pesos, retención nula, neto = bruto y la etiqueta «retención por confirmar» (sin provisional)", () => {
+  it("con la TRM del día: bruto en pesos, retención nula, neto = bruto y la etiqueta «sin retención: por confirmar» (sin provisional)", () => {
     const r = calcularEsperado(entrada({ decretos: [decreto({ moneda: "USD", valorPorAccion: D("0.25") })], trm: trmDelDia("4000"), retencionEstimada: SIN_RETENCION }));
     expect([r.estado, r.brutoCop?.toFixed(2), r.retencionCop, r.netoCop?.toFixed(2), r.retencionOrigen, r.retencionTasa, r.provisional]).toEqual(["ESPERADO", "100000.00", null, "100000.00", "SIN_DATO", null, false]);
     expect(r.etiquetas).toEqual([RETENCION_POR_CONFIRMAR]);

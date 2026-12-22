@@ -2,18 +2,21 @@
  * Pantalla /dividendos: lo cobrado, lo decretado y lo que dice Yahoo (fuente NO oficial), solo para el dueño. Componente de servidor: sin estado,
  * sin formularios ni botones (el horizonte de la proyección son enlaces con ?h=). Todo viene ya en texto (serializar.ts). Las tablas viven dentro
  * de <details> cerrados, con su caption y sus th scope; las tarjetas de Yahoo dicen «Fuente no oficial» y, si algo no cuadra, «por verificar».
+ * La sección de esperados (prop `esperados`, opcional) va antes de la proyección y no cambia ninguna cifra: sin la prop, la pantalla es la de siempre.
  */
 import { Encabezado } from "../_plan/Encabezado";
+import { Esperados } from "./Esperados";
 import { Diales, Pagado, Tarjeta } from "./Panel";
 import { Proyeccion } from "./Proyeccion";
 import { Usd } from "./Usd";
 import { Yahoo } from "./Yahoo";
 import { EYEBROW, PIE, TITULO, USD_TITULO as T_USD_TITULO } from "./textos-dividendos";
+import type { SeccionEsperadosVista } from "./serializar-esperados";
 import type { VistaDividendos } from "./tipos";
 import "../_plan/plan.css";
 import "./dividendos.css";
 
-export function Dividendos({ vista }: { readonly vista: VistaDividendos }) {
+export function Dividendos({ vista, esperados }: { readonly vista: VistaDividendos; readonly esperados?: SeccionEsperadosVista }) {
   return (
     <>
       {/* Explícito: /dividendos es solo del dueño (exigirDueno en la página), y ve «Dividendos» y «Configuración». */}
@@ -41,6 +44,12 @@ export function Dividendos({ vista }: { readonly vista: VistaDividendos }) {
           <section className="bloque" aria-labelledby="t-usd">
             <h2 id="t-usd" className="sr">{T_USD_TITULO}</h2>
             <Usd bloque={vista.enUsd} />
+          </section>
+        )}
+        {esperados === undefined ? null : (
+          <section className="bloque" aria-labelledby="t-esperados">
+            <h2 id="t-esperados" className="sr">Esperado, estimado, no es caja</h2>
+            <Esperados seccion={esperados} />
           </section>
         )}
         <section className="bloque" aria-labelledby="t-proyeccion">

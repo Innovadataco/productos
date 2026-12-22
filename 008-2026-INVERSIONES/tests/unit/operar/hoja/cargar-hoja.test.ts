@@ -9,12 +9,14 @@ import { bytesDeLaVista, TOPE_BYTES_VISTA_HOJA } from "@/app/operar/hoja/tope";
 import { datosCompletos, datosSinCierres, HOY, ID } from "./apoyo-vista.ficticio";
 
 const m = vi.hoisted(() => ({
-  datosDeHoja: vi.fn(), conTurno: vi.fn(), leerVigentesDelDia: vi.fn(), leerAnalisis: vi.fn(),
+  datosDeHoja: vi.fn(), conTurno: vi.fn(), leerVigentesDelDia: vi.fn(), leerAnalisis: vi.fn(), esperadosDeLaHoja: vi.fn(),
 }));
 vi.mock("@/app/operar/hoja/datos", () => ({ datosDeHoja: m.datosDeHoja }));
 vi.mock("@/app/proyecciones/turno", () => ({ conTurno: m.conTurno }));
 vi.mock("@/precios/intradia/vigente", () => ({ leerVigentesDelDia: m.leerVigentesDelDia }));
 vi.mock("@/app/operar/hoja/analisis", () => ({ leerAnalisisDelPortafolio: m.leerAnalisis }));
+// Esta prueba pasa `DB = {}`: la lectura de los esperados (INV-SPEC-18 · F4) se dobla aquí y se prueba aparte, con una base falsa, en esperados-hoja.test.ts.
+vi.mock("@/app/operar/hoja/esperados", () => ({ esperadosDeLaHoja: m.esperadosDeLaHoja }));
 
 import { cargarHoja } from "@/app/operar/hoja/cargar";
 import { analisisDe } from "./apoyo-vista.ficticio";
@@ -31,6 +33,7 @@ beforeEach(() => {
   m.datosDeHoja.mockResolvedValue({ tipo: "OK", valor: datosCompletos() });
   m.leerVigentesDelDia.mockResolvedValue([barra]);
   m.leerAnalisis.mockResolvedValue({ tipo: "OK", valor: analisisDe() });
+  m.esperadosDeLaHoja.mockResolvedValue(new Map());
   m.conTurno.mockImplementation(async (_k: string, _t: number, tarea: () => Promise<unknown>) => ({ ok: true, valor: await tarea() }));
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });

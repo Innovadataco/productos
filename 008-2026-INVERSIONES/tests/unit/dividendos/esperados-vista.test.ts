@@ -1,6 +1,6 @@
 // INV-SPEC-18 · F4 (ROJO) · el serializador de los movimientos esperados para /dividendos: `aVistaEsperados(resultado, nemotecnicos, hoy)` → `SeccionEsperadosVista`.
 // Puro (sin base, reloj ni `@prisma/client`) y solo texto (sin Decimal, Date ni bigint). Reglas: COP con retención APRENDIDA dice de dónde sale; SIN_DATO pone el
-// neto igual al bruto pero lo llama «retención por confirmar» y NUNCA «neto»; USD con TRM provisional dice de qué día es; USD sin ninguna TRM muestra el bruto en
+// neto igual al bruto pero lo llama «sin retención: por confirmar» y NUNCA «neto»; USD con TRM provisional dice de qué día es; USD sin ninguna TRM muestra el bruto en
 // dólares y «—» de neto (nunca «$ 0»); lo vencido lo dice; los descartes y lo por revisar van al aviso solo con su conteo. Los textos se IMPORTAN de
 // `@/esperados/textos` (los nuevos, por nombre): nada de frases copiadas aquí. `datosEsperados` (datos.ts) lee y arma, y un fallo de la lectura se vuelve un ERROR sin
 // el mensaje del sistema. Controles positivos: los que no dependen de lo nuevo (fábricas, recorrido de «solo texto», lo que ya hace el cálculo) pasan hoy.
@@ -172,7 +172,7 @@ describe("pesos: COP con retención APRENDIDA, POR_DEFECTO y SIN_DATO", () => {
     expect(f.etiquetas).not.toContain(RETENCION_POR_CONFIRMAR);
   });
 
-  it("SIN_DATO: el valor es el bruto, dice «retención por confirmar» y ningún texto de la fila usa la palabra «neto»", async () => {
+  it("SIN_DATO: el valor es el bruto, dice «sin retención: por confirmar» y ningún texto de la fila usa la palabra «neto»", async () => {
     const f = await unica(resultado([unido()]));
     expect(f.neto).toBe(f.bruto);
     expect(f.bruto).toBe(textoPesos(D("1750.00")));

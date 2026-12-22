@@ -46,7 +46,7 @@ const fila = (c: Partial<EsperadoVista> = {}): EsperadoVista => ({
   clave: "k1", especie: "FICT-A", cuota: "1", fechaEx: "10-mar-2028", fechaPago: "14-abr-2028", acciones: "311", bruto: "$ 1.750", retencion: null, neto: "$ 1.750",
   calculado: "CALCULADO-FICT 16-mar-2028", etiquetas: [RETENCION_POR_CONFIRMAR], vencido: false, ...c,
 });
-/** Tres filas: retención por confirmar, retención estimada y vencida. Perezosa: usa un texto nuevo que aún no existe. */
+/** Tres filas: sin retención: por confirmar, retención estimada y vencida. Perezosa: usa un texto nuevo que aún no existe. */
 const filas = (): EsperadoVista[] => [
   fila(),
   fila({ clave: "k2", especie: "FICT-B", fechaPago: "20-may-2028", acciones: "40", bruto: "$ 800", retencion: "$ 64", neto: "$ 736", etiquetas: [RETENCION_ESTIMADA_NOTA] }),
@@ -152,7 +152,7 @@ describe("Esperados · la sección con filas", () => {
     });
   });
 
-  it("una fila con retención por confirmar NO usa la palabra «neto»; una con retención estimada sí puede decir de dónde sale", async () => {
+  it("una fila con sin retención: por confirmar NO usa la palabra «neto»; una con retención estimada sí puede decir de dónde sale", async () => {
     const filasDom = [...(await pintar(ok())).querySelectorAll("tbody tr")];
     expect(texto(filasDom[0]!)).toContain(RETENCION_POR_CONFIRMAR);
     expect(texto(filasDom[0]!)).not.toMatch(/neto/i);

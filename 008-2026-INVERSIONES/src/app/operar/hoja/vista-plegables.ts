@@ -23,7 +23,7 @@ import {
   ETIQUETAS_RANGO, SIN_DIVIDENDOS, SIN_HISTORIAL_INCOMPLETA, SIN_HISTORIAL_MOVIMIENTOS, SIN_PLAN, SIN_RIESGO, unaOVarias,
 } from "./textos";
 import type {
-  CambioVista, CambiosVersionVista, DecisionVista, DesgloseVista, FilaHistorialVista, FilaRangoVista, PagadoVista, ProximoVista, RiesgoVista, Tono, VistaComportamiento,
+  CambioVista, CambiosVersionVista, DecisionVista, DesgloseVista, EsperadosPorDecreto, FilaHistorialVista, FilaRangoVista, PagadoVista, ProximoVista, RiesgoVista, Tono, VistaComportamiento,
   VistaDividendos, VistaHistorial, VistaPlan,
 } from "./tipos-vista";
 import { diaIso } from "@/operar/hoja/dia";
@@ -103,7 +103,11 @@ function rotuloDeFuente(fuente: FuenteDecreto): ProximoVista["fuente"] {
   return fuente === "EMISOR" ? "el emisor" : fuente;
 }
 
-export function armarVistaDividendos(d: DatosEspecie): VistaDividendos {
+/** La clave con la que se une un esperado a su decreto: el id Y la versión (un esperado de otra versión no se une). */
+export const claveDeDecretoVigente = (id: string, version: number): string => `${id}#${version}`;
+
+/** Sin `esperados` (o sin el de este decreto), `esperado` es null: la vista de los dividendos no depende de que haya esperados. */
+export function armarVistaDividendos(d: DatosEspecie, esperados?: EsperadosPorDecreto): VistaDividendos {
   const s = armarDividendos(d);
   if (s.tipo !== "OK") return { tipo: "VACIO", texto: SIN_DIVIDENDOS };
   const { proximos, pagadoPorAnio, ultimos12Meses } = s.valor;
@@ -116,6 +120,7 @@ export function armarVistaDividendos(d: DatosEspecie): VistaDividendos {
       fuente: rotuloDeFuente(p.fuente),
       referencia: p.referencia.tipo === "ENLACE" ? { tipo: "ENLACE", href: p.referencia.href } : { tipo: "TEXTO", texto: (p.referencia.tipo === "RADICADO" ? `radicado ${p.referencia.radicado}` : p.referencia.texto).slice(0, TOPE_NOTA_DECRETO) },
       nota: recortar(p.nota, TOPE_NOTA_DECRETO), chips: p.chips, notas: p.notas,
+      esperado: esperados?.get(claveDeDecretoVigente(p.id, p.version)) ?? null,
     })),
     pagados: pagadoPorAnio.map((a): PagadoVista => ({
       anio: String(a.anio), pagos: unaOVarias(a.pagos, "pago", "pagos"), neto: cop(a.neto.toNumber()), detalle: a.detalle.map((x) => ({ fecha: diaTexto(x.fechaPago), neto: cop(x.neto.toNumber()) })),

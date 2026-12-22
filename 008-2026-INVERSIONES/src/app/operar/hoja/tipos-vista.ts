@@ -6,6 +6,7 @@
 import type { CodigoErrorHoja, Seccion } from "@/operar/hoja/tipos";
 import type { ProyeccionHoja } from "@/operar/hoja/proyeccion";
 import type { IaPrevia } from "./RecomendacionesHoja";
+import type { EsperadoVista } from "../../dividendos/serializar-esperados";
 import type { ChipVista } from "../../dividendos/tipos";
 import type { PropsGraficaHoja } from "./GraficaHoja";
 
@@ -95,7 +96,12 @@ export interface ProximoVista {
   readonly nota: string | null;
   readonly chips: readonly ChipVista[];
   readonly notas: readonly string[];
+  /** INV-SPEC-18 · F4: el movimiento esperado de ESTE decreto (mismo id y misma versión), en texto; null si no hay. Siempre presente. */
+  readonly esperado: EsperadoVista | null;
 }
+
+/** Los esperados de la especie por decreto: la clave es `claveDeDecretoVigente(id, versión)`. Solo texto. */
+export type EsperadosPorDecreto = ReadonlyMap<string, EsperadoVista>;
 
 export interface PagadoVista {
   readonly anio: string;

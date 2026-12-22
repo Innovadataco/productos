@@ -5,10 +5,16 @@
  */
 import type { ReactNode } from "react";
 import {
+  ETIQUETA_ESPERADO_HOJA, ETIQUETA_VENCIDO, NOTA_HOJA_DOS_CIFRAS, PROVISIONAL_SIN_TRM, RETENCION_ESTIMADA_NOTA, RETENCION_POR_CONFIRMAR,
+  RETENCION_POR_DEFECTO_NOTA, SIN_CIFRA,
+} from "@/esperados/textos";
+import type { EsperadoVista } from "../../dividendos/serializar-esperados";
+import {
   COLUMNAS_HISTORIAL, COLUMNAS_RANGOS, COLUMNAS_RIESGO, NOTA_DECISIONES, PLEGADOS, SIN_DECISIONES,
 } from "./textos";
 import { claseDeTono } from "./tono";
 import type { VistaComportamiento, VistaDividendos, VistaHistorial, VistaPlan } from "./tipos-vista";
+import "./plegables-hoja.css";
 
 function Plegable({ id, titulo, resumen, children }: { readonly id: string; readonly titulo: string; readonly resumen?: string; readonly children: ReactNode }) {
   return (
@@ -55,6 +61,33 @@ export function HistorialHoja({ h }: { readonly h: VistaHistorial }) {
   );
 }
 
+// ───────────── El esperado dentro del plegable «Dividendos» (INV-SPEC-18 · F4) ─────────────
+/** Solo con la retención ya conocida (aprendida del último pago o por defecto) la cifra puede decir «neto de retención»; con la por confirmar, nada dice «neto». */
+const NETO_DE_RETENCION = "neto de retención";
+const conRetencionConocida = (e: EsperadoVista): boolean => e.etiquetas.includes(RETENCION_ESTIMADA_NOTA) || e.etiquetas.includes(RETENCION_POR_DEFECTO_NOTA);
+/** Lo que queda por confirmar, vencido o provisional (la TRM provisional dice «provisional: …»): color de aviso, siempre con su palabra. */
+const esPorConfirmar = (t: string): boolean => t === RETENCION_POR_CONFIRMAR || t === ETIQUETA_VENCIDO || t === PROVISIONAL_SIN_TRM || t.startsWith("provisional");
+
+/** Lo que se espera recibir; sin cifra en pesos (USD sin TRM), el bruto en dólares y nunca «$ 0». */
+const valorDelEsperado = (e: EsperadoVista): string => (e.neto === SIN_CIFRA && e.bruto !== null ? e.bruto : (e.neto ?? SIN_CIFRA));
+
+/** La fila «Esperado»: en letra normal de la lista, igual que «Estimado», y NUNCA una cifra destacada. Va en el mismo desglose que «Estimado». */
+function FilaEsperado({ e }: { readonly e: EsperadoVista }) {
+  return <div className="hoja-esperado-fila"><dt>{ETIQUETA_ESPERADO_HOJA}</dt>{" "}<dd>{valorDelEsperado(e)}</dd></div>;
+}
+
+/** Sus etiquetas (chips multilínea, con la palabra y un signo que pone el CSS: el significado no va solo en el color), cuándo se calculó y las acciones. */
+function DetalleEsperado({ e }: { readonly e: EsperadoVista }) {
+  const chips = [...(conRetencionConocida(e) ? [{ texto: NETO_DE_RETENCION, tono: "s-ok" }] : []), ...e.etiquetas.map((t) => ({ texto: t, tono: esPorConfirmar(t) ? "s-med" : "" }))];
+  return (
+    <div className="hoja-esperado" data-esperado="">
+      {chips.length === 0 ? null : <p className="nota">{chips.map((c) => <span className={`hoja-chip largo ${c.tono}`.trim()} key={c.texto}>{c.texto}</span>)}</p>}
+      <p className="nota">{e.calculado}</p>
+      <p className="nota hoja-esperado-acciones">Acciones: {e.acciones}</p>
+    </div>
+  );
+}
+
 export function DividendosHoja({ d }: { readonly d: VistaDividendos }) {
   if (d.tipo === "VACIO") return <Plegable id="dividendos" titulo={PLEGADOS.dividendos}><p className="nota" data-vacio="">{d.texto}</p></Plegable>;
   return (
@@ -67,7 +100,9 @@ export function DividendosHoja({ d }: { readonly d: VistaDividendos }) {
             <div><dt>Fecha ex</dt>{" "}<dd>{p.ex}</dd></div>
             <div><dt>Pago</dt>{" "}<dd>{p.pago}</dd></div>
             {p.estimado === null ? null : <div><dt>Estimado</dt>{" "}<dd>{p.estimado}</dd></div>}
+            {p.esperado === null ? null : <FilaEsperado e={p.esperado} />}
           </dl>
+          {p.esperado === null ? null : <DetalleEsperado e={p.esperado} />}
           <p className="nota">Fuente: <b>{p.fuente}</b>{" · "}
             {p.referencia.tipo === "ENLACE"
               ? <a href={p.referencia.href} rel="noopener noreferrer" referrerPolicy="no-referrer" target="_blank">referencia oficial<span className="sr"> del decreto ({p.clase}), fecha ex {p.ex} (se abre en otra pestaña)</span></a>
@@ -79,6 +114,7 @@ export function DividendosHoja({ d }: { readonly d: VistaDividendos }) {
         </div>
       ))}
       {d.proximos.length === 0 ? <p className="nota">No hay decretos por venir.</p> : null}
+      {d.proximos.some((p) => p.esperado !== null) ? <p className="nota hoja-aclaratoria">{NOTA_HOJA_DOS_CIFRAS}</p> : null}
       {d.pagados.length === 0 ? null : (
         <Tabla titulo="Pagado por año (neto)" columnas={["Año", "Pagos", "Neto"]}>
           {d.pagados.map((a) => <tr key={a.anio}><td>{a.anio}</td><td>{a.pagos}</td><td>{a.neto}</td></tr>)}

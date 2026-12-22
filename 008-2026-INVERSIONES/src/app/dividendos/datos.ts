@@ -10,8 +10,11 @@ import { leerEntradaPanel } from "@/dividendos/leer";
 import { pagadoNeto } from "@/dividendos/pagado";
 import { proyectar } from "@/dividendos/proyeccion";
 import { rentabilidades } from "@/dividendos/rentabilidad";
+import { ESPERADOS_ERROR } from "@/esperados/textos";
+import { leerTodosLosEsperadosUnidos } from "@/esperados/unidos";
 import { HORIZONTES } from "./parametros";
 import { aVistaDividendos } from "./serializar";
+import { aVistaEsperados, type SeccionEsperadosVista } from "./serializar-esperados";
 import type { ClaveHorizonte, VistaDividendos } from "./tipos";
 
 export async function datosDividendos(db: PrismaClient, hoy: Date, horizonte: ClaveHorizonte): Promise<VistaDividendos> {
@@ -29,4 +32,24 @@ export async function datosDividendos(db: PrismaClient, hoy: Date, horizonte: Cl
     sinCosto: e.sinCosto,
     avisos: e.avisos,
   });
+}
+
+/** El código que deja el log cuando falla la lectura de los esperados: nunca el mensaje del sistema, ni ids ni valores. */
+const CODIGO_FALLO_ESPERADOS = "ESPERADOS_LECTURA_FALLIDA";
+
+/**
+ * La sección «Esperado · estimado · no es caja»: SOLO los esperados unidos a su decreto vigente (src/esperados/unidos.ts), de todas las especies que los tienen.
+ * Solo lectura y aparte de datosDividendos: un fallo de esta lectura es un ERROR con el texto fijo y no tumba la pantalla. Se llama después de exigir al dueño.
+ */
+export async function datosEsperados(db: PrismaClient, hoy: Date): Promise<SeccionEsperadosVista> {
+  try {
+    const unidos = await leerTodosLosEsperadosUnidos(db, hoy);
+    const ids = [...new Set(unidos.unidos.map((u) => u.esperado.instrumentoId))];
+    const instrumentos = ids.length === 0 ? [] : await db.instrumento.findMany({ where: { id: { in: ids } }, select: { id: true, nemotecnico: true } });
+    const nemotecnicos = new Map(instrumentos.flatMap((i) => (i.nemotecnico === null ? [] : [[i.id, i.nemotecnico] as const])));
+    return aVistaEsperados(unidos, nemotecnicos, hoy);
+  } catch {
+    console.error(`[dividendos] ${CODIGO_FALLO_ESPERADOS}`);
+    return { tipo: "ERROR", texto: ESPERADOS_ERROR };
+  }
 }
