@@ -38,6 +38,8 @@ describe("columnas viejas de dividendo · nadie las escribe", () => {
     expect(apariciones()).toEqual([
       // Falso positivo legítimo: es el TEXTO de la pantalla /dividendos («Supuesto, no decretado: …»), no la relación `decretado` de Dividendo.
       "src/app/dividendos/textos-dividendos.ts · decretado",
+      // Falso positivo legítimo (INV-SPEC-18): es el ESPECIFICADOR del import `from "./retencion"` (el módulo puro de la retención estimada de los esperados), no la columna vieja `retencion` de Dividendo.
+      "src/esperados/calculo.ts · retencion",
       "src/proyecciones/dividendos.ts · decretadoId",
       "src/proyecciones/leer.ts · decretadoId",
       "src/proyecciones/leer.ts · recibidos",
