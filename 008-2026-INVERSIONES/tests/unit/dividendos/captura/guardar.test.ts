@@ -315,6 +315,29 @@ describe("guardarDividendos · el filtro no decide sobre lo que la lectura no vi
     const r = await guardarDividendos(db, "esp", [nuevo(VIEJO, "6"), nuevo(E2, "7")], AHORA);
     expect(r).toMatchObject({ nuevos: 1, omitidosPorTope: 1, rechazados: 0 });
   });
+
+  // El límite de lo que la lectura cubre es INCLUSIVO: el inicio de la ventana es hace 5 años + 7 días, calculado con la misma regla que el servicio.
+  const inicioDeLaVentana = (ahora: Date): Date => {
+    const desde = new Date(ahora.getTime());
+    desde.setUTCFullYear(desde.getUTCFullYear() - 5);
+    return new Date(desde.getTime() + 7 * 86_400_000);
+  };
+
+  it("un evento lleno cuyo instante es EXACTAMENTE el inicio de la ventana leída SÍ está cubierto: su 6.º valor se filtra (omitido, no enviado)", async () => {
+    const LIMITE = inicioDeLaVentana(AHORA).toISOString();
+    const { db, enviadas } = baseDeTope(evento(LIMITE, "1", "2", "3", "4", "5"));
+    const r = await guardarDividendos(db, "esp", [nuevo(LIMITE, "6")], AHORA);
+    expect(enviadas).toEqual([]);
+    expect(r).toMatchObject({ nuevos: 0, omitidosPorTope: 1, rechazados: 0 });
+  });
+
+  it("un evento lleno 1 ms ANTES del inicio de la ventana leída NO está cubierto: el 6.º valor se envía (decide la base)", async () => {
+    const ANTES = new Date(inicioDeLaVentana(AHORA).getTime() - 1).toISOString();
+    const { db, enviadas } = baseDeTope(evento(ANTES, "1", "2", "3", "4", "5"));
+    const r = await guardarDividendos(db, "esp", [nuevo(ANTES, "6")], AHORA);
+    expect(enviadas).toEqual([[[ANTES, "6"]]]);
+    expect(r).toMatchObject({ omitidosPorTope: 0, rechazados: 0 });
+  });
 });
 
 // Un reintento de a uno dentro de una transacción ya abortada (el arnés de la prueba de integración envuelve todo en una; el servicio NO usa transacción) lanza

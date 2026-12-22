@@ -2,8 +2,9 @@
 // el guardado inyectados, el estado del día en memoria. Especies `FICTICIA`, valores inventados, fechas de 2027.
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { correrCapturaDividendos, type OpcionesCaptura } from "@/dividendos/captura/ciclo";
+import { CODIGO_TOPE_FILAS, CODIGO_TOPE_VALORES_EVENTO, correrCapturaDividendos, type OpcionesCaptura } from "@/dividendos/captura/ciclo";
 import type { EstadoDia, EstadoDividendos } from "@/dividendos/captura/estado";
+import { causaDelRechazo, MENSAJE_TOPE_FILAS_ESPECIE, MENSAJE_TOPE_VALORES_EVENTO } from "@/dividendos/captura/rechazo";
 import type { ResultadoGuardado } from "@/dividendos/captura/guardar";
 import { reporteCaptura } from "@/dividendos/captura/reporte";
 import type { DividendoYahoo } from "@/dividendos/captura/yahoo-div";
@@ -397,5 +398,13 @@ describe("correrCapturaDividendos · un 25P02 que propaga el guardado NO es un r
     await expect(correrCapturaDividendos(DB, t.opciones)).rejects.toBe(error25P02);
     expect(estado.guardados).toEqual([[DIA, { peticiones: 2, hecho: false }]]);
     expect(t.urls).toHaveLength(2);
+  });
+});
+
+// Los códigos de causa viven en dos módulos (el tipo `CausaDelRechazo` de rechazo.ts y las constantes de ciclo.ts, que usa el reporte): esta prueba los ata.
+describe("los códigos de causa del rechazo coinciden entre rechazo.ts y ciclo.ts", () => {
+  it("la causa que clasifica rechazo.ts por el mensaje del disparador es el mismo literal que exporta ciclo.ts", () => {
+    expect(causaDelRechazo(new Error(MENSAJE_TOPE_VALORES_EVENTO))).toBe(CODIGO_TOPE_VALORES_EVENTO);
+    expect(causaDelRechazo(new Error(MENSAJE_TOPE_FILAS_ESPECIE))).toBe(CODIGO_TOPE_FILAS);
   });
 });
