@@ -370,7 +370,7 @@ describe("correrCapturaDividendos + reporteCaptura · lo que se imprime con omit
     const reporte = reporteCaptura(await correrCapturaDividendos(DB, t.opciones));
     expect(reporte.codigoSalida).toBe(0);
     expect(reporte.lineas.filter((l) => /omitidos por tope/.test(l))).toEqual(["3 valores omitidos por tope."]);
-    expect(reporte.lineas.filter((l) => /^Especie /.test(l))).toEqual(["Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO).", "Especie esp-02: 1 omitidos (TOPE_VALORES_EVENTO)."]);
+    expect(reporte.lineas.filter((l) => /^Especie /.test(l))).toEqual(["Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO).", "Especie esp-02: 1 omitido (TOPE_VALORES_EVENTO)."]);
     const texto = reporte.lineas.join("\n");
     expect(texto).not.toMatch(/FICT/); // el nemotécnico
     expect(texto).not.toMatch(/\b(100|90)\b/); // los valores de la respuesta de Yahoo (BUENA)

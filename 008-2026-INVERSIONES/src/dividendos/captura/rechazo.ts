@@ -20,8 +20,8 @@ export function esRechazoDeDato(error: unknown): boolean {
  * rechazo de dato: eso es `esRechazoDeDato`; un 25P02 u otro error de la base no trae estos textos y sigue sin clasificarse.
  */
 export type CausaDelRechazo = "TOPE_VALORES_EVENTO" | "TOPE_FILAS_ESPECIE" | "SIN_CLASIFICAR";
-const MENSAJE_TOPE_VALORES_EVENTO = "dividendo_yahoo: demasiados valores para el mismo evento (tope 5)";
-const MENSAJE_TOPE_FILAS_ESPECIE = "dividendo_yahoo: demasiadas filas para la especie (tope 2000)";
+export const MENSAJE_TOPE_VALORES_EVENTO = "dividendo_yahoo: demasiados valores para el mismo evento (tope 5)";
+export const MENSAJE_TOPE_FILAS_ESPECIE = "dividendo_yahoo: demasiadas filas para la especie (tope 2000)";
 
 export function causaDelRechazo(error: unknown): CausaDelRechazo {
   if (!(error instanceof Error)) return "SIN_CLASIFICAR";

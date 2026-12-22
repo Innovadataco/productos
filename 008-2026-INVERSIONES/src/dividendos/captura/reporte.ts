@@ -17,8 +17,8 @@ export function reporteCaptura(r: ResultadoCaptura): Reporte {
   ];
   for (const aviso of r.avisos) lineas.push(`Aviso: ${aviso}.`);
   if (r.vigentesDistintos > 0) lineas.push(`${r.vigentesDistintos} vigentes distintos de Yahoo: por verificar.`);
-  if (r.omitidosPorTope > 0) lineas.push(`${r.omitidosPorTope} valores omitidos por tope.`);
-  for (const o of r.omitidosPorEspecie) lineas.push(`Especie ${o.instrumentoId}: ${o.omitidos} omitidos (${CODIGO_TOPE_VALORES_EVENTO}).`);
+  if (r.omitidosPorTope > 0) lineas.push(r.omitidosPorTope === 1 ? "1 valor omitido por tope." : `${r.omitidosPorTope} valores omitidos por tope.`);
+  for (const o of r.omitidosPorEspecie) lineas.push(`Especie ${o.instrumentoId}: ${o.omitidos === 1 ? "1 omitido" : `${o.omitidos} omitidos`} (${CODIGO_TOPE_VALORES_EVENTO}).`);
   for (const f of r.fallidas) lineas.push(`Falló la especie ${f.instrumentoId}: ${f.codigo}.`);
   if (r.codigo === 7) lineas.push("Bloqueo (429/403/401): la corrida se detuvo, sin reintentos; la siguiente es la del próximo día hábil.");
   if (r.codigo === 5) lineas.push("Tope diario de peticiones alcanzado: no se pide más hoy.");

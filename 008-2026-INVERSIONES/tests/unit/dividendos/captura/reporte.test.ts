@@ -51,8 +51,15 @@ describe("reporteCaptura", () => {
     const r = reporteCaptura({ ...base, omitidosPorTope: 3, omitidosPorEspecie: [{ instrumentoId: "esp-01", omitidos: 2 }, { instrumentoId: "esp-02", omitidos: 1 }] });
     expect(r.codigoSalida).toBe(0);
     expect(r.lineas.filter((l) => /valores omitidos por tope/.test(l))).toEqual(["3 valores omitidos por tope."]);
-    expect(r.lineas.filter((l) => l.startsWith("Especie "))).toEqual(["Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO).", "Especie esp-02: 1 omitidos (TOPE_VALORES_EVENTO)."]);
+    expect(r.lineas.filter((l) => l.startsWith("Especie "))).toEqual(["Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO).", "Especie esp-02: 1 omitido (TOPE_VALORES_EVENTO)."]);
     expect(r.lineas.some((l) => /^(Aviso|Falló)/.test(l))).toBe(false);
+  });
+
+  it("con UN solo valor omitido, el total y la especie van en singular («1 valor omitido por tope.», «1 omitido»); con 2 siguen en plural", () => {
+    const uno = reporteCaptura({ ...base, omitidosPorTope: 1, omitidosPorEspecie: [{ instrumentoId: "esp-01", omitidos: 1 }] });
+    expect(uno.lineas.slice(1)).toEqual(["1 valor omitido por tope.", "Especie esp-01: 1 omitido (TOPE_VALORES_EVENTO)."]);
+    const dos = reporteCaptura({ ...base, omitidosPorTope: 2, omitidosPorEspecie: [{ instrumentoId: "esp-01", omitidos: 2 }] });
+    expect(dos.lineas.slice(1)).toEqual(["2 valores omitidos por tope.", "Especie esp-01: 2 omitidos (TOPE_VALORES_EVENTO)."]);
   });
 
   it("la especie que pasó el tope de filas se imprime con su código propio, junto al código 3", () => {
