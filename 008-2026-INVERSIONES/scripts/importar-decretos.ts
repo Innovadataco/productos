@@ -15,6 +15,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { leerArgumentosDecretos, salidaUso } from "../src/datos-oficiales/decretos/argumentos";
+import { recalcularCargandoModulo } from "../src/cli/recalcular-cargando-modulo";
 import { MAX_BYTES_DECRETOS } from "../src/datos-oficiales/decretos/csv";
 import { importarDecretos, salidaArchivo, salidaDecretos } from "../src/datos-oficiales/decretos/importar";
 import { emitir, salidaError, type SalidaCli } from "../src/datos-oficiales/registro/reporte";
@@ -30,7 +31,7 @@ async function main(): Promise<SalidaCli> {
   if (!leido.ok) return salidaArchivo(leido.codigo, opciones);
   const db = new PrismaClient();
   try {
-    const r = await importarDecretos(db, { contenido: leido.bytes, email: a.email, aplicar: a.aplicar });
+    const r = await importarDecretos(db, { contenido: leido.bytes, email: a.email, aplicar: a.aplicar }, { recalcular: recalcularCargandoModulo });
     return salidaDecretos(r, opciones);
   } finally {
     await db.$disconnect();

@@ -15,6 +15,7 @@ import { cajaAlCorte, leerEntradas, ordenesAlCorte } from "@/conciliacion/espera
 import { enSoloLectura } from "@/conciliacion/leer";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { leerEntradaPanel } from "@/dividendos/leer";
 import { pagadoNeto } from "@/dividendos/pagado";
 import { importarCertificacion } from "@/importacion/av/importar";
@@ -77,7 +78,7 @@ beforeAll(async () => {
     decretoCsv(nemo.b, "USD", 1, "0.123456", mas(corte, -44), mas(corte, -20), mas(corte, -13)),
     decretoCsv(nemo.b, "USD", 2, "0.2", mas(corte, -6), mas(corte, 15), mas(corte, 22)),
   ];
-  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { ahora });
+  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { ahora, recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error(`no se registraron los decretos: ${JSON.stringify(r)}`);
   decretoUsdId = (await db.dividendoDecretado.findFirstOrThrow({ where: { instrumentoId: ids["b"]!, cuota: 2, reemplazadoEn: null } })).id;
   // La certificación del corte (para la conciliación): las mismas especies FICT.

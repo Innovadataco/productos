@@ -28,6 +28,7 @@ import { reiniciarTurnoParaPruebas } from "@/app/proyecciones/turno";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { construirLotes } from "@/lotes/construir";
 import { octetosJsonb } from "@/operar/guardadas/fila";
 import { reiniciarFrecuenciaSimulador } from "@/operar/pantalla/frecuencia";
@@ -265,7 +266,7 @@ describe("MEDIO · la venta con un decreto en la especie: la fila y la respuesta
     await sembrarQ(0, 10, `tq-a-${corrida}.ficticio.csv`);
     idQ = (await db.instrumento.findFirstOrThrow({ where: { nemotecnico: nemoQ(0) } })).id;
     const fila = ["ORDINARIO", "2031-06-01", "1", "50", "COP", "DINERO", "2031-07-10", "2031-07-20", "https://www.bvc.com.co/ficticio/tq-1", "", ""];
-    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[nemoQ(0), ...fila].join(",")}\n`), email: `dueno-tp-${corrida}@ejemplo.invalid`, aplicar: true }, { ahora: AHORA_CON_TARIFA });
+    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[nemoQ(0), ...fila].join(",")}\n`), email: `dueno-tp-${corrida}@ejemplo.invalid`, aplicar: true }, { ahora: AHORA_CON_TARIFA, recalcular: recalcularTrasDecreto });
     if (r.estado !== "APLICADO") throw new Error("el decreto ficticio de la prueba de tamaño no entró");
     decretosQ = (await db.dividendoDecretado.findMany({ where: { instrumentoId: idQ }, select: { id: true } })).map((d) => d.id);
   }, 120_000);

@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { sumarDias } from "@/plan/fechas";
 import { calendarioBvc } from "@/plan/lectura";
@@ -107,7 +108,7 @@ async function sembrarDecretos(): Promise<void> {
   // El anuncio, antes de hoy (uno futuro se rechaza): 20 días antes del primer «hoy».
   const linea = (nemo: string, ex: Date) => [nemo, "ORDINARIO", iso(sumarDias(fechas.hoy1, -20)), "1", "37.91", "COP", "DINERO", iso(ex), iso(sumarDias(ex, 7)), "sfc:FICTICIO-OP-4613", "", ""].join(",");
   const contenido = new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${linea(NEMO.a, fechas.hoy1)}\n${linea(NEMO.b, sumarDias(fechas.hoy1, 31))}\n`);
-  const r = await importarDecretos(db, { contenido, email: duenoEmail, aplicar: true }, { ahora: new Date(fechas.hoy1.getTime() + 17 * 3_600_000) });
+  const r = await importarDecretos(db, { contenido, email: duenoEmail, aplicar: true }, { ahora: new Date(fechas.hoy1.getTime() + 17 * 3_600_000), recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error(`Los decretos no se registraron: ${r.estado === "RECHAZADO" ? r.hallazgos.map((h) => `${h.linea}:${h.codigo}`).join(", ") : r.estado}`);
 }
 

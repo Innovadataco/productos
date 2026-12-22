@@ -17,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { coberturaTrii } from "@/datos-oficiales/decretos/leer";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { DatosOficiales } from "@/app/datos-oficiales/DatosOficiales";
@@ -40,7 +41,7 @@ const SFC = "https://www.superfinanciera.gov.co/ficticio/c6b";
 const decreto = (especie: string, tipo: string, cuota: number, valor: string, anuncio: string, ex: string, pago: string, referencia: string) =>
   [especie, tipo, anuncio, String(cuota), valor, "COP", "DINERO", ex, pago, referencia, "", ""].join(",");
 async function registrar(filas: readonly string[]): Promise<void> {
-  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { ahora: AHORA });
+  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { ahora: AHORA, recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error(`no se registraron los decretos: ${JSON.stringify(r)}`);
 }
 

@@ -17,7 +17,7 @@ const DECRETO: DecretoLeido = {
 };
 const RESUELTO: DecretoResuelto = { instrumentoId: "ins-a", fila: { decreto: DECRETO, crudo: { especie: "FICTA" } } };
 const CLAVE = claveDecreto("ins-a", "ORDINARIO", DECRETO.fechaAnuncio, 1);
-const entrada = (extra: Partial<EntradaGuardar> = {}): EntradaGuardar => ({ usuarioId: "u-carga", sha256: "e".repeat(64), resueltos: [RESUELTO], llavero: LLAVERO, ...extra });
+const entrada = (extra: Partial<EntradaGuardar> = {}): EntradaGuardar => ({ usuarioId: "u-carga", sha256: "e".repeat(64), resueltos: [RESUELTO], llavero: LLAVERO, recalcular: async () => undefined, ...extra });
 
 const guardada = (version: number, vigente: boolean) => ({
   id: `dec-${version}`, instrumentoId: "ins-a", tipo: "ORDINARIO", fechaAnuncio: DECRETO.fechaAnuncio, cuota: 1, version, reemplazadoEn: vigente ? null : new Date(),

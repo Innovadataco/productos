@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { leerHistorial } from "@/datos-oficiales/decretos/historial";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { coberturaTrii, leerDecretos, leerProximos, leerProximosEnUsd, proximosEnUsdEnFoto } from "@/datos-oficiales/decretos/leer";
 import { registrarDecreto } from "@/datos-oficiales/decretos/registrar";
 import { leerFechasDeDecretos } from "@/datos-oficiales/decretos/vigentes";
@@ -37,7 +38,7 @@ let duenoId = "";
 const fila = (especie: string, moneda: string, cuota: number, valor: string, ex: string, pago: string, anuncio = "2027-11-17", forma = "DINERO") =>
   [especie, "ORDINARIO", anuncio, String(cuota), valor, moneda, forma, ex, pago, `${REF}-${cuota}`, "", ""].join(",");
 const registrar = (filas: readonly string[], aplicar = true) =>
-  importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar }, { ahora: AHORA });
+  importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar }, { ahora: AHORA, recalcular: recalcularTrasDecreto });
 const deP = <T extends { readonly instrumentoId: string }>(l: readonly T[]) => l.filter((x) => x.instrumentoId === ids["p"]);
 
 /** Todo lo que sale en pesos de la especie P, de cada lector: lo que NO debe cambiar al sumar decretos en USD. */

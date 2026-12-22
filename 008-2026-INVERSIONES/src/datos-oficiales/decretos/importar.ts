@@ -16,7 +16,7 @@ import { enTodoElArchivo, recortar, type Hallazgo } from "../registro/hallazgos"
 import { bien, fallo, lineasHallazgos, type OpcionesSalida, type SalidaCli } from "../registro/reporte";
 import { MAX_BYTES_DECRETOS, leerCsvDecretos, type FilaDecreto } from "./csv";
 import {
-  claveDecreto, contar, guardarDecretos, hayCambios, leerDominios, leerVersiones, planificarTodos, type ConteosDecretos, type DecretoResuelto,
+  claveDecreto, contar, guardarDecretos, hayCambios, leerDominios, leerVersiones, planificarTodos, type ConteosDecretos, type DecretoResuelto, type RecalcularTrasGuardar,
 } from "./guardar";
 
 export interface EntradaDecretos {
@@ -29,6 +29,11 @@ export interface OpcionesDecretos {
   /** Reloj (pruebas); por defecto, ahora. Un anuncio posterior a hoy en Bogotá se rechaza. */
   readonly ahora?: Date;
   readonly llavero?: Llavero;
+  /**
+   * El recálculo de los esperados tras guardar (ver `RecalcularTrasGuardar`). OBLIGATORIO y por inyección: este archivo lo alcanza la ruta /api/decretos
+   * (registrar.ts importa de aquí) y no puede cargar el recálculo con un import dinámico. El CLI pasa `recalcularCargandoModulo`; una prueba, el real o un doble.
+   */
+  readonly recalcular: RecalcularTrasGuardar;
 }
 
 export type ModoDecretos = "ENSAYO" | "APLICAR";
@@ -96,7 +101,7 @@ async function ensayo(db: PrismaClient, resueltos: readonly DecretoResuelto[]): 
   return { modo: "ENSAYO", estado: hayCambios(conteos) ? "LISTO" : "SIN_CAMBIOS", conteos, cargaId: null };
 }
 
-export async function importarDecretos(db: PrismaClient, e: EntradaDecretos, o: OpcionesDecretos = {}): Promise<ResultadoDecretos> {
+export async function importarDecretos(db: PrismaClient, e: EntradaDecretos, o: OpcionesDecretos): Promise<ResultadoDecretos> {
   const llavero = o.llavero ?? obtenerLlavero();
   const modo: ModoDecretos = e.aplicar ? "APLICAR" : "ENSAYO";
   const rechazo = (hallazgos: readonly Hallazgo[]): ResultadoDecretos => ({ modo, estado: "RECHAZADO", ...recortar(hallazgos) });
@@ -108,7 +113,7 @@ export async function importarDecretos(db: PrismaClient, e: EntradaDecretos, o: 
   const { resueltos, hallazgos } = resolver(csv.filas, ids);
   if (hallazgos.length > 0) return rechazo(hallazgos);
   if (!e.aplicar) return ensayo(db, resueltos);
-  const r = await guardarDecretos(db, { usuarioId, sha256: csv.sha256, resueltos, llavero });
+  const r = await guardarDecretos(db, { usuarioId, sha256: csv.sha256, resueltos, llavero, recalcular: o.recalcular });
   if (r.estado === "RECHAZADO") return rechazo(r.hallazgos);
   return { modo, estado: r.estado, conteos: r.conteos, cargaId: r.estado === "APLICADO" ? r.cargaId : null };
 }

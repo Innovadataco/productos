@@ -1,5 +1,5 @@
-// INV-SPEC-18 · F3c (ROJO) · M4 (code-review F3) y A1: si el enganche por omisión no puede CARGAR el módulo del recálculo (`await import("../../esperados/recalcular")` en
-// src/datos-oficiales/decretos/guardar.ts: en producción fallaba por «server-only» sin la condición react-server), el decreto queda guardado, el guardado devuelve éxito y la
+// INV-SPEC-18 · F3c (ROJO) · M4 (code-review F3) y A1: si el enganche del CLI no puede CARGAR el módulo del recálculo (`await import(...)` en
+// src/cli/recalcular-cargando-modulo.ts, que la siembra usa por omisión y que scripts/importar-decretos.ts inyecta: fallaba por «server-only» sin la condición react-server), el decreto queda guardado, el guardado devuelve éxito y la
 // huella dice `codigo=MODULO_NO_CARGA` (no un ERROR_INTERNO mudo), sin el mensaje del error del import, que puede traer rutas, nemotécnicos, ids o valores.
 // La prueba de proceso con tsx real (sin la condición) está en cli-decretos.test.ts; esta fija el contrato del enganche en proceso, contra la base de PRUEBAS. Datos ficticios.
 import { PrismaClient } from "@prisma/client";

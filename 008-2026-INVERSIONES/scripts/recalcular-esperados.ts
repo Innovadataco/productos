@@ -3,7 +3,7 @@
  *   npx tsx scripts/recalcular-esperados.ts [--aplicar]
  * Sin --aplicar es ensayo: no escribe y dice qué haría; con --aplicar escribe, por el mismo camino que el guardado de un decreto (src/esperados/).
  * Idempotente: contenido igual no escribe. Imprime SOLO la huella (origen=cli, conteos y codigo=OK|<CODIGO>): nunca nemotécnicos, ids ni valores.
- * Usa DATABASE_URL. Sus lectores importan «server-only»: el primer import (con-react-server) relanza el proceso con esa condición si falta.
+ * Usa DATABASE_URL. Sus lectores importan «server-only»: el primer módulo cargado (con-react-server) relanza el proceso con esa condición si falta.
  * Salida: 0 bien · 1 error (con codigo=<CODIGO>) · 2 uso.
  */
 import "../src/cli/con-react-server";

@@ -16,6 +16,7 @@ import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { COLUMNAS } from "@/datos-oficiales/decretos/filas";
 import { claveNaturalDecreto } from "@/datos-oficiales/decretos/guardar";
 import { importarDecretos, type ResultadoDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { ACEPTADAS, DOMINIO, DOMINIO_B, RECHAZADAS_POR_DOMINIO, RECHAZADAS_POR_FORMA, cabeEnCsv } from "../unit/datos-oficiales/decretos/dominio-emisor.casos";
 
 const db = new PrismaClient();
@@ -34,7 +35,7 @@ const fila = (especie: string, c: Partial<Fila> = {}): Fila => ({
 const csv = (filas: readonly Fila[]) =>
   new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.map((f) => COLUMNAS.map((k) => f[k]).join(",")).join("\n")}\n`);
 const importar = (filas: readonly Fila[], aplicar: boolean, correo = email): Promise<ResultadoDecretos> =>
-  importarDecretos(db, { contenido: csv(filas), email: correo, aplicar });
+  importarDecretos(db, { contenido: csv(filas), email: correo, aplicar }, { recalcular: recalcularTrasDecreto });
 
 /** Conteos de todo lo que una carga de decretos puede escribir: si no cambian, no se escribió nada. */
 async function huella() {

@@ -3,6 +3,7 @@
 import { PrismaClient } from "@prisma/client";
 import { obtenerLlavero } from "@/cifrado/llavero";
 import { ENCABEZADO_DECRETOS, leerCsvDecretos } from "@/datos-oficiales/decretos/csv";
+import { recalcularCargandoModulo } from "@/cli/recalcular-cargando-modulo";
 import { guardarDecretos, type RecalcularTrasGuardar, type ResultadoGuardar } from "@/datos-oficiales/decretos/guardar";
 import type { DecretoDeEsperado } from "@/esperados/tipos";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
@@ -66,8 +67,8 @@ const filaCsv = (c: CuotaCsv): string => {
 };
 
 /**
- * Guarda decretos por el camino único (guardarDecretos), con `ahora` para el filtro del anuncio. `recalcular` se inyecta: undefined deja el enganche por omisión
- * (el recálculo real, F3b); una función vacía lo apaga (para sembrar decretos sin que el recálculo escriba esperados por su cuenta).
+ * Guarda decretos por el camino único (guardarDecretos), con `ahora` para el filtro del anuncio. `recalcular` se inyecta: undefined pone el recálculo real
+ * (F3b), cargado al llamarlo como lo hace el CLI (`recalcularCargandoModulo`: así una prueba puede simular que el módulo no carga); una función vacía lo apaga (para sembrar decretos sin que el recálculo escriba esperados por su cuenta).
  */
 export async function guardarCuotas(
   db: PrismaClient, dueno: Dueno, ids: ReadonlyMap<string, string>, cuotas: readonly CuotaCsv[], recalcular?: RecalcularTrasGuardar, ahora: Date = new Date(),
@@ -80,7 +81,7 @@ export async function guardarCuotas(
     if (instrumentoId === undefined) throw new Error("Especie ficticia sin id en la siembra");
     return { fila, instrumentoId };
   });
-  return guardarDecretos(db, { usuarioId: dueno.id, sha256: csv.sha256, resueltos, llavero: obtenerLlavero(), ...(recalcular === undefined ? {} : { recalcular }) });
+  return guardarDecretos(db, { usuarioId: dueno.id, sha256: csv.sha256, resueltos, llavero: obtenerLlavero(), recalcular: recalcular ?? recalcularCargandoModulo });
 }
 
 /** La versión vigente de una cuota, con la forma que lee el cálculo (DecretoDeEsperado). */

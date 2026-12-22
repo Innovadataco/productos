@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Llavero } from "../../cifrado/llavero";
-import { ErrorEsperados, huellaDeFallo } from "../../esperados/errores";
+import { huellaDeFallo } from "../../esperados/errores";
 import { CODIGO_UNICIDAD, esErrorPrisma } from "../../lib/choques";
 import { diaIso } from "../../precios/horario";
 import { crearCarga, guardarFilaCruda, tomarCandado, verFila, type FilaCruda } from "../registro/carga";
@@ -322,25 +322,6 @@ export interface OrigenGuardar {
  */
 export type RecalcularTrasGuardar = (db: PrismaClient, instrumentoIds: readonly string[]) => Promise<unknown>;
 
-/**
- * El módulo del recálculo, cargado al llamarlo y no al importar este archivo: lee con módulos «server-only» y quien importa este archivo puede no
- * tener la condición `react-server` de Node. Si no carga, sube MODULO_NO_CARGA, sin el mensaje del import (puede traer rutas, nemotécnicos o valores).
- */
-async function cargarRecalculo(): Promise<typeof import("../../esperados/recalcular")> {
-  try {
-    return await import("../../esperados/recalcular");
-  } catch {
-    throw new ErrorEsperados("MODULO_NO_CARGA");
-  }
-}
-
-/** Por omisión: `recalcularEsperados` con origen «decreto», aplicando, y su huella de éxito en el log. */
-const recalcularEsperadosTrasGuardar: RecalcularTrasGuardar = async (db, instrumentoIds) => {
-  const { recalcularEsperados } = await cargarRecalculo();
-  const r = await recalcularEsperados(db, { origen: "decreto", aplicar: true, instrumentoIds });
-  console.log(r.huella);
-};
-
 export interface EntradaGuardar {
   readonly usuarioId: string;
   readonly sha256: string;
@@ -349,8 +330,12 @@ export interface EntradaGuardar {
   readonly origen?: OrigenGuardar;
   /** La versión vigente que vio quien edita, por clave (0 = no había): si cambió, CONFLICTO_CONCURRENTE. */
   readonly esperadas?: ReadonlyMap<string, number>;
-  /** Ver `RecalcularTrasGuardar`. Solo se inyecta en pruebas. */
-  readonly recalcular?: RecalcularTrasGuardar;
+  /**
+   * Ver `RecalcularTrasGuardar`. OBLIGATORIO: este archivo no carga el recálculo (ni estático ni dinámico) porque lo alcanza la ruta /api/decretos y
+   * el candado de escrituras no ve un import dinámico. La ruta lo pasa con `recalcularTrasDecreto` (import estático en registrar.ts); el CLI, con
+   * `recalcularCargandoModulo` (src/cli), que lo carga al llamarlo y dice MODULO_NO_CARGA si no carga.
+   */
+  readonly recalcular: RecalcularTrasGuardar;
 }
 
 export type ResultadoGuardar =
@@ -417,7 +402,7 @@ async function enTransaccion(tx: Tx, e: EntradaGuardar): Promise<Transaccion> {
  */
 async function recalcularEsperadosTras(db: PrismaClient, e: EntradaGuardar, tocados: readonly string[]): Promise<void> {
   try {
-    await (e.recalcular ?? recalcularEsperadosTrasGuardar)(db, tocados);
+    await e.recalcular(db, tocados);
   } catch (error) {
     console.error(huellaDeFallo("decreto", error));
   }

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { pagosPendientesEnFoto, proximosEnFoto } from "@/datos-oficiales/decretos/leer";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { enSoloLectura } from "@/conciliacion/leer";
 import { registrarDecision } from "@/plan/decisiones";
 import { resultadosDeDecisiones } from "@/plan/resultados-lote";
@@ -105,7 +106,7 @@ async function sembrarDecretos(): Promise<void> {
     [nemo, "ORDINARIO", "2027-06-01", cuota, valor, "COP", "DINERO", ex, pago, "sfc:FICTICIO-HOJA-1", "", nota].join(",");
   // La cuota 2 de la viva ya pasó su ex (10-jun) y llega el 20-jun: con hoy = 15-jun es un pago pendiente.
   const contenido = csv(`${ENCABEZADO_DECRETOS.join(",")}\n${linea(NEMO.viva, "25.5", "1", "2027-07-08", "2027-07-15", NOTA_DECRETO)}\n${linea(NEMO.viva, "10", "2", "2027-06-10", "2027-06-20")}\n${linea(NEMO.ajena, "3")}\n`);
-  const r = await importarDecretos(db, { contenido, email: duenoEmail, aplicar: true }, { ahora: new Date(HOY.getTime() + 17 * 3_600_000) });
+  const r = await importarDecretos(db, { contenido, email: duenoEmail, aplicar: true }, { ahora: new Date(HOY.getTime() + 17 * 3_600_000), recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error(`Los decretos no se registraron: ${r.estado === "RECHAZADO" ? r.hallazgos.map((h) => `${h.linea}:${h.codigo}`).join(", ") : r.estado}`);
 }
 

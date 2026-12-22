@@ -14,6 +14,7 @@ import { sha256Pedido, type CuotaPedido, type PedidoDecreto } from "@/datos-ofic
 import { leerHistorial } from "@/datos-oficiales/decretos/historial";
 import { estadoDe } from "@/datos-oficiales/decretos/historial-estado";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { registrarDecreto, type ResultadoRegistrar } from "@/datos-oficiales/decretos/registrar";
 import { ACEPTADAS, DOMINIO, DOMINIO_B, RECHAZADAS_POR_DOMINIO, RECHAZADAS_POR_FORMA, cabeEnCsv } from "../unit/datos-oficiales/decretos/dominio-emisor.casos";
 
@@ -149,7 +150,7 @@ describe("registrar un decreto del formulario", () => {
 
   it("el CLI del CSV sigue grabando a quien carga el CSV como autor de cada versión", async () => {
     const csv = `${ENCABEZADO_DECRETOS.join(",")}\n${nemo("E")},ORDINARIO,2021-03-17,1,10.5,COP,DINERO,2021-04-14,2021-04-21,sfc:ficticio-cli,,\n`;
-    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(csv), email: emailDueno, aplicar: true });
+    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(csv), email: emailDueno, aplicar: true }, { recalcular: recalcularTrasDecreto });
     expect(r).toMatchObject({ estado: "APLICADO" });
     const [v] = await versiones("E", 1);
     expect(v!.registradoPorId).toBe(ids["dueno"]);
