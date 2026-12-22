@@ -3,6 +3,7 @@
 // chips Vigente / «Reemplazada el …» / Anulada, «Por», el enlace a editar un decreto vigente, y la anulación por cuota: el botón
 // «Anular» desactivado sin nota, el pedido con los valores de la cuota vigente y su versión, un solo pedido por doble clic.
 // Datos inventados.
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -173,5 +174,26 @@ describe("Historial · anular una cuota", () => {
     await pintar({ anulables: [] });
     expect(texto(m.contenedor)).toContain(T.SIN_ANULABLES);
     expect(anular()).toBeUndefined();
+  });
+});
+
+// INV-SPEC-17 / D-042: el historial NO pinta la referencia oficial; lo único que parece un enlace ahí es «Editar» (una ruta propia).
+describe("el historial nunca produce un enlace a una página externa (D-042)", () => {
+  const conTexto = (nota: string) => DATOS.historial.map((h) => ({ ...h, nota }));
+
+  it("aunque la nota de una versión sea un https de un emisor, de la SFC o de la BVC, sale como texto: ningún <a> externo", async () => {
+    for (const nota of ["https://emisor-ficticio.test/ir/aviso", "https://www.bvc.com.co/ficticio/x", "https://www.superfinanciera.gov.co/ficticio/x", "<a href=\"https://emisor-ficticio.test/x\">x</a>"]) {
+      await pintar({ historial: conTexto(nota) });
+      const hrefs = [...m.contenedor.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "");
+      expect(hrefs.length, nota).toBeGreaterThan(0);
+      for (const href of hrefs) expect(href.startsWith("/edicion/decretos?cargar="), `${nota} → ${href}`).toBe(true);
+      expect(m.contenedor.querySelectorAll('a[target], a[href^="http"]'), nota).toHaveLength(0);
+    }
+  });
+
+  it("el componente no importa nada de la referencia oficial (fuentes.ts, dominio-emisor): no tiene con qué pintar un enlace externo", () => {
+    const fuente = readFileSync(`${process.cwd()}/src/app/edicion/decretos/Historial.tsx`, "utf8");
+    expect(fuente).not.toMatch(/referenciaOficial|datos-oficiales\/fuentes|dominio-emisor|dominioEmisor/);
+    expect(fuente).not.toMatch(/target=|rel=/);
   });
 });

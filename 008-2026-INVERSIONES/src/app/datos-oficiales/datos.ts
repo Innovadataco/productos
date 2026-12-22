@@ -100,13 +100,13 @@ export function enEstaTransaccion(tx: Prisma.TransactionClient): PrismaClient {
 async function completarDecretos(tx: Prisma.TransactionClient, desde: Date, lectura: LecturaDecretos): Promise<LecturaDecretosPantalla> {
   const ids = unicos([...lectura.cruce.filas.map((f) => f.instrumentoId), ...lectura.proximos.map((p) => p.instrumentoId), ...lectura.proximosEnUsd.map((p) => p.instrumentoId)]);
   const decretoIds = unicos(lectura.cruce.filas.flatMap((f) => f.decretos.map((d) => d.decretoId)));
-  const especies = ids.length === 0 ? [] : await tx.instrumento.findMany({ where: { id: { in: ids } }, select: { id: true, nemotecnico: true, nombre: true } });
+  const especies = ids.length === 0 ? [] : await tx.instrumento.findMany({ where: { id: { in: ids } }, select: { id: true, nemotecnico: true, nombre: true, dominioEmisor: true } });
   const referencias = decretoIds.length === 0
     ? []
     : await tx.dividendoDecretado.findMany({ where: { id: { in: decretoIds } }, select: { id: true, referenciaOficial: true, version: true } });
   return {
     desde, lectura,
-    especies: new Map(especies.map((e) => [e.id, { nemotecnico: e.nemotecnico, nombre: e.nombre }])),
+    especies: new Map(especies.map((e) => [e.id, { nemotecnico: e.nemotecnico, nombre: e.nombre, dominioEmisor: e.dominioEmisor }])),
     referencias: new Map(referencias.map((r) => [r.id, { referenciaOficial: r.referenciaOficial, version: r.version }])),
   };
 }

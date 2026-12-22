@@ -106,16 +106,26 @@ describe("decretos · una fila", () => {
     expect(codigos({ forma: "" })).toEqual(["forma:FORMA_NO_ADMITIDA"]);
   });
 
-  it("la referencia oficial: una página https de la SFC o de la BVC, o el radicado de la SFC, hasta 500", () => {
-    for (const buena of ["https://www.bvc.com.co/emisores/ficticio?x=1&y=2#z", "sfc:2021-4613.7_a", `https://www.superfinanciera.gov.co/${"a".repeat(465)}`]) {
-      expect(codigos({ referencia: buena }), buena).toEqual([]);
-    }
-    const malas = [
-      "http://www.superfinanciera.gov.co/x", "https://superfinanciera.gov.co/x", "https://www.superfinanciera.gov.co.ejemplo.invalid/x",
-      "https://www.superfinanciera.gov.co/", "https://www.bvc.com.co/x y", "https://www.bvc.com.co/<x>", "sfc:", `sfc:${"a".repeat(61)}`,
-      "javascript:alert(1)", "", `https://www.superfinanciera.gov.co/${"a".repeat(466)}`,
+  it("la referencia oficial (D-042): el lector exige solo el FORMATO (https genérico o el radicado de la SFC, hasta 500): espejo del CHECK, sin comparar el dominio", () => {
+    // La comparación con el dominio del emisor de la especie NO es del lector (no conoce la especie en la base): es de `planificarTodos`.
+    const buenas = [
+      "https://www.bvc.com.co/emisores/ficticio?x=1&y=2#z", "sfc:2021-4613.7_a", `https://www.superfinanciera.gov.co/${"a".repeat(465)}`,
+      "https://emisor-ficticio.test/ir/aviso-1", "https://ir.emisor-ficticio.test/x", "https://otro-emisor-ficticio.test/x", "https://superfinanciera.gov.co/x",
+      "https://www.superfinanciera.gov.co.ejemplo.invalid/x", `https://emisor-ficticio.test/${"a".repeat(471)}`,
     ];
-    for (const mala of malas) expect(codigos({ referencia: mala }), mala).toEqual(["referencia:REFERENCIA_NO_OFICIAL"]);
+    for (const buena of buenas) expect(codigos({ referencia: buena }), buena).toEqual([]);
+    const malas = [
+      "http://www.superfinanciera.gov.co/x", "https://www.superfinanciera.gov.co/", "https://www.bvc.com.co/x y", "https://www.bvc.com.co/<x>", "sfc:", `sfc:${"a".repeat(61)}`,
+      "javascript:alert(1)", "", `https://www.superfinanciera.gov.co/${"a".repeat(466)}`, `https://emisor-ficticio.test/${"a".repeat(472)}`,
+      // La forma que la base y el espejo rechazan: usuario, puerto, mayúsculas, punto final, IP, barra invertida, un host sin punto, sin ruta, otro esquema.
+      "https://usuario@emisor-ficticio.test/x", "https://usuario:clave@emisor-ficticio.test/x", "https://emisor-ficticio.test:8443/x", "https://emisor-ficticio.test:443/x",
+      "https://EMISOR-FICTICIO.TEST/x", "https://Emisor-ficticio.test/x", "https://emisor-ficticio.test./x", "https://192.0.2.10/x", "https://[2001:db8::1]/x",
+      "https://emisor-ficticio.test\\@otro.test/x", "https://emisor-ficticio.test/a\\b", "https://localhost/x", "https://emisor-ficticio.test", "https://emisor-ficticio.test/",
+      "ftp://emisor-ficticio.test/x", "//emisor-ficticio.test/x", "emisor-ficticio.test/x", "https://emisor-ficticio.test/x\ty", "https://emisor-ficticio.test/x\ny",
+      "https://émisor-ficticio.test/x", "https://emisor-ficticio.test/ñ", "https://-emisor.test/x", "https://emisor-.test/x", "https://emisor..test/x",
+    ];
+    // (Los espacios de los bordes de la celda se recortan antes, como en todas las columnas del CSV.)
+    for (const mala of malas) expect(codigos({ referencia: mala }), JSON.stringify(mala)).toEqual(["referencia:REFERENCIA_NO_OFICIAL"]);
   });
 
   it("P10: anulada SI (o SÍ) con su nota; NO o vacía no anula; la nota hasta 500 caracteres", () => {

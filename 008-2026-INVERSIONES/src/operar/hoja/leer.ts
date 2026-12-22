@@ -85,7 +85,7 @@ async function leerVersionesDeEspecie(tx: Lector, instrumentoId: string, hoy: Da
 }
 
 async function leerEnFoto(tx: Lector, instrumentoId: string, hoy: Date): Promise<DatosEspecie | null> {
-  const instrumento = await tx.instrumento.findFirst({ where: { id: instrumentoId, tipo: "ACCION" }, select: { id: true, nemotecnico: true, nombre: true } });
+  const instrumento = await tx.instrumento.findFirst({ where: { id: instrumentoId, tipo: "ACCION" }, select: { id: true, nemotecnico: true, nombre: true, dominioEmisor: true } });
   if (instrumento === null) return null;
   const [ordenes, lotes, asignaciones, dividendos, eventos, ultimosCierres, proximosDeLasMonedas, pagosPendientesDeLasMonedas, decretos, yahoo, version] = await Promise.all([
     leerOrdenes(tx, instrumentoId),

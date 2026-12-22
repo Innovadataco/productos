@@ -1,11 +1,13 @@
 // registrar (D1): qué hace con cada código de RECHAZO del camino único. Cada uno tiene su respuesta (CONFLICTO_CONCURRENTE y
 // CADENA_ROTA, 409; ANULACION_SIN_DECRETO, el campo de la anulación de su cuota); un código nuevo que nadie mapeó NO cae en silencio
-// en el campo de la anulación: falla fuerte. Camino único simulado. Datos inventados.
+// en el campo de la anulación: falla fuerte. D-042: REFERENCIA_FUERA_DEL_EMISOR y EMISOR_SIN_DOMINIO señalan el campo `referencia` (una sola vez, aunque
+// el rechazo venga de varias cuotas) y nunca repiten el dominio. Camino único simulado. Datos inventados.
 import type { PrismaClient } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Llavero } from "@/cifrado/llavero";
 import type { PedidoDecreto } from "@/datos-oficiales/decretos/formulario";
+import type { CodigoDecretos } from "@/datos-oficiales/decretos/guardar";
 
 const guardarDecretos = vi.hoisted(() => vi.fn());
 vi.mock("@/datos-oficiales/decretos/guardar", async (original) => ({ ...(await original<typeof import("@/datos-oficiales/decretos/guardar")>()), guardarDecretos }));
@@ -37,5 +39,28 @@ describe("registrarDecreto · los rechazos del camino único", () => {
   it("un código de rechazo que nadie mapeó falla fuerte: no se disfraza de anulación", async () => {
     rechazo("CODIGO_NUEVO_SIN_MAPA");
     await expect(registrar()).rejects.toThrow(/CODIGO_NUEVO_SIN_MAPA/);
+  });
+
+  // INV-SPEC-17 / D-042
+  it("los códigos nuevos son códigos del camino único (CodigoDecretos): el compilador obliga al `switch` de campoDelRechazo a mapearlos", () => {
+    const nuevos: readonly CodigoDecretos[] = ["REFERENCIA_FUERA_DEL_EMISOR", "EMISOR_SIN_DOMINIO"];
+    expect(nuevos).toHaveLength(2);
+  });
+
+  it.each(["REFERENCIA_FUERA_DEL_EMISOR", "EMISOR_SIN_DOMINIO"])("%s es INVALIDO en el campo `referencia` (no un conflicto 409, no la anulación)", async (codigo) => {
+    rechazo(codigo, 2);
+    expect(await registrar()).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo }] });
+  });
+
+  it("si el rechazo viene de las dos cuotas (la referencia es una sola por decreto), el campo sale UNA vez", async () => {
+    guardarDecretos.mockResolvedValue({ estado: "RECHAZADO", hallazgos: [{ linea: 2, columna: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }, { linea: 3, columna: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }] });
+    expect(await registrar()).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }] });
+  });
+
+  it("lo que sale no repite el dominio ni la referencia del pedido", async () => {
+    rechazo("REFERENCIA_FUERA_DEL_EMISOR", 2);
+    const r = await registrar();
+    expect(r.estado).toBe("INVALIDO");
+    expect(JSON.stringify(r)).not.toMatch(/ficticio|https|\.test/);
   });
 });

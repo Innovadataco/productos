@@ -59,6 +59,13 @@
 --                       Lo que no puede es fecharlos, editarlos ni borrarlos: lo único que lo delata es la hora que pone la
 --                       base. inv_ia e inv_alertas no cambian: su SELECT es por columna y "registradoPorId" no les llega
 --                       (falla cerrada).
+--                       D-042 (migración 20261221150000_decretos_referencia_emisor; la referencia oficial puede ser la página del emisor de la
+--                       especie): la columna instrumento."dominioEmisor" la escribe SOLO inv_dueno (un UPDATE puntual del Líder de Fábrica, con
+--                       autorización de Jelk); inv_app la LEE (el SELECT general de arriba) y no tiene UPDATE ni INSERT sobre instrumento; inv_ia,
+--                       inv_alertas e inv_precios leen instrumento por columna y ninguna es esta (falla cerrada). SIN GRANT nuevos. Riesgo residual:
+--                       no hay historial del dominio ni disparador que compare la referencia con él: la base acepta un decreto con un https de
+--                       formato válido de OTRO dominio (p. ej. otro-emisor-ficticio.test); lo rechaza la app al escribir (guardar.ts) y, si se
+--                       insertara con la clave de inv_app, sale como texto, sin enlace, al pintar.
 -- Nunca TRUNCATE, REFERENCES, TRIGGER ni DDL. Sin UPDATE ni DELETE en las tablas de solo inserción,
 -- `SET LOCAL inv.reversion = 'on'` no le sirve a inv_app para saltarse sus disparadores.
 -- El UPDATE por columna de usuario lo acota el disparador usuario_transiciones (migración

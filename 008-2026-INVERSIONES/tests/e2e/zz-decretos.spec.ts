@@ -221,7 +221,7 @@ test.describe("el dueño registra, corrige y anula decretos", () => {
       await page.getByLabel("Fecha ex, cuota 1", { exact: true }).fill("2027-03-15");
       await page.getByLabel("Fecha de pago, cuota 1", { exact: true }).fill("2027-03-29");
       await page.getByRole("button", { name: "Guardar como versión nueva", exact: true }).click();
-      await expect(page.locator('form[aria-label="Formulario de decreto"] .edicion-resumen')).toContainText("Referencia oficial: Use una página de la SFC");
+      await expect(page.locator('form[aria-label="Formulario de decreto"] .edicion-resumen')).toContainText("Referencia oficial: Use una página (https) de la SFC, de la BVC o del emisor de la especie");
       await expect(page.getByLabel("Referencia oficial", { exact: true })).toHaveAttribute("aria-invalid", "true");
       expect(await baseE2E().dividendoDecretado.count()).toBe(antes);
     });

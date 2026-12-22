@@ -118,7 +118,8 @@ export interface DecretoHoja extends DecretoEntrada {
 /** Todo lo que se lee de UNA especie, en una sola foto de solo lectura. */
 export interface DatosEspecie {
   readonly hoy: Date;
-  readonly instrumento: { readonly id: string; readonly nemotecnico: string | null; readonly nombre: string };
+  /** `dominioEmisor` (D-042): el dominio guardado del emisor de la especie, null si no tiene; solo decide qué referencias de sus decretos son enlace, nunca se pinta. */
+  readonly instrumento: { readonly id: string; readonly nemotecnico: string | null; readonly nombre: string; readonly dominioEmisor: string | null };
   /** null si la especie ya no se tiene o quedó incompleta. */
   readonly posicion: PosicionHoja | null;
   /** Con ventas que sus lotes no cubren: el tablero la saca y la hoja no cuenta su resultado. */
@@ -337,8 +338,8 @@ export interface Renglones {
 }
 
 // ───────────── Dividendos de la empresa (plegable) ─────────────
-/** De dónde viene el decreto, según su referencia oficial: el radicado y la SFC son SFC; la BVC, BVC; null si no se reconoce. */
-export type FuenteDecreto = "SFC" | "BVC" | null;
+/** De dónde viene el decreto, según su referencia oficial: el radicado y la SFC son SFC; la BVC, BVC; la página del emisor de la especie, EMISOR; null si no se reconoce. */
+export type FuenteDecreto = "SFC" | "BVC" | "EMISOR" | null;
 
 interface DecretoProximoBase {
   readonly id: string;
@@ -350,7 +351,7 @@ interface DecretoProximoBase {
   readonly fechaPago: Date;
   readonly tenencia: bigint;
   readonly fuente: FuenteDecreto;
-  /** La referencia con su enlace ya validado (solo https de la SFC o la BVC es enlace). */
+  /** La referencia con su enlace ya validado (solo la respalda `referenciaAceptada`: la SFC, la BVC o el emisor de la especie). */
   readonly referencia: ReferenciaPintada;
   readonly version: number;
   /** La nota que se cargó en D1 con el decreto, recortada; null (y no se pinta nada) si no tiene. No hay un «estado» en la base. */

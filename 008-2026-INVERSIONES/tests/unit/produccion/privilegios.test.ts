@@ -496,7 +496,7 @@ describe("privilegios de correccion_precio_intradia", () => {
     expect(dirs.indexOf(nueva!)).toBeGreaterThan(dirs.indexOf("20261127170000_precio_negocio"));
     // Después de ella van, en orden: las dos de D1 (decreto_registrado_por, decretos_integridad), las dos del frente R (M1 el valor del enum y M2 las CHECK de
     // config_ia, solo local), la de D2 (dividendo_yahoo) la de D1 (decretos_cadena) y las dos de la moneda USD (DIV-USD: el valor del enum y los CHECK de COP). R solo toca config_ia y el enum: no depende de D1 ni de D2.
-    expect(dirs.slice(dirs.indexOf(nueva!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["decreto_registrado_por", "decretos_integridad", "tipo_resumen_recomendacion", "config_ia_recomendacion", "dividendo_yahoo", "decretos_cadena", "moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios"]);
+    expect(dirs.slice(dirs.indexOf(nueva!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["decreto_registrado_por", "decretos_integridad", "tipo_resumen_recomendacion", "config_ia_recomendacion", "dividendo_yahoo", "decretos_cadena", "moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios", "decretos_referencia_emisor"]);
     expect(nueva! > "20261127170000").toBe(true);
     const texto = leer008(`prisma/migrations/${nueva!}/migration.sql`);
     expect(texto).toContain("SET LOCAL lock_timeout = '5s';");

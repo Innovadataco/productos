@@ -38,6 +38,29 @@ describe("mensajes de los códigos de decretos", () => {
     for (const c of [...codigos(), "ESPECIE_SIN_ELEGIR", "CUOTA_SIN_ELEGIR"]) expect(MENSAJES[c], c).toEqual(expect.any(String));
   });
 
+  it("D-042 · los dos códigos nuevos de la referencia están en el recorrido del código y tienen su mensaje, que no repite ningún dominio", () => {
+    const c = codigos();
+    for (const nuevo of ["REFERENCIA_FUERA_DEL_EMISOR", "EMISOR_SIN_DOMINIO"]) {
+      expect(c, nuevo).toContain(nuevo);
+      expect(MENSAJES[nuevo], nuevo).toEqual(expect.any(String));
+      expect(MENSAJES[nuevo], nuevo).not.toMatch(/ficticio|https?:|\.test\b|\.com\b|CEO/);
+    }
+    expect(MENSAJES["REFERENCIA_FUERA_DEL_EMISOR"]).toMatch(/emisor/i);
+    expect(MENSAJES["EMISOR_SIN_DOMINIO"]).toMatch(/dominio/i);
+    // El código cubre también un dominio guardado inválido: el texto dice «falta o no es válido» y no manda a «registrar primero» lo que puede estar registrado.
+    expect(MENSAJES["EMISOR_SIN_DOMINIO"]).toMatch(/falta o no es válido/);
+    expect(MENSAJES["EMISOR_SIN_DOMINIO"]).not.toMatch(/registre primero|no tiene dominio/i);
+    expect(mensajeDeCampo({ campo: "referencia", codigo: "EMISOR_SIN_DOMINIO" })).toBe(`Referencia oficial: ${MENSAJES["EMISOR_SIN_DOMINIO"]}`);
+  });
+
+  it("D-042 · el mensaje de REFERENCIA_NO_OFICIAL ya no dice que solo valen la SFC o la BVC: nombra la página del emisor de la especie", () => {
+    expect(MENSAJES["REFERENCIA_NO_OFICIAL"]).toMatch(/emisor/i);
+    expect(MENSAJES["REFERENCIA_NO_OFICIAL"]).toMatch(/SFC/);
+    expect(MENSAJES["REFERENCIA_NO_OFICIAL"]).toMatch(/BVC/);
+    expect(MENSAJES["REFERENCIA_NO_OFICIAL"]).toMatch(/https/);
+    expect(MENSAJES["REFERENCIA_NO_OFICIAL"]).toMatch(/sfc:radicado/);
+  });
+
   it("DIV-USD · el mensaje de moneda no admitida dice que se admiten pesos y dólares", () => {
     expect(MENSAJES["MONEDA_NO_ADMITIDA"]).toBe("Solo se registran decretos en pesos (COP) o en dólares (USD).");
   });

@@ -8,8 +8,9 @@ import { proyectar } from "@/dividendos/proyeccion";
 import { rentabilidades } from "@/dividendos/rentabilidad";
 import type { DecretoEntrada, PagoCobrado } from "@/dividendos/tipos";
 import { armarDividendos } from "@/operar/hoja/dividendos";
-import type { DecretoHoja, Seccion } from "@/operar/hoja/tipos";
+import type { DecretoHoja, FuenteDecreto, Seccion } from "@/operar/hoja/tipos";
 import { accion, entradas } from "../../proyecciones/ficticio";
+import { RECHAZADAS } from "../../datos-oficiales/decretos/dominio-emisor.casos";
 import { D, decretoHoja, dividendo, dia, especieViva, filaYahoo, proximo, proximoUsd } from "./ficticio";
 
 function ok<T>(s: Seccion<T>): T {
@@ -67,13 +68,72 @@ describe("armarDividendos · los próximos decretos", () => {
     expect(fuente("https://www.bvc.com.co/ficticio/aviso")).toBe("BVC");
   });
 
-  it("el enlace de la referencia solo se ofrece si es https de la SFC o la BVC: lo demás, texto", () => {
+  it("el enlace de la referencia solo se ofrece si es https de la SFC o la BVC (o del emisor de la especie): lo demás, texto", () => {
     const ref = (referenciaOficial: string) => ok(armarDividendos(conAcciones({ proximos: [proximo({ referenciaOficial })] }))).proximos[0]!.referencia;
-    expect(ref("https://www.bvc.com.co/ficticio/aviso")).toEqual({ tipo: "ENLACE", href: "https://www.bvc.com.co/ficticio/aviso" });
+    expect(ref("https://www.bvc.com.co/ficticio/aviso")).toEqual({ tipo: "ENLACE", href: "https://www.bvc.com.co/ficticio/aviso", fuente: "BVC" });
+    expect(ref("https://www.superfinanciera.gov.co/ficticio/aviso")).toEqual({ tipo: "ENLACE", href: "https://www.superfinanciera.gov.co/ficticio/aviso", fuente: "SFC" });
     expect(ref("sfc:FICT-9")).toEqual({ tipo: "RADICADO", radicado: "FICT-9" });
     expect(ref("javascript:alert(1)")).toEqual({ tipo: "TEXTO", texto: "javascript:alert(1)" });
+    // Sin dominio guardado en la especie (la de ficticio.ts no lo tiene): el https de un emisor no es enlace.
+    expect(ref("https://emisor-ficticio.test/ir/aviso")).toEqual({ tipo: "TEXTO", texto: "https://emisor-ficticio.test/ir/aviso" });
+  });
+});
+
+// INV-SPEC-17 / D-042 · la página del emisor de la especie en la hoja: fuente EMISOR (nunca «SFC»), con el dominio de SU especie.
+describe("armarDividendos · la referencia del emisor de la especie (D-042)", () => {
+  const DOMINIO = "emisor-ficticio.test";
+  const conDominio = (dominioEmisor: string | null, extra: Parameters<typeof especieViva>[0] = {}) => conAcciones({ instrumento: { ...especieViva().instrumento, dominioEmisor }, ...extra });
+  const primero = (d: ReturnType<typeof conAcciones>) => ok(armarDividendos(d)).proximos[0]!;
+
+  it("un host del emisor (el dominio o un subdominio) es enlace y su fuente es EMISOR, NO «SFC»", () => {
+    for (const host of ["emisor-ficticio.test", "ir.emisor-ficticio.test"]) {
+      const p = primero(conDominio(DOMINIO, { proximos: [proximo({ referenciaOficial: `https://${host}/ir/aviso` })] }));
+      expect(p.fuente, host).toBe("EMISOR");
+      expect(p.fuente, host).not.toBe("SFC");
+      expect(p.referencia, host).toEqual({ tipo: "ENLACE", href: `https://${host}/ir/aviso`, fuente: "EMISOR" });
+    }
   });
 
+  it("también en un decreto en USD (la hoja los pinta aparte): fuente EMISOR", () => {
+    const p = primero(conDominio(DOMINIO, { proximosUsd: [proximoUsd({ referenciaOficial: "https://ir.emisor-ficticio.test/usd" })] }));
+    expect(p.fuente).toBe("EMISOR");
+    expect(p.referencia).toMatchObject({ tipo: "ENLACE", fuente: "EMISOR" });
+  });
+
+  it("la SFC y la BVC conservan su rótulo aunque la especie tenga dominio guardado", () => {
+    const fuente = (referenciaOficial: string) => primero(conDominio(DOMINIO, { proximos: [proximo({ referenciaOficial })] })).fuente;
+    expect(fuente("https://www.superfinanciera.gov.co/x")).toBe("SFC");
+    expect(fuente("https://www.bvc.com.co/x")).toBe("BVC");
+    expect(fuente("sfc:FICT-1")).toBe("SFC");
+  });
+
+  it.each(RECHAZADAS.map((c) => [c.caso, c.referencia] as const))("con el dominio de la especie, NO es enlace y no tiene fuente: %s", (_caso, referenciaOficial) => {
+    const p = primero(conDominio(DOMINIO, { proximos: [proximo({ referenciaOficial })] }));
+    expect(p.referencia.tipo).toBe("TEXTO");
+    expect(p.fuente).toBeNull();
+  });
+
+  it("la especie sin dominio (null): el https de un emisor sale como texto y sin fuente", () => {
+    const p = primero(conDominio(null, { proximos: [proximo({ referenciaOficial: "https://emisor-ficticio.test/ir/aviso" })] }));
+    expect(p.referencia.tipo).toBe("TEXTO");
+    expect(p.fuente).toBeNull();
+  });
+
+  it("usa el dominio de la especie QUE LE TOCA: la referencia de otra especie con otro dominio no es enlace aquí", () => {
+    // La especie A tiene el dominio del emisor B; la referencia es del emisor A (ficticio): no es enlace.
+    const p = primero(conDominio("otro-emisor-ficticio.test", { proximos: [proximo({ referenciaOficial: "https://emisor-ficticio.test/ir/aviso" })] }));
+    expect(p.referencia.tipo).toBe("TEXTO");
+    const q = primero(conDominio("otro-emisor-ficticio.test", { proximos: [proximo({ referenciaOficial: "https://otro-emisor-ficticio.test/ir/aviso" })] }));
+    expect(q.fuente).toBe("EMISOR");
+  });
+
+  it("el tipo de la fuente del decreto admite EMISOR (y el rótulo de la vista, también)", () => {
+    const fuentes: readonly FuenteDecreto[] = ["SFC", "BVC", "EMISOR", null];
+    expect(fuentes).toHaveLength(4);
+  });
+});
+
+describe("armarDividendos · el resto", () => {
   it("con ex pasada y pago desde hoy va como PAGO_PENDIENTE, después de los próximos no: antes, por su ex", () => {
     const pend = proximo({ id: "pend", fechaEx: dia("2027-06-10"), fechaPago: dia("2027-06-20") });
     const luego = proximo({ id: "luego", fechaEx: dia("2027-09-01"), fechaPago: dia("2027-09-15") });

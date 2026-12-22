@@ -98,3 +98,35 @@ describe("decretos · salida del CLI", () => {
     expect(todo).toMatch(/avise/);
   });
 });
+
+// INV-SPEC-17 / D-042: los dos códigos nuevos dicen qué revisar y NUNCA repiten el dominio ni la referencia.
+describe("decretos · salida del CLI · la referencia contra el dominio del emisor (D-042)", () => {
+  const rechazo = (codigo: string): ResultadoDecretos => ({ modo: "ENSAYO", estado: "RECHAZADO", total: 1, hallazgos: [{ linea: 4, columna: "referencia", codigo }] }) as ResultadoDecretos;
+
+  it.each(["REFERENCIA_FUERA_DEL_EMISOR", "EMISOR_SIN_DOMINIO"])("%s: sale con su línea y columna, y con la explicación de qué revisar", (codigo) => {
+    const { codigo: salida, todo } = texto(rechazo(codigo));
+    expect(salida).toBe(3);
+    expect(todo).toMatch(/\b4\b.*referencia.*/);
+    expect(todo).toContain(codigo);
+    expect(todo).toMatch(new RegExp(`   ${codigo}: .+\\.`));
+  });
+
+  it("la explicación de REFERENCIA_FUERA_DEL_EMISOR manda a revisar la página; la de EMISOR_SIN_DOMINIO, a que la especie no tiene dominio registrado", () => {
+    expect(texto(rechazo("REFERENCIA_FUERA_DEL_EMISOR")).todo).toMatch(/emisor/i);
+    expect(texto(rechazo("EMISOR_SIN_DOMINIO")).todo).toMatch(/dominio/i);
+  });
+
+  it("la explicación de EMISOR_SIN_DOMINIO dice que el dominio guardado falta o no es válido (el código cubre los dos casos) y no manda a «registrar primero»", () => {
+    const todo = texto(rechazo("EMISOR_SIN_DOMINIO")).todo;
+    expect(todo).toMatch(/falta o no es válido/);
+    expect(todo).not.toMatch(/registre primero|no tiene dominio/i);
+  });
+
+  it("lo impreso no lleva ningún dominio ni referencia, ni manda a «avisar al CEO»", () => {
+    for (const codigo of ["REFERENCIA_FUERA_DEL_EMISOR", "EMISOR_SIN_DOMINIO"]) {
+      expect(texto(rechazo(codigo), PROD).todo).not.toMatch(/ficticio|https?:|\.test\b/);
+      // La frase de parar la carga (producción) tiene lo suyo; la explicación del código no manda a nadie a «avisar al CEO».
+      expect(texto(rechazo(codigo)).todo).not.toMatch(/CEO/);
+    }
+  });
+});

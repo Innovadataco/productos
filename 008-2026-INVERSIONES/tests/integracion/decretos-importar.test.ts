@@ -9,13 +9,14 @@
 // archivo del dueño no se guarda.
 // Datos inventados: especies FICT*, números raros, anuncios anteriores a 2022.
 import { Prisma, PrismaClient } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { descifrarCrudo } from "@/cifrado/campos";
 import { esSobre } from "@/cifrado/sobre";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { COLUMNAS } from "@/datos-oficiales/decretos/filas";
 import { claveNaturalDecreto } from "@/datos-oficiales/decretos/guardar";
 import { importarDecretos, type ResultadoDecretos } from "@/datos-oficiales/decretos/importar";
+import { ACEPTADAS, DOMINIO, DOMINIO_B, RECHAZADAS_POR_DOMINIO, RECHAZADAS_POR_FORMA, cabeEnCsv } from "../unit/datos-oficiales/decretos/dominio-emisor.casos";
 
 const db = new PrismaClient();
 const corrida = String(Date.now()).slice(-6);
@@ -282,5 +283,107 @@ describe("importar-decretos · la cadena de versiones y la atomicidad", () => {
     if (r.estado !== "APLICADO") return;
     expect(await db.filaFuente.count({ where: { primeraCargaId: r.cargaId! } })).toBe(4);
     expect(await db.dividendoDecretado.count({ where: { filaFuente: { primeraCargaId: r.cargaId! } } })).toBe(4);
+  });
+});
+
+// INV-SPEC-17 / D-042 · la referencia contra el dominio del emisor de SU especie, en el ensayo y al aplicar. El dominio se siembra por SQL (como
+// inv_dueno; la columna es de la migración de F3 y la lee la app): hasta que exista, el beforeAll falla y estas pruebas están en rojo.
+describe("importar-decretos · la referencia contra el dominio de la especie (D-042)", () => {
+  const e = { A: `FICTDA${corrida}`, B: `FICTDB${corrida}`, N: `FICTDN${corrida}` };
+  const por: Record<string, string> = {};
+
+  // Si la siembra falla (hasta la migración de F3 la columna no existe), cada prueba falla con ese error en lugar de saltarse.
+  let siembra: unknown = null;
+  beforeAll(async () => {
+    try {
+      for (const [letra, nemotecnico] of Object.entries(e)) por[letra] = (await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico, nombre: `Ficticia D${letra}` } })).id;
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO} WHERE id = ${por["A"]!}`;
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO_B} WHERE id = ${por["B"]!}`;
+    } catch (error) {
+      siembra = error;
+    }
+  });
+  beforeEach(() => {
+    if (siembra !== null) throw siembra;
+  });
+
+  const con = (especie: string, referencia: string, c: Partial<Fila> = {}): Fila => fila(especie, { referencia, ...c });
+  const decretosDe = (letra: string) => db.dividendoDecretado.count({ where: { instrumentoId: por[letra]! } });
+
+  it.each(ACEPTADAS.filter(cabeEnCsv).map((c) => [c.caso, c.referencia] as const))("con el dominio de la especie, el ensayo y aplicar aceptan: %s", async (_caso, referencia) => {
+    expect(await importar([con(e.A, referencia)], false)).toMatchObject({ estado: "LISTO", conteos: { nuevos: 1 } });
+  });
+
+  it("aplicar guarda la referencia del emisor tal cual", async () => {
+    expect(await importar([con(e.A, "https://ir.emisor-ficticio.test/ir/aviso-1", { fecha_anuncio: "2021-01-05" })], true)).toMatchObject({ estado: "APLICADO", conteos: { nuevos: 1 } });
+    expect((await db.dividendoDecretado.findFirstOrThrow({ where: { instrumentoId: por["A"]!, fechaAnuncio: dia("2021-01-05") } })).referenciaOficial).toBe("https://ir.emisor-ficticio.test/ir/aviso-1");
+  });
+
+  it.each(RECHAZADAS_POR_DOMINIO.filter(cabeEnCsv).map((c) => [c.caso, c.referencia] as const))("de formato válido pero que no es del emisor de la especie, se rechaza con REFERENCIA_FUERA_DEL_EMISOR y no escribe nada (ensayo y aplicar): %s", async (_caso, referencia) => {
+    const antes = await huella();
+    for (const aplicar of [false, true]) expect(codigos(await importar([con(e.A, referencia)], aplicar))).toEqual(["2:REFERENCIA_FUERA_DEL_EMISOR"]);
+    expect(await huella()).toEqual(antes);
+  });
+
+  it.each(RECHAZADAS_POR_FORMA.filter(cabeEnCsv).map((c) => [c.caso, c.referencia] as const))("de forma mala, se rechaza ya en el lector con REFERENCIA_NO_OFICIAL, sin escribir: %s", async (_caso, referencia) => {
+    const antes = await huella();
+    for (const aplicar of [false, true]) expect(codigos(await importar([con(e.A, referencia)], aplicar))).toEqual(["2:REFERENCIA_NO_OFICIAL"]);
+    expect(await huella()).toEqual(antes);
+  });
+
+  it("la especie SIN dominio guardado: el https de un emisor es EMISOR_SIN_DOMINIO; la SFC, la BVC y el radicado pasan", async () => {
+    const antes = await huella();
+    for (const aplicar of [false, true]) expect(codigos(await importar([con(e.N, "https://emisor-ficticio.test/x")], aplicar))).toEqual(["2:EMISOR_SIN_DOMINIO"]);
+    expect(await huella()).toEqual(antes);
+    for (const [i, ref] of ["https://www.superfinanciera.gov.co/ficticio/x", "https://www.bvc.com.co/ficticio/x", "sfc:FICT-DOM-1"].entries()) {
+      expect(await importar([con(e.N, ref, { cuota: String(i + 1) })], false), ref).toMatchObject({ estado: "LISTO" });
+    }
+  });
+
+  it("cada fila contra el dominio de SU especie, en el mismo archivo: la A con la página de A y la B con la de B pasan; cruzadas, rechazan por línea", async () => {
+    const bien = [con(e.A, "https://emisor-ficticio.test/x"), con(e.B, "https://otro-emisor-ficticio.test/x")];
+    expect(await importar(bien, false)).toMatchObject({ estado: "LISTO", conteos: { nuevos: 2 } });
+    const cruzadas = [con(e.A, "https://otro-emisor-ficticio.test/x"), con(e.B, "https://emisor-ficticio.test/x"), con(e.A, "https://emisor-ficticio.test/y", { cuota: "2" })];
+    expect(codigos(await importar(cruzadas, true))).toEqual(["2:REFERENCIA_FUERA_DEL_EMISOR", "3:REFERENCIA_FUERA_DEL_EMISOR"]);
+    expect([await decretosDe("B")]).toEqual([0]); // todo o nada: ni la fila buena del archivo se guardó
+  });
+
+  it("el rechazo y la salida del CLI no llevan el dominio ni la referencia", async () => {
+    const r = await importar([con(e.A, "https://otro-emisor-ficticio.test/x")], true);
+    expect(JSON.stringify(r)).not.toMatch(/ficticio\.test|https/);
+  });
+
+  it("la ANULACIÓN con la referencia idéntica a la de la vigente pasa aunque ya no sea del dominio; con una byte distinta, se valida completa", async () => {
+    // B tiene el dominio de B; se registra su decreto con la página de B, y DESPUÉS el dueño corrige el dominio de B: la vigente ya no es «del emisor».
+    const vieja = "https://otro-emisor-ficticio.test/vieja";
+    expect(await importar([con(e.B, vieja, { fecha_anuncio: "2021-02-03" })], true)).toMatchObject({ estado: "APLICADO" });
+    await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO} WHERE id = ${por["B"]!}`;
+    const anular = (referencia: string, anio: string) => importar([con(e.B, referencia, { fecha_anuncio: anio, anulada: "SI", nota: "registrado con la cuota equivocada" })], true);
+    // Distinta en una byte: validación completa → fuera del emisor; no escribe.
+    const antes = await huella();
+    expect(codigos(await anular(`${vieja}2`, "2021-02-03"))).toEqual(["2:REFERENCIA_FUERA_DEL_EMISOR"]);
+    expect(codigos(await anular("https://emisor-ficticio.test.otro.test/x", "2021-02-03"))).toEqual(["2:REFERENCIA_FUERA_DEL_EMISOR"]);
+    expect(await huella()).toEqual(antes);
+    // Idéntica: pasa y deja la versión anulada.
+    expect(await anular(vieja, "2021-02-03")).toMatchObject({ estado: "APLICADO", conteos: { anulaciones: 1 } });
+    const v = await db.dividendoDecretado.findMany({ where: { instrumentoId: por["B"]!, fechaAnuncio: dia("2021-02-03") }, orderBy: { version: "asc" } });
+    expect(v.map((x) => [x.version, x.anulada, x.referenciaOficial])).toEqual([[1, false, vieja], [2, true, vieja]]);
+  });
+
+  // Decisión de Fábrica Inv: la fila IDÉNTICA a la vigente (referencia incluida) no es una escritura nueva y no se revalida contra el dominio de hoy.
+  it("SIN_CAMBIOS: reimportar la fila idéntica a la vigente no se rechaza aunque el dominio de la especie ya no la acepte; con otro valor, se valida completa", async () => {
+    const vigente = "https://ir.emisor-ficticio.test/vigente";
+    const mismaFila = () => con(e.A, vigente, { fecha_anuncio: "2021-03-04" });
+    expect(await importar([mismaFila()], true)).toMatchObject({ estado: "APLICADO", conteos: { nuevos: 1 } });
+    try {
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO_B} WHERE id = ${por["A"]!}`;
+      const antes = await huella();
+      for (const aplicar of [false, true]) expect(await importar([mismaFila()], aplicar), String(aplicar)).toMatchObject({ estado: "SIN_CAMBIOS", cargaId: null, conteos: { sinCambios: 1 } });
+      expect(await huella()).toEqual(antes);
+      expect(codigos(await importar([{ ...mismaFila(), valor_por_accion: "99" }], true))).toEqual(["2:REFERENCIA_FUERA_DEL_EMISOR"]);
+      expect(await huella()).toEqual(antes);
+    } finally {
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO} WHERE id = ${por["A"]!}`;
+    }
   });
 });

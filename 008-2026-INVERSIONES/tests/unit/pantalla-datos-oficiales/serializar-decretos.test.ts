@@ -37,7 +37,7 @@ const sinDecreto = filaLeida({
 const lectura = (c: Partial<LecturaDecretosPantalla> = {}): LecturaDecretosPantalla => ({
   desde: dia("2020-03-17"),
   lectura: { cruce: { filas: [sinDecreto, filaLeida()], sinTenencia: [{ instrumentoId: "ins-b", fechaPago: dia("2020-06-10"), decretoIds: ["dec-8", "dec-9"] }] }, proximos: [proximoLeido()], proximosEnUsd: [] },
-  especies: new Map([["ins-a", { nemotecnico: "FICTA", nombre: "Ficticia A" }], ["ins-c", { nemotecnico: null, nombre: "Ficticia C sin nemotécnico" }]]),
+  especies: new Map([["ins-a", { nemotecnico: "FICTA", nombre: "Ficticia A", dominioEmisor: null }], ["ins-c", { nemotecnico: null, nombre: "Ficticia C sin nemotécnico", dominioEmisor: null }]]),
   referencias: new Map([["dec-1", { referenciaOficial: "https://www.bvc.com.co/ficticio/c6b-1", version: 3 }]]),
   ...c,
 });
@@ -48,7 +48,7 @@ describe("aDecretosVista", () => {
       desde: "2020-03-17",
       proximos: [{
         clave: "dec-p1", especie: "FICTA", tipo: "ORDINARIO", cuota: 2, valorPorAccion: "41.37", fechaEx: "2021-03-17", fechaPago: "2021-03-24",
-        referencia: "https://www.superfinanciera.gov.co/ficticio/c6b-p1", version: 2, tenencia: "1237", brutoEstimado: "51174.69",
+        referencia: "https://www.superfinanciera.gov.co/ficticio/c6b-p1", dominioEmisor: null, version: 2, tenencia: "1237", brutoEstimado: "51174.69",
       }],
       proximosUsd: [],
       cruce: [
@@ -56,7 +56,7 @@ describe("aDecretosVista", () => {
           clave: "dec-1", estado: "RECIBIDO", especie: "FICTA", fechaPago: "2021-02-17",
           decretos: [{
             clave: "dec-1", tipo: "ORDINARIO", cuota: 1, moneda: "COP", fechaEx: "2021-02-10", valorPorAccion: "4.291731", tenenciaAntesDeLaEx: "1237", bruto: "5308.871247",
-            referencia: "https://www.bvc.com.co/ficticio/c6b-1", version: 3,
+            referencia: "https://www.bvc.com.co/ficticio/c6b-1", dominioEmisor: null, version: 3,
           }],
           pagos: [{ clave: "pag-1", fechaPago: "2021-02-19", montoNeto: "4613.27" }],
           brutoEsperado: "5308.871247", netoRecibido: "4613.27", diferenciaBrutoNeto: "695.601247", motivos: [],
@@ -88,6 +88,28 @@ describe("aDecretosVista", () => {
       lectura: { cruce: { filas: [], sinTenencia: [] }, proximosEnUsd: [], proximos: [proximoLeido({ instrumentoId: "ins-c", nemotecnico: null })] },
     }));
     expect(v.proximos[0]!.especie).toBe("Ficticia C sin nemotécnico");
+  });
+
+  it("D-042 · cada vista lleva el dominio del emisor de SU especie (próximos en pesos, próximos en USD y los decretos del cruce); null si la especie no tiene", () => {
+    const especies = new Map([
+      ["ins-a", { nemotecnico: "FICTA", nombre: "Ficticia A", dominioEmisor: "emisor-ficticio.test" }],
+      ["ins-c", { nemotecnico: null, nombre: "Ficticia C sin nemotécnico", dominioEmisor: null }],
+      ["ins-d", { nemotecnico: "FICTD", nombre: "Ficticia D", dominioEmisor: "otro-emisor-ficticio.test" }],
+    ]);
+    const decretoDe = (decretoId: string) => ({ ...filaLeida().decretos[0]!, decretoId });
+    const usd: ProximoEnUsd = { id: "dec-u1", instrumentoId: "ins-d", nemotecnico: "FICTD", tipo: "ORDINARIO", cuota: 1, moneda: "USD", valorPorAccionUsd: D("0.2"), fechaAnuncio: dia("2021-02-24"), fechaEx: dia("2021-03-19"), fechaPago: dia("2021-03-26"), referenciaOficial: "https://www.bvc.com.co/ficticio/usd-1", version: 1, tenencia: 1237n, brutoEstimadoUsd: D("247.4") };
+    const v = aDecretosVista(lectura({
+      especies,
+      referencias: new Map([["dec-1", { referenciaOficial: "https://emisor-ficticio.test/x", version: 1 }], ["dec-2", { referenciaOficial: "https://otro-emisor-ficticio.test/x", version: 1 }]]),
+      lectura: {
+        cruce: { filas: [filaLeida({ instrumentoId: "ins-d", decretos: [decretoDe("dec-2")] }), filaLeida({ instrumentoId: "ins-a", decretos: [decretoDe("dec-1")] })], sinTenencia: [] },
+        proximosEnUsd: [usd],
+        proximos: [proximoLeido(), proximoLeido({ id: "dec-p2", instrumentoId: "ins-c", nemotecnico: null }), proximoLeido({ id: "dec-p3", instrumentoId: "ins-d", nemotecnico: "FICTD" })],
+      },
+    }));
+    expect(v.proximos.map((p) => [p.especie, p.dominioEmisor])).toEqual([["FICTA", "emisor-ficticio.test"], ["Ficticia C sin nemotécnico", null], ["FICTD", "otro-emisor-ficticio.test"]]);
+    expect(v.proximosUsd.map((p) => [p.especie, p.dominioEmisor])).toEqual([["FICTD", "otro-emisor-ficticio.test"]]);
+    expect(v.cruce.flatMap((f) => f.decretos.map((d) => [f.especie, d.dominioEmisor]))).toEqual([["FICTA", "emisor-ficticio.test"], ["FICTD", "otro-emisor-ficticio.test"]]);
   });
 
   it("los motivos van tal cual (una copia, en el orden de C5b)", () => {
@@ -126,7 +148,7 @@ describe("aDecretosVista · decretos en USD (DIV-USD): aparte, con su unidad y s
   it("los próximos en USD van en su propia lista, con el valor y el bruto exactos en dólares", () => {
     const v = aDecretosVista(lectura({ lectura: { cruce: { filas: [], sinTenencia: [] }, proximos: [proximoLeido()], proximosEnUsd: [usdLeido(), usdLeido({ id: "dec-u2", tenencia: -3n, brutoEstimadoUsd: null })] } }));
     expect(v.proximosUsd).toEqual([
-      { clave: "dec-u1", especie: "FICTA", tipo: "ORDINARIO", cuota: 1, valorPorAccionUsd: "0.2", fechaEx: "2021-03-19", fechaPago: "2021-03-26", referencia: "https://www.bvc.com.co/ficticio/usd-1", version: 1, tenencia: "1237", brutoEstimadoUsd: "247.4" },
+      { clave: "dec-u1", especie: "FICTA", tipo: "ORDINARIO", cuota: 1, valorPorAccionUsd: "0.2", fechaEx: "2021-03-19", fechaPago: "2021-03-26", referencia: "https://www.bvc.com.co/ficticio/usd-1", dominioEmisor: null, version: 1, tenencia: "1237", brutoEstimadoUsd: "247.4" },
       expect.objectContaining({ clave: "dec-u2", tenencia: "-3", brutoEstimadoUsd: null }),
     ]);
     expect(v.proximos.map((p) => p.clave)).toEqual(["dec-p1"]);

@@ -8,10 +8,15 @@ export const DESDE = "2020-03-17";
 
 export const REF_BVC = "https://www.bvc.com.co/ficticio/c6b-1";
 export const REF_SFC = "https://www.superfinanciera.gov.co/ficticio/c6b-p1";
+/** D-042 · el dominio del emisor de la especie (la vista lo lleva por fila, el de SU especie) y una página suya. */
+export const DOMINIO_FICTA = "emisor-ficticio.test";
+export const DOMINIO_FICTB = "otro-emisor-ficticio.test";
+export const REF_EMISOR_A = "https://ir.emisor-ficticio.test/ficticio/c6b-e1";
+export const REF_EMISOR_B = "https://otro-emisor-ficticio.test/ficticio/c6b-e2";
 
 export const proximo = (c: Partial<ProximoVista> = {}): ProximoVista => ({
   clave: "dec-p1", especie: "FICTA", tipo: "ORDINARIO", cuota: 2, valorPorAccion: "41.37", fechaEx: "2021-03-17", fechaPago: "2021-03-24",
-  referencia: REF_SFC, version: 2, tenencia: "1237", brutoEstimado: "51174.69", ...c,
+  referencia: REF_SFC, dominioEmisor: null, version: 2, tenencia: "1237", brutoEstimado: "51174.69", ...c,
 });
 
 export const PROXIMOS: readonly ProximoVista[] = [
@@ -22,7 +27,7 @@ export const PROXIMOS: readonly ProximoVista[] = [
 
 export const decreto = (c: Partial<DecretoDelCruceVista> = {}): DecretoDelCruceVista => ({
   clave: "dec-1", tipo: "ORDINARIO", cuota: 1, moneda: "COP", fechaEx: "2021-02-10", valorPorAccion: "4.291731", tenenciaAntesDeLaEx: "1237", bruto: "5308.871247",
-  referencia: REF_BVC, version: 1, ...c,
+  referencia: REF_BVC, dominioEmisor: null, version: 1, ...c,
 });
 
 const pago = (clave: string, fechaPago: string, montoNeto: string): PagoVista => ({ clave, fechaPago, montoNeto });
@@ -67,7 +72,7 @@ export const CRUCE: readonly FilaCruceVista[] = [PENDIENTE, RECIBIDO, NO_RECIBID
 
 export const proximoUsd = (c: Partial<ProximoUsdVista> = {}): ProximoUsdVista => ({
   clave: "dec-u1", especie: "FICTM", tipo: "ORDINARIO", cuota: 1, valorPorAccionUsd: "0.2", fechaEx: "2021-03-19", fechaPago: "2021-03-26",
-  referencia: "https://www.bvc.com.co/ficticio/usd-1", version: 1, tenencia: "1237", brutoEstimadoUsd: "247.4", ...c,
+  referencia: "https://www.bvc.com.co/ficticio/usd-1", dominioEmisor: null, version: 1, tenencia: "1237", brutoEstimadoUsd: "247.4", ...c,
 });
 export const PROXIMOS_USD: readonly ProximoUsdVista[] = [proximoUsd(), proximoUsd({ clave: "dec-u2", cuota: 2, valorPorAccionUsd: "0.123456", fechaEx: "2021-06-18", fechaPago: "2021-06-25", tenencia: "-3", brutoEstimadoUsd: null })];
 

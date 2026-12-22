@@ -5,7 +5,7 @@
 // nota (sin nota, rechaza; sin decreto, rechaza); una especie sin registrar no crea instrumentos; el CLI sigue grabando
 // a quien carga el CSV. Datos inventados: especies FICT*, el reloj de la prueba en 2027.
 import { PrismaClient } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { descifrarCrudo } from "@/cifrado/campos";
 import { esSobre } from "@/cifrado/sobre";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
@@ -15,6 +15,7 @@ import { leerHistorial } from "@/datos-oficiales/decretos/historial";
 import { estadoDe } from "@/datos-oficiales/decretos/historial-estado";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
 import { registrarDecreto, type ResultadoRegistrar } from "@/datos-oficiales/decretos/registrar";
+import { ACEPTADAS, DOMINIO, DOMINIO_B, RECHAZADAS_POR_DOMINIO, RECHAZADAS_POR_FORMA, cabeEnCsv } from "../unit/datos-oficiales/decretos/dominio-emisor.casos";
 
 const db = new PrismaClient();
 const corrida = String(Date.now()).slice(-6);
@@ -174,5 +175,72 @@ describe("registrar un decreto del formulario", () => {
     const r = (await leerHistorial(db)).find((x) => x.id === id)!;
     expect([r.registradoEn !== null, r.por]).toEqual([true, "DUENO"]);
     expect((await db.dividendoDecretado.findUniqueOrThrow({ where: { id } })).registradoPorId).toBeNull();
+  });
+});
+
+// INV-SPEC-17 / D-042 · lo mismo por el formulario (registrarDecreto): el campo `referencia` con REFERENCIA_FUERA_DEL_EMISOR o EMISOR_SIN_DOMINIO.
+describe("registrar un decreto del formulario · la referencia contra el dominio de la especie (D-042)", () => {
+  const e = { A: `FICTRA${corrida}`, B: `FICTRB${corrida}`, N: `FICTRN${corrida}` };
+  const por: Record<string, string> = {};
+  const p = (nemotecnico: string, referencia: string, c: Partial<PedidoDecreto> = {}) => ({ ...pedido("A", [cuota(1)]), especie: nemotecnico, referencia, ...c });
+
+  // Si la siembra falla (hasta la migración de F3 la columna no existe), cada prueba falla con ese error en lugar de saltarse.
+  let siembra: unknown = null;
+  beforeAll(async () => {
+    try {
+      for (const [letra, nemotecnico] of Object.entries(e)) por[letra] = (await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico, nombre: `Ficticia R${letra}` } })).id;
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO} WHERE id = ${por["A"]!}`;
+      await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO_B} WHERE id = ${por["B"]!}`;
+    } catch (error) {
+      siembra = error;
+    }
+  });
+  beforeEach(() => {
+    if (siembra !== null) throw siembra;
+  });
+
+  it.each(ACEPTADAS.filter((c) => c.con === "EMISOR").map((c, i) => [c.caso, c.referencia, i] as const))("la página del emisor de la especie se guarda tal cual: %s", async (_caso, referencia, i) => {
+    const r = await registrar(p(e.A, referencia, { fechaAnuncio: `2026-01-${String(10 + i).padStart(2, "0")}` }));
+    expect(r).toMatchObject({ estado: "APLICADO", conteos: { nuevos: 1 } });
+    expect((await db.dividendoDecretado.findFirstOrThrow({ where: { instrumentoId: por["A"]!, referenciaOficial: referencia } })).referenciaOficial).toBe(referencia);
+  });
+
+  it.each(RECHAZADAS_POR_DOMINIO.map((c) => [c.caso, c.referencia] as const))("que no es del emisor: INVALIDO en `referencia` con REFERENCIA_FUERA_DEL_EMISOR, sin escribir: %s", async (_caso, referencia) => {
+    const antes = await huella();
+    expect(await registrar(p(e.A, referencia))).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }] });
+    expect(await huella()).toEqual(antes);
+  });
+
+  it.each(RECHAZADAS_POR_FORMA.filter((c) => c.referencia === c.referencia.trim()).map((c) => [c.caso, c.referencia] as const))("de forma mala: INVALIDO en `referencia` con REFERENCIA_NO_OFICIAL, sin escribir: %s", async (_caso, referencia) => {
+    const antes = await huella();
+    expect(await registrar(p(e.A, referencia))).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "REFERENCIA_NO_OFICIAL" }] });
+    expect(await huella()).toEqual(antes);
+  });
+
+  it("la especie sin dominio guardado: EMISOR_SIN_DOMINIO para el https de un emisor; la SFC, la BVC y el radicado se guardan", async () => {
+    const antes = await huella();
+    expect(await registrar(p(e.N, "https://emisor-ficticio.test/x"))).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "EMISOR_SIN_DOMINIO" }] });
+    expect(await huella()).toEqual(antes);
+    for (const [i, ref] of ["https://www.superfinanciera.gov.co/ficticio/x", "https://www.bvc.com.co/ficticio/x", "sfc:FICT-DOM-F"].entries()) {
+      expect(await registrar(p(e.N, ref, { fechaAnuncio: `2027-02-0${i + 1}` })), ref).toMatchObject({ estado: "APLICADO" });
+    }
+  });
+
+  it("la respuesta no repite el dominio ni la referencia", async () => {
+    const r = await registrar(p(e.A, "https://otro-emisor-ficticio.test/x"));
+    expect(r.estado).toBe("INVALIDO");
+    expect(JSON.stringify(r)).not.toMatch(/ficticio\.test|https/);
+  });
+
+  it("anular con la referencia idéntica a la vigente pasa (aunque el dominio ya no la cubra); con una byte distinta, no", async () => {
+    const vieja = "https://otro-emisor-ficticio.test/vieja-f";
+    await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO_B} WHERE id = ${por["B"]!}`;
+    expect(await registrar(p(e.B, vieja, { fechaAnuncio: "2027-03-01" }))).toMatchObject({ estado: "APLICADO" });
+    await db.$executeRaw`UPDATE instrumento SET "dominioEmisor" = ${DOMINIO} WHERE id = ${por["B"]!}`; // el dominio cambió
+    const anulacion = (referencia: string) => p(e.B, referencia, { fechaAnuncio: "2027-03-01", cuotas: [cuota(1, { versionBase: 1, anulada: true, nota: "registrado con la cuota equivocada" })] });
+    const antes = await huella();
+    expect(await registrar(anulacion(`${vieja}2`))).toEqual({ estado: "INVALIDO", campos: [{ campo: "referencia", codigo: "REFERENCIA_FUERA_DEL_EMISOR" }] });
+    expect(await huella()).toEqual(antes);
+    expect(await registrar(anulacion(vieja))).toMatchObject({ estado: "APLICADO", conteos: { anulaciones: 1 } });
   });
 });

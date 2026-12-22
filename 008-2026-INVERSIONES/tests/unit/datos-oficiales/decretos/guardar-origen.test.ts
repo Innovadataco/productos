@@ -38,6 +38,8 @@ function baseFalsa(guardadas: readonly Record<string, unknown>[] = []) {
         return { id: "nuevo" };
       },
     },
+    // D-042: el camino único lee el dominio de la especie dentro de la transacción (aquí, sin dominio: las referencias de estas pruebas son radicados).
+    instrumento: { findMany: async () => [{ id: "ins-a", dominioEmisor: null }] },
     cargaArchivo: { create: async (a: { data: Record<string, unknown> }) => ((escrituras += 1), (creadas.carga = a.data), { id: "carga-1" }) },
     filaFuente: { create: async () => ({ id: "ff-nueva" }) },
     filaDeCarga: { create: async () => ({}) },

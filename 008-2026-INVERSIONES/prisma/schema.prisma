@@ -376,6 +376,10 @@ model Instrumento {
   activo               Boolean                 @default(true)
   notaCosto            String? // «costo según Acciones & Valores, sin ajuste por escisión»
   nitFondo             String?                 @unique // NIT del fondo en la certificación de A&V (solo FIC): así se reconoce su fila
+  // Dominio del emisor de la acción (D-042; solo ACCION), el registrable en minúscula: una referencia oficial https de sus decretos se acepta si su host es este
+  // dominio o un subdominio. Nulo = la especie no tiene (solo valen la SFC y la BVC). Lo escribe solo el dueño de la base (inv_dueno); inv_app lo lee.
+  // CHECK instrumento_dominio_emisor_chk (solo formato).
+  dominioEmisor        String?
   simbolos             SimboloPrecio[]
   ordenes              Orden[]
   dividendos           Dividendo[]
@@ -517,7 +521,8 @@ model DividendoDecretado {
   fechaEx           DateTime      @db.Date
   fechaPago         DateTime      @db.Date
   moneda            Moneda        @default(COP)
-  // https de la SFC o de la BVC, o sfc:<radicado> (dividendo_decretado_referencia_chk)
+  // Página https o sfc:<radicado> (dividendo_decretado_referencia_chk: solo el FORMATO, hasta 500). Quién la respalda (la SFC, la BVC o el dominio del emisor de la
+  // especie, instrumento.dominioEmisor) lo decide el camino de escritura (guardar.ts), no la base.
   referenciaOficial String
   nota              String?
   version           Int           @default(1)

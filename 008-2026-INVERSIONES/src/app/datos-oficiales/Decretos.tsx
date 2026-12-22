@@ -10,7 +10,8 @@
  * - DIV-USD: los decretos en USD no se convierten ni se suman a nada en pesos: van en su propia tabla («Próximos ex-dividendos en USD», con el
  *   valor y el bruto en dólares y la nota «en USD, no se convierte»); en el cruce, su grupo sale «En USD», con el valor y el bruto en dólares por
  *   decreto y sin bruto esperado ni diferencia en pesos.
- * La referencia oficial es enlace SOLO si es https a la SFC o a la BVC (fuentes.ts, la condición de C1), sin target y
+ * La referencia oficial es enlace SOLO si la respalda `referenciaAceptada` (https a la SFC, a la BVC o a la página del emisor de la especie: su dominio
+ * llega por fila; fuentes.ts, D-042), con `data-fuente` (SFC, BVC o EMISOR), sin target y
  * sin mandar la página de origen; el radicado de la SFC y lo demás, texto. Sin formularios ni botones: la familia la ve
  * en solo lectura. Ningún texto recomienda comprar ni vender (formato-decretos.ts).
  */
@@ -57,16 +58,18 @@ const COLUMNAS_CRUCE: readonly Columna[] = [
 
 interface PropsReferencia {
   readonly texto: string;
+  /** El dominio guardado del emisor de la ESPECIE de esta fila (null si no tiene): nunca el de otra. */
+  readonly dominioEmisor: string | null;
   readonly version: number;
   /** De qué decreto es, para el lector de pantalla: «FICTA, ordinario cuota 2». */
   readonly de: string;
 }
 
-/** La referencia oficial con su versión: enlace solo si es https de la lista; si no, texto. */
-function Referencia({ texto, version, de }: PropsReferencia) {
-  const r = referenciaOficial(texto);
+/** La referencia oficial con su versión: enlace solo si `referenciaAceptada` la respalda (SFC, BVC o el dominio del emisor de la especie); si no, texto. */
+function Referencia({ texto, dominioEmisor, version, de }: PropsReferencia) {
+  const r = referenciaOficial(texto, dominioEmisor);
   const cual =
-    r.tipo === "ENLACE" ? <a href={r.href} rel="noopener noreferrer" referrerPolicy="no-referrer">Referencia oficial<span className="sr"> de {de} (sitio externo)</span></a>
+    r.tipo === "ENLACE" ? <a href={r.href} rel="noopener noreferrer" referrerPolicy="no-referrer" data-fuente={r.fuente}>Referencia oficial<span className="sr"> de {de} ({r.fuente === "EMISOR" ? "sitio del emisor" : "sitio externo"})</span></a>
       : r.tipo === "RADICADO" ? <span className="do-radicado">Radicado SFC <span className="do-codigo">{r.radicado}</span></span>
         : <span className="do-codigo">{r.texto}</span>;
   return <>{cual} <span className="do-version">· versión {version}</span></>;
@@ -105,7 +108,7 @@ function FilaProximo({ p }: { readonly p: ProximoVista }) {
       <td>{fecha(p.fechaPago)}</td>
       <td className="num">{acciones(p.tenencia)}</td>
       <td className="num">{p.brutoEstimado === null ? <span className="do-no-estima">{NO_SE_ESTIMA}</span> : pesos(p.brutoEstimado)}</td>
-      <td><Referencia texto={p.referencia} version={p.version} de={deQue(p.especie, p.tipo, p.cuota)} /></td>
+      <td><Referencia texto={p.referencia} dominioEmisor={p.dominioEmisor} version={p.version} de={deQue(p.especie, p.tipo, p.cuota)} /></td>
     </tr>
   );
 }
@@ -133,7 +136,7 @@ function FilaProximoUsd({ p }: { readonly p: ProximoUsdVista }) {
       <td>{fecha(p.fechaPago)}</td>
       <td className="num">{acciones(p.tenencia)}</td>
       <td className="num">{p.brutoEstimadoUsd === null ? <span className="do-no-estima">{NO_SE_ESTIMA}</span> : dolares(p.brutoEstimadoUsd)}</td>
-      <td><Referencia texto={p.referencia} version={p.version} de={deQue(p.especie, p.tipo, p.cuota)} /></td>
+      <td><Referencia texto={p.referencia} dominioEmisor={p.dominioEmisor} version={p.version} de={deQue(p.especie, p.tipo, p.cuota)} /></td>
     </tr>
   );
 }
@@ -156,7 +159,7 @@ function DecretoDelGrupo({ d, especie }: { readonly d: DecretoDelCruceVista; rea
   return (
     <li>
       <span className="do-decreto">{tipoYCuota(d.tipo, d.cuota)}</span>{cuenta}
-      <Referencia texto={d.referencia} version={d.version} de={deQue(especie, d.tipo, d.cuota)} />
+      <Referencia texto={d.referencia} dominioEmisor={d.dominioEmisor} version={d.version} de={deQue(especie, d.tipo, d.cuota)} />
     </li>
   );
 }
@@ -234,7 +237,7 @@ export function Decretos({ d }: { readonly d: DecretosVista }) {
         <div className="eyebrow">Por cuota, como los publica la fuente oficial</div>
         <h2 id="t-decretos">Dividendos decretados</h2>
         <p className="do-lead">
-          Los decretos que registra el dueño desde la página oficial de la SFC o de la BVC, y su cruce con lo que pagó Trii.
+          Los decretos que registra el dueño desde la página oficial de la SFC, de la BVC o del emisor de la especie, y su cruce con lo que pagó Trii.
           El bruto es una estimación de Inversiones, no el extracto.
         </p>
         <dl className="do-glosario">

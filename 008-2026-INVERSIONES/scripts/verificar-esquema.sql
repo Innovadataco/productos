@@ -207,7 +207,7 @@ DECLARE
     ['dividendo_decretado', 'dividendo_decretado_cuota_chk', 'CHECK (((cuota >= 1) AND (cuota <= 12)))'],
     ['dividendo_decretado', 'dividendo_decretado_fechas_chk', 'CHECK ((isfinite("fechaAnuncio") AND isfinite("fechaPago") AND ("fechaAnuncio" <= "fechaEx") AND ("fechaEx" <= "fechaPago")))'],
     ['dividendo_decretado', 'dividendo_decretado_nota_chk', 'CHECK (((nota IS NULL) OR ((nota ~ ''[^[:space:]]''::text) AND (char_length(nota) <= 500))))'],
-    ['dividendo_decretado', 'dividendo_decretado_referencia_chk', 'CHECK (((char_length("referenciaOficial") <= 500) AND (("referenciaOficial" ~ ''^https://www\.superfinanciera\.gov\.co/[A-Za-z0-9._~/?=&%#:+-]+$''::text) OR ("referenciaOficial" ~ ''^https://www\.bvc\.com\.co/[A-Za-z0-9._~/?=&%#:+-]+$''::text) OR ("referenciaOficial" ~ ''^sfc:[A-Za-z0-9._-]{1,60}$''::text))))'],
+    ['dividendo_decretado', 'dividendo_decretado_referencia_chk', 'CHECK (((char_length("referenciaOficial") <= 500) AND (("referenciaOficial" ~ ''^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/[A-Za-z0-9._~/?=&%#:+-]+$''::text) OR ("referenciaOficial" ~ ''^sfc:[A-Za-z0-9._-]{1,60}$''::text))))'],
     ['dividendo_decretado', 'dividendo_decretado_tipo_chk', 'CHECK ((tipo <> ''FRACCION_ESCISION''::"TipoDividendo"))'],
     ['dividendo_decretado', 'dividendo_decretado_valor_chk', 'CHECK ((("valorPorAccion" > (0)::numeric) AND ("valorPorAccion" <> ''NaN''::numeric)))'],
     ['dividendo_decretado', 'dividendo_decretado_version_chk', 'CHECK ((version >= 1))'],
@@ -216,6 +216,8 @@ DECLARE
     ['evento_corporativo', 'evento_corporativo_origen_destino_chk', 'CHECK (("origenId" <> "destinoId"))'],
     ['evento_corporativo', 'evento_corporativo_razon_chk', 'CHECK (((razon IS NULL) OR (razon > (0)::numeric)))'],
     ['fila_fuente', 'fila_fuente_ocurrencia_chk', 'CHECK ((ocurrencia >= 1))'],
+    -- D-042: la columna del dominio del emisor solo vale en una ACCION y con formato de dominio (sin punycode, hasta 253); sin este CHECK cualquier texto pasaría por dominio.
+    ['instrumento', 'instrumento_dominio_emisor_chk', 'CHECK ((("dominioEmisor" IS NULL) OR ((tipo = ''ACCION''::"TipoInstrumento") AND ("dominioEmisor" ~ ''^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$''::text) AND (POSITION((''xn--''::text) IN ("dominioEmisor")) = 0) AND (char_length("dominioEmisor") <= 253))))'],
     ['instrumento', 'instrumento_nit_fondo_chk', 'CHECK ((("nitFondo" IS NULL) OR ((tipo = ''FIC''::"TipoInstrumento") AND ("nitFondo" ~ ''^[0-9]{6,10}-[0-9]$''::text))))'],
     ['instrumento', 'instrumento_tipo_chk', 'CHECK ((((tipo = ''ACCION''::"TipoInstrumento") AND (nemotecnico IS NOT NULL)) OR ((tipo = ''FIC''::"TipoInstrumento") AND ("codigoFic" IS NOT NULL))))'],
     ['intento_ingreso', 'intento_ingreso_usuario_chk', 'CHECK ((((resultado = ''USUARIO_INEXISTENTE''::"ResultadoIngreso") AND ("usuarioId" IS NULL)) OR (resultado = ''TOKEN_INVALIDO''::"ResultadoIngreso") OR ((resultado <> ALL (ARRAY[''USUARIO_INEXISTENTE''::"ResultadoIngreso", ''TOKEN_INVALIDO''::"ResultadoIngreso"])) AND ("usuarioId" IS NOT NULL))))'],

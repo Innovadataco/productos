@@ -69,7 +69,9 @@ export function DividendosHoja({ d }: { readonly d: VistaDividendos }) {
             {p.estimado === null ? null : <div><dt>Estimado</dt>{" "}<dd>{p.estimado}</dd></div>}
           </dl>
           <p className="nota">Fuente: <b>{p.fuente}</b>{" · "}
-            {p.referencia.tipo === "ENLACE" ? <a href={p.referencia.href} rel="noopener noreferrer" target="_blank">referencia oficial</a> : <span>{p.referencia.texto}</span>}
+            {p.referencia.tipo === "ENLACE"
+              ? <a href={p.referencia.href} rel="noopener noreferrer" referrerPolicy="no-referrer" target="_blank">referencia oficial<span className="sr"> del decreto ({p.clase}), fecha ex {p.ex} (se abre en otra pestaña)</span></a>
+              : <span>{p.referencia.texto}</span>}
           </p>
           {p.nota === null ? null : <p className="nota hoja-decreto-nota" data-nota="">{p.nota}</p>}
           {p.chips.length === 0 ? null : <p className="nota">{p.chips.map((c) => <span className="hoja-chip" key={c.texto}>{c.texto}</span>)}</p>}

@@ -88,7 +88,8 @@ export interface ProximoVista {
   readonly ex: string;
   readonly pago: string;
   readonly estimado: string | null;
-  readonly fuente: "SFC" | "BVC" | "sin fuente reconocida";
+  /** El rótulo VISIBLE de quién respalda la referencia («el emisor» para la página del emisor de la especie; el token interno de la fuente sigue siendo EMISOR). */
+  readonly fuente: "SFC" | "BVC" | "el emisor" | "sin fuente reconocida";
   readonly referencia: { readonly tipo: "ENLACE"; readonly href: string } | { readonly tipo: "TEXTO"; readonly texto: string };
   /** La nota cargada con el decreto, TEXTO (la pantalla no la interpreta); null si no tiene. */
   readonly nota: string | null;

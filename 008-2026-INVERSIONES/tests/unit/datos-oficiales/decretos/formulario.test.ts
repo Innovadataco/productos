@@ -98,9 +98,22 @@ describe("formulario de decretos · espejo de las reglas del CSV", () => {
   });
 
   it("los hallazgos no repiten ningún valor escrito", () => {
-    const r = leerFormulario(con({ referencia: "https://secreto-4613.invalid/x" }, { valorPorAccion: "valor-secreto-4613" }), HOY);
+    const r = leerFormulario(con({ referencia: "http://secreto-4613.invalid/x" }, { valorPorAccion: "valor-secreto-4613" }), HOY);
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain("4613");
+  });
+
+  it("D-042 · la referencia: el formulario exige solo el FORMATO (como el CSV); el https de un emisor pasa aquí y la comparación con el dominio de la especie la hace el camino único", () => {
+    const hallazgosDe = (referencia: string) => {
+      const r = leerFormulario(con({ referencia }), HOY);
+      return r.ok ? [] : r.hallazgos.map((h) => `${h.linea}:${h.columna}:${h.codigo}`);
+    };
+    for (const buena of ["https://emisor-ficticio.test/ir/aviso", "https://ir.emisor-ficticio.test/x", "https://otro-emisor-ficticio.test/x", "https://www.bvc.com.co/ficticio/x", "sfc:FICT-9"]) {
+      expect(hallazgosDe(buena), buena).toEqual([]);
+    }
+    for (const mala of ["https://usuario@emisor-ficticio.test/x", "https://emisor-ficticio.test:8443/x", "https://EMISOR-FICTICIO.TEST/x", "https://emisor-ficticio.test./x", "https://192.0.2.10/x", "https://[2001:db8::1]/x", "http://emisor-ficticio.test/x", "https://emisor-ficticio.test\\@otro.test/x", "https://emisor-ficticio.test/x\ty"]) {
+      expect(hallazgosDe(mala), mala).toEqual(["2:referencia:REFERENCIA_NO_OFICIAL", "3:referencia:REFERENCIA_NO_OFICIAL"]);
+    }
   });
 });
 
