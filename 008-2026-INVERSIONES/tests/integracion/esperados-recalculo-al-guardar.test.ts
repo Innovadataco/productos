@@ -2,13 +2,13 @@
 // Decisión aprobada (Fábrica Inv y Líder), punto 6: el recálculo corre DESPUÉS del COMMIT, solo para las especies que tocó el guardado; un fallo o defecto del recálculo NO revierte
 // ni frena la carga del decreto (el decreto queda guardado, el guardado devuelve éxito y el fallo se registra con la huella `[esperados] origen=decreto … codigo=<CODIGO>`, sin
 // valores, nemotécnicos ni ids); es idempotente. Contrato nuevo (a confirmar en la F3b): `EntradaGuardar.recalcular?: RecalcularTrasGuardar = (db, instrumentoIds) => Promise<unknown>`
-// (ya declarado, sin efecto, en guardar.ts): por omisión es `recalcularEsperados` con origen «decreto»; aquí se inyecta para observar CUÁNDO corre (el decreto ya es visible
+// (en guardar.ts): por omisión es `recalcularEsperados` con origen «decreto»; aquí se inyecta para observar CUÁNDO corre (el decreto ya es visible
 // desde OTRA conexión), con QUÉ especies y qué pasa si falla. Un error `ErrorEsperados` aporta su `codigo`; cualquier otro error sale como ERROR_INTERNO, sin su mensaje.
-// Rojo hoy: el enganche no existe (el recálculo inyectado nunca corre, no hay huella, y la tabla `movimiento_esperado` no existe en la base de pruebas: la crea la F3b).
+// Estado: verde desde la F3b (el enganche y la tabla existen). F3c (M3): al final, dos recálculos concurrentes de la misma especie deben acabar bien (un reintento).
 // Datos inventados; las órdenes se cargan por la importación real de Trii y los decretos por guardarDecretos.
 import { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ErrorEsperados } from "@/esperados/recalcular";
+import { ErrorEsperados, recalcularEsperados } from "@/esperados/recalcular";
 import { comprarAcciones, crearDueno, decretoVigente, exigirBasePruebas, fechasPasadas, guardarCuotas, masDias, type CuotaCsv, type Dueno } from "./apoyo/esperados-siembra";
 
 const db = new PrismaClient();
@@ -188,5 +188,32 @@ describe("GUARDA (verde a propósito): lo que no se guarda no recalcula", () => 
     const r = await guardar([cuota(a, "4.291731", { anulada: true })], idsDe(a), recalcular);
     expect(r.estado).toBe("RECHAZADO");
     expect([corrio, await decretos(a.id)]).toEqual([0, 0]);
+  });
+});
+
+// M3 (code-review F3) / B3 (security-review F3): la lectura del recálculo y su escritura van en transacciones distintas; dos recálculos de la MISMA especie que se cruzan
+// hacen fallar al segundo con CONFLICTO_CONCURRENTE. Decisión: reintenta UNA vez, releyendo todo, y acaba con el esperado correcto y sin error.
+describe("dos recálculos concurrentes de la misma especie (M3)", () => {
+  const lanzar = (a: Caso) => recalcularEsperados(db, { origen: "cli", aplicar: true, instrumentoIds: [a.id] });
+  const detalle = (r: PromiseSettledResult<unknown>): string => (r.status === "fulfilled" ? "ok" : String((r.reason as { codigo?: string }).codigo ?? r.reason));
+
+  it("cuatro recálculos a la vez de una especie sin esperado: ninguno falla y queda UNA versión vigente, la 1", async () => {
+    const a = await casoNuevo();
+    await guardar([cuota(a, "4.291731")], idsDe(a), sinRecalculo);
+    const r = await Promise.allSettled([lanzar(a), lanzar(a), lanzar(a), lanzar(a)]);
+    expect(r.map(detalle)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(await filas(a.id)).toEqual([{ version: 1, estado: "ESPERADO", retirada: false, decretoVersion: 1, cantidad: "100", bruto: "429.173100", origen: "SIN_DATO" }]);
+  });
+
+  it("cuatro recálculos a la vez tras versionar el decreto: ninguno falla y la vigente es la versión 2 del esperado (decreto v2); la 1, retirada", async () => {
+    const a = await casoNuevo();
+    await guardar([cuota(a, "4.291731")], idsDe(a));
+    await guardar([cuota(a, "5.5")], idsDe(a), sinRecalculo);
+    const r = await Promise.allSettled([lanzar(a), lanzar(a), lanzar(a), lanzar(a)]);
+    expect(r.map(detalle)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(await filas(a.id)).toEqual([
+      expect.objectContaining({ version: 1, retirada: true, decretoVersion: 1, bruto: "429.173100" }),
+      expect.objectContaining({ version: 2, estado: "ESPERADO", retirada: false, decretoVersion: 2, bruto: "550.000000" }),
+    ]);
   });
 });

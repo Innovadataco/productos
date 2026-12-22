@@ -6,8 +6,14 @@
 // y único parcial vigente (tipo, clave) WHERE reemplazadoEn IS NULL, `movimientoRealId` con CHECK IS NULL (preparado para la SPEC 20) y `monedaDecreto` (NO `moneda`:
 // el candado espejo-check exige una sola migración con `_moneda_cop_chk`). Permisos: inv_dueno dueño; inv_app SELECT + INSERT por columna + UPDATE("reemplazadoEn");
 // inv_ia, inv_lectura e inv_alertas sin acceso; nadie DELETE ni TRUNCATE.
+// F3c (ROJO; la migración se corrige EN SITIO): el guardián suma (a) el índice único parcial de la clave natural de los vigentes, (b) el disparador BEFORE INSERT de la secuencia de la
+// versión (función `inv_esperados_version_secuencia`, con el md5 de su cuerpo en la migración) y el CHECK del tope, (c) cuatro CHECK de coherencia de montos, (d) la lista `no_nulas`
+// (las columnas NOT NULL de las dos tablas) y la comprobación de la siembra v1, (e) el CHECK del autor del parámetro; y la matriz y privilegios.sql quitan retencionDividendoId del INSERT.
+// Contrato de los nombres: ver NUEVOS_CHECK_* abajo. Defaults, CHECK de más, columnas extra y RLS NO se vigilan (deuda heredada de todo el guardián).
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { leer008 } from "./falsos";
+import { MOVIMIENTO_ESPERADO_INSERT } from "./permisos-esperados";
 import { claveDeFila, filasDeLaMatriz, grantsDe, sinComentarios } from "./matriz-privilegios";
 
 const T_MOV = "movimiento_esperado";
@@ -15,6 +21,13 @@ const T_PAR = "parametro_esperados_version";
 const guardian = leer008("scripts/verificar-esquema.sql");
 const matriz = leer008("scripts/verificar-privilegios.sql");
 const privilegios = leer008("docker/migrador/privilegios.sql");
+const migracion = leer008("prisma/migrations/20261222030000_movimientos_esperados/migration.sql");
+
+/** Los CHECK que la F3c agrega a movimiento_esperado (el último es el tope de la versión) y a su parámetro. */
+const NUEVOS_CHECK_MOV = [
+  "movimiento_esperado_cop_bruto_chk", "movimiento_esperado_pesos_centavos_chk", "movimiento_esperado_bruto_positivo_chk", "movimiento_esperado_tenencia_negativa_chk", "movimiento_esperado_version_tope_chk",
+] as const;
+const NUEVO_CHECK_PAR = "parametro_esperados_version_autor_chk";
 
 const bloque = (nombre: string): string => {
   const m = new RegExp(`\\b${nombre}\\s+text\\[\\]\\s*:=\\s*ARRAY\\[([\\s\\S]*?)\\];`).exec(guardian);
@@ -46,6 +59,76 @@ describe("verificar-esquema.sql nombra las dos tablas", () => {
     // NO se llama *_moneda_cop_chk: ese sufijo está reservado (espejo-check.test.ts exige UNA sola migración con él y reglas-datos-oficiales.test.ts lista todas las de la base).
     expect(nombresDe("restricciones", T_MOV).some((n) => /_moneda_decreto_chk$/.test(n)), "la coherencia por moneda del decreto").toBe(true);
     expect(nombresDe("restricciones", T_MOV).some((n) => /_moneda_cop_chk$/.test(n)), "el sufijo *_moneda_cop_chk está reservado a las otras seis tablas").toBe(false);
+  });
+
+  it("movimiento_esperado · índice NUEVO: único parcial de la clave natural de los vigentes, además del de (tipo, clave)", () => {
+    const filas = filasDe("indices", T_MOV);
+    expect(nombresDe("indices", T_MOV)).toContain("movimiento_esperado_vigente_natural_key");
+    expect(filas.join("\n")).toMatch(/CREATE UNIQUE INDEX movimiento_esperado_vigente_natural_key ON public\.movimiento_esperado USING btree \(tipo, "instrumentoId", "tipoDividendo", "fechaAnuncio", cuota\) WHERE \("reemplazadoEn" IS NULL\)'/);
+    expect(filas.join("\n"), "el índice de (tipo, clave) sigue").toMatch(/CREATE UNIQUE INDEX \S+ ON public\.movimiento_esperado USING btree \(tipo, clave\) WHERE \("reemplazadoEn" IS NULL\)'/);
+  });
+
+  it("restricciones: movimiento_esperado tiene 22 filas (17 + los cinco CHECK nuevos) y parametro_esperados_version 6 (5 + el del autor), con sus nombres", () => {
+    const mov = nombresDe("restricciones", T_MOV).filter((n) => n.startsWith("movimiento_esperado_") && n.endsWith("_chk"));
+    expect(mov, "los CHECK nuevos de movimiento_esperado").toEqual(expect.arrayContaining([...NUEVOS_CHECK_MOV]));
+    expect(mov).toHaveLength(22);
+    const par = nombresDe("restricciones", T_PAR);
+    expect(par).toContain(NUEVO_CHECK_PAR);
+    expect(par).toHaveLength(6);
+    // Los sufijos reservados no se tocan: ninguno de los nuevos es *_moneda_cop_chk ni *_solo_insercion.
+    for (const n of [...NUEVOS_CHECK_MOV, NUEVO_CHECK_PAR]) expect(n, n).not.toMatch(/_moneda_cop_chk$|_solo_insercion$/);
+  });
+
+  it("restricciones: la del tope dice version <= 100000 y la del autor «version = 1 OR autorId IS NOT NULL»", () => {
+    const tope = filasDe("restricciones", T_MOV).find((f) => f.includes("movimiento_esperado_version_tope_chk"));
+    expect(tope, "falta la fila movimiento_esperado_version_tope_chk").toBeDefined();
+    expect(tope!).toMatch(/100000/);
+    const autor = filasDe("restricciones", T_PAR).find((f) => f.includes(NUEVO_CHECK_PAR));
+    expect(autor, `falta la fila ${NUEVO_CHECK_PAR}`).toBeDefined();
+    expect(autor!).toMatch(/"autorId" IS NOT NULL/);
+  });
+
+  it("disparadores: movimiento_esperado tiene tres (retiro, retiro_sucesor y la secuencia de la versión BEFORE INSERT por fila) y el parámetro uno", () => {
+    expect(nombresDe("disparadores", T_MOV).sort()).toEqual(["movimiento_esperado_retiro", "movimiento_esperado_retiro_sucesor", "movimiento_esperado_version_secuencia"]);
+    expect(filasDe("disparadores", T_MOV).join("\n")).toMatch(/CREATE TRIGGER movimiento_esperado_version_secuencia BEFORE INSERT ON public\.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_esperados_version_secuencia\(\)/);
+    expect(nombresDe("disparadores", T_PAR)).toEqual(["parametro_esperados_version_solo_insercion"]);
+  });
+
+  it("funciones: inv_esperados_version_secuencia e inv_esperados_retiro_sucesor, SECURITY INVOKER con search_path fijo, con el md5 del cuerpo que tienen en la migración", () => {
+    for (const f of ["inv_esperados_version_secuencia", "inv_esperados_retiro_sucesor"]) {
+      const cuerpo = new RegExp(`CREATE FUNCTION "${f}"\\(\\) RETURNS trigger LANGUAGE plpgsql\\nSET search_path = pg_catalog, public, pg_temp AS \\$\\$([\\s\\S]*?)\\$\\$;`).exec(migracion)?.[1];
+      expect(cuerpo, `${f} no está en la migración`).toBeDefined();
+      const fila = new RegExp(`\\['${f}', '([0-9a-f]{32})', 'search_path=pg_catalog, public, pg_temp'\\]`).exec(bloque("funciones"));
+      expect(fila, `${f} no está en la lista funciones del guardián`).not.toBeNull();
+      expect(fila![1], f).toBe(createHash("md5").update(cuerpo!).digest("hex"));
+    }
+    // La secuencia exenta al dueño como el retiro con sucesora (el dueño y el superusuario no son la frontera: el guardián exige que ningún rol de servicio sea miembro suyo).
+    const cuerpoSecuencia = /CREATE FUNCTION "inv_esperados_version_secuencia"[\s\S]*?\$\$([\s\S]*?)\$\$;/.exec(migracion)?.[1] ?? "";
+    expect(cuerpoSecuencia).toMatch(/pg_has_role\(/);
+    expect(cuerpoSecuencia).toMatch(/\bmax\(/i);
+  });
+
+  // (d) El guardián solo veía el TIPO de cada columna: un DROP NOT NULL pasaba en silencio y los CHECK de estado, provisional y monedaDecreto tratan NULL como válido.
+  it("no_nulas: una fila ['tabla', 'columna'] por cada columna NOT NULL de las dos tablas, que son justo las del CREATE TABLE de la migración", () => {
+    const sinComentarios = migracion.replace(/--.*$/gm, "");
+    const deLaMigracion = (tabla: string): string[] => {
+      const cuerpo = new RegExp(`CREATE TABLE "${tabla}" \\(([\\s\\S]*?)\\n\\);`).exec(sinComentarios)?.[1] ?? "";
+      return [...cuerpo.matchAll(/^\s+"(\w+)"\s[^\n]*\bNOT NULL\b/gm)].map((m) => m[1]!);
+    };
+    const delGuardian = (tabla: string): string[] => [...bloque("no_nulas").matchAll(/\[\s*'([^']+)'\s*,\s*'([^']+)'\s*\]/g)].filter((m) => m[1] === tabla).map((m) => m[2]!);
+    for (const tabla of [T_MOV, T_PAR]) {
+      const esperadas = deLaMigracion(tabla);
+      expect(esperadas.length, `no se leyó el CREATE TABLE de ${tabla}`).toBeGreaterThan(5);
+      expect(delGuardian(tabla).sort(), tabla).toEqual([...esperadas].sort());
+    }
+  });
+
+  it("la siembra v1: el guardián comprueba que existe la fila 'parametro-esperados-v1' con version 1 y sin autor, y aborta si no", () => {
+    expect(guardian).toMatch(/parametro-esperados-v1/);
+    const trozo = guardian.slice(Math.max(0, guardian.indexOf("parametro-esperados-v1") - 400), guardian.indexOf("parametro-esperados-v1") + 600);
+    expect(trozo).toMatch(/parametro_esperados_version/);
+    expect(trozo).toMatch(/"autorId" IS NULL/);
+    expect(trozo).toMatch(/RAISE EXCEPTION/);
   });
 
   it("movimiento_esperado · disparador: inv_solo_retiro('calculadoEn') para INSERT, UPDATE y DELETE", () => {
@@ -92,6 +175,8 @@ describe("la matriz de privilegios (verificar-privilegios.sql) y docker/migrador
   const grants = grantsDe(privilegios).filas;
   const deTabla = (filas: readonly string[], tabla: string) => filas.filter((f) => f.split("|")[1] === tabla);
   const COLUMNAS_INSERT = ["id", "tipo", "clave", "version", "instrumentoId", "tipoDividendo", "fechaAnuncio", "cuota", "decretoId", "decretoVersion", "estado", "fechaDerecho", "fechaPago", "cantidad", "cantidadFija", "monedaDecreto", "brutoCop", "retencionCop", "netoCop", "retencionOrigen", "provisional"];
+  /** Las 29 columnas del GRANT INSERT de inv_app (F3c): las 33 de la tabla menos calculadoEn, reemplazadoEn, movimientoRealId y retencionDividendoId. */
+  const INSERT_DE_INV_APP = [...MOVIMIENTO_ESPERADO_INSERT].sort();
 
   it("inv_app · movimiento_esperado: INSERT por columna (sin calculadoEn ni reemplazadoEn) y UPDATE solo de reemplazadoEn: en la matriz y en privilegios.sql", () => {
     for (const [nombre, filas] of [["matriz", filasMatriz], ["privilegios.sql", grants]] as const) {
@@ -101,6 +186,16 @@ describe("la matriz de privilegios (verificar-privilegios.sql) y docker/migrador
       expect(inserts, `${nombre}: calculadoEn lo pone la base`).not.toContain("calculadoEn");
       expect(inserts, `${nombre}: reemplazadoEn solo se actualiza`).not.toContain("reemplazadoEn");
       expect(propias.filter((f) => f.endsWith("|UPDATE")), `${nombre}: UPDATE`).toEqual([`inv_app|${T_MOV}|reemplazadoEn|UPDATE`]);
+    }
+  });
+
+  it("F3c · el INSERT de inv_app son EXACTAMENTE 29 columnas y ya no incluye retencionDividendoId (matriz y privilegios.sql)", () => {
+    expect(INSERT_DE_INV_APP).toHaveLength(29);
+    expect(INSERT_DE_INV_APP).not.toContain("retencionDividendoId");
+    for (const [nombre, filas] of [["matriz", filasMatriz], ["privilegios.sql", grants]] as const) {
+      const inserts = deTabla(filas, T_MOV).filter((f) => f.startsWith("inv_app|") && f.endsWith("|INSERT")).map((f) => f.split("|")[2]!);
+      expect(inserts, `${nombre}: retencionDividendoId no se inserta hasta la SPEC 20`).not.toContain("retencionDividendoId");
+      expect([...inserts].sort(), `${nombre}: las 29 columnas del INSERT`).toEqual(INSERT_DE_INV_APP);
     }
   });
 

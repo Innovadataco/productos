@@ -12,6 +12,10 @@
 // de la tenencia: 9.223.372.036.854.775.807 acciones); lo que no cabe se rechaza con «numeric field overflow» / «out of range», nunca se redondea en silencio;
 // (3) el CHECK de `retencionPorDefectoPct` es 0 ≤ pct < 100 (NO ≤ 100: con 100 el módulo ya dice «no informado»); (4) la v1 del parámetro (2,00 % y $2.000) la siembra la migración.
 // Cada caso corre en una transacción que siempre se deshace: no deja filas. Datos inventados; fechas de 2027.
+// F3c (ROJO, la migración se corrige EN SITIO; revisiones de base de datos M-1, M-2, B-4 y de seguridad M1): (a) índice único parcial de la clave NATURAL de los vigentes;
+// (b) tope de la versión (CHECK `movimiento_esperado_version_tope_chk`, 100000; la secuencia exacta para el no dueño está en esperados-version-secuencia.test.ts); (c) cuatro CHECK de
+// coherencia de montos (`_cop_bruto_chk`, `_pesos_centavos_chk`, `_bruto_positivo_chk`, `_tenencia_negativa_chk`); (e) `parametro_esperados_version_autor_chk` (version = 1 OR autorId IS NOT NULL).
+// Los nombres NO usan `_moneda_cop_chk` (sufijo reservado: espejo-check.test.ts y reglas-datos-oficiales.test.ts) ni `_solo_insercion` (reglas-base.test.ts lista esos disparadores).
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -80,6 +84,13 @@ const conCambios = (cambios: Record<string, Valor>): Promise<string | null> =>
     await insertar(tx, fila(await decretoFicticio(tx), cambios));
   });
 
+/** El caso debe RECHAZARSE y por la restricción dicha: si la base lo aceptó (error null), el mensaje lo dice en vez de un TypeError. */
+async function rechazadoPor(caso: Promise<string | null>, patron: RegExp): Promise<void> {
+  const error = await caso;
+  expect(error, "la base ACEPTÓ el caso (debía rechazarlo)").not.toBeNull();
+  expect(error ?? "").toMatch(patron);
+}
+
 beforeAll(async () => {
   const nombreBase = (await db.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`)[0]?.db ?? "";
   if (!nombreBase.endsWith("_test")) throw new Error(`Se negó a correr sobre «${nombreBase}»: solo bases *_test`);
@@ -143,7 +154,9 @@ describe("parametro_esperados_version: la v1 sembrada, los rangos y la solo inse
   /** Una versión nueva copiada de la v1 con otros valores: el SQL no necesita conocer las demás columnas. */
   const nueva = (cambios: Record<string, Valor>) => enTransaccionDeshecha(async (tx) => {
     const siguiente = ((await tx.$queryRawUnsafe<{ v: number }[]>(`SELECT max(version)::int AS v FROM parametro_esperados_version`))[0]?.v ?? 0) + 1;
-    const json = JSON.stringify({ id: `par-${unico()}`, version: siguiente, ...cambios });
+    // Desde F3c una versión >= 2 exige autor (parametro_esperados_version_autor_chk): por omisión lleva el de un dueño ficticio; `autorId: null` lo quita.
+    const autor = (await tx.usuario.create({ data: { email: `par-autor-${unico()}@ejemplo.invalid`, rol: "DUENO" } })).id;
+    const json = JSON.stringify({ id: `par-${unico()}`, version: siguiente, autorId: autor, ...cambios });
     await tx.$executeRawUnsafe(`INSERT INTO parametro_esperados_version SELECT (jsonb_populate_record(NULL::parametro_esperados_version, to_jsonb(p) || '${json}'::jsonb)).* FROM parametro_esperados_version p WHERE p.version = 1`);
   });
 
@@ -173,6 +186,22 @@ describe("parametro_esperados_version: la v1 sembrada, los rangos y la solo inse
 
   it("la versión es única", async () => {
     expect(await nueva({ version: 1 })).toMatch(/duplicate key|23505/);
+  });
+
+  // B-4 (revisión de base de datos): una versión >= 2 sin autor dejaba una fila sin responsable. La v1 sembrada (sin autor) pasa porque el CHECK la exime por su número.
+  it("autorId: una versión 2 o mayor SIN autor se rechaza (parametro_esperados_version_autor_chk); con autor entra", async () => {
+    await rechazadoPor(nueva({ autorId: null }), /parametro_esperados_version_autor_chk/);
+    await rechazadoPor(nueva({ autorId: null, toleranciaPct: 3 }), /parametro_esperados_version_autor_chk/);
+    expect(await nueva({ toleranciaPct: 3 })).toBeNull();
+  });
+
+  it("el CHECK del autor dice «version = 1 OR autorId IS NOT NULL», y la v1 sembrada (sin autor) existe y pasa", async () => {
+    const def = await db.$queryRawUnsafe<{ def: string }[]>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.parametro_esperados_version'::regclass AND conname = 'parametro_esperados_version_autor_chk'`);
+    expect(def, "no existe parametro_esperados_version_autor_chk").toHaveLength(1);
+    expect(def[0]!.def).toMatch(/version\W+=\W+1/);
+    expect(def[0]!.def).toMatch(/"autorId" IS NOT NULL/);
+    const v1 = await db.$queryRawUnsafe<{ id: string; sin_autor: boolean }[]>(`SELECT id, "autorId" IS NULL AS sin_autor FROM parametro_esperados_version WHERE version = 1`);
+    expect(v1).toEqual([{ id: "parametro-esperados-v1", sin_autor: true }]);
   });
 });
 
@@ -342,5 +371,159 @@ describe("movimiento_esperado: inv_solo_retiro('calculadoEn') muerde UPDATE, DEL
         await tx.$executeRawUnsafe(`UPDATE movimiento_esperado SET "reemplazadoEn" = ${valor} WHERE id = '${id}'`);
       }), valor).toMatch(/no se reabre ni se vuelve a fechar/);
     }
+  });
+});
+
+// ───────────── F3c · lo que cambia al corregir la migración en sitio ─────────────
+
+const NOMBRES_NUEVOS_CHECK_ESPERADO = [
+  "movimiento_esperado_cop_bruto_chk",
+  "movimiento_esperado_pesos_centavos_chk",
+  "movimiento_esperado_bruto_positivo_chk",
+  "movimiento_esperado_tenencia_negativa_chk",
+  "movimiento_esperado_version_tope_chk",
+] as const;
+
+describe("movimiento_esperado y su parámetro: la lista exacta de CHECK, índices y disparadores (F3c)", () => {
+  const nombres = async (consulta: string): Promise<string[]> => (await db.$queryRawUnsafe<{ n: string }[]>(consulta)).map((x) => x.n).sort();
+  const checks = (tabla: string) => nombres(`SELECT conname AS n FROM pg_constraint WHERE conrelid = 'public.${tabla}'::regclass AND contype = 'c'`);
+  const disparadores = (tabla: string) => nombres(`SELECT tgname AS n FROM pg_trigger WHERE tgrelid = 'public.${tabla}'::regclass AND NOT tgisinternal`);
+  const indices = (tabla: string) => nombres(`SELECT indexname AS n FROM pg_indexes WHERE schemaname = 'public' AND tablename = '${tabla}'`);
+
+  it("movimiento_esperado tiene 22 CHECK: los 17 de siempre y los cinco nuevos", async () => {
+    const viejos = [
+      "tipo", "clave", "versiones", "tipo_dividendo", "cuota", "fechas", "estado", "motivo", "cantidad", "valores", "sin_montos", "esperado", "neto", "retencion", "moneda_decreto", "usd_trm", "movimiento_real",
+    ].map((x) => `movimiento_esperado_${x}_chk`);
+    expect(await checks("movimiento_esperado")).toEqual([...viejos, ...NOMBRES_NUEVOS_CHECK_ESPERADO].sort());
+  });
+
+  it("parametro_esperados_version tiene 6 CHECK: los cinco de siempre y el del autor", async () => {
+    const nombresEsperados = ["version", "tolerancia_pct", "tolerancia_pesos", "retencion", "motivo", "autor"].map((x) => `parametro_esperados_version_${x}_chk`);
+    expect(await checks("parametro_esperados_version")).toEqual(nombresEsperados.sort());
+  });
+
+  it("disparadores: tres en movimiento_esperado (retiro, retiro_sucesor y la secuencia de la versión) y uno en el parámetro", async () => {
+    expect(await disparadores("movimiento_esperado")).toEqual(["movimiento_esperado_retiro", "movimiento_esperado_retiro_sucesor", "movimiento_esperado_version_secuencia"]);
+    expect(await disparadores("parametro_esperados_version")).toEqual(["parametro_esperados_version_solo_insercion"]);
+  });
+
+  it("índices de movimiento_esperado: los seis de siempre y el único parcial de la clave natural", async () => {
+    expect(await indices("movimiento_esperado")).toEqual([
+      "movimiento_esperado_decretoId_idx",
+      "movimiento_esperado_instrumentoId_fechaPago_idx",
+      "movimiento_esperado_parametrosVersionId_idx",
+      "movimiento_esperado_pkey",
+      "movimiento_esperado_version_key",
+      "movimiento_esperado_vigente_key",
+      "movimiento_esperado_vigente_natural_key",
+    ]);
+  });
+});
+
+describe("movimiento_esperado: una sola vigente por clave NATURAL, no solo por el hash (M-1)", () => {
+  const NATURAL = /movimiento_esperado_vigente_natural_key/;
+
+  it("el índice es único parcial sobre (tipo, instrumentoId, tipoDividendo, fechaAnuncio, cuota) WHERE reemplazadoEn IS NULL", async () => {
+    const d = await db.$queryRawUnsafe<{ indexdef: string }[]>(`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'movimiento_esperado_vigente_natural_key'`);
+    expect(d, "el índice movimiento_esperado_vigente_natural_key no existe").toHaveLength(1);
+    expect(d[0]!.indexdef).toBe(
+      `CREATE UNIQUE INDEX movimiento_esperado_vigente_natural_key ON public.movimiento_esperado USING btree (tipo, "instrumentoId", "tipoDividendo", "fechaAnuncio", cuota) WHERE ("reemplazadoEn" IS NULL)`,
+    );
+  });
+
+  it("dos vigentes con claves hash distintas y la misma clave natural: el segundo se rechaza con 23505", async () => {
+    await rechazadoPor(enTransaccionDeshecha(async (tx) => {
+      const b = await decretoFicticio(tx);
+      await insertar(tx, fila(b));
+      await insertar(tx, fila(b, { clave: claveFicticia("b") }));
+    }), NATURAL);
+  });
+
+  it("cada campo de la clave natural la distingue: otra cuota, otro anuncio o otro tipo de dividendo conviven con claves distintas", async () => {
+    expect(await enTransaccionDeshecha(async (tx) => {
+      const b = await decretoFicticio(tx);
+      await insertar(tx, fila(b));
+      await insertar(tx, fila(b, { clave: claveFicticia("b"), cuota: 2 }));
+      await insertar(tx, fila(b, { clave: claveFicticia("c"), fechaAnuncio: "2027-03-18" }));
+      await insertar(tx, fila(b, { clave: claveFicticia("d"), tipoDividendo: "EXTRAORDINARIO" }));
+    })).toBeNull();
+  });
+
+  it("retirar y reinsertar sigue funcionando: con la primera retirada, otra versión de la misma clave y hasta otro hash de la misma clave natural entran", async () => {
+    expect(await enTransaccionDeshecha(async (tx) => {
+      const b = await decretoFicticio(tx);
+      const v1 = await insertar(tx, fila(b));
+      await tx.$executeRawUnsafe(`UPDATE movimiento_esperado SET "reemplazadoEn" = now() WHERE id = '${v1}'`);
+      await insertar(tx, fila(b, { version: 2 }));
+    })).toBeNull();
+    expect(await enTransaccionDeshecha(async (tx) => {
+      const b = await decretoFicticio(tx);
+      const v1 = await insertar(tx, fila(b));
+      await tx.$executeRawUnsafe(`UPDATE movimiento_esperado SET "reemplazadoEn" = now() WHERE id = '${v1}'`);
+      await insertar(tx, fila(b, { clave: claveFicticia("b") }));
+    })).toBeNull();
+  });
+});
+
+describe("movimiento_esperado: el tope de la versión (seguridad M1)", () => {
+  it("version 100001 y 2147483647 se rechazan con movimiento_esperado_version_tope_chk (aun para el dueño: el CHECK vale para todos)", async () => {
+    await rechazadoPor(conCambios({ version: 100001 }), /movimiento_esperado_version_tope_chk/);
+    await rechazadoPor(conCambios({ version: 2147483647 }), /movimiento_esperado_version_tope_chk/);
+  });
+
+  it("(control) el tope mismo, 100000, y la versión 1 entran", async () => {
+    expect(await conCambios({ version: 100000 })).toBeNull();
+    expect(await conCambios({ version: 1 })).toBeNull();
+  });
+});
+
+describe("movimiento_esperado: CHECK de coherencia de los montos (M-2)", () => {
+  const sinMontos = { bruto: null, brutoCop: null, retencionCop: null, netoCop: null };
+  const usdConTrm = { monedaDecreto: "USD", valorPorAccion: "0.2", bruto: "20.000000", brutoCop: "79005.00", netoCop: "79005.00", trmValor: "3950.25" };
+
+  // Todos los estados que produce el módulo (src/esperados/calcular.ts) deben seguir entrando: estos casos son el control de que los CHECK nuevos no sobran.
+  it.each([
+    ["COP sin retención (SIN_DATO)", {}],
+    ["COP con retención APRENDIDA (tasa 0,1)", { retencionOrigen: "APRENDIDA", retencionTasa: "0.1", retencionCop: "379.10", netoCop: "3411.90" }],
+    ["COP con retención POR_DEFECTO y tasa 0 (retención 0,00)", { retencionOrigen: "POR_DEFECTO", retencionTasa: "0", retencionCop: "0.00", netoCop: "3791.00", parametrosVersionId: "parametro-esperados-v1" }],
+    ["COP con retención POR_DEFECTO y tasa 0,07", { retencionOrigen: "POR_DEFECTO", retencionTasa: "0.07", retencionCop: "265.37", netoCop: "3525.63", parametrosVersionId: "parametro-esperados-v1" }],
+    ["USD con la TRM del día de pago (no provisional)", { ...usdConTrm, trmDesde: "2027-05-19", provisional: false }],
+    ["USD con la TRM de un día anterior (provisional)", { ...usdConTrm, trmDesde: "2027-05-17", provisional: true }],
+    ["USD con TRM y retención APRENDIDA", { ...usdConTrm, trmDesde: "2027-05-19", retencionOrigen: "APRENDIDA", retencionTasa: "0.1", retencionCop: "7900.50", netoCop: "71104.50" }],
+    ["USD sin ninguna TRM (provisional, pesos nulos)", { monedaDecreto: "USD", valorPorAccion: "0.2", bruto: "20.000000", brutoCop: null, netoCop: null, provisional: true }],
+    ["un bruto de centavos exactos escrito con seis decimales", { brutoCop: "3791.500000", netoCop: "3791.500000", bruto: "3791.500000" }],
+    ["SIN_DERECHO (cantidad 0, sin montos)", { estado: "SIN_DERECHO", cantidad: 0, ...sinMontos }],
+    ["ANULADO (sin montos)", { estado: "ANULADO", ...sinMontos }],
+    ["REVISAR por tenencia negativa (cantidad negativa)", { estado: "REVISAR", motivo: "TENENCIA_NEGATIVA", cantidad: -5, ...sinMontos }],
+    ["REVISAR por decreto repetido (cantidad positiva)", { estado: "REVISAR", motivo: "DECRETO_REPETIDO", cantidad: 100, ...sinMontos }],
+    ["REVISAR por decreto repetido (cantidad cero)", { estado: "REVISAR", motivo: "DECRETO_REPETIDO", cantidad: 0, ...sinMontos }],
+  ])("(control) entra: %s", async (_nombre, cambios) => {
+    expect(await conCambios(cambios)).toBeNull();
+  });
+
+  it("un ESPERADO en COP sin brutoCop (ni netoCop) se rechaza: movimiento_esperado_cop_bruto_chk", async () => {
+    await rechazadoPor(conCambios({ brutoCop: null, netoCop: null }), /movimiento_esperado_cop_bruto_chk/);
+  });
+
+  it.each([
+    ["brutoCop con tres decimales", { brutoCop: "3791.005", netoCop: "3791.005" }],
+    ["retencionCop con tres decimales", { retencionOrigen: "APRENDIDA", retencionTasa: "0.0000013192", retencionCop: "0.005", netoCop: "3790.995" }],
+    ["el bruto en pesos de un USD con tres decimales", { ...usdConTrm, trmDesde: "2027-05-19", brutoCop: "79005.001", netoCop: "79005.001" }],
+    ["netoCop con tres decimales (sin retención)", { brutoCop: "3791.125", netoCop: "3791.125" }],
+  ])("%s: se rechaza con movimiento_esperado_pesos_centavos_chk", async (_nombre, cambios) => {
+    await rechazadoPor(conCambios(cambios), /movimiento_esperado_pesos_centavos_chk/);
+  });
+
+  it("un ESPERADO con bruto 0 se rechaza (bruto_positivo_chk), en COP y en USD; con el menor bruto positivo, no", async () => {
+    await rechazadoPor(conCambios({ bruto: "0", brutoCop: "0", netoCop: "0" }), /movimiento_esperado_bruto_positivo_chk/);
+    await rechazadoPor(conCambios({ monedaDecreto: "USD", bruto: "0", brutoCop: null, netoCop: null, provisional: true }), /movimiento_esperado_bruto_positivo_chk/);
+    expect(await conCambios({ valorPorAccion: "0.000001", bruto: "0.000001", brutoCop: "0.00", netoCop: "0.00" })).toBeNull();
+  });
+
+  it.each([
+    ["cantidad 0", 0],
+    ["cantidad positiva", 5],
+  ])("REVISAR por TENENCIA_NEGATIVA con %s se rechaza (tenencia_negativa_chk): la tenencia negativa es una cantidad negativa", async (_nombre, cantidad) => {
+    await rechazadoPor(conCambios({ estado: "REVISAR", motivo: "TENENCIA_NEGATIVA", cantidad, ...sinMontos }), /movimiento_esperado_tenencia_negativa_chk/);
   });
 });

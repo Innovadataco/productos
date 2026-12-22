@@ -126,6 +126,41 @@ describe("especie en USD: bruto × TRM del pago − neto en COP", () => {
   });
 });
 
+// M1 (code-review F3, 756918429): con `ultimoPagoTrii: null`, un grupo de un decreto en USD SIN pagos sale EN_USD (en pesos saldría PENDIENTE y quedaría fuera). Ese grupo
+// no es un pago real (netoRecibido nulo): el «último pago» tiene que ser el último CON pago real, no el último EN_USD.
+describe("especie en USD: un grupo EN_USD sin pagos no es un pago real", () => {
+  const conPago = grupo({ estado: "EN_USD", fechaPago: dia("2028-01-17"), brutoUsd: "50.00", neto: "168000.00" });
+  const sinPago = (fecha: string) => grupo({ estado: "EN_USD", fechaPago: dia(fecha), brutoUsd: "50.00", neto: null });
+  const usd = (grupos: EntradaRetencion["grupos"], cambios: Partial<EntradaRetencion> = {}) =>
+    entradaDe(grupos, { monedaDecreto: "USD", trmPorFechaDePago: new Map([["2028-01-17", D("4000")], ["2028-02-17", D("4100")]]), ...cambios });
+
+  it("un EN_USD sin pagos POSTERIOR a un pago real anterior no lo tapa: aprende la tasa 0,16 del pago real (BRUTO_X_TRM_MENOS_NETO)", () => {
+    const r = estimarRetencion(usd([conPago, sinPago("2028-02-17")]));
+    expect([r.origen, r.tasa?.toFixed(4), r.base]).toEqual(["APRENDIDA", "0.1600", "BRUTO_X_TRM_MENOS_NETO"]);
+  });
+
+  it("lo mismo con el parámetro por defecto informado: sigue siendo APRENDIDA, no POR_DEFECTO", () => {
+    const r = estimarRetencion(usd([sinPago("2028-02-17"), conPago], { retencionPorDefectoPct: D("7") }));
+    expect([r.origen, r.tasa?.toFixed(4)]).toEqual(["APRENDIDA", "0.1600"]);
+  });
+
+  it("varios EN_USD sin pagos más recientes que el pago real: ninguno lo tapa", () => {
+    const r = estimarRetencion(usd([conPago, sinPago("2028-02-17"), sinPago("2028-02-24")]));
+    expect(r.tasa?.toFixed(4)).toBe("0.1600");
+  });
+
+  it("CONTROL (verde): si solo hay EN_USD sin pagos no hay pago real: SIN_DATO sin parámetro y POR_DEFECTO con él", () => {
+    expect(estimarRetencion(usd([sinPago("2028-02-17")])).origen).toBe("SIN_DATO");
+    expect(estimarRetencion(usd([sinPago("2028-02-17")], { retencionPorDefectoPct: D("7") })).origen).toBe("POR_DEFECTO");
+  });
+
+  it("CONTROL (verde): una tasa inválida del último pago REAL sigue sin saltar al anterior (decidido): cae al parámetro", () => {
+    const invalido = grupo({ estado: "EN_USD", fechaPago: dia("2028-02-17"), brutoUsd: "50.00", neto: "999999.00" });
+    const r = estimarRetencion(usd([conPago, invalido], { retencionPorDefectoPct: D("7") }));
+    expect(r.origen).toBe("POR_DEFECTO");
+  });
+});
+
 describe("aplicar la retención", () => {
   it("bruto 5.308,87 y tasa 0,08 → retención 424,71 y neto 4.884,16", () => {
     const { retencionCop, netoCop } = aplicarRetencion(D("5308.87"), aprendida("0.08"));

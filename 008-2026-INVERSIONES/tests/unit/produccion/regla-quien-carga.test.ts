@@ -125,6 +125,7 @@ describe("regla de quién corre la carga en producción", () => {
           "importar-catalogo",
           "corregir-corte-certificacion",
           "registrar-movimiento-fondo",
+          "recalcular-esperados",
           "",
         ]) {
           expect(excepcionAplica(t, otro), `«${otro}»`).toBe(false);

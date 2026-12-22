@@ -1,7 +1,7 @@
 // INV-SPEC-18 · F3a (ROJO) · scripts/recalcular-esperados.ts como proceso contra la base de PRUEBAS (mismo patrón que cli-decretos.test.ts): ensayo por omisión (no escribe y dice
 // qué haría con la huella `[esperados] origen=cli …`), `--aplicar` escribe, salida 0 en éxito, ≠ 0 con `codigo=<CODIGO>` en la huella ante un error, 2 ante un argumento que no
-// conoce, e idempotente. Nunca imprime nemotécnicos, ids ni valores (ni la URL de la base). Rojo hoy: el script es un STUB («no implementado: INV-SPEC-18 F3»; sale con 1 y sin
-// huella) y la tabla `movimiento_esperado` no existe en la base de pruebas (la crea la F3b). Contrato de salida: 0 bien · 1 error (con codigo=<CODIGO>) · 2 uso.
+// conoce, e idempotente. Nunca imprime nemotécnicos, ids ni valores (ni la URL de la base). Estado: verde desde la F3b (el CLI y la tabla `movimiento_esperado` existen).
+// Contrato de salida: 0 bien · 1 error (con codigo=<CODIGO>) · 2 uso. F3c: con una base inalcanzable el código es BASE_NO_DISPONIBLE (no ERROR_INTERNO).
 // El CLI recalcula TODAS las especies con decreto de la base de pruebas (no acepta una especie): los conteos se comparan como «al menos» y la prueba de la especie propia se hace
 // por su fila. Datos inventados; las órdenes y los decretos de la siembra entran por la importación real de Trii y por guardarDecretos (con el recálculo apagado).
 import { PrismaClient } from "@prisma/client";
@@ -31,7 +31,7 @@ const conteos = (s: Salida) => {
   const [, nuevos, versiones, anulados, sinCambios, provisionales, revisar, codigo] = m!;
   return { nuevos: Number(nuevos), versiones: Number(versiones), anulados: Number(anulados), sinCambios: Number(sinCambios), provisionales: Number(provisionales), revisar: Number(revisar), codigo };
 };
-// Las lecturas toleran la tabla ausente (la crea la F3b) para que el rojo de estas pruebas sea el del CLI y no el de su preparación.
+// Las lecturas toleran la tabla ausente (por si la base de pruebas aún no tiene la migración) para que el fallo sea el del CLI y no el de su preparación.
 const hayTabla = async (): Promise<boolean> => (await db.$queryRawUnsafe<{ ok: boolean }[]>("SELECT to_regclass('public.movimiento_esperado') IS NOT NULL AS ok"))[0]!.ok;
 const filasPropias = async (): Promise<{ version: number; estado: string; cantidad: string }[]> =>
   !(await hayTabla()) ? [] : db.$queryRawUnsafe(`SELECT version::int AS version, estado::text AS estado, cantidad::text AS cantidad FROM movimiento_esperado WHERE "instrumentoId" = '${instrumentoId}' ORDER BY version`);
@@ -95,6 +95,7 @@ describe("recalcular-esperados como proceso", { timeout: 12 * POR_CLI_MS }, () =
       const m = HUELLA.exec(s.texto);
       expect(m, `no hay huella con código: ${s.texto}`).not.toBeNull();
       expect(m![7]).not.toBe("OK");
+      expect(m![7], "una base inalcanzable se diagnostica como BASE_NO_DISPONIBLE, no como ERROR_INTERNO (M4)").toBe("BASE_NO_DISPONIBLE");
       expect([m![1], m![2], m![3]], "un fallo no afirma que escribió algo").toEqual(["0", "0", "0"]);
       for (const dato of ["clave-ficticia-xyz", "usuario-ficticio", "base_ficticia", "127.0.0.1", "postgresql://", "Can't reach", NEMO, instrumentoId]) expect(s.texto, dato).not.toContain(dato);
     }

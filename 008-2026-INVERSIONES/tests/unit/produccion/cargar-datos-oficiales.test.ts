@@ -4,6 +4,8 @@
 //   series.csv y el CLI recibe solo `--archivo <temporal>`;
 // - `importar-decretos` (el CSV de decretos del dueño): `--email` obligatoria y `--aplicar` opcional, cada una una vez;
 //   sin --aplicar, el CLI hace el ensayo. El CSV queda en decretos.csv (el CLI exige .csv) y el argv sale en orden fijo.
+//   INV-SPEC-18 F3c (A1 del code-review): `--aplicar` dispara el recálculo de los esperados, cuyos lectores importan «server-only», así que
+//   `importar-decretos` corre con `tsx --conditions=react-server` (como exportar-hechos-ia); importar-series sigue sin esa condición.
 // El código del CLI (0 a 3) pasa tal cual; si inv-cargar se niega, 64 sin correr el CLI, sin temporales y sin repetir
 // valores. Los topes del sobre son los de cada CLI (una sola fuente). `importar-relevante` no entra (P2 aplazada).
 // Correo, especie, fechas y cifras inventados (no redondos; 2027 o antes de 2022).
@@ -32,6 +34,7 @@ const DECRETOS = Buffer.from(
 );
 const CLI_SERIES = "scripts/importar-series.ts";
 const CLI_DECRETOS = "scripts/importar-decretos.ts";
+const CONDICION = "--conditions=react-server";
 
 type Salida = { status: number | null; stdout: string; stderr: string; salidaBinaria: Buffer };
 
@@ -191,9 +194,9 @@ describe("inv-cargar · importar-decretos: el CSV en decretos.csv, --email y, si
       const r = await p.carga("importar-decretos", conCuerpo(cabecera, DECRETOS));
       expect(r.status, r.stderr).toBe(0);
       const argv = p.argv()!;
-      expect(argv.slice(0, 2)).toEqual([CLI_DECRETOS, "--archivo"]);
-      expect(argv[2]).toMatch(/\/inv-carga\.[A-Za-z0-9]+\/decretos\.csv$/);
-      expect(argv.slice(3)).toEqual(aplicar ? ["--email", CORREO, "--aplicar"] : ["--email", CORREO]);
+      expect(argv.slice(0, 3)).toEqual([CONDICION, CLI_DECRETOS, "--archivo"]);
+      expect(argv[3]).toMatch(/\/inv-carga\.[A-Za-z0-9]+\/decretos\.csv$/);
+      expect(argv.slice(4)).toEqual(aplicar ? ["--email", CORREO, "--aplicar"] : ["--email", CORREO]);
       expect(p.llamadas().find((l) => l[0] === "archivo")!.slice(1)).toEqual(["-rw-------", "drwx------"]);
       expect(p.llamadas().find((l) => l[0] === "sha")![1]).toBe(sha(DECRETOS));
       expect(readdirSync(p.tmp)).toEqual([]);
@@ -206,7 +209,8 @@ describe("inv-cargar · importar-decretos: el CSV en decretos.csv, --email y, si
       const cabecera = aplicar ? ["--email", CORREO, "--aplicar"] : ["--email", CORREO];
       expect((await p.carga("importar-decretos", conCuerpo(cabecera, DECRETOS))).status).toBe(0);
       const argv = p.argv()!;
-      expect(leerArgumentosDecretos(argv.slice(1))).toEqual({ ok: true, archivo: argv[2], email: CORREO, aplicar });
+      expect(argv[0]).toBe(CONDICION);
+      expect(leerArgumentosDecretos(argv.slice(2))).toEqual({ ok: true, archivo: argv[3], email: CORREO, aplicar });
     });
   }
 
@@ -214,7 +218,7 @@ describe("inv-cargar · importar-decretos: el CSV en decretos.csv, --email y, si
     const p = preparar();
     const r = await p.carga("importar-decretos", await armar(`--email\n${CORREO}\n`, DECRETOS));
     expect(r.status, r.stderr).toBe(0);
-    expect(p.argv()!.slice(3)).toEqual(["--email", CORREO]);
+    expect(p.argv()!.slice(4)).toEqual(["--email", CORREO]);
     expect(p.llamadas().find((l) => l[0] === "sha")![1]).toBe(sha(DECRETOS));
   });
 
@@ -289,7 +293,7 @@ describe("inv-cargar · los topes del sobre son los de cada CLI (una sola fuente
 
   it("cada comando usa su propio tope y su temporal (no el de otro que valga lo mismo)", () => {
     expect(contenedor).toMatch(/^ {2}importar-series\) cli=scripts\/importar-series\.ts archivo=series\.csv tope=\$TOPE_SERIES ;;$/m);
-    expect(contenedor).toMatch(/^ {2}importar-decretos\) cli=scripts\/importar-decretos\.ts archivo=decretos\.csv tope=\$TOPE_DECRETOS ;;$/m);
+    expect(contenedor).toMatch(/^ {2}importar-decretos\) cli=scripts\/importar-decretos\.ts archivo=decretos\.csv tope=\$TOPE_DECRETOS condiciones=--conditions=react-server ;;$/m);
   });
 });
 

@@ -193,6 +193,17 @@ describe(`inv_app sobre ${T_MOV}: SELECT, INSERT por columna y UPDATE solo de "r
     });
   });
 
+  // F3c (revisión de base de datos B-5): nada escribe «retencionDividendoId» (el pago real del que se aprendió la tasa) hasta la SPEC 20; inv_app no la inserta ni con NULL.
+  it("nombrar retencionDividendoId en un INSERT da 42501, aunque sea NULL (la columna se concede cuando la SPEC 20 la use); sin nombrarla, el INSERT entra", async () => {
+    await enRollback(async (tx, semilla) => {
+      const s = await semilla();
+      await tx.$executeRawUnsafe("SET LOCAL ROLE inv_app");
+      expect(await intentar(tx, insertar(s, `esp-rd-${corrida}`, "9", `"retencionDividendoId"=NULL`))).toBe("42501");
+      expect(await intentar(tx, insertar(s, `esp-sin-rd-${corrida}`, "8"))).toBeNull();
+      await tx.$executeRawUnsafe("RESET ROLE");
+    });
+  });
+
   it("DELETE y TRUNCATE dan 42501 (nadie borra un esperado)", async () => {
     await enRollback(async (tx, semilla) => {
       const s = await semilla();
@@ -203,13 +214,16 @@ describe(`inv_app sobre ${T_MOV}: SELECT, INSERT por columna y UPDATE solo de "r
     });
   });
 
-  it("columna por columna (has_column_privilege): INSERT en todas menos calculadoEn y reemplazadoEn; UPDATE solo en reemplazadoEn; a nivel de tabla, nadie DELETE, TRUNCATE ni REFERENCES", async () => {
+  it("columna por columna (has_column_privilege): INSERT en 29 de las 33 (todas menos calculadoEn, reemplazadoEn, movimientoRealId y retencionDividendoId); UPDATE solo en reemplazadoEn; a nivel de tabla, nadie DELETE, TRUNCATE ni REFERENCES", async () => {
     await enRollback(async (tx) => {
       const todas = await columnas(tx, T_MOV);
-      expect(todas.length, `la tabla ${T_MOV} no existe`).toBeGreaterThan(0);
-      for (const c of todas.filter((x) => x !== "movimientoRealId")) {
-        expect(await columnaTiene(tx, "inv_app", T_MOV, c, "INSERT"), `INSERT ${c}`).toBe(!["calculadoEn", "reemplazadoEn"].includes(c));
+      expect(todas.length, `la tabla ${T_MOV} no existe`).toBe(33);
+      const conInsert: string[] = [];
+      for (const c of todas) {
+        if (await columnaTiene(tx, "inv_app", T_MOV, c, "INSERT")) conInsert.push(c);
       }
+      expect(todas.filter((c) => !conInsert.includes(c)).sort(), "las columnas SIN INSERT de inv_app").toEqual(["calculadoEn", "movimientoRealId", "reemplazadoEn", "retencionDividendoId"]);
+      expect(conInsert, "las columnas con INSERT de inv_app").toHaveLength(29);
       for (const c of todas) expect(await columnaTiene(tx, "inv_app", T_MOV, c, "UPDATE"), `UPDATE ${c}`).toBe(c === "reemplazadoEn");
       for (const rol of ["inv_app", ...SERVICIOS]) {
         for (const p of ["DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"]) expect(await tienePrivilegio(tx, rol, T_MOV, p), `${rol} ${p}`).toBe(false);
