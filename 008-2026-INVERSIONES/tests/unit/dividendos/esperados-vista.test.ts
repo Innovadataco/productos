@@ -154,7 +154,7 @@ describe("la fila: datos, fechas y acciones", () => {
 });
 
 describe("pesos: COP con retención APRENDIDA, POR_DEFECTO y SIN_DATO", () => {
-  it("APRENDIDA: bruto, retención y neto en pesos con textoPesos y la nota de la retención estimada; sin «por confirmar»", async () => {
+  it("APRENDIDA: bruto, retención y neto en pesos con dos decimales fijos y la nota de la retención estimada; sin «por confirmar»", async () => {
     const f = await unica(resultado([unido(aprendidaEnPesos())]));
     expect(f.bruto).toBe("$ 1.750,00");
     expect(f.retencion).toBe("$ 140,00");
@@ -188,7 +188,7 @@ describe("pesos: COP con retención APRENDIDA, POR_DEFECTO y SIN_DATO", () => {
 });
 
 describe("dólares: con TRM provisional, con la TRM del día y sin ninguna", () => {
-  it("USD con la TRM de otro día: el bruto convertido en pesos con textoPesos y la etiqueta «provisional: TRM del <fecha>»", async () => {
+  it("USD con la TRM de otro día: el bruto convertido en pesos con dos decimales fijos y la etiqueta «provisional: TRM del <fecha>»", async () => {
     const f = await unica(resultado([unido(usdProvisional())]));
     expect(f.bruto).toBe("$ 100.012,50");
     expect(f.etiquetas).toContain(etiquetaProvisional(dia("2028-03-15")));

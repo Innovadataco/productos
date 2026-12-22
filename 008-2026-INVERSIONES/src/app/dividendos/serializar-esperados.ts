@@ -45,11 +45,18 @@ const ESCALA = 2;
 /** ROUND_HALF_UP de Decimal.js, como número: este módulo es solo texto y no importa el cliente de la base (lo exige esperados-vista.test.ts). */
 const REDONDEO = 4;
 
-/** Todo importe en pesos de un esperado: «$ 1.234.567,00». Siempre dos decimales (HALF_UP, con Decimal y sin pasar por Number); miles con «.» y decimales con «,». */
+/** El menos matemático U+2212 (el mismo que pinta `textoPesos` del simulador), no el guion «-». */
+const MENOS = "\u2212";
+
+/**
+ * Todo importe en pesos de un esperado: «$ 1.234.567,00». Siempre dos decimales (HALF_UP, con Decimal y sin pasar por Number); miles con «.» y decimales con «,».
+ * Un negativo lleva el signo delante del «$» y sin espacio: «−$ 1,50». Lo que redondea a cero (también «-0») sale sin signo: «$ 0,00».
+ */
 export function pesosFijos(valor: Decimal): string {
   const redondeado = valor.toDecimalPlaces(ESCALA, REDONDEO);
+  const signo = redondeado.isNegative() && !redondeado.isZero() ? MENOS : "";
   const [entero, fraccion] = redondeado.abs().toFixed(ESCALA).split(".");
-  return "$ " + entero!.replace(MILES, ".") + "," + fraccion;
+  return signo + "$ " + entero!.replace(MILES, ".") + "," + fraccion;
 }
 
 const montoEnPesos = (d: EsperadoLeido["brutoCop"]): string | null => (d === null ? null : pesosFijos(d));
