@@ -143,6 +143,7 @@ El modelo (local o en la nube) solo recibe la vista ciega del paquete de hechos;
 - Los datos de prueba son **inventados** y van en archivos marcados `.ficticio.` (ej. `tests/fixtures/ordenes.ficticio.csv`).
 - **Dominio del emisor de una especie (D-042):** el dominio real de una especie **nunca** va en código, fixtures, migraciones, tests, seeds, docs ni commits. Los emisores de prueba son ficticios con dominio `.test` (ej. `emisor-ficticio.test`). Su valor real lo escribe `inv_dueno` en producción (`docs/despliegue/produccion.md`, §11, «Poner el dominio del emisor de una especie»).
 - **Referencia oficial de un decreto:** `referenciaAceptada` (`src/datos-oficiales/decretos/dominio-emisor.ts`) es el **único** que decide si una referencia es enlace (SFC, BVC o el dominio del emisor de su especie). Ningún otro componente decide la aceptación. Todo enlace externo de una referencia lleva `rel="noopener noreferrer"`.
+- **Movimientos esperados (INV-SPEC-18):** un decreto en USD se convierte a COP solo para los movimientos esperados, con la TRM oficial de la fecha de pago; el resto sigue sin convertir. Los esperados vienen solo de decretos, no son caja hasta la SPEC 20 y se recalculan al guardar un decreto y con `recalcular-esperados` (manual; no hay ciclo diario). Detalle, residuos y deudas: [`docs/despliegue/produccion.md`](docs/despliegue/produccion.md#movimientos-esperados-inv-spec-18).
 
 ## ECC: instalación y merge autónomo
 **Merge y despliegue autónomos (D-011).** Cada cambio entra por PR con CI verde y con la revisión de `code-reviewer` y `security-reviewer` registrada en el PR.
@@ -211,6 +212,7 @@ Barra con la hora de Colombia y el estado de la bolsa en el layout raíz (`src/a
 - Tocar carpetas o workflows de otros productos.
 
 ---
+> v1.64 · 2026-12-22 · 07:00 (-05) · INV · Desarrollo Inv (SPEC-18 F6, doc-updater) · «Datos»: viñeta de los movimientos esperados (la regla DIV-USD, enlace a produccion.md §5)
 > v1.63 · 2026-12-21 · 18:40 (-05) · INV · Desarrollo Inv (SPEC-17 F8, `work/inv-SPEC-17-decretos-b`, bajos de los revisores del F7) · la salida 3 `EMISOR_SIN_DOMINIO` dice que el dominio guardado de la especie falta o no es válido (también cubre el inválido)
 > v1.62 · 2026-12-21 · 17:57 (-05) · INV · Desarrollo Inv (SPEC-17 F6, `work/inv-SPEC-17-decretos-b`) · «Datos»: el dominio del emisor de una especie no va en el repo (D-042, `.test` en los ficticios) y `referenciaAceptada` es el único que decide el enlace; fila de `importar-decretos` con los dos códigos de rechazo nuevos
 > v1.61 · 2026-12-21 · 00:43 (-05) · INV · Desarrollo Inv (`work/inv-series-mac`) · fila de `scripts/series-diarias-mac.sh` tras la revisión del PR 2: clave SSH dedicada antes de instalar, clon limpio con `npm ci --ignore-scripts`, `rc=3` = «revisar si entró todo» (no se anota), log solo con rc y conteos de la salida remota; la fila de `exportar-ipc` ya no dice que el dueño lo baja (la tarea diaria lo baja sola)
