@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { dia } from "./apoyo";
 import { sinComentarios } from "./apoyo-imports";
 import {
-  CASOS_DE_MOTIVO, HOY, RUTA_UNION, cargarUnion, decretoBase, decretos, entradaBordeExacto, esperadoDe, modeloUnion,
+  CASOS_DE_MOTIVO, HOY, RUTA_UNION, cargarUnion, decretoBase, decretos, entradaBordeExacto, esperadoDe, modeloUnion, unirEntrada,
   type CasoDeMotivo, type EntradaUnion, type MotivoDescarte, type ReglaQuitable, type ResultadoUnion,
 } from "./apoyo-union";
 
@@ -157,16 +157,16 @@ describe("control positivo de los regex: el ejemplo escrito a mano pasa y la ver
 describe("MUTACIÓN: quitar la comparación del modelo rompe el caso de la suite que la ejercita", () => {
   it.each(COMPARACIONES.map((c) => [c.nombre, c] as const))("%s", (_nombre, c) => {
     const { entrada, esLoEsperado } = c.caso();
-    const sana = modeloUnion(entrada.esperados, entrada.decretos, entrada.hoy);
+    const sana = modeloUnion(entrada.esperados, entrada.decretos, entrada.hoy, new Set(), entrada.trmOficial);
     expect(esLoEsperado(sana), "el modelo sin mutar cumple el caso").toBe(true);
-    const mutada = modeloUnion(entrada.esperados, entrada.decretos, entrada.hoy, new Set([c.quitar]));
+    const mutada = modeloUnion(entrada.esperados, entrada.decretos, entrada.hoy, new Set([c.quitar]), entrada.trmOficial);
     expect(esLoEsperado(mutada), "el modelo mutado ya no lo cumple: el caso mata la mutación").toBe(false);
   });
 
   it("cada motivo quitado del modelo deja de darse en TODOS sus casos de la suite", () => {
     for (const c of CASOS_DE_MOTIVO) {
       const e = c.armar();
-      const mutada = modeloUnion(e.esperados, e.decretos, e.hoy, new Set<ReglaQuitable>([c.motivo]));
+      const mutada = modeloUnion(e.esperados, e.decretos, e.hoy, new Set<ReglaQuitable>([c.motivo]), e.trmOficial);
       expect(mutada.descartados, `${c.motivo} · ${c.nombre}`).not.toEqual([c.motivo]);
     }
   });
@@ -183,7 +183,7 @@ describe("MUTACIÓN: quitar la comparación del modelo rompe el caso de la suite
 describe("el código real da el resultado esperado en cada caso de la tabla de mutaciones", () => {
   it.each(COMPARACIONES.map((c) => [c.nombre, c] as const))("%s", async (_nombre, c) => {
     const { entrada, esLoEsperado } = c.caso();
-    const real = (await cargarUnion()).unirConDecreto(entrada.esperados, entrada.decretos, entrada.hoy);
+    const real = unirEntrada(await cargarUnion(), entrada);
     expect(esLoEsperado(real)).toBe(true);
   });
 

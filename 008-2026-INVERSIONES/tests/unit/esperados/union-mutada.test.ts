@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { D, FICT_B, dia } from "./apoyo";
 import {
-  CASOS_DE_MOTIVO, HOY, MOTIVOS_ESPERADOS, RUTA_UNION, decretoBase, decretos, entradaBordeExacto, entradaCoherente, esperadoDe, type EntradaUnion, type ModuloUnion,
+  CASOS_DE_MOTIVO, CASOS_FELICES_DE_MONTOS, HOY, MOTIVOS_ESPERADOS, RUTA_UNION, decretoBase, decretoUsd, decretos, entradaBordeExacto, entradaCoherente, entradaDe, esperadoConMontos,
+  esperadoDe, trmDelPago, unirEntrada, OFICIAL_DEL_PAGO, SIN_RETENCION_ESTIMADA, type EntradaUnion, type ModuloUnion,
 } from "./apoyo-union";
 
 const CARPETA = join(dirname(fileURLToPath(import.meta.url)), `mutados-union-tmp-${process.pid}`);
@@ -18,7 +19,7 @@ const original = (): string => readFileSync(RUTA_UNION, "utf8");
 
 type Comprobacion = readonly [nombre: string, cumple: (m: ModuloUnion) => boolean];
 
-const unir = (m: ModuloUnion, e: EntradaUnion) => m.unirConDecreto(e.esperados, e.decretos, e.hoy);
+const unir = (m: ModuloUnion, e: EntradaUnion) => unirEntrada(m, e);
 const soloMotivo = (m: ModuloUnion, e: EntradaUnion, motivo: string): boolean => {
   const r = unir(m, e);
   return r.unidos.length === 0 && r.descartados.length === 1 && r.descartados[0] === motivo && r.porRevisar === 0;
@@ -32,8 +33,17 @@ const descartes = (m: ModuloUnion, cambiosDecreto: Parameters<typeof decretoBase
 
 const DE_LA_TABLA: readonly Comprobacion[] = CASOS_DE_MOTIVO.map((c): Comprobacion => [`${c.motivo} · ${c.nombre}`, (m) => soloMotivo(m, c.armar(), c.motivo)]);
 
+/** Cada familia de montos con su caso FELIZ: se une, sin descartes. Un mutante que descarta de más (p. ej. «provisional=false exige el mismo día») muere aquí. */
+const FELICES: readonly Comprobacion[] = CASOS_FELICES_DE_MONTOS.map((c): Comprobacion => [`FELIZ · ${c.nombre}`, (m) => {
+  const r = unir(m, c.armar());
+  return r.unidos.length === 1 && r.descartados.length === 0;
+}]);
+
+/** El primer código de un par con dos fallas: pesos y TRM malas → PESOS; TRM y retención malas → TRM; fechas y pesos malos → FECHAS; monto y pesos malos → MONTO. */
+const descarteDe = (m: ModuloUnion, e: EntradaUnion): string | undefined => unir(m, e).descartados[0];
+
 const OTROS: readonly Comprobacion[] = [
-  ["MOTIVOS_DESCARTE: los 12 códigos en su orden", (m) => JSON.stringify(m.MOTIVOS_DESCARTE) === JSON.stringify(MOTIVOS_ESPERADOS)],
+  ["MOTIVOS_DESCARTE: los 15 códigos en su orden", (m) => JSON.stringify(m.MOTIVOS_DESCARTE) === JSON.stringify(MOTIVOS_ESPERADOS)],
   ["coherente: se une, sin descartes ni por revisar", (m) => {
     const r = unir(m, entradaCoherente());
     return r.unidos.length === 1 && r.descartados.length === 0 && r.porRevisar === 0;
@@ -97,6 +107,15 @@ const OTROS: readonly Comprobacion[] = [
     descartes(m, { cuota: 2, valorPorAccion: D("17.6") }, {})[0] === "CUOTA_DISTINTA" &&
     descartes(m, { valorPorAccion: D("17.6"), fechaPago: dia("2028-03-18") }, {})[0] === "VALOR_DISTINTO" &&
     descartes(m, { fechaPago: dia("2028-03-18") }, { bruto: D("1751") })[0] === "FECHAS_DISTINTAS"],
+  ["ORDEN: monto gana a pesos; fechas ganan a pesos; pesos gana a TRM; TRM gana a retención", (m) => {
+    const usd = decretoUsd();
+    const pesosYMonto = entradaDe(decretoBase(), esperadoConMontos(decretoBase(), null, SIN_RETENCION_ESTIMADA, { bruto: D("1751"), brutoCop: D("1.00"), netoCop: D("1.00") }));
+    const pesosYFechas = { ...entradaDe(decretoBase(), esperadoConMontos(decretoBase(), null, SIN_RETENCION_ESTIMADA, { brutoCop: D("1.00"), netoCop: D("1.00") })), decretos: decretos([decretoBase({ fechaPago: dia("2028-03-18") })]) };
+    const pesosYTrm = entradaDe(usd, esperadoConMontos(usd, trmDelPago(), SIN_RETENCION_ESTIMADA, { trmValor: D("4321.5") }), OFICIAL_DEL_PAGO);
+    const trmYRetencion = entradaDe(usd, esperadoConMontos(usd, trmDelPago(), SIN_RETENCION_ESTIMADA, { retencionTasa: D("0.08") }), new Map());
+    return descarteDe(m, pesosYMonto) === "MONTO_INCOHERENTE" && descarteDe(m, pesosYFechas) === "FECHAS_DISTINTAS" && descarteDe(m, pesosYTrm) === "PESOS_INCOHERENTE" &&
+      descarteDe(m, trmYRetencion) === "TRM_INCOHERENTE";
+  }],
   ["ORDEN: tipo gana a cuota y anuncio a versión (cada par, en su orden)", (m) =>
     descartes(m, { tipo: "EXTRAORDINARIO", cuota: 2 }, {})[0] === "TIPO_DISTINTO" && descartes(m, { fechaAnuncio: dia("2028-02-21"), version: 2 }, {})[0] === "ANUNCIO_DISTINTO" &&
     descartes(m, { version: 2, moneda: "USD" }, {})[0] === "VERSION_DISTINTA" && descartes(m, { moneda: "USD", valorPorAccion: D("17.6") }, {})[0] === "MONEDA_DISTINTA"],
@@ -115,7 +134,7 @@ const OTROS: readonly Comprobacion[] = [
   }],
 ];
 
-const BATERIA: readonly Comprobacion[] = [...DE_LA_TABLA, ...OTROS];
+const BATERIA: readonly Comprobacion[] = [...DE_LA_TABLA, ...FELICES, ...OTROS];
 
 /** Los nombres de las comprobaciones que el módulo NO cumple (una que lanza cuenta como no cumplida). */
 function fallas(m: ModuloUnion): string[] {
@@ -163,6 +182,26 @@ const MUTANTES: readonly Mutante[] = [
   { nombre: "quitar la fecha ex de FECHAS_DISTINTAS", aplicar: cambiar("mismoDia(d.fechaEx, e.fechaDerecho) && ", ""), mata: "fecha ex" },
   { nombre: "quitar la fecha de pago de FECHAS_DISTINTAS", aplicar: cambiar("mismoDia(d.fechaPago, e.fechaPago)", "true"), mata: "fecha de pago" },
   { nombre: "quitar la regla MONTO_INCOHERENTE", aplicar: cambiar('["MONTO_INCOHERENTE", montoCoherente]', '["MONTO_INCOHERENTE", () => true]'), mata: "MONTO_INCOHERENTE" },
+  // ALTO-1: las tres reglas de montos. El texto de cada entrada de REGLAS es parte del contrato (ver el informe del rojo): ["CÓDIGO", funcionCoherente].
+  { nombre: "quitar la regla PESOS_INCOHERENTE", aplicar: cambiar('["PESOS_INCOHERENTE", pesosCoherentes]', '["PESOS_INCOHERENTE", () => true]'), mata: "PESOS_INCOHERENTE" },
+  { nombre: "quitar la regla TRM_INCOHERENTE", aplicar: cambiar('["TRM_INCOHERENTE", trmCoherente]', '["TRM_INCOHERENTE", () => true]'), mata: "TRM_INCOHERENTE" },
+  { nombre: "quitar la regla RETENCION_INCOHERENTE", aplicar: cambiar('["RETENCION_INCOHERENTE", retencionCoherente]', '["RETENCION_INCOHERENTE", () => true]'), mata: "RETENCION_INCOHERENTE" },
+  {
+    nombre: "el orden: la TRM se evalúa antes que los pesos",
+    aplicar: cambiar('  ["PESOS_INCOHERENTE", pesosCoherentes],\n  ["TRM_INCOHERENTE", trmCoherente],\n', '  ["TRM_INCOHERENTE", trmCoherente],\n  ["PESOS_INCOHERENTE", pesosCoherentes],\n'),
+    mata: "ORDEN",
+  },
+  {
+    nombre: "el orden: la retención se evalúa antes que la TRM",
+    aplicar: cambiar('  ["TRM_INCOHERENTE", trmCoherente],\n  ["RETENCION_INCOHERENTE", retencionCoherente],\n', '  ["RETENCION_INCOHERENTE", retencionCoherente],\n  ["TRM_INCOHERENTE", trmCoherente],\n'),
+    mata: "ORDEN",
+  },
+  {
+    nombre: "el orden: los pesos se evalúan antes que el monto",
+    aplicar: cambiar('  ["MONTO_INCOHERENTE", montoCoherente],\n  ["PESOS_INCOHERENTE", pesosCoherentes],\n', '  ["PESOS_INCOHERENTE", pesosCoherentes],\n  ["MONTO_INCOHERENTE", montoCoherente],\n'),
+    mata: "ORDEN",
+  },
+  { nombre: "los códigos de montos pierden su orden en la lista", aplicar: cambiar('"TRM_INCOHERENTE", "RETENCION_INCOHERENTE"', '"RETENCION_INCOHERENTE", "TRM_INCOHERENTE"'), mata: "MOTIVOS_DESCARTE" },
   { nombre: "el monto se compara a centavos (.toDecimalPlaces(2))", aplicar: cambiar("return e.bruto.eq(exacto);", "return e.bruto.toDecimalPlaces(2).eq(exacto.toDecimalPlaces(2));"), mata: "borde de 6 decimales" },
   { nombre: "el monto se compara por Number", aplicar: cambiar("return e.bruto.eq(exacto);", "return Number(e.bruto.toFixed()) === Number(exacto.toFixed());"), mata: "borde de 6 decimales" },
   { nombre: "el monto acepta un bruto menor o igual (lte)", aplicar: cambiar("return e.bruto.eq(exacto);", "return e.bruto.lte(exacto);"), mata: "borde de 6 decimales" },

@@ -5,17 +5,17 @@ import { describe, expect, it } from "vitest";
 import { D, F, FICT_B, dia } from "./apoyo";
 import {
   CANTIDAD_BORDE, CASOS_DE_MOTIVO, HOY, MOTIVOS_ESPERADOS, brutoBorde, cargarUnion, decretoBase, decretos, entradaBordeExacto, entradaCoherente, esperadoDe,
-  modeloUnion, type EntradaUnion,
+  modeloUnion, unirEntrada, type EntradaUnion,
 } from "./apoyo-union";
 
-const unir = async (e: EntradaUnion) => (await cargarUnion()).unirConDecreto(e.esperados, e.decretos, e.hoy);
+const unir = async (e: EntradaUnion) => unirEntrada(await cargarUnion(), e);
 
 describe("el módulo y sus códigos", () => {
-  it("exporta unirConDecreto y MOTIVOS_DESCARTE, con los 12 códigos del contrato en su orden", async () => {
+  it("exporta unirConDecreto y MOTIVOS_DESCARTE, con los 15 códigos del contrato en su orden (los 3 de montos, al final)", async () => {
     const m = await cargarUnion();
     expect(typeof m.unirConDecreto).toBe("function");
     expect(m.MOTIVOS_DESCARTE).toEqual(MOTIVOS_ESPERADOS);
-    expect(new Set(m.MOTIVOS_DESCARTE).size).toBe(12);
+    expect(new Set(m.MOTIVOS_DESCARTE).size).toBe(15);
   });
 });
 
@@ -90,14 +90,14 @@ describe("un caso por motivo: cada mutación mínima da su código y solo ese", 
     expect(r.porRevisar).toBe(0);
   });
 
-  it("la tabla cubre cada uno de los 12 motivos de MOTIVOS_DESCARTE al menos una vez", () => {
+  it("la tabla cubre cada uno de los 15 motivos de MOTIVOS_DESCARTE al menos una vez", () => {
     expect(new Set(CASOS_DE_MOTIVO.map((c) => c.motivo))).toEqual(new Set(MOTIVOS_ESPERADOS));
   });
 
   it("el modelo de referencia de las pruebas coincide con la tabla (control de las propias pruebas)", () => {
     for (const c of CASOS_DE_MOTIVO) {
       const e = c.armar();
-      expect(modeloUnion(e.esperados, e.decretos, e.hoy).descartados, c.nombre).toEqual([c.motivo]);
+      expect(modeloUnion(e.esperados, e.decretos, e.hoy, new Set(), e.trmOficial).descartados, c.nombre).toEqual([c.motivo]);
     }
   });
 });
