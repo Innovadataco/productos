@@ -121,8 +121,8 @@ test.describe("pantalla de datos oficiales", () => {
 
     const proximos = p.tablaDecretos("Próximos ex-dividendos");
     await expect(proximos.getByRole("columnheader")).toHaveText(["Especie", "Decreto", "Valor por acción", "Fecha ex", "Fecha de pago", "Tenencia", "Bruto estimado", "Referencia oficial"]);
-    // Por fecha ex: FICTE (hoy + 2), FICTF (hoy + 4 y hoy + 6: el del emisor y el de otro dominio), FICTD (hoy + 12) y FICTI (hoy + 20).
-    await expect(proximos.getByRole("rowheader")).toHaveText(["FICTE", "FICTF", "FICTF", "FICTD", "FICTI"]);
+    // Por fecha ex: FICTE (hoy + 2), FICTD (hoy + 12), FICTI (hoy + 20) y FICTF (hoy + 40 y hoy + 42: el del emisor y el de otro dominio; más allá de los 30 días de /operar).
+    await expect(proximos.getByRole("rowheader")).toHaveText(["FICTE", "FICTD", "FICTI", "FICTF", "FICTF"]);
     const fictd = p.filaDecretos(proximos, "FICTD");
     await expect(fictd).toContainText("Ordinario · cuota 2");
     await expect(fictd).toContainText("$ 37,91");

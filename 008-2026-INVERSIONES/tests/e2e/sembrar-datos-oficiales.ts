@@ -17,7 +17,7 @@
  *     pago (se cuenta aparte).
  * Sin órdenes ni pagos nuevos: el tablero, la conciliación y el plan no cambian, y las proyecciones solo leen los
  * decretos de las especies vivas (FICTI es incompleta).
- * Y la referencia del EMISOR (INV-SPEC-17, D-042): FICTF, una especie con `"dominioEmisor"` = `emisor-ficticio.test` y dos decretos con ex a futuro:
+ * Y la referencia del EMISOR (INV-SPEC-17, D-042): FICTF, una especie con `"dominioEmisor"` = `emisor-ficticio.test` y dos decretos con ex a futuro, MÁS ALLÁ de los 30 días (la pantalla /operar lista los próximos 30 días y su prueba cuenta solo los de DECRETOS_E2E):
  * uno con una página del subdominio del emisor (`ir.emisor-ficticio.test`: sale ENLACE rotulado EMISOR) y otro con una página de OTRO dominio
  * (`otro-emisor-ficticio.test`: la app no la respalda, sale TEXTO). Se siembran directo en la base, con el dueño de la base de pruebas (la columna
  * solo la escribe el dueño; inv_app no puede) y no por importarDecretos, que rechazaría la segunda al escribir.
@@ -85,11 +85,11 @@ export const DECRETOS_E2E = [
   { especie: "FICTI", tipo: "ORDINARIO", cuota: 2, valor: "19.37", anuncio: -10, ex: 20, pago: 27, referencia: "https://www.bvc.com.co/ficticio/e2e-c6b-ficti-2" },
 ] as const;
 
-/** La especie ficticia con dominio de emisor y sus dos decretos (ex a futuro, entre FICTE y FICTD por fecha ex). Los dominios son `.test` (reservado, nunca resuelve). */
+/** La especie ficticia con dominio de emisor y sus dos decretos (ex a futuro, después de FICTI por fecha ex y fuera de los 30 días de /operar). Los dominios son `.test` (reservado, nunca resuelve). */
 export const DOMINIO_EMISOR_E2E = "emisor-ficticio.test";
 export const DECRETOS_EMISOR_E2E = [
-  { cuota: 1, valor: "11.11", anuncio: -5, ex: 4, pago: 11, referencia: "https://ir.emisor-ficticio.test/ficticio/e2e-spec17-decreto-1", enlace: true },
-  { cuota: 2, valor: "22.22", anuncio: -4, ex: 6, pago: 13, referencia: "https://otro-emisor-ficticio.test/ficticio/e2e-spec17-decreto-2", enlace: false },
+  { cuota: 1, valor: "11.11", anuncio: -5, ex: 40, pago: 47, referencia: "https://ir.emisor-ficticio.test/ficticio/e2e-spec17-decreto-1", enlace: true },
+  { cuota: 2, valor: "22.22", anuncio: -4, ex: 42, pago: 49, referencia: "https://otro-emisor-ficticio.test/ficticio/e2e-spec17-decreto-2", enlace: false },
 ] as const;
 
 async function sembrarDecretosEmisor(db: PrismaClient, hoy: Date): Promise<void> {
