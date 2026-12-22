@@ -1,8 +1,8 @@
 // INV-SPEC-18 · F3a (ROJO) · el recálculo de los esperados al GUARDAR un decreto por el camino único (src/datos-oficiales/decretos/guardar.ts), contra la base de PRUEBAS.
 // Decisión aprobada (Fábrica Inv y Líder), punto 6: el recálculo corre DESPUÉS del COMMIT, solo para las especies que tocó el guardado; un fallo o defecto del recálculo NO revierte
 // ni frena la carga del decreto (el decreto queda guardado, el guardado devuelve éxito y el fallo se registra con la huella `[esperados] origen=decreto … codigo=<CODIGO>`, sin
-// valores, nemotécnicos ni ids); es idempotente. Contrato nuevo (a confirmar en la F3b): `EntradaGuardar.recalcular?: RecalcularTrasGuardar = (db, instrumentoIds) => Promise<unknown>`
-// (en guardar.ts): por omisión es `recalcularEsperados` con origen «decreto»; aquí se inyecta para observar CUÁNDO corre (el decreto ya es visible
+// valores, nemotécnicos ni ids); es idempotente. Contrato (F3d): `EntradaGuardar.recalcular: RecalcularTrasGuardar = (db, instrumentoIds) => Promise<unknown>` es OBLIGATORIO (guardar.ts ya no
+// carga nada de forma dinámica): la ruta web inyecta `recalcularTrasDecreto` y el CLI `recalcularCargandoModulo` (src/cli); aquí se inyecta para observar CUÁNDO corre (el decreto ya es visible
 // desde OTRA conexión), con QUÉ especies y qué pasa si falla. Un error `ErrorEsperados` aporta su `codigo`; cualquier otro error sale como ERROR_INTERNO, sin su mensaje.
 // Estado: verde desde la F3b (el enganche y la tabla existen). F3c (M3): al final, dos recálculos concurrentes de la misma especie deben acabar bien (un reintento).
 // Datos inventados; las órdenes se cargan por la importación real de Trii y los decretos por guardarDecretos.

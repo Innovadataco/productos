@@ -12,6 +12,7 @@ import type { CodigoDecretos } from "@/datos-oficiales/decretos/guardar";
 const guardarDecretos = vi.hoisted(() => vi.fn());
 vi.mock("@/datos-oficiales/decretos/guardar", async (original) => ({ ...(await original<typeof import("@/datos-oficiales/decretos/guardar")>()), guardarDecretos }));
 
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { registrarDecreto } from "@/datos-oficiales/decretos/registrar";
 
 const LLAVERO: Llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
@@ -22,6 +23,14 @@ const registrar = () => registrarDecreto(db, PEDIDO, { autorId: "u-1", llavero: 
 const rechazo = (codigo: string, linea = 3) => guardarDecretos.mockResolvedValue({ estado: "RECHAZADO", hallazgos: [{ linea, columna: null, codigo }] });
 
 beforeEach(() => guardarDecretos.mockReset());
+
+describe("registrarDecreto · el recálculo de la ruta web", () => {
+  it("le pasa a guardarDecretos el recalculador REAL (recalcularTrasDecreto): sin él la web guardaría decretos sin recalcular los esperados", async () => {
+    rechazo("CLAVE_OCUPADA");
+    await registrar();
+    expect(guardarDecretos.mock.calls[0]![1].recalcular).toBe(recalcularTrasDecreto);
+  });
+});
 
 describe("registrarDecreto · los rechazos del camino único", () => {
   it("CONFLICTO_CONCURRENTE, CADENA_ROTA y CLAVE_OCUPADA son un CONFLICTO (409)", async () => {
