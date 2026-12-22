@@ -1,5 +1,5 @@
 -- INV-SPEC-18 (D-041) · los movimientos ESPERADOS y su parámetro. ADITIVA: dos tablas nuevas, dos índices únicos parciales (los vigentes por clave y por clave natural), cuatro llaves (tres hacia tablas que ya
--- existen), veintiocho CHECK (veintidós en los esperados y seis en el parámetro), dos funciones, tres disparadores de la tabla de esperados (uno de ellos diferido), uno del parámetro y la siembra de
+-- existen), veintiocho CHECK (veintidós en los esperados y seis en el parámetro), tres funciones, cuatro disparadores de la tabla de esperados (uno de ellos diferido), uno del parámetro y la siembra de
 -- la v1; no toca ninguna fila ni ninguna tabla que ya exista (solo toma, al crear sus llaves, el candado corto de las tablas que referencia). Se escribió a mano sobre lo que Prisma genera (schema.prisma, modelos
 -- MovimientoEsperado y ParametroEsperadosVersion): Prisma no modela los CHECK, los índices parciales ni los disparadores.
 --
@@ -9,10 +9,15 @@
 --                              inserta nace vigente y con la hora de la base; nada se borra ni se edita; lo único que cambia es el retiro, una vez, sin tocar nada más; lo
 --                              retirado no se reabre). Una sola versión vigente por (tipo, clave) (índice parcial) y también una sola por clave NATURAL (tipo, instrumento, tipo de dividendo,
 --                              fecha de anuncio y cuota: otro índice parcial, porque dos hash distintos podrían describir lo mismo) y la misma versión no se repite (índice único). La
---                              versión de lo que inserta un rol que NO sea el dueño la fija la base (inv_esperados_version_secuencia: la siguiente a la mayor de la clave, contando las
+--                              versión de lo que inserta un rol que NO sea el dueño la exige la base (inv_esperados_version_secuencia: la siguiente a la mayor de la clave, contando las
 --                              retiradas) y la versión tiene un tope (version <= 100000) para todos: sin eso, con la clave de inv_app se inserta una fila vigente con la versión
 --                              2147483647 y el recálculo de esa clave desborda el INTEGER para siempre. Una versión nueva retira a la anterior en la MISMA transacción: para todo rol que NO tenga los privilegios del dueño, un CONSTRAINT TRIGGER
 --                              diferido exige, al cerrar, la versión siguiente vigente de la misma clave (copia de inv_decretos_retiro_sucesor).
+--                              La `clave` de lo que inserta un rol que NO sea el dueño la exige la base igual que la versión: inv_esperados_clave_natural (disparador movimiento_esperado_clave_natural, BEFORE
+--                              INSERT por fila) rechaza con check_violation (23514, «la clave no corresponde a sus campos naturales») toda fila cuya `clave` no sea el sha256 (hex) del JSON canónico de
+--                              ["DIVIDENDO", instrumentoId, tipoDividendo, fechaAnuncio 'AAAA-MM-DD', cuota], idéntico byte a byte al de `claveDeEsperado` (src/esperados/planificar.ts). Sin esto, con la clave
+--                              de inv_app se inserta una fila con la clave REAL de un dividendo y los campos de otro, y el recálculo del primero choca para siempre con el índice de la vigente por clave
+--                              (23505, CONFLICTO_CONCURRENTE; guardarPlan es una sola transacción y no escribe ningún esperado). El dueño y el superusuario quedan exentos y reparan como siempre: retirando la fila falsa.
 --                              CERO columnas cifradas: no hay nada privado (ni cantidades reales en las pruebas); la cantidad es la tenencia, no un dato personal de la fila.
 --                              `monedaDecreto` y NO `moneda`: la moneda del decreto (COP o USD) no es la «moneda» de las demás tablas, que la migración *_moneda_usd_solo_decretos
 --                              deja en COP con un CHECK `<tabla>_moneda_cop_chk`. Ese sufijo está RESERVADO: tests/unit/datos-oficiales/decretos/espejo-check.test.ts exige una sola
@@ -45,11 +50,11 @@
 -- (nueva) y, al final, usuario. NO reordenarla. Una sola transacción: o entra todo o no entra nada. lock_timeout de 5 s: si una carga en curso retiene «instrumento» o
 -- «dividendo_decretado», la migración revierte entera (P3009; produccion.md §10) en vez de dejar esperando a las escrituras.
 --
--- Las funciones inv_esperados_retiro_sucesor e inv_esperados_version_secuencia son SECURITY INVOKER (dentro de una SECURITY DEFINER, current_user sería el dueño y nadie quedaría alcanzado) y con search_path fijo, con
+-- Las funciones inv_esperados_retiro_sucesor, inv_esperados_version_secuencia e inv_esperados_clave_natural son SECURITY INVOKER (dentro de una función que corre con los privilegios de su dueño, current_user sería el dueño y nadie quedaría alcanzado) y con search_path fijo, con
 -- pg_temp al final. El dueño (inv_dueno: el migrador y el CLI) y el superusuario quedan fuera: pueden desactivar un disparador, así que no son la frontera; el guardián del esquema
 -- (scripts/verificar-esquema.sql) detiene el siguiente despliegue si algo de esto falta, cambia o queda deshabilitado, o si inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura
 -- son miembros del dueño. El guardián vigila además cada columna NOT NULL de las dos tablas (los CHECK de estado, provisional y monedaDecreto tratan NULL como válido: sin el NOT NULL dejarían de defender)
--- y la siembra v1 del parámetro.
+-- y la siembra v1 del parámetro, también por sus VALORES (toleranciaPct 2,00, toleranciaPesos 2000 y retención por defecto nula, además de id, versión 1 y sin autor).
 --
 -- Privilegios (docker/migrador/privilegios.sql; lista única de la prueba: scripts/verificar-privilegios.sql): inv_dueno es el dueño; inv_app lee (el SELECT general), inserta por
 -- COLUMNA (29 de las 33: sin calculadoEn, reemplazadoEn, movimientoRealId ni retencionDividendoId; nombrar cualquiera da 42501), y actualiza solo reemplazadoEn (el retiro); del parámetro, solo lee. Nadie tiene DELETE, TRUNCATE ni REFERENCES.
@@ -63,7 +68,9 @@
 --
 -- Reversa: una migración aditiva no se revierte con Prisma. Si falla a medias, queda en P3009 (Prisma la marca fallida y no sigue): como es UNA transacción, no queda nada a medias en la base;
 -- se corrige la causa, se corre `prisma migrate resolve --rolled-back 20261222030000_movimientos_esperados` (la marca revertida) y se repite el despliegue. Para deshacerla YA APLICADA, como dueño:
---   DROP TABLE movimiento_esperado;  DROP TABLE parametro_esperados_version;  DROP FUNCTION inv_esperados_retiro_sucesor();  DROP FUNCTION inv_esperados_version_secuencia();
+--   DROP TABLE movimiento_esperado;  DROP TABLE parametro_esperados_version;  DROP FUNCTION inv_esperados_retiro_sucesor();  DROP FUNCTION inv_esperados_version_secuencia();  DROP FUNCTION inv_esperados_clave_natural();
+--   DELETE FROM _prisma_migrations WHERE migration_name='20261222030000_movimientos_esperados';
+-- (sin ese DELETE, Prisma da la migración por aplicada: «Database schema is up to date!» y `migrate resolve --rolled-back` da P3012.)
 -- DROP TABLE movimiento_esperado PIERDE todos los esperados vigentes (y los retirados: son el historial); se regeneran con el CLI `recalcular-esperados` desde los decretos y los movimientos, que no se tocan.
 -- (Hay que quitar también sus filas del guardián del esquema y de la matriz de privilegios, que de lo contrario detendrían el siguiente despliegue.)
 SET LOCAL lock_timeout = '5s';
@@ -274,3 +281,26 @@ END;
 $$;
 
 CREATE TRIGGER "movimiento_esperado_version_secuencia" BEFORE INSERT ON "movimiento_esperado" FOR EACH ROW EXECUTE FUNCTION "inv_esperados_version_secuencia"();
+
+-- La clave de lo que inserta un rol que NO sea el dueño es SIEMPRE la de sus campos naturales (N1): el sha256 (hex) del texto UTF-8 de ["DIVIDENDO", instrumentoId, tipoDividendo, 'AAAA-MM-DD', cuota], sin espacios,
+-- con los textos como to_json(texto)::text (comillas y escapes de JSON: lo mismo que JSON.stringify de claveDeEsperado en src/esperados/planificar.ts), la fecha con to_char(…, 'YYYY-MM-DD') y la cuota como entero.
+-- Sin esto, con la clave de inv_app una fila lleva la clave REAL de un dividendo y los campos de otro: pasa el índice de la clave natural, la secuencia y el diferido de la sucesora, y el recálculo del primero choca
+-- para siempre con el índice de la vigente por clave. Mismas reglas que inv_esperados_version_secuencia: el dueño (inv_dueno: el migrador y el CLI) y el superusuario quedan exentos (pueden desactivar un disparador,
+-- no son la frontera), SECURITY INVOKER y search_path fijo con pg_temp al final; el rechazo es un check_violation (23514). Una `clave` o un campo nulo da otra clave y se rechaza aquí (el NOT NULL llega después).
+-- El tipo es el de la fila (el CHECK movimiento_esperado_tipo_chk lo deja en 'DIVIDENDO'; otro tipo será otra migración y no tocará esta función).
+CREATE FUNCTION "inv_esperados_clave_natural"() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF pg_catalog.pg_has_role((SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid OPERATOR(pg_catalog.=) TG_RELID), 'USAGE') THEN
+    RETURN NEW;
+  END IF;
+  IF NEW."clave" IS DISTINCT FROM pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    '[' || pg_catalog.to_json(NEW."tipo")::text || ',' || pg_catalog.to_json(NEW."instrumentoId")::text || ',' || pg_catalog.to_json(NEW."tipoDividendo"::text)::text
+    || ',' || pg_catalog.to_json(pg_catalog.to_char(NEW."fechaAnuncio", 'YYYY-MM-DD'))::text || ',' || NEW."cuota"::text || ']', 'UTF8')), 'hex') THEN
+    RAISE EXCEPTION '%: la clave no corresponde a sus campos naturales', TG_TABLE_NAME USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "movimiento_esperado_clave_natural" BEFORE INSERT ON "movimiento_esperado" FOR EACH ROW EXECUTE FUNCTION "inv_esperados_clave_natural"();

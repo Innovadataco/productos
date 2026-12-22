@@ -9,7 +9,7 @@
  * - Las escrituras van ordenadas por especie y clave: dos escritores toman las filas en el mismo orden (la migración fija el de las tablas).
  * - Un valor que no cabe en su columna es VALOR_FUERA_DE_RANGO (cabida.ts), sin repetirlo y sin tocar la base; un choque con otro escritor (índice
  *   único, retiro que no cuenta 1, serialización) es CONFLICTO_CONCURRENTE; una restricción violada, RESTRICCION_VIOLADA; una base que no responde,
- *   BASE_NO_DISPONIBLE (errores.ts). Cualquier otro error sube tal cual: quien llama lo traduce.
+ *   BASE_NO_DISPONIBLE; el lock_timeout del candado, BASE_OCUPADA (errores.ts; también los P2010 de las sentencias crudas, por su SQLSTATE). Cualquier otro error sube tal cual: quien llama lo traduce.
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { CODIGO_SERIALIZACION, CODIGO_UNICIDAD, tieneCodigo } from "../lib/choques";

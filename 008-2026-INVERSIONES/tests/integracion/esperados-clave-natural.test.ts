@@ -270,6 +270,81 @@ describe("ida y vuelta módulo↔base: la clave que calcula el módulo es la que
   });
 });
 
+// ───────────── Mutación de la función: la ida y vuelta de arriba MUERDE si el formato de la base se aparta del del módulo ─────────────
+
+/** Inserta, como inv_app, UNA fila real del módulo por especie (con su clave de claveDeEsperado) y clasifica el resultado de cada una. */
+async function insertarUnaRealPorEspecie(tx: TxApp, s: Siembra): Promise<{ total: number; aceptadas: string[]; rechazadasPorClave: string[]; otras: string[] }> {
+  const primeraDeCada = new Map<string, Escritura>();
+  for (const e of s.plan.escrituras) if (!primeraDeCada.has(e.esperado.instrumentoId)) primeraDeCada.set(e.esperado.instrumentoId, e);
+  const resultado = { total: primeraDeCada.size, aceptadas: [] as string[], rechazadasPorClave: [] as string[], otras: [] as string[] };
+  for (const e of primeraDeCada.values()) {
+    const x = e.esperado;
+    const error = await intentarCon(tx, () => tx.movimientoEsperado.create({
+      data: {
+        tipo: "DIVIDENDO", clave: e.clave, version: 1, instrumentoId: x.instrumentoId, tipoDividendo: x.tipoDividendo, fechaAnuncio: x.fechaAnuncio, cuota: x.cuota,
+        decretoId: x.decretoId, decretoVersion: x.decretoVersion, estado: x.estado, motivo: x.motivo, fechaDerecho: x.fechaDerecho, fechaPago: x.fechaPago, cantidad: x.cantidad,
+        cantidadFija: x.cantidadFija, monedaDecreto: x.monedaDecreto, valorPorAccion: x.valorPorAccion, bruto: x.bruto, brutoCop: x.brutoCop, retencionCop: x.retencionCop,
+        netoCop: x.netoCop, retencionOrigen: x.retencionOrigen, retencionTasa: x.retencionTasa, trmValor: x.trmValor, trmDesde: x.trmDesde, provisional: x.provisional,
+      },
+      select: { id: true },
+    }));
+    const nombre = JSON.stringify(x.instrumentoId);
+    if (error === null) resultado.aceptadas.push(nombre);
+    else if (/la clave no corresponde a sus campos naturales/.test(error)) resultado.rechazadasPorClave.push(nombre);
+    else resultado.otras.push(`${nombre}: ${error.slice(0, 160)}`);
+  }
+  return resultado;
+}
+
+/** Reemplaza (CREATE OR REPLACE, como el dueño) el cuerpo de la función por el original con `cambio` aplicado; el cambio debe CAMBIAR el texto (si no, la mutación no muerde y la prueba lo dice). */
+async function mutarFuncion(tx: TxApp, cambio: (cuerpo: string) => string): Promise<void> {
+  const filas = await tx.$queryRawUnsafe<{ prosrc: string }[]>(`SELECT prosrc FROM pg_proc WHERE proname = 'inv_esperados_clave_natural' AND pronamespace = 'public'::regnamespace`);
+  const original = filas[0]!.prosrc;
+  const mutado = cambio(original);
+  expect(mutado, "la mutación no cambió el cuerpo de la función").not.toBe(original);
+  expect(mutado).not.toContain("$mut$");
+  await tx.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION "inv_esperados_clave_natural"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $mut$${mutado}$mut$`);
+}
+
+describe("mutación de inv_esperados_clave_natural: con otro formato la ida y vuelta (filas reales del módulo) FALLA; con la función original pasa", () => {
+  it("(7) control positivo: con la función original TODAS las filas reales (una por especie, ids raros incluidos) entran y ninguna se rechaza", async () => {
+    let s!: Siembra;
+    await enRollbackComoApp(db, async (tx) => void (s = await sembrarYPlanificar(tx)), async (tx) => {
+      const r = await insertarUnaRealPorEspecie(tx, s);
+      expect(r.total).toBe(s.bases.size);
+      expect(r.rechazadasPorClave, "rechazos de filas legítimas con la función original").toEqual([]);
+      expect(r.otras).toEqual([]);
+      expect(r.aceptadas).toHaveLength(r.total);
+    });
+  });
+
+  const TODAS = "todas" as const;
+  const ALGUNA = "alguna" as const;
+  it.each([
+    ["un espacio tras cada coma del JSON", TODAS, (c: string) => c.replaceAll("',' ||", "', ' ||")],
+    ["la fecha como DD/MM/AAAA", TODAS, (c: string) => c.replace("'YYYY-MM-DD'", "'DD/MM/YYYY'")],
+    ["la cuota como texto JSON entre comillas", TODAS, (c: string) => c.replace('|| NEW."cuota"::text ||', '|| pg_catalog.to_json(NEW."cuota"::text)::text ||')],
+    ["sin el primer elemento (el tipo)", TODAS, (c: string) => c.replace("pg_catalog.to_json(NEW.\"tipo\")::text || ',' || ", "")],
+    ["el id de la especie sin los escapes de JSON (comillas crudas)", ALGUNA, (c: string) => c.replace('pg_catalog.to_json(NEW."instrumentoId")::text', `'"' || NEW."instrumentoId" || '"'`)],
+  ] as const)("(7b) variante: %s", async (_nombre, alcance, cambio) => {
+    let s!: Siembra;
+    await enRollbackComoApp(db, async (tx) => {
+      s = await sembrarYPlanificar(tx);
+      await mutarFuncion(tx, cambio);
+    }, async (tx) => {
+      const r = await insertarUnaRealPorEspecie(tx, s);
+      expect(r.otras, "rechazos por otra razón que la clave").toEqual([]);
+      if (alcance === TODAS) {
+        expect(r.aceptadas, "la variante dejó pasar filas legítimas: la ida y vuelta no la ve").toEqual([]);
+        expect(r.rechazadasPorClave).toHaveLength(r.total);
+      } else {
+        expect(r.rechazadasPorClave.length, "la variante no rechazó ninguna especie con caracteres que JSON escapa").toBeGreaterThan(0);
+        expect(r.rechazadasPorClave.some((n) => n.includes("comillas"))).toBe(true);
+      }
+    });
+  });
+});
+
 describe("guardarPlan como inv_app sigue verde con la clave exigida (guarda: verde a propósito)", () => {
   it("una escritura NUEVA, una VERSION sobre ella y una NUEVA sobre una clave con historia (la v1 retirada) pasan, con claves del módulo", async () => {
     let b!: Base;

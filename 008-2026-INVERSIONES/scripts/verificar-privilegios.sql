@@ -115,7 +115,7 @@ DECLARE
     'inv_simulacion_guardada_insercion', 'inv_rendimiento_fondo_coherente', 'inv_resumen_ia_instante',
     'inv_retiro_vigente', 'inv_solo_insercion', 'inv_solo_retiro',
     'inv_token_un_solo_uso', 'inv_usuario_transiciones', 'inv_valor_serie_oficial_rol', 'inv_valor_unidad_fondo_insercion',
-    'inv_esperados_retiro_sucesor', 'inv_esperados_version_secuencia'
+    'inv_esperados_retiro_sucesor', 'inv_esperados_version_secuencia', 'inv_esperados_clave_natural'
   ];
   -- Los únicos esquemas que puede haber (más los temporales de cada sesión: pg_temp_* y pg_toast_temp_*).
   esquemas_del_sistema text[] := ARRAY['public', 'pg_catalog', 'information_schema', 'pg_toast'];

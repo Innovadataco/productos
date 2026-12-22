@@ -25,7 +25,7 @@
 --    inv_alertas, inv_ia o inv_precios del de umbral_version, alerta y alerta_vista (alertas: el instante, la inserción y el dueño);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de umbral_senal_version (D-039: la hora y el autor; la v1 sin autor solo la inserta el dueño);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de movimiento_esperado ni del de parametro_esperados_version (INV-SPEC-18: la versión siguiente al retirar un esperado
---    la exige un disparador que exime al dueño, y la versión de lo que inserta un no dueño, otro; su solo inserción y retiro, sus CHECK, los dos índices únicos parciales de los vigentes, el tipo y el NOT NULL de cada columna
+--    la exige un disparador que exime al dueño, y la versión y la clave natural de lo que inserta un no dueño, otros dos; su solo inserción y retiro, sus CHECK, los dos índices únicos parciales de los vigentes, el tipo y el NOT NULL de cada columna
 --    y la siembra v1 del parámetro también quedan vigilados);
 --    ni inv_app, inv_ia, inv_precios, inv_alertas o inv_lectura del de simulacion_guardada (D-038: la hora de la inserción; su solo inserción, su
 --    TRUNCATE bloqueado y sus CHECK también quedan vigilados, y un disparador en modo réplica cuenta como no habilitado);
@@ -441,6 +441,7 @@ DECLARE
     ['umbral_senal_version', 'umbral_senal_version_instante', 'CREATE TRIGGER umbral_senal_version_instante BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_instante()'],
     ['umbral_senal_version', 'umbral_senal_version_secuencia', 'CREATE TRIGGER umbral_senal_version_secuencia BEFORE INSERT ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_umbral_senal_version_secuencia()'],
     ['umbral_senal_version', 'umbral_senal_version_solo_insercion', 'CREATE TRIGGER umbral_senal_version_solo_insercion BEFORE DELETE OR UPDATE ON public.umbral_senal_version FOR EACH ROW EXECUTE FUNCTION inv_solo_insercion()'],
+    ['movimiento_esperado', 'movimiento_esperado_clave_natural', 'CREATE TRIGGER movimiento_esperado_clave_natural BEFORE INSERT ON public.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_esperados_clave_natural()'],
     ['movimiento_esperado', 'movimiento_esperado_retiro', 'CREATE TRIGGER movimiento_esperado_retiro BEFORE INSERT OR DELETE OR UPDATE ON public.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_solo_retiro(''calculadoEn'')'],
     ['movimiento_esperado', 'movimiento_esperado_retiro_sucesor', 'CREATE CONSTRAINT TRIGGER movimiento_esperado_retiro_sucesor AFTER UPDATE ON public.movimiento_esperado DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inv_esperados_retiro_sucesor()'],
     ['movimiento_esperado', 'movimiento_esperado_version_secuencia', 'CREATE TRIGGER movimiento_esperado_version_secuencia BEFORE INSERT ON public.movimiento_esperado FOR EACH ROW EXECUTE FUNCTION inv_esperados_version_secuencia()'],
@@ -517,6 +518,7 @@ DECLARE
     ['inv_umbral_senal_version_autor', 'd3fd0336861d474c3e71068b1d52dd7f', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_umbral_senal_version_instante', 'abf0179024dd5f3151006171b5d76bb5', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_umbral_senal_version_secuencia', '450101322e6e95852374a23a3f8c5d53', 'search_path=pg_catalog, public, pg_temp'],
+    ['inv_esperados_clave_natural', '28937aba3b1ccbf4473600fc538ac866', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_esperados_retiro_sucesor', '1525ad2e42dc4caf1d9eb0879b7ba821', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_esperados_version_secuencia', 'af8362bb19953556e652b70d5c537d73', 'search_path=pg_catalog, public, pg_temp'],
     ['inv_asignacion_coherente', 'e102cbd2ac508ce492a6081f44c8818d', ''],
@@ -1000,11 +1002,12 @@ BEGIN
        WHERE n.nspname = 'public' AND c.relkind = 'f'));
   END IF;
 
-  -- INV-SPEC-18: la siembra v1 de la banda de tolerancia y la retención por defecto (la inserta la migración, sin autor). Sin ella, la SPEC 20 no tendría banda y el módulo, nada que citar
+  -- INV-SPEC-18: la siembra v1 de la banda de tolerancia y la retención por defecto (la inserta la migración, sin autor), y sus VALORES (N-4: una retención por defecto con número haría que el módulo la aplicara sin que nadie la decidiera). Sin ella, la SPEC 20 no tendría banda y el módulo, nada que citar
   -- como `parametrosVersionId`; es solo inserción, así que solo una edición hecha por el dueño o en modo réplica la cambia. Si falta la tabla, ya está en `faltan` («tabla …»).
   IF to_regclass('public.parametro_esperados_version') IS NOT NULL THEN
-    IF NOT EXISTS (SELECT 1 FROM public.parametro_esperados_version p WHERE p.id = 'parametro-esperados-v1' AND p.version = 1 AND p."autorId" IS NULL) THEN
-      RAISE EXCEPTION 'Guardián del esquema: falta la siembra v1 de parametro_esperados_version (id parametro-esperados-v1, version 1, sin autor)';
+    IF NOT EXISTS (SELECT 1 FROM public.parametro_esperados_version p WHERE p.id = 'parametro-esperados-v1' AND p.version = 1 AND p."autorId" IS NULL
+        AND p."toleranciaPct" = 2.00 AND p."toleranciaPesos" = 2000 AND p."retencionPorDefectoPct" IS NULL) THEN
+      RAISE EXCEPTION 'Guardián del esquema: falta la siembra v1 de parametro_esperados_version o sus valores cambiaron (id parametro-esperados-v1, version 1, sin autor, toleranciaPct 2.00, toleranciaPesos 2000 y retencionPorDefectoPct nula)';
     END IF;
   END IF;
 

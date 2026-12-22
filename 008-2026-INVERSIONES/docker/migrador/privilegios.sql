@@ -197,7 +197,7 @@
 -- actualiza solo "reemplazadoEn" (el retiro; el disparador inv_solo_retiro limita el UPDATE a esa marca, una vez, y un CONSTRAINT TRIGGER exige la versión siguiente al cerrar la
 -- transacción). De parametro_esperados_version, solo lee. Nunca DELETE, TRUNCATE ni REFERENCES, para ningún rol. inv_ia, inv_precios, inv_alertas e inv_lectura NO reciben NADA de las dos
 -- (su REVOKE ALL ON ALL TABLES, más abajo, ya las deja fuera y ninguna lista les da nada); si el ciclo diario de precios llega a escribir esperados, será otra migración y otra decisión.
--- Riesgo residual de inv_app con movimiento_esperado: con su clave se pueden insertar esperados falsos (montos coherentes pero inventados, con una versión siguiente a la vigente y retirándola; la versión la fija el disparador de la secuencia) y
+-- Riesgo residual de inv_app con movimiento_esperado: con su clave se pueden insertar esperados falsos (montos coherentes pero inventados, con una versión siguiente a la vigente y retirándola; la versión la exige el disparador de la secuencia y la clave, el de la clave natural) y
 -- retirar los vigentes con sucesora falsa; no se puede editar, borrar ni fechar (la hora la pone la base). Un esperado no es caja: ninguna cifra del sistema lo suma hasta la SPEC 20.
 -- inv_lectura (el rol de lectura del Líder, VB 04-12; lo crea crear-roles-prod.sh: NOLOGIN, sin clave, NOINHERIT, miembro de ningún rol): solo si el rol
 -- existe, como los demás. SELECT SOLO de simulacion_guardada: nada de otras tablas ni de la secuencia; del esquema, solo USAGE (lo dan el script de roles y este archivo, que lo vuelve a dar y lo comprueba).
