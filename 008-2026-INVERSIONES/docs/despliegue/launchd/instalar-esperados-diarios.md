@@ -24,7 +24,7 @@ La llave de las series (`importar-series`) NO se toca. Esta es una llave nueva, 
 
 Antes de poner la llave, en el VPS:
 
-- **Usuario de ssh y sshd.** El usuario de ssh de esta llave es `root` (las llaves van en root). En sshd, `PermitRootLogin` va en `forced-commands-only` (o `prohibit-password`). Prefiera `forced-commands-only`: bloquea las llaves de root que no llevan `command=` (es un cambio operativo, avise antes); `prohibit-password` no restringe a las demás llaves de root.
+- **Usuario de ssh.** El usuario de ssh de esta llave es `root` (las llaves van en root). La restricción va por llave: `restrict,command=` en `authorized_keys` protege esta llave sin tocar las demás ni la configuración de sshd. `ClientAlive` y el endurecimiento de sshd son de la capa común del Líder y no bloquean esta SPEC.
 - **Árbol de root.** Antes de poner la llave, compruebe con `namei -l` que el árbol desde `/` hasta `<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts` es de root, sin escritura de grupo ni otros y sin enlaces simbólicos. Lo mismo vale para los archivos de `008-2026-INVERSIONES` que root ejecuta o lee, no solo para las carpetas del camino: `find <raíz-del-vps>/repo/008-2026-INVERSIONES \( ! -user root -o -perm /022 \)` no debe listar nada.
 
 1. **Se crea una clave SSH dedicada a esperados**, sin passphrase y sin agente. Se agrega en `authorized_keys` de root, en una sola línea, con la forma siguiente (la clave pública dedicada va al final).
@@ -191,6 +191,7 @@ git -C "$CLON" status --short
 Después, repetir la prueba en seco de la sección 3. El plist y la configuración no cambian al actualizar el clon, porque apuntan a la carpeta y no a un sha.
 
 ---
+> v1.4 · 2026-12-22 · 22:59 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · por decisión del Líder la guía ya no pide cambiar la configuración de root de sshd: la restricción va por llave; ClientAlive y el endurecimiento de sshd son de la capa común del Líder
 > v1.3 · 2026-12-22 · 22:31 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · tras el pase final de seguridad: `forced-commands-only` bloquea las llaves de root sin `command=`, los archivos del árbol también son de root, y qué verificó el Líder frente a lo que aplica al instalar
 > v1.2 · 2026-12-22 · 22:09 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · F5c: condiciones de root (árbol, sshd, alias `User root`), marcadores en la línea de la llave, mitigación del VPS, `cp -n`, timeout a mitad de `--aplicar` y residuo del sobre
 > v1.1 · 2026-12-22 · 21:28 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · guía de instalación del puente diario de recalcular-esperados (D-043): condiciones antes de instalar (llave sin sudo, mitigación de la sesión colgada), clon fijo, configuración 600, prueba en seco, plist, launchctl y salidas
