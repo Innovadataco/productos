@@ -16,7 +16,7 @@ import { paredBogota, generada } from './tiempo.mjs';
 import { MINUTO_MS } from './constantes.mjs';
 import { MAXIMO_LINEA } from './transcripcion.mjs';
 import { TOKENS_CLASES } from '../sitio/esquema/monitor-esquema.mjs';
-import { armarPorRol, SIN_HISTORIA, UMBRAL_POR_OMISION } from './tokens-por-rol.mjs';
+import { armarPorRol, celdasPorRol, totalesPorHora, SIN_HISTORIA, UMBRAL_POR_OMISION } from './tokens-por-rol.mjs';
 
 const RE_ISO = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$/;
 const RE_CLAVE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -115,6 +115,10 @@ export function crearAgregado({ anio, mes }) {
     mes,
     /** @returns {number} cuantas conversaciones distintas tienen respuestas contadas (solo el conteo; ningun id sale) */
     conversaciones: () => convs.size,
+    /** @returns {Map<string, Map<number, number>>} rol -> clave de hora (`claveHora`) -> total (4 clases) de las horas del mes hasta la hora de `ahoraMs`; solo sumas */
+    horas(ahoraMs, rolDe) {
+      return totalesPorHora(celdasPorRol(convs, rolDe, paredBogota(ahoraMs)), anio, mes);
+    },
     /**
      * @param {{ms: number, clave: string, clases: number[]}} uso lo que da `leerUso`
      * @param {number} ahoraMs la hora de la corrida: una respuesta de mas de 5 minutos despues no se cuenta (reloj roto o archivo ajeno)
@@ -149,10 +153,10 @@ export function crearAgregado({ anio, mes }) {
     /**
      * Las cifras para `monitor.json` a la hora `ahoraMs` (lo posterior a esa hora de Bogota se deja fuera, para que cuadre con `generado`).
      * @param {{sinLeer?: number, rolDe?: (conv: string) => string, historia?: object, umbral?: number}} [leido] `sinLeer`: archivos y subcarpetas del mes que no se pudieron leer (la cifra es parcial si es > 0);
-     *   `rolDe`: el rol de una conversacion (por omision todo es `otras`); `historia` y `umbral` (veces) son de `por_rol`
+     *   `rolDe`: el rol de una conversacion (por omision todo es `otras`); `historia`, `historiaHora` y `umbral` (veces) son de `por_rol`
      * @returns {object|null} el campo `tokens` completo, o `null` si `ahoraMs` no es del mes de este agregado o se paso el tope de respuestas
      */
-    instantanea(ahoraMs, { sinLeer = 0, rolDe = () => 'otras', historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION } = {}) {
+    instantanea(ahoraMs, { sinLeer = 0, rolDe = () => 'otras', historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION, historiaHora = null } = {}) {
       const p = paredBogota(ahoraMs);
       if (estado.lleno || p.anio !== anio || p.mes !== mes) return null;
       const porHora = Array.from({ length: HORAS }, () => 0);
@@ -182,7 +186,7 @@ export function crearAgregado({ anio, mes }) {
         mes: { mes: `${anio}-${String(mes).padStart(2, '0')}`, total: sumar(porDia), por_dia: porDia },
         sin_leer: sinLeer,
         ultimo_dato: estado.ultimoMs === null ? null : generada(Math.min(estado.ultimoMs, ahoraMs)),
-        por_rol: armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, historia, umbral }),
+        por_rol: armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, historia, umbral, historiaHora }),
       };
     },
   };

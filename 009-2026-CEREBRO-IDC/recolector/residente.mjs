@@ -159,7 +159,7 @@ export async function arrancar(argv, {
   const guardian = crearGuardianAvisos({ escribir: avisar, reloj });
   // Los tokens del mes viven solo en memoria de este proceso (sin disco, sin `--estado`): la primera pasada corre en segundo plano.
   const tokens = crearContadorTokens({
-    proyectos: config.proyectos ?? null, reloj, registrar: guardian.registrar, historia: config.historiaTokens ?? null, ...(config.alertaVeces === undefined ? {} : { umbral: config.alertaVeces }),
+    proyectos: config.proyectos ?? null, reloj, registrar: guardian.registrar, historia: config.historiaTokens ?? null, historiaHora: config.historiaHora ?? null, ...(config.alertaVeces === undefined ? {} : { umbral: config.alertaVeces }),
   });
   const base = dependenciasReales({ config, validarFoto, git, registrar: guardian.registrar, leerTokens: (ahoraMs, contexto) => tokens.leer(ahoraMs, contexto) });
   const memoria = crearMemoriaFuentes();

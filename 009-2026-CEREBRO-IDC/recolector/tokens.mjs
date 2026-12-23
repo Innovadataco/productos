@@ -19,6 +19,8 @@ import { paredBogota, instanteBogota } from './tiempo.mjs';
 import { deducirRol } from './roles.mjs';
 import { ROLES } from './constantes.mjs';
 import { leerHistoria, agregarDias } from './historia-tokens.mjs';
+import { leerHoras, agregarHoras, podarHoras } from './historia-hora.mjs';
+import { claveHora, textoHora } from './tokens-alertas.mjs';
 import { SIN_HISTORIA, UMBRAL_POR_OMISION } from './tokens-por-rol.mjs';
 import { congelar } from './resultado.mjs';
 
@@ -54,6 +56,30 @@ const filasCerradas = (t, historia, hastaFecha) => t.por_rol.dias
   .filter((d) => d.fecha <= hastaFecha && d.fecha.startsWith(t.mes.mes) && d.fecha >= historia.completoDesde && !historia.dias.has(d.fecha))
   .map((d) => ({ fecha: d.fecha, roles: d.roles, origen: 'recolector' }));
 
+/** Horas que guarda la historia por hora: la base de las alertas (7 dias) mas el dia en curso (8 dias). */
+export const HORAS_HISTORIA = 8 * 24;
+
+/**
+ * Las horas del agregado con clave en [`desdeClave`, `hastaClave`) como filas de la historia por hora, de la mas vieja a la mas nueva.
+ * @param {Map<string, Map<number, number>>} porRolHoras rol -> clave de hora -> total (lo que da `agregado.horas`)
+ */
+export function filasDeHoras(porRolHoras, { desdeClave, hastaClave }) {
+  const horas = new Map();
+  for (const [rol, delRol] of porRolHoras) {
+    for (const [clave, total] of delRol) {
+      if (clave >= hastaClave || clave < desdeClave) continue;
+      horas.set(clave, { ...(horas.get(clave) ?? {}), [rol]: total });
+    }
+  }
+  return [...horas].sort(([a], [b]) => a - b).map(([clave, roles]) => ({ hora: textoHora(clave), roles }));
+}
+
+/** La clave de la primera hora del mes siguiente al del agregado. */
+const inicioMesSiguiente = ({ anio, mes }) => claveHora(mes === 12 ? anio + 1 : anio, mes === 12 ? 1 : mes + 1, 1, 0);
+
+/** El ultimo instante (ms) del mes del agregado, en Bogota. */
+const finDeMes = ({ anio, mes }) => instanteBogota({ anio: mes === 12 ? anio + 1 : anio, mes: mes === 12 ? 1 : mes + 1, dia: 1, hora: 0, minuto: 0 }) - 1;
+
 const ayerDe = (fecha) => new Date(Date.parse(`${fecha}T00:00:00Z`) - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** Cede el turno al resto del proceso entre dos trozos de la primera pasada. */
@@ -62,10 +88,10 @@ const cederTurno = () => new Promise((resolver) => { setImmediate(resolver); });
 /**
  * @param {{proyectos?: string|null, reloj?: () => number, pausar?: () => Promise<void>, registrar?: (linea: string) => void}} datos
  *   `proyectos`: la carpeta de transcripciones (`--proyectos`); `reloj`: la hora de la primera pasada; `pausar`: lo que se espera entre trozos;
- *   `historia`: la ruta de la historia por dia (`--historia-tokens`) o `null`; `umbral`: el N de las alertas (`--alerta-veces`); `rss`: la sonda de memoria (las pruebas)
+ *   `historia` y `historiaHora`: las rutas de la historia por dia (`--historia-tokens`) y por hora (`--historia-hora`), o `null`; `umbral`: el N de las alertas (`--alerta-veces`); `rss`: la sonda de memoria (las pruebas)
  */
-export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar = cederTurno, registrar = () => {}, historia = null, umbral = UMBRAL_POR_OMISION, rss } = {}) {
-  const e = { sinLeer: 0, agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cortada: false, previo: null, ultimoContexto: {}, cola: Promise.resolve() };
+export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar = cederTurno, registrar = () => {}, historia = null, historiaHora = null, umbral = UMBRAL_POR_OMISION, rss } = {}) {
+  const e = { sinLeer: 0, agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cortada: false, previo: null, podadoEn: null, ultimoContexto: {}, cola: Promise.resolve() };
 
   const reiniciar = (ahoraMs) => {
     const { anio, mes } = paredBogota(ahoraMs);
@@ -122,24 +148,44 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
   async function cifras(ahoraMs, contexto) {
     const h = await leerHistoria(historia);
     const base = h.ok ? h.valor : SIN_HISTORIA;
-    const t = e.agregado.instantanea(ahoraMs, { sinLeer: e.sinLeer, rolDe: crearRolDe(contexto, e.lector.indicios), historia: base, umbral });
-    if (t !== null && h.ok && historia !== null && base.completoDesde !== null && !e.cortada && e.sinLeer === 0) await cerrarDias(t, base);
+    const horasLeidas = historiaHora === null ? null : await leerHoras(historiaHora);
+    const rolDe = crearRolDe(contexto, e.lector.indicios);
+    const t = e.agregado.instantanea(ahoraMs, { sinLeer: e.sinLeer, rolDe, historia: base, umbral, historiaHora: horasLeidas?.ok === true ? horasLeidas.valor : null });
+    const completa = t !== null && !e.cortada && e.sinLeer === 0;
+    if (completa) {
+      const previo = e.previo;
+      e.previo = null;
+      if (h.ok && historia !== null && base.completoDesde !== null) await cerrarDias(t, base, previo);
+      if (horasLeidas?.ok === true) await cerrarHoras(ahoraMs, rolDe, previo);
+    }
     return t;
   }
 
+  /** Agrega las horas cerradas que falten (las del mes en curso, de 8 dias) a la historia por hora y la poda una vez al dia. Una falla no corta los tokens. */
+  async function cerrarHoras(ahoraMs, rolDe, previo) {
+    const p = paredBogota(ahoraMs);
+    const ahoraClave = claveHora(p.anio, p.mes, p.dia, p.hora);
+    const rango = { desdeClave: ahoraClave - HORAS_HISTORIA, hastaClave: ahoraClave };
+    const filas = filasDeHoras(e.agregado.horas(ahoraMs, rolDe), rango);
+    if (previo !== null) filas.push(...filasDeHoras(previo.agregado.horas(finDeMes(previo.agregado), crearRolDe(previo.contexto, previo.indicios)), { ...rango, hastaClave: inicioMesSiguiente(previo.agregado) }));
+    if (filas.length > 0 && !(await agregarHoras(historiaHora, filas)).ok) registrar(AVISO_TOKENS);
+    const hoy = `${p.anio}-${p.mes}-${p.dia}`;
+    if (e.podadoEn !== hoy) {
+      e.podadoEn = hoy;
+      if (!(await podarHoras(historiaHora, textoHora(ahoraClave - HORAS_HISTORIA))).ok) registrar(AVISO_TOKENS);
+    }
+  }
+
   /** Agrega los dias cerrados del mes (y, si acaba de cambiar el mes, el ultimo del anterior). Una falla de escritura no corta los tokens. */
-  async function cerrarDias(t, base) {
+  async function cerrarDias(t, base, previo) {
     const filas = filasCerradas(t, base, ayerDe(t.hoy.fecha));
-    const previo = e.previo;
-    e.previo = null;
     if (previo !== null) filas.push(...filasDelMesAnterior(previo, base));
     if (filas.length > 0 && !(await agregarDias(historia, filas)).ok) registrar(AVISO_TOKENS);
   }
 
   /** El ultimo dia del mes anterior, que ya cerro: sale del agregado de ese mes, que sigue en memoria. */
   function filasDelMesAnterior({ agregado, indicios, contexto }, base) {
-    const finDeMes = instanteBogota({ anio: agregado.mes === 12 ? agregado.anio + 1 : agregado.anio, mes: agregado.mes === 12 ? 1 : agregado.mes + 1, dia: 1, hora: 0, minuto: 0 }) - 1;
-    const t = agregado.instantanea(finDeMes, { rolDe: crearRolDe(contexto, indicios), historia: base, umbral });
+    const t = agregado.instantanea(finDeMes(agregado), { rolDe: crearRolDe(contexto, indicios), historia: base, umbral });
     return t === null ? [] : filasCerradas(t, base, t.hoy.fecha);
   }
 

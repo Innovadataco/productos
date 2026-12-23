@@ -46,7 +46,8 @@ async function reconstruir(config, ahoraMs, escribir) {
   if (config.historiaTokens === undefined) return SALIDAS.CONFIG;
   const r = await reconstruirTokens({ config, ahoraMs });
   if (!r.ok) return 1;
-  escribir(`tokens reconstruidos · días: ${r.valor.dias} · conversaciones: ${r.valor.conversaciones} · roles: ${r.valor.roles}`);
+  const horas = r.valor.horas === undefined ? '' : ` · horas: ${r.valor.horas}`;
+  escribir(`tokens reconstruidos · días: ${r.valor.dias}${horas} · conversaciones: ${r.valor.conversaciones} · roles: ${r.valor.roles}`);
   return 0;
 }
 

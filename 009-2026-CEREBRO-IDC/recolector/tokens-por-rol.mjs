@@ -5,11 +5,15 @@
  * Cada rol lleva sus 4 clases en el orden de `TOKENS_CLASES` (salida, entrada, cache escrita, cache leida); un rol en 0 no va.
  * Los dias antes de `completo_desde` (o sin historia) van con `roles: {}`: nunca ceros inventados.
  */
-import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS } from '../sitio/esquema/monitor-esquema.mjs';
+import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS, ROLES_TOKENS } from '../sitio/esquema/monitor-esquema.mjs';
+import { calcularAlertas, claveHora } from './tokens-alertas.mjs';
 
 const HORAS = 24;
 const CLASES = TOKENS_CLASES.length;
 const VENTANA_AHORA_MIN = 5;
+const HORA_MS = 60 * 60 * 1000;
+/** Dias de la ventana de las alertas y del `sin_base` sin historia por hora. */
+const DIAS_VENTANA = 7;
 /** Umbral de alerta por omision (veces su promedio por hora): el N de `--alerta-veces`. */
 export const UMBRAL_POR_OMISION = 5;
 /** Sin historia de dias: no hay `completo_desde` y ningun dia anterior trae datos. */
@@ -32,7 +36,7 @@ const comoObjeto = (mapa) => Object.fromEntries([...mapa].filter(([, v]) => suma
  * Las celdas de cada conversacion pasadas a roles: rol -> celda -> clases, solo hasta la hora `p` (lo posterior se deja fuera).
  * @returns {Map<string, Map<number, number[]>>}
  */
-function celdasPorRol(convs, rolDe, p) {
+export function celdasPorRol(convs, rolDe, p) {
   const salida = new Map();
   const limite = (p.dia - 1) * HORAS + p.hora;
   for (const [conv, celdas] of convs) {
@@ -44,6 +48,44 @@ function celdasPorRol(convs, rolDe, p) {
     salida.set(rol, delRol);
   }
   return salida;
+}
+
+/** Total por hora (4 clases sumadas) de cada rol del mes: rol -> clave de hora -> total, solo horas con consumo. */
+export function totalesPorHora(porRol, anio, mes) {
+  const salida = new Map();
+  for (const [rol, celdas] of porRol) {
+    const horas = new Map();
+    for (const [celda, v] of celdas) {
+      const total = sumaClases(v);
+      if (total > 0) horas.set(claveHora(anio, mes, Math.floor(celda / HORAS) + 1, celda % HORAS), total);
+    }
+    if (horas.size > 0) salida.set(rol, horas);
+  }
+  return salida;
+}
+
+/** Las horas de la historia por hora (hora texto -> `{rol: total}`) que son de antes de este mes, como rol -> clave -> total. */
+function horasDelArchivo(archivo, inicioMesClave) {
+  const salida = new Map();
+  for (const [hora, roles] of archivo) {
+    const clave = Math.floor(Date.parse(`${hora}:00:00Z`) / HORA_MS);
+    if (clave >= inicioMesClave) continue; // las del mes en curso salen del agregado: es la fuente que cuadra con `hoy_por_hora`
+    for (const [rol, total] of Object.entries(roles)) salida.set(rol, (salida.get(rol) ?? new Map()).set(clave, total));
+  }
+  return salida;
+}
+
+/** Sin historia por hora no hay alertas, y todo rol con consumo en los ultimos 7 dias va en `sin_base` (nunca en silencio). */
+function sinHistoriaHora(dias) {
+  const conConsumo = new Set(dias.slice(-DIAS_VENTANA).flatMap((d) => Object.keys(d.roles)));
+  return { alertas: [], sinBase: ROLES_TOKENS.filter((rol) => conConsumo.has(rol)) };
+}
+
+/** Alertas y `sin_base` sobre la historia por hora (meses anteriores) mas las horas del agregado del mes en curso. */
+function alertasDe({ anio, mes, p, porRol, historiaHora, umbral }) {
+  const horas = horasDelArchivo(historiaHora, claveHora(anio, mes, 1, 0));
+  for (const [rol, delMes] of totalesPorHora(porRol, anio, mes)) horas.set(rol, new Map([...(horas.get(rol) ?? []), ...delMes]));
+  return calcularAlertas({ horas, ahoraClave: claveHora(anio, mes, p.dia, p.hora), umbral });
 }
 
 /** Los roles de un dia del mes (1 a 31) desde las celdas por rol. */
@@ -83,24 +125,28 @@ function armarAhora({ minutosConv, minutoActual, rolDe }) {
 
 /**
  * @param {{anio: number, mes: number, p: {dia: number, hora: number}, convs: Map<string, Map<number, number[]>>, minutosConv: Map<number, Map<string, number>>,
- *   minutoActual: number, rolDe: (conv: string) => string, historia?: {completoDesde: string|null, dias: Map<string, object>}, umbral?: number}} datos
+ *   minutoActual: number, rolDe: (conv: string) => string, historia?: {completoDesde: string|null, dias: Map<string, object>}, umbral?: number,
+ *   historiaHora?: Map<string, object>|null}} datos
+ *   `historiaHora`: hora texto -> `{rol: total}` de la historia por hora, o `null` si no hay (sin la opcion o no se pudo leer: no hay alertas y todo rol con consumo va en `sin_base`);
  *   `p`: la hora de pared de Bogota de la corrida; `historia.dias`: fecha -> `{rol: [4]}` de los dias cerrados de meses anteriores
  * @returns {{completo_desde: string|null, umbral_veces: number, ahora: object, hoy_por_hora: object[], dias: object[], alertas: object[], sin_base: string[]}}
  */
-export function armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION }) {
+export function armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION, historiaHora = null }) {
   const porRol = celdasPorRol(convs, rolDe, p);
   const hoyPorHora = Array.from({ length: HORAS }, (_, hora) => {
     const roles = new Map();
     if (hora <= p.hora) for (const [rol, celdas] of porRol) { const v = celdas.get((p.dia - 1) * HORAS + hora); if (v !== undefined) acumular(roles, rol, v); }
     return comoObjeto(roles);
   });
+  const dias = armarDias({ anio, mes, p, porRol, historia });
+  const { alertas, sinBase } = historiaHora === null ? sinHistoriaHora(dias) : alertasDe({ anio, mes, p, porRol, historiaHora, umbral });
   return {
     completo_desde: historia.completoDesde,
     umbral_veces: umbral,
     ahora: armarAhora({ minutosConv, minutoActual, rolDe }),
     hoy_por_hora: hoyPorHora,
-    dias: armarDias({ anio, mes, p, porRol, historia }),
-    alertas: [],
-    sin_base: [],
+    dias,
+    alertas,
+    sin_base: sinBase,
   };
 }

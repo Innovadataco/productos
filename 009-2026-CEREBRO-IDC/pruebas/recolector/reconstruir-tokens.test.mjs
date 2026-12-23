@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { reconstruirTokens } from '../../recolector/reconstruir-tokens.mjs';
+import { reconstruirTokens, TOPE_RSS_RECONSTRUCCION } from '../../recolector/reconstruir-tokens.mjs';
 import { leerHistoria } from '../../recolector/historia-tokens.mjs';
+import { leerHoras } from '../../recolector/historia-hora.mjs';
 import { ejecutar } from '../../recolector/principal.mjs';
 import { OPCIONES } from '../../recolector/config.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
@@ -109,5 +110,42 @@ test('por la línea de comandos: imprime solo conteos (ninguna ruta, id ni rol) 
     const sin = await ejecutar([...base, '--reconstruir-tokens', '2026-11-28'], { ahoraMs: HOY, escribir: (l) => salida.push(l) });
     assert.equal(sin, 20, 'CONFIG: falta --historia-tokens');
     assert.equal(salida.length, 1);
+  });
+});
+
+test('también arma la historia por hora con los últimos 8 días (horas cerradas), idempotente y en modo 600', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28', historiaHora: path.join(raiz, 'hora.jsonl') };
+    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.deepEqual({ ok: r.ok, ...r.valor }, { ok: true, dias: 5, horas: 4, conversaciones: 2, roles: 2 });
+    const horas = (await leerHoras(cfg.historiaHora)).valor;
+    assert.deepEqual([...horas.keys()].sort(), ['2026-11-29T09', '2026-11-30T09', '2026-12-01T09', '2026-12-03T08']);
+    assert.deepEqual(horas.get('2026-11-30T09'), { desarrollo_cerebro: 3 });
+    assert.deepEqual(horas.get('2026-12-03T08'), { lider: 4 });
+    assert.equal(fs.statSync(cfg.historiaHora).mode & 0o777, 0o600);
+    const segunda = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.deepEqual({ dias: segunda.valor.dias, horas: segunda.valor.horas }, { dias: 0, horas: 0 });
+  });
+});
+
+test('la reconstrucción de horas cubre 8 días aunque la fecha pedida sea reciente (lee también el mes anterior)', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-12-02', historiaHora: path.join(raiz, 'hora.jsonl') };
+    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.equal(r.ok, true);
+    assert.equal((await leerHoras(cfg.historiaHora)).valor.has('2026-11-29T09'), true);
+    assert.deepEqual([...(await leerHistoria(cfg.historiaTokens)).valor.dias.keys()], ['2026-12-02'], 'los días solo desde la fecha pedida');
+  });
+});
+
+test('la memoria corta la reconstrucción con su propio tope (1 GiB, no los 256 MB de la pasada): todo o nada, y por debajo del tope lee con normalidad', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
+    const mucha = await reconstruirTokens({ config: cfg, ahoraMs: HOY, rss: () => TOPE_RSS_RECONSTRUCCION + 1 });
+    assert.deepEqual(mucha, { ok: false, codigo: 'LECTURA' });
+    assert.equal(fs.existsSync(cfg.historiaTokens), false, 'no escribió nada');
+    const entre = await reconstruirTokens({ config: cfg, ahoraMs: HOY, rss: () => 2 * 256 * 1024 * 1024 });
+    assert.equal(entre.ok, true, 'más de 256 MB pero menos de 1 GiB: sigue');
+    assert.equal(TOPE_RSS_RECONSTRUCCION, 1024 * 1024 * 1024);
   });
 });

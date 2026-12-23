@@ -175,6 +175,13 @@ test('alertas: veces con un decimal y coherente con tokens/promedio; hora con fo
   assert.equal(codigo((p) => { p.alertas[0].promedio = 0; }), 'CONDICION');
 });
 
+test('alertas: `promedio` va redondeado a un entero y `veces` a un decimal: el cociente puede moverse medio token y medio decimal', () => {
+  assert.equal(codigo((p) => { p.alertas[0].promedio = 175963; }), 'OK'); // el promedio real era 175962,86
+  assert.equal(codigo((p) => { p.alertas[0].promedio = 183000; p.alertas[0].veces = 5; }), 'OK'); // 915002 / 183000 = 5,00001
+  assert.equal(codigo((p) => { p.alertas[0].veces = 5.3; }), 'CONDICION');
+  assert.equal(codigo((p) => { p.alertas[0].veces = 5.1; }), 'CONDICION');
+});
+
 test('alertas: dentro de los últimos 7 días, no en el futuro, sin repetir (rol, hora)', () => {
   assert.equal(codigo((p) => { p.alertas[0].hora = '2026-12-18T00'; }), 'CONDICION');
   assert.equal(codigo((p) => { p.alertas[0].hora = '2026-12-09T05'; }), 'CONDICION');

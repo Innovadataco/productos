@@ -30,6 +30,7 @@ const FORMAS = Object.freeze({
   1: (r) => `fase 1 · recolectar.sh · ${escenarioDe(r)} · ${r.corridas} corridas cada ${r.intervaloS} s · CPU ${numero(r.cpuSPorHora, 1)} s/h · RSS máx ${numero(r.rssMaxBytes / MIB, 1)} MiB · corrida mediana ${numero(r.realMedianaS, 2)} s (máx ${numero(r.realMaximoS, 2)} s) · fallidas ${r.fallidas}`,
   2: (r) => `fase 2 · residente · ${escenarioDe(r)} · ${numero(r.duracionS / SEGUNDOS_POR_MINUTO, 1)} min · CPU ${numero(r.cpuSPorHora, 1)} s/h · RSS máx ${numero(r.rssMaxBytes / MIB, 1)} MiB · pendiente RSS ${conUnidad(r.pendienteMbH, 1, 'MiB/h')} · cliente SSE ${bytesPorHora(r.bytesPorHora)} · avisos ${r.avisos} · salida ${r.codigo}`,
   3: (r) => `fase 3 · arnés · ${escenarioDe(r)} · ${numero(r.duracionS / SEGUNDOS_POR_MINUTO, 1)} min · ${numero(r.corridasPorMin, 1)} corridas/min · ${numero(r.releidasPorCorrida, 2)} fuentes releídas por corrida`,
+  5: (r) => `fase 5 · tokens por rol · ${r.conversaciones} conversaciones ficticias · ${numero(r.mib, 1)} MiB · pasada inicial ${conUnidad(r.primeraPasadaS, 2, 's')} · lectura de cada minuto mediana ${conUnidad(r.seguimientoMedianaS, 3, 's')} (máx ${conUnidad(r.seguimientoMaxS, 3, 's')}) · RSS máx ${numero(r.pasadaRssMaxBytes / MIB, 1)} MiB · reconstrucción ${conUnidad(r.reconstruirS, 2, 's')} · RSS máx ${numero(r.reconstruirRssMaxBytes / MIB, 1)} MiB`,
   4: (r) => `fase 4 · punta a punta · ${r.repeticiones} repeticiones · mediana ${conUnidad(r.medianaMs, 0, 'ms')} · máx ${conUnidad(r.maximoMs, 0, 'ms')} · perdidas ${r.perdidas}`,
 });
 

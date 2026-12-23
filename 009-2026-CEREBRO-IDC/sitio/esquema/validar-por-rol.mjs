@@ -6,8 +6,9 @@ import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS, TOKENS_ALERTAS_DIAS } from './monit
 
 const RE_SESION = /sesion/;
 const MARCAS_COMBINADAS = ['\u0300', '\u036f'];
-/** `veces` va redondeado a un decimal: medio decimal de tolerancia (más un epsilon) contra tokens / promedio. */
+/** `veces` va redondeado a un decimal (medio decimal de tolerancia) y `promedio` a un entero (medio token): el cociente puede moverse en ambos sentidos. */
 const ALERTA_TOLERANCIA = 0.05 + 2 ** -30;
+const MEDIO = 0.5;
 
 const suma = (lista) => lista.reduce((a, b) => a + b, 0);
 const sumaTipos = (tipos) => suma(tipos);
@@ -59,7 +60,8 @@ const cuadraAhora = (p, t) => Math.abs(suma(Object.values(p.ahora)) - t.ahora_po
 
 /** Una alerta: alcanza el umbral, su razón es tokens / promedio (un decimal), cae en los últimos 7 días y, si es de hoy, coincide con la hora de hoy. */
 function alertaValida(a, p, t, hora) {
-  if (a.promedio < 1 || a.veces < p.umbral_veces || Math.abs(a.veces - a.tokens / a.promedio) > ALERTA_TOLERANCIA) return false;
+  if (a.promedio < 1 || a.veces < p.umbral_veces) return false;
+  if (a.veces < a.tokens / (a.promedio + MEDIO) - ALERTA_TOLERANCIA || a.veces > a.tokens / (a.promedio - MEDIO) + ALERTA_TOLERANCIA) return false;
   const fecha = a.hora.slice(0, 10);
   const primera = p.dias[TOKENS_POR_ROL_DIAS - TOKENS_ALERTAS_DIAS - 1].fecha; // 8 fechas: la ventana de 168 h cruza hasta 8 días civiles
   if (fecha < primera || fecha > t.hoy.fecha) return false;
