@@ -1,7 +1,10 @@
 // Candado del runbook §6: la prueba de restauración mensual dice el comando que funciona en el Mac y sus avisos.
-// Corrección del 2026-12-22 (verificada por el Líder): la clave de 008 NO es la de PI y BI, y la privada vive en un
-// archivo en modo 600 que entra por redirección (`< "$K"`), no por el portapapeles. Si alguien vuelve a poner `pbpaste`,
-// la «misma clave de PI y BI» o quita un aviso, falla.
+// Modelo vigente (decisión de Jelk, 22-12, verificada por el Líder): 008 usa la MISMA clave de respaldos que PI y BI.
+// La pública es INV_AGE_PUBLICA; la privada compartida vive en un archivo en modo 600 del Mac
+// (~/.config/idc-respaldos/respaldo-idc.age.key) y entra por redirección (`< "$K"`), no por el portapapeles. La clave
+// vieja de 008 (inversiones-008.age.key) queda solo para respaldos hasta el diario del 22-12-2026. Exponer la
+// compartida compromete tres productos: rotarla es capa común y la registra el Líder. Si alguien vuelve a poner
+// `pbpaste`, afirma «solo 008», quita un aviso o el §2/el .env de ejemplo contradicen el modelo, falla.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ruta008 } from "./falsos";
@@ -17,6 +20,63 @@ function pruebaMensual(): string {
   return RUNBOOK.slice(inicio, fin);
 }
 
+/** Lo que no puede aparecer en ningún lado del §6 (ni en la prueba mensual): el portapapeles y las frases de la clave a la antigua. */
+const PROHIBIDOS: ReadonlyArray<string | RegExp> = [
+  "pbpaste",
+  "pbcopy",
+  "Portapapeles Universal",
+  /historial del portapapeles/,
+  "nunca en un archivo",
+  "nunca se guarda en un archivo",
+  /clave maestra/i,
+];
+
+function sinProhibidos(texto: string): void {
+  for (const p of PROHIBIDOS) {
+    if (typeof p === "string") expect(texto).not.toContain(p);
+    else expect(texto).not.toMatch(p);
+  }
+}
+
+/** Solo los bloques ```sh, unidos. */
+function bloquesSh(texto: string): string {
+  return [...texto.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1] ?? "").join("\n");
+}
+
+/** El texto sin sus bloques ```sh (la prosa y el código en línea). */
+function sinBloquesSh(texto: string): string {
+  return texto.replace(/```sh\n[\s\S]*?```/g, "");
+}
+
+/** El paso `n` de la prueba mensual: desde «n. **» hasta el paso siguiente. */
+function paso(n: number): string {
+  const b = pruebaMensual();
+  const inicio = b.indexOf(`\n${n}. **`);
+  const fin = b.indexOf(`\n${n + 1}. **`, inicio);
+  expect(inicio, `falta el paso ${n} de la prueba mensual`).toBeGreaterThan(-1);
+  expect(fin, `el paso ${n} debe terminar antes del ${n + 1}`).toBeGreaterThan(inicio);
+  return b.slice(inicio, fin);
+}
+
+/** La viñeta «**Copias de la privada:**» de la prueba mensual: hasta la línea en blanco, la siguiente viñeta de primer nivel («\n- ») o el siguiente paso numerado. */
+function copiasDeLaPrivada(): string {
+  const b = pruebaMensual();
+  const inicio = b.indexOf("**Copias de la privada:**");
+  expect(inicio, "falta la viñeta «Copias de la privada» en la prueba mensual").toBeGreaterThan(-1);
+  const resto = b.slice(inicio);
+  const corte = resto.search(/\n\n|\n- |\n\d+\. /);
+  return corte === -1 ? resto : resto.slice(0, corte);
+}
+
+/** El párrafo «**Clave de `age`.**» del §2, hasta la línea «**Rotación:**». */
+function claveAgeS2(): string {
+  const inicio = RUNBOOK.indexOf("**Clave de `age`.**");
+  const fin = RUNBOOK.indexOf("**Rotación:**", inicio);
+  expect(inicio, "falta el párrafo «Clave de age» del §2").toBeGreaterThan(-1);
+  expect(fin, "el párrafo «Clave de age» debe terminar en «Rotación»").toBeGreaterThan(inicio);
+  return RUNBOOK.slice(inicio, fin);
+}
+
 /** Todo el §6: desde su título hasta la sección siguiente (## 7). */
 function seccion6(): string {
   const inicio = RUNBOOK.indexOf("## 6 ·");
@@ -27,12 +87,11 @@ function seccion6(): string {
 }
 
 describe("runbook §6 · prueba de restauración mensual", () => {
-  it("identifica la clave derivando la pública desde el archivo (< \"$K\"), sin mostrarla y sin portapapeles", () => {
+  it("identifica la clave derivando la pública desde el archivo (< \"$K\"), sin mostrarla", () => {
     const b = pruebaMensual();
     expect(b).toContain("--entrypoint age-keygen");
     expect(b).toMatch(/age-keygen[^\n]*\s-y\b/);
     expect(b).toMatch(/age-keygen[^\n]*\s-y\s*< "\$K"\s*$/m);
-    expect(b).not.toContain("pbpaste");
     expect(b).not.toContain("printf 'AGE-SECRET-KEY-'");
   });
 
@@ -53,29 +112,116 @@ describe("runbook §6 · prueba de restauración mensual", () => {
     expect(b).toMatch(/mkdir -m 700 ~\//);
     expect(b).toMatch(/rm -rf ~\//);
     expect(b).toContain("/private/tmp");
-    expect(b).not.toContain("pbcopy");
   });
 
-  it("la clave de 008 NO es la de PI y BI; va en un archivo 600, no por el portapapeles", () => {
+  it("sin portapapeles ni frases viejas de la clave en toda la prueba mensual (PROHIBIDOS)", () => {
+    sinProhibidos(pruebaMensual());
+  });
+
+  it("qué clave es: la misma de PI y BI para los respaldos nuevos, la compartida en el Mac y la vieja solo para los anteriores", () => {
     const b = pruebaMensual();
     expect(b).toContain("Terminal de macOS");
     expect(b).toMatch(/nunca en una sesión de Claude/);
+    expect(b).toContain("la misma de PI y BI");
+    expect(b).toContain("respaldo-idc.age.key");
     expect(b).toContain("inversiones-008.age.key");
     expect(b).toContain("~/.config/idc-respaldos/");
     expect(b).toMatch(/\b600\b/);
+    expect(b).toContain("INV_AGE_PUBLICA");
     expect(b).toContain("/etc/idc-respaldos/age.pub");
     expect(b).toMatch(/verificado por el Líder, 22-12/i);
-    expect(b).toMatch(/solo[^\n]*respaldos de 008/i);
-    expect(b).not.toContain("la misma de PI y BI");
-    expect(b).not.toContain("Portapapeles Universal");
-    expect(b).not.toMatch(/historial del portapapeles/);
-    expect(b).not.toContain("nunca en un archivo");
-    expect(b).not.toContain("nunca se guarda en un archivo");
+    expect(b).toContain("previsto, por verificar");
+    expect(b).toContain("23-12");
+    expect(b).toMatch(/hasta el respaldo diario del 22-12-2026/);
+    expect(b).toMatch(/clave vieja/);
+    expect(b).toMatch(/la compartida/);
+    expect(b).not.toMatch(/no es la (clave )?de PI y BI/i);
+    expect(b).not.toMatch(/\bno la de PI y BI/i);
+    expect(b).not.toMatch(/solo[^\n]*respaldos de 008/i);
+  });
+
+  it("si se expone la compartida: tres productos, capa común, la registra el Líder; no basta con cambiarla; no promete «solo 008»", () => {
+    const b = pruebaMensual();
+    expect(b).toMatch(/tres productos/);
+    expect(b).toMatch(/capa común/);
+    expect(b).toMatch(/la registra el Líder/);
+    expect(b).toMatch(/no basta con cambiarla/);
+    expect(b).toMatch(/tratar como expuestos/);
+    expect(b).not.toContain("PI y BI no cambian");
+    expect(b).not.toMatch(/solo[^\n]*respaldos de 008/i);
+  });
+
+  it("cuidados del archivo (valen para los dos): carpeta 700, archivo 600, sin Time Machine, sincronización ni dotfiles; y su bloque no abre nada", () => {
+    const b = pruebaMensual();
+    expect(b).toContain("los dos archivos");
+    expect(b).toContain("mkdir -p -m 700 ~/.config/idc-respaldos");
+    expect(b).toContain("drwx------");
+    expect(b).toContain("-rw-------");
+    expect(b).toContain("Time Machine");
+    expect(b).toMatch(/sincroniz/i);
+    expect(b).toMatch(/dotfiles/i);
+    expect(b).toContain("FileVault");
+    const bloque = [...b.matchAll(/```sh\n([\s\S]*?)```/g)]
+      .map((m) => m[1] ?? "")
+      .find((x) => x.includes("mkdir -p -m 700 ~/.config/idc-respaldos"));
+    expect(bloque, "el bloque de los cuidados debe mostrar mkdir -p -m 700").toBeDefined();
+    expect(bloque).not.toContain('< "$K"');
+    expect(bloque).not.toContain("docker run");
+  });
+
+  it("Time Machine: excluir la carpeta es una recomendación, no una regla", () => {
+    const b = pruebaMensual();
+    expect(b).toMatch(/se recomienda[^\n]*Time Machine/i);
+    expect(b).not.toMatch(/(debe|hay que|siempre)[^\n]*(excluir|fuera de)[^\n]*Time Machine/i);
+  });
+
+  it("copias de la privada: una sola clave compartida, la copia fuera del Mac es dato del Líder sin decir dónde está", () => {
+    const c = copiasDeLaPrivada();
+    expect(c).toContain("una sola clave para PI, BI y 008");
+    expect(c).toContain("respaldo-idc.age.key");
+    expect(c).toContain("copia fuera del Mac");
+    expect(c).toContain("en poder de Jelk");
+    expect(c).toContain("dato del Líder, no verificado por nosotros");
+    expect(c).not.toMatch(/iCloud/i);
+    expect(c).not.toMatch(/gestor de contraseñas/i);
+    expect(c).not.toMatch(/nota/i);
+  });
+
+  it("copias de la privada: la clave vieja no tiene otra copia, es un riesgo aceptado y temporal mientras haya respaldos anteriores al 23-12", () => {
+    const c = copiasDeLaPrivada();
+    expect(c).toContain("inversiones-008.age.key");
+    expect(c).toMatch(/no tiene otra copia/);
+    expect(c).toMatch(/riesgo aceptado/);
+    expect(c).toMatch(/temporal/);
+    expect(c).toMatch(/anteriores al 23-12/);
+    expect(c).toMatch(/retención/);
+    expect(c).not.toMatch(/(sí|si) tiene otra copia/i);
+  });
+
+  it("paso 1: K por defecto es la compartida (en el bloque); la vieja va solo en la prosa, para respaldos hasta el 22-12-2026", () => {
+    const p = paso(1);
+    expect(bloquesSh(p)).toMatch(/^\s*K=~\/\.config\/idc-respaldos\/respaldo-idc\.age\.key\s*$/m);
+    expect(bloquesSh(p)).not.toContain("inversiones-008.age.key");
+    const prosa = sinBloquesSh(p);
+    expect(prosa).toContain("`K=~/.config/idc-respaldos/inversiones-008.age.key`");
+    expect(prosa).toMatch(/hasta el 22-12-2026/);
+  });
+
+  it("paso 2: distingue el archivo ausente del que no tiene el formato de age, y la pública que debe coincidir", () => {
+    const p = paso(2);
+    expect(p).toMatch(/no existe/);
+    expect(p).toMatch(/formato de `age`/);
+    expect(p).toContain("INV_AGE_PUBLICA");
+    expect(p).toContain("ESTADO");
+  });
+
+  it("la sesión: al cerrar la pestaña no quedan activos umask, V, D ni K", () => {
+    expect(pruebaMensual()).toContain("Así no quedan activos `umask`, `V`, `D` ni `K`");
   });
 
   it("todo docker run pasa por D, que va sin red; los montajes son de solo lectura y la clave entra por < \"$K\"", () => {
     const b = pruebaMensual();
-    const comandos = [...b.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1] ?? "").join("\n");
+    const comandos = bloquesSh(b);
     expect(comandos.match(/docker run/g)).toHaveLength(1);
     expect(comandos).toMatch(/D=\(docker run --rm -i --network none --platform linux\/amd64\)/);
     const montajes = [...b.matchAll(/-v (\S+)/g)].map((m) => m[1]);
@@ -83,7 +229,7 @@ describe("runbook §6 · prueba de restauración mensual", () => {
     for (const m of montajes) expect(m).toMatch(/:ro$/);
     expect(b).not.toMatch(/age -d -i (?!- )/);
     expect(b).toContain("shasum -a 256 -c");
-    expect(comandos).toMatch(/^\s*K=~\/\.config\/idc-respaldos\/inversiones-008\.age\.key\s*$/m);
+    expect(comandos).toMatch(/^\s*K=~\/\.config\/idc-respaldos\/respaldo-idc\.age\.key\s*$/m);
     expect(comandos).toMatch(/age-keygen[^\n]*\s-y\s*< "\$K"/);
     expect(comandos).toMatch(/age -d -i -[\s\S]*?echo "FALLÓ: la prueba no pasó"'\s*< "\$K"/);
     expect(comandos.match(/< "\$K"/g)).toHaveLength(2);
@@ -113,34 +259,34 @@ describe("runbook §6 · prueba de restauración mensual", () => {
 });
 
 describe("runbook §6 · restauración completa (caso A) y nota de deuda", () => {
-  it("en todo el §6 no queda pbpaste ni portapapeles, y la clave nunca se pega ni se guarda 'en un archivo' a la antigua", () => {
-    const s6 = seccion6();
-    expect(s6).not.toContain("pbpaste");
-    expect(s6).not.toContain("pbcopy");
-    expect(s6).not.toContain("Portapapeles Universal");
-    expect(s6).not.toContain("la misma de PI y BI");
-    expect(s6).not.toContain("nunca en un archivo");
-    expect(s6).not.toContain("nunca se guarda en un archivo");
+  it("en todo el §6 no queda portapapeles ni frases viejas de la clave (PROHIBIDOS)", () => {
+    sinProhibidos(seccion6());
   });
 
-  it("el caso (A) define K y mete la clave con < \"$K\"", () => {
+  it("el caso (A) define K con la compartida, dice cuándo cambiarla por la vieja y mete la clave con < \"$K\"", () => {
     const s6 = seccion6();
     const inicio = s6.indexOf("**(A)");
     const fin = s6.indexOf("**(B)", inicio);
     expect(inicio, "falta el caso (A)").toBeGreaterThan(-1);
     expect(fin, "el caso (A) debe terminar antes del (B)").toBeGreaterThan(inicio);
     const a = s6.slice(inicio, fin);
-    expect(a).toMatch(/\bK=~\/\.config\/idc-respaldos\/inversiones-008\.age\.key/);
-    expect(a).toMatch(/age -d -i -[\s\S]*?< "\$K"/);
+    expect(bloquesSh(a)).toMatch(/^\s*K=~\/\.config\/idc-respaldos\/respaldo-idc\.age\.key\s*$/m);
+    expect(bloquesSh(a)).toMatch(/age -d -i -[\s\S]*?< "\$K"/);
+    expect(bloquesSh(a)).toContain('< "$K"');
     expect(a).not.toMatch(/age -d -i (?!- )/);
+    const prosa = sinBloquesSh(a);
+    expect(prosa).toMatch(/hasta el 22-12-2026/);
+    expect(prosa).toContain("inversiones-008.age.key");
   });
 
   it("la nota de deuda propone sumar 008 a prueba-restauracion.sh (del Líder) y no escribe el conteo esperado", () => {
     const s6 = seccion6();
-    const i = s6.indexOf("prueba-restauracion.sh");
-    expect(i, "falta la nota sobre prueba-restauracion.sh").toBeGreaterThan(-1);
-    const nota = s6.slice(Math.max(0, i - 400), i + 800);
-    expect(nota).toMatch(/propuest[\s\S]{0,200}008|008[\s\S]{0,200}propuest/i);
+    const inicio = s6.indexOf("**Deuda (propuesta de 008):**");
+    expect(inicio, "falta el párrafo «Deuda (propuesta de 008)»").toBeGreaterThan(-1);
+    const corte = s6.indexOf("\n\n", inicio);
+    const nota = corte === -1 ? s6.slice(inicio) : s6.slice(inicio, corte);
+    expect(nota).toContain("prueba-restauracion.sh");
+    expect(nota).toMatch(/008/);
     expect(nota).toMatch(/del Líder/);
     expect(nota).toMatch(/conteo[\s\S]{0,200}no (va|se escribe|figura|aparece|está)[\s\S]{0,120}documento/i);
   });
@@ -150,5 +296,28 @@ describe("runbook §6 · restauración completa (caso A) y nota de deuda", () =>
     expect(s6).not.toMatch(/orden: \d+/);
     expect(s6).not.toMatch(/lote: \d+/);
     expect(s6).not.toMatch(/tablas con datos: \d+/);
+  });
+});
+
+describe("runbook §2 y .env de ejemplo · la clave de age coincide con el modelo compartido", () => {
+  it("el documento no dice que la privada «no se guarda en disco»", () => {
+    expect(RUNBOOK).not.toContain("no se guarda en disco");
+  });
+
+  it("el párrafo «Clave de age» del §2: archivo 600 de la compartida en el Mac, nunca al VPS, sin el gestor de contraseñas directo", () => {
+    const p = claveAgeS2();
+    expect(p).toContain("~/.config/idc-respaldos/");
+    expect(p).toContain("modo 600");
+    expect(p).toContain("respaldo-idc.age.key");
+    expect(p).toContain("nace en el Mac y **nunca** va al VPS");
+    expect(p).not.toContain("directo al gestor de contraseñas");
+    expect(p).not.toMatch(/sigue fuera del VPS, \*\*nunca\*\*/);
+  });
+
+  it("el .env de ejemplo manda a la guía para la privada: archivo 600, no el gestor de Jelk", () => {
+    const ejemplo = readFileSync(ruta008("docs/despliegue/env-inversiones-production.example"), "utf8");
+    expect(ejemplo).not.toContain("vive en el gestor de contraseñas de Jelk");
+    expect(ejemplo).toContain("archivo 600");
+    expect(ejemplo).toContain("produccion.md");
   });
 });
