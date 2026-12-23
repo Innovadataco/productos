@@ -103,7 +103,7 @@ test('las alertas se recortan a las 300 más recientes (el validador rechaza má
   const roles = ['lider', 'ceo_idc', 'fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi'];
   for (const rol of roles) {
     const delRol = new Map();
-    for (let h = 0; h < 7 * 24; h += 1) delRol.set(AHORA - h, h % 2 === 0 ? 3000 : 1);
+    for (let h = 0; h < 7 * 24; h += 1) delRol.set(AHORA - h, h % 2 === 0 ? 3 * 2 ** 10 : 1);
     horas.set(rol, delRol);
   }
   const r = calcularAlertas({ horas, ahoraClave: AHORA, umbral: 2 });

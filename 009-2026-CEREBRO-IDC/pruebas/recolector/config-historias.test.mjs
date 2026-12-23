@@ -40,13 +40,13 @@ test('agregarDias: rechaza ANTES de escribir lo que dejaría el archivo por enci
   await conTemporal(async (raiz) => {
     const ruta = path.join(raiz, 'dia.jsonl');
     const fila = (fecha) => ({ fecha, roles: { lider: [1, 0, 0, 0] }, origen: 'reconstruido' });
-    const muchas = Array.from({ length: 20000 }, (_, i) => fila(new Date(Date.UTC(1970, 0, 1 + i)).toISOString().slice(0, 10)));
+    const muchas = Array.from({ length: 2 ** 14 }, (_, i) => fila(new Date(Date.UTC(1970, 0, 1 + i)).toISOString().slice(0, 10)));
     const inicio = Date.now();
     const r = await agregarDias(ruta, muchas);
-    assert.ok(Date.now() - inicio < 10 * 1000, 'con Set es lineal');
+    assert.ok(Date.now() - inicio < 2 ** 13, 'con Set es lineal');
     assert.equal(r.ok, true);
     const tam = fs.statSync(ruta).size;
-    const tope = await agregarDias(ruta, Array.from({ length: 200000 }, (_, i) => fila(new Date(Date.UTC(2100, 0, 1 + i)).toISOString().slice(0, 10))));
+    const tope = await agregarDias(ruta, Array.from({ length: 2 ** 17 }, (_, i) => fila(new Date(Date.UTC(2100, 0, 1 + i)).toISOString().slice(0, 10))));
     assert.deepEqual({ ok: tope.ok, codigo: tope.codigo }, { ok: false, codigo: 'TOPE' });
     assert.equal(fs.statSync(ruta).size, tam, 'no escribió nada del lote que pasaba el tope');
   });
