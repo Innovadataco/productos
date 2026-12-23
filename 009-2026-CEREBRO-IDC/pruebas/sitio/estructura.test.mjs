@@ -22,6 +22,8 @@ const PERMITIDOS = [
   'app/hora.mjs', 'app/monitor-app.mjs', 'app/monitor-bandas.mjs', 'app/monitor-ciclo.mjs', 'app/monitor-dom.mjs', 'app/monitor-lateral.mjs', 'app/monitor-modelo.mjs', 'app/monitor-panel.mjs', 'app/monitor-pintar.mjs', 'app/monitor-principal.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/tableros.mjs', 'app/textos.mjs', 'app/ultimo-tablero.mjs', 'app/util.mjs', 'app/vista.mjs',
   // rediseño 22-12: tokens, plegables y números que cuentan
   'app/numeros.mjs', 'app/plegable.mjs', 'app/tokens-ahora.mjs', 'app/tokens-app.mjs', 'app/tokens-clases.mjs', 'app/tokens-formato.mjs', 'app/tokens-inicio.mjs', 'app/tokens-lectura.mjs', 'app/tokens-modelo.mjs', 'app/tokens-pintar.mjs',
+  // tokens por rol (monitor-4)
+  'app/tokens-paso.mjs', 'app/tokens-roles.mjs', 'app/tokens-rol-alertas.mjs', 'app/tokens-rol-control.mjs', 'app/tokens-rol-grafica.mjs', 'app/tokens-rol-lectura.mjs', 'app/tokens-rol-modelo.mjs', 'app/tokens-rol-pintar.mjs',
 ];
 
 test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imágenes ni foto.json)', () => {
@@ -49,7 +51,7 @@ test('index.html: sus dos scripts de módulo (la página y la barra), sus tres h
   assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>\n<script type="module" src="app\/barra-nav\.mjs"><\/script>/);
   assert.equal((HTML.match(/<link\b/g) ?? []).length, 3);
   assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">\n<link rel="stylesheet" href="estilos\/tokens\.css">\n<link rel="stylesheet" href="estilos\/barra-nav\.css">/);
-  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#principal">|<a class="saltar" href="#consola">|<a href="monitor\.html">/g, '')), false);
+  assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#principal">|<a class="saltar" href="#flujo-boton">|<a href="monitor\.html">/g, '')), false);
 });
 
 test('index.html: el grafo es un SVG vacío con el viewBox de la tabla, un nombre y el aviso de que la lista repite los mensajes', () => {

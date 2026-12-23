@@ -11,10 +11,10 @@ const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', i
 const FRASE = 'solo Claude Code de este Mac; no es el cupo del plan';
 const LEYENDA = /<p class="tk-fuente" id="tk-fuente">([\s\S]*?)<\/p>/.exec(HTML)?.[1] ?? '';
 
-test('leyenda: «Fuente: solo Claude Code de este Mac; no es el cupo del plan.» abre el texto, y dice qué no incluye (claude.ai y las sesiones en la nube)', () => {
+test('leyenda: «Fuente: solo Claude Code de este Mac; no es el cupo del plan.» abre el texto, y dice qué no incluye (las sesiones en la nube y claude.ai)', () => {
   assert.ok(LEYENDA.startsWith(`Fuente: ${FRASE}.`), LEYENDA);
   assert.equal(HTML.split(FRASE).length - 1, 1, 'la frase aparece una sola vez');
-  assert.match(LEYENDA, /No incluye claude\.ai ni las sesiones en la nube/);
+  assert.match(LEYENDA, /No cuenta las sesiones en la nube ni claude\.ai/);
   assert.match(LEYENDA, /cifras contadas, no estimadas/);
 });
 
