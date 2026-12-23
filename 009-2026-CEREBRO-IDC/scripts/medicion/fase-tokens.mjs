@@ -17,6 +17,11 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const PASADA = path.join(AQUI, 'tokens-pasada.mjs');
 const MIB = 1024 * 1024;
 const SEGUIMIENTOS = 3;
+const LECTURA_BASE = 2 ** 10;
+const LECTURA_RANGO = 5 * 2 ** 10;
+/** Tamano por omision de las fuentes ficticias: 40 conversaciones de 50 x 50 lineas. */
+export const CONVERSACIONES_POR_OMISION = 40;
+export const LINEAS_POR_OMISION = 50 * 50;
 const DIAS_ATRAS = 40;
 const ROLES_FICTICIOS = ['lider', 'fabrica_pi', 'desarrollo_cerebro'];
 
@@ -25,7 +30,7 @@ function lineaFicticia(conv, i, ms) {
   const id = `msg_${conv}_${i}`;
   return JSON.stringify({
     type: 'assistant', sessionId: conv, uuid: `u-${id}`, requestId: `req_${id}`, timestamp: new Date(ms).toISOString(),
-    message: { id, model: 'modelo-ficticio', usage: { input_tokens: i % 7, output_tokens: 50 + (i % 90), cache_creation_input_tokens: i % 300, cache_read_input_tokens: 1000 + (i % 5000) } },
+    message: { id, model: 'modelo-ficticio', usage: { input_tokens: i % 7, output_tokens: 50 + (i % 90), cache_creation_input_tokens: i % 300, cache_read_input_tokens: LECTURA_BASE + (i % LECTURA_RANGO) } },
   });
 }
 
@@ -54,7 +59,7 @@ const fecha = (ms) => generada(ms).slice(0, 10);
  * @param {{conversaciones?: number, lineas?: number, ahoraMs?: number}} [tam] el tamano de las fuentes ficticias
  * @returns {Promise<object>} las cifras de la fase 5
  */
-export async function faseTokens(ctx, { conversaciones = 40, lineas = 2500, ahoraMs = Date.now() } = {}) {
+export async function faseTokens(ctx, { conversaciones = CONVERSACIONES_POR_OMISION, lineas = LINEAS_POR_OMISION, ahoraMs = Date.now() } = {}) {
   const dir = path.join(ctx.raiz, 'tokens-ficticios');
   fs.mkdirSync(path.join(dir, 'estado'), { recursive: true });
   const fuentes = crearTokensFicticios({ raiz: dir, conversaciones, lineas, ahoraMs });

@@ -1,5 +1,5 @@
 /**
- * Medicion de los tokens por rol (fase 5): `node scripts/medicion/medir-tokens.mjs --salida <carpeta absoluta> [--conversaciones 40] [--lineas 2500] [--tmp <carpeta>]`.
+ * Medicion de los tokens por rol (fase 5): `node scripts/medicion/medir-tokens.mjs --salida <carpeta absoluta> [--conversaciones N] [--lineas N] [--tmp <carpeta>]`.
  * Genera transcripciones ficticias en una carpeta temporal (que se borra siempre), mide la pasada de cada minuto y la reconstruccion
  * (`fase-tokens.mjs`), imprime UNA linea con las cifras (`informe.mjs`) y escribe `fase5-tokens.json` en `--salida`. Sale 0 si termino y 2 por parametros.
  */
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { crearContexto } from './contexto.mjs';
-import { faseTokens } from './fase-tokens.mjs';
+import { faseTokens, CONVERSACIONES_POR_OMISION, LINEAS_POR_OMISION } from './fase-tokens.mjs';
 import { lineaDeFase } from './informe.mjs';
 
 const RE_ENTERO = /^[0-9]{1,6}$/;
@@ -16,7 +16,7 @@ const rutaLimpia = (v) => typeof v === 'string' && path.isAbsolute(v) && path.no
 
 /** @returns {{ok: true, valor: object}|{ok: false}} */
 export function leerArgumentos(argv) {
-  const valor = { salida: null, tmp: null, conversaciones: 40, lineas: 2500 };
+  const valor = { salida: null, tmp: null, conversaciones: CONVERSACIONES_POR_OMISION, lineas: LINEAS_POR_OMISION };
   if (!Array.isArray(argv) || argv.length % 2 !== 0) return { ok: false };
   const vistas = new Set();
   for (let i = 0; i < argv.length; i += 2) {

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { crearContadorTokens } from '../../recolector/tokens.mjs';
 
 const [proyectos, salida, seguimientos] = process.argv.slice(2);
-const MS_POR_SEGUNDO = 1000;
+const MS_POR_SEGUNDO = 10 ** 3;
 const segundos = (inicio) => (performance.now() - inicio) / MS_POR_SEGUNDO;
 const contador = crearContadorTokens({ proyectos, reloj: Date.now });
 const t0 = performance.now();
