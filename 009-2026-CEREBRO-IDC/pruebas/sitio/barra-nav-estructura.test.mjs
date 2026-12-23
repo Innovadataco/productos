@@ -28,7 +28,7 @@ const ZONA_TACTIL_PX = 44;
 
 /** Paginas que cargan la barra: nombre, archivo y hoja propia que debe ir antes. El Home es del frente B y puede no estar aun. */
 const PAGINAS = [
-  { nombre: 'index.html', archivo: 'index.html', hojas: ['estilos/pagina.css'], script: 'app/principal.mjs', existe: true },
+  { nombre: 'index.html', archivo: 'index.html', hojas: ['estilos/pagina.css', 'estilos/tokens.css'], script: 'app/principal.mjs', existe: true },
   { nombre: 'monitor.html', archivo: 'monitor.html', hojas: ['estilos/pagina.css', 'estilos/monitor.css'], script: 'app/monitor-principal.mjs', existe: true },
   { nombre: 'home.html', archivo: 'home.html', hojas: null, script: null, existe: existsSync(join(SITIO, 'home.html')) },
 ];

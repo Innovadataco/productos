@@ -20,6 +20,7 @@ import { validarFoto } from './apoyo/validar-simulado.mjs';
 import { montarEscenario, AHORA } from './apoyo/escenario.mjs';
 import { crearRelojFalso } from './apoyo/reloj-falso.mjs';
 import { asistente, herramienta } from './apoyo/transcripcion.mjs';
+import { crearContadorTokens, TOKENS_CALCULANDO } from '../../recolector/tokens.mjs';
 import { T0, OK } from './apoyo/montaje-bucle.mjs';
 
 const hasta = async (cond, limiteMs = 3 * SEGUNDO_MS) => {
@@ -146,7 +147,8 @@ test('punta a punta SIN --marca-decide: DECIDE sale null (nunca 0), ningun event
     assert.equal(v.ok, true, v.codigo);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: null, agentes: 1 });
     assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
-    assert.equal(JSON.parse(texto).esquema, 'monitor-2');
+    assert.equal(JSON.parse(texto).esquema, 'monitor-3');
+    assert.equal(JSON.parse(texto).tokens, null, 'sin lector de tokens (corrida de una vez): sin dato');
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
   });
 });
@@ -265,7 +267,7 @@ test('compuertaMonitor: derivar, validar, entregar y guardar el historial, en es
   const r = await compuertaMonitor({ leidos, ahoraMs: AHORA, deps });
   assert.equal(r.ok, true);
   assert.deepEqual(orden, ['validar', 'entregar', 'historial']);
-  assert.deepEqual(Object.keys(JSON.parse(r.valor.bytes.toString('utf8'))), ['esquema', 'generado', 'contadores', 'ceo_idc', 'proyectos', 'eventos', 'programadas', 'pulso']);
+  assert.deepEqual(Object.keys(JSON.parse(r.valor.bytes.toString('utf8'))), ['esquema', 'generado', 'contadores', 'ceo_idc', 'proyectos', 'eventos', 'programadas', 'pulso', 'tokens']);
 });
 
 test('compuertaMonitor: sin entregar no hay historial; un rechazo no entrega', async () => {
@@ -286,7 +288,7 @@ test('residente: monitor.json se escribe solo si cambia la huella (sin `generada
     const tiempo = crearRelojFalso(T0);
     const proceso = Object.assign(new EventEmitter(), { argv: ['node', 'residente.mjs', ...ARGV(esc.config)], exit() {}, stderr: { write() {} } });
     const escrituras = [];
-    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-2', generada, x })}\n`);
+    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-3', generada, x })}\n`);
     const falsoObservar = () => ({ close() {}, on() { return this; } });
     let corrida = 0;
     const vivo = await ejecutarPrograma(proceso, {
@@ -306,5 +308,45 @@ test('residente: monitor.json se escribe solo si cambia la huella (sin `generada
     assert.equal(await hasta(() => escrituras.length === 1), true);
     assert.equal(escrituras[0].valor, true, 'con el latido vencido escribe aunque el contenido no cambie');
     await vivo.cerrar();
+  });
+});
+
+test('tokens: la corrida los pone en monitor.json (calculando, cifras o sin dato si el lector lanza) y nada de tokens va a --estado', async () => {
+  await conTemporal(async (d) => {
+    const esc = await escenario(d);
+    const linea = (id, ms) => JSON.stringify({
+      type: 'assistant', sessionId: 'sesion-secreta-7', requestId: `req_${id}`, timestamp: new Date(ms).toISOString(), cwd: '/ruta/secreta/inventada',
+      message: { id: `msg_${id}`, model: 'modelo-secreto', usage: { output_tokens: 7, input_tokens: 3, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } },
+    });
+    fs.mkdirSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', 'sesion-secreta-7', 'subagents'), { recursive: true });
+    fs.writeFileSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', 'extra.jsonl'), `${linea('idsecreto1', AHORA - MINUTO_MS)}\n`);
+    fs.writeFileSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', 'sesion-secreta-7', 'subagents', 'agent-x.jsonl'), `${linea('idsecreto2', AHORA - 2 * MINUTO_MS)}\n`);
+    // la fecha de modificacion es la de la corrida simulada (el lector solo mira lo modificado en el mes)
+    for (const f of ['extra.jsonl', path.join('sesion-secreta-7', 'subagents', 'agent-x.jsonl')]) fs.utimesSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', f), AHORA / 1000, AHORA / 1000);
+    const config = esc.config;
+    const contador = crearContadorTokens({ proyectos: config.proyectos, reloj: () => AHORA });
+    const base = { ...dependenciasReales({ config, validarFoto, git, registrar: () => {}, leerTokens: (ms) => contador.leer(ms) }), leerDespliegues: SIN_DESPLIEGUES() };
+    const ruta = path.join(esc.rutas.entrega, 'monitor.json');
+    // la primera lectura: la pasada de fondo aun no termina
+    assert.equal((await recolectar({ config, ahoraMs: AHORA, deps: base })).ok, true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).tokens, TOKENS_CALCULANDO);
+    await contador.esperarPrimeraPasada();
+    assert.equal((await recolectar({ config, ahoraMs: AHORA, deps: base })).ok, true);
+    const m = validarMonitor(fs.readFileSync(ruta, 'utf8'));
+    assert.equal(m.ok, true, m.codigo);
+    assert.equal(m.monitor.tokens.hoy.total, 20);
+    assert.equal(m.monitor.tokens.ahora_por_minuto, 4);
+    contador.detener();
+    // un lector que lanza deja `tokens` en null y no corta el monitor
+    const roto = { ...base, leerTokens: async () => { throw new Error('x'); } };
+    assert.equal((await recolectar({ config, ahoraMs: AHORA, deps: roto })).ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(ruta, 'utf8')).tokens, null);
+    // monitor.json y la foto no llevan nada de lo leido; --estado (donde el lector de sesiones ya guarda lo suyo) no lleva ids de respuesta ni cifras de uso
+    const entrega = textoDe(esc.rutas.entrega);
+    for (const ajeno of ['idsecreto', 'sesion-secreta', 'carpeta-secreta', 'modelo-secreto', '/ruta/secreta', 'agent-x', 'cache_read', 'output_tokens']) assert.equal(entrega.includes(ajeno), false, `en la entrega: ${ajeno}`);
+    const estado = textoDe(esc.rutas.estado);
+    for (const ajeno of ['idsecreto', 'modelo-secreto', 'agent-x', 'cache_read', 'output_tokens', 'input_tokens', 'req_', 'msg_']) assert.equal(estado.includes(ajeno), false, `en --estado: ${ajeno}`);
+    assert.equal(textoDe(esc.rutas.estado).includes('ahora_por_minuto'), false, 'tokens no se persiste en --estado');
+    assert.equal(fs.existsSync(path.join(esc.rutas.estado, 'tokens.json')), false);
   });
 });

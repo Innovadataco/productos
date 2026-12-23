@@ -17,10 +17,11 @@ import { PARPADEO_MS } from '../../../sitio/app/ciclo.mjs';
 import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom, AHORA_MS } from './navegador.mjs';
 
 const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.url), 'utf8');
+const MONITOR = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 const MARCA = 'MARCA-ZZ9-NO-DEBE-SALIR';
 const MIN = MS_MINUTO;
 /** Todo lo que la página pide al cargar, derivado de `index.html` y de sus `import` reales (nada más: sin favicon ni terceros). */
-const PETICIONES_ESPERADAS = Object.freeze(peticionesEsperadas(new URL('../../../sitio', import.meta.url).pathname));
+const PETICIONES_ESPERADAS = Object.freeze(peticionesEsperadas(new URL('../../../sitio', import.meta.url).pathname, 'index.html', { fijas: ['/foto.json', '/eventos', '/monitor.json'] }));
 /** Directivas que el navegador reporta al intentar un estilo y un script en línea, un atributo style y una imagen ajena. */
 const DIRECTIVAS_VIOLADAS = Object.freeze(['img-src', 'script-src-elem', 'style-src-attr', 'style-src-elem']);
 const VERDE = 'rgb(34, 197, 94)';
@@ -49,7 +50,8 @@ function fotoCon(cambio) {
 async function conPagina({ cuerpo = FOTO, estado = 200, esperar = true, antes, eventos, ...vista }, fn) {
   const ctl = crearProveedor(cuerpo);
   ctl.estado = estado;
-  const servidor = await iniciarServidor({ foto: ctl.proveedor, ...(eventos ? { eventos } : {}), ...(vista.raiz ? { raiz: vista.raiz } : {}) });
+  // La página también lee `/monitor.json` (panel de tokens): sin proveedor el servidor da 404 y la consola lo reporta.
+  const servidor = await iniciarServidor({ foto: ctl.proveedor, monitor: crearProveedor(MONITOR).proveedor, ...(eventos ? { eventos } : {}), ...(vista.raiz ? { raiz: vista.raiz } : {}) });
   const p = await abrirPagina(navegador, servidor, vista);
   try {
     if (antes) await antes(p.page);

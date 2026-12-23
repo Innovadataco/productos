@@ -60,13 +60,15 @@ export function sembrarUltimo(page, valor) {
  * @param {(c: any) => Promise<any>} fn
  * @returns {Promise<any>} lo que devuelva `fn`
  */
-export async function conTableros(navegador, { monitor = MONITOR, foto = FOTO, estadoMonitor = 200, estadoFoto = 200, antes, ...vista }, fn) {
+export async function conTableros(navegador, { monitor = MONITOR, foto = FOTO, estadoMonitor = 200, estadoFoto = 200, antes, reducido = true, ...vista }, fn) {
   const ctlMonitor = crearProveedor(monitor);
   ctlMonitor.estado = estadoMonitor;
   const ctlFoto = crearProveedor(foto);
   ctlFoto.estado = estadoFoto;
   const servidor = await iniciarServidor({ indice: 'home.html', monitor: ctlMonitor.proveedor, foto: ctlFoto.proveedor });
-  const p = await abrirPagina(navegador, servidor, vista);
+  // Movimiento reducido por omisión: las cifras cuentan con `requestAnimationFrame` y el reloj de la página está detenido,
+  // así que sin la preferencia se quedarían en «cargando». La cuenta animada se prueba aparte (rediseno.e2e.mjs).
+  const p = await abrirPagina(navegador, servidor, { ...vista, reducido });
   /** @type {string[]} */ const errores = [];
   p.page.on('pageerror', (/** @type {Error} */ e) => errores.push(e.message));
   try {

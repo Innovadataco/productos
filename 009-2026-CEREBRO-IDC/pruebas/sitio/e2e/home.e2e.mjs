@@ -200,11 +200,11 @@ test('si monitor.json falla (500, JSON roto o vacío): cifras «sin dato», sin 
   }
 });
 
-test('sin JavaScript: el aviso se ve y las dos tarjetas siguen siendo enlaces', async () => {
+test('sin JavaScript: el aviso se ve y las tres tarjetas (Control, Mapa y consumo de tokens) siguen siendo enlaces', async () => {
   await conTableros(navegador, { sinJs: true }, async ({ page, ir }) => {
     await ir('/');
     assert.equal(await page.locator('.aviso-js').isVisible(), true);
-    assert.equal(await page.locator('.hm-tarjeta-titulo a').count(), 2);
+    assert.equal(await page.locator('.hm-tarjeta-titulo a').count(), 3);
     assert.equal(await page.locator('#bn').count(), 0, 'la barra necesita JS');
   });
 });
@@ -365,14 +365,14 @@ test('B1 y B7 · la fecha no es un «timer» y cada tarjeta es un artículo con 
   });
 });
 
-test('N1 · las etiquetas de las tarjetas dicen solo «TABLERO 1» y «TABLERO 2» (sin «TECLA»): las teclas se explican en el pie, con el foco en la barra', async () => {
+test('N1 · las etiquetas de las tarjetas dicen solo «TABLERO 1», «TABLERO 2» y la del consumo de tokens (sin «TECLA»): las teclas se explican en el pie, con el foco en la barra', async () => {
   await conTableros(navegador, {}, async ({ page, ir }) => {
     await ir('/');
     await hastaHomeListo(page);
     const etiquetas = await page.evaluate(() => [...document.querySelectorAll('.hm-tarjeta .hm-etiqueta')].map((e) => e.textContent));
-    assert.deepEqual(etiquetas, ['TABLERO 1', 'TABLERO 2']);
+    assert.deepEqual(etiquetas, ['TABLERO 1', 'TABLERO 2', 'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC']);
     const enTarjetas = await page.evaluate(() => [...document.querySelectorAll('.hm-tarjeta')].map((t) => /tecla/i.test(t.textContent ?? '')));
-    assert.deepEqual(enTarjetas, [false, false]);
+    assert.deepEqual(enTarjetas, [false, false, false]);
     assert.match(await page.textContent('.hm-pie'), /Con el foco en la barra, las teclas 0, 1 y 2/);
   });
 });

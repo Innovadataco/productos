@@ -1,8 +1,9 @@
 // @ts-check
 import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
+import { leerTokens } from './tokens-lectura.mjs';
 
 /**
- * Lógica pura del Mapa vivo (contrato `monitor-2`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * Lógica pura del Mapa vivo (contrato `monitor-3`): lectura tolerante, etapas, bandas por área, tira de 24 h y
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
@@ -119,7 +120,7 @@ export function leerMonitor(entrada) {
   if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
   let o;
   try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
-  if (!esObjeto(o) || o.esquema !== 'monitor-2') return { ok: false, motivo: 'esquema distinto' };
+  if (!esObjeto(o) || o.esquema !== 'monitor-3') return { ok: false, motivo: 'esquema distinto' };
   if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
   const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
   // `programadas` null = «sin dato» (la fuente no se leyó); [] = leída y sin tareas.
@@ -130,6 +131,8 @@ export function leerMonitor(entrada) {
     monitor: {
       generado: texto(o.generado), contadores: contadoresDe(o.contadores), ceo: ceoDe(o.ceo_idc),
       proyectos: conIdUnico(lista(o.proyectos, proyectoDe)), eventos: lista(o.eventos, eventoDe), programadas, pulso,
+      // null = «sin dato»; {calculando: true} = primera pasada del mes (nunca ceros).
+      tokens: leerTokens(o.tokens),
     },
   };
 }

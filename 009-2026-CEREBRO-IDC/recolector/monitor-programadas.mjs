@@ -1,5 +1,5 @@
 /**
- * `programadas` de `monitor.json` (contrato `monitor-2`): derivacion PURA, sin disco ni reloj, de lo que leyeron
+ * `programadas` de `monitor.json` (contrato `monitor-3`): derivacion PURA, sin disco ni reloj, de lo que leyeron
  * `fuente-programadas-app.mjs` (la app) y `fuente-launchd.mjs` (los plists `com.idc.*` y el codigo de `launchctl`).
  *
  * Forma de entrada (la que entrega `programadas.mjs`):

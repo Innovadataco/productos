@@ -1,0 +1,42 @@
+// Fecha y hora de Bogotá (UTC-5 fijo, sin horario de verano) de un instante ISO-8601 con zona, solo con aritmética:
+// sin `Date` ni reloj, porque el validador es portable (página, recolector y pruebas lo cargan igual).
+import { BOGOTA_MINUTOS } from './monitor-esquema.mjs';
+
+const MINUTOS = 60;
+const RE_ISO = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
+
+const MINUTOS_DIA = 24 * MINUTOS;
+const esBisiesto = (a) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
+export const diasDelMes = (anio, mes) => [31, esBisiesto(anio) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mes - 1];
+
+/** Días desde 1970-01-01 de una fecha civil (algoritmo de Hinnant), sin `Date`: el validador es portable y sin reloj. */
+function diasCiviles(anio, mes, dia) {
+  const a = anio - (mes <= 2 ? 1 : 0);
+  const era = Math.floor(a / 400);
+  const aEra = a - era * 400;
+  const dEnAnio = Math.floor((153 * (mes + (mes > 2 ? -3 : 9)) + 2) / 5) + dia - 1;
+  return era * 146097 + aEra * 365 + Math.floor(aEra / 4) - Math.floor(aEra / 100) + dEnAnio - 719468;
+}
+
+/** Fecha civil de un número de días desde 1970-01-01 (inversa de `diasCiviles`). */
+function fechaCivil(dias) {
+  const z = dias + 719468;
+  const era = Math.floor(z / 146097);
+  const dEra = z - era * 146097;
+  const aEra = Math.floor((dEra - Math.floor(dEra / 1460) + Math.floor(dEra / 36524) - Math.floor(dEra / 146096)) / 365);
+  const dEnAnio = dEra - (365 * aEra + Math.floor(aEra / 4) - Math.floor(aEra / 100));
+  const mp = Math.floor((5 * dEnAnio + 2) / 153);
+  const mes = mp + (mp < 10 ? 3 : -9);
+  return { anio: aEra + era * 400 + (mes <= 2 ? 1 : 0), mes, dia: dEnAnio - Math.floor((153 * mp + 2) / 5) + 1 };
+}
+
+/** Año, mes (1 a 12), día y hora de Bogotá del ISO `generado` (zona fija UTC-5), solo con aritmética. */
+export function bogotaDe(iso) {
+  const m = RE_ISO.exec(iso);
+  const zona = m[7] === 'Z' ? 0 : (m[7][0] === '-' ? -1 : 1) * (Number(m[7].slice(1, 3)) * MINUTOS + Number(m[7].slice(4, 6)));
+  // minutos desde la época en UTC, luego en Bogotá; el día y la hora salen del cociente y el resto del día
+  const minutosUtc = diasCiviles(Number(m[1]), Number(m[2]), Number(m[3])) * MINUTOS_DIA + Number(m[4]) * MINUTOS + Number(m[5]) - zona;
+  const local = minutosUtc + BOGOTA_MINUTOS;
+  const dias = Math.floor(local / MINUTOS_DIA);
+  return { ...fechaCivil(dias), hora: Math.floor((local - dias * MINUTOS_DIA) / MINUTOS) };
+}

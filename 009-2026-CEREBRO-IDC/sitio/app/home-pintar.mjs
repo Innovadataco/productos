@@ -5,6 +5,8 @@
  * solo «Continuar» recibe un href, y siempre de la lista cerrada de tableros.
  */
 import { elemento } from './dom.mjs';
+import { contar, fijarTexto } from './numeros.mjs';
+import { pintarFranjaCargando } from './tokens-inicio.mjs';
 import { ESTADOS_PROYECTO } from './monitor-modelo.mjs';
 import { cifra, fechaBogota, partesBogota, saludo, textoContinuar, frasesLinea, SIN_DATO, CARGANDO } from './home-modelo.mjs';
 
@@ -49,10 +51,10 @@ function nuevo(doc, etiqueta, clases, texto) {
   return el;
 }
 
-/** Escribe el texto de una cifra y marca con `hm-sd` lo que no es un numero. @param {any} doc @param {string} id @param {string} texto */
+/** Escribe el texto de una cifra (un numero cuenta hasta su valor; con movimiento reducido sale directo) y marca con `hm-sd` lo que no es un numero. @param {any} doc @param {string} id @param {string} texto */
 function escribirCifra(doc, id, texto) {
   const el = elemento(doc, id);
-  escribir(el, texto);
+  if (/^\d+$/.test(texto)) contar(el, Number(texto)); else fijarTexto(el, texto);
   marcar(el, 'hm-sd', texto === SIN_DATO || texto === CARGANDO);
 }
 
@@ -133,6 +135,7 @@ export function pintarProyectos(doc, resumen) {
 export function pintarCargando(doc) {
   for (const id of ['home-c-decide', 'home-c-trabajando', 'home-op-trabajando', 'home-op-decide', ...ID_CONTEO.map(([, id]) => id)]) escribirCifra(doc, id, CARGANDO);
   pintarLinea(doc, null, null);
+  pintarFranjaCargando(doc);
   const lista = elemento(doc, 'home-proyectos');
   if (FIRMAS.get(lista) !== CARGANDO || lista.lastElementChild === null) {
     reemplazar(doc, lista, [nuevo(doc, 'li', ['hm-fila', 'hm-vacio'], CARGANDO)]);

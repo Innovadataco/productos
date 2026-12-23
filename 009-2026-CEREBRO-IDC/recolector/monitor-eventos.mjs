@@ -1,5 +1,5 @@
 /**
- * Eventos de `monitor.json` (contrato `monitor-2`) y del historial: PURO, sobre lo que ya leyo la corrida.
+ * Eventos de `monitor.json` (contrato `monitor-3`) y del historial: PURO, sobre lo que ya leyo la corrida.
  * Dos salidas del mismo origen: la tira del contrato (sin `ms`, con `hace_min`, `de`/`para` y un id propio) y los
  * eventos del historial (con `ms` exacto y el rol de la senal). Nunca un sha, una ruta ni un id de sesion; el titulo
  * pasa por `enmascararTexto`, y los de [008] y los de roles de Inversiones no llevan titulo ni salen del historial.

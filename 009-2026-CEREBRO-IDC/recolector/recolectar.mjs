@@ -157,11 +157,13 @@ async function guardarSesionesEn(dir, estado) {
  *   queda en `deps.registrar` para la lectura de sesiones. Sin el, las `deps` son las de siempre (`principal.mjs`).
  *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y
  *   SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
+ *   `leerTokens(ahoraMs)` (solo el residente, que crea el contador de `tokens.mjs`): el campo `tokens` de `monitor.json`; sin el (corrida de
+ *   una vez), `tokens` es `null` («sin dato»): una corrida de una vez no tiene memoria donde acumular el mes.
  *   El lector de programadas se crea aqui, una vez por proceso: su cache de 60 s vive tanto como las `deps`.
  *   `config.nombreDueno` (`--nombre-dueno`, `null` si falta): `deps.limpiaNombre` (o `null`) y `deps.avisoSinNombre` (`limpiaNombre === null`); el aviso de log
  *   NO sale de aqui, sino del arranque del programa (`principal.mjs`, `residente.mjs`).
  */
-export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl }) {
+export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, leerTokens }) {
   const repos = {
     codigo: { ruta: config.repoCodigo, ref: REFERENCIAS.codigo },
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
@@ -194,6 +196,7 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     guardarHistorial: historial.guardar,
     leerTablero: () => leerTableroOpcional(config, avisar),
     leerProgramadas: (ahoraMs) => programadas.leer(ahoraMs),
+    ...(typeof leerTokens === 'function' ? { leerTokens } : {}),
   };
 }
 

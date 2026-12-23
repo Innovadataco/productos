@@ -54,7 +54,7 @@ const archivos = readdirSync(DIR).filter((n) => n.endsWith('.mjs')).sort();
 
 test('portable: sitio/esquema/ tiene exactamente los módulos del contrato (los cuatro de la foto y los del monitor) y nada más', () => {
   assert.deepEqual(readdirSync(DIR).sort(), [
-    'delta.mjs', 'esquema.mjs', 'json-estricto.mjs', 'marcas.mjs', 'monitor-esquema.mjs', 'validar-monitor.mjs', 'validar.mjs',
+    'delta.mjs', 'esquema.mjs', 'fecha-bogota.mjs', 'json-estricto.mjs', 'marcas.mjs', 'monitor-esquema.mjs', 'validar-monitor.mjs', 'validar.mjs',
   ]);
 });
 

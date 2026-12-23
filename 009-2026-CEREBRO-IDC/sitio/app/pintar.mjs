@@ -11,6 +11,7 @@ import {
 } from './dom.mjs';
 import { pintarGrafo, vaciarGrafo } from './grafo-pintar.mjs';
 import { cerrarPanel } from './panel.mjs';
+import { pintarConteo } from './plegable.mjs';
 
 /** Filas de la lista cronológica a la vista antes de «Ver más» (FORMA §9b.4). */
 export const FILAS_VISIBLES = 20;
@@ -148,14 +149,38 @@ function estadoLista(doc) {
   return est;
 }
 
+/** Claves de las filas de la última foto, por documento (null = aún no hay foto: la primera carga no anima) y cuál clase de entrada toca. @type {WeakMap<object, {claves: Set<string> | null, turno: number}>} */
+const ENTRADAS = new WeakMap();
+const CLASES_ENTRADA = Object.freeze(['entra-a', 'entra-b']);
+
+/**
+ * Marca con `entra-a`/`entra-b` (se alternan para poder repetir la animación) solo la fila de un evento que no estaba en la
+ * foto anterior. La primera foto, y la primera tras un error, no marcan nada.
+ * @param {any} doc @param {any} contenedor @param {ReadonlyArray<{clave: string}>} filas @param {boolean} hayFoto
+ */
+function marcarEntradas(doc, contenedor, filas, hayFoto) {
+  const est = ENTRADAS.get(doc) ?? { claves: null, turno: 0 };
+  filas.forEach((f, i) => {
+    const li = contenedor.children[i];
+    for (const c of CLASES_ENTRADA) fijarClase(li, c, false);
+    if (est.claves === null || est.claves.has(f.clave)) return;
+    fijarClase(li, CLASES_ENTRADA[est.turno], true);
+    est.turno = 1 - est.turno;
+  });
+  est.claves = hayFoto ? new Set(filas.map((f) => f.clave)) : null;
+  ENTRADAS.set(doc, est);
+}
+
 /**
  * @param {any} doc
  * @param {{filas: ReadonlyArray<any>, sinEventos: string | null}} consola
+ * @param {boolean} [hayFoto] sin foto (cargando o error) no se marcan entradas y la siguiente carga cuenta como primera
  */
-function pintarConsola(doc, consola) {
+function pintarConsola(doc, consola, hayFoto = true) {
   const contenedor = elemento(doc, 'filas');
   ajustar(contenedor, consola.filas.length, () => crearFila(doc, contenedor));
   consola.filas.forEach((f, i) => pintarFila(contenedor.children[i], f));
+  marcarEntradas(doc, contenedor, consola.filas, hayFoto);
   const vacia = elemento(doc, 'consola-vacia');
   poner(vacia, consola.sinEventos ?? '');
   fijarClase(vacia, 'oculto', consola.sinEventos === null);
@@ -164,13 +189,23 @@ function pintarConsola(doc, consola) {
 }
 
 /**
+ * Si el foco está en el botón de un plegable que va a desaparecer, lo pasa a la columna lateral (display: none lo dejaría en el cuerpo).
+ * @param {any} doc
+ * @param {string} seccion
+ */
+function soltarFoco(doc, seccion) {
+  if (doc.activeElement === elemento(doc, `${seccion}-boton`)) elemento(doc, 'lateral').focus?.({ preventScroll: true });
+}
+
+/**
  * Lista de ítems (mensajes entre sesiones, BANDEJA): cada uno con su cabecera y, si lo hay, su texto (un mensaje entre
  * sesiones no tiene: es solo «hora · de → para»).
  * @param {any} doc
  * @param {{seccion: string, lista: string}} ids
  * @param {ReadonlyArray<{cabecera: string, texto: string}>} items
+ * @param {boolean} [hayFoto] sin foto el conteo del botón queda vacío (no se inventa un 0)
  */
-function pintarItems(doc, { seccion, lista }, items) {
+function pintarItems(doc, { seccion, lista }, items, hayFoto = true) {
   const contenedor = elemento(doc, lista);
   ajustar(contenedor, items.length, () => {
     const item = nuevo(doc, 'li', 'item');
@@ -183,7 +218,9 @@ function pintarItems(doc, { seccion, lista }, items) {
     poner(contenedor.children[i].children[1], it.texto);
     fijarClase(contenedor.children[i].children[1], 'oculto', it.texto === '');
   });
+  if (items.length === 0) soltarFoco(doc, seccion);
   fijarClase(elemento(doc, seccion), 'oculto', items.length === 0);
+  pintarConteo(doc, seccion, hayFoto ? items.length : null);
 }
 
 /**
@@ -244,9 +281,9 @@ export function pintarSinFoto(doc, estado, tiempoReal = false) {
   poner(elemento(doc, 'estado-vivo'), estado === 'error' ? ESTADO_SIN_DATOS : '');
   const habiaPanel = cerrarPanel(doc);
   vaciarGrafo(doc);
-  pintarConsola(doc, { filas: [], sinEventos: null });
-  pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' }, []);
-  pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' }, []);
+  pintarConsola(doc, { filas: [], sinEventos: null }, false);
+  pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' }, [], false);
+  pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' }, [], false);
   estadoPagina(doc, `estado-${estado}`);
   // cerrarPanel dejó el foco en #mapa, que este estado oculta: pasa al título de la página.
   if (habiaPanel) elemento(doc, 'titulo-pagina').focus?.({ preventScroll: true });

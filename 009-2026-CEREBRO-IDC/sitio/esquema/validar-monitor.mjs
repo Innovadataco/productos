@@ -1,14 +1,15 @@
-// Validador de `monitor.json` (esquema `monitor-2`) y de los archivos del historial del monitor (009).
+// Validador de `monitor.json` (esquema `monitor-3`) y de los archivos del historial del monitor (009).
 // Texto crudo -> {ok, monitor} o {ok:false, codigo}. Solo revisa la FORMA y las reglas de [008]: el texto
 // libre pasa con tope de largo. Se apoya en el analizador estricto de la foto (`json-estricto.mjs`): claves
 // duplicadas, controles y profundidad se rechazan igual, y un campo de más es CAMPO.
 // Portable: sin node:, sin estado de módulo.
 import { analizar } from './json-estricto.mjs';
 import { esGenerada } from './esquema.mjs';
+import { bogotaDe, diasDelMes } from './fecha-bogota.mjs';
 import {
   MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
-  LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV,
+  LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -33,12 +34,15 @@ const rechazo = (codigo) => Object.freeze({ ok: false, codigo });
 const hoja = (k, reglas = {}) => Object.freeze({ k, nulo: false, ...reglas });
 const objeto = (campos, verificar) => Object.freeze({ k: 'objeto', campos: Object.freeze(campos), verificar });
 const arreglo = (item, max, min = 0) => Object.freeze({ k: 'arreglo', item, max, min });
+/** Un campo que admite varias formas: `elegir` dice cuál según el nodo (sin mezclar campos de una y otra). */
+const variante = (formas, elegir, reglas = {}) => Object.freeze({ k: 'variante', formas: Object.freeze(formas), elegir, nulo: false, ...reglas });
 
 const CONJUNTOS = new Map(Object.entries(LISTAS_MONITOR).map(([nombre, valores]) => [nombre, new Set(valores)]));
 const MONITOR_TOPE_ID = 12;
 const TIENE_008 = /(^|[^0-9])008([^0-9]|$)/;
 const RE_ISO = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})$/;
 const RE_FECHA = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+const RE_MES = /^([0-9]{4})-([0-9]{2})$/;
 const MESES = 12;
 const DIAS_MAX = 31;
 const HORAS = 24;
@@ -58,11 +62,17 @@ const esIsoConZona = (valor) => {
   return m !== null && entre(m[2], 1, MESES) && entre(m[3], 1, DIAS_MAX) && entre(m[4], 0, HORAS - 1) && entre(m[5], 0, MINUTOS - 1);
 };
 
-const FORMATOS = Object.freeze({ generada: esGenerada, iso: esIsoConZona, fecha: esFecha });
+const esMes = (valor) => {
+  const m = RE_MES.exec(valor);
+  return m !== null && entre(m[2], 1, MESES);
+};
+
+const FORMATOS = Object.freeze({ generada: esGenerada, iso: esIsoConZona, fecha: esFecha, mes: esMes });
 
 const lista = (nombre, nulo = false) => hoja('texto', { lista: nombre, nulo });
 const libre = (max, nulo = false) => hoja('texto', { max, nulo });
 const formato = (nombre, nulo = false) => hoja('texto', { formato: nombre, nulo });
+const tokensEntero = () => entero(RANGOS_MONITOR.tokens);
 const entero = (rango, nulo = false) => hoja('entero', { rango, nulo });
 
 const RE_RUTA = /(~|\/(Users|private|home|var|tmp|opt|etc|Volumes))\//;
@@ -164,12 +174,48 @@ const PROYECTO = objeto({
   textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
 });
 
+// ---- tokens (monitor-3): solo agregados; sin sesión, id, ruta, proyecto ni modelo ----
+const clasesDeTokens = () => Object.fromEntries(TOKENS_CLASES.map((c) => [c, tokensEntero()]));
+const TOKENS_CALCULANDO = objeto({ fuente: lista('fuente_tokens'), calculando: hoja('verdadero') });
+const TOKENS_COMPLETO = objeto({
+  fuente: lista('fuente_tokens'),
+  ahora_por_minuto: tokensEntero(),
+  hoy: objeto({
+    fecha: formato('fecha'),
+    total: tokensEntero(),
+    por_hora: arreglo(tokensEntero(), TOKENS_HORAS, TOKENS_HORAS),
+    clases: objeto(clasesDeTokens()),
+  }),
+  mes: objeto({ mes: formato('mes'), total: tokensEntero(), por_dia: arreglo(tokensEntero(), TOKENS_DIAS_MAX, TOKENS_DIAS_MIN) }),
+  sin_leer: entero(RANGOS_MONITOR.tokens_sin_leer),
+  ultimo_dato: formato('iso', true),
+});
+const TOKENS = variante([TOKENS_COMPLETO, TOKENS_CALCULANDO], (nodo) => (nodo.pares.some(([k]) => k === 'calculando') ? 1 : 0), { nulo: true });
+
+const suma = (lista) => lista.reduce((a, b) => a + b, 0);
+
+/** Las reglas cruzadas de `tokens` completo: suma, día y mes de Bogotá de `generado`, y lo que está por venir en 0. */
+function revisarTokens(m) {
+  const t = m.tokens;
+  if (t === null || t.calculando === true) return;
+  const { anio, mes, dia, hora } = bogotaDe(m.generado);
+  const dosCifras = (n) => String(n).padStart(2, '0');
+  const mesTexto = `${anio}-${dosCifras(mes)}`;
+  if (t.hoy.fecha !== `${mesTexto}-${dosCifras(dia)}` || t.mes.mes !== mesTexto) rechazar('CONDICION');
+  if (t.mes.por_dia.length !== diasDelMes(anio, mes)) rechazar('CONDICION');
+  const clases = TOKENS_CLASES.map((c) => t.hoy.clases[c]);
+  if (suma(t.hoy.por_hora) !== t.hoy.total || suma(clases) !== t.hoy.total) rechazar('CONDICION');
+  if (suma(t.mes.por_dia) !== t.mes.total || t.mes.por_dia[dia - 1] !== t.hoy.total) rechazar('CONDICION');
+  if (t.hoy.por_hora.slice(hora + 1).some((v) => v !== 0) || t.mes.por_dia.slice(dia).some((v) => v !== 0)) rechazar('CONDICION');
+}
+
 /** Ids únicos, y todo evento nombra un proyecto que está en la lista (o ninguno). */
 function revisarCruces(m) {
   const ids = new Set(m.proyectos.map((p) => p.id));
   if (ids.size !== m.proyectos.length) rechazar('CONDICION');
   if (new Set(m.eventos.map((e) => e.id)).size !== m.eventos.length) rechazar('CONDICION');
   if (m.eventos.some((e) => e.proyecto !== null && !ids.has(e.proyecto))) rechazar('CONDICION');
+  revisarTokens(m);
 }
 
 // `decide_direccion` admite null («sin dato»: sin marca configurada); los demás contadores son siempre enteros.
@@ -196,6 +242,8 @@ export const ESTRUCTURA_MONITOR = objeto({
   // null = «sin dato» (sin fuente configurada o una fuente que no se pudo leer); [] = se leyó y no hay tareas.
   programadas: Object.freeze({ ...arreglo(PROGRAMADA, MONITOR_PROGRAMADAS_MAX), nulo: true }),
   pulso: arreglo(entero(RANGOS_MONITOR.conteo), MONITOR_PULSO_LARGO, MONITOR_PULSO_LARGO),
+  // null = «sin dato» (las transcripciones no se pudieron leer); {fuente, calculando: true} mientras corre la primera pasada.
+  tokens: TOKENS,
 }, revisarCruces);
 
 /** Estructura del archivo de un día del historial. */
@@ -224,6 +272,7 @@ function revisarTexto(valor, descripcion) {
 
 function revisarHoja(nodo, descripcion) {
   if (nodo.tipo === 'nulo') return descripcion.nulo ? null : rechazar('TIPO');
+  if (descripcion.k === 'verdadero') return nodo.tipo === 'booleano' && nodo.valor === true ? true : rechazar('TIPO');
   if (descripcion.k === 'entero') return revisarEntero(nodo, descripcion);
   if (descripcion.k === 'texto' && nodo.tipo === 'texto') return revisarTexto(nodo.valor, descripcion);
   if (descripcion.k === 'booleano' && nodo.tipo === 'booleano') return nodo.valor;
@@ -252,6 +301,7 @@ function revisar(nodo, descripcion) {
   if (descripcion.nulo === true && nodo.tipo === 'nulo') return null;
   if (descripcion.k === 'objeto') return revisarObjeto(nodo, descripcion);
   if (descripcion.k === 'arreglo') return revisarArreglo(nodo, descripcion);
+  if (descripcion.k === 'variante') return nodo.tipo === 'objeto' ? revisarObjeto(nodo, descripcion.formas[descripcion.elegir(nodo)]) : rechazar('TIPO');
   return revisarHoja(nodo, descripcion);
 }
 

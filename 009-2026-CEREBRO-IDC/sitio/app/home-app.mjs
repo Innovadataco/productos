@@ -8,6 +8,7 @@ import { MS_MINUTO } from './hora.mjs';
 import { crearCicloMonitor } from './monitor-ciclo.mjs';
 import { resumenProyectos, cifrasDeMonitor, anuncioDeCambio, ESTADO_DATOS } from './home-modelo.mjs';
 import { pintarReloj, pintarCifras, pintarProyectos, pintarContinuar, pintarCargando, pintarAnuncio } from './home-pintar.mjs';
+import { pintarFranjaTokens } from './tokens-inicio.mjs';
 
 /**
  * @typedef {object} EntornoHome
@@ -33,10 +34,11 @@ function crearPintor(doc) {
     if (aviso !== '') pintarAnuncio(doc, aviso);
   };
   return {
-    sinDato() { pintarCifras(doc, null); pintarProyectos(doc, null); cambiar(ESTADO_DATOS.SIN_DATO); },
+    sinDato() { pintarCifras(doc, null); pintarProyectos(doc, null); pintarFranjaTokens(doc, null); cambiar(ESTADO_DATOS.SIN_DATO); },
     conMonitor(monitor) {
       pintarCifras(doc, cifrasDeMonitor(monitor));
       pintarProyectos(doc, resumenProyectos(monitor.proyectos));
+      pintarFranjaTokens(doc, monitor.tokens);
       cambiar(ESTADO_DATOS.DATO);
     },
   };

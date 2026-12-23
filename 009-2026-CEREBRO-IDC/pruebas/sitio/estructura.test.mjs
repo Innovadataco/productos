@@ -13,22 +13,24 @@ const CSS = readFileSync(join(SITIO, 'estilos/pagina.css'), 'utf8');
 
 /** Lo único que se publica de F3 en `sitio/` (más `esquema/`, que es de F2). */
 const PERMITIDOS = [
-  '_headers', 'index.html', 'monitor.html', 'home.html', 'estilos/pagina.css', 'estilos/monitor.css', 'estilos/barra-nav.css', 'estilos/home.css',
-  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs',
+  '_headers', 'index.html', 'monitor.html', 'home.html', 'estilos/pagina.css', 'estilos/monitor.css', 'estilos/barra-nav.css', 'estilos/home.css', 'estilos/tokens.css',
+  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/fecha-bogota.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs',
   'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/dom.mjs', 'app/foto.mjs',
   'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-decide.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
   'app/grafo-modelo.mjs', 'app/grafo-panel.mjs', 'app/grafo-pintar.mjs', 'app/grafo-rutas.mjs', 'app/grafo-tabla.mjs', 'app/grafo-texto.mjs',
   'app/barra-nav.mjs', 'app/barra-nav-modelo.mjs', 'app/barra-nav-vista.mjs', 'app/home-app.mjs', 'app/home-modelo.mjs', 'app/home-pintar.mjs', 'app/home-principal.mjs',
   'app/hora.mjs', 'app/monitor-app.mjs', 'app/monitor-bandas.mjs', 'app/monitor-ciclo.mjs', 'app/monitor-dom.mjs', 'app/monitor-lateral.mjs', 'app/monitor-modelo.mjs', 'app/monitor-panel.mjs', 'app/monitor-pintar.mjs', 'app/monitor-principal.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/tableros.mjs', 'app/textos.mjs', 'app/ultimo-tablero.mjs', 'app/util.mjs', 'app/vista.mjs',
+  // rediseño 22-12: tokens, plegables y números que cuentan
+  'app/numeros.mjs', 'app/plegable.mjs', 'app/tokens-ahora.mjs', 'app/tokens-app.mjs', 'app/tokens-clases.mjs', 'app/tokens-formato.mjs', 'app/tokens-inicio.mjs', 'app/tokens-lectura.mjs', 'app/tokens-modelo.mjs', 'app/tokens-pintar.mjs',
 ];
 
 test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imágenes ni foto.json)', () => {
   assert.deepEqual(fueraDeLista(listarArchivos(SITIO), PERMITIDOS), []);
 });
 
-test('en esquema/ solo se admiten los 7 archivos del esquema: cualquier otro falla', () => {
+test('en esquema/ solo se admiten los 8 archivos del esquema: cualquier otro falla', () => {
   const base = listarArchivos(SITIO);
-  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
+  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/fecha-bogota.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
   for (const intruso of ['esquema/x.js', 'esquema/foto.json', 'esquema/sub/validar.mjs', 'esquema/validar.mjs.bak', 'esquema/', 'foto.json']) {
     assert.deepEqual(fueraDeLista([...base, intruso], PERMITIDOS), [intruso], intruso);
   }
@@ -42,11 +44,11 @@ test('index.html: doctype, lang es, charset, viewport, título exacto', () => {
   assert.match(HTML, /<title>Cerebro IDC · Control de operación<\/title>/);
 });
 
-test('index.html: sus dos scripts de módulo (la página y la barra), sus dos hojas, y nada más que cargue recursos', () => {
+test('index.html: sus dos scripts de módulo (la página y la barra), sus tres hojas (la de tokens antes de la barra), y nada más que cargue recursos', () => {
   assert.equal((HTML.match(/<script\b/g) ?? []).length, 2);
   assert.match(HTML, /<script type="module" src="app\/principal\.mjs"><\/script>\n<script type="module" src="app\/barra-nav\.mjs"><\/script>/);
-  assert.equal((HTML.match(/<link\b/g) ?? []).length, 2);
-  assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">\n<link rel="stylesheet" href="estilos\/barra-nav\.css">/);
+  assert.equal((HTML.match(/<link\b/g) ?? []).length, 3);
+  assert.match(HTML, /<link rel="stylesheet" href="estilos\/pagina\.css">\n<link rel="stylesheet" href="estilos\/tokens\.css">\n<link rel="stylesheet" href="estilos\/barra-nav\.css">/);
   assert.equal(/\s(?:src|href|data|action|poster)\s*=/.test(HTML.replace(/<script[^>]*>|<link[^>]*>|<form method="post" action="\/logout">|<a class="saltar" href="#principal">|<a class="saltar" href="#consola">|<a href="monitor\.html">/g, '')), false);
 });
 
@@ -137,7 +139,7 @@ test('CSS: media query horizontal (orientation: landscape, 1024 × 600 o más) c
   for (const id of ['\\.mapa', '\\.consola']) assert.match(bloque, new RegExp(`${id}\\s*\\{[^}]*min-height:\\s*0;[^}]*overflow-y:\\s*auto`), id);
   assert.match(bloque, /\.panel\.lista\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
   assert.match(bloque, /\.items\s*\{[^}]*max-height:\s*none/);
-  assert.match(bloque, /#mensajes\.oculto ~ #bandeja\s*\{[^}]*grid-row:\s*2 \/ 4/);
+  assert.match(bloque, /\.lateral\s*\{[^}]*grid-column:\s*3;[^}]*grid-row:\s*2 \/ 4;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/, 'tokens, mensajes y BANDEJA: una sola columna que desplaza por dentro');
   assert.equal(/--grafo-fuente|font-size/.test(bloque), false, 'la letra no cambia en horizontal');
   // La columna de 520 px sigue fuera de la media query: vertical y apaisado bajo no cambian.
   assert.match(CSS.replace(MEDIA, ''), /\.pagina\s*\{[^}]*max-width:\s*520px/);
