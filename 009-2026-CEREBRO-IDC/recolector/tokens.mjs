@@ -32,6 +32,7 @@ const PRESUPUESTO_PASADA_BYTES = 32 * 1024 * 1024;
 const REINTENTO_RECUPERAR_MS = 10 * 60 * 1000;
 const PRESUPUESTO_SEGUIMIENTO_BYTES = 64 * 1024 * 1024;
 const AVISO_TOKENS = 'aviso: tokens no disponibles';
+const AVISO_HISTORIA = 'aviso: tokens historia ilegible';
 const AVISO_CORTADA = 'aviso: tokens pasada cortada por memoria';
 
 /**
@@ -118,6 +119,7 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
   /** Las cifras del mes con los roles resueltos y la historia por dia; con la pasada completa, agrega a la historia los dias cerrados. */
   async function cifras(ahoraMs, contexto) {
     const h = await leerHistoria(historia);
+    if (!h.ok) registrar(AVISO_HISTORIA); // la pagina pasa a «sin datos completos»: que no sea en silencio
     const base = h.ok ? h.valor : SIN_HISTORIA;
     const horasLeidas = historiaHora === null ? null : await leerHoras(historiaHora);
     const rolDe = crearRolDe(contexto, e.lector.indicios);

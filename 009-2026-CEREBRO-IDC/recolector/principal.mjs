@@ -20,6 +20,14 @@ const LINEA_RESIDENTE_ACTIVO = 'tokens no reconstruidos · el recolector esta en
 /** La fecha pedida no puede ser futura ni de mas de este numero de dias atras (lo que muestra la pagina: 60 dias). */
 const DIAS_MAX_RECONSTRUIR = 60;
 const LINEA_FECHA_FUERA = 'tokens no reconstruidos · la fecha pedida es futura o de mas de 60 dias atras';
+/** Una linea fija por codigo de falla de la reconstruccion (nunca rutas ni ids). */
+const MOTIVOS_FALLA = Object.freeze({
+  CONFIG: 'tokens no reconstruidos · configuracion incompleta',
+  SESIONES: 'tokens no reconstruidos · no se pudo leer sesiones.log',
+  LECTURA: 'tokens no reconstruidos · lectura incompleta de las transcripciones (archivos sin leer o memoria)',
+  HISTORIA: 'tokens no reconstruidos · no se pudo escribir la historia',
+  OTRO: 'tokens no reconstruidos · falla no clasificada',
+});
 const LINEA_SIN_CANDADO = 'tokens no reconstruidos · no se pudo tomar el candado del recolector';
 
 /**
@@ -68,7 +76,7 @@ async function reconstruir(config, { ahoraMs, escribir, pid }) {
   }
   try {
     const r = await reconstruirTokens({ config, ahoraMs });
-    if (!r.ok) return 1;
+    if (!r.ok) { escribir(MOTIVOS_FALLA[r.codigo] ?? MOTIVOS_FALLA.OTRO); return 1; }
     const horas = r.valor.horas === undefined ? '' : ` · horas: ${r.valor.horas}`;
     escribir(`tokens reconstruidos · días: ${r.valor.dias}${horas} · conversaciones: ${r.valor.conversaciones} · roles: ${r.valor.roles}`);
     return 0;

@@ -69,7 +69,7 @@ test('si la reconstrucción falla (sin sesiones.log) no deja su candado colgado'
     assert.equal(await ejecutar(p.argv, { ahoraMs: HOY, pid: PID_PROPIO, escribir: (l) => salida.push(l) }), 1);
     assert.equal(fs.existsSync(p.candado), false, 'liberado aunque falló');
     assert.equal(fs.existsSync(p.historia), false);
-    assert.deepEqual(salida, []);
+    assert.deepEqual(salida, ['tokens no reconstruidos · no se pudo leer sesiones.log'], 'motivo fijo, sin rutas ni ids');
   });
 });
 

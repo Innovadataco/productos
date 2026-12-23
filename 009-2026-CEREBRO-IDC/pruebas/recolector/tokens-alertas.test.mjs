@@ -111,3 +111,10 @@ test('las alertas se recortan a las 300 más recientes (el validador rechaza má
   assert.equal(r.alertas.length, 300, 'hay más de 300 y se quedan 300');
   assert.equal(r.alertas[0].hora, '2026-12-17T23', 'las más recientes primero');
 });
+
+test('un rol con una alerta en los 7 días no va en sin_base aunque ahora tenga menos de 6 horas de base reciente', () => {
+  // la alerta es de hace 100 h; su base son 6 horas de hace 170 a 175 h, que ya salieron de la ventana de «ahora»
+  const r = calcular({ lider: horasDe([[100, 600], ...Array.from({ length: 6 }, (_, i) => [170 + i, 100])]) });
+  assert.deepEqual(r.alertas.map((a) => a.hora), [textoHora(AHORA - 100)]);
+  assert.deepEqual(r.sinBase, []);
+});
