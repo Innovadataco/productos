@@ -10,7 +10,7 @@
 # Los de __DESTINO_SSH__ y /__RAIZ_DEL_VPS__ llevan los valores del ESTADO privado: el destino de ssh (<destino-ssh>) y
 # la raíz de 008 en el VPS (<raíz-del-vps>, ruta absoluta simple, sin .. ni espacios).
 
-# OBLIGATORIA · destino de ssh con clave sin passphrase (la misma que usa la prueba de restauración).
+# OBLIGATORIA · destino de ssh con la clave DEDICADA de «Antes de instalar» (la de instalar-series-diarias.md), sin passphrase, NO la de la prueba de restauración (esa no tiene restricción). Con usuario root.
 INV_SSH_DESTINO=__DESTINO_SSH__
 
 # OBLIGATORIA · raíz de 008 en el VPS; el script corre <raíz>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series.
@@ -19,7 +19,7 @@ INV_RAIZ_VPS=/__RAIZ_DEL_VPS__
 # OBLIGATORIA · clon dedicado del Mac (la carpeta que contiene 008-2026-INVERSIONES), fijo en un sha verde de main.
 INV_CLON_MAC=__CLON_MAC__
 
-# OPCIONAL · si | no (por omisión no): si | no antepone «sudo -n» al comando remoto.
+# OPCIONAL · si | no (por omisión no): con la llave de root va `no`; `si` antepone «sudo -n» al comando remoto y no tiene efecto con command= forzado.
 INV_VPS_SUDO=no
 
 # OBLIGATORIA · carpeta de estado (últimas cargas; la crea el script, la que ya exista debe ser 700).

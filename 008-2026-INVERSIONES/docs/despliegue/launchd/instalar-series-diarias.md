@@ -32,7 +32,7 @@ Estas condiciones se cumplen **antes** de la sección 1. Las pone el **Líder** 
    - Los archivos de `008-2026-INVERSIONES` que root ejecuta o lee son de root y sin escritura de grupo ni otros.
    - `ClientAlive` y el endurecimiento de sshd son de la capa común del Líder y no bloquean esta SPEC.
 4. **Por qué.** Con la clave de la prueba de restauración (sin restricción), cualquier proceso del usuario del Mac podría correr otros comandos de la vía B (decretos, Trii…). La clave dedicada con `restrict,command=` lo cierra en el servidor.
-5. **En el Mac.** El destino de `ssh` (`INV_SSH_DESTINO`) puede ser un alias de `~/.ssh/config` que fije esa clave dedicada (`IdentityFile`, `IdentitiesOnly yes`); es una sugerencia, no está probada aquí.
+5. **En el Mac.** El destino de `ssh` (`INV_SSH_DESTINO`) puede ser un alias de `~/.ssh/config` que fije esa clave dedicada y el usuario de la llave (`User root`, `IdentityFile`, `IdentitiesOnly yes`); es una sugerencia, no está probada aquí.
 
 ## 0. Antes de empezar
 
@@ -165,6 +165,7 @@ Lo demás (clon, `~/.config/inv-008/series-diarias.conf`, la carpeta de estado y
 - **IPC de diciembre:** el nombre del anexo del DANE para diciembre (`dic`) **no está verificado**; ene a nov de 2026 sí. Si aparece un 404 persistente en enero para el mes de diciembre, se revisa la abreviatura antes de culpar al DANE.
 
 ---
+> v1.3 · 2026-12-23 · 00:31 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-timeout`) · INV-SPEC-24 (alcance ampliado por Fábrica Inv): el destino de ssh de la llave de root lleva `User root` en el alias; la plantilla de configuración ya no dice que la clave es la de la prueba de restauración
 > v1.2 · 2026-12-23 · 00:08 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-timeout`) · INV-SPEC-24: la línea de `authorized_keys` de la llave de las series lleva `/usr/bin/timeout -k 30 <N>` (marcador, sin cifra), va en root, sin `sudo` ni sudoers; lo común remite a la guía de esperados
 > v1.1 · 2026-12-21 · 00:43 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-mac`) · revisión del PR 2 (code-reviewer y security-reviewer): condiciones antes de instalar (clave SSH dedicada con `restrict,command`, sudoers exacto), `npm ci --ignore-scripts`, carpetas 700, PATH reducido a node 22, `/usr/bin` y `/bin` y `Umask` 63, rc=3 = «revisar si entró todo» (no se anota), el log solo trae rc y conteos de la salida remota, corrida colgada, BanRep sin enfriamiento, 404 del IPC pasado el día 20
 > v1.0 · 2026-12-21 · 00:25 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-mac`) · guía de instalación de la tarea diaria de series (D-040): clon fijo, configuración 600, prueba en seco, plist, launchctl, salidas y advertencias
