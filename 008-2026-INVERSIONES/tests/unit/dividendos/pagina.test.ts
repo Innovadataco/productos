@@ -9,9 +9,10 @@ import { resultadosFicticios } from "./apoyo/panel.ficticio";
 
 const exigirDueno = vi.hoisted(() => vi.fn());
 const datosDividendos = vi.hoisted(() => vi.fn());
+const datosEsperados = vi.hoisted(() => vi.fn());
 vi.mock("@/auth/sesion", () => ({ exigirDueno }));
 vi.mock("@/lib/db", () => ({ db: { soy: "la base" } }));
-vi.mock("@/app/dividendos/datos", () => ({ datosDividendos }));
+vi.mock("@/app/dividendos/datos", () => ({ datosDividendos, datosEsperados }));
 
 import PaginaDividendos from "@/app/dividendos/page";
 
@@ -26,11 +27,13 @@ async function pantalla(h?: string | string[]): Promise<HTMLElement> {
 beforeEach(() => {
   exigirDueno.mockResolvedValue({ id: "u-4613", email: "dueno@ejemplo.invalid", rol: "DUENO" });
   datosDividendos.mockResolvedValue(VISTA);
+  datosEsperados.mockResolvedValue({ tipo: "OK", filas: [], aviso: null, vacio: "x" });
 });
 afterEach(() => {
   vi.restoreAllMocks();
   exigirDueno.mockReset();
   datosDividendos.mockReset();
+  datosEsperados.mockReset();
 });
 
 describe("src/app/dividendos/page.tsx", () => {

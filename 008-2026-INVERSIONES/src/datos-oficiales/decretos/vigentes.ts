@@ -17,7 +17,9 @@ export const DECRETOS_QUE_CUENTAN = Object.freeze({ reemplazadoEn: null, anulada
 
 /**
  * DIV-USD · los decretos que cuentan, por moneda. Una cifra en pesos (sumar, comparar con lo cobrado o con Yahoo, proyectar, un veredicto) lee
- * SOLO `DECRETOS_EN_PESOS`: un decreto en USD no se convierte (no hay TRM inventada) y no entra a ninguna cuenta en pesos. Lo que se muestra
+ * SOLO `DECRETOS_EN_PESOS`: un decreto en USD no entra a ninguna cuenta en pesos (caja, totales, proyección). El USD se convierte solo para
+ * los movimientos esperados, con la TRM oficial de la fecha de pago (si aún no hay la del día, la última anterior, marcada provisional);
+ * eso vive en los esperados, no aquí. Lo que se muestra
  * aparte, en dólares, lee `DECRETOS_EN_USD`. Quien lea decretos sin uno de los dos lo declara en la lista corta de
  * tests/unit/datos-oficiales/decretos/lecturas-en-pesos.candado.test.ts.
  */

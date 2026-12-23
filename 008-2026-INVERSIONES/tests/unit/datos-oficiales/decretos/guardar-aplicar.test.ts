@@ -20,7 +20,9 @@ const DECRETO: DecretoLeido = {
   fechaEx: dia("2021-04-14"), fechaPago: dia("2021-04-21"), referencia: "sfc:FICT-4613", anulada: false, nota: null,
 };
 const RESUELTO: DecretoResuelto = { instrumentoId: "ins-a", fila: { decreto: DECRETO, crudo: { especie: "FICTA" } } };
-const entrada = (resueltos: readonly DecretoResuelto[] = [RESUELTO]): EntradaGuardar => ({ usuarioId: "u-1", sha256: "e".repeat(64), resueltos, llavero: LLAVERO });
+/** El recálculo es obligatorio y se inyecta: aquí, un doble que no hace nada (su contrato lo prueba guardar-recalcular.test.ts). */
+const SIN_RECALCULO = async (): Promise<void> => undefined;
+const entrada = (resueltos: readonly DecretoResuelto[] = [RESUELTO]): EntradaGuardar => ({ usuarioId: "u-1", sha256: "e".repeat(64), resueltos, llavero: LLAVERO, recalcular: SIN_RECALCULO });
 
 interface Opciones {
   readonly base?: string;

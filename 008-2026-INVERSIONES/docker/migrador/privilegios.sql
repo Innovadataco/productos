@@ -192,6 +192,13 @@
 -- inv_lectura no tiene nada de umbral_senal_version (ni SELECT, ni columnas): el Líder solo lee simulacion_guardada.
 -- Riesgo residual de inv_app con esta tabla: con su clave se pueden insertar versiones falsas firmadas como el DUENO (los disparadores del autor y de la versión lo limitan, no lo impiden) y ocupar los números de versión;
 -- no se puede fijar la fecha, ni editar, ni borrar. La versión falsa pasa a ser la vigente (la de mayor número).
+-- Movimientos esperados (INV-SPEC-18, tablas movimiento_esperado y parametro_esperados_version; migración 20261222030000_movimientos_esperados): una ESTIMACIÓN que no es caja ni entra a
+-- ningún total. inv_app LEE las dos con el SELECT general, INSERTa movimiento_esperado POR COLUMNA, 29 de las 33 (sin "calculadoEn", "reemplazadoEn", "movimientoRealId" ni "retencionDividendoId": nombrarlas da 42501) y
+-- actualiza solo "reemplazadoEn" (el retiro; el disparador inv_solo_retiro limita el UPDATE a esa marca, una vez, y un CONSTRAINT TRIGGER exige la versión siguiente al cerrar la
+-- transacción). De parametro_esperados_version, solo lee. Nunca DELETE, TRUNCATE ni REFERENCES, para ningún rol. inv_ia, inv_precios, inv_alertas e inv_lectura NO reciben NADA de las dos
+-- (su REVOKE ALL ON ALL TABLES, más abajo, ya las deja fuera y ninguna lista les da nada); si el ciclo diario de precios llega a escribir esperados, será otra migración y otra decisión.
+-- Riesgo residual de inv_app con movimiento_esperado: con su clave se pueden insertar esperados falsos (montos coherentes pero inventados, con una versión siguiente a la vigente y retirándola; la versión la exige el disparador de la secuencia y la clave, el de la clave natural) y
+-- retirar los vigentes con sucesora falsa; no se puede editar, borrar ni fechar (la hora la pone la base). Un esperado no es caja: ninguna cifra del sistema lo suma hasta la SPEC 20.
 -- inv_lectura (el rol de lectura del Líder, VB 04-12; lo crea crear-roles-prod.sh: NOLOGIN, sin clave, NOINHERIT, miembro de ningún rol): solo si el rol
 -- existe, como los demás. SELECT SOLO de simulacion_guardada: nada de otras tablas ni de la secuencia; del esquema, solo USAGE (lo dan el script de roles y este archivo, que lo vuelve a dar y lo comprueba).
 -- El Líder lo usa con SET ROLE desde psql, como cinturón contra un error suyo y no como frontera. Riesgo residual: con SET ROLE inv_lectura se leen todas
@@ -252,6 +259,12 @@ BEGIN
 
   -- Simulaciones guardadas (D-038): solo INSERT, por columna y sin "numero" ni "creadaEn" (los pone la base). Nada se edita ni se borra.
   GRANT INSERT (id, "usuarioId", "instrumentoId", nemotecnico, lado, cantidad, "precioLimite", comisionista, saldo, "fuentePrecio", "precioUsado", semilla, trayectorias, huella, formato, entradas, precio, versiones, resultado) ON TABLE public.simulacion_guardada TO inv_app;
+
+  -- Movimientos esperados (INV-SPEC-18; migración 20261222030000_movimientos_esperados): solo INSERT, por columna y sin "calculadoEn" (la pone la base: inv_solo_retiro), sin
+  -- "reemplazadoEn" (solo se actualiza: el retiro de la versión anterior), sin "movimientoRealId" (la SPEC 20; hoy CHECK IS NULL) y sin "retencionDividendoId" (nada la escribe hasta la SPEC 20, que la concederá). UPDATE solo de "reemplazadoEn". Nada se edita
+  -- ni se borra. parametro_esperados_version: inv_app solo la LEE (el SELECT general de arriba); una versión nueva la inserta el dueño de la base.
+  GRANT INSERT (id, tipo, clave, version, "instrumentoId", "tipoDividendo", "fechaAnuncio", cuota, "decretoId", "decretoVersion", estado, motivo, "fechaDerecho", "fechaPago", cantidad, "cantidadFija", "monedaDecreto", "valorPorAccion", bruto, "brutoCop", "retencionCop", "netoCop", "retencionOrigen", "retencionTasa", "trmValor", "trmDesde", provisional, "parametrosVersionId", "calculoVersion") ON TABLE public.movimiento_esperado TO inv_app;
+  GRANT UPDATE ("reemplazadoEn") ON TABLE public.movimiento_esperado TO inv_app;
 
 
   -- inv_precios: solo si el rol existe (desde la primera corrida de crear-roles-prod.sh). Sin él, el despliegue sigue igual.

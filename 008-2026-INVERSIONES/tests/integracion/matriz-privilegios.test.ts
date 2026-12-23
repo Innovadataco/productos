@@ -516,7 +516,7 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
   const NUEVA_ENTERA = "CREATE FUNCTION public.zz_entera_ficticia() RETURNS integer LANGUAGE sql AS 'SELECT 1'";
   const COMO_DUENO = (...sentencias: string[]): string[] => ["SET LOCAL ROLE inv_dueno", ...sentencias, "RESET ROLE"];
 
-  it("(t) funciones sanas: los 46 disparadores con ACL nulo (EXECUTE implícito a PUBLIC, medido) pasan; con REVOKE de PUBLIC (lo de producción) o GRANT a PUBLIC también; los de extensión no abortan", async () => {
+  it("(t) funciones sanas: los 49 disparadores con ACL nulo (EXECUTE implícito a PUBLIC, medido) pasan; con REVOKE de PUBLIC (lo de producción) o GRANT a PUBLIC también; los de extensión no abortan", async () => {
     await enRollback(db, async (tx) => {
       // Medición: tras el preludio los disparadores son de inv_dueno, con proacl NULL, y PUBLIC puede ejecutarlos (en el esquema, no como disparador).
       const medida = await tx.$queryRawUnsafe<{ n: number; nulos: number; duenos: string; ret: string; puede: boolean }[]>(
@@ -525,7 +525,8 @@ describe("matriz de privilegios REAL contra PostgreSQL, todo en ROLLBACK", () =>
          FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
            AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`,
       );
-      expect(medida).toEqual([{ n: 46, nulos: 46, duenos: "inv_dueno", ret: "trigger", puede: true }]);
+      // 49: las 48 de antes y inv_esperados_clave_natural (INV-SPEC-18 · F3c · N1).
+      expect(medida).toEqual([{ n: 49, nulos: 49, duenos: "inv_dueno", ret: "trigger", puede: true }]);
       // Pero no se pueden llamar a mano: «trigger functions can only be called as triggers» (por eso PUBLIC no se vigila en los disparadores).
       await tx.$executeRawUnsafe("SAVEPOINT invocar");
       await tx.$executeRawUnsafe("SET LOCAL ROLE inv_app");

@@ -770,6 +770,42 @@ Contenedor propio, con la misma imagen de la app y otro entrypoint (`/app/alerta
   - **Si aborta** no es una migración fallida: no se usa `migrate resolve` (§10). Se lee la lista, se quita el privilegio o la membresía de más (o se vuelve a correr `crear-roles-prod.sh` si falta algo de `inv_respaldo`) y se despliega otra vez. Con `--sin-migrar` no corre.
   - **Tras un aborto del paso 4, la vuelta atrás NO corrige el privilegio de más:** `desplegar-prod.sh` levanta la imagen vieja, pero las migraciones y `privilegios.sql` ya están aplicados y el privilegio, la membresía o el atributo de más siguen en la base. El operador debe corregirlo (con la lista del aborto en la mano) antes de dar por buena la vuelta atrás.
 
+### Movimientos esperados (INV-SPEC-18)
+
+Un **movimiento esperado** es un cobro de dividendo que se espera según un decreto: la fecha de pago, el monto bruto y el neto (con su retención), y en USD, el monto en pesos.
+
+**La regla DIV-USD:** Un decreto en USD se convierte a COP solo para los movimientos esperados, con la TRM oficial de la fecha de pago; el resto sigue sin convertir.
+
+- **No es caja.** Un esperado no entra a lo cobrado, a la proyección ni a ningún total hasta la SPEC 20.
+- **Cómo se pinta un importe en pesos de un esperado:** siempre con dos decimales fijos («$ 450,50», «$ 500,00»), redondeados a centavos con la mitad hacia arriba (0,005 → 0,01; 0,004 → 0,00), y con el signo «−» si fuera negativo (lo que redondea a cero va sin signo). Lo mismo vale para el «Estimado» de la hoja (el bruto estimado del decreto en pesos) y para el renglón «Pago pendiente» de la hoja, por orden del Líder del 22-12-2026. Criterio: todo estimado o esperado de un decreto en la hoja y en `/dividendos` usa el mismo formateador; el «Bruto estimado» de datos oficiales y del veredicto de `/operar` queda fuera de esta SPEC: INV-SPEC-22 punto 4. Los demás importes en pesos de la hoja y de `/dividendos` (valor por acción del decreto, costos, precios, «Pagado por año», proyección, diales) siguen con su formato propio, que no es el de dos decimales fijos (en la hoja: valor por acción del decreto, costos y precios, hasta dos decimales sin ceros finales con `textoPesos`; en `/dividendos`, el valor por acción: sin decimales si es entero y con dos si no; «Pagado por año», proyección y diales: pesos sin decimales).
+- **Viene solo de decretos.** Nunca de Yahoo ni de otra fuente de precios.
+- **Dónde se ve:** en `/dividendos` y en la hoja de `/operar`.
+- **Cuándo se calcula:**
+  - al guardar un decreto (`src/datos-oficiales/decretos/guardar.ts`, que recalcula las especies tocadas);
+  - con el comando manual `recalcular-esperados` (`scripts/recalcular-esperados.ts`; por el VPS, `scripts/cargar-prod.sh recalcular-esperados --email <correo>`, con `--aplicar` solo después del ensayo).
+  - **`--email` no autentica:** en `recalcular-esperados` solo se exige y se valida su forma, y se descarta; no comprueba ni autoriza al dueño (`scripts/recalcular-esperados.ts` ni lo recibe: lo exige el sobre de carga). Lo único que protege la orden es la clave SSH y el migrador. Esto es lo que dice el informe de seguridad de la F3; no lo verifiqué en `inv-cargar`, que vive fuera de este repositorio.
+  - **No hay ciclo diario.** El puente diario (el «1b'») **no está instalado**: queda pendiente de decisión. Por eso **un esperado puede estar viejo**, y no hay promesa de frescura.
+  - Cada fila muestra «calculado el …» (`src/esperados/textos.ts`).
+- **Control compensatorio (manual, no automático):** el Líder de Fábrica corre `recalcular-esperados` **tras cada despliegue** y **tras cada carga de decretos**. Primero en ensayo (sin `--aplicar`), y después con `--aplicar` si el ensayo lo justifica.
+- **Residuos aceptados por el Líder de Fábrica, con fecha 22-12-2026; dueño Fábrica Inv:**
+  1. La `cantidad` y la tasa de retención guardadas **no se cruzan** contra la tenencia ni contra un valor esperado. Un esperado coherente pero falso sigue siendo posible solo con la clave de `inv_app`. La SPEC 20 (D-041; aún sin radicar) recalcula la cantidad contra la tenencia a la fecha ex antes de confirmar. No hay tope de plausibilidad.
+  2. **R-1:** con `provisional=true` se acepta cualquier TRM oficial real anterior al pago que no lo cubra, aunque exista una más reciente. El monto es bruto × la TRM real pasada, y la fecha va en la etiqueta «provisional: TRM del …».
+  3. La TRM puede ser falsificada por el rol `inv_precios` dentro de la banda 100–50000. La SPEC de «cordura de saltos de TRM» (a radicar por Fábrica Inv; aún sin número) lo cierra.
+  4. Un esperado puede quedar **oculto** tras una TRM corregida hasta recalcular. El aviso no lo dice: es comportamiento conocido.
+  5. `leerTodosLosEsperadosUnidos` lee sin tope y crece con lo que `inv_app` pueda insertar (INFO 5 del security-reviewer). Dueño Fábrica Inv, 22-12-2026.
+- **Deudas con nombre (dueño Desarrollo, 22-12-2026; no bloquean el despliegue):**
+  - la guarda muerta de la hoja (`aVistaEsperados` solo como compuerta) y su prueba de ERROR;
+  - el `eslint-disable` de `Esperados.tsx`, con dos reglas nombradas y una usada;
+  - el valor de un esperado con `nowrap` a 480 px o menos desborda desde unas 10 cifras enteras a 375 px (según el cálculo del react-reviewer con la fuente a 0,6 em, **sin medir** en navegador; antes de los dos decimales fijos eran unas 13) y desde unas 12 a 320 px; ≥ mil millones de COP en un solo dividendo, no verificado contra datos reales;
+  - el «Total proyectado» que recorta sus chips (colisión de la clase global `.desglose`, `src/app/tablero/tablero.css`), el número del total que se parte en tres líneas con un valor largo y la etiqueta de la gráfica que se corta a 320 px: **preexistentes en `c51cfb6f4`, verificados el 22-12-2026** (capturas de la base y de la rama con el mismo sembrado y las mismas medidas); no son de SPEC-18; van en la INV-SPEC-22. La tabla «Decretos en USD» cortada a 375 px y un nombre de unos 80 caracteres que desborda en esa tabla: **por verificar**, sin concluir;
+  - el espacio entre bloques «PRÓXIMO» en la hoja;
+  - el chip «neto de retención» sale también con un neto negativo (solo se llega con una tasa de retención guardada mayor que 100 %, porque la unión descarta las retenciones incoherentes): no se decidió si ese chip debe salir;
+  - la semántica de «atención» derivada de texto (`startsWith("provisional")`), el `indexOf` sobre «Acciones», textos fuera de `textos.ts`, y `_hoy` sin uso;
+  - la duplicación bruto/neto en `union.ts` frente a `aplicarRetencion`;
+  - la fila sembrada que deja el e2e en la base compartida;
+  - `hasta` nulo, un estado imposible que se conserva como defensa;
+  - el log de descartes por visita (volumen).
+
 ## 6 · Respaldos
 - **El contenedor `inv-008-respaldo`** es permanente y programa el respaldo él mismo, sin systemd ni cron del host:
   - hace `pg_dump -Fc`, con el rol `inv_respaldo` (solo lectura por GRANT SELECT, sin membresías desde M2; antes lo hacía con `inv_dueno`) y la clave en las variables de libpq, nunca en los argumentos. Esto está leído en `docker/respaldo/respaldo.sh`; **no está verificado con una base real**: esa comprobación es la prueba E5, pendiente;
@@ -1317,6 +1353,7 @@ El ensayo del CEO (ESTADO, 2026-11-21) mostró tres razones:
 3. **`pg_dump` avisa de FK circulares** en `lote`, `decision` y `enlace_decision_orden`. Su propio aviso dice que ese volcado de solo datos podría no restaurarse sin desactivar disparadores o quitar las restricciones.
 
 ---
+> v2.47 · 2026-12-22 · 07:04 (-05) · Inversiones · Desarrollo Inv (frente F6 de INV-SPEC-18) · §5: sección «Movimientos esperados (INV-SPEC-18)»: qué son y no son caja, cuándo se calculan (sin ciclo diario; el puente «1b'» no está instalado), el control manual del Líder de Fábrica, los residuos aceptados (22-12-2026) y las deudas con nombre (dueño Desarrollo)
 > v2.46 · 2026-12-21 · 20:19 (-05) · Inversiones · Desarrollo Inv (`work/inv-dividendos-tope-evento`) · §5, captura de dividendos: el valor nuevo de un evento que ya tiene 5 valores se OMITE y se cuenta (`TOPE_VALORES_EVENTO`, informativo: no deja la especie en fallidas ni la corrida en AVISO); el tope de 2.000 filas sale con su propio código `TOPE_FILAS_ESPECIE`; los omitidos de eventos llenos son esperados mientras Yahoo reescale la serie (no son señal de anomalía; lo es un evento nuevo omitido o `TOPE_FILAS_ESPECIE`); el filtro no decide sobre lo que la lectura acotada no vio (lectura truncada, o eventos anteriores a `ahora − 5 años + 7 días`: ahí decide la base y el reintento de a uno los cuenta omitidos)
 > v2.45 · 2026-12-21 · 18:55 (-05) · Inversiones · Desarrollo Inv (SPEC-17 F9, `work/inv-SPEC-17-decretos-b`, hallazgos del code-reviewer sobre el F8) · W4, paso 3: el dominio se lee con `IFS= read -rs D` (sin él, zsh y bash recortan espacios y tabuladores, contra lo que decía el texto); paso 4: el nemotécnico se lee con `IFS= read -r NEM` y el `case` corre con `LC_ALL=C` y comprueba el largo de 2 a 20
 > v2.44 · 2026-12-21 · 18:40 (-05) · Inversiones · Desarrollo Inv (SPEC-17 F8, `work/inv-SPEC-17-decretos-b`, bajos de los revisores del F7) · W4: sin `SET log_*` en el bloque SQL (`inv_dueno` no es superusuario); paso 0, lectura previa obligatoria de los tres `SHOW` de registro como `postgres` y la decisión con Jelk; el `ALTER ROLE` solo como opción persistente del Líder y su costo; verificación del dominio sin recortar; `umask 077` y `rm` del archivo; nemotécnico `[A-Z0-9]` verificado con `case`; `EMISOR_SIN_DOMINIO` = dominio guardado ausente o inválido (líneas de `guardar.ts` 213–214)

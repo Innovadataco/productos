@@ -57,6 +57,7 @@ import { ORIGENES_DESARROLLO } from "@/auth/origen";
 import { reiniciarTurnoParaPruebas } from "@/app/proyecciones/turno";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { construirLotes } from "@/lotes/construir";
 import { reiniciarFrecuenciaSimulador } from "@/operar/pantalla/frecuencia";
@@ -145,7 +146,7 @@ beforeAll(async () => {
   }
   // Un decreto FICT de la especie SIN posición, con la ex a 8 días (2028-01-08), en pesos.
   const fila = ["ORDINARIO", "2027-12-01", "1", "50", "COP", "DINERO", "2028-01-08", "2028-01-20", "https://www.bvc.com.co/ficticio/sd-1", "", ""];
-  const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[NEMO.sin, ...fila].join(",")}\n`), email, aplicar: true }, { ahora: AHORA });
+  const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[NEMO.sin, ...fila].join(",")}\n`), email, aplicar: true }, { ahora: AHORA, recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error("el decreto ficticio no entró");
 }, 180_000);
 
@@ -455,7 +456,7 @@ describe("e) ALTO-1 · la venta y las señales, con cifras derivadas a mano", ()
     await construirLotes(db);
     idVen = (await db.instrumento.findFirst({ where: { nemotecnico: NEMO_VEN } }))?.id ?? (await db.instrumento.create({ data: { tipo: "ACCION", nemotecnico: NEMO_VEN, nombre: "Especie ficticia ven" } })).id;
     const fila = ["ORDINARIO", "2027-12-01", "1", "50", "COP", "DINERO", "2028-01-08", "2028-01-20", "https://www.bvc.com.co/ficticio/sd-ven", "", ""];
-    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[NEMO_VEN, ...fila].join(",")}\n`), email, aplicar: true }, { ahora: AHORA });
+    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[NEMO_VEN, ...fila].join(",")}\n`), email, aplicar: true }, { ahora: AHORA, recalcular: recalcularTrasDecreto });
     if (r.estado !== "APLICADO") throw new Error("el decreto ficticio de «ven» no entró");
     decretoVen = (await db.dividendoDecretado.findMany({ where: { instrumentoId: idVen }, select: { id: true } })).map((d) => d.id);
   }, 120_000);
@@ -598,7 +599,7 @@ describe("i) la señal 1 en dólares sin convertir, por el servidor", () => {
     await construirLotes(db);
     idUsd = (await db.instrumento.findFirstOrThrow({ where: { nemotecnico: NEMO_USD } })).id;
     const fila = ["ORDINARIO", "2027-12-01", "1", "0.25", "USD", "DINERO", "2028-01-08", "2028-01-20", "https://www.bvc.com.co/ficticio/sd-usd", "", ""];
-    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[NEMO_USD, ...fila].join(",")}\n`), email, aplicar: true }, { ahora: AHORA });
+    const r = await importarDecretos(db, { contenido: new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${[NEMO_USD, ...fila].join(",")}\n`), email, aplicar: true }, { ahora: AHORA, recalcular: recalcularTrasDecreto });
     if (r.estado !== "APLICADO") throw new Error(`el decreto USD ficticio no entró: ${JSON.stringify(r)}`);
     decretosUsd = (await db.dividendoDecretado.findMany({ where: { instrumentoId: idUsd }, select: { id: true } })).map((d) => d.id);
   }, 120_000);

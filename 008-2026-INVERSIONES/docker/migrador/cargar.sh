@@ -6,13 +6,17 @@
 #     archivo trae --bytes <N> y --sha256 <H>, que se consumen aquí y no pasan al CLI;
 #   - el archivo (importar-trii, importar-plan, importar-certificacion, corregir-corte-certificacion, importar-precios,
 #     importar-valores-fondo, importar-series, importar-decretos, registrar-rendimientos-fondo, importar-historia e
-#     importar-catalogo: los dos últimos, de la historia de la BVC, solo llevan --aplicar).
+#     importar-catalogo: los dos últimos, de la historia de la BVC, solo llevan --aplicar);
+#   - `recalcular-esperados` (INV-SPEC-18) va sin archivo: lleva --email (obligatorio; este script lo valida y lo
+#     consume, el CLI no lo recibe) y --aplicar (opcional; sin él, ensayo).
 # Antes de leer nada comprueba que el contenedor no use swap: el temporal vive en el tmpfs /tmp, que con
 # mem = memswap no baja al disco. El archivo queda en un temporal 600 dentro de una carpeta 700 con nombre fijo
 # (trii.csv, ficha.md, certificacion.pdf, precios.csv, valores-fondo.csv, series.csv, decretos.csv o
 # rendimientos-fondo.csv: el nombre real no llega a la base), corre el CLI y lo borra SIEMPRE (trap), también si el
 # CLI falla o llega una señal. El tmpfs muere con el contenedor. `exportar-hechos-ia` no lleva archivo ni opciones: su
 # CLI (solo lectura) imprime el JSON por stdout, que este script no toca (sus mensajes van a stderr).
+# `exportar-hechos-ia`, `importar-decretos` y `recalcular-esperados` corren con `tsx --conditions=react-server`: sus lectores
+# (y el recálculo de los esperados que sigue a --aplicar) importan «server-only», que fuera de Next solo carga con esa condición.
 # Nunca imprime la cabecera ni el archivo: solo errores sin valores. Sale con 64 (EX_USAGE, distinto de los
 # códigos de los CLI, de 0 a 3) si se niega sin correr el CLI, o con el código del CLI.
 # Solo POSIX (busybox en la imagen; dash o bash en las pruebas). INV_CARGAR_* solo los usan las pruebas.
@@ -64,7 +68,7 @@ case "$comando" in
   importar-catalogo) cli=scripts/importar-catalogo.ts archivo=catalogo.txt tope=$TOPE_CATALOGO ;;
   importar-valores-fondo) cli=scripts/importar-valores-fondo.ts archivo=valores-fondo.csv tope=$TOPE_VALORES_FONDO ;;
   importar-series) cli=scripts/importar-series.ts archivo=series.csv tope=$TOPE_SERIES ;;
-  importar-decretos) cli=scripts/importar-decretos.ts archivo=decretos.csv tope=$TOPE_DECRETOS ;;
+  importar-decretos) cli=scripts/importar-decretos.ts archivo=decretos.csv tope=$TOPE_DECRETOS condiciones=--conditions=react-server ;;
   registrar-rendimientos-fondo) cli=scripts/registrar-rendimientos-fondo.ts archivo=rendimientos-fondo.csv tope=$TOPE_RENDIMIENTOS_FONDO ;;
   registrar-escision) cli=scripts/registrar-escision.ts ;;
   registrar-fondo) cli=scripts/actualizar-fondo.ts ;;
@@ -75,6 +79,8 @@ case "$comando" in
   # El export de hechos de la IA (E7): solo lectura, sin archivo ni opciones; su JSON sale por stdout. Sus lectores
   # importan "server-only", que fuera de Next solo carga con la condición react-server.
   exportar-hechos-ia) cli=scripts/exportar-hechos-ia.ts condiciones=--conditions=react-server ;;
+  # El recálculo de los movimientos esperados (INV-SPEC-18): sin archivo; --email se valida y se consume aquí (el CLI, estricto, solo admite --aplicar).
+  recalcular-esperados) cli=scripts/recalcular-esperados.ts condiciones=--conditions=react-server ;;
   *) falla "comando no permitido" ;;
 esac
 
@@ -238,7 +244,7 @@ if [ -n "$archivo" ]; then
       *:--aplicar) falla "--aplicar no es una opción de $comando" ;;
       *:--crear-dueno) falla "--crear-dueno no se acepta en producción: el dueño lo crea crear-acceso-inicial (orden obligatorio)" ;;
       importar-historia:* | importar-catalogo:*) falla "opción no permitida para $comando (solo se admite --aplicar; sin él, el CLI hace el ensayo)" ;;
-      *) falla "opción no permitida para $comando (se admiten --email; en importar-plan e importar-decretos, --aplicar; en importar-certificacion, --fecha-corte y --fondo; en corregir-corte-certificacion, --fecha-corte y --nueva-fecha-corte; en registrar-rendimientos-fondo, --fondo y --aplicar)" ;;
+      *) falla "opción no permitida para $comando (se admiten --email; en importar-plan e importar-decretos, --aplicar; en importar-certificacion, --fecha-corte y --fondo; en corregir-corte-certificacion, --fecha-corte y --nueva-fecha-corte; en registrar-rendimientos-fondo, --fondo y --aplicar; en recalcular-esperados, --email y --aplicar)" ;;
     esac
   done
   case "$comando" in importar-precios | importar-valores-fondo | importar-series | importar-historia | importar-catalogo) ;; *) [ -n "$correo" ] || falla "falta --email <correo-del-dueño>" ;; esac
@@ -376,6 +382,30 @@ else
     [ -n "$monto" ] || falla "falta --monto <n>"
     set -- --email "$correo" --fondo "$fondo" --fecha "$fecha" --unidades "$unidades" --monto "$monto"
     [ "$aplicar" = 0 ] || set -- "$@" --aplicar
+  fi
+  # recalcular-esperados: lista blanca propia. --email OBLIGATORIO (una vez; el comando es del dueño) y --aplicar opcional (una vez). El correo se valida y
+  # se consume aquí: el CLI (solo [--aplicar]) lo rechazaría con 2. Sin --aplicar el CLI hace el ensayo. Ningún mensaje repite un valor del sobre.
+  if [ "$comando" = recalcular-esperados ]; then
+    correo=""
+    aplicar=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --email)
+          [ -z "$correo" ] || falla "--email repetido"
+          if [ $# -lt 2 ] || ! correo_valido "$2"; then falla "--email necesita un correo válido (no una opción)"; fi
+          correo="$2"
+          shift 2
+          ;;
+        --aplicar)
+          [ "$aplicar" = 0 ] || falla "--aplicar repetido"
+          aplicar=1
+          shift
+          ;;
+        *) falla "opción no permitida para recalcular-esperados (se admiten --email y --aplicar)" ;;
+      esac
+    done
+    [ -n "$correo" ] || falla "falta --email <correo-del-dueño>"
+    if [ "$aplicar" = 1 ]; then set -- --aplicar; else set --; fi
   fi
   # exportar-hechos-ia: ni opciones ni argumentos (nunca --aplicar: no escribe).
   if [ "$comando" = exportar-hechos-ia ] && [ $# -ne 0 ]; then

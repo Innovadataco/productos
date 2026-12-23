@@ -21,8 +21,9 @@ export function entornoMinimo(extra: Readonly<Record<string, string>>): NodeJS.P
   return { PATH: process.env.PATH ?? "", NODE_ENV: "test", NO_COLOR: "1", ...extra };
 }
 
-export function correr(script: string, args: readonly string[], env: NodeJS.ProcessEnv): Salida {
-  const r = spawnSync(TSX, [join("scripts", script), ...args], { cwd: RAIZ, env, encoding: "utf8", timeout: POR_CLI_MS });
+/** `opcionesTsx` (por omisión ninguna) va ANTES del script, como lo lanza docker/migrador/cargar.sh: `tsx --conditions=react-server scripts/x.ts …`. */
+export function correr(script: string, args: readonly string[], env: NodeJS.ProcessEnv, opcionesTsx: readonly string[] = []): Salida {
+  const r = spawnSync(TSX, [...opcionesTsx, join("scripts", script), ...args], { cwd: RAIZ, env, encoding: "utf8", timeout: POR_CLI_MS });
   return { codigo: r.status, texto: `${r.stdout}${r.stderr}` };
 }
 

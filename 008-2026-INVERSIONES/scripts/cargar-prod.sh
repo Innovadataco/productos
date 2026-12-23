@@ -17,9 +17,11 @@
 # Comandos: importar-trii · registrar-escision · lote-escision · construir-lotes · importar-plan · registrar-fondo ·
 #   importar-certificacion · importar-valores-fondo · importar-precios · conciliar-certificacion ·
 #   corregir-corte-certificacion · registrar-movimiento-fondo · importar-series · importar-decretos ·
-#   registrar-rendimientos-fondo · exportar-hechos-ia · importar-historia · importar-catalogo
+#   registrar-rendimientos-fondo · exportar-hechos-ia · importar-historia · importar-catalogo · recalcular-esperados
 # exportar-hechos-ia (solo lectura, sin archivo ni opciones) devuelve por stdout el JSON de los paquetes de hechos de la
 # IA: «… | ssh … cargar-prod.sh exportar-hechos-ia > <archivo.json>» (este script solo escribe en stderr).
+# recalcular-esperados (sin archivo; --email obligatorio y --aplicar opcional, que lee inv-cargar) recalcula los movimientos esperados de todas las
+# especies con decreto: sin --aplicar es ensayo y no escribe. Va por el mismo sobre y con la autorización directa de Jelk, como importar-decretos.
 # Sale con el código del CLI (0, 1, 2 o 3), con 64 si inv-cargar se niega sin correrlo, o con 1 si se niega este script.
 
 # Sin volcados de memoria ANTES de todo: este script maneja datos del dueño por stdin.
@@ -44,6 +46,9 @@ COMANDOS_CARGA+=(registrar-rendimientos-fondo)
 # El export de hechos de la IA (E7), de solo lectura: los paquetes salen por stdout (scripts/exportar-hechos-ia.ts).
 COMANDOS_CARGA+=(exportar-hechos-ia)
 COMANDOS_CARGA+=(importar-historia importar-catalogo)
+
+# El recálculo de los movimientos esperados (INV-SPEC-18; sin archivo, ensayo por defecto): scripts/recalcular-esperados.ts.
+COMANDOS_CARGA+=(recalcular-esperados)
 
 main() {
   # La entrada del sobre queda en el descriptor 3; nada más del script la puede consumir.

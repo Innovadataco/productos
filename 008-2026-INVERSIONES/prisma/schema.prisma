@@ -179,28 +179,28 @@ enum CondicionRegla {
 
 // ───────────── Usuarios ─────────────
 model Usuario {
-  id                  String                @id @default(cuid())
-  email               String                @unique @db.Citext
+  id                  String                      @id @default(cuid())
+  email               String                      @unique @db.Citext
   rol                 RolUsuario
   telegramChatId      BigInt?
-  activo              Boolean               @default(true)
-  creadoEn            DateTime              @default(now()) @db.Timestamptz(6)
+  activo              Boolean                     @default(true)
+  creadoEn            DateTime                    @default(now()) @db.Timestamptz(6)
   // Login (D-014). Hash bcrypt de costo 12; null = la cuenta no puede entrar.
   claveHash           String?
   // Va en el JWT: subirla cierra todas las sesiones abiertas (cambio de clave, «cerrar todas»).
   // El disparador usuario_transiciones (SQL) impide bajarla y exige subirla al cambiar o quitar la
   // clave y al apagar el TOTP; también impide bajar totpUltimoPaso con el TOTP activo.
-  sesionVersion       Int                   @default(1)
+  sesionVersion       Int                         @default(1)
   // 5 fallos de clave en 15 min bloquean la cuenta 15 min; los del segundo paso, cada vez el doble (hasta 24 h).
-  bloqueadoHasta      DateTime?             @db.Timestamptz(6)
+  bloqueadoHasta      DateTime?                   @db.Timestamptz(6)
   // TOTP del dueño. Sobre AES-256-GCM del secreto (src/cifrado, AAD «usuario.totp» + id); null = sin secreto.
   // Con secreto y sin activar, el secreto está pendiente de confirmar en el enrolamiento.
   totpSecreto         Json?
-  totpActivadoEn      DateTime?             @db.Timestamptz(6)
+  totpActivadoEn      DateTime?                   @db.Timestamptz(6)
   // Antireplay: el último paso de 30 s aceptado; uno menor o igual ya no entra.
   totpUltimoPaso      Int?
   // sha256 del `jti` de la pre-sesión vigente: solo vale la más reciente y se borra al pasar el segundo paso.
-  presesionHash       String?               @db.Char(64)
+  presesionHash       String?                     @db.Char(64)
   cargas              CargaArchivo[]
   ajustesCaja         AjusteCaja[]
   planesAprobados     PlanVersion[]
@@ -213,6 +213,7 @@ model Usuario {
   tarifasComision     TarifaComision[]
   umbralesAlertas     UmbralVersion[]
   umbralesSenales     UmbralSenalVersion[]
+  parametrosEsperados ParametroEsperadosVersion[]
   alertasVistas       AlertaVista[]
   decretosRegistrados DividendoDecretado[]
   simulaciones        SimulacionGuardada[]
@@ -384,6 +385,7 @@ model Instrumento {
   ordenes              Orden[]
   dividendos           Dividendo[]
   dividendosDecretados DividendoDecretado[]
+  movimientosEsperados MovimientoEsperado[]
   lotes                Lote[]
   filasLoteAv          FilaLoteAv[]
   posCert              CertificacionPosicion[]
@@ -509,31 +511,32 @@ model Dividendo {
 /// (la base exige una vigente por clave y versiones sin repetir; la cadena v → v+1 la cuida el camino de escritura).
 /// Vigente = reemplazadoEn nulo; quien lee toma solo las vigentes y no anuladas. Siempre en dinero (P11); en COP o en USD (DIV-USD): el valor de un decreto en USD no se convierte.
 model DividendoDecretado {
-  id                String        @id @default(cuid())
-  filaFuenteId      String        @unique
-  filaFuente        FilaFuente    @relation(fields: [filaFuenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id                String               @id @default(cuid())
+  filaFuenteId      String               @unique
+  filaFuente        FilaFuente           @relation(fields: [filaFuenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   instrumentoId     String
-  instrumento       Instrumento   @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  instrumento       Instrumento          @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   tipo              TipoDividendo // nunca FRACCION_ESCISION
-  valorPorAccion    Decimal       @db.Decimal(20, 6)
-  fechaAnuncio      DateTime      @db.Date
-  cuota             Int           @db.SmallInt // 1 a 12
-  fechaEx           DateTime      @db.Date
-  fechaPago         DateTime      @db.Date
-  moneda            Moneda        @default(COP)
+  valorPorAccion    Decimal              @db.Decimal(20, 6)
+  fechaAnuncio      DateTime             @db.Date
+  cuota             Int                  @db.SmallInt // 1 a 12
+  fechaEx           DateTime             @db.Date
+  fechaPago         DateTime             @db.Date
+  moneda            Moneda               @default(COP)
   // Página https o sfc:<radicado> (dividendo_decretado_referencia_chk: solo el FORMATO, hasta 500). Quién la respalda (la SFC, la BVC o el dominio del emisor de la
   // especie, instrumento.dominioEmisor) lo decide el camino de escritura (guardar.ts), no la base.
   referenciaOficial String
   nota              String?
-  version           Int           @default(1)
-  anulada           Boolean       @default(false)
-  registradoEn      DateTime      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_solo_retiro)
-  reemplazadoEn     DateTime?     @db.Timestamptz(6)
+  version           Int                  @default(1)
+  anulada           Boolean              @default(false)
+  registradoEn      DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_solo_retiro)
+  reemplazadoEn     DateTime?            @db.Timestamptz(6)
   // Quién registró esta versión (D-032). Nulo en lo anterior al formulario: la tabla es de solo inserción, no se rellena.
   registradoPorId   String?
-  registradoPor     Usuario?      @relation(fields: [registradoPorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  registradoPor     Usuario?             @relation(fields: [registradoPorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recibidos         Dividendo[] // obsoleta: dividendo."decretadoId" es siempre nulo
   alertas           Alerta[]
+  esperados         MovimientoEsperado[]
 
   @@unique([instrumentoId, fechaAnuncio, tipo, cuota, version], map: "dividendo_decretado_version_key")
   @@index([registradoPorId])
@@ -1179,6 +1182,75 @@ model UmbralSenalVersion {
 
   @@index([autorId])
   @@map("umbral_senal_version")
+}
+
+/// INV-SPEC-18 · un movimiento ESPERADO (hoy solo `tipo` = 'DIVIDENDO'): una ESTIMACIÓN calculada desde el decreto vigente, nunca caja ni parte de ningún total (la SPEC 20 los
+/// confirma). De SOLO INSERCIÓN y retiro (inv_solo_retiro('calculadoEn')): una versión nueva retira a la anterior; la base exige una sola vigente por (tipo, clave) y que
+/// el retiro de un no dueño traiga su sucesora al cerrar la transacción. `clave` es el sha256 (hex) de la clave natural, sin la versión. Sin columnas cifradas: nada privado
+/// (ni cantidades reales en los fixtures). `monedaDecreto` y no `moneda`: el candado espejo-check vigila el nombre `*_moneda_cop_chk` de la moneda de las demás tablas.
+/// Lo que Prisma no modela (CHECK, índice único parcial de los vigentes, disparadores) está en la migración *_movimientos_esperados.
+model MovimientoEsperado {
+  id                   String                     @id @default(cuid())
+  tipo                 String // 'DIVIDENDO' (movimiento_esperado_tipo_chk)
+  clave                String // sha256 hexadecimal (64) de la clave natural, sin versión
+  version              Int                        @default(1)
+  instrumentoId        String
+  instrumento          Instrumento                @relation(fields: [instrumentoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tipoDividendo        TipoDividendo // nunca FRACCION_ESCISION
+  fechaAnuncio         DateTime                   @db.Date
+  cuota                Int                        @db.SmallInt // 1 a 12
+  decretoId            String
+  decreto              DividendoDecretado         @relation(fields: [decretoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decretoVersion       Int
+  estado               String // ESPERADO, SIN_DERECHO, ANULADO o REVISAR (movimiento_esperado_estado_chk); «vencido» no se guarda
+  motivo               String? // solo en REVISAR: TENENCIA_NEGATIVA o DECRETO_REPETIDO
+  fechaDerecho         DateTime                   @db.Date
+  fechaPago            DateTime                   @db.Date
+  cantidad             BigInt
+  cantidadFija         Boolean
+  monedaDecreto        Moneda
+  valorPorAccion       Decimal                    @db.Decimal(20, 6)
+  bruto                Decimal?                   @db.Decimal(24, 6) // en la moneda del decreto; nulo fuera de ESPERADO
+  brutoCop             Decimal?                   @db.Decimal(24, 6)
+  retencionCop         Decimal?                   @db.Decimal(24, 6)
+  netoCop              Decimal?                   @db.Decimal(24, 6)
+  retencionOrigen      String // APRENDIDA, POR_DEFECTO o SIN_DATO
+  retencionTasa        Decimal?                   @db.Decimal(12, 10) // fracción en [0, 1), a 10 decimales
+  retencionDividendoId String? // el pago real del que se aprendió la tasa (sin llave: la reversión de una carga puede borrarlo)
+  trmValor             Decimal?                   @db.Decimal(20, 8) // solo en USD
+  trmDesde             DateTime?                  @db.Date
+  provisional          Boolean
+  parametrosVersionId  String?
+  parametrosVersion    ParametroEsperadosVersion? @relation(fields: [parametrosVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  calculoVersion       Int                        @default(1)
+  movimientoRealId     String? // la SPEC 20 lo llena; hoy CHECK IS NULL y sin llave
+  calculadoEn          DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6) // la pone la base (inv_solo_retiro)
+  reemplazadoEn        DateTime?                  @db.Timestamptz(6)
+
+  @@unique([tipo, clave, version], map: "movimiento_esperado_version_key")
+  @@index([instrumentoId, fechaPago])
+  @@index([decretoId])
+  @@index([parametrosVersionId])
+  @@map("movimiento_esperado")
+}
+
+/// INV-SPEC-18 · los parámetros de los esperados, versionados y de SOLO INSERCIÓN (inv_solo_insercion): la banda de tolerancia para confirmar (la usa la SPEC 20) y la
+/// retención por defecto en % (nula = «sin dato»; nunca un número fijo en el código). La v1 la siembra la migración. Solo el dueño de la base inserta una versión nueva
+/// (inv_app solo lee).
+model ParametroEsperadosVersion {
+  id                     String               @id @default(cuid())
+  version                Int                  @unique
+  toleranciaPct          Decimal              @db.Decimal(5, 2) // 0 a 100
+  toleranciaPesos        Decimal              @db.Decimal(20, 2) // desde 0
+  retencionPorDefectoPct Decimal?             @db.Decimal(5, 2) // [0, 100): con 100 el módulo ya dice «no informado»
+  motivo                 String
+  autorId                String?
+  autor                  Usuario?             @relation(fields: [autorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creadaEn               DateTime             @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  esperados              MovimientoEsperado[]
+
+  @@index([autorId])
+  @@map("parametro_esperados_version")
 }
 
 /// Una alerta detectada por el motor (src/alertas): de SOLO INSERCIÓN, sin texto libre (el texto lo reescribe

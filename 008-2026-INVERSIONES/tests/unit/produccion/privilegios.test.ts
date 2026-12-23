@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { leer008, ruta008 } from "./falsos";
 import { PERMISOS_APP_ALERTAS } from "./permisos-alertas";
 import { PERMISOS_APP_DECRETOS } from "./permisos-decretos";
+import { PERMISOS_APP_ESPERADOS } from "./permisos-esperados";
 import { PERMISOS_APP_UMBRALES_SENALES, ROLES_SIN_UMBRALES_SENALES } from "./permisos-umbrales-senales";
 import { PERMISOS_APP_SIMULACIONES, ROLES_SIN_SIMULACIONES, SIMULACION_GUARDADA_COLUMNAS, SIMULACION_GUARDADA_INSERT } from "./permisos-simulaciones";
 import { CORRECCION_PRECIO_INTRADIA_COLUMNAS, DIVIDENDO_YAHOO_COLUMNAS, filasPermisos, PERMISOS_PRECIOS, PRECIO_CIERRE_COLUMNAS, PRECIO_INTRADIA_COLUMNAS, PRECIO_NEGOCIO_COLUMNAS, type Permiso } from "./permisos-precios";
@@ -48,6 +49,8 @@ describe("privilegios de inv_app", () => {
         ...PERMISOS_APP_SIMULACIONES.map((p) => `${p.privilegio} (${p.columnas.map((c) => (/[A-Z]/.test(c) ? `"${c}"` : c)).join(", ")}) ${p.tabla}`),
         // D-039 F1: los umbrales de las señales, por columna y sin "creadaEn"; ver el bloque «umbral_senal_version» de abajo.
         ...PERMISOS_APP_UMBRALES_SENALES.map((p) => `${p.privilegio} (${p.columnas.map((c) => (/[A-Z]/.test(c) ? `"${c}"` : c)).join(", ")}) ${p.tabla}`),
+        // INV-SPEC-18: los movimientos esperados, por columna y sin "calculadoEn", "reemplazadoEn" ni "movimientoRealId", y el UPDATE de "reemplazadoEn"; ver permisos-esperados.ts.
+        ...PERMISOS_APP_ESPERADOS.map((p) => `${p.privilegio} (${p.columnas.map((c) => (/[A-Z]/.test(c) ? `"${c}"` : c)).join(", ")}) ${p.tabla}`),
       ].sort(),
     );
   });
@@ -150,7 +153,7 @@ describe("privilegios del plan y del diario (área de edición)", () => {
 
   it("ningún otro INSERT de inv_app fuera del login, del TOTP, del plan, de la configuración, de las alertas, de los umbrales de las señales y de los decretos", () => {
     const inserts = grants.filter((g) => g.startsWith("INSERT ")).map((g) => g.split(" ").at(-1)!).sort();
-    expect(inserts).toEqual(["alerta_vista", "carga_archivo", "codigo_recuperacion", "config_ia", "dividendo_decretado", "fila_de_carga", "fila_fuente", "intento_ingreso", "simulacion_guardada", "tarifa_comision", "umbral_senal_version", "umbral_version", ...TABLAS_DEL_PLAN].sort());
+    expect(inserts).toEqual(["alerta_vista", "carga_archivo", "codigo_recuperacion", "config_ia", "dividendo_decretado", "fila_de_carga", "fila_fuente", "intento_ingreso", "movimiento_esperado", "simulacion_guardada", "tarifa_comision", "umbral_senal_version", "umbral_version", ...TABLAS_DEL_PLAN].sort());
   });
 
   it("las cuatro tablas son de solo inserción en su migración (el disparador manda aunque alguien diera UPDATE)", () => {
@@ -496,7 +499,7 @@ describe("privilegios de correccion_precio_intradia", () => {
     expect(dirs.indexOf(nueva!)).toBeGreaterThan(dirs.indexOf("20261127170000_precio_negocio"));
     // Después de ella van, en orden: las dos de D1 (decreto_registrado_por, decretos_integridad), las dos del frente R (M1 el valor del enum y M2 las CHECK de
     // config_ia, solo local), la de D2 (dividendo_yahoo) la de D1 (decretos_cadena) y las dos de la moneda USD (DIV-USD: el valor del enum y los CHECK de COP). R solo toca config_ia y el enum: no depende de D1 ni de D2.
-    expect(dirs.slice(dirs.indexOf(nueva!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["decreto_registrado_por", "decretos_integridad", "tipo_resumen_recomendacion", "config_ia_recomendacion", "dividendo_yahoo", "decretos_cadena", "moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios", "decretos_referencia_emisor"]);
+    expect(dirs.slice(dirs.indexOf(nueva!) + 1).map((d) => d.replace(/^\d+_/, ""))).toEqual(["decreto_registrado_por", "decretos_integridad", "tipo_resumen_recomendacion", "config_ia_recomendacion", "dividendo_yahoo", "decretos_cadena", "moneda_usd", "moneda_usd_solo_decretos", "accion_plan_no_comprar_vender_tocar", "decision_sin_acciones_por_lado", "orden_puesta_en", "simulacion_guardada", "umbrales_senales", "umbrales_senales_banda_tolerancia", "series_trm_precios", "decretos_referencia_emisor", "movimientos_esperados"]);
     expect(nueva! > "20261127170000").toBe(true);
     const texto = leer008(`prisma/migrations/${nueva!}/migration.sql`);
     expect(texto).toContain("SET LOCAL lock_timeout = '5s';");

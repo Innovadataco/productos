@@ -200,7 +200,7 @@ describe("verificar-esquema.sql coincide con las migraciones", () => {
     // inv_solo_retiro (datos oficiales) no lee tablas: solo pg_catalog, con pg_temp al final.
     expect(config.get("inv_solo_retiro")).toBe("search_path=pg_catalog, pg_temp");
     const conSet = new Set(["inv_retiro_vigente", "inv_solo_retiro"]);
-    for (const [nombre, valor] of config) if (!nombre.startsWith("inv_precio_") && !nombre.startsWith("inv_valor_") && !nombre.startsWith("inv_alerta_") && !nombre.startsWith("inv_umbral_version_") && !nombre.startsWith("inv_umbral_senal_version_") && !nombre.startsWith("inv_correccion_") && !nombre.startsWith("inv_decretos_") && !nombre.startsWith("inv_dividendo_yahoo_") && !nombre.startsWith("inv_simulacion_guardada_") && !conSet.has(nombre)) expect(valor, nombre).toBe("");
+    for (const [nombre, valor] of config) if (!nombre.startsWith("inv_precio_") && !nombre.startsWith("inv_valor_") && !nombre.startsWith("inv_alerta_") && !nombre.startsWith("inv_umbral_version_") && !nombre.startsWith("inv_umbral_senal_version_") && !nombre.startsWith("inv_correccion_") && !nombre.startsWith("inv_decretos_") && !nombre.startsWith("inv_esperados_") && !nombre.startsWith("inv_dividendo_yahoo_") && !nombre.startsWith("inv_simulacion_guardada_") && !conSet.has(nombre)) expect(valor, nombre).toBe("");
   });
 
   // La exención de los disparadores de integridad es «tener los privilegios del dueño»: si inv_precios o inv_app

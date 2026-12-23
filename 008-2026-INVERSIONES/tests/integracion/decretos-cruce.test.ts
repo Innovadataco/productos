@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import type { FilaCruce } from "@/datos-oficiales/decretos/cruce";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { coberturaTrii, leerCruce, leerDecretos, leerPagosPendientesDeEspecie, leerProximos, leerProximosEnUsd } from "@/datos-oficiales/decretos/leer";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { fechaEnBogota } from "@/precios/horario";
@@ -34,7 +35,7 @@ let antesDeCargar = new Date();
 const decreto = (especie: string, tipo: string, cuota: number, valor: string, ex: string, pago: string, anulada = "", nota = "", anuncio = "2027-11-17") =>
   [especie, tipo, anuncio, String(cuota), valor, "COP", "DINERO", ex, pago, `${REF}-${cuota}`, anulada, nota].join(",");
 async function registrar(filas: readonly string[]): Promise<void> {
-  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { ahora: AHORA });
+  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { ahora: AHORA, recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error(`no se registraron los decretos: ${JSON.stringify(r)}`);
 }
 

@@ -24,8 +24,8 @@ describe("migración *_series_trm_precios", () => {
   it("existe una sola, posterior a la última de main (20261209140000) y con la marca 20261221030000", () => {
     expect(propias).toEqual(["20261221030000_series_trm_precios"]);
     expect(propias[0]! > "20261209140000_umbrales_senales_banda_tolerancia").toBe(true);
-    // Después de ella solo va la de la referencia del emisor (D-042, INV-SPEC-17).
-    expect(carpetas.slice(carpetas.indexOf(propias[0]!) + 1)).toEqual(["20261221150000_decretos_referencia_emisor"]);
+    // Después de ella solo van la de la referencia del emisor (D-042, INV-SPEC-17) y la de los movimientos esperados (INV-SPEC-18).
+    expect(carpetas.slice(carpetas.indexOf(propias[0]!) + 1)).toEqual(["20261221150000_decretos_referencia_emisor", "20261222030000_movimientos_esperados"]);
   });
 
   it("es aditiva: una función y un disparador; no toca ni revisa filas ni cambia tablas", () => {

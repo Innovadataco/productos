@@ -15,7 +15,7 @@ const OPCIONES_CURL = new Set(["-q", "--proto", "--max-redirs", "--connect-timeo
 const OPCIONES_SSH = /^(BatchMode=yes|ConnectTimeout=\d+|ServerAliveInterval=\d+|ServerAliveCountMax=\d+|ForwardAgent=no|ClearAllForwardings=yes|StrictHostKeyChecking=yes)$/;
 const OPCIONES_SSH_OBLIGATORIAS = ["BatchMode=yes", "ForwardAgent=no", "ClearAllForwardings=yes", "StrictHostKeyChecking=yes"];
 const OTROS_COMANDOS_CARGA =
-  /\b(importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|exportar-hechos-ia|importar-historia|importar-catalogo)\b/;
+  /\b(importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|exportar-hechos-ia|importar-historia|importar-catalogo|recalcular-esperados)\b/;
 
 /** Líneas de código: se unen las continuaciones («\») y se descartan los comentarios y las líneas vacías. */
 function codigo(texto: string): Array<{ n: number; t: string }> {
@@ -187,6 +187,9 @@ describe("controles del candado de series-diarias-mac.sh (si dejan de morder, el
     ["cargar-prod sin comando", 'ssh d "$r/scripts/cargar-prod.sh"', "ssh-solo-importar-series"],
     ["cargar-prod con otro comando", 'ssh d "$r/scripts/cargar-prod.sh importar-precios"', "ssh-solo-importar-series"],
     ["lote de carga", 'x=lote-escision', "sin-otro-comando-de-carga"],
+    // INV-SPEC-18 F3c: recalcular-esperados entra en la vía B, pero la carga diaria (D-040) sigue siendo solo importar-series.
+    ["recalcular-esperados (otro comando de carga)", 'ssh d "$r/scripts/cargar-prod.sh recalcular-esperados"', "sin-otro-comando-de-carga"],
+    ["cargar-prod con recalcular-esperados", 'ssh d "$r/scripts/cargar-prod.sh recalcular-esperados"', "ssh-solo-importar-series"],
     ["IPv4", 'destino=192.168.10.20', "sin-datos-del-vps"],
     ["pi-vps", 'ssh pi-vps true', "sin-datos-del-vps"],
     ["ruta del dueño", 'cd /Users/alguien/x', "sin-datos-del-vps"],

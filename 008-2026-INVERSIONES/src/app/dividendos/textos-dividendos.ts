@@ -89,3 +89,6 @@ export const USD_TITULO = "Decretos en USD";
 export const USD_COLUMNAS = ["Especie", "Cuota", "Valor por acción (US$)", "Fecha ex", "Fecha de pago"] as const;
 export const USD_NOTA =
   "Decretos vigentes en dólares (en USD, no se convierte): el valor se muestra tal como lo publicó la fuente oficial. No entran a lo pagado, a los controles de Yahoo ni a la proyección, que son en pesos.";
+
+/** El título del bloque de esperados para lectores de pantalla (h2 sr): distinto del h3 de la sección, que es TITULO_SECCION de src/esperados/textos.ts. */
+export const TITULO_BLOQUE_ESPERADOS = "Movimientos esperados";

@@ -1,7 +1,8 @@
 /**
  * El formulario /edicion/decretos → el camino único (D1, R3): lee el pedido con las reglas del CSV (formulario.ts), resuelve
  * la especie a una ACCIÓN registrada (nunca crea instrumentos), y llama `guardarDecretos` con el autor (que sale de la
- * sesión) y la versión de partida de cada cuota. No escribe nada por su cuenta: todo pasa por guardar.ts (candado
+ * sesión) y la versión de partida de cada cuota, y le pasa el recálculo de los esperados (`recalcularTrasDecreto`, con import ESTÁTICO: así el
+ * candado de escrituras ve ruta → registrar → recalcular). No escribe nada por su cuenta: todo pasa por guardar.ts (candado
  * tests/unit/datos-oficiales/decretos/camino-unico.test.ts).
  * - INVALIDO: un dato que no cumple (campo y código, nunca el valor) o una anulación sin decreto → 422.
  * - CONFLICTO: otra pestaña o carga se adelantó (CONFLICTO_CONCURRENTE) o la cadena guardada está rota (CADENA_ROTA) → 409.
@@ -15,6 +16,7 @@ import { camposDeHallazgos, leerFormulario, sha256Pedido, type PedidoDecreto } f
 import type { Hallazgo } from "../registro/hallazgos";
 import { claveDecreto, guardarDecretos, type CodigoDecretos, type ConteosDecretos, type DecretoResuelto } from "./guardar";
 import { AMBIGUA, resolverAcciones } from "./importar";
+import { recalcularTrasDecreto } from "./recalcular-tras";
 
 export const NOMBRE_FORMULARIO = "formulario-decretos";
 
@@ -44,7 +46,7 @@ export async function registrarDecreto(db: PrismaClient, pedido: PedidoDecreto, 
   const resueltos: DecretoResuelto[] = lectura.filas.map((fila) => ({ fila, instrumentoId }));
   const esperadas = new Map(resueltos.map((r, i) => [claveDecreto(instrumentoId, r.fila.decreto.tipo, r.fila.decreto.fechaAnuncio, r.fila.decreto.cuota), pedido.cuotas[i]!.versionBase]));
   const r = await guardarDecretos(db, {
-    usuarioId: o.autorId, sha256: sha256Pedido(pedido), resueltos, llavero, esperadas, origen: { nombreArchivo: NOMBRE_FORMULARIO, registradoPorId: o.autorId },
+    usuarioId: o.autorId, sha256: sha256Pedido(pedido), resueltos, llavero, esperadas, recalcular: recalcularTrasDecreto, origen: { nombreArchivo: NOMBRE_FORMULARIO, registradoPorId: o.autorId },
   });
   if (r.estado !== "RECHAZADO") return { estado: r.estado, conteos: r.conteos };
   const choque = r.hallazgos.find((h) => h.codigo === "CONFLICTO_CONCURRENTE" || h.codigo === "CADENA_ROTA" || h.codigo === "CLAVE_OCUPADA");

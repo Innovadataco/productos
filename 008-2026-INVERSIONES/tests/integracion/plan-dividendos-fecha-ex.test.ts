@@ -14,6 +14,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
 import { importarDecretos } from "@/datos-oficiales/decretos/importar";
+import { recalcularTrasDecreto } from "@/datos-oficiales/decretos/recalcular-tras";
 import { leerFechasDeDecretos } from "@/datos-oficiales/decretos/vigentes";
 import { importarArchivoTrii } from "@/importacion/trii/importar";
 import { registrarDecision } from "@/plan/decisiones";
@@ -61,7 +62,7 @@ async function cargarTrii(nombreArchivo: string, csv: string): Promise<void> {
 }
 
 async function registrarDecretos(filas: readonly string[]): Promise<void> {
-  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true });
+  const r = await importarDecretos(db, { contenido: bytes(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`), email, aplicar: true }, { recalcular: recalcularTrasDecreto });
   if (r.estado !== "APLICADO") throw new Error(`no se registraron los decretos: ${JSON.stringify(r)}`);
 }
 

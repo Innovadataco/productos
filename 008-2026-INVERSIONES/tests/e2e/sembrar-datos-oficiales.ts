@@ -28,6 +28,7 @@ import { cifrarCrudo } from "../../src/cifrado/campos";
 import { serieDelCatalogo } from "../../src/datos-oficiales/catalogo";
 import { ENCABEZADO_DECRETOS } from "../../src/datos-oficiales/decretos/csv";
 import { importarDecretos } from "../../src/datos-oficiales/decretos/importar";
+import { recalcularCargandoModulo } from "../../src/cli/recalcular-cargando-modulo";
 import { canonizarValor, leerCsvSeries } from "../../src/datos-oficiales/series/csv-series";
 import { importarSeries } from "../../src/datos-oficiales/series/importar";
 import { sumarDias } from "../../src/plan/fechas";
@@ -122,7 +123,7 @@ async function sembrarDecretos(db: PrismaClient, hoy: Date): Promise<void> {
     [d.especie, d.tipo, iso(sumarDias(hoy, d.anuncio)), String(d.cuota), d.valor, "COP", "DINERO", iso(sumarDias(hoy, d.ex)), iso(sumarDias(hoy, d.pago)), d.referencia, "", ""].join(","));
   const contenido = new TextEncoder().encode(`${ENCABEZADO_DECRETOS.join(",")}\n${filas.join("\n")}\n`);
   // El reloj de la siembra es el «hoy» de la corrida (al mediodía de Colombia): ningún anuncio queda en el futuro.
-  const r = await importarDecretos(db, { contenido, email: DUENO_E2E.email, aplicar: true }, { ahora: new Date(hoy.getTime() + 17 * 3_600_000) });
+  const r = await importarDecretos(db, { contenido, email: DUENO_E2E.email, aplicar: true }, { ahora: new Date(hoy.getTime() + 17 * 3_600_000), recalcular: recalcularCargandoModulo });
   if (r.estado !== "APLICADO") throw new Error(`Los decretos del E2E no se registraron: ${r.estado === "RECHAZADO" ? r.hallazgos.map((h) => `${h.linea}:${h.codigo}`).join(", ") : r.estado}`);
 }
 

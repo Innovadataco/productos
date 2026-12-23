@@ -86,6 +86,7 @@ describe("reglas escritas a mano en la migración", () => {
       "movimiento_caja_solo_insercion",
       "movimiento_fondo_solo_insercion",
       "orden_solo_insercion",
+      "parametro_esperados_version_solo_insercion",
       "plan_version_solo_insercion",
       "regla_plan_solo_insercion",
       "rendimiento_fondo_solo_insercion",
