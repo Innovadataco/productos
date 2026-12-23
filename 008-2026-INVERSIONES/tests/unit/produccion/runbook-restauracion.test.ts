@@ -181,6 +181,9 @@ describe("runbook §6 · prueba de restauración mensual", () => {
     const v = vineta("**Si se expone la vieja");
     expect(v).toContain("inversiones-008.age.key");
     expect(v).toMatch(/compromete[^\n]*respaldos de 008/);
+    expect(v).toContain("incluidos los extras de ese día cifrados con la vieja");
+    expect(v).toMatch(/anteriores al cambio de clave del 22-12-2026/);
+    expect(v).not.toMatch(/hasta el diario del 22-12-2026/);
   });
 
   it("cuidados del archivo (valen para los dos): carpeta 700, archivo 600, sin Time Machine, sincronización ni dotfiles; y su bloque no abre nada", () => {
@@ -263,6 +266,8 @@ describe("runbook §6 · prueba de restauración mensual", () => {
     expect(p).toContain("antes de cada prueba");
     expect(p).not.toContain("el primer comando la borra");
     expect(p).toMatch(/el bloque la borra/);
+    expect(p).toContain("Un `@` al final del modo es normal");
+    expect(p).toContain("atributos extendidos de macOS");
   });
 
   it("paso 2: distingue el archivo ausente del que no tiene el formato de age, y la pública que debe coincidir", () => {
