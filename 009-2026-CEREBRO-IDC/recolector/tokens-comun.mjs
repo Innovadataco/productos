@@ -25,8 +25,8 @@ export function crearRolDe({ roles, estado }, indicios) {
   };
 }
 
-/** Horas que guarda la historia por hora: la base de las alertas (7 dias) mas el dia en curso (8 dias). */
-export const HORAS_HISTORIA = 8 * 24;
+/** Horas que guarda la historia por hora: 15 dias = 7 dias de alertas x 168 h de base (14 dias) mas el dia en curso (contrato v0.6.1). */
+export const HORAS_HISTORIA = 15 * 24;
 
 /**
  * Las horas del agregado con clave en [`desdeClave`, `hastaClave`) como filas de la historia por hora, de la mas vieja a la mas nueva.

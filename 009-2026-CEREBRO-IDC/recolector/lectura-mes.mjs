@@ -41,7 +41,7 @@ export async function leerMes({ proyectos, anio, mes, ahoraMs, rss, topeRss }) {
 export const siguiente = ({ anio, mes }) => ({ anio: mes === 12 ? anio + 1 : anio, mes: mes === 12 ? 1 : mes + 1 });
 export const finDeMes = (a) => instanteBogota({ ...siguiente(a), dia: 1, hora: 0, minuto: 0 }) - 1;
 
-/** Las horas cerradas de los ultimos 8 dias de este mes como filas de la historia por hora. */
+/** Las horas cerradas de los ultimos 15 dias de este mes como filas de la historia por hora. */
 export function horasDelMes({ agregado, lector }, contexto, ahoraMs) {
   const p = paredBogota(ahoraMs);
   const ahoraClave = claveHora(p.anio, p.mes, p.dia, p.hora);

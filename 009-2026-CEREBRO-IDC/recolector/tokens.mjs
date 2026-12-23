@@ -59,9 +59,9 @@ const cederTurno = () => new Promise((resolver) => { setImmediate(resolver); });
 /**
  * @param {{proyectos?: string|null, reloj?: () => number, pausar?: () => Promise<void>, registrar?: (linea: string) => void}} datos
  *   `proyectos`: la carpeta de transcripciones (`--proyectos`); `reloj`: la hora de la primera pasada; `pausar`: lo que se espera entre trozos;
- *   `historia` y `historiaHora`: las rutas de la historia por dia (`--historia-tokens`) y por hora (`--historia-hora`), o `null`; `umbral`: el N de las alertas (`--alerta-veces`); `rss`: la sonda de memoria (las pruebas)
+ *   `presupuestoSeguimiento`: los bytes que lee cada lectura de seguimiento (las pruebas lo bajan); `historia` y `historiaHora`: las rutas de la historia por dia (`--historia-tokens`) y por hora (`--historia-hora`), o `null`; `umbral`: el N de las alertas (`--alerta-veces`); `rss`: la sonda de memoria (las pruebas)
  */
-export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar = cederTurno, registrar = () => {}, historia = null, historiaHora = null, umbral = UMBRAL_POR_OMISION, rss } = {}) {
+export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar = cederTurno, registrar = () => {}, historia = null, historiaHora = null, umbral = UMBRAL_POR_OMISION, rss, presupuestoSeguimiento = PRESUPUESTO_SEGUIMIENTO_BYTES } = {}) {
   const e = { sinLeer: 0, agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cortada: false, previo: null, podadoEn: null, vista: null, recuperadoMes: null, intentoRecuperarMs: null, ultimoContexto: {}, cola: Promise.resolve() };
 
   const reiniciar = (ahoraMs) => {
@@ -138,7 +138,7 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
     return t;
   }
 
-  /** Agrega las horas cerradas que falten (las del mes en curso, de 8 dias) a la historia por hora y la poda una vez al dia. Una falla no corta los tokens. */
+  /** Agrega las horas cerradas que falten (las del mes en curso, de 15 dias) a la historia por hora y la poda una vez al dia. Una falla no corta los tokens. */
   async function cerrarHoras(ahoraMs, rolDe, previo) {
     const p = paredBogota(ahoraMs);
     const ahoraClave = claveHora(p.anio, p.mes, p.dia, p.hora);
@@ -203,12 +203,13 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
       iniciar();
       if (!e.terminado) return e.listado ? TOKENS_CALCULANDO : null;
       try {
-        const r = await paso(PRESUPUESTO_SEGUIMIENTO_BYTES);
+        const r = await paso(presupuestoSeguimiento);
         e.cortada = r.cortada === true;
         if (e.cortada) registrar(AVISO_CORTADA);
         else if (r.sinLeer > 0 || !r.listado) registrar(AVISO_TOKENS);
         if (!r.listado) return null;
-        e.sinLeer = r.sinLeer;
+        // Sin `terminado` quedo atraso por leer (se gasto el presupuesto de bytes): la cifra es parcial y NO se escribe historia.
+        e.sinLeer = r.sinLeer + (r.terminado ? 0 : 1);
       } catch {
         registrar(AVISO_TOKENS);
         return null;

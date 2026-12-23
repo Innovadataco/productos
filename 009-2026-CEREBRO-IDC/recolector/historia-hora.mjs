@@ -3,7 +3,7 @@
  * `{"hora":"AAAA-MM-DDTHH","roles":{rol:total}}` (total = las 4 clases sumadas, cache leida incluida; horas de Bogota; un rol en 0 no va).
  * - Se agrega SOLO al final: `O_APPEND|O_CREAT|O_NOFOLLOW`, modo 0600; una hora que ya esta no se agrega; las lineas corruptas se saltan al leer;
  *   la carpeta no se crea si falta; un enlace simbolico se rechaza y un archivo con permisos para otros no se escribe.
- * - Una vez al dia se poda a los ultimos 8 dias POR REEMPLAZO ATOMICO (`atomico.mjs`: se escribe aparte, modo 600, en la misma carpeta y se
+ * - Una vez al dia se poda a los ultimos 15 dias POR REEMPLAZO ATOMICO (`atomico.mjs`: se escribe aparte, modo 600, en la misma carpeta y se
  *   renombra); nunca se edita en sitio. Sin nada que podar no se reescribe. Limite: un agregado entre la lectura y el renombre de la poda se
  *   pierde; el unico que agrega es el residente (que tambien poda, en el mismo hilo), y lo que falte lo vuelve a agregar el siguiente ciclo.
  * Solo lleva roles de la lista cerrada y cifras: ningun id, titulo ni ruta.

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { HORAS_HISTORIA } from '../../recolector/tokens-comun.mjs';
 import { reconstruirTokens, TOPE_RSS_RECONSTRUCCION } from '../../recolector/reconstruir-tokens.mjs';
 import { leerHistoria } from '../../recolector/historia-tokens.mjs';
 import { leerHoras } from '../../recolector/historia-hora.mjs';
@@ -114,7 +115,7 @@ test('por la línea de comandos: imprime solo conteos (ninguna ruta, id ni rol) 
   });
 });
 
-test('también arma la historia por hora con los últimos 8 días (horas cerradas), idempotente y en modo 600', async () => {
+test('también arma la historia por hora con los últimos 15 días (horas cerradas), idempotente y en modo 600', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28', historiaHora: path.join(raiz, 'hora.jsonl') };
     const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
@@ -129,7 +130,7 @@ test('también arma la historia por hora con los últimos 8 días (horas cerrada
   });
 });
 
-test('la reconstrucción de horas cubre 8 días aunque la fecha pedida sea reciente (lee también el mes anterior)', async () => {
+test('la reconstrucción de horas cubre 15 días aunque la fecha pedida sea reciente (lee también el mes anterior)', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-12-02', historiaHora: path.join(raiz, 'hora.jsonl') };
     const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
@@ -148,5 +149,18 @@ test('la memoria corta la reconstrucción con su propio tope (1 GiB, no los 256 
     const entre = await reconstruirTokens({ config: cfg, ahoraMs: HOY, rss: () => 2 * 256 * 1024 * 1024 });
     assert.equal(entre.ok, true, 'más de 256 MB pero menos de 1 GiB: sigue');
     assert.equal(TOPE_RSS_RECONSTRUCCION, 1024 * 1024 * 1024);
+  });
+});
+
+test('la historia por hora llega a 15 días atrás (no 8): una hora de hace 11 días entra y una de hace 20 no', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-10', historiaHora: path.join(raiz, 'hora.jsonl') };
+    montar(cfg.proyectos, [{ conv: 'conv-vieja', lineas: [uso(22, 9, 11, 'conv-vieja', 'v1', [5, 0, 0, 0]), uso(13, 9, 11, 'conv-vieja', 'v2', [6, 0, 0, 0])] }], HOY);
+    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.equal(r.ok, true);
+    const horas = (await leerHoras(cfg.historiaHora)).valor;
+    assert.deepEqual(horas.get('2026-11-22T09'), { otras: 5 }, '11 días antes de HOY: dentro de los 15');
+    assert.equal(horas.has('2026-11-13T09'), false, '20 días antes: fuera');
+    assert.equal(HORAS_HISTORIA, 15 * 24);
   });
 });

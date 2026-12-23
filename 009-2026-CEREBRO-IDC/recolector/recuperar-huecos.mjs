@@ -4,7 +4,7 @@
  * transcripciones con el mismo codigo de la reconstruccion (`lectura-mes.mjs`).
  * - Compara la ULTIMA linea de cada historia con el ultimo dia y la ultima hora cerrados del mes anterior. Si falta algo, lee ese mes (y los
  *   intermedios) y devuelve las filas de los dias (origen `recuperado`) y de las horas que faltan. Acotado a lo que la historia retiene: los dias, desde su
- *   ultima linea (nunca antes de `completo_desde`); las horas, los ultimos 8 dias.
+ *   ultima linea (nunca antes de `completo_desde`); las horas, los ultimos 15 dias.
  * - Si las transcripciones ya no tienen esos dias u horas (sin consumo en lo leido), NO hay fila: ni linea ni ceros. El hueco queda y `dias` lo muestra con `roles: {}`.
  * - Todo o nada: si algun mes no se pudo leer del todo (archivos sin leer, corte por memoria), devuelve `null` y no se escribe nada.
  * - Con una historia vacia no hay con que comparar: no recupera (la siembra la reconstruccion).

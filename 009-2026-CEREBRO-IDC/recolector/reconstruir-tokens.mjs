@@ -6,7 +6,7 @@
  * - Lee las transcripciones de cada mes desde esa fecha hasta hoy, UN mes a la vez (un agregado por mes, que se suelta al terminar), resuelve el
  *   rol de cada conversacion con las mismas reglas del residente (`sesiones.log` -> `from-name` -> titulo -> carpeta -> `otras`) y arma una fila
  *   por dia CERRADO (de la fecha a ayer) con origen `reconstruido`.
- * - Con `--historia-hora` tambien arma la historia por hora con las horas cerradas de los ultimos 8 dias (lee el mes anterior si hace falta).
+ * - Con `--historia-hora` tambien arma la historia por hora con las horas cerradas de los ultimos 15 dias (lee el mes anterior si hace falta).
  * - Es todo o nada: si algun archivo no se puede leer o la memoria corta la lectura, no escribe nada (una historia parcial no se arma).
  * - Idempotente: solo agrega las fechas que la historia aun no tiene (`historia-tokens.mjs`).
  * - Devuelve solo conteos (dias escritos, conversaciones, roles): nunca rutas ni ids.

@@ -81,3 +81,33 @@ test('orden: las alertas más recientes primero y, a igual hora, por la lista de
   const r = calcular({ desarrollo_pi: horasDe([...base, [2, 800]]), fabrica_pi: horasDe([...base, [1, 900]]), lider: horasDe([...base, [1, 800]]) }, 5);
   assert.deepEqual(r.alertas.map((a) => [a.rol, a.hora]), [['lider', textoHora(AHORA - 1)], ['fabrica_pi', textoHora(AHORA - 1)], ['desarrollo_pi', textoHora(AHORA - 2)]]);
 });
+
+test('el borde de la ventana: la hora de hace 168 h es base, la de hace 169 h no', () => {
+  const cinco = [[1, 100], [2, 100], [3, 100], [4, 100], [5, 100]];
+  assert.equal(calcular({ lider: horasDe([...cinco, [168, 100], [0, 500]]) }).alertas.length, 1, 'con la de 168 h son 6 horas de base');
+  const sin = calcular({ lider: horasDe([...cinco, [169, 100], [0, 500]]) });
+  assert.deepEqual(sin.alertas, [], 'la de 169 h queda fuera: solo 5 horas de base');
+  assert.deepEqual(sin.sinBase, ['lider']);
+});
+
+test('un rol con alerta NO va en sin_base aunque su base de 168 h anteriores sea corta', () => {
+  const r = calcular({ lider: horasDe([...seisHoras(100, 1), [0, 500]]), fabrica_pi: horasDe([[0, 7], [1, 7]]) });
+  assert.deepEqual(r.alertas.map((a) => a.rol), ['lider']);
+  assert.deepEqual(r.sinBase, ['fabrica_pi']);
+  const corta = calcular({ lider: horasDe([...seisHoras(100, 1).slice(0, 5), [0, 500]]) });
+  assert.deepEqual([corta.alertas, corta.sinBase], [[], ['lider']]);
+});
+
+test('las alertas se recortan a las 300 más recientes (el validador rechaza más de 300 eventos)', () => {
+  const horas = new Map();
+  const roles = ['lider', 'ceo_idc', 'fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi'];
+  for (const rol of roles) {
+    const delRol = new Map();
+    for (let h = 0; h < 7 * 24; h += 1) delRol.set(AHORA - h, h % 2 === 0 ? 3000 : 1);
+    horas.set(rol, delRol);
+  }
+  const r = calcularAlertas({ horas, ahoraClave: AHORA, umbral: 2 });
+  assert.ok(r.alertas.length <= 300);
+  assert.equal(r.alertas.length, 300, 'hay más de 300 y se quedan 300');
+  assert.equal(r.alertas[0].hora, '2026-12-17T23', 'las más recientes primero');
+});

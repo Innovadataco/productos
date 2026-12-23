@@ -1,4 +1,4 @@
-// Historia de tokens por HORA (`cerebro-tokens-hora.jsonl`): se agrega al final, modo 600, y una vez al día se poda a 8 días por reemplazo atómico. Datos inventados.
+// Historia de tokens por HORA (`cerebro-tokens-hora.jsonl`): se agrega al final, modo 600, y una vez al día se poda a 15 días por reemplazo atómico. Datos inventados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
