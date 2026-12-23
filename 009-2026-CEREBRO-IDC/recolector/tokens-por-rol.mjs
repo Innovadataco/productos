@@ -1,0 +1,106 @@
+/**
+ * `tokens.por_rol` (contrato `monitor-4`, MONITOR-CONTRATO.md v0.6), en PURO: de lo que el agregado acumula por conversacion
+ * (`convs`: conversacion -> celda (dia, hora) -> las 4 clases) y por minuto (`minutosConv`) arma los agregados por ROL. El rol de
+ * cada conversacion lo da `rolDe(conv)` (lista cerrada o `otras`); aqui no hay ids, titulos ni rutas: solo sumas por rol.
+ * Cada rol lleva sus 4 clases en el orden de `TOKENS_CLASES` (salida, entrada, cache escrita, cache leida); un rol en 0 no va.
+ * Los dias antes de `completo_desde` (o sin historia) van con `roles: {}`: nunca ceros inventados.
+ */
+import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS } from '../sitio/esquema/monitor-esquema.mjs';
+
+const HORAS = 24;
+const CLASES = TOKENS_CLASES.length;
+const VENTANA_AHORA_MIN = 5;
+/** Umbral de alerta por omision (veces su promedio por hora): el N de `--alerta-veces`. */
+export const UMBRAL_POR_OMISION = 5;
+/** Sin historia de dias: no hay `completo_desde` y ningun dia anterior trae datos. */
+export const SIN_HISTORIA = Object.freeze({ completoDesde: null, dias: new Map() });
+
+const dosCifras = (n) => String(n).padStart(2, '0');
+const sumaClases = (v) => v.reduce((a, b) => a + b, 0);
+
+/** Suma `valores` (4 clases) en `destino[rol]`, creandolo si falta. */
+function acumular(destino, rol, valores) {
+  const actual = destino.get(rol) ?? [0, 0, 0, 0];
+  for (let c = 0; c < CLASES; c += 1) actual[c] += valores[c];
+  destino.set(rol, actual);
+}
+
+/** `{rol: [4]}` de un mapa rol -> clases, sin los roles en 0. */
+const comoObjeto = (mapa) => Object.fromEntries([...mapa].filter(([, v]) => sumaClases(v) > 0).map(([rol, v]) => [rol, [...v]]));
+
+/**
+ * Las celdas de cada conversacion pasadas a roles: rol -> celda -> clases, solo hasta la hora `p` (lo posterior se deja fuera).
+ * @returns {Map<string, Map<number, number[]>>}
+ */
+function celdasPorRol(convs, rolDe, p) {
+  const salida = new Map();
+  const limite = (p.dia - 1) * HORAS + p.hora;
+  for (const [conv, celdas] of convs) {
+    const rol = rolDe(conv);
+    const delRol = salida.get(rol) ?? new Map();
+    for (const [celda, v] of celdas) {
+      if (celda <= limite) acumular(delRol, celda, v);
+    }
+    salida.set(rol, delRol);
+  }
+  return salida;
+}
+
+/** Los roles de un dia del mes (1 a 31) desde las celdas por rol. */
+function rolesDelDia(porRol, dia) {
+  const roles = new Map();
+  for (const [rol, celdas] of porRol) {
+    for (let hora = 0; hora < HORAS; hora += 1) {
+      const v = celdas.get((dia - 1) * HORAS + hora);
+      if (v !== undefined) acumular(roles, rol, v);
+    }
+  }
+  return comoObjeto(roles);
+}
+
+/** Los 60 dias que terminan hoy: hoy y los del mes desde `completo_desde` salen del agregado, los de meses anteriores de la historia. */
+function armarDias({ anio, mes, p, porRol, historia }) {
+  const mesTexto = `${anio}-${dosCifras(mes)}`;
+  return Array.from({ length: TOKENS_POR_ROL_DIAS }, (_, i) => {
+    const atras = TOKENS_POR_ROL_DIAS - 1 - i;
+    const fecha = new Date(Date.UTC(anio, mes - 1, p.dia - atras)).toISOString().slice(0, 10);
+    if (atras === 0) return { fecha, roles: rolesDelDia(porRol, p.dia) };
+    const completo = historia.completoDesde !== null && fecha >= historia.completoDesde;
+    if (!completo) return { fecha, roles: {} };
+    if (fecha.startsWith(mesTexto)) return { fecha, roles: rolesDelDia(porRol, Number(fecha.slice(8, 10))) };
+    return { fecha, roles: historia.dias.get(fecha) ?? {} };
+  });
+}
+
+/** «Ahora» por rol: la misma ventana (5 minutos) y el mismo redondeo que `ahora_por_minuto`; un rol en 0 no va. */
+function armarAhora({ minutosConv, minutoActual, rolDe }) {
+  const recientes = new Map();
+  for (let m = minutoActual - VENTANA_AHORA_MIN + 1; m <= minutoActual; m += 1) {
+    for (const [conv, n] of minutosConv.get(m) ?? []) recientes.set(rolDe(conv), (recientes.get(rolDe(conv)) ?? 0) + n);
+  }
+  return Object.fromEntries([...recientes].map(([rol, n]) => [rol, Math.round(n / VENTANA_AHORA_MIN)]).filter(([, n]) => n > 0));
+}
+
+/**
+ * @param {{anio: number, mes: number, p: {dia: number, hora: number}, convs: Map<string, Map<number, number[]>>, minutosConv: Map<number, Map<string, number>>,
+ *   minutoActual: number, rolDe: (conv: string) => string, historia?: {completoDesde: string|null, dias: Map<string, object>}, umbral?: number}} datos
+ *   `p`: la hora de pared de Bogota de la corrida; `historia.dias`: fecha -> `{rol: [4]}` de los dias cerrados de meses anteriores
+ * @returns {{completo_desde: string|null, umbral_veces: number, ahora: object, hoy_por_hora: object[], dias: object[], alertas: object[], sin_base: string[]}}
+ */
+export function armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION }) {
+  const porRol = celdasPorRol(convs, rolDe, p);
+  const hoyPorHora = Array.from({ length: HORAS }, (_, hora) => {
+    const roles = new Map();
+    if (hora <= p.hora) for (const [rol, celdas] of porRol) { const v = celdas.get((p.dia - 1) * HORAS + hora); if (v !== undefined) acumular(roles, rol, v); }
+    return comoObjeto(roles);
+  });
+  return {
+    completo_desde: historia.completoDesde,
+    umbral_veces: umbral,
+    ahora: armarAhora({ minutosConv, minutoActual, rolDe }),
+    hoy_por_hora: hoyPorHora,
+    dias: armarDias({ anio, mes, p, porRol, historia }),
+    alertas: [],
+    sin_base: [],
+  };
+}

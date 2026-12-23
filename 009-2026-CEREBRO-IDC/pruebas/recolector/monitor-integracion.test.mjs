@@ -147,7 +147,7 @@ test('punta a punta SIN --marca-decide: DECIDE sale null (nunca 0), ningun event
     assert.equal(v.ok, true, v.codigo);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: null, agentes: 1 });
     assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
-    assert.equal(JSON.parse(texto).esquema, 'monitor-3');
+    assert.equal(JSON.parse(texto).esquema, 'monitor-4');
     assert.equal(JSON.parse(texto).tokens, null, 'sin lector de tokens (corrida de una vez): sin dato');
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
   });

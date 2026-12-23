@@ -56,7 +56,7 @@ function podar(estado, archivos, ahoraMs) {
  * Sesiones: actividad, ultima accion y mensajes de 24 h, leidos de forma incremental. El estado previo
  * viene por `deps.leerEstadoSesiones` y el nuevo sale en `estado` para que la compuerta lo guarde. Si
  * fallan mas de la mitad de las lecturas es FUENTE: no se publica una foto con roles en pausa por un
- * problema de permisos.
+ * problema de permisos. `roles` (las lineas ROL de `sesiones.log`, sesion -> rol) va aparte del estado: solo en memoria, para resolver el rol de los tokens.
  */
 async function leerSesiones(config, deps, ahoraMs) {
   const sesiones = await leerRolesSesion({ archivo: config.sesionesLog });
@@ -68,7 +68,7 @@ async function leerSesiones(config, deps, ahoraMs) {
   const leido = await leerArchivos({ estado: previo, archivos, ahoraMs, detalle: config.integracionDetalle === true, dominio: config.dominioPropio ?? null, registrar: deps.registrar });
   if (leido.fallidas * 2 > archivos.length) return { ok: false };
   const estado = podar(leido.estado, archivos, ahoraMs);
-  return { ok: true, valor: { ...contenidoDe(estado, { roles, ahoraMs }), registros: registrosDeSesiones(estado, { roles }), estado } };
+  return { ok: true, valor: { ...contenidoDe(estado, { roles, ahoraMs }), registros: registrosDeSesiones(estado, { roles }), estado, roles } };
 }
 
 async function leerCommitsDesde(_config, deps, ahoraMs, previos) {

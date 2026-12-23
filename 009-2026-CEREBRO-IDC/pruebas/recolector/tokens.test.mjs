@@ -68,7 +68,7 @@ test('agregación: una respuesta cuenta una vez (message.id + requestId), el dí
   // el mismo conjunto en otra orden da lo mismo
   assert.deepEqual(agregadoCon([...lineas].reverse()).instantanea(AHORA), t);
   // y el resultado cuadra con el validador del contrato
-  const monitor = JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
+  const monitor = JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
   assert.equal(validarMonitor(JSON.stringify({ ...monitor, generado: generada(AHORA), tokens: t })).ok, true);
 });
 
@@ -180,7 +180,7 @@ test('privacidad: lo que sale de los tokens no lleva ids, sesiones, rutas, proye
     for (const ajeno of ['idsecreto', 'sesion-secreta', 'sesion-uno', '/ruta/', 'proyecto-inventado', 'modelo-inventado', 'agent-a', raiz]) {
       assert.equal(texto.includes(ajeno), false, ajeno);
     }
-    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato']);
     assert.deepEqual(Object.keys(t.hoy).sort(), ['clases', 'fecha', 'por_hora', 'total']);
     assert.deepEqual(Object.keys(t.mes).sort(), ['mes', 'por_dia', 'total']);
     assert.equal(leerUso(linea({ ms, id: 'msg_x' })).clave.includes('msg_x'), true, 'la clave existe solo en memoria');
@@ -241,7 +241,7 @@ test('lo escrito mientras el lector avanza no se pierde: una línea con hora un 
 
 test('cifras del orden real: ~742 M en el día y ~2.548 M en el mes (y hasta 1.000 M y 3.000 M) se muestran, no salen «sin dato»; el tope es por respuesta, no sobre las sumas', () => {
   const MEGA = 1000 * 1000;
-  const monitor = JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
+  const monitor = JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
   const respuestas = (dia, cuantas, hora = 9) => Array.from({ length: cuantas }, (_, i) => linea({ ms: instante(dia, hora, i % 60), id: `msg_${dia}_${hora}_${i}`, req: `req_${dia}_${hora}_${i}`, uso: [0, 0, 0, TOPE_CLASE] }));
   // 6 respuestas de 2^27 hoy (805 M) y 14 antes (1.879 M): hoy ~805 M y mes ~2.684 M
   const t = agregadoCon([...respuestas(17, 6), ...respuestas(3, 7), ...respuestas(9, 7, 15)]).instantanea(AHORA);
@@ -296,7 +296,7 @@ test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es
     const sano = await leer();
     assert.equal(sano.t.sin_leer, 0, 'todo legible: 0');
     assert.equal(sano.t.hoy.total, 18);
-    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'hoy', 'mes', 'sin_leer', 'ultimo_dato', 'por_rol']);
     try {
       fs.chmodSync(cerrado, 0);
       fs.chmodSync(cerrada, 0);
@@ -305,7 +305,7 @@ test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es
       assert.equal(parcial.t.calculando, undefined);
       assert.equal(parcial.t.sin_leer, 2, 'el archivo y la subcarpeta');
       assert.equal(parcial.t.hoy.total, 10, 'solo lo que se pudo leer');
-      assert.equal(validarMonitor(JSON.stringify({ ...JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8')), generado: generada(AHORA), tokens: parcial.t })).ok, true);
+      assert.equal(validarMonitor(JSON.stringify({ ...JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8')), generado: generada(AHORA), tokens: parcial.t })).ok, true);
       assert.ok(parcial.avisos.includes('aviso: tokens no disponibles'), 'y el aviso fijo sigue saliendo por el log');
     } finally {
       fs.chmodSync(cerrado, 0o600);

@@ -1,0 +1,113 @@
+// Reconstrucción de la historia por día (`principal.mjs --reconstruir-tokens AAAA-MM-DD`): idempotente, cruza meses, solo imprime conteos. Datos inventados.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { reconstruirTokens } from '../../recolector/reconstruir-tokens.mjs';
+import { leerHistoria } from '../../recolector/historia-tokens.mjs';
+import { ejecutar } from '../../recolector/principal.mjs';
+import { OPCIONES } from '../../recolector/config.mjs';
+import { conTemporal } from './apoyo/temporal.mjs';
+import { instante, linea, montar } from './apoyo/transcripciones-tokens.mjs';
+
+const HOY = instante(3, 10, 0);
+const uso = (dia, hora, mes, sesion, id, clases) => linea({ ms: instante(dia, hora, 0, mes), id, req: `r-${id}`, sesion, uso: clases });
+
+/** Dos conversaciones que cruzan noviembre y diciembre, el log con el rol de una, y la configuración mínima. */
+function escenario(raiz) {
+  const proyectos = path.join(raiz, 'proyectos');
+  fs.mkdirSync(proyectos);
+  montar(proyectos, [
+    { conv: 'conv-r', lineas: [uso(29, 9, 11, 'conv-r', 'a', [1, 0, 0, 0]), uso(1, 9, 12, 'conv-r', 'b', [2, 0, 0, 0]), uso(3, 8, 12, 'conv-r', 'c', [4, 0, 0, 0])] },
+    { carpeta: '-ficticio-cerebro', conv: 'conv-s', lineas: [uso(30, 9, 11, 'conv-s', 'd', [0, 3, 0, 0])] },
+  ], HOY);
+  const log = path.join(raiz, 'sesiones.log');
+  fs.writeFileSync(log, '2026-11-29 09:00:00 ROL conv-r lider\n');
+  return { proyectos, sesionesLog: log, historiaTokens: path.join(raiz, 'dia.jsonl') };
+}
+const leerDias = async (ruta) => (await leerHistoria(ruta)).valor.dias;
+
+test('reconstruye desde la fecha hasta ayer, cruzando meses, con roles por la línea ROL o por la carpeta, y marca «reconstruido»', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
+    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.deepEqual({ ok: r.ok, ...r.valor }, { ok: true, dias: 5, conversaciones: 2, roles: 2 });
+    const dias = await leerDias(cfg.historiaTokens);
+    assert.deepEqual([...dias.keys()], ['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']);
+    assert.deepEqual(dias.get('2026-11-29'), { lider: [1, 0, 0, 0] });
+    assert.deepEqual(dias.get('2026-11-30'), { desarrollo_cerebro: [0, 3, 0, 0] });
+    assert.deepEqual(dias.get('2026-12-01'), { lider: [2, 0, 0, 0] });
+    assert.deepEqual(dias.get('2026-12-02'), {}, 'ayer sin consumo queda registrado vacío; hoy no se escribe');
+    const lineas = fs.readFileSync(cfg.historiaTokens, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.equal(lineas.every((l) => l.origen === 'reconstruido'), true);
+    assert.equal(fs.statSync(cfg.historiaTokens).mode & 0o777, 0o600);
+    assert.equal((await leerHistoria(cfg.historiaTokens)).valor.completoDesde, '2026-11-28');
+  });
+});
+
+test('es idempotente: la segunda corrida escribe 0 días y no cambia el archivo', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
+    await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const antes = fs.readFileSync(cfg.historiaTokens, 'utf8');
+    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.equal(r.valor.dias, 0);
+    assert.equal(fs.readFileSync(cfg.historiaTokens, 'utf8'), antes);
+  });
+});
+
+test('con archivos sin leer no escribe nada (una historia parcial no se arma)', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
+    const ilegible = path.join(cfg.proyectos, 'proyecto-inventado-uno', 'conv-r.jsonl');
+    fs.chmodSync(ilegible, 0o000);
+    try {
+      const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+      assert.equal(r.ok, false);
+    } finally { fs.chmodSync(ilegible, 0o600); }
+    assert.equal(fs.existsSync(cfg.historiaTokens), false);
+  });
+});
+
+test('sin sesiones.log legible no reconstruye (todo caería en «otras»)', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
+    fs.rmSync(cfg.sesionesLog);
+    assert.equal((await reconstruirTokens({ config: cfg, ahoraMs: HOY })).ok, false);
+    assert.equal(fs.existsSync(cfg.historiaTokens), false);
+  });
+});
+
+test('una fecha posterior a ayer no escribe nada', async () => {
+  await conTemporal(async (raiz) => {
+    const cfg = { ...escenario(raiz), reconstruirTokens: '2026-12-03' };
+    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    assert.deepEqual({ ok: r.ok, dias: r.valor.dias }, { ok: true, dias: 0 });
+  });
+});
+
+/** Los argumentos de `principal.mjs` con rutas inventadas dentro de `raiz`. */
+function argumentos(raiz) {
+  const e = escenario(raiz);
+  const rutas = Object.fromEntries(OPCIONES.map((o) => [o, path.join(raiz, `ficticio${o}`)]));
+  rutas['--sesiones-log'] = e.sesionesLog;
+  rutas['--proyectos'] = e.proyectos;
+  rutas['--estado'] = path.join(raiz, 'estado');
+  rutas['--entrega'] = path.join(raiz, 'entrega');
+  return Object.entries(rutas).flat();
+}
+
+test('por la línea de comandos: imprime solo conteos (ninguna ruta, id ni rol) y sale 0; sin --historia-tokens es CONFIG', async () => {
+  await conTemporal(async (raiz) => {
+    const salida = [];
+    const base = argumentos(raiz);
+    const args = [...base, '--reconstruir-tokens', '2026-11-28', '--historia-tokens', path.join(raiz, 'dia.jsonl')];
+    const codigo = await ejecutar(args, { ahoraMs: HOY, escribir: (l) => salida.push(l) });
+    assert.equal(codigo, 0);
+    assert.deepEqual(salida, ['tokens reconstruidos · días: 5 · conversaciones: 2 · roles: 2']);
+    for (const ajeno of ['conv-', raiz, 'lider', 'cerebro']) assert.equal(salida.join('').includes(ajeno), false, ajeno);
+    const sin = await ejecutar([...base, '--reconstruir-tokens', '2026-11-28'], { ahoraMs: HOY, escribir: (l) => salida.push(l) });
+    assert.equal(sin, 20, 'CONFIG: falta --historia-tokens');
+    assert.equal(salida.length, 1);
+  });
+});
