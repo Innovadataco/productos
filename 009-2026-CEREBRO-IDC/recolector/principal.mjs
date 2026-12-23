@@ -17,6 +17,9 @@ import { crearCandado } from './candado.mjs';
 /** Salida de `--reconstruir-tokens` cuando el residente (o una corrida de `recolectar.sh`) tiene el candado. */
 export const SALIDA_RESIDENTE_ACTIVO = 3;
 const LINEA_RESIDENTE_ACTIVO = 'tokens no reconstruidos · el recolector esta en marcha (candado ocupado): detengalo y repita';
+/** La fecha pedida no puede ser futura ni de mas de este numero de dias atras (lo que muestra la pagina: 60 dias). */
+const DIAS_MAX_RECONSTRUIR = 60;
+const LINEA_FECHA_FUERA = 'tokens no reconstruidos · la fecha pedida es futura o de mas de 60 dias atras';
 const LINEA_SIN_CANDADO = 'tokens no reconstruidos · no se pudo tomar el candado del recolector';
 
 /**
@@ -54,6 +57,9 @@ export async function ejecutar(argv, {
 /** El comando aparte: solo conteos por la salida, ninguna ruta ni id. */
 async function reconstruir(config, { ahoraMs, escribir, pid }) {
   if (config.historiaTokens === undefined) return SALIDAS.CONFIG;
+  const hoy = new Date(ahoraMs - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const piso = new Date(ahoraMs - 5 * 60 * 60 * 1000 - DIAS_MAX_RECONSTRUIR * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (config.reconstruirTokens > hoy || config.reconstruirTokens < piso) { escribir(LINEA_FECHA_FUERA); return SALIDAS.CONFIG; }
   const candado = crearCandado({ estado: config.estado, pid });
   const tomado = await candado.tomar();
   if (!tomado.ok) {

@@ -70,8 +70,9 @@ export async function agregarDias(ruta, filas) {
   const previa = await leerHistoria(ruta);
   if (!previa.ok) return previa;
   const nuevas = [];
+  const vistas = new Set();
   for (const f of filas) {
-    if (filaValida(f) && !previa.valor.dias.has(f.fecha) && !nuevas.some((n) => n.fecha === f.fecha)) nuevas.push(f);
+    if (filaValida(f) && !previa.valor.dias.has(f.fecha) && !vistas.has(f.fecha)) { vistas.add(f.fecha); nuevas.push(f); }
   }
   if (nuevas.length === 0) return ok(0);
   let manejador;
@@ -79,7 +80,10 @@ export async function agregarDias(ruta, filas) {
     manejador = await fs.open(ruta, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, MODO);
     const st = await manejador.stat();
     if (!st.isFile() || (st.mode & SIN_OTROS) !== 0) return falla('MODO');
-    await manejador.write(nuevas.map((f) => `${JSON.stringify(f)}\n`).join(''));
+    const texto = nuevas.map((f) => `${JSON.stringify(f)}\n`).join('');
+    // Un archivo que pasaria el tope de lectura quedaria ILEGIBLE para siempre (solo crece): se rechaza ANTES de escribir.
+    if (st.size + Buffer.byteLength(texto) > TOPE_LECTURA_BYTES) return falla('TOPE');
+    await manejador.write(texto);
     return ok(nuevas.length);
   } catch {
     return falla('ESCRITURA');
