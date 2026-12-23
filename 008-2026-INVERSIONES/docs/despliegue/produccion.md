@@ -230,15 +230,10 @@ Después se agregan a mano con `sudo nano`, sin pegarlas en la terminal:
      - **Desde el paso 0 (§5), el paso 2 ya no es un requisito manual:** el despliegue que migra corre las funciones de `crear-roles-prod.sh` por sí mismo antes de verificar y de parar la app. Correrlo a mano antes sigue valiendo y no estorba; olvidarlo ya no deja a `inv_respaldo` sin sus GRANT ni con la membresía vieja.
   4. la rotación de `inv_dueno` (abajo, «Rotación»), **después** del despliegue. Ese despliegue recrea `inv-008-respaldo` con `inv_respaldo`; si la rotación fuera antes, el respaldo de las 02:30 fallaría.
 
-**Clave de `age`.** Se genera en el Mac. La **privada** va directo al gestor de contraseñas de Jelk y **nunca** va al VPS. Al VPS solo va la **pública** (`age1…`).
-```sh
-docker run --rm --entrypoint age-keygen inv-008-vigia:<sha>
-#   «# public key: age1…»  → INV_AGE_PUBLICA
-#   «AGE-SECRET-KEY-1…»    → gestor de contraseñas de Jelk (no se guarda en disco)
-```
+**Clave de `age`.** `INV_AGE_PUBLICA` es la pública de la clave compartida con PI y BI (la misma que `/etc/idc-respaldos/age.pub`); 008 no genera una clave propia. La **privada** nace en el Mac y **nunca** va al VPS. Al VPS solo va la **pública** (`age1…`). Para la prueba de restauración mensual (§6), Jelk guarda la compartida en `~/.config/idc-respaldos/respaldo-idc.age.key`, con modo 600 y fuera de repos. Generar una clave nueva es la rotación de la capa común, y la registra el Líder.
 
 **Rotación:**
-- **Cuándo:** todas las claves una vez al año y ante cualquier sospecha.
+- **Cuándo:** todas las claves una vez al año y ante cualquier sospecha (la de `age` es de la capa común: la registra el Líder).
 - **Claves de los roles** (también la de `inv_precios`): se cambian en el archivo y se corre `crear-roles-prod.sh`.
 - **Rotar la clave de `inv_dueno`** (P-13, decidido por el Líder). Va **después** del despliegue que recrea `inv-008-respaldo` con `inv_respaldo` (orden de la transición, arriba). Si se rota antes, el respaldo de las 02:30 falla: el contenedor sigue con la clave vieja.
   - **Sesión:** todo corre en **una sola sesión de root** (`sudo bash`, no `sudo -s`), para que las variables sigan vivas entre pasos. La sesión tiene que ser bash, porque `$COMPOSE` va sin comillas y lleva `[[ =~ ]]`, y en zsh `$COMPOSE` no se separa en palabras. **Ningún paso usa `exit`:** cerraría la sesión y se perdería `old`. La clave nueva y la línea vieja **nunca** van en los argumentos de un programa externo (se verían en `ps`): solo por variables de entorno, por stdin o con builtins del shell.
@@ -826,17 +821,18 @@ Un **movimiento esperado** es un cobro de dividendo que se espera según un decr
   - si falla un paso después del cifrado (mover, `.sha256`, grupo o permisos), no queda nada a medias y no cuenta como respaldo: el diario lo reintenta en 15 minutos;
   - los `.parcial` de más de 60 minutos (un respaldo cortado a mitad) se borran en el respaldo siguiente.
 - **Copia fuera del VPS:** la hace la **infraestructura de IDC**, que copia `<respaldos-IDC>/` completo al Mac cada día. Inversiones no configura nada para eso.
-- **Restauración, siempre con la clave privada fuera del VPS.** La clave sale del gestor de contraseñas de Jelk y entra a `age` por la entrada estándar (`age -d -i -`), nunca en un archivo. Hay dos casos.
+- **Restauración, siempre con la clave privada fuera del VPS.** La privada vive en un archivo de modo 600 del Mac: la compartida, y la vieja solo para respaldos hasta el 22-12-2026. Entra a `age` por la entrada estándar con la redirección `< "$K"` (`age -d -i -`); nunca por el portapapeles ni pegada en la Terminal. Hay dos casos.
 
 **(A) Volumen nuevo, o el VPS perdido.** Con el VPS perdido, primero la §2 completa, incluida `inv-008.conf`. En el VPS:
 ```sh
 $COMPOSE up -d --wait inv-008-db                           # la base nace vacía (POSTGRES_DB)
 sudo <raíz>/repo/008-2026-INVERSIONES/scripts/crear-roles-prod.sh   # crea también inv_precios (NOLOGIN sin su línea, y sin él pg_restore se detendría en sus GRANT) e inv_respaldo (con su línea obligatoria; si hace falta para la restauración, por verificar en E6)
 ```
-En el Mac, con el respaldo de la copia de IDC:
+En el Mac, con el respaldo de la copia de IDC. Para un respaldo hasta el 22-12-2026 (incluido), use en la línea de `K` esta otra ruta: `K=~/.config/idc-respaldos/inversiones-008.age.key`.
 ```sh
-pbpaste | docker run --rm -i --network none -v ~/<copia>/inversiones:/r:ro --entrypoint age inv-008-vigia:<sha> \
-    -d -i - /r/inv-008-<fecha>.dump.age \
+K=~/.config/idc-respaldos/respaldo-idc.age.key
+docker run --rm -i --network none -v ~/<copia>/inversiones:/r:ro --entrypoint sh inv-008-vigia:<sha> \
+    -c 'age -d -i - /r/inv-008-<fecha>.dump.age' < "$K" \
   | ssh <usuario>@<vps> 'sudo docker exec -i $(sudo docker compose -p inv-008-prod ps -q inv-008-db) pg_restore -U inv_dueno -d inversiones --no-owner --exit-on-error'
 ```
 En el VPS:
@@ -856,12 +852,21 @@ sudo env INV_TAG=<sha> $COMPOSE up -d --wait                    # app, entrada, 
 
 **Prueba de restauración mensual** (y la primera, antes de retirar el chat de inversiones, D-013). La corre **Jelk en la Terminal de macOS**. Así la corrió el 2026-11-21, y funcionó.
 - **Dónde va la clave:** siempre en la Terminal de macOS, **nunca en una sesión de Claude ni en un chat**, ni siquiera un fragmento.
-- **Qué clave es:** la clave maestra de los respaldos, **la misma de PI y BI**. Si se expone, hay que volver a cifrar los respaldos de los tres productos.
-- **Cómo entra:** sale del gestor de contraseñas al portapapeles y entra por la entrada estándar (`pbpaste`). Nunca se guarda en un archivo.
-- **Antes de copiarla:**
-  - apague el **Portapapeles Universal** (Handoff, en Ajustes del Sistema → General → AirDrop y Handoff), para que no viaje a otros dispositivos de Apple;
-  - pause cualquier gestor con historial del portapapeles (Raycast, Alfred, Paste…): `pbcopy < /dev/null` solo vacía el portapapeles actual, no ese historial.
-- **La sesión:** use una pestaña nueva de la Terminal y ciérrela al terminar. Así no quedan activos `umask`, `V` ni `D`.
+- **Qué clave es:** desde ya, la misma de PI y BI: la compartida, `respaldo-idc.age.key` (verificado por el Líder, 22-12). La pública de 008 es `INV_AGE_PUBLICA`; PI y BI usan `/etc/idc-respaldos/age.pub`.
+  - Los respaldos hasta el respaldo diario del 22-12-2026 (incluido, sin hora) se abren con la clave vieja, `inversiones-008.age.key`. Los siguientes, con la compartida: se espera; previsto, por verificar, ver más abajo.
+  - Los respaldos extra del 22-12 (pre-reemplazo, pre-despliegue): ante la duda, primero la compartida y luego la vieja.
+  - Que el respaldo diario de las 02:30 se abra con la compartida: previsto, por verificar. Lo verifica el Líder el 23-12.
+- **Si se expone la compartida:** compromete los respaldos de tres productos (008, PI y BI). Rotarla es capa común y la registra el Líder. Por eso no basta con cambiarla: hay que generar una nueva, cambiar `INV_AGE_PUBLICA` y `/etc/idc-respaldos/age.pub`, volver a cifrar los respaldos existentes y tratar como expuestos los ya copiados con la anterior. Mientras tanto, avise de inmediato al Líder y a Jelk; los respaldos ya copiados fuera del VPS (incluida la copia de IDC en el Mac): se da por conocido su contenido para quien tenga la clave.
+- **Si se expone la vieja:** `inversiones-008.age.key` compromete solo los respaldos de 008 cifrados con ella: los anteriores al cambio de clave del 22-12-2026, incluidos los extras de ese día cifrados con la vieja; avise de inmediato al Líder y a Jelk. Los respaldos ya copiados fuera del VPS (incluida la copia de IDC en el Mac): se da por conocido su contenido para quien tenga la clave.
+- **Cómo entra:** desde un archivo de modo 600 del Mac, fuera de cualquier repo: la compartida, `~/.config/idc-respaldos/respaldo-idc.age.key`, o la vieja, `~/.config/idc-respaldos/inversiones-008.age.key`, para respaldos hasta el 22-12-2026. Entra a `age` por redirección (`< "$K"`); nunca pegada en la Terminal ni por el portapapeles. La clave sigue fuera del VPS.
+- **Copias de la privada:** hay una sola clave para PI, BI y 008, la compartida (`respaldo-idc.age.key`). Tiene una copia fuera del Mac, en poder de Jelk (dato del Líder, no verificado por nosotros).
+  - La clave vieja (`inversiones-008.age.key`): no se guarda ninguna copia de esta clave a propósito. Es un riesgo aceptado y temporal (dato del Líder, 22-12): abre únicamente los respaldos de 008 anteriores al 23-12, y deja de importar cuando la retención los saque.
+- **Cuidados de cada archivo de la carpeta:** la carpeta va en modo 700 (`drwx------`) y cada archivo en modo 600 (`-rw-------`). Si el modo no es ese, corríjalo con `chmod 700 ~/.config/idc-respaldos` y `chmod 600` sobre cada archivo. Los archivos se crean con `umask 077`. Compruebe que FileVault esté activo con `fdesetup status`. No abra las claves en editores con autoguardado o copia automática. No las meta en repos, en sincronizadores ni en gestores de dotfiles.
+  - Se recomienda excluir la carpeta de Time Machine: si se excluye y el Mac se pierde, la clave vieja se pierde sin remedio y la compartida sobrevive solo en su copia fuera del Mac; si se incluye, la clave queda en un disco de respaldo que puede no estar cifrado.
+  ```sh
+  mkdir -p -m 700 ~/.config/idc-respaldos
+  ```
+- **La sesión:** use una pestaña nueva de la Terminal y ciérrela al terminar. Así no quedan activos `umask`, `V`, `D` ni `K`.
 - **Qué prueba:** que la clave abre el respaldo y que `pg_restore` lo lee entero. Solo imprime conteos.
 - **Lo que no prueba:** la restauración real en una base, con la app respondiendo `ok`. Esa es la prueba fuerte.
 - **Frecuencias** (decisión del CEO, 2026-11-21; la agenda, en `ESTADO.md` de la gestión):
@@ -870,39 +875,44 @@ sudo env INV_TAG=<sha> $COMPOSE up -d --wait                    # app, entrada, 
   - **Caso (B):** se prueba cuando cambie el esquema de respaldo.
 
 1. **Carpeta de trabajo, en el home y en 700.**
-   - **Por qué en el home:** Docker Desktop no ve `/private/tmp` ni el `TMPDIR` de macOS. Si la carpeta ya existe, de un intento anterior, bórrela primero (paso 4).
+   - **Por qué en el home:** Docker Desktop no ve `/private/tmp` ni el `TMPDIR` de macOS. Si la carpeta ya existe, de un intento anterior, el bloque la borra.
+   - Mire los modos antes de cada prueba: `ls -ld ~/.config/idc-respaldos` (la carpeta, `drwx------`) y `ls -l ~/.config/idc-respaldos` (los archivos, `-rw-------`). Solo muestran modos, no contenido. Un `@` al final del modo es normal: son atributos extendidos de macOS.
    - **El sha256** debe decir `OK`.
    - **Qué imagen:** `<sha>` es el que corre (`estado/sha-actual`) o cualquier otro retenido; la imagen del vigía de cada sha trae `age` y `pg_restore`.
    - **Si la imagen no está en el Mac** (`docker image inspect "$V"` falla), cárguela con `docker load -i` desde el `.tar` que guardó `construir-imagen.sh`, después de verificar su sha256. Si no, `docker run` intentaría bajarla de internet.
    - **La plataforma:** la imagen es amd64 y en el Mac corre emulada; el aviso de plataforma de Docker es normal.
    ```sh
    umask 077
+   rm -rf ~/inv-008-restauracion
    mkdir -m 700 ~/inv-008-restauracion && cp ~/<copia>/inversiones/inv-008-<fecha>.dump.age ~/<copia>/inversiones/inv-008-<fecha>.dump.age.sha256 ~/inv-008-restauracion/
    (cd ~/inv-008-restauracion && shasum -a 256 -c inv-008-<fecha>.dump.age.sha256)
    V=inv-008-vigia:<sha>
    D=(docker run --rm -i --network none --platform linux/amd64)
+   K=~/.config/idc-respaldos/respaldo-idc.age.key
    ```
-2. **Identificar la clave sin mostrarla.** Copie la clave del gestor y derive su pública. Debe ser igual a la pública de producción (`INV_AGE_PUBLICA`, <ver ESTADO en la gestión>).
+   - Para un respaldo hasta el 22-12-2026 (incluido), cambie la línea de `K` por esta otra: `K=~/.config/idc-respaldos/inversiones-008.age.key`.
+2. **Identificar la clave sin mostrarla.** Derive la pública del archivo de la clave. Si es la compartida, debe ser igual a `INV_AGE_PUBLICA`. Si es la vieja, compare los primeros y últimos caracteres con lo que anota `ESTADO` en la gestión; la pública completa no está allí.
    ```sh
-   pbpaste | "${D[@]}" --entrypoint age-keygen "$V" -y
+   "${D[@]}" --entrypoint age-keygen "$V" -y < "$K"
    ```
-   - **Si `age-keygen` dice que la clave no es válida,** es porque el gestor la guardó sin el prefijo. En ese paso y en el siguiente, cambie `pbpaste` por `{ printf 'AGE-SECRET-KEY-'; pbpaste; }`.
-   - **Al terminar, antes del paso 4,** guárdela completa en el gestor, con el prefijo.
+   - **Si el archivo no existe,** lo dice el shell antes de Docker: revise la ruta de `K`.
+   - **Si `age-keygen` dice que la clave no es válida,** el archivo no tiene el formato de `age`. No la pegue en ningún lado: avise al CEO.
 3. **Verificar, solo con conteos y sin red.** `age` descifra, `pg_restore -f -` lee el respaldo entero y `awk` cuenta las tablas con datos y las filas de `orden` y `lote`, sin imprimir valores. Todo pasa por una tubería: el volcado en claro nunca toca el disco.
    ```sh
-   pbpaste | "${D[@]}" -v ~/inv-008-restauracion:/r:ro --entrypoint sh "$V" -c \
-     'set -o pipefail; age -d -i - /r/inv-008-<fecha>.dump.age | pg_restore -f - | awk '\''/^COPY /{t=$2;n=0;next} /^\\\.$/{if(t!=""){if(n>0)c++; if(t=="public.orden")o=n; if(t=="public.lote")l=n}; t="";next} t!=""{n++} END{if(c==0){print "FALLÓ: no se leyó ninguna tabla (vea el error de arriba)"; exit 1} printf "tablas con datos: %d · orden: %d · lote: %d\n",c,o,l}'\'' || echo "FALLÓ: la prueba no pasó"'
+   "${D[@]}" -v ~/inv-008-restauracion:/r:ro --entrypoint sh "$V" -c \
+     'set -o pipefail; age -d -i - /r/inv-008-<fecha>.dump.age | pg_restore -f - | awk '\''/^COPY /{t=$2;n=0;next} /^\\\.$/{if(t!=""){if(n>0)c++; if(t=="public.orden")o=n; if(t=="public.lote")l=n}; t="";next} t!=""{n++} END{if(c==0){print "FALLÓ: no se leyó ninguna tabla (vea el error de arriba)"; exit 1} printf "tablas con datos: %d · orden: %d · lote: %d\n",c,o,l}'\'' || echo "FALLÓ: la prueba no pasó"' < "$K"
    ```
    - **Resultado bueno:** una sola línea `tablas con datos: … · orden: … · lote: …`, sin ningún `FALLÓ`, y los tres números iguales a los de producción en la fecha del respaldo. Esos números los da el CEO desde la base, o salen de `ESTADO.md` si ese día no hubo cargas.
    - **Cualquier `FALLÓ`, aunque haya números,** es una prueba fallida.
    - **Si `age` falla,** la clave no corresponde a ese respaldo.
    - **Si `pg_restore` falla,** el archivo está dañado: se prueba con otro respaldo y se avisa al CEO.
-4. **Limpiar el portapapeles y la carpeta**, aunque algún paso haya fallado. Después, cierre la pestaña.
+4. **Limpiar la carpeta**, aunque algún paso haya fallado. Después, cierre la pestaña.
    ```sh
-   pbcopy < /dev/null
    rm -rf ~/inv-008-restauracion
    ```
 5. **Anotar** en `ESTADO.md` la fecha, el respaldo usado y el resultado. Solo conteos.
+
+**Deuda (propuesta de 008):** sumar 008 a la prueba automática del día 1, `~/.config/idc-vigia/prueba-restauracion.sh`. Esa prueba es del Líder y hoy solo verifica la integridad del respaldo. La propuesta es que cuente también las tablas con datos y las filas de `orden` y `lote` de 008. El conteo esperado lo da el Líder; no figura en este documento, porque este repositorio es público.
 
 ## 7 · Las imágenes no traen secretos
 ```sh
@@ -1353,6 +1363,7 @@ El ensayo del CEO (ESTADO, 2026-11-21) mostró tres razones:
 3. **`pg_dump` avisa de FK circulares** en `lote`, `decision` y `enlace_decision_orden`. Su propio aviso dice que ese volcado de solo datos podría no restaurarse sin desactivar disparadores o quitar las restricciones.
 
 ---
+> v2.48 · 2026-12-22 · 19:56 (-05) · Inversiones · Desarrollo Inv (`work/inv-runbook-age-errata`) · §6 (y §2, clave de `age`): errata final: 008 usa la clave compartida con PI y BI (verificado por el Líder, 22-12; por verificar el 23-12); la vieja (`inversiones-008.age.key`) abre solo respaldos hasta el diario del 22-12-2026; la privada vive en un archivo 600 del Mac y entra por `< "$K"`, sin `pbpaste` ni portapapeles; copias de las dos claves (dato del Líder); cuidados de cada archivo (`chmod`, `fdesetup`, `umask`); exposición de las dos claves con aviso inmediato al Líder y a Jelk; §2 sin clave propia (rotación de la capa común); motivo de Time Machine; nota de deuda (propuesta) de sumar 008 a la prueba automática del Líder
 > v2.47 · 2026-12-22 · 07:04 (-05) · Inversiones · Desarrollo Inv (frente F6 de INV-SPEC-18) · §5: sección «Movimientos esperados (INV-SPEC-18)»: qué son y no son caja, cuándo se calculan (sin ciclo diario; el puente «1b'» no está instalado), el control manual del Líder de Fábrica, los residuos aceptados (22-12-2026) y las deudas con nombre (dueño Desarrollo)
 > v2.46 · 2026-12-21 · 20:19 (-05) · Inversiones · Desarrollo Inv (`work/inv-dividendos-tope-evento`) · §5, captura de dividendos: el valor nuevo de un evento que ya tiene 5 valores se OMITE y se cuenta (`TOPE_VALORES_EVENTO`, informativo: no deja la especie en fallidas ni la corrida en AVISO); el tope de 2.000 filas sale con su propio código `TOPE_FILAS_ESPECIE`; los omitidos de eventos llenos son esperados mientras Yahoo reescale la serie (no son señal de anomalía; lo es un evento nuevo omitido o `TOPE_FILAS_ESPECIE`); el filtro no decide sobre lo que la lectura acotada no vio (lectura truncada, o eventos anteriores a `ahora − 5 años + 7 días`: ahí decide la base y el reintento de a uno los cuenta omitidos)
 > v2.45 · 2026-12-21 · 18:55 (-05) · Inversiones · Desarrollo Inv (SPEC-17 F9, `work/inv-SPEC-17-decretos-b`, hallazgos del code-reviewer sobre el F8) · W4, paso 3: el dominio se lee con `IFS= read -rs D` (sin él, zsh y bash recortan espacios y tabuladores, contra lo que decía el texto); paso 4: el nemotécnico se lee con `IFS= read -r NEM` y el `case` corre con `LC_ALL=C` y comprueba el largo de 2 a 20

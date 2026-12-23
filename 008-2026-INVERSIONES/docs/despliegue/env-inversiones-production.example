@@ -80,7 +80,7 @@ INV_CIFRADO_CLAVE_V1=
 # Origen público: lo usa el login para la verificación CSRF.
 APP_ORIGEN=https://inversiones.innovadataco.com
 
-# Clave PÚBLICA de age (empieza por age1). La privada vive en el gestor de contraseñas de Jelk, nunca aquí.
+# Clave PÚBLICA de age (empieza por age1). La privada vive fuera del VPS, en un archivo 600 del Mac del dueño (ver produccion.md §2 y §6), nunca aquí.
 INV_AGE_PUBLICA=
 
 # Vigía de convivencia (inv-008-vigia): el MISMO bot y chat de las tareas programadas (decisión de Jelk).
