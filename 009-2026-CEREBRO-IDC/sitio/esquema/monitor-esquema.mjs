@@ -1,9 +1,9 @@
-// Esquema `monitor-3` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Esquema `monitor-4` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
 /** Valor constante del campo `esquema`. */
-export const MONITOR_VERSION = 'monitor-3';
+export const MONITOR_VERSION = 'monitor-4';
 
 /** Tamaño máximo de `monitor.json` en bytes UTF-8: el tope de los archivos que sirve el servidor (256 KiB). */
 export const MONITOR_TAMANO_MAX_BYTES = 256 * 1024;
@@ -40,6 +40,9 @@ const PROYECTOS = ['002', '006', '007', '008', '009'];
 /** Los roles que el monitor puede nombrar: sin los de Inversiones. */
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cerebro', 'desarrollo_cerebro'];
 
+/** Roles de `tokens.por_rol` (monitor-4): los del recolector (`recolector/constantes.mjs` `ROLES`, una prueba los cruza) y `otras`. */
+export const ROLES_TOKENS = Object.freeze(['lider', 'ceo_idc', 'fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro', 'otras']);
+
 /** Listas cerradas del monitor. `proyecto_publico` es la de las listas de eventos y de tareas: sin 008. */
 export const LISTAS_MONITOR = Object.freeze({
   proyecto: Object.freeze(PROYECTOS),
@@ -54,7 +57,8 @@ export const LISTAS_MONITOR = Object.freeze({
   estado_proyecto: Object.freeze(['EN_CURSO', 'ESPERA', 'EN_PAUSA', 'CERRADO']),
   etapa_valor: Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']),
   ceo_estado: Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']),
-  tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG']),
+  tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']),
+  rol_tokens: ROLES_TOKENS,
   estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
   // contrato monitor-3: lo único que cuentan los tokens es Claude Code de este Mac
   fuente_tokens: Object.freeze(['claude-code-mac']),
@@ -75,6 +79,11 @@ export const TOKENS_DIAS_MAX = 31;
 export const TOKENS_CLASES = Object.freeze(['salida', 'entrada', 'cache_escrita', 'cache_leida']);
 /** Una zona fija de Bogotá (UTC-5, sin horario de verano), en minutos. */
 export const BOGOTA_MINUTOS = -5 * 60;
+
+/** `tokens.por_rol` (monitor-4): días de `dias`, mínimo del umbral de alerta, enteros por rol y días de la ventana de las alertas. */
+export const TOKENS_POR_ROL_DIAS = 60;
+export const TOKENS_UMBRAL_MIN = 2;
+export const TOKENS_ALERTAS_DIAS = 7;
 
 /** Tope de `tokens.sin_leer` (archivos y subcarpetas sin leer): mas que cualquier recorrido real (20 mil archivos, 200 mil entradas). */
 export const MONITOR_TOKENS_SIN_LEER_MAX = 1000 * 1000;
