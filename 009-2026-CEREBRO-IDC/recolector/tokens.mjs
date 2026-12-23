@@ -169,7 +169,9 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
     if (e.recuperadoMes === claveMes(ahoraMs) || (dias === null && horas === null)) { e.huecoPendiente = false; return true; }
     const huecos = huecosDeMesesAnteriores({ ahoraMs, historiaDias: dias ?? SIN_HISTORIA, historiaHora: horas });
     if (huecos.dias === null && huecos.horas === null) { e.recuperadoMes = claveMes(ahoraMs); e.huecoPendiente = false; return true; }
-    e.huecoPendiente = true; // hay hueco: queda pendiente hasta escribirlo (aunque el mes cambie con el residente arriba)
+    // Hay hueco: queda pendiente hasta escribirlo, aunque el mes cambie con el residente arriba. Vive solo en memoria: si el residente se reinicia, al
+    // arrancar `huecosDeMesesAnteriores` lo recalcula comparando la ultima linea de cada historia con el ultimo dia y la ultima hora cerrados.
+    e.huecoPendiente = true;
     if (e.intentoRecuperarMs !== null && ahoraMs - e.intentoRecuperarMs < REINTENTO_RECUPERAR_MS) return false;
     e.intentoRecuperarMs = ahoraMs;
     const falta = await recuperarHuecos({ proyectos, ahoraMs, contexto, historiaDias: dias ?? SIN_HISTORIA, historiaHora: horas, ...(rss === undefined ? {} : { rss }) });

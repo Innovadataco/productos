@@ -7,10 +7,15 @@ import path from 'node:path';
 import { crearContadorTokens } from '../../recolector/tokens.mjs';
 import { leerHistoria } from '../../recolector/historia-tokens.mjs';
 import { leerHoras } from '../../recolector/historia-hora.mjs';
+import { leerTokens } from '../../sitio/app/tokens-lectura.mjs';
+import { modeloRol } from '../../sitio/app/tokens-rol-modelo.mjs';
+import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
+import { generada } from '../../recolector/tiempo.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { instante, linea, montar } from './apoyo/transcripciones-tokens.mjs';
 
-const CTX = { roles: new Map([['conv-l', 'lider'], ['conv-d', 'lider']]), estado: { sesiones: {}, nombres: {} } };
+const MONITOR = JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
+const CTX = { roles: new Map([['conv-l', 'lider'], ['conv-d', 'lider'], ['conv-f', 'lider']]), estado: { sesiones: {}, nombres: {} } };
 const resp = (sesion, ms, id, total) => linea({ ms, id, req: `r-${id}`, sesion, uso: [total, 0, 0, 0] });
 const fila = (fecha, total) => `${JSON.stringify({ fecha, roles: { lider: [total, 0, 0, 0] }, origen: 'reconstruido' })}\n`;
 const hora = (h, total) => `${JSON.stringify({ hora: h, roles: { lider: total } })}\n`;
@@ -171,7 +176,7 @@ function escenarioEnero(raiz) {
   const proyectos = path.join(raiz, 'proyectos');
   fs.mkdirSync(proyectos);
   montar(proyectos, [{ conv: 'conv-d', lineas: [resp('conv-d', instante(20, 9, 5), 'd20', 5)] }], instante(20, 12, 0));
-  montar(proyectos, [{ conv: 'conv-l', lineas: [resp('conv-l', instante(1, 8, 5, 1, 2027), 'e01', 4), resp('conv-l', instante(31, 8, 5, 1, 2027), 'e31', 6)] }], instante(31, 12, 0, 1, 2027));
+  montar(proyectos, [{ conv: 'conv-l', lineas: [resp('conv-l', instante(1, 8, 5, 1, 2027), 'e01', 4), resp('conv-l', instante(25, 9, 5, 1, 2027), 'e25', 2), resp('conv-l', instante(31, 8, 5, 1, 2027), 'e31', 6)] }], instante(31, 12, 0, 1, 2027));
   const rutas = { historia: path.join(raiz, 'dia.jsonl'), historiaHora: path.join(raiz, 'hora.jsonl') };
   fs.writeFileSync(rutas.historia, fila('2026-12-10', 1) + fila('2026-12-17', 2), { mode: 0o600 });
   fs.writeFileSync(rutas.historiaHora, hora('2026-12-17T09', 2), { mode: 0o600 });
@@ -183,29 +188,46 @@ const hasta = async (contador, ahora) => {
   return t;
 };
 
-test('MEDIO: un hueco pendiente sigue pendiente al cambiar el mes con el residente arriba (previo no lo da por recuperado) y se recupera después', async () => {
+test('MEDIO: un hueco que no se puede recuperar sale rayado (roles vacíos, nunca ceros) aunque cambie el mes y pasen semanas; al volver a leerse se recupera y el cierre se reanuda', async () => {
   await conTemporal(async (raiz) => {
     const { proyectos, rutas, ilegible } = escenarioEnero(raiz);
+    montar(proyectos, [{ conv: 'conv-f', lineas: [resp('conv-f', instante(1, 8, 5, 2, 2027), 'f01', 3)] }], instante(3, 9, 0, 2, 2027));
     const reloj = { ahora: instante(2, 10, 30, 1, 2027) };
     const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, ...rutas });
+    const rayados = (t, desde, hasta) => {
+      const p = leerTokens(t).porRol;
+      const m = modeloRol(p, { hoy: t.hoy.fecha, hora: 10, rango: 'm2', modo: 'todo' });
+      const ok = validarMonitor(JSON.stringify({ ...MONITOR, generado: generada(reloj.ahora), tokens: t }));
+      assert.equal(ok.ok, true, ok.codigo);
+      const dias = Object.fromEntries(t.por_rol.dias.map((d) => [d.fecha, d.roles]));
+      for (const fecha of [desde, hasta]) assert.deepEqual(dias[fecha], {}, `${fecha}: roles vacíos, nunca ceros`);
+      const col = (fecha) => m.columnas.find((c) => c.etiqueta === `${fecha.slice(8, 10)}-${fecha.slice(5, 7)}`);
+      for (const fecha of [desde, hasta]) assert.deepEqual([col(fecha).sin, col(fecha).total], [true, null], `${fecha}: la página lo raya «sin datos completos»`);
+    };
     fs.chmodSync(ilegible, 0o000);
     try {
       await contador.esperarPrimeraPasada();
-      await contador.leer(reloj.ahora, CTX);
+      rayados(await contador.leer(reloj.ahora, CTX), '2026-12-20', '2026-12-31');
       assert.equal(filasDe(rutas.historia).length, 2, 'todo enero: la recuperación falla y no se cierra nada');
-      reloj.ahora = instante(1, 10, 30, 2, 2027); // llega febrero con el residente arriba y el permiso aún roto
-      await hasta(contador, reloj.ahora);
-      assert.equal(filasDe(rutas.historia).length, 2, 'con el hueco pendiente, el cambio de mes tampoco cierra enero de memoria');
+      for (const dia of [1, 2]) { // llega febrero con el residente arriba y el permiso aún roto, y pasan los días
+        reloj.ahora = instante(dia, 10, 30, 2, 2027);
+        rayados(await hasta(contador, reloj.ahora), '2026-12-20', '2027-01-31');
+        assert.equal(filasDe(rutas.historia).length, 2, 'con el hueco pendiente, el cambio de mes tampoco cierra enero de memoria');
+      }
       fs.chmodSync(ilegible, 0o600);
+      reloj.ahora = instante(3, 10, 30, 2, 2027);
+      await hasta(contador, reloj.ahora);
       reloj.ahora += 11 * MINUTO;
       await hasta(contador, reloj.ahora);
     } finally {
       fs.chmodSync(ilegible, 0o600);
       contador.detener();
     }
-    const fechas = filasDe(rutas.historia).map((f) => f.fecha);
-    assert.deepEqual(fechas.slice(2, 4), ['2026-12-20', '2027-01-01'], 'diciembre se recupera aunque ya haya cambiado el mes');
-    assert.equal(fechas.at(-1), '2027-01-31');
+    const filas = filasDe(rutas.historia);
+    assert.deepEqual(filas.slice(2).map((f) => [f.fecha, f.origen]), [['2026-12-20', 'recuperado'], ['2027-01-01', 'recuperado'], ['2027-01-25', 'recuperado'], ['2027-01-31', 'recuperado'], ['2027-02-01', 'recuperado']], 'diciembre y enero se recuperan y luego se reanuda el cierre del mes en curso (el 1 de febrero se cierra al fin, ya que su cierre estuvo bloqueado)');
+    const horas = (await leerHoras(rutas.historiaHora)).valor;
+    assert.equal(horas.has('2027-01-31T08'), true, 'las horas de los últimos 15 días se recuperan también');
+    assert.equal(horas.has('2026-12-20T09'), false, 'las de diciembre ya salieron de los 15 días');
   });
 });
 
