@@ -1,5 +1,5 @@
 /**
- * `monitor.json` (contrato `monitor-2`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
+ * `monitor.json` (contrato `monitor-3`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
  * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
  *
  * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
@@ -124,10 +124,11 @@ function ceoIdc(leidos, ahoraMs) {
 /**
  * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, programadas?: object, marcaDecide?: {lleva: (titulo: unknown) => boolean}|null, ahoraMs: number}} datos
  *   `programadas` tiene la forma que documenta `monitor-programadas.mjs` (por omision, sin dato); `marcaDecide` es lo que da
- *   `crearMarcaDecide` (`marca-decide.mjs`), o `null` (por omision): sin marca no hay contador DECIDE ni eventos DECISION
+ *   `crearMarcaDecide` (`marca-decide.mjs`), o `null` (por omision): sin marca no hay contador DECIDE ni eventos DECISION;
+ *   `tokens` es el campo ya armado por `tokens.mjs` (cifras, «calculando» o `null` = sin dato, por omision); aqui solo se pone
  * @returns {{monitor: object, historial: object[]}} `monitor.json` armado y congelado y los eventos del historial; validar y entregar es de `compuerta-monitor.mjs`
  */
-export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, ahoraMs }) {
+export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, tokens = null, ahoraMs }) {
   const marca = typeof marcaDecide?.lleva === 'function' ? marcaDecide : null;
   const despliegues = leidos.despliegues ?? [];
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
@@ -149,6 +150,7 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
       eventos,
       programadas: derivarProgramadas(programadas, ahoraMs),
       pulso,
+      tokens: tokens ?? null,
     }),
     historial,
   };

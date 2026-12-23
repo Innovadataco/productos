@@ -1,0 +1,136 @@
+/* Consumo de tokens, plegables y movimiento · 009 Cerebro IDC. Copiado del boceto aprobado (22-12) y adaptado a la CSP:
+   sin estilos en línea ni la API de estilo del elemento, así que alturas y anchos salen de clases por pasos (`pc-0` a `pc-100`,
+   un paso = 1 %) que fijan `--pc`. Se carga después de pagina.css y home.css y antes de barra-nav.css (la barra va última). Sin fuentes ni recursos externos. Prefijos tk- y pl-. */
+:root {
+  --tk-rapida: 180ms; --tk-media: 420ms; --tk-lenta: 900ms; --tk-curva: cubic-bezier(.2, .8, .2, 1);
+  --tk-borde: #1c2a31; --tk-salida: #3fe0cf; --tk-entrada: #22d3ee; --tk-escrita: #f4ad3d; --tk-leida: #4f666e;
+}
+
+/* Pasos de 1 %: la altura de una columna, el ancho de un tramo y lo transcurrido */
+.pc-0 { --pc: 0%; } .pc-1 { --pc: 1%; } .pc-2 { --pc: 2%; } .pc-3 { --pc: 3%; } .pc-4 { --pc: 4%; } .pc-5 { --pc: 5%; }
+.pc-6 { --pc: 6%; } .pc-7 { --pc: 7%; } .pc-8 { --pc: 8%; } .pc-9 { --pc: 9%; } .pc-10 { --pc: 10%; } .pc-11 { --pc: 11%; }
+.pc-12 { --pc: 12%; } .pc-13 { --pc: 13%; } .pc-14 { --pc: 14%; } .pc-15 { --pc: 15%; } .pc-16 { --pc: 16%; } .pc-17 { --pc: 17%; }
+.pc-18 { --pc: 18%; } .pc-19 { --pc: 19%; } .pc-20 { --pc: 20%; } .pc-21 { --pc: 21%; } .pc-22 { --pc: 22%; } .pc-23 { --pc: 23%; }
+.pc-24 { --pc: 24%; } .pc-25 { --pc: 25%; } .pc-26 { --pc: 26%; } .pc-27 { --pc: 27%; } .pc-28 { --pc: 28%; } .pc-29 { --pc: 29%; }
+.pc-30 { --pc: 30%; } .pc-31 { --pc: 31%; } .pc-32 { --pc: 32%; } .pc-33 { --pc: 33%; } .pc-34 { --pc: 34%; } .pc-35 { --pc: 35%; }
+.pc-36 { --pc: 36%; } .pc-37 { --pc: 37%; } .pc-38 { --pc: 38%; } .pc-39 { --pc: 39%; } .pc-40 { --pc: 40%; } .pc-41 { --pc: 41%; }
+.pc-42 { --pc: 42%; } .pc-43 { --pc: 43%; } .pc-44 { --pc: 44%; } .pc-45 { --pc: 45%; } .pc-46 { --pc: 46%; } .pc-47 { --pc: 47%; }
+.pc-48 { --pc: 48%; } .pc-49 { --pc: 49%; } .pc-50 { --pc: 50%; } .pc-51 { --pc: 51%; } .pc-52 { --pc: 52%; } .pc-53 { --pc: 53%; }
+.pc-54 { --pc: 54%; } .pc-55 { --pc: 55%; } .pc-56 { --pc: 56%; } .pc-57 { --pc: 57%; } .pc-58 { --pc: 58%; } .pc-59 { --pc: 59%; }
+.pc-60 { --pc: 60%; } .pc-61 { --pc: 61%; } .pc-62 { --pc: 62%; } .pc-63 { --pc: 63%; } .pc-64 { --pc: 64%; } .pc-65 { --pc: 65%; }
+.pc-66 { --pc: 66%; } .pc-67 { --pc: 67%; } .pc-68 { --pc: 68%; } .pc-69 { --pc: 69%; } .pc-70 { --pc: 70%; } .pc-71 { --pc: 71%; }
+.pc-72 { --pc: 72%; } .pc-73 { --pc: 73%; } .pc-74 { --pc: 74%; } .pc-75 { --pc: 75%; } .pc-76 { --pc: 76%; } .pc-77 { --pc: 77%; }
+.pc-78 { --pc: 78%; } .pc-79 { --pc: 79%; } .pc-80 { --pc: 80%; } .pc-81 { --pc: 81%; } .pc-82 { --pc: 82%; } .pc-83 { --pc: 83%; }
+.pc-84 { --pc: 84%; } .pc-85 { --pc: 85%; } .pc-86 { --pc: 86%; } .pc-87 { --pc: 87%; } .pc-88 { --pc: 88%; } .pc-89 { --pc: 89%; }
+.pc-90 { --pc: 90%; } .pc-91 { --pc: 91%; } .pc-92 { --pc: 92%; } .pc-93 { --pc: 93%; } .pc-94 { --pc: 94%; } .pc-95 { --pc: 95%; }
+.pc-96 { --pc: 96%; } .pc-97 { --pc: 97%; } .pc-98 { --pc: 98%; } .pc-99 { --pc: 99%; } .pc-100 { --pc: 100%; }
+
+/* Entrada de cada pantalla y de las tarjetas: escalonada y sin dejar rastro (al terminar mandan las reglas normales) */
+main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
+@keyframes tk-entrar-vista { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.hm-tarjeta, .tk-panel { animation: tk-aparecer var(--tk-media) var(--tk-curva) backwards; }
+.hm-tarjeta:nth-child(2) { animation-delay: 80ms; }
+.hm-tarjeta:nth-child(3) { animation-delay: 160ms; }
+@keyframes tk-aparecer { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* Panel de tokens */
+.tk-panel { margin-top: 10px; padding: 14px; overflow: hidden; background: linear-gradient(180deg, #0c1218, #090d12); border: 1px solid var(--tk-borde); border-radius: 14px; }
+.tk-cab { margin-bottom: 10px; }
+.tk-rot { margin: 0; color: var(--apoyo); letter-spacing: .12em; font-size: .66rem; text-transform: uppercase; }
+.tk-h { margin: 2px 0 0; font: 700 1.15rem var(--fuente-nombres); color: #d7e0ea; }
+/* Cifra y curva: lado a lado si cada una tiene al menos 9rem; si no (columna lateral, 320 px, letra al 200 %) la curva baja y toma todo el ancho */
+.tk-ahora { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 12px; align-items: end; margin-bottom: 14px; }
+.tk-grande { margin: 0; font: 700 2.1rem / 1 var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; overflow-wrap: anywhere; }
+.tk-unidad { margin: 0; color: var(--apoyo); font-size: .7rem; }
+.tk-chispa { display: block; width: 100%; min-width: 0; height: 54px; }
+.tk-trazo { fill: none; stroke: var(--encendido); stroke-width: 1.6; }
+.tk-punta, .tk-halo { fill: var(--encendido); }
+.tk-halo { fill: none; stroke: var(--encendido); animation: tk-halo 1.6s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes tk-halo { from { r: 2; opacity: .9; } to { r: 9; opacity: 0; } }
+
+.tk-tramo { margin-top: 12px; }
+.tk-fila { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 5px; }
+.tk-nombre { color: var(--apoyo); font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; }
+.tk-total { font: 700 1.25rem var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; }
+.tk-detalle { margin: 4px 0 0; color: var(--apoyo); font-size: .68rem; }
+/* Barra de tiempo: columnas de consumo por hora o por día y la porción transcurrida */
+.tk-linea { position: relative; height: 46px; overflow: hidden; background: #070b10; border: 1px solid var(--tk-borde); border-radius: 8px; }
+.tk-transcurrido { position: absolute; inset: 0 auto 0 0; width: var(--pc, 0%); background: linear-gradient(90deg, rgba(63, 224, 207, .05), rgba(63, 224, 207, .13)); border-right: 1px solid var(--encendido); transition: width var(--tk-lenta) var(--tk-curva); }
+.tk-transcurrido::after { content: ""; position: absolute; right: -1px; top: 0; bottom: 0; width: 30px; background: linear-gradient(90deg, transparent, rgba(63, 224, 207, .35)); animation: tk-brillo 2.8s ease-in-out infinite; }
+@keyframes tk-brillo { 0%, 100% { opacity: .15; } 50% { opacity: .8; } }
+.tk-columnas { position: absolute; inset: 6px 4px 4px; display: flex; align-items: flex-end; gap: 2px; }
+.tk-col { flex: 1; height: var(--pc, 0%); background: var(--linea); border-radius: 2px 2px 0 0; transition: height var(--tk-lenta) var(--tk-curva); }
+.tk-col.hecha { background: var(--encendido); opacity: .75; }
+.tk-col.actual { background: var(--ambar); opacity: 1; animation: tk-respirar 1.8s ease-in-out infinite; }
+@keyframes tk-respirar { 50% { opacity: .55; } }
+.tk-col:nth-child(2) { transition-delay: 18ms; } .tk-col:nth-child(3) { transition-delay: 36ms; } .tk-col:nth-child(4) { transition-delay: 54ms; }
+.tk-col:nth-child(5) { transition-delay: 72ms; } .tk-col:nth-child(6) { transition-delay: 90ms; } .tk-col:nth-child(7) { transition-delay: 108ms; }
+.tk-col:nth-child(8) { transition-delay: 126ms; } .tk-col:nth-child(9) { transition-delay: 144ms; } .tk-col:nth-child(10) { transition-delay: 162ms; }
+.tk-col:nth-child(11) { transition-delay: 180ms; } .tk-col:nth-child(12) { transition-delay: 198ms; } .tk-col:nth-child(13) { transition-delay: 216ms; }
+.tk-col:nth-child(14) { transition-delay: 234ms; } .tk-col:nth-child(15) { transition-delay: 252ms; } .tk-col:nth-child(16) { transition-delay: 270ms; }
+.tk-col:nth-child(17) { transition-delay: 288ms; } .tk-col:nth-child(18) { transition-delay: 306ms; } .tk-col:nth-child(19) { transition-delay: 324ms; }
+.tk-col:nth-child(20) { transition-delay: 342ms; } .tk-col:nth-child(21) { transition-delay: 360ms; } .tk-col:nth-child(22) { transition-delay: 378ms; }
+.tk-col:nth-child(23) { transition-delay: 396ms; } .tk-col:nth-child(24) { transition-delay: 414ms; } .tk-col:nth-child(25) { transition-delay: 432ms; }
+.tk-col:nth-child(26) { transition-delay: 450ms; } .tk-col:nth-child(27) { transition-delay: 468ms; } .tk-col:nth-child(28) { transition-delay: 486ms; }
+.tk-col:nth-child(29) { transition-delay: 504ms; } .tk-col:nth-child(30) { transition-delay: 522ms; } .tk-col:nth-child(31) { transition-delay: 540ms; }
+.tk-marcas { display: flex; justify-content: space-between; margin-top: 3px; color: #6b7a8f; font-size: .6rem; }
+.tk-comp { display: flex; height: 6px; margin-top: 8px; overflow: hidden; background: #0e151b; border-radius: 3px; }
+.tk-comp span { display: block; width: var(--pc, 0%); transition: width var(--tk-lenta) var(--tk-curva); }
+.tk-leyenda { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; color: var(--apoyo); font-size: .64rem; }
+.tk-ley { white-space: nowrap; }
+.tk-k { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; }
+.tk-c-salida { background: var(--tk-salida); }
+.tk-c-entrada { background: var(--tk-entrada); }
+.tk-c-cache_escrita { background: var(--tk-escrita); }
+.tk-c-cache_leida { background: var(--tk-leida); }
+.tk-fuente { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed var(--tk-borde); color: var(--apoyo); font-size: .68rem; }
+.tk-fuente b { color: var(--ambar); font-weight: 400; }
+
+/* Plegables: «Mensajes entre sesiones» y «Bandeja abierta» (cerrados por defecto, con el conteo visible) */
+.panel.plegable { padding: 0; background: #080c11; border: 1px solid var(--tk-borde); border-radius: 12px; transition: border-color var(--tk-rapida); }
+.panel.plegable.abierto { border-color: #2c4a52; }
+.plegable > .lista-titulo { margin: 0; font: inherit; letter-spacing: normal; }
+.pl-boton { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 11px 12px; cursor: pointer; border-radius: 12px; }
+.pl-boton:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
+.pl-titulo { color: #d7e0ea; letter-spacing: .12em; font-size: .68rem; }
+.pl-conteo { min-width: 26px; margin-left: auto; padding: 1px 8px; text-align: center; font-variant-numeric: tabular-nums; color: var(--encendido); background: rgba(63, 224, 207, .12); border-radius: 999px; }
+.pl-conteo.salta-a { animation: tk-salto-a .5s var(--tk-curva); }
+.pl-conteo.salta-b { animation: tk-salto-b .5s var(--tk-curva); }
+@keyframes tk-salto-a { 40% { transform: scale(1.35); } }
+@keyframes tk-salto-b { 40% { transform: scale(1.35); } }
+.pl-flecha { color: var(--apoyo); transition: transform var(--tk-media) var(--tk-curva); }
+.abierto .pl-flecha { transform: rotate(90deg); }
+.pl-cuerpo { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--tk-media) var(--tk-curva), visibility 0s var(--tk-media); }
+.abierto .pl-cuerpo { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--tk-media) var(--tk-curva); }
+.pl-cuerpo > div { min-height: 0; overflow: hidden; }
+.plegable .items { padding: 0 12px 10px; }
+.plegable .item { opacity: 0; transform: translateX(-6px); transition: opacity var(--tk-media), transform var(--tk-media); }
+.abierto .item { opacity: 1; transform: none; }
+.abierto .item:nth-child(2) { transition-delay: 40ms; }
+.abierto .item:nth-child(3) { transition-delay: 80ms; }
+.abierto .item:nth-child(4) { transition-delay: 120ms; }
+.abierto .item:nth-child(5) { transition-delay: 160ms; }
+
+/* Flujo: cada mensaje nuevo entra deslizándose (dos nombres para poder repetir la entrada en una fila que se reutiliza) */
+.fila-consola.entra-a { animation: tk-deslizar-a var(--tk-media) var(--tk-curva); }
+.fila-consola.entra-b { animation: tk-deslizar-b var(--tk-media) var(--tk-curva); }
+@keyframes tk-deslizar-a { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes tk-deslizar-b { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* Horizontal: la columna derecha (.lateral, en pagina.css) se desplaza entera por dentro; sus paneles no desplazan cada uno */
+@media (orientation: landscape) and (min-width: 1024px) and (min-height: 600px) {
+  .lateral > :first-child { margin-top: 0; }
+  .lateral .panel.lista { min-height: auto; overflow-y: visible; }
+}
+
+/* Una columna a 375 px: el panel y la barra de la leyenda se ajustan sin desbordar */
+@media (max-width: 420px) {
+  .tk-grande { font-size: 1.75rem; }
+  .tk-ahora { gap: 8px; }
+}
+
+/* Movimiento reducido: sin animaciones ni transiciones; las tarjetas se ven y todo se lee igual */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .hm-tarjeta, .tk-panel { opacity: 1; transform: none; }
+}

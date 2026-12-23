@@ -1,4 +1,4 @@
-// Validador portable de `monitor.json` (esquema `monitor-2`) y del historial del monitor. Datos inventados.
+// Validador portable de `monitor.json` (esquema `monitor-3`) y del historial del monitor. Datos inventados.
 import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -45,8 +45,8 @@ test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, e
 });
 
 test('esquema distinto (incluida la foto cerebro-2) da ESQUEMA', () => {
-  for (const v of ['cerebro-2', 'monitor-1', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
-  assert.equal(MONITOR_VERSION, 'monitor-2');
+  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+  assert.equal(MONITOR_VERSION, 'monitor-3');
 });
 
 test('listas cerradas: etapa, estado, area, origen, tipo de evento y estado de programada fuera de la lista dan LISTA', () => {
@@ -154,8 +154,8 @@ test('cantidad de eventos (300) y de proyectos (100): el tope pasa, uno mas da R
 });
 
 test('generado y fechas: ISO con zona (Z o -05:00, con o sin segundos) y AAAA-MM-DD; otro formato da FORMATO', () => {
-  for (const ok of ['2027-01-15T10:00-05:00', '2027-01-15T10:00:30Z', '2027-01-15T10:00:30+00:00']) assert.equal(validar(monitor({ raiz: { generado: ok } })).ok, true, ok);
-  for (const mal of ['2027-01-15', '2027-01-15T10:00', '2027-13-15T10:00Z', '2027-01-15T25:00Z', 'ayer']) assert.equal(codigo(monitor({ raiz: { generado: mal } })), 'FORMATO', mal);
+  for (const ok of ['2027-01-15T10:00-05:00', '2027-01-15T10:00:30Z', '2027-01-15T10:00:30+00:00']) assert.equal(validar(monitor({ raiz: { generado: ok, tokens: null } })).ok, true, ok); // sin tokens: su día de Bogotá debe cuadrar con `generado`
+  for (const mal of ['2027-01-15', '2027-01-15T10:00', '2027-13-15T10:00Z', '2027-01-15T25:00Z', 'ayer']) assert.equal(codigo(monitor({ raiz: { generado: mal, tokens: null } })), 'FORMATO', mal);
   assert.equal(codigo(monitor({ proyecto: { fecha: '15-01-2027' } })), 'FORMATO');
   assert.equal(codigo(monitor({ proyecto: { fecha: '2027-02-45' } })), 'FORMATO');
   assert.equal(validar(monitor({ proyecto: { fecha: null } })).ok, true);
@@ -307,4 +307,40 @@ test('validarProgramada: acepta una fila del fixture y rechaza campo de mas, lis
   assert.equal(validarProgramada({ ...fila, cron: '/home/x/y' }).codigo, 'CONDICION');
   assert.equal(validarProgramada({ ...fila, nombre: 'tarea a1b2c3d4e5f6' }).codigo, 'CONDICION');
   for (const malo of [null, undefined, 1n, 'x', []]) assert.equal(validarProgramada(malo).ok, false, String(malo));
+});
+
+// ---- monitor-3: el campo `tokens` (MONITOR-CONTRATO.md v0.4.2) ----
+const tokens = (cambio = (t) => t) => { const m = JSON.parse(FIXTURE); m.tokens = cambio(m.tokens); return m; };
+const COMPLETO = () => JSON.parse(FIXTURE).tokens;
+
+test('validador monitor-3: acepta tokens completos, «calculando» y null; rechaza monitor-2 y las cifras que no cuadran', () => {
+  assert.equal(validar(tokens()).ok, true, 'el fixture del contrato');
+  assert.equal(validar(tokens(() => ({ fuente: 'claude-code-mac', calculando: true }))).ok, true, 'solo calculando');
+  assert.equal(validar(tokens(() => null)).ok, true, 'sin dato');
+  // monitor-2 (sin tokens y con su esquema) y un monitor-3 sin el campo no pasan
+  assert.equal(codigo(monitor({ raiz: { esquema: 'monitor-2' } })), 'ESQUEMA');
+  const sinCampo = JSON.parse(FIXTURE); delete sinCampo.tokens;
+  assert.equal(codigo(sinCampo), 'CAMPO');
+  // calculando junto con cifras, o sin fuente fija, o con otra fuente
+  assert.equal(codigo(tokens((t) => ({ ...t, calculando: true }))), 'CAMPO');
+  assert.equal(codigo(tokens(() => ({ calculando: true }))), 'CAMPO');
+  assert.equal(codigo(tokens(() => ({ fuente: 'claude-code-mac', calculando: false }))), 'TIPO');
+  assert.equal(codigo(tokens((t) => ({ ...t, fuente: 'otra' }))), 'LISTA');
+  // total = suma de horas = suma de clases; total del mes = suma de días; hoy = su día del mes
+  assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, total: t.hoy.total + 1 } }))), 'CONDICION');
+  assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, clases: { ...t.hoy.clases, salida: 0 } } }))), 'CONDICION');
+  assert.equal(codigo(tokens((t) => ({ ...t, mes: { ...t.mes, total: t.mes.total + 1 } }))), 'CONDICION');
+  assert.equal(codigo(tokens((t) => ({ ...t, mes: { ...t.mes, por_dia: t.mes.por_dia.map((v, i) => (i === 16 ? v + 1 : v)), total: t.mes.total + 1 } }))), 'CONDICION');
+  // día de Bogotá de `generado`, horas y días por venir en 0, largos exactos
+  assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, fecha: '2026-12-16' } }))), 'CONDICION');
+  assert.equal(codigo(tokens((t) => ({ ...t, mes: { ...t.mes, mes: '2026-11' } }))), 'CONDICION');
+  assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, por_hora: t.hoy.por_hora.slice(1) } }))), 'RANGO');
+  assert.equal(codigo(tokens((t) => ({ ...t, mes: { ...t.mes, por_dia: t.mes.por_dia.slice(1) } }))), 'CONDICION');
+  assert.equal(codigo(tokens((t) => ({ ...t, ultimo_dato: 'ayer' }))), 'FORMATO');
+  assert.equal(codigo(tokens((t) => ({ ...t, ahora_por_minuto: -1 }))), 'RANGO');
+  assert.equal(codigo(tokens((t) => ({ ...t, ahora_por_minuto: 1.5 }))), 'TIPO');
+  // privacidad de la forma: ningún campo de más (sesión, ruta, proyecto, modelo)
+  for (const extra of ['sesion', 'proyecto', 'modelo', 'ruta', 'id']) assert.equal(codigo(tokens((t) => ({ ...t, [extra]: 'x' }))), 'CAMPO', extra);
+  assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, modelo: 'x' } }))), 'CAMPO');
+  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'ultimo_dato']);
 });

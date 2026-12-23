@@ -100,7 +100,7 @@ test('si la red falla (la promesa se rechaza), «sin dato» y la página sigue v
 });
 
 test('un cuerpo que no es JSON, de otro esquema o sin proyectos cuenta como fallo: «sin dato»', async () => {
-  for (const cuerpo of ['no es json', '{"esquema":"otro","proyectos":[]}', '{"esquema":"monitor-1"}', '']) {
+  for (const cuerpo of ['no es json', '{"esquema":"otro","proyectos":[]}', '{"esquema":"monitor-1"}', '{"esquema":"monitor-2","proyectos":[]}', '']) {
     const { d, ciclo } = montar({ cuerpo });
     await ciclo.espera();
     for (const id of IDS_CIFRAS) assert.equal(d.el(id).textContent, 'sin dato', `${id} con ${cuerpo}`);
@@ -128,8 +128,8 @@ test('monitor.json con decide_direccion 0 dice «0», no «sin dato»; con progr
   assert.equal(d.el('home-proyectos').hijos.length, 4);
 });
 
-test('un monitor.json del esquema anterior (monitor-1), aunque lo demás sea válido, es «sin dato» en todo: nunca un 0', async () => {
-  const { d, ciclo } = montar({ cuerpo: cuerpoCon((o) => { o.esquema = 'monitor-1'; }) });
+test('un monitor.json del esquema anterior (monitor-2), aunque lo demás sea válido, es «sin dato» en todo: nunca un 0', async () => {
+  const { d, ciclo } = montar({ cuerpo: cuerpoCon((o) => { o.esquema = 'monitor-2'; }) });
   await ciclo.espera();
   for (const id of IDS_CIFRAS) assert.equal(d.el(id).textContent, 'sin dato', id);
   assert.equal(d.el('home-estado').textContent, 'Sin datos del monitor: no se pudo leer.');

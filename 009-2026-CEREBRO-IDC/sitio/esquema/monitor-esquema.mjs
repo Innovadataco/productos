@@ -1,9 +1,9 @@
-// Esquema `monitor-2` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Esquema `monitor-3` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
 /** Valor constante del campo `esquema`. */
-export const MONITOR_VERSION = 'monitor-2';
+export const MONITOR_VERSION = 'monitor-3';
 
 /** Tamaño máximo de `monitor.json` en bytes UTF-8: el tope de los archivos que sirve el servidor (256 KiB). */
 export const MONITOR_TAMANO_MAX_BYTES = 256 * 1024;
@@ -56,6 +56,8 @@ export const LISTAS_MONITOR = Object.freeze({
   ceo_estado: Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']),
   tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG']),
   estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
+  // contrato monitor-3: lo único que cuentan los tokens es Claude Code de este Mac
+  fuente_tokens: Object.freeze(['claude-code-mac']),
 });
 
 /** Etapas que son una señal INFERIDA de lo que hace una sesión y las que son un DATO. */
@@ -63,7 +65,18 @@ export const ETAPAS_INFERIDAS = Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION'])
 export const ETAPAS_DATO = Object.freeze(['INTEGRA', 'DESPLIEGUE']);
 
 /** Rango [mínimo, máximo] de los instantes del historial. */
-export const RANGOS_MONITOR = Object.freeze({ ms: MONITOR_RANGO_MS, conteo: Object.freeze([0, MONITOR_ENTERO_MAX]), hace_min: Object.freeze([0, MONITOR_HACE_MIN_MAX]) });
+/** Tokens (monitor-3): un conteo llega a miles de millones, así que el tope es el entero seguro más cercano a 2 elevado a 50. */
+export const MONITOR_TOKENS_MAX = 2 ** 50;
+/** Horas de un día y días de un mes de `tokens`. */
+export const TOKENS_HORAS = 24;
+export const TOKENS_DIAS_MIN = 28;
+export const TOKENS_DIAS_MAX = 31;
+/** Las cuatro clases de tokens del `usage` de una respuesta, en el orden en que se dibujan. */
+export const TOKENS_CLASES = Object.freeze(['salida', 'entrada', 'cache_escrita', 'cache_leida']);
+/** Una zona fija de Bogotá (UTC-5, sin horario de verano), en minutos. */
+export const BOGOTA_MINUTOS = -5 * 60;
+
+export const RANGOS_MONITOR = Object.freeze({ ms: MONITOR_RANGO_MS, conteo: Object.freeze([0, MONITOR_ENTERO_MAX]), hace_min: Object.freeze([0, MONITOR_HACE_MIN_MAX]), tokens: Object.freeze([0, MONITOR_TOKENS_MAX]) });
 
 /** Unica forma del titulo de una fila INV: categoria cerrada con numeral de 1 o 2 cifras (la comparten el recolector y el validador). */
 export const RE_ETIQUETA_INV = /^(Ahorro|Acciones|Crédito|Inmueble|Impuestos|Inversiones)( [0-9]{1,2})?$/;

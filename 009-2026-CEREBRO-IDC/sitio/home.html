@@ -9,6 +9,7 @@
 <title>Cerebro IDC · Inicio</title>
 <link rel="stylesheet" href="estilos/pagina.css">
 <link rel="stylesheet" href="estilos/home.css">
+<link rel="stylesheet" href="estilos/tokens.css">
 <link rel="stylesheet" href="estilos/barra-nav.css">
 <script type="module" src="app/home-principal.mjs"></script>
 <script type="module" src="app/barra-nav.mjs"></script>
@@ -52,6 +53,15 @@
 <div class="hm-dato hm-d-espera"><dt>EN ESPERA</dt><dd id="home-n-espera"></dd></div>
 <div class="hm-dato hm-d-pausa"><dt>EN PAUSA</dt><dd id="home-n-en-pausa"></dd></div>
 <div class="hm-dato hm-d-cerrado"><dt>CERRADO</dt><dd id="home-n-cerrado"></dd></div>
+</dl>
+</article>
+<article class="hm-tarjeta hm-tokens" aria-labelledby="home-t-tokens">
+<p class="hm-tarjeta-cab"><span class="hm-etiqueta">CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC</span><span class="hm-entrar">Ver detalle →</span></p>
+<h2 class="hm-tarjeta-titulo" id="home-t-tokens"><a href="index.html">Ahora, hoy y este mes</a></h2>
+<dl class="hm-datos hm-datos-3">
+<div class="hm-dato hm-d-tokens"><dt>AHORA</dt><dd id="home-tk-ahora"></dd><dd class="hm-unidad">tokens por minuto · últimos 5 min</dd></div>
+<div class="hm-dato hm-d-tokens"><dt>HOY</dt><dd id="home-tk-hoy"></dd></div>
+<div class="hm-dato hm-d-tokens"><dt id="home-tk-mes-rotulo"></dt><dd id="home-tk-mes"></dd></div>
 </dl>
 </article>
 </div>

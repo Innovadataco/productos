@@ -5,6 +5,7 @@
  * y jamás de estilos escritos desde el código.
  */
 import { CLASES_COLOR } from './textos.mjs';
+import { CLASES_TOKENS } from './tokens-clases.mjs';
 
 export const ESTADOS_PAGINA = Object.freeze(['estado-cargando', 'estado-error', 'estado-viva', 'estado-vieja']);
 
@@ -17,6 +18,8 @@ export const CLASES_ADMITIDAS = new Set([
   'rotulo', 'nombre', 'estado', 'accion', 'linea', 'punteada', 'nivel-1', 'nivel-2', 'nivel-3', 'foco', 'zona', 'toque-linea', 'viva', 'punto-msg',
   // panel
   'abierta', 'panel-cab', 'panel-cerrar', 'panel-estado', 'panel-ev', 'panel-sub', 'panel-pre', 'panel-fila', 'panel-k', 'panel-v',
+  // tokens, plegables y entrada del flujo
+  ...CLASES_TOKENS,
 ]);
 
 /**

@@ -26,8 +26,8 @@
   background: #0b1018; border: 1px solid #1c2533; border-radius: 20px; transition: border-color .2s ease, transform .2s ease;
 }
 .hm-tarjeta:hover { border-color: var(--encendido); transform: translateY(-2px); }
-.hm-tarjeta-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; }
-.hm-etiqueta { font: 400 .6875rem var(--fuente-mono); letter-spacing: .2em; color: #8b99ad; }
+.hm-tarjeta-cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0; }
+.hm-etiqueta { min-width: 0; overflow-wrap: anywhere; font: 400 .6875rem var(--fuente-mono); letter-spacing: .2em; color: #8b99ad; }
 .hm-entrar { font: 700 .8125rem var(--fuente-mono); color: var(--encendido); white-space: nowrap; }
 .hm-tarjeta-titulo { margin: 0; font: 700 1.5rem / 1.2 var(--fuente-nombres); color: #e6edf5; overflow-wrap: anywhere; }
 /* Enlace estirado: el ::after cubre toda la tarjeta; el <a> no envuelve ninguna lista. */
@@ -66,13 +66,27 @@
 .hm-dato dt { font: 400 .5625rem var(--fuente-mono); letter-spacing: .12em; color: #8b99ad; overflow-wrap: anywhere; }
 .hm-dato dd { margin: 0; font: 700 1.5rem / 1.1 var(--fuente-mono); color: #e6edf5; overflow-wrap: anywhere; }
 .hm-d-trab dd, .hm-d-curso dd { color: var(--encendido); }
+.hm-d-tokens dd { color: #e6edf5; }
 .hm-d-decide dd { color: var(--decide); }
 .hm-d-espera dd { color: var(--ambar); }
 .hm-d-pausa dd { color: #8b99ad; }
 .hm-d-cerrado dd { color: #22c55e; }
 .hm-dato dd.hm-sd { font: 400 .75rem var(--fuente-mono); color: #8b99ad; }
 
+/* Franja de tokens: ocupa las dos columnas; tres cifras en fila desde 640 px y una bajo esa medida (a 375 px no desborda) */
+.hm-tokens { grid-column: 1 / -1; }
+.hm-datos-3 { grid-template-columns: minmax(0, 1fr); }
+.hm-datos-3 dt { text-transform: uppercase; }
+.hm-datos-3 dd { font-variant-numeric: tabular-nums; }
+.hm-dato dd.hm-unidad { font: 400 .6875rem var(--fuente-mono); color: #8b99ad; }
+@media (min-width: 640px) { .hm-datos-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
 .hm-pie { margin: 28px 0 0; font: 400 .75rem / 1.5 var(--fuente-nombres); color: #8b99ad; text-align: center; }
+
+/* Bajo 640 px la etiqueta larga de la tarjeta de tokens toma su línea y «Ver detalle →» baja a la suya */
+@media (max-width: 639px) {
+  .hm-tokens .hm-etiqueta { flex-basis: 100%; }
+}
 
 @media (min-width: 480px) {
   .hm-fila { grid-template-columns: auto minmax(0, 1fr) auto; }

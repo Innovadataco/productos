@@ -23,8 +23,11 @@ const PERMITIDAS = new Set([
   'DESFASE_BOGOTA_MIN', 'NIVEL_1_MS', 'NIVEL_2_MS', 'MAX_MENSAJES', 'TOQUE_MIN_PX', 'TOQUE_LINEA_MAX', 'MAX_ANUNCIADOS',
   'PESO_NORMAL', 'PESO_FABRICA_ODIN', 'MS_DIA', 'ANIO_MINIMO', 'EDAD_MAXIMA_MS', 'ADELANTO_MAXIMO_MS', 'HORAS_DIA', 'MIN_HORA',
   'SEG_MINUTO', 'FILAS_VISIBLES', 'ESPERA_INICIAL_MS', 'ESPERA_MAXIMA_MS', 'SILENCIO_MAXIMO_MS', 'VARIACION', 'LARGO_LINEA',
-  // Mapa vivo (monitor-2): dibujo y presentación; TOPE_MONITOR_BYTES es el tope propio del contrato de monitor.json (256 KiB), no un tope de foto.json.
+  // Mapa vivo (monitor-3): dibujo y presentación; TOPE_MONITOR_BYTES es el tope propio del contrato de monitor.json (256 KiB), no un tope de foto.json.
   'MAX_FILAS', 'COLUMNAS', 'ALTURAS', 'PUNTOS', 'TOPE_FILAS', 'TOPE_MONITOR_BYTES', 'HORAS_TIRA', 'LARGO_TEXTO', 'TOPE_ORBITAS', 'ALTURA_MAX_PULSO', 'PULSO_LARGO', 'MAX_AVISOS', 'DESTELLO_MS',
+  // rediseño 22-12 (tokens): formato, curva en memoria, pasos de 1 % y cuenta de los números; ninguna duplica un tope del esquema.
+  'MIL', 'MILLON', 'DECIMA_MILLON', 'MILLONES_PARA_ENTERO', 'DECIMAS', 'MENOR_VISIBLE', 'DECIMALES_MENUDOS', 'TOPE_SERIE', 'ANCHO_CHISPA', 'ALTO_CHISPA', 'PASOS', 'PISO_COLUMNA',
+  'MARCA_HORA_VACIA', 'MARGEN_CHISPA', 'DESPLAZA_PUNTA', 'DECIMAL_TRAZO', 'DURACION_CONTEO_MS',
 ]);
 
 /** Excepciones legítimas de los barridos de comparación con número, «archivo:texto». Hoy no hay ninguna. */

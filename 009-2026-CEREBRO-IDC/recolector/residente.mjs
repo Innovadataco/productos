@@ -27,6 +27,7 @@ import { crearBucle, crearEntregaPorContenido } from './bucle.mjs';
 import { crearGuardianAvisos } from './guardian-avisos.mjs';
 import { crearVigilancia } from './vigilancia.mjs';
 import { inicioDiaBogota } from './tiempo.mjs';
+import { crearContadorTokens } from './tokens.mjs';
 import { TOPE_CORRIDA_MS, ESPERA_CIERRE_MS, LATIDO_FOTO_MS } from './constantes.mjs';
 
 const SENALES = Object.freeze(['SIGTERM', 'SIGINT', 'SIGHUP']);
@@ -156,7 +157,9 @@ export async function arrancar(argv, {
   const { liberar, salirCon } = crearSalida({ candado, salir });
   // Las lineas fijas de las fuentes (plist ausente, transcripcion ilegible) salen una vez por AVISO_REPETIR_MS, no una por corrida.
   const guardian = crearGuardianAvisos({ escribir: avisar, reloj });
-  const base = dependenciasReales({ config, validarFoto, git, registrar: guardian.registrar });
+  // Los tokens del mes viven solo en memoria de este proceso (sin disco, sin `--estado`): la primera pasada corre en segundo plano.
+  const tokens = crearContadorTokens({ proyectos: config.proyectos ?? null, reloj, registrar: guardian.registrar });
+  const base = dependenciasReales({ config, validarFoto, git, registrar: guardian.registrar, leerTokens: (ahoraMs) => tokens.leer(ahoraMs) });
   const memoria = crearMemoriaFuentes();
   const sesiones = crearMemoriaSesiones(base);
   // `monitor.json` se escribe solo si cambia su huella (sin `generada`) o toca el latido, como la foto.
@@ -177,6 +180,7 @@ export async function arrancar(argv, {
     cierre.promesa ??= (async () => {
       vigilancia.detener();
       renovador.detener();
+      tokens.detener();
       if (await terminaAntes(bucle.detener(), esperaCierreMs)) await sesiones.persistir();
       liberar();
     })();

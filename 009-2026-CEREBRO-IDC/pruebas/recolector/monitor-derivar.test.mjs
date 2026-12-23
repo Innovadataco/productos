@@ -41,7 +41,8 @@ const TABLERO = [
 
 test('sin datos: los cinco proyectos de desarrollo en pausa, sin etapa ni linea ahora, contadores en cero (DECIDE y programadas sin dato) y listas vacias', () => {
   const m = derivar();
-  assert.equal(m.esquema, 'monitor-2');
+  assert.equal(m.esquema, 'monitor-3');
+  assert.equal(m.tokens, null, 'sin lector de tokens: sin dato, nunca ceros');
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009']);
   for (const p of m.proyectos) {
     assert.deepEqual([p.estado, p.etapa, p.ahora, p.agentes, p.area], ['EN_PAUSA', { valor: null, origen: 'sin_dato' }, null, 0, 'IDC'], p.id);
@@ -320,3 +321,12 @@ for (const [que, literal, mascara] of MARCAS_REESCRITAS) {
     assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
   });
 }
+
+test('tokens: derivarMonitor pone en `tokens` lo que le dan (sin dato, calculando o las cifras) y el resultado valida', () => {
+  const calculando = { fuente: 'claude-code-mac', calculando: true };
+  const m = derivarMonitor({ leidos: leidos(), tokens: calculando, ahoraMs: AHORA }).monitor;
+  assert.deepEqual(m.tokens, calculando);
+  assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
+  assert.equal(derivarMonitor({ leidos: leidos(), ahoraMs: AHORA }).monitor.tokens, null);
+  assert.equal(derivarMonitor({ leidos: leidos(), tokens: undefined, ahoraMs: AHORA }).monitor.tokens, null);
+});

@@ -1,5 +1,5 @@
 // @ts-check
-/** Lógica pura del Mapa vivo (monitor-2): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
+/** Lógica pura del Mapa vivo (monitor-3): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,12 +25,12 @@ test('leerMonitor: el fixture es válido y trae 10 proyectos, 8 eventos, 3 progr
 });
 
 test('leerMonitor: rechaza texto vacío, no JSON, esquema distinto, proyectos que no es lista, y lo que pasa del tope de 256 KiB', () => {
-  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-3","proyectos":[]}', '{"esquema":"monitor-2","proyectos":{}}', '{"esquema":"monitor-2"}']) {
+  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-3","proyectos":{}}', '{"esquema":"monitor-3"}']) {
     assert.equal(leerMonitor(malo).ok, false, malo);
   }
   assert.equal(leerMonitor(/** @type {any} */ (7)).ok, false);
   assert.equal(TOPE_MONITOR_BYTES, 256 * 2 ** 10);
-  assert.equal(leerMonitor(`{"esquema":"monitor-2","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
+  assert.equal(leerMonitor(`{"esquema":"monitor-3","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
 });
 
 test('leerMonitor: campos faltantes o null no rompen: el [008] sin objetivo, sin título, sin etapa y sin ahora quedan en valores vacíos explícitos', () => {
@@ -239,16 +239,17 @@ test('aBogota: convierte Z, +00:00 y otros desfases a America/Bogota (-05:00); s
   for (const x of ['', null, undefined, 5, 'ayer', '2026-13-40T99:99:00Z']) assert.equal(aBogota(x), null, String(x));
 });
 
-test('leerMonitor: acepta exactamente `monitor-2` y rechaza `monitor-1` con «esquema distinto»', () => {
+test('leerMonitor: acepta exactamente `monitor-3` y rechaza `monitor-2` y `monitor-1` con «esquema distinto»', () => {
   const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
-  assert.equal(con('monitor-2').ok, true);
+  assert.equal(con('monitor-3').ok, true);
+  assert.deepEqual(con('monitor-2'), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(con('monitor-1'), { ok: false, motivo: 'esquema distinto' });
-  for (const otro of ['monitor-3', 'monitor-20', 'Monitor-2', 'monitor-2 ', ' monitor-2', 'monitor-', '2', '']) assert.equal(con(otro).ok, false, otro);
+  for (const otro of ['monitor-4', 'monitor-30', 'Monitor-3', 'monitor-3 ', ' monitor-3', 'monitor-', '3', '']) assert.equal(con(otro).ok, false, otro);
   assert.equal(leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema: 2 })).ok, false);
 });
 
 test('leerMonitor: la versión que acepta es la constante del esquema (MONITOR_VERSION): web y recolector no se separan', () => {
-  assert.equal(MONITOR_VERSION, 'monitor-2');
+  assert.equal(MONITOR_VERSION, 'monitor-3');
   const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
   assert.equal(con(MONITOR_VERSION).ok, true);
   assert.deepEqual(con(`${MONITOR_VERSION}x`), { ok: false, motivo: 'esquema distinto' });

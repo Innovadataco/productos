@@ -6,10 +6,12 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { iniciarServidor } from '../servidor.mjs';
 import { fotoGrafoTexto, relleno } from '../foto-grafo.mjs';
 import { abrirNavegador, abrirPagina, reposo, clasesBody, crearProveedor } from './navegador.mjs';
 
+const MONITOR = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 const COLUMNA_PX = 520;
 const PISO_PX = 8.5;
 const PANTALLA_RESIDUO_PX = 0;
@@ -35,7 +37,7 @@ after(async () => { await navegador?.close(); });
 async function conPagina({ cuerpo = fotoGrafoTexto(), estado = 200, ...vista }, fn) {
   const ctl = crearProveedor(cuerpo);
   ctl.estado = estado;
-  const servidor = await iniciarServidor({ foto: ctl.proveedor });
+  const servidor = await iniciarServidor({ foto: ctl.proveedor, monitor: crearProveedor(MONITOR).proveedor });
   const p = await abrirPagina(navegador, servidor, vista);
   try {
     await p.ir();
@@ -54,13 +56,25 @@ const foto25 = () => fotoGrafoTexto((f) => { f.eventos = [...f.eventos, ...relle
 const medir = (page) => page.evaluate(() => {
   const caja = (/** @type {string} */ s) => { const e = document.querySelector(s); if (e === null) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, alto: r.height, ancho: r.width, scroll: e.scrollHeight, cliente: e.clientHeight }; };
   const de = document.documentElement;
+  // La columna `.lateral` se desplaza por dentro: se baja hasta #bandeja (el último plegable), se mide si queda dentro de la ventana y se deja todo como estaba.
+  const lat = /** @type {HTMLElement | null} */ (document.querySelector('.lateral'));
+  const ban = document.querySelector('#bandeja');
+  let alcance = null;
+  if (lat !== null && ban !== null) {
+    const antes = lat.scrollTop;
+    ban.scrollIntoView({ block: 'end' });
+    const r = ban.getBoundingClientRect();
+    alcance = { lateralScroll: lat.scrollHeight > lat.clientHeight, bandejaDentro: r.top >= 0 && r.bottom <= window.innerHeight + 0.5 };
+    lat.scrollTop = antes;
+  }
   return {
     ventana: { ancho: window.innerWidth, alto: window.innerHeight },
     paginaAlto: de.scrollHeight, paginaAncho: de.scrollWidth,
-    pagina: caja('.pagina'), mapa: caja('#mapa'), consola: caja('#consola'), mensajes: caja('#mensajes'), bandeja: caja('#bandeja'),
+    pagina: caja('.pagina'), lateral: caja('.lateral'), mapa: caja('#mapa'), consola: caja('#consola'), mensajes: caja('#mensajes'), bandeja: caja('#bandeja'),
     cabecera: caja('.cabecera'), pie: caja('.pie'),
     desborde: [...document.querySelectorAll('.celda, .fila-consola, #grafo')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).map((e) => e.className || e.id),
     cajas: document.querySelectorAll('#grafo g.caja').length,
+    alcance,
   };
 });
 
@@ -76,9 +90,13 @@ const altos = (m) => `ventana ${m.ventana.ancho}x${m.ventana.alto}; página ${m.
 /** Criterio del modo horizontal. @param {any} m */
 function afirmarHorizontal(m) {
   assert.ok(m.paginaAlto <= m.ventana.alto + PANTALLA_RESIDUO_PX, `la página no cabe: ${altos(m)}`);
-  for (const [nombre, c] of [['mapa', m.mapa], ['consola', m.consola], ['mensajes', m.mensajes], ['bandeja', m.bandeja]]) {
+  // Rediseño: mensajes y bandeja son plegables cerrados dentro de `.lateral`, que se desplaza entera por dentro. Lo que debe caber en la
+  // ventana es la columna (no cada panel) y la bandeja debe poder alcanzarse desplazando esa columna.
+  for (const [nombre, c] of [['mapa', m.mapa], ['consola', m.consola], ['lateral', m.lateral]]) {
     assert.ok(c !== null && c.top >= 0 && c.bottom <= m.ventana.alto + PANTALLA_RESIDUO_PX, `${nombre} fuera de la ventana: ${JSON.stringify(c)}; ${altos(m)}`);
   }
+  assert.ok(m.mensajes !== null && m.bandeja !== null, 'faltan #mensajes o #bandeja');
+  assert.ok(m.alcance?.bandejaDentro === true, `#bandeja no se alcanza desplazando .lateral: ${JSON.stringify(m.alcance)}; ${altos(m)}`);
   assert.ok(m.mapa.right <= m.consola.left, `mapa y consola no están en columnas: ${m.mapa.right} > ${m.consola.left}`);
   assert.ok(m.consola.right <= m.mensajes.left && m.consola.right <= m.bandeja.left, 'consola y mensajes no están en columnas');
   assert.ok(m.mensajes.bottom <= m.bandeja.top + PANTALLA_RESIDUO_PX, 'mensajes va sobre la bandeja');
@@ -201,13 +219,18 @@ test('1366 × 768: el mapa no cabe completo y desplaza solo en vertical (sin des
   });
 });
 
-test('teclado: los paneles con desplazamiento propio (#mensajes y #bandeja) se alcanzan con Tab', async () => {
+test('teclado: #mensajes y #bandeja no son parada de Tab; solo el botón de cada plegable se alcanza, en orden', async () => {
   await conPagina({ ancho: 1366, alto: 768 }, async ({ page }) => {
     const tab = await page.evaluate(() => ['#mensajes', '#bandeja'].map((s) => /** @type {HTMLElement} */ (document.querySelector(s)).tabIndex));
-    assert.deepEqual(tab, [0, 0]);
-    await page.focus('#mensajes');
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'bandeja');
+    assert.deepEqual(tab, [-1, -1], 'una sección sin tabindex vale -1: no entra en el orden de Tab');
+    await page.focus('#mensajes-boton');
+    const orden = [];
+    for (let i = 0; i < 2; i += 1) {
+      await page.keyboard.press('Tab');
+      orden.push(await page.evaluate(() => document.activeElement?.id));
+    }
+    assert.equal(orden[0], 'bandeja-boton', 'tras el botón de mensajes, el siguiente es el botón de la BANDEJA (sin parada intermedia)');
+    assert.notEqual(orden[1], 'bandeja', 'la sección no recibe el foco con Tab');
   });
 });
 

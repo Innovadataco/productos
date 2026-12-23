@@ -27,6 +27,7 @@ const PROHIBIDOS = new RegExp(`${NOMBRE_DUENO}|alertas|sin login`, 'i');
 const IDS_CONTRATO = [
   'home-saludo', 'home-fecha', 'home-c-decide', 'home-c-trabajando', 'home-op-trabajando', 'home-op-decide',
   'home-proyectos', 'home-n-en-curso', 'home-n-espera', 'home-n-en-pausa', 'home-n-cerrado', 'home-continuar',
+  'home-t-tokens', 'home-tk-ahora', 'home-tk-hoy', 'home-tk-mes', 'home-tk-mes-rotulo',
 ];
 
 const TEXTOS_PERMITIDOS = new Set([
@@ -36,6 +37,7 @@ const TEXTOS_PERMITIDOS = new Set([
   'TABLERO 1', 'TABLERO 2', 'Entrar →', 'Control de operación', 'Mapa vivo · Proyectos',
   'Quién trabaja, qué mensajes se cruzan y qué espera en la BANDEJA.',
   'Todos los proyectos, con su etapa y lo que corre hoy.',
+  'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC', 'Ver detalle →', 'Ahora, hoy y este mes', 'AHORA', 'HOY', 'tokens por minuto · últimos 5 min',
   'Dirección', 'Líder', 'Fábricas',
   'TRABAJANDO', 'DECIDE DIRECCIÓN', 'EN CURSO', 'EN ESPERA', 'EN PAUSA', 'CERRADO',
   'Desde cualquier tablero: la barra de arriba. Con el foco en la barra, las teclas 0, 1 y 2 abren Inicio, Control de operación y Mapa vivo. El logo vuelve aquí. Se recuerda el último tablero abierto.',
@@ -55,10 +57,10 @@ test('home.html: doctype, lang es, charset, viewport, robots, título exacto y C
   assert.deepEqual(cabeza.slice(0, 2), ['<meta name="robots" content="noindex">', `<meta http-equiv="Content-Security-Policy" content="${csp}">`]);
 });
 
-test('home.html: exactamente dos scripts de módulo y tres hojas, en ese orden, y nada más que cargue recursos', () => {
+test('home.html: exactamente dos scripts de módulo y cuatro hojas (la de tokens antes de la barra), en ese orden, y nada más que cargue recursos', () => {
   assert.deepEqual([...HTML.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1].trim()), ['type="module" src="app/home-principal.mjs"', 'type="module" src="app/barra-nav.mjs"']);
-  assert.deepEqual([...HTML.matchAll(/<link\b[^>]*href="([^"]+)"/g)].map((m) => m[1]), ['estilos/pagina.css', 'estilos/home.css', 'estilos/barra-nav.css']);
-  assert.equal((HTML.match(/<link\b/g) ?? []).length, 3);
+  assert.deepEqual([...HTML.matchAll(/<link\b[^>]*href="([^"]+)"/g)].map((m) => m[1]), ['estilos/pagina.css', 'estilos/home.css', 'estilos/tokens.css', 'estilos/barra-nav.css']);
+  assert.equal((HTML.match(/<link\b/g) ?? []).length, 4);
   assert.equal((HTML.match(/<script\b/g) ?? []).length, 2);
   assert.equal(HTML.includes('xmlns'), false);
   assert.equal(/<img\b|<iframe\b|<object\b|<embed\b|<form\b|<style\b|<base\b/i.test(HTML), false);
@@ -80,18 +82,21 @@ test('home.html (a11y): un solo h1 #home-saludo con tabindex -1, un solo main, y
   assert.equal((HTML.match(/<h1\b/g) ?? []).length, 1);
   assert.match(HTML, /<h1 class="hm-saludo" id="home-saludo" tabindex="-1">/);
   assert.equal((HTML.match(/<main\b/g) ?? []).length, 1);
-  assert.equal((HTML.match(/<h2\b/g) ?? []).length, 2);
+  assert.equal((HTML.match(/<h2\b/g) ?? []).length, 3);
   assert.equal((HTML.match(/<header\b/g) ?? []).length, 0, 'la barra de tableros no es un segundo header: la pone barra-nav');
   assert.match(HTML, /<noscript>[^<]*<p class="aviso-js">Esta página necesita JavaScript para leer los datos\./);
 });
 
 test('home.html (a11y): enlace estirado: cada tarjeta es un <article> con h2 > a; ningún <a> envuelve una lista ni un bloque', () => {
   const tarjetas = [...HTML.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article>/g)];
-  assert.equal(tarjetas.length, 2);
+  assert.equal(tarjetas.length, 3);
   const enlaces = [...HTML.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
   for (const [, , contenido] of enlaces) assert.equal(/<(?:ol|ul|dl|li|div|p|svg|article|section|h\d)\b/.test(contenido), false, contenido);
   assert.equal((tarjetas[0][1].match(/<a\b/g) ?? []).length, 1);
   assert.equal((tarjetas[1][1].match(/<a\b/g) ?? []).length, 1);
+  assert.equal((tarjetas[2][1].match(/<a\b/g) ?? []).length, 1);
+  assert.match(tarjetas[2][1], /<h2 class="hm-tarjeta-titulo" id="home-t-tokens"><a href="index\.html">Ahora, hoy y este mes<\/a><\/h2>/);
+  assert.match(tarjetas[2][1], /<span class="hm-entrar">Ver detalle →<\/span>/);
   assert.match(tarjetas[0][1], /<h2 class="hm-tarjeta-titulo" id="home-t-operacion"><a href="index\.html">Control de operación<\/a><\/h2>/);
   assert.match(tarjetas[1][1], /<h2 class="hm-tarjeta-titulo" id="home-t-mapa"><a href="monitor\.html">Mapa vivo · Proyectos<\/a><\/h2>/);
   assert.match(tarjetas[0][1], /<span class="hm-etiqueta">TABLERO 1<\/span>/);
@@ -101,10 +106,10 @@ test('home.html (a11y): enlace estirado: cada tarjeta es un <article> con h2 > a
 
 test('home.html (a11y N1): las tarjetas no sugieren un atajo global: ninguna etiqueta ni texto de tarjeta dice «TECLA»; las teclas se explican solo en el pie', () => {
   const tarjetas = [...HTML.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article>/g)];
-  assert.equal(tarjetas.length, 2);
+  assert.equal(tarjetas.length, 3);
   for (const [, contenido] of tarjetas) assert.equal(/tecla/i.test(contenido), false, contenido);
   const etiquetas = [...HTML.matchAll(/<span class="hm-etiqueta">([^<]*)<\/span>/g)].map((m) => m[1]);
-  assert.deepEqual(etiquetas, ['TABLERO 1', 'TABLERO 2']);
+  assert.deepEqual(etiquetas, ['TABLERO 1', 'TABLERO 2', 'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC']);
   const pie = /<p class="hm-pie">([^<]*)<\/p>/.exec(HTML)?.[1] ?? '';
   assert.match(pie, /Con el foco en la barra, las teclas 0, 1 y 2/);
   assert.equal(/tecla/i.test(HTML.replace(/<p class="hm-pie">[^<]*<\/p>/, '')), false, 'solo el pie habla de teclas');
@@ -335,10 +340,10 @@ test('CSS: las clases del código son una lista cerrada y la fecha va en mono tu
 });
 
 test('B7 · cada <article> de tarjeta se nombra con aria-labelledby apuntando al id de su <h2>', () => {
-  const articulos = [...HTML.matchAll(/<article class="hm-tarjeta" aria-labelledby="([^"]+)">([\s\S]*?)<\/article>/g)];
-  assert.deepEqual(articulos.map((a) => a[1]), ['home-t-operacion', 'home-t-mapa']);
+  const articulos = [...HTML.matchAll(/<article class="hm-tarjeta(?: hm-tokens)?" aria-labelledby="([^"]+)">([\s\S]*?)<\/article>/g)];
+  assert.deepEqual(articulos.map((a) => a[1]), ['home-t-operacion', 'home-t-mapa', 'home-t-tokens']);
   for (const [, id, cuerpo] of articulos) assert.match(cuerpo, new RegExp(`<h2 class="hm-tarjeta-titulo" id="${id}">`));
-  assert.equal((HTML.match(/<article\b/g) ?? []).length, 2);
+  assert.equal((HTML.match(/<article\b/g) ?? []).length, 3);
 });
 
 test('M2 · el enlace «Saltar al contenido» es lo PRIMERO de body y apunta a <main id="principal" tabindex="-1">', () => {
