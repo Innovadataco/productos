@@ -154,6 +154,22 @@ for (const [ancho, alto] of TAMANOS) {
     });
   });
 
+  test(`${vista} · un día cerrado con roles vacíos (hueco de la historia) sale rayado «sin datos completos», nunca 0; hoy vacío no se raya`, async () => {
+    const huecos = jsonCon((o) => {
+      const dias = o.tokens.por_rol.dias;
+      dias.find((/** @type {any} */ d) => d.fecha === '2026-12-15').roles = {};
+      dias.find((/** @type {any} */ d) => d.fecha === '2026-12-17').roles = {};
+    });
+    await conPanel({ ancho, alto, reducido: true, monitor: huecos }, async ({ page }) => {
+      assert.equal(await page.locator('#rr-grafica > .rr-sin').count(), 2, '11-12 (antes de completo_desde) y 15-12 (hueco)');
+      const rayada = await page.locator('#rr-grafica > :nth-child(5)').getAttribute('class');
+      assert.match(rayada ?? '', /rr-sin/);
+      await page.hover('#rr-grafica > :nth-child(5)');
+      assert.match(await textoDe(page, 'rr-desglose'), /15-12 · sin datos completos/);
+      assert.equal(await page.locator('#rr-grafica > :nth-child(7)').getAttribute('class').then((c) => /rr-sin/.test(c ?? '')), false, 'hoy sin consumo todavía no se raya');
+    });
+  });
+
   test(`${vista} · alertas: franja roja, punto sobre el día, fila del rol en rojo y la leyenda; sin alertas la leyenda lo dice igual`, async () => {
     await conPanel({ ancho, alto }, async ({ page }) => {
       assert.equal(await page.isVisible('#rr-alerta'), true);

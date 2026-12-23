@@ -3,7 +3,7 @@
  * Modelo puro del panel «Por rol» de Control de operación (monitor-4, `tokens.por_rol`). Sin DOM, sin reloj y sin red.
  * Recibe lo ya leído (`leerPorRol`), el día y la hora de Bogotá, el rango y el modo («todo» o «sin» lectura de caché) y devuelve
  * todo lo que se pinta, ya calculado: columnas apiladas, cifras, tipos, filas por rol, «Ahora» por rol, avisos y alertas.
- * Un día anterior a `completo_desde` nunca es 0: sale marcado `sin` (rayado) y no suma. Alturas y anchos son pasos enteros de 0 a 100.
+ * Un día anterior a `completo_desde`, o cerrado y con `roles` vacío (hueco de la historia), nunca es 0: sale marcado `sin` (rayado) y no suma. Alturas y anchos son pasos enteros de 0 a 100.
  */
 import { formatoTokens, formatoPorcentaje, SIN_DATO } from './tokens-formato.mjs';
 import { ROLES, TIPOS, TIPO_CACHE_LEIDA, rolDe } from './tokens-roles.mjs';
@@ -63,11 +63,18 @@ function basesDeHoy(p, hoy, hora) {
   });
 }
 
+/**
+ * Un día cerrado sin datos completos es el anterior a `completo_desde` o un hueco de la historia (`roles` vacío, que el recolector no inventa).
+ * El día de hoy vacío no es un hueco: aún no hay consumo.
+ * @param {{fecha: string, roles: object}} d @param {string} hoy @param {string} completo
+ */
+const diaSinDatos = (d, hoy, completo) => d.fecha < completo || (d.fecha < hoy && Object.keys(d.roles).length === 0);
+
 /** @param {PorRol} p @param {string} hoy @param {string} desde @returns {Base[]} */
 function basesDeDias(p, hoy, desde) {
   const completo = p.completoDesde ?? hoy;
   return p.dias.filter((d) => d.fecha >= desde && d.fecha <= hoy)
-    .map((d) => ({ etiqueta: ddmm(d.fecha), clave: d.fecha, sin: d.fecha < completo, hoy: d.fecha === hoy, roles: d.roles }));
+    .map((d) => ({ etiqueta: ddmm(d.fecha), clave: d.fecha, sin: diaSinDatos(d, hoy, completo), hoy: d.fecha === hoy, roles: d.roles }));
 }
 
 /** Pasos acumulados: la suma de los pasos de una columna es exactamente su paso total (sin errores de redondeo). @param {Record<string, number>} valores @param {number} mayor @returns {{rol: string, paso: number}[]} */

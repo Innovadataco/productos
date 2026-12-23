@@ -67,9 +67,10 @@ test('días sin datos completos: salen marcados `sin`, sin segmentos y sin total
   assert.equal(antes?.segmentos.length, 0);
   assert.equal(antes?.total, null);
   assert.match(antes?.desglose[0].texto ?? '', /sin datos completos/);
-  const desde = m.columnas.find((c) => c.etiqueta === '12-12');
+  const desde = m.columnas.find((c) => c.etiqueta === '13-12');
   assert.equal(desde?.sin, false);
-  assert.equal(desde?.total, 0);
+  assert.equal(desde?.total, 150);
+  assert.equal(m.columnas.find((c) => c.etiqueta === '12-12')?.sin, true, '12-12 está cerrado y vacío: es un hueco, no un 0');
 });
 
 test('aviso: dice «Sin datos completos antes del <fecha>: la cifra cuenta desde ese día» solo si el rango empieza antes', () => {
@@ -219,4 +220,20 @@ test('formatoPorcentaje: coma decimal, hasta 2 decimales en lo pequeño, «< 0,0
   assert.equal(formatoPorcentaje(5, 0), '0 %');
   assert.equal(formatoPorcentaje(100, 100), '100 %');
   assert.equal(formatoPorcentaje(1, 10), '10 %');
+});
+
+test('día cerrado con roles vacíos: sale `sin` (rayado, «sin datos completos»), nunca 0, tenga o no completo_desde; hoy vacío no se raya', () => {
+  const dias = { '2026-12-17': {}, '2026-12-16': { lider: [5, 0, 0, 0] }, '2026-12-14': { lider: [7, 0, 0, 0] } };
+  for (const completo of ['2026-12-12', '2026-12-01']) {
+    const m = modelo(armar({ completo, dias }), 'd7');
+    const col = (/** @type {string} */ e) => m.columnas.find((c) => c.etiqueta === e);
+    assert.equal(col('15-12')?.sin, true, `15-12 es un hueco cerrado (completo_desde ${completo})`);
+    assert.equal(col('15-12')?.total, null);
+    assert.equal(col('15-12')?.segmentos.length, 0);
+    assert.match(col('15-12')?.desglose[0].texto ?? '', /sin datos completos/);
+    assert.equal(col('16-12')?.sin, false, 'un día cerrado con consumo cuenta');
+    assert.equal(col('17-12')?.sin, false, 'hoy sin consumo todavía no se raya');
+    assert.equal(col('17-12')?.total, 0);
+  }
+  assert.equal(modelo(armar({ completo: '2026-12-01', dias }), 'd7').cifraRango.valor, 5 + 7, 'el hueco no suma ni inventa ceros');
 });
