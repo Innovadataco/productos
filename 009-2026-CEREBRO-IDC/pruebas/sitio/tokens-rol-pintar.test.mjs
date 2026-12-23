@@ -31,7 +31,8 @@ test('con el fixture: «Ahora» por rol, cifras, 4 tipos, 7 columnas y una fila 
   assert.equal(el('tk-ahora').textContent, '284.000');
   assert.deepEqual(Array.from(el('rr-ahora').children).map((li) => [li.children[1].textContent, li.children[2].textContent]), [['Líder de Fábrica', '171.301'], ['Desarrollo Cerebro', '112.699']]);
   assert.equal(el('rr-ahora').children[0].children[0].clases.has('rr-pulso'), true, 'cada rol que consume lleva su pulso');
-  assert.equal(el('rr-hoy').textContent, el('rr-rng').textContent === '' ? '' : el('rr-hoy').textContent);
+  assert.equal(el('rr-hoy').textContent, '5,0 M');
+  assert.equal(el('rr-rng').textContent, '25,2 M');
   assert.equal(el('rr-rng-rot').textContent, '7 días');
   assert.equal(el('rr-tipos-ley').children.length, 4);
   assert.equal(el('rr-tipos-barra').children.length, 4);

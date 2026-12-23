@@ -203,6 +203,36 @@ for (const [ancho, alto] of TAMANOS) {
     });
   });
 
+  test(`${vista} · Flujo abierto: la alerta sale como fila roja encima de la lista de la foto; sin alerta no hay fila`, async () => {
+    await conPanel({ ancho, alto, reducido: true }, async ({ page }) => {
+      assert.equal(await page.isVisible('#flujo-alertas'), false, 'plegado no se ve');
+      await page.click('#flujo-boton');
+      await page.waitForFunction(() => document.querySelectorAll('#filas > li').length > 0);
+      assert.equal(await page.locator('#flujo-alertas > li').count(), 1);
+      assert.match(await textoDe(page, 'flujo-alertas'), /⚠ Consumo anormal · Líder de Fábrica · 23:00 · 5,2× su promedio/);
+      const m = await page.evaluate(() => {
+        const fila = /** @type {Element} */ (document.querySelector('#flujo-alertas > li'));
+        const r = fila.getBoundingClientRect();
+        const primera = /** @type {Element} */ (document.querySelector('#filas > li')).getBoundingClientRect();
+        const lista = /** @type {Element} */ (document.getElementById('flujo-alertas')).getBoundingClientRect();
+        const c = getComputedStyle(fila);
+        return { arriba: r.bottom <= primera.top + 1, dentro: lista.right <= document.documentElement.clientWidth + 1, borde: c.borderLeftColor, ancho: c.borderLeftWidth, estilo: fila.getAttribute('style') };
+      });
+      assert.equal(m.arriba, true, 'la fila roja va encima de la primera fila de la foto');
+      assert.equal(m.dentro, true);
+      assert.equal(m.borde, 'rgb(255, 107, 107)');
+      assert.equal(m.ancho, '3px');
+      assert.equal(m.estilo, null, 'sin estilos en línea');
+    });
+    const sin = jsonCon((o) => { o.tokens.por_rol.alertas = []; });
+    await conPanel({ ancho, alto, reducido: true, monitor: sin }, async ({ page }) => {
+      await page.click('#flujo-boton');
+      await page.waitForFunction(() => document.querySelectorAll('#filas > li').length > 0);
+      assert.equal(await page.locator('#flujo-alertas > li').count(), 0);
+      assert.equal(await page.isVisible('#flujo-alertas'), false);
+    });
+  });
+
   test(`${vista} · sin por_rol el panel por rol dice «sin dato», «Ahora» sigue y la página no se rompe`, async () => {
     const sin = jsonCon((o) => { delete o.tokens.por_rol; });
     await conPanel({ ancho, alto, reducido: true, monitor: sin }, async ({ page, errores }) => {

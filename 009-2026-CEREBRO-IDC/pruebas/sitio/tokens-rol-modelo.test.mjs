@@ -237,3 +237,14 @@ test('día cerrado con roles vacíos: sale `sin` (rayado, «sin datos completos�
   }
   assert.equal(modelo(armar({ completo: '2026-12-01', dias }), 'd7').cifraRango.valor, 5 + 7, 'el hueco no suma ni inventa ceros');
 });
+
+test('desglose en «Sin lectura de caché»: la caché leída no se lista y los % de los otros tipos son sobre el total sin caché', () => {
+  const dia = (/** @type {string} */ modo) => modelo(BASE, 'd7', modo).columnas.find((c) => c.etiqueta === '16-12')?.desglose.map((l) => l.texto) ?? [];
+  const todo = dia('todo');
+  assert.ok(todo.some((t) => t.startsWith('Lectura de caché:')), 'con todo sí se lista');
+  const sin = dia('sin');
+  assert.equal(sin.some((t) => /Lectura de caché/.test(t)), false, 'sin caché no se lista');
+  assert.ok(sin.some((t) => /^Salida.* · 50 %$/.test(t)), `salida es la mitad del total sin caché: ${sin.join(' | ')}`);
+  assert.ok(sin.some((t) => /^Escritura de caché.*50 %$/.test(t)));
+  assert.match(sin[0], /sin lectura de caché/);
+});

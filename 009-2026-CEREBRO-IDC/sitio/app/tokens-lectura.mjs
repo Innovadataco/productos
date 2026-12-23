@@ -47,6 +47,18 @@ function leerMes(m) {
   return porDia === null ? null : Object.freeze({ mes: m.mes, total: m.total, porDia: Object.freeze([...porDia]) });
 }
 
+/** @param {string} f AAAA-MM-DD @returns {boolean} la fecha existe en el calendario (no 2026-13-45 ni 2026-02-30) */
+const esFechaReal = (f) => { const d = new Date(`${f}T12:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f; };
+
+/**
+ * `por_rol` solo vale si `hoy.fecha` es una fecha real y es uno de sus días: si no, el panel por rol dice «sin dato» y el resto de tokens sigue.
+ * @param {unknown} crudo `tokens.por_rol` @param {string} hoy
+ */
+function leerPorRolDeHoy(crudo, hoy) {
+  const p = esFechaReal(hoy) ? leerPorRol(crudo) : null;
+  return p !== null && p.dias.some((d) => d.fecha === hoy) ? p : null;
+}
+
 /**
  * @param {unknown} crudo el valor de `tokens` tal como viene del JSON
  * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null, porRol: ReturnType<typeof leerPorRol>}> | null} null = «sin dato»; `porRol` null = el panel por rol dice «sin dato» y el resto sigue
@@ -59,5 +71,5 @@ export function leerTokens(crudo) {
   const mes = leerMes(crudo.mes);
   if (hoy === null || mes === null) return null;
   const ultimo = typeof crudo.ultimo_dato === 'string' && RE_ISO.test(crudo.ultimo_dato) ? crudo.ultimo_dato : null;
-  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRol(crudo.por_rol) });
+  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRolDeHoy(crudo.por_rol, hoy.fecha) });
 }
