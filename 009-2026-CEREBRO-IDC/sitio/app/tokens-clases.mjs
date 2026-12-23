@@ -21,7 +21,7 @@ export function clasePaso(paso) {
 export const CLASES_ROL = Object.freeze([
   'rr-col', 'rr-seg', 'rr-sin', 'rr-hoy', 'rr-alarma', 'rr-activa', 'rr-fila', 'rr-fuera', 'rr-alerta', 'rr-sinbase', 'rr-linea', 'rr-g1', 'rr-marca',
   'rr-t', 'rr-tipo', 'rr-ahora-fila', 'rr-pulso', 'rr-pt', 'rr-pista', 'rr-r', 'rr-h', 'rr-nom', 'rr-num', 'rr-v', 'rr-ya', 'rr-rojo', 'rr-aviso-sin-base',
-  'rr-pos-0', 'rr-pos-1', 'rr-pos-2', 'rr-pos-3', 'rr-pos-4',
+  'rr-fa-lista', 'rr-fa', 'rr-fa-h', 'rr-fa-t', 'rr-pos-0', 'rr-pos-1', 'rr-pos-2', 'rr-pos-3', 'rr-pos-4',
   ...IDS_ROL.map((id) => `rol-${id}`),
 ]);
 

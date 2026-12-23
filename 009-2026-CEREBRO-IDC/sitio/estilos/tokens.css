@@ -167,6 +167,10 @@ main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
 
 /* Flujo · mensajes ahora es un plegable más: su marca de alerta nueva y su cuerpo */
 .pl-alerta { color: #ff8a8a; font-size: .66rem; }
+/* Alertas de consumo anormal dentro de «Flujo · mensajes»: filas rojas sobre la lista de la foto (sin movimiento nuevo). */
+.rr-fa-lista { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.rr-fa { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: baseline; padding: 7px 10px; border-left: 3px solid #ff6b6b; background: rgba(255, 107, 107, .09); color: #ffc2c2; font-size: .76rem; overflow-wrap: anywhere; }
+.rr-fa-h { color: #ff6b6b; font: 400 .66rem var(--fuente-mono); white-space: nowrap; }
 .plegable .consola { padding: 0 12px 10px; }
 
 /* Horizontal: la columna derecha (.lateral, en pagina.css) se desplaza entera por dentro; sus paneles no desplazan cada uno */
