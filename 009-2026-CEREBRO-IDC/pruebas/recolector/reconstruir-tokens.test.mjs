@@ -94,6 +94,7 @@ function argumentos(raiz) {
   rutas['--sesiones-log'] = e.sesionesLog;
   rutas['--proyectos'] = e.proyectos;
   rutas['--estado'] = path.join(raiz, 'estado');
+  fs.mkdirSync(rutas['--estado'], { recursive: true });
   rutas['--entrega'] = path.join(raiz, 'entrega');
   return Object.entries(rutas).flat();
 }
