@@ -64,12 +64,12 @@ test('con tokens «calculando» las dos pantallas dicen «calculando…», nunca
   assert.deepEqual(caido, ['sin dato', 'sin dato']);
 });
 
-test('las tres cifras del Inicio (Ahora, hoy y el mes) son las del panel de Control de operación', async () => {
-  for (const cuerpo of [TEXTO, conTokens(() => ({ fuente: 'claude-code-mac', calculando: true }))]) {
-    const { inicio, control } = await montarAmbas(cuerpo);
-    assert.equal(inicio.el('home-tk-hoy').textContent, control.elementos.get('tk-hoy-total')?.textContent);
-    assert.equal(inicio.el('home-tk-mes').textContent, control.elementos.get('tk-mes-total')?.textContent);
-  }
+test('las cifras del Inicio (Ahora y hoy) son las del panel de Control de operación; el mes es solo del Inicio', async () => {
+  const datos = await montarAmbas(TEXTO);
+  assert.equal(datos.inicio.el('home-tk-hoy').textContent, datos.control.elementos.get('rr-hoy')?.textContent, 'hoy: el total por rol del día es el del Inicio');
+  const calculando = await montarAmbas(conTokens(() => ({ fuente: 'claude-code-mac', calculando: true })));
+  assert.equal(calculando.inicio.el('home-tk-hoy').textContent, 'calculando…');
+  assert.equal(calculando.control.elementos.get('rr-sindato')?.textContent, 'Por rol: calculando…');
   const { inicio } = await montarAmbas(TEXTO);
   assert.deepEqual([inicio.el('home-tk-hoy').textContent, inicio.el('home-tk-mes').textContent, inicio.el('home-tk-mes-rotulo').textContent], ['5,0 M', '63,5 M', 'Diciembre']);
 });

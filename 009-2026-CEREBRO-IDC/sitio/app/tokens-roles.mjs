@@ -21,7 +21,7 @@ export const TIPOS = Object.freeze([
 ].map(([id, nombre]) => Object.freeze({ id, nombre, clase: `tk-c-${id}` })));
 
 /** Posición de la caché leída entre los tipos (la que quita «Sin lectura de caché»). */
-export const TIPO_CACHE_LEIDA = 3;
+export const TIPO_CACHE_LEIDA = TIPOS.length - 1;
 
 /** @param {string} id @returns {Rol | undefined} */
 export const rolDe = (id) => ROLES.find((r) => r.id === id);

@@ -1,9 +1,10 @@
 // @ts-check
+import { MONITOR_VERSION } from '../esquema/monitor-esquema.mjs';
 import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 import { leerTokens } from './tokens-lectura.mjs';
 
 /**
- * Lógica pura del Mapa vivo (contrato `monitor-3`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * Lógica pura del Mapa vivo (contrato `monitor-4`): lectura tolerante, etapas, bandas por área, tira de 24 h y
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
@@ -31,7 +32,7 @@ export const ESTADOS_PROYECTO = Object.freeze([
 export const AREAS = Object.freeze(['IDC', 'CGR', 'INV']);
 const ORIGENES = Object.freeze(['dato', 'inferido', 'sin_dato']);
 const ESTADOS_CEO = Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']);
-const TIPOS_EVENTO = Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG']);
+const TIPOS_EVENTO = Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']);
 const ESTADOS_PROGRAMADA = Object.freeze(['OK', 'FALLO', 'SIN_DATO']);
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -120,7 +121,7 @@ export function leerMonitor(entrada) {
   if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
   let o;
   try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
-  if (!esObjeto(o) || o.esquema !== 'monitor-3') return { ok: false, motivo: 'esquema distinto' };
+  if (!esObjeto(o) || o.esquema !== MONITOR_VERSION) return { ok: false, motivo: 'esquema distinto' };
   if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
   const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
   // `programadas` null = «sin dato» (la fuente no se leyó); [] = leída y sin tareas.

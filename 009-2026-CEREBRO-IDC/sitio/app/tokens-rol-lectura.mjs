@@ -4,17 +4,12 @@
  * nunca una cifra a medias. Solo pasan los campos y los roles de la lista cerrada; ningún otro campo del archivo entra (sin título, ruta ni id).
  * Las claves de roles se leen contra la lista, no por el objeto: una clave heredada o rara no pasa.
  */
-import { RANGOS_MONITOR } from '../esquema/monitor-esquema.mjs';
+import { RANGOS_MONITOR, TOKENS_HORAS, TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN } from '../esquema/monitor-esquema.mjs';
 import { IDS_ROL, TIPOS } from './tokens-roles.mjs';
 
 const RE_FECHA = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 const RE_HORA = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3])$/;
 const [MINIMO, MAXIMO] = RANGOS_MONITOR.tokens;
-const HORAS_DEL_DIA = 24;
-const DIAS_DE_HISTORIA = 60;
-const UMBRAL_MIN = 2;
-const UMBRAL_MAX = 10 ** 3;
-const DECIMA = 10;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const esObjeto = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -55,14 +50,14 @@ function rolesConConteo(v) {
 
 /** @param {unknown} v @returns {readonly Readonly<Record<string, readonly number[]>>[] | null} */
 function leerHoras(v) {
-  if (!Array.isArray(v) || v.length !== HORAS_DEL_DIA) return null;
+  if (!Array.isArray(v) || v.length !== TOKENS_HORAS) return null;
   const horas = v.map(rolesConTipos);
   return horas.every((h) => h !== null) ? Object.freeze(/** @type {any} */ (horas)) : null;
 }
 
 /** @param {unknown} v @returns {readonly Readonly<{fecha: string, roles: Readonly<Record<string, readonly number[]>>}>[] | null} */
 function leerDias(v) {
-  if (!Array.isArray(v) || v.length !== DIAS_DE_HISTORIA) return null;
+  if (!Array.isArray(v) || v.length !== TOKENS_POR_ROL_DIAS) return null;
   const dias = [];
   for (const d of v) {
     if (!esObjeto(d) || !esFecha(d.fecha)) return null;
@@ -77,7 +72,7 @@ function leerDias(v) {
 function leerAlerta(a) {
   if (!esObjeto(a) || typeof a.rol !== 'string' || !IDS_ROL.includes(a.rol) || typeof a.hora !== 'string' || !RE_HORA.test(a.hora)) return null;
   const { veces } = a;
-  if (typeof veces !== 'number' || !Number.isFinite(veces) || veces < 0 || Math.round(veces * DECIMA) / DECIMA !== veces) return null;
+  if (typeof veces !== 'number' || !Number.isFinite(veces) || veces < 0 || Math.round(veces * 10) / 10 !== veces) return null;
   if (!esConteo(a.tokens) || !esConteo(a.promedio)) return null;
   return Object.freeze({ rol: a.rol, hora: a.hora, veces, tokens: a.tokens, promedio: a.promedio });
 }
@@ -103,7 +98,7 @@ export function leerPorRol(crudo) {
   if (!esObjeto(crudo)) return null;
   const { completo_desde: desde, umbral_veces: umbral } = crudo;
   if (desde !== null && !esFecha(desde)) return null;
-  if (typeof umbral !== 'number' || !Number.isInteger(umbral) || umbral < UMBRAL_MIN || umbral > UMBRAL_MAX) return null;
+  if (typeof umbral !== 'number' || !Number.isInteger(umbral) || umbral < TOKENS_UMBRAL_MIN || umbral > MAXIMO) return null;
   const ahora = rolesConConteo(crudo.ahora);
   const horas = leerHoras(crudo.hoy_por_hora);
   const dias = leerDias(crudo.dias);
