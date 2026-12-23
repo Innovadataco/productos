@@ -14,7 +14,10 @@
 # ÚNICA excepción a esa regla: la carga automática diaria de `importar-series`, autorizada por D-040 (Jelk, 20-12-2026
 # 23:04 COT: «Sí, autorizo la carga automática diaria»), limitada al comando `importar-series` y a las cuatro series
 # públicas (TRM, TPM, IBR_3M_EA, IPC_INDICE). Todo lo demás (importar-decretos, importar-trii, etc.) sigue con la
-# autorización directa de Jelk, en persona.
+# autorización directa de Jelk, en persona, salvo la SEGUNDA excepción de abajo.
+# SEGUNDA excepción (D-043, autorización de Jelk, 22-12-2026 18:46 COT): el puente diario de `recalcular-esperados`,
+# solo ese comando, lanzado por scripts/esperados-diarios-mac.sh desde launchd con una llave forzada propia; si lo
+# corre alguien a mano, sigue con la autorización directa de Jelk, en persona.
 #
 # Formato (lo lee docker/migrador/cargar.sh): una cabecera de EXACTAMENTE 4096 bytes (los argumentos, uno por
 # línea; con archivo, además --bytes <N> y --sha256 <H>; una línea vacía; relleno de líneas vacías) y después el

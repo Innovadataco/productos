@@ -13,7 +13,10 @@
 # ÚNICA excepción a esa regla: la carga automática diaria de `importar-series`, autorizada por D-040 (Jelk, 20-12-2026
 # 23:04 COT: «Sí, autorizo la carga automática diaria»), limitada al comando `importar-series` y a las cuatro series
 # públicas (TRM, TPM, IBR_3M_EA, IPC_INDICE). Todo lo demás (importar-decretos, importar-trii, etc.) sigue con la
-# autorización directa de Jelk, en persona.
+# autorización directa de Jelk, en persona, salvo la SEGUNDA excepción de abajo.
+# SEGUNDA excepción (D-043, autorización de Jelk, 22-12-2026 18:46 COT): el puente diario de `recalcular-esperados`,
+# solo ese comando, lanzado por scripts/esperados-diarios-mac.sh desde launchd con una llave forzada propia; si lo
+# corre alguien a mano, sigue con la autorización directa de Jelk, en persona.
 # Comandos: importar-trii · registrar-escision · lote-escision · construir-lotes · importar-plan · registrar-fondo ·
 #   importar-certificacion · importar-valores-fondo · importar-precios · conciliar-certificacion ·
 #   corregir-corte-certificacion · registrar-movimiento-fondo · importar-series · importar-decretos ·
@@ -21,7 +24,8 @@
 # exportar-hechos-ia (solo lectura, sin archivo ni opciones) devuelve por stdout el JSON de los paquetes de hechos de la
 # IA: «… | ssh … cargar-prod.sh exportar-hechos-ia > <archivo.json>» (este script solo escribe en stderr).
 # recalcular-esperados (sin archivo; --email obligatorio y --aplicar opcional, que lee inv-cargar) recalcula los movimientos esperados de todas las
-# especies con decreto: sin --aplicar es ensayo y no escribe. Va por el mismo sobre y con la autorización directa de Jelk, como importar-decretos.
+# especies con decreto: sin --aplicar es ensayo y no escribe. Va por el mismo sobre: si lo dispara el puente diario
+# (scripts/esperados-diarios-mac.sh), rige D-043; a mano, con la autorización directa de Jelk, en persona, como importar-decretos.
 # Sale con el código del CLI (0, 1, 2 o 3), con 64 si inv-cargar se niega sin correrlo, o con 1 si se niega este script.
 
 # Sin volcados de memoria ANTES de todo: este script maneja datos del dueño por stdin.
