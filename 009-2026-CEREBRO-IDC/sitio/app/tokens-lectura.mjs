@@ -5,6 +5,7 @@
  * Lo que no cumple la forma del contrato es «sin dato»: nunca una cifra a medias. Solo agregados: aquí no entra
  * ningún otro campo (sin sesión, id, ruta, proyecto ni modelo), aunque el archivo lo traiga.
  */
+import { leerPorRol } from './tokens-rol-lectura.mjs';
 import { LISTAS_MONITOR, RANGOS_MONITOR, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES } from '../esquema/monitor-esquema.mjs';
 
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -48,7 +49,7 @@ function leerMes(m) {
 
 /**
  * @param {unknown} crudo el valor de `tokens` tal como viene del JSON
- * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null}> | null} null = «sin dato»
+ * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null, porRol: ReturnType<typeof leerPorRol>}> | null} null = «sin dato»; `porRol` null = el panel por rol dice «sin dato» y el resto sigue
  */
 export function leerTokens(crudo) {
   if (!esObjeto(crudo) || typeof crudo.fuente !== 'string' || !FUENTES.includes(crudo.fuente)) return null;
@@ -58,5 +59,5 @@ export function leerTokens(crudo) {
   const mes = leerMes(crudo.mes);
   if (hoy === null || mes === null) return null;
   const ultimo = typeof crudo.ultimo_dato === 'string' && RE_ISO.test(crudo.ultimo_dato) ? crudo.ultimo_dato : null;
-  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo });
+  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRol(crudo.por_rol) });
 }
