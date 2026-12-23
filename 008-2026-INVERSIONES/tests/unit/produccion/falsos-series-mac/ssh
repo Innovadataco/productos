@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
-# ssh falso de series-diarias-mac.test.ts: nunca se conecta. Registra la llamada en FALSO_REGISTRO y guarda la entrada
-# estándar completa (el sobre) en $FALSO_SERIES_DIR/ssh-<n>.stdin, con n = el número de llamada (1, 2, …).
-# Lo que se le pide que cuente: FALSO_SSH_OUT por stdout y FALSO_SSH_ERR por stderr (con un salto de línea al final cada uno).
+# ssh falso de series-diarias-mac.test.ts y esperados-diarios-mac.test.ts: nunca se conecta. Registra la llamada en FALSO_REGISTRO y guarda la
+# entrada estándar completa (el sobre) en $FALSO_SERIES_DIR/ssh-<n>.stdin, con n = el número de llamada (1, 2, …).
+# Lo que se le pide que cuente, por llamada n y con respaldo en los generales:
+#   stdout: FALSO_SSH_OUT_<n> si existe (aunque esté vacía: entonces no imprime nada); si no, FALSO_SSH_OUT (si no está vacía).
+#   stderr: FALSO_SSH_ERR_<n> si existe (aunque esté vacía); si no, FALSO_SSH_ERR (si no está vacía).
+#   Cada texto sale con un salto de línea al final.
 # Código de salida: FALSO_SSH_RC_<n> si existe; si no, FALSO_SSH_RC; si no, 0. Lee TODA la entrada aunque falle (como ssh).
 linea_falso="$(basename "$0")"; for a in "$@"; do linea_falso="$linea_falso"$'\t'"$a"; done; printf '%s\n' "$linea_falso" >>"$FALSO_REGISTRO" # una sola escritura: atómica entre procesos
 [ -n "${FALSO_SERIES_DIR:-}" ] || { echo "ssh falso: falta FALSO_SERIES_DIR" >&2; exit 97; }
 n=1; while [ -e "$FALSO_SERIES_DIR/ssh-$n.stdin" ]; do n=$((n + 1)); done
 cat >"$FALSO_SERIES_DIR/ssh-$n.stdin"
-[ -z "${FALSO_SSH_OUT:-}" ] || printf '%s\n' "$FALSO_SSH_OUT"
-[ -z "${FALSO_SSH_ERR:-}" ] || printf '%s\n' "$FALSO_SSH_ERR" >&2
+out_n="FALSO_SSH_OUT_$n"; err_n="FALSO_SSH_ERR_$n"
+if [ -n "${!out_n+x}" ]; then
+  [ -z "${!out_n}" ] || printf '%s\n' "${!out_n}"
+else
+  [ -z "${FALSO_SSH_OUT:-}" ] || printf '%s\n' "$FALSO_SSH_OUT"
+fi
+if [ -n "${!err_n+x}" ]; then
+  [ -z "${!err_n}" ] || printf '%s\n' "${!err_n}" >&2
+else
+  [ -z "${FALSO_SSH_ERR:-}" ] || printf '%s\n' "$FALSO_SSH_ERR" >&2
+fi
 por_llamada="FALSO_SSH_RC_$n"
 exit "${!por_llamada:-${FALSO_SSH_RC:-0}}"
