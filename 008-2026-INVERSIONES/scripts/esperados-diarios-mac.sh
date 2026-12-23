@@ -143,6 +143,7 @@ significado_rc() {
     1) printf 'el CLI falló o cargar-prod se negó: candado, pausa o PI desplegando' ;;
     2) printf 'uso o sobre ilegible' ;;
     64) printf 'inv-cargar se negó' ;;
+    124 | 137) printf 'tope de tiempo del servidor' ;;
     126 | 127) printf 'comando no encontrado o no ejecutable en el destino' ;;
     255) printf 'ssh no pudo conectar o la conexión se cortó' ;;
     *) printf 'error no previsto' ;;

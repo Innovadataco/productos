@@ -22,29 +22,40 @@ Estas condiciones se cumplen **antes** de la sección 1. Las pone el **Líder** 
 
 La llave de las series (`importar-series`) NO se toca. Esta es una llave nueva, dedicada solo para ese comando.
 
-1. **Se crea una clave SSH dedicada a esperados**, sin passphrase y sin agente. Se agrega en `authorized_keys` del usuario de destino, en una sola línea, con la forma siguiente (la clave pública dedicada va al final).
+Antes de poner la llave, en el VPS:
+
+- **Usuario de ssh y sshd.** El usuario de ssh de esta llave es `root` (las llaves van en root). En sshd, `PermitRootLogin` va en `forced-commands-only` (o `prohibit-password`).
+- **Árbol de root.** Antes de poner la llave, compruebe con `namei -l` que el árbol desde `/` hasta `<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts` es de root, sin escritura de grupo ni otros y sin enlaces simbólicos.
+
+1. **Se crea una clave SSH dedicada a esperados**, sin passphrase y sin agente. Se agrega en `authorized_keys` de root, en una sola línea, con la forma siguiente (la clave pública dedicada va al final).
+
+   Reemplace `<N>` y `<raíz-del-vps>`, con los signos `<>`, antes de pegar la línea.
 
    La línea NO lleva `from=`: la IP del Mac es dinámica.
    ```text
    restrict,command="/usr/bin/timeout -k 30 <N> <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados" <clave pública dedicada a esperados>
    ```
-   `<N>` son los segundos del tope de la corrida. El Líder lo fija midiendo (unos 600 s de esperados).
+   `<N>` son los segundos del tope de la corrida: N con margen sobre lo medido. El Líder fija la cifra y la anota en el ESTADO privado.
 
    **Nota:** no se usa `sudo` en esta llave (las llaves van en root), así que `INV_VPS_SUDO=no`.
 
-2. **Mitigación del riesgo de sesión colgada.** Una llave robada puede abrir una sesión y no enviar nada, y así retener los candados del VPS. Riesgo: mitigado en el servidor por el Líder (timeout en command= y ClientAlive). Esto verificado por el Líder en el VPS, 22-12:
+2. **Mitigación del riesgo de sesión colgada.** Una llave robada puede abrir una sesión y no enviar nada, y así retener los candados del VPS. Esto lo verificó el Líder en el VPS, 22-12:
    - el `timeout` de la línea `command=` alcanza al grupo y el candado queda libre;
    - en sshd, `ClientAliveInterval 30` y `ClientAliveCountMax 4`.
+
+   Con eso, el riesgo queda mitigado en el servidor por el Líder (timeout en command= y ClientAlive) una vez aplicado. ClientAlive cubre la sesión que no envía nada; el timeout cubre el resto. ClientAlive en sshd afecta a todas las sesiones: es decisión del Líder.
 
    El cliente de docker (`docker compose run`) hereda los descriptores 8 y 9 de los candados (flock). Por eso el candado puede quedar retenido mientras viva ese cliente, hasta que el `timeout` mata el grupo (verificado por el Líder).
 
    La trampa de TERM de `docker/migrador/cargar.sh` (`trap 'terminar TERM' TERM`) es REQUISITO de esta mitigación: sin ella el contenedor sobrevive al `timeout`, porque el migrador no tiene `init: true`. Con `docker compose run --rm -T` el contenedor se detiene y se borra solo si su proceso 1 atrapa TERM. Una prueba del repo vigila esa trampa.
 
+   El `-k 30` solo respalda a bash; lo que cierra el contenedor es la trampa de TERM. Si el contenedor la ignora, el candado queda retenido.
+
 3. **Alias en `~/.ssh/config`**, distinto del de las series. Es una sugerencia, no probada aquí: fija la clave dedicada y evita que ssh ofrezca otras llaves (agente incluido).
    ```text
    Host <alias-esperados>
      HostName <host-del-vps>
-     User <usuario-destino>
+     User root
      IdentityFile <ruta de la clave dedicada>
      IdentitiesOnly yes
      IdentityAgent none
@@ -83,7 +94,7 @@ cp -n "$CLON/008-2026-INVERSIONES/docs/despliegue/esperados-diarios.conf.example
 chmod 600 ~/.config/inv-008/esperados-diarios.conf
 ```
 
-`cp -n` no pisa una configuración que ya esté llena si se repite el paso.
+`cp -n` no pisa una configuración que ya esté llena si se repite el paso. `cp -n` devuelve 1 cuando salta la copia: es inofensivo, salvo con `set -e`.
 
 El script se niega (salida 2, sin tocar la red) si la configuración no es modo 600, si es un enlace o si no es del usuario que corre la tarea, y si la carpeta de la configuración es escribible por grupo u otros.
 
@@ -143,6 +154,10 @@ El log solo trae conteos y el código de salida: nunca el correo, el destino, la
 
 **Una corrida colgada.** La tarea no tiene un plazo global: un `ssh` colgado bloquea las corridas siguientes, porque launchd no lanza otra instancia del mismo label mientras la anterior sigue viva. Cómo detectarlo: `launchctl print gui/$(id -u)/com.idc.inv008.esperados-diarios` (campos `state` y `pid`; si `state` es `running` y el `pid` lleva horas, está colgada) y el log (la última línea es de ayer, o es `inicio` sin un `fin`). Es igual que en las series: no se agrega un plazo global en este PR.
 
+**Un `timeout` a mitad de `--aplicar`.** No deja nada a medias: el recálculo es idempotente y el siguiente seco lo corrige.
+
+**El residuo.** La cabecera y el sobre se borran al terminar. Si el proceso muere con SIGKILL o por un apagón, el sobre queda en el temporal con modo 700.
+
 ## 7. Por qué 19:45
 
 Todos los días a las 19:45, hora local del Mac (la de Colombia). Queda fuera de la ventana de Líder (lun–vie 17:55–18:45), después de las series de las 10:30 y de la TRM del día (entra por el servicio de precios a las 18:00), y después del resumen de IA de las 19:00, que carga el modelo en el VPS. El resumen de IA tiene hora configurable (entre 18:00 y 21:00); no hay exclusión mutua con él, solo el margen de hora.
@@ -175,4 +190,5 @@ git -C "$CLON" status --short
 Después, repetir la prueba en seco de la sección 3. El plist y la configuración no cambian al actualizar el clon, porque apuntan a la carpeta y no a un sha.
 
 ---
+> v1.2 · 2026-12-22 · 22:09 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · F5c: condiciones de root (árbol, sshd, alias `User root`), marcadores en la línea de la llave, mitigación del VPS, `cp -n`, timeout a mitad de `--aplicar` y residuo del sobre
 > v1.1 · 2026-12-22 · 21:28 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · guía de instalación del puente diario de recalcular-esperados (D-043): condiciones antes de instalar (llave sin sudo, mitigación de la sesión colgada), clon fijo, configuración 600, prueba en seco, plist, launchctl y salidas
