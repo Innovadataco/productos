@@ -1,5 +1,5 @@
 /**
- * Tokens de Claude Code de este Mac (contrato `monitor-3`, campo `tokens`), en PURO: una linea de transcripcion
+ * Tokens de Claude Code de este Mac (contrato `monitor-4`, campo `tokens`), en PURO: una linea de transcripcion
  * (`leerUso`) y el agregado del mes en memoria (`crearAgregado`). Nada de esto toca el disco, el reloj ni el estado.
  *
  * Se cuenta el objeto `usage` de cada linea `assistant` (sesiones, subagentes y tareas programadas): `output_tokens` es salida,

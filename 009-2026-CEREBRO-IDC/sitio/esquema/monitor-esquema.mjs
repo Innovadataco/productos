@@ -60,7 +60,7 @@ export const LISTAS_MONITOR = Object.freeze({
   tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']),
   rol_tokens: ROLES_TOKENS,
   estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
-  // contrato monitor-3: lo único que cuentan los tokens es Claude Code de este Mac
+  // contrato monitor-4: lo único que cuentan los tokens es Claude Code de este Mac
   fuente_tokens: Object.freeze(['claude-code-mac']),
 });
 
@@ -69,7 +69,7 @@ export const ETAPAS_INFERIDAS = Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION'])
 export const ETAPAS_DATO = Object.freeze(['INTEGRA', 'DESPLIEGUE']);
 
 /** Rango [mínimo, máximo] de los instantes del historial. */
-/** Tokens (monitor-3): un conteo llega a miles de millones, así que el tope es el entero seguro más cercano a 2 elevado a 50. */
+/** Tokens (monitor-4): un conteo llega a miles de millones, así que el tope es el entero seguro más cercano a 2 elevado a 50. */
 export const MONITOR_TOKENS_MAX = 2 ** 50;
 /** Horas de un día y días de un mes de `tokens`. */
 export const TOKENS_HORAS = 24;

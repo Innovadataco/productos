@@ -170,7 +170,7 @@ const POR_ROL = objeto({
   sin_base: arreglo(lista('rol_tokens'), LISTAS_MONITOR.rol_tokens.length),
 }, undefined, (nodo) => (contieneSesion(nodo) ? rechazar('CONDICION') : undefined));
 
-// ---- tokens (monitor-3): solo agregados; sin sesión, id, ruta, proyecto ni modelo ----
+// ---- tokens (monitor-4): solo agregados; sin sesión, id, ruta, proyecto ni modelo ----
 const clasesDeTokens = () => Object.fromEntries(TOKENS_CLASES.map((c) => [c, tokensEntero()]));
 const TOKENS_CALCULANDO = objeto({ fuente: lista('fuente_tokens'), calculando: hoja('verdadero') });
 const TOKENS_COMPLETO = objeto({

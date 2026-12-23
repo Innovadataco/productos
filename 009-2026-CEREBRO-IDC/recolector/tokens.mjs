@@ -21,7 +21,7 @@ import { leerHoras, agregarHoras, podarHoras } from './historia-hora.mjs';
 import { claveHora, textoHora } from './tokens-alertas.mjs';
 import { crearRolDe, filasDeHoras, HORAS_HISTORIA } from './tokens-comun.mjs';
 import { SIN_HISTORIA, UMBRAL_POR_OMISION } from './tokens-por-rol.mjs';
-import { recuperarHuecos } from './recuperar-huecos.mjs';
+import { recuperarHuecos, huecosDeMesesAnteriores } from './recuperar-huecos.mjs';
 import { congelar } from './resultado.mjs';
 
 /** La forma de `tokens` mientras corre la primera pasada del mes. */
@@ -130,12 +130,14 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
       e.previo = null;
       const dias = h.ok && historia !== null && base.completoDesde !== null ? base : null;
       const horas = horasLeidas?.ok === true ? horasLeidas.valor : null;
-      if (previo === null) await recuperar(ahoraMs, contexto, { dias, horas });
-      else e.recuperadoMes = claveMes(ahoraMs);
+      if (previo !== null) e.recuperadoMes = claveMes(ahoraMs);
+      // Con un hueco de meses anteriores que NO se pudo escribir, no se cierra nada del mes en curso: la ultima fila de la historia pasaria a ser del mes
+      // nuevo y el hueco quedaria oculto para siempre. Se reintenta cada `REINTENTO_RECUPERAR_MS`.
+      const alDia = previo !== null || (await recuperar(ahoraMs, contexto, { dias, horas }));
       const vista = e.vista;
       e.vista = t.hoy.fecha;
-      if (dias !== null) await cerrarDias(t, dias, previo, vista);
-      if (horas !== null) await cerrarHoras(ahoraMs, rolDe, previo);
+      if (alDia && dias !== null) await cerrarDias(t, dias, previo, vista);
+      if (alDia && horas !== null) await cerrarHoras(ahoraMs, rolDe, previo);
     }
     return t;
   }
@@ -159,17 +161,21 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
    * Una vez por mes y por arranque (con la pasada completa y sin el mes anterior en memoria): completa de las transcripciones lo que el residente no
    * vio en el cambio de mes (`recuperar-huecos.mjs`), ANTES de cerrar los dias del mes en curso para que las historias sigan en orden. Si la lectura
    * no fue completa, no escribe nada y se reintenta pasado `REINTENTO_RECUPERAR_MS`.
+   * @returns {Promise<boolean>} `false` si hay un hueco que aun no se pudo escribir (el que llama no cierra dias ni horas del mes en curso); `true` si no hay hueco o ya se escribio
    */
   async function recuperar(ahoraMs, contexto, { dias, horas }) {
-    if (e.recuperadoMes === claveMes(ahoraMs) || (dias === null && horas === null)) return;
-    if (e.intentoRecuperarMs !== null && ahoraMs - e.intentoRecuperarMs < REINTENTO_RECUPERAR_MS) return;
+    if (e.recuperadoMes === claveMes(ahoraMs) || (dias === null && horas === null)) return true;
+    const huecos = huecosDeMesesAnteriores({ ahoraMs, historiaDias: dias ?? SIN_HISTORIA, historiaHora: horas });
+    if (huecos.dias === null && huecos.horas === null) { e.recuperadoMes = claveMes(ahoraMs); return true; }
+    if (e.intentoRecuperarMs !== null && ahoraMs - e.intentoRecuperarMs < REINTENTO_RECUPERAR_MS) return false;
     e.intentoRecuperarMs = ahoraMs;
     const falta = await recuperarHuecos({ proyectos, ahoraMs, contexto, historiaDias: dias ?? SIN_HISTORIA, historiaHora: horas, ...(rss === undefined ? {} : { rss }) });
-    if (falta === null) { registrar(AVISO_TOKENS); return; }
+    if (falta === null) { registrar(AVISO_TOKENS); return false; }
     const escrito = (dias !== null && falta.dias.length > 0 ? await agregarDias(historia, falta.dias) : { ok: true }).ok
       && (horas !== null && falta.horas.length > 0 ? await agregarHoras(historiaHora, falta.horas) : { ok: true }).ok;
-    if (!escrito) { registrar(AVISO_TOKENS); return; }
+    if (!escrito) { registrar(AVISO_TOKENS); return false; }
     e.recuperadoMes = claveMes(ahoraMs);
+    return true;
   }
 
   /** Agrega los dias cerrados del mes (y, si acaba de cambiar el mes, el ultimo del anterior). Una falla de escritura no corta los tokens. */
