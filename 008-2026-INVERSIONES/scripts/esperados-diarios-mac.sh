@@ -123,7 +123,7 @@ fallo() {
 }
 
 salir_uso() {
-  printf '❌ [esperados-diarios-mac] %s\n' "$*" >&2
+  printf '[esperados-diarios-mac] %s\n' "$*" >&2
   if [ -n "$LOG" ]; then registrar FALLO "uso o configuración: $*"; fi
   exit 2
 }
@@ -174,7 +174,7 @@ comprobar_carpeta_conf() {
   carpeta="$(dirname "$1")"
   modo="$(modo_de "$carpeta")" || salir_uso "no se pudieron leer los permisos de la carpeta de la configuración"
   [[ "$modo" =~ ^[0-7]+$ ]] || salir_uso "los permisos de la carpeta de la configuración no se pudieron interpretar"
-  [ $((8#$modo & 8#022)) -eq 0 ] || salir_uso "la carpeta de la configuración es escribible por grupo u otros (debe ser 700)"
+  [ $((8#$modo & 8#022)) -eq 0 ] || salir_uso "la carpeta de la configuración debe estar sin escritura de grupo ni otros"
   [ -O "$carpeta" ] || salir_uso "la carpeta de la configuración no es del usuario que corre el script"
 }
 
@@ -340,7 +340,8 @@ tomar_candado() {
     viejo="$CFG_ESTADO/candado-viejo.$$.$RANDOM"
     mv "$CANDADO" "$viejo" 2>/dev/null || otra_corrida_viva
     if ! candado_viejo "$viejo"; then
-      mv "$viejo" "$CANDADO" 2>/dev/null || rm -rf "$viejo"
+      # Si otra corrida ya creó SU candado, no se devuelve nada: un mv sobre una carpeta existente metería el viejo dentro del ajeno.
+      if [ ! -e "$CANDADO" ]; then mv "$viejo" "$CANDADO" 2>/dev/null || rm -rf "$viejo"; else rm -rf "$viejo"; fi
       otra_corrida_viva
     fi
     info "candado viejo (pid muerto o de más de 6 horas): se toma"
@@ -376,7 +377,7 @@ llamar_ssh() {
   local remoto rc=0
   remoto="$CFG_RAIZ/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados"
   if [ "$CFG_SUDO" = "si" ]; then remoto="sudo -n $remoto"; fi
-  ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -- "$CFG_DESTINO" "$remoto" <"$TMP/sobre" >"$TMP/ssh.out" 2>"$TMP/ssh.err" || rc=$?
+  ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o ForwardAgent=no -o ClearAllForwardings=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o ControlPath=none -- "$CFG_DESTINO" "$remoto" <"$TMP/sobre" >"$TMP/ssh.out" 2>"$TMP/ssh.err" || rc=$?
   return "$rc"
 }
 
@@ -422,6 +423,7 @@ llamar_fase() {
     return 1
   }
   llamar_ssh || rc=$?
+  rm -f "$TMP/sobre" # el sobre lleva el correo: no se deja en el temporal ni siquiera si el proceso muere después
   if [ "$rc" -ne 0 ]; then
     codigo="$(codigo_remoto "$TMP/ssh.err")"
     fallo "$fase: ssh/cargar-prod rc=$rc: $(significado_rc "$rc")${codigo:+ $codigo}"

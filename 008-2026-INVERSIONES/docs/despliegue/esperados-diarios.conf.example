@@ -14,7 +14,7 @@ INV_RAIZ_VPS=/__RAIZ_DEL_VPS__
 # OBLIGATORIA · clon dedicado del Mac (la carpeta que contiene 008-2026-INVERSIONES).
 INV_CLON_MAC=__CLON_MAC__
 
-# OPCIONAL · si | no (por omisión no): si | no antepone «sudo -n» al comando remoto.
+# OPCIONAL · si | no (por omisión no): `si` antepone `sudo -n` al comando remoto.
 INV_VPS_SUDO=no
 
 # OBLIGATORIA · correo del dueño (viaja solo en el sobre, nunca en el log).

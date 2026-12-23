@@ -22,27 +22,38 @@ Estas condiciones se cumplen **antes** de la sección 1. Las pone el **Líder** 
 
 La llave de las series (`importar-series`) NO se toca. Esta es una llave nueva, dedicada solo para ese comando.
 
-1. **Se crea una clave SSH dedicada a esperados**, sin passphrase y sin agente. Se agrega en `authorized_keys` del usuario de destino, con la forma de la línea siguiente (la clave pública dedicada va al final).
-   
+1. **Se crea una clave SSH dedicada a esperados**, sin passphrase y sin agente. Se agrega en `authorized_keys` del usuario de destino, en una sola línea, con la forma siguiente (la clave pública dedicada va al final).
+
    La línea NO lleva `from=`: la IP del Mac es dinámica.
    ```text
-   restrict,command="<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados" <clave pública dedicada a esperados>
+   restrict,command="/usr/bin/timeout -k 30 <N> <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados" <clave pública dedicada a esperados>
    ```
-   Con `INV_VPS_SUDO=si`, la línea lleva `sudo -n` delante del comando:
-   ```text
-   restrict,command="sudo -n <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados" <clave pública dedicada a esperados>
-   ```
-2. **Sudoers, si hace falta `sudo`.** Una línea de sudoers `NOPASSWD` exacta solo para ese comando y ese argumento, sin comodines ni otros comandos:
-   ```text
-   <usuario-destino> ALL=(root) NOPASSWD: <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados
-   ```
-3. **Alias en `~/.ssh/config`**, distinto del de las series. Fija la clave dedicada:
+   `<N>` son los segundos del tope de la corrida. El Líder lo fija midiendo (unos 600 s de esperados).
+
+   **Nota:** no se usa `sudo` en esta llave (las llaves van en root), así que `INV_VPS_SUDO=no`.
+
+2. **Mitigación del riesgo de sesión colgada.** Una llave robada puede abrir una sesión y no enviar nada, y así retener los candados del VPS. Riesgo: mitigado en el servidor por el Líder (timeout en command= y ClientAlive). Esto verificado por el Líder en el VPS, 22-12:
+   - el `timeout` de la línea `command=` alcanza al grupo y el candado queda libre;
+   - en sshd, `ClientAliveInterval 30` y `ClientAliveCountMax 4`.
+
+   El cliente de docker (`docker compose run`) hereda los descriptores 8 y 9 de los candados (flock). Por eso el candado puede quedar retenido mientras viva ese cliente, hasta que el `timeout` mata el grupo (verificado por el Líder).
+
+   La trampa de TERM de `docker/migrador/cargar.sh` (`trap 'terminar TERM' TERM`) es REQUISITO de esta mitigación: sin ella el contenedor sobrevive al `timeout`, porque el migrador no tiene `init: true`. Con `docker compose run --rm -T` el contenedor se detiene y se borra solo si su proceso 1 atrapa TERM. Una prueba del repo vigila esa trampa.
+
+3. **Alias en `~/.ssh/config`**, distinto del de las series. Es una sugerencia, no probada aquí: fija la clave dedicada y evita que ssh ofrezca otras llaves (agente incluido).
    ```text
    Host <alias-esperados>
+     HostName <host-del-vps>
+     User <usuario-destino>
      IdentityFile <ruta de la clave dedicada>
      IdentitiesOnly yes
+     IdentityAgent none
    ```
-4. **Por qué.** Con una llave sin restricción, cualquier proceso del usuario del Mac podría correr otros comandos de carga. Con `restrict,command=` el servidor solo ejecuta `recalcular-esperados`, y con `INV_VPS_SUDO=si` solo con `sudo -n` para ese mismo comando.
+   Precargue `known_hosts` con la huella del servidor. Con `StrictHostKeyChecking=yes` la primera corrida falla si no está.
+
+4. **Revocar la llave** es quitar su línea de `authorized_keys` en el VPS. Así deja de servir de inmediato.
+
+5. **Por qué.** Con una llave sin restricción, cualquier proceso del usuario del Mac podría correr otros comandos de carga. Con `restrict,command=` el servidor solo ejecuta `recalcular-esperados`, con el tope de tiempo del `timeout`.
 
 ## 1. Clon dedicado, fijo en un sha verde de `main`
 
@@ -68,9 +79,11 @@ No hace falta node ni `npm ci`: el script y `armar-sobre.sh` son bash y no usan 
 ```sh
 mkdir -p ~/.config/inv-008 ~/.local/state/inv-008-esperados ~/Library/Logs/inv-008
 chmod 700 ~/.config/inv-008 ~/.local/state/inv-008-esperados ~/Library/Logs/inv-008
-cp "$CLON/008-2026-INVERSIONES/docs/despliegue/esperados-diarios.conf.example" ~/.config/inv-008/esperados-diarios.conf
+cp -n "$CLON/008-2026-INVERSIONES/docs/despliegue/esperados-diarios.conf.example" ~/.config/inv-008/esperados-diarios.conf
 chmod 600 ~/.config/inv-008/esperados-diarios.conf
 ```
+
+`cp -n` no pisa una configuración que ya esté llena si se repite el paso.
 
 El script se niega (salida 2, sin tocar la red) si la configuración no es modo 600, si es un enlace o si no es del usuario que corre la tarea, y si la carpeta de la configuración es escribible por grupo u otros.
 
@@ -81,6 +94,8 @@ Las claves obligatorias son `INV_SSH_DESTINO`, `INV_RAIZ_VPS`, `INV_CLON_MAC`, `
 ## 3. Prueba en seco
 
 La prueba en seco es `esperados-diarios-mac.sh --solo-seco`. Nunca aplica. Es la primera ejecución y se hace a mano, antes de instalar la tarea.
+
+El seco no escribe nada. Quién la autoriza: según la cabecera de `scripts/cargar-prod.sh`, a mano rige la autorización directa de Jelk, en persona.
 
 ```sh
 INV_ESPERADOS_CONF=~/.config/inv-008/esperados-diarios.conf /bin/bash "$CLON/008-2026-INVERSIONES/scripts/esperados-diarios-mac.sh" --solo-seco; echo "salida $?"
@@ -130,7 +145,11 @@ El log solo trae conteos y el código de salida: nunca el correo, el destino, la
 
 ## 7. Por qué 19:45
 
-Todos los días a las 19:45, hora local del Mac (la de Colombia). Queda fuera de la ventana de Líder (lun–vie 17:55–18:45), después de las series de las 10:30 y de la TRM del día (entra por el servicio de precios a las 18:00), y después del resumen de IA de las 19:00, que carga el modelo en el VPS.
+Todos los días a las 19:45, hora local del Mac (la de Colombia). Queda fuera de la ventana de Líder (lun–vie 17:55–18:45), después de las series de las 10:30 y de la TRM del día (entra por el servicio de precios a las 18:00), y después del resumen de IA de las 19:00, que carga el modelo en el VPS. El resumen de IA tiene hora configurable (entre 18:00 y 21:00); no hay exclusión mutua con él, solo el margen de hora.
+
+**Mac dormido.** Si el Mac estaba dormido a las 19:45, la tarea corre al despertar, a otra hora, y falla cerrado: si otra corrida tiene el candado, sale 75; si PI está desplegando, sale 3 y no aplica. Que quede fuera de la ventana de Líder vale solo para la hora nominal.
+
+**Los topes y el seco primero** son salvaguardas del Mac; no son una frontera de seguridad: con la llave robada se puede aplicar directo, con efecto limitado a recalcular lo que ya está en la base.
 
 ## 8. Tabla de salidas
 
@@ -140,6 +159,8 @@ Todos los días a las 19:45, hora local del Mac (la de Colombia). Queda fuera de
 | 3 | Novedad: seco fuera de lo esperado, ssh o remoto fallan, salida inesperada, aplicar distinto de lo que vio el seco o verificación no idempotente. Se lee el log. |
 | 2 | Uso o configuración (sin red): configuración ausente o con permisos abiertos, clave repetida o desconocida, clon sucio o sin `armar-sobre.sh`. |
 | 75 | Otra corrida está viva. No hace nada; si persiste, ver si hay un proceso colgado. |
+| 143 | Interrumpida por TERM. El script limpia su temporal y su candado y termina. |
+| 130 | Interrumpida por INT o HUP. El script limpia su temporal y su candado y termina. |
 
 ## 9. Actualizar el clon a otro sha
 
@@ -154,4 +175,4 @@ git -C "$CLON" status --short
 Después, repetir la prueba en seco de la sección 3. El plist y la configuración no cambian al actualizar el clon, porque apuntan a la carpeta y no a un sha.
 
 ---
-> v1.0 · 2026-12-22 · 20:48 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · guía de instalación del puente diario de recalcular-esperados (D-043): condiciones antes de instalar, clon fijo, configuración 600, prueba en seco, plist, launchctl y salidas
+> v1.1 · 2026-12-22 · 21:28 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · guía de instalación del puente diario de recalcular-esperados (D-043): condiciones antes de instalar (llave sin sudo, mitigación de la sesión colgada), clon fijo, configuración 600, prueba en seco, plist, launchctl y salidas
