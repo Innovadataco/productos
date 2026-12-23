@@ -388,7 +388,7 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
     expect(texto).toMatch(/timeout[^\n]*command=|command=[^\n]*timeout/);
     expect(texto).toMatch(/ClientAliveInterval 30/);
     expect(texto).toMatch(/ClientAliveCountMax 4/);
-    expect(texto).toMatch(/verificado por el Líder en el VPS, 22-12/i);
+    expect(texto).toMatch(/(verificado por el Líder|lo verificó el Líder) en el VPS, 22-12/i);
     expect(texto).toMatch(/candado queda libre/);
     expect(texto).toMatch(/\bgrupo\b/);
   });
@@ -398,7 +398,7 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
     expect(texto).toMatch(/hered/);
     expect(texto).toMatch(/cliente de docker/);
     expect(texto).toMatch(/flock/);
-    expect(texto).toMatch(/verificado por el Líder/i);
+    expect(texto).toMatch(/(verificado por el Líder|lo verificó el Líder)/i);
   });
 
   it("la trampa de TERM de docker/migrador/cargar.sh es REQUISITO de la mitigación (sin ella el contenedor sobrevive al timeout) y el migrador no tiene `init: true`", () => {
@@ -436,6 +436,79 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
   it("un Mac dormido corre la tarea «al despertar», a otra hora que las 19:45, y falla cerrado (candado o PI desplegando: sale 3, no aplica)", () => {
     expect(texto).toMatch(/al despertar/);
     expect(texto).toMatch(/fall[ao] cerrad[ao]/);
+  });
+
+  // ---- F5c: lo que la revisión del delta F5b pidió dejar escrito (solo texto esencial; el verbo de «verificado» puede ser «verificado por el Líder» o «lo verificó el Líder»).
+  it("M2: «Antes de instalar» pide el árbol de root desde `/` hasta `<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts` (sin escritura de grupo ni otros, sin enlaces simbólicos), comprobado con `namei -l` ANTES de poner la llave", () => {
+    const s = seccion("## Antes de instalar (condiciones)");
+    expect(s).toMatch(/namei -l/);
+    expect(s).toMatch(/desde `?\/`?[^\n]*<raíz-del-vps>\/repo\/008-2026-INVERSIONES\/scripts/);
+    expect(s).toMatch(/de root/);
+    expect(s).toMatch(/sin escritura (de|para) grupo ni otros/);
+    expect(s).toMatch(/sin enlaces simbólicos/);
+    expect(s).toMatch(/antes de (poner|agregar|añadir) la llave/i);
+  });
+
+  it("M2: el usuario de ssh de esta llave es root y `PermitRootLogin` va en `forced-commands-only` (o `prohibit-password`)", () => {
+    const s = seccion("## Antes de instalar (condiciones)");
+    expect(s).toMatch(/usuario de ssh[^\n]*root|root[^\n]*usuario de ssh/i);
+    expect(s).toMatch(/PermitRootLogin/);
+    expect(s).toMatch(/forced-commands-only/);
+    expect(s).toMatch(/prohibit-password/);
+  });
+
+  it("B1: avisa que se reemplacen `<N>` y `<raíz-del-vps>`, CON los signos `<>`, antes de pegar la línea (la línea exacta no cambia)", () => {
+    expect(texto).toMatch(/reemplace[^\n]*<N>[^\n]*<raíz-del-vps>[^\n]*(con los signos|incluidos los signos)[^\n]*`?<>`?[^\n]*antes de pegar la línea/i);
+    expect(lineas).toContain(LINEA_COMMAND);
+  });
+
+  it("B2: el `-k 30` solo respalda a bash; lo que cierra el contenedor es la trampa de TERM, y si el contenedor la ignora el candado queda retenido", () => {
+    expect(texto).toMatch(/-k 30`?[^\n]*(solo|únicamente) respalda[^\n]*bash/i);
+    expect(texto).toMatch(/lo que cierra el contenedor es la trampa de TERM/);
+    expect(texto).toMatch(/si el contenedor la ignora[^.]{0,120}candado[^.]{0,80}retenid/i);
+  });
+
+  it("B4: dice quién verificó con verbo («Esto lo verificó el Líder en el VPS, 22-12:» o «verificado por el Líder…»), y que queda mitigado en el servidor por el Líder una vez aplicado", () => {
+    expect(texto).not.toMatch(/Esto verificado por el Líder/);
+    expect(texto).toMatch(/(Esto lo verificó el Líder|verificado por el Líder) en el VPS, 22-12/);
+    expect(texto).toMatch(/mitigado en el servidor por el Líder \(timeout en command= y ClientAlive\)/);
+    expect(texto).toMatch(/queda mitigado en el servidor por el Líder \(timeout en command= y ClientAlive\) una vez aplicado/);
+  });
+
+  it("B4: `<N>` es «con margen sobre lo medido» y la guía NO lleva la cifra «600 s» (esa cifra va al ESTADO privado)", () => {
+    expect(texto).toMatch(/N con margen sobre lo medido/);
+    expect(texto).not.toMatch(/\b600 ?s\b|600 segundos|unos 600/);
+    expect(texto).toMatch(/ESTADO privado/);
+  });
+
+  it("B4: ClientAlive cubre la sesión que no envía nada y el timeout cubre el resto; ClientAlive en sshd global afecta a todas las sesiones y es decisión del Líder", () => {
+    expect(texto).toMatch(/sesión que no envía nada/);
+    expect(texto).toMatch(/timeout[^.]{0,40}cubre el resto|cubre el resto[^.]{0,80}timeout/i);
+    expect(texto).toMatch(/afecta a todas las sesiones/);
+    expect(texto).toMatch(/decisión del Líder/);
+  });
+
+  it("I3: un `timeout` a mitad de `--aplicar` no deja nada a medias: el recálculo es idempotente y el siguiente seco lo corrige", () => {
+    expect(texto).toMatch(/a mitad de `?--aplicar`?/);
+    expect(texto).toMatch(/idempotente/);
+    expect(texto).toMatch(/siguiente seco/);
+  });
+
+  it("B5: `cp -n` devuelve 1 cuando salta la copia (inofensivo salvo con `set -e`)", () => {
+    expect(texto).toMatch(/cp -n`?[^.]{0,80}devuelve 1/);
+    expect(texto).toMatch(/set -e/);
+  });
+
+  it("el alias: la línea `User` es `root` (o «el usuario de la llave»), coherente con «las llaves van en root»", () => {
+    expect(lineas.some((l) => /^User (root|<el usuario de la llave>|<usuario de la llave>)\s*$/.test(l)), "User debe ser root o el usuario de la llave").toBe(true);
+    expect(lineas).not.toContain("User <usuario-destino>");
+  });
+
+  it("el residuo: la cabecera y el sobre se borran; si el proceso muere con SIGKILL o por un apagón, el sobre queda en el temporal con modo 700", () => {
+    expect(texto).toMatch(/cabecera y (el )?sobre se borran/);
+    expect(texto).toMatch(/SIGKILL/);
+    expect(texto).toMatch(/apagón/);
+    expect(texto).toMatch(/sobre queda en el temporal con modo 700/);
   });
 
   it("la tabla de salidas menciona las de señales: 143 (TERM) y 130 (INT y HUP)", () => {

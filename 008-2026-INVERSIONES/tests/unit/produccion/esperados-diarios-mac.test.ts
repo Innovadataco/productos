@@ -50,8 +50,10 @@ const SIGNIFICADO: Record<string, string> = {
   "2": "uso o sobre ilegible",
   "3": "error no previsto",
   "64": "inv-cargar se negó",
+  "124": "tope de tiempo del servidor", // el `timeout` del command= de la llave venció (revisión de código B1)
   "126": "comando no encontrado o no ejecutable en el destino",
   "127": "comando no encontrado o no ejecutable en el destino",
+  "137": "tope de tiempo del servidor", // el `timeout -k` mandó KILL
   "255": "ssh no pudo conectar o la conexión se cortó",
 };
 
@@ -95,7 +97,7 @@ function preparar(opciones: { conf?: string; modoConf?: number; env?: Record<str
   );
   chmodSync(rutaConf, opciones.modoConf ?? 0o600);
   const env = entorno(falsos, {
-    PATH: `${falsos.bin}:${FALSOS_SERIES}:${process.env.PATH ?? ""}`,
+    PATH: `${process.env.INV_PRUEBA_PATH_EXTRA ? `${process.env.INV_PRUEBA_PATH_EXTRA}:` : ""}${falsos.bin}:${FALSOS_SERIES}:${process.env.PATH ?? ""}`, // INV_PRUEBA_PATH_EXTRA: p. ej. falsos-gnu/ (un `stat` solo-GNU)
     HOME: home,
     TMPDIR: tmp,
     TZ: "UTC", // el script fija la hora de Colombia por su cuenta
@@ -323,7 +325,7 @@ describe("esperados-diarios-mac.sh · topes de la configuración", () => {
 // ---------------------------------------------------------------- el seco falla
 
 describe("esperados-diarios-mac.sh · el seco falla en ssh o en el remoto: no aplica, sale 3", () => {
-  it.each(["255", "1", "2", "64", "126", "127", "3"])("ssh/remoto sale %s: una llamada, sin aplicar, el log dice su significado y el estado queda en FALLO", async (rc) => {
+  it.each(["255", "1", "2", "64", "124", "126", "127", "137", "3"])("ssh/remoto sale %s: una llamada, sin aplicar, el log dice su significado y el estado queda en FALLO", async (rc) => {
     // El stdout es el de un seco limpio con cambios: el código de salida manda, aunque la salida «parezca» buena.
     const p = preparar({ env: { ...FLUJO_OK, FALSO_SSH_RC_1: rc } });
     const r = await correrYExigir(p, 3);
@@ -332,6 +334,21 @@ describe("esperados-diarios-mac.sh · el seco falla en ssh o en el remoto: no ap
     expect(textoLog(p)).toContain(`FALLO seco: ssh/cargar-prod rc=${rc}: ${SIGNIFICADO[rc]}`);
     expect(estado(p).ultimo_resultado).toBe("FALLO");
   });
+
+  it.each(["124", "137"])(
+    "ssh/remoto sale %s (el timeout del servidor venció o mandó KILL): el log dice «tope de tiempo del servidor», no «error no previsto»; sale 3, FALLO y no copia nada remoto",
+    async (rc) => {
+      const p = preparar({ env: { ...FLUJO_OK, FALSO_SSH_RC_1: rc, FALSO_SSH_ERR_1: "CANARIO-STDERR-REMOTO timeout" } });
+      const r = await correrYExigir(p, 3);
+      silencio(r);
+      expect(ssh(p)).toHaveLength(1);
+      const log = textoLog(p);
+      expect(log).toContain(`FALLO seco: ssh/cargar-prod rc=${rc}: tope de tiempo del servidor`);
+      expect(log).not.toContain("error no previsto");
+      expect(log).not.toContain("CANARIO");
+      expect(estado(p).ultimo_resultado).toBe("FALLO");
+    },
+  );
 
   it("127 no se rotula como «se negó»", async () => {
     const p = preparar({ env: { ...FLUJO_OK, FALSO_SSH_RC_1: "127" } });
@@ -405,7 +422,7 @@ describe("esperados-diarios-mac.sh · el aplicar", () => {
     expect(estado(p).ultimo_resultado).toBe("FALLO");
   });
 
-  it.each(["255", "64", "127"])("ssh/remoto sale %s al aplicar: sale 3, sin verificación, con su significado", async (rc) => {
+  it.each(["255", "64", "124", "127", "137"])("ssh/remoto sale %s al aplicar: sale 3, sin verificación, con su significado", async (rc) => {
     const p = preparar({ env: { ...FLUJO_OK, FALSO_SSH_RC_2: rc } });
     await correrYExigir(p, 3);
     expect(ssh(p)).toHaveLength(2);
@@ -614,22 +631,6 @@ describe("esperados-diarios-mac.sh · no escribe fuera de su carpeta de estado, 
     expect(readdirSync(p.estado)).toEqual(["estado"]); // sin candado ni restos
     expect(readdirSync(path.dirname(p.log))).toEqual(["esperados.log"]);
   });
-
-  it("al recibir SIGTERM en plena llamada a ssh se borran el temporal y el candado", async () => {
-    const p = preparar({ env: FLUJO_OK });
-    const marca = path.join(p.base, "ssh-iniciado");
-    const env = conEjecutablePrimero(p, "ssh", `cat >/dev/null\n: >"${marca}"\nexec /bin/sleep 3`);
-    const { hijo, fin } = lanzar(env);
-    for (let i = 0; i < 400 && !existsSync(marca); i++) await new Promise((ok) => setTimeout(ok, 50));
-    expect(existsSync(marca), "ssh falso no arrancó").toBe(true);
-    expect(readdirSync(p.tmp).length, "debe haber un temporal mientras ssh corre").toBeGreaterThan(0);
-    expect(existsSync(path.join(p.estado, "corrida.candado.d"))).toBe(true);
-    hijo.kill("SIGTERM");
-    const r = await fin;
-    expect(r.status).toBe(143);
-    expect(readdirSync(p.tmp)).toEqual([]);
-    expect(existsSync(path.join(p.estado, "corrida.candado.d"))).toBe(false);
-  });
 });
 
 // ---------------------------------------------------------------- fugas: el log solo lleva conteos validados
@@ -688,21 +689,28 @@ function ponerCandado(p: Prueba, pid: string | null, antiguedadHoras = 0) {
   utimesSync(dirCandado(p), t, t);
 }
 const pidMuerto = async () => {
-  const hijo = spawn("/usr/bin/true");
+  const hijo = spawn("true"); // por el PATH: en macOS y en Linux no está en la misma carpeta
   await new Promise((ok) => hijo.on("close", ok));
   return String(hijo.pid);
 };
 /** Pone (o reemplaza) una clave de la configuración. */
 const ponerClave = (p: Prueba, clave: string, valor: string) =>
   editarConf(p, (t) => `${t.split("\n").filter((l) => !l.startsWith(`${clave}=`)).join("\n")}\n${clave}=${valor}\n`);
-/** Lanza el script con un ssh propio que avisa «arrancó», se queda 2 s y deja que la prueba mande la señal EN PLENA LLAMADA (sin esperas a ciegas). */
+/**
+ * Lanza el script con un ssh propio que avisa «arrancó» y se queda esperando un archivo «señal enviada» (tope de 10 s): la prueba manda la señal EN PLENA LLAMADA
+ * y solo después crea ese archivo. Bash atiende la señal cuando el ssh termina, así que no hay un margen fijo que dependa de la velocidad de la máquina.
+ */
 async function senalarEnPlenaLlamada(p: Prueba, senal: NodeJS.Signals): Promise<Resultado> {
   const marca = path.join(p.base, "ssh-iniciado");
-  const { hijo, fin } = lanzar(conEjecutablePrimero(p, "ssh", `cat >/dev/null\n: >"${marca}"\nexec /bin/sleep 2`));
+  const enviada = path.join(p.base, "senal-enviada");
+  const espera = `i=0\nwhile [ ! -e "${enviada}" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.1; i=$((i + 1)); done`;
+  const { hijo, fin } = lanzar(conEjecutablePrimero(p, "ssh", `cat >/dev/null\n: >"${marca}"\n${espera}`));
   for (let i = 0; i < 400 && !existsSync(marca); i++) await new Promise((ok) => setTimeout(ok, 50));
   expect(existsSync(marca), "ssh falso no arrancó").toBe(true);
   expect(readdirSync(p.tmp).length, "debe haber un temporal mientras ssh corre").toBeGreaterThan(0);
+  expect(existsSync(dirCandado(p)), "debe haber un candado mientras ssh corre").toBe(true);
   hijo.kill(senal);
+  writeFileSync(enviada, "");
   return fin;
 }
 
@@ -734,7 +742,7 @@ describe("esperados-diarios-mac.sh · el sobre (con el correo) no se queda en el
         `n=$(ls "${p.sobres}"/ssh-*.stdin 2>/dev/null | wc -l | tr -d ' ')`,
         `l=$(for d in "${p.tmp}"/esperados-diarios.*; do [ -d "$d" ] && ls -A "$d" | tr '\\n' ' '; done; true)`,
         `printf '%s|%s\\n' "$n" "$l" >>"${marca}"`,
-        'exec /bin/date "$@"',
+        'PATH="${PATH#*:}" exec date "$@"',
       ].join("\n"),
     );
     const r = await correr(entornoConDate);
@@ -774,13 +782,15 @@ describe("esperados-diarios-mac.sh · el candado viejo que se devuelve no se met
     const p = preparar({ env: FLUJO_OK });
     ponerCandado(p, String(process.pid), 0);
     // Un `stat` propio: el candado se ve de 7 horas la primera vez (se toma por viejo) y, ya movido, parece reciente con pid vivo (no era viejo: hay
-    // que devolverlo); justo en ese momento otra corrida crea SU candado. Así se reproduce la carrera de las tres corridas.
+    // que devolverlo); justo en ese momento otra corrida crea SU candado. Así se reproduce la carrera de las tres corridas. Neutral entre macOS (BSD)
+    // y Linux (GNU): intercepta las dos formas de pedir la fecha y delega lo demás al siguiente `stat` del PATH.
     const env = conEjecutablePrimero(
       p,
       "stat",
       [
         'for ultimo; do :; done',
-        'if [ "$1" = "-f" ] && [ "$2" = "%m" ]; then',
+        '# la fecha se pide con la forma BSD (`-f %m`) o con la GNU (`-c %Y`): se interceptan las dos, como en las pruebas de series',
+        'if { [ "$1" = "-f" ] && [ "$2" = "%m" ]; } || { [ "$1" = "-c" ] && [ "$2" = "%Y" ]; }; then',
         '  case "$ultimo" in',
         '    */corrida.candado.d) echo $(( $(/bin/date +%s) - 25200 )); exit 0 ;;',
         '    */candado-viejo.*)',
@@ -789,7 +799,7 @@ describe("esperados-diarios-mac.sh · el candado viejo que se devuelve no se met
         '      /bin/date +%s; exit 0 ;;',
         '  esac',
         'fi',
-        'exec /usr/bin/stat "$@"',
+        'PATH="${PATH#*:}" exec stat "$@"', // lo demás sigue con el siguiente `stat` del PATH: en Linux el GNU; con INV_PRUEBA_PATH_EXTRA, el shim solo-GNU
       ].join("\n"),
     );
     const r = await correr(env);
@@ -914,7 +924,7 @@ describe("esperados-diarios-mac.sh · la copia del código de series: el candado
   it("candado viejo cuya fecha no se puede leer (stat falla): cuenta como NO viejo, sale 75 sin error de aritmética y sin tocarlo", async () => {
     const p = preparar({ env: FLUJO_OK });
     ponerCandado(p, await pidMuerto(), 7);
-    const env = conEjecutablePrimero(p, "stat", 'for a in "$@"; do case "$a" in *corrida.candado.d) exit 1 ;; esac; done\nexec /usr/bin/stat "$@"');
+    const env = conEjecutablePrimero(p, "stat", 'for a in "$@"; do case "$a" in *corrida.candado.d) exit 1 ;; esac; done\nPATH="${PATH#*:}" exec stat "$@"');
     const r = await correr(env);
     expect(r.status, r.stderr).toBe(75);
     expect(r.stderr).not.toMatch(/syntax|aritm|operand/i);
@@ -1153,7 +1163,7 @@ describe("esperados-diarios-mac.sh · la salida remota larga no se acepta ni lle
 });
 
 describe("esperados-diarios-mac.sh · señales: INT y HUP (como TERM) borran el temporal y el candado", () => {
-  // Con INT y HUP el script sale 130 (hoy), con TERM 143. La señal llega con el ssh falso en marcha; bash la atiende cuando ese ssh termina.
+  // Con INT y HUP el script sale 130 (hoy), con TERM 143. La señal llega con el ssh falso en marcha; bash la atiende cuando ese ssh termina (cuando la prueba lo suelta).
   it.each([
     { senal: "SIGINT" as const, salida: 130 },
     { senal: "SIGHUP" as const, salida: 130 },

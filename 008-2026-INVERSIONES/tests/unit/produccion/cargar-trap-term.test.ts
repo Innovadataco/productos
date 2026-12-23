@@ -10,6 +10,7 @@ import { leer008 } from "./falsos";
 const ARCHIVO = "docker/migrador/cargar.sh";
 const SENALES = ["INT", "TERM", "HUP"] as const;
 const LANZA_EL_CLI = /^node_modules\/\.bin\/tsx\b/;
+const SENAL_IGNORADA = /^trap\s+(?:--\s+)?(?:''|""|-)\s+(?:[A-Z0-9]+\s+)*(?:SIG)?(?:INT|TERM|HUP)\b/;
 
 /** Las líneas de código (sin comentarios ni vacías), recortadas. */
 const codigo = (texto: string): string[] =>
@@ -31,8 +32,8 @@ function revisar(texto: string): string[] {
   // `terminar` reenvía TERM al hijo y sale con el código de cada señal (INT 130, HUP 129, TERM 143).
   if (!lineas.includes('kill -s TERM "$hijo" 2>/dev/null || true')) reglas.add("terminar-no-reenvia-term-al-hijo");
   if (!lineas.includes('case "$1" in INT) exit 130 ;; HUP) exit 129 ;; *) exit 143 ;; esac')) reglas.add("terminar-sin-codigos-de-salida");
-  // Ninguna señal se ignora (`trap '' SIG` o `trap - SIG` fuera de `terminar`).
-  if (lineas.some((l) => /^trap\s+(''|"")\s+/.test(l))) reglas.add("senal-ignorada");
+  // Ninguna de las tres señales se ignora ni se restablece: `trap '' SIG`, `trap "" SIG` (con los espacios que sean), `trap - SIG` y `trap -- - SIG`. (`trap - EXIT` de `terminar` es otra cosa.)
+  if (lineas.some((l) => SENAL_IGNORADA.test(l))) reglas.add("senal-ignorada");
   return [...reglas].sort();
 }
 
@@ -81,6 +82,29 @@ describe("docker/migrador/cargar.sh · las trampas de señales de las que depend
       expect(revisar(mutado)).toContain(regla);
     });
   }
+
+  // La regla de señal ignorada debe morder en todas sus formas (con los espacios que sean y con `-`), y NO morder con `trap - EXIT` (que `terminar` usa).
+  const ignoradas: Array<[string, string]> = [
+    ["`trap - TERM` agregado después de la trampa real", "trap 'terminar TERM' TERM\ntrap - TERM\n"],
+    ["`trap - INT` agregado después de la trampa real", "trap 'terminar INT' INT\ntrap - INT\n"],
+    ["`trap - HUP` agregado después de la trampa real", "trap 'terminar HUP' HUP\ntrap - HUP\n"],
+    ['`trap "" TERM` con comillas dobles', "trap 'terminar TERM' TERM\ntrap \"\" TERM\n"],
+    ["`trap ''    TERM` con espacios de más", "trap 'terminar TERM' TERM\ntrap ''    TERM\n"],
+    ["`trap -   SIGTERM` con el nombre largo y espacios", "trap 'terminar TERM' TERM\ntrap -   SIGTERM\n"],
+    ["`trap -- - INT` con el doble guion", "trap 'terminar INT' INT\ntrap -- - INT\n"],
+  ];
+  for (const [nombre, linea] of ignoradas) {
+    it(`mutante: ${nombre} → MUERE (la regla «senal-ignorada» lo detecta)`, () => {
+      const real = linea.split("\n")[0] + "\n";
+      expect(revisar(cambiar(REAL, real, linea))).toContain("senal-ignorada");
+    });
+  }
+
+  it("la regla de señal ignorada NO muerde `trap - EXIT` (el de `terminar`) ni el texto real", () => {
+    expect(codigo(REAL).some((l) => /^trap - EXIT$/.test(l))).toBe(true);
+    expect(SENAL_IGNORADA.test("trap - EXIT")).toBe(false);
+    expect(revisar(REAL)).not.toContain("senal-ignorada");
+  });
 
   it("no se deja engañar por un comentario: «trap 'terminar TERM' TERM» dentro de un comentario no cuenta como la trampa", () => {
     const sinLinea = cambiar(REAL, "trap 'terminar TERM' TERM\n", "# trap 'terminar TERM' TERM\n");

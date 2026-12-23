@@ -65,7 +65,7 @@ export function preparar(opciones: { conf?: string; env?: Record<string, string>
   );
   chmodSync(rutaConf, 0o600);
   const env = entorno(falsos, {
-    PATH: `${falsos.bin}:${FALSOS_SERIES}:${process.env.PATH ?? ""}`,
+    PATH: `${process.env.INV_PRUEBA_PATH_EXTRA ? `${process.env.INV_PRUEBA_PATH_EXTRA}:` : ""}${falsos.bin}:${FALSOS_SERIES}:${process.env.PATH ?? ""}`, // INV_PRUEBA_PATH_EXTRA: p. ej. falsos-gnu/ (un `stat` solo-GNU)
     HOME: home,
     TMPDIR: tmp,
     TZ: "UTC",
