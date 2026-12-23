@@ -102,15 +102,15 @@ test('con archivos sin leer no se agrega nada a la historia por hora', async () 
   });
 });
 
-test('una vez al día se poda la historia por hora a 8 días por reemplazo atómico', async () => {
+test('una vez al día se poda la historia por hora a 15 días por reemplazo atómico', async () => {
   await conTemporal(async (raiz) => {
     const ruta = path.join(raiz, 'hora.jsonl');
-    await agregarHoras(ruta, [{ hora: '2026-12-01T05', roles: { lider: 9 } }, { hora: '2026-12-09T22', roles: { lider: 9 } }, { hora: '2026-12-10T00', roles: { lider: 9 } }]);
+    await agregarHoras(ruta, [{ hora: '2026-12-01T05', roles: { lider: 9 } }, { hora: '2026-12-02T22', roles: { lider: 9 } }, { hora: '2026-12-03T00', roles: { lider: 9 } }]);
     await leerCon(raiz, { lineas: horas(500) });
     const claves = [...(await leerHoras(ruta)).valor.keys()];
     assert.equal(claves.includes('2026-12-01T05'), false);
-    assert.equal(claves.includes('2026-12-09T22'), false, 'más de 8 días antes de la hora en curso');
-    assert.equal(claves.includes('2026-12-10T00'), true);
+    assert.equal(claves.includes('2026-12-02T22'), false, 'más de 15 días antes de la hora en curso');
+    assert.equal(claves.includes('2026-12-03T00'), true, 'dentro de los 15 días (con 8 se habría podado)');
     assert.deepEqual(fs.readdirSync(raiz).filter((n) => n.startsWith('.')), [], 'sin temporales');
   });
 });

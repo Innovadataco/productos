@@ -5,7 +5,7 @@
  * los ultimos 7 dias (168 horas, la actual incluida). `sinBase` lista los roles con consumo en esos 7 dias y menos de 6 horas de base (y sin alerta):
  * la pagina lo dice, nunca queda en silencio. Los datos son totales por hora y rol; aqui no hay ids ni textos.
  */
-import { ROLES_TOKENS } from '../sitio/esquema/monitor-esquema.mjs';
+import { ROLES_TOKENS, MONITOR_EVENTOS_MAX } from '../sitio/esquema/monitor-esquema.mjs';
 
 /** Horas con consumo que hacen falta de base para poder alertar. */
 export const HORAS_BASE_MIN = 6;
@@ -53,5 +53,5 @@ export function calcularAlertas({ horas, ahoraClave, umbral }) {
     if (delas.length === 0 && enRango(delRol, ahoraClave - HORAS_VENTANA, ahoraClave - 1).length < HORAS_BASE_MIN) sinBase.push(rol);
   }
   alertas.sort((a, b) => (a.hora === b.hora ? ROLES_TOKENS.indexOf(a.rol) - ROLES_TOKENS.indexOf(b.rol) : (a.hora < b.hora ? 1 : -1)));
-  return { alertas, sinBase };
+  return { alertas: alertas.slice(0, MONITOR_EVENTOS_MAX), sinBase };
 }

@@ -45,11 +45,12 @@ const RE_FECHA = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
 const RE_MES = /^([0-9]{4})-([0-9]{2})$/;
 const RE_HORA = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2})$/;
 const MESES = 12;
-const DIAS_MAX = 31;
+const ANIO_MIN = 2000;
 const HORAS = 24;
 
 const entre = (texto, minimo, maximo) => Number(texto) >= minimo && Number(texto) <= maximo;
-const mesYDia = (m) => entre(m[2], 1, MESES) && entre(m[3], 1, DIAS_MAX);
+/** El mes es de 1 a 12, el dia existe en ese mes (`2026-02-31` no) y el anio no es absurdo (`0000-01-01` no). */
+const mesYDia = (m) => entre(m[1], ANIO_MIN, 9999) && entre(m[2], 1, MESES) && entre(m[3], 1, diasDelMes(Number(m[1]), Number(m[2])));
 
 /** Formatos de fecha y hora de `monitor.json` (nombre -> comprobación): ISO con zona, `AAAA-MM-DD`, `AAAA-MM` y `AAAA-MM-DDTHH`. */
 export const FORMATOS_FECHA = Object.freeze({

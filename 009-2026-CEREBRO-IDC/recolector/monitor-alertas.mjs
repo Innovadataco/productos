@@ -5,6 +5,9 @@
  * entran las de las ultimas 24 h (el limite de `eventos`); la lista queda del mas reciente al mas antiguo y con el tope de 300.
  */
 import { nombreDeRol } from './monitor-eventos.mjs';
+
+/** Los roles de Inversiones no se nombran en los eventos (como el resto de `eventos`): su alerta sigue solo en `por_rol.alertas` (decision de Fabrica, contrato v0.6.1). */
+const ROLES_SIN_EVENTO = new Set(['fabrica_inv', 'desarrollo_inv']);
 import { MINUTO_MS } from './constantes.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_HACE_MIN_MAX, ROLES_TOKENS } from '../sitio/esquema/monitor-esquema.mjs';
 
@@ -36,6 +39,7 @@ export function eventosDeAlertas(tokens, eventos, ahoraMs) {
   const alertas = tokens?.por_rol?.alertas;
   if (!Array.isArray(alertas) || alertas.length === 0) return eventos;
   const nuevos = alertas
+    .filter((a) => !ROLES_SIN_EVENTO.has(a.rol))
     .map((a) => ({ a, hace: haceMin(a.hora, ahoraMs) }))
     .filter(({ hace }) => hace <= MONITOR_HACE_MIN_MAX)
     .map(({ a, hace }) => ({

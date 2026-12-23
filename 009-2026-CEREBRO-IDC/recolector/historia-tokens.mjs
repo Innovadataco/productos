@@ -1,6 +1,7 @@
 /**
  * Historia de tokens por DIA (`cerebro-tokens-dia.jsonl`, contrato v0.6): una linea por dia CERRADO,
- * `{"fecha":"AAAA-MM-DD","roles":{rol:[4]},"origen":"recolector"|"reconstruido"}`. Solo CRECE: se abre en
+ * `{"fecha":"AAAA-MM-DD","roles":{rol:[4]},"origen":"recolector"|"reconstruido"|"recuperado"}`
+ * («recuperado»: un dia que el residente completo despues de un hueco, por haber estado caido a la medianoche o en el cambio de mes). Solo CRECE: se abre en
  * `O_APPEND|O_CREAT|O_NOFOLLOW` con modo 0600, nunca se reescribe ni se trunca; una fecha que ya esta no se agrega; las lineas corruptas o
  * invalidas se saltan al leer SIN tocarlas; la carpeta no se crea si falta; un enlace simbolico se rechaza y un archivo con permisos
  * para otros no se escribe. Solo lleva roles de la lista cerrada y cifras: ningun id, titulo ni ruta. `completo_desde` es su fecha mas antigua.
@@ -14,7 +15,7 @@ import { FORMATOS_FECHA } from '../sitio/esquema/fecha-bogota.mjs';
 
 /** Tope de lo que se lee del archivo: una linea por dia son unos cientos de bytes; esto cubre decadas. */
 const TOPE_LECTURA_BYTES = 8 * 1024 * 1024;
-const ORIGENES = Object.freeze(['recolector', 'reconstruido']);
+const ORIGENES = Object.freeze(['recolector', 'reconstruido', 'recuperado']);
 const SIN_OTROS = 0o077;
 const MODO = 0o600;
 const RE_FECHA = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -69,8 +70,9 @@ export async function agregarDias(ruta, filas) {
   const previa = await leerHistoria(ruta);
   if (!previa.ok) return previa;
   const nuevas = [];
+  const vistas = new Set();
   for (const f of filas) {
-    if (filaValida(f) && !previa.valor.dias.has(f.fecha) && !nuevas.some((n) => n.fecha === f.fecha)) nuevas.push(f);
+    if (filaValida(f) && !previa.valor.dias.has(f.fecha) && !vistas.has(f.fecha)) { vistas.add(f.fecha); nuevas.push(f); }
   }
   if (nuevas.length === 0) return ok(0);
   let manejador;
@@ -78,7 +80,10 @@ export async function agregarDias(ruta, filas) {
     manejador = await fs.open(ruta, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, MODO);
     const st = await manejador.stat();
     if (!st.isFile() || (st.mode & SIN_OTROS) !== 0) return falla('MODO');
-    await manejador.write(nuevas.map((f) => `${JSON.stringify(f)}\n`).join(''));
+    const texto = nuevas.map((f) => `${JSON.stringify(f)}\n`).join('');
+    // Un archivo que pasaria el tope de lectura quedaria ILEGIBLE para siempre (solo crece): se rechaza ANTES de escribir.
+    if (st.size + Buffer.byteLength(texto) > TOPE_LECTURA_BYTES) return falla('TOPE');
+    await manejador.write(texto);
     return ok(nuevas.length);
   } catch {
     return falla('ESCRITURA');

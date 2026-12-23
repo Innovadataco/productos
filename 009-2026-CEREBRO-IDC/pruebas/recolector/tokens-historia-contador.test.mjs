@@ -37,7 +37,7 @@ test('con la historia vacía (sin archivo) no se agrega nada: completo_desde lo 
   });
 });
 
-test('con la historia al día de ayer, la pasada completa agrega los días CERRADOS del mes desde completo_desde, con origen «recolector»', async () => {
+test('con la historia al día de ayer, la pasada completa agrega los días CERRADOS con consumo del mes desde completo_desde; un contador recién arrancado los marca «recuperado»', async () => {
   await conTemporal(async (raiz) => {
     const reloj = { ahora: instante(17, 23, 59) };
     fs.writeFileSync(path.join(raiz, 'historia.jsonl'), filaHistoria('2026-12-10'), { mode: 0o600 });
@@ -45,12 +45,12 @@ test('con la historia al día de ayer, la pasada completa agrega los días CERRA
     const { t } = await leerEn(raiz, reloj);
     assert.equal(t.por_rol.completo_desde, '2026-12-10');
     const h = (await leerHistoria(path.join(raiz, 'historia.jsonl'))).valor;
-    assert.deepEqual([...h.dias.keys()], ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16'], 'hoy no: no ha cerrado');
+    assert.deepEqual([...h.dias.keys()], ['2026-12-10', '2026-12-12', '2026-12-16'], 'hoy no ha cerrado y un día sin consumo no es dato: no lleva línea');
     assert.deepEqual(h.dias.get('2026-12-12'), { lider: [1, 2, 3, 4] });
     assert.deepEqual(h.dias.get('2026-12-16'), { lider: [5, 0, 0, 0] });
-    assert.deepEqual(h.dias.get('2026-12-11'), {}, 'un día cerrado sin consumo queda registrado, sin roles');
+    assert.equal(h.dias.has('2026-12-11'), false);
     const lineas = fs.readFileSync(path.join(raiz, 'historia.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-    assert.deepEqual(lineas.slice(1).map((l) => l.origen), Array.from({ length: 6 }, () => 'recolector'));
+    assert.deepEqual(lineas.slice(1).map((l) => l.origen), ['recuperado', 'recuperado']);
     assert.equal(fs.statSync(path.join(raiz, 'historia.jsonl')).mode & 0o777, 0o600);
     // otra lectura no duplica
     const antes = fs.readFileSync(path.join(raiz, 'historia.jsonl'), 'utf8');

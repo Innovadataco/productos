@@ -2,6 +2,7 @@
  * Opciones de la linea de comandos (lista cerrada, todas obligatorias y con ruta
  * absoluta; ninguna ruta real vive en el codigo) y tabla de codigos de salida.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { congelar, ok, falla } from './resultado.mjs';
 import { leerDetalle, DETALLE_OMISION } from './integraciones.mjs';
@@ -82,6 +83,25 @@ function fechaReconstruirValida(valor) {
   if (typeof valor !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(valor)) return false;
   const ms = Date.parse(`${valor}T00:00:00Z`);
   return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(valor);
+}
+
+const RE_NOMBRE_HISTORIA = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** @returns {boolean} la ruta existe y es una carpeta */
+const esCarpeta = (ruta) => { try { return fs.statSync(ruta).isDirectory(); } catch { return false; } };
+
+/**
+ * Las rutas de las dos historias de tokens: archivos con nombre de 1 a 64 caracteres sin espacios (lo exige el temporal de la poda), distintas entre si y de
+ * cualquier otra ruta de la configuracion, fuera de `--entrega` (carpeta publicada) y que no sean una carpeta.
+ * @param {Record<string, string>} config
+ * @returns {boolean}
+ */
+function historiasValidas(config) {
+  const historias = [config.historiaTokens, config.historiaHora].filter((r) => r !== undefined);
+  if (historias.length === 0) return true;
+  const entrega = `${config.entrega.replace(/\/+$/, '')}/`;
+  const otras = new Set(Object.entries(config).filter(([k, v]) => typeof v === 'string' && k !== 'historiaTokens' && k !== 'historiaHora' && v.startsWith('/')).map(([, v]) => v));
+  return new Set(historias).size === historias.length && historias.every((r) => RE_NOMBRE_HISTORIA.test(path.basename(r)) && !r.startsWith(entrega) && !otras.has(r) && !esCarpeta(r));
 }
 
 /**
@@ -217,5 +237,5 @@ export function leerConfig(argv) {
   config.dominioPropio ??= null;
   config.marcaDecide ??= null;
   config.nombreDueno ??= null;
-  return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');
+  return carpetasSeparadas(config) && historiasValidas(config) ? ok(config) : falla('CONFIG');
 }
