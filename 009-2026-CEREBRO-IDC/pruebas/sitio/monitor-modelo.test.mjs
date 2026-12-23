@@ -15,10 +15,10 @@ const monitor = (mutar) => { const o = JSON.parse(TEXTO); mutar?.(o); const r = 
 /** @param {string} id @param {any} m */
 const proy = (m, id) => m.proyectos.find((/** @type {any} */ p) => p.id === id);
 
-test('leerMonitor: el fixture es válido y trae 10 proyectos, 8 eventos, 3 programadas y 48 de pulso', () => {
+test('leerMonitor: el fixture es válido y trae 10 proyectos, 9 eventos (uno es CONSUMO_ANORMAL), 3 programadas y 48 de pulso', () => {
   const m = monitor();
   assert.equal(m.proyectos.length, 10);
-  assert.equal(m.eventos.length, 8);
+  assert.equal(m.eventos.length, 9);
   assert.equal(m.programadas.length, 3);
   assert.equal(m.pulso.length, 48);
   assert.deepEqual(m.contadores, { trabajando: 2, enRevision: 1, decideDireccion: 1, agentes: 4 });
@@ -152,10 +152,10 @@ test('tira24h: 24 casillas, la última es la hora más reciente; fuera de 24 h, 
   const m = monitor();
   const t = tira24h(m.eventos, null);
   assert.equal(t.length, 24);
-  assert.equal(t[23], 6, 'e01 a e06, de la última hora');
+  assert.equal(t[23], 7, 'e99 y e01 a e06, de la última hora (e99 es el consumo anormal)');
   assert.equal(t[22], 1, 'e07');
   assert.equal(t[17], 1, 'e08 hace 400 min = 6 horas atrás');
-  assert.equal(t.reduce((a, b) => a + b, 0), 8);
+  assert.equal(t.reduce((a, b) => a + b, 0), 9);
   const raros = [{ haceMin: -5, proyecto: null }, { haceMin: 24 * 60, proyecto: null }, { haceMin: 'x', proyecto: null }, { haceMin: null, proyecto: null }, { haceMin: 24 * 60 - 1, proyecto: null }];
   const cuenta = tira24h(/** @type {any} */ (raros), null);
   assert.equal(cuenta.reduce((a, b) => a + b, 0), 1);
@@ -167,16 +167,17 @@ test('tira24h: 24 casillas, la última es la hora más reciente; fuera de 24 h, 
 test('historial: del más reciente al más viejo, solo títulos y estados; SESION_MSG sin texto (De → Para); el filtro por proyecto', () => {
   const m = monitor();
   const h = historial(m.eventos, null);
-  assert.deepEqual(h.map((e) => e.id), ['e01', 'e02', 'e03', 'e04', 'e05', 'e06', 'e07', 'e08']);
-  assert.equal(h[1].texto, 'Fábrica Inv → Líder de Fábrica');
-  assert.equal(h[0].texto, 'Integración del PR en main');
-  assert.equal(h[0].hace, 'hace 1 min');
-  assert.equal(h[7].hace, 'hace 6 h');
+  assert.deepEqual(h.map((e) => e.id), ['e99', 'e01', 'e02', 'e03', 'e04', 'e05', 'e06', 'e07', 'e08']);
+  assert.equal(h[0].texto, 'Consumo anormal · 5,2× su promedio por hora');
+  assert.equal(h[2].texto, 'Fábrica Inv → Líder de Fábrica');
+  assert.equal(h[1].texto, 'Integración del PR en main');
+  assert.equal(h[1].hace, 'hace 1 min');
+  assert.equal(h[8].hace, 'hace 6 h');
   assert.deepEqual(historial(m.eventos, '009').map((e) => e.id), ['e01', 'e03', 'e04']);
   assert.deepEqual(historial([], null), []);
-  const sinTitulo = monitor((o) => { o.eventos[0].titulo = null; o.eventos[1].de = null; });
-  assert.equal(historial(sinTitulo.eventos, null)[0].texto, '—');
-  assert.equal(historial(sinTitulo.eventos, null)[1].texto, '— → Líder de Fábrica');
+  const sinTitulo = monitor((o) => { o.eventos[1].titulo = null; o.eventos[2].de = null; });
+  assert.equal(historial(sinTitulo.eventos, null)[1].texto, '—');
+  assert.equal(historial(sinTitulo.eventos, null)[2].texto, '— → Líder de Fábrica');
 });
 
 test('haceTexto: minutos, horas y días; lo que no es un número válido es «—»', () => {
@@ -215,7 +216,7 @@ test('leerMonitor: descarta proyectos con id vacío o repetido (queda el primero
   assert.equal(m.proyectos.length, 10);
   assert.equal(proy(m, '002').titulo, 'Protección Infantil');
   assert.deepEqual(m.eventos.map((/** @type {any} */ e) => e.id).slice(-1), ['zz3']);
-  assert.equal(m.eventos.length, 9);
+  assert.equal(m.eventos.length, 10);
 });
 
 test('sinClasificar: el proyecto con área desconocida o estado desconocido no desaparece: se cuenta aparte; el filtro lo respeta', () => {
@@ -239,17 +240,18 @@ test('aBogota: convierte Z, +00:00 y otros desfases a America/Bogota (-05:00); s
   for (const x of ['', null, undefined, 5, 'ayer', '2026-13-40T99:99:00Z']) assert.equal(aBogota(x), null, String(x));
 });
 
-test('leerMonitor: acepta exactamente `monitor-3` y rechaza `monitor-2` y `monitor-1` con «esquema distinto»', () => {
+test('leerMonitor: acepta exactamente `monitor-4` y rechaza `monitor-3`, `monitor-2` y `monitor-1` con «esquema distinto»', () => {
   const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
-  assert.equal(con('monitor-3').ok, true);
+  assert.equal(con('monitor-4').ok, true);
+  assert.deepEqual(con('monitor-3'), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(con('monitor-2'), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(con('monitor-1'), { ok: false, motivo: 'esquema distinto' });
-  for (const otro of ['monitor-4', 'monitor-30', 'Monitor-3', 'monitor-3 ', ' monitor-3', 'monitor-', '3', '']) assert.equal(con(otro).ok, false, otro);
+  for (const otro of ['monitor-5', 'monitor-40', 'Monitor-4', 'monitor-4 ', ' monitor-4', 'monitor-', '3', '']) assert.equal(con(otro).ok, false, otro);
   assert.equal(leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema: 2 })).ok, false);
 });
 
 test('leerMonitor: la versión que acepta es la constante del esquema (MONITOR_VERSION): web y recolector no se separan', () => {
-  assert.equal(MONITOR_VERSION, 'monitor-3');
+  assert.equal(MONITOR_VERSION, 'monitor-4');
   const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
   assert.equal(con(MONITOR_VERSION).ok, true);
   assert.deepEqual(con(`${MONITOR_VERSION}x`), { ok: false, motivo: 'esquema distinto' });

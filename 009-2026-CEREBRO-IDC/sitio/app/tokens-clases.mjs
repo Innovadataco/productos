@@ -5,6 +5,8 @@
  * (`pc-0` a `pc-100`, un paso = 1 %): cada una fija una variable CSS en `estilos/tokens.css`.
  */
 
+import { IDS_ROL } from './tokens-roles.mjs';
+
 const PASOS = 100;
 /** Las clases de paso, `pc-0` a `pc-100`. */
 export const CLASES_PASO = Object.freeze(Array.from({ length: PASOS + 1 }, (_, i) => `pc-${i}`));
@@ -15,9 +17,17 @@ export function clasePaso(paso) {
   return CLASES_PASO[paso];
 }
 
+/** Las clases del panel por rol (prefijo `rr-`) y el color de cada rol (`rol-<id>`, de la tabla `tokens-roles.mjs`). */
+export const CLASES_ROL = Object.freeze([
+  'rr-col', 'rr-seg', 'rr-sin', 'rr-hoy', 'rr-alarma', 'rr-activa', 'rr-fila', 'rr-fuera', 'rr-alerta', 'rr-sinbase', 'rr-linea', 'rr-g1', 'rr-marca',
+  'rr-t', 'rr-tipo', 'rr-ahora-fila', 'rr-pulso', 'rr-pt', 'rr-pista', 'rr-r', 'rr-h', 'rr-nom', 'rr-num', 'rr-v', 'rr-ya', 'rr-rojo', 'rr-aviso-sin-base',
+  'rr-pos-0', 'rr-pos-1', 'rr-pos-2', 'rr-pos-3', 'rr-pos-4',
+  ...IDS_ROL.map((id) => `rol-${id}`),
+]);
+
 /** Una por clase de tokens (del contrato) y por estado de columna, más las de los plegables y la entrada del flujo. */
 export const CLASES_TOKENS = Object.freeze([
   'abierto', 'salta-a', 'salta-b', 'entra-a', 'entra-b',
   'tk-col', 'hecha', 'actual', 'tk-ley', 'tk-k', 'tk-c-salida', 'tk-c-entrada', 'tk-c-cache_escrita', 'tk-c-cache_leida',
-  ...CLASES_PASO,
+  ...CLASES_PASO, ...CLASES_ROL,
 ]);

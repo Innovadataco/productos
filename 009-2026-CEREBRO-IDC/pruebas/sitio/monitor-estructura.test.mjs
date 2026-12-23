@@ -199,5 +199,5 @@ test('M2 · monitor.html e index.html: «Saltar al contenido» es lo primero de 
   }
   assert.match(HTML, /<main class="mv-main" id="principal" tabindex="-1">/);
   assert.match(INDEX, /<main id="principal" tabindex="-1">/);
-  assert.match(INDEX, /<a class="saltar" href="#consola">Saltar al flujo de mensajes<\/a>/);
+  assert.match(INDEX, /<a class="saltar" href="#flujo-boton">Saltar al flujo de mensajes<\/a>/);
 });

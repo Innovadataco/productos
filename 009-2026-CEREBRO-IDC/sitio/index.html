@@ -37,41 +37,59 @@
 <p class="aviso c-rojo" id="aviso-error">No se pudo leer la foto. Se reintenta cada minuto.</p>
 </div>
 </div>
-<a class="saltar" href="#consola">Saltar al flujo de mensajes</a>
+<a class="saltar" href="#flujo-boton">Saltar al flujo de mensajes</a>
 <section class="mapa" id="mapa" tabindex="-1" aria-label="Mapa del flujo">
 <svg class="grafo" id="grafo" viewBox="0 0 360 682" role="group" aria-label="Mapa del flujo de operación: 19 cajas; los mismos mensajes están en la lista de abajo"></svg>
 </section>
+<section class="panel tk-panel" id="tokens" aria-labelledby="tk-titulo">
+<div class="tk-cab"><p class="tk-rot">CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC</p><h2 class="tk-h" id="tk-titulo">Por rol</h2><p class="tk-parcial oculto" id="tk-parcial"></p></div>
+<div class="rr-rango" id="rr-rango" role="radiogroup" aria-label="Rango">
+<span class="rr-indicador rr-pos-1" id="rr-indicador" aria-hidden="true"></span>
+<button type="button" role="radio" aria-checked="false" tabindex="-1" id="rr-r-hoy" data-rr="hoy">Hoy</button>
+<button type="button" role="radio" aria-checked="true" tabindex="0" id="rr-r-d7" data-rr="d7">7 días</button>
+<button type="button" role="radio" aria-checked="false" tabindex="-1" id="rr-r-mes" data-rr="mes">Mes actual</button>
+<button type="button" role="radio" aria-checked="false" tabindex="-1" id="rr-r-m1" data-rr="m1">1 mes</button>
+<button type="button" role="radio" aria-checked="false" tabindex="-1" id="rr-r-m2" data-rr="m2">2 meses</button>
+</div>
+<div class="rr-cifras">
+<div class="rr-cifra rr-grande"><p class="tk-rot">AHORA · QUIÉN CONSUME</p><p class="tk-grande" id="tk-ahora"></p><p class="tk-unidad">tokens por minuto · últimos 5 min</p>
+<svg class="tk-chispa" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="Tokens por minuto: curva de las lecturas desde que se abrió la página (hasta una hora)">
+<defs><linearGradient id="tk-degradado" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#3fe0cf" stop-opacity=".35"/><stop offset="1" stop-color="#3fe0cf" stop-opacity="0"/></linearGradient></defs>
+<path class="tk-area" id="tk-area" fill="url(#tk-degradado)"/><path class="tk-trazo" id="tk-trazo"/><circle class="tk-halo" id="tk-halo" r="2"/><circle class="tk-punta" id="tk-punta" r="2.4"/>
+</svg>
+<p class="tk-unidad" id="tk-curva-nota">La curva empieza al abrir la página.</p>
+<ul class="rr-ahora" id="rr-ahora" aria-label="Ahora por rol"></ul></div>
+<div class="rr-cifra" id="rr-c-hoy"><p class="tk-rot">HOY</p><p class="rr-n" id="rr-hoy"></p><p class="tk-unidad" id="rr-hoy-u"></p></div>
+<div class="rr-cifra" id="rr-c-rng"><p class="tk-rot" id="rr-rng-rot"></p><p class="rr-n" id="rr-rng"></p><p class="tk-unidad" id="rr-rng-u"></p></div>
+</div>
+<p class="tk-sindato oculto" id="rr-sindato" role="status"></p>
+<div class="rr-tipos" id="rr-tipos" role="group" aria-labelledby="rr-tipos-t">
+<div class="rr-tipos-cab"><span class="tk-rot" id="rr-tipos-t">POR TIPO DE TOKEN · RANGO ELEGIDO</span>
+<span class="rr-modo" role="radiogroup" aria-label="Qué contar"><button type="button" role="radio" aria-checked="true" tabindex="0" id="rr-m-todo" data-rrm="todo">Todo</button><button type="button" role="radio" aria-checked="false" tabindex="-1" id="rr-m-sin" data-rrm="sin">Sin lectura de caché</button></span></div>
+<div class="rr-tipos-barra" id="rr-tipos-barra" aria-hidden="true"></div>
+<ul class="rr-tipos-ley" id="rr-tipos-ley"></ul>
+<p class="tk-unidad">La lectura de caché es el contexto que cada respuesta vuelve a leer: es casi todo el total y poco del trabajo nuevo. «Sin lectura de caché» la quita de las cifras, la gráfica y las barras.</p>
+</div>
+<p class="rr-franja oculto" id="rr-alerta" role="alert"></p>
+<p class="rr-aviso oculto" id="rr-aviso" role="status"></p>
+<div class="rr-desglose" id="rr-desglose" aria-live="polite"></div>
+<div class="rr-grafica" id="rr-grafica" role="group" tabindex="0" aria-label="Consumo por columna"></div>
+<div class="rr-ejes" id="rr-ejes" aria-hidden="true"></div>
+<ul class="rr-roles" id="rr-roles" aria-label="Tokens por rol"></ul>
+<p class="rr-clave" id="rr-clave"><span><i></i>hoy</span><span><i class="r"></i>resto del rango</span><span><i class="s"></i>sin datos completos</span></p>
+<p class="rr-ley-alerta" id="rr-ley-alerta"></p>
+<p class="tk-fuente" id="tk-fuente">Fuente: solo Claude Code de este Mac; no es el cupo del plan. Los registros se agrupan por rol y cada rol suma sus subagentes y tareas programadas; «Otras» son las que no tienen un rol conocido. Son cifras contadas, no estimadas. <b>No cuenta las sesiones en la nube ni claude.ai.</b></p>
+</section>
+<div class="lateral" id="lateral" tabindex="-1">
+<section class="panel lista plegable" id="flujo" aria-label="Flujo de mensajes">
+<h2 class="lista-titulo"><button type="button" class="pl-boton" id="flujo-boton" aria-expanded="false" aria-controls="flujo-cuerpo"><span class="pl-flecha" aria-hidden="true">▸</span><span class="pl-titulo">FLUJO · MENSAJES</span><span class="pl-alerta oculto" id="flujo-alerta" role="status"></span><span class="pl-conteo" id="flujo-conteo"></span></button></h2>
+<div class="pl-cuerpo" id="flujo-cuerpo"><div>
 <section class="consola" id="consola" tabindex="-1" aria-label="Consola de eventos">
-<h2 class="lista-titulo">FLUJO · MENSAJES</h2>
 <ol class="filas" id="filas"></ol>
 <p class="consola-vacia oculto" id="consola-vacia"></p>
 <button type="button" class="ver-mas oculto" id="ver-mas" aria-expanded="false"></button>
 </section>
-<div class="lateral" id="lateral" tabindex="-1">
-<section class="panel tk-panel" id="tokens" aria-labelledby="tk-titulo">
-<div class="tk-cab"><p class="tk-rot">CONSUMO DE TOKENS</p><h2 class="tk-h" id="tk-titulo">Claude Code · este Mac</h2><p class="tk-parcial oculto" id="tk-parcial"></p></div>
-<div class="tk-ahora">
-<div><p class="tk-rot">AHORA</p><p class="tk-grande" id="tk-ahora"></p><p class="tk-unidad">tokens por minuto · últimos 5 min</p></div>
-<div><svg class="tk-chispa" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="Tokens por minuto: curva de las lecturas desde que se abrió la página (hasta una hora)">
-<defs><linearGradient id="tk-degradado" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#3fe0cf" stop-opacity=".35"/><stop offset="1" stop-color="#3fe0cf" stop-opacity="0"/></linearGradient></defs>
-<path class="tk-area" id="tk-area" fill="url(#tk-degradado)"/><path class="tk-trazo" id="tk-trazo"/><circle class="tk-halo" id="tk-halo" r="2"/><circle class="tk-punta" id="tk-punta" r="2.4"/>
-</svg>
-<p class="tk-unidad" id="tk-curva-nota">La curva empieza al abrir la página.</p></div>
-</div>
-<div class="tk-tramo">
-<div class="tk-fila"><span class="tk-nombre">Hoy · por hora</span><span class="tk-total" id="tk-hoy-total"></span></div>
-<div class="tk-linea" id="tk-hoy" role="img"><div class="tk-transcurrido" id="tk-hoy-t"></div><div class="tk-columnas" id="tk-hoy-cols"></div></div>
-<div class="tk-marcas" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-<div class="tk-comp" id="tk-comp"></div>
-<div class="tk-leyenda" id="tk-leyenda"></div>
-</div>
-<div class="tk-tramo">
-<div class="tk-fila"><span class="tk-nombre" id="tk-mes-nombre"></span><span class="tk-total" id="tk-mes-total"></span></div>
-<div class="tk-linea" id="tk-mes" role="img"><div class="tk-transcurrido" id="tk-mes-t"></div><div class="tk-columnas" id="tk-mes-cols"></div></div>
-<div class="tk-marcas" aria-hidden="true"><span>1</span><span>8</span><span>15</span><span>22</span><span id="tk-mes-fin"></span></div>
-<p class="tk-detalle" id="tk-mes-pct"></p>
-</div>
-<p class="tk-fuente" id="tk-fuente">Fuente: solo Claude Code de este Mac; no es el cupo del plan. Incluye sesiones, subagentes y tareas programadas, y son cifras contadas, no estimadas. <b>No incluye claude.ai ni las sesiones en la nube.</b></p>
+</div></div>
 </section>
 <section class="panel lista plegable oculto" id="mensajes" aria-label="Mensajes entre sesiones">
 <h2 class="lista-titulo"><button type="button" class="pl-boton" id="mensajes-boton" aria-expanded="false" aria-controls="mensajes-cuerpo"><span class="pl-flecha" aria-hidden="true">▸</span><span class="pl-titulo">MENSAJES ENTRE SESIONES</span><span class="pl-conteo" id="mensajes-conteo"></span></button></h2>

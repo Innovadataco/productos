@@ -7,6 +7,8 @@
 import { crearCicloMonitor } from './monitor-ciclo.mjs';
 import { modeloPanel, agregarLectura, valorAhora, SERIE_VACIA } from './tokens-modelo.mjs';
 import { pintarPanel, pintarCargando } from './tokens-pintar.mjs';
+import { crearPanelRol } from './tokens-rol-control.mjs';
+import { crearMarcaFlujo } from './tokens-rol-marca.mjs';
 
 /**
  * @typedef {object} EntornoTokens
@@ -22,13 +24,17 @@ import { pintarPanel, pintarCargando } from './tokens-pintar.mjs';
 export function iniciarTokens({ doc, pedir, unaVez }) {
   let serie = SERIE_VACIA;
   pintarCargando(doc);
+  const panelRol = crearPanelRol(doc);
+  const marcaFlujo = crearMarcaFlujo(doc);
   const ciclo = crearCicloMonitor({
     pedir, unaVez, oculto: () => doc.hidden === true,
     alMonitor: (nuevo) => {
       serie = agregarLectura(serie, nuevo.generado, valorAhora(nuevo.tokens));
       pintarPanel(doc, modeloPanel(nuevo.tokens, nuevo.generado), nuevo.tokens, serie.valores);
+      panelRol.actualizar(nuevo.tokens, nuevo.generado);
+      marcaFlujo.actualizar(nuevo.eventos);
     },
-    alError: () => pintarPanel(doc, modeloPanel(null, ''), null, serie.valores),
+    alError: () => { pintarPanel(doc, modeloPanel(null, ''), null, serie.valores); panelRol.sinDato(); },
     alPausa: () => {},
   });
   doc.addEventListener('visibilitychange', () => ciclo.visibilidad());

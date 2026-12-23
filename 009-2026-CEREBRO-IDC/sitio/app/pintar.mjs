@@ -186,6 +186,7 @@ function pintarConsola(doc, consola, hayFoto = true) {
   fijarClase(vacia, 'oculto', consola.sinEventos === null);
   estadoLista(doc).total = consola.filas.length;
   aplicarLimite(doc);
+  pintarConteo(doc, 'flujo', hayFoto ? consola.filas.length : null);
 }
 
 /**

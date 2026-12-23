@@ -39,7 +39,7 @@ async function montar(cuerpo) {
   const c = /** @type {any} */ (control.elementos.get('tk-parcial'));
   const h = inicio.el('home-tk-parcial');
   return {
-    control: { texto: c.textContent, oculto: c.clases.has('oculto'), total: control.elementos.get('tk-hoy-total')?.textContent, ahora: control.elementos.get('tk-ahora')?.textContent },
+    control: { texto: c.textContent, oculto: c.clases.has('oculto'), total: control.elementos.get('rr-hoy')?.textContent, ahora: control.elementos.get('tk-ahora')?.textContent },
     inicio: { texto: h.textContent, oculto: h.classes.has('oculto'), total: inicio.el('home-tk-hoy').textContent, ahora: inicio.el('home-tk-ahora').textContent },
   };
 }

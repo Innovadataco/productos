@@ -188,7 +188,7 @@ test('panel lateral: el filtro por proyecto deja su historial y su detalle; sin 
   const d = crearDocMonitor();
   const m = leer();
   pintarLateral(d.doc, m, null);
-  assert.equal(d.el('mv-hist').hijos.length, 8);
+  assert.equal(d.el('mv-hist').hijos.length, 9);
   assert.equal(d.el('mv-detalle-sec').classes.has('oculto'), true);
   assert.equal(d.el('mv-prog').hijos.length, 3);
   assert.match(d.el('mv-prog').todoElTexto(), /FALLO/);

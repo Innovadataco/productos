@@ -70,7 +70,7 @@ const medir = (page) => page.evaluate(() => {
   return {
     ventana: { ancho: window.innerWidth, alto: window.innerHeight },
     paginaAlto: de.scrollHeight, paginaAncho: de.scrollWidth,
-    pagina: caja('.pagina'), lateral: caja('.lateral'), mapa: caja('#mapa'), consola: caja('#consola'), mensajes: caja('#mensajes'), bandeja: caja('#bandeja'),
+    pagina: caja('.pagina'), lateral: caja('.lateral'), mapa: caja('#mapa'), consola: caja('#tokens'), mensajes: caja('#mensajes'), bandeja: caja('#bandeja'),
     cabecera: caja('.cabecera'), pie: caja('.pie'),
     desborde: [...document.querySelectorAll('.celda, .fila-consola, #grafo')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).map((e) => e.className || e.id),
     cajas: document.querySelectorAll('#grafo g.caja').length,
@@ -157,10 +157,12 @@ test('cambio en vivo 1366 × 768 → 390 × 844 → 1366 × 768: sin recargar, u
   });
 });
 
-test('1366 × 768 con 25 eventos: la consola se desplaza por dentro, la página no, y «Ver más» muestra el resto', async () => {
+test('1366 × 768 con 25 eventos: con el flujo abierto la columna lateral se desplaza por dentro, la página no, y «Ver más» muestra el resto', async () => {
   await conPagina({ ancho: 1366, alto: 768, cuerpo: foto25() }, async ({ page }) => {
+    await page.click('#flujo-boton');
+    await page.waitForFunction(() => { const l = /** @type {HTMLElement} */ (document.querySelector('.lateral')); return l.scrollHeight > l.clientHeight; });
     const m = await medir(page);
-    assert.ok(m.consola.scroll > m.consola.cliente, `la consola no tiene scroll propio: ${altos(m)}`);
+    assert.ok(m.lateral.scroll > m.lateral.cliente, `la columna lateral no tiene scroll propio: ${altos(m)}`);
     assert.ok(m.paginaAlto <= m.ventana.alto + PANTALLA_RESIDUO_PX, `la página se desplaza: ${altos(m)}`);
     assert.equal(await page.locator('.fila-consola:visible').count(), 20);
     assert.equal(await page.isVisible('#ver-mas'), true);

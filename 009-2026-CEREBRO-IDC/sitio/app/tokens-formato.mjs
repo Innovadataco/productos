@@ -54,3 +54,12 @@ export function nombreMes(mes) {
   const m = typeof mes === 'string' ? RE_MES.exec(mes) : null;
   return m === null ? '' : MESES[Number(m[1]) - 1];
 }
+
+/** @param {number} a parte @param {number} b total @returns {string} p. ej. `96,9 %`, `0,62 %`, `< 0,01 %` o `0 %` si no hay total */
+export function formatoPorcentaje(a, b) {
+  if (!(b > 0)) return '0 %';
+  const f = a / b;
+  if (a > 0 && f < 1 / (MIL * 10)) return '< 0,01 %';
+  const texto = (f * 100).toFixed(f < 1 / 100 ? 2 : 1).replace(/\.?0+$/, '').replace('.', ',');
+  return `${texto === '' ? '0' : texto} %`;
+}
