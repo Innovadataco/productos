@@ -164,6 +164,55 @@ describe("la configuración de ejemplo (series-diarias.conf.example)", () => {
     expect(texto).toMatch(/INV_VPS_SUDO[^\n]*(si|no)/);
   });
 
+  // INV-SPEC-24 F3: la clave del destino de ssh es la DEDICADA de «Antes de instalar» (no la de la prueba de restauración) y INV_VPS_SUDO se aclara: con la llave de root va `no`.
+  /** El bloque de comentarios (líneas `#` seguidas) que está justo encima de la asignación de `clave`. */
+  const comentarioDe = (t: string, clave: string): string => {
+    const lineas = t.split("\n");
+    const i = lineas.findIndex((l) => l.startsWith(`${clave}=`));
+    expect(i, `no se encontró ${clave}= en la plantilla`).toBeGreaterThan(-1);
+    const bloque: string[] = [];
+    for (let k = i - 1; k >= 0 && lineas[k]!.startsWith("#"); k--) bloque.unshift(lineas[k]!);
+    return bloque.join("\n");
+  };
+  const violaDestino = (bloque: string): string[] => {
+    const f: string[] = [];
+    if (/la misma/i.test(bloque)) f.push("dice «la misma» (que la prueba de restauración)");
+    if (!/dedicada/i.test(bloque)) f.push("no dice «dedicada»");
+    if (!/Antes de instalar/.test(bloque)) f.push("no remite a «Antes de instalar»");
+    if (!/\bNO\b[^\n]*prueba de restauración/.test(bloque)) f.push("no dice que NO es la de la prueba de restauración");
+    return f;
+  };
+  const violaSudo = (bloque: string): string[] => {
+    const f: string[] = [];
+    if (!/con la llave de root va `no`/.test(bloque)) f.push("no dice que con la llave de root va `no`");
+    if (!/`si`[^\n]*no tiene efecto[^\n]*command=/.test(bloque)) f.push("no dice que `si` no tiene efecto con command= forzado");
+    return f;
+  };
+  const DESTINO_VIEJO = "# OBLIGATORIA · destino de ssh con clave sin passphrase (la misma que usa la prueba de restauración).";
+  const DESTINO_NUEVO = "# OBLIGATORIA · destino de ssh con la clave DEDICADA de «Antes de instalar» (la de instalar-series-diarias.md), NO la de la prueba de restauración.";
+  const SUDO_VIEJO = "# OPCIONAL · si | no (por omisión no): si | no antepone «sudo -n» al comando remoto.";
+  const SUDO_NUEVO = "# OPCIONAL · si | no (por omisión no): con la llave de root va `no`; `si` antepone `sudo -n` y no tiene efecto con command= forzado.";
+
+  it("INV_SSH_DESTINO: el comentario dice que es la clave DEDICADA de «Antes de instalar» y que NO es la de la prueba de restauración (nunca «la misma»)", () => {
+    expect(violaDestino(comentarioDe(texto, "INV_SSH_DESTINO"))).toEqual([]);
+  });
+
+  it("INV_VPS_SUDO: el comentario dice que con la llave de root va `no` y que `si` no tiene efecto con command= forzado", () => {
+    expect(violaSudo(comentarioDe(texto, "INV_VPS_SUDO"))).toEqual([]);
+  });
+
+  it("control negativo de los comentarios de la plantilla: el texto viejo falla, el corregido en memoria pasa; con el comentario real cambiado por el viejo también falla", () => {
+    expect(violaDestino(DESTINO_VIEJO).length).toBeGreaterThanOrEqual(3);
+    expect(violaDestino(DESTINO_NUEVO)).toEqual([]);
+    expect(violaSudo(SUDO_VIEJO).length).toBe(2);
+    expect(violaSudo(SUDO_NUEVO)).toEqual([]);
+    // sobre el texto real: se pone el comentario viejo en lugar del real y la regla lo rechaza
+    const conViejoDestino = texto.replace(comentarioDe(texto, "INV_SSH_DESTINO"), DESTINO_VIEJO);
+    const conViejoSudo = texto.replace(comentarioDe(texto, "INV_VPS_SUDO"), SUDO_VIEJO);
+    expect(violaDestino(comentarioDe(conViejoDestino, "INV_SSH_DESTINO")).length).toBeGreaterThan(0);
+    expect(violaSudo(comentarioDe(conViejoSudo, "INV_VPS_SUDO")).length).toBeGreaterThan(0);
+  });
+
   it("solo trae marcadores: ningún valor real, host, ruta del VPS ni secreto", () => {
     const asignaciones = texto.split("\n").filter((l) => /^INV_[A-Z_]+=/.test(l));
     const marcadores = ["__DESTINO_SSH__", "/__RAIZ_DEL_VPS__", "__CLON_MAC__", "__HOME__"];
@@ -313,6 +362,29 @@ describe("la guía de instalación (instalar-series-diarias.md)", () => {
     const enCuerpo = texto.replace("## 1. Clon dedicado", "- En sshd, PermitRootLogin va en forced-commands-only.\n\n## 1. Clon dedicado");
     expect(enCuerpo).not.toBe(texto);
     expect(violaSshd(enCuerpo).length).toBeGreaterThan(0);
+  });
+
+  /** El punto 5 de «Antes de instalar» («En el Mac»): su línea y las que cuelgan de ella (sangradas o en blanco). */
+  const punto5 = (t: string): string => {
+    const lineas = t.split("\n");
+    const i = lineas.findIndex((l) => l.startsWith("5. **En el Mac.**"));
+    expect(i, "falta el punto «5. **En el Mac.**»").toBeGreaterThan(-1);
+    const bloque = [lineas[i]!];
+    for (let k = i + 1; k < lineas.length && (lineas[k] === "" || lineas[k]!.startsWith(" ")); k++) bloque.push(lineas[k]!);
+    return bloque.join("\n");
+  };
+  const violaPunto5 = (p: string): string[] => (/\bUser root\b/.test(p) ? [] : ["el alias no dice `User root` (el destino de ssh es root)"]);
+
+  it("SPEC-24 · punto 5 («En el Mac»): el destino de ssh es root, con un alias de `~/.ssh/config` que lleva `User root`", () => {
+    expect(violaPunto5(punto5(texto))).toEqual([]);
+    expect(punto5(texto)).toMatch(/IdentitiesOnly yes/);
+  });
+
+  it("SPEC-24 · control negativo del punto 5: sin `User root` falla; con él pasa; el texto real sin él falla", () => {
+    const p = punto5(texto);
+    expect(violaPunto5("5. **En el Mac.** El destino de `ssh` puede ser un alias que fije esa clave dedicada (`IdentityFile`, `IdentitiesOnly yes`).")).toHaveLength(1);
+    expect(violaPunto5("5. **En el Mac.** El destino de `ssh` es root: alias con `User root` e `IdentitiesOnly yes`.")).toEqual([]);
+    expect(violaPunto5(p.split("User root").join("User otro"))).toHaveLength(1);
   });
 
   it("M-2: `npm ci --ignore-scripts` en el clon (no está probado que no haga falta un postinstall; `npx --no-install tsx --version` y la prueba en seco lo confirman); el clon limpio y en un sha verde", () => {
