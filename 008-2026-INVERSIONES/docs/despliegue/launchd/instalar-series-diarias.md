@@ -21,13 +21,17 @@ Marcadores: `__CLON_MAC__` (carpeta del clon dedicado, la que contiene `008-2026
 Estas condiciones se cumplen **antes** de la sección 1. Las pone el **Líder** en el VPS y en el Mac; **esa configuración del VPS NO la hace este PR** (ni el desarrollo): aquí solo queda dicha. No se verificó contra el VPS real (no se tocó).
 
 1. **Quién hace cumplir el alcance.** El alcance de D-040, solo `importar-series`, hoy lo hacen cumplir el script y los textos (su candado estático y las pruebas), no el servidor: `cargar-prod.sh` acepta cualquiera de sus comandos de la vía B.
-2. **Clave SSH dedicada para esta tarea.** Antes de instalar la tarea, el Líder pone en el VPS una clave SSH dedicada (sin passphrase y sin agente, distinta de la de la prueba de restauración) con esta línea en `authorized_keys` del usuario de destino, detrás de `restrict,command=` y seguida de la clave pública dedicada:
+2. **Clave SSH dedicada para esta tarea.** Antes de instalar la tarea, el Líder pone en el VPS una clave SSH dedicada (sin passphrase y sin agente, distinta de la de la prueba de restauración) con esta línea en `authorized_keys` de root, detrás de `restrict,command=` y seguida de la clave pública dedicada:
    ```text
-   restrict,command="<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series" <clave pública dedicada>
+   restrict,command="/usr/bin/timeout -k 30 <N> <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series" <clave pública dedicada>
    ```
-   Con `command=` el servidor ejecuta siempre esa línea y descarta lo que el cliente pida. Si `INV_VPS_SUDO=si`, la línea lleva `sudo -n ` delante del comando (`command="sudo -n <raíz-del-vps>/…/cargar-prod.sh importar-series"`).
-3. **Sudoers, si hace falta `sudo`.** Una línea de sudoers `NOPASSWD` exacta solo para ese comando y ese argumento (la ruta completa de `cargar-prod.sh` seguida de `importar-series`), sin comodines ni otros comandos.
-4. **Por qué.** Con la clave de la prueba de restauración (sin restricción), cualquier proceso del usuario del Mac podría correr otros comandos de la vía B (decretos, Trii…) y, con `INV_VPS_SUDO=si`, con `sudo -n`. La clave dedicada con `restrict,command=` lo cierra en el servidor.
+   Con `command=` el servidor ejecuta siempre esa línea y descarta lo que el cliente pida; el `timeout` corta la sesión que no termina y deja libres los candados del VPS. Reemplace `<N>` y `<raíz-del-vps>` con los signos `<>` antes de pegar la línea. `<N>` lo fija el Líder midiendo (la carga de series dura más que la de esperados) y lo anota en el ESTADO privado; la cifra no va a este repo. La línea no restringe por dirección de origen, porque la del Mac cambia.
+3. **Sin `sudo`, y lo que comparte con la llave de esperados.** Esta llave va en root y no usa `sudo`, así que `INV_VPS_SUDO=no`. Lo demás es igual que en la guía de esperados ([`instalar-esperados-diarios.md`](instalar-esperados-diarios.md), sección «Antes de instalar»), a la que se remite en vez de copiarla:
+   - El `-k 30` solo respalda a bash; lo que cierra el contenedor es la trampa de TERM de `docker/migrador/cargar.sh`, que vigila una prueba.
+   - El árbol desde `/` hasta `scripts/` es de root, sin escritura de grupo ni otros y sin enlaces simbólicos.
+   - Los archivos de `008-2026-INVERSIONES` que root ejecuta o lee son de root y sin escritura de grupo ni otros.
+   - `ClientAlive` y el endurecimiento de sshd son de la capa común del Líder y no bloquean esta SPEC.
+4. **Por qué.** Con la clave de la prueba de restauración (sin restricción), cualquier proceso del usuario del Mac podría correr otros comandos de la vía B (decretos, Trii…). La clave dedicada con `restrict,command=` lo cierra en el servidor.
 5. **En el Mac.** El destino de `ssh` (`INV_SSH_DESTINO`) puede ser un alias de `~/.ssh/config` que fije esa clave dedicada (`IdentityFile`, `IdentitiesOnly yes`); es una sugerencia, no está probada aquí.
 
 ## 0. Antes de empezar
@@ -161,5 +165,6 @@ Lo demás (clon, `~/.config/inv-008/series-diarias.conf`, la carpeta de estado y
 - **IPC de diciembre:** el nombre del anexo del DANE para diciembre (`dic`) **no está verificado**; ene a nov de 2026 sí. Si aparece un 404 persistente en enero para el mes de diciembre, se revisa la abreviatura antes de culpar al DANE.
 
 ---
+> v1.2 · 2026-12-23 · 00:08 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-timeout`) · INV-SPEC-24: la línea de `authorized_keys` de la llave de las series lleva `/usr/bin/timeout -k 30 <N>` (marcador, sin cifra), va en root, sin `sudo` ni sudoers; lo común remite a la guía de esperados
 > v1.1 · 2026-12-21 · 00:43 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-mac`) · revisión del PR 2 (code-reviewer y security-reviewer): condiciones antes de instalar (clave SSH dedicada con `restrict,command`, sudoers exacto), `npm ci --ignore-scripts`, carpetas 700, PATH reducido a node 22, `/usr/bin` y `/bin` y `Umask` 63, rc=3 = «revisar si entró todo» (no se anota), el log solo trae rc y conteos de la salida remota, corrida colgada, BanRep sin enfriamiento, 404 del IPC pasado el día 20
 > v1.0 · 2026-12-21 · 00:25 (-05) · Inversiones · Desarrollo Inv (`work/inv-series-mac`) · guía de instalación de la tarea diaria de series (D-040): clon fijo, configuración 600, prueba en seco, plist, launchctl, salidas y advertencias
