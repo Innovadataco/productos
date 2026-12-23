@@ -1,0 +1,21 @@
+#!/bin/bash
+# `stat` «GNU» de las pruebas del puente de esperados (INV-SPEC-23): no hay Linux en el Mac de desarrollo y el CI es ubuntu-latest, así que este directorio, antepuesto al PATH
+# con INV_PRUEBA_PATH_EXTRA=<este directorio>, hace que el script y las pruebas vean un `stat` que solo entiende la forma GNU (`-c FORMATO ruta`) y que FALLA ante las formas BSD
+# (`-f '%m'`, `-f '%Lp'`: en GNU `-f` es «filesystem», no un formato). Traduce lo mínimo a lo que sí corre aquí (el stat de macOS): %a, %Y, %u, %U. Nunca se usa en producción.
+real=/usr/bin/stat
+if [ "${1:-}" != "-c" ] || [ $# -lt 3 ]; then
+  echo "stat: opción no admitida (shim GNU de pruebas; las formas BSD fallan como en GNU): $*" >&2
+  exit 1
+fi
+formato="$2"
+shift 2
+case "$formato" in
+  %a) exec "$real" -f '%Lp' "$@" ;;
+  %Y) exec "$real" -f '%m' "$@" ;;
+  %u) exec "$real" -f '%u' "$@" ;;
+  %U) exec "$real" -f '%Su' "$@" ;;
+  *)
+    echo "stat: formato no admitido por el shim GNU de pruebas: $formato" >&2
+    exit 1
+    ;;
+esac

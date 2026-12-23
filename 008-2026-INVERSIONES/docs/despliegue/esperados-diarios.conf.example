@@ -1,0 +1,32 @@
+# Inversiones 008 · configuración de scripts/esperados-diarios-mac.sh (puente diario de recalcular-esperados desde el Mac, D-043).
+#
+# Se copia a ~/.config/inv-008/esperados-diarios.conf (o a la ruta de INV_ESPERADOS_CONF del plist) y va FUERA del repo, con
+# modo 600 y del usuario que corre la tarea: el script se niega si es más abierta, si es un enlace o si no es del usuario.
+# Lista blanca de claves y de caracteres: nunca se ejecuta. Una clave repetida o una desconocida sale con 2. Sin comillas ni $.
+# Este ejemplo solo trae MARCADORES, no valores reales (el repo es público); los reales están en el ESTADO privado de la gestión.
+
+# OBLIGATORIA · destino de ssh (el alias propio de esta llave, distinto del de las series).
+INV_SSH_DESTINO=__DESTINO_SSH__
+
+# OBLIGATORIA · raíz de 008 en el VPS.
+INV_RAIZ_VPS=/__RAIZ_DEL_VPS__
+
+# OBLIGATORIA · clon dedicado del Mac (la carpeta que contiene 008-2026-INVERSIONES).
+INV_CLON_MAC=__CLON_MAC__
+
+# OPCIONAL · si | no (por omisión no): `si` antepone `sudo -n` al comando remoto.
+INV_VPS_SUDO=no
+
+# OBLIGATORIA · correo del dueño (viaja solo en el sobre, nunca en el log).
+INV_ESPERADOS_EMAIL=__CORREO_DEL_DUENO__
+
+# OBLIGATORIA · carpeta de estado (ultima_corrida, ultimo_resultado).
+INV_ESPERADOS_ESTADO_DIR=__HOME__/.local/state/inv-008-esperados
+
+# OBLIGATORIA · log local, una línea por evento y rotado a 1 MiB.
+INV_ESPERADOS_LOG=__HOME__/Library/Logs/inv-008/esperados-diarios.log
+
+# OPCIONALES · topes del seco limpio, enteros de 0 a 200. Los valores de este ejemplo (3, 20, 20) son ficticios.
+INV_ESPERADOS_TOPE_NUEVOS=3
+INV_ESPERADOS_TOPE_VERSIONES=20
+INV_ESPERADOS_TOPE_PROVISIONALES=20

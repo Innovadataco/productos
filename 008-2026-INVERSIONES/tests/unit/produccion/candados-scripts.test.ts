@@ -35,8 +35,9 @@ const SCRIPTS = [
 // Scripts que corren en el Mac (no en el VPS). series-diarias-mac.sh NO va en SCRIPTS: no carga produccion-comun.sh (corre
 // bajo launchd con su propia configuración y no toca Docker ni el árbol del VPS), y la prueba «todo script de producción
 // carga produccion-comun.sh» lo exige de todos los de SCRIPTS. Aquí se le aplican las mismas reglas de arriba más mac-launchd;
-// su candado propio (texto, opciones de curl, comando fijo de SSH, umask) está en series-diarias-mac.candado.test.ts.
-const SCRIPTS_MAC = ["scripts/series-diarias-mac.sh", "scripts/armar-sobre.sh"];
+// su candado propio (texto, opciones de curl, comando fijo de SSH, umask) está en series-diarias-mac.candado.test.ts. Lo mismo vale para
+// esperados-diarios-mac.sh (INV-SPEC-23), cuyo candado propio es esperados-diarios-mac.candado.test.ts.
+const SCRIPTS_MAC = ["scripts/series-diarias-mac.sh", "scripts/esperados-diarios-mac.sh", "scripts/armar-sobre.sh"];
 const MAC_LAUNCHD = /\blaunchctl\b|\bosascript\b|LaunchAgents|\btg\.sh\b|api\.telegram\.org|TELEGRAM_BOT_TOKEN/;
 
 type Hallazgo = { regla: string; linea: number; texto: string };

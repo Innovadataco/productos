@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Inversiones 008: puente diario de recalcular-esperados desde el Mac (INV-SPEC-23, decision D-043 de Jelk).
+  Plantilla con marcadores. La guia instalar-esperados-diarios.md (misma carpeta) la convierte en el plist real con sed:
+    __CLON_MAC__  carpeta del clon dedicado (la que contiene 008-2026-INVERSIONES)
+    __HOME__      carpeta personal del usuario que corre la tarea
+  Una vez al dia, TODOS los dias, a las 19:45 hora local del Mac (hora de Colombia): fuera de la ventana de Lider y despues de las series y de la TRM.
+  No corre al cargarse ni se reinicia sola. Sin claves ni datos privados: la configuracion privada vive fuera del repo (INV_ESPERADOS_CONF, modo 600).
+  El PATH solo trae /usr/bin y /bin. Umask 63 (decimal; es 077 en octal): los .out.log y .err.log que crea launchd quedan en modo 600.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.idc.inv008.esperados-diarios</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__CLON_MAC__/008-2026-INVERSIONES/scripts/esperados-diarios-mac.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__CLON_MAC__</string>
+
+  <key>Umask</key>
+  <integer>63</integer>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin</string>
+    <key>INV_ESPERADOS_CONF</key>
+    <string>__HOME__/.config/inv-008/esperados-diarios.conf</string>
+  </dict>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>19</integer>
+    <key>Minute</key>
+    <integer>45</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/inv-008/esperados-diarios.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/inv-008/esperados-diarios.err.log</string>
+</dict>
+</plist>
