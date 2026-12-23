@@ -449,12 +449,45 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
     expect(s).toMatch(/antes de (poner|agregar|añadir) la llave/i);
   });
 
-  it("M2: el usuario de ssh de esta llave es root y `PermitRootLogin` va en `forced-commands-only` (o `prohibit-password`)", () => {
+  it("M2: el usuario de ssh de esta llave es root, y el árbol se comprueba con `namei -l` y con el `find` de los archivos que root ejecuta o lee", () => {
     const s = seccion("## Antes de instalar (condiciones)");
     expect(s).toMatch(/usuario de ssh[^\n]*root|root[^\n]*usuario de ssh/i);
-    expect(s).toMatch(/PermitRootLogin/);
-    expect(s).toMatch(/forced-commands-only/);
-    expect(s).toMatch(/prohibit-password/);
+    expect(s).toMatch(/namei -l/);
+    expect(s).toMatch(/find <raíz-del-vps>\/repo\/008-2026-INVERSIONES/);
+  });
+
+  // F7 (decisión del Líder): la guía NO exige ni recomienda tocar `PermitRootLogin` (`forced-commands-only` bloquearía su acceso de operación como root sin command= y los despliegues):
+  // la restricción va POR LLAVE (`restrict,command=` en authorized_keys). Se vigila el CUERPO de la guía; las líneas de pie `> v…` son historial y no cuentan.
+  const sinPie = (texto: string): string =>
+    texto
+      .split("\n")
+      .filter((l) => !l.startsWith("> v"))
+      .join("\n");
+  const PROHIBIDO_DE_SSHD = /PermitRootLogin|forced-commands-only|prohibit-password|Prefiera/;
+  const violaSshd = (texto: string): string[] => sinPie(texto).split("\n").filter((l) => PROHIBIDO_DE_SSHD.test(l));
+
+  it("F7: el cuerpo de la guía no menciona `PermitRootLogin`, `forced-commands-only`, `prohibit-password` ni «Prefiera»", () => {
+    expect(violaSshd(texto), "líneas de la guía que tocan PermitRootLogin").toEqual([]);
+  });
+
+  it("F7 · control negativo: un texto de guía que sí lo trae falla la regla; uno sin ello, o con ello solo en una línea de pie `> v…`, pasa", () => {
+    expect(violaSshd("# Guía\nEn sshd, `PermitRootLogin` va en `forced-commands-only`.\n")).toHaveLength(1);
+    expect(violaSshd("# Guía\nPrefiera `forced-commands-only`.\n")).toHaveLength(1);
+    expect(violaSshd("# Guía\nSe acepta `prohibit-password`.\n")).toHaveLength(1);
+    expect(violaSshd("# Guía\nLa restricción va por llave: `restrict,command=`.\n")).toEqual([]);
+    expect(violaSshd("# Guía\ncuerpo\n---\n> v1.3 · tras el pase: `forced-commands-only` ya no se pide (PermitRootLogin queda como está)\n")).toEqual([]);
+  });
+
+  it("F7 · mutante: agregar al texto real la frase «PermitRootLogin va en forced-commands-only» (en el cuerpo) hace fallar la regla; en el pie no", () => {
+    const enCuerpo = texto.replace("## 1. Clon dedicado", "- En sshd, PermitRootLogin va en forced-commands-only.\n\n## 1. Clon dedicado");
+    expect(enCuerpo).not.toBe(texto);
+    expect(violaSshd(enCuerpo).length).toBeGreaterThan(0);
+    expect(violaSshd(`${texto}\n> v9.9 · PermitRootLogin va en forced-commands-only (historial)\n`)).toEqual(violaSshd(texto));
+  });
+
+  it("F7: dice en una frase que ClientAlive y el endurecimiento de sshd son de la capa común del Líder y no bloquean esta SPEC", () => {
+    const frases = sinPie(texto).split(/(?<=[.!?])\s+/);
+    expect(frases.some((f) => /ClientAlive/.test(f) && /capa común/.test(f) && /no bloquean/.test(f)), "ninguna frase junta ClientAlive, «capa común» y «no bloquean»").toBe(true);
   });
 
   it("B1: avisa que se reemplacen `<N>` y `<raíz-del-vps>`, CON los signos `<>`, antes de pegar la línea (la línea exacta no cambia)", () => {
