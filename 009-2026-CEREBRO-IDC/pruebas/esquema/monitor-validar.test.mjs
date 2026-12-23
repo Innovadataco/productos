@@ -1,4 +1,4 @@
-// Validador portable de `monitor.json` (esquema `monitor-3`) y del historial del monitor. Datos inventados.
+// Validador portable de `monitor.json` (esquema `monitor-4`) y del historial del monitor. Datos inventados.
 import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -45,8 +45,8 @@ test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, e
 });
 
 test('esquema distinto (incluida la foto cerebro-2) da ESQUEMA', () => {
-  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
-  assert.equal(MONITOR_VERSION, 'monitor-3');
+  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', 'monitor-3', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+  assert.equal(MONITOR_VERSION, 'monitor-4');
 });
 
 test('listas cerradas: etapa, estado, area, origen, tipo de evento y estado de programada fuera de la lista dan LISTA', () => {
@@ -342,7 +342,7 @@ test('validador monitor-3: acepta tokens completos, «calculando» y null; recha
   // privacidad de la forma: ningún campo de más (sesión, ruta, proyecto, modelo)
   for (const extra of ['sesion', 'proyecto', 'modelo', 'ruta', 'id']) assert.equal(codigo(tokens((t) => ({ ...t, [extra]: 'x' }))), 'CAMPO', extra);
   assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, modelo: 'x' } }))), 'CAMPO');
-  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato']);
 });
 
 test('validador monitor-3 · sin_leer (v0.4.3): entero ≥ 0, obligatorio con cifras y ausente en «calculando»', () => {
