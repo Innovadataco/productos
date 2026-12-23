@@ -165,3 +165,65 @@ test('M4: el borde de la ventana de alertas: una hora de hace 7 días justos (16
     assert.equal(t.por_rol.dias.find((d) => d.fecha === '2026-12-10').roles.lider[0], 5);
   });
 });
+
+/** Escenario de enero con diciembre en un archivo aparte (modificado en diciembre, que el mes en curso no lee) y la historia al 17-12. */
+function escenarioEnero(raiz) {
+  const proyectos = path.join(raiz, 'proyectos');
+  fs.mkdirSync(proyectos);
+  montar(proyectos, [{ conv: 'conv-d', lineas: [resp('conv-d', instante(20, 9, 5), 'd20', 5)] }], instante(20, 12, 0));
+  montar(proyectos, [{ conv: 'conv-l', lineas: [resp('conv-l', instante(1, 8, 5, 1, 2027), 'e01', 4), resp('conv-l', instante(31, 8, 5, 1, 2027), 'e31', 6)] }], instante(31, 12, 0, 1, 2027));
+  const rutas = { historia: path.join(raiz, 'dia.jsonl'), historiaHora: path.join(raiz, 'hora.jsonl') };
+  fs.writeFileSync(rutas.historia, fila('2026-12-10', 1) + fila('2026-12-17', 2), { mode: 0o600 });
+  fs.writeFileSync(rutas.historiaHora, hora('2026-12-17T09', 2), { mode: 0o600 });
+  return { proyectos, rutas, ilegible: path.join(proyectos, 'proyecto-inventado-uno', 'conv-d.jsonl') };
+}
+const hasta = async (contador, ahora) => {
+  let t = await contador.leer(ahora, CTX);
+  for (let i = 0; i < 100 && (t === null || t.calculando === true); i += 1) { await new Promise((r) => { setTimeout(r, 5); }); t = await contador.leer(ahora, CTX); }
+  return t;
+};
+
+test('MEDIO: un hueco pendiente sigue pendiente al cambiar el mes con el residente arriba (previo no lo da por recuperado) y se recupera después', async () => {
+  await conTemporal(async (raiz) => {
+    const { proyectos, rutas, ilegible } = escenarioEnero(raiz);
+    const reloj = { ahora: instante(2, 10, 30, 1, 2027) };
+    const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, ...rutas });
+    fs.chmodSync(ilegible, 0o000);
+    try {
+      await contador.esperarPrimeraPasada();
+      await contador.leer(reloj.ahora, CTX);
+      assert.equal(filasDe(rutas.historia).length, 2, 'todo enero: la recuperación falla y no se cierra nada');
+      reloj.ahora = instante(1, 10, 30, 2, 2027); // llega febrero con el residente arriba y el permiso aún roto
+      await hasta(contador, reloj.ahora);
+      assert.equal(filasDe(rutas.historia).length, 2, 'con el hueco pendiente, el cambio de mes tampoco cierra enero de memoria');
+      fs.chmodSync(ilegible, 0o600);
+      reloj.ahora += 11 * MINUTO;
+      await hasta(contador, reloj.ahora);
+    } finally {
+      fs.chmodSync(ilegible, 0o600);
+      contador.detener();
+    }
+    const fechas = filasDe(rutas.historia).map((f) => f.fecha);
+    assert.deepEqual(fechas.slice(2, 4), ['2026-12-20', '2027-01-01'], 'diciembre se recupera aunque ya haya cambiado el mes');
+    assert.equal(fechas.at(-1), '2027-01-31');
+  });
+});
+
+test('BAJO 1: si la lectura sale bien pero la ESCRITURA de la historia falla, no se da por recuperado: no cierra el mes en curso y reintenta', async () => {
+  await conTemporal(async (raiz) => {
+    const { proyectos, rutas } = escenarioEnero(raiz);
+    const dias0 = leerTexto(rutas.historia);
+    const reloj = { ahora: instante(2, 10, 30, 1, 2027) };
+    const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, ...rutas });
+    fs.chmodSync(rutas.historia, 0o644); // la historia no se escribe con permisos para otros
+    try {
+      await contador.esperarPrimeraPasada();
+      await contador.leer(reloj.ahora, CTX);
+      assert.equal(leerTexto(rutas.historia), dias0);
+      fs.chmodSync(rutas.historia, 0o600);
+      reloj.ahora += 11 * MINUTO;
+      await contador.leer(reloj.ahora, CTX);
+    } finally { contador.detener(); }
+    assert.deepEqual(filasDe(rutas.historia).slice(2).map((f) => f.fecha), ['2026-12-20', '2027-01-01'], 'el reintento lo escribe');
+  });
+});

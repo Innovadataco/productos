@@ -13,7 +13,6 @@ import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
 import { MONITOR_TOKENS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 
-const MIL = 1000;
 const instante = (dia, hora, minuto = 0, mes = 12) => instanteBogota({ anio: 2026, mes, dia, hora, minuto });
 const AHORA = instante(17, 23, 59);
 

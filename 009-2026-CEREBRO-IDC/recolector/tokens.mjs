@@ -63,7 +63,7 @@ const cederTurno = () => new Promise((resolver) => { setImmediate(resolver); });
  *   `presupuestoSeguimiento`: los bytes que lee cada lectura de seguimiento (las pruebas lo bajan); `historia` y `historiaHora`: las rutas de la historia por dia (`--historia-tokens`) y por hora (`--historia-hora`), o `null`; `umbral`: el N de las alertas (`--alerta-veces`); `rss`: la sonda de memoria (las pruebas)
  */
 export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar = cederTurno, registrar = () => {}, historia = null, historiaHora = null, umbral = UMBRAL_POR_OMISION, rss, presupuestoSeguimiento = PRESUPUESTO_SEGUIMIENTO_BYTES } = {}) {
-  const e = { sinLeer: 0, agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cortada: false, previo: null, podadoEn: null, vista: null, recuperadoMes: null, intentoRecuperarMs: null, ultimoContexto: {}, cola: Promise.resolve() };
+  const e = { sinLeer: 0, agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cortada: false, previo: null, huecoPendiente: false, podadoEn: null, vista: null, recuperadoMes: null, intentoRecuperarMs: null, ultimoContexto: {}, cola: Promise.resolve() };
 
   const reiniciar = (ahoraMs) => {
     const { anio, mes } = paredBogota(ahoraMs);
@@ -130,10 +130,12 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
       e.previo = null;
       const dias = h.ok && historia !== null && base.completoDesde !== null ? base : null;
       const horas = horasLeidas?.ok === true ? horasLeidas.valor : null;
-      if (previo !== null) e.recuperadoMes = claveMes(ahoraMs);
+      // Con `previo` (el residente vio el cambio de mes) el mes anterior se cierra de memoria, pero un hueco que no se pudo escribir antes sigue pendiente.
+      const desdeMemoria = previo !== null && !e.huecoPendiente;
+      if (desdeMemoria) e.recuperadoMes = claveMes(ahoraMs);
       // Con un hueco de meses anteriores que NO se pudo escribir, no se cierra nada del mes en curso: la ultima fila de la historia pasaria a ser del mes
       // nuevo y el hueco quedaria oculto para siempre. Se reintenta cada `REINTENTO_RECUPERAR_MS`.
-      const alDia = previo !== null || (await recuperar(ahoraMs, contexto, { dias, horas }));
+      const alDia = desdeMemoria || (await recuperar(ahoraMs, contexto, { dias, horas }));
       const vista = e.vista;
       e.vista = t.hoy.fecha;
       if (alDia && dias !== null) await cerrarDias(t, dias, previo, vista);
@@ -164,9 +166,10 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
    * @returns {Promise<boolean>} `false` si hay un hueco que aun no se pudo escribir (el que llama no cierra dias ni horas del mes en curso); `true` si no hay hueco o ya se escribio
    */
   async function recuperar(ahoraMs, contexto, { dias, horas }) {
-    if (e.recuperadoMes === claveMes(ahoraMs) || (dias === null && horas === null)) return true;
+    if (e.recuperadoMes === claveMes(ahoraMs) || (dias === null && horas === null)) { e.huecoPendiente = false; return true; }
     const huecos = huecosDeMesesAnteriores({ ahoraMs, historiaDias: dias ?? SIN_HISTORIA, historiaHora: horas });
-    if (huecos.dias === null && huecos.horas === null) { e.recuperadoMes = claveMes(ahoraMs); return true; }
+    if (huecos.dias === null && huecos.horas === null) { e.recuperadoMes = claveMes(ahoraMs); e.huecoPendiente = false; return true; }
+    e.huecoPendiente = true; // hay hueco: queda pendiente hasta escribirlo (aunque el mes cambie con el residente arriba)
     if (e.intentoRecuperarMs !== null && ahoraMs - e.intentoRecuperarMs < REINTENTO_RECUPERAR_MS) return false;
     e.intentoRecuperarMs = ahoraMs;
     const falta = await recuperarHuecos({ proyectos, ahoraMs, contexto, historiaDias: dias ?? SIN_HISTORIA, historiaHora: horas, ...(rss === undefined ? {} : { rss }) });
@@ -175,6 +178,7 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
       && (horas !== null && falta.horas.length > 0 ? await agregarHoras(historiaHora, falta.horas) : { ok: true }).ok;
     if (!escrito) { registrar(AVISO_TOKENS); return false; }
     e.recuperadoMes = claveMes(ahoraMs);
+    e.huecoPendiente = false;
     return true;
   }
 
