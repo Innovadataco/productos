@@ -24,8 +24,8 @@ La llave de las series (`importar-series`) NO se toca. Esta es una llave nueva, 
 
 Antes de poner la llave, en el VPS:
 
-- **Usuario de ssh y sshd.** El usuario de ssh de esta llave es `root` (las llaves van en root). En sshd, `PermitRootLogin` va en `forced-commands-only` (o `prohibit-password`).
-- **Árbol de root.** Antes de poner la llave, compruebe con `namei -l` que el árbol desde `/` hasta `<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts` es de root, sin escritura de grupo ni otros y sin enlaces simbólicos.
+- **Usuario de ssh y sshd.** El usuario de ssh de esta llave es `root` (las llaves van en root). En sshd, `PermitRootLogin` va en `forced-commands-only` (o `prohibit-password`). Prefiera `forced-commands-only`: bloquea las llaves de root que no llevan `command=` (es un cambio operativo, avise antes); `prohibit-password` no restringe a las demás llaves de root.
+- **Árbol de root.** Antes de poner la llave, compruebe con `namei -l` que el árbol desde `/` hasta `<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts` es de root, sin escritura de grupo ni otros y sin enlaces simbólicos. Lo mismo vale para los archivos de `008-2026-INVERSIONES` que root ejecuta o lee, no solo para las carpetas del camino: `find <raíz-del-vps>/repo/008-2026-INVERSIONES \( ! -user root -o -perm /022 \)` no debe listar nada.
 
 1. **Se crea una clave SSH dedicada a esperados**, sin passphrase y sin agente. Se agrega en `authorized_keys` de root, en una sola línea, con la forma siguiente (la clave pública dedicada va al final).
 
@@ -40,8 +40,9 @@ Antes de poner la llave, en el VPS:
    **Nota:** no se usa `sudo` en esta llave (las llaves van en root), así que `INV_VPS_SUDO=no`.
 
 2. **Mitigación del riesgo de sesión colgada.** Una llave robada puede abrir una sesión y no enviar nada, y así retener los candados del VPS. Esto lo verificó el Líder en el VPS, 22-12:
-   - el `timeout` de la línea `command=` alcanza al grupo y el candado queda libre;
-   - en sshd, `ClientAliveInterval 30` y `ClientAliveCountMax 4`.
+   - el `timeout` de la línea `command=` alcanza al grupo y el candado queda libre.
+
+   Lo que el Líder aplica al instalar (todavía no está puesto): la línea `command=` con el `timeout` y, en sshd, `ClientAliveInterval 30` y `ClientAliveCountMax 4`.
 
    Con eso, el riesgo queda mitigado en el servidor por el Líder (timeout en command= y ClientAlive) una vez aplicado. ClientAlive cubre la sesión que no envía nada; el timeout cubre el resto. ClientAlive en sshd afecta a todas las sesiones: es decisión del Líder.
 
@@ -190,5 +191,6 @@ git -C "$CLON" status --short
 Después, repetir la prueba en seco de la sección 3. El plist y la configuración no cambian al actualizar el clon, porque apuntan a la carpeta y no a un sha.
 
 ---
+> v1.3 · 2026-12-22 · 22:31 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · tras el pase final de seguridad: `forced-commands-only` bloquea las llaves de root sin `command=`, los archivos del árbol también son de root, y qué verificó el Líder frente a lo que aplica al instalar
 > v1.2 · 2026-12-22 · 22:09 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · F5c: condiciones de root (árbol, sshd, alias `User root`), marcadores en la línea de la llave, mitigación del VPS, `cp -n`, timeout a mitad de `--aplicar` y residuo del sobre
 > v1.1 · 2026-12-22 · 21:28 (-05) · Inversiones · Desarrollo Inv (`work/inv-SPEC-23-puente-esperados`) · guía de instalación del puente diario de recalcular-esperados (D-043): condiciones antes de instalar (llave sin sudo, mitigación de la sesión colgada), clon fijo, configuración 600, prueba en seco, plist, launchctl y salidas
