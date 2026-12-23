@@ -32,6 +32,10 @@ const CLAVES_PERMITIDAS_DEL_PLIST = new Set([
   "StandardErrorPath",
   "Umask",
 ]);
+// INV-SPEC-24 (ROJO): la llave de las series va en root, SIN sudo, con `timeout` dentro del `command=` (cierra el bloqueo de los candados con la llave robada). `<N>` es un MARCADOR:
+// lo fija el Líder midiendo y la cifra no va al repo. Constantes propias de esta prueba (no se importa nada de la prueba de esperados).
+const COMANDO_SERIES = "/usr/bin/timeout -k 30 <N> <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series";
+const LINEA_SERIES = `restrict,command="${COMANDO_SERIES}" <clave pública dedicada>`;
 const SECRETOS = /\btoken\b|\bpassw|\bsecret|credential|api[_-]?key|BEGIN [A-Z ]*PRIVATE|ssh-(rsa|ed25519)|\bghp_|DATABASE_URL|INV_[A-Z_]*(KEY|CLAVE|SECRET)/i;
 const hayPlutil = spawnSync("plutil", ["-help"], { encoding: "utf8" }).error === undefined;
 
@@ -237,7 +241,7 @@ describe("la guía de instalación (instalar-series-diarias.md)", () => {
     expect(texto).toMatch(/node --version[^\n]*v22|v22[^\n]*node --version/);
   });
 
-  it("M-1: «Antes de instalar (condiciones)»: D-040 lo hacen cumplir el script y los textos, NO el servidor; clave SSH dedicada con restrict,command en authorized_keys; sudoers exacto; no lo hace este PR", () => {
+  it("M-1: «Antes de instalar (condiciones)»: D-040 lo hacen cumplir el script y los textos, NO el servidor; clave SSH dedicada con la línea EXACTA restrict,command con `timeout` en authorized_keys de root, sin sudo; no lo hace este PR", () => {
     const i = texto.indexOf("## Antes de instalar (condiciones)");
     expect(i, "falta la sección «Antes de instalar (condiciones)»").toBeGreaterThan(-1);
     const sig = texto.indexOf("\n## ", i + 5);
@@ -246,15 +250,69 @@ describe("la guía de instalación (instalar-series-diarias.md)", () => {
     expect(seccion).toMatch(/no el servidor/);
     expect(seccion).toMatch(/clave SSH dedicada/);
     expect(seccion).toContain("authorized_keys");
-    expect(seccion).toContain('restrict,command="<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series"');
-    expect(seccion).toMatch(/sudoers/);
-    expect(seccion).toMatch(/NOPASSWD/);
-    expect(seccion).toMatch(/exacta[^\n]*(comando|argumento)/);
+    // la línea exacta, completa y sola en su renglón (no una línea que la contenga entre otras cosas)
+    expect(seccion.split("\n").map((l) => l.trim())).toContain(LINEA_SERIES);
+    expect(seccion).toContain(LINEA_SERIES);
+    // la llave va en root y SIN sudo: ni variante con `sudo -n`, ni sudoers, ni NOPASSWD; INV_VPS_SUDO=no
+    expect(seccion).not.toMatch(/sudoers|NOPASSWD|sudo -n/);
+    expect(seccion).toMatch(/INV_VPS_SUDO=no/);
+    expect(seccion).toMatch(/authorized_keys[^\n]*\broot\b|\broot\b[^\n]*authorized_keys/);
     expect(seccion).toMatch(/clave de la prueba de restauración[^\n]*sin restricción/);
     expect(seccion).toMatch(/otros comandos de la vía B/);
     expect(seccion).toMatch(/NO la hace este PR/);
     // La sección va ANTES de la instalación (antes del clon, sección 1).
     expect(i).toBeLessThan(texto.indexOf("## 1. Clon dedicado"));
+  });
+
+  it("SPEC-24 · la línea de authorized_keys lleva `timeout` con `<N>` como MARCADOR (sin cifra), sin sudo y sin from=; en ninguna parte de la guía hay una línea command= de otra forma", () => {
+    expect(texto).not.toMatch(/timeout -k 30 \d+/);
+    expect(texto).not.toMatch(/restrict,[^\n]*from=|command=[^\n]*from=|from="/);
+    expect(texto).not.toMatch(/command="[^"]*sudo/);
+    const comandos = [...texto.matchAll(/command="([^"]*)"/g)].map((m) => m[1]!).filter((c) => c.includes("cargar-prod.sh"));
+    expect(comandos.length).toBeGreaterThanOrEqual(1);
+    for (const c of comandos) expect(c).toBe(COMANDO_SERIES);
+    // control negativo: con una cifra en lugar de `<N>` la regla de «sin cifra» se dispara
+    expect(LINEA_SERIES.replace("<N>", "600")).toMatch(/timeout -k 30 \d+/);
+    expect(LINEA_SERIES).not.toMatch(/timeout -k 30 \d+/);
+  });
+
+  it("SPEC-24 · remisión: la sección enlaza `instalar-esperados-diarios.md` y trae las tres ideas cortas (signos <> al reemplazar; `-k 30` solo respalda a bash y la trampa de TERM cierra el contenedor; árbol y archivos de root); NO copia los párrafos largos", () => {
+    const i = texto.indexOf("## Antes de instalar (condiciones)");
+    expect(i).toBeGreaterThan(-1);
+    const sig = texto.indexOf("\n## ", i + 5);
+    const seccion = texto.slice(i, sig === -1 ? undefined : sig);
+    expect(seccion).toContain("instalar-esperados-diarios.md");
+    expect(seccion).toMatch(/reemplace[^\n]*<N>[^\n]*<raíz-del-vps>[^\n]*(con los signos|incluidos los signos)[^\n]*`?<>`?[^\n]*antes de pegar la línea/i);
+    expect(seccion).toMatch(/-k 30`?[^\n]*(solo|únicamente) respalda[^\n]*bash/i);
+    expect(seccion).toMatch(/lo que cierra el contenedor es la trampa de TERM/);
+    expect(seccion).toMatch(/árbol[^\n]*\broot\b/i);
+    expect(seccion).toMatch(/archivos de `?008-2026-INVERSIONES`?[^\n]*\broot\b/);
+    // los párrafos largos viven en la guía de esperados: aquí no se copian
+    expect(texto).not.toMatch(/namei -l|find <raíz-del-vps>|trap 'terminar TERM'/);
+  });
+
+  // F7 (decisión del Líder, 22-12): la guía NO exige ni nombra `PermitRootLogin`: la restricción va POR LLAVE (`restrict,command=`). Se vigila el CUERPO; las líneas de pie `> v…` son historial.
+  const sinPie = (t: string): string =>
+    t
+      .split("\n")
+      .filter((l) => !l.startsWith("> v"))
+      .join("\n");
+  const PROHIBIDO_DE_SSHD = /PermitRootLogin|forced-commands-only|prohibit-password|Prefiera/;
+  const violaSshd = (t: string): string[] => sinPie(t).split("\n").filter((l) => PROHIBIDO_DE_SSHD.test(l));
+
+  it("SPEC-24 · F7: el cuerpo de la guía no menciona `PermitRootLogin`, `forced-commands-only`, `prohibit-password` ni «Prefiera»", () => {
+    expect(violaSshd(texto), "líneas de la guía que tocan PermitRootLogin").toEqual([]);
+  });
+
+  it("SPEC-24 · F7 · control negativo y mutante: un cuerpo que lo trae falla la regla; uno sin ello, o con ello solo en un pie `> v…`, pasa", () => {
+    expect(violaSshd("# Guía\nEn sshd, `PermitRootLogin` va en `forced-commands-only`.\n")).toHaveLength(1);
+    expect(violaSshd("# Guía\nPrefiera `forced-commands-only`.\n")).toHaveLength(1);
+    expect(violaSshd("# Guía\nSe acepta `prohibit-password`.\n")).toHaveLength(1);
+    expect(violaSshd("# Guía\nLa restricción va por llave: `restrict,command=`.\n")).toEqual([]);
+    expect(violaSshd("# Guía\ncuerpo\n---\n> v1.2 · `forced-commands-only` ya no se pide\n")).toEqual([]);
+    const enCuerpo = texto.replace("## 1. Clon dedicado", "- En sshd, PermitRootLogin va en forced-commands-only.\n\n## 1. Clon dedicado");
+    expect(enCuerpo).not.toBe(texto);
+    expect(violaSshd(enCuerpo).length).toBeGreaterThan(0);
   });
 
   it("M-2: `npm ci --ignore-scripts` en el clon (no está probado que no haga falta un postinstall; `npx --no-install tsx --version` y la prueba en seco lo confirman); el clon limpio y en un sha verde", () => {

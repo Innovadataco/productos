@@ -5,7 +5,7 @@
 //   ensayo: el CLI no recibe --aplicar y no escribe. DECISIÓN que esta prueba fija (a confirmar): inv-cargar valida y CONSUME --email; el CLI (scripts/recalcular-esperados.ts, estricto:
 //   solo [--aplicar]) nunca lo recibe, porque lo rechazaría con 2. El argv sale en orden fijo: [--conditions=react-server, scripts/recalcular-esperados.ts, (--aplicar)].
 // - Se niega con 64 sin correr el CLI, sin temporales y sin repetir ningún valor del sobre. Los mensajes de la cabecera y de las opciones de cargar.sh nombran el comando.
-// - La llave restringida de la carga diaria (D-040: `restrict,command="…/cargar-prod.sh importar-series"`) sigue forzada a importar-series: lo que pida el cliente se descarta y un sobre de
+// - La llave restringida de la carga diaria (D-040: `restrict,command="/usr/bin/timeout -k 30 <N> …/cargar-prod.sh importar-series"`, INV-SPEC-24) sigue forzada a importar-series: lo que pida el cliente se descarta y un sobre de
 //   recalcular-esperados o de importar-decretos que llegue por ese comando se niega. Esta parte NO cambia (controles en verde).
 // Datos inventados.
 import { spawn } from "node:child_process";
@@ -289,7 +289,7 @@ describe("cargar-prod.sh · recalcular-esperados está en la lista cerrada y su 
   });
 });
 
-describe("la llave restringida de la carga diaria (D-040) sigue forzada a importar-series (controles: ya verdes, no deben cambiar)", () => {
+describe("la llave restringida de la carga diaria (D-040) sigue forzada a importar-series (los controles de comportamiento ya están verdes y no cambian; la forma de la línea documentada es INV-SPEC-24)", () => {
   it("un sobre de recalcular-esperados que llegue por importar-series (el comando que la llave fuerza) se niega con 64 sin correr el CLI", async () => {
     const p = preparar();
     const r = await p.carga("importar-series", sobre(["--email", CORREO, "--aplicar"]));
@@ -330,12 +330,54 @@ describe("la llave restringida de la carga diaria (D-040) sigue forzada a import
     expect(readFileSync(CARGAR_PROD, "utf8")).not.toContain("SSH_ORIGINAL_COMMAND");
   });
 
-  it("los documentos de instalación fijan la clave dedicada a `cargar-prod.sh importar-series` y ninguna línea command= nombra otro comando", () => {
-    for (const doc of ["docs/despliegue/launchd/instalar-series-diarias.md", "docs/despliegue/produccion.md"]) {
+  // INV-SPEC-24: la forma ÚNICA de la línea de la llave de las series: `timeout` envuelve el comando, sin sudo (las llaves van en root), sin from= y sin nombrar otro comando.
+  // `<N>` es MARCADOR (lo fija el Líder; la cifra no va al repo). Una sola constante: ninguna regex de sufijo.
+  const COMANDO_SERIES = "/usr/bin/timeout -k 30 <N> <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series";
+  const DOCS_SERIES = ["docs/despliegue/launchd/instalar-series-diarias.md", "docs/despliegue/produccion.md"];
+
+  /** Las violaciones de la forma única en un documento de series (lista vacía = cumple). */
+  const violaLlaveSeries = (texto: string): string[] => {
+    const fallos: string[] = [];
+    const comandos = [...texto.matchAll(/command="([^"]*)"/g)].map((m) => m[1]!).filter((c) => c.includes("cargar-prod.sh"));
+    if (comandos.length === 0) fallos.push("ninguna línea command= nombra cargar-prod.sh");
+    for (const c of comandos) if (c !== COMANDO_SERIES) fallos.push(`command= distinto de la forma única: ${c}`);
+    if (/command="[^"]*sudo/.test(texto)) fallos.push("command= con sudo");
+    if (/restrict,[^\n]*from=|command=[^\n]*from=|from="/.test(texto)) fallos.push("lleva from=");
+    if (/command="[^"]*recalcular-esperados/.test(texto)) fallos.push("command= nombra recalcular-esperados");
+    return fallos;
+  };
+
+  it("los documentos de instalación fijan la clave dedicada a EXACTAMENTE `timeout -k 30 <N> …/cargar-prod.sh importar-series` (sin sudo, sin from=) y ninguna línea command= nombra otro comando", () => {
+    for (const doc of DOCS_SERIES) {
       const texto = leer008(doc);
-      expect(texto, doc).toMatch(/restrict,command="[^"]*cargar-prod\.sh importar-series"/);
-      const comandos = [...texto.matchAll(/command="([^"]*)"/g)].map((m) => m[1]!);
-      for (const c of comandos.filter((x) => x.includes("cargar-prod.sh"))) expect(c, `${doc}: ${c}`).toMatch(/cargar-prod\.sh importar-series$/);
+      expect(texto, doc).toContain(`restrict,command="${COMANDO_SERIES}"`);
+      expect(violaLlaveSeries(texto), doc).toEqual([]);
+    }
+  });
+
+  it("control negativo de la regla de la llave de las series: cambiar el comando, quitar el `timeout` o meter `sudo -n` la hace fallar; la línea buena pasa", () => {
+    const buena = `restrict,command="${COMANDO_SERIES}" <clave pública dedicada>`;
+    expect(violaLlaveSeries(buena)).toEqual([]);
+    expect(violaLlaveSeries(buena.replace('importar-series"', 'recalcular-esperados"')).length).toBeGreaterThan(0);
+    expect(violaLlaveSeries(buena.replace("/usr/bin/timeout -k 30 <N> ", "")).length).toBeGreaterThan(0);
+    expect(violaLlaveSeries(buena.replace('command="', 'command="sudo -n ')).length).toBeGreaterThan(0);
+    expect(violaLlaveSeries(`${buena} from="1.2.3.4"`).length).toBeGreaterThan(0);
+    expect(violaLlaveSeries(buena.replace("<N>", "600")).length).toBeGreaterThan(0);
+  });
+
+  it("los mismos controles sobre el texto real de cada documento: el texto real cambia con cada mutación y la regla lo rechaza", () => {
+    for (const doc of DOCS_SERIES) {
+      const texto = leer008(doc);
+      const mutantes = {
+        otroComando: texto.replace('cargar-prod.sh importar-series"', 'cargar-prod.sh recalcular-esperados"'),
+        sinTimeout: texto.replace("/usr/bin/timeout -k 30 <N> ", ""),
+        conSudo: texto.replace('command="', 'command="sudo -n '),
+      };
+      for (const [nombre, mutante] of Object.entries(mutantes)) {
+        expect(mutante, `${doc}: la mutación «${nombre}» no cambió el texto`).not.toBe(texto);
+        expect(violaLlaveSeries(mutante).length, `${doc}: «${nombre}»`).toBeGreaterThan(0);
+      }
+      expect(violaLlaveSeries(texto), doc).toEqual([]);
     }
   });
 });
