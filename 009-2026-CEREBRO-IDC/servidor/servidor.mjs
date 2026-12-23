@@ -8,6 +8,7 @@ import { validarFoto } from '../sitio/esquema/validar.mjs';
 import { cargarAcceso, crearVerificador } from './acceso.mjs';
 import { leerSesion } from './cookie.mjs';
 import { cerrarSesion, iniciarSesion } from './login.mjs';
+import { PAGINA_CON_BOTON, quitarBotonSalir } from './boton-salir.mjs';
 import { armarEncabezados, redirigir, responder, responderError, responderFormulario } from './respuesta.mjs';
 import { crearCanal } from './canal.mjs';
 import { crearSesiones } from './sesiones.mjs';
@@ -64,7 +65,8 @@ async function atender(contexto, req, res) {
   const esFoto = segmentos.length === 1 && segmentos[0] === FOTO;
   const datos = await leerArchivo(contexto.raizReal, segmentos, esFoto ? TOPE_FOTO : TOPE_ARCHIVO);
   if (datos === null) return responderError(res, contexto, ESTADOS.NO_ENCONTRADO, esHead);
-  return responder(res, contexto, { estado: ESTADOS.OK, cuerpo: datos, tipo, esHead });
+  const cuerpo = contexto.abierto && segmentos.join('/').toLowerCase() === PAGINA_CON_BOTON ? quitarBotonSalir(datos) : datos;
+  return responder(res, contexto, { estado: ESTADOS.OK, cuerpo, tipo, esHead });
 }
 
 function alFallar(res, contexto, esHead) {
