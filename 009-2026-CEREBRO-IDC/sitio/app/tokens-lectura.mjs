@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Lectura del campo `tokens` de `monitor.json` (contrato monitor-3). Sin DOM, sin reloj y sin red.
+ * Lectura del campo `tokens` de `monitor.json` (contrato monitor-4). Sin DOM, sin reloj y sin red.
  * Tres formas: `null` («sin dato»), `{calculando: true}` (primera pasada del mes: nunca ceros) y la completa.
  * Lo que no cumple la forma del contrato es «sin dato»: nunca una cifra a medias. Solo agregados: aquí no entra
  * ningún otro campo (sin sesión, id, ruta, proyecto ni modelo), aunque el archivo lo traiga.

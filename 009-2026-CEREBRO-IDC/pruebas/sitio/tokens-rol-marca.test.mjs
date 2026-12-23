@@ -104,9 +104,20 @@ test('expiran todas las alertas vistas y después llega una nueva con el flujo p
   ids = ['y3'];
   await otraLectura();
   assert.equal(marca.clases.has('oculto'), false);
-  ids = ['y3', 'y1'];
+});
+
+test('una alerta vista que expira se olvida: si vuelve a aparecer con el flujo plegado, es nueva otra vez', async () => {
+  let ids = ['y1', 'y2'];
+  const { marca, elementos, otraLectura } = await montar(() => monitorConIds(ids));
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'true');
+  elementos.get('flujo-boton')?.disparar('click');
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'false');
+  ids = ['y2'];
   await otraLectura();
-  assert.equal(marca.clases.has('oculto'), false, 'y1 ya no se recuerda: es otra vez nueva');
+  assert.equal(marca.clases.has('oculto'), true, 'y2 sigue vista');
+  ids = ['y1', 'y2'];
+  await otraLectura();
+  assert.equal(marca.clases.has('oculto'), false, 'y1 expiró y ya no se recuerda: vuelve a ser nueva');
 });
 
 test('una alerta ya vista que sigue presente no vuelve a marcar', async () => {
@@ -116,4 +127,16 @@ test('una alerta ya vista que sigue presente no vuelve a marcar', async () => {
   elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'false');
   await otraLectura();
   assert.equal(marca.clases.has('oculto'), true);
+});
+
+test('una lectura fallida limpia las filas rojas de alertas de Flujo (no quedan alertas viejas)', async () => {
+  let cuerpo = TEXTO;
+  const { elementos, otraLectura } = await montar(() => cuerpo);
+  const lista = /** @type {any} */ (elementos.get('flujo-alertas'));
+  assert.equal(lista.clases.has('oculto'), false, 'con alertas en el monitor hay filas');
+  assert.equal(lista.children.length > 0, true);
+  cuerpo = 'esto no es JSON';
+  await otraLectura();
+  assert.equal(lista.children.length, 0, 'la lectura fallida quita las filas');
+  assert.equal(lista.clases.has('oculto'), true);
 });

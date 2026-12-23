@@ -41,3 +41,11 @@ test('con una lectura aceptada, el modelo corre los cinco rangos sin lanzar', ()
   const t = leer(() => {});
   for (const r of RANGOS) assert.doesNotThrow(() => modeloRol(t.porRol, { hoy: t.hoy.fecha, hora: 10, rango: r.id, modo: 'todo' }));
 });
+
+for (const fecha of ['2026-13-45', '2026-02-30', '2026-04-31']) {
+  test(`hoy y el último día de dias coinciden en una fecha imposible «${fecha}»: por_rol queda en «sin dato» (esFechaReal lo exige, no solo «hoy en dias»)`, () => {
+    const t = leer((x) => { x.hoy.fecha = fecha; x.por_rol.dias.at(-1).fecha = fecha; });
+    assert.notEqual(t, null);
+    assert.equal(t.porRol, null);
+  });
+}

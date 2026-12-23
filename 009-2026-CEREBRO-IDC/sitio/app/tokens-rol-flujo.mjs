@@ -3,6 +3,7 @@
  * Las alertas de consumo anormal (`tokens.por_rol.alertas`) dentro de «Flujo · mensajes»: filas rojas ENCIMA de la lista de la foto,
  * la más nueva arriba, con la hora a la izquierda y el texto corto de la alerta («⚠ Consumo anormal · <rol> · <hh>:00 · N× su promedio»).
  * Sin alerta no hay fila y la lista se oculta. Es un módulo aparte de la lista de la foto y del mapa: solo escribe en `#flujo-alertas`.
+ * La lista sale de `por_rol.alertas` (ventana de 7 dias, incluye los roles de Inversiones); la marca «⚠ alerta» sale de los eventos `CONSUMO_ANORMAL` (24 h, sin Inversiones).
  * El conteo de la cabecera de Flujo no suma estas filas: sigue siendo el de los eventos de la foto (la marca «⚠ alerta» las avisa).
  */
 import { elemento, crear, poner, fijarClase } from './dom.mjs';
