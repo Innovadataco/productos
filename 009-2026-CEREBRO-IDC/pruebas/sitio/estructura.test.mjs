@@ -23,7 +23,7 @@ const PERMITIDOS = [
   // rediseño 22-12: tokens, plegables y números que cuentan
   'app/numeros.mjs', 'app/plegable.mjs', 'app/tokens-ahora.mjs', 'app/tokens-app.mjs', 'app/tokens-clases.mjs', 'app/tokens-formato.mjs', 'app/tokens-inicio.mjs', 'app/tokens-lectura.mjs', 'app/tokens-modelo.mjs', 'app/tokens-pintar.mjs',
   // tokens por rol (monitor-4)
-  'app/tokens-paso.mjs', 'app/tokens-roles.mjs', 'app/tokens-rol-alertas.mjs', 'app/tokens-rol-control.mjs', 'app/tokens-rol-grafica.mjs', 'app/tokens-rol-lectura.mjs', 'app/tokens-rol-modelo.mjs', 'app/tokens-rol-pintar.mjs',
+  'app/tokens-paso.mjs', 'app/tokens-roles.mjs', 'app/tokens-rol-alertas.mjs', 'app/tokens-rol-control.mjs', 'app/tokens-rol-grafica.mjs', 'app/tokens-rol-lectura.mjs', 'app/tokens-rol-marca.mjs', 'app/tokens-rol-modelo.mjs', 'app/tokens-rol-pintar.mjs',
 ];
 
 test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imágenes ni foto.json)', () => {

@@ -173,6 +173,20 @@ for (const [ancho, alto] of TAMANOS) {
     });
   });
 
+  test(`${vista} · alerta nueva: la cabecera de «Flujo · mensajes» la marca con el flujo plegado y la marca se apaga al abrirlo`, async () => {
+    await conPanel({ ancho, alto, reducido: true }, async ({ page }) => {
+      assert.equal(await page.isVisible('#flujo-alerta'), true);
+      assert.match(await textoDe(page, 'flujo-alerta'), /alerta/);
+      assert.equal(await page.getAttribute('#flujo-boton', 'aria-expanded'), 'false', 'el flujo sigue plegado');
+      await page.click('#flujo-boton');
+      assert.equal(await page.isVisible('#flujo-alerta'), false);
+    });
+    const sin = jsonCon((o) => { o.eventos = o.eventos.filter((/** @type {any} */ e) => e.tipo !== 'CONSUMO_ANORMAL'); });
+    await conPanel({ ancho, alto, reducido: true, monitor: sin }, async ({ page }) => {
+      assert.equal(await page.isVisible('#flujo-alerta'), false, 'sin evento no hay marca');
+    });
+  });
+
   test(`${vista} · sin por_rol el panel por rol dice «sin dato», «Ahora» sigue y la página no se rompe`, async () => {
     const sin = jsonCon((o) => { delete o.tokens.por_rol; });
     await conPanel({ ancho, alto, reducido: true, monitor: sin }, async ({ page, errores }) => {

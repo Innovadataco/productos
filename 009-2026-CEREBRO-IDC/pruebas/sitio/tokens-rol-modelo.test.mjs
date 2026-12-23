@@ -209,3 +209,14 @@ test('el fixture completo da un modelo sin la palabra «sesion» en ningún text
     assert.equal(/sesion/i.test(JSON.stringify(m)), false, `${r.id}/${modo}`);
   }
 });
+
+test('formatoPorcentaje: coma decimal, hasta 2 decimales en lo pequeño, «< 0,01 %» y 0 % sin total', async () => {
+  const { formatoPorcentaje } = await import('../../sitio/app/tokens-formato.mjs');
+  assert.equal(formatoPorcentaje(969, 1000), '96,9 %');
+  assert.equal(formatoPorcentaje(62, 10000), '0,62 %');
+  assert.equal(formatoPorcentaje(1, 100000), '< 0,01 %');
+  assert.equal(formatoPorcentaje(0, 100), '0 %');
+  assert.equal(formatoPorcentaje(5, 0), '0 %');
+  assert.equal(formatoPorcentaje(100, 100), '100 %');
+  assert.equal(formatoPorcentaje(1, 10), '10 %');
+});
