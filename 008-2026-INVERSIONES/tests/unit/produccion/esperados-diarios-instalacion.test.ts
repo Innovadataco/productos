@@ -23,10 +23,11 @@ const SECRETOS = /\btoken\b|\bpassw|\bsecret|credential|api[_-]?key|BEGIN [A-Z ]
 const hayPlutil = spawnSync("plutil", ["-help"], { encoding: "utf8" }).error === undefined;
 
 // Las líneas literales de la guía (el VERDE las escribe tal cual).
+// F5b (orden del Líder, verificado por él en el VPS el 22-12): la llave va en root y SIN sudo; el `timeout` va dentro del `command=` y cierra el bloqueo de los
+// candados con la llave robada (seguridad M1). `<N>` es un marcador: el Líder lo fija midiendo (~600 s esperados). Una sola línea; ni variante con sudo ni sudoers.
 const RAIZ_MARCADOR = "<raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh recalcular-esperados";
-const LINEA_COMMAND = `restrict,command="${RAIZ_MARCADOR}" <clave pública dedicada a esperados>`;
-const LINEA_COMMAND_SUDO = `restrict,command="sudo -n ${RAIZ_MARCADOR}" <clave pública dedicada a esperados>`;
-const LINEA_SUDOERS = `<usuario-destino> ALL=(root) NOPASSWD: ${RAIZ_MARCADOR}`;
+const COMANDO_CON_TIMEOUT = `/usr/bin/timeout -k 30 <N> ${RAIZ_MARCADOR}`;
+const LINEA_COMMAND = `restrict,command="${COMANDO_CON_TIMEOUT}" <clave pública dedicada a esperados>`;
 
 /** Las claves de la lista blanca del script: lo que `asignar_clave` acepta (se lee del script, no se copia a mano). */
 function clavesDelScript(): string[] {
@@ -200,6 +201,11 @@ describe("la configuración de ejemplo (esperados-diarios.conf.example)", () => 
     expect(texto).toMatch(/0 a 200/);
   });
 
+  it("el comentario de INV_VPS_SUDO dice que `si` antepone `sudo -n` (no «si | no antepone»)", () => {
+    expect(texto).not.toMatch(/si \| no antepone/);
+    expect(texto).toMatch(/`si` antepone [«"`]?sudo -n/);
+  });
+
   it("solo trae marcadores: ningún valor real, host, ruta del VPS, correo ni secreto", () => {
     const marcadores = ["__DESTINO_SSH__", "/__RAIZ_DEL_VPS__", "__CLON_MAC__", "__HOME__", "__CORREO_DEL_DUENO__"];
     for (const a of texto.split("\n").filter((l) => /^INV_[A-Z_]+=/.test(l))) {
@@ -251,24 +257,27 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
     expect(texto).toMatch(/segunda excepción/);
   });
 
-  it("«Antes de instalar (condiciones)» va ANTES del clon y trae la línea command= EXACTA, su variante con `sudo -n` y la línea de sudoers NOPASSWD exacta", () => {
+  it("«Antes de instalar (condiciones)» va ANTES del clon y trae la línea command= EXACTA, con `/usr/bin/timeout -k 30 <N>` dentro y SIN sudo", () => {
     const s = seccion("## Antes de instalar (condiciones)");
     expect(texto.indexOf("## Antes de instalar (condiciones)")).toBeLessThan(texto.indexOf("## 1. Clon dedicado"));
     const dentro = s.split("\n").map((l) => l.trim());
     expect(dentro).toContain(LINEA_COMMAND);
-    expect(dentro).toContain(LINEA_COMMAND_SUDO);
-    expect(dentro).toContain(LINEA_SUDOERS);
     expect(s).toContain("authorized_keys");
-    expect(s).toMatch(/sudoers/);
-    expect(s).toMatch(/exacta[^\n]*(comando|argumento)/);
     expect(s).toMatch(/NO la hace este PR/);
     expect(s).toMatch(/clave SSH dedicada/);
   });
 
-  it("ninguna línea command= de la guía termina en otro comando: todas las de cargar-prod.sh terminan en `recalcular-esperados`", () => {
+  it("la guía no trae la variante con `sudo -n`, ni un bloque de sudoers, ni NOPASSWD; dice en una línea que esta llave NO usa sudo (INV_VPS_SUDO=no)", () => {
+    expect(texto).not.toMatch(/sudo -n <raíz|command="[^"]*sudo/);
+    expect(texto).not.toMatch(/NOPASSWD|ALL=\(root\)/);
+    expect(texto).toMatch(/no se usa `?sudo`? en esta llave/i);
+    expect(texto).toMatch(/INV_VPS_SUDO=no/);
+  });
+
+  it("ninguna línea command= de la guía es de otra forma: todas son `/usr/bin/timeout -k 30 <N> …cargar-prod.sh recalcular-esperados` (ninguna con sudo, ni con importar-series)", () => {
     const comandos = [...texto.matchAll(/command="([^"]*)"/g)].map((m) => m[1]!).filter((c) => c.includes("cargar-prod.sh"));
-    expect(comandos.length).toBeGreaterThanOrEqual(2);
-    for (const c of comandos) expect(c).toMatch(/cargar-prod\.sh recalcular-esperados$/);
+    expect(comandos.length).toBeGreaterThanOrEqual(1);
+    for (const c of comandos) expect(c).toBe(COMANDO_CON_TIMEOUT);
     expect(texto).not.toMatch(/command="[^"]*importar-series"/);
   });
 
@@ -278,9 +287,13 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
     expect(texto).toMatch(/solo para ese comando|solo `recalcular-esperados`/);
   });
 
-  it("el alias de ~/.ssh/config es propio: `Host <alias-esperados>` con `IdentitiesOnly yes` y distinto del de las series", () => {
+  it("el alias de ~/.ssh/config es propio: `Host <alias-esperados>` con `HostName`, `User`, `IdentityFile`, `IdentitiesOnly yes` e `IdentityAgent none`, y dicho como sugerencia no probada aquí", () => {
     expect(lineas).toContain("Host <alias-esperados>");
     expect(lineas).toContain("IdentitiesOnly yes");
+    expect(lineas).toContain("IdentityAgent none");
+    expect(lineas.some((l) => /^HostName \S/.test(l)), "falta HostName").toBe(true);
+    expect(lineas.some((l) => /^User \S/.test(l)), "falta User").toBe(true);
+    expect(texto).toMatch(/sugerencia, no probada aquí/);
     expect(texto).toMatch(/IdentityFile/);
     expect(texto).toMatch(/distint[oa] del (alias )?de las series/);
     expect(texto).not.toMatch(/Host <alias-series>/);
@@ -367,6 +380,69 @@ describe("la guía de instalación (instalar-esperados-diarios.md)", () => {
     expect(texto).not.toMatch(/\/Users\/|\/root\b|\/srv\/|\b\d{1,3}(\.\d{1,3}){3}\b|[A-Za-z0-9._-]+@[A-Za-z]/);
     expect(texto).not.toContain("Funcionalidades:");
     expect(texto).not.toMatch(/ssh-(rsa|ed25519) [A-Za-z0-9+/]{20,}/);
+  });
+
+  // ---- F5b: lo que las revisiones de seguridad y de código pidieron dejar escrito en la guía (solo el texto esencial).
+  it("M1 (llave robada que retiene los candados): mitigado en el servidor por el Líder con `timeout` en el command= y ClientAliveInterval 30 / ClientAliveCountMax 4 en sshd; verificado por el Líder en el VPS, 22-12", () => {
+    expect(texto).toMatch(/mitigado en el servidor por el Líder/);
+    expect(texto).toMatch(/timeout[^\n]*command=|command=[^\n]*timeout/);
+    expect(texto).toMatch(/ClientAliveInterval 30/);
+    expect(texto).toMatch(/ClientAliveCountMax 4/);
+    expect(texto).toMatch(/verificado por el Líder en el VPS, 22-12/i);
+    expect(texto).toMatch(/candado queda libre/);
+    expect(texto).toMatch(/\bgrupo\b/);
+  });
+
+  it("el cliente de docker hereda los descriptores 8 y 9 de los candados (flock): sin el `timeout` el candado puede seguir retenido; verificado por el Líder", () => {
+    expect(texto).toMatch(/descriptores 8 y 9/);
+    expect(texto).toMatch(/hered/);
+    expect(texto).toMatch(/cliente de docker/);
+    expect(texto).toMatch(/flock/);
+    expect(texto).toMatch(/verificado por el Líder/i);
+  });
+
+  it("la trampa de TERM de docker/migrador/cargar.sh es REQUISITO de la mitigación (sin ella el contenedor sobrevive al timeout) y el migrador no tiene `init: true`", () => {
+    expect(texto).toContain("docker/migrador/cargar.sh");
+    expect(texto).toContain("trap 'terminar TERM' TERM");
+    expect(texto).toMatch(/requisito/i);
+    expect(texto).toMatch(/sobrevive al `?timeout`?/);
+    expect(texto).toMatch(/init: true/);
+    expect(texto).toMatch(/docker compose run --rm -T/);
+  });
+
+  it("los topes y el «seco primero» son salvaguardas del Mac, NO frontera de seguridad: con la llave robada se puede aplicar directo, con efecto limitado a recalcular lo que ya está en la base", () => {
+    expect(texto).toMatch(/no son (una )?frontera de seguridad/i);
+    expect(texto).toMatch(/aplicar directo/);
+    expect(texto).toMatch(/salvaguardas del Mac/);
+  });
+
+  it("antes de instalar: precargar known_hosts (con StrictHostKeyChecking=yes la primera corrida falla) y cómo revocar la llave (quitar su línea de authorized_keys)", () => {
+    expect(texto).toMatch(/known_hosts/);
+    expect(texto).toMatch(/StrictHostKeyChecking/);
+    expect(texto).toMatch(/revoc/i);
+    expect(texto).toMatch(/(quitar|quita|borrar|borra)[^\n]*authorized_keys|authorized_keys[^\n]*(quitar|quita|borrar|borra)/i);
+  });
+
+  it("la configuración se copia con `cp -n` (no pisa una configuración ya llena si se repite el paso)", () => {
+    expect(texto).toMatch(/\bcp -n\b[^\n]*esperados-diarios\.conf/);
+    expect(texto).not.toMatch(/^cp "\$CLON[^\n]*esperados-diarios\.conf/m);
+  });
+
+  it("la prueba en seco manual no escribe nada y dice con qué autorización la corre quien la corre", () => {
+    expect(texto).toMatch(/el seco no escribe nada/i);
+    expect(texto).toMatch(/autorización[^\n]*(Jelk|Líder)|(Jelk|Líder)[^\n]*autorización/i);
+  });
+
+  it("un Mac dormido corre la tarea «al despertar», a otra hora que las 19:45, y falla cerrado (candado o PI desplegando: sale 3, no aplica)", () => {
+    expect(texto).toMatch(/al despertar/);
+    expect(texto).toMatch(/fall[ao] cerrad[ao]/);
+  });
+
+  it("la tabla de salidas menciona las de señales: 143 (TERM) y 130 (INT y HUP)", () => {
+    expect(texto).toMatch(/\b143\b/);
+    expect(texto).toMatch(/\b130\b/);
+    expect(texto).toMatch(/^\| 143 \|/m);
+    expect(texto).toMatch(/^\| 130 \|/m);
   });
 
   it("las mayúsculas tras punto: ninguna oración empieza en minúscula tras un punto final (salvo abreviaturas y código)", () => {

@@ -1,11 +1,12 @@
-// scripts/esperados-diarios-mac.sh (en el Mac, lo corre launchd): el puente diario de `recalcular-esperados` (INV-SPEC-23, D-041). Llama por SSH
+// scripts/esperados-diarios-mac.sh (en el Mac, lo corre launchd): el puente diario de `recalcular-esperados` (INV-SPEC-23, D-043). Llama por SSH
 // a cargar-prod.sh recalcular-esperados: primero en SECO y, solo si el seco es limpio y trae cambios, APLICA y VERIFICA con otro seco.
 // Todo con el falso de ssh de ./falsos-series-mac/ (nunca toca la red ni el VPS) y datos inventados. Corre con /bin/bash (3.2 en el Mac).
-// No repite lo que series-diarias-mac.test.ts ya prueba del mismo patrón (rotación del log, atomicidad del candado, permisos de carpetas
-// de estado, expansión de ~/): aquí van la ejecución remota, el modo que viaja solo en el sobre, la validación estricta de la salida remota
-// y que el log nunca copie nada remoto. Candado de texto (mutantes), instalación y contratos: fases siguientes.
+// El script de esperados COPIA de series-diarias-mac.sh la rotación del log, el candado de carpeta, la expansión de ~/, los permisos de la configuración y de
+// las carpetas, y las comprobaciones de rutas: series-diarias-mac.test.ts prueba SU copia, no esta. Por eso la cobertura de esa copia vive AQUÍ (sección final:
+// «la copia del código de series»), junto a la ejecución remota, el modo que viaja solo en el sobre, la validación estricta de la salida remota y que el log
+// nunca copie nada remoto. El candado de texto (mutantes), la instalación y los contratos están en los otros archivos esperados-diarios-*.
 import { spawn } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { carpetaTemporal, clonGitLimpio, crearFalsos, entorno, git, ruta008, type Entorno, type Llamada } from "./falsos";
@@ -23,6 +24,8 @@ const BLOQUE = 4096;
 const OPCIONES_SSH = [
   "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4",
   "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "StrictHostKeyChecking=yes",
+  // F5b (revisión de seguridad B1): la identidad no depende de ~/.ssh/config, del agente ni de un multiplexado previo. Van al final, en este orden.
+  "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "ControlPath=none",
 ];
 
 // ---------------------------------------------------------------- la salida remota (formato real de src/esperados/huella.ts y argumentos.ts)
@@ -233,7 +236,7 @@ describe("esperados-diarios-mac.sh · seco limpio con cambios: seco, aplicar y v
     for (const l of ssh(sin)) expect(l.at(-1)).not.toMatch(/sudo/);
   });
 
-  it("las opciones de conexión de ssh son exactamente las de series, en las tres llamadas, y «--» va antes del destino", async () => {
+  it("las opciones de conexión de ssh son exactamente las fijadas (las de series más IdentitiesOnly, IdentityAgent y ControlPath), en las tres llamadas, y «--» va antes del destino", async () => {
     const p = preparar({ env: FLUJO_OK });
     await correrYExigir(p, 0);
     expect(ssh(p)).toHaveLength(3);
@@ -668,5 +671,498 @@ describe("esperados-diarios-mac.sh · el log nunca copia lo remoto, el correo, e
     expect(textoLog(q)).not.toContain("minuscula");
     expect(textoLog(q)).not.toContain(largo);
     expect(textoLog(q)).not.toMatch(/codigo=/);
+  });
+});
+
+// ================================================================ F5b · revisión de seguridad y de código (INV-SPEC-23)
+// A) endurecimientos que el script todavía no tiene (rojos hasta el verde) y B) la copia del código de series, que series-diarias-mac.test.ts no ejerce.
+
+const MIB = 1024 * 1024;
+const dirCandado = (p: Prueba) => path.join(p.estado, "corrida.candado.d");
+/** Un candado de otra corrida: con su pid (o sin él) y con la antigüedad dada. */
+function ponerCandado(p: Prueba, pid: string | null, antiguedadHoras = 0) {
+  mkdirSync(dirCandado(p), { recursive: true, mode: 0o700 });
+  chmodSync(p.estado, 0o700);
+  if (pid !== null) writeFileSync(path.join(dirCandado(p), "pid"), `${pid}\n`);
+  const t = new Date(Date.now() - antiguedadHoras * 3600_000);
+  utimesSync(dirCandado(p), t, t);
+}
+const pidMuerto = async () => {
+  const hijo = spawn("/usr/bin/true");
+  await new Promise((ok) => hijo.on("close", ok));
+  return String(hijo.pid);
+};
+/** Pone (o reemplaza) una clave de la configuración. */
+const ponerClave = (p: Prueba, clave: string, valor: string) =>
+  editarConf(p, (t) => `${t.split("\n").filter((l) => !l.startsWith(`${clave}=`)).join("\n")}\n${clave}=${valor}\n`);
+/** Lanza el script con un ssh propio que avisa «arrancó», se queda 2 s y deja que la prueba mande la señal EN PLENA LLAMADA (sin esperas a ciegas). */
+async function senalarEnPlenaLlamada(p: Prueba, senal: NodeJS.Signals): Promise<Resultado> {
+  const marca = path.join(p.base, "ssh-iniciado");
+  const { hijo, fin } = lanzar(conEjecutablePrimero(p, "ssh", `cat >/dev/null\n: >"${marca}"\nexec /bin/sleep 2`));
+  for (let i = 0; i < 400 && !existsSync(marca); i++) await new Promise((ok) => setTimeout(ok, 50));
+  expect(existsSync(marca), "ssh falso no arrancó").toBe(true);
+  expect(readdirSync(p.tmp).length, "debe haber un temporal mientras ssh corre").toBeGreaterThan(0);
+  hijo.kill(senal);
+  return fin;
+}
+
+describe("esperados-diarios-mac.sh · ssh no depende de ~/.ssh/config, del agente ni de un multiplexado previo (seguridad B1)", () => {
+  it("las tres llamadas llevan `-o IdentitiesOnly=yes`, `-o IdentityAgent=none` y `-o ControlPath=none`", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    await correrYExigir(p, 0);
+    expect(ssh(p)).toHaveLength(3);
+    for (const l of ssh(p)) {
+      for (const opcion of ["IdentitiesOnly=yes", "IdentityAgent=none", "ControlPath=none"]) {
+        const i = l.indexOf(opcion);
+        expect(i, `${opcion} falta en: ${l.join(" ")}`).toBeGreaterThan(0);
+        expect(l[i - 1]).toBe("-o");
+      }
+    }
+  });
+});
+
+describe("esperados-diarios-mac.sh · el sobre (con el correo) no se queda en el temporal después de cada llamada a ssh (seguridad B3)", () => {
+  // Un `date` propio, primero en el PATH, deja constancia de qué hay en el temporal cada vez que el script escribe una línea de log;
+  // `n` = cuántas llamadas a ssh ya se hicieron. Así se mira justo después de cada llamada, sin depender de que el script termine bien.
+  async function conListado(env: Record<string, string>, status: number) {
+    const p = preparar({ env });
+    const marca = path.join(p.base, "listados");
+    const entornoConDate = conEjecutablePrimero(
+      p,
+      "date",
+      [
+        `n=$(ls "${p.sobres}"/ssh-*.stdin 2>/dev/null | wc -l | tr -d ' ')`,
+        `l=$(for d in "${p.tmp}"/esperados-diarios.*; do [ -d "$d" ] && ls -A "$d" | tr '\\n' ' '; done; true)`,
+        `printf '%s|%s\\n' "$n" "$l" >>"${marca}"`,
+        'exec /bin/date "$@"',
+      ].join("\n"),
+    );
+    const r = await correr(entornoConDate);
+    expect(r.status, r.stderr + textoLog(p)).toBe(status);
+    const listados = readFileSync(marca, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => ({ n: Number(l.split("|")[0]), archivos: (l.split("|")[1] ?? "").split(" ").filter(Boolean) }));
+    return { p, listados };
+  }
+
+  it("corrida buena: tras la llamada 1, la 2 y la 3 el temporal ya no trae `sobre` (pero sí sigue vivo: trae la salida de ssh)", async () => {
+    const { listados } = await conListado(FLUJO_OK, 0);
+    for (const n of [1, 2, 3]) {
+      const despues = listados.filter((x) => x.n === n);
+      expect(despues.length, `ninguna línea de log tras la llamada ${n}`).toBeGreaterThan(0);
+      for (const x of despues) {
+        expect(x.archivos, `tras la llamada ${n}`).toContain("ssh.out");
+        expect(x.archivos, `tras la llamada ${n} sigue el sobre con el correo`).not.toContain("sobre");
+      }
+    }
+  });
+
+  it("ssh que falla (255) en el seco: el sobre tampoco queda", async () => {
+    const { listados } = await conListado({ ...FLUJO_OK, FALSO_SSH_RC_1: "255" }, 3);
+    const despues = listados.filter((x) => x.n === 1);
+    expect(despues.length).toBeGreaterThan(0);
+    for (const x of despues) {
+      expect(x.archivos).toContain("ssh.out");
+      expect(x.archivos).not.toContain("sobre");
+    }
+  });
+});
+
+describe("esperados-diarios-mac.sh · el candado viejo que se devuelve no se mete dentro de otro candado (seguridad B2)", () => {
+  it("si al devolver el candado «viejo» ya existe otro candado de otra corrida, no se mueve nada DENTRO de él: queda solo su pid", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerCandado(p, String(process.pid), 0);
+    // Un `stat` propio: el candado se ve de 7 horas la primera vez (se toma por viejo) y, ya movido, parece reciente con pid vivo (no era viejo: hay
+    // que devolverlo); justo en ese momento otra corrida crea SU candado. Así se reproduce la carrera de las tres corridas.
+    const env = conEjecutablePrimero(
+      p,
+      "stat",
+      [
+        'for ultimo; do :; done',
+        'if [ "$1" = "-f" ] && [ "$2" = "%m" ]; then',
+        '  case "$ultimo" in',
+        '    */corrida.candado.d) echo $(( $(/bin/date +%s) - 25200 )); exit 0 ;;',
+        '    */candado-viejo.*)',
+        '      otro="${ultimo%/candado-viejo.*}/corrida.candado.d"',
+        '      mkdir "$otro" && printf \'424242\\n\' >"$otro/pid"',
+        '      /bin/date +%s; exit 0 ;;',
+        '  esac',
+        'fi',
+        'exec /usr/bin/stat "$@"',
+      ].join("\n"),
+    );
+    const r = await correr(env);
+    expect(r.status, r.stderr + textoLog(p)).toBe(75);
+    ningunaLlamada(p);
+    expect(readdirSync(dirCandado(p)).sort(), "algo se movió dentro del candado de la otra corrida").toEqual(["pid"]);
+    expect(readFileSync(path.join(dirCandado(p), "pid"), "utf8").trim()).toBe("424242");
+  });
+});
+
+describe("esperados-diarios-mac.sh · los mensajes de uso son coherentes y sin emojis (código B4, seguridad B5)", () => {
+  const EMOJI = /\p{Extended_Pictographic}/u;
+  it.each([{ args: ["x"] }, { args: ["--aplicar"] }, { args: ["--solo-seco", "--solo-seco"] }])("el uso con los argumentos $args no imprime ningún emoji", async ({ args }) => {
+    const p = preparar({ env: FLUJO_OK });
+    const r = await correr(p.env, args);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/uso/i);
+    expect(r.stderr).not.toMatch(EMOJI);
+    expect(r.stdout).toBe("");
+  });
+
+  it("un error de configuración tampoco lleva emoji, ni en la salida de error ni en la línea FALLO del log", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    agregarConf(p, "INV_OTRA=algo");
+    const r = await correr(p.env);
+    expect(r.status).toBe(2);
+    expect(r.stderr).not.toMatch(EMOJI);
+    expect(textoLog(p)).not.toMatch(EMOJI);
+  });
+
+  it.each([0o770, 0o775, 0o757, 0o777].map((m) => ({ modo: m, nombre: m.toString(8) })))("la carpeta de la configuración con modo $nombre (escribible por grupo u otros) se rechaza diciendo «sin escritura de grupo ni otros», no «debe ser 700»", async ({ modo }) => {
+    const p = preparar({ env: FLUJO_OK });
+    chmodSync(p.base, modo);
+    try {
+      const r = await correr(p.env);
+      expect(r.status).toBe(2);
+      expect(r.stderr).toMatch(/carpeta de la configuración/);
+      expect(r.stderr).toMatch(/sin escritura de grupo ni otros/);
+      expect(r.stderr).not.toMatch(/debe ser 700/);
+      ningunaLlamada(p);
+    } finally {
+      chmodSync(p.base, 0o700);
+    }
+  });
+});
+
+describe("esperados-diarios-mac.sh · la copia del código de series: rotación del log", () => {
+  it("un log de más de 1 MiB pasa a .1 (se reemplaza el .1 anterior) y el nuevo empieza chico", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    mkdirSync(path.dirname(p.log), { recursive: true });
+    writeFileSync(p.log, "viejo\n".repeat(200_000)); // 1,2 MB
+    writeFileSync(`${p.log}.1`, "mas viejo\n");
+    const tamano = statSync(p.log).size;
+    expect(tamano).toBeGreaterThan(MIB);
+    await correrYExigir(p, 0);
+    expect(statSync(`${p.log}.1`).size).toBe(tamano);
+    expect(readFileSync(`${p.log}.1`, "utf8")).not.toContain("mas viejo");
+    expect(statSync(p.log).size).toBeLessThan(10_000);
+    expect(textoLog(p)).toContain("INFO inicio:");
+    expect(existsSync(`${p.log}.2`)).toBe(false);
+    expect(statSync(p.log).mode & 0o777).toBe(0o600);
+  });
+
+  it("el borde: exactamente 1 MiB rota; unos miles de bytes menos, no", async () => {
+    const justo = preparar({ env: FLUJO_OK });
+    mkdirSync(path.dirname(justo.log), { recursive: true });
+    writeFileSync(justo.log, "a".repeat(MIB));
+    await correrYExigir(justo, 0);
+    expect(existsSync(`${justo.log}.1`)).toBe(true);
+    const menos = preparar({ env: FLUJO_OK });
+    mkdirSync(path.dirname(menos.log), { recursive: true });
+    writeFileSync(menos.log, "a".repeat(MIB - 5000)); // el script escribe unas pocas líneas: no debe cruzar el borde por su cuenta
+    await correrYExigir(menos, 0);
+    expect(existsSync(`${menos.log}.1`)).toBe(false);
+  });
+
+  it("bajo 1 MiB no se rota: el log sigue creciendo", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    mkdirSync(path.dirname(p.log), { recursive: true });
+    writeFileSync(p.log, "anterior\n");
+    await correrYExigir(p, 0);
+    expect(existsSync(`${p.log}.1`)).toBe(false);
+    expect(textoLog(p).startsWith("anterior\n")).toBe(true);
+  });
+});
+
+describe("esperados-diarios-mac.sh · la copia del código de series: el candado de una corrida a la vez", () => {
+  it("candado de un pid muerto: se toma, la corrida sigue, queda dicho y no queda ningún candado-viejo.* ni otro resto", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerCandado(p, await pidMuerto());
+    await correrYExigir(p, 0);
+    expect(ssh(p)).toHaveLength(3);
+    expect(textoLog(p)).toMatch(/INFO candado viejo/);
+    expect(readdirSync(p.estado).sort()).toEqual(["estado"]);
+  });
+
+  it("candado de más de 6 horas, aunque su pid siga vivo: se toma", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerCandado(p, String(process.pid), 7);
+    await correrYExigir(p, 0);
+    expect(ssh(p)).toHaveLength(3);
+    expect(existsSync(dirCandado(p))).toBe(false);
+  });
+
+  it("candado sin pid y de más de 6 horas: se toma", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerCandado(p, null, 7);
+    await correrYExigir(p, 0);
+  });
+
+  it("candado de 5 horas con pid vivo: todavía vale (75); sin pid y reciente (puede estar naciendo): se respeta (75)", async () => {
+    const vivo = preparar({ env: FLUJO_OK });
+    ponerCandado(vivo, String(process.pid), 5);
+    await correrYExigir(vivo, 75);
+    ningunaLlamada(vivo);
+    const sinPid = preparar({ env: FLUJO_OK });
+    ponerCandado(sinPid, null);
+    await correrYExigir(sinPid, 75);
+    ningunaLlamada(sinPid);
+  });
+
+  it("candado viejo cuya fecha no se puede leer (stat falla): cuenta como NO viejo, sale 75 sin error de aritmética y sin tocarlo", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerCandado(p, await pidMuerto(), 7);
+    const env = conEjecutablePrimero(p, "stat", 'for a in "$@"; do case "$a" in *corrida.candado.d) exit 1 ;; esac; done\nexec /usr/bin/stat "$@"');
+    const r = await correr(env);
+    expect(r.status, r.stderr).toBe(75);
+    expect(r.stderr).not.toMatch(/syntax|aritm|operand/i);
+    ningunaLlamada(p);
+    expect(existsSync(dirCandado(p))).toBe(true);
+  });
+
+  it("un candado que es un enlace simbólico a una carpeta con un pid muerto: se reemplaza el enlace, NO se sigue (la carpeta de destino queda intacta)", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    const destino = path.join(p.base, "otra-carpeta");
+    mkdirSync(destino, { mode: 0o700 });
+    writeFileSync(path.join(destino, "pid"), `${await pidMuerto()}\n`);
+    mkdirSync(p.estado, { recursive: true, mode: 0o700 });
+    symlinkSync(destino, dirCandado(p));
+    await correrYExigir(p, 0);
+    expect(existsSync(path.join(destino, "pid")), "el script borró lo que había detrás del enlace").toBe(true);
+    expect(existsSync(dirCandado(p))).toBe(false);
+  });
+
+  it("un candado que es un enlace a una carpeta con un pid VIVO y reciente: 75, sin tocar nada", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    const destino = path.join(p.base, "otra-carpeta");
+    mkdirSync(destino, { mode: 0o700 });
+    writeFileSync(path.join(destino, "pid"), `${process.pid}\n`);
+    mkdirSync(p.estado, { recursive: true, mode: 0o700 });
+    symlinkSync(destino, dirCandado(p));
+    await correrYExigir(p, 75);
+    ningunaLlamada(p);
+    expect(readFileSync(path.join(destino, "pid"), "utf8").trim()).toBe(String(process.pid));
+  });
+
+  it("al salir solo se borra el candado propio: si otra corrida lo tomó (otro pid), queda donde está", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    const env = conEjecutablePrimero(p, "ssh", `printf '%s\\n' 424242 >"${dirCandado(p)}/pid"\nexec "${FALSOS_SERIES}/ssh" "$@"`);
+    expect((await correr(env)).status).toBe(0);
+    expect(existsSync(dirCandado(p))).toBe(true);
+    expect(readFileSync(path.join(dirCandado(p), "pid"), "utf8").trim()).toBe("424242");
+  });
+});
+
+describe("esperados-diarios-mac.sh · la copia del código de series: permisos de la configuración, de su carpeta y de la carpeta de estado", () => {
+  it("una configuración que es un enlace simbólico se rechaza (2, sin red) diciendo que es un enlace", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    const enlace = path.join(p.base, "enlace.conf");
+    symlinkSync(p.rutaConf, enlace);
+    const r = await correr({ ...p.env, INV_ESPERADOS_CONF: enlace });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/enlace/);
+    ningunaLlamada(p);
+  });
+
+  it.each([0o770, 0o775, 0o757, 0o707, 0o777, 0o720, 0o702].map((m) => ({ modo: m, nombre: m.toString(8) })))("la carpeta de la configuración con modo $nombre (escribible por grupo u otros) sale 2 sin red", async ({ modo }) => {
+    const p = preparar({ env: FLUJO_OK });
+    chmodSync(p.base, modo);
+    try {
+      expect((await correr(p.env)).status).toBe(2);
+      ningunaLlamada(p);
+    } finally {
+      chmodSync(p.base, 0o700);
+    }
+  });
+
+  it.each([0o700, 0o750, 0o755].map((m) => ({ modo: m, nombre: m.toString(8) })))("la carpeta de la configuración con modo $nombre (sin escritura para grupo ni otros) sirve", async ({ modo }) => {
+    const p = preparar({ env: FLUJO_OK });
+    chmodSync(p.base, modo);
+    try {
+      const r = await correr(p.env);
+      expect(r.status, r.stderr + textoLog(p)).toBe(0);
+    } finally {
+      chmodSync(p.base, 0o700);
+    }
+  });
+
+  it("modo 400 (más cerrado que 600) sirve", async () => {
+    const p = preparar({ env: FLUJO_OK, modoConf: 0o400 });
+    await correrYExigir(p, 0);
+  });
+
+  it.each([0o755, 0o750, 0o770, 0o777].map((m) => ({ modo: m, nombre: m.toString(8) })))("una carpeta de estado que YA existe con modo $nombre se rechaza (2, sin red) y no se le cambian los permisos", async ({ modo }) => {
+    const p = preparar({ env: FLUJO_OK });
+    mkdirSync(p.estado, { recursive: true });
+    chmodSync(p.estado, modo);
+    const r = await correr(p.env);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/carpeta de estado/);
+    ningunaLlamada(p);
+    expect(statSync(p.estado).mode & 0o777).toBe(modo);
+  });
+
+  it("una carpeta de estado que ya existe con modo 700 sirve", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    mkdirSync(p.estado, { recursive: true });
+    chmodSync(p.estado, 0o700);
+    await correrYExigir(p, 0);
+  });
+});
+
+describe("esperados-diarios-mac.sh · la copia del código de series: rutas con ~/ y rutas sospechosas", () => {
+  it("`~/` al principio del clon, del estado y del log se expande con HOME", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    const rel = path.relative(p.base, p.clon);
+    ponerClave(p, "INV_CLON_MAC", `~/${rel}`);
+    ponerClave(p, "INV_ESPERADOS_ESTADO_DIR", "~/estado-en-home");
+    ponerClave(p, "INV_ESPERADOS_LOG", "~/logs-en-home/esperados.log");
+    const r = await correr({ ...p.env, HOME: p.base });
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(path.join(p.base, "estado-en-home", "estado"))).toBe(true);
+    expect(readFileSync(path.join(p.base, "logs-en-home", "esperados.log"), "utf8")).toContain("INFO fin: todo bien");
+  });
+
+  it("con `~/` en la configuración pero sin HOME: sale 2 sin red", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerClave(p, "INV_ESPERADOS_LOG", "~/logs-en-home/esperados.log");
+    const r = await correr({ ...p.env, HOME: "" });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/HOME/);
+    ningunaLlamada(p);
+  });
+
+  it.each([
+    { clave: "INV_CLON_MAC", valor: "/tmp/../etc" },
+    { clave: "INV_CLON_MAC", valor: "/tmp//x" },
+    { clave: "INV_CLON_MAC", valor: "/tmp/./x" },
+    { clave: "INV_CLON_MAC", valor: "relativo/clon" },
+    { clave: "INV_ESPERADOS_ESTADO_DIR", valor: "/tmp/../etc/estado" },
+    { clave: "INV_ESPERADOS_ESTADO_DIR", valor: "estado/relativo" },
+    { clave: "INV_ESPERADOS_LOG", valor: "/tmp/../etc/esperados.log" },
+    { clave: "INV_ESPERADOS_LOG", valor: "log-relativo.log" },
+    { clave: "INV_ESPERADOS_LOG", valor: "~/../fuera/esperados.log" },
+  ])("$clave=$valor (ruta con .., // o relativa) sale 2 sin tocar la red", async ({ clave, valor }) => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerClave(p, clave, valor);
+    const r = await correr({ ...p.env, HOME: p.base });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain(clave);
+    ningunaLlamada(p);
+  });
+});
+
+describe("esperados-diarios-mac.sh · valores hostiles en la configuración: salen 2 sin tocar la red", () => {
+  it.each([
+    { clave: "INV_SSH_DESTINO", valor: "-oProxyCommand=x" },
+    { clave: "INV_SSH_DESTINO", valor: "-oProxyCommand" },
+    { clave: "INV_SSH_DESTINO", valor: "usuario@-oProxyCommand" },
+    { clave: "INV_SSH_DESTINO", valor: "@-oProxyCommand" },
+    { clave: "INV_SSH_DESTINO", valor: "a@b@-oX" },
+    { clave: "INV_SSH_DESTINO", valor: "a b" },
+    { clave: "INV_SSH_DESTINO", valor: "u@h;id" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv/../etc" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv/a b" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv/$(id)" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv/`id`" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv/a;id" },
+    { clave: "INV_RAIZ_VPS", valor: "srv/relativa" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv//x" },
+    { clave: "INV_RAIZ_VPS", valor: "/srv/./x" },
+    { clave: "INV_RAIZ_VPS", valor: "/" },
+    { clave: "INV_CLON_MAC", valor: "/tmp/$(id)" },
+    { clave: "INV_CLON_MAC", valor: "clon relativo" },
+  ])("$clave=$valor", async ({ clave, valor }) => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerClave(p, clave, valor);
+    const r = await correr(p.env);
+    expect(r.status, r.stderr + textoLog(p)).toBe(2);
+    expect(r.stderr).toContain(clave);
+    ningunaLlamada(p);
+  });
+
+  it.each([{ valor: "SI" }, { valor: "Si" }, { valor: "1" }, { valor: "true" }, { valor: "quizas" }, { valor: " " }, { valor: "si no" }])("INV_VPS_SUDO=«$valor» (distinto de si o no)", async ({ valor }) => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerClave(p, "INV_VPS_SUDO", valor);
+    const r = await correr(p.env);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toContain("INV_VPS_SUDO");
+    ningunaLlamada(p);
+  });
+
+  it("un destino usuario@host normal sirve y se pasa tal cual tras «--»", async () => {
+    const p = preparar({ env: FLUJO_OK });
+    ponerClave(p, "INV_SSH_DESTINO", "usuario.ficticio@vps-ficticio.ejemplo.invalid");
+    await correrYExigir(p, 0);
+    for (const l of ssh(p)) expect(l.slice(-3, -1)).toEqual(["--", "usuario.ficticio@vps-ficticio.ejemplo.invalid"]);
+  });
+});
+
+describe("esperados-diarios-mac.sh · los conteos con ceros a la izquierda se leen en decimal (10#), no en octal", () => {
+  const seco = (nuevos: string, versiones: string, n: number) =>
+    `[esperados] origen=cli nuevos=${nuevos} versiones=${versiones} anulados=0 sin_cambios=0040 provisionales=007 revisar=00 codigo=OK\nEnsayo: no se escribió nada. Con --aplicar se escribirían ${n} versiones de esperados.`;
+
+  it("nuevos=08 versiones=000009: no revienta (en octal serían inválidos), se cuentan 8 y 9 y se registran en decimal", async () => {
+    const aplicado: Cifras = { nuevos: 8, versiones: 9, anulados: 0, sinCambios: 40, provisionales: 7, revisar: 0 };
+    const p = preparar({ env: salidas(seco("08", "000009", 17), salidaAplicar(aplicado), salidaSeco(SIN_CAMBIOS)) });
+    ponerClave(p, "INV_ESPERADOS_TOPE_NUEVOS", "10");
+    await correrYExigir(p, 0);
+    expect(ssh(p)).toHaveLength(3);
+    const log = textoLog(p);
+    expect(log).toContain("INFO seco: nuevos=8 versiones=9 anulados=0 sin_cambios=40 provisionales=7 revisar=0");
+    expect(log).toContain("INFO aplicado: escritas=17");
+  });
+
+  it("un tope escrito con cero a la izquierda también es decimal: TOPE_NUEVOS=010 deja pasar 9 nuevos (en octal serían 8)", async () => {
+    const nueve: Cifras = { nuevos: 9, versiones: 0, anulados: 0, sinCambios: 1, provisionales: 0, revisar: 0 };
+    const p = preparar({ env: salidas(salidaSeco(nueve), salidaAplicar(nueve), salidaSeco(SIN_CAMBIOS)) });
+    ponerClave(p, "INV_ESPERADOS_TOPE_NUEVOS", "010");
+    await correrYExigir(p, 0);
+    expect(ssh(p)).toHaveLength(3);
+  });
+
+  it("TOPE_NUEVOS=08 es un 8 válido (no un error de octal): 9 nuevos lo superan y no se aplica", async () => {
+    const nueve: Cifras = { nuevos: 9, versiones: 0, anulados: 0, sinCambios: 1, provisionales: 0, revisar: 0 };
+    const p = preparar({ env: salidas(salidaSeco(nueve)) });
+    ponerClave(p, "INV_ESPERADOS_TOPE_NUEVOS", "08");
+    await correrYExigir(p, 3);
+    expect(ssh(p)).toHaveLength(1);
+    expect(textoLog(p)).toContain("nuevos=9 supera el tope 8");
+  });
+});
+
+describe("esperados-diarios-mac.sh · la salida remota larga no se acepta ni llega al log (tope de 4096 bytes)", () => {
+  const valido = salidaSeco(CON_CAMBIOS);
+  it.each([
+    { nombre: "las dos líneas válidas y luego 5000 bytes de relleno", salida: `${valido}\n${"x".repeat(5000)}` },
+    { nombre: "las dos líneas válidas y una cola que empieza pasados los 4096 bytes", salida: `${valido}\n${"\n".repeat(4200)}CANARIO-COLA` },
+    { nombre: "una sola línea de 5000 bytes", salida: "a".repeat(5000) },
+    { nombre: "primera línea válida y la segunda de 5000 bytes", salida: `${huella(CON_CAMBIOS)}\n${"E".repeat(5000)}` },
+  ])("$nombre: salida inesperada, sin aplicar, sin copiar nada al log, sale 3", async ({ salida }) => {
+    const p = preparar({ env: salidas(salida) });
+    const r = await correrYExigir(p, 3);
+    silencio(r);
+    expect(ssh(p)).toHaveLength(1);
+    const log = textoLog(p);
+    expect(log).toContain("FALLO seco: salida inesperada");
+    expect(log).not.toMatch(/xxxx|aaaa|EEEE|CANARIO/);
+    expect(log.length).toBeLessThan(2000);
+  });
+});
+
+describe("esperados-diarios-mac.sh · señales: INT y HUP (como TERM) borran el temporal y el candado", () => {
+  // Con INT y HUP el script sale 130 (hoy), con TERM 143. La señal llega con el ssh falso en marcha; bash la atiende cuando ese ssh termina.
+  it.each([
+    { senal: "SIGINT" as const, salida: 130 },
+    { senal: "SIGHUP" as const, salida: 130 },
+    { senal: "SIGTERM" as const, salida: 143 },
+  ])("$senal en plena llamada a ssh: sale $salida, sin temporal ni candado", async ({ senal, salida }) => {
+    const p = preparar({ env: FLUJO_OK });
+    const r = await senalarEnPlenaLlamada(p, senal);
+    expect(r.status).toBe(salida);
+    expect(readdirSync(p.tmp)).toEqual([]);
+    expect(existsSync(dirCandado(p))).toBe(false);
   });
 });

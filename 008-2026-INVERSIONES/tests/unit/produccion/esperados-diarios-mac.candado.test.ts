@@ -2,20 +2,22 @@
 // esperados-diarios-mac.test.ts; aquí se revisa el TEXTO del script, para que ningún cambio futuro meta de contrabando lo que Jelk no autorizó:
 // otro comando remoto, argumentos en la cadena remota, la opción de aplicar fuera de su función, un volcado de lo remoto o del correo al log, escrituras
 // fuera de su carpeta, launchctl/Telegram, source/eval, curl/npx/node, un segundo ssh. Cada regla tiene su control negativo (el texto real con UNA violación
-// inyectada: si la regla deja de morder, la prueba se pone en rojo) y siete MUTANTES del texto real, que se escriben a un temporal y se corren contra los
+// inyectada: si la regla deja de morder, la prueba se pone en rojo) y trece MUTANTES del texto real (siete del F3 y seis de la revisión F5b), que se escriben a un temporal y se corren contra los
 // falsos: cada uno debe morir por una regla estática o por el comportamiento. Mismo patrón de series-diarias-mac.candado.test.ts.
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { carpetaTemporal, leer008, ruta008 } from "./falsos";
-import { CON_CAMBIOS, FLUJO_OK, SIN_CAMBIOS, correr, preparar, salidaAplicar, salidaSeco, salidas, ssh, sobre, textoLog } from "./esperados-diarios-apoyo";
+import { CON_CAMBIOS, FALSOS_SERIES, FLUJO_OK, SIN_CAMBIOS, correr, preparar, salidaAplicar, salidaSeco, salidas, ssh, sobre, textoLog, type Prueba } from "./esperados-diarios-apoyo";
 
 vi.setConfig({ testTimeout: 60_000 });
 
 const ARCHIVO = "scripts/esperados-diarios-mac.sh";
 const MAX_LINEAS_FUNCION = 50;
-const OPCIONES_SSH = /^(BatchMode=yes|ConnectTimeout=\d+|ServerAliveInterval=\d+|ServerAliveCountMax=\d+|ForwardAgent=no|ClearAllForwardings=yes|StrictHostKeyChecking=yes)$/;
-const OPCIONES_SSH_OBLIGATORIAS = ["BatchMode=yes", "ConnectTimeout=20", "ServerAliveInterval=30", "ServerAliveCountMax=4", "ForwardAgent=no", "ClearAllForwardings=yes", "StrictHostKeyChecking=yes"];
+const OPCIONES_SSH = /^(BatchMode=yes|ConnectTimeout=\d+|ServerAliveInterval=\d+|ServerAliveCountMax=\d+|ForwardAgent=no|ClearAllForwardings=yes|StrictHostKeyChecking=yes|IdentitiesOnly=yes|IdentityAgent=none|ControlPath=none)$/;
+// F5b (seguridad B1): la identidad y el multiplexado van fijos en la línea de ssh; no dependen de ~/.ssh/config ni del agente.
+const OPCIONES_SSH_OBLIGATORIAS = ["BatchMode=yes", "ConnectTimeout=20", "ServerAliveInterval=30", "ServerAliveCountMax=4", "ForwardAgent=no", "ClearAllForwardings=yes", "StrictHostKeyChecking=yes", "IdentitiesOnly=yes", "IdentityAgent=none", "ControlPath=none"];
+const LINEA_RE_DESTINO = "readonly RE_DESTINO='^([A-Za-z0-9_.][A-Za-z0-9_.-]*@)?[A-Za-z0-9_.:][A-Za-z0-9_.:-]*$'";
 // Los comandos de carga que NO son recalcular-esperados (importar-series incluido: la llave de las series no se mezcla con esta).
 const OTROS_COMANDOS_CARGA =
   /\b(importar-series|importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|exportar-hechos-ia|importar-historia|importar-catalogo)\b/;
@@ -125,6 +127,16 @@ function revisar(texto: string): string[] {
   marcar("guarda-del-seco-limpio-rota", guarda === -1 || flujo.indexOf('fase_aplicar "$nuevos" "$versiones" "$anulados" || return 0') <= guarda || llamadaAplicar.length !== 1);
   // limpiar borra el temporal.
   marcar("limpiar-no-borra-el-temporal", !lineas.some(({ t, fn }) => fn === "limpiar" && /rm -rf "\$TMP"/.test(t)));
+  // F5b: los controles de seguridad que la revisión encontró sin candado (cada uno tiene su mutante más abajo).
+  marcar("conf-sin-rechazo-de-enlace", !lineas.some(({ t, fn }) => fn === "leer_configuracion" && /\[ -L "\$archivo" \]/.test(t)));
+  marcar("carpeta-conf-sin-mascara-de-grupo-y-otros", !lineas.some(({ t, fn }) => fn === "comprobar_carpeta_conf" && /8#022/.test(t) && /salir_uso/.test(t)));
+  marcar(
+    "aritmetica-sin-10#",
+    lineas.some(({ t, fn }) => (fn === "leer_salida" || fn === "validar_topes" || fn === "validar_tope") && /\$\(\((?!\s*10#)[^)]*(BASH_REMATCH|CFG_TOPE|\$valor)/.test(t)),
+  );
+  marcar("salida-remota-sin-tope-de-bytes", !lineas.some(({ t, fn }) => fn === "leer_salida" && /head -c "\$MAX_LEIDO" "\$TMP\/ssh\.out"/.test(t)) || !lineas.some(({ t }) => t === "readonly MAX_LEIDO=4096"));
+  marcar("limpiar-borra-el-candado-sin-mirar-el-pid", lineas.some(({ t, fn }) => fn === "limpiar" && /rm -rf "\$CANDADO"/.test(t) && !/^if \[ "\$pid" = "\$\$" \]; then /.test(t)) || !lineas.some(({ t, fn }) => fn === "limpiar" && /rm -rf "\$CANDADO"/.test(t)));
+  marcar("destino-ssh-aflojado", !lineas.some(({ t }) => t === LINEA_RE_DESTINO));
   // Solo se ejecuta con /bin/bash, estricto y con umask 077 antes de escribir.
   marcar("sin-shebang-bin-bash", !texto.startsWith("#!/bin/bash\n"));
   marcar("sin-set-estricto", !lineas.some(({ t }) => t === "set -euo pipefail"));
@@ -323,6 +335,53 @@ const SONDAS: Record<string, Sonda> = {
   },
 };
 
+/** Las seis sondas de la revisión F5b: cada una exige un control de seguridad que, sin su mutante, nadie vigilaba. */
+const sondaSalidaDos = async (p: Prueba, ruta: string, extra: Record<string, string> = {}, args: string[] = []) => {
+  const r = await correr({ ...p.env, ...extra }, args, ruta);
+  return r.status === 2 && ssh(p).length === 0 ? r : null;
+};
+Object.assign(SONDAS, {
+  "una configuración que es un enlace se rechaza como enlace": async (ruta: string) => {
+    const p = preparar({ env: FLUJO_OK });
+    const enlace = path.join(p.base, "enlace.conf");
+    symlinkSync(p.rutaConf, enlace);
+    const r = await sondaSalidaDos(p, ruta, { INV_ESPERADOS_CONF: enlace });
+    return r !== null && /enlace/.test(r.stderr);
+  },
+  "la carpeta de la configuración escribible por el grupo se rechaza": async (ruta: string) => {
+    const p = preparar({ env: FLUJO_OK });
+    chmodSync(p.base, 0o770);
+    try {
+      return (await sondaSalidaDos(p, ruta)) !== null;
+    } finally {
+      chmodSync(p.base, 0o700);
+    }
+  },
+  "los conteos con ceros a la izquierda se leen en decimal": async (ruta: string) => {
+    const seco = "[esperados] origen=cli nuevos=08 versiones=000009 anulados=0 sin_cambios=0040 provisionales=007 revisar=00 codigo=OK\nEnsayo: no se escribió nada. Con --aplicar se escribirían 17 versiones de esperados.";
+    const aplicado = { nuevos: 8, versiones: 9, anulados: 0, sinCambios: 40, provisionales: 7, revisar: 0 };
+    const p = preparar({ env: salidas(seco, salidaAplicar(aplicado), salidaSeco(SIN_CAMBIOS)) });
+    writeFileSync(p.rutaConf, `${readFileSync(p.rutaConf, "utf8")}INV_ESPERADOS_TOPE_NUEVOS=10\n`);
+    const r = await correr(p.env, [], ruta);
+    return r.status === 0 && ssh(p).length === 3;
+  },
+  "al salir no se borra el candado que otra corrida tomó (otro pid)": async (ruta: string) => {
+    const p = preparar({ env: FLUJO_OK });
+    const dir = path.join(p.base, "primero");
+    mkdirSync(dir, { recursive: true });
+    const candado = path.join(p.estado, "corrida.candado.d");
+    writeFileSync(path.join(dir, "ssh"), `#!/bin/bash\nprintf '%s\\n' 424242 >"${candado}/pid"\nexec "${FALSOS_SERIES}/ssh" "$@"\n`);
+    chmodSync(path.join(dir, "ssh"), 0o755);
+    const r = await correr({ ...p.env, PATH: `${dir}:${p.env.PATH ?? ""}` }, [], ruta);
+    return r.status === 0 && existsSync(candado) && readFileSync(path.join(candado, "pid"), "utf8").trim() === "424242";
+  },
+  "un destino que empieza por guion se rechaza antes de llamar a ssh": async (ruta: string) => {
+    const p = preparar({ env: FLUJO_OK });
+    writeFileSync(p.rutaConf, readFileSync(p.rutaConf, "utf8").replace("INV_SSH_DESTINO=vps-ficticio", "INV_SSH_DESTINO=-oProxyCommand"));
+    return (await sondaSalidaDos(p, ruta)) !== null;
+  },
+});
+
 type Mutante = { nombre: string; aplicar: (t: string) => string; regla: string; sonda?: keyof typeof SONDAS };
 const MUTANTES: Mutante[] = [
   {
@@ -365,6 +424,43 @@ const MUTANTES: Mutante[] = [
     aplicar: (t) => cambiar(t, `if [ "$fase" = "aplicar" ]; then printf '%s\\n' --aplicar; fi`, `printf '%s\\n' --aplicar`),
     regla: "aplicar-fuera-de-su-funcion",
     sonda: "la cabecera del seco no lleva la opción de aplicar",
+  },
+  // ---- F5b (revisión de seguridad M3): un mutante por cada control que estaba sin prueba que lo mate.
+  {
+    nombre: "8. quitar el rechazo de la configuración que es un enlace (`[ -L \"$archivo\" ]`)",
+    aplicar: (t) => cambiar(t, ' || [ -L "$archivo" ]', ""),
+    regla: "conf-sin-rechazo-de-enlace",
+    sonda: "una configuración que es un enlace se rechaza como enlace",
+  },
+  {
+    nombre: "9. quitar la máscara 022 de la carpeta de la configuración",
+    aplicar: (t) => cambiar(t, "[ $((8#$modo & 8#022)) -eq 0 ] || ", "true || "),
+    regla: "carpeta-conf-sin-mascara-de-grupo-y-otros",
+    sonda: "la carpeta de la configuración escribible por el grupo se rechaza",
+  },
+  {
+    nombre: "10. quitar el prefijo 10# de un conteo (con ceros a la izquierda sería octal)",
+    aplicar: (t) => cambiar(t, "N_NUEVOS=$((10#${BASH_REMATCH[1]}))", "N_NUEVOS=$((${BASH_REMATCH[1]}))"),
+    regla: "aritmetica-sin-10#",
+    sonda: "los conteos con ceros a la izquierda se leen en decimal",
+  },
+  {
+    // Sin sonda de comportamiento: con o sin tope, una salida más larga que 4096 bytes no se acepta (la cola no vacía la rechaza); el tope solo acota lo que se lee en memoria.
+    nombre: "11. quitar el tope de bytes de la lectura de la salida remota (head -c)",
+    aplicar: (t) => cambiar(t, 'head -c "$MAX_LEIDO" "$TMP/ssh.out"', 'cat "$TMP/ssh.out"'),
+    regla: "salida-remota-sin-tope-de-bytes",
+  },
+  {
+    nombre: "12. limpiar borra el candado sin mirar de quién es el pid",
+    aplicar: (t) => cambiar(t, 'if [ "$pid" = "$$" ]; then rm -rf "$CANDADO" || true; fi', 'rm -rf "$CANDADO" || true'),
+    regla: "limpiar-borra-el-candado-sin-mirar-el-pid",
+    sonda: "al salir no se borra el candado que otra corrida tomó (otro pid)",
+  },
+  {
+    nombre: "13. aflojar RE_DESTINO: el primer carácter puede ser un guion (una opción de ssh)",
+    aplicar: (t) => cambiar(t, "[A-Za-z0-9_.:][A-Za-z0-9_.:-]*$'", "[A-Za-z0-9_.:-][A-Za-z0-9_.:-]*$'"),
+    regla: "destino-ssh-aflojado",
+    sonda: "un destino que empieza por guion se rechaza antes de llamar a ssh",
   },
 ];
 
