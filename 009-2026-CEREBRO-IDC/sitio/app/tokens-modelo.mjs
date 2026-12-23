@@ -59,6 +59,18 @@ export function resumenTokens(t) {
   return { estado, ahora: textoAhora(t), hoy: formatoTokens(d.hoy.total, 'millones'), mes: formatoTokens(d.mes.total, 'millones'), mesNombre: nombreMes(d.mes.mes) };
 }
 
+/**
+ * La leyenda de cifra parcial (contrato v0.4.3): con `sinLeer` (el `sin_leer` del contrato) entero > 0 dice cuántos archivos no se pudieron leer
+ * (singular con 1); con 0, sin el campo, «calculando» o sin dato es '' (nada que mostrar).
+ * @param {unknown} t `monitor.tokens` @returns {string}
+ */
+export function leyendaParcial(t) {
+  if (estadoTokens(t) !== 'dato') return '';
+  const n = /** @type {any} */ (t).sinLeer;
+  if (!Number.isSafeInteger(n) || n <= 0) return '';
+  return `cifra parcial · ${n} ${n === 1 ? 'archivo' : 'archivos'} sin leer`;
+}
+
 /** Un porcentaje en pasos enteros de 0 a 100 (las alturas y anchos salen de clases por paso, no de estilos). @param {unknown} p @returns {number} */
 export function pasoDe(p) {
   if (typeof p !== 'number' || !Number.isFinite(p) || p <= 0) return 0;

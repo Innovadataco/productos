@@ -21,6 +21,7 @@ test('leerTokens: el bloque completo del fixture se lee con sus cifras, en camel
   assert.equal(t?.mes.mes, '2026-12');
   assert.equal(t?.mes.porDia.length, 31);
   assert.equal(t?.ultimoDato, '2026-12-17T23:58:00-05:00');
+  assert.equal(t?.sinLeer, 0);
   assert.equal(Object.isFrozen(t), true);
 });
 
@@ -42,6 +43,10 @@ test('leerTokens: lo que no cumple la forma del contrato es «sin dato», no una
     ['falta una clase', (/** @type {any} */ t) => { delete t.hoy.clases.entrada; }],
     ['fecha rara', (/** @type {any} */ t) => { t.hoy.fecha = 'hoy'; }],
     ['mes raro', (/** @type {any} */ t) => { t.mes.mes = '2026-13'; }],
+    ['sin_leer negativo', (/** @type {any} */ t) => { t.sin_leer = -1; }],
+    ['sin_leer decimal', (/** @type {any} */ t) => { t.sin_leer = 1.5; }],
+    ['sin_leer como texto', (/** @type {any} */ t) => { t.sin_leer = '2'; }],
+    ['sin_leer ausente', (/** @type {any} */ t) => { delete t.sin_leer; }],
     ['calculando falso', () => null],
   ];
   for (const [nombre, mutar] of malos) {
@@ -50,6 +55,11 @@ test('leerTokens: lo que no cumple la forma del contrato es «sin dato», no una
     assert.equal(leerTokens(t), null, String(nombre));
   }
   for (const raro of [7, 'x', [], true]) assert.equal(leerTokens(raro), null, JSON.stringify(raro));
+});
+
+test('leerTokens: `sin_leer` llega como `sinLeer` (entero ≥ 0) y «calculando» no lo lleva', () => {
+  assert.equal(leerTokens(tokens((t) => { t.sin_leer = 7; }))?.sinLeer, 7);
+  assert.equal('sinLeer' in (leerTokens({ fuente: 'claude-code-mac', calculando: true, sin_leer: 7 }) ?? {}), false);
 });
 
 test('leerMonitor: lleva `tokens` ya leído; si el bloque no vale, «sin dato» y el resto del monitor sigue', () => {

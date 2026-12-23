@@ -42,6 +42,7 @@ main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
 .tk-ahora { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 12px; align-items: end; margin-bottom: 14px; }
 .tk-grande { margin: 0; font: 700 2.1rem / 1 var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; overflow-wrap: anywhere; }
 .tk-unidad { margin: 0; color: var(--apoyo); font-size: .7rem; }
+.tk-parcial { margin: 6px 0 0; color: var(--ambar); font-size: .75rem; overflow-wrap: anywhere; }
 .tk-chispa { display: block; width: 100%; min-width: 0; height: 54px; }
 .tk-trazo { fill: none; stroke: var(--encendido); stroke-width: 1.6; }
 .tk-punta, .tk-halo { fill: var(--encendido); }

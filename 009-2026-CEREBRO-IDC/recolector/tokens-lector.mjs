@@ -26,19 +26,20 @@ const SIN_BYTES = Buffer.alloc(0);
 
 /**
  * Los `*.jsonl` bajo la carpeta (hasta `PROFUNDIDAD_MAX` niveles), regulares y modificados desde `desdeMs`. Sin seguir enlaces.
- * @returns {Promise<string[]|null>} `null` si la carpeta no se puede listar o el recorrido pasa los topes (mas entradas o archivos de los que
- *   se leen): contar de menos en silencio seria peor que decir «sin dato»
+ * @returns {Promise<{archivos: string[], ilegibles: number}|null>} `ilegibles`: subcarpetas que no se pudieron leer (se cuentan en `sin_leer`);
+ *   `null` si la carpeta de transcripciones no se puede listar o el recorrido pasa los topes (mas entradas o archivos de los que se leen):
+ *   ahi no hay una cifra que declarar parcial, es «sin dato»
  */
 async function listar(proyectos, desdeMs) {
   const archivos = [];
-  const cuenta = { entradas: 0, truncado: false };
+  const cuenta = { entradas: 0, truncado: false, ilegibles: 0 };
   async function recorrer(dir, nivel) {
     let entradas;
     try {
       entradas = await fs.readdir(dir, { withFileTypes: true });
     } catch (err) {
-      // una subcarpeta que desaparece mientras se recorre no cuenta; una que no se puede leer deja la cifra parcial: «sin dato»
-      if (nivel > 0 && err?.code !== 'ENOENT') cuenta.truncado = true;
+      // una subcarpeta que desaparece mientras se recorre no cuenta; una que no se puede leer se cuenta en `sin_leer`
+      if (nivel > 0 && err?.code !== 'ENOENT') cuenta.ilegibles += 1;
       return nivel !== 0;
     }
     for (const e of entradas) {
@@ -48,13 +49,15 @@ async function listar(proyectos, desdeMs) {
       if (e.isDirectory() && nivel < PROFUNDIDAD_MAX) {
         await recorrer(ruta, nivel + 1);
       } else if (e.isFile() && e.name.endsWith('.jsonl')) {
-        const st = await fs.lstat(ruta).catch(() => null);
-        if (st?.isFile() && st.mtimeMs >= desdeMs) archivos.push(ruta);
+        let falla = false;
+        const st = await fs.lstat(ruta).catch((err) => { falla = err?.code !== 'ENOENT'; return null; });
+        if (falla) cuenta.ilegibles += 1; // un archivo que no se puede inspeccionar cuenta en `sin_leer` (un ENOENT es uno que desaparecio)
+        else if (st?.isFile() && st.mtimeMs >= desdeMs) archivos.push(ruta);
       }
     }
     return true;
   }
-  return (await recorrer(proyectos, 0)) && !cuenta.truncado ? archivos : null;
+  return (await recorrer(proyectos, 0)) && !cuenta.truncado ? { archivos, ilegibles: cuenta.ilegibles } : null;
 }
 
 /** Parte `datos` en lineas completas y las pasa a `contar`; devuelve lo que sobra (linea partida) o `null` si hay que saltarla. */
@@ -129,22 +132,22 @@ export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES }) 
     /**
      * Sigue la pasada: lee lo que falte hasta gastar `presupuestoBytes`.
      * @param {{ahoraMs: number, presupuestoBytes?: number}} datos
-     * @returns {Promise<{terminado: boolean, leidos: number, fallidas: number, listado: boolean}>} `listado: false` si la carpeta no se pudo listar
+     * @returns {Promise<{terminado: boolean, leidos: number, fallidas: number, sinLeer: number, listado: boolean}>} `sinLeer`: archivos que no se pudieron abrir o leer en esta llamada mas subcarpetas ilegibles; `listado: false` si la carpeta no se pudo listar
      */
     async avanzar({ ahoraMs, presupuestoBytes = 64 * 1024 * 1024 }) {
       const lista = await listar(proyectos, desdeMs);
-      if (lista === null) return { terminado: false, leidos: 0, fallidas: 0, listado: false };
+      if (lista === null) return { terminado: false, leidos: 0, fallidas: 0, sinLeer: 0, listado: false };
       let leidos = 0;
       let fallidas = 0;
       let terminado = true;
-      for (const ruta of lista) {
+      for (const ruta of lista.archivos) {
         if (leidos >= presupuestoBytes) { terminado = false; break; }
         const r = await leerArchivo(ruta, ahoraMs, presupuestoBytes - leidos);
         leidos += r.leidos;
         if (r.fallo) fallidas += 1;
         if (!r.alDia) terminado = false;
       }
-      return { terminado, leidos, fallidas, listado: true };
+      return { terminado, leidos, fallidas, sinLeer: fallidas + lista.ilegibles, listado: true };
     },
   };
 }

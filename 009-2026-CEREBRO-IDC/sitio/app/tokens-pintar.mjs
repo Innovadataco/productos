@@ -6,7 +6,7 @@
  */
 import { elemento, crear, vaciar, poner, atributo, fijarClase } from './dom.mjs';
 import { clasePaso } from './tokens-clases.mjs';
-import { pintarAhora } from './tokens-ahora.mjs';
+import { pintarAhora, pintarParcial } from './tokens-ahora.mjs';
 import { despuesDelPrimerCuadro } from './numeros.mjs';
 import { trazoChispa, DESPLAZA_PUNTA } from './tokens-modelo.mjs';
 import { CARGANDO } from './tokens-formato.mjs';
@@ -100,6 +100,7 @@ function nombrar(doc, id, que, total) {
  */
 export function pintarPanel(doc, panel, tokens, serie) {
   pintarAhora(elemento(doc, 'tk-ahora'), tokens);
+  pintarParcial(elemento(doc, 'tk-parcial'), tokens);
   pintarChispa(doc, serie, panel.estado === 'dato');
   poner(elemento(doc, 'tk-hoy-total'), panel.hoy.total);
   pintarColumnas(doc, 'tk-hoy-cols', panel.hoy.columnas);

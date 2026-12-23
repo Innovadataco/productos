@@ -28,7 +28,7 @@ const cederTurno = () => new Promise((resolver) => { setImmediate(resolver); });
  *   `proyectos`: la carpeta de transcripciones (`--proyectos`); `reloj`: la hora de la primera pasada; `pausar`: lo que se espera entre trozos
  */
 export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar = cederTurno, registrar = () => {} } = {}) {
-  const e = { agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cola: Promise.resolve() };
+  const e = { sinLeer: 0, agregado: null, lector: null, terminado: false, listado: true, pasada: null, activa: false, detenido: false, cola: Promise.resolve() };
 
   const reiniciar = (ahoraMs) => {
     const { anio, mes } = paredBogota(ahoraMs);
@@ -38,6 +38,7 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
     e.listado = true;
     e.pasada = null;
     e.activa = false;
+    e.sinLeer = 0;
   };
 
   /** Un paso del lector, uno a la vez (la pasada de fondo y el seguimiento no se pisan). */
@@ -57,7 +58,7 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
         const r = await paso(PRESUPUESTO_PASADA_BYTES);
         if (e.lector !== lector) return;
         e.listado = r.listado;
-        if (!r.listado || r.fallidas > 0) registrar(AVISO_TOKENS);
+        if (!r.listado || r.sinLeer > 0) registrar(AVISO_TOKENS);
         if (r.terminado || !r.listado) { e.terminado = r.terminado; return; }
       }
     } catch {
@@ -96,13 +97,14 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
       if (!e.terminado) return e.listado ? TOKENS_CALCULANDO : null;
       try {
         const r = await paso(PRESUPUESTO_SEGUIMIENTO_BYTES);
-        if (r.fallidas > 0) registrar(AVISO_TOKENS);
-        if (!r.listado) { registrar(AVISO_TOKENS); return null; }
+        if (r.sinLeer > 0 || !r.listado) registrar(AVISO_TOKENS);
+        if (!r.listado) return null;
+        e.sinLeer = r.sinLeer;
       } catch {
         registrar(AVISO_TOKENS);
         return null;
       }
-      return e.agregado.instantanea(ahoraMs);
+      return e.agregado.instantanea(ahoraMs, { sinLeer: e.sinLeer });
     },
     /** Termina la pasada de fondo (al cerrar el residente). */
     detener() { e.detenido = true; },

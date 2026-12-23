@@ -12,6 +12,7 @@ const RE_MES = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/;
 const FUENTES = LISTAS_MONITOR.fuente_tokens;
 const [MINIMO, MAXIMO] = RANGOS_MONITOR.tokens;
+const [MIN_SIN_LEER, MAX_SIN_LEER] = RANGOS_MONITOR.tokens_sin_leer;
 /** Clave del JSON de cada clase y la del modelo (camelCase). */
 const CLASES = Object.freeze(TOKENS_CLASES.map((c) => Object.freeze([c, c.replace(/_(\w)/g, (_, l) => l.toUpperCase())])));
 
@@ -19,6 +20,8 @@ const CLASES = Object.freeze(TOKENS_CLASES.map((c) => Object.freeze([c, c.replac
 const esObjeto = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** @param {unknown} v @returns {v is number} entero seguro dentro del rango de tokens */
 const esConteo = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= MINIMO && v <= MAXIMO;
+/** @param {unknown} v @returns {v is number} entero seguro dentro del rango de `sin_leer` (archivos y subcarpetas del mes sin leer) */
+const esSinLeer = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= MIN_SIN_LEER && v <= MAX_SIN_LEER;
 /** @param {unknown} v @param {number} min @param {number} max @returns {number[] | null} */
 const conteos = (v, min, max) => (Array.isArray(v) && v.length >= min && v.length <= max && v.every(esConteo) ? v : null);
 
@@ -45,15 +48,15 @@ function leerMes(m) {
 
 /**
  * @param {unknown} crudo el valor de `tokens` tal como viene del JSON
- * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, ultimoDato: string | null}> | null} null = «sin dato»
+ * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null}> | null} null = «sin dato»
  */
 export function leerTokens(crudo) {
   if (!esObjeto(crudo) || typeof crudo.fuente !== 'string' || !FUENTES.includes(crudo.fuente)) return null;
   if (crudo.calculando === true) return Object.freeze({ calculando: true });
-  if ('calculando' in crudo || !esConteo(crudo.ahora_por_minuto)) return null;
+  if ('calculando' in crudo || !esConteo(crudo.ahora_por_minuto) || !esSinLeer(crudo.sin_leer)) return null;
   const hoy = leerHoy(crudo.hoy);
   const mes = leerMes(crudo.mes);
   if (hoy === null || mes === null) return null;
   const ultimo = typeof crudo.ultimo_dato === 'string' && RE_ISO.test(crudo.ultimo_dato) ? crudo.ultimo_dato : null;
-  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, ultimoDato: ultimo });
+  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo });
 }

@@ -49,13 +49,14 @@
 </section>
 <div class="lateral" id="lateral" tabindex="-1">
 <section class="panel tk-panel" id="tokens" aria-labelledby="tk-titulo">
-<div class="tk-cab"><p class="tk-rot">CONSUMO DE TOKENS</p><h2 class="tk-h" id="tk-titulo">Claude Code · este Mac</h2></div>
+<div class="tk-cab"><p class="tk-rot">CONSUMO DE TOKENS</p><h2 class="tk-h" id="tk-titulo">Claude Code · este Mac</h2><p class="tk-parcial oculto" id="tk-parcial"></p></div>
 <div class="tk-ahora">
 <div><p class="tk-rot">AHORA</p><p class="tk-grande" id="tk-ahora"></p><p class="tk-unidad">tokens por minuto · últimos 5 min</p></div>
-<svg class="tk-chispa" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="Tokens por minuto: curva de las lecturas desde que se abrió la página (hasta una hora)">
+<div><svg class="tk-chispa" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="Tokens por minuto: curva de las lecturas desde que se abrió la página (hasta una hora)">
 <defs><linearGradient id="tk-degradado" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#3fe0cf" stop-opacity=".35"/><stop offset="1" stop-color="#3fe0cf" stop-opacity="0"/></linearGradient></defs>
 <path class="tk-area" id="tk-area" fill="url(#tk-degradado)"/><path class="tk-trazo" id="tk-trazo"/><circle class="tk-halo" id="tk-halo" r="2"/><circle class="tk-punta" id="tk-punta" r="2.4"/>
 </svg>
+<p class="tk-unidad" id="tk-curva-nota">La curva empieza al abrir la página.</p></div>
 </div>
 <div class="tk-tramo">
 <div class="tk-fila"><span class="tk-nombre">Hoy · por hora</span><span class="tk-total" id="tk-hoy-total"></span></div>

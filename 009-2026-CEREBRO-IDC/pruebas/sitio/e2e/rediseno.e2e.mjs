@@ -23,6 +23,8 @@ const AHORA_EJEMPLO = '284.000';
 const LEYENDA_LITERAL = 'solo Claude Code de este Mac; no es el cupo del plan';
 const ETIQUETA_INICIO = 'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC';
 const CLASES_DE_TOKENS = Object.freeze(['Salida', 'Entrada', 'Caché escrita', 'Caché leída']);
+const NOTA_CURVA = 'La curva empieza al abrir la página.';
+const PARCIAL_DOS = 'cifra parcial · 2 archivos sin leer';
 const PLEGABLES = Object.freeze(['mensajes', 'bandeja']);
 const HORAS_DEL_DIA = 24;
 const DIAS_DE_DICIEMBRE = 31;
@@ -224,6 +226,57 @@ for (const [ancho, alto] of TAMANOS) {
     await conPantalla({ ruta: RUTA_CONTROL, ancho, alto }, async ({ page }) => {
       const w = await page.evaluate(() => document.querySelector('.tk-chispa')?.getBoundingClientRect().width ?? 0);
       assert.ok(w >= MIN_CURVA_PX, `${vista}: la curva «Ahora» (.tk-chispa) mide ${w.toFixed(1)} px y el mínimo útil es ${MIN_CURVA_PX} px: la cifra y su unidad le quitan el ancho`);
+    });
+  });
+
+  test(`${vista} · cifra parcial: con sin_leer 2 la leyenda se ve en Control y en Inicio sin desborde; con 0 no hay ningún texto «cifra parcial»`, async () => {
+    const conDos = jsonCon((o) => { o.tokens.sin_leer = 2; });
+    for (const [ruta, id] of /** @type {[string, string][]} */ ([[RUTA_CONTROL, 'tk-parcial'], [RUTA_INICIO, 'home-tk-parcial']])) {
+      await conPantalla({ ruta, ancho, alto, monitor: conDos }, async ({ page, errores }) => {
+        assert.equal(await textoDe(page, id), PARCIAL_DOS, `${vista} ${ruta}`);
+        assert.equal(await page.isVisible(`#${id}`), true, `${vista} ${ruta}: la leyenda se ve`);
+        const caja = await page.evaluate((/** @type {string} */ i) => { const r = /** @type {Element} */ (document.getElementById(i)).getBoundingClientRect(); return { izq: r.left, der: r.right, ancho: document.documentElement.clientWidth, alto: r.height }; }, id);
+        assert.ok(caja.izq >= -0.5 && caja.der <= caja.ancho + 0.5, `${vista} ${ruta}: la leyenda se sale de la ventana (${JSON.stringify(caja)})`);
+        assert.ok(caja.alto > 0, `${vista} ${ruta}: la leyenda tiene alto`);
+        await sinDesborde(page, `${ruta} ${vista} con cifra parcial`);
+        assert.notEqual(await textoDe(page, ruta === RUTA_CONTROL ? 'tk-hoy-total' : 'home-tk-hoy'), 'sin dato', 'el total sigue siendo una cifra');
+        assert.deepEqual(errores, [], 'sin errores de la página');
+      });
+      await conPantalla({ ruta, ancho, alto }, async ({ page }) => {
+        assert.equal(await page.evaluate(() => document.body.innerText.includes('cifra parcial')), false, `${vista} ${ruta}: con sin_leer 0 no hay texto «cifra parcial»`);
+        assert.equal(await page.isVisible(`#${id}`), false);
+        assert.equal(await textoDe(page, id), '');
+      });
+    }
+  });
+
+  test(`${vista} · cifra parcial con letra al 200 %: la leyenda de Control y de Inicio sigue dentro de la ventana, sin desborde horizontal`, async () => {
+    const conDos = jsonCon((o) => { o.tokens.sin_leer = 2; });
+    for (const [ruta, id] of /** @type {[string, string][]} */ ([[RUTA_CONTROL, 'tk-parcial'], [RUTA_INICIO, 'home-tk-parcial']])) {
+      await conPantalla({ ruta, ancho, alto, monitor: conDos }, async ({ page }) => {
+        // La CSP no admite estilos en línea: la letra raíz sube por CSSOM, como en barra-nav.e2e.mjs.
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await asentar();
+        assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '32px', 'la letra al 200 % se aplicó');
+        assert.equal(await page.isVisible(`#${id}`), true, `${ruta} ${vista}: la leyenda sigue visible`);
+        const caja = await page.evaluate((/** @type {string} */ i) => { const r = /** @type {Element} */ (document.getElementById(i)).getBoundingClientRect(); return { izq: r.left, der: r.right, ancho: document.documentElement.clientWidth }; }, id);
+        assert.ok(caja.izq >= -0.5 && caja.der <= caja.ancho + 0.5, `${ruta} ${vista}: la leyenda se sale de la ventana con letra al 200 % (${JSON.stringify(caja)})`);
+        await sinDesborde(page, `${ruta} ${vista} con letra al 200 %`);
+      });
+    }
+  });
+
+  test(`${vista} · la nota «${NOTA_CURVA}» se ve bajo la curva de «Ahora»`, async () => {
+    await conPantalla({ ruta: RUTA_CONTROL, ancho, alto }, async ({ page }) => {
+      assert.equal(await textoDe(page, 'tk-curva-nota'), NOTA_CURVA);
+      assert.equal(await page.isVisible('#tk-curva-nota'), true);
+      const m = await page.evaluate(() => {
+        const curva = /** @type {Element} */ (document.querySelector('.tk-chispa')).getBoundingClientRect();
+        const nota = /** @type {Element} */ (document.getElementById('tk-curva-nota')).getBoundingClientRect();
+        return { debajo: nota.top >= curva.bottom - 0.5, izq: nota.left, der: nota.right, ancho: document.documentElement.clientWidth };
+      });
+      assert.equal(m.debajo, true, 'la nota está bajo la curva');
+      assert.ok(m.izq >= -0.5 && m.der <= m.ancho + 0.5, 'la nota no se sale de la ventana');
     });
   });
 }

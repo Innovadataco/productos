@@ -180,7 +180,7 @@ test('privacidad: lo que sale de los tokens no lleva ids, sesiones, rutas, proye
     for (const ajeno of ['idsecreto', 'sesion-secreta', 'sesion-uno', '/ruta/', 'proyecto-inventado', 'modelo-inventado', 'agent-a', raiz]) {
       assert.equal(texto.includes(ajeno), false, ajeno);
     }
-    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'ultimo_dato']);
+    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
     assert.deepEqual(Object.keys(t.hoy).sort(), ['clases', 'fecha', 'por_hora', 'total']);
     assert.deepEqual(Object.keys(t.mes).sort(), ['mes', 'por_dia', 'total']);
     assert.equal(leerUso(linea({ ms, id: 'msg_x' })).clave.includes('msg_x'), true, 'la clave existe solo en memoria');
@@ -276,36 +276,86 @@ test('una respuesta con una cifra mayor que el tope por respuesta se descarta y 
   });
 });
 
-test('un archivo que no se puede abrir deja el aviso fijo y no el silencio', async () => {
+test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es «sin dato» y con todo legible vale 0', async () => {
   await conTemporal(async (raiz) => {
-    const proyecto = montar(raiz, { texto: `${linea({ ms: instante(17, 9), id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
+    const ms = instante(17, 9);
+    const proyecto = montar(raiz, { texto: `${linea({ ms, id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
     const cerrado = path.join(proyecto, 'cerrado.jsonl');
-    fs.writeFileSync(cerrado, `${linea({ ms: instante(17, 9), id: 'msg_2', uso: [1, 0, 0, 0] })}\n`);
-    fs.chmodSync(cerrado, 0);
-    const avisos = [];
-    const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: (l) => avisos.push(l) });
-    await contador.esperarPrimeraPasada();
-    contador.detener();
-    fs.chmodSync(cerrado, 0o600);
-    assert.deepEqual([...new Set(avisos)], ['aviso: tokens no disponibles']);
-  });
-});
-
-test('una subcarpeta que no se puede leer deja «sin dato» y el aviso fijo, nunca una cifra parcial', async () => {
-  await conTemporal(async (raiz) => {
-    const proyecto = montar(raiz, { texto: `${linea({ ms: instante(17, 9), id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
+    fs.writeFileSync(cerrado, `${linea({ ms, id: 'msg_2', uso: [1, 0, 0, 0] })}\n`);
     const cerrada = path.join(proyecto, 'cerrada');
     fs.mkdirSync(cerrada);
-    fs.writeFileSync(path.join(cerrada, 'dentro.jsonl'), `${linea({ ms: instante(17, 9), id: 'msg_2', uso: [7, 0, 0, 0] })}\n`);
-    fs.chmodSync(cerrada, 0);
-    const avisos = [];
-    const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: (l) => avisos.push(l) });
-    await contador.esperarPrimeraPasada();
-    const t = await contador.leer(AHORA);
-    contador.detener();
-    fs.chmodSync(cerrada, 0o700);
-    assert.equal(t === null || t.calculando === true, true, 'ni 10 ni 17: no hay cifra');
-    assert.ok(avisos.includes('aviso: tokens no disponibles'));
+    fs.writeFileSync(path.join(cerrada, 'dentro.jsonl'), `${linea({ ms, id: 'msg_3', uso: [7, 0, 0, 0] })}\n`);
+    const leer = async () => {
+      const avisos = [];
+      const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: (l) => avisos.push(l) });
+      await contador.esperarPrimeraPasada();
+      const t = await contador.leer(AHORA);
+      contador.detener();
+      return { t, avisos };
+    };
+    const sano = await leer();
+    assert.equal(sano.t.sin_leer, 0, 'todo legible: 0');
+    assert.equal(sano.t.hoy.total, 18);
+    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+    try {
+      fs.chmodSync(cerrado, 0);
+      fs.chmodSync(cerrada, 0);
+      const parcial = await leer();
+      assert.notEqual(parcial.t, null, 'una cifra parcial no es «sin dato»');
+      assert.equal(parcial.t.calculando, undefined);
+      assert.equal(parcial.t.sin_leer, 2, 'el archivo y la subcarpeta');
+      assert.equal(parcial.t.hoy.total, 10, 'solo lo que se pudo leer');
+      assert.equal(validarMonitor(JSON.stringify({ ...JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8')), generado: generada(AHORA), tokens: parcial.t })).ok, true);
+      assert.ok(parcial.avisos.includes('aviso: tokens no disponibles'), 'y el aviso fijo sigue saliendo por el log');
+    } finally {
+      fs.chmodSync(cerrado, 0o600);
+      fs.chmodSync(cerrada, 0o700);
+    }
   });
 });
 
+test('sin_leer: una carpeta que lista los nombres pero no deja inspeccionarlos (modo r--) cuenta cada archivo, no es un subconteo silencioso', async () => {
+  await conTemporal(async (raiz) => {
+    const ms = instante(17, 9);
+    const proyecto = montar(raiz, { texto: `${linea({ ms, id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
+    const cerrada = path.join(proyecto, 'solo-lista');
+    fs.mkdirSync(cerrada);
+    for (const n of ['a.jsonl', 'b.jsonl']) fs.writeFileSync(path.join(cerrada, n), `${linea({ ms, id: `msg_${n}`, uso: [5, 0, 0, 0] })}\n`);
+    try {
+      fs.chmodSync(cerrada, 0o400);
+      const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: () => {} });
+      await contador.esperarPrimeraPasada();
+      const t = await contador.leer(AHORA);
+      contador.detener();
+      assert.notEqual(t, null);
+      assert.equal(t.sin_leer, 2, 'los dos archivos que no se pudieron inspeccionar');
+      assert.equal(t.hoy.total, 10);
+    } finally {
+      fs.chmodSync(cerrada, 0o700);
+    }
+  });
+});
+
+test('sin_leer: con un solo contador no crece con lecturas seguidas, se recupera al poder leer y no inventa ceros', async () => {
+  await conTemporal(async (raiz) => {
+    const ms = instante(17, 9);
+    const proyecto = montar(raiz, { texto: `${linea({ ms, id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
+    const cerrado = path.join(proyecto, 'cerrado.jsonl');
+    fs.writeFileSync(cerrado, `${linea({ ms, id: 'msg_2', uso: [5, 0, 0, 0] })}\n`);
+    const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: () => {} });
+    try {
+      fs.chmodSync(cerrado, 0);
+      await contador.esperarPrimeraPasada();
+      const lecturas = [];
+      for (let i = 0; i < 3; i += 1) lecturas.push((await contador.leer(AHORA)).sin_leer);
+      assert.deepEqual(lecturas, [1, 1, 1], 'la foto de la ultima pasada, no una suma');
+      fs.chmodSync(cerrado, 0o600);
+      const sano = await contador.leer(AHORA);
+      assert.equal(sano.sin_leer, 0, 'al poder leerlo vuelve a 0');
+      assert.equal(sano.hoy.total, 15, 'y su consumo entra una sola vez');
+    } finally {
+      fs.chmodSync(cerrado, 0o600);
+      contador.detener();
+    }
+  });
+});

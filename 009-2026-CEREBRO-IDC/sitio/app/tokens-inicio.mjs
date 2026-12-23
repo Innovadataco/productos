@@ -6,7 +6,7 @@
  */
 import { elemento } from './dom.mjs';
 import { fijarTexto } from './numeros.mjs';
-import { pintarAhora } from './tokens-ahora.mjs';
+import { pintarAhora, pintarParcial } from './tokens-ahora.mjs';
 import { resumenTokens, CALCULANDO } from './tokens-modelo.mjs';
 import { CARGANDO, SIN_DATO } from './tokens-formato.mjs';
 
@@ -35,6 +35,7 @@ export function pintarFranjaTokens(doc, tokens) {
   const ahora = elemento(doc, 'home-tk-ahora');
   pintarAhora(ahora, tokens);
   marcar(ahora, r.ahora);
+  pintarParcial(elemento(doc, 'home-tk-parcial'), tokens);
   escribir(doc, 'home-tk-hoy', r.hoy);
   escribir(doc, 'home-tk-mes', r.mes);
   escribir(doc, 'home-tk-mes-rotulo', r.mesNombre === '' ? ETIQUETA_MES : r.mesNombre);

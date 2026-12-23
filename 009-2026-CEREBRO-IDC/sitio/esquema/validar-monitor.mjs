@@ -187,6 +187,7 @@ const TOKENS_COMPLETO = objeto({
     clases: objeto(clasesDeTokens()),
   }),
   mes: objeto({ mes: formato('mes'), total: tokensEntero(), por_dia: arreglo(tokensEntero(), TOKENS_DIAS_MAX, TOKENS_DIAS_MIN) }),
+  sin_leer: entero(RANGOS_MONITOR.tokens_sin_leer),
   ultimo_dato: formato('iso', true),
 });
 const TOKENS = variante([TOKENS_COMPLETO, TOKENS_CALCULANDO], (nodo) => (nodo.pares.some(([k]) => k === 'calculando') ? 1 : 0), { nulo: true });

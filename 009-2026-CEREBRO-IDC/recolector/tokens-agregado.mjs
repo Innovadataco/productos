@@ -122,9 +122,10 @@ export function crearAgregado({ anio, mes }) {
     },
     /**
      * Las cifras para `monitor.json` a la hora `ahoraMs` (lo posterior a esa hora de Bogota se deja fuera, para que cuadre con `generado`).
+     * @param {{sinLeer?: number}} [leido] `sinLeer`: archivos y subcarpetas del mes que no se pudieron leer (la cifra es parcial si es > 0)
      * @returns {object|null} el campo `tokens` completo, o `null` si `ahoraMs` no es del mes de este agregado o se paso el tope de respuestas
      */
-    instantanea(ahoraMs) {
+    instantanea(ahoraMs, { sinLeer = 0 } = {}) {
       const p = paredBogota(ahoraMs);
       if (estado.lleno || p.anio !== anio || p.mes !== mes) return null;
       const porHora = Array.from({ length: HORAS }, () => 0);
@@ -152,6 +153,7 @@ export function crearAgregado({ anio, mes }) {
           clases: Object.fromEntries(TOKENS_CLASES.map((nombre, c) => [nombre, clases[c]])),
         },
         mes: { mes: `${anio}-${String(mes).padStart(2, '0')}`, total: sumar(porDia), por_dia: porDia },
+        sin_leer: sinLeer,
         ultimo_dato: estado.ultimoMs === null ? null : generada(Math.min(estado.ultimoMs, ahoraMs)),
       };
     },

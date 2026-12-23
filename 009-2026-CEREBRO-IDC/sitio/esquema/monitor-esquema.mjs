@@ -76,7 +76,9 @@ export const TOKENS_CLASES = Object.freeze(['salida', 'entrada', 'cache_escrita'
 /** Una zona fija de Bogotá (UTC-5, sin horario de verano), en minutos. */
 export const BOGOTA_MINUTOS = -5 * 60;
 
-export const RANGOS_MONITOR = Object.freeze({ ms: MONITOR_RANGO_MS, conteo: Object.freeze([0, MONITOR_ENTERO_MAX]), hace_min: Object.freeze([0, MONITOR_HACE_MIN_MAX]), tokens: Object.freeze([0, MONITOR_TOKENS_MAX]) });
+/** Tope de `tokens.sin_leer` (archivos y subcarpetas sin leer): mas que cualquier recorrido real (20 mil archivos, 200 mil entradas). */
+export const MONITOR_TOKENS_SIN_LEER_MAX = 1000 * 1000;
+export const RANGOS_MONITOR = Object.freeze({ ms: MONITOR_RANGO_MS, conteo: Object.freeze([0, MONITOR_ENTERO_MAX]), hace_min: Object.freeze([0, MONITOR_HACE_MIN_MAX]), tokens: Object.freeze([0, MONITOR_TOKENS_MAX]), tokens_sin_leer: Object.freeze([0, MONITOR_TOKENS_SIN_LEER_MAX]) });
 
 /** Unica forma del titulo de una fila INV: categoria cerrada con numeral de 1 o 2 cifras (la comparten el recolector y el validador). */
 export const RE_ETIQUETA_INV = /^(Ahorro|Acciones|Crédito|Inmueble|Impuestos|Inversiones)( [0-9]{1,2})?$/;

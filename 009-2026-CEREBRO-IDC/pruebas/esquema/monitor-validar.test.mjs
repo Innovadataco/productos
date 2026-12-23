@@ -342,5 +342,14 @@ test('validador monitor-3: acepta tokens completos, «calculando» y null; recha
   // privacidad de la forma: ningún campo de más (sesión, ruta, proyecto, modelo)
   for (const extra of ['sesion', 'proyecto', 'modelo', 'ruta', 'id']) assert.equal(codigo(tokens((t) => ({ ...t, [extra]: 'x' }))), 'CAMPO', extra);
   assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, modelo: 'x' } }))), 'CAMPO');
-  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'ultimo_dato']);
+  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+});
+
+test('validador monitor-3 · sin_leer (v0.4.3): entero ≥ 0, obligatorio con cifras y ausente en «calculando»', () => {
+  assert.equal(JSON.parse(FIXTURE).tokens.sin_leer, 0, 'el fixture del contrato lo trae');
+  assert.equal(validar(tokens((t) => ({ ...t, sin_leer: 3 }))).ok, true, 'con archivos sin leer sigue siendo válido');
+  const sinCampo = tokens((t) => { const { sin_leer: _quitado, ...resto } = t; return resto; });
+  assert.equal(codigo(sinCampo), 'CAMPO', 'con cifras es obligatorio');
+  for (const malo of [-1, 1.5, '2', null, 2 ** 53, 1000 * 1000 * 1000]) assert.equal(validar(tokens((t) => ({ ...t, sin_leer: malo }))).ok, false, String(malo));
+  assert.equal(codigo(tokens(() => ({ fuente: 'claude-code-mac', calculando: true, sin_leer: 0 }))), 'CAMPO', 'en «calculando» no va');
 });
