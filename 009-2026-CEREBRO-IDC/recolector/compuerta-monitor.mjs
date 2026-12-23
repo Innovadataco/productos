@@ -1,7 +1,7 @@
 /**
  * Compuerta del Monitor de trabajo, DESPUES de la de la foto y sin tocarla (misma forma: derivar, validar, entregar):
  * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO y las programadas opcionales; 2) valida los MISMOS bytes
- * con el validador portable `monitor-3`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
+ * con el validador portable `monitor-4`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
  * los eventos en el historial del dia (`historial-monitor.mjs`). Los pasos conservan el numero de la compuerta de la
  * foto (1 derivar, 2 esquema, 4 entrega). El historial, el TABLERO y las programadas NUNCA cortan: su falla no cambia el resultado.
  * Con todo inyectado y sin lanzar: `{ok: true, valor: {monitor, bytes}}` o `{ok: false, paso, codigo}`; una excepcion
@@ -21,7 +21,7 @@ const PASO_ENTREGA = 4;
 const fallaDe = (paso, codigo) => Object.freeze({ ok: false, paso, codigo });
 
 /**
- * Tope del esquema `monitor-3` de cada clave de texto libre (`titulo` y `objetivo` de 300; `herramienta`, `rol`, `de`, `para`,
+ * Tope del esquema `monitor-4` de cada clave de texto libre (`titulo` y `objetivo` de 300; `herramienta`, `rol`, `de`, `para`,
  * `nombre` y `cron` de 80). Toda otra clave (ids, listas cerradas, fechas) no lleva tope aqui: el validador la acota.
  */
 const TOPE_POR_CLAVE = Object.freeze({
@@ -51,10 +51,13 @@ async function leerProgramadasSeguro(deps, ahoraMs) {
   }
 }
 
-/** Los tokens opcionales: lo que da `deps.leerTokens(ahoraMs)` (cifras o «calculando»), o `null` («sin dato») si no hay, lanza o da otra forma. */
-async function leerTokensSeguro(deps, ahoraMs) {
+/**
+ * Los tokens opcionales: lo que da `deps.leerTokens(ahoraMs, {roles, estado})` (cifras o «calculando»), o `null` («sin dato») si no hay, lanza o da otra forma.
+ * `roles` (lineas ROL de `sesiones.log`) y `estado` (sesiones de 24 h) son lo que el residente ya leyo, solo para resolver el rol de cada conversacion.
+ */
+async function leerTokensSeguro(deps, ahoraMs, leidos) {
   try {
-    const r = await deps.leerTokens?.(ahoraMs);
+    const r = await deps.leerTokens?.(ahoraMs, { roles: leidos?.sesiones?.roles, estado: leidos?.sesiones?.estado });
     return r !== null && typeof r === 'object' && !Array.isArray(r) ? r : null;
   } catch {
     return null;
@@ -92,7 +95,7 @@ export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
   try {
     const tablero = await leerTableroSeguro(deps);
     const programadas = await leerProgramadasSeguro(deps, ahoraMs);
-    const tokens = await leerTokensSeguro(deps, ahoraMs);
+    const tokens = await leerTokensSeguro(deps, ahoraMs, leidos);
     // La marca de decision (`--marca-decide`) llega como literal en `deps.marcaDecide`; sin ella (o invalida) no hay marca.
     const marcaDecide = crearMarcaDecide(deps.marcaDecide);
     // La marca, el conteo DECIDE y los eventos DECISION salen del texto CRUDO, dentro de `derivarMonitor`; despues se limpia todo lo que sale.

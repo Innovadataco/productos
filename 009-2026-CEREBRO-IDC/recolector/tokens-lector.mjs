@@ -7,6 +7,11 @@
  *   `terminado: false` y la siguiente sigue donde quedo.
  * - Lleva el desplazamiento por archivo (solo en memoria); una linea partida espera a la siguiente lectura; un archivo que se acorta
  *   o se reescribe se relee desde cero (las respuestas ya vistas no cuentan dos veces: lo impide el agregado).
+ * - Por rol (monitor-4): cada respuesta se suma a su CONVERSACION (el nombre del archivo sin `.jsonl`; un subagente
+ *   `<carpeta>/<conversacion>/subagents/<x>.jsonl` suma a su madre) y, SOLO en memoria, se anotan los indicios del rol: el titulo que la
+ *   conversacion se puso y el nombre con que otras la anuncian (`from-name`). Nada de eso sale: `tokens.mjs` lo usa para resolver el rol.
+ * - Tope de memoria: entre trozos se compara el RSS del proceso con `TOPE_RSS_PASADA`; si lo pasa, la pasada se corta, queda `sinLeer` >= 1
+ *   (cifra parcial) y `cortada: true`.
  * - Solo archivos regulares, sin seguir enlaces; solo los modificados desde el inicio del mes de Bogota. Una linea de mas de
  *   `MAXIMO_LINEA` se salta sin leerla. Nada del contenido se guarda: solo los numeros del `usage` van al agregado.
  */
@@ -14,7 +19,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { abrirRegular } from './lectura.mjs';
 import { leerUso, DESCARTADA } from './tokens-agregado.mjs';
-import { MAXIMO_LINEA } from './transcripcion.mjs';
+import { MAXIMO_LINEA, leerLinea } from './transcripcion.mjs';
 import { instanteBogota } from './tiempo.mjs';
 
 const TROZO_BYTES = 1024 * 1024;
@@ -23,6 +28,13 @@ const MAXIMO_ARCHIVOS = 20 * 1000;
 const MAXIMO_ENTRADAS = 200 * 1000;
 const SALTO = 0x0a;
 const SIN_BYTES = Buffer.alloc(0);
+/** Tope de memoria (RSS) de una pasada: al pasarlo se corta y la cifra queda parcial. */
+export const TOPE_RSS_PASADA = 256 * 1024 * 1024;
+/** Indicios de rol que se recuerdan (titulos y nombres): mas que cualquier cantidad real de conversaciones de un mes. */
+const MAXIMO_INDICIOS = 50 * 1000;
+/** Lo que marca una linea con un indicio de rol: el titulo propio, el nombre del agente o el remitente de un mensaje entrante. */
+const MARCAS_INDICIO = ['customTitle', 'agentName', 'from-name='];
+const RE_CONV = /\.jsonl$/;
 
 /**
  * Los `*.jsonl` bajo la carpeta (hasta `PROFUNDIDAD_MAX` niveles), regulares y modificados desde `desdeMs`. Sin seguir enlaces.
@@ -62,11 +74,12 @@ async function listar(proyectos, desdeMs) {
 
 /** Parte `datos` en lineas completas y las pasa a `contar`; devuelve lo que sobra (linea partida) o `null` si hay que saltarla. */
 function procesar(datos, contar) {
+  const interesa = (linea) => linea.includes('"usage"') || MARCAS_INDICIO.some((m) => linea.includes(m));
   let inicio = 0;
   for (;;) {
     const fin = datos.indexOf(SALTO, inicio);
     if (fin === -1) break;
-    if (fin - inicio <= MAXIMO_LINEA && datos.subarray(inicio, fin).includes('"usage"')) contar(datos.toString('utf8', inicio, fin));
+    if (fin - inicio <= MAXIMO_LINEA && interesa(datos.subarray(inicio, fin))) contar(datos.toString('utf8', inicio, fin));
     inicio = fin + 1;
   }
   const resto = datos.subarray(inicio);
@@ -74,12 +87,32 @@ function procesar(datos, contar) {
 }
 
 /**
- * @param {{proyectos: string, agregado: {anio: number, mes: number, sumar: Function}, tamanoTrozo?: number}} datos
+ * La conversacion y la carpeta de un archivo de transcripcion: `<carpeta>/<conv>.jsonl` o `<carpeta>/<conv>/subagents/<x>.jsonl`.
+ * @returns {{conv: string, carpeta: string|null}}
  */
-export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES }) {
+export function conversacionDe(proyectos, ruta) {
+  const partes = path.relative(proyectos, ruta).split(path.sep);
+  if (partes.length === 1) return { conv: partes[0].replace(RE_CONV, ''), carpeta: null };
+  return { conv: partes[1].replace(RE_CONV, ''), carpeta: partes[0] };
+}
+
+/**
+ * @param {{proyectos: string, agregado: {anio: number, mes: number, sumar: Function}, tamanoTrozo?: number, rss?: () => number, topeRss?: number}} datos
+ *   `rss` y `topeRss`: la memoria del proceso y su tope (las pruebas inyectan la sonda)
+ */
+export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES, rss = () => process.memoryUsage.rss(), topeRss = TOPE_RSS_PASADA }) {
   const archivos = new Map();
   /** Respuestas descartadas por una cifra fuera de rango (solo este conteo; nada de su contenido). */
-  const estado = { descartadas: 0 };
+  const estado = { descartadas: 0, cortada: false };
+  /** Solo en memoria: titulo propio y nombre con que otras anuncian a una conversacion, y su carpeta. Nunca salen ni se guardan. */
+  const indicios = { titulos: new Map(), nombres: new Map(), carpetas: new Map() };
+  const recordar = (mapa, clave, valor) => { if (mapa.has(clave) || mapa.size < MAXIMO_INDICIOS) mapa.set(clave, valor); };
+  const anotarIndicios = (texto, ahoraMs) => {
+    const l = leerLinea(texto, ahoraMs);
+    if (l === null) return;
+    if (typeof l.nombre === 'string') recordar(indicios.titulos, l.id, l.nombre);
+    for (const m of l.mensajes) if (m.entrante && m.deSesion !== null && m.deNombre !== null) recordar(indicios.nombres, m.deSesion, m.deNombre);
+  };
   const desdeMs = instanteBogota({ anio: agregado.anio, mes: agregado.mes, dia: 1, hora: 0, minuto: 0 });
 
   /** Lee de un archivo hasta `maximo` bytes nuevos; devuelve los bytes leidos y si quedo al dia. */
@@ -91,13 +124,17 @@ export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES }) 
       const previo = archivos.get(ruta);
       const reescrito = previo !== undefined && (st.size < previo.desplazamiento || st.ino !== previo.ino);
       const registro = previo === undefined || reescrito ? { desplazamiento: 0, pendiente: SIN_BYTES, saltando: false, ino: st.ino } : previo;
+      const { conv, carpeta } = conversacionDe(proyectos, ruta);
+      if (carpeta !== null) recordar(indicios.carpetas, conv, carpeta);
       const contar = (texto) => {
-        const uso = leerUso(texto);
+        const uso = texto.includes('"usage"') ? leerUso(texto) : null;
         if (uso === DESCARTADA) estado.descartadas += 1;
-        else if (uso !== null) agregado.sumar(uso, ahoraMs);
+        else if (uso !== null) agregado.sumar(uso, ahoraMs, conv);
+        if (MARCAS_INDICIO.some((m) => texto.includes(m))) anotarIndicios(texto, ahoraMs);
       };
       let leidos = 0;
       while (registro.desplazamiento < st.size && leidos < maximo) {
+        if (rss() > topeRss) { estado.cortada = true; break; }
         const largo = Math.min(tamanoTrozo, st.size - registro.desplazamiento, maximo - leidos);
         const trozo = Buffer.alloc(largo);
         const { bytesRead } = await manejador.read(trozo, 0, largo, registro.desplazamiento);
@@ -127,27 +164,34 @@ export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES }) 
   }
 
   return {
+    /** Los indicios de rol en memoria (titulos, nombres, carpetas) para que `tokens.mjs` resuelva el rol; no se serializan. */
+    indicios,
     /** @returns {number} cuantas respuestas se descartaron por una cifra fuera de rango desde que existe el lector */
     descartadas: () => estado.descartadas,
     /**
      * Sigue la pasada: lee lo que falte hasta gastar `presupuestoBytes`.
      * @param {{ahoraMs: number, presupuestoBytes?: number}} datos
-     * @returns {Promise<{terminado: boolean, leidos: number, fallidas: number, sinLeer: number, listado: boolean}>} `sinLeer`: archivos que no se pudieron abrir o leer en esta llamada mas subcarpetas ilegibles; `listado: false` si la carpeta no se pudo listar
+     * @returns {Promise<{terminado: boolean, leidos: number, fallidas: number, sinLeer: number, listado: boolean, cortada: boolean}>} `sinLeer`: archivos que no se pudieron abrir o leer en esta llamada mas subcarpetas ilegibles
+     *   (y, si la memoria cortó la pasada, los archivos que quedaron sin leer, al menos 1); `listado: false` si la carpeta no se pudo listar; `cortada: true` si el RSS paso el tope (la pasada cuenta como terminada, con cifra parcial)
      */
     async avanzar({ ahoraMs, presupuestoBytes = 64 * 1024 * 1024 }) {
       const lista = await listar(proyectos, desdeMs);
-      if (lista === null) return { terminado: false, leidos: 0, fallidas: 0, sinLeer: 0, listado: false };
+      if (lista === null) return { terminado: false, leidos: 0, fallidas: 0, sinLeer: 0, listado: false, cortada: false };
       let leidos = 0;
       let fallidas = 0;
+      let alDia = 0;
       let terminado = true;
+      estado.cortada = false;
       for (const ruta of lista.archivos) {
-        if (leidos >= presupuestoBytes) { terminado = false; break; }
+        if (leidos >= presupuestoBytes || estado.cortada) { terminado = false; break; }
         const r = await leerArchivo(ruta, ahoraMs, presupuestoBytes - leidos);
         leidos += r.leidos;
         if (r.fallo) fallidas += 1;
-        if (!r.alDia) terminado = false;
+        if (r.alDia) alDia += 1;
+        else terminado = false;
       }
-      return { terminado, leidos, fallidas, sinLeer: fallidas + lista.ilegibles, listado: true };
+      const sinLeerPorMemoria = estado.cortada ? Math.max(1, lista.archivos.length - alDia) : 0;
+      return { terminado: terminado || estado.cortada, leidos, fallidas, sinLeer: fallidas + lista.ilegibles + sinLeerPorMemoria, listado: true, cortada: estado.cortada };
     },
   };
 }

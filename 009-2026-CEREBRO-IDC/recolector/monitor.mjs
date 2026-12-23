@@ -1,5 +1,5 @@
 /**
- * `monitor.json` (contrato `monitor-3`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
+ * `monitor.json` (contrato `monitor-4`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
  * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
  *
  * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
@@ -16,6 +16,7 @@
 import { estadoRol, productoDeCarpeta } from './derivar.mjs';
 import { etapaDe, PROYECTO_DE_PRODUCTO } from './monitor-etapas.mjs';
 import { derivarEventos, titulo, nombraReservado, nombreDeRol, enmascarar } from './monitor-eventos.mjs';
+import { eventosDeAlertas } from './monitor-alertas.mjs';
 import { cortar } from './texto.mjs';
 import { congelar } from './resultado.mjs';
 import { ACTIVO_MS, MINUTO_MS } from './constantes.mjs';
@@ -134,7 +135,10 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
   const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues, ahoraMs }));
   const proyectos = [...desarrollo.map(({ _estadoRol, ...fila }) => fila), ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
-  const { eventos, historial, pulso } = derivarEventos({ leidos, despliegues, marcaDecide: marca, ahoraMs });
+  const derivados = derivarEventos({ leidos, despliegues, marcaDecide: marca, ahoraMs });
+  const { historial, pulso } = derivados;
+  // Las alertas de consumo anormal (monitor-4) entran a la lista de eventos, la mas reciente primero y con el mismo tope de 300.
+  const eventos = eventosDeAlertas(tokens, derivados.eventos, ahoraMs);
   return {
     monitor: congelar({
       esquema: MONITOR_VERSION,

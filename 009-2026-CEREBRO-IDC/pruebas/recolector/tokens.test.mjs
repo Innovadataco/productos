@@ -1,6 +1,7 @@
 // Tokens (monitor-3): el `usage` de las respuestas del asistente en las transcripciones de Claude Code, solo agregado.
 // Todo con transcripciones inventadas en carpetas temporales; nada del disco real.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +14,6 @@ import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
 import { MONITOR_TOKENS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 
-const MIL = 1000;
 const instante = (dia, hora, minuto = 0, mes = 12) => instanteBogota({ anio: 2026, mes, dia, hora, minuto });
 const AHORA = instante(17, 23, 59);
 
@@ -68,7 +68,7 @@ test('agregación: una respuesta cuenta una vez (message.id + requestId), el dí
   // el mismo conjunto en otra orden da lo mismo
   assert.deepEqual(agregadoCon([...lineas].reverse()).instantanea(AHORA), t);
   // y el resultado cuadra con el validador del contrato
-  const monitor = JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
+  const monitor = JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
   assert.equal(validarMonitor(JSON.stringify({ ...monitor, generado: generada(AHORA), tokens: t })).ok, true);
 });
 
@@ -108,7 +108,7 @@ test('lector y contador: leen sesiones y subagentes del mes por partes, dicen «
     });
     // trozos de 64 bytes y un presupuesto corto: la pasada necesita varias llamadas
     const agregado = crearAgregado({ anio: 2026, mes: 12 });
-    const lector = crearLector({ proyectos: raiz, agregado, tamanoTrozo: 64 });
+    const lector = crearLector({ rss: SIN_RSS, proyectos: raiz, agregado, tamanoTrozo: 64 });
     const primera = await lector.avanzar({ ahoraMs: AHORA, presupuestoBytes: 100 });
     assert.equal(primera.terminado, false, 'con 100 bytes de presupuesto no termina');
     let vueltas = 0;
@@ -135,7 +135,7 @@ test('contador: «calculando» mientras corre la primera pasada, null sin carpet
     montar(raiz, { texto: `${linea({ ms: instante(17, 9), id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
     let liberar;
     const pausa = new Promise((resolver) => { liberar = resolver; });
-    const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, pausar: () => pausa });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => AHORA, pausar: () => pausa });
     assert.deepEqual(await contador.leer(AHORA), TOKENS_CALCULANDO, 'antes de que termine la primera pasada');
     assert.deepEqual(TOKENS_CALCULANDO, { fuente: 'claude-code-mac', calculando: true });
     liberar();
@@ -144,14 +144,14 @@ test('contador: «calculando» mientras corre la primera pasada, null sin carpet
     assert.equal(t.calculando, undefined);
     assert.equal(t.hoy.total, 10);
     contador.detener();
-    const sinCarpeta = crearContadorTokens({ proyectos: path.join(raiz, 'no-existe'), reloj: () => AHORA });
+    const sinCarpeta = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'no-existe'), reloj: () => AHORA });
     await sinCarpeta.esperarPrimeraPasada();
     assert.equal(await sinCarpeta.leer(AHORA), null, 'sin carpeta no hay dato: nunca ceros');
     sinCarpeta.detener();
-    assert.equal(await crearContadorTokens({ proyectos: null }).leer(AHORA), null);
+    assert.equal(await crearContadorTokens({ rss: SIN_RSS, proyectos: null }).leer(AHORA), null);
     // al cambiar el mes vuelve a «calculando» y empieza el mes nuevo desde cero
     let ahora = AHORA;
-    const mensual = crearContadorTokens({ proyectos: raiz, reloj: () => ahora });
+    const mensual = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => ahora });
     await mensual.esperarPrimeraPasada();
     assert.equal((await mensual.leer(AHORA)).hoy.total, 10);
     ahora = instanteBogota({ anio: 2027, mes: 1, dia: 1, hora: 0, minuto: 5 });
@@ -172,7 +172,7 @@ test('privacidad: lo que sale de los tokens no lleva ids, sesiones, rutas, proye
       texto: `${linea({ ms, id: 'msg_idsecreto1', req: 'req_idsecreto2', uso: [10, 0, 0, 0], extra: { cwd: '/ruta/inventada/secreta', sessionId: 'sesion-secreta-9' } })}\n`,
       subagente: `${linea({ ms, id: 'msg_idsecreto3', req: 'req_idsecreto4', uso: [0, 7, 0, 0], extra: { isSidechain: true } })}\n`,
     });
-    const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => AHORA });
     await contador.esperarPrimeraPasada();
     const t = await contador.leer(AHORA);
     contador.detener();
@@ -180,7 +180,7 @@ test('privacidad: lo que sale de los tokens no lleva ids, sesiones, rutas, proye
     for (const ajeno of ['idsecreto', 'sesion-secreta', 'sesion-uno', '/ruta/', 'proyecto-inventado', 'modelo-inventado', 'agent-a', raiz]) {
       assert.equal(texto.includes(ajeno), false, ajeno);
     }
-    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato']);
     assert.deepEqual(Object.keys(t.hoy).sort(), ['clases', 'fecha', 'por_hora', 'total']);
     assert.deepEqual(Object.keys(t.mes).sort(), ['mes', 'por_dia', 'total']);
     assert.equal(leerUso(linea({ ms, id: 'msg_x' })).clave.includes('msg_x'), true, 'la clave existe solo en memoria');
@@ -208,7 +208,7 @@ test('lector hostil: no sigue enlaces, ignora lo muy profundo, salta líneas gig
       linea({ ms, id: '__proto__', req: 'constructor', uso: [3, 0, 0, 0] }),
     ].join('\n').concat('\n'));
     const agregado = crearAgregado({ anio: 2026, mes: 12 });
-    const lector = crearLector({ proyectos: raiz, agregado });
+    const lector = crearLector({ rss: SIN_RSS, proyectos: raiz, agregado });
     let r;
     do { r = await lector.avanzar({ ahoraMs: AHORA }); } while (!r.terminado);
     // suma: la respuesta buena (10), la de después de la línea gigante (5) y la de claves raras (3); el valor enorme, NaN y negativo no cuentan
@@ -241,7 +241,7 @@ test('lo escrito mientras el lector avanza no se pierde: una línea con hora un 
 
 test('cifras del orden real: ~742 M en el día y ~2.548 M en el mes (y hasta 1.000 M y 3.000 M) se muestran, no salen «sin dato»; el tope es por respuesta, no sobre las sumas', () => {
   const MEGA = 1000 * 1000;
-  const monitor = JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
+  const monitor = JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8'));
   const respuestas = (dia, cuantas, hora = 9) => Array.from({ length: cuantas }, (_, i) => linea({ ms: instante(dia, hora, i % 60), id: `msg_${dia}_${hora}_${i}`, req: `req_${dia}_${hora}_${i}`, uso: [0, 0, 0, TOPE_CLASE] }));
   // 6 respuestas de 2^27 hoy (805 M) y 14 antes (1.879 M): hoy ~805 M y mes ~2.684 M
   const t = agregadoCon([...respuestas(17, 6), ...respuestas(3, 7), ...respuestas(9, 7, 15)]).instantanea(AHORA);
@@ -268,7 +268,7 @@ test('una respuesta con una cifra mayor que el tope por respuesta se descarta y 
       linea({ ms, id: 'msg_a', uso: [10, 0, 0, 0] }), linea({ ms, id: 'msg_b', uso: [TOPE_CLASE + 1, 0, 0, 0] }), linea({ ms, id: 'msg_c', uso: [-3, 0, 0, 0] }), linea({ ms, id: 'msg_d', uso: [5, 0, 0, 0] }),
     ].join('\n').concat('\n') });
     const agregado = crearAgregado({ anio: 2026, mes: 12 });
-    const lector = crearLector({ proyectos: raiz, agregado });
+    const lector = crearLector({ rss: SIN_RSS, proyectos: raiz, agregado });
     let r;
     do { r = await lector.avanzar({ ahoraMs: AHORA }); } while (!r.terminado);
     assert.equal(lector.descartadas(), 2);
@@ -287,7 +287,7 @@ test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es
     fs.writeFileSync(path.join(cerrada, 'dentro.jsonl'), `${linea({ ms, id: 'msg_3', uso: [7, 0, 0, 0] })}\n`);
     const leer = async () => {
       const avisos = [];
-      const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: (l) => avisos.push(l) });
+      const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => AHORA, registrar: (l) => avisos.push(l) });
       await contador.esperarPrimeraPasada();
       const t = await contador.leer(AHORA);
       contador.detener();
@@ -296,7 +296,7 @@ test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es
     const sano = await leer();
     assert.equal(sano.t.sin_leer, 0, 'todo legible: 0');
     assert.equal(sano.t.hoy.total, 18);
-    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'hoy', 'mes', 'sin_leer', 'ultimo_dato']);
+    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'hoy', 'mes', 'sin_leer', 'ultimo_dato', 'por_rol']);
     try {
       fs.chmodSync(cerrado, 0);
       fs.chmodSync(cerrada, 0);
@@ -305,7 +305,7 @@ test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es
       assert.equal(parcial.t.calculando, undefined);
       assert.equal(parcial.t.sin_leer, 2, 'el archivo y la subcarpeta');
       assert.equal(parcial.t.hoy.total, 10, 'solo lo que se pudo leer');
-      assert.equal(validarMonitor(JSON.stringify({ ...JSON.parse(fs.readFileSync(new URL('../sitio/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8')), generado: generada(AHORA), tokens: parcial.t })).ok, true);
+      assert.equal(validarMonitor(JSON.stringify({ ...JSON.parse(fs.readFileSync(new URL('../esquema/fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8')), generado: generada(AHORA), tokens: parcial.t })).ok, true);
       assert.ok(parcial.avisos.includes('aviso: tokens no disponibles'), 'y el aviso fijo sigue saliendo por el log');
     } finally {
       fs.chmodSync(cerrado, 0o600);
@@ -323,7 +323,7 @@ test('sin_leer: una carpeta que lista los nombres pero no deja inspeccionarlos (
     for (const n of ['a.jsonl', 'b.jsonl']) fs.writeFileSync(path.join(cerrada, n), `${linea({ ms, id: `msg_${n}`, uso: [5, 0, 0, 0] })}\n`);
     try {
       fs.chmodSync(cerrada, 0o400);
-      const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: () => {} });
+      const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => AHORA, registrar: () => {} });
       await contador.esperarPrimeraPasada();
       const t = await contador.leer(AHORA);
       contador.detener();
@@ -342,7 +342,7 @@ test('sin_leer: con un solo contador no crece con lecturas seguidas, se recupera
     const proyecto = montar(raiz, { texto: `${linea({ ms, id: 'msg_1', uso: [10, 0, 0, 0] })}\n` });
     const cerrado = path.join(proyecto, 'cerrado.jsonl');
     fs.writeFileSync(cerrado, `${linea({ ms, id: 'msg_2', uso: [5, 0, 0, 0] })}\n`);
-    const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, registrar: () => {} });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => AHORA, registrar: () => {} });
     try {
       fs.chmodSync(cerrado, 0);
       await contador.esperarPrimeraPasada();

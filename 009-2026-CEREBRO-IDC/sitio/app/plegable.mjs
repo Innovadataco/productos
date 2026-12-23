@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Plegables de Control de operación («Mensajes entre sesiones» y «Bandeja abierta»): cerrados por defecto, con el conteo
+ * Plegables de Control de operación («Flujo · mensajes», «Mensajes entre sesiones» y «Bandeja abierta»): cerrados por defecto, con el conteo
  * visible en el botón. El botón es un <button> nativo: Enter y Espacio llegan como clic. El estado abierto/cerrado
  * es de quien lee: un repintado de la foto no lo cambia. Cuando llega un ítem con el panel cerrado, el conteo salta
  * (animación de CSS; dos clases alternas para poder repetirla).
@@ -8,7 +8,7 @@
 import { elemento, atributo, fijarClase } from './dom.mjs';
 
 /** Prefijo de cada plegable: sus ids son `<p>` (sección), `<p>-boton`, `<p>-cuerpo` y `<p>-conteo`. */
-export const PLEGABLES = Object.freeze(['mensajes', 'bandeja']);
+export const PLEGABLES = Object.freeze(['flujo', 'mensajes', 'bandeja']);
 const SALTOS = Object.freeze(['salta-a', 'salta-b']);
 
 /** Último conteo pintado de cada elemento (para saber si subió) y cuál clase de salto toca la próxima vez. @type {WeakMap<object, {n: number | null, salto: number}>} */

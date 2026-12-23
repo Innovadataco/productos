@@ -2,6 +2,7 @@
  * Opciones de la linea de comandos (lista cerrada, todas obligatorias y con ruta
  * absoluta; ninguna ruta real vive en el codigo) y tabla de codigos de salida.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { congelar, ok, falla } from './resultado.mjs';
 import { leerDetalle, DETALLE_OMISION } from './integraciones.mjs';
@@ -41,8 +42,22 @@ const OPCION_NOMBRE_DUENO = '--nombre-dueno';
  * «Application Support»): el TABLERO.md de ODIN, el archivo de tareas programadas de la app y la carpeta de agentes de
  * launchd. Sin ellas el monitor sigue sin esa parte. No entran a `OPCIONES`.
  */
-const OPCIONALES_RUTA = congelar({ '--tablero': 'tablero', '--programadas': 'programadas', '--launchd': 'launchd' });
-const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', 'nombreDueno', ...Object.values(OPCIONALES_RUTA)]);
+const OPCIONALES_RUTA = congelar({
+  '--tablero': 'tablero', '--programadas': 'programadas', '--launchd': 'launchd',
+  // tokens por rol (monitor-4): las historias por dia y por hora (archivos que solo crecen); sin ellas no hay historia ni alertas
+  '--historia-tokens': 'historiaTokens', '--historia-hora': 'historiaHora',
+});
+
+/** `--alerta-veces N`: el N de la alerta de consumo anormal (entero de 2 a 1000; el de produccion es 5). Una sola vez. */
+const OPCION_ALERTA_VECES = '--alerta-veces';
+const ALERTA_VECES_MIN = 2;
+const ALERTA_VECES_MAX = 1000;
+const RE_ENTERO = /^[0-9]{1,4}$/;
+
+/** `--reconstruir-tokens AAAA-MM-DD`: comando aparte que arma la historia por dia desde esa fecha hasta ayer. Una sola vez. */
+const OPCION_RECONSTRUIR = '--reconstruir-tokens';
+
+const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', 'nombreDueno', 'alertaVeces', 'reconstruirTokens', ...Object.values(OPCIONALES_RUTA)]);
 const TOPE_DOMINIO = 253;
 const RE_ETIQUETA_DOMINIO = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -55,6 +70,38 @@ function dominioValido(valor) {
   if (typeof valor !== 'string' || valor.length > TOPE_DOMINIO) return false;
   const etiquetas = valor.split('.');
   return etiquetas.length >= 2 && etiquetas.length <= 5 && etiquetas.every((e) => RE_ETIQUETA_DOMINIO.test(e));
+}
+
+/** @returns {boolean} un entero de 2 a 1000, solo cifras (sin signo, ceros de relleno ni decimales) */
+function alertaVecesValida(valor) {
+  if (typeof valor !== 'string' || !RE_ENTERO.test(valor) || (valor.length > 1 && valor.startsWith('0'))) return false;
+  return Number(valor) >= ALERTA_VECES_MIN && Number(valor) <= ALERTA_VECES_MAX;
+}
+
+/** @returns {boolean} una fecha `AAAA-MM-DD` que existe en el calendario */
+function fechaReconstruirValida(valor) {
+  if (typeof valor !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(valor)) return false;
+  const ms = Date.parse(`${valor}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(valor);
+}
+
+const RE_NOMBRE_HISTORIA = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** @returns {boolean} la ruta existe y es una carpeta */
+const esCarpeta = (ruta) => { try { return fs.statSync(ruta).isDirectory(); } catch { return false; } };
+
+/**
+ * Las rutas de las dos historias de tokens: archivos con nombre de 1 a 64 caracteres sin espacios (lo exige el temporal de la poda), distintas entre si y de
+ * cualquier otra ruta de la configuracion, fuera de `--entrega` (carpeta publicada) y que no sean una carpeta.
+ * @param {Record<string, string>} config
+ * @returns {boolean}
+ */
+function historiasValidas(config) {
+  const historias = [config.historiaTokens, config.historiaHora].filter((r) => r !== undefined);
+  if (historias.length === 0) return true;
+  const entrega = `${config.entrega.replace(/\/+$/, '')}/`;
+  const otras = new Set(Object.entries(config).filter(([k, v]) => typeof v === 'string' && k !== 'historiaTokens' && k !== 'historiaHora' && v.startsWith('/')).map(([, v]) => v));
+  return new Set(historias).size === historias.length && historias.every((r) => RE_NOMBRE_HISTORIA.test(path.basename(r)) && !r.startsWith(entrega) && !otras.has(r) && !esCarpeta(r));
 }
 
 /**
@@ -165,6 +212,16 @@ export function leerConfig(argv) {
       config.nombreDueno = nombreDueno;
       continue;
     }
+    if (argv[i] === OPCION_ALERTA_VECES) {
+      if (Object.hasOwn(config, 'alertaVeces') || !alertaVecesValida(argv[i + 1])) return falla('CONFIG');
+      config.alertaVeces = Number(argv[i + 1]);
+      continue;
+    }
+    if (argv[i] === OPCION_RECONSTRUIR) {
+      if (Object.hasOwn(config, 'reconstruirTokens') || !fechaReconstruirValida(argv[i + 1])) return falla('CONFIG');
+      config.reconstruirTokens = argv[i + 1];
+      continue;
+    }
     if (Object.hasOwn(OPCIONALES_RUTA, argv[i])) {
       const clave = OPCIONALES_RUTA[argv[i]];
       if (Object.hasOwn(config, clave) || !rutaLimpia(argv[i + 1])) return falla('CONFIG');
@@ -180,5 +237,5 @@ export function leerConfig(argv) {
   config.dominioPropio ??= null;
   config.marcaDecide ??= null;
   config.nombreDueno ??= null;
-  return carpetasSeparadas(config) ? ok(config) : falla('CONFIG');
+  return carpetasSeparadas(config) && historiasValidas(config) ? ok(config) : falla('CONFIG');
 }

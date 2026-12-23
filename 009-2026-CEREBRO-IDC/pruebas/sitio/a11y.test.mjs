@@ -89,7 +89,7 @@ test('A2: las zonas de las líneas van AL FINAL del SVG, después de las 19 caja
 });
 
 test('A2: un enlace «Saltar al flujo de mensajes» va antes del mapa y lleva a la lista', () => {
-  assert.match(HTML, /<a class="saltar" href="#consola">Saltar al flujo de mensajes<\/a>\n<section class="mapa" id="mapa"/);
+  assert.match(HTML, /<a class="saltar" href="#flujo-boton">Saltar al flujo de mensajes<\/a>\n<section class="mapa" id="mapa"/);
   assert.match(HTML, /<section class="consola" id="consola" tabindex="-1" aria-label="Consola de eventos">/);
   assert.match(HTML, /<section class="mapa" id="mapa" tabindex="-1" aria-label="Mapa del flujo">/, '#mapa recibe el foco si el origen desaparece (M3)');
 });

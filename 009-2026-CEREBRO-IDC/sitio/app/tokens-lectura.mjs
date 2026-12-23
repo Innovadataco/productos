@@ -1,10 +1,11 @@
 // @ts-check
 /**
- * Lectura del campo `tokens` de `monitor.json` (contrato monitor-3). Sin DOM, sin reloj y sin red.
+ * Lectura del campo `tokens` de `monitor.json` (contrato monitor-4). Sin DOM, sin reloj y sin red.
  * Tres formas: `null` («sin dato»), `{calculando: true}` (primera pasada del mes: nunca ceros) y la completa.
  * Lo que no cumple la forma del contrato es «sin dato»: nunca una cifra a medias. Solo agregados: aquí no entra
  * ningún otro campo (sin sesión, id, ruta, proyecto ni modelo), aunque el archivo lo traiga.
  */
+import { leerPorRol } from './tokens-rol-lectura.mjs';
 import { LISTAS_MONITOR, RANGOS_MONITOR, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES } from '../esquema/monitor-esquema.mjs';
 
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,9 +47,26 @@ function leerMes(m) {
   return porDia === null ? null : Object.freeze({ mes: m.mes, total: m.total, porDia: Object.freeze([...porDia]) });
 }
 
+/** @param {string} f AAAA-MM-DD @returns {boolean} la fecha existe en el calendario (no 2026-13-45 ni 2026-02-30) */
+const esFechaReal = (f) => { const d = new Date(`${f}T12:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f; };
+
+/**
+ * `por_rol` solo vale si `hoy.fecha` es una fecha real y es uno de sus días, y si «Ahora» por rol cuadra con el global: la suma difiere de
+ * `ahora_por_minuto` como máximo en el número de roles (holgura del redondeo, la del validador). Si no, el panel por rol dice «sin dato»
+ * y el resto de tokens sigue: «Ahora» nunca muestra dos cifras sin explicación.
+ * @param {unknown} crudo `tokens.por_rol` @param {string} hoy @param {number} ahoraPorMinuto
+ */
+function leerPorRolDeHoy(crudo, hoy, ahoraPorMinuto) {
+  const p = esFechaReal(hoy) ? leerPorRol(crudo) : null;
+  if (p === null || !p.dias.some((d) => d.fecha === hoy)) return null;
+  const valores = Object.values(p.ahora);
+  const suma = valores.reduce((s, v) => s + v, 0);
+  return Math.abs(suma - ahoraPorMinuto) <= valores.length ? p : null;
+}
+
 /**
  * @param {unknown} crudo el valor de `tokens` tal como viene del JSON
- * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null}> | null} null = «sin dato»
+ * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null, porRol: ReturnType<typeof leerPorRol>}> | null} null = «sin dato»; `porRol` null = el panel por rol dice «sin dato» y el resto sigue
  */
 export function leerTokens(crudo) {
   if (!esObjeto(crudo) || typeof crudo.fuente !== 'string' || !FUENTES.includes(crudo.fuente)) return null;
@@ -58,5 +76,5 @@ export function leerTokens(crudo) {
   const mes = leerMes(crudo.mes);
   if (hoy === null || mes === null) return null;
   const ultimo = typeof crudo.ultimo_dato === 'string' && RE_ISO.test(crudo.ultimo_dato) ? crudo.ultimo_dato : null;
-  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo });
+  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRolDeHoy(crudo.por_rol, hoy.fecha, crudo.ahora_por_minuto) });
 }

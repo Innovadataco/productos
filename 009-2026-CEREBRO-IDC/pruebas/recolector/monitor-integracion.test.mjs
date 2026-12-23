@@ -1,6 +1,7 @@
 // Monitor de trabajo, de punta a punta con fuentes inventadas en carpetas temporales: la compuerta del monitor,
 // la entrega de monitor.json, el aviso fijo de una falla, la foto sin cambios y la escritura por contenido del residente.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -147,7 +148,7 @@ test('punta a punta SIN --marca-decide: DECIDE sale null (nunca 0), ningun event
     assert.equal(v.ok, true, v.codigo);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: null, agentes: 1 });
     assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
-    assert.equal(JSON.parse(texto).esquema, 'monitor-3');
+    assert.equal(JSON.parse(texto).esquema, 'monitor-4');
     assert.equal(JSON.parse(texto).tokens, null, 'sin lector de tokens (corrida de una vez): sin dato');
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
   });
@@ -324,7 +325,7 @@ test('tokens: la corrida los pone en monitor.json (calculando, cifras o sin dato
     // la fecha de modificacion es la de la corrida simulada (el lector solo mira lo modificado en el mes)
     for (const f of ['extra.jsonl', path.join('sesion-secreta-7', 'subagents', 'agent-x.jsonl')]) fs.utimesSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', f), AHORA / 1000, AHORA / 1000);
     const config = esc.config;
-    const contador = crearContadorTokens({ proyectos: config.proyectos, reloj: () => AHORA });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: config.proyectos, reloj: () => AHORA });
     const base = { ...dependenciasReales({ config, validarFoto, git, registrar: () => {}, leerTokens: (ms) => contador.leer(ms) }), leerDespliegues: SIN_DESPLIEGUES() };
     const ruta = path.join(esc.rutas.entrega, 'monitor.json');
     // la primera lectura: la pasada de fondo aun no termina

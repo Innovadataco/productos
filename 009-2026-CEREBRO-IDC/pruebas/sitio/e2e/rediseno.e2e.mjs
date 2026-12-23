@@ -20,20 +20,14 @@ const TAMANOS = Object.freeze([[375, 812], [1024, 768]]);
 const PASO_RELOJ_MS = 1500;
 /** La cifra «Ahora» del monitor de ejemplo (284 000 tokens por minuto) con el formato de la página. */
 const AHORA_EJEMPLO = '284.000';
-const LEYENDA_LITERAL = 'solo Claude Code de este Mac; no es el cupo del plan';
 const ETIQUETA_INICIO = 'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC';
-const CLASES_DE_TOKENS = Object.freeze(['Salida', 'Entrada', 'Caché escrita', 'Caché leída']);
 const NOTA_CURVA = 'La curva empieza al abrir la página.';
 const PARCIAL_DOS = 'cifra parcial · 2 archivos sin leer';
 const PLEGABLES = Object.freeze(['mensajes', 'bandeja']);
-const HORAS_DEL_DIA = 24;
-const DIAS_DE_DICIEMBRE = 31;
-/** Piso de letra del panel de tokens (px renderizados). */
-const PISO_LETRA_PX = 9;
 /** Ancho mínimo útil de la curva de «Ahora» (px renderizados): de 240 unidades de su lienzo, un cuarto. */
 const MIN_CURVA_PX = 60;
 /** Elementos del rediseño que animan o hacen transición; con movimiento reducido ninguno debe tener nada activo. */
-const ANIMADOS = Object.freeze(['main#principal', '.tk-panel', '.hm-tarjeta', '.tk-transcurrido', '.tk-col', '.tk-halo', '.pl-flecha', '.pl-cuerpo', '.pl-conteo', '.tk-comp span']);
+const ANIMADOS = Object.freeze(['main#principal', '.tk-panel', '.hm-tarjeta', '.tk-halo', '.pl-flecha', '.pl-cuerpo', '.pl-conteo', '.rr-seg', '.rr-pulso', '.rr-t', '.rr-indicador', '.rr-r']);
 
 /** @type {any} */
 let navegador;
@@ -50,7 +44,7 @@ async function conPantalla({ ruta, ancho, alto, reducido = false, monitor }, fn)
   await conTableros(navegador, { ancho, alto, reducido, ...(monitor === undefined ? {} : { monitor }) }, async (c) => {
     await c.ir(ruta);
     if (ruta === RUTA_INICIO) await hastaHomeListo(c.page);
-    else await c.page.waitForFunction(() => (document.querySelector('#bn-vivo')?.textContent ?? '') !== '' && (document.querySelector('#tk-hoy-total')?.textContent ?? '') !== '', null, { timeout: ESPERA_MS });
+    else await c.page.waitForFunction(() => (document.querySelector('#bn-vivo')?.textContent ?? '') !== '' && (document.querySelectorAll('#rr-grafica > *').length > 0 || !['', 'Por rol: cargando'].includes(document.querySelector('#rr-sindato')?.textContent ?? '')), null, { timeout: ESPERA_MS });
     if (!reducido) await c.page.clock.runFor(PASO_RELOJ_MS);
     await asentar();
     await fn(c);
@@ -149,26 +143,6 @@ for (const [ancho, alto] of TAMANOS) {
     });
   });
 
-  test(`${vista} · panel de tokens de Control: ahora con su curva, hoy por hora, mes por día, 4 clases y la leyenda literal`, async () => {
-    await conPantalla({ ruta: RUTA_CONTROL, ancho, alto }, async ({ page }) => {
-      assert.equal(await page.isVisible('#tokens'), true);
-      assert.match(await textoDe(page, 'tk-titulo'), /Claude Code · este Mac/);
-      assert.match(await page.textContent('#tokens .tk-cab .tk-rot') ?? '', /CONSUMO DE TOKENS/);
-      assert.equal(await textoDe(page, 'tk-ahora'), AHORA_EJEMPLO);
-      assert.equal(await page.locator('#tk-hoy-cols > *').count(), HORAS_DEL_DIA, 'hoy: una columna por hora');
-      assert.equal(await page.locator('#tk-mes-cols > *').count(), DIAS_DE_DICIEMBRE, 'mes: una columna por día');
-      assert.equal(await page.locator('#tk-comp > *').count(), CLASES_DE_TOKENS.length, 'composición del día en 4 clases');
-      const leyenda = await textoDe(page, 'tk-leyenda');
-      for (const clase of CLASES_DE_TOKENS) assert.ok(leyenda.includes(clase), `la leyenda dice «${clase}»: ${leyenda}`);
-      const fuente = await textoDe(page, 'tk-fuente');
-      assert.ok(fuente.includes(LEYENDA_LITERAL), `la fuente dice literalmente «${LEYENDA_LITERAL}»: ${fuente}`);
-      assert.match(await textoDe(page, 'tk-mes-nombre'), /diciembre/i);
-      const letra = await page.evaluate(() => [...document.querySelectorAll('#tokens *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '')).map((e) => ({ clase: e.className, px: parseFloat(getComputedStyle(e).fontSize) })));
-      const chica = letra.filter((l) => l.px < PISO_LETRA_PX);
-      assert.deepEqual(chica, [], `texto del panel por debajo de ${PISO_LETRA_PX} px`);
-    });
-  });
-
   test(`${vista} · Inicio: franja de 3 cifras de tokens (ahora, hoy y el mes) con su etiqueta`, async () => {
     await conPantalla({ ruta: RUTA_INICIO, ancho, alto }, async ({ page }) => {
       assert.equal(await page.isVisible('.hm-tokens'), true);
@@ -239,7 +213,7 @@ for (const [ancho, alto] of TAMANOS) {
         assert.ok(caja.izq >= -0.5 && caja.der <= caja.ancho + 0.5, `${vista} ${ruta}: la leyenda se sale de la ventana (${JSON.stringify(caja)})`);
         assert.ok(caja.alto > 0, `${vista} ${ruta}: la leyenda tiene alto`);
         await sinDesborde(page, `${ruta} ${vista} con cifra parcial`);
-        assert.notEqual(await textoDe(page, ruta === RUTA_CONTROL ? 'tk-hoy-total' : 'home-tk-hoy'), 'sin dato', 'el total sigue siendo una cifra');
+        assert.notEqual(await textoDe(page, ruta === RUTA_CONTROL ? 'rr-hoy' : 'home-tk-hoy'), 'sin dato', 'el total sigue siendo una cifra');
         assert.deepEqual(errores, [], 'sin errores de la página');
       });
       await conPantalla({ ruta, ancho, alto }, async ({ page }) => {

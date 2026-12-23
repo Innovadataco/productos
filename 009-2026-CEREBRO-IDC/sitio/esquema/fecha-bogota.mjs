@@ -10,7 +10,7 @@ const esBisiesto = (a) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
 export const diasDelMes = (anio, mes) => [31, esBisiesto(anio) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mes - 1];
 
 /** Días desde 1970-01-01 de una fecha civil (algoritmo de Hinnant), sin `Date`: el validador es portable y sin reloj. */
-function diasCiviles(anio, mes, dia) {
+export function diasCiviles(anio, mes, dia) {
   const a = anio - (mes <= 2 ? 1 : 0);
   const era = Math.floor(a / 400);
   const aEra = a - era * 400;
@@ -19,7 +19,7 @@ function diasCiviles(anio, mes, dia) {
 }
 
 /** Fecha civil de un número de días desde 1970-01-01 (inversa de `diasCiviles`). */
-function fechaCivil(dias) {
+export function fechaCivil(dias) {
   const z = dias + 719468;
   const era = Math.floor(z / 146097);
   const dEra = z - era * 146097;
@@ -40,3 +40,34 @@ export function bogotaDe(iso) {
   const dias = Math.floor(local / MINUTOS_DIA);
   return { ...fechaCivil(dias), hora: Math.floor((local - dias * MINUTOS_DIA) / MINUTOS) };
 }
+
+const RE_FECHA = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+const RE_MES = /^([0-9]{4})-([0-9]{2})$/;
+const RE_HORA = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2})$/;
+const MESES = 12;
+const ANIO_MIN = 2000;
+const HORAS = 24;
+
+const entre = (texto, minimo, maximo) => Number(texto) >= minimo && Number(texto) <= maximo;
+/** El mes es de 1 a 12, el dia existe en ese mes (`2026-02-31` no) y el anio no es absurdo (`0000-01-01` no). */
+const mesYDia = (m) => entre(m[1], ANIO_MIN, 9999) && entre(m[2], 1, MESES) && entre(m[3], 1, diasDelMes(Number(m[1]), Number(m[2])));
+
+/** Formatos de fecha y hora de `monitor.json` (nombre -> comprobación): ISO con zona, `AAAA-MM-DD`, `AAAA-MM` y `AAAA-MM-DDTHH`. */
+export const FORMATOS_FECHA = Object.freeze({
+  iso: (valor) => {
+    const m = RE_ISO.exec(valor);
+    return m !== null && mesYDia(m) && entre(m[4], 0, HORAS - 1) && entre(m[5], 0, MINUTOS - 1);
+  },
+  fecha: (valor) => {
+    const m = RE_FECHA.exec(valor);
+    return m !== null && mesYDia(m);
+  },
+  mes: (valor) => {
+    const m = RE_MES.exec(valor);
+    return m !== null && entre(m[2], 1, MESES);
+  },
+  hora: (valor) => {
+    const m = RE_HORA.exec(valor);
+    return m !== null && mesYDia(m) && entre(m[4], 0, HORAS - 1);
+  },
+});

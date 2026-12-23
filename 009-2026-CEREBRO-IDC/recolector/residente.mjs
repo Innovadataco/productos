@@ -158,8 +158,10 @@ export async function arrancar(argv, {
   // Las lineas fijas de las fuentes (plist ausente, transcripcion ilegible) salen una vez por AVISO_REPETIR_MS, no una por corrida.
   const guardian = crearGuardianAvisos({ escribir: avisar, reloj });
   // Los tokens del mes viven solo en memoria de este proceso (sin disco, sin `--estado`): la primera pasada corre en segundo plano.
-  const tokens = crearContadorTokens({ proyectos: config.proyectos ?? null, reloj, registrar: guardian.registrar });
-  const base = dependenciasReales({ config, validarFoto, git, registrar: guardian.registrar, leerTokens: (ahoraMs) => tokens.leer(ahoraMs) });
+  const tokens = crearContadorTokens({
+    proyectos: config.proyectos ?? null, reloj, registrar: guardian.registrar, historia: config.historiaTokens ?? null, historiaHora: config.historiaHora ?? null, ...(config.alertaVeces === undefined ? {} : { umbral: config.alertaVeces }),
+  });
+  const base = dependenciasReales({ config, validarFoto, git, registrar: guardian.registrar, leerTokens: (ahoraMs, contexto) => tokens.leer(ahoraMs, contexto) });
   const memoria = crearMemoriaFuentes();
   const sesiones = crearMemoriaSesiones(base);
   // `monitor.json` se escribe solo si cambia su huella (sin `generada`) o toca el latido, como la foto.

@@ -14,7 +14,7 @@ import { fotoGrafoTexto } from '../foto-grafo.mjs';
 import { peticionesEsperadas } from './peticiones-esperadas.mjs';
 import { MS_MINUTO } from '../../../sitio/app/hora.mjs';
 import { PARPADEO_MS } from '../../../sitio/app/ciclo.mjs';
-import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom, AHORA_MS } from './navegador.mjs';
+import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom } from './navegador.mjs';
 
 const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.url), 'utf8');
 const MONITOR = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
@@ -546,14 +546,15 @@ const fotoConEventos = (n) => fotoCon((f) => {
   }));
 });
 const filasVisibles = (/** @type {any} */ page) => page.evaluate(() => [...document.querySelectorAll('.fila-consola')].filter((e) => e.getClientRects().length > 0).length);
-const desborda = (/** @type {any} */ page) => page.evaluate(() => { const l = document.querySelector('#filas'); return l !== null && l.scrollHeight > l.clientHeight; });
 
 test('consola: 20 filas a la vista y «Ver más» muestra el resto; con 20 o menos no hay botón', async () => {
   await conPagina({ cuerpo: fotoConEventos(20) }, async ({ page }) => {
+    await page.click('#flujo-boton'); // «Flujo · mensajes» abre plegado
     assert.equal(await filasVisibles(page), 20);
     assert.equal(await page.isVisible('#ver-mas'), false);
   });
   await conPagina({ cuerpo: fotoConEventos(25) }, async ({ page }) => {
+    await page.click('#flujo-boton');
     assert.equal(await filasVisibles(page), 20);
     assert.equal(await page.isVisible('#ver-mas'), true);
     await page.click('#ver-mas');
@@ -708,6 +709,7 @@ test('CONTENIDO · texto con etiquetas se ve literal: no crea nodos, no ejecuta 
 test('CONTENIDO · una fila se abre con clic y muestra el texto completo (con saltos); solo una abierta; Esc la cierra', async () => {
   const cuerpo = fotoCon((f) => { f.eventos[5].detalle = 'línea uno\nlínea dos <b>x</b>'; }); // el MENSAJE de la BANDEJA (un SESION_MSG ya no lleva texto)
   await conPagina({ cuerpo }, async ({ page }) => {
+    await page.click('#flujo-boton'); // «Flujo · mensajes» abre plegado
     const boton = (/** @type {number} */ i) => `#filas > li:nth-child(${i + 1}) > button`;
     assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'false');
     await page.click(boton(5));
@@ -848,9 +850,9 @@ test('A2 · el foco recorre las 19 cajas y después las líneas encendidas; el e
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Saltar al flujo de mensajes', 'el enlace va antes del mapa');
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'button', 'y después, la primera caja');
-    await page.focus('a.saltar[href="#consola"]');
+    await page.focus('a.saltar[href="#flujo-boton"]');
     await page.keyboard.press('Enter');
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'consola');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'flujo-boton', 'el salto lleva al botón del flujo (plegado): ahí queda el foco');
   });
 });
 
