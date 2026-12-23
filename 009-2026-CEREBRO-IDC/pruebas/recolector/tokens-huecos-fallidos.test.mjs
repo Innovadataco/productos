@@ -1,6 +1,7 @@
 // Una recuperación de huecos que falla no puede dejar el hueco oculto: no se cierra nada del mes en curso hasta lograrla. Y los bordes que protegen
 // completo_desde, el último día del mes anterior y las ventanas de 7 días. Fuentes inventadas.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,7 +39,7 @@ test('M1: si la recuperación del mes anterior falla, NO se cierran días ni hor
     const ilegible = path.join(proyectos, 'proyecto-inventado-uno', 'conv-d.jsonl');
     const reloj = { ahora: enero };
     const avisos = [];
-    const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, registrar: (l) => avisos.push(l), ...rutas });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => reloj.ahora, registrar: (l) => avisos.push(l), ...rutas });
     fs.chmodSync(ilegible, 0o000);
     try {
       await contador.esperarPrimeraPasada();
@@ -72,7 +73,7 @@ test('M1: un residente que no tiene hueco (la historia llega al fin del mes ante
     montar(proyectos, [{ conv: 'conv-l', lineas: [resp('conv-l', instante(1, 8, 5, 1, 2027), 'e01', 4), resp('conv-l', instante(2, 8, 5, 1, 2027), 'e02', 6)] }], enero);
     const historia = path.join(raiz, 'dia.jsonl');
     fs.writeFileSync(historia, fila('2026-12-10', 1) + fila('2026-12-31', 2), { mode: 0o600 });
-    const contador = crearContadorTokens({ proyectos, reloj: () => enero, historia });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => enero, historia });
     await contador.esperarPrimeraPasada();
     await contador.leer(enero, CTX);
     contador.detener();
@@ -88,7 +89,7 @@ test('M4: el residente nunca mueve completo_desde hacia atrás: un día del mes 
     montar(proyectos, [{ conv: 'conv-l', lineas: [resp('conv-l', instante(5, 9, 0), 'a', 3), resp('conv-l', instante(11, 9, 0), 'b', 8)] }], ahora);
     const historia = path.join(raiz, 'dia.jsonl');
     fs.writeFileSync(historia, fila('2026-12-10', 1), { mode: 0o600 });
-    const contador = crearContadorTokens({ proyectos, reloj: () => ahora, historia });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => ahora, historia });
     await contador.esperarPrimeraPasada();
     await contador.leer(ahora, CTX);
     contador.detener();
@@ -107,7 +108,7 @@ test('M4: con una pasada incompleta al cierre del mes no se escribe el último d
     const historia = path.join(raiz, 'dia.jsonl');
     fs.writeFileSync(historia, fila('2026-11-20', 1), { mode: 0o600 });
     const reloj = { ahora: fin };
-    const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, historia, presupuestoSeguimiento: 2048 });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => reloj.ahora, historia, presupuestoSeguimiento: 2048 });
     await contador.esperarPrimeraPasada();
     const relleno = Array.from({ length: 40 }, (_, i) => JSON.stringify({ type: 'user', sessionId: 'conv-l', uuid: `rel-${i}`, message: { role: 'user', content: 'x'.repeat(200) } }));
     fs.appendFileSync(path.join(proyectos, 'proyecto-inventado-uno', 'conv-l.jsonl'), `${[...relleno, resp('conv-l', instante(30, 23, 40, 11), 'tarde', 900)].join('\n')}\n`);
@@ -132,7 +133,7 @@ test('M4: la hora de hace 167 h (la más antigua de la ventana de 7 días) todav
     montar(proyectos, [{ conv: 'conv-l', lineas: [...base, resp('conv-l', instante(11, 0, 5), 'pico', 5000)] }], ahora);
     const historiaHora = path.join(raiz, 'hora.jsonl');
     fs.writeFileSync(historiaHora, '', { mode: 0o600 });
-    const contador = crearContadorTokens({ proyectos, reloj: () => ahora, historiaHora });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => ahora, historiaHora });
     await contador.esperarPrimeraPasada();
     const t = await contador.leer(ahora, CTX);
     contador.detener();
@@ -149,7 +150,7 @@ test('M4: el borde de la ventana de alertas: una hora de hace 7 días justos (16
     montar(proyectos, [{ conv: 'conv-l', lineas: [...base, resp('conv-l', instante(10, 23, 5), 'pico', 5000)] }], ahora);
     const historiaHora = path.join(raiz, 'hora.jsonl');
     fs.writeFileSync(historiaHora, '', { mode: 0o600 });
-    const contador = crearContadorTokens({ proyectos, reloj: () => ahora, historiaHora });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => ahora, historiaHora });
     await contador.esperarPrimeraPasada();
     const t = await contador.leer(ahora, CTX);
     contador.detener();
@@ -162,7 +163,7 @@ test('M4: el borde de la ventana de alertas: una hora de hace 7 días justos (16
     montar(proyectos, [{ conv: 'conv-l', lineas: [resp('conv-l', instante(10, 9, 0), 'viejo', 5)] }], ahora);
     const historia = path.join(raiz, 'dia.jsonl');
     fs.writeFileSync(historia, fila('2026-12-01', 1), { mode: 0o600 });
-    const contador = crearContadorTokens({ proyectos, reloj: () => ahora, historia });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => ahora, historia });
     await contador.esperarPrimeraPasada();
     const t = await contador.leer(ahora, CTX);
     contador.detener();
@@ -193,7 +194,7 @@ test('MEDIO: un hueco que no se puede recuperar sale rayado (roles vacíos, nunc
     const { proyectos, rutas, ilegible } = escenarioEnero(raiz);
     montar(proyectos, [{ conv: 'conv-f', lineas: [resp('conv-f', instante(1, 8, 5, 2, 2027), 'f01', 3)] }], instante(3, 9, 0, 2, 2027));
     const reloj = { ahora: instante(2, 10, 30, 1, 2027) };
-    const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, ...rutas });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => reloj.ahora, ...rutas });
     const rayados = (t, desde, hasta) => {
       const p = leerTokens(t).porRol;
       const m = modeloRol(p, { hoy: t.hoy.fecha, hora: 10, rango: 'm2', modo: 'todo' });
@@ -236,7 +237,7 @@ test('BAJO 1: si la lectura sale bien pero la ESCRITURA de la historia falla, no
     const { proyectos, rutas } = escenarioEnero(raiz);
     const dias0 = leerTexto(rutas.historia);
     const reloj = { ahora: instante(2, 10, 30, 1, 2027) };
-    const contador = crearContadorTokens({ proyectos, reloj: () => reloj.ahora, ...rutas });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => reloj.ahora, ...rutas });
     fs.chmodSync(rutas.historia, 0o644); // la historia no se escribe con permisos para otros
     try {
       await contador.esperarPrimeraPasada();

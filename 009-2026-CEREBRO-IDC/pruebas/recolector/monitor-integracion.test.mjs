@@ -1,6 +1,7 @@
 // Monitor de trabajo, de punta a punta con fuentes inventadas en carpetas temporales: la compuerta del monitor,
 // la entrega de monitor.json, el aviso fijo de una falla, la foto sin cambios y la escritura por contenido del residente.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -324,7 +325,7 @@ test('tokens: la corrida los pone en monitor.json (calculando, cifras o sin dato
     // la fecha de modificacion es la de la corrida simulada (el lector solo mira lo modificado en el mes)
     for (const f of ['extra.jsonl', path.join('sesion-secreta-7', 'subagents', 'agent-x.jsonl')]) fs.utimesSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', f), AHORA / 1000, AHORA / 1000);
     const config = esc.config;
-    const contador = crearContadorTokens({ proyectos: config.proyectos, reloj: () => AHORA });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: config.proyectos, reloj: () => AHORA });
     const base = { ...dependenciasReales({ config, validarFoto, git, registrar: () => {}, leerTokens: (ms) => contador.leer(ms) }), leerDespliegues: SIN_DESPLIEGUES() };
     const ruta = path.join(esc.rutas.entrega, 'monitor.json');
     // la primera lectura: la pasada de fondo aun no termina

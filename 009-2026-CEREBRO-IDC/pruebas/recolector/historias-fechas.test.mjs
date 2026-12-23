@@ -1,5 +1,6 @@
 // Fechas imposibles en las historias y aviso fijo cuando la historia por día es ilegible. Datos inventados.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,7 +38,7 @@ test('B5: con la historia por día ilegible (un enlace simbólico) el contador a
     fs.writeFileSync(path.join(raiz, 'real.jsonl'), '', { mode: 0o600 });
     fs.symlinkSync(path.join(raiz, 'real.jsonl'), path.join(raiz, 'dia.jsonl'));
     const avisos = [];
-    const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => ahora, registrar: (l) => avisos.push(l), historia: path.join(raiz, 'dia.jsonl') });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => ahora, registrar: (l) => avisos.push(l), historia: path.join(raiz, 'dia.jsonl') });
     await contador.esperarPrimeraPasada();
     const t = await contador.leer(ahora, { roles: new Map([['conv-l', 'lider']]), estado: { sesiones: {}, nombres: {} } });
     contador.detener();

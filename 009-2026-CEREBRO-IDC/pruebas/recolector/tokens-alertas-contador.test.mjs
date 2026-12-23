@@ -1,5 +1,6 @@
 // Alertas de consumo anormal de punta a punta: el contador (historia por hora + agregado del mes), el evento CONSUMO_ANORMAL y el validador. Datos inventados.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +23,7 @@ async function leerCon(raiz, { lineas, extra = {}, ahora = AHORA, mtime = AHORA,
   const proyectos = path.join(raiz, 'proyectos');
   fs.mkdirSync(proyectos, { recursive: true });
   montar(proyectos, [{ conv: 'conv-l', lineas }], mtime);
-  const contador = crearContadorTokens({ proyectos, reloj: () => ahora, historiaHora: hora ? path.join(raiz, 'hora.jsonl') : null, ...extra });
+  const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => ahora, historiaHora: hora ? path.join(raiz, 'hora.jsonl') : null, ...extra });
   await contador.esperarPrimeraPasada();
   const t = await contador.leer(ahora, CTX);
   contador.detener();
@@ -92,7 +93,7 @@ test('con archivos sin leer no se agrega nada a la historia por hora', async () 
     const ilegible = path.join(proyectos, 'proyecto-inventado-uno', 'conv-l.jsonl');
     fs.chmodSync(ilegible, 0o000);
     try {
-      const contador = crearContadorTokens({ proyectos, reloj: () => AHORA, historiaHora: path.join(raiz, 'hora.jsonl') });
+      const contador = crearContadorTokens({ rss: SIN_RSS, proyectos, reloj: () => AHORA, historiaHora: path.join(raiz, 'hora.jsonl') });
       await contador.esperarPrimeraPasada();
       const t = await contador.leer(AHORA, CTX);
       contador.detener();

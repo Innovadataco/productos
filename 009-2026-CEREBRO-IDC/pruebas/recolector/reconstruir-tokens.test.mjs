@@ -1,5 +1,6 @@
 // Reconstrucción de la historia por día (`principal.mjs --reconstruir-tokens AAAA-MM-DD`): idempotente, cruza meses, solo imprime conteos. Datos inventados.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +33,7 @@ const leerDias = async (ruta) => (await leerHistoria(ruta)).valor.dias;
 test('reconstruye desde la fecha hasta ayer, cruzando meses, con roles por la línea ROL o por la carpeta, y marca «reconstruido»', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
-    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.deepEqual({ ok: r.ok, ...r.valor }, { ok: true, dias: 5, conversaciones: 2, roles: 2 });
     const dias = await leerDias(cfg.historiaTokens);
     assert.deepEqual([...dias.keys()], ['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']);
@@ -50,9 +51,9 @@ test('reconstruye desde la fecha hasta ayer, cruzando meses, con roles por la l�
 test('es idempotente: la segunda corrida escribe 0 días y no cambia el archivo', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
-    await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     const antes = fs.readFileSync(cfg.historiaTokens, 'utf8');
-    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.equal(r.valor.dias, 0);
     assert.equal(fs.readFileSync(cfg.historiaTokens, 'utf8'), antes);
   });
@@ -64,7 +65,7 @@ test('con archivos sin leer no escribe nada (una historia parcial no se arma)', 
     const ilegible = path.join(cfg.proyectos, 'proyecto-inventado-uno', 'conv-r.jsonl');
     fs.chmodSync(ilegible, 0o000);
     try {
-      const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+      const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
       assert.equal(r.ok, false);
     } finally { fs.chmodSync(ilegible, 0o600); }
     assert.equal(fs.existsSync(cfg.historiaTokens), false);
@@ -75,7 +76,7 @@ test('sin sesiones.log legible no reconstruye (todo caería en «otras»)', asyn
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
     fs.rmSync(cfg.sesionesLog);
-    assert.equal((await reconstruirTokens({ config: cfg, ahoraMs: HOY })).ok, false);
+    assert.equal((await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY })).ok, false);
     assert.equal(fs.existsSync(cfg.historiaTokens), false);
   });
 });
@@ -83,7 +84,7 @@ test('sin sesiones.log legible no reconstruye (todo caería en «otras»)', asyn
 test('una fecha posterior a ayer no escribe nada', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-12-03' };
-    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.deepEqual({ ok: r.ok, dias: r.valor.dias }, { ok: true, dias: 0 });
   });
 });
@@ -118,14 +119,14 @@ test('por la línea de comandos: imprime solo conteos (ninguna ruta, id ni rol) 
 test('también arma la historia por hora con los últimos 15 días (horas cerradas), idempotente y en modo 600', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28', historiaHora: path.join(raiz, 'hora.jsonl') };
-    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.deepEqual({ ok: r.ok, ...r.valor }, { ok: true, dias: 5, horas: 4, conversaciones: 2, roles: 2 });
     const horas = (await leerHoras(cfg.historiaHora)).valor;
     assert.deepEqual([...horas.keys()].sort(), ['2026-11-29T09', '2026-11-30T09', '2026-12-01T09', '2026-12-03T08']);
     assert.deepEqual(horas.get('2026-11-30T09'), { desarrollo_cerebro: 3 });
     assert.deepEqual(horas.get('2026-12-03T08'), { lider: 4 });
     assert.equal(fs.statSync(cfg.historiaHora).mode & 0o777, 0o600);
-    const segunda = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const segunda = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.deepEqual({ dias: segunda.valor.dias, horas: segunda.valor.horas }, { dias: 0, horas: 0 });
   });
 });
@@ -133,7 +134,7 @@ test('también arma la historia por hora con los últimos 15 días (horas cerrad
 test('la reconstrucción de horas cubre 15 días aunque la fecha pedida sea reciente (lee también el mes anterior)', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-12-02', historiaHora: path.join(raiz, 'hora.jsonl') };
-    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.equal(r.ok, true);
     assert.equal((await leerHoras(cfg.historiaHora)).valor.has('2026-11-29T09'), true);
     assert.deepEqual([...(await leerHistoria(cfg.historiaTokens)).valor.dias.keys()], ['2026-12-02'], 'los días solo desde la fecha pedida');
@@ -143,10 +144,10 @@ test('la reconstrucción de horas cubre 15 días aunque la fecha pedida sea reci
 test('la memoria corta la reconstrucción con su propio tope (1 GiB, no los 256 MB de la pasada): todo o nada, y por debajo del tope lee con normalidad', async () => {
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-28' };
-    const mucha = await reconstruirTokens({ config: cfg, ahoraMs: HOY, rss: () => TOPE_RSS_RECONSTRUCCION + 1 });
+    const mucha = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY, rss: () => TOPE_RSS_RECONSTRUCCION + 1 });
     assert.deepEqual(mucha, { ok: false, codigo: 'LECTURA' });
     assert.equal(fs.existsSync(cfg.historiaTokens), false, 'no escribió nada');
-    const entre = await reconstruirTokens({ config: cfg, ahoraMs: HOY, rss: () => 2 * 256 * 1024 * 1024 });
+    const entre = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY, rss: () => 2 * 256 * 1024 * 1024 });
     assert.equal(entre.ok, true, 'más de 256 MB pero menos de 1 GiB: sigue');
     assert.equal(TOPE_RSS_RECONSTRUCCION, 1024 * 1024 * 1024);
   });
@@ -156,7 +157,7 @@ test('la historia por hora llega a 15 días atrás (no 8): una hora de hace 11 d
   await conTemporal(async (raiz) => {
     const cfg = { ...escenario(raiz), reconstruirTokens: '2026-11-10', historiaHora: path.join(raiz, 'hora.jsonl') };
     montar(cfg.proyectos, [{ conv: 'conv-vieja', lineas: [uso(22, 9, 11, 'conv-vieja', 'v1', [5, 0, 0, 0]), uso(13, 9, 11, 'conv-vieja', 'v2', [6, 0, 0, 0])] }], HOY);
-    const r = await reconstruirTokens({ config: cfg, ahoraMs: HOY });
+    const r = await reconstruirTokens({ rss: SIN_RSS, config: cfg, ahoraMs: HOY });
     assert.equal(r.ok, true);
     const horas = (await leerHoras(cfg.historiaHora)).valor;
     assert.deepEqual(horas.get('2026-11-22T09'), { otras: 5 }, '11 días antes de HOY: dentro de los 15');
