@@ -51,12 +51,17 @@ function leerMes(m) {
 const esFechaReal = (f) => { const d = new Date(`${f}T12:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f; };
 
 /**
- * `por_rol` solo vale si `hoy.fecha` es una fecha real y es uno de sus días: si no, el panel por rol dice «sin dato» y el resto de tokens sigue.
- * @param {unknown} crudo `tokens.por_rol` @param {string} hoy
+ * `por_rol` solo vale si `hoy.fecha` es una fecha real y es uno de sus días, y si «Ahora» por rol cuadra con el global: la suma difiere de
+ * `ahora_por_minuto` como máximo en el número de roles (holgura del redondeo, la del validador). Si no, el panel por rol dice «sin dato»
+ * y el resto de tokens sigue: «Ahora» nunca muestra dos cifras sin explicación.
+ * @param {unknown} crudo `tokens.por_rol` @param {string} hoy @param {number} ahoraPorMinuto
  */
-function leerPorRolDeHoy(crudo, hoy) {
+function leerPorRolDeHoy(crudo, hoy, ahoraPorMinuto) {
   const p = esFechaReal(hoy) ? leerPorRol(crudo) : null;
-  return p !== null && p.dias.some((d) => d.fecha === hoy) ? p : null;
+  if (p === null || !p.dias.some((d) => d.fecha === hoy)) return null;
+  const valores = Object.values(p.ahora);
+  const suma = valores.reduce((s, v) => s + v, 0);
+  return Math.abs(suma - ahoraPorMinuto) <= valores.length ? p : null;
 }
 
 /**
@@ -71,5 +76,5 @@ export function leerTokens(crudo) {
   const mes = leerMes(crudo.mes);
   if (hoy === null || mes === null) return null;
   const ultimo = typeof crudo.ultimo_dato === 'string' && RE_ISO.test(crudo.ultimo_dato) ? crudo.ultimo_dato : null;
-  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRolDeHoy(crudo.por_rol, hoy.fecha) });
+  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRolDeHoy(crudo.por_rol, hoy.fecha, crudo.ahora_por_minuto) });
 }

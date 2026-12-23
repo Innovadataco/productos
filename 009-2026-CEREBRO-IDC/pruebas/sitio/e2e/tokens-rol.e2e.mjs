@@ -243,6 +243,17 @@ for (const [ancho, alto] of TAMANOS) {
     });
   });
 
+  test(`${vista} · un monitor donde «Ahora» por rol no cuadra con el global: la lista por rol dice «sin dato», «Ahora» global sigue y no hay excepción`, async () => {
+    const descuadrado = jsonCon((o) => { o.tokens.ahora_por_minuto = 612345; });
+    await conPanel({ ancho, alto, reducido: true, monitor: descuadrado }, async ({ page, errores }) => {
+      assert.equal(await textoDe(page, 'rr-sindato'), 'Por rol: sin dato');
+      assert.equal(await page.isVisible('#rr-grafica'), false);
+      assert.equal(await page.locator('#rr-ahora > li').count(), 0);
+      assert.equal(await textoDe(page, 'tk-ahora'), '612.345');
+      assert.deepEqual(errores, []);
+    });
+  });
+
   test(`${vista} · con movimiento reducido el panel no tiene ninguna animación ni transición activa`, async () => {
     await conPanel({ ancho, alto, reducido: true }, async ({ page }) => {
       await page.click('#flujo-boton');
