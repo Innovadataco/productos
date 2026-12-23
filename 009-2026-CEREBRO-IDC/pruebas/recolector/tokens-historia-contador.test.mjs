@@ -1,5 +1,6 @@
 // El contador de tokens y la historia por día: cuándo agrega días cerrados y cuándo NO (historia vacía, cifra parcial, corte por memoria). Datos inventados.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ const filaHistoria = (fecha) => `${JSON.stringify({ fecha, roles: {}, origen: 'r
 /** Un contador con la historia en `<raiz>/historia.jsonl`, la hora de `reloj.ahora` y los avisos recogidos. */
 function contadorCon(raiz, reloj, extra = {}) {
   const avisos = [];
-  const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, registrar: (l) => avisos.push(l), historia: path.join(raiz, 'historia.jsonl'), ...extra });
+  const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, registrar: (l) => avisos.push(l), historia: path.join(raiz, 'historia.jsonl'), ...extra });
   return { contador, avisos };
 }
 async function leerEn(raiz, reloj, ctx = ROL_LIDER, extra = {}) {

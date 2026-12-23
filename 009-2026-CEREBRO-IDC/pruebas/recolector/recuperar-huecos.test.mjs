@@ -1,6 +1,7 @@
 // Sin huecos callados en las historias por día y por hora: el residente que estuvo caído (a la medianoche o en el cambio de mes) completa lo que falta
 // leyendo las transcripciones, con origen «recuperado», solo con la pasada completa, sin repetir y sin inventar ceros. Fuentes inventadas.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +32,7 @@ function preparar(raiz, { lineas, dias = null, horas = null, mtime }) {
 }
 async function pasar(raiz, rutas, reloj, extra = {}) {
   const avisos = [];
-  const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, registrar: (l) => avisos.push(l), ...rutas, ...extra });
+  const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, registrar: (l) => avisos.push(l), ...rutas, ...extra });
   await contador.esperarPrimeraPasada();
   const t = await contador.leer(reloj.ahora, CTX);
   contador.detener();
@@ -122,9 +123,9 @@ test('(e) pasada incompleta: con archivos sin leer o con corte por memoria no re
     // la recuperación sola, con la memoria pasada del tope: todo o nada
     const historiaDias = (await leerHistoria(rutas.historia)).valor;
     const historiaHora = (await leerHoras(rutas.historiaHora)).valor;
-    const cortada = await recuperarHuecos({ proyectos: path.join(raiz, 'proyectos'), ahoraMs: reloj.ahora, contexto: CTX, historiaDias, historiaHora, rss: () => 2 ** 40 });
+    const cortada = await recuperarHuecos({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), ahoraMs: reloj.ahora, contexto: CTX, historiaDias, historiaHora, rss: () => 2 ** 40 });
     assert.equal(cortada, null);
-    const entera = await recuperarHuecos({ proyectos: path.join(raiz, 'proyectos'), ahoraMs: reloj.ahora, contexto: CTX, historiaDias, historiaHora });
+    const entera = await recuperarHuecos({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), ahoraMs: reloj.ahora, contexto: CTX, historiaDias, historiaHora });
     assert.deepEqual(entera.dias.map((f) => f.fecha), ['2026-11-29']);
   });
 });
@@ -145,7 +146,7 @@ test('un residente que estuvo vivo durante el día lo cierra con origen «recole
   await conTemporal(async (raiz) => {
     const reloj = { ahora: instante(11, 23, 59) };
     const rutas = preparar(raiz, { lineas: [resp(11, 9, 'a', 7)], dias: filaDia('2026-12-09') + filaDia('2026-12-10'), mtime: reloj.ahora });
-    const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, historia: rutas.historia });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, historia: rutas.historia });
     await contador.esperarPrimeraPasada();
     await contador.leer(reloj.ahora, CTX);
     assert.equal(lineasDe(rutas.historia).length, 2, 'el día 11 aún no cerró');

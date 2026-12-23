@@ -1,5 +1,6 @@
 // Bordes que antes no tenían prueba: lo posterior a la hora en curso, el día de completo_desde, el rol que redondea a 0 en «ahora» y la poda una sola vez al día. Datos inventados.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ const CTX = { roles: new Map([['conv-l', 'lider']]), estado: { sesiones: {}, nom
 const resp = (dia, hora, minuto, id, total) => linea({ ms: instante(dia, hora, minuto), id, req: `r-${id}`, sesion: 'conv-l', uso: [total, 0, 0, 0] });
 const montarLineas = (raiz, lineas, mtime) => { fs.mkdirSync(path.join(raiz, 'proyectos')); montar(path.join(raiz, 'proyectos'), [{ conv: 'conv-l', lineas }], mtime); };
 async function leer(raiz, ahora, extra = {}) {
-  const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => ahora, ...extra });
+  const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => ahora, ...extra });
   await contador.esperarPrimeraPasada();
   const t = await contador.leer(ahora, CTX);
   contador.detener();
@@ -65,7 +66,7 @@ test('la poda de la historia por hora corre una sola vez al día: una segunda le
     montarLineas(raiz, [resp(17, 9, 0, 'a', 7)], ahora);
     const historiaHora = path.join(raiz, 'hora.jsonl');
     fs.writeFileSync(historiaHora, `${JSON.stringify({ hora: '2026-12-16T05', roles: { lider: 1 } })}\n`, { mode: 0o600 });
-    const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => ahora, historiaHora });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => ahora, historiaHora });
     await contador.esperarPrimeraPasada();
     await contador.leer(ahora, CTX);
     fs.appendFileSync(historiaHora, `${JSON.stringify({ hora: '2026-11-01T05', roles: { lider: 1 } })}\n`);

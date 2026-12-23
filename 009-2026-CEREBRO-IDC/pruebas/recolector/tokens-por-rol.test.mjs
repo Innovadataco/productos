@@ -1,5 +1,6 @@
 // Tokens por rol (monitor-4): el rol de cada conversación, los agregados por rol y lo que NO sale de la memoria. Datos inventados.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { crearContadorTokens } from '../../recolector/tokens.mjs';
@@ -14,7 +15,7 @@ const SIN_CONTEXTO = { roles: new Map(), estado: { sesiones: {}, nombres: {} } }
 
 /** Lee los tokens de `raiz` con un contador nuevo y el contexto del residente (líneas ROL y estado de sesiones). */
 async function leerTokens(raiz, ctx = SIN_CONTEXTO, extra = {}) {
-  const contador = crearContadorTokens({ proyectos: raiz, reloj: () => AHORA, ...extra });
+  const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: raiz, reloj: () => AHORA, ...extra });
   await contador.esperarPrimeraPasada();
   const t = await contador.leer(AHORA, ctx);
   contador.detener();

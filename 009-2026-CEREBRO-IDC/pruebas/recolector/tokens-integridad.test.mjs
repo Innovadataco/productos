@@ -1,6 +1,7 @@
 // Integridad de las historias: no se escribe nada con la pasada incompleta (presupuesto de bytes agotado o atraso tras un corte por memoria),
 // y los eventos de consumo anormal no nombran a Inversiones. Fuentes inventadas.
 import test from 'node:test';
+import { SIN_RSS } from './apoyo/sin-rss.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +29,7 @@ test('A1: con el presupuesto de bytes del seguimiento agotado la cifra es parcia
     const reloj = { ahora: instante(12, 0, 30) };
     const rutas = preparar(raiz, reloj.ahora);
     const [dias0, horas0] = [fs.readFileSync(rutas.historia, 'utf8'), fs.readFileSync(rutas.historiaHora, 'utf8')];
-    const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, ...rutas, presupuestoSeguimiento: 2048 });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, ...rutas, presupuestoSeguimiento: 2048 });
     await contador.esperarPrimeraPasada();
     crecer(raiz, [...relleno(40), resp(11, 20, 'tarde', 9000)]); // mucho más que el presupuesto de la lectura
     const t = await contador.leer(reloj.ahora, CTX);
@@ -50,7 +51,7 @@ test('A1: tras una pasada cortada por memoria que dejó atraso, el atraso grande
     const rutas = preparar(raiz, reloj.ahora);
     const dias0 = fs.readFileSync(rutas.historia, 'utf8');
     const memoria = { alta: true };
-    const contador = crearContadorTokens({ proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, ...rutas, presupuestoSeguimiento: 2048, rss: () => (memoria.alta ? 2 ** 40 : 0) });
+    const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: path.join(raiz, 'proyectos'), reloj: () => reloj.ahora, ...rutas, presupuestoSeguimiento: 2048, rss: () => (memoria.alta ? 2 ** 40 : 0) });
     await contador.esperarPrimeraPasada();
     memoria.alta = false;
     crecer(raiz, [...relleno(40), resp(11, 20, 'tarde', 9000)]);
