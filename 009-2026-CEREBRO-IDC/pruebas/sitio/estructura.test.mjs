@@ -138,10 +138,10 @@ test('CSS: media query horizontal (orientation: landscape, 1024 × 600 o más) c
   assert.match(bloque, /\.pagina\s*\{[^}]*max-width:\s*none;[^}]*height:\s*calc\(100vh - var\(--barra-h, 0px\)\);\s*height:\s*calc\(100dvh - var\(--barra-h, 0px\)\);[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) auto/);
   assert.match(bloque, /\.pagina\s*\{[^}]*height:\s*calc\(100dvh - var\(--barra-h, 0px\) - env\(safe-area-inset-top, 0px\) - env\(safe-area-inset-bottom, 0px\)\)/);
   assert.match(bloque, /main\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:[^;}]*;[^}]*grid-template-rows:\s*auto minmax\(0, 1fr\) minmax\(0, 1fr\)/);
-  for (const id of ['\\.mapa', '\\.consola']) assert.match(bloque, new RegExp(`${id}\\s*\\{[^}]*min-height:\\s*0;[^}]*overflow-y:\\s*auto`), id);
+  for (const id of ['\\.mapa', '\\.tk-panel']) assert.match(bloque, new RegExp(`${id}\\s*\\{[^}]*min-height:\\s*0;[^}]*overflow-y:\\s*auto`), id);
   assert.match(bloque, /\.panel\.lista\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/);
   assert.match(bloque, /\.items\s*\{[^}]*max-height:\s*none/);
-  assert.match(bloque, /\.lateral\s*\{[^}]*grid-column:\s*3;[^}]*grid-row:\s*2 \/ 4;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/, 'tokens, mensajes y BANDEJA: una sola columna que desplaza por dentro');
+  assert.match(bloque, /\.lateral\s*\{[^}]*grid-column:\s*3;[^}]*grid-row:\s*2 \/ 4;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/, 'flujo, mensajes y BANDEJA: una sola columna que desplaza por dentro');
   assert.equal(/--grafo-fuente|font-size/.test(bloque), false, 'la letra no cambia en horizontal');
   // La columna de 520 px sigue fuera de la media query: vertical y apaisado bajo no cambian.
   assert.match(CSS.replace(MEDIA, ''), /\.pagina\s*\{[^}]*max-width:\s*520px/);
