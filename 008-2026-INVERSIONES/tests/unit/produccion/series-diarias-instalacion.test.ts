@@ -32,7 +32,7 @@ const CLAVES_PERMITIDAS_DEL_PLIST = new Set([
   "StandardErrorPath",
   "Umask",
 ]);
-// INV-SPEC-24 (ROJO): la llave de las series va en root, SIN sudo, con `timeout` dentro del `command=` (cierra el bloqueo de los candados con la llave robada). `<N>` es un MARCADOR:
+// INV-SPEC-24: la llave de las series va en root, SIN sudo, con `timeout` dentro del `command=` (cierra el bloqueo de los candados con la llave robada). `<N>` es un MARCADOR:
 // lo fija el Líder midiendo y la cifra no va al repo. Constantes propias de esta prueba (no se importa nada de la prueba de esperados).
 const COMANDO_SERIES = "/usr/bin/timeout -k 30 <N> <raíz-del-vps>/repo/008-2026-INVERSIONES/scripts/cargar-prod.sh importar-series";
 const LINEA_SERIES = `restrict,command="${COMANDO_SERIES}" <clave pública dedicada>`;

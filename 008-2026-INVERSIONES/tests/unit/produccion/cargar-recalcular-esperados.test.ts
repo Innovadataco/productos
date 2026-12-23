@@ -361,8 +361,41 @@ describe("la llave restringida de la carga diaria (D-040) sigue forzada a import
     expect(violaLlaveSeries(buena.replace('importar-series"', 'recalcular-esperados"')).length).toBeGreaterThan(0);
     expect(violaLlaveSeries(buena.replace("/usr/bin/timeout -k 30 <N> ", "")).length).toBeGreaterThan(0);
     expect(violaLlaveSeries(buena.replace('command="', 'command="sudo -n ')).length).toBeGreaterThan(0);
-    expect(violaLlaveSeries(`${buena} from="1.2.3.4"`).length).toBeGreaterThan(0);
+    expect(violaLlaveSeries(`${buena} from="${[8, 8, 4, 4].join(".")}"`).length).toBeGreaterThan(0);
     expect(violaLlaveSeries(buena.replace("<N>", "600")).length).toBeGreaterThan(0);
+  });
+
+  // La viñeta «Antes de instalar (condiciones)» de produccion.md §11 (series) también es texto de la llave: sin sudo y en root. Solo esa línea; la vía B manual (`sudo -n` si el usuario no es root) sigue permitida en otra parte.
+  const VINETA = "- **Antes de instalar (condiciones):**";
+  const violaVinetaSeries = (vineta: string): string[] => {
+    const fallos: string[] = [];
+    if (!vineta.includes("de root")) fallos.push("no dice «de root»");
+    if (!vineta.includes("sin `sudo`")) fallos.push("no dice «sin `sudo`»");
+    if (/sudoers|NOPASSWD|sudo -n|si hace falta `?sudo/.test(vineta)) fallos.push("menciona sudo, sudoers o NOPASSWD como opción");
+    return fallos;
+  };
+  const vinetaReal = (): string => {
+    const lineas = leer008("docs/despliegue/produccion.md").split("\n").filter((l) => l.startsWith(VINETA));
+    expect(lineas, "debe haber exactamente una viñeta «Antes de instalar (condiciones)» en produccion.md").toHaveLength(1);
+    return lineas[0]!;
+  };
+
+  it("la viñeta «Antes de instalar (condiciones)» de produccion.md dice «de root» y «sin `sudo`» y no menciona sudoers, NOPASSWD, `sudo -n` ni «si hace falta sudo»", () => {
+    expect(violaVinetaSeries(vinetaReal())).toEqual([]);
+  });
+
+  it("control negativo de la viñeta: sin «, sin `sudo`» falla; con la variante vieja de sudoers NOPASSWD falla; con `sudo -n` falla; la real pasa", () => {
+    const real = vinetaReal();
+    const sinSudo = real.replace(", sin `sudo`", "");
+    const variante = real.replace(", sin `sudo`", " (y, si hace falta `sudo`, una línea de sudoers `NOPASSWD` exacta solo para ese comando y argumento)");
+    const conSudoN = real.replace("en `authorized_keys`", "en `authorized_keys` (con `sudo -n` delante)");
+    for (const [nombre, mutante] of Object.entries({ sinSudo, variante, conSudoN })) {
+      expect(mutante, `la mutación «${nombre}» no cambió la viñeta`).not.toBe(real);
+      expect(violaVinetaSeries(mutante).length, nombre).toBeGreaterThan(0);
+    }
+    expect(violaVinetaSeries(real)).toEqual([]);
+    // sin «de root» también falla
+    expect(violaVinetaSeries(real.replace("de root", "del usuario")).length).toBeGreaterThan(0);
   });
 
   it("los mismos controles sobre el texto real de cada documento: el texto real cambia con cada mutación y la regla lo rechaza", () => {
