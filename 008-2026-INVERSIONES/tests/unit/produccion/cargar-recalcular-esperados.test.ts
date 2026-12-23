@@ -13,8 +13,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { leerArgumentosRecalculo } from "@/esperados/argumentos";
+import { leerArgumentosRecalculo, salidaExito, salidaFallo } from "@/esperados/argumentos";
+import { ErrorEsperados } from "@/esperados/errores";
+import { huellaDeRecalculo } from "@/esperados/huella";
+import type { ConteosPlan } from "@/esperados/planificar";
 import { ENCABEZADO_DECRETOS } from "@/datos-oficiales/decretos/csv";
+import { FLUJO_OK, correr as correrPuente, preparar as prepararPuente, salidas, sobre as sobreDelPuente, ssh as sshDelPuente, textoLog as logDelPuente } from "./esperados-diarios-apoyo";
 import { appCargarFalsa, carpetaTemporal, correr, crearFalsos, entorno, envProduccionFicticio, leer008, ruta008, type Entorno } from "./falsos";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -334,4 +338,79 @@ describe("la llave restringida de la carga diaria (D-040) sigue forzada a import
       for (const c of comandos.filter((x) => x.includes("cargar-prod.sh"))) expect(c, `${doc}: ${c}`).toMatch(/cargar-prod\.sh importar-series$/);
     }
   });
+});
+
+// INV-SPEC-23 · el puente diario (scripts/esperados-diarios-mac.sh) contra la realidad de la vía B: los sobres que arma los entiende inv-cargar, la salida que espera es la que
+// de verdad imprime el CLI (huella y éxito reales de src/esperados/) y la llave restringida de esperados fuerza `recalcular-esperados` y nada más.
+describe("el puente diario de esperados · contratos con inv-cargar, con la salida real del CLI y con la llave restringida", () => {
+  it("los sobres del seco, del aplicar y de la verificación los acepta inv-cargar: el CLI recibe [] / [--aplicar] / [] (solo el aplicar escribe)", async () => {
+    const puente = prepararPuente({ env: FLUJO_OK });
+    expect((await correrPuente(puente.env)).status, logDelPuente(puente)).toBe(0);
+    expect(sshDelPuente(puente)).toHaveLength(3);
+    for (const [n, esperado] of [
+      [1, [CONDICION, CLI]],
+      [2, [CONDICION, CLI, "--aplicar"]],
+      [3, [CONDICION, CLI]],
+    ] as const) {
+      const p = preparar();
+      const r = await p.carga(COMANDO, sobreDelPuente(puente, n));
+      expect(r.status, `sobre ${n}: ${r.stderr}`).toBe(0);
+      expect(p.argv(), `sobre ${n}`).toEqual(esperado);
+      expect(p.argv()!.join(" ")).not.toContain("ejemplo.ficticio");
+    }
+  });
+
+  const CONTEOS: ConteosPlan = { nuevos: 2, versiones: 5, anulados: 0, sinCambios: 40, provisionales: 3, revisar: 0, intactos: 1 };
+  const salidaReal = (conteos: ConteosPlan, aplicar: boolean, escritas: number) =>
+    salidaExito({ conteos, escritas, huella: huellaDeRecalculo("cli", conteos, "OK") }, aplicar).lineas.join("\n");
+
+  it("la salida REAL del CLI (salidaExito y huellaDeRecalculo de src/esperados/) es un seco limpio y un aplicar válidos para el script (si la huella cambia de formato, esto se pone en rojo)", async () => {
+    const quieto = { ...CONTEOS, nuevos: 0, versiones: 0, sinCambios: 47, provisionales: 0 };
+    const p = prepararPuente({ env: salidas(salidaReal(CONTEOS, false, 0), salidaReal(CONTEOS, true, 7), salidaReal(quieto, false, 0)) });
+    const r = await correrPuente(p.env);
+    expect(r.status, r.stderr + logDelPuente(p)).toBe(0);
+    expect(sshDelPuente(p)).toHaveLength(3);
+    expect(logDelPuente(p)).toContain("INFO aplicado: escritas=7");
+    expect(logDelPuente(p)).toContain("INFO idempotente: sin_cambios=47");
+  });
+
+  it("la huella REAL de un fallo (salidaFallo, con codigo=CONFLICTO_CONCURRENTE por stderr y rc 1) llega al log solo como el código", async () => {
+    const stderr = salidaFallo(new ErrorEsperados("CONFLICTO_CONCURRENTE")).errores.join("\n");
+    const p = prepararPuente({ env: { ...salidas(salidaReal(CONTEOS, false, 0), ""), FALSO_SSH_RC_2: "1", FALSO_SSH_ERR_2: stderr } });
+    const r = await correrPuente(p.env);
+    expect(r.status, logDelPuente(p)).toBe(3);
+    expect(sshDelPuente(p)).toHaveLength(2);
+    expect(logDelPuente(p)).toMatch(/FALLO aplicar: ssh\/cargar-prod rc=1: [^\n]* codigo=CONFLICTO_CONCURRENTE$/m);
+    expect(logDelPuente(p)).not.toContain("No se pudo confirmar");
+  });
+
+  it("llave restringida de esperados: con SSH_ORIGINAL_COMMAND arbitrario (p. ej. importar-series) se corre `recalcular-esperados` y nada más (lo forzado manda; lo que pide el cliente se descarta)", async () => {
+    const base = carpetaTemporal("cargar-prod-llave-esperados");
+    envProduccionFicticio(base);
+    mkdirSync(path.join(base, "estado"), { recursive: true });
+    writeFileSync(path.join(base, "estado", "sha-actual"), `${"7".repeat(40)}\n`);
+    for (const pedido of [`${ruta008("scripts/cargar-prod.sh")} importar-series`, "cargar-prod.sh importar-decretos", "rm -rf /"]) {
+      const falsos = crearFalsos(base);
+      const recibido = path.join(carpetaTemporal("cargar-llave-esperados-recibido"), "stdin.bin");
+      const env = entorno(falsos, {
+        INV_PROYECTO: "inv-008-prueba", INV_BASE: base, FALSO_RUN_STDIN: recibido, FALSO_RUN_TAGS: path.join(carpetaTemporal("cargar-llave-esperados-tags"), "runs.txt"), SSH_ORIGINAL_COMMAND: pedido,
+      });
+      const r = await correr(CARGAR_PROD, [COMANDO], env, sobre(["--email", CORREO]).toString("latin1"));
+      expect(r.status, `${pedido}: ${r.stderr}`).toBe(0);
+      const run = falsos.llamadas().filter((l) => l[0] === "docker");
+      expect(run).toHaveLength(1);
+      expect(run[0]!.slice(run[0]!.indexOf("run"))).toEqual(["run", "--rm", "-T", "--no-deps", "inv-008-migrador", "/usr/local/bin/inv-cargar", COMANDO]);
+      expect(run.flat().join(" ")).not.toContain("importar-");
+    }
+  });
+
+  for (const [nombre, entrada] of [
+    ["una opción extra (--fondo)", () => sobre(["--email", CORREO, "--fondo", "4613927"])],
+    ["--bytes (un archivo que este comando no lleva)", () => sobre(["--email", CORREO, "--bytes", "0", "--sha256", sha(Buffer.alloc(0))])],
+    ["--aplicar repetido", () => sobre(["--email", CORREO, "--aplicar", "--aplicar"])],
+  ] as const) {
+    it(`llave restringida de esperados: un sobre con ${nombre} sale con 64 sin correr el CLI`, async () => {
+      await seNiega(COMANDO, entrada(), [CORREO, "4613927"]);
+    });
+  }
 });
