@@ -14,7 +14,7 @@ import { fotoGrafoTexto } from '../foto-grafo.mjs';
 import { peticionesEsperadas } from './peticiones-esperadas.mjs';
 import { MS_MINUTO } from '../../../sitio/app/hora.mjs';
 import { PARPADEO_MS } from '../../../sitio/app/ciclo.mjs';
-import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom, AHORA_MS } from './navegador.mjs';
+import { abrirNavegador, abrirPagina, reposo, texto, estilo, clasesBody, crearProveedor, hastaDom } from './navegador.mjs';
 
 const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.url), 'utf8');
 const MONITOR = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
@@ -546,7 +546,6 @@ const fotoConEventos = (n) => fotoCon((f) => {
   }));
 });
 const filasVisibles = (/** @type {any} */ page) => page.evaluate(() => [...document.querySelectorAll('.fila-consola')].filter((e) => e.getClientRects().length > 0).length);
-const desborda = (/** @type {any} */ page) => page.evaluate(() => { const l = document.querySelector('#filas'); return l !== null && l.scrollHeight > l.clientHeight; });
 
 test('consola: 20 filas a la vista y «Ver más» muestra el resto; con 20 o menos no hay botón', async () => {
   await conPagina({ cuerpo: fotoConEventos(20) }, async ({ page }) => {

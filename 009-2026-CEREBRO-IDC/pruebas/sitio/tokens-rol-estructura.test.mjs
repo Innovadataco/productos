@@ -71,7 +71,11 @@ test('panel por rol: selector de rango y de modo son radiogroup con un solo bot�
   assert.match(HTML, /id="rr-m-todo" data-rrm="todo">Todo<\/button><button[^>]*id="rr-m-sin"[^>]*>Sin lectura de caché<\/button>/);
   assert.match(HTML, /<div class="rr-grafica" id="rr-grafica" role="group" tabindex="0" aria-label="[^"]+">/);
   assert.match(HTML, /<div class="rr-desglose" id="rr-desglose" aria-live="polite">/);
-  assert.match(HTML, /<p class="rr-franja oculto" id="rr-alerta" role="alert">/);
+  // La franja cambia de texto con el rango y el modo: sin rol «alert» (se reanunciaría en cada cambio). La alerta nueva la anuncia
+  // la marca de la cabecera de Flujo (`role="status"`), que solo sale cuando llega una alerta que no se había visto.
+  assert.match(HTML, /<p class="rr-franja oculto" id="rr-alerta">/);
+  assert.doesNotMatch(HTML, /id="rr-alerta"[^>]*role=/);
+  assert.match(HTML, /id="flujo-alerta" role="status"/);
   assert.match(HTML, /<ul class="rr-ahora" id="rr-ahora" aria-label="Ahora por rol">/);
   assert.match(HTML, /<ul class="rr-roles" id="rr-roles" aria-label="Tokens por rol">/);
 });

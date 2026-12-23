@@ -71,3 +71,49 @@ test('el conteo del plegable no se toca: la marca es aparte', async () => {
   const { elementos } = await montar(() => monitorCon(2));
   assert.equal(elementos.get('flujo-conteo')?.textContent, '');
 });
+
+/** @param {string[]} ids ids de los eventos CONSUMO_ANORMAL que trae el monitor @returns {string} */
+const monitorConIds = (ids) => {
+  const o = JSON.parse(TEXTO);
+  const modelo = o.eventos.find((/** @type {any} */ e) => e.tipo === 'CONSUMO_ANORMAL');
+  o.eventos = o.eventos.filter((/** @type {any} */ e) => e.tipo !== 'CONSUMO_ANORMAL').concat(ids.map((id) => ({ ...modelo, id })));
+  return JSON.stringify(o);
+};
+
+test('en un mismo sondeo expira una alerta y llega otra: la marca sale (se cuentan alertas distintas, no cuántas hay)', async () => {
+  let ids = ['x1'];
+  const { marca, elementos, otraLectura } = await montar(() => monitorConIds(ids));
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'true');
+  elementos.get('flujo-boton')?.disparar('click');
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'false');
+  assert.equal(marca.clases.has('oculto'), true, 'la vista x1 queda vista');
+  ids = ['x2'];
+  await otraLectura();
+  assert.equal(marca.clases.has('oculto'), false, 'x1 expiró y x2 es nueva: cuenta igual (1 y 1)');
+});
+
+test('expiran todas las alertas vistas y después llega una nueva con el flujo plegado: la marca sale', async () => {
+  let ids = ['y1', 'y2'];
+  const { marca, elementos, otraLectura } = await montar(() => monitorConIds(ids));
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'true');
+  elementos.get('flujo-boton')?.disparar('click');
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'false');
+  ids = [];
+  await otraLectura();
+  assert.equal(marca.clases.has('oculto'), true);
+  ids = ['y3'];
+  await otraLectura();
+  assert.equal(marca.clases.has('oculto'), false);
+  ids = ['y3', 'y1'];
+  await otraLectura();
+  assert.equal(marca.clases.has('oculto'), false, 'y1 ya no se recuerda: es otra vez nueva');
+});
+
+test('una alerta ya vista que sigue presente no vuelve a marcar', async () => {
+  const { marca, elementos, otraLectura } = await montar(() => monitorConIds(['z1']));
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'true');
+  elementos.get('flujo-boton')?.disparar('click');
+  elementos.get('flujo-boton')?.setAttribute('aria-expanded', 'false');
+  await otraLectura();
+  assert.equal(marca.clases.has('oculto'), true);
+});

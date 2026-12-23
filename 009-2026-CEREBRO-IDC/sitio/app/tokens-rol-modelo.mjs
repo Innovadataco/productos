@@ -103,9 +103,10 @@ function desgloseDe(b, modo, p, esHora) {
     if (v > 0) lineas.push({ texto: `${rol.nombre}: ${millones(v)}`, clase: rol.clase });
   }
   const t = sumaTipos([b.roles]);
-  const tt = t.reduce((s, v) => s + v, 0);
+  const cuenta = (/** @type {number} */ k) => !(modo === 'sin' && k === TIPO_CACHE_LEIDA);
+  const tt = t.reduce((s, v, k) => s + (cuenta(k) ? v : 0), 0);
   lineas.push({ texto: SEPARADOR, clase: null });
-  TIPOS.forEach((tipo, k) => lineas.push({ texto: `${tipo.nombre}: ${millones(t[k])} · ${formatoPorcentaje(t[k], tt)}`, clase: tipo.clase }));
+  TIPOS.forEach((tipo, k) => { if (cuenta(k)) lineas.push({ texto: `${tipo.nombre}: ${millones(t[k])} · ${formatoPorcentaje(t[k], tt)}`, clase: tipo.clase }); });
   for (const a of alertasDeColumna(p.alertas, b.clave, esHora)) lineas.push({ texto: textoAlerta(a, true), clase: 'rr-alerta' });
   return lineas;
 }
