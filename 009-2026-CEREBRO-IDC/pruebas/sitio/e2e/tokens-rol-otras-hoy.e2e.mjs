@@ -16,11 +16,11 @@ import { validarMonitor } from '../../../sitio/esquema/validar-monitor.mjs';
 const TAMANOS = Object.freeze([[375, 812], [1280, 800]]);
 const HORA_DE_OTRAS = 7;
 const DIA_DE_HOY_EN_EL_MES = 16;
-/** Los 4 tipos de «otras» de hoy, en el orden del contrato: salida, entrada, caché escrita, caché leída (suman 12.000). */
-const TIPOS_OTRAS = Object.freeze([1234, 5000, 2000, 3766]);
-const TOKENS_TAREAS = 7000;
-const TOKENS_SIN_ROL = 5000;
-const LINEA = 'Otras hoy: 2 tareas programadas (7.000 tokens) · 3 conversaciones sin rol reconocible (5.000 tokens)';
+/** Los 4 tipos de «otras» de hoy, en el orden del contrato: salida, entrada, caché escrita, caché leída (suman 11.842). */
+const TIPOS_OTRAS = Object.freeze([1111, 4223, 2307, 4201]);
+const TOKENS_TAREAS = 7319;
+const TOKENS_SIN_ROL = 4523;
+const LINEA = 'Otras hoy: 2 tareas programadas (7.319 tokens) · 3 conversaciones sin rol reconocible (4.523 tokens)';
 const PX_TOLERANCIA = 0.5;
 
 const suma = (/** @type {number[]} */ l) => l.reduce((a, b) => a + b, 0);

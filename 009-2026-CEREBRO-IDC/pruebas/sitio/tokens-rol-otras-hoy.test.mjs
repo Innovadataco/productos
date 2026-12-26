@@ -17,11 +17,11 @@ const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', i
 const HTML = readFileSync(new URL('../../sitio/index.html', import.meta.url), 'utf8');
 const HOY = '2026-12-17';
 
-/** Los 4 tipos de `otras` del último día: suman 1.234 + 5.000 + 2.000 + 3.766 = 12.000 tokens. */
-const OTRAS_DIA = Object.freeze([1234, 5000, 2000, 3766]);
-/** Partidos en 2 tareas (7.000 tokens) y 3 conversaciones sin rol (5.000 tokens): 12.000. */
-const OTRAS_HOY = Object.freeze({ tareas_programadas: { conversaciones: 2, tokens: 7000 }, sin_rol: { conversaciones: 3, tokens: 5000 } });
-const LINEA = 'Otras hoy: 2 tareas programadas (7.000 tokens) · 3 conversaciones sin rol reconocible (5.000 tokens)';
+/** Los 4 tipos de `otras` del último día: suman 1.111 + 4.223 + 2.307 + 4.201 = 11.842 tokens. */
+const OTRAS_DIA = Object.freeze([1111, 4223, 2307, 4201]);
+/** Partidos en 2 tareas (7.319 tokens) y 3 conversaciones sin rol (4.523 tokens): 11.842. */
+const OTRAS_HOY = Object.freeze({ tareas_programadas: { conversaciones: 2, tokens: 7319 }, sin_rol: { conversaciones: 3, tokens: 4523 } });
+const LINEA = 'Otras hoy: 2 tareas programadas (7.319 tokens) · 3 conversaciones sin rol reconocible (4.523 tokens)';
 
 /** @param {(p: any) => void} [mutar] @returns {any} `tokens.por_rol` del fixture con `otras` de hoy > 0 y `otras_hoy` que cuadra */
 function porRol(mutar) {
@@ -53,7 +53,7 @@ const modeloDe = (p, entrada = {}) => modeloRol(p, { hoy: HOY, hora: 12, rango: 
 
 test('leerPorRol: lee `otras_hoy` en camelCase y congelado; el fixture trae ceros', () => {
   const p = leerPorRol(porRol());
-  assert.deepEqual(p?.otrasHoy, { tareasProgramadas: { conversaciones: 2, tokens: 7000 }, sinRol: { conversaciones: 3, tokens: 5000 } });
+  assert.deepEqual(p?.otrasHoy, { tareasProgramadas: { conversaciones: 2, tokens: 7319 }, sinRol: { conversaciones: 3, tokens: 4523 } });
   assert.equal(Object.isFrozen(p?.otrasHoy), true);
   assert.equal(Object.isFrozen(p?.otrasHoy.tareasProgramadas), true);
   assert.equal(Object.isFrozen(p?.otrasHoy.sinRol), true);
@@ -65,7 +65,7 @@ test('leerPorRol: cuadra con la suma de los 4 tipos de `otras` del ÚLTIMO día 
   assert.notEqual(leerPorRol(porRol()), null);
   const otroDia = leerPorRol(porRol((p) => { p.dias[58].roles.otras = [9, 9, 9, 9]; }));
   assert.notEqual(otroDia, null, 'un día anterior con otras no cambia la cuenta de hoy');
-  assert.equal(leerPorRol(porRol((p) => { p.dias[59].roles.otras = [1234, 5000, 2000, 3767]; })), null, 'un token de diferencia en el último día');
+  assert.equal(leerPorRol(porRol((p) => { p.dias[59].roles.otras = [1111, 4223, 2307, 4202]; })), null, 'un token de diferencia en el último día');
 });
 
 test('leerPorRol: sin consumo de `otras` hoy, solo cuadran ceros', () => {
@@ -94,8 +94,8 @@ test('leerPorRol: mutantes de `otras_hoy` dan null (porRol «sin dato»), nunca 
     ['conversaciones negativas', (p) => { p.otras_hoy.sin_rol.conversaciones = -1; }],
     ['conversaciones decimales', (p) => { p.otras_hoy.sin_rol.conversaciones = 1.5; }],
     ['conversaciones texto', (p) => { p.otras_hoy.sin_rol.conversaciones = '3'; }],
-    ['tokens negativos', (p) => { p.otras_hoy.tareas_programadas.tokens = -1; p.otras_hoy.sin_rol.tokens = 12001; }],
-    ['tokens decimales', (p) => { p.otras_hoy.tareas_programadas.tokens = 7000.5; p.otras_hoy.sin_rol.tokens = 4999.5; }],
+    ['tokens negativos', (p) => { p.otras_hoy.tareas_programadas.tokens = -1; p.otras_hoy.sin_rol.tokens = 11843; }],
+    ['tokens decimales', (p) => { p.otras_hoy.tareas_programadas.tokens = 7319.5; p.otras_hoy.sin_rol.tokens = 4522.5; }],
     ['tokens sobre el tope del esquema', (p) => { p.otras_hoy.tareas_programadas.tokens = 2 ** 50 + 1; }],
     ['conversaciones NaN', (p) => { p.otras_hoy.sin_rol.conversaciones = Number.NaN; }],
   ]);
@@ -105,7 +105,7 @@ test('leerPorRol: mutantes de `otras_hoy` dan null (porRol «sin dato»), nunca 
 test('leerTokens: con `otras_hoy` inválido, porRol es null y el resto de tokens (hoy, mes, «Ahora») queda intacto', () => {
   const crudo = (/** @type {(p: any) => void} */ m) => { const t = JSON.parse(TEXTO).tokens; t.por_rol = porRol(m); return t; };
   const bueno = leerTokens(crudo(() => {}));
-  assert.deepEqual(bueno?.porRol?.otrasHoy?.sinRol, { conversaciones: 3, tokens: 5000 });
+  assert.deepEqual(bueno?.porRol?.otrasHoy?.sinRol, { conversaciones: 3, tokens: 4523 });
   for (const mutar of [(/** @type {any} */ p) => { p.otras_hoy.sin_rol.tokens += 1; }, (/** @type {any} */ p) => { delete p.otras_hoy; }, (/** @type {any} */ p) => { p.otras_hoy.extra = 1; }]) {
     const t = leerTokens(crudo(mutar));
     assert.equal(t?.porRol, null);
@@ -121,10 +121,10 @@ test('leerTokens: con `otras_hoy` inválido, porRol es null y el resto de tokens
 test('modeloRol: la línea de «Otras hoy» con las cifras en formato del panel (punto de miles)', () => {
   assert.equal(modeloDe(leerPorRol(porRol())).otrasHoy, LINEA);
   const grande = leerPorRol(porRol((p) => {
-    p.dias[59].roles.otras = [1_234_567, 0, 0, 0];
-    p.otras_hoy = { tareas_programadas: { conversaciones: 12, tokens: 1_000_000 }, sin_rol: { conversaciones: 1200, tokens: 234_567 } };
+    p.dias[59].roles.otras = [1_173_491, 0, 0, 0];
+    p.otras_hoy = { tareas_programadas: { conversaciones: 12, tokens: 934_817 }, sin_rol: { conversaciones: 1200, tokens: 238_674 } };
   }));
-  assert.equal(modeloDe(grande).otrasHoy, 'Otras hoy: 12 tareas programadas (1.000.000 tokens) · 1.200 conversaciones sin rol reconocible (234.567 tokens)');
+  assert.equal(modeloDe(grande).otrasHoy, 'Otras hoy: 12 tareas programadas (934.817 tokens) · 1.200 conversaciones sin rol reconocible (238.674 tokens)');
 });
 
 test('modeloRol: singular y plural correctos (1 tarea programada, 1 conversación sin rol reconocible, 1 token)', () => {
