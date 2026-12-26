@@ -56,6 +56,26 @@ export function normalizarRol(texto) {
   return Object.hasOwn(TABLA, clave) ? TABLA[clave] : null;
 }
 
+/** Prefijos de titulo que SOLO los tokens por rol aceptan (lista cerrada): «ELIMINAR · <rol>» cuenta para ese rol. */
+const PREFIJOS_TOKENS = ['eliminar'];
+
+/**
+ * Como `normalizarRol`, pero con la regla del prefijo de los tokens por rol (contrato monitor-4 v0.7): la clave limpia empieza por un prefijo de
+ * `PREFIJOS_TOKENS` seguido de un espacio y el resto es un rol de la TABLA. Sin prefijo, o con un resto que no es rol (o el prefijo solo, o al final), da `null`.
+ * Solo la usa `crearRolDe` (tokens): el monitor, la BANDEJA y los mensajes siguen con `normalizarRol`, que no cambia.
+ * @param {unknown} texto
+ * @returns {string | null} un valor de la lista `rol`, o `null`
+ */
+export function rolDeTituloTokens(texto) {
+  const directo = normalizarRol(texto);
+  if (directo !== null || typeof texto !== 'string' || texto.length > LARGO_MAXIMO) return directo;
+  const clave = limpiarTexto(texto);
+  const prefijo = PREFIJOS_TOKENS.find((p) => clave.startsWith(`${p} `));
+  if (prefijo === undefined) return null;
+  const resto = clave.slice(prefijo.length + 1);
+  return Object.hasOwn(TABLA, resto) ? TABLA[resto] : null;
+}
+
 /** Carpeta de proyecto de la sesion -> Desarrollo del producto (la carpeta sola no distingue Fabrica de Desarrollo). */
 const DESARROLLO_DE_CARPETA = [
   [/inv-008/i, 'desarrollo_inv'],

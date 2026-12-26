@@ -18,7 +18,10 @@ const menos = (f, n) => { const d = new Date(`${f}T12:00:00Z`); d.setUTCDate(d.g
 function armar(o = {}) {
   const dias = Array.from({ length: 60 }, (_, i) => { const fecha = menos(HOY, 59 - i); return { fecha, roles: o.dias?.[fecha] ?? {} }; });
   const horas = Array.from({ length: 24 }, (_, h) => o.horas?.[h] ?? {});
-  const crudo = { completo_desde: o.completo === undefined ? '2026-12-12' : o.completo, umbral_veces: 5, ahora: o.ahora ?? {}, hoy_por_hora: horas, dias, alertas: o.alertas ?? [], sin_base: o.sinBase ?? [] };
+  // `otras_hoy` cuadra con `otras` del último día: todo lo que haya va como «sin rol reconocible».
+  const otrasHoy = (dias[59].roles.otras ?? []).reduce((/** @type {number} */ s, /** @type {number} */ x) => s + x, 0);
+  const sinRol = { conversaciones: otrasHoy > 0 ? 1 : 0, tokens: otrasHoy };
+  const crudo = { completo_desde: o.completo === undefined ? '2026-12-12' : o.completo, umbral_veces: 5, ahora: o.ahora ?? {}, hoy_por_hora: horas, dias, alertas: o.alertas ?? [], sin_base: o.sinBase ?? [], otras_hoy: { tareas_programadas: { conversaciones: 0, tokens: 0 }, sin_rol: sinRol } };
   return /** @type {NonNullable<ReturnType<typeof leerPorRol>>} */ (leerPorRol(crudo));
 }
 const entradas = { hoy: HOY, hora: 10 };

@@ -8,6 +8,7 @@
 import { formatoTokens, formatoPorcentaje, SIN_DATO } from './tokens-formato.mjs';
 import { ROLES, TIPOS, TIPO_CACHE_LEIDA, rolDe } from './tokens-roles.mjs';
 import { pasoDe } from './tokens-modelo.mjs';
+import { textoOtrasHoy } from './tokens-rol-otras.mjs';
 import { alertasDe, leyendaAlerta, textoAlerta, alertasDeColumna } from './tokens-rol-alertas.mjs';
 
 /** @typedef {NonNullable<ReturnType<typeof import('./tokens-rol-lectura.mjs').leerPorRol>>} PorRol */
@@ -207,6 +208,7 @@ export function modeloRol(p, { hoy, hora, rango, modo }) {
     ahora: ahoraDe(p),
     alerta: alertas.length === 0 ? null : `${textoAlerta(alertas[alertas.length - 1], false, p.umbral)}${alertas.length > 1 ? ` Hay ${alertas.length} en el rango.` : ''}`,
     leyendaAlerta: leyendaAlerta(alertas.length, p.umbral, p.sinBase),
+    otrasHoy: textoOtrasHoy(p.otrasHoy),
     nombreAria: `${nombre}: ${millones(Object.values(porRango).reduce((s, v) => s + v, 0))} tokens${modo === 'sin' ? ` ${SIN_CACHE}` : ''}; el detalle por rol está en la lista de abajo`,
   };
 }

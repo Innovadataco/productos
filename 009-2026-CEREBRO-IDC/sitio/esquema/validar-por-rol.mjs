@@ -78,6 +78,12 @@ function cuadraAlertas(p, t, hora) {
   return p.sin_base.every((rol) => !p.alertas.some((a) => a.rol === rol));
 }
 
+/** `otras_hoy`: tareas programadas + sin rol suman los 4 tipos de `otras` del último día de `dias` (que es hoy). */
+function cuadraOtrasHoy(p) {
+  const { tareas_programadas: tareas, sin_rol: sinRol } = p.otras_hoy;
+  return tareas.tokens + sinRol.tokens === sumaTipos(p.dias[TOKENS_POR_ROL_DIAS - 1].roles.otras ?? []);
+}
+
 /**
  * ¿Cuadra `tokens.por_rol` con el resto de `tokens`?
  * @param {object} t `tokens` completo ya validado en su forma
@@ -86,7 +92,7 @@ function cuadraAlertas(p, t, hora) {
  */
 function porRolCuadra(t, hora) {
   const p = t.por_rol;
-  return rolesSinCeros(p) && cuadraHoy(p, t) && cuadraDias(p, t) && cuadraAhora(p, t) && cuadraAlertas(p, t, hora);
+  return rolesSinCeros(p) && cuadraHoy(p, t) && cuadraDias(p, t) && cuadraAhora(p, t) && cuadraAlertas(p, t, hora) && cuadraOtrasHoy(p);
 }
 
 /** `tokens` ya completo: día y mes de Bogotá de `generado`, sumas, lo que está por venir en 0 y, al final, `por_rol`. */

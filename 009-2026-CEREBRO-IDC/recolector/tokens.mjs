@@ -19,7 +19,7 @@ import { paredBogota, instanteBogota } from './tiempo.mjs';
 import { leerHistoria, agregarDias } from './historia-tokens.mjs';
 import { leerHoras, agregarHoras, podarHoras } from './historia-hora.mjs';
 import { claveHora, textoHora } from './tokens-alertas.mjs';
-import { crearRolDe, filasDeHoras, HORAS_HISTORIA } from './tokens-comun.mjs';
+import { crearRolDe, crearEsTarea, filasDeHoras, HORAS_HISTORIA } from './tokens-comun.mjs';
 import { SIN_HISTORIA, UMBRAL_POR_OMISION } from './tokens-por-rol.mjs';
 import { recuperarHuecos, huecosDeMesesAnteriores } from './recuperar-huecos.mjs';
 import { congelar } from './resultado.mjs';
@@ -123,7 +123,7 @@ export function crearContadorTokens({ proyectos = null, reloj = Date.now, pausar
     const base = h.ok ? h.valor : SIN_HISTORIA;
     const horasLeidas = historiaHora === null ? null : await leerHoras(historiaHora);
     const rolDe = crearRolDe(contexto, e.lector.indicios);
-    const t = e.agregado.instantanea(ahoraMs, { sinLeer: e.sinLeer, rolDe, historia: base, umbral, historiaHora: horasLeidas?.ok === true ? horasLeidas.valor : null });
+    const t = e.agregado.instantanea(ahoraMs, { sinLeer: e.sinLeer, rolDe, esTarea: crearEsTarea(e.lector.indicios), historia: base, umbral, historiaHora: horasLeidas?.ok === true ? horasLeidas.valor : null });
     const completa = t !== null && !e.cortada && e.sinLeer === 0;
     if (completa) {
       const previo = e.previo;
