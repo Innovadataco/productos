@@ -158,6 +158,7 @@ export function pintarRol(doc, m, ganchos) {
   aviso(doc, 'rr-alerta', m.alerta);
   aviso(doc, 'rr-aviso', m.aviso);
   poner(elemento(doc, 'rr-ley-alerta'), m.leyendaAlerta);
+  aviso(doc, 'rr-otras', m.otrasHoy);
   pintarGrafica(doc, m, ganchos);
   pintarFilas(doc, m.filas, m);
   pintarAhoraRoles(doc, m.ahora);
@@ -168,6 +169,7 @@ export function pintarSinDato(doc, texto) {
   mostrarCuerpo(doc, false);
   aviso(doc, 'rr-alerta', null);
   aviso(doc, 'rr-aviso', null);
+  aviso(doc, 'rr-otras', null);
   const el = elemento(doc, 'rr-sindato');
   poner(el, `Por rol: ${texto}`);
   fijarClase(el, 'oculto', false);
