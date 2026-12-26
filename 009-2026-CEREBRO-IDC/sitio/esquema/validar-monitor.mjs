@@ -160,6 +160,10 @@ const TIPOS_DE_ROL = arreglo(tokensEntero(), TOKENS_CLASES.length, TOKENS_CLASES
 const TOKENS_POR_ROL = mapa('rol_tokens', TIPOS_DE_ROL);
 const ALERTA = objeto({ rol: lista('rol_tokens'), hora: formato('hora'), veces: decimal1(), tokens: tokensEntero(), promedio: tokensEntero() });
 
+/** `otras` de hoy partido en tareas programadas y sin rol: solo conteos (contrato v0.7); ningun nombre de tarea, titulo ni id. */
+const CONSUMO_OTRAS = objeto({ conversaciones: tokensEntero(), tokens: tokensEntero() });
+const OTRAS_HOY = objeto({ tareas_programadas: CONSUMO_OTRAS, sin_rol: CONSUMO_OTRAS });
+
 const POR_ROL = objeto({
   completo_desde: formato('fecha', true),
   umbral_veces: entero([TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX]),
@@ -168,6 +172,7 @@ const POR_ROL = objeto({
   dias: arreglo(objeto({ fecha: formato('fecha'), roles: TOKENS_POR_ROL }), TOKENS_POR_ROL_DIAS, TOKENS_POR_ROL_DIAS),
   alertas: arreglo(ALERTA, MONITOR_EVENTOS_MAX),
   sin_base: arreglo(lista('rol_tokens'), LISTAS_MONITOR.rol_tokens.length),
+  otras_hoy: OTRAS_HOY,
 }, undefined, (nodo) => (contieneSesion(nodo) ? rechazar('CONDICION') : undefined));
 
 // ---- tokens (monitor-4): solo agregados; sin sesión, id, ruta, proyecto ni modelo ----

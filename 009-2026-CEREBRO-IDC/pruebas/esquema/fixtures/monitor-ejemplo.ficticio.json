@@ -987,7 +987,17 @@
    ],
    "sin_base": [
     "fabrica_cerebro"
-   ]
+   ],
+   "otras_hoy": {
+    "tareas_programadas": {
+     "conversaciones": 0,
+     "tokens": 0
+    },
+    "sin_rol": {
+     "conversaciones": 0,
+     "tokens": 0
+    }
+   }
   }
  }
 }

@@ -9,7 +9,7 @@
  *   o se reescribe se relee desde cero (las respuestas ya vistas no cuentan dos veces: lo impide el agregado).
  * - Por rol (monitor-4): cada respuesta se suma a su CONVERSACION (el nombre del archivo sin `.jsonl`; un subagente
  *   `<carpeta>/<conversacion>/subagents/<x>.jsonl` suma a su madre) y, SOLO en memoria, se anotan los indicios del rol: el titulo que la
- *   conversacion se puso y el nombre con que otras la anuncian (`from-name`). Nada de eso sale: `tokens.mjs` lo usa para resolver el rol.
+ *   conversacion se puso, el nombre con que otras la anuncian (`from-name`) y si es una tarea programada (solo el id de la conversacion, nunca el nombre de la tarea). Nada de eso sale: `tokens.mjs` lo usa para resolver el rol.
  * - Tope de memoria: entre trozos se compara el RSS del proceso con `TOPE_RSS_PASADA`; si lo pasa, la pasada se corta, queda `sinLeer` >= 1
  *   (cifra parcial) y `cortada: true`.
  * - Solo archivos regulares, sin seguir enlaces; solo los modificados desde el inicio del mes de Bogota. Una linea de mas de
@@ -32,8 +32,8 @@ const SIN_BYTES = Buffer.alloc(0);
 export const TOPE_RSS_PASADA = 256 * 1024 * 1024;
 /** Indicios de rol que se recuerdan (titulos y nombres): mas que cualquier cantidad real de conversaciones de un mes. */
 const MAXIMO_INDICIOS = 50 * 1000;
-/** Lo que marca una linea con un indicio de rol: el titulo propio, el nombre del agente o el remitente de un mensaje entrante. */
-const MARCAS_INDICIO = ['customTitle', 'agentName', 'from-name='];
+/** Lo que marca una linea con un indicio de rol: el titulo propio, el nombre del agente, el remitente de un mensaje entrante o la etiqueta de una tarea programada. */
+const MARCAS_INDICIO = ['customTitle', 'agentName', 'from-name=', '<scheduled-task'];
 const RE_CONV = /\.jsonl$/;
 
 /**
@@ -105,11 +105,13 @@ export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES, rs
   /** Respuestas descartadas por una cifra fuera de rango (solo este conteo; nada de su contenido). */
   const estado = { descartadas: 0, cortada: false };
   /** Solo en memoria: titulo propio y nombre con que otras anuncian a una conversacion, y su carpeta. Nunca salen ni se guardan. */
-  const indicios = { titulos: new Map(), nombres: new Map(), carpetas: new Map() };
+  const indicios = { titulos: new Map(), nombres: new Map(), carpetas: new Map(), tareas: new Set() };
   const recordar = (mapa, clave, valor) => { if (mapa.has(clave) || mapa.size < MAXIMO_INDICIOS) mapa.set(clave, valor); };
-  const anotarIndicios = (texto, ahoraMs) => {
+  const anotarIndicios = (texto, ahoraMs, conv) => {
     const l = leerLinea(texto, ahoraMs);
     if (l === null) return;
+    // una tarea programada: solo la conversacion DEL ARCHIVO (la de un subagente es la de su madre), nunca el nombre de la tarea
+    if (typeof l.tarea === 'string' && (indicios.tareas.has(conv) || indicios.tareas.size < MAXIMO_INDICIOS)) indicios.tareas.add(conv);
     if (typeof l.nombre === 'string') recordar(indicios.titulos, l.id, l.nombre);
     for (const m of l.mensajes) if (m.entrante && m.deSesion !== null && m.deNombre !== null) recordar(indicios.nombres, m.deSesion, m.deNombre);
   };
@@ -130,7 +132,7 @@ export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES, rs
         const uso = texto.includes('"usage"') ? leerUso(texto) : null;
         if (uso === DESCARTADA) estado.descartadas += 1;
         else if (uso !== null) agregado.sumar(uso, ahoraMs, conv);
-        if (MARCAS_INDICIO.some((m) => texto.includes(m))) anotarIndicios(texto, ahoraMs);
+        if (MARCAS_INDICIO.some((m) => texto.includes(m))) anotarIndicios(texto, ahoraMs, conv);
       };
       let leidos = 0;
       while (registro.desplazamiento < st.size && leidos < maximo) {
@@ -164,7 +166,7 @@ export function crearLector({ proyectos, agregado, tamanoTrozo = TROZO_BYTES, rs
   }
 
   return {
-    /** Los indicios de rol en memoria (titulos, nombres, carpetas) para que `tokens.mjs` resuelva el rol; no se serializan. */
+    /** Los indicios de rol en memoria (titulos, nombres, carpetas y conversaciones de tareas programadas) para que `tokens.mjs` resuelva el rol; no se serializan. */
     indicios,
     /** @returns {number} cuantas respuestas se descartaron por una cifra fuera de rango desde que existe el lector */
     descartadas: () => estado.descartadas,

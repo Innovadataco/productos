@@ -9,6 +9,7 @@ import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS, ROLES_TOKENS } from '../sitio/esque
 import { calcularAlertas, claveHora } from './tokens-alertas.mjs';
 
 const HORAS = 24;
+const ROL_OTRAS = 'otras';
 const CLASES = TOKENS_CLASES.length;
 const VENTANA_AHORA_MIN = 5;
 const HORA_MS = 60 * 60 * 1000;
@@ -124,14 +125,33 @@ function armarAhora({ minutosConv, minutoActual, rolDe }) {
 }
 
 /**
+ * `otras_hoy` (contrato v0.7): las conversaciones de rol `otras` con consumo HOY (hasta la hora de la corrida, el limite de `celdasPorRol`),
+ * partidas en tareas programadas (`esTarea`) y sin rol: solo conteos y tokens (los 4 tipos sumados); ni nombres ni ids.
+ */
+function armarOtrasHoy({ convs, rolDe, esTarea, p }) {
+  const desde = (p.dia - 1) * HORAS;
+  const hasta = desde + p.hora;
+  const otras = { tareas_programadas: { conversaciones: 0, tokens: 0 }, sin_rol: { conversaciones: 0, tokens: 0 } };
+  for (const [conv, celdas] of convs) {
+    if (rolDe(conv) !== ROL_OTRAS) continue;
+    const tokens = [...celdas].filter(([celda]) => celda >= desde && celda <= hasta).reduce((total, [, v]) => total + sumaClases(v), 0);
+    if (tokens === 0) continue;
+    const grupo = esTarea(conv) ? otras.tareas_programadas : otras.sin_rol;
+    grupo.conversaciones += 1;
+    grupo.tokens += tokens;
+  }
+  return otras;
+}
+
+/**
  * @param {{anio: number, mes: number, p: {dia: number, hora: number}, convs: Map<string, Map<number, number[]>>, minutosConv: Map<number, Map<string, number>>,
- *   minutoActual: number, rolDe: (conv: string) => string, historia?: {completoDesde: string|null, dias: Map<string, object>}, umbral?: number,
+ *   minutoActual: number, rolDe: (conv: string) => string, esTarea?: (conv: string) => boolean, historia?: {completoDesde: string|null, dias: Map<string, object>}, umbral?: number,
  *   historiaHora?: Map<string, object>|null}} datos
  *   `historiaHora`: hora texto -> `{rol: total}` de la historia por hora, o `null` si no hay (sin la opcion o no se pudo leer: no hay alertas y todo rol con consumo va en `sin_base`);
  *   `p`: la hora de pared de Bogota de la corrida; `historia.dias`: fecha -> `{rol: [4]}` de los dias cerrados de meses anteriores
- * @returns {{completo_desde: string|null, umbral_veces: number, ahora: object, hoy_por_hora: object[], dias: object[], alertas: object[], sin_base: string[]}}
+ * @returns {{completo_desde: string|null, umbral_veces: number, ahora: object, hoy_por_hora: object[], dias: object[], alertas: object[], sin_base: string[], otras_hoy: object}}
  */
-export function armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION, historiaHora = null }) {
+export function armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, rolDe, esTarea = () => false, historia = SIN_HISTORIA, umbral = UMBRAL_POR_OMISION, historiaHora = null }) {
   const porRol = celdasPorRol(convs, rolDe, p);
   const hoyPorHora = Array.from({ length: HORAS }, (_, hora) => {
     const roles = new Map();
@@ -148,5 +168,6 @@ export function armarPorRol({ anio, mes, p, convs, minutosConv, minutoActual, ro
     dias,
     alertas,
     sin_base: sinBase,
+    otras_hoy: armarOtrasHoy({ convs, rolDe, esTarea, p }),
   };
 }

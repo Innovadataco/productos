@@ -152,6 +152,6 @@ test('no-fuga: lo que sale de por_rol no lleva ids, títulos, rutas, nombres ni 
     const texto = JSON.stringify(t.por_rol);
     for (const ajeno of ['secreta', 'Secreto', 'Ficticio', 'conv-', '/ruta/', raiz, 'modelo-inventado']) assert.equal(texto.includes(ajeno), false, ajeno);
     assert.equal(/sesi[oó]n/i.test(texto), false);
-    assert.deepEqual(Object.keys(t.por_rol).sort(), ['ahora', 'alertas', 'completo_desde', 'dias', 'hoy_por_hora', 'sin_base', 'umbral_veces']);
+    assert.deepEqual(Object.keys(t.por_rol).sort(), ['ahora', 'alertas', 'completo_desde', 'dias', 'hoy_por_hora', 'otras_hoy', 'sin_base', 'umbral_veces']);
   });
 });

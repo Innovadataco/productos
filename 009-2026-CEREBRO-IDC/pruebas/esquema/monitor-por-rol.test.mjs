@@ -19,7 +19,7 @@ const codigo = (cambio) => {
   return r.ok ? 'OK' : r.codigo;
 };
 
-test('monitor-4: el fixture del contrato v0.6 pasa tal cual y trae por_rol completo', () => {
+test('monitor-4: el fixture del contrato v0.7 pasa tal cual y trae por_rol completo', () => {
   const r = validarMonitor(FIXTURE);
   assert.equal(r.ok, true, r.codigo);
   assert.equal(MONITOR_VERSION, 'monitor-4');
@@ -30,8 +30,8 @@ test('monitor-4: el fixture del contrato v0.6 pasa tal cual y trae por_rol compl
   assert.deepEqual([...p.sin_base], ['fabrica_cerebro']);
 });
 
-test('monitor-4: la copia del fixture es la del contrato v0.6, byte a byte (md5)', () => {
-  assert.equal(md5(FIXTURE), '1d73a21b3bfb2d6aadc9be6e1c01fc67');
+test('monitor-4: la copia del fixture es la del contrato v0.7, byte a byte (md5)', () => {
+  assert.equal(md5(FIXTURE), '538bd5ea51646c02b59b35532bf31ecf');
 });
 
 test('monitor-4: monitor-3, monitor-2 y monitor-1 se rechazan con ESQUEMA', () => {
