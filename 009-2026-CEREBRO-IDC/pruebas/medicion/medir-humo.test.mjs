@@ -12,6 +12,7 @@ import { SEGUNDO_MS, MINUTO_MS, INTERVALO_MINIMO_MS } from '../../recolector/con
 import { ejecutarMedicion } from '../../scripts/medicion/medir.mjs';
 import { crearContexto, lanzarPropio, dormir } from '../../scripts/medicion/contexto.mjs';
 import { crearTemporal, borrar } from '../recolector/apoyo/temporal.mjs';
+import { esperarFinDeProcesos, diagnosticoDeProcesos, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const PROGRAMA = path.resolve(AQUI, '../../scripts/medicion/medir.mjs');
@@ -71,7 +72,8 @@ test('humo: las cuatro fases con parametros minimos terminan en menos de 60 s, e
   for (const prohibido of [os.homedir(), tmp, salida]) assert.equal(todo.includes(prohibido), false, 'ni rutas en lo impreso ni en los JSON');
 
   assert.ok(r.pids.length >= 10);
-  assert.deepEqual(r.pids.filter((p) => p > 0 && vivo(p)), [], 'ningun proceso lanzado sigue vivo');
+  const vivos = await esperarFinDeProcesos(r.pids);
+  assert.deepEqual(vivos, [], `ningun proceso lanzado sigue vivo tras ${ESPERA_FIN_PROCESOS_MS} ms:\n${diagnosticoDeProcesos(vivos).join('\n')}`);
   assert.deepEqual(fs.readdirSync(tmp), [], 'la carpeta temporal se borro');
 });
 

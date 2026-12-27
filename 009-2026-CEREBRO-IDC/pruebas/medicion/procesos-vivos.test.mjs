@@ -1,0 +1,100 @@
+// Apoyo de las pruebas de la medicion: esperar a que unos pids terminen y, si alguno sigue vivo, dar un diagnostico SIN rutas.
+// Hijos propios inventados (`node -e`, unos cientos de ms); cada uno se apaga por su manejador, nunca por nombre.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { esperarFinDeProcesos, diagnosticoDeProcesos, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
+import { SEGUNDO_MS } from '../../recolector/constantes.mjs';
+
+const propios = [];
+after(() => { for (const h of propios) if (h.exitCode === null && h.signalCode === null) h.kill('SIGKILL'); });
+const lanzar = (codigo) => {
+  const hijo = spawn(process.execPath, ['-e', codigo], { stdio: 'ignore' });
+  propios.push(hijo);
+  return hijo;
+};
+const cerrado = (hijo) => new Promise((r) => { if (hijo.exitCode !== null || hijo.signalCode !== null) r(); else hijo.once('close', r); });
+/** Espera a que el hijo ya exista con su manejador de SIGTERM puesto (imprime «listo» por stdout). */
+const lanzarYEsperarListo = (codigo) => new Promise((resolver, rechazar) => {
+  const hijo = spawn(process.execPath, ['-e', codigo], { stdio: ['ignore', 'pipe', 'ignore'] });
+  propios.push(hijo);
+  hijo.once('error', rechazar);
+  hijo.stdout.once('data', () => resolver(hijo));
+});
+
+test('la espera por omision es una constante con nombre de 2 s', () => {
+  assert.equal(ESPERA_FIN_PROCESOS_MS, 2 * SEGUNDO_MS);
+});
+
+test('esperarFinDeProcesos: sin pids vivos (vacio) devuelve [] enseguida', async () => {
+  const inicio = Date.now();
+  assert.deepEqual(await esperarFinDeProcesos([], { esperaMs: 3000 }), []);
+  assert.ok(Date.now() - inicio < 500, `tardo ${Date.now() - inicio} ms`);
+});
+
+test('esperarFinDeProcesos: un hijo que muere a los ~150 ms se ve terminar sin vencer el tope', async () => {
+  const hijo = lanzar('setTimeout(() => {}, 150)');
+  const inicio = Date.now();
+  const vivos = await esperarFinDeProcesos([hijo.pid], { esperaMs: 3000, sondeoMs: 10 });
+  const tardo = Date.now() - inicio;
+  await cerrado(hijo);
+  assert.deepEqual(vivos, []);
+  assert.ok(tardo < 2500, `tardo ${tardo} ms, casi el tope de 3000`);
+});
+
+test('esperarFinDeProcesos + diagnosticoDeProcesos: un hijo que ignora SIGTERM vence el tope y se diagnostica sin rutas', async () => {
+  const hijo = await lanzarYEsperarListo("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('listo')");
+  try {
+    hijo.kill('SIGTERM');
+    const inicio = Date.now();
+    const vivos = await esperarFinDeProcesos([hijo.pid, 0, -1], { esperaMs: 300, sondeoMs: 20 });
+    assert.deepEqual(vivos, [hijo.pid]);
+    assert.ok(Date.now() - inicio >= 250, 'espero casi todo el tope');
+
+    const lineas = diagnosticoDeProcesos(vivos);
+    const propia = lineas.filter((l) => l.includes(String(hijo.pid)));
+    assert.equal(propia.length, 1, JSON.stringify(lineas));
+    const linea = propia[0];
+    const [pid, ppid, stat] = linea.trim().split(/\s+/);
+    assert.equal(Number(pid), hijo.pid);
+    assert.equal(Number(ppid), process.pid);
+    assert.match(stat, /^[SR]/);
+    assert.match(linea, /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} +\d{1,2} \d\d:\d\d:\d\d \d{4}\b/, 'lstart');
+    assert.match(linea, /\bnode$/, 'termina en el nombre del programa');
+    assert.equal(linea.includes('/'), false, 'ni una barra');
+    assert.equal(linea.includes(os.homedir()), false, 'ni el home');
+    assert.equal(linea.includes('SIGTERM'), false, 'ni argumentos');
+  } finally {
+    hijo.kill('SIGKILL');
+    await cerrado(hijo);
+  }
+});
+
+test('diagnosticoDeProcesos: un pid que no existe da una linea fija', async () => {
+  const hijo = lanzar('0');
+  await cerrado(hijo);
+  assert.deepEqual(diagnosticoDeProcesos([hijo.pid]), [`pid ${hijo.pid}: ya no existe`]);
+});
+
+test('pids invalidos (0, -1, 1, NaN, texto, decimal) no llegan a ps y no rompen', async () => {
+  const malos = [0, -1, 1, NaN, 'x', 2.5, null, undefined];
+  assert.deepEqual(diagnosticoDeProcesos(malos), []);
+  assert.deepEqual(diagnosticoDeProcesos([]), []);
+  assert.deepEqual(await esperarFinDeProcesos(malos, { esperaMs: 100 }), []);
+});
+
+test('diagnosticoDeProcesos: mezcla un pid vivo y uno muerto sin perder ninguno', async () => {
+  const vivoHijo = await lanzarYEsperarListo("setInterval(() => {}, 1000); console.log('listo')");
+  const muerto = lanzar('0');
+  await cerrado(muerto);
+  try {
+    const lineas = diagnosticoDeProcesos([vivoHijo.pid, muerto.pid]);
+    assert.equal(lineas.length, 2, JSON.stringify(lineas));
+    assert.ok(lineas.some((l) => l.trim().startsWith(`${vivoHijo.pid} `)));
+    assert.ok(lineas.includes(`pid ${muerto.pid}: ya no existe`));
+  } finally {
+    vivoHijo.kill('SIGKILL');
+    await cerrado(vivoHijo);
+  }
+});
