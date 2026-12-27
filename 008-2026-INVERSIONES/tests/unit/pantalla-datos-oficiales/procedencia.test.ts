@@ -21,8 +21,8 @@ const par = (t: HTMLElement, termino: string) => texto([...t.querySelectorAll("d
 
 const ESPERADO: readonly (readonly [SerieConDatos, string, string, RegExp])[] = [
   [TRM, "vigente el 17-mar-2021", "16-mar-2021 a las 18:41 (hora de Colombia)", /^Superintendencia Financiera .* sfc:32sa-8pi3$/],
-  [TPM, "vigente el 16-mar-2021", "17-mar-2021 a las 07:13 (hora de Colombia)", /^Banco de la República .* banrep:DF_CBR_DAILY_HIST\.IRCBRM01\.PA$/],
-  [IBR, "vigente el 5-mar-2021", "6-mar-2021 a las 09:02 (hora de Colombia)", /^Banco de la República .* banrep:DF_IBR_DAILY_HIST\.IRIBRM03\.ER$/],
+  [TPM, "vigente el 16-mar-2021", "17-mar-2021 a las 07:13 (hora de Colombia)", /^Banco de la República · SDMX \(SUAMECA, DF_TPM\) .* banrep:DF_CBR_DAILY_HIST\.IRCBRM01\.PA$/],
+  [IBR, "vigente el 5-mar-2021", "6-mar-2021 a las 09:02 (hora de Colombia)", /^Banco de la República · SDMX \(SUAMECA, DF_IBR\) .* banrep:DF_IBR_DAILY_HIST\.IRIBRM03\.ER$/],
   [IPC, "corresponde a feb-2021", "9-mar-2021 a las 20:57 (hora de Colombia)", /^DANE .* dane:anex-IPC-Indices$/],
 ];
 
