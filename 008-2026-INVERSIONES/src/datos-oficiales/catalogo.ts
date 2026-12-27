@@ -110,10 +110,11 @@ export const CATALOGO: readonly SerieCatalogo[] = Object.freeze([
     adelantoMaximoDias: 0,
     umbralFrescuraDias: FRESCURA_TASAS_DIAS,
     fuente: "banrep:DF_CBR_DAILY_HIST.IRCBRM01.PA",
-    // Hasta el 20-11-2026 el dato vino de DF_CBR_DAILY_HIST (retirado); desde el 21-11-2026 viene de DF_TPM. `fuente` conserva el
-    // nombre viejo como identidad de la serie, sin migrar (INV-SPEC-25; el mapa a lo que se pide, en fuentes/banrep-series.ts).
-    origen:
-      "Banco de la República · SDMX vigente (SUAMECA, /sdmx/rest/data/BANREP.CIE,…): hasta el 20-11-2026 el dato vino de DF_CBR_DAILY_HIST (dataflow retirado) y desde el 21-11-2026 viene de DF_TPM (IRCBRM01, PA); la fuente conserva el nombre viejo como identidad de la serie",
+    // Hasta el 20-11-2026 el dato vino de DF_CBR_DAILY_HIST (dataflow retirado); desde el 21-11-2026 viene de DF_TPM (SDMX vigente
+    // de BanRep, SUAMECA, /sdmx/rest/data/BANREP.CIE,…). `fuente` conserva el nombre viejo como identidad de la serie en la base y
+    // en el CSV canónico, sin migrar (INV-SPEC-25; el mapa a lo que se pide, en fuentes/banrep-series.ts). `origen` es solo el
+    // texto visible del enlace en «Datos oficiales»: corto y sin esta historia.
+    origen: "Banco de la República · SDMX (SUAMECA, DF_TPM)",
     entrada: "VIA_B",
   }),
   serieCongelada({
@@ -128,9 +129,9 @@ export const CATALOGO: readonly SerieCatalogo[] = Object.freeze([
     adelantoMaximoDias: 0,
     umbralFrescuraDias: FRESCURA_TASAS_DIAS,
     fuente: "banrep:DF_IBR_DAILY_HIST.IRIBRM03.ER",
-    // Hasta el 20-11-2026 el dato vino de DF_IBR_DAILY_HIST (retirado); desde el 21-11-2026 viene de DF_IBR. Igual que la TPM.
-    origen:
-      "Banco de la República · SDMX vigente (SUAMECA, /sdmx/rest/data/BANREP.CIE,…): hasta el 20-11-2026 el dato vino de DF_IBR_DAILY_HIST (dataflow retirado) y desde el 21-11-2026 viene de DF_IBR (IRIBRM03, ER); la fuente conserva el nombre viejo como identidad de la serie",
+    // Hasta el 20-11-2026 el dato vino de DF_IBR_DAILY_HIST (dataflow retirado); desde el 21-11-2026 viene de DF_IBR (SDMX vigente
+    // de BanRep, SUAMECA). `fuente` conserva el nombre viejo como identidad de la serie en la base y en el CSV canónico, sin migrar.
+    origen: "Banco de la República · SDMX (SUAMECA, DF_IBR)",
     entrada: "VIA_B",
   }),
   serieCongelada({
