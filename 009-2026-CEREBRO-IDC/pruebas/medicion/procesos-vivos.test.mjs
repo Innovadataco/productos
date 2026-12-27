@@ -7,6 +7,9 @@ import { spawn } from 'node:child_process';
 import { esperarFinDeProcesos, diagnosticoDeProcesos, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
 import { SEGUNDO_MS } from '../../recolector/constantes.mjs';
 
+const TOPE_HOLGADO_MS = 3 * SEGUNDO_MS; // mucho mas largo que lo que tarda un hijo en morir: si la espera lo agotara, la prueba lo vería
+const MARGEN_SOBRE_TOPE_MS = SEGUNDO_MS / 2;
+
 const propios = [];
 after(() => { for (const h of propios) if (h.exitCode === null && h.signalCode === null) h.kill('SIGKILL'); });
 const lanzar = (codigo) => {
@@ -29,18 +32,18 @@ test('la espera por omision es una constante con nombre de 2 s', () => {
 
 test('esperarFinDeProcesos: sin pids vivos (vacio) devuelve [] enseguida', async () => {
   const inicio = Date.now();
-  assert.deepEqual(await esperarFinDeProcesos([], { esperaMs: 3000 }), []);
+  assert.deepEqual(await esperarFinDeProcesos([], { esperaMs: TOPE_HOLGADO_MS }), []);
   assert.ok(Date.now() - inicio < 500, `tardo ${Date.now() - inicio} ms`);
 });
 
 test('esperarFinDeProcesos: un hijo que muere a los ~150 ms se ve terminar sin vencer el tope', async () => {
   const hijo = lanzar('setTimeout(() => {}, 150)');
   const inicio = Date.now();
-  const vivos = await esperarFinDeProcesos([hijo.pid], { esperaMs: 3000, sondeoMs: 10 });
+  const vivos = await esperarFinDeProcesos([hijo.pid], { esperaMs: TOPE_HOLGADO_MS, sondeoMs: 10 });
   const tardo = Date.now() - inicio;
   await cerrado(hijo);
   assert.deepEqual(vivos, []);
-  assert.ok(tardo < 2500, `tardo ${tardo} ms, casi el tope de 3000`);
+  assert.ok(tardo < TOPE_HOLGADO_MS - MARGEN_SOBRE_TOPE_MS, `tardo ${tardo} ms, casi el tope de ${TOPE_HOLGADO_MS}`);
 });
 
 test('esperarFinDeProcesos + diagnosticoDeProcesos: un hijo que ignora SIGTERM vence el tope y se diagnostica sin rutas', async () => {
