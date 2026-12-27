@@ -25,7 +25,7 @@ test('leerMonitor: el fixture es válido y trae 10 proyectos, 9 eventos (uno es 
 });
 
 test('leerMonitor: rechaza texto vacío, no JSON, esquema distinto, proyectos que no es lista, y lo que pasa del tope de 256 KiB', () => {
-  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-4","proyectos":{}}', '{"esquema":"monitor-4"}']) {
+  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-3","proyectos":[]}', '{"esquema":"monitor-4","proyectos":{}}', '{"esquema":"monitor-4"}']) {
     assert.equal(leerMonitor(malo).ok, false, malo);
   }
   assert.equal(leerMonitor(/** @type {any} */ (7)).ok, false);
