@@ -1,5 +1,5 @@
-// Lector del SDMX de BanRep (C2c): olfateo de la página de bloqueo, errores del lector XML, raíz, cabecera, elección de la
-// serie por SUBJECT + UNIT_MEASURE y su forma. Todo lo estructural falla cerrado con un código (y a lo sumo un detalle
+// Lector del SDMX de BanRep (C2c; forma del SDMX nuevo desde INV-SPEC-25): olfateo de la página de bloqueo, errores del
+// lector XML, raíz, cabecera, elección de la serie por MEASURE + UNIT_MEASURE + FREQ=D y su forma. Todo lo estructural falla cerrado con un código (y a lo sumo un detalle
 // fijo); nada de la entrada sale en el código ni en el detalle. Mensajes ficticios (banrep.ficticio.ts).
 import { describe, expect, it } from "vitest";
 import { serieBanrep } from "@/datos-oficiales/fuentes/banrep-series";
@@ -33,18 +33,22 @@ describe("leerSdmxBanrep · lo que se lee bien", () => {
     });
   });
 
-  it("la IBR: de las 8 series toma la de 3 meses efectiva (IRIBRM03 + ER), nunca la nominal ni otro plazo", () => {
+  it("la IBR: de las 10 series toma la de 3 meses efectiva (IRIBRM03 + ER), nunca la nominal ni otro plazo", () => {
     const r = leerSdmxBanrep(bytesDe(MENSAJE_IBR), IBR, DESDE, HASTA);
     expect(r.ok && r.valores.map((v) => v.valor)).toEqual(["6.913", "6.917", "12.437"]);
   });
 
-  it("los prefijos no importan: se compara por espacio de nombres (otros prefijos y espacio por defecto)", () => {
+  it("los prefijos no importan: se compara por espacio de nombres (otros prefijos y espacio por defecto en el DataSet)", () => {
     const original = sdmxFicticio(MENSAJE_TPM);
-    const renombrado = original
+    const otrosPrefijos = original
       .replaceAll("message:", "m:").replaceAll("xmlns:message=", "xmlns:m=")
-      .replaceAll("generic:", "").replace(`xmlns:generic="${NS_GENERICO}"`, `xmlns="${NS_GENERICO}"`);
-    expect(renombrado).not.toContain("generic:");
-    expect(texto(renombrado)).toEqual(tpm());
+      .replaceAll("generic:", "g:").replace(`xmlns:generic="${NS_GENERICO}"`, `xmlns:g="${NS_GENERICO}"`);
+    expect(otrosPrefijos).not.toContain("generic:");
+    expect(texto(otrosPrefijos)).toEqual(tpm());
+    // Lo sin prefijo de la cabecera (el Ref) NO tiene espacio de nombres; el espacio por defecto se declara solo en el DataSet.
+    const porDefecto = original.replaceAll("generic:", "").replace('<message:DataSet ', `<message:DataSet xmlns="${NS_GENERICO}" `).replace(`xmlns:generic="${NS_GENERICO}" `, "");
+    expect(porDefecto).not.toContain("generic:");
+    expect(texto(porDefecto)).toEqual(tpm());
   });
 
   it("el resultado queda congelado", () => {
@@ -123,7 +127,7 @@ describe("leerSdmxBanrep · el lector XML lo rechaza: BANREP_XML con el código 
 
   it("32 niveles de anidamiento se leen (y la serie falla por otra cosa); 33 los rechaza el lector", () => {
     // La raíz, DataSet, Series y Obs son 4 niveles: el relleno dentro de la Obs suma el resto.
-    const anidar = (n: number) => sdmxFicticio({ ...MENSAJE_TPM, series: [{ ...SERIE_TPM, obs: [{ dia: "20270317", valor: "7.31", extra: "<n>".repeat(n) + "</n>".repeat(n) }] }] });
+    const anidar = (n: number) => sdmxFicticio({ ...MENSAJE_TPM, series: [{ ...SERIE_TPM, obs: [{ dia: "2027-03-17", valor: "7.31", extra: "<n>".repeat(n) + "</n>".repeat(n) }] }] });
     expect(texto(anidar(28))).toEqual(fallo("BANREP_OBS_INVALIDA"));
     expect(texto(anidar(29))).toEqual(fallo("BANREP_XML", "XML_PROFUNDIDAD_EXCESIVA"));
   });
@@ -149,7 +153,7 @@ describe("leerSdmxBanrep · raíz y cabecera", () => {
   });
 
   it("la cabecera de otro dataflow (el --archivo de la otra serie): BANREP_OTRO_DATAFLOW", () => {
-    expect(tpm({ dataflow: "DF_IBR_DAILY_HIST" })).toEqual(fallo("BANREP_OTRO_DATAFLOW"));
+    expect(tpm({ dataflow: "DF_IBR" })).toEqual(fallo("BANREP_OTRO_DATAFLOW"));
     expect(leerSdmxBanrep(bytesDe(MENSAJE_TPM), IBR, DESDE, HASTA)).toEqual(fallo("BANREP_OTRO_DATAFLOW"));
   });
 
@@ -170,17 +174,22 @@ describe("leerSdmxBanrep · raíz y cabecera", () => {
     expect(tpm({ despues: `<f:Footer xmlns:f="${NS_FOOTER}"/>` })).toEqual(fallo("BANREP_TRUNCADO"));
   });
 
-  it("un ID con espacios alrededor (XML reformateado) se lee igual", () => {
-    const s = sdmxFicticio(MENSAJE_TPM).replace("<message:ID>DF_CBR_DAILY_HIST</message:ID>", "<message:ID>\n  DF_CBR_DAILY_HIST\n</message:ID>");
-    expect(texto(s)).toEqual(tpm());
+  it("el message:ID es un identificador por mensaje: se exige uno, pero no se compara con nada (ni con el dataflow)", () => {
+    expect(tpm({ idMensaje: "IREF999999" })).toEqual(tpm());
+    expect(tpm({ idMensaje: "DF_IBR" })).toEqual(tpm());
+    expect(tpm({ idMensaje: "\n  DF_TPM \n" })).toEqual(tpm());
+    const sinId = sdmxFicticio(MENSAJE_TPM).replace(/<message:ID>[^<]*<\/message:ID>/, "");
+    expect(texto(sinId)).toEqual(fallo("BANREP_NO_SDMX"));
+    const dosId = sdmxFicticio(MENSAJE_TPM).replace("</message:ID>", "</message:ID><message:ID>IREF000002</message:ID>");
+    expect(texto(dosId)).toEqual(fallo("BANREP_NO_SDMX"));
   });
 });
 
 describe("leerSdmxBanrep · elección de la serie y su forma", () => {
-  it("sin la serie pedida: BANREP_SERIE_AUSENTE (otro SUBJECT o solo la nominal)", () => {
-    expect(tpm({ series: [{ ...SERIE_TPM, sujeto: "IRCBRM02" }] })).toEqual(fallo("BANREP_SERIE_AUSENTE"));
+  it("sin la serie pedida: BANREP_SERIE_AUSENTE (otro MEASURE o solo la nominal)", () => {
+    expect(tpm({ series: [{ ...SERIE_TPM, medida: "IRCBRM02" }] })).toEqual(fallo("BANREP_SERIE_AUSENTE"));
     expect(tpm({ series: [] })).toEqual(fallo("BANREP_SERIE_AUSENTE"));
-    const soloNominal = seriesIbr().filter((s) => !(s.sujeto === "IRIBRM03" && s.unidad === "ER"));
+    const soloNominal = seriesIbr().filter((s) => !(s.medida === "IRIBRM03" && s.unidad === "ER"));
     expect(leerSdmxBanrep(bytesDe({ ...MENSAJE_IBR, series: soloNominal }), IBR, DESDE, HASTA)).toEqual(fallo("BANREP_SERIE_AUSENTE"));
   });
 
@@ -189,17 +198,19 @@ describe("leerSdmxBanrep · elección de la serie y su forma", () => {
   });
 
   it.each([
-    ["frecuencia mensual", { freq: "M" }],
     ["otra área", { area: "XX" }],
+    ["el área vieja (CO en vez de COL)", { area: "CO" }],
+    ["el área en la dimensión vieja (REFERENCE_AREA)", { idArea: "REFERENCE_AREA", area: "COL" }],
     ["UNIT_MULT distinto de 0 (los valores vendrían escalados)", { unitMult: "3" }],
     ["sin UNIT_MULT", { unitMult: null }],
   ] as const)("%s: BANREP_SERIE_DISTINTA", (_caso, cambio) => {
     expect(tpm({ series: [{ ...SERIE_TPM, ...cambio }] })).toEqual(fallo("BANREP_SERIE_DISTINTA"));
   });
 
-  it("una SeriesKey sin SUBJECT o sin UNIT_MEASURE, o con un id repetido: BANREP_NO_SDMX", () => {
-    expect(tpm({ series: [{ ...SERIE_TPM, sujeto: null }] })).toEqual(fallo("BANREP_NO_SDMX"));
+  it("una SeriesKey sin MEASURE, sin UNIT_MEASURE o sin FREQ, o con un id repetido: BANREP_NO_SDMX", () => {
+    expect(tpm({ series: [{ ...SERIE_TPM, medida: null }] })).toEqual(fallo("BANREP_NO_SDMX"));
     expect(tpm({ series: [{ ...SERIE_TPM, unidad: null }] })).toEqual(fallo("BANREP_NO_SDMX"));
+    expect(tpm({ series: [{ ...SERIE_TPM, freq: null }] })).toEqual(fallo("BANREP_NO_SDMX"));
     expect(tpm({ series: [{ ...SERIE_TPM, claveExtra: '<generic:Value id="FREQ" value="D" />' }] })).toEqual(fallo("BANREP_NO_SDMX"));
   });
 
@@ -209,14 +220,14 @@ describe("leerSdmxBanrep · elección de la serie y su forma", () => {
 
   // code-reviewer BAJO: una serie AJENA con un hijo de más (p. ej. anotaciones) no tumba la pedida; su clave sí se exige.
   it("una serie ajena con un hijo de más no estorba; una ajena sin clave legible sí (no se sabe cuál es)", () => {
-    const ajenaRara = seriesIbr().map((s) => (s.sujeto === "IRIBRM06" && s.unidad === "ER" ? { ...s, extra: "<generic:Annotations/>" } : s));
+    const ajenaRara = seriesIbr().map((s) => (s.medida === "IRIBRM06" && s.unidad === "ER" ? { ...s, extra: "<generic:Annotations/>" } : s));
     expect(leerSdmxBanrep(bytesDe({ ...MENSAJE_IBR, series: ajenaRara }), IBR, DESDE, HASTA).ok).toBe(true);
-    const ajenaSinClave = seriesIbr().map((s) => (s.sujeto === "IRIBRM06" && s.unidad === "ER" ? { ...s, sujeto: null } : s));
+    const ajenaSinClave = seriesIbr().map((s) => (s.medida === "IRIBRM06" && s.unidad === "ER" ? { ...s, medida: null } : s));
     expect(leerSdmxBanrep(bytesDe({ ...MENSAJE_IBR, series: ajenaSinClave }), IBR, DESDE, HASTA)).toEqual(fallo("BANREP_NO_SDMX"));
   });
 
   it("la nominal del mismo plazo con un hijo de más tampoco estorba (se usa solo para la guarda)", () => {
-    const nominalRara = seriesIbr().map((s) => (s.sujeto === "IRIBRM03" && s.unidad === "NR" ? { ...s, extra: "<generic:Annotations/>" } : s));
+    const nominalRara = seriesIbr().map((s) => (s.medida === "IRIBRM03" && s.unidad === "NR" ? { ...s, extra: "<generic:Annotations/>" } : s));
     expect(leerSdmxBanrep(bytesDe({ ...MENSAJE_IBR, series: nominalRara }), IBR, DESDE, HASTA).ok).toBe(true);
   });
 });
@@ -225,25 +236,25 @@ describe("leerSdmxBanrep · guarda de la unidad de la IBR (efectiva anual ≥ no
   const ibr = (er: Parameters<typeof seriesIbr>[0], nr: Parameters<typeof seriesIbr>[1]) => leerSdmxBanrep(bytesDe({ ...MENSAJE_IBR, series: seriesIbr(er, nr) }), IBR, DESDE, HASTA);
 
   it("un día con la efectiva por debajo de la nominal (unidades cruzadas): BANREP_UNIDAD_DUDOSA", () => {
-    expect(ibr([{ dia: "20270317", valor: "6.758" }], [{ dia: "20270317", valor: "6.913" }])).toEqual(fallo("BANREP_UNIDAD_DUDOSA"));
+    expect(ibr([{ dia: "2027-03-17", valor: "6.758" }], [{ dia: "2027-03-17", valor: "6.913" }])).toEqual(fallo("BANREP_UNIDAD_DUDOSA"));
   });
 
   it("iguales pasan; días sin pareja, valores o estados que no sirven no se comparan", () => {
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270317", valor: "6.9130" }]).ok).toBe(true);
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270318", valor: "9.999" }]).ok).toBe(true);
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270317", valor: "NaN" }]).ok).toBe(true);
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270317", valor: "9.999", estado: "P" }]).ok).toBe(true);
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-17", valor: "6.9130" }]).ok).toBe(true);
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-18", valor: "9.999" }]).ok).toBe(true);
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-17", valor: "NaN" }]).ok).toBe(true);
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-17", valor: "9.999", estado: "P" }]).ok).toBe(true);
   });
 
   // code-reviewer BAJO: un día repetido con valores distintos en la NOMINAL no se compara (ni falso aviso ni aviso tapado).
   it("un día de la nominal repetido con valores distintos no se compara", () => {
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270317", valor: "1.237" }, { dia: "20270317", valor: "9.999" }]).ok).toBe(true);
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270317", valor: "9.999" }, { dia: "20270317", valor: "1.237" }]).ok).toBe(true);
-    expect(ibr([{ dia: "20270317", valor: "6.913" }], [{ dia: "20270317", valor: "9.999" }, { dia: "20270317", valor: "9.9990" }])).toEqual(fallo("BANREP_UNIDAD_DUDOSA"));
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-17", valor: "1.237" }, { dia: "2027-03-17", valor: "9.999" }]).ok).toBe(true);
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-17", valor: "9.999" }, { dia: "2027-03-17", valor: "1.237" }]).ok).toBe(true);
+    expect(ibr([{ dia: "2027-03-17", valor: "6.913" }], [{ dia: "2027-03-17", valor: "9.999" }, { dia: "2027-03-17", valor: "9.9990" }])).toEqual(fallo("BANREP_UNIDAD_DUDOSA"));
   });
 
   it("sin la nominal en el mensaje, no hay guarda", () => {
-    const sinNominal = seriesIbr().filter((s) => !(s.sujeto === "IRIBRM03" && s.unidad === "NR"));
+    const sinNominal = seriesIbr().filter((s) => !(s.medida === "IRIBRM03" && s.unidad === "NR"));
     expect(leerSdmxBanrep(bytesDe({ ...MENSAJE_IBR, series: sinNominal }), IBR, DESDE, HASTA).ok).toBe(true);
   });
 });

@@ -14,9 +14,10 @@ import { ErrorArgumentosCarga, exigirRango, fechaDeOpcion, leerOpciones, opcionR
 import type { SerieBanrep } from "./banrep-series";
 
 /**
- * Rango máximo (días): 5 años. La descarga va por años desde --desde y trae el dataflow entero (la IBR, 8 series): 6
- * años caben con holgura en el tope de 4 MiB del lector (estimado con las descargas del 2026-11-21, POR VERIFICAR), y
- * 1831 filas, en el tope del CSV de series.
+ * Rango máximo (días): 5 años. La descarga va por años desde --desde y trae el dataflow entero (la IBR, con sus 10 series):
+ * en el servicio nuevo pesa unos 450 KB por año de startPeriod (medida del radicado INV-SPEC-25, 2026-12-27), es decir unos
+ * 2,7 MB para 6 años contra el tope de 4 MiB del lector (POR VERIFICAR con una descarga de 6 años), y 1831 filas, en el
+ * tope del CSV de series.
  */
 export const MAX_DIAS_RANGO_BANREP = 1830;
 const OPCIONES = { "--serie": "una serie", "--desde": "una fecha AAAA-MM-DD", "--hasta": "una fecha AAAA-MM-DD", "--archivo": "una ruta" } as const;

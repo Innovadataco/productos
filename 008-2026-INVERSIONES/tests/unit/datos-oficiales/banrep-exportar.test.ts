@@ -13,7 +13,7 @@ const TPM = serieBanrep("TPM")!;
 const IBR = serieBanrep("IBR_3M_EA")!;
 const HOY = new Date(Date.UTC(2027, 3, 13));
 const dia = (d: number) => new Date(Date.UTC(2027, 2, d));
-const URL_TPM = "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_CBR_DAILY_HIST,1.0/all/ALL/?startPeriod=2027";
+const URL_TPM = "https://totoro.banrep.gov.co/sdmx/rest/data/BANREP.CIE,DF_TPM/all/ALL/?startPeriod=2027";
 const FUENTE_TPM = "banrep:DF_CBR_DAILY_HIST.IRCBRM01.PA";
 const NUNCA = ["7.31", "7.29", "13.47", "6.913", "12.437", "carpeta-ficticia", "FICTMARCA"];
 
@@ -67,7 +67,7 @@ describe("exportarBanrep · lo que sale bien", () => {
 describe("exportarBanrep · avisos (salida 3, el CSV sale con lo demás)", () => {
   it("descartes por razón", async () => {
     const r = await exportar(archivo(tpmCon([
-      { dia: "20270317", valor: "7.31" }, { dia: "20270318", valor: "7.29", estado: "P" }, { dia: "20270319", valor: null }, { dia: "20270320", valor: "7.315" },
+      { dia: "2027-03-17", valor: "7.31" }, { dia: "2027-03-18", valor: "7.29", estado: "P" }, { dia: "2027-03-19", valor: null }, { dia: "2027-03-20", valor: "7.315" },
     ])), TPM, dia(15), dia(20));
     expect(r.filas).toBe(1);
     const reporte = reporteExportacionBanrep(r);
@@ -110,7 +110,7 @@ describe("exportarBanrep · avisos (salida 3, el CSV sale con lo demás)", () =>
   // día suelto. Un hueco corto es lo que BanRep publicó (se informa, salida 0); uno más largo que el umbral de frescura
   // hace pensar en una descarga incompleta (aviso, salida 3).
   it("la TPM es diaria de calendario: días sueltos que faltan se informan sin aviso (salida 0)", async () => {
-    const r = await exportar(archivo(tpmCon([{ dia: "20270317", valor: "7.31" }, { dia: "20270320", valor: "7.29" }])), TPM, dia(15), dia(20));
+    const r = await exportar(archivo(tpmCon([{ dia: "2027-03-17", valor: "7.31" }, { dia: "2027-03-20", valor: "7.29" }])), TPM, dia(15), dia(20));
     expect(r).toMatchObject({ diasFaltantes: 2, huecoMayor: 2 });
     const reporte = reporteExportacionBanrep(r);
     expect(reporte.codigoSalida).toBe(0);
@@ -118,12 +118,12 @@ describe("exportarBanrep · avisos (salida 3, el CSV sale con lo demás)", () =>
   });
 
   it("un hueco de la TPM más largo que el umbral de frescura: aviso (salida 3)", async () => {
-    const r = await exportar(archivo(tpmCon([{ dia: "20270317", valor: "7.31" }, { dia: "20270326", valor: "7.29" }])), TPM, dia(15), dia(26));
+    const r = await exportar(archivo(tpmCon([{ dia: "2027-03-17", valor: "7.31" }, { dia: "2027-03-26", valor: "7.29" }])), TPM, dia(15), dia(26));
     expect(r).toMatchObject({ diasFaltantes: 8, huecoMayor: 8 });
     const reporte = reporteExportacionBanrep(r);
     expect(reporte.codigoSalida).toBe(3);
     expect(reporte.lineas).toContain("⚠️  faltan 8 día(s) entre el primero y el último, con un hueco de 8 días seguidos (más de 7): la TPM es diaria de calendario; revise si la descarga está completa.");
-    const justo = await exportar(archivo(tpmCon([{ dia: "20270317", valor: "7.31" }, { dia: "20270325", valor: "7.29" }])), TPM, dia(15), dia(25));
+    const justo = await exportar(archivo(tpmCon([{ dia: "2027-03-17", valor: "7.31" }, { dia: "2027-03-25", valor: "7.29" }])), TPM, dia(15), dia(25));
     expect(justo).toMatchObject({ huecoMayor: 7 });
     expect(reporteExportacionBanrep(justo).codigoSalida).toBe(0);
   });
@@ -188,7 +188,7 @@ describe("exportarBanrep · fallos (salida 1, sin CSV)", () => {
   });
 
   it("todo descartado: SIN_FILAS (1) gana sobre los avisos (3)", async () => {
-    const r = await exportar(archivo(tpmCon([{ dia: "20270317", valor: "7.31", estado: "P" }])));
+    const r = await exportar(archivo(tpmCon([{ dia: "2027-03-17", valor: "7.31", estado: "P" }])));
     expect(reporteExportacionBanrep(r).codigoSalida).toBe(1);
   });
 

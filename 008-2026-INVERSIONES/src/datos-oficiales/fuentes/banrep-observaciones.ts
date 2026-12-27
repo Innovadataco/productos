@@ -2,7 +2,8 @@
  * Las observaciones de UNA serie del SDMX de BanRep, ya sacadas del XML (banrep-sdmx.ts): de texto a vigencias de un
  * día, puro y sin XML. Valores SIEMPRE como texto decimal canónico (canonizarValor del CSV de series): nunca Number ni
  * redondeo.
- * - Falla cerrada (sin entregar nada): una fecha que no es AAAAMMDD válida (BANREP_OBS_INVALIDA) o el mismo día dos
+ * - Falla cerrada (sin entregar nada): una fecha que no es AAAA-MM-DD válida (BANREP_OBS_INVALIDA: ni el AAAAMMDD del SDMX
+ *   viejo, retirado, ni la mensual AAAA-MM del nuevo; una sola forma) o el mismo día dos
  *   veces con valor o estado distintos (BANREP_AMBIGUO). Los duplicados se buscan sobre TODAS las observaciones, antes de
  *   descartar: un gemelo descartado no tapa la ambigüedad. Iguales (mismo valor canónico y estado) se funden.
  * - Fuera de [desde, hasta]: se cuenta aparte (informativo; la descarga va por años).
@@ -17,8 +18,8 @@ import { falloBanrep, type FalloBanrep } from "./banrep-series";
 
 /** El estado de una observación normal (lista de códigos OBS_STATUS de SDMX). Observado en todas las descargas públicas. */
 export const ESTADO_DEFINITIVO = "A";
-/** AAAAMMDD, como lo publica BanRep (observado el 2026-11-21), en los siglos que acepta el CSV de series. */
-const FECHA_SDMX = /^((?:19|20)[0-9]{2})([0-9]{2})([0-9]{2})$/;
+/** AAAA-MM-DD, como lo publica el SDMX nuevo de BanRep (verificado el 2026-12-27), en los siglos que acepta el CSV de series. */
+const FECHA_SDMX = /^((?:19|20)[0-9]{2})-([0-9]{2})-([0-9]{2})$/;
 
 /** Una observación tal como viene: el texto de ObsDimension, el de ObsValue (null si no viene) y su OBS_STATUS. */
 export interface ObsCruda {
@@ -45,7 +46,7 @@ export interface LecturaBanrep {
 
 export type ResultadoBanrep = LecturaBanrep | FalloBanrep;
 
-/** «AAAAMMDD» → fecha de negocio (medianoche UTC), o null si no es una fecha que existe. */
+/** «AAAA-MM-DD» → fecha de negocio (medianoche UTC), o null si no es una fecha que existe. */
 export function leerFechaSdmx(texto: string): Date | null {
   const m = FECHA_SDMX.exec(texto);
   if (!m) return null;
