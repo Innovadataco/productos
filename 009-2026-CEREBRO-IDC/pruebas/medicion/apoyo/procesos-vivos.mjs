@@ -23,16 +23,35 @@ const vivo = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
 
-/** Sondea hasta que ningun pid (solo p > 1) exista o venza el tope; devuelve los pids que siguen vivos. */
-export async function esperarFinDeProcesos(pids, { esperaMs = ESPERA_FIN_PROCESOS_MS, sondeoMs = SONDEO_MS } = {}) {
+/**
+ * Sondea hasta que ningun pid (solo p > 1) exista o venza el tope. Devuelve `vivos` (los que siguen al vencer el tope) y `tardanzas`
+ * (`{pid, ms}` de los que estaban vivos al empezar y murieron antes del tope: ms desde el inicio de la espera hasta el primer sondeo que
+ * los vio muertos). Un pid que ya estaba muerto o es invalido no aparece en ninguna.
+ */
+export async function esperarFinDeProcesosMedido(pids, { esperaMs = ESPERA_FIN_PROCESOS_MS, sondeoMs = SONDEO_MS } = {}) {
   const lista = pidsValidos(pids);
-  const limite = Date.now() + esperaMs;
+  const inicio = Date.now();
+  const limite = inicio + esperaMs;
   let vivos = lista.filter(vivo);
+  const tardanzas = [];
   while (vivos.length > 0 && Date.now() < limite) {
     await dormir(Math.min(sondeoMs, Math.max(1, limite - Date.now())));
-    vivos = vivos.filter(vivo);
+    const ahora = Date.now() - inicio;
+    const siguen = vivos.filter(vivo);
+    for (const pid of vivos) if (!siguen.includes(pid)) tardanzas.push({ pid, ms: ahora });
+    vivos = siguen;
   }
-  return vivos;
+  return { vivos, tardanzas };
+}
+
+/** Sondea hasta que ningun pid (solo p > 1) exista o venza el tope; devuelve los pids que siguen vivos. */
+export async function esperarFinDeProcesos(pids, opciones) {
+  return (await esperarFinDeProcesosMedido(pids, opciones)).vivos;
+}
+
+/** Una linea fija por tardanza, sin rutas ni argumentos: «pid N: tardo X ms en morir». */
+export function lineasDeTardanza(tardanzas) {
+  return (Array.isArray(tardanzas) ? tardanzas : []).map(({ pid, ms }) => `pid ${pid}: tardo ${ms} ms en morir`);
 }
 
 const sinExiste = (pid) => `pid ${pid}: ya no existe`;

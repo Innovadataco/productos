@@ -4,11 +4,13 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { esperarFinDeProcesos, diagnosticoDeProcesos, filaSinRutas, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
+import { esperarFinDeProcesos, esperarFinDeProcesosMedido, lineasDeTardanza, diagnosticoDeProcesos, filaSinRutas, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
 import { SEGUNDO_MS } from '../../recolector/constantes.mjs';
 
 const TOPE_HOLGADO_MS = 3 * SEGUNDO_MS; // mucho mas largo que lo que tarda un hijo en morir: si la espera lo agotara, la prueba lo vería
 const MARGEN_SOBRE_TOPE_MS = SEGUNDO_MS / 2;
+const ESPERA_CORTA_MS = 270; // un hijo que ignora SIGTERM vence este tope
+const SONDEO_RAPIDO_MS = 11;
 
 const propios = [];
 after(() => { for (const h of propios) if (h.exitCode === null && h.signalCode === null) h.kill('SIGKILL'); });
@@ -111,4 +113,65 @@ test('filaSinRutas: si la fecha no tiene la forma esperada (otro idioma) no impr
   assert.equal(fila, '4242 4141 S (formato de fecha de ps no reconocido)');
   assert.equal(fila.includes('inventado'), false);
   assert.equal(fila.includes('secreta'), false);
+});
+
+test('esperarFinDeProcesosMedido: sin pids vivos (vacio, ya muertos o invalidos) da vivos [] y tardanzas []', async () => {
+  const muerto = lanzar('0');
+  await cerrado(muerto);
+  for (const pids of [[], [muerto.pid], [0, -1, 1, NaN, 'x', 2.5, null, undefined]]) {
+    const r = await esperarFinDeProcesosMedido(pids, { esperaMs: TOPE_HOLGADO_MS, sondeoMs: SONDEO_RAPIDO_MS });
+    assert.deepEqual(r, { vivos: [], tardanzas: [] }, JSON.stringify(pids));
+  }
+});
+
+test('esperarFinDeProcesosMedido: un hijo que muere a los ~150 ms trae su tardanza, entera y bajo el tope', async () => {
+  const hijo = lanzar('setTimeout(() => {}, 150)');
+  const { vivos, tardanzas } = await esperarFinDeProcesosMedido([hijo.pid], { esperaMs: TOPE_HOLGADO_MS, sondeoMs: SONDEO_RAPIDO_MS });
+  await cerrado(hijo);
+  assert.deepEqual(vivos, []);
+  assert.equal(tardanzas.length, 1, JSON.stringify(tardanzas));
+  assert.equal(tardanzas[0].pid, hijo.pid);
+  assert.ok(Number.isInteger(tardanzas[0].ms), `ms entero: ${tardanzas[0].ms}`);
+  assert.ok(tardanzas[0].ms > 0 && tardanzas[0].ms < TOPE_HOLGADO_MS - MARGEN_SOBRE_TOPE_MS, `ms ${tardanzas[0].ms}`);
+});
+
+test('esperarFinDeProcesosMedido: un hijo que ignora SIGTERM queda en vivos y NO en tardanzas', async () => {
+  const hijo = await lanzarYEsperarListo("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('listo')");
+  try {
+    hijo.kill('SIGTERM');
+    const r = await esperarFinDeProcesosMedido([hijo.pid], { esperaMs: ESPERA_CORTA_MS, sondeoMs: SONDEO_RAPIDO_MS });
+    assert.deepEqual(r.vivos, [hijo.pid]);
+    assert.deepEqual(r.tardanzas, []);
+  } finally {
+    hijo.kill('SIGKILL');
+    await cerrado(hijo);
+  }
+});
+
+test('esperarFinDeProcesosMedido: mezcla un hijo que muere y otro que sigue; cada uno en su lista', async () => {
+  const lento = await lanzarYEsperarListo("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('listo')");
+  const breve = lanzar('setTimeout(() => {}, 150)');
+  try {
+    const r = await esperarFinDeProcesosMedido([lento.pid, breve.pid], { esperaMs: SEGUNDO_MS, sondeoMs: SONDEO_RAPIDO_MS });
+    await cerrado(breve);
+    assert.deepEqual(r.vivos, [lento.pid]);
+    assert.deepEqual(r.tardanzas.map((t) => t.pid), [breve.pid]);
+  } finally {
+    lento.kill('SIGKILL');
+    await cerrado(lento);
+  }
+});
+
+test('esperarFinDeProcesos sigue devolviendo solo la lista de vivos (reutiliza la medida)', async () => {
+  const hijo = lanzar('setTimeout(() => {}, 150)');
+  const r = await esperarFinDeProcesos([hijo.pid], { esperaMs: TOPE_HOLGADO_MS, sondeoMs: SONDEO_RAPIDO_MS });
+  await cerrado(hijo);
+  assert.ok(Array.isArray(r));
+  assert.deepEqual(r, []);
+});
+
+test('lineasDeTardanza: una linea fija por pid, sin rutas ni argumentos; vacia sin tardanzas', () => {
+  assert.deepEqual(lineasDeTardanza([]), []);
+  assert.deepEqual(lineasDeTardanza(undefined), []);
+  assert.deepEqual(lineasDeTardanza([{ pid: 4242, ms: 163 }, { pid: 4343, ms: 0 }]), ['pid 4242: tardo 163 ms en morir', 'pid 4343: tardo 0 ms en morir']);
 });
