@@ -52,7 +52,7 @@ export interface SerieFicticia {
   readonly extra?: string;
 }
 
-export type FormaRef = "normal" | "ausente" | "doble" | "con-espacio" | "hijo-extra" | "sin-id" | "sin-agencia";
+export type FormaRef = "normal" | "ausente" | "doble" | "con-espacio" | "hijo-extra" | "sin-id" | "sin-agencia" | "otro-nombre";
 
 export interface MensajeFicticio {
   /** El dataflow de `Ref@id` (por defecto «DF_TPM»). */
@@ -117,6 +117,8 @@ function ref(m: MensajeFicticio, dataflow: string): string {
     case "hijo-extra": return `<Ref${atributos(true, true)}/><common:Name xml:lang="es">Nombre ficticio</common:Name>`;
     case "sin-id": return `<Ref${atributos(false, true)}/>`;
     case "sin-agencia": return `<Ref${atributos(true, false)}/>`;
+    // Un único hijo sin espacio de nombres que NO se llama Ref, con el id y la agencia correctos.
+    case "otro-nombre": return `<Foo${atributos(true, true)}/>`;
     default: return `<Ref${atributos(true, true)}/>`;
   }
 }

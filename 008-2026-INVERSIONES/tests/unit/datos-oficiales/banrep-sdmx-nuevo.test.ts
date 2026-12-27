@@ -11,7 +11,7 @@ import { serieBanrep } from "@/datos-oficiales/fuentes/banrep-series";
 import { ENCABEZADO_CSV_SERIES, leerCsvSeries } from "@/datos-oficiales/series/csv-series";
 import type { BuscarHttp } from "@/lib/http-acotado";
 import {
-  AGENCIA_FICTICIA, MENSAJE_IBR, MENSAJE_TPM, OBS_TPM, SERIE_TPM, SERIE_TPM_MENSUAL, bytesDe, sdmxFicticio, seriesIbr, utf8,
+  MENSAJE_IBR, MENSAJE_TPM, OBS_TPM, SERIE_TPM, SERIE_TPM_MENSUAL, bytesDe, sdmxFicticio, seriesIbr, utf8,
   type FormaRef, type MensajeFicticio, type SerieFicticia,
 } from "./banrep.ficticio";
 
@@ -66,6 +66,7 @@ describe("(b) cabecera: el dataflow sale de Structure/StructureUsage/Ref, no del
     ["Ref y otro hijo en el StructureUsage", { ref: "hijo-extra" }],
     ["Ref sin id", { ref: "sin-id" }],
     ["Ref sin agencyID", { ref: "sin-agencia" }],
+    ["un único hijo sin espacio de nombres que no se llama Ref (con el id y la agencia correctos)", { ref: "otro-nombre" }],
   ] as readonly (readonly [string, { usoEstructura?: "ausente" | "doble"; ref?: FormaRef }])[])("%s: BANREP_NO_SDMX", (_caso, cambio) => {
     expect(tpm(cambio)).toEqual(fallo("BANREP_NO_SDMX"));
   });
@@ -89,10 +90,6 @@ describe("(b) cabecera: el dataflow sale de Structure/StructureUsage/Ref, no del
     expect(tpm({ test: "true" })).toEqual(fallo("BANREP_NO_SDMX"));
     expect(tpm({ dimension: "AllDimensions" })).toEqual(fallo("BANREP_NO_SDMX"));
     expect(valores(tpm({ test: "0" }))).toEqual(DIARIA);
-  });
-
-  it("la agencia ficticia del generador es la del servicio nuevo", () => {
-    expect(AGENCIA_FICTICIA).toBe("BANREP.CIE");
   });
 });
 

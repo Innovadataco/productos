@@ -7,7 +7,8 @@
  *   o un 403 o un 429 (detalle HTTP_<n>). Una redirección al desafío llega como BANREP_RED (fetch rechaza con
  *   `redirect: "error"`): el reporte lo dice.
  * - BANREP_TIPO: otro tipo de contenido que no es XML ni HTML, o un charset distinto de UTF-8 (no se adivina un bloqueo).
- *   Para saberlo se mira solo el encabezado content-type de la respuesta, sin tocar el cuerpo.
+ *   Para saberlo se mira solo el encabezado content-type de la respuesta, sin tocar el cuerpo (salvo el 200 sin tipo, cuyo
+ *   cuerpo se lee con tope: INV-SPEC-25, BANREP_MANTENIMIENTO, abajo).
  * - BANREP_MANTENIMIENTO (INV-SPEC-25): la página de sitio fuera de servicio del SDMX viejo, reconocida por su forma: un 200
  *   SIN content-type, con un cuerpo corto que es un documento HTML (banrep-mantenimiento.ts). Es el único caso en que se lee
  *   el cuerpo de una respuesta sin tipo, con tope y con la señal del pedido; cualquier otra sin tipo sigue siendo BANREP_TIPO.

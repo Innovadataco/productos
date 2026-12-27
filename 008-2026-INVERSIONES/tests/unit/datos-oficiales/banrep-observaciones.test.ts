@@ -81,7 +81,7 @@ describe("observaciones · multiplicador por observación", () => {
 describe("observaciones · fecha y forma (fallan cerradas: BANREP_OBS_INVALIDA)", () => {
   it.each([
     [null], ["2027-02-30"], ["1899-12-31"], ["2100-01-01"], ["2027-3-17"], ["2027-03-1"], ["2027-03-170"], ["2027-03-1a"], [" 2027-03-17"],
-    ["2027-03-17 "], ["2027/03/17"], ["2027-03-17T00:00:00"], ["２０２７-03-17"],
+    ["2027-03-17 "], ["2027-0317"], ["202703-17"], ["2027/03/17"], ["2027-03-17T00:00:00"], ["２０２７-03-17"],
   ])("ObsDimension %s", (d) => {
     expect(tpm([{ dia: d, valor: "7.31" }])).toEqual({ ok: false, codigo: "BANREP_OBS_INVALIDA", detalle: null });
   });

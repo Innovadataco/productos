@@ -135,6 +135,9 @@ describe("la misma respuesta sin tipo pero con otra forma sigue siendo BANREP_TI
     ["un fragmento HTML que no es un documento", utf8("<div><p>Pausa ficticia</p></div>")],
     ["una etiqueta que solo empieza como html", utf8("<htmlx><body>x</body></htmlx>")],
     ["un doctype que no es html", utf8("<!DOCTYPE note><note>ficticio</note>")],
+    ["un doctype que solo empieza como html (htmlx)", utf8("<!doctype htmlx><html><body>x</body></html>")],
+    ["un doctype html con otro sufijo (html5)", utf8("<!DOCTYPE html5><html><body>x</body></html>")],
+    ["un doctype html con guion y sufijo", utf8("<!doctype html-x><html><body>x</body></html>")],
     ["un cuerpo vacío", new Uint8Array(0)],
   ])("%s", async (_caso, cuerpo) => {
     expect(await pedir(sinTipo(cuerpo))).toEqual(fallo("BANREP_TIPO"));
@@ -181,6 +184,13 @@ describe("solo un 200 es mantenimiento: cualquier otro estado conserva su códig
       expect(await pedir(devolviendo(crudo(estado, flujo(pagina(BYTES_PAGINA_REAL), r)))), String(estado)).toEqual(fallo("BANREP_TIPO"));
       expect(r.leidos, `${estado}: sin leer`).toBe(0);
     }
+  });
+
+  it(`un content-length EXACTAMENTE igual al tope (${TOPE}) con una página de ${TOPE} bytes sí se lee: BANREP_MANTENIMIENTO`, async () => {
+    const r = rastroNuevo();
+    const respuesta = crudo(200, flujo(pagina(TOPE), r), { "content-length": String(TOPE) });
+    expect(await pedir(devolviendo(respuesta))).toEqual(fallo("BANREP_MANTENIMIENTO"));
+    expect(r.leidos).toBe(TOPE);
   });
 
   it("un cuerpo que ya declara más que el tope (content-length) no se lee: BANREP_TIPO", async () => {
