@@ -16,8 +16,8 @@ import { crearTemporal, borrar } from '../recolector/apoyo/temporal.mjs';
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const PROGRAMA = path.resolve(AQUI, '../../scripts/medicion/medir.mjs');
 const TOPE_MS = 60 * 1000;
-/** Margen sobre el intervalo minimo entre corridas para que la 2.ª corrida del arnes quepa aunque la 1.ª tarde (~0,4 s en el Mac). Si el intervalo sube, la ventana crece sola. */
-const MARGEN_SEGUNDA_CORRIDA_MS = 1200;
+/** Margen sobre el intervalo minimo entre corridas para que la 2.ª corrida del arnes quepa: cubre lo que dura la 1.ª (~0,4 s en el Mac) y la carga del CI. Si el intervalo sube, la ventana crece sola. */
+const MARGEN_SEGUNDA_CORRIDA_MS = 2000;
 const ARNES_MIN = (INTERVALO_MINIMO_MS + MARGEN_SEGUNDA_CORRIDA_MS) / MINUTO_MS;
 const MINIMOS = {
   '--corridas': '2', '--intervalo-s': '1', '--residente-min': '0.07', '--muestreo-s': '1', '--arnes-min': String(ARNES_MIN), '--repeticiones': '2',
