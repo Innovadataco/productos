@@ -19,6 +19,8 @@ const SCRIPT = path.resolve(AQUI, '../../scripts/recolectar.sh');
 const PRIMERA_FOTO_MAX_MS = 15 * SEGUNDO_MS;
 const CAMBIO_MAX_MS = 5 * SEGUNDO_MS;
 const SALIDA_MAX_MS = 10 * SEGUNDO_MS;
+// La corrida renueva foto.json y despues monitor.json: se espera a que termine la segunda antes de mirar la carpeta.
+const ESPERA_MONITOR_MAX_MS = 3 * SEGUNDO_MS;
 const MARCA = 'Cambio inventado de la prueba';
 const ITEM = `\n- [ ] **Para Líder de Fábrica · 2027-01-15 10:00** · ${MARCA}\n`;
 const NOMBRE_OPCION = {
@@ -82,6 +84,9 @@ test('integracion: arranca, entrega foto.json (600) y un cambio en la BANDEJA fi
       const nueva = leerFoto(foto);
       assert.notEqual(huellaDeFoto(nueva).valor, huellaDeFoto(primera).valor);
       assert.equal(fs.statSync(foto).mode & 0o777, 0o600);
+      const monitor = path.join(esc.rutas.entrega, 'monitor.json');
+      const corridaTerminada = () => !fs.readdirSync(esc.rutas.entrega).some((n) => n.includes('.tmp-')) && fs.statSync(monitor).mtimeMs >= t0;
+      assert.equal(await hasta(corridaTerminada, ESPERA_MONITOR_MAX_MS), true, 'la corrida renovo monitor.json y no dejo temporales');
       assert.deepEqual(fs.readdirSync(esc.rutas.entrega).sort(), ['foto.json', 'monitor.json'], 'solo foto.json y monitor.json: ningun temporal');
       const salida = await apagar(r);
       assert.deepEqual(salida, { codigo: 0, senal: null });
