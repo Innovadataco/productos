@@ -4,8 +4,9 @@
  * ni la app ni los importadores alcanzan (tests/unit/lib/lectores-candado.test.ts). Producción lee el CSV canónico.
  * El mismo lector sirve para lo que llega por la red y para el --archivo que el dueño baja en su navegador.
  *
- * La forma que se exige es la observada en las descargas públicas del 2026-11-21 (POR VERIFICAR con la ficha de BanRep),
- * y todo lo que se aparta falla cerrado, con un código fijo que no lleva nada de la respuesta:
+ * La forma que se exige es la del SDMX nuevo de BanRep (nsiws de SUAMECA, `/sdmx/rest/data/BANREP.CIE,<dataflow>`;
+ * INV-SPEC-25, verificada el 2026-12-27 contra su respuesta real; el SDMX viejo, nsi-jax-ws, está retirado), y todo lo que
+ * se aparta falla cerrado, con un código fijo que no lleva nada de la respuesta:
  * - Una página HTML en vez del XML (captcha, bloqueo o error del servidor): BANREP_BLOQUEADO (detalle HTML). Se olfatea
  *   antes del lector XML (que rechazaría su DOCTYPE): tras la BOM, espacios, la declaración y comentarios, una etiqueta de
  *   HTML; si el lector XML lo rechaza y el principio trae `<html` o `<!doctype html`, también; y se mira la raíz (un XHTML
@@ -14,36 +15,43 @@
  * - Un mensaje de error SDMX: BANREP_ERROR_SDMX (detalle: su `code`, si es numérico).
  * - La raíz GenericData del espacio del mensaje SDMX 2.1, con exactamente una cabecera y un DataSet (BANREP_NO_SDMX); un
  *   pie (Footer) avisa una respuesta parcial: BANREP_TRUNCADO. La cabecera: emisor BANREP, no de prueba, la dimensión de
- *   la observación es TIME_PERIOD (NO_SDMX) y el ID es el dataflow pedido (BANREP_OTRO_DATAFLOW: el --archivo de la otra
- *   serie).
- * - La serie se elige por SUBJECT + UNIT_MEASURE de la SeriesKey (el dataflow de la IBR trae 8; toda serie debe tener
- *   una clave legible: NO_SDMX): ninguna (SERIE_AUSENTE), dos (SERIE_REPETIDA). Solo la elegida (y la nominal de la
- *   guarda) deben tener la forma estricta; una ajena con un hijo de más no estorba. La elegida: diaria, de Colombia y sin
- *   multiplicador (UNIT_MULT = 0, también en cada observación): si no, SERIE_DISTINTA (OBS_INVALIDA en la observación).
+ *   la observación es TIME_PERIOD (NO_SDMX). El `message:ID` es un identificador por mensaje (IREF…): se exige uno y NO se
+ *   compara con nada. El dataflow sale de `Structure/StructureUsage/Ref` (Structure en el espacio del mensaje; StructureUsage
+ *   en el común; Ref SIN espacio de nombres, uno solo y sin otros hijos): su `id` es el dataflow pedido y su `agencyID`,
+ *   BANREP.CIE (BANREP_OTRO_DATAFLOW si no: el --archivo de la otra serie); si falta alguno de esos elementos o atributos,
+ *   o hay más de uno, BANREP_NO_SDMX.
+ * - La serie se elige por MEASURE + UNIT_MEASURE + FREQ=D de la SeriesKey (el dataflow de la TPM trae la diaria y una
+ *   mensual con los mismos MEASURE y UNIT_MEASURE; el de la IBR trae 10, todas diarias; toda serie debe tener una clave
+ *   legible con los tres: NO_SDMX): ninguna (SERIE_AUSENTE: solo la mensual lo es), dos diarias (SERIE_REPETIDA). La
+ *   mensual NUNCA es la elegida ni cuenta como repetida. Solo la elegida (y la nominal de la guarda) deben tener la forma
+ *   estricta; una ajena con un hijo de más no estorba. La elegida: de Colombia (REF_AREA = COL) y sin multiplicador
+ *   (UNIT_MULT = 0, también en cada observación): si no, SERIE_DISTINTA (OBS_INVALIDA en la observación).
  * - Guarda de la unidad (la IBR): si en el mismo mensaje viene la nominal (NR) del mismo plazo, la efectiva anual (ER)
  *   nunca puede ser menor un día que tienen las dos (con tasas positivas, la efectiva supera a la nominal): si lo es, las
  *   unidades vienen cruzadas (BANREP_UNIDAD_DUDOSA). Es una heurística contra errores del origen, no contra un
  *   adversario (que puede omitir la nominal); la semántica de ER, NR y PA queda POR VERIFICAR con la ficha de BanRep. Un
- *   día de la nominal repetido con valores distintos no se compara.
- * - Las observaciones las lee banrep-observaciones.ts. Se compara por espacio de nombres, nunca por el prefijo.
+ *   día de la nominal repetido con valores distintos no se compara. La nominal también es la DIARIA (FREQ=D).
+ * - Las observaciones las lee banrep-observaciones.ts (fecha AAAA-MM-DD; cualquier otra forma, también la mensual
+ *   AAAA-MM, falla cerrado: BANREP_OBS_INVALIDA). Se compara por espacio de nombres, nunca por el prefijo.
  * Nunca lanza: cualquier otra falla sale como BANREP_ERROR_INTERNO.
  */
 import { buscarAtributo, ErrorXml, leerXmlAcotado, type ElementoXml } from "../../lib/xml-acotado";
 import { canonizarValor, compararDecimales } from "../series/csv-series";
 import { ESTADO_DEFINITIVO, leerObservaciones, type ObsCruda, type ResultadoBanrep } from "./banrep-observaciones";
-import { falloBanrep, type FalloBanrep, type SerieBanrep } from "./banrep-series";
+import { AGENCIA_BANREP, falloBanrep, type FalloBanrep, type SerieBanrep } from "./banrep-series";
 
 export type { ConteosBanrep, LecturaBanrep, ResultadoBanrep } from "./banrep-observaciones";
 
 export const NS_MENSAJE_SDMX = "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message";
 export const NS_GENERICO_SDMX = "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/data/generic";
+const NS_COMUN_SDMX = "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common";
 const NS_FOOTER_SDMX = "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message/footer";
 const NS_XHTML = "http://www.w3.org/1999/xhtml";
 const EMISOR = "BANREP";
 const DIMENSION_TIEMPO = "TIME_PERIOD";
 /** Lo que se exige de la SeriesKey y los atributos de la serie elegida. */
 const FRECUENCIA_DIARIA = "D";
-const AREA_COLOMBIA = "CO";
+const AREA_COLOMBIA = "COL";
 const SIN_MULTIPLICADOR = "0";
 const UNIDAD_EFECTIVA = "ER";
 const UNIDAD_NOMINAL = "NR";
@@ -136,14 +144,17 @@ interface SerieXml {
   readonly obs: readonly ElementoXml[];
 }
 
-/** Una Series: una SeriesKey (con SUBJECT y UNIT_MEASURE), a lo sumo unos Attributes y sus Obs; null si no. */
+/** La clave que se exige a toda serie del DataSet: MEASURE, UNIT_MEASURE y FREQ. */
+const tieneClaveLegible = (clave: ReadonlyMap<string, string>): boolean => clave.has("MEASURE") && clave.has("UNIT_MEASURE") && clave.has("FREQ");
+
+/** Una Series: una SeriesKey (con MEASURE, UNIT_MEASURE y FREQ), a lo sumo unos Attributes y sus Obs; null si no. */
 function serieXml(s: ElementoXml): SerieXml | null {
   const g = repartir(s, ["SeriesKey", "Attributes", "Obs"]);
   const [claves, atributos] = [g?.get("SeriesKey") ?? [], g?.get("Attributes") ?? []];
   if (!g || claves.length !== 1 || atributos.length > 1) return null;
   const clave = valoresDe(claves[0]!);
   const propios = atributos.length === 1 ? valoresDe(atributos[0]!) : new Map<string, string>();
-  if (!clave || !propios || !clave.has("SUBJECT") || !clave.has("UNIT_MEASURE")) return null;
+  if (!clave || !propios || !tieneClaveLegible(clave)) return null;
   return { clave, atributos: propios, obs: g.get("Obs") ?? [] };
 }
 
@@ -166,6 +177,16 @@ function partesDe(raiz: ElementoXml): { readonly cabecera: ElementoXml; readonly
   return { cabecera: cabeceras[0]!, datos: datos[0]! };
 }
 
+/** El `id` y la `agencyID` del único Ref de Structure/StructureUsage (sin espacio de nombres); null si la forma no es esa. */
+function refDeEstructura(estructura: ElementoXml): { readonly id: string; readonly agencia: string } | null {
+  const usos = hijosDe(estructura, NS_COMUN_SDMX, "StructureUsage");
+  const hijos = usos.length === 1 ? usos[0]!.hijos : [];
+  const ref = hijos.length === 1 ? hijos[0]! : null;
+  if (ref === null || ref.local !== "Ref" || ref.espacio !== null) return null;
+  const [id, agencia] = [buscarAtributo(ref, "id"), buscarAtributo(ref, "agencyID")];
+  return id === undefined || agencia === undefined ? null : { id, agencia };
+}
+
 function falloDeCabecera(cabecera: ElementoXml, serie: SerieBanrep): FalloBanrep | null {
   const uno = (local: string): ElementoXml | null => {
     const xs = hijosDe(cabecera, NS_MENSAJE_SDMX, local);
@@ -175,14 +196,17 @@ function falloDeCabecera(cabecera: ElementoXml, serie: SerieBanrep): FalloBanrep
   const deVerdad = pruebas.length === 0 || (pruebas.length === 1 && ["false", "0"].includes(limpio(pruebas[0]!.texto)));
   if (!id || !emisor || !estructura || !deVerdad) return falloBanrep("BANREP_NO_SDMX");
   if (buscarAtributo(emisor, "id") !== EMISOR || buscarAtributo(estructura, "dimensionAtObservation") !== DIMENSION_TIEMPO) return falloBanrep("BANREP_NO_SDMX");
-  return limpio(id.texto) === serie.dataflow ? null : falloBanrep("BANREP_OTRO_DATAFLOW");
+  // El ID del mensaje es uno por mensaje (IREF…): no se compara. El dataflow y su agencia salen del Ref.
+  const ref = refDeEstructura(estructura);
+  if (ref === null) return falloBanrep("BANREP_NO_SDMX");
+  return ref.id === serie.dataflow && ref.agencia === AGENCIA_BANREP ? null : falloBanrep("BANREP_OTRO_DATAFLOW");
 }
 
-/** La clave (SeriesKey) de una Series cualquiera: una sola, legible, con SUBJECT y UNIT_MEASURE; null si no. */
+/** La clave (SeriesKey) de una Series cualquiera: una sola, legible, con MEASURE, UNIT_MEASURE y FREQ; null si no. */
 function claveDe(s: ElementoXml): ReadonlyMap<string, string> | null {
   const claves = hijosDe(s, NS_GENERICO_SDMX, "SeriesKey");
   const clave = claves.length === 1 ? valoresDe(claves[0]!) : null;
-  return clave && clave.has("SUBJECT") && clave.has("UNIT_MEASURE") ? clave : null;
+  return clave && tieneClaveLegible(clave) ? clave : null;
 }
 
 interface Elegida {
@@ -196,14 +220,15 @@ function elegir(datos: ElementoXml, serie: SerieBanrep): Elegida | FalloBanrep {
   if (datos.hijos.some((h) => !es(h, NS_GENERICO_SDMX, "Series"))) return falloBanrep("BANREP_NO_SDMX");
   const claves = datos.hijos.map(claveDe);
   if (claves.some((c) => c === null)) return falloBanrep("BANREP_NO_SDMX");
+  // FREQ=D se exige al ELEGIR: la mensual (mismos MEASURE y UNIT_MEASURE) nunca es candidata ni cuenta como repetida.
   const conClave = (unidad: string): readonly ElementoXml[] =>
-    datos.hijos.filter((_h, i) => claves[i]!.get("SUBJECT") === serie.sujeto && claves[i]!.get("UNIT_MEASURE") === unidad);
+    datos.hijos.filter((_h, i) => claves[i]!.get("MEASURE") === serie.sujeto && claves[i]!.get("UNIT_MEASURE") === unidad && claves[i]!.get("FREQ") === FRECUENCIA_DIARIA);
   const candidatas = conClave(serie.unidad);
   if (candidatas.length === 0) return falloBanrep("BANREP_SERIE_AUSENTE");
   if (candidatas.length > 1) return falloBanrep("BANREP_SERIE_REPETIDA");
   const elegida = serieXml(candidatas[0]!);
   if (!elegida) return falloBanrep("BANREP_NO_SDMX");
-  const forma = elegida.clave.get("FREQ") === FRECUENCIA_DIARIA && elegida.clave.get("REFERENCE_AREA") === AREA_COLOMBIA && elegida.atributos.get("UNIT_MULT") === SIN_MULTIPLICADOR;
+  const forma = elegida.clave.get("REF_AREA") === AREA_COLOMBIA && elegida.atributos.get("UNIT_MULT") === SIN_MULTIPLICADOR;
   if (!forma) return falloBanrep("BANREP_SERIE_DISTINTA");
   const nominales = serie.unidad === UNIDAD_EFECTIVA ? conClave(UNIDAD_NOMINAL) : [];
   return { elegida, nominal: nominales.length === 1 ? serieXml(nominales[0]!) : null };

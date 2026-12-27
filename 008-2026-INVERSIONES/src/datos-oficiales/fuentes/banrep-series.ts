@@ -1,7 +1,7 @@
 /**
  * Las series que 008 trae del SDMX del Banco de la República (fase C, C2c): la TPM y la IBR_3M_EA. Salen del catálogo
- * (src/datos-oficiales/catalogo.ts), que es la única fuente de verdad: su `fuente` dice `banrep:<DATAFLOW>.<SUBJECT>.<UNIT>`
- * y de ahí sale qué serie se toma del XML (SUBJECT y UNIT_MEASURE de la SeriesKey). El dataflow que de verdad se pide no es
+ * (src/datos-oficiales/catalogo.ts), que es la única fuente de verdad: su `fuente` dice `banrep:<DATAFLOW>.<MEASURE>.<UNIT>`
+ * y de ahí sale qué serie se toma del XML (MEASURE y UNIT_MEASURE de la SeriesKey, con FREQ=D). El dataflow que de verdad se pide no es
  * el de la `fuente` (que conserva el nombre viejo como identidad de la serie en la base y en el CSV, INV-SPEC-25): sale de
  * un mapa congelado, catálogo → real. Una fuente de BanRep que no tenga esa forma, o cuyo dataflow no esté en el mapa,
  * deja el catálogo entero inválido: nunca se adivina qué pedir.
@@ -26,7 +26,7 @@ export const DATAFLOW_REAL_BANREP: Readonly<Record<string, string>> = Object.fre
   DF_IBR_DAILY_HIST: "DF_IBR",
 });
 const PREFIJO_FUENTE = "banrep:";
-/** `banrep:` + dataflow (`DF_…`) + SUBJECT + UNIT_MEASURE: mayúsculas, dígitos y `_`, sin nada que cambie la URL. */
+/** `banrep:` + dataflow (`DF_…`) + MEASURE + UNIT_MEASURE: mayúsculas, dígitos y `_`, sin nada que cambie la URL. */
 const FUENTE_BANREP = /^banrep:(DF_[A-Z0-9_]{1,40})\.([A-Z0-9_]{1,20})\.([A-Z0-9_]{1,10})$/;
 
 export interface SerieBanrep {
@@ -36,7 +36,7 @@ export interface SerieBanrep {
   readonly dataflow: string;
   /** El dataflow de la `fuente` del catálogo (el nombre viejo): solo la identidad de la serie, nunca se pide. */
   readonly dataflowCatalogo: string;
-  /** El SUBJECT de la SeriesKey. */
+  /** El MEASURE de la SeriesKey (la `fuente` lo llama así desde el SDMX nuevo; antes SUBJECT). */
   readonly sujeto: string;
   /** El UNIT_MEASURE de la SeriesKey. */
   readonly unidad: string;
