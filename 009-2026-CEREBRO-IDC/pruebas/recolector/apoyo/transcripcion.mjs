@@ -26,7 +26,7 @@ export const entranteCon = (id, ms, cuerpo, atributos) => usuario(
   id, ms, `<cross-session-message ${Object.entries(atributos).map(([k, v]) => `${k}="${v}"`).join(' ')}>${cuerpo}</cross-session-message>`,
 );
 
-/** Primer mensaje de una corrida de tarea programada (nombre inventado). */
+/** Mensaje de usuario de una corrida de tarea programada (nombre inventado): empieza con la etiqueta `<scheduled-task`. */
 export const tareaProgramada = (id, ms, nombre) => usuario(id, ms, `<scheduled-task name="${nombre}" file="/ruta/inventada/tarea.md">\nHaz algo inventado.\n</scheduled-task>`);
 
 /** Linea de nombre de la sesion, sin actividad. */

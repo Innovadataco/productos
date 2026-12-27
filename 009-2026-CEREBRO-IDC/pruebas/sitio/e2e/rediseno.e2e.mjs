@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * e2e del rediseño (contrato monitor-3): Control de operación (`/index.html`) e Inicio (`/`) en Chromium real, con el monitor
+ * e2e del rediseño (contrato monitor-4): Control de operación (`/index.html`) e Inicio (`/`) en Chromium real, con el monitor
  * inventado (`../fixtures/monitor-ejemplo.ficticio.json`), a 375 × 812 (teléfono) y a 1024 × 768 (horizontal mínimo).
  * Cubre: sin desborde horizontal, plegables cerrados por defecto que abren y cierran (aria-expanded, con ratón y teclado), el panel
  * de tokens con su leyenda literal, la cifra «Ahora» idéntica en las dos pantallas (con dato, «calculando…» y «sin dato»; nunca 0)

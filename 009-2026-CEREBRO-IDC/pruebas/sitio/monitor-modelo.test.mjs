@@ -1,5 +1,5 @@
 // @ts-check
-/** Lógica pura del Mapa vivo (monitor-3): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
+/** Lógica pura del Mapa vivo (monitor-4): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,12 +25,13 @@ test('leerMonitor: el fixture es válido y trae 10 proyectos, 9 eventos (uno es 
 });
 
 test('leerMonitor: rechaza texto vacío, no JSON, esquema distinto, proyectos que no es lista, y lo que pasa del tope de 256 KiB', () => {
-  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-3","proyectos":{}}', '{"esquema":"monitor-3"}']) {
+  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-3","proyectos":[]}', '{"esquema":"monitor-4","proyectos":{}}', '{"esquema":"monitor-4"}']) {
     assert.equal(leerMonitor(malo).ok, false, malo);
   }
   assert.equal(leerMonitor(/** @type {any} */ (7)).ok, false);
   assert.equal(TOPE_MONITOR_BYTES, 256 * 2 ** 10);
-  assert.equal(leerMonitor(`{"esquema":"monitor-3","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
+  assert.equal(leerMonitor('{"esquema":"monitor-4","proyectos":[],"x":"a"}').ok, true, 'control: el mismo cuerpo, corto, sí pasa; lo que lo rechaza abajo es el tope y no el esquema');
+  assert.equal(leerMonitor(`{"esquema":"monitor-4","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
 });
 
 test('leerMonitor: campos faltantes o null no rompen: el [008] sin objetivo, sin título, sin etapa y sin ahora quedan en valores vacíos explícitos', () => {
