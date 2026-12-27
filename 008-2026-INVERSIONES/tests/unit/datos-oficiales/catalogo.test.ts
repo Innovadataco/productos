@@ -123,6 +123,26 @@ describe("catálogo · cabe en la base y en el CSV", () => {
 });
 
 describe("catálogo · sin imports (lo podrá usar la pantalla)", () => {
+  // INV-SPEC-25 (decisión del Líder, 27-12): `fuente` conserva el nombre viejo (identidad de la serie, sin migrar) y `origen`,
+  // que es texto descriptivo para la pantalla, deja escrito de dónde vino el dato antes y después del 21-11-2026.
+  it.each([
+    ["TPM", "DF_CBR_DAILY_HIST", "DF_TPM", "DF_IBR"],
+    ["IBR_3M_EA", "DF_IBR_DAILY_HIST", "DF_IBR", "DF_TPM"],
+  ])("el origen de %s dice su dataflow retirado (hasta el 20-11-2026) y el vigente (desde el 21-11-2026)", (codigo, retirado, vigente, ajeno) => {
+    const origen = serieDelCatalogo(codigo)!.origen;
+    expect(origen.startsWith("Banco de la República ")).toBe(true);
+    const [hasta, viejo, desde, nuevo] = [origen.indexOf("hasta el 20-11-2026"), origen.indexOf(retirado), origen.indexOf("desde el 21-11-2026"), origen.search(new RegExp(`\\b${vigente}\\b`))];
+    expect([hasta, viejo, desde, nuevo].every((i) => i >= 0), origen).toBe(true);
+    expect(hasta).toBeLessThan(viejo);
+    expect(viejo).toBeLessThan(desde);
+    expect(desde).toBeLessThan(nuevo);
+    expect(origen).toMatch(/retirad/);
+    expect(origen).toContain("SUAMECA");
+    expect(origen).toContain("/sdmx/rest/data/BANREP.CIE");
+    expect(origen).toMatch(/fuente[^]*identidad de la serie/);
+    expect(origen.search(new RegExp(`\\b${ajeno}\\b`)), "no mezcla el dataflow de la otra serie").toBe(-1);
+  });
+
   it("catalogo.ts no importa nada", () => {
     const codigo = readFileSync(path.join(RAIZ, "src", "datos-oficiales", "catalogo.ts"), "utf8");
     expect(codigo).not.toMatch(/^\s*import\b|\brequire\s*\(|\bimport\s*\(/m);

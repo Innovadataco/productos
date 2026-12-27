@@ -135,7 +135,7 @@ describe("exportar-banrep · como proceso, sin red", { timeout: 12 * POR_CLI_MS 
   it("por la red, sin respuesta (fetch sin red): 1 BANREP_RED con la URL pública y la indicación de --archivo", () => {
     const s = correr(["--serie", "TPM", "--desde", "2021-03-01", "--hasta", "2021-03-10"], conSinRed());
     comprobar(s, 1, "❌ BANREP_RED");
-    expect(s.stderr).toContain("Abra en su navegador https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_CBR_DAILY_HIST,1.0/all/ALL/?startPeriod=2021");
+    expect(s.stderr).toContain("Abra en su navegador https://totoro.banrep.gov.co/sdmx/rest/data/BANREP.CIE,DF_TPM/all/ALL/?startPeriod=2021");
     expect(s.stderr).toContain("--archivo");
     expect(s.stdout).toBe("");
   });

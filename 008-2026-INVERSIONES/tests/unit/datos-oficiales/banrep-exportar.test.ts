@@ -13,7 +13,7 @@ const TPM = serieBanrep("TPM")!;
 const IBR = serieBanrep("IBR_3M_EA")!;
 const HOY = new Date(Date.UTC(2027, 3, 13));
 const dia = (d: number) => new Date(Date.UTC(2027, 2, d));
-const URL_TPM = "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_CBR_DAILY_HIST,1.0/all/ALL/?startPeriod=2027";
+const URL_TPM = "https://totoro.banrep.gov.co/sdmx/rest/data/BANREP.CIE,DF_TPM/all/ALL/?startPeriod=2027";
 const FUENTE_TPM = "banrep:DF_CBR_DAILY_HIST.IRCBRM01.PA";
 const NUNCA = ["7.31", "7.29", "13.47", "6.913", "12.437", "carpeta-ficticia", "FICTMARCA"];
 

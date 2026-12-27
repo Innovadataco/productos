@@ -10,7 +10,7 @@ import { CAPTCHA_FICTICIO, MENSAJE_TPM, bytesDe } from "./banrep.ficticio";
 
 const TPM = serieBanrep("TPM")!;
 const DESDE = new Date(Date.UTC(2019, 4, 7));
-const URL_TPM = "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_CBR_DAILY_HIST,1.0/all/ALL/?startPeriod=2019";
+const URL_TPM = "https://totoro.banrep.gov.co/sdmx/rest/data/BANREP.CIE,DF_TPM/all/ALL/?startPeriod=2019";
 const XML = { "content-type": "application/xml" };
 const responder = (cuerpo: BodyInit | null, init: ResponseInit = { headers: XML }): BuscarHttp => async () => new Response(cuerpo, init);
 const pedir = (buscar: BuscarHttp) => pedirSdmxBanrep(TPM, DESDE, buscar);
