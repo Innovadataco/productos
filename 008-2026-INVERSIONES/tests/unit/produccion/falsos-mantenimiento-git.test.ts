@@ -7,7 +7,7 @@
 //   - Config: clonGitLimpio fija las dos claves y git() las antepone a cada llamada.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { carpetaTemporal, clonGitLimpio, crearRepo, git } from "./falsos";
@@ -113,6 +113,27 @@ const hayPaquetes = (dir: string) => readdirSync(path.join(dir, ".git", "objects
  */
 const COMMIT_QUE_DISPARA = ["commit", "-q", "--allow-empty", "-m", "otro"];
 
+/**
+ * Lo que se mide de un commit es la CAUSA, no el efecto: si lanza `git maintenance run`, que toma
+ * objects/maintenance.lock apenas arranca aunque luego no haga nada (eso es lo que mostró la foto del CI). Que cree o
+ * no paquetes depende de la versión de git (2.54 empaqueta con la tarea por omisión, 2.56 no con las mismas
+ * condiciones), así que no se afirma. Cada llamada usa su propio archivo de traza (GIT_TRACE añade, no sobrescribe).
+ */
+function nuevaTraza(): string {
+  return path.join(carpeta("mant-traza"), "traza.txt");
+}
+const textoTraza = (traza: string) => (existsSync(traza) ? readFileSync(traza, "utf8") : "");
+const lanzoMantenimiento = (traza: string) => textoTraza(traza).includes("maintenance run");
+
+/** Para el mensaje de fallo: qué lanzó el commit (líneas con git y maintenance/gc/repack), sin hora ni rutas, recortadas. */
+function resumenTraza(traza: string): string {
+  const lineas = textoTraza(traza)
+    .split("\n")
+    .filter((l) => /\bgit\b/.test(l) && /maintenance|\bgc\b|repack/.test(l))
+    .map((l) => l.replace(/^\S+\s+\S+:\d+\s+/, "").replace(/\/[^\s]*/g, "<ruta>").slice(0, 160));
+  return lineas.length ? `el commit lanzó:\n${lineas.slice(0, 12).join("\n")}` : "la traza no tiene líneas de git con maintenance/gc/repack";
+}
+
 describe("falsos.ts · el mantenimiento automático de git cambia el árbol de un clon «a la antigua» (el defecto)", () => {
   it("git gc --auto con el umbral forzado: la foto del árbol cambia (control)", () => {
     const dir = clonAntiguo();
@@ -123,11 +144,11 @@ describe("falsos.ts · el mantenimiento automático de git cambia el árbol de u
     expect(hayPaquetes(dir)).toBe(true);
   });
 
-  it("un commit (que dispara el mantenimiento automático por su cuenta) empaqueta objetos (control)", () => {
+  it("un commit lanza `git maintenance run` por su cuenta (control: la causa, que se ve en la traza)", () => {
     const dir = clonAntiguo();
-    sembrarObjetosSueltos(dir);
-    gitBruto(dir, COMMIT_QUE_DISPARA, entornoProvocador());
-    expect(hayPaquetes(dir)).toBe(true);
+    const traza = nuevaTraza();
+    gitBruto(dir, COMMIT_QUE_DISPARA, { ...entornoProvocador(), GIT_TRACE: traza });
+    expect(lanzoMantenimiento(traza), `el commit no lanzó «maintenance run»; ${resumenTraza(traza)}`).toBe(true);
   });
 });
 
@@ -142,11 +163,15 @@ describe("falsos.ts · clonGitLimpio: con la misma provocación el árbol no cam
     expect(existsSync(path.join(dir, ".git", "objects", "maintenance.lock"))).toBe(false);
   });
 
-  it("un commit (que dispara el mantenimiento automático por su cuenta) no empaqueta nada en el clon", () => {
+  it("un commit no lanza `git maintenance run` (ni toma maintenance.lock ni empaqueta nada) en el clon", () => {
     const dir = clonCorregido();
     sembrarObjetosSueltos(dir);
-    gitBruto(dir, COMMIT_QUE_DISPARA, entornoProvocador());
+    const traza = nuevaTraza();
+    gitBruto(dir, COMMIT_QUE_DISPARA, { ...entornoProvocador(), GIT_TRACE: traza });
+    expect(existsSync(traza), "GIT_TRACE no escribió nada: la prueba no mediría nada").toBe(true);
+    expect(lanzoMantenimiento(traza), resumenTraza(traza)).toBe(false);
     expect(hayPaquetes(dir)).toBe(false);
+    expect(existsSync(path.join(dir, ".git", "objects", "maintenance.lock"))).toBe(false);
   });
 });
 
@@ -187,7 +212,10 @@ describe("falsos.ts · la configuración que fija el montaje", () => {
     const dir = clonAntiguo();
     sembrarObjetosSueltos(dir);
     const entorno = { GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: "gc.auto", GIT_CONFIG_VALUE_0: "1", GIT_CONFIG_KEY_1: "gc.autoDetach", GIT_CONFIG_VALUE_1: "false", GIT_CONFIG_KEY_2: "maintenance.autoDetach", GIT_CONFIG_VALUE_2: "false" };
-    conEntorno(entorno, () => git(dir, ["commit", "-q", "--allow-empty", "-m", "otro"]));
+    const traza = nuevaTraza();
+    conEntorno({ ...entorno, GIT_TRACE: traza }, () => git(dir, COMMIT_QUE_DISPARA));
+    expect(existsSync(traza), "GIT_TRACE no escribió nada: la prueba no mediría nada").toBe(true);
+    expect(lanzoMantenimiento(traza), resumenTraza(traza)).toBe(false);
     expect(hayPaquetes(dir)).toBe(false);
   });
 
