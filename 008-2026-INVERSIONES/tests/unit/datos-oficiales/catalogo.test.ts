@@ -123,24 +123,33 @@ describe("catálogo · cabe en la base y en el CSV", () => {
 });
 
 describe("catálogo · sin imports (lo podrá usar la pantalla)", () => {
-  // INV-SPEC-25 (decisión del Líder, 27-12): `fuente` conserva el nombre viejo (identidad de la serie, sin migrar) y `origen`,
-  // que es texto descriptivo para la pantalla, deja escrito de dónde vino el dato antes y después del 21-11-2026.
+  // INV-SPEC-25 (decisión de Fábrica Inv, 27-12): `origen` es el texto VISIBLE del enlace en «Datos oficiales»: corto, una línea
+  // y sin la historia; la historia (hasta el 20-11-2026 DF_*_DAILY_HIST, retirados; desde el 21-11-2026 DF_TPM / DF_IBR) va en
+  // un comentario del catálogo. `fuente` conserva el nombre viejo como identidad de la serie, sin migrar.
   it.each([
-    ["TPM", "DF_CBR_DAILY_HIST", "DF_TPM", "DF_IBR"],
-    ["IBR_3M_EA", "DF_IBR_DAILY_HIST", "DF_IBR", "DF_TPM"],
-  ])("el origen de %s dice su dataflow retirado (hasta el 20-11-2026) y el vigente (desde el 21-11-2026)", (codigo, retirado, vigente, ajeno) => {
-    const origen = serieDelCatalogo(codigo)!.origen;
-    expect(origen.startsWith("Banco de la República ")).toBe(true);
-    const [hasta, viejo, desde, nuevo] = [origen.indexOf("hasta el 20-11-2026"), origen.indexOf(retirado), origen.indexOf("desde el 21-11-2026"), origen.search(new RegExp(`\\b${vigente}\\b`))];
-    expect([hasta, viejo, desde, nuevo].every((i) => i >= 0), origen).toBe(true);
-    expect(hasta).toBeLessThan(viejo);
-    expect(viejo).toBeLessThan(desde);
-    expect(desde).toBeLessThan(nuevo);
-    expect(origen).toMatch(/retirad/);
-    expect(origen).toContain("SUAMECA");
-    expect(origen).toContain("/sdmx/rest/data/BANREP.CIE");
-    expect(origen).toMatch(/fuente[^]*identidad de la serie/);
-    expect(origen.search(new RegExp(`\\b${ajeno}\\b`)), "no mezcla el dataflow de la otra serie").toBe(-1);
+    ["TPM", "Banco de la República · SDMX (SUAMECA, DF_TPM)", "banrep:DF_CBR_DAILY_HIST.IRCBRM01.PA"],
+    ["IBR_3M_EA", "Banco de la República · SDMX (SUAMECA, DF_IBR)", "banrep:DF_IBR_DAILY_HIST.IRIBRM03.ER"],
+  ])("el origen de %s es corto, de una línea y sin historia; su `fuente` no cambió", (codigo, origen, fuente) => {
+    const s = serieDelCatalogo(codigo)!;
+    expect(s.origen).toBe(origen);
+    expect(s.origen).not.toMatch(/[\r\n]|20-11-2026|21-11-2026|retirad|DAILY_HIST/);
+    expect(s.fuente).toBe(fuente);
+  });
+
+  it("la historia de la fuente está en un comentario del catálogo, junto a cada serie", () => {
+    const codigo = readFileSync(path.join(RAIZ, "src", "datos-oficiales", "catalogo.ts"), "utf8");
+    for (const [viejo, nuevo] of [["DF_CBR_DAILY_HIST", "DF_TPM"], ["DF_IBR_DAILY_HIST", "DF_IBR"]] as const) {
+      // Un bloque son las líneas `//` seguidas; el de la serie es el que nombra su dataflow retirado.
+      const bloques = codigo.split(/\n(?!\s*\/\/)/).map((b) => b.split("\n").filter((l) => l.trim().startsWith("//")).join(" "));
+      const bloque = bloques.filter((t) => t.includes(viejo));
+      expect(bloque, viejo).toHaveLength(1);
+      const texto = bloque[0]!;
+      expect(texto).toContain("20-11-2026");
+      expect(texto).toContain("21-11-2026");
+      expect(texto).toMatch(new RegExp(`\\b${nuevo}\\b`));
+      expect(texto).toMatch(/retirad/);
+      expect(texto).toMatch(/identidad de la serie/);
+    }
   });
 
   it("catalogo.ts no importa nada", () => {

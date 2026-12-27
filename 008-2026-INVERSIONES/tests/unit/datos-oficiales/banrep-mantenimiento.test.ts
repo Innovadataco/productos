@@ -23,7 +23,9 @@ const BYTES_PAGINA_REAL = 8_108;
 const MARCA = "FICTMARCA-4613";
 const TITULO = "Pausa ficticia del servicio";
 const MENSAJE_MANTENIMIENTO =
-  "BanRep respondió una página de sitio fuera de servicio, sin tipo de contenido: su SDMX viejo (nsi-jax-ws) está retirado; la fuente vigente es la de SUAMECA (`/sdmx/rest/data/BANREP.CIE,…`). No hay desafío que resolver; avise al Líder";
+  "BanRep respondió una página de sitio fuera de servicio, sin tipo de contenido: su SDMX viejo (nsi-jax-ws) está retirado; la fuente vigente es la de SUAMECA (`/sdmx/rest/data/BANREP.CIE,…`); si la dirección es otra y el mensaje persiste, avise al Líder";
+/** El script del Mac corta cada línea de error a 300 bytes (`cut -c1-300`). */
+const LARGO_MAXIMO_LINEA = 300;
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 const fallo = (codigo: string, detalle: string | null = null) => ({ ok: false, codigo, detalle });
@@ -307,13 +309,23 @@ describe("el reporte del mantenimiento: mensaje fijo, sin copiar la respuesta y 
     for (const dato of [MARCA, TITULO, "Volvemos pronto", "<html", "DOCTYPE"]) expect(todo, dato).not.toContain(dato);
   });
 
-  it("no manda abrir el navegador ni repetir con --archivo: aquí no hay desafío que resolver", async () => {
+  it("el mensaje no afirma que no haya desafío: sin «desafío», y la línea cabe en los 300 bytes que deja el script del Mac", async () => {
+    const r = await exportar({ tipo: "RED", buscar: sinTipo(pagina(BYTES_PAGINA_REAL)) });
+    const lineas = reporteExportacionBanrep(r).lineas;
+    expect(lineas).toHaveLength(1);
+    expect(lineas[0]).not.toMatch(/desafío|navegador|No hay desafío/i);
+    expect(Buffer.byteLength(lineas[0]!, "utf8")).toBeLessThan(LARGO_MAXIMO_LINEA);
+    expect(lineas[0]).toContain("si la dirección es otra y el mensaje persiste, avise al Líder");
+  });
+
+  it("no manda abrir el navegador ni repetir con --archivo ni imprime la URL", async () => {
     const r = await exportar({ tipo: "RED", buscar: sinTipo(pagina(BYTES_PAGINA_REAL)) });
     const texto = reporteExportacionBanrep(r).lineas.join("\n");
     expect(texto).not.toMatch(/navegador/i);
     expect(texto).not.toContain("Abra en su");
     expect(texto).not.toContain("--archivo");
     expect(texto).not.toContain("desafío, lo resuelve");
+    expect(texto).not.toContain("https://");
   });
 
   it("BANREP_BLOQUEADO (text/html) conserva su indicación: abrir la URL en el navegador y repetir con --archivo", async () => {
