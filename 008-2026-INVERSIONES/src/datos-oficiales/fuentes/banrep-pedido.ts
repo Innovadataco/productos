@@ -8,12 +8,16 @@
  *   `redirect: "error"`): el reporte lo dice.
  * - BANREP_TIPO: otro tipo de contenido que no es XML ni HTML, o un charset distinto de UTF-8 (no se adivina un bloqueo).
  *   Para saberlo se mira solo el encabezado content-type de la respuesta, sin tocar el cuerpo.
+ * - BANREP_MANTENIMIENTO (INV-SPEC-25): la página de sitio fuera de servicio del SDMX viejo, reconocida por su forma: un 200
+ *   SIN content-type, con un cuerpo corto que es un documento HTML (banrep-mantenimiento.ts). Es el único caso en que se lee
+ *   el cuerpo de una respuesta sin tipo, con tope y con la señal del pedido; cualquier otra sin tipo sigue siendo BANREP_TIPO.
  * - Lo demás queda como lo da pedirBytesAcotado: BANREP_RED, BANREP_HTTP_<n> (un 500 HTML puede ser caída o bloqueo: no
  *   se adivina) y BANREP_FORMATO (vacío o más grande que el tope).
  * Nunca lanza.
  */
 import { pedirBytesAcotado, type BuscarHttp } from "../../lib/http-acotado";
 import { TOPES_XML } from "../../lib/xml-acotado";
+import { revisarMantenimiento } from "./banrep-mantenimiento";
 import { falloBanrep, urlBanrep, type CodigoBanrep, type FalloBanrep, type SerieBanrep } from "./banrep-series";
 
 /** POR VERIFICAR: el Accept que da 200 (lo pedido en JSON o CSV da 406; el XML respondió el 2026-11-21). */
@@ -42,14 +46,23 @@ export function tlsDesactivado(entorno: Entorno): boolean {
 
 const esHtml = (contentType: string | null): boolean => TIPOS_HTML.has((contentType ?? "").split(";")[0]!.trim().toLowerCase());
 
+/** El fallo de una respuesta con un tipo no aceptado: página HTML con tipo (bloqueo), página de mantenimiento sin tipo, u otro. */
+function falloDeTipo(visto: { readonly contentType: string | null; readonly mantenimiento: boolean }): FalloBanrep {
+  if (esHtml(visto.contentType)) return falloBanrep("BANREP_BLOQUEADO", "HTML");
+  return visto.mantenimiento ? falloBanrep("BANREP_MANTENIMIENTO") : falloBanrep("BANREP_TIPO");
+}
+
 /** Los bytes del SDMX del dataflow de `serie` desde el año de `desde`, o el fallo. No lanza. */
 export async function pedirSdmxBanrep(serie: SerieBanrep, desde: Date, buscar: BuscarHttp): Promise<PedidoBanrep> {
-  // Solo se anota el content-type que llegó (para distinguir una página HTML de otro tipo); la respuesta pasa intacta.
-  const visto: { contentType: string | null } = { contentType: null };
+  // Se anota el content-type que llegó (para distinguir una página HTML de otro tipo) y, solo si falta con un 200, si el
+  // cuerpo es la página de mantenimiento; la respuesta pasa intacta salvo ese caso (sin tipo: igual falla como BANREP_TIPO).
+  const visto: { contentType: string | null; mantenimiento: boolean } = { contentType: null, mantenimiento: false };
   const anotando: BuscarHttp = async (url, init) => {
     const respuesta = await buscar(url, init);
     visto.contentType = respuesta.headers.get("content-type");
-    return respuesta;
+    const revisada = await revisarMantenimiento(respuesta, init.signal);
+    visto.mantenimiento = revisada.mantenimiento;
+    return revisada.respuesta;
   };
   const r = await pedirBytesAcotado(anotando, urlBanrep(serie, desde), {
     prefijo: PREFIJO,
@@ -59,7 +72,7 @@ export async function pedirSdmxBanrep(serie: SerieBanrep, desde: Date, buscar: B
     tiposAceptados: TIPOS_SDMX,
   });
   if (r.ok) return r;
-  if (r.codigo === `${PREFIJO}_TIPO`) return esHtml(visto.contentType) ? falloBanrep("BANREP_BLOQUEADO", "HTML") : falloBanrep("BANREP_TIPO");
+  if (r.codigo === `${PREFIJO}_TIPO`) return falloDeTipo(visto);
   if (ESTADOS_DE_BLOQUEO.has(r.codigo)) return falloBanrep("BANREP_BLOQUEADO", r.codigo.slice(PREFIJO.length + 1));
   return falloBanrep(r.codigo as CodigoBanrep);
 }

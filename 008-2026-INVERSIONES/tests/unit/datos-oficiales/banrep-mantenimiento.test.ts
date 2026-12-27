@@ -65,8 +65,8 @@ const crudo = (status: number, body: ReadableStream<Uint8Array> | null, headers:
 });
 const devolviendo = (r: RespuestaHttp): BuscarHttp => async () => r;
 /** `new Response(Uint8Array)` no trae Content-Type: es la forma real de la página de mantenimiento. */
-const sinTipo = (cuerpo: Uint8Array, status = 200): BuscarHttp => async () => new Response(cuerpo, { status });
-const conTipo = (cuerpo: Uint8Array, tipo: string): BuscarHttp => async () => new Response(cuerpo, { headers: { "content-type": tipo } });
+const sinTipo = (cuerpo: Uint8Array, status = 200): BuscarHttp => async () => new Response(new Uint8Array(cuerpo), { status });
+const conTipo = (cuerpo: Uint8Array, tipo: string): BuscarHttp => async () => new Response(new Uint8Array(cuerpo), { headers: { "content-type": tipo } });
 const pedir = (buscar: BuscarHttp) => pedirSdmxBanrep(TPM, DESDE, buscar);
 
 afterEach(() => {
@@ -113,7 +113,7 @@ describe("la página de mantenimiento reconocida por su forma: BANREP_MANTENIMIE
     const llamadas: [string, InitHttp][] = [];
     await pedir(async (url, init) => {
       llamadas.push([url, init]);
-      return new Response(pagina(BYTES_PAGINA_REAL));
+      return new Response(new Uint8Array(pagina(BYTES_PAGINA_REAL)));
     });
     expect(llamadas).toHaveLength(1);
     expect(llamadas[0]![0]).toBe(URL_TPM);

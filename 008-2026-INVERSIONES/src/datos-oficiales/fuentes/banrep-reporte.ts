@@ -27,6 +27,8 @@ const PARCIAL_SIN_MOVER = "   Con avisos (salida 3) el CSV salió entero, pero �
 
 const EXPLICACION: Readonly<Record<string, string>> = {
   BANREP_BLOQUEADO: "BanRep no entregó el SDMX: respondió una página HTML (captcha, bloqueo o error) o negó el pedido (403 o 429)",
+  BANREP_MANTENIMIENTO:
+    "BanRep respondió una página de sitio fuera de servicio, sin tipo de contenido: su SDMX viejo (nsi-jax-ws) está retirado; la fuente vigente es la de SUAMECA (`/sdmx/rest/data/BANREP.CIE,…`). No hay desafío que resolver; avise al Líder",
   BANREP_TIPO: "BanRep respondió un tipo de contenido que no es el XML del SDMX ni una página HTML, o un charset distinto de UTF-8",
   BANREP_RED: "no hubo respuesta a tiempo, falló la red o BanRep redirigió (un desafío antibots redirige)",
   BANREP_FORMATO: `la respuesta vino vacía o pasa del tope de bytes del lector: ${ACOTAR}`,
@@ -51,8 +53,12 @@ const SIN_CSV: Readonly<Record<NonNullable<ResultadoExportarBanrep["codigoCsv"]>
 
 const explicacion = (codigo: CodigoBanrep): string => EXPLICACION[codigo] ?? "BanRep respondió con un estado HTTP de error (caída o bloqueo: no se adivina)";
 
-/** Qué hacer ante un fallo: con la red, bajar el XML en el navegador; con --archivo, volver a guardarlo. */
+/**
+ * Qué hacer ante un fallo: con la red, bajar el XML en el navegador; con --archivo, volver a guardarlo. Con la página de
+ * mantenimiento no hay desafío que resolver: el mensaje fijo ya dice qué hacer y no se manda a ningún navegador.
+ */
 function indicacion(r: ResultadoExportarBanrep): string[] {
+  if (r.fallo?.codigo === "BANREP_MANTENIMIENTO") return [];
   if (r.origen === "ARCHIVO") return [`   Vuelva a bajarlo en su navegador (${r.url}), ${GUARDAR}, y repita con --archivo.`];
   return [
     `   Abra en su navegador ${r.url} (si hay un desafío, lo resuelve usted), ${GUARDAR} en su carpeta privada y repita con --archivo <ruta>.`,
