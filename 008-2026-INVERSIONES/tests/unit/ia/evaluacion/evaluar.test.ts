@@ -2,7 +2,7 @@
  * El bucle del arnés (E7), sin red: la sonda (solo tags) antes de generar, dos pasadas completas EN SERIE (nunca dos
  * pedidos a la vez), la pausa entre pedidos, el corte tras N fallos seguidos y la señal del operador (PARA).
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearGeneradorFalso, type ConductaFalsa, type ConductaInmediata } from "@/ia/generador-falso";
 import type { Generador, PedidoGeneracion, ResultadoGeneracion } from "@/ia/generador";
 import type { ResultadoSondaLocal } from "@/ia/local/sonda";
@@ -151,5 +151,28 @@ describe("evaluarModelo", () => {
       await expect(evaluarModelo(p.o, p.deps)).rejects.toThrow(RangeError);
     }
     expect(s.llamadas()).toBe(0);
+  });
+});
+
+describe("la señal del operador no depende del reloj de pared (INV-SPEC-27)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Con temporizadores falsos el retraso de la corrida 1 es exacto: ninguna carga del runner lo cambia.
+  it.each([0, 25, 5_000, 60_000])("la corrida 1 tarda %i ms: el corte llega con la corrida 2 en vuelo y quedan 2 corridas", async (retrasoMs) => {
+    vi.useFakeTimers();
+    const control = new AbortController();
+    const s = enSerie((pedido, i) => {
+      if (i === 0) return { tipo: "TARDAR", ms: retrasoMs, luego: respuestaPara(pedido) };
+      return i === 1 ? { tipo: "TARDAR", ms: 60_000, luego: respuestaPara(pedido) } : respuestaPara(pedido);
+    });
+    const p = preparar(s.generador, { senal: control.signal }, { limiteMs: 90_000 });
+    const promesa = evaluarModelo(p.o, p.deps);
+    setTimeout(() => control.abort(), 20);
+    await vi.advanceTimersByTimeAsync(retrasoMs + 1_000);
+    expect(await promesa).toEqual({ estado: "CORTADA_POR_SENAL", corridas: 2, motivo: null, detalle: null });
+    expect(p.registros.map((r) => r.estado)).toEqual(["PUBLICADO", "CORTADO"]);
+    expect(s.llamadas()).toBe(2);
   });
 });
