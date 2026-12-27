@@ -170,11 +170,16 @@ describe("la señal del operador no depende del reloj de pared (INV-SPEC-27)", (
   it.each([0, 25, 5_000, 60_000])("la corrida 1 tarda %i ms: el corte llega con la corrida 2 en vuelo y quedan 2 corridas", async (retrasoMs) => {
     vi.useFakeTimers();
     const control = new AbortController();
+    const t0 = Date.now();
+    let alAbortar = -1;
     const s = enSerie((pedido, i) => {
       if (i === 0) return { tipo: "TARDAR", ms: retrasoMs, luego: respuestaPara(pedido) };
       return i === 1 ? { tipo: "TARDAR", ms: 60_000, luego: respuestaPara(pedido) } : respuestaPara(pedido);
     }, (i) => {
-      if (i === 1) control.abort();
+      if (i === 1) {
+        alAbortar = Date.now() - t0;
+        control.abort();
+      }
     });
     const p = preparar(s.generador, { senal: control.signal }, { limiteMs: 90_000 });
     const promesa = evaluarModelo(p.o, p.deps);
@@ -183,5 +188,7 @@ describe("la señal del operador no depende del reloj de pared (INV-SPEC-27)", (
     expect(p.registros.map((r) => r.estado)).toEqual(["PUBLICADO", "CORTADO"]);
     expect(s.llamadas()).toBe(2);
     expect(vi.getTimerCount()).toBe(0);
+    // Ata el retraso: el corte llegó con la corrida 2 en vuelo DESPUÉS de que la corrida 1 tardara de verdad (reloj falso).
+    expect(alAbortar).toBeGreaterThanOrEqual(retrasoMs);
   });
 });

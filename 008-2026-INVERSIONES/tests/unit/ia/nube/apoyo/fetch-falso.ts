@@ -46,7 +46,7 @@ function respuestaColgada(senal: AbortSignal | undefined, avisar: () => void): R
       senal?.addEventListener("abort", () => control.error(errorAbortado()), { once: true });
     },
     // Solo se llama cuando el lector ya tomó el primer trozo (la cola queda vacía): el cuerpo está colgado en plena lectura.
-    pull: avisar,
+    pull: () => avisar(),
   });
   return new Response(cuerpo, { status: 200, headers: { "content-type": "application/json" } });
 }
