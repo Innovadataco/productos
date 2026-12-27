@@ -20,9 +20,9 @@ const carpeta = mkdtempSync(join(tmpdir(), "inv008-carpeta-ficticia-banrep-"));
 afterAll(() => rmSync(carpeta, { recursive: true, force: true }));
 
 const OBS_2021: readonly ObsFicticia[] = [
-  { dia: "20210308", valor: "7.31" },
-  { dia: "20210309", valor: "7.29" },
-  { dia: "20210310", valor: "13.47" },
+  { dia: "2021-03-08", valor: "7.31" },
+  { dia: "2021-03-09", valor: "7.29" },
+  { dia: "2021-03-10", valor: "13.47" },
 ];
 const xmlTpm = (obs: readonly ObsFicticia[] = OBS_2021) => bytesDe({ ...MENSAJE_TPM, series: [{ ...SERIE_TPM, obs }] });
 const archivo = (nombre: string, contenido: string | Uint8Array) => {
