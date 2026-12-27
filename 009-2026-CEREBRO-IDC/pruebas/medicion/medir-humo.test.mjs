@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { leerParametros } from '../../scripts/medicion/parametros.mjs';
-import { SEGUNDO_MS } from '../../recolector/constantes.mjs';
+import { SEGUNDO_MS, MINUTO_MS, INTERVALO_MINIMO_MS } from '../../recolector/constantes.mjs';
 import { ejecutarMedicion } from '../../scripts/medicion/medir.mjs';
 import { crearContexto, lanzarPropio, dormir } from '../../scripts/medicion/contexto.mjs';
 import { crearTemporal, borrar } from '../recolector/apoyo/temporal.mjs';
@@ -16,8 +16,11 @@ import { crearTemporal, borrar } from '../recolector/apoyo/temporal.mjs';
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const PROGRAMA = path.resolve(AQUI, '../../scripts/medicion/medir.mjs');
 const TOPE_MS = 60 * 1000;
+/** Margen sobre el intervalo minimo entre corridas para que la 2.ª corrida del arnes quepa aunque la 1.ª tarde (~0,4 s en el Mac). Si el intervalo sube, la ventana crece sola. */
+const MARGEN_SEGUNDA_CORRIDA_MS = 1200;
+const ARNES_MIN = (INTERVALO_MINIMO_MS + MARGEN_SEGUNDA_CORRIDA_MS) / MINUTO_MS;
 const MINIMOS = {
-  '--corridas': '2', '--intervalo-s': '1', '--residente-min': '0.07', '--muestreo-s': '1', '--arnes-min': '0.04', '--repeticiones': '2',
+  '--corridas': '2', '--intervalo-s': '1', '--residente-min': '0.07', '--muestreo-s': '1', '--arnes-min': String(ARNES_MIN), '--repeticiones': '2',
   '--pausa-rep-s': '0.3', '--transcripciones': '3', '--mib-por-transcripcion': '0.0625', '--commits': '12', '--commits-bandeja': '4',
   '--commits-repos': '3', '--cambio-transcripcion-s': '0.5', '--cambio-bandeja-s': '1', '--cambio-commit-s': '1.5',
 };
@@ -52,7 +55,10 @@ test('humo: las cuatro fases con parametros minimos terminan en menos de 60 s, e
   assert.ok(f2.muestras.length >= 3 && f2.cpuSPorHora > 0 && f2.rssMaxBytes > 0 && f2.bytesRecibidos > 0);
   assert.equal(typeof f2.pendienteMbH, 'number');
   const f3 = json('fase3-arnes-cambios.json');
-  assert.ok(f3.corridas >= 2 && f3.lecturasPorFuente.estado === f3.corridas);
+  assert.ok(
+    f3.corridas >= 2 && f3.lecturasPorFuente.estado === f3.corridas,
+    `fase 3: corridas ${f3.corridas}, lecturasPorFuente ${JSON.stringify(f3.lecturasPorFuente)}, ventana ${f3.duracionS} s para un intervalo minimo de ${INTERVALO_MINIMO_MS} ms (margen ${MARGEN_SEGUNDA_CORRIDA_MS} ms)`,
+  );
   const f4 = json('fase4-punta-a-punta.json');
   assert.deepEqual([f4.recibidas, f4.perdidas], [2, 0]);
   assert.ok(f4.maximoMs > 0 && f4.maximoMs < 5 * SEGUNDO_MS, `punta a punta ${f4.maximoMs} ms`);

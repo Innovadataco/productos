@@ -14,7 +14,7 @@ export const HISTORIAL_TAMANO_MAX_BYTES = 512 * 1024;
 /** Versión de la forma del archivo de un día del historial. */
 export const HISTORIAL_VERSION = 1;
 
-/** Máximos de `monitor.json` (contrato `monitor-2`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
+/** Máximos de `monitor.json` (contrato `monitor-4`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
 export const MONITOR_EVENTOS_MAX = 300;
 export const MONITOR_PROYECTOS_MAX = 100;
 export const MONITOR_PROGRAMADAS_MAX = 100;
@@ -52,7 +52,7 @@ export const LISTAS_MONITOR = Object.freeze({
   estado: Object.freeze(['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']),
   tipo_evento: Object.freeze(['ACTIVIDAD', 'COMMIT', 'MENSAJE', 'CIERRE', 'DESPLIEGUE']),
   rol: Object.freeze(ROLES),
-  // contrato monitor-2 (MONITOR-CONTRATO.md)
+  // contrato monitor-4 (MONITOR-CONTRATO.md)
   area: Object.freeze(['IDC', 'CGR', 'INV']),
   estado_proyecto: Object.freeze(['EN_CURSO', 'ESPERA', 'EN_PAUSA', 'CERRADO']),
   etapa_valor: Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']),

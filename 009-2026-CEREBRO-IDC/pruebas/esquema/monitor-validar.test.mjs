@@ -196,7 +196,7 @@ test('archivo de un dia: version 1 con hasta 2000 eventos y 512 KiB', () => {
   assert.equal(validarHistorial('no es json').codigo, 'JSON');
 });
 
-/** Un campo de contadores que el contrato no conoce (como el nombre que tenia antes de monitor-2): da CAMPO. */
+/** Un campo de contadores que el contrato no conoce (como el nombre que tenia en un contrato anterior): da CAMPO. */
 const CAMPO_AJENO = 'decide_otro';
 
 test('contadores.decide_direccion: entero >= 0 o null (sin dato); un campo ajeno y los valores raros se rechazan', () => {
@@ -309,15 +309,15 @@ test('validarProgramada: acepta una fila del fixture y rechaza campo de mas, lis
   for (const malo of [null, undefined, 1n, 'x', []]) assert.equal(validarProgramada(malo).ok, false, String(malo));
 });
 
-// ---- monitor-3: el campo `tokens` (MONITOR-CONTRATO.md v0.4.2) ----
+// ---- el campo `tokens` (MONITOR-CONTRATO.md) ----
 const tokens = (cambio = (t) => t) => { const m = JSON.parse(FIXTURE); m.tokens = cambio(m.tokens); return m; };
 const COMPLETO = () => JSON.parse(FIXTURE).tokens;
 
-test('validador monitor-3: acepta tokens completos, «calculando» y null; rechaza monitor-2 y las cifras que no cuadran', () => {
+test('validador monitor-4: acepta tokens completos, «calculando» y null; rechaza monitor-2 y las cifras que no cuadran', () => {
   assert.equal(validar(tokens()).ok, true, 'el fixture del contrato');
   assert.equal(validar(tokens(() => ({ fuente: 'claude-code-mac', calculando: true }))).ok, true, 'solo calculando');
   assert.equal(validar(tokens(() => null)).ok, true, 'sin dato');
-  // monitor-2 (sin tokens y con su esquema) y un monitor-3 sin el campo no pasan
+  // monitor-2 (sin tokens y con su esquema) y un monitor-4 sin el campo no pasan
   assert.equal(codigo(monitor({ raiz: { esquema: 'monitor-2' } })), 'ESQUEMA');
   const sinCampo = JSON.parse(FIXTURE); delete sinCampo.tokens;
   assert.equal(codigo(sinCampo), 'CAMPO');
@@ -345,7 +345,7 @@ test('validador monitor-3: acepta tokens completos, «calculando» y null; recha
   assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato']);
 });
 
-test('validador monitor-3 · sin_leer (v0.4.3): entero ≥ 0, obligatorio con cifras y ausente en «calculando»', () => {
+test('validador monitor-4 · sin_leer: entero ≥ 0, obligatorio con cifras y ausente en «calculando»', () => {
   assert.equal(JSON.parse(FIXTURE).tokens.sin_leer, 0, 'el fixture del contrato lo trae');
   assert.equal(validar(tokens((t) => ({ ...t, sin_leer: 3 }))).ok, true, 'con archivos sin leer sigue siendo válido');
   const sinCampo = tokens((t) => { const { sin_leer: _quitado, ...resto } = t; return resto; });

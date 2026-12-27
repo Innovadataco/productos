@@ -87,3 +87,17 @@ test('B-7: con el salto de línea de siempre, o con el archivo vacío, no se agr
     assert.equal(fs.readFileSync(dias, 'utf8').split('\n').length, 3);
   });
 });
+
+test('B-7: con el modo abierto (644) una historia sin salto final se rechaza con MODO y no se toca, aunque ahora se abra en lectura y escritura', async () => {
+  await conTemporal(async (raiz) => {
+    const hora = path.join(raiz, 'hora.jsonl');
+    const dias = path.join(raiz, 'dia.jsonl');
+    fs.writeFileSync(hora, JSON.stringify(fila('2026-12-01T05')), { mode: 0o600 });
+    fs.writeFileSync(dias, JSON.stringify(dia('2026-12-01')), { mode: 0o600 });
+    fs.chmodSync(hora, 0o644);
+    fs.chmodSync(dias, 0o644);
+    const antes = [fs.readFileSync(hora, 'utf8'), fs.readFileSync(dias, 'utf8')];
+    assert.deepEqual([(await agregarHoras(hora, [fila('2026-12-01T06')])).ok, (await agregarDias(dias, [dia('2026-12-02')])).ok], [false, false]);
+    assert.deepEqual([fs.readFileSync(hora, 'utf8'), fs.readFileSync(dias, 'utf8')], antes, 'no se escribió ni el salto de línea');
+  });
+});

@@ -42,7 +42,7 @@ async function indiciosDe(raiz) {
 }
 const consumo = (sesion, uso, ms = DIEZ, id = sesion) => linea({ ms, id: `msg_${id}`, req: `req_${id}`, sesion, uso });
 
-test('lector: una conversacion cuyo primer mensaje es <scheduled-task …> queda en indicios.tareas; las demas no', async () => {
+test('lector: una conversacion con un mensaje de usuario que empieza con <scheduled-task …> queda en indicios.tareas; las demas no', async () => {
   await conTemporal(async (raiz) => {
     montar(raiz, [
       { conv: 'conv-tarea', lineas: [tareaProgramada('conv-tarea', DIEZ - MINUTO_MS, NOMBRE_TAREA), consumo('conv-tarea', [1, 0, 0, 0])] },
@@ -52,6 +52,17 @@ test('lector: una conversacion cuyo primer mensaje es <scheduled-task …> queda
     const ind = await indiciosDe(raiz);
     assert.ok(ind.tareas instanceof Set);
     assert.deepEqual([...ind.tareas], ['conv-tarea']);
+  });
+});
+
+test('lector (AGENTS v2.30): la etiqueta cuenta en CUALQUIER mensaje de usuario, no solo en el primero; en medio del texto o en otro rol no cuenta', async () => {
+  await conTemporal(async (raiz) => {
+    const enMedio = usuario('conv-medio', DIEZ - MINUTO_MS, 'hola <scheduled-task name="x"> no es una etiqueta de apertura');
+    montar(raiz, [
+      { conv: 'conv-segundo', lineas: [usuario('conv-segundo', DIEZ - 2 * MINUTO_MS, 'hola inventado'), tareaProgramada('conv-segundo', DIEZ - MINUTO_MS, NOMBRE_TAREA), consumo('conv-segundo', [1, 0, 0, 0])] },
+      { conv: 'conv-medio', lineas: [enMedio, consumo('conv-medio', [1, 0, 0, 0])] },
+    ], AHORA);
+    assert.deepEqual([...(await indiciosDe(raiz)).tareas], ['conv-segundo']);
   });
 });
 

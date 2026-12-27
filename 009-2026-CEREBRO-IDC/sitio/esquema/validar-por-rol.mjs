@@ -107,7 +107,7 @@ function hoyYMesCuadran(t, { anio, mes, dia, hora }) {
 }
 
 /**
- * Las reglas cruzadas de `tokens` completo (monitor-3 y por_rol de monitor-4).
+ * Las reglas cruzadas de `tokens` completo (tokens y por_rol de monitor-4).
  * @param {{generado: string, tokens: object}} m `monitor.json` ya validado en su forma
  * @returns {boolean}
  */
