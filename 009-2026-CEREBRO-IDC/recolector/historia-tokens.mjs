@@ -9,6 +9,7 @@
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { abrirRegular } from './lectura.mjs';
+import { saltoPendiente } from './salto-final.mjs';
 import { ok, falla } from './resultado.mjs';
 import { ROLES_TOKENS, MONITOR_TOKENS_MAX, TOKENS_CLASES } from '../sitio/esquema/monitor-esquema.mjs';
 import { FORMATOS_FECHA } from '../sitio/esquema/fecha-bogota.mjs';
@@ -77,10 +78,10 @@ export async function agregarDias(ruta, filas) {
   if (nuevas.length === 0) return ok(0);
   let manejador;
   try {
-    manejador = await fs.open(ruta, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, MODO);
+    manejador = await fs.open(ruta, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, MODO);
     const st = await manejador.stat();
     if (!st.isFile() || (st.mode & SIN_OTROS) !== 0) return falla('MODO');
-    const texto = nuevas.map((f) => `${JSON.stringify(f)}\n`).join('');
+    const texto = await saltoPendiente(manejador, st.size) + nuevas.map((f) => `${JSON.stringify(f)}\n`).join('');
     // Un archivo que pasaria el tope de lectura quedaria ILEGIBLE para siempre (solo crece): se rechaza ANTES de escribir.
     if (st.size + Buffer.byteLength(texto) > TOPE_LECTURA_BYTES) return falla('TOPE');
     await manejador.write(texto);
