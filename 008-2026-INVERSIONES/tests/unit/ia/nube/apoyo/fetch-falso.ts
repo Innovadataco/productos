@@ -25,6 +25,12 @@ export interface LlamadaFetch {
 export interface FetchFalso {
   readonly fetch: typeof fetch;
   llamadas(): readonly LlamadaFetch[];
+  /**
+   * Se cumple cuando el falso quedó colgado y escuchando la señal: con COLGAR, al recibir la llamada; con COLGAR_CUERPO,
+   * cuando quien lee ya tomó el primer trozo y el cuerpo queda sin más datos. Sirve para abortar en ese punto exacto sin esperar
+   * un tiempo de pared (que en un runner lento podría llegar antes).
+   */
+  colgado(): Promise<void>;
 }
 
 const errorAbortado = (): DOMException => new DOMException("This operation was aborted", "AbortError");
@@ -33,12 +39,14 @@ function cabecerasDe(init: RequestInit | undefined): Record<string, string> {
   return Object.fromEntries(new Headers(init?.headers).entries());
 }
 
-function respuestaColgada(senal: AbortSignal | undefined): Response {
+function respuestaColgada(senal: AbortSignal | undefined, avisar: () => void): Response {
   const cuerpo = new ReadableStream<Uint8Array>({
     start(control) {
       control.enqueue(new TextEncoder().encode('{"type":'));
       senal?.addEventListener("abort", () => control.error(errorAbortado()), { once: true });
     },
+    // Solo se llama cuando el lector ya tomó el primer trozo (la cola queda vacía): el cuerpo está colgado en plena lectura.
+    pull: avisar,
   });
   return new Response(cuerpo, { status: 200, headers: { "content-type": "application/json" } });
 }
@@ -53,7 +61,7 @@ function respuestaCortada(): Response {
   return new Response(cuerpo, { status: 200, headers: { "content-type": "application/json" } });
 }
 
-function responder(conducta: ConductaFetch, senal: AbortSignal | undefined): Promise<Response> {
+function responder(conducta: ConductaFetch, senal: AbortSignal | undefined, avisar: () => void): Promise<Response> {
   switch (conducta.tipo) {
     case "JSON":
       return Promise.resolve(new Response(JSON.stringify(conducta.cuerpo), { status: conducta.estado ?? 200, headers: { "content-type": "application/json", "request-id": "req_ficticio_alfa", ...conducta.cabeceras } }));
@@ -67,9 +75,10 @@ function responder(conducta: ConductaFetch, senal: AbortSignal | undefined): Pro
       return new Promise((_resolver, rechazar) => {
         if (senal?.aborted) rechazar(errorAbortado());
         senal?.addEventListener("abort", () => rechazar(errorAbortado()), { once: true });
+        avisar();
       });
     case "COLGAR_CUERPO":
-      return Promise.resolve(respuestaColgada(senal));
+      return Promise.resolve(respuestaColgada(senal, avisar));
     case "CORTAR_CUERPO":
       return Promise.resolve(respuestaCortada());
   }
@@ -77,6 +86,10 @@ function responder(conducta: ConductaFetch, senal: AbortSignal | undefined): Pro
 
 export function crearFetchFalso(guion: ConductaFetch | ((indice: number) => ConductaFetch)): FetchFalso {
   const llamadas: LlamadaFetch[] = [];
+  let avisar: () => void = () => undefined;
+  const colgado = new Promise<void>((resolver) => {
+    avisar = resolver;
+  });
   const falso = (entrada: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const indice = llamadas.length;
     const senal = init?.signal ?? undefined;
@@ -89,9 +102,9 @@ export function crearFetchFalso(guion: ConductaFetch | ((indice: number) => Cond
       senal,
     });
     if (senal?.aborted) return Promise.reject(errorAbortado());
-    return responder(typeof guion === "function" ? guion(indice) : guion, senal);
+    return responder(typeof guion === "function" ? guion(indice) : guion, senal, avisar);
   };
-  return { fetch: falso as typeof fetch, llamadas: () => Object.freeze([...llamadas]) };
+  return { fetch: falso as typeof fetch, llamadas: () => Object.freeze([...llamadas]), colgado: () => colgado };
 }
 
 /** Prohíbe la red de verdad durante la prueba: cualquier `fetch` global lanza. */
