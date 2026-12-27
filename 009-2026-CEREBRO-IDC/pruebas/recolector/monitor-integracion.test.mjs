@@ -289,7 +289,7 @@ test('residente: monitor.json se escribe solo si cambia la huella (sin `generada
     const tiempo = crearRelojFalso(T0);
     const proceso = Object.assign(new EventEmitter(), { argv: ['node', 'residente.mjs', ...ARGV(esc.config)], exit() {}, stderr: { write() {} } });
     const escrituras = [];
-    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-3', generada, x })}\n`);
+    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-4', generada, x })}\n`);
     const falsoObservar = () => ({ close() {}, on() { return this; } });
     let corrida = 0;
     const vivo = await ejecutarPrograma(proceso, {

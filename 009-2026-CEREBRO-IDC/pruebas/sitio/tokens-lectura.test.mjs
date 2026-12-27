@@ -1,5 +1,5 @@
 // @ts-check
-/** Lectura del campo `tokens` de monitor-3: tres formas (sin dato, calculando, completo) y nada de ceros inventados. Datos del fixture inventado. */
+/** Lectura del campo `tokens` de monitor-4: tres formas (sin dato, calculando, completo) y nada de ceros inventados. Datos del fixture inventado. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

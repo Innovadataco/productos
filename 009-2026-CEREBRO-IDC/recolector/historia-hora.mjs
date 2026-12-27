@@ -13,6 +13,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { abrirRegular } from './lectura.mjs';
 import { escribirAtomico } from './atomico.mjs';
+import { saltoPendiente } from './salto-final.mjs';
 import { ok, falla } from './resultado.mjs';
 import { ROLES_TOKENS, MONITOR_TOKENS_MAX } from '../sitio/esquema/monitor-esquema.mjs';
 import { FORMATOS_FECHA } from '../sitio/esquema/fecha-bogota.mjs';
@@ -73,10 +74,10 @@ export async function agregarHoras(ruta, filas) {
   if (nuevas.length === 0) return ok(0);
   let manejador;
   try {
-    manejador = await fs.open(ruta, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, MODO);
+    manejador = await fs.open(ruta, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, MODO);
     const st = await manejador.stat();
     if (!st.isFile() || (st.mode & SIN_OTROS) !== 0) return falla('MODO');
-    await manejador.write(nuevas.map((f) => `${JSON.stringify(f)}\n`).join(''));
+    await manejador.write(await saltoPendiente(manejador, st.size) + nuevas.map((f) => `${JSON.stringify(f)}\n`).join(''));
     return ok(nuevas.length);
   } catch {
     return falla('ESCRITURA');

@@ -1,5 +1,5 @@
 /**
- * Tareas programadas: una transcripcion cuyo primer mensaje de usuario empieza con
+ * Tareas programadas: una transcripcion con un mensaje de usuario cuyo primer bloque de texto empieza con
  * `<scheduled-task name="...">` es una corrida de esa tarea. Tabla CERRADA nombre -> nodo; una tarea que
  * no esta aqui no es un nodo (y su sesion no cuenta como rol).
  */

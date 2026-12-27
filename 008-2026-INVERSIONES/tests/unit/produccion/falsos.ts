@@ -119,8 +119,20 @@ export function funcion(script: string, codigo: string, env: Entorno = process.e
 }
 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+/**
+ * Sin mantenimiento automático (INV-SPEC-26): `git gc --auto` / `git maintenance run --auto`, que los comandos que
+ * escriben disparan por su cuenta, crean y borran .git/objects/maintenance.lock y empaquetan objetos mientras corre
+ * otra prueba, y cambian la foto del árbol de un clon. Van en la línea de órdenes de cada llamada (ganan incluso a una
+ * config de entorno) y, para los git que corren los propios scripts, también en la config del repo (`sinMantenimiento`).
+ */
+const SIN_MANTENIMIENTO = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+const CLAVES_SIN_MANTENIMIENTO: ReadonlyArray<readonly [string, string]> = [
+  ["maintenance.auto", "false"],
+  ["gc.auto", "0"],
+];
+
 export function git(dir: string, args: string[]): string {
-  const r = spawnSync("git", ["-c", "user.name=prueba", "-c", "user.email=prueba@ejemplo.invalid", "-c", "commit.gpgsign=false", ...args], {
+  const r = spawnSync("git", [...SIN_MANTENIMIENTO, "-c", "user.name=prueba", "-c", "user.email=prueba@ejemplo.invalid", "-c", "commit.gpgsign=false", ...args], {
     cwd: dir,
     env: { ...process.env, ...GIT_ENV },
     encoding: "utf8",
@@ -129,9 +141,15 @@ export function git(dir: string, args: string[]): string {
   return r.stdout.trim();
 }
 
+/** `git init` y, antes de cualquier comando que escriba, las claves que apagan el mantenimiento automático en la config del repo. */
+function iniciarRepoSinMantenimiento(dir: string): void {
+  git(dir, ["init", "-q", "-b", "main"]);
+  for (const [clave, valor] of CLAVES_SIN_MANTENIMIENTO) git(dir, ["config", clave, valor]);
+}
+
 /** Deja el clon dedicado falso de series-diarias-mac.sh como un repo git limpio (un solo commit con todo lo que lleva). */
 export function clonGitLimpio(clon: string): void {
-  git(clon, ["init", "-q", "-b", "main"]);
+  iniciarRepoSinMantenimiento(clon);
   git(clon, ["add", "-A"]);
   git(clon, ["commit", "-q", "-m", "clon de prueba"]);
 }
@@ -148,7 +166,7 @@ export function crearRepo(copiar: string[], archivos: Record<string, string> = {
     mkdirSync(path.dirname(path.join(dir008, relativa)), { recursive: true });
     writeFileSync(path.join(dir008, relativa), contenido);
   }
-  git(dir, ["init", "-q", "-b", "main"]);
+  iniciarRepoSinMantenimiento(dir);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "prueba"]);
   return { dir, dir008, sha: git(dir, ["rev-parse", "HEAD"]) };

@@ -3,7 +3,7 @@
  * (la herramienta y su objetivo, o su ultima frase), los mensajes entre sesiones (llamadas `SendMessage`
  * con `to` y `message`, y mensajes entrantes `cross-session-message`), las llamadas a
  * integraciones (`integraciones.mjs`), si la sesion es una corrida de tarea programada
- * (`<scheduled-task name="...">` al empezar su primer mensaje de usuario) y el nombre que la sesion
+ * (`<scheduled-task name="...">` al empezar el primer bloque de texto de cualquier mensaje de usuario) y el nombre que la sesion
  * se puso (`customTitle` o `agentName`). El texto sale tal cual, solo con tope de largo, EXCEPTO el de los
  * mensajes entre sesiones: su `texto` es del paso en memoria hacia `aplicarLineas`, que lo cambia por su
  * ficha de union (huellas) y no lo guarda; el `summary` ni se lee.

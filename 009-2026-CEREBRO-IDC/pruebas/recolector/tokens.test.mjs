@@ -1,4 +1,4 @@
-// Tokens (monitor-3): el `usage` de las respuestas del asistente en las transcripciones de Claude Code, solo agregado.
+// Tokens (monitor-4): el `usage` de las respuestas del asistente en las transcripciones de Claude Code, solo agregado.
 // Todo con transcripciones inventadas en carpetas temporales; nada del disco real.
 import test from 'node:test';
 import { SIN_RSS } from './apoyo/sin-rss.mjs';
