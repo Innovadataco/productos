@@ -97,7 +97,7 @@ test('B-7: con el modo abierto (644) una historia sin salto final se rechaza con
     fs.chmodSync(hora, 0o644);
     fs.chmodSync(dias, 0o644);
     const antes = [fs.readFileSync(hora, 'utf8'), fs.readFileSync(dias, 'utf8')];
-    assert.deepEqual([(await agregarHoras(hora, [fila('2026-12-01T06')])).ok, (await agregarDias(dias, [dia('2026-12-02')])).ok], [false, false]);
+    assert.deepEqual([(await agregarHoras(hora, [fila('2026-12-01T06')])).codigo, (await agregarDias(dias, [dia('2026-12-02')])).codigo], ['MODO', 'MODO']);
     assert.deepEqual([fs.readFileSync(hora, 'utf8'), fs.readFileSync(dias, 'utf8')], antes, 'no se escribió ni el salto de línea');
   });
 });

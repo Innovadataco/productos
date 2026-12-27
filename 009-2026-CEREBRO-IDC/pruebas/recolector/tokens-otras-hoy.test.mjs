@@ -55,7 +55,7 @@ test('lector: una conversacion con un mensaje de usuario que empieza con <schedu
   });
 });
 
-test('lector (AGENTS v2.30): la etiqueta cuenta en CUALQUIER mensaje de usuario, no solo en el primero; en medio del texto o en otro rol no cuenta', async () => {
+test('lector (AGENTS v2.30): la etiqueta cuenta en CUALQUIER mensaje de usuario, no solo en el primero; en medio del texto no cuenta', async () => {
   await conTemporal(async (raiz) => {
     const enMedio = usuario('conv-medio', DIEZ - MINUTO_MS, 'hola <scheduled-task name="x"> no es una etiqueta de apertura');
     montar(raiz, [
