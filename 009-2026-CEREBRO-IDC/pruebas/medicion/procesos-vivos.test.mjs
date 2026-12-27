@@ -4,7 +4,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { esperarFinDeProcesos, diagnosticoDeProcesos, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
+import { esperarFinDeProcesos, diagnosticoDeProcesos, filaSinRutas, ESPERA_FIN_PROCESOS_MS } from './apoyo/procesos-vivos.mjs';
 import { SEGUNDO_MS } from '../../recolector/constantes.mjs';
 
 const TOPE_HOLGADO_MS = 3 * SEGUNDO_MS; // mucho mas largo que lo que tarda un hijo en morir: si la espera lo agotara, la prueba lo vería
@@ -100,4 +100,15 @@ test('diagnosticoDeProcesos: mezcla un pid vivo y uno muerto sin perder ninguno'
     vivoHijo.kill('SIGKILL');
     await cerrado(vivoHijo);
   }
+});
+
+test('filaSinRutas: con la fecha de ps en 5 columnas deja pid, ppid, stat, fecha y solo el nombre del programa', () => {
+  assert.equal(filaSinRutas('  4242  4141 S    Sun Dec 27 10:20:30 2026 /opt/inventado/bin/node --opcion secreta'), '4242 4141 S Sun Dec 27 10:20:30 2026 node');
+});
+
+test('filaSinRutas: si la fecha no tiene la forma esperada (otro idioma) no imprime nada del comando', () => {
+  const fila = filaSinRutas('  4242  4141 S    2026年 12月 27日 10:20:30 /opt/inventado/bin/node --opcion secreta');
+  assert.equal(fila, '4242 4141 S (formato de fecha de ps no reconocido)');
+  assert.equal(fila.includes('inventado'), false);
+  assert.equal(fila.includes('secreta'), false);
 });

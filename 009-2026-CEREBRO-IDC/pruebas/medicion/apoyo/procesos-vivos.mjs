@@ -37,10 +37,13 @@ export async function esperarFinDeProcesos(pids, { esperaMs = ESPERA_FIN_PROCESO
 
 const sinExiste = (pid) => `pid ${pid}: ya no existe`;
 
-/** Una fila de `ps` -> «pid ppid stat lstart programa», con el comando recortado al NOMBRE del programa (sin ruta ni argumentos). */
-function filaSinRutas(fila) {
+const ANIO_LSTART = /^\d{4}$/; // la ultima columna de lstart en el idioma C: «Sun Dec 27 10:20:30 2026»
+
+/** Una fila de `ps` -> «pid ppid stat lstart programa», con el comando recortado al NOMBRE del programa (sin ruta ni argumentos). Si la fecha no tiene la forma esperada, no se imprime nada del comando. */
+export function filaSinRutas(fila) {
   const campos = fila.trim().split(/\s+/);
   if (campos.length <= COLUMNAS_FIJAS) return null;
+  if (!ANIO_LSTART.test(campos[COLUMNAS_FIJAS - 1])) return `${campos.slice(0, 3).join(' ')} (formato de fecha de ps no reconocido)`;
   const programa = path.basename(campos[COLUMNAS_FIJAS]);
   return [...campos.slice(0, COLUMNAS_FIJAS), programa].join(' ');
 }
@@ -51,7 +54,7 @@ export function diagnosticoDeProcesos(pids) {
   if (lista.length === 0) return [];
   let salida = '';
   try {
-    salida = execFileSync(PS, ['-o', 'pid,ppid,stat,lstart,command', '-p', lista.join(',')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5 * SEGUNDO_MS });
+    salida = execFileSync(PS, ['-o', 'pid,ppid,stat,lstart,command', '-p', lista.join(',')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5 * SEGUNDO_MS, env: { LC_ALL: 'C' } });
   } catch (error) {
     salida = typeof error?.stdout === 'string' ? error.stdout : ''; // ps sale con 1 si ningun pid existe
   }

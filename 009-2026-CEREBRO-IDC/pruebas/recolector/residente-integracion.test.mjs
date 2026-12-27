@@ -86,7 +86,7 @@ test('integracion: arranca, entrega foto.json (600) y un cambio en la BANDEJA fi
       assert.equal(fs.statSync(foto).mode & 0o777, 0o600);
       const monitor = path.join(esc.rutas.entrega, 'monitor.json');
       const corridaTerminada = () => !fs.readdirSync(esc.rutas.entrega).some((n) => n.includes('.tmp-')) && fs.statSync(monitor).mtimeMs >= t0;
-      await hasta(corridaTerminada, ESPERA_MONITOR_MAX_MS);
+      assert.equal(await hasta(corridaTerminada, ESPERA_MONITOR_MAX_MS), true, 'la corrida renovo monitor.json y no dejo temporales');
       assert.deepEqual(fs.readdirSync(esc.rutas.entrega).sort(), ['foto.json', 'monitor.json'], 'solo foto.json y monitor.json: ningun temporal');
       const salida = await apagar(r);
       assert.deepEqual(salida, { codigo: 0, senal: null });
