@@ -124,18 +124,20 @@ describe("sin reintentos: una sola llamada, aunque el servidor pida reintentar",
 
 describe("aborto y tiempo", () => {
   it("abortar antes de las cabeceras da APIUserAbortError", async () => {
-    const { llamar } = preparar({ tipo: "COLGAR" });
+    const { falso, llamar } = preparar({ tipo: "COLGAR" });
     const control = new AbortController();
     const promesa = llamar(control.signal);
-    setTimeout(() => control.abort(), 5);
+    await falso.colgado();
+    control.abort();
     await expect(promesa).rejects.toBeInstanceOf(APIUserAbortError);
   });
 
   it("abortar en mitad del cuerpo también da APIUserAbortError (la lectura está dentro del fetch)", async () => {
-    const { llamar } = preparar({ tipo: "COLGAR_CUERPO" });
+    const { falso, llamar } = preparar({ tipo: "COLGAR_CUERPO" });
     const control = new AbortController();
     const promesa = llamar(control.signal);
-    setTimeout(() => control.abort(), 5);
+    await falso.colgado();
+    control.abort();
     await expect(promesa).rejects.toBeInstanceOf(APIUserAbortError);
   });
 

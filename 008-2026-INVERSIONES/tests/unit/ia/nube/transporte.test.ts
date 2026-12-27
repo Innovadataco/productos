@@ -172,7 +172,8 @@ describe("envolverFetch · lo que vuelve", () => {
     const base = crearFetchFalso({ tipo: "COLGAR_CUERPO" });
     const control = new AbortController();
     const promesa = envolverFetch(base.fetch, LLAVE)(URL_MENSAJES_NUBE, init({ signal: control.signal }));
-    setTimeout(() => control.abort(), 5);
+    await base.colgado();
+    control.abort();
     await expect(promesa).rejects.toMatchObject({ name: "AbortError" });
   });
 });

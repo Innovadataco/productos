@@ -79,8 +79,11 @@ describe("correrCaso", () => {
 
   it("CORTADO: la señal del operador corta el pedido en vuelo", async () => {
     const control = new AbortController();
-    const promesa = correrCaso(entrada({ tipo: "TARDAR", ms: 60_000, luego: { tipo: "RESPONDER", salidaCruda: "{}" } }, { senal: control.signal, limiteMs: 90_000 }).e);
-    setTimeout(() => control.abort(), 5);
+    const { e, generador } = entrada({ tipo: "TARDAR", ms: 60_000, luego: { tipo: "RESPONDER", salidaCruda: "{}" } }, { senal: control.signal, limiteMs: 90_000 });
+    const promesa = correrCaso(e);
+    // El pedido ya salió (correrCaso lo pide antes de su primer await): el corte llega con él en vuelo, sin reloj de pared.
+    expect(generador.llamadas()).toHaveLength(1);
+    control.abort();
     const r = await promesa;
     expect(r.estado).toBe("CORTADO");
     expect(r.agotado).toBe(false);

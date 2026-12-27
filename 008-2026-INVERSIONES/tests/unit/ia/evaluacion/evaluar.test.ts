@@ -2,7 +2,7 @@
  * El bucle del arnés (E7), sin red: la sonda (solo tags) antes de generar, dos pasadas completas EN SERIE (nunca dos
  * pedidos a la vez), la pausa entre pedidos, el corte tras N fallos seguidos y la señal del operador (PARA).
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearGeneradorFalso, type ConductaFalsa, type ConductaInmediata } from "@/ia/generador-falso";
 import type { Generador, PedidoGeneracion, ResultadoGeneracion } from "@/ia/generador";
 import type { ResultadoSondaLocal } from "@/ia/local/sonda";
@@ -20,8 +20,11 @@ function respuestaPara(pedido: PedidoGeneracion): ConductaInmediata {
   return { tipo: "RESPONDER", salidaCruda: c === undefined ? "{}" : salidaDePlantilla(c.paquete), latenciaMs: 37 };
 }
 
-/** Un generador que anota cuántos pedidos tiene a la vez. */
-function enSerie(base: (pedido: PedidoGeneracion, i: number) => ConductaFalsa) {
+/**
+ * Un generador que anota cuántos pedidos tiene a la vez. `alEstarEnVuelo(i)` se llama de forma síncrona cuando el falso ya
+ * recibió el pedido `i` (y quedó escuchando la señal): así la prueba dispara el corte en un punto exacto, sin reloj de pared.
+ */
+function enSerie(base: (pedido: PedidoGeneracion, i: number) => ConductaFalsa, alEstarEnVuelo?: (i: number) => void) {
   let activos = 0;
   let maximo = 0;
   let i = 0;
@@ -30,10 +33,13 @@ function enSerie(base: (pedido: PedidoGeneracion, i: number) => ConductaFalsa) {
     async generar(pedido: PedidoGeneracion, senal: AbortSignal): Promise<ResultadoGeneracion> {
       activos += 1;
       maximo = Math.max(maximo, activos);
-      const falso = crearGeneradorFalso({ puerta: "local", conducta: base(pedido, i++) });
+      const indice = i++;
+      const falso = crearGeneradorFalso({ puerta: "local", conducta: base(pedido, indice) });
       try {
         await new Promise((ok) => setTimeout(ok, 1));
-        return await falso.generar(pedido, senal);
+        const enVuelo = falso.generar(pedido, senal);
+        alEstarEnVuelo?.(indice);
+        return await enVuelo;
       } finally {
         activos -= 1;
       }
@@ -125,11 +131,12 @@ describe("evaluarModelo", () => {
 
   it("la señal del operador: la corrida en vuelo queda CORTADA y no se pide nada más", async () => {
     const control = new AbortController();
-    const s = enSerie((pedido, i) => (i === 1 ? { tipo: "TARDAR", ms: 60_000, luego: respuestaPara(pedido) } : respuestaPara(pedido)));
+    // El corte lo dispara la prueba cuando la corrida 2 (índice 1) ya está en vuelo: no hay reloj de pared que ganarle.
+    const s = enSerie((pedido, i) => (i === 1 ? { tipo: "TARDAR", ms: 60_000, luego: respuestaPara(pedido) } : respuestaPara(pedido)), (i) => {
+      if (i === 1) control.abort();
+    });
     const p = preparar(s.generador, { senal: control.signal }, { limiteMs: 90_000 });
-    const promesa = evaluarModelo(p.o, p.deps);
-    setTimeout(() => control.abort(), 20);
-    expect(await promesa).toEqual({ estado: "CORTADA_POR_SENAL", corridas: 2, motivo: null, detalle: null });
+    expect(await evaluarModelo(p.o, p.deps)).toEqual({ estado: "CORTADA_POR_SENAL", corridas: 2, motivo: null, detalle: null });
     expect(p.registros.map((r) => r.estado)).toEqual(["PUBLICADO", "CORTADO"]);
     expect(s.llamadas()).toBe(2);
   });
@@ -151,5 +158,37 @@ describe("evaluarModelo", () => {
       await expect(evaluarModelo(p.o, p.deps)).rejects.toThrow(RangeError);
     }
     expect(s.llamadas()).toBe(0);
+  });
+});
+
+describe("la señal del operador no depende del reloj de pared (INV-SPEC-27)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Con temporizadores falsos el retraso de la corrida 1 es exacto: ninguna carga del runner lo cambia.
+  it.each([0, 25, 5_000, 60_000])("la corrida 1 tarda %i ms: el corte llega con la corrida 2 en vuelo y quedan 2 corridas", async (retrasoMs) => {
+    vi.useFakeTimers();
+    const control = new AbortController();
+    const t0 = Date.now();
+    let alAbortar = -1;
+    const s = enSerie((pedido, i) => {
+      if (i === 0) return { tipo: "TARDAR", ms: retrasoMs, luego: respuestaPara(pedido) };
+      return i === 1 ? { tipo: "TARDAR", ms: 60_000, luego: respuestaPara(pedido) } : respuestaPara(pedido);
+    }, (i) => {
+      if (i === 1) {
+        alAbortar = Date.now() - t0;
+        control.abort();
+      }
+    });
+    const p = preparar(s.generador, { senal: control.signal }, { limiteMs: 90_000 });
+    const promesa = evaluarModelo(p.o, p.deps);
+    await vi.advanceTimersByTimeAsync(retrasoMs + 1_000);
+    expect(await promesa).toEqual({ estado: "CORTADA_POR_SENAL", corridas: 2, motivo: null, detalle: null });
+    expect(p.registros.map((r) => r.estado)).toEqual(["PUBLICADO", "CORTADO"]);
+    expect(s.llamadas()).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+    // Ata el retraso: el corte llegó con la corrida 2 en vuelo DESPUÉS de que la corrida 1 tardara de verdad (reloj falso).
+    expect(alAbortar).toBeGreaterThanOrEqual(retrasoMs);
   });
 });
