@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { validarMonitor, validarHistorial, validarEventoHistorial, validarProgramada } from '../../sitio/esquema/validar-monitor.mjs';
-import { MONITOR_VERSION, MONITOR_PROGRAMADAS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
+import { MONITOR_VERSION, MONITOR_PROGRAMADAS_MAX, MONITOR_TOPE_TEXTO } from '../../sitio/esquema/monitor-esquema.mjs';
 import { MARCA_DECIDE } from '../../sitio/esquema/marcas.mjs';
 import { MARCA_DECIDE as REEXPORTADA } from '../../sitio/app/grafo-bandeja.mjs';
 
@@ -101,8 +101,8 @@ test('SESION_MSG lleva titulo null: con titulo es CONDICION', () => {
 });
 
 test('topes de largo: titulo de 300 pasa, de 301 da RANGO (evento, proyecto, objetivo); herramienta de 81 da RANGO', () => {
-  assert.equal(validar(monitor({ proyecto: { titulo: 'x'.repeat(300) } })).ok, true);
-  assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(300) } })), 'CONDICION', 'el evento ya no lleva titulo: el tope de la forma sigue por encima');
+  assert.equal(validar(monitor({ proyecto: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })), 'CONDICION', 'el evento ya no lleva titulo: el tope de la forma sigue por encima');
   assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(301) } })), 'RANGO');
   assert.equal(codigo(monitor({ proyecto: { titulo: 'x'.repeat(301) } })), 'RANGO');
   assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: 'x'.repeat(301), origen: 'dato' } } })), 'RANGO');

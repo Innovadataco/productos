@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
-import { LISTAS, EVENTOS_MAX, TOPES } from '../../sitio/esquema/esquema.mjs';
+import { LISTAS, EVENTOS_MAX, TOPES, TAMANO_MAX_BYTES } from '../../sitio/esquema/esquema.mjs';
 import { conCambio, fotoObjeto } from './apoyo.mjs';
 
 const ok = (t) => assert.equal(validarFoto(t).ok, true, JSON.stringify(validarFoto(t)));
@@ -79,7 +79,7 @@ test('INTEGRACION: herramienta de la lista (la mayor, de 80 o menos) y objetivo 
   mal(conEv({ ...base(), objetivo: '1234567890' }), 'CONDICION');
   mal(conEv({ ...base(), herramienta: 'h'.repeat(80) }), 'CONDICION');
   mal(conEv({ ...base(), herramienta: 'h'.repeat(81) }), 'RANGO');
-  mal(conEv({ ...base(), objetivo: 'o'.repeat(300) }), 'CONDICION');
+  mal(conEv({ ...base(), objetivo: 'o'.repeat(TOPES.titulo) }), 'CONDICION');
   mal(conEv({ ...base(), detalle: 'd'.repeat(TOPES.texto) }), 'CONDICION');
   mal(conEv({ ...base(), detalle: 'd'.repeat(4001) }), 'RANGO');
 });
@@ -106,8 +106,8 @@ test('SESION_MSG: para es rol o null y para_nombre es solo el nombre de un rol (
 
 test('hasta 200 eventos pasa y 201 es RANGO; la foto sigue limitada a 1 MiB', () => {
   const ev = { ...base(), detalle: null };
-  ok(conCambio((f) => { f.eventos = Array.from({ length: 200 }, () => ev); }));
+  ok(conCambio((f) => { f.eventos = Array.from({ length: EVENTOS_MAX }, () => ev); }));
   mal(conCambio((f) => { f.eventos = Array.from({ length: 201 }, () => ev); }), 'RANGO');
   // el tamaño se mide antes de leer el contenido: con un relleno de espacios pasa de 1 MiB (con todos los textos en null ya no se llega con datos)
-  mal(`${conCambio((f) => { f.eventos = Array.from({ length: 200 }, () => ev); })}${' '.repeat(1024 * 1024)}`, 'TAMANO');
+  mal(`${conCambio((f) => { f.eventos = Array.from({ length: EVENTOS_MAX }, () => ev); })}${' '.repeat(TAMANO_MAX_BYTES)}`, 'TAMANO');
 });

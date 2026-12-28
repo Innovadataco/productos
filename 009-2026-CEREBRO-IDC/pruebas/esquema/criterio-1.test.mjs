@@ -28,7 +28,7 @@ test('criterio 1: combinación no admitida (COMMIT con repo null) -> CONDICION',
   rechaza(conCambio((f) => { f.eventos[1].repo = null; }), 'CONDICION');
 });
 
-test('criterio 1: número o largo fuera de rango (bandeja_abiertos 100, fecha de 41) -> RANGO', () => {
+test('criterio 1: número o largo fuera de rango (bandeja_abiertos sobre el tope, fecha sobre el tope) -> RANGO', () => {
   rechaza(conCambio((f) => { f.cabecera.bandeja_abiertos = 100; }), 'RANGO');
   rechaza(conCambio((f) => { f.bandeja[0].fecha = 'x'.repeat(41); }), 'RANGO'); // el titulo ya no lleva texto: el tope que queda es el de la fecha
 });

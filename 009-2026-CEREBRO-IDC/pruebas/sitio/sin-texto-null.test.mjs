@@ -206,3 +206,21 @@ test('home: las filas de proyecto salen del monitor y la de título nulo lleva �
   assert.match(filas, /CGR · 2/);
   assert.doesNotMatch(filas, /null/);
 });
+
+test('punta a punta: un SESION_MSG con destino que no es rol y para_nombre null (eventosSesion → armarFoto → serializar → validarFoto) se acepta y la página lo pinta como «Sesión sin rol»', async () => {
+  const { eventosSesion } = await import('../../recolector/derivar.mjs');
+  const { armarFoto, serializar } = await import('../../recolector/foto.mjs');
+  const { validarFoto } = await import('../../sitio/esquema/validar.mjs');
+  const { entradaFicticia } = await import('../recolector/apoyo/foto-ficticia.mjs');
+  const ahora = Date.parse('2026-12-17T15:20:00Z');
+  const base = entradaFicticia();
+  // El destino no es un rol conocido y el nombre no viaja: para y para_nombre quedan en null.
+  const mensajes = [{ ms: ahora - 60000, de: 'lider', para: null, para_nombre: null }];
+  const eventos = eventosSesion({ mensajes }).map((e) => (e.tipo === 'SESION_MSG' ? { ...e, para_nombre: null } : e));
+  const texto = serializar(armarFoto({ ...base, ahoraMs: ahora, eventos: [...eventos, ...base.eventos].slice(0, 9) })).valor.toString('utf8');
+  assert.equal(validarFoto(texto).ok, true, 'el validador del servidor acepta la foto');
+  const vista = armarVista(JSON.parse(texto), ahora + 2 * 60000);
+  assert.equal(vista.ok, true, 'la página no rechaza toda la foto por un destino sin nombre');
+  assert.ok(vista.consola.filas.some((f) => /→ Sesión sin rol$/.test(f.frase)));
+  assert.ok(vista.mensajes.some((m) => m.para === 'Sesión sin rol'));
+});

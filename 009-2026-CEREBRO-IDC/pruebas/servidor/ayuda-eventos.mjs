@@ -28,7 +28,7 @@ export const fotoCon = (n) => {
  */
 export const VALIDAR_SIN_ESQUEMA = (texto) => ({ ok: true, foto: JSON.parse(texto) });
 
-/** Una foto de ~850 KB armada directo (NO valida para el esquema real): 200 eventos con un detalle de TEXTO_GRANDE caracteres que depende de `variante`. */
+/** Una foto de ~850 KB armada directo (NO valida para el esquema real): el maximo de eventos con un detalle de TEXTO_GRANDE caracteres que depende de `variante`. */
 export function fotoGrande(variante) {
   const foto = fotoObjeto();
   const base = foto.eventos.find((e) => e.tipo === 'MENSAJE');

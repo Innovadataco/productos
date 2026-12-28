@@ -69,7 +69,7 @@ test('cerebro-2: topes: el texto de sesión de cualquier largo se rechaza; la fe
     rechaza(conCambio((f) => { f.bandeja[0].cuerpo = 'ñ'.repeat(largo); }), 'CONDICION');
     // el tope de largo de la forma sigue primero (RANGO); dentro del tope, el texto es CONDICION
     rechaza(conCambio((f) => { f.eventos[5].detalle = 'm'.repeat(largo); }), largo > TOPES.texto ? 'RANGO' : 'CONDICION');
-    rechaza(conCambio((f) => { f.eventos[5].texto = 'm'.repeat(largo); }), largo > 300 ? 'RANGO' : 'CONDICION');
+    rechaza(conCambio((f) => { f.eventos[5].texto = 'm'.repeat(largo); }), largo > TOPES.titulo ? 'RANGO' : 'CONDICION');
     rechaza(conCambio((f) => { f.nodos.lider.ultima_texto = 'u'.repeat(largo); }), 'CONDICION');
   }
   pasa(conCambio((f) => { f.bandeja[0].fecha = 'f'.repeat(40); }));

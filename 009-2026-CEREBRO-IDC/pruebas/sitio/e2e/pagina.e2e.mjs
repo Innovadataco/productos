@@ -710,7 +710,7 @@ test('CONTENIDO · las filas de la consola no se abren: sin texto de sesión su 
     const detalles = await page.evaluate(() => [...document.querySelectorAll('#filas > li > div')].map((d) => d.textContent));
     assert.equal(detalles.every((d) => d === ''), true);
     const filas = await filasDeConsola(page);
-    assert.equal(filas.every((f) => f[3] === ''), true, 'ninguna fila lleva «· texto»');
+    assert.equal(filas.every((f) => f[3] === '' || f[3] === '· vigía'), true, 'ninguna fila lleva «· texto» de sesión (solo «vigía» de las caídas)');
   });
 });
 

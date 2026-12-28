@@ -7,6 +7,7 @@ import { crearMarcaDecide } from '../../recolector/marca-decide.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
 import { MINUTO_MS, HORA_MS, SEGUNDO_MS } from '../../recolector/constantes.mjs';
 import { congelar } from '../../recolector/resultado.mjs';
+import { TOPE_TITULO } from '../../recolector/texto.mjs';
 
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const C009 = '009-2026-CEREBRO-IDC';
@@ -237,7 +238,7 @@ test('eventos: a lo sumo 300, los mas nuevos; los titulos se cortan a 300 y lo l
   const antes = JSON.stringify(entrada);
   const { monitor, historial } = derivarMonitor({ leidos: entrada, tablero: [{ ...TABLERO[1], titulo: largo }], ahoraMs: AHORA });
   assert.equal(monitor.eventos[0].titulo, null, 'el evento no lleva titulo');
-  assert.equal(historial[0].titulo.length, 300, 'el historial privado conserva el tope');
+  assert.equal(historial[0].titulo.length, TOPE_TITULO, 'el historial privado conserva el tope');
   assert.equal(fila(monitor, 'i1').titulo.length, 300);
   assert.equal(JSON.stringify(entrada), antes);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
