@@ -83,12 +83,14 @@ function lineaAhora(registros, proyecto, ahoraMs) {
   };
 }
 
-/** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO. */
+/** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO, y si su etapa es REVISION vigente. */
 function filaDeDesarrollo(id, fila, { leidos, despliegues, version008, ahoraMs }) {
   const registros = leidos.sesiones.registros.filter((r) => r.proyecto === id);
   const estado = estadoDe(registros, commitsDe(leidos.commits.commits, id), ahoraMs);
   const etapa = etapaDe({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs });
-  return {
+  // «En revision» vigente = REVISION con senal de a lo sumo `ETAPA_VIGENTE_MIN` minutos, medida en ms (igual que el corte de `estadoRol`): no a los 60 min y unos segundos.
+  const enRevision = etapa.etapa === 'REVISION' && etapa.edadMs !== null && etapa.edadMs <= ETAPA_VIGENTE_MIN * MINUTO_MS;
+  const filaMonitor = {
     id,
     codigo: `[${id}]`,
     area: 'IDC',
@@ -101,6 +103,7 @@ function filaDeDesarrollo(id, fila, { leidos, despliegues, version008, ahoraMs }
     etapa: etapaConEdad(etapa),
     ahora: lineaAhora(registros, id, ahoraMs),
   };
+  return { fila: filaMonitor, enRevision };
 }
 
 /** Lista blanca: INV lleva su categoria cerrada, IDC el titulo fijo de su codigo (uno fuera de la lista, `null`) y CUALQUIER otra area `null`; el TABLERO no pone titulos. */
@@ -114,8 +117,8 @@ function tituloDeFila(fila) {
 function filaDelTablero(fila, n) {
   const numero = RE_NUMERO.exec(fila.codigo);
   return {
-    id: numero === null ? `${PREFIJO_AREA[fila.area] ?? 'x'}${n}` : numero[1],
-    codigo: fila.area === 'INV' ? '' : fila.codigo, // el codigo de una fila INV no sale: solo el id v<n>
+    id: numero === null || fila.area === 'INV' ? `${PREFIJO_AREA[fila.area] ?? 'x'}${n}` : numero[1], // una fila INV nunca publica su [ddd]
+    codigo: fila.area === 'INV' || numero === null ? '' : fila.codigo, // solo sale un codigo `[ddd]`; el de una fila INV no sale: solo el id v<n>
     area: fila.area,
     titulo: tituloDeFila(fila),
     estado: fila.estado,
@@ -141,9 +144,6 @@ function otrasFilas(tablero) {
   }
   return filas;
 }
-
-/** `en_revision`: los proyectos cuya etapa vigente (de hasta `ETAPA_VIGENTE_MIN` minutos) es REVISION. */
-const enRevision = (desarrollo) => desarrollo.filter((p) => p.etapa.valor === 'REVISION' && p.etapa.hace_min <= ETAPA_VIGENTE_MIN).length;
 
 /** El despliegue de [008] que da la salud (dato), como un despliegue mas atribuido a Inversiones; solo para la etapa, nunca para la foto ni los eventos. */
 const despliegue008 = ({ desplegadoMs }) => (typeof desplegadoMs === 'number' && Number.isFinite(desplegadoMs) ? [{ ms: desplegadoMs, producto: PRODUCTO_008 }] : []);
@@ -180,7 +180,8 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
   const salud = version008 ?? SIN_VERSION_008;
   const paraEtapa = [...despliegues, ...despliegue008(salud)];
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
-  const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues: paraEtapa, version008: salud, ahoraMs }));
+  const calculadas = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues: paraEtapa, version008: salud, ahoraMs }));
+  const desarrollo = calculadas.map((c) => c.fila);
   const proyectos = [...desarrollo, ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
   const roles = rolesTrabajando(leidos, ahoraMs);
   const derivados = derivarEventos({ leidos, despliegues, marcaDecide: marca, ahoraMs });
@@ -194,7 +195,7 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
       contadores: {
         trabajando: roles.length,
         trabajando_roles: roles.slice(0, MONITOR_TRABAJANDO_ROLES_MAX).map((rol) => NOMBRE_ROL[rol]),
-        en_revision: enRevision(desarrollo),
+        en_revision: calculadas.filter((c) => c.enRevision).length,
         decide_direccion: decideDe(leidos.bandeja, marca),
         agentes: enteroAcotado(desarrollo.reduce((suma, p) => suma + p.agentes, 0)),
       },

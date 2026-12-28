@@ -43,14 +43,14 @@ test('app: una tarea inactiva no tiene proxima y su ultima corrida se conserva',
   assert.deepEqual([p.activa, p.proxima, p.estado, p.ultima], [false, null, 'OK', '2027-01-15T07:03-05:00']);
 });
 
-test('app: una expresion invalida deja la fila con cron null (el texto no sale) y proxima null; una de formato valido pero fuera de rango sale tal cual', () => {
+test('app: una expresion invalida deja la fila con cron null (el texto no sale) y proxima null; una de formato valido pero fuera de rango tampoco sale (cron null: no es un canal de digitos)', () => {
   for (const malo of ['cada rato', '* * * *', '@daily', '', 'texto libre de la sesion']) {
     const r = deApp(app({ cronExpression: malo }));
     assert.equal(r.length, 1, malo);
     assert.deepEqual([r[0].cron, r[0].proxima, r[0].activa], [null, null, true], malo);
   }
   const [fuera] = deApp(app({ cronExpression: '61 * * * *' }));
-  assert.deepEqual([fuera.cron, fuera.proxima], ['61 * * * *', null]);
+  assert.deepEqual([fuera.cron, fuera.proxima], [null, null]);
 });
 
 test('app: un nombre fuera de la lista blanca sale «tarea n» (ni UUID, ni ruta, ni texto largo llegan) y uno de la lista sale tal cual', () => {

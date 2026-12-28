@@ -7,6 +7,12 @@ import { NOMBRES_ROL, NOMBRES_ROL_MONITOR } from './herramientas.mjs';
 /** Titulo de los proyectos de IDC que pueden salir en `monitor.json`, por codigo (lista fija en el codigo; el TABLERO no pone titulos). */
 export const TITULO_FIJO = Object.freeze({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
 
+/** Codigo de un proyecto: `[ddd]` o vacio (las filas INV y las sin codigo reconocido). El id: `ddd` o la letra de su area (i, c, v, x) y su numero de orden. */
+export const RE_CODIGO_PROYECTO = /^(\[[0-9]{3}\])?$/;
+export const RE_ID_PROYECTO = /^([0-9]{3}|[icvx][0-9]{1,3})$/;
+/** `eventos[].id`: `e` y 2 o 3 cifras (monitor-eventos) o `ca` y de 3 a 9 caracteres base 36 (monitor-alertas); nada que escriba una sesion. */
+export const RE_ID_EVENTO = /^(e[0-9]{2,3}|ca[0-9a-z]{3,9})$/;
+
 /** Valor constante del campo `esquema`. */
 export const MONITOR_VERSION = 'monitor-5';
 

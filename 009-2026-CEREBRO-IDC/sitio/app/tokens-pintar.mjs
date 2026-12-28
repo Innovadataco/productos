@@ -6,8 +6,12 @@
  */
 import { elemento, poner, atributo, fijarClase } from './dom.mjs';
 import { pintarAhora, pintarParcial } from './tokens-ahora.mjs';
+import { valorAhora } from './tokens-modelo.mjs';
 import { trazoChispa, DESPLAZA_PUNTA } from './tokens-modelo.mjs';
 import { CARGANDO } from './tokens-formato.mjs';
+
+/** Lo que no es una cifra («cargando», «calculando…», «sin dato») va en tipo chico y una línea, en la misma caja de alto fijo que la cifra (sin salto al llegar el número). */
+const MARCADOR = 'tk-sd';
 
 /** La curva de «Ahora»: línea, área y punta; sin dos lecturas no hay línea y sin ninguna no hay punta. @param {any} doc @param {readonly number[]} valores @param {boolean} hayDato */
 function pintarChispa(doc, valores, hayDato) {
@@ -32,12 +36,16 @@ function pintarChispa(doc, valores, hayDato) {
  * @param {readonly number[]} serie lecturas de «Ahora» de esta pestaña (en memoria)
  */
 export function pintarPanel(doc, panel, tokens, serie) {
-  pintarAhora(elemento(doc, 'tk-ahora'), tokens);
+  const ahora = elemento(doc, 'tk-ahora');
+  pintarAhora(ahora, tokens);
+  fijarClase(ahora, MARCADOR, valorAhora(tokens) === null); // «calculando…» y «sin dato» son marcador, no cifra
   pintarParcial(elemento(doc, 'tk-parcial'), tokens);
   pintarChispa(doc, serie, panel.estado === 'dato');
 }
 
 /** Hasta la primera lectura: «cargando», sin columnas ni cifras. @param {any} doc */
 export function pintarCargando(doc) {
-  poner(elemento(doc, 'tk-ahora'), CARGANDO);
+  const ahora = elemento(doc, 'tk-ahora');
+  poner(ahora, CARGANDO);
+  fijarClase(ahora, MARCADOR, true);
 }

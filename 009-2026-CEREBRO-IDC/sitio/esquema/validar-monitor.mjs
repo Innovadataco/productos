@@ -13,7 +13,7 @@ import {
   MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
   LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES,
-  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX, TOKENS_MINUTOS, RE_VERSION_CORTA, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE, TITULO_FIJO,
+  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX, TOKENS_MINUTOS, RE_VERSION_CORTA, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE, TITULO_FIJO, RE_CODIGO_PROYECTO, RE_ID_PROYECTO, RE_ID_EVENTO,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -48,7 +48,8 @@ const CONJUNTOS = new Map(Object.entries(LISTAS_MONITOR).map(([nombre, valores])
 const MONITOR_TOPE_ID = 12;
 const RE_DECIMAL_1 = /^[0-9]+(\.[0-9])?$/;
 
-const FORMATOS = Object.freeze({ generada: esGenerada, ...FORMATOS_FECHA, version_corta: (valor) => RE_VERSION_CORTA.test(valor) });
+const FORMATOS = Object.freeze({ generada: esGenerada, ...FORMATOS_FECHA, version_corta: (v) => RE_VERSION_CORTA.test(v),
+  id_proyecto: (v) => RE_ID_PROYECTO.test(v), codigo_proyecto: (v) => RE_CODIGO_PROYECTO.test(v), id_evento: (v) => RE_ID_EVENTO.test(v) });
 
 const lista = (nombre, nulo = false) => hoja('texto', { lista: nombre, nulo });
 const libre = (max, nulo = false) => hoja('texto', { max, nulo });
@@ -77,7 +78,7 @@ function revisarTituloEvento({ tipo, titulo }) {
 }
 
 const EVENTO_MONITOR = objeto({
-  id: libre(MONITOR_TOPE_ID),
+  id: formato('id_evento'),
   hace_min: entero(RANGOS_MONITOR.hace_min),
   proyecto: libre(MONITOR_TOPE_ID, true),
   tipo: lista('tipo_evento_monitor'),
@@ -126,8 +127,8 @@ function revisarAhora({ id, ahora }) {
 }
 
 const PROYECTO = objeto({
-  id: libre(MONITOR_TOPE_ID),
-  codigo: libre(MONITOR_TOPE_ID),
+  id: formato('id_proyecto'),
+  codigo: formato('codigo_proyecto'),
   area: lista('area'),
   titulo: libre(MONITOR_TOPE_TEXTO, true),
   estado: lista('estado_proyecto'),
