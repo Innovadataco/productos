@@ -40,6 +40,9 @@ const RE_FECHA_SUELTA = /(?<=^|[\s·(*])([0-9]{2})-(0[1-9]|1[0-2])(?=\s+(?:[01]?
 const RE_EN_PRODUCCION = /en produccion\s+([0-9a-f]{7,12})(?![0-9a-z])/;
 /** `dd-mm hh:mm` (hora de Bogota). */
 const RE_FECHA_HORA = /(?<![0-9a-z-])([0-9]{1,2})-(0[1-9]|1[0-2])\s+([01]?[0-9]|2[0-3]):([0-5][0-9])(?![0-9])/;
+const RE_FECHA_HORA_G = new RegExp(RE_FECHA_HORA.source, 'g');
+/** La `dd-mm hh:mm` que cierra el texto. */
+const RE_FECHA_HORA_FINAL = new RegExp(`${RE_FECHA_HORA.source}$`);
 const RE_INVISIBLES = /[\p{Cc}\p{Cf}]/gu;
 const RE_008 = /(?<![0-9])008(?![0-9])/;
 const CAMPOS = ['area', 'titulo', 'estado', 'fecha'];
@@ -137,11 +140,26 @@ function produccionDe(estado, ahoraMs) {
   const t = sinTildes(estado);
   const hex = RE_EN_PRODUCCION.exec(t);
   if (hex === null) return null;
-  const f = RE_FECHA_HORA.exec(t);
+  const f = fechaHoraDeProduccion(t.slice(0, hex.index), t.slice(hex.index + hex[0].length));
   const anio = Number(generada(ahoraMs).slice(0, 4));
   const dm = f === null ? null : { mes: Number(f[2]), dia: Number(f[1]) };
   const desdeMs = dm !== null && existe(anio, dm) ? instanteBogota({ anio, ...dm, hora: Number(f[3]), minuto: Number(f[4]) }) : null;
   return { hex: hex[1], desdeMs: desdeMs !== null && desdeMs <= ahoraMs ? desdeMs : null };
+}
+
+/**
+ * La `dd-mm hh:mm` que fecha el despliegue, atada al hex: la pegada justo antes de «en produccion» (`28-12 07:44: en produccion <hex>`), si no la
+ * primera que va DESPUES del hex y, si no, la ultima del mismo segmento (hasta « · ») antes de el.
+ * @param {string} antes lo que precede a «en produccion» @param {string} despues lo que sigue al hex
+ * @returns {RegExpExecArray|null}
+ */
+function fechaHoraDeProduccion(antes, despues) {
+  const pegada = RE_FECHA_HORA_FINAL.exec(antes.replace(/[\s:*·(,;.\u2013\u2014-]+$/u, ''));
+  if (pegada !== null) return pegada;
+  const siguiente = RE_FECHA_HORA.exec(despues);
+  if (siguiente !== null) return siguiente;
+  const segmento = antes.slice(antes.includes(' · ') ? antes.lastIndexOf(' · ') + 3 : 0);
+  return [...segmento.matchAll(RE_FECHA_HORA_G)].at(-1) ?? null;
 }
 
 /** @returns {{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null}|null} la fila de datos; `null` si no se entiende */
@@ -151,7 +169,7 @@ function filaDe(celdas, col, hoy, ahoraMs) {
   if (iniciativa === null) return null;
   const area = dato('area').toUpperCase();
   const hito = fechaDe(dato('fecha'), Number(hoy.slice(0, 4)));
-  const produccion = iniciativa.codigo === '[008]' && area !== 'INV' ? produccionDe(dato('estado'), ahoraMs) : null;
+  const produccion = iniciativa.codigo === '[008]' && area === 'IDC' ? produccionDe(dato('estado'), ahoraMs) : null;
   return {
     ...iniciativa, area: AREAS.includes(area) ? area : AREA_DESCONOCIDA, estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? (hito !== null && hito > hoy ? null : hito), hito,
     ...(produccion === null ? {} : { produccion }),

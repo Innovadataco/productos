@@ -38,7 +38,7 @@ test('fecha en la celda: una fecha futura o inexistente no cuenta y NO retrocede
   });
 
 test('fecha en la celda: rangos y numeros con guion al medio no son fechas («3-10 agentes», «v1.2-10», «$5-12 M», «1.5-11», «#12-03»)', () => {
-  for (const estado of ['Texto previo, 3-10 agentes', 'version v1.2-10 lista', 'costo $5-12 M', 'ratio 1.5-11 medido', 'ticket #12-03 abierto', 'entre 12-03 y 12-04 filas']) {
+  for (const estado of ['vence 30-12 y mas', 'entrega 15-01 prevista', 'Texto previo, 3-10 agentes', 'version v1.2-10 lista', 'costo $5-12 M', 'ratio 1.5-11 medido', 'ticket #12-03 abierto', 'entre 12-03 y 12-04 filas']) {
     assert.equal(unica(estado).fecha, HITO_PRUEBA, estado);
   }
 });

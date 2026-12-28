@@ -92,3 +92,26 @@ test('de punta a punta: con TABLERO + version + derivarMonitor la etapa de [008]
     assert.equal(fs.readFileSync(path.join(dir, ARCHIVO_VERSION_008), 'utf8').includes(FRASE_INTERNA), false);
   });
 });
+
+// ---- la hora de produccion se ata al hex (decision de Fabrica tras la revision delta 2) ----
+const desde = (estado) => confirmacionDe(estado)?.desdeMs ?? null;
+const HORA_PRUEBA_1 = instanteBogota({ anio: 2026, mes: 12, dia: 27, hora: 10, minuto: 30 });
+
+test('la hora es la primera dd-mm hh:mm DESPUES de «en produccion <hex>»; si no hay, la que lo precede', () => {
+  assert.equal(desde(`bloqueo 20-12 09:00 aviso. en producción \`${HEX}\` 27-12 10:30`), HORA_PRUEBA_1, 'la de despues del hex, no la de 20-12');
+  assert.equal(desde(`**Prioridad** · 28-12 07:44: en producción \`${HEX}\` y detalle`), DESPLIEGUE, 'la que va antes y pegada al hex');
+});
+
+test('la hora que precede y esta pegada al hex manda sobre una fecha con hora que aparece mas tarde en la celda', () => {
+  assert.equal(desde(`**Prioridad** · 28-12 07:44: en producción \`${HEX}\`; antes 27-12 18:00 otra cosa`), DESPLIEGUE);
+});
+
+test('una hora que precede al hex pero en otro segmento (« · ») no se toma', () => {
+  assert.equal(desde(`28-12 07:44 aviso suelto · en producción \`${HEX}\` sin hora propia`), null);
+});
+
+test('solo la fila [008] de area IDC lleva `produccion`: una fila CGR con el mismo texto no la lleva', () => {
+  const t = ['# TABLERO ficticio', '', CABECERA, `| CGR | [008] Inversiones de ejemplo | ${estado008(HEX, '28-12 07:44')} | Hito | 10-12 | — | x |`].join('\n');
+  const f = parsearTablero(t, { ahoraMs: AHORA }).find((x) => x.codigo === '[008]');
+  assert.equal(f?.produccion, undefined);
+});

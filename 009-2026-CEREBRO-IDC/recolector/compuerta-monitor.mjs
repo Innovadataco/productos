@@ -66,7 +66,7 @@ async function leerTokensSeguro(deps, ahoraMs, leidos) {
 
 /** Lo que el TABLERO dice del despliegue de [008] (`{hex, desdeMs}`, dato interno: solo va a `version-008.mjs`, nunca al monitor) o `null`. */
 function confirmacionDe(tablero) {
-  const fila = tablero.find((f) => f?.codigo === '[008]' && f.area !== 'INV' && f.produccion !== undefined);
+  const fila = tablero.find((f) => f?.codigo === '[008]' && f.area === 'IDC' && f.produccion !== undefined);
   return fila === undefined ? null : { hex: fila.produccion?.hex, desdeMs: fila.produccion?.desdeMs };
 }
 
