@@ -141,6 +141,9 @@ export const TEXTOS_EVENTO = congelar({
 });
 
 const RE_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+/** La fecha que escribe la BANDEJA: `dd-mm` o `aaaa-mm-dd`, con ` hh:mm` opcional; ningun otro texto. */
+const DIA_MES = '(0[1-9]|[12][0-9]|3[01])-(0[1-9]|1[0-2])';
+const RE_FECHA_BANDEJA = new RegExp(`^(?:[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])|${DIA_MES})(?: ([01][0-9]|2[0-3]):[0-5][0-9])?$`);
 const RE_GENERADA = /^([0-9]{4})-(0[1-9]|1[0-2])-([0-9]{2})T([01][0-9]|2[0-3]):[0-5][0-9]-05:00$/;
 const DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -151,6 +154,15 @@ const DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  */
 export function esHora(valor) {
   return typeof valor === 'string' && RE_HORA.test(valor);
+}
+
+/**
+ * ¿Es la fecha de un ítem de la BANDEJA en uno de sus formatos reales (`dd-mm`, `dd-mm hh:mm`, `aaaa-mm-dd`, `aaaa-mm-dd hh:mm`)?
+ * @param {unknown} valor
+ * @returns {boolean}
+ */
+export function esFechaBandeja(valor) {
+  return typeof valor === 'string' && RE_FECHA_BANDEJA.test(valor);
 }
 
 const esBisiesto = (a) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;

@@ -9,7 +9,7 @@ import { comprobarEsquema, ESTRUCTURA } from '../../sitio/esquema/validar.mjs';
 import { LISTAS, RANGOS, CONDICIONAL } from '../../sitio/esquema/esquema.mjs';
 
 const ORIGEN = new URL('../../sitio/esquema/', import.meta.url);
-const FORMATOS = Object.freeze({ hora: () => true, generada: () => true });
+const FORMATOS = Object.freeze({ hora: () => true, generada: () => true, fecha_bandeja: () => true });
 const real = () => ({ descripcion: ESTRUCTURA, listas: LISTAS, rangos: RANGOS, condicional: CONDICIONAL, formatos: FORMATOS });
 const con = (cambios) => ({ ...real(), ...cambios });
 const raizCon = (campo) => ({ k: 'objeto', campos: { x: campo } });

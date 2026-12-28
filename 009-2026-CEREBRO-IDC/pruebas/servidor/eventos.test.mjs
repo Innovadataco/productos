@@ -7,7 +7,7 @@ import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { lineaAviso } from '../../servidor/canal.mjs';
 import { ID_MAX } from '../../servidor/flujo.mjs';
 import { NOMBRES_ENCABEZADOS } from '../../servidor/constantes.mjs';
-import { FOTO_BASE, VIGILANTE_QUIETO, abrirFlujo, escribirFoto, fotoCon, fotoObjeto, hasta } from './ayuda-eventos.mjs';
+import { FOTO_BASE, VIGILANTE_QUIETO, abrirFlujo, escribirFoto, fechaCon, fotoCon, fotoObjeto, hasta } from './ayuda-eventos.mjs';
 import { conServidor, encabezadosEsperados, pedir } from './ayuda.mjs';
 
 const ARCHIVOS = { 'index.html': '<h1>inicio</h1>', 'foto.json': FOTO_BASE };
@@ -90,7 +90,7 @@ test('un cambio llega como delta con id 1 y aplicar + validarFoto lo aceptan', a
   assert.equal(aplicado.ok, true);
   const validada = validarFoto(JSON.stringify(aplicado.foto));
   assert.equal(validada.ok, true);
-  assert.equal(validada.foto.bandeja[0].fecha, 'cambio inventado 1');
+  assert.equal(validada.foto.bandeja[0].fecha, fechaCon(1));
   assert.deepEqual(aplicado.foto, JSON.parse(JSON.stringify(validarFoto(fotoCon(1)).foto)));
 });
 
@@ -194,7 +194,7 @@ test('conexión nueva tras varios cambios: recibe foto con el id vigente y Last-
     const [primero] = await ver(f, 1);
     assert.equal(primero.evento, 'foto', JSON.stringify(cabeceras));
     assert.equal(primero.id, '2', JSON.stringify(cabeceras));
-    assert.equal(JSON.parse(primero.data).bandeja[0].fecha, 'cambio inventado 2');
+    assert.equal(JSON.parse(primero.data).bandeja[0].fecha, fechaCon(2));
   }
 });
 

@@ -99,8 +99,8 @@ const EVENTO_MONITOR = objeto({
   proyecto: libre(MONITOR_TOPE_ID, true),
   tipo: lista('tipo_evento_monitor'),
   titulo: libre(MONITOR_TOPE_TEXTO, true),
-  de: libre(MONITOR_TOPE_HERRAMIENTA, true),
-  para: libre(MONITOR_TOPE_HERRAMIENTA, true),
+  de: lista('nombre_rol_monitor', true),
+  para: lista('nombre_rol_monitor', true),
   origen: lista('origen'),
 }, revisarTituloEvento);
 
@@ -146,7 +146,7 @@ const PROYECTO = objeto({
   agentes: entero(RANGOS_MONITOR.conteo),
   etapa: objeto({ valor: lista('etapa_valor', true), origen: lista('origen') }),
   ahora: Object.freeze({
-    ...objeto({ rol: libre(MONITOR_TOPE_HERRAMIENTA, true), herramienta: libre(MONITOR_TOPE_HERRAMIENTA, true), objetivo: libre(MONITOR_TOPE_TEXTO, true), origen: lista('origen') }),
+    ...objeto({ rol: lista('nombre_rol', true), herramienta: libre(MONITOR_TOPE_HERRAMIENTA, true), objetivo: libre(MONITOR_TOPE_TEXTO, true), origen: lista('origen') }),
     nulo: true,
   }),
 }, (p) => {

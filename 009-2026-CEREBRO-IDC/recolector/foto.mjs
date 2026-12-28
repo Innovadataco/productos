@@ -14,11 +14,9 @@ import { INTEGRACIONES } from './integraciones.mjs';
 import { TAREAS } from './tareas.mjs';
 import { generada, horaBogota } from './tiempo.mjs';
 import { congelar, ok, falla } from './resultado.mjs';
-import { cortar } from './texto.mjs';
-import { TAMANO_MAX_BYTES } from '../sitio/esquema/esquema.mjs';
+import { TAMANO_MAX_BYTES, esFechaBandeja } from '../sitio/esquema/esquema.mjs';
 
 const ESQUEMA = 'cerebro-2';
-const TOPE_FECHA = 40;
 
 /** El sha de un DESPLIEGUE: el unico texto de un evento que llega a la foto, con su patron fijo (12 hex y la marca de produccion). */
 const RE_SHA_DESPLIEGUE = /^[0-9a-f]{12}( · EN PRODUCCIÓN)?$/;
@@ -80,8 +78,8 @@ function armarNodos({
  * @param {{de: string|null, para: string|null, fecha: string, titulo: string, cuerpo: string}} i item abierto
  * @returns {object} el item de la foto, sin la clave interna
  */
-const itemDeFoto = (i) => ({
-  de: i.de, para: i.para, fecha: cortar(i.fecha, TOPE_FECHA), titulo: null, cuerpo: null,
+export const itemDeFoto = (i) => ({
+  de: i.de, para: i.para, fecha: esFechaBandeja(i.fecha) ? i.fecha : null, titulo: null, cuerpo: null,
 });
 
 /**

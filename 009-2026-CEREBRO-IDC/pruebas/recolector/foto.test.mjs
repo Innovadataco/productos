@@ -6,7 +6,6 @@ import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { MAXIMO_EVENTOS_FOTO, TOPE_BANDEJA_ABIERTOS, MINUTO_MS } from '../../recolector/constantes.mjs';
 import { AHORA, CUERPO, ev, NUL, accion, entradaFicticia } from './apoyo/foto-ficticia.mjs';
 import { TOPE_TEXTO } from '../../recolector/texto.mjs';
-import { TOPES } from '../../sitio/esquema/esquema.mjs';
 
 /** La foto ficticia de pruebas/fixtures, reconstruida desde las entradas del armador. */
 const FICTICIA = JSON.parse(fs.readFileSync(new URL('../fixtures/foto.ficticio.json', import.meta.url), 'utf8'));
@@ -42,7 +41,7 @@ test('foto: bandejaAbiertos manda sobre el largo de la lista (la lista sale con 
   assert.equal(armarFoto(entrada({ bandeja: [], bandejaAbiertos: 5 })).cabecera.bandeja_abiertos, 5);
 });
 
-test('foto: ningún texto de sesión o BANDEJA sale, de cualquier largo y con sustituto suelto; la fecha se corta a 40', () => {
+test('foto: ningún texto de sesión o BANDEJA sale, de cualquier largo y con sustituto suelto; una fecha fuera del formato de la BANDEJA sale null', () => {
   const foto = armarFoto(entrada({
     acciones: { lider: accion('10:19', `${'u'.repeat(400)}\ud800`) },
     bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: 'f'.repeat(60), titulo: 't'.repeat(400), cuerpo: 'c'.repeat(TOPE_TEXTO + 500) }],
@@ -50,7 +49,7 @@ test('foto: ningún texto de sesión o BANDEJA sale, de cualquier largo y con su
   assert.equal(foto.nodos.lider.ultima_texto, null);
   assert.equal(foto.nodos.lider.ultima_hora, '10:19', 'la hora de la ultima accion se conserva');
   assert.deepEqual([foto.bandeja[0].titulo, foto.bandeja[0].cuerpo], [null, null]);
-  assert.equal(foto.bandeja[0].fecha.length, 40);
+  assert.equal(foto.bandeja[0].fecha, null);
   assert.equal(validarFoto(serializar(foto).valor.toString('utf8')).ok, true);
 });
 
@@ -105,29 +104,24 @@ test('serializar: devuelve un Buffer UTF-8 real (tildes y comillas sin \\u), JSO
   assert.ok(Buffer.isBuffer(r.valor));
   const texto = r.valor.toString('utf8');
   assert.match(texto, /Fábrica Cerebro/);
-  const conFecha = serializar(armarFoto(entrada({ bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: 'ñandú «x»', titulo: 't', cuerpo: 'c' }] }))).valor.toString('utf8');
-  assert.match(conFecha, /«x»/);
   assert.equal(texto.includes('\\u00'), false, 'sin escapes de tildes');
-  assert.ok(Buffer.from(conFecha, 'utf8').includes(Buffer.from('ñ', 'utf8')));
+  assert.ok(r.valor.includes(Buffer.from('á', 'utf8')));
   assert.ok(texto.endsWith('\n'));
   assert.equal(texto.indexOf('\n', 0), texto.indexOf('\n'));
   assert.deepEqual(JSON.parse(texto), FICTICIA);
   assert.ok(Object.isFrozen(r));
 });
 
-test('serializar: un texto con comillas, barra invertida, salto de línea o <script> se escapa como JSON y vuelve igual', () => {
-  const duro = 'a"b\\c\nd\te <script>x</script> \u0000 😀 café';
-  // la fecha de la bandeja es el unico texto libre que queda en la foto
-  const foto = armarFoto(entrada({ bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: duro.replace('\u0000', ''), titulo: 't', cuerpo: 'c' }] }));
-  const r = serializar(foto);
+test('serializar: un texto con comillas, barra invertida, salto de línea o <script> se escapa como JSON y vuelve igual (y el validador lo rechaza)', () => {
+  const duro = 'a"b\\c\nd\te <script>x</script> 😀 café';
+  // ningun campo de la foto admite ya texto libre: el mecanismo de serializar se prueba con un valor puesto a mano en la fecha
+  const foto = armarFoto(entrada({ bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: '15-01', titulo: 't', cuerpo: 'c' }] }));
+  const r = serializar({ ...foto, bandeja: [{ ...foto.bandeja[0], fecha: duro }] });
   assert.equal(r.ok, true);
   const texto = r.valor.toString('utf8');
   assert.equal(texto.indexOf('\n'), texto.length - 1, 'una sola línea física');
-  const esperado = duro.replace('\u0000', '').slice(0, TOPES.fecha);
-  assert.equal(JSON.parse(texto).bandeja[0].fecha, esperado);
-  const v = validarFoto(texto);
-  assert.equal(v.ok, true);
-  assert.equal(v.foto.bandeja[0].fecha, esperado);
+  assert.equal(JSON.parse(texto).bandeja[0].fecha, duro);
+  assert.equal(validarFoto(texto).codigo, 'FORMATO', 'el escape es JSON valido; lo que rechaza es el formato de la fecha');
 });
 
 test('serializar: la misma foto da siempre los mismos bytes', () => {

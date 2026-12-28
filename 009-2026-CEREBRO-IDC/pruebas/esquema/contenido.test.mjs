@@ -63,7 +63,7 @@ test('cerebro-2: tipo malo en un texto libre (número, objeto, arreglo, booleano
   rechaza(conCambio((f) => { f.bandeja = {}; }), 'TIPO');
 });
 
-test('cerebro-2: topes: el texto de sesión de cualquier largo se rechaza; la fecha y el nombre de rol conservan su tope', () => {
+test('cerebro-2: topes: el texto de sesión de cualquier largo se rechaza; la fecha solo con su formato y el nombre de rol con su tope', () => {
   for (const largo of [1, TOPES.titulo, TOPES.titulo + 1, TOPES.texto, TOPES.texto + 1]) {
     rechaza(conCambio((f) => { f.bandeja[0].titulo = 'a'.repeat(largo); }), 'CONDICION');
     rechaza(conCambio((f) => { f.bandeja[0].cuerpo = 'ñ'.repeat(largo); }), 'CONDICION');
@@ -72,8 +72,8 @@ test('cerebro-2: topes: el texto de sesión de cualquier largo se rechaza; la fe
     rechaza(conCambio((f) => { f.eventos[5].texto = 'm'.repeat(largo); }), largo > TOPES.titulo ? 'RANGO' : 'CONDICION');
     rechaza(conCambio((f) => { f.nodos.lider.ultima_texto = 'u'.repeat(largo); }), 'CONDICION');
   }
-  pasa(conCambio((f) => { f.bandeja[0].fecha = 'f'.repeat(40); }));
-  rechaza(conCambio((f) => { f.bandeja[0].fecha = 'f'.repeat(41); }), 'RANGO');
+  pasa(conCambio((f) => { f.bandeja[0].fecha = '2027-12-31 23:59'; })); // la fecha ya no es texto libre: solo el formato de la BANDEJA
+  rechaza(conCambio((f) => { f.bandeja[0].fecha = 'f'.repeat(40); }), 'FORMATO');
   rechaza(conCambio((f) => { f.eventos[2].para_nombre = 'p'.repeat(81); }), 'RANGO');
   rechaza(conCambio((f) => { f.eventos[2].para_nombre = 'Sin identificar'; }), 'CONDICION'); // solo nombres de rol
 });
@@ -156,9 +156,10 @@ test('cerebro-2: una clave de más o de menos en la bandeja o en el nodo -> CAMP
 
 test('cerebro-2: JSON estricto: escape inválido, control crudo o sustituto suelto -> JSON (se prueba en la fecha de la bandeja, único texto libre que queda)', () => {
   const base = fotoTexto().replace('"fecha": "17-12 09:58"', '"fecha": "17-12 Revisar el plan"');
+  pasa(fotoTexto().replace('17-12 09:58', '17-12 09\\u003a58')); // un escape valido decodifica y llega a una fecha valida
   rechaza(base.replace('Revisar el plan', 'Revisar\\x el plan'), 'JSON');
   rechaza(base.replace('Revisar el plan', 'Revisar\u0001 el plan'), 'JSON');
   rechaza(base.replace('Revisar el plan', 'Revisar \\ud800 el plan'), 'JSON');
   rechaza(base.replace('Revisar el plan', 'Revisar \\u12 el plan'), 'JSON');
-  pasa(base.replace('Revisar el plan', 'Revisar \\ud83d\\ude42 el plan'));
+  rechaza(base.replace('Revisar el plan', 'Revisar \\ud83d\\ude42 el plan'), 'FORMATO'); // el par sustituto valido pasa el JSON y cae en el formato
 });

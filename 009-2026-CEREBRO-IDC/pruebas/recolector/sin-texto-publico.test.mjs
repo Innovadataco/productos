@@ -243,3 +243,37 @@ test('fuente-tablero: un area desconocida no hereda IDC (que conserva su titulo)
   assert.equal(JSON.stringify(monitor).includes('MARCA'), false);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
 });
+
+// ---- revisores: fecha de la BANDEJA con su formato real, y roles del monitor de lista cerrada ----
+const FECHAS_REALES = ['15-01', '15-01 09:30', '2027-01-15 09:30', '2027-01-15'];
+const FECHAS_LIBRES = ['MARCA-FECHA-7Q', 'ayer por la tarde', '15-01 MARCA', '15/01', '15-01 9:30', '32-13', '15-01 25:61', '15-01 09:30 MARCA', ''];
+
+test('esquema: bandeja[].fecha solo con el formato real de la BANDEJA (dd-mm, dd-mm hh:mm, aaaa-mm-dd hh:mm) o null', () => {
+  const con = (fecha) => { const f = clonar(FOTO_BASE); f.bandeja[0].fecha = fecha; return validarFoto(JSON.stringify(f)).ok; };
+  for (const ok of [...FECHAS_REALES, null]) assert.equal(con(ok), true, String(ok));
+  for (const mal of FECHAS_LIBRES) assert.equal(con(mal), false, mal);
+});
+
+test('armador: bandeja[].fecha sale solo si cumple el formato; texto libre en la fecha sale null', async () => {
+  const { itemDeFoto } = await import('../../recolector/foto.mjs');
+  const item = (fecha) => ({ de: null, para: 'lider', clave: 'k', fecha, titulo: 'x', cuerpo: 'y' });
+  for (const ok of FECHAS_REALES) assert.equal(itemDeFoto(item(ok)).fecha, ok, ok);
+  for (const mal of FECHAS_LIBRES) assert.equal(itemDeFoto(item(mal)).fecha, null, mal);
+});
+
+const monitorConEvento = (campo, valor) => validarMonitor(monitorCon((m) => ({ ...m, eventos: [{ ...eventoMonitor('MENSAJE', null), [campo]: valor }] }))).ok;
+const monitorConAhora = (rol) => validarMonitor(monitorCon((m) => ({
+  ...m, proyectos: m.proyectos.map((p) => (p.id === '009' ? { ...p, ahora: { rol, herramienta: 'Edit', objetivo: null, origen: 'dato' } } : p)),
+}))).ok;
+
+for (const campo of ['de', 'para']) {
+  test(`esquema monitor: eventos[].${campo} solo nombre de rol de la lista cerrada, Otras o null`, () => {
+    for (const ok of [...Object.values(NOMBRE_ROL), 'Otras', null]) assert.equal(monitorConEvento(campo, ok), true, String(ok));
+    for (const mal of ['MARCA-ROL-7Q', 'sesion s-dev', 'ceo_idc', 'Dev Cualquiera']) assert.equal(monitorConEvento(campo, mal), false, mal);
+  });
+}
+
+test('esquema monitor: proyectos[].ahora.rol solo nombre de rol de la lista cerrada o null', () => {
+  for (const ok of [...Object.values(NOMBRE_ROL), null]) assert.equal(monitorConAhora(ok), true, String(ok));
+  for (const mal of ['MARCA-ROL-7Q', 'sesion s-dev', 'Otras', 'desarrollo_cerebro']) assert.equal(monitorConAhora(mal), false, mal);
+});

@@ -6,7 +6,7 @@ import { analizar } from './json-estricto.mjs';
 import { esHerramientaPublica, esNumeroPublico, NOMBRES_ROL } from './herramientas.mjs';
 import {
   ESQUEMA_VERSION, LISTAS, RANGOS, EVENTOS_MAX, CONDICIONAL, TEXTOS_EVENTO, TOPES, TAMANO_MAX_BYTES,
-  esHora, esGenerada,
+  esHora, esGenerada, esFechaBandeja,
 } from './esquema.mjs';
 
 /** Códigos de rechazo del contrato. */
@@ -38,7 +38,7 @@ const objeto = (campos, verificar) => Object.freeze({ k: 'objeto', campos: Objec
 const arreglo = (item, max) => Object.freeze({ k: 'arreglo', item, max });
 
 const CONJUNTOS = new Map(Object.entries(LISTAS).map(([nombre, valores]) => [nombre, new Set(valores)]));
-const FORMATOS = Object.freeze({ hora: esHora, generada: esGenerada });
+const FORMATOS = Object.freeze({ hora: esHora, generada: esGenerada, fecha_bandeja: esFechaBandeja });
 
 /** Esquema condicional (§4.2): `de`, `para`, `repo`, `producto` y `cantidad` según el `tipo`. */
 function revisarCondicion(evento) {
@@ -128,7 +128,7 @@ const EVENTO = objeto({
 const ITEM_BANDEJA = objeto({
   de: rolDe(true),
   para: rolDe(true),
-  fecha: textoLibre(TOPES.fecha),
+  fecha: hoja('texto', { nulo: true, formato: 'fecha_bandeja' }),
   titulo: soloNulo(TOPES.titulo),
   cuerpo: soloNulo(TOPES.texto),
 });

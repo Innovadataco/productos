@@ -76,7 +76,7 @@ test('delta: es puro: no cambia a, b ni la foto ni el delta; el resultado es nue
 test('delta: el resultado, serializado, pasa por validarFoto igual que la foto de b', () => {
   const a = fotoObjeto();
   const b = fotoObjeto();
-  b.bandeja[0].fecha = 'Fecha con <b> y ñ'; // el texto de sesión ya no viaja: el delta se prueba con el texto que queda (la fecha)
+  b.bandeja[0].fecha = '2027-01-15 09:30'; // el texto de sesión ya no viaja: el delta se prueba con la fecha, que conserva su formato
   const r = aplicar(a, diferencia(a, b));
   const v = validarFoto(JSON.stringify(r.foto));
   assert.equal(v.ok, true);

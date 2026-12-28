@@ -72,7 +72,8 @@ function eventoValido(ev) {
   const reglas = buscar(REGLAS_EVENTO, ev.tipo);
   if (reglas === undefined) return false;
   // Privacidad: un mensaje entre sesiones es solo la flecha; con texto o detalle no es un evento valido.
-  if (ev.tipo === 'SESION_MSG' && (typeof ev.para_nombre !== 'string' || !SIN_CONTENIDO.every((campo) => ev[campo] === null))) return false;
+  // `para_nombre` puede ser null (el destino no es un rol y su nombre no viaja): armarFrase dice «Sesión sin rol».
+  if (ev.tipo === 'SESION_MSG' && !SIN_CONTENIDO.every((campo) => ev[campo] === null)) return false;
   if (ev.tipo === 'INTEGRACION' && ev.texto !== null) return false;
   if (ev.tipo === 'DESPLIEGUE' && (ev.detalle !== null || typeof ev.texto !== 'string' || !RE_DESPLIEGUE.test(ev.texto))) return false;
   return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));

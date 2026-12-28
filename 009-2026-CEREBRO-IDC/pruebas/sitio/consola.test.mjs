@@ -195,6 +195,12 @@ test('SESION_MSG: solo «de → para» (rol o nombre sin resolver), la hora y el
   assert.deepEqual(Object.keys(v.mensajes[0]).sort(), ['de', 'hora', 'para'], 'un mensaje de la lista no tiene campo de texto');
 });
 
+test('SESION_MSG con para_nombre null (el destino no es un rol y su nombre no viaja): se acepta y dice «Sesión sin rol»; antes rechazaba toda la foto', () => {
+  const v = vistaConEventos([evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: null })]);
+  assert.equal(v.consola.filas[0].frase, 'Líder de Fábrica → Sesión sin rol');
+  assert.equal(v.mensajes[0].para, 'Sesión sin rol');
+});
+
 test('SESION_MSG sin destino resuelto y sin para_nombre: «Sesión sin rol», sin inventar un nombre', () => {
   const v = vistaConEventos([
     evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: '' }),
@@ -208,7 +214,6 @@ test('SESION_MSG sin destino resuelto y sin para_nombre: «Sesión sin rol», si
 test('tipos nuevos: SESION_MSG con herramienta, SESION sin rol o con destino, y claves de más, se rechazan', () => {
   const malos = [
     evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', herramienta: 'x' }),
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: 'lider' }),
     evento({ tipo: 'SESION_MSG', de: 'lider', para: 'Libre', para_nombre: 'x' }),
     evento({ tipo: 'SESION', de: null }),
     evento({ tipo: 'SESION', de: 'lider', para: 'github' }),

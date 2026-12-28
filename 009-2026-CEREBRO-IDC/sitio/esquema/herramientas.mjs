@@ -69,6 +69,12 @@ export const AGENTES_ECC = congelar(new Set([
 /** Nombre visible de cada rol (el de `NOMBRE_ROL` del recolector; una prueba los cruza). */
 export const NOMBRES_ROL = congelar(['CEO IDC', 'Líder de Fábrica', 'Fábrica PI', 'Desarrollo PI', 'Fábrica Inv', 'Desarrollo Inv', 'Fábrica Cerebro', 'Desarrollo Cerebro']);
 
+/** El nombre del grupo de roles sin nombre propio (consumo de «otras»): unico valor fuera de `NOMBRES_ROL` que admite un rol del monitor. */
+export const ROL_OTRAS = 'Otras';
+
+/** Nombres que puede llevar un campo de rol del monitor (`de`, `para`, `ahora.rol`): los de rol y `Otras` (alertas de consumo). */
+export const NOMBRES_ROL_MONITOR = congelar([...NOMBRES_ROL, ROL_OTRAS]);
+
 /** Herramientas de Claude Code (nombres fijos del producto). */
 export const HERRAMIENTAS_CLAUDE = conjunto(
   'Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'Grep', 'Glob', 'Agent', 'Task', 'Skill', 'SendMessage', 'TodoWrite',

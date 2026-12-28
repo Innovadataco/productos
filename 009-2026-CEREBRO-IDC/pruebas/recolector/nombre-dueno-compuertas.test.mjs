@@ -129,9 +129,9 @@ test('compuerta con limpiaNombre y el validador real: ninguna variante del nombr
     const esperado = variante === 'ZELTRION' ? 'DIRECCI\u00d3N' : 'Direcci\u00f3n';
     for (const ruta of antes) assert.ok(rutas(limpia.foto).get(ruta).includes(esperado), `${variante} en ${ruta}`);
   }
-  // la foto se sirve sin login: de las claves que eran texto libre solo `fecha` puede traer el nombre sembrado (las demas van null o de lista
-  // cerrada); la limpieza cubre esa clave, y ninguna otra clave lo recibe ni sin limpiar
-  assert.deepEqual([...claves], ['/bandeja/#/fecha']);
+  // la foto se sirve sin login y ya no tiene ningun texto libre (fecha solo con su formato; lo demas, null o de lista cerrada): el nombre
+  // sembrado en todas las fuentes no llega a ninguna clave, ni siquiera sin limpiar. La limpieza de las compuertas sigue cableada (ver el monitor).
+  assert.deepEqual([...claves], []);
 });
 
 test('compuerta: un texto de largo igual al tope con el nombre al final se sigue entregando, ya limpio y sin pasar el tope', async () => {
@@ -140,7 +140,7 @@ test('compuerta: un texto de largo igual al tope con el nombre al final se sigue
   const leidos = leidosFoto(undefined, { tope });
   const sin = await correrFoto(leidos);
   assert.equal(sin.r.ok, true, 'el texto del tope exacto es valido sin limpiar');
-  assert.deepEqual(conNombre(sin.foto), ['/bandeja/0/fecha'], 'sin limpiar, el nombre solo llega por la fecha de la bandeja');
+  assert.deepEqual(conNombre(sin.foto), [], 'la foto ya no trae texto libre: el nombre no llega ni sin limpiar');
   const { r, visto, foto } = await correrFoto(leidos, { limpiaNombre: LIMPIA });
   assert.equal(r.ok, true, 'el reemplazo, mas largo, no hace que el validador lo rechace');
   assert.equal(visto.entregado.length, 1);
@@ -159,7 +159,7 @@ test('compuerta sin limpiaNombre (ausente, null o undefined): los bytes son los 
     const { r } = await correrFoto(leidos, extra);
     assert.equal(r.ok, true);
     assert.ok(r.valor.bytes.equals(esperados), JSON.stringify(extra));
-    assert.equal(conNombre(JSON.parse(esperados.toString('utf8'))).length > 0, true, 'sin la opcion el nombre sigue');
+    assert.equal(conNombre(JSON.parse(esperados.toString('utf8'))).length, 0, 'la foto no lleva texto libre: tampoco sin la opcion');
   }
 });
 

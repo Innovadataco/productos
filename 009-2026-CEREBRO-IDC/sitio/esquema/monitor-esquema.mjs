@@ -2,6 +2,8 @@
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
+import { NOMBRES_ROL, NOMBRES_ROL_MONITOR } from './herramientas.mjs';
+
 /** Valor constante del campo `esquema`. */
 export const MONITOR_VERSION = 'monitor-4';
 
@@ -59,6 +61,9 @@ export const LISTAS_MONITOR = Object.freeze({
   ceo_estado: Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']),
   tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']),
   rol_tokens: ROLES_TOKENS,
+  // los campos de rol que se sirven (`de`, `para`, `ahora.rol`) llevan el nombre del rol, nunca texto libre
+  nombre_rol: NOMBRES_ROL,
+  nombre_rol_monitor: NOMBRES_ROL_MONITOR,
   estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
   // contrato monitor-4: lo único que cuentan los tokens es Claude Code de este Mac
   fuente_tokens: Object.freeze(['claude-code-mac']),

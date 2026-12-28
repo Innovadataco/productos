@@ -64,7 +64,7 @@ const MUTANTES = [
   { nombre: 'TAMANO (bytes)', cambios: [[V, A.tamanoBytes, "return null;"]], esperado: 'TAMANO',
     texto: () => `"${'é'.repeat(600000)}"` },
   { nombre: 'RANGO (largo del texto libre)', cambios: [[V, A.largoTexto, NADA]], esperado: 'RANGO',
-    texto: () => conCambios([[['bandeja', 0, 'fecha'], 'x'.repeat(41)]]) },
+    texto: () => conCambios([[['eventos', 2, 'para_nombre'], 'p'.repeat(81)]]) },
   { nombre: 'JSON (sustituto suelto)', cambios: [[J, A.sustituto, NADA]], esperado: 'JSON',
     texto: () => conFecha('Revisar \\ud800 el plan') },
   { nombre: 'JSON (escape inválido)', cambios: [[J, A.escapeInvalido, 'if (c !== 0x75) return { texto: "?", largo: 2 };']], esperado: 'JSON',

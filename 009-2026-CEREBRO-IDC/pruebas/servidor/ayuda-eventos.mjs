@@ -14,10 +14,11 @@ export const VIGILANTE_QUIETO = Object.freeze({ vigilar: () => ({ on() {}, close
 export const FOTO_BASE = fotoTexto();
 export { fotoObjeto };
 
-/** La foto ficticia con un cambio pequeño (la fecha del primer ítem de la BANDEJA, el único texto libre que queda), distinto por `n`. */
+/** La foto ficticia con un cambio pequeño (la fecha del primer ítem de la BANDEJA, con su formato real), distinto por `n`. */
+export const fechaCon = (n) => `01-01 ${String(Math.floor(n / 60) % 24).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 export const fotoCon = (n) => {
   const foto = fotoObjeto();
-  foto.bandeja[0].fecha = `cambio inventado ${n}`;
+  foto.bandeja[0].fecha = fechaCon(n);
   return JSON.stringify(foto);
 };
 
