@@ -333,3 +333,39 @@ test('esquema monitor: programadas[].nombre solo de la lista o «tarea n»; cron
   for (const ok of ['0 7 * * 1-5', '*/5 * * * *', '30 6 * * *', 'cada 2 h', 'cada 15 min', null]) assert.equal(programadaCon({ cron: ok }), true, String(ok));
   for (const mal of [CRON_HOSTIL, '0 7 * *', 'cada x h', 'cada 2 dias', '0 7 * * * extra', '']) assert.equal(programadaCon({ cron: mal }), false, mal);
 });
+
+// ---- listas fijas: tres nombres de programadas y patron de codigo e id de proyecto ----
+const NOMBRES_FUERA = ['bajar-respaldos', 'prueba-restauracion', 'vigia-sitios'];
+
+test('programadas: la lista blanca son exactamente tres nombres; bajar-respaldos, prueba-restauracion y vigia-sitios salen «tarea n»', () => {
+  assert.deepEqual([...NOMBRES_PROGRAMADAS], ['Auditoría IDC (software + ODIN)', 'Parte diario de fábrica', 'odin-sync']);
+  const r = deProgramadas([], NOMBRES_FUERA.map((etiqueta) => ({ etiqueta, intervaloS: 2 * HORA_MS / SEGUNDO_MS, calendarios: [], deshabilitado: false })));
+  assert.deepEqual(r.map((p) => p.nombre), ['tarea 1', 'tarea 2', 'tarea 3']);
+  assert.equal(JSON.stringify(r).includes('respaldo'), false);
+  for (const fuera of NOMBRES_FUERA) assert.equal(programadaCon({ nombre: fuera }), false, fuera);
+  assert.equal(programadaCon({ nombre: 'odin-sync' }), true);
+});
+
+const CODIGOS_HOSTILES = ['SECRETO', 'ClaveXYZ1234'];
+
+test('armador: un codigo hostil en la iniciativa del TABLERO no sale en monitor.json (codigo vacio) y el id cumple su patron, en cualquier area', () => {
+  const filas = [];
+  for (const area of ['IDC', 'CGR', 'INV']) {
+    for (const c of CODIGOS_HOSTILES) filas.push({ area, codigo: `[${c}]`, titulo: area === 'INV' ? 'Ahorro 1' : 'Iniciativa inventada', estado: 'EN_CURSO', fecha: null });
+  }
+  const { monitor } = derivarMonitor({ leidos: LEIDOS_VACIOS, ahoraMs: AHORA, tablero: filas });
+  const texto = JSON.stringify(monitor);
+  for (const c of CODIGOS_HOSTILES) assert.equal(texto.includes(c), false, c);
+  for (const p of monitor.proyectos) {
+    assert.match(p.codigo, /^(\[[0-9]{3}\])?$/, p.id);
+    assert.match(p.id, /^([0-9]{3}|[icvx][0-9]{1,3})$/, p.id);
+  }
+  assert.equal(validarMonitor(texto).ok, true);
+});
+
+test('esquema monitor: proyectos[].codigo solo «[ddd]» o vacio, y proyectos[].id solo ddd o letra + 1 a 3 digitos; cada uno se rechaza por separado', () => {
+  for (const mal of ['SECRETO', '[SECRETO]', 'ClaveXYZ1234', '[12]', '[1234]', ' ']) assert.equal(proyectoCon({ id: 'i1', campos: { codigo: mal } }), false, `codigo ${mal}`);
+  for (const ok of ['', '[009]', '[777]']) assert.equal(proyectoCon({ id: 'i1', campos: { codigo: ok, titulo: null } }), true, `codigo ${ok}`);
+  for (const mal of ['SECRETO', 'ClaveXYZ1234', 'i', 'i1234', 'q1', '12']) assert.equal(proyectoCon({ id: 'i1', campos: { id: mal } }), false, `id ${mal}`);
+  for (const ok of ['i1', 'c12', 'v3', 'x999', '012']) assert.equal(proyectoCon({ id: 'i1', campos: { id: ok } }), true, `id ${ok}`);
+});
