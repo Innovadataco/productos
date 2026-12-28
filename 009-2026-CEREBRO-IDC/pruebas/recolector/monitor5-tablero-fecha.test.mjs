@@ -39,14 +39,18 @@ test('fecha de la fila: si la celda Estado abre con «27-12 · en curso», fecha
   assert.equal(fila.estado, 'EN_CURSO', 'la fecha que abre la celda no cambia el estado');
 });
 
-test('fecha de la fila: si la celda Estado no trae ninguna fecha, fecha cae a la del hito y hito la repite, sin null', () => {
-  // Arrange: sin fecha en la celda (la fecha al medio de la celda sí cuenta: ver tablero-fecha-en-celda.test.mjs)
+test('fecha de la fila: si la celda Estado no abre con una fecha, fecha cae a la del hito y hito la repite, sin null', () => {
+  // Arrange: sin fecha, y con una fecha que no abre la celda (no cuenta como «actualizado»)
   const sinFecha = tablero(filaIdc('En curso: detalle de ejemplo', '10-12'));
+  const fechaAlMedio = tablero(filaIdc('**En pausa** (Persona, 17-dic) · detalle', '10-12'));
   // Act
   const a = unica(sinFecha);
+  const b = unica(fechaAlMedio);
   // Assert
   assert.equal(a.fecha, HITO_PRUEBA);
   assert.equal(a.hito, HITO_PRUEBA);
+  assert.equal(b.fecha, HITO_PRUEBA, 'una fecha dentro de la celda, pero que no la abre, no se toma');
+  assert.equal(b.hito, HITO_PRUEBA);
 });
 
 test('fecha de la fila: sin fecha en el Estado ni en el hito, fecha y hito son null y la fila no se rompe ni se pierde', () => {

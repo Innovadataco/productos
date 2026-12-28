@@ -34,8 +34,8 @@ const RE_CODIGO = /^(\[[A-Za-z0-9]{1,8}\])\s*(.*)$/;
 const RE_CORTE = / — | \(| · /;
 const RE_MONTO = /\$\s*[0-9][0-9.,]*\s*[MmKk]?|(^|\s)[0-9][0-9.,]*\s*M(?![A-Za-z])/g;
 const RE_FECHA = /^~?\s*([0-9]{1,2})-([a-z]{3}|[0-9]{1,2})(?![a-z0-9])/;
-/** Una fecha suelta en medio de la celda: `dd-mm` con mes de 2 cifras o `dd-mes`, sin letras, cifras ni guion pegados («3-4 veces» y un hex no cuentan). */
-const RE_FECHA_SUELTA = /(?<![0-9a-z-])([0-9]{1,2})-(0[1-9]|1[0-2]|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?![a-z0-9])/;
+/** Una fecha suelta en medio de la celda: SOLO `dd-mm hh:mm` (2 cifras, tras espacio, punto medio, parentesis o asterisco). Sin hora es texto libre («12-11 con abogado», «pasos 1-12») y no se publica. */
+const RE_FECHA_SUELTA = /(?<=^|[\s·(*])([0-9]{2})-(0[1-9]|1[0-2])(?=\s+(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?![0-9]))/;
 /** «en produccion <hex>» (ya sin tildes ni comillas invertidas): el hex corto con que el TABLERO anuncia el despliegue. */
 const RE_EN_PRODUCCION = /en produccion\s+([0-9a-f]{7,12})(?![0-9a-z])/;
 /** `dd-mm hh:mm` (hora de Bogota). */
@@ -91,9 +91,9 @@ function diaMesDe(texto) {
 function diaMesEnCelda(texto) {
   const t = sinTildes(texto);
   const abre = diaMesDe(t);
-  if (abre !== null) return abre;
+  if (abre !== null) return { ...abre, suelta: false };
   const m = RE_FECHA_SUELTA.exec(t);
-  return m === null ? null : { mes: /^[0-9]+$/.test(m[2]) ? Number(m[2]) : MESES.indexOf(m[2]) + 1, dia: Number(m[1]) };
+  return m === null ? null : { mes: Number(m[2]), dia: Number(m[1]), suelta: true };
 }
 
 /** `31-02` no existe: el dia debe ser de ese mes en ese anio. */
@@ -115,7 +115,8 @@ function fechaPasada(texto, hoy) {
   const dm = diaMesEnCelda(texto);
   if (dm === null) return null;
   const anio = Number(hoy.slice(0, 4));
-  const hallada = [anio, anio - 1].find((a) => existe(a, dm) && aTexto(a, dm) <= hoy);
+  // la que abre la celda puede ser del anio anterior; una suelta (con hora) solo del anio en curso: una fecha de plan futura no es «actualizado»
+  const hallada = (dm.suelta ? [anio] : [anio, anio - 1]).find((a) => existe(a, dm) && aTexto(a, dm) <= hoy);
   return hallada === undefined ? null : aTexto(hallada, dm);
 }
 

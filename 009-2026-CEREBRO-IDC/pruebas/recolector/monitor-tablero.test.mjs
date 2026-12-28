@@ -33,11 +33,11 @@ const TABLERO = [
 test('parsearTablero: titulo sin codigo, sin filas de 008, cortado antes de « — », « (» o « · », estado por la primera palabra clave y fecha dd-mes', () => {
   const f = parsearTablero(TABLERO, { ahoraMs: AHORA });
   assert.deepEqual(f.map((x) => [x.codigo, x.titulo, x.area, x.estado, x.fecha]), [
-    ['[002]', 'Protección Infantil inventada', 'IDC', 'EN_PAUSA', '2026-12-17'],
+    ['[002]', 'Protección Infantil inventada', 'IDC', 'EN_PAUSA', '2026-12-13'],
     ['[009]', 'Cerebro de ejemplo', 'IDC', 'EN_CURSO', '2026-12-13'],
     ['[TAR]', 'Tarea de ejemplo', 'IDC', 'EN_CURSO', '2026-01-05'],
-    ['', 'Estudio de ejemplo', 'CGR', 'EN_PAUSA', '2026-12-17'],
-    ['', 'Estudio con monto y inventados', 'CGR', 'CERRADO', '2026-12-17'],
+    ['', 'Estudio de ejemplo', 'CGR', 'EN_PAUSA', '2026-12-13'],
+    ['', 'Estudio con monto y inventados', 'CGR', 'CERRADO', null],
     ['', 'Ahorro', 'INV', 'CERRADO', '2026-03-02'],
     ['', 'Inversiones 1', 'INV', 'ESPERA', null],
     ['', 'Inversiones 2', 'INV', 'ESPERA', '2026-02-09'],

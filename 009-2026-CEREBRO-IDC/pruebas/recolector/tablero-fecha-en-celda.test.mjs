@@ -25,14 +25,22 @@ test('fecha en la celda: si la celda abre con la fecha sigue valiendo esa (27-12
   assert.equal(unica('27-12: en curso, antes del 28-12 07:44').fecha, '2026-12-27');
 });
 
-test('fecha en la celda: una fecha dd-mes al medio, la primera de varias, y la que ya existia (en pausa 17-dic)', () => {
-  assert.equal(unica('**En pausa** (Persona, 17-dic) · detalle').fecha, '2026-12-17');
-  assert.equal(unica('Texto previo 05-dic y luego 20-dic').fecha, '2026-12-05');
+test('fecha en la celda: solo cuenta al medio una fecha CON hora («dd-mm hh:mm», 2 cifras); una dd-mes o dd-mm sin hora al medio es texto libre (no se publica)', () => {
+  assert.equal(unica('Texto previo 05-12 08:30 y luego 20-12 09:00').fecha, '2026-12-05', 'la primera con hora');
+  for (const estado of ['**En pausa** (Persona, 17-dic) · detalle', 'Texto previo 05-dic y luego 20-dic', 'audiencia vencida 12-11 con abogado', 'pasos 1-12 del plan']) {
+    assert.equal(unica(estado).fecha, HITO_PRUEBA, estado);
+  }
 });
 
-test('fecha en la celda: una fecha futura o inexistente no cuenta; cae a la del hito', () => {
-  assert.equal(unica('Texto previo · 31-02 sin fecha real').fecha, HITO_PRUEBA, 'el 31-02 no existe');
-  assert.equal(unica('Texto previo · 30-12 todavia no llega').fecha, '2025-12-30', 'una fecha que seria futura es del anio anterior (regla de siempre)');
+test('fecha en la celda: una fecha futura o inexistente no cuenta y NO retrocede un anio (una fecha de plan no es «actualizado»); cae a la del hito', () => {
+  assert.equal(unica('Texto previo · 31-02 07:00 sin fecha real').fecha, HITO_PRUEBA, 'el 31-02 no existe');
+  assert.equal(unica('Texto previo · 30-12 07:00 todavia no llega').fecha, HITO_PRUEBA, 'una fecha de plan futura al medio no es del anio anterior');
+  });
+
+test('fecha en la celda: rangos y numeros con guion al medio no son fechas («3-10 agentes», «v1.2-10», «$5-12 M», «1.5-11», «#12-03»)', () => {
+  for (const estado of ['Texto previo, 3-10 agentes', 'version v1.2-10 lista', 'costo $5-12 M', 'ratio 1.5-11 medido', 'ticket #12-03 abierto', 'entre 12-03 y 12-04 filas']) {
+    assert.equal(unica(estado).fecha, HITO_PRUEBA, estado);
+  }
 });
 
 test('fecha en la celda: una cifra suelta («3-4 veces», «1-2 filas») y un hex no son fechas', () => {
