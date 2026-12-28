@@ -275,7 +275,7 @@ test('sin clasificar: lo de área o estado desconocido se ve en su línea (no de
   assert.equal(d.el('mv-sinclas').classes.has('oculto'), true);
   pintar(d, leer((o) => { o.proyectos[5].estado = 'ROTO'; o.proyectos[6].area = 'XXX'; }));
   assert.equal(d.el('mv-sinclas').classes.has('oculto'), false);
-  assert.match(d.el('mv-sinclas').textContent, /^SIN CLASIFICAR · 2 · Negocio de ejemplo A, XXX · 1$/);
+  assert.match(d.el('mv-sinclas').textContent, /^SIN CLASIFICAR · 2 · IDC · 6, XXX · 1$/);
   assert.equal(d.el('mv-bandas').conClase('mv-pastilla').length, 8);
   pintar(d, leer());
   assert.equal(d.el('mv-sinclas').classes.has('oculto'), true);

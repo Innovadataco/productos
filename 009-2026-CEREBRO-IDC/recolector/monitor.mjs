@@ -20,13 +20,12 @@ import { esHerramientaAhora, esObjetivoPublico, HERRAMIENTA_OTRA } from '../siti
 import { eventosDeAlertas } from './monitor-alertas.mjs';
 import { congelar } from './resultado.mjs';
 import { ACTIVO_MS, MINUTO_MS } from './constantes.mjs';
-import { MONITOR_VERSION, FAMILIAS_AHORA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
+import { TITULO_FIJO, MONITOR_VERSION, FAMILIAS_AHORA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';
 import { RE_ETIQUETA_INV } from './etiqueta-inv.mjs';
 import { derivarProgramadas, PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
 
 const ORDEN_ESTADO = congelar(['EN_PAUSA', 'ACTIVO', 'TRABAJANDO']);
-const TITULO_FIJO = congelar({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
 const PREFIJO_AREA = congelar({ IDC: 'i', CGR: 'c', INV: 'v' });
 const RE_NUMERO = /^\[([0-9]{3})\]$/;
 
@@ -66,7 +65,7 @@ function filaDeDesarrollo(id, fila, { leidos, despliegues, ahoraMs }) {
     id,
     codigo: `[${id}]`,
     area: 'IDC',
-    titulo: id === PROYECTO_RESERVADO ? TITULO_FIJO[id] : (titulo(fila?.titulo ?? '') ?? TITULO_FIJO[id]),
+    titulo: TITULO_FIJO[id],
     estado: estado === 'EN_PAUSA' ? 'EN_PAUSA' : 'EN_CURSO',
     fecha: fila?.fecha ?? null,
     agentes: registros.filter((r) => estadoRol(r.ms, ahoraMs) !== 'EN_PAUSA').length,
@@ -76,10 +75,11 @@ function filaDeDesarrollo(id, fila, { leidos, despliegues, ahoraMs }) {
   };
 }
 
-/** Lista blanca de areas: IDC lleva su titulo, INV su categoria cerrada y CUALQUIER otra area (CGR u otra nueva) `null`. */
+/** Lista blanca: INV lleva su categoria cerrada, IDC el titulo fijo de su codigo (uno fuera de la lista, `null`) y CUALQUIER otra area `null`; el TABLERO no pone titulos. */
 function tituloDeFila(fila) {
   if (fila.area === 'INV') return RE_ETIQUETA_INV.test(fila.titulo) ? fila.titulo : TITULO_FIJO[PROYECTO_RESERVADO];
-  return fila.area === 'IDC' ? titulo(fila.titulo) : null;
+  const numero = RE_NUMERO.exec(fila.codigo);
+  return fila.area === 'IDC' && numero !== null ? (TITULO_FIJO[numero[1]] ?? null) : null;
 }
 
 /** Una fila que no es de desarrollo: solo lo que dice el TABLERO; sin etapa ni linea «ahora». */

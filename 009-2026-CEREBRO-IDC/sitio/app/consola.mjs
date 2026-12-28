@@ -195,7 +195,7 @@ function itemValido(item) {
   if (!tieneClaves(item, CLAVES_ITEM)) return false;
   const rolONuloReg = o(nulo, en(NOMBRE_ROL));
   return rolONuloReg(item.de) && rolONuloReg(item.para)
-    && typeof item.fecha === 'string' && [item.titulo, item.cuerpo].every(textoONulo);
+    && (item.fecha === null || typeof item.fecha === 'string') && [item.titulo, item.cuerpo].every(textoONulo);
 }
 
 /**
@@ -209,6 +209,6 @@ export function armarBandeja(items) {
     const de = i.de === null ? null : buscar(NOMBRE_ROL, i.de);
     const para = i.para === null ? TEXTOS_FIJOS.sinDestino : buscar(NOMBRE_ROL, i.para);
     const ruta = de === null ? `Para ${para}` : `${de} → ${para}`;
-    return Object.freeze({ cabecera: i.fecha === '' ? ruta : `${ruta} · ${i.fecha}`, titulo: i.titulo, cuerpo: i.cuerpo });
+    return Object.freeze({ cabecera: i.fecha === '' || i.fecha === null ? ruta : `${ruta} · ${i.fecha}`, titulo: i.titulo, cuerpo: i.cuerpo });
   }));
 }

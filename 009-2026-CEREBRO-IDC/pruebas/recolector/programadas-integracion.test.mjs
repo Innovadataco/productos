@@ -375,7 +375,7 @@ test('compuerta: leerProgramadas recibe el instante, y si falla, lanza o devuelv
   const base = { entregarMonitor: async (bytes) => { entregados.push(bytes); return { ok: true, valor: true }; } };
   const bueno = { app: [{ displayName: 'Parte inventado', cronExpression: '0 7 * * 1-5', enabled: true, lastRunAt: null }], launchd: { filas: [], estados: null } };
   const r = await compuertaMonitor({ leidos: LEIDOS, ahoraMs: AHORA, deps: { ...base, leerProgramadas: (ms) => { llamadas.push(ms); return bueno; } } });
-  assert.deepEqual([r.ok, llamadas, r.valor.monitor.programadas.map((p) => p.nombre)], [true, [AHORA], ['Parte inventado']]);
+  assert.deepEqual([r.ok, llamadas, r.valor.monitor.programadas.map((p) => p.nombre)], [true, [AHORA], ['tarea 1']]);
   for (const leerProgramadas of [() => { throw new Error('x'); }, async () => { throw new Error('x'); }, () => null, () => 'basura', () => 7, undefined]) {
     const x = await compuertaMonitor({ leidos: LEIDOS, ahoraMs: AHORA, deps: { ...base, leerProgramadas } });
     assert.deepEqual([x.ok, x.valor.monitor.programadas], [true, null], String(leerProgramadas));
@@ -433,11 +433,12 @@ test('punta a punta: las programadas de la app y de launchd salen en monitor.jso
     const v = validarMonitor(texto);
     assert.equal(v.ok, true, v.codigo);
     assert.deepEqual(v.monitor.programadas.map((p) => [p.nombre, p.cron, p.activa, p.estado]), [
-      ['Con [conector]', '0 7 * * 1-5', false, 'SIN_DATO'],
-      ['Parte inventado', '0 7 * * 1-5', true, 'OK'],
-      ['ejemplo-cada-hora', 'cada 1 h', true, 'FALLO'],
-      ['ejemplo-diaria', '30 6 * * *', true, 'OK'],
-    ]);
+      ['tarea 1', '0 7 * * 1-5', false, 'SIN_DATO'],
+      ['tarea 2', '0 7 * * 1-5', true, 'OK'],
+      ['tarea 3', 'cada 1 h', true, 'FALLO'],
+      ['tarea 4', '30 6 * * *', true, 'OK'],
+    ]); // ningun nombre real sale: solo la lista blanca o «tarea n» (n = posicion tras ordenar por el nombre real)
+    for (const oculto of ['Parte inventado', 'ejemplo-', 'Con ']) assert.equal(texto.includes(oculto), false, oculto);
     assert.equal(v.monitor.programadas[1].proxima, '2027-01-18T07:00-05:00');
     assert.equal(v.monitor.programadas[3].proxima, '2027-01-16T06:30-05:00');
     // los procesos fueron solo los dos falsos
