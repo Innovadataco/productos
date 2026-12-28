@@ -89,7 +89,7 @@ export function crearVersion008({ dir, salud, registrar = () => {} }) {
     const r = await salud.leer(ahoraMs);
     const observada = r?.ok === true && typeof r.valor?.version === 'string' ? r.valor.version : null;
     if (observada === null || !RE_VERSION_CORTA.test(observada)) return null;
-    const previo = sinGuardar === null ? await leerGuardado(dir, ahoraMs) : sinGuardar;
+    const previo = sinGuardar === null ? await leerGuardado(dir, ahoraMs) : sinGuardar.desde_ms !== null && sinGuardar.desde_ms > ahoraMs ? { ...sinGuardar, desde_ms: null } : sinGuardar; // un reloj que retrocede no deja la hora en el futuro (B-D4)
     const decidido = decidirVersion008(previo, observada, ahoraMs);
     if (decidido.cambio || sinGuardar !== null) {
       const guardado = await guardar(dir, decidido);

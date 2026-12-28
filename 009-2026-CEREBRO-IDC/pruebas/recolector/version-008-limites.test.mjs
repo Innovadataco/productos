@@ -92,3 +92,19 @@ test('con el guardado fallando, un cambio de versión nuevo sí fija una hora nu
     }
   });
 });
+
+test('B-D4: si el guardado falla y el reloj retrocede, la hora conservada en memoria no queda en el futuro (vuelve a línea base)', async () => {
+  await conTemporal(async (dir) => {
+    escribir(dir, V1, null);
+    fs.chmodSync(dir, SOLO_LECTURA);
+    try {
+      const v = crearVersion008({ dir, salud: saludCon(buena(V2)) });
+      assert.deepEqual({ ...(await v.leer(T3)) }, { version: V2, desplegadoMs: T3 });
+      const atras = await v.leer(T1);
+      assert.equal(atras?.version, V2);
+      assert.ok(atras?.desplegadoMs === null || atras.desplegadoMs <= T1, 'una hora de despliegue no puede ser posterior a la corrida');
+    } finally {
+      fs.chmodSync(dir, NORMAL);
+    }
+  });
+});
