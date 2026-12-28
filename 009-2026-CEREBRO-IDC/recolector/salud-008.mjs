@@ -114,7 +114,7 @@ function grupos6(texto) {
 function v6Publica(texto) {
   const g = grupos6(texto);
   if (g === null || g[0] >>> 13 !== 1) return false;
-  const reservado = (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) || g[0] === 0x2002 || (g[0] === 0x3fff && g[1] < 0x1000);
+  const reservado = (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) || g[0] === 0x2002 || (g[0] === 0x3fff && g[1] <= 0xfff);
   return !reservado;
 }
 
