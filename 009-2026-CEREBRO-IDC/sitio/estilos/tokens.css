@@ -167,6 +167,18 @@ main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
 .rr-clave i.s { background: repeating-linear-gradient(135deg, #2c4a52 0 2px, transparent 2px 5px); border: 1px dashed #2c4a52; }
 .rr-ley-alerta, .rr-otras { margin: 6px 0 0; color: var(--apoyo); font-size: .68rem; overflow-wrap: anywhere; }
 
+/* Esqueleto de «Por rol»: el cuerpo del panel (#rr-cuerpo) reserva el alto del cuerpo ya pintado con el monitor de ejemplo, así que cargando,
+   calculando y con la lectura ocupan lo mismo y la página no se mueve al llegar el dato (síntoma 7). Es alto MÍNIMO: con más filas crece.
+   El cuerpo pintado cambia de alto con el ancho (el texto se parte distinto): una franja por tramo, medida en Chromium. Solo «sin dato» lo suelta. */
+.rr-cuerpo { min-height: 82.2rem; }
+@media (max-width: 519px) { .rr-cuerpo { min-height: 83.7rem; } }
+@media (max-width: 419px) { .rr-cuerpo { min-height: 88.2rem; } }
+@media (max-width: 359px) { .rr-cuerpo { min-height: 95.8rem; } }
+@media (orientation: landscape) and (min-width: 1024px) and (min-height: 600px) { .rr-cuerpo { min-height: 88.2rem; } }
+@media (orientation: landscape) and (min-width: 1100px) and (min-height: 600px) { .rr-cuerpo { min-height: 84.7rem; } }
+@media (orientation: landscape) and (min-width: 1280px) and (min-height: 600px) { .rr-cuerpo { min-height: 80.3rem; } }
+.rr-cuerpo.rr-vacio { min-height: 0; }
+
 /* Flujo · mensajes ahora es un plegable más: su marca de alerta nueva y su cuerpo */
 .pl-alerta { color: #ff8a8a; font-size: .66rem; }
 /* Alertas de consumo anormal dentro de «Flujo · mensajes»: filas rojas sobre la lista de la foto (sin movimiento nuevo). */

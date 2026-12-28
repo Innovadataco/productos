@@ -276,3 +276,34 @@ test('monitor-5 · las cajas de Auditoría y Parte diario salen de `programadas`
     assert.equal(/EN PAUSA/i.test(await aria('Parte diario') + await aria('Auditoría')), false);
   });
 });
+
+/** Vistas del esqueleto de «Por rol»: teléfono, el teléfono más angosto de la leyenda (320) y el horizontal mínimo. */
+const VISTAS_ESQUELETO = Object.freeze([[375, 812], [320, 700], [1024, 768]]);
+/** Lo que hay bajo el cuerpo de «Por rol»: la nota de la fuente y, después del panel, la columna lateral con los plegables. */
+const BAJO_EL_CUERPO = Object.freeze(['#tk-fuente', '#lateral']);
+
+/** Posición vertical en el documento de los elementos bajo el cuerpo y alto del cuerpo. @param {any} page */
+const medirBajoElCuerpo = (page) => page.evaluate((/** @type {readonly string[]} */ selectores) => ({
+  cuerpo: /** @type {Element} */ (document.getElementById('rr-cuerpo')).getBoundingClientRect().height,
+  tops: selectores.map((s) => /** @type {Element} */ (document.querySelector(s)).getBoundingClientRect().top + window.scrollY),
+}), BAJO_EL_CUERPO);
+
+for (const [ancho, alto] of VISTAS_ESQUELETO) {
+  test(`${ancho}×${alto} · síntoma 7 · «Por rol» cargando reserva el alto del cuerpo: nada de lo de abajo se mueve al llegar la lectura`, async () => {
+    await conTableros(navegador, { ancho, alto }, async ({ page, ir, ctlMonitor, errores }) => {
+      /** @type {() => void} */ let soltar = () => {};
+      ctlMonitor.compuerta = new Promise((ok) => { soltar = ok; });
+      await ir(RUTA_CONTROL);
+      await page.waitForFunction(() => document.getElementById('rr-sindato')?.textContent === 'Por rol: cargando', null, { timeout: ESPERA_MS });
+      assert.equal(await page.evaluate(() => document.querySelectorAll('#rr-grafica > *').length), 0, 'aún no hay lectura: el cuerpo está vacío');
+      const cargando = await medirBajoElCuerpo(page);
+      soltar();
+      await page.waitForFunction(() => document.querySelectorAll('#rr-grafica > *').length > 0, null, { timeout: ESPERA_MS });
+      await asentar();
+      const leido = await medirBajoElCuerpo(page);
+      assert.equal(leido.cuerpo, cargando.cuerpo, `${ancho}×${alto}: el cuerpo mide lo mismo cargando y con la lectura`);
+      assert.deepEqual(leido.tops, cargando.tops, `${ancho}×${alto}: ${BAJO_EL_CUERPO.join(' y ')} no se mueven al llegar la lectura`);
+      assert.deepEqual(errores, [], 'sin errores de la página');
+    });
+  });
+}
