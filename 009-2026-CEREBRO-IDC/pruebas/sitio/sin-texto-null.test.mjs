@@ -225,3 +225,25 @@ test('punta a punta: un SESION_MSG con destino que no es rol y para_nombre null 
   assert.ok(vista.consola.filas.some((f) => /→ Sesión sin rol$/.test(f.frase)));
   assert.ok(vista.mensajes.some((m) => m.para === 'Sesión sin rol'));
 });
+
+test('punta a punta: un ítem de la BANDEJA con fecha fuera de formato («parte», «hoy», «28-dic») sale con fecha null, valida y la página NO rechaza toda la foto', async () => {
+  const { armarFoto, serializar } = await import('../../recolector/foto.mjs');
+  const { validarFoto } = await import('../../sitio/esquema/validar.mjs');
+  const { entradaFicticia } = await import('../recolector/apoyo/foto-ficticia.mjs');
+  const ahora = Date.parse('2026-12-17T15:20:00Z');
+  const base = entradaFicticia();
+  for (const fecha of ['parte', 'hoy', '28-dic', '9-12']) {
+    const item = { de: 'lider', para: 'ceo_idc', clave: 'k', fecha, titulo: 't', cuerpo: 'c' };
+    const texto = serializar(armarFoto({ ...base, ahoraMs: ahora, bandeja: [item] })).valor.toString('utf8');
+    assert.equal(JSON.parse(texto).bandeja[0].fecha, null, fecha);
+    assert.equal(validarFoto(texto).ok, true, `el validador acepta la foto con fecha ${fecha}`);
+    const vista = armarVista(JSON.parse(texto), ahora + 2 * MINUTO_MS);
+    assert.equal(vista.ok, true, `la página no rechaza la foto con fecha ${fecha}`);
+  }
+});
+
+test('armarBandeja: un ítem con fecha null se acepta y su cabecera es solo de → para', () => {
+  const r = armarBandeja([{ de: 'lider', para: 'ceo_idc', fecha: null, titulo: null, cuerpo: null }]);
+  assert.ok(r !== null);
+  assert.equal(r[0].cabecera, 'Líder de Fábrica → CEO IDC');
+});
