@@ -90,7 +90,7 @@ test('25 filas en bandas: 25 pastillas, una por proyecto, y solo cambian de clas
   assert.equal(d.el('mv-bandas').conClase('mv-pila').length, n);
 });
 
-test('campos faltantes o null: el [008] sin título ni objetivo, sin ceo_idc, sin contadores, sin pulso y sin eventos no rompen el DOM', () => {
+test('campos faltantes o null: el [008] sin título (se llama «IDC · 4») ni objetivo, sin ceo_idc, sin contadores, sin pulso y sin eventos no rompen el DOM', () => {
   const d = crearDocMonitor();
   const m = leer((o) => {
     delete o.proyectos[3].titulo; o.proyectos[3].ahora.objetivo = null; o.proyectos[4].ahora = null; o.proyectos[4].etapa = null;
@@ -104,7 +104,7 @@ test('campos faltantes o null: el [008] sin título ni objetivo, sin ceo_idc, si
   assert.equal(d.el('mv-prog').hijos.length, 1);
   assert.equal(d.el('mv-prog').hijos[0].textContent, 'Tareas programadas: sin dato.');
   assert.equal(d.el('mv-ceo-estado').textContent, 'SIN DATO');
-  assert.equal(fila(d, '008').conClase('mv-nombre')[0].textContent, '—');
+  assert.equal(fila(d, '008').conClase('mv-nombre')[0].textContent, 'IDC · 4');
   assert.match(fila(d, '008').todoElTexto(), /Desarrollo Inv · Edit · —/);
   assert.equal(d.el('mv-pulso').hijos.length, 0);
   assert.match(d.el('mv-pulso').atributos['aria-label'], /sin datos/i);
@@ -275,7 +275,7 @@ test('sin clasificar: lo de área o estado desconocido se ve en su línea (no de
   assert.equal(d.el('mv-sinclas').classes.has('oculto'), true);
   pintar(d, leer((o) => { o.proyectos[5].estado = 'ROTO'; o.proyectos[6].area = 'XXX'; }));
   assert.equal(d.el('mv-sinclas').classes.has('oculto'), false);
-  assert.match(d.el('mv-sinclas').textContent, /^SIN CLASIFICAR · 2 · Negocio de ejemplo A, Contrato de ejemplo B$/);
+  assert.match(d.el('mv-sinclas').textContent, /^SIN CLASIFICAR · 2 · Negocio de ejemplo A, XXX · 1$/);
   assert.equal(d.el('mv-bandas').conClase('mv-pastilla').length, 8);
   pintar(d, leer());
   assert.equal(d.el('mv-sinclas').classes.has('oculto'), true);

@@ -1,56 +1,53 @@
 /**
  * Arma la foto `cerebro-2` con todas las claves en orden fijo (ESPECIFICACION v0.19 §4.2) y la
  * serializa a un solo `Buffer` UTF-8: los mismos bytes se validan y se entregan (la entrega relee y
- * compara su sha256). Los estados salen de las listas cerradas; el texto de las fuentes (titulos y
- * cuerpos de la BANDEJA, asuntos de commit, mensajes entre sesiones, ultima accion de cada rol) va
- * tal cual, solo con tope de largo.
+ * compara su sha256). Los estados salen de las listas cerradas. La foto se sirve SIN LOGIN: ningun texto de las fuentes
+ * (titulos y cuerpos de la BANDEJA, asuntos de commit, mensajes entre sesiones, ultima accion de cada rol, comandos)
+ * llega aqui; esos campos van en `null` y el esquema rechaza un texto ahi.
  */
 import {
-  ROLES, TOPE_BANDEJA_ABIERTOS, MAXIMO_EVENTOS_FOTO, USADA_MS,
+  ROLES, TOPE_BANDEJA_ABIERTOS, MAXIMO_EVENTOS_FOTO, USADA_MS, NOMBRE_ROL,
 } from './constantes.mjs';
+import { esHerramientaPublica, HERRAMIENTA_OTRA } from '../sitio/esquema/herramientas.mjs';
 import { estadoGeneral, estadoRol, saturar } from './derivar.mjs';
 import { INTEGRACIONES } from './integraciones.mjs';
 import { TAREAS } from './tareas.mjs';
 import { generada, horaBogota } from './tiempo.mjs';
 import { congelar, ok, falla } from './resultado.mjs';
-import { cortar, TOPE_TITULO, TOPE_TEXTO } from './texto.mjs';
-import { enmascararTexto } from './direcciones.mjs';
-import { TAMANO_MAX_BYTES } from '../sitio/esquema/esquema.mjs';
+import { TAMANO_MAX_BYTES, esFechaBandeja } from '../sitio/esquema/esquema.mjs';
 
 const ESQUEMA = 'cerebro-2';
-const TOPE_FECHA = 40;
-const TOPE_NOMBRE = 80;
-const TOPE_HERRAMIENTA = 80;
 
-/** Texto o null: un texto vacio o que no es texto sale como null. */
-const textoONulo = (texto, max) => {
-  const t = cortar(texto, max);
-  return t === '' ? null : t;
-};
+/** El sha de un DESPLIEGUE: el unico texto de un evento que llega a la foto, con su patron fijo (12 hex y la marca de produccion). */
+const RE_SHA_DESPLIEGUE = /^[0-9a-f]{12}( · EN PRODUCCIÓN)?$/;
+const RE_NUMERO = /^[0-9]{1,9}$/;
+const NOMBRES_DE_ROL = new Set(Object.values(NOMBRE_ROL));
 
-/** Como `textoONulo`, con las mascaras antes del tope (el texto y el detalle de los eventos). */
-const libreONulo = (texto, max) => textoONulo(enmascararTexto(texto), max);
+/** El sha de un despliegue si tiene su forma; todo otro texto de evento es `null` (la foto se sirve sin login). */
+const textoDeDespliegue = (e) => (e.tipo === 'DESPLIEGUE' && typeof e.texto === 'string' && RE_SHA_DESPLIEGUE.test(e.texto) ? e.texto : null);
+
+/** La herramienta si es de la lista cerrada (`herramientas.mjs`); otra cosa sale `otra`; sin herramienta, `null`. */
+const herramientaPublica = (h) => (typeof h !== 'string' || h === '' ? null : (esHerramientaPublica(h) ? h : HERRAMIENTA_OTRA));
 
 /**
  * @param {object} e evento interno (con `ms`)
- * @returns {object} evento de la foto (con `hora`)
+ * @returns {object} evento de la foto (con `hora`). PRIVACIDAD: ningun texto de sesion, BANDEJA o commit sale: `texto` y `detalle`
+ *   son `null` (salvo el sha de DESPLIEGUE), `objetivo` solo un numero y `para_nombre` solo el nombre de un rol.
  */
 function eventoDeFoto(e) {
-  // Privacidad: un mensaje entre sesiones jamas lleva texto a la foto, venga lo que venga del evento interno.
-  const sinContenido = e.tipo === 'SESION_MSG';
   return {
     hora: horaBogota(e.ms), tipo: e.tipo, de: e.de, para: e.para,
     repo: e.repo, producto: e.producto, cantidad: e.cantidad,
-    texto: sinContenido ? null : libreONulo(e.texto, TOPE_TITULO), detalle: sinContenido ? null : libreONulo(e.detalle, TOPE_TEXTO),
-    herramienta: textoONulo(e.herramienta, TOPE_HERRAMIENTA), objetivo: textoONulo(e.objetivo, TOPE_TITULO),
-    para_nombre: textoONulo(e.para_nombre, TOPE_NOMBRE),
+    texto: textoDeDespliegue(e), detalle: null,
+    herramienta: herramientaPublica(e.herramienta), objetivo: typeof e.objetivo === 'string' && RE_NUMERO.test(e.objetivo) ? e.objetivo : null,
+    para_nombre: NOMBRES_DE_ROL.has(e.para_nombre) ? e.para_nombre : null,
   };
 }
 
-/** `ultima_hora` y `ultima_texto` de una ultima accion o llamada, o los dos en `null`. */
+/** `ultima_hora` de una ultima accion o llamada (o `null`); `ultima_texto` siempre `null`: el texto de una sesion no sale. */
 function ultima(accion) {
-  const texto = accion === undefined || accion === null ? null : libreONulo(accion.texto, TOPE_TITULO);
-  return { ultima_hora: texto === null ? null : horaBogota(accion.ms), ultima_texto: texto };
+  const hay = accion !== undefined && accion !== null && Number.isFinite(accion.ms);
+  return { ultima_hora: hay ? horaBogota(accion.ms) : null, ultima_texto: null };
 }
 
 /**
@@ -81,8 +78,8 @@ function armarNodos({
  * @param {{de: string|null, para: string|null, fecha: string, titulo: string, cuerpo: string}} i item abierto
  * @returns {object} el item de la foto, sin la clave interna
  */
-const itemDeFoto = (i) => ({
-  de: i.de, para: i.para, fecha: cortar(i.fecha, TOPE_FECHA), titulo: cortar(enmascararTexto(i.titulo), TOPE_TITULO), cuerpo: cortar(enmascararTexto(i.cuerpo), TOPE_TEXTO),
+export const itemDeFoto = (i) => ({
+  de: i.de, para: i.para, fecha: esFechaBandeja(i.fecha) ? i.fecha : null, titulo: null, cuerpo: null,
 });
 
 /**

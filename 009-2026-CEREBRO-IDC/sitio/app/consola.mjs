@@ -71,10 +71,10 @@ function eventoValido(ev) {
   if (![ev.texto, ev.detalle, ev.herramienta, ev.objetivo, ev.para_nombre].every(textoONulo)) return false;
   const reglas = buscar(REGLAS_EVENTO, ev.tipo);
   if (reglas === undefined) return false;
-  if (ev.tipo === 'SESION' && typeof ev.texto !== 'string') return false;
   // Privacidad: un mensaje entre sesiones es solo la flecha; con texto o detalle no es un evento valido.
-  if (ev.tipo === 'SESION_MSG' && (typeof ev.para_nombre !== 'string' || !SIN_CONTENIDO.every((campo) => ev[campo] === null))) return false;
-  if (ev.tipo === 'INTEGRACION' && (typeof ev.herramienta !== 'string' || ev.texto !== null)) return false;
+  // `para_nombre` puede ser null (el destino no es un rol y su nombre no viaja): armarFrase dice «Sesión sin rol».
+  if (ev.tipo === 'SESION_MSG' && !SIN_CONTENIDO.every((campo) => ev[campo] === null)) return false;
+  if (ev.tipo === 'INTEGRACION' && ev.texto !== null) return false;
   if (ev.tipo === 'DESPLIEGUE' && (ev.detalle !== null || typeof ev.texto !== 'string' || !RE_DESPLIEGUE.test(ev.texto))) return false;
   return [ev.de, ev.para, ev.repo, ev.producto, ev.cantidad].every((valor, i) => reglas[i](valor));
 }
@@ -116,7 +116,7 @@ function armarFrase(ev) {
     case 'CAIDA': return producto === undefined ? null : `${producto} · no responde`;
     case 'RECUPERA': return producto === undefined ? null : `${producto} · responde de nuevo`;
     case 'SESION_MSG': return `${de ?? TEXTOS_FIJOS.sesionDesconocida} → ${para ?? nombreSinResolver(ev.para_nombre)}`;
-    case 'INTEGRACION': return `${de} → ${buscar(NOMBRE_INTEGRACION, ev.para)} · ${String(ev.herramienta)}`;
+    case 'INTEGRACION': return `${de} → ${buscar(NOMBRE_INTEGRACION, ev.para)}${typeof ev.herramienta === 'string' ? ` · ${ev.herramienta}` : ''}`;
     case 'SESION': return de ?? null;
     case 'DESPLIEGUE': return `Despliegue ${RE_DESPLIEGUE.exec(String(ev.texto))?.[1]}`;
     default: return null;
@@ -195,13 +195,13 @@ function itemValido(item) {
   if (!tieneClaves(item, CLAVES_ITEM)) return false;
   const rolONuloReg = o(nulo, en(NOMBRE_ROL));
   return rolONuloReg(item.de) && rolONuloReg(item.para)
-    && [item.fecha, item.titulo, item.cuerpo].every((v) => typeof v === 'string');
+    && typeof item.fecha === 'string' && [item.titulo, item.cuerpo].every(textoONulo);
 }
 
 /**
  * Ítems abiertos de la BANDEJA con su texto.
  * @param {unknown} items
- * @returns {ReadonlyArray<Readonly<{cabecera: string, titulo: string, cuerpo: string}>> | null}
+ * @returns {ReadonlyArray<Readonly<{cabecera: string, titulo: string | null, cuerpo: string | null}>> | null}
  */
 export function armarBandeja(items) {
   if (!Array.isArray(items) || items.length > TOPES.bandeja || !items.every(itemValido)) return null;

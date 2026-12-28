@@ -7,11 +7,12 @@ import { analizar } from './json-estricto.mjs';
 import { esGenerada } from './esquema.mjs';
 import { FORMATOS_FECHA } from './fecha-bogota.mjs';
 import { contieneSesion, tokensCuadra } from './validar-por-rol.mjs';
+import { esHerramientaAhora, esObjetivoPublico } from './herramientas.mjs';
 import {
   MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
   LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES,
-  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX,
+  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -76,7 +77,6 @@ function textoSeguro(texto, exentoPalabras = false) {
 
 const sin008 = (texto) => textoSeguro(texto);
 
-
 /** Evento del HISTORIAL (instante exacto, sin id): la forma que guarda el almacén de 30 días. */
 const EVENTO = objeto({
   ms: entero(RANGOS_MONITOR.ms),
@@ -87,20 +87,22 @@ const EVENTO = objeto({
   titulo: libre(MONITOR_TOPE_TEXTO, true),
 }, (e) => sin008(e.titulo));
 
-/** Evento de `monitor.json`: SESION_MSG sin título (solo `de`/`para`). */
+/** Titulo de un evento (se sirve sin login): solo la plantilla de una alerta de consumo y la de un DESPLIEGUE; todo otro tipo, `null`. */
+function revisarTituloEvento({ tipo, titulo }) {
+  const valido = { CONSUMO_ANORMAL: RE_TITULO_ALERTA.test(titulo ?? ''), DESPLIEGUE: titulo === null || titulo === TITULO_DESPLIEGUE }[tipo] ?? titulo === null;
+  if (!valido) rechazar('CONDICION');
+}
+
 const EVENTO_MONITOR = objeto({
   id: libre(MONITOR_TOPE_ID),
   hace_min: entero(RANGOS_MONITOR.hace_min),
   proyecto: libre(MONITOR_TOPE_ID, true),
   tipo: lista('tipo_evento_monitor'),
   titulo: libre(MONITOR_TOPE_TEXTO, true),
-  de: libre(MONITOR_TOPE_HERRAMIENTA, true),
-  para: libre(MONITOR_TOPE_HERRAMIENTA, true),
+  de: lista('nombre_rol_monitor', true),
+  para: lista('nombre_rol_monitor', true),
   origen: lista('origen'),
-}, (e) => {
-  sin008(e.titulo);
-  if (e.tipo === 'SESION_MSG' && e.titulo !== null) rechazar('CONDICION');
-});
+}, revisarTituloEvento);
 
 const PROGRAMADA = objeto({
   nombre: libre(MONITOR_TOPE_HERRAMIENTA),
@@ -129,29 +131,29 @@ function revisarAhora({ id, ahora }) {
   if (ahora.objetivo !== null && ahora.herramienta === null) rechazar('CONDICION');
   if (id === PROYECTO_RESERVADO && ahora.objetivo !== null) rechazar('CONDICION');
   if (typeof ahora.herramienta === 'string' && ahora.herramienta.startsWith('mcp__')) rechazar('CONDICION'); // una herramienta MCP sale por su familia
-  // No hay lista blanca aqui: `herramienta` tambien lleva nombres que no son MCP (Edit, git commit); la lista cerrada de familias la aplica el recolector (`familiaMcp`).
+  if (ahora.herramienta !== null && !esHerramientaAhora(ahora.herramienta, FAMILIAS_AHORA)) rechazar('CONDICION');
+  if (ahora.objetivo !== null && !esObjetivoPublico(ahora.objetivo)) rechazar('CONDICION');
   sin008(ahora.herramienta);
-  sin008(ahora.objetivo);
 }
 
 const PROYECTO = objeto({
   id: libre(MONITOR_TOPE_ID),
   codigo: libre(MONITOR_TOPE_ID),
   area: lista('area'),
-  titulo: libre(MONITOR_TOPE_TEXTO),
+  titulo: libre(MONITOR_TOPE_TEXTO, true),
   estado: lista('estado_proyecto'),
   fecha: formato('fecha', true),
   agentes: entero(RANGOS_MONITOR.conteo),
   etapa: objeto({ valor: lista('etapa_valor', true), origen: lista('origen') }),
   ahora: Object.freeze({
-    ...objeto({ rol: libre(MONITOR_TOPE_HERRAMIENTA, true), herramienta: libre(MONITOR_TOPE_HERRAMIENTA, true), objetivo: libre(MONITOR_TOPE_TEXTO, true), origen: lista('origen') }),
+    ...objeto({ rol: lista('nombre_rol', true), herramienta: libre(MONITOR_TOPE_HERRAMIENTA, true), objetivo: libre(MONITOR_TOPE_TEXTO, true), origen: lista('origen') }),
     nulo: true,
   }),
 }, (p) => {
   revisarEtapa(p);
   revisarAhora(p);
-  // Fila INV: titulo de categoria cerrada y codigo vacio (nada del TABLERO sale tal cual).
   if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '')) rechazar('CONDICION');
+  if (p.area !== 'IDC' && p.area !== 'INV' && p.titulo !== null) rechazar('CONDICION'); // lista blanca: solo IDC e INV llevan titulo
   textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
 });
 

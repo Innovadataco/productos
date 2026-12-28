@@ -142,7 +142,7 @@ test('flechas: el local_ no llega a foto.json, a sesiones.json de salida ni al l
     assert.equal(log.join('').includes('local_'), false);
     assert.equal(simulado(fotoTexto).ok, true);
     const msg = JSON.parse(fotoTexto).eventos.filter((e) => e.tipo === 'SESION_MSG');
-    assert.deepEqual(msg.map((e) => [e.texto, e.detalle, e.para_nombre]), [[null, null, 'Sin identificar']]);
+    assert.deepEqual(msg.map((e) => [e.texto, e.detalle, e.para_nombre]), [[null, null, null]]);
     assert.equal(fotoTexto.includes('informe sin destino'), false);
   });
 });

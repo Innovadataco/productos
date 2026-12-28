@@ -20,8 +20,8 @@ const SIN_COMENTARIOS = (/** @type {string} */ t) => t.replace(/\/\*[\s\S]*?\*\/
 
 /** md5 de cada `grafo-*.mjs` en origin/main del 23-12 (eb407d876): el mapa no cambia. */
 const MAPA_MJS = Object.freeze({
-  'grafo-animar.mjs': '7ad39e7cc4d4e6cdd73d262143951ada', 'grafo-bandeja.mjs': 'cc15f2aa83c87e34f86be97aa1b106be', 'grafo-cajas.mjs': '4add590c93ae398c8592c2bf113965b9',
-  'grafo-decide.mjs': '518b56f13837d4e2425050605b431667', 'grafo-dibujo.mjs': '04032179ce186bb8287a063840b91ebe', 'grafo-eventos.mjs': 'b74cfa5cca8122dd64268b568fd29011',
+  'grafo-animar.mjs': '7ad39e7cc4d4e6cdd73d262143951ada', 'grafo-bandeja.mjs': '59545a905ad137af51278e23f4ba4257', 'grafo-cajas.mjs': 'c70983493f69344a232792ece2a6fe4c',
+  'grafo-decide.mjs': '663cbb07e6b4d867945ef7661c4ab9ef', 'grafo-dibujo.mjs': '04032179ce186bb8287a063840b91ebe', 'grafo-eventos.mjs': '2008ad5dfd8ac97a850d4a2622dc8387',
   'grafo-fecha.mjs': '45bcc452daf7f8e8a9d9b5a855092771', 'grafo-modelo.mjs': '8aafd40d263b507a202c292223a59393', 'grafo-panel.mjs': '11f0080295d8afab7396c3a264c21e88',
   'grafo-pintar.mjs': '7850e4a05d2d8b042e675d95ca08ded1', 'grafo-rutas.mjs': '1885dbf4bdd567df71a40d4608ff08bd', 'grafo-tabla.mjs': 'b96aa3ee63e4c1a040c4e376e8bf7910',
   'grafo-texto.mjs': 'bb82d1b02571c1f22c13f6bd0f0e596e',

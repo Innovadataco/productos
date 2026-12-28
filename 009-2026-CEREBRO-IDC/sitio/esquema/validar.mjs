@@ -3,9 +3,10 @@
 // sintaxis, esquema, campos (TIPO, LISTA, FORMATO, RANGO) y condición de cada evento, y al final la coherencia. Al cargarse comprueba su propio
 // esquema. Portable: sin node:, sin estado de módulo.
 import { analizar } from './json-estricto.mjs';
+import { esHerramientaPublica, esNumeroPublico, NOMBRES_ROL } from './herramientas.mjs';
 import {
   ESQUEMA_VERSION, LISTAS, RANGOS, EVENTOS_MAX, CONDICIONAL, TEXTOS_EVENTO, TOPES, TAMANO_MAX_BYTES,
-  esHora, esGenerada,
+  esHora, esGenerada, esFechaBandeja,
 } from './esquema.mjs';
 
 /** Códigos de rechazo del contrato. */
@@ -37,7 +38,7 @@ const objeto = (campos, verificar) => Object.freeze({ k: 'objeto', campos: Objec
 const arreglo = (item, max) => Object.freeze({ k: 'arreglo', item, max });
 
 const CONJUNTOS = new Map(Object.entries(LISTAS).map(([nombre, valores]) => [nombre, new Set(valores)]));
-const FORMATOS = Object.freeze({ hora: esHora, generada: esGenerada });
+const FORMATOS = Object.freeze({ hora: esHora, generada: esGenerada, fecha_bandeja: esFechaBandeja });
 
 /** Esquema condicional (§4.2): `de`, `para`, `repo`, `producto` y `cantidad` según el `tipo`. */
 function revisarCondicion(evento) {
@@ -56,7 +57,7 @@ const admite = (regla, valor) => regla.valores.includes(valor);
 
 /** `texto` y `detalle` según el tipo: `no`, `opcional` o `requerido`; `detalle` solo viene con `texto`. */
 function revisarTextos(evento, modo) {
-  const { texto, detalle } = evento;
+  const { texto } = evento;
   for (const campo of CAMPOS_TEXTO) {
     const valor = evento[campo];
     const regla = modo[campo] ?? 'no';
@@ -64,13 +65,18 @@ function revisarTextos(evento, modo) {
     if (regla === 'requerido' && valor === null) rechazar('CONDICION');
   }
   if (modo.patron !== undefined && !modo.patron.test(texto)) rechazar('CONDICION');
-  if (detalle !== null && texto === null && modo.detalleSinTexto !== true) rechazar('CONDICION');
+  const { herramienta, objetivo, para_nombre: nombre } = evento;
+  if (herramienta !== null && !esHerramientaPublica(herramienta)) rechazar('CONDICION');
+  if (objetivo !== null && !esNumeroPublico(objetivo)) rechazar('CONDICION');
+  if (nombre !== null && !NOMBRES_ROL.includes(nombre)) rechazar('CONDICION');
 }
 
 const CAMPOS_TEXTO = Object.freeze(['texto', 'detalle', 'herramienta', 'objetivo', 'para_nombre']);
 
 const rolDe = (nulo) => hoja('texto', { nulo, lista: 'rol' });
 const textoLibre = (max, nulo = false) => hoja('texto', { nulo, max });
+/** Un campo que ya no lleva texto de sesion (se sirve sin login): solo `null`; un texto es CONDICION. */
+const soloNulo = (max) => hoja('texto', { nulo: true, max, soloNulo: true });
 
 const CABECERA = objeto({
   estado_general: hoja('texto', { lista: 'estado_general' }),
@@ -79,26 +85,21 @@ const CABECERA = objeto({
   odin_pendientes: hoja('texto', { lista: 'tramo_pendientes' }),
   odin_ultima_sync: hoja('texto', { nulo: true, formato: 'hora' }),
 });
-/** La última acción de un rol lleva hora y texto, o ninguno de los dos. */
-function revisarUltima({ ultima_hora: hora, ultima_texto: texto }) {
-  if ((hora === null) !== (texto === null)) rechazar('COHERENCIA');
-}
-
 /** Una integración: su estado (USADA si hubo una llamada en los últimos 5 min) y la última llamada. */
 const integracion = (extra) => objeto({
   ...extra,
   estado: hoja('texto', { lista: 'estado_integracion' }),
   ultima_hora: hoja('texto', { nulo: true, formato: 'hora' }),
-  ultima_texto: textoLibre(TOPES.titulo, true),
-}, revisarUltima);
+  ultima_texto: soloNulo(TOPES.titulo),
+});
 
 const NODOS = objeto({
   ...Object.fromEntries([...LISTAS.rol, ...LISTAS.tarea].map((rol) => [rol, objeto({
     estado: hoja('texto', { lista: 'estado_rol' }),
     ultima_hora: hoja('texto', { nulo: true, formato: 'hora' }),
-    ultima_texto: textoLibre(TOPES.titulo, true),
+    ultima_texto: soloNulo(TOPES.titulo),
     rol_deducido: hoja('booleano'),
-  }, revisarUltima)])),
+  })])),
   github: integracion({ commits_hoy: hoja('entero', { rango: 'commits_hoy' }) }),
   google_mcp: integracion({}),
   vps: integracion({}),
@@ -127,9 +128,9 @@ const EVENTO = objeto({
 const ITEM_BANDEJA = objeto({
   de: rolDe(true),
   para: rolDe(true),
-  fecha: textoLibre(TOPES.fecha),
-  titulo: textoLibre(TOPES.titulo),
-  cuerpo: textoLibre(TOPES.texto),
+  fecha: hoja('texto', { nulo: true, formato: 'fecha_bandeja' }),
+  titulo: soloNulo(TOPES.titulo),
+  cuerpo: soloNulo(TOPES.texto),
 });
 /** Estructura de la foto (§4.2); exportada solo para la autocomprobación y sus pruebas. */
 export const ESTRUCTURA = objeto({
@@ -208,6 +209,7 @@ function revisarTexto(valor, descripcion) {
 
 /** Valor de una hoja según su tipo; `null` solo donde se admite. */
 function revisarHoja(nodo, descripcion) {
+  if (descripcion.soloNulo === true && nodo.tipo !== 'nulo') rechazar('CONDICION');
   if (nodo.tipo === 'nulo') return descripcion.nulo ? null : rechazar('TIPO');
   if (descripcion.k === 'entero') return revisarEntero(nodo, descripcion);
   if (descripcion.k === 'texto' && nodo.tipo === 'texto') return revisarTexto(nodo.valor, descripcion);

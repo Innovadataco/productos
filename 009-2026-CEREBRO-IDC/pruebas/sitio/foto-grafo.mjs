@@ -83,5 +83,18 @@ export function fotoGrafo(cambio) {
   return foto;
 }
 
-/** La foto como texto, lista para el servidor de pruebas. @param {(foto: Record<string, any>) => void} [cambio] */
-export const fotoGrafoTexto = (cambio) => JSON.stringify(fotoGrafo(cambio));
+/** Deja en `null` todo el texto de sesión de la foto (lo que viaja desde la privacidad); el sha de un DESPLIEGUE se conserva. @param {Record<string, any>} foto */
+export function sinTexto(foto) {
+  for (const n of Object.values(foto.nodos)) if ('ultima_texto' in /** @type {object} */ (n)) /** @type {any} */ (n).ultima_texto = null;
+  for (const b of foto.bandeja) { b.titulo = null; b.cuerpo = null; }
+  for (const e of foto.eventos) { if (e.tipo !== 'DESPLIEGUE') e.texto = null; e.detalle = null; e.objetivo = null; }
+}
+
+/** La foto como texto, lista para el servidor de pruebas (con el validador real): sin texto de sesión, como viaja de verdad. @param {(foto: Record<string, any>) => void} [cambio] */
+export const fotoGrafoTexto = (cambio) => JSON.stringify(fotoGrafo((f) => { cambio?.(f); sinTexto(f); herramientasValidas(f); }));
+
+/** Herramienta que el validador real admite para cada integración (la foto de arriba usa «Bash» para el unitario). @param {Record<string, any>} foto */
+function herramientasValidas(foto) {
+  const POR_DESTINO = { vps: 'ssh', cloudflare: 'wrangler', github: 'gh pr', google_mcp: 'mcp__google', telegram: 'curl' };
+  for (const e of foto.eventos) if (e.tipo === 'INTEGRACION' && e.herramienta === 'Bash') e.herramienta = /** @type {Record<string, string>} */ (POR_DESTINO)[e.para] ?? e.herramienta;
+}

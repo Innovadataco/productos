@@ -116,6 +116,12 @@ function pintarFila(fila, f) {
   poner(fila.children[1], f.completo ?? '');
 }
 
+/** El texto de un ítem de la BANDEJA: título y cuerpo si vinieran; sin ellos (lo normal), vacío, no se inventa uno. @param {{titulo: string | null, cuerpo: string | null}} b */
+function textoDeItem(b) {
+  if (typeof b.titulo !== 'string') return '';
+  return typeof b.cuerpo === 'string' && b.cuerpo !== '' ? `${b.titulo}\n\n${b.cuerpo}` : b.titulo;
+}
+
 /** Si la lista cronológica está desplegada entera, por documento. @type {WeakMap<object, {abierta: boolean, enlazado: boolean, total: number}>} */
 const LISTA = new WeakMap();
 
@@ -261,7 +267,7 @@ export function pintarVista(doc, vista) {
   pintarItems(doc, { seccion: 'mensajes', lista: 'lista-mensajes' },
     mensajes.map((/** @type {any} */ m) => ({ cabecera: `${m.hora} · ${m.de} → ${m.para} · ${TEXTOS_FIJOS.mensajeSesion}`, texto: '' })));
   pintarItems(doc, { seccion: 'bandeja', lista: 'lista-bandeja' },
-    bandeja.map((/** @type {any} */ b) => ({ cabecera: b.cabecera, texto: b.cuerpo === '' ? b.titulo : `${b.titulo}\n\n${b.cuerpo}` })));
+    bandeja.map((/** @type {any} */ b) => ({ cabecera: b.cabecera, texto: textoDeItem(b) })));
   poner(elemento(doc, 'pie-1'), pie.linea1);
   return cambioEstado;
 }

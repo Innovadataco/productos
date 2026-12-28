@@ -65,13 +65,13 @@ const filas = (page) => page.evaluate(() => document.querySelectorAll('.fila-con
 
 /**
  * La foto ficticia con un evento nuevo (y, si se pide, un mensaje que anima y un estado que cambia). Siempre válida.
- * @param {{marca: string, mensaje?: boolean, atencion?: boolean}} o
+ * @param {{mensaje?: boolean, atencion?: boolean}} o
  * @returns {string}
  */
-function fotoNueva({ marca, mensaje = false, atencion = false }) {
+function fotoNueva({ mensaje = false, atencion = false }) {
   const f = JSON.parse(FOTO);
   const base = { hora: '10:21', para: null, repo: null, producto: null, cantidad: null, detalle: null, herramienta: null, objetivo: null, para_nombre: null };
-  f.eventos = [mensaje ? { ...base, tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', texto: marca } : { ...base, tipo: 'SESION', de: 'desarrollo_cerebro', texto: marca }, ...f.eventos];
+  f.eventos = [mensaje ? { ...base, tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', texto: null } : { ...base, tipo: 'SESION', de: 'desarrollo_cerebro', texto: null }, ...f.eventos];
   if (atencion) f.cabecera.estado_general = 'ATENCION';
   const texto = JSON.stringify(f);
   assert.equal(validarFoto(texto).ok, true, 'la foto de la prueba debe ser válida');
@@ -146,7 +146,7 @@ test('(i) llega `foto` por el canal: EN VIVO y «en tiempo real»; en más de un
 });
 
 test('(ii) una foto nueva entregada llega como `delta`, se pinta y se mide el tiempo de punta a punta', async () => {
-  const marca = 'Evento inventado e2e delta';
+  const marca = '10:21'; // la hora del evento nuevo: la fila ya no lleva texto de sesión
   await conEntorno({}, async (c) => {
     /** @type {number | null} */ let visto = null;
     await c.page.exposeFunction('__visto', () => { visto ??= performance.now(); });
@@ -160,7 +160,7 @@ test('(ii) una foto nueva entregada llega como `delta`, se pinta y se mide el ti
     await hastaEnVivo(c);
     const antes = await filas(c.page);
     const inicio = performance.now();
-    assert.equal((await c.entregarFoto(fotoNueva({ marca }))).ok, true);
+    assert.equal((await c.entregarFoto(fotoNueva({}))).ok, true);
     const fin = performance.now();
     await hasta(() => visto !== null, 'la fila nueva en el DOM');
     const desdeInicio = Math.round(/** @type {number} */ (visto) - inicio);
@@ -233,7 +233,7 @@ for (const [nombre, flujo] of INVALIDAS) {
 async function aplicarCambioYMedir(c) {
   await hastaEnVivo(c);
   const antes = await filas(c.page);
-  assert.equal((await c.entregarFoto(fotoNueva({ marca: 'Mensaje inventado e2e movimiento', mensaje: true, atencion: true }))).ok, true);
+  assert.equal((await c.entregarFoto(fotoNueva({ mensaje: true, atencion: true }))).ok, true);
   await hasta(() => c.proxy.eventos('delta') === 1, 'el delta en el canal');
   await c.page.waitForFunction((n) => document.querySelectorAll('.fila-consola').length === n, antes + 1, { timeout: ESPERA_MS });
   return c.page.evaluate(() => ({ animaciones: document.getAnimations().length, puntos: document.querySelectorAll('.punto-msg').length }));

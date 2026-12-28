@@ -13,7 +13,7 @@ export { MARCA_DECIDE };
 
 /**
  * @typedef {Readonly<{
- *   de: string | null, para: string | null, titulo: string, cuerpo: string, fecha: string, ts: number | null,
+ *   de: string | null, para: string | null, titulo: string | null, cuerpo: string | null, fecha: string, ts: number | null,
  *   ruta: string, hace: string | null,
  * }>} ItemBandeja
  */
@@ -49,7 +49,7 @@ const masViejosPrimero = (items) => [...items].sort((a, b) => (a.ts ?? Infinity)
  * @param {ReadonlyArray<ItemBandeja>} items
  * @returns {ItemBandeja[]}
  */
-export const itemsDecide = (items) => masViejosPrimero(items.filter((i) => MARCA_DECIDE.test(i.titulo)));
+export const itemsDecide = (items) => masViejosPrimero(items.filter((i) => typeof i.titulo === 'string' && MARCA_DECIDE.test(i.titulo)));
 
 /**
  * El ítem más nuevo (opcionalmente solo de un remitente); sin instantes, el primero de la foto.
@@ -62,3 +62,6 @@ export function ultimoItem(items, de) {
   const orden = [...propios].sort((a, b) => (b.ts ?? -Infinity) - (a.ts ?? -Infinity));
   return orden[0] ?? null;
 }
+
+/** Hay ítems y ninguno trae título: no se puede saber cuáles esperan a Dirección (la foto ya no lleva títulos). @param {ReadonlyArray<ItemBandeja>} items */
+export const sinTitulos = (items) => items.length > 0 && items.every((i) => typeof i.titulo !== 'string');

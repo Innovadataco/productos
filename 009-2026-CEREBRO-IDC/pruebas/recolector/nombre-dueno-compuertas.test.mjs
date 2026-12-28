@@ -129,10 +129,9 @@ test('compuerta con limpiaNombre y el validador real: ninguna variante del nombr
     const esperado = variante === 'ZELTRION' ? 'DIRECCI\u00d3N' : 'Direcci\u00f3n';
     for (const ruta of antes) assert.ok(rutas(limpia.foto).get(ruta).includes(esperado), `${variante} en ${ruta}`);
   }
-  // el recorrido cubre cada clave de texto libre de la foto
-  for (const k of ['fecha', 'titulo', 'cuerpo', 'ultima_texto', 'texto', 'detalle', 'herramienta', 'objetivo', 'para_nombre']) {
-    assert.ok([...claves].some((r) => r.endsWith(`/${k}`)), `sin recorrido de ${k}`);
-  }
+  // la foto se sirve sin login y ya no tiene ningun texto libre (fecha solo con su formato; lo demas, null o de lista cerrada): el nombre
+  // sembrado en todas las fuentes no llega a ninguna clave, ni siquiera sin limpiar. La limpieza de las compuertas sigue cableada (ver el monitor).
+  assert.deepEqual([...claves], []);
 });
 
 test('compuerta: un texto de largo igual al tope con el nombre al final se sigue entregando, ya limpio y sin pasar el tope', async () => {
@@ -141,7 +140,7 @@ test('compuerta: un texto de largo igual al tope con el nombre al final se sigue
   const leidos = leidosFoto(undefined, { tope });
   const sin = await correrFoto(leidos);
   assert.equal(sin.r.ok, true, 'el texto del tope exacto es valido sin limpiar');
-  assert.equal(conNombre(sin.foto).length > 8, true);
+  assert.deepEqual(conNombre(sin.foto), [], 'la foto ya no trae texto libre: el nombre no llega ni sin limpiar');
   const { r, visto, foto } = await correrFoto(leidos, { limpiaNombre: LIMPIA });
   assert.equal(r.ok, true, 'el reemplazo, mas largo, no hace que el validador lo rechace');
   assert.equal(visto.entregado.length, 1);
@@ -160,7 +159,7 @@ test('compuerta sin limpiaNombre (ausente, null o undefined): los bytes son los 
     const { r } = await correrFoto(leidos, extra);
     assert.equal(r.ok, true);
     assert.ok(r.valor.bytes.equals(esperados), JSON.stringify(extra));
-    assert.equal(conNombre(JSON.parse(esperados.toString('utf8'))).length > 0, true, 'sin la opcion el nombre sigue');
+    assert.equal(conNombre(JSON.parse(esperados.toString('utf8'))).length, 0, 'la foto no lleva texto libre: tampoco sin la opcion');
   }
 });
 
@@ -275,16 +274,15 @@ test('compuertaMonitor con limpiaNombre y el validador real: ninguna variante sa
     assert.equal(limpia.visto.historial.length, 1);
     assert.deepEqual(conNombre(limpia.visto.historial), [], 'el historial que se guarda ya va limpio');
   }
-  for (const k of ['titulo', 'herramienta', 'objetivo', 'nombre', 'cron']) {
-    assert.ok([...claves].some((r) => r.endsWith(`/${k}`)), `sin recorrido de ${k}`);
-  }
+  // monitor.json se sirve sin login: las claves que aun pueden traer el nombre sembrado son solo el titulo de una fila IDC y el nombre/cron de una tarea programada
+  for (const r of claves) assert.ok(/\/(titulo|nombre|cron)$/.test(r), `clave inesperada: ${r}`);
 });
 
 test('compuertaMonitor: un texto de largo igual al tope con el nombre al final se sigue entregando, limpio', async () => {
   const tope = { titulo: alTope(MONITOR_TOPE_TEXTO), herramienta: alTope(MONITOR_TOPE_HERRAMIENTA) };
   const sin = await correrMonitor({ tope });
   assert.equal(sin.r.ok, true, 'el tope exacto es valido sin limpiar');
-  assert.ok(conNombre(sin.monitor).length >= 4);
+  assert.ok(conNombre(sin.monitor).length >= 1, 'sin limpiar, el nombre llega al menos por el titulo de la fila IDC');
   const { r, monitor } = await correrMonitor({ tope, extra: { limpiaNombre: LIMPIA } });
   assert.equal(r.ok, true);
   assert.deepEqual(conNombre(monitor), []);
@@ -404,7 +402,9 @@ test('dependenciasReales: las dependencias de la foto y del monitor cableadas ll
       const r = await recolectar({ config, ahoraMs: AHORA, deps });
       assert.equal(r.ok, true, String(nombreDueno));
       const textos = ['foto.json', 'monitor.json'].map((n) => fs.readFileSync(path.join(esc.rutas.entrega, n), 'utf8'));
-      assert.equal(textos.some(aparece), nombreDueno === null, 'con la opcion no sale; sin ella (a mano) la foto trae lo de siempre');
+      assert.equal(textos.some(aparece), false, 'foto.json y monitor.json no traen texto de la BANDEJA: el nombre no sale ni siquiera sin la opcion');
+      // el historial privado (estado) guarda el texto: con la opcion sale limpio (la corrida sin opcion repite los mismos eventos y no los reescribe)
+      if (nombreDueno === LITERAL) assert.equal(aparece(textoDeCarpeta(esc.rutas.estado)), false, 'estado limpio');
       const foto = JSON.parse(textos[0]);
       assert.equal(foto.cabecera.estado_general, nombreDueno === null ? 'ATENCION' : 'NOMINAL');
       assert.equal(salida.includes(AVISO_SIN_NOMBRE), false, 'el aviso de log no sale de dependenciasReales ni de recolectar');
@@ -470,9 +470,9 @@ test('principal como programa: con la opcion valida no hay aviso, la foto es NOM
     assert.equal(aparece(x.stdout + x.stderr), false);
     const foto = JSON.parse(fs.readFileSync(path.join(esc.rutas.entrega, 'foto.json'), 'utf8'));
     assert.equal(foto.cabecera.estado_general, 'NOMINAL');
-    assert.ok(foto.bandeja.some((i) => i.titulo.includes('Direcci\u00f3n') && i.cuerpo.includes('DIRECCI\u00d3N')));
+    assert.ok(foto.bandeja.every((i) => i.titulo === null && i.cuerpo === null), 'la bandeja sale sin texto');
+    assert.ok(textoDeCarpeta(esc.rutas.estado).includes('Direcci\u00f3n'), 'el historial privado guarda el texto, ya con el nombre limpio');
     const entrega = textoDeCarpeta(esc.rutas.entrega);
-    assert.ok(entrega.includes('Direcci\u00f3n'));
     assert.equal(aparece(entrega), false, 'entrega');
     assert.equal(aparece(textoDeCarpeta(esc.rutas.estado)), false, 'estado');
   });

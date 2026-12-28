@@ -2,6 +2,8 @@
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
+import { NOMBRES_ROL, NOMBRES_ROL_MONITOR } from './herramientas.mjs';
+
 /** Valor constante del campo `esquema`. */
 export const MONITOR_VERSION = 'monitor-4';
 
@@ -59,6 +61,9 @@ export const LISTAS_MONITOR = Object.freeze({
   ceo_estado: Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']),
   tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']),
   rol_tokens: ROLES_TOKENS,
+  // los campos de rol que se sirven (`de`, `para`, `ahora.rol`) llevan el nombre del rol, nunca texto libre
+  nombre_rol: NOMBRES_ROL,
+  nombre_rol_monitor: NOMBRES_ROL_MONITOR,
   estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
   // contrato monitor-4: lo único que cuentan los tokens es Claude Code de este Mac
   fuente_tokens: Object.freeze(['claude-code-mac']),
@@ -109,3 +114,12 @@ export function familiaMcp(servidor) {
   if (Object.hasOwn(FAMILIAS_MCP, servidor)) return FAMILIAS_MCP[servidor];
   return RE_HOSTINGER.test(servidor) ? servidor : 'MCP';
 }
+
+/** Las familias MCP que la linea «ahora» puede nombrar: las de la tabla, `MCP` y `hostinger-*` (este ultimo lo cubre `esHerramientaAhora`). */
+export const FAMILIAS_AHORA = Object.freeze(new Set([...Object.values(FAMILIAS_MCP), 'MCP']));
+
+/** Plantilla fija del titulo de una alerta de consumo anormal (`monitor-alertas.mjs`): solo el multiplo, con coma decimal. */
+export const RE_TITULO_ALERTA = /^Consumo anormal · [0-9]{1,16}(,[0-9])?× su promedio por hora$/;
+
+/** Unico titulo de un evento DESPLIEGUE (plantilla fija del recolector). */
+export const TITULO_DESPLIEGUE = 'Despliegue verificado';

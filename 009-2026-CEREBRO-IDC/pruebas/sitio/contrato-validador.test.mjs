@@ -30,11 +30,13 @@ test('exactamente 1 MiB pasa y 1 MiB + 1 es TAMANO', () => {
   assert.deepEqual(validarFoto(justo + ' '), { ok: false, codigo: 'TAMANO' });
 });
 
-test('el texto real (acento, emoji, etiquetas, comillas, saltos) pasa: ya no hay filtro de ASCII', () => {
+test('privacidad: el texto de sesión no viaja: el cuerpo con acento, emoji, etiquetas, comillas y saltos no pasa y el null sí', () => {
   const raro = 'ñ é 😀 <script>x</script> "comillas" \\n';
   const f = JSON.parse(TEXTO);
-  f.bandeja[0].cuerpo = raro;
+  assert.equal(f.bandeja[0].cuerpo, null);
   assert.equal(validarFoto(JSON.stringify(f)).ok, true);
+  f.bandeja[0].cuerpo = raro;
+  assert.equal(validarFoto(JSON.stringify(f)).ok, false);
 });
 
 test('JSON roto o vacío es JSON', () => {

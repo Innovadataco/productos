@@ -79,7 +79,10 @@ test('integracion: arranca, entrega foto.json (600) y un cambio en la BANDEJA fi
       await dormir(SEGUNDO_MS);
       const t0 = Date.now();
       fs.appendFileSync(esc.config.bandeja, ITEM);
-      assert.equal(await hasta(() => leerFoto(foto).toString('utf8').includes(MARCA), CAMBIO_MAX_MS), true, 'la foto nueva llega en menos de 5 s');
+      // el texto del item ya no sale: el cambio se reconoce por el conteo de la BANDEJA (y la marca no debe aparecer jamas)
+      const abiertos = (b) => JSON.parse(b.toString('utf8')).cabecera.bandeja_abiertos;
+      assert.equal(await hasta(() => abiertos(leerFoto(foto)) > abiertos(primera), CAMBIO_MAX_MS), true, 'la foto nueva llega en menos de 5 s');
+      assert.equal(leerFoto(foto).toString('utf8').includes(MARCA), false, 'el texto del item no sale');
       assert.ok(Date.now() - t0 < CAMBIO_MAX_MS);
       const nueva = leerFoto(foto);
       assert.notEqual(huellaDeFoto(nueva).valor, huellaDeFoto(primera).valor);

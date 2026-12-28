@@ -48,11 +48,11 @@ test('con la foto sin acciones ni eventos, ninguna caja se queda sin línea 2 (c
   assert.deepEqual(cajasSinLinea2(g.cajas), []);
 });
 
-test('«desde hace» con reloj fijo: último ítem del CEO IDC, acción de un rol y de una integración', () => {
+test('«desde hace» con reloj fijo: último ítem del CEO IDC (de → para, sin título), actividad de un rol y llamada de una integración (solo la hora)', () => {
   const g = grafo();
-  assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: Marca DECIDE de ejemplo en la BANDEJA · desde hace 6 min');
-  assert.match(caja(g, 'desarrollo_cerebro').linea2, /^pinta el grafo del flujo, .* · desde hace 2 min$/);
-  assert.equal(caja(g, 'vps').linea2, 'ssh · servidor-ficticio · desde hace 4 min');
+  assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: CEO IDC → Líder de Fábrica · desde hace 6 min');
+  assert.equal(caja(g, 'desarrollo_cerebro').linea2, 'última actividad 10:20 · desde hace 2 min');
+  assert.equal(caja(g, 'vps').linea2, 'última llamada 10:18 · desde hace 4 min');
   assert.equal(caja(g, 'parte_diario').linea2, 'última corrida 07:00');
   const mas = grafo(undefined, AHORA_MS + 3 * 3600000);
   assert.match(caja(mas, 'lider').linea2, /desde hace 3 h$/);
@@ -70,7 +70,7 @@ test('la fecha de la BANDEJA sin año cruza el año: 31-12 leído el 01-01 es de
     f.cabecera.bandeja_abiertos = 1;
     f.eventos = [];
   }, Date.UTC(2027, 0, 1, 5, 30));
-  assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: Ítem de fin de año · desde hace 40 min');
+  assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: CEO IDC → Líder de Fábrica · desde hace 40 min');
 });
 
 test('Auditoría y Parte diario: con corrida, «última corrida hh:mm»; sin corrida, «sin corrida reciente»', () => {
@@ -88,38 +88,39 @@ const conTexto = (id, texto, extra = {}, ultimo = null) => grafo((f) => {
 });
 const filaDe = (/** @type {any} */ c, /** @type {string} */ k) => c.panel.filas.find((/** @type {string[]} */ x) => x[0] === k)?.[1];
 
-test('línea 2 de la rama y los Desarrollo, con objetivo: se muestra el objetivo y la herramienta pasa al panel', () => {
-  const c = caja(conTexto('desarrollo_pi', 'Bash · corre las pruebas del importador'), 'desarrollo_pi');
-  assert.equal(c.linea2, 'corre las pruebas del importador · desde hace 4 min');
-  assert.equal(c.corta, '4m · corre las pruebas del importador');
-  assert.equal(filaDe(c, 'Herramienta'), 'Bash');
-  assert.equal(filaDe(c, 'Ahora'), 'Bash · corre las pruebas del importador', 'el panel conserva todo');
-  const f = caja(conTexto('fabrica_inv', 'Edit · pinta el grafo'), 'fabrica_inv');
-  assert.equal(f.corta, '4m · pinta el grafo');
+test('línea 2 de la rama y los Desarrollo: «última actividad hh:mm» con su antigüedad; el texto de la acción (herramienta · objetivo) no se pinta, ni siquiera en el panel', () => {
+  const c = caja(conTexto('desarrollo_pi', 'Bash · SECRETO-OBJETIVO'), 'desarrollo_pi');
+  assert.equal(c.linea2, 'última actividad 10:18 · desde hace 4 min');
+  assert.equal(c.corta, '4m · última actividad 10:18');
+  assert.equal(filaDe(c, 'Herramienta'), undefined, 'sin evento con herramienta no se inventa una');
+  assert.equal(filaDe(c, 'Ahora'), 'última actividad 10:18');
+  assert.equal(JSON.stringify(c).includes('SECRETO'), false);
+  assert.equal(caja(conTexto('fabrica_inv', 'Edit · pinta el grafo'), 'fabrica_inv').corta, '4m · última actividad 10:18');
 });
 
-test('línea 2, último evento SESION_MSG (SendMessage): se muestra tal cual, con su destino, y no hay fila de herramienta', () => {
-  const msg = { tipo: 'SESION_MSG', para: 'desarrollo_cerebro', texto: 'revisa el plan de ejemplo' };
-  const c = caja(conTexto('fabrica_cerebro', 'SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo', {}, msg), 'fabrica_cerebro');
-  assert.equal(c.corta, '4m · SendMessage → Desarrollo Cerebro · revisa el plan de ejemplo');
+test('línea 2, último evento SESION_MSG (SendMessage): solo la actividad; no hay fila de herramienta', () => {
+  const msg = { tipo: 'SESION_MSG', para: 'desarrollo_cerebro' };
+  const c = caja(conTexto('fabrica_cerebro', 'SendMessage → Desarrollo Cerebro · SECRETO', {}, msg), 'fabrica_cerebro');
+  assert.equal(c.corta, '4m · última actividad 10:18');
   assert.equal(filaDe(c, 'Herramienta'), undefined);
 });
 
-test('línea 2, último evento INTEGRACION: se muestra el destino (VPS, GitHub, Cloudflare, Google, Telegram) con el objetivo, y la herramienta pasa al panel', () => {
-  const casos = [['vps', 'VPS', 'ssh servidor-ficticio'], ['github', 'GitHub · CI', 'pr create del repo de ejemplo'], ['cloudflare', 'Cloudflare', 'consulta el túnel ficticio'], ['google_mcp', 'Gmail · Drive · MCP', 'lee la carpeta de ejemplo'], ['telegram', 'Telegram', 'envía un aviso de ejemplo']];
-  for (const [para, nombre, objetivo] of casos) {
-    const c = caja(conTexto('desarrollo_inv', `Bash · ${objetivo}`, {}, { tipo: 'INTEGRACION', para, herramienta: 'Bash', objetivo }), 'desarrollo_inv');
-    assert.equal(c.corta, `4m · ${nombre} · ${objetivo}`, para);
+test('último evento INTEGRACION (VPS, GitHub, Cloudflare, Google, Telegram): la línea 2 es la actividad y la herramienta que el evento trae pasa al panel; el objetivo no se pinta', () => {
+  for (const para of ['vps', 'github', 'cloudflare', 'google_mcp', 'telegram']) {
+    const c = caja(conTexto('desarrollo_inv', 'Bash · SECRETO', {}, { tipo: 'INTEGRACION', para, herramienta: 'Bash', objetivo: 'SECRETO-OBJETIVO' }), 'desarrollo_inv');
+    assert.equal(c.corta, '4m · última actividad 10:18', para);
     assert.equal(filaDe(c, 'Herramienta'), 'Bash', para);
+    assert.equal(JSON.stringify(c).includes('SECRETO'), false, para);
   }
 });
 
-test('línea 2, un Bash con curl que NO es una integración (último evento SESION): se muestra el objetivo, sin lista de herramientas', () => {
-  const c = caja(conTexto('desarrollo_inv', 'Bash · curl al servidor local de ejemplo', {}, { tipo: 'SESION', texto: 'Bash · curl al servidor local de ejemplo' }), 'desarrollo_inv');
-  assert.equal(c.corta, '4m · curl al servidor local de ejemplo');
+test('último evento SESION con herramienta: la herramienta va al panel; sin herramienta en el evento no se saca del texto', () => {
+  const c = caja(conTexto('desarrollo_inv', 'Bash · curl SECRETO', {}, { tipo: 'SESION', herramienta: 'Bash' }), 'desarrollo_inv');
+  assert.equal(c.corta, '4m · última actividad 10:18');
   assert.equal(filaDe(c, 'Herramienta'), 'Bash');
   const sinEvento = caja(conTexto('desarrollo_inv', 'ssh · algo'), 'desarrollo_inv');
-  assert.equal(sinEvento.corta, '4m · algo', 'sin evento de integración, ni ssh cuenta como tal');
+  assert.equal(sinEvento.corta, '4m · última actividad 10:18');
+  assert.equal(filaDe(sinEvento, 'Herramienta'), undefined);
 });
 
 test('en sitio/app no hay listas de nombres de herramientas (la regla de integración vive en la tabla del recolector)', async () => {
@@ -131,27 +132,22 @@ test('en sitio/app no hay listas de nombres de herramientas (la regla de integra
   }
 });
 
-test('línea 2, sin objetivo: la herramienta sola o la última frase', () => {
-  assert.equal(caja(conTexto('desarrollo_cerebro', 'Edit'), 'desarrollo_cerebro').corta, '4m · Edit');
-  assert.equal(caja(conTexto('fabrica_pi', 'Respondió con una frase de ejemplo.'), 'fabrica_pi').corta, '4m · Respondió con una frase de ejemplo.');
-  assert.equal(filaDe(caja(conTexto('desarrollo_cerebro', 'Edit'), 'desarrollo_cerebro'), 'Herramienta'), undefined);
+test('las demás cajas con sesión (Líder) usan la misma línea de actividad', () => {
+  assert.equal(caja(conTexto('lider', 'Edit · algo del Líder'), 'lider').corta, '4m · última actividad 10:18');
 });
 
-test('las demás cajas con sesión (Líder) no cambian su línea 2', () => {
-  assert.equal(caja(conTexto('lider', 'Edit · algo del Líder'), 'lider').corta, '4m · Edit · algo del Líder');
-});
-
-test('CEO IDC con sesión viva: muestra su última acción y hora como la caja del Líder, con textContent y sin desbordar', () => {
+test('CEO IDC con sesión viva: muestra su estado y su última actividad como la caja del Líder; el texto de la sesión (con etiquetas) no se pinta', () => {
   const t = '<b>x</b> & "y" Edit · algo del CEO';
   const ceo = caja(conTexto('ceo_idc', t, { estado: 'TRABAJANDO' }), 'ceo_idc');
   const lider = caja(conTexto('lider', t, { estado: 'TRABAJANDO' }), 'lider');
   assert.equal(ceo.estado.texto, 'TRABAJANDO');
-  assert.equal(ceo.linea2, `${t} · desde hace 4 min`);
-  assert.equal(ceo.corta, `4m · ${t}`);
+  assert.equal(ceo.linea2, 'última actividad 10:18 · desde hace 4 min');
+  assert.equal(ceo.corta, '4m · última actividad 10:18');
   assert.equal(ceo.corta, lider.corta);
-  assert.equal(filaDe(ceo, 'Ahora'), t);
+  assert.equal(filaDe(ceo, 'Ahora'), 'última actividad 10:18');
   assert.match(ceo.aria, /desde hace 4 min/);
   assert.equal(ceo.linea2.includes('BANDEJA'), false);
+  assert.equal(JSON.stringify(ceo).includes('<b>'), false);
 });
 
 test('CEO IDC sin sesión: SIN DATO y la línea del último ítem en BANDEJA, sin inferir estado', () => {
@@ -221,16 +217,17 @@ test('Dirección: «DECIDE n» o «AL DÍA»', () => {
   assert.deepEqual([al.estado.texto, al.estado.color], ['AL DÍA', 'c-verde']);
 });
 
-test('ODIN · BANDEJA: abiertos, y el último ítem con su origen y destino', () => {
+test('ODIN · BANDEJA: abiertos, y el último ítem solo con su origen y destino (sin título)', () => {
   const b = caja(grafo(), 'bandeja');
   assert.equal(b.estado.texto, '4 ABIERTOS');
-  assert.equal(b.linea2, 'Marca DECIDE de ejemplo en la BANDEJA · CEO IDC → Líder de Fábrica · desde hace 6 min');
+  assert.equal(b.linea2, 'CEO IDC → Líder de Fábrica · desde hace 6 min');
 });
 
-test('GitHub · CI: commits de hoy y el último commit (asunto, repo, hora); sin checks', () => {
+test('GitHub · CI: commits de hoy y el último commit (cantidad, repo, hora; sin asunto); sin checks', () => {
   const c = caja(grafo(), 'github');
   assert.equal(c.estado.texto, '12 COMMITS HOY');
-  assert.equal(c.linea2, 'feat: caja de estado de ejemplo con textContent · el repo de código · desde hace 5 min');
+  assert.equal(c.linea2, '2 commits nuevos · el repo de código · desde hace 5 min');
+  assert.equal(c.linea2.includes('feat:'), false, 'el asunto del commit es texto de sesión');
   assert.equal(/check|CI verde|pasan/i.test(c.linea2), false);
 });
 
@@ -268,7 +265,7 @@ test('líneas encendidas: cada una con su aria y sus eventos; el brillo no se du
 
 test('aria de cada caja: nombre, estado, línea 2 y actividad', () => {
   const c = caja(grafo(), 'desarrollo_cerebro');
-  assert.match(c.aria, /^Desarrollo Cerebro\. Estado: TRABAJANDO\. pinta el grafo/);
+  assert.match(c.aria, /^Desarrollo Cerebro\. Estado: TRABAJANDO\. última actividad 10:20/);
   assert.match(c.aria, /Con actividad en los últimos 5 minutos\. Abrir detalle\.$/);
   assert.match(caja(grafo(), 'fabrica_pi').aria, /sin acción registrada\. Abrir detalle\.$/);
 });
@@ -282,17 +279,18 @@ test('panel de una caja: estado, ahora, desde, actividad y sus últimos mensajes
   assert.equal(caja(grafo((f) => { f.eventos = []; }), 'lider').panel.mensajes.length, 0);
 });
 
-test('texto con etiquetas y comillas pasa tal cual al modelo (se pinta con textContent)', () => {
+test('privacidad: un texto con etiquetas y comillas en ultima_texto o en un evento no llega al modelo de la caja', () => {
   const t = '<b>x</b> & "y" \'z\'';
   const g = grafo((f) => { f.nodos.lider = { estado: 'ACTIVO', ultima_hora: '10:20', ultima_texto: t, rol_deducido: false }; f.eventos.push(evento({ hora: '09:00', tipo: 'SESION', de: 'lider', texto: t })); });
-  assert.ok(caja(g, 'lider').linea2.startsWith(t));
+  assert.equal(caja(g, 'lider').linea2.startsWith('última actividad 10:20'), true);
+  assert.equal(JSON.stringify(caja(g, 'lider')).includes('<b>'), false);
 });
 
 test('cada caja con antigüedad trae su línea 2 corta con la edad abreviada al principio; el nombre accesible conserva «desde hace»', () => {
   const g = grafo();
-  assert.equal(caja(g, 'desarrollo_inv').corta, '4m · VPS · ssh servidor-ficticio');
+  assert.equal(caja(g, 'desarrollo_inv').corta, '4m · última actividad 10:18');
   assert.match(caja(g, 'desarrollo_inv').aria, /desde hace 4 min/);
-  assert.match(caja(g, 'ceo_idc').corta, /^6m · último ítem en BANDEJA: /);
+  assert.match(caja(g, 'ceo_idc').corta, /^6m · último ítem en BANDEJA: CEO IDC → /);
   assert.match(caja(g, 'mision').corta, /^2d · /);
   assert.equal(caja(g, 'fabrica_pi').corta, 'sin acción registrada', 'sin antigüedad no se inventa una');
   for (const c of g.cajas) assert.ok(c.corta.length > 0, c.id);

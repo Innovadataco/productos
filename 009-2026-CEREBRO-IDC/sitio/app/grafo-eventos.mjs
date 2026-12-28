@@ -64,6 +64,19 @@ export const nombreCaja = (id, nombre = null) => (id !== null && CAJA_POR_ID.has
 /** «De → Para» de un evento del flujo, sin hora ni texto (lo que anuncia la región viva). @param {FlujoEvento} ev */
 export const deParaDe = (ev) => `${nombreCaja(ev.de)} → ${nombreCaja(ev.para)}`;
 
+/** Frase cerrada de un evento sin texto: lo único que se dice de él (el texto de sesión no viaja). @param {Record<string, any>} ev */
+function fraseCerrada(ev) {
+  switch (ev.tipo) {
+    case 'MENSAJE': return 'mensaje nuevo en la BANDEJA';
+    case 'CIERRE': return 'se cierra un mensaje';
+    case 'COMMIT': return ev.cantidad === 1 ? '1 commit nuevo' : `${ev.cantidad} commits nuevos`;
+    case 'SESION': return 'actividad de la sesión';
+    case 'INTEGRACION': return typeof ev.herramienta === 'string' ? ev.herramienta : 'llamada';
+    case 'DESPLIEGUE': return String(ev.texto);
+    default: return String(ev.tipo);
+  }
+}
+
 /**
  * Primera línea y texto completo de un evento.
  * @param {Record<string, any>} ev
@@ -71,10 +84,6 @@ export const deParaDe = (ev) => `${nombreCaja(ev.de)} → ${nombreCaja(ev.para)}
  */
 function textosDe(ev) {
   switch (ev.tipo) {
-    case 'INTEGRACION': {
-      const primera = typeof ev.objetivo === 'string' ? `${ev.herramienta} · ${ev.objetivo}` : String(ev.herramienta);
-      return { primera, completo: ev.detalle ?? ev.objetivo ?? String(ev.herramienta) };
-    }
     case 'ODIN_SYNC': return { primera: TEXTOS_FIJOS.odinSync, completo: TEXTOS_FIJOS.odinSync };
     case 'SESION_MSG': return { primera: TEXTOS_FIJOS.mensajeSesion, completo: TEXTOS_FIJOS.mensajeSesion };
     case 'CAIDA': case 'RECUPERA': {
@@ -82,9 +91,10 @@ function textosDe(ev) {
       const dicho = `${producto} · ${ev.tipo === 'CAIDA' ? 'no responde' : 'responde de nuevo'}`;
       return { primera: dicho, completo: dicho };
     }
-    case 'MENSAJE': case 'CIERRE':
-      return { primera: primeraLinea(ev.texto), completo: ev.detalle === null || ev.texto === null ? String(ev.texto ?? '') : `${ev.texto}\n\n${ev.detalle}` };
-    default: return { primera: primeraLinea(ev.texto), completo: String(ev.detalle ?? ev.texto ?? '') };
+    default: {
+      const dicho = fraseCerrada(ev);
+      return { primera: dicho, completo: dicho };
+    }
   }
 }
 

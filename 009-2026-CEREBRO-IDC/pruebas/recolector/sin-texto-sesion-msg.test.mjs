@@ -89,11 +89,13 @@ test('el texto del mensaje no esta en NINGUN archivo ni salida que produce el re
   });
 });
 
-test('lo que NO cambia: ultima_texto del agente, la BANDEJA y los commits siguen en la foto', async () => {
+test('lo que cambia a proposito: ultima_texto, la BANDEJA y el texto de los commits ya no salen; los eventos COMMIT y la hora siguen', async () => {
   await conTemporal(async (d) => {
     const { foto } = await correr(d);
-    assert.equal(foto.nodos.lider.ultima_texto, ULTIMO_PROPIO);
-    assert.ok(foto.bandeja.some((b) => b.titulo.includes(tituloBandeja)));
+    assert.equal(foto.nodos.lider.ultima_texto, null);
+    assert.notEqual(foto.nodos.lider.ultima_hora, null);
+    assert.ok(foto.bandeja.length > 0 && foto.bandeja.every((b) => b.titulo === null && b.cuerpo === null));
+    assert.equal(JSON.stringify(foto).includes(tituloBandeja) || JSON.stringify(foto).includes(ULTIMO_PROPIO), false);
     assert.ok(foto.eventos.some((e) => e.tipo === 'COMMIT'));
   });
 });

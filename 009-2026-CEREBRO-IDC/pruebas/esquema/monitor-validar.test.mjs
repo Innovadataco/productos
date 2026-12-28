@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { validarMonitor, validarHistorial, validarEventoHistorial, validarProgramada } from '../../sitio/esquema/validar-monitor.mjs';
-import { MONITOR_VERSION, MONITOR_PROGRAMADAS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
+import { MONITOR_VERSION, MONITOR_PROGRAMADAS_MAX, MONITOR_TOPE_TEXTO } from '../../sitio/esquema/monitor-esquema.mjs';
 import { MARCA_DECIDE } from '../../sitio/esquema/marcas.mjs';
 import { MARCA_DECIDE as REEXPORTADA } from '../../sitio/app/grafo-bandeja.mjs';
 
@@ -74,8 +74,9 @@ test('[008]: su objetivo es siempre null (CONDICION); rol y herramienta si caben
 
 test('un titulo de evento u objetivo que nombra 008 es CONDICION; 1008 o 0089 no son 008', () => {
   assert.equal(codigo(monitor({ evento: { titulo: 'Revisar inv-008 hoy' } })), 'CONDICION');
-  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'x', herramienta: 'gh', objetivo: 'PR 008', origen: 'dato' } } })), 'CONDICION');
-  assert.equal(validar(monitor({ evento: { titulo: 'Item 1008 y 0089' } })).ok, true);
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'gh', objetivo: 'PR 008', origen: 'dato' } } })), 'CONDICION');
+  assert.equal(validar(monitor({ proyecto: { titulo: 'Item 1008 y 0089' } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { titulo: 'Item 1008 y 0089' } })), 'CONDICION', 'un evento MENSAJE ya no lleva titulo, ni uno limpio');
 });
 
 test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y objetivos (CONDICION); el 008 y las filas INV quedan exentas de las palabras', () => {
@@ -83,9 +84,9 @@ test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y 
   for (const t of malos) {
     assert.equal(codigo(monitor({ evento: { titulo: t } })), 'CONDICION', t);
     assert.equal(codigo(monitor({ proyecto: { titulo: t } })), 'CONDICION', t);
-    assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: t, origen: 'dato' } } })), 'CONDICION', t);
+    assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'h', objetivo: t, origen: 'dato' } } })), 'CONDICION', t);
   }
-  assert.equal(validar(monitor({ evento: { titulo: 'Item abcdef y 1234567 y invitado' } })).ok, true, 'ni hex sin cifra, ni numero, ni invitado');
+  assert.equal(validar(monitor({ proyecto: { titulo: 'Item abcdef y 1234567 y invitado' } })).ok, true, 'ni hex sin cifra, ni numero, ni invitado');
   const inv = monitor();
   inv.proyectos = inv.proyectos.map((p) => (p.area === 'INV' || p.id === '008' ? { ...p, titulo: 'Inversiones' } : p));
   assert.equal(validar(inv).ok, true);
@@ -95,16 +96,17 @@ test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y 
 });
 
 test('SESION_MSG lleva titulo null: con titulo es CONDICION', () => {
-  assert.equal(codigo(monitor({ evento: { tipo: 'SESION_MSG', titulo: 'texto', de: 'a', para: 'b' } })), 'CONDICION');
-  assert.equal(validar(monitor({ evento: { tipo: 'SESION_MSG', titulo: null, de: 'a', para: 'b' } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { tipo: 'SESION_MSG', titulo: 'texto', de: 'Líder de Fábrica', para: 'Fábrica Cerebro' } })), 'CONDICION');
+  assert.equal(validar(monitor({ evento: { tipo: 'SESION_MSG', titulo: null, de: 'Líder de Fábrica', para: 'Fábrica Cerebro' } })).ok, true);
 });
 
 test('topes de largo: titulo de 300 pasa, de 301 da RANGO (evento, proyecto, objetivo); herramienta de 81 da RANGO', () => {
-  assert.equal(validar(monitor({ evento: { titulo: 'x'.repeat(300) } })).ok, true);
+  assert.equal(validar(monitor({ proyecto: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })), 'CONDICION', 'el evento ya no lleva titulo: el tope de la forma sigue por encima');
   assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(301) } })), 'RANGO');
   assert.equal(codigo(monitor({ proyecto: { titulo: 'x'.repeat(301) } })), 'RANGO');
-  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: 'x'.repeat(301), origen: 'dato' } } })), 'RANGO');
-  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'x'.repeat(81), objetivo: null, origen: 'dato' } } })), 'RANGO');
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'h', objetivo: 'x'.repeat(301), origen: 'dato' } } })), 'RANGO');
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'x'.repeat(81), objetivo: null, origen: 'dato' } } })), 'RANGO');
 });
 
 test('etapa y origen van juntos: valor null con dato, PLAN con dato, INTEGRA inferido o DESPLIEGUE fuera de 009 dan CONDICION', () => {
@@ -118,7 +120,7 @@ test('etapa y origen van juntos: valor null con dato, PLAN con dato, INTEGRA inf
 });
 
 test('un objetivo exige herramienta (CONDICION); ids repetidos, evento de un proyecto que no esta y eventos repetidos tambien', () => {
-  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: null, objetivo: 'x', origen: 'dato' } } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: null, objetivo: 'x', origen: 'dato' } } })), 'CONDICION');
   const repetido = monitor();
   repetido.proyectos = [...repetido.proyectos, { ...repetido.proyectos[0] }];
   assert.equal(codigo(repetido), 'CONDICION');
@@ -269,13 +271,13 @@ test('INV: el validador acepta las etiquetas de la lista cerrada y rechaza un ti
   };
   for (const t of ['Ahorro', 'Acciones 2', 'Crédito', 'Inmueble 10', 'Impuestos', 'Inversiones', 'Inversiones 3', 'Inmueble 99']) assert.equal(validar(conInv(t)).ok, true, t);
   for (const t of ['Ahorro de ejemplo', 'Zzcentinela', 'Inmueble 0x', 'inmueble', 'Inversiones  1', '', 'Inversiones 99999999', 'Inmueble 100']) assert.equal(codigo(conInv(t)), 'CONDICION', t);
-  assert.equal(validar(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'Browser', objetivo: null, origen: 'dato' } } })).ok, true);
-  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'mcp__x__op', objetivo: null, origen: 'dato' } } })), 'CONDICION');
+  assert.equal(validar(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'Browser', objetivo: null, origen: 'dato' } } })).ok, true);
+  assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'mcp__x__op', objetivo: null, origen: 'dato' } } })), 'CONDICION');
 });
 
 test('INV: el codigo de una fila INV es siempre vacio; herramienta con 008/inv o familia fuera de lista es CONDICION', () => {
   for (const c of ['[SECRETO1]', '[009]', 'x']) assert.equal(codigo((() => { const m = monitor(); m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo: 'Inmueble', codigo: c } : p)); return m; })()), 'CONDICION', c);
-  const ahora = (herramienta) => monitor({ proyecto: { ahora: { rol: 'r', herramienta, objetivo: null, origen: 'dato' } } });
+  const ahora = (herramienta) => monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta, objetivo: null, origen: 'dato' } } });
   for (const h of ['inv-008', 'Inversiones', 'x 008', 'INV']) assert.equal(codigo(ahora(h)), 'CONDICION', h);
   for (const h of ['Browser', 'MCP', 'claude-artifacts', 'git commit']) assert.equal(validar(ahora(h)).ok, true, h);
 });

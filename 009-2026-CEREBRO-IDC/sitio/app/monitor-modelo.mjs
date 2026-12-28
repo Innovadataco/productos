@@ -33,6 +33,15 @@ export const AREAS = Object.freeze(['IDC', 'CGR', 'INV']);
 const ORIGENES = Object.freeze(['dato', 'inferido', 'sin_dato']);
 const ESTADOS_CEO = Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']);
 const TIPOS_EVENTO = Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']);
+/** Privacidad: el título de un evento solo viaja en estos tipos (plantilla); en el resto es texto de sesión y no se usa. */
+const TIPOS_CON_TITULO = Object.freeze(['CONSUMO_ANORMAL', 'DESPLIEGUE']);
+/** Áreas cuyo título de proyecto es del tablero y sí se muestra; en las demás se llama «<ÁREA> · n». */
+const AREAS_CON_TITULO = Object.freeze(['IDC', 'INV']);
+/** Etiqueta legible de cada tipo de evento (lista cerrada) para el historial sin título. */
+const ETIQUETA_TIPO = Object.freeze({
+  MENSAJE: 'Mensaje', COMMIT: 'Commit', DESPLIEGUE: 'Despliegue', CI: 'CI', TAREA: 'Tarea', DECISION: 'Decisión',
+  PROGRAMADA: 'Tarea programada', SESION_MSG: 'Mensaje entre sesiones', CONSUMO_ANORMAL: 'Consumo anormal',
+});
 const ESTADOS_PROGRAMADA = Object.freeze(['OK', 'FALLO', 'SIN_DATO']);
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -53,17 +62,17 @@ function etapaDe(e) {
   return { valor, origen: valor === null ? 'sin_dato' : origenDe(e.origen) };
 }
 
-/** @param {unknown} a @returns {null | {rol: string, herramienta: string, objetivo: string, origen: string}} */
+/** @param {unknown} a @returns {null | {rol: string, herramienta: string, objetivo: string, origen: string}} el objetivo es texto de sesión: no se lee */
 function ahoraDe(a) {
   if (!esObjeto(a)) return null;
-  return { rol: texto(a.rol), herramienta: texto(a.herramienta), objetivo: texto(a.objetivo), origen: origenDe(a.origen) };
+  return { rol: texto(a.rol), herramienta: texto(a.herramienta), objetivo: '', origen: origenDe(a.origen) };
 }
 
 /** @param {unknown} p */
 function proyectoDe(p) {
   if (!esObjeto(p)) return null;
   return {
-    id: texto(p.id), codigo: texto(p.codigo), area: texto(p.area), titulo: texto(p.titulo),
+    id: texto(p.id), codigo: texto(p.codigo), area: texto(p.area), titulo: AREAS_CON_TITULO.includes(texto(p.area)) ? texto(p.titulo) : '',
     estado: deLista(p.estado, ESTADOS_PROYECTO.map((x) => x.valor)), fecha: texto(p.fecha),
     agentes: entero(p.agentes) ?? 0, etapa: etapaDe(p.etapa), ahora: ahoraDe(p.ahora),
   };
@@ -76,7 +85,7 @@ function eventoDe(e) {
   if (tipo === null) return null;
   return {
     id: texto(e.id), haceMin: entero(e.hace_min), proyecto: typeof e.proyecto === 'string' ? e.proyecto : null,
-    tipo, titulo: texto(e.titulo), de: texto(e.de), para: texto(e.para), origen: origenDe(e.origen),
+    tipo, titulo: TIPOS_CON_TITULO.includes(tipo) ? texto(e.titulo) : '', de: texto(e.de), para: texto(e.para), origen: origenDe(e.origen),
   };
 }
 
@@ -112,6 +121,19 @@ function conIdUnico(proyectos) {
 }
 
 /**
+ * A la fila sin título de un área le da «<ÁREA> · n» (n = su orden dentro del área); no inventa más.
+ * @param {any[]} proyectos @returns {any[]}
+ */
+function conNombreDeArea(proyectos) {
+  /** @type {Map<string, number>} */ const orden = new Map();
+  return proyectos.map((p) => {
+    const n = (orden.get(p.area) ?? 0) + 1;
+    orden.set(p.area, n);
+    return p.titulo === '' && p.area !== '' ? { ...p, titulo: `${p.area} · ${n}` } : p;
+  });
+}
+
+/**
  * Lee `monitor.json` (texto). Solo exige el esquema y la lista de proyectos; el resto es tolerante.
  * @param {unknown} entrada
  * @returns {{ok: true, monitor: any} | {ok: false, motivo: string}}
@@ -131,7 +153,7 @@ export function leerMonitor(entrada) {
     ok: true,
     monitor: {
       generado: texto(o.generado), contadores: contadoresDe(o.contadores), ceo: ceoDe(o.ceo_idc),
-      proyectos: conIdUnico(lista(o.proyectos, proyectoDe)), eventos: lista(o.eventos, eventoDe), programadas, pulso,
+      proyectos: conNombreDeArea(conIdUnico(lista(o.proyectos, proyectoDe))), eventos: lista(o.eventos, eventoDe), programadas, pulso,
       // null = «sin dato»; {calculando: true} = primera pasada del mes (nunca ceros).
       tokens: leerTokens(o.tokens),
     },
@@ -226,7 +248,9 @@ export function haceTexto(min) {
 /** @param {{titulo: string, de: string, para: string, tipo: string}} e @returns {string} */
 function textoEvento(e) {
   if (e.tipo === 'SESION_MSG') return `${e.de || '—'} → ${e.para || '—'}`;
-  return e.titulo || '—';
+  if (e.titulo !== '') return e.titulo;
+  const etiqueta = /** @type {Record<string, string>} */ (ETIQUETA_TIPO)[e.tipo] ?? '—';
+  return e.de !== '' && e.para !== '' ? `${etiqueta} · ${e.de} → ${e.para}` : etiqueta;
 }
 
 /**
