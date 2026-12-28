@@ -53,14 +53,14 @@ function armarCaja(id, c, enc, apagado) {
 }
 
 /**
- * @param {{foto: Record<string, any>, ahoraMs: number, generadaMs: number, apagado?: boolean}} d
+ * @param {{foto: Record<string, any>, ahoraMs: number, generadaMs: number, apagado?: boolean, programadas?: ReadonlyArray<object> | null}} d
  * @returns {{cajas: Array<ReturnType<typeof armarCaja>>, lineas: Array<ReturnType<typeof panelLinea>>, flujo: ReturnType<typeof armarFlujo>, decide: ReturnType<typeof flujoDecide>}}
  */
-export function armarGrafo({ foto, ahoraMs, generadaMs, apagado = false }) {
+export function armarGrafo({ foto, ahoraMs, generadaMs, apagado = false, programadas = null }) {
   const flujo = armarFlujo(foto.eventos, generadaMs);
   const items = itemsDe(foto.bandeja, generadaMs, ahoraMs);
   const enc = apagado ? { lineas: new Map(), cajas: new Map() } : encender(flujo, ahoraMs);
-  const c = { foto, generadaMs, ahoraMs, flujo, items };
+  const c = { foto, generadaMs, ahoraMs, flujo, items, programadas };
   return {
     cajas: CAJAS.map((b) => armarCaja(b.id, c, enc, apagado)),
     lineas: [...enc.lineas].map(([id, l]) => panelLinea(id, l)),

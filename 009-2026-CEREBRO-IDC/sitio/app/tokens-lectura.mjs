@@ -1,12 +1,12 @@
 // @ts-check
 /**
- * Lectura del campo `tokens` de `monitor.json` (contrato monitor-4). Sin DOM, sin reloj y sin red.
+ * Lectura del campo `tokens` de `monitor.json` (contrato monitor-5). Sin DOM, sin reloj y sin red.
  * Tres formas: `null` («sin dato»), `{calculando: true}` (primera pasada del mes: nunca ceros) y la completa.
  * Lo que no cumple la forma del contrato es «sin dato»: nunca una cifra a medias. Solo agregados: aquí no entra
  * ningún otro campo (sin sesión, id, ruta, proyecto ni modelo), aunque el archivo lo traiga.
  */
 import { leerPorRol } from './tokens-rol-lectura.mjs';
-import { LISTAS_MONITOR, RANGOS_MONITOR, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES } from '../esquema/monitor-esquema.mjs';
+import { LISTAS_MONITOR, RANGOS_MONITOR, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES, TOKENS_MINUTOS } from '../esquema/monitor-esquema.mjs';
 
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const RE_MES = /^\d{4}-(?:0[1-9]|1[0-2])$/;
@@ -25,6 +25,16 @@ const esConteo = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >=
 const esSinLeer = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= MIN_SIN_LEER && v <= MAX_SIN_LEER;
 /** @param {unknown} v @param {number} min @param {number} max @returns {number[] | null} */
 const conteos = (v, min, max) => (Array.isArray(v) && v.length >= min && v.length <= max && v.every(esConteo) ? v : null);
+
+/**
+ * La serie de los últimos 60 minutos (monitor-5): exactamente `TOKENS_MINUTOS` enteros ≥ 0, el último es el minuto actual. Si no cumple, null:
+ * el resto de tokens sigue y la curva de «Ahora» arranca sin sembrar.
+ * @param {unknown} v @returns {readonly number[] | null}
+ */
+function leerUltimos60(v) {
+  const serie = conteos(v, TOKENS_MINUTOS, TOKENS_MINUTOS);
+  return serie === null ? null : Object.freeze([...serie]);
+}
 
 /** @param {unknown} h @returns {Readonly<Record<string, any>> | null} */
 function leerHoy(h) {
@@ -66,7 +76,7 @@ function leerPorRolDeHoy(crudo, hoy, ahoraPorMinuto) {
 
 /**
  * @param {unknown} crudo el valor de `tokens` tal como viene del JSON
- * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null, porRol: ReturnType<typeof leerPorRol>}> | null} null = «sin dato»; `porRol` null = el panel por rol dice «sin dato» y el resto sigue
+ * @returns {Readonly<{calculando: true}> | Readonly<{calculando: false, ahoraPorMinuto: number, ultimos60Min: readonly number[] | null, hoy: any, mes: any, sinLeer: number, ultimoDato: string | null, porRol: ReturnType<typeof leerPorRol>}> | null} null = «sin dato»; `porRol` null = el panel por rol dice «sin dato» y el resto sigue
  */
 export function leerTokens(crudo) {
   if (!esObjeto(crudo) || typeof crudo.fuente !== 'string' || !FUENTES.includes(crudo.fuente)) return null;
@@ -76,5 +86,5 @@ export function leerTokens(crudo) {
   const mes = leerMes(crudo.mes);
   if (hoy === null || mes === null) return null;
   const ultimo = typeof crudo.ultimo_dato === 'string' && RE_ISO.test(crudo.ultimo_dato) ? crudo.ultimo_dato : null;
-  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRolDeHoy(crudo.por_rol, hoy.fecha, crudo.ahora_por_minuto) });
+  return Object.freeze({ calculando: false, ahoraPorMinuto: crudo.ahora_por_minuto, ultimos60Min: leerUltimos60(crudo.ultimos_60_min), hoy, mes, sinLeer: crudo.sin_leer, ultimoDato: ultimo, porRol: leerPorRolDeHoy(crudo.por_rol, hoy.fecha, crudo.ahora_por_minuto) });
 }

@@ -9,10 +9,14 @@ import { instalarPanel } from './panel.mjs';
 import { reajustarGrafo } from './grafo-pintar.mjs';
 import { instalarPlegables } from './plegable.mjs';
 import { iniciarTokens } from './tokens-app.mjs';
+import { crearAlmacenProgramadas } from './tareas-monitor.mjs';
 
 instalarEscape(document);
 instalarPanel(document);
 instalarPlegables(document);
+
+// Las cajas de Auditoría y Parte diario salen de `programadas` de monitor.json: el ciclo del monitor las deja aquí (en memoria) y el de la foto las lee al pintar.
+const programadas = crearAlmacenProgramadas();
 
 iniciarCiclo({
   doc: document,
@@ -21,6 +25,7 @@ iniciarCiclo({
   ahora: () => Date.now(),
   crearFuente: (url) => new EventSource(url),
   irALogin: () => location.assign('/login'),
+  programadas: programadas.leer,
 });
 
 // El panel de tokens lee monitor.json con el mismo ciclo del Mapa vivo y del Inicio (cada 5 s, con plazo y sin pedir con la pestaña oculta).
@@ -28,6 +33,7 @@ iniciarTokens({
   doc: document,
   pedir: (url, opciones) => fetch(url, opciones),
   unaVez: (fn, ms) => { const id = setTimeout(fn, ms); return () => clearTimeout(id); },
+  alProgramadas: programadas.poner,
 });
 
 /** El texto de las cajas se recorta con la medida real: se repite al cambiar el ancho y al llegar las fuentes. */

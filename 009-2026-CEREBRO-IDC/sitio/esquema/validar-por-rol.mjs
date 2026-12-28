@@ -2,7 +2,7 @@
 // días consecutivos, «ahora», alertas y `sin_base`. Funciones puras sobre el valor ya validado en su forma: devuelven
 // verdadero o falso y el validador decide el código. Portable: sin node:, sin estado de módulo.
 import { bogotaDe, diasCiviles, diasDelMes, fechaCivil } from './fecha-bogota.mjs';
-import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS, TOKENS_ALERTAS_DIAS } from './monitor-esquema.mjs';
+import { TOKENS_CLASES, TOKENS_POR_ROL_DIAS, TOKENS_ALERTAS_DIAS, MONITOR_TRABAJANDO_ROLES_MAX } from './monitor-esquema.mjs';
 
 const RE_SESION = /sesion/;
 const MARCAS_COMBINADAS = ['\u0300', '\u036f'];
@@ -114,4 +114,13 @@ function hoyYMesCuadran(t, { anio, mes, dia, hora }) {
 export function tokensCuadra(m) {
   const fecha = bogotaDe(m.generado);
   return hoyYMesCuadran(m.tokens, fecha) && porRolCuadra(m.tokens, fecha.hora);
+}
+
+/**
+ * `contadores.trabajando_roles` (monitor-5): nombres sin repetir y con largo exacto min(trabajando, tope).
+ * @param {{trabajando: number, trabajando_roles: readonly string[]}} contadores ya validado en su forma
+ * @returns {boolean}
+ */
+export function trabajandoRolesCuadra({ trabajando, trabajando_roles: roles }) {
+  return new Set(roles).size === roles.length && roles.length === Math.min(trabajando, MONITOR_TRABAJANDO_ROLES_MAX);
 }

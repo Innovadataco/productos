@@ -5,9 +5,7 @@
  */
 import { elemento } from './dom.mjs';
 import { ESTADOS_PROYECTO, bandasPorArea } from './monitor-modelo.mjs';
-import { nuevo, escribir, atributoMv, grupo, MAX_FILAS, CLASE_ESTADO } from './monitor-dom.mjs';
-
-const SIN_FECHA = '—';
+import { nuevo, escribir, atributoMv, grupo, ddmm, MAX_FILAS, CLASE_ESTADO } from './monitor-dom.mjs';
 
 /** @type {WeakMap<object, {bandas: Map<string, any>, pastillas: Map<string, any>}>} */
 const ESTADO = new WeakMap();
@@ -49,9 +47,9 @@ const rotuloPastilla = (p) => `${p.codigo || p.id} ${p.titulo || '—'}`.trim();
 function actualizarPastilla(refs, it) {
   const p = it.proyecto;
   escribir(refs.pt, p.titulo || p.codigo || p.id || '—');
-  escribir(refs.pf, p.fecha === '' ? SIN_FECHA : p.fecha.slice(5));
+  escribir(refs.pf, `actualizado ${ddmm(p.fecha)}`);
   const estado = ESTADOS_PROYECTO[it.columna].texto;
-  atributoMv(refs.boton, 'aria-label', `${rotuloPastilla(p)}, ${estado}, ${p.fecha || 'sin fecha'}`);
+  atributoMv(refs.boton, 'aria-label', `${rotuloPastilla(p)}, ${estado}, ${p.fecha === '' ? 'sin fecha' : `actualizado ${ddmm(p.fecha)}`}`);
   grupo(refs.li, 'mv-col-', `mv-col-${it.columna}`);
   grupo(refs.li, 'mv-fil-', `mv-fil-${Math.min(it.fila, MAX_FILAS - 1)}`);
   grupo(refs.li, 'mv-e-', CLASE_ESTADO[/** @type {keyof typeof CLASE_ESTADO} */ (p.estado)]);

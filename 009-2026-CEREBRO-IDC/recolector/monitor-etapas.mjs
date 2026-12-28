@@ -1,13 +1,13 @@
 /**
  * Etapas del «Monitor de trabajo» (FORMA §9c; GATE 1 de Fabrica Cerebro): de las senales de las sesiones y de los
  * commits a la etapa de cada proyecto (`PLAN`, `CONSTRUYE`, `REVISION`, `INTEGRA`, `DESPLIEGUE` o `SIN_DATO`).
- * Puro: sin disco ni reloj. Una senal vale 60 minutos (`ACTIVO_MS`); la mas reciente manda y, con la misma hora,
- * la etapa mas avanzada.
+ * Puro: sin disco ni reloj. Manda la senal MAS RECIENTE, de cualquier antiguedad (monitor-5: ya no se
+ * descarta la de mas de 60 minutos, se devuelve con su edad) y, con la misma hora, la etapa mas avanzada.
  *
  * - INFERIDAS (de lo que hace una sesion): PLAN (planner, architect, code-architect), CONSTRUYE (tdd-guide,
  *   build-error-resolver, Edit/Write en la carpeta del proyecto, git commit y git push), REVISION (los revisores,
  *   e2e-runner, verification-loop, gh pr create|checks|view).
- * - DATO: INTEGRA (un commit en origin/main del repo de codigo que toca la carpeta del proyecto) y DESPLIEGUE (solo 009).
+ * - DATO: INTEGRA (un commit en origin/main del repo de codigo que toca la carpeta del proyecto) y DESPLIEGUE (el de un despliegue se atribuye por su `producto`; sin `producto` es de 009).
  * - SIN_DATO: todo lo demas (CI y PR abiertos sin llamada gh, 002/006/007/008 sin senal). La actividad de un rol sin
  *   proyecto propio (`desarrollo_pi`, `fabrica_pi`, `lider`, `ceo_idc`) SIN una ruta NNN-AAAA-* no se atribuye a nadie.
  * Ni la ruta ni el comando salen de aqui: solo la etapa, el proyecto, el nombre de la herramienta y el subagente.
@@ -16,7 +16,6 @@ import { familiaMcp } from '../sitio/esquema/monitor-esquema.mjs';
 import { accionDeLlamada, clasificarLlamada, subagenteDeLlamada, herramientasDeBash } from './integraciones.mjs';
 import { productoDeCarpeta } from './derivar.mjs';
 import { crearResolvedor } from './roles.mjs';
-import { ACTIVO_MS } from './constantes.mjs';
 import { cortar } from './texto.mjs';
 import { congelar } from './resultado.mjs';
 
@@ -177,24 +176,33 @@ export function registrosDeSesiones(estado, { roles }) {
   return registros;
 }
 
-const vigente = (ms, ahoraMs) => ahoraMs - ms <= ACTIVO_MS;
+/** El producto de un despliegue: sin `producto` es de Cerebro (el unico que la fuente de despliegues da hoy). */
+const PRODUCTO_POR_OMISION = 'cerebro';
 
-/** Las senales vigentes del proyecto: `{etapa, ms}`, de las sesiones (inferidas) y de los commits y despliegues (dato). */
+/** @returns {string|null} el proyecto de un despliegue segun su `producto` (ausente = cerebro); `null` si el producto no es de la lista */
+export function proyectoDeDespliegue(despliegue) {
+  const producto = despliegue.producto ?? PRODUCTO_POR_OMISION;
+  return typeof producto === 'string' && Object.hasOwn(PROYECTO_DE_PRODUCTO, producto) ? PROYECTO_DE_PRODUCTO[producto] : null;
+}
+
+/** Las senales del proyecto: `{etapa, ms}`, de las sesiones (inferidas) y de los commits y despliegues (dato), de cualquier antiguedad. */
 function candidatas({ proyecto, registros, commits, despliegues, ahoraMs }) {
   const deSesion = registros.filter((r) => r.proyecto === proyecto).flatMap((r) => Object.entries(r.etapas).map(([etapa, ms]) => ({ etapa, ms })));
   const integra = commits
     .filter((c) => c.repo === 'codigo' && c.autoSync !== true && c.ms <= ahoraMs && PROYECTO_DE_PRODUCTO[productoDeCarpeta(c.carpeta)] === proyecto)
     .map((c) => ({ etapa: 'INTEGRA', ms: c.ms }));
-  const despliegue = proyecto === '009' ? despliegues.map((d) => ({ etapa: 'DESPLIEGUE', ms: d.ms })) : [];
-  return [...deSesion, ...integra, ...despliegue].filter((s) => vigente(s.ms, ahoraMs));
+  const despliegue = despliegues
+    .filter((d) => proyectoDeDespliegue(d) === proyecto)
+    .map((d) => ({ etapa: 'DESPLIEGUE', ms: d.ms }));
+  return [...deSesion, ...integra, ...despliegue];
 }
 
-const SIN_ETAPA = congelar({ etapa: 'SIN_DATO', origen: 'sin_dato' });
+const SIN_ETAPA = congelar({ etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null });
 
 /**
- * La etapa de un proyecto: la senal vigente mas reciente (con la misma hora, la etapa mas avanzada) y su origen.
- * @param {{proyecto: string, registros: ReadonlyArray<object>, commits: ReadonlyArray<object>, despliegues: ReadonlyArray<{ms: number}>, ahoraMs: number}} datos
- * @returns {{etapa: string, origen: 'dato'|'inferido'|'sin_dato'}}
+ * La etapa de un proyecto: la senal mas reciente (con la misma hora, la etapa mas avanzada), su origen y su edad.
+ * @param {{proyecto: string, registros: ReadonlyArray<object>, commits: ReadonlyArray<object>, despliegues: ReadonlyArray<{ms: number, producto?: string}>, ahoraMs: number}} datos
+ * @returns {{etapa: string, origen: 'dato'|'inferido'|'sin_dato', edadMs: number|null}} `edadMs` es null solo sin senal; nunca negativa
  */
 export function etapaDe(datos) {
   const mejor = candidatas(datos).reduce((a, s) => {
@@ -202,5 +210,9 @@ export function etapaDe(datos) {
     return gana ? s : a;
   }, null);
   if (mejor === null) return SIN_ETAPA;
-  return { etapa: mejor.etapa, origen: mejor.etapa === 'INTEGRA' || mejor.etapa === 'DESPLIEGUE' ? 'dato' : 'inferido' };
+  return {
+    etapa: mejor.etapa,
+    origen: mejor.etapa === 'INTEGRA' || mejor.etapa === 'DESPLIEGUE' ? 'dato' : 'inferido',
+    edadMs: Math.max(0, datos.ahoraMs - mejor.ms),
+  };
 }

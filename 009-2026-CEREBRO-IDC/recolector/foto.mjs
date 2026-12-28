@@ -6,7 +6,7 @@
  * tal cual, solo con tope de largo.
  */
 import {
-  ROLES, TOPE_BANDEJA_ABIERTOS, MAXIMO_EVENTOS_FOTO, USADA_MS,
+  ROLES, TOPE_BANDEJA_ABIERTOS, MAXIMO_EVENTOS_FOTO, USADA_MS, DIA_MS,
 } from './constantes.mjs';
 import { estadoGeneral, estadoRol, saturar } from './derivar.mjs';
 import { INTEGRACIONES } from './integraciones.mjs';
@@ -54,6 +54,17 @@ function ultima(accion) {
 }
 
 /**
+ * El estado de una tarea programada (monitor-5): su ciclo es el dia, no los 60 minutos de las sesiones. Sin corrida, o con la
+ * ultima de mas de `DIA_MS`: `SIN_DATO`. Con una de menos de un dia: el estado de actividad de `estadoRol` (TRABAJANDO si corrio hace
+ * menos de 2 min, ACTIVO) y, como `estadoRol` diria EN_PAUSA pasada la hora, `ACTIVO`: una tarea que corrio a su hora nunca queda en pausa.
+ */
+function estadoDeTarea(tarea, ahoraMs) {
+  if (tarea === undefined || ahoraMs - tarea.ms > DIA_MS) return 'SIN_DATO';
+  const estado = estadoRol(tarea.ms, ahoraMs);
+  return estado === 'EN_PAUSA' ? 'ACTIVO' : estado;
+}
+
+/**
  * Los 16 nodos: los 8 roles (con `rol_deducido`), las dos tareas programadas, GitHub con sus commits,
  * las demas integraciones (`USADA` si hubo llamada en los ultimos 5 minutos) y Produccion.
  * @returns {object}
@@ -65,7 +76,7 @@ function armarNodos({
   for (const rol of ROLES) nodos[rol] = { estado: roles[rol], ...ultima(acciones[rol]), rol_deducido: deducidos[rol] === true };
   for (const nodo of ['auditoria', 'parte_diario']) {
     const t = tareas[nodo];
-    nodos[nodo] = { estado: t === undefined ? 'EN_PAUSA' : estadoRol(t.ms, ahoraMs), ...ultima(t?.accion), rol_deducido: false };
+    nodos[nodo] = { estado: estadoDeTarea(t, ahoraMs), ...ultima(t?.accion), rol_deducido: false };
   }
   const integracion = (nodo) => {
     const l = integraciones[nodo];

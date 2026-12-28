@@ -1,10 +1,11 @@
 // @ts-check
-/** Lectura del campo `tokens` de monitor-4: tres formas (sin dato, calculando, completo) y nada de ceros inventados. Datos del fixture inventado. */
+/** Lectura del campo `tokens` de monitor-5: tres formas (sin dato, calculando, completo) y nada de ceros inventados. Datos del fixture inventado. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { leerTokens } from '../../sitio/app/tokens-lectura.mjs';
 import { leerMonitor } from '../../sitio/app/monitor-modelo.mjs';
+import { TOKENS_MINUTOS } from '../../sitio/esquema/monitor-esquema.mjs';
 
 const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 const MIL = 1000;
@@ -22,6 +23,8 @@ test('leerTokens: el bloque completo del fixture se lee con sus cifras, en camel
   assert.equal(t?.mes.porDia.length, 31);
   assert.equal(t?.ultimoDato, '2026-12-17T23:58:00-05:00');
   assert.equal(t?.sinLeer, 0);
+  assert.equal(t?.ultimos60Min?.length, TOKENS_MINUTOS);
+  assert.deepEqual(t?.ultimos60Min, tokens().ultimos_60_min);
   assert.equal(Object.isFrozen(t), true);
 });
 

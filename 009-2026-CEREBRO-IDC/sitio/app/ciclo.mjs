@@ -47,10 +47,11 @@ function unaVezPorOmision(fn, ms) {
  * @param {number} ahoraMs
  * @param {{ok: boolean, foto?: object}} lectura
  * @param {{abierta: boolean, latidoMs: number} | null} tiempoReal
+ * @param {ReadonlyArray<object> | null} programadas
  * @returns {boolean} true si cambió el texto de ESTADO
  */
-function pintarLectura(doc, ahoraMs, lectura, tiempoReal) {
-  const vista = lectura.ok ? armarVista(lectura.foto, ahoraMs, tiempoReal) : { ok: false };
+function pintarLectura(doc, ahoraMs, lectura, tiempoReal, programadas) {
+  const vista = lectura.ok ? armarVista(lectura.foto, ahoraMs, tiempoReal, programadas) : { ok: false };
   return vista.ok ? pintarVista(doc, vista) : pintarSinFoto(doc, 'error', tiempoReal !== null);
 }
 
@@ -74,11 +75,12 @@ function caerAError(doc, tiempoReal = false) {
  *   unaVez?: (fn: () => void, ms: number) => () => void,
  *   crearFuente?: (url: string) => any,
  *   azar?: () => number,
+ *   programadas?: () => (ReadonlyArray<object> | null),
  * }} d
  * @returns {{detener: () => void, leer: () => Promise<void>}}
  */
 export function iniciarCiclo({
-  doc, pedir, validar, ahora, irALogin, programar = programarPorOmision, unaVez = unaVezPorOmision, crearFuente, azar = Math.random,
+  doc, pedir, validar, ahora, irALogin, programar = programarPorOmision, unaVez = unaVezPorOmision, crearFuente, azar = Math.random, programadas = () => null,
 }) {
   let secuencia = 0;
   let ultimaAplicada = 0;
@@ -126,7 +128,7 @@ export function iniciarCiclo({
     let cambioEstado;
     try {
       ultimaFoto = lectura.ok ? lectura.foto : null;
-      cambioEstado = pintarLectura(doc, ahora(), lectura, tiempoReal());
+      cambioEstado = pintarLectura(doc, ahora(), lectura, tiempoReal(), programadas());
       if (cambioEstado) parpadear();
     } catch {
       if (caerAError(doc, tiempoReal() !== null)) tratar(parpadear);

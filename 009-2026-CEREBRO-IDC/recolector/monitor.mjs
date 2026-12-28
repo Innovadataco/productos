@@ -1,9 +1,10 @@
 /**
- * `monitor.json` (contrato `monitor-4`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
+ * `monitor.json` (contrato `monitor-5`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
  * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
  *
  * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
- * origen y la linea «ahora»; cuatro contadores; el estado del CEO IDC; la tira de eventos de 24 h (a lo sumo 300) y
+ * origen (con su antiguedad en minutos), hito, version (solo [008]) y la linea «ahora»; los contadores (`trabajando` cuenta los roles
+ * con actividad de menos de 2 min y `trabajando_roles` los nombra); el estado del CEO IDC; la tira de eventos de 24 h (a lo sumo 300) y
  * el pulso de 48 intervalos de 30 s; y las tareas programadas (de la app y de launchd, `monitor-programadas.mjs`),
  * que vienen ya leidas por `programadas.mjs` y van en `null` («sin dato») si no hay fuente o una fuente no se pudo leer.
  * Nunca el cuerpo de un mensaje, un sha, una ruta ni un id de sesion. Todo texto pasa por `enmascararTexto`.
@@ -19,8 +20,11 @@ import { derivarEventos, titulo, nombraReservado, nombreDeRol, enmascarar } from
 import { eventosDeAlertas } from './monitor-alertas.mjs';
 import { cortar } from './texto.mjs';
 import { congelar } from './resultado.mjs';
-import { ACTIVO_MS, MINUTO_MS } from './constantes.mjs';
-import { MONITOR_VERSION, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, LISTAS_MONITOR, PROYECTO_RESERVADO } from '../sitio/esquema/monitor-esquema.mjs';
+import { ACTIVO_MS, MINUTO_MS, ROLES, NOMBRE_ROL } from './constantes.mjs';
+import {
+  MONITOR_VERSION, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX, ETAPA_VIGENTE_MIN,
+  RE_VERSION_CORTA, LISTAS_MONITOR, PROYECTO_RESERVADO,
+} from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';
 import { RE_ETIQUETA_INV } from './etiqueta-inv.mjs';
 import { derivarProgramadas, PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
@@ -31,6 +35,29 @@ const PREFIJO_AREA = congelar({ IDC: 'i', CGR: 'c', INV: 'v' });
 const RE_NUMERO = /^\[([0-9]{3})\]$/;
 
 const enteroAcotado = (n) => Math.min(Math.max(n, 0), MONITOR_ENTERO_MAX);
+
+/** El producto con el que se atribuye el despliegue de [008] (el de `PROYECTO_DE_PRODUCTO`). */
+const PRODUCTO_008 = 'inversiones';
+const SIN_VERSION_008 = congelar({ version: null, desplegadoMs: null });
+const SIN_ETAPA = congelar({ valor: null, origen: 'sin_dato', hace_min: null });
+
+/**
+ * Los roles con actividad de menos de 2 min, sin repetir (un rol en dos proyectos cuenta una vez), en el orden de `ROLES`:
+ * la actividad de cada rol y la de sus registros por proyecto.
+ */
+function rolesTrabajando(leidos, ahoraMs) {
+  const actividad = leidos.sesiones.actividad ?? {};
+  const activos = new Set(leidos.sesiones.registros.filter((r) => estadoRol(r.ms, ahoraMs) === 'TRABAJANDO').map((r) => r.rol));
+  return ROLES.filter((rol) => activos.has(rol) || estadoRol(actividad[rol], ahoraMs) === 'TRABAJANDO');
+}
+
+/** La version corta de [008] (12 hex) que da la salud; si no tiene esa forma, `null`. */
+const versionCorta = (v) => (typeof v === 'string' && RE_VERSION_CORTA.test(v) ? v : null);
+
+/** La etapa con su antiguedad en minutos enteros (nunca negativa); sin senal, sin dato y `hace_min` null. */
+const etapaConEdad = ({ etapa, origen, edadMs }) => (etapa === 'SIN_DATO' || edadMs === null
+  ? SIN_ETAPA
+  : { valor: etapa, origen, hace_min: enteroAcotado(Math.floor(edadMs / MINUTO_MS)) });
 
 /** Los commits de un proyecto: del repo de codigo, de su carpeta, sin los auto-sync. */
 const commitsDe = (commits, proyecto) => commits.filter((c) => c.repo === 'codigo' && c.autoSync !== true
@@ -57,10 +84,10 @@ function lineaAhora(registros, proyecto, ahoraMs) {
 }
 
 /** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO. */
-function filaDeDesarrollo(id, fila, { leidos, despliegues, ahoraMs }) {
+function filaDeDesarrollo(id, fila, { leidos, despliegues, version008, ahoraMs }) {
   const registros = leidos.sesiones.registros.filter((r) => r.proyecto === id);
   const estado = estadoDe(registros, commitsDe(leidos.commits.commits, id), ahoraMs);
-  const { etapa, origen } = etapaDe({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs });
+  const etapa = etapaDe({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs });
   return {
     id,
     codigo: `[${id}]`,
@@ -68,10 +95,11 @@ function filaDeDesarrollo(id, fila, { leidos, despliegues, ahoraMs }) {
     titulo: id === PROYECTO_RESERVADO ? TITULO_FIJO[id] : (titulo(fila?.titulo ?? '') ?? TITULO_FIJO[id]),
     estado: estado === 'EN_PAUSA' ? 'EN_PAUSA' : 'EN_CURSO',
     fecha: fila?.fecha ?? null,
+    hito: fila?.hito ?? null,
+    version: id === PROYECTO_RESERVADO ? versionCorta(version008.version) : null, // solo [008]; la da la salud (el TABLERO no trae 12 hex)
     agentes: registros.filter((r) => estadoRol(r.ms, ahoraMs) !== 'EN_PAUSA').length,
-    etapa: { valor: etapa === 'SIN_DATO' ? null : etapa, origen },
+    etapa: etapaConEdad(etapa),
     ahora: lineaAhora(registros, id, ahoraMs),
-    _estadoRol: estado,
   };
 }
 
@@ -85,8 +113,10 @@ function filaDelTablero(fila, n) {
     titulo: fila.area === 'INV' ? (RE_ETIQUETA_INV.test(fila.titulo) ? fila.titulo : TITULO_FIJO[PROYECTO_RESERVADO]) : titulo(fila.titulo),
     estado: fila.estado,
     fecha: fila.fecha,
+    hito: fila.hito ?? null,
+    version: null,
     agentes: 0,
-    etapa: { valor: null, origen: 'sin_dato' },
+    etapa: SIN_ETAPA,
     ahora: null,
   };
 }
@@ -104,6 +134,12 @@ function otrasFilas(tablero) {
   }
   return filas;
 }
+
+/** `en_revision`: los proyectos cuya etapa vigente (de hasta `ETAPA_VIGENTE_MIN` minutos) es REVISION. */
+const enRevision = (desarrollo) => desarrollo.filter((p) => p.etapa.valor === 'REVISION' && p.etapa.hace_min <= ETAPA_VIGENTE_MIN).length;
+
+/** El despliegue de [008] que da la salud (dato), como un despliegue mas atribuido a Inversiones; solo para la etapa, nunca para la foto ni los eventos. */
+const despliegue008 = ({ desplegadoMs }) => (typeof desplegadoMs === 'number' && Number.isFinite(desplegadoMs) ? [{ ms: desplegadoMs, producto: PRODUCTO_008 }] : []);
 
 /** Los items abiertos de la BANDEJA que llevan la marca dada (se mira el titulo CRUDO), o `null` («sin dato») si no hay marca. */
 const decideDe = (bandeja, marca) => (marca === null ? null : enteroAcotado(bandeja.filter((i) => marca.lleva(i.titulo)).length));
@@ -123,18 +159,23 @@ function ceoIdc(leidos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, programadas?: object, marcaDecide?: {lleva: (titulo: unknown) => boolean}|null, ahoraMs: number}} datos
+ * @param {{leidos: Record<string, any>, tablero?: ReadonlyArray<object>, programadas?: object, marcaDecide?: {lleva: (titulo: unknown) => boolean}|null, version008?: {version: string|null, desplegadoMs: number|null}|null, ahoraMs: number}} datos
+ *   `version008` (null por omision: [008] sin version ni despliegue) es lo que arma `version-008.mjs`: la version corta de 12 hex va a la fila 008 y,
+ *   si `desplegadoMs` no es null, es la senal DESPLIEGUE (dato) de [008]; no entra a `leidos.despliegues`, que alimenta la foto y los eventos;
  *   `programadas` tiene la forma que documenta `monitor-programadas.mjs` (por omision, sin dato); `marcaDecide` es lo que da
  *   `crearMarcaDecide` (`marca-decide.mjs`), o `null` (por omision): sin marca no hay contador DECIDE ni eventos DECISION;
  *   `tokens` es el campo ya armado por `tokens.mjs` (cifras, «calculando» o `null` = sin dato, por omision); aqui solo se pone
  * @returns {{monitor: object, historial: object[]}} `monitor.json` armado y congelado y los eventos del historial; validar y entregar es de `compuerta-monitor.mjs`
  */
-export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, tokens = null, ahoraMs }) {
+export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, tokens = null, version008 = null, ahoraMs }) {
   const marca = typeof marcaDecide?.lleva === 'function' ? marcaDecide : null;
   const despliegues = leidos.despliegues ?? [];
+  const salud = version008 ?? SIN_VERSION_008;
+  const paraEtapa = [...despliegues, ...despliegue008(salud)];
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
-  const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues, ahoraMs }));
-  const proyectos = [...desarrollo.map(({ _estadoRol, ...fila }) => fila), ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
+  const desarrollo = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues: paraEtapa, version008: salud, ahoraMs }));
+  const proyectos = [...desarrollo, ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
+  const roles = rolesTrabajando(leidos, ahoraMs);
   const derivados = derivarEventos({ leidos, despliegues, marcaDecide: marca, ahoraMs });
   const { historial, pulso } = derivados;
   // Las alertas de consumo anormal (monitor-4) entran a la lista de eventos, la mas reciente primero y con el mismo tope de 300.
@@ -144,8 +185,9 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
       esquema: MONITOR_VERSION,
       generado: generada(ahoraMs),
       contadores: {
-        trabajando: desarrollo.filter((p) => p._estadoRol === 'TRABAJANDO').length,
-        en_revision: desarrollo.filter((p) => p.etapa.valor === 'REVISION').length,
+        trabajando: roles.length,
+        trabajando_roles: roles.slice(0, MONITOR_TRABAJANDO_ROLES_MAX).map((rol) => NOMBRE_ROL[rol]),
+        en_revision: enRevision(desarrollo),
         decide_direccion: decideDe(leidos.bandeja, marca),
         agentes: enteroAcotado(desarrollo.reduce((suma, p) => suma + p.agentes, 0)),
       },

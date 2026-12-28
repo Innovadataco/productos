@@ -1,5 +1,7 @@
 // El residente no tiene red ni modelos: prueba ESTATICA sobre el texto de sus modulos y de todo lo que importan
 // (cerradura transitiva de los imports relativos desde `residente.mjs`).
+// EXCEPCION UNICA (monitor-5): `salud-008.mjs` consulta la ruta de salud de 008 y es el unico modulo que puede importar `https`, `net`, `dns` y `tls`;
+// nada mas (ni `http`, `http2`, `dgram`, `child_process`, `fetch`, `require`) y ningun otro archivo del grafo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,6 +15,8 @@ const ENTRADA = path.join(RECOLECTOR, 'residente.mjs');
 const NUEVOS = ['residente', 'candado', 'vigilancia', 'bucle', 'memoria-fuentes', 'contenido'].map((n) => path.join(RECOLECTOR, `${n}.mjs`));
 const RED = ['http', 'https', 'http2', 'net', 'dns', 'dns/promises', 'tls', 'dgram', 'cluster', 'worker_threads', 'inspector'];
 /** Unicos modulos del grafo que lanzan procesos: la puerta a git y `plutil` (ya existian antes del residente). */
+const MODULO_DE_RED = 'salud-008.mjs';
+const RED_PERMITIDA_AL_MODULO = new Set(['https', 'net', 'dns', 'tls']);
 const PUEBLAN_PROCESOS = new Set(['git.mjs', 'despliegues.mjs']);
 
 const RE_ESTATICO = /(?:^|\n)\s*(?:import|export)\s[^'"`]*?from\s*['"]([^'"]+)['"]/g;
@@ -49,17 +53,39 @@ test('red: los modulos nuevos existen y el grafo del residente tiene entrada pro
   }
 });
 
-test('red: ni el residente ni nada de lo que importa importa http, https, http2, net, dns, tls ni usa fetch', () => {
+test('red: ni el residente ni nada de lo que importa importa http, https, http2, net, dns, tls ni usa fetch (salvo salud-008.mjs, acotado)', () => {
   const grafo = alcanzados();
   assert.ok(grafo.length >= NUEVOS.length);
   for (const ruta of grafo) {
     const texto = quitarComentarios(fs.readFileSync(ruta, 'utf8'));
     const nombre = path.relative(RAIZ_009, ruta);
+    const permitidas = path.basename(ruta) === MODULO_DE_RED ? RED_PERMITIDA_AL_MODULO : new Set();
     for (const espec of importsDe(texto)) {
-      assert.equal(RED.includes(nombreNode(espec)), false, `${nombre} importa ${espec}`);
+      assert.equal(RED.includes(nombreNode(espec)) && !permitidas.has(nombreNode(espec)), false, `${nombre} importa ${espec}`);
     }
     assert.equal(RE_FETCH.test(texto), false, `${nombre} usa fetch/XMLHttpRequest/WebSocket`);
     assert.equal(RE_REQUIRE.test(texto), false, `${nombre} usa require`);
+  }
+});
+
+test('red: salud-008.mjs esta en el grafo, es el UNICO que importa modulos de red, e importa solo https, net, dns y tls', () => {
+  const grafo = alcanzados();
+  const modulo = grafo.find((r) => path.basename(r) === MODULO_DE_RED);
+  assert.ok(modulo, 'salud-008.mjs esta en el grafo del residente');
+  const conRed = grafo.filter((r) => importsDe(quitarComentarios(fs.readFileSync(r, 'utf8'))).some((e) => RED.includes(nombreNode(e))));
+  assert.deepEqual(conRed.map((r) => path.basename(r)), [MODULO_DE_RED]);
+  const importadas = new Set(importsDe(quitarComentarios(fs.readFileSync(modulo, 'utf8'))).map(nombreNode).filter((e) => RED.includes(e)));
+  assert.deepEqual([...importadas].sort(), ['dns', 'https', 'net', 'tls']);
+  const texto = quitarComentarios(fs.readFileSync(modulo, 'utf8'));
+  for (const prohibido of [/\bfetch\b/, /XMLHttpRequest/, /WebSocket/, /child_process/, /\brequire\s*\(/, /\bimport\s*\(/, /process\.env/, /\bhttp\.request\b/, /\bglobalAgent\b/, /rejectUnauthorized:\s*false/, /NODE_TLS_REJECT_UNAUTHORIZED/]) {
+    assert.equal(prohibido.test(texto), false, String(prohibido));
+  }
+});
+
+test('red: version-008.mjs y el resto del grafo no usan fetch (solo leen la consulta que les da salud-008)', () => {
+  for (const ruta of alcanzados().filter((r) => path.basename(r) !== MODULO_DE_RED)) {
+    const texto = quitarComentarios(fs.readFileSync(ruta, 'utf8'));
+    assert.equal(RE_FETCH.test(texto), false, path.basename(ruta));
   }
 });
 

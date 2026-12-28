@@ -14,14 +14,14 @@ const CSS = readFileSync(join(SITIO, 'estilos/pagina.css'), 'utf8');
 /** Lo único que se publica de F3 en `sitio/` (más `esquema/`, que es de F2). */
 const PERMITIDOS = [
   '_headers', 'index.html', 'monitor.html', 'home.html', 'estilos/pagina.css', 'estilos/monitor.css', 'estilos/barra-nav.css', 'estilos/home.css', 'estilos/tokens.css',
-  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/fecha-bogota.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar-por-rol.mjs', 'esquema/validar.mjs',
+  'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/fecha-bogota.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/texto-seguro.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar-por-rol.mjs', 'esquema/validar.mjs',
   'app/barra.mjs', 'app/ciclo.mjs', 'app/conexion.mjs', 'app/consola.mjs', 'app/dom.mjs', 'app/foto.mjs',
   'app/grafo-animar.mjs', 'app/grafo-bandeja.mjs', 'app/grafo-cajas.mjs', 'app/grafo-decide.mjs', 'app/grafo-dibujo.mjs', 'app/grafo-eventos.mjs', 'app/grafo-fecha.mjs',
   'app/grafo-modelo.mjs', 'app/grafo-panel.mjs', 'app/grafo-pintar.mjs', 'app/grafo-rutas.mjs', 'app/grafo-tabla.mjs', 'app/grafo-texto.mjs',
   'app/barra-nav.mjs', 'app/barra-nav-modelo.mjs', 'app/barra-nav-vista.mjs', 'app/home-app.mjs', 'app/home-modelo.mjs', 'app/home-pintar.mjs', 'app/home-principal.mjs',
   'app/hora.mjs', 'app/monitor-app.mjs', 'app/monitor-bandas.mjs', 'app/monitor-ciclo.mjs', 'app/monitor-dom.mjs', 'app/monitor-lateral.mjs', 'app/monitor-modelo.mjs', 'app/monitor-panel.mjs', 'app/monitor-pintar.mjs', 'app/monitor-principal.mjs', 'app/panel.mjs', 'app/pintar.mjs', 'app/principal.mjs', 'app/sse.mjs', 'app/tableros.mjs', 'app/textos.mjs', 'app/ultimo-tablero.mjs', 'app/util.mjs', 'app/vista.mjs',
   // rediseño 22-12: tokens, plegables y números que cuentan
-  'app/numeros.mjs', 'app/plegable.mjs', 'app/tokens-ahora.mjs', 'app/tokens-app.mjs', 'app/tokens-clases.mjs', 'app/tokens-formato.mjs', 'app/tokens-inicio.mjs', 'app/tokens-lectura.mjs', 'app/tokens-modelo.mjs', 'app/tokens-pintar.mjs',
+  'app/numeros.mjs', 'app/plegable.mjs', 'app/tokens-ahora.mjs', 'app/tokens-app.mjs', 'app/tokens-clases.mjs', 'app/tokens-formato.mjs', 'app/tokens-inicio.mjs', 'app/tareas-monitor.mjs', 'app/tokens-lectura.mjs', 'app/tokens-modelo.mjs', 'app/tokens-pintar.mjs',
   // tokens por rol (monitor-4)
   'app/tokens-paso.mjs', 'app/tokens-roles.mjs', 'app/tokens-rol-alertas.mjs', 'app/tokens-rol-control.mjs', 'app/tokens-rol-grafica.mjs', 'app/tokens-rol-flujo.mjs', 'app/tokens-rol-lectura.mjs', 'app/tokens-rol-marca.mjs', 'app/tokens-rol-modelo.mjs', 'app/tokens-rol-otras.mjs', 'app/tokens-rol-pintar.mjs',
 ];
@@ -30,9 +30,9 @@ test('solo los archivos permitidos están en sitio/ (sin favicon, fuentes, imág
   assert.deepEqual(fueraDeLista(listarArchivos(SITIO), PERMITIDOS), []);
 });
 
-test('en esquema/ solo se admiten los 9 archivos del esquema: cualquier otro falla', () => {
+test('en esquema/ solo se admiten los 10 archivos del esquema: cualquier otro falla', () => {
   const base = listarArchivos(SITIO);
-  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/fecha-bogota.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar-por-rol.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
+  assert.deepEqual(fueraDeLista([...base, 'esquema/delta.mjs', 'esquema/esquema.mjs', 'esquema/fecha-bogota.mjs', 'esquema/json-estricto.mjs', 'esquema/marcas.mjs', 'esquema/monitor-esquema.mjs', 'esquema/texto-seguro.mjs', 'esquema/validar-monitor.mjs', 'esquema/validar-por-rol.mjs', 'esquema/validar.mjs'], PERMITIDOS), []);
   for (const intruso of ['esquema/x.js', 'esquema/foto.json', 'esquema/sub/validar.mjs', 'esquema/validar.mjs.bak', 'esquema/', 'foto.json']) {
     assert.deepEqual(fueraDeLista([...base, intruso], PERMITIDOS), [intruso], intruso);
   }

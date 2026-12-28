@@ -11,6 +11,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirNavegador } from './navegador.mjs';
+import { TAREAS_MONITOR } from '../../../sitio/app/tareas-monitor.mjs';
+import { TOKENS_MINUTOS } from '../../../sitio/esquema/monitor-esquema.mjs';
 import { conTableros, jsonCon, hastaHomeListo, asentar, medirPagina, ESPERA_MS, MIN_MS, FOTO } from './tableros-apoyo.mjs';
 
 const RUTA_CONTROL = '/index.html';
@@ -21,9 +23,11 @@ const PASO_RELOJ_MS = 1500;
 /** La cifra «Ahora» del monitor de ejemplo (284 000 tokens por minuto) con el formato de la página. */
 const AHORA_EJEMPLO = '284.000';
 const ETIQUETA_INICIO = 'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC';
-const NOTA_CURVA = 'La curva empieza al abrir la página.';
+const NOTA_CURVA = 'La curva muestra la última hora.';
 const PARCIAL_DOS = 'cifra parcial · 2 archivos sin leer';
 const PLEGABLES = Object.freeze(['mensajes', 'bandeja']);
+/** La curva sembrada del monitor de ejemplo: un punto por minuto de la última hora (monitor-5). */
+const PUNTOS_CURVA = TOKENS_MINUTOS;
 /** Ancho mínimo útil de la curva de «Ahora» (px renderizados): de 240 unidades de su lienzo, un cuarto. */
 const MIN_CURVA_PX = 60;
 /** Elementos del rediseño que animan o hacen transición; con movimiento reducido ninguno debe tener nada activo. */
@@ -254,3 +258,21 @@ for (const [ancho, alto] of TAMANOS) {
     });
   });
 }
+
+test('monitor-5 · la curva de «Ahora» nace sembrada con la última hora: 60 puntos desde la primera lectura', async () => {
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: TAMANOS[0][0], alto: TAMANOS[0][1] }, async ({ page }) => {
+    const puntos = await page.evaluate(() => (document.getElementById('tk-trazo')?.getAttribute('d') ?? '').split(/(?=[ML])/).filter((p) => p.trim() !== '').length);
+    assert.equal(puntos, PUNTOS_CURVA);
+  });
+});
+
+test('monitor-5 · las cajas de Auditoría y Parte diario salen de `programadas`: «OK · última hh:mm» con su fila, «sin dato» sin ella; nunca «EN PAUSA»', async () => {
+  const fila = { cron: '3 7 * * 1-5', activa: true, ultima: '2026-12-17T07:03:00-05:00', proxima: '2026-12-18T07:03:00-05:00', estado: 'OK' };
+  const monitor = jsonCon((o) => { o.programadas = [{ ...fila, nombre: TAREAS_MONITOR.parte_diario[0] }]; });
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: 1024, alto: 768, monitor }, async ({ page }) => {
+    const aria = (/** @type {string} */ nombre) => page.evaluate((/** @type {string} */ n) => [...document.querySelectorAll('#grafo g[aria-label]')].map((g) => g.getAttribute('aria-label') ?? '').find((a) => a.startsWith(n)) ?? '', nombre);
+    assert.match(await aria('Parte diario'), /Estado: OK\. OK · última 07:03/);
+    assert.match(await aria('Auditoría'), /Estado: SIN DATO\. sin dato/);
+    assert.equal(/EN PAUSA/i.test(await aria('Parte diario') + await aria('Auditoría')), false);
+  });
+});

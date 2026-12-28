@@ -8,12 +8,14 @@ import { ESTADO_ROL, FIJOS, FRASE_REPO } from './textos.mjs';
 import { tsDeHora, nombreCaja } from './grafo-eventos.mjs';
 import { itemsDecide, ultimoItem } from './grafo-bandeja.mjs';
 import { duracion } from './grafo-texto.mjs';
+import { estadoTarea } from './tareas-monitor.mjs';
 
 /**
  * @typedef {Readonly<{
  *   foto: Record<string, any>, generadaMs: number, ahoraMs: number,
  *   flujo: ReadonlyArray<import('./grafo-eventos.mjs').FlujoEvento>,
  *   items: ReadonlyArray<import('./grafo-bandeja.mjs').ItemBandeja>,
+ *   programadas?: ReadonlyArray<object> | null,
  * }>} Contexto
  */
 /**
@@ -24,13 +26,18 @@ import { duracion } from './grafo-texto.mjs';
  */
 
 const SIN_ACCION = 'sin acción registrada';
-const SIN_CORRIDA = 'sin corrida reciente';
+const SIN_DATO_TAREA = 'sin dato';
+const CELDAS_TAREA = Object.freeze({
+  OK: celdaFija('OK', 'c-verde'), FALLA: celdaFija('FALLA', 'c-rojo'), SIN_DATO: celdaFija('SIN DATO', 'c-gris'),
+});
 const SIN_LLAMADAS = 'sin llamadas recientes';
 const SIN_DESPLIEGUE = 'sin despliegue en las últimas 24 h';
 const SIN_COMMITS = 'sin commits en las últimas 24 h';
 const INVERSIONES = 'Despliegues de Inversiones: sin fuente confiable.';
 const NADA_ESPERA = 'Nada espera a Dirección.';
 
+/** @param {string} texto @param {string} color */
+function celdaFija(texto, color) { return Object.freeze({ texto, color }); }
 /** @param {string} texto @param {string} color */
 const celda = (texto, color) => ({ texto, color });
 
@@ -85,17 +92,16 @@ export function cajaRol(id, c) {
 }
 
 /**
- * Tarea programada (Auditoría, Parte diario): «última corrida hh:mm» o «sin corrida reciente».
+ * Tarea programada (Auditoría, Parte diario): «OK · última hh:mm» o «FALLA · última hh:mm» según `programadas` de monitor.json (la foto
+ * cerebro-2 no trae la corrida y su estado se ignora); «sin dato» si no hay corrida o el monitor no se leyó. La fecha completa va en `completo`.
  * @param {string} id @param {Contexto} c @returns {Nucleo}
  */
 export function cajaTarea(id, c) {
-  const n = c.foto.nodos[id];
-  const estado = ESTADO_ROL.get(n.estado) ?? celda('SIN DATO', 'c-gris');
-  if (n.ultima_hora === null) return { estado, linea2: SIN_CORRIDA, completo: SIN_CORRIDA, desde: null, ts: null };
-  const ts = tsDeHora(n.ultima_hora, c.generadaMs);
-  const linea2 = `última corrida ${n.ultima_hora}`;
-  const completo = n.ultima_texto === null ? linea2 : `${linea2} · ${n.ultima_texto}`;
-  return { estado, linea2, completo, desde: desdeDe(ts, c), ts };
+  const t = estadoTarea(id, c.programadas);
+  const estado = CELDAS_TAREA[t.estado];
+  if (t.estado === 'SIN_DATO') return { estado, linea2: SIN_DATO_TAREA, completo: SIN_DATO_TAREA, desde: null, ts: null };
+  const linea2 = `${t.estado} · última ${t.hora}`;
+  return { estado, linea2, completo: `${t.estado} · última ${t.fecha} ${t.hora}`, desde: desdeDe(t.ultimaMs, c), ts: t.ultimaMs };
 }
 
 /**

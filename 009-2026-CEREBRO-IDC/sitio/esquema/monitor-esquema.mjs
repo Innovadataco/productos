@@ -1,9 +1,15 @@
-// Esquema `monitor-4` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Esquema `monitor-5` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
 /** Valor constante del campo `esquema`. */
-export const MONITOR_VERSION = 'monitor-4';
+export const MONITOR_VERSION = 'monitor-5';
+
+/** monitor-5: tope de `contadores.trabajando_roles`, minutos de vigencia de una etapa, minutos de `tokens.ultimos_60_min` y forma de la versión corta de 008. */
+export const MONITOR_TRABAJANDO_ROLES_MAX = 8;
+export const ETAPA_VIGENTE_MIN = 60;
+export const TOKENS_MINUTOS = 60;
+export const RE_VERSION_CORTA = /^[0-9a-f]{12}$/;
 
 /** Tamaño máximo de `monitor.json` en bytes UTF-8: el tope de los archivos que sirve el servidor (256 KiB). */
 export const MONITOR_TAMANO_MAX_BYTES = 256 * 1024;
@@ -14,7 +20,7 @@ export const HISTORIAL_TAMANO_MAX_BYTES = 512 * 1024;
 /** Versión de la forma del archivo de un día del historial. */
 export const HISTORIAL_VERSION = 1;
 
-/** Máximos de `monitor.json` (contrato `monitor-4`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
+/** Máximos de `monitor.json` (contrato `monitor-5`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
 export const MONITOR_EVENTOS_MAX = 300;
 export const MONITOR_PROYECTOS_MAX = 100;
 export const MONITOR_PROGRAMADAS_MAX = 100;
@@ -40,6 +46,12 @@ const PROYECTOS = ['002', '006', '007', '008', '009'];
 /** Los roles que el monitor puede nombrar: sin los de Inversiones. */
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cerebro', 'desarrollo_cerebro'];
 
+/**
+ * Nombres visibles de rol de `contadores.trabajando_roles` (monitor-5): los de `NOMBRE_ROL` de `recolector/constantes.mjs`, en su orden
+ * (una prueba los cruza; el sitio no importa del recolector). Lista cerrada: nunca texto libre.
+ */
+const NOMBRES_ROL = ['CEO IDC', 'Líder de Fábrica', 'Fábrica PI', 'Desarrollo PI', 'Fábrica Inv', 'Desarrollo Inv', 'Fábrica Cerebro', 'Desarrollo Cerebro'];
+
 /** Roles de `tokens.por_rol` (monitor-4): los del recolector (`recolector/constantes.mjs` `ROLES`, una prueba los cruza) y `otras`. */
 export const ROLES_TOKENS = Object.freeze(['lider', 'ceo_idc', 'fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro', 'otras']);
 
@@ -52,6 +64,8 @@ export const LISTAS_MONITOR = Object.freeze({
   estado: Object.freeze(['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']),
   tipo_evento: Object.freeze(['ACTIVIDAD', 'COMMIT', 'MENSAJE', 'CIERRE', 'DESPLIEGUE']),
   rol: Object.freeze(ROLES),
+  // contrato monitor-5: nombre visible del rol que trabaja
+  nombre_rol: Object.freeze(NOMBRES_ROL),
   // contrato monitor-4 (MONITOR-CONTRATO.md)
   area: Object.freeze(['IDC', 'CGR', 'INV']),
   estado_proyecto: Object.freeze(['EN_CURSO', 'ESPERA', 'EN_PAUSA', 'CERRADO']),

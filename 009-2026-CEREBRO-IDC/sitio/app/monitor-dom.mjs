@@ -19,10 +19,16 @@ export const CLASES_MV = new Set([
   'oculto', 'mv-tenue', 'mv-fila', 'mv-ficha', 'mv-cod', 'mv-nombre', 'mv-chip', 'mv-via', 'mv-linea', 'mv-relleno', 'mv-pil', 'mv-dato',
   'mv-inferido', 'mv-sd', 'mv-ahora', 'mv-orb', 'mv-viva', 'mv-cambio', 'mv-destello', 'mv-banda', 'mv-banda-t', 'mv-lienzo',
   'mv-pila', 'mv-pastilla', 'mv-pt', 'mv-pf', 'mv-barra', 'mv-item', 'mv-item-h', 'mv-item-t', 'mv-tipo', 'mv-pausada', 'mv-error',
-  'mv-e-curso', 'mv-e-espera', 'mv-e-pausa', 'mv-e-cerrado', 'mv-ok', 'mv-fallo', 'mv-vacio', 'mv-abierto',
+  'mv-e-curso', 'mv-e-espera', 'mv-e-pausa', 'mv-e-cerrado', 'mv-ok', 'mv-fallo', 'mv-vacio', 'mv-abierto', 'mv-vieja',
   ...hasta(COLUMNAS).map((n) => `mv-col-${n}`), ...hasta(MAX_FILAS).map((n) => `mv-fil-${n}`), ...hasta(MAX_FILAS + 1, 1).map((n) => `mv-alto-${n}`),
   ...hasta(ALTURAS + 1).map((n) => `mv-h-${n}`), ...hasta(COLUMNAS).map((n) => `mv-lleno-${n}`), ...hasta(PUNTOS).map((n) => `mv-orb-${n}`),
 ]);
+
+/** `dd-mm` de una fecha `AAAA-MM-DD` (la que trae el contrato, ya en Bogotá); otra cosa da «—». @param {unknown} fecha @returns {string} */
+export function ddmm(fecha) {
+  const m = typeof fecha === 'string' ? /^\d{4}-(\d{2})-(\d{2})$/.exec(fecha) : null;
+  return m === null ? '—' : `${m[2]}-${m[1]}`;
+}
 
 /** @param {unknown} clase @returns {string} */
 export function claseMv(clase) {

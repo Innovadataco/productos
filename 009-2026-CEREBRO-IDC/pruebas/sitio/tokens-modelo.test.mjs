@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { leerMonitor } from '../../sitio/app/monitor-modelo.mjs';
 import {
-  estadoTokens, textoAhora, modeloPanel, pasoDe, agregarLectura, trazoChispa, SERIE_VACIA, TOPE_SERIE, ANCHO_CHISPA, ALTO_CHISPA,
+  estadoTokens, textoAhora, modeloPanel, pasoDe, agregarLectura, sembrarSerie, trazoChispa, SERIE_VACIA, TOPE_SERIE, ANCHO_CHISPA, ALTO_CHISPA,
 } from '../../sitio/app/tokens-modelo.mjs';
 
 const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
@@ -117,6 +117,28 @@ test('agregarLectura: suma lecturas sucesivas sin mutar, con tope, y no repite u
   for (let i = 0; i < TOPE_SERIE + 10; i += 1) serie = agregarLectura(serie, `lectura-${i}`, i);
   assert.equal(serie.valores.length, TOPE_SERIE);
   assert.equal(serie.valores.at(-1), TOPE_SERIE + 9, 'se queda con las más nuevas');
+});
+
+test('sembrarSerie: la serie nace con exactamente los 60 valores y la foto que los trajo, sin mutar; después agregarLectura suma con tope', () => {
+  const valores = Array.from({ length: TOPE_SERIE }, (_, i) => i * 7 + 3);
+  const sembrada = sembrarSerie('2026-12-17T10:00:00-05:00', valores);
+  assert.deepEqual(sembrada.valores, valores);
+  assert.equal(sembrada.generado, '2026-12-17T10:00:00-05:00');
+  assert.equal(Object.isFrozen(sembrada.valores), true);
+  valores[0] = 999;
+  assert.equal(sembrada.valores[0], 3, 'es una copia: cambiar la lista original no cambia la serie');
+  const siguiente = agregarLectura(sembrada, '2026-12-17T10:00:05-05:00', 11);
+  assert.equal(siguiente.valores.length, TOPE_SERIE);
+  assert.equal(siguiente.valores.at(-1), 11);
+  assert.equal(siguiente.valores[0], 10, 'sale el más viejo');
+  assert.equal(agregarLectura(sembrada, '2026-12-17T10:00:00-05:00', 11), sembrada, 'la misma foto no suma');
+});
+
+test('sembrarSerie: una lista que no es de 60 enteros ≥ 0 no siembra (devuelve la serie vacía)', () => {
+  const buena = Array.from({ length: TOPE_SERIE }, (_, i) => i);
+  for (const mala of [null, undefined, 'x', [], buena.slice(1), [...buena, 1], [...buena.slice(1), -1], [...buena.slice(1), 1.5], [...buena.slice(1), '3']]) {
+    assert.equal(sembrarSerie('g', /** @type {any} */ (mala)), SERIE_VACIA, JSON.stringify(mala));
+  }
 });
 
 test('trazoChispa: sin puntos no hay curva; con uno solo, la punta al borde derecho; con varios, una línea y su área cerrada dentro del lienzo', () => {

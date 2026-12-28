@@ -1,4 +1,4 @@
-// Validador portable de `monitor.json` (esquema `monitor-4`) y del historial del monitor. Datos inventados.
+// Validador portable de `monitor.json` (esquema `monitor-5`) y del historial del monitor. Datos inventados.
 import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -34,7 +34,7 @@ test('el fixture del contrato (MONITOR-CONTRATO.md, inventado) pasa tal cual y l
 test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, en un evento y en una programada', () => {
   assert.equal(codigo(monitor({ raiz: { extra: 1 } })), 'CAMPO');
   assert.equal(codigo(monitor({ proyecto: { sha: 'x' } })), 'CAMPO');
-  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: null, origen: 'sin_dato', x: 1 } } })), 'CAMPO');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: null, origen: 'sin_dato', hace_min: null, x: 1 } } })), 'CAMPO');
   assert.equal(codigo(monitor({ evento: { sha: 'x' } })), 'CAMPO');
   const m = monitor();
   m.programadas = [{ ...m.programadas[0], id: 'x' }];
@@ -45,15 +45,15 @@ test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, e
 });
 
 test('esquema distinto (incluida la foto cerebro-2) da ESQUEMA', () => {
-  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', 'monitor-3', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
-  assert.equal(MONITOR_VERSION, 'monitor-4');
+  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', 'monitor-3', 'monitor-4', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+  assert.equal(MONITOR_VERSION, 'monitor-5');
 });
 
 test('listas cerradas: etapa, estado, area, origen, tipo de evento y estado de programada fuera de la lista dan LISTA', () => {
-  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'OTRA', origen: 'inferido' } } })), 'LISTA');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'OTRA', origen: 'inferido', hace_min: 3 } } })), 'LISTA');
   assert.equal(codigo(monitor({ proyecto: { estado: 'TRABAJANDO' } })), 'LISTA');
   assert.equal(codigo(monitor({ proyecto: { area: 'XYZ' } })), 'LISTA');
-  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'PLAN', origen: 'real' } } })), 'LISTA');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'PLAN', origen: 'real', hace_min: 3 } } })), 'LISTA');
   assert.equal(codigo(monitor({ evento: { tipo: 'SESION' } })), 'LISTA');
   assert.equal(codigo(monitor({ raiz: { ceo_idc: { ...JSON.parse(FIXTURE).ceo_idc, estado: 'DORMIDO' } } })), 'LISTA');
   const m = monitor();
@@ -108,13 +108,13 @@ test('topes de largo: titulo de 300 pasa, de 301 da RANGO (evento, proyecto, obj
 });
 
 test('etapa y origen van juntos: valor null con dato, PLAN con dato, INTEGRA inferido o DESPLIEGUE fuera de 009 dan CONDICION', () => {
-  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: null, origen: 'dato' } } })), 'CONDICION');
-  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'PLAN', origen: 'dato' } } })), 'CONDICION');
-  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'INTEGRA', origen: 'inferido' } } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: null, origen: 'dato', hace_min: null } } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'PLAN', origen: 'dato', hace_min: 3 } } })), 'CONDICION');
+  assert.equal(codigo(monitor({ proyecto: { etapa: { valor: 'INTEGRA', origen: 'inferido', hace_min: 3 } } })), 'CONDICION');
   const fuera = monitor();
-  fuera.proyectos = fuera.proyectos.map((p) => (p.id === '002' ? { ...p, etapa: { valor: 'DESPLIEGUE', origen: 'dato' } } : p));
+  fuera.proyectos = fuera.proyectos.map((p) => (p.id === '002' ? { ...p, etapa: { valor: 'DESPLIEGUE', origen: 'dato', hace_min: 3 } } : p));
   assert.equal(codigo(fuera), 'CONDICION');
-  assert.equal(validar(monitor({ proyecto: { etapa: { valor: 'DESPLIEGUE', origen: 'dato' } } })).ok, true);
+  assert.equal(validar(monitor({ proyecto: { etapa: { valor: 'DESPLIEGUE', origen: 'dato', hace_min: 3 } } })).ok, true);
 });
 
 test('un objetivo exige herramienta (CONDICION); ids repetidos, evento de un proyecto que no esta y eventos repetidos tambien', () => {
@@ -313,7 +313,7 @@ test('validarProgramada: acepta una fila del fixture y rechaza campo de mas, lis
 const tokens = (cambio = (t) => t) => { const m = JSON.parse(FIXTURE); m.tokens = cambio(m.tokens); return m; };
 const COMPLETO = () => JSON.parse(FIXTURE).tokens;
 
-test('validador monitor-4: acepta tokens completos, «calculando» y null; rechaza monitor-2 y las cifras que no cuadran', () => {
+test('validador monitor-5: acepta tokens completos, «calculando» y null; rechaza monitor-2 y las cifras que no cuadran', () => {
   assert.equal(validar(tokens()).ok, true, 'el fixture del contrato');
   assert.equal(validar(tokens(() => ({ fuente: 'claude-code-mac', calculando: true }))).ok, true, 'solo calculando');
   assert.equal(validar(tokens(() => null)).ok, true, 'sin dato');
@@ -342,7 +342,7 @@ test('validador monitor-4: acepta tokens completos, «calculando» y null; recha
   // privacidad de la forma: ningún campo de más (sesión, ruta, proyecto, modelo)
   for (const extra of ['sesion', 'proyecto', 'modelo', 'ruta', 'id']) assert.equal(codigo(tokens((t) => ({ ...t, [extra]: 'x' }))), 'CAMPO', extra);
   assert.equal(codigo(tokens((t) => ({ ...t, hoy: { ...t.hoy, modelo: 'x' } }))), 'CAMPO');
-  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato']);
+  assert.deepEqual(Object.keys(COMPLETO()).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato', 'ultimos_60_min']);
 });
 
 test('validador monitor-4 · sin_leer: entero ≥ 0, obligatorio con cifras y ausente en «calculando»', () => {

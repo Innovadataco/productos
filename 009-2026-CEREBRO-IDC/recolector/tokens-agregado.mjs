@@ -1,5 +1,5 @@
 /**
- * Tokens de Claude Code de este Mac (contrato `monitor-4`, campo `tokens`), en PURO: una linea de transcripcion
+ * Tokens de Claude Code de este Mac (contrato `monitor-5`, campo `tokens`), en PURO: una linea de transcripcion
  * (`leerUso`) y el agregado del mes en memoria (`crearAgregado`). Nada de esto toca el disco, el reloj ni el estado.
  *
  * Se cuenta el objeto `usage` de cada linea `assistant` (sesiones, subagentes y tareas programadas): `output_tokens` es salida,
@@ -9,13 +9,13 @@
  * memoria: nunca en disco, en `monitor.json` ni en `--estado`. Del agregado solo salen sumas: por hora de hoy, por dia del mes y
  * por clase; ningun id, sesion, ruta, proyecto ni modelo.
  * Ademas se acumula por CONVERSACION (la que pasa quien suma; por omision una sola): al armar `por_rol` cada conversacion se resuelve a su
- * rol (`rolDe`) y solo salen sumas por rol. Los totales de `hoy`, `mes` y `ahora_por_minuto` no dependen de eso.
+ * rol (`rolDe`) y solo salen sumas por rol. Los totales de `hoy`, `mes`, `ahora_por_minuto` y `ultimos_60_min` (los 60 minutos hasta el actual, suma de las 4 clases por minuto; lo no leido es 0) no dependen de eso.
  * Dia y mes son de Bogota (UTC-5 fijo). Una linea con hora posterior a la de la corrida se guarda (si es de hasta 5 minutos despues) pero no sale hasta que le toca: la hora por venir va en 0.
  */
 import { paredBogota, generada } from './tiempo.mjs';
 import { MINUTO_MS } from './constantes.mjs';
 import { MAXIMO_LINEA } from './transcripcion.mjs';
-import { TOKENS_CLASES } from '../sitio/esquema/monitor-esquema.mjs';
+import { TOKENS_CLASES, TOKENS_MINUTOS } from '../sitio/esquema/monitor-esquema.mjs';
 import { armarPorRol, celdasPorRol, totalesPorHora, SIN_HISTORIA, UMBRAL_POR_OMISION } from './tokens-por-rol.mjs';
 
 const RE_ISO = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$/;
@@ -30,9 +30,9 @@ export const TOPE_CLASE = 2 ** 27;
 export const TOPE_RESPUESTAS = 1000 * 1000;
 /** Una respuesta con una cifra fuera de rango (negativa, fraccion, mas de `TOPE_CLASE`): se descarta y se cuenta aparte, sin tumbar el total. */
 export const DESCARTADA = Object.freeze({ descartada: true });
-/** Minutos que se guardan hacia atras para «Ahora»: la ventana es de 5; el resto es margen. */
-const MINUTOS_GUARDADOS = 20;
 const VENTANA_AHORA_MIN = 5;
+/** Minutos que se guardan hacia atras: los de la serie `ultimos_60_min` mas 5 de margen (la ventana de «Ahora» es de 5 y cabe dentro). */
+const MINUTOS_GUARDADOS = TOKENS_MINUTOS + 5;
 /** Una linea puede llevar una hora un poco posterior a la de la corrida (se escribio mientras el lector avanzaba): se guarda y `instantanea` la deja fuera hasta que le toque. */
 const MARGEN_FUTURO_MS = 5 * MINUTO_MS;
 
@@ -177,6 +177,7 @@ export function crearAgregado({ anio, mes }) {
       return {
         fuente: FUENTE,
         ahora_por_minuto: Math.round(reciente / VENTANA_AHORA_MIN),
+        ultimos_60_min: Array.from({ length: TOKENS_MINUTOS }, (_, i) => minutos.get(minutoActual - TOKENS_MINUTOS + 1 + i) ?? 0),
         hoy: {
           fecha: `${anio}-${String(mes).padStart(2, '0')}-${String(p.dia).padStart(2, '0')}`,
           total: sumar(porHora),

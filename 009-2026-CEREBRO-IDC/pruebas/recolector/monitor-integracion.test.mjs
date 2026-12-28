@@ -129,8 +129,8 @@ test('punta a punta CON --marca-decide: la marca llega hasta monitor.json (cuent
     const v = validarMonitor(texto);
     assert.equal(v.ok, true, v.codigo);
     const p = v.monitor.proyectos.find((x) => x.id === '009');
-    assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'CONSTRUYE', origen: 'inferido' }, 'Desarrollo Cerebro', 'Edit', 'dato']);
-    assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: 1, agentes: 1 });
+    assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'CONSTRUYE', origen: 'inferido', hace_min: 1 }, 'Desarrollo Cerebro', 'Edit', 'dato']);
+    assert.deepEqual(v.monitor.contadores, { trabajando: 1, trabajando_roles: ['Desarrollo Cerebro'], en_revision: 0, decide_direccion: 1, agentes: 1 });
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === `Titulo inventado [sesión] ${MARCA}`), 'el titulo sale enmascarado');
     assert.deepEqual(v.monitor.eventos.filter((e) => e.tipo === 'DECISION').length, 1);
@@ -146,9 +146,9 @@ test('punta a punta SIN --marca-decide: DECIDE sale null (nunca 0), ningun event
     const texto = fs.readFileSync(monitor, 'utf8');
     const v = validarMonitor(texto);
     assert.equal(v.ok, true, v.codigo);
-    assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: null, agentes: 1 });
+    assert.deepEqual(v.monitor.contadores, { trabajando: 1, trabajando_roles: ['Desarrollo Cerebro'], en_revision: 0, decide_direccion: null, agentes: 1 });
     assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
-    assert.equal(JSON.parse(texto).esquema, 'monitor-4');
+    assert.equal(JSON.parse(texto).esquema, 'monitor-5');
     assert.equal(JSON.parse(texto).tokens, null, 'sin lector de tokens (corrida de una vez): sin dato');
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
   });
@@ -289,7 +289,7 @@ test('residente: monitor.json se escribe solo si cambia la huella (sin `generada
     const tiempo = crearRelojFalso(T0);
     const proceso = Object.assign(new EventEmitter(), { argv: ['node', 'residente.mjs', ...ARGV(esc.config)], exit() {}, stderr: { write() {} } });
     const escrituras = [];
-    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-4', generada, x })}\n`);
+    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-5', generada, x })}\n`);
     const falsoObservar = () => ({ close() {}, on() { return this; } });
     let corrida = 0;
     const vivo = await ejecutarPrograma(proceso, {

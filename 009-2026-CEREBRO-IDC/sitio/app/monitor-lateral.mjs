@@ -4,8 +4,8 @@
  * Solo títulos y estados. Cada lista se vuelve a armar solo si su contenido cambió (no se mueve el foco ni el scroll).
  */
 import { elemento } from './dom.mjs';
-import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, historial, tira24h } from './monitor-modelo.mjs';
-import { nuevo, atributoMv, grupo, limpiar, llenarDl, marcar } from './monitor-dom.mjs';
+import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, haceTexto, historial, tira24h } from './monitor-modelo.mjs';
+import { nuevo, atributoMv, grupo, limpiar, llenarDl, marcar, ddmm } from './monitor-dom.mjs';
 
 const RAYA = '—';
 /** `programadas` null: la fuente no se leyó. No es lo mismo que «Sin tareas programadas.» (leída y vacía). */
@@ -64,9 +64,11 @@ function pintarDetalle(doc, m, filtro) {
   const etapa = ETAPAS.find((e) => e.valor === p.etapa.valor)?.texto.toUpperCase() ?? 'SIN DATO';
   const estado = ESTADOS_PROYECTO.find((e) => e.valor === p.estado)?.texto ?? 'SIN DATO';
   const ahora = p.ahora === null ? RAYA : `${p.ahora.rol || RAYA} · ${p.ahora.herramienta || RAYA} · ${p.ahora.objetivo || RAYA}`;
+  const hace = p.etapa.haceMin === null ? '' : ` · ${haceTexto(p.etapa.haceMin)}`;
   const filas = /** @type {const} */ ([
-    ['Proyecto', `${p.codigo} ${p.titulo || p.id}`.trim()], ['Área', p.area || RAYA], ['Estado', estado], ['Fecha', p.fecha || RAYA],
-    ['Etapa', `${etapa}${p.etapa.origen === 'inferido' ? ' · inferido' : ''}`], ['Ahora', ahora], ['Agentes', String(p.agentes)],
+    ['Proyecto', `${p.codigo} ${p.titulo || p.id}`.trim()], ['Área', p.area || RAYA], ['Estado', estado], ['Actualizado', ddmm(p.fecha)],
+    ...(p.hito === null ? [] : [['Hito', ddmm(p.hito)]]), ...(p.version === null ? [] : [['Versión', p.version]]),
+    ['Etapa', `${etapa}${p.etapa.origen === 'inferido' ? ' · inferido' : ''}${hace}`], ['Ahora', ahora], ['Agentes', String(p.agentes)],
   ]);
   if (cambio(doc, 'detalle', JSON.stringify(filas))) llenarDl(doc, elemento(doc, 'mv-detalle'), filas);
 }

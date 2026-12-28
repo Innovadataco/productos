@@ -1,0 +1,99 @@
+/**
+ * La version de 008 y la hora en que cambio (monitor-5, `proyectos[].version`), a partir de la consulta de salud (`salud-008.mjs`).
+ * Guarda en `<estado>/version-008.json` = `{formato, version, desde_ms}` (modo 600, escritura atomica; apertura sin seguir enlaces, solo archivo
+ * regular, de a lo sumo `TOPE_BYTES`):
+ * - la PRIMERA observacion es una linea base, no un despliegue: `desde_ms` es `null` y `desplegadoMs` tambien;
+ * - cuando la version observada cambia (incluso a una anterior), `desde_ms` es la hora de la corrida en que se vio el cambio;
+ * - un archivo danado, de otro formato o con otra forma es una nueva linea base;
+ * - si la consulta falla NO hay dato (no se afirma una version que no se acaba de ver) y lo guardado queda intacto.
+ * Devuelve `{version, desplegadoMs}` (la forma de `derivarMonitor({..., version008})`) o `null`. Nunca lanza. Solo se guarda la version corta
+ * y una hora: ni la URL, ni el host, ni el estado de la consulta.
+ */
+import { abrirRegular } from './lectura.mjs';
+import { escribirAtomico } from './atomico.mjs';
+import { congelar } from './resultado.mjs';
+import { RE_VERSION_CORTA } from '../sitio/esquema/monitor-esquema.mjs';
+
+export const ARCHIVO_VERSION_008 = 'version-008.json';
+export const FORMATO_VERSION_008 = 1;
+/** La unica huella de una escritura que fallo (sin ruta ni version). */
+export const AVISO_VERSION_008 = 'aviso: version 008 no guardada';
+const TOPE_BYTES = 1024;
+const MODO = 0o600;
+const CLAVES = Object.freeze(['desde_ms', 'formato', 'version']);
+
+const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const esHora = (v) => v === null || (Number.isSafeInteger(v) && v >= 0);
+
+/** @returns {{version: string, desde_ms: number|null}|null} lo guardado si tiene EXACTAMENTE la forma esperada */
+function formaGuardada(o) {
+  const ok = esObjeto(o) && Object.keys(o).sort().join() === CLAVES.join() && o.formato === FORMATO_VERSION_008
+    && typeof o.version === 'string' && RE_VERSION_CORTA.test(o.version) && esHora(o.desde_ms);
+  return ok ? { version: o.version, desde_ms: o.desde_ms } : null;
+}
+
+/** @returns {Promise<{version: string, desde_ms: number|null}|null>} `null` si no hay archivo, no es regular, pasa del tope o no tiene la forma */
+async function leerGuardado(dir) {
+  const abierto = await abrirRegular(`${dir}/${ARCHIVO_VERSION_008}`);
+  if (!abierto.ok) return null;
+  const { manejador } = abierto.valor;
+  try {
+    const buffer = Buffer.alloc(TOPE_BYTES + 1);
+    const { bytesRead } = await manejador.read(buffer, 0, TOPE_BYTES + 1, 0);
+    return bytesRead > TOPE_BYTES ? null : formaGuardada(JSON.parse(buffer.toString('utf8', 0, bytesRead)));
+  } catch {
+    return null;
+  } finally {
+    await manejador.close().catch(() => {});
+  }
+}
+
+/**
+ * Lo que queda guardado tras observar `observada` en `ahoraMs` (puro).
+ * @param {{version: string, desde_ms: number|null}|null} guardado
+ * @param {string} observada version corta valida
+ * @param {number} ahoraMs
+ * @returns {Readonly<{version: string, desde_ms: number|null, cambio: boolean}>} `cambio`: hay que escribir
+ */
+export function decidirVersion008(guardado, observada, ahoraMs) {
+  if (guardado === null) return congelar({ version: observada, desde_ms: null, cambio: true });
+  if (guardado.version === observada) return congelar({ version: observada, desde_ms: guardado.desde_ms, cambio: false });
+  return congelar({ version: observada, desde_ms: ahoraMs, cambio: true });
+}
+
+/** @returns {Promise<boolean>} se pudo guardar */
+async function guardar(dir, { version, desde_ms: desde }) {
+  const contenido = `${JSON.stringify({ formato: FORMATO_VERSION_008, version, desde_ms: desde })}\n`;
+  const r = await escribirAtomico({ dir, nombre: ARCHIVO_VERSION_008, contenido, modo: MODO });
+  return r.ok === true;
+}
+
+function avisar(registrar, linea) {
+  try { registrar(linea); } catch { /* un aviso que falla no corta */ }
+}
+
+/**
+ * @param {{dir: string, salud: {leer: (ahoraMs: number) => Promise<{ok: boolean, valor?: {version: string}}>}, registrar?: (linea: string) => void}} datos
+ *   `dir` es `--estado`; `salud` es `crearSalud008(...)` (o una falsa)
+ * @returns {Readonly<{leer: (ahoraMs: number) => Promise<Readonly<{version: string, desplegadoMs: number|null}>|null>}>}
+ */
+export function crearVersion008({ dir, salud, registrar = () => {} }) {
+  async function leerObservada(ahoraMs) {
+    if (!Number.isSafeInteger(ahoraMs) || ahoraMs < 0) return null;
+    const r = await salud.leer(ahoraMs);
+    const observada = r?.ok === true && typeof r.valor?.version === 'string' ? r.valor.version : null;
+    if (observada === null || !RE_VERSION_CORTA.test(observada)) return null;
+    const decidido = decidirVersion008(await leerGuardado(dir), observada, ahoraMs);
+    if (decidido.cambio && !(await guardar(dir, decidido))) avisar(registrar, AVISO_VERSION_008);
+    return congelar({ version: decidido.version, desplegadoMs: decidido.desde_ms });
+  }
+  return Object.freeze({
+    async leer(ahoraMs) {
+      try {
+        return await leerObservada(ahoraMs);
+      } catch {
+        return null;
+      }
+    },
+  });
+}

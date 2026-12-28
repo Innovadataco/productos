@@ -10,7 +10,8 @@ import { TAMANO_MAX_BYTES } from '../sitio/esquema/esquema.mjs';
 import { SILENCIO_MAXIMO_MS } from '../sitio/app/sse.mjs';
 import { LATIDO_VIVO_MS, SIN_DATOS_MS } from '../sitio/app/barra.mjs';
 import { INTERVALO_LECTURA_MS } from '../sitio/app/ciclo.mjs';
-import { LATIDO_FOTO_MS, TOPE_CORRIDA_MS, MARGEN_CANDADO_MS, SEGUNDO_MS } from '../recolector/constantes.mjs';
+import { LATIDO_FOTO_MS, TOPE_CORRIDA_MS, MARGEN_CANDADO_MS, SEGUNDO_MS, NOMBRE_ROL, MINUTO_MS, HORA_MS } from '../recolector/constantes.mjs';
+import { LISTAS_MONITOR, MONITOR_TRABAJANDO_ROLES_MAX, ETAPA_VIGENTE_MIN, TOKENS_MINUTOS } from '../sitio/esquema/monitor-esquema.mjs';
 
 const TOPE_INACTIVIDAD_TUNEL_MS = 100 * 1000;
 const SCRIPT_RECOLECTAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/recolectar.sh');
@@ -52,4 +53,15 @@ test('el tope de una corrida del residente es el TOPE_SEGUNDOS de recolectar.sh 
   const script = fs.readFileSync(SCRIPT_RECOLECTAR, 'utf8');
   assert.equal(TOPE_CORRIDA_MS, entero(script, 'TOPE_SEGUNDOS') * SEGUNDO_MS);
   assert.equal(MARGEN_CANDADO_MS, entero(script, 'MARGEN_CANDADO_SEGUNDOS') * SEGUNDO_MS);
+});
+
+test('monitor-5: la lista cerrada de nombres de rol del esquema es la de nombres visibles del recolector (NOMBRE_ROL), en su orden', () => {
+  assert.deepEqual([...LISTAS_MONITOR.nombre_rol], Object.values(NOMBRE_ROL));
+  assert.equal(new Set(LISTAS_MONITOR.nombre_rol).size, LISTAS_MONITOR.nombre_rol.length, 'sin nombres repetidos');
+});
+
+test('monitor-5: el tope de la lista de roles que trabajan alcanza para todos los roles, y la ventana de etapa y la serie de tokens son de una hora', () => {
+  assert.ok(MONITOR_TRABAJANDO_ROLES_MAX >= Object.keys(NOMBRE_ROL).length, 'el tope no deja fuera a ningún rol');
+  assert.equal(ETAPA_VIGENTE_MIN, HORA_MS / MINUTO_MS);
+  assert.equal(TOKENS_MINUTOS, HORA_MS / MINUTO_MS);
 });
