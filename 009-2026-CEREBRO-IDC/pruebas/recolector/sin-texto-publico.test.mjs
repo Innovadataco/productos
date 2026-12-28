@@ -15,7 +15,7 @@ import { TITULO_FIJO } from '../../sitio/esquema/monitor-esquema.mjs';
 import { leerDetalle } from '../../recolector/integraciones.mjs';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
-import { NOMBRE_ROL, MINUTO_MS } from '../../recolector/constantes.mjs';
+import { NOMBRE_ROL, MINUTO_MS, HORA_MS, SEGUNDO_MS } from '../../recolector/constantes.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { entorno } from './apoyo/repo-git.mjs';
 import { montarEscenario, AHORA } from './apoyo/escenario.mjs';
@@ -320,7 +320,7 @@ test('armador: programadas[].nombre solo de la lista blanca (el resto sale «tar
   assert.deepEqual([b.nombre, b.cron], [NOMBRES_PROGRAMADAS[0], '0 7 * * 1-5']);
   assert.deepEqual([c.nombre, c.cron], ['tarea 2', '*/5 * * * *']);
   assert.deepEqual([a.nombre, a.cron], ['tarea 3', null]);
-  const mas = deProgramadas([], [{ etiqueta: NOMBRE_HOSTIL, intervaloS: 7200, calendarios: [], deshabilitado: false }]);
+  const mas = deProgramadas([], [{ etiqueta: NOMBRE_HOSTIL, intervaloS: 2 * HORA_MS / SEGUNDO_MS, calendarios: [], deshabilitado: false }]);
   assert.deepEqual([mas[0].nombre, mas[0].cron], ['tarea 1', 'cada 2 h']);
   assert.equal(JSON.stringify([a, b, c, ...mas]).includes('Pagar'), false);
   assert.equal(JSON.stringify([a, b, c, ...mas]).includes('texto libre'), false);
