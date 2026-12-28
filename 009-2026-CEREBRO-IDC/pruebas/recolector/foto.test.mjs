@@ -6,6 +6,7 @@ import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { MAXIMO_EVENTOS_FOTO, TOPE_BANDEJA_ABIERTOS, MINUTO_MS } from '../../recolector/constantes.mjs';
 import { AHORA, CUERPO, ev, NUL, accion, entradaFicticia } from './apoyo/foto-ficticia.mjs';
 import { TOPE_TEXTO } from '../../recolector/texto.mjs';
+import { TOPES } from '../../sitio/esquema/esquema.mjs';
 
 /** La foto ficticia de pruebas/fixtures, reconstruida desde las entradas del armador. */
 const FICTICIA = JSON.parse(fs.readFileSync(new URL('../fixtures/foto.ficticio.json', import.meta.url), 'utf8'));
@@ -122,7 +123,7 @@ test('serializar: un texto con comillas, barra invertida, salto de línea o <scr
   assert.equal(r.ok, true);
   const texto = r.valor.toString('utf8');
   assert.equal(texto.indexOf('\n'), texto.length - 1, 'una sola línea física');
-  const esperado = duro.replace('\u0000', '').slice(0, 40);
+  const esperado = duro.replace('\u0000', '').slice(0, TOPES.fecha);
   assert.equal(JSON.parse(texto).bandeja[0].fecha, esperado);
   const v = validarFoto(texto);
   assert.equal(v.ok, true);

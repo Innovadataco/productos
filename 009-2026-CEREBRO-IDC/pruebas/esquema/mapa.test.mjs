@@ -80,7 +80,7 @@ test('INTEGRACION: herramienta de la lista (la mayor, de 80 o menos) y objetivo 
   mal(conEv({ ...base(), herramienta: 'h'.repeat(80) }), 'CONDICION');
   mal(conEv({ ...base(), herramienta: 'h'.repeat(81) }), 'RANGO');
   mal(conEv({ ...base(), objetivo: 'o'.repeat(300) }), 'CONDICION');
-  mal(conEv({ ...base(), detalle: 'd'.repeat(4000) }), 'CONDICION');
+  mal(conEv({ ...base(), detalle: 'd'.repeat(TOPES.texto) }), 'CONDICION');
   mal(conEv({ ...base(), detalle: 'd'.repeat(4001) }), 'RANGO');
 });
 

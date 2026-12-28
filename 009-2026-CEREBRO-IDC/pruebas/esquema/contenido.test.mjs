@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
+import { TOPES } from '../../sitio/esquema/esquema.mjs';
 import { fotoTexto, conCambio, conCambios } from './apoyo.mjs';
 
 const rechaza = (texto, codigo) => assert.deepEqual(validarFoto(texto), { ok: false, codigo });
@@ -63,11 +64,11 @@ test('cerebro-2: tipo malo en un texto libre (número, objeto, arreglo, booleano
 });
 
 test('cerebro-2: topes: el texto de sesión de cualquier largo se rechaza; la fecha y el nombre de rol conservan su tope', () => {
-  for (const largo of [1, 300, 301, 4000, 4001]) {
+  for (const largo of [1, TOPES.titulo, TOPES.titulo + 1, TOPES.texto, TOPES.texto + 1]) {
     rechaza(conCambio((f) => { f.bandeja[0].titulo = 'a'.repeat(largo); }), 'CONDICION');
     rechaza(conCambio((f) => { f.bandeja[0].cuerpo = 'ñ'.repeat(largo); }), 'CONDICION');
     // el tope de largo de la forma sigue primero (RANGO); dentro del tope, el texto es CONDICION
-    rechaza(conCambio((f) => { f.eventos[5].detalle = 'm'.repeat(largo); }), largo > 4000 ? 'RANGO' : 'CONDICION');
+    rechaza(conCambio((f) => { f.eventos[5].detalle = 'm'.repeat(largo); }), largo > TOPES.texto ? 'RANGO' : 'CONDICION');
     rechaza(conCambio((f) => { f.eventos[5].texto = 'm'.repeat(largo); }), largo > 300 ? 'RANGO' : 'CONDICION');
     rechaza(conCambio((f) => { f.nodos.lider.ultima_texto = 'u'.repeat(largo); }), 'CONDICION');
   }

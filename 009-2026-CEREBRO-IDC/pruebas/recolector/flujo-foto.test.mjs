@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { armarFoto, serializar } from '../../recolector/foto.mjs';
 import { MINUTO_MS, MAXIMO_EVENTOS_FOTO } from '../../recolector/constantes.mjs';
+import { TOPES } from '../../sitio/esquema/esquema.mjs';
 import { entradaFicticia, AHORA, ev, NUL } from './apoyo/foto-ficticia.mjs';
 
 const hora = (ms) => new Date(ms - 5 * 60 * MINUTO_MS).toISOString().slice(11, 16);
@@ -60,16 +61,16 @@ test('flujo: el tope es de 200 eventos', () => {
 });
 
 /**
- * 200 eventos con detalle de 4000 y 99 items de bandeja con cuerpo lleno: pasa de 1 MiB. El armador ya no deja pasar texto (la foto
+ * El maximo de eventos con detalle al tope y los items de bandeja con cuerpo lleno: pasa de 1 MiB. El armador ya no deja pasar texto (la foto
  * real pesa unos 40 KB y ese caso no se alcanza), asi que el objeto se arma DIRECTO para `serializar`, que sigue cortando el detalle.
  */
 function fotoGrande() {
   const base = armarFoto(entradaFicticia());
-  const eventos = Array.from({ length: 200 }, (_, i) => ({
-    ...base.eventos[0], hora: '10:00', tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', texto: `mensaje ${i}`, detalle: `${i}`.padEnd(4000, 'ñ'),
+  const eventos = Array.from({ length: MAXIMO_EVENTOS_FOTO }, (_, i) => ({
+    ...base.eventos[0], hora: '10:00', tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', texto: `mensaje ${i}`, detalle: `${i}`.padEnd(TOPES.texto, 'ñ'),
   }));
-  const item = { de: null, para: 'lider', fecha: 'f'.repeat(40), titulo: 't'.repeat(300), cuerpo: 'c'.repeat(4000) };
-  return { ...base, eventos, bandeja: Array.from({ length: 99 }, () => item) };
+  const item = { de: null, para: 'lider', fecha: 'f'.repeat(TOPES.fecha), titulo: 't'.repeat(TOPES.titulo), cuerpo: 'c'.repeat(TOPES.texto) };
+  return { ...base, eventos, bandeja: Array.from({ length: TOPES.bandeja }, () => item) };
 }
 
 test('flujo: si la foto (armada directo, sin el armador) pasa de 1 MiB se cortan primero los detalle mas viejos, y la de entrada no cambia', () => {
