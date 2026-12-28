@@ -16,9 +16,12 @@ instalarPanel(document);
 instalarPlegables(document);
 
 // Las cajas de Auditoría y Parte diario salen de `programadas` de monitor.json: el ciclo del monitor las deja aquí (en memoria) y el de la foto las lee al pintar.
-const programadas = crearAlmacenProgramadas();
+// Si llega un monitor distinto (o se cae) el almacén hace repintar la última foto: la caja no espera al siguiente ciclo de la foto.
+/** @type {{repintar: () => void} | null} */
+let ciclo = null;
+const programadas = crearAlmacenProgramadas(() => ciclo?.repintar());
 
-iniciarCiclo({
+ciclo = iniciarCiclo({
   doc: document,
   pedir: (url, opciones) => fetch(url, opciones),
   validar: validarFoto,

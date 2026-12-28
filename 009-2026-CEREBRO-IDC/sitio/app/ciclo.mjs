@@ -77,7 +77,7 @@ function caerAError(doc, tiempoReal = false) {
  *   azar?: () => number,
  *   programadas?: () => (ReadonlyArray<object> | null),
  * }} d
- * @returns {{detener: () => void, leer: () => Promise<void>}}
+ * @returns {{detener: () => void, leer: () => Promise<void>, repintar: () => void}} `repintar` vuelve a pintar la última foto (por ejemplo, al llegar `programadas`)
  */
 export function iniciarCiclo({
   doc, pedir, validar, ahora, irALogin, programar = programarPorOmision, unaVez = unaVezPorOmision, crearFuente, azar = Math.random, programadas = () => null,
@@ -186,5 +186,6 @@ export function iniciarCiclo({
       }
     },
     leer,
+    repintar,
   };
 }

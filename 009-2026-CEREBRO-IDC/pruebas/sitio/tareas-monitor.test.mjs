@@ -73,7 +73,7 @@ test('nombre duplicado o sin fila: más de una coincidencia o ninguna dan «sin 
 });
 
 test('el cruce es por nombre normalizado: tildes, mayúsculas, guiones y espacios de más no cambian la coincidencia', () => {
-  assert.equal(normalizarNombre('  Parte-Diario   de EJEMPLO '), normalizarNombre('parte diario de ejemplo'));
+  assert.equal(normalizarNombre('  Parte-Diario   de FÁBRICA '), normalizarNombre('parte diario de fabrica'));
   assert.equal(normalizarNombre('Auditoría'), normalizarNombre('AUDITORIA'));
   assert.equal(normalizarNombre('parte_diario'), 'parte diario');
   assert.notEqual(normalizarNombre('parte diario'), normalizarNombre('parte diario 2'));

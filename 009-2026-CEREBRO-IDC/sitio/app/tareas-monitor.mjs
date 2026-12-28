@@ -11,13 +11,14 @@ import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 const MS_HORA = 60 * MS_MINUTO;
 
 /**
- * Nombre con que cada tarea aparece en `programadas` (el `displayName` de la tarea programada). OJO: son nombres PROVISIONALES e
- * inventados; cuando se conozcan los reales (los que lista la app), se cambian aquí y en ningún otro sitio. Cada tarea admite varios alias.
+ * Nombre con que cada tarea aparece en `programadas`: los de `NOMBRES_PROGRAMADAS` (la lista blanca del esquema; el recolector no publica
+ * ningún otro, cualquier otro sale «tarea n»). Si cambian, se cambian en ese lugar y aquí; la prueba `tareas-monitor-alias` exige que cada
+ * alias esté en la lista. Cada tarea admite varios alias.
  * @type {Readonly<Record<'auditoria' | 'parte_diario', readonly string[]>>}
  */
 export const TAREAS_MONITOR = Object.freeze({
-  auditoria: Object.freeze(['Auditoría de ejemplo']),
-  parte_diario: Object.freeze(['Parte diario de ejemplo']),
+  auditoria: Object.freeze(['Auditoría IDC (software + ODIN)']),
+  parte_diario: Object.freeze(['Parte diario de fábrica']),
 });
 
 /**
@@ -68,14 +69,25 @@ export function estadoTarea(id, programadas) {
 
 /**
  * Almacén en memoria de la última lista de `programadas`: lo escribe el ciclo del monitor y lo lee el ciclo de la foto al pintar.
- * Lo que no es una lista queda como null («sin dato»). Nada se guarda en disco.
+ * Lo que no es una lista queda como null («sin dato»). Nada se guarda en disco. Si el contenido cambia (llega un monitor distinto, o el
+ * monitor se cae), avisa por `alCambiar` para que la página repinte las cajas sin esperar al siguiente ciclo de la foto; un aviso que
+ * lanza no deshace lo guardado.
+ * @param {() => void} [alCambiar]
  * @returns {{poner: (programadas: unknown) => void, leer: () => readonly object[] | null}}
  */
-export function crearAlmacenProgramadas() {
+export function crearAlmacenProgramadas(alCambiar) {
   /** @type {readonly object[] | null} */
   let guardada = null;
+  /** @type {string} */
+  let huella = 'null';
   return {
-    poner(programadas) { guardada = Array.isArray(programadas) ? programadas : null; },
+    poner(programadas) {
+      guardada = Array.isArray(programadas) ? programadas : null;
+      const nueva = JSON.stringify(guardada);
+      if (nueva === huella) return;
+      huella = nueva;
+      try { alCambiar?.(); } catch { /* repintar no es de este almacén: lo guardado queda */ }
+    },
     leer: () => guardada,
   };
 }

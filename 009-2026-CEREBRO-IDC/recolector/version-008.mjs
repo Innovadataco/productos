@@ -5,7 +5,10 @@
  * - la PRIMERA observacion es una linea base, no un despliegue: `desde_ms` es `null` y `desplegadoMs` tambien;
  * - cuando la version observada cambia (incluso a una anterior), `desde_ms` es la hora de la corrida en que se vio el cambio;
  * - un archivo danado, de otro formato o con otra forma es una nueva linea base;
- * - si la consulta falla NO hay dato (no se afirma una version que no se acaba de ver) y lo guardado queda intacto.
+ * - un `desde_ms` guardado POSTERIOR a la hora de la corrida no se acepta (nueva linea base): una hora futura daria «hace 0 min» para siempre;
+ * - si la consulta falla NO hay dato (no se afirma una version que no se acaba de ver) y lo guardado queda intacto;
+ * - si el guardado falla, la ultima decision se conserva en memoria (mientras el residente viva) y se reintenta en cada corrida: la hora del
+ *   cambio no se vuelve a sellar con la de cada intento. Con un cambio de version nuevo, se decide de nuevo desde la memoria.
  * Devuelve `{version, desplegadoMs}` (la forma de `derivarMonitor({..., version008})`) o `null`. Nunca lanza. Solo se guarda la version corta
  * y una hora: ni la URL, ni el host, ni el estado de la consulta.
  */
@@ -23,24 +26,25 @@ const MODO = 0o600;
 const CLAVES = Object.freeze(['desde_ms', 'formato', 'version']);
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const esHora = (v) => v === null || (Number.isSafeInteger(v) && v >= 0);
+/** `ahoraMs` es la hora de la corrida: un instante posterior no es una hora de despliegue posible. */
+const esHora = (v, ahoraMs) => v === null || (Number.isSafeInteger(v) && v >= 0 && v <= ahoraMs);
 
 /** @returns {{version: string, desde_ms: number|null}|null} lo guardado si tiene EXACTAMENTE la forma esperada */
-function formaGuardada(o) {
+function formaGuardada(o, ahoraMs) {
   const ok = esObjeto(o) && Object.keys(o).sort().join() === CLAVES.join() && o.formato === FORMATO_VERSION_008
-    && typeof o.version === 'string' && RE_VERSION_CORTA.test(o.version) && esHora(o.desde_ms);
+    && typeof o.version === 'string' && RE_VERSION_CORTA.test(o.version) && esHora(o.desde_ms, ahoraMs);
   return ok ? { version: o.version, desde_ms: o.desde_ms } : null;
 }
 
 /** @returns {Promise<{version: string, desde_ms: number|null}|null>} `null` si no hay archivo, no es regular, pasa del tope o no tiene la forma */
-async function leerGuardado(dir) {
+async function leerGuardado(dir, ahoraMs) {
   const abierto = await abrirRegular(`${dir}/${ARCHIVO_VERSION_008}`);
   if (!abierto.ok) return null;
   const { manejador } = abierto.valor;
   try {
     const buffer = Buffer.alloc(TOPE_BYTES + 1);
     const { bytesRead } = await manejador.read(buffer, 0, TOPE_BYTES + 1, 0);
-    return bytesRead > TOPE_BYTES ? null : formaGuardada(JSON.parse(buffer.toString('utf8', 0, bytesRead)));
+    return bytesRead > TOPE_BYTES ? null : formaGuardada(JSON.parse(buffer.toString('utf8', 0, bytesRead)), ahoraMs);
   } catch {
     return null;
   } finally {
@@ -78,13 +82,20 @@ function avisar(registrar, linea) {
  * @returns {Readonly<{leer: (ahoraMs: number) => Promise<Readonly<{version: string, desplegadoMs: number|null}>|null>}>}
  */
 export function crearVersion008({ dir, salud, registrar = () => {} }) {
+  /** La ultima decision que NO se pudo guardar (null si lo ultimo se guardo): manda sobre el archivo, que quedo atras. */
+  let sinGuardar = null;
   async function leerObservada(ahoraMs) {
     if (!Number.isSafeInteger(ahoraMs) || ahoraMs < 0) return null;
     const r = await salud.leer(ahoraMs);
     const observada = r?.ok === true && typeof r.valor?.version === 'string' ? r.valor.version : null;
     if (observada === null || !RE_VERSION_CORTA.test(observada)) return null;
-    const decidido = decidirVersion008(await leerGuardado(dir), observada, ahoraMs);
-    if (decidido.cambio && !(await guardar(dir, decidido))) avisar(registrar, AVISO_VERSION_008);
+    const previo = sinGuardar === null ? await leerGuardado(dir, ahoraMs) : sinGuardar;
+    const decidido = decidirVersion008(previo, observada, ahoraMs);
+    if (decidido.cambio || sinGuardar !== null) {
+      const guardado = await guardar(dir, decidido);
+      sinGuardar = guardado ? null : { version: decidido.version, desde_ms: decidido.desde_ms };
+      if (!guardado) avisar(registrar, AVISO_VERSION_008);
+    }
     return congelar({ version: decidido.version, desplegadoMs: decidido.desde_ms });
   }
   return Object.freeze({

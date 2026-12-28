@@ -11,7 +11,7 @@
  *   documentacion, IPv4 mapeada, NAT64, 6to4, Teredo, reservada) y conecta a la direccion ya revisada: no hay segunda resolucion que un DNS malicioso pueda cambiar;
  * - GET sin cookies, sin Authorization y sin cabeceras del usuario (solo `Accept` y `Accept-Encoding: identity`, fijas); toda respuesta 3xx es falla
  *   (no se sigue ninguna redireccion); solo 200 y 503 (la ruta da 503 cuando el estado no es ok) y de tipo JSON; sin compresion;
- * - tope de bytes contado AL RECIBIR (`SALUD_008_MAX_BYTES`) y tope de tiempo TOTAL (`SALUD_008_TOPE_MS`: resolver, conectar, TLS y cuerpo);
+ * - tope de bytes contado AL RECIBIR (`SALUD_008_MAX_BYTES`), tope de las cabeceras de la respuesta (`SALUD_008_MAX_CABECERAS`) y tope de tiempo TOTAL (`SALUD_008_TOPE_MS`: resolver, conectar, TLS y cuerpo);
  * - parseo estricto: un objeto JSON cuya `version` sea un string de 40 hexadecimales en minuscula; cualquier otra forma (incluida `local`) es sin dato;
  * - un fallo cualquiera es `{ok: false}`, nunca una excepcion; la unica huella es el aviso fijo `AVISO_SALUD_008` (sin URL, host, direccion ni valor).
  * Con todo inyectado (`pedir`, `resolver`, `request`) las pruebas no tocan la red.
@@ -27,6 +27,8 @@ import { congelar } from './resultado.mjs';
 export const SALUD_008_TOPE_MS = 3 * SEGUNDO_MS;
 /** Tope de bytes del cuerpo, contado al recibir. */
 export const SALUD_008_MAX_BYTES = 4 * 1024;
+/** Tope de las cabeceras de la respuesta (`maxHeaderSize`): el tope de bytes cuenta solo el cuerpo; Node, por omision, deja pasar 16 KiB de cabeceras. */
+export const SALUD_008_MAX_CABECERAS = 4 * 1024;
 /** Una consulta sirve para todo un latido (las fallas tambien: no se golpea la ruta). */
 export const SALUD_008_CACHE_MS = LATIDO_FOTO_MS;
 /** La unica huella de una consulta fallida: ni URL, ni host, ni direccion, ni valor. */
@@ -210,7 +212,7 @@ export function pedirHttps({ host, ruta, maxBytes, signal, resolver, request = h
       if (error) reject(falloSalud('SALUD_RED')); else resolve(valor);
     };
     const peticion = request({
-      method: 'GET', host, port: PUERTO, path: ruta, agent: agente, servername: host,
+      method: 'GET', host, port: PUERTO, path: ruta, agent: agente, servername: host, maxHeaderSize: SALUD_008_MAX_CABECERAS,
       headers: { accept: 'application/json', 'accept-encoding': 'identity' },
     }, (res) => recibir(res, { maxBytes, terminar }));
     const cortar = () => { peticion.destroy(); terminar(falloSalud('SALUD_TOPE')); };

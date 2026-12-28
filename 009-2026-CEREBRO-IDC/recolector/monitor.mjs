@@ -22,7 +22,7 @@ import { eventosDeAlertas } from './monitor-alertas.mjs';
 import { congelar } from './resultado.mjs';
 import { ACTIVO_MS, MINUTO_MS, ROLES, NOMBRE_ROL } from './constantes.mjs';
 import {
-  TITULO_FIJO, MONITOR_VERSION, FAMILIAS_AHORA, MONITOR_TOPE_HERRAMIENTA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX,
+  TITULO_FIJO, MONITOR_VERSION, FAMILIAS_AHORA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX,
   ETAPA_VIGENTE_MIN, RE_VERSION_CORTA, LISTAS_MONITOR, PROYECTO_RESERVADO,
 } from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';

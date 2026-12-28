@@ -117,7 +117,7 @@ function filaDe(celdas, col, hoy) {
   const area = dato('area').toUpperCase();
   const hito = fechaDe(dato('fecha'), Number(hoy.slice(0, 4)));
   return {
-    ...iniciativa, area: AREAS.includes(area) ? area : AREA_DESCONOCIDA, estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? hito, hito,
+    ...iniciativa, area: AREAS.includes(area) ? area : AREA_DESCONOCIDA, estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? (hito !== null && hito > hoy ? null : hito), hito,
   };
 }
 

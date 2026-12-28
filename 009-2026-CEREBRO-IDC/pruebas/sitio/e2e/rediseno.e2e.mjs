@@ -12,6 +12,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirNavegador } from './navegador.mjs';
 import { TAREAS_MONITOR } from '../../../sitio/app/tareas-monitor.mjs';
+import { NOMBRES_PROGRAMADAS } from '../../../sitio/esquema/herramientas.mjs';
 import { TOKENS_MINUTOS } from '../../../sitio/esquema/monitor-esquema.mjs';
 import { conTableros, jsonCon, hastaHomeListo, asentar, medirPagina, ESPERA_MS, MIN_MS, FOTO } from './tableros-apoyo.mjs';
 
@@ -266,14 +267,21 @@ test('monitor-5 · la curva de «Ahora» nace sembrada con la última hora: 60 p
   });
 });
 
-test('monitor-5 · las cajas de Auditoría y Parte diario salen de `programadas`: «OK · última hh:mm» con su fila, «sin dato» sin ella; nunca «EN PAUSA»', async () => {
+test('monitor-5 · las cajas de Auditoría y Parte diario salen de `programadas` con los nombres que publica el recolector: «OK · última hh:mm», «FALLA · última hh:mm» y «sin dato» sin fila; nunca «EN PAUSA»', async () => {
   const fila = { cron: '3 7 * * 1-5', activa: true, ultima: '2026-12-17T07:03:00-05:00', proxima: '2026-12-18T07:03:00-05:00', estado: 'OK' };
-  const monitor = jsonCon((o) => { o.programadas = [{ ...fila, nombre: TAREAS_MONITOR.parte_diario[0] }]; });
-  await conPantalla({ ruta: RUTA_CONTROL, ancho: 1024, alto: 768, monitor }, async ({ page }) => {
-    const aria = (/** @type {string} */ nombre) => page.evaluate((/** @type {string} */ n) => [...document.querySelectorAll('#grafo g[aria-label]')].map((g) => g.getAttribute('aria-label') ?? '').find((a) => a.startsWith(n)) ?? '', nombre);
-    assert.match(await aria('Parte diario'), /Estado: OK\. OK · última 07:03/);
-    assert.match(await aria('Auditoría'), /Estado: SIN DATO\. sin dato/);
-    assert.equal(/EN PAUSA/i.test(await aria('Parte diario') + await aria('Auditoría')), false);
+  const publicados = (/** @type {readonly string[]} */ nombres) => nombres.every((n) => NOMBRES_PROGRAMADAS.includes(n));
+  assert.ok(publicados([TAREAS_MONITOR.parte_diario[0], TAREAS_MONITOR.auditoria[0]]), 'los alias son nombres que el recolector publica');
+  const aria = (/** @type {any} */ page, /** @type {string} */ nombre) => page.evaluate((/** @type {string} */ n) => [...document.querySelectorAll('#grafo g[aria-label]')].map((g) => g.getAttribute('aria-label') ?? '').find((a) => a.startsWith(n)) ?? '', nombre);
+  const soloParte = jsonCon((o) => { o.programadas = [{ ...fila, nombre: TAREAS_MONITOR.parte_diario[0] }]; });
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: 1024, alto: 768, monitor: soloParte }, async ({ page }) => {
+    assert.match(await aria(page, 'Parte diario'), /Estado: OK\. OK · última 07:03/);
+    assert.match(await aria(page, 'Auditoría'), /Estado: SIN DATO\. sin dato/);
+    assert.equal(/EN PAUSA/i.test(await aria(page, 'Parte diario') + await aria(page, 'Auditoría')), false);
+  });
+  const ambas = jsonCon((o) => { o.programadas = [{ ...fila, nombre: TAREAS_MONITOR.parte_diario[0] }, { ...fila, nombre: TAREAS_MONITOR.auditoria[0], estado: 'FALLO', ultima: '2026-12-17T06:41:00-05:00' }]; });
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: 1024, alto: 768, monitor: ambas }, async ({ page }) => {
+    assert.match(await aria(page, 'Parte diario'), /Estado: OK\. OK · última 07:03/);
+    assert.match(await aria(page, 'Auditoría'), /Estado: FALLA\. FALLA · última 06:41/);
   });
 });
 

@@ -6,8 +6,7 @@
  */
 import { elemento, poner, atributo, fijarClase } from './dom.mjs';
 import { pintarAhora, pintarParcial } from './tokens-ahora.mjs';
-import { valorAhora } from './tokens-modelo.mjs';
-import { trazoChispa, DESPLAZA_PUNTA } from './tokens-modelo.mjs';
+import { valorAhora, trazoChispa, DESPLAZA_PUNTA } from './tokens-modelo.mjs';
 import { CARGANDO } from './tokens-formato.mjs';
 
 /** Lo que no es una cifra («cargando», «calculando…», «sin dato») va en tipo chico y una línea, en la misma caja de alto fijo que la cifra (sin salto al llegar el número). */
