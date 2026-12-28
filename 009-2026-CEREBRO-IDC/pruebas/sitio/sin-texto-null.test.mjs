@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { MINUTO_MS } from '../../recolector/constantes.mjs';
 import { armarVista } from '../../sitio/app/vista.mjs';
 import { pintarVista } from '../../sitio/app/pintar.mjs';
 import { armarConsola, armarBandeja } from '../../sitio/app/consola.mjs';
@@ -215,11 +216,11 @@ test('punta a punta: un SESION_MSG con destino que no es rol y para_nombre null 
   const ahora = Date.parse('2026-12-17T15:20:00Z');
   const base = entradaFicticia();
   // El destino no es un rol conocido y el nombre no viaja: para y para_nombre quedan en null.
-  const mensajes = [{ ms: ahora - 60000, de: 'lider', para: null, para_nombre: null }];
+  const mensajes = [{ ms: ahora - MINUTO_MS, de: 'lider', para: null, para_nombre: null }];
   const eventos = eventosSesion({ mensajes }).map((e) => (e.tipo === 'SESION_MSG' ? { ...e, para_nombre: null } : e));
   const texto = serializar(armarFoto({ ...base, ahoraMs: ahora, eventos: [...eventos, ...base.eventos].slice(0, 9) })).valor.toString('utf8');
   assert.equal(validarFoto(texto).ok, true, 'el validador del servidor acepta la foto');
-  const vista = armarVista(JSON.parse(texto), ahora + 2 * 60000);
+  const vista = armarVista(JSON.parse(texto), ahora + 2 * MINUTO_MS);
   assert.equal(vista.ok, true, 'la página no rechaza toda la foto por un destino sin nombre');
   assert.ok(vista.consola.filas.some((f) => /→ Sesión sin rol$/.test(f.frase)));
   assert.ok(vista.mensajes.some((m) => m.para === 'Sesión sin rol'));

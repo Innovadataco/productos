@@ -20,6 +20,7 @@ const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.ur
 const MONITOR = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 const MARCA = 'MARCA-ZZ9-NO-DEBE-SALIR';
 const MIN = MS_MINUTO;
+const ESPERA_ERROR_MS = 4 * 1024;
 /** Todo lo que la página pide al cargar, derivado de `index.html` y de sus `import` reales (nada más: sin favicon ni terceros). */
 const PETICIONES_ESPERADAS = Object.freeze(peticionesEsperadas(new URL('../../../sitio', import.meta.url).pathname, 'index.html', { fijas: ['/foto.json', '/eventos', '/monitor.json'] }));
 /** Directivas que el navegador reporta al intentar un estilo y un script en línea, un atributo style y una imagen ajena. */
@@ -692,7 +693,7 @@ test('CONTENIDO · privacidad: una foto con texto de sesión (con etiquetas) se 
     f.nodos.lider.ultima_texto = MALICIOSO;
   });
   await conPagina({ cuerpo, esperar: false }, async ({ page, consola }) => {
-    await page.waitForFunction(() => document.body.classList.contains('estado-error'), null, { timeout: 4000 });
+    await page.waitForFunction(() => document.body.classList.contains('estado-error'), null, { timeout: ESPERA_ERROR_MS });
     assert.equal(await page.evaluate(() => document.querySelectorAll('body img, script[src=""]').length), 0);
     assert.equal(await page.evaluate(() => /** @type {any} */ (window).__xss), undefined);
     assert.equal((await page.evaluate(() => document.body.innerText)).includes('onerror'), false);
