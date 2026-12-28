@@ -282,7 +282,7 @@ test('esquema monitor: proyectos[].ahora.rol solo nombre de rol de la lista cerr
 });
 
 // ---- decision de Fabrica (security A1 y A2): titulo de IDC por lista fija por codigo; programadas por lista blanca ----
-const PAGO_HOSTIL = 'Pago 450.000 a proveedor';
+const PAGO_HOSTIL = 'Pago 451.237 a proveedor';
 const LEIDOS_VACIOS = { sesiones: { registros: [], actividad: {}, mensajes: [] }, commits: { commits: [] }, bandeja: [], historial: [], despliegues: [] };
 const proyectoCon = (cambio) => validarMonitor(monitorCon((m) => ({
   ...m, eventos: [], proyectos: m.proyectos.map((p) => (p.id === cambio.id ? { ...p, ...cambio.campos } : p)),
@@ -291,7 +291,7 @@ const proyectoCon = (cambio) => validarMonitor(monitorCon((m) => ({
 test('armador: el titulo de IDC sale de la lista fija por codigo; un codigo conocido o desconocido con una iniciativa hostil no la deja salir', () => {
   const fila = (codigo) => ({ area: 'IDC', codigo, titulo: PAGO_HOSTIL, estado: 'EN_CURSO', fecha: null });
   const { monitor } = derivarMonitor({ leidos: LEIDOS_VACIOS, ahoraMs: AHORA, tablero: [fila('[009]'), fila('[777]'), fila('')] });
-  assert.equal(JSON.stringify(monitor).includes('450'), false);
+  assert.equal(JSON.stringify(monitor).includes('451'), false);
   assert.equal(monitor.proyectos.find((p) => p.id === '009').titulo, 'Cerebro IDC');
   for (const p of monitor.proyectos.filter((x) => x.area === 'IDC' && !['002', '006', '007', '008', '009'].includes(x.id))) assert.equal(p.titulo, null, p.id);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
@@ -328,7 +328,7 @@ test('armador: programadas[].nombre solo de la lista blanca (el resto sale «tar
 
 test('esquema monitor: programadas[].nombre solo de la lista o «tarea n»; cron solo cron de 5 campos, «cada N …» o null', () => {
   for (const ok of [...NOMBRES_PROGRAMADAS, 'tarea 1', 'tarea 12']) assert.equal(programadaCon({ nombre: ok }), true, ok);
-  for (const mal of [NOMBRE_HOSTIL, 'Tarea 1', 'tarea', 'tarea 0', 'tarea 1 x', 'tarea 1000', 'odin-sync']) assert.equal(programadaCon({ nombre: mal }), false, mal);
+  for (const mal of [NOMBRE_HOSTIL, 'Tarea 1', 'tarea', 'tarea 0', 'tarea 1 x', 'tarea 1234', 'odin-sync']) assert.equal(programadaCon({ nombre: mal }), false, mal);
   for (const ok of ['0 7 * * 1-5', '*/5 * * * *', '30 6 * * *', 'cada 2 h', 'cada 15 min', null]) assert.equal(programadaCon({ cron: ok }), true, String(ok));
   for (const mal of [CRON_HOSTIL, '0 7 * *', 'cada x h', 'cada 2 dias', '0 7 * * * extra', '']) assert.equal(programadaCon({ cron: mal }), false, mal);
 });
