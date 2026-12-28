@@ -7,7 +7,7 @@ import { setImmediate as siguiente } from 'node:timers/promises';
 import { crearCanal } from '../../servidor/canal.mjs';
 import { SESION, TOPE_CLIENTES_EVENTOS } from '../../servidor/constantes.mjs';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
-import { FOTO_BASE, VIGILANTE_QUIETO, abrirFlujo, escribirFoto, fotoCon, fotoGrande, hasta } from './ayuda-eventos.mjs';
+import { FOTO_BASE, VIGILANTE_QUIETO, VALIDAR_SIN_ESQUEMA, abrirFlujo, escribirFoto, fotoCon, fotoGrande, hasta } from './ayuda-eventos.mjs';
 import { conServidor, encabezadosEsperados, iniciarSesion, pedir } from './ayuda.mjs';
 
 const ARCHIVOS = { 'index.html': 'x', 'foto.json': FOTO_BASE };
@@ -87,7 +87,7 @@ test('al cerrar el servidor no queda ningún manejador vivo: ni ping, ni vigilan
 });
 
 test('cliente lento (socket pausado, fotos de ~850 KB): se corta y lo encolado queda acotado', async () => {
-  await servidor({ archivos: { 'foto.json': fotoGrande('a') } });
+  await servidor({ archivos: { 'foto.json': fotoGrande('a') }, canal: { validar: VALIDAR_SIN_ESQUEMA } }); // mecanismo: la foto real ya no llega a ~850 KB
   const respuestas = [];
   t.servidor.on('request', (req, res) => { if (req.url === '/eventos') respuestas.push(res); });
   const lento = connect({ port: t.puerto, host: '127.0.0.1' });

@@ -7,6 +7,7 @@ import { crearMarcaDecide } from '../../recolector/marca-decide.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
 import { MINUTO_MS, HORA_MS, SEGUNDO_MS } from '../../recolector/constantes.mjs';
 import { congelar } from '../../recolector/resultado.mjs';
+import { TOPE_TITULO } from '../../recolector/texto.mjs';
 
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const C009 = '009-2026-CEREBRO-IDC';
@@ -108,10 +109,11 @@ test('contadores: SIN marca DECIDE es null (sin dato), nunca 0, aunque la BANDEJ
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
 
-test('TABLERO: las filas de desarrollo toman titulo y fecha de su fila; las demas llevan id por area, sin etapa; las de [008] se descartan', () => {
+test('TABLERO: las filas de desarrollo toman la fecha de su fila y su titulo fijo; las demas llevan id por area, sin etapa; las de [008] se descartan', () => {
   const m = derivar({}, TABLERO);
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', 'i1', 'c1', 'c2', 'v1']);
-  assert.deepEqual([fila(m, '009').titulo, fila(m, '009').fecha, fila(m, '002').titulo, fila(m, '008').titulo], ['Cerebro de la fila', '2027-01-10', 'Protección Infantil', 'Inversiones']);
+  assert.deepEqual([fila(m, '009').titulo, fila(m, '009').fecha, fila(m, '002').titulo, fila(m, '008').titulo], ['Cerebro IDC', '2027-01-10', 'Protección Infantil', 'Inversiones']); // el titulo es el de la lista fija: el texto del TABLERO no sale
+  assert.equal(JSON.stringify(m).includes('Cerebro de la fila'), false);
   assert.deepEqual([fila(m, 'c2').area, fila(m, 'c2').estado, fila(m, 'c2').codigo, fila(m, 'c2').etapa, fila(m, 'c2').ahora], ['CGR', 'EN_CURSO', '', { valor: null, origen: 'sin_dato', hace_min: null }, null]);
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
@@ -134,8 +136,8 @@ test('[008]: objetivo siempre null y titulo fijo; la etapa y el rol si salen; ni
   assert.deepEqual([p.ahora, p.etapa], [{ rol: 'Desarrollo Inv', herramienta: 'Agent', objetivo: null, origen: 'dato' }, { valor: 'PLAN', origen: 'inferido', hace_min: 1 }]);
   const de008 = r.monitor.eventos.filter((e) => e.proyecto === '008');
   assert.deepEqual(de008.map((e) => [e.tipo, e.titulo, e.de, e.para]), [['SESION_MSG', null, 'Fábrica Inv', 'Líder de Fábrica'], ['COMMIT', null, null, null]]);
-  const titulos = r.monitor.eventos.map((e) => e.titulo).filter((t) => t !== null).sort();
-  assert.deepEqual(titulos, ['Mensaje limpio', 'cambio inventado']);
+  assert.deepEqual(r.monitor.eventos.map((e) => e.titulo).filter((t) => t !== null), [], 'monitor.json no lleva titulos de commit ni de mensaje');
+  assert.deepEqual(r.historial.map((e) => e.titulo).filter((t) => t !== null).sort(), ['Mensaje limpio', 'cambio inventado'], 'el historial (privado) si, sin los de 008 ni Inversiones');
   assert.ok(r.historial.every((e) => e.proyecto !== '008' && e.rol !== 'fabrica_inv' && e.rol !== 'desarrollo_inv'));
   assert.equal(r.monitor.contadores.decide_direccion, 1);
   assert.equal(validarMonitor(JSON.stringify(r.monitor)).ok, true);
@@ -155,11 +157,11 @@ test('eventos del contrato: COMMIT, DESPLIEGUE, MENSAJE, DECISION, TAREA y SESIO
   assert.deepEqual(m.eventos.map((e) => [e.id, e.hace_min, e.tipo, e.proyecto, e.titulo, e.de, e.para, e.origen]), [
     ['e001', 8, 'SESION_MSG', '009', null, 'Desarrollo Cerebro', 'Fábrica Cerebro', 'dato'],
     ['e002', 15, 'DESPLIEGUE', '009', 'Despliegue verificado', null, null, 'dato'],
-    ['e003', 20, 'COMMIT', '009', 'cambio inventado', null, null, 'dato'],
-    ['e004', 30, 'COMMIT', '002', 'cambio inventado', null, null, 'dato'],
-    ['e005', 50, 'MENSAJE', '009', 'Mensaje 009 inventado', 'Líder de Fábrica', 'Fábrica Cerebro', 'dato'],
-    ['e006', 55, 'DECISION', '009', 'Pantalla [009] · DECIDE Junta Ficticia', 'Líder de Fábrica', 'Fábrica Cerebro', 'dato'],
-    ['e007', 60, 'TAREA', null, 'Cierre inventado', null, 'Líder de Fábrica', 'dato'],
+    ['e003', 20, 'COMMIT', '009', null, null, null, 'dato'],
+    ['e004', 30, 'COMMIT', '002', null, null, null, 'dato'],
+    ['e005', 50, 'MENSAJE', '009', null, 'Líder de Fábrica', 'Fábrica Cerebro', 'dato'],
+    ['e006', 55, 'DECISION', '009', null, 'Líder de Fábrica', 'Fábrica Cerebro', 'dato'],
+    ['e007', 60, 'TAREA', null, null, null, 'Líder de Fábrica', 'dato'],
   ]);
   assert.ok(!JSON.stringify(m.eventos).includes('abc123'));
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
@@ -171,7 +173,7 @@ const HISTORIAL_DECIDE = () => [
   { tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: 'Tema [009] · DECIDE JUNTA', detalle: null, ms: AHORA - 7 * MINUTO_MS },
   { tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: 'Mensaje de siempre', detalle: null, ms: AHORA - 8 * MINUTO_MS },
 ];
-const tiposPorTitulo = (m) => m.eventos.map((e) => [e.titulo, e.tipo]);
+const tiposPorTitulo = (m) => m.eventos.map((e) => [e.hace_min, e.tipo]); // el titulo ya no sale: se identifica por la hora
 
 test('eventos: sin marca NINGUN evento es DECISION (todo mensaje es MENSAJE, tambien el que lleva la forma vieja o el texto de la marca)', () => {
   const m = derivar({ historial: HISTORIAL_DECIDE() });
@@ -183,10 +185,10 @@ test('eventos: sin marca NINGUN evento es DECISION (todo mensaje es MENSAJE, tam
 test('eventos: con la marca dada solo el mensaje que la lleva es DECISION; «· DECIDE OTRA» y «· DECIDE JUNTA» siguen siendo MENSAJE', () => {
   const m = derivar({ historial: HISTORIAL_DECIDE() }, [], CON_MARCA);
   assert.deepEqual(tiposPorTitulo(m), [
-    ['Pantalla [009] · DECIDE Junta Ficticia', 'DECISION'],
-    ['Otro tema [009] · DECIDE OTRA', 'MENSAJE'],
-    ['Tema [009] · DECIDE JUNTA', 'MENSAJE'],
-    ['Mensaje de siempre', 'MENSAJE'],
+    [5, 'DECISION'],
+    [6, 'MENSAJE'],
+    [7, 'MENSAJE'],
+    [8, 'MENSAJE'],
   ]);
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
@@ -235,9 +237,10 @@ test('eventos: a lo sumo 300, los mas nuevos; los titulos se cortan a 300 y lo l
   const largo = 'x'.repeat(400);
   const entrada = leidos({ historial: [{ tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: largo, detalle: null, ms: AHORA - MINUTO_MS }] });
   const antes = JSON.stringify(entrada);
-  const { monitor } = derivarMonitor({ leidos: entrada, tablero: [{ ...TABLERO[1], titulo: largo }], ahoraMs: AHORA });
-  assert.equal(monitor.eventos[0].titulo.length, 300);
-  assert.equal(fila(monitor, 'i1').titulo.length, 300);
+  const { monitor, historial } = derivarMonitor({ leidos: entrada, tablero: [{ ...TABLERO[1], titulo: largo }], ahoraMs: AHORA });
+  assert.equal(monitor.eventos[0].titulo, null, 'el evento no lleva titulo');
+  assert.equal(historial[0].titulo.length, TOPE_TITULO, 'el historial privado conserva el tope');
+  assert.equal(fila(monitor, 'i1').titulo, null, 'el titulo de una fila IDC fuera de la lista fija no sale');
   assert.equal(JSON.stringify(entrada), antes);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
 });
@@ -257,7 +260,8 @@ test('M1: ruta absoluta y sha se enmascaran en titulos de commits, mensajes y TA
   }, [{ ...TABLERO[1], titulo: sucio }]);
   const texto = JSON.stringify([r.monitor, r.historial]);
   for (const crudo of ['a1b2c3d4e5f6', '/Users', 'secreto', '~/otra', '/private', '\\u202e', '\\u200b', '\\u0007']) assert.ok(!texto.includes(crudo), crudo);
-  assert.ok(r.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.titulo.includes('fix (') && e.titulo.includes('fin')));
+  assert.ok(r.historial.some((e) => e.tipo === 'COMMIT' && e.titulo.includes('fix (') && e.titulo.includes('fin')), 'el historial conserva el asunto enmascarado');
+  assert.ok(r.monitor.eventos.every((e) => e.titulo === null));
   assert.equal(validarMonitor(JSON.stringify(r.monitor)).ok, true);
 });
 
@@ -292,9 +296,8 @@ test('numero-ano de contrato: se quita de titulos de commits, mensajes y filas; 
     commits: { commits: [commit(C009, 5 * MINUTO_MS, { asunto: 'Contrato 453-2025 de ejemplo' })] },
     historial: [{ tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: 'Plan 2026-2030 y estudio 12-2026', detalle: null, ms: AHORA - MINUTO_MS }],
   }, [{ ...TABLERO[1], titulo: 'A 7-2025 y B 99-2024' }]);
-  const titulos = r.monitor.eventos.map((e) => e.titulo).sort();
-  assert.deepEqual(titulos, ['Contrato de ejemplo', 'Plan 2026-2030 y estudio']);
-  assert.equal(fila(r.monitor, 'i1').titulo, 'A y B');
+  assert.deepEqual(r.monitor.eventos.map((e) => e.titulo), [null, null]);
+  assert.equal(fila(r.monitor, 'i1').titulo, null, 'el titulo de la fila no sale; la mascara del numero-ano queda en commits y mensajes');
   assert.deepEqual(r.historial.map((e) => e.titulo).sort(), ['Contrato de ejemplo', 'Plan 2026-2030 y estudio']);
 });
 
@@ -311,13 +314,14 @@ for (const [que, literal, mascara] of MARCAS_REESCRITAS) {
     assert.notEqual(marca, null, 'la marca inventada es valida');
     assert.equal(marca.lleva(`Tema ${literal}`), true);
     assert.equal(marca.lleva(`Tema ${enmascarar(literal)}`), false, 'la prueba solo sirve si la mascara reescribe la marca');
-    const m = derivar({
+    const { monitor: m, historial } = derivarTodo({
       bandeja: [item(`Tema ${literal}`), item('Tema sin marca')],
       historial: [{ tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: `Pantalla [009] ${literal}`, detalle: null, ms: AHORA - 5 * MINUTO_MS }],
     }, [], marca);
     assert.equal(m.contadores.decide_direccion, 1);
     assert.deepEqual(m.eventos.map((e) => e.tipo), ['DECISION']);
-    assert.equal(m.eventos[0].titulo, `Pantalla [009] \u00b7 DECIDE ${mascara}`, 'el titulo publicado sale enmascarado');
+    assert.equal(m.eventos[0].titulo, null, 'monitor.json no lleva titulo');
+    assert.equal(historial[0].titulo, `Pantalla [009] \u00b7 DECIDE ${mascara}`, 'el titulo guardado en el historial sale enmascarado');
     assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
   });
 }

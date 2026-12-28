@@ -117,30 +117,33 @@ export const CONDICIONAL = congelar({
 });
 
 const sinTexto = { texto: 'no', detalle: 'no' };
-const textoOpcional = { texto: 'opcional', detalle: 'opcional' };
 
 /**
- * Texto libre de cada tipo: `texto` (una línea, hasta TOPES.titulo) y `detalle` (completo, hasta
- * TOPES.texto). `no`: debe ser null; `opcional`: puede ser null; `requerido`: no puede ser null.
- * `detalle` solo viene con `texto`.
+ * Texto libre de cada tipo: `texto` (una linea) y `detalle` (completo). `no`: debe ser null; `opcional`: puede ser null;
+ * `requerido`: no puede ser null. PRIVACIDAD (la foto se sirve sin login): ningun texto escrito por una sesion viaja; solo
+ * el sha de DESPLIEGUE (patron fijo) lleva `texto`. `herramienta` es de una lista cerrada, `objetivo` solo un numero
+ * (PR o issue) y `para_nombre` solo el nombre de un rol.
  */
 export const TEXTOS_EVENTO = congelar({
-  MENSAJE: textoOpcional,
-  CIERRE: textoOpcional,
-  COMMIT: textoOpcional,
+  MENSAJE: sinTexto,
+  CIERRE: sinTexto,
+  COMMIT: sinTexto,
   ODIN_SYNC: sinTexto,
   CAIDA: sinTexto,
   RECUPERA: sinTexto,
-  // mensaje entre sesiones (privacidad): solo flecha, hora y tipo; el texto NO viaja (texto y detalle deben ser null)
-  SESION_MSG: { ...sinTexto, para_nombre: 'requerido' },
-  // llamada de herramienta de un agente: herramienta (sin argumentos), objetivo legible y comando completo opcional
-  INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
-  SESION: { texto: 'requerido', detalle: 'no' },
-  // sha corto de 12 hex en minúscula, con « · EN PRODUCCIÓN» si es la copia que corre
+  // mensaje entre sesiones: solo flecha, hora y tipo; el texto NO viaja
+  SESION_MSG: { ...sinTexto, para_nombre: 'opcional' },
+  // llamada de herramienta de un agente: herramienta de la lista cerrada y, si es un numero, su objetivo
+  INTEGRACION: { ...sinTexto, herramienta: 'requerido', objetivo: 'opcional' },
+  SESION: sinTexto,
+  // sha corto de 12 hex en minuscula, con « · EN PRODUCCIÓN» si es la copia que corre
   DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: /^[0-9a-f]{12}( · EN PRODUCCIÓN)?$/ },
 });
 
 const RE_HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+/** La fecha que escribe la BANDEJA: `dd-mm` o `aaaa-mm-dd`, con ` hh:mm` opcional; ningun otro texto. */
+const DIA_MES = '(0[1-9]|[12][0-9]|3[01])-(0[1-9]|1[0-2])';
+const RE_FECHA_BANDEJA = new RegExp(`^(?:[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])|${DIA_MES})(?: ([01][0-9]|2[0-3]):[0-5][0-9])?$`);
 const RE_GENERADA = /^([0-9]{4})-(0[1-9]|1[0-2])-([0-9]{2})T([01][0-9]|2[0-3]):[0-5][0-9]-05:00$/;
 const DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -151,6 +154,15 @@ const DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  */
 export function esHora(valor) {
   return typeof valor === 'string' && RE_HORA.test(valor);
+}
+
+/**
+ * ¿Es la fecha de un ítem de la BANDEJA en uno de sus formatos reales (`dd-mm`, `dd-mm hh:mm`, `aaaa-mm-dd`, `aaaa-mm-dd hh:mm`)?
+ * @param {unknown} valor
+ * @returns {boolean}
+ */
+export function esFechaBandeja(valor) {
+  return typeof valor === 'string' && RE_FECHA_BANDEJA.test(valor);
 }
 
 const esBisiesto = (a) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;

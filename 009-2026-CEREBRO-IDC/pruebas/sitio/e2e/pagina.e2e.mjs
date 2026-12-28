@@ -20,6 +20,7 @@ const FOTO = readFileSync(new URL('../foto-pagina.ficticio.json', import.meta.ur
 const MONITOR = readFileSync(new URL('../fixtures/monitor-ejemplo.ficticio.json', import.meta.url), 'utf8');
 const MARCA = 'MARCA-ZZ9-NO-DEBE-SALIR';
 const MIN = MS_MINUTO;
+const ESPERA_ERROR_MS = 4 * 1024;
 /** Todo lo que la página pide al cargar, derivado de `index.html` y de sus `import` reales (nada más: sin favicon ni terceros). */
 const PETICIONES_ESPERADAS = Object.freeze(peticionesEsperadas(new URL('../../../sitio', import.meta.url).pathname, 'index.html', { fijas: ['/foto.json', '/eventos', '/monitor.json'] }));
 /** Directivas que el navegador reporta al intentar un estilo y un script en línea, un atributo style y una imagen ajena. */
@@ -97,7 +98,7 @@ test('C6a · las 19 cajas del grafo con su estado y su nombre accesible', async 
     assert.match(await caja(page, 'GitHub') ?? '', /Estado: 12 COMMITS HOY/);
     assert.match(await caja(page, 'Ship') ?? '', /Estado: SANO · 4\/4/);
     const t = await textoGrafo(page);
-    for (const fijo of ['LÍDER DE FÁBRICA', 'CEO IDC', 'TRABAJANDO', 'AL DÍA', 'ESTADO COMPARTIDO']) assert.ok(t.includes(fijo), fijo);
+    for (const fijo of ['LÍDER DE FÁBRICA', 'CEO IDC', 'TRABAJANDO', 'SIN DATO', 'ESTADO COMPARTIDO']) assert.ok(t.includes(fijo), fijo);
     const color = await page.evaluate(() => { const e = [...document.querySelectorAll('#grafo .estado')].find((x) => x.textContent === 'TRABAJANDO'); return e === undefined ? null : getComputedStyle(e).fill; });
     assert.equal(color, 'rgb(63, 224, 207)', 'el estado TRABAJANDO va en el turquesa del boceto (clase de color, no estilo en línea)');
   });
@@ -134,7 +135,7 @@ test('C6a · consola con las filas de la foto ficticia (con los tipos nuevos); t
       ['09:30', 'LLAMADA', 'Desarrollo Inv → VPS · ssh'],
     ]);
     assert.equal(filas[6][3], '· vigía', 'CAIDA y RECUPERA dicen quién lo detectó');
-    assert.equal(filas[7][3], '· servidor-ficticio', 'la LLAMADA lleva su objetivo');
+    assert.equal(filas[7][3], '', 'la LLAMADA no lleva objetivo: es texto de sesión');
     const visible = await page.evaluate(() => document.body.innerText);
     for (const fijo of ['CONTROL DE OPERACIÓN', 'BOGOTÁ', 'ESTADO', 'BANDEJA', 'ODIN', 'TRABAJANDO', 'ACTIVO', 'ESPERANDO', 'EN PAUSA']) {
       assert.ok(visible.includes(fijo), fijo);
@@ -683,7 +684,7 @@ test('metas: robots noindex y la CSP del meta siguen en el DOM', async () => {
 
 const MALICIOSO = '<img src=x onerror="window.__xss=1"> "comillas" \'simples\' <script>window.__xss=2</script>';
 
-test('CONTENIDO · texto con etiquetas se ve literal: no crea nodos, no ejecuta nada y la CSP no se toca', async () => {
+test('CONTENIDO · privacidad: una foto con texto de sesión (con etiquetas) se rechaza y no se pinta nada de él: ni nodos, ni ejecución, y la CSP no se toca', async () => {
   const cuerpo = fotoCon((f) => {
     f.eventos[0].texto = MALICIOSO;
     f.eventos[5].detalle = `${MALICIOSO}\nsegunda línea ñ é «x»`;
@@ -691,54 +692,35 @@ test('CONTENIDO · texto con etiquetas se ve literal: no crea nodos, no ejecuta 
     f.bandeja[0].cuerpo = MALICIOSO;
     f.nodos.lider.ultima_texto = MALICIOSO;
   });
-  await conPagina({ cuerpo }, async ({ page, consola }) => {
-    assert.deepEqual(await clasesBody(page), ['estado-viva']);
-    assert.equal(await page.evaluate(() => document.querySelectorAll('img, script[src=""], #filas img, #lista-bandeja img').length), 0);
-    assert.equal(await page.evaluate(() => document.querySelectorAll('body img').length), 0);
+  await conPagina({ cuerpo, esperar: false }, async ({ page, consola }) => {
+    await page.waitForFunction(() => document.body.classList.contains('estado-error'), null, { timeout: ESPERA_ERROR_MS });
+    assert.equal(await page.evaluate(() => document.querySelectorAll('body img, script[src=""]').length), 0);
     assert.equal(await page.evaluate(() => /** @type {any} */ (window).__xss), undefined);
-    assert.ok((await filasDeConsola(page))[0][3].includes('<img src=x onerror="window.__xss=1">'));
-    assert.ok((await texto(page, '#lista-bandeja')).includes(MALICIOSO));
-    assert.ok((await textoGrafo(page)).includes(MALICIOSO) || (await textoGrafo(page)).includes('<img'), 'el texto de la caja del Líder está literal');
-    await page.locator('#grafo g.caja').nth(2).click();
-    assert.ok((await texto(page, '#hoja-cuerpo') ?? '').includes(MALICIOSO), 'y también en el panel');
+    assert.equal((await page.evaluate(() => document.body.innerText)).includes('onerror'), false);
     assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).__violaciones), []);
     assert.deepEqual(consola.filter((m) => /Content Security Policy|Refused/.test(m)), []);
   });
 });
 
-test('CONTENIDO · una fila se abre con clic y muestra el texto completo (con saltos); solo una abierta; Esc la cierra', async () => {
-  const cuerpo = fotoCon((f) => { f.eventos[5].detalle = 'línea uno\nlínea dos <b>x</b>'; }); // el MENSAJE de la BANDEJA (un SESION_MSG ya no lleva texto)
-  await conPagina({ cuerpo }, async ({ page }) => {
-    await page.click('#flujo-boton'); // «Flujo · mensajes» abre plegado
-    const boton = (/** @type {number} */ i) => `#filas > li:nth-child(${i + 1}) > button`;
-    assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'false');
-    await page.click(boton(5));
-    assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'true');
-    const detalle = await page.evaluate(() => { const d = document.querySelector('#filas > li:nth-child(6) > div'); return d === null ? null : [d.textContent, getComputedStyle(d).whiteSpace, getComputedStyle(d).fontFamily.includes('mono') || getComputedStyle(d).fontFamily.includes('Menlo'), d.getClientRects().length > 0]; });
-    assert.deepEqual(detalle, ['Revisar el plan de ejemplo\n\nlínea uno\nlínea dos <b>x</b>', 'pre-wrap', true, true]);
-    await page.click(boton(1));
-    assert.equal(await page.getAttribute(boton(5), 'aria-expanded'), 'false');
-    assert.equal(await page.getAttribute(boton(1), 'aria-expanded'), 'true');
-    await page.keyboard.press('Escape');
-    assert.equal(await page.getAttribute(boton(1), 'aria-expanded'), 'false');
-  });
-});
-
-test('CONTENIDO · la fila de una sola línea corta a 140 caracteres con «…»', async () => {
-  const cuerpo = fotoCon((f) => { f.eventos[5].texto = 'x'.repeat(300); });
-  await conPagina({ cuerpo }, async ({ page }) => {
-    const t = (await filasDeConsola(page))[5][3];
-    assert.equal(t.length, 2 + 140);
-    assert.ok(t.endsWith('…'));
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#filas > li:nth-child(6) > button')[0].getClientRects().length), 1);
-  });
-});
-
-test('CONTENIDO · el panel de una caja con acción muestra «Ahora» y la acción completa; el CEO IDC dice su último ítem', async () => {
+test('CONTENIDO · las filas de la consola no se abren: sin texto de sesión su botón queda inactivo y la fila solo dice hora, tipo y frase', async () => {
   await conPagina({}, async ({ page }) => {
-    assert.match(await caja(page, 'CEO IDC') ?? '', /último ítem en BANDEJA: /);
+    await page.click('#flujo-boton'); // «Flujo · mensajes» abre plegado
+    const inactivos = await page.evaluate(() => [...document.querySelectorAll('#filas > li > button')].map((b) => /** @type {HTMLButtonElement} */ (b).disabled));
+    assert.ok(inactivos.length >= 8);
+    assert.equal(inactivos.every((d) => d === true), true);
+    const detalles = await page.evaluate(() => [...document.querySelectorAll('#filas > li > div')].map((d) => d.textContent));
+    assert.equal(detalles.every((d) => d === ''), true);
+    const filas = await filasDeConsola(page);
+    assert.equal(filas.every((f) => f[3] === '' || f[3] === '· vigía'), true, 'ninguna fila lleva «· texto» de sesión (solo «vigía» de las caídas)');
+  });
+});
+
+test('CONTENIDO · el panel de una caja con actividad muestra «Ahora» con la hora de su última actividad; el CEO IDC dice su último ítem solo como de → para', async () => {
+  await conPagina({}, async ({ page }) => {
+    assert.match(await caja(page, 'CEO IDC') ?? '', /último ítem en BANDEJA: CEO IDC → Líder de Fábrica/);
     await page.locator('#grafo g.caja').nth(2).click();
-    assert.match(await texto(page, '#hoja-cuerpo') ?? '', /Edit /);
+    assert.match(await texto(page, '#hoja-cuerpo') ?? '', /Ahora.*última actividad 10:19/);
+    assert.doesNotMatch(await texto(page, '#hoja-cuerpo') ?? '', /Edit /);
   });
 });
 
@@ -761,7 +743,7 @@ test('CONTENIDO · el panel abierto de una caja es una lista de definición dt/d
     assert.equal(r.pares, true);
     assert.equal(r.spans, 0);
     assert.equal(r.margenDd, '0px');
-    assert.match((await texto(page, '#hoja-cuerpo')) ?? '', /Edit /);
+    assert.match((await texto(page, '#hoja-cuerpo')) ?? '', /última actividad 10:19/);
   });
 });
 
@@ -875,22 +857,22 @@ test('D1 · en la lista, «De → Para» completo en la línea 1 con la hora a l
   });
 });
 
-test('DECIDE y DESPLIEGUE nuevos animan un punto: violeta hacia MISIÓN y uno por el tramo de GitHub a Producción; lo ya visto, no', async () => {
-  const nuevo = { de: 'lider', para: 'ceo_idc', fecha: '17-12 10:21', titulo: 'Decisión nueva de ejemplo · DECIDE DIRECCION', cuerpo: '' };
+test('DESPLIEGUE nuevo anima un punto por el tramo de GitHub a Producción; lo ya visto, no (DECIDE ya no se anima: la foto no trae títulos)', async () => {
+  const nuevo = { hora: '10:21', tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', cantidad: null, texto: '0123456789ab', detalle: null, herramienta: null, objetivo: null, para_nombre: null };
   await conPagina({ ancho: 375, alto: 812, cuerpo: fotoGrafoTexto() }, async ({ page, ctl }) => {
     await page.evaluate(() => {
       /** @type {any} */ (window).__puntos = [];
       new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('punto-msg')) /** @type {any} */ (window).__puntos.push([...n.classList].join(' ')); })
         .observe(document.querySelector('#grafo'), { childList: true });
     });
-    ctl.cuerpo = fotoGrafoTexto((f) => { f.bandeja.unshift(nuevo); f.generada = '2026-12-17T10:21-05:00'; });
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.eventos.unshift(nuevo); f.generada = '2026-12-17T10:21-05:00'; });
     await page.clock.runFor(MIN);
     await hastaDom(page, () => /** @type {any} */ (window).__puntos.length >= 1);
-    assert.ok((await page.evaluate(() => /** @type {any} */ (window).__puntos)).some((c) => c.split(' ').includes('dec')), 'punto violeta');
-    ctl.cuerpo = fotoGrafoTexto((f) => { f.bandeja.unshift(nuevo); f.generada = '2026-12-17T10:22-05:00'; });
+    assert.equal((await page.evaluate(() => /** @type {any} */ (window).__puntos)).some((c) => c.split(' ').includes('dec')), false, 'sin títulos no hay punto violeta de DECIDE');
+    ctl.cuerpo = fotoGrafoTexto((f) => { f.eventos.unshift(nuevo); f.generada = '2026-12-17T10:22-05:00'; });
     await page.clock.runFor(MIN);
     const total = await page.evaluate(() => /** @type {any} */ (window).__puntos.length);
-    assert.equal(total, 1, 'el ítem ya visto no vuelve a animar');
+    assert.equal(total, 1, 'el despliegue ya visto no vuelve a animar');
   });
 });
 

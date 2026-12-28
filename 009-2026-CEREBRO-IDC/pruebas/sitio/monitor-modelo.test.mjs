@@ -34,7 +34,7 @@ test('leerMonitor: rechaza texto vacío, no JSON, esquema distinto, proyectos qu
   assert.equal(leerMonitor(`{"esquema":"monitor-5","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
 });
 
-test('leerMonitor: campos faltantes o null no rompen: el [008] sin objetivo, sin título, sin etapa y sin ahora quedan en valores vacíos explícitos', () => {
+test('leerMonitor: campos faltantes o null no rompen: el [008] sin título (se llama «IDC · 4»), sin objetivo, sin etapa y sin ahora quedan en valores vacíos explícitos', () => {
   const m = monitor((o) => {
     delete o.proyectos[3].titulo;
     o.proyectos[3].ahora.objetivo = null;
@@ -48,7 +48,7 @@ test('leerMonitor: campos faltantes o null no rompen: el [008] sin objetivo, sin
     delete o.eventos;
     delete o.programadas;
   });
-  assert.equal(proy(m, '008').titulo, '');
+  assert.equal(proy(m, '008').titulo, 'IDC · 4', 'sin título no se inventa uno: lleva su área y su orden dentro de ella');
   assert.equal(proy(m, '008').ahora.objetivo, '');
   assert.deepEqual(proy(m, '009').etapa, { valor: null, origen: 'sin_dato', haceMin: null });
   assert.equal(proy(m, '009').ahora, null);
@@ -165,19 +165,20 @@ test('tira24h: 24 casillas, la última es la hora más reciente; fuera de 24 h, 
   assert.equal(tira24h([], null).length, 24);
 });
 
-test('historial: del más reciente al más viejo, solo títulos y estados; SESION_MSG sin texto (De → Para); el filtro por proyecto', () => {
+test('historial: del más reciente al más viejo; el título de un evento solo viaja en consumo anormal y despliegue, el resto dice su tipo; SESION_MSG sin texto (De → Para); el filtro por proyecto', () => {
   const m = monitor();
   const h = historial(m.eventos, null);
   assert.deepEqual(h.map((e) => e.id), ['e99', 'e01', 'e02', 'e03', 'e04', 'e05', 'e06', 'e07', 'e08']);
   assert.equal(h[0].texto, 'Consumo anormal · 5,2× su promedio por hora');
   assert.equal(h[2].texto, 'Fábrica Inv → Líder de Fábrica');
-  assert.equal(h[1].texto, 'Integración del PR en main');
+  assert.equal(h[1].texto, 'Commit', 'el título de un COMMIT es texto de sesión: se dice el tipo');
+  assert.equal(h[6].texto, 'Despliegue verificado', 'el despliegue conserva su título de plantilla');
   assert.equal(h[1].hace, 'hace 1 min');
   assert.equal(h[8].hace, 'hace 6 h');
   assert.deepEqual(historial(m.eventos, '009').map((e) => e.id), ['e01', 'e03', 'e04']);
   assert.deepEqual(historial([], null), []);
   const sinTitulo = monitor((o) => { o.eventos[1].titulo = null; o.eventos[2].de = null; });
-  assert.equal(historial(sinTitulo.eventos, null)[1].texto, '—');
+  assert.equal(historial(sinTitulo.eventos, null)[1].texto, 'Commit');
   assert.equal(historial(sinTitulo.eventos, null)[2].texto, '— → Líder de Fábrica');
 });
 

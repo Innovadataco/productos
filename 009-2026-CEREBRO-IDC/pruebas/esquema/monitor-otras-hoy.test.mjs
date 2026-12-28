@@ -40,9 +40,9 @@ const codigoDe = (m) => { const r = validar(m); return r.ok ? 'OK' : r.codigo; }
 /** Aplica `cambio` a una copia del fixture (sin `otras` hoy) y devuelve el codigo de rechazo (o 'OK'). */
 const codigo = (cambio) => { const m = base(); cambio(m.tokens.por_rol.otras_hoy, m); return codigoDe(m); };
 
-test('otras_hoy: el fixture del contrato v0.7 (md5 16389f8a...) pasa tal cual, en las dos copias, y trae otras_hoy en ceros', () => {
-  assert.equal(md5(FIXTURE), '16389f8a10d53488625333f0d191f800');
-  assert.equal(md5(FIXTURE_SITIO), '16389f8a10d53488625333f0d191f800');
+test('otras_hoy: el fixture del contrato v0.7 (md5 cab72c06) pasa tal cual, en las dos copias, y trae otras_hoy en ceros', () => {
+  assert.equal(md5(FIXTURE), 'cab72c06a2e307237ada18f1347db15e');
+  assert.equal(md5(FIXTURE_SITIO), 'cab72c06a2e307237ada18f1347db15e');
   const r = validarMonitor(FIXTURE);
   assert.equal(r.ok, true, r.codigo);
   assert.deepEqual(JSON.parse(JSON.stringify(r.monitor.tokens.por_rol.otras_hoy)), { tareas_programadas: { conversaciones: 0, tokens: 0 }, sin_rol: { conversaciones: 0, tokens: 0 } });

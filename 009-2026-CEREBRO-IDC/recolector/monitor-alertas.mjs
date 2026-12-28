@@ -6,13 +6,14 @@
  */
 import { nombreDeRol } from './monitor-eventos.mjs';
 import { MINUTO_MS } from './constantes.mjs';
+import { ROL_OTRAS } from '../sitio/esquema/herramientas.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_HACE_MIN_MAX, ROLES_TOKENS } from '../sitio/esquema/monitor-esquema.mjs';
 
 /** Los roles de Inversiones no se nombran en los eventos (como el resto de `eventos`): su alerta sigue solo en `por_rol.alertas` (decision de Fabrica, contrato v0.6.1). */
 const ROLES_SIN_EVENTO = new Set(['fabrica_inv', 'desarrollo_inv']);
 
 const HORA_MIN = 60;
-const NOMBRE_OTRAS = 'Otras';
+const NOMBRE_OTRAS = ROL_OTRAS;
 const BASE_ID = 36;
 const DESFASE_BOGOTA_MIN = 5 * HORA_MIN;
 

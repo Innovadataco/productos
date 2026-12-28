@@ -20,8 +20,8 @@ test('una flecha sin texto es valida', () => {
   assert.equal(veredicto(FLECHA).ok, true);
 });
 
-test('el esquema declara SESION_MSG sin texto ni detalle (solo para_nombre es texto)', () => {
-  assert.deepEqual(TEXTOS_EVENTO.SESION_MSG, { texto: 'no', detalle: 'no', para_nombre: 'requerido' });
+test('el esquema declara SESION_MSG sin texto ni detalle (solo para_nombre, nombre de rol o null)', () => {
+  assert.deepEqual(TEXTOS_EVENTO.SESION_MSG, { texto: 'no', detalle: 'no', para_nombre: 'opcional' });
 });
 
 test('cualquier campo de texto con valor en SESION_MSG se rechaza con CONDICION', () => {
@@ -39,9 +39,11 @@ test('un campo nuevo (resumen, cuerpo, mensaje, summary...) en SESION_MSG se rec
   }
 });
 
-test('para_nombre es un nombre corto (tope del esquema), no un cuerpo', () => {
-  assert.equal(veredicto({ ...FLECHA, para_nombre: 'n'.repeat(TOPES.nombre) }).ok, true);
+test('para_nombre es solo el nombre de un rol, nunca un cuerpo (ni uno corto ni uno del tope)', () => {
+  assert.equal(veredicto({ ...FLECHA, para_nombre: 'Fábrica Cerebro' }).ok, true);
+  assert.equal(veredicto({ ...FLECHA, para_nombre: 'n'.repeat(TOPES.nombre) }).ok, false);
   assert.equal(veredicto({ ...FLECHA, para_nombre: 'n'.repeat(TOPES.nombre + 1) }).ok, false);
+  assert.equal(veredicto({ ...FLECHA, para_nombre: 'cuerpo inventado de un mensaje' }).ok, false);
 });
 
 test('recorrido de las fotos ficticias: todo SESION_MSG tiene exactamente la lista cerrada y ningun string largo', () => {

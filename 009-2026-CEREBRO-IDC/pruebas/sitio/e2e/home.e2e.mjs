@@ -63,7 +63,7 @@ test('con el monitor de ejemplo: «/» es el Home con saludo, fecha, cifras, 4 f
     assert.equal(await textoDe(page, 'home-op-trabajando'), '2');
     assert.equal(await textoDe(page, 'home-op-decide'), '1');
     assert.deepEqual(await filasDe(page), [
-      ['[008]', 'Inversiones', 'EN CURSO'], ['[009]', 'Cerebro IDC', 'EN CURSO'], ['—', 'Estudio de ejemplo 2', 'EN CURSO'], ['—', 'Ahorro', 'EN CURSO'],
+      ['[008]', 'Inversiones', 'EN CURSO'], ['[009]', 'Cerebro IDC', 'EN CURSO'], ['—', 'CGR · 2', 'EN CURSO'], ['—', 'Ahorro', 'EN CURSO'],
     ]);
     assert.deepEqual(
       await Promise.all(['en-curso', 'espera', 'en-pausa', 'cerrado'].map((e) => textoDe(page, `home-n-${e}`))),

@@ -2,6 +2,11 @@
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
+import { NOMBRES_ROL, NOMBRES_ROL_MONITOR } from './herramientas.mjs';
+
+/** Titulo de los proyectos de IDC que pueden salir en `monitor.json`, por codigo (lista fija en el codigo; el TABLERO no pone titulos). */
+export const TITULO_FIJO = Object.freeze({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
+
 /** Valor constante del campo `esquema`. */
 export const MONITOR_VERSION = 'monitor-5';
 
@@ -46,12 +51,6 @@ const PROYECTOS = ['002', '006', '007', '008', '009'];
 /** Los roles que el monitor puede nombrar: sin los de Inversiones. */
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cerebro', 'desarrollo_cerebro'];
 
-/**
- * Nombres visibles de rol de `contadores.trabajando_roles` (monitor-5): los de `NOMBRE_ROL` de `recolector/constantes.mjs`, en su orden
- * (una prueba los cruza; el sitio no importa del recolector). Lista cerrada: nunca texto libre.
- */
-const NOMBRES_ROL = ['CEO IDC', 'Líder de Fábrica', 'Fábrica PI', 'Desarrollo PI', 'Fábrica Inv', 'Desarrollo Inv', 'Fábrica Cerebro', 'Desarrollo Cerebro'];
-
 /** Roles de `tokens.por_rol` (monitor-4): los del recolector (`recolector/constantes.mjs` `ROLES`, una prueba los cruza) y `otras`. */
 export const ROLES_TOKENS = Object.freeze(['lider', 'ceo_idc', 'fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro', 'otras']);
 
@@ -64,8 +63,6 @@ export const LISTAS_MONITOR = Object.freeze({
   estado: Object.freeze(['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']),
   tipo_evento: Object.freeze(['ACTIVIDAD', 'COMMIT', 'MENSAJE', 'CIERRE', 'DESPLIEGUE']),
   rol: Object.freeze(ROLES),
-  // contrato monitor-5: nombre visible del rol que trabaja
-  nombre_rol: Object.freeze(NOMBRES_ROL),
   // contrato monitor-4 (MONITOR-CONTRATO.md)
   area: Object.freeze(['IDC', 'CGR', 'INV']),
   estado_proyecto: Object.freeze(['EN_CURSO', 'ESPERA', 'EN_PAUSA', 'CERRADO']),
@@ -73,6 +70,9 @@ export const LISTAS_MONITOR = Object.freeze({
   ceo_estado: Object.freeze(['ESPERANDO', 'TRABAJANDO', 'SIN_DATO']),
   tipo_evento_monitor: Object.freeze(['MENSAJE', 'COMMIT', 'DESPLIEGUE', 'CI', 'TAREA', 'DECISION', 'PROGRAMADA', 'SESION_MSG', 'CONSUMO_ANORMAL']),
   rol_tokens: ROLES_TOKENS,
+  // los campos de rol que se sirven (`de`, `para`, `ahora.rol`) llevan el nombre del rol, nunca texto libre
+  nombre_rol: NOMBRES_ROL,
+  nombre_rol_monitor: NOMBRES_ROL_MONITOR,
   estado_programada: Object.freeze(['OK', 'FALLO', 'SIN_DATO']),
   // contrato monitor-4: lo único que cuentan los tokens es Claude Code de este Mac
   fuente_tokens: Object.freeze(['claude-code-mac']),
@@ -123,3 +123,12 @@ export function familiaMcp(servidor) {
   if (Object.hasOwn(FAMILIAS_MCP, servidor)) return FAMILIAS_MCP[servidor];
   return RE_HOSTINGER.test(servidor) ? servidor : 'MCP';
 }
+
+/** Las familias MCP que la linea «ahora» puede nombrar: las de la tabla, `MCP` y `hostinger-*` (este ultimo lo cubre `esHerramientaAhora`). */
+export const FAMILIAS_AHORA = Object.freeze(new Set([...Object.values(FAMILIAS_MCP), 'MCP']));
+
+/** Plantilla fija del titulo de una alerta de consumo anormal (`monitor-alertas.mjs`): solo el multiplo, con coma decimal. */
+export const RE_TITULO_ALERTA = /^Consumo anormal · [0-9]{1,16}(,[0-9])?× su promedio por hora$/;
+
+/** Unico titulo de un evento DESPLIEGUE (plantilla fija del recolector). */
+export const TITULO_DESPLIEGUE = 'Despliegue verificado';

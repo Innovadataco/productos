@@ -133,16 +133,16 @@ test('CONDICIONAL: ocho tipos, congelado, con la tabla de §4.2', () => {
   });
 });
 
-test('TEXTOS_EVENTO: qué tipos llevan texto y detalle', () => {
+test('TEXTOS_EVENTO: solo DESPLIEGUE lleva texto (su sha); ningún tipo lleva detalle', () => {
   assert.ok(Object.isFrozen(TEXTOS_EVENTO));
   assert.deepEqual(Object.keys(TEXTOS_EVENTO).sort(), [...ESPERADAS.tipo_evento].sort());
   assert.deepEqual(JSON.parse(JSON.stringify(TEXTOS_EVENTO)), {
-    MENSAJE: { texto: 'opcional', detalle: 'opcional' }, CIERRE: { texto: 'opcional', detalle: 'opcional' },
-    COMMIT: { texto: 'opcional', detalle: 'opcional' }, ODIN_SYNC: { texto: 'no', detalle: 'no' },
+    MENSAJE: { texto: 'no', detalle: 'no' }, CIERRE: { texto: 'no', detalle: 'no' },
+    COMMIT: { texto: 'no', detalle: 'no' }, ODIN_SYNC: { texto: 'no', detalle: 'no' },
     CAIDA: { texto: 'no', detalle: 'no' }, RECUPERA: { texto: 'no', detalle: 'no' },
-    SESION_MSG: { texto: 'no', detalle: 'no', para_nombre: 'requerido' }, SESION: { texto: 'requerido', detalle: 'no' },
+    SESION_MSG: { texto: 'no', detalle: 'no', para_nombre: 'opcional' }, SESION: { texto: 'no', detalle: 'no' },
     DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: {} },
-    INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
+    INTEGRACION: { texto: 'no', detalle: 'no', herramienta: 'requerido', objetivo: 'opcional' },
   });
 });
 

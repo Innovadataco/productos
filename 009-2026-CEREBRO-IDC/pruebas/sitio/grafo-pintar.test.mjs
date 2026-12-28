@@ -145,11 +145,12 @@ test('región aria-live: anuncia los mensajes nuevos del lote y nada en la prime
   assert.equal(e.elementos.get('vivo')?.textContent, 'Mensaje nuevo: Líder de Fábrica → CEO IDC');
 });
 
-test('texto con etiquetas, comillas y &: se escribe literal y no crea nodos', () => {
+test('privacidad: un texto con etiquetas, comillas y & en ultima_texto no se pinta ni crea nodos (la caja dice solo «última actividad»)', () => {
   const e = entorno();
   const t = '<img src=x onerror=1> & "q"';
   pintarGrafo(e.doc, modelo((f) => { f.nodos.lider.ultima_texto = t; }), e.opciones);
-  assert.ok(e.creados.some((c) => c.textContent.includes(t)));
+  assert.equal(e.creados.some((c) => c.textContent.includes('onerror')), false);
+  assert.ok(e.creados.some((c) => c.textContent.includes('última actividad')));
   assert.equal(e.creados.some((c) => /** @type {any} */ (c).etiqueta === 'img'), false);
 });
 
@@ -179,12 +180,12 @@ test('rama: la línea 2 de fábricas y desarrollos va en DOS renglones, con la e
   conMedida(e);
   pintarGrafo(e.doc, modelo(), e.opciones);
   const [uno, dos] = tspans(e, 'desarrollo_cerebro');
-  assert.ok(uno.textContent.startsWith('2m · pinta'), uno.textContent);
-  assert.ok(dos.textContent.length > 0 && dos.textContent.endsWith('…'), `segundo renglón: ${dos.textContent}`);
+  assert.equal(uno.textContent, '2m · última');
+  assert.equal(dos.textContent, 'actividad 10:20', 'el texto corto cabe en dos renglones sin «…»');
   assert.equal(dos.atributos.dy, '10.5');
   const [fa, fb] = tspans(e, 'fabrica_cerebro');
-  assert.ok(fa.textContent.startsWith('20m · Respondió'), fa.textContent);
-  assert.ok(fb.textContent.length > 0);
+  assert.equal(fa.textContent, '20m · última');
+  assert.equal(fb.textContent, 'actividad 10:02');
   const [sin, sin2] = tspans(e, 'fabrica_pi');
   assert.equal(`${sin.textContent} ${sin2.textContent}`, 'sin acción registrada', 'sin antigüedad no se inventa una');
 });

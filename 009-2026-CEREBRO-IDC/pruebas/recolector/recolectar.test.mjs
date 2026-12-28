@@ -178,7 +178,7 @@ test('recolectar: la primera foto trae los COMMIT de las ultimas 24 h (los de ha
     const foto = JSON.parse(leerFoto(esc));
     const commits = foto.eventos.filter((e) => e.tipo === 'COMMIT');
     assert.equal(commits.length, 1);
-    assert.deepEqual(commits[0], { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 2, texto: 'cambio', detalle: 'cambio\ncambio', para_nombre: null, herramienta: null, objetivo: null });
+    assert.deepEqual(commits[0], { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'COMMIT', de: 'desarrollo_pi', para: 'github', repo: 'codigo', producto: 'pi', cantidad: 2, texto: null, detalle: null, para_nombre: null, herramienta: null, objetivo: null });
     assert.equal(foto.nodos.github.commits_hoy, 2);
   });
 });
@@ -403,7 +403,8 @@ test('recolectar: la segunda corrida lee solo los bytes nuevos de la transcripci
     assert.equal(guardado.archivos[archivo].desplazamiento, antes);
     assert.equal((await correr(esc, conEspias(esc).deps, AHORA + MINUTO_MS)).ok, true);
     const foto = JSON.parse(leerFoto(esc));
-    assert.equal(foto.nodos.lider.ultima_texto, 'accion dos');
+    assert.equal(foto.nodos.lider.ultima_texto, null, 'el texto de la accion no sale');
+    assert.equal(foto.nodos.lider.ultima_hora, horaBogota(AHORA - MINUTO_MS), 'pero la hora de la accion nueva si');
     assert.equal(foto.eventos.filter((e) => e.tipo === 'SESION' && e.de === 'lider').length, 1);
     const despues = JSON.parse(fs.readFileSync(path.join(esc.rutas.estado, 'sesiones.json'), 'utf8'));
     assert.equal(despues.archivos[archivo].desplazamiento, fs.statSync(archivo).size);
@@ -415,7 +416,8 @@ test('recolectar: un sesiones.json corrupto se descarta (es cache) y la corrida 
     const esc = await conSesion(d, [lineaSesion('sesion-inventada-uno', AHORA - MINUTO_MS, 'accion uno')]);
     fs.writeFileSync(path.join(esc.rutas.estado, 'sesiones.json'), '{no es json', { mode: 0o600 });
     assert.equal((await correr(esc, conEspias(esc).deps)).ok, true);
-    assert.equal(JSON.parse(leerFoto(esc)).nodos.lider.ultima_texto, 'accion uno');
+    assert.equal(JSON.parse(leerFoto(esc)).nodos.lider.ultima_texto, null);
+    assert.equal(JSON.parse(leerFoto(esc)).nodos.lider.ultima_hora, horaBogota(AHORA - MINUTO_MS));
     assert.doesNotThrow(() => JSON.parse(fs.readFileSync(path.join(esc.rutas.estado, 'sesiones.json'), 'utf8')));
   });
 });
@@ -499,7 +501,8 @@ test('recolectar: las llamadas a integraciones y el nombre de las sesiones sobre
     const e = foto.eventos.find((x) => x.tipo === 'INTEGRACION');
     assert.deepEqual([e.de, e.para, e.herramienta, e.objetivo, e.detalle], ['lider', 'github', 'gh pr view', '42', null]);
     assert.equal(foto.nodos.github.estado, 'USADA');
-    assert.equal(foto.nodos.github.ultima_texto, 'gh pr view · 42');
-    assert.equal(foto.nodos.lider.ultima_texto, 'gh pr view · 42');
+    assert.deepEqual([foto.nodos.github.ultima_texto, foto.nodos.lider.ultima_texto], [null, null]);
+    assert.notEqual(foto.nodos.github.ultima_hora, null);
+    assert.notEqual(foto.nodos.lider.ultima_hora, null);
   });
 });

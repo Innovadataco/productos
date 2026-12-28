@@ -105,7 +105,7 @@ function aContrato(e, tipo, ahoraMs, n) {
     hace_min: Math.floor((ahoraMs - e.ms) / MINUTO_MS),
     proyecto: e.proyecto,
     tipo,
-    titulo: sinTitulo || e.texto === null ? null : titulo(e.texto),
+    titulo: tipo === 'DESPLIEGUE' && !sinTitulo && e.texto !== null ? titulo(e.texto) : null,
     de: nombreDeRol(e.de),
     para: nombreDeRol(e.para),
     origen: 'dato',

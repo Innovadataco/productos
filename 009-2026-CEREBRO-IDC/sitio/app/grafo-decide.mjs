@@ -29,7 +29,7 @@ export function flujoDecide(items, generadaMs) {
   const salida = [];
   const repetidos = new Map();
   for (const i of items) {
-    if (!MARCA_DECIDE.test(i.titulo)) continue;
+    if (typeof i.titulo !== 'string' || !MARCA_DECIDE.test(i.titulo)) continue;
     const de = i.de !== null && CAJA_POR_ID.has(i.de) ? i.de : ORIGEN_SIN_REMITENTE;
     const hora = horaDe(i.fecha);
     const base = `decide|${i.fecha}|${de}`;
@@ -39,7 +39,7 @@ export function flujoDecide(items, generadaMs) {
     const destino = /** @type {any} */ (CAJA_POR_ID.get(DESTINO)).etiqueta;
     salida.push(Object.freeze({
       clave: `${base}|${orden}`, ts: i.ts ?? (hora === '' ? generadaMs : tsDeHora(hora, generadaMs)), hora, tipo: 'DECIDE',
-      de, para: DESTINO, texto: i.titulo, repo: null, primera: i.titulo, completo: i.cuerpo === '' ? i.titulo : `${i.titulo}\n\n${i.cuerpo}`,
+      de, para: DESTINO, texto: i.titulo, repo: null, primera: i.titulo, completo: typeof i.cuerpo !== 'string' || i.cuerpo === '' ? i.titulo : `${i.titulo}\n\n${i.cuerpo}`,
       titulo: `${origen} → ${destino} · ${hora} · ${i.titulo}`, color: /** @type {const} */ ('dec'), ruta: ruta(de, DESTINO),
     }));
   }

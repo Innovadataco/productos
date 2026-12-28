@@ -52,17 +52,19 @@ test('aristas: SESION_MSG, MENSAJE, CIERRE, COMMIT, INTEGRACION y ODIN_SYNC con 
   for (const [nombre, p] of sin) assert.equal(uno(p).ruta, null, nombre);
 });
 
-test('título «{de} → {para} · {hh:mm} · {primera línea}» y mensaje completo; un SESION_MSG es solo la flecha, sin texto', () => {
+test('título «{de} → {para} · {hh:mm} · {frase cerrada}»; ni el texto, ni el detalle ni el objetivo de sesión se usan; un SESION_MSG es solo la flecha', () => {
   const e = uno({ tipo: 'SESION_MSG', hora: '22:31', de: 'lider', para: 'fabrica_cerebro', para_nombre: 'x' });
   assert.equal(e.titulo, 'Líder de Fábrica → Fábrica Cerebro · 22:31 · SESIÓN');
   assert.equal(e.completo, 'SESIÓN');
   assert.ok(e.ruta !== null, 'sin texto sigue siendo una flecha del grafo');
   const m = uno({ tipo: 'MENSAJE', de: 'ceo_idc', para: 'lider', texto: 'Título', detalle: 'Cuerpo' });
-  assert.equal(m.completo, 'Título\n\nCuerpo');
+  assert.equal(m.primera, 'mensaje nuevo en la BANDEJA', 'el texto de sesión no se usa: solo la frase cerrada del tipo');
+  assert.equal(m.completo, 'mensaje nuevo en la BANDEJA');
   const i = uno({ tipo: 'INTEGRACION', de: 'desarrollo_inv', para: 'vps', herramienta: 'Bash', objetivo: 'ssh x', detalle: 'ssh x uptime' });
-  assert.equal(i.primera, 'Bash · ssh x');
-  assert.equal(i.completo, 'ssh x uptime');
-  assert.equal(uno({ tipo: 'INTEGRACION', de: 'lider', para: 'vps', herramienta: 'Bash' }).completo, 'Bash');
+  assert.equal(i.primera, 'Bash', 'la herramienta sí; el objetivo y el detalle no');
+  assert.equal(i.completo, 'Bash');
+  assert.equal(uno({ tipo: 'INTEGRACION', de: 'lider', para: 'vps' }).completo, 'llamada', 'sin herramienta no se inventa una');
+  assert.equal(uno({ tipo: 'COMMIT', de: 'lider', para: 'github', repo: 'codigo', cantidad: 3, texto: 'feat: x' }).primera, '3 commits nuevos');
 });
 
 test('color del punto: turquesa entre agentes, ámbar hacia integraciones, violeta hacia Dirección', () => {

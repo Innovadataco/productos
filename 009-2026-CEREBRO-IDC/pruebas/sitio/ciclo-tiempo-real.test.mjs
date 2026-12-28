@@ -98,14 +98,16 @@ test('event: foto se pinta: barra EN VIVO y pie «en tiempo real»', async () =>
   assert.match(t(m, 'pie-1'), /^Solo lectura · en tiempo real · última foto 17-12 10:20/);
 });
 
-test('texto con etiquetas llegado por SSE: se pinta literal', async () => {
+test('privacidad: un texto con etiquetas llegado por SSE no se pinta (ni literal ni como elemento)', async () => {
   const f = JSON.parse(TEXTO);
   f.eventos[0].texto = '<img src=x onerror=alert(1)>';
   const m = montar();
   await turnos();
   m.fuentes[0].emitir('open');
   m.fuentes[0].emitir('foto', { data: JSON.stringify(f), lastEventId: '1' });
-  assert.equal(m.elementos.get('filas').hijos[0].hijos[0].hijos[3].textContent, '· <img src=x onerror=alert(1)>');
+  const todo = [...m.elementos.values()].flatMap((e) => [e.textContent, ...(e.hijos ?? []).flatMap((h) => [h.textContent, ...(h.hijos ?? []).map((x) => x.textContent)])]).join('\n');
+  assert.equal(todo.includes('onerror'), false);
+  assert.equal(m.elementos.get('filas').hijos[0].hijos[0].hijos[3].textContent, '');
 });
 
 test('foto de SSE inválida: no se pinta, la página sigue con lo que tenía y la conexión se reconecta', async () => {

@@ -82,13 +82,13 @@ test('mascaras-corrida: la foto serializada no trae direcciones, ids ni UUID, tr
     assert.equal((await correr(esc, AHORA + MINUTO_MS)).ok, true);
     const s = leerFoto(esc);
     limpia(s);
-    for (const marca of ['[dirección]', '[sesión]', '[conector]']) assert.ok(s.includes(marca), marca);
-    for (const intacto of [DOMINIO, SHA12, SHA40]) assert.ok(s.includes(intacto), intacto);
+    // se sirve sin login: no sale ningun texto, ni crudo ni enmascarado (ni las marcas, ni el dominio, ni los sha del texto)
+    for (const marca of ['[dirección]', '[sesión]', '[conector]', DOMINIO, SHA12, SHA40]) assert.equal(s.includes(marca), false, marca);
     const f = JSON.parse(s);
     const tipos = new Set(f.eventos.map((e) => e.tipo));
     for (const t of ['SESION_MSG', 'SESION', 'COMMIT']) assert.ok(tipos.has(t), t);
     for (const m of f.eventos.filter((e) => e.tipo === 'SESION_MSG')) assert.deepEqual([m.texto, m.detalle], [null, null]);
-    assert.ok(f.eventos.some((e) => e.detalle !== null && e.detalle.includes('\n')), 'un detalle de varias lineas');
+    for (const e of f.eventos) assert.deepEqual([e.texto, e.detalle], [null, null], e.tipo);
   });
 });
 
@@ -148,10 +148,9 @@ test('mascaras-corrida: un asunto de commit y una accion cortados por la lectura
     assert.equal((await correr(esc)).ok, true);
     const s = leerFoto(esc);
     const f = JSON.parse(s);
-    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[conector]')), 'la ultima accion cortada en el UUID sale con la marca');
-    assert.ok(f.eventos.some((e) => e.texto !== null && e.texto.includes('[sesión]')), 'el asunto cortado en el local_ sale con la marca');
+    assert.ok(f.eventos.length > 0 && f.eventos.every((e) => e.texto === null), 'ni la ultima accion ni el asunto cortados salen: la foto no lleva texto');
     assert.doesNotMatch(s, FRAGMENTO_SESION, 'local_ al final de un texto');
     assert.doesNotMatch(s, FRAGMENTO_UUID, 'prefijo de UUID al final de un texto');
-    assert.doesNotMatch(f.nodos.lider.ultima_texto, /local_|[0-9a-f]{8}-/i);
+    assert.equal(f.nodos.lider.ultima_texto, null);
   });
 });

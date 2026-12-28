@@ -24,6 +24,7 @@ import { congelar } from './resultado.mjs';
 import { enmascarar, nombraReservado } from './monitor-eventos.mjs';
 import { MONITOR_PROGRAMADAS_MAX, MONITOR_TOPE_HERRAMIENTA } from '../sitio/esquema/monitor-esquema.mjs';
 import { validarProgramada } from '../sitio/esquema/validar-monitor.mjs';
+import { NOMBRES_PROGRAMADAS, esCronPublico } from '../sitio/esquema/herramientas.mjs';
 
 /** «Sin dato»: lo que se usa si no hay fuentes configuradas o una fuente configurada no se pudo leer. Deriva `null`, nunca `[]`. */
 export const PROGRAMADAS_SIN_DATO = congelar({ sinDato: true });
@@ -118,19 +119,26 @@ function filaDeLaunchd(f, estados, ahoraMs) {
   };
 }
 
-/** Pasa cada fila por su derivacion y por el validador; la que lanza o no valida se omite. */
-function validas(lista, derivar) {
+/** Deriva cada fila (con su nombre real, solo para ordenar y para la lista blanca); la que lanza se omite. */
+function derivadas(lista, derivar) {
   const filas = [];
   for (const entrada of Array.isArray(lista) ? lista : []) {
     try {
       const fila = derivar(entrada);
-      if (fila !== null && validarProgramada(fila).ok === true) filas.push(fila);
+      if (fila !== null) filas.push(fila);
     } catch {
       // una fila mala no tumba a las demas
     }
   }
   return filas.sort(porNombre);
 }
+
+/** Lo que sale a `monitor.json`: el nombre solo si esta en la lista blanca (si no, `tarea n`, n = posicion desde 1) y el cron solo si es de formato cerrado (si no, `null`). */
+const publica = (fila, n) => ({
+  ...fila,
+  nombre: NOMBRES_PROGRAMADAS.includes(fila.nombre) ? fila.nombre : `tarea ${n}`,
+  cron: esCronPublico(fila.cron) ? fila.cron : null,
+});
 
 /**
  * @param {{app?: unknown, launchd?: unknown, sinDato?: true}} programadas lo que entrega `programadas.mjs`: con `sinDato` o si no es
@@ -143,7 +151,8 @@ export function derivarProgramadas(programadas, ahoraMs) {
   if (!esObjeto(programadas) || programadas.sinDato === true) return null;
   const origen = programadas;
   const launchd = esObjeto(origen.launchd) ? origen.launchd : {};
-  const deLaApp = validas(origen.app, (t) => filaDeApp(t, ahoraMs));
-  const deLaunchd = validas(launchd.filas, (f) => filaDeLaunchd(f, launchd.estados, ahoraMs));
-  return congelar([...deLaApp, ...deLaunchd].slice(0, MONITOR_PROGRAMADAS_MAX));
+  const deLaApp = derivadas(origen.app, (t) => filaDeApp(t, ahoraMs));
+  const deLaunchd = derivadas(launchd.filas, (f) => filaDeLaunchd(f, launchd.estados, ahoraMs));
+  const salida = [...deLaApp, ...deLaunchd].slice(0, MONITOR_PROGRAMADAS_MAX).map((fila, i) => publica(fila, i + 1));
+  return congelar(salida.filter((fila) => validarProgramada(fila).ok === true));
 }

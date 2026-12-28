@@ -59,7 +59,7 @@ const escenarioBandeja = (d, t) => {
   });
 };
 
-test('contenido: foto.json es cerebro-2, modo 600, y la BANDEJA llega con su texto y su cuerpo tal cual', async () => {
+test('contenido: foto.json es cerebro-2, modo 600, y la BANDEJA llega solo con de, para, fecha y el conteo (titulo y cuerpo null)', async () => {
   await conTemporal(async (d) => {
     const t = textos();
     const esc = await escenarioBandeja(d, t);
@@ -70,29 +70,23 @@ test('contenido: foto.json es cerebro-2, modo 600, y la BANDEJA llega con su tex
     assert.equal(foto.cabecera.bandeja_abiertos, 3);
     assert.equal(foto.bandeja.length, 3);
     const ceo = foto.bandeja.find((i) => i.para === 'ceo_idc');
-    assert.equal(ceo.titulo, `${t.monto} ${t.ruta}`);
-    assert.equal(ceo.cuerpo, t.cuerpo);
-    assert.equal(ceo.de, null);
+    assert.deepEqual([ceo.titulo, ceo.cuerpo, ceo.de], [null, null, null]);
     const largo = foto.bandeja.find((i) => i.para === 'fabrica_pi');
-    assert.equal(largo.de, 'lider');
-    assert.equal(largo.titulo.length, TOPE_TITULO);
-    assert.ok(largo.titulo.endsWith('…'));
-    assert.ok(largo.titulo.startsWith(`${t.horaMala} Informe palabra-`), 'la hora mal escrita no es una hora: queda en el titulo');
-    assert.ok(texto.includes(t.monto) && texto.includes(t.ruta) && texto.includes('acción'));
+    assert.deepEqual([largo.de, largo.titulo, largo.cuerpo], ['lider', null, null]);
+    for (const trozo of [t.monto, t.ruta, t.cuerpo, t.horaMala, 'Informe palabra-']) assert.equal(texto.includes(trozo), false, trozo);
   });
 });
 
-test('contenido: los eventos MENSAJE llevan texto y detalle, el rol con articulo y parentesis se reconoce y la hora sale del commit', async () => {
+test('contenido: los eventos MENSAJE no llevan texto ni detalle; el rol con articulo y parentesis se reconoce y la hora sale del commit', async () => {
   await conTemporal(async (d) => {
     const t = textos();
     const esc = await escenarioBandeja(d, t);
     const { foto } = await correr(esc);
     const sinProducto = { repo: null, producto: null, cantidad: null, para_nombre: null, herramienta: null, objetivo: null };
-    const corto = `${t.tituloLargo.slice(0, TOPE_TITULO - 1)}…`;
     assert.deepEqual(foto.eventos.filter((e) => e.tipo === 'MENSAJE'), [
-      { hora: horaBogota(AHORA - 30 * MINUTO_MS), tipo: 'MENSAJE', de: null, para: 'ceo_idc', ...sinProducto, texto: `${t.monto} ${t.ruta}`, detalle: t.cuerpo },
-      { hora: horaBogota(AHORA - HORA_MS), tipo: 'MENSAJE', de: null, para: 'lider', ...sinProducto, texto: corto, detalle: null },
-      { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', ...sinProducto, texto: `${t.horaMala} ${t.tituloLargo} ${t.monto} ${t.ruta}`.slice(0, TOPE_TITULO - 1) + '…', detalle: null },
+      { hora: horaBogota(AHORA - 30 * MINUTO_MS), tipo: 'MENSAJE', de: null, para: 'ceo_idc', ...sinProducto, texto: null, detalle: null },
+      { hora: horaBogota(AHORA - HORA_MS), tipo: 'MENSAJE', de: null, para: 'lider', ...sinProducto, texto: null, detalle: null },
+      { hora: horaBogota(AHORA - 2 * HORA_MS), tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', ...sinProducto, texto: null, detalle: null },
     ]);
   });
 });
@@ -136,12 +130,12 @@ test('contenido: las sesiones aportan SESION_MSG solo como flecha (sin el texto 
     assert.equal(foto.nodos.fabrica_pi.estado, 'ACTIVO');
     assert.equal(foto.nodos.desarrollo_inv.estado, 'EN_PAUSA');
     assert.equal(foto.nodos.ceo_idc.estado, 'SIN_DATO');
-    assert.equal(foto.nodos.lider.ultima_texto, `haciendo ${t.mensaje}`);
+    assert.equal(foto.nodos.lider.ultima_texto, null, 'la ultima accion no sale con texto');
     assert.equal(foto.nodos.lider.ultima_hora, horaBogota(AHORA - MINUTO_MS / 2));
     const msg = foto.eventos.filter((e) => e.tipo === 'SESION_MSG');
     assert.equal(msg.length, 1);
     assert.deepEqual([msg[0].de, msg[0].para, msg[0].texto, msg[0].detalle, msg[0].hora], ['fabrica_pi', 'lider', null, null, horaBogota(AHORA - 10 * MINUTO_MS)]);
     assert.equal(JSON.stringify(msg).includes(t.mensaje), false, 'el texto del mensaje no esta en el SESION_MSG');
-    assert.ok(foto.eventos.some((e) => e.tipo === 'SESION' && e.de === 'lider' && e.texto === `haciendo ${t.mensaje}`));
+    assert.ok(foto.eventos.some((e) => e.tipo === 'SESION' && e.de === 'lider' && e.texto === null), 'el evento SESION sale, sin texto');
   });
 });

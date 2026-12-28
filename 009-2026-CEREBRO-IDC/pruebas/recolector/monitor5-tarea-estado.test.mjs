@@ -49,7 +49,7 @@ test('la hora de la última corrida sigue saliendo en la caja de la tarea, con e
   const ejecucion = corrida(HACE_84_MIN);
   const nodo = nodosCon({ auditoria: ejecucion }).auditoria;
   assert.equal(nodo.ultima_hora, '08:56', 'hace 84 minutos de las 10:20 de Bogotá');
-  assert.equal(nodo.ultima_texto, 'Corrió la tarea de ejemplo.');
+  assert.equal(nodo.ultima_texto, null, 'el texto de la acción no sale en la foto');
 });
 
 test('una tarea programada que corrió hace 84 minutos o hace 23 horas queda ACTIVO (pasada la hora de las sesiones, no EN_PAUSA)', () => {
@@ -66,11 +66,12 @@ test('una tarea que corrió hace menos de 2 minutos queda TRABAJANDO (el estado 
   }
 });
 
-test('una tarea cuya última corrida fue hace más de un día queda SIN_DATO (conserva la hora y el texto de su última corrida)', () => {
+test('una tarea cuya última corrida fue hace más de un día queda SIN_DATO (conserva la hora de su última corrida; el texto no sale)', () => {
   for (const tarea of TAREAS) {
     const nodo = nodosCon({ [tarea]: corrida(HACE_MAS_DE_UN_DIA) })[tarea];
     assert.equal(nodo.estado, 'SIN_DATO', `${tarea}: sin corrida desde hace más de un día`);
-    assert.equal(nodo.ultima_texto, 'Corrió la tarea de ejemplo.', `${tarea}: la última corrida sigue visible`);
+    assert.equal(nodo.ultima_texto, null, `${tarea}: el texto de la última corrida no sale`);
+    assert.notEqual(nodo.ultima_hora, null, `${tarea}: la hora de la última corrida sigue visible`);
   }
 });
 

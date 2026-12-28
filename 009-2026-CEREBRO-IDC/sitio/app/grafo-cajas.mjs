@@ -6,7 +6,7 @@
  */
 import { ESTADO_ROL, FIJOS, FRASE_REPO } from './textos.mjs';
 import { tsDeHora, nombreCaja } from './grafo-eventos.mjs';
-import { itemsDecide, ultimoItem } from './grafo-bandeja.mjs';
+import { itemsDecide, ultimoItem, sinTitulos } from './grafo-bandeja.mjs';
 import { duracion } from './grafo-texto.mjs';
 import { estadoTarea } from './tareas-monitor.mjs';
 
@@ -35,6 +35,8 @@ const SIN_DESPLIEGUE = 'sin despliegue en las últimas 24 h';
 const SIN_COMMITS = 'sin commits en las últimas 24 h';
 const INVERSIONES = 'Despliegues de Inversiones: sin fuente confiable.';
 const NADA_ESPERA = 'Nada espera a Dirección.';
+const SIN_TITULOS = 'sin dato: la foto ya no trae los títulos de la BANDEJA';
+const SIN_DATO_ESTADO = { texto: 'SIN DATO', color: 'c-gris' };
 
 /** @param {string} texto @param {string} color */
 function celdaFija(texto, color) { return Object.freeze({ texto, color }); }
@@ -46,49 +48,29 @@ const conDesde = (texto, ts, c) => (ts === null ? texto : `${texto} · desde hac
 /** @param {number | null} ts @param {Contexto} c */
 const desdeDe = (ts, c) => (ts === null ? null : duracion(c.ahoraMs - ts));
 
-/** Cajas de la rama y de los Desarrollo: su línea 2 muestra el objetivo de la última acción (FORMA §9b.6d). */
-const CAJAS_DE_RAMA = new Set(['fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro']);
-const SEPARADOR = ' · ';
 const EXPLICA_DEDUCIDO = 'Se dedujo de la carpeta de su proyecto: la sesión no declaró su rol.';
 
 /** Tipos de evento que son una acción del agente: lo que dice su línea 2. */
 const ACCIONES = new Set(['SESION', 'SESION_MSG', 'INTEGRACION']);
 
-/**
- * Lo que va en la línea 2 de una caja de rama y la herramienta que pasa al panel. Decide por el TIPO del último
- * evento del agente (la regla de qué es una integración vive en la tabla del recolector, no aquí):
- * INTEGRACION → el destino con el objetivo; SESION_MSG (SendMessage) → tal cual, con su destino;
- * cualquier otro → el objetivo (lo que va después de la herramienta).
- * @param {string} texto última acción («herramienta · objetivo») @param {any} ultimo último evento del agente, si lo hay
- * @returns {{linea: string, herramienta: string | null}}
- */
-export function objetivoDe(texto, ultimo) {
-  if (ultimo?.tipo === 'INTEGRACION') {
-    const objetivo = typeof ultimo.objetivo === 'string' && ultimo.objetivo !== '' ? ` · ${ultimo.objetivo}` : '';
-    return { linea: `${nombreCaja(ultimo.para)}${objetivo}`, herramienta: typeof ultimo.herramienta === 'string' ? ultimo.herramienta : null };
-  }
-  const corte = texto.indexOf(SEPARADOR);
-  if (ultimo?.tipo === 'SESION_MSG' || corte < 0) return { linea: texto, herramienta: null };
-  const objetivo = texto.slice(corte + SEPARADOR.length);
-  return objetivo === '' ? { linea: texto, herramienta: null } : { linea: objetivo, herramienta: texto.slice(0, corte) };
-}
-
 /** El evento más nuevo (la foto va de más nuevo a más viejo) que es una acción del agente. @param {Record<string, any>} foto @param {string} id */
 const ultimoEvento = (foto, id) => (foto.eventos ?? []).find((/** @type {any} */ e) => e.de === id && ACCIONES.has(e.tipo));
 
 /**
- * Rol con sesión: su última acción (ultima_texto) y desde cuándo. El rol deducido se dice solo en el panel.
+ * Rol con sesión: su estado y su última actividad (hora y antigüedad); la herramienta del último evento suyo, si
+ * la trae, va al panel. El texto de la acción no viaja. El rol deducido se dice solo en el panel.
  * @param {string} id @param {Contexto} c @returns {Nucleo}
  */
 export function cajaRol(id, c) {
   const n = c.foto.nodos[id];
   const estado = ESTADO_ROL.get(n.estado) ?? celda('SIN DATO', 'c-gris');
   const deducido = n.rol_deducido ? [['Rol deducido', EXPLICA_DEDUCIDO]] : [];
-  if (n.ultima_texto === null) return { estado, linea2: SIN_ACCION, completo: SIN_ACCION, desde: null, ts: null, filas: deducido };
-  const ts = n.ultima_hora === null ? null : tsDeHora(n.ultima_hora, c.generadaMs);
-  const { linea, herramienta } = CAJAS_DE_RAMA.has(id) ? objetivoDe(n.ultima_texto, ultimoEvento(c.foto, id)) : { linea: n.ultima_texto, herramienta: null };
-  const filas = [...(herramienta === null ? [] : [['Herramienta', herramienta]]), ...deducido];
-  return { estado, linea2: conDesde(linea, ts, c), completo: n.ultima_texto, desde: desdeDe(ts, c), ts, filas };
+  if (n.ultima_hora === null) return { estado, linea2: SIN_ACCION, completo: SIN_ACCION, desde: null, ts: null, filas: deducido };
+  const ts = tsDeHora(n.ultima_hora, c.generadaMs);
+  const herramienta = ultimoEvento(c.foto, id)?.herramienta;
+  const filas = [...(typeof herramienta === 'string' ? [['Herramienta', herramienta]] : []), ...deducido];
+  const linea = `última actividad ${n.ultima_hora}`;
+  return { estado, linea2: conDesde(linea, ts, c), completo: linea, desde: desdeDe(ts, c), ts, filas };
 }
 
 /**
@@ -110,11 +92,11 @@ export function cajaTarea(id, c) {
  * @param {Contexto} c @returns {Nucleo}
  */
 export function cajaCeo(c) {
-  if (c.foto.nodos.ceo_idc.ultima_texto !== null) return cajaRol('ceo_idc', c);
+  if (c.foto.nodos.ceo_idc.ultima_hora !== null) return cajaRol('ceo_idc', c);
   const estado = ESTADO_ROL.get(c.foto.nodos.ceo_idc.estado) ?? celda('SIN DATO', 'c-gris');
   const item = ultimoItem(c.items, 'ceo_idc');
   if (item === null) return { estado, linea2: 'sin ítems del CEO IDC en la BANDEJA', completo: 'sin ítems del CEO IDC en la BANDEJA', desde: null, ts: null };
-  const texto = `último ítem en BANDEJA: ${item.titulo}`;
+  const texto = `último ítem en BANDEJA: ${item.ruta}`;
   return { estado, linea2: conDesde(texto, item.ts, c), completo: texto, desde: desdeDe(item.ts, c), ts: item.ts };
 }
 
@@ -125,9 +107,10 @@ export function cajaCeo(c) {
 export function cajaIntegracion(id, c) {
   const n = c.foto.nodos[id];
   const estado = n.estado === 'USADA' ? celda('USADA', 'c-verde') : celda('SIN USO', 'c-gris');
-  if (n.ultima_texto === null) return { estado, linea2: SIN_LLAMADAS, completo: SIN_LLAMADAS, desde: null, ts: null };
-  const ts = n.ultima_hora === null ? null : tsDeHora(n.ultima_hora, c.generadaMs);
-  return { estado, linea2: conDesde(n.ultima_texto, ts, c), completo: n.ultima_texto, desde: desdeDe(ts, c), ts };
+  if (n.ultima_hora === null) return { estado, linea2: SIN_LLAMADAS, completo: SIN_LLAMADAS, desde: null, ts: null };
+  const ts = tsDeHora(n.ultima_hora, c.generadaMs);
+  const linea = `última llamada ${n.ultima_hora}`;
+  return { estado, linea2: conDesde(linea, ts, c), completo: linea, desde: desdeDe(ts, c), ts };
 }
 
 /**
@@ -140,7 +123,7 @@ export function cajaBandeja(c) {
   const estado = celda(`${n} ABIERTO${n === 1 ? '' : 'S'}`, 'c-ambar');
   const item = ultimoItem(c.items);
   if (item === null) return { estado, linea2: 'ítems abiertos sin texto disponible', completo: 'ítems abiertos sin texto disponible', desde: null, ts: null };
-  const texto = `${item.titulo} · ${item.ruta}`;
+  const texto = item.ruta;
   return { estado, linea2: conDesde(texto, item.ts, c), completo: texto, desde: desdeDe(item.ts, c), ts: item.ts };
 }
 
@@ -192,6 +175,9 @@ function pendientes(c) {
  */
 export function cajaMision(c) {
   const { lista, items } = pendientes(c);
+  if (sinTitulos(c.items)) {
+    return { estado: SIN_DATO_ESTADO, linea2: SIN_TITULOS, completo: SIN_TITULOS, desde: null, ts: null, titulo: 'MISIÓN · ESPERAN A DIRECCIÓN', items };
+  }
   if (lista.length === 0) {
     return { estado: FIJOS.bandejaNodoAlDia, linea2: NADA_ESPERA, completo: NADA_ESPERA, desde: null, ts: null, titulo: 'MISIÓN · ESPERAN A DIRECCIÓN', items };
   }
@@ -207,6 +193,7 @@ export function cajaMision(c) {
  */
 export function cajaDireccion(c) {
   const { lista, items } = pendientes(c);
+  if (sinTitulos(c.items)) return { estado: SIN_DATO_ESTADO, linea2: SIN_TITULOS, completo: SIN_TITULOS, desde: null, ts: null, items };
   const n = lista.length;
   const texto = n === 0 ? 'nada espera su decisión' : `${n} ítem${n === 1 ? '' : 's'} esperan su decisión`;
   const estado = n === 0 ? FIJOS.bandejaNodoAlDia : celda(`DECIDE ${n}`, 'c-violeta');

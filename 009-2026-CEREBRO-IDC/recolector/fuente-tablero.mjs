@@ -36,6 +36,8 @@ const RE_008 = /(?<![0-9])008(?![0-9])/;
 const CAMPOS = ['area', 'titulo', 'estado', 'fecha'];
 const NOMBRES = { area: ['area'], titulo: ['iniciativa'], estado: ['estado'], fecha: ['fecha'] };
 const AREAS = ['IDC', 'CGR', 'INV'];
+/** Un area que no es de la lista no hereda el titulo publico de IDC: va a CGR, que sale sin titulo (lista blanca de `monitor.mjs`). */
+const AREA_DESCONOCIDA = 'CGR';
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const PALABRAS_ESTADO = [['pausa', 'EN_PAUSA'], ['cerrad', 'CERRADO'], ['en curso', 'EN_CURSO'], ['maxima prioridad', 'EN_CURSO'], ['en produccion', 'EN_CURSO']];
 
@@ -115,7 +117,7 @@ function filaDe(celdas, col, hoy) {
   const area = dato('area').toUpperCase();
   const hito = fechaDe(dato('fecha'), Number(hoy.slice(0, 4)));
   return {
-    ...iniciativa, area: AREAS.includes(area) ? area : 'IDC', estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? hito, hito,
+    ...iniciativa, area: AREAS.includes(area) ? area : AREA_DESCONOCIDA, estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? hito, hito,
   };
 }
 
