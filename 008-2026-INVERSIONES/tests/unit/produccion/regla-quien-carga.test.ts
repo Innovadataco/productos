@@ -263,6 +263,8 @@ describe("regla de quién corre la carga en producción", () => {
           "corregir-corte-certificacion",
           "registrar-movimiento-fondo",
           "registrar-rendimientos-fondo",
+          "registrar-comision-dividendos",
+          "deshacer-comision-dividendos",
           "exportar-hechos-ia",
           "",
         ]) {

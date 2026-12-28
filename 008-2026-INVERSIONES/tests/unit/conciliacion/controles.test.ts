@@ -20,7 +20,7 @@ const especie = (id: string, c: Partial<EntradasConciliacion["especies"][number]
 const base = (cambios: Partial<EntradasConciliacion> = {}): EntradasConciliacion => ({
   especies: [especie("A"), especie("B", { certificada: { cantidad: 20n, precioValoracion: "50", valorMercado: "1000" }, liquidada: 20n, operada: 20n, cierre: "50" })],
   fondos: [{ instrumentoId: "F", saldoCertificado: "5000", unidades: "100", valorUnidad: "50" }],
-  efectivo: { certificado: "300", liquidado: "300", operado: "300", hayFondo: true, aporteFondoRegistrado: true, rendimientosFic: { cantidad: 1, ultimo: "2027-03-17" } },
+  efectivo: { certificado: "300", liquidado: "300", operado: "300", hayFondo: true, aporteFondoRegistrado: true, rendimientosFic: { cantidad: 1, ultimo: "2027-03-17" }, comisionesEstimadas: 0 },
   diaAnterior: null,
   ...cambios,
 });
@@ -44,7 +44,8 @@ describe("calcularConciliacion: todo cuadra", () => {
     expect(uno(r, "EFECTIVO")).toMatchObject({ esperado: "300", real: "300", tolerancia: TOLERANCIA_EFECTIVO_COP });
     // v2 (frente certificacion-corte-real): fecha_corte_dudosa también por el día hábil anterior, con fechaSugerida.
     // v3 (frente fondo-rendimientos): rendimientos_fic_sin_registrar y el detalle de los rendimientos contados.
-    expect([VERSION_CALCULO, TOLERANCIA_VALOR, TOLERANCIA_EFECTIVO_COP]).toEqual(["conciliacion-v3", "0.005", "1"]);
+    // v4 (INV-SPEC-28): el detalle del efectivo dice cuántas comisiones de dividendo estimadas contó la caja.
+    expect([VERSION_CALCULO, TOLERANCIA_VALOR, TOLERANCIA_EFECTIVO_COP]).toEqual(["conciliacion-v4", "0.005", "1"]);
   });
 });
 
@@ -69,7 +70,7 @@ describe("CANTIDAD por especie", () => {
   });
 
   it("solo con T+2 pendiente (y el resto cuadra) el global es PARCIAL", () => {
-    const r = calcularConciliacion(base({ efectivo: { certificado: "300", liquidado: "200", operado: "300", hayFondo: true, aporteFondoRegistrado: true, rendimientosFic: { cantidad: 1, ultimo: "2027-03-17" } } }));
+    const r = calcularConciliacion(base({ efectivo: { certificado: "300", liquidado: "200", operado: "300", hayFondo: true, aporteFondoRegistrado: true, rendimientosFic: { cantidad: 1, ultimo: "2027-03-17" }, comisionesEstimadas: 0 } }));
     expect(uno(r, "EFECTIVO")).toMatchObject({ resultado: "PENDIENTE_LIQUIDACION", codigoMotivo: "t_mas_2" });
     expect(r.resultado).toBe("PARCIAL");
   });
@@ -170,8 +171,8 @@ describe("FONDO", () => {
 describe("EFECTIVO (±1 COP)", () => {
   const RENDIMIENTOS = { cantidad: 2, ultimo: "2027-03-17" };
   const SIN_RENDIMIENTOS = { cantidad: 0, ultimo: null };
-  const efectivo = (certificado: string, liquidado: string, operado = liquidado, hayFondo = true, aporteFondoRegistrado = true, rendimientosFic: { cantidad: number; ultimo: string | null } = RENDIMIENTOS) =>
-    uno(calcularConciliacion(base({ efectivo: { certificado, liquidado, operado, hayFondo, aporteFondoRegistrado, rendimientosFic } })), "EFECTIVO");
+  const efectivo = (certificado: string, liquidado: string, operado = liquidado, hayFondo = true, aporteFondoRegistrado = true, rendimientosFic: { cantidad: number; ultimo: string | null } = RENDIMIENTOS, comisionesEstimadas = 0) =>
+    uno(calcularConciliacion(base({ efectivo: { certificado, liquidado, operado, hayFondo, aporteFondoRegistrado, rendimientosFic, comisionesEstimadas } })), "EFECTIVO");
 
   it("un peso de redondeo cuadra; uno y un centavo no", () => {
     expect(efectivo("300", "299").resultado).toBe("CUADRA");
@@ -209,5 +210,38 @@ describe("EFECTIVO (±1 COP)", () => {
 
   it("con fondo y sin el aporte registrado en caja: aporte_fic_sin_registrar, con la cifra sin explicar", () => {
     expect(efectivo("300", "5300", "5300", true, false)).toMatchObject({ resultado: "NO_CUADRA", codigoMotivo: "aporte_fic_sin_registrar", diferencia: "-5000", detalle: { sinExplicar: "-5000" } });
+  });
+});
+
+describe("EFECTIVO · comisiones de dividendo estimadas (INV-SPEC-28, conciliacion-v4)", () => {
+  const SIN_RENDIMIENTOS = { cantidad: 0, ultimo: null };
+  const conN = (certificado: string, liquidado: string, operado: string, n: number, rendimientosFic: { cantidad: number; ultimo: string | null } = SIN_RENDIMIENTOS) =>
+    uno(calcularConciliacion(base({ efectivo: { certificado, liquidado, operado, hayFondo: false, aporteFondoRegistrado: true, rendimientosFic, comisionesEstimadas: n } })), "EFECTIVO");
+
+  it("CUADRA con N > 0: el detalle trae comisionesEstimadas y el resultado no cambia", () => {
+    expect(conN("300", "300", "300", 3)).toMatchObject({ resultado: "CUADRA", codigoMotivo: null, detalle: { comisionesEstimadas: 3 } });
+  });
+
+  it("t_mas_2 con N > 0: el detalle conserva operado y suma comisionesEstimadas", () => {
+    expect(conN("300", "100", "300", 2)).toMatchObject({ resultado: "PENDIENTE_LIQUIDACION", codigoMotivo: "t_mas_2", detalle: { operado: "300", comisionesEstimadas: 2 } });
+  });
+
+  it("NO_CUADRA con N > 0: el detalle conserva sinExplicar y los rendimientos, y suma comisionesEstimadas", () => {
+    expect(conN("1748.6233", "300", "300", 1, { cantidad: 2, ultimo: "2027-03-17" })).toMatchObject({
+      resultado: "NO_CUADRA", codigoMotivo: "partida_sin_fuente",
+      detalle: { sinExplicar: "1448.6233", rendimientosFic: 2, ultimoRendimientoFic: "2027-03-17", comisionesEstimadas: 1 },
+    });
+    expect(conN("900", "300", "300", 4).detalle).toEqual({ sinExplicar: "600", comisionesEstimadas: 4 });
+  });
+
+  it("con N = 0 no hay clave comisionesEstimadas en ningún camino (el detalle de v3 no cambia)", () => {
+    expect(conN("300", "300", "300", 0).detalle).toBeNull();
+    expect(conN("300", "100", "300", 0).detalle).toEqual({ operado: "300" });
+    expect(conN("900", "300", "300", 0).detalle).toEqual({ sinExplicar: "600" });
+  });
+
+  it("N no cambia cuándo cuadra: el mismo desfase sigue sin cuadrar y la tolerancia sigue en 1 COP", () => {
+    expect(conN("300", "298.99", "298.99", 5)).toMatchObject({ resultado: "NO_CUADRA", detalle: { sinExplicar: "1.01", comisionesEstimadas: 5 } });
+    expect(conN("300", "299", "299", 5).resultado).toBe("CUADRA");
   });
 });

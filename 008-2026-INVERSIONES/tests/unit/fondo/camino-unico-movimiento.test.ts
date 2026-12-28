@@ -25,13 +25,17 @@ const todos = () => ["src", "scripts"].flatMap((d) => archivos(path.join(RAIZ, d
 const relativo = (a: string) => path.relative(RAIZ, a).split(path.sep).join("/");
 
 describe("movimiento_fondo y ajuste_caja · un camino de escritura por categoría", () => {
-  it("solo src/fondo/movimiento.ts y src/fondo/rendimientos/guardar.ts los crean, y nada los edita ni los borra", () => {
+  it("solo los caminos previstos (src/fondo/movimiento.ts, src/fondo/rendimientos/guardar.ts y los de la comisión de dividendos) los crean, y nada los edita ni los borra", () => {
     const usos = new Set<string>();
     for (const a of todos()) for (const m of readFileSync(a, "utf8").matchAll(ESCRITURA)) usos.add(`${relativo(a)} ${m[1]}.${m[2]}`);
     expect([...usos].sort()).toEqual([
+      // INV-SPEC-28: el neto real de los dividendos de Trii (ajustes COMISION_DIVIDENDO_TRII) y sus compensaciones.
+      "src/dividendos/comision/deshacer.ts ajusteCaja.create",
+      "src/dividendos/comision/guardar.ts ajusteCaja.create",
       "src/fondo/movimiento.ts ajusteCaja.create",
       "src/fondo/movimiento.ts movimientoFondo.create",
       "src/fondo/rendimientos/guardar.ts ajusteCaja.create",
+      "src/importacion/trii/guardar.ts ajusteCaja.create", // el ajuste ESTIMADO que el importador crea con el dividendo (INV-SPEC-28)
     ]);
   });
 

@@ -9,6 +9,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { conciliarCertificacion } from "@/conciliacion/conciliar";
+import { comisionesEstimadasAlCorte } from "@/conciliacion/esperado";
 import { registrarRendimientos } from "@/fondo/rendimientos/registrar";
 import { importarCertificacion } from "@/importacion/av/importar";
 import { CERTIFICACION_FICTICIA, generarCertificacionPdf } from "../fixtures/av/certificacion.ficticio";
@@ -70,6 +71,10 @@ afterAll(async () => {
 
 describe("EFECTIVO con los rendimientos del fondo", () => {
   it("sin rendimientos registrados dice rendimientos_fic_sin_registrar; después la caja esperada sube exactamente lo que entró hasta el corte", async () => {
+    // El detalle lleva también las comisiones de dividendo estimadas (v4) que ya hubiera en la cuenta compartida de la base
+    // de pruebas (las que dejan otros archivos al importar dividendos): este archivo no siembra ninguna, así que espera
+    // exactamente las que había antes de sembrar, que registrar rendimientos no cambia.
+    const comisiones = await comisionesEstimadasAlCorte(db, CORTE);
     const antes = await efectivo();
     expect([antes.resultado, antes.codigoMotivo]).toEqual(["NO_CUADRA", "rendimientos_fic_sin_registrar"]);
     expect(antes.diferencia!.gt(0)).toBe(true);
@@ -81,6 +86,8 @@ describe("EFECTIVO con los rendimientos del fondo", () => {
     // Solo los RENDIMIENTO hasta el corte: ni las retenciones (el pago ya llega neto) ni el de junio.
     expect(despues.esperado!.sub(antes.esperado!).toString()).toBe(dec(RENDIMIENTO_ABRIL).add(RENDIMIENTO_MAYO).toString());
     expect([despues.resultado, despues.codigoMotivo]).toEqual(["NO_CUADRA", "partida_sin_fuente"]);
-    expect(despues.detalle).toEqual({ sinExplicar: despues.diferencia!.toString(), rendimientosFic: 2, ultimoRendimientoFic: "2027-05-19" });
+    expect(despues.detalle).toEqual({
+      sinExplicar: despues.diferencia!.toString(), rendimientosFic: 2, ultimoRendimientoFic: "2027-05-19", ...(comisiones > 0 ? { comisionesEstimadas: comisiones } : {}),
+    });
   });
 });

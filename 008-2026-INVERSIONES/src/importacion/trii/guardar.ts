@@ -4,6 +4,7 @@ import { cifrarCrudo } from "../../cifrado/campos";
 import type { Llavero } from "../../cifrado/llavero";
 import type { CalendarioBvc } from "../../precios/negociacion";
 import { DIAS_LIQUIDACION, sumarDiasHabiles } from "../liquidacion";
+import { comisionEstimadaTrii, MOTIVO_COMISION_ESTIMADA } from "./comision-trii";
 import { fechaDeOperacion } from "./fecha-operacion";
 import type { RegistroConClave } from "./clave";
 import type { HechoCaja, HechoDividendo, HechoOrden } from "./filas";
@@ -17,7 +18,20 @@ export class ErrorImportacion extends Error {
   }
 }
 
+/** Qué pasó con la comisión estimada de cada dividendo nuevo. Solo conteos, nunca valores. */
+export type DestinoComision = "ESTIMADA" | "OMITIDA_FRACCION" | "OMITIDA_MINIMO";
+
+export interface ConteoComisiones {
+  readonly estimadas: number;
+  readonly omitidasFraccion: number;
+  readonly omitidasMinimo: number;
+}
+
 export interface Contexto {
+  /** El dueño validado de la carga: firma los ajustes estimados (`creadoPorId`). */
+  readonly usuarioId: string;
+  contarComision(destino: DestinoComision): void;
+  comisiones(): ConteoComisiones;
   instrumentoId(nemotecnico: string): Promise<string>;
   instrumentosCreados(): number;
   readonly noHabiles: ReadonlySet<string>;
@@ -29,9 +43,10 @@ export interface Contexto {
 
 const dia = (d: Date) => d.toISOString().slice(0, 10);
 
-export async function prepararContexto(tx: Tx, registros: readonly RegistroConClave[]): Promise<Contexto> {
+export async function prepararContexto(tx: Tx, registros: readonly RegistroConClave[], usuarioId: string): Promise<Contexto> {
   const cache = new Map<string, string>();
   let creados = 0;
+  const comisiones = { estimadas: 0, omitidasFraccion: 0, omitidasMinimo: 0 };
   const calendario = registros.some((r) => r.registro.tipo === "TRII_ORDENES")
     ? await tx.calendarioBvc.findMany({ select: { dia: true, esHabil: true } })
     : [];
@@ -41,6 +56,13 @@ export async function prepararContexto(tx: Tx, registros: readonly RegistroConCl
   const noHabiles = new Set(calendario.filter((c) => !c.esHabil).map((c) => dia(c.dia)));
   const aniosSembrados = new Set(calendario.map((c) => c.dia.getUTCFullYear()));
   return {
+    usuarioId,
+    contarComision(destino) {
+      if (destino === "ESTIMADA") comisiones.estimadas += 1;
+      else if (destino === "OMITIDA_FRACCION") comisiones.omitidasFraccion += 1;
+      else comisiones.omitidasMinimo += 1;
+    },
+    comisiones: () => ({ ...comisiones }),
     async instrumentoId(nemotecnico) {
       const enCache = cache.get(nemotecnico);
       if (enCache) return enCache;
@@ -89,9 +111,29 @@ async function crearHecho(tx: Tx, ctx: Contexto, filaFuenteId: string, r: Regist
   const h: HechoDividendo = registro.hecho;
   const instrumentoId = await ctx.instrumentoId(h.nemotecnico);
   const eventoId = ctx.fracciones.get(`${instrumentoId}|${dia(h.fechaPago)}`) ?? null;
-  await tx.dividendo.create({
+  const dividendo = await tx.dividendo.create({
     data: { filaFuenteId, fechaPago: h.fechaPago, instrumentoId, montoNeto: dec(h.montoNeto), tipo: eventoId ? "FRACCION_ESCISION" : "ORDINARIO", eventoId },
+    select: { id: true, moneda: true },
   });
+  await estimarComision(tx, ctx, dividendo, h, eventoId !== null);
+}
+
+/**
+ * INV-SPEC-28: la comisión que Trii descuenta del dividendo entra a la caja como un ajuste INFERIDO negativo, en la
+ * misma transacción de la carga (si algo falla después, ni el dividendo ni el ajuste quedan). La fracción de escisión
+ * y el valor que no supera el mínimo no se estiman: solo se cuentan, y solo un real cargado los ajusta.
+ */
+async function estimarComision(tx: Tx, ctx: Contexto, dividendo: { id: string; moneda: string }, h: HechoDividendo, esFraccion: boolean): Promise<void> {
+  if (esFraccion) return ctx.contarComision("OMITIDA_FRACCION");
+  const comision = comisionEstimadaTrii(dec(h.montoNeto), dividendo.moneda);
+  if (!comision.estima) return ctx.contarComision("OMITIDA_MINIMO");
+  await tx.ajusteCaja.create({
+    data: {
+      fecha: h.fechaPago, monto: comision.descuento.neg(), categoria: "COMISION_DIVIDENDO_TRII", fuente: "INFERIDO",
+      motivo: MOTIVO_COMISION_ESTIMADA, referenciaEvidencia: `dividendo:${dividendo.id}`, creadoPorId: ctx.usuarioId,
+    },
+  });
+  ctx.contarComision("ESTIMADA");
 }
 
 /** Lo ya importado no se edita: si la misma fila llega distinta, el archivo se rechaza. */

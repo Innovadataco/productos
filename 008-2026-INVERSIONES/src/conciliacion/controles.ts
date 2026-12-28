@@ -20,11 +20,15 @@
  * v2: la regla del día hábil anterior y `fechaSugerida` (una conciliación v1 guardada queda DESACTUALIZADA).
  * v3 (frente fondo-rendimientos): «rendimientos_fic_sin_registrar» y el detalle de los rendimientos contados en el
  * EFECTIVO (las v2 guardadas quedan DESACTUALIZADAS hasta reconciliar).
+ * v4 (INV-SPEC-28, comisión de dividendo de Trii): el `detalle` del EFECTIVO suma `comisionesEstimadas` (cuántos
+ * dividendos de la caja llevan su comisión estimada con la regla, sin un real distinto cargado) cuando es mayor que 0,
+ * en los tres caminos (CUADRA, t_mas_2 y NO_CUADRA); no cambia cuándo cuadra ni la tolerancia. Las v3 guardadas
+ * salen DESACTUALIZADAS hasta reconciliar (la historia se conserva).
  */
 import { Prisma } from "@prisma/client";
 import { corteReal } from "./corte-real";
 
-export const VERSION_CALCULO = "conciliacion-v3";
+export const VERSION_CALCULO = "conciliacion-v4";
 export const TOLERANCIA_VALOR = "0.005";
 export const TOLERANCIA_EFECTIVO_COP = "1";
 const ESCALA = 6;
@@ -71,6 +75,8 @@ export interface EfectivoEntrada {
   readonly hayFondo: boolean;
   readonly aporteFondoRegistrado: boolean;
   readonly rendimientosFic: RendimientosFicEntrada;
+  /** Dividendos con su comisión estimada con la regla de Trii y sin un real distinto cargado, hasta el corte (entero ≥ 0). */
+  readonly comisionesEstimadas: number;
 }
 
 export interface EntradasConciliacion {
@@ -178,13 +184,18 @@ function controlEfectivo(e: EfectivoEntrada): Control {
   const real = D(e.certificado);
   const diferencia = real.sub(e.liquidado);
   const valores = { esperado: txt(D(e.liquidado)), real: txt(real), diferencia: txt(diferencia), tolerancia: TOLERANCIA_EFECTIVO_COP };
-  if (diferencia.abs().lte(TOLERANCIA_EFECTIVO_COP)) return control("EFECTIVO", null, valores);
-  if (real.sub(e.operado).abs().lte(TOLERANCIA_EFECTIVO_COP)) return control("EFECTIVO", null, { ...valores, resultado: "PENDIENTE_LIQUIDACION", codigoMotivo: "t_mas_2", detalle: { operado: txt(D(e.operado)) } });
+  const estimadas: Readonly<Record<string, number>> = e.comisionesEstimadas > 0 ? { comisionesEstimadas: e.comisionesEstimadas } : {};
+  const conEstimadas = (detalle: Readonly<Record<string, string | number>>): Readonly<Record<string, string | number>> | null => {
+    const completo = { ...detalle, ...estimadas };
+    return Object.keys(completo).length === 0 ? null : completo;
+  };
+  if (diferencia.abs().lte(TOLERANCIA_EFECTIVO_COP)) return control("EFECTIVO", null, { ...valores, detalle: conEstimadas({}) });
+  if (real.sub(e.operado).abs().lte(TOLERANCIA_EFECTIVO_COP)) return control("EFECTIVO", null, { ...valores, resultado: "PENDIENTE_LIQUIDACION", codigoMotivo: "t_mas_2", detalle: conEstimadas({ operado: txt(D(e.operado)) }) });
   const r = e.rendimientosFic;
   const detalle: Readonly<Record<string, string | number>> = r.cantidad > 0 && r.ultimo !== null
     ? { sinExplicar: txt(diferencia), rendimientosFic: r.cantidad, ultimoRendimientoFic: r.ultimo }
     : { sinExplicar: txt(diferencia) };
-  return control("EFECTIVO", null, { ...valores, resultado: "NO_CUADRA", codigoMotivo: motivoEfectivo(e, diferencia), detalle });
+  return control("EFECTIVO", null, { ...valores, resultado: "NO_CUADRA", codigoMotivo: motivoEfectivo(e, diferencia), detalle: conEstimadas(detalle) });
 }
 
 /** El porqué de un EFECTIVO que no cuadra (ver la cabecera); `diferencia` = real − esperado. */

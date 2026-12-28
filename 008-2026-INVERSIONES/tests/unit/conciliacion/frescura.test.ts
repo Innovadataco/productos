@@ -17,7 +17,7 @@ const entradas: EntradasConciliacion = {
     { instrumentoId: "B", certificada: { cantidad: 20n, precioValoracion: "50", valorMercado: "1000" }, liquidada: 20n, operada: 20n, pendientes: 0, cierre: "51", cierreAnterior: null, escisionSinLote: false },
   ],
   fondos: [{ instrumentoId: "F", saldoCertificado: "5000", unidades: null, valorUnidad: null }],
-  efectivo: { certificado: "300", liquidado: "250", operado: "250", hayFondo: true, aporteFondoRegistrado: false, rendimientosFic: { cantidad: 0, ultimo: null } },
+  efectivo: { certificado: "300", liquidado: "250", operado: "250", hayFondo: true, aporteFondoRegistrado: false, rendimientosFic: { cantidad: 0, ultimo: null }, comisionesEstimadas: 0 },
   diaAnterior: null,
 };
 const recalculada = { versionCalculo: VERSION_CALCULO, ...calcularConciliacion(entradas) };
@@ -62,6 +62,19 @@ describe("mismaConciliacion", () => {
   it("es distinta si cambia la versión del cálculo o el resultado global", () => {
     expect(mismaConciliacion({ ...comoEnLaBase(), versionCalculo: "conciliacion-v0" }, recalculada)).toBe(false);
     expect(mismaConciliacion({ ...comoEnLaBase(), resultado: "CUADRA" }, recalculada)).toBe(false);
+  });
+
+  it("una conciliación guardada con la versión v3 sale distinta de la recalculada en v4, aunque todas las cifras coincidan (INV-SPEC-28)", () => {
+    expect(VERSION_CALCULO).toBe("conciliacion-v4");
+    expect(mismaConciliacion({ ...comoEnLaBase(), versionCalculo: "conciliacion-v3" }, recalculada)).toBe(false);
+    expect(mismaConciliacion({ ...comoEnLaBase(), versionCalculo: "conciliacion-v4" }, recalculada)).toBe(true);
+  });
+
+  it("es distinta si el detalle del efectivo gana o pierde comisionesEstimadas (el estimado cambió)", () => {
+    const guardada = comoEnLaBase();
+    const i = guardada.controles.findIndex((c) => c.tipo === "EFECTIVO");
+    const conN = { ...guardada, controles: guardada.controles.map((c, k) => (k === i ? { ...c, detalle: { ...(c.detalle as Record<string, string>), comisionesEstimadas: 1 } } : c)) };
+    expect(mismaConciliacion(conN, recalculada)).toBe(false);
   });
 
   it("es distinta si sobra o falta un control", () => {

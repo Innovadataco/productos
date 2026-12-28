@@ -7,7 +7,8 @@
  * - las unidades del fondo (MovimientoFondo) y su valor de unidad de la SFC del día del corte;
  * - la caja: depósitos − retiros aprobados, ventas − compras por `totalEstimado`, dividendos netos y ajustes (entre
  *   ellos, los rendimientos del fondo pagados en efectivo, RENDIMIENTO_FIC; su retención no es caja);
- * - cuántos rendimientos de los fondos certificados están registrados hasta el corte, y el último día.
+ * - cuántos rendimientos de los fondos certificados están registrados hasta el corte, y el último día;
+ * - cuántas comisiones de dividendo de la caja son todavía un estimado (INV-SPEC-28: «incluye N estimados»).
  * Solo lectura, con `select` explícito: nunca se lee el encargo ni el crudo.
  */
 import { Prisma, type LadoOrden, type TipoMovimientoCaja } from "@prisma/client";
@@ -162,6 +163,28 @@ export async function rendimientosFicAlCorte(db: Lector, corte: Date, fondos: re
   return { cantidad: r._count._all, ultimo: r._max.fecha === null ? null : r._max.fecha.toISOString().slice(0, 10) };
 }
 
+/**
+ * N de «incluye N estimados» (INV-SPEC-28): cuántos dividendos tienen su comisión de Trii contada con la regla (ajuste
+ * INFERIDO de COMISION_DIVIDENDO_TRII, referencia `dividendo:<id>`) y ningún real distinto cargado. Todo con fecha ≤ corte:
+ * un estimado posterior no cuenta, ni un real posterior lo saca. «Sin un real distinto» es la SUMA de los ajustes no
+ * INFERIDO del dividendo igual a 0, no que no haya ninguno: tras un --deshacer, el EXTRACTO y su compensación suman 0 y el
+ * dividendo vuelve a contar como estimado. Una sola consulta, solo de esa categoría; no lee el crudo ni cambia `cajaAlCorte`.
+ */
+export async function comisionesEstimadasAlCorte(db: Lector, corte: Date): Promise<number> {
+  const filas = await db.ajusteCaja.groupBy({
+    by: ["referenciaEvidencia", "fuente"],
+    where: { categoria: "COMISION_DIVIDENDO_TRII", fecha: { lte: corte } },
+    _sum: { monto: true },
+  });
+  const porDividendo = new Map<string, { estimado: boolean; reales: Prisma.Decimal }>();
+  for (const f of filas) {
+    if (f.referenciaEvidencia === null) continue;
+    const actual = porDividendo.get(f.referenciaEvidencia) ?? { estimado: false, reales: D(0) };
+    porDividendo.set(f.referenciaEvidencia, f.fuente === "INFERIDO" ? { ...actual, estimado: true } : { ...actual, reales: actual.reales.add(f._sum.monto ?? 0) });
+  }
+  return [...porDividendo.values()].filter((d) => d.estimado && d.reales.isZero()).length;
+}
+
 /** Todo lo que necesita `calcularConciliacion` para una certificación. */
 export async function leerEntradas(db: Lector, certificacionId: string): Promise<{ fechaCorte: Date; entradas: EntradasConciliacion }> {
   const cert = await db.certificacion.findUniqueOrThrow({
@@ -182,6 +205,7 @@ export async function leerEntradas(db: Lector, certificacionId: string): Promise
   const idsFondos = cert.fondos.map((f) => f.instrumentoId);
   const caja = await cajaAlCorte(db, corte, idsFondos, ordenes);
   const rendimientosFic = await rendimientosFicAlCorte(db, corte, idsFondos);
-  const efectivo = { certificado: cert.saldoEfectivo.toString(), ...caja, hayFondo: cert.fondos.length > 0, rendimientosFic };
+  const comisionesEstimadas = await comisionesEstimadasAlCorte(db, corte);
+  const efectivo = { certificado: cert.saldoEfectivo.toString(), ...caja, hayFondo: cert.fondos.length > 0, rendimientosFic, comisionesEstimadas };
   return { fechaCorte: corte, entradas: { especies, fondos, efectivo, diaAnterior } };
 }

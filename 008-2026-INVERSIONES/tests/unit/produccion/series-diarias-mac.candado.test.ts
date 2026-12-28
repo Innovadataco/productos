@@ -15,7 +15,7 @@ const OPCIONES_CURL = new Set(["-q", "--proto", "--max-redirs", "--connect-timeo
 const OPCIONES_SSH = /^(BatchMode=yes|ConnectTimeout=\d+|ServerAliveInterval=\d+|ServerAliveCountMax=\d+|ForwardAgent=no|ClearAllForwardings=yes|StrictHostKeyChecking=yes)$/;
 const OPCIONES_SSH_OBLIGATORIAS = ["BatchMode=yes", "ForwardAgent=no", "ClearAllForwardings=yes", "StrictHostKeyChecking=yes"];
 const OTROS_COMANDOS_CARGA =
-  /\b(importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|exportar-hechos-ia|importar-historia|importar-catalogo|recalcular-esperados)\b/;
+  /\b(importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|registrar-comision-dividendos|deshacer-comision-dividendos|exportar-hechos-ia|importar-historia|importar-catalogo|recalcular-esperados)\b/;
 
 /** Líneas de código: se unen las continuaciones («\») y se descartan los comentarios y las líneas vacías. */
 function codigo(texto: string): Array<{ n: number; t: string }> {

@@ -20,7 +20,7 @@ const OPCIONES_SSH_OBLIGATORIAS = ["BatchMode=yes", "ConnectTimeout=20", "Server
 const LINEA_RE_DESTINO = "readonly RE_DESTINO='^([A-Za-z0-9_.][A-Za-z0-9_.-]*@)?[A-Za-z0-9_.:][A-Za-z0-9_.:-]*$'";
 // Los comandos de carga que NO son recalcular-esperados (importar-series incluido: la llave de las series no se mezcla con esta).
 const OTROS_COMANDOS_CARGA =
-  /\b(importar-series|importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|exportar-hechos-ia|importar-historia|importar-catalogo)\b/;
+  /\b(importar-series|importar-trii|registrar-escision|lote-escision|construir-lotes|importar-plan|registrar-fondo|importar-certificacion|importar-valores-fondo|importar-precios|conciliar-certificacion|corregir-corte-certificacion|registrar-movimiento-fondo|importar-decretos|registrar-rendimientos-fondo|registrar-comision-dividendos|deshacer-comision-dividendos|exportar-hechos-ia|importar-historia|importar-catalogo)\b/;
 const LINEA_REMOTO = /^remoto="\$CFG_RAIZ\/repo\/008-2026-INVERSIONES\/scripts\/cargar-prod\.sh recalcular-esperados"$/;
 const LINEA_APLICAR = /^if \[ "\$fase" = "aplicar" \]; then printf '%s\\n' --aplicar; fi$/;
 // Dónde puede escribir el script: su temporal, su estado, su log, su candado.
