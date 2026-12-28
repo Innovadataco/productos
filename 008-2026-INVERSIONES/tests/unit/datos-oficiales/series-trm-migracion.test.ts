@@ -25,7 +25,7 @@ describe("migración *_series_trm_precios", () => {
     expect(propias).toEqual(["20261221030000_series_trm_precios"]);
     expect(propias[0]! > "20261209140000_umbrales_senales_banda_tolerancia").toBe(true);
     // Después de ella solo van la de la referencia del emisor (D-042, INV-SPEC-17) y la de los movimientos esperados (INV-SPEC-18).
-    expect(carpetas.slice(carpetas.indexOf(propias[0]!) + 1)).toEqual(["20261221150000_decretos_referencia_emisor", "20261222030000_movimientos_esperados"]);
+    expect(carpetas.slice(carpetas.indexOf(propias[0]!) + 1)).toEqual(["20261221150000_decretos_referencia_emisor", "20261222030000_movimientos_esperados", "20261227230000_comision_dividendo_tipos", "20261227230100_comision_dividendo_check"]);
   });
 
   it("es aditiva: una función y un disparador; no toca ni revisa filas ni cambia tablas", () => {

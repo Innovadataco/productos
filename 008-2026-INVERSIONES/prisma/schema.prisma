@@ -36,6 +36,7 @@ enum TipoFuente {
   AV_LOTES
   REGISTRO_DECRETOS // CSV del dueño con los decretos de dividendos (fase C, C4a)
   REGISTRO_RENDIMIENTOS_FIC // CSV del dueño con los rendimientos del FIC pagados en efectivo y su retención
+  REGISTRO_COMISION_DIVIDENDOS // CSV del dueño con el neto real de cada dividendo de Trii (comisión de dividendo)
 }
 
 enum EstadoCarga {
@@ -92,6 +93,7 @@ enum CategoriaAjusteCaja {
   CUSTODIA
   OTRO
   RENDIMIENTO_FIC // rendimiento del fondo pagado en efectivo (+, entra a la caja); no es un aporte
+  COMISION_DIVIDENDO_TRII // comisión que Trii descuenta de un dividendo (ajuste atado a su dividendo por referenciaEvidencia; el signo no se fija: una corrección puede ser positiva)
 }
 
 enum FuenteAjuste {

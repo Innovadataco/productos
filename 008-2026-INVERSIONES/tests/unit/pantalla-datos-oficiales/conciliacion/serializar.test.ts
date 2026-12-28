@@ -165,6 +165,65 @@ describe("aVistaCorte · el efectivo con los rendimientos del fondo (conciliacio
   });
 });
 
+describe("aVistaCorte · el efectivo con comisiones de dividendo estimadas (conciliacion-v4, INV-SPEC-28)", () => {
+  const LINEA = (n: number) =>
+    `Incluye ${n === 1 ? "1 comisión" : `${n} comisiones`} de dividendo ${n === 1 ? "estimada" : "estimadas"} con la regla de Trii (sin un neto real distinto cargado).`;
+  const conEfectivo = (detalle: ControlLeido["detalle"], cambios: Partial<ControlLeido> = {}) => {
+    const controles = CONTROLES.map((x) => (x.tipo === "EFECTIVO" ? { ...x, ...cambios, detalle } : x));
+    return aVistaCorte({ ...LECTURA, conciliacion: { ...LECTURA.conciliacion!, controles } }).conciliacion!.efectivo!;
+  };
+
+  it("con N = 2 el porqué del efectivo trae la línea, después del motivo", () => {
+    expect(conEfectivo({ sinExplicar: "750", comisionesEstimadas: 2 }).porque).toEqual([MOTIVOS.partida_sin_fuente, LINEA(2)]);
+  });
+
+  it("con N = 1 la línea lleva el 1 (la cifra sale del detalle, no es un texto fijo)", () => {
+    expect(conEfectivo({ comisionesEstimadas: 1 }).porque).toContain(LINEA(1));
+  });
+
+  it("sale también cuando el efectivo cuadra (sin motivo): solo la línea", () => {
+    expect(conEfectivo({ comisionesEstimadas: 3 }, { resultado: "CUADRA", codigoMotivo: null }).porque).toEqual([LINEA(3)]);
+  });
+
+  it("convive con los rendimientos del fondo contados: ambas líneas", () => {
+    expect(conEfectivo({ sinExplicar: "750", rendimientosFic: 2, ultimoRendimientoFic: "2027-05-19", comisionesEstimadas: 4 }).porque).toEqual([
+      MOTIVOS.partida_sin_fuente,
+      "Rendimientos del fondo contados en la caja: 2; el último, del 2027-05-19.",
+      LINEA(4),
+    ]);
+  });
+
+  it("con N = 0, sin la clave o con un valor que no es entero positivo no se pinta (solo el motivo)", () => {
+    for (const detalle of [
+      { sinExplicar: "750", comisionesEstimadas: 0 },
+      { sinExplicar: "750" },
+      { sinExplicar: "750", comisionesEstimadas: "2" },
+      { sinExplicar: "750", comisionesEstimadas: 2.5 },
+      { sinExplicar: "750", comisionesEstimadas: -1 },
+      { sinExplicar: "750", comisionesEstimadas: null },
+      { sinExplicar: "750", comisionesEstimadas: Number.NaN },
+      { sinExplicar: "750", comisionesEstimadas: Number.POSITIVE_INFINITY },
+    ] as ControlLeido["detalle"][]) {
+      expect(conEfectivo(detalle).porque, JSON.stringify(detalle)).toEqual([MOTIVOS.partida_sin_fuente]);
+    }
+    expect(conEfectivo(null).porque).toEqual([MOTIVOS.partida_sin_fuente]);
+    expect(conEfectivo(["x"] as ControlLeido["detalle"]).porque).toEqual([MOTIVOS.partida_sin_fuente]);
+  });
+
+  it("solo el efectivo la lleva: un fondo con la misma clave en su detalle no la pinta", () => {
+    const controles = CONTROLES.map((x) => (x.tipo === "FONDO" ? { ...x, detalle: { comisionesEstimadas: 2 } } : x));
+    const fondo = aVistaCorte({ ...LECTURA, conciliacion: { ...LECTURA.conciliacion!, controles } }).conciliacion!.fondos[0]!;
+    expect(fondo.porque.join(" ")).not.toContain("comisiones");
+  });
+
+  it("el texto no lleva cifras del portafolio: solo el N, sin ninguna cifra del control", () => {
+    const e = conEfectivo({ sinExplicar: "750", comisionesEstimadas: 2 });
+    const linea = e.porque.find((f) => f.startsWith("Incluye"))!;
+    expect(linea.replace("2", "")).not.toMatch(/\d/);
+    for (const cifra of ["750", "250", "1000"]) expect(linea).not.toContain(cifra);
+  });
+});
+
 describe("aCortes", () => {
   const cortes: CorteDisponible[] = [
     { fechaCorte: dia("2024-11-22"), resultado: "NO_CUADRA" },

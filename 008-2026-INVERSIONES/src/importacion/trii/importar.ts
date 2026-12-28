@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { ErrorCifrado } from "../../cifrado/errores";
 import { obtenerLlavero } from "../../cifrado/llavero";
 import { asignarClaves, type RegistroConClave } from "./clave";
+import { ErrorComisionTrii } from "./comision-trii";
 import { ErrorCsv, leerCsv, type RegistroCsv } from "./csv";
 import { interpretarFila, type ErrorFila } from "./filas";
 import { detectarTipo, type TipoTrii } from "./formatos";
@@ -35,6 +36,10 @@ export interface ResultadoImportacion {
   readonly filasNuevas: number;
   readonly filasRepetidas: number;
   readonly instrumentosCreados: number;
+  /** Comisiones de dividendo (INV-SPEC-28): solo conteos. Los ajustes estimados, y los que no se estimaron y por qué. */
+  readonly comisionesEstimadas: number;
+  readonly comisionesOmitidasFraccion: number;
+  readonly comisionesOmitidasMinimo: number;
   readonly errores: readonly ErrorFila[];
 }
 
@@ -85,6 +90,8 @@ function codigoDeBase(e: unknown): string {
   return "BASE_ERROR";
 }
 
+const SIN_COMISIONES = { comisionesEstimadas: 0, comisionesOmitidasFraccion: 0, comisionesOmitidasMinimo: 0 } as const;
+
 async function registrarRechazo(
   db: PrismaClient, archivo: ArchivoTrii, sha256: string, tipo: TipoTrii | null, filasTotal: number, errores: readonly ErrorFila[],
 ): Promise<ResultadoImportacion> {
@@ -97,7 +104,7 @@ async function registrarRechazo(
       cargadoPorId: archivo.usuarioId,
     },
   });
-  return { cargaId: carga.id, estado: "RECHAZADO", tipo, filasTotal, filasNuevas: 0, filasRepetidas: 0, instrumentosCreados: 0, errores: registrados };
+  return { cargaId: carga.id, estado: "RECHAZADO", tipo, filasTotal, filasNuevas: 0, filasRepetidas: 0, instrumentosCreados: 0, ...SIN_COMISIONES, errores: registrados };
 }
 
 export async function importarArchivoTrii(db: PrismaClient, archivo: ArchivoTrii): Promise<ResultadoImportacion> {
@@ -118,7 +125,7 @@ export async function importarArchivoTrii(db: PrismaClient, archivo: ArchivoTrii
         const carga = await tx.cargaArchivo.create({
           data: { tipoFuente: tipo, nombreArchivo: archivo.nombreArchivo, sha256, estado: "VALIDANDO", cargadoPorId: archivo.usuarioId },
         });
-        const ctx = await prepararContexto(tx, registros);
+        const ctx = await prepararContexto(tx, registros, archivo.usuarioId);
         let nuevas = 0;
         for (const r of registros) {
           if (await guardarRegistro(tx, ctx, carga.id, r, llavero)) nuevas += 1;
@@ -127,20 +134,23 @@ export async function importarArchivoTrii(db: PrismaClient, archivo: ArchivoTrii
           where: { id: carga.id },
           data: { estado: "CARGADO", filasTotal: registros.length, filasNuevas: nuevas, filasRepetidas: registros.length - nuevas },
         });
+        const comisiones = ctx.comisiones();
         return {
           cargaId: carga.id, estado: "CARGADO" as const, tipo, filasTotal: registros.length, filasNuevas: nuevas,
-          filasRepetidas: registros.length - nuevas, instrumentosCreados: ctx.instrumentosCreados(), errores: [],
+          filasRepetidas: registros.length - nuevas, instrumentosCreados: ctx.instrumentosCreados(),
+          comisionesEstimadas: comisiones.estimadas, comisionesOmitidasFraccion: comisiones.omitidasFraccion,
+          comisionesOmitidasMinimo: comisiones.omitidasMinimo, errores: [],
         };
       },
       { timeout: 60_000, maxWait: 10_000 },
     );
   } catch (e) {
     // El mensaje de Prisma puede traer valores reales: solo se registra un código.
-    // Un ErrorCifrado lleva su propio código (fijo, sin valores): el problema no es de la base.
+    // Un ErrorCifrado o un ErrorComisionTrii llevan su propio código (fijo, sin valores): el problema no es de la base.
     const error: ErrorFila =
       e instanceof ErrorImportacion
         ? { fila: e.fila ?? 0, columna: null, codigo: e.codigo }
-        : e instanceof ErrorCifrado
+        : e instanceof ErrorCifrado || e instanceof ErrorComisionTrii
           ? { fila: 0, columna: null, codigo: e.codigo }
           : { fila: 0, columna: null, codigo: codigoDeBase(e) };
     return registrarRechazo(db, archivo, sha256, tipo, registros.length, [error]);

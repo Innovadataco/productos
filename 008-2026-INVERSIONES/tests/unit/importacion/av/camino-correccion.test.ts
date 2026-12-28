@@ -26,8 +26,8 @@ describe("retiro y reversión · un solo camino", () => {
     expect(escriben(/data\s*:\s*\{[^}]*\b(retiradaEn|reemplazadaPorId)\b/)).toEqual(["src/importacion/av/corregir.ts"]);
   });
 
-  it("solo corregir.ts pasa una carga a REVERTIDO (ni revertidaEn ni revertidaPorId en otro lado)", () => {
-    expect(escriben(/data\s*:\s*\{[^}]*(\bREVERTIDO\b|\brevertidaEn\b|\brevertidaPorId\b)/)).toEqual(["src/importacion/av/corregir.ts"]);
+  it("solo corregir.ts (certificaciones) y deshacer.ts de la comisión de dividendos (INV-SPEC-28, sus propias cargas) pasan una carga a REVERTIDO", () => {
+    expect(escriben(/data\s*:\s*\{[^}]*(\bREVERTIDO\b|\brevertidaEn\b|\brevertidaPorId\b)/)).toEqual(["src/dividendos/comision/deshacer.ts", "src/importacion/av/corregir.ts"]);
   });
 
   it("ni con SQL crudo", () => {

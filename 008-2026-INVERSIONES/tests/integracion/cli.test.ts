@@ -59,8 +59,15 @@ describe("CLI importar-trii", POR_PRUEBA, () => {
     const ruta = archivo("dividendos-cli.ficticio.csv", `${DIVIDENDOS}2026-01-21,${n},,4321.5\n2026-04-15,${n},,8765.25\n`);
     const datos = [duenoEmail, n, "4321.5", "8765.25", "2026-01-21", carpeta];
     const primera = correr("importar-trii.ts", ["--email", duenoEmail, ruta]);
-    comprobar(primera, 0, "✅ dividendos-cli.ficticio.csv · TRII_DIVIDENDOS · 2 filas: 2 nuevas, 0 repetidas, 1 instrumentos nuevos", datos);
-    comprobar(correr("importar-trii.ts", ["--email", duenoEmail, ruta]), 0, "2 filas: 0 nuevas, 2 repetidas, 0 instrumentos nuevos", datos);
+    comprobar(primera, 0, "✅ dividendos-cli.ficticio.csv · TRII_DIVIDENDOS · 2 filas: 2 nuevas, 0 repetidas, 1 instrumentos nuevos · comisión de dividendo: 2 estimadas, 0 fracciones sin estimar, 0 bajo el mínimo sin estimar", datos);
+    comprobar(correr("importar-trii.ts", ["--email", duenoEmail, ruta]), 0, "2 filas: 0 nuevas, 2 repetidas, 0 instrumentos nuevos · comisión de dividendo: 0 estimadas, 0 fracciones sin estimar, 0 bajo el mínimo sin estimar", datos);
+  });
+
+  it("la comisión de dividendo (INV-SPEC-28): dice cuántas estimó y cuántas no, solo con conteos y sin los valores", () => {
+    const n = nemo("IC");
+    const ruta = archivo("comision-cli.ficticio.csv", `${DIVIDENDOS}2026-01-21,${n},,55.5\n2026-04-15,${n},,7777.75\n2026-07-16,${n},,88.25\n`);
+    const datos = [duenoEmail, n, "55.5", "7777.75", "88.25", "2026-01-21", carpeta];
+    comprobar(correr("importar-trii.ts", ["--email", duenoEmail, ruta]), 0, "3 filas: 3 nuevas, 0 repetidas, 1 instrumentos nuevos · comisión de dividendo: 1 estimadas, 0 fracciones sin estimar, 2 bajo el mínimo sin estimar", datos);
   });
 
   it("un archivo rechazado sale con 1, con fila y código pero sin las celdas, y no frena a los demás", async () => {

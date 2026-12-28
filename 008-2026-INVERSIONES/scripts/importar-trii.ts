@@ -13,7 +13,13 @@ import { PrismaClient } from "@prisma/client";
 import { readFileSync, statSync, type Stats } from "node:fs";
 import { basename } from "node:path";
 import { ErrorArgumentosImportarTrii, USO_IMPORTAR_TRII, leerArgumentosImportarTrii, type ArgumentosImportarTrii } from "../src/cli/argumentos-importar-trii";
-import { importarArchivoTrii, MAX_BYTES } from "../src/importacion/trii/importar";
+import { importarArchivoTrii, MAX_BYTES, type ResultadoImportacion } from "../src/importacion/trii/importar";
+
+/** INV-SPEC-28: de los dividendos, cuántos llevan comisión estimada y cuántos no (solo conteos, nunca valores). */
+function textoComisiones(r: ResultadoImportacion): string {
+  if (r.tipo !== "TRII_DIVIDENDOS") return "";
+  return ` · comisión de dividendo: ${r.comisionesEstimadas} estimadas, ${r.comisionesOmitidasFraccion} fracciones sin estimar, ${r.comisionesOmitidasMinimo} bajo el mínimo sin estimar`;
+}
 
 function salirPorUso(mensaje: string, conUso: boolean): never {
   console.error(`❌ ${mensaje}${conUso ? `\n${USO_IMPORTAR_TRII}` : ""}`);
@@ -91,7 +97,7 @@ async function main(): Promise<void> {
     for (const { nombre, contenido } of importables) {
       const r = await importarArchivoTrii(db, { nombreArchivo: nombre, contenido, usuarioId });
       if (r.estado === "CARGADO") {
-        console.log(`✅ ${nombre} · ${r.tipo} · ${r.filasTotal} filas: ${r.filasNuevas} nuevas, ${r.filasRepetidas} repetidas, ${r.instrumentosCreados} instrumentos nuevos`);
+        console.log(`✅ ${nombre} · ${r.tipo} · ${r.filasTotal} filas: ${r.filasNuevas} nuevas, ${r.filasRepetidas} repetidas, ${r.instrumentosCreados} instrumentos nuevos${textoComisiones(r)}`);
       } else {
         rechazados += 1;
         console.log(`❌ ${nombre} · RECHAZADO (nada se guardó) · ${r.errores.length} error(es):`);

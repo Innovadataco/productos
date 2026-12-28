@@ -20,7 +20,11 @@
 # Comandos: importar-trii · registrar-escision · lote-escision · construir-lotes · importar-plan · registrar-fondo ·
 #   importar-certificacion · importar-valores-fondo · importar-precios · conciliar-certificacion ·
 #   corregir-corte-certificacion · registrar-movimiento-fondo · importar-series · importar-decretos ·
-#   registrar-rendimientos-fondo · exportar-hechos-ia · importar-historia · importar-catalogo · recalcular-esperados
+#   registrar-rendimientos-fondo · exportar-hechos-ia · importar-historia · importar-catalogo · recalcular-esperados ·
+#   registrar-comision-dividendos · deshacer-comision-dividendos
+# registrar-comision-dividendos (el CSV del dueño con el neto real de cada dividendo de Trii; --email obligatorio y --aplicar opcional)
+# y deshacer-comision-dividendos (sin archivo; --email y --carga <id> obligatorios y --aplicar opcional): sin --aplicar son ensayo
+# (INV-SPEC-28). Con la autorización directa de Jelk, en persona, como importar-decretos.
 # exportar-hechos-ia (solo lectura, sin archivo ni opciones) devuelve por stdout el JSON de los paquetes de hechos de la
 # IA: «… | ssh … cargar-prod.sh exportar-hechos-ia > <archivo.json>» (este script solo escribe en stderr).
 # recalcular-esperados (sin archivo; --email obligatorio y --aplicar opcional, que lee inv-cargar) recalcula los movimientos esperados de todas las
@@ -46,6 +50,10 @@ COMANDOS_CARGA+=(importar-series importar-decretos)
 
 # Los rendimientos del fondo y su retención (el CSV del dueño; ensayo por defecto): scripts/registrar-rendimientos-fondo.ts.
 COMANDOS_CARGA+=(registrar-rendimientos-fondo)
+
+# El neto real de los dividendos de Trii (INV-SPEC-28; el CSV del dueño, ensayo por defecto) y su deshacer (sin archivo; --carga):
+# los dos son scripts/registrar-comision-dividendos.ts.
+COMANDOS_CARGA+=(registrar-comision-dividendos deshacer-comision-dividendos)
 
 # El export de hechos de la IA (E7), de solo lectura: los paquetes salen por stdout (scripts/exportar-hechos-ia.ts).
 COMANDOS_CARGA+=(exportar-hechos-ia)

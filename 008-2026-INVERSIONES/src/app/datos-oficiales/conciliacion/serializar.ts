@@ -4,7 +4,8 @@
  * - Filas aparte para el total de acciones, cada fondo y el efectivo.
  * - % de diferencia = (A&V − sistema) / |A&V| × 100, el mismo denominador de la tolerancia, en Decimal y con 2 decimales.
  * - El `detalle` se lee con guardas por clave y tipo: si no tiene la forma esperada, no se pinta. En el efectivo (v3),
- *   cuántos rendimientos del fondo contó la caja y el último día, para que se vea si falta alguno.
+ *   cuántos rendimientos del fondo contó la caja y el último día, para que se vea si falta alguno; (v4) cuántas
+ *   comisiones de dividendo de la caja son un estimado con la regla de Trii (INV-SPEC-28), sin cifras del portafolio.
  */
 import { Prisma, type ResultadoConciliacion } from "@prisma/client";
 import { componer } from "@/app/_comun/fecha-dato/componer";
@@ -68,10 +69,20 @@ function rendimientosContados(c: ControlLeido): string[] {
   return [`Rendimientos del fondo contados en la caja: ${n}; el último, del ${ultimo}.`];
 }
 
+/** En el efectivo (v4): cuántas comisiones de dividendo contó la caja con la regla de Trii; mismo criterio de guarda. */
+function comisionesEstimadas(c: ControlLeido): string[] {
+  const d = c.detalle;
+  if (c.tipo !== "EFECTIVO" || !esObjeto(d)) return [];
+  const n = d.comisionesEstimadas;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1) return [];
+  const [cuantas, estimadas] = n === 1 ? ["1 comisión", "estimada"] : [`${n} comisiones`, "estimadas"];
+  return [`Incluye ${cuantas} de dividendo ${estimadas} con la regla de Trii (sin un neto real distinto cargado).`];
+}
+
 function filaMonto(c: ControlLeido, etiqueta: string): FilaMontoVista {
   return {
     id: c.instrumentoId ?? c.tipo, etiqueta, av: texto(c.real), sistema: texto(c.esperado), diferencia: texto(c.diferencia),
-    diferenciaPct: porcentaje(c.diferencia, c.real), estado: estado(c), porque: [...porques([c]), ...rendimientosContados(c)],
+    diferenciaPct: porcentaje(c.diferencia, c.real), estado: estado(c), porque: [...porques([c]), ...rendimientosContados(c), ...comisionesEstimadas(c)],
   };
 }
 

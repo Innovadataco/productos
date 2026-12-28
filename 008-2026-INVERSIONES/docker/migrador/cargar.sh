@@ -5,14 +5,18 @@
 #   - cabecera de EXACTAMENTE 4096 bytes: un argumento por línea, una línea vacía y relleno de líneas vacías. Con
 #     archivo trae --bytes <N> y --sha256 <H>, que se consumen aquí y no pasan al CLI;
 #   - el archivo (importar-trii, importar-plan, importar-certificacion, corregir-corte-certificacion, importar-precios,
-#     importar-valores-fondo, importar-series, importar-decretos, registrar-rendimientos-fondo, importar-historia e
-#     importar-catalogo: los dos últimos, de la historia de la BVC, solo llevan --aplicar);
+#     importar-valores-fondo, importar-series, importar-decretos, registrar-rendimientos-fondo,
+#     registrar-comision-dividendos, importar-historia e importar-catalogo: los dos últimos, de la historia de la BVC, solo llevan
+#     --aplicar);
+#   - `deshacer-comision-dividendos` (INV-SPEC-28) va sin archivo: lleva --email y --carga <id> (obligatorias) y --aplicar
+#     (opcional; sin él, ensayo); el contenedor arma `--deshacer --carga <id> --email <correo> [--aplicar]` para el mismo CLI
+#     que registrar-comision-dividendos;
 #   - `recalcular-esperados` (INV-SPEC-18) va sin archivo: lleva --email (obligatorio; este script lo valida y lo
 #     consume, el CLI no lo recibe) y --aplicar (opcional; sin él, ensayo).
 # Antes de leer nada comprueba que el contenedor no use swap: el temporal vive en el tmpfs /tmp, que con
 # mem = memswap no baja al disco. El archivo queda en un temporal 600 dentro de una carpeta 700 con nombre fijo
 # (trii.csv, ficha.md, certificacion.pdf, precios.csv, valores-fondo.csv, series.csv, decretos.csv o
-# rendimientos-fondo.csv: el nombre real no llega a la base), corre el CLI y lo borra SIEMPRE (trap), también si el
+# rendimientos-fondo.csv o comision-dividendos.csv: el nombre real no llega a la base), corre el CLI y lo borra SIEMPRE (trap), también si el
 # CLI falla o llega una señal. El tmpfs muere con el contenedor. `exportar-hechos-ia` no lleva archivo ni opciones: su
 # CLI (solo lectura) imprime el JSON por stdout, que este script no toca (sus mensajes van a stderr).
 # `exportar-hechos-ia`, `importar-decretos` y `recalcular-esperados` corren con `tsx --conditions=react-server`: sus lectores
@@ -45,6 +49,8 @@ TOPE_VALORES_FONDO=2097152
 TOPE_SERIES=2097152
 TOPE_DECRETOS=1048576
 TOPE_RENDIMIENTOS_FONDO=262144
+# MAX_BYTES_COMISION (src/dividendos/comision/csv.ts): lo compara tests/unit/produccion/cargar-comision-dividendos.test.ts.
+TOPE_COMISION_DIVIDENDOS=262144
 
 NIEGA=64
 falla() {
@@ -70,6 +76,9 @@ case "$comando" in
   importar-series) cli=scripts/importar-series.ts archivo=series.csv tope=$TOPE_SERIES ;;
   importar-decretos) cli=scripts/importar-decretos.ts archivo=decretos.csv tope=$TOPE_DECRETOS condiciones=--conditions=react-server ;;
   registrar-rendimientos-fondo) cli=scripts/registrar-rendimientos-fondo.ts archivo=rendimientos-fondo.csv tope=$TOPE_RENDIMIENTOS_FONDO ;;
+  registrar-comision-dividendos) cli=scripts/registrar-comision-dividendos.ts archivo=comision-dividendos.csv tope=$TOPE_COMISION_DIVIDENDOS ;;
+  # Deshacer una carga de la comisión de dividendos (INV-SPEC-28): sin archivo; el contenedor arma --deshacer.
+  deshacer-comision-dividendos) cli=scripts/registrar-comision-dividendos.ts ;;
   registrar-escision) cli=scripts/registrar-escision.ts ;;
   registrar-fondo) cli=scripts/actualizar-fondo.ts ;;
   registrar-movimiento-fondo) cli=scripts/registrar-movimiento-fondo.ts ;;
@@ -181,6 +190,12 @@ decimal_valido() {
   case "$1" in '' | .* | *. | *[!0-9.]* | *.*.*) return 1 ;; esac
   [ "${#1}" -le "$MAX_DECIMAL" ]
 }
+# El id de una carga de la base (cuid): de 8 a 40 caracteres, solo minúsculas y dígitos (los escribe a mano, sin rangos de
+# locale). El CLI repite la regla (CARGA_RE en src/dividendos/comision/argumentos.ts).
+carga_valida() {
+  case "$1" in '' | *[!0123456789abcdefghijklmnopqrstuvwxyz]*) return 1 ;; esac
+  [ "${#1}" -ge 8 ] && [ "${#1}" -le 40 ]
+}
 # El nombre del fondo: no vacío, sin «-» al inicio (el CLI lo tomaría por una opción), sin caracteres de control y
 # de hasta MAX_NOMBRE_FONDO bytes, contados en C (no dependen del locale ni del shell). Es un tope grueso: el CLI
 # (validarRegistroFondo, en src/fondo/registrar.ts) manda y admite hasta 120 caracteres.
@@ -218,7 +233,7 @@ if [ -n "$archivo" ]; then
         correo="$2"
         shift 2
         ;;
-      importar-plan:--aplicar | importar-decretos:--aplicar | registrar-rendimientos-fondo:--aplicar | importar-historia:--aplicar | importar-catalogo:--aplicar)
+      importar-plan:--aplicar | importar-decretos:--aplicar | registrar-rendimientos-fondo:--aplicar | registrar-comision-dividendos:--aplicar | importar-historia:--aplicar | importar-catalogo:--aplicar)
         [ "$aplicar" = 0 ] || falla "--aplicar repetido"
         aplicar=1
         shift
@@ -244,7 +259,7 @@ if [ -n "$archivo" ]; then
       *:--aplicar) falla "--aplicar no es una opción de $comando" ;;
       *:--crear-dueno) falla "--crear-dueno no se acepta en producción: el dueño lo crea crear-acceso-inicial (orden obligatorio)" ;;
       importar-historia:* | importar-catalogo:*) falla "opción no permitida para $comando (solo se admite --aplicar; sin él, el CLI hace el ensayo)" ;;
-      *) falla "opción no permitida para $comando (se admiten --email; en importar-plan e importar-decretos, --aplicar; en importar-certificacion, --fecha-corte y --fondo; en corregir-corte-certificacion, --fecha-corte y --nueva-fecha-corte; en registrar-rendimientos-fondo, --fondo y --aplicar; en recalcular-esperados, --email y --aplicar)" ;;
+      *) falla "opción no permitida para $comando (se admiten --email; en importar-plan e importar-decretos, --aplicar; en importar-certificacion, --fecha-corte y --fondo; en corregir-corte-certificacion, --fecha-corte y --nueva-fecha-corte; en registrar-rendimientos-fondo, --fondo y --aplicar; en registrar-comision-dividendos, --email y --aplicar; en recalcular-esperados, --email y --aplicar)" ;;
     esac
   done
   case "$comando" in importar-precios | importar-valores-fondo | importar-series | importar-historia | importar-catalogo) ;; *) [ -n "$correo" ] || falla "falta --email <correo-del-dueño>" ;; esac
@@ -283,6 +298,15 @@ if [ -n "$archivo" ]; then
         set -- --archivo "$dir/$archivo" --email "$correo" --fondo "$fondo" --aplicar
       else
         set -- --archivo "$dir/$archivo" --email "$correo" --fondo "$fondo"
+      fi
+      ;;
+    # El neto real de los dividendos de Trii: el CSV con --archivo (comision-dividendos.csv termina en .csv), el correo y --aplicar
+    # solo si vino (sin él, el CLI hace el ensayo). Los valores y qué dividendo toca los decide el CLI.
+    registrar-comision-dividendos)
+      if [ "$aplicar" = 1 ]; then
+        set -- --archivo "$dir/$archivo" --email "$correo" --aplicar
+      else
+        set -- --archivo "$dir/$archivo" --email "$correo"
       fi
       ;;
   esac
@@ -406,6 +430,40 @@ else
     done
     [ -n "$correo" ] || falla "falta --email <correo-del-dueño>"
     if [ "$aplicar" = 1 ]; then set -- --aplicar; else set --; fi
+  fi
+  # deshacer-comision-dividendos: lista blanca propia. --email y --carga OBLIGATORIAS (una vez cada una) y --aplicar opcional (una
+  # vez). El contenedor arma `--deshacer --carga <id> --email <correo> [--aplicar]`: el dueño nunca escribe --deshacer. Ningún
+  # mensaje repite un valor del sobre.
+  if [ "$comando" = deshacer-comision-dividendos ]; then
+    correo=""
+    carga=""
+    aplicar=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --email)
+          [ -z "$correo" ] || falla "--email repetido"
+          if [ $# -lt 2 ] || ! correo_valido "$2"; then falla "--email necesita un correo válido (no una opción)"; fi
+          correo="$2"
+          shift 2
+          ;;
+        --carga)
+          [ -z "$carga" ] || falla "--carga repetido"
+          if [ $# -lt 2 ] || ! carga_valida "$2"; then falla "--carga necesita el id de la carga (de 8 a 40 caracteres, minúsculas y dígitos)"; fi
+          carga="$2"
+          shift 2
+          ;;
+        --aplicar)
+          [ "$aplicar" = 0 ] || falla "--aplicar repetido"
+          aplicar=1
+          shift
+          ;;
+        *) falla "opción no permitida para deshacer-comision-dividendos (se admiten --email, --carga y --aplicar)" ;;
+      esac
+    done
+    [ -n "$correo" ] || falla "falta --email <correo-del-dueño>"
+    [ -n "$carga" ] || falla "falta --carga <id de la carga>"
+    set -- --deshacer --carga "$carga" --email "$correo"
+    [ "$aplicar" = 0 ] || set -- "$@" --aplicar
   fi
   # exportar-hechos-ia: ni opciones ni argumentos (nunca --aplicar: no escribe).
   if [ "$comando" = exportar-hechos-ia ] && [ $# -ne 0 ]; then
