@@ -132,7 +132,7 @@ function hallar(fuentes, origenBase, marca) {
  */
 /**
  * Lo que se siembra y adonde llega HOY: foto.json, monitor.json y /eventos se sirven sin login y ya no llevan texto de sesion, BANDEJA ni commit,
- * asi que esos campos solo llegan al historial privado (estado) o, el TABLERO y las programadas, al monitor. `origenes: []` = no llega a ninguna
+ * asi que esos campos solo llegan al historial privado (estado) (el TABLERO y las programadas tampoco llegan ya al monitor). `origenes: []` = no llega a ninguna
  * fuente: la prueba afirma que la marca no aparece en foto, monitor ni /eventos (con o sin la opcion).
  */
 const SEMBRADOS = Object.freeze([
@@ -145,8 +145,8 @@ const SEMBRADOS = Object.freeze([
   { campo: 'Bash con detalle', marca: 'mkdt', origenes: [], minus: true, mayus: false },
   { campo: 'objetivo de ssh', marca: 'mkss', origenes: [], minus: true, mayus: false },
   { campo: 'objetivo de correo (y ahora.objetivo)', marca: 'mkgm', origenes: [], minus: true, mayus: false },
-  { campo: 'fila del TABLERO', marca: 'mktb', origenes: ['monitor'], minus: true, mayus: false },
-  { campo: 'displayName de una programada', marca: 'mkpr', origenes: ['monitor'], minus: true, mayus: false },
+  { campo: 'fila del TABLERO', marca: 'mktb', origenes: [], minus: true, mayus: false },
+  { campo: 'displayName de una programada', marca: 'mkpr', origenes: [], minus: true, mayus: false },
   { campo: 'historial del monitor sembrado', marca: 'mkhs', origenes: ['historial'], minus: true, mayus: true },
 ]);
 const PUBLICOS = Object.freeze(['foto', 'monitor', 'sse']);
@@ -394,13 +394,13 @@ test('no-fuga (a): la limpieza no cambia la forma: las mismas rutas en foto.json
 
 // ---------------------------------------------------------------- (b) la mutacion: sin la opcion se pone roja
 
-test('no-fuga (b) MUTACION: el MISMO escenario SIN la opcion filtra en monitor (TABLERO, programadas) e historial; foto y /eventos ya no llevan texto', async (t) => {
+test('no-fuga (b) MUTACION: el MISMO escenario SIN la opcion filtra solo en el historial privado; foto, monitor y /eventos ya no llevan texto', async (t) => {
   const m = await principal(false);
   assert.equal(m.r.ok, true);
   const fugas = apariciones(fuentesDe(m.salida));
   t.diagnostic(['foto', 'monitor', 'historial', 'sse'].map((o) => `${o}=${total(fugas, o)}`).join(' '));
-  for (const origen of ['monitor', 'historial']) assert.ok(total(fugas, origen) > 0, `sin la opcion, ${origen} deberia filtrar`);
-  for (const origen of ['foto', 'sse']) assert.equal(total(fugas, origen), 0, `${origen} no lleva texto de sesion: no filtra ni sin la opcion`);
+  assert.ok(total(fugas, 'historial') > 0, 'sin la opcion, historial deberia filtrar');
+  for (const origen of ['foto', 'monitor', 'sse']) assert.equal(total(fugas, origen), 0, `${origen} no lleva texto de sesion: no filtra ni sin la opcion`);
   assert.ok(fugas.some((h) => h.tipo === 'valor'), 'hay textos con el nombre');
 });
 

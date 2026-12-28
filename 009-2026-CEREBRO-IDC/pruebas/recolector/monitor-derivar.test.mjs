@@ -109,10 +109,11 @@ test('contadores: SIN marca DECIDE es null (sin dato), nunca 0, aunque la BANDEJ
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
 
-test('TABLERO: las filas de desarrollo toman titulo y fecha de su fila; las demas llevan id por area, sin etapa; las de [008] se descartan', () => {
+test('TABLERO: las filas de desarrollo toman la fecha de su fila y su titulo fijo; las demas llevan id por area, sin etapa; las de [008] se descartan', () => {
   const m = derivar({}, TABLERO);
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', 'i1', 'c1', 'c2', 'v1']);
-  assert.deepEqual([fila(m, '009').titulo, fila(m, '009').fecha, fila(m, '002').titulo, fila(m, '008').titulo], ['Cerebro de la fila', '2027-01-10', 'Protección Infantil', 'Inversiones']);
+  assert.deepEqual([fila(m, '009').titulo, fila(m, '009').fecha, fila(m, '002').titulo, fila(m, '008').titulo], ['Cerebro IDC', '2027-01-10', 'Protección Infantil', 'Inversiones']); // el titulo es el de la lista fija: el texto del TABLERO no sale
+  assert.equal(JSON.stringify(m).includes('Cerebro de la fila'), false);
   assert.deepEqual([fila(m, 'c2').area, fila(m, 'c2').estado, fila(m, 'c2').codigo, fila(m, 'c2').etapa, fila(m, 'c2').ahora], ['CGR', 'EN_CURSO', '', { valor: null, origen: 'sin_dato' }, null]);
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
@@ -239,7 +240,7 @@ test('eventos: a lo sumo 300, los mas nuevos; los titulos se cortan a 300 y lo l
   const { monitor, historial } = derivarMonitor({ leidos: entrada, tablero: [{ ...TABLERO[1], titulo: largo }], ahoraMs: AHORA });
   assert.equal(monitor.eventos[0].titulo, null, 'el evento no lleva titulo');
   assert.equal(historial[0].titulo.length, TOPE_TITULO, 'el historial privado conserva el tope');
-  assert.equal(fila(monitor, 'i1').titulo.length, 300);
+  assert.equal(fila(monitor, 'i1').titulo, null, 'el titulo de una fila IDC fuera de la lista fija no sale');
   assert.equal(JSON.stringify(entrada), antes);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
 });
@@ -296,7 +297,7 @@ test('numero-ano de contrato: se quita de titulos de commits, mensajes y filas; 
     historial: [{ tipo: 'MENSAJE', de: 'lider', para: 'fabrica_cerebro', texto: 'Plan 2026-2030 y estudio 12-2026', detalle: null, ms: AHORA - MINUTO_MS }],
   }, [{ ...TABLERO[1], titulo: 'A 7-2025 y B 99-2024' }]);
   assert.deepEqual(r.monitor.eventos.map((e) => e.titulo), [null, null]);
-  assert.equal(fila(r.monitor, 'i1').titulo, 'A y B');
+  assert.equal(fila(r.monitor, 'i1').titulo, null, 'el titulo de la fila no sale; la mascara del numero-ano queda en commits y mensajes');
   assert.deepEqual(r.historial.map((e) => e.titulo).sort(), ['Contrato de ejemplo', 'Plan 2026-2030 y estudio']);
 });
 

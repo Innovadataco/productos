@@ -5,11 +5,14 @@ import { derivarProgramadas, PROGRAMADAS_SIN_DATO } from '../../recolector/monit
 import { derivarMonitor } from '../../recolector/monitor.mjs';
 import { validarMonitor, validarProgramada } from '../../sitio/esquema/validar-monitor.mjs';
 import { congelar } from '../../recolector/resultado.mjs';
-import { MONITOR_PROGRAMADAS_MAX, MONITOR_TOPE_HERRAMIENTA } from '../../sitio/esquema/monitor-esquema.mjs';
+import { MONITOR_PROGRAMADAS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
+import { NOMBRES_PROGRAMADAS } from '../../sitio/esquema/herramientas.mjs';
 
 /** 2027-01-15 10:00 en Bogota (viernes). */
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const CLAVES = ['activa', 'cron', 'estado', 'nombre', 'proxima', 'ultima'];
+// El nombre sale solo de la lista blanca (o «tarea n», n = posicion tras ordenar por el nombre real) y el cron solo si es de formato cerrado.
+const CONOCIDA = NOMBRES_PROGRAMADAS[1];
 
 const app = (extra = {}) => ({ displayName: 'Tarea inventada', cronExpression: '0 7 * * 1-5', enabled: true, lastRunAt: '2027-01-15T07:03:00-05:00', ...extra });
 const fila = (extra = {}) => ({
@@ -26,7 +29,7 @@ test('app: una tarea con ultima corrida sale OK, con su proxima en hora de Bogot
   assert.equal(resto.length, 0);
   assert.deepEqual(Object.keys(p).sort(), CLAVES);
   assert.deepEqual({ ...p }, {
-    nombre: 'Tarea inventada', cron: '0 7 * * 1-5', activa: true, ultima: '2027-01-15T07:03-05:00', proxima: '2027-01-18T07:00-05:00', estado: 'OK',
+    nombre: 'tarea 1', cron: '0 7 * * 1-5', activa: true, ultima: '2027-01-15T07:03-05:00', proxima: '2027-01-18T07:00-05:00', estado: 'OK',
   });
 });
 
@@ -40,57 +43,57 @@ test('app: una tarea inactiva no tiene proxima y su ultima corrida se conserva',
   assert.deepEqual([p.activa, p.proxima, p.estado, p.ultima], [false, null, 'OK', '2027-01-15T07:03-05:00']);
 });
 
-test('app: una expresion invalida deja la fila con la expresion tal cual y proxima null', () => {
-  for (const malo of ['cada rato', '61 * * * *', '* * * *', '@daily', '']) {
+test('app: una expresion invalida deja la fila con cron null (el texto no sale) y proxima null; una de formato valido pero fuera de rango sale tal cual', () => {
+  for (const malo of ['cada rato', '* * * *', '@daily', '', 'texto libre de la sesion']) {
     const r = deApp(app({ cronExpression: malo }));
     assert.equal(r.length, 1, malo);
-    assert.deepEqual([r[0].cron, r[0].proxima, r[0].activa], [malo, null, true], malo);
+    assert.deepEqual([r[0].cron, r[0].proxima, r[0].activa], [null, null, true], malo);
   }
+  const [fuera] = deApp(app({ cronExpression: '61 * * * *' }));
+  assert.deepEqual([fuera.cron, fuera.proxima], ['61 * * * *', null]);
 });
 
-test('app: el nombre pasa por las mascaras (un UUID sale «[conector]») y por el tope de 80', () => {
-  const [p] = deApp(app({ displayName: `Tarea ${uuid('a')} y ${uuid('b')}` }));
-  assert.equal(p.nombre, 'Tarea [conector] y [conector]');
-  const [largo] = deApp(app({ displayName: 'x'.repeat(200) }));
-  assert.equal(largo.nombre.length, MONITOR_TOPE_HERRAMIENTA);
-  assert.ok(largo.nombre.endsWith('…'));
-  const [ruta] = deApp(app({ displayName: 'Respaldo de /Users/inventado/datos' }));
-  assert.equal(ruta.nombre, 'Respaldo de [ruta]');
+test('app: un nombre fuera de la lista blanca sale «tarea n» (ni UUID, ni ruta, ni texto largo llegan) y uno de la lista sale tal cual', () => {
+  for (const displayName of [`Tarea ${uuid('a')} y ${uuid('b')}`, 'x'.repeat(200), 'Respaldo de /Users/inventado/datos']) {
+    const r = deApp(app({ displayName }));
+    assert.deepEqual(r.map((p) => p.nombre), ['tarea 1'], displayName);
+    assert.equal(JSON.stringify(r).includes('inventado'), false);
+  }
+  assert.deepEqual(deApp(app({ displayName: CONOCIDA })).map((p) => p.nombre), [CONOCIDA]);
 });
 
-test('app: una expresion de mas de 80 caracteres se corta a 80 y no tiene proxima', () => {
+test('app: una expresion de mas de 80 caracteres no sale (cron null) y no tiene proxima', () => {
   const [p] = deApp(app({ cronExpression: `${Array.from({ length: 70 }, (_, i) => i % 60).join(',')} * * * *` }));
-  assert.equal(p.cron.length, 80);
+  assert.equal(p.cron, null);
   assert.equal(p.proxima, null);
 });
 
 test('app: las filas que nombran a Inversiones (008, Inv, Inversiones) no salen, y las demas si', () => {
   const nombres = ['Revision 008 diaria', 'Cierre inv semanal', 'Reporte de Inversiones', 'inversion nocturna', 'Respaldo investigacion'];
   const r = deApp(...nombres.map((displayName) => app({ displayName })));
-  assert.deepEqual(r.map((p) => p.nombre), ['Respaldo investigacion']);
+  assert.deepEqual(r.map((p) => p.nombre), ['tarea 1']); // solo la ultima sale, y sin su nombre
 });
 
 test('app: una tarea con datos que no son de la forma no tumba a las demas', () => {
   const r = deApp(app({ displayName: 'Buena A' }), null, 5, app({ displayName: 123 }), app({ displayName: '\u200b' }), app({ displayName: 'Buena B' }));
-  assert.deepEqual(r.map((p) => p.nombre), ['Buena A', 'Buena B']);
+  assert.deepEqual(r.map((p) => p.nombre), ['tarea 1', 'tarea 2']);
 });
 
 test('orden y tope: primero las de la app, luego las de launchd, cada grupo por nombre, y a lo sumo 100', () => {
   const r = derivarProgramadas({
-    app: [app({ displayName: 'Zeta' }), app({ displayName: 'Alfa' })],
-    launchd: { filas: [fila({ etiqueta: 'omega' }), fila({ etiqueta: 'beta' })], estados: null },
+    app: [app({ displayName: 'Zeta', cronExpression: '1 * * * *' }), app({ displayName: 'Alfa', cronExpression: '2 * * * *' })],
+    launchd: { filas: [fila({ etiqueta: 'omega', intervaloS: 3, calendarios: [] }), fila({ etiqueta: 'beta', intervaloS: 2, calendarios: [] })], estados: null },
   }, AHORA);
-  assert.deepEqual(r.map((p) => p.nombre), ['Alfa', 'Zeta', 'beta', 'omega']);
+  // el orden se ve por el cron (el nombre ya no sale): Alfa, Zeta, beta, omega
+  assert.deepEqual(r.map((p) => p.cron), ['2 * * * *', '1 * * * *', 'cada 2 s', 'cada 3 s']);
+  assert.deepEqual(r.map((p) => p.nombre), ['tarea 1', 'tarea 2', 'tarea 3', 'tarea 4']);
   const sufijo = (i) => `${String.fromCharCode(97 + Math.floor(i / 10))}${i % 10}`; // a0..h9, sin «008»
   const muchas = derivarProgramadas({
     app: Array.from({ length: 80 }, (_, i) => app({ displayName: `App ${sufijo(i)}` })),
     launchd: { filas: Array.from({ length: 80 }, (_, i) => fila({ etiqueta: `l-${sufijo(i)}` })), estados: null },
   }, AHORA);
   assert.equal(muchas.length, MONITOR_PROGRAMADAS_MAX);
-  assert.equal(muchas[0].nombre, 'App a0');
-  assert.equal(muchas[79].nombre, 'App h9');
-  assert.equal(muchas[80].nombre, 'l-a0');
-  assert.equal(muchas[99].nombre, 'l-b9');
+  assert.deepEqual([muchas[0].nombre, muchas[79].nombre, muchas[80].nombre, muchas[99].nombre], ['tarea 1', 'tarea 80', 'tarea 81', 'tarea 100']);
 });
 
 test('la salida va congelada, no cambia la entrada y es determinista', () => {
@@ -123,7 +126,7 @@ test('launchd: un calendario de las 06:30 sale «30 6 * * *» y su proxima es la
   const [p] = deLaunchd([fila()], new Map([['ejemplo-diaria', 0]]));
   assert.deepEqual(Object.keys(p).sort(), CLAVES);
   assert.deepEqual({ ...p }, {
-    nombre: 'ejemplo-diaria', cron: '30 6 * * *', activa: true, ultima: null, proxima: '2027-01-16T06:30-05:00', estado: 'OK',
+    nombre: 'tarea 1', cron: '30 6 * * *', activa: true, ultima: null, proxima: '2027-01-16T06:30-05:00', estado: 'OK',
   });
 });
 
@@ -139,7 +142,7 @@ test('launchd: el estado sale del codigo de launchctl (0 OK; otro, incluido nega
   const estados = new Map([['a-cero', 0], ['b-uno', 1], ['c-senal', -9], ['d-grande', 78]]);
   const filas = ['a-cero', 'b-uno', 'c-senal', 'd-grande', 'e-ausente'].map((etiqueta) => fila({ etiqueta }));
   assert.deepEqual(deLaunchd(filas, estados).map((p) => [p.nombre, p.estado, p.activa]), [
-    ['a-cero', 'OK', true], ['b-uno', 'FALLO', true], ['c-senal', 'FALLO', true], ['d-grande', 'FALLO', true], ['e-ausente', 'SIN_DATO', false],
+    ['tarea 1', 'OK', true], ['tarea 2', 'FALLO', true], ['tarea 3', 'FALLO', true], ['tarea 4', 'FALLO', true], ['tarea 5', 'SIN_DATO', false],
   ]);
   assert.deepEqual(deLaunchd(filas.slice(0, 2), null).map((p) => [p.estado, p.activa]), [['SIN_DATO', true], ['SIN_DATO', true]]);
 });
@@ -162,6 +165,7 @@ test('launchd: varias entradas se unen con « · », la proxima es la menor y lo
   assert.ok(largo.cron.length <= 80, String(largo.cron.length));
   assert.ok(largo.cron.startsWith('0 23 15 12 * · 1 23 15 12 *'));
   assert.ok(!largo.cron.endsWith(' · ') && !largo.cron.endsWith('…'));
+  assert.equal(validarProgramada(largo).ok, true, 'las entradas unidas son cron valido');
   assert.equal(largo.proxima, '2027-12-15T23:00-05:00');
 });
 
@@ -183,7 +187,7 @@ test('launchd: dia de la semana, mes y domingo como 7 salen como cron y calculan
 
 test('launchd: una etiqueta que nombra a Inversiones no sale', () => {
   const filas = ['inv-reporte', 'cierre-008', 'ejemplo-diaria'].map((etiqueta) => fila({ etiqueta }));
-  assert.deepEqual(deLaunchd(filas).map((p) => p.nombre), ['ejemplo-diaria']);
+  assert.deepEqual(deLaunchd(filas).map((p) => p.nombre), ['tarea 1']); // sale solo la buena, y sin su nombre
 });
 
 test('la salida completa dentro de monitor.json pasa validarMonitor y ninguna fila trae id', () => {
@@ -212,16 +216,17 @@ test('derivarMonitor sin programadas las deja sin dato (null) y con fuentes leid
   assert.equal(validarMonitor(JSON.stringify(leidas)).ok, true);
 });
 
-test('el validador es la ultima guarda: una fila que el filtro del nombre deja pasar pero el validador rechaza (008 pegado a una letra) no sale, y la buena si', () => {
+test('el validador es la ultima guarda: lo que sale ya valida (nombre de la lista o «tarea n»), y un 008 pegado a una letra en el nombre real no llega', () => {
   const r = derivarProgramadas({
     app: [app({ displayName: 'Tarea a008' }), app({ displayName: 'Tarea buena' })],
     launchd: { filas: [fila({ etiqueta: 'job008' }), fila({ etiqueta: 'ejemplo-buena' })], estados: null },
   }, AHORA);
-  assert.deepEqual(r.map((p) => p.nombre), ['Tarea buena', 'ejemplo-buena']);
+  assert.deepEqual(r.map((p) => p.nombre), ['tarea 1', 'tarea 2', 'tarea 3', 'tarea 4']);
+  assert.equal(JSON.stringify(r).includes('008'), false);
   for (const p of r) assert.equal(validarProgramada(p).ok, true, p.nombre);
   const leidos = { bandeja: [], historial: [], commits: { commits: [] }, despliegues: [], sesiones: { registros: [], mensajes: [], actividad: {} } };
   const { monitor } = derivarMonitor({ leidos: congelar(leidos), programadas: { app: [app({ displayName: 'Tarea a008' }), app({ displayName: 'Tarea buena' })], launchd: { filas: [], estados: null } }, ahoraMs: AHORA });
-  assert.deepEqual(monitor.programadas.map((p) => p.nombre), ['Tarea buena']);
+  assert.deepEqual(monitor.programadas.map((p) => p.nombre), ['tarea 1', 'tarea 2']);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
 });
 
@@ -232,10 +237,10 @@ test('nombraReservado mira el nombre ORIGINAL: un «inv» o «Inversiones» que 
     app: [app({ displayName: cola('inv') }), app({ displayName: cola('Inversiones') }), app({ displayName: cola('008') }), app({ displayName: 'Tarea buena' })],
     launchd: { filas: [fila({ etiqueta: cola('inv') }), fila({ etiqueta: cola('008') }), fila({ etiqueta: 'ejemplo-buena' })], estados: null },
   }, AHORA);
-  assert.deepEqual(r.map((p) => p.nombre), ['Tarea buena', 'ejemplo-buena']);
-  // el validador por si solo NO las rechaza una vez cortadas: por eso nombraReservado hace falta
+  assert.deepEqual(r.map((p) => p.nombre), ['tarea 1', 'tarea 2']); // solo las dos buenas, y sin su nombre
+  // el nombre cortado ya no valida por si solo (no es de la lista): el filtro por el nombre original sigue siendo la guarda de 008 antes de renombrar
   const cortado = `${'x'.repeat(79)}…`;
-  assert.equal(validarProgramada({ nombre: cortado, cron: '0 7 * * *', activa: true, ultima: null, proxima: null, estado: 'SIN_DATO' }).ok, true);
+  assert.equal(validarProgramada({ nombre: cortado, cron: '0 7 * * *', activa: true, ultima: null, proxima: null, estado: 'SIN_DATO' }).ok, false);
 });
 
 test('launchd: una fila truncada (el plist traia mas de 20 entradas) no calcula proxima, pero conserva el resto', () => {

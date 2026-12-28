@@ -75,7 +75,7 @@ test('[008]: su objetivo es siempre null (CONDICION); rol y herramienta si caben
 test('un titulo de evento u objetivo que nombra 008 es CONDICION; 1008 o 0089 no son 008', () => {
   assert.equal(codigo(monitor({ evento: { titulo: 'Revisar inv-008 hoy' } })), 'CONDICION');
   assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'gh', objetivo: 'PR 008', origen: 'dato' } } })), 'CONDICION');
-  assert.equal(validar(monitor({ proyecto: { titulo: 'Item 1008 y 0089' } })).ok, true);
+  assert.equal(codigo(monitor({ proyecto: { titulo: 'Item 1008 y 0089' } })), 'CONDICION', 'el titulo de IDC es solo el de la lista fija de su codigo: ningun otro texto, ni limpio');
   assert.equal(codigo(monitor({ evento: { titulo: 'Item 1008 y 0089' } })), 'CONDICION', 'un evento MENSAJE ya no lleva titulo, ni uno limpio');
 });
 
@@ -86,7 +86,7 @@ test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y 
     assert.equal(codigo(monitor({ proyecto: { titulo: t } })), 'CONDICION', t);
     assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta: 'h', objetivo: t, origen: 'dato' } } })), 'CONDICION', t);
   }
-  assert.equal(validar(monitor({ proyecto: { titulo: 'Item abcdef y 1234567 y invitado' } })).ok, true, 'ni hex sin cifra, ni numero, ni invitado');
+  assert.equal(codigo(monitor({ proyecto: { titulo: 'Item abcdef y 1234567 y invitado' } })), 'CONDICION', 'tampoco un texto limpio: no es el titulo de la lista');
   const inv = monitor();
   inv.proyectos = inv.proyectos.map((p) => (p.area === 'INV' || p.id === '008' ? { ...p, titulo: 'Inversiones' } : p));
   assert.equal(validar(inv).ok, true);
@@ -101,7 +101,7 @@ test('SESION_MSG lleva titulo null: con titulo es CONDICION', () => {
 });
 
 test('topes de largo: titulo de 300 pasa, de 301 da RANGO (evento, proyecto, objetivo); herramienta de 81 da RANGO', () => {
-  assert.equal(validar(monitor({ proyecto: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })).ok, true);
+  assert.equal(codigo(monitor({ proyecto: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })), 'CONDICION', 'el titulo de IDC ya no es libre: el tope de la forma sigue por encima');
   assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(MONITOR_TOPE_TEXTO) } })), 'CONDICION', 'el evento ya no lleva titulo: el tope de la forma sigue por encima');
   assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(301) } })), 'RANGO');
   assert.equal(codigo(monitor({ proyecto: { titulo: 'x'.repeat(301) } })), 'RANGO');
@@ -291,7 +291,7 @@ test('PROGRAMADA: el nombre y el cron pasan por el filtro de texto (008/inv/inve
   assert.equal(validar(con({})).ok, true);
   for (const nombre of ['Respaldo inv', 'Respaldo 008', 'Cierre de Inversiones', '/Users/x/y', 'revisa ~/otra/ruta', 'tarea a1b2c3d4e5f6']) assert.equal(codigo(con({ nombre })), 'CONDICION', nombre);
   for (const cron of ['/Users/x/y', '/private/tmp/z']) assert.equal(codigo(con({ cron })), 'CONDICION', cron);
-  assert.equal(validar(con({ nombre: 'Parte de fábrica abcdef y 1234567' })).ok, true, 'ni hex sin cifra ni numero');
+  assert.equal(codigo(con({ nombre: 'Parte de fábrica abcdef y 1234567' })), 'CONDICION', 'un nombre fuera de la lista blanca no sale, ni limpio');
 });
 
 test('validarProgramada: acepta una fila del fixture y rechaza campo de mas, lista, formato y filtro de texto', () => {

@@ -7,12 +7,12 @@ import { analizar } from './json-estricto.mjs';
 import { esGenerada } from './esquema.mjs';
 import { FORMATOS_FECHA } from './fecha-bogota.mjs';
 import { contieneSesion, tokensCuadra } from './validar-por-rol.mjs';
-import { esHerramientaAhora, esObjetivoPublico } from './herramientas.mjs';
+import { esHerramientaAhora, esObjetivoPublico, esNombreProgramada, esCronPublico } from './herramientas.mjs';
 import {
   MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
   LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES,
-  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE,
+  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE, TITULO_FIJO,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -106,14 +106,13 @@ const EVENTO_MONITOR = objeto({
 
 const PROGRAMADA = objeto({
   nombre: libre(MONITOR_TOPE_HERRAMIENTA),
-  cron: libre(MONITOR_TOPE_HERRAMIENTA),
+  cron: libre(MONITOR_TOPE_HERRAMIENTA, true),
   activa: hoja('booleano'),
   ultima: formato('iso', true),
   proxima: formato('iso', true),
   estado: lista('estado_programada'),
 }, (p) => {
-  sin008(p.nombre);
-  textoSeguro(p.cron);
+  if (!esNombreProgramada(p.nombre) || (p.cron !== null && !esCronPublico(p.cron))) rechazar('CONDICION'); // lista blanca de nombres y cron cerrado
 });
 
 /** La etapa y su origen van juntos: sin dato, inferida (PLAN, CONSTRUYE, REVISION) o dato (INTEGRA, DESPLIEGUE); DESPLIEGUE solo en 009. */
@@ -153,7 +152,7 @@ const PROYECTO = objeto({
   revisarEtapa(p);
   revisarAhora(p);
   if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '')) rechazar('CONDICION');
-  if (p.area !== 'IDC' && p.area !== 'INV' && p.titulo !== null) rechazar('CONDICION'); // lista blanca: solo IDC e INV llevan titulo
+  if (p.area !== 'INV' && p.titulo !== null && (p.area !== 'IDC' || p.titulo !== TITULO_FIJO[/^\[([0-9]{3})\]$/.exec(p.codigo)?.[1]])) rechazar('CONDICION'); // lista blanca: IDC solo el titulo fijo de su codigo; INV, su etiqueta
   textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
 });
 

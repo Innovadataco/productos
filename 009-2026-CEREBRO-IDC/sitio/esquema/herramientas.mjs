@@ -75,6 +75,23 @@ export const ROL_OTRAS = 'Otras';
 /** Nombres que puede llevar un campo de rol del monitor (`de`, `para`, `ahora.rol`): los de rol y `Otras` (alertas de consumo). */
 export const NOMBRES_ROL_MONITOR = congelar([...NOMBRES_ROL, ROL_OTRAS]);
 
+/**
+ * Nombres de las tareas programadas que pueden salir en `monitor.json`: UNA sola lista, fija en el codigo (el `displayName` de una
+ * tarea lo escribe una sesion). Cualquier otro nombre sale `tarea n` (n = posicion, desde 1).
+ */
+export const NOMBRES_PROGRAMADAS = congelar(['Auditoría IDC (software + ODIN)', 'Parte diario de fábrica']);
+
+const RE_TAREA_N = /^tarea [1-9][0-9]{0,2}$/;
+const CAMPO_CRON = '[0-9*,/-]{1,24}';
+const CRON_5 = `${CAMPO_CRON}(?: ${CAMPO_CRON}){4}`;
+const RE_CRON_PUBLICO = new RegExp(`^(?:${CRON_5}(?: · ${CRON_5})*|cada [0-9]{1,6} (?:s|min|h))$`);
+
+/** ¿Es el nombre de una programada que puede salir: uno de la lista fija o `tarea n`? @param {unknown} v @returns {boolean} */
+export const esNombreProgramada = (v) => typeof v === 'string' && (NOMBRES_PROGRAMADAS.includes(v) || RE_TAREA_N.test(v));
+
+/** ¿Es un cron que puede salir: 5 campos cron (uno o varios unidos con « · », como los calendarios de launchd) o «cada N s|min|h»? @param {unknown} v @returns {boolean} */
+export const esCronPublico = (v) => typeof v === 'string' && RE_CRON_PUBLICO.test(v);
+
 /** Herramientas de Claude Code (nombres fijos del producto). */
 export const HERRAMIENTAS_CLAUDE = conjunto(
   'Bash', 'Read', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit', 'Grep', 'Glob', 'Agent', 'Task', 'Skill', 'SendMessage', 'TodoWrite',

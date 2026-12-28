@@ -274,15 +274,15 @@ test('compuertaMonitor con limpiaNombre y el validador real: ninguna variante sa
     assert.equal(limpia.visto.historial.length, 1);
     assert.deepEqual(conNombre(limpia.visto.historial), [], 'el historial que se guarda ya va limpio');
   }
-  // monitor.json se sirve sin login: las claves que aun pueden traer el nombre sembrado son solo el titulo de una fila IDC y el nombre/cron de una tarea programada
-  for (const r of claves) assert.ok(/\/(titulo|nombre|cron)$/.test(r), `clave inesperada: ${r}`);
+  // monitor.json se sirve sin login y ya no tiene texto libre (titulo de IDC por lista fija, programadas por lista blanca): el nombre sembrado no llega a ninguna clave, ni sin limpiar
+  assert.deepEqual([...claves], []);
 });
 
 test('compuertaMonitor: un texto de largo igual al tope con el nombre al final se sigue entregando, limpio', async () => {
   const tope = { titulo: alTope(MONITOR_TOPE_TEXTO), herramienta: alTope(MONITOR_TOPE_HERRAMIENTA) };
   const sin = await correrMonitor({ tope });
   assert.equal(sin.r.ok, true, 'el tope exacto es valido sin limpiar');
-  assert.ok(conNombre(sin.monitor).length >= 1, 'sin limpiar, el nombre llega al menos por el titulo de la fila IDC');
+  assert.equal(conNombre(sin.monitor).length, 0, 'el monitor no tiene texto libre: el nombre no llega ni sin limpiar');
   const { r, monitor } = await correrMonitor({ tope, extra: { limpiaNombre: LIMPIA } });
   assert.equal(r.ok, true);
   assert.deepEqual(conNombre(monitor), []);

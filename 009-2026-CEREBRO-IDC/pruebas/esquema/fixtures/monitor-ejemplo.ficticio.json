@@ -98,7 +98,7 @@
    "id": "i1",
    "codigo": "",
    "area": "IDC",
-   "titulo": "Negocio de ejemplo A",
+   "titulo": null,
    "estado": "CERRADO",
    "fecha": "2026-12-13",
    "agentes": 0,
@@ -112,7 +112,7 @@
    "id": "i2",
    "codigo": "",
    "area": "IDC",
-   "titulo": "Contrato de ejemplo B",
+   "titulo": null,
    "estado": "ESPERA",
    "fecha": "2026-12-15",
    "agentes": 0,
@@ -267,7 +267,7 @@
    "estado": "OK"
   },
   {
-   "nombre": "odin-sync",
+   "nombre": "tarea 2",
    "cron": "0 * * * *",
    "activa": true,
    "ultima": "2026-12-17T23:00:00-05:00",
@@ -275,7 +275,7 @@
    "estado": "OK"
   },
   {
-   "nombre": "Respaldo de ejemplo",
+   "nombre": "tarea 3",
    "cron": "0 3 * * 0",
    "activa": true,
    "ultima": "2026-12-13T03:00:00-05:00",

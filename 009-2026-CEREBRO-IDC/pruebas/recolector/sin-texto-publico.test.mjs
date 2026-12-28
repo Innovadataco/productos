@@ -9,6 +9,9 @@ import path from 'node:path';
 import { recolectar, dependenciasReales } from '../../recolector/recolectar.mjs';
 import { crearGit } from '../../recolector/git.mjs';
 import { derivarMonitor } from '../../recolector/monitor.mjs';
+import { derivarProgramadas } from '../../recolector/monitor-programadas.mjs';
+import { NOMBRES_PROGRAMADAS } from '../../sitio/esquema/herramientas.mjs';
+import { TITULO_FIJO } from '../../sitio/esquema/monitor-esquema.mjs';
 import { leerDetalle } from '../../recolector/integraciones.mjs';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
@@ -187,7 +190,7 @@ test('esquema monitor: eventos[].titulo solo en CONSUMO_ANORMAL (plantilla) y DE
 
 test('esquema monitor: proyectos[].titulo con texto fuera de IDC/INV se rechaza (CGR con null se acepta)', () => {
   const area = (a, titulo) => validarMonitor(monitorCon((m) => ({ ...m, proyectos: [{ ...m.proyectos.find((p) => p.area === 'IDC' && p.id === 'i1'), area: a, titulo }], eventos: [] }))).ok;
-  assert.equal(area('IDC', 'Negocio inventado'), true);
+  assert.equal(area('IDC', 'Negocio inventado'), false, 'IDC solo con el titulo fijo de su codigo (ver la prueba de la lista fija)');
   assert.equal(area('CGR', null), true);
   assert.equal(area('CGR', 'MARCA-AREA-7Q'), false);
   assert.equal(area('IDC', null), true);
@@ -207,7 +210,7 @@ test('esquema monitor: proyectos[].ahora.herramienta y objetivo de lista cerrada
 });
 
 // ---- area desconocida: lista blanca ----
-test('monitor: solo IDC e INV conservan su titulo; CGR y cualquier otra area salen con titulo null', () => {
+test('monitor: solo INV (su categoria) conserva titulo del TABLERO; IDC sale con el titulo fijo de su codigo o null; CGR y cualquier otra area, null', () => {
   const leidos = { sesiones: { registros: [], actividad: {}, mensajes: [] }, commits: { commits: [] }, bandeja: [], historial: [], despliegues: [] };
   const fila = (area, titulo) => ({ area, codigo: '', titulo, estado: 'EN_CURSO', fecha: null });
   const { monitor } = derivarMonitor({
@@ -216,7 +219,7 @@ test('monitor: solo IDC e INV conservan su titulo; CGR y cualquier otra area sal
   });
   const por = (a) => monitor.proyectos.filter((p) => p.area === a).map((p) => p.titulo);
   assert.deepEqual(por('INV'), ['Ahorro 1']);
-  assert.ok(por('IDC').includes('Negocio inventado'));
+  assert.deepEqual(por('IDC').filter((t) => t !== null && t !== 'Inversiones' && !Object.values(TITULO_FIJO).includes(t)), [], 'ningun titulo del TABLERO');
   assert.deepEqual(por('CGR'), [null]);
   assert.equal(JSON.stringify(monitor).includes('MARCA'), false);
   assert.deepEqual(monitor.proyectos.filter((p) => !['IDC', 'INV', 'CGR'].includes(p.area)).map((p) => p.titulo), [null]);
@@ -276,4 +279,56 @@ for (const campo of ['de', 'para']) {
 test('esquema monitor: proyectos[].ahora.rol solo nombre de rol de la lista cerrada o null', () => {
   for (const ok of [...Object.values(NOMBRE_ROL), null]) assert.equal(monitorConAhora(ok), true, String(ok));
   for (const mal of ['MARCA-ROL-7Q', 'sesion s-dev', 'Otras', 'desarrollo_cerebro']) assert.equal(monitorConAhora(mal), false, mal);
+});
+
+// ---- decision de Fabrica (security A1 y A2): titulo de IDC por lista fija por codigo; programadas por lista blanca ----
+const PAGO_HOSTIL = 'Pago 450.000 a proveedor';
+const LEIDOS_VACIOS = { sesiones: { registros: [], actividad: {}, mensajes: [] }, commits: { commits: [] }, bandeja: [], historial: [], despliegues: [] };
+const proyectoCon = (cambio) => validarMonitor(monitorCon((m) => ({
+  ...m, eventos: [], proyectos: m.proyectos.map((p) => (p.id === cambio.id ? { ...p, ...cambio.campos } : p)),
+}))).ok;
+
+test('armador: el titulo de IDC sale de la lista fija por codigo; un codigo conocido o desconocido con una iniciativa hostil no la deja salir', () => {
+  const fila = (codigo) => ({ area: 'IDC', codigo, titulo: PAGO_HOSTIL, estado: 'EN_CURSO', fecha: null });
+  const { monitor } = derivarMonitor({ leidos: LEIDOS_VACIOS, ahoraMs: AHORA, tablero: [fila('[009]'), fila('[777]'), fila('')] });
+  assert.equal(JSON.stringify(monitor).includes('450'), false);
+  assert.equal(monitor.proyectos.find((p) => p.id === '009').titulo, 'Cerebro IDC');
+  for (const p of monitor.proyectos.filter((x) => x.area === 'IDC' && !['002', '006', '007', '008', '009'].includes(x.id))) assert.equal(p.titulo, null, p.id);
+  assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
+});
+
+test('esquema monitor: proyectos[].titulo de IDC solo el de la lista para su codigo, o null', () => {
+  assert.equal(proyectoCon({ id: '009', campos: { titulo: PAGO_HOSTIL } }), false, 'texto en un codigo conocido');
+  assert.equal(proyectoCon({ id: '009', campos: { titulo: 'BI' } }), false, 'el de otro codigo');
+  assert.equal(proyectoCon({ id: '009', campos: { titulo: 'Cerebro IDC' } }), true);
+  assert.equal(proyectoCon({ id: '009', campos: { titulo: null } }), true);
+  assert.equal(proyectoCon({ id: 'i1', campos: { titulo: PAGO_HOSTIL } }), false, 'codigo desconocido con texto');
+  assert.equal(proyectoCon({ id: 'i1', campos: { titulo: 'Cerebro IDC' } }), false, 'codigo desconocido con un titulo de la lista');
+  assert.equal(proyectoCon({ id: 'i1', campos: { titulo: null } }), true);
+  assert.equal(proyectoCon({ id: 'v1', campos: { titulo: PAGO_HOSTIL } }), false, 'INV solo con su etiqueta');
+});
+
+const NOMBRE_HOSTIL = 'Pagar contrato cliente X';
+const CRON_HOSTIL = 'texto libre de la sesion';
+const deProgramadas = (app, filas = []) => derivarProgramadas({ app, launchd: { filas, estados: null } }, AHORA);
+const tarea = (displayName, cronExpression = '0 7 * * 1-5') => ({ displayName, cronExpression, enabled: true, lastRunAt: '2027-01-15T07:03:00-05:00' });
+const programadaCon = (campos) => validarMonitor(monitorCon((m) => ({ ...m, eventos: [], programadas: [{ ...m.programadas[0], ...campos }] }))).ok;
+
+test('armador: programadas[].nombre solo de la lista blanca (el resto sale «tarea n», n = posicion) y cron solo valido (el resto null)', () => {
+  // la posicion es la de la lista ya ordenada por nombre real: [lista blanca, «Otra tarea», hostil]
+  const [b, c, a] = deProgramadas([tarea(NOMBRE_HOSTIL, CRON_HOSTIL), tarea(NOMBRES_PROGRAMADAS[0]), tarea('Otra tarea', '*/5 * * * *')]);
+  assert.deepEqual([b.nombre, b.cron], [NOMBRES_PROGRAMADAS[0], '0 7 * * 1-5']);
+  assert.deepEqual([c.nombre, c.cron], ['tarea 2', '*/5 * * * *']);
+  assert.deepEqual([a.nombre, a.cron], ['tarea 3', null]);
+  const mas = deProgramadas([], [{ etiqueta: NOMBRE_HOSTIL, intervaloS: 7200, calendarios: [], deshabilitado: false }]);
+  assert.deepEqual([mas[0].nombre, mas[0].cron], ['tarea 1', 'cada 2 h']);
+  assert.equal(JSON.stringify([a, b, c, ...mas]).includes('Pagar'), false);
+  assert.equal(JSON.stringify([a, b, c, ...mas]).includes('texto libre'), false);
+});
+
+test('esquema monitor: programadas[].nombre solo de la lista o «tarea n»; cron solo cron de 5 campos, «cada N …» o null', () => {
+  for (const ok of [...NOMBRES_PROGRAMADAS, 'tarea 1', 'tarea 12']) assert.equal(programadaCon({ nombre: ok }), true, ok);
+  for (const mal of [NOMBRE_HOSTIL, 'Tarea 1', 'tarea', 'tarea 0', 'tarea 1 x', 'tarea 1000', 'odin-sync']) assert.equal(programadaCon({ nombre: mal }), false, mal);
+  for (const ok of ['0 7 * * 1-5', '*/5 * * * *', '30 6 * * *', 'cada 2 h', 'cada 15 min', null]) assert.equal(programadaCon({ cron: ok }), true, String(ok));
+  for (const mal of [CRON_HOSTIL, '0 7 * *', 'cada x h', 'cada 2 dias', '0 7 * * * extra', '']) assert.equal(programadaCon({ cron: mal }), false, mal);
 });
