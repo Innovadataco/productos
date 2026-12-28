@@ -61,7 +61,7 @@ test('event: delta: aplicar, luego validarFoto y luego pintar; el resultado es l
   fuentes[0].emitir('foto', { data: TEXTO, lastEventId: '1' });
   const nueva = structuredClone(FOTO);
   nueva.generada = '2026-12-17T10:25-05:00';
-  nueva.eventos[0].texto = 'texto nuevo <b>x</b>';
+  nueva.eventos[0].hora = '10:21';
   fuentes[0].emitir('delta', { data: JSON.stringify(diferencia(FOTO, nueva)), lastEventId: '2' });
   assert.equal(pintadas.length, 2);
   assert.deepEqual(pintadas[1], nueva);

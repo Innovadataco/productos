@@ -53,10 +53,10 @@ test('entrada: texto vacío o mal formado -> JSON', () => {
   for (const t of ['', '   ', 'no es json', '{"a":', '{"a":1,}', 'NaN']) rechaza(t, 'JSON');
 });
 
-test('entrada: los escapes de JSON (incluido \\u) se decodifican y pasan', () => {
-  const r = validarFoto(fotoTexto().replace('Revisar el plan', 'Revisar \\u00e9 \\n \\" \\\\ el plan'));
+test('entrada: los escapes de JSON (incluido \\u) se decodifican y pasan (se prueba en la fecha, el texto que queda)', () => {
+  const r = validarFoto(fotoTexto().replace('17-12 09:58', 'Revisar \\u00e9 \\n \\" \\\\ el plan'));
   assert.equal(r.ok, true);
-  assert.equal(r.foto.bandeja[0].titulo, 'Revisar é \n " \\ el plan de ejemplo');
+  assert.equal(r.foto.bandeja[0].fecha, 'Revisar é \n " \\ el plan');
 });
 
 test('entrada: clave duplicada en la foto -> DUPLICADA', () => {

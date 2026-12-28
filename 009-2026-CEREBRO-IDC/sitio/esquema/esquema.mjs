@@ -117,26 +117,26 @@ export const CONDICIONAL = congelar({
 });
 
 const sinTexto = { texto: 'no', detalle: 'no' };
-const textoOpcional = { texto: 'opcional', detalle: 'opcional' };
 
 /**
- * Texto libre de cada tipo: `texto` (una línea, hasta TOPES.titulo) y `detalle` (completo, hasta
- * TOPES.texto). `no`: debe ser null; `opcional`: puede ser null; `requerido`: no puede ser null.
- * `detalle` solo viene con `texto`.
+ * Texto libre de cada tipo: `texto` (una linea) y `detalle` (completo). `no`: debe ser null; `opcional`: puede ser null;
+ * `requerido`: no puede ser null. PRIVACIDAD (la foto se sirve sin login): ningun texto escrito por una sesion viaja; solo
+ * el sha de DESPLIEGUE (patron fijo) lleva `texto`. `herramienta` es de una lista cerrada, `objetivo` solo un numero
+ * (PR o issue) y `para_nombre` solo el nombre de un rol.
  */
 export const TEXTOS_EVENTO = congelar({
-  MENSAJE: textoOpcional,
-  CIERRE: textoOpcional,
-  COMMIT: textoOpcional,
+  MENSAJE: sinTexto,
+  CIERRE: sinTexto,
+  COMMIT: sinTexto,
   ODIN_SYNC: sinTexto,
   CAIDA: sinTexto,
   RECUPERA: sinTexto,
-  // mensaje entre sesiones (privacidad): solo flecha, hora y tipo; el texto NO viaja (texto y detalle deben ser null)
-  SESION_MSG: { ...sinTexto, para_nombre: 'requerido' },
-  // llamada de herramienta de un agente: herramienta (sin argumentos), objetivo legible y comando completo opcional
-  INTEGRACION: { texto: 'no', detalle: 'opcional', detalleSinTexto: true, herramienta: 'requerido', objetivo: 'opcional' },
-  SESION: { texto: 'requerido', detalle: 'no' },
-  // sha corto de 12 hex en minúscula, con « · EN PRODUCCIÓN» si es la copia que corre
+  // mensaje entre sesiones: solo flecha, hora y tipo; el texto NO viaja
+  SESION_MSG: { ...sinTexto, para_nombre: 'opcional' },
+  // llamada de herramienta de un agente: herramienta de la lista cerrada y, si es un numero, su objetivo
+  INTEGRACION: { ...sinTexto, herramienta: 'requerido', objetivo: 'opcional' },
+  SESION: sinTexto,
+  // sha corto de 12 hex en minuscula, con « · EN PRODUCCIÓN» si es la copia que corre
   DESPLIEGUE: { texto: 'requerido', detalle: 'no', patron: /^[0-9a-f]{12}( · EN PRODUCCIÓN)?$/ },
 });
 

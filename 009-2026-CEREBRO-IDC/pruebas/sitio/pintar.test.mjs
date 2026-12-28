@@ -50,7 +50,7 @@ test('pintarVista: el grafo con sus 19 cajas, su estado con color por clase y su
   pintarVista(doc, vistaBuena());
   assert.equal(cajas(creados).length, 19);
   const textos = textosSvg(creados);
-  for (const esperado of ['TRABAJANDO', 'SANO · 4/4', 'AL DÍA', 'LÍDER DE FÁBRICA', '12 COMMITS HOY']) assert.ok(textos.some((x) => x.includes(esperado)), esperado);
+  for (const esperado of ['TRABAJANDO', 'SANO · 4/4', 'SIN DATO', 'LÍDER DE FÁBRICA', '12 COMMITS HOY']) assert.ok(textos.some((x) => x.includes(esperado)), esperado);
   assert.ok(creados.some((c) => c.etiqueta === 'tspan' && c.textContent === 'TRABAJANDO' && c.clases.has('c-cian')));
   assert.match(cajas(creados)[2].atributos['aria-label'], /^Líder de Fábrica\. Estado: TRABAJANDO\./);
 });
@@ -84,13 +84,16 @@ test('pintarVista: una fila por evento (botón con hora, etiqueta, frase y texto
   assert.equal(fila(elementos, 6).frase.textContent, 'BI · responde de nuevo');
 });
 
-test('pintarVista: el texto de la fila va en «· texto» y la fila sin texto queda con el botón inactivo', () => {
+test('pintarVista: sin texto de sesión la fila no lleva «· texto» y su botón queda inactivo (hora, tipo y frase sí)', () => {
   const { doc, elementos } = crearDocFalso();
   pintarVista(doc, vistaBuena());
-  assert.match(fila(elementos, 0).texto.textContent, /^· Read · /);
-  assert.equal(fila(elementos, 0).boton.disabled, false);
-  assert.equal(fila(elementos, 3).texto.textContent, '');
-  assert.equal(fila(elementos, 3).boton.disabled, true);
+  for (const i of [0, 3]) {
+    assert.equal(fila(elementos, i).texto.textContent, '', `fila ${i}`);
+    assert.equal(fila(elementos, i).boton.disabled, true, `fila ${i}`);
+  }
+  assert.equal(fila(elementos, 0).hora.textContent, '10:20');
+  assert.equal(fila(elementos, 0).etiqueta.textContent, 'HACE');
+  assert.equal(fila(elementos, 0).frase.textContent, 'Desarrollo Cerebro');
 });
 
 test('pintarVista: sin eventos muestra el texto de «sin eventos» y ninguna fila', () => {
@@ -105,8 +108,8 @@ test('pintarVista: sin eventos muestra el texto de «sin eventos» y ninguna fil
 
 const MALICIOSO = '<img src=x onerror=alert(1)> "comillas" \'simples\' </script>';
 
-test('texto real con etiquetas: se ve literal (textContent) y no se crea ningún elemento de más', () => {
-  const { doc, elementos, creados } = crearDocFalso();
+test('privacidad: un texto con etiquetas en texto, detalle, título, cuerpo y ultima_texto no se pinta, ni literal ni como elemento', () => {
+  const { doc, elementos, creados, escrituras } = crearDocFalso();
   const f = fotoBase();
   f.eventos[3] = { hora: '10:10', tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', repo: null, producto: null, cantidad: null, texto: MALICIOSO, detalle: `${MALICIOSO}\nlínea 2`, herramienta: null, objetivo: null, para_nombre: null };
   f.bandeja[0].titulo = MALICIOSO;
@@ -114,10 +117,12 @@ test('texto real con etiquetas: se ve literal (textContent) y no se crea ningún
   f.nodos.lider.ultima_texto = MALICIOSO;
   f.eventos[0].texto = MALICIOSO;
   pintarVista(doc, armarVista(f, AHORA));
-  assert.equal(fila(elementos, 3).texto.textContent, `· ${MALICIOSO}`);
-  assert.equal(fila(elementos, 3).detalle.textContent, `${MALICIOSO}\n\n${MALICIOSO}\nlínea 2`);
-  assert.match(elementos.get('lista-bandeja').hijos[0].hijos[1].textContent, /<img src=x onerror=alert\(1\)>/);
-  assert.ok(textosSvg(creados).some((x) => x.includes(MALICIOSO)), 'la caja del Líder lleva el texto literal');
+  assert.equal(fila(elementos, 3).texto.textContent, '');
+  assert.equal(fila(elementos, 3).detalle.textContent, '');
+  assert.equal(fila(elementos, 3).frase.textContent, 'Líder de Fábrica → Fábrica PI · mensaje nuevo en la BANDEJA');
+  assert.equal(elementos.get('lista-bandeja').hijos[0].hijos[1].textContent, '');
+  assert.equal(escrituras.some((x) => x.includes('onerror')), false, 'nada del texto de sesión se escribió en el DOM');
+  assert.equal(textosSvg(creados).some((x) => x.includes('onerror')), false);
   const etiquetas = new Set(creados.map((el) => /** @type {any} */ (el).etiqueta));
   assert.deepEqual([...etiquetas].sort(), ['button', 'circle', 'div', 'g', 'li', 'path', 'rect', 'span', 'text', 'tspan'].filter((e) => e !== 'circle'));
   for (const peligrosa of ['img', 'script', 'iframe']) assert.equal(etiquetas.has(peligrosa), false, peligrosa);
@@ -163,12 +168,12 @@ test('repintar con la misma foto no cierra la fila abierta; con un evento distin
   pintarVista(doc, vistaBuena());
   assert.equal(fila(elementos, 0).detalle.hidden, false);
   const f = fotoBase();
-  f.eventos[0].texto = 'otra cosa';
+  f.eventos[0].de = 'lider';
   pintarVista(doc, armarVista(f, AHORA));
   assert.equal(fila(elementos, 0).detalle.hidden, true);
 });
 
-test('mensajes entre sesiones y BANDEJA: una lista por cada una; los mensajes son solo «hora · de → para · SESIÓN» sin texto; ocultas si están vacías', () => {
+test('mensajes entre sesiones y BANDEJA: una lista por cada una; ambas sin texto (la BANDEJA, solo «de → para · fecha»); ocultas si están vacías', () => {
   const { doc, elementos } = crearDocFalso();
   pintarVista(doc, vistaBuena());
   assert.deepEqual(clases(elementos, 'mensajes'), []);
@@ -177,7 +182,9 @@ test('mensajes entre sesiones y BANDEJA: una lista por cada una; los mensajes so
   assert.match(m.hijos[0].textContent, /^10:12 · Líder de Fábrica → Fábrica Cerebro · SESIÓN$/);
   assert.equal(m.hijos[1].textContent, '', 'un mensaje entre sesiones no muestra texto');
   assert.ok(m.hijos[1].clases.has('oculto'), 'y su bloque de texto vacío no ocupa lugar');
-  assert.ok(!elementos.get('lista-bandeja').hijos[0].hijos[1].clases.has('oculto'), 'la BANDEJA sí muestra su texto');
+  assert.match(elementos.get('lista-bandeja').hijos[0].hijos[0].textContent, /^CEO IDC → Líder de Fábrica · 17-12 09:58$/);
+  assert.equal(elementos.get('lista-bandeja').hijos[0].hijos[1].textContent, '', 'la BANDEJA ya no muestra título ni cuerpo');
+  assert.ok(elementos.get('lista-bandeja').hijos[0].hijos[1].clases.has('oculto'), 'y su bloque vacío no ocupa lugar');
   assert.equal(elementos.get('lista-bandeja').hijos.length, 2);
   const f = fotoBase();
   f.eventos = f.eventos.filter((/** @type {any} */ e) => e.tipo !== 'SESION_MSG');
@@ -189,15 +196,16 @@ test('mensajes entre sesiones y BANDEJA: una lista por cada una; los mensajes so
   assert.equal(elementos.get('lista-mensajes').hijos.length, 0);
 });
 
-test('panel de una caja: al activarla muestra la acción completa; un rol sin acción dice «sin acción registrada»', () => {
+test('panel de una caja: al activarla muestra estado y última actividad (hora y antigüedad); un rol sin acción dice «sin acción registrada»', () => {
   const { doc, elementos, creados } = crearDocFalso();
   pintarVista(doc, vistaBuena());
   cajas(creados)[2].disparar('click');
   assert.equal(elementos.get('hoja').clases.has('abierta'), true);
   assert.equal(elementos.get('hoja-titulo').textContent, 'LÍDER DE FÁBRICA');
   const filas = elementos.get('hoja-cuerpo').hijos.filter((h) => h.etiqueta === 'dl').flatMap((dl) => dl.hijos).map((h) => h.hijos.map((x) => x.textContent).join(' '));
-  assert.ok(filas.some((x) => x.startsWith('Ahora Edit plan-ficticio.md')));
-  assert.match(cajas(creados)[1].atributos['aria-label'], /^CEO IDC\. Estado: ESPERANDO\. último ítem en BANDEJA: Revisar el plan de ejemplo/);
+  assert.ok(filas.some((x) => x === 'Ahora última actividad 10:19'));
+  assert.equal(filas.some((x) => x.includes('plan-ficticio')), false);
+  assert.match(cajas(creados)[1].atributos['aria-label'], /^CEO IDC\. Estado: ESPERANDO\. último ítem en BANDEJA: CEO IDC → Líder de Fábrica/);
   assert.match(cajas(creados)[3].atributos['aria-label'], /sin acción registrada/);
 });
 
@@ -286,7 +294,7 @@ test('poner escribe solo lo que cambió: cambiar una celda escribe esa celda y n
   const f = JSON.parse(readFileSync(new URL('./foto-pagina.ficticio.json', import.meta.url), 'utf8'));
   f.cabecera.bandeja_abiertos = 4;
   pintarVista(doc, armarVista(f, AHORA));
-  assert.deepEqual(escrituras.slice(antes), ['4 abiertos', '4 ABIERTOS', ' · 24m · Revisar el plan de ejemplo · CEO IDC → Líder de Fábrica'], 'la celda de la cabecera, el estado de la caja de ODIN y el recorte de su línea 2');
+  assert.deepEqual(escrituras.slice(antes), ['4 abiertos', '4 ABIERTOS', ' · 24m · CEO IDC → Líder de Fábrica'], 'la celda de la cabecera, el estado de la caja de ODIN y el recorte de su línea 2');
 });
 
 test('pintarVista y pintarSinFoto avisan si el texto de ESTADO cambió', () => {

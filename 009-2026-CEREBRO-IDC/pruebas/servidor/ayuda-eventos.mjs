@@ -14,14 +14,21 @@ export const VIGILANTE_QUIETO = Object.freeze({ vigilar: () => ({ on() {}, close
 export const FOTO_BASE = fotoTexto();
 export { fotoObjeto };
 
-/** La foto ficticia con un cambio pequeño (la última acción del líder), distinto por `n`. */
+/** La foto ficticia con un cambio pequeño (la fecha del primer ítem de la BANDEJA, el único texto libre que queda), distinto por `n`. */
 export const fotoCon = (n) => {
   const foto = fotoObjeto();
-  foto.nodos.lider.ultima_texto = `cambio inventado ${n}`;
+  foto.bandeja[0].fecha = `cambio inventado ${n}`;
   return JSON.stringify(foto);
 };
 
-/** Una foto válida de ~850 KB: 200 eventos con un detalle de 4000 caracteres que depende de `variante`. */
+/**
+ * Validador de prueba que acepta cualquier JSON: la foto real ya no puede pesar ~850 KB (todos los textos van en null y el validador rechaza
+ * texto), asi que el caso real del tope no se alcanza; estas pruebas ejercitan el MECANISMO del canal (corte del cliente lento, delta, tope) con
+ * una foto armada directo e inyectada por `canal: { validar }`.
+ */
+export const VALIDAR_SIN_ESQUEMA = (texto) => ({ ok: true, foto: JSON.parse(texto) });
+
+/** Una foto de ~850 KB armada directo (NO valida para el esquema real): 200 eventos con un detalle de 4000 caracteres que depende de `variante`. */
 export function fotoGrande(variante) {
   const foto = fotoObjeto();
   const base = foto.eventos.find((e) => e.tipo === 'MENSAJE');

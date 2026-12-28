@@ -13,6 +13,7 @@ import { RANGOS } from '../esquema/esquema.mjs';
 import { armarConsola, armarMensajes, armarBandeja } from './consola.mjs';
 import { estadoBarra, SIN_DATOS_MS } from './barra.mjs';
 import { armarGrafo } from './grafo-modelo.mjs';
+import { cerrarFoto } from './sin-texto.mjs';
 
 /** @typedef {Readonly<{texto: string, color: string}>} Celda */
 
@@ -74,14 +75,15 @@ const TAREAS = Object.freeze(['auditoria', 'parte_diario']);
 const INTEGRACIONES = Object.freeze(['google_mcp', 'vps', 'cloudflare', 'telegram']);
 
 /**
- * La última acción de un rol (hora y texto), o null si no hay; `undefined` si la forma es inválida.
+ * La última actividad de un rol (hora y, si viniera, texto), o null si no hay; `undefined` si la forma es inválida.
+ * El texto llega `null` desde la privacidad (foto sin texto de sesión): una hora sola es una actividad válida.
  * @param {Record<string, unknown>} nodo
- * @returns {Readonly<{hora: string, texto: string}> | null | undefined}
+ * @returns {Readonly<{hora: string, texto: string | null}> | null | undefined}
  */
 function armarAccion(nodo) {
   const { ultima_hora: hora, ultima_texto: texto } = nodo;
   if (hora === null && texto === null) return null;
-  if (typeof hora !== 'string' || !FORMATO_HORA.test(hora) || typeof texto !== 'string') return undefined;
+  if (typeof hora !== 'string' || !FORMATO_HORA.test(hora) || (texto !== null && typeof texto !== 'string')) return undefined;
   return Object.freeze({ hora, texto });
 }
 
@@ -187,13 +189,14 @@ function armarBarra(tiempoReal, edadMs, vieja, hora) {
 }
 
 /**
- * @param {unknown} foto foto ya validada por el esquema (segunda revisión aquí)
+ * @param {unknown} fotoLeida foto ya validada por el esquema (segunda revisión aquí); su texto de sesión se descarta
  * @param {number} ahoraMs instante actual, ms UTC
  * @param {{abierta: boolean, latidoMs: number} | null} [tiempoReal] estado de la conexión en vivo; sin ella, rige la lectura cada minuto
  * @returns {Readonly<{ok: false}> | Readonly<Record<string, any>>}
  */
-export function armarVista(foto, ahoraMs, tiempoReal = null) {
+export function armarVista(fotoLeida, ahoraMs, tiempoReal = null) {
   if (!Number.isFinite(ahoraMs)) return RECHAZO;
+  const foto = /** @type {any} */ (cerrarFoto(fotoLeida));
   if (!tieneClaves(foto, ['esquema', 'generada', 'cabecera', 'nodos', 'bandeja', 'eventos'])) return RECHAZO;
   if (foto.esquema !== ESQUEMA) return RECHAZO;
   const generada = leerGenerada(foto.generada);

@@ -90,7 +90,7 @@
    "ahora": {
     "rol": "Revisor",
     "herramienta": "Read",
-    "objetivo": "diff",
+    "objetivo": null,
     "origen": "dato"
    }
   },
@@ -126,7 +126,7 @@
    "id": "c1",
    "codigo": "",
    "area": "CGR",
-   "titulo": "Estudio de ejemplo 1",
+   "titulo": null,
    "estado": "ESPERA",
    "fecha": "2026-12-09",
    "agentes": 0,
@@ -140,7 +140,7 @@
    "id": "c5",
    "codigo": "",
    "area": "CGR",
-   "titulo": "Estudio de ejemplo 2",
+   "titulo": null,
    "estado": "EN_CURSO",
    "fecha": "2026-12-17",
    "agentes": 0,
@@ -181,7 +181,7 @@
    "hace_min": 1,
    "proyecto": "009",
    "tipo": "COMMIT",
-   "titulo": "Integración del PR en main",
+   "titulo": null,
    "de": null,
    "para": null,
    "origen": "dato"
@@ -201,7 +201,7 @@
    "hace_min": 6,
    "proyecto": "009",
    "tipo": "CI",
-   "titulo": "Revisión automática · verde",
+   "titulo": null,
    "de": null,
    "para": null,
    "origen": "dato"
@@ -221,7 +221,7 @@
    "hace_min": 22,
    "proyecto": null,
    "tipo": "PROGRAMADA",
-   "titulo": "odin-sync · corrida OK",
+   "titulo": null,
    "de": null,
    "para": null,
    "origen": "dato"
@@ -241,7 +241,7 @@
    "hace_min": 95,
    "proyecto": "i2",
    "tipo": "TAREA",
-   "titulo": "Tarea abierta: ejemplo",
+   "titulo": null,
    "de": null,
    "para": null,
    "origen": "dato"
@@ -251,7 +251,7 @@
    "hace_min": 400,
    "proyecto": "c5",
    "tipo": "DECISION",
-   "titulo": "Decide Dirección: ejemplo",
+   "titulo": null,
    "de": null,
    "para": null,
    "origen": "dato"

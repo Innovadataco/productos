@@ -90,7 +90,7 @@ test('un cambio llega como delta con id 1 y aplicar + validarFoto lo aceptan', a
   assert.equal(aplicado.ok, true);
   const validada = validarFoto(JSON.stringify(aplicado.foto));
   assert.equal(validada.ok, true);
-  assert.equal(validada.foto.nodos.lider.ultima_texto, 'cambio inventado 1');
+  assert.equal(validada.foto.bandeja[0].fecha, 'cambio inventado 1');
   assert.deepEqual(aplicado.foto, JSON.parse(JSON.stringify(validarFoto(fotoCon(1)).foto)));
 });
 
@@ -160,8 +160,14 @@ function parDeFotos() {
   const b = structuredClone(a);
   for (const [i, rol] of ROLES.entries()) {
     const nodo = b.nodos[rol];
-    Object.assign(nodo, { estado: ESTADOS_ROL[(ESTADOS_ROL.indexOf(nodo.estado) + 1) % 4], ultima_hora: `11:1${i}`, ultima_texto: `n${i}`, rol_deducido: !nodo.rol_deducido });
+    Object.assign(nodo, { estado: ESTADOS_ROL[(ESTADOS_ROL.indexOf(nodo.estado) + 1) % 4], ultima_hora: `11:1${i}`, rol_deducido: !nodo.rol_deducido });
   }
+  // ya no hay `ultima_texto` que engorde el delta: tambien cambian las integraciones, produccion y la cabecera (el delta sigue pesando mas que la foto)
+  for (const n of ['github', 'google_mcp', 'vps', 'cloudflare', 'telegram']) Object.assign(b.nodos[n], { estado: b.nodos[n].estado === 'USADA' ? 'SIN_USO' : 'USADA', ultima_hora: '11:11' });
+  Object.assign(b.nodos.github, { commits_hoy: 1 });
+  Object.assign(b.nodos.produccion, { arriba: 0, estado: 'CAIDO' });
+  Object.assign(b.cabecera, { estado_general: 'FALLA', odin_ultima_sync: '11:00' });
+  b.generada = '2026-12-17T11:30-05:00';
   return { a: JSON.stringify(a), b: JSON.stringify(b) };
 }
 
@@ -188,7 +194,7 @@ test('conexión nueva tras varios cambios: recibe foto con el id vigente y Last-
     const [primero] = await ver(f, 1);
     assert.equal(primero.evento, 'foto', JSON.stringify(cabeceras));
     assert.equal(primero.id, '2', JSON.stringify(cabeceras));
-    assert.equal(JSON.parse(primero.data).nodos.lider.ultima_texto, 'cambio inventado 2');
+    assert.equal(JSON.parse(primero.data).bandeja[0].fecha, 'cambio inventado 2');
   }
 });
 

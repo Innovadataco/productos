@@ -145,19 +145,24 @@ test('la consola lleva todos los eventos de la foto (la página muestra 8 y desp
   assert.deepEqual(v.consola.filas.map((/** @type {any} */ r) => r.hora), horas);
 });
 
-test('texto de una fila: una sola línea, cortado con «…» a 140; el completo conserva saltos y etiquetas', () => {
+test('privacidad: el texto de sesión de una fila (texto, detalle, con saltos y etiquetas) nunca se pinta: la fila trae solo hora, tipo y frase cerrada', () => {
   const largo = `${'a'.repeat(200)}\nsegunda <img src=x onerror=alert(1)>`;
   const v = vistaConEventos([evento({ tipo: 'MENSAJE', de: 'lider', para: 'fabrica_pi', texto: largo, detalle: 'cuerpo\tcon "comillas"' })]);
   const fila = v.consola.filas[0];
-  assert.equal([...fila.texto].length, 140);
-  assert.equal(fila.texto.endsWith('…'), true);
-  assert.equal(/[\n\t]/.test(fila.texto), false);
-  assert.equal(fila.completo, `${largo}\n\ncuerpo\tcon "comillas"`);
+  assert.deepEqual([fila.hora, fila.etiqueta, fila.frase], ['10:00', 'MENSAJE', 'Líder de Fábrica → Fábrica PI · mensaje nuevo en la BANDEJA']);
+  assert.equal(fila.texto, null);
+  assert.equal(fila.completo, null);
+  assert.equal(JSON.stringify(v).includes('onerror'), false);
 });
 
-test('texto corto: se muestra entero, con saltos y tabuladores como espacios', () => {
+test('privacidad: un SESION con texto de sesión se pinta solo como quién actuó (tipo HACE), sin texto de una línea', () => {
   const v = vistaConEventos([evento({ tipo: 'SESION', de: 'lider', para: null, texto: 'uno\ndos\ttres' })]);
-  assert.equal(v.consola.filas[0].texto, 'uno dos tres');
+  assert.deepEqual([v.consola.filas[0].etiqueta, v.consola.filas[0].frase, v.consola.filas[0].texto], ['HACE', 'Líder de Fábrica', null]);
+});
+
+test('un SESION sin texto (null, lo normal) es válido y no se rechaza la foto', () => {
+  const v = vistaConEventos([evento({ tipo: 'SESION', de: 'lider', para: null })]);
+  assert.equal(v.consola.filas[0].texto, null);
 });
 
 test('fila sin texto: sin texto de una línea y sin texto completo (el botón queda inactivo)', () => {
@@ -166,11 +171,12 @@ test('fila sin texto: sin texto de una línea y sin texto completo (el botón qu
   assert.equal(v.consola.filas[0].completo, null);
 });
 
-test('COMMIT: el texto completo es la lista de asuntos del grupo; sin lista, el único asunto', () => {
+test('COMMIT: la fila dice la cantidad y el repo; los asuntos de commit (texto de sesión) no se pintan ni se abren', () => {
   const base = { tipo: 'COMMIT', de: null, para: 'github', repo: 'codigo', cantidad: 2 };
   const v = vistaConEventos([evento({ ...base, texto: 'b', detalle: 'b\na' }), evento({ ...base, cantidad: 1, texto: 'solo' })]);
-  assert.equal(v.consola.filas[0].completo, 'b\na');
-  assert.equal(v.consola.filas[1].completo, 'solo');
+  assert.equal(v.consola.filas[0].frase, '2 commits nuevos en el repo de código');
+  assert.equal(v.consola.filas[1].frase, '1 commit nuevo en el repo de código');
+  assert.deepEqual(v.consola.filas.map((/** @type {any} */ f) => [f.texto, f.completo]), [[null, null], [null, null]]);
 });
 
 test('SESION_MSG: solo «de → para» (rol o nombre sin resolver), la hora y el tipo; sin remitente, «Sesión sin rol»; no hay texto que abrir', () => {
@@ -199,19 +205,13 @@ test('SESION_MSG sin destino resuelto y sin para_nombre: «Sesión sin rol», si
   assert.equal(v.mensajes[0].para, 'Sesión sin rol');
 });
 
-test('tipos nuevos: SESION_MSG con texto, detalle, herramienta u objetivo (privacidad), SESION sin rol o con destino, y claves de menos o de más, se rechazan', () => {
+test('tipos nuevos: SESION_MSG con herramienta, SESION sin rol o con destino, y claves de más, se rechazan', () => {
   const malos = [
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', texto: 'x' }),
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', detalle: 'x' }),
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', texto: 'x', detalle: 'x' }),
     evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', herramienta: 'x' }),
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', objetivo: 'x' }),
     evento({ tipo: 'SESION_MSG', de: 'lider', para: 'lider' }),
-    evento({ tipo: 'SESION_MSG', de: 'lider', para: 'Libre', para_nombre: 'x', texto: 'x' }),
-    evento({ tipo: 'SESION', de: null, texto: 'x' }),
-    evento({ tipo: 'SESION', de: 'lider', para: 'github', texto: 'x' }),
-    evento({ texto: 5 }),
-    evento({ detalle: {} }),
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: 'Libre', para_nombre: 'x' }),
+    evento({ tipo: 'SESION', de: null }),
+    evento({ tipo: 'SESION', de: 'lider', para: 'github' }),
     { ...evento({}), extra: 'x' },
   ];
   for (const m of malos) {
@@ -219,6 +219,15 @@ test('tipos nuevos: SESION_MSG con texto, detalle, herramienta u objetivo (priva
     f.eventos = [m];
     assert.deepEqual(armarVista(f, AHORA), { ok: false }, JSON.stringify(m));
   }
+});
+
+test('privacidad: SESION_MSG con texto, detalle u objetivo no se rechaza (la página los descarta): la fila sigue siendo solo la flecha y nada del texto llega a la vista', () => {
+  const v = vistaConEventos([
+    evento({ tipo: 'SESION_MSG', de: 'lider', para: null, para_nombre: 'x', texto: 'SECRETO-A', detalle: 'SECRETO-B', objetivo: 'SECRETO-C' }),
+    evento({ tipo: 'SESION', de: 'lider', para: null, texto: 'SECRETO-D', detalle: 5 }),
+  ]);
+  assert.equal(v.consola.filas[0].frase, 'Líder de Fábrica → x');
+  assert.equal(/SECRETO/.test(JSON.stringify(v)), false);
 });
 
 test('sin eventos: ninguna fila y el texto de FORMA §6', () => {
@@ -238,12 +247,16 @@ test('pie en tiempo real: «Solo lectura · en tiempo real · …» (FORMA §7)'
   assert.equal(v.pie.linea1, 'Solo lectura · en tiempo real · última foto 17-12 10:20 · Cerebro IDC [009]');
 });
 
-test('BANDEJA: ítems con su texto, de → para, fecha, título y cuerpo', () => {
-  const v = armarVista(foto(), AHORA);
+test('BANDEJA: ítems con de → para y fecha; el título y el cuerpo (texto de sesión) son null aunque llegaran', () => {
+  const f = foto();
+  f.bandeja[0].titulo = 'SECRETO-T';
+  f.bandeja[0].cuerpo = 'SECRETO-C';
+  const v = armarVista(f, AHORA);
   assert.equal(v.bandeja.length, 2);
   assert.match(v.bandeja[0].cabecera, /→|Para /);
-  assert.equal(typeof v.bandeja[0].titulo, 'string');
-  assert.equal(typeof v.bandeja[0].cuerpo, 'string');
+  assert.equal(v.bandeja[0].titulo, null);
+  assert.equal(v.bandeja[0].cuerpo, null);
+  assert.equal(JSON.stringify(v).includes('SECRETO'), false);
 });
 
 test('pie: con foto vieja sigue diciendo la hora de la última foto', () => {
@@ -266,31 +279,32 @@ test('DESPLIEGUE: la foto con ese evento no se rechaza; etiqueta verde, «Despli
   assert.equal(v.consola.filas[1].texto, 'EN PRODUCCIÓN');
 });
 
-test('DESPLIEGUE mal formado (sha corto, con de, con detalle) se rechaza', () => {
-  for (const mal of [{ texto: 'abc' }, { de: 'lider' }, { detalle: 'x' }, { texto: null }, { repo: 'codigo' }]) {
+test('DESPLIEGUE mal formado (sha corto, con de, sin sha, repo equivocado) se rechaza; un detalle suelto se descarta', () => {
+  for (const mal of [{ texto: 'abc' }, { de: 'lider' }, { texto: null }, { repo: 'codigo' }]) {
     const f = foto();
     f.eventos = [evento({ tipo: 'DESPLIEGUE', de: null, para: null, repo: 'cerebro', producto: 'cerebro', texto: '0123456789ab', ...mal })];
     assert.deepEqual(armarVista(f, AHORA), { ok: false }, JSON.stringify(mal));
   }
 });
 
-test('INTEGRACION: «de → integración · herramienta», objetivo en la línea y detalle completo al abrir; las tareas programadas actúan como un rol', () => {
+test('INTEGRACION: «de → integración · herramienta»; objetivo y detalle (texto de sesión) no se pintan ni se abren; sin herramienta, solo «de → integración»; las tareas programadas actúan como un rol', () => {
   const v = vistaConEventos([
     evento({ tipo: 'INTEGRACION', de: 'parte_diario', para: 'telegram', herramienta: 'send', objetivo: 'aviso de ejemplo', detalle: 'comando completo <b>' }),
     evento({ tipo: 'INTEGRACION', de: 'auditoria', para: 'github', producto: 'cerebro', herramienta: 'gh pr view' }),
+    evento({ tipo: 'INTEGRACION', de: 'lider', para: 'vps' }),
   ]);
   assert.equal(v.consola.filas[0].frase, 'Parte diario → Telegram · send');
-  assert.equal(v.consola.filas[0].texto, 'aviso de ejemplo');
-  assert.equal(v.consola.filas[0].completo, 'comando completo <b>');
+  assert.equal(v.consola.filas[0].texto, null);
+  assert.equal(v.consola.filas[0].completo, null);
   assert.equal(v.consola.filas[1].frase, 'Auditoría → GitHub · gh pr view');
   assert.equal(v.consola.filas[1].texto, null);
   assert.equal(v.consola.filas[1].completo, null);
+  assert.equal(v.consola.filas[2].frase, 'Líder de Fábrica → VPS');
+  assert.equal(JSON.stringify(v).includes('aviso de ejemplo'), false);
 });
 
-test('INTEGRACION inválida en la página: sin herramienta, con texto, destino que no es integración o actor desconocido se rechaza', () => {
+test('INTEGRACION inválida en la página: destino que no es integración o actor desconocido se rechaza', () => {
   const malos = [
-    evento({ tipo: 'INTEGRACION', de: 'lider', para: 'vps' }),
-    evento({ tipo: 'INTEGRACION', de: 'lider', para: 'vps', herramienta: 'x', texto: 'y' }),
     evento({ tipo: 'INTEGRACION', de: 'lider', para: 'lider', herramienta: 'x' }),
     evento({ tipo: 'INTEGRACION', de: 'github', para: 'vps', herramienta: 'x' }),
     evento({ tipo: 'INTEGRACION', de: null, para: 'vps', herramienta: 'x' }),

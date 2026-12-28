@@ -10,16 +10,16 @@ import { EVENTOS_MAX } from '../../sitio/esquema/esquema.mjs';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { armarConsola } from '../../sitio/app/consola.mjs';
 import { armarVista } from '../../sitio/app/vista.mjs';
-import { fotoGrafo, evento, AHORA_MS } from './foto-grafo.mjs';
+import { fotoGrafo, evento, sinTexto, AHORA_MS } from './foto-grafo.mjs';
 
 /** n eventos válidos y distintos, de la hora más nueva a la más vieja. @param {number} n */
 const eventos = (n) => Array.from({ length: n }, (_, i) => {
   const minutos = 10 * 60 + 19 - i;
   const hora = `${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`;
-  return evento({ hora, tipo: 'SESION', de: 'lider', texto: `Evento inventado número ${i + 1}` });
+  return evento({ hora, tipo: 'SESION', de: 'lider' });
 });
 /** @param {number} n */
-const fotoCon = (n) => fotoGrafo((f) => { f.eventos = eventos(n); });
+const fotoCon = (n) => fotoGrafo((f) => { f.eventos = eventos(n); sinTexto(f); });
 
 test('tope de eventos: una foto inventada de EVENTOS_MAX eventos pasa validarFoto y la consola trae todas las filas', () => {
   const r = validarFoto(JSON.stringify(fotoCon(EVENTOS_MAX)));

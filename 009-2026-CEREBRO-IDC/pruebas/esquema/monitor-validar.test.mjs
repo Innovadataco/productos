@@ -75,7 +75,8 @@ test('[008]: su objetivo es siempre null (CONDICION); rol y herramienta si caben
 test('un titulo de evento u objetivo que nombra 008 es CONDICION; 1008 o 0089 no son 008', () => {
   assert.equal(codigo(monitor({ evento: { titulo: 'Revisar inv-008 hoy' } })), 'CONDICION');
   assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'x', herramienta: 'gh', objetivo: 'PR 008', origen: 'dato' } } })), 'CONDICION');
-  assert.equal(validar(monitor({ evento: { titulo: 'Item 1008 y 0089' } })).ok, true);
+  assert.equal(validar(monitor({ proyecto: { titulo: 'Item 1008 y 0089' } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { titulo: 'Item 1008 y 0089' } })), 'CONDICION', 'un evento MENSAJE ya no lleva titulo, ni uno limpio');
 });
 
 test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y objetivos (CONDICION); el 008 y las filas INV quedan exentas de las palabras', () => {
@@ -85,7 +86,7 @@ test('M1: el validador rechaza sha, ruta y palabras de Inversiones en titulos y 
     assert.equal(codigo(monitor({ proyecto: { titulo: t } })), 'CONDICION', t);
     assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: t, origen: 'dato' } } })), 'CONDICION', t);
   }
-  assert.equal(validar(monitor({ evento: { titulo: 'Item abcdef y 1234567 y invitado' } })).ok, true, 'ni hex sin cifra, ni numero, ni invitado');
+  assert.equal(validar(monitor({ proyecto: { titulo: 'Item abcdef y 1234567 y invitado' } })).ok, true, 'ni hex sin cifra, ni numero, ni invitado');
   const inv = monitor();
   inv.proyectos = inv.proyectos.map((p) => (p.area === 'INV' || p.id === '008' ? { ...p, titulo: 'Inversiones' } : p));
   assert.equal(validar(inv).ok, true);
@@ -100,7 +101,8 @@ test('SESION_MSG lleva titulo null: con titulo es CONDICION', () => {
 });
 
 test('topes de largo: titulo de 300 pasa, de 301 da RANGO (evento, proyecto, objetivo); herramienta de 81 da RANGO', () => {
-  assert.equal(validar(monitor({ evento: { titulo: 'x'.repeat(300) } })).ok, true);
+  assert.equal(validar(monitor({ proyecto: { titulo: 'x'.repeat(300) } })).ok, true);
+  assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(300) } })), 'CONDICION', 'el evento ya no lleva titulo: el tope de la forma sigue por encima');
   assert.equal(codigo(monitor({ evento: { titulo: 'x'.repeat(301) } })), 'RANGO');
   assert.equal(codigo(monitor({ proyecto: { titulo: 'x'.repeat(301) } })), 'RANGO');
   assert.equal(codigo(monitor({ proyecto: { ahora: { rol: 'r', herramienta: 'h', objetivo: 'x'.repeat(301), origen: 'dato' } } })), 'RANGO');

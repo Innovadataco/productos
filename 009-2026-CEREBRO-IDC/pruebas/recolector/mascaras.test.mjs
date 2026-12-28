@@ -115,7 +115,7 @@ test('mensajes-sesion: el para_nombre de un enviado a un rol es el canonico y el
   assert.equal(JSON.stringify(e).includes('qqqq'), false);
 });
 
-test('foto: texto y detalle de cualquier evento (tambien los ya armados) salen enmascarados, con el tope despues', () => {
+test('foto: texto y detalle de cualquier evento (tambien los ya armados) NO salen: ni crudos ni enmascarados', () => {
   const crudo = `ver uds:/tmp/cc-socks/12345.sock local_abcdef ${UUID} ${SHA12} ${SHA40} org-inventada.example`;
   const eventos = mezclarEventos({
     bandeja: [{ tipo: 'BANDEJA_ITEM', ms: AHORA, de: 'lider', para: 'ceo_idc', texto: crudo, detalle: crudo }],
@@ -124,10 +124,11 @@ test('foto: texto y detalle de cualquier evento (tambien los ya armados) salen e
   });
   const foto = armarFoto({ ...entradaFicticia(), ahoraMs: AHORA, eventos });
   const [uno, dos] = foto.eventos;
-  assert.equal(uno.texto, `ver [dirección] [sesión] [conector] ${SHA12} ${SHA40} org-inventada.example`);
-  assert.equal(uno.detalle, uno.texto);
-  assert.doesNotMatch(JSON.stringify(dos), RE_PROHIBIDO);
-  assert.doesNotMatch(serializar(foto).valor.toString('utf8'), RE_PROHIBIDO);
+  assert.deepEqual([uno.texto, uno.detalle, dos.texto, dos.detalle], [null, null, null, null]);
+  const salida = serializar(foto).valor.toString('utf8');
+  assert.doesNotMatch(salida, RE_PROHIBIDO);
+  for (const trozo of [SHA12, SHA40, 'org-inventada', 'wwww', 'vvvv', 'dirección', 'sesión']) assert.equal(salida.includes(trozo), false, trozo);
+  // la mascara sigue viva donde el texto se guarda (derivadores y monitor): se prueba en las pruebas de enmascarar de este archivo
 });
 
 // ---------- fragmentos que deja el tope de la lectura: solo al FINAL del texto ----------

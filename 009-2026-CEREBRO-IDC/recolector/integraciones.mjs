@@ -13,6 +13,9 @@
 import { esDireccionOSesion, quitarUuid } from './direcciones.mjs';
 import { congelar } from './resultado.mjs';
 import { cortar } from './texto.mjs';
+import {
+  GH_GRUPOS, GH_ACCIONES, NUBE_SUBS, COMANDOS_GENERICOS, COMANDOS_BASE, NOMBRES_PREFIJO, SUBS_DE, HERRAMIENTAS_GOOGLE, AGENTES_ECC,
+} from '../sitio/esquema/herramientas.mjs';
 
 export const INTEGRACIONES = congelar(['github', 'google_mcp', 'vps', 'cloudflare', 'telegram']);
 
@@ -123,29 +126,8 @@ function ejecutableDe(tramo) {
 
 // ---------- subcomandos y blancos, solo de listas y patrones ----------
 
-const SUBCOMANDOS = congelar({
-  gh: new Set(['pr', 'issue', 'repo', 'run', 'release', 'workflow', 'api', 'auth', 'gist', 'search', 'status', 'browse', 'label', 'project', 'secret', 'variable', 'cache']),
-  gh2: new Set(['list', 'view', 'create', 'merge', 'checkout', 'comment', 'close', 'diff', 'edit', 'ready', 'review', 'status', 'checks', 'reopen', 'watch', 'rerun', 'cancel', 'clone', 'fork', 'download', 'token', 'login', 'refresh', 'prs', 'issues', 'repos', 'code', 'commits']),
-  nube: new Set(['pages', 'deploy', 'dev', 'publish', 'whoami', 'login', 'logout', 'tunnel', 'run', 'list', 'create', 'delete', 'route', 'ip', 'dns', 'access', 'kv', 'secret', 'd1', 'r2', 'queues', 'tail', 'versions', 'info', 'status', 'version']),
-  generico: new Set(['git', 'npm', 'pnpm', 'yarn', 'docker', 'kubectl', 'systemctl', 'brew', 'cargo', 'go', 'make', 'launchctl']),
-});
+const SUBCOMANDOS = congelar({ gh: GH_GRUPOS, gh2: GH_ACCIONES, nube: NUBE_SUBS, generico: COMANDOS_GENERICOS });
 
-const SUBS_NPM = ['run', 'test', 'ci', 'install', 'start', 'build', 'lint', 'init', 'update', 'ls'];
-/** Subcomandos que salen, por comando: lo que no esta en su lista cerrada no sale (solo el comando). `make` no lleva. */
-const SUBS_DE = congelar({
-  git: conjunto('status', 'diff', 'log', 'add', 'commit', 'push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase', 'show', 'stash', 'worktree', 'tag', 'remote', 'reset', 'restore', 'clone', 'init', 'rev-parse', 'ls-files', 'grep', 'blame', 'config', 'cherry-pick', 'revert', 'mv', 'rm', 'describe', 'reflog', 'apply', 'bisect', 'clean'),
-  npm: conjunto(...SUBS_NPM),
-  pnpm: conjunto(...SUBS_NPM),
-  yarn: conjunto(...SUBS_NPM),
-  docker: conjunto('ps', 'run', 'build', 'compose', 'images', 'logs', 'exec', 'stop', 'start', 'pull', 'push', 'inspect'),
-  kubectl: conjunto('get', 'describe', 'apply', 'logs', 'delete', 'exec', 'rollout'),
-  systemctl: conjunto('status', 'start', 'stop', 'restart', 'reload', 'enable', 'disable', 'is-active'),
-  brew: conjunto('install', 'update', 'upgrade', 'list', 'info', 'services', 'search'),
-  cargo: conjunto('build', 'test', 'run', 'check', 'clippy', 'fmt'),
-  go: conjunto('build', 'test', 'run', 'vet', 'fmt', 'mod'),
-  make: conjunto(),
-  launchctl: conjunto('list', 'load', 'unload', 'print', 'bootstrap', 'bootout', 'kickstart'),
-});
 const RE_NUMERO = /^#?([0-9]{1,9})$/;
 const RE_URL_NUMERO = /^https?:\/\/[^\s?#]+\/(?:pull|issues)\/([0-9]{1,9})(?:[/?#].*)?$/;
 const RE_OWNER = /^[A-Za-z0-9-]{1,39}$/;
@@ -244,11 +226,9 @@ function describirNube(nombre, resto) {
 }
 
 /** Lista permitida de comandos que pueden salir como accion; todo otro primer token es solo `Bash`. */
-const COMANDOS_CONOCIDOS = congelar(new Set([
-  'gh', 'git', 'ssh', 'scp', 'rsync', 'npm', 'npx', 'node', 'python3', 'curl', 'wget', 'docker', 'cloudflared', 'wrangler', 'launchctl', 'make',
-  'ls', 'cat', 'grep', 'find', 'sed', 'awk', 'cd', 'echo', 'test', 'bash', 'sh', 'zsh', 'plutil', 'md5', 'shasum', 'tar',
-  ...SUBCOMANDOS.generico, ...Object.keys(PREFIJOS),
-]));
+const COMANDOS_CONOCIDOS = congelar(new Set([...COMANDOS_BASE, ...SUBCOMANDOS.generico, ...Object.keys(PREFIJOS)]));
+// Los nombres de prefijo de la lista cerrada publica (`herramientas.mjs`) son los de PREFIJOS: si divergen, falla al cargar.
+if (Object.keys(PREFIJOS).sort().join() !== [...NOMBRES_PREFIJO].sort().join()) throw new Error('integraciones: PREFIJOS y NOMBRES_PREFIJO divergen');
 
 /** El comando de un tramo, sin argumentos: ejecutable y, en unos pocos, su subcomando. */
 function herramientaDeComando({ nombre, resto, via }) {
@@ -313,18 +293,6 @@ const esDestinatario = (v) => (v.length <= TOPE_CORREO && RE_CORREO.test(v)) || 
 
 /** Un conector de Google llega con un UUID (en minusculas) como nombre de servidor: `mcp__<uuid>__<herramienta>`. */
 const RE_MCP_UUID = /^mcp__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__/i;
-/** Lista CERRADA de herramientas de los conectores de Gmail, Calendar y Drive; con UUID, solo estas cuentan. */
-const HERRAMIENTAS_GOOGLE = congelar(new Set([
-  'apply_sensitive_message_label', 'apply_sensitive_thread_label', 'create_draft', 'create_label', 'delete_draft', 'delete_label',
-  'download_gmail_attachment', 'forward', 'get_draft', 'get_message', 'get_thread', 'label_message', 'label_thread', 'list_drafts',
-  'list_labels', 'mark_message_spam', 'mark_thread_spam', 'reply', 'search_threads', 'send_message', 'trash_message', 'trash_thread',
-  'unlabel_message', 'unlabel_thread', 'unmark_message_spam', 'unmark_thread_spam', 'untrash_message', 'untrash_thread', 'update_draft',
-  'update_label', 'update_message_labels',
-  'create_event', 'delete_event', 'get_event', 'list_calendars', 'list_events', 'respond_to_event', 'search_events', 'suggest_time', 'update_event',
-  'copy_file', 'create_file', 'download_file_content', 'get_file_metadata', 'get_file_permissions', 'get_shared_drive_metadata',
-  'list_file_revisions', 'list_recent_files', 'list_shared_drives', 'read_file_content', 'request_access', 'search_files', 'share_file',
-  'trash_file', 'update_file',
-]));
 
 /** @returns {{para: string, herramienta: string}|null|undefined} con servidor UUID decide solo la lista; `undefined` si no es forma UUID */
 function mcpConUuid(nombre) {
@@ -415,23 +383,7 @@ export function accionDeLlamada(llamada) {
 
 // ---------- Monitor de trabajo: subagente y comandos de un Bash (solo nombres de listas cerradas) ----------
 
-/**
- * Lista CERRADA de los agentes de ECC (`.claude/AGENTS.md`). Un `subagent_type` que no esta aqui, con o sin el
- * prefijo `ecc:`, no sale: `general-purpose` o un nombre inventado dan `null`.
- */
-export const AGENTES_ECC = congelar(new Set([
-  'planner', 'architect', 'tdd-guide', 'code-reviewer', 'security-reviewer', 'spec-miner', 'build-error-resolver', 'e2e-runner',
-  'refactor-cleaner', 'doc-updater', 'cpp-reviewer', 'cpp-build-resolver', 'fsharp-reviewer', 'docs-lookup', 'go-reviewer',
-  'go-build-resolver', 'kotlin-reviewer', 'kotlin-build-resolver', 'database-reviewer', 'python-reviewer', 'django-reviewer',
-  'django-build-resolver', 'java-reviewer', 'java-build-resolver', 'loop-operator', 'harness-optimizer', 'rust-reviewer',
-  'rust-build-resolver', 'pytorch-build-resolver', 'mle-reviewer', 'rag-pipeline-reviewer', 'typescript-reviewer', 'react-reviewer',
-  'react-build-resolver', 'vue-reviewer', 'swift-reviewer', 'swift-build-resolver', 'flutter-reviewer', 'dart-build-resolver',
-  'csharp-reviewer', 'fastapi-reviewer', 'php-reviewer', 'harmonyos-app-resolver', 'healthcare-reviewer', 'a11y-architect',
-  'code-architect', 'network-architect', 'homelab-architect', 'network-config-reviewer', 'network-troubleshooter',
-  'performance-optimizer', 'silent-failure-hunter', 'type-design-analyzer', 'pr-test-analyzer', 'code-explorer', 'code-simplifier',
-  'comment-analyzer', 'agent-evaluator', 'chief-of-staff', 'conversation-analyzer', 'marketing-agent', 'seo-specialist',
-  'opensource-forker', 'opensource-sanitizer', 'opensource-packager', 'gan-planner', 'gan-generator', 'gan-evaluator',
-]));
+export { AGENTES_ECC };
 
 const PREFIJO_ECC = 'ecc:';
 

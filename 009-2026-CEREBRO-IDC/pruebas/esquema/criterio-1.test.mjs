@@ -28,9 +28,9 @@ test('criterio 1: combinación no admitida (COMMIT con repo null) -> CONDICION',
   rechaza(conCambio((f) => { f.eventos[1].repo = null; }), 'CONDICION');
 });
 
-test('criterio 1: número o largo fuera de rango (bandeja_abiertos 100, título de 301) -> RANGO', () => {
+test('criterio 1: número o largo fuera de rango (bandeja_abiertos 100, fecha de 41) -> RANGO', () => {
   rechaza(conCambio((f) => { f.cabecera.bandeja_abiertos = 100; }), 'RANGO');
-  rechaza(conCambio((f) => { f.bandeja[0].titulo = 'x'.repeat(301); }), 'RANGO');
+  rechaza(conCambio((f) => { f.bandeja[0].fecha = 'x'.repeat(41); }), 'RANGO'); // el titulo ya no lleva texto: el tope que queda es el de la fecha
 });
 
 test('criterio 1: clave duplicada ("esquema" dos veces) -> DUPLICADA', () => {
@@ -48,7 +48,8 @@ test('criterio 1: más de 1 MiB -> TAMANO; justo 1 MiB, pasa', () => {
   assert.equal(validarFoto(exacto).ok, true);
 });
 
-test('criterio 1: lo que ya no se rechaza: fuera de ASCII, comillas escapadas, <script>, 64 KB', () => {
-  assert.equal(validarFoto(conCambio((f) => { f.bandeja[0].titulo = 'ñandú “x” <script>1</script>'; })).ok, true);
+test('criterio 1: lo que ya no se rechaza: fuera de ASCII y comillas en lo que sigue siendo texto (fecha), 64 KB; el texto de sesión sí se rechaza', () => {
+  assert.equal(validarFoto(conCambio((f) => { f.bandeja[0].fecha = 'ñandú “x” <b>'; })).ok, true);
+  assert.equal(validarFoto(conCambio((f) => { f.bandeja[0].titulo = 'ñandú “x” <script>1</script>'; })).ok, false);
   assert.equal(validarFoto(fotoTexto() + ' '.repeat(70000)).ok, true);
 });

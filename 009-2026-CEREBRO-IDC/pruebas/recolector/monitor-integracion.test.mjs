@@ -132,7 +132,7 @@ test('punta a punta CON --marca-decide: la marca llega hasta monitor.json (cuent
     assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'CONSTRUYE', origen: 'inferido' }, 'Desarrollo Cerebro', 'Edit', 'dato']);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, en_revision: 0, decide_direccion: 1, agentes: 1 });
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
-    assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === `Titulo inventado [sesión] ${MARCA}`), 'el titulo sale enmascarado');
+    assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === null), 'la decision sale sin titulo');
     assert.deepEqual(v.monitor.eventos.filter((e) => e.tipo === 'DECISION').length, 1);
     for (const crudo of ['local_abcdef', 'Cuerpo privado', 'recolector/a.mjs', 'cc-socks']) assert.ok(!texto.includes(crudo), crudo);
   });

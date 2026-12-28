@@ -130,20 +130,27 @@ function hallar(fuentes, origenBase, marca) {
  * Cada campo que mide el Lider lleva una marca propia (sin relacion con el nombre) para encontrarlo en lo servido y
  * una o mas variantes. `origenes`: donde la marca DEBE aparecer. `minus`/`mayus`: que reemplazo debe llevar el campo limpio.
  */
+/**
+ * Lo que se siembra y adonde llega HOY: foto.json, monitor.json y /eventos se sirven sin login y ya no llevan texto de sesion, BANDEJA ni commit,
+ * asi que esos campos solo llegan al historial privado (estado) o, el TABLERO y las programadas, al monitor. `origenes: []` = no llega a ninguna
+ * fuente: la prueba afirma que la marca no aparece en foto, monitor ni /eventos (con o sin la opcion).
+ */
 const SEMBRADOS = Object.freeze([
-  { campo: 'BANDEJA titulo', marca: 'mkbt', origenes: ['foto', 'monitor', 'historial', 'sse'], minus: true, mayus: true },
-  { campo: 'BANDEJA cuerpo', marca: 'mkbc', origenes: ['foto', 'sse'], minus: true, mayus: false },
-  { campo: 'asunto de commit de 009', marca: 'mkcm', origenes: ['foto', 'monitor', 'historial', 'sse'], minus: true, mayus: false },
-  { campo: 'texto del asistente (lider)', marca: 'mkus', origenes: ['foto', 'sse'], minus: true, mayus: true },
-  { campo: 'file_path de un Edit', marca: 'mkfp', origenes: ['foto', 'sse'], minus: true, mayus: false },
-  { campo: 'herramienta MCP', marca: 'mkhe', origenes: ['foto', 'sse'], minus: true, mayus: false },
-  { campo: 'Bash con detalle', marca: 'mkdt', origenes: ['foto', 'sse'], minus: true, mayus: false },
-  { campo: 'objetivo de ssh', marca: 'mkss', origenes: ['foto', 'sse'], minus: true, mayus: false },
-  { campo: 'objetivo de correo (y ahora.objetivo)', marca: 'mkgm', origenes: ['foto', 'monitor', 'sse'], minus: true, mayus: false },
+  { campo: 'BANDEJA titulo', marca: 'mkbt', origenes: ['historial'], minus: true, mayus: true },
+  { campo: 'BANDEJA cuerpo', marca: 'mkbc', origenes: [], minus: true, mayus: false },
+  { campo: 'asunto de commit de 009', marca: 'mkcm', origenes: ['historial'], minus: true, mayus: false },
+  { campo: 'texto del asistente (lider)', marca: 'mkus', origenes: [], minus: true, mayus: true },
+  { campo: 'file_path de un Edit', marca: 'mkfp', origenes: [], minus: true, mayus: false },
+  { campo: 'herramienta MCP', marca: 'mkhe', origenes: [], minus: true, mayus: false },
+  { campo: 'Bash con detalle', marca: 'mkdt', origenes: [], minus: true, mayus: false },
+  { campo: 'objetivo de ssh', marca: 'mkss', origenes: [], minus: true, mayus: false },
+  { campo: 'objetivo de correo (y ahora.objetivo)', marca: 'mkgm', origenes: [], minus: true, mayus: false },
   { campo: 'fila del TABLERO', marca: 'mktb', origenes: ['monitor'], minus: true, mayus: false },
   { campo: 'displayName de una programada', marca: 'mkpr', origenes: ['monitor'], minus: true, mayus: false },
   { campo: 'historial del monitor sembrado', marca: 'mkhs', origenes: ['historial'], minus: true, mayus: true },
 ]);
+const PUBLICOS = Object.freeze(['foto', 'monitor', 'sse']);
+
 
 const cabeceraBandeja = (hhmm) => `- [ ] **Para L\u00edder de F\u00e1brica \u00b7 15-01 ${hhmm}**`;
 const fechaLog = new Date(AHORA - 6 * HORA_MS).toISOString().slice(0, 19).replace('T', ' ');
@@ -372,6 +379,9 @@ test('no-fuga (a): CONTROL POSITIVO por campo: cada campo sembrado llega a su or
         if (s.mayus) assert.ok(h.texto.includes(MAYUS), `${donde} no lleva ${MAYUS}: ${h.texto}`);
       }
     }
+    for (const origen of PUBLICOS.filter((o) => !s.origenes.includes(o))) {
+      assert.equal(hallar(fuentes, origen, s.marca).length, 0, `${s.campo}: la marca ${s.marca} NO debe llegar a ${origen} (se sirve sin login)`);
+    }
   }
 });
 
@@ -384,12 +394,13 @@ test('no-fuga (a): la limpieza no cambia la forma: las mismas rutas en foto.json
 
 // ---------------------------------------------------------------- (b) la mutacion: sin la opcion se pone roja
 
-test('no-fuga (b) MUTACION: el MISMO escenario SIN la opcion filtra en foto, monitor, historial y /eventos', async (t) => {
+test('no-fuga (b) MUTACION: el MISMO escenario SIN la opcion filtra en monitor (TABLERO, programadas) e historial; foto y /eventos ya no llevan texto', async (t) => {
   const m = await principal(false);
   assert.equal(m.r.ok, true);
   const fugas = apariciones(fuentesDe(m.salida));
   t.diagnostic(['foto', 'monitor', 'historial', 'sse'].map((o) => `${o}=${total(fugas, o)}`).join(' '));
-  for (const origen of ['foto', 'monitor', 'historial', 'sse']) assert.ok(total(fugas, origen) > 0, `sin la opcion, ${origen} deberia filtrar`);
+  for (const origen of ['monitor', 'historial']) assert.ok(total(fugas, origen) > 0, `sin la opcion, ${origen} deberia filtrar`);
+  for (const origen of ['foto', 'sse']) assert.equal(total(fugas, origen), 0, `${origen} no lleva texto de sesion: no filtra ni sin la opcion`);
   assert.ok(fugas.some((h) => h.tipo === 'valor'), 'hay textos con el nombre');
 });
 
@@ -470,26 +481,24 @@ test('no-fuga (f): entradas de 292 a 304 caracteres que terminan en el nombre se
       assert.ok(e.texto.length <= TOPE_TEXTO, `${f.origen}${e.ruta} pasa el tope`);
     }
   }
-  for (const item of foto.bandeja) assert.ok(item.titulo.length <= TOPE_TITULO, 'el titulo cabe en el tope');
-  const conReemplazo = foto.bandeja.filter((i) => i.titulo.includes(MINUS));
-  assert.ok(conReemplazo.length >= LARGOS_ESTRES.filter((l) => l < TOPE_TITULO).length, 'los que caben llevan «Direccion»');
-  // El reemplazo (+1) pasa el tope y el corte lo deja a medias («Direcci…»): lo que importa es que se entrega y no queda ni el nombre ni un fragmento suyo.
+  assert.ok(foto.bandeja.every((i) => i.titulo === null && i.cuerpo === null), 'la bandeja sale sin texto');
+  assert.equal(foto.nodos.lider.ultima_texto, null);
+  // el texto largo con el nombre al final sigue en el historial privado (estado): ahi se entrega limpio, con el reemplazo (o su cola) y dentro del tope
+  const guardados = fuentes.filter((f) => f.origen.startsWith('historial')).flatMap((f) => [...recorrer(f.json)]).filter((e) => e.tipo === 'valor');
   const colaDeReemplazo = /Direc[^\s]*$/u;
-  const conCuerpo = foto.bandeja.filter((i) => typeof i.cuerpo === 'string' && colaDeReemplazo.test(i.cuerpo));
-  assert.equal(conCuerpo.length, 1, 'el cuerpo de 4000 con el nombre al final se entrega, con la cola del reemplazo');
-  assert.ok(conCuerpo[0].cuerpo.length <= TOPE_TEXTO);
-  assert.ok(colaDeReemplazo.test(foto.nodos.lider.ultima_texto), 'el texto del asistente de 300 con el nombre al final se entrega, con la cola del reemplazo');
+  assert.ok(guardados.some((e) => e.texto.includes(MINUS)), 'los que caben llevan «Direccion»');
+  assert.ok(guardados.some((e) => colaDeReemplazo.test(e.texto)), 'el de largo exacto se entrega con la cola del reemplazo');
 });
 
 test('no-fuga (f) MUTACION: el escenario de estres sin la opcion filtra el nombre y deja fragmentos al final', async () => {
   const m = await estres(false);
   assert.equal(m.r.ok, true);
   const fuentes = fuentesDe(m.salida);
-  assert.ok(total(apariciones(fuentes), 'foto') > 0);
-  assert.ok(total(apariciones(fuentes), 'monitor') > 0);
-  const foto = JSON.parse(m.salida.foto);
-  assert.ok(foto.bandeja.filter((i) => contar(i.titulo) > 0).length >= LARGOS_ESTRES.filter((l) => l <= TOPE_TITULO).length, 'los que caben llevan el nombre entero');
-  assert.ok(foto.bandeja.some((i) => terminaEnFragmento(i.titulo)), 'los que se cortan dejan un fragmento: el oraculo de fragmentos tambien detecta');
+  assert.equal(total(apariciones(fuentes), 'foto'), 0, 'la foto ya no lleva texto');
+  const guardados = fuentes.filter((f) => f.origen.startsWith('historial')).flatMap((f) => [...recorrer(f.json)]).filter((e) => e.tipo === 'valor');
+  assert.ok(total(apariciones(fuentes), 'historial') > 0, 'sin la opcion el historial lleva el nombre');
+  assert.ok(guardados.some((e) => contar(e.texto) > 0 && e.texto.length <= TOPE_TITULO), 'los que caben llevan el nombre entero');
+  assert.ok(guardados.some((e) => terminaEnFragmento(e.texto)), 'los que se cortan dejan un fragmento: el oraculo de fragmentos tambien detecta');
 });
 
 // ---------------------------------------------------------------- (g) la migracion: se activa la opcion sobre un historial que ya tiene el nombre

@@ -23,10 +23,11 @@ test('foto: la foto armada pasa el validador real de cerebro-2', () => {
   assert.equal(validarFoto(r.valor.toString('utf8')).ok, true);
 });
 
-test('foto: lleva el texto real de la bandeja, sin la clave interna', () => {
+test('foto: la bandeja sale sin titulo ni cuerpo (se sirve sin login) y sin la clave interna', () => {
   const foto = armarFoto(entrada());
   assert.deepEqual(Object.keys(foto.bandeja[0]), ['de', 'para', 'fecha', 'titulo', 'cuerpo']);
-  assert.equal(foto.bandeja[0].cuerpo, CUERPO);
+  assert.equal(foto.bandeja[0].cuerpo, null, `${CUERPO.slice(0, 5)}: el cuerpo de la BANDEJA no sale`);
+  assert.equal(foto.bandeja[0].titulo, null);
   assert.equal(foto.cabecera.bandeja_abiertos, 2);
   assert.equal(foto.nodos.lider.ultima_hora, '10:19');
   assert.equal(foto.nodos.ceo_idc.ultima_texto, null);
@@ -40,14 +41,14 @@ test('foto: bandejaAbiertos manda sobre el largo de la lista (la lista sale con 
   assert.equal(armarFoto(entrada({ bandeja: [], bandejaAbiertos: 5 })).cabecera.bandeja_abiertos, 5);
 });
 
-test('foto: los textos se cortan en el armador (300 y 4000) y un sustituto suelto se cambia', () => {
+test('foto: ningún texto de sesión o BANDEJA sale, de cualquier largo y con sustituto suelto; la fecha se corta a 40', () => {
   const foto = armarFoto(entrada({
     acciones: { lider: accion('10:19', `${'u'.repeat(400)}\ud800`) },
     bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: 'f'.repeat(60), titulo: 't'.repeat(400), cuerpo: 'c'.repeat(TOPE_TEXTO + 500) }],
   }));
-  assert.equal(foto.nodos.lider.ultima_texto.length, 300);
-  assert.equal(foto.bandeja[0].titulo.length, 300);
-  assert.equal(foto.bandeja[0].cuerpo.length, 4000);
+  assert.equal(foto.nodos.lider.ultima_texto, null);
+  assert.equal(foto.nodos.lider.ultima_hora, '10:19', 'la hora de la ultima accion se conserva');
+  assert.deepEqual([foto.bandeja[0].titulo, foto.bandeja[0].cuerpo], [null, null]);
   assert.equal(foto.bandeja[0].fecha.length, 40);
   assert.equal(validarFoto(serializar(foto).valor.toString('utf8')).ok, true);
 });
@@ -103,9 +104,10 @@ test('serializar: devuelve un Buffer UTF-8 real (tildes y comillas sin \\u), JSO
   assert.ok(Buffer.isBuffer(r.valor));
   const texto = r.valor.toString('utf8');
   assert.match(texto, /Fábrica Cerebro/);
-  assert.match(texto, /«comillas»/);
+  const conFecha = serializar(armarFoto(entrada({ bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: 'ñandú «x»', titulo: 't', cuerpo: 'c' }] }))).valor.toString('utf8');
+  assert.match(conFecha, /«x»/);
   assert.equal(texto.includes('\\u00'), false, 'sin escapes de tildes');
-  assert.ok(r.valor.includes(Buffer.from('ñ', 'utf8')));
+  assert.ok(Buffer.from(conFecha, 'utf8').includes(Buffer.from('ñ', 'utf8')));
   assert.ok(texto.endsWith('\n'));
   assert.equal(texto.indexOf('\n', 0), texto.indexOf('\n'));
   assert.deepEqual(JSON.parse(texto), FICTICIA);
@@ -114,15 +116,17 @@ test('serializar: devuelve un Buffer UTF-8 real (tildes y comillas sin \\u), JSO
 
 test('serializar: un texto con comillas, barra invertida, salto de línea o <script> se escapa como JSON y vuelve igual', () => {
   const duro = 'a"b\\c\nd\te <script>x</script> \u0000 😀 café';
-  const foto = armarFoto(entrada({ acciones: { lider: accion('10:19', duro) } }));
+  // la fecha de la bandeja es el unico texto libre que queda en la foto
+  const foto = armarFoto(entrada({ bandeja: [{ de: null, para: 'lider', clave: 'k', fecha: duro.replace('\u0000', ''), titulo: 't', cuerpo: 'c' }] }));
   const r = serializar(foto);
   assert.equal(r.ok, true);
   const texto = r.valor.toString('utf8');
   assert.equal(texto.indexOf('\n'), texto.length - 1, 'una sola línea física');
-  assert.equal(JSON.parse(texto).nodos.lider.ultima_texto, duro);
+  const esperado = duro.replace('\u0000', '').slice(0, 40);
+  assert.equal(JSON.parse(texto).bandeja[0].fecha, esperado);
   const v = validarFoto(texto);
   assert.equal(v.ok, true);
-  assert.equal(v.foto.nodos.lider.ultima_texto, duro);
+  assert.equal(v.foto.bandeja[0].fecha, esperado);
 });
 
 test('serializar: la misma foto da siempre los mismos bytes', () => {
