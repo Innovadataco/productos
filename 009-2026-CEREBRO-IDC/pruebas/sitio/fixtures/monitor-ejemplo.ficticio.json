@@ -187,7 +187,7 @@
    "area": "INV",
    "titulo": "Ahorro",
    "estado": "EN_CURSO",
-   "fecha": "2026-12-07",
+   "fecha": null,
    "hito": null,
    "version": null,
    "agentes": 0,

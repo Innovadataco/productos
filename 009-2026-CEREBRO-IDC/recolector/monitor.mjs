@@ -122,8 +122,8 @@ function filaDelTablero(fila, n) {
     area: fila.area,
     titulo: tituloDeFila(fila),
     estado: fila.estado,
-    fecha: fila.fecha,
-    hito: fila.hito ?? null,
+    fecha: fila.area === 'INV' ? null : fila.fecha, // una fila INV no publica fechas: son planes privados (B-5)
+    hito: fila.area === 'INV' ? null : (fila.hito ?? null),
     version: null,
     agentes: 0,
     etapa: SIN_ETAPA,

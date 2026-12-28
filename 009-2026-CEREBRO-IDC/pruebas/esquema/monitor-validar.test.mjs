@@ -266,7 +266,7 @@ test('MARCA_DECIDE: el espacio es el mismo conjunto que la clase abreviada para 
 test('INV: el validador acepta las etiquetas de la lista cerrada y rechaza un titulo INV fuera del patron; la fila 008 sigue exenta', () => {
   const conInv = (titulo, codigo = '') => {
     const m = monitor();
-    m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo, codigo } : p));
+    m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo, codigo, fecha: null, hito: null } : p));
     return m;
   };
   for (const t of ['Ahorro', 'Acciones 2', 'Crédito', 'Inmueble 10', 'Impuestos', 'Inversiones', 'Inversiones 3', 'Inmueble 99']) assert.equal(validar(conInv(t)).ok, true, t);
@@ -276,7 +276,7 @@ test('INV: el validador acepta las etiquetas de la lista cerrada y rechaza un ti
 });
 
 test('INV: el codigo de una fila INV es siempre vacio; herramienta con 008/inv o familia fuera de lista es CONDICION', () => {
-  const conCodigo = (c) => { const m = monitor(); m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo: 'Inmueble', codigo: c } : p)); return codigo(m); };
+  const conCodigo = (c) => { const m = monitor(); m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo: 'Inmueble', codigo: c, fecha: null, hito: null } : p)); return codigo(m); };
   assert.equal(conCodigo('[009]'), 'CONDICION', 'un codigo valido en una fila INV sigue rechazado');
   for (const c of ['[SECRETO1]', 'x']) assert.equal(conCodigo(c), 'FORMATO', `${c}: el patron del codigo rechaza antes`);
   const ahora = (herramienta) => monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta, objetivo: null, origen: 'dato' } } });

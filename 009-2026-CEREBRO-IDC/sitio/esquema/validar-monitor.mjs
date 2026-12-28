@@ -146,7 +146,7 @@ const PROYECTO = objeto({
   revisarAhora(p);
   // La versión corta es solo de [008] (la consulta de salud); en las demás filas es null.
   if (p.version !== null && p.id !== PROYECTO_RESERVADO) rechazar('CONDICION');
-  if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '')) rechazar('CONDICION');
+  if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '' || p.fecha !== null || p.hito !== null)) rechazar('CONDICION'); // INV: sin fechas (B-5)
   if (p.area !== 'INV' && p.titulo !== null && (p.area !== 'IDC' || p.titulo !== TITULO_FIJO[/^\[([0-9]{3})\]$/.exec(p.codigo)?.[1]])) rechazar('CONDICION'); // lista blanca: IDC solo el titulo fijo de su codigo; INV, su etiqueta
   textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
 });
