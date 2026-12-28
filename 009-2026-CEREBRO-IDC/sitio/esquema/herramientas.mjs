@@ -80,7 +80,7 @@ export const NOMBRES_ROL_MONITOR = congelar([...NOMBRES_ROL, ROL_OTRAS]);
  * tarea lo escribe una sesion). Cualquier otro nombre sale `tarea n` (n = posicion, desde 1).
  */
 export const NOMBRES_PROGRAMADAS = congelar([
-  'Auditoría IDC (software + ODIN)', 'Parte diario de fábrica', 'bajar-respaldos', 'odin-sync', 'prueba-restauracion', 'vigia-sitios',
+  'Auditoría IDC (software + ODIN)', 'Parte diario de fábrica', 'odin-sync',
 ]);
 
 const RE_TAREA_N = /^tarea [1-9][0-9]{0,2}$/;

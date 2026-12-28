@@ -87,7 +87,7 @@ function filaDelTablero(fila, n) {
   const numero = RE_NUMERO.exec(fila.codigo);
   return {
     id: numero === null ? `${PREFIJO_AREA[fila.area] ?? 'x'}${n}` : numero[1],
-    codigo: fila.area === 'INV' ? '' : fila.codigo, // el codigo de una fila INV no sale: solo el id v<n>
+    codigo: fila.area === 'INV' || numero === null ? '' : fila.codigo, // solo sale un codigo `[ddd]`; el de una fila INV no sale: solo el id v<n>
     area: fila.area,
     titulo: tituloDeFila(fila),
     estado: fila.estado,

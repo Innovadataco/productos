@@ -149,7 +149,7 @@ test('cantidad de eventos (300) y de proyectos (100): el tope pasa, uno mas da R
   const ev = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).eventos[0], id: `e${i}` }));
   assert.equal(validar(monitor({ raiz: { eventos: ev(300) } })).ok, true);
   assert.equal(codigo(monitor({ raiz: { eventos: ev(301) } })), 'RANGO');
-  const pr = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).proyectos[0], id: `p${i}` }));
+  const pr = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).proyectos[0], id: `x${i}` }));
   const sinEventos = { eventos: [] };
   assert.equal(validar(monitor({ raiz: { ...sinEventos, proyectos: pr(100) } })).ok, true);
   assert.equal(codigo(monitor({ raiz: { ...sinEventos, proyectos: pr(101) } })), 'RANGO');
@@ -276,7 +276,9 @@ test('INV: el validador acepta las etiquetas de la lista cerrada y rechaza un ti
 });
 
 test('INV: el codigo de una fila INV es siempre vacio; herramienta con 008/inv o familia fuera de lista es CONDICION', () => {
-  for (const c of ['[SECRETO1]', '[009]', 'x']) assert.equal(codigo((() => { const m = monitor(); m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo: 'Inmueble', codigo: c } : p)); return m; })()), 'CONDICION', c);
+  const conCodigo = (c) => { const m = monitor(); m.proyectos = m.proyectos.map((p) => (p.id === '009' ? { ...p, area: 'INV', titulo: 'Inmueble', codigo: c } : p)); return codigo(m); };
+  assert.equal(conCodigo('[009]'), 'CONDICION', 'un codigo valido en una fila INV sigue rechazado');
+  for (const c of ['[SECRETO1]', 'x']) assert.equal(conCodigo(c), 'FORMATO', `${c}: el patron del codigo rechaza antes`);
   const ahora = (herramienta) => monitor({ proyecto: { ahora: { rol: 'Desarrollo Cerebro', herramienta, objetivo: null, origen: 'dato' } } });
   for (const h of ['inv-008', 'Inversiones', 'x 008', 'INV']) assert.equal(codigo(ahora(h)), 'CONDICION', h);
   for (const h of ['Browser', 'MCP', 'claude-artifacts', 'git commit']) assert.equal(validar(ahora(h)).ok, true, h);
