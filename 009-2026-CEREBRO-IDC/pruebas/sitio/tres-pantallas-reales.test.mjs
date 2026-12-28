@@ -56,9 +56,9 @@ async function correr(d) {
       id: 's-dev', edadMin: 1, lineas: [
         asistente('s-dev', t(TRES_MINUTOS + 2), [texto('frase inventada de la sesion')]),
         asistente('s-dev', t(TRES_MINUTOS + 1), [herramienta('Bash', { command: 'gh pr view 42 --comments' })]),
-        asistente('s-dev', t(TRES_MINUTOS), [herramienta('herramienta_inventada_rara', { file_path: RUTA_009 })]),
+        asistente('s-dev', t(TRES_MINUTOS), [herramienta('Edit', { file_path: RUTA_009 })]),
         asistente('s-dev', t(2), [enviar('Nombre Libre Sin Rol', 'mensaje inventado')]),
-        asistente('s-dev', t(1), [herramienta('Edit', { file_path: RUTA_009 })]),
+        asistente('s-dev', t(1), [herramienta('herramienta_inventada_rara', { file_path: RUTA_009 })]),
       ],
     }],
   });
@@ -74,11 +74,10 @@ async function correr(d) {
   };
 }
 
-/** El monitor real con tareas programadas derivadas por el recolector de una tarea hostil con cron null. */
+/** El monitor real con una tarea programada hostil (nombre con HTML, cron que no es cron) derivada por el recolector. */
 function conProgramadas(monitor) {
   const app = [
-    { displayName: NOMBRE_HOSTIL, cronExpression: null, enabled: true, lastRunAt: null },
-    { displayName: 'auditoria', cronExpression: 'no es un cron', enabled: false, lastRunAt: null },
+    { displayName: NOMBRE_HOSTIL, cronExpression: 'no es un cron', enabled: true, lastRunAt: null },
   ];
   const programadas = derivarProgramadas({ app, launchd: { filas: [], estados: null } }, AHORA);
   return { ...monitor, programadas };
@@ -88,6 +87,13 @@ test('las tres pantallas aceptan la foto y el monitor que arma el recolector y n
   await conTemporal(async (d) => {
     const { foto, monitor } = await correr(d);
     const textoMonitor = JSON.stringify(conProgramadas(monitor));
+    const tareaHostil = conProgramadas(monitor).programadas;
+    assert.equal(tareaHostil.length, 1, 'la fila hostil sale, no se descarta');
+    assert.match(tareaHostil[0].nombre, /^tarea [1-9]$/, 'su nombre sale como «tarea n»');
+    assert.equal(tareaHostil[0].cron, null, 'un cron que no es cron sale null');
+    assert.equal(textoMonitor.includes('onerror'), false, 'el nombre hostil no sale en el monitor');
+    assert.ok(monitor.proyectos.some((p) => p.ahora?.herramienta === 'otra'), 'la herramienta inventada sale como «otra» en la línea «ahora» del monitor');
+    assert.equal(textoMonitor.includes('herramienta_inventada_rara'), false, 'el nombre de la herramienta inventada no sale');
     assert.equal(validarFoto(foto).ok, true);
     assert.equal(validarMonitor(textoMonitor).ok, true);
     const ahoraPagina = AHORA + MINUTO_MS;
@@ -119,14 +125,18 @@ test('las tres pantallas aceptan la foto y el monitor que arma el recolector y n
   });
 });
 
-test('Mapa vivo: una tarea programada con nombre hostil y cron null no rechaza el monitor y no se pinta como «null»', async () => {
+test('Mapa vivo: la tarea programada hostil sale como «tarea n» sin cron y no rompe el monitor ni se pinta', async () => {
   await conTemporal(async (d) => {
     const { monitor } = await correr(d);
-    const conTareas = conProgramadas(monitor);
-    const leido = leerMonitor(JSON.stringify(conTareas));
+    const leido = leerMonitor(JSON.stringify(conProgramadas(monitor)));
     assert.equal(leido.ok, true);
+    const m = /** @type {any} */ (leido).monitor;
+    assert.equal(m.programadas.length, 1);
+    assert.match(m.programadas[0].nombre, /^tarea [1-9]$/);
     const d2 = crearDocMonitor();
-    pintarMonitor(d2.doc, /** @type {any} */ (leido).monitor, { filtro: null, cambios: [], programar: SIN_TEMPORIZADOR });
-    assert.doesNotMatch(d2.escrituras.join('\n'), MALO);
+    pintarMonitor(d2.doc, m, { filtro: null, cambios: [], programar: SIN_TEMPORIZADOR });
+    const pintado = d2.escrituras.join('\n');
+    assert.doesNotMatch(pintado, MALO);
+    assert.equal(pintado.includes('onerror'), false, 'el nombre hostil no se pinta');
   });
 });

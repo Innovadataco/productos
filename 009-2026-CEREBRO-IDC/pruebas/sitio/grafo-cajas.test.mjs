@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { armarGrafo, cajasSinLinea2 } from '../../sitio/app/grafo-modelo.mjs';
 import { cajaRol } from '../../sitio/app/grafo-cajas.mjs';
+import { TAREAS_MONITOR } from '../../sitio/app/tareas-monitor.mjs';
 import { MARCA_DECIDE } from '../../sitio/app/grafo-bandeja.mjs';
 import { CAJAS } from '../../sitio/app/grafo-tabla.mjs';
 import { leerGenerada } from '../../sitio/app/hora.mjs';
@@ -53,7 +54,7 @@ test('«desde hace» con reloj fijo: último ítem del CEO IDC (de → para, sin
   assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: CEO IDC → Líder de Fábrica · desde hace 6 min');
   assert.equal(caja(g, 'desarrollo_cerebro').linea2, 'última actividad 10:20 · desde hace 2 min');
   assert.equal(caja(g, 'vps').linea2, 'última llamada 10:18 · desde hace 4 min');
-  assert.equal(caja(g, 'parte_diario').linea2, 'última corrida 07:00');
+  assert.equal(caja(g, 'parte_diario').linea2, 'sin dato', 'sin `programadas` del monitor la tarea no inventa una corrida con la hora de la foto');
   const mas = grafo(undefined, AHORA_MS + 3 * 3600000);
   assert.match(caja(mas, 'lider').linea2, /desde hace 3 h$/);
 });
@@ -73,12 +74,15 @@ test('la fecha de la BANDEJA sin año cruza el año: 31-12 leído el 01-01 es de
   assert.equal(caja(g, 'ceo_idc').linea2, 'último ítem en BANDEJA: CEO IDC → Líder de Fábrica · desde hace 40 min');
 });
 
-test('Auditoría y Parte diario: con corrida, «última corrida hh:mm»; sin corrida, «sin corrida reciente»', () => {
-  const g = grafo((f) => { f.nodos.auditoria = { estado: 'ACTIVO', ultima_hora: '06:45', ultima_texto: 'Revisó el repo de ejemplo.', rol_deducido: false }; });
-  assert.equal(caja(g, 'auditoria').linea2, 'última corrida 06:45');
-  const sin = grafo((f) => { f.nodos.parte_diario = { estado: 'EN_PAUSA', ultima_hora: null, ultima_texto: null, rol_deducido: false }; });
-  assert.equal(caja(sin, 'parte_diario').linea2, 'sin corrida reciente');
-  assert.equal(caja(sin, 'auditoria').linea2, 'sin corrida reciente');
+test('Auditoría y Parte diario: con `programadas`, «OK · última hh:mm»; sin corrida o sin monitor, «sin dato» (la foto cerebro-2 no cuenta)', () => {
+  const foto = fotoGrafo((f) => { f.nodos.auditoria = { estado: 'ACTIVO', ultima_hora: '06:45', ultima_texto: 'Revisó el repo de ejemplo.', rol_deducido: false }; });
+  const gen = /** @type {any} */ (leerGenerada(foto.generada));
+  const armar = (/** @type {any} */ programadas) => armarGrafo({ foto, ahoraMs: AHORA_MS, generadaMs: gen.epocaMs, programadas });
+  const fila = { nombre: TAREAS_MONITOR.auditoria[0], cron: '45 6 * * *', activa: true, ultima: '2026-12-17T06:45:00-05:00', proxima: '2026-12-18T06:45:00-05:00', estado: 'OK' };
+  assert.equal(caja(armar([fila]), 'auditoria').linea2, 'OK · última 06:45');
+  assert.equal(caja(armar([{ ...fila, ultima: '' }]), 'auditoria').linea2, 'sin dato');
+  assert.equal(caja(armar(null), 'auditoria').linea2, 'sin dato');
+  assert.equal(caja(armar([fila]), 'parte_diario').linea2, 'sin dato', 'la otra tarea no tiene fila');
 });
 
 /** @param {string} id @param {string} texto @param {Record<string, unknown>} [extra] */

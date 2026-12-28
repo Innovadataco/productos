@@ -21,13 +21,13 @@ export function clasePaso(paso) {
 export const CLASES_ROL = Object.freeze([
   'rr-col', 'rr-seg', 'rr-sin', 'rr-hoy', 'rr-alarma', 'rr-activa', 'rr-fila', 'rr-fuera', 'rr-alerta', 'rr-sinbase', 'rr-linea', 'rr-g1', 'rr-marca',
   'rr-t', 'rr-tipo', 'rr-ahora-fila', 'rr-pulso', 'rr-pt', 'rr-pista', 'rr-r', 'rr-h', 'rr-nom', 'rr-num', 'rr-v', 'rr-ya', 'rr-rojo', 'rr-aviso-sin-base',
-  'rr-fa-lista', 'rr-fa', 'rr-fa-h', 'rr-fa-t', 'rr-pos-0', 'rr-pos-1', 'rr-pos-2', 'rr-pos-3', 'rr-pos-4',
+  'rr-vacio', 'rr-fa-lista', 'rr-fa', 'rr-fa-h', 'rr-fa-t', 'rr-pos-0', 'rr-pos-1', 'rr-pos-2', 'rr-pos-3', 'rr-pos-4',
   ...IDS_ROL.map((id) => `rol-${id}`),
 ]);
 
 /** Una por clase de tokens (del contrato) y por estado de columna, más las de los plegables y la entrada del flujo. */
 export const CLASES_TOKENS = Object.freeze([
-  'abierto', 'salta-a', 'salta-b', 'entra-a', 'entra-b',
+  'abierto', 'tk-sd', 'salta-a', 'salta-b', 'entra-a', 'entra-b',
   'tk-col', 'hecha', 'actual', 'tk-ley', 'tk-k', 'tk-c-salida', 'tk-c-entrada', 'tk-c-cache_escrita', 'tk-c-cache_leida',
   ...CLASES_PASO, ...CLASES_ROL,
 ]);

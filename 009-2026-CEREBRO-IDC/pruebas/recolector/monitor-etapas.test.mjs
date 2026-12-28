@@ -4,7 +4,7 @@ import { subagenteDeLlamada, herramientasDeBash, accionDeLlamada } from '../../r
 import {
   proyectoDeRuta, senalesDeLlamada, ahoraDeLlamada, registrosDeSesiones, etapaDe,
 } from '../../recolector/monitor-etapas.mjs';
-import { MINUTO_MS } from '../../recolector/constantes.mjs';
+import { MINUTO_MS, DIA_MS } from '../../recolector/constantes.mjs';
 
 const AHORA = Date.parse('2027-01-15T15:00:00Z');
 const llamada = (nombre, entrada) => ({ nombre, entrada });
@@ -148,12 +148,13 @@ test('registrosDeSesiones: los roles de Inversiones se atribuyen a 008', () => {
 });
 
 const registro = (proyecto, etapas, rol = 'desarrollo_cerebro') => ({ rol, proyecto, ms: AHORA, etapas, ahora: null });
+const SIN_SENAL = { etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null };
 const commit = (extra = {}) => ({ repo: 'codigo', carpeta: CARPETA_009, ms: AHORA - 10 * MINUTO_MS, autoSync: false, ...extra });
 
 test('etapaDe: PLAN, CONSTRUYE y REVISION son inferidas, con la senal mas reciente', () => {
   for (const etapa of ['PLAN', 'CONSTRUYE', 'REVISION']) {
     const r = etapaDe({ proyecto: '009', registros: [registro('009', { [etapa]: AHORA - 5 * MINUTO_MS })], commits: [], despliegues: [], ahoraMs: AHORA });
-    assert.deepEqual(r, { etapa, origen: 'inferido' }, etapa);
+    assert.deepEqual(r, { etapa, origen: 'inferido', edadMs: 5 * MINUTO_MS }, etapa);
   }
 });
 
@@ -166,32 +167,59 @@ test('etapaDe: gana la senal mas reciente y, con la misma hora, la etapa mas ava
 
 test('etapaDe: INTEGRA es un DATO: commit en origin/main del repo de codigo que toca la carpeta del proyecto', () => {
   const base = { proyecto: '009', registros: [], despliegues: [], ahoraMs: AHORA };
-  assert.deepEqual(etapaDe({ ...base, commits: [commit()] }), { etapa: 'INTEGRA', origen: 'dato' });
-  const sin = [commit({ repo: 'gestion' }), commit({ carpeta: '002-2026-PROTECCION-INFANTIL' }), commit({ carpeta: null }), commit({ autoSync: true }), commit({ ms: AHORA - 61 * MINUTO_MS })];
-  for (const c of sin) assert.deepEqual(etapaDe({ ...base, commits: [c] }), { etapa: 'SIN_DATO', origen: 'sin_dato' }, JSON.stringify(c));
+  assert.deepEqual(etapaDe({ ...base, commits: [commit()] }), { etapa: 'INTEGRA', origen: 'dato', edadMs: 10 * MINUTO_MS });
+  const sin = [commit({ repo: 'gestion' }), commit({ carpeta: '002-2026-PROTECCION-INFANTIL' }), commit({ carpeta: null }), commit({ autoSync: true }), commit({ ms: AHORA + MINUTO_MS })];
+  for (const c of sin) assert.deepEqual(etapaDe({ ...base, commits: [c] }), SIN_SENAL, JSON.stringify(c));
+  // monitor-5: un commit de mas de 60 minutos ya no se descarta, se devuelve con su antiguedad
+  assert.deepEqual(etapaDe({ ...base, commits: [commit({ ms: AHORA - 61 * MINUTO_MS })] }), { etapa: 'INTEGRA', origen: 'dato', edadMs: 61 * MINUTO_MS });
 });
 
-test('etapaDe: DESPLIEGUE solo en 009 y es un DATO; los de otros proyectos no cuentan', () => {
-  const despliegues = [{ ms: AHORA - 3 * MINUTO_MS }];
-  assert.deepEqual(etapaDe({ proyecto: '009', registros: [], commits: [], despliegues, ahoraMs: AHORA }), { etapa: 'DESPLIEGUE', origen: 'dato' });
+test('etapaDe: DESPLIEGUE se atribuye por producto (ausente = cerebro) y es un DATO; un despliegue de 009 NO enciende los otros proyectos', () => {
+  const sinProducto = [{ ms: AHORA - 3 * MINUTO_MS }];
+  assert.deepEqual(etapaDe({ proyecto: '009', registros: [], commits: [], despliegues: sinProducto, ahoraMs: AHORA }), { etapa: 'DESPLIEGUE', origen: 'dato', edadMs: 3 * MINUTO_MS });
+  const deCerebro = [{ ms: AHORA - 3 * MINUTO_MS, producto: 'cerebro' }];
   for (const p of ['002', '006', '007', '008']) {
-    assert.deepEqual(etapaDe({ proyecto: p, registros: [], commits: [], despliegues, ahoraMs: AHORA }), { etapa: 'SIN_DATO', origen: 'sin_dato' }, p);
+    assert.deepEqual(etapaDe({ proyecto: p, registros: [], commits: [], despliegues: sinProducto, ahoraMs: AHORA }), SIN_SENAL, `${p} sin producto`);
+    assert.deepEqual(etapaDe({ proyecto: p, registros: [], commits: [], despliegues: deCerebro, ahoraMs: AHORA }), SIN_SENAL, `${p} con producto cerebro`);
   }
 });
 
-test('etapaDe: SIN_DATO sin senales, con senal de mas de 60 minutos, y para 006/007 sin ruta que los nombre', () => {
+test('etapaDe: un despliegue con producto inversiones enciende solo a 008, y uno con un producto fuera de la lista (o heredado del prototipo) no enciende a nadie', () => {
+  const deInversiones = [{ ms: AHORA - 3 * MINUTO_MS, producto: 'inversiones' }];
+  assert.deepEqual(etapaDe({ proyecto: '008', registros: [], commits: [], despliegues: deInversiones, ahoraMs: AHORA }), { etapa: 'DESPLIEGUE', origen: 'dato', edadMs: 3 * MINUTO_MS });
+  for (const p of ['002', '006', '007', '009']) assert.deepEqual(etapaDe({ proyecto: p, registros: [], commits: [], despliegues: deInversiones, ahoraMs: AHORA }), SIN_SENAL, p);
+  for (const producto of ['otro', 'toString', '__proto__', 7, null]) {
+    const raros = [{ ms: AHORA - MINUTO_MS, producto }];
+    for (const p of ['002', '006', '007', '008', '009']) {
+      const esperado = producto === null && p === '009' ? 'DESPLIEGUE' : 'SIN_DATO'; // null se lee como ausente (cerebro)
+      assert.equal(etapaDe({ proyecto: p, registros: [], commits: [], despliegues: raros, ahoraMs: AHORA }).etapa, esperado, `${p} · ${String(producto)}`);
+    }
+  }
+});
+
+test('etapaDe: sin senal es SIN_DATO con edadMs null; con una senal de mas de 60 minutos devuelve esa senal con su edad (monitor-5), y para 006/007 sin ruta que los nombre sigue sin dato', () => {
   const viejo = registro('009', { CONSTRUYE: AHORA - 61 * MINUTO_MS });
-  assert.deepEqual(etapaDe({ proyecto: '009', registros: [viejo], commits: [], despliegues: [], ahoraMs: AHORA }), { etapa: 'SIN_DATO', origen: 'sin_dato' });
-  assert.deepEqual(etapaDe({ proyecto: '009', registros: [], commits: [], despliegues: [], ahoraMs: AHORA }), { etapa: 'SIN_DATO', origen: 'sin_dato' });
+  assert.deepEqual(etapaDe({ proyecto: '009', registros: [viejo], commits: [], despliegues: [], ahoraMs: AHORA }), { etapa: 'CONSTRUYE', origen: 'inferido', edadMs: 61 * MINUTO_MS });
+  assert.deepEqual(etapaDe({ proyecto: '009', registros: [], commits: [], despliegues: [], ahoraMs: AHORA }), SIN_SENAL);
   for (const p of ['006', '007']) {
     const otro = registro('002', { CONSTRUYE: AHORA - MINUTO_MS }, 'desarrollo_pi');
-    assert.deepEqual(etapaDe({ proyecto: p, registros: [otro], commits: [], despliegues: [], ahoraMs: AHORA }), { etapa: 'SIN_DATO', origen: 'sin_dato' }, p);
+    assert.deepEqual(etapaDe({ proyecto: p, registros: [otro], commits: [], despliegues: [], ahoraMs: AHORA }), SIN_SENAL, p);
   }
+});
+
+test('etapaDe: gana la senal mas reciente de cualquier antiguedad, aunque una mas vieja sea mas avanzada', () => {
+  const r = etapaDe({ proyecto: '009', registros: [registro('009', { REVISION: AHORA - 3 * DIA_MS, PLAN: AHORA - 2 * DIA_MS })], commits: [], despliegues: [], ahoraMs: AHORA });
+  assert.deepEqual(r, { etapa: 'PLAN', origen: 'inferido', edadMs: 2 * DIA_MS });
+});
+
+test('etapaDe: una senal con hora posterior a la corrida da edad 0, nunca negativa', () => {
+  const r = etapaDe({ proyecto: '009', registros: [registro('009', { PLAN: AHORA + 5 * MINUTO_MS })], commits: [], despliegues: [], ahoraMs: AHORA });
+  assert.equal(r.edadMs, 0);
 });
 
 test('etapaDe: CI y PR abiertos sin llamada gh no dan etapa (solo cuentan las senales listadas)', () => {
   const r = etapaDe({ proyecto: '009', registros: [{ ...registro('009', {}), ahora: { ms: AHORA, herramienta: 'Bash', objetivo: null } }], commits: [], despliegues: [], ahoraMs: AHORA });
-  assert.deepEqual(r, { etapa: 'SIN_DATO', origen: 'sin_dato' });
+  assert.deepEqual(r, SIN_SENAL);
 });
 
 test('ahoraDeLlamada: una herramienta MCP sale por su familia (lista cerrada), sin operacion ni argumentos', () => {

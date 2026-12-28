@@ -1,5 +1,5 @@
 // @ts-check
-/** Lógica pura del Mapa vivo (monitor-4): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
+/** Lógica pura del Mapa vivo (monitor-5): lectura tolerante, etapas, bandas, tira de 24 h, cambios. Datos del fixture inventado. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,17 +21,17 @@ test('leerMonitor: el fixture es válido y trae 10 proyectos, 9 eventos (uno es 
   assert.equal(m.eventos.length, 9);
   assert.equal(m.programadas.length, 3);
   assert.equal(m.pulso.length, 48);
-  assert.deepEqual(m.contadores, { trabajando: 2, enRevision: 1, decideDireccion: 1, agentes: 4 });
+  assert.deepEqual(m.contadores, { trabajando: 2, trabajandoRoles: ['Líder de Fábrica', 'Desarrollo Cerebro'], enRevision: 1, decideDireccion: 1, agentes: 4 });
 });
 
 test('leerMonitor: rechaza texto vacío, no JSON, esquema distinto, proyectos que no es lista, y lo que pasa del tope de 256 KiB', () => {
-  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-3","proyectos":[]}', '{"esquema":"monitor-4","proyectos":{}}', '{"esquema":"monitor-4"}']) {
+  for (const malo of ['', 'no es json', '[]', 'null', '{"esquema":"monitor-1","proyectos":[]}', '{"esquema":"monitor-2","proyectos":[]}', '{"esquema":"monitor-3","proyectos":[]}', '{"esquema":"monitor-4","proyectos":[]}', '{"esquema":"monitor-5","proyectos":{}}', '{"esquema":"monitor-5"}']) {
     assert.equal(leerMonitor(malo).ok, false, malo);
   }
   assert.equal(leerMonitor(/** @type {any} */ (7)).ok, false);
   assert.equal(TOPE_MONITOR_BYTES, 256 * 2 ** 10);
-  assert.equal(leerMonitor('{"esquema":"monitor-4","proyectos":[],"x":"a"}').ok, true, 'control: el mismo cuerpo, corto, sí pasa; lo que lo rechaza abajo es el tope y no el esquema');
-  assert.equal(leerMonitor(`{"esquema":"monitor-4","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
+  assert.equal(leerMonitor('{"esquema":"monitor-5","proyectos":[],"x":"a"}').ok, true, 'control: el mismo cuerpo, corto, sí pasa; lo que lo rechaza abajo es el tope y no el esquema');
+  assert.equal(leerMonitor(`{"esquema":"monitor-5","proyectos":[],"x":"${'a'.repeat(TOPE_MONITOR_BYTES)}"}`).ok, false);
 });
 
 test('leerMonitor: campos faltantes o null no rompen: el [008] sin título (se llama «IDC · 4»), sin objetivo, sin etapa y sin ahora quedan en valores vacíos explícitos', () => {
@@ -50,12 +50,12 @@ test('leerMonitor: campos faltantes o null no rompen: el [008] sin título (se l
   });
   assert.equal(proy(m, '008').titulo, 'IDC · 4', 'sin título no se inventa uno: lleva su área y su orden dentro de ella');
   assert.equal(proy(m, '008').ahora.objetivo, '');
-  assert.deepEqual(proy(m, '009').etapa, { valor: null, origen: 'sin_dato' });
+  assert.deepEqual(proy(m, '009').etapa, { valor: null, origen: 'sin_dato', haceMin: null });
   assert.equal(proy(m, '009').ahora, null);
   assert.equal(proy(m, 'i1').fecha, '');
   assert.equal(proy(m, 'i2').agentes, 0);
   assert.equal(m.ceo.estado, 'SIN_DATO');
-  assert.deepEqual(m.contadores, { trabajando: null, enRevision: null, decideDireccion: null, agentes: null });
+  assert.deepEqual(m.contadores, { trabajando: null, trabajandoRoles: null, enRevision: null, decideDireccion: null, agentes: null });
   assert.deepEqual(m.pulso, []);
   assert.deepEqual(m.eventos, []);
   assert.equal(m.programadas, null, 'sin la clave `programadas` no hay dato: null, no una lista vacía');
@@ -68,8 +68,8 @@ test('leerMonitor: un valor fuera de las listas no se finge: etapa inválida pas
     o.proyectos[5].estado = 'ROTO';
     o.proyectos.push(null, 5, 'x');
   });
-  assert.deepEqual(proy(m, '008').etapa, { valor: null, origen: 'sin_dato' });
-  assert.deepEqual(proy(m, '009').etapa, { valor: 'PLAN', origen: 'sin_dato' });
+  assert.deepEqual(proy(m, '008').etapa, { valor: null, origen: 'sin_dato', haceMin: null });
+  assert.deepEqual(proy(m, '009').etapa, { valor: 'PLAN', origen: 'sin_dato', haceMin: null });
   assert.equal(proy(m, 'i1').estado, null);
   assert.equal(m.proyectos.length, 10, 'las filas que no son objetos se descartan');
 });
@@ -242,18 +242,19 @@ test('aBogota: convierte Z, +00:00 y otros desfases a America/Bogota (-05:00); s
   for (const x of ['', null, undefined, 5, 'ayer', '2026-13-40T99:99:00Z']) assert.equal(aBogota(x), null, String(x));
 });
 
-test('leerMonitor: acepta exactamente `monitor-4` y rechaza `monitor-3`, `monitor-2` y `monitor-1` con «esquema distinto»', () => {
+test('leerMonitor: acepta exactamente `monitor-5` y rechaza `monitor-4`, `monitor-3`, `monitor-2` y `monitor-1` con «esquema distinto»', () => {
   const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
-  assert.equal(con('monitor-4').ok, true);
+  assert.equal(con('monitor-5').ok, true);
+  assert.deepEqual(con('monitor-4'), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(con('monitor-3'), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(con('monitor-2'), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(con('monitor-1'), { ok: false, motivo: 'esquema distinto' });
-  for (const otro of ['monitor-5', 'monitor-40', 'Monitor-4', 'monitor-4 ', ' monitor-4', 'monitor-', '3', '']) assert.equal(con(otro).ok, false, otro);
+  for (const otro of ['monitor-6', 'monitor-50', 'Monitor-5', 'monitor-5 ', ' monitor-5', 'monitor-', '3', '']) assert.equal(con(otro).ok, false, otro);
   assert.equal(leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema: 2 })).ok, false);
 });
 
 test('leerMonitor: la versión que acepta es la constante del esquema (MONITOR_VERSION): web y recolector no se separan', () => {
-  assert.equal(MONITOR_VERSION, 'monitor-4');
+  assert.equal(MONITOR_VERSION, 'monitor-5');
   const con = (/** @type {string} */ esquema) => leerMonitor(JSON.stringify({ ...JSON.parse(TEXTO), esquema }));
   assert.equal(con(MONITOR_VERSION).ok, true);
   assert.deepEqual(con(`${MONITOR_VERSION}x`), { ok: false, motivo: 'esquema distinto' });
@@ -266,7 +267,7 @@ test('contadores: decide_direccion entero queda entero, 0 queda 0 (no es «sin d
   for (const malo of [null, -1, 1.5, '3', true, [], {}]) assert.equal(decide(malo), null, JSON.stringify(malo));
   assert.equal(monitor((o) => { delete o.contadores.decide_direccion; }).contadores.decideDireccion, null);
   const resto = monitor((o) => { o.contadores.decide_direccion = null; }).contadores;
-  assert.deepEqual(resto, { trabajando: 2, enRevision: 1, decideDireccion: null, agentes: 4 }, 'los demás contadores siguen con su dato');
+  assert.deepEqual(resto, { trabajando: 2, trabajandoRoles: ['Líder de Fábrica', 'Desarrollo Cerebro'], enRevision: 1, decideDireccion: null, agentes: 4 }, 'los demás contadores siguen con su dato');
 });
 
 test('programadas: `null` es «sin dato» y se conserva null; `[]` es «sin tareas» y se conserva []; lo que no es arreglo es null', () => {

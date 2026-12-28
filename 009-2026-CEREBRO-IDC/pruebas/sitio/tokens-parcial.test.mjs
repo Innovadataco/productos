@@ -3,7 +3,7 @@
  * Contrato v0.4.3: `tokens.sin_leer` > 0 hace que Control de operación (panel de tokens) y el Inicio (franja de tokens) digan,
  * en texto visible, «cifra parcial · N archivos sin leer» (singular con 1). Con 0, en «calculando», en «sin dato» y en cualquier
  * bloque sin el campo no aparece nada: el nodo queda `oculto` y sin texto. El total nunca se vuelve «sin dato» por esto.
- * Además, la nota fija bajo la curva de «Ahora»: «La curva empieza al abrir la página.».
+ * Además, la nota fija bajo la curva de «Ahora»: «La curva muestra la última hora.».
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ const TEXTO = readFileSync(new URL('./fixtures/monitor-ejemplo.ficticio.json', i
 const HTML = readFileSync(new URL('../../sitio/index.html', import.meta.url), 'utf8');
 const HTML_HOME = readFileSync(new URL('../../sitio/home.html', import.meta.url), 'utf8');
 const AHORA = Date.parse('2026-12-17T10:22:00-05:00');
-const NOTA_CURVA = 'La curva empieza al abrir la página.';
+const NOTA_CURVA = 'La curva muestra la última hora.';
 
 /** @param {string} cuerpo */
 const respuesta = (cuerpo) => async () => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => cuerpo });
@@ -117,7 +117,7 @@ test('index.html: el nodo de la leyenda parcial parte oculto y vacío, dentro de
   assert.match(tarjeta, /<p class="tk-parcial oculto" id="home-tk-parcial"><\/p>/);
 });
 
-test('index.html: la nota fija «La curva empieza al abrir la página.» está bajo la curva de «Ahora»', () => {
+test('index.html: la nota fija «La curva muestra la última hora.» está bajo la curva de «Ahora»', () => {
   assert.equal(HTML.split(NOTA_CURVA).length - 1, 1, 'aparece una sola vez');
   const panel = /<section class="panel tk-panel" id="tokens"[\s\S]*?<\/section>/.exec(HTML)?.[0] ?? '';
   assert.match(panel, new RegExp(`</svg>\\s*<p class="tk-unidad" id="tk-curva-nota">${NOTA_CURVA}</p>`));

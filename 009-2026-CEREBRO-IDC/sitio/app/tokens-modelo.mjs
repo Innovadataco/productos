@@ -153,6 +153,18 @@ export function agregarLectura(serie, generado, valor) {
   return Object.freeze({ generado, valores: Object.freeze([...serie.valores, valor].slice(-TOPE_SERIE)) });
 }
 
+/**
+ * Siembra la curva con la serie de los últimos 60 minutos (monitor-5): exactamente `TOPE_SERIE` enteros ≥ 0, el último es el minuto actual.
+ * Si la lista no cumple, devuelve la serie vacía (la curva arranca como antes, con la primera lectura).
+ * @param {string} generado instante de la foto que trajo la serie
+ * @param {unknown} valores `tokens.ultimos60Min`
+ * @returns {Serie}
+ */
+export function sembrarSerie(generado, valores) {
+  const valida = Array.isArray(valores) && valores.length === TOPE_SERIE && valores.every((v) => Number.isSafeInteger(v) && v >= 0);
+  return valida ? Object.freeze({ generado, valores: Object.freeze([...valores]) }) : SERIE_VACIA;
+}
+
 /** @param {number} n @returns {string} */
 const dec = (n) => n.toFixed(DECIMAL_TRAZO);
 

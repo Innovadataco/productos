@@ -23,6 +23,8 @@ import { crearHistorial } from './historial-monitor.mjs';
 import { crearLimpiaNombre } from './nombre-dueno.mjs';
 import { leerTablero } from './fuente-tablero.mjs';
 import { crearLectorProgramadas } from './programadas.mjs';
+import { crearSalud008 } from './salud-008.mjs';
+import { crearVersion008 } from './version-008.mjs';
 import { fechaValida } from './tiempo.mjs';
 import { SALIDAS, salidaCaida } from './config.mjs';
 import { ok, congelar } from './resultado.mjs';
@@ -160,10 +162,12 @@ async function guardarSesionesEn(dir, estado) {
  *   `leerTokens(ahoraMs, {roles, estado})` (solo el residente, que crea el contador de `tokens.mjs`): el campo `tokens` de `monitor.json`; sin el (corrida de
  *   una vez), `tokens` es `null` («sin dato»): una corrida de una vez no tiene memoria donde acumular el mes.
  *   El lector de programadas se crea aqui, una vez por proceso: su cache de 60 s vive tanto como las `deps`.
+ *   `config.salud008` (`--salud-008`, `null` si falta): la consulta de salud de 008 y su version guardada (`leerVersion008(ahoraMs)`); sin la opcion no hay red y da `null`.
+ *   `pedirSalud` y `resolverSalud` son SOLO argumentos de la funcion (las pruebas inyectan falsos; nunca vienen de la linea de comandos).
  *   `config.nombreDueno` (`--nombre-dueno`, `null` si falta): `deps.limpiaNombre` (o `null`) y `deps.avisoSinNombre` (`limpiaNombre === null`); el aviso de log
  *   NO sale de aqui, sino del arranque del programa (`principal.mjs`, `residente.mjs`).
  */
-export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, leerTokens }) {
+export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, leerTokens, pedirSalud, resolverSalud }) {
   const repos = {
     codigo: { ruta: config.repoCodigo, ref: REFERENCIAS.codigo },
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
@@ -194,18 +198,27 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     // Monitor de trabajo (despues de la foto): su entrega, su historial, el TABLERO y las programadas opcionales.
     entregarMonitor: (bytes) => entregar({ dir: config.entrega, bytes, nombre: 'monitor.json' }),
     guardarHistorial: historial.guardar,
-    leerTablero: () => leerTableroOpcional(config, avisar),
+    leerTablero: (ahoraMs) => leerTableroOpcional(config, avisar, ahoraMs),
     leerProgramadas: (ahoraMs) => programadas.leer(ahoraMs),
+    leerVersion008: crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }),
     ...(typeof leerTokens === 'function' ? { leerTokens } : {}),
   };
+}
+
+/** La version de 008 (`--salud-008`): `{version, desplegadoMs}` o `null`. Sin la opcion no se crea nada que toque la red. */
+function crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }) {
+  if (typeof config.salud008 !== 'string') return async () => null;
+  const salud = crearSalud008({ url: config.salud008, pedir: pedirSalud, resolver: resolverSalud, registrar: avisar });
+  const version = crearVersion008({ dir: config.estado, salud, registrar: avisar });
+  return (ahoraMs, confirmacion) => version.leer(ahoraMs, confirmacion);
 }
 
 const AVISO_TABLERO = 'aviso: tablero no disponible';
 
 /** El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. */
-async function leerTableroOpcional(config, avisar) {
+async function leerTableroOpcional(config, avisar, ahoraMs) {
   if (typeof config.tablero !== 'string') return ok([]);
-  const r = await leerTablero({ archivo: config.tablero });
+  const r = await leerTablero({ archivo: config.tablero, ahoraMs });
   if (r.ok !== true) avisar(AVISO_TABLERO);
   return r;
 }

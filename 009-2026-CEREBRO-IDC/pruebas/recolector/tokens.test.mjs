@@ -11,7 +11,7 @@ import { crearContadorTokens, TOKENS_CALCULANDO } from '../../recolector/tokens.
 import { instanteBogota, generada } from '../../recolector/tiempo.mjs';
 import { MINUTO_MS } from '../../recolector/constantes.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
-import { MONITOR_TOKENS_MAX } from '../../sitio/esquema/monitor-esquema.mjs';
+import { MONITOR_TOKENS_MAX, TOKENS_MINUTOS } from '../../sitio/esquema/monitor-esquema.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 
 const instante = (dia, hora, minuto = 0, mes = 12) => instanteBogota({ anio: 2026, mes, dia, hora, minuto });
@@ -84,6 +84,38 @@ test('«Ahora»: promedio por minuto de los últimos 5 minutos de Bogotá, redon
   assert.equal(agregadoCon([], g).instantanea(g).ahora_por_minuto, 0);
   // al pasar los minutos la ventana se mueve y la respuesta vieja sale
   assert.equal(a.instantanea(g + 10 * MINUTO_MS).ahora_por_minuto, 0);
+});
+
+test('monitor-5: los últimos minutos de ultimos_60_min cuadran con «Ahora» (la ventana de 5 minutos promediada) y la serie guarda 60 minutos', () => {
+  // Arrange: respuestas en los 5 minutos de la ventana, una justo fuera de ella (hace 5) y una al borde de la hora (hace 59); una de hace 60 queda fuera
+  const g = instante(17, 12, 30);
+  const m = (minutosAntes) => g - minutosAntes * MINUTO_MS;
+  const a = agregadoCon([
+    linea({ ms: m(0), id: 'c0', uso: [3, 0, 0, 0] }), linea({ ms: m(1), id: 'c1', uso: [0, 0, 0, 5] }), linea({ ms: m(4), id: 'c4', uso: [4, 2, 0, 0] }),
+    linea({ ms: m(5), id: 'c5', uso: [0, 0, 7, 0] }), linea({ ms: m(TOKENS_MINUTOS - 1), id: 'c59', uso: [11, 0, 0, 0] }), linea({ ms: m(TOKENS_MINUTOS), id: 'c60', uso: [13, 0, 0, 0] }),
+  ], g);
+  // Act
+  const t = a.instantanea(g);
+  const serie = t.ultimos_60_min;
+  // Assert: coherencia con «Ahora»
+  const ventana = serie.slice(-5);
+  assert.equal(t.ahora_por_minuto, Math.round(ventana.reduce((x, y) => x + y, 0) / 5), 'los últimos 5 minutos de la serie, promediados, son «Ahora»');
+  assert.deepEqual(ventana, [4 + 2, 0, 0, 5, 3], 'cada minuto suma las 4 clases');
+  assert.equal(serie[serie.length - 6], 7, 'el minuto 6 desde el final es la respuesta de hace 5');
+  assert.equal(serie[0], 11, 'el primer valor es el minuto actual menos 59');
+  assert.equal(serie.length, TOKENS_MINUTOS);
+  assert.equal(serie.reduce((x, y) => x + y, 0), 6 + 5 + 3 + 7 + 11, 'lo de hace 60 minutos no entra');
+  // la ventana de «Ahora» no cambió por guardar más minutos: lo de hace 59 no entra en «Ahora»
+  assert.equal(t.ahora_por_minuto, Math.round((6 + 5 + 3) / 5));
+});
+
+test('monitor-5: ultimos_60_min con el mes recién leído y sin respuestas son 60 ceros; al pasar los minutos la serie se desplaza', () => {
+  const g = instante(17, 12, 30);
+  const a = agregadoCon([linea({ ms: g, id: 'd0', uso: [9, 0, 0, 0] })], g);
+  assert.deepEqual(agregadoCon([], g).instantanea(g).ultimos_60_min, Array.from({ length: TOKENS_MINUTOS }, () => 0));
+  const desplazada = a.instantanea(g + 3 * MINUTO_MS).ultimos_60_min;
+  assert.equal(desplazada[TOKENS_MINUTOS - 1 - 3], 9, 'tres minutos después la respuesta quedó 3 lugares antes del final');
+  assert.equal(a.instantanea(g + TOKENS_MINUTOS * MINUTO_MS).ultimos_60_min.every((v) => v === 0), true, 'a los 60 minutos sale de la serie');
 });
 
 /** Una carpeta de proyectos inventada: sesión, subagente, y un archivo del mes pasado. */
@@ -180,7 +212,7 @@ test('privacidad: lo que sale de los tokens no lleva ids, sesiones, rutas, proye
     for (const ajeno of ['idsecreto', 'sesion-secreta', 'sesion-uno', '/ruta/', 'proyecto-inventado', 'modelo-inventado', 'agent-a', raiz]) {
       assert.equal(texto.includes(ajeno), false, ajeno);
     }
-    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato']);
+    assert.deepEqual(Object.keys(t).sort(), ['ahora_por_minuto', 'fuente', 'hoy', 'mes', 'por_rol', 'sin_leer', 'ultimo_dato', 'ultimos_60_min']);
     assert.deepEqual(Object.keys(t.hoy).sort(), ['clases', 'fecha', 'por_hora', 'total']);
     assert.deepEqual(Object.keys(t.mes).sort(), ['mes', 'por_dia', 'total']);
     assert.equal(leerUso(linea({ ms, id: 'msg_x' })).clave.includes('msg_x'), true, 'la clave existe solo en memoria');
@@ -296,7 +328,7 @@ test('sin_leer: un archivo y una subcarpeta ilegibles se cuentan, el total NO es
     const sano = await leer();
     assert.equal(sano.t.sin_leer, 0, 'todo legible: 0');
     assert.equal(sano.t.hoy.total, 18);
-    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'hoy', 'mes', 'sin_leer', 'ultimo_dato', 'por_rol']);
+    assert.deepEqual(Object.keys(sano.t), ['fuente', 'ahora_por_minuto', 'ultimos_60_min', 'hoy', 'mes', 'sin_leer', 'ultimo_dato', 'por_rol']);
     try {
       fs.chmodSync(cerrado, 0);
       fs.chmodSync(cerrada, 0);

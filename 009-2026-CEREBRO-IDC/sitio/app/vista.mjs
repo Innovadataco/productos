@@ -192,9 +192,10 @@ function armarBarra(tiempoReal, edadMs, vieja, hora) {
  * @param {unknown} fotoLeida foto ya validada por el esquema (segunda revisión aquí); su texto de sesión se descarta
  * @param {number} ahoraMs instante actual, ms UTC
  * @param {{abierta: boolean, latidoMs: number} | null} [tiempoReal] estado de la conexión en vivo; sin ella, rige la lectura cada minuto
+ * @param {ReadonlyArray<object> | null} [programadas] `programadas` del último monitor.json leído (null = sin dato): de ahí salen las cajas de las tareas programadas
  * @returns {Readonly<{ok: false}> | Readonly<Record<string, any>>}
  */
-export function armarVista(fotoLeida, ahoraMs, tiempoReal = null) {
+export function armarVista(fotoLeida, ahoraMs, tiempoReal = null, programadas = null) {
   if (!Number.isFinite(ahoraMs)) return RECHAZO;
   const foto = /** @type {any} */ (cerrarFoto(fotoLeida));
   if (!tieneClaves(foto, ['esquema', 'generada', 'cabecera', 'nodos', 'bandeja', 'eventos'])) return RECHAZO;
@@ -217,7 +218,7 @@ export function armarVista(fotoLeida, ahoraMs, tiempoReal = null) {
     cabecera: Object.freeze({ ...cab, estado: vieja ? FIJOS.sinDatos : cab.estado }),
     barra: armarBarra(tiempoReal, edadMs, vieja, generada.hora),
     nodos: lista,
-    grafo: armarGrafo({ foto: /** @type {any} */ (foto), ahoraMs, generadaMs: generada.epocaMs, apagado: vieja }),
+    grafo: armarGrafo({ foto: /** @type {any} */ (foto), ahoraMs, generadaMs: generada.epocaMs, apagado: vieja, programadas }),
     consola,
     mensajes: armarMensajes(/** @type {any[]} */ (foto.eventos)),
     bandeja,

@@ -45,7 +45,7 @@ test('pintarGrafo: escribe nombre, estado y línea 2 de cada caja con textConten
   for (const esperado of ['LÍDER DE FÁBRICA', 'MISIÓN · ESPERAN A DIRECCIÓN · 2', 'TRABAJANDO', 'DECIDE', 'AL DÍA'.slice(0, 0) + 'SANO · 4/4', '12 COMMITS HOY']) {
     assert.ok(textos.some((t) => t.includes(esperado)), esperado);
   }
-  assert.ok(textos.some((t) => t.includes('sin corrida reciente')));
+  assert.ok(textos.some((t) => t.includes('sin dato')), 'las tareas programadas sin monitor dicen «sin dato»');
   assert.match(cajaG(e, 'lider').atributos['aria-label'], /^Líder de Fábrica\. Estado: TRABAJANDO\./);
 });
 

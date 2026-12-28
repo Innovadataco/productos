@@ -8,12 +8,14 @@ import { elemento, poner } from './dom.mjs';
 import { ESTADO_ROL, tablaCongelada } from './textos.mjs';
 import { ETAPAS, ESTADOS_PROYECTO, aBogota, alturaPulso, filasRecorrido, haceTexto, nodoEtapa, orbitas, sinClasificar } from './monitor-modelo.mjs';
 import { nuevo, escribir, atributoMv, grupo, marcar, limpiar, CLASE_ESTADO } from './monitor-dom.mjs';
+import { ETAPA_VIGENTE_MIN } from '../esquema/monitor-esquema.mjs';
 import { pintarBandas } from './monitor-bandas.mjs';
 
 /** Cuánto dura el resaltado de un cambio (1,2 s, igual que `mv-flash` en la CSS). */
 export const DESTELLO_MS = 6 * 200;
 const MAX_AVISOS = 3;
 const RAYA = '—';
+const SEPARADOR = ' · ';
 const TEXTO_SIN_DATO = 'SIN DATO';
 const TEXTO_ESTADO = tablaCongelada(ESTADOS_PROYECTO.map((e) => /** @type {const} */ ([e.valor, e.texto])));
 const TEXTO_ETAPA = tablaCongelada(ETAPAS.map((e) => /** @type {const} */ ([e.valor, e.texto])));
@@ -68,6 +70,7 @@ function actualizarPil(doc, f, p, nodo) {
   marcar(f.pil, 'mv-dato', nodo.clase === 'dato');
   marcar(f.pil, 'mv-inferido', nodo.clase === 'inferido');
   marcar(f.pil, 'mv-viva', p.agentes > 0);
+  marcar(f.pil, 'mv-vieja', etapaVieja(p));
   sincronizarOrbitas(doc, f.pil, orbitas(p.agentes));
 }
 
@@ -78,10 +81,16 @@ function sincronizarOrbitas(doc, pil, n) {
   while (puntos.length < n) { const o = nuevo(doc, 'span', ['mv-orb', `mv-orb-${puntos.length}`], { 'aria-hidden': 'true' }); pil.appendChild(o); puntos.push(o); }
 }
 
+/** Cuánto hace de la señal de la etapa («hace 3 min»), o '' si el contrato no la trae. @param {any} p @returns {string} */
+const textoHace = (p) => (p.etapa.haceMin === null ? '' : ` · ${haceTexto(p.etapa.haceMin)}`);
+
+/** La señal de la etapa pasó de la hora: se atenúa (el texto ya dice cuánto hace, el color no es la única pista). @param {any} p @returns {boolean} */
+const etapaVieja = (p) => p.etapa.haceMin !== null && p.etapa.haceMin > ETAPA_VIGENTE_MIN;
+
 /** @param {any} p @param {{clase: string, columna: number, ficha: boolean}} nodo @returns {string} */
 function textoEtapa(p, nodo) {
   if (!nodo.ficha) return 'SIN DATO';
-  return `${(TEXTO_ETAPA.get(p.etapa.valor) ?? RAYA).toUpperCase()}${TEXTO_ORIGEN.get(nodo.clase) ?? ''}`;
+  return `${(TEXTO_ETAPA.get(p.etapa.valor) ?? RAYA).toUpperCase()}${TEXTO_ORIGEN.get(nodo.clase) ?? ''}${textoHace(p)}`;
 }
 
 /** @param {any} p @returns {string} */
@@ -107,6 +116,7 @@ function actualizarFila(doc, f, p) {
   escribir(f.sd, 'SIN DATO');
   marcar(f.sd, 'oculto', nodo.ficha || nodo.tenue);
   escribir(f.dEtapa, textoEtapa(p, nodo));
+  marcar(f.dEtapa, 'mv-vieja', nodo.ficha && etapaVieja(p));
   escribir(f.dAhora, nodo.tenue ? RAYA : textoAhora(p));
 }
 
@@ -144,6 +154,7 @@ export function pintarPie(doc, m, pausada) {
 /** @param {any} doc @param {any} m @param {boolean} pausada */
 function pintarCabecera(doc, m, pausada) {
   escribir(elemento(doc, 'mv-c-trabajando'), cifra(m.contadores.trabajando));
+  escribir(elemento(doc, 'mv-c-trabajando-roles'), (m.contadores.trabajandoRoles ?? []).join(SEPARADOR));
   escribir(elemento(doc, 'mv-c-revision'), cifra(m.contadores.enRevision));
   escribir(elemento(doc, 'mv-c-decide'), cifraDecide(m.contadores.decideDireccion));
   pintarPie(doc, m, pausada);

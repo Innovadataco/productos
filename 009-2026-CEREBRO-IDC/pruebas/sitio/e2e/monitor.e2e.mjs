@@ -67,8 +67,9 @@ const clasesDe = (page, id) => page.evaluate((/** @type {string} */ i) => [...(d
 test('carga el fixture: 5 filas de proyecto, 3 contadores con su texto, CEO IDC y 3 bandas con 10 pastillas', async () => {
   await conMapa({}, async ({ page }) => {
     assert.equal(await page.locator('#mv-filas > li').count(), 5);
-    const contadores = await page.evaluate(() => [...document.querySelectorAll('.mv-contador')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('dd')?.textContent}`));
+    const contadores = await page.evaluate(() => [...document.querySelectorAll('.mv-contador')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('[id^="mv-c-"]')?.textContent}`));
     assert.deepEqual(contadores, ['TRABAJANDO=2', 'EN REVISIÓN=1', 'DECIDE DIRECCIÓN=1']);
+    assert.equal(await page.textContent('#mv-c-trabajando-roles'), 'Líder de Fábrica · Desarrollo Cerebro', 'monitor-5: los nombres de los roles que trabajan');
     assert.equal(await page.locator('#mv-bandas section').count(), 3);
     assert.equal(await page.locator('#mv-bandas .mv-pastilla').count(), 10);
     assert.equal(await page.textContent('#mv-ceo-estado'), 'ESPERANDO');
@@ -197,7 +198,7 @@ test('sin dato: decide_direccion null y programadas null: el contador dice SIN D
   const cuerpo = monitorCon((o) => { o.contadores.decide_direccion = null; o.programadas = null; });
   await conMapa({ cuerpo }, async ({ page, consola }) => {
     assert.equal(await page.locator('#mv-filas > li').count(), 5);
-    const contadores = await page.evaluate(() => [...document.querySelectorAll('.mv-contador')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('dd')?.textContent}`));
+    const contadores = await page.evaluate(() => [...document.querySelectorAll('.mv-contador')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('[id^="mv-c-"]')?.textContent}`));
     assert.deepEqual(contadores, ['TRABAJANDO=2', 'EN REVISIÓN=1', 'DECIDE DIRECCIÓN=SIN DATO']);
     await page.click('#mv-menu');
     assert.equal(await page.textContent('#mv-prog'), 'Tareas programadas: sin dato.');
@@ -365,5 +366,33 @@ test('la hora de los datos y la próxima corrida salen en Bogotá aunque el JSON
     await page.click('#mv-menu');
     assert.match(await page.textContent('#mv-prog') ?? '', /próxima 12-18 07:00/);
     assert.match(await page.textContent('#mv-sinclas') ?? '', /SIN CLASIFICAR · 1/);
+  });
+});
+
+test('monitor-5: la etapa dice «hace N min» y se atenúa pasada una hora; la píldora del tablero dice «actualizado dd-mm»', async () => {
+  const pasada = 187;
+  await conMapa({ cuerpo: monitorCon((o) => { o.proyectos[4].etapa.hace_min = pasada; }) }, async ({ page }) => {
+    const etapa = (/** @type {string} */ id) => page.evaluate((/** @type {string} */ i) => {
+      const dd = document.querySelector(`#mv-filas button[data-id="${i}"]`)?.closest('li')?.querySelector('.mv-ahora dd');
+      return dd ? { texto: dd.textContent, vieja: dd.classList.contains('mv-vieja'), color: getComputedStyle(dd).color } : null;
+    }, id);
+    const reciente = await etapa('008');
+    const vieja = await etapa('009');
+    assert.equal(reciente?.texto, 'CONSTRUYE · inferido · hace 3 min');
+    assert.equal(reciente?.vieja, false);
+    assert.equal(vieja?.texto, 'REVISIÓN · inferido · hace 3 h');
+    assert.equal(vieja?.vieja, true);
+    assert.notEqual(vieja?.color, reciente?.color, 'la etapa vieja se ve atenuada');
+    assert.equal(await page.locator('#mv-bandas .mv-pastilla[data-id="009"] .mv-pf').textContent(), 'actualizado 17-12');
+  });
+});
+
+test('monitor-5: el detalle del proyecto trae «Actualizado», «Hito» y, del 008, «Versión»', async () => {
+  await conMapa({}, async ({ page }) => {
+    await page.locator('#mv-filas button[data-id="008"]').click();
+    const filas = await page.evaluate(() => [...document.querySelectorAll('#mv-detalle > div')].map((d) => `${d.querySelector('dt')?.textContent}=${d.querySelector('dd')?.textContent}`));
+    assert.ok(filas.includes('Actualizado=17-12'), filas.join('|'));
+    assert.ok(filas.includes('Hito=18-12'), filas.join('|'));
+    assert.ok(filas.includes('Versión=3f9d2c7a41be'), filas.join('|'));
   });
 });

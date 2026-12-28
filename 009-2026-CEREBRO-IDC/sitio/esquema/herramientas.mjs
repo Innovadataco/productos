@@ -84,15 +84,35 @@ export const NOMBRES_PROGRAMADAS = congelar([
 ]);
 
 const RE_TAREA_N = /^tarea [1-9][0-9]{0,2}$/;
-const CAMPO_CRON = '[0-9*,/-]{1,24}';
-const CRON_5 = `${CAMPO_CRON}(?: ${CAMPO_CRON}){4}`;
-const RE_CRON_PUBLICO = new RegExp(`^(?:${CRON_5}(?: · ${CRON_5})*|cada [0-9]{1,6} (?:s|min|h))$`);
+const RE_CADA = /^cada [1-9][0-9]{0,5} (?:s|min|h)$/;
+const RE_NUMERO_CRON = /^[0-9]{1,2}$/;
+/** Rango de cada uno de los cinco campos: minuto, hora, dia del mes, mes y dia de la semana (0 y 7 son domingo). */
+const RANGOS_CRON = Object.freeze([[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]]);
+
+/** ¿El texto es un numero cron (1 o 2 cifras) dentro de [min, max]? @param {string} t @param {number} min @param {number} max */
+const enRango = (t, min, max) => RE_NUMERO_CRON.test(t) && Number(t) >= min && Number(t) <= max;
+
+/** Un elemento de un campo cron: `*`, `n`, `a-b` o cualquiera de ellos con `/paso`, todo dentro del rango del campo. @param {string} item @param {readonly number[]} rango */
+function esItemCron(item, [min, max]) {
+  const [base, paso, ...resto] = item.split('/');
+  if (resto.length > 0 || (paso !== undefined && !enRango(paso, 1, max))) return false;
+  if (base === '*') return true;
+  const [desde, hasta, ...mas] = base.split('-');
+  if (mas.length > 0) return false;
+  return hasta === undefined ? enRango(desde, min, max) : enRango(desde, min, max) && enRango(hasta, min, max) && Number(desde) <= Number(hasta);
+}
+
+/** Cinco campos separados por un espacio, cada uno una lista (con comas) de elementos validos. @param {string} texto */
+function esCron5(texto) {
+  const campos = texto.split(' ');
+  return campos.length === RANGOS_CRON.length && campos.every((c, i) => c.split(',').every((item) => esItemCron(item, RANGOS_CRON[i])));
+}
 
 /** ¿Es el nombre de una programada que puede salir: uno de la lista fija o `tarea n`? @param {unknown} v @returns {boolean} */
 export const esNombreProgramada = (v) => typeof v === 'string' && (NOMBRES_PROGRAMADAS.includes(v) || RE_TAREA_N.test(v));
 
-/** ¿Es un cron que puede salir: 5 campos cron (uno o varios unidos con « · », como los calendarios de launchd) o «cada N s|min|h»? @param {unknown} v @returns {boolean} */
-export const esCronPublico = (v) => typeof v === 'string' && RE_CRON_PUBLICO.test(v);
+/** ¿Es un cron que puede salir: 5 campos cron (uno o varios unidos con « · », como los calendarios de launchd, cada campo dentro de su rango) o «cada N s|min|h»? @param {unknown} v @returns {boolean} */
+export const esCronPublico = (v) => typeof v === 'string' && (RE_CADA.test(v) || v.split(' · ').every(esCron5));
 
 /** Herramientas de Claude Code (nombres fijos del producto). */
 export const HERRAMIENTAS_CLAUDE = conjunto(

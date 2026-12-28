@@ -40,7 +40,7 @@ main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
 .tk-h { margin: 2px 0 0; font: 700 1.15rem var(--fuente-nombres); color: #d7e0ea; }
 /* Cifra y curva: lado a lado si cada una tiene al menos 9rem; si no (columna lateral, 320 px, letra al 200 %) la curva baja y toma todo el ancho */
 .tk-ahora { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 12px; align-items: end; margin-bottom: 14px; }
-.tk-grande { margin: 0; font: 700 2.1rem / 1 var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; overflow-wrap: anywhere; }
+.tk-grande { margin: 0; min-height: 2.1rem; font: 700 2.1rem / 1 var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; overflow-wrap: anywhere; }
 .tk-unidad { margin: 0; color: var(--apoyo); font-size: .7rem; }
 .tk-parcial { margin: 6px 0 0; color: var(--ambar); font-size: .75rem; overflow-wrap: anywhere; }
 .tk-chispa { display: block; width: 100%; min-width: 0; height: 54px; }
@@ -104,7 +104,9 @@ main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
 .rr-cifra { min-width: 0; padding: 10px; border: 1px solid var(--tk-borde); border-radius: 10px; }
 .rr-grande { grid-column: 1 / -1; }
 .rr-grande .tk-grande { color: var(--encendido); }
-.rr-n { margin: 2px 0 0; font: 700 1.45rem / 1.1 var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; overflow-wrap: anywhere; }
+/* Marcador sin cifra: tipo chico y una línea, dentro de la misma caja de alto mínimo (no cambia el alto al llegar el número). */
+.tk-grande.tk-sd { display: flex; align-items: center; font: 400 .8rem var(--fuente-mono); white-space: nowrap; color: var(--apoyo); }
+.rr-n { margin: 2px 0 0; min-height: 1.595rem; font: 700 1.45rem / 1.1 var(--fuente-nombres); font-variant-numeric: tabular-nums; color: #d7e0ea; overflow-wrap: anywhere; }
 .rr-grande .tk-chispa { margin-top: 8px; }
 .rr-ahora { list-style: none; margin: 6px 0 0; padding: 0; font-size: .74rem; }
 .rr-ahora-fila { min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 7px; padding: 2px 0; }
@@ -164,6 +166,18 @@ main#principal { animation: tk-entrar-vista var(--tk-media) var(--tk-curva); }
 .rr-clave i.r { opacity: .35; }
 .rr-clave i.s { background: repeating-linear-gradient(135deg, #2c4a52 0 2px, transparent 2px 5px); border: 1px dashed #2c4a52; }
 .rr-ley-alerta, .rr-otras { margin: 6px 0 0; color: var(--apoyo); font-size: .68rem; overflow-wrap: anywhere; }
+
+/* Esqueleto de «Por rol»: el cuerpo del panel (#rr-cuerpo) reserva el alto del cuerpo ya pintado con el monitor de ejemplo, así que cargando,
+   calculando y con la lectura ocupan lo mismo y la página no se mueve al llegar el dato (síntoma 7). Es alto MÍNIMO: con más filas crece.
+   El cuerpo pintado cambia de alto con el ancho (el texto se parte distinto): una franja por tramo, medida en Chromium. Solo «sin dato» lo suelta. */
+.rr-cuerpo { min-height: 82.2rem; }
+@media (max-width: 519px) { .rr-cuerpo { min-height: 83.7rem; } }
+@media (max-width: 419px) { .rr-cuerpo { min-height: 88.2rem; } }
+@media (max-width: 359px) { .rr-cuerpo { min-height: 95.8rem; } }
+@media (orientation: landscape) and (min-width: 1024px) and (min-height: 600px) { .rr-cuerpo { min-height: 88.2rem; } }
+@media (orientation: landscape) and (min-width: 1100px) and (min-height: 600px) { .rr-cuerpo { min-height: 84.7rem; } }
+@media (orientation: landscape) and (min-width: 1280px) and (min-height: 600px) { .rr-cuerpo { min-height: 80.3rem; } }
+.rr-cuerpo.rr-vacio { min-height: 0; }
 
 /* Flujo · mensajes ahora es un plegable más: su marca de alerta nueva y su cuerpo */
 .pl-alerta { color: #ff8a8a; font-size: .66rem; }

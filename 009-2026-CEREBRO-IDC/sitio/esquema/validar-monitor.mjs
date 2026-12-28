@@ -1,4 +1,4 @@
-// Validador de `monitor.json` (esquema `monitor-4`) y de los archivos del historial del monitor (009).
+// Validador de `monitor.json` (esquema `monitor-5`) y de los archivos del historial del monitor (009).
 // Texto crudo -> {ok, monitor} o {ok:false, codigo}. Solo revisa la FORMA y las reglas de [008]: el texto
 // libre pasa con tope de largo. Se apoya en el analizador estricto de la foto (`json-estricto.mjs`): claves
 // duplicadas, controles y profundidad se rechazan igual, y un campo de más es CAMPO.
@@ -6,13 +6,14 @@
 import { analizar } from './json-estricto.mjs';
 import { esGenerada } from './esquema.mjs';
 import { FORMATOS_FECHA } from './fecha-bogota.mjs';
-import { contieneSesion, tokensCuadra } from './validar-por-rol.mjs';
+import { contieneSesion, tokensCuadra, trabajandoRolesCuadra } from './validar-por-rol.mjs';
+import { textoInseguro } from './texto-seguro.mjs';
 import { esHerramientaAhora, esObjetivoPublico, esNombreProgramada, esCronPublico } from './herramientas.mjs';
 import {
   MONITOR_VERSION, MONITOR_TAMANO_MAX_BYTES, HISTORIAL_TAMANO_MAX_BYTES, HISTORIAL_VERSION, MONITOR_EVENTOS_MAX,
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
   LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES,
-  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE, TITULO_FIJO, RE_CODIGO_PROYECTO, RE_ID_PROYECTO,
+  TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX, TOKENS_MINUTOS, RE_VERSION_CORTA, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE, TITULO_FIJO, RE_CODIGO_PROYECTO, RE_ID_PROYECTO, RE_ID_EVENTO,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -45,10 +46,10 @@ const variante = (formas, elegir, reglas = {}) => Object.freeze({ k: 'variante',
 
 const CONJUNTOS = new Map(Object.entries(LISTAS_MONITOR).map(([nombre, valores]) => [nombre, new Set(valores)]));
 const MONITOR_TOPE_ID = 12;
-const TIENE_008 = /(^|[^0-9])008([^0-9]|$)/;
 const RE_DECIMAL_1 = /^[0-9]+(\.[0-9])?$/;
 
-const FORMATOS = Object.freeze({ generada: esGenerada, ...FORMATOS_FECHA, id_proyecto: (v) => RE_ID_PROYECTO.test(v), codigo_proyecto: (v) => RE_CODIGO_PROYECTO.test(v) });
+const FORMATOS = Object.freeze({ generada: esGenerada, ...FORMATOS_FECHA, version_corta: (v) => RE_VERSION_CORTA.test(v),
+  id_proyecto: (v) => RE_ID_PROYECTO.test(v), codigo_proyecto: (v) => RE_CODIGO_PROYECTO.test(v), id_evento: (v) => RE_ID_EVENTO.test(v) });
 
 const lista = (nombre, nulo = false) => hoja('texto', { lista: nombre, nulo });
 const libre = (max, nulo = false) => hoja('texto', { max, nulo });
@@ -57,25 +58,8 @@ const tokensEntero = () => entero(RANGOS_MONITOR.tokens);
 const entero = (rango, nulo = false) => hoja('entero', { rango, nulo });
 const decimal1 = () => hoja('decimal1', { rango: RANGOS_MONITOR.tokens });
 
-const RE_RUTA = /(~|\/(Users|private|home|var|tmp|opt|etc|Volumes))\//;
-const RE_HEX = /^[0-9a-f]{7,40}$/;
-
-const esPalabraReservada = (t) => t === '008' || t === 'inv' || t.startsWith('inversi');
-const esCommit = (t) => RE_HEX.test(t) && /[0-9]/.test(t) && /[a-f]/.test(t);
-
-/**
- * Defensa en profundidad de un texto libre: sin ruta absoluta, sin commit (7 a 40 hex con cifra y letra) y, salvo
- * `exentoPalabras` (la fila de [008] y las de INV, que van con su categoria cerrada), sin 008, Inv ni Inversiones.
- */
-function textoSeguro(texto, exentoPalabras = false) {
-  if (typeof texto !== 'string') return;
-  if (RE_RUTA.test(texto)) rechazar('CONDICION');
-  const tokens = texto.toLowerCase().normalize('NFD').split(/[^a-z0-9]+/);
-  if (tokens.some(esCommit)) rechazar('CONDICION');
-  if (!exentoPalabras && (TIENE_008.test(texto) || tokens.some(esPalabraReservada))) rechazar('CONDICION');
-}
-
-const sin008 = (texto) => textoSeguro(texto);
+/** Un texto libre inseguro (ruta, commit o palabra reservada, ver `texto-seguro.mjs`) es CONDICION. */
+const textoSeguro = (texto, exentoPalabras = false) => (textoInseguro(texto, exentoPalabras) ? rechazar('CONDICION') : undefined);
 
 /** Evento del HISTORIAL (instante exacto, sin id): la forma que guarda el almacén de 30 días. */
 const EVENTO = objeto({
@@ -85,7 +69,7 @@ const EVENTO = objeto({
   etapa: lista('etapa', true),
   rol: lista('rol', true),
   titulo: libre(MONITOR_TOPE_TEXTO, true),
-}, (e) => sin008(e.titulo));
+}, (e) => textoSeguro(e.titulo));
 
 /** Titulo de un evento (se sirve sin login): solo la plantilla de una alerta de consumo y la de un DESPLIEGUE; todo otro tipo, `null`. */
 function revisarTituloEvento({ tipo, titulo }) {
@@ -94,7 +78,7 @@ function revisarTituloEvento({ tipo, titulo }) {
 }
 
 const EVENTO_MONITOR = objeto({
-  id: libre(MONITOR_TOPE_ID),
+  id: formato('id_evento'),
   hace_min: entero(RANGOS_MONITOR.hace_min),
   proyecto: libre(MONITOR_TOPE_ID, true),
   tipo: lista('tipo_evento_monitor'),
@@ -115,13 +99,20 @@ const PROGRAMADA = objeto({
   if (!esNombreProgramada(p.nombre) || (p.cron !== null && !esCronPublico(p.cron))) rechazar('CONDICION'); // lista blanca de nombres y cron cerrado
 });
 
-/** La etapa y su origen van juntos: sin dato, inferida (PLAN, CONSTRUYE, REVISION) o dato (INTEGRA, DESPLIEGUE); DESPLIEGUE solo en 009. */
+/** Proyectos cuya etapa puede ser DESPLIEGUE: 009 y 008 (de 008 entra como dato). */
+const PROYECTOS_CON_DESPLIEGUE = Object.freeze(['009', PROYECTO_RESERVADO]);
+
+/**
+ * La etapa y su origen van juntos: sin dato, inferida (PLAN, CONSTRUYE, REVISION) o dato (INTEGRA, DESPLIEGUE); DESPLIEGUE solo en 009 y 008.
+ * `hace_min` (antigüedad de la señal) es null si y solo si no hay valor.
+ */
 function revisarEtapa({ id, etapa }) {
   const sinDato = etapa.valor === null;
   if (sinDato !== (etapa.origen === 'sin_dato')) rechazar('CONDICION');
+  if (sinDato !== (etapa.hace_min === null)) rechazar('CONDICION');
   if (ETAPAS_INFERIDAS.includes(etapa.valor) && etapa.origen !== 'inferido') rechazar('CONDICION');
   if (ETAPAS_DATO.includes(etapa.valor) && etapa.origen !== 'dato') rechazar('CONDICION');
-  if (etapa.valor === 'DESPLIEGUE' && id !== '009') rechazar('CONDICION');
+  if (etapa.valor === 'DESPLIEGUE' && !PROYECTOS_CON_DESPLIEGUE.includes(id)) rechazar('CONDICION');
 }
 
 /** La línea «ahora»: un objetivo exige herramienta y no nombra a [008]; en [008] el objetivo es siempre null. */
@@ -132,7 +123,7 @@ function revisarAhora({ id, ahora }) {
   if (typeof ahora.herramienta === 'string' && ahora.herramienta.startsWith('mcp__')) rechazar('CONDICION'); // una herramienta MCP sale por su familia
   if (ahora.herramienta !== null && !esHerramientaAhora(ahora.herramienta, FAMILIAS_AHORA)) rechazar('CONDICION');
   if (ahora.objetivo !== null && !esObjetivoPublico(ahora.objetivo)) rechazar('CONDICION');
-  sin008(ahora.herramienta);
+  textoSeguro(ahora.herramienta);
 }
 
 const PROYECTO = objeto({
@@ -142,8 +133,10 @@ const PROYECTO = objeto({
   titulo: libre(MONITOR_TOPE_TEXTO, true),
   estado: lista('estado_proyecto'),
   fecha: formato('fecha', true),
+  hito: formato('fecha', true),
+  version: formato('version_corta', true),
   agentes: entero(RANGOS_MONITOR.conteo),
-  etapa: objeto({ valor: lista('etapa_valor', true), origen: lista('origen') }),
+  etapa: objeto({ valor: lista('etapa_valor', true), origen: lista('origen'), hace_min: entero(RANGOS_MONITOR.conteo, true) }),
   ahora: Object.freeze({
     ...objeto({ rol: lista('nombre_rol', true), herramienta: libre(MONITOR_TOPE_HERRAMIENTA, true), objetivo: libre(MONITOR_TOPE_TEXTO, true), origen: lista('origen') }),
     nulo: true,
@@ -151,7 +144,9 @@ const PROYECTO = objeto({
 }, (p) => {
   revisarEtapa(p);
   revisarAhora(p);
-  if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '')) rechazar('CONDICION');
+  // La versión corta es solo de [008] (la consulta de salud); en las demás filas es null.
+  if (p.version !== null && p.id !== PROYECTO_RESERVADO) rechazar('CONDICION');
+  if (p.area === 'INV' && (!RE_ETIQUETA_INV.test(p.titulo) || p.codigo !== '' || p.fecha !== null || p.hito !== null)) rechazar('CONDICION'); // INV: sin fechas (B-5)
   if (p.area !== 'INV' && p.titulo !== null && (p.area !== 'IDC' || p.titulo !== TITULO_FIJO[/^\[([0-9]{3})\]$/.exec(p.codigo)?.[1]])) rechazar('CONDICION'); // lista blanca: IDC solo el titulo fijo de su codigo; INV, su etiqueta
   textoSeguro(p.titulo, p.id === PROYECTO_RESERVADO || p.area === 'INV');
 });
@@ -182,6 +177,8 @@ const TOKENS_CALCULANDO = objeto({ fuente: lista('fuente_tokens'), calculando: h
 const TOKENS_COMPLETO = objeto({
   fuente: lista('fuente_tokens'),
   ahora_por_minuto: tokensEntero(),
+  // un entero por minuto de la última hora; el último es el minuto actual (sin regla cruzada con `ahora_por_minuto`)
+  ultimos_60_min: arreglo(tokensEntero(), TOKENS_MINUTOS, TOKENS_MINUTOS),
   hoy: objeto({
     fecha: formato('fecha'),
     total: tokensEntero(),
@@ -204,13 +201,17 @@ function revisarCruces(m) {
   if (m.tokens !== null && m.tokens.calculando !== true && !tokensCuadra(m)) rechazar('CONDICION');
 }
 
+/** `trabajando_roles` (monitor-5): sin repetidos y con largo exacto min(trabajando, tope); si no, CONDICION. */
+const revisarContadores = (c) => (trabajandoRolesCuadra(c) ? undefined : rechazar('CONDICION'));
+
 // `decide_direccion` admite null («sin dato»: sin marca configurada); los demás contadores son siempre enteros.
 const CONTADORES = objeto({
   trabajando: entero(RANGOS_MONITOR.conteo),
+  trabajando_roles: arreglo(lista('nombre_rol'), MONITOR_TRABAJANDO_ROLES_MAX),
   en_revision: entero(RANGOS_MONITOR.conteo),
   decide_direccion: entero(RANGOS_MONITOR.conteo, true),
   agentes: entero(RANGOS_MONITOR.conteo),
-});
+}, revisarContadores);
 
 /** Estructura de `monitor.json` (MONITOR-CONTRATO.md). */
 export const ESTRUCTURA_MONITOR = objeto({

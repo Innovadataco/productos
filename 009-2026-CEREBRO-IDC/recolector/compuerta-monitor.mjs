@@ -1,7 +1,7 @@
 /**
  * Compuerta del Monitor de trabajo, DESPUES de la de la foto y sin tocarla (misma forma: derivar, validar, entregar):
- * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO y las programadas opcionales; 2) valida los MISMOS bytes
- * con el validador portable `monitor-4`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
+ * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO, las programadas, los tokens y la version de 008 opcionales; 2) valida los MISMOS bytes
+ * con el validador portable `monitor-5`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
  * los eventos en el historial del dia (`historial-monitor.mjs`). Los pasos conservan el numero de la compuerta de la
  * foto (1 derivar, 2 esquema, 4 entrega). El historial, el TABLERO y las programadas NUNCA cortan: su falla no cambia el resultado.
  * Con todo inyectado y sin lanzar: `{ok: true, valor: {monitor, bytes}}` o `{ok: false, paso, codigo}`; una excepcion
@@ -12,7 +12,7 @@ import { PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
 import { crearMarcaDecide } from './marca-decide.mjs';
 import { limpiarTodo } from './nombre-dueno.mjs';
 import { validarMonitor } from '../sitio/esquema/validar-monitor.mjs';
-import { MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA } from '../sitio/esquema/monitor-esquema.mjs';
+import { MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, RE_VERSION_CORTA } from '../sitio/esquema/monitor-esquema.mjs';
 
 const PASO_DERIVAR = 1;
 const PASO_ESQUEMA = 2;
@@ -32,9 +32,9 @@ const TOPE_POR_CLAVE = Object.freeze({
 const topeDe = (clave) => (Object.hasOwn(TOPE_POR_CLAVE, clave) ? TOPE_POR_CLAVE[clave] : undefined);
 
 /** El TABLERO opcional: una lista vacia si no hay, no se puede leer o la lectura lanza. */
-async function leerTableroSeguro(deps) {
+async function leerTableroSeguro(deps, ahoraMs) {
   try {
-    const r = await deps.leerTablero?.();
+    const r = await deps.leerTablero?.(ahoraMs);
     return r?.ok === true && Array.isArray(r.valor) ? r.valor : [];
   } catch {
     return [];
@@ -64,6 +64,27 @@ async function leerTokensSeguro(deps, ahoraMs, leidos) {
   }
 }
 
+/** Lo que el TABLERO dice del despliegue de [008] (`{hex, desdeMs}`, dato interno: solo va a `version-008.mjs`, nunca al monitor) o `null`. */
+function confirmacionDe(tablero) {
+  const fila = tablero.find((f) => f?.codigo === '[008]' && f.area === 'IDC' && f.produccion !== undefined);
+  return fila === undefined ? null : { hex: fila.produccion?.hex, desdeMs: fila.produccion?.desdeMs };
+}
+
+/**
+ * La version de 008 opcional: lo que da `deps.leerVersion008(ahoraMs)` (`{version, desplegadoMs}`), o `null` («sin dato») si no hay, lanza o da otra forma.
+ * Nunca corta la corrida: es la unica parte del monitor que sale a la red, y solo cuando se configuro `--salud-008`.
+ */
+async function leerVersion008Seguro(deps, ahoraMs, tablero) {
+  try {
+    const r = await deps.leerVersion008?.(ahoraMs, confirmacionDe(tablero));
+    const valida = r !== null && typeof r === 'object' && typeof r.version === 'string' && RE_VERSION_CORTA.test(r.version)
+      && (r.desplegadoMs === null || Number.isSafeInteger(r.desplegadoMs));
+    return valida ? { version: r.version, desplegadoMs: r.desplegadoMs } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** @returns {Promise<boolean>} los bytes pasan el validador; un validador que lanza o que rechaza es `false` */
 async function esValido(texto, deps) {
   try {
@@ -87,19 +108,20 @@ async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function, leerProgramadas?: Function, leerTokens?: Function, marcaDecide?: string|null}}} datos
+ * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function, leerProgramadas?: Function, leerTokens?: Function, leerVersion008?: Function, marcaDecide?: string|null}}} datos
  * @returns {Promise<Readonly<{ok: true, valor: {monitor: object, bytes: Buffer}}|{ok: false, paso: number, codigo: string}>>}
  */
 export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
   let paso = PASO_DERIVAR;
   try {
-    const tablero = await leerTableroSeguro(deps);
+    const tablero = await leerTableroSeguro(deps, ahoraMs);
     const programadas = await leerProgramadasSeguro(deps, ahoraMs);
     const tokens = await leerTokensSeguro(deps, ahoraMs, leidos);
+    const version008 = await leerVersion008Seguro(deps, ahoraMs, tablero);
     // La marca de decision (`--marca-decide`) llega como literal en `deps.marcaDecide`; sin ella (o invalida) no hay marca.
     const marcaDecide = crearMarcaDecide(deps.marcaDecide);
     // La marca, el conteo DECIDE y los eventos DECISION salen del texto CRUDO, dentro de `derivarMonitor`; despues se limpia todo lo que sale.
-    const derivado = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, marcaDecide, tokens, ahoraMs });
+    const derivado = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, marcaDecide, tokens, version008, ahoraMs });
     const { historial } = derivado;
     const monitor = limpiarTodo(derivado.monitor, deps.limpiaNombre ?? null, topeDe);
     paso = PASO_ESQUEMA;

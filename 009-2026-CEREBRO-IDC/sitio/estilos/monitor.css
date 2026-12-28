@@ -1,6 +1,6 @@
 /* Mapa vivo · 009 Cerebro IDC · FORMA §9c y §9c.5. Se carga después de pagina.css (tokens y colores comunes).
    Las posiciones salen de clases (mv-col-N, mv-fil-N, mv-alto-N, mv-lleno-N, mv-h-N): el código nunca escribe estilos. */
-:root { --mv-paso: 2.35rem; --mv-borde: #1c2533; --mv-panel: #0b1018; --mv-tenue: #8b99ad; }
+:root { --mv-paso: 3.1rem; --mv-borde: #1c2533; --mv-panel: #0b1018; --mv-tenue: #8b99ad; }
 
 .mv-pagina { max-width: 760px; margin: 0 auto; min-height: calc(100vh - var(--barra-h, 0px)); min-height: calc(100dvh - var(--barra-h, 0px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; padding: 0 calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); }
 .mv-main { flex: 1; min-width: 0; }
@@ -142,9 +142,10 @@
 .mv-fil-22 { top: calc(22 * var(--mv-paso)); }
 .mv-fil-23 { top: calc(23 * var(--mv-paso)); }
 .mv-fil-24 { top: calc(24 * var(--mv-paso)); }
-.mv-pastilla { display: flex; flex-direction: column; justify-content: center; width: 100%; height: 100%; min-width: 0; padding: 0 6px; background: #0e1722; border: 1px solid var(--linea); border-left-width: 3px; border-radius: 7px; }
+.mv-pastilla { display: flex; flex-direction: column; justify-content: center; width: 100%; height: 100%; min-width: 0; padding: 0 4px; background: #0e1722; border: 1px solid var(--linea); border-left-width: 3px; border-radius: 7px; }
 .mv-pt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .625rem; font-weight: 700; color: #e8eef0; }
-.mv-pf { font-size: .5625rem; color: #8b99ad; }
+.mv-pf { display: flex; flex-wrap: wrap; column-gap: .3em; font-size: .5625rem; color: #8b99ad; }
+.mv-pfr, .mv-pfd { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-pila.mv-e-curso .mv-pastilla { border-left-color: #22d3ee; }
 .mv-pila.mv-e-espera .mv-pastilla { border-left-color: #f59e0b; }
 .mv-pila.mv-e-pausa .mv-pastilla { border-left-color: #5b6576; }
@@ -223,3 +224,9 @@
   .mv-pagina *, .mv-lateral { transition: none !important; animation: none !important; }
 }
 .mv-pausada .mv-pagina *, .mv-pausada .mv-lateral { transition: none !important; animation: none !important; }
+
+/* monitor-5: lista de roles que trabajan y señal de etapa vieja (más de una hora: atenuada; el texto «hace N h» ya lo dice) */
+.mv-roles { display: block; font: 400 .625rem var(--fuente-mono); line-height: 1.3; color: #8b99ad; overflow-wrap: anywhere; }
+.mv-roles:empty { display: none; }
+.mv-vieja { color: var(--mv-tenue); font-style: italic; }
+.mv-pil.mv-vieja { opacity: .55; }

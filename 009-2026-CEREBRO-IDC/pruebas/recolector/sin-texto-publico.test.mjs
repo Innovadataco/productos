@@ -174,7 +174,7 @@ test('esquema: eventos[].para_nombre solo nombres de rol; otro valor se rechaza'
 
 // ---- monitor ----
 const monitorCon = (cambio) => JSON.stringify(cambio(clonar(MONITOR_BASE)));
-const eventoMonitor = (tipo, titulo) => ({ id: 'e1', hace_min: 1, proyecto: null, tipo, titulo, de: null, para: null, origen: 'dato' });
+const eventoMonitor = (tipo, titulo) => ({ id: 'e001', hace_min: 1, proyecto: null, tipo, titulo, de: null, para: null, origen: 'dato' });
 
 test('esquema monitor: eventos[].titulo solo en CONSUMO_ANORMAL (plantilla) y DESPLIEGUE; el resto null', () => {
   const con = (tipo, titulo) => validarMonitor(monitorCon((m) => ({ ...m, eventos: [eventoMonitor(tipo, titulo)] }))).ok;

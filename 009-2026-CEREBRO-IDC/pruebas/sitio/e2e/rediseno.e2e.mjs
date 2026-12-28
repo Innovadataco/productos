@@ -11,6 +11,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirNavegador } from './navegador.mjs';
+import { TAREAS_MONITOR } from '../../../sitio/app/tareas-monitor.mjs';
+import { NOMBRES_PROGRAMADAS } from '../../../sitio/esquema/herramientas.mjs';
+import { TOKENS_MINUTOS } from '../../../sitio/esquema/monitor-esquema.mjs';
 import { conTableros, jsonCon, hastaHomeListo, asentar, medirPagina, ESPERA_MS, MIN_MS, FOTO } from './tableros-apoyo.mjs';
 
 const RUTA_CONTROL = '/index.html';
@@ -21,9 +24,11 @@ const PASO_RELOJ_MS = 1500;
 /** La cifra «Ahora» del monitor de ejemplo (284 000 tokens por minuto) con el formato de la página. */
 const AHORA_EJEMPLO = '284.000';
 const ETIQUETA_INICIO = 'CONSUMO DE TOKENS · CLAUDE CODE EN ESTE MAC';
-const NOTA_CURVA = 'La curva empieza al abrir la página.';
+const NOTA_CURVA = 'La curva muestra la última hora.';
 const PARCIAL_DOS = 'cifra parcial · 2 archivos sin leer';
 const PLEGABLES = Object.freeze(['mensajes', 'bandeja']);
+/** La curva sembrada del monitor de ejemplo: un punto por minuto de la última hora (monitor-5). */
+const PUNTOS_CURVA = TOKENS_MINUTOS;
 /** Ancho mínimo útil de la curva de «Ahora» (px renderizados): de 240 unidades de su lienzo, un cuarto. */
 const MIN_CURVA_PX = 60;
 /** Elementos del rediseño que animan o hacen transición; con movimiento reducido ninguno debe tener nada activo. */
@@ -251,6 +256,62 @@ for (const [ancho, alto] of TAMANOS) {
       });
       assert.equal(m.debajo, true, 'la nota está bajo la curva');
       assert.ok(m.izq >= -0.5 && m.der <= m.ancho + 0.5, 'la nota no se sale de la ventana');
+    });
+  });
+}
+
+test('monitor-5 · la curva de «Ahora» nace sembrada con la última hora: 60 puntos desde la primera lectura', async () => {
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: TAMANOS[0][0], alto: TAMANOS[0][1] }, async ({ page }) => {
+    const puntos = await page.evaluate(() => (document.getElementById('tk-trazo')?.getAttribute('d') ?? '').split(/(?=[ML])/).filter((p) => p.trim() !== '').length);
+    assert.equal(puntos, PUNTOS_CURVA);
+  });
+});
+
+test('monitor-5 · las cajas de Auditoría y Parte diario salen de `programadas` con los nombres que publica el recolector: «OK · última hh:mm», «FALLA · última hh:mm» y «sin dato» sin fila; nunca «EN PAUSA»', async () => {
+  const fila = { cron: '3 7 * * 1-5', activa: true, ultima: '2026-12-17T07:03:00-05:00', proxima: '2026-12-18T07:03:00-05:00', estado: 'OK' };
+  const publicados = (/** @type {readonly string[]} */ nombres) => nombres.every((n) => NOMBRES_PROGRAMADAS.includes(n));
+  assert.ok(publicados([TAREAS_MONITOR.parte_diario[0], TAREAS_MONITOR.auditoria[0]]), 'los alias son nombres que el recolector publica');
+  const aria = (/** @type {any} */ page, /** @type {string} */ nombre) => page.evaluate((/** @type {string} */ n) => [...document.querySelectorAll('#grafo g[aria-label]')].map((g) => g.getAttribute('aria-label') ?? '').find((a) => a.startsWith(n)) ?? '', nombre);
+  const soloParte = jsonCon((o) => { o.programadas = [{ ...fila, nombre: TAREAS_MONITOR.parte_diario[0] }]; });
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: 1024, alto: 768, monitor: soloParte }, async ({ page }) => {
+    assert.match(await aria(page, 'Parte diario'), /Estado: OK\. OK · última 07:03/);
+    assert.match(await aria(page, 'Auditoría'), /Estado: SIN DATO\. sin dato/);
+    assert.equal(/EN PAUSA/i.test(await aria(page, 'Parte diario') + await aria(page, 'Auditoría')), false);
+  });
+  const ambas = jsonCon((o) => { o.programadas = [{ ...fila, nombre: TAREAS_MONITOR.parte_diario[0] }, { ...fila, nombre: TAREAS_MONITOR.auditoria[0], estado: 'FALLO', ultima: '2026-12-17T06:41:00-05:00' }]; });
+  await conPantalla({ ruta: RUTA_CONTROL, ancho: 1024, alto: 768, monitor: ambas }, async ({ page }) => {
+    assert.match(await aria(page, 'Parte diario'), /Estado: OK\. OK · última 07:03/);
+    assert.match(await aria(page, 'Auditoría'), /Estado: FALLA\. FALLA · última 06:41/);
+  });
+});
+
+/** Vistas del esqueleto de «Por rol»: teléfono, el teléfono más angosto de la leyenda (320) y el horizontal mínimo. */
+const VISTAS_ESQUELETO = Object.freeze([[375, 812], [320, 700], [1024, 768]]);
+/** Lo que hay bajo el cuerpo de «Por rol»: la nota de la fuente y, después del panel, la columna lateral con los plegables. */
+const BAJO_EL_CUERPO = Object.freeze(['#tk-fuente', '#lateral']);
+
+/** Posición vertical en el documento de los elementos bajo el cuerpo y alto del cuerpo. @param {any} page */
+const medirBajoElCuerpo = (page) => page.evaluate((/** @type {readonly string[]} */ selectores) => ({
+  cuerpo: /** @type {Element} */ (document.getElementById('rr-cuerpo')).getBoundingClientRect().height,
+  tops: selectores.map((s) => /** @type {Element} */ (document.querySelector(s)).getBoundingClientRect().top + window.scrollY),
+}), BAJO_EL_CUERPO);
+
+for (const [ancho, alto] of VISTAS_ESQUELETO) {
+  test(`${ancho}×${alto} · síntoma 7 · «Por rol» cargando reserva el alto del cuerpo: nada de lo de abajo se mueve al llegar la lectura`, async () => {
+    await conTableros(navegador, { ancho, alto }, async ({ page, ir, ctlMonitor, errores }) => {
+      /** @type {() => void} */ let soltar = () => {};
+      ctlMonitor.compuerta = new Promise((ok) => { soltar = ok; });
+      await ir(RUTA_CONTROL);
+      await page.waitForFunction(() => document.getElementById('rr-sindato')?.textContent === 'Por rol: cargando', null, { timeout: ESPERA_MS });
+      assert.equal(await page.evaluate(() => document.querySelectorAll('#rr-grafica > *').length), 0, 'aún no hay lectura: el cuerpo está vacío');
+      const cargando = await medirBajoElCuerpo(page);
+      soltar();
+      await page.waitForFunction(() => document.querySelectorAll('#rr-grafica > *').length > 0, null, { timeout: ESPERA_MS });
+      await asentar();
+      const leido = await medirBajoElCuerpo(page);
+      assert.equal(leido.cuerpo, cargando.cuerpo, `${ancho}×${alto}: el cuerpo mide lo mismo cargando y con la lectura`);
+      assert.deepEqual(leido.tops, cargando.tops, `${ancho}×${alto}: ${BAJO_EL_CUERPO.join(' y ')} no se mueven al llegar la lectura`);
+      assert.deepEqual(errores, [], 'sin errores de la página');
     });
   });
 }

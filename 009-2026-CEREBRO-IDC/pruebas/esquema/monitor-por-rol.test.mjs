@@ -1,4 +1,4 @@
-// Validador portable `monitor-4`: `tokens.por_rol` (MONITOR-CONTRATO.md v0.6) y el evento CONSUMO_ANORMAL. Datos inventados.
+// Validador portable `monitor-5` (por_rol viene de monitor-4): `tokens.por_rol` (MONITOR-CONTRATO.md v0.6) y el evento CONSUMO_ANORMAL. Datos inventados.
 import test from 'node:test';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -19,10 +19,10 @@ const codigo = (cambio) => {
   return r.ok ? 'OK' : r.codigo;
 };
 
-test('monitor-4: el fixture del contrato v0.7 pasa tal cual y trae por_rol completo', () => {
+test('monitor-5: el fixture del contrato pasa tal cual y trae por_rol completo', () => {
   const r = validarMonitor(FIXTURE);
   assert.equal(r.ok, true, r.codigo);
-  assert.equal(MONITOR_VERSION, 'monitor-4');
+  assert.equal(MONITOR_VERSION, 'monitor-5');
   const p = r.monitor.tokens.por_rol;
   assert.equal(p.dias.length, 60);
   assert.equal(p.hoy_por_hora.length, 24);
@@ -30,12 +30,12 @@ test('monitor-4: el fixture del contrato v0.7 pasa tal cual y trae por_rol compl
   assert.deepEqual([...p.sin_base], ['fabrica_cerebro']);
 });
 
-test('monitor-4: la copia del fixture es la del contrato v0.7, byte a byte (md5)', () => {
-  assert.equal(md5(FIXTURE), '20358c69fc23f0d84a6d29a8976b84fd');
+test('monitor-5: la copia del fixture es la del contrato, byte a byte (md5)', () => {
+  assert.equal(md5(FIXTURE), 'adea7ae248d5fe7b08c57798cc9a4b6a');
 });
 
-test('monitor-4: monitor-3, monitor-2 y monitor-1 se rechazan con ESQUEMA', () => {
-  for (const v of ['monitor-3', 'monitor-2', 'monitor-1']) {
+test('monitor-5: monitor-4, monitor-3, monitor-2 y monitor-1 se rechazan con ESQUEMA', () => {
+  for (const v of ['monitor-4', 'monitor-3', 'monitor-2', 'monitor-1']) {
     const m = base();
     m.esquema = v;
     assert.equal(validar(m).codigo, 'ESQUEMA', v);

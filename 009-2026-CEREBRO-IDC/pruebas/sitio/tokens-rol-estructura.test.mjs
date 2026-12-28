@@ -18,11 +18,16 @@ const TOKENS = readFileSync(RUTA('estilos/tokens.css'), 'utf8');
 const md5 = (/** @type {string} */ t) => createHash('md5').update(t).digest('hex');
 const SIN_COMENTARIOS = (/** @type {string} */ t) => t.replace(/\/\*[\s\S]*?\*\//g, '');
 
-/** md5 de cada `grafo-*.mjs` en origin/main del 23-12 (eb407d876): el mapa no cambia. */
+/**
+ * md5 de cada `grafo-*.mjs` en origin/main tras #1175 (28-12): el mapa no cambia, SALVO `grafo-cajas.mjs` y `grafo-modelo.mjs` (monitor-5):
+ * la caja de Auditoría y Parte diario sale de `programadas` de monitor.json (cajaTarea y el paso de `programadas` por armarGrafo).
+ * grafo-cajas.mjs c70983493f69344a232792ece2a6fe4c -> b22371b7211f14c32e89211c5c35c730; grafo-modelo.mjs 8aafd40d263b507a202c292223a59393 -> 1a8b3e71648acca11bcdcadb7284a027.
+ * Esos dos hashes cambian SIN el VB de Fábrica: requieren su visto bueno antes del merge (si no lo da, se revierte el cambio, no el candado).
+ */
 const MAPA_MJS = Object.freeze({
-  'grafo-animar.mjs': '7ad39e7cc4d4e6cdd73d262143951ada', 'grafo-bandeja.mjs': '59545a905ad137af51278e23f4ba4257', 'grafo-cajas.mjs': 'c70983493f69344a232792ece2a6fe4c',
+  'grafo-animar.mjs': '7ad39e7cc4d4e6cdd73d262143951ada', 'grafo-bandeja.mjs': '59545a905ad137af51278e23f4ba4257', 'grafo-cajas.mjs': 'b22371b7211f14c32e89211c5c35c730',
   'grafo-decide.mjs': '663cbb07e6b4d867945ef7661c4ab9ef', 'grafo-dibujo.mjs': '04032179ce186bb8287a063840b91ebe', 'grafo-eventos.mjs': '2008ad5dfd8ac97a850d4a2622dc8387',
-  'grafo-fecha.mjs': '45bcc452daf7f8e8a9d9b5a855092771', 'grafo-modelo.mjs': '8aafd40d263b507a202c292223a59393', 'grafo-panel.mjs': '11f0080295d8afab7396c3a264c21e88',
+  'grafo-fecha.mjs': '45bcc452daf7f8e8a9d9b5a855092771', 'grafo-modelo.mjs': '1a8b3e71648acca11bcdcadb7284a027', 'grafo-panel.mjs': '11f0080295d8afab7396c3a264c21e88',
   'grafo-pintar.mjs': '7850e4a05d2d8b042e675d95ca08ded1', 'grafo-rutas.mjs': '1885dbf4bdd567df71a40d4608ff08bd', 'grafo-tabla.mjs': 'b96aa3ee63e4c1a040c4e376e8bf7910',
   'grafo-texto.mjs': 'bb82d1b02571c1f22c13f6bd0f0e596e',
 });

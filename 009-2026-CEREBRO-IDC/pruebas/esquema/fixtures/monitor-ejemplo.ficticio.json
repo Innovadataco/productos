@@ -1,8 +1,12 @@
 {
- "esquema": "monitor-4",
+ "esquema": "monitor-5",
  "generado": "2026-12-17T23:59:00-05:00",
  "contadores": {
   "trabajando": 2,
+  "trabajando_roles": [
+   "Líder de Fábrica",
+   "Desarrollo Cerebro"
+  ],
   "en_revision": 1,
   "decide_direccion": 1,
   "agentes": 4
@@ -21,10 +25,13 @@
    "titulo": "Protección Infantil",
    "estado": "EN_PAUSA",
    "fecha": "2026-12-13",
+   "hito": "2026-12-20",
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -35,10 +42,13 @@
    "titulo": "BI",
    "estado": "EN_PAUSA",
    "fecha": "2026-12-11",
+   "hito": null,
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -49,10 +59,13 @@
    "titulo": "piweb",
    "estado": "EN_PAUSA",
    "fecha": "2026-10-26",
+   "hito": null,
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -63,10 +76,13 @@
    "titulo": "Inversiones",
    "estado": "EN_CURSO",
    "fecha": "2026-12-17",
+   "hito": "2026-12-18",
+   "version": "3f9d2c7a41be",
    "agentes": 2,
    "etapa": {
     "valor": "CONSTRUYE",
-    "origen": "inferido"
+    "origen": "inferido",
+    "hace_min": 3
    },
    "ahora": {
     "rol": "Desarrollo Inv",
@@ -82,10 +98,13 @@
    "titulo": "Cerebro IDC",
    "estado": "EN_CURSO",
    "fecha": "2026-12-17",
+   "hito": "2026-12-19",
+   "version": null,
    "agentes": 2,
    "etapa": {
     "valor": "REVISION",
-    "origen": "inferido"
+    "origen": "inferido",
+    "hace_min": 12
    },
    "ahora": {
     "rol": "Desarrollo Cerebro",
@@ -101,10 +120,13 @@
    "titulo": null,
    "estado": "CERRADO",
    "fecha": "2026-12-13",
+   "hito": null,
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -115,10 +137,13 @@
    "titulo": null,
    "estado": "ESPERA",
    "fecha": "2026-12-15",
+   "hito": "2026-12-22",
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -129,10 +154,13 @@
    "titulo": null,
    "estado": "ESPERA",
    "fecha": "2026-12-09",
+   "hito": null,
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -143,10 +171,13 @@
    "titulo": null,
    "estado": "EN_CURSO",
    "fecha": "2026-12-17",
+   "hito": "2026-12-24",
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   },
@@ -156,11 +187,14 @@
    "area": "INV",
    "titulo": "Ahorro",
    "estado": "EN_CURSO",
-   "fecha": "2026-12-07",
+   "fecha": null,
+   "hito": null,
+   "version": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
-    "origen": "sin_dato"
+    "origen": "sin_dato",
+    "hace_min": null
    },
    "ahora": null
   }
@@ -336,6 +370,68 @@
  "tokens": {
   "fuente": "claude-code-mac",
   "ahora_por_minuto": 284000,
+  "ultimos_60_min": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   231859,
+   126465,
+   21086,
+   207763,
+   102375,
+   289056,
+   183672,
+   78290,
+   264977,
+   159586,
+   54210,
+   240890,
+   135505,
+   30122,
+   216795,
+   111416,
+   6026,
+   192705,
+   87319,
+   274002,
+   168620,
+   63240,
+   249916,
+   144540,
+   39153,
+   225835,
+   120452,
+   15058,
+   201746,
+   96356,
+   283035,
+   177649,
+   72265,
+   258950,
+   153570,
+   48179,
+   234870,
+   129483,
+   24098,
+   210782,
+   105388,
+   9,
+   186686,
+   81298,
+   267979,
+   162595,
+   57213,
+   284000,
+   284000,
+   284000,
+   284000,
+   284000
+  ],
   "hoy": {
    "fecha": "2026-12-17",
    "total": 5041000,

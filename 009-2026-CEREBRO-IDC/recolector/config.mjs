@@ -8,6 +8,7 @@ import { congelar, ok, falla } from './resultado.mjs';
 import { leerDetalle, DETALLE_OMISION } from './integraciones.mjs';
 import { marcaDecideValida } from './marca-decide.mjs';
 import { nombreDuenoValido, chocaConListas } from './nombre-dueno.mjs';
+import { analizarUrlSalud } from './salud-008.mjs';
 
 /** Opcion -> nombre en la configuracion. */
 const NOMBRES = congelar({
@@ -38,6 +39,12 @@ const OPCION_MARCA_DECIDE = '--marca-decide';
 /** El nombre del dueno a limpiar de lo servido: opcional, una sola vez, un literal validado. Va fuera del repo (en el plist); no se registra. */
 const OPCION_NOMBRE_DUENO = '--nombre-dueno';
 /**
+ * La URL de la ruta de salud de 008 (monitor-5): opcional, una sola vez, https con nombre de host (`analizarUrlSalud`). Va fuera del repo (en el plist)
+ * y es lo unico que hace salir a la red al recolector; una invalida es CONFIG sin repetir el valor. Sin ella no hay consulta.
+ */
+const OPCION_SALUD_008 = '--salud-008';
+
+/**
  * Rutas OPCIONALES del Monitor de trabajo (una sola vez cada una, ruta absoluta limpia; se permiten espacios, como el de
  * «Application Support»): el TABLERO.md de ODIN, el archivo de tareas programadas de la app y la carpeta de agentes de
  * launchd. Sin ellas el monitor sigue sin esa parte. No entran a `OPCIONES`.
@@ -57,7 +64,7 @@ const RE_ENTERO = /^[0-9]{1,4}$/;
 /** `--reconstruir-tokens AAAA-MM-DD`: comando aparte que arma la historia por dia desde esa fecha hasta ayer. Una sola vez. */
 const OPCION_RECONSTRUIR = '--reconstruir-tokens';
 
-const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', 'nombreDueno', 'alertaVeces', 'reconstruirTokens', ...Object.values(OPCIONALES_RUTA)]);
+const CLAVES_OPCIONALES = congelar(['integracionDetalle', 'dominioPropio', 'marcaDecide', 'nombreDueno', 'salud008', 'alertaVeces', 'reconstruirTokens', ...Object.values(OPCIONALES_RUTA)]);
 const TOPE_DOMINIO = 253;
 const RE_ETIQUETA_DOMINIO = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -212,6 +219,12 @@ export function leerConfig(argv) {
       config.nombreDueno = nombreDueno;
       continue;
     }
+    if (argv[i] === OPCION_SALUD_008) {
+      // Una URL que no cumple TODAS las reglas es CONFIG, sin el valor (como `--nombre-dueno`).
+      if (Object.hasOwn(config, 'salud008') || analizarUrlSalud(argv[i + 1]) === null) return falla('CONFIG');
+      config.salud008 = argv[i + 1];
+      continue;
+    }
     if (argv[i] === OPCION_ALERTA_VECES) {
       if (Object.hasOwn(config, 'alertaVeces') || !alertaVecesValida(argv[i + 1])) return falla('CONFIG');
       config.alertaVeces = Number(argv[i + 1]);
@@ -237,5 +250,6 @@ export function leerConfig(argv) {
   config.dominioPropio ??= null;
   config.marcaDecide ??= null;
   config.nombreDueno ??= null;
+  config.salud008 ??= null;
   return carpetasSeparadas(config) && historiasValidas(config) ? ok(config) : falla('CONFIG');
 }

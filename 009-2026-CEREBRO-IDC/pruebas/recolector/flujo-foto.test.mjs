@@ -25,12 +25,12 @@ test('flujo: las integraciones llevan estado y ultima_hora (ultima_texto siempre
   assert.deepEqual(foto.nodos.google_mcp, { estado: 'SIN_USO', ultima_hora: null, ultima_texto: null });
 });
 
-test('flujo: las tareas programadas son como un rol (estado y hora de su ultima accion; el texto no sale) y sin dato quedan EN_PAUSA', () => {
+test('flujo: las tareas programadas son como un rol (estado y hora de su ultima accion; el texto no sale) y sin corrida quedan SIN_DATO', () => {
   const foto = armarFoto(entradaFicticia({
     tareas: { parte_diario: { ms: AHORA - 30 * MINUTO_MS, accion: { ms: AHORA - 31 * MINUTO_MS, texto: 'Write · informe-inventado.md' } } },
   }));
   assert.deepEqual(foto.nodos.parte_diario, { estado: 'ACTIVO', ultima_hora: hora(AHORA - 31 * MINUTO_MS), ultima_texto: null, rol_deducido: false });
-  assert.deepEqual(foto.nodos.auditoria, { estado: 'EN_PAUSA', ultima_hora: null, ultima_texto: null, rol_deducido: false });
+  assert.deepEqual(foto.nodos.auditoria, { estado: 'SIN_DATO', ultima_hora: null, ultima_texto: null, rol_deducido: false });
 });
 
 test('flujo: cada rol lleva rol_deducido (true solo si no hay linea ROL)', () => {

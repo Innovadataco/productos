@@ -1,10 +1,11 @@
 // @ts-check
-import { MONITOR_VERSION } from '../esquema/monitor-esquema.mjs';
+import { MONITOR_VERSION, MONITOR_TRABAJANDO_ROLES_MAX, LISTAS_MONITOR, RE_VERSION_CORTA } from '../esquema/monitor-esquema.mjs';
+import { FORMATOS_FECHA } from '../esquema/fecha-bogota.mjs';
 import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 import { leerTokens } from './tokens-lectura.mjs';
 
 /**
- * Lógica pura del Mapa vivo (contrato `monitor-4`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * Lógica pura del Mapa vivo (contrato `monitor-5`): lectura tolerante, etapas, bandas por área, tira de 24 h y
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
@@ -55,11 +56,19 @@ const deLista = (v, lista) => (typeof v === 'string' && lista.includes(v) ? v : 
 /** @param {unknown} v @returns {string} */
 const origenDe = (v) => deLista(v, ORIGENES) ?? 'sin_dato';
 
-/** @param {unknown} e @returns {{valor: string | null, origen: string}} */
+/** @param {unknown} v @returns {string | null} AAAA-MM-DD que existe en el calendario, o null */
+const fechaDe = (v) => (typeof v === 'string' && FORMATOS_FECHA.fecha(v) ? v : null);
+/** @param {unknown} v @returns {string | null} versión corta de 12 hex minúsculas, o null */
+const versionDe = (v) => (typeof v === 'string' && RE_VERSION_CORTA.test(v) ? v : null);
+
+/**
+ * La antigüedad de la señal de la etapa, en minutos (monitor-5): solo existe si hay valor de etapa.
+ * @param {unknown} e @returns {{valor: string | null, origen: string, haceMin: number | null}}
+ */
 function etapaDe(e) {
-  if (!esObjeto(e)) return { valor: null, origen: 'sin_dato' };
+  if (!esObjeto(e)) return { valor: null, origen: 'sin_dato', haceMin: null };
   const valor = deLista(e.valor, ETAPAS.map((x) => x.valor));
-  return { valor, origen: valor === null ? 'sin_dato' : origenDe(e.origen) };
+  return { valor, origen: valor === null ? 'sin_dato' : origenDe(e.origen), haceMin: valor === null ? null : entero(e.hace_min) };
 }
 
 /** @param {unknown} a @returns {null | {rol: string, herramienta: string, objetivo: string, origen: string}} el objetivo es texto de sesión: no se lee */
@@ -73,7 +82,7 @@ function proyectoDe(p) {
   if (!esObjeto(p)) return null;
   return {
     id: texto(p.id), codigo: texto(p.codigo), area: texto(p.area), titulo: AREAS_CON_TITULO.includes(texto(p.area)) ? texto(p.titulo) : '',
-    estado: deLista(p.estado, ESTADOS_PROYECTO.map((x) => x.valor)), fecha: texto(p.fecha),
+    estado: deLista(p.estado, ESTADOS_PROYECTO.map((x) => x.valor)), fecha: texto(p.fecha), hito: fechaDe(p.hito), version: versionDe(p.version),
     agentes: entero(p.agentes) ?? 0, etapa: etapaDe(p.etapa), ahora: ahoraDe(p.ahora),
   };
 }
@@ -105,10 +114,20 @@ function ceoDe(c) {
   return { estado, origen: estado === 'SIN_DATO' ? 'sin_dato' : origenDe(c.origen), haceMin: entero(c.ultimo_item_bandeja_hace_min), abiertos: entero(c.abiertos) };
 }
 
+/**
+ * Los nombres de los roles que trabajan: una lista cerrada, sin repetidos y dentro del tope; si no, null («sin dato»). Una lista vacía vale.
+ * @param {unknown} v @returns {string[] | null}
+ */
+function trabajandoRolesDe(v) {
+  if (!Array.isArray(v) || v.length > MONITOR_TRABAJANDO_ROLES_MAX) return null;
+  const nombres = LISTAS_MONITOR.nombre_rol;
+  return v.every((x) => typeof x === 'string' && nombres.includes(x)) && new Set(v).size === v.length ? [...v] : null;
+}
+
 /** @param {unknown} c */
 function contadoresDe(c) {
   const o = esObjeto(c) ? c : {};
-  return { trabajando: entero(o.trabajando), enRevision: entero(o.en_revision), decideDireccion: entero(o.decide_direccion), agentes: entero(o.agentes) };
+  return { trabajando: entero(o.trabajando), trabajandoRoles: trabajandoRolesDe(o.trabajando_roles), enRevision: entero(o.en_revision), decideDireccion: entero(o.decide_direccion), agentes: entero(o.agentes) };
 }
 
 /** @param {unknown} x @returns {boolean} */

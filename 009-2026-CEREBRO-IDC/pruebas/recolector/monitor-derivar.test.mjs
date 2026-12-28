@@ -42,13 +42,13 @@ const TABLERO = [
 
 test('sin datos: los cinco proyectos de desarrollo en pausa, sin etapa ni linea ahora, contadores en cero (DECIDE y programadas sin dato) y listas vacias', () => {
   const m = derivar();
-  assert.equal(m.esquema, 'monitor-4');
+  assert.equal(m.esquema, 'monitor-5');
   assert.equal(m.tokens, null, 'sin lector de tokens: sin dato, nunca ceros');
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009']);
   for (const p of m.proyectos) {
-    assert.deepEqual([p.estado, p.etapa, p.ahora, p.agentes, p.area], ['EN_PAUSA', { valor: null, origen: 'sin_dato' }, null, 0, 'IDC'], p.id);
+    assert.deepEqual([p.estado, p.etapa, p.ahora, p.agentes, p.area, p.hito, p.version], ['EN_PAUSA', { valor: null, origen: 'sin_dato', hace_min: null }, null, 0, 'IDC', null, null], p.id);
   }
-  assert.deepEqual(m.contadores, { trabajando: 0, en_revision: 0, decide_direccion: null, agentes: 0 });
+  assert.deepEqual(m.contadores, { trabajando: 0, trabajando_roles: [], en_revision: 0, decide_direccion: null, agentes: 0 });
   assert.deepEqual(m.ceo_idc, { estado: 'SIN_DATO', origen: 'sin_dato', ultimo_item_bandeja_hace_min: null, abiertos: 0 });
   assert.deepEqual([m.eventos, m.programadas, m.pulso.length, m.pulso.every((n) => n === 0)], [[], null, 48, true]);
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
@@ -88,7 +88,7 @@ const REVISION = () => sesiones([
 test('contadores: EN_REVISION son los proyectos en REVISION; DECIDE cuenta solo los items abiertos con la marca DADA (la expresion vieja ya no cuenta)', () => {
   const m = derivar({ sesiones: REVISION(), bandeja: BANDEJA_DECIDE() }, [], CON_MARCA);
   assert.deepEqual([m.contadores.en_revision, m.contadores.decide_direccion], [2, 2]);
-  assert.deepEqual(fila(m, '009').etapa, { valor: 'REVISION', origen: 'inferido' });
+  assert.deepEqual(fila(m, '009').etapa, { valor: 'REVISION', origen: 'inferido', hace_min: 1 });
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
 
@@ -114,7 +114,7 @@ test('TABLERO: las filas de desarrollo toman la fecha de su fila y su titulo fij
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', 'i1', 'c1', 'c2', 'v1']);
   assert.deepEqual([fila(m, '009').titulo, fila(m, '009').fecha, fila(m, '002').titulo, fila(m, '008').titulo], ['Cerebro IDC', '2027-01-10', 'Protección Infantil', 'Inversiones']); // el titulo es el de la lista fija: el texto del TABLERO no sale
   assert.equal(JSON.stringify(m).includes('Cerebro de la fila'), false);
-  assert.deepEqual([fila(m, 'c2').area, fila(m, 'c2').estado, fila(m, 'c2').codigo, fila(m, 'c2').etapa, fila(m, 'c2').ahora], ['CGR', 'EN_CURSO', '', { valor: null, origen: 'sin_dato' }, null]);
+  assert.deepEqual([fila(m, 'c2').area, fila(m, 'c2').estado, fila(m, 'c2').codigo, fila(m, 'c2').etapa, fila(m, 'c2').ahora], ['CGR', 'EN_CURSO', '', { valor: null, origen: 'sin_dato', hace_min: null }, null]);
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
 
@@ -133,7 +133,7 @@ test('[008]: objetivo siempre null y titulo fijo; la etapa y el rol si salen; ni
     ],
   }, [], CON_MARCA);
   const p = fila(r.monitor, '008');
-  assert.deepEqual([p.ahora, p.etapa], [{ rol: 'Desarrollo Inv', herramienta: 'Agent', objetivo: null, origen: 'dato' }, { valor: 'PLAN', origen: 'inferido' }]);
+  assert.deepEqual([p.ahora, p.etapa], [{ rol: 'Desarrollo Inv', herramienta: 'Agent', objetivo: null, origen: 'dato' }, { valor: 'PLAN', origen: 'inferido', hace_min: 1 }]);
   const de008 = r.monitor.eventos.filter((e) => e.proyecto === '008');
   assert.deepEqual(de008.map((e) => [e.tipo, e.titulo, e.de, e.para]), [['SESION_MSG', null, 'Fábrica Inv', 'Líder de Fábrica'], ['COMMIT', null, null, null]]);
   assert.deepEqual(r.monitor.eventos.map((e) => e.titulo).filter((t) => t !== null), [], 'monitor.json no lleva titulos de commit ni de mensaje');

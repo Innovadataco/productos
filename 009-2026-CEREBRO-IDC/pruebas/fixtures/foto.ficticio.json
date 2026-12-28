@@ -58,7 +58,7 @@
    "rol_deducido": false
   },
   "auditoria": {
-   "estado": "EN_PAUSA",
+   "estado": "SIN_DATO",
    "ultima_hora": null,
    "ultima_texto": null,
    "rol_deducido": false

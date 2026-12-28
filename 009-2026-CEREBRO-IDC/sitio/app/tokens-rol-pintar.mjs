@@ -7,7 +7,7 @@
 import { elemento, crear, poner, fijarClase, atributo } from './dom.mjs';
 import { contar, fijarTexto } from './numeros.mjs';
 import { fijarPaso, ajustar, claseUnica } from './tokens-paso.mjs';
-import { formatoTokens } from './tokens-formato.mjs';
+import { formatoTokens, SIN_DATO } from './tokens-formato.mjs';
 import { ROLES, TIPOS, ORDEN_BARRA } from './tokens-roles.mjs';
 import { RANGOS, MODOS } from './tokens-rol-modelo.mjs';
 import { pintarGrafica } from './tokens-rol-grafica.mjs';
@@ -20,9 +20,14 @@ const CLASES_TEXTO = Object.freeze(['rr-v', 'rr-ya', 'rr-rojo', 'rr-aviso-sin-ba
 const CUERPO = Object.freeze(['rr-rango', 'rr-c-hoy', 'rr-c-rng', 'rr-tipos', 'rr-desglose', 'rr-grafica', 'rr-ejes', 'rr-roles', 'rr-clave', 'rr-ley-alerta', 'rr-ahora']);
 const SIN_BASE = 'sin base suficiente para alertar';
 
-/** @param {any} doc @param {boolean} ver */
-function mostrarCuerpo(doc, ver) {
+/**
+ * El cuerpo vive en `#rr-cuerpo`, con un alto mínimo fijo en CSS (el del cuerpo pintado): cargando, calculando y con lectura ocupan el mismo
+ * alto y la página no se mueve al llegar el dato. Solo «sin dato» (`vacio`) lo suelta: ahí no va a llegar nada que lo llene.
+ * @param {any} doc @param {boolean} ver @param {boolean} [vacio]
+ */
+function mostrarCuerpo(doc, ver, vacio = false) {
   for (const id of CUERPO) fijarClase(elemento(doc, id), 'oculto', !ver);
+  fijarClase(elemento(doc, 'rr-cuerpo'), 'rr-vacio', vacio);
 }
 
 /** Los botones de un radiogroup: el elegido con aria-checked y tabindex 0 (el resto -1). @param {any} doc @param {string[]} ids @param {number} elegido */
@@ -166,7 +171,7 @@ export function pintarRol(doc, m, ganchos) {
 
 /** Sin `por_rol`: el panel por rol dice el texto («sin dato» o «calculando…») y esconde el resto. @param {any} doc @param {string} texto */
 export function pintarSinDato(doc, texto) {
-  mostrarCuerpo(doc, false);
+  mostrarCuerpo(doc, false, texto === SIN_DATO);
   aviso(doc, 'rr-alerta', null);
   aviso(doc, 'rr-aviso', null);
   aviso(doc, 'rr-otras', null);

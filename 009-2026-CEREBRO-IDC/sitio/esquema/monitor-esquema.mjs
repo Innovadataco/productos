@@ -1,4 +1,4 @@
-// Esquema `monitor-4` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Esquema `monitor-5` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
@@ -10,9 +10,17 @@ export const TITULO_FIJO = Object.freeze({ '002': 'Protección Infantil', '006':
 /** Codigo de un proyecto: `[ddd]` o vacio (las filas INV y las sin codigo reconocido). El id: `ddd` o la letra de su area (i, c, v, x) y su numero de orden. */
 export const RE_CODIGO_PROYECTO = /^(\[[0-9]{3}\])?$/;
 export const RE_ID_PROYECTO = /^([0-9]{3}|[icvx][0-9]{1,3})$/;
+/** `eventos[].id`: `e` y 2 o 3 cifras (monitor-eventos) o `ca` y de 3 a 9 caracteres base 36 (monitor-alertas); nada que escriba una sesion. */
+export const RE_ID_EVENTO = /^(e[0-9]{2,3}|ca[0-9a-z]{3,9})$/;
 
 /** Valor constante del campo `esquema`. */
-export const MONITOR_VERSION = 'monitor-4';
+export const MONITOR_VERSION = 'monitor-5';
+
+/** monitor-5: tope de `contadores.trabajando_roles`, minutos de vigencia de una etapa, minutos de `tokens.ultimos_60_min` y forma de la versión corta de 008. */
+export const MONITOR_TRABAJANDO_ROLES_MAX = 8;
+export const ETAPA_VIGENTE_MIN = 60;
+export const TOKENS_MINUTOS = 60;
+export const RE_VERSION_CORTA = /^[0-9a-f]{12}$/;
 
 /** Tamaño máximo de `monitor.json` en bytes UTF-8: el tope de los archivos que sirve el servidor (256 KiB). */
 export const MONITOR_TAMANO_MAX_BYTES = 256 * 1024;
@@ -23,7 +31,7 @@ export const HISTORIAL_TAMANO_MAX_BYTES = 512 * 1024;
 /** Versión de la forma del archivo de un día del historial. */
 export const HISTORIAL_VERSION = 1;
 
-/** Máximos de `monitor.json` (contrato `monitor-4`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
+/** Máximos de `monitor.json` (contrato `monitor-5`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
 export const MONITOR_EVENTOS_MAX = 300;
 export const MONITOR_PROYECTOS_MAX = 100;
 export const MONITOR_PROGRAMADAS_MAX = 100;

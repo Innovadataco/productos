@@ -6,7 +6,7 @@
  */
 import { enmascararTexto } from './direcciones.mjs';
 import { productoDeCarpeta } from './derivar.mjs';
-import { PROYECTO_DE_PRODUCTO, PROYECTO_DE_ROL } from './monitor-etapas.mjs';
+import { PROYECTO_DE_PRODUCTO, PROYECTO_DE_ROL, proyectoDeDespliegue } from './monitor-etapas.mjs';
 import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
@@ -71,7 +71,7 @@ function crudosDe(leidos, despliegues) {
   const bandeja = leidos.historial.filter((h) => h.tipo === 'MENSAJE' || h.tipo === 'CIERRE').map((h) => cruda({
     ms: h.ms, proyecto: typeof h.texto === 'string' ? proyectoDeTitulo(h.texto) : null, tipo: h.tipo, rol: h.de, texto: h.texto ?? null, de: h.de, para: h.para,
   }));
-  const desplegados = despliegues.map((d) => cruda({ ms: d.ms, proyecto: '009', tipo: 'DESPLIEGUE', etapa: 'DESPLIEGUE', texto: TITULO_DESPLIEGUE }));
+  const desplegados = despliegues.map((d) => cruda({ ms: d.ms, proyecto: proyectoDeDespliegue(d), tipo: 'DESPLIEGUE', etapa: 'DESPLIEGUE', texto: TITULO_DESPLIEGUE }));
   const mensajes = (leidos.sesiones.mensajes ?? []).map((m) => cruda({ ms: m.ms, proyecto: PROYECTO_DE_ROL[m.de] ?? null, tipo: 'SESION_MSG', de: m.de, para: m.para ?? null }));
   return [...commits, ...actividad, ...bandeja, ...desplegados, ...mensajes];
 }
@@ -133,7 +133,7 @@ function pulsoDe(crudos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, despliegues: ReadonlyArray<{ms: number}>, marcaDecide?: {lleva: (texto: unknown) => boolean}|null, ahoraMs: number}} datos
+ * @param {{leidos: Record<string, any>, despliegues: ReadonlyArray<{ms: number, producto?: string}>, marcaDecide?: {lleva: (texto: unknown) => boolean}|null, ahoraMs: number}} datos
  *   `marcaDecide` es lo que da `crearMarcaDecide`; sin ella ningun evento es DECISION
  * @returns {{eventos: object[], historial: object[], pulso: number[]}}
  */
