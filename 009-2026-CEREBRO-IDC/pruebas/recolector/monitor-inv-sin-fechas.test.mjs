@@ -42,3 +42,13 @@ test('validador: una fila INV con fecha o con hito da CONDICION; con los dos en 
     assert.equal(r.codigo, 'CONDICION', campo);
   }
 });
+
+test('armador: una fila INV con codigo de desarrollo ([009]) tampoco filtra su fecha ni su hito a la fila IDC del mismo codigo', () => {
+  const m = derivar([{ codigo: '[009]', titulo: 'Ahorro inventado', area: 'INV', estado: 'EN_CURSO', fecha: '2027-01-10', hito: '2027-01-20' }]);
+  const idc = m.proyectos.find((p) => p.id === '009');
+  assert.ok(idc);
+  assert.equal(idc.area, 'IDC');
+  assert.equal(idc.fecha, null);
+  assert.equal(idc.hito, null);
+  assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
+});

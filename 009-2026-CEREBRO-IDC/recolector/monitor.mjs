@@ -179,7 +179,7 @@ export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS
   const despliegues = leidos.despliegues ?? [];
   const salud = version008 ?? SIN_VERSION_008;
   const paraEtapa = [...despliegues, ...despliegue008(salud)];
-  const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]`) ?? null;
+  const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]` && f.area !== 'INV') ?? null; // una fila INV no presta su fecha ni su hito a la fila de desarrollo (B-5)
   const calculadas = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues: paraEtapa, version008: salud, ahoraMs }));
   const desarrollo = calculadas.map((c) => c.fila);
   const proyectos = [...desarrollo, ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
