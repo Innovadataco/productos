@@ -79,7 +79,9 @@ export const NOMBRES_ROL_MONITOR = congelar([...NOMBRES_ROL, ROL_OTRAS]);
  * Nombres de las tareas programadas que pueden salir en `monitor.json`: UNA sola lista, fija en el codigo (el `displayName` de una
  * tarea lo escribe una sesion). Cualquier otro nombre sale `tarea n` (n = posicion, desde 1).
  */
-export const NOMBRES_PROGRAMADAS = congelar(['Auditoría IDC (software + ODIN)', 'Parte diario de fábrica']);
+export const NOMBRES_PROGRAMADAS = congelar([
+  'Auditoría IDC (software + ODIN)', 'Parte diario de fábrica', 'bajar-respaldos', 'odin-sync', 'prueba-restauracion', 'vigia-sitios',
+]);
 
 const RE_TAREA_N = /^tarea [1-9][0-9]{0,2}$/;
 const CAMPO_CRON = '[0-9*,/-]{1,24}';

@@ -328,7 +328,8 @@ test('armador: programadas[].nombre solo de la lista blanca (el resto sale «tar
 
 test('esquema monitor: programadas[].nombre solo de la lista o «tarea n»; cron solo cron de 5 campos, «cada N …» o null', () => {
   for (const ok of [...NOMBRES_PROGRAMADAS, 'tarea 1', 'tarea 12']) assert.equal(programadaCon({ nombre: ok }), true, ok);
-  for (const mal of [NOMBRE_HOSTIL, 'Tarea 1', 'tarea', 'tarea 0', 'tarea 1 x', 'tarea 1234', 'odin-sync']) assert.equal(programadaCon({ nombre: mal }), false, mal);
+  for (const mal of [NOMBRE_HOSTIL, 'Tarea 1', 'tarea', 'tarea 0', 'tarea 1 x', 'tarea 1234', 'odin-sync-2', 'Odin-Sync']) assert.equal(programadaCon({ nombre: mal }), false, mal);
+  for (const bien of NOMBRES_PROGRAMADAS) assert.equal(programadaCon({ nombre: bien }), true, bien);
   for (const ok of ['0 7 * * 1-5', '*/5 * * * *', '30 6 * * *', 'cada 2 h', 'cada 15 min', null]) assert.equal(programadaCon({ cron: ok }), true, String(ok));
   for (const mal of [CRON_HOSTIL, '0 7 * *', 'cada x h', 'cada 2 dias', '0 7 * * * extra', '']) assert.equal(programadaCon({ cron: mal }), false, mal);
 });
