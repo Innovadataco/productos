@@ -198,7 +198,7 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     // Monitor de trabajo (despues de la foto): su entrega, su historial, el TABLERO y las programadas opcionales.
     entregarMonitor: (bytes) => entregar({ dir: config.entrega, bytes, nombre: 'monitor.json' }),
     guardarHistorial: historial.guardar,
-    leerTablero: () => leerTableroOpcional(config, avisar),
+    leerTablero: (ahoraMs) => leerTableroOpcional(config, avisar, ahoraMs),
     leerProgramadas: (ahoraMs) => programadas.leer(ahoraMs),
     leerVersion008: crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }),
     ...(typeof leerTokens === 'function' ? { leerTokens } : {}),
@@ -210,15 +210,15 @@ function crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }) {
   if (typeof config.salud008 !== 'string') return async () => null;
   const salud = crearSalud008({ url: config.salud008, pedir: pedirSalud, resolver: resolverSalud, registrar: avisar });
   const version = crearVersion008({ dir: config.estado, salud, registrar: avisar });
-  return (ahoraMs) => version.leer(ahoraMs);
+  return (ahoraMs, confirmacion) => version.leer(ahoraMs, confirmacion);
 }
 
 const AVISO_TABLERO = 'aviso: tablero no disponible';
 
 /** El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. */
-async function leerTableroOpcional(config, avisar) {
+async function leerTableroOpcional(config, avisar, ahoraMs) {
   if (typeof config.tablero !== 'string') return ok([]);
-  const r = await leerTablero({ archivo: config.tablero });
+  const r = await leerTablero({ archivo: config.tablero, ahoraMs });
   if (r.ok !== true) avisar(AVISO_TABLERO);
   return r;
 }

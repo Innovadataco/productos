@@ -34,10 +34,13 @@ function crearPastilla(doc, id) {
   const boton = nuevo(doc, 'button', ['mv-pastilla'], { type: 'button', 'data-id': id });
   const pt = nuevo(doc, 'span', ['mv-pt']);
   const pf = nuevo(doc, 'span', ['mv-pf']);
+  const pfd = nuevo(doc, 'span', ['mv-pfd']);
+  pf.appendChild(nuevo(doc, 'span', ['mv-pfr'], {}, 'actualizado '));
+  pf.appendChild(pfd);
   boton.appendChild(pt);
   boton.appendChild(pf);
   li.appendChild(boton);
-  return { li, boton, pt, pf };
+  return { li, boton, pt, pf, pfd };
 }
 
 /** @param {any} p proyecto normalizado @returns {string} */
@@ -47,7 +50,7 @@ const rotuloPastilla = (p) => `${p.codigo || p.id} ${p.titulo || '—'}`.trim();
 function actualizarPastilla(refs, it) {
   const p = it.proyecto;
   escribir(refs.pt, p.titulo || p.codigo || p.id || '—');
-  escribir(refs.pf, `actualizado ${ddmm(p.fecha)}`);
+  escribir(refs.pfd, ddmm(p.fecha));
   const estado = ESTADOS_PROYECTO[it.columna].texto;
   atributoMv(refs.boton, 'aria-label', `${rotuloPastilla(p)}, ${estado}, ${p.fecha === '' ? 'sin fecha' : `actualizado ${ddmm(p.fecha)}`}`);
   grupo(refs.li, 'mv-col-', `mv-col-${it.columna}`);

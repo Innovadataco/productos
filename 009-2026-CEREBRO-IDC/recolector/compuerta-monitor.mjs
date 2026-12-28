@@ -32,9 +32,9 @@ const TOPE_POR_CLAVE = Object.freeze({
 const topeDe = (clave) => (Object.hasOwn(TOPE_POR_CLAVE, clave) ? TOPE_POR_CLAVE[clave] : undefined);
 
 /** El TABLERO opcional: una lista vacia si no hay, no se puede leer o la lectura lanza. */
-async function leerTableroSeguro(deps) {
+async function leerTableroSeguro(deps, ahoraMs) {
   try {
-    const r = await deps.leerTablero?.();
+    const r = await deps.leerTablero?.(ahoraMs);
     return r?.ok === true && Array.isArray(r.valor) ? r.valor : [];
   } catch {
     return [];
@@ -64,13 +64,19 @@ async function leerTokensSeguro(deps, ahoraMs, leidos) {
   }
 }
 
+/** Lo que el TABLERO dice del despliegue de [008] (`{hex, desdeMs}`, dato interno: solo va a `version-008.mjs`, nunca al monitor) o `null`. */
+function confirmacionDe(tablero) {
+  const fila = tablero.find((f) => f?.codigo === '[008]' && f.area !== 'INV' && f.produccion !== undefined);
+  return fila === undefined ? null : { hex: fila.produccion?.hex, desdeMs: fila.produccion?.desdeMs };
+}
+
 /**
  * La version de 008 opcional: lo que da `deps.leerVersion008(ahoraMs)` (`{version, desplegadoMs}`), o `null` («sin dato») si no hay, lanza o da otra forma.
  * Nunca corta la corrida: es la unica parte del monitor que sale a la red, y solo cuando se configuro `--salud-008`.
  */
-async function leerVersion008Seguro(deps, ahoraMs) {
+async function leerVersion008Seguro(deps, ahoraMs, tablero) {
   try {
-    const r = await deps.leerVersion008?.(ahoraMs);
+    const r = await deps.leerVersion008?.(ahoraMs, confirmacionDe(tablero));
     const valida = r !== null && typeof r === 'object' && typeof r.version === 'string' && RE_VERSION_CORTA.test(r.version)
       && (r.desplegadoMs === null || Number.isSafeInteger(r.desplegadoMs));
     return valida ? { version: r.version, desplegadoMs: r.desplegadoMs } : null;
@@ -108,10 +114,10 @@ async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
 export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
   let paso = PASO_DERIVAR;
   try {
-    const tablero = await leerTableroSeguro(deps);
+    const tablero = await leerTableroSeguro(deps, ahoraMs);
     const programadas = await leerProgramadasSeguro(deps, ahoraMs);
     const tokens = await leerTokensSeguro(deps, ahoraMs, leidos);
-    const version008 = await leerVersion008Seguro(deps, ahoraMs);
+    const version008 = await leerVersion008Seguro(deps, ahoraMs, tablero);
     // La marca de decision (`--marca-decide`) llega como literal en `deps.marcaDecide`; sin ella (o invalida) no hay marca.
     const marcaDecide = crearMarcaDecide(deps.marcaDecide);
     // La marca, el conteo DECIDE y los eventos DECISION salen del texto CRUDO, dentro de `derivarMonitor`; despues se limpia todo lo que sale.

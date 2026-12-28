@@ -35,7 +35,7 @@ export class El {
     };
   }
 
-  get textContent() { return this._texto; }
+  get textContent() { return this._texto + this.hijos.map((h) => h.textContent).join(''); }
   set textContent(v) { this._texto = String(v); this.hijos = []; this.escrituras.push(String(v)); }
   get innerHTML() { return prohibido('innerHTML'); }
   set innerHTML(_v) { prohibido('innerHTML'); }

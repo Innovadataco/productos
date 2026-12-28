@@ -11,13 +11,16 @@
  * que ABRE la celda Estado, con el anio de Bogota (si asi quedaria en el futuro, el anterior; `31-02` no es fecha) y, si la celda
  * no abre con una fecha, la del hito; `hito` es la columna Fecha (`dd-mm`/`dd-mes`, anio de Bogota). Lo demas, null. No pasan el
  * proximo hito (su texto), el bloqueo ni la ficha. Una fila que no se entiende se omite.
+ * Fecha (correccion): `fecha` es la PRIMERA fecha `dd-mm[ hh:mm]`/`dd-mes` de la celda Estado, abra o no la celda (una cifra como «3-4 veces» no cuenta).
+ * La fila [008] puede llevar el campo INTERNO `produccion: {hex, desdeMs}` (`produccionDe`): solo confirma la hora del despliegue en la linea base de
+ * `version-008.mjs`; no es un campo del monitor (`monitor.mjs` publica solo campos explicitos).
  * La version de [008] NO se lee de aqui: el TABLERO escribe «en produccion» con 8 hex y el contrato pide 12 (la da la salud).
  */
 import { abrirRegular } from './lectura.mjs';
 import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { TOPE_BANDEJA_BYTES } from './constantes.mjs';
 import { ok, falla } from './resultado.mjs';
-import { generada } from './tiempo.mjs';
+import { generada, instanteBogota } from './tiempo.mjs';
 import { etiquetasInv } from './etiqueta-inv.mjs';
 
 /** Filas que salen del TABLERO como mucho. */
@@ -31,6 +34,12 @@ const RE_CODIGO = /^(\[[A-Za-z0-9]{1,8}\])\s*(.*)$/;
 const RE_CORTE = / — | \(| · /;
 const RE_MONTO = /\$\s*[0-9][0-9.,]*\s*[MmKk]?|(^|\s)[0-9][0-9.,]*\s*M(?![A-Za-z])/g;
 const RE_FECHA = /^~?\s*([0-9]{1,2})-([a-z]{3}|[0-9]{1,2})(?![a-z0-9])/;
+/** Una fecha suelta en medio de la celda: `dd-mm` con mes de 2 cifras o `dd-mes`, sin letras, cifras ni guion pegados («3-4 veces» y un hex no cuentan). */
+const RE_FECHA_SUELTA = /(?<![0-9a-z-])([0-9]{1,2})-(0[1-9]|1[0-2]|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?![a-z0-9])/;
+/** «en produccion <hex>» (ya sin tildes ni comillas invertidas): el hex corto con que el TABLERO anuncia el despliegue. */
+const RE_EN_PRODUCCION = /en produccion\s+([0-9a-f]{7,12})(?![0-9a-z])/;
+/** `dd-mm hh:mm` (hora de Bogota). */
+const RE_FECHA_HORA = /(?<![0-9a-z-])([0-9]{1,2})-(0[1-9]|1[0-2])\s+([01]?[0-9]|2[0-3]):([0-5][0-9])(?![0-9])/;
 const RE_INVISIBLES = /[\p{Cc}\p{Cf}]/gu;
 const RE_008 = /(?<![0-9])008(?![0-9])/;
 const CAMPOS = ['area', 'titulo', 'estado', 'fecha'];
@@ -78,6 +87,15 @@ function diaMesDe(texto) {
   return { mes: /^[0-9]+$/.test(m[2]) ? Number(m[2]) : MESES.indexOf(m[2]) + 1, dia: Number(m[1]) };
 }
 
+/** @returns {{mes: number, dia: number}|null} la PRIMERA fecha de la celda: la que la abre (como siempre) o, si no, la primera suelta en cualquier lugar */
+function diaMesEnCelda(texto) {
+  const t = sinTildes(texto);
+  const abre = diaMesDe(t);
+  if (abre !== null) return abre;
+  const m = RE_FECHA_SUELTA.exec(t);
+  return m === null ? null : { mes: /^[0-9]+$/.test(m[2]) ? Number(m[2]) : MESES.indexOf(m[2]) + 1, dia: Number(m[1]) };
+}
+
 /** `31-02` no existe: el dia debe ser de ese mes en ese anio. */
 function existe(anio, { mes, dia }) {
   const d = new Date(Date.UTC(anio, mes - 1, dia));
@@ -94,7 +112,7 @@ function fechaDe(texto, anio) {
 
 /** @returns {string|null} como `fechaDe`, pero una fecha de «actualizado» no puede estar en el futuro: si lo estaria, es del anio anterior (si existe alli) */
 function fechaPasada(texto, hoy) {
-  const dm = diaMesDe(texto);
+  const dm = diaMesEnCelda(texto);
   if (dm === null) return null;
   const anio = Number(hoy.slice(0, 4));
   const hallada = [anio, anio - 1].find((a) => existe(a, dm) && aTexto(a, dm) <= hoy);
@@ -109,15 +127,33 @@ function iniciativaDe(celda) {
   return titulo === '' || RE_008.test(titulo) ? null : { codigo: m === null ? '' : m[1], titulo };
 }
 
+/**
+ * DATO INTERNO (no sale al monitor: `monitor.mjs` publica solo campos explicitos): lo que la celda Estado de [008] dice de su despliegue.
+ * @returns {{hex: string, desdeMs: number|null}|null} el hex de «en produccion <hex>» y la primera `dd-mm hh:mm` de la celda (anio y hora de Bogota,
+ *   nunca posterior a `ahoraMs`; `null` si no hay hora, no existe o es futura); `null` si no hay «en produccion <hex>»
+ */
+function produccionDe(estado, ahoraMs) {
+  const t = sinTildes(estado);
+  const hex = RE_EN_PRODUCCION.exec(t);
+  if (hex === null) return null;
+  const f = RE_FECHA_HORA.exec(t);
+  const anio = Number(generada(ahoraMs).slice(0, 4));
+  const dm = f === null ? null : { mes: Number(f[2]), dia: Number(f[1]) };
+  const desdeMs = dm !== null && existe(anio, dm) ? instanteBogota({ anio, ...dm, hora: Number(f[3]), minuto: Number(f[4]) }) : null;
+  return { hex: hex[1], desdeMs: desdeMs !== null && desdeMs <= ahoraMs ? desdeMs : null };
+}
+
 /** @returns {{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null}|null} la fila de datos; `null` si no se entiende */
-function filaDe(celdas, col, hoy) {
+function filaDe(celdas, col, hoy, ahoraMs) {
   const dato = (campo) => (Object.hasOwn(col, campo) ? (celdas[col[campo]] ?? '') : '');
   const iniciativa = iniciativaDe(dato('titulo'));
   if (iniciativa === null) return null;
   const area = dato('area').toUpperCase();
   const hito = fechaDe(dato('fecha'), Number(hoy.slice(0, 4)));
+  const produccion = iniciativa.codigo === '[008]' && area !== 'INV' ? produccionDe(dato('estado'), ahoraMs) : null;
   return {
     ...iniciativa, area: AREAS.includes(area) ? area : AREA_DESCONOCIDA, estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? (hito !== null && hito > hoy ? null : hito), hito,
+    ...(produccion === null ? {} : { produccion }),
   };
 }
 
@@ -136,7 +172,7 @@ export function parsearTablero(texto, { ahoraMs = Date.now() } = {}) {
     if (!esFila(linea)) { columnas = null; return; }
     if (esSeparador(linea)) return;
     if (esSeparador(lineas[i + 1] ?? '')) { columnas = columnasDe(celdasDe(linea)); return; }
-    const fila = columnas === null ? null : filaDe(celdasDe(linea), columnas, hoy);
+    const fila = columnas === null ? null : filaDe(celdasDe(linea), columnas, hoy, ahoraMs);
     if (fila !== null) filas.push(fila);
   });
   return conEtiquetasInv(filas.slice(0, TOPE_TABLERO_FILAS));
