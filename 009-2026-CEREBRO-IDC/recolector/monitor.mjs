@@ -14,8 +14,8 @@
  * dada por `--marca-decide`; sin marca es `null` («sin dato»), nunca 0.
  * Tambien devuelve `historial`: los eventos de 24 h con su hora exacta para el almacen de 30 dias.
  */
-import { estadoRol, productoDeCarpeta } from './derivar.mjs';
-import { etapaDe, PROYECTO_DE_PRODUCTO } from './monitor-etapas.mjs';
+import { estadoRol } from './derivar.mjs';
+import { etapaDe, enRevisionVigente, commitsDeProyecto } from './monitor-etapas.mjs';
 import { derivarEventos, titulo, nombreDeRol } from './monitor-eventos.mjs';
 import { esHerramientaAhora, esObjetivoPublico, HERRAMIENTA_OTRA } from '../sitio/esquema/herramientas.mjs';
 import { eventosDeAlertas } from './monitor-alertas.mjs';
@@ -58,10 +58,6 @@ const etapaConEdad = ({ etapa, origen, edadMs }) => (etapa === 'SIN_DATO' || eda
   ? SIN_ETAPA
   : { valor: etapa, origen, hace_min: enteroAcotado(Math.floor(edadMs / MINUTO_MS)) });
 
-/** Los commits de un proyecto: del repo de codigo, de su carpeta, sin los auto-sync. */
-const commitsDe = (commits, proyecto) => commits.filter((c) => c.repo === 'codigo' && c.autoSync !== true
-  && PROYECTO_DE_PRODUCTO[productoDeCarpeta(c.carpeta)] === proyecto);
-
 /** @returns {'TRABAJANDO'|'ACTIVO'|'EN_PAUSA'} del rol mas activo; sin rol activo pero con commits de 24 h, ACTIVO */
 function estadoDe(registros, commits, ahoraMs) {
   const delRol = registros.map((r) => estadoRol(r.ms, ahoraMs)).reduce((a, e) => (ORDEN_ESTADO.indexOf(e) > ORDEN_ESTADO.indexOf(a) ? e : a), 'EN_PAUSA');
@@ -83,13 +79,13 @@ function lineaAhora(registros, proyecto, ahoraMs) {
   };
 }
 
-/** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO, y si su etapa es REVISION vigente. */
+/** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO, y si cuenta como «en revision» (conducta de siempre, separada de la etapa). */
 function filaDeDesarrollo(id, fila, { leidos, despliegues, version008, ahoraMs }) {
   const registros = leidos.sesiones.registros.filter((r) => r.proyecto === id);
-  const estado = estadoDe(registros, commitsDe(leidos.commits.commits, id), ahoraMs);
-  const etapa = etapaDe({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs });
-  // «En revision» vigente = REVISION con senal de a lo sumo `ETAPA_VIGENTE_MIN` minutos, medida en ms (igual que el corte de `estadoRol`): no a los 60 min y unos segundos.
-  const enRevision = etapa.etapa === 'REVISION' && etapa.edadMs !== null && etapa.edadMs <= ETAPA_VIGENTE_MIN * MINUTO_MS;
+  const estado = estadoDe(registros, commitsDeProyecto(leidos.commits.commits, id), ahoraMs);
+  const etapa = etapaDe({ proyecto: id, commits: leidos.commits.commits, despliegues, ahoraMs });
+  // «En revision» vigente (conducta de la base (#1176)): la senal mas reciente entre sesiones, commits y despliegues es REVISION y tiene a lo sumo `ETAPA_VIGENTE_MIN` min, en ms. No toca la etapa.
+  const enRevision = enRevisionVigente({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs }, ETAPA_VIGENTE_MIN * MINUTO_MS);
   const filaMonitor = {
     id,
     codigo: `[${id}]`,

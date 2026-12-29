@@ -85,10 +85,10 @@ const REVISION = () => sesiones([
   registro('002', 'desarrollo_pi', MINUTO_MS, { etapas: { REVISION: AHORA - 2 * MINUTO_MS } }),
 ]);
 
-test('contadores: EN_REVISION son los proyectos en REVISION; DECIDE cuenta solo los items abiertos con la marca DADA (la expresion vieja ya no cuenta)', () => {
+test('contadores: EN_REVISION son los proyectos con una senal de sesion REVISION vigente (la etapa no sale de la sesion); DECIDE cuenta solo los items abiertos con la marca DADA (la expresion vieja ya no cuenta)', () => {
   const m = derivar({ sesiones: REVISION(), bandeja: BANDEJA_DECIDE() }, [], CON_MARCA);
   assert.deepEqual([m.contadores.en_revision, m.contadores.decide_direccion], [2, 2]);
-  assert.deepEqual(fila(m, '009').etapa, { valor: 'REVISION', origen: 'inferido', hace_min: 1 });
+  assert.deepEqual(fila(m, '009').etapa, { valor: null, origen: 'sin_dato', hace_min: null }, 'sin commit ni despliegue, la sesion en REVISION no da etapa');
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
 
@@ -118,7 +118,7 @@ test('TABLERO: las filas de desarrollo toman la fecha de su fila y su titulo fij
   assert.equal(validarMonitor(JSON.stringify(m)).ok, true);
 });
 
-test('[008]: objetivo siempre null y titulo fijo; la etapa y el rol si salen; ni sus titulos ni los de roles de Inversiones salen en eventos', () => {
+test('[008]: objetivo siempre null y titulo fijo; la etapa (INTEGRA por su commit, no PLAN por la sesion) y el rol si salen; ni sus titulos ni los de roles de Inversiones salen en eventos', () => {
   const r = derivarTodo({
     sesiones: sesiones([registro('008', 'desarrollo_inv', MINUTO_MS, { etapas: { PLAN: AHORA - MINUTO_MS }, ahora: { ms: AHORA - MINUTO_MS, herramienta: 'Agent', objetivo: 'planner' } })], {
       mensajes: [{ ms: AHORA - 3 * MINUTO_MS, de: 'fabrica_inv', para: 'lider' }],
@@ -133,7 +133,7 @@ test('[008]: objetivo siempre null y titulo fijo; la etapa y el rol si salen; ni
     ],
   }, [], CON_MARCA);
   const p = fila(r.monitor, '008');
-  assert.deepEqual([p.ahora, p.etapa], [{ rol: 'Desarrollo Inv', herramienta: 'Agent', objetivo: null, origen: 'dato' }, { valor: 'PLAN', origen: 'inferido', hace_min: 1 }]);
+  assert.deepEqual([p.ahora, p.etapa], [{ rol: 'Desarrollo Inv', herramienta: 'Agent', objetivo: null, origen: 'dato' }, { valor: 'INTEGRA', origen: 'dato', hace_min: 5 }]);
   const de008 = r.monitor.eventos.filter((e) => e.proyecto === '008');
   assert.deepEqual(de008.map((e) => [e.tipo, e.titulo, e.de, e.para]), [['SESION_MSG', null, 'Fábrica Inv', 'Líder de Fábrica'], ['COMMIT', null, null, null]]);
   assert.deepEqual(r.monitor.eventos.map((e) => e.titulo).filter((t) => t !== null), [], 'monitor.json no lleva titulos de commit ni de mensaje');

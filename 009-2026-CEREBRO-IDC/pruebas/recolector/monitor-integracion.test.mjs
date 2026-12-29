@@ -129,7 +129,7 @@ test('punta a punta CON --marca-decide: la marca llega hasta monitor.json (cuent
     const v = validarMonitor(texto);
     assert.equal(v.ok, true, v.codigo);
     const p = v.monitor.proyectos.find((x) => x.id === '009');
-    assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'CONSTRUYE', origen: 'inferido', hace_min: 1 }, 'Desarrollo Cerebro', 'Edit', 'dato']);
+    assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'INTEGRA', origen: 'dato', hace_min: 10 }, 'Desarrollo Cerebro', 'Edit', 'dato']);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, trabajando_roles: ['Desarrollo Cerebro'], en_revision: 0, decide_direccion: 1, agentes: 1 });
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === null), 'la decision sale sin titulo');
