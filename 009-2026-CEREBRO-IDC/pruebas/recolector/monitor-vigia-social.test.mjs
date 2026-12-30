@@ -1,7 +1,7 @@
 // [010] Vigia Social como proyecto de DESARROLLO del monitor (sigue `monitor-6`): fila con titulo fijo «Vigía Social», estado del TABLERO, etapa SIN_DATO hasta su
 // primer commit en main y despues INTEGRA (sin despliegue). Su carpeta entra por un mapa carpeta -> proyecto SOLO del monitor (`CARPETA_PROYECTO_MONITOR`):
-// `PRODUCTOS` y `CARPETA_PRODUCTO` (la lista de la foto `cerebro-2`) NO se amplian, y la foto no se tumba. Limites declarados: 010 queda fuera de los eventos y del pulso
-// (los eventos de commit exigen un producto de la foto) y su fila no tiene `agentes` ni linea «ahora» (la actividad de sesion se atribuye por la ruta de 002 a 009).
+// `PRODUCTOS` y `CARPETA_PRODUCTO` (la lista de la foto `cerebro-2`) NO se amplian, y la foto no se tumba. Un commit de 010 SALE en la tira de eventos y en el historial (orden 30-12-C, sin titulo)
+// pero NO en el pulso; su fila no tiene `agentes` ni linea «ahora» (la actividad de sesion se atribuye por la ruta de 002 a 009).
 // Datos inventados; la corrida real usa repos git temporales y los validadores REALES.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -132,12 +132,12 @@ test('un commit futuro, de auto-sync o de otro repo en la carpeta de [010] no cu
   assert.deepEqual(fila(respaldo, '010').etapa, { valor: 'INTEGRA', origen: 'dato', hace_min: HACE_COMMIT_010 });
 });
 
-test('LIMITE declarado: 010 queda fuera de los eventos y del pulso (un commit suyo de 24 h no agrega nada) y su fila no tiene agentes ni «ahora»', () => {
+test('010 entra a la tira (un evento COMMIT «010» mas, sin titulo) pero NO al pulso, y su fila no tiene agentes ni «ahora»', () => {
   const sin = derivar({ commits: [ultimo(C009, HACE_COMMIT_009)] }).monitor;
   const con = derivar({ commits: [ultimo(C009, HACE_COMMIT_009), ultimo(C010, HACE_COMMIT_010)] }).monitor;
-  assert.deepEqual(con.eventos, sin.eventos);
   assert.deepEqual(con.pulso, sin.pulso);
-  assert.equal(con.eventos.some((e) => e.proyecto === '010'), false);
+  assert.deepEqual(con.eventos.filter((e) => e.proyecto !== '010').map((e) => ({ ...e, id: undefined })), sin.eventos.map((e) => ({ ...e, id: undefined })), 'los demas eventos, iguales');
+  assert.deepEqual(con.eventos.filter((e) => e.proyecto === '010').map((e) => [e.tipo, e.titulo, e.hace_min]), [['COMMIT', null, HACE_COMMIT_010]]);
   assert.equal(proyectoDeRuta(`/x/${C010}/a.mjs`), null, 'la sesion que edita su carpeta no se atribuye a 010');
   assert.equal(fila(con, '010').agentes, 0);
   assert.equal(fila(con, '010').ahora, null);
@@ -226,7 +226,7 @@ test('corrida real con el TABLERO: la fila [010] «Arranque · fase inventada» 
   });
 });
 
-test('corrida real: un commit de 010 en las ultimas 24 h no agrega eventos al monitor ni a la foto (limite: 010 fuera de eventos y pulso)', async () => {
+test('corrida real: un commit de 010 en las ultimas 24 h agrega UN evento COMMIT «010» al monitor, no cambia el pulso y la foto lo trae como antes (COMMIT sin producto)', async () => {
   await conTemporal(async (d) => {
     const base = await correr(d, { commitsCodigo: [{ archivos: { [`${C009}/x.txt`]: 'x' }, ms: tm(HACE_COMMIT_009), mensaje: 'cambio inventado' }] });
     await conTemporal(async (d2) => {
@@ -234,9 +234,12 @@ test('corrida real: un commit de 010 en las ultimas 24 h no agrega eventos al mo
         { archivos: { [`${C009}/x.txt`]: 'x' }, ms: tm(HACE_COMMIT_009), mensaje: 'cambio inventado' },
         { archivos: { [`${C010}/y.txt`]: 'y' }, ms: tm(HACE_COMMIT_010), mensaje: 'otro cambio inventado' },
       ] });
-      assert.deepEqual(con.monitor.eventos, base.monitor.eventos);
+      assert.deepEqual(con.monitor.eventos.filter((e) => e.proyecto !== '010').map((e) => ({ ...e, id: undefined })), base.monitor.eventos.map((e) => ({ ...e, id: undefined })));
       assert.deepEqual(con.monitor.pulso, base.monitor.pulso);
-      assert.equal(con.monitor.eventos.some((e) => e.proyecto === '010'), false);
+      assert.deepEqual(con.monitor.eventos.filter((e) => e.proyecto === '010').map((e) => [e.tipo, e.titulo, e.hace_min]), [['COMMIT', null, HACE_COMMIT_010]]);
+      assert.equal(validarMonitor(JSON.stringify(con.monitor)).ok, true);
+      const sinProducto = (foto) => foto.eventos.filter((e) => e.tipo === 'COMMIT' && e.repo === 'codigo' && e.producto === null).length;
+      assert.deepEqual([sinProducto(base.foto), sinProducto(con.foto)], [0, 1], 'en la foto, el commit de 010 es un COMMIT sin producto (como hoy)');
     });
   });
 });

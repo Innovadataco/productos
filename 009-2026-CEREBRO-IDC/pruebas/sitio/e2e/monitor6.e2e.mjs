@@ -2,7 +2,8 @@
 /**
  * e2e de monitor-6 en el Mapa vivo (Chromium real contra el servidor de prueba, solo 127.0.0.1, datos inventados):
  *  - aviso «esquema distinto» y recuperacion sola (monitor-6 valido -> monitor-5 -> monitor-6) y apertura con un monitor-5 en disco;
- *  - «Dueño», «Siguiente» y la fase en lugar de «SIN DATO» caben en 375 y en 1024 de ancho, con los textos mas largos de las formas admitidas:
+ *  - «Dueño», «Siguiente», la linea «Fase» (con etapa con dato) y la fase en lugar de «SIN DATO» (sin etapa) caben en 375 y en 1024 de ancho, con los textos mas largos de las formas admitidas
+ *    (tambien con la etapa mas larga y las tres lineas juntas):
  *    sin scroll horizontal, lineas visibles y dentro de su contenedor, en la fila del recorrido y en el panel lateral; la pastilla del tablero no cambia.
  * Corre aparte del corredor del CI: `PLAYWRIGHT_CORE=<carpeta> node --test --test-concurrency=1 pruebas/sitio/e2e/monitor6.e2e.mjs`.
  * El reloj de la pagina esta congelado: el sondeo de 5 s se dispara a mano con `page.clock.runFor`.
@@ -28,6 +29,10 @@ const FASE_LARGA = 'Arranque · fase F en construcción';
 const SIGUIENTE_LARGO = 'PR 9999 de la fase F';
 const DUENO_LARGO = 'Fábrica Cerebro';
 const SIN_ETAPA = Object.freeze({ valor: null, origen: 'sin_dato', hace_min: null });
+/** La etapa mas larga que se puede pintar: la de mas letras, inferida y con la antiguedad en dias de tres cifras («DESPLIEGUE · inferido · hace 685 d»). */
+const ETAPA_LARGA = Object.freeze({ valor: 'DESPLIEGUE', origen: 'inferido', hace_min: 987_654 });
+const TEXTO_ETAPA_LARGA = 'DESPLIEGUE · inferido · hace 685 d';
+const CON_FASE_Y_ETAPA = Object.freeze(['007', '008']);
 
 /** @type {any} */
 let navegador;
@@ -114,12 +119,12 @@ test('la pagina abre con un monitor-5 en disco: aviso visible, sin «Cargando» 
   });
 });
 
-/** Monitor con los textos mas largos de las formas admitidas: fase y siguiente maximos en todas las filas de desarrollo, tres de ellas sin etapa. */
+/** Monitor con los textos mas largos de las formas admitidas: fase y siguiente maximos en todas las filas de desarrollo; dos con la etapa mas larga (y su linea «Fase») y tres sin etapa. */
 function monitorLargo() {
   return monitorCon((o) => {
     for (const p of o.proyectos.filter((/** @type {any} */ x) => /^\d{3}$/.test(x.id))) {
       Object.assign(p, { dueno: DUENO_LARGO, fase: FASE_LARGA, siguiente: SIGUIENTE_LARGO });
-      if (['002', '006', '009'].includes(p.id)) p.etapa = { ...SIN_ETAPA };
+      p.etapa = CON_FASE_Y_ETAPA.includes(p.id) ? { ...ETAPA_LARGA } : { ...SIN_ETAPA }; // 007 y 008: etapa con dato (la mas larga) y fase; las otras tres: la fase en lugar de «SIN DATO»
     }
   });
 }
@@ -144,7 +149,7 @@ const medirFilas = (/** @type {any} */ page) => page.evaluate(() => {
 });
 
 for (const [ancho, alto] of TAMANOS) {
-  test(`monitor-6: Dueño, Siguiente y la fase caben en el recorrido (${ancho}×${alto}): sin scroll horizontal, visibles y dentro de la fila`, async () => {
+  test(`monitor-6: Fase, Dueño y Siguiente caben en el recorrido (${ancho}×${alto}): sin scroll horizontal, visibles y dentro de la fila`, async () => {
     await conPagina({ cuerpo: monitorLargo(), ancho, alto }, async ({ page }) => {
       await hastaDom(page, () => !document.body.classList.contains('mv-cargando'));
       const desbordes = await page.evaluate(() => ({
@@ -160,7 +165,7 @@ for (const [ancho, alto] of TAMANOS) {
       assert.equal(conLineas.length, 5, 'las cinco filas de desarrollo traen dueño');
       for (const f of conLineas) {
         const claves = f.pares.map((p) => p.clave);
-        assert.deepEqual(claves, ['Etapa', 'Ahora', 'Dueño', 'Siguiente'], f.id);
+        assert.deepEqual(claves, CON_FASE_Y_ETAPA.includes(f.id) ? ['Etapa', 'Ahora', 'Fase', 'Dueño', 'Siguiente'] : ['Etapa', 'Ahora', 'Dueño', 'Siguiente'], f.id);
         for (const p of f.pares) {
           assert.equal(p.visible, true, `${f.id} ${p.clave} visible`);
           assert.equal(p.desborda, false, `${f.id} ${p.clave} desborda su caja`);
@@ -172,6 +177,11 @@ for (const [ancho, alto] of TAMANOS) {
         const texto = Object.fromEntries(f.pares.map((p) => [p.clave, p.texto]));
         assert.equal(texto.Dueño, DUENO_LARGO);
         assert.equal(texto.Siguiente, SIGUIENTE_LARGO);
+        if (CON_FASE_Y_ETAPA.includes(f.id)) {
+          assert.equal(texto.Fase, FASE_LARGA, `${f.id}: la linea Fase`);
+          assert.equal(texto.Etapa, f.id === '007' ? 'SIN DATO' : TEXTO_ETAPA_LARGA, `${f.id}: la etapa mas larga (007 esta en pausa: sin ficha, dice lo de siempre y su linea Fase igual)`);
+          assert.equal(f.pares.length, 5, `${f.id}: las cinco lineas juntas`);
+        }
       }
       for (const id of ['002', '006', '009']) {
         const f = /** @type {any} */ (filas.find((x) => x.id === id));
@@ -180,8 +190,8 @@ for (const [ancho, alto] of TAMANOS) {
         assert.equal(f.pil, 0, `${id}: sin ficha en el riel`);
       }
       assert.equal(filas.find((x) => x.id === '008')?.pil, 1, 'con etapa con dato, ficha y etapa como siempre');
-      assert.match(/** @type {any} */ (filas.find((x) => x.id === '008')).pares[0].texto, /^[A-ZÁÉÍÓÚ]+/);
-      assert.equal(/** @type {any} */ (filas.find((x) => x.id === '008')).pares[0].texto.includes(FASE_LARGA), false);
+      assert.equal(/** @type {any} */ (filas.find((x) => x.id === '008')).pares[0].texto, TEXTO_ETAPA_LARGA);
+      assert.equal(/** @type {any} */ (filas.find((x) => x.id === '008')).pares[0].texto.includes(FASE_LARGA), false, 'la fase no sustituye a la etapa: va en su linea');
     });
   });
 
@@ -196,34 +206,52 @@ for (const [ancho, alto] of TAMANOS) {
       assert.equal(pastillas.length, 10);
       for (const p of pastillas) {
         assert.equal(p.hijos, true, 'la pastilla contiene sus lineas');
-        assert.doesNotMatch(p.texto, /Dueño|Siguiente|Fábrica|PR 9999/);
+        assert.doesNotMatch(p.texto, /Dueño|Siguiente|Fase|fase|Fábrica|PR 9999/);
       }
       assert.equal(new Set(pastillas.map((p) => Math.round(p.alto))).size, 1, 'todas las pastillas conservan su alto fijo');
-      await page.locator('#mv-filas button[data-id="009"]').click();
-      await hastaDom(page, () => document.querySelector('#mv-lateral')?.classList.contains('mv-abierto') === true);
-      const medidas = await page.evaluate(() => {
-        const panel = /** @type {HTMLElement} */ (document.querySelector('#mv-lateral'));
-        const pr = panel.getBoundingClientRect();
-        const filas = [...document.querySelectorAll('#mv-detalle > div')].map((f) => {
-          const r = f.getBoundingClientRect();
-          const dd = /** @type {HTMLElement} */ (f.querySelector('dd'));
-          return { clave: f.querySelector('dt')?.textContent ?? '', texto: dd.textContent ?? '', x: r.left, d: r.right, w: r.width, h: r.height, desborda: dd.scrollWidth > dd.clientWidth + 1, letraPx: parseFloat(getComputedStyle(dd).fontSize) };
-        });
-        return { panel: { x: pr.left, d: pr.right }, desbordaPanel: panel.scrollWidth - panel.clientWidth, documento: document.documentElement.scrollWidth - document.documentElement.clientWidth, filas };
-      });
-      const porClave = Object.fromEntries(medidas.filas.map((f) => [f.clave, f]));
-      assert.equal(porClave.Etapa.texto, FASE_LARGA);
-      assert.equal(porClave.Dueño.texto, DUENO_LARGO);
-      assert.equal(porClave.Siguiente.texto, SIGUIENTE_LARGO);
-      for (const k of ['Etapa', 'Dueño', 'Siguiente']) {
-        const f = porClave[k];
-        assert.ok(f.w > 0 && f.h > 0, `${k} visible`);
-        assert.equal(f.desborda, false, `${k} desborda`);
-        assert.ok(f.letraPx >= PISO_LETRA_PX, `${k}: letra de ${f.letraPx}px`);
-        assert.ok(f.x >= medidas.panel.x - TOLERANCIA_PX && f.d <= medidas.panel.d + TOLERANCIA_PX, `${k}: la linea sale del panel`);
-      }
-      assert.ok(medidas.desbordaPanel <= 0, 'el panel no se desplaza de lado');
-      assert.ok(medidas.documento <= 0, 'la pagina no se desplaza de lado con el panel abierto');
+      await verPanel(page, '009', { Etapa: FASE_LARGA }); // sin etapa: la fase ocupa el lugar de «SIN DATO» y no hay fila «Fase»
     });
   });
+
+  test(`monitor-6: el panel lateral con etapa con dato muestra la fila «Fase» y las tres lineas caben (${ancho}×${alto}), tambien con la etapa mas larga`, async () => {
+    await conPagina({ cuerpo: monitorLargo(), ancho, alto }, async ({ page }) => {
+      await hastaDom(page, () => !document.body.classList.contains('mv-cargando'));
+      await verPanel(page, '008', { Etapa: TEXTO_ETAPA_LARGA, Fase: FASE_LARGA });
+    });
+  });
+}
+
+/**
+ * Abre el panel de un proyecto y comprueba que sus lineas largas se ven, no desbordan y quedan dentro del panel.
+ * @param {any} page @param {string} id @param {Record<string, string>} esperadas lineas que ademas del dueño y el siguiente deben decir eso
+ */
+async function verPanel(page, id, esperadas) {
+  await page.locator(`#mv-filas button[data-id="${id}"]`).click();
+  await hastaDom(page, () => document.querySelector('#mv-lateral')?.classList.contains('mv-abierto') === true);
+  const medidas = await page.evaluate(() => {
+    const panel = /** @type {HTMLElement} */ (document.querySelector('#mv-lateral'));
+    const pr = panel.getBoundingClientRect();
+    const filas = [...document.querySelectorAll('#mv-detalle > div')].map((f) => {
+      const r = f.getBoundingClientRect();
+      const dd = /** @type {HTMLElement} */ (f.querySelector('dd'));
+      return { clave: f.querySelector('dt')?.textContent ?? '', texto: dd.textContent ?? '', x: r.left, d: r.right, w: r.width, h: r.height, desborda: dd.scrollWidth > dd.clientWidth + 1, letraPx: parseFloat(getComputedStyle(dd).fontSize) };
+    });
+    return { panel: { x: pr.left, d: pr.right }, desbordaPanel: panel.scrollWidth - panel.clientWidth, documento: document.documentElement.scrollWidth - document.documentElement.clientWidth, filas };
+  });
+  const porClave = Object.fromEntries(medidas.filas.map((f) => [f.clave, f]));
+  const conFase = 'Fase' in esperadas;
+  assert.equal('Fase' in porClave, conFase, `${id}: la fila «Fase» solo con etapa con dato`);
+  assert.deepEqual(medidas.filas.map((f) => f.clave).slice(-(conFase ? 3 : 2)), conFase ? ['Fase', 'Dueño', 'Siguiente'] : ['Dueño', 'Siguiente'], `${id}: el orden de las lineas`);
+  for (const [k, v] of Object.entries(esperadas)) assert.equal(porClave[k].texto, v, `${id}: ${k}`);
+  assert.equal(porClave.Dueño.texto, DUENO_LARGO);
+  assert.equal(porClave.Siguiente.texto, SIGUIENTE_LARGO);
+  for (const k of ['Etapa', ...(conFase ? ['Fase'] : []), 'Dueño', 'Siguiente']) {
+    const f = porClave[k];
+    assert.ok(f.w > 0 && f.h > 0, `${id} ${k} visible`);
+    assert.equal(f.desborda, false, `${id} ${k} desborda`);
+    assert.ok(f.letraPx >= PISO_LETRA_PX, `${id} ${k}: letra de ${f.letraPx}px`);
+    assert.ok(f.x >= medidas.panel.x - TOLERANCIA_PX && f.d <= medidas.panel.d + TOLERANCIA_PX, `${id} ${k}: la linea sale del panel`);
+  }
+  assert.ok(medidas.desbordaPanel <= 0, 'el panel no se desplaza de lado');
+  assert.ok(medidas.documento <= 0, 'la pagina no se desplaza de lado con el panel abierto');
 }

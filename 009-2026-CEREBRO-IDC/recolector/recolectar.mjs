@@ -229,7 +229,8 @@ const AVISO_TABLERO = 'aviso: tablero no disponible';
  */
 async function leerTableroOpcional(config, avisar, ahoraMs, fechasTablero, punta) {
   if (typeof config.tablero !== 'string') return ok([]);
-  const r = await leerTablero({ archivo: config.tablero, ahoraMs, fechar: (filas, { mtimeMs }) => fechasTablero.fechar(filas, { ahoraMs, mtimeMs, punta }) });
+  // `registrar: avisar`: si un tope del parser recorta el TABLERO queda UNA linea fija (`AVISO_TABLERO_TOPE`), sin textos.
+  const r = await leerTablero({ archivo: config.tablero, ahoraMs, registrar: avisar, fechar: (filas, { mtimeMs }) => fechasTablero.fechar(filas, { ahoraMs, mtimeMs, punta }) });
   if (r.ok !== true) avisar(AVISO_TABLERO);
   return r;
 }

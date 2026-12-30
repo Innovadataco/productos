@@ -99,9 +99,9 @@ test('nodoEtapa: dato = sólido, inferido = punteado, sin_dato o sin etapa = gri
   assert.deepEqual(nodoEtapa(proy(pausaConEtapa, '009')), { clase: 'sin_dato', columna: -1, ficha: false, tenue: true });
 });
 
-test('filasRecorrido: una fila por proyecto de código ([002] a [009]) en orden, y el filtro deja solo el elegido', () => {
+test('filasRecorrido: una fila por proyecto de código ([002] a [009]) por estado y luego por código (en curso primero), y el filtro deja solo el elegido', () => {
   const m = monitor();
-  assert.deepEqual(filasRecorrido(m.proyectos, null).map((p) => p.id), ['002', '006', '007', '008', '009']);
+  assert.deepEqual(filasRecorrido(m.proyectos, null).map((p) => p.id), ['008', '009', '002', '006', '007'], 'en curso (008, 009) y luego en pausa (002, 006, 007); el orden detallado: monitor6-orden-recorrido.test.mjs');
   assert.deepEqual(filasRecorrido(m.proyectos, '009').map((p) => p.id), ['009']);
   assert.deepEqual(filasRecorrido(m.proyectos, 'i1'), [], 'un proyecto sin código no tiene fila de recorrido');
   assert.deepEqual(filasRecorrido(m.proyectos, 'no-existe'), []);

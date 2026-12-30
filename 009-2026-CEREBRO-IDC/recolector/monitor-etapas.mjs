@@ -22,7 +22,10 @@ import { crearResolvedor } from './roles.mjs';
 import { cortar } from './texto.mjs';
 import { congelar } from './resultado.mjs';
 
-/** Carpeta de producto -> numero de proyecto (lista cerrada). */
+/**
+ * Producto de la foto -> numero de proyecto (lista cerrada). Solo para los DESPLIEGUES (`proyectoDeDespliegue`): [010] Vigia Social no tiene producto en la foto ni despliegue y NO entra aqui.
+ * Los commits (etapa, eventos) se atribuyen por CARPETA con `proyectoDeCarpeta` (`CARPETA_PROYECTO_MONITOR`), que si trae a [010].
+ */
 export const PROYECTO_DE_PRODUCTO = congelar({ pi: '002', bi: '006', piweb: '007', inversiones: '008', cerebro: '009' });
 
 /**

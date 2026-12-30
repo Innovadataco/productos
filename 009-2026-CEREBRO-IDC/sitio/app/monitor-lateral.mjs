@@ -4,7 +4,7 @@
  * Solo títulos y estados. Cada lista se vuelve a armar solo si su contenido cambió (no se mueve el foco ni el scroll).
  */
 import { elemento } from './dom.mjs';
-import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, faseSinEtapa, haceTexto, historial, tira24h } from './monitor-modelo.mjs';
+import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, faseConEtapa, faseSinEtapa, haceTexto, historial, tira24h } from './monitor-modelo.mjs';
 import { nuevo, atributoMv, grupo, limpiar, llenarDl, marcar, ddmm } from './monitor-dom.mjs';
 
 const RAYA = '—';
@@ -72,7 +72,7 @@ function pintarDetalle(doc, m, filtro) {
     ...(ddmm(p.fecha) === RAYA ? [] : [['Actualizado', ddmm(p.fecha)]]), // sin fecha no hay fila «Actualizado —»
     ...(p.hito === null ? [] : [['Hito', ddmm(p.hito)]]), ...(p.version === null ? [] : [['Versión', p.version]]),
     ['Etapa', etapaConValor === undefined ? etapa : `${etapa}${p.etapa.origen === 'inferido' ? ' · inferido' : ''}${hace}`], ['Ahora', ahora], ['Agentes', String(p.agentes)],
-    ...(p.dueno === null ? [] : [['Dueño', p.dueno]]), ...(p.siguiente === null ? [] : [['Siguiente', p.siguiente]]),
+    ...(faseConEtapa(p) === null ? [] : [['Fase', p.fase]]), ...(p.dueno === null ? [] : [['Dueño', p.dueno]]), ...(p.siguiente === null ? [] : [['Siguiente', p.siguiente]]),
   ]);
   if (cambio(doc, 'detalle', JSON.stringify(filas))) llenarDl(doc, elemento(doc, 'mv-detalle'), filas);
 }
