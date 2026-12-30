@@ -160,6 +160,22 @@ test('pagina: el foco no se pierde cuando la fila enfocada se mueve (si el naveg
   assert.equal(d.doc.activeElement, ficha, 'el foco sigue en la ficha de 002');
 });
 
+test('pagina: al devolver el foco a la ficha movida lo hace con focus({ preventScroll: true }), una sola vez, para que la lista no salte de lugar', () => {
+  const d = crearDocMonitor();
+  pintar(d, hoy());
+  const lista = d.el('mv-filas');
+  const ficha = lista.hijos[3].conClase('mv-ficha')[0]; // 002
+  /** @type {any[][]} */ const llamadas = [];
+  ficha.focus = (/** @type {any[]} */ ...args) => { llamadas.push(args); d.doc.activeElement = ficha; };
+  d.doc.activeElement = ficha;
+  const original = lista.insertBefore.bind(lista);
+  lista.insertBefore = (/** @type {any} */ h, /** @type {any} */ antes) => { const r = original(h, antes); if (h.conClase('mv-ficha').includes(d.doc.activeElement)) d.doc.activeElement = d.doc.body; return r; };
+  pintar(d, hoy({ '002': 'EN_CURSO' }));
+  assert.deepEqual(llamadas, [[{ preventScroll: true }]], 'un solo focus, con preventScroll');
+  pintar(d, hoy({ '002': 'EN_CURSO' }));
+  assert.equal(llamadas.length, 1, 'sin mover nada no se vuelve a llamar a focus');
+});
+
 test('pagina: si el foco estaba en otra parte (o en nada), la pagina no se lo quita ni se lo da a una ficha', () => {
   const d = crearDocMonitor();
   pintar(d, hoy());

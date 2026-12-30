@@ -2,15 +2,18 @@
  * Topes y ayudas de costo LINEAL del parser del TABLERO (`fuente-tablero.mjs`). El recolector es residente, de un solo hilo, y corre cada minuto: un TABLERO con una
  * linea o una celda hostil no puede bloquearlo. En la base, tres formas costaban CUADRATICO con ~1 MB (minutos): el enlace de markdown sin cierre (`[` o `[a](` repetido),
  * la normalizacion NFD de una cadena larga de marcas combinantes con clases de orden invertidas, y la puntuacion repetida antes de «en produccion <hex>» (expresion anclada al final).
- * Aqui estan las tres correcciones (sin cambiar la salida) y los TOPES que acotan el resto (texto, celda, columnas, marcas seguidas; NO hay tope de linea: una celda enorme no debe llevarse las que le siguen): lo que pase de un tope se ignora y el parser avisa UNA vez, con una linea fija sin textos
+ * Aqui estan las tres correcciones (sin cambiar la salida) y los TOPES que acotan el resto (texto, celda [4096 unidades UTF-16 crudas, no bytes], columnas, marcas seguidas; NO hay tope de linea: una celda enorme no debe llevarse las que le siguen): lo que pase de un tope se ignora y el parser avisa UNA vez, con una linea fija sin textos
  * (`AVISO_TABLERO_TOPE`, que registra `leerTablero`). Un TABLERO normal (decenas de KiB, celdas de cientos de caracteres) no llega a ninguno.
  */
 
 const KIB = 1024;
 
-/** Caracteres del texto que se parsean (el archivo ya llega acotado a `TOPE_BANDEJA_BYTES` por `leerTablero`; esto cubre a quien llame al parser directo). */
+/** Unidades UTF-16 del texto que se parsean, no bytes (el archivo ya llega acotado a `TOPE_BANDEJA_BYTES` por `leerTablero`; esto cubre a quien llame al parser directo). */
 export const TOPE_TABLERO_CHARS = 1024 * KIB;
-/** Caracteres CRUDOS de una celda: lo que sigue se ignora, antes de cualquier expresion regular o normalizacion. */
+/**
+ * Largo CRUDO de una celda, en UNIDADES UTF-16 de `String.length` (4096), NO en bytes y NO en caracteres visibles: cuenta el relleno de espacios de la celda (` texto `) y un caracter
+ * fuera del plano basico (un emoji) cuenta dos. Lo que sigue se ignora, antes de cualquier expresion regular o normalizacion.
+ */
 export const TOPE_CELDA_CHARS = 4 * KIB;
 /** Celdas por fila (la tabla real tiene siete): las de mas se ignoran. */
 export const TOPE_COLUMNAS = 40;

@@ -74,7 +74,7 @@ function limpiar(texto) {
 
 const sinTildes = (t) => limitarMarcas(t, recorto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
-/** Una celda cruda, acotada a `TOPE_CELDA_CHARS` ANTES de limpiarla. */
+/** Una celda cruda, acotada a `TOPE_CELDA_CHARS` (4096 unidades UTF-16 de la celda cruda, relleno de espacios incluido; no bytes) ANTES de limpiarla. */
 function acotarCelda(celda) {
   if (celda.length <= TOPE_CELDA_CHARS) return celda;
   recorto();

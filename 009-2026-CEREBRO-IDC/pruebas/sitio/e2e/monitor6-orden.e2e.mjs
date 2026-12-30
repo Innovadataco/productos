@@ -22,6 +22,8 @@ const INTENTOS_LECTURA = 50;
 const PAUSA_REPINTADO_MS = 100;
 const HOY = Object.freeze(['008', '009', '010', '002', '006', '007']);
 const ESTADOS_HOY = Object.freeze({ '002': 'EN_PAUSA', '006': 'EN_PAUSA', '007': 'EN_PAUSA', '008': 'EN_CURSO', '009': 'EN_CURSO', '010': 'EN_CURSO' });
+const PRIMER_EXTRA = 11;
+const FILAS_EXTRA = 12;
 const FASE_LARGA = 'Arranque · fase F en construcción';
 const ETAPA_LARGA = Object.freeze({ valor: 'DESPLIEGUE', origen: 'inferido', hace_min: 987_654 });
 
@@ -32,12 +34,14 @@ after(async () => { await navegador?.close(); });
 
 /**
  * Los seis proyectos de hoy (se agrega [010] a los del fixture). `largo`: fase, siguiente, dueño y etapa de los tres en curso con los textos mas largos.
- * @param {{estados?: Record<string, string>, largo?: boolean}} [o] @returns {string}
+ * `extras`: filas de recorrido inventadas de mas, en pausa, para que la lista se desplace por dentro.
+ * @param {{estados?: Record<string, string>, largo?: boolean, extras?: number}} [o] @returns {string}
  */
-function monitorHoy({ estados = {}, largo = false } = {}) {
+function monitorHoy({ estados = {}, largo = false, extras = 0 } = {}) {
   const o = JSON.parse(FIXTURE);
   const base = o.proyectos.find((/** @type {any} */ x) => x.id === '009');
   o.proyectos.push({ ...base, id: '010', codigo: '[010]', titulo: 'Vigía inventado', dueno: 'Fábrica Vigía', fase: 'Arranque · fase A en construcción', siguiente: 'PR 1 de la fase A', etapa: { valor: 'INTEGRA', origen: 'dato', hace_min: 443 } });
+  for (let i = 0; i < extras; i += 1) o.proyectos.push({ ...base, id: `x${i}`, codigo: `[${String(PRIMER_EXTRA + i).padStart(3, '0')}]`, titulo: `Relleno ${i}`, estado: 'EN_PAUSA' });
   const porEstado = { ...ESTADOS_HOY, ...estados };
   for (const p of o.proyectos) {
     if (porEstado[p.id] !== undefined) p.estado = porEstado[p.id];
@@ -149,5 +153,28 @@ test('con el panel abierto y el filtro puesto, un cambio de estado del proyecto 
     await hastaDom(page, () => document.querySelector('#mv-lateral')?.classList.contains('mv-abierto') === false);
     assert.deepEqual(await orden(page), ['006', '008', '009', '010', '002', '007']);
     assert.equal(await page.locator('#mv-filas > li').count(), 6);
+  });
+});
+
+test('mover la fila con foco a un lugar fuera de vista NO hace saltar el scroll de la lista (el foco vuelve sin desplazar)', async () => {
+  await conPagina({ cuerpo: monitorHoy({ extras: FILAS_EXTRA }), ancho: 1024, alto: 768 }, async (c) => {
+    const { page, ctl } = c;
+    const lista = () => page.evaluate(() => {
+      const rec = /** @type {HTMLElement} */ (document.querySelector('.mv-recorrido'));
+      const fila = /** @type {HTMLElement} */ (document.querySelector('#mv-filas button[data-id="008"]')?.closest('li'));
+      return { scrollTop: rec.scrollTop, scrollable: rec.scrollHeight > rec.clientHeight, recBottom: rec.getBoundingClientRect().bottom, filaTop: fila.getBoundingClientRect().top, activo: document.activeElement?.getAttribute('data-id') ?? null };
+    });
+    await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#mv-filas button[data-id="008"]')).focus({ preventScroll: true }));
+    const antes = await lista();
+    assert.equal(antes.scrollable, true, 'la lista se desplaza por dentro');
+    assert.equal(antes.scrollTop, 0);
+    assert.equal(antes.activo, '008');
+    ctl.cuerpo = monitorHoy({ extras: FILAS_EXTRA, estados: { '008': 'CERRADO' } }); // 008 baja al final de la lista, fuera de vista
+    await sondear(c);
+    const despues = await lista();
+    assert.equal((await orden(page)).at(-1), '008', '008 quedo al final');
+    assert.ok(despues.filaTop >= despues.recBottom, `la fila quedo fuera de vista (arriba de la fila ${Math.round(despues.filaTop)}, borde de la lista ${Math.round(despues.recBottom)})`);
+    assert.equal(despues.activo, '008', 'el foco sigue en la ficha');
+    assert.equal(despues.scrollTop, antes.scrollTop, 'la lista no salto de scroll');
   });
 });

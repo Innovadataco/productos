@@ -27,6 +27,7 @@ const MARCA = '\0';
 const SEPARADOR_ASUNTO = '\u0001';
 const REPO_CON_CARPETA = 'codigo';
 const PREFIJO_AUTO_SYNC = 'auto-sync';
+const COMILLA = '"';
 
 /** El criterio de siempre: un commit es de auto-sync si su asunto empieza con `auto-sync`. */
 export const esAutoSync = (asunto) => typeof asunto === 'string' && asunto.startsWith(PREFIJO_AUTO_SYNC);
@@ -49,8 +50,11 @@ export function configuracionValida(cfg) {
  */
 function primeraCarpeta(rutas) {
   const primera = rutas.find((r) => r !== '');
-  const corte = primera === undefined ? -1 : primera.indexOf('/');
-  return corte > 0 ? primera.slice(0, corte) : null;
+  // Git CITA entre comillas la ruta con tabulador, comilla, barra invertida, CR o salto de linea (`core.quotepath=false` solo libra a los bytes altos): se quita la comilla de apertura.
+  // Una ruta sin citar nunca empieza con comilla (la comilla misma la obliga a citarse), asi que no hay ambiguedad; el nombre de una carpeta con caracteres raros queda en su forma citada y no coincide con ningun proyecto.
+  const ruta = primera?.startsWith(COMILLA) ? primera.slice(COMILLA.length) : primera;
+  const corte = ruta === undefined ? -1 : ruta.indexOf('/');
+  return corte > 0 ? ruta.slice(0, corte) : null;
 }
 
 /**
