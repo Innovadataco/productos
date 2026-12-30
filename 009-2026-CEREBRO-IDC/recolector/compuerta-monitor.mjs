@@ -85,6 +85,34 @@ async function leerVersion008Seguro(deps, ahoraMs, tablero) {
   }
 }
 
+/**
+ * El ultimo commit de main por carpeta (sin ventana), solo para la etapa: lo que da `deps.leerUltimosCommits(ahoraMs, {punta})` con la punta de main que la corrida ya leyo
+ * (`leidos.commits.puntas.codigo`; sin ella, `null` y el lector lee la suya), o `null` si no hay lector, falla, lanza o da otra forma: entonces la etapa sale de los commits de 24 h.
+ */
+async function leerUltimosCommitsSeguro(deps, ahoraMs, leidos) {
+  try {
+    const punta = leidos?.commits?.puntas?.codigo;
+    const r = await deps.leerUltimosCommits?.(ahoraMs, { punta: typeof punta === 'string' ? punta : null });
+    return r?.ok === true && Array.isArray(r.valor) ? r.valor : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * El despliegue ACTIVO de [009] (solo para la etapa): lo que da `deps.leerDespliegueActivo(ahoraMs)` (`{ok: true, valor: {ms, ...}|null}`), o `null` («sin dato») si no hay
+ * funcion, falla, lanza o da otra forma. Sin dato la etapa de [009] queda sin despliegue: nunca se cae al mas nuevo de la lista de despliegues.
+ */
+async function leerDespliegueActivoSeguro(deps, ahoraMs) {
+  try {
+    const r = await deps.leerDespliegueActivo?.(ahoraMs);
+    const v = r?.ok === true ? r.valor : null;
+    return v !== null && typeof v === 'object' && Number.isSafeInteger(v.ms) && v.ms > 0 ? { ms: v.ms } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** @returns {Promise<boolean>} los bytes pasan el validador; un validador que lanza o que rechaza es `false` */
 async function esValido(texto, deps) {
   try {
@@ -108,7 +136,7 @@ async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
 }
 
 /**
- * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function, leerProgramadas?: Function, leerTokens?: Function, leerVersion008?: Function, marcaDecide?: string|null}}} datos
+ * @param {{leidos: Record<string, any>, ahoraMs: number, deps: {entregarMonitor: Function, validarMonitor?: Function, derivarMonitor?: Function, guardarHistorial?: Function, leerTablero?: Function, leerProgramadas?: Function, leerTokens?: Function, leerVersion008?: Function, leerUltimosCommits?: Function, leerDespliegueActivo?: Function, marcaDecide?: string|null}}} datos
  * @returns {Promise<Readonly<{ok: true, valor: {monitor: object, bytes: Buffer}}|{ok: false, paso: number, codigo: string}>>}
  */
 export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
@@ -118,10 +146,12 @@ export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
     const programadas = await leerProgramadasSeguro(deps, ahoraMs);
     const tokens = await leerTokensSeguro(deps, ahoraMs, leidos);
     const version008 = await leerVersion008Seguro(deps, ahoraMs, tablero);
+    const ultimosCommits = await leerUltimosCommitsSeguro(deps, ahoraMs, leidos);
+    const despliegueActivo = await leerDespliegueActivoSeguro(deps, ahoraMs);
     // La marca de decision (`--marca-decide`) llega como literal en `deps.marcaDecide`; sin ella (o invalida) no hay marca.
     const marcaDecide = crearMarcaDecide(deps.marcaDecide);
     // La marca, el conteo DECIDE y los eventos DECISION salen del texto CRUDO, dentro de `derivarMonitor`; despues se limpia todo lo que sale.
-    const derivado = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, marcaDecide, tokens, version008, ahoraMs });
+    const derivado = (deps.derivarMonitor ?? derivarMonitor)({ leidos, tablero, programadas, marcaDecide, tokens, version008, ultimosCommits, despliegueActivo, ahoraMs });
     const { historial } = derivado;
     const monitor = limpiarTodo(derivado.monitor, deps.limpiaNombre ?? null, topeDe);
     paso = PASO_ESQUEMA;

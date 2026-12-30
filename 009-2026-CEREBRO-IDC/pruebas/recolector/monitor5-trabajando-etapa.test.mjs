@@ -21,7 +21,15 @@ const leidos = (extra = {}) => congelar({
   bandeja: [], historial: [], commits: { commits: [] }, despliegues: [],
   sesiones: { registros: [], mensajes: [], actividad: {} }, ...extra,
 });
-const derivar = (extra = {}) => derivarMonitor({ leidos: leidos(extra), ahoraMs: AHORA }).monitor;
+// El despliegue de producto `inversiones` es el de la salud de [008] (`version008`): de ahi sale su etapa; el de `cerebro` es el ACTIVO de [009] (`despliegueActivo`).
+const derivar = (extra = {}) => {
+  const de = (producto) => (extra.despliegues ?? []).find((d) => d.producto === producto);
+  return derivarMonitor({
+    leidos: leidos(extra), ahoraMs: AHORA,
+    version008: de('inversiones') === undefined ? null : { version: '7f3a9c1d52be', desplegadoMs: de('inversiones').ms },
+    despliegueActivo: de('cerebro') === undefined ? null : { ms: de('cerebro').ms },
+  }).monitor;
+};
 
 test('trabajando cuenta todas las sesiones con rol activas hace menos de 2 min (Lider, CEO IDC y desarrollo), no solo las de un proyecto', () => {
   // Arrange: tres roles recientes (dos sin proyecto propio) y uno de hace 3 min

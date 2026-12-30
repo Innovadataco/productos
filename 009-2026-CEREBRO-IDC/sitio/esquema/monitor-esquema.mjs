@@ -5,7 +5,7 @@
 import { NOMBRES_ROL, NOMBRES_ROL_MONITOR } from './herramientas.mjs';
 
 /** Titulo de los proyectos de IDC que pueden salir en `monitor.json`, por codigo (lista fija en el codigo; el TABLERO no pone titulos). */
-export const TITULO_FIJO = Object.freeze({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC' });
+export const TITULO_FIJO = Object.freeze({ '002': 'Protección Infantil', '006': 'BI', '007': 'piweb', '008': 'Inversiones', '009': 'Cerebro IDC', '010': 'Vigía Social' });
 
 /** Codigo de un proyecto: `[ddd]` o vacio (las filas INV y las sin codigo reconocido). El id: `ddd` o la letra de su area (i, c, v, x) y su numero de orden. */
 export const RE_CODIGO_PROYECTO = /^(\[[0-9]{3}\])?$/;
@@ -52,7 +52,7 @@ export const PROYECTO_RESERVADO = '008';
 /** Instantes en milisegundos desde la época: de 1 a 2 elevado a 50 (unos 35 mil años). */
 export const MONITOR_RANGO_MS = Object.freeze([1, 2 ** 50]);
 
-const PROYECTOS = ['002', '006', '007', '008', '009'];
+const PROYECTOS = ['002', '006', '007', '008', '009', '010'];
 
 /** Los roles que el monitor puede nombrar: sin los de Inversiones. */
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cerebro', 'desarrollo_cerebro'];

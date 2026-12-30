@@ -66,6 +66,8 @@ async function correr(d, proyecto, { conCommit }) {
   const deps = {
     ...base,
     leerDespliegues: async () => ({ ok: true, valor: proyecto === '009' ? [evento009] : [] }),
+    // el despliegue ACTIVO de 009 (la carpeta del plist del recolector) es el que da su etapa
+    leerDespliegueActivo: async () => ({ ok: true, valor: proyecto === '009' ? { ms: t(HACE_DESPLIEGUE), producto: 'cerebro', sha12: SHA_009 } : null }),
     leerVersion008: async () => (proyecto === '008' ? { version: VERSION_008, desplegadoMs: t(HACE_DESPLIEGUE) } : null),
   };
   const r = await recolectar({ config: esc.config, ahoraMs: AHORA, deps });

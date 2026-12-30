@@ -31,6 +31,21 @@ export const CARPETA_PRODUCTO = congelar({
   '009-2026-CEREBRO-IDC': 'cerebro',
 });
 
+/**
+ * Carpeta de primer nivel de `productos` -> numero de proyecto del MONITOR (`monitor.json`), SOLO para la etapa (ultimo commit en main por carpeta).
+ * Es aparte de `CARPETA_PRODUCTO` (la lista de la foto `cerebro-2`, que no se amplia): [010] Vigia Social es un proyecto de desarrollo del monitor
+ * sin producto en la foto, asi que su carpeta no puede entrar a `CARPETA_PRODUCTO` ni a `PRODUCTOS`. Una prueba cruza los cinco primeros con
+ * `CARPETA_PRODUCTO` y `PROYECTO_DE_PRODUCTO`.
+ */
+export const CARPETA_PROYECTO_MONITOR = congelar({
+  '002-2026-PROTECCION-INFANTIL': '002',
+  '006-2026-BI-INTELIGENCIA-NEGOCIO': '006',
+  '007-2026-PIWEB': '007',
+  '008-2026-INVERSIONES': '008',
+  '009-2026-CEREBRO-IDC': '009',
+  '010-2026-VIGIA-SOCIAL': '010',
+});
+
 /** Producto -> Desarrollo que lo produce (ESPECIFICACION §4.3). */
 export const DESARROLLO_DE_PRODUCTO = congelar({
   pi: 'desarrollo_pi',

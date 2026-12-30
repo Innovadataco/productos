@@ -1,7 +1,9 @@
 // Etapa REAL (monitor-5, sin cambio de contrato; decision del Lider, igual para 008 y 009):
 //  - INTEGRA (dato): hay un commit en main (repo de codigo, carpeta del proyecto, sin auto-sync) POSTERIOR al ultimo despliegue; su edad es la del commit.
 //  - Sin ese commit: DESPLIEGUE (dato) con la edad del ultimo despliegue.
-//  - Sin despliegue: con commit, INTEGRA; sin commit, SIN_DATO.
+//  - Sin despliegue conocido ([008] sin valor de salud, [009] sin despliegue activo): SIN_DATO, con o sin commit (cambio de Fabrica Cerebro: no INTEGRA).
+//  - 002, 006 y 007 (sin fuente de despliegues): SIEMPRE SIN_DATO, aunque tengan commits (el detalle esta en monitor-etapa-alcance.test.mjs).
+//  - El despliegue de [009] es el ACTIVO (`despliegueActivo`, la carpeta del plist del recolector), no el mas nuevo de la lista de despliegues.
 //  - PLAN, CONSTRUYE y REVISION ya no se emiten (no hay fuente de PRs ni de ramas); las sesiones siguen alimentando «ahora», `agentes`, el estado y
 //    `en_revision` (conducta de siempre, sin cambio: proyectos cuya senal MAS RECIENTE es REVISION vigente). Datos inventados, todo en memoria.
 import test from 'node:test';
@@ -39,16 +41,16 @@ const leidos = ({ commits = [], despliegues = [], registros = [] } = {}) => cong
   bandeja: [], historial: [], commits: { commits }, despliegues,
   sesiones: { registros, mensajes: [], actividad: {} },
 });
-const monitor = (datos, version008 = null) => derivarMonitor({ leidos: leidos(datos), version008, ahoraMs: AHORA }).monitor;
+const monitor = (datos, version008 = null, despliegueActivo = null) => derivarMonitor({ leidos: leidos(datos), version008, despliegueActivo, ahoraMs: AHORA }).monitor;
 const fila = (m, id) => m.proyectos.find((p) => p.id === id);
 const valida = (m) => { const r = validarMonitor(JSON.stringify(m)); assert.equal(r.ok, true, r.codigo); };
 const desplegado008 = (min) => ({ version: VERSION_008, desplegadoMs: hace(min) });
 const despliegue009 = (min) => ({ ms: hace(min), producto: 'cerebro' });
-/** Los datos de despliegue de 008 (por la salud) o de 009 (por la lista), para correr la misma prueba en los dos. */
+/** Los datos de despliegue de 008 (por la salud) o de 009 (el ACTIVO; y ademas la lista de eventos, que alimenta el contador), para correr la misma prueba en los dos. */
 const conDespliegue = (id, min, datos = {}) => (id === '008'
-  ? { datos, version008: desplegado008(min) }
-  : { datos: { ...datos, despliegues: [despliegue009(min)] }, version008: null });
-const correr = (id, min, datos) => { const c = conDespliegue(id, min, datos); return monitor(c.datos, c.version008); };
+  ? { datos, version008: desplegado008(min), activo: null }
+  : { datos: { ...datos, despliegues: [despliegue009(min)] }, version008: null, activo: { ms: hace(min) } });
+const correr = (id, min, datos) => { const c = conDespliegue(id, min, datos); return monitor(c.datos, c.version008, c.activo); };
 
 const DESPLIEGUE = { valor: 'DESPLIEGUE', origen: 'dato', hace_min: HACE_DESPLIEGUE };
 const INTEGRA = { valor: 'INTEGRA', origen: 'dato', hace_min: HACE_COMMIT };
@@ -93,9 +95,9 @@ for (const id of ['008', '009']) {
     assert.equal(antesJusto.etapa, 'DESPLIEGUE');
   });
 
-  test(`(e) [${id}] sin despliegue y con commit: INTEGRA (dato); sin despliegue y sin commit: SIN_DATO`, () => {
+  test(`(e) [${id}] sin despliegue conocido y con commit: SIN_DATO (no INTEGRA: no se sabe si ya esta desplegado); sin commit tambien`, () => {
     const con = monitor({ commits: [commit(id, HACE_COMMIT)] });
-    assert.deepEqual(fila(con, id).etapa, INTEGRA);
+    assert.deepEqual(fila(con, id).etapa, SIN_DATO);
     const sin = monitor({});
     assert.deepEqual(fila(sin, id).etapa, SIN_DATO);
     valida(con);
@@ -121,31 +123,33 @@ for (const id of ['008', '009']) {
   });
 }
 
-test('(d2) 009 con varios despliegues: manda el MAS RECIENTE; un commit entre el viejo y el nuevo no cuenta', () => {
+test('(d2) 009 con varios despliegues en la lista: manda el ACTIVO (aqui el mas nuevo); un commit entre el viejo y el activo no cuenta', () => {
   const despliegues = [despliegue009(HACE_DESPLIEGUE_VIEJO), despliegue009(HACE_DESPLIEGUE)];
-  const m = monitor({ despliegues, commits: [commit('009', HACE_COMMIT_VIEJO)] });
+  const activo = { ms: hace(HACE_DESPLIEGUE) };
+  const m = monitor({ despliegues, commits: [commit('009', HACE_COMMIT_VIEJO)] }, null, activo);
   assert.deepEqual(fila(m, '009').etapa, DESPLIEGUE);
-  const conCommitNuevo = monitor({ despliegues, commits: [commit('009', HACE_COMMIT_VIEJO), commit('009', HACE_COMMIT)] });
+  const conCommitNuevo = monitor({ despliegues, commits: [commit('009', HACE_COMMIT_VIEJO), commit('009', HACE_COMMIT)] }, null, activo);
   assert.deepEqual(fila(conCommitNuevo, '009').etapa, INTEGRA);
 });
 
 test('(d3) un despliegue de 009 no enciende a 008 ni al reves, y un despliegue sin hora valida no cuenta', () => {
-  const m = monitor({ despliegues: [despliegue009(HACE_DESPLIEGUE), { ms: Number.NaN, producto: 'cerebro' }] }, desplegado008(HACE_DESPLIEGUE_VIEJO));
+  const m = monitor({ despliegues: [despliegue009(HACE_DESPLIEGUE)] }, desplegado008(HACE_DESPLIEGUE_VIEJO), { ms: hace(HACE_DESPLIEGUE) });
   assert.deepEqual(fila(m, '009').etapa, DESPLIEGUE);
   assert.equal(fila(m, '008').etapa.hace_min, HACE_DESPLIEGUE_VIEJO);
   assert.equal(fila(m, '002').etapa.valor, null);
+  assert.deepEqual(fila(monitor({}, null, { ms: Number.NaN }), '009').etapa, SIN_DATO, 'un activo sin hora valida no cuenta');
 });
 
-test('(d4) 008 con despliegue desconocido (desde_ms null) y un commit: INTEGRA; sin commit: SIN_DATO', () => {
+test('(d4) 008 con despliegue desconocido (desde_ms null) y un commit: SIN_DATO (no INTEGRA); sin commit: SIN_DATO', () => {
   const sinHora = { version: VERSION_008, desplegadoMs: null };
-  assert.deepEqual(fila(monitor({ commits: [commit('008', HACE_COMMIT)] }, sinHora), '008').etapa, INTEGRA);
+  assert.deepEqual(fila(monitor({ commits: [commit('008', HACE_COMMIT)] }, sinHora), '008').etapa, SIN_DATO);
   assert.deepEqual(fila(monitor({}, sinHora), '008').etapa, SIN_DATO);
 });
 
-test('(i) 002, 006 y 007 con un commit y sin despliegue: INTEGRA (dato); sin commit, SIN_DATO', () => {
+test('(i) 002, 006 y 007 con un commit: SIEMPRE SIN_DATO (el recolector no tiene fuente de sus despliegues); sin commit, SIN_DATO', () => {
   for (const id of ['002', '006', '007']) {
     const con = monitor({ commits: [commit(id, HACE_COMMIT)] });
-    assert.deepEqual(fila(con, id).etapa, INTEGRA, id);
+    assert.deepEqual(fila(con, id).etapa, SIN_DATO, id);
     assert.deepEqual(fila(monitor({}), id).etapa, SIN_DATO, id);
     valida(con);
   }
@@ -238,11 +242,13 @@ test('etapaDe: la edad de INTEGRA es la del commit y la de DESPLIEGUE la del des
   const base = { proyecto: '009', registros: [], ahoraMs: AHORA };
   assert.deepEqual(etapaDe({ ...base, commits: [commit('009', HACE_COMMIT)], despliegues: [despliegue009(HACE_DESPLIEGUE)] }), { etapa: 'INTEGRA', origen: 'dato', edadMs: HACE_COMMIT * MINUTO_MS });
   assert.deepEqual(etapaDe({ ...base, commits: [], despliegues: [despliegue009(HACE_DESPLIEGUE)] }), { etapa: 'DESPLIEGUE', origen: 'dato', edadMs: HACE_DESPLIEGUE * MINUTO_MS });
-  assert.equal(etapaDe({ ...base, commits: [], despliegues: [{ ms: AHORA + MINUTO_MS, producto: 'cerebro' }] }).edadMs, 0);
+  assert.equal(etapaDe({ ...base, commits: [], despliegues: [{ ms: AHORA, producto: 'cerebro' }] }).edadMs, 0, 'un despliegue a la hora exacta tiene edad 0');
+  // Antes un despliegue con hora futura contaba con edad 0; ahora se ignora (2c, BAJO-2 de seguridad): el detalle esta en monitor-etapa-ultimo-commit.test.mjs.
+  assert.deepEqual(etapaDe({ ...base, commits: [], despliegues: [{ ms: AHORA + MINUTO_MS, producto: 'cerebro' }] }), { etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null });
   assert.deepEqual(etapaDe({ ...base, commits: [], despliegues: [] }), { etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null });
 });
 
-test('un commit de mas de 60 minutos sin despliegue sigue dando INTEGRA con su antiguedad (monitor-5: nada se descarta por vieja)', () => {
-  const m = monitor({ commits: [commit('009', HACE_COMMIT_VIEJO)] });
+test('un commit de mas de 60 minutos posterior al despliegue sigue dando INTEGRA con su antiguedad (monitor-5: nada se descarta por vieja)', () => {
+  const m = monitor({ commits: [commit('009', HACE_COMMIT_VIEJO)] }, null, { ms: hace(HACE_DESPLIEGUE_VIEJO) });
   assert.deepEqual(fila(m, '009').etapa, { valor: 'INTEGRA', origen: 'dato', hace_min: HACE_COMMIT_VIEJO });
 });

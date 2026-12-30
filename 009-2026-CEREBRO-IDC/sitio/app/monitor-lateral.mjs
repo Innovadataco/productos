@@ -66,7 +66,8 @@ function pintarDetalle(doc, m, filtro) {
   const ahora = p.ahora === null ? RAYA : `${p.ahora.rol || RAYA} · ${p.ahora.herramienta || RAYA} · ${p.ahora.objetivo || RAYA}`;
   const hace = p.etapa.haceMin === null ? '' : ` · ${haceTexto(p.etapa.haceMin)}`;
   const filas = /** @type {const} */ ([
-    ['Proyecto', `${p.codigo} ${p.titulo || p.id}`.trim()], ['Área', p.area || RAYA], ['Estado', estado], ['Actualizado', ddmm(p.fecha)],
+    ['Proyecto', `${p.codigo} ${p.titulo || p.id}`.trim()], ['Área', p.area || RAYA], ['Estado', estado],
+    ...(ddmm(p.fecha) === RAYA ? [] : [['Actualizado', ddmm(p.fecha)]]), // sin fecha no hay fila «Actualizado —»
     ...(p.hito === null ? [] : [['Hito', ddmm(p.hito)]]), ...(p.version === null ? [] : [['Versión', p.version]]),
     ['Etapa', `${etapa}${p.etapa.origen === 'inferido' ? ' · inferido' : ''}${hace}`], ['Ahora', ahora], ['Agentes', String(p.agentes)],
   ]);

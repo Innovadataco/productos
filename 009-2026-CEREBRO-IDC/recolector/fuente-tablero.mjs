@@ -7,7 +7,7 @@
  * Fecha | Bloqueo | Ficha`. Area: IDC, CGR o INV (el titulo de una fila INV se reemplaza por su categoria, `etiqueta-inv.mjs`). Iniciativa: `[COD] Titulo`, con el codigo entre corchetes solo en las
  * de desarrollo; el titulo se corta antes de « — », « (» o « · », a 60 como mucho, y sin montos (`$...` y cifras con M).
  * Estado: texto libre; se normaliza por la PRIMERA palabra clave (pausa, cerrad, en curso / maxima prioridad / en
- * produccion; el resto, ESPERA) y su texto NO pasa. Fecha (monitor-5): `fecha` es la de «actualizado», la `dd-mm` (o `dd-mes`) con
+ * produccion; el resto, ESPERA) y su texto NO pasa. Una celda que ABRE con la palabra «Arranque» (solo al comienzo) es EN_CURSO. Fecha (monitor-5): `fecha` es la de «actualizado», la `dd-mm` (o `dd-mes`) con
  * que ABRE la celda Estado, con el anio de Bogota (si asi quedaria en el futuro, el anterior; `31-02` no es fecha) y, si la celda
  * no abre con una fecha, la del hito; `hito` es la columna Fecha (`dd-mm`/`dd-mes`, anio de Bogota). Lo demas, null. No pasan el
  * proximo hito (su texto), el bloqueo ni la ficha. Una fila que no se entiende se omite.
@@ -76,9 +76,13 @@ function columnasDe(cabecera) {
   return Object.hasOwn(hallado, 'titulo') ? hallado : null;
 }
 
-/** @returns {'EN_CURSO'|'ESPERA'|'EN_PAUSA'|'CERRADO'} por la palabra clave que aparece primero */
+/** «Arranque» como PRIMERA palabra de la celda (sin tildes ni mayusculas); en cualquier otro lugar, o pegada a otras letras, no cuenta. */
+const RE_ARRANQUE = /^arranque(?![a-z0-9])/;
+
+/** @returns {'EN_CURSO'|'ESPERA'|'EN_PAUSA'|'CERRADO'} por la palabra clave que aparece primero; una celda que ABRE con «Arranque» es EN_CURSO */
 function estadoDe(texto) {
   const t = sinTildes(texto);
+  if (RE_ARRANQUE.test(t)) return 'EN_CURSO';
   const hallados = PALABRAS_ESTADO.map(([palabra, estado]) => ({ i: t.indexOf(palabra), estado })).filter((h) => h.i >= 0);
   return hallados.length === 0 ? 'ESPERA' : hallados.reduce((a, h) => (h.i < a.i ? h : a)).estado;
 }

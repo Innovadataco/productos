@@ -7,6 +7,8 @@ import { elemento } from './dom.mjs';
 import { ESTADOS_PROYECTO, bandasPorArea } from './monitor-modelo.mjs';
 import { nuevo, escribir, atributoMv, grupo, ddmm, MAX_FILAS, CLASE_ESTADO } from './monitor-dom.mjs';
 
+const RAYA = '—';
+
 /** @type {WeakMap<object, {bandas: Map<string, any>, pastillas: Map<string, any>}>} */
 const ESTADO = new WeakMap();
 
@@ -38,9 +40,8 @@ function crearPastilla(doc, id) {
   pf.appendChild(nuevo(doc, 'span', ['mv-pfr'], {}, 'actualizado '));
   pf.appendChild(pfd);
   boton.appendChild(pt);
-  boton.appendChild(pf);
   li.appendChild(boton);
-  return { li, boton, pt, pf, pfd };
+  return { li, boton, pt, pf, pfd, conFecha: false };
 }
 
 /** @param {any} p proyecto normalizado @returns {string} */
@@ -50,9 +51,17 @@ const rotuloPastilla = (p) => `${p.codigo || p.id} ${p.titulo || '—'}`.trim();
 function actualizarPastilla(refs, it) {
   const p = it.proyecto;
   escribir(refs.pt, p.titulo || p.codigo || p.id || '—');
-  escribir(refs.pfd, ddmm(p.fecha));
+  // Una fila sin fecha (vacía o mal escrita) NO pinta la línea «actualizado —»: se quita y vuelve sola cuando la fecha vuelve.
+  const fecha = ddmm(p.fecha);
+  const conFecha = fecha !== RAYA;
+  if (conFecha) escribir(refs.pfd, fecha);
+  if (conFecha !== refs.conFecha) {
+    if (conFecha) refs.boton.appendChild(refs.pf);
+    else refs.pf.remove();
+    refs.conFecha = conFecha;
+  }
   const estado = ESTADOS_PROYECTO[it.columna].texto;
-  atributoMv(refs.boton, 'aria-label', `${rotuloPastilla(p)}, ${estado}, ${p.fecha === '' ? 'sin fecha' : `actualizado ${ddmm(p.fecha)}`}`);
+  atributoMv(refs.boton, 'aria-label', `${rotuloPastilla(p)}, ${estado}, ${conFecha ? `actualizado ${fecha}` : 'sin fecha'}`);
   grupo(refs.li, 'mv-col-', `mv-col-${it.columna}`);
   grupo(refs.li, 'mv-fil-', `mv-fil-${Math.min(it.fila, MAX_FILAS - 1)}`);
   grupo(refs.li, 'mv-e-', CLASE_ESTADO[/** @type {keyof typeof CLASE_ESTADO} */ (p.estado)]);

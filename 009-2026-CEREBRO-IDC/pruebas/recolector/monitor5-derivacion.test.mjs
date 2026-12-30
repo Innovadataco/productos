@@ -87,14 +87,14 @@ test('etapa.hace_min: minutos enteros hacia abajo, 0 para una senal de este mism
     { edadMs: 1100 * DIA_MS, esperado: MONITOR_ENTERO_MAX },
   ];
   for (const { edadMs, esperado } of casos) {
-    const m = monitor({ despliegues: [{ ms: AHORA - edadMs, producto: 'cerebro' }] });
+    const m = monitor({ despliegues: [{ ms: AHORA - edadMs, producto: 'cerebro' }] }, { despliegueActivo: { ms: AHORA - edadMs } });
     assert.equal(fila(m, '009').etapa.hace_min, esperado, `edad ${edadMs} ms`);
     valida(m);
   }
 });
 
 test('etapa: un despliegue de hace 3 dias sigue saliendo con su valor y su hace_min (ya no se pierde a los 60 minutos); una sesion de esa edad no da etapa', () => {
-  const m = monitor({ despliegues: [{ ms: AHORA - 3 * DIA_MS, producto: 'cerebro' }] });
+  const m = monitor({ despliegues: [{ ms: AHORA - 3 * DIA_MS, producto: 'cerebro' }] }, { despliegueActivo: { ms: AHORA - 3 * DIA_MS } });
   assert.deepEqual(fila(m, '009').etapa, { valor: 'DESPLIEGUE', origen: 'dato', hace_min: 3 * DIA_MS / MINUTO_MS });
   const soloSesion = monitor({ sesiones: sesiones([registro('009', 'desarrollo_cerebro', 3 * DIA_MS, { PLAN: AHORA - 3 * DIA_MS })]) });
   assert.deepEqual(fila(soloSesion, '009').etapa, { valor: null, origen: 'sin_dato', hace_min: null });
@@ -102,7 +102,7 @@ test('etapa: un despliegue de hace 3 dias sigue saliendo con su valor y su hace_
 
 test('un despliegue de 009 (sin producto o con producto cerebro) no enciende la fila de 008 ni las demas', () => {
   for (const despliegues of [[{ ms: AHORA - 5 * MINUTO_MS }], [{ ms: AHORA - 5 * MINUTO_MS, producto: 'cerebro' }]]) {
-    const m = monitor({ despliegues });
+    const m = monitor({ despliegues }, { despliegueActivo: { ms: AHORA - 5 * MINUTO_MS } });
     assert.deepEqual(fila(m, '009').etapa, { valor: 'DESPLIEGUE', origen: 'dato', hace_min: 5 });
     for (const id of ['002', '006', '007', '008']) assert.deepEqual(fila(m, id).etapa, { valor: null, origen: 'sin_dato', hace_min: null }, id);
   }
@@ -134,14 +134,14 @@ test('version008: sin el parametro (o null) la fila 008 queda sin version ni des
   }
 });
 
-test('version008: con version pero sin hora de despliegue (primera observacion) la fila lleva la version; la etapa es SIN_DATO (la sesion no da etapa) o INTEGRA si hay un commit', () => {
+test('version008: con version pero sin hora de despliegue (primera observacion) la fila lleva la version; la etapa es SIN_DATO (la sesion no da etapa) y tambien con un commit (sin despliegue conocido no se sabe si ya esta desplegado)', () => {
   const sesion = registro('008', 'desarrollo_inv', MINUTO_MS, { CONSTRUYE: AHORA - 4 * MINUTO_MS });
   const sinHora = { version008: { version: VERSION_CORTA, desplegadoMs: null } };
   const m = monitor({ sesiones: sesiones([sesion]) }, sinHora);
   assert.equal(fila(m, '008').version, VERSION_CORTA);
   assert.deepEqual(fila(m, '008').etapa, { valor: null, origen: 'sin_dato', hace_min: null });
   const conCommit = monitor({ sesiones: sesiones([sesion]), commits: { commits: [{ repo: 'codigo', carpeta: '008-2026-INVERSIONES', ms: AHORA - 4 * MINUTO_MS, autoSync: false }] } }, sinHora);
-  assert.deepEqual(fila(conCommit, '008').etapa, { valor: 'INTEGRA', origen: 'dato', hace_min: 4 });
+  assert.deepEqual(fila(conCommit, '008').etapa, { valor: null, origen: 'sin_dato', hace_min: null }, 'con commit pero sin despliegue conocido: SIN_DATO, no INTEGRA');
 });
 
 test('version008: un despliegue de 008 mas viejo que una senal de sesion NO pierde frente a ella (la sesion no da etapa); un commit posterior si lo pasa a INTEGRA', () => {

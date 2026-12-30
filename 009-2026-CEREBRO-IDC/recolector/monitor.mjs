@@ -2,11 +2,15 @@
  * `monitor.json` (contrato `monitor-5`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
  * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
  *
- * Que sale: las filas de proyecto (los cinco de desarrollo siempre; el resto, del TABLERO) con estado, etapa y su
+ * Que sale: las filas de proyecto (los seis de desarrollo siempre: 002, 006, 007, 008, 009 y 010 Vigia Social; el resto, del TABLERO) con estado, etapa y su
  * origen (con su antiguedad en minutos), hito, version (solo [008]) y la linea «ahora»; los contadores (`trabajando` cuenta los roles
  * con actividad de menos de 2 min y `trabajando_roles` los nombra); el estado del CEO IDC; la tira de eventos de 24 h (a lo sumo 300) y
  * el pulso de 48 intervalos de 30 s; y las tareas programadas (de la app y de launchd, `monitor-programadas.mjs`),
  * que vienen ya leidas por `programadas.mjs` y van en `null` («sin dato») si no hay fuente o una fuente no se pudo leer.
+ * El ESTADO de una fila de desarrollo lo da la fila del TABLERO cuando existe (EN_CURSO, ESPERA, EN_PAUSA, CERRADO); la actividad (sesiones de la ultima hora, commits de 24 h)
+ * es solo el respaldo si no hay TABLERO o no esta la fila, y sigue alimentando «ahora», `agentes` y los contadores. La ETAPA mira ademas el ultimo commit de main por carpeta, sin ventana,
+ * y el «ultimo despliegue» de [009] es el ACTIVO (la carpeta del plist del recolector, `despliegueActivo`), no el mas nuevo de `leidos.despliegues`: sin el, [009] queda sin despliegue.
+ * [010] Vigia Social no tiene despliegue ni producto en la foto: su etapa es SIN_DATO hasta su primer commit en main y despues INTEGRA; queda fuera de los eventos y del pulso.
  * Nunca el cuerpo de un mensaje, un sha, una ruta ni un id de sesion. Todo texto pasa por `enmascararTexto`.
  *
  * [008]: su objetivo es siempre null y su titulo de proyecto es fijo; los titulos de eventos y mensajes de 008 o de
@@ -37,6 +41,9 @@ const enteroAcotado = (n) => Math.min(Math.max(n, 0), MONITOR_ENTERO_MAX);
 
 /** El producto con el que se atribuye el despliegue de [008] (el de `PROYECTO_DE_PRODUCTO`). */
 const PRODUCTO_008 = 'inversiones';
+/** El producto con el que se atribuye el despliegue activo (el de `PROYECTO_DE_PRODUCTO` de [009]). */
+const PRODUCTO_009 = 'cerebro';
+const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SIN_VERSION_008 = congelar({ version: null, desplegadoMs: null });
 const SIN_ETAPA = congelar({ valor: null, origen: 'sin_dato', hace_min: null });
 
@@ -58,11 +65,20 @@ const etapaConEdad = ({ etapa, origen, edadMs }) => (etapa === 'SIN_DATO' || eda
   ? SIN_ETAPA
   : { valor: etapa, origen, hace_min: enteroAcotado(Math.floor(edadMs / MINUTO_MS)) });
 
-/** @returns {'TRABAJANDO'|'ACTIVO'|'EN_PAUSA'} del rol mas activo; sin rol activo pero con commits de 24 h, ACTIVO */
+/** @returns {'TRABAJANDO'|'ACTIVO'|'EN_PAUSA'} del rol mas activo; sin rol activo pero con commits de 24 h, ACTIVO. Solo es el RESPALDO del estado de una fila de desarrollo (`estadoDeFila`). */
 function estadoDe(registros, commits, ahoraMs) {
   const delRol = registros.map((r) => estadoRol(r.ms, ahoraMs)).reduce((a, e) => (ORDEN_ESTADO.indexOf(e) > ORDEN_ESTADO.indexOf(a) ? e : a), 'EN_PAUSA');
   return delRol === 'EN_PAUSA' && commits.length > 0 ? 'ACTIVO' : delRol;
 }
+
+const ESTADOS_TABLERO = congelar(new Set(LISTAS_MONITOR.estado_proyecto));
+
+/**
+ * El estado de una fila de desarrollo: MANDA la fila del TABLERO (EN_CURSO, ESPERA, EN_PAUSA o CERRADO) cuando existe y trae un estado de la lista cerrada;
+ * la regla de actividad (sesion de la ultima hora o commit de 24 h) es solo el respaldo si no hay TABLERO o no esta la fila. La actividad sigue
+ * alimentando «ahora», `agentes` y los contadores, pero no mueve este estado: una sesion activa no saca de pausa a lo que el TABLERO pone EN_PAUSA.
+ */
+const estadoDeFila = (fila, actividad) => (typeof fila?.estado === 'string' && ESTADOS_TABLERO.has(fila.estado) ? fila.estado : (actividad === 'EN_PAUSA' ? 'EN_PAUSA' : 'EN_CURSO'));
 
 /** La linea «ahora» del rol con la llamada mas reciente dentro de 60 min, o `null`; el objetivo de [008] es siempre null. */
 function lineaAhora(registros, proyecto, ahoraMs) {
@@ -80,10 +96,12 @@ function lineaAhora(registros, proyecto, ahoraMs) {
 }
 
 /** Una fila de proyecto de desarrollo: lo observado (estado, etapa, agentes, ahora) sobre los datos de su fila del TABLERO, y si cuenta como «en revision» (conducta de siempre, separada de la etapa). */
-function filaDeDesarrollo(id, fila, { leidos, despliegues, version008, ahoraMs }) {
+function filaDeDesarrollo(id, fila, { leidos, ultimosCommits, despliegues, paraEtapa, version008, ahoraMs }) {
   const registros = leidos.sesiones.registros.filter((r) => r.proyecto === id);
-  const estado = estadoDe(registros, commitsDeProyecto(leidos.commits.commits, id), ahoraMs);
-  const etapa = etapaDe({ proyecto: id, commits: leidos.commits.commits, despliegues, ahoraMs });
+  const actividad = estadoDe(registros, commitsDeProyecto(leidos.commits.commits, id), ahoraMs);
+  // La etapa mira ademas el ULTIMO commit de main por carpeta, sin ventana (solo ella: el contador `en_revision`, los eventos y la foto siguen con los commits de 24 h).
+  // El despliegue de la etapa es el ACTIVO de [009] y el de la salud de [008] (`paraEtapa`); el contador `en_revision` sigue con la lista de despliegues de siempre (`despliegues`).
+  const etapa = etapaDe({ proyecto: id, commits: [...leidos.commits.commits, ...ultimosCommits], despliegues: paraEtapa, ahoraMs });
   // «En revision» vigente (conducta de la base (#1176)): la senal mas reciente entre sesiones, commits y despliegues es REVISION y tiene a lo sumo `ETAPA_VIGENTE_MIN` min, en ms. No toca la etapa.
   const enRevision = enRevisionVigente({ proyecto: id, registros: leidos.sesiones.registros, commits: leidos.commits.commits, despliegues, ahoraMs }, ETAPA_VIGENTE_MIN * MINUTO_MS);
   const filaMonitor = {
@@ -91,7 +109,7 @@ function filaDeDesarrollo(id, fila, { leidos, despliegues, version008, ahoraMs }
     codigo: `[${id}]`,
     area: 'IDC',
     titulo: TITULO_FIJO[id],
-    estado: estado === 'EN_PAUSA' ? 'EN_PAUSA' : 'EN_CURSO',
+    estado: estadoDeFila(fila, actividad),
     fecha: fila?.fecha ?? null,
     hito: fila?.hito ?? null,
     version: id === PROYECTO_RESERVADO ? versionCorta(version008.version) : null, // solo [008]; la da la salud (el TABLERO no trae 12 hex)
@@ -144,6 +162,9 @@ function otrasFilas(tablero) {
 /** El despliegue de [008] que da la salud (dato), como un despliegue mas atribuido a Inversiones; solo para la etapa, nunca para la foto ni los eventos. */
 const despliegue008 = ({ desplegadoMs }) => (typeof desplegadoMs === 'number' && Number.isFinite(desplegadoMs) ? [{ ms: desplegadoMs, producto: PRODUCTO_008 }] : []);
 
+/** El despliegue ACTIVO de [009] (la carpeta del plist del recolector), atribuido a Cerebro; solo para la etapa. Una forma que no es `{ms}` de un instante valido es «sin dato». */
+const despliegueActivo009 = (activo) => (esObjeto(activo) && Number.isSafeInteger(activo.ms) && activo.ms > 0 ? [{ ms: activo.ms, producto: PRODUCTO_009 }] : []);
+
 /** Los items abiertos de la BANDEJA que llevan la marca dada (se mira el titulo CRUDO), o `null` («sin dato») si no hay marca. */
 const decideDe = (bandeja, marca) => (marca === null ? null : enteroAcotado(bandeja.filter((i) => marca.lleva(i.titulo)).length));
 
@@ -167,16 +188,20 @@ function ceoIdc(leidos, ahoraMs) {
  *   si `desplegadoMs` no es null, es la senal DESPLIEGUE (dato) de [008]; no entra a `leidos.despliegues`, que alimenta la foto y los eventos;
  *   `programadas` tiene la forma que documenta `monitor-programadas.mjs` (por omision, sin dato); `marcaDecide` es lo que da
  *   `crearMarcaDecide` (`marca-decide.mjs`), o `null` (por omision): sin marca no hay contador DECIDE ni eventos DECISION;
+ *   `ultimosCommits` (null por omision) es la lista del ULTIMO commit de main por carpeta, sin ventana (`ultimos-commits.mjs`): alimenta SOLO la etapa; sin ella, la etapa sale de los commits de 24 h;
+ *   `despliegueActivo` (null por omision) es `{ms, ...}` de la carpeta ACTIVA de [009] (`despliegues.mjs`, `leerDespliegueActivo`): alimenta SOLO la etapa de [009]; sin el (null, ausente o de otra forma) [009] queda sin despliegue, nunca con el mas nuevo de `leidos.despliegues`, que sigue alimentando los eventos y el contador `en_revision`;
  *   `tokens` es el campo ya armado por `tokens.mjs` (cifras, «calculando» o `null` = sin dato, por omision); aqui solo se pone
  * @returns {{monitor: object, historial: object[]}} `monitor.json` armado y congelado y los eventos del historial; validar y entregar es de `compuerta-monitor.mjs`
  */
-export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, tokens = null, version008 = null, ahoraMs }) {
+export function derivarMonitor({ leidos, tablero = [], programadas = PROGRAMADAS_SIN_DATO, marcaDecide = null, tokens = null, version008 = null, ultimosCommits = null, despliegueActivo = null, ahoraMs }) {
   const marca = typeof marcaDecide?.lleva === 'function' ? marcaDecide : null;
   const despliegues = leidos.despliegues ?? [];
   const salud = version008 ?? SIN_VERSION_008;
-  const paraEtapa = [...despliegues, ...despliegue008(salud)];
+  const paraContador = [...despliegues, ...despliegue008(salud)];
+  const paraEtapa = [...despliegueActivo009(despliegueActivo), ...despliegue008(salud)];
   const filaDe = (id) => tablero.find((f) => f.codigo === `[${id}]` && f.area !== 'INV') ?? null; // una fila INV no presta su fecha ni su hito a la fila de desarrollo (B-5)
-  const calculadas = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, despliegues: paraEtapa, version008: salud, ahoraMs }));
+  const ultimos = Array.isArray(ultimosCommits) ? ultimosCommits.filter((c) => c !== null && typeof c === 'object') : [];
+  const calculadas = LISTAS_MONITOR.proyecto.map((id) => filaDeDesarrollo(id, filaDe(id), { leidos, ultimosCommits: ultimos, despliegues: paraContador, paraEtapa, version008: salud, ahoraMs }));
   const desarrollo = calculadas.map((c) => c.fila);
   const proyectos = [...desarrollo, ...otrasFilas(tablero)].slice(0, MONITOR_PROYECTOS_MAX);
   const roles = rolesTrabajando(leidos, ahoraMs);

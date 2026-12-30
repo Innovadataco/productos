@@ -7,13 +7,14 @@
  * excepcion llega al resultado.
  */
 import { crearLectorGit } from './fuente-commits.mjs';
+import { crearUltimosCommits } from './ultimos-commits.mjs';
 import { guardarEstado } from './estado.mjs';
 import { entregar } from './entrega.mjs';
 import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
 import { cargarClaveUnion } from './clave-union.mjs';
 import fs from 'node:fs/promises';
-import { leerDespliegues, EXEC_REAL } from './despliegues.mjs';
+import { leerDespliegues, crearLectorDespliegueActivo, EXEC_REAL } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
 import { RE_DIRECCION, sesionLocalValida } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
@@ -157,8 +158,8 @@ async function guardarSesionesEn(dir, estado) {
  *   execFile?: Function, rutaPlutil?: string, rutaLaunchctl?: string}} datos
  *   `registrar` (solo el residente) recibe las lineas fijas de las fuentes, que sin el van a stderr; si se da, tambien
  *   queda en `deps.registrar` para la lectura de sesiones. Sin el, las `deps` son las de siempre (`principal.mjs`).
- *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y
- *   SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
+ *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y el despliegue activo, y
+ *   `estadisticas` (lstat por omision) para la hora de la carpeta activa; SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
  *   `leerTokens(ahoraMs, {roles, estado})` (solo el residente, que crea el contador de `tokens.mjs`): el campo `tokens` de `monitor.json`; sin el (corrida de
  *   una vez), `tokens` es `null` («sin dato»): una corrida de una vez no tiene memoria donde acumular el mes.
  *   El lector de programadas se crea aqui, una vez por proceso: su cache de 60 s vive tanto como las `deps`.
@@ -167,7 +168,7 @@ async function guardarSesionesEn(dir, estado) {
  *   `config.nombreDueno` (`--nombre-dueno`, `null` si falta): `deps.limpiaNombre` (o `null`) y `deps.avisoSinNombre` (`limpiaNombre === null`); el aviso de log
  *   NO sale de aqui, sino del arranque del programa (`principal.mjs`, `residente.mjs`).
  */
-export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, leerTokens, pedirSalud, resolverSalud }) {
+export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, estadisticas, leerTokens, pedirSalud, resolverSalud }) {
   const repos = {
     codigo: { ruta: config.repoCodigo, ref: REFERENCIAS.codigo },
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
@@ -181,6 +182,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
   return {
     git,
     leerCommits: crearLectorGit({ git, repos }),
+    // El ultimo commit de main por carpeta, sin ventana, solo para la etapa del monitor; se crea una vez por proceso: su memoria por punta de main vive tanto como las `deps`.
+    leerUltimosCommits: crearUltimosCommits({ git, repo: repos.codigo }),
     validarFoto,
     // La marca de decision de la BANDEJA (`--marca-decide`): la consume el monitor; nunca se registra ni se imprime.
     marcaDecide: config.marcaDecide ?? null,
@@ -191,6 +194,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     cacheHistorial: new Map(),
     ...(registrar === undefined ? {} : { registrar }),
     leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrar ?? registrarLinea }),
+    // El despliegue ACTIVO de [009] (la carpeta del plist del recolector en `--launchd`), solo para la etapa del monitor; se crea una vez por proceso: guarda su lectura 60 s.
+    leerDespliegueActivo: crearLectorDespliegueActivo({ launchd: config.launchd, ejecutables: config.ejecutables, estadisticas, execFile, rutaPlutil, registrar: registrar ?? registrarLinea }),
     leerEstadoSesiones: () => leerSesionesGuardadas(config.estado, config.integracionDetalle === true),
     guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),

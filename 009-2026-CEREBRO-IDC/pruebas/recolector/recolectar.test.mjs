@@ -358,7 +358,7 @@ test('recolectar: dependenciasReales ya no trae detectores y la compuerta nunca 
   await conTemporal(async (d) => {
     const esc = await montarEscenario(d);
     const base = dependenciasReales({ config: esc.config, validarFoto: simulado, git });
-    assert.deepEqual(Object.keys(base).sort(), ['avisoSinNombre', 'cacheHistorial', 'entregar', 'entregarMonitor', 'git', 'guardarEstado', 'guardarHistorial', 'guardarSesiones', 'leerCommits', 'leerDespliegues', 'leerEstadoSesiones', 'leerProgramadas', 'leerTablero', 'leerVersion008', 'limpiaNombre', 'marcaDecide', 'validarFoto']);
+    assert.deepEqual(Object.keys(base).sort(), ['avisoSinNombre', 'cacheHistorial', 'entregar', 'entregarMonitor', 'git', 'guardarEstado', 'guardarHistorial', 'guardarSesiones', 'leerCommits', 'leerDespliegueActivo', 'leerDespliegues', 'leerEstadoSesiones', 'leerProgramadas', 'leerTablero', 'leerUltimosCommits', 'leerVersion008', 'limpiaNombre', 'marcaDecide', 'validarFoto']);
     let llamado = 0;
     const deps = { ...base, detectar: () => { llamado += 1; return { ok: false }; } };
     assert.equal((await correr(esc, deps)).ok, true);

@@ -25,7 +25,15 @@ const leidos = (registros, commits = [], despliegues = []) => congelar({
   bandeja: [], historial: [], commits: { commits }, despliegues,
   sesiones: { registros, mensajes: [], actividad: {} },
 });
-const monitor = (registros, commits, despliegues) => derivarMonitor({ leidos: leidos(registros, commits, despliegues), ahoraMs: AHORA }).monitor;
+// Un despliegue de `inversiones` es el de la salud de [008] y uno de `cerebro` el ACTIVO de [009] (de ahi sale su etapa); la lista de eventos los lleva a los dos igual.
+const monitor = (registros, commits, despliegues = []) => {
+  const de = (producto) => despliegues.find((d) => d.producto === producto);
+  return derivarMonitor({
+    leidos: leidos(registros, commits, despliegues), ahoraMs: AHORA,
+    version008: de('inversiones') === undefined ? null : { version: '7f3a9c1d52be', desplegadoMs: de('inversiones').ms },
+    despliegueActivo: de('cerebro') === undefined ? null : { ms: de('cerebro').ms },
+  }).monitor;
+};
 const PRODUCTO = { '008': 'inversiones', '009': 'cerebro' };
 const fila = (m, id) => m.proyectos.find((p) => p.id === id);
 const valida = (m) => { const r = validarMonitor(JSON.stringify(m)); assert.equal(r.ok, true, r.codigo); };
@@ -51,9 +59,9 @@ for (const proyecto of ['008', '009']) {
 }
 
 test('corte de 60 min · una fila EN_PAUSA con commits de las ultimas 24 h queda EN_CURSO (ACTIVO por commits), y con ellos la etapa sigue siendo la ultima senal', () => {
-  // Arrange: [008] sin senal desde hace 60 min mas 1 ms, con un commit propio de hace 3 horas
+  // Arrange: [008] sin senal desde hace 60 min mas 1 ms, con un commit propio de hace 3 horas (posterior a su despliegue de hace 5)
   const commit = { repo: 'codigo', carpeta: '008-2026-INVERSIONES', autoSync: false, ms: AHORA - 3 * HORA_MS };
-  const m = monitor([registro('008', 'fabrica_inv', ACTIVO_MS + MS, { PLAN: AHORA - ACTIVO_MS - MS })], [commit]);
+  const m = monitor([registro('008', 'fabrica_inv', ACTIVO_MS + MS, { PLAN: AHORA - ACTIVO_MS - MS })], [commit], [{ ms: AHORA - 5 * HORA_MS, producto: 'inversiones' }]);
   // Assert
   assert.equal(fila(m, '008').estado, 'EN_CURSO');
   assert.equal(fila(m, '008').agentes, 0, 'el commit no es un agente');
@@ -84,9 +92,12 @@ test('corte de 60 min · el estado ACTIVO (de 2 a 60 min) y TRABAJANDO (menos de
   }
 });
 
-test('corte de 60 min · una senal del futuro (reloj atrasado) cuenta como de este instante: TRABAJANDO, hace_min 0, nunca negativo', () => {
+test('corte de 60 min · una senal del futuro (reloj atrasado): la sesion cuenta, pero un despliegue futuro NO da etapa (2c: antes daba hace_min 0); a la hora exacta, hace_min 0', () => {
   const m = monitor([registro('008', 'fabrica_inv', -MINUTO_MS, { CONSTRUYE: AHORA + MINUTO_MS })], [], [{ ms: AHORA + MINUTO_MS, producto: 'inversiones' }]);
-  assert.equal(fila(m, '008').etapa.hace_min, 0);
+  assert.deepEqual(fila(m, '008').etapa, { valor: null, origen: 'sin_dato', hace_min: null });
   assert.equal(fila(m, '008').estado, 'EN_CURSO');
   valida(m);
+  const exacto = monitor([], [], [{ ms: AHORA, producto: 'inversiones' }]);
+  assert.equal(fila(exacto, '008').etapa.hace_min, 0);
+  assert.equal(fila(exacto, '008').etapa.valor, 'DESPLIEGUE');
 });
