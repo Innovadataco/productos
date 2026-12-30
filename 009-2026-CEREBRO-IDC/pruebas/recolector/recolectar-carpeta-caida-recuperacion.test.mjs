@@ -95,7 +95,7 @@ function archivosBajo(dir) {
 const archivosDeSalida = (esc) => [...archivosBajo(esc.rutas.entrega), ...archivosBajo(esc.rutas.estado)];
 const llevaEn = (esc, texto, incluir) => archivosDeSalida(esc).filter((a) => incluir(a.ruta) && a.bytes.includes(texto)).map((a) => path.relative(path.dirname(esc.rutas.estado), a.ruta));
 const lleva = (esc, texto) => llevaEn(esc, texto, () => true);
-/** Todos los archivos MENOS `estado/estado.json` (ver el hallazgo abierto en `recuperacion`). */
+/** Todos los archivos MENOS `estado/estado.json` (ver lo que guarda `estado.json`, mas abajo). */
 const llevaSalvoEstadoJson = (esc, texto) => llevaEn(esc, texto, (ruta) => ruta !== path.join(esc.rutas.estado, 'estado.json'));
 const leerJson = (esc, ...partes) => JSON.parse(fs.readFileSync(path.join(...partes), 'utf8'));
 const eventosDeHistorial = (esc) => {
@@ -137,13 +137,12 @@ function verificarValida(c, etiqueta) {
 }
 
 /**
- * HALLAZGO ABIERTO (no es de la recuperacion: pasa con git sano y sin ninguna falla). `estado.json` (carpeta de estado, modo 700, no se sirve) guarda el `texto` de los
- * eventos COMMIT de la foto (`derivar.mjs`, `eventosCommit`: el estado conserva «solo lo que ya llevaba la foto de eventos» antes de que `foto.mjs` lo ponga en `null`), y el evento
- * de un commit de [008] y [009] se agrupa por su PRIMERA carpeta (008, producto `inversiones`) con el asunto en claro. Esta funcion fija el hecho tal cual es: la marca solo esta en
- * `estado.json`, solo en el `texto` de UN evento de producto `inversiones` y en ningun evento de 009. Si Fabrica decide que ese asunto no se guarda, esta funcion se cambia por
- * `assert.deepEqual(lleva(esc, MARCA), [])` y la prueba exige la ausencia total.
+ * Lo que `estado.json` guarda (pasa con git sano y sin ninguna falla; la carpeta de estado es privada y no se sirve): el `texto` de los eventos COMMIT de la foto
+ * (`derivar.mjs`, `eventosCommit`), antes de que `foto.mjs` lo ponga en `null`. Un commit de [008] y [009] se agrupa por su primera carpeta (008, producto `inversiones`)
+ * y su evento conserva el asunto. Esta funcion fija ese hecho tal cual es: la marca esta solo en `estado.json`, solo en el `texto` de UN evento de producto `inversiones`
+ * y en ningun evento de 009. Si se decide dejar de guardarlo, esta funcion se cambia por `assert.deepEqual(lleva(esc, MARCA), [])`.
  */
-function verificarHallazgoEstadoJson(c) {
+function verificarEstadoJsonGuardado(c) {
   const conMarca = c.estado.eventos.filter((e) => JSON.stringify(e).includes(MARCA));
   assert.equal(conMarca.length, 1, 'la marca esta en UN solo evento del estado');
   assert.equal(conMarca[0].producto, 'inversiones');
@@ -199,7 +198,7 @@ async function recuperacion(d, { gitFallado, verificarFalla }) {
   assert.deepEqual(haceDe(n1, '010'), [ms(HACE.de010)]);
   for (const e of [...comitsDe(n1, '008'), ...comitsDe(n1, '009'), ...comitsDe(n1, '010'), ...comitsDe(n1, '002')]) assert.equal(e.titulo, null, 'ningun evento COMMIT lleva titulo');
   for (const marca of [MARCA, FRAGMENTO_MARCA]) assert.deepEqual(llevaSalvoEstadoJson(esc, marca), [], `N+1: "${marca}" no esta en la entrega, el historial ni los demas archivos del estado`);
-  verificarHallazgoEstadoJson(n1);
+  verificarEstadoJsonGuardado(n1);
   assert.equal(commitsDeHistorial(n1, '008').length, 0, 'N+1: [008] no entra al historial');
   assert.equal(commitsDeHistorial(n1, '009').filter((e) => e.ms === hace(HACE.de008y009)).length, 1, 'N+1: el commit de 008+009 entra al historial UNA vez, como evento de 009');
   assert.equal(commitsDeHistorial(n1, '009').find((e) => e.ms === hace(HACE.de008y009)).titulo, null, 'N+1: ... sin titulo');
@@ -216,7 +215,7 @@ async function recuperacion(d, { gitFallado, verificarFalla }) {
   assert.deepEqual(n2.historial, n1.historial, 'N+2: el historial no cambia (sin duplicados)');
   assert.deepEqual(n2.historial.map((e) => JSON.stringify(e)), [...new Set(n2.historial.map((e) => JSON.stringify(e)))], 'N+2: ningun evento repetido en el historial');
   for (const marca of [MARCA, FRAGMENTO_MARCA]) assert.deepEqual(llevaSalvoEstadoJson(esc, marca), [], `N+2: "${marca}" no esta en la entrega, el historial ni los demas archivos del estado`);
-  verificarHallazgoEstadoJson(n2);
+  verificarEstadoJsonGuardado(n2);
 }
 
 test('(F5-1) cae SOLO la consulta de la carpeta de [008] en la lectura N: el repo se omite con UN aviso y la punta vieja; la lectura sana siguiente trae cada commit omitido UNA vez, sin la marca, y la tercera no repite nada', async () => {
