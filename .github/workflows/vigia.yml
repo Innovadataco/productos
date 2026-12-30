@@ -1,0 +1,111 @@
+# ==========================================================================
+# CI del producto 010 (VIGÍA SOCIAL). Archivo propio de 010: no edita los
+# workflows de PI, BI, Inversiones ni Cerebro. Modelos: cerebro.yml (patrón
+# sentinel) e inv.yml (job de la app, aquí sin PostgreSQL ni Prisma).
+#
+#  - `vigia-gate` y `frontera-010-main` (vigia-frontera.yml) están pensados como
+#    checks OBLIGATORIOS del ruleset «Gate CI - main»: tienen que reportar
+#    resultado en TODO PR a main, también en los de otros productos.
+#  - Por eso `pull_request` va SIN filtro de rutas ni de ramas: con `paths`,
+#    un PR que no toque 010 no dispararía el workflow, el check obligatorio
+#    quedaría pendiente y el PR no podría entrar.
+#    El filtro por rama va dentro de cada job (`if:`): en un PR que no es de
+#    `work/vigia-*` los jobs se saltan y reportan «skipped»; un PR de PI nunca ve un rojo de 010.
+#  - El `push` a main sí lleva `paths`: ahí no hay check obligatorio.
+#  - `vigia-gate` exige `success` en todos sus jobs: cuando la compuerta corre,
+#    sus jobs comparten su condición, así que un job saltado es un error.
+#  - La app instala solo desde el lockfile (`npm ci`); sin base de datos.
+#  - Permisos de solo lectura, sin credenciales persistidas, valores por env.
+# ==========================================================================
+name: vigia
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "010-2026-VIGIA-SOCIAL/**"
+      - ".github/workflows/vigia.yml"
+      - ".github/workflows/vigia-frontera.yml"
+      - ".github/workflows/verificar-base-pr.yml"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vigia-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # Candado: el repo es PÚBLICO; ningún dato real (extractos, capturas, volcados, llaves) entra.
+  candado-datos-reales-010:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'work/vigia-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Historia completa: en un PR el candado revisa todos sus commits, no solo la punta.
+          fetch-depth: 0
+      - name: Prueba por mutación del candado
+        run: bash 010-2026-VIGIA-SOCIAL/scripts/ci/candado-datos-reales.test.sh
+      - name: Sin datos reales versionados
+        env:
+          # Solo viene en pull_request; en push queda vacía y no hay rango.
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE_REF" ]]; then
+            export CANDADO_RANGO="origin/$BASE_REF...HEAD"
+          fi
+          bash 010-2026-VIGIA-SOCIAL/scripts/ci/candado-datos-reales.sh
+
+  # La app de 010 (Next.js): tipos, lint, pruebas con cobertura y build.
+  app-010:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'work/vigia-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: 010-2026-VIGIA-SOCIAL
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: 010-2026-VIGIA-SOCIAL/.nvmrc
+          cache: npm
+          cache-dependency-path: 010-2026-VIGIA-SOCIAL/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Tipos
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Pruebas con cobertura
+        run: npm run test:cobertura
+      - name: Build
+        run: npm run build
+
+  # Compuerta (check obligatorio). Solo evalúa en push o en PR de ramas work/vigia-*;
+  # en el resto se salta y reporta «skipped».
+  vigia-gate:
+    if: always() && (github.event_name == 'push' || startsWith(github.head_ref, 'work/vigia-'))
+    needs: [candado-datos-reales-010, app-010]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Exigir éxito en todos los jobs
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          [[ -n "${RESULTADOS// /}" ]] || { echo "❌ vigia-gate: sin resultados"; exit 1; }
+          for r in $RESULTADOS; do
+            [[ "$r" == success ]] || { echo "❌ vigia-gate: un job terminó en «$r»"; exit 1; }
+          done
+          echo "✅ vigia-gate: todos los jobs pasaron"
