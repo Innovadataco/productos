@@ -14,6 +14,9 @@
  * Fecha (correccion): `fecha` es la PRIMERA fecha `dd-mm[ hh:mm]`/`dd-mes` de la celda Estado, abra o no la celda (una cifra como «3-4 veces» no cuenta).
  * La fila [008] puede llevar el campo INTERNO `produccion: {hex, desdeMs}` (`produccionDe`): solo confirma la hora del despliegue en la linea base de
  * `version-008.mjs`; no es un campo del monitor (`monitor.mjs` publica solo campos explicitos).
+ * Fase y siguiente (monitor-6): `fase` sale del COMIENZO de la celda Estado y `siguiente` del COMIENZO de la celda «Proximo hito»; cada uno se REARMA con el codigo en una forma cerrada
+ * («Arranque», «Fase X», «Fase X en construccion», «Arranque · fase X», «Arranque · fase X en construccion»; «PR n», «PR n de la fase X») o es null, y lo que siga en la celda no pasa.
+ * Una fila INV lleva null en ambos. El separador entre «Arranque» y «fase» admite cualquier signo no alfanumerico y siempre sale como « · ».
  * La version de [008] NO se lee de aqui: el TABLERO escribe «en produccion» con 8 hex y el contrato pide 12 (la da la salud).
  */
 import { abrirRegular } from './lectura.mjs';
@@ -215,7 +218,8 @@ function filaDe(celdas, col, hoy, ahoraMs) {
  * @param {unknown} texto el TABLERO.md
  * @param {{ahoraMs?: number, conLinea?: boolean}} [opciones] `ahoraMs` da el anio de las fechas `dd-mes` (el de Bogota); con `conLinea` cada fila lleva ademas el campo INTERNO
  *   `linea` (el texto crudo de su linea del archivo, solo para emparejarla con la de main en `fecha-tablero.mjs`: nunca se publica ni sale de `leerTablero`)
- * @returns {Array<{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null}>} hasta `TOPE_TABLERO_FILAS`, en el orden del archivo
+ * @returns {Array<{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null, fase: string|null, siguiente: string|null}>} hasta `TOPE_TABLERO_FILAS`, en el orden del archivo
+ *   (`fase` y `siguiente`: la forma cerrada rearmada, o null; la fila [008] puede traer ademas el campo interno `produccion`, y con `conLinea` el interno `linea`)
  */
 export function parsearTablero(texto, { ahoraMs = Date.now(), conLinea = false } = {}) {
   if (typeof texto !== 'string') return [];

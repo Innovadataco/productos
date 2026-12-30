@@ -73,8 +73,9 @@ test('un monitor-6 sin alguno de los tres campos es CAMPO; con un campo de mas, 
 });
 
 // ---- dueno ----
-test('dueno: los cuatro de la lista cerrada y null pasan en las filas de desarrollo', () => {
-  for (const d of [...DUENOS, null]) assert.equal(codigo(enProyecto('009', () => ({ dueno: d }))), 'OK', String(d));
+test('dueno: los cuatro de la lista cerrada existen y, en una fila de desarrollo, solo pasa el dueno de su id (el cruce completo esta en monitor6-dueno-id.test.mjs)', () => {
+  assert.equal(codigo(enProyecto('009', () => ({ dueno: DUENO_DE_PROYECTO['009'] }))), 'OK');
+  for (const d of [...DUENOS, null].filter((x) => x !== DUENO_DE_PROYECTO['009'])) assert.equal(codigo(enProyecto('009', () => ({ dueno: d }))), 'CONDICION', String(d));
 });
 
 test('dueno: cualquier otro texto es LISTA (variantes de mayuscula y tilde, nombres, montos, rutas, HTML); un valor que no es texto, TIPO', () => {

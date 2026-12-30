@@ -13,7 +13,7 @@ import {
   MONITOR_PROYECTOS_MAX, MONITOR_PROGRAMADAS_MAX, MONITOR_PULSO_LARGO, HISTORIAL_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, PROYECTO_RESERVADO,
   LISTAS_MONITOR, ETAPAS_INFERIDAS, ETAPAS_DATO, RANGOS_MONITOR, RE_ETIQUETA_INV, TOKENS_HORAS, TOKENS_DIAS_MIN, TOKENS_DIAS_MAX, TOKENS_CLASES,
   TOKENS_POR_ROL_DIAS, TOKENS_UMBRAL_MIN, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX, TOKENS_MINUTOS, FAMILIAS_AHORA, RE_TITULO_ALERTA, TITULO_DESPLIEGUE, TITULO_FIJO,
-  PROYECTOS_CON_ETAPA, MONITOR_TOPE_FASE, MONITOR_TOPE_SIGUIENTE,
+  PROYECTOS_CON_ETAPA, MONITOR_TOPE_FASE, MONITOR_TOPE_SIGUIENTE, DUENO_DE_PROYECTO,
 } from './monitor-esquema.mjs';
 
 /** Códigos de rechazo (los de la foto, sin COHERENCIA: aquí las reglas cruzadas son CONDICION). */
@@ -85,9 +85,13 @@ function revisarEtapa({ id, etapa }) {
   if (!sinDato && LISTAS_MONITOR.proyecto.includes(id) && !PROYECTOS_CON_ETAPA.includes(id)) rechazar('CONDICION');
 }
 
-/** monitor-6: `dueno`, `fase` y `siguiente` son solo de las filas de desarrollo; en cualquier otra fila (otras del TABLERO, INV) van en null. */
+/**
+ * monitor-6: `dueno`, `fase` y `siguiente` son solo de las filas de desarrollo; en cualquier otra fila (otras del TABLERO, INV) van en null.
+ * El `dueno` va ATADO al id: el mapa fijo `DUENO_DE_PROYECTO` decide (una fila de desarrollo con el dueño de otra o con null es CONDICION; sin dueño en el mapa, null).
+ */
 function revisarSoloDesarrollo({ id, dueno, fase, siguiente }) {
-  if (!LISTAS_MONITOR.proyecto.includes(id) && (dueno !== null || fase !== null || siguiente !== null)) rechazar('CONDICION');
+  if (dueno !== (Object.hasOwn(DUENO_DE_PROYECTO, id) ? DUENO_DE_PROYECTO[id] : null)) rechazar('CONDICION');
+  if (!LISTAS_MONITOR.proyecto.includes(id) && (fase !== null || siguiente !== null)) rechazar('CONDICION');
 }
 
 /** La línea «ahora»: un objetivo exige herramienta y no nombra a [008]; en [008] el objetivo es siempre null. */

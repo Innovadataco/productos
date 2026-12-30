@@ -7,13 +7,16 @@ import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 import { leerTokens } from './tokens-lectura.mjs';
 
 /**
- * Lógica pura del Mapa vivo (contrato `monitor-5`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * Lógica pura del Mapa vivo (contrato `monitor-6`): lectura tolerante, etapas, bandas por área, tira de 24 h y
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
 
-/** Motivo con el que `leerMonitor` rechaza un `monitor.json` de otro esquema (p. ej. `monitor-5`); la página lo reconoce para avisar con claridad. */
+/** Motivo con el que `leerMonitor` rechaza un `monitor.json` que TRAE `esquema` y es otro (p. ej. `monitor-5`); la página lo reconoce para avisar con claridad. */
 export const MOTIVO_ESQUEMA_DISTINTO = 'esquema distinto';
+
+/** Motivo genérico de lectura: un cuerpo que no es JSON, no es un objeto o no trae `esquema` (no es «otro esquema»: no se sabe qué es). La página muestra su aviso genérico. */
+const MOTIVO_NO_ES_JSON = 'no es JSON';
 
 /** Tope de `monitor.json`: 256 KiB (contrato). */
 export const TOPE_MONITOR_BYTES = 256 * 2 ** 10;
@@ -180,8 +183,10 @@ export function leerMonitor(entrada) {
   if (typeof entrada !== 'string' || entrada === '') return { ok: false, motivo: 'vacío' };
   if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
   let o;
-  try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
-  if (!esObjeto(o) || o.esquema !== MONITOR_VERSION) return { ok: false, motivo: MOTIVO_ESQUEMA_DISTINTO };
+  try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: MOTIVO_NO_ES_JSON }; }
+  // «Esquema distinto» solo si `esquema` existe y es otro valor; null, un arreglo, un primitivo o un objeto sin `esquema` son una lectura que no sirve, no otro esquema.
+  if (!esObjeto(o) || !Object.hasOwn(o, 'esquema')) return { ok: false, motivo: MOTIVO_NO_ES_JSON };
+  if (o.esquema !== MONITOR_VERSION) return { ok: false, motivo: MOTIVO_ESQUEMA_DISTINTO };
   if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
   const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
   // `programadas` null = «sin dato» (la fuente no se leyó); [] = leída y sin tareas.
