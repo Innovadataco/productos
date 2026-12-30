@@ -1,6 +1,6 @@
 # INSTRUCTIVO-REPLICA-006.md · Activación de la réplica read-only de PI en BI v2
 
-> Para Jelkin Zair Carrillo Franco · ejecutar en el VPS (pi-vps).
+> Para el dueño de IDC · ejecutar en el VPS (pi-vps).
 > Sin valores de contraseñas en este documento — solo NOMBRES de variables.
 > Los valores viven en el gestor de contraseñas IDC y en `.env.bi.production`
 > (permisos 600, fuera de git) — ver `INVENTARIO-DE-SECRETOS.md` del repo de gestión.

@@ -2,7 +2,7 @@
 
 > **Este documento es LEY.** Toda decisión técnica, de diseño o de operación se somete a esta constitución. Si una tarea la contradice, se consulta ANTES de proceder.
 > **Origen:** adaptada de la constitución de BI v1 (Producto 005) + decisiones del dueño del producto (Jelkin) fijadas el 2026-09-01. BI v1 queda intacto solo como referencia/cantera; no se repara pieza por pieza.
-> **Autor:** CEO IDC · **Aprobado por:** Jelkin Zair Carrillo Franco · **F3C:** 2026-09-01
+> **Autor:** CEO IDC · **Aprobado por:** el dueño de IDC · **F3C:** 2026-09-01
 
 ---
 
@@ -59,7 +59,7 @@ Las sesiones que trabajan en BI v2 **no comparten contexto ni memoria**. Cada un
 
 | Rol | Escribe | **NUNCA escribe** |
 |---|---|---|
-| **Jelkin Zair Carrillo Franco** | Decisiones de negocio · plata · legal · prioridad · valida en pruebas · ejecuta secretos y deploy a producción | — |
+| **el dueño de IDC** | Decisiones de negocio · plata · legal · prioridad · valida en pruebas · ejecuta secretos y deploy a producción | — |
 | **CEO** | BRIEFS · directrices a Fábrica y Calidad · `ESTADO.md` · actas de mesa estratégica | INSTRUCTIVOS · prompts para Desarrollo · specs · código |
 | **Fábrica** | INSTRUCTIVOS · prompts para Desarrollo · reportes al CEO · auditoría spec+plan | BRIEFS · specs · código de producto |
 | **Desarrollo** | SPECS con Spec Kit · código de producto · señales cortas | Briefs · instructivos · deploy |
@@ -272,6 +272,6 @@ Cada enmienda:
 | **Versión** | v1.0 |
 | **F3C** | 2026-09-01 (COT) |
 | **Autor** | CEO IDC |
-| **Aprobado por** | Jelkin Zair Carrillo Franco |
+| **Aprobado por** | el dueño de IDC |
 | **Fuente** | Constitución BI v1 (005) adaptada + decisiones del dueño (dominio, stack, 1 modelo, eliminación de Superset/Vanna/jurado) |
 | **Estado** | 🟢 Vigente · vinculante para todos los roles BI v2 |

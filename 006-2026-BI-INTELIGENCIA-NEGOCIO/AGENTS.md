@@ -329,5 +329,5 @@ Si detectas un error tuyo · asúmelo abiertamente en `03-EJECUCION/04-INCIDENCI
 | **Versión** | v1.0 |
 | **Fecha** | 2026-09-01 |
 | **Autor** | CEO IDC (mediante instructivo · Desarrollo revisará) |
-| **Aprobado** | Jelkin Zair Carrillo Franco |
+| **Aprobado** | el dueño de IDC |
 | **Estado** | 🟢 Vigente |
