@@ -1,5 +1,5 @@
 /**
- * `monitor.json` (contrato `monitor-5`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
+ * `monitor.json` (contrato `monitor-6`, MONITOR-CONTRATO.md): derivacion PURA, sin disco ni reloj, de lo que ya leyo
  * la corrida (`leidos`) y de las filas del TABLERO opcional. No amplia `cerebro-2` ni toca la foto.
  *
  * Que sale: las filas de proyecto (los seis de desarrollo siempre: 002, 006, 007, 008, 009 y 010 Vigia Social; el resto, del TABLERO) con estado, etapa y su
@@ -11,6 +11,9 @@
  * es solo el respaldo si no hay TABLERO o no esta la fila, y sigue alimentando «ahora», `agentes` y los contadores. La ETAPA mira ademas el ultimo commit de main por carpeta, sin ventana,
  * y el «ultimo despliegue» de [009] es el ACTIVO (la carpeta del plist del recolector, `despliegueActivo`), no el mas nuevo de `leidos.despliegues`: sin el, [009] queda sin despliegue.
  * [010] Vigia Social no tiene despliegue ni producto en la foto: su etapa es SIN_DATO hasta su primer commit en main y despues INTEGRA; queda fuera de los eventos y del pulso.
+ * monitor-6: cada fila de desarrollo lleva ademas `dueno` (del mapa fijo `DUENO_DE_PROYECTO`, nunca del TABLERO), `fase` y `siguiente` (rearmados por `fuente-tablero.mjs` con formas cerradas
+ * a partir del COMIENZO de las celdas Estado y Proximo hito; lo demas de la celda no sale). Las demas filas (otras del TABLERO, INV) llevan los tres en null. Con etapa SIN_DATO y una `fase`, el dato
+ * queda en la fila (la pagina muestra la fase en lugar de «SIN DATO»); la etapa no se inventa. `fecha` es la que dejo `fecha-tablero.mjs` (blame de main de ODIN; sin blame, la de la celda).
  * Nunca el cuerpo de un mensaje, un sha, una ruta ni un id de sesion. Todo texto pasa por `enmascararTexto`.
  *
  * [008]: su objetivo es siempre null y su titulo de proyecto es fijo; los titulos de eventos y mensajes de 008 o de
@@ -27,7 +30,7 @@ import { congelar } from './resultado.mjs';
 import { ACTIVO_MS, MINUTO_MS, ROLES, NOMBRE_ROL } from './constantes.mjs';
 import {
   TITULO_FIJO, MONITOR_VERSION, FAMILIAS_AHORA, MONITOR_PROYECTOS_MAX, MONITOR_ENTERO_MAX, MONITOR_TRABAJANDO_ROLES_MAX,
-  ETAPA_VIGENTE_MIN, RE_VERSION_CORTA, LISTAS_MONITOR, PROYECTO_RESERVADO,
+  ETAPA_VIGENTE_MIN, RE_VERSION_CORTA, LISTAS_MONITOR, PROYECTO_RESERVADO, DUENO_DE_PROYECTO, RE_FASE, RE_SIGUIENTE,
 } from '../sitio/esquema/monitor-esquema.mjs';
 import { generada } from './tiempo.mjs';
 import { RE_ETIQUETA_INV } from './etiqueta-inv.mjs';
@@ -56,6 +59,9 @@ function rolesTrabajando(leidos, ahoraMs) {
   const activos = new Set(leidos.sesiones.registros.filter((r) => estadoRol(r.ms, ahoraMs) === 'TRABAJANDO').map((r) => r.rol));
   return ROLES.filter((rol) => activos.has(rol) || estadoRol(actividad[rol], ahoraMs) === 'TRABAJANDO');
 }
+
+/** @returns {string|null} el valor si es un texto con la forma cerrada `re` (anclada); si no, `null` */
+const formaCerrada = (valor, re) => (typeof valor === 'string' && re.test(valor) ? valor : null);
 
 /** La version corta de [008] (12 hex) que da la salud; si no tiene esa forma, `null`. */
 const versionCorta = (v) => (typeof v === 'string' && RE_VERSION_CORTA.test(v) ? v : null);
@@ -113,6 +119,9 @@ function filaDeDesarrollo(id, fila, { leidos, ultimosCommits, despliegues, paraE
     fecha: fila?.fecha ?? null,
     hito: fila?.hito ?? null,
     version: id === PROYECTO_RESERVADO ? versionCorta(version008.version) : null, // solo [008]; la da la salud (el TABLERO no trae 12 hex)
+    dueno: DUENO_DE_PROYECTO[id] ?? null, // monitor-6: del mapa fijo en codigo, nunca del TABLERO
+    fase: formaCerrada(fila?.fase, RE_FASE), // monitor-6: ya rearmada por el parser; aqui se vuelve a exigir la forma (una fila armada a mano no puede colar texto)
+    siguiente: formaCerrada(fila?.siguiente, RE_SIGUIENTE),
     agentes: registros.filter((r) => estadoRol(r.ms, ahoraMs) !== 'EN_PAUSA').length,
     etapa: etapaConEdad(etapa),
     ahora: lineaAhora(registros, id, ahoraMs),
@@ -139,6 +148,9 @@ function filaDelTablero(fila, n) {
     fecha: fila.area === 'INV' ? null : fila.fecha, // una fila INV no publica fechas: son planes privados (B-5)
     hito: fila.area === 'INV' ? null : (fila.hito ?? null),
     version: null,
+    dueno: null, // monitor-6: solo las filas de desarrollo llevan dueno, fase y siguiente
+    fase: null,
+    siguiente: null,
     agentes: 0,
     etapa: SIN_ETAPA,
     ahora: null,

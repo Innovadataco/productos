@@ -1,5 +1,5 @@
 {
- "esquema": "monitor-5",
+ "esquema": "monitor-6",
  "generado": "2026-12-17T23:59:00-05:00",
  "contadores": {
   "trabajando": 2,
@@ -27,6 +27,9 @@
    "fecha": "2026-12-13",
    "hito": "2026-12-20",
    "version": null,
+   "dueno": "Fábrica PI",
+   "fase": "Arranque · fase A",
+   "siguiente": "PR 2 de la fase A",
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -44,6 +47,9 @@
    "fecha": "2026-12-11",
    "hito": null,
    "version": null,
+   "dueno": "Fábrica PI",
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -61,6 +67,9 @@
    "fecha": "2026-10-26",
    "hito": null,
    "version": null,
+   "dueno": "Fábrica PI",
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -78,6 +87,9 @@
    "fecha": "2026-12-17",
    "hito": "2026-12-18",
    "version": "3f9d2c7a41be",
+   "dueno": "Fábrica Inv",
+   "fase": "Fase B",
+   "siguiente": "PR 7",
    "agentes": 2,
    "etapa": {
     "valor": "CONSTRUYE",
@@ -100,6 +112,9 @@
    "fecha": "2026-12-17",
    "hito": "2026-12-19",
    "version": null,
+   "dueno": "Fábrica Cerebro",
+   "fase": "Fase C en construcción",
+   "siguiente": "PR 4 de la fase C",
    "agentes": 2,
    "etapa": {
     "valor": "REVISION",
@@ -122,6 +137,9 @@
    "fecha": "2026-12-13",
    "hito": null,
    "version": null,
+   "dueno": null,
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -139,6 +157,9 @@
    "fecha": "2026-12-15",
    "hito": "2026-12-22",
    "version": null,
+   "dueno": null,
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -156,6 +177,9 @@
    "fecha": "2026-12-09",
    "hito": null,
    "version": null,
+   "dueno": null,
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -173,6 +197,9 @@
    "fecha": "2026-12-17",
    "hito": "2026-12-24",
    "version": null,
+   "dueno": null,
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -190,6 +217,9 @@
    "fecha": null,
    "hito": null,
    "version": null,
+   "dueno": null,
+   "fase": null,
+   "siguiente": null,
    "agentes": 0,
    "etapa": {
     "valor": null,
@@ -223,7 +253,7 @@
   {
    "id": "e02",
    "hace_min": 3,
-   "proyecto": "008",
+   "proyecto": null,
    "tipo": "SESION_MSG",
    "titulo": null,
    "de": "Fábrica Inv",
@@ -263,7 +293,7 @@
   {
    "id": "e06",
    "hace_min": 40,
-   "proyecto": "008",
+   "proyecto": null,
    "tipo": "DESPLIEGUE",
    "titulo": "Despliegue verificado",
    "de": null,
@@ -273,7 +303,7 @@
   {
    "id": "e07",
    "hace_min": 95,
-   "proyecto": "i2",
+   "proyecto": null,
    "tipo": "TAREA",
    "titulo": null,
    "de": null,
@@ -283,7 +313,7 @@
   {
    "id": "e08",
    "hace_min": 400,
-   "proyecto": "c5",
+   "proyecto": null,
    "tipo": "DECISION",
    "titulo": null,
    "de": null,

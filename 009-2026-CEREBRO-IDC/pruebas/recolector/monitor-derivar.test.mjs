@@ -42,7 +42,7 @@ const TABLERO = [
 
 test('sin datos: los seis proyectos de desarrollo en pausa, sin etapa ni linea ahora, contadores en cero (DECIDE y programadas sin dato) y listas vacias', () => {
   const m = derivar();
-  assert.equal(m.esquema, 'monitor-5');
+  assert.equal(m.esquema, 'monitor-6');
   assert.equal(m.tokens, null, 'sin lector de tokens: sin dato, nunca ceros');
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', '010']);
   for (const p of m.proyectos) {
@@ -136,8 +136,10 @@ test('[008]: objetivo siempre null y titulo fijo; la etapa (INTEGRA por su commi
   }, [], CON_MARCA);
   const p = fila(r.monitor, '008');
   assert.deepEqual([p.ahora, p.etapa], [{ rol: 'Desarrollo Inv', herramienta: 'Agent', objetivo: null, origen: 'dato' }, { valor: 'INTEGRA', origen: 'dato', hace_min: 5 }]);
-  const de008 = r.monitor.eventos.filter((e) => e.proyecto === '008');
-  assert.deepEqual(de008.map((e) => [e.tipo, e.titulo, e.de, e.para]), [['SESION_MSG', null, 'Fábrica Inv', 'Líder de Fábrica'], ['COMMIT', null, null, null]]);
+  // monitor-6: `eventos[].proyecto` es de la lista publica (008 queda fuera): los eventos de [008] salen con proyecto null (y sin titulo, de ni para de otro proyecto)
+  assert.equal(r.monitor.eventos.some((e) => e.proyecto === '008'), false);
+  const sinProyecto = r.monitor.eventos.filter((e) => e.proyecto === null);
+  assert.deepEqual(sinProyecto.map((e) => [e.tipo, e.titulo, e.de, e.para]), [['MENSAJE', null, 'Líder de Fábrica', 'Fábrica Cerebro'], ['SESION_MSG', null, 'Fábrica Inv', 'Líder de Fábrica'], ['COMMIT', null, null, null]], 'el mensaje que solo nombra 008 en su titulo tampoco tiene proyecto');
   assert.deepEqual(r.monitor.eventos.map((e) => e.titulo).filter((t) => t !== null), [], 'monitor.json no lleva titulos de commit ni de mensaje');
   assert.deepEqual(r.historial.map((e) => e.titulo).filter((t) => t !== null).sort(), ['Mensaje limpio', 'cambio inventado'], 'el historial (privado) si, sin los de 008 ni Inversiones');
   assert.ok(r.historial.every((e) => e.proyecto !== '008' && e.rol !== 'fabrica_inv' && e.rol !== 'desarrollo_inv'));

@@ -45,8 +45,8 @@ const RE_FECHA_HORA_G = new RegExp(RE_FECHA_HORA.source, 'g');
 const RE_FECHA_HORA_FINAL = new RegExp(`${RE_FECHA_HORA.source}$`);
 const RE_INVISIBLES = /[\p{Cc}\p{Cf}]/gu;
 const RE_008 = /(?<![0-9])008(?![0-9])/;
-const CAMPOS = ['area', 'titulo', 'estado', 'fecha'];
-const NOMBRES = { area: ['area'], titulo: ['iniciativa'], estado: ['estado'], fecha: ['fecha'] };
+const CAMPOS = ['area', 'titulo', 'estado', 'fecha', 'siguiente'];
+const NOMBRES = { area: ['area'], titulo: ['iniciativa'], estado: ['estado'], fecha: ['fecha'], siguiente: ['proximo hito'] };
 const AREAS = ['IDC', 'CGR', 'INV'];
 /** Un area que no es de la lista no hereda el titulo publico de IDC: va a CGR, que sale sin titulo (lista blanca de `monitor.mjs`). */
 const AREA_DESCONOCIDA = 'CGR';
@@ -166,7 +166,35 @@ function fechaHoraDeProduccion(antes, despues) {
   return [...segmento.matchAll(RE_FECHA_HORA_G)].at(-1) ?? null;
 }
 
-/** @returns {{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null}|null} la fila de datos; `null` si no se entiende */
+/** Cuanto del COMIENZO de una celda se mira para `fase` y `siguiente` (las formas cerradas miden menos de 40): el resto de la celda, por largo que sea, ni se normaliza. */
+const COMIENZO_MAX = 120;
+const SEPARADOR_FASE = '[^a-z0-9]+';
+const CONSTRUCCION = '(\\s+en\\s+construccion)?';
+/**
+ * La `fase` desde el COMIENZO de la celda Estado (ya sin tildes ni mayusculas): «arranque», «fase X», «fase X en construccion», «arranque · fase X» y «arranque · fase X en
+ * construccion», X de a a f, con limite de palabra al final («fase ab» y «arranque2» no son formas). Lo que siga en la celda se ignora.
+ */
+const RE_FASE_CELDA = new RegExp(`^(?:(arranque)(?:${SEPARADOR_FASE}fase\\s+([a-f])${CONSTRUCCION})?|fase\\s+([a-f])${CONSTRUCCION})(?![a-z0-9_])`);
+/** El `siguiente` desde el COMIENZO de la celda «Proximo hito»: «pr n» o «pr n de la fase x» (n de 1 a 9999), con limite de palabra. */
+const RE_SIGUIENTE_CELDA = /^pr\s+([1-9][0-9]{0,3})(?:\s+de\s+la\s+fase\s+([a-f]))?(?![a-z0-9_])/;
+
+/**
+ * @returns {string|null} la fase REARMADA con el codigo (nunca copiada de la celda): una de las cinco formas cerradas de `RE_FASE`, o `null` si la celda no abre con una
+ */
+function faseDe(celda) {
+  const m = RE_FASE_CELDA.exec(sinTildes(celda.slice(0, COMIENZO_MAX)));
+  if (m === null) return null;
+  if (m[1] === undefined) return `Fase ${m[4].toUpperCase()}${m[5] === undefined ? '' : ' en construcción'}`;
+  return m[2] === undefined ? 'Arranque' : `Arranque · fase ${m[2].toUpperCase()}${m[3] === undefined ? '' : ' en construcción'}`;
+}
+
+/** @returns {string|null} el siguiente REARMADO («PR n» o «PR n de la fase X»), o `null` si la celda no abre con una de esas formas */
+function siguienteDe(celda) {
+  const m = RE_SIGUIENTE_CELDA.exec(sinTildes(celda.slice(0, COMIENZO_MAX)));
+  return m === null ? null : `PR ${m[1]}${m[2] === undefined ? '' : ` de la fase ${m[2].toUpperCase()}`}`;
+}
+
+/** @returns {{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null, fase: string|null, siguiente: string|null}|null} la fila de datos; `null` si no se entiende */
 function filaDe(celdas, col, hoy, ahoraMs) {
   const dato = (campo) => (Object.hasOwn(col, campo) ? (celdas[col[campo]] ?? '') : '');
   const iniciativa = iniciativaDe(dato('titulo'));
@@ -176,16 +204,20 @@ function filaDe(celdas, col, hoy, ahoraMs) {
   const produccion = iniciativa.codigo === '[008]' && area === 'IDC' ? produccionDe(dato('estado'), ahoraMs) : null;
   return {
     ...iniciativa, area: AREAS.includes(area) ? area : AREA_DESCONOCIDA, estado: estadoDe(dato('estado')), fecha: fechaPasada(dato('estado'), hoy) ?? (hito !== null && hito > hoy ? null : hito), hito,
+    // monitor-6: solo formas cerradas rearmadas; una fila INV no publica fase ni siguiente (planes privados)
+    fase: area === 'INV' ? null : faseDe(dato('estado')),
+    siguiente: area === 'INV' ? null : siguienteDe(dato('siguiente')),
     ...(produccion === null ? {} : { produccion }),
   };
 }
 
 /**
  * @param {unknown} texto el TABLERO.md
- * @param {{ahoraMs?: number}} [opciones] `ahoraMs` da el anio de las fechas `dd-mes` (el de Bogota)
+ * @param {{ahoraMs?: number, conLinea?: boolean}} [opciones] `ahoraMs` da el anio de las fechas `dd-mes` (el de Bogota); con `conLinea` cada fila lleva ademas el campo INTERNO
+ *   `linea` (el texto crudo de su linea del archivo, solo para emparejarla con la de main en `fecha-tablero.mjs`: nunca se publica ni sale de `leerTablero`)
  * @returns {Array<{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null}>} hasta `TOPE_TABLERO_FILAS`, en el orden del archivo
  */
-export function parsearTablero(texto, { ahoraMs = Date.now() } = {}) {
+export function parsearTablero(texto, { ahoraMs = Date.now(), conLinea = false } = {}) {
   if (typeof texto !== 'string') return [];
   const hoy = generada(ahoraMs).slice(0, 10);
   const lineas = texto.split(/\r?\n/);
@@ -196,7 +228,7 @@ export function parsearTablero(texto, { ahoraMs = Date.now() } = {}) {
     if (esSeparador(linea)) return;
     if (esSeparador(lineas[i + 1] ?? '')) { columnas = columnasDe(celdasDe(linea)); return; }
     const fila = columnas === null ? null : filaDe(celdasDe(linea), columnas, hoy, ahoraMs);
-    if (fila !== null) filas.push(fila);
+    if (fila !== null) filas.push(conLinea ? { ...fila, linea } : fila);
   });
   return conEtiquetasInv(filas.slice(0, TOPE_TABLERO_FILAS));
 }
@@ -209,10 +241,27 @@ function conEtiquetasInv(filas) {
 }
 
 /**
- * @param {{archivo: string, ahoraMs?: number}} opciones ruta absoluta del TABLERO.md
+ * Las filas con la `fecha` que da `fechar` (el blame de `fecha-tablero.mjs`), y SIN el campo interno `linea`. Si `fechar` falla o da otra forma, las filas salen con la fecha de su celda.
+ * @param {object[]} filas las del parser con `conLinea`
+ * @param {Function|undefined} fechar `(filas, {mtimeMs}) => Promise<object[]>`
+ */
+async function conFechas(filas, fechar, mtimeMs) {
+  const sinLinea = () => filas.map(({ linea: _linea, ...fila }) => fila);
+  if (typeof fechar !== 'function') return sinLinea();
+  try {
+    const fechadas = await fechar(filas, { mtimeMs });
+    return Array.isArray(fechadas) && fechadas.length === filas.length ? fechadas : sinLinea();
+  } catch {
+    return sinLinea();
+  }
+}
+
+/**
+ * @param {{archivo: string, ahoraMs?: number, fechar?: Function}} opciones ruta absoluta del TABLERO.md; `fechar(filas, {mtimeMs})` (opcional) pone la `fecha` por blame (ver `fecha-tablero.mjs`):
+ *   recibe las filas con su `linea` cruda y la fecha de modificacion del archivo abierto; nunca corta la lectura
  * @returns {Promise<Readonly<{ok: true, valor: Array<object>}|{ok: false, codigo: 'FUENTE'}>>}
  */
-export async function leerTablero({ archivo, ahoraMs } = {}) {
+export async function leerTablero({ archivo, ahoraMs, fechar } = {}) {
   const abierto = await abrirRegular(archivo);
   if (!abierto.ok) return falla('FUENTE');
   const { manejador, st } = abierto.valor;
@@ -221,7 +270,9 @@ export async function leerTablero({ archivo, ahoraMs } = {}) {
     // Con tope real: se lee hasta el tope + 1 y, si hay mas, el archivo crecio despues del lstat y se rechaza.
     const buffer = Buffer.alloc(TOPE_BANDEJA_BYTES + 1);
     const { bytesRead } = await manejador.read(buffer, 0, buffer.length, 0);
-    return bytesRead > TOPE_BANDEJA_BYTES ? falla('FUENTE') : ok(parsearTablero(buffer.subarray(0, bytesRead).toString('utf8'), { ahoraMs }));
+    if (bytesRead > TOPE_BANDEJA_BYTES) return falla('FUENTE');
+    const filas = parsearTablero(buffer.subarray(0, bytesRead).toString('utf8'), { ahoraMs, conLinea: typeof fechar === 'function' });
+    return ok(await conFechas(filas, fechar, st.mtimeMs));
   } catch {
     return falla('FUENTE');
   } finally {

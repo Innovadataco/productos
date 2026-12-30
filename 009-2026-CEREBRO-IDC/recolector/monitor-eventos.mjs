@@ -1,5 +1,5 @@
 /**
- * Eventos de `monitor.json` (contrato `monitor-4`) y del historial: PURO, sobre lo que ya leyo la corrida.
+ * Eventos de `monitor.json` (contrato `monitor-6`) y del historial: PURO, sobre lo que ya leyo la corrida.
  * Dos salidas del mismo origen: la tira del contrato (sin `ms`, con `hace_min`, `de`/`para` y un id propio) y los
  * eventos del historial (con `ms` exacto y el rol de la senal). Nunca un sha, una ruta ni un id de sesion; el titulo
  * pasa por `enmascararTexto`, y los de [008] y los de roles de Inversiones no llevan titulo ni salen del historial.
@@ -11,6 +11,8 @@ import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
 
+/** Los proyectos que un evento del monitor puede nombrar (monitor-6): la lista `proyecto_publico`, sin [008]. */
+const PROYECTOS_PUBLICOS = new Set(LISTAS_MONITOR.proyecto_publico);
 const RE_PROYECTO_EN_TITULO = /(?<![0-9])(00[26789])(?![0-9])/g;
 const RE_RESERVADO = /(?<![A-Za-z0-9])(?:008|inv|inversi[a-z]*)(?![A-Za-z0-9])/i;
 const RE_RUTA = /(?:~|\/(?:Users|private|home|var|tmp|opt|etc|Volumes))(?:\/[^\s)\]'",;]*)+/g;
@@ -103,7 +105,7 @@ function aContrato(e, tipo, ahoraMs, n) {
   return {
     id: `e${String(n + 1).padStart(3, '0')}`,
     hace_min: Math.floor((ahoraMs - e.ms) / MINUTO_MS),
-    proyecto: e.proyecto,
+    proyecto: PROYECTOS_PUBLICOS.has(e.proyecto) ? e.proyecto : null, // monitor-6: la lista de eventos es la publica (sin 008); un evento de [008] sale sin proyecto
     tipo,
     titulo: tipo === 'DESPLIEGUE' && !sinTitulo && e.texto !== null ? titulo(e.texto) : null,
     de: nombreDeRol(e.de),

@@ -1,4 +1,4 @@
-// Esquema `monitor-5` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
+// Esquema `monitor-6` del «Monitor de trabajo» de Cerebro IDC (009): listas cerradas, topes y rangos.
 // Archivo APARTE de la foto (`monitor.json`): el esquema `cerebro-2` no cambia. Solo datos; el validador
 // (`validar-monitor.mjs`) los usa. Portable: sin node:, sin estado de módulo.
 
@@ -14,7 +14,7 @@ export const RE_ID_PROYECTO = /^([0-9]{3}|[icvx][0-9]{1,3})$/;
 export const RE_ID_EVENTO = /^(e[0-9]{2,3}|ca[0-9a-z]{3,9})$/;
 
 /** Valor constante del campo `esquema`. */
-export const MONITOR_VERSION = 'monitor-5';
+export const MONITOR_VERSION = 'monitor-6';
 
 /** monitor-5: tope de `contadores.trabajando_roles`, minutos de vigencia de una etapa, minutos de `tokens.ultimos_60_min` y forma de la versión corta de 008. */
 export const MONITOR_TRABAJANDO_ROLES_MAX = 8;
@@ -31,7 +31,7 @@ export const HISTORIAL_TAMANO_MAX_BYTES = 512 * 1024;
 /** Versión de la forma del archivo de un día del historial. */
 export const HISTORIAL_VERSION = 1;
 
-/** Máximos de `monitor.json` (contrato `monitor-5`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
+/** Máximos de `monitor.json` (contrato `monitor-6`): eventos de 24 h, filas de proyecto, programadas, y de un día del historial. */
 export const MONITOR_EVENTOS_MAX = 300;
 export const MONITOR_PROYECTOS_MAX = 100;
 export const MONITOR_PROGRAMADAS_MAX = 100;
@@ -54,6 +54,27 @@ export const MONITOR_RANGO_MS = Object.freeze([1, 2 ** 50]);
 
 const PROYECTOS = ['002', '006', '007', '008', '009', '010'];
 
+/**
+ * monitor-6: el dueño de cada proyecto de desarrollo, de una lista cerrada y FIJA EN EL CÓDIGO (nunca sale del TABLERO ni de una ficha): el monitor se sirve sin login.
+ * Las demás filas (las que no son de desarrollo) llevan `dueno` null.
+ */
+export const DUENO_DE_PROYECTO = Object.freeze({
+  '002': 'Fábrica PI', '006': 'Fábrica PI', '007': 'Fábrica PI', '008': 'Fábrica Inv', '009': 'Fábrica Cerebro', '010': 'Fábrica Vigía',
+});
+
+/**
+ * monitor-6: las únicas formas de `fase` y `siguiente` (filas de desarrollo): el recolector las REARMA con el código a partir del comienzo de la celda del TABLERO, nunca las copia;
+ * el validador las exige tal cual (regex anclado y acotado) y los topes de largo las cubren antes de la regex. Fase: «Arranque», «Fase X», «Fase X en construcción», «Arranque · fase X»
+ * y «Arranque · fase X en construcción», con X de A a F. Siguiente: «PR n» y «PR n de la fase X», n de 1 a 9999.
+ */
+export const RE_FASE = /^(?:Arranque(?: · fase [A-F](?: en construcción)?)?|Fase [A-F](?: en construcción)?)$/;
+export const RE_SIGUIENTE = /^PR [1-9][0-9]{0,3}(?: de la fase [A-F])?$/;
+export const MONITOR_TOPE_FASE = 40;
+export const MONITOR_TOPE_SIGUIENTE = 24;
+
+/** Proyectos de desarrollo con etapa: solo ellos pueden traer una etapa con valor; 002, 006 y 007 son SIEMPRE SIN_DATO (el recolector no tiene fuente de sus despliegues). */
+export const PROYECTOS_CON_ETAPA = Object.freeze(['008', '009', '010']);
+
 /** Los roles que el monitor puede nombrar: sin los de Inversiones. */
 const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cerebro', 'desarrollo_cerebro'];
 
@@ -64,6 +85,8 @@ export const ROLES_TOKENS = Object.freeze(['lider', 'ceo_idc', 'fabrica_pi', 'fa
 export const LISTAS_MONITOR = Object.freeze({
   proyecto: Object.freeze(PROYECTOS),
   proyecto_publico: Object.freeze(PROYECTOS.filter((p) => p !== PROYECTO_RESERVADO)),
+  // contrato monitor-6: el dueño de cada proyecto de desarrollo (los valores de `DUENO_DE_PROYECTO`, sin repetir)
+  dueno: Object.freeze([...new Set(Object.values(DUENO_DE_PROYECTO))]),
   etapa: Object.freeze(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE', 'SIN_DATO']),
   origen: Object.freeze(['dato', 'inferido', 'sin_dato']),
   estado: Object.freeze(['TRABAJANDO', 'ACTIVO', 'EN_PAUSA']),

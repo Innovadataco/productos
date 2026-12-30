@@ -1,4 +1,4 @@
-// Validador portable de `monitor.json` (esquema `monitor-5`) y del historial del monitor. Datos inventados.
+// Validador portable de `monitor.json` (esquema `monitor-6`) y del historial del monitor. Datos inventados.
 import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -45,8 +45,8 @@ test('campo de mas o de menos: CAMPO, en la raiz, en un proyecto, en la etapa, e
 });
 
 test('esquema distinto (incluida la foto cerebro-2) da ESQUEMA', () => {
-  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', 'monitor-3', 'monitor-4', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
-  assert.equal(MONITOR_VERSION, 'monitor-5');
+  for (const v of ['cerebro-2', 'monitor-1', 'monitor-2', 'monitor-3', 'monitor-4', 'monitor-5', '']) assert.equal(codigo(monitor({ raiz: { esquema: v } })), 'ESQUEMA', v);
+  assert.equal(MONITOR_VERSION, 'monitor-6');
 });
 
 test('listas cerradas: etapa, estado, area, origen, tipo de evento y estado de programada fuera de la lista dan LISTA', () => {
@@ -124,7 +124,8 @@ test('un objetivo exige herramienta (CONDICION); ids repetidos, evento de un pro
   const repetido = monitor();
   repetido.proyectos = [...repetido.proyectos, { ...repetido.proyectos[0] }];
   assert.equal(codigo(repetido), 'CONDICION');
-  assert.equal(codigo(monitor({ evento: { proyecto: 'zzz' } })), 'CONDICION');
+  assert.equal(codigo(monitor({ evento: { proyecto: 'zzz' } })), 'LISTA', 'monitor-6: el proyecto del evento es de la lista cerrada');
+  assert.equal(codigo(monitor({ evento: { proyecto: '010' } })), 'CONDICION', 'un id de la lista pero sin fila en proyectos[] sigue siendo CONDICION');
   const ids = monitor();
   ids.eventos = [ids.eventos[0], { ...ids.eventos[0] }];
   assert.equal(codigo(ids), 'CONDICION');
@@ -149,7 +150,8 @@ test('cantidad de eventos (300) y de proyectos (100): el tope pasa, uno mas da R
   const ev = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).eventos[0], id: `e${String(i).padStart(3, '0')}` }));
   assert.equal(validar(monitor({ raiz: { eventos: ev(300) } })).ok, true);
   assert.equal(codigo(monitor({ raiz: { eventos: ev(301) } })), 'RANGO');
-  const pr = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).proyectos[0], id: `x${i}` }));
+  // filas de otra area (no de desarrollo): sin dueno, fase ni siguiente (monitor-6) y con la etapa sin dato
+  const pr = (n) => Array.from({ length: n }, (_, i) => ({ ...JSON.parse(FIXTURE).proyectos[0], id: `x${i}`, dueno: null, fase: null, siguiente: null }));
   const sinEventos = { eventos: [] };
   assert.equal(validar(monitor({ raiz: { ...sinEventos, proyectos: pr(100) } })).ok, true);
   assert.equal(codigo(monitor({ raiz: { ...sinEventos, proyectos: pr(101) } })), 'RANGO');

@@ -151,7 +151,7 @@ test('punta a punta SIN --marca-decide: DECIDE sale null (nunca 0), ningun event
     assert.equal(v.ok, true, v.codigo);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, trabajando_roles: ['Desarrollo Cerebro'], en_revision: 0, decide_direccion: null, agentes: 1 });
     assert.equal(v.monitor.eventos.some((e) => e.tipo === 'DECISION'), false);
-    assert.equal(JSON.parse(texto).esquema, 'monitor-5');
+    assert.equal(JSON.parse(texto).esquema, 'monitor-6');
     assert.equal(JSON.parse(texto).tokens, null, 'sin lector de tokens (corrida de una vez): sin dato');
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
   });
@@ -292,7 +292,7 @@ test('residente: monitor.json se escribe solo si cambia la huella (sin `generada
     const tiempo = crearRelojFalso(T0);
     const proceso = Object.assign(new EventEmitter(), { argv: ['node', 'residente.mjs', ...ARGV(esc.config)], exit() {}, stderr: { write() {} } });
     const escrituras = [];
-    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-5', generada, x })}\n`);
+    const monitorEn = (generada, x) => Buffer.from(`${JSON.stringify({ esquema: 'monitor-6', generada, x })}\n`);
     const falsoObservar = () => ({ close() {}, on() { return this; } });
     let corrida = 0;
     const vivo = await ejecutarPrograma(proceso, {

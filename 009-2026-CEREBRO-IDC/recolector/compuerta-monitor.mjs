@@ -1,7 +1,7 @@
 /**
  * Compuerta del Monitor de trabajo, DESPUES de la de la foto y sin tocarla (misma forma: derivar, validar, entregar):
  * 1) deriva `monitor.json` de lo ya leido (`monitor.mjs`, puro) con el TABLERO, las programadas, los tokens y la version de 008 opcionales; 2) valida los MISMOS bytes
- * con el validador portable `monitor-5`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
+ * con el validador portable `monitor-6`; 4) los entrega (`monitor.json`, modo 600, atomico); y solo entonces guarda
  * los eventos en el historial del dia (`historial-monitor.mjs`). Los pasos conservan el numero de la compuerta de la
  * foto (1 derivar, 2 esquema, 4 entrega). El historial, el TABLERO y las programadas NUNCA cortan: su falla no cambia el resultado.
  * Con todo inyectado y sin lanzar: `{ok: true, valor: {monitor, bytes}}` o `{ok: false, paso, codigo}`; una excepcion
@@ -11,6 +11,7 @@ import { derivarMonitor } from './monitor.mjs';
 import { PROGRAMADAS_SIN_DATO } from './monitor-programadas.mjs';
 import { crearMarcaDecide } from './marca-decide.mjs';
 import { limpiarTodo } from './nombre-dueno.mjs';
+import { RE_SHA } from './fuente-commits.mjs';
 import { validarMonitor } from '../sitio/esquema/validar-monitor.mjs';
 import { MONITOR_TOPE_TEXTO, MONITOR_TOPE_HERRAMIENTA, RE_VERSION_CORTA } from '../sitio/esquema/monitor-esquema.mjs';
 
@@ -31,10 +32,14 @@ const TOPE_POR_CLAVE = Object.freeze({
 });
 const topeDe = (clave) => (Object.hasOwn(TOPE_POR_CLAVE, clave) ? TOPE_POR_CLAVE[clave] : undefined);
 
-/** El TABLERO opcional: una lista vacia si no hay, no se puede leer o la lectura lanza. */
-async function leerTableroSeguro(deps, ahoraMs) {
+/**
+ * El TABLERO opcional: una lista vacia si no hay, no se puede leer o la lectura lanza. Se le pasa la punta de main de ODIN que la corrida ya leyo (`leidos.commits.puntas.odin`;
+ * `null` si no tiene forma de sha) para que la fecha por blame no la vuelva a leer.
+ */
+async function leerTableroSeguro(deps, ahoraMs, leidos) {
   try {
-    const r = await deps.leerTablero?.(ahoraMs);
+    const punta = leidos?.commits?.puntas?.odin;
+    const r = await deps.leerTablero?.(ahoraMs, { punta: typeof punta === 'string' && RE_SHA.test(punta) ? punta : null });
     return r?.ok === true && Array.isArray(r.valor) ? r.valor : [];
   } catch {
     return [];
@@ -142,7 +147,7 @@ async function guardarHistorialSeguro(deps, eventos, ahoraMs) {
 export async function compuertaMonitor({ leidos, ahoraMs, deps }) {
   let paso = PASO_DERIVAR;
   try {
-    const tablero = await leerTableroSeguro(deps, ahoraMs);
+    const tablero = await leerTableroSeguro(deps, ahoraMs, leidos);
     const programadas = await leerProgramadasSeguro(deps, ahoraMs);
     const tokens = await leerTokensSeguro(deps, ahoraMs, leidos);
     const version008 = await leerVersion008Seguro(deps, ahoraMs, tablero);

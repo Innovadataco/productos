@@ -39,7 +39,7 @@ test('sin sesiones leídas, leerTokens recibe un contexto vacío (no lanza)', as
   assert.deepEqual(llamadas[0][1], { roles: undefined, estado: undefined });
 });
 
-test('la compuerta real valida con monitor-5: un monitor-3 se rechaza', async () => {
+test('la compuerta real valida con monitor-6: un monitor-3 se rechaza', async () => {
   const entregados = [];
   const dep = (monitor) => ({ entregarMonitor: async (b) => { entregados.push(b); return { ok: true }; }, derivarMonitor: () => ({ monitor, historial: [] }) });
   const viejo = await compuertaMonitor({ leidos: {}, ahoraMs: AHORA, deps: dep({ ...MONITOR, esquema: 'monitor-3' }) });

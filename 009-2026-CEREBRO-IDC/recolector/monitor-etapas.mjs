@@ -8,14 +8,14 @@
  * - DESPLIEGUE: sin ese commit, el ultimo despliegue del proyecto: el ACTIVO de [009] (plist del recolector) y el de la salud de [008]. Un despliegue con hora futura no cuenta.
  * - SIN_DATO: [008] y [009] sin despliegue conocido en esa corrida (con o sin commit), y [010] sin commit.
  * PLAN, CONSTRUYE y REVISION YA NO SALEN como etapa: el recolector no tiene fuente de PRs abiertos ni de ramas. Siguen en la lista
- * cerrada del contrato (`monitor-5`), pero nunca se emiten. Las SENALES de sesion (planner, tdd-guide, Edit/Write, git commit, los
+ * cerrada del contrato (`monitor-6`), pero nunca se emiten. Las SENALES de sesion (planner, tdd-guide, Edit/Write, git commit, los
  * revisores, gh pr; `senalesDeLlamada` y los `etapas` de los registros) ya no mueven la etapa: alimentan «ahora», `agentes`, el estado
  * y los eventos. El contador `en_revision` conserva su calculo de siempre (`enRevisionVigente`, aparte de la etapa): proyectos cuya senal mas
  * reciente (sesiones, commits y despliegues) es REVISION y tiene a lo sumo 60 min.
  * La actividad de un rol sin proyecto propio (`desarrollo_pi`, `fabrica_pi`, `lider`, `ceo_idc`) SIN una ruta NNN-AAAA-* no se atribuye a nadie.
  * Ni la ruta ni el comando salen de aqui: solo la etapa, el proyecto, el nombre de la herramienta y el subagente.
  */
-import { familiaMcp } from '../sitio/esquema/monitor-esquema.mjs';
+import { familiaMcp, PROYECTOS_CON_ETAPA } from '../sitio/esquema/monitor-esquema.mjs';
 import { accionDeLlamada, clasificarLlamada, subagenteDeLlamada, herramientasDeBash } from './integraciones.mjs';
 import { CARPETA_PROYECTO_MONITOR } from './constantes.mjs';
 import { crearResolvedor } from './roles.mjs';
@@ -198,7 +198,8 @@ const SIN_ETAPA = congelar({ etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null
  * tienen ninguno ([010] Vigia Social). [002], [006] y [007] salen SIEMPRE SIN_DATO: el recolector no tiene fuente de despliegues de esos tres (estan en produccion segun el
  * TABLERO), asi que un commit en main no dice si ya se desplego (cambio de Fabrica Cerebro; lista cerrada y explicita, no se deduce).
  */
-export const PROYECTOS_CON_ETAPA = congelar(['008', '009', '010']);
+// La lista es del esquema (`monitor-esquema.mjs`): el validador impone el mismo alcance (monitor-6), asi que hay una sola copia.
+export { PROYECTOS_CON_ETAPA };
 /** De ellos, los que tienen una fuente de despliegue: sin su dato en esa corrida (plist ilegible, salud caida sin valor guardado) la etapa es SIN_DATO, no INTEGRA. [010] no tiene despliegue. */
 export const PROYECTOS_CON_DESPLIEGUE_CONOCIBLE = congelar(['008', '009']);
 
