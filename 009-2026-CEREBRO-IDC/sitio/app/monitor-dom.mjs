@@ -96,12 +96,12 @@ export function llenarDl(doc, dl, filas) {
 }
 
 /*
- * Líneas opcionales de la fila del recorrido (monitor-6): «Dueño» y «Siguiente» van como pares dt/dd al final de la lista de la fila, solo cuando el dato
+ * Líneas opcionales de la fila del recorrido (monitor-6): «Fase», «Dueño» y «Siguiente» van como pares dt/dd al final de la lista de la fila, solo cuando el dato
  * no es null (con null NO hay línea ni etiqueta vacía). Cada par se crea una vez, se reutiliza y se coloca en orden fijo. Todo texto entra por `textContent`.
  */
 
 /** Las líneas opcionales, en el orden en que salen: campo del proyecto y etiqueta. */
-const LINEAS = Object.freeze([['dueno', 'Dueño'], ['siguiente', 'Siguiente']]);
+const LINEAS = Object.freeze([['fase', 'Fase'], ['dueno', 'Dueño'], ['siguiente', 'Siguiente']]);
 
 /** @typedef {Record<string, {par: any, dd: any}>} ParesExtra */
 
@@ -116,17 +116,48 @@ function crearPar(doc, etiqueta) {
 
 /**
  * Deja en `dl` las líneas con valor (en orden, detrás de los pares fijos) y quita las que ya no lo tienen.
- * @param {any} doc @param {any} dl lista de la fila @param {ParesExtra} pares los pares ya creados de esa fila @param {{dueno: string | null, siguiente: string | null}} p
+ * @param {any} doc @param {any} dl lista de la fila @param {ParesExtra} pares los pares ya creados de esa fila @param {{fase: string | null, dueno: string | null, siguiente: string | null}} p valores de las líneas (la fase ya viene decidida: solo con etapa con dato)
  */
 export function pintarLineasExtra(doc, dl, pares, p) {
   const propios = new Set(Object.values(pares).map((x) => x.par));
   let lugar = [...dl.children].filter((hijo) => !propios.has(hijo)).length; // los pares de siempre (Etapa y Ahora): las líneas opcionales van detrás
   for (const [campo, etiqueta] of LINEAS) {
-    const valor = p[/** @type {'dueno' | 'siguiente'} */ (campo)];
+    const valor = p[/** @type {'fase' | 'dueno' | 'siguiente'} */ (campo)];
     if (valor === null) { pares[campo]?.par.remove(); continue; }
     const par = pares[campo] ?? (pares[campo] = crearPar(doc, etiqueta));
     escribir(par.dd, valor);
     if (dl.children[lugar] !== par.par) dl.insertBefore(par.par, dl.children[lugar] ?? null);
     lugar += 1;
   }
+}
+
+/**
+ * Deja los hijos de `contenedor` en el orden de `nodos` moviendo SOLO los que hacen falta (los que ya van en orden relativo se quedan quietos: el subconjunto
+ * creciente más largo de sus lugares actuales). Sin cambios no mueve ninguno; un nodo que cambia de lugar se mueve, no se recrea ni se duplica.
+ * @param {any} contenedor @param {any[]} nodos todos son hijos de `contenedor` @returns {any[]} los nodos que se movieron
+ */
+export function ordenarHijos(contenedor, nodos) {
+  const actuales = [...contenedor.children];
+  const lugares = nodos.map((n) => actuales.indexOf(n));
+  /** @type {number[]} */ const largo = [];
+  /** @type {number[]} */ const previo = [];
+  lugares.forEach((lugar, i) => {
+    largo[i] = 1;
+    previo[i] = -1;
+    // con el mismo largo se prefiere quedarse con el nodo de lugar más bajo: los nodos nuevos entran al final, así los que ya estaban son los que no se mueven
+    for (let j = 0; j < i; j += 1) {
+      if (lugares[j] >= lugar || largo[j] + 1 < largo[i]) continue;
+      if (largo[j] + 1 > largo[i] || lugares[j] < lugares[previo[i]]) { largo[i] = largo[j] + 1; previo[i] = j; }
+    }
+  });
+  const quietos = new Set();
+  let fin = largo.reduce((mejor, l, i) => (l > (largo[mejor] ?? 0) ? i : mejor), 0);
+  while (fin >= 0 && nodos.length > 0) { quietos.add(fin); fin = previo[fin]; }
+  /** @type {any[]} */ const movidos = [];
+  for (let i = nodos.length - 1; i >= 0; i -= 1) {
+    if (quietos.has(i)) continue;
+    contenedor.insertBefore(nodos[i], nodos[i + 1] ?? null);
+    movidos.push(nodos[i]);
+  }
+  return movidos;
 }

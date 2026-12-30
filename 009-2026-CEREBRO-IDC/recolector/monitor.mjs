@@ -10,7 +10,8 @@
  * El ESTADO de una fila de desarrollo lo da la fila del TABLERO cuando existe (EN_CURSO, ESPERA, EN_PAUSA, CERRADO); la actividad (sesiones de la ultima hora, commits de 24 h)
  * es solo el respaldo si no hay TABLERO o no esta la fila, y sigue alimentando «ahora», `agentes` y los contadores. La ETAPA mira ademas el ultimo commit de main por carpeta, sin ventana,
  * y el «ultimo despliegue» de [009] es el ACTIVO (la carpeta del plist del recolector, `despliegueActivo`), no el mas nuevo de `leidos.despliegues`: sin el, [009] queda sin despliegue.
- * [010] Vigia Social no tiene despliegue ni producto en la foto: su etapa es SIN_DATO hasta su primer commit en main y despues INTEGRA; queda fuera de los eventos y del pulso.
+ * [010] Vigia Social no tiene despliegue ni producto en la foto: su etapa es SIN_DATO hasta su primer commit en main y despues INTEGRA. Sus commits de 24 h SALEN en la tira de eventos y en el historial
+ * (COMMIT «010», sin titulo ni rol: el asunto no sale) pero NO en el pulso ni en los despliegues (`monitor-eventos.mjs`).
  * monitor-6: cada fila de desarrollo lleva ademas `dueno` (del mapa fijo `DUENO_DE_PROYECTO`, nunca del TABLERO), `fase` y `siguiente` (rearmados por `fuente-tablero.mjs` con formas cerradas
  * a partir del COMIENZO de las celdas Estado y Proximo hito; lo demas de la celda no sale). Las demas filas (otras del TABLERO, INV) llevan los tres en null. Con etapa SIN_DATO y una `fase`, el dato
  * queda en la fila (la pagina muestra la fase en lugar de «SIN DATO»); la etapa no se inventa. `fecha` es la que dejo `fecha-tablero.mjs` (blame de main de ODIN; sin blame, la de la celda).

@@ -6,8 +6,8 @@
  */
 import { elemento, poner } from './dom.mjs';
 import { ESTADO_ROL, tablaCongelada } from './textos.mjs';
-import { ETAPAS, ESTADOS_PROYECTO, aBogota, alturaPulso, faseSinEtapa, filasRecorrido, haceTexto, nodoEtapa, orbitas, sinClasificar } from './monitor-modelo.mjs';
-import { nuevo, escribir, atributoMv, grupo, marcar, limpiar, pintarLineasExtra, CLASE_ESTADO } from './monitor-dom.mjs';
+import { ETAPAS, ESTADOS_PROYECTO, aBogota, alturaPulso, faseConEtapa, faseSinEtapa, filasRecorrido, haceTexto, nodoEtapa, orbitas, sinClasificar } from './monitor-modelo.mjs';
+import { nuevo, escribir, atributoMv, grupo, marcar, limpiar, ordenarHijos, pintarLineasExtra, CLASE_ESTADO } from './monitor-dom.mjs';
 import { ETAPA_VIGENTE_MIN } from '../esquema/monitor-esquema.mjs';
 import { pintarBandas } from './monitor-bandas.mjs';
 
@@ -119,7 +119,7 @@ function actualizarFila(doc, f, p) {
   escribir(f.dEtapa, textoEtapa(p, nodo));
   marcar(f.dEtapa, 'mv-vieja', nodo.ficha && etapaVieja(p));
   escribir(f.dAhora, nodo.tenue ? RAYA : textoAhora(p));
-  pintarLineasExtra(doc, f.dl, f.extra, p);
+  pintarLineasExtra(doc, f.dl, f.extra, { fase: faseConEtapa(p), dueno: p.dueno, siguiente: p.siguiente }); // la fase como línea solo con etapa con dato (sin etapa ya sustituye a «SIN DATO»)
 }
 
 /** @param {any} doc @param {any} m @param {string | null} filtro */
@@ -135,10 +135,12 @@ function pintarFilas(doc, m, filtro) {
     if (f === undefined) { f = crearFila(doc, p); filas.set(p.id, f); lista.appendChild(f.li); }
     actualizarFila(doc, f, p);
   }
-  visibles.forEach((p, i) => {
-    const li = filas.get(p.id).li;
-    if (lista.children[i] !== li) lista.insertBefore(li, lista.children[i] ?? null);
-  });
+  // El orden de la lista lo pone la página (estado, luego código): un cambio de estado MUEVE la fila (el mismo nodo). Mover un nodo con el foco se lo quita en el
+  // navegador: si la ficha enfocada se movió y lo perdió, se le devuelve (sin desplazar la lista). Una ficha de otra parte del documento no se toca.
+  const enfocado = doc.activeElement ?? null;
+  const fichaEnfocada = enfocado !== null && [...filas.values()].some((f) => f.ficha === enfocado);
+  const movidos = ordenarHijos(lista, visibles.map((p) => filas.get(p.id).li));
+  if (fichaEnfocada && movidos.length > 0 && doc.activeElement !== enfocado && enfocado.isConnected) enfocado.focus({ preventScroll: true });
   return filas;
 }
 

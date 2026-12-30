@@ -18,6 +18,8 @@
  * («Arranque», «Fase X», «Fase X en construccion», «Arranque · fase X», «Arranque · fase X en construccion»; «PR n», «PR n de la fase X») o es null, y lo que siga en la celda no pasa.
  * Una fila INV lleva null en ambos. El separador entre «Arranque» y «fase» admite cualquier signo no alfanumerico y siempre sale como « · ».
  * La version de [008] NO se lee de aqui: el TABLERO escribe «en produccion» con 8 hex y el contrato pide 12 (la da la salud).
+ * COSTO (orden 30-12-C): lineal en el tamano del texto, con topes de texto, celda, columnas y marcas combinantes seguidas (`tablero-topes.mjs`); lo que pase de un tope se ignora y se avisa UNA vez con una linea
+ * fija sin textos. Un TABLERO normal no llega a ningun tope y su salida no cambia. El parser se detiene al reunir `TOPE_TABLERO_FILAS` filas (lo demas nunca salia).
  */
 import { abrirRegular } from './lectura.mjs';
 import { cortar, quitarNumeroAnio } from './texto.mjs';
@@ -25,13 +27,15 @@ import { TOPE_BANDEJA_BYTES } from './constantes.mjs';
 import { ok, falla } from './resultado.mjs';
 import { generada, instanteBogota } from './tiempo.mjs';
 import { etiquetasInv } from './etiqueta-inv.mjs';
+import { AVISO_TABLERO_TOPE, TOPE_CELDA_CHARS, TOPE_COLUMNAS, TOPE_TABLERO_CHARS, limitarMarcas, quitarEnlaces, quitarPuntuacionFinal, recortarA } from './tablero-topes.mjs';
+
+export { AVISO_TABLERO_TOPE };
 
 /** Filas que salen del TABLERO como mucho. */
 export const TOPE_TABLERO_FILAS = 99;
 const TOPE_TITULO_FILA = 60;
 
 const RE_SEPARADOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
-const RE_ENLACE = /\[([^\]]*)\]\([^)]*\)/g;
 const RE_BR = /<br\s*\/?>/gi;
 const RE_CODIGO = /^(\[[A-Za-z0-9]{1,8}\])\s*(.*)$/;
 const RE_CORTE = / — | \(| · /;
@@ -56,17 +60,36 @@ const AREA_DESCONOCIDA = 'CGR';
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const PALABRAS_ESTADO = [['pausa', 'EN_PAUSA'], ['cerrad', 'CERRADO'], ['en curso', 'EN_CURSO'], ['maxima prioridad', 'EN_CURSO'], ['en produccion', 'EN_CURSO']];
 
+/**
+ * Cuantas veces algun tope recorto lo que se esta parseando (ver `tablero-topes.mjs`). El parser es sincrono y de un solo hilo: `parsearTablero` lo pone en 0 al empezar y
+ * avisa al terminar si quedo en mas de 0.
+ */
+let recortes = 0;
+const recorto = () => { recortes += 1; };
+
 /** El texto de una celda, sin el formato de markdown. */
 function limpiar(texto) {
-  return texto.replaceAll('\t', ' ').replace(RE_INVISIBLES, '').replace(RE_ENLACE, '$1').replace(RE_BR, ' ').replaceAll('**', '').replaceAll('`', '').replace(/\s+/g, ' ').trim();
+  return quitarEnlaces(texto.replaceAll('\t', ' ').replace(RE_INVISIBLES, '')).replace(RE_BR, ' ').replaceAll('**', '').replaceAll('`', '').replace(/\s+/g, ' ').trim();
 }
 
-const sinTildes = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const sinTildes = (t) => limitarMarcas(t, recorto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Una celda cruda, acotada a `TOPE_CELDA_CHARS` (4096 unidades UTF-16 de la celda cruda, relleno de espacios incluido; no bytes) ANTES de limpiarla. */
+function acotarCelda(celda) {
+  if (celda.length <= TOPE_CELDA_CHARS) return celda;
+  recorto();
+  return recortarA(celda, TOPE_CELDA_CHARS);
+}
+
 const esSeparador = (linea) => linea.trim().startsWith('|') && RE_SEPARADOR.test(linea.trim());
 const esFila = (linea) => linea.trim().startsWith('|');
 
-/** @returns {string[]} las celdas de una fila de tabla, ya limpias */
-const celdasDe = (linea) => linea.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(limpiar);
+/** @returns {string[]} las celdas de una fila de tabla (hasta `TOPE_COLUMNAS`), ya acotadas y limpias */
+function celdasDe(linea) {
+  const celdas = linea.trim().replace(/^\|/, '').replace(/\|$/, '').split('|', TOPE_COLUMNAS + 1);
+  if (celdas.length > TOPE_COLUMNAS) recorto();
+  return celdas.slice(0, TOPE_COLUMNAS).map((c) => limpiar(acotarCelda(c)));
+}
 
 /** @returns {Record<string, number>|null} columna de cada campo segun la cabecera; `null` si no hay columna de iniciativa */
 function columnasDe(cabecera) {
@@ -161,7 +184,7 @@ function produccionDe(estado, ahoraMs) {
  * @returns {RegExpExecArray|null}
  */
 function fechaHoraDeProduccion(antes, despues) {
-  const pegada = RE_FECHA_HORA_FINAL.exec(antes.replace(/[\s:*·(,;.\u2013\u2014-]+$/u, ''));
+  const pegada = RE_FECHA_HORA_FINAL.exec(quitarPuntuacionFinal(antes));
   if (pegada !== null) return pegada;
   const siguiente = RE_FECHA_HORA.exec(despues);
   if (siguiente !== null) return siguiente;
@@ -216,25 +239,31 @@ function filaDe(celdas, col, hoy, ahoraMs) {
 
 /**
  * @param {unknown} texto el TABLERO.md
- * @param {{ahoraMs?: number, conLinea?: boolean}} [opciones] `ahoraMs` da el anio de las fechas `dd-mes` (el de Bogota); con `conLinea` cada fila lleva ademas el campo INTERNO
- *   `linea` (el texto crudo de su linea del archivo, solo para emparejarla con la de main en `fecha-tablero.mjs`: nunca se publica ni sale de `leerTablero`)
+ * @param {{ahoraMs?: number, conLinea?: boolean, alRecortar?: () => void}} [opciones] `ahoraMs` da el anio de las fechas `dd-mes` (el de Bogota); con `conLinea` cada fila lleva ademas el campo INTERNO
+ *   `linea` (el texto crudo de su linea del archivo, solo para emparejarla con la de main en `fecha-tablero.mjs`: nunca se publica ni sale de `leerTablero`); `alRecortar` se llama UNA vez, al final, si
+ *   algun tope de `tablero-topes.mjs` recorto el texto (sin argumentos: nunca recibe texto)
  * @returns {Array<{codigo: string, titulo: string, area: string, estado: string, fecha: string|null, hito: string|null, fase: string|null, siguiente: string|null}>} hasta `TOPE_TABLERO_FILAS`, en el orden del archivo
  *   (`fase` y `siguiente`: la forma cerrada rearmada, o null; la fila [008] puede traer ademas el campo interno `produccion`, y con `conLinea` el interno `linea`)
  */
-export function parsearTablero(texto, { ahoraMs = Date.now(), conLinea = false } = {}) {
+export function parsearTablero(texto, { ahoraMs = Date.now(), conLinea = false, alRecortar } = {}) {
   if (typeof texto !== 'string') return [];
+  recortes = 0;
   const hoy = generada(ahoraMs).slice(0, 10);
-  const lineas = texto.split(/\r?\n/);
+  const acotado = texto.length > TOPE_TABLERO_CHARS ? (recorto(), recortarA(texto, TOPE_TABLERO_CHARS)) : texto;
+  const lineas = acotado.split(/\r?\n/);
   const filas = [];
   let columnas = null;
-  lineas.forEach((linea, i) => {
-    if (!esFila(linea)) { columnas = null; return; }
-    if (esSeparador(linea)) return;
-    if (esSeparador(lineas[i + 1] ?? '')) { columnas = columnasDe(celdasDe(linea)); return; }
+  // se corta al llegar al tope de filas: el resto nunca saldria (la salida es la misma que si se recorriera todo)
+  for (let i = 0; i < lineas.length && filas.length < TOPE_TABLERO_FILAS; i += 1) {
+    const linea = lineas[i];
+    if (!esFila(linea)) { columnas = null; continue; }
+    if (esSeparador(linea)) continue;
+    if (esSeparador(lineas[i + 1] ?? '')) { columnas = columnasDe(celdasDe(linea)); continue; }
     const fila = columnas === null ? null : filaDe(celdasDe(linea), columnas, hoy, ahoraMs);
     if (fila !== null) filas.push(conLinea ? { ...fila, linea } : fila);
-  });
-  return conEtiquetasInv(filas.slice(0, TOPE_TABLERO_FILAS));
+  }
+  if (recortes > 0 && typeof alRecortar === 'function') alRecortar();
+  return conEtiquetasInv(filas);
 }
 
 /** Las filas INV pierden su titulo real: quedan con su etiqueta de categoria (lista cerrada, numeral por posicion). */
@@ -261,11 +290,11 @@ async function conFechas(filas, fechar, mtimeMs) {
 }
 
 /**
- * @param {{archivo: string, ahoraMs?: number, fechar?: Function}} opciones ruta absoluta del TABLERO.md; `fechar(filas, {mtimeMs})` (opcional) pone la `fecha` por blame (ver `fecha-tablero.mjs`):
- *   recibe las filas con su `linea` cruda y la fecha de modificacion del archivo abierto; nunca corta la lectura
+ * @param {{archivo: string, ahoraMs?: number, fechar?: Function, registrar?: (linea: string) => void}} opciones ruta absoluta del TABLERO.md; `fechar(filas, {mtimeMs})` (opcional) pone la `fecha` por blame (ver `fecha-tablero.mjs`):
+ *   recibe las filas con su `linea` cruda y la fecha de modificacion del archivo abierto; nunca corta la lectura. `registrar(linea)` (opcional) recibe `AVISO_TABLERO_TOPE` (fija, sin textos) si un tope recorto el TABLERO; un `registrar` que lanza no corta la lectura
  * @returns {Promise<Readonly<{ok: true, valor: Array<object>}|{ok: false, codigo: 'FUENTE'}>>}
  */
-export async function leerTablero({ archivo, ahoraMs, fechar } = {}) {
+export async function leerTablero({ archivo, ahoraMs, fechar, registrar } = {}) {
   const abierto = await abrirRegular(archivo);
   if (!abierto.ok) return falla('FUENTE');
   const { manejador, st } = abierto.valor;
@@ -275,7 +304,8 @@ export async function leerTablero({ archivo, ahoraMs, fechar } = {}) {
     const buffer = Buffer.alloc(TOPE_BANDEJA_BYTES + 1);
     const { bytesRead } = await manejador.read(buffer, 0, buffer.length, 0);
     if (bytesRead > TOPE_BANDEJA_BYTES) return falla('FUENTE');
-    const filas = parsearTablero(buffer.subarray(0, bytesRead).toString('utf8'), { ahoraMs, conLinea: typeof fechar === 'function' });
+    const alRecortar = () => { try { registrar?.(AVISO_TABLERO_TOPE); } catch { /* el log no corta la lectura */ } };
+    const filas = parsearTablero(buffer.subarray(0, bytesRead).toString('utf8'), { ahoraMs, conLinea: typeof fechar === 'function', alRecortar });
     return ok(await conFechas(filas, fechar, st.mtimeMs));
   } catch {
     return falla('FUENTE');

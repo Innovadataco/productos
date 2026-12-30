@@ -109,6 +109,13 @@ function proyectoDe(p) {
  */
 export const faseSinEtapa = (p) => (p.fase !== null && (p.etapa.valor === null || p.etapa.origen === 'sin_dato') ? p.fase : null);
 
+/**
+ * La fase como LINEA propia («Fase»): solo si la fase no es null y la etapa SÍ tiene dato (con etapa sin dato la fase ya sale en lugar de «SIN DATO» y no se repite).
+ * Así la fase sale siempre una sola vez, en uno de los dos sitios.
+ * @param {{fase: string | null, etapa: {valor: string | null, origen: string}}} p @returns {string | null}
+ */
+export const faseConEtapa = (p) => (p.fase !== null && faseSinEtapa(p) === null ? p.fase : null);
+
 /** @param {unknown} e */
 function eventoDe(e) {
   if (!esObjeto(e)) return null;
@@ -223,15 +230,21 @@ export function nodoEtapa(p) {
 /** @param {string | null | undefined} filtro @returns {boolean} */
 const hayFiltro = (filtro) => typeof filtro === 'string' && filtro !== '';
 
+/** Lugar de cada estado en la lista del recorrido (EN_CURSO primero); un estado desconocido o null va detrás de todos. */
+const RANGO_ESTADO = new Map(ESTADOS_PROYECTO.map((e, i) => [e.valor, i]));
+/** @param {unknown} estado @returns {number} */
+const rangoEstado = (estado) => RANGO_ESTADO.get(/** @type {string} */ (estado)) ?? ESTADOS_PROYECTO.length;
+
 /**
- * Filas del recorrido: los proyectos con código, en orden de código; el filtro deja solo uno.
- * @template {{id: string, codigo: string}} P
+ * Filas del recorrido: los proyectos con código, por estado (EN CURSO, ESPERA, EN PAUSA, CERRADO; un estado desconocido o null, al final) y, dentro de cada estado,
+ * por código ascendente; con el mismo estado y código se conserva el orden de entrada (la ordenación es estable). El filtro deja solo uno. No cambia la lista que recibe.
+ * @template {{id: string, codigo: string, estado?: string | null}} P
  * @param {P[]} proyectos @param {string | null} filtro @returns {P[]}
  */
 export function filasRecorrido(proyectos, filtro) {
   return proyectos
     .filter((p) => p.codigo !== '' && (!hayFiltro(filtro) || p.id === filtro))
-    .sort((a, b) => (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
+    .sort((a, b) => rangoEstado(a.estado) - rangoEstado(b.estado) || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
 }
 
 /** Fecha más reciente primero; la vacía al final. */

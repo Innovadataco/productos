@@ -35,13 +35,19 @@ const FILA_009 = '| IDC | [009] Cerebro inventado | En curso · 06-01 08:10 | �
 const CGR = '| CGR | Estudio inventado | En pausa · 10-01 | — | — | — | x |\n';
 const SIN_TEMPORIZADOR = () => () => {};
 const CON_FASE = `${CABECERA}| IDC | [010] ${NOMBRE} | ${FASE} · 07-01 09:40 | ${SIGUIENTE} | — | — | x |\n${FILA_009}${CGR}`;
+const HACE_DESPLIEGUE = 41;
+const FASE_009 = 'Fase C en construcción';
+const C009 = '009-2026-CEREBRO-IDC';
+const FILA_009_CON_FASE = `| IDC | [009] Cerebro inventado | ${FASE_009} · 06-01 08:10 | PR 4 de la fase C | — | — | x |\n`;
+const CON_FASE_010_Y_009 = `${CABECERA}| IDC | [010] ${NOMBRE} | ${FASE} · 07-01 09:40 | ${SIGUIENTE} | — | — | x |\n${FILA_009_CON_FASE}${CGR}`;
 const SIN_FASE = `${CABECERA}| IDC | [010] ${NOMBRE} | En curso · 07-01 09:40 | — | — | — | x |\n${FILA_009}${CGR}`;
 
 /** Corre el recolector real con ese TABLERO y devuelve el monitor.json que entrega. */
 async function correr(d, { tablero, conCommit, carpeta = C010 }) {
+  const carpetas = Array.isArray(carpeta) ? carpeta : [carpeta];
   const esc = await montarEscenario(d, {
     ahoraMs: AHORA,
-    commitsCodigo: conCommit ? [{ archivos: { [`${carpeta}/leeme.txt`]: 'x' }, ms: AHORA - HACE_COMMIT * MINUTO_MS, mensaje: 'cambio inventado' }] : [],
+    commitsCodigo: conCommit ? carpetas.map((c) => ({ archivos: { [`${c}/leeme.txt`]: 'x' }, ms: AHORA - HACE_COMMIT * MINUTO_MS, mensaje: 'cambio inventado' })) : [],
   });
   const ruta = path.join(d, 'TABLERO.md');
   fs.writeFileSync(ruta, tablero);
@@ -92,7 +98,7 @@ test('[010] sin commit: la corrida real da dueno, fase y siguiente; la fila y el
   });
 });
 
-test('[010] con commit en main: la etapa INTEGRA manda en la fila y el panel, la fase no la sustituye ni se pinta, y Dueño y Siguiente siguen', async () => {
+test('[010] con commit en main: la etapa INTEGRA manda en la fila y el panel, la fase no la sustituye pero sale en su linea «Fase» (orden 30-12-C), y Dueño y Siguiente siguen', async () => {
   await conTemporal(async (d) => {
     const monitor = await correr(d, { tablero: CON_FASE, conCommit: true });
     const { m, mapa, panel } = pintar(monitor, '010');
@@ -102,10 +108,41 @@ test('[010] con commit en main: la etapa INTEGRA manda en la fila y el panel, la
     assert.equal(pares(fila).Dueño, DUENO);
     assert.equal(pares(fila).Siguiente, SIGUIENTE);
     assert.equal(fila.conClase('mv-pil').length, 1);
-    assert.equal(fila.todoElTexto().includes(FASE), false);
+    assert.deepEqual(Object.keys(pares(fila)), ['Etapa', 'Ahora', 'Fase', 'Dueño', 'Siguiente']);
+    assert.equal(pares(fila).Fase, FASE);
+    assert.equal(fila.todoElTexto().split(FASE).length - 1, 1, 'la fase sale una sola vez');
     assert.match(detalle(panel).Etapa, /^INTEGRA · hace 7 h$/);
-    assert.equal(panel.el('mv-detalle').todoElTexto().includes(FASE), false);
+    assert.equal(detalle(panel).Fase, FASE);
+    assert.deepEqual(Object.keys(detalle(panel)).slice(-3), ['Fase', 'Dueño', 'Siguiente']);
+    assert.equal(panel.el('mv-detalle').todoElTexto().split(FASE).length - 1, 1);
     assert.equal(detalle(panel).Dueño, DUENO);
+  });
+});
+
+test('[010] (commit en main) y [009] (etapa DESPLIEGUE) con fase Y etapa: la corrida real muestra la linea «Fase» en la fila y en el panel de las dos, y la pastilla no la trae', async () => {
+  await conTemporal(async (d) => {
+    const real = JSON.parse(await correr(d, { tablero: CON_FASE_010_Y_009, conCommit: true }));
+    // La etapa de [009] sale del despliegue activo, que el recolector lee con `plutil` (solo macOS): para que la prueba corra igual en Linux, SOLO la etapa de [009] se pone
+    // en el JSON entregado (fase, dueño y siguiente de las dos filas son los que entrego la corrida real) y el monitor pasa por el validador real.
+    real.proyectos.find((x) => x.id === '009').etapa = { valor: 'DESPLIEGUE', origen: 'dato', hace_min: HACE_DESPLIEGUE };
+    const monitor = JSON.stringify(real);
+    assert.equal(validarMonitor(monitor).ok, true);
+    for (const [id, fase, dueno] of [['010', FASE, DUENO], ['009', FASE_009, 'Fábrica Cerebro']]) {
+      const { m, mapa, panel } = pintar(monitor, id);
+      const p = m.proyectos.find((x) => x.id === id);
+      assert.equal(p.fase, fase, `lo que entrega el recolector (${id})`);
+      assert.equal(p.etapa.valor, id === '010' ? 'INTEGRA' : 'DESPLIEGUE', id);
+      const f = filaDe(mapa, id);
+      assert.deepEqual(Object.keys(pares(f)).slice(0, 3), ['Etapa', 'Ahora', 'Fase'], id);
+      assert.equal(pares(f).Fase, fase, id);
+      assert.equal(pares(f).Dueño, dueno, id);
+      assert.match(pares(f).Etapa, id === '010' ? /^INTEGRA · hace 7 h$/ : new RegExp(`^DESPLIEGUE · hace ${HACE_DESPLIEGUE} min$`), id);
+      assert.equal(f.todoElTexto().split(fase).length - 1, 1, `${id}: una sola vez en la fila`);
+      assert.equal(detalle(panel).Fase, fase, id);
+      assert.equal(panel.el('mv-detalle').todoElTexto().split(fase).length - 1, 1, `${id}: una sola vez en el panel`);
+      assert.doesNotMatch(pastillaDe(mapa, id).todoElTexto(), /Fase|fase/, `${id}: la pastilla no recibe la linea`);
+      assert.doesNotMatch([...mapa.escrituras, ...panel.escrituras].join('\n'), /\bnull\b|\bundefined\b/, id);
+    }
   });
 });
 

@@ -6,7 +6,7 @@
  */
 import { enmascararTexto } from './direcciones.mjs';
 import { productoDeCarpeta } from './derivar.mjs';
-import { PROYECTO_DE_PRODUCTO, PROYECTO_DE_ROL, proyectoDeDespliegue } from './monitor-etapas.mjs';
+import { proyectoDeCarpeta, PROYECTO_DE_ROL, proyectoDeDespliegue } from './monitor-etapas.mjs';
 import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
@@ -18,6 +18,8 @@ const RE_HEX = /(?<![0-9A-Za-z])[0-9a-fA-F]{7,40}(?![0-9A-Za-z])/g;
 const RE_INVISIBLES = /[\p{Cc}\p{Cf}]/gu;
 const ROLES_INV = ['fabrica_inv', 'desarrollo_inv'];
 const INTERVALO_PULSO_MS = 30 * SEGUNDO_MS;
+/** Proyectos cuyos eventos salen en la tira y el historial pero NO en el pulso: [010] Vigia Social (el pulso es el de los cinco productos de siempre). */
+const PROYECTOS_FUERA_DEL_PULSO = ['010'];
 const TITULO_DESPLIEGUE = 'Despliegue verificado';
 
 export const esDeInversiones = (rol) => ROLES_INV.includes(rol);
@@ -59,14 +61,24 @@ const cruda = ({ ms, proyecto = null, tipo, etapa = null, rol = null, texto = nu
   ms, proyecto, tipo, etapa, rol, texto, de, para,
 });
 
-const delCodigo = (c) => c.repo === 'codigo' && c.autoSync !== true && productoDeCarpeta(c.carpeta) !== null;
+/** Un commit del repo de codigo, sin auto-sync, cuya primera carpeta es la de un proyecto del monitor (los cinco productos de la foto y [010] Vigia Social). */
+const delCodigo = (c) => c.repo === 'codigo' && c.autoSync !== true && proyectoDeCarpeta(c.carpeta) !== null;
+
+/**
+ * El evento COMMIT de un commit del codigo. El proyecto es el del MONITOR (`proyectoDeCarpeta`); el rol y el texto salen del producto de la foto. [010] no tiene
+ * producto en la foto (ni Desarrollo propio): su evento va sin rol y SIN texto, asi que el asunto de su commit no sale por ningun canal (la tira ya no lleva titulo de commit).
+ */
+function crudoDeCommit(c) {
+  const producto = productoDeCarpeta(c.carpeta);
+  return cruda({
+    ms: c.ms, proyecto: proyectoDeCarpeta(c.carpeta), tipo: 'COMMIT', etapa: 'INTEGRA',
+    rol: producto === null ? null : DESARROLLO_DE_PRODUCTO[producto], texto: producto === null ? null : (c.asunto ?? null),
+  });
+}
 
 /** Los eventos sin filtrar de todas las fuentes, con el proyecto que la fuente da. */
 function crudosDe(leidos, despliegues) {
-  const commits = leidos.commits.commits.filter(delCodigo).map((c) => cruda({
-    ms: c.ms, proyecto: PROYECTO_DE_PRODUCTO[productoDeCarpeta(c.carpeta)], tipo: 'COMMIT', etapa: 'INTEGRA',
-    rol: DESARROLLO_DE_PRODUCTO[productoDeCarpeta(c.carpeta)], texto: c.asunto ?? null,
-  }));
+  const commits = leidos.commits.commits.filter(delCodigo).map(crudoDeCommit);
   const actividad = leidos.sesiones.registros.flatMap((r) => Object.entries(r.etapas).map(([etapa, ms]) => cruda({ ms, proyecto: r.proyecto, tipo: 'ACTIVIDAD', etapa, rol: r.rol })));
   const bandeja = leidos.historial.filter((h) => h.tipo === 'MENSAJE' || h.tipo === 'CIERRE').map((h) => cruda({
     ms: h.ms, proyecto: typeof h.texto === 'string' ? proyectoDeTitulo(h.texto) : null, tipo: h.tipo, rol: h.de, texto: h.texto ?? null, de: h.de, para: h.para,
@@ -122,10 +134,10 @@ function paraContrato(crudos, ahoraMs, marca) {
     .map((e, n) => aContrato(e, tipoDelContrato(e, marca), ahoraMs, n));
 }
 
-/** 48 intervalos de 30 s, el ultimo a la derecha: cuantos eventos (cualquiera) cayeron en cada uno. */
+/** 48 intervalos de 30 s, el ultimo a la derecha: cuantos eventos (cualquiera, salvo los de `PROYECTOS_FUERA_DEL_PULSO`) cayeron en cada uno. */
 function pulsoDe(crudos, ahoraMs) {
   const pulso = Array(MONITOR_PULSO_LARGO).fill(0);
-  for (const e of crudos) {
+  for (const e of crudos.filter((x) => !PROYECTOS_FUERA_DEL_PULSO.includes(x.proyecto))) {
     const atras = Math.floor((ahoraMs - e.ms) / INTERVALO_PULSO_MS);
     if (e.ms <= ahoraMs && atras >= 0 && atras < MONITOR_PULSO_LARGO) pulso[MONITOR_PULSO_LARGO - 1 - atras] = Math.min(pulso[MONITOR_PULSO_LARGO - 1 - atras] + 1, MONITOR_ENTERO_MAX);
   }

@@ -3,7 +3,7 @@
  * monitor-6 en la pagina: cada fila de proyecto trae `dueno`, `fase` y `siguiente` (forma cerrada, ya validada por el recolector).
  *  - La FILA del recorrido y el PANEL lateral pintan «Dueño» y «Siguiente» cuando no son null; si son null NO pintan la linea (ni etiqueta vacia).
  *  - Con la etapa SIN_DATO y `fase` presente, la fila y el panel muestran la fase en lugar de «SIN DATO», SIN ficha en el riel (`nodoEtapa` no cambia).
- *    Con etapa con dato manda la etapa y la fase no la sustituye.
+ *    Con etapa con dato manda la etapa y la fase no la sustituye: sale en su propia linea «Fase» (orden 30-12-C; esa linea se prueba a fondo en monitor6-fase-linea.test.mjs).
  *  - Todo entra al DOM con textContent (el documento falso lanza ante innerHTML) y la pagina vuelve a validar la forma: un valor fuera de ella queda null.
  * Datos inventados: el monitor sale del fixture ficticio, cambiado en memoria.
  */
@@ -77,7 +77,7 @@ test('leerMonitor: la pagina vuelve a exigir la forma cerrada: un valor fuera de
 
 test('fila: pinta «Dueño» y «Siguiente» con su texto cuando no son null, junto a Etapa y Ahora', () => {
   const d = crearDocMonitor();
-  pintar(d, con009({ dueno: DUENO, fase: FASE, siguiente: SIGUIENTE }));
+  pintar(d, con009({ dueno: DUENO, fase: null, siguiente: SIGUIENTE })); // sin fase: aqui solo se mira Dueño y Siguiente (la linea «Fase» tiene su archivo: monitor6-fase-linea.test.mjs)
   const f = fila(d, '009');
   assert.deepEqual(Object.keys(paresDeFila(f)), ['Etapa', 'Ahora', 'Dueño', 'Siguiente']);
   assert.equal(paresDeFila(f).Dueño, DUENO);
@@ -91,7 +91,7 @@ test('fila: con dueno o siguiente null NO pinta la linea (ni etiqueta vacia), ca
     [{ dueno: null, siguiente: null }, ['Etapa', 'Ahora']],
   ])) {
     const d = crearDocMonitor();
-    pintar(d, con009(campos));
+    pintar(d, con009({ ...campos, fase: null })); // la fase del fixture saldria como linea «Fase» (monitor6-fase-linea.test.mjs); aqui se aisla Dueño y Siguiente
     const f = fila(d, '009');
     assert.deepEqual(Object.keys(paresDeFila(f)), esperadas, JSON.stringify(campos));
     for (const par of f.conClase('mv-ahora')[0].hijos) assert.notEqual(par.hijos[1].textContent.trim(), '', 'ninguna etiqueta sin valor');
@@ -101,18 +101,18 @@ test('fila: con dueno o siguiente null NO pinta la linea (ni etiqueta vacia), ca
 
 test('fila: las lineas aparecen y desaparecen en la MISMA fila al repintar, sin repetirse', () => {
   const d = crearDocMonitor();
-  pintar(d, con009({ dueno: null, siguiente: null }));
+  pintar(d, con009({ dueno: null, siguiente: null, fase: null }));
   const inicial = fila(d, '009');
   assert.deepEqual(Object.keys(paresDeFila(inicial)), ['Etapa', 'Ahora']);
-  pintar(d, con009({ dueno: DUENO, siguiente: SIGUIENTE }));
+  pintar(d, con009({ dueno: DUENO, siguiente: SIGUIENTE, fase: null }));
   assert.equal(fila(d, '009'), inicial, 'la fila no se recrea');
   assert.deepEqual(Object.keys(paresDeFila(inicial)), ['Etapa', 'Ahora', 'Dueño', 'Siguiente']);
-  pintar(d, con009({ dueno: DUENO, siguiente: SIGUIENTE }));
+  pintar(d, con009({ dueno: DUENO, siguiente: SIGUIENTE, fase: null }));
   assert.equal(inicial.conClase('mv-ahora')[0].hijos.length, 4, 'repintar lo mismo no duplica');
-  pintar(d, con009({ dueno: 'Fábrica Cerebro', siguiente: null }));
+  pintar(d, con009({ dueno: 'Fábrica Cerebro', siguiente: null, fase: null }));
   assert.deepEqual(paresDeFila(inicial), { ...paresDeFila(inicial), Dueño: 'Fábrica Cerebro' });
   assert.deepEqual(Object.keys(paresDeFila(inicial)), ['Etapa', 'Ahora', 'Dueño']);
-  pintar(d, con009({ dueno: null, siguiente: null }));
+  pintar(d, con009({ dueno: null, siguiente: null, fase: null }));
   assert.deepEqual(Object.keys(paresDeFila(inicial)), ['Etapa', 'Ahora']);
 });
 
@@ -147,22 +147,24 @@ test('fila: con etapa SIN_DATO y SIN fase sigue diciendo «SIN DATO», con la et
   assert.equal(f.conClase('mv-sd')[0].classes.has('oculto'), false);
 });
 
-test('fila: con etapa con dato manda la etapa como siempre y la fase NO la sustituye ni se pinta', () => {
+test('fila: con etapa con dato manda la etapa como siempre y la fase NO la sustituye: sale en su propia linea «Fase» (orden 30-12-C), una sola vez', () => {
   const d = crearDocMonitor();
   pintar(d, con009({ fase: FASE, siguiente: null, dueno: null }));
   const f = fila(d, '009');
   assert.match(paresDeFila(f).Etapa, /^REVISIÓN · inferido · hace 12 min$/);
   assert.equal(f.conClase('mv-pil').length, 1, 'con ficha');
-  assert.equal(f.todoElTexto().includes(FASE), false, 'la fase no sale en ninguna parte de la fila');
+  assert.equal(paresDeFila(f).Fase, FASE, 'la fase va en su linea, no en lugar de la etapa');
+  assert.equal(f.todoElTexto().split(FASE).length - 1, 1, 'una sola vez');
 });
 
-test('fila: una fila en pausa CON etapa con dato y fase se pinta como siempre (la fase no sustituye a una etapa que existe) y su dueño sigue', () => {
+test('fila: una fila en pausa CON etapa con dato y fase se pinta como siempre (la fase no sustituye a una etapa que existe), con su linea «Fase» y su dueño', () => {
   const d = crearDocMonitor();
   pintar(d, con009({ estado: 'EN_PAUSA', fase: FASE, dueno: DUENO, etapa: { valor: 'INTEGRA', origen: 'dato', hace_min: 5 } }));
   const f = fila(d, '009');
   assert.equal(f.classes.has('mv-tenue'), true);
   assert.equal(paresDeFila(f).Etapa, 'SIN DATO', 'una fila tenue no tiene ficha: dice lo de siempre');
-  assert.equal(f.todoElTexto().includes(FASE), false);
+  assert.equal(paresDeFila(f).Fase, FASE, 'la fase no se pierde: sale en su linea');
+  assert.equal(f.todoElTexto().split(FASE).length - 1, 1);
   assert.equal(f.conClase('mv-sd')[0].textContent, 'SIN DATO');
   assert.equal(paresDeFila(f).Dueño, DUENO);
 });
@@ -216,7 +218,8 @@ test('panel: con etapa SIN_DATO y fase, la fila Etapa dice la fase; sin fase, «
   assert.equal(detalle(d).Etapa, 'SIN DATO');
   pintarLateral(d.doc, con009({ fase: FASE }), '009');
   assert.match(detalle(d).Etapa, /^REVISIÓN · inferido · hace 12 min$/);
-  assert.equal(d.el('mv-detalle').todoElTexto().includes(FASE), false);
+  assert.equal(detalle(d).Fase, FASE, 'con etapa con dato la fase va en su propia fila (orden 30-12-C), no en lugar de la etapa');
+  assert.equal(d.el('mv-detalle').todoElTexto().split(FASE).length - 1, 1);
 });
 
 test('panel: el detalle se repinta cuando cambia solo el dueño, el siguiente o la fase', () => {
