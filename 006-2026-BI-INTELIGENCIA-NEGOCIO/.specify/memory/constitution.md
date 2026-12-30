@@ -1,7 +1,7 @@
 # CONSTITUTION.md · Producto 006 · BI v2 · Inteligencia de Negocio
 
 > **Este documento es LEY.** Toda decisión técnica, de diseño o de operación se somete a esta constitución. Si una tarea la contradice, se consulta ANTES de proceder.
-> **Origen:** adaptada de la constitución de BI v1 (Producto 005) + decisiones del dueño del producto (Jelkin) fijadas el 2026-09-01. BI v1 queda intacto solo como referencia/cantera; no se repara pieza por pieza.
+> **Origen:** adaptada de la constitución de BI v1 (Producto 005) + decisiones del dueño del producto fijadas el 2026-09-01. BI v1 queda intacto solo como referencia/cantera; no se repara pieza por pieza.
 > **Autor:** CEO IDC · **Aprobado por:** el dueño de IDC · **F3C:** 2026-09-01
 
 ---
@@ -12,7 +12,7 @@
 - **Nombre carpeta:** `006-2026-BI-INTELIGENCIA-NEGOCIO`
 - **Dominio:** `https://bi.innovadataco.com/`
 - **Propósito:** plataforma de inteligencia de negocio para IDC sobre la operación de PI. Análisis **descriptivo**: qué pasó, qué está pasando, histórico — reportes por fechas, tendencias, comportamientos, proyecciones y estadísticas sobre la operación.
-- **Alcance:** interno · Jelkin + Fábrica · dashboards operativos nativos + chat NL con LLM local. El modelo genera **SQL de solo lectura** contra la réplica.
+- **Alcance:** interno · el dueño + Fábrica · dashboards operativos nativos + chat NL con LLM local. El modelo genera **SQL de solo lectura** contra la réplica.
 - **Regla del nombre:** manda el NOMBRE nunca el número. Se dice `BI v2 · SPEC-XXX` · `BI v2 · A-XX` · `BI v2 · I-XX` · `BI v2 · D-XX`
 - **Numeración documental (correlativa unificada por tipo):** `SPEC-001`, `SPEC-002`... · `A-01`, `A-02`... · `I-01`, `I-02`... · `D-01`, `D-02`... · `R-001`, `R-002`... · `ACTA-ARQ-01`, `ACTA-ARQ-02`...
 
@@ -65,9 +65,9 @@ Las sesiones que trabajan en BI v2 **no comparten contexto ni memoria**. Cada un
 | **Desarrollo** | SPECS con Spec Kit · código de producto · señales cortas | Briefs · instructivos · deploy |
 | **Calidad** | RECORRIDOS de prueba (solo `tests/e2e/**` por PR) · I-XX · plan de pruebas · reportes al CEO | Código de producto · briefs · instructivos · deploy · escrituras en BD prod · leer o escribir contraseñas |
 
-**Cadena de decisión (única):** Jelkin decide → CEO escribe brief → Fábrica traduce a instructivo + prompt → Desarrollo escribe spec e implementa → Fábrica audita → Jelkin despliega → Calidad valida en vivo.
+**Cadena de decisión (única):** el dueño decide → CEO escribe brief → Fábrica traduce a instructivo + prompt → Desarrollo escribe spec e implementa → Fábrica audita → el dueño despliega → Calidad valida en vivo.
 
-**Comunicación entre sesiones:** las sesiones no se hablan entre sí. Jelkin es cartero · CEO coordinador. Ningún rol escribe directo a otro.
+**Comunicación entre sesiones:** las sesiones no se hablan entre sí. El dueño es cartero · CEO coordinador. Ningún rol escribe directo a otro.
 
 ---
 
@@ -150,7 +150,7 @@ Antes de decir CUMPLE: entrar a la app · rol correspondiente · recorrer · rep
 - **`Date` nativo prohibido** para aritmética temporal. `date-fns-tz` obligatorio · `TZ=America/Bogota` en contenedores · `@db.Timestamptz(6)` explícito. Origen: D-69 de PI.
 - **Seed idempotente `upsert` con `update:{}`** (no pisar valores custom). Test que corre seed 2 veces y aserta cero cambios en la 2ª pasada.
 - **Ratchet de índices post-migración en CI.** Script verifica `pg_indexes` real vs lista canónica (MVs `mv_fact_*` e índices del catálogo/cache).
-- **Deploy explícito por script versionado** · nunca auto-deploy desde push. Lo ejecuta Jelkin. Instrucciones de deploy versionadas en el script · nunca en chat ni memoria.
+- **Deploy explícito por script versionado** · nunca auto-deploy desde push. Lo ejecuta el dueño. Instrucciones de deploy versionadas en el script · nunca en chat ni memoria.
 - **Push único al final del SPEC.** Gate LOCAL completo por fase antes de PUSH.
 - **Máximo 2 iteraciones de CI por síntoma.** Al 3er rojo del mismo síntoma → PARA + avisa a CEO. Origen: D-55 PI.
 - **`rm -rf .next` antes de creer un build.** Cachés viejas causan verdes falsos. Origen: AGENTS.md PI.
@@ -185,7 +185,7 @@ Cada señal es UNA línea con un verbo. Cero narrativa · cero tablas resumen.
 
 - **Ramas de trabajo:** una por SPEC, `work/006-SPEC-<NNN>-<slug>` sobre `main` · worktree propio en `.worktrees/006-SPEC-<NNN>-<slug>` · **prohibido commitear directo a `main`**.
 - **Rama tronco:** `main` (sincronizada · no despliega automáticamente).
-- **Deploy:** Docker Compose en VPS Hostinger, solo por script versionado ejecutado por Jelkin (bloqueado para IA). No desplegar a producción sin decisión del responsable.
+- **Deploy:** Docker Compose en VPS Hostinger, solo por script versionado ejecutado por el dueño (bloqueado para IA). No desplegar a producción sin decisión del responsable.
 
 ---
 
@@ -254,7 +254,7 @@ Antes de que CEO radique un brief a Fábrica · consulta a Fábrica los puntos t
 ## §11 · Enmienda de esta constitución
 
 Se enmienda por:
-1. Decisión Jelkin explícita en acta ARQ-BI-XX
+1. Decisión explícita del dueño en acta ARQ-BI-XX
 2. Aprendizaje crítico (I-XX que exponga hueco no cubierto)
 3. Retroalimentación de Calidad tras campaña de pruebas
 
@@ -272,6 +272,6 @@ Cada enmienda:
 | **Versión** | v1.0 |
 | **F3C** | 2026-09-01 (COT) |
 | **Autor** | CEO IDC |
-| **Aprobado por** | el dueño de IDC |
+| **Aprobado por** | El dueño de IDC |
 | **Fuente** | Constitución BI v1 (005) adaptada + decisiones del dueño (dominio, stack, 1 modelo, eliminación de Superset/Vanna/jurado) |
 | **Estado** | 🟢 Vigente · vinculante para todos los roles BI v2 |

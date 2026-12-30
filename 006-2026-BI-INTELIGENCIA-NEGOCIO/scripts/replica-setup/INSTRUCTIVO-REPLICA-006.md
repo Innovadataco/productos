@@ -53,7 +53,7 @@ El **slot del 005 ya fue eliminado**: BI v2 crea suscripción y slot NUEVOS
 (`bi006_replica_sub` / `bi006_replica_slot`). No reutilizar nada del stack del
 005 (contenedores apagados por decisión del CEO).
 
-## Variables de entorno necesarias (SOLO nombres · las crea Jelkin)
+## Variables de entorno necesarias (SOLO nombres · las crea el dueño)
 
 En `.env.bi.production` (clon `/opt/proteccion-infantil/bi-repo/006-2026-BI-INTELIGENCIA-NEGOCIO/`):
 
@@ -87,7 +87,7 @@ set -a; source ./.env.bi.production; set +a
 
 > ⚠️ REGLA DURA: en PI **jamás** se corre DML ni DDL sobre tablas de negocio.
 > Los pasos A-2/A-3 solo crean/verifican el rol de replicación y la
-> publicación. Requieren autorización expresa de Jelkin.
+> publicación. Requieren autorización expresa del dueño.
 
 **A-1 · Verificar `wal_level=logical`** (ya activo desde Fase A del 005):
 
@@ -418,7 +418,7 @@ que es imposible publicarla sin PII; la señal comunitaria se deriva en BI de
   columnas vetadas de tablas publicadas existen en bi-db pero quedan siempre
   a NULL (pg_logical no las envía).
 - **Agregar una tabla nueva a la publicación exige pedirla por nombre y
-  autorización de Jelkin** (AGENTS.md §7). Las 40 actuales son la lista
+  autorización del dueño** (AGENTS.md §7). Las 40 actuales son la lista
   canónica autorizada.
 
 ---
