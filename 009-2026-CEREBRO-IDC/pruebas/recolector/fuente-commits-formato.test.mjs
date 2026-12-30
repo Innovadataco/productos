@@ -166,7 +166,7 @@ test('un MERGE con un asunto forjado conserva su unico registro y las carpetas d
     confirmar(repo, { archivos: { '.github/w.yml': '1' }, mensaje: 'en main', ms: AHORA - 2 * HORA_MS });
     gitDe(repo, ['merge', '-q', '--no-ff', '--no-verify', '-m', `fusion ${REGISTRO_FALSO}`, 'rama-inventada'], AHORA - HORA_MS);
     const codigo = deRepo(await leer(lector), 'codigo');
-    assert.deepEqual(codigo.map((c) => [c.ms - AHORA, c.carpeta]), [[-HORA_MS, '006-2026-BI-INTELIGENCIA-NEGOCIO'], [-2 * HORA_MS, '.github']]);
+    assert.deepEqual(codigo.map((c) => [c.ms - AHORA, c.carpeta]), [[-HORA_MS, '006-2026-BI-INTELIGENCIA-NEGOCIO'], [-2 * HORA_MS, null]]);
   });
 });
 
@@ -192,7 +192,7 @@ test('commits normales: la lista (repo, hora, carpeta, auto-sync, asunto y nuevo
     const r = await leer(lector, { codigo: null, gestion: null, odin: null });
     assert.deepEqual(r.valor.map((c) => [c.repo, c.ms - AHORA, c.carpeta, c.autoSync, c.asunto, c.nuevo]), [
       ['codigo', -HACE_UNA_HORA_Y_PICO, CARPETA_PI, false, 'feat: uno', true],
-      ['codigo', -2 * HORA_MS, '.github', false, 'fix: dos «ñandú» <b>', true],
+      ['codigo', -2 * HORA_MS, CARPETA_CEREBRO, false, 'fix: dos «ñandú» <b>', true],
       ['codigo', -HACE_TRES_HORAS_Y_PICO, null, false, 'docs: raiz', true],
       ['gestion', -5 * HORA_MS, null, false, 'doc', true],
       ['odin', -4 * HORA_MS, null, true, 'auto-sync 12:00', true],

@@ -2,11 +2,11 @@
  * Eventos de `monitor.json` (contrato `monitor-6`) y del historial: PURO, sobre lo que ya leyo la corrida.
  * Dos salidas del mismo origen: la tira del contrato (sin `ms`, con `hace_min`, `de`/`para` y un id propio) y los
  * eventos del historial (con `ms` exacto y el rol de la senal). Nunca un sha, una ruta ni un id de sesion; el titulo
- * pasa por `enmascararTexto`, y los de [008] y los de roles de Inversiones no llevan titulo ni salen del historial.
+ * pasa por `enmascararTexto`, y los de [008] y los de roles de Inversiones no llevan titulo ni salen del historial. Un commit que toca varios proyectos
+ * da un evento COMMIT por proyecto (el pulso lo cuenta una vez); si toca a [008] y a otro, el evento del otro va sin texto.
  */
 import { enmascararTexto } from './direcciones.mjs';
-import { productoDeCarpeta } from './derivar.mjs';
-import { proyectoDeCarpeta, PROYECTO_DE_ROL, proyectoDeDespliegue } from './monitor-etapas.mjs';
+import { proyectosDeCommit, PROYECTO_DE_PRODUCTO, PROYECTO_DE_ROL, proyectoDeDespliegue } from './monitor-etapas.mjs';
 import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
@@ -20,6 +20,11 @@ const ROLES_INV = ['fabrica_inv', 'desarrollo_inv'];
 const INTERVALO_PULSO_MS = 30 * SEGUNDO_MS;
 /** Proyectos cuyos eventos salen en la tira y el historial pero NO en el pulso: [010] Vigia Social (el pulso es el de los cinco productos de siempre). */
 const PROYECTOS_FUERA_DEL_PULSO = ['010'];
+/** [008] Inversiones: un commit que lo toca y toca otro proyecto no presta su asunto a la fila del otro. */
+const PROYECTO_INVERSIONES = '008';
+/** Proyecto del monitor -> producto de la foto (el inverso de `PROYECTO_DE_PRODUCTO`); [010] no tiene. */
+const PRODUCTO_DE_PROYECTO = Object.fromEntries(Object.entries(PROYECTO_DE_PRODUCTO).map(([producto, proyecto]) => [proyecto, producto]));
+const productoDeProyecto = (proyecto) => (Object.hasOwn(PRODUCTO_DE_PROYECTO, proyecto) ? PRODUCTO_DE_PROYECTO[proyecto] : null);
 const TITULO_DESPLIEGUE = 'Despliegue verificado';
 
 export const esDeInversiones = (rol) => ROLES_INV.includes(rol);
@@ -57,28 +62,39 @@ export const nombreDeRol = (rol) => (typeof rol === 'string' && Object.hasOwn(NO
 
 const rolDelHistorial = (rol) => (LISTAS_MONITOR.rol.includes(rol) ? rol : null);
 
-const cruda = ({ ms, proyecto = null, tipo, etapa = null, rol = null, texto = null, de = null, para = null }) => ({
-  ms, proyecto, tipo, etapa, rol, texto, de, para,
+/** `sinPulso`: el evento no suma al pulso (el segundo y los siguientes de un mismo commit: el pulso cuenta commits, no proyectos). */
+const cruda = ({ ms, proyecto = null, tipo, etapa = null, rol = null, texto = null, de = null, para = null, sinPulso = false }) => ({
+  ms, proyecto, tipo, etapa, rol, texto, de, para, sinPulso,
 });
 
-/** Un commit del repo de codigo, sin auto-sync, cuya primera carpeta es la de un proyecto del monitor (los cinco productos de la foto y [010] Vigia Social). */
-const delCodigo = (c) => c.repo === 'codigo' && c.autoSync !== true && proyectoDeCarpeta(c.carpeta) !== null;
+/**
+ * El evento COMMIT de un commit del codigo para UN proyecto que toca. El proyecto es el del MONITOR; el rol y el texto salen del producto de la foto de ESE proyecto.
+ * [010] no tiene producto en la foto (ni Desarrollo propio): su evento va sin rol y SIN texto, asi que el asunto de su commit no sale por ningun canal (la tira ya no lleva titulo de commit).
+ * `sinTexto`: el commit toca tambien a [008], asi que el asunto no sale por la fila de otro proyecto.
+ */
+function crudoDeCommit(c, proyecto, { sinTexto, sinPulso }) {
+  const producto = productoDeProyecto(proyecto);
+  return cruda({
+    ms: c.ms, proyecto, tipo: 'COMMIT', etapa: 'INTEGRA',
+    rol: producto === null ? null : DESARROLLO_DE_PRODUCTO[producto], texto: producto === null || sinTexto ? null : (c.asunto ?? null), sinPulso,
+  });
+}
 
 /**
- * El evento COMMIT de un commit del codigo. El proyecto es el del MONITOR (`proyectoDeCarpeta`); el rol y el texto salen del producto de la foto. [010] no tiene
- * producto en la foto (ni Desarrollo propio): su evento va sin rol y SIN texto, asi que el asunto de su commit no sale por ningun canal (la tira ya no lleva titulo de commit).
+ * Los eventos COMMIT de un commit del repo de codigo, sin auto-sync: UNO POR PROYECTO DEL MONITOR que toca (`proyectosDeCommit`; ninguno si no toca ninguno).
+ * Si toca a [008] y a otro proyecto, el evento del otro va sin texto. El pulso cuenta el commit UNA vez: en el primer proyecto que no esta fuera del pulso.
  */
-function crudoDeCommit(c) {
-  const producto = productoDeCarpeta(c.carpeta);
-  return cruda({
-    ms: c.ms, proyecto: proyectoDeCarpeta(c.carpeta), tipo: 'COMMIT', etapa: 'INTEGRA',
-    rol: producto === null ? null : DESARROLLO_DE_PRODUCTO[producto], texto: producto === null ? null : (c.asunto ?? null),
-  });
+function crudosDeCommit(c) {
+  if (c.repo !== 'codigo' || c.autoSync === true) return [];
+  const proyectos = proyectosDeCommit(c);
+  const toca008 = proyectos.includes(PROYECTO_INVERSIONES);
+  const cuentaEnPulso = proyectos.find((p) => !PROYECTOS_FUERA_DEL_PULSO.includes(p));
+  return proyectos.map((p) => crudoDeCommit(c, p, { sinTexto: toca008 && p !== PROYECTO_INVERSIONES, sinPulso: p !== cuentaEnPulso }));
 }
 
 /** Los eventos sin filtrar de todas las fuentes, con el proyecto que la fuente da. */
 function crudosDe(leidos, despliegues) {
-  const commits = leidos.commits.commits.filter(delCodigo).map(crudoDeCommit);
+  const commits = leidos.commits.commits.flatMap(crudosDeCommit);
   const actividad = leidos.sesiones.registros.flatMap((r) => Object.entries(r.etapas).map(([etapa, ms]) => cruda({ ms, proyecto: r.proyecto, tipo: 'ACTIVIDAD', etapa, rol: r.rol })));
   const bandeja = leidos.historial.filter((h) => h.tipo === 'MENSAJE' || h.tipo === 'CIERRE').map((h) => cruda({
     ms: h.ms, proyecto: typeof h.texto === 'string' ? proyectoDeTitulo(h.texto) : null, tipo: h.tipo, rol: h.de, texto: h.texto ?? null, de: h.de, para: h.para,
@@ -134,10 +150,10 @@ function paraContrato(crudos, ahoraMs, marca) {
     .map((e, n) => aContrato(e, tipoDelContrato(e, marca), ahoraMs, n));
 }
 
-/** 48 intervalos de 30 s, el ultimo a la derecha: cuantos eventos (cualquiera, salvo los de `PROYECTOS_FUERA_DEL_PULSO`) cayeron en cada uno. */
+/** 48 intervalos de 30 s, el ultimo a la derecha: cuantos eventos (cualquiera, salvo los de `PROYECTOS_FUERA_DEL_PULSO` y el segundo de un commit de varios proyectos) cayeron en cada uno. */
 function pulsoDe(crudos, ahoraMs) {
   const pulso = Array(MONITOR_PULSO_LARGO).fill(0);
-  for (const e of crudos.filter((x) => !PROYECTOS_FUERA_DEL_PULSO.includes(x.proyecto))) {
+  for (const e of crudos.filter((x) => !x.sinPulso && !PROYECTOS_FUERA_DEL_PULSO.includes(x.proyecto))) {
     const atras = Math.floor((ahoraMs - e.ms) / INTERVALO_PULSO_MS);
     if (e.ms <= ahoraMs && atras >= 0 && atras < MONITOR_PULSO_LARGO) pulso[MONITOR_PULSO_LARGO - 1 - atras] = Math.min(pulso[MONITOR_PULSO_LARGO - 1 - atras] + 1, MONITOR_ENTERO_MAX);
   }

@@ -64,10 +64,10 @@ test('con el primer archivo de nombre citado, la etapa de [010] es INTEGRA y la 
   });
 });
 
-test('un commit con dos carpetas manda la PRIMERA en el orden de git aunque su archivo venga citado', async () => {
+test('un commit con dos carpetas las lleva las dos (carpeta es la primera en el orden de los proyectos) aunque su archivo venga citado', async () => {
   await conRepos(async ({ rutas, lector }) => {
     confirmar(rutas.codigo, { archivos: { [`${C009}/a\tb.txt`]: 'x', [`${C010}/z.txt`]: 'x' }, mensaje: 'dos carpetas', ms: AHORA - HACE });
-    assert.deepEqual((await leerCodigo(lector)).map((c) => c.carpeta), [C009]);
+    assert.deepEqual((await leerCodigo(lector)).map((c) => [c.carpeta, c.carpetas]), [[C009, [C009, C010]]]);
   });
 });
 

@@ -116,7 +116,7 @@ export function saturar(n, tope) {
 }
 
 /**
- * @param {unknown} carpeta primera carpeta que toca un commit de `productos`
+ * @param {unknown} carpeta la carpeta de un commit de `productos`: la primera de las carpetas de proyecto que toca (`carpetas` trae todas; la foto cuenta el commit una vez, por esta)
  * @returns {string|null} producto, o `null` si no es la carpeta de un producto
  */
 export function productoDeCarpeta(carpeta) {
