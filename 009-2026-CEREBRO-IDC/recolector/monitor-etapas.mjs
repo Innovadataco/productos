@@ -221,11 +221,11 @@ export const PROYECTOS_CON_DESPLIEGUE_CONOCIBLE = congelar(['008', '009']);
 /** Las etapas en el orden del recorrido (la mas avanzada va despues): solo desempata el contador `en_revision`; la etapa publicada no las usa. */
 const ORDEN_DEL_CONTADOR = congelar(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']);
 
-/** Las senales del proyecto que miraba la etapa de la base (#1176): `{etapa, ms}` de las sesiones, los commits en main y los despliegues. */
+/** Las senales del proyecto que miraba la etapa de la base (#1176): `{etapa, ms}` de las sesiones, los commits en main (todo commit que TOCA al proyecto, `proyectosDeCommit`) y los despliegues. */
 function senalesDelContador({ proyecto, registros, commits, despliegues, ahoraMs }) {
   const deSesion = registros.filter((r) => r.proyecto === proyecto).flatMap((r) => Object.entries(r.etapas).map(([etapa, ms]) => ({ etapa, ms })));
   const integra = commits
-    .filter((c) => c.repo === 'codigo' && c.autoSync !== true && c.ms <= ahoraMs && proyectoDeCarpeta(c.carpeta) === proyecto)
+    .filter((c) => c.repo === 'codigo' && c.autoSync !== true && c.ms <= ahoraMs && proyectosDeCommit(c).includes(proyecto))
     .map((c) => ({ etapa: 'INTEGRA', ms: c.ms }));
   const despliegue = despliegues
     .filter((d) => proyectoDeDespliegue(d) === proyecto)
