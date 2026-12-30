@@ -1,0 +1,39 @@
+# 010 · VIGÍA SOCIAL · base de datos local. Un solo servicio, con contenedor, volumen y tope de memoria propios.
+# Puerto 5440 SOLO en 127.0.0.1. Usuario y clave de desarrollo: no son secretos y no sirven en ningún servidor.
+# `vigia_dev` es el superusuario de arranque del contenedor (salta la seguridad por fila): la app y el agente nunca
+# se conectan con él. Las pruebas usan otra base terminada en `_test`, que crea `npm run test:integracion`.
+# Candado: tests/unit/infra/compose.candado.test.ts.
+name: vs-010
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: vs-010-db
+    mem_limit: 384m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=30
+    environment:
+      POSTGRES_USER: ${VIGIA_DB_USUARIO:-vigia_dev}
+      POSTGRES_PASSWORD: ${VIGIA_DB_CLAVE:-vigia_dev}
+      POSTGRES_DB: vigia_dev
+    volumes:
+      - vs010_postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5440:5432"
+    healthcheck:
+      # Por TCP: durante el primer arranque el servidor temporal solo escucha el socket y no cuenta como sano.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${VIGIA_DB_USUARIO:-vigia_dev} -d vigia_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  vs010_postgres:

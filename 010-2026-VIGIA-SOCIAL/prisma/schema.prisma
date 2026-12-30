@@ -1,0 +1,112 @@
+// 010 · VIGÍA SOCIAL. Lo que Prisma no expresa (seguridad por fila, políticas, funciones y CHECK) va en SQL dentro
+// de las migraciones; los permisos, en prisma/privilegios.sql.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Cliente {
+  id       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nombre   String
+  estado   String    @default("activo")
+  creadoEn DateTime  @default(now()) @map("creado_en") @db.Timestamptz(6)
+  bajaEn   DateTime? @map("baja_en") @db.Timestamptz(6)
+
+  usuarios   UsuarioCliente[]
+  auditorias Auditoria[]
+  parametros Parametro[]
+  llaves     LlaveCliente[]
+
+  @@map("cliente")
+}
+
+model Usuario {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  correo    String   @unique
+  claveHash String?  @map("clave_hash")
+  estado    String   @default("activo")
+  creadoEn  DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
+
+  clientes      UsuarioCliente[]
+  administrador AdministradorIdc?
+  auditorias    Auditoria[]
+  parametros    Parametro[]
+
+  @@map("usuario")
+}
+
+model AdministradorIdc {
+  usuarioId String   @id @map("usuario_id") @db.Uuid
+  creadoEn  DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("administrador_idc")
+}
+
+model UsuarioCliente {
+  clienteId String @map("cliente_id") @db.Uuid
+  usuarioId String @map("usuario_id") @db.Uuid
+  rol       String
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([clienteId, usuarioId])
+  @@index([usuarioId])
+  @@map("usuario_cliente")
+}
+
+/// Solo inserción (disparadores de la migración). La hora la pone la base: la app no puede escribirla.
+model Auditoria {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  en        DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  clienteId String   @map("cliente_id") @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  accion    String
+  detalle   Json?
+
+  cliente Cliente  @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor   Usuario? @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([clienteId, en])
+  @@map("auditoria")
+}
+
+/// Solo inserción: cambiar un valor es una versión nueva. Vale la mayor de cada clave.
+model Parametro {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId String   @map("cliente_id") @db.Uuid
+  clave     String
+  valor     Json
+  version   Int
+  autorId   String   @map("autor_id") @db.Uuid
+  motivo    String
+  creadoEn  DateTime @default(dbgenerated("transaction_timestamp()")) @map("creado_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  autor   Usuario @relation(fields: [autorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([clienteId, clave, version])
+  @@map("parametro")
+}
+
+/// La llave de datos de un cliente, envuelta con la clave maestra. `sobre` nulo: destruida.
+model LlaveCliente {
+  clienteId   String    @map("cliente_id") @db.Uuid
+  version     Int
+  sobre       Json?
+  kidMaestra  String    @map("kid_maestra")
+  creadaEn    DateTime  @default(now()) @map("creada_en") @db.Timestamptz(6)
+  destruidaEn DateTime? @map("destruida_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([clienteId, version])
+  @@map("llave_cliente")
+}

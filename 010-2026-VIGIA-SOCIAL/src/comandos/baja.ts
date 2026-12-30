@@ -1,0 +1,31 @@
+/**
+ * Baja de un cliente: lo marca, destruye TODAS las versiones vivas de su llave (sobre en NULL) y lo audita. Exige las
+ * filas esperadas: con seguridad por fila, una política que falte no da error sino 0 filas, y la llave seguiría viva.
+ */
+import type { Transaccion } from "@/db/con-cliente";
+import { exigirUuid } from "@/validacion/uuid";
+import { ErrorComando } from "./errores";
+import { exigirMigrador } from "./exigir-migrador";
+
+export async function bajaEnTransaccion(tx: Transaccion, clienteId: string): Promise<{ llavesDestruidas: number }> {
+  exigirUuid(clienteId, "cliente");
+  await exigirMigrador(tx);
+  const clientes = await tx.$executeRaw`UPDATE cliente SET estado = 'baja', baja_en = now()
+    WHERE id = ${clienteId}::uuid AND estado = 'activo'`;
+  if (clientes !== 1) throw new ErrorComando("No hay un cliente activo con ese id.");
+
+  const [conteo] = await tx.$queryRaw<Array<{ vivas: number }>>`
+    SELECT count(*)::int AS vivas FROM llave_cliente WHERE cliente_id = ${clienteId}::uuid AND destruida_en IS NULL`;
+  const vivas = conteo?.vivas ?? 0;
+  const destruidas = await tx.$executeRaw`UPDATE llave_cliente SET sobre = NULL, destruida_en = now()
+    WHERE cliente_id = ${clienteId}::uuid AND destruida_en IS NULL`;
+  // Todo cliente nace con su llave: no ver ninguna es un fallo, no un caso.
+  if (vivas < 1 || destruidas !== vivas) {
+    throw new ErrorComando(`No se destruyó la llave: se veían ${vivas} vivas y cambiaron ${destruidas}.`);
+  }
+
+  const detalle = JSON.stringify({ llaves_destruidas: destruidas });
+  await tx.$executeRaw`INSERT INTO auditoria (cliente_id, accion, detalle)
+    VALUES (${clienteId}::uuid, 'BAJA_CLIENTE', ${detalle}::jsonb)`;
+  return { llavesDestruidas: destruidas };
+}

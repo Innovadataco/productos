@@ -48,4 +48,23 @@ export default [
       "react-hooks/exhaustive-deps": "warn",
     },
   },
+  {
+    // Solo src/db/ habla con Prisma: fuera de ahí, los datos se piden con `conCliente` (src/db/con-cliente.ts).
+    files: ["src/**/*.{ts,tsx,js,mjs}"],
+    ignores: ["src/db/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "@prisma/client", message: "Solo src/db/ importa Prisma: use conCliente." }],
+          patterns: [
+            {
+              group: ["@prisma/client/*", ".prisma/client*", "**/db/prisma"],
+              message: "El cliente global de Prisma no sale de src/db/: use conCliente.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
