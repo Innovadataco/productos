@@ -32,7 +32,8 @@ const USUARIO_ACTUAL = "( SELECT vs010_usuario_actual() AS vs010_usuario_actual)
 const POLITICAS = [
   "administrador_idc | administrador_idc_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "administrador_idc | administrador_idc_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
-  `auditoria | auditoria_inquilino_alta | PERMISSIVE | INSERT | vs010_agente,vs010_app | CHECK (cliente_id = ${CLIENTE_ACTUAL})`,
+  `auditoria | auditoria_agente_alta | PERMISSIVE | INSERT | vs010_agente | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (accion = 'LECTURA_EJECUTADA'::text) AND (actor_id IS NULL))`,
+  `auditoria | auditoria_app_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (accion = 'CAMBIO_PARAMETRO'::text) AND (actor_id = ${USUARIO_ACTUAL}))`,
   `auditoria | auditoria_inquilino_lee | PERMISSIVE | SELECT | vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "auditoria | auditoria_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   `cliente | cliente_del_inquilino | PERMISSIVE | ALL | vs010_agente,vs010_app | USING (id = ${CLIENTE_ACTUAL}) | CHECK (id = ${CLIENTE_ACTUAL})`,

@@ -35,4 +35,17 @@ describe("candados de scripts/integracion.mjs", () => {
     expect(salida).not.toContain("clave-inventada");
     expect(codigo).toBe(1);
   });
+
+  // Sus guardas (host local y base _test) le permiten poner la señal que preparar-base exige: el CI no la define.
+  test("sin VIGIA_ENTORNO ni claves pone la señal él mismo y llega a conectar", () => {
+    const { salida } = correr(url("127.0.0.1", "vigia_test"));
+    expect(salida).toMatch(/se usa la omisión de desarrollo/);
+    expect(salida).not.toMatch(/No se toca la base/);
+  });
+
+  test("con la señal puesta no se salta el candado de host local", () => {
+    const { salida } = correr(url("base.example", "vigia_test"));
+    expect(salida).toMatch(/debe ser local/);
+    expect(salida).not.toMatch(/omisión de desarrollo/);
+  });
 });

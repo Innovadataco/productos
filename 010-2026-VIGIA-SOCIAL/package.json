@@ -19,7 +19,7 @@
     "db:down": "docker compose stop db",
     "db:generate": "prisma generate",
     "test:integracion": "node scripts/integracion.mjs",
-    "db:preparar": "node scripts/preparar-base.mjs",
+    "db:preparar": "VIGIA_ENTORNO=desarrollo node scripts/preparar-base.mjs",
     "cliente:alta": "tsx src/comandos/principal.ts alta",
     "cliente:baja": "tsx src/comandos/principal.ts baja"
   },

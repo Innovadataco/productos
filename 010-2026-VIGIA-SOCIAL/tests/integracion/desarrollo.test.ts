@@ -58,7 +58,10 @@ let salidaDeDesarrollo = "";
 
 beforeAll(async () => {
   await comoArranque([...borrar, `CREATE DATABASE "${DESARROLLO}"`]);
-  salidaDeDesarrollo = correr(["scripts/preparar-base.mjs"], { VIGIA_URL_PREPARAR: urlEn(DESARROLLO) });
+  salidaDeDesarrollo = correr(["scripts/preparar-base.mjs"], {
+    VIGIA_URL_PREPARAR: urlEn(DESARROLLO),
+    VIGIA_ENTORNO: "desarrollo",
+  });
   correr(["scripts/integracion.mjs", "--solo-preparar"], { DATABASE_URL_TEST: urlEn(PRUEBAS) });
 }, PLAZO_MS);
 

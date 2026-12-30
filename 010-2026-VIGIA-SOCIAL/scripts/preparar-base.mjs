@@ -3,7 +3,8 @@
 // como él y aplica prisma/privilegios.sql. No borra nada y se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
 // la integración (scripts/integracion.mjs) y, en la fase F, producción.
 // VIGIA_URL_PREPARAR: superusuario de arranque + base destino (por omisión, vigia_dev del compose).
-// VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE: fuera de local son obligatorias.
+// VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE: obligatorias, salvo en local con la señal explícita
+// VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost.
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
@@ -48,12 +49,15 @@ export function leerDestino(texto, variable) {
   return { url, nombre, esLocal: HOSTS_LOCALES.has(url.hostname) };
 }
 
-/** La clave de cada rol. La omisión solo vale en local y fuera de `NODE_ENV=production`. */
+/**
+ * La clave de cada rol. La omisión solo vale con host local Y la señal `VIGIA_ENTORNO=desarrollo`: un túnel o el
+ * propio servidor de producción también son «localhost». `NODE_ENV` no decide: puede faltar o venir heredado.
+ */
 export function leerClaves({ esLocal }, env) {
-  const admiteOmision = esLocal && env.NODE_ENV !== "production";
+  const admiteOmision = esLocal && env.VIGIA_ENTORNO === "desarrollo";
   const faltan = ROLES.filter(({ variable }) => !env[variable]);
   const variables = faltan.map(({ variable }) => variable).join(", ");
-  if (faltan.length > 0 && !admiteOmision) salir(`Faltan ${variables}: solo en desarrollo local hay omisión.`);
+  if (faltan.length > 0 && !admiteOmision) salir(`Faltan ${variables}: solo hay omisión en local con VIGIA_ENTORNO=desarrollo.`);
 
   const claves = new Map();
   for (const { rol, variable, omision } of ROLES) {

@@ -20,7 +20,9 @@ function baseDePruebas(texto) {
 }
 
 const destino = baseDePruebas(process.env.DATABASE_URL_TEST ?? URL_LOCAL);
-const claves = leerClaves(destino, process.env);
+// La señal de desarrollo que exige preparar-base se pone aquí (el CI no la define) porque baseDePruebas() ya se negó a
+// todo lo que no sea host local y base «vigia…_test». Un VIGIA_ENTORNO explícito manda: con otro valor, falla cerrado.
+const claves = leerClaves(destino, { VIGIA_ENTORNO: "desarrollo", ...process.env });
 const { url, nombre } = destino;
 
 // Sin consultas de versión ni telemetría de Prisma hacia fuera.
