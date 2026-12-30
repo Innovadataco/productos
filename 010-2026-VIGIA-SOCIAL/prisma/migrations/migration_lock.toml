@@ -1,0 +1,2 @@
+# Lo mantiene Prisma.
+provider = "postgresql"
