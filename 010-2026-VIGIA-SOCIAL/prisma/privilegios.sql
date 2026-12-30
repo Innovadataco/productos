@@ -17,9 +17,16 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM vs010_app, vs010_agente;
 REVOKE ALL ON SCHEMA public FROM vs010_app, vs010_agente;
 
 GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente;
--- Lo evalúa la política de fila con los permisos de quien consulta.
+-- Las evalúan las políticas de fila con los permisos de quien consulta.
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
--- Solo lectura, y la fila de su cliente activo. Altas y bajas van por comando, con el migrador.
-GRANT SELECT ON TABLE cliente TO vs010_app, vs010_agente;
+GRANT EXECUTE ON FUNCTION vs010_usuario_actual() TO vs010_app;
+
+-- La app: su cliente activo, su usuario y las relaciones. Altas y bajas de clientes y usuarios van por comando, con
+-- el migrador. Nada en administrador_idc.
+GRANT SELECT ON TABLE cliente, usuario TO vs010_app;
+GRANT SELECT, INSERT ON TABLE usuario_cliente TO vs010_app;
+
+-- El agente, menos que la app: ninguna tabla. Solo los ids de los clientes activos.
+GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_agente;
 
 COMMIT;

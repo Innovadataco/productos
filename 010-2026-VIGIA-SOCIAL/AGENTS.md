@@ -2,7 +2,7 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1) y la base mínima con sus roles (PR 2, en construcción): solo la tabla `cliente`. La web y el agente todavía no la usan. Sin login y sin conexión a X, Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1) y la base mínima con sus roles (PR 2, en construcción): `cliente`, `usuario`, `administrador_idc` y `usuario_cliente`, más la envoltura `conCliente`. La web y el agente todavía no la usan. Sin login y sin conexión a X, Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
@@ -54,10 +54,16 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente y los comandos nunca se conectan con él |
 | `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios y (más adelante) altas y bajas | Lo que sus políticas permiten; con `FORCE` también queda filtrado |
-| `vs010_app` · `vs010_agente` | La web y el agente | `SELECT` en `cliente`, solo la fila del cliente activo |
+| `vs010_app` | La web | `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya) y `usuario_cliente` (las del cliente activo y las propias); `INSERT` en `usuario_cliente`, solo en el cliente activo. Nada en `administrador_idc` |
+| `vs010_agente` | El agente | Ninguna tabla. Solo `vs010_clientes_activos()`, que devuelve los ids de los clientes activos |
 
 - **Regla de los roles:** los tres son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; la app y el agente no son dueños de nada. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
 - Toda tabla nueva lleva `ENABLE` y `FORCE ROW LEVEL SECURITY` y su política en la migración, y su `GRANT` mínimo en `prisma/privilegios.sql` (idempotente; lo corre `vs010_migrador` después de cada `migrate deploy`). Las funciones nuevas no las ejecuta nadie sin un `GRANT`.
+- **Una sola puerta:** los datos de un cliente se piden con `conCliente(clienteId, fn)` (`src/db/con-cliente.ts`), que abre una transacción y fija `app.cliente_id` solo para ella. Fuera de `src/db/` no se importa `@prisma/client` ni el cliente global, y nadie usa `set_config(..., false)` ni `SET app.`. Lo exigen ESLint y `tests/unit/db/aislamiento.candado.test.ts`.
+- **Sin red dentro de `conCliente`:** ninguna llamada de red dentro de la función; la transacción retiene una conexión. El candado solo revisa el propio `con-cliente.ts`; en las funciones que se le pasan lo mira la revisión.
+- **Usuario activo:** `app.usuario_id`, leído solo en `vs010_usuario_actual()`, tiene el mismo límite que `app.cliente_id`: la app lo fija, así que protege contra un olvido, no contra una app comprometida. Ver las propias relaciones no permite inscribirse en otro cliente.
+- **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC) y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER` y de permisos: toda tabla, política o permiso nuevo se declara allí.
+- **`cliente.nombre`** (1 a 120 caracteres): es la identidad del inquilino que el admin necesita antes de que exista cualquier parámetro, y no es un valor operativo de ADR_004. En el repo, solo nombres inventados.
 - **Pendiente:** hoy solo la base de pruebas tiene roles y migraciones (los pone `scripts/integracion.mjs`). La de desarrollo que levanta `db:up` queda vacía.
 
 ## Guardianes del CI
@@ -87,6 +93,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - Cambios a mano en la base de producción.
 
 ---
+> v0.5 · 2026-12-30 · Desarrollo Vigía · PR 2, S2 y S3: usuarios y relación con clientes, envoltura `conCliente`, aislamiento y catálogo probados
 > v0.4 · 2026-12-30 · Desarrollo Vigía · PR 2, S0 y S1: base local, roles, integración y comandos nuevos
 > v0.3 · 2026-12-30 · Desarrollo Vigía · puerto 5011 (protegido en la omisión), candado de .json/.sql/.yml/.txt/.xml y de caracteres en nombres, base de pruebas en el CI y pendientes del PR 2
 > v0.2 · 2026-12-30 · Desarrollo Vigía · fase A, PR 1: stack fijado, comandos locales y guardianes del CI

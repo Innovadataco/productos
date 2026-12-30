@@ -2,7 +2,7 @@
  * Prueba 4 de aceptación: los roles con los que corren la app y el agente no pueden saltarse la seguridad por fila.
  * Se conecta con los roles reales. Las mutaciones las aplica el superusuario de arranque y las revierte al salir.
  */
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
 import {
@@ -12,6 +12,7 @@ import {
   ROLES_SIN_PROPIEDAD,
   rolesQueSaltanRls,
 } from "./apoyo/revisiones";
+import { sinDejarRastro } from "./apoyo/transacciones";
 
 const CLIENTES = ["a", "b"].map((letra) => [8, 4, 4, 4, 12].map((largo) => letra.repeat(largo)).join("-"));
 const [PRIMERO] = CLIENTES as [string, string];
@@ -44,23 +45,6 @@ async function permisosDeCliente(): Promise<string> {
     SELECT pg_get_userbyid(relowner)::text || ' ' || relacl::text AS permisos
     FROM pg_class WHERE oid = 'public.cliente'::regclass`;
   return fila!.permisos;
-}
-
-/**
- * Para cambios en tablas: se aplican y se revisan dentro de una transacción que siempre se deshace. No se revierten a
- * mano porque devolver el dueño de una tabla no devuelve los GRANT que el nuevo dueño absorbió.
- */
-async function sinDejarRastro<T>(aplicar: string, revisar: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  const deshacer = new Error("deshacer");
-  let resultado: T | undefined;
-  await expect(
-    arranque.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(aplicar);
-      resultado = await revisar(tx);
-      throw deshacer;
-    }),
-  ).rejects.toBe(deshacer);
-  return resultado as T;
 }
 
 /** Para atributos de rol, que la sesión del rol debe ver confirmados: aplica, revisa y revierte aunque falle. */
@@ -103,7 +87,7 @@ describe("roles reales", () => {
 describe("la seguridad por fila en cliente", () => {
   beforeAll(async () => {
     for (const id of CLIENTES) {
-      await migrador.$executeRawUnsafe(`INSERT INTO cliente (id) VALUES ('${id}') ON CONFLICT DO NOTHING`);
+      await migrador.$executeRawUnsafe(`INSERT INTO cliente (id, nombre) VALUES ('${id}', 'Cliente Ficticio') ON CONFLICT DO NOTHING`);
     }
   });
 
@@ -111,18 +95,25 @@ describe("la seguridad por fila en cliente", () => {
     expect(await migrador.cliente.count()).toBe(CLIENTES.length);
   });
 
-  test.each(roles().slice(0, 2))("%s sin cliente fijado no ve ninguno", async (_rol, db) => {
-    expect(await db().cliente.findMany()).toEqual([]);
+  test("vs010_app sin cliente fijado no ve ninguno", async () => {
+    expect(await app.cliente.findMany()).toEqual([]);
   });
 
-  test.each(roles().slice(0, 2))("%s con un cliente fijado ve solo ese, y después ninguno", async (_rol, db) => {
-    const vistos = await db().$transaction(async (tx) => {
+  test("vs010_app con un cliente fijado ve solo ese, y después ninguno", async () => {
+    const vistos = await app.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT set_config('app.cliente_id', ${PRIMERO}::text, true)`;
       return tx.cliente.findMany();
     });
     expect(vistos.map((c) => c.id)).toEqual([PRIMERO]);
     // Misma conexión: la variable queda en '' y NULLIF la vuelve nula (sin error y sin filas).
-    expect(await db().cliente.findMany()).toEqual([]);
+    expect(await app.cliente.findMany()).toEqual([]);
+  });
+
+  // El agente lista los clientes solo con la función; la tabla (con los nombres) no la lee.
+  test("vs010_agente no lee cliente, pero sí lista los activos con la función", async () => {
+    await expect(agente.cliente.findMany()).rejects.toThrow(/permission denied/);
+    const activos = await agente.$queryRaw<Array<{ id: string }>>`SELECT vs010_clientes_activos()::text AS id`;
+    expect(activos.map((c) => c.id).sort()).toEqual(CLIENTES);
   });
 
   test.each(roles().slice(0, 2))("%s no puede escribir en cliente", async (_rol, db) => {
@@ -161,12 +152,12 @@ describe("mutaciones que las revisiones deben ver", () => {
   });
 
   test("ALTER TABLE cliente OWNER TO vs010_app", async () => {
-    const problemas = await sinDejarRastro("ALTER TABLE cliente OWNER TO vs010_app", problemasDePropiedad);
+    const problemas = await sinDejarRastro(arranque, "ALTER TABLE cliente OWNER TO vs010_app", problemasDePropiedad);
     expect(problemas).toEqual(["cliente es de vs010_app"]);
   });
 
   test("ALTER TABLE cliente NO FORCE ROW LEVEL SECURITY", async () => {
-    const problemas = await sinDejarRastro("ALTER TABLE cliente NO FORCE ROW LEVEL SECURITY", (tx) =>
+    const problemas = await sinDejarRastro(arranque, "ALTER TABLE cliente NO FORCE ROW LEVEL SECURITY", (tx) =>
       problemasDeRls(tx, "cliente"),
     );
     expect(problemas).toEqual(["cliente sin FORCE ROW LEVEL SECURITY"]);
