@@ -5,13 +5,13 @@
  */
 import { PrismaClient } from "@prisma/client";
 
-let global: PrismaClient | undefined;
+let clienteUnico: PrismaClient | undefined;
 
 /** Se crea al primer uso, para que importar este módulo no exija la base (p. ej. en el build). */
 export function obtenerPrisma(): PrismaClient {
   const url = process.env.DATABASE_URL;
   // El mensaje no lleva la URL: trae la clave.
   if (!url) throw new Error("Falta DATABASE_URL: la base se usa con el rol de la app o el del agente.");
-  global ??= new PrismaClient({ datasourceUrl: url });
-  return global;
+  clienteUnico ??= new PrismaClient({ datasourceUrl: url });
+  return clienteUnico;
 }

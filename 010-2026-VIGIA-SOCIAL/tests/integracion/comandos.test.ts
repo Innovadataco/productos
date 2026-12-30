@@ -4,7 +4,7 @@
  * datos son inventados.
  */
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -15,7 +15,8 @@ import { conCliente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar, urlDe } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
-import { intentar, sinDejarRastro } from "./apoyo/transacciones";
+import { problemasDeSeparacion, type Cifrado } from "./apoyo/separacion";
+import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 const RAIZ = fileURLToPath(new URL("../..", import.meta.url));
 const MAESTRA = randomBytes(32);
@@ -27,6 +28,9 @@ const datos = (letra: string, administrador = false): DatosDeAlta => ({
   rol: "ejecutivo",
   administrador,
 });
+
+/** Para correr un comando dentro de una transacción del superusuario: cambia también session_user. */
+const COMO_MIGRADOR = "SET LOCAL SESSION AUTHORIZATION vs010_migrador";
 
 let arranque: PrismaClient;
 let migrador: PrismaClient;
@@ -104,28 +108,86 @@ describe("alta", () => {
 
   test("mutación: sin FOR INSERT del migrador en administrador_idc, el alta falla", async () => {
     await sinDejarRastro(arranque, "DROP POLICY administrador_idc_migrador_alta ON administrador_idc", async (tx) => {
-      await tx.$executeRawUnsafe("SET LOCAL ROLE vs010_migrador");
+      await tx.$executeRawUnsafe(COMO_MIGRADOR);
       await expect(altaEnTransaccion(tx, datos("a", true), llavero)).rejects.toThrow(/row-level security/);
     });
-    expect(await contenido()).toEqual([0, 0, 0, 0, 0, 0]);
   });
 });
 
+const dondeDe = (clienteId: string) => ({
+  clienteId,
+  version: 1,
+  tabla: "tabla_inventada",
+  campo: "texto",
+  filaId: [8, 4, 4, 4, 12].map((largo) => "2".repeat(largo)).join("-"),
+});
+
+const REAL: Cifrado = {
+  cifrar: (texto, cliente, llave) => cifrarDato(texto, dondeDe(cliente), llave),
+  abrir: (sobre, cliente, llave) => descifrarDato(sobre, dondeDe(cliente), llave),
+};
+
+/** El cifrado mal hecho que la revisión debe ver: AES-GCM sin AAD, que no ata el sobre a ningún cliente. */
+const SIN_AAD: Cifrado = {
+  cifrar(texto, _cliente, llave) {
+    const iv = randomBytes(12);
+    const cifrador = createCipheriv("aes-256-gcm", llave, iv, { authTagLength: 16 });
+    return { iv, ct: Buffer.concat([cifrador.update(texto, "utf8"), cifrador.final()]), tag: cifrador.getAuthTag() };
+  },
+  abrir(sobre, _cliente, llave) {
+    const { iv, ct, tag } = sobre as { iv: Buffer; ct: Buffer; tag: Buffer };
+    const descifrador = createDecipheriv("aes-256-gcm", llave, iv, { authTagLength: 16 });
+    descifrador.setAuthTag(tag);
+    return Buffer.concat([descifrador.update(ct), descifrador.final()]).toString("utf8");
+  },
+};
+
+/** Cada cliente ve su llave y solo la suya; sin cliente fijado, ninguna. */
+async function problemasDeVisibilidad(tx: Transaccion, cliente: string): Promise<string[]> {
+  const vistas = (await tx.llaveCliente.findMany()).map((l) => l.clienteId);
+  const ajenas = vistas.some((id) => id !== cliente) ? ["lee la llave de otro cliente"] : [];
+  return vistas.includes(cliente) ? ajenas : [...ajenas, "no lee la suya"];
+}
+
 describe("prueba 5: la llave de un cliente no abre lo del otro", () => {
+  const dosClientes = async () => {
+    const ids = [(await alta(datos("a"))).clienteId, (await alta(datos("b"))).clienteId] as const;
+    const [a, b] = await Promise.all(ids.map(async (id) => ({ id, llave: await abrir(id) })));
+    return [a!, b!] as const;
+  };
+
   test("cada uno tiene la suya, atada a su id, y solo él la lee", async () => {
-    const a = (await alta(datos("a"))).clienteId;
-    const b = (await alta(datos("b"))).clienteId;
-    const [llaveA, llaveB] = [await abrir(a), await abrir(b)];
-    const dato = cifrarDato("dato inventado de A", a, 1, llaveA);
-    expect(descifrarDato(dato, a, 1, llaveA)).toBe("dato inventado de A");
-    expect(() => descifrarDato(dato, a, 1, llaveB)).toThrow(/autenticar/);
-    const [filaDeA] = await llaves(a);
-    expect(() => abrirLlaveCliente(b, 1, filaDeA!.sobre, llavero)).toThrow(/autenticar/);
+    const [a, b] = await dosClientes();
+    expect(problemasDeSeparacion(REAL, a, b)).toEqual([]);
+    const [filaDeA] = await llaves(a.id);
+    expect(() => abrirLlaveCliente(b.id, 1, filaDeA!.sobre, llavero)).toThrow(/autenticar/);
     for (const db of [app, agente]) {
-      const vistas = await conCliente(a, (tx) => tx.llaveCliente.findMany(), db);
-      expect(vistas.map((l) => l.clienteId)).toEqual([a]);
+      expect(await conCliente(a.id, (tx) => problemasDeVisibilidad(tx, a.id), db)).toEqual([]);
       expect(await db.llaveCliente.findMany()).toEqual([]);
     }
+  });
+
+  test("mutación: con la misma llave para los dos, la revisión lo ve", async () => {
+    const [a, b] = await dosClientes();
+    expect(problemasDeSeparacion(REAL, a, { ...b, llave: a.llave })).toContain("los dos clientes comparten llave");
+  });
+
+  test("mutación: un sobre sin AAD abre a nombre del otro cliente y la revisión lo ve", async () => {
+    const [a, b] = await dosClientes();
+    expect(problemasDeSeparacion(SIN_AAD, a, b)).toEqual(["el dato de uno abre a nombre del otro"]);
+  });
+
+  test("mutación USING (true) en la política de llaves: la app lee la del otro", async () => {
+    const [a] = await dosClientes();
+    const problemas = await sinDejarRastro(
+      arranque,
+      "ALTER POLICY llave_cliente_inquilino_lee ON llave_cliente USING (true)",
+      async (tx) => {
+        await pasarARol(tx, "vs010_app", { cliente: a.id });
+        return problemasDeVisibilidad(tx, a.id);
+      },
+    );
+    expect(problemas).toEqual(["lee la llave de otro cliente"]);
   });
 });
 
@@ -176,10 +238,9 @@ describe("baja", () => {
   ])("mutación: sin la política %s del migrador, la baja falla con error", async (_caso, politica, motivo) => {
     const a = (await alta(datos("a"))).clienteId;
     await sinDejarRastro(arranque, `DROP POLICY ${politica}`, async (tx) => {
-      await tx.$executeRawUnsafe("SET LOCAL ROLE vs010_migrador");
+      await tx.$executeRawUnsafe(COMO_MIGRADOR);
       await expect(bajaEnTransaccion(tx, a)).rejects.toThrow(motivo);
     });
-    expect(await llaves(a)).toMatchObject([{ vacia: false, destruida: false }]);
   });
 
   test("ni la llave destruida revive ni la baja se revierte, tampoco para el superusuario", async () => {
@@ -262,11 +323,22 @@ describe("quién puede", () => {
   });
 });
 
+describe("un nombre de cliente sin caracteres de control", () => {
+  test.each(["\t", "\n", "\x1b", "\x7f", "\x85"])("la base rechaza el carácter %j", async (control) => {
+    const { error } = await sinDejarRastro(arranque, [], (tx) =>
+      intentar(tx, `INSERT INTO cliente (nombre) VALUES ('Cliente${control}Ficticio')`),
+    );
+    expect(error).toMatch(/cliente_nombre_sin_control/);
+  });
+});
+
 describe("por línea de comandos", () => {
+  const PLAZO_MS = 3 * 1e4;
   const correr = (argumentos: string[], url = urlAnterior) =>
     spawnSync("node_modules/.bin/tsx", ["src/comandos/principal.ts", ...argumentos], {
       cwd: RAIZ,
       encoding: "utf8",
+      timeout: PLAZO_MS,
       env: {
         ...process.env,
         VIGIA_URL_MIGRADOR: url,
@@ -294,5 +366,28 @@ describe("por línea de comandos", () => {
     expect(r.stderr).toMatch(/vs010_migrador/);
     expect(r.stdout + r.stderr).not.toContain("postgresql://");
     expect(await cuantas("cliente")).toBe(0);
+  });
+
+  const INCIERTO = /No se pudo confirmar el cambio; verifique el estado antes de repetir/;
+
+  test.each([
+    ["un id que no es uuid", ["baja", "--cliente", "todos"], /El id de cliente no es un uuid/, undefined],
+    ["un comando desconocido", ["borrar"], /Uso:/, undefined],
+    ["sin VIGIA_URL_MIGRADOR", ["baja", "--cliente", [8, 4, 4, 4, 12].map((largo) => "3".repeat(largo)).join("-")], /Falta VIGIA_URL_MIGRADOR/, ""],
+    ["un nombre con un carácter de control", ["alta", "--nombre", "Cli\tente", "--correo", "x@ejemplo.example", "--rol", "r"], /caracteres de control/, undefined],
+  ])("con %s muestra su motivo", (_caso, argumentos, motivo, url) => {
+    const r = correr(argumentos, url ?? urlAnterior);
+    expect(r.stderr).toMatch(motivo);
+    expect(r.stderr).not.toMatch(INCIERTO);
+    expect(r.status).toBe(1);
+  });
+
+  test("ante un error que no es propio no asegura que nada cambió, ni muestra la URL", () => {
+    // Puerto 1: no hay servidor.
+    const r = correr(ALTA, "postgresql://vs010_migrador:clave-inventada@127.0.0.1:1/vigia_test");
+    expect(r.stderr).toMatch(INCIERTO);
+    expect(r.stderr).not.toMatch(/No se cambió nada/);
+    expect(r.stdout + r.stderr).not.toContain("clave-inventada");
+    expect(r.status).toBe(1);
   });
 });

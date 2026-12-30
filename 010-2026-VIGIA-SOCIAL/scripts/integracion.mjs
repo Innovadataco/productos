@@ -5,8 +5,18 @@
 // Las claves de los roles NO se rotan: son las del entorno o la omisión de desarrollo, las mismas de la base de
 // desarrollo (los roles son del servidor). Con `--solo-preparar` no corre las pruebas.
 import { spawnSync } from "node:child_process";
-import { leerClaves, leerDestino, prepararBase, ROL_MIGRADOR, salir, urlCon } from "./preparar-base.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  exigirServidorDesechable,
+  leerClaves,
+  leerDestino,
+  prepararBase,
+  ROL_MIGRADOR,
+  salir,
+  urlCon,
+} from "./preparar-base.mjs";
 
+const RAIZ = fileURLToPath(new URL("..", import.meta.url));
 const URL_LOCAL = "postgresql://vigia_dev:vigia_dev@127.0.0.1:5440/vigia_test?schema=public";
 
 /** Devuelve el destino solo si es seguro borrarlo. */
@@ -28,6 +38,9 @@ const { url, nombre } = destino;
 // Sin consultas de versión ni telemetría de Prisma hacia fuera.
 process.env.CHECKPOINT_DISABLE = "1";
 const { PrismaClient } = await import("@prisma/client");
+
+// Antes de borrar nada: con claves de omisión, el servidor tiene que ser desechable.
+await exigirServidorDesechable(url, claves);
 
 const servidor = new PrismaClient({ datasourceUrl: urlCon(url, { base: "postgres" }) });
 try {
@@ -53,5 +66,10 @@ const env = {
   VIGIA_URL_ARRANQUE: urlCon(url),
 };
 delete env.DATABASE_URL_TEST;
-const r = spawnSync("node_modules/.bin/vitest", ["run", "--config", "vitest.integracion.config.ts"], { stdio: "inherit", env });
+const r = spawnSync("node_modules/.bin/vitest", ["run", "--config", "vitest.integracion.config.ts"], {
+  cwd: RAIZ,
+  stdio: "inherit",
+  env,
+});
+if (r.error) console.error(`❌ No se pudieron correr las pruebas: ${r.error.message}`);
 process.exit(r.status ?? 1);

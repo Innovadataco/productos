@@ -6,7 +6,9 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   disparadores,
+  esquemasPropios,
   funcionesDefiner,
+  huellasDeFunciones,
   objetosNoAdmitidos,
   permisosAPublic,
   permisosDeLaAppYElAgente,
@@ -44,7 +46,7 @@ const POLITICAS = [
   "llave_cliente | llave_cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "llave_cliente | llave_cliente_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
   "llave_cliente | llave_cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
-  `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK (cliente_id = ${CLIENTE_ACTUAL})`,
+  `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (autor_id = ${USUARIO_ACTUAL}))`,
   `parametro | parametro_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "usuario | usuario_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "usuario | usuario_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
@@ -71,7 +73,6 @@ const PERMISOS = [
   "vs010_app EXECUTE vs010_usuario_actual",
   "vs010_app INSERT de columnas auditoria",
   "vs010_app INSERT de columnas parametro",
-  "vs010_app INSERT usuario_cliente",
   "vs010_app SELECT auditoria",
   "vs010_app SELECT cliente",
   "vs010_app SELECT llave_cliente",
@@ -88,14 +89,31 @@ const PERMISOS_POR_COLUMNA = [
   "vs010_migrador UPDATE llave_cliente (destruida_en, sobre)",
 ];
 
-/** tabla | disparador | estado | cuándo */
-const DISPARADORES = [
-  "auditoria | auditoria_sin_cambios | O | BEFORE DELETE OR UPDATE FOR EACH STATEMENT",
-  "auditoria | auditoria_sin_vaciado | O | BEFORE TRUNCATE FOR EACH STATEMENT",
-  "cliente | cliente_baja_sin_vuelta | O | BEFORE UPDATE FOR EACH ROW",
-  "llave_cliente | llave_cliente_sin_revivir | O | BEFORE UPDATE FOR EACH ROW",
-  "parametro | parametro_sin_cambios | O | BEFORE DELETE OR UPDATE FOR EACH STATEMENT",
-  "parametro | parametro_sin_vaciado | O | BEFORE TRUNCATE FOR EACH STATEMENT",
+/** tabla | disparador | estado | definición completa (una condición WHEN o un cambio de columnas se ve aquí) */
+const DISPARADORES: string[] = [
+  "auditoria | auditoria_sin_cambios | O | CREATE TRIGGER auditoria_sin_cambios BEFORE DELETE OR UPDATE ON public.auditoria FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
+  "auditoria | auditoria_sin_vaciado | O | CREATE TRIGGER auditoria_sin_vaciado BEFORE TRUNCATE ON public.auditoria FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
+  "cliente | cliente_baja_sin_vuelta | O | CREATE TRIGGER cliente_baja_sin_vuelta BEFORE UPDATE ON public.cliente FOR EACH ROW EXECUTE FUNCTION vs010_baja_sin_vuelta()",
+  "llave_cliente | llave_cliente_sin_revivir | O | CREATE TRIGGER llave_cliente_sin_revivir BEFORE UPDATE ON public.llave_cliente FOR EACH ROW EXECUTE FUNCTION vs010_llave_sin_revivir()",
+  "parametro | parametro_sin_cambios | O | CREATE TRIGGER parametro_sin_cambios BEFORE DELETE OR UPDATE ON public.parametro FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
+  "parametro | parametro_sin_vaciado | O | CREATE TRIGGER parametro_sin_vaciado BEFORE TRUNCATE ON public.parametro FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
+  "parametro | parametro_version_consecutiva | O | CREATE TRIGGER parametro_version_consecutiva BEFORE INSERT ON public.parametro FOR EACH ROW EXECUTE FUNCTION vs010_parametro_version()",
+];
+
+/**
+ * función | md5 de su cuerpo, para las de disparador, las SECURITY DEFINER y las dos que leen quién está activo. Si un
+ * cambio de cuerpo es a propósito (migración nueva), se actualiza aquí. El md5 va en grupos de tres para que no parezca
+ * un número largo.
+ */
+const HUELLAS: string[] = [
+  "vs010_baja_sin_vuelta | 33a-504-c6f-728-b67-a5d-327-a7b-45e-222-1e",
+  "vs010_cliente_actual | 23c-9c0-6c9-6c3-f89-7dd-7aa-104-a58-042-fa",
+  "vs010_clientes_activos | d46-569-511-d2c-a2b-023-4c9-be5-32a-9dc-5a",
+  "vs010_entrar_cliente | cf6-841-44e-7c6-2b8-ae9-578-19c-d46-ac3-25",
+  "vs010_llave_sin_revivir | f50-769-bb8-f72-f8d-f95-da0-d23-63b-3e7-5d",
+  "vs010_parametro_version | 688-e3b-5ef-810-3d1-5bf-c12-af6-b8a-775-c7",
+  "vs010_solo_insercion | c5f-abf-9a1-baf-69f-53b-be6-92f-069-6ae-ab",
+  "vs010_usuario_actual | afa-d33-d21-8a9-026-ecd-43d-a5d-dfa-9e6-24",
 ];
 
 let arranque: PrismaClient;
@@ -133,6 +151,14 @@ describe("catálogo", () => {
     expect(await disparadores(arranque)).toEqual(DISPARADORES);
   });
 
+  test("el cuerpo de las funciones que protegen datos es exactamente este", async () => {
+    expect(await huellasDeFunciones(arranque)).toEqual(HUELLAS);
+  });
+
+  test("no hay ningún esquema propio además de public", async () => {
+    expect(await esquemasPropios(arranque)).toEqual([]);
+  });
+
   test("PUBLIC no tiene permisos en tablas, columnas ni funciones", async () => {
     expect(await permisosAPublic(arranque)).toEqual([]);
   });
@@ -165,8 +191,41 @@ describe("mutaciones que el catálogo debe ver", () => {
   test("un disparador deshabilitado", async () => {
     const vistos = await sinDejarRastro(arranque, "ALTER TABLE auditoria DISABLE TRIGGER auditoria_sin_vaciado", disparadores);
     expect(vistos.filter((d) => !DISPARADORES.includes(d))).toEqual([
-      "auditoria | auditoria_sin_vaciado | D | BEFORE TRUNCATE FOR EACH STATEMENT",
+      expect.stringMatching(/^auditoria \| auditoria_sin_vaciado \| D \| /),
     ]);
+  });
+
+  test("un disparador que nunca salta, con WHEN (false)", async () => {
+    const antes = await disparadores(arranque);
+    const vistos = await sinDejarRastro(
+      arranque,
+      [
+        "DROP TRIGGER auditoria_sin_cambios ON auditoria",
+        `CREATE TRIGGER auditoria_sin_cambios BEFORE UPDATE OR DELETE ON auditoria
+           FOR EACH STATEMENT WHEN (false) EXECUTE FUNCTION vs010_solo_insercion()`,
+      ],
+      disparadores,
+    );
+    expect(vistos.filter((d) => !antes.includes(d))).toEqual([expect.stringContaining("WHEN (false)")]);
+  });
+
+  test("el cuerpo alterado de una función de disparador", async () => {
+    const antes = await huellasDeFunciones(arranque);
+    const vistas = await sinDejarRastro(
+      arranque,
+      "CREATE OR REPLACE FUNCTION vs010_solo_insercion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$",
+      huellasDeFunciones,
+    );
+    expect(vistas.filter((h) => !antes.includes(h))).toEqual([expect.stringMatching(/^vs010_solo_insercion \| /)]);
+  });
+
+  test("un esquema propio de más, con una tabla", async () => {
+    const vistos = await sinDejarRastro(
+      arranque,
+      ["CREATE SCHEMA escondido", "CREATE TABLE escondido.copia (cliente_id uuid)"],
+      esquemasPropios,
+    );
+    expect(vistos).toEqual(["escondido"]);
   });
 
   test("una política permisiva de más", async () => {

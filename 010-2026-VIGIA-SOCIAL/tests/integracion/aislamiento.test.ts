@@ -57,6 +57,9 @@ afterAll(async () => {
   await Promise.all([arranque, migrador, app, agente].map((db) => db?.$disconnect()));
 });
 
+/** La app ya no tiene INSERT: se le da en una transacción que se deshace para probar el WITH CHECK de la política. */
+const CON_ALTA = "GRANT INSERT ON usuario_cliente TO vs010_app";
+
 /** Lectura y alta, como la app con el cliente A fijado. */
 async function problemasDeAislamiento(tx: Prisma.TransactionClient): Promise<string[]> {
   const problemas: string[] = [];
@@ -99,8 +102,23 @@ function mutado<T>(sentencias: string[], revisar: (tx: Prisma.TransactionClient)
 }
 
 describe("prueba 1: un cliente no alcanza las filas de otro", () => {
-  test("con el cliente A fijado, la app lee y crea solo lo de A", async () => {
-    expect(await conCliente(CLIENTE_A, problemasDeAislamiento, app)).toEqual([]);
+  test("con el cliente A fijado, la app lee solo lo de A y, aun con INSERT concedido, crea solo en A", async () => {
+    expect(await mutado([CON_ALTA], problemasDeAislamiento)).toEqual([]);
+  });
+
+  test("la app no inscribe a nadie, ni en su propio cliente", async () => {
+    await conCliente(
+      CLIENTE_A,
+      async (tx) => {
+        expect((await intentar(tx, altaDeRelacion(CLIENTE_A, USUARIO_SUELTO))).error).toMatch(/permission denied/);
+      },
+      app,
+    );
+  });
+
+  test("mutación: con el INSERT devuelto a la app, inscribe en su cliente", async () => {
+    const { filas } = await mutado([CON_ALTA], (tx) => intentar(tx, altaDeRelacion(CLIENTE_A, USUARIO_SUELTO)));
+    expect(filas).toBe(1);
   });
 
   test("la app no tiene UPDATE ni DELETE en usuario_cliente", async () => {
@@ -119,21 +137,11 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
     expect(await mutado([CON_ESCRITURA], problemasDeEscritura)).toEqual([]);
   });
 
-  test("el alta por modelo de Prisma (con RETURNING) funciona en el cliente propio", async () => {
-    const deshacer = new Error("deshacer");
-    await expect(
-      conCliente(
-        CLIENTE_A,
-        async (tx) => {
-          const creada = await tx.usuarioCliente.create({
-            data: { clienteId: CLIENTE_A, usuarioId: USUARIO_SUELTO, rol: "ejecutivo" },
-          });
-          expect(creada.clienteId).toBe(CLIENTE_A);
-          throw deshacer;
-        },
-        app,
-      ),
-    ).rejects.toBe(deshacer);
+  test("con INSERT concedido, el alta por modelo de Prisma (con RETURNING) pasa la política en el cliente propio", async () => {
+    const creada = await mutado([CON_ALTA], (tx) =>
+      tx.usuarioCliente.create({ data: { clienteId: CLIENTE_A, usuarioId: USUARIO_SUELTO, rol: "ejecutivo" } }),
+    );
+    expect(creada.clienteId).toBe(CLIENTE_A);
   });
 
   test("un valor de cliente que no es uuid da error en la base, no filas", async () => {
@@ -152,7 +160,7 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
     ["DISABLE ROW LEVEL SECURITY (lectura)", "ALTER TABLE usuario_cliente DISABLE ROW LEVEL SECURITY", "lee relaciones de otro cliente"],
     ["USING (true) en cliente", "ALTER POLICY cliente_del_inquilino ON cliente USING (true)", "en cliente ve 3 fila(s), no solo la suya"],
   ])("mutación %s: la revisión lo ve", async (_nombre, sentencia, problema) => {
-    expect(await mutado([sentencia], problemasDeAislamiento)).toContain(problema);
+    expect(await mutado([CON_ALTA, sentencia], problemasDeAislamiento)).toContain(problema);
   });
 
   test("mutación USING (true) con escritura concedida: se ven los cambios sobre filas de B", async () => {
@@ -181,13 +189,14 @@ describe("auto-inscripción y filas por usuario", () => {
       app,
     );
 
-  test("con cliente A y usuario U fijados, U no se agrega al cliente B", async () => {
-    expect(await comoUsuario(USUARIO_U, problemasDeAutoInscripcion)).toEqual([]);
+  test("con cliente A y usuario U fijados, U no se agrega al cliente B, ni con INSERT concedido", async () => {
+    expect(await mutado([CON_ALTA], problemasDeAutoInscripcion, USUARIO_U)).toEqual([]);
   });
 
   test("mutación: un WITH CHECK que acepte al propio usuario abre la auto-inscripción", async () => {
     const problemas = await mutado(
       [
+        CON_ALTA,
         `ALTER POLICY usuario_cliente_del_inquilino ON usuario_cliente WITH CHECK
            (cliente_id = (SELECT vs010_cliente_actual()) OR usuario_id = (SELECT vs010_usuario_actual()))`,
       ],

@@ -5,6 +5,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
+import { tablasSinCubrir, vaciarBase } from "./apoyo/limpieza";
 import {
   problemasDePropiedad,
   problemasDelRolConectado,
@@ -85,7 +86,12 @@ describe("roles reales", () => {
 });
 
 describe("la seguridad por fila en cliente", () => {
+  afterAll(async () => {
+    await vaciarBase(arranque);
+  });
+
   beforeAll(async () => {
+    await vaciarBase(arranque);
     for (const id of CLIENTES) {
       await migrador.$executeRawUnsafe(`INSERT INTO cliente (id, nombre) VALUES ('${id}', 'Cliente Ficticio') ON CONFLICT DO NOTHING`);
     }
@@ -120,6 +126,43 @@ describe("la seguridad por fila en cliente", () => {
     await expect(db().$executeRawUnsafe("INSERT INTO cliente DEFAULT VALUES")).rejects.toThrow(/permission denied/);
     await expect(db().$executeRawUnsafe("UPDATE cliente SET estado = 'baja'")).rejects.toThrow(/permission denied/);
     await expect(db().$executeRawUnsafe("DELETE FROM cliente")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("plazos por rol", () => {
+  test.each([
+    ["vs010_app", "15s", "5s", "30s"],
+    ["vs010_agente", "30s", "5s", "60s"],
+    ["vs010_migrador", "5min", "10s", "60s"],
+  ])("%s: sentencia %s, candado %s, transacción quieta %s", async (rol, sentencia, candado, quieta) => {
+    const [fila] = await arranque.$queryRaw<Array<{ config: string[] | null }>>`
+      SELECT rolconfig AS config FROM pg_roles WHERE rolname = ${rol}`;
+    expect([...(fila?.config ?? [])].sort()).toEqual([
+      `idle_in_transaction_session_timeout=${quieta}`,
+      `lock_timeout=${candado}`,
+      `statement_timeout=${sentencia}`,
+    ]);
+  });
+
+  test("la sesión de la app los tiene puestos", async () => {
+    const [fila] = await app.$queryRaw<Array<{ plazo: string }>>`SELECT current_setting('statement_timeout') AS plazo`;
+    expect(fila?.plazo).toBe("15s");
+  });
+});
+
+describe("la limpieza de las pruebas", () => {
+  test("cubre todas las tablas de public", async () => {
+    expect(await tablasSinCubrir(arranque)).toEqual([]);
+  });
+
+  test("mutación: con una tabla que no conoce, la ve y vaciarBase falla", async () => {
+    await arranque.$executeRawUnsafe("CREATE TABLE intrusa_sin_limpieza (x int)");
+    try {
+      expect(await tablasSinCubrir(arranque)).toEqual(["intrusa_sin_limpieza"]);
+      await expect(vaciarBase(arranque)).rejects.toThrow(/intrusa_sin_limpieza/);
+    } finally {
+      await arranque.$executeRawUnsafe("DROP TABLE intrusa_sin_limpieza");
+    }
   });
 });
 

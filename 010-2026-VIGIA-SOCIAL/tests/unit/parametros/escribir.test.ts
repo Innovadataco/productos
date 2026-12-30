@@ -15,7 +15,8 @@ const CAMBIO: Cambio = {
 function transaccionFalsa(anterior: { version: number } | null) {
   const findFirst = vi.fn(async (_consulta: unknown) => anterior);
   const create = vi.fn(async (_alta: unknown) => ({}));
-  return { findFirst, create, tx: { parametro: { findFirst, create } } as never };
+  const $executeRaw = vi.fn(async (_partes: TemplateStringsArray, ..._valores: unknown[]) => 1);
+  return { findFirst, create, $executeRaw, tx: { $executeRaw, parametro: { findFirst, create } } as never };
 }
 
 describe("escribirParametro", () => {
@@ -26,6 +27,15 @@ describe("escribirParametro", () => {
     const { create, tx } = transaccionFalsa(anterior);
     expect(await escribirParametro(tx, { ...CAMBIO, motivo: "  ajuste inventado  " })).toEqual({ version });
     expect(create).toHaveBeenCalledWith({ data: { ...CAMBIO, version } });
+  });
+
+  test("fija el usuario activo solo para la transacción y antes de insertar", async () => {
+    const { create, $executeRaw, tx } = transaccionFalsa(null);
+    await escribirParametro(tx, CAMBIO);
+    const [partes, ...valores] = $executeRaw.mock.calls[0]!;
+    expect(partes.join("?")).toMatch(/set_config\('app\.usuario_id',.*true\)/s);
+    expect(valores).toEqual([CAMBIO.autorId]);
+    expect($executeRaw.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]!);
   });
 
   test.each([

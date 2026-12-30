@@ -3,6 +3,7 @@
  * agente), una transacción y se cierra. La web y el agente no la usan.
  */
 import { PrismaClient } from "@prisma/client";
+import { ErrorMostrable } from "@/errores";
 import type { Transaccion } from "./con-cliente";
 
 type Cliente = Pick<PrismaClient, "$transaction" | "$disconnect">;
@@ -15,11 +16,12 @@ export async function conMigrador<T>(
 ): Promise<T> {
   const url = process.env.VIGIA_URL_MIGRADOR;
   // El mensaje no lleva la URL: trae la clave.
-  if (!url) throw new Error("Falta VIGIA_URL_MIGRADOR: los comandos se conectan como vs010_migrador.");
+  if (!url) throw new ErrorMostrable("Falta VIGIA_URL_MIGRADOR: los comandos se conectan como vs010_migrador.");
   const db = crear(url);
   try {
     return await db.$transaction(fn);
   } finally {
-    await db.$disconnect();
+    // La transacción ya terminó: un fallo al desconectar no la cambia ni debe tapar su error.
+    await db.$disconnect().catch(() => process.stderr.write("Aviso: no se pudo desconectar de la base.\n"));
   }
 }

@@ -77,11 +77,37 @@ describe("entrada a un cliente", () => {
     ]);
   });
 
-  test("un miembro entra sin huella de administrador, también si además es administrador", async () => {
-    await entrarCliente(CLIENTE_A, MIEMBRO_DE_A, app);
-    await migrador.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${MIEMBRO_DE_A}')`);
+  test("un miembro entra sin huella de administrador", async () => {
     await entrarCliente(CLIENTE_A, MIEMBRO_DE_A, app);
     expect(await huellas()).toEqual([]);
+  });
+
+  test("un administrador que además es miembro entra y queda ENTRADA_ADMIN", async () => {
+    await migrador.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${MIEMBRO_DE_A}')`);
+    await entrarCliente(CLIENTE_A, MIEMBRO_DE_A, app);
+    expect((await huellas()).map((h) => [h.actor, h.accion])).toEqual([[MIEMBRO_DE_A, "ENTRADA_ADMIN"]]);
+  });
+
+  test("mutación: auditar solo a quien no es miembro deja sin huella al administrador miembro", async () => {
+    const [funcion] = await arranque.$queryRaw<Array<{ definicion: string }>>`
+      SELECT pg_get_functiondef('public.vs010_entrar_cliente(uuid, uuid)'::regprocedure) AS definicion`;
+    const soloNoMiembros = funcion!.definicion.replace(
+      "WHERE a.usuario_id = p_usuario)",
+      `WHERE a.usuario_id = p_usuario) AND NOT EXISTS
+         (SELECT 1 FROM public.usuario_cliente AS m WHERE m.cliente_id = p_cliente AND m.usuario_id = p_usuario)`,
+    );
+    expect(soloNoMiembros).not.toBe(funcion!.definicion);
+    const probar = (mutaciones: string[]) =>
+      sinDejarRastro(
+        arranque,
+        [`INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE_A}', '${ADMIN}', 'admin')`, ...mutaciones],
+        async (tx) => {
+          await tx.$executeRawUnsafe(`SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`);
+          return (await tx.auditoria.findMany()).map((h) => h.accion);
+        },
+      );
+    expect(await probar([])).toEqual(["ENTRADA_ADMIN"]);
+    expect(await probar([soloNoMiembros])).toEqual([]);
   });
 
   test.each([

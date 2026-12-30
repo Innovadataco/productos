@@ -4,9 +4,12 @@
  * proceso, contra el puerto 1: no hay ningún servidor al que hacerle daño.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { motivoNoDesechable } from "../../../scripts/preparar-base.mjs";
 
 const MS_POR_SEGUNDO = 1e3;
 const SEGUNDOS_POR_CASO = 30;
@@ -26,8 +29,12 @@ const DESARROLLO = { VIGIA_ENTORNO: "desarrollo" };
 const url = (host: string, base: string, resto = ""): string =>
   `postgresql://u:${CLAVE_DE_ARRANQUE}@${host}:1/${base}${resto}`;
 
-function correr(destino: string, claves: Record<string, string> = {}): { codigo: number | null; salida: string } {
-  const r = spawnSync(process.execPath, [SCRIPT], {
+function correr(
+  destino: string,
+  claves: Record<string, string> = {},
+  script = SCRIPT,
+): { codigo: number | null; salida: string } {
+  const r = spawnSync(process.execPath, [script], {
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", NODE_ENV: "test", VIGIA_URL_PREPARAR: destino, ...claves },
     timeout: SEGUNDOS_POR_CASO * MS_POR_SEGUNDO,
@@ -143,5 +150,51 @@ describe("candados de scripts/preparar-base.mjs", () => {
     expect(salida).not.toMatch(/omisión de desarrollo/);
     sinClaves(salida, TRES_CLAVES);
     expect(codigo).toBe(1);
+  });
+});
+
+describe("enlace simbólico", () => {
+  test("invocado por un enlace también se ejecuta (y aquí se niega), no sale en silencio", PLAZO, () => {
+    const carpeta = mkdtempSync(join(tmpdir(), "vs010-enlace-"));
+    try {
+      const enlace = join(carpeta, "preparar.mjs");
+      symlinkSync(SCRIPT, enlace);
+      const { codigo, salida } = correr(url("base.example", "vigia"), {}, enlace);
+      expect(salida).toMatch(NO_TOCA);
+      expect(codigo).toBe(1);
+    } finally {
+      rmSync(carpeta, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("servidor desechable para las claves de omisión", () => {
+  const PROPIAS = ["postgres", "template0", "template1", "vigia_dev", "vigia_test"];
+
+  test.each(["vigia_dev", "vigia_ci"])("con %s y solo bases propias, sirve", (usuario) => {
+    expect(motivoNoDesechable(usuario, PROPIAS)).toBeNull();
+  });
+
+  test.each(["postgres", "vs010_migrador", "vigia_dev2", ""])("con el usuario de sesión «%s», no", (usuario) => {
+    expect(motivoNoDesechable(usuario, PROPIAS)).toMatch(/usuario de arranque desechable/);
+  });
+
+  test.each(["otra", "postgres2", "mi_vigia"])("con la base «%s» en el servidor, no", (base) => {
+    expect(motivoNoDesechable("vigia_dev", [...PROPIAS, base])).toMatch(/bases ajenas/);
+  });
+
+  test("si el servidor no responde nada, falla cerrado", () => {
+    expect(motivoNoDesechable(undefined, [])).toMatch(/usuario de arranque desechable/);
+  });
+});
+
+describe("URL de ejemplo", () => {
+  test.each([
+    ["vs010_app", "8"],
+    ["vs010_agente", "3"],
+  ])("la de %s limita sus conexiones a %s", (rol, limite) => {
+    const texto = readFileSync(fileURLToPath(new URL("../../../.env.example", import.meta.url)), "utf8");
+    const linea = new RegExp(`^# DATABASE_URL=(postgresql://${rol}:\\S+)$`, "m").exec(texto);
+    expect(new URL(linea![1]!).searchParams.get("connection_limit")).toBe(limite);
   });
 });

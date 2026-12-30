@@ -7,7 +7,17 @@ import type { PrismaClient } from "@prisma/client";
 /** En orden de borrado: primero las que apuntan a otras. */
 const TABLAS = ["llave_cliente", "parametro", "auditoria", "usuario_cliente", "administrador_idc", "usuario", "cliente"];
 
+/** Tablas de public que la limpieza no conoce (el historial de Prisma se conserva). */
+export async function tablasSinCubrir(db: PrismaClient): Promise<string[]> {
+  const filas = await db.$queryRaw<Array<{ tabla: string }>>`
+    SELECT c.relname::text AS tabla FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname <> '_prisma_migrations' ORDER BY 1`;
+  return filas.map((f) => f.tabla).filter((tabla) => !TABLAS.includes(tabla));
+}
+
 export async function vaciarBase(arranque: PrismaClient): Promise<void> {
+  const sinCubrir = await tablasSinCubrir(arranque);
+  if (sinCubrir.length > 0) throw new Error(`La limpieza no cubre: ${sinCubrir.join(", ")}.`);
   await arranque.$transaction([
     arranque.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
     ...TABLAS.map((tabla) => arranque.$executeRawUnsafe(`DELETE FROM ${tabla}`)),

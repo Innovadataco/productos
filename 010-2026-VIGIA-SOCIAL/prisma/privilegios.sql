@@ -21,10 +21,9 @@ GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_usuario_actual() TO vs010_app;
 
--- La app: su cliente activo, su usuario y las relaciones. Altas y bajas de clientes y usuarios van por comando, con
--- el migrador. Nada en administrador_idc.
-GRANT SELECT ON TABLE cliente, usuario TO vs010_app;
-GRANT SELECT, INSERT ON TABLE usuario_cliente TO vs010_app;
+-- La app: su cliente activo, su usuario y las relaciones, solo para leer. Altas y bajas de clientes, usuarios y
+-- relaciones van por comando, con el migrador. Nada en administrador_idc.
+GRANT SELECT ON TABLE cliente, usuario, usuario_cliente TO vs010_app;
 
 -- El agente, menos que la app: ninguna tabla. Solo los ids de los clientes activos.
 GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_agente;

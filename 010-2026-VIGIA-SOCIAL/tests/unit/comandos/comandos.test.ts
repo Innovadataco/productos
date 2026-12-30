@@ -4,12 +4,13 @@ import { describe, expect, test, vi } from "vitest";
 import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
 import { leerArgumentos } from "@/comandos/argumentos";
 import { bajaEnTransaccion } from "@/comandos/baja";
+import { ErrorMostrable } from "@/errores";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");
 const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
 const DATOS: DatosDeAlta = { nombre: "Cliente Ficticio", correo: "ejecutivo@ejemplo.example", rol: "ejecutivo" };
-const MIGRADOR = { actual: "vs010_migrador", rolsuper: false, rolbypassrls: false };
+const MIGRADOR = { actual: "vs010_migrador", sesion: "vs010_migrador", rolsuper: false, rolbypassrls: false };
 
 type Guion = { rol?: object; correoExiste?: boolean; vivas?: number; clientes?: number; destruidas?: number };
 
@@ -35,8 +36,9 @@ function transaccionFalsa({ rol = MIGRADOR, correoExiste = false, vivas = 1, cli
 }
 
 const OTROS_ROLES = [
-  ["la app", { ...MIGRADOR, actual: "vs010_app" }],
-  ["un superusuario", { actual: "vigia_dev", rolsuper: true, rolbypassrls: true }],
+  ["la app", { ...MIGRADOR, actual: "vs010_app", sesion: "vs010_app" }],
+  ["un superusuario", { actual: "vigia_dev", sesion: "vigia_dev", rolsuper: true, rolbypassrls: true }],
+  ["un superusuario que asumió el rol del migrador", { ...MIGRADOR, sesion: "vigia_dev" }],
   ["un migrador con BYPASSRLS", { ...MIGRADOR, rolbypassrls: true }],
   ["un migrador superusuario", { ...MIGRADOR, rolsuper: true }],
 ] as const;
@@ -63,6 +65,8 @@ describe("alta", () => {
     ["correo sin arroba", { correo: "ejemplo.example" }, /correo/],
     ["correo con espacio", { correo: "a b@ejemplo.example" }, /correo/],
     ["rol vacío", { rol: "" }, /rol/],
+    ["un tabulador en el nombre", { nombre: "Cliente\tFicticio" }, /caracteres de control/],
+    ["un carácter de control alto en el nombre", { nombre: "Cliente\x85Ficticio" }, /caracteres de control/],
   ])("con %s no escribe nada", async (_caso, cambio, motivo) => {
     const { tx, sentencias } = transaccionFalsa();
     await expect(altaEnTransaccion(tx, { ...DATOS, ...cambio }, llavero)).rejects.toThrow(motivo);
@@ -120,6 +124,12 @@ describe("argumentos", () => {
     expect(leerArgumentos(ALTA)).toEqual({ comando: "alta", datos: { ...DATOS, administrador: false } });
     expect(leerArgumentos([...ALTA, "--administrador-idc"])).toMatchObject({ datos: { administrador: true } });
     expect(leerArgumentos(["baja", "--cliente", CLIENTE])).toEqual({ comando: "baja", clienteId: CLIENTE });
+  });
+
+  test("un id que no es uuid es un error que se puede mostrar", async () => {
+    const { tx } = transaccionFalsa();
+    await expect(bajaEnTransaccion(tx, "todos")).rejects.toBeInstanceOf(ErrorMostrable);
+    expect(() => leerArgumentos(["borrar"])).toThrow(ErrorMostrable);
   });
 
   test.each([

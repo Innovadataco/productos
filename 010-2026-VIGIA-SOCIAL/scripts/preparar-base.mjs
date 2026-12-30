@@ -4,9 +4,11 @@
 // la integración (scripts/integracion.mjs) y, en la fase F, producción.
 // VIGIA_URL_PREPARAR: superusuario de arranque + base destino (por omisión, vigia_dev del compose).
 // VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE: obligatorias, salvo en local con la señal explícita
-// VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost.
+// VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost. Y antes de
+// poner una clave de omisión se le pregunta al servidor si es desechable (un túnel también es «localhost»).
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,12 +23,28 @@ const BYTES_DE_SAL = 16;
 const BYTES_DE_RESUMEN = 32;
 
 export const ROL_MIGRADOR = "vs010_migrador";
+// Plazos de cada rol, del lado del servidor: sentencia, espera de un candado y transacción abierta sin hacer nada.
+// La app responde a personas (cortos); el agente trabaja por lotes; el migrador corre migraciones.
+const plazos = (sentencia, candado, quieta) => ({
+  statement_timeout: sentencia,
+  lock_timeout: candado,
+  idle_in_transaction_session_timeout: quieta,
+});
+const PLAZOS_APP = plazos("15s", "5s", "30s");
+const PLAZOS_AGENTE = plazos("30s", "5s", "60s");
+const PLAZOS_MIGRADOR = plazos("5min", "10s", "60s");
+
 // Las claves de omisión son de DESARROLLO, públicas como las del compose: no son secretos y solo valen en local.
 export const ROLES = [
-  { rol: ROL_MIGRADOR, variable: "VIGIA_CLAVE_MIGRADOR", omision: "desarrollo-vs010-migrador" },
-  { rol: "vs010_app", variable: "VIGIA_CLAVE_APP", omision: "desarrollo-vs010-app" },
-  { rol: "vs010_agente", variable: "VIGIA_CLAVE_AGENTE", omision: "desarrollo-vs010-agente" },
+  { rol: ROL_MIGRADOR, variable: "VIGIA_CLAVE_MIGRADOR", omision: "desarrollo-vs010-migrador", plazos: PLAZOS_MIGRADOR },
+  { rol: "vs010_app", variable: "VIGIA_CLAVE_APP", omision: "desarrollo-vs010-app", plazos: PLAZOS_APP },
+  { rol: "vs010_agente", variable: "VIGIA_CLAVE_AGENTE", omision: "desarrollo-vs010-agente", plazos: PLAZOS_AGENTE },
 ];
+
+// Los únicos con los que se entra a un servidor desechable: el del compose local y el del CI.
+const USUARIOS_DE_ARRANQUE = new Set(["vigia_dev", "vigia_ci"]);
+// Las bases que trae todo PostgreSQL; las demás tienen que ser de 010.
+const BASES_DEL_SERVIDOR = new Set(["postgres", "template0", "template1"]);
 
 export function salir(motivo) {
   console.error(`❌ ${motivo} No se toca la base.`);
@@ -68,6 +86,32 @@ export function leerClaves({ esLocal }, env) {
   }
   if (faltan.length > 0) console.warn(`Sin ${variables}: se usa la omisión de desarrollo.`);
   return claves;
+}
+
+/** Por qué este servidor no sirve para claves públicas; nulo si sirve. `sesion` es session_user. */
+export function motivoNoDesechable(sesion, bases) {
+  if (!USUARIOS_DE_ARRANQUE.has(sesion)) {
+    return `Con claves de omisión hay que entrar con un usuario de arranque desechable (${[...USUARIOS_DE_ARRANQUE].join(" o ")}).`;
+  }
+  // Sin nombrarlas: pueden decir de quién es el servidor.
+  const ajenas = bases.filter((base) => !BASES_DEL_SERVIDOR.has(base) && !base.startsWith("vigia"));
+  if (ajenas.length > 0) return `El servidor tiene bases ajenas a 010 (${ajenas.length}): no admite claves de omisión.`;
+  return null;
+}
+
+/** Si alguna clave es la de omisión, pregunta al servidor y se niega (sin cambiar nada) si no es desechable. */
+export async function exigirServidorDesechable(url, claves) {
+  if (!ROLES.some(({ rol, omision }) => claves.get(rol) === omision)) return;
+  const { PrismaClient } = await import("@prisma/client");
+  const db = new PrismaClient({ datasourceUrl: urlCon(url, { base: "postgres" }) });
+  let filas;
+  try {
+    filas = await db.$queryRawUnsafe("SELECT session_user::text AS sesion, datname::text AS base FROM pg_database");
+  } finally {
+    await db.$disconnect();
+  }
+  const motivo = motivoNoDesechable(filas[0]?.sesion, filas.map((fila) => fila.base));
+  if (motivo) salir(motivo);
 }
 
 /** La URL del destino apuntando a otra base, o la de un rol con su clave. */
@@ -116,10 +160,11 @@ export async function prepararBase({ url, nombre, claves }) {
   // Sin consultas de versión ni telemetría de Prisma hacia fuera.
   process.env.CHECKPOINT_DISABLE = "1";
 
-  const crearRoles = ROLES.flatMap(({ rol }) => [
+  const crearRoles = ROLES.flatMap(({ rol, plazos: plazosDeRol }) => [
     `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${rol}') THEN CREATE ROLE ${rol}; END IF; END $$`,
     // Siempre, también si ya existía: un rol heredado de otra corrida no conserva atributos de más.
     `ALTER ROLE ${rol} WITH ${ATRIBUTOS} PASSWORD '${verificadorScram(claves.get(rol))}'`,
+    ...Object.entries(plazosDeRol).map(([parametro, valor]) => `ALTER ROLE ${rol} SET ${parametro} = '${valor}'`),
   ]);
   await comoSuperusuario(urlCon(url), [
     ...crearRoles,
@@ -138,6 +183,9 @@ async function principal() {
   if (destino.nombre.endsWith("_test")) salir("Una base «_test» es de la integración, que la borra.");
   const claves = leerClaves(destino, process.env);
   try {
+    // Sin consultas de versión ni telemetría de Prisma hacia fuera.
+    process.env.CHECKPOINT_DISABLE = "1";
+    await exigirServidorDesechable(destino.url, claves);
     await prepararBase({ ...destino, claves });
   } catch (error) {
     // El mensaje de Prisma no lleva las claves; no se escribe el objeto entero.
@@ -147,4 +195,6 @@ async function principal() {
   console.log(`✅ Base «${destino.nombre}» preparada: roles, migraciones y privilegios.`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await principal();
+// Node resuelve los enlaces del módulo principal, así que se compara la ruta real: por un enlace también se ejecuta.
+const invocado = process.argv[1];
+if (invocado && existsSync(invocado) && realpathSync(invocado) === fileURLToPath(import.meta.url)) await principal();

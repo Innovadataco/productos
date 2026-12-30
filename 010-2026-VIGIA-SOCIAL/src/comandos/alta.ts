@@ -13,6 +13,7 @@ const NOMBRE_MAXIMO = 120;
 const CORREO_MAXIMO = 254;
 const FORMA_CORREO = /^[^@\s]+@[^@\s]+$/;
 const VERSION_INICIAL = 1;
+const CONTROL = /\p{Cc}/u;
 
 export interface DatosDeAlta {
   readonly nombre: string;
@@ -27,6 +28,7 @@ function validar({ nombre, correo, rol, administrador = false }: DatosDeAlta) {
   if (limpio.nombre.length === 0 || limpio.nombre.length > NOMBRE_MAXIMO) {
     throw new ErrorComando(`El nombre del cliente va de 1 a ${NOMBRE_MAXIMO} caracteres.`);
   }
+  if (CONTROL.test(limpio.nombre)) throw new ErrorComando("El nombre del cliente no admite caracteres de control.");
   if (limpio.correo.length > CORREO_MAXIMO || !FORMA_CORREO.test(limpio.correo)) {
     throw new ErrorComando("El correo no tiene forma de correo.");
   }

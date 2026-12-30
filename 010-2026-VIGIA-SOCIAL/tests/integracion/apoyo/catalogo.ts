@@ -119,12 +119,11 @@ export const permisosDeLaAppYElAgente = (db: Consulta) =>
      ORDER BY 1`,
   );
 
-/** Los disparadores propios (no los de las llaves foráneas), con su estado: «O» es habilitado. */
+/** Los disparadores propios (no los de las llaves foráneas), con su estado («O» es habilitado) y su definición. */
 export const disparadores = (db: Consulta) =>
   textos(
     db,
-    `SELECT concat_ws(' | ', c.relname::text, t.tgname::text, t.tgenabled::text,
-                      regexp_replace(pg_get_triggerdef(t.oid), '^CREATE TRIGGER \\S+ (.*?) ON .*?(FOR EACH \\S+) .*$', '\\1 \\2')) AS texto
+    `SELECT concat_ws(' | ', c.relname::text, t.tgname::text, t.tgenabled::text, pg_get_triggerdef(t.oid)) AS texto
      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND NOT t.tgisinternal
      ORDER BY c.relname::text COLLATE "C", t.tgname::text COLLATE "C"`,
@@ -141,4 +140,25 @@ export const permisosPorColumna = (db: Consulta) =>
      WHERE n.nspname = 'public'
      GROUP BY a.grantee, a.privilege_type, c.relname
      ORDER BY 1`,
+  );
+
+/** Esquemas que no son public ni del sistema (pg_temp_ es el de las tablas temporales de una sesión). */
+export const esquemasPropios = (db: Consulta) =>
+  textos(
+    db,
+    `SELECT nspname::text AS texto FROM pg_namespace
+     WHERE nspname NOT IN ('public', 'pg_catalog', 'information_schema') AND nspname !~ '^pg_(toast|temp_)'
+     ORDER BY 1`,
+  );
+
+/** md5 del cuerpo de las funciones de disparador, las SECURITY DEFINER y las que leen quién está activo. */
+export const huellasDeFunciones = (db: Consulta) =>
+  textos(
+    db,
+    `SELECT p.proname::text || ' | ' || rtrim(regexp_replace(md5(p.prosrc), '(.{3})', '\\1-', 'g'), '-') AS texto
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND (p.prosecdef OR p.prorettype = 'trigger'::regtype
+            OR p.proname IN ('vs010_cliente_actual', 'vs010_usuario_actual'))
+     ORDER BY p.proname::text COLLATE "C"`,
   );

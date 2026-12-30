@@ -1,12 +1,27 @@
 /** La llave de datos de cada cliente, envuelta con la maestra y atada a su cliente y versión. */
 import { randomBytes } from "node:crypto";
 import { describe, expect, test } from "vitest";
-import { abrirLlaveCliente, cifrarDato, descifrarDato, generarLlaveCliente } from "@/cifrado/llave-cliente";
+import {
+  abrirLlaveCliente,
+  cifrarDato,
+  descifrarDato,
+  generarLlaveCliente,
+  type LugarDelDato,
+} from "@/cifrado/llave-cliente";
 import { descifrar } from "@/cifrado/sobre";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE_A = uuidDe("c");
 const CLIENTE_B = uuidDe("d");
+
+const lugar = (clienteId: string, resto: Partial<LugarDelDato> = {}): LugarDelDato => ({
+  clienteId,
+  version: 1,
+  tabla: "tabla_inventada",
+  campo: "texto",
+  filaId: uuidDe("2"),
+  ...resto,
+});
 
 const llavero = { activa: "v2", claves: new Map([["v1", randomBytes(32)], ["v2", randomBytes(32)]]) };
 
@@ -28,12 +43,41 @@ describe("llave de cliente", () => {
     expect(descifrar(sobre, `vs010|llave_cliente|${CLIENTE_A}|3`, llavero.claves.get("v2")!)).toEqual(llave);
   });
 
-  test("el dato va y vuelve, con el AAD vs010|dato|<cliente>|<versión>", () => {
+  test("el dato va y vuelve, con el AAD vs010|dato|<cliente>|<versión>|<tabla>|<campo>|<fila>", () => {
     const { llave } = llaveDe(CLIENTE_A);
-    const sobre = cifrarDato("dato inventado ñ 🙂", CLIENTE_A, 1, llave);
-    expect(descifrarDato(sobre, CLIENTE_A, 1, llave)).toBe("dato inventado ñ 🙂");
+    const sobre = cifrarDato("dato inventado ñ 🙂", lugar(CLIENTE_A), llave);
+    expect(descifrarDato(sobre, lugar(CLIENTE_A), llave)).toBe("dato inventado ñ 🙂");
     expect(sobre.kid).toBe("v1");
-    expect(descifrar(sobre, `vs010|dato|${CLIENTE_A}|1`, llave).toString("utf8")).toBe("dato inventado ñ 🙂");
+    const aad = `vs010|dato|${CLIENTE_A}|1|tabla_inventada|texto|${uuidDe("2")}`;
+    expect(descifrar(sobre, aad, llave).toString("utf8")).toBe("dato inventado ñ 🙂");
+  });
+
+  test.each([
+    ["campo", { campo: "titulo" }],
+    ["tabla", { tabla: "otra_tabla" }],
+    ["fila", { filaId: uuidDe("3") }],
+  ])("un sobre movido a otro lugar (%s) no abre", (_que, cambio) => {
+    const { llave } = llaveDe(CLIENTE_A);
+    const sobre = cifrarDato("dato inventado", lugar(CLIENTE_A), llave);
+    expect(() => descifrarDato(sobre, lugar(CLIENTE_A, cambio), llave)).toThrow(/autenticar/);
+  });
+
+  test("dos campos de la misma fila intercambiados no abren", () => {
+    const { llave } = llaveDe(CLIENTE_A);
+    const uno = cifrarDato("uno", lugar(CLIENTE_A, { campo: "titulo" }), llave);
+    const otro = cifrarDato("otro", lugar(CLIENTE_A, { campo: "texto" }), llave);
+    expect(() => descifrarDato(uno, lugar(CLIENTE_A, { campo: "texto" }), llave)).toThrow(/autenticar/);
+    expect(() => descifrarDato(otro, lugar(CLIENTE_A, { campo: "titulo" }), llave)).toThrow(/autenticar/);
+  });
+
+  test.each([
+    ["una tabla con el separador", { tabla: "a|b" }],
+    ["un campo vacío", { campo: "" }],
+    ["un campo en mayúsculas", { campo: "Texto" }],
+    ["una fila que no es uuid", { filaId: "fila" }],
+  ])("rechaza %s", (_que, cambio) => {
+    const { llave } = llaveDe(CLIENTE_A);
+    expect(() => cifrarDato("x", lugar(CLIENTE_A, cambio), llave)).toThrow(/tabla|campo|uuid/);
   });
 
   test("el id en mayúsculas es el mismo cliente", () => {
@@ -45,10 +89,10 @@ describe("llave de cliente", () => {
   test("prueba 5: lo de un cliente no abre con la llave ni con el nombre del otro", () => {
     const a = llaveDe(CLIENTE_A);
     const b = llaveDe(CLIENTE_B);
-    const dato = cifrarDato("de A", CLIENTE_A, 1, a.llave);
+    const dato = cifrarDato("de A", lugar(CLIENTE_A), a.llave);
     expect(a.llave).not.toEqual(b.llave);
-    expect(() => descifrarDato(dato, CLIENTE_A, 1, b.llave)).toThrow(/autenticar/);
-    expect(() => descifrarDato(dato, CLIENTE_B, 1, a.llave)).toThrow(/autenticar/);
+    expect(() => descifrarDato(dato, lugar(CLIENTE_A), b.llave)).toThrow(/autenticar/);
+    expect(() => descifrarDato(dato, lugar(CLIENTE_B), a.llave)).toThrow(/autenticar/);
     expect(() => abrirLlaveCliente(CLIENTE_B, 1, a.sobre, llavero)).toThrow(/autenticar/);
     expect(() => abrirLlaveCliente(CLIENTE_A, 2, a.sobre, llavero)).toThrow(/autenticar/);
   });

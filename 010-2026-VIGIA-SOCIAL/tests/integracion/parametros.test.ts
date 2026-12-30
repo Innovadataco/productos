@@ -7,13 +7,18 @@ import { leerParametro } from "@/parametros/leer";
 import { conectar } from "./apoyo/conexiones";
 import { problemasDeInmutabilidad } from "./apoyo/inmutabilidad";
 import { vaciarBase } from "./apoyo/limpieza";
-import { intentar, sinDejarRastro } from "./apoyo/transacciones";
+import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 
 const CLIENTE_A = uuidDe("c");
 const CLIENTE_B = uuidDe("d");
 const AUTOR = uuidDe("f");
+const OTRO_USUARIO = uuidDe("9");
+/** El mayor valor de la columna: con él nadie podría escribir la versión siguiente. */
+const VERSION_MAXIMA = 2 ** 31 - 1;
+/** Las restricciones de la tabla se prueban sin el disparador, que si no frena antes. */
+const SIN_CONSECUTIVA = "ALTER TABLE parametro DISABLE TRIGGER parametro_version_consecutiva";
 
 let arranque: PrismaClient;
 let migrador: PrismaClient;
@@ -31,7 +36,7 @@ beforeEach(async () => {
   await vaciarBase(arranque);
   for (const sentencia of [
     `INSERT INTO cliente (id, nombre) VALUES ('${CLIENTE_A}', 'Cliente Ficticio A'), ('${CLIENTE_B}', 'Cliente Ficticio B')`,
-    `INSERT INTO usuario (id, correo) VALUES ('${AUTOR}', 'autor@ejemplo.example')`,
+    `INSERT INTO usuario (id, correo) VALUES ('${AUTOR}', 'autor@ejemplo.example'), ('${OTRO_USUARIO}', 'otro@ejemplo.example')`,
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -89,12 +94,71 @@ describe("versiones", () => {
   });
 
   test("no se repite una versión ni se admite versión cero o motivo vacío, y el autor existe", async () => {
-    const probar = (sentencia: string) => sinDejarRastro(arranque, alta(CLIENTE_A, 1), (tx) => intentar(tx, sentencia));
+    const probar = (sentencia: string) =>
+      sinDejarRastro(arranque, [alta(CLIENTE_A, 1), SIN_CONSECUTIVA], (tx) => intentar(tx, sentencia));
     expect((await probar(alta(CLIENTE_A, 1))).error).toMatch(/already exists/);
     expect((await probar(alta(CLIENTE_A, 0))).error).toMatch(/parametro_version_valida/);
     expect((await probar(alta(CLIENTE_A, 2).replace("alta inventada", ""))).error).toMatch(/parametro_motivo_valido/);
     expect((await probar(alta(CLIENTE_A, 2).replace(AUTOR, uuidDe("1")))).error).toMatch(/foreign key/);
     expect((await probar(alta(CLIENTE_B, 1))).filas).toBe(1);
+  });
+});
+
+/** Inserta como la app, con el usuario activo que se diga; devuelve el error (vacío si entró). Se deshace. */
+const comoApp = (sentencia: string, mutaciones: string[] = [], usuario = AUTOR) =>
+  sinDejarRastro(arranque, mutaciones, async (tx) => {
+    await pasarARol(tx, "vs010_app", { cliente: CLIENTE_A, usuario });
+    return (await intentar(tx, sentencia)).error;
+  });
+
+describe("autor", () => {
+  test("la app solo firma con el usuario activo", async () => {
+    expect(await comoApp(alta(CLIENTE_A, 1))).toBe("");
+    expect(await comoApp(alta(CLIENTE_A, 1), [], OTRO_USUARIO)).toMatch(/row-level security/);
+    expect(await comoApp(alta(CLIENTE_A, 1), [], "")).toMatch(/row-level security/);
+  });
+
+  test("escribirParametro fija el usuario si no lo hay, y no pisa al que ya está", async () => {
+    await expect(
+      conCliente(
+        CLIENTE_A,
+        async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.usuario_id', ${OTRO_USUARIO}::text, true)`;
+          return escribirParametro(tx, cambio(CLIENTE_A, 9));
+        },
+        app,
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  test("mutación: sin la condición del autor, la app firma por otro", async () => {
+    const mutacion = [
+      "DROP POLICY parametro_inquilino_alta ON parametro",
+      "CREATE POLICY parametro_inquilino_alta ON parametro FOR INSERT TO vs010_app WITH CHECK (cliente_id = vs010_cliente_actual())",
+    ];
+    expect(await comoApp(alta(CLIENTE_A, 1), mutacion, OTRO_USUARIO)).toBe("");
+  });
+});
+
+describe("versión consecutiva", () => {
+  test.each([2, VERSION_MAXIMA])("sin versiones previas no entra la %i: la primera es la 1", async (version) => {
+    expect(await comoApp(alta(CLIENTE_A, version))).toMatch(/versión/);
+  });
+
+  test("después de la 1 entra la 2 y no se salta a otra", async () => {
+    await escribir(CLIENTE_A, 9);
+    expect(await comoApp(alta(CLIENTE_A, 2))).toBe("");
+    expect(await comoApp(alta(CLIENTE_A, 3))).toMatch(/versión/);
+    expect(await comoApp(alta(CLIENTE_A, 1))).toMatch(/versión/);
+  });
+
+  test("también al superusuario", async () => {
+    const { error } = await sinDejarRastro(arranque, [], (tx) => intentar(tx, alta(CLIENTE_A, VERSION_MAXIMA)));
+    expect(error).toMatch(/versión/);
+  });
+
+  test("mutación: sin el disparador, la app bloquea la clave con la versión máxima", async () => {
+    expect(await comoApp(alta(CLIENTE_A, VERSION_MAXIMA), [SIN_CONSECUTIVA])).toBe("");
   });
 });
 
