@@ -248,7 +248,7 @@ docker compose -f docker-compose.bi.yml --profile tools run --rm bi-migrate     
 docker compose -f docker-compose.bi.yml --profile tools run --rm bi-migrate npx prisma db seed  # seed
 ```
 
-### Deploy prod (estructura S2 · merge y deploy autorizados a la IA por Jelkin 01-09-2026)
+### Deploy prod (estructura S2 · merge y deploy autorizados a la IA por el dueño 01-09-2026)
 ```bash
 ssh pi-vps 'cd /opt/proteccion-infantil/bi-repo/006-2026-BI-INTELIGENCIA-NEGOCIO && ./scripts/deploy-bi006.sh'
 ```
@@ -306,10 +306,10 @@ Cuando cualquier SPEC toque estos archivos · Fábrica exige recorrido E2E de TO
 - **T4:** la CI migra su BD desde cero: tus migraciones corren limpias en vacío.
 
 ### Infra 005 y VPS (estado real verificado, CEO 31-08-2026)
-- Contenedores del 005 APAGADOS por orden de Jelkin y así se quedan: NO reusarlos ni levantarlos; crear los propios desde cero. Sus puertos quedaron libres.
+- Contenedores del 005 APAGADOS por orden del dueño y así se quedan: NO reusarlos ni levantarlos; crear los propios desde cero. Sus puertos quedaron libres.
 - En el VPS, el clon de despliegue de BI es `/opt/proteccion-infantil/bi-repo/` (PI usa `/opt/proteccion-infantil/repo/`: NO tocar).
-- `.env.bi.production` lo crea Jelkin (permisos 600, fuera de git) en `006-2026-BI-INTELIGENCIA-NEGOCIO/` dentro de ese clon. La IA define solo NOMBRES de variables y se los pide; nunca escribe ni lee ese archivo.
-- Réplica: reusar rol `bi_replica` y PUBLICACIÓN `bi_replica` del Postgres de PI (lista explícita de tablas operativas). PROHIBIDO replicar tablas con PII cruda (`Usuario`, `Password`, `Session`): datos de menores jamás llegan a BI (Ley 1581). Tabla nueva en la publicación = se pide por nombre y la autoriza Jelkin.
+- `.env.bi.production` lo crea el dueño (permisos 600, fuera de git) en `006-2026-BI-INTELIGENCIA-NEGOCIO/` dentro de ese clon. La IA define solo NOMBRES de variables y se los pide; nunca escribe ni lee ese archivo.
+- Réplica: reusar rol `bi_replica` y PUBLICACIÓN `bi_replica` del Postgres de PI (lista explícita de tablas operativas). PROHIBIDO replicar tablas con PII cruda (`Usuario`, `Password`, `Session`): datos de menores jamás llegan a BI (Ley 1581). Tabla nueva en la publicación = se pide por nombre y la autoriza el dueño.
 - Slot de réplica: apagar la réplica un rato no pasa nada; retirarla DE FORMA PERMANENTE sin `pg_drop_replication_slot` acumula cambios hasta llenar el disco y TUMBAR PI. El slot del 005 ya fue eliminado: se parte de cero.
 - Vigía de réplica (I-390 · 2026-09-11): `scripts/vigia-replica.sh` corre por cron del VPS cada 5 min (al lado de `refresh-mv.sh`). Detecta lo que `subenabled` no ve: apply worker muerto o reiniciando en bucle (pid churn), mensajes sin aplicar, y WAL retenido creciendo del lado PI (solo lectura). Alarma escribiendo en `bi_audit_log` (acción `VIGIA_REPLICA`, visible en `/admin/bitácora`, filtro «vigía réplica») + `/var/log/bi-vigia.log`. Configurable por env `VIGIA_*` (la prueba rompe una réplica desechable, nunca prod).
 - Drift-scan de columnas (2026-09-12 · hallazgo: `horaAproximada` faltaba en bi-db porque el shell viene del volcado del 01-09 y PI la agregó después — el hueco aparece el día que la columna entra al canon, no el día que se crea; el primer INSERT tumbaba el apply worker): `scripts/drift-scan-replica.sh` lee las columnas publicadas del MASTER y verifica cada una contra bi-db (exit 1 si falta alguna). **REGLA: corre ANTES del primer INSERT, no después del REFRESH — obligatorio tras todo cambio de canon que sume columnas a tablas ya replicadas.** No hay canal push de alarma (decisión CEO 12-09: colgarse del correo de PI sería compartir canal con el tráfico que se vigila — la alarma se apagaría sola cuando más se necesita; la bitácora admin no depende de nadie).
@@ -329,5 +329,5 @@ Si detectas un error tuyo · asúmelo abiertamente en `03-EJECUCION/04-INCIDENCI
 | **Versión** | v1.0 |
 | **Fecha** | 2026-09-01 |
 | **Autor** | CEO IDC (mediante instructivo · Desarrollo revisará) |
-| **Aprobado** | Jelkin Zair Carrillo Franco |
+| **Aprobado** | El dueño de IDC |
 | **Estado** | 🟢 Vigente |
