@@ -81,7 +81,7 @@ const ROLES = ['ceo_idc', 'lider', 'fabrica_pi', 'desarrollo_pi', 'fabrica_cereb
 /** Roles de `tokens.por_rol` (monitor-4): los del recolector (`recolector/constantes.mjs` `ROLES`, una prueba los cruza) y `otras`. */
 export const ROLES_TOKENS = Object.freeze(['lider', 'ceo_idc', 'fabrica_pi', 'fabrica_inv', 'fabrica_cerebro', 'desarrollo_pi', 'desarrollo_inv', 'desarrollo_cerebro', 'otras']);
 
-/** Listas cerradas del monitor. `proyecto_publico` es la de las listas de eventos y de tareas: sin 008. */
+/** Listas cerradas del monitor. `proyecto` es la del evento de `monitor.json` (008 incluido: sus eventos salen sin titulo); `proyecto_publico` es la del evento del HISTORIAL y la de las tareas: sin 008. */
 export const LISTAS_MONITOR = Object.freeze({
   proyecto: Object.freeze(PROYECTOS),
   proyecto_publico: Object.freeze(PROYECTOS.filter((p) => p !== PROYECTO_RESERVADO)),

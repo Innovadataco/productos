@@ -253,7 +253,7 @@
   {
    "id": "e02",
    "hace_min": 3,
-   "proyecto": null,
+   "proyecto": "008",
    "tipo": "SESION_MSG",
    "titulo": null,
    "de": "Fábrica Inv",
@@ -293,9 +293,9 @@
   {
    "id": "e06",
    "hace_min": 40,
-   "proyecto": null,
+   "proyecto": "008",
    "tipo": "DESPLIEGUE",
-   "titulo": "Despliegue verificado",
+   "titulo": null,
    "de": null,
    "para": null,
    "origen": "dato"

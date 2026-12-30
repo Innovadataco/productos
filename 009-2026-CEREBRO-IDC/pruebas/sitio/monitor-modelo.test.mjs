@@ -172,7 +172,10 @@ test('historial: del más reciente al más viejo; el título de un evento solo v
   assert.equal(h[0].texto, 'Consumo anormal · 5,2× su promedio por hora');
   assert.equal(h[2].texto, 'Fábrica Inv → Líder de Fábrica');
   assert.equal(h[1].texto, 'Commit', 'el título de un COMMIT es texto de sesión: se dice el tipo');
-  assert.equal(h[6].texto, 'Despliegue verificado', 'el despliegue conserva su título de plantilla');
+  // el fixture trae el despliegue (de 008) con título null: se dice el tipo; con la plantilla, la conserva
+  assert.equal(h[6].texto, 'Despliegue', 'un despliegue sin título dice su tipo');
+  const conPlantilla = historial(monitor((o) => { o.eventos[6].titulo = 'Despliegue verificado'; }).eventos, null);
+  assert.equal(conPlantilla[6].texto, 'Despliegue verificado', 'el despliegue conserva su título de plantilla');
   assert.equal(h[1].hace, 'hace 1 min');
   assert.equal(h[8].hace, 'hace 6 h');
   assert.deepEqual(historial(m.eventos, '009').map((e) => e.id), ['e01', 'e03', 'e04']);

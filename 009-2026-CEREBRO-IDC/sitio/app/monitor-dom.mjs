@@ -94,3 +94,39 @@ export function llenarDl(doc, dl, filas) {
     dl.appendChild(fila);
   }
 }
+
+/*
+ * Líneas opcionales de la fila del recorrido (monitor-6): «Dueño» y «Siguiente» van como pares dt/dd al final de la lista de la fila, solo cuando el dato
+ * no es null (con null NO hay línea ni etiqueta vacía). Cada par se crea una vez, se reutiliza y se coloca en orden fijo. Todo texto entra por `textContent`.
+ */
+
+/** Las líneas opcionales, en el orden en que salen: campo del proyecto y etiqueta. */
+const LINEAS = Object.freeze([['dueno', 'Dueño'], ['siguiente', 'Siguiente']]);
+
+/** @typedef {Record<string, {par: any, dd: any}>} ParesExtra */
+
+/** @param {any} doc @param {string} etiqueta @returns {{par: any, dd: any}} */
+function crearPar(doc, etiqueta) {
+  const par = nuevo(doc, 'div');
+  const dd = nuevo(doc, 'dd');
+  par.appendChild(nuevo(doc, 'dt', [], {}, etiqueta));
+  par.appendChild(dd);
+  return { par, dd };
+}
+
+/**
+ * Deja en `dl` las líneas con valor (en orden, detrás de los pares fijos) y quita las que ya no lo tienen.
+ * @param {any} doc @param {any} dl lista de la fila @param {ParesExtra} pares los pares ya creados de esa fila @param {{dueno: string | null, siguiente: string | null}} p
+ */
+export function pintarLineasExtra(doc, dl, pares, p) {
+  const propios = new Set(Object.values(pares).map((x) => x.par));
+  let lugar = [...dl.children].filter((hijo) => !propios.has(hijo)).length; // los pares de siempre (Etapa y Ahora): las líneas opcionales van detrás
+  for (const [campo, etiqueta] of LINEAS) {
+    const valor = p[/** @type {'dueno' | 'siguiente'} */ (campo)];
+    if (valor === null) { pares[campo]?.par.remove(); continue; }
+    const par = pares[campo] ?? (pares[campo] = crearPar(doc, etiqueta));
+    escribir(par.dd, valor);
+    if (dl.children[lugar] !== par.par) dl.insertBefore(par.par, dl.children[lugar] ?? null);
+    lugar += 1;
+  }
+}

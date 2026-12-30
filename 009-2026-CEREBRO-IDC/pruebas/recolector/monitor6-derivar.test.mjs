@@ -117,11 +117,9 @@ test('texto HOSTIL en Estado y en Proximo hito: nada sale fuera de la forma cerr
   assert.equal(filaDe(derivar('| IDC | [009] Cerebro inventado | Fase A en construcción por Fulano | — | — | — | x |').monitor, '009').fase, 'Fase A en construcción');
 });
 
-test('un evento de commit de [008] ya no lleva el proyecto «008» (la lista de eventos es la publica): sale con proyecto null y el monitor entero valida', () => {
+test('un evento de commit de [008] conserva el proyecto «008» (sin titulo) y el monitor entero valida con el validador real', () => {
   const { monitor } = derivar('', { commits: [{ repo: 'codigo', carpeta: '008-2026-INVERSIONES', ms: hace(20), autoSync: false }, { repo: 'codigo', carpeta: '009-2026-CEREBRO-IDC', ms: hace(30), autoSync: false }] });
   const commits = monitor.eventos.filter((e) => e.tipo === 'COMMIT');
-  assert.equal(commits.length, 2, 'los dos commits siguen en la tira');
-  assert.deepEqual(commits.map((e) => e.proyecto).sort(), ['009', null].sort());
-  assert.equal(monitor.eventos.some((e) => e.proyecto === '008'), false);
+  assert.deepEqual(commits.map((e) => [e.proyecto, e.titulo]), [['008', null], ['009', null]]);
   validar(monitor);
 });

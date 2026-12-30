@@ -36,16 +36,19 @@ const EVENTO = objeto({
   titulo: libre(MONITOR_TOPE_TEXTO, true),
 }, (e) => textoSeguro(e.titulo));
 
-/** Titulo de un evento (se sirve sin login): solo la plantilla de una alerta de consumo y la de un DESPLIEGUE; todo otro tipo, `null`. */
-function revisarTituloEvento({ tipo, titulo }) {
+/**
+ * Titulo de un evento (se sirve sin login): solo la plantilla de una alerta de consumo y la de un DESPLIEGUE; todo otro tipo, `null`.
+ * Un evento de [008] (monitor-6) nunca lleva titulo, sea cual sea su tipo: lo del 008 no muestra textos.
+ */
+function revisarTituloEvento({ tipo, titulo, proyecto }) {
   const valido = { CONSUMO_ANORMAL: RE_TITULO_ALERTA.test(titulo ?? ''), DESPLIEGUE: titulo === null || titulo === TITULO_DESPLIEGUE }[tipo] ?? titulo === null;
-  if (!valido) rechazar('CONDICION');
+  if (!valido || (proyecto === PROYECTO_RESERVADO && titulo !== null)) rechazar('CONDICION');
 }
 
 const EVENTO_MONITOR = objeto({
   id: formato('id_evento'),
   hace_min: entero(RANGOS_MONITOR.hace_min),
-  proyecto: lista('proyecto_publico', true), // monitor-6: lista cerrada (sin 008), como el evento del historial; antes era texto libre
+  proyecto: lista('proyecto', true), // monitor-6: lista cerrada PROPIA del monitor (los proyectos del monitor, 008 incluido) o null; antes era texto libre. El del historial sigue con `proyecto_publico`
   tipo: lista('tipo_evento_monitor'),
   titulo: libre(MONITOR_TOPE_TEXTO, true),
   de: lista('nombre_rol_monitor', true),

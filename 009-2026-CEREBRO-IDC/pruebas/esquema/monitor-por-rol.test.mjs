@@ -31,7 +31,7 @@ test('monitor-6: el fixture del contrato pasa tal cual y trae por_rol completo',
 });
 
 test('monitor-6: la copia del fixture es la del contrato, byte a byte (md5)', () => {
-  assert.equal(md5(FIXTURE), '316b7c78b5f9fc74654871a55abc77bd');
+  assert.equal(md5(FIXTURE), '26e735acc693d545b5bbd0f219d592db');
 });
 
 test('monitor-6: monitor-5, monitor-4, monitor-3, monitor-2 y monitor-1 se rechazan con ESQUEMA', () => {

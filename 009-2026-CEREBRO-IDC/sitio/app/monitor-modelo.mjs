@@ -1,5 +1,7 @@
 // @ts-check
-import { MONITOR_VERSION, MONITOR_TRABAJANDO_ROLES_MAX, LISTAS_MONITOR, RE_VERSION_CORTA } from '../esquema/monitor-esquema.mjs';
+import {
+  MONITOR_VERSION, MONITOR_TRABAJANDO_ROLES_MAX, LISTAS_MONITOR, RE_VERSION_CORTA, RE_FASE, RE_SIGUIENTE, MONITOR_TOPE_FASE, MONITOR_TOPE_SIGUIENTE,
+} from '../esquema/monitor-esquema.mjs';
 import { FORMATOS_FECHA } from '../esquema/fecha-bogota.mjs';
 import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 import { leerTokens } from './tokens-lectura.mjs';
@@ -9,6 +11,9 @@ import { leerTokens } from './tokens-lectura.mjs';
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
+
+/** Motivo con el que `leerMonitor` rechaza un `monitor.json` de otro esquema (p. ej. `monitor-5`); la página lo reconoce para avisar con claridad. */
+export const MOTIVO_ESQUEMA_DISTINTO = 'esquema distinto';
 
 /** Tope de `monitor.json`: 256 KiB (contrato). */
 export const TOPE_MONITOR_BYTES = 256 * 2 ** 10;
@@ -61,6 +66,11 @@ const fechaDe = (v) => (typeof v === 'string' && FORMATOS_FECHA.fecha(v) ? v : n
 /** @param {unknown} v @returns {string | null} versión corta de 12 hex minúsculas, o null */
 const versionDe = (v) => (typeof v === 'string' && RE_VERSION_CORTA.test(v) ? v : null);
 
+/** @param {unknown} v @returns {string | null} el dueño si es de la lista cerrada del contrato, o null */
+const duenoDe = (v) => deLista(v, LISTAS_MONITOR.dueno);
+/** @param {unknown} v @param {RegExp} forma @param {number} tope @returns {string | null} el texto solo si tiene la forma cerrada del contrato (anclada y acotada), o null */
+const formaDe = (v, forma, tope) => (typeof v === 'string' && v.length <= tope && forma.test(v) ? v : null);
+
 /**
  * La antigüedad de la señal de la etapa, en minutos (monitor-5): solo existe si hay valor de etapa.
  * @param {unknown} e @returns {{valor: string | null, origen: string, haceMin: number | null}}
@@ -84,8 +94,17 @@ function proyectoDe(p) {
     id: texto(p.id), codigo: texto(p.codigo), area: texto(p.area), titulo: AREAS_CON_TITULO.includes(texto(p.area)) ? texto(p.titulo) : '',
     estado: deLista(p.estado, ESTADOS_PROYECTO.map((x) => x.valor)), fecha: texto(p.fecha), hito: fechaDe(p.hito), version: versionDe(p.version),
     agentes: entero(p.agentes) ?? 0, etapa: etapaDe(p.etapa), ahora: ahoraDe(p.ahora),
+    // monitor-6: de forma cerrada; la página la vuelve a exigir (se sirve sin login) y lo que no cumple queda null
+    dueno: duenoDe(p.dueno), fase: formaDe(p.fase, RE_FASE, MONITOR_TOPE_FASE), siguiente: formaDe(p.siguiente, RE_SIGUIENTE, MONITOR_TOPE_SIGUIENTE),
   };
 }
+
+/**
+ * La fase que se muestra EN LUGAR de «SIN DATO»: solo si la etapa no tiene valor (o es `sin_dato`) y la fase no es null. Con etapa con dato manda la etapa.
+ * La fase no es una etapa del riel: no da ficha ni posición (`nodoEtapa` no la mira).
+ * @param {{fase: string | null, etapa: {valor: string | null, origen: string}}} p @returns {string | null}
+ */
+export const faseSinEtapa = (p) => (p.fase !== null && (p.etapa.valor === null || p.etapa.origen === 'sin_dato') ? p.fase : null);
 
 /** @param {unknown} e */
 function eventoDe(e) {
@@ -162,7 +181,7 @@ export function leerMonitor(entrada) {
   if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
   let o;
   try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
-  if (!esObjeto(o) || o.esquema !== MONITOR_VERSION) return { ok: false, motivo: 'esquema distinto' };
+  if (!esObjeto(o) || o.esquema !== MONITOR_VERSION) return { ok: false, motivo: MOTIVO_ESQUEMA_DISTINTO };
   if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
   const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
   // `programadas` null = «sin dato» (la fuente no se leyó); [] = leída y sin tareas.

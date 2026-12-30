@@ -11,8 +11,6 @@ import { cortar, quitarNumeroAnio } from './texto.mjs';
 import { VENTANA_EVENTOS_MS, DESARROLLO_DE_PRODUCTO, NOMBRE_ROL, MINUTO_MS, SEGUNDO_MS } from './constantes.mjs';
 import { MONITOR_EVENTOS_MAX, MONITOR_TOPE_TEXTO, MONITOR_PULSO_LARGO, MONITOR_ENTERO_MAX, LISTAS_MONITOR } from '../sitio/esquema/monitor-esquema.mjs';
 
-/** Los proyectos que un evento del monitor puede nombrar (monitor-6): la lista `proyecto_publico`, sin [008]. */
-const PROYECTOS_PUBLICOS = new Set(LISTAS_MONITOR.proyecto_publico);
 const RE_PROYECTO_EN_TITULO = /(?<![0-9])(00[26789])(?![0-9])/g;
 const RE_RESERVADO = /(?<![A-Za-z0-9])(?:008|inv|inversi[a-z]*)(?![A-Za-z0-9])/i;
 const RE_RUTA = /(?:~|\/(?:Users|private|home|var|tmp|opt|etc|Volumes))(?:\/[^\s)\]'",;]*)+/g;
@@ -105,7 +103,7 @@ function aContrato(e, tipo, ahoraMs, n) {
   return {
     id: `e${String(n + 1).padStart(3, '0')}`,
     hace_min: Math.floor((ahoraMs - e.ms) / MINUTO_MS),
-    proyecto: PROYECTOS_PUBLICOS.has(e.proyecto) ? e.proyecto : null, // monitor-6: la lista de eventos es la publica (sin 008); un evento de [008] sale sin proyecto
+    proyecto: e.proyecto,
     tipo,
     titulo: tipo === 'DESPLIEGUE' && !sinTitulo && e.texto !== null ? titulo(e.texto) : null,
     de: nombreDeRol(e.de),
