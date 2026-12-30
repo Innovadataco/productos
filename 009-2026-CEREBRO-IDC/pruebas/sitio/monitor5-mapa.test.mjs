@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * monitor-5 · el Mapa vivo pinta lo nuevo del contrato: la lista de roles que trabajan, la antigüedad de la etapa («hace N», atenuada
- * pasada una hora), la fecha rotulada «actualizado dd-mm» y, en el detalle, el Hito y la Versión (solo si no son null).
+ * pasada una hora), la fecha rotulada «actualizado dd-mm» (sin fecha no se pinta la línea) y, en el detalle, el Hito y la Versión (solo si no son null).
  * Datos inventados: el monitor sale del fixture ficticio, cambiado en memoria; el documento es falso y prohíbe innerHTML y estilos.
  */
 import { test } from 'node:test';
@@ -76,13 +76,13 @@ test('sin antigüedad (hace_min null o etapa sin dato) la etapa se pinta como an
   assert.equal(dEtapa(d, '009').classes.has('mv-vieja'), false);
 });
 
-test('la fecha de la píldora del tablero se rotula «actualizado dd-mm» (día y mes de Bogotá, sin año); sin fecha, «actualizado —»', () => {
+test('la fecha de la píldora del tablero se rotula «actualizado dd-mm» (día y mes de Bogotá, sin año); sin fecha, no se pinta la línea', () => {
   const d = crearDocMonitor();
   pintar(d, leer());
   assert.equal(pastilla(d, '009').conClase('mv-pf')[0].textContent, 'actualizado 17-12');
   assert.match(pastilla(d, '009').atributos['aria-label'], /actualizado 17-12$/);
   pintar(d, leer((o) => { o.proyectos[4].fecha = ''; }));
-  assert.equal(pastilla(d, '009').conClase('mv-pf')[0].textContent, 'actualizado —');
+  assert.equal(pastilla(d, '009').conClase('mv-pf').length, 0, 'sin fecha no hay línea «actualizado —»');
   assert.match(pastilla(d, '009').atributos['aria-label'], /sin fecha$/);
 });
 
@@ -102,10 +102,10 @@ test('detalle del proyecto: «Actualizado dd-mm», «Hito dd-mm» y, solo del 00
   assert.equal(d.el('mv-detalle').hijos.map((/** @type {any} */ f) => f.hijos[0].textContent).includes('Hito'), false);
 });
 
-test('lo hostil no rompe el pintado: roles con tope, etapa vieja sin código y fecha mal escrita dan raya y nunca lanzan', () => {
+test('lo hostil no rompe el pintado: roles con tope, etapa vieja sin código y fecha mal escrita (sin línea de fecha) nunca lanzan', () => {
   const d = crearDocMonitor();
   const m = leer((o) => { o.proyectos[4].fecha = 'ayer'; o.proyectos[4].etapa.hace_min = -1; o.contadores.trabajando_roles = ['Nadie']; });
   assert.doesNotThrow(() => { pintar(d, m); pintarLateral(d.doc, m, '009'); });
-  assert.equal(pastilla(d, '009').conClase('mv-pf')[0].textContent, 'actualizado —');
+  assert.equal(pastilla(d, '009').conClase('mv-pf').length, 0, 'una fecha mal escrita no pinta «actualizado —»');
   assert.equal(d.el('mv-c-trabajando-roles').textContent, '');
 });

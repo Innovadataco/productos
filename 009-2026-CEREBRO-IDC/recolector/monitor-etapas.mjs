@@ -1,29 +1,35 @@
 /**
- * Etapas del «Monitor de trabajo» (FORMA §9c; GATE 1 de Fabrica Cerebro): de las senales de las sesiones y de los
- * commits a la etapa de cada proyecto (`PLAN`, `CONSTRUYE`, `REVISION`, `INTEGRA`, `DESPLIEGUE` o `SIN_DATO`).
- * Puro: sin disco ni reloj. Manda la senal MAS RECIENTE, de cualquier antiguedad (monitor-5: ya no se
- * descarta la de mas de 60 minutos, se devuelve con su edad) y, con la misma hora, la etapa mas avanzada.
+ * Etapas del «Monitor de trabajo» (FORMA §9c) y senales de las sesiones. Puro: sin disco ni reloj.
  *
- * - INFERIDAS (de lo que hace una sesion): PLAN (planner, architect, code-architect), CONSTRUYE (tdd-guide,
- *   build-error-resolver, Edit/Write en la carpeta del proyecto, git commit y git push), REVISION (los revisores,
- *   e2e-runner, verification-loop, gh pr create|checks|view).
- * - DATO: INTEGRA (un commit en origin/main del repo de codigo que toca la carpeta del proyecto) y DESPLIEGUE (el de un despliegue se atribuye por su `producto`; sin `producto` es de 009).
- * - SIN_DATO: todo lo demas (CI y PR abiertos sin llamada gh, 002/006/007/008 sin senal). La actividad de un rol sin
- *   proyecto propio (`desarrollo_pi`, `fabrica_pi`, `lider`, `ceo_idc`) SIN una ruta NNN-AAAA-* no se atribuye a nadie.
+ * La ETAPA de un proyecto (`etapaDe`) sale solo de DATOS (regla del Lider, igual para 008 y 009):
+ * - Solo `PROYECTOS_CON_ETAPA` (008, 009 y 010) tienen etapa; 002, 006 y 007 son SIEMPRE SIN_DATO (no hay fuente de sus despliegues).
+ * - INTEGRA: un commit en main (repo de codigo, carpeta del proyecto en `CARPETA_PROYECTO_MONITOR`, sin auto-sync, no futuro) POSTERIOR al ultimo
+ *   despliegue del proyecto; su edad es la del commit mas reciente. Solo [010], que no tiene despliegue, da INTEGRA con cualquier commit.
+ * - DESPLIEGUE: sin ese commit, el ultimo despliegue del proyecto: el ACTIVO de [009] (plist del recolector) y el de la salud de [008]. Un despliegue con hora futura no cuenta.
+ * - SIN_DATO: [008] y [009] sin despliegue conocido en esa corrida (con o sin commit), y [010] sin commit.
+ * PLAN, CONSTRUYE y REVISION YA NO SALEN como etapa: el recolector no tiene fuente de PRs abiertos ni de ramas. Siguen en la lista
+ * cerrada del contrato (`monitor-5`), pero nunca se emiten. Las SENALES de sesion (planner, tdd-guide, Edit/Write, git commit, los
+ * revisores, gh pr; `senalesDeLlamada` y los `etapas` de los registros) ya no mueven la etapa: alimentan «ahora», `agentes`, el estado
+ * y los eventos. El contador `en_revision` conserva su calculo de siempre (`enRevisionVigente`, aparte de la etapa): proyectos cuya senal mas
+ * reciente (sesiones, commits y despliegues) es REVISION y tiene a lo sumo 60 min.
+ * La actividad de un rol sin proyecto propio (`desarrollo_pi`, `fabrica_pi`, `lider`, `ceo_idc`) SIN una ruta NNN-AAAA-* no se atribuye a nadie.
  * Ni la ruta ni el comando salen de aqui: solo la etapa, el proyecto, el nombre de la herramienta y el subagente.
  */
 import { familiaMcp } from '../sitio/esquema/monitor-esquema.mjs';
 import { accionDeLlamada, clasificarLlamada, subagenteDeLlamada, herramientasDeBash } from './integraciones.mjs';
-import { productoDeCarpeta } from './derivar.mjs';
+import { CARPETA_PROYECTO_MONITOR } from './constantes.mjs';
 import { crearResolvedor } from './roles.mjs';
 import { cortar } from './texto.mjs';
 import { congelar } from './resultado.mjs';
 
-/** Las etapas en el orden del recorrido (la mas avanzada va despues). */
-export const ETAPAS = congelar(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']);
-
 /** Carpeta de producto -> numero de proyecto (lista cerrada). */
 export const PROYECTO_DE_PRODUCTO = congelar({ pi: '002', bi: '006', piweb: '007', inversiones: '008', cerebro: '009' });
+
+/**
+ * @param {unknown} carpeta primera carpeta que toca un commit de `productos`
+ * @returns {string|null} el proyecto del monitor de esa carpeta (`CARPETA_PROYECTO_MONITOR`: los cinco de la foto y [010] Vigia Social, que no tiene producto en la foto); `null` si no es de la lista
+ */
+export const proyectoDeCarpeta = (carpeta) => (typeof carpeta === 'string' && Object.hasOwn(CARPETA_PROYECTO_MONITOR, carpeta) ? CARPETA_PROYECTO_MONITOR[carpeta] : null);
 
 /** Los roles que pertenecen a un solo proyecto. El resto de los roles solo se atribuye por una ruta. */
 export const PROYECTO_DE_ROL = congelar({
@@ -185,11 +191,25 @@ export function proyectoDeDespliegue(despliegue) {
   return typeof producto === 'string' && Object.hasOwn(PROYECTO_DE_PRODUCTO, producto) ? PROYECTO_DE_PRODUCTO[producto] : null;
 }
 
-/** Las senales del proyecto: `{etapa, ms}`, de las sesiones (inferidas) y de los commits y despliegues (dato), de cualquier antiguedad. */
-function candidatas({ proyecto, registros, commits, despliegues, ahoraMs }) {
+const SIN_ETAPA = congelar({ etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null });
+
+/**
+ * Los proyectos que PUEDEN tener etapa: aquellos cuyo despliegue se puede conocer ([008] por la salud y [009] por el plist del recolector) o de los que se sabe que no
+ * tienen ninguno ([010] Vigia Social). [002], [006] y [007] salen SIEMPRE SIN_DATO: el recolector no tiene fuente de despliegues de esos tres (estan en produccion segun el
+ * TABLERO), asi que un commit en main no dice si ya se desplego (cambio de Fabrica Cerebro; lista cerrada y explicita, no se deduce).
+ */
+export const PROYECTOS_CON_ETAPA = congelar(['008', '009', '010']);
+/** De ellos, los que tienen una fuente de despliegue: sin su dato en esa corrida (plist ilegible, salud caida sin valor guardado) la etapa es SIN_DATO, no INTEGRA. [010] no tiene despliegue. */
+export const PROYECTOS_CON_DESPLIEGUE_CONOCIBLE = congelar(['008', '009']);
+
+/** Las etapas en el orden del recorrido (la mas avanzada va despues): solo desempata el contador `en_revision`; la etapa publicada no las usa. */
+const ORDEN_DEL_CONTADOR = congelar(['PLAN', 'CONSTRUYE', 'REVISION', 'INTEGRA', 'DESPLIEGUE']);
+
+/** Las senales del proyecto que miraba la etapa de la base (#1176): `{etapa, ms}` de las sesiones, los commits en main y los despliegues. */
+function senalesDelContador({ proyecto, registros, commits, despliegues, ahoraMs }) {
   const deSesion = registros.filter((r) => r.proyecto === proyecto).flatMap((r) => Object.entries(r.etapas).map(([etapa, ms]) => ({ etapa, ms })));
   const integra = commits
-    .filter((c) => c.repo === 'codigo' && c.autoSync !== true && c.ms <= ahoraMs && PROYECTO_DE_PRODUCTO[productoDeCarpeta(c.carpeta)] === proyecto)
+    .filter((c) => c.repo === 'codigo' && c.autoSync !== true && c.ms <= ahoraMs && proyectoDeCarpeta(c.carpeta) === proyecto)
     .map((c) => ({ etapa: 'INTEGRA', ms: c.ms }));
   const despliegue = despliegues
     .filter((d) => proyectoDeDespliegue(d) === proyecto)
@@ -197,22 +217,44 @@ function candidatas({ proyecto, registros, commits, despliegues, ahoraMs }) {
   return [...deSesion, ...integra, ...despliegue];
 }
 
-const SIN_ETAPA = congelar({ etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null });
-
 /**
- * La etapa de un proyecto: la senal mas reciente (con la misma hora, la etapa mas avanzada), su origen y su edad.
+ * CONTADOR `en_revision` (conducta de la base (#1176), SIN cambio y separada de la etapa publicada): el proyecto cuenta cuando la senal MAS RECIENTE
+ * entre sus sesiones, sus commits en main y sus despliegues (con la misma hora, la etapa mas avanzada) es REVISION y tiene a lo sumo `vigenteMs`,
+ * medida en ms. No toca `proyectos[].etapa`.
  * @param {{proyecto: string, registros: ReadonlyArray<object>, commits: ReadonlyArray<object>, despliegues: ReadonlyArray<{ms: number, producto?: string}>, ahoraMs: number}} datos
- * @returns {{etapa: string, origen: 'dato'|'inferido'|'sin_dato', edadMs: number|null}} `edadMs` es null solo sin senal; nunca negativa
+ * @param {number} vigenteMs
+ * @returns {boolean}
  */
-export function etapaDe(datos) {
-  const mejor = candidatas(datos).reduce((a, s) => {
-    const gana = a === null || s.ms > a.ms || (s.ms === a.ms && ETAPAS.indexOf(s.etapa) > ETAPAS.indexOf(a.etapa));
+export function enRevisionVigente(datos, vigenteMs) {
+  const mejor = senalesDelContador(datos).reduce((a, s) => {
+    const gana = a === null || s.ms > a.ms || (s.ms === a.ms && ORDEN_DEL_CONTADOR.indexOf(s.etapa) > ORDEN_DEL_CONTADOR.indexOf(a.etapa));
     return gana ? s : a;
   }, null);
-  if (mejor === null) return SIN_ETAPA;
-  return {
-    etapa: mejor.etapa,
-    origen: mejor.etapa === 'INTEGRA' || mejor.etapa === 'DESPLIEGUE' ? 'dato' : 'inferido',
-    edadMs: Math.max(0, datos.ahoraMs - mejor.ms),
-  };
+  return mejor !== null && mejor.etapa === 'REVISION' && Math.max(0, datos.ahoraMs - mejor.ms) <= vigenteMs;
+}
+
+/** Los commits de un proyecto: del repo de codigo, de su carpeta, sin los auto-sync. */
+export const commitsDeProyecto = (commits, proyecto) => commits.filter((c) => c.repo === 'codigo' && c.autoSync !== true
+  && proyectoDeCarpeta(c.carpeta) === proyecto);
+
+/** @returns {number} la hora mas reciente de una lista (solo numeros finitos), o `-Infinity` si no hay ninguna */
+const maxMs = (horas) => horas.filter(Number.isFinite).reduce((a, ms) => Math.max(a, ms), -Infinity);
+
+/**
+ * La etapa de un proyecto, solo de datos: INTEGRA si hay un commit en main posterior al ultimo despliegue (o cualquiera, sin despliegue),
+ * si no DESPLIEGUE, si no SIN_DATO. `registros` (las sesiones) ya no cuenta: no mueve la etapa.
+ * @param {{proyecto: string, registros?: ReadonlyArray<object>, commits: ReadonlyArray<object>, despliegues: ReadonlyArray<{ms: number, producto?: string}>, ahoraMs: number}} datos
+ * @returns {{etapa: 'INTEGRA'|'DESPLIEGUE'|'SIN_DATO', origen: 'dato'|'sin_dato', edadMs: number|null}} `edadMs` es null solo sin dato; nunca negativa
+ */
+export function etapaDe({ proyecto, commits, despliegues, ahoraMs }) {
+  if (!PROYECTOS_CON_ETAPA.includes(proyecto)) return SIN_ETAPA;
+  // Un despliegue con hora futura (ms > ahoraMs) no cuenta, igual que un commit futuro (BAJO-2 de seguridad).
+  const ultimoDespliegue = maxMs(despliegues.filter((d) => proyectoDeDespliegue(d) === proyecto).map((d) => d.ms).filter((ms) => ms <= ahoraMs));
+  // Con fuente de despliegue ([008], [009]) pero sin su dato en esta corrida, no se sabe si el commit ya esta desplegado: sin dato, no INTEGRA.
+  if (PROYECTOS_CON_DESPLIEGUE_CONOCIBLE.includes(proyecto) && !Number.isFinite(ultimoDespliegue)) return SIN_ETAPA;
+  const ultimoCommit = maxMs(commitsDeProyecto(commits, proyecto).filter((c) => c.ms <= ahoraMs).map((c) => c.ms));
+  const edad = (ms) => Math.max(0, ahoraMs - ms);
+  if (ultimoCommit > ultimoDespliegue) return { etapa: 'INTEGRA', origen: 'dato', edadMs: edad(ultimoCommit) };
+  if (Number.isFinite(ultimoDespliegue)) return { etapa: 'DESPLIEGUE', origen: 'dato', edadMs: edad(ultimoDespliegue) };
+  return SIN_ETAPA;
 }

@@ -12,17 +12,21 @@ import { falla } from './resultado.mjs';
 import { fechaValida } from './tiempo.mjs';
 
 const RE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
-const RE_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const RE_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const RE_REGISTRO = /^([0-9a-f]{40,64})\t([0-9]{1,12})\t(.*)$/;
 const MAXIMO_COMMITS = 5000;
 const SEPARADOR = '\u0001';
 const REPO_CON_CARPETA = 'codigo';
+const PREFIJO_AUTO_SYNC = 'auto-sync';
+
+/** El criterio de siempre: un commit es de auto-sync si su asunto empieza con `auto-sync`. */
+export const esAutoSync = (asunto) => typeof asunto === 'string' && asunto.startsWith(PREFIJO_AUTO_SYNC);
 
 /**
  * @param {unknown} cfg
  * @returns {boolean}
  */
-function configuracionValida(cfg) {
+export function configuracionValida(cfg) {
   return cfg !== null && typeof cfg === 'object'
     && typeof cfg.ruta === 'string' && path.isAbsolute(cfg.ruta)
     && typeof cfg.ref === 'string' && RE_REF.test(cfg.ref) && !cfg.ref.includes('..');
@@ -58,7 +62,7 @@ function leerRegistros(salida, repo) {
       repo,
       ms: Number(m[2]) * 1000,
       carpeta: repo === REPO_CON_CARPETA ? primeraCarpeta(rutas) : null,
-      autoSync: m[3].startsWith('auto-sync'),
+      autoSync: esAutoSync(m[3]),
       asunto: cortar(m[3], TOPE_TITULO),
     });
   }
@@ -81,7 +85,7 @@ async function listar(git, repo, ruta, filtro) {
  * Punta (sha) de la rama.
  * @returns {Promise<string|null>}
  */
-async function leerPunta(git, cfg) {
+export async function leerPunta(git, cfg) {
   const r = await git(cfg.ruta, ['rev-parse', '--verify', '--quiet', `${cfg.ref}^{commit}`]);
   const sha = r.ok ? r.valor.trim() : '';
   return RE_SHA.test(sha) ? sha : null;

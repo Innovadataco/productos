@@ -58,6 +58,9 @@ function textoDe(dir) {
 
 /** Sin depender de la maquina: `plutil` solo existe en macOS, asi que los despliegues se inyectan (vacios). */
 const SIN_DESPLIEGUES = () => async () => ({ ok: true, valor: [] });
+/** El despliegue ACTIVO de [009] inyectado (la carpeta del plist del recolector), mas viejo que el commit del escenario: sin el, la etapa de [009] es SIN_DATO. */
+const HACE_ACTIVO_MIN = 137;
+const ACTIVO = () => async () => ({ ok: true, valor: { ms: AHORA - HACE_ACTIVO_MIN * MINUTO_MS, producto: 'cerebro', sha12: '3c9e7a1d5b42' } });
 
 async function correr(d, { quitarMonitor = false, ajustar = (deps) => deps, marca = undefined } = {}) {
   const esc = await escenario(d);
@@ -65,7 +68,7 @@ async function correr(d, { quitarMonitor = false, ajustar = (deps) => deps, marc
   const avisos = [];
   // con marca, la configuracion sale de `leerConfig` con la opcion `--marca-decide` (el camino real hasta las dependencias)
   const config = marca === undefined ? esc.config : { ...esc.config, marcaDecide: leerConfig(ARGV(esc.config, ['--marca-decide', marca])).valor.marcaDecide };
-  const base = { ...dependenciasReales({ config, validarFoto, git, registrar: (l) => avisos.push(l) }), leerDespliegues: SIN_DESPLIEGUES() };
+  const base = { ...dependenciasReales({ config, validarFoto, git, registrar: (l) => avisos.push(l) }), leerDespliegues: SIN_DESPLIEGUES(), leerDespliegueActivo: ACTIVO() };
   const deps = ajustar(quitarMonitor ? { ...base, entregarMonitor: undefined } : base);
   const r = await recolectar({ config, ahoraMs: AHORA, deps });
   return { esc, r, avisos, foto: path.join(esc.rutas.entrega, 'foto.json'), monitor: path.join(esc.rutas.entrega, 'monitor.json') };
@@ -129,7 +132,7 @@ test('punta a punta CON --marca-decide: la marca llega hasta monitor.json (cuent
     const v = validarMonitor(texto);
     assert.equal(v.ok, true, v.codigo);
     const p = v.monitor.proyectos.find((x) => x.id === '009');
-    assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'CONSTRUYE', origen: 'inferido', hace_min: 1 }, 'Desarrollo Cerebro', 'Edit', 'dato']);
+    assert.deepEqual([p.estado, p.etapa, p.ahora.rol, p.ahora.herramienta, p.ahora.origen], ['EN_CURSO', { valor: 'INTEGRA', origen: 'dato', hace_min: 10 }, 'Desarrollo Cerebro', 'Edit', 'dato']);
     assert.deepEqual(v.monitor.contadores, { trabajando: 1, trabajando_roles: ['Desarrollo Cerebro'], en_revision: 0, decide_direccion: 1, agentes: 1 });
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'COMMIT' && e.proyecto === '009'));
     assert.ok(v.monitor.eventos.some((e) => e.tipo === 'DECISION' && e.titulo === null), 'la decision sale sin titulo');
@@ -188,16 +191,16 @@ test('con un titulo que lleva la marca: ni el log ni la salida ni estado.json la
   });
 });
 
-test('con --tablero las filas del TABLERO ficticio entran como proyectos; sin legible, el monitor sigue con los cinco', async () => {
+test('con --tablero las filas del TABLERO ficticio entran como proyectos; sin legible, el monitor sigue con los seis de desarrollo', async () => {
   await conTemporal(async (d) => {
     const archivo = path.join(d, 'TABLERO-ficticio.md');
     fs.writeFileSync(archivo, '| Área | Iniciativa | Estado | Próximo hito | Fecha | Bloqueo | Ficha |\n| --- | --- | --- | --- | --- | --- | --- |\n| IDC | Negocio inventado A | Negocio cerrado | — | 5-ene | — | x |\n');
     const x = await correr(d, { ajustar: (b) => ({ ...b, leerTablero: () => leerTablero({ archivo }) }) });
-    assert.deepEqual(validarMonitor(fs.readFileSync(x.monitor, 'utf8')).monitor.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', 'i1']);
+    assert.deepEqual(validarMonitor(fs.readFileSync(x.monitor, 'utf8')).monitor.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', '010', 'i1']);
   });
   await conTemporal(async (d) => {
     const x = await correr(d, { ajustar: (b) => ({ ...b, leerTablero: () => leerTablero({ archivo: path.join(d, 'no-esta.md') }) }) });
-    assert.equal(validarMonitor(fs.readFileSync(x.monitor, 'utf8')).monitor.proyectos.length, 5);
+    assert.equal(validarMonitor(fs.readFileSync(x.monitor, 'utf8')).monitor.proyectos.length, 6);
   });
 });
 
@@ -326,7 +329,7 @@ test('tokens: la corrida los pone en monitor.json (calculando, cifras o sin dato
     for (const f of ['extra.jsonl', path.join('sesion-secreta-7', 'subagents', 'agent-x.jsonl')]) fs.utimesSync(path.join(esc.rutas.proyectos, 'carpeta-secreta', f), AHORA / 1000, AHORA / 1000);
     const config = esc.config;
     const contador = crearContadorTokens({ rss: SIN_RSS, proyectos: config.proyectos, reloj: () => AHORA });
-    const base = { ...dependenciasReales({ config, validarFoto, git, registrar: () => {}, leerTokens: (ms) => contador.leer(ms) }), leerDespliegues: SIN_DESPLIEGUES() };
+    const base = { ...dependenciasReales({ config, validarFoto, git, registrar: () => {}, leerTokens: (ms) => contador.leer(ms) }), leerDespliegues: SIN_DESPLIEGUES(), leerDespliegueActivo: ACTIVO() };
     const ruta = path.join(esc.rutas.entrega, 'monitor.json');
     // la primera lectura: la pasada de fondo aun no termina
     assert.equal((await recolectar({ config, ahoraMs: AHORA, deps: base })).ok, true);

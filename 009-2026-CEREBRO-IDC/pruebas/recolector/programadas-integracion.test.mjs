@@ -400,6 +400,8 @@ async function correr(d, { programadas, launchd, ejecutor = crearEjecutor() } = 
   const deps = {
     ...dependenciasReales({ config, validarFoto, git, registrar: (l) => avisos.push(l), execFile: ejecutor.execFile, rutaPlutil: PLUTIL, rutaLaunchctl: LAUNCHCTL }),
     leerDespliegues: SIN_DESPLIEGUES,
+    // el despliegue activo de [009] no es de esta prueba: sin el, su lector real avisaria que el plist del recolector no esta en la carpeta de launchd inventada
+    leerDespliegueActivo: async () => ({ ok: true, valor: null }),
   };
   const r = await recolectar({ config, ahoraMs: AHORA, deps });
   const entrega = esc.rutas.entrega;
