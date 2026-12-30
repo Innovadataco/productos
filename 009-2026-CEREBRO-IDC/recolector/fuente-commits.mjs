@@ -12,8 +12,8 @@
  * Commits enormes: la llamada de cabeceras lleva el asunto acotado por git (`%<(N,trunc)`) y ninguna ruta. `trunc` cuenta columnas y NO acota un asunto de ancho cero,
  * de secuencias ANSI, de combinantes ni de bytes invalidos; por eso hay dos redes. Red A: si las cabeceras fallan, se repiten SIN asunto (asunto '') y el auto-sync se decide con
  * `--grep=^auto-sync` (limite: `--grep` mira todo el mensaje, no solo el asunto; vale solo en este modo degradado). Red B: si tambien falla, ese repo se OMITE en esa corrida, su punta
- * no avanza (la proxima corrida buena trae lo omitido como nuevo) y los otros repos salen; con los tres omitidos la fuente falla (FUENTE). Una consulta de carpeta que falla solo quita esa
- * pertenencia. Cada lectura con una red o una pertenencia perdida avisa UNA vez, con la linea fija `AVISO_COMMITS_EN_PARTE` (sin repo, ruta ni texto) por el `registrar` opcional.
+ * no avanza (la proxima corrida buena trae lo omitido como nuevo) y los otros repos salen; con los tres omitidos la fuente falla (FUENTE). Lo mismo si falla la consulta de CUALQUIER carpeta
+ * (ventana o rango): un `carpetas` incompleto abriria la guardia de privacidad de [008] y perderia el evento. Cada lectura con un repo omitido o leido en parte avisa UNA vez, con la linea fija `AVISO_COMMITS_EN_PARTE` (sin repo, ruta ni texto) por el `registrar` opcional.
  *
  * El formato de `git log` no se puede forjar: cada registro va entre marcas NUL (`MARCA`), que ni un asunto ni una ruta pueden llevar, y la cabecera se
  * valida entera (sha exacto, hora y asunto); un asunto con U+0001, tabuladores o la forma de un registro sigue siendo UN commit.
@@ -147,7 +147,8 @@ function conCarpetas(commit, porCarpeta) {
 
 /**
  * Los commits de un repo (solo el primer padre) que cumplen el filtro (`--since`, o un rango).
- * @returns {Promise<{registros: object[], parcial: boolean}|null>} `null` si ni la red A pudo leer las cabeceras
+ * @returns {Promise<{registros: object[], parcial: boolean}|null>} `null` si ni la red A pudo leer las cabeceras, o si falla la consulta de CUALQUIER carpeta
+ *   (con `carpetas` incompleto la guardia de privacidad de [008] fallaria abierta y la punta avanzaria sobre un commit sin carpeta)
  */
 async function listar(git, repo, ruta, filtro) {
   const [cabeceras, pertenencias] = await Promise.all([
@@ -156,7 +157,8 @@ async function listar(git, repo, ruta, filtro) {
   ]);
   if (cabeceras === null) return null;
   if (pertenencias === null) return cabeceras;
-  return { registros: cabeceras.registros.map((c) => conCarpetas(c, pertenencias.porCarpeta)), parcial: cabeceras.parcial || !pertenencias.completo };
+  if (!pertenencias.completo) return null;
+  return { registros: cabeceras.registros.map((c) => conCarpetas(c, pertenencias.porCarpeta)), parcial: cabeceras.parcial };
 }
 
 /**

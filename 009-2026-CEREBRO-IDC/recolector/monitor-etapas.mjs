@@ -24,7 +24,7 @@ import { congelar } from './resultado.mjs';
 
 /**
  * Producto de la foto -> numero de proyecto (lista cerrada). Solo para los DESPLIEGUES (`proyectoDeDespliegue`): [010] Vigia Social no tiene producto en la foto ni despliegue y NO entra aqui.
- * Los commits (etapa, eventos) se atribuyen por CARPETA con `proyectoDeCarpeta` (`CARPETA_PROYECTO_MONITOR`), que si trae a [010].
+ * Los commits (etapa, eventos del monitor) se atribuyen por CARPETA con `proyectosDeCommit` (que usa `proyectoDeCarpeta` sobre `CARPETA_PROYECTO_MONITOR`), que si trae a [010].
  */
 export const PROYECTO_DE_PRODUCTO = congelar({ pi: '002', bi: '006', piweb: '007', inversiones: '008', cerebro: '009' });
 
@@ -35,9 +35,10 @@ export const PROYECTO_DE_PRODUCTO = congelar({ pi: '002', bi: '006', piweb: '007
 export const proyectoDeCarpeta = (carpeta) => (typeof carpeta === 'string' && Object.hasOwn(CARPETA_PROYECTO_MONITOR, carpeta) ? CARPETA_PROYECTO_MONITOR[carpeta] : null);
 
 /**
- * Los proyectos del monitor que toca un commit, sin repetidos y en el orden de la lista: `c.carpetas` (todas las carpetas de proyecto que toca; puede ser `[]`)
+ * Los proyectos del monitor que toca un commit, sin repetidos y en el orden de la ENTRADA (el de `c.carpetas`; este ayudante no impone uno propio): `c.carpetas` (todas las carpetas de proyecto que toca; puede ser `[]`)
  * si es una lista y, si no, `[c.carpeta]` (un commit con la forma vieja, de antes del lector que trae `carpetas`). Lo que no es carpeta del monitor se ignora.
- * Es el UNICO punto que decide a que proyectos pertenece un commit: la etapa, el estado de respaldo y los eventos lo usan.
+ * Es el punto del MONITOR que decide a que proyectos pertenece un commit: la etapa, el estado de respaldo y los eventos lo usan. La foto (`derivar.mjs`) no lo usa: cuenta el commit una vez,
+ * por `commit.carpeta` (la primera carpeta de proyecto que toca).
  * @param {{carpetas?: unknown, carpeta?: unknown}|null|undefined} c un commit del lector
  * @returns {string[]} una lista nueva en cada llamada
  */

@@ -7,6 +7,7 @@ import path from 'node:path';
 import * as fuente from '../../recolector/fuente-commits.mjs';
 import { crearGit } from '../../recolector/git.mjs';
 import { CARPETA_PROYECTO_MONITOR, HORA_MS, SEGUNDO_MS } from '../../recolector/constantes.mjs';
+import { TOPE_TITULO } from '../../recolector/texto.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
 import { crearRepo, confirmar, entorno } from './apoyo/repo-git.mjs';
 import { asuntoEnorme, confirmarGrande, confirmarSerie, rutasLargas } from './apoyo/repo-grande.mjs';
@@ -20,6 +21,7 @@ const ASUNTO_NOVE_MIB = 9 * MIB;
 const TOPE_SALIDA_GIT = 8 * MIB;
 const CANTIDAD_RUTAS = 150001;
 const LARGO_RUTA = 100;
+const ANCHO_PEDIDO = 2 * TOPE_TITULO + 40; // el ancho que el lector pide a git (`MARGEN_ANCHO` = 40)
 const CANTIDAD_SERIE = 5003;
 const MAXIMO_COMMITS = CANTIDAD_SERIE - 3;
 const git = crearGit({ entorno: entorno(AHORA) });
@@ -93,8 +95,18 @@ const HOSTILES = [
   ['bytes UTF-8 invalidos', Buffer.from([0xff, 0xfe])],
 ];
 
+/**
+ * Si el git de ESTE entorno acota el asunto hostil con `%<(N,trunc)` (la misma llamada de cabeceras del lector): la salida cabe en el tope de `git.mjs`.
+ * Segun la version de git, `trunc` cuenta o no estos caracteres; la prueba mide primero y afirma lo que corresponde, sin saltarse nada.
+ */
+async function git_acota_las_cabeceras(ruta) {
+  const punta = await git(ruta, ['rev-parse', '--verify', '--quiet', 'main^{commit}']);
+  const medida = await git(ruta, ['log', '--first-parent', '-n', String(MAXIMO_COMMITS), `--format=%x00%H%x09%ct%x09%<(${ANCHO_PEDIDO},trunc)%s%x00`, `--since=${new Date(AHORA - VENTANA - SEGUNDO_MS).toISOString()}`, punta.valor.trim(), '--']);
+  return medida.ok && medida.valor.length < TOPE_SALIDA_GIT;
+}
+
 for (const [nombre, unidad] of HOSTILES) {
-  test(`(13, 14) un asunto de 9 MiB de ${nombre}, que git no acota: red A, los commits salen sin asunto, el auto-sync sigue y hay UN aviso`, async () => {
+  test(`(13, 14) un asunto de 9 MiB de ${nombre}: si el git del entorno no lo acota, red A (commits sin asunto, auto-sync que sigue, UN aviso); si lo acota, la lectura sale entera con su asunto y sin aviso`, async () => {
     await conRepos(async ({ rutas, lector, avisos }) => {
       confirmarGrande(rutas.codigo, { rutas: [`${C002}/a.txt`], mensaje: 'normal', ms: hace(3 * HORA_MS) });
       confirmarGrande(rutas.codigo, { rutas: [`${C009}/a.txt`, `${C010}/a.txt`], mensaje: asuntoEnorme(unidad, ASUNTO_NOVE_MIB), ms: hace(2 * HORA_MS) });
@@ -102,12 +114,23 @@ for (const [nombre, unidad] of HOSTILES) {
       confirmarGrande(rutas.odin, { rutas: ['a.md'], mensaje: asuntoEnorme(unidad, ASUNTO_NOVE_MIB), ms: hace(2 * HORA_MS) });
       confirmarGrande(rutas.odin, { rutas: ['a.md'], mensaje: 'auto-sync 11:00', ms: hace(HORA_MS) });
       confirmarGrande(rutas.gestion, { rutas: ['a.md'], mensaje: 'doc normal', ms: hace(HORA_MS) });
+      const acotaCodigo = await git_acota_las_cabeceras(rutas.codigo);
+      const acotaOdin = await git_acota_las_cabeceras(rutas.odin);
       const r = await leer(lector);
       assert.equal(r.ok, true);
-      assert.deepEqual(deRepo(r, 'codigo').map((c) => [c.ms - AHORA, c.carpetas, c.asunto]), [[-2 * HORA_MS, [C009, C010], ''], [-3 * HORA_MS, [C002], '']]);
-      assert.deepEqual(deRepo(r, 'odin').map((c) => [c.ms - AHORA, c.autoSync, c.asunto]), [[-HORA_MS, true, ''], [-2 * HORA_MS, false, ''], [-3 * HORA_MS, true, '']]);
+      const codigo = deRepo(r, 'codigo');
+      const odin = deRepo(r, 'odin');
+      assert.deepEqual(codigo.map((c) => [c.ms - AHORA, c.carpetas]), [[-2 * HORA_MS, [C009, C010]], [-3 * HORA_MS, [C002]]]);
+      assert.deepEqual(odin.map((c) => [c.ms - AHORA, c.autoSync]), [[-HORA_MS, true], [-2 * HORA_MS, false], [-3 * HORA_MS, true]]);
+      if (acotaCodigo) {
+        assert.ok(codigo[0].asunto.startsWith('x') && codigo[0].asunto.length <= TOPE_TITULO, 'git acoto el asunto: sale con su asunto, cortado');
+        assert.equal(codigo[1].asunto, 'normal');
+      } else {
+        assert.deepEqual(codigo.map((c) => c.asunto), ['', ''], 'red A: sin asunto');
+      }
+      assert.deepEqual(odin.map((c) => c.asunto === ''), acotaOdin ? [false, false, false] : [true, true, true]);
       assert.deepEqual(deRepo(r, 'gestion').map((c) => c.asunto), ['doc normal'], 'un repo sano conserva sus asuntos');
-      assert.deepEqual(avisos, [AVISO]);
+      assert.deepEqual(avisos, acotaCodigo && acotaOdin ? [] : [AVISO]);
     });
   });
 }

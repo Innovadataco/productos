@@ -427,3 +427,53 @@ test('el orden de los commits en la entrada no cambia la tira (se ordena por hor
   assert.deepEqual(x, y);
   assert.ok(x.every(esConocido));
 });
+
+// ---- el pulso de los eventos que NO son COMMIT (M1 del revisor: el valor por omision de `sinPulso` y la exclusion de [010]); el pulso cubre solo los ultimos 24 min ----
+const MIN_ACTIVIDAD = 17;
+const MIN_MENSAJE = 23;
+const MIN_CIERRE = 3;
+const MIN_DESPLIEGUE = 13;
+const registroDe = (proyecto, min) => ({ rol: 'desarrollo_cerebro', proyecto, ms: hace(min), etapas: { CONSTRUYE: hace(min) }, ahora: null });
+const derivarConSesiones = ({ commits = [], registros = [], mensajes = [], historial = [], despliegues = [] }) => derivarMonitor({
+  leidos: congelar({
+    bandeja: [], historial, commits: { commits, puntas: { codigo: PUNTA } }, despliegues,
+    sesiones: { registros, mensajes, actividad: {} },
+  }),
+  tablero: [], ahoraMs: AHORA,
+}).monitor.pulso;
+const sumaPulsos = (a, b) => a.map((n, i) => n + b[i]);
+
+test('#5 pulso: una ACTIVIDAD de [009] suma 1 junto a un commit de dos proyectos que suma 1: el pulso junto es la suma de los dos, cada uno en su intervalo', () => {
+  const soloCommit = derivarConSesiones({ commits: [commit(['002', '009'], MIN_PULSO)] });
+  const soloActividad = derivarConSesiones({ registros: [registroDe('009', MIN_ACTIVIDAD)] });
+  const juntos = derivarConSesiones({ commits: [commit(['002', '009'], MIN_PULSO)], registros: [registroDe('009', MIN_ACTIVIDAD)] });
+  assert.equal(suma(soloCommit), 1);
+  assert.equal(suma(soloActividad), 1, 'una actividad de 009 cuenta en el pulso');
+  assert.equal(suma(juntos), 2);
+  assert.deepEqual(juntos, sumaPulsos(soloCommit, soloActividad));
+});
+
+test('#5 pulso: cada tipo de evento que no es COMMIT (ACTIVIDAD, SESION_MSG, MENSAJE, CIERRE, DESPLIEGUE) suma 1 por si solo, aunque haya un commit de varios proyectos', () => {
+  const casos = [
+    ['ACTIVIDAD', { registros: [registroDe('009', MIN_ACTIVIDAD)] }],
+    ['SESION_MSG', { mensajes: [{ ms: hace(MIN_MENSAJE), de: 'desarrollo_cerebro', para: 'fabrica_cerebro' }] }],
+    ['MENSAJE', { historial: [{ tipo: 'MENSAJE', ms: hace(MIN_MENSAJE), texto: 'revision de 009 lista', de: 'fabrica_cerebro', para: 'desarrollo_cerebro' }] }],
+    ['CIERRE', { historial: [{ tipo: 'CIERRE', ms: hace(MIN_CIERRE), texto: 'cierre de 009', de: 'fabrica_cerebro', para: null }] }],
+    ['DESPLIEGUE', { despliegues: [{ ms: hace(MIN_DESPLIEGUE), producto: 'cerebro' }] }],
+  ];
+  for (const [tipo, entrada] of casos) {
+    assert.equal(suma(derivarConSesiones(entrada)), 1, `${tipo} solo`);
+    const conCommit = derivarConSesiones({ ...entrada, commits: [commit(['002', '009'], MIN_PULSO)] });
+    assert.equal(suma(conCommit), 2, `${tipo} con un commit de dos proyectos`);
+  }
+});
+
+test('#5 pulso: una ACTIVIDAD de [010] suma 0 (como su commit); la de [009] a la misma hora sigue sumando 1', () => {
+  const de010 = derivarConSesiones({ registros: [registroDe('010', MIN_ACTIVIDAD)] });
+  assert.equal(suma(de010), 0, 'la actividad de 010 no entra al pulso');
+  assert.equal(suma(derivarConSesiones({ commits: [commit(['010'], MIN_PULSO)] })), 0, 'su commit tampoco');
+  assert.equal(suma(derivarConSesiones({ commits: [commit(['010'], MIN_PULSO)], registros: [registroDe('010', MIN_ACTIVIDAD)] })), 0);
+  const mezcla = derivarConSesiones({ registros: [registroDe('010', MIN_ACTIVIDAD), registroDe('009', MIN_ACTIVIDAD)] });
+  assert.equal(suma(mezcla), 1, 'solo cuenta la de 009');
+  assert.deepEqual(mezcla, derivarConSesiones({ registros: [registroDe('009', MIN_ACTIVIDAD)] }));
+});

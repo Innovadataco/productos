@@ -11,6 +11,7 @@ import { recolectar, dependenciasReales } from '../../recolector/recolectar.mjs'
 import { crearGit } from '../../recolector/git.mjs';
 import { AVISO_COMMITS_EN_PARTE } from '../../recolector/fuente-commits.mjs';
 import { CARPETA_PROYECTO_MONITOR, MINUTO_MS, HORA_MS } from '../../recolector/constantes.mjs';
+import { TOPE_TITULO } from '../../recolector/texto.mjs';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
@@ -48,6 +49,28 @@ const esDeCarpeta = (args, carpeta) => args.at(-1) === carpeta && args.at(-2) ==
 function gitConFallas(carpetas, { cabecerasDeOdin = false } = {}) {
   const cabecerasConAsunto = (repo, args) => cabecerasDeOdin && path.basename(repo) === 'odin' && args.some((a) => a.includes('%<('));
   return async (repo, args) => (carpetas.some((c) => esDeCarpeta(args, c)) || cabecerasConAsunto(repo, args) ? { ok: false, codigo: 'SALIDA' } : git(repo, args));
+}
+
+const llevaAsunto = (args) => args.some((a) => a.includes('%<('));
+const esDeRepo = (repo, nombre) => path.basename(repo) === nombre;
+
+/** El git real que ademas anota si cada llamada de cabeceras CON asunto de `codigo` salio bien (la misma llamada que hace el lector). */
+function gitEspia() {
+  const cabeceras = [];
+  return { cabeceras, git: async (repo, args) => {
+    const r = await git(repo, args);
+    if (esDeRepo(repo, 'codigo') && llevaAsunto(args)) cabeceras.push(r.ok === true);
+    return r;
+  } };
+}
+
+/** Un git que falla la PRIMERA llamada de cabeceras con asunto de cada repo (determinista: fuerza la red A sin depender del git del entorno). */
+function gitSinPrimerasCabeceras() {
+  const caidos = new Set();
+  return async (repo, args) => {
+    if (llevaAsunto(args) && !caidos.has(repo)) { caidos.add(repo); return { ok: false, codigo: 'SALIDA' }; }
+    return git(repo, args);
+  };
 }
 
 /** Los commits normales de `codigo` (se arman con `confirmar` del escenario), mas uno de gestion y un auto-sync de ODIN. */
@@ -93,7 +116,7 @@ test('(22) fallas en dos repos y en dos carpetas en la misma lectura de `leerCom
     const deps = dependenciasReales({ config: esc.config, validarFoto, git: gitConFallas([C009, C010], { cabecerasDeOdin: true }), registrar: (l) => lineas.push(l) });
     const r = await deps.leerCommits({ desdeMs: AHORA - 24 * HORA_MS, hastaMs: AHORA });
     assert.equal(r.ok, true);
-    assert.equal(r.valor.filter((c) => c.repo === 'codigo').length, 3, 'los tres commits de codigo siguen contando');
+    assert.deepEqual(r.valor.filter((c) => c.repo === 'gestion').map((c) => c.asunto), ['doc normal inventado'], 'un repo sin fallas sale entero');
     assert.deepEqual(lineas, [AVISO_COMMITS_EN_PARTE]);
     assert.equal(AVISO_COMMITS_EN_PARTE, AVISO);
     for (const marca of [d, 'codigo', 'odin', 'gestion', C009, C010, ASUNTO_NORMAL_009]) assert.equal(lineas.some((l) => l.includes(marca)), false, marca);
@@ -111,7 +134,7 @@ test('(22) una lectura sin fallas no deja ninguna linea de commits en el log', a
   });
 });
 
-test('(22) en la corrida completa, fallas en dos repos y dos carpetas dejan UNA linea en el log, la foto y el monitor salen validos y los commits siguen contando', async () => {
+test('(22) en la corrida completa, fallas en dos repos y dos carpetas dejan UNA linea en el log y la foto y el monitor salen validos', async () => {
   await conTemporal(async (d) => {
     const esc = await escenarioBase(d);
     const { lineas, resultado, textoFoto, textoMonitor } = await correr(d, { esc, gitUsado: gitConFallas([C009, C010], { cabecerasDeOdin: true }) });
@@ -154,7 +177,7 @@ function agregarEnorme(esc, { rutas, mensaje }) {
 }
 
 /** Lo que toda corrida con un commit enorme debe cumplir: sale ok, los dos archivos validan y los commits normales estan en el monitor. */
-function verificarEntrega({ resultado, textoFoto, textoMonitor }) {
+function verificarEntrega({ resultado, textoFoto, textoMonitor }, { conPosterior = true } = {}) {
   assert.equal(resultado.ok, true, JSON.stringify(resultado));
   assert.equal(typeof textoFoto, 'string', 'foto.json entregada');
   assert.equal(typeof textoMonitor, 'string', 'monitor.json entregado');
@@ -163,7 +186,7 @@ function verificarEntrega({ resultado, textoFoto, textoMonitor }) {
   assert.equal(m.ok, true, `monitor valido (${m.codigo})`);
   const monitor = JSON.parse(textoMonitor);
   const pares = new Set(eventosDe(monitor, 'COMMIT').map(parDe));
-  for (const par of [`010@${HACE.github010}`, `010@${HACE.normal010}`, `009@${HACE.normal009}`, `009@${HACE.despues}`]) assert.ok(pares.has(par), `evento ${par}`);
+  for (const par of [`010@${HACE.github010}`, `010@${HACE.normal010}`, `009@${HACE.normal009}`, ...(conPosterior ? [`009@${HACE.despues}`] : [])]) assert.ok(pares.has(par), `evento ${par}`);
   assert.equal(pares.has(`002@${HACE.github010}`), false);
   return { monitor, pares, foto: JSON.parse(textoFoto) };
 }
@@ -201,16 +224,46 @@ test('(23) un commit con un asunto de 9 MiB: la corrida completa entrega foto y 
   });
 });
 
-test('(23) un asunto de 9 MiB que git no acota (ancho cero): red A; la corrida entrega todo y deja UNA sola linea fija, sin rutas ni textos del commit', async () => {
+test('(23) un asunto de 9 MiB de ancho cero: se mide primero si el git del entorno lo acota; si lo acota, entrega todo sin aviso; si no, red A con UN aviso', async () => {
   await conTemporal(async (d) => {
     const esc = await escenarioBase(d);
     const asunto = asuntoEnorme('\u200b', ASUNTO_NOVE_MIB);
     agregarEnorme(esc, { rutas: [`${C009}/grande.txt`, `${C010}/grande.txt`, `${C002}/grande.txt`, `${C006}/grande.txt`], mensaje: asunto });
+    // Medida: la misma lectura y la misma llamada de cabeceras que hara la corrida, con el mismo git. Si esa llamada sale bien, git acoto el asunto.
+    const medida = gitEspia();
+    const lectura = await dependenciasReales({ config: esc.config, validarFoto, git: medida.git }).leerCommits({ desdeMs: AHORA - 24 * HORA_MS, hastaMs: AHORA });
+    assert.equal(lectura.ok, true);
+    assert.equal(medida.cabeceras.length, 1, 'una sola llamada de cabeceras con asunto en codigo');
+    const gitAcota = medida.cabeceras[0];
+    const enorme = lectura.valor.find((c) => c.repo === 'codigo' && c.ms === hace(HACE.enorme));
+    assert.deepEqual(enorme.carpetas, [C002, C006, C009, C010]);
     const corrida = await correr(d, { esc });
     const { pares } = verificarEntrega(corrida);
     for (const proyecto of ['002', '006', '009', '010']) assert.ok(pares.has(`${proyecto}@${HACE.enorme}`), `un evento de ${proyecto}`);
-    assert.equal(cuantas(corrida.lineas, AVISO), 1, JSON.stringify(corrida.lineas.map((l) => l.slice(0, 60))));
     sinTextos(corrida.lineas, d, ['\u200b']);
-    for (const t of [corrida.textoFoto, corrida.textoMonitor]) assert.equal(t.includes('\u200b'), false, 'el asunto no llega a lo entregado');
+    if (gitAcota) {
+      assert.ok(enorme.asunto.length > 0 && enorme.asunto.length <= TOPE_TITULO, 'git acoto el asunto: el commit sale con su asunto procesado y cortado');
+      assert.deepEqual(corrida.lineas.filter((l) => l.startsWith('aviso: commits')), [], 'sin red A no hay aviso');
+    } else {
+      assert.equal(enorme.asunto, '', 'red A: el commit sale sin asunto');
+      assert.equal(cuantas(corrida.lineas, AVISO), 1, JSON.stringify(corrida.lineas.map((l) => l.slice(0, 60))));
+      for (const t of [corrida.textoFoto, corrida.textoMonitor]) assert.equal(t.includes('\u200b'), false, 'el asunto no llega a lo entregado');
+    }
+  });
+});
+
+test('(23) red A determinista (la primera llamada de cabeceras de cada repo falla): los commits salen sin asunto, la corrida entrega todo y deja UNA sola linea fija', async () => {
+  await conTemporal(async (d) => {
+    const esc = await escenarioBase(d);
+    const lineas = [];
+    const lectura = await dependenciasReales({ config: esc.config, validarFoto, git: gitSinPrimerasCabeceras(), registrar: (l) => lineas.push(l) }).leerCommits({ desdeMs: AHORA - 24 * HORA_MS, hastaMs: AHORA });
+    assert.equal(lectura.ok, true);
+    assert.deepEqual(lectura.valor.filter((c) => c.repo === 'codigo').map((c) => c.asunto), ['', '', ''], 'sin asunto en los tres commits de codigo');
+    assert.deepEqual(lectura.valor.filter((c) => c.repo === 'odin').map((c) => c.autoSync), [true], 'el auto-sync de ODIN sigue como auto-sync');
+    assert.deepEqual(lineas, [AVISO]);
+    const corrida = await correr(d, { esc, gitUsado: gitSinPrimerasCabeceras() });
+    verificarEntrega(corrida, { conPosterior: false });
+    assert.equal(cuantas(corrida.lineas, AVISO), 1);
+    sinTextos(corrida.lineas, d, []);
   });
 });

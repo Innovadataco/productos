@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import * as fuente from '../../recolector/fuente-commits.mjs';
 import { crearUltimosCommits } from '../../recolector/ultimos-commits.mjs';
 import { crearGit } from '../../recolector/git.mjs';
+import { derivarEventos } from '../../recolector/monitor-eventos.mjs';
 import { CARPETA_PROYECTO_MONITOR, HORA_MS, MINUTO_MS, SEGUNDO_MS } from '../../recolector/constantes.mjs';
 import { cortar, TOPE_TITULO } from '../../recolector/texto.mjs';
 import { conTemporal } from './apoyo/temporal.mjs';
@@ -71,7 +72,7 @@ const espia = () => {
 
 // ---------- 1, 2, 5, 6: a que carpetas pertenece un commit ----------
 
-test('(1) caso a4e4937e6: 2 rutas de .github y 33 de 010 dan un commit de 010; la ventana trae los 3 commits de 010 (antes salian 2)', async () => {
+test('(1) caso .github + 010: 2 rutas de .github y 33 de 010 dan un commit de 010; la ventana trae los 3 commits de 010 (antes salian 2)', async () => {
   await conRepos(async ({ rutas, repos }) => {
     confirmar(rutas.codigo, { archivos: { [`${C010}/a.txt`]: '1' }, mensaje: 'uno', ms: hace(5 * HORA_MS) });
     const archivos = { '.github/workflows/uno.yml': '1', '.github/workflows/dos.yml': '1' };
@@ -228,21 +229,94 @@ test('(15) asuntos normales, CJK, emoji, combinantes y largos de 299, 300, 301 y
 
 // ---------- 16, 17, 18, 19: las redes ----------
 
-test('(16) si falla la consulta de una carpeta, solo falta esa pertenencia: el commit sigue contando y hay UN aviso', async () => {
-  await conRepos(async ({ rutas, repos }) => {
-    confirmar(rutas.codigo, { archivos: { [`${C009}/a.txt`]: '1' }, mensaje: 'solo 009', ms: hace(3 * HORA_MS) });
+test('(16) si falla la consulta de CUALQUIER carpeta, ese repo se omite (red B): su punta no avanza, no sale nada de el, los otros repos salen y hay UN aviso', async () => {
+  await conHistoria(async ({ repos, rutas, previa }) => {
     confirmar(rutas.codigo, { archivos: { [`${C002}/a.txt`]: '1', [`${C009}/b.txt`]: '1' }, mensaje: '002 y 009', ms: hace(2 * HORA_MS) });
-    confirmar(rutas.codigo, { archivos: { [`${C010}/a.txt`]: '1' }, mensaje: 'solo 010', ms: hace(HORA_MS) });
     const { git } = gitConFallas({ falla: (_ruta, args) => deCarpeta(args, C009) });
     const { avisos, registrar } = espia();
-    const r = await lectorCon(repos, git, registrar)(rango());
+    const r = await lectorCon(repos, git, registrar)(rango(previa.puntas));
     assert.equal(r.ok, true);
-    assert.deepEqual(resumen(r), [[-HORA_MS, C010, [C010]], [-2 * HORA_MS, C002, [C002]], [-3 * HORA_MS, null, []]]);
+    assert.deepEqual(deRepo(r, 'codigo'), []);
+    assert.deepEqual(deRepo(r, 'gestion').map((c) => c.asunto), ['nuevo gestion']);
+    assert.deepEqual(deRepo(r, 'odin').map((c) => c.asunto), ['nuevo odin']);
+    assert.equal(r.puntas.codigo, previa.puntas.codigo, 'la punta no avanza: lo omitido llega como nuevo en la corrida buena siguiente');
+    assert.deepEqual(avisos, [AVISO]);
+    const buena = await lectorCon(repos, real)(rango(r.puntas));
+    const porAsunto = deRepo(buena, 'codigo').map((c) => [c.asunto, c.nuevo, c.carpetas]).sort((a, b) => a[0].localeCompare(b[0]));
+    assert.deepEqual(porAsunto, [['002 y 009', true, [C002, C009]], ['nuevo codigo', true, [C009]]]);
+  });
+});
+
+test('si la consulta de una carpeta falla, el repo se omite sea cual sea la carpeta (las seis)', async () => {
+  for (const carpeta of CANONICAS) {
+    await conRepos(async ({ rutas, repos }) => {
+      confirmar(rutas.codigo, { archivos: { [`${carpeta}/a.txt`]: '1' }, mensaje: 'toca una', ms: hace(HORA_MS) });
+      const { git } = gitConFallas({ falla: (_ruta, args) => deCarpeta(args, carpeta) });
+      const { avisos, registrar } = espia();
+      const r = await lectorCon(repos, git, registrar)(rango());
+      assert.equal(r.ok, true, carpeta);
+      assert.deepEqual(deRepo(r, 'codigo'), [], carpeta);
+      assert.deepEqual(avisos, [AVISO], carpeta);
+    });
+  }
+});
+
+test('(16b) la consulta de 008 cae y un commit de 008 y 009 trae un asunto sin palabras reservadas: ni su texto ni ningun evento de ese repo sale en esa lectura, y la punta guardada queda intacta', async () => {
+  await conHistoria(async ({ repos, rutas, previa }) => {
+    const ASUNTO = 'ajuste de la tabla de periodos';
+    confirmar(rutas.codigo, { archivos: { [`${C008}/a.txt`]: '1', [`${C009}/a.txt`]: '1' }, mensaje: ASUNTO, ms: hace(MINUTO_MS) });
+    const { git } = gitConFallas({ falla: (_ruta, args) => deCarpeta(args, C008) });
+    const { avisos, registrar } = espia();
+    const r = await lectorCon(repos, git, registrar)(rango(previa.puntas));
+    assert.equal(r.ok, true);
+    const salida = derivarEventos({ leidos: { commits: { commits: r.valor }, sesiones: { registros: [], mensajes: [] }, historial: [] }, despliegues: [], ahoraMs: AHORA });
+    assert.equal(JSON.stringify(salida).includes(ASUNTO), false, 'el asunto del commit de 008 no sale por ningun lado');
+    assert.deepEqual(salida.historial.filter((e) => e.proyecto === '009' && e.tipo === 'COMMIT'), [], 'ningun evento COMMIT de codigo sale en esa lectura');
+    assert.deepEqual(deRepo(r, 'codigo'), []);
+    assert.equal(r.puntas.codigo, previa.puntas.codigo, 'punta guardada intacta');
+    assert.deepEqual(avisos, [AVISO]);
+    const buena = await lectorCon(repos, real)(rango(r.puntas));
+    const delCaso = deRepo(buena, 'codigo').find((c) => c.asunto === ASUNTO);
+    assert.deepEqual([delCaso.carpetas, delCaso.nuevo], [[C008, C009], true], 'la lectura buena siguiente lo trae completo y como nuevo');
+  });
+});
+
+test('(16c) si la consulta de una carpeta falla solo al leer el rango punta..actual, el repo se omite y hay UN aviso (la ventana de 24 h fue bien)', async () => {
+  await conHistoria(async ({ repos, previa }) => {
+    const { git, llamadas } = gitConFallas({ falla: (_ruta, args) => deCarpeta(args, C009) && args.some((a) => a.includes('..')) });
+    const { avisos, registrar } = espia();
+    const r = await lectorCon(repos, git, registrar)(rango(previa.puntas));
+    assert.equal(r.ok, true);
+    assert.ok(llamadas.some((l) => esDe(l.ruta, 'codigo') && deCarpeta(l.args, C009) && l.args.some((a) => a.includes('..'))), 'la consulta del rango se hizo');
+    assert.deepEqual(deRepo(r, 'codigo'), []);
+    assert.equal(r.puntas.codigo, previa.puntas.codigo);
+    assert.deepEqual(deRepo(r, 'gestion').map((c) => c.asunto), ['nuevo gestion']);
     assert.deepEqual(avisos, [AVISO]);
   });
 });
 
-test('(14) red A: si fallan las cabeceras con asunto, se repiten sin asunto y el auto-sync se decide aparte; salen todos los commits y hay UN aviso', async () => {
+test('(16d) las seis consultas de pertenencia llevan el MISMO filtro que las cabeceras: --since y la punta en la ventana, punta guardada..actual en el rango', async () => {
+  await conHistoria(async ({ repos, rutas, previa }) => {
+    confirmar(rutas.codigo, { archivos: { [`${C010}/z.txt`]: '1' }, mensaje: 'otro', ms: hace(MINUTO_MS) });
+    const { git, llamadas } = gitConFallas();
+    await lectorCon(repos, git)(rango(previa.puntas));
+    const deCodigo = llamadas.filter((l) => esDe(l.ruta, 'codigo') && esLog(l.args));
+    const filtroDe = (l) => l.args.slice(l.args.findIndex((a) => a.startsWith('--format=')) + 1, l.args.lastIndexOf('--'));
+    const cabeceras = deCodigo.filter((l) => cabecera(l.args));
+    assert.equal(cabeceras.length, 2, 'ventana y rango');
+    assert.equal(cabeceras.every((l) => l.args.at(-1) === '--'), true);
+    const filtros = cabeceras.map(filtroDe);
+    assert.ok(filtros.some((f) => f.length === 2 && f[0].startsWith('--since=')), 'la ventana lleva --since y la punta');
+    assert.ok(filtros.some((f) => f.length === 1 && f[0].includes('..')), 'el rango lleva guardada..actual');
+    for (const filtro of filtros) {
+      const porCarpeta = deCodigo.filter((l) => !cabecera(l.args) && l.args.at(-2) === '--' && CANONICAS.includes(l.args.at(-1)) && JSON.stringify(filtroDe(l)) === JSON.stringify(filtro));
+      assert.deepEqual(porCarpeta.map((l) => l.args.at(-1)).sort(), [...CANONICAS].sort(), `las seis carpetas con el filtro ${JSON.stringify(filtro)}`);
+    }
+    assert.equal(deCodigo.filter((l) => !cabecera(l.args) && CANONICAS.includes(l.args.at(-1))).length, 12, 'ninguna consulta de carpeta sin ese filtro');
+  });
+});
+
+test('(14) red A, con un git INYECTADO que falla la llamada de cabeceras con asunto (determinista, no depende de la version de git): se repiten sin asunto, se repiten sin asunto y el auto-sync se decide aparte; salen todos los commits y hay UN aviso', async () => {
   await conRepos(async ({ rutas, repos }) => {
     confirmar(rutas.odin, { archivos: { a: '1' }, mensaje: 'auto-sync 10:00', ms: hace(3 * HORA_MS) });
     confirmar(rutas.odin, { archivos: { a: '2' }, mensaje: 'cambio normal con auto-sync en medio', ms: hace(2 * HORA_MS) });
@@ -255,6 +329,18 @@ test('(14) red A: si fallan las cabeceras con asunto, se repiten sin asunto y el
     assert.deepEqual(deRepo(r, 'odin').map((c) => [c.ms - AHORA, c.autoSync, c.asunto]), [[-HORA_MS, true, ''], [-2 * HORA_MS, false, ''], [-3 * HORA_MS, true, '']]);
     assert.deepEqual(deRepo(r, 'codigo').map((c) => [c.carpetas, c.autoSync, c.asunto]), [[[C009], true, '']]);
     assert.equal(deRepo(r, 'gestion').length, 0);
+    assert.deepEqual(avisos, [AVISO]);
+  });
+});
+
+test('(14c) red A solo al leer el rango punta..actual: la lectura sale (el asunto de lo que esta en la ventana viene de ella) y hay UN aviso', async () => {
+  await conHistoria(async ({ repos, previa }) => {
+    const { git } = gitConFallas({ falla: (ruta, args) => esDe(ruta, 'odin') && conAsunto(args) && args.some((a) => a.includes('..')) });
+    const { avisos, registrar } = espia();
+    const r = await lectorCon(repos, git, registrar)(rango(previa.puntas));
+    assert.equal(r.ok, true);
+    assert.deepEqual(deRepo(r, 'odin').map((c) => [c.nuevo, c.asunto]), [[true, 'nuevo odin']]);
+    assert.deepEqual(deRepo(r, 'codigo').map((c) => c.asunto), ['nuevo codigo']);
     assert.deepEqual(avisos, [AVISO]);
   });
 });
@@ -275,7 +361,7 @@ test('(14b) red A incompleta: si tambien falla la consulta del auto-sync, ese re
   });
 });
 
-test('un git que LANZA una excepcion en una consulta de carpeta cuenta como falla de esa consulta: la lectura sigue y avisa', async () => {
+test('un git que LANZA una excepcion en una consulta de carpeta cuenta como falla de esa consulta: el repo se omite y avisa', async () => {
   await conRepos(async ({ rutas, repos }) => {
     confirmar(rutas.codigo, { archivos: { [`${C009}/a.txt`]: '1', [`${C010}/a.txt`]: '1' }, mensaje: 'dos', ms: hace(HORA_MS) });
     const git = async (ruta, args) => {
@@ -285,7 +371,7 @@ test('un git que LANZA una excepcion en una consulta de carpeta cuenta como fall
     const { avisos, registrar } = espia();
     const r = await lectorCon(repos, git, registrar)(rango());
     assert.equal(r.ok, true);
-    assert.deepEqual(resumen(r), [[-HORA_MS, C010, [C010]]]);
+    assert.deepEqual(deRepo(r, 'codigo'), []);
     assert.deepEqual(avisos, [AVISO]);
   });
 });
@@ -423,7 +509,7 @@ test('sin fallas no hay aviso; y un `registrar` ausente, que no es funcion, que 
     for (const registrar of [undefined, 'no soy funcion', () => { throw new Error('lanza'); }, async () => { throw new Error('rechaza'); }]) {
       const r = await lectorCon(repos, git, registrar)(rango());
       assert.equal(r.ok, true);
-      assert.equal(r.valor.length, 1);
+      assert.equal(r.valor.length, 0, 'codigo se omite; gestion y odin no tienen nada en 24 h');
     }
     await new Promise((resolver) => { setTimeout(resolver, 20); });
   });
