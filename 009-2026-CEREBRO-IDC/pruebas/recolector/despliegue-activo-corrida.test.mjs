@@ -1,5 +1,5 @@
 // La corrida REAL (recolectar + dependenciasReales, fuentes inventadas en un temporal) con un plist `com.idc.cerebro-recolector.plist` de verdad
-// (XML, leido con el plutil del sistema) en la carpeta que llega por `--launchd`: la etapa de [009] usa la carpeta ACTIVA del plist y no la mas nueva.
+// (XML; leido con un `plutil` inyectado que responde igual en Mac y en Linux, nunca con el del sistema) en la carpeta que llega por `--launchd`: la etapa de [009] usa la carpeta ACTIVA del plist y no la mas nueva.
 // Las horas de las carpetas se inyectan (`estadisticas`, solo un argumento de `dependenciasReales`, nunca de la linea de comandos).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { recolectar, dependenciasReales } from '../../recolector/recolectar.mjs';
 import { crearGit } from '../../recolector/git.mjs';
-import { EXEC_REAL, NOMBRE_PLIST_RECOLECTOR } from '../../recolector/despliegues.mjs';
+import { NOMBRE_PLIST_RECOLECTOR } from '../../recolector/despliegues.mjs';
 import { validarFoto } from '../../sitio/esquema/validar.mjs';
 import { validarMonitor } from '../../sitio/esquema/validar-monitor.mjs';
 import { MINUTO_MS, HORA_MS } from '../../recolector/constantes.mjs';
@@ -25,13 +25,30 @@ const HACE_COMMIT_ENTRE = 17 * 60 + 23;
 const CARPETA_009 = '009-2026-CEREBRO-IDC';
 const t = (min) => AHORA - min * MINUTO_MS;
 
-/** `execFile` de la corrida: el plutil real del sistema y un launchctl que no existe (las programadas quedan sin estados; no se toca el launchd de nadie). */
-const execFileDePrueba = (cmd, args, opciones, cb) => (String(cmd).endsWith('launchctl') ? cb(new Error('sin launchctl'), '', '') : EXEC_REAL(cmd, args, opciones, cb));
+/** El objeto JSON que `plutil -convert json` daria para cada plist inventado, por ruta. Un archivo que existe pero NO esta aqui es un plist corrupto. */
+const plistsInventados = new Map();
+
+/**
+ * `execFile` de la corrida, igual en Mac y en Linux: `plutil` responde con el JSON del plist inventado y falla (como el real) con un plist ausente o corrupto;
+ * `launchctl` no existe (las programadas quedan sin estados; no se toca el launchd de nadie); cualquier otro comando falla. Nunca llega al sistema.
+ */
+const execFileDePrueba = (cmd, args, opciones, cb) => {
+  if (String(cmd).endsWith('launchctl')) return cb(new Error('sin launchctl'), '', '');
+  if (String(cmd).endsWith('plutil')) {
+    const ruta = args[args.length - 1];
+    if (fs.existsSync(ruta) && plistsInventados.has(ruta)) return cb(null, JSON.stringify(plistsInventados.get(ruta)), '');
+    return cb(new Error('plutil: plist ausente o corrupto'), '', '');
+  }
+  return cb(new Error('comando no permitido en la prueba'), '', '');
+};
+
 
 /** Escribe el plist del recolector en la carpeta de launchd; `sha` null = un plist sin ruta de ejecutable. */
 function escribirPlist(launchd, sha) {
   const destino = sha === null ? '/inventado/principal.mjs' : `/inventado/ejecutable/${sha}/recolector/principal.mjs`;
-  fs.writeFileSync(path.join(launchd, NOMBRE_PLIST_RECOLECTOR), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.idc.cerebro-recolector</string><key>ProgramArguments</key><array><string>/usr/bin/node</string><string>${destino}</string></array></dict></plist>\n`);
+  const ruta = path.join(launchd, NOMBRE_PLIST_RECOLECTOR);
+  plistsInventados.set(ruta, { Label: 'com.idc.cerebro-recolector', ProgramArguments: ['/usr/bin/node', destino] });
+  fs.writeFileSync(ruta, `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>com.idc.cerebro-recolector</string><key>ProgramArguments</key><array><string>/usr/bin/node</string><string>${destino}</string></array></dict></plist>\n`);
 }
 
 /** Corre la corrida real; devuelve el monitor entregado. `plist`: 'activa' | 'nueva' | 'sin-sha' | 'ausente' | 'corrupto'; `launchd: false` no pasa la opcion. */
