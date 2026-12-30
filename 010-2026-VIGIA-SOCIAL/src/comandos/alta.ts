@@ -6,13 +6,12 @@ import { randomUUID } from "node:crypto";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import type { Llavero } from "@/cifrado/llavero";
 import type { Transaccion } from "@/db/con-cliente";
-import { CARACTER_NO_ADMITIDO } from "@/validacion/texto";
+import { ROLES_CLIENTE } from "@/validacion/rol";
+import { CARACTER_NO_ADMITIDO, LARGO_MAXIMO_CORREO } from "@/validacion/texto";
 import { ErrorComando } from "./errores";
 import { exigirMigrador } from "./exigir-migrador";
 
 const NOMBRE_MAXIMO = 120;
-const CORREO_MAXIMO = 254;
-const ROL_MAXIMO = 40;
 const FORMA_CORREO = /^[^@\s]+@[^@\s]+$/;
 const VERSION_INICIAL = 1;
 
@@ -33,16 +32,14 @@ function validar({ nombre, correo, rol, administrador = false }: DatosDeAlta) {
     throw new ErrorComando("El nombre del cliente no admite caracteres de control ni de dirección del texto.");
   }
   if (
-    limpio.correo.length > CORREO_MAXIMO ||
+    limpio.correo.length > LARGO_MAXIMO_CORREO ||
     CARACTER_NO_ADMITIDO.test(limpio.correo) ||
     !FORMA_CORREO.test(limpio.correo)
   ) {
     throw new ErrorComando("El correo no tiene forma de correo.");
   }
-  if (limpio.rol === "") throw new ErrorComando("El rol es obligatorio.");
-  if (limpio.rol.length > ROL_MAXIMO) throw new ErrorComando(`El rol va de 1 a ${ROL_MAXIMO} caracteres.`);
-  if (CARACTER_NO_ADMITIDO.test(limpio.rol)) {
-    throw new ErrorComando("El rol no admite caracteres de control ni de dirección del texto.");
+  if (!(ROLES_CLIENTE as readonly string[]).includes(limpio.rol)) {
+    throw new ErrorComando(`El rol debe ser uno de: ${ROLES_CLIENTE.join(", ")}.`);
   }
   return limpio;
 }

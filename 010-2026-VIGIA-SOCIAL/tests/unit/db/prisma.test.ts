@@ -16,7 +16,7 @@ describe("obtenerPrisma", () => {
     const cliente = [8, 4, 4, 4, 12].map((largo) => "c".repeat(largo)).join("-");
 
     expect(() => obtenerPrisma()).toThrow(/Falta DATABASE_URL/);
-    await expect(conCliente(cliente, async () => "no llega")).rejects.toThrow(/Falta DATABASE_URL/);
+    await expect(conCliente(cliente, cliente, async () => "no llega")).rejects.toThrow(/Falta DATABASE_URL/);
   });
 
   test("crea un solo cliente y lo reutiliza", async () => {

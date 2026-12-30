@@ -1,7 +1,7 @@
 /** Parámetros versionados contra la base real: versión y autor, aislamiento y solo inserción. Datos inventados. */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { conCliente, type Transaccion } from "@/db/con-cliente";
+import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { escribirParametro, type Cambio } from "@/parametros/escribir";
 import { leerParametro } from "@/parametros/leer";
 import { conectar } from "./apoyo/conexiones";
@@ -63,10 +63,10 @@ const cambio = (clienteId: string, valor: number): Cambio => ({
 });
 
 const escribir = (cliente: string, valor: number) =>
-  conCliente(cliente, (tx) => escribirParametro(tx, cambio(cliente, valor)), app);
+  conCliente(cliente, AUTOR, (tx) => escribirParametro(tx, cambio(cliente, valor)), app);
 
-const leer = (cliente: string, db: PrismaClient = app) =>
-  conCliente(cliente, (tx) => leerParametro(tx, "intervalo_lectura_min", {}), db);
+const vigente = (tx: Transaccion) => leerParametro(tx, "intervalo_lectura_min", {});
+const leer = (cliente: string) => conCliente(cliente, AUTOR, vigente, app);
 
 const alta = (cliente: string, version: number): string =>
   `INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
@@ -89,10 +89,11 @@ describe("versiones", () => {
   test("un texto también va y vuelve", async () => {
     await conCliente(
       CLIENTE_A,
+      AUTOR,
       (tx) => escribirParametro(tx, { ...cambio(CLIENTE_A, 0), clave: "zona_horaria", valor: "Europe/Madrid" }),
       app,
     );
-    expect((await conCliente(CLIENTE_A, (tx) => leerParametro(tx, "zona_horaria", {}), app)).valor).toBe("Europe/Madrid");
+    expect((await conCliente(CLIENTE_A, AUTOR, (tx) => leerParametro(tx, "zona_horaria", {}), app)).valor).toBe("Europe/Madrid");
   });
 
   test("un valor inválido escrito en la base da error y no cae a la omisión", async () => {
@@ -121,20 +122,13 @@ const comoApp = (sentencia: string, mutaciones: string[] = [], usuario = AUTOR) 
 describe("autor", () => {
   test("la app solo firma con el usuario activo", async () => {
     expect(await comoApp(alta(CLIENTE_A, 1))).toBe("");
-    expect(await comoApp(alta(CLIENTE_A, 1), [], OTRO_USUARIO)).toMatch(/row-level security/);
+    expect(await comoApp(alta(CLIENTE_A, 1), [], ADMIN)).toMatch(/row-level security/);
     expect(await comoApp(alta(CLIENTE_A, 1), [], "")).toMatch(/row-level security/);
   });
 
   test("escribirParametro fija el usuario si no lo hay, y no pisa al que ya está", async () => {
     await expect(
-      conCliente(
-        CLIENTE_A,
-        async (tx) => {
-          await tx.$executeRaw`SELECT set_config('app.usuario_id', ${OTRO_USUARIO}::text, true)`;
-          return escribirParametro(tx, cambio(CLIENTE_A, 9));
-        },
-        app,
-      ),
+      conCliente(CLIENTE_A, ADMIN, (tx) => escribirParametro(tx, cambio(CLIENTE_A, 9)), app),
     ).rejects.toThrow(/row-level security/);
   });
 
@@ -143,7 +137,7 @@ describe("autor", () => {
       "DROP POLICY parametro_inquilino_alta ON parametro",
       "CREATE POLICY parametro_inquilino_alta ON parametro FOR INSERT TO vs010_app WITH CHECK (cliente_id = vs010_cliente_actual())",
     ];
-    expect(await comoApp(alta(CLIENTE_A, 1), mutacion, OTRO_USUARIO)).toBe("");
+    expect(await comoApp(alta(CLIENTE_A, 1), mutacion, ADMIN)).toBe("");
   });
 });
 
@@ -160,17 +154,21 @@ describe("quién puede ser autor", () => {
 
   test("escribirParametro con un autor ajeno al cliente falla y no escribe", async () => {
     const ajeno = { ...cambio(CLIENTE_A, 9), autorId: OTRO_USUARIO };
-    await expect(conCliente(CLIENTE_A, (tx) => escribirParametro(tx, ajeno), app)).rejects.toThrow(/row-level security/);
+    await expect(conCliente(CLIENTE_A, AUTOR, (tx) => escribirParametro(tx, ajeno), app)).rejects.toThrow(/row-level security/);
     expect(await arranque.parametro.count()).toBe(0);
   });
 
-  test("mutación: sin exigir que sea del cliente o administrador, el ajeno firma", async () => {
+  // Dos candados: vs010_cliente_actual() ya deja sin cliente al ajeno, y la política lo exige además del autor.
+  test("mutación: sin exigirlo ni en la política ni en el cliente activo, el ajeno firma", async () => {
+    const clienteSinExigirlo = `CREATE OR REPLACE FUNCTION vs010_cliente_actual() RETURNS uuid LANGUAGE sql STABLE
+      AS $$ SELECT NULLIF(pg_catalog.current_setting('app.cliente_id', true), '')::uuid $$`;
     const mutacion = [
       "DROP POLICY parametro_inquilino_alta ON parametro",
       `CREATE POLICY parametro_inquilino_alta ON parametro FOR INSERT TO vs010_app
          WITH CHECK (cliente_id = vs010_cliente_actual() AND autor_id = vs010_usuario_actual())`,
     ];
-    expect(await comoApp(firmadaPor(OTRO_USUARIO), mutacion, OTRO_USUARIO)).toBe("");
+    expect(await comoApp(firmadaPor(OTRO_USUARIO), mutacion, OTRO_USUARIO)).toMatch(/row-level security/);
+    expect(await comoApp(firmadaPor(OTRO_USUARIO), [clienteSinExigirlo, ...mutacion], OTRO_USUARIO)).toBe("");
   });
 });
 
@@ -211,21 +209,22 @@ describe("aislamiento", () => {
   });
 
   test("un cliente no ve los parámetros del otro, ni la app ni el agente", async () => {
-    for (const db of [app, agente]) {
-      expect(await conCliente(CLIENTE_A, problemasDeInquilino, db)).toEqual([]);
-      expect(await leer(CLIENTE_A, db)).toEqual({ valor: 9, origen: "base", version: 1 });
-    }
+    const lecturaDeA = { valor: 9, origen: "base", version: 1 };
+    expect(await conCliente(CLIENTE_A, AUTOR, problemasDeInquilino, app)).toEqual([]);
+    expect(await leer(CLIENTE_A)).toEqual(lecturaDeA);
+    expect(await conClienteDeAgente(CLIENTE_A, problemasDeInquilino, agente)).toEqual([]);
+    expect(await conClienteDeAgente(CLIENTE_A, vigente, agente)).toEqual(lecturaDeA);
     expect(await app.parametro.findMany()).toEqual([]);
   });
 
   test("la app no escribe en otro cliente", async () => {
-    await expect(conCliente(CLIENTE_A, (tx) => escribirParametro(tx, cambio(CLIENTE_B, 30)), app)).rejects.toThrow(
+    await expect(conCliente(CLIENTE_A, AUTOR, (tx) => escribirParametro(tx, cambio(CLIENTE_B, 30)), app)).rejects.toThrow(
       /row-level security/,
     );
   });
 
   test("el agente no escribe", async () => {
-    await expect(conCliente(CLIENTE_A, (tx) => escribirParametro(tx, cambio(CLIENTE_A, 30)), agente)).rejects.toThrow(
+    await expect(conClienteDeAgente(CLIENTE_A, (tx) => escribirParametro(tx, cambio(CLIENTE_A, 30)), agente)).rejects.toThrow(
       /permission denied/,
     );
   });
@@ -233,6 +232,7 @@ describe("aislamiento", () => {
   test("la app no pone la hora", async () => {
     const { error } = await conCliente(
       CLIENTE_A,
+      AUTOR,
       (tx) =>
         intentar(
           tx,

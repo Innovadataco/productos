@@ -1,6 +1,10 @@
 /**
- * La única puerta a los datos de un cliente: abre una transacción, fija `app.cliente_id` SOLO para ella
- * (is_local=true) y corre la función con esa transacción. Las políticas de fila filtran por esa variable.
+ * La única puerta a los datos de un cliente: abre una transacción, fija `app.cliente_id` y `app.usuario_id` SOLO para
+ * ella (is_local=true) y corre la función con esa transacción. Las políticas de fila filtran por esas variables.
+ *
+ * `vs010_cliente_actual()` exige además, en cada sentencia, que el cliente y el usuario estén activos y que el usuario
+ * sea miembro o administrador de IDC: si no, 0 filas. El agente no es un usuario y entra por `conClienteDeAgente`; la
+ * exención la decide la base por el rol conectado, así que la app que la use no ve nada.
  *
  * Protege contra un olvido en el código, no contra una app comprometida.
  *
@@ -20,12 +24,34 @@ export const ESPERA_MAXIMA_MS = 2 * MS_POR_SEGUNDO;
 /** Cuánto puede durar la transacción: son cortas. */
 export const PLAZO_TRANSACCION_MS = 5 * MS_POR_SEGUNDO;
 
+type Base = Pick<PrismaClient, "$transaction">;
+
+/** La de la web: con un usuario, siempre. */
 export async function conCliente<T>(
   clienteId: string,
+  usuarioId: string,
   fn: (tx: Transaccion) => Promise<T>,
-  db?: Pick<PrismaClient, "$transaction">,
+  db?: Base,
 ): Promise<T> {
   exigirUuid(clienteId, "cliente");
+  exigirUuid(usuarioId, "usuario");
+  return enTransaccionDeCliente(
+    clienteId,
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuarioId}::text, true)`;
+      return fn(tx);
+    },
+    db,
+  );
+}
+
+/** La del agente: sin usuario. */
+export async function conClienteDeAgente<T>(clienteId: string, fn: (tx: Transaccion) => Promise<T>, db?: Base): Promise<T> {
+  exigirUuid(clienteId, "cliente");
+  return enTransaccionDeCliente(clienteId, fn, db);
+}
+
+function enTransaccionDeCliente<T>(clienteId: string, fn: (tx: Transaccion) => Promise<T>, db?: Base): Promise<T> {
   return (db ?? obtenerPrisma()).$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.cliente_id', ${clienteId}::text, true)`;

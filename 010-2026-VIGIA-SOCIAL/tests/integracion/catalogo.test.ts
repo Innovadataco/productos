@@ -59,6 +59,7 @@ const POLITICAS = [
 
 const FUNCIONES_DEFINER = [
   "vs010_autor_habilitado | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_cliente_actual | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_clientes_activos | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_entrar_cliente | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
@@ -108,9 +109,9 @@ const DISPARADORES: string[] = [
  * un número largo.
  */
 const HUELLAS: string[] = [
-  "vs010_autor_habilitado | f72-5d3-791-e24-9b5-930-53e-557-6a6-5d9-40",
+  "vs010_autor_habilitado | 72c-745-280-33f-ea8-668-626-988-77c-ddb-f1",
   "vs010_baja_sin_vuelta | 33a-504-c6f-728-b67-a5d-327-a7b-45e-222-1e",
-  "vs010_cliente_actual | 23c-9c0-6c9-6c3-f89-7dd-7aa-104-a58-042-fa",
+  "vs010_cliente_actual | 481-4a9-5fa-27b-733-e1c-93d-0a1-4bf-620-52",
   "vs010_clientes_activos | d46-569-511-d2c-a2b-023-4c9-be5-32a-9dc-5a",
   "vs010_entrar_cliente | 882-ef3-a55-949-eb9-3e7-364-894-bc0-e59-e2",
   "vs010_llave_sin_revivir | f50-769-bb8-f72-f8d-f95-da0-d23-63b-3e7-5d",

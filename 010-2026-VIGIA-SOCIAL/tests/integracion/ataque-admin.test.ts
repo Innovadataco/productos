@@ -41,7 +41,7 @@ afterAll(async () => {
   await Promise.all([arranque, migrador, app].map((db) => db?.$disconnect()));
 });
 
-const inscribirAlAdmin = `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${ADMIN}', 'admin')`;
+const inscribirAlAdmin = `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${ADMIN}', 'ejecutivo')`;
 
 const huellas = () =>
   arranque.$queryRaw<Array<{ cliente: string; actor: string; accion: string }>>`
@@ -51,7 +51,7 @@ const ENTRADA = [{ cliente: CLIENTE, actor: ADMIN, accion: "ENTRADA_ADMIN" }];
 
 describe("ataque: borrar la huella del administrador inscribiéndolo como miembro", () => {
   test("(1) con el cliente fijado, la app no inscribe a un administrador de IDC", async () => {
-    const { error } = await conCliente(CLIENTE, (tx) => intentar(tx, inscribirAlAdmin), app);
+    const { error } = await conCliente(CLIENTE, ADMIN, (tx) => intentar(tx, inscribirAlAdmin), app);
     expect(error).toMatch(/permission denied/);
   });
 
@@ -62,7 +62,7 @@ describe("ataque: borrar la huella del administrador inscribiéndolo como miembr
   });
 
   test("de punta a punta: la app intenta inscribirlo y, pase lo que pase, la entrada queda auditada", async () => {
-    await conCliente(CLIENTE, (tx) => tx.$executeRawUnsafe(inscribirAlAdmin), app).catch(() => undefined);
+    await conCliente(CLIENTE, ADMIN, (tx) => tx.$executeRawUnsafe(inscribirAlAdmin), app).catch(() => undefined);
     await entrarCliente(CLIENTE, ADMIN, app);
     expect(await huellas()).toEqual(ENTRADA);
   });

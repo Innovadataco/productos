@@ -23,13 +23,13 @@ export async function problemasDeInmutabilidad(
   ] as const;
   const problemas: string[] = [];
   for (const [rol, freno] of FRENOS) {
-    if (rol === "superusuario") await tx.$executeRawUnsafe("RESET ROLE");
+    if (rol === "superusuario") await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
     else await pasarARol(tx, rol, { cliente });
     for (const [verbo, sentencia] of sentencias) {
       const { error } = await intentar(tx, sentencia);
       if (!freno.test(error)) problemas.push(`${rol}: ${verbo} en ${tabla} no lo frena lo esperado`);
     }
   }
-  await tx.$executeRawUnsafe("RESET ROLE");
+  await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
   return problemas;
 }

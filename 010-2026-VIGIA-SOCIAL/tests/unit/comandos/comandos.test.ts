@@ -69,10 +69,11 @@ describe("alta", () => {
     ["un carácter de control alto en el nombre", { nombre: "Cliente\x85Ficticio" }, /caracteres de control/],
     ["un control de dirección en el nombre", { nombre: "Cliente\u202EFicticio" }, /dirección del texto/],
     ["un separador de línea en el nombre", { nombre: "Cliente\u2028Ficticio" }, /dirección del texto/],
-    ["un salto de línea en el rol", { rol: "eje\ncutivo" }, /rol.*dirección del texto/],
-    ["un control de dirección en el rol", { rol: "eje\u202Ecutivo" }, /rol.*dirección del texto/],
-    ["un aislante de dirección en el rol", { rol: "eje\u2066cutivo" }, /rol.*dirección del texto/],
-    ["un rol largo", { rol: "r".repeat(41) }, /rol.*40/],
+    ["un rol fuera de la lista", { rol: "admin" }, /rol debe ser uno de: ejecutivo/],
+    ["un rol con otra capitalización", { rol: "Ejecutivo" }, /rol debe ser uno de/],
+    ["un salto de línea en el rol", { rol: "eje\ncutivo" }, /rol debe ser uno de/],
+    ["la marca árabe de dirección en el nombre", { nombre: "Cliente\u061cFicticio" }, /dirección del texto/],
+    ["la marca árabe de dirección en el correo", { correo: "a\u061cb@ejemplo.example" }, /correo/],
     ["un control de dirección en el correo", { correo: "a\u202Eb@ejemplo.example" }, /correo/],
     ["una marca de dirección en el correo", { correo: "a\u200Fb@ejemplo.example" }, /correo/],
     ["un carácter nulo en el correo", { correo: "a\x00b@ejemplo.example" }, /correo/],
@@ -83,11 +84,11 @@ describe("alta", () => {
     expect(sentencias).toEqual([]);
   });
 
-  test("un rol de 40 caracteres y un correo de 254 entran", async () => {
+  test("un correo de 254 caracteres entra", async () => {
     const { tx, tablas } = transaccionFalsa();
     const dominio = "@ejemplo.example";
     const correo = `${"a".repeat(254 - dominio.length)}${dominio}`;
-    await altaEnTransaccion(tx, { ...DATOS, rol: "r".repeat(40), correo }, llavero);
+    await altaEnTransaccion(tx, { ...DATOS, correo }, llavero);
     expect(tablas()).toContain("usuario_cliente");
   });
 
