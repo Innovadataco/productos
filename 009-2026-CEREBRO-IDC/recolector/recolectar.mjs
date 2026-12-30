@@ -184,7 +184,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
   const fechasTablero = crearFechadorTablero({ git, repo: repos.odin, registrar: avisar });
   return {
     git,
-    leerCommits: crearLectorGit({ git, repos }),
+    // `registrar: avisar`: si el lector omite algo (un repo, una consulta de carpeta o el asunto) queda UNA linea fija por lectura (`AVISO_COMMITS_EN_PARTE`), sin repo, ruta ni texto.
+    leerCommits: crearLectorGit({ git, repos, registrar: avisar }),
     // El ultimo commit de main por carpeta, sin ventana, solo para la etapa del monitor; se crea una vez por proceso: su memoria por punta de main vive tanto como las `deps`.
     leerUltimosCommits: crearUltimosCommits({ git, repo: repos.codigo }),
     validarFoto,

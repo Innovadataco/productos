@@ -3,7 +3,7 @@
  *
  * La ETAPA de un proyecto (`etapaDe`) sale solo de DATOS (regla del Lider, igual para 008 y 009):
  * - Solo `PROYECTOS_CON_ETAPA` (008, 009 y 010) tienen etapa; 002, 006 y 007 son SIEMPRE SIN_DATO (no hay fuente de sus despliegues).
- * - INTEGRA: un commit en main (repo de codigo, carpeta del proyecto en `CARPETA_PROYECTO_MONITOR`, sin auto-sync, no futuro) POSTERIOR al ultimo
+ * - INTEGRA: un commit en main (repo de codigo, que toca la carpeta del proyecto en `CARPETA_PROYECTO_MONITOR` —cualquiera de las que toca: `proyectosDeCommit`—, sin auto-sync, no futuro) POSTERIOR al ultimo
  *   despliegue del proyecto; su edad es la del commit mas reciente. Solo [010], que no tiene despliegue, da INTEGRA con cualquier commit.
  * - DESPLIEGUE: sin ese commit, el ultimo despliegue del proyecto: el ACTIVO de [009] (plist del recolector) y el de la salud de [008]. Un despliegue con hora futura no cuenta.
  * - SIN_DATO: [008] y [009] sin despliegue conocido en esa corrida (con o sin commit), y [010] sin commit.
@@ -29,10 +29,22 @@ import { congelar } from './resultado.mjs';
 export const PROYECTO_DE_PRODUCTO = congelar({ pi: '002', bi: '006', piweb: '007', inversiones: '008', cerebro: '009' });
 
 /**
- * @param {unknown} carpeta primera carpeta que toca un commit de `productos`
+ * @param {unknown} carpeta una carpeta que toca un commit de `productos` (la primera de las de proyecto, o cada una de `carpetas`)
  * @returns {string|null} el proyecto del monitor de esa carpeta (`CARPETA_PROYECTO_MONITOR`: los cinco de la foto y [010] Vigia Social, que no tiene producto en la foto); `null` si no es de la lista
  */
 export const proyectoDeCarpeta = (carpeta) => (typeof carpeta === 'string' && Object.hasOwn(CARPETA_PROYECTO_MONITOR, carpeta) ? CARPETA_PROYECTO_MONITOR[carpeta] : null);
+
+/**
+ * Los proyectos del monitor que toca un commit, sin repetidos y en el orden de la lista: `c.carpetas` (todas las carpetas de proyecto que toca; puede ser `[]`)
+ * si es una lista y, si no, `[c.carpeta]` (un commit con la forma vieja, de antes del lector que trae `carpetas`). Lo que no es carpeta del monitor se ignora.
+ * Es el UNICO punto que decide a que proyectos pertenece un commit: la etapa, el estado de respaldo y los eventos lo usan.
+ * @param {{carpetas?: unknown, carpeta?: unknown}|null|undefined} c un commit del lector
+ * @returns {string[]} una lista nueva en cada llamada
+ */
+export function proyectosDeCommit(c) {
+  const carpetas = Array.isArray(c?.carpetas) ? c.carpetas : [c?.carpeta];
+  return [...new Set(carpetas.map(proyectoDeCarpeta).filter((proyecto) => proyecto !== null))];
+}
 
 /** Los roles que pertenecen a un solo proyecto. El resto de los roles solo se atribuye por una ruta. */
 export const PROYECTO_DE_ROL = congelar({
@@ -237,9 +249,9 @@ export function enRevisionVigente(datos, vigenteMs) {
   return mejor !== null && mejor.etapa === 'REVISION' && Math.max(0, datos.ahoraMs - mejor.ms) <= vigenteMs;
 }
 
-/** Los commits de un proyecto: del repo de codigo, de su carpeta, sin los auto-sync. */
+/** Los commits de un proyecto: del repo de codigo, que tocan su carpeta (en cualquier lugar de la lista de carpetas), sin los auto-sync. */
 export const commitsDeProyecto = (commits, proyecto) => commits.filter((c) => c.repo === 'codigo' && c.autoSync !== true
-  && proyectoDeCarpeta(c.carpeta) === proyecto);
+  && proyectosDeCommit(c).includes(proyecto));
 
 /** @returns {number} la hora mas reciente de una lista (solo numeros finitos), o `-Infinity` si no hay ninguna */
 const maxMs = (horas) => horas.filter(Number.isFinite).reduce((a, ms) => Math.max(a, ms), -Infinity);
