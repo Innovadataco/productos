@@ -29,4 +29,21 @@ GRANT SELECT, INSERT ON TABLE usuario_cliente TO vs010_app;
 -- El agente, menos que la app: ninguna tabla. Solo los ids de los clientes activos.
 GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_agente;
 
+-- Auditoría: solo se inserta (y nadie más que la base pone el id y la hora). La app lee la de su cliente.
+GRANT INSERT (cliente_id, actor_id, accion, detalle) ON TABLE auditoria TO vs010_app, vs010_agente;
+GRANT SELECT ON TABLE auditoria TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_entrar_cliente(uuid, uuid) TO vs010_app;
+
+-- Parámetros: solo se insertan versiones nuevas. El agente solo los lee.
+GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;
+GRANT INSERT (cliente_id, clave, valor, version, autor_id, motivo) ON TABLE parametro TO vs010_app;
+
+-- Llaves: la app y el agente solo leen la de su cliente.
+GRANT SELECT ON TABLE llave_cliente TO vs010_app, vs010_agente;
+-- La baja: el dueño se limita a las columnas que cambia. Puede volver a concedérselo, así que frena un error, no a
+-- quien tenga su clave. Una migración que rellene otras columnas de estas tablas tendrá que concederlo y quitarlo.
+REVOKE UPDATE ON TABLE cliente, llave_cliente FROM vs010_migrador;
+GRANT UPDATE (estado, baja_en) ON TABLE cliente TO vs010_migrador;
+GRANT UPDATE (sobre, destruida_en) ON TABLE llave_cliente TO vs010_migrador;
+
 COMMIT;

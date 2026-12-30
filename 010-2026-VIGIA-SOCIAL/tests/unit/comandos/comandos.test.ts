@@ -1,0 +1,136 @@
+/** Alta y baja con una transacción falsa. Contra la base real: tests/integracion/comandos.test.ts. */
+import { randomBytes } from "node:crypto";
+import { describe, expect, test, vi } from "vitest";
+import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
+import { leerArgumentos } from "@/comandos/argumentos";
+import { bajaEnTransaccion } from "@/comandos/baja";
+
+const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
+const CLIENTE = uuidDe("c");
+const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
+const DATOS: DatosDeAlta = { nombre: "Cliente Ficticio", correo: "ejecutivo@ejemplo.example", rol: "ejecutivo" };
+const MIGRADOR = { actual: "vs010_migrador", rolsuper: false, rolbypassrls: false };
+
+type Guion = { rol?: object; correoExiste?: boolean; vivas?: number; clientes?: number; destruidas?: number };
+
+function transaccionFalsa({ rol = MIGRADOR, correoExiste = false, vivas = 1, clientes = 1, destruidas = vivas }: Guion = {}) {
+  const sentencias: string[] = [];
+  const texto = (partes: TemplateStringsArray) => partes.join("?").replace(/\s+/g, " ").trim();
+  const tx = {
+    $queryRaw: vi.fn(async (partes: TemplateStringsArray) => {
+      const sql = texto(partes);
+      if (sql.includes("pg_roles")) return [rol];
+      if (sql.includes("FROM usuario")) return correoExiste ? [{ uno: 1 }] : [];
+      return [{ vivas }];
+    }),
+    $executeRaw: vi.fn(async (partes: TemplateStringsArray) => {
+      const sql = texto(partes);
+      sentencias.push(sql);
+      if (sql.startsWith("UPDATE cliente")) return clientes;
+      return sql.startsWith("UPDATE llave_cliente") ? destruidas : 1;
+    }),
+  };
+  const tablas = () => sentencias.map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
+  return { tx: tx as never, sentencias, tablas };
+}
+
+const OTROS_ROLES = [
+  ["la app", { ...MIGRADOR, actual: "vs010_app" }],
+  ["un superusuario", { actual: "vigia_dev", rolsuper: true, rolbypassrls: true }],
+  ["un migrador con BYPASSRLS", { ...MIGRADOR, rolbypassrls: true }],
+  ["un migrador superusuario", { ...MIGRADOR, rolsuper: true }],
+] as const;
+
+describe("alta", () => {
+  test("crea cliente, llave, usuario y relación, y audita cada alta", async () => {
+    const { tx, tablas } = transaccionFalsa();
+    const { clienteId, usuarioId } = await altaEnTransaccion(tx, DATOS, llavero);
+    expect(clienteId).not.toBe(usuarioId);
+    expect(tablas()).toEqual(["cliente", "llave_cliente", "usuario", "usuario_cliente", "auditoria", "auditoria"]);
+  });
+
+  test("con administrador, además lo inscribe y lo audita", async () => {
+    const { tx, tablas } = transaccionFalsa();
+    await altaEnTransaccion(tx, { ...DATOS, administrador: true }, llavero);
+    expect(tablas()).toEqual([
+      "cliente", "llave_cliente", "usuario", "usuario_cliente", "administrador_idc", "auditoria", "auditoria", "auditoria",
+    ]);
+  });
+
+  test.each([
+    ["nombre vacío", { nombre: "  " }, /nombre/],
+    ["nombre largo", { nombre: "x".repeat(121) }, /nombre/],
+    ["correo sin arroba", { correo: "ejemplo.example" }, /correo/],
+    ["correo con espacio", { correo: "a b@ejemplo.example" }, /correo/],
+    ["rol vacío", { rol: "" }, /rol/],
+  ])("con %s no escribe nada", async (_caso, cambio, motivo) => {
+    const { tx, sentencias } = transaccionFalsa();
+    await expect(altaEnTransaccion(tx, { ...DATOS, ...cambio }, llavero)).rejects.toThrow(motivo);
+    expect(sentencias).toEqual([]);
+  });
+
+  test("con un correo que ya existe responde en genérico y no escribe", async () => {
+    const { tx, sentencias } = transaccionFalsa({ correoExiste: true });
+    await expect(altaEnTransaccion(tx, DATOS, llavero)).rejects.toThrow(/^No se pudo dar el alta\.$/);
+    expect(sentencias).toEqual([]);
+  });
+
+  test.each(OTROS_ROLES)("se niega conectado como %s", async (_caso, rol) => {
+    const { tx, sentencias } = transaccionFalsa({ rol });
+    await expect(altaEnTransaccion(tx, DATOS, llavero)).rejects.toThrow(/vs010_migrador/);
+    expect(sentencias).toEqual([]);
+  });
+});
+
+describe("baja", () => {
+  test("marca el cliente, destruye todas sus llaves vivas y audita", async () => {
+    const { tx, tablas, sentencias } = transaccionFalsa({ vivas: 2 });
+    expect(await bajaEnTransaccion(tx, CLIENTE)).toEqual({ llavesDestruidas: 2 });
+    expect(tablas()).toEqual(["cliente", "llave_cliente", "auditoria"]);
+    expect(sentencias[1]).toContain("SET sobre = NULL");
+  });
+
+  test.each([
+    ["no hay un cliente activo con ese id", { clientes: 0 }, /cliente activo/],
+    ["no se ve ninguna llave viva", { vivas: 0 }, /llave/],
+    ["queda una llave sin destruir", { vivas: 2, destruidas: 1 }, /llave/],
+  ] as const)("falla si %s, y no audita", async (_caso, guion, motivo) => {
+    const { tx, tablas } = transaccionFalsa(guion);
+    await expect(bajaEnTransaccion(tx, CLIENTE)).rejects.toThrow(motivo);
+    expect(tablas()).not.toContain("auditoria");
+  });
+
+  test("con un id que no es uuid no toca la base", async () => {
+    const { tx, sentencias } = transaccionFalsa();
+    await expect(bajaEnTransaccion(tx, "todos")).rejects.toThrow(/uuid/);
+    expect(sentencias).toEqual([]);
+  });
+
+  test.each(OTROS_ROLES)("se niega conectado como %s", async (_caso, rol) => {
+    const { tx, sentencias } = transaccionFalsa({ rol });
+    await expect(bajaEnTransaccion(tx, CLIENTE)).rejects.toThrow(/vs010_migrador/);
+    expect(sentencias).toEqual([]);
+  });
+});
+
+describe("argumentos", () => {
+  const ALTA = ["alta", "--nombre", "Cliente Ficticio", "--correo", "ejecutivo@ejemplo.example", "--rol", "ejecutivo"];
+
+  test("alta y baja", () => {
+    expect(leerArgumentos(ALTA)).toEqual({ comando: "alta", datos: { ...DATOS, administrador: false } });
+    expect(leerArgumentos([...ALTA, "--administrador-idc"])).toMatchObject({ datos: { administrador: true } });
+    expect(leerArgumentos(["baja", "--cliente", CLIENTE])).toEqual({ comando: "baja", clienteId: CLIENTE });
+  });
+
+  test.each([
+    [[]],
+    [["borrar"]],
+    [["alta"]],
+    [["baja"]],
+    [[...ALTA, "--clave", "x"]],
+    [[...ALTA, "sobra"]],
+    [["baja", "--cliente", CLIENTE, "--administrador-idc"]],
+  ])("rechaza %o con la forma de uso", (argumentos) => {
+    expect(() => leerArgumentos(argumentos)).toThrow(/Uso:/);
+  });
+});

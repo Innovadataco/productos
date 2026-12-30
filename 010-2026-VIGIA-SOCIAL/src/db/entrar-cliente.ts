@@ -1,0 +1,20 @@
+/**
+ * Entrada de un usuario a un cliente: miembro, o administrador de IDC (entonces queda auditada). Corre y CONFIRMA en
+ * su propia transacción; el trabajo va después, en `conCliente`. Así un ROLLBACK del trabajo no borra la huella.
+ * No se llama desde dentro de otra transacción.
+ */
+import type { PrismaClient } from "@prisma/client";
+import { exigirUuid } from "@/validacion/uuid";
+import { obtenerPrisma } from "./prisma";
+
+export async function entrarCliente(
+  clienteId: string,
+  usuarioId: string,
+  db?: Pick<PrismaClient, "$transaction">,
+): Promise<void> {
+  exigirUuid(clienteId, "cliente");
+  exigirUuid(usuarioId, "usuario");
+  await (db ?? obtenerPrisma()).$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT public.vs010_entrar_cliente(${clienteId}::uuid, ${usuarioId}::uuid)`;
+  });
+}

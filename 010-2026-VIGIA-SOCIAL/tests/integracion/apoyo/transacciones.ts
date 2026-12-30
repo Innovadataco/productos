@@ -25,7 +25,7 @@ export async function sinDejarRastro<T>(
 /** Dentro de una transacción del superusuario: desde aquí las políticas y los permisos son los del rol. */
 export async function pasarARol(
   tx: Prisma.TransactionClient,
-  rol: "vs010_app" | "vs010_agente",
+  rol: "vs010_app" | "vs010_agente" | "vs010_migrador",
   actual: { cliente?: string; usuario?: string } = {},
 ): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL ROLE ${rol}`);

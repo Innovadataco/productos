@@ -5,10 +5,12 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  disparadores,
   funcionesDefiner,
   objetosNoAdmitidos,
   permisosAPublic,
   permisosDeLaAppYElAgente,
+  permisosPorColumna,
   politicas,
   problemasDeTablas,
 } from "./apoyo/catalogo";
@@ -30,9 +32,19 @@ const USUARIO_ACTUAL = "( SELECT vs010_usuario_actual() AS vs010_usuario_actual)
 const POLITICAS = [
   "administrador_idc | administrador_idc_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "administrador_idc | administrador_idc_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
+  `auditoria | auditoria_inquilino_alta | PERMISSIVE | INSERT | vs010_agente,vs010_app | CHECK (cliente_id = ${CLIENTE_ACTUAL})`,
+  `auditoria | auditoria_inquilino_lee | PERMISSIVE | SELECT | vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
+  "auditoria | auditoria_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   `cliente | cliente_del_inquilino | PERMISSIVE | ALL | vs010_agente,vs010_app | USING (id = ${CLIENTE_ACTUAL}) | CHECK (id = ${CLIENTE_ACTUAL})`,
   "cliente | cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
+  "cliente | cliente_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
   "cliente | cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
+  `llave_cliente | llave_cliente_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
+  "llave_cliente | llave_cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
+  "llave_cliente | llave_cliente_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
+  "llave_cliente | llave_cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
+  `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK (cliente_id = ${CLIENTE_ACTUAL})`,
+  `parametro | parametro_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "usuario | usuario_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "usuario | usuario_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
   "usuario | usuario_propio | PERMISSIVE | SELECT | vs010_app | USING (id = vs010_usuario_actual())",
@@ -42,17 +54,47 @@ const POLITICAS = [
   `usuario_cliente | usuario_cliente_propias | PERMISSIVE | SELECT | vs010_app | USING (usuario_id = ${USUARIO_ACTUAL})`,
 ];
 
-const FUNCIONES_DEFINER = ["vs010_clientes_activos | vs010_migrador | search_path=pg_catalog, pg_temp"];
+const FUNCIONES_DEFINER = [
+  "vs010_clientes_activos | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_entrar_cliente | vs010_migrador | search_path=pg_catalog, pg_temp",
+];
 
 const PERMISOS = [
   "vs010_agente EXECUTE vs010_cliente_actual",
   "vs010_agente EXECUTE vs010_clientes_activos",
+  "vs010_agente INSERT de columnas auditoria",
+  "vs010_agente SELECT llave_cliente",
+  "vs010_agente SELECT parametro",
   "vs010_app EXECUTE vs010_cliente_actual",
+  "vs010_app EXECUTE vs010_entrar_cliente",
   "vs010_app EXECUTE vs010_usuario_actual",
+  "vs010_app INSERT de columnas auditoria",
+  "vs010_app INSERT de columnas parametro",
   "vs010_app INSERT usuario_cliente",
+  "vs010_app SELECT auditoria",
   "vs010_app SELECT cliente",
+  "vs010_app SELECT llave_cliente",
+  "vs010_app SELECT parametro",
   "vs010_app SELECT usuario",
   "vs010_app SELECT usuario_cliente",
+];
+
+const PERMISOS_POR_COLUMNA = [
+  "vs010_agente INSERT auditoria (accion, actor_id, cliente_id, detalle)",
+  "vs010_app INSERT auditoria (accion, actor_id, cliente_id, detalle)",
+  "vs010_app INSERT parametro (autor_id, clave, cliente_id, motivo, valor, version)",
+  "vs010_migrador UPDATE cliente (baja_en, estado)",
+  "vs010_migrador UPDATE llave_cliente (destruida_en, sobre)",
+];
+
+/** tabla | disparador | estado | cuándo */
+const DISPARADORES = [
+  "auditoria | auditoria_sin_cambios | O | BEFORE DELETE OR UPDATE FOR EACH STATEMENT",
+  "auditoria | auditoria_sin_vaciado | O | BEFORE TRUNCATE FOR EACH STATEMENT",
+  "cliente | cliente_baja_sin_vuelta | O | BEFORE UPDATE FOR EACH ROW",
+  "llave_cliente | llave_cliente_sin_revivir | O | BEFORE UPDATE FOR EACH ROW",
+  "parametro | parametro_sin_cambios | O | BEFORE DELETE OR UPDATE FOR EACH STATEMENT",
+  "parametro | parametro_sin_vaciado | O | BEFORE TRUNCATE FOR EACH STATEMENT",
 ];
 
 let arranque: PrismaClient;
@@ -82,6 +124,14 @@ describe("catálogo", () => {
     expect(await funcionesDefiner(arranque)).toEqual(FUNCIONES_DEFINER);
   });
 
+  test("los permisos por columna son exactamente estos", async () => {
+    expect(await permisosPorColumna(arranque)).toEqual(PERMISOS_POR_COLUMNA);
+  });
+
+  test("los disparadores están presentes y habilitados", async () => {
+    expect(await disparadores(arranque)).toEqual(DISPARADORES);
+  });
+
   test("PUBLIC no tiene permisos en tablas, columnas ni funciones", async () => {
     expect(await permisosAPublic(arranque)).toEqual([]);
   });
@@ -109,6 +159,13 @@ describe("mutaciones que el catálogo debe ver", () => {
       problemasDeTablas(tx, SIN_CLIENTE_ID),
     );
     expect(problemas).toEqual(["intrusa no tiene cliente_id ni está en la lista cerrada"]);
+  });
+
+  test("un disparador deshabilitado", async () => {
+    const vistos = await sinDejarRastro(arranque, "ALTER TABLE auditoria DISABLE TRIGGER auditoria_sin_vaciado", disparadores);
+    expect(vistos.filter((d) => !DISPARADORES.includes(d))).toEqual([
+      "auditoria | auditoria_sin_vaciado | D | BEFORE TRUNCATE FOR EACH STATEMENT",
+    ]);
   });
 
   test("una política permisiva de más", async () => {

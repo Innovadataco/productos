@@ -7,6 +7,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conCliente } from "@/db/con-cliente";
 import { conectar } from "./apoyo/conexiones";
+import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -30,19 +31,13 @@ let migrador: PrismaClient;
 let app: PrismaClient;
 let agente: PrismaClient;
 
-async function vaciar(): Promise<void> {
-  for (const tabla of ["usuario_cliente", "administrador_idc", "usuario", "cliente"]) {
-    await arranque.$executeRawUnsafe(`DELETE FROM ${tabla}`);
-  }
-}
-
 beforeAll(async () => {
   arranque = conectar("ARRANQUE");
   migrador = conectar("MIGRADOR");
   // Una sola conexión: lo que sigue a una transacción reutiliza la misma sesión.
   app = conectar("APP", 1);
   agente = conectar("AGENTE", 1);
-  await vaciar();
+  await vaciarBase(arranque);
   // Los datos los crea el migrador, como harán los comandos de alta.
   for (const sentencia of [
     `INSERT INTO cliente (id, nombre) VALUES ('${CLIENTE_A}', 'Cliente Ficticio A'), ('${CLIENTE_B}', 'Cliente Ficticio B')`,
@@ -58,7 +53,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await vaciar();
+  await vaciarBase(arranque);
   await Promise.all([arranque, migrador, app, agente].map((db) => db?.$disconnect()));
 });
 

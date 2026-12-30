@@ -20,6 +20,8 @@ export default defineConfig({
         // Entrada del proceso: solo cablea `process`; la prueba el proceso real (tests/unit/agente/proceso.test.ts),
         // que corre en otro proceso y v8 no lo mide.
         "src/agente/principal.ts",
+        // Entrada de los comandos: la prueba el proceso real (tests/integracion/comandos.test.ts).
+        "src/comandos/principal.ts",
         // Marcado estático sin lógica; lo verifica `next build`.
         "src/app/layout.tsx",
         "src/app/page.tsx",

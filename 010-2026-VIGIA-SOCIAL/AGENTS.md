@@ -2,7 +2,7 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1) y la base mínima con sus roles (PR 2, en construcción): `cliente`, `usuario`, `administrador_idc` y `usuario_cliente`, más la envoltura `conCliente`. La web y el agente todavía no la usan. Sin login y sin conexión a X, Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1) y la base mínima con sus roles (PR 2, en construcción): `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, la envoltura `conCliente` y los comandos de alta y baja. La web y el agente todavía no usan la base. Sin login y sin conexión a X, Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
@@ -25,6 +25,8 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run db:up` | Levanta `vs-010-db` (PostgreSQL 16, `127.0.0.1:5440`, tope 384 MiB) y espera a que esté sano |
 | `npm run db:down` | Detiene `vs-010-db`; no borra el contenedor ni el volumen |
 | `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra nada y se puede repetir |
+| `npm run cliente:alta -- --nombre <n> --correo <c> --rol <r> [--administrador-idc]` | Alta de un cliente (ver «Alta y baja») |
+| `npm run cliente:baja -- --cliente <id>` | Baja de un cliente: **destruye su llave; no se deshace** |
 | `npm run db:generate` | Genera el cliente de Prisma; va antes de `typecheck` y de la integración |
 | `npm run test:integracion` | **Borra y recrea** la base de pruebas, la prepara como `db:preparar` y corre `tests/integracion/`. No cambia las claves de los roles. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
 | `npm run test:candados` | Candado de datos reales, su prueba por mutación y la prueba de `si-hay-prisma.sh` |
@@ -54,9 +56,9 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 | Rol | Para qué | Puede |
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente y los comandos nunca se conectan con él |
-| `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios y (más adelante) altas y bajas | Lo que sus políticas permiten; con `FORCE` también queda filtrado |
-| `vs010_app` | La web | `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya) y `usuario_cliente` (las del cliente activo y las propias); `INSERT` en `usuario_cliente`, solo en el cliente activo. Nada en `administrador_idc` |
-| `vs010_agente` | El agente | Ninguna tabla. Solo `vs010_clientes_activos()`, que devuelve los ids de los clientes activos |
+| `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas y bajas | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja |
+| `vs010_app` | La web | `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya) y `usuario_cliente` (las del cliente activo y las propias); `INSERT` en `usuario_cliente`, solo en el cliente activo. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_entrar_cliente()`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
+| `vs010_agente` | El agente | `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario` ni `usuario_cliente` |
 
 - **Regla de los roles:** los tres son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; la app y el agente no son dueños de nada. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
 - Toda tabla nueva lleva `ENABLE` y `FORCE ROW LEVEL SECURITY` y su política en la migración, y su `GRANT` mínimo en `prisma/privilegios.sql` (idempotente; lo corre `vs010_migrador` después de cada `migrate deploy`). Las funciones nuevas no las ejecuta nadie sin un `GRANT`.
@@ -65,6 +67,28 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - **Usuario activo:** `app.usuario_id`, leído solo en `vs010_usuario_actual()`, tiene el mismo límite que `app.cliente_id`: la app lo fija, así que protege contra un olvido, no contra una app comprometida. Ver las propias relaciones no permite inscribirse en otro cliente.
 - **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC) y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER` y de permisos: toda tabla, política o permiso nuevo se declara allí.
 - **`cliente.nombre`** (1 a 120 caracteres): es la identidad del inquilino que el admin necesita antes de que exista cualquier parámetro, y no es un valor operativo de ADR_004. En el repo, solo nombres inventados.
+
+### Auditoría y entrada del administrador de IDC
+- `auditoria` es **de solo inserción**: la app y el agente no tienen `UPDATE`, `DELETE` ni `TRUNCATE`, y dos disparadores por sentencia los rechazan también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
+- La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada (`ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN`, `BAJA_CLIENTE`): una nueva va por migración. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
+- La app puede escribir filas de su cliente con cualquier actor y acción de la lista: el mismo límite que `app.cliente_id`.
+- **Entrada a un cliente:** `entrarCliente(cliente, usuario)` (`src/db/entrar-cliente.ts`) llama a `vs010_entrar_cliente()`, que comprueba que el usuario esté activo y sea miembro o administrador de IDC; si es administrador y no miembro, deja `ENTRADA_ADMIN`. **Dos transacciones, a propósito:** la entrada se confirma en la primera y el trabajo va en `conCliente`, en la segunda; así un `ROLLBACK` no borra la huella. No se llama a la función dentro de `conCliente`. La función no fija el cliente ni obliga a llamarla: quien arme el login (PR 3) la usa antes de `conCliente`.
+
+### Parámetros
+- Precedencia (ADR_004): **base > variable de entorno > omisión documentada**. El que manda se valida; si no vale, hay error, no se pasa al siguiente.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`) y `retencion_texto_horas` (72), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
+- `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
+
+### Llaves por cliente
+- Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>` en los datos.
+- La maestra va por entorno: `VIGIA_CLAVE_MAESTRA_ACTIVA=v<n>` y `VIGIA_CLAVE_MAESTRA_V<n>` (32 bytes en base64). No tiene omisión y nunca se escribe en el repo. **Perderla deja ilegibles todos los datos.** Rotar la maestra o las llaves de cliente todavía no tiene comando.
+- La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta. Ni la llave destruida revive ni la baja se revierte (disparadores).
+
+### Alta y baja
+- Se conectan **como `vs010_migrador`** con `VIGIA_URL_MIGRADOR`; con la app o un superusuario se niegan. Cada uno es una sola transacción y queda auditado.
+- El alta crea el cliente, su llave v1, su primer usuario (sin clave: el login llega en el PR 3), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
+- La baja exige exactamente 1 cliente activo y destruir todas las llaves vivas (al menos una): con seguridad por fila, una política que falte da 0 filas sin error.
+- Los comandos imprimen solo ids. En el repo, solo nombres inventados y correos `.example`.
 
 ### Base de desarrollo
 ```
@@ -105,6 +129,7 @@ npm run db:preparar
 - Cambios a mano en la base de producción.
 
 ---
+> v0.7 · 2026-12-30 · Desarrollo Vigía · PR 2, S4, S5 y S6: auditoría y entrada del administrador, parámetros, llaves por cliente y comandos de alta y baja
 > v0.6 · 2026-12-30 · Desarrollo Vigía · PR 2, S1b: un solo script prepara las bases, claves por entorno sin rotación y base de desarrollo con roles
 > v0.5 · 2026-12-30 · Desarrollo Vigía · PR 2, S2 y S3: usuarios y relación con clientes, envoltura `conCliente`, aislamiento y catálogo probados
 > v0.4 · 2026-12-30 · Desarrollo Vigía · PR 2, S0 y S1: base local, roles, integración y comandos nuevos

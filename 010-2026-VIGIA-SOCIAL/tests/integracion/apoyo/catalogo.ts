@@ -118,3 +118,27 @@ export const permisosDeLaAppYElAgente = (db: Consulta) =>
      WHERE n.nspname = 'public' AND has_function_privilege(rol, p.oid, 'EXECUTE')
      ORDER BY 1`,
   );
+
+/** Los disparadores propios (no los de las llaves foráneas), con su estado: «O» es habilitado. */
+export const disparadores = (db: Consulta) =>
+  textos(
+    db,
+    `SELECT concat_ws(' | ', c.relname::text, t.tgname::text, t.tgenabled::text,
+                      regexp_replace(pg_get_triggerdef(t.oid), '^CREATE TRIGGER \\S+ (.*?) ON .*?(FOR EACH \\S+) .*$', '\\1 \\2')) AS texto
+     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND NOT t.tgisinternal
+     ORDER BY c.relname::text COLLATE "C", t.tgname::text COLLATE "C"`,
+  );
+
+/** Los permisos concedidos columna por columna, con sus columnas, también los del migrador. */
+export const permisosPorColumna = (db: Consulta) =>
+  textos(
+    db,
+    `SELECT a.grantee::regrole::text || ' ' || a.privilege_type || ' ' || c.relname::text || ' (' ||
+            string_agg(t.attname::text, ', ' ORDER BY t.attname::text) || ')' AS texto
+     FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace,
+          aclexplode(t.attacl) a
+     WHERE n.nspname = 'public'
+     GROUP BY a.grantee, a.privilege_type, c.relname
+     ORDER BY 1`,
+  );

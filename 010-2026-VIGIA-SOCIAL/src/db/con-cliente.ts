@@ -8,6 +8,7 @@
  * la transacción recibida, nunca otro cliente de Prisma.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { exigirUuid } from "@/validacion/uuid";
 import { obtenerPrisma } from "./prisma";
 
 /** La transacción que reciben las funciones. Fuera de src/db se usa este tipo, no el de Prisma. */
@@ -19,17 +20,12 @@ export const ESPERA_MAXIMA_MS = 2 * MS_POR_SEGUNDO;
 /** Cuánto puede durar la transacción: son cortas. */
 export const PLAZO_TRANSACCION_MS = 5 * MS_POR_SEGUNDO;
 
-const FORMA_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export async function conCliente<T>(
   clienteId: string,
   fn: (tx: Transaccion) => Promise<T>,
   db?: Pick<PrismaClient, "$transaction">,
 ): Promise<T> {
-  // El valor no se repite en el mensaje: puede venir de fuera.
-  if (typeof clienteId !== "string" || !FORMA_UUID.test(clienteId)) {
-    throw new Error("El id de cliente no es un uuid.");
-  }
+  exigirUuid(clienteId, "cliente");
   return (db ?? obtenerPrisma()).$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.cliente_id', ${clienteId}::text, true)`;
