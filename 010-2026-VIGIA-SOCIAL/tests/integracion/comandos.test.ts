@@ -332,6 +332,36 @@ describe("un nombre de cliente sin caracteres de control", () => {
   });
 });
 
+describe("un nombre de cliente sin separadores de línea ni controles de dirección", () => {
+  const PROHIBIDOS = [
+    "\u2028", "\u2029", "\u200E", "\u200F", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E",
+    "\u2066", "\u2067", "\u2068", "\u2069",
+  ];
+  const nombrar = (caracter: string): string => `INSERT INTO cliente (nombre) VALUES ('Cliente${caracter}Ficticio')`;
+  const probar = (caracter: string, mutaciones: string[] = []) =>
+    sinDejarRastro(arranque, mutaciones, (tx) => intentar(tx, nombrar(caracter)));
+
+  test.each(PROHIBIDOS)("la base rechaza el carácter %j", async (caracter) => {
+    expect((await probar(caracter)).error).toMatch(/cliente_nombre_sin_direccion/);
+  });
+
+  test("las letras con tilde y los vecinos de esos rangos sí entran", async () => {
+    for (const caracter of ["ñ", "\u2027", "\u202F", "\u2065", "\u206A", "\u200D"]) {
+      expect((await probar(caracter)).filas).toBe(1);
+    }
+  });
+
+  test.each(["\u202E", "\u2028"])("el comando rechaza %j y no escribe nada", async (caracter) => {
+    await expect(alta({ ...datos("a"), nombre: `Cliente${caracter}Ficticio` })).rejects.toThrow(/dirección del texto/);
+    expect(await contenido()).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  test.each(["\u202E", "\u2028"])("mutación: sin el CHECK, la base admite %j", async (caracter) => {
+    const sinCheck = "ALTER TABLE cliente DROP CONSTRAINT IF EXISTS cliente_nombre_sin_direccion";
+    expect((await probar(caracter, [sinCheck])).filas).toBe(1);
+  });
+});
+
 describe("por línea de comandos", () => {
   const PLAZO_MS = 3 * 1e4;
   const correr = (argumentos: string[], url = urlAnterior) =>

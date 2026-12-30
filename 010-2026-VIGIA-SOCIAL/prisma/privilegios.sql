@@ -36,6 +36,8 @@ GRANT EXECUTE ON FUNCTION vs010_entrar_cliente(uuid, uuid) TO vs010_app;
 -- Parámetros: solo se insertan versiones nuevas. El agente solo los lee.
 GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;
 GRANT INSERT (cliente_id, clave, valor, version, autor_id, motivo) ON TABLE parametro TO vs010_app;
+-- La evalúa la política de alta: el autor es miembro del cliente actual o administrador de IDC.
+GRANT EXECUTE ON FUNCTION vs010_autor_habilitado() TO vs010_app;
 
 -- Llaves: la app y el agente solo leen la de su cliente.
 GRANT SELECT ON TABLE llave_cliente TO vs010_app, vs010_agente;

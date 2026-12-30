@@ -22,10 +22,14 @@ function baseFalsa() {
 }
 
 describe("entrarCliente", () => {
-  test("llama a la función en su propia transacción y vuelve cuando ya está confirmada", async () => {
+  test("fija el usuario solo para su propia transacción, llama a la función y vuelve cuando ya está confirmada", async () => {
     const { pasos, db } = baseFalsa();
     await entrarCliente(CLIENTE, USUARIO, db);
-    expect(pasos).toEqual([`SELECT public.vs010_entrar_cliente(?::uuid, ?::uuid) <- ${CLIENTE},${USUARIO}`, "COMMIT"]);
+    expect(pasos).toEqual([
+      `SELECT set_config('app.usuario_id', ?::text, true) <- ${USUARIO}`,
+      `SELECT public.vs010_entrar_cliente(?::uuid, ?::uuid) <- ${CLIENTE},${USUARIO}`,
+      "COMMIT",
+    ]);
   });
 
   test.each([

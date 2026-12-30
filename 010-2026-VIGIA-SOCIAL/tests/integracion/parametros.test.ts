@@ -15,6 +15,8 @@ const CLIENTE_A = uuidDe("c");
 const CLIENTE_B = uuidDe("d");
 const AUTOR = uuidDe("f");
 const OTRO_USUARIO = uuidDe("9");
+/** Administrador de IDC que no es miembro de ningún cliente. */
+const ADMIN = uuidDe("8");
 /** El mayor valor de la columna: con él nadie podría escribir la versión siguiente. */
 const VERSION_MAXIMA = 2 ** 31 - 1;
 /** Las restricciones de la tabla se prueban sin el disparador, que si no frena antes. */
@@ -36,7 +38,12 @@ beforeEach(async () => {
   await vaciarBase(arranque);
   for (const sentencia of [
     `INSERT INTO cliente (id, nombre) VALUES ('${CLIENTE_A}', 'Cliente Ficticio A'), ('${CLIENTE_B}', 'Cliente Ficticio B')`,
-    `INSERT INTO usuario (id, correo) VALUES ('${AUTOR}', 'autor@ejemplo.example'), ('${OTRO_USUARIO}', 'otro@ejemplo.example')`,
+    `INSERT INTO usuario (id, correo) VALUES ('${AUTOR}', 'autor@ejemplo.example'), ('${OTRO_USUARIO}', 'otro@ejemplo.example'), ('${ADMIN}', 'admin@ejemplo.example')`,
+    `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
+    // AUTOR es miembro de los dos clientes; OTRO_USUARIO, solo de B.
+    `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol)
+     VALUES ('${CLIENTE_A}', '${AUTOR}', 'ejecutivo'), ('${CLIENTE_B}', '${AUTOR}', 'ejecutivo'),
+            ('${CLIENTE_B}', '${OTRO_USUARIO}', 'ejecutivo')`,
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -137,6 +144,33 @@ describe("autor", () => {
       "CREATE POLICY parametro_inquilino_alta ON parametro FOR INSERT TO vs010_app WITH CHECK (cliente_id = vs010_cliente_actual())",
     ];
     expect(await comoApp(alta(CLIENTE_A, 1), mutacion, OTRO_USUARIO)).toBe("");
+  });
+});
+
+describe("quién puede ser autor", () => {
+  const firmadaPor = (autor: string): string => alta(CLIENTE_A, 1).replace(AUTOR, autor);
+
+  test("un usuario de otro cliente, aun fijado como activo, no firma", async () => {
+    expect(await comoApp(firmadaPor(OTRO_USUARIO), [], OTRO_USUARIO)).toMatch(/row-level security/);
+  });
+
+  test("un administrador de IDC que no es miembro sí firma", async () => {
+    expect(await comoApp(firmadaPor(ADMIN), [], ADMIN)).toBe("");
+  });
+
+  test("escribirParametro con un autor ajeno al cliente falla y no escribe", async () => {
+    const ajeno = { ...cambio(CLIENTE_A, 9), autorId: OTRO_USUARIO };
+    await expect(conCliente(CLIENTE_A, (tx) => escribirParametro(tx, ajeno), app)).rejects.toThrow(/row-level security/);
+    expect(await arranque.parametro.count()).toBe(0);
+  });
+
+  test("mutación: sin exigir que sea del cliente o administrador, el ajeno firma", async () => {
+    const mutacion = [
+      "DROP POLICY parametro_inquilino_alta ON parametro",
+      `CREATE POLICY parametro_inquilino_alta ON parametro FOR INSERT TO vs010_app
+         WITH CHECK (cliente_id = vs010_cliente_actual() AND autor_id = vs010_usuario_actual())`,
+    ];
+    expect(await comoApp(firmadaPor(OTRO_USUARIO), mutacion, OTRO_USUARIO)).toBe("");
   });
 });
 

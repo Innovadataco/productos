@@ -102,6 +102,7 @@ describe("entrada a un cliente", () => {
         arranque,
         [`INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE_A}', '${ADMIN}', 'admin')`, ...mutaciones],
         async (tx) => {
+          await fijarUsuario(tx, ADMIN);
           await tx.$executeRawUnsafe(`SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`);
           return (await tx.auditoria.findMany()).map((h) => h.accion);
         },
@@ -164,11 +165,43 @@ describe("un cliente dado de baja", () => {
     const entrar = `SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`;
     const probar = (mutaciones: string[]) =>
       sinDejarRastro(arranque, [baja, ...mutaciones], async (tx) => {
-        await pasarARol(tx, "vs010_app");
+        await pasarARol(tx, "vs010_app", { usuario: ADMIN });
         return (await intentar(tx, entrar)).error;
       });
     expect(await probar([])).toMatch(/sin derecho a entrar/);
     expect(await probar([sinEstado])).toBe("");
+  });
+});
+
+describe("la entrada es solo del usuario activo", () => {
+  /** La app llama a la función por el admin, con el usuario activo que se diga (o ninguno). */
+  const forjar = (usuario: string | null) =>
+    app.$transaction(async (tx) => {
+      if (usuario !== null) await fijarUsuario(tx, usuario);
+      await tx.$executeRaw`SELECT public.vs010_entrar_cliente(${CLIENTE_A}::uuid, ${ADMIN}::uuid)`;
+    });
+
+  test.each([
+    ["con otro usuario activo", MIEMBRO_DE_A],
+    ["sin usuario activo", null],
+    ["con el usuario activo vacío", ""],
+  ])("%s no hay entrada ni huella", async (_caso, usuario) => {
+    await expect(forjar(usuario)).rejects.toThrow(/sin derecho a entrar/);
+    expect(await huellas()).toEqual([]);
+  });
+
+  test("mutación: sin exigir el usuario activo, la app forja una ENTRADA_ADMIN", async () => {
+    const [funcion] = await arranque.$queryRaw<Array<{ definicion: string }>>`
+      SELECT pg_get_functiondef('public.vs010_entrar_cliente(uuid, uuid)'::regprocedure) AS definicion`;
+    const sinUsuario = funcion!.definicion.replace("p_usuario = public.vs010_usuario_actual()", "true");
+    expect(sinUsuario).not.toBe(funcion!.definicion);
+    const acciones = await sinDejarRastro(arranque, sinUsuario, async (tx) => {
+      await pasarARol(tx, "vs010_app", { usuario: MIEMBRO_DE_A });
+      await tx.$executeRawUnsafe(`SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`);
+      await tx.$executeRawUnsafe("RESET ROLE");
+      return (await tx.auditoria.findMany()).map((h) => h.accion);
+    });
+    expect(acciones).toEqual(["ENTRADA_ADMIN"]);
   });
 });
 
@@ -269,6 +302,7 @@ describe("C2: la huella sobrevive al ROLLBACK", () => {
       conCliente(
         CLIENTE_A,
         async (tx) => {
+          await fijarUsuario(tx, ADMIN);
           await tx.$executeRaw`SELECT vs010_entrar_cliente(${CLIENTE_A}::uuid, ${ADMIN}::uuid)`;
           await trabajo(tx);
         },

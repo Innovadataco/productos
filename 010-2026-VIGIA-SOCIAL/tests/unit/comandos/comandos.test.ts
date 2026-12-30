@@ -67,10 +67,28 @@ describe("alta", () => {
     ["rol vacío", { rol: "" }, /rol/],
     ["un tabulador en el nombre", { nombre: "Cliente\tFicticio" }, /caracteres de control/],
     ["un carácter de control alto en el nombre", { nombre: "Cliente\x85Ficticio" }, /caracteres de control/],
+    ["un control de dirección en el nombre", { nombre: "Cliente\u202EFicticio" }, /dirección del texto/],
+    ["un separador de línea en el nombre", { nombre: "Cliente\u2028Ficticio" }, /dirección del texto/],
+    ["un salto de línea en el rol", { rol: "eje\ncutivo" }, /rol.*dirección del texto/],
+    ["un control de dirección en el rol", { rol: "eje\u202Ecutivo" }, /rol.*dirección del texto/],
+    ["un aislante de dirección en el rol", { rol: "eje\u2066cutivo" }, /rol.*dirección del texto/],
+    ["un rol largo", { rol: "r".repeat(41) }, /rol.*40/],
+    ["un control de dirección en el correo", { correo: "a\u202Eb@ejemplo.example" }, /correo/],
+    ["una marca de dirección en el correo", { correo: "a\u200Fb@ejemplo.example" }, /correo/],
+    ["un carácter nulo en el correo", { correo: "a\x00b@ejemplo.example" }, /correo/],
+    ["un correo largo", { correo: `${"a".repeat(255)}@ejemplo.example` }, /correo/],
   ])("con %s no escribe nada", async (_caso, cambio, motivo) => {
     const { tx, sentencias } = transaccionFalsa();
     await expect(altaEnTransaccion(tx, { ...DATOS, ...cambio }, llavero)).rejects.toThrow(motivo);
     expect(sentencias).toEqual([]);
+  });
+
+  test("un rol de 40 caracteres y un correo de 254 entran", async () => {
+    const { tx, tablas } = transaccionFalsa();
+    const dominio = "@ejemplo.example";
+    const correo = `${"a".repeat(254 - dominio.length)}${dominio}`;
+    await altaEnTransaccion(tx, { ...DATOS, rol: "r".repeat(40), correo }, llavero);
+    expect(tablas()).toContain("usuario_cliente");
   });
 
   test("con un correo que ya existe responde en genérico y no escribe", async () => {

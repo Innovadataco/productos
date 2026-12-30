@@ -46,7 +46,7 @@ const POLITICAS = [
   "llave_cliente | llave_cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "llave_cliente | llave_cliente_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
   "llave_cliente | llave_cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
-  `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (autor_id = ${USUARIO_ACTUAL}))`,
+  `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (autor_id = ${USUARIO_ACTUAL}) AND ( SELECT vs010_autor_habilitado() AS vs010_autor_habilitado))`,
   `parametro | parametro_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "usuario | usuario_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "usuario | usuario_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
@@ -58,6 +58,7 @@ const POLITICAS = [
 ];
 
 const FUNCIONES_DEFINER = [
+  "vs010_autor_habilitado | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_clientes_activos | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_entrar_cliente | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
@@ -68,6 +69,7 @@ const PERMISOS = [
   "vs010_agente INSERT de columnas auditoria",
   "vs010_agente SELECT llave_cliente",
   "vs010_agente SELECT parametro",
+  "vs010_app EXECUTE vs010_autor_habilitado",
   "vs010_app EXECUTE vs010_cliente_actual",
   "vs010_app EXECUTE vs010_entrar_cliente",
   "vs010_app EXECUTE vs010_usuario_actual",
@@ -106,10 +108,11 @@ const DISPARADORES: string[] = [
  * un número largo.
  */
 const HUELLAS: string[] = [
+  "vs010_autor_habilitado | f72-5d3-791-e24-9b5-930-53e-557-6a6-5d9-40",
   "vs010_baja_sin_vuelta | 33a-504-c6f-728-b67-a5d-327-a7b-45e-222-1e",
   "vs010_cliente_actual | 23c-9c0-6c9-6c3-f89-7dd-7aa-104-a58-042-fa",
   "vs010_clientes_activos | d46-569-511-d2c-a2b-023-4c9-be5-32a-9dc-5a",
-  "vs010_entrar_cliente | cf6-841-44e-7c6-2b8-ae9-578-19c-d46-ac3-25",
+  "vs010_entrar_cliente | 882-ef3-a55-949-eb9-3e7-364-894-bc0-e59-e2",
   "vs010_llave_sin_revivir | f50-769-bb8-f72-f8d-f95-da0-d23-63b-3e7-5d",
   "vs010_parametro_version | 688-e3b-5ef-810-3d1-5bf-c12-af6-b8a-775-c7",
   "vs010_solo_insercion | c5f-abf-9a1-baf-69f-53b-be6-92f-069-6ae-ab",
