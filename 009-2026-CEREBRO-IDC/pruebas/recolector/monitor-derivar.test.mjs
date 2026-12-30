@@ -42,7 +42,7 @@ const TABLERO = [
 
 test('sin datos: los seis proyectos de desarrollo en pausa, sin etapa ni linea ahora, contadores en cero (DECIDE y programadas sin dato) y listas vacias', () => {
   const m = derivar();
-  assert.equal(m.esquema, 'monitor-5');
+  assert.equal(m.esquema, 'monitor-6');
   assert.equal(m.tokens, null, 'sin lector de tokens: sin dato, nunca ceros');
   assert.deepEqual(m.proyectos.map((p) => p.id), ['002', '006', '007', '008', '009', '010']);
   for (const p of m.proyectos) {

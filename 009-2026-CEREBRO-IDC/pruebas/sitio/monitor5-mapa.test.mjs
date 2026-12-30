@@ -71,7 +71,7 @@ test('sin antigüedad (hace_min null o etapa sin dato) la etapa se pinta como an
   pintar(d, leer((o) => { o.proyectos[4].etapa.hace_min = null; }));
   assert.equal(dEtapa(d, '009').textContent, 'REVISIÓN · inferido');
   assert.equal(dEtapa(d, '009').classes.has('mv-vieja'), false);
-  pintar(d, leer((o) => { o.proyectos[4].etapa = { valor: null, origen: 'sin_dato', hace_min: null }; }));
+  pintar(d, leer((o) => { o.proyectos[4].etapa = { valor: null, origen: 'sin_dato', hace_min: null }; o.proyectos[4].fase = null; })); // monitor-6: con fase se pinta la fase (monitor6-dueno-fase.test.mjs)
   assert.equal(dEtapa(d, '009').textContent, 'SIN DATO');
   assert.equal(dEtapa(d, '009').classes.has('mv-vieja'), false);
 });

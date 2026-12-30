@@ -4,13 +4,16 @@
  */
 import { elemento } from './dom.mjs';
 import { crearCicloMonitor } from './monitor-ciclo.mjs';
-import { cambios } from './monitor-modelo.mjs';
+import { cambios, MOTIVO_ESQUEMA_DISTINTO } from './monitor-modelo.mjs';
+import { MONITOR_VERSION } from '../esquema/monitor-esquema.mjs';
 import { pintarMonitor, pintarAviso, pintarPausa, pintarPie } from './monitor-pintar.mjs';
 import { pintarLateral } from './monitor-lateral.mjs';
 import { abrirLateral, cerrarLateral, lateralAbierto } from './monitor-panel.mjs';
 import { escribir } from './monitor-dom.mjs';
 
 export const AVISO_LECTURA = 'No se pudo leer el monitor. Se conserva lo último y se reintenta cada 5 s.';
+/** El `monitor.json` leído es de otro esquema (p. ej. el anterior): no se pinta nada suyo y la página se recupera sola con el siguiente que sea del vigente. */
+export const AVISO_ESQUEMA = `Esquema distinto: el monitor leído no es del esquema que esta página entiende (${MONITOR_VERSION}). No se pintan sus datos; se reintenta cada 5 s y se recupera sola.`;
 
 /**
  * @typedef {object} EntornoMonitor
@@ -44,7 +47,7 @@ export function iniciarMonitor({ doc, pedir, unaVez }) {
       pintarAviso(doc, null);
       if (aviso !== '') escribir(elemento(doc, 'mv-vivo'), aviso);
     },
-    alError: () => pintarAviso(doc, AVISO_LECTURA),
+    alError: (motivo) => pintarAviso(doc, motivo === MOTIVO_ESQUEMA_DISTINTO ? AVISO_ESQUEMA : AVISO_LECTURA),
     alPausa: (p) => { pintarPausa(doc, p); const u = ciclo?.ultimo() ?? null; if (u !== null) pintarPie(doc, u, p); },
   });
   const sondeo = ciclo;

@@ -41,7 +41,7 @@ test('la píldora de cada proyecto va en la columna de su etapa: inferido puntea
     assert.equal(fila(d, id).conClase('mv-pil').length, 0, `${id} sin ficha`);
   }
   assert.equal(fila(d, '009').classes.has('mv-tenue'), false);
-  const sinDato = leer((o) => { o.proyectos[4].etapa.origen = 'sin_dato'; });
+  const sinDato = leer((o) => { o.proyectos[4].etapa.origen = 'sin_dato'; o.proyectos[4].fase = null; }); // monitor-6: con fase, la fase sustituye a «SIN DATO» (monitor6-dueno-fase.test.mjs)
   pintar(d, sinDato);
   assert.equal(fila(d, '009').conClase('mv-pil').length, 0);
   assert.equal(fila(d, '009').conClase('mv-sd')[0].textContent, 'SIN DATO');

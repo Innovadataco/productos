@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { ok, falla } from './resultado.mjs';
 
-export const SUBCOMANDOS = Object.freeze(['log', 'ls-tree', 'show', 'rev-parse', 'rev-list', 'status']);
+export const SUBCOMANDOS = Object.freeze(['log', 'ls-tree', 'show', 'rev-parse', 'rev-list', 'status', 'blame']);
 
 /** Tope de tiempo de cada llamada a git. */
 export const TIEMPO_MAXIMO_MS = 20 * 1000;
@@ -21,6 +21,13 @@ const TOPE_SALIDA = 8 * 1024 * 1024;
 
 /** Opciones que escriben archivos, ejecutan programas o cambian de repositorio. */
 const OPCION_PROHIBIDA = /^--(output|ext-diff|textconv|exec-path|git-dir|work-tree|namespace|upload-pack|open-files-in-pager|paginate|no-index)\b/;
+
+/**
+ * `blame` (solo lo usa `fecha-tablero.mjs`): lista BLANCA de opciones. `--porcelain` y `--line-porcelain` son la salida legible por programa; `--no-textconv` impide que git ejecute un
+ * programa de conversion de la configuracion. Cualquier otra opcion (`--contents` y `-S` leen otros archivos, `-L` cambia el rango...) se rechaza sin ejecutar.
+ */
+const OPCIONES_BLAME = new Set(['--porcelain', '--line-porcelain', '--no-textconv', '--']);
+const blameLimpio = (args) => args.slice(1).every((a) => !a.startsWith('-') || OPCIONES_BLAME.has(a));
 
 /** Variables del proceso que se pasan a git; ninguna otra (en especial ninguna `GIT_*` de la sesion). */
 const HEREDADAS = ['PATH', 'HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
@@ -44,7 +51,7 @@ function permitido(repo, args) {
   if (typeof repo !== 'string' || !path.isAbsolute(repo) || repo.includes('\0')) return false;
   if (!Array.isArray(args) || args.length === 0) return false;
   if (!args.every((a) => typeof a === 'string' && !a.includes('\0'))) return false;
-  return SUBCOMANDOS.includes(args[0]) && !args.slice(1).some((a) => OPCION_PROHIBIDA.test(a));
+  return SUBCOMANDOS.includes(args[0]) && !args.slice(1).some((a) => OPCION_PROHIBIDA.test(a)) && (args[0] !== 'blame' || blameLimpio(args));
 }
 
 /**

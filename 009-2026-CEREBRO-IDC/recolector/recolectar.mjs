@@ -23,6 +23,7 @@ import { compuertaMonitor } from './compuerta-monitor.mjs';
 import { crearHistorial } from './historial-monitor.mjs';
 import { crearLimpiaNombre } from './nombre-dueno.mjs';
 import { leerTablero } from './fuente-tablero.mjs';
+import { crearFechadorTablero } from './fecha-tablero.mjs';
 import { crearLectorProgramadas } from './programadas.mjs';
 import { crearSalud008 } from './salud-008.mjs';
 import { crearVersion008 } from './version-008.mjs';
@@ -179,6 +180,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
   const limpiaNombre = crearLimpiaNombre(config.nombreDueno ?? null);
   const historial = crearHistorial({ dir: config.estado, registrar: avisar, limpia: limpiaNombre });
   const programadas = crearLectorProgramadas({ config, registrar: avisar, execFile, rutaPlutil, rutaLaunchctl });
+  // La fecha de cada fila del TABLERO por blame de main de ODIN (monitor-6): se crea una vez por proceso; su memoria (una entrada, por punta de main) vive tanto como las `deps`.
+  const fechasTablero = crearFechadorTablero({ git, repo: repos.odin, registrar: avisar });
   return {
     git,
     leerCommits: crearLectorGit({ git, repos }),
@@ -203,7 +206,7 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     // Monitor de trabajo (despues de la foto): su entrega, su historial, el TABLERO y las programadas opcionales.
     entregarMonitor: (bytes) => entregar({ dir: config.entrega, bytes, nombre: 'monitor.json' }),
     guardarHistorial: historial.guardar,
-    leerTablero: (ahoraMs) => leerTableroOpcional(config, avisar, ahoraMs),
+    leerTablero: (ahoraMs, contexto) => leerTableroOpcional(config, avisar, ahoraMs, fechasTablero, contexto?.punta ?? null),
     leerProgramadas: (ahoraMs) => programadas.leer(ahoraMs),
     leerVersion008: crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }),
     ...(typeof leerTokens === 'function' ? { leerTokens } : {}),
@@ -220,10 +223,13 @@ function crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }) {
 
 const AVISO_TABLERO = 'aviso: tablero no disponible';
 
-/** El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. */
-async function leerTableroOpcional(config, avisar, ahoraMs) {
+/**
+ * El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. La `fecha` de cada fila sale del blame de main de ODIN
+ * (`fecha-tablero.mjs`; `punta` es la de main que la corrida ya leyo, si la hay); si el blame falla, queda la de la celda y el aviso fijo del fechador.
+ */
+async function leerTableroOpcional(config, avisar, ahoraMs, fechasTablero, punta) {
   if (typeof config.tablero !== 'string') return ok([]);
-  const r = await leerTablero({ archivo: config.tablero, ahoraMs });
+  const r = await leerTablero({ archivo: config.tablero, ahoraMs, fechar: (filas, { mtimeMs }) => fechasTablero.fechar(filas, { ahoraMs, mtimeMs, punta }) });
   if (r.ok !== true) avisar(AVISO_TABLERO);
   return r;
 }

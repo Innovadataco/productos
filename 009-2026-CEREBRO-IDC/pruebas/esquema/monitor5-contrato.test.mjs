@@ -1,4 +1,4 @@
-// Contrato `monitor-5` (validador portable): el corte limpio con monitor-4 y un rechazo por cada regla nueva.
+// Contrato `monitor-5` que sigue vigente en `monitor-6` (validador portable): el corte limpio (ahora con monitor-5, ver `monitor6-contrato.test.mjs`) y un rechazo por cada regla nueva.
 // Campos nuevos: contadores.trabajando_roles, proyectos[].hito, proyectos[].version, etapa.hace_min y tokens.ultimos_60_min.
 // Todo parte del fixture inventado del contrato, cambiado en memoria. Datos inventados.
 import test from 'node:test';
@@ -33,8 +33,8 @@ const codigo = (cambio) => {
 /** Cambia la fila del proyecto `id`. */
 const enProyecto = (id, cambio) => (m) => { m.proyectos = m.proyectos.map((p) => (p.id === id ? { ...p, ...cambio(p) } : p)); };
 
-test('monitor-5: la versión del contrato es monitor-5 y las constantes con nombre valen lo acordado', () => {
-  assert.equal(MONITOR_VERSION, 'monitor-5');
+test('monitor-6: la versión del contrato es monitor-6 y las constantes con nombre valen lo acordado', () => {
+  assert.equal(MONITOR_VERSION, 'monitor-6');
   assert.equal(MONITOR_TRABAJANDO_ROLES_MAX, 8);
   assert.ok(MONITOR_TRABAJANDO_ROLES_MAX >= NOMBRES.length, 'el tope de la lista cubre todos los roles visibles');
   assert.equal(ETAPA_VIGENTE_MIN, HORA_MS / MINUTO_MS);
@@ -43,10 +43,10 @@ test('monitor-5: la versión del contrato es monitor-5 y las constantes con nomb
   assert.deepEqual([...LISTAS_MONITOR.nombre_rol], NOMBRES, 'la lista cerrada es la de nombres visibles de NOMBRE_ROL, en su orden');
 });
 
-test('monitor-5: el fixture del contrato pasa tal cual, en las dos copias idénticas, con los campos nuevos coherentes', () => {
+test('monitor-6: el fixture del contrato pasa tal cual, en las dos copias idénticas, con los campos nuevos coherentes', () => {
   const r = validarMonitor(FIXTURE);
   assert.equal(r.ok, true, r.codigo);
-  assert.equal(r.monitor.esquema, 'monitor-5');
+  assert.equal(r.monitor.esquema, 'monitor-6');
   assert.equal(fs.readFileSync(RUTA_SITIO, 'utf8'), FIXTURE, 'las dos copias son idénticas byte a byte');
   assert.equal(md5(fs.readFileSync(RUTA_SITIO)), md5(FIXTURE));
   const m = base();
@@ -63,7 +63,7 @@ test('monitor-5: el fixture del contrato pasa tal cual, en las dos copias idént
 
 test('corte limpio: un monitor.json con esquema monitor-4 se rechaza con ESQUEMA, aunque traiga los campos nuevos', () => {
   assert.equal(codigo((m) => { m.esquema = 'monitor-4'; }), 'ESQUEMA');
-  for (const v of ['monitor-3', 'monitor-2', 'monitor-1', 'monitor-6', 'Monitor-5', 'monitor-5 ']) assert.equal(codigo((m) => { m.esquema = v; }), 'ESQUEMA', v);
+  for (const v of ['monitor-3', 'monitor-2', 'monitor-1', 'monitor-5', 'monitor-7', 'Monitor-6', 'monitor-6 ']) assert.equal(codigo((m) => { m.esquema = v; }), 'ESQUEMA', v);
 });
 
 // ---- contadores.trabajando_roles ----

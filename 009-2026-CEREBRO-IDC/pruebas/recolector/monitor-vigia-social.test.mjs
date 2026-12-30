@@ -1,4 +1,4 @@
-// [010] Vigia Social como proyecto de DESARROLLO del monitor (sigue `monitor-5`): fila con titulo fijo «Vigía Social», estado del TABLERO, etapa SIN_DATO hasta su
+// [010] Vigia Social como proyecto de DESARROLLO del monitor (sigue `monitor-6`): fila con titulo fijo «Vigía Social», estado del TABLERO, etapa SIN_DATO hasta su
 // primer commit en main y despues INTEGRA (sin despliegue). Su carpeta entra por un mapa carpeta -> proyecto SOLO del monitor (`CARPETA_PROYECTO_MONITOR`):
 // `PRODUCTOS` y `CARPETA_PRODUCTO` (la lista de la foto `cerebro-2`) NO se amplian, y la foto no se tumba. Limites declarados: 010 queda fuera de los eventos y del pulso
 // (los eventos de commit exigen un producto de la foto) y su fila no tiene `agentes` ni linea «ahora» (la actividad de sesion se atribuye por la ruta de 002 a 009).
@@ -47,11 +47,11 @@ const tableroCon010 = () => parsearTablero(`${CABECERA}${FILA_TABLERO}`, { ahora
 
 // ---- el esquema y las listas ----
 
-test('el esquema: titulo fijo «Vigía Social», [010] en la lista de proyectos y en la publica, sigue monitor-5 y 010 no tiene despliegue', () => {
+test('el esquema: titulo fijo «Vigía Social», [010] en la lista de proyectos y en la publica, sigue monitor-6 y 010 no tiene despliegue', () => {
   assert.equal(TITULO_FIJO['010'], TITULO);
   assert.deepEqual([...LISTAS_MONITOR.proyecto], ['002', '006', '007', '008', '009', '010']);
   assert.deepEqual([...LISTAS_MONITOR.proyecto_publico], ['002', '006', '007', '009', '010'], 'proyecto_publico: lo de siempre mas 010 (solo 008 queda fuera)');
-  assert.equal(MONITOR_VERSION, 'monitor-5');
+  assert.equal(MONITOR_VERSION, 'monitor-6');
 });
 
 test('la lista de la foto NO se amplia: PRODUCTOS y CARPETA_PRODUCTO no traen 010; el mapa del monitor es aparte y coincide con ellos en los cinco de siempre', () => {

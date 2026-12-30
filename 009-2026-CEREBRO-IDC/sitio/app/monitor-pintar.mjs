@@ -6,8 +6,8 @@
  */
 import { elemento, poner } from './dom.mjs';
 import { ESTADO_ROL, tablaCongelada } from './textos.mjs';
-import { ETAPAS, ESTADOS_PROYECTO, aBogota, alturaPulso, filasRecorrido, haceTexto, nodoEtapa, orbitas, sinClasificar } from './monitor-modelo.mjs';
-import { nuevo, escribir, atributoMv, grupo, marcar, limpiar, CLASE_ESTADO } from './monitor-dom.mjs';
+import { ETAPAS, ESTADOS_PROYECTO, aBogota, alturaPulso, faseSinEtapa, filasRecorrido, haceTexto, nodoEtapa, orbitas, sinClasificar } from './monitor-modelo.mjs';
+import { nuevo, escribir, atributoMv, grupo, marcar, limpiar, pintarLineasExtra, CLASE_ESTADO } from './monitor-dom.mjs';
 import { ETAPA_VIGENTE_MIN } from '../esquema/monitor-esquema.mjs';
 import { pintarBandas } from './monitor-bandas.mjs';
 
@@ -54,7 +54,7 @@ function crearFila(doc, p) {
     dl.appendChild(par);
   }
   for (const x of [ficha, chip, via, dl]) li.appendChild(x);
-  return { li, ficha, cod, nombre, chip, via, relleno, sd, dEtapa, dAhora, pil: null, pilTxt: null };
+  return { li, ficha, cod, nombre, chip, via, relleno, sd, dl, dEtapa, dAhora, extra: {}, pil: null, pilTxt: null };
 }
 
 /** La píldora de la etapa: texto del código y puntos que orbitan. @param {any} doc @param {any} f @param {any} p @param {{clase: string, columna: number}} nodo */
@@ -89,7 +89,7 @@ const etapaVieja = (p) => p.etapa.haceMin !== null && p.etapa.haceMin > ETAPA_VI
 
 /** @param {any} p @param {{clase: string, columna: number, ficha: boolean}} nodo @returns {string} */
 function textoEtapa(p, nodo) {
-  if (!nodo.ficha) return 'SIN DATO';
+  if (!nodo.ficha) return faseSinEtapa(p) ?? TEXTO_SIN_DATO; // la fase va en lugar de «SIN DATO»; no es una etapa del riel (sin ficha)
   return `${(TEXTO_ETAPA.get(p.etapa.valor) ?? RAYA).toUpperCase()}${TEXTO_ORIGEN.get(nodo.clase) ?? ''}${textoHace(p)}`;
 }
 
@@ -113,11 +113,13 @@ function actualizarFila(doc, f, p) {
   grupo(f.relleno, 'mv-lleno-', nodo.ficha ? `mv-lleno-${nodo.columna}` : null);
   if (nodo.ficha) actualizarPil(doc, f, p, nodo);
   else if (f.pil !== null) { f.pil.remove(); f.pil = null; f.pilTxt = null; }
-  escribir(f.sd, 'SIN DATO');
-  marcar(f.sd, 'oculto', nodo.ficha || nodo.tenue);
+  const conFase = !nodo.ficha && faseSinEtapa(p) !== null;
+  escribir(f.sd, conFase ? '' : TEXTO_SIN_DATO); // con fase, la etiqueta del riel no dice «SIN DATO»
+  marcar(f.sd, 'oculto', nodo.ficha || nodo.tenue || conFase);
   escribir(f.dEtapa, textoEtapa(p, nodo));
   marcar(f.dEtapa, 'mv-vieja', nodo.ficha && etapaVieja(p));
   escribir(f.dAhora, nodo.tenue ? RAYA : textoAhora(p));
+  pintarLineasExtra(doc, f.dl, f.extra, p);
 }
 
 /** @param {any} doc @param {any} m @param {string | null} filtro */
@@ -247,10 +249,10 @@ export function pintarMonitor(doc, m, { filtro, cambios, programar, pausada = fa
   return anuncio(cambios, m.proyectos);
 }
 
-/** Aviso de lectura fallida (o lo quita con null). @param {any} doc @param {string | null} texto */
+/** Aviso de lectura fallida (o lo quita con null). Con aviso ya no se dice «Cargando…»: se sabe qué pasa. @param {any} doc @param {string | null} texto */
 export function pintarAviso(doc, texto) {
   const el = elemento(doc, 'mv-aviso');
-  if (texto !== null) escribir(el, texto);
+  if (texto !== null) { escribir(el, texto); marcar(elemento(doc, 'mv-cargando'), 'oculto', true); }
   marcar(el, 'oculto', texto === null);
   marcar(el, 'mv-error', texto !== null);
 }

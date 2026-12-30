@@ -87,12 +87,12 @@ test('recorrido: la fila [010] sale una sola vez con codigo [010], el nombre «V
   });
 });
 
-test('recorrido sin commit: la fila [010] sale con SIN DATO en la etapa y sin pildora', async () => {
+test('recorrido sin commit: la fila [010] sale sin pildora y con la fase («Arranque», la que abre su celda del TABLERO) en lugar de SIN DATO (monitor-6)', async () => {
   await conTemporal(async (d) => {
     const { monitor } = await correr(d, { conCommit: false });
     const { mapa } = pintarMapa(monitor, null);
     const fila = filaDe(mapa, '010');
-    assert.equal(fila.conClase('mv-ahora')[0].hijos[0].hijos[1].textContent, 'SIN DATO');
+    assert.equal(fila.conClase('mv-ahora')[0].hijos[0].hijos[1].textContent, 'Arranque');
     assert.equal(fila.conClase('mv-pil').length, 0);
     assert.equal(fila.conClase('mv-nombre')[0].textContent, NOMBRE);
   });
