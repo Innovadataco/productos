@@ -67,7 +67,18 @@
 *.xlsx.*
 *.pdf.*
 *~
+*.json5
+*.jsonc
+*.geojson
+*.txt
+*.xml
+*.yaml
+*.yml
+!/docker-compose.yml
 !*.ficticio.*
+# *.json y *.sql NO se ignoran en bloque (romperían package.json, tsconfig.json y las migraciones de
+# prisma/). Para ellos la barrera es el candado: lista cerrada de .json, y .sql solo en las
+# migraciones y en prisma/privilegios.sql.
 # Secretos y claves: sin excepción .ficticio. (van después de la excepción para que ganen).
 .env
 .env.*

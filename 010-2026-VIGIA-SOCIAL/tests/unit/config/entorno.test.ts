@@ -3,8 +3,8 @@ import { NIVEL_LOG_OMISION, PUERTO_OMISION, VERSION_OMISION, leerEntorno } from 
 
 describe("leerEntorno", () => {
   test("sin variables usa las omisiones documentadas", () => {
-    expect(leerEntorno({})).toEqual({ puerto: 5010, nivelLog: "info", version: "local" });
-    expect([PUERTO_OMISION, NIVEL_LOG_OMISION, VERSION_OMISION]).toEqual([5010, "info", "local"]);
+    expect(leerEntorno({})).toEqual({ puerto: 5011, nivelLog: "info", version: "local" });
+    expect([PUERTO_OMISION, NIVEL_LOG_OMISION, VERSION_OMISION]).toEqual([5011, "info", "local"]);
   });
 
   test("trata la cadena vacía como ausente", () => {

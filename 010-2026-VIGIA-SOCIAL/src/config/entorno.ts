@@ -3,8 +3,8 @@
  * entorno > valor por omisión documentado aquí. La usan la web y el agente.
  */
 
-/** Puerto local de la web (VIGIA_PUERTO). 008 usa 5008. */
-export const PUERTO_OMISION = 5010;
+/** Puerto local de la web (VIGIA_PUERTO). 008 usa 5008 y el mapa de puertos (ADR_002) reserva otros. */
+export const PUERTO_OMISION = 5011;
 /** Nivel mínimo de registro (VIGIA_NIVEL_LOG). */
 export const NIVEL_LOG_OMISION = "info";
 /** Versión que reporta /api/salud (APP_VERSION); en producción, el hash del commit. */

@@ -6,15 +6,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p ${VIGIA_PUERTO:-5010}",
+    "dev": "next dev -H 127.0.0.1 -p ${VIGIA_PUERTO:-5011}",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p ${VIGIA_PUERTO:-5010}",
+    "start": "next start -H 127.0.0.1 -p ${VIGIA_PUERTO:-5011}",
     "agente": "tsx src/agente/principal.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --config vitest.config.ts",
     "test:cobertura": "vitest run --config vitest.config.ts --coverage",
-    "test:candados": "bash scripts/ci/candado-datos-reales.test.sh && bash scripts/ci/candado-datos-reales.sh"
+    "test:candados": "bash scripts/ci/candado-datos-reales.test.sh && bash scripts/ci/candado-datos-reales.sh && bash scripts/ci/si-hay-prisma.test.sh"
   },
   "dependencies": {
     "next": "16.4.6",

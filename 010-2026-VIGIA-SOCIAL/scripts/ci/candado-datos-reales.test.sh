@@ -78,7 +78,8 @@ EXTENSIONES_DE_DATOS=(
   zip 7z gz tgz tar rar xz bz2
   sqlite sqlite3 db mdb dump pgdump backup parquet log
   har jsonl ndjson eml mbox vcf m4a mp3 ogg opus mp4 mov
-  bak old orig
+  bak old orig json5 jsonc geojson
+  txt xml yaml yml
 )
 for ext in "${EXTENSIONES_DE_DATOS[@]}"; do
   debe_fallar "datos/muestra.$ext"
@@ -90,6 +91,14 @@ for nombre in muestra.har.zzz muestra.jsonl.zzz muestra.csv.zzz muestra.xlsx.zzz
   muestra.db-wal muestra.sqlite-journal muestra.csv~ notas~; do
   debe_fallar "datos/$nombre"
 done
+
+# Dobles extensiones de volcado (`respuesta.json.txt`, `respaldo.sql.zip`): tampoco pasan, ni en
+# prisma/. Con `.ficticio.` antes de la última extensión, sí.
+for nombre in datos/muestra.json.zzz datos/muestra.sql.zzz prisma/respaldo.sql.zzz datos/MUESTRA.JSON.ZZZ; do
+  debe_fallar "$nombre"
+done
+debe_pasar "datos/muestra.json.ficticio.zzz"
+debe_pasar "datos/muestra.sql.ficticio.zzz"
 
 # Una entrada por cada patrón de secreto o clave (sin excepción .ficticio.).
 SECRETOS=(
@@ -122,6 +131,104 @@ debe_ser_secreto "certs/servidor.pem"$'\t'
 debe_fallar "ordenes.FICTICIO.csv"
 debe_fallar "a.ficticio.b.csv"
 debe_fallar "volcado/menciones.FICTICIO.jsonl"
+
+# JSON: un volcado de la API de una red es un .json. Solo pasan las rutas exactas de la lista
+# cerrada (en la raíz del producto) y los inventados .ficticio.json.
+for ruta in datos/package.json src/tsconfig.json tests/package-lock.json \
+  010-2026-VIGIA-SOCIAL/package.json PACKAGE.JSON mi-package.json package.json.json "package.json "; do
+  debe_fallar "$ruta"
+done
+for ruta in datos/menciones.json src/x/volcado.JSON datos/package.json.json datos/mi-package.json \
+  datos/menciones.FICTICIO.json "datos/menciones.json " datos/menciones.JSON. datos/PACKAGE.JSON; do
+  debe_fallar "$ruta"
+done
+# SQL: un respaldo es un .sql. Solo pasa dentro de prisma/ en la raíz del producto, o inventado.
+for ruta in notas/respaldo.sql respaldo.SQL prisma-falso/x.sql otra/prisma/x.sql Prisma/x.sql \
+  prisma.sql "notas/respaldo.sql." ; do
+  debe_fallar "$ruta"
+done
+# Dentro de prisma/ solo pasan las migraciones (un nivel) y privilegios.sql, con ruta exacta.
+for ruta in prisma/dump.sql prisma/sub/dump.SQL prisma/migrations/a/b/migration.sql prisma/migrations/a/otro.sql \
+  prisma/migrations/migration.sql prisma/migrations/a/migration.SQL prisma/migrations/a/MIGRATION.sql \
+  "prisma/migrations/a/migration.sql." prisma/sub/privilegios.sql prisma/Privilegios.sql privilegios.sql \
+  otra/prisma/migrations/a/migration.sql prisma/migrations/a/migration.sql/dump.sql; do
+  debe_fallar "$ruta"
+done
+debe_pasar "prisma/privilegios.sql"
+
+# YAML: solo docker-compose.yml en la raíz del producto, con esa ruta exacta (mayúsculas incluidas:
+# `.YML` se bloquea). TXT y XML: solo inventados.
+for ruta in respuesta.txt respuesta.xml respuesta.yaml datos/docker-compose.yml docker-compose.YML \
+  DOCKER-COMPOSE.yml docker-compose.yaml mi-docker-compose.yml "docker-compose.yml." "docker-compose.yml " \
+  respuesta.TXT; do
+  debe_fallar "$ruta" "Posible dato real"
+done
+debe_pasar "docker-compose.yml"
+debe_pasar "notas.ficticio.txt"
+
+# Nombres con caracteres invisibles, de ancho completo o fuera de la lista (ASCII imprimible y
+# áéíóúüñÁÉÍÓÚÜÑ): son una forma de esquivar las extensiones. Sin excepción `.ficticio.`.
+FUERA="Carácter fuera de lista"
+debe_fallar "a.json"$'\xe2\x80\x8b' "$FUERA"        # espacio de ancho cero tras la extensión
+debe_fallar "a.csv"$'\xe2\x80\x8b' "$FUERA"
+debe_fallar "a."$'\xef\xbd\x8a'"son" "$FUERA"       # «j» de ancho completo
+debe_fallar "a"$'\xef\xbc\x8e'"json" "$FUERA"       # punto de ancho completo
+debe_fallar "x"$'\xc2\xa0'".csv" "$FUERA"           # espacio de no separación
+debe_fallar "datos"$'\xe2\x80\x8b'"/notas.md" "$FUERA" # también en las carpetas
+debe_fallar "a"$'\x7f'".md" "$FUERA"
+debe_fallar "a.ficticio"$'\xe2\x80\x8b'".md" "$FUERA"
+debe_fallar "nombre_à.md" "$FUERA"                   # tilde que no está en la lista
+debe_fallar "informe 😀.md" "$FUERA"
+debe_pasar "docs/decisión.md"
+debe_pasar "año/señal.md"
+debe_pasar "docs/ÁÉÍÓÚÜÑ áéíóúüñ.md"
+debe_pasar "docs/a ~!{}.md" # extremos del ASCII imprimible
+# El resultado no depende del locale de quien lo corre: se prueba en C y en UTF-8.
+# Los nombres que no son UTF-8 válido se escriben directo al índice (macOS no los admite en disco).
+indice_con() { # ruta dentro de 010, en bytes
+  nuevo_repo
+  git -C "$repo" update-index --add --cacheinfo \
+    "100644,1111111111111111111111111111111111111111,010-2026-VIGIA-SOCIAL/$1"
+  corre_en "$repo"
+}
+for idioma in C en_US.UTF-8; do
+  export LC_ALL="$idioma"
+  debe_pasar "docs/decisión.md"
+  debe_pasar "package.json"
+  debe_fallar "nombre_à.md" "$FUERA"
+  debe_fallar "a.csv"$'\xe2\x80\x8b' "$FUERA"
+  # Quitar la letra de dentro (á) no puede «armar» otra (é) con los bytes de alrededor.
+  indice_con "a"$'\xc3\xc3\xa1\xa9'".md"
+  espera_bloqueo "en $idioma, bytes que rodean una letra permitida" "$FUERA"
+  indice_con "a"$'\xff'".csv"
+  espera_bloqueo "en $idioma, un byte que no es UTF-8" "$FUERA"
+  # Un byte suelto no puede recodificarse como una letra permitida (`read` de bash 3.2 lo hace
+  # en un locale UTF-8).
+  indice_con "a"$'\xe1'".md"
+  espera_bloqueo "en $idioma, un byte suelto que parece á en Latin-1" "$FUERA"
+  unset LC_ALL
+done
+
+debe_pasar "package-lock.json"
+debe_pasar "tests/fixtures/menciones.ficticio.json"
+debe_pasar "tests/fixtures/semilla.ficticio.sql"
+# Con rango, un volcado añadido y luego borrado también cuenta.
+nuevo_repo
+confirma "$repo" base
+base="$(git -C "$repo" rev-parse HEAD)"
+pon_archivo "$repo" "datos/respuesta.json"
+confirma "$repo" "añade"
+git -C "$repo" rm -q -- 010-2026-VIGIA-SOCIAL/datos/respuesta.json
+confirma "$repo" "borra"
+corre_en "$repo" "$base...HEAD"
+espera_bloqueo "con rango, un JSON añadido y luego borrado" "respuesta.json"
+
+# El candado revisa lo mismo desde cualquier carpeta del repo (`npm run test:candados` lo corre
+# desde la carpeta del producto).
+nuevo_repo
+pon_archivo "$repo" "datos/muestra.csv"
+corre_en "$repo/010-2026-VIGIA-SOCIAL"
+espera_bloqueo "desde la carpeta del producto, un extracto" "muestra.csv"
 
 # Permitidos
 debe_pasar "tests/fixtures/dividendos año.ficticio.csv"
