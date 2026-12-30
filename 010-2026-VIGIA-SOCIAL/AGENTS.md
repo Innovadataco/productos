@@ -24,8 +24,9 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run build` | Build de producción (`standalone`) |
 | `npm run db:up` | Levanta `vs-010-db` (PostgreSQL 16, `127.0.0.1:5440`, tope 384 MiB) y espera a que esté sano |
 | `npm run db:down` | Detiene `vs-010-db`; no borra el contenedor ni el volumen |
+| `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra nada y se puede repetir |
 | `npm run db:generate` | Genera el cliente de Prisma; va antes de `typecheck` y de la integración |
-| `npm run test:integracion` | **Borra y recrea** la base de pruebas, crea los roles, migra, concede y corre `tests/integracion/`. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
+| `npm run test:integracion` | **Borra y recrea** la base de pruebas, la prepara como `db:preparar` y corre `tests/integracion/`. No cambia las claves de los roles. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
 | `npm run test:candados` | Candado de datos reales, su prueba por mutación y la prueba de `si-hay-prisma.sh` |
 
 Antes de pedir revisión se corren todos, como en el CI.
@@ -64,7 +65,17 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - **Usuario activo:** `app.usuario_id`, leído solo en `vs010_usuario_actual()`, tiene el mismo límite que `app.cliente_id`: la app lo fija, así que protege contra un olvido, no contra una app comprometida. Ver las propias relaciones no permite inscribirse en otro cliente.
 - **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC) y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER` y de permisos: toda tabla, política o permiso nuevo se declara allí.
 - **`cliente.nombre`** (1 a 120 caracteres): es la identidad del inquilino que el admin necesita antes de que exista cualquier parámetro, y no es un valor operativo de ADR_004. En el repo, solo nombres inventados.
-- **Pendiente:** hoy solo la base de pruebas tiene roles y migraciones (los pone `scripts/integracion.mjs`). La de desarrollo que levanta `db:up` queda vacía.
+
+### Base de desarrollo
+```
+npm run db:up
+npm run db:preparar
+```
+- **La app usa `vs010_app` y el agente `vs010_agente`** (las URL están en `.env.example`). El superusuario del contenedor **solo prepara**: ni la app ni el agente se conectan nunca con él, porque salta la seguridad por fila.
+- `scripts/preparar-base.mjs` es el único script que crea o actualiza los roles, hace a `vs010_migrador` dueño de la base y de `public`, migra como él y aplica `prisma/privilegios.sql`. Lo usan desarrollo, la integración y, en la fase F, producción.
+- **Claves:** `VIGIA_CLAVE_MIGRADOR`, `VIGIA_CLAVE_APP` y `VIGIA_CLAVE_AGENTE`. En local, si faltan, se usa la omisión de desarrollo del script (no es secreto, como la del compose). Fuera de local, o con `NODE_ENV=production`, son obligatorias y distintas de la omisión: si no, el script se niega sin tocar nada. No se imprimen ni se escriben, y al servidor llega solo su verificador SCRAM.
+- **Los roles son del servidor, no de cada base:** toda base del mismo servidor comparte sus claves. Por eso la integración no las rota; si define una clave propia, úsela igual en `db:preparar` y en la integración.
+- **Producción (fase F):** el mismo script, con `VIGIA_URL_PREPARAR`, `NODE_ENV=production` y las claves del gestor de secretos. «Local» se decide por el host de la URL: un túnel o el propio servidor también son `localhost`, así que `NODE_ENV=production` no es opcional.
 
 ## Guardianes del CI
 | Check | Workflow | Cubre |
@@ -74,7 +85,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 | `frontera-010-main` | `.github/workflows/vigia-frontera.yml` | Un PR `work/vigia-*` solo toca `010-2026-VIGIA-SOCIAL/`. Corre con `pull_request_target` desde `main` y no ejecuta nada del PR |
 
 - Los dos workflows de 010 los propuso el PR 1 de la fase A; los revisa y fusiona el Líder de Fábrica, que agrega `vigia-gate` y `frontera-010-main` al ruleset «Gate CI - main». Cualquier cambio posterior en `.github/` vuelve a ser del Líder.
-- **Base de pruebas en el CI:** `app-010` levanta PostgreSQL 16 (`vigia_test`, puerto 5440) y define `DATABASE_URL` y `DATABASE_URL_TEST`. Ese usuario es superusuario del contenedor y salta la seguridad por fila: solo sirve para migrar y crear roles. Las pruebas de aislamiento se conectan con los roles reales de app y agente y verifican que no son superusuario ni tienen `BYPASSRLS`.
+- **Base de pruebas en el CI:** `app-010` levanta PostgreSQL 16 (`vigia_test`, puerto 5440) y define `DATABASE_URL` y `DATABASE_URL_TEST`. Ese usuario es superusuario del contenedor y salta la seguridad por fila: solo sirve para preparar la base. Las pruebas de aislamiento se conectan con los roles reales de app y agente y verifican que no son superusuario ni tienen `BYPASSRLS`.
 - **Pasos condicionados a la base:** «Cliente de Prisma» (`db:generate`) y «Pruebas de integración (base real)» (`test:integracion`) corren con `scripts/ci/si-hay-prisma.sh`. Sin carpeta `prisma/` se omiten con aviso; con ella, el script de npm debe existir y pasar (se fuerza `--if-present=false`).
 - El CI no tiene paso de `migrate` y `.github/` es del Líder, así que `test:integracion` migra y crea los roles por sí mismo. Ya existe la base: la condición de `si-hay-prisma.sh` se puede quitar en un PR del Líder.
 - **Candados con prueba por mutación:**
@@ -82,6 +93,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
   - El mismo candado rechaza, sin excepción `.ficticio.`, toda ruta con caracteres fuera de ASCII imprimible y `áéíóúüñÁÉÍÓÚÜÑ` (espacios de ancho cero o de no separación, letras de ancho completo, emojis). Las tildes van en forma compuesta (NFC).
   - `tests/unit/infra/compose.candado.test.ts` fija nombre, puerto solo en `127.0.0.1:5440`, tope de memoria y volumen propio del compose.
   - `tests/unit/infra/integracion-guardas.candado.test.ts` exige que el script de integración se niegue, antes de conectar, si la base no es local y de pruebas de 010.
+  - `tests/unit/infra/preparar-base.candado.test.ts` exige que la preparación se niegue antes de conectar (base `_test`, de otro producto o con parámetros; claves ausentes fuera de local) y que no muestre claves. `tests/integracion/desarrollo.test.ts` exige que preparar la integración no deje sin entrar a la base de desarrollo; usa bases propias (`vigia_dev_comprobacion`, `vigia_comprobacion_test`), así que corre igual en el CI.
   - `tests/unit/infra/puertos.candado.test.ts` impide quemar el puerto o dejar uno reservado como omisión, y fija la lista exacta de reservados. La protección es de la omisión, en la prueba, no en ejecución: un `VIGIA_PUERTO` explícito manda, aunque sea un puerto reservado.
 - **Prueba del proceso real:** `tests/unit/agente/proceso.test.ts` lanza el agente y exige el apagado limpio (código 0).
 
@@ -93,6 +105,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - Cambios a mano en la base de producción.
 
 ---
+> v0.6 · 2026-12-30 · Desarrollo Vigía · PR 2, S1b: un solo script prepara las bases, claves por entorno sin rotación y base de desarrollo con roles
 > v0.5 · 2026-12-30 · Desarrollo Vigía · PR 2, S2 y S3: usuarios y relación con clientes, envoltura `conCliente`, aislamiento y catálogo probados
 > v0.4 · 2026-12-30 · Desarrollo Vigía · PR 2, S0 y S1: base local, roles, integración y comandos nuevos
 > v0.3 · 2026-12-30 · Desarrollo Vigía · puerto 5011 (protegido en la omisión), candado de .json/.sql/.yml/.txt/.xml y de caracteres en nombres, base de pruebas en el CI y pendientes del PR 2

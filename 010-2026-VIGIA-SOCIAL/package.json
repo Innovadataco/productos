@@ -18,7 +18,8 @@
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose stop db",
     "db:generate": "prisma generate",
-    "test:integracion": "node scripts/integracion.mjs"
+    "test:integracion": "node scripts/integracion.mjs",
+    "db:preparar": "node scripts/preparar-base.mjs"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",
