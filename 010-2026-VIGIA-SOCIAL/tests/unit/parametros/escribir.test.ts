@@ -29,13 +29,10 @@ describe("escribirParametro", () => {
     expect(create).toHaveBeenCalledWith({ data: { ...CAMBIO, version } });
   });
 
-  test("fija el usuario activo solo para la transacción y antes de insertar", async () => {
-    const { create, $executeRaw, tx } = transaccionFalsa(null);
+  test("no fija el usuario activo: eso es de quien abre la transacción", async () => {
+    const { $executeRaw, tx } = transaccionFalsa(null);
     await escribirParametro(tx, CAMBIO);
-    const [partes, ...valores] = $executeRaw.mock.calls[0]!;
-    expect(partes.join("?")).toMatch(/set_config\('app\.usuario_id',.*true\)/s);
-    expect(valores).toEqual([CAMBIO.autorId]);
-    expect($executeRaw.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]!);
+    expect($executeRaw).not.toHaveBeenCalled();
   });
 
   test.each([

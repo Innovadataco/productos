@@ -126,7 +126,7 @@ describe("autor", () => {
     expect(await comoApp(alta(CLIENTE_A, 1), [], "")).toMatch(/row-level security/);
   });
 
-  test("escribirParametro fija el usuario si no lo hay, y no pisa al que ya está", async () => {
+  test("escribirParametro no firma por otro que el usuario activo", async () => {
     await expect(
       conCliente(CLIENTE_A, ADMIN, (tx) => escribirParametro(tx, cambio(CLIENTE_A, 9)), app),
     ).rejects.toThrow(/row-level security/);
@@ -158,7 +158,8 @@ describe("quién puede ser autor", () => {
     expect(await arranque.parametro.count()).toBe(0);
   });
 
-  // Dos candados: vs010_cliente_actual() ya deja sin cliente al ajeno, y la política lo exige además del autor.
+  // Dos candados: vs010_cliente_actual() ya deja sin cliente al ajeno, y la política lo exige además del autor. Cada uno
+  // basta solo.
   test("mutación: sin exigirlo ni en la política ni en el cliente activo, el ajeno firma", async () => {
     const clienteSinExigirlo = `CREATE OR REPLACE FUNCTION vs010_cliente_actual() RETURNS uuid LANGUAGE sql STABLE
       AS $$ SELECT NULLIF(pg_catalog.current_setting('app.cliente_id', true), '')::uuid $$`;
@@ -168,6 +169,7 @@ describe("quién puede ser autor", () => {
          WITH CHECK (cliente_id = vs010_cliente_actual() AND autor_id = vs010_usuario_actual())`,
     ];
     expect(await comoApp(firmadaPor(OTRO_USUARIO), mutacion, OTRO_USUARIO)).toMatch(/row-level security/);
+    expect(await comoApp(firmadaPor(OTRO_USUARIO), [clienteSinExigirlo], OTRO_USUARIO)).toMatch(/row-level security/);
     expect(await comoApp(firmadaPor(OTRO_USUARIO), [clienteSinExigirlo, ...mutacion], OTRO_USUARIO)).toBe("");
   });
 });
@@ -227,6 +229,13 @@ describe("aislamiento", () => {
     await expect(conClienteDeAgente(CLIENTE_A, (tx) => escribirParametro(tx, cambio(CLIENTE_A, 30)), agente)).rejects.toThrow(
       /permission denied/,
     );
+  });
+
+  test("la conexión de la app usada como si fuera el agente tampoco escribe: no ve nada", async () => {
+    await expect(
+      conClienteDeAgente(CLIENTE_A, (tx) => escribirParametro(tx, cambio(CLIENTE_A, 30)), app),
+    ).rejects.toThrow(/row-level security/);
+    expect(await arranque.parametro.count({ where: { clienteId: CLIENTE_A } })).toBe(1);
   });
 
   test("la app no pone la hora", async () => {
