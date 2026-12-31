@@ -107,6 +107,14 @@ describe("el acierto y la racha", () => {
     expect(await m.relectura()).toMatchObject({ horaAciertoEn: null, horaSinAciertoDesde: "2030-01-02" });
   });
 
+  test("una diaria vacía con más por delante no es acierto: no se guardó nada", async () => {
+    const m = montar();
+    const vacia = () => json({ data: [], meta: { result_count: 0, next_token: "q" } });
+    m.x.desviar((_i, u) => (u.searchParams.get("max_results") === "80" ? vacia() : undefined));
+    await m.dia(1);
+    expect(await m.relectura()).toMatchObject({ diaAciertoEn: null, diaSinAciertoDesde: "2030-01-02" });
+  });
+
   test("una relectura a la hora cortada no es acierto", async () => {
     const m = montar(false);
     let n = 0;
@@ -253,7 +261,8 @@ describe("con el aviso de la hora encendido", () => {
     expect(await m.extras()).toMatchObject({ avisoCifras: false, cifrasAlDiaHasta: en(3, 2) });
     // La espera puesta antes de llamar sigue: no se piden más veces que sin el aviso.
     expect(await m.alas(3, 7)).toBe(0);
-    expect(await m.alas(3, 8)).toBe(3);
+    // Y solo las 40 que faltan.
+    expect(await m.alas(3, 8)).toBe(2);
     expect((await m.relectura()).horaHasta).toEqual(en(3, 7));
   });
 

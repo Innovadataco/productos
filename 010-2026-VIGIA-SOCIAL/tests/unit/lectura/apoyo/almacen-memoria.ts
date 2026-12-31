@@ -25,8 +25,6 @@ interface Datos {
   readonly huellas: ReadonlyMap<string, Date>;
   readonly estados: ReadonlyMap<Fuente, EstadoFuente>;
   readonly relectura: EstadoRelectura;
-  /** Cuándo se insertó cada fila, por id de X. */
-  readonly leidas: ReadonlyMap<string, Date>;
   readonly seguidores: readonly CifraSeguidores[];
 }
 
@@ -38,10 +36,12 @@ const VACIO: Datos = {
   estados: new Map(),
   relectura: SIN_RELECTURA,
   seguidores: [],
-  leidas: new Map(),
 };
 
 const vigente = (d: Datos, huella: Buffer, ahora: Date) => (d.huellas.get(huella.toString("hex")) ?? ahora) > ahora;
+
+const ultimaCifra = (d: Datos, xId: string): Date | null =>
+  d.cifras.reduce<Date | null>((u, c) => (c.xId === xId && (u === null || c.leidaEn > u) ? c.leidaEn : u), null);
 
 const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"]) => {
   const guardadas = new Set(d.filas.map((f) => f.xId));
@@ -61,7 +61,6 @@ function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos;
     cifras: d.cifras.filter((c) => !menciones.has(c.xId)),
     terceros: d.terceros.filter((t) => !terceros.has(t)),
     huellas: new Map([...d.huellas].filter(([h]) => !huellas.has(h))),
-    leidas: new Map([...d.leidas].filter(([xId]) => !menciones.has(xId))),
   };
   return { datos, borradas: { menciones: menciones.size, terceros: terceros.size, huellas: huellas.size } };
 }
@@ -90,7 +89,6 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
       filas: [...d.filas, n.fila],
       terceros: n.terceros ? [...d.terceros, n.terceros] : d.terceros,
       huellas: n.huellaVenceEn ? new Map(d.huellas).set(n.huella.toString("hex"), n.huellaVenceEn) : d.huellas,
-      leidas: new Map(d.leidas).set(n.fila.xId, ahora),
     };
   }
   return {
@@ -157,7 +155,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
       structuredClone(
         datos.filas
           .filter((f) => f.origen === "propia" && f.creadaEn >= desde)
-          .map((f) => ({ creadaEn: f.creadaEn, leidaEn: datos.leidas.get(f.xId)! })),
+          .map((f) => ({ creadaEn: f.creadaEn, cifraEn: ultimaCifra(datos, f.xId) })),
       ),
     async guardarRelectura(id, lote) {
       if (turno?.id !== id) throw new ErrorTurnoPerdido();

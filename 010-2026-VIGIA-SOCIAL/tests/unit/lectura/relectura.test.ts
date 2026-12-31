@@ -3,8 +3,8 @@ import { relecturasQueTocan, type SituacionRelectura } from "@/lectura/relectura
 import { AHORA, AJUSTES, DIA, HORA, hace } from "./apoyo/ajustes";
 
 type Cambios = Partial<Omit<SituacionRelectura, "propias"> & { propias: readonly Date[] }>;
-/** Leídas nada más publicarse, salvo que la prueba diga otra cosa. */
-const alPublicarse = (creadaEn: Date) => ({ creadaEn, leidaEn: creadaEn });
+/** Con la cifra tomada nada más publicarse, salvo que la prueba diga otra cosa. */
+const alPublicarse = (creadaEn: Date) => ({ creadaEn, cifraEn: creadaEn });
 const situacion = ({ propias = [hace(2 * HORA)], ...cambios }: Cambios = {}): SituacionRelectura => ({
   ahora: AHORA,
   esDuenoDeLaApp: true,
@@ -60,7 +60,7 @@ describe("relectura a la hora con muchas pendientes", () => {
   test("las que aún no cumplen la hora no se piden ni cuentan", () => {
     const frescas = Array.from({ length: 50 }, (_, i) => hace(HORA - 1 - i));
     expect(tocan({ propias: [...frescas, hace(2 * HORA)] })[0]).toMatchObject({
-      hastaFecha: hace(HORA),
+      hastaFecha: hace(2 * HORA),
       topePaginas: 2,
     });
   });
@@ -73,47 +73,32 @@ describe("relectura a la hora con muchas pendientes", () => {
   });
 });
 
-describe("relectura a la hora tras la diaria", () => {
-  const propias = [hace(5 * HORA), hace(3 * HORA), hace(2 * HORA)];
-  const tras = (cubiertasDesde: Date) =>
-    relecturasQueTocan({ ...situacion({ propias }), cubiertasDesde }, AJUSTES);
-
-  test("si cubrió todas las pendientes, no toca", () => {
-    expect(tras(hace(5 * HORA))).toEqual([]);
-  });
-
-  test("pide solo las más viejas que no cubrió, y anota hasta el mismo corte", () => {
-    expect(tras(hace(3 * HORA))[0]).toMatchObject({
-      desdeFecha: hace(5 * HORA),
-      hastaFecha: hace(3 * HORA),
-      horaHasta: hace(HORA),
-    });
-  });
-});
-
-describe("propias que ya se leyeron con una hora o más", () => {
-  const conLectura = (horas: number, tras: number) => ({
+describe("pendiente de la hora: sin una cifra tomada con una hora o más", () => {
+  const con = (horas: number, tras: number | null) => ({
     creadaEn: hace(horas * HORA),
-    leidaEn: new Date(hace(horas * HORA).getTime() + tras),
+    cifraEn: tras === null ? null : new Date(hace(horas * HORA).getTime() + tras),
   });
   const enHora = (propias: SituacionRelectura["propias"]) =>
     relecturasQueTocan({ ...situacion(), propias }, AJUSTES);
 
   test.each([
-    ["justo antes de la hora", HORA - 1, ["hora"]],
-    ["justo a la hora", HORA, []],
-    ["mucho después", 2 * HORA, []],
-  ])("primera lectura %s", (_caso, tras, tipos) => {
-    expect(enHora([conLectura(3, tras)]).map((r) => r.tipo)).toEqual(tipos);
+    ["sin ninguna cifra", null, ["hora"]],
+    ["con cifra de justo antes de la hora", HORA - 1, ["hora"]],
+    ["con cifra de justo a la hora", HORA, []],
+    ["con cifra de mucho después", 2 * HORA, []],
+  ])("%s", (_caso, tras, tipos) => {
+    expect(enHora([con(3, tras)]).map((r) => r.tipo)).toEqual(tipos);
   });
 
-  test("no marca desde dónde pedir, pero sigue contando para que quepan", () => {
-    const tardias = Array.from({ length: 30 }, () => conLectura(2, 2 * HORA));
-    const atrasada = conLectura(4, 2 * HORA);
-    expect(enHora([atrasada, conLectura(3, 0), ...tardias])[0]).toMatchObject({
-      desdeFecha: hace(3 * HORA),
-      topePaginas: 3,
-    });
+  test("pide solo hasta la pendiente más nueva, y anota hasta el corte", () => {
+    const [r] = enHora([con(5, 0), con(3, 0), con(2, 2 * HORA)]);
+    expect(r).toMatchObject({ desdeFecha: hace(5 * HORA), hastaFecha: hace(3 * HORA), horaHasta: hace(HORA) });
+  });
+
+  test("las que ya la tienen no marcan el rango, pero dentro de él cuentan para que quepan", () => {
+    const tardias = Array.from({ length: 30 }, () => con(2, 2 * HORA));
+    const [r] = enHora([con(4, 2 * HORA), con(3, 0), ...tardias, con(1.5, 0)]);
+    expect(r).toMatchObject({ desdeFecha: hace(3 * HORA), hastaFecha: hace(1.5 * HORA), topePaginas: 3 });
   });
 });
 

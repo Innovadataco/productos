@@ -131,22 +131,30 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     expect(await m.almacen.tomarTurno(uuid(2))).toBe(false);
   });
 
-  test("creación y primera lectura de las propias desde una fecha, incluida; ni menciones ni borradas", async () => {
-    const enSegundo = (n: number, segundos: number, base = nueva(n)): PublicacionNueva => {
-      const creadaEn = new Date(INICIO.getTime() + segundos * 1_000);
-      return { ...base, fila: { ...base.fila, creadaEn } } as PublicacionNueva;
-    };
+  const enSegundo = (n: number, segundos: number, base = nueva(n)): PublicacionNueva => {
+    const creadaEn = new Date(INICIO.getTime() + segundos * 1_000);
+    return { ...base, fila: { ...base.fila, creadaEn } } as PublicacionNueva;
+  };
+
+  test("las propias desde una fecha, incluida; ni menciones ni borradas; sin cifra, nula", async () => {
     const nuevas = [enSegundo(1, 0), enSegundo(2, 10), enSegundo(3, 20, mencionNueva(3)), enSegundo(4, 30)];
-    m.avanzar(40_000);
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas }));
     await m.olvidar(clave(4), new Date(INICIO.getTime() + 60_000));
-    // Volver a guardarla no cambia cuándo se leyó.
-    m.avanzar(1_000);
-    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas }));
-    const leidaEn = new Date(INICIO.getTime() + 40_000);
-    const segunda = { creadaEn: new Date(INICIO.getTime() + 10_000), leidaEn };
+    const segunda = { creadaEn: new Date(INICIO.getTime() + 10_000), cifraEn: null };
     expect(await m.almacen.propiasDesde(segunda.creadaEn)).toEqual([segunda]);
-    expect(await m.almacen.propiasDesde(INICIO)).toEqual([{ creadaEn: INICIO, leidaEn }, segunda]);
+    expect(await m.almacen.propiasDesde(INICIO)).toEqual([{ creadaEn: INICIO, cifraEn: null }, segunda]);
+  });
+
+  test("de cada una, la fecha de su cifra más nueva: de la lectura normal o de la relectura", async () => {
+    const cifra = (xId: string, ms: number) => ({ xId, leidaEn: new Date(INICIO.getTime() + ms), cifras: CIFRAS });
+    const cifradas = async () => (await m.almacen.propiasDesde(INICIO)).map((p) => p.cifraEn?.getTime() ?? null);
+    const nuevas = [enSegundo(1, 0), enSegundo(2, 10)];
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas, cifras: [cifra("1", 5_000)] }));
+    expect(await cifradas()).toEqual([INICIO.getTime() + 5_000, null]);
+    // Manda la mayor, no la última que se guardó.
+    await releer({ cifras: [cifra("1", 9_000), cifra("2", 7_000)] });
+    await releer({ cifras: [cifra("1", 6_000)] });
+    expect(await cifradas()).toEqual([INICIO.getTime() + 9_000, INICIO.getTime() + 7_000]);
   });
 }
 

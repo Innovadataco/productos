@@ -24,35 +24,44 @@ describe("treinta días con la escritura de cifras rota", () => {
 });
 
 /**
- * El día más caro desde el tercero y el total de 30 días: [peticiones, publicaciones, micro US$]. «Antes» es sin
- * bajar el ritmo con el aviso, medido con este mismo simulador; no se puede repetir con el código de ahora.
+ * El día más caro desde el tercero y el total de 30 días: [peticiones, publicaciones, micro US$], y cuántas se
+ * quedaron sin su cifra de la hora. Publicando 96 al día salvo la primera pareja (3). Mediciones anteriores de
+ * 30 días, con este simulador, que el código de ahora ya no repite (dueña / alta, en US$):
  *
- * | por día, falla desde la página | dueña | antes: día · 30 días          |
- * | 3, la 1                        | sí    | 5/37/0,037 · 150/997/1,00     |
- * | 3, la 1                        | no    | 4/12/0,060 · 120/355/1,78     |
- * | 96, la 1                       | sí    | 5/160/0,160 · 150/4702/4,70   |
- * | 96, la 1                       | no    | 4/80/0,400 · 120/2381/11,91   |
- * | 96, la 2                       | sí    | 9/240/0,240 · 266/7022/7,02   |
- * | 96, la 2                       | no    | 8/160/0,800 · 236/4701/23,51  |
- * | 96, la 5 (la última)           | sí    | 21/448/0,448 · 614/13054/13,05 |
- * | 96, la 5 (la última)           | no    | 20/368/1,840 · 584/10733/53,67 |
+ * | falla desde la página | sin bajar el ritmo | bajándolo, sin retomar |
+ * | 1                     | 4,70 / 11,91       | 2,96 / 3,21            |
+ * | 2                     | 7,02 / 23,51       | 5,62 / 16,51           |
+ * | 5 (la última)         | 13,05 / 53,67      | 9,57 / 36,27           |
  */
-const TABLA = [
-  { cadaMin: 480, falla: 1, dueno: true, dia: [2, 27, 27_000], mes: [63, 708, 708_000] },
-  { cadaMin: 480, falla: 1, dueno: false, dia: [1, 2, 10_000], mes: [33, 66, 330_000] },
-  { cadaMin: 15, falla: 1, dueno: true, dia: [2, 100, 100_000], mes: [63, 2_962, 2_962_000] },
-  { cadaMin: 15, falla: 1, dueno: false, dia: [1, 20, 100_000], mes: [33, 641, 3_205_000] },
-  { cadaMin: 15, falla: 2, dueno: true, dia: [9, 240, 240_000], mes: [196, 5_622, 5_622_000] },
-  { cadaMin: 15, falla: 2, dueno: false, dia: [8, 160, 800_000], mes: [166, 3_301, 16_505_000] },
-  { cadaMin: 15, falla: 5, dueno: true, dia: [21, 448, 448_000], mes: [424, 9_574, 9_574_000] },
-  { cadaMin: 15, falla: 5, dueno: false, dia: [20, 368, 1_840_000], mes: [394, 7_253, 36_265_000] },
+const CASOS = [
+  { nombre: "3 al día, falla la 1", cadaMin: 480, falla: 1 },
+  { nombre: "falla la 1", cadaMin: 15, falla: 1 },
+  { nombre: "falla la 2", cadaMin: 15, falla: 2 },
+  { nombre: "falla la 5", cadaMin: 15, falla: 5 },
+  { nombre: "sin fallas", cadaMin: 15 },
+  { nombre: "una cifra que la base rechaza siempre", cadaMin: 15, mala: 2_040 },
 ] as const;
 
-describe("cuánto se paga por las cifras con la escritura rota", () => {
-  test.each(TABLA)("cada $cadaMin min, desde la página $falla, dueña $dueno", async ({ dia, mes, ...caso }) => {
+type Cifras = readonly [dia: readonly number[], mes: readonly number[], sinCifra: number];
+/** Por caso: [dueña, tarifa alta]. */
+const TABLA: readonly (readonly [Cifras, Cifras])[] = [
+  [[[2, 27, 27_000], [63, 708, 708_000], 87], [[1, 2, 10_000], [33, 66, 330_000], 87]],
+  [[[2, 100, 100_000], [63, 2_962, 2_962_000], 2_784], [[1, 20, 100_000], [33, 641, 3_205_000], 2_784]],
+  [[[9, 240, 240_000], [196, 5_622, 5_622_000], 1_124], [[8, 160, 800_000], [166, 3_301, 16_505_000], 1_124]],
+  [[[32, 262, 262_000], [1_366, 5_248, 5_248_000], 53], [[31, 182, 910_000], [1_336, 2_927, 14_635_000], 53]],
+  [[[48, 174, 174_000], [1_439, 5_138, 5_138_000], 0], [[48, 96, 480_000], [1_438, 2_875, 14_375_000], 0]],
+  [[[32, 228, 228_000], [1_403, 5_218, 5_218_000], 6], [[31, 148, 740_000], [1_401, 2_953, 14_765_000], 6]],
+];
+const FILAS = CASOS.flatMap((caso, i) => [
+  { ...caso, dueno: true, espera: TABLA[i]![0] },
+  { ...caso, dueno: false, espera: TABLA[i]![1] },
+]);
+
+describe("cuánto se paga por las cifras en un mes", () => {
+  test.each(FILAS)("$nombre, dueña $dueno", async ({ espera, nombre: _nombre, ...caso }) => {
     const d = await unMes(caso);
     const mayor = d.porDia.slice(2).reduce((a, b) => (b.microUsd > a.microUsd ? b : a));
     const fila = (g: typeof mayor) => [g.peticiones, g.publicaciones, g.microUsd];
-    expect([fila(mayor), fila(d.mes)]).toEqual([dia, mes]);
+    expect([fila(mayor), fila(d.mes), d.sinCifraDeHora]).toEqual(espera);
   }, 120_000);
 });

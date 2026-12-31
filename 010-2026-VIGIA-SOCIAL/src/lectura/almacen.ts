@@ -140,7 +140,11 @@ export interface Almacen {
    */
   borrarVencido(maximo: number): Promise<Borradas>;
   leerRelectura(): Promise<EstadoRelectura>;
-  /** Las publicaciones propias creadas desde esa fecha, incluida. `leidaEn` la pone quien guarda, al insertar. */
+  /**
+   * Las publicaciones propias creadas desde esa fecha, incluida. `cifraEn` es la mayor hora de sus cifras
+   * guardadas, vinieran de la lectura normal o de una relectura (en la base, el mayor `leida_en` de
+   * `publicacion_cifras`): con ella se sabe qué falta, sin anotarlo aparte.
+   */
   propiasDesde(desde: Date): Promise<readonly FechasDePropia[]>;
   /**
    * Con el turno, como `guardarPagina`: todo o nada y lo renueva. No crea publicaciones ni toca las fuentes:

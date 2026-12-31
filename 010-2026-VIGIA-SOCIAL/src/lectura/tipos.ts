@@ -121,8 +121,8 @@ export type Filtrada =
 
 export interface FechasDePropia {
   readonly creadaEn: Date;
-  /** Cuándo se guardó por primera vez: ahí ya se leyeron sus cifras. */
-  readonly leidaEn: Date;
+  /** Cuándo se tomó su cifra más nueva. Nula si no tiene ninguna. */
+  readonly cifraEn: Date | null;
 }
 
 export type Relectura =
