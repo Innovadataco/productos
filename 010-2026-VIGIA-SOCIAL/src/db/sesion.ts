@@ -1,5 +1,5 @@
 /**
- * Validar, elegir cliente y cerrar, con el rol de la app. A la base va solo la huella del token; un token con mala
+ * Validar, mirar, elegir cliente y cerrar, con el rol de la app. A la base va solo la huella del token; un token con mala
  * forma no llega a ella y responde igual que uno inventado. Ningún error lleva el token.
  */
 import type { PrismaClient } from "@prisma/client";
@@ -40,14 +40,36 @@ function estadoDe({ motivo, usuario, cliente, vence }: Record<string, unknown>):
   throw new RespuestaDeSesionInesperada();
 }
 
-export async function validarSesion(token: string, db?: Base): Promise<EstadoDeSesion> {
+/** Validar y mirar responden igual: solo cambia la función que se consulta. */
+async function estadoSegun(
+  token: string,
+  db: Base | undefined,
+  consulta: (base: Base, huella: Buffer) => Promise<unknown>,
+): Promise<EstadoDeSesion> {
   const huella = huellaDeToken(token);
   if (!huella) return INVALIDA;
-  const base = await baseDeLaApp(db);
-  const [fila] = filasDe(
-    await base.$queryRaw`SELECT motivo, usuario::text AS usuario, cliente::text AS cliente, vence FROM public.vs010_sesion_validar(${huella}::bytea)`,
-  );
+  const [fila] = filasDe(await consulta(await baseDeLaApp(db), huella));
   return fila ? estadoDe(fila) : INVALIDA;
+}
+
+/** Renueva el último uso: la llama lo que dispara la persona. */
+export async function validarSesion(token: string, db?: Base): Promise<EstadoDeSesion> {
+  return estadoSegun(
+    token,
+    db,
+    (base, huella) =>
+      base.$queryRaw`SELECT motivo, usuario::text AS usuario, cliente::text AS cliente, vence FROM public.vs010_sesion_validar(${huella}::bytea)`,
+  );
+}
+
+/** No renueva nada: es para lo que se pide solo, sin que la persona haga algo. */
+export async function mirarSesion(token: string, db?: Base): Promise<EstadoDeSesion> {
+  return estadoSegun(
+    token,
+    db,
+    (base, huella) =>
+      base.$queryRaw`SELECT motivo, usuario::text AS usuario, cliente::text AS cliente, vence FROM public.vs010_sesion_mirar(${huella}::bytea)`,
+  );
 }
 
 function hechoDe(respuesta: unknown): boolean {

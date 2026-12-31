@@ -4,7 +4,14 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
-import { cerrarSesion, elegirCliente, EleccionRechazada, RespuestaDeSesionInesperada, validarSesion } from "@/db/sesion";
+import {
+  cerrarSesion,
+  elegirCliente,
+  EleccionRechazada,
+  mirarSesion,
+  RespuestaDeSesionInesperada,
+  validarSesion,
+} from "@/db/sesion";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -188,5 +195,38 @@ describe("cerrarSesion", () => {
 
   test("falla cerrado ante una respuesta inesperada", async () => {
     await expect(cerrarSesion(nuevoToken(), baseCon([]).db)).rejects.toBeInstanceOf(RespuestaDeSesionInesperada);
+  });
+});
+
+describe("mirarSesion", () => {
+  test("pregunta por la huella a la función que no renueva y responde como validar", async () => {
+    const token = nuevoToken();
+    const { db, llamadas } = baseCon([VIVA]);
+
+    expect(await mirarSesion(token, db)).toEqual({ estado: "viva", usuarioId: USUARIO, clienteId: CLIENTE, venceEn: VENCE });
+    expect(llamadas).toEqual([
+      { sql: expect.stringContaining("public.vs010_sesion_mirar(?::bytea)"), valores: [huella(token)] },
+    ]);
+    expect(llamadas[0]!.sql).toMatch(/motivo, usuario::text AS usuario, cliente::text AS cliente, vence/);
+  });
+
+  test.each([
+    ["inactiva", [INACTIVA], "inactividad"],
+    ["sin filas", [], "invalida"],
+  ])("%s: solo el estado", async (_caso, filas, estado) => {
+    expect(await mirarSesion(nuevoToken(), baseCon(filas).db)).toStrictEqual({ estado });
+  });
+
+  test.each(MAL_FORMADOS)("un token %s no llega a la base", async (_caso, token) => {
+    const { db, $queryRaw } = baseCon([VIVA]);
+
+    expect(await mirarSesion(token, db)).toStrictEqual({ estado: "invalida" });
+    expect($queryRaw).not.toHaveBeenCalled();
+  });
+
+  test("una respuesta inesperada falla cerrado", async () => {
+    await expect(mirarSesion(nuevoToken(), baseCon([{ ...VIVA, usuario: null }]).db)).rejects.toBeInstanceOf(
+      RespuestaDeSesionInesperada,
+    );
   });
 });

@@ -7,7 +7,7 @@ El producto (contexto, plan, boceto, inventario de funciones y estado) vive en l
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
-- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. En esta fase no hace nada más.
+- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Sus ciclos están construidos y todavía no se conecta ninguno (ver «Análisis de menciones»).
 
 Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), y `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»). Contenedores con nombre `vs-010-*`.
 
@@ -72,8 +72,8 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente, la sesión y los comandos nunca se conectan con él |
 | `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas, bajas y funciones de sesión | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja, y en `usuario`, solo `estado` |
-| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
-| `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
+| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_mirar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
+| `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»), y la cola de análisis (ver «Análisis de menciones»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
 | `vs010_ingreso` | Registrar el equipo y entrar (`VIGIA_URL_INGRESO`) | `USAGE` en `public` y `EXECUTE` de `vs010_enlace_mirar()`, `vs010_registro_completar()`, `vs010_llave_leer()`, `vs010_entrada_completar()`, `vs010_intento_anotar()` y `vs010_cuenta_purgar()`. Ninguna tabla ni otra función |
 
 - **Regla de los roles:** los cuatro son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; solo `vs010_migrador` es dueño de objetos. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
@@ -102,6 +102,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - **Viva** solo la dice `vs010_sesion_viva()`, la única definición y sin candado: sin cerrar, sin vencer, dentro de la inactividad y con usuario activo. Usa la hora del reloj al momento (`clock_timestamp()`). `vs010_sesion_tomar()`, que usan cerrar y elegir cliente, primero bloquea la fila y **después** la consulta, para ver lo que confirmó quien la tenía.
 - `vs010_sesion_validar(huella)` (rol de la app) devuelve una fila con `motivo` nulo si la sesión está viva; una fila con `motivo = 'inactividad'` si solo pasó la inactividad (no la renueva); y 0 filas en cualquier otro caso, sin motivo: baja, revocada, vencida, cerrada o inventada dan lo mismo. No bloquea la sesión, y escribe `ultimo_uso` como mucho una vez por minuto (con inactividad corta, la mitad de ella); si al renovarlo otra transacción la cerró, cambió su huella o dio de baja al usuario, responde 0 filas.
 - `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
+- **Mirar sin renovar:** `vs010_sesion_mirar(huella)` responde lo mismo que validar y no escribe nada. La usa `conSesionSinRenovar`, con la transacción en solo lectura. Está lista para lo que la pantalla pida sola, para que una pestaña abierta venza a los 30 minutos sin uso; ninguna ruta la usa todavía. Dentro no se puede escribir ni usar `FOR UPDATE` o `FOR SHARE`.
 - **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
 - `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
 - **La baja cierra sesiones, enlaces y llaves.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos y revoca sus llaves: quien asciende registra su equipo otra vez con un enlace nuevo de `cuenta:acceso`. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
@@ -112,6 +113,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 ## Camino único a los datos
 - La web llega a los datos de un cliente **solo por `conSesion(token, fn)`** (`src/db/con-sesion.ts`): valida la sesión (una sentencia, ya confirmada) y abre `conCliente` con el usuario y el cliente **de la sesión**. Quien llama no puede decir cuáles; `fn(tx, contexto)` los recibe en `contexto` (`usuarioId` y `clienteId`, congelado) para escribir con ellos. Sin cliente elegido, `SesionSinCliente`; sesión que no está viva, `SesionInvalida`.
 - **El candado** (`tests/unit/db/camino-unico.candado.test.ts`, con la lógica en `tests/apoyo/camino-unico.ts`) analiza el árbol de TypeScript, no el texto, para que un comentario que nombre `conCliente` no cuente. Fija que `conCliente` solo lo importa `src/db/con-sesion.ts`; que `conClienteDeAgente` solo lo importa `src/agente/`; que `set_config` con `app.cliente_id` o `app.usuario_id` aparece solo en `con-cliente.ts`; y que `db/ingreso` solo lo importan `src/acceso/registro.ts`, `entrada.ts` y `fallos.ts`. Con listas cerradas fija además quién importa `src/db/prisma` (`arranque`, `clientes-de-sesion`, `con-cliente`, `ingreso` y `sesion`), quién nombra las funciones de ingreso (`db/ingreso`), que nadie nombra `vs010_sesion_abrir` y quién nombra `vs010_ingreso` (`db/ingreso`, `db/comprobar-rol` y `db/arranque`, que solo comprueba esa conexión al arrancar la web). Sigue vigente el «sin red» de `conCliente`.
+- El candado fija también que `conSesionSinRenovar` solo la importa `src/app/api/ahora/route.ts`, que solo puede exportar su `GET` y la configuración de ruta de Next, y que esa ruta no importa lo que renueva la sesión (`validarSesion`, `conSesion` ni `src/acceso/sesion`). No sigue lo que renueve a través de otro módulo.
 - **Lo que se le escapa:** una cadena armada por pedazos, o un archivo autorizado que entregue la puerta o el cliente de Prisma envueltos en otra función. El candado revisa la forma del código, no lo que la base ejecuta.
 
 ## Arranque y rol
@@ -285,7 +287,41 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 
 - `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
 
+## Análisis de menciones
+Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`. **Todavía ningún proceso los llama:** nada encola, clasifica, vence ni borra solo.
+
+**El agente** corre ciclos independientes (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga. **El servicio del agente necesita `stop_grace_period` de más de 25 s** cuando tenga contenedor.
+
+**Un mensaje no frena la cola:**
+- Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
+- Si falla la llamada al modelo o muere el proceso con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. Un rechazo del modelo también paga. No paga si lo que falla es la configuración, el saldo o el contador, ni al apagarse el agente, salvo que se agoten los 25 s.
+- Una **sonda** (un texto fijo y propio) dice si el modelo está vivo. Si falla, el ciclo para de 30 s a 5 min. Ninguna mención se toma sin que la última sonda haya pasado.
+- Lo que trae órdenes escondidas, no cabe o no se descifra va a una persona, sin etiquetas.
+
+**Qué se conserva:**
+| Cuándo | Qué queda |
+|---|---|
+| Hasta que vence la publicación (72 h por omisión) | Las etiquetas, enlazadas a su publicación |
+| Después | Postura, tema, gravedad, modelo, versión de las instrucciones y la hora sin minutos. Ningún id, plazo ni hora exacta que lleve a la publicación, a su autor o a la conversación; la fila conserva el suyo, aleatorio. Lo que no se analizó o revisó a tiempo pasa a `vencida` |
+| Pasados los días de clasificación (90 previstos) | Totales por día |
+
+**En la base** (con seguridad por fila forzada; el ingreso no tiene nada; el migrador solo entra para borrar y para cargar la persona y los temas):
+| Tabla | Qué guarda | Agente | Web |
+|---|---|---|---|
+| `analisis_mencion` | La cola y su resultado. La base rechaza una etiqueta en lo no clasificado | Lee, inserta, cambia y borra | Lee el resultado de lo no vencido; sin turnos, fallos ni modelo |
+| `analisis_total_dia` | Cuántas por día y etiqueta | Lee, inserta y suma | Nada |
+| `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe, su versión y su cuenta |
+
+- Toda escritura de la cola y de los totales toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
+- La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
+
 ## Límites conocidos
+- **Análisis:** «borrar lo leído» y olvidar una publicación (`vs010_olvidar_publicacion`) todavía no borran lo analizado. Lo harán la migración 0050 y un barrido, los dos en el PR 2. Hasta entonces nada escribe en esas tablas.
+- **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
+- **Una fila que no se puede leer puede frenar a su cliente** si `leerSobre` o `abrir` lanzan siempre por ella: quien los escriba (PR 2) responde «ilegible».
+- **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
+- **Un cliente sin saldo o con el contador dañado frena a todos:** la clasificación para y vuelve cada 30 s, y los demás avanzan mucho más despacio (con dos clientes, una mención cada 72 s en simulación). Con el contador dañado se marca, además, que el modelo no responde, y no es cierto. Se corrige antes de conectar el ciclo.
+- **La hora de lo ya vencido es aproximada:** se guarda sin minutos, así que un conteo de «últimas 24 horas» puede variar en una hora.
 - **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
 - **`posible_hueco` no se apaga** y guarda solo la primera fecha.
 - **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.

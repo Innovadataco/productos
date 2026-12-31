@@ -10,7 +10,16 @@ async function principal(): Promise<void> {
   const registro = crearRegistro({ nivel: nivelLog });
   // Sin base, o con otro rol, el agente no arranca.
   await comprobarBaseAlArrancar("vs010_agente");
-  process.exitCode = await crearAgente({ registro, proceso: process }).iniciar();
+  terminar(await crearAgente({ registro, proceso: process }).iniciar());
+}
+
+/**
+ * Si venció la gracia puede quedar algo colgado que mantenga vivo a Node: se termina de verdad, pero después de que
+ * salgan las líneas ya escritas (con una tubería, stdout puede ir con retraso).
+ */
+function terminar(codigo: number): void {
+  process.exitCode = codigo;
+  process.stdout.write("", () => process.exit(codigo));
 }
 
 principal().catch((error: unknown) => {
