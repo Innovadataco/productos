@@ -44,6 +44,7 @@ describe("leerPagina: publicaciones", () => {
       valida: true,
       descartadas: 0,
       erroresParciales: 0,
+      masNueva: null,
       siguienteToken: null,
       publicaciones: [
         {

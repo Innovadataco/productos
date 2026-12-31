@@ -1,6 +1,7 @@
 /**
  * Las lecturas de X que hace el conector, página por página. Todo argumento se valida antes de reservar:
  * lo que no vale no gasta ni sale. Las cifras solo se piden y se leen en las publicaciones propias.
+ * `desdeFecha` solo vale en las cronologías: en la conversación ya acota su id y lo incremental va con `desdeId`.
  * Tras `ErrorXPaginacionRepetida` no se reanuda con ese cursor. La conversación «reciente» solo cubre 7 días.
  */
 import { tarifaDe, type Tarifa } from "./contador";
@@ -27,6 +28,8 @@ export type AlcanceConversacion = "reciente" | "completa";
 
 export interface OpcionesLectura {
   readonly desdeId?: string;
+  /** Solo publicaciones propias y menciones, y sin `desdeId`. Con `cursor` hay que repetir la misma. */
+  readonly desdeFecha?: Date;
   readonly cursor?: string;
   readonly porPagina?: number;
   readonly topePaginas?: number;
@@ -39,6 +42,8 @@ export interface PaginaLeida {
   readonly publicaciones: readonly PublicacionX[];
   readonly descartadas: number;
   readonly erroresParciales: number;
+  /** La más nueva de esta página según X, aunque se haya descartado; la de la lectura es la de la primera. */
+  readonly masNueva: string | null;
   readonly siguiente: string | null;
   readonly fin: "sigue" | "x_no_da_mas" | "tope_de_paginas";
 }
@@ -51,15 +56,27 @@ interface Recurso {
   readonly minimoPorPagina: number;
   readonly maximoPorPagina: number;
   readonly conCifras: boolean;
+  readonly admiteDesdeFecha: boolean;
   readonly pausaMs: number;
 }
 
 const POR_PAGINA = 100;
 // X admite una búsqueda por segundo en el archivo completo.
 const PAUSA_ARCHIVO_COMPLETO_MS = 1_000;
+// El `start_time` más antiguo que X admite en las cronologías.
+const FECHA_MINIMA_MS = Date.parse("2010-11-06T00:00:00Z");
 
 function exigir(condicion: boolean): void {
   if (!condicion) throw new ErrorXConfiguracion();
+}
+
+/** El `start_time` de X, sin milisegundos: al recortar se pide desde un poco antes, nunca desde después. */
+function inicioDe(fecha: Date, ahora: Date): string {
+  exigir(fecha instanceof Date);
+  const ms = fecha.getTime();
+  // Una fecha inválida da NaN y no cumple ninguna de las dos.
+  exigir(ms >= FECHA_MINIMA_MS && ms <= ahora.getTime());
+  return `${fecha.toISOString().slice(0, 19)}Z`;
 }
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
@@ -95,13 +112,15 @@ export async function leerPerfilDe(l: Lector, usuarioId: string, senal?: AbortSi
 /** Valida y completa las opciones; de aquí sale todo lo que no cambia entre páginas. */
 function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
   const ajustes: AjustesX = resolverAjustes(l.ajustes);
-  const { desdeId, cursor, senal, conAutor = false } = o;
+  const { desdeId, desdeFecha, cursor, senal, conAutor = false } = o;
   const { porPagina = POR_PAGINA, topePaginas = ajustes.paginasPorLectura } = o;
   exigir(esId(r.id) && (desdeId === undefined || esId(desdeId)) && (cursor === undefined || esCursor(cursor)));
   // Las cifras son solo de la cuenta propia: `conCifras` marca ese lector y con otro id serían de un tercero.
   exigir(!r.conCifras || l.cuentaPropia?.id === r.id);
   exigir(Number.isInteger(porPagina) && porPagina >= r.minimoPorPagina && porPagina <= r.maximoPorPagina);
   exigir(Number.isInteger(topePaginas) && topePaginas >= 1);
+  exigir(desdeFecha === undefined || (r.admiteDesdeFecha && desdeId === undefined));
+  const inicio = desdeFecha === undefined ? undefined : inicioDe(desdeFecha, l.dependencias.ahora());
 
   const tarifa = tarifaDe(r.ruta, l.cuentaPropia, ajustes);
   // Con el juego «post» `author_id` es una expansión: pueden llegar usuarios aunque no se pidan autores.
@@ -111,6 +130,7 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
     ...parametrosDeCampos(ajustes.nombres, { conAutor, conCifras: r.conCifras }),
     max_results: String(porPagina),
     ...(desdeId === undefined ? {} : { since_id: desdeId }),
+    ...(inicio === undefined ? {} : { start_time: inicio }),
   };
   const peorCasoMicroUsd = porPagina * (tarifa.publicacion + porUsuario);
   return { parametros, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa), conAutor, cursor, topePaginas, senal };
@@ -140,10 +160,10 @@ async function* paginar(l: Lector, r: Recurso, o: OpcionesLectura): AsyncGenerat
   for (let numero = 1; ; numero += 1) {
     if (numero > 1 && r.pausaMs > 0) await esperar(l.dependencias, r.pausaMs, p.senal);
     const pagina = await leerUnaPagina(l, r, p, token);
-    const { publicaciones, descartadas, erroresParciales, siguienteToken: siguiente } = pagina;
+    const { publicaciones, descartadas, erroresParciales, masNueva, siguienteToken: siguiente } = pagina;
     const repetido = siguiente !== null && vistos.has(siguiente);
     const fin = finDe(siguiente, repetido, numero >= p.topePaginas);
-    yield Object.freeze({ publicaciones, descartadas, erroresParciales, siguiente, fin });
+    yield Object.freeze({ publicaciones, descartadas, erroresParciales, masNueva, siguiente, fin });
     // La página ya se pagó: se entrega antes de cortar el bucle de X.
     if (repetido) throw new ErrorXPaginacionRepetida();
     if (siguiente === null || fin !== "sigue") return;
@@ -156,6 +176,7 @@ const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean): Recurso 
   id,
   ruta,
   conCifras,
+  admiteDesdeFecha: true,
   filtro: {},
   minimoPorPagina: 5,
   maximoPorPagina: 100,
@@ -188,6 +209,7 @@ export function conversacion(
     minimoPorPagina: 10,
     maximoPorPagina: completa ? 500 : 100,
     conCifras: false,
+    admiteDesdeFecha: false,
     pausaMs: completa ? PAUSA_ARCHIVO_COMPLETO_MS : 0,
   };
   return paginar(l, recurso, o);

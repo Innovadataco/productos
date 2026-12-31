@@ -55,6 +55,8 @@ export type PaginaX =
       readonly descartadas: number;
       /** Cuántos `errors` acompañan a los datos; su texto es de terceros y no se arrastra. */
       readonly erroresParciales: number;
+      /** `meta.newest_id`: incluye lo que aquí se descarte. */
+      readonly masNueva: string | null;
       readonly siguienteToken: string | null;
     }
   | { readonly valida: false };
@@ -267,6 +269,7 @@ export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
     publicaciones,
     descartadas: leidas.length - publicaciones.length,
     erroresParciales: lista(campo(cuerpo, "errors")).length,
+    masNueva: leerId(campo(meta, "newest_id")),
     siguienteToken: token ?? null,
   };
 }
