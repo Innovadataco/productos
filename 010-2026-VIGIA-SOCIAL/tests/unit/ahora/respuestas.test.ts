@@ -82,6 +82,10 @@ describe("respuesta por tema", () => {
     );
   });
 
+  test("si algo llegó sin texto, no promete analizarlo", () => {
+    expect(texto(TEMA, { hoy: conteos(10, { analizadas: 0, sinAnalizar: 1 }) })).toBe("De hoy no he podido analizar ninguna mención.");
+  });
+
   test("sin estar al día, va fechada con la última lectura", () => {
     expect(texto(TEMA, agua(3), enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 iban 3 menciones en contra por el corte de agua, de 3 cuentas distintas.",
@@ -93,6 +97,8 @@ describe("respuesta por tema", () => {
 
   test.each([
     [{ sinAnalizar: 3 }, "Hasta las 11:05 no había analizado ninguna mención de hoy."],
+    [{ sinAnalizar: 1 }, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
+    [{ sinAnalizar: 1, porRevisar: 1 }, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
     [{ porRevisar: 3 }, "Hasta las 11:05, las menciones de hoy esperaban revisión de una persona."],
     [{}, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
   ])("sin estar al día y sin nada analizado (%o), también va fechada", (cambios, esperada) => {
@@ -116,6 +122,9 @@ describe("hora pico", () => {
     );
     expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 21 }) })).toBe(
       "Entre las 9:00 y las 10:00: 21 menciones, todavía sin analizar.",
+    );
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 1 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, ninguna analizada.",
     );
     expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 1, porRevisar: 20 }) })).toBe(
       "Entre las 9:00 y las 10:00: 21 menciones, todavía sin analizar o por revisar.",

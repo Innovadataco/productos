@@ -131,6 +131,12 @@ describe("sin poder decir calma, las críticas ya analizadas no se callan", () =
     expect(frase({ ventanaMin: 15 }, alDia(hora("15:05")))).toBe("Hasta las 15:05 no había llegado ninguna mención hoy.");
   });
 
+  test("sin haber leído al menos media ventana no hay calma, y lo que se dice va fechado", () => {
+    const cambios = { ventanaMin: 15, hoy: conteos(3) };
+    expect(frase(cambios, alDia(hora("15:14")))).toBe("Va tranquilo: ninguna mención en los últimos 15 minutos.");
+    expect(frase(cambios, alDia(hora("15:13")))).toBe("Hasta las 15:13 iban 3 menciones hoy, ninguna en contra.");
+  });
+
   test("sin configurar tampoco", () => {
     const hoy = conteos(8, { analizadas: 5, sinAnalizar: 3, enContra: 2 });
     expect(frase({ configurado: false, hoy })).toBe(
@@ -385,6 +391,9 @@ describe("lo no analizado nunca pasa por «ninguna en contra»", () => {
     expect(frase({ hoy: conteos(2, { analizadas: 0 }) }, enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 iban 2 menciones hoy, ninguna analizada.",
     );
+    expect(frase({ hoy: conteos(10, { analizadas: 0, sinAnalizar: 1 }) }, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05 iban 10 menciones hoy, ninguna analizada.",
+    );
   });
 });
 
@@ -392,6 +401,17 @@ describe("lectura vieja o que aún no existe", () => {
   test("la última lectura fue ayer: no se dice «iban … hoy»", () => {
     expect(frase({ ahora: hora("8:00") }, enPausa(hora("23:50", 14)))).toBe(
       "Hasta las 23:50 de ayer alcancé a leer; de hoy no tengo ninguna mención.",
+    );
+  });
+
+  test("pasada la medianoche, las críticas de anoche no se callan mientras sigan en la ventana", () => {
+    const deAnoche = { ahora: hora("0:20"), ventana: ventana(12, { enContra: 9, autoresEnContra: 9, autoresEnContraOPendientes: 9 }) };
+    expect(frase(deAnoche, enPausa(hora("23:55", 14)))).toBe(
+      "Hasta las 23:55 de ayer iban 12 menciones en la última hora, 9 en contra; de hoy no tengo ninguna.",
+    );
+    const una = { ...deAnoche, ventana: ventana(3, { analizadas: 2, enContra: 1, autoresEnContra: 1 }) };
+    expect(frase(una, enPausa(hora("23:55", 14)))).toBe(
+      "Hasta las 23:55 de ayer iban 3 menciones en la última hora, 1 en contra entre las 2 que ya analicé; de hoy no tengo ninguna.",
     );
   });
 

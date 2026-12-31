@@ -25,12 +25,18 @@ function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
   return antes !== null && antes < a ? `Subieron las críticas: ${cifra}${colaDeTema}.` : t.conMayuscula(`${cifra}${colaDeTema}.`);
 }
 
+/** Pasada la medianoche, las críticas de anoche se dicen mientras sigan en la ventana. */
+function sinNadaDeHoy({ ventana: v, ventanaMin }: Resumen): string {
+  if (v.enContra === 0) return t.NADA_DE_HOY;
+  return t.nadaDeHoyPero(`${t.iban(v.menciones)} ${t.menciones(v.menciones)} ${t.enLaVentana(ventanaMin)}, ${t.enContraDe(v)}`);
+}
+
 function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "al_dia" }>): string {
   if (lectura.tipo === "primera_lectura") return t.PRIMERA_LECTURA;
   if (!lectura.ultima) return t.SIN_LEER;
   const ultima = new Date(lectura.ultima.iso);
   const hasta = hastaLas(ultima, r.ahora, r.zona);
-  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} ${t.NADA_DE_HOY}`;
+  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} ${sinNadaDeHoy(r)}`;
   const { hoy } = r;
   const n = hoy.menciones;
   if (n === 0) return `${hasta} no había llegado ninguna mención hoy.`;
@@ -68,7 +74,7 @@ function fraseConFaltantes(v: Conteos, donde: string): string {
   const inicio = `${t.conMayuscula(t.llegaron(v.menciones))} ${t.menciones(v.menciones)} ${donde}`;
   if (v.analizadas === 0 && v.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(v)}.`;
   // Lo demás se da por analizado, salvo que algo llegara sin texto: entonces se dice entre cuántas.
-  const restan = v.analizadas + v.sinAnalizar + v.porRevisar < v.menciones;
+  const restan = t.hayPerdidas(v);
   const criticas = v.enContra > 0 || restan ? `, ${t.enContraDe(v, restan)},` : "";
   const faltan =
     v.porRevisar > 0

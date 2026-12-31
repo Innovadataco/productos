@@ -3,8 +3,11 @@ import type { LecturaAhora } from "@/pantallas/contrato/ahora";
 import type { Resumen } from "./resumen";
 
 const MINUTO_MS = 60_000;
-/** Con la última lectura más vieja que esto, o que la ventana de alerta, nada está «al día» (contrato v0.8, §7, 10). */
+/** Con la última lectura más vieja que esto nada está «al día» (contrato v0.8, §7, 10). */
 const AL_DIA_MAXIMO_MIN = 30;
+
+/** Y tampoco sin haber leído al menos media ventana de alerta: de lo demás no se sabe si llegó algo. */
+const VENTANA_LEIDA = 0.5;
 
 type Cuando = Pick<Resumen, "ahora" | "ventanaMin">;
 
@@ -19,6 +22,6 @@ export function lecturaVigente(r: Cuando, lectura: LecturaAhora): LecturaAhora {
   if (lectura.tipo !== "al_dia") return lectura;
   const minutos = minutosSinLeer(r, lectura);
   // Con una hora ilegible (NaN) la comparación es falsa: tampoco está al día.
-  const alDia = minutos !== null && minutos <= Math.min(AL_DIA_MAXIMO_MIN, r.ventanaMin);
+  const alDia = minutos !== null && minutos <= Math.min(AL_DIA_MAXIMO_MIN, r.ventanaMin * VENTANA_LEIDA);
   return alDia ? lectura : { tipo: "atrasada", ultima: lectura.ultima };
 }
