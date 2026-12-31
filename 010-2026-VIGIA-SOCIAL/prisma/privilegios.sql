@@ -84,4 +84,34 @@ GRANT UPDATE (estado, costo_micro, cerrada_en) ON TABLE gasto_reserva TO vs010_a
 GRANT INSERT ON TABLE x_estado TO vs010_agente;
 GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
 
+-- Lectura de X. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR UPDATE SKIP
+-- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, la marca ni los ids ajenos de la lectura, los ids de terceros
+-- ni las huellas.
+GRANT SELECT ON TABLE publicacion, publicacion_cifras, cuenta_seguidores TO vs010_app, vs010_agente;
+GRANT SELECT ON TABLE publicacion_tercero, publicacion_huella, lectura_cliente, lectura_fuente TO vs010_agente;
+GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
+  hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
+  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
+  extras_no_antes_de) ON TABLE lectura_cliente TO vs010_app;
+GRANT SELECT (cliente_id, fuente, marca_en, desde_fecha, por_pagina, recibidas,
+  iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  ON TABLE lectura_fuente TO vs010_app;
+GRANT INSERT (id, cliente_id, x_id, origen, autor_x_id, tipo, conversacion_x_id, responde_a_x_id, creada_en, vence_en,
+  texto_sobre, llave_version) ON TABLE publicacion TO vs010_agente;
+GRANT INSERT ON TABLE publicacion_tercero, publicacion_huella, cuenta_seguidores TO vs010_agente;
+GRANT INSERT (cliente_id, publicacion_id, leida_en, vistas, me_gusta, reposts, citas, respuestas)
+  ON TABLE publicacion_cifras TO vs010_agente;
+GRANT DELETE ON TABLE publicacion, publicacion_tercero, publicacion_huella TO vs010_agente;
+GRANT UPDATE (cliente_id) ON TABLE publicacion, publicacion_tercero, publicacion_huella TO vs010_agente;
+GRANT INSERT (cliente_id) ON TABLE lectura_cliente TO vs010_agente;
+GRANT UPDATE (turno_id, turno_vence_en, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
+  hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
+  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
+  extras_no_antes_de) ON TABLE lectura_cliente TO vs010_agente;
+GRANT INSERT ON TABLE lectura_fuente TO vs010_agente;
+GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en, vueltas,
+  descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  ON TABLE lectura_fuente TO vs010_agente;
+GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
+
 COMMIT;

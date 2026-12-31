@@ -73,8 +73,8 @@ describe("quienEntro y leerPerfilDe", () => {
     expect(x.resumen()).toEqual(["dudosa:10000"]);
   });
 
-  test("un id de 19 dígitos se admite", async () => {
-    const id = "9".repeat(19);
+  test("el id más grande que X puede dar se admite", async () => {
+    const id = "9223372036854775807";
     const x = montarLector([{ cuerpo: { data: { ...usuario, id } } }]);
     await expect(leerPerfilDe(x.lector, id, "propio")).resolves.toMatchObject({ id });
   });
@@ -217,9 +217,9 @@ describe("lectores de publicaciones: gasto", () => {
     expect(x.resumen()).toEqual([2 * 5_000 + 10_000]);
   });
 
-  test("si X entrega más de lo reservado, se confirma el real", async () => {
+  test("si X entrega más de lo pedido, la página es inválida y se confirma el real", async () => {
     const x = montarLector([hoja(["1", "2", "3", "4", "5", "6"])]);
-    await recoger(menciones(x.lector, "7", { porPagina: 5 }));
+    await expect(recoger(menciones(x.lector, "7", { porPagina: 5 }))).rejects.toThrow(ErrorXRespuestaInvalida);
     expect(x.apuntes).toEqual([{ peorCaso: 25_000, clase: "menciones", estado: "confirmada", costo: 30_000 }]);
   });
 });

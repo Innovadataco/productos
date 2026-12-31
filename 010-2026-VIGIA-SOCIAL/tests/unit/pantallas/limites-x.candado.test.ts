@@ -15,7 +15,13 @@ import { join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { DATOS_ALERTA, ESCENARIOS, NOMBRES_ESCENARIO } from "@/app/vitrina/ejemplos.ficticio";
+import {
+  CASOS_DEL_CONTRATO,
+  DATOS_ALERTA,
+  ESCENARIOS,
+  NOMBRES_CASO,
+  NOMBRES_ESCENARIO,
+} from "@/app/vitrina/ejemplos.ficticio";
 import type { EstadoAhora, MensajeAgente } from "@/pantallas/contrato/ahora";
 import { pintar } from "./ahora/apoyo";
 
@@ -304,6 +310,15 @@ describe("límites en lo que se ve", () => {
 
   test.each(NOMBRES_ESCENARIO)("el escenario %s no pregunta por personas", (nombre) => {
     expect(pintar(ESCENARIOS[nombre])).not.toMatch(/¿Qui[eé]n/);
+  });
+
+  // Lo que la pantalla aún no pinta (la respuesta) se revisa en el propio estado.
+  test.each(NOMBRES_CASO)("el caso %s no cruza ningún límite ni pregunta por personas", (nombre) => {
+    const caso = CASOS_DEL_CONTRATO[nombre];
+    const texto = `const caso = ${JSON.stringify(caso)}; const html = ${JSON.stringify(pintar(caso))};`;
+
+    expect(problemas([{ ruta: `${CARPETA}/ahora/${nombre}.ts`, texto }])).toEqual([]);
+    expect(texto).not.toMatch(/¿Qui[eé]n/);
   });
 
   const ATAQUE = "<img src=x onerror=alert(1)>";

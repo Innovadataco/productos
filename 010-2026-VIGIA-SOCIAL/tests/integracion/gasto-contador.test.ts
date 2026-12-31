@@ -40,6 +40,7 @@ afterAll(async () => {
 
 function cuenta(cliente: string, a: AjustesDelContrato): Cuenta {
   const contador = crearContador({
+    clienteId: CLIENTE_A,
     enTransaccion: comoAgente(agente, cliente),
     ahora: a.ahora,
     leerAjustes: async () => ({
@@ -68,7 +69,7 @@ const PAGINA_PROPIA = { porPagina: 20, cuentaPropia: undefined };
 
 /** Con los parámetros de la base y del entorno, como en producción. */
 const contadorEn = (enTransaccion: EnTransaccion, ahora: () => Date = () => AHORA) =>
-  crearContador({ enTransaccion, ahora, leerAjustes: (tx) => leerAjustesDeContador(tx, ENTORNO) });
+  crearContador({ clienteId: CLIENTE_A, enTransaccion, ahora, leerAjustes: (tx) => leerAjustesDeContador(tx, ENTORNO) });
 const contadorDe = (db: PrismaClient, ahora?: () => Date) => contadorEn(comoAgente(db, CLIENTE_A), ahora);
 
 const ciclos = () =>

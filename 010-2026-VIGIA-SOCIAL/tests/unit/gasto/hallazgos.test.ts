@@ -17,6 +17,7 @@ const ENTORNO = { VIGIA_CICLO_X_DIA: "7" };
 function montar(entorno: Record<string, string> = ENTORNO) {
   const base = crearBaseFalsa();
   const contador = crearContador({
+    clienteId: "inventado",
     enTransaccion: base.para("a"),
     ahora: () => AHORA,
     leerAjustes: (tx) => leerAjustesDeContador(tx, entorno),
