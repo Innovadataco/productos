@@ -1001,11 +1001,12 @@ describe("si el equipo se durmió con la página a la vista", () => {
     pasar(CADA_MS);
     dormir(SUENO_MS);
     volvioLaRed();
-    await cargas.contestar(SIN_RED);
-    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 1]);
+    // El de antes se abandona: no hay que esperar su plazo para pedir otro.
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 2]);
 
+    await cargas.contestar(bien(ALERTA));
+    nadaALaVista();
     await cargas.contestar(SIN_RED);
-
     nadaALaVista();
   });
 
@@ -1038,5 +1039,30 @@ describe("si el equipo se durmió con la página a la vista", () => {
     await cargas.contestar(bien(ALERTA));
 
     expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+  });
+});
+
+describe("oculta", () => {
+  test("no queda ningún temporizador, y tras media hora minuto a minuto se borra al volver", () => {
+    abrir(ALERTA);
+    mostrar(false);
+    expect(tareas).toEqual([]);
+
+    for (let i = 0; i < AUSENCIA_MS / CADA_MS; i += 1) pasar(CADA_MS);
+    mostrar(true);
+
+    expect(estado()).toEqual({ tipo: "cargando" });
+  });
+
+  test("volver a montarla oculta no reinicia la cuenta", () => {
+    abrir(ALERTA);
+    mostrar(false);
+    pasar(20 * CADA_MS);
+    detener();
+    detener = control.iniciar();
+    pasar(20 * CADA_MS);
+    mostrar(true);
+
+    expect(estado()).toEqual({ tipo: "cargando" });
   });
 });

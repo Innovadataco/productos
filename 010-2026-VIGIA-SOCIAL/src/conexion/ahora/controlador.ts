@@ -202,8 +202,13 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     despierto = reloj.ahora();
     return larga;
   }
+  /** Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento. */
+  function abandonarVencido(): void {
+    if (enCurso && transcurrido(enCurso.desde) > PLAZO_MS) enCurso = null;
+  }
   /** Tras media hora sin nadie la sesión ya venció o está por vencer: primero se pregunta, después se enseña. */
   function volverDeCero(): void {
+    abandonarVencido();
     ponerEstado({ tipo: "cargando" });
     latir();
     // Oculta o desmontada, se pide al volver.
@@ -263,8 +268,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       return cancelar();
     }
     if (situacion.tipo === "fuera") return;
-    // Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento.
-    if (enCurso && transcurrido(enCurso.desde) > PLAZO_MS) enCurso = null;
+    abandonarVencido();
     if (huboAusencia()) return volverDeCero();
     envejecerLoVisto();
     void cargar();
@@ -343,7 +347,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
         visibilidad.alCambiar(alCambiarVisibilidad),
       ];
       programar();
-      if (huboAusencia()) volverDeCero();
+      // Oculta, la cuenta sigue: se revisa al mostrarse.
+      if (visibilidad.visible() && huboAusencia()) volverDeCero();
       // Desmontada mientras cargaba: nadie lo pidió.
       if (situacion.tipo === "dentro" && situacion.estado.tipo === "cargando" && visibilidad.visible()) void cargar();
       latir();
