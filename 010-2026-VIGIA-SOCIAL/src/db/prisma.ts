@@ -49,6 +49,15 @@ export function baseDe(rol: RolDeBase): Promise<PrismaClient> {
   return nueva;
 }
 
+/** Para salir limpio. Un fallo se dice y no impide salir. */
+export async function desconectarTodas(): Promise<void> {
+  const abiertas = [...comprobadas.values()];
+  comprobadas.clear();
+  const cerrar = async (abierta: Promise<PrismaClient>) => (await abierta).$disconnect();
+  const resultados = await Promise.allSettled(abiertas.map(cerrar));
+  if (resultados.some((r) => r.status === "rejected")) process.stderr.write("Aviso: no se pudo desconectar de la base.\n");
+}
+
 async function abrir(rol: RolDeBase): Promise<PrismaClient> {
   const variable = VARIABLE_DE_URL[rol];
   const url = process.env[variable];

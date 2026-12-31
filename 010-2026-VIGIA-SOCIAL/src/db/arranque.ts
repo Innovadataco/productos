@@ -4,7 +4,7 @@
  * No importa db/ingreso ni llama ninguna de sus funciones.
  */
 import type { RolDeBase } from "./comprobar-rol";
-import { baseDe } from "./prisma";
+import { baseDe, desconectarTodas } from "./prisma";
 
 export async function comprobarBaseAlArrancar(rol: Extract<RolDeBase, "vs010_app" | "vs010_agente">): Promise<void> {
   await baseDe(rol);
@@ -13,4 +13,8 @@ export async function comprobarBaseAlArrancar(rol: Extract<RolDeBase, "vs010_app
 /** La conexión de ingreso de la web (VIGIA_URL_INGRESO): sin URL o con la de otro rol, rechaza. */
 export async function comprobarIngresoAlArrancar(): Promise<void> {
   await baseDe("vs010_ingreso");
+}
+
+export async function desconectarAlSalir(): Promise<void> {
+  await desconectarTodas();
 }
