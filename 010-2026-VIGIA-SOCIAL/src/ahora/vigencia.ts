@@ -17,7 +17,8 @@ export function minutosSinLeer({ ahora }: Pick<Cuando, "ahora">, lectura: Lectur
 /** La misma lectura, o «atrasada» si llega como «al día» y ya no lo está. */
 export function lecturaVigente(r: Cuando, lectura: LecturaAhora): LecturaAhora {
   if (lectura.tipo !== "al_dia") return lectura;
-  return minutosSinLeer(r, lectura)! > Math.min(AL_DIA_MAXIMO_MIN, r.ventanaMin)
-    ? { tipo: "atrasada", ultima: lectura.ultima }
-    : lectura;
+  const minutos = minutosSinLeer(r, lectura);
+  // Con una hora ilegible (NaN) la comparación es falsa: tampoco está al día.
+  const alDia = minutos !== null && minutos <= Math.min(AL_DIA_MAXIMO_MIN, r.ventanaMin);
+  return alDia ? lectura : { tipo: "atrasada", ultima: lectura.ultima };
 }

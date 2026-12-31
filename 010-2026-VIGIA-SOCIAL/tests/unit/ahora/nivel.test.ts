@@ -61,6 +61,12 @@ describe("nivel", () => {
     expect(de({ ...cambios, ahora: hora(seApaga) }, enPausa(hora("14:25")))).toBeNull();
   });
 
+  test("con una hora que no se puede leer no dice nada", () => {
+    const rota = { tipo: "al_dia", ultima: { iso: "basura", etiqueta: "15:20" } } as const;
+    expect(nivelDe(resumen(), { umbral: 10, lectura: rota })).toBeNull();
+    expect(nivelDeTramo(resumen(), { autoresEnContra: 0, autoresEnContraOPendientes: 0 }, { umbral: 10, lectura: rota })).toBeNull();
+  });
+
   test("aunque diga «al día», con la última lectura de hace más de 30 minutos no es calma", () => {
     const con = (ultima: string) => alDia(hora(ultima));
     expect(de({ ventana: autores(0) }, con("14:51"))).toBe("calma");
