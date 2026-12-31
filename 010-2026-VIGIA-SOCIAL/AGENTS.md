@@ -219,7 +219,7 @@ npm run db:preparar
 - **Sesión cerrada en medio de una transacción:** la transacción en curso puede seguir hasta 5 s, el plazo de `conCliente`. La baja del usuario sí corta en la sentencia siguiente.
 - **Cambio de cliente con pedidos simultáneos:** los pedidos con el token viejo fallan. El PR 3 tiene que saberlo.
 - **Pooler:** un pooler entre la app y la base puede hacer fallar la comprobación de `session_user`, y entonces el proceso no arranca. No está probado.
-- **Quien tenga la conexión de `vs010_ingreso` puede frenar la baja de un usuario** dejando abierta una transacción que abrió una sesión suya: la fila del usuario queda retenida hasta que la transacción termina.
+- **Un comando de cuenta puede encontrar la cuenta ocupada:** falla sin cambiar nada; se sigue «Comando ocupado».
 - **SIGTERM durante el arranque del agente:** si llega mientras comprueba la base, el proceso muere por la señal, no con código 0.
 - **Quitar una llave es `cuenta:revocar-llaves`.** Hacerlo a mano en la base no es un camino soportado. Si la llave se sincroniza entre equipos, revocarla en Vigía es lo que corta el acceso (ver «Comandos de cuenta»).
 - **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
@@ -231,7 +231,7 @@ npm run db:preparar
 - **El tiempo de respuesta de la entrada no es constante.**
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
-- **Despliegue:** los comandos de cuenta de llaves, baja y purga requieren la migración 0021; no se despliegan sin ella.
+- **Despliegue:** los comandos de cuenta de llaves, baja y purga requieren la migración 0021; no se despliegan sin ella. La 0021 revisa toda `auditoria_cuenta` y la bloquea mientras tanto: se aplica con la web detenida.
 
 ## Guardianes del CI
 | Check | Workflow | Cubre |
