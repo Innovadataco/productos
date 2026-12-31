@@ -284,7 +284,7 @@ La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la 
 
 **La pieza de permiso** (`crearPiezaPermiso(d)`) responde `null` pasado su plazo (1 min) o cortada la señal, pero la renovación sigue: quien la usa llama a `reposo()` antes de desconectar o salir.
 
-**Retiro y baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona. A los 7 días con envíos se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo sin un envío.
+**Retiro y baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío.
 
 **En la base** (con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada):
 
@@ -300,11 +300,16 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Las piezas (almacén, cifrador, sesión, contador) son de un mismo cliente, o no se llama a X.
 - El bucle corre `atenderConexiones` por cliente activo y el borrado de vencidos cada minuto.
 - `cliente:baja` llama a `retirarParaBaja` antes, se niega con retiros sin confirmar salvo `--aunque-x-no-responda` y avisa «revisar en X».
+- `cliente:baja` consulta además las filas **cerradas con `revisar_en_x`**: si no, al repetirla diría `nada` con algo por revisar en X.
 - `x:cambiar-cuenta` y `x:borrar-lo-leido` toman los bloqueos en este orden: `vs010:lectura` y después `vs010:conexion-x`.
 - Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
 
 **Límites:**
 - Hoy la baja, con un envío que X no confirmó, borra el permiso sin pedirlo (queda auditado «revisar en X»).
+- Si el sobre no abre (llave cambiada o dañado), la conexión queda hasta 7 días por retirar y la baja espera; luego se cierra a revisar en X.
+- Tras 8 rechazos seguidos y más de 24 h sin leer, el barrido corta sin un último intento.
+- Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
+- Con la web comprometida, la hora del retiro se puede poner en el futuro y alargar los intentos.
 - Los cortes del agente no se auditan hasta el cierre: la fila guarda motivo y hora, y queda el aviso en el registro.
 - El historial de `x_autorizacion` no se purga, y `iniciada_por` y `usuario_id` no tienen índice.
 - Cualquier usuario del cliente puede pedir el retiro o rechazar lo de otro, y quien confirma primero fija la cuenta. Lo decide la Fábrica.

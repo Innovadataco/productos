@@ -315,6 +315,11 @@ describe("el bloqueo del cliente", () => {
     await seDetiene(() => e.web(A.id, PRIMERA).guardarIntento(intento(1)));
   });
 
+  test("sin cliente no se toma: lanza antes de llegar a la base", async () => {
+    const toma = roles.arranque.$transaction((tx) => bloquearConexion(tx, ""));
+    await expect(toma).rejects.toThrow(/Falta el cliente/);
+  });
+
   test("un id escrito en mayúsculas toma el mismo bloqueo", async () => {
     const id = "abcdefab-0000-4000-8000-000000000001";
     await seDetiene(() => roles.agentes[0]!.$transaction((tx) => bloquearConexion(tx, id.toUpperCase())), id);
