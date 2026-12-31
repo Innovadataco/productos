@@ -38,6 +38,13 @@ export const LISO_PASOS = 9;
 /** Recogida del todo, el radio de los puntos se encoge en esta fracción. */
 export const RECOGIDA_RADIO = 0.28;
 export const SUAVIZADO_RECOGIDA = 0.06;
+/** «Vacía»: no se sabe el nivel. Solo queda el contorno, en gris y girando más lento. Distancias en radios. */
+export const VACIA_DESDE = 0.74;
+export const VACIA_HASTA = 0.98;
+export const VACIA_OPACIDAD_MINIMA = 0.4;
+export const VACIA_GIRO = 0.4;
+export const VACIA_PASOS = 9;
+export const SUAVIZADO_VACIA = 0.06;
 export const SUAVIZADO_S = 0.045;
 export const SUAVIZADO_FORMA = 0.05;
 export const DECAIMIENTO_HABLA = 0.965;

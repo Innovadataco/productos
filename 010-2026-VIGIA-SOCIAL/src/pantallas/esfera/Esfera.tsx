@@ -13,7 +13,7 @@ interface Props extends AspectoEsfera {
 }
 
 /** El lienzo es decorativo (`aria-hidden`): el estado en texto lo da la pantalla que lo usa. */
-export function Esfera({ estado, tono, recogida, alerta, quieta = false }: Props) {
+export function Esfera({ estado, tono, recogida, alerta, vacia, quieta = false }: Props) {
   const lienzo = useRef<HTMLCanvasElement>(null);
   const motor = useRef<MotorEsfera | null>(null);
   const quietaActual = useRef(quieta);
@@ -37,8 +37,8 @@ export function Esfera({ estado, tono, recogida, alerta, quieta = false }: Props
   }, []);
 
   useEffect(() => {
-    motor.current?.cambiar(estado, { tono, recogida, alerta });
-  }, [estado, tono, recogida, alerta]);
+    motor.current?.cambiar(estado, { tono, recogida, alerta, vacia });
+  }, [estado, tono, recogida, alerta, vacia]);
 
   return <canvas ref={lienzo} aria-hidden="true" className={estilos.lienzo} />;
 }

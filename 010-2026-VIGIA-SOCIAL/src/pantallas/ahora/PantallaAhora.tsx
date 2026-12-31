@@ -26,7 +26,7 @@ export function PantallaAhora(props: PropsPantallaAhora) {
 
   return (
     <main className={estilos.pantalla} data-nivel={vista.nivel ?? undefined}>
-      <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} quieta={pausada} />
+      <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} vacia={vista.nivel === null} quieta={pausada} />
       <header className={estilos.cabecera}>
         <h1 className={estilos.titulo}>{TITULO}</h1>
         <BotonPausa pausada={pausada} onCambiar={setPausada} />
