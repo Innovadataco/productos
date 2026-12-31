@@ -45,14 +45,19 @@ function sinDatos(frase: string, cambios: Partial<Vista> = {}): Vista {
   };
 }
 
+/** Con tantos renglones debajo, la frase grande subiría hasta la esfera. */
+const MUCHOS_DETALLES = 4;
+
 function conMensaje({ mensaje, lectura, pendientes }: DatosAhora, cambios: Partial<Vista> = {}): Vista {
+  const detalles = detallesDe(lectura, pendientes);
   return sinDatos(mensaje.texto, {
     claveFrase: `mensaje:${mensaje.id}`,
     nivel: mensaje.nivel,
     // Sin nivel no se pone ninguno por omisión: sería afirmar lo que no se sabe.
     etiquetaNivel: mensaje.nivel && textos.ETIQUETA_NIVEL[mensaje.nivel],
     opciones: mensaje.opciones,
-    detalles: detallesDe(lectura, pendientes),
+    detalles,
+    compacto: detalles.length >= MUCHOS_DETALLES,
     conDatos: true,
     esfera: mensaje.nivel ?? "calma",
     ...cambios,

@@ -24,3 +24,8 @@ test("el tema del ejemplo mide lo máximo que admite la base", () => {
 test("sin red ni datos, la esfera no afirma ningún nivel", () => {
   expect(calcularVista(BORDES["sin-conexion-larga"]).nivel).toBeNull();
 });
+
+test("con todos los pendientes a la vez la frase se achica; con uno, no", () => {
+  expect(calcularVista(BORDES["cifras-grandes"]).compacto).toBe(true);
+  expect(calcularVista(BORDES["cambio-de-dia"]).compacto).toBe(false);
+});
