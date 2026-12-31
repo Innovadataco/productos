@@ -26,4 +26,8 @@ describe("next.config", () => {
     expect(nextConfig.poweredByHeader).toBe(false);
     expect(nextConfig.output).toBe("standalone");
   });
+
+  test("mantiene apagada la caché en disco de Turbopack en `next dev`", () => {
+    expect(nextConfig.experimental?.turbopackFileSystemCacheForDev).toBe(false);
+  });
 });
