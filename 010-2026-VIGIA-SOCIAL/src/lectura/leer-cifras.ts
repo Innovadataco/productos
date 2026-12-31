@@ -124,9 +124,9 @@ async function releerHora(d: DepsFuente, s: Situacion, r: Hora, contador: Contad
 const horaDe = (s: SituacionRelectura, d: DepsFuente): Hora | undefined =>
   relecturasQueTocan(s, d.ajustes).find((r) => r.tipo === "hora");
 
-/** La diaria, si toca. Si falla, la de la hora sigue. */
-async function laDelDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<void> {
-  await sinFrenar(d, "las cifras del día", async () => {
+/** La diaria, si toca. Si falla, la de la hora sigue, salvo que la falla sea de la cuenta. */
+function laDelDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<boolean> {
+  return sinFrenar(d, "las cifras del día", async () => {
     if (!(await releerDia(d, s, r, contador))) return;
     await d.almacen.guardarRelectura(d.turnoId, { diaAciertoEn: d.ahora(), diaSinAciertoDesde: null });
   });
@@ -136,7 +136,7 @@ async function releer(d: DepsFuente, contador: ContadorGasto): Promise<void> {
   const previa = await situacionDe(d);
   const diaria = relecturasQueTocan(previa, d.ajustes).find((r) => r.tipo === "dia");
   // Primero la diaria: lo que guarde ya tiene cifra y la de la hora no lo pide, así que se vuelve a mirar.
-  if (diaria) await laDelDia(d, previa, diaria, contador);
+  if (diaria && !(await laDelDia(d, previa, diaria, contador))) return;
   const s = diaria ? await situacionDe(d) : previa;
   const antes = horaDe(previa, d);
   const hora = horaDe(s, d);
@@ -145,5 +145,5 @@ async function releer(d: DepsFuente, contador: ContadorGasto): Promise<void> {
   await releerHora(d, s, hora, contador);
 }
 
-export const leerCifras = (d: DepsFuente, contador: ContadorGasto): Promise<void> =>
+export const leerCifras = (d: DepsFuente, contador: ContadorGasto): Promise<boolean> =>
   sinFrenar(d, "las cifras", () => releer(d, contador));

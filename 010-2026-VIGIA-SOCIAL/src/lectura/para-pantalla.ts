@@ -17,11 +17,11 @@ export interface DatosDeLectura {
   readonly x?: Partial<AjustesX>;
 }
 
-/** La página más pequeña de publicaciones propias que se llega a pedir. La del sondeo es solo de menciones. */
+/** La página más pequeña de publicaciones propias que se llega a pedir: tras una que no se entiende, la del sondeo. */
 function paginaPropia({ ajustes: a, cuenta }: DatosDeLectura): number {
   // La diaria solo corre con cuenta dueña y encendida (`relectura.ts`).
   const diaria = cuenta?.esDuenoDeLaApp === true && a.relecturaPropiasDias > 0;
-  const tamanos = [a.porPagina, a.porPaginaHistoria, a.porPaginaRelecturaHora];
+  const tamanos = [a.porPagina, a.porPaginaHistoria, a.porPaginaRelecturaHora, a.porPaginaSondeo];
   return Math.min(...tamanos, ...(diaria ? [a.porPaginaRelecturaDia] : []));
 }
 

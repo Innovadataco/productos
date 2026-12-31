@@ -83,6 +83,8 @@ export interface EstadoRelectura {
   readonly propioHasta: Date | null;
   readonly propioMotivo: MotivoPausa | null;
   readonly propioSinLeerDesde: Date | null;
+  /** X pidió esperar en un extra: antes de esta hora no se pide ninguno. */
+  readonly extrasNoAntesDe: Date | null;
 }
 
 /** Solo cambia lo que trae. */
@@ -105,6 +107,7 @@ export interface LoteRelectura {
   readonly propioHasta?: Date | null;
   readonly propioMotivo?: MotivoPausa | null;
   readonly propioSinLeerDesde?: Date | null;
+  readonly extrasNoAntesDe?: Date | null;
   readonly seguidores?: CifraSeguidores;
 }
 

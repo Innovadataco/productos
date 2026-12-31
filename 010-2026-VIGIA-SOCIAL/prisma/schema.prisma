@@ -385,6 +385,7 @@ model LecturaCliente {
   propioHasta               DateTime? @db.Timestamptz(6) @map("propio_hasta")
   propioMotivo              String?   @map("propio_motivo")
   propioSinLeerDesde        DateTime? @db.Timestamptz(6) @map("propio_sin_leer_desde")
+  extrasNoAntesDe           DateTime? @db.Timestamptz(6) @map("extras_no_antes_de")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

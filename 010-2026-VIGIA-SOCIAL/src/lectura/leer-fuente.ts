@@ -119,7 +119,7 @@ async function guardarPagina(
   const cuantas = modo === "normal" ? apartadas.length : 0;
   const final = { ...estado, apartadas: estado.apartadas + cuantas };
   await d.almacen.guardarPagina(d.turnoId, { ...lote, estado: final });
-  if (cuantas > 0) d.registro.error("publicaciones apartadas", { motivo: [...new Set(apartadas)].join(","), cuantas });
+  if (cuantas > 0) d.registro.error("publicaciones apartadas", { fuente: estado.fuente, motivo: [...new Set(apartadas)].join(","), cuantas });
   return final;
 }
 
@@ -134,6 +134,16 @@ async function tirarCursor(d: DepsFuente, e: EstadoFuente, a: AjustesRecorrido):
   // La página repetida ya se cobró y X no la marca como falla: hay que hacerlo aquí para llegar a la pausa.
   if (cuentaComoFalla(estado, a)) throw new ErrorXRespuestaInvalida();
   return false;
+}
+
+/** Ya en la página pequeña, otra que no se entiende tras el mismo recorrido deja la fuente sin salida. */
+const sinSalida = (e: EstadoFuente, pedido: Recorrido, a: AjustesRecorrido): boolean =>
+  pedido.porPagina === a.porPaginaSondeo && (e.recorrido?.cursor ?? null) !== null;
+
+/** Se tira el cursor y se avisa del posible hueco. Quien llama relanza: la página se pagó y cuenta como falla. */
+async function abandonarCursor(d: DepsFuente, e: EstadoFuente): Promise<void> {
+  const estado = { ...trasCursorInservible(e), posibleHueco: true };
+  await d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
 }
 
 /**
@@ -176,7 +186,9 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
       if (modo === "normal" && estado.recorrido === null) return true;
     }
   } catch (error) {
-    if (modo === "normal" && !guardada && error instanceof ErrorXRespuestaInvalida) await achicar(d, estado);
+    if (modo === "normal" && !guardada && error instanceof ErrorXRespuestaInvalida) {
+      await (sinSalida(estado, recorrido, a) ? abandonarCursor(d, estado) : achicar(d, estado));
+    }
     if (modo === "sondeo" || !esCursorInservible(error, estado)) throw error;
     return tirarCursor(d, estado, a);
   }

@@ -80,6 +80,7 @@ export function relecturaDe(f: Fila = {}): EstadoRelectura {
     propioHasta: fecha(f.propio_hasta),
     propioMotivo: oNulo(f.propio_motivo ?? null, esMotivo),
     propioSinLeerDesde: fecha(f.propio_sin_leer_desde),
+    extrasNoAntesDe: fecha(f.extras_no_antes_de),
   };
 }
 

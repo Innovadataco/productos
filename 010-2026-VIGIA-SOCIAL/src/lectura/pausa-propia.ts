@@ -8,6 +8,7 @@ import { recortar } from "@/gasto/freno";
 import { puedeLeer, siguientePausa, type AjustesPausa, type EstadoPausa, type Evento, type MotivoPausa } from "@/gasto/pausa";
 import { ErrorTurnoPerdido, type EstadoRelectura, type LoteRelectura } from "./almacen";
 import type { DepsFuente } from "./leer-fuente";
+import { datosDeError } from "./registro-de-error";
 
 export interface ReglasDePausa {
   readonly pausa: AjustesPausa;
@@ -30,6 +31,14 @@ const columnas = (p: EstadoPausa, desde: Date | null): LoteRelectura => ({
   propioMotivo: p.motivo,
   propioSinLeerDesde: desde,
 });
+
+const DE_LA_CUENTA: readonly (MotivoPausa | null)[] = ["limite", "sin_creditos", "sin_permiso"];
+
+/** Unas menciones buenas borran las fallas de la común; de lo que traiga solo queda una espera de la cuenta vigente. */
+export function trasMencionesBuenas(p: EstadoPausa, ahora: Date): EstadoPausa {
+  const sigue = DE_LA_CUENTA.includes(p.motivo) && !puedeLeer(p, ahora);
+  return { fallas: 0, hasta: sigue ? p.hasta : null, motivo: sigue ? p.motivo : null };
+}
 
 /** Las menciones ya se leyeron: la común queda limpia antes de llamar por lo propio, muera o no el proceso. */
 async function darPorBuenasLasMenciones(d: DepsFuente, r: ReglasDePausa): Promise<void> {
@@ -67,8 +76,7 @@ export async function conPausaPropia(
     const soloPropia = mencionesBien && ev.tipo === "falla";
     await anotar(soloPropia ? conFalla(ev) : comoEstaba);
     if (!soloPropia) throw error;
-    // Solo la clase: el mensaje puede traer datos.
-    d.registro.error("no se pudo leer lo propio", { error: error instanceof Error ? error.constructor.name : typeof error });
+    d.registro.error("no se pudo leer lo propio", datosDeError(error));
     return false;
   }
 }

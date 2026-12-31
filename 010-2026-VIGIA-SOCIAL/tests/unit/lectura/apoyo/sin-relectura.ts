@@ -17,4 +17,5 @@ export const SIN_RELECTURA: EstadoRelectura = Object.freeze({
   propioHasta: null,
   propioMotivo: null,
   propioSinLeerDesde: null,
+  extrasNoAntesDe: null,
 });

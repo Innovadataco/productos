@@ -41,5 +41,5 @@ async function unaVezAlDia(d: DepsFuente, contador: ContadorGasto): Promise<void
   });
 }
 
-export const leerSeguidores = (d: DepsFuente, contador: ContadorGasto): Promise<void> =>
+export const leerSeguidores = (d: DepsFuente, contador: ContadorGasto): Promise<boolean> =>
   sinFrenar(d, "los seguidores", () => unaVezAlDia(d, contador));

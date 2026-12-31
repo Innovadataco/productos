@@ -74,6 +74,9 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     await releer(espera);
     await releer({});
     expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO, ...espera });
+    await releer({ extrasNoAntesDe: INICIO });
+    expect((await m.almacen.leerRelectura()).extrasNoAntesDe).toEqual(INICIO);
+    await releer({ extrasNoAntesDe: null });
     const libre = { propioFallas: 0, propioHasta: null, propioMotivo: null, propioSinLeerDesde: null };
     await releer(libre);
     expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO });

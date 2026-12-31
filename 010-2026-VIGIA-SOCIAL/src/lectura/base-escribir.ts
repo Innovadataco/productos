@@ -141,6 +141,7 @@ const COLUMNAS_DE_RELECTURA = {
   propioHasta: "propio_hasta",
   propioMotivo: "propio_motivo",
   propioSinLeerDesde: "propio_sin_leer_desde",
+  extrasNoAntesDe: "extras_no_antes_de",
 } as const satisfies Record<Exclude<keyof LoteRelectura, "cifras" | "seguidores">, string>;
 
 /** Solo viajan las columnas que el lote trae; las demás se quedan como están. */
@@ -156,10 +157,10 @@ export async function guardarEstadoDeRelectura(tx: Transaccion, lote: LoteRelect
     UPDATE lectura_cliente SET (relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
       hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia,
       seguidores_acierto_en, seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo,
-      propio_sin_leer_desde) =
+      propio_sin_leer_desde, extras_no_antes_de) =
     (SELECT n.relectura_hora_hasta, n.relectura_hora_no_antes_de, n.hora_dia, n.hora_acierto_en,
       n.hora_sin_acierto_desde, n.relectura_dia, n.dia_acierto_en, n.dia_sin_acierto_desde, n.seguidores_dia,
       n.seguidores_acierto_en, n.seguidores_sin_acierto_desde, n.propio_fallas, n.propio_hasta, n.propio_motivo,
-      n.propio_sin_leer_desde
+      n.propio_sin_leer_desde, n.extras_no_antes_de
       FROM jsonb_populate_record(lectura_cliente, ${j}::text::jsonb) AS n)`;
 }

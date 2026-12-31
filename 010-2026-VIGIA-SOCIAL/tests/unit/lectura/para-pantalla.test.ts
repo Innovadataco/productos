@@ -36,14 +36,15 @@ describe("los datos de la pantalla del gasto", () => {
     expect(reservas).toBe(peticiones);
     const datos = datosDePantalla({ ajustes: { ...AJUSTES, ...CON_RELECTURAS }, cuenta: cuenta(dueno) });
     const propias = paginas.filter((p) => p.propia).map((p) => p.tamano);
-    expect(datos.lecturaPropia.porPagina).toBe(Math.min(...propias));
+    // La del sondeo también vale para lo propio: es a la que se achica tras una página que no se entiende.
+    expect(datos.lecturaPropia.porPagina).toBe(Math.min(AJUSTES.porPaginaSondeo, ...propias));
     expect(paginas.some((p) => !p.propia && p.tamano === AJUSTES.porPaginaSondeo)).toBe(true);
     expect(datos.lecturaMinimaMicroUsd).toBe(Math.min(...paginas.map((p) => p.peor)));
     expect(datos.lecturaPropia.conAutor).toBe(false);
   }, 60_000);
 
   test("la relectura diaria solo cuenta si de verdad se pide: con dueña y encendida", () => {
-    const ajustes = { ...AJUSTES, porPaginaRelecturaDia: 6 };
+    const ajustes = { ...AJUSTES, porPaginaSondeo: 30, porPaginaRelecturaDia: 6 };
     const de = (dueno: boolean, dias: number) =>
       datosDePantalla({ ajustes: { ...ajustes, relecturaPropiasDias: dias }, cuenta: cuenta(dueno) }).lecturaPropia.porPagina;
     expect([de(true, 8), de(false, 8), de(true, 0)]).toEqual([6, 20, 20]);

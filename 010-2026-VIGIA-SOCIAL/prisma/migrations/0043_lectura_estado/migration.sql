@@ -23,6 +23,8 @@ CREATE TABLE lectura_cliente (
   propio_hasta                  timestamptz,
   propio_motivo                 text,
   propio_sin_leer_desde         timestamptz,
+  -- X pidió esperar en una lectura de cifras o de seguidores: antes de esta hora no se pide ninguna.
+  extras_no_antes_de            timestamptz,
   CONSTRAINT lectura_cliente_propio_fallas_validas CHECK (propio_fallas BETWEEN 0 AND 1000),
   CONSTRAINT lectura_cliente_propio_motivo_valido CHECK (
     propio_motivo IN ('caida', 'respuesta_invalida', 'rechazo', 'interno')),
