@@ -115,10 +115,23 @@ describe("sin poder decir calma, las críticas ya analizadas no se callan", () =
     );
   });
 
+  test("lo que llegó sin texto no pasa por analizado", () => {
+    expect(deLaVentana(v(31, { analizadas: 20, sinAnalizar: 1 }))).toBe(
+      "Llegaron 31 menciones en la última hora, 9 en contra entre las 20 que ya analicé, y me falta 1 por analizar.",
+    );
+    expect(deLaVentana(v(31, { analizadas: 20, sinAnalizar: 1, enContra: 0 }))).toBe(
+      "Llegaron 31 menciones en la última hora, ninguna en contra entre las 20 que ya analicé, y me falta 1 por analizar.",
+    );
+  });
+
+  test("con una ventana de 15 minutos, una lectura de hace más de 15 no dice que no ha llegado nada", () => {
+    expect(frase({ ventanaMin: 15 }, alDia(hora("15:05")))).toBe("Hasta las 15:05 no había llegado ninguna mención hoy.");
+  });
+
   test("sin configurar tampoco", () => {
     const hoy = conteos(8, { analizadas: 5, sinAnalizar: 3, enContra: 2 });
     expect(frase({ configurado: false, hoy })).toBe(
-      "Hoy llegaron 8 menciones, 2 en contra, y no puedo analizar las nuevas.",
+      "Hoy llegaron 8 menciones, 2 en contra entre las 5 que ya analicé, y no puedo analizar las nuevas.",
     );
   });
 
