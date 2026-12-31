@@ -40,7 +40,7 @@ async function montar(o: Opciones & { guardadas?: number; horas?: number; sinGua
     },
     terceros: null,
     huella: m.cifrador.huella(e.id),
-    huellaVenceEn: AHORA,
+    huellaVenceEn: null,
   }));
   const estado = fuenteCon("propias", { marca: "9000", marcaEn: AHORA });
   await m.memoria.almacen.guardarPagina(TURNO, { estado, nuevas, cifras: [] });

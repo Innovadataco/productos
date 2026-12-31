@@ -72,5 +72,6 @@ export function filtrarPublicacion(p: PublicacionX, c: ContextoFiltro): Filtrada
   }
   const vence = venceEn(c.primeraLecturaEn ?? ahora, ajustes);
   const { fila, terceros } = fuente === "propias" ? propia(p, vence) : { fila: mencion(p, vence), terceros: null };
-  return { guardar: true, fila, terceros, huellaVenceEn: huellaVenceEn(p.creadaEn, fila.venceEn, ajustes) };
+  const huella = fila.venceEn && huellaVenceEn(p.creadaEn, fila.venceEn, ajustes);
+  return { guardar: true, fila, terceros, huellaVenceEn: huella };
 }

@@ -13,13 +13,9 @@ export const inicioDeVentana = (ahora: Date, a: AjustesLectura): Date =>
 export const venceEn = (primeraLecturaEn: Date, a: AjustesLectura): Date =>
   sumar(primeraLecturaEn, a.retencionTextoHoras * HORA_MS);
 
-/**
- * Para una mención: un día después de lo que llegue más tarde, salir de la ventana o vencer. Una propia puede
- * volver siempre, porque la historia no tiene ventana: que no se repita lo asegura su fila, no esta huella.
- */
-export function huellaVenceEn(creadaEn: Date, vence: Date | null, a: AjustesLectura): Date {
+/** La que deja una mención al leerse: un día después de lo que llegue más tarde, salir de la ventana o vencer. */
+export function huellaVenceEn(creadaEn: Date, vence: Date, a: AjustesLectura): Date {
   const porVentana = sumar(creadaEn, (a.ventanaMencionesDias + 1) * DIA_MS);
-  if (vence === null) return porVentana;
   const porVencimiento = sumar(vence, DIA_MS);
   return porVencimiento > porVentana ? porVencimiento : porVentana;
 }
@@ -30,6 +26,6 @@ export function huellaDeOlvidoVenceEn(
   ahora: Date,
   a: AjustesLectura,
 ): Date {
-  if (fila.origen === "propia") return sumar(ahora, a.huellaPropiaBorradaDias * DIA_MS);
+  if (fila.origen === "propia" || fila.venceEn === null) return sumar(ahora, a.huellaPropiaBorradaDias * DIA_MS);
   return huellaVenceEn(fila.creadaEn, fila.venceEn, a);
 }

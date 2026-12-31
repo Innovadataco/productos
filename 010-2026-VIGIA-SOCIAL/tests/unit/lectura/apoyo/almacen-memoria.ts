@@ -88,7 +88,7 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
       ...d,
       filas: [...d.filas, n.fila],
       terceros: n.terceros ? [...d.terceros, n.terceros] : d.terceros,
-      huellas: new Map(d.huellas).set(n.huella.toString("hex"), n.huellaVenceEn),
+      huellas: n.huellaVenceEn ? new Map(d.huellas).set(n.huella.toString("hex"), n.huellaVenceEn) : d.huellas,
       leidas: new Map(d.leidas).set(n.fila.xId, ahora),
     };
   }
@@ -166,6 +166,11 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
   };
 
   const prueba: AlmacenDePrueba = {
+    async borrarLoLeido() {
+      // Quien tenía el turno lo pierde; al terminar queda libre.
+      turno = null;
+      datos = { ...VACIO, huellas: datos.huellas };
+    },
     almacen,
     // En memoria no hay conexiones: es el mismo objeto.
     otraConexion: () => almacen,

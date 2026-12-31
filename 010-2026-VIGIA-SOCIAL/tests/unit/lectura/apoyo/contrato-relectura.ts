@@ -5,6 +5,7 @@ import {
   CIFRAS,
   clave,
   INICIO,
+  mencionNueva,
   montar,
   nueva,
   TURNO_MS,
@@ -112,12 +113,11 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
   });
 
   test("creación y primera lectura de las propias desde una fecha, incluida; ni menciones ni borradas", async () => {
-    const enSegundo = (n: number, segundos: number, origen: "propia" | "mencion" = "propia") => {
-      const base = nueva(n);
+    const enSegundo = (n: number, segundos: number, base = nueva(n)): PublicacionNueva => {
       const creadaEn = new Date(INICIO.getTime() + segundos * 1_000);
-      return { ...base, fila: { ...base.fila, origen, creadaEn } };
+      return { ...base, fila: { ...base.fila, creadaEn } } as PublicacionNueva;
     };
-    const nuevas = [enSegundo(1, 0), enSegundo(2, 10), enSegundo(3, 20, "mencion"), enSegundo(4, 30)];
+    const nuevas = [enSegundo(1, 0), enSegundo(2, 10), enSegundo(3, 20, mencionNueva(3)), enSegundo(4, 30)];
     m.avanzar(40_000);
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas }));
     await m.olvidar(clave(4), new Date(INICIO.getTime() + 60_000));
@@ -134,14 +134,10 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
 export function contratoDelBorrado(fabrica: FabricaAlmacen) {
   let m: Montado;
   const en = (ms: number) => new Date(INICIO.getTime() + ms);
-  const mencion = (n: number, venceMs: number): PublicacionNueva => {
-    const base = nueva(n);
-    const fila = { ...base.fila, origen: "mencion" as const, autorXId: "200", venceEn: en(venceMs) };
-    return { ...base, fila, terceros: null, huellaVenceEn: en(venceMs + 10_000) };
-  };
+  const mencion = (n: number, venceMs: number) => mencionNueva(n, venceMs, venceMs + 10_000);
   const propia = (n: number, tercerosMs: number): PublicacionNueva => {
     const base = nueva(n);
-    return { ...base, terceros: { ...base.terceros!, venceEn: en(tercerosMs) }, huellaVenceEn: en(tercerosMs) };
+    return { ...base, fila: { ...base.fila, origen: "propia" }, terceros: { ...base.terceros!, venceEn: en(tercerosMs) } };
   };
   const cifrasDe = (xId: string) => ({ xId, leidaEn: INICIO, cifras: CIFRAS });
   const guardar = (nuevas: readonly PublicacionNueva[], cifras: LotePagina["cifras"] = []) =>
@@ -163,6 +159,8 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
 
   test("nunca las propias ni sus cifras; sí sus terceros y las huellas vencidas", async () => {
     await guardar([propia(1, 1_000), propia(2, 1_001)], [cifrasDe("1")]);
+    await m.olvidar(clave(8), en(1_000));
+    await m.olvidar(clave(9), en(1_001));
     m.avanzar(1_000);
     expect(await borrar()).toEqual({ menciones: 0, terceros: 1, huellas: 1 });
     const v = await m.volcar();
@@ -172,6 +170,7 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
 
   test("por lotes: como mucho ese máximo de cada clase en cada llamada", async () => {
     await guardar([1, 2, 3].map((n) => mencion(n, 1_000)).concat([4, 5, 6].map((n) => propia(n, 1_000))));
+    for (const n of [7, 8, 9]) await m.olvidar(clave(n), en(1_000));
     m.avanzar(20_000);
     expect(await borrar(2)).toEqual({ menciones: 2, terceros: 2, huellas: 2 });
     expect(await borrar(2)).toEqual({ menciones: 1, terceros: 1, huellas: 2 });
@@ -212,7 +211,7 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
     m.avanzar(20_000);
     const [a, b] = await Promise.all([borrar(), m.otraConexion().borrarVencido(100)]);
     const suma = [a.menciones + b.menciones, a.terceros + b.terceros, a.huellas + b.huellas];
-    expect(suma).toEqual([3, 2, 5]);
+    expect(suma).toEqual([3, 2, 3]);
     expect(await m.ids()).toEqual(["4", "5"]);
   });
 

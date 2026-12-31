@@ -33,8 +33,10 @@ export type FilaCifrada = Omit<FilaPublicacion, "texto"> & {
 export interface PublicacionNueva {
   readonly fila: FilaCifrada;
   readonly terceros: RegistroTerceros | null;
+  /** La clave: con una vigente no se inserta, porque algo borrado por id no vuelve. */
   readonly huella: Buffer;
-  readonly huellaVenceEn: Date;
+  /** Hasta cuándo se recuerda al insertarla. Nulo en las propias: no dejan huella, las frena su fila. */
+  readonly huellaVenceEn: Date | null;
 }
 
 export interface CifrasLeidas {

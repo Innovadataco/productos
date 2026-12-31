@@ -10,6 +10,7 @@ import {
   CIFRAS,
   clave,
   INICIO,
+  mencionNueva,
   montar,
   nueva,
   TURNO_MS,
@@ -17,6 +18,7 @@ import {
   type FabricaAlmacen,
   type Montado,
 } from "./contrato-base";
+import { contratoDeBorrarLoLeido } from "./contrato-borrar-lo-leido";
 import { contratoDeRelectura, contratoDelBorrado } from "./contrato-relectura";
 
 export type { AlmacenDePrueba, FabricaAlmacen, Volcado } from "./contrato-base";
@@ -78,7 +80,13 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
     expect(await contar()).toEqual([1, 1, 1]);
     expect((await m.almacen.leerEstado("propias")).marca).toBe("9");
     const conocidas = await m.almacen.consultar([clave(1), clave(2)]);
-    expect([[...conocidas.presentes], [...conocidas.conHuella]]).toEqual([["1"], ["1"]]);
+    expect([[...conocidas.presentes], [...conocidas.conHuella]]).toEqual([["1"], []]);
+  });
+
+  test("una propia no deja huella; una mención sí, con su plazo", async () => {
+    await guardar({ nuevas: [nueva(1), mencionNueva(2)] });
+    expect((await m.volcar()).huellas).toEqual([mencionNueva(2).huellaVenceEn]);
+    expect([...(await m.almacen.consultar([clave(1), clave(2)])).conHuella]).toEqual(["2"]);
   });
 
   test("todo o nada: si una fila no entra, no queda nada", async () => {
@@ -90,8 +98,7 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
   test("la que ya está no se duplica ni recrea terceros, pero suma cifras", async () => {
     const cifras = [{ xId: "1", leidaEn: INICIO, cifras: CIFRAS }];
     await guardar({ nuevas: [nueva(1)], cifras });
-    // Ya vencida su huella (como nace en la historia vieja): quien lo impide es la fila.
-    m.avanzar(60_000);
+    // Sin huella: quien lo impide es la fila.
     await guardar({ nuevas: [nueva(1, 7)], cifras });
     expect(await contar()).toEqual([1, 1, 2]);
   });
@@ -111,8 +118,8 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
   test("reinsertada sobre una huella vencida, la huella nace con el plazo nuevo", async () => {
     await m.olvidar(clave(1), new Date(INICIO.getTime() + 1_000));
     m.avanzar(2_000);
-    await guardar({ nuevas: [nueva(1)] });
-    expect((await m.volcar()).huellas).toEqual([nueva(1).huellaVenceEn]);
+    await guardar({ nuevas: [mencionNueva(1)] });
+    expect((await m.volcar()).huellas).toEqual([mencionNueva(1).huellaVenceEn]);
     expect([...(await m.almacen.consultar([clave(1)])).conHuella]).toEqual(["1"]);
   });
 
@@ -231,4 +238,5 @@ export function contratoDelAlmacen(nombre: string, fabrica: FabricaAlmacen): voi
   describe(`contrato del almacén, guardado: ${nombre}`, () => contratoDelGuardado(fabrica));
   describe(`contrato del almacén, relecturas: ${nombre}`, () => contratoDeRelectura(fabrica));
   describe(`contrato del almacén, borrado: ${nombre}`, () => contratoDelBorrado(fabrica));
+  describe(`contrato del almacén, borrar lo leído: ${nombre}`, () => contratoDeBorrarLoLeido(fabrica));
 }
