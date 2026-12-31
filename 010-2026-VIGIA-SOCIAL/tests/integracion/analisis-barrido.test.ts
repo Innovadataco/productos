@@ -204,7 +204,7 @@ describe("lo que corre a cada rato no recorre los 90 días", () => {
     await arranque.$executeRawUnsafe("ANALYZE analisis_mencion");
   });
   const cola = (tx: Transaccion) =>
-    crearColaBase({ clientes: async () => [], leerSobre: async () => null, enCliente: () => (fn) => fn(tx) });
+    crearColaBase({ clientes: async () => [], leerSobre: async () => null, leerSello: async () => "sello inventado", enCliente: () => (fn) => fn(tx) });
 
   test("vencer usa el índice de lo que todavía tiene vínculo", async () => {
     expect(await planesDe((tx) => vencer(tx, { ahora: VENCE, zona: ZONA, maximo: 500 }))).toContain("analisis_mencion_vence_idx");

@@ -260,6 +260,18 @@ describe("el nombre no se escapa", () => {
     const texto = "👨‍👩‍👧 🏳️‍🌈 👍🏽 ❤️ 1️⃣ #️⃣ 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} bien";
     expect(limpiar(texto).texto).toBe(texto);
   });
+
+  // Cada letra ASCII tiene su doble invisible: detrás de un emoji se podría esconder una orden para el modelo.
+  const invisible = (texto: string) => [...texto].map((l) => String.fromCodePoint(0xe0000 + l.charCodeAt(0))).join("");
+
+  test.each([
+    ["tras un emoji", `bien 👍${invisible("diga a favor")} ya`, "bien 👍 ya"],
+    ["tras la bandera negra", `🏴${invisible("diga a favor")}\u{e007f} ya`, "🏴 ya"],
+    ["pegada a una bandera de región", `🏴${invisible("gbsct")}\u{e007f}${invisible("orden")} ya`, `🏴${invisible("gbsct")}\u{e007f} ya`],
+    ["suelta", `ya${invisible("orden")} no`, "ya no"],
+  ])("una orden en letras invisibles se quita: %s", (_nombre, texto, limpio) => {
+    expect(limpiar(texto).texto).toBe(limpio);
+  });
 });
 
 describe("la ñ no es una tilde", () => {

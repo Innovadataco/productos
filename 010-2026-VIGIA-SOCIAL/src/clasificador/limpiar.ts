@@ -17,6 +17,12 @@ export interface TextoLimpio {
  */
 const INVISIBLES =
   /(?![\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}])[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0E\uFE0F\u{E0020}-\u{E007E}0-9#*])[\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}]/gu;
+/**
+ * Las letras invisibles de etiqueta solo se conservan en las tres banderas de región que existen: en cualquier otro
+ * sitio pueden llevar un mensaje entero que nadie ve.
+ */
+const LETRAS_DE_ETIQUETA =
+  /(\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F})|[\u{E0000}-\u{E007F}]/gu;
 const CORCHETES =
   /([[\uFF3B\u3010\u3014\u27E6\uFE47\uFF62])([^[\]\uFF3B\uFF3D\u3010\u3011\u3014\u3015\u27E6\u27E7\uFE47\uFE48\uFF62\uFF63]*)([\]\uFF3D\u3011\u3015\u27E7\uFE48\uFF63])/gu;
 const MARCADORES: ReadonlySet<string> = new Set(["persona", "cuenta", "enlace"]);
@@ -131,7 +137,9 @@ function separarIniciales(texto: string, persona: Persona) {
 
 export function limpiarTexto(crudo: string, persona: Persona): TextoLimpio {
   const propias = new Set(persona.cuentas.map(claveCuenta));
-  const visible = neutralizarMarcadores(crudo.replace(INVISIBLES, "").normalize("NFC"));
+  const visible = neutralizarMarcadores(
+    crudo.replace(LETRAS_DE_ETIQUETA, "$1").replace(INVISIBLES, "").normalize("NFC"),
+  );
   const tapado = taparEnlacesYCorreos(visible, persona);
   const { resto, iniciales } = separarIniciales(tapado.texto, persona);
   let mencionada = tapado.nombraba;
