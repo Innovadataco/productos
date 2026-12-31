@@ -22,6 +22,8 @@ model Cliente {
   parametros Parametro[]
   llaves     LlaveCliente[]
   sesiones   Sesion[]
+  gastos     GastoCiclo[]
+  estadoX    XEstado?
 
   @@map("cliente")
 }
@@ -155,6 +157,59 @@ model AuditoriaCuenta {
 
   @@index([usuarioId, en])
   @@map("auditoria_cuenta")
+}
+
+/// Gasto en un servicio pagado, por ciclo de cobro, en microdólares. `previoMicro` nulo: no registrado (no es cero).
+model GastoCiclo {
+  clienteId     String   @map("cliente_id") @db.Uuid
+  servicio      String
+  inicio        DateTime @db.Timestamptz(6)
+  fin           DateTime @db.Timestamptz(6)
+  totalMicro    BigInt   @default(0) @map("total_micro")
+  previoMicro   BigInt?  @map("previo_micro")
+  topePropioMicro BigInt @map("tope_propio_micro")
+  actualizadoEn DateTime @default(dbgenerated("transaction_timestamp()")) @map("actualizado_en") @db.Timestamptz(6)
+
+  cliente  Cliente        @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reservas GastoReserva[]
+
+  @@id([clienteId, servicio, inicio])
+  @@map("gasto_ciclo")
+}
+
+/// Cada intento de lectura aparta su peor caso. Lo cerrado no cambia (disparador). El índice de lo dudoso es parcial
+/// y vive solo en la migración.
+model GastoReserva {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId   String    @map("cliente_id") @db.Uuid
+  servicio    String
+  cicloInicio DateTime  @map("ciclo_inicio") @db.Timestamptz(6)
+  dia         DateTime  @db.Date
+  abiertaEn   DateTime  @map("abierta_en") @db.Timestamptz(6)
+  peorMicro   BigInt    @map("peor_micro")
+  propio      Boolean
+  estado      String    @default("abierta")
+  costoMicro  BigInt?   @map("costo_micro")
+  cerradaEn   DateTime? @map("cerrada_en") @db.Timestamptz(6)
+
+  ciclo GastoCiclo @relation(fields: [clienteId, servicio, cicloInicio], references: [clienteId, servicio, inicio], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("gasto_reserva")
+}
+
+/// Pausa y freno de la lectura de X. Los tres del freno van juntos.
+model XEstado {
+  clienteId    String    @id @map("cliente_id") @db.Uuid
+  fallas       Int       @default(0)
+  hasta        DateTime? @db.Timestamptz(6)
+  motivo       String?
+  frenoDia     DateTime? @map("freno_dia") @db.Date
+  frenoSondeos Int?      @map("freno_sondeos")
+  frenoProximo DateTime? @map("freno_proximo") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("x_estado")
 }
 
 /// Solo la tocan las funciones del acceso: ningún rol de servicio tiene permiso.

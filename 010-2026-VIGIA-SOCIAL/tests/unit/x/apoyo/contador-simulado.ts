@@ -1,9 +1,10 @@
 /** Contador de gasto en memoria: apunta cada reserva y cómo se cerró. Cerrar dos veces es un fallo. */
-import type { ContadorGasto } from "@/x/contador";
+import type { ClaseDeGasto, ContadorGasto } from "@/x/contador";
 
 export interface Apunte {
   readonly peorCaso: number;
-  estado: "abierta" | "confirmada" | "liberada";
+  readonly clase: ClaseDeGasto;
+  estado: "abierta" | "confirmada" | "liberada" | "dudosa";
   costo?: number;
 }
 
@@ -15,14 +16,14 @@ export interface OpcionesContador {
 
 export function crearContador(o: OpcionesContador = {}) {
   const apuntes: Apunte[] = [];
-  const cerrar = (a: Apunte, estado: "confirmada" | "liberada") => {
+  const cerrar = (a: Apunte, estado: Exclude<Apunte["estado"], "abierta">) => {
     if (a.estado !== "abierta") throw new Error("reserva cerrada dos veces");
     a.estado = estado;
   };
   const contador: ContadorGasto = {
-    async reservar(peorCaso) {
+    async reservar(peorCaso, clase) {
       if (apuntes.length >= (o.reservasConSaldo ?? Infinity)) return null;
-      const apunte: Apunte = { peorCaso, estado: "abierta" };
+      const apunte: Apunte = { peorCaso, clase, estado: "abierta" };
       apuntes.push(apunte);
       o.alReservar?.();
       return {
@@ -34,9 +35,17 @@ export function crearContador(o: OpcionesContador = {}) {
         async liberar() {
           cerrar(apunte, "liberada");
         },
+        async darPorGastado() {
+          cerrar(apunte, "dudosa");
+        },
       };
     },
   };
-  const resumen = () => apuntes.map((a) => (a.estado === "confirmada" ? a.costo : a.estado));
+  /** Confirmado: el costo. Dudoso: con su peor caso, para que no se confunda con lo cobrado. */
+  const resumen = () =>
+    apuntes.map((a) => {
+      if (a.estado === "confirmada") return a.costo;
+      return a.estado === "dudosa" ? `dudosa:${a.peorCaso}` : a.estado;
+    });
   return { contador, apuntes, resumen };
 }

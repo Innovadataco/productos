@@ -14,8 +14,8 @@ import { hoja, montarLector, recoger, usuario, type Montaje } from "./apoyo/leer
 const LECTORES = {
   propias: (l: Lector, id: string, o?: OpcionesLectura) => publicacionesPropias(l, id, o),
   menciones: (l: Lector, id: string, o?: OpcionesLectura) => menciones(l, id, o),
-  reciente: (l: Lector, id: string, o?: OpcionesLectura) => conversacion(l, id, "reciente", o),
-  completa: (l: Lector, id: string, o?: OpcionesLectura) => conversacion(l, id, "completa", o),
+  reciente: (l: Lector, id: string, o?: OpcionesLectura) => conversacion(l, id, "reciente", "menciones", o),
+  completa: (l: Lector, id: string, o?: OpcionesLectura) => conversacion(l, id, "completa", "menciones", o),
 };
 type Nombre = keyof typeof LECTORES;
 const NOMBRES = Object.keys(LECTORES) as Nombre[];
@@ -46,48 +46,49 @@ describe("quienEntro y leerPerfilDe", () => {
     });
     expect(x.rutas()).toEqual(["/2/users/me"]);
     expect(x.consulta()).toEqual({ "user.fields": "public_metrics" });
-    expect(x.apuntes).toEqual([{ peorCaso: 10_000, estado: "confirmada", costo: 10_000 }]);
+    expect(x.apuntes).toEqual([{ peorCaso: 10_000, clase: "propio", estado: "confirmada", costo: 10_000 }]);
   });
 
   test("leerPerfilDe pide el perfil del id y paga un usuario", async () => {
     const x = montarLector([{ cuerpo: { data: usuario } }]);
-    await expect(leerPerfilDe(x.lector, "200")).resolves.toMatchObject({ id: "200", foto: null, abiertaEn: null });
+    await expect(leerPerfilDe(x.lector, "200", "propio")).resolves.toMatchObject({ id: "200", foto: null, abiertaEn: null });
     expect(x.rutas()).toEqual(["/2/users/200"]);
     expect(x.consulta()).toEqual({ "user.fields": "username,name,profile_image_url,created_at" });
-    expect(x.apuntes).toEqual([{ peorCaso: 10_000, estado: "confirmada", costo: 10_000 }]);
+    expect(x.apuntes).toEqual([{ peorCaso: 10_000, clase: "propio", estado: "confirmada", costo: 10_000 }]);
   });
 
   test("leerPerfilDe rechaza un perfil que no es el pedido", async () => {
     const x = montarLector([{ cuerpo: { data: usuario } }]);
-    await expect(leerPerfilDe(x.lector, "201")).rejects.toThrow(ErrorXRespuestaInvalida);
+    await expect(leerPerfilDe(x.lector, "201", "propio")).rejects.toThrow(ErrorXRespuestaInvalida);
     expect(x.resumen()).toEqual([10_000]);
   });
 
   test.each<[string, (l: Lector) => Promise<unknown>]>([
     ["quienEntro", (l) => quienEntro(l)],
-    ["leerPerfilDe", (l) => leerPerfilDe(l, "200")],
+    ["leerPerfilDe", (l) => leerPerfilDe(l, "200", "propio")],
   ])("%s: una respuesta que no sirve es inválida", async (_nombre, leer) => {
     const x = montarLector([{ cuerpo: { errors: [{ title: "no está" }] } }]);
     await expect(leer(x.lector)).rejects.toThrow(ErrorXRespuestaInvalida);
-    expect(x.resumen()).toEqual([0]);
+    // No dice cuánto entregó: se da por gastado lo reservado, nunca cero.
+    expect(x.resumen()).toEqual(["dudosa:10000"]);
   });
 
   test("un id de 19 dígitos se admite", async () => {
     const id = "9".repeat(19);
     const x = montarLector([{ cuerpo: { data: { ...usuario, id } } }]);
-    await expect(leerPerfilDe(x.lector, id)).resolves.toMatchObject({ id });
+    await expect(leerPerfilDe(x.lector, id, "propio")).resolves.toMatchObject({ id });
   });
 
   test.each(["", "abc", "me", "1/tweets", "../me", "1".repeat(20)])("leerPerfilDe con id %j no reserva", async (id) => {
     const x = montarLector([]);
-    await expect(leerPerfilDe(x.lector, id)).rejects.toThrow(ErrorXConfiguracion);
+    await expect(leerPerfilDe(x.lector, id, "propio")).rejects.toThrow(ErrorXConfiguracion);
     expect([x.apuntes, x.peticiones]).toEqual([[], []]);
   });
 
   test("la señal cancelada no deja salir nada", async () => {
     const x = montarLector([]);
     await expect(quienEntro(x.lector, AbortSignal.abort())).rejects.toThrow(ErrorXCancelado);
-    await expect(leerPerfilDe(x.lector, "200", AbortSignal.abort())).rejects.toThrow(ErrorXCancelado);
+    await expect(leerPerfilDe(x.lector, "200", "propio", AbortSignal.abort())).rejects.toThrow(ErrorXCancelado);
     expect([x.apuntes, x.peticiones]).toEqual([[], []]);
   });
 });
@@ -219,7 +220,7 @@ describe("lectores de publicaciones: gasto", () => {
   test("si X entrega más de lo reservado, se confirma el real", async () => {
     const x = montarLector([hoja(["1", "2", "3", "4", "5", "6"])]);
     await recoger(menciones(x.lector, "7", { porPagina: 5 }));
-    expect(x.apuntes).toEqual([{ peorCaso: 25_000, estado: "confirmada", costo: 30_000 }]);
+    expect(x.apuntes).toEqual([{ peorCaso: 25_000, clase: "menciones", estado: "confirmada", costo: 30_000 }]);
   });
 });
 
@@ -227,6 +228,6 @@ describe("quienEntro con los ajustes de quien llama", () => {
   test("usa la tarifa de usuario cambiada para reservar y cobrar", async () => {
     const x = montarLector([{ cuerpo: { data: usuario } }], { ajustes: { tarifaUsuarioMicroUsd: 7 } });
     await quienEntro(x.lector);
-    expect(x.apuntes).toEqual([{ peorCaso: 7, estado: "confirmada", costo: 7 }]);
+    expect(x.apuntes).toEqual([{ peorCaso: 7, clase: "propio", estado: "confirmada", costo: 7 }]);
   });
 });

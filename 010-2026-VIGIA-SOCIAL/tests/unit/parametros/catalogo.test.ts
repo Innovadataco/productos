@@ -12,17 +12,35 @@ describe("catálogo de parámetros", () => {
       ["intervalo_lectura_min", 5, "VIGIA_INTERVALO_LECTURA_MIN"],
       ["zona_horaria", "America/Bogota", "VIGIA_ZONA_HORARIA"],
       ["retencion_texto_horas", 72, "VIGIA_RETENCION_TEXTO_HORAS"],
+      ["tope_x_ciclo_microusd", 22_000_000, "VIGIA_TOPE_X_CICLO_MICROUSD"],
+      ["tope_x_propio_microusd", 12_000_000, "VIGIA_TOPE_X_PROPIO_MICROUSD"],
+      ["dudoso_x_dia_microusd", 500_000, "VIGIA_DUDOSO_X_DIA_MICROUSD"],
+      ["pausa_x_fallas", 3, "VIGIA_PAUSA_X_FALLAS"],
+      ["pausa_x_inicial_min", 30, "VIGIA_PAUSA_X_INICIAL_MIN"],
+      ["pausa_x_maxima_min", 360, "VIGIA_PAUSA_X_MAXIMA_MIN"],
+      ["ciclo_x_dia", undefined, "VIGIA_CICLO_X_DIA"],
     ]);
   });
 
-  test("cada omisión pasa su propio validador", () => {
-    for (const p of Object.values(CATALOGO)) expect(p.validar(p.omision)).toBe(p.omision);
+  test("cada omisión pasa su propio validador; solo el día del ciclo no tiene", () => {
+    const sinOmision = Object.entries(CATALOGO).filter(([, p]) => p.omision === undefined);
+    expect(sinOmision.map(([clave]) => clave)).toEqual(["ciclo_x_dia"]);
+    for (const p of Object.values(CATALOGO)) {
+      if (p.omision !== undefined) expect(p.validar(p.omision)).toBe(p.omision);
+    }
   });
 
   test.each([
     ["intervalo_lectura_min", [1, MINUTOS_POR_DIA]],
     ["retencion_texto_horas", [1, RETENCION_MAXIMA]],
     ["zona_horaria", ["UTC", "Europe/Madrid", "America/Argentina/Buenos_Aires"]],
+    ["tope_x_ciclo_microusd", [0, 22_000_000]],
+    ["tope_x_propio_microusd", [0, 12_000_000]],
+    ["dudoso_x_dia_microusd", [1, 500_000]],
+    ["pausa_x_fallas", [1, 3]],
+    ["pausa_x_inicial_min", [30, 360]],
+    ["pausa_x_maxima_min", [360, 1_440]],
+    ["ciclo_x_dia", [1, 31]],
   ] as const)("%s acepta sus límites", (clave, valores) => {
     for (const valor of valores) expect(definicionDe(clave).validar(valor)).toBe(valor);
   });
@@ -32,6 +50,14 @@ describe("catálogo de parámetros", () => {
     ["intervalo_lectura_min", [...malosEnteros, MINUTOS_POR_DIA + 1]],
     ["retencion_texto_horas", [...malosEnteros, RETENCION_MAXIMA + 1]],
     ["zona_horaria", ["", "Marte/Olimpo", "America/Bogota ", "'; DROP TABLE parametro; --", "+05:00", 5, null, undefined]],
+    // Los rangos del gasto solo dejan apretar: la web puede escribir parámetros.
+    ["tope_x_ciclo_microusd", [-1, 1.5, "0", 22_000_001]],
+    ["tope_x_propio_microusd", [-1, 1.5, "0", 12_000_001]],
+    ["dudoso_x_dia_microusd", [0, 500_001]],
+    ["pausa_x_fallas", [0, 4]],
+    ["pausa_x_inicial_min", [29, 361]],
+    ["pausa_x_maxima_min", [359, 1_441]],
+    ["ciclo_x_dia", [0, 32, 1.5, "5", null, undefined]],
   ] as const)("%s rechaza lo que no vale", (clave, valores) => {
     for (const valor of valores) expect(() => definicionDe(clave).validar(valor), String(valor)).toThrow();
   });

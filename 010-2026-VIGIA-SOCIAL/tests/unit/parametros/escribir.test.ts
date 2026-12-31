@@ -37,6 +37,7 @@ describe("escribirParametro", () => {
 
   test.each([
     ["clave fuera del catálogo", { clave: "no_existe" as never }, /catálogo/],
+    ["el día de cobro, que solo va por entorno", { clave: "ciclo_x_dia" as const, valor: 7 }, /variable de entorno/],
     ["valor inválido", { valor: 0 }, /intervalo_lectura_min/],
     ["motivo vacío", { motivo: "   " }, /motivo/],
     ["motivo demasiado largo", { motivo: "x".repeat(MOTIVO_MAXIMO + 1) }, /motivo/],

@@ -271,6 +271,29 @@ export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
   };
 }
 
+/** Qué se pidió: en una página `data` es una lista; en la lectura de un usuario, un objeto. */
+export type FormaDeLectura = "pagina" | "usuario";
+
+/** Lo que se cobra aparte tiene que venir en listas: de otra forma `contarRecibidos` no lo vería. */
+function incluidosContables(incluidos: unknown): boolean {
+  if (incluidos === undefined) return true;
+  const esLista = (clave: string) => campo(incluidos, clave) === undefined || Array.isArray(campo(incluidos, clave));
+  return esObjeto(incluidos) && ["users", "tweets", "posts"].every(esLista);
+}
+
+/** Si el cuerpo de un 2xx permite saber cuánto entregó X. `result_count`, si viene, tiene que coincidir. */
+export function seSabeCuanto(cuerpo: unknown, forma: FormaDeLectura): boolean {
+  if (!incluidosContables(campo(cuerpo, "includes"))) return false;
+  const datos = campo(cuerpo, "data");
+  // Con `username` `contarRecibidos` lo cobra como usuario; sin él no se sabe qué se entregó.
+  if (forma === "usuario") return typeof campo(datos, "username") === "string";
+  // Lo que el lector de páginas rechaza no se confirma: se pregunta a él mismo para que no se separen.
+  if (!leerPagina(cuerpo, { conCifras: false, conAutor: false }).valida) return false;
+  const cuantos = campo(campo(cuerpo, "meta"), "result_count");
+  if (datos === undefined) return cuantos === 0;
+  return Array.isArray(datos) && (cuantos === undefined || cuantos === datos.length);
+}
+
 /** Para el gasto: cuenta lo que X entregó, sirva o no. Ante la duda, de más. */
 export function contarRecibidos(cuerpo: unknown): Recibidos {
   const datos = campo(cuerpo, "data");

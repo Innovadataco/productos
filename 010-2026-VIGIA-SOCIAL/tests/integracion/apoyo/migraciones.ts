@@ -3,7 +3,7 @@
  * una base que ya tiene datos.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,8 @@ export type BaseAparte = Readonly<{
   urlMigrador: string;
   /** Copia esas migraciones a la carpeta que se aplica; `prisma("migrate", "deploy")` las corre. */
   copiar: (cuales: RegExp) => void;
+  /** Una migración que no existe en el repo: solo queda en la carpeta temporal. */
+  inventar: (nombre: string, sql: string) => void;
   prisma: (...args: string[]) => { codigo: number | null; salida: string };
   comoMigrador: <T>(fn: (db: PrismaClient) => Promise<T>) => Promise<T>;
   comoArranque: <T>(fn: (db: PrismaClient) => Promise<T>) => Promise<T>;
@@ -55,6 +57,10 @@ export async function crearBaseAparte(sufijo: string): Promise<BaseAparte> {
       for (const migracion of readdirSync(MIGRACIONES).filter((nombre) => cuales.test(nombre))) {
         cpSync(join(MIGRACIONES, migracion), join(carpeta, "migrations", migracion), { recursive: true });
       }
+    },
+    inventar: (nombre, sql) => {
+      mkdirSync(join(carpeta, "migrations", nombre));
+      writeFileSync(join(carpeta, "migrations", nombre, "migration.sql"), sql);
     },
     prisma: (...args) => {
       const r = spawnSync(join(RAIZ, "node_modules/.bin/prisma"), [...args, "--schema", join(carpeta, "schema.prisma")], {
