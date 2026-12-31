@@ -20,7 +20,13 @@ function useUnaPorEstado(estado: EstadoAhora) {
 
 type Props = Pick<PropsPantallaAhora, "estado" | "onPreguntar" | "onReintentar">;
 
-export function useAcciones(props: Props, ocupado: boolean, dice: RefObject<HTMLDivElement | null>) {
+interface Entorno {
+  readonly ocupado: boolean;
+  readonly dice: RefObject<HTMLDivElement | null>;
+  readonly alReintentar: () => void;
+}
+
+export function useAcciones(props: Props, { ocupado, dice, alReintentar }: Entorno) {
   const { estado, onPreguntar, onReintentar } = props;
   const unaVez = useUnaPorEstado(estado);
   const [escrito, setEscrito] = useState("");
@@ -33,7 +39,9 @@ export function useAcciones(props: Props, ocupado: boolean, dice: RefObject<HTML
 
   // El botón desaparece al reintentar: el foco pasa a lo que dice el agente.
   const reintentar = () => {
-    if (unaVez(onReintentar)) enfocarDice();
+    if (!unaVez(onReintentar)) return;
+    alReintentar();
+    enfocarDice();
   };
 
   const enviar = () => {
@@ -42,5 +50,5 @@ export function useAcciones(props: Props, ocupado: boolean, dice: RefObject<HTML
     if (unaVez(() => onPreguntar({ origen: "escrita", texto }))) setEscrito("");
   };
 
-  return { escrito, setEscrito, elegir, reintentar, enviar, enfocarDice };
+  return { escrito, setEscrito, elegir, reintentar, enviar };
 }

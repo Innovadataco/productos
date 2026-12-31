@@ -7,6 +7,7 @@ import { useAcciones } from "./acciones";
 import { useAnuncio } from "./anuncio";
 import { BarraDePartes, PARTES } from "./BarraDePartes";
 import { CampoPregunta } from "./CampoPregunta";
+import { GuardaFoco } from "./GuardaFoco";
 import { LoQueDice } from "./LoQueDice";
 import { Opciones } from "./Opciones";
 import { REINTENTAR, TITULO } from "./textos";
@@ -18,18 +19,19 @@ export function PantallaAhora(props: PropsPantallaAhora) {
   const dice = useRef<HTMLDivElement>(null);
   const vista = calcularVista(estado);
   const anuncio = useAnuncio(estado, vista);
-  const { escrito, setEscrito, elegir, reintentar, enviar, enfocarDice } = useAcciones(props, vista.ocupado, dice);
+  const entorno = { ocupado: vista.ocupado, dice, alReintentar: anuncio.olvidar };
+  const { escrito, setEscrito, elegir, reintentar, enviar } = useAcciones(props, entorno);
 
   return (
     <main className={estilos.pantalla} data-nivel={vista.nivel ?? undefined}>
       <Esfera estado={vista.esfera} />
-      <div className={estilos.columna}>
+      <GuardaFoco className={estilos.columna} destino={dice}>
         <h1 className={estilos.titulo}>{TITULO}</h1>
         {/* Todo el texto va sobre un fondo opaco: nunca encima de los puntos de la esfera. */}
         <div className={estilos.panel}>
           {/* La única región de estado: está desde el inicio, vacía, y solo cambia su texto. */}
           <p className={estilos.anuncio} role="status">
-            {anuncio}
+            {anuncio.texto}
           </p>
           <LoQueDice vista={vista} ref={dice} />
           {vista.reintentar && (
@@ -37,18 +39,13 @@ export function PantallaAhora(props: PropsPantallaAhora) {
               {REINTENTAR}
             </button>
           )}
-          <Opciones
-            opciones={vista.opciones}
-            ocupado={vista.ocupado}
-            onElegir={elegir}
-            onFocoPerdido={enfocarDice}
-          />
+          <Opciones opciones={vista.opciones} ocupado={vista.ocupado} onElegir={elegir} />
           {vista.conDatos && (
             <CampoPregunta valor={escrito} ocupado={vista.ocupado} onCambiar={setEscrito} onEnviar={enviar} />
           )}
           <BarraDePartes partes={PARTES} actual="ahora" onCambiar={onCambiarParte} />
         </div>
-      </div>
+      </GuardaFoco>
     </main>
   );
 }

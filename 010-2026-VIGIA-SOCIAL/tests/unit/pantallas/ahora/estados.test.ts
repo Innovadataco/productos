@@ -124,10 +124,11 @@ describe("con una pregunta en curso o fallida", () => {
   });
 });
 
-test.each(NOMBRES_ESCENARIO)("%s marca el mensaje como compartido solo si debajo hay un aviso", (nombre) => {
-  const conAviso = ["pensando", "error-pregunta", "actualizando", "error-actualizar"].includes(nombre);
+test.each(NOMBRES_ESCENARIO)("%s achica la frase solo con una pregunta o un fallo", (nombre) => {
+  // «actualizando» no achica la frase: solo lo que trae una pregunta o un fallo.
+  const compacto = ["pensando", "error-pregunta", "error-actualizar"].includes(nombre);
 
-  expect(pintar(ESCENARIOS[nombre]).includes("data-con-aviso")).toBe(conAviso);
+  expect(pintar(ESCENARIOS[nombre]).includes("data-compacto")).toBe(compacto);
 });
 
 const ANUNCIOS: Readonly<Record<NombreEscenario, string>> = {

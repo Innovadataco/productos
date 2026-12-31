@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DATOS_ALERTA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
+import { DATOS_ALERTA, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
 import { BarraDePartes } from "@/pantallas/ahora/BarraDePartes";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
 import type { EstadoAhora } from "@/pantallas/contrato/ahora";
@@ -177,6 +177,118 @@ describe("anuncio para el lector de pantalla", () => {
     mostrar(ESCENARIOS.alerta);
 
     expect(region.textContent).toContain("En alerta. Subieron las críticas");
+  });
+});
+
+describe("el lector solo oye lo que cambia", () => {
+  const pregunta = { origen: "escrita", texto: "¿Y ahora?" } as const;
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+  const alerta: EstadoAhora = { tipo: "listo", datos: DATOS_ALERTA };
+  const actualizando: EstadoAhora = { tipo: "cargando", datos: DATOS_ALERTA };
+  const falloAlActualizar: EstadoAhora = { tipo: "error", operacion: "cargar", datos: DATOS_ALERTA };
+  const MENSAJE = `En alerta. ${DATOS_ALERTA.mensaje.texto}`;
+  const FALLO = "En alerta. No pude actualizar la información.";
+  /** Muestra cada estado y devuelve lo que la región fue diciendo: solo cuenta cuando su texto cambia. */
+  const oido = (...estados: readonly EstadoAhora[]) => {
+    const dicho: string[] = [];
+    let antes = region();
+    for (const estado of estados) {
+      mostrar(estado);
+      if (region() !== antes && region() !== "") dicho.push(region()!);
+      antes = region();
+    }
+    return dicho;
+  };
+
+  test("otro objeto con el mismo contenido no se anuncia", () => {
+    mostrar(alerta);
+
+    expect(oido(structuredClone(alerta), structuredClone(alerta))).toEqual([]);
+  });
+
+  test("actualizar de fondo y volver con el mismo mensaje no anuncia nada", () => {
+    mostrar(alerta);
+
+    expect(oido(actualizando, structuredClone(alerta), actualizando, structuredClone(alerta))).toEqual([]);
+  });
+
+  test("si arranca actualizando, el mismo mensaje al terminar tampoco se anuncia", () => {
+    mostrar(actualizando);
+
+    expect(oido(alerta)).toEqual([]);
+  });
+
+  test("la alerta que llega se anuncia al terminar de actualizar", () => {
+    mostrar(ESCENARIOS.calma);
+    const calmaActualizando: EstadoAhora = { tipo: "cargando", datos: DATOS_CALMA };
+
+    expect(oido(calmaActualizando, alerta)).toEqual([MENSAJE]);
+  });
+
+  test("el fallo al actualizar se anuncia una vez, y al recuperarse se oye el mensaje vigente", () => {
+    mostrar(alerta);
+
+    const dicho = oido(actualizando, falloAlActualizar, actualizando, structuredClone(falloAlActualizar), alerta);
+
+    expect(dicho).toEqual([FALLO, MENSAJE]);
+  });
+
+  test("quien pide «Intentar otra vez» y vuelve a fallar lo oye de nuevo", () => {
+    mostrar(alerta);
+    mostrar(falloAlActualizar);
+
+    tocar("Intentar otra vez");
+    expect(region()).toBe("");
+
+    expect(oido(actualizando, structuredClone(falloAlActualizar))).toEqual([FALLO]);
+  });
+
+  test("pensar y el fallo de la pregunta se anuncian", () => {
+    mostrar(alerta);
+    const fallo: EstadoAhora = { tipo: "error", operacion: "preguntar", pregunta, datos: DATOS_ALERTA };
+
+    expect(oido({ tipo: "pensando", pregunta, datos: DATOS_ALERTA }, fallo)).toEqual([
+      "En alerta. Estoy revisando su pregunta.",
+      "En alerta. No pude responder su pregunta.",
+    ]);
+  });
+});
+
+describe("el candado se suelta por identidad del objeto `estado`", () => {
+  test("repintar con el mismo objeto no lo suelta", () => {
+    const estado = structuredClone(ESCENARIOS.alerta);
+    mostrar(estado);
+    tocar("¿Qué puedo decir?");
+
+    mostrar(estado);
+    tocar("¿Qué puedo decir?");
+
+    expect(acciones.onPreguntar).toHaveBeenCalledTimes(1);
+  });
+
+  test("otro objeto lo suelta, aunque sea el mismo error otra vez", () => {
+    mostrar(ESCENARIOS["error-pregunta"]);
+    tocar("Intentar otra vez");
+
+    mostrar(structuredClone(ESCENARIOS["error-pregunta"]));
+    tocar("Intentar otra vez");
+
+    expect(acciones.onReintentar).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("el control enfocado desaparece sin que lo toquen", () => {
+  test.each([
+    ["«Intentar otra vez»", "error-carga", () => boton("Intentar otra vez"), "calma"],
+    ["el campo", "calma", () => campo(), "sin-datos"],
+    ["«Enviar»", "calma", () => boton("Enviar"), "error-carga"],
+  ] as const)("%s: el foco pasa a «Lo que dice Vigía»", (_nombre, desde, control, hacia) => {
+    mostrar(ESCENARIOS[desde]);
+    act(() => control().focus());
+
+    mostrar(ESCENARIOS[hacia]);
+
+    expect(document.activeElement).toBe(bloqueDelMensaje());
   });
 });
 

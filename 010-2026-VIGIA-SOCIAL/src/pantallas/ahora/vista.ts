@@ -13,6 +13,8 @@ export interface Vista {
   /** Lo que pasa con la pregunta del usuario, aparte del mensaje actual. */
   readonly aviso: string | null;
   readonly pregunta: string | null;
+  /** La frase se achica para hacer sitio a una pregunta o a un fallo. Actualizar de fondo no la cambia. */
+  readonly compacto: boolean;
   readonly ocupado: boolean;
   readonly reintentar: boolean;
   readonly conDatos: boolean;
@@ -28,6 +30,7 @@ function sinDatos(frase: string, cambios: Partial<Vista> = {}): Vista {
     opciones: [],
     aviso: null,
     pregunta: null,
+    compacto: false,
     ocupado: false,
     reintentar: false,
     conDatos: false,
@@ -51,10 +54,11 @@ function conMensaje(mensaje: MensajeAgente, cambios: Partial<Vista> = {}): Vista
 function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
   if (estado.operacion === "cargar") {
     if (!estado.datos) return sinDatos(textos.ERROR_CARGAR, { reintentar: true });
-    return conMensaje(estado.datos.mensaje, { aviso: textos.ERROR_ACTUALIZAR, reintentar: true });
+    return conMensaje(estado.datos.mensaje, { aviso: textos.ERROR_ACTUALIZAR, compacto: true, reintentar: true });
   }
   return conMensaje(estado.datos.mensaje, {
     aviso: textos.ERROR_PREGUNTAR,
+    compacto: true,
     pregunta: textos.citar(estado.pregunta.texto),
     reintentar: true,
   });
@@ -73,6 +77,7 @@ export function calcularVista(estado: EstadoAhora): Vista {
     case "pensando":
       return conMensaje(estado.datos.mensaje, {
         aviso: textos.REVISANDO,
+        compacto: true,
         pregunta: textos.citar(estado.pregunta.texto),
         ocupado: true,
         esfera: "pensando",

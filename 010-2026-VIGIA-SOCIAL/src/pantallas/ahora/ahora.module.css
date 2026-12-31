@@ -113,7 +113,7 @@
 }
 
 /* Con una pregunta en curso o fallida hay más que mostrar: la frase se achica para no tapar la esfera. */
-.dice[data-con-aviso] .frase {
+.dice[data-compacto] .frase {
   font-size: 1.25rem;
 }
 

@@ -16,7 +16,7 @@ export function LoQueDice({ vista, ref }: PropsLoQueDice) {
       className={estilos.dice}
       role="group"
       aria-label={NOMBRE_DICE}
-      data-con-aviso={vista.aviso ? true : undefined}
+      data-compacto={vista.compacto || undefined}
       data-dice
       tabIndex={-1}
     >

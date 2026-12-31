@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useSyncExternalStore } from "react";
+import { type FormEvent, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { LARGO_MAXIMO_PREGUNTA } from "./pregunta";
 import { ENVIAR, ETIQUETA_CAMPO } from "./textos";
 import estilos from "./ahora.module.css";
@@ -38,11 +38,22 @@ const useMontado = () =>
     () => false,
   );
 
+/** Recoge lo que se escribió antes de que React se conectara; si no, el primer repintado lo borra. */
+function useLoYaEscrito(onCambiar: (valor: string) => void) {
+  const entrada = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const escrito = entrada.current?.value;
+    if (escrito) onCambiar(escrito);
+  }, [onCambiar]);
+  return entrada;
+}
+
 /** Ocupado, el campo queda de solo lectura y no deshabilitado: así no pierde el foco del teclado. */
 export function CampoPregunta({ valor, ocupado, onCambiar, onEnviar }: PropsCampoPregunta) {
   const id = useId();
   // Con el botón inactivo, Enter no envía el formulario por su cuenta y la página no se recarga.
   const montado = useMontado();
+  const entrada = useLoYaEscrito(onCambiar);
 
   const enviar = (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
@@ -56,6 +67,7 @@ export function CampoPregunta({ valor, ocupado, onCambiar, onEnviar }: PropsCamp
       </label>
       <div className={estilos.filaCampo}>
         <input
+          ref={entrada}
           id={id}
           className={estilos.campo}
           type="text"

@@ -1,12 +1,12 @@
 /**
  * Candado de src/pantallas/ (todas sus subcarpetas). Se revisa el código sin comentarios, y cada regla tiene un caso
  * inventado que la viola:
- * - la red, el almacenamiento del navegador, el HTML interpretado y los iframes;
+ * - la red, el almacenamiento del navegador, el HTML interpretado, iframes y objetos, otras ventanas y asignar `.src`;
  * - importaciones: solo `react` y rutas relativas que no salgan de src/pantallas; en CSS, nada de fuera;
  * - límites de X: ofrecer investigar a una persona; llamar spam, automatizada, bot, coordinada, sospechosa o falsa a una
  *   cuenta; y puntajes;
- * - fecha de apertura de una cuenta: solo se admitirá en la tarjeta (PR 8). La conclusión sobre la antigüedad, en
- *   ningún sitio (PLAN-2 §3).
+ * - solo en la tarjeta (PR 8): la fecha de apertura de una cuenta y los `src`, `href` o `action` hacia fuera. La
+ *   conclusión sobre la antigüedad, en ningún sitio (PLAN-2 §3).
  * Las reglas de texto son una red, no una garantía: no entienden frases escritas de otra manera.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -20,8 +20,8 @@ import { pintar } from "./ahora/apoyo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const CARPETA = "src/pantallas";
-/** La tarjeta de la publicación (PR 8): el único sitio donde la fecha de apertura se mostrará, como dato. */
-const CARPETA_CON_FECHA = `${CARPETA}/tarjeta/`;
+/** La tarjeta de la publicación (PR 8): donde se mostrará la fecha de apertura, como dato, y el enlace «Ver en X». */
+const CARPETA_TARJETA = `${CARPETA}/tarjeta/`;
 
 interface Fuente {
   readonly ruta: string;
@@ -32,30 +32,43 @@ type Regla = readonly [RegExp, string];
 
 const REGLAS: readonly Regla[] = [
   [/\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, "consulta la red"],
-  [/\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b|\bdocument\.cookie\b/, "guarda en el navegador"],
-  [/\bdangerouslySetInnerHTML\b|\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b/, "interpreta HTML"],
+  [
+    /\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b|\bdocument\.cookie\b|\bcaches\s*\.|\bcookieStore\b/,
+    "guarda en el navegador",
+  ],
+  [
+    /\bdangerouslySetInnerHTML\b|\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\bdocument\.write(?:ln)?\s*\(|\bsetHTMLUnsafe\b/,
+    "interpreta HTML",
+  ],
   [/<iframe\b|["']iframe["']/i, "usa un iframe"],
+  [/<object\b|createElement\(\s*["']object["']/i, "usa un objeto incrustado"],
+  [/\bwindow\.open\s*\(/, "abre otra ventana"],
+  [/\.src\s*=(?!=)/, "carga una dirección asignada"],
   [/@import\b|url\(\s*["']?(?:https?:)?\/\//i, "carga algo de fuera"],
   [
-    /investig(?:ar|ue)\s+(?:a\s+)?(?:la|esta|una|este|un|el|las|estas|unas|estos|unos|los)\s+(?:cuenta|persona|usuario|perfil)/i,
+    /investig(?:ar|ue)\s+(?:(?:(?:a\s+)?(?:la|esta|una|este|un|el|las|estas|unas|estos|unos|los)|al)\s+)?(?:cuenta|persona|usuario|perfil)|investig(?:ar|ue)\s+qui[eé]n(?:es)?\s+(?:es|son)/i,
     "ofrece investigar a una persona",
   ],
   [/\bspam\b/i, "habla de spam"],
   [/autom[aá]tic[oa]s?\b|automatizad/i, "dice que una cuenta es automatizada"],
-  [/\bbots?\b/i, "llama a alguien un bot"],
+  [/\b(?:ro)?bots?\b/i, "llama a alguien un bot"],
   [/coordinad|coordinaci[oó]n/i, "habla de coordinación"],
-  [/puntaje|\bscore\b|\b\d{1,3}\s*\/\s*100\b/i, "pone un puntaje"],
+  [/puntaje|puntuaci[oó]n|\bscore\b|\b\d{1,3}\s*\/\s*100\b/i, "pone un puntaje"],
   [/sospechos/i, "llama sospechosa a una cuenta"],
-  [/(?:cuentas?|perfil(?:es)?)\s+fals[ao]s?/i, "llama falsa a una cuenta"],
+  [/(?:cuentas?|perfil(?:es)?)\s+(?:(?:es|son)\s+)?fals[ao]s?/i, "llama falsa a una cuenta"],
   [
     /cuentas?\s+(?:muy\s+)?(?:nuevas?|recientes?)\b|reci[eé]n\s+(?:cread|abiert)|(?:abri[oó]|abiert[ao]|cread[ao])[^"'`<.]{0,30}hace\s+poco/i,
     "saca una conclusión sobre la antigüedad",
   ],
 ];
 
-const FECHA_DE_APERTURA: Regla = [
-  /abri[oó]\s+(?:la|su)\s+cuenta|cuenta\s+(?:abierta|creada)|fecha\s+de\s+(?:apertura|creaci[oó]n)|abrioCuenta|fecha(?:De)?Apertura/i,
-  "muestra la fecha de apertura",
+/** Lo que solo se admitirá en la tarjeta: la fecha como dato y enlaces como «Ver en X». */
+const SOLO_EN_LA_TARJETA: readonly Regla[] = [
+  [
+    /abri[oó]\s+(?:la|su)\s+cuenta|cuenta\s+(?:abierta|creada)|fecha\s+de\s+(?:apertura|creaci[oó]n)|abrioCuenta|fecha(?:De)?(?:Apertura|Creacion)|created_?at|se\s+uni[oó]\s+en\b|\ben\s+X\s+desde\b|antig[uü]edad\s+de\s+la\s+cuenta/i,
+    "muestra la fecha de apertura",
+  ],
+  [/\b(?:src|href|action)\s*=\s*\{?\s*\\?["'`](?:https?:)?\/\//i, "apunta a una dirección de fuera"],
 ];
 
 function sinComentarios({ ruta, texto }: Fuente): string {
@@ -84,7 +97,7 @@ function problemas(fuentes: readonly Fuente[]): string[] {
   if (fuentes.length === 0) return ["no hay archivos que revisar"];
   return fuentes.flatMap((fuente) => {
     const codigo = sinComentarios(fuente);
-    const reglas = fuente.ruta.startsWith(CARPETA_CON_FECHA) ? REGLAS : [...REGLAS, FECHA_DE_APERTURA];
+    const reglas = fuente.ruta.startsWith(CARPETA_TARJETA) ? REGLAS : [...REGLAS, ...SOLO_EN_LA_TARJETA];
     const motivos = reglas.filter(([regla]) => regla.test(codigo)).map(([, motivo]) => motivo);
     return [...motivos, ...importaciones(fuente, codigo)].map((motivo) => `${fuente.ruta}: ${motivo}`);
   });
@@ -144,6 +157,32 @@ describe("candado de las pantallas", () => {
     ["x.ts", 'export const BOTON = "Investigue a este usuario";', /investigar a una persona/],
     ["x.ts", 'export const BOTON = "Investigar estas cuentas";', /investigar a una persona/],
     ["x.ts", 'export const BOTON = "Investigue a los usuarios";', /investigar a una persona/],
+    ["x.ts", 'export const T = "Puntuación de riesgo";', /puntaje/],
+    ["x.ts", 'export const T = "Parece un robot.";', /un bot/],
+    ["x.ts", 'export const T = "Son robots.";', /un bot/],
+    ["x.ts", 'export const T = "La cuenta es falsa.";', /falsa/],
+    ["x.ts", 'export const T = "Esas cuentas son falsas.";', /falsa/],
+    ["x.ts", 'export const BOTON = "Investigar cuenta";', /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigue al usuario";', /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigar quién es";', /investigar a una persona/],
+    ["x.ts", 'export interface C { readonly created_at: string }', /fecha de apertura/],
+    ["x.ts", 'export interface C { readonly createdAt: string }', /fecha de apertura/],
+    ["x.ts", 'export interface C { readonly fechaCreacion: string }', /fecha de apertura/],
+    ["x.ts", 'export const T = "Se unió en marzo de 2024";', /fecha de apertura/],
+    ["x.ts", 'export const T = "En X desde 2024";', /fecha de apertura/],
+    ["x.ts", 'export const T = "Antigüedad de la cuenta";', /fecha de apertura/],
+    ["x.ts", 'caches.open("v");', /guarda en el navegador/],
+    ["x.ts", 'cookieStore.set("a", "b");', /guarda en el navegador/],
+    ["x.ts", 'window.open(url);', /abre otra ventana/],
+    ["x.ts", 'document.write(texto);', /interpreta HTML/],
+    ["x.ts", 'nodo.setHTMLUnsafe(texto);', /interpreta HTML/],
+    ["x.ts", 'imagen.src = url;', /carga una dirección asignada/],
+    ["x.ts", 'const o = document.createElement("object");', /objeto incrustado/],
+    ["x.tsx", 'export const X = () => <object data="x" />;', /objeto incrustado/],
+    ["x.tsx", 'export const X = () => <img src="https://ejemplo.example/a.png" />;', /dirección de fuera/],
+    ["x.tsx", 'export const X = () => <a href={"http://ejemplo.example"}>Ver</a>;', /dirección de fuera/],
+    ["x.tsx", 'export const X = () => <form action="//ejemplo.example/enviar" />;', /dirección de fuera/],
+    ["x.ts", 'const html = "<a href=\\"https://ejemplo.example\\">";', /dirección de fuera/],
     ["x.ts", 'export const T = "Parece Spam.";', /spam/],
     ["x.ts", 'export const T = "Es una cuenta automática.";', /automatizada/],
     ["x.ts", 'export const T = "Actividad automatizada.";', /automatizada/],
@@ -176,8 +215,17 @@ describe("candado de las pantallas", () => {
     ["x.ts", "// Aquí nada se juzga como automático ni coordinado, ni hay puntaje.\nexport const UNO = 1;"],
     ["x.css", "/* sin spam ni @import */\n.x { width: 100%; }"],
     ["x.ts", 'import { useRef } from "react";\nimport estilos from "./x.module.css";\nimport type { Y } from "../contrato/ahora";'],
+    ["x.ts", 'export const esObjeto = (v: unknown) => typeof v === "object";'],
+    ["x.ts", "export const igual = (a: { src: string }, b: string) => a.src === b;"],
+    ["x.tsx", 'export const X = () => <a href="#ayuda">Ayuda</a>;'],
   ])("deja pasar %s: %s", (nombre, texto) => {
     expect(problemas([{ ruta: `${CARPETA}/ahora/${nombre}`, texto }])).toEqual([]);
+  });
+
+  test("en la tarjeta (PR 8) se admite el enlace «Ver en X»", () => {
+    const ruta = `${CARPETA}/tarjeta/Tarjeta.tsx`;
+
+    expect(problemas([{ ruta, texto: 'export const X = () => <a href="https://x.example/p/1">Ver en X</a>;' }])).toEqual([]);
   });
 
   test("en la tarjeta (PR 8) la fecha sola se admite y la conclusión no", () => {

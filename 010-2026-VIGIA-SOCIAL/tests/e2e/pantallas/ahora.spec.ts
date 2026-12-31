@@ -346,3 +346,36 @@ test("al pensar, el campo de solo lectura se ve distinto", async ({ page }) => {
 
   await expect(campo(page)).toHaveCSS("border-top-style", "dashed");
 });
+
+test("lo escrito antes de que conecte React se conserva y se puede enviar", async ({ page }) => {
+  let soltar = () => undefined as void;
+  const retenido = new Promise<void>((resolver) => (soltar = resolver));
+  await page.route(/\.js(\?|$)/, async (ruta) => {
+    await retenido;
+    await ruta.continue();
+  });
+  await page.goto("/vitrina?estado=calma", { waitUntil: "commit" });
+  await campo(page).fill("¿Qué pasó hoy?");
+  await expect(boton(page, "Enviar")).toBeDisabled();
+
+  soltar();
+
+  await expect(boton(page, "Enviar")).toBeEnabled();
+  await expect(campo(page)).toHaveValue("¿Qué pasó hoy?");
+  await boton(page, "Enviar").click();
+  await expect(campo(page)).toHaveValue("");
+});
+
+for (const [nombre, tamano] of [["375x812", CELULAR], ["320 al 200 %", CELULAR_ANGOSTO], ["812x375", HORIZONTAL]] as const) {
+  test(`a ${nombre}, actualizar no cambia el tamaño de la frase`, async ({ page }) => {
+    await page.setViewportSize(tamano);
+    const ampliar = tamano === CELULAR_ANGOSTO;
+    const letra = async (estado: NombreEscenario) => {
+      await abrir(page, estado);
+      if (ampliar) await page.addStyleTag({ content: LETRA_AL_200 });
+      return vivo(page).locator("p").filter({ hasText: "Subieron las críticas" }).evaluate((e) => getComputedStyle(e).fontSize);
+    };
+
+    expect(await letra("actualizando")).toBe(await letra("alerta"));
+  });
+}

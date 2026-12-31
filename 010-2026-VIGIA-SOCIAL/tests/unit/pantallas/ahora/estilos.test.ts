@@ -100,3 +100,7 @@ describe("colores forzados", () => {
     expect(valor(".enviar", "border")).toBe("1px solid transparent");
   });
 });
+
+test("la frase se achica solo con la marca de compacto", () => {
+  expect(valor(".dice[data-compacto] .frase", "font-size")).toBe("1.25rem");
+});
