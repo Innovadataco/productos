@@ -35,7 +35,7 @@ const VACIO: Datos = {
   cifras: [],
   huellas: new Map(),
   estados: new Map(),
-  relectura: { horaHasta: null, dia: null, seguidoresDia: null },
+  relectura: { horaHasta: null, horaNoAntesDe: null, dia: null, seguidoresDia: null },
   seguidores: [],
   leidas: new Map(),
 };
@@ -66,6 +66,8 @@ function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos;
 }
 
 function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura): Datos {
+  // Como el CHECK de la tabla. Va antes de tocar nada: todo o nada.
+  if (cifras.some((c) => Object.values(c.cifras).some((n) => n < 0))) throw new Error("cifra negativa");
   const repetida = seguidores === undefined || d.seguidores.some((s) => s.dia === seguidores.dia);
   return {
     ...d,
@@ -165,6 +167,8 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
 
   const prueba: AlmacenDePrueba = {
     almacen,
+    // En memoria no hay conexiones: es el mismo objeto.
+    otraConexion: () => almacen,
     volcar: async () => {
       const { filas, terceros, cifras, seguidores, huellas } = datos;
       return structuredClone({ filas, terceros, cifras, seguidores, huellas: [...huellas.values()] });

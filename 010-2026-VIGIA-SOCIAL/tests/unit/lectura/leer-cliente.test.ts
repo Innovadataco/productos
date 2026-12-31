@@ -39,7 +39,7 @@ describe("un ciclo", () => {
     const m = montarCliente();
     m.permiso.quitar();
     expect(await m.leer()).toMatchObject({ resultado: "sin_permiso" });
-    expect([m.x.peticiones, m.ciclo.apuntes]).toEqual([[], []]);
+    expect([m.x.peticiones, m.ciclo.total()]).toEqual([[], 0]);
     expect(await m.memoria.almacen.tomarTurno("otro")).toBe(true);
   });
 
@@ -315,7 +315,8 @@ describe("sondeo", () => {
     const m = montarCliente({ estado: pausado, datos: { menciones } });
     const r = await m.leer();
     expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("leido");
-    expect(m.ciclo.apuntes.map((a) => a.modo)).toEqual(["sondeo", "normal", "normal", "normal"]);
+    const cobradas = m.ciclo.apuntes.filter((a) => a.estado !== "liberada");
+    expect(cobradas.map((a) => a.modo)).toEqual(["sondeo", "normal", "normal", "normal"]);
     expect(m.x.peticiones[0]!.searchParams.get("max_results")).toBe("5");
   });
 

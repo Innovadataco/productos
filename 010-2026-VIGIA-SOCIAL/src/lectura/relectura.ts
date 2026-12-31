@@ -11,11 +11,11 @@ export interface SituacionRelectura {
   readonly horaHasta: Date | null;
   /** Día UTC (AAAA-MM-DD) de la última relectura diaria. */
   readonly dia: string | null;
+  /** La diaria que acaba de salir bien leyó todo lo creado desde aquí. */
+  readonly cubiertasDesde?: Date;
 }
 
 const MINUTO_MS = 60_000;
-// Lo más que X entrega en una página de la cronología.
-const MAXIMO_POR_PAGINA = 100;
 
 function aLaHora(s: SituacionRelectura, a: AjustesLectura): Relectura | null {
   const corte = s.ahora.getTime() - a.relecturaHoraMin * MINUTO_MS;
@@ -25,15 +25,17 @@ function aLaHora(s: SituacionRelectura, a: AjustesLectura): Relectura | null {
   const pendientes = s.propias
     .filter((p) => p.leidaEn.getTime() - p.creadaEn.getTime() < hora)
     .map((p) => p.creadaEn.getTime())
-    .filter((t) => t > piso && t <= corte);
+    .filter((t) => t > piso && t <= corte && t < (s.cubiertasDesde?.getTime() ?? Infinity));
   if (pendientes.length === 0) return null;
   const desdeFecha = new Date(Math.min(...pendientes));
-  // Desde esa fecha entran también las que aún no cumplen la hora, y X las entrega primero.
-  const caben = s.propias.filter((p) => p.creadaEn >= desdeFecha).length;
-  const porPagina = Math.min(MAXIMO_POR_PAGINA, Math.max(a.porPaginaRelecturaHora, caben));
+  // Hasta el corte: las que aún no cumplen la hora no se pagan.
+  const hastaFecha = new Date(Math.min(corte, s.cubiertasDesde?.getTime() ?? Infinity));
+  const caben = s.propias.filter((p) => p.creadaEn >= desdeFecha && p.creadaEn <= hastaFecha).length;
+  // La página no crece con lo pendiente: es lo que se arriesga si la petición se corta.
+  const porPagina = a.porPaginaRelecturaHora;
   // Una de más: X puede entregar páginas incompletas o haber publicaciones aún sin guardar.
   const topePaginas = Math.ceil(caben / porPagina) + 1;
-  return { tipo: "hora", desdeFecha, porPagina, topePaginas, horaHasta: new Date(corte) };
+  return { tipo: "hora", desdeFecha, hastaFecha, porPagina, topePaginas, horaHasta: new Date(corte) };
 }
 
 /** Apagada si no consta que la cuenta sea dueña: con la tarifa alta no cabe en el mes. */

@@ -1,16 +1,25 @@
 /**
- * Un ciclo de lectura de un cliente: borrado de lo vencido, turno, permiso, pausa y gasto, las fuentes, los
+ * Un ciclo de lectura de un cliente: borrado de lo vencido, turno, pausa y gasto, permiso, las fuentes, los
  * seguidores y las cifras.
  */
 import { ErrorCifrado } from "@/cifrado/errores";
 import { ErrorMostrable } from "@/errores";
-import { ejecutarCiclo, type DepsCiclo, type Leer, type RepositorioEstado, type ResultadoCiclo } from "@/gasto/ciclo";
+import {
+  ejecutarCiclo,
+  type DepsCiclo,
+  type Leer,
+  type ModoLectura,
+  type RepositorioEstado,
+  type ResultadoCiclo,
+} from "@/gasto/ciclo";
+import type { ContadorGasto } from "@/x/contador";
 import { ErrorTurnoPerdido } from "./almacen";
 import type { DepsLote } from "./armar-lote";
 import { borrarVencido, type ResultadoBorrado } from "./borrar";
 import { leerCifras } from "./leer-cifras";
 import { crearSesion, leerFuente, type ConexionX, type DepsFuente } from "./leer-fuente";
 import type { PiezaPermiso } from "./permiso";
+import { ErrorSinPermisoVigente, pedirPermiso } from "./permiso-al-leer";
 import { leerSeguidores } from "./seguidores";
 import type { Fuente } from "./tipos";
 
@@ -62,30 +71,38 @@ function vigilado(base: RepositorioEstado) {
 // Las menciones primero: son lo que vence.
 const FUENTES: readonly Fuente[] = ["menciones", "propias"];
 
-/** La primera falla corta el resto, ya guardado lo anterior. */
-const lecturas =
-  (d: DepsFuente): Leer<void> =>
-  async (modo, contador) => {
-    // El sondeo tiene una reserva: una sola fuente.
-    if (modo === "sondeo") return leerFuente(d, FUENTES[0]!, modo, contador);
-    for (const fuente of FUENTES) await leerFuente(d, fuente, modo, contador);
-    // Los seguidores antes que las cifras: se intentan una vez al día y una relectura rota no debe dejarlos fuera.
-    await leerSeguidores(d, contador);
-    await leerCifras(d, contador);
+/** La primera falla de una fuente corta el resto, ya guardado lo anterior. */
+async function leerTodo(d: DepsFuente, modo: ModoLectura, contador: ContadorGasto): Promise<void> {
+  // El sondeo tiene una reserva: una sola fuente.
+  if (modo === "sondeo") return leerFuente(d, FUENTES[0]!, modo, contador);
+  for (const fuente of FUENTES) await leerFuente(d, fuente, modo, contador);
+  // Ninguna de las dos sube sus fallas: la pausa común es de las fuentes.
+  await leerSeguidores(d, contador);
+  await leerCifras(d, contador);
+}
+
+/** Arma lo que necesita leer la primera vez que el ciclo deja leer: tras un sondeo se reutiliza. */
+function lecturas(d: DepsCliente, turnoId: string): Leer<void> {
+  let deps: DepsFuente | undefined;
+  return async (modo, contador) => {
+    if (deps === undefined) {
+      const sesion = crearSesion(d.permiso, await pedirPermiso(d.permiso, d.x.senal), d.x.senal);
+      deps = { ...d, turnoId, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
+    }
+    await leerTodo(deps, modo, contador);
   };
+}
 
 async function leerConTurno(d: DepsCliente, turnoId: string): Promise<Lectura> {
-  const permiso = await d.permiso.obtener(d.x.senal);
-  if (permiso === null) return { resultado: "sin_permiso" };
-  const sesion = crearSesion(d.permiso, permiso, d.x.senal);
-  const deps: DepsFuente = { ...d, turnoId, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
   const estado = vigilado(d.almacen.estadoDeCiclo(turnoId));
   try {
     const depsCiclo = { ...d.ciclo, repositorio: estado.repositorio };
-    const ciclo = await ejecutarCiclo<void>(depsCiclo, lecturas(deps));
+    const ciclo = await ejecutarCiclo<void>(depsCiclo, lecturas(d, turnoId));
     return { resultado: "ciclo", ciclo };
   } catch (error) {
-    throw estado.perdido() ? new ErrorTurnoPerdido() : error;
+    if (estado.perdido()) throw new ErrorTurnoPerdido();
+    if (error instanceof ErrorSinPermisoVigente) return { resultado: "sin_permiso" };
+    throw error;
   }
 }
 

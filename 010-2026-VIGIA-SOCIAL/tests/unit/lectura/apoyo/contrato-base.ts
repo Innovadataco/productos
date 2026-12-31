@@ -22,11 +22,14 @@ export interface Volcado {
 
 export interface AlmacenDePrueba {
   readonly almacen: Almacen;
+  /** Los mismos datos por otra conexión: la base la da aparte, para que «a la vez» sea de verdad. */
+  otraConexion(): Almacen;
   volcar(): Promise<Volcado>;
   /** Borra la publicación y deja su huella hasta esa fecha, como hará la base. */
   olvidar(clave: ClaveDePublicacion, venceEn: Date): Promise<void>;
 }
 
+/** Cada llamada da datos vacíos, y cada `Almacen` que entrega (con `otraConexion`) usa su propia conexión. */
 export type FabricaAlmacen = (o: { readonly ahora: () => Date; readonly turnoMs: number }) => Promise<AlmacenDePrueba>;
 
 export const TURNO_MS = 300_000;

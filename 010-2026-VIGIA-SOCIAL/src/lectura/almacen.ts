@@ -56,10 +56,12 @@ export interface CifraSeguidores {
   readonly seguidores: number;
 }
 
-/** Los días son UTC (AAAA-MM-DD) y anotan el último intento, saliera bien o no. */
+/** Los días son UTC (AAAA-MM-DD) y anotan el último intento, saliera bien o no. `horaHasta`, solo lo leído. */
 export interface EstadoRelectura {
   /** Hasta qué creación llegó la relectura a la hora. */
   readonly horaHasta: Date | null;
+  /** Espera propia de la relectura a la hora, aparte de la pausa: se pone antes de llamar. */
+  readonly horaNoAntesDe: Date | null;
   readonly dia: string | null;
   readonly seguidoresDia: string | null;
 }
@@ -68,6 +70,8 @@ export interface EstadoRelectura {
 export interface LoteRelectura {
   readonly cifras?: readonly CifrasLeidas[];
   readonly horaHasta?: Date;
+  /** `null` la quita. */
+  readonly horaNoAntesDe?: Date | null;
   readonly dia?: string;
   readonly seguidoresDia?: string;
   readonly seguidores?: CifraSeguidores;

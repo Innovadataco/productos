@@ -22,6 +22,8 @@ export interface AjustesLectura {
   /** La relectura a la hora no busca propias más viejas que esto. */
   readonly relecturaHoraAtrasMaxHoras: number;
   readonly porPaginaRelecturaHora: number;
+  /** Lo que espera la relectura a la hora tras no terminar. No toca la pausa común. */
+  readonly relecturaHoraEsperaMin: number;
   readonly porPaginaRelecturaDia: number;
   readonly huellaPropiaBorradaDias: number;
   /** Lo más que borra de cada clase una sola sentencia. */
@@ -126,10 +128,11 @@ export type Relectura =
   | {
       readonly tipo: "hora";
       readonly desdeFecha: Date;
+      readonly hastaFecha: Date;
       readonly porPagina: number;
       /** Para que quepan todas las pendientes. */
       readonly topePaginas: number;
-      /** Se anota antes de llamar: se intenta una vez y, si falla, esas cifras de la hora se pierden. */
+      /** Se anota solo si la lectura terminó: lo que quede se pide después. */
       readonly horaHasta: Date;
     }
   | { readonly tipo: "dia"; readonly desdeFecha: Date; readonly porPagina: number; readonly dia: string };

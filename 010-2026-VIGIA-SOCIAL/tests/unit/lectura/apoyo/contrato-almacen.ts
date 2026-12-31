@@ -102,6 +102,20 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
     expect(await contar()).toEqual([0, 0, 0]);
   });
 
+  test("olvidar borra también sus cifras", async () => {
+    await guardar({ nuevas: [nueva(1), nueva(2)], cifras: ["1", "2"].map((xId) => ({ xId, leidaEn: INICIO, cifras: CIFRAS })) });
+    await m.olvidar(clave(1), new Date(INICIO.getTime() + 1_000));
+    expect((await m.volcar()).cifras.map((c) => c.xId)).toEqual(["2"]);
+  });
+
+  test("reinsertada sobre una huella vencida, la huella nace con el plazo nuevo", async () => {
+    await m.olvidar(clave(1), new Date(INICIO.getTime() + 1_000));
+    m.avanzar(2_000);
+    await guardar({ nuevas: [nueva(1)] });
+    expect((await m.volcar()).huellas).toEqual([nueva(1).huellaVenceEn]);
+    expect([...(await m.almacen.consultar([clave(1)])).conHuella]).toEqual(["1"]);
+  });
+
   test("una huella vencida ya no cuenta", async () => {
     await m.olvidar(clave(1), new Date(INICIO.getTime() + 1_000));
     m.avanzar(1_000);
@@ -183,7 +197,7 @@ function contratoDeSimultaneos(fabrica: FabricaAlmacen) {
   beforeEach(async () => void (m = await montar(fabrica)));
 
   test("tomar el turno a la vez: solo uno", async () => {
-    const tomados = await Promise.all([1, 2, 3, 4].map((n) => m.almacen.tomarTurno(uuid(n))));
+    const tomados = await Promise.all([1, 2, 3, 4].map((n) => m.otraConexion().tomarTurno(uuid(n))));
     expect(tomados.filter(Boolean)).toHaveLength(1);
   });
 
@@ -192,7 +206,7 @@ function contratoDeSimultaneos(fabrica: FabricaAlmacen) {
     m.avanzar(TURNO_MS + 1);
     const [guardado, tomado] = await Promise.allSettled([
       m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] })),
-      m.almacen.tomarTurno(uuid(2)),
+      m.otraConexion().tomarTurno(uuid(2)),
     ]);
     const guardo = guardado.status === "fulfilled";
     const tomo = tomado.status === "fulfilled" && tomado.value;

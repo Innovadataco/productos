@@ -13,7 +13,7 @@ import {
   type Montado,
 } from "./contrato-base";
 
-const SIN_RELECTURA = { horaHasta: null, dia: null, seguidoresDia: null };
+const SIN_RELECTURA = { horaHasta: null, horaNoAntesDe: null, dia: null, seguidoresDia: null };
 
 export function contratoDeRelectura(fabrica: FabricaAlmacen) {
   let m: Montado;
@@ -34,8 +34,48 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     await releer({ horaHasta: INICIO });
     await releer({ dia: "2030-01-02" });
     await releer({ seguidoresDia: "2030-01-03" });
+    await releer({ horaNoAntesDe: INICIO });
     await releer({});
-    expect(await m.almacen.leerRelectura()).toEqual({ horaHasta: INICIO, dia: "2030-01-02", seguidoresDia: "2030-01-03" });
+    const todo = { horaHasta: INICIO, horaNoAntesDe: INICIO, dia: "2030-01-02", seguidoresDia: "2030-01-03" };
+    expect(await m.almacen.leerRelectura()).toEqual(todo);
+    // Nulo la quita; no traerla la deja.
+    await releer({ horaNoAntesDe: null });
+    expect(await m.almacen.leerRelectura()).toEqual({ ...todo, horaNoAntesDe: null });
+  });
+
+  test("todo o nada: si una cifra no entra, no queda ni la anotación ni las demás", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1), nueva(2)] }));
+    const mala = { xId: "2", leidaEn: INICIO, cifras: { ...CIFRAS, vistas: -1 } };
+    const lote = { cifras: [...cifrasDe("1"), mala], horaHasta: INICIO, seguidores: seguidores(10) };
+    await expect(releer(lote)).rejects.toThrow();
+    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
+    const v = await m.volcar();
+    expect([v.cifras, v.seguidores]).toEqual([[], []]);
+  });
+
+  test("anotar y perder el turno a la vez: gana uno solo", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
+    m.avanzar(TURNO_MS + 1);
+    const [anotado, tomado] = await Promise.allSettled([
+      releer({ cifras: cifrasDe("1"), horaHasta: INICIO }),
+      m.otraConexion().tomarTurno(uuid(2)),
+    ]);
+    const anoto = anotado.status === "fulfilled";
+    expect(anoto).not.toBe(tomado.status === "fulfilled" && tomado.value);
+    expect((await m.volcar()).cifras).toHaveLength(anoto ? 1 : 0);
+    expect((await m.almacen.leerRelectura()).horaHasta).toEqual(anoto ? INICIO : null);
+  });
+
+  test("guardar la pausa y perder el turno a la vez: gana uno solo", async () => {
+    const pausa = { fallas: 2, hasta: INICIO, motivo: "caida" as const };
+    m.avanzar(TURNO_MS + 1);
+    const [guardado, tomado] = await Promise.allSettled([
+      m.almacen.estadoDeCiclo(uuid(1)).guardar({ pausa, freno: null }),
+      m.otraConexion().tomarTurno(uuid(2)),
+    ]);
+    const guardo = guardado.status === "fulfilled";
+    expect(guardo).not.toBe(tomado.status === "fulfilled" && tomado.value);
+    expect((await m.almacen.estadoDeCiclo(uuid(1)).leer()).pausa.fallas).toBe(guardo ? 2 : 0);
   });
 
   test("agrega una fila de cifras por relectura, solo de lo guardado, sin tocar publicaciones ni fuentes", async () => {
@@ -139,6 +179,15 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
     expect(await m.ids()).toEqual(["4", "5", "6"]);
   });
 
+  test("borrar no toca el estado de las fuentes ni de las relecturas", async () => {
+    await guardar([mencion(1, 1_000)]);
+    await m.almacen.guardarRelectura(uuid(1), { horaHasta: INICIO, dia: "2030-01-02" });
+    const antes = [await m.almacen.leerEstado("propias"), await m.almacen.leerRelectura()];
+    m.avanzar(1_000);
+    await borrar();
+    expect([await m.almacen.leerEstado("propias"), await m.almacen.leerRelectura()]).toEqual(antes);
+  });
+
   test("lo borrado no vuelve mientras su huella siga vigente", async () => {
     await guardar([mencion(1, 1_000)]);
     m.avanzar(1_000);
@@ -161,7 +210,7 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
   test("dos a la vez no fallan y cada cosa se cuenta una sola vez", async () => {
     await guardar([1, 2, 3].map((n) => mencion(n, 1_000)).concat([4, 5].map((n) => propia(n, 1_000))));
     m.avanzar(20_000);
-    const [a, b] = await Promise.all([borrar(), borrar()]);
+    const [a, b] = await Promise.all([borrar(), m.otraConexion().borrarVencido(100)]);
     const suma = [a.menciones + b.menciones, a.terceros + b.terceros, a.huellas + b.huellas];
     expect(suma).toEqual([3, 2, 5]);
     expect(await m.ids()).toEqual(["4", "5"]);
