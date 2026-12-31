@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, expect } from "vitest";
 import type { AlmacenAgente, AlmacenWeb, Huellas, IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
+import type { AlmacenBaja } from "@/conexion-x/baja";
 import type { MotivoX } from "@/conexion-x/contrato";
 import { AJUSTES_CONEXION, type AjustesConexion, type CuentaX, type EstadoFila } from "@/conexion-x/tipos";
 import { PERMISOS, type Permiso } from "@/x/permisos";
@@ -56,6 +57,8 @@ export interface EscenarioDeConexion {
   readonly clientes: readonly [ClienteDePrueba, ClienteDePrueba];
   web(clienteId: string, usuarioId: string): AlmacenWeb;
   agente(clienteId: string): AlmacenAgente;
+  /** Lo que la baja del cliente hace como migrador. */
+  baja(clienteId: string): AlmacenBaja;
   /** En el orden en que se crearon. */
   volcar(clienteId: string): Promise<readonly FilaCompleta[]>;
   cuentaFija(clienteId: string): Promise<string | null>;

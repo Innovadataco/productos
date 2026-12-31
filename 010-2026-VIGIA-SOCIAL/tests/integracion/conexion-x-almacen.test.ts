@@ -12,13 +12,14 @@ beforeAll(() => {
     arranque: conectar("ARRANQUE"),
     webs: [conectar("APP", 4), conectar("APP", 4)],
     agentes: [conectar("AGENTE", 1), conectar("AGENTE", 1)],
+    migrador: conectar("MIGRADOR", 1),
   };
 });
 
 afterAll(async () => {
   if (!roles) return;
   await vaciarBase(roles.arranque);
-  await Promise.all([roles.arranque, ...roles.webs, ...roles.agentes].map((db) => db.$disconnect()));
+  await Promise.all([roles.arranque, roles.migrador, ...roles.webs, ...roles.agentes].map((db) => db.$disconnect()));
 });
 
 contratoDelAlmacenDeConexion("PostgreSQL", fabricaEnBase(() => roles));

@@ -1,0 +1,139 @@
+/** La baja de un cliente, la de una cuenta y la purga, con las funciones reales y filas de X en cada estado. */
+import { randomUUID } from "node:crypto";
+import type { PrismaClient } from "@prisma/client";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { bajaEnTransaccion } from "@/comandos/baja";
+import { bajaDeCuentaEnTransaccion } from "@/comandos/cuenta/baja";
+import { purgarCuentas } from "@/comandos/cuenta/purgar";
+import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
+import { retirarParaBaja } from "@/conexion-x/baja";
+import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
+import { AJUSTES_CONEXION, ESTADOS_FILA, type EstadoFila } from "@/conexion-x/tipos";
+import { conClienteDeAgente } from "@/db/con-cliente";
+import { conMigrador } from "@/db/migrador";
+import { conectar } from "./apoyo/conexiones";
+import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
+import { vaciarBase } from "./apoyo/limpieza";
+
+const [A, B] = CLIENTES;
+const QUIEN_EMPEZO = "persona00@ejemplo.example";
+const OPERADORA = "persona10@ejemplo.example";
+const SOBRE = `'{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"x"}'::jsonb`;
+const PERMISO = `${SOBRE}, 1, ARRAY['tweet.read','users.read','offline.access'], now() + interval '1 hour', now()`;
+const HORA = "now() + interval '1 hour'";
+const CUENTA = "'1234567890', 'inventada', 'Inventada'";
+const CON_PERMISO = "permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en";
+
+/** Columnas y valores propios de cada estado. `por_retirar` va con un envío o con ninguno. */
+function propias(estado: EstadoFila, enviados: number): [string, string] {
+  if (estado === "canjeando") return ["vence_en", HORA];
+  if (estado === "identificando") return [`${CON_PERMISO}, vence_en`, `${PERMISO}, ${HORA}`];
+  const conCuenta = `${CON_PERMISO}, cuenta_x_id, cuenta_usuario, cuenta_nombre`;
+  if (estado === "por_confirmar") return [`${conCuenta}, vence_en`, `${PERMISO}, ${CUENTA}, ${HORA}`];
+  if (estado === "vigente") return [`${conCuenta}, confirmada_en`, `${PERMISO}, ${CUENTA}, now()`];
+  if (estado === "por_retirar") {
+    return [`${CON_PERMISO}, motivo, retiro_pedido_en, retiros_enviados`, `${PERMISO}, 'pedido', now(), ${enviados}`];
+  }
+  return ["motivo", "'pedido'"];
+}
+
+let arranque: PrismaClient;
+let agente: PrismaClient;
+
+async function sembrar(estado: EstadoFila, enviados = 0): Promise<void> {
+  const [columnas, valores] = propias(estado, enviados);
+  await arranque.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+    for (const [n, c] of CLIENTES.entries()) {
+      const usuario = c.usuarios[0];
+      await tx.$executeRawUnsafe(`INSERT INTO x_cuenta (cliente_id, cuenta_x_id) VALUES ('${c.id}', '1234567890')`);
+      await tx.$executeRawUnsafe(`INSERT INTO x_intento (id, cliente_id, usuario_id, state_huella, sesion_huella,
+        verificador_sobre, llave_version, creado_en, vence_en) VALUES ('${randomUUID()}', '${c.id}', '${usuario}',
+        decode(repeat('0${n}', 32), 'hex'), decode(repeat('0${n}', 32), 'hex'), ${SOBRE}, 1, now(),
+        now() + interval '5 minutes')`);
+      await tx.$executeRawUnsafe(`INSERT INTO x_autorizacion (id, cliente_id, iniciada_por, creada_en, orden, estado,
+        ${columnas}) VALUES ('${randomUUID()}', '${c.id}', '${usuario}', now(), 1, '${estado}', ${valores})`);
+    }
+    await tx.$executeRawUnsafe("SET LOCAL session_replication_role = origin");
+    // Todo cliente nace con su llave: sin ella la baja se niega.
+    await tx.$executeRawUnsafe(
+      `INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra) VALUES ('${A.id}', 1, '{}', 'ficticia')`,
+    );
+    await tx.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${B.usuarios[0]}')`);
+  });
+}
+
+const filasDe = async (clienteId: string) => {
+  const [n] = await arranque.$queryRawUnsafe<Array<Record<"autorizaciones" | "intentos" | "cuentas", number>>>(
+    `SELECT (SELECT count(*)::int FROM x_autorizacion WHERE cliente_id = '${clienteId}') AS autorizaciones,
+      (SELECT count(*)::int FROM x_intento WHERE cliente_id = '${clienteId}') AS intentos,
+      (SELECT count(*)::int FROM x_cuenta WHERE cliente_id = '${clienteId}') AS cuentas`,
+  );
+  return n!;
+};
+const UNA = { autorizaciones: 1, intentos: 1, cuentas: 1 };
+const NADA = { autorizaciones: 0, intentos: 0, cuentas: 0 };
+
+const darDeBajaAlCliente = () => conMigrador((tx) => bajaEnTransaccion(tx, A.id));
+
+beforeAll(() => {
+  arranque = conectar("ARRANQUE");
+  agente = conectar("AGENTE", 1);
+});
+
+beforeEach(async () => void (await sembrarConexion(arranque)));
+
+afterAll(async () => {
+  if (arranque) await vaciarBase(arranque);
+  await Promise.all([arranque, agente].map((db) => db?.$disconnect()));
+});
+
+describe("cliente:baja con filas de X", () => {
+  const SIN_RETIRAR: EstadoFila[] = ["canjeando", "identificando", "por_confirmar", "vigente", "por_retirar"];
+
+  test.each(SIN_RETIRAR)("en %s sin un retiro enviado se detiene, dice por qué y no cambia nada", async (estado) => {
+    await sembrar(estado);
+    await expect(darDeBajaAlCliente()).rejects.toThrow(/conexión con X sin retirar/);
+    expect(await filasDe(A.id)).toEqual(UNA);
+  });
+
+  test.each([["por_retirar", 1], ["cerrada", 0]] as const)("en %s con %i envíos no deja una fila", async (e, n) => {
+    await sembrar(e, n);
+    await darDeBajaAlCliente();
+    expect(await filasDe(A.id)).toEqual(NADA);
+    expect(await filasDe(B.id)).toEqual(UNA);
+    const [linea] = await arranque.$queryRawUnsafe<Array<{ n: number }>>(
+      `SELECT count(*)::int AS n FROM auditoria WHERE cliente_id = '${A.id}' AND accion = 'X_REVISAR_EN_X'`,
+    );
+    expect(linea!.n).toBe(e === "por_retirar" ? 1 : 0);
+  });
+
+  test.each(ESTADOS_FILA)("desde %s, retirarParaBaja con los roles reales destraba la baja", async (estado) => {
+    await sembrar(estado);
+    const almacen = crearAlmacenBajaBase({
+      clienteId: A.id, ahora: () => new Date(), enTransaccion: (fn) => conMigrador(fn),
+    });
+    const cola = crearAlmacenAgenteBase({
+      clienteId: A.id, ahora: () => new Date(), ajustes: AJUSTES_CONEXION,
+      enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente),
+    });
+    const retirar = async () => {
+      const turno = randomUUID();
+      if (await cola.tomarRetiro(turno)) await cola.terminarRetiro(turno, "no_confirmado");
+    };
+    const sinNada = estado === "canjeando" || estado === "cerrada";
+    expect(await retirarParaBaja({ almacen, retirar })).toBe(sinNada ? "nada" : "pendiente");
+    await darDeBajaAlCliente();
+    expect(await filasDe(A.id)).toEqual(NADA);
+  });
+});
+
+describe("cuenta:baja y cuenta:purgar de quien empezó la conexión", () => {
+  test.each(ESTADOS_FILA)("en %s no se traban ni dejan nada suelto", async (estado) => {
+    await sembrar(estado);
+    await conMigrador((tx) => bajaDeCuentaEnTransaccion(tx, { correo: QUIEN_EMPEZO, operador: OPERADORA }));
+    await purgarCuentas({ operador: OPERADORA }, (fn) => conMigrador(fn));
+    // La conexión es del cliente: sigue ahí, con su cuenta, y la cola del agente la alcanza.
+    expect(await filasDe(A.id)).toEqual(UNA);
+  });
+});

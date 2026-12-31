@@ -1,6 +1,7 @@
 /** El escenario contra PostgreSQL que pide la batería de la conexión con X, con los roles reales. */
 import type { PrismaClient } from "@prisma/client";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
+import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
 import { uuid, type FabricaAlmacenDeConexion, type FilaCompleta } from "../../unit/conexion-x/apoyo/escenario";
@@ -53,6 +54,7 @@ export interface Roles {
   /** Dos conexiones distintas por rol: las instancias se reparten entre ellas y compiten de verdad. */
   readonly webs: readonly [PrismaClient, PrismaClient];
   readonly agentes: readonly [PrismaClient, PrismaClient];
+  readonly migrador: PrismaClient;
 }
 
 export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
@@ -72,6 +74,8 @@ export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
         const enTransaccion = <T>(fn: Parameters<typeof conClienteDeAgente<T>>[1]) => conClienteDeAgente(clienteId, fn, db);
         return crearAlmacenAgenteBase({ clienteId, ahora, ajustes, enTransaccion });
       },
+      baja: (clienteId) =>
+        crearAlmacenBajaBase({ clienteId, ahora, enTransaccion: (fn) => roles().migrador.$transaction(fn) }),
       volcar: (clienteId) => volcar(arranque, clienteId),
       cuentaFija: async (clienteId) => {
         const [c] = await arranque.$queryRaw<Array<{ id: string }>>`

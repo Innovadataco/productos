@@ -5,6 +5,7 @@
  */
 import { describe } from "vitest";
 import { contratoDelAgente } from "./contrato-agente";
+import { contratoDeLaBaja } from "./contrato-baja";
 import { contratoDeLaRenovacion } from "./contrato-renovacion";
 import { contratoDeLaRevision } from "./contrato-revision";
 import { contratoDeLaWeb } from "./contrato-web";
@@ -18,5 +19,6 @@ export function contratoDelAlmacenDeConexion(nombre: string, fabrica: FabricaAlm
     contratoDeLaRenovacion(fabrica);
     contratoDelAgente(fabrica);
     contratoDeLaRevision(fabrica);
+    contratoDeLaBaja(fabrica);
   });
 }
