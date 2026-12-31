@@ -29,6 +29,14 @@
   justify-content: space-between;
 }
 
+/*
+ * Solo en «Ahora», el botón de pausa lleva fondo: su ícono no queda sobre los puntos. Con clase y atributo gana al del
+ * botón compartido sin depender del orden en que carguen los CSS; la entrada no lo recibe.
+ */
+.cabecera button[data-pausa] {
+  background: #09090d;
+}
+
 .desplazable {
   flex: 1;
   min-height: 0;

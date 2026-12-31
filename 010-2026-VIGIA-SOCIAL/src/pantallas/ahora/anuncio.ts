@@ -2,9 +2,13 @@ import { useState } from "react";
 import type { EstadoAhora } from "../contrato/ahora";
 import { anunciar, type Vista } from "./vista";
 
+/** Lo que ya cierra una frase: no lleva otro punto. */
+const YA_CIERRA = /[.?!\u2026]$/;
+
 /** Con un aviso a la vista, un mensaje nuevo también se oye: nivel, frase y aviso. */
 function conFraseNueva({ etiquetaNivel, aviso, frase }: Vista): string {
-  return [etiquetaNivel, frase.replace(/\.$/, ""), aviso].filter(Boolean).join(". ");
+  const cerrada = YA_CIERRA.test(frase) ? frase : `${frase}.`;
+  return [etiquetaNivel && `${etiquetaNivel}.`, cerrada, aviso].filter(Boolean).join(" ");
 }
 
 /**

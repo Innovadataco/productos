@@ -1,7 +1,15 @@
 /** Lo del CSS que se puede comprobar sin navegador: medidas, contraste, entrada y «reducir movimiento». */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
+import { ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
+import estilos from "@/pantallas/ahora/ahora.module.css";
+import { PantallaEntrada } from "@/pantallas/entrada/PantallaEntrada";
+import { pintar } from "./apoyo";
+
+const nada = () => undefined;
 
 const RUTA = fileURLToPath(new URL("../../../../src/pantallas/ahora/ahora.module.css", import.meta.url));
 const CSS = readFileSync(RUTA, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -133,25 +141,48 @@ describe("texto de terceros y fondos opacos", () => {
     expect(valor(".panel", "box-shadow")).toBe("0 0 1rem 0.5rem #09090d");
   });
 
-  test("el botón de pausa tiene fondo opaco: el ícono no queda sobre los puntos", () => {
-    const ruta = fileURLToPath(new URL("../../../../src/pantallas/esfera/boton-pausa.module.css", import.meta.url));
-    const boton = /\.boton\s*\{([^}]*)\}/.exec(readFileSync(ruta, "utf8"))?.[1];
+});
 
-    expect(boton).toMatch(/\sbackground: #09090d;/);
+const fuente = (ruta: string) => readFileSync(fileURLToPath(new URL(`../../../../src/pantallas/${ruta}`, import.meta.url)), "utf8");
+const BOTON_COMPARTIDO = /\.boton\s*\{([^}]*)\}/.exec(fuente("esfera/boton-pausa.module.css"))![1]!;
+/** Con clase, elemento y atributo gana a `.boton`, sea cual sea el orden en que carguen los CSS. */
+const PAUSA_EN_AHORA = ".cabecera button[data-pausa]";
+
+describe("el fondo del botón de pausa es solo de «Ahora»", () => {
+  test("en «Ahora» es opaco: el ícono no queda sobre los puntos", () => {
+    expect(valor(PAUSA_EN_AHORA, "background")).toBe("#09090d");
+  });
+
+  test("el botón compartido, que es lo que ve la entrada, sigue transparente", () => {
+    expect(BOTON_COMPARTIDO).toMatch(/\sbackground: transparent;/);
+  });
+
+  test("la entrada no recibe ese estilo: ni carga el CSS de «Ahora» ni lleva su cabecera", () => {
+    const entrada = renderToStaticMarkup(
+      createElement(PantallaEntrada, {
+        estado: { tipo: "entrar", esperando: false },
+        equipo: "celular",
+        onRegistrar: nada,
+        onEntrar: nada,
+        onContinuar: nada,
+        onReintentar: nada,
+        onIr: nada,
+      }),
+    );
+
+    expect(entrada).toContain("data-pausa");
+    expect(entrada).not.toContain(estilos.cabecera);
+    expect(pintar(ESCENARIOS.calma)).toContain(`class="${estilos.cabecera}"`);
   });
 });
 
 describe("contraste del ícono de pausa (lo mínimo para un control es 3:1)", () => {
-  const css = readFileSync(fileURLToPath(new URL("../../../../src/pantallas/esfera/boton-pausa.module.css", import.meta.url)), "utf8");
-  const boton = /\.boton\s*\{([^}]*)\}/.exec(css)![1]!;
-  const icono = /\scolor: (#[0-9a-f]{8});/.exec(boton)![1]!;
-  const fondo = /\sbackground: ([^;]+);/.exec(boton)![1]!;
+  const icono = /\scolor: (#[0-9a-f]{8});/.exec(BOTON_COMPARTIDO)![1]!;
   /** El punto más claro de la esfera en alerta. */
   const PUNTO_CLARO = "#ffd696";
 
-  test("sobre el fondo del botón pasa con holgura, con o sin puntos detrás de la pantalla", () => {
-    expect(fondo).toBe("#09090d");
-    expect(contraste(icono, fondo)).toBeCloseTo(8.66, 1);
+  test("sobre su fondo en «Ahora» pasa con holgura, haya o no puntos detrás", () => {
+    expect(contraste(icono, valor(PAUSA_EN_AHORA, "background")!)).toBeCloseTo(8.66, 1);
   });
 
   test("sin fondo propio, sobre un punto claro de la alerta no llegaría", () => {

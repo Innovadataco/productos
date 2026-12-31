@@ -71,8 +71,12 @@ export type EstadoAhora =
  *   llamarlas hasta recibirlo, y lo reconoce por identidad, no por contenido.
  * - `pensando` se pone en el mismo evento de `onPreguntar`, sin esperar al servidor.
  * - Se puede preguntar mientras se actualiza: una recarga de fondo no pisa ni el `pensando` ni el `error` de una pregunta.
+ *   Sus `datos` sí se actualizan dentro de `pensando` y de `error`.
  * - Tras reintentar se pasa siempre por un estado intermedio (`cargando` o `pensando`), aunque vuelva a fallar.
- * - El servidor repite la limpieza de la pregunta (ahora/pregunta.ts) y limpia igual el texto del agente.
+ * - Quien recibe `onReintentar` no pinta el estado nuevo de forma síncrona dentro de la llamada (`flushSync`): callaría
+ *   el aviso de que se está reintentando.
+ * - El servidor repite `normalizarPregunta` (ahora/pregunta.ts) sobre la pregunta y aplica `limpiarTexto`, del mismo
+ *   archivo, al texto del agente. El tope de 300 es solo de la pregunta.
  */
 export interface AccionesAhora {
   readonly onPreguntar: (pregunta: PreguntaAhora) => void;

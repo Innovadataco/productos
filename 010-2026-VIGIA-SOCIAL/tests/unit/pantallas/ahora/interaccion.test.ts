@@ -163,7 +163,7 @@ describe("anuncio para el lector de pantalla", () => {
       expect.stringContaining("En alerta. Subieron las críticas"),
       "En alerta. Estoy revisando su pregunta.",
       "En alerta. Ya revisé.",
-      expect.stringMatching(/^En alerta\. Subieron las críticas.*hoy\. No pude responder su pregunta\.$/),
+      `En alerta. ${DATOS_ALERTA.mensaje.texto} No pude responder su pregunta.`,
     ]);
   });
 
@@ -276,6 +276,17 @@ describe("el lector solo oye lo que cambia", () => {
 
     expect(dicho).toEqual([`En alerta. Ya son 30 menciones. ${aviso}`]);
   });
+
+  test.each(["Ya está.", "¿Respondemos?", "¡Ojo!", "Sigue llegando\u2026"])(
+    "una frase que ya cierra (%s) no lleva otro punto",
+    (texto) => {
+      mostrar(alerta);
+
+      expect(oido({ tipo: "pensando", pregunta, datos: conFrase(texto) })).toEqual([
+        `En alerta. ${texto} Estoy revisando su pregunta.`,
+      ]);
+    },
+  );
 
   test("una frase sin punto final no se pega con el aviso", () => {
     mostrar(alerta);

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
 import type { EstadoAhora } from "@/pantallas/contrato/ahora";
-import { cambiarEstado, crearAnimacion } from "@/pantallas/esfera/animacion";
+import { type Animacion, avanzar, cambiarEstado, crearAnimacion, estaAsentada } from "@/pantallas/esfera/animacion";
 import { crearPaleta } from "@/pantallas/esfera/paleta";
 import { contextoDoble } from "../esfera/apoyo/contexto-doble";
 
@@ -21,6 +21,10 @@ let reloj = 0;
 const cuadros = new Map<number, FrameRequestCallback>();
 let pedidos = 0;
 const nada = () => undefined;
+/** Milisegundos entre cuadros: lo más que la animación avanza de una vez. */
+const MS = 50;
+/** Cuadros que bastan para asentar cualquier cambio (pide 62 como mucho). Lo comprueba la primera prueba. */
+const ASENTADA = 70;
 
 beforeEach(() => {
   lienzo = contextoDoble();
@@ -62,11 +66,11 @@ const halo = () => lienzo.degradados.at(-1)?.paradas[2]?.[1];
 
 /** Corre lo suficiente para que cualquier transición se asiente. En pausa no hay cuadros que entregar. */
 function asentar() {
-  for (let i = 0; i < 250; i += 1) {
+  for (let i = 0; i < ASENTADA; i += 1) {
     const listos = [...cuadros.values()];
     cuadros.clear();
     lienzo.limpiar();
-    reloj += 50;
+    reloj += MS;
     if (listos.length === 0) return;
     for (const fn of listos) fn(reloj);
   }
@@ -87,6 +91,21 @@ function nacerEnPausa() {
   lienzo = contextoDoble();
   montar();
 }
+
+describe("la espera de estas pruebas", () => {
+  test("ASENTADA alcanza para cada cambio, uno detrás de otro", () => {
+    const cambios = [["alerta"], ["calma"], ["pensando", true], ["pensando", false], ["alerta"], ["pensando", true], ["calma"]] as const;
+    // El primer cuadro tras montar no avanza.
+    const tras = (inicio: Animacion) =>
+      Array.from({ length: ASENTADA - 1 }).reduce<Animacion>((actual) => avanzar(actual, MS / 1000), inicio);
+    let animacion = crearAnimacion();
+
+    for (const [estado, alerta] of cambios) {
+      animacion = tras(cambiarEstado(animacion, estado, { alerta }));
+      expect(estaAsentada(animacion), `${estado} ${alerta}`).toBe(true);
+    }
+  });
+});
 
 describe.each([false, true])("la esfera y la alerta mientras piensa (en pausa: %s)", (pausada) => {
   test("nace pensando en alerta: sale en color de alerta", () => {

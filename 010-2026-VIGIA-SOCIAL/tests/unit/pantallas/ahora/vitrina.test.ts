@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { NombreEscenario } from "@/app/vitrina/ejemplos.ficticio";
+import { DATOS_ALERTA, type NombreEscenario } from "@/app/vitrina/ejemplos.ficticio";
 import { RETRASO_RESPUESTA_MS, VitrinaAhora } from "@/app/vitrina/VitrinaAhora";
 
 let contenedor: HTMLDivElement;
@@ -109,11 +109,35 @@ describe("vitrina de «Ahora»", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  test("si llega la alerta mientras piensa, la respuesta pendiente se cancela y no la pisa", () => {
+  const llegaLaAlerta = () => act(() => void window.dispatchEvent(new Event("vitrina:llega-alerta")));
+
+  test("la alerta que llega mientras piensa cambia los datos, no la pregunta, y la respuesta sale con ellos", () => {
     abrir("calma");
     tocar("¿Qué dicen de la feria?");
 
-    act(() => void window.dispatchEvent(new Event("vitrina:llega-alerta")));
+    llegaLaAlerta();
+    expect(dice()).toContain("En alerta");
+    expect(dice()).toContain(DATOS_ALERTA.mensaje.texto);
+    expect(dice()).toContain("Estoy revisando su pregunta.«¿Qué dicen de la feria?»");
+    esperar();
+
+    expect(dice()).toContain("En alerta");
+    expect(dice()).toContain("Respuesta de muestra 1");
+  });
+
+  test("la alerta que llega con una pregunta fallida no borra el fallo ni la pregunta", () => {
+    abrir("error-pregunta");
+
+    llegaLaAlerta();
+
+    expect(dice()).toContain("No pude responder su pregunta.«¿Qué le respondo a @cuenta_ejemplo?»");
+  });
+
+  test("en cualquier otro estado, la alerta cancela la respuesta pendiente", () => {
+    abrir("error-carga");
+    tocar("Intentar otra vez");
+
+    llegaLaAlerta();
     esperar();
 
     expect(dice()).toContain("En alerta");

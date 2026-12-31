@@ -555,6 +555,14 @@ test("el ícono de pausa se lee igual sobre el fondo liso y con puntos claros de
   expect(conPuntos).toBeCloseTo(liso, 1);
 });
 
+test("el botón de pausa tiene fondo en «Ahora» y en la entrada sigue transparente", async ({ page }) => {
+  await abrir(page, "alerta");
+  await expect(pausa(page)).toHaveCSS("background-color", "rgb(9, 9, 13)");
+
+  await page.goto("/vitrina/entrada?estado=entrar");
+  await expect(pausa(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
 test("la pausa no se guarda en el navegador: al recargar, la esfera vuelve a moverse", async ({ page }) => {
   await abrir(page, "calma");
   await pausa(page).click();

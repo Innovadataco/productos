@@ -31,6 +31,23 @@ interface Fuente {
 
 type Regla = readonly [RegExp, string];
 
+const DE_LA_VENTANA = String.raw`(?:window|document|self|top|parent|globalThis)\??\.`;
+/** `location` suelta o de la ventana. `datos.location` es un dato y no cuenta. */
+const LOCATION = String.raw`(?<![\w$.])(?:${DE_LA_VENTANA})?location`;
+const CAMBIA_LA_DIRECCION = new RegExp(
+  [
+    String.raw`\bhistory\??\.(?:pushState|replaceState)\b`,
+    String.raw`\bhistory\??\.(?:back|forward|go)\s*\(`,
+    String.raw`${LOCATION}\??\.(?:href|host|hostname|port|protocol|pathname|search|hash)\s*\+?=(?!=)`,
+    String.raw`${LOCATION}\??\.(?:assign|replace)\s*\(`,
+    String.raw`(?<![\w$.])${DE_LA_VENTANA}location\s*\+?=(?!=)`,
+    // Suelta, solo al empezar una sentencia: así no caen `const location =`, un parámetro ni un atributo.
+    String.raw`(?:^|[;)]|=>)\s*location =(?!=)`,
+    String.raw`\{\s*location =(?!=)[^,{}]*;`,
+  ].join("|"),
+  "m",
+);
+
 const REGLAS: readonly Regla[] = [
   [/\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, "consulta la red"],
   [
@@ -44,10 +61,7 @@ const REGLAS: readonly Regla[] = [
   [/<iframe\b|["']iframe["']/i, "usa un iframe"],
   [/<object\b|createElement\(\s*["']object["']/i, "usa un objeto incrustado"],
   [/\bwindow\.open\s*\(/, "abre otra ventana"],
-  [
-    /\bhistory\s*\.\s*(?:pushState|replaceState)\b|\blocation(?:\s*\.\s*(?:href|hash|search|pathname))?\s*=(?!=)|\blocation\s*\.\s*(?:assign|replace)\s*\(/,
-    "cambia la dirección",
-  ],
+  [CAMBIA_LA_DIRECCION, "cambia la dirección"],
   [/\.src\s*=(?!=)/, "carga una dirección asignada"],
   [/@import\b|url\(\s*["']?(?:https?:)?\/\//i, "carga algo de fuera"],
   [
@@ -186,6 +200,23 @@ describe("candado de las pantallas", () => {
     ["x.ts", 'document.location.hash = "#otra";', /cambia la dirección/],
     ["x.ts", 'location.assign(url);', /cambia la dirección/],
     ["x.ts", 'window.location.replace(url);', /cambia la dirección/],
+    ["x.ts", 'location = url;', /cambia la dirección/],
+    ["x.ts", 'if (listo) location = url;', /cambia la dirección/],
+    ["x.ts", 'export const ir = (url: string) => { location = url; };', /cambia la dirección/],
+    ["x.ts", 'location.href += "#otra";', /cambia la dirección/],
+    ["x.ts", 'location.host = x;', /cambia la dirección/],
+    ["x.ts", 'location.hostname = x;', /cambia la dirección/],
+    ["x.ts", 'location.port = x;', /cambia la dirección/],
+    ["x.ts", 'location.protocol = x;', /cambia la dirección/],
+    ["x.ts", 'window.location.pathname = x;', /cambia la dirección/],
+    ["x.ts", 'location.search = x;', /cambia la dirección/],
+    ["x.ts", 'location?.assign(url);', /cambia la dirección/],
+    ["x.ts", 'window?.location.assign(url);', /cambia la dirección/],
+    ["x.ts", 'history?.pushState(null, "", url);', /cambia la dirección/],
+    ["x.ts", 'window.history?.replaceState(null, "", url);', /cambia la dirección/],
+    ["x.ts", 'history.back();', /cambia la dirección/],
+    ["x.ts", 'history.forward();', /cambia la dirección/],
+    ["x.ts", 'window.history.go(-1);', /cambia la dirección/],
     ["x.ts", 'document.write(texto);', /interpreta HTML/],
     ["x.ts", 'nodo.setHTMLUnsafe(texto);', /interpreta HTML/],
     ["x.ts", 'imagen.src = url;', /carga una dirección asignada/],
@@ -231,6 +262,16 @@ describe("candado de las pantallas", () => {
     ["x.ts", "export const igual = (a: { src: string }, b: string) => a.src === b;"],
     ["x.tsx", 'export const X = () => <a href="#ayuda">Ayuda</a>;'],
     ["x.ts", "export const aqui = () => location.href === inicio || location.hash !== \"\";"],
+    ["x.ts", "const location = datos.lugar;"],
+    ["x.ts", "let location = \"\";"],
+    ["x.tsx", 'export const X = () => <Mapa location="centro"/>;'],
+    ["x.tsx", 'export const X = () => <Mapa\n  location="centro"\n/>;'],
+    ["x.ts", "datos.location = otro;"],
+    ["x.ts", "datos.location.href = otro;"],
+    ["x.ts", "export const en = (location = \"\") => location;"],
+    ["x.ts", "export const en = (a: string, location = a) => location;"],
+    ["x.ts", "export const en = ({ location = \"\" }: Lugar) => location;"],
+    ["x.ts", "const volver = historia.go(1) ?? pila.history;"],
   ])("deja pasar %s: %s", (nombre, texto) => {
     expect(problemas([{ ruta: `${CARPETA}/ahora/${nombre}`, texto }])).toEqual([]);
   });

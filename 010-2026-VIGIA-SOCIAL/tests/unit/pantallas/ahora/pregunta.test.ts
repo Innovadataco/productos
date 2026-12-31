@@ -1,7 +1,7 @@
 /** R5: la pregunta escrita se recorta, se limita a 300 y vacía no se envía; el campo solo está si hay datos. */
 import { describe, expect, test } from "vitest";
 import { ESCENARIOS, type NombreEscenario } from "@/app/vitrina/ejemplos.ficticio";
-import { LARGO_MAXIMO_PREGUNTA, normalizarPregunta } from "@/pantallas/ahora/pregunta";
+import { LARGO_MAXIMO_PREGUNTA, limpiarTexto, normalizarPregunta } from "@/pantallas/ahora/pregunta";
 import { pintar } from "./apoyo";
 
 describe("normalizarPregunta", () => {
@@ -72,7 +72,7 @@ describe("caracteres que no se ven", () => {
   );
 
   test("si lo visible queda después del tope, tampoco", () => {
-    expect(normalizarPregunta(`${"\u200B".repeat(300)}a`)).toBeNull();
+    expect(normalizarPregunta(`${"\u00AD".repeat(300)}a`)).toBeNull();
   });
 
   test("no rompe los emojis unidos con U+200D", () => {
@@ -80,6 +80,47 @@ describe("caracteres que no se ven", () => {
 
     expect(normalizarPregunta(familia)).toBe(familia);
     expect(normalizarPregunta("\u2764\uFE0F")).toBe("\u2764\uFE0F");
+  });
+});
+
+describe("limpiarTexto: la limpieza de caracteres, también para el texto del agente", () => {
+  test.each(["\u200B", "\u2060", "\uFEFF", "\u{E0000}", "\u{E0041}", "\u{E007F}"])("quita %j", (marca) => {
+    expect(limpiarTexto(`ho${marca}la`)).toBe("hola");
+  });
+
+  test.each(["\u2028", "\u2029"])("cambia el separador %j por un espacio", (separador) => {
+    expect(limpiarTexto(`uno${separador}dos`)).toBe("uno dos");
+  });
+
+  test("las etiquetas de una bandera regional se quedan, y las que no son de bandera se van", () => {
+    const inglaterra = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    const oculto = "\u{E0069}\u{E0067}\u{E006E}\u{E006F}\u{E0072}\u{E0065}".repeat(3);
+
+    expect(limpiarTexto(`${inglaterra} y ${inglaterra}`)).toBe(`${inglaterra} y ${inglaterra}`);
+    expect(limpiarTexto(`${inglaterra}${oculto}`)).toBe(inglaterra);
+    expect(limpiarTexto(`\u{1F3F4}${oculto}`)).toBe("\u{1F3F4}");
+  });
+
+  test("repara los sustitutos sueltos", () => {
+    expect(limpiarTexto("a\uD800b\uDC00c")).toBe("a\uFFFDb\uFFFDc");
+  });
+
+  test("no tiene tope ni recorta: eso es solo de la pregunta", () => {
+    const largo = `  ${"a".repeat(1000)}\u200D `;
+
+    expect(limpiarTexto(largo)).toBe(largo);
+  });
+});
+
+describe("el tope de la pregunta y lo invisible", () => {
+  test("el corte a 300 no deja un U+200D colgando", () => {
+    expect(normalizarPregunta(`${"a".repeat(299)}\u200Db`)).toBe("a".repeat(299));
+    expect(normalizarPregunta(`${"a".repeat(296)}\u{1F468}\u200D\u{1F469}`)).toBe(`${"a".repeat(296)}\u{1F468}`);
+    expect(normalizarPregunta(`${"a".repeat(298)} \u200Db`)).toBe("a".repeat(298));
+  });
+
+  test("un formato que solo \\p{Cf} cubre (U+FFF9) no es una pregunta", () => {
+    expect(normalizarPregunta("\uFFF9")).toBeNull();
   });
 });
 
