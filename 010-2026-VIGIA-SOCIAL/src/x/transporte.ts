@@ -15,9 +15,13 @@ export interface DependenciasX {
   readonly bytesAleatorios: (n: number) => Uint8Array;
 }
 
-export interface AppX {
+/** Lo que basta para renovar y retirar. */
+export interface CredencialesX {
   readonly idCliente: string;
   readonly secreto?: Secreto;
+}
+
+export interface AppX extends CredencialesX {
   readonly urlRetorno: string;
 }
 
@@ -149,7 +153,7 @@ export async function enviarOAuth(
   d: DependenciasX,
   ruta: RutaOAuth,
   cuerpo: URLSearchParams,
-  app: AppX,
+  app: CredencialesX,
   o: OpcionesEnvio = AJUSTES_X,
 ): Promise<Intento> {
   if (!RUTAS_OAUTH.includes(ruta)) throw new ErrorXConfiguracion();

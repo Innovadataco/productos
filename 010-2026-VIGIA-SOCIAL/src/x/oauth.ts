@@ -20,7 +20,7 @@ import { decidir, esperaPedida } from "./espera";
 import { resolverAjustes, type AjustesX } from "./parametros";
 import { revisarPermisos, type Permiso } from "./permisos";
 import { Secreto } from "./secreto";
-import { enviarOAuth, type AppX, type DependenciasX } from "./transporte";
+import { enviarOAuth, type AppX, type CredencialesX, type DependenciasX } from "./transporte";
 
 export interface Autorizacion {
   readonly acceso: Secreto;
@@ -32,6 +32,8 @@ export interface Autorizacion {
 export interface ResultadoRetiro {
   readonly acceso: boolean;
   readonly renovacion: boolean;
+  /** `true`: al menos un intento de retirar la renovación salió hacia X (un corte por tiempo pudo llegar). */
+  readonly enviado: boolean;
 }
 
 type Operacion = "canje" | "renovacion";
@@ -39,11 +41,23 @@ type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 
 // Un año de sobra: un número mayor daría una fecha sin sentido.
 const VIDA_MAXIMA_S = 31_536_000;
+/** Escrito en JSON. Los de X son de unos cientos; con dos así, el sobre cabe en el tope de la base (0047). */
+export const LARGO_MAXIMO_TOKEN_BYTES = 4_096;
 
-async function intentarRetiro(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+const cabe = (token: Secreto): boolean =>
+  Buffer.byteLength(JSON.stringify(token.revelar())) - 2 <= LARGO_MAXIMO_TOKEN_BYTES;
+
+async function intentarRetiro(
+  app: CredencialesX,
+  token: Secreto,
+  d: DependenciasX,
+  a: AjustesX,
+  alSalir: () => void,
+): Promise<boolean> {
   const cuerpo = new URLSearchParams({ token: token.revelar() });
   for (let numero = 1; ; numero += 1) {
     const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
+    if (intento.clase !== "no_salio") alSalir();
     // Un 2xx que no se lee también es un retiro hecho.
     if (intento.clase === "ilegible") return true;
     // `revoked: false` se toma como no retirado; el formato de esa respuesta está por verificar.
@@ -57,9 +71,15 @@ async function intentarRetiro(app: AppX, token: Secreto, d: DependenciasX, a: Aj
 }
 
 /** Nunca lanza: un fallo aquí no puede dejar sin intentar el otro token ni tapar el error de quien llama. */
-async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function retirarUno(
+  app: CredencialesX,
+  token: Secreto,
+  d: DependenciasX,
+  a: AjustesX,
+  alSalir: () => void = () => {},
+): Promise<boolean> {
   try {
-    return await intentarRetiro(app, token, d, a);
+    return await intentarRetiro(app, token, d, a, alSalir);
   } catch {
     return false;
   }
@@ -67,19 +87,22 @@ async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: Ajuste
 
 /** La renovación va primero: es la que dura meses. Se intentan las dos aunque falle una. */
 export async function retirar(
-  app: AppX,
+  app: CredencialesX,
   tokens: Pick<Autorizacion, "acceso" | "renovacion">,
   d: DependenciasX,
   ajustes?: Partial<AjustesX>,
 ): Promise<ResultadoRetiro> {
   const a = resolverAjustes(ajustes);
-  const renovacion = await retirarUno(app, tokens.renovacion, d, a);
+  let enviado = false;
+  const renovacion = await retirarUno(app, tokens.renovacion, d, a, () => {
+    enviado = true;
+  });
   const acceso = await retirarUno(app, tokens.acceso, d, a);
-  return Object.freeze({ acceso, renovacion });
+  return Object.freeze({ acceso, renovacion, enviado });
 }
 
 /** `true` solo si había algo que retirar y X confirmó todo. */
-async function retirarLlegados(app: AppX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function retirarLlegados(app: CredencialesX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
   const hechos: boolean[] = [];
   for (const token of [t.renovacion, t.acceso]) {
     if (token) hechos.push(await retirarUno(app, token, d, a));
@@ -89,7 +112,7 @@ async function retirarLlegados(app: AppX, t: Tokens, d: DependenciasX, a: Ajuste
 
 /** Envía una sola vez y devuelve el cuerpo del 2xx. */
 async function pedirToken(
-  app: AppX,
+  app: CredencialesX,
   cuerpo: URLSearchParams,
   operacion: Operacion,
   d: DependenciasX,
@@ -155,14 +178,15 @@ export async function canjear(
   if (!r.acceso && !r.renovacion) throw new ErrorXCanjeIncompleto(false);
   const permisos = revisarPermisos(r.scope);
   if (!permisos.valido) throw new ErrorXPermisosIndebidos(await retirarLlegados(app, r, d, a));
-  if (!r.acceso || !r.renovacion || !r.vida) {
+  // Uno que no se puede guardar no sirve: se retira como lo demás.
+  if (!r.acceso || !r.renovacion || !r.vida || !cabe(r.acceso) || !cabe(r.renovacion)) {
     throw new ErrorXCanjeIncompleto(await retirarLlegados(app, r, d, a));
   }
   return autorizacion(r.acceso, r.renovacion, desde, r.vida, permisos.permisos);
 }
 
 export async function renovar(
-  app: AppX,
+  app: CredencialesX,
   previa: Autorizacion,
   d: DependenciasX,
   ajustes?: Partial<AjustesX>,
@@ -176,9 +200,10 @@ export async function renovar(
     const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
     throw new ErrorXPermisosIndebidos(await retirarLlegados(app, vivos, d, a));
   }
-  if (!r.acceso || !r.renovacion || !r.vida) {
-    // Lo llegado no se puede usar: no se deja vivo.
-    throw new ErrorXRenovacionIncompleta(await retirarLlegados(app, r, d, a));
+  if (!r.acceso || !r.renovacion || !r.vida || !cabe(r.acceso) || !cabe(r.renovacion)) {
+    // Lo llegado no se puede usar: no se deja vivo. Donde X no mandó nada nuevo, la previa puede seguir sirviendo.
+    const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
+    throw new ErrorXRenovacionIncompleta(await retirarLlegados(app, vivos, d, a));
   }
   return autorizacion(r.acceso, r.renovacion, desde, r.vida, previa.permisos);
 }
