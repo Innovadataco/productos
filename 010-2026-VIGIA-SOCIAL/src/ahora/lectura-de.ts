@@ -4,6 +4,7 @@ import type { Detenido, GastoParaPantalla } from "@/gasto/pantalla";
 import type { MotivoPausa as MotivoGuardado } from "@/gasto/pausa";
 import type { LecturaAhora, MotivoPausa } from "@/pantallas/contrato/ahora";
 import { momentoDe } from "./tiempo";
+import { lecturaVigente } from "./vigencia";
 
 const MINUTO_MS = 60_000;
 /** Intervalos sin leer antes de decir que va atrasada. */
@@ -76,5 +77,5 @@ export function lecturaDe(d: DatosDeLecturaAhora): LecturaAhora {
   // Con un intervalo más largo que la ventana, «al día» daría por tranquila una hora que nadie ha leído.
   const graciaMin = Math.min(INTERVALOS_DE_GRACIA * d.intervaloMin, d.ventanaMin);
   const sinLeerMs = d.ahora.getTime() - d.ultimaEn.getTime();
-  return { tipo: sinLeerMs > graciaMin * MINUTO_MS ? "atrasada" : "al_dia", ultima };
+  return lecturaVigente(d, { tipo: sinLeerMs > graciaMin * MINUTO_MS ? "atrasada" : "al_dia", ultima });
 }
