@@ -163,6 +163,43 @@ describe("R7c · venenosas seguidas y caídas de verdad", () => {
     expect(pruebas()).toBe(3);
     await b.vuelta();
     expect(pruebas()).toBe(3);
+    // Cae otra vez, con una mención en el aire: la espera es de nuevo la primera, no la tercera.
+    caido = true;
+    b.sembrar(sana(1), 1);
+    await b.vuelta();
+    const alCaer = pruebas();
+    b.avanzar(31_000);
+    await b.vuelta();
+    expect(pruebas()).toBe(alCaer + 1);
+  });
+
+  test("si la hora del equipo retrocede, no espera de más", async () => {
+    const b = crearBanco({ falla: () => ({ codigo: "SIN_CONEXION" }) });
+    await b.vuelta();
+    b.avanzar(-3_600_000);
+    await b.vuelta();
+    expect(b.peticiones).toHaveLength(2);
+  });
+
+  test("si se apaga mientras prepara a un cliente, no toma ninguna", async () => {
+    const corte = new AbortController();
+    let tomas = 0;
+    const b = crearBanco({
+      cola: (real) => ({
+        ...real,
+        barrerTurnosVencidos: async (cliente, ahora) => {
+          corte.abort();
+          return real.barrerTurnosVencidos(cliente, ahora);
+        },
+        tomar: async (cliente, toma) => {
+          tomas += 1;
+          return real.tomar(cliente, toma);
+        },
+      }),
+    });
+    b.sembrar(sana(1), 1);
+    await b.vuelta(corte.signal);
+    expect(tomas).toBe(0);
   });
 
   test("al arrancar con el modelo caído no se toma ninguna y se marcan los dos clientes", async () => {

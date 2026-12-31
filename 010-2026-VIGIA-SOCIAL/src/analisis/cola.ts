@@ -74,6 +74,7 @@ export type Apertura =
 
 export interface ClientePreparado {
   readonly clasificador: Dependencias;
+  /** Si lanza, la mención se suelta sin contar y vuelve a salir primero: por algo de esa fila, `ilegible`, no lanzar. */
   abrir(tomada: MencionTomada): Promise<Apertura>;
 }
 

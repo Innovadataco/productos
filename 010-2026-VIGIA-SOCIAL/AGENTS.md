@@ -102,7 +102,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - **Viva** solo la dice `vs010_sesion_viva()`, la única definición y sin candado: sin cerrar, sin vencer, dentro de la inactividad y con usuario activo. Usa la hora del reloj al momento (`clock_timestamp()`). `vs010_sesion_tomar()`, que usan cerrar y elegir cliente, primero bloquea la fila y **después** la consulta, para ver lo que confirmó quien la tenía.
 - `vs010_sesion_validar(huella)` (rol de la app) devuelve una fila con `motivo` nulo si la sesión está viva; una fila con `motivo = 'inactividad'` si solo pasó la inactividad (no la renueva); y 0 filas en cualquier otro caso, sin motivo: baja, revocada, vencida, cerrada o inventada dan lo mismo. No bloquea la sesión, y escribe `ultimo_uso` como mucho una vez por minuto (con inactividad corta, la mitad de ella); si al renovarlo otra transacción la cerró, cambió su huella o dio de baja al usuario, responde 0 filas.
 - `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
-- **Mirar sin renovar:** `vs010_sesion_mirar(huella)` responde lo mismo que validar y no escribe nada. La usa `conSesionSinRenovar`, con la transacción en solo lectura, para lo que la pantalla pide sola: una pestaña abierta vence a los 30 minutos sin uso. Dentro no se puede escribir ni usar `FOR UPDATE` o `FOR SHARE`.
+- **Mirar sin renovar:** `vs010_sesion_mirar(huella)` responde lo mismo que validar y no escribe nada. La usa `conSesionSinRenovar`, con la transacción en solo lectura. Está lista para lo que la pantalla pida sola, para que una pestaña abierta venza a los 30 minutos sin uso; ninguna ruta la usa todavía. Dentro no se puede escribir ni usar `FOR UPDATE` o `FOR SHARE`.
 - **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
 - `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
 - **La baja cierra sesiones, enlaces y llaves.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos y revoca sus llaves: quien asciende registra su equipo otra vez con un enlace nuevo de `cuenta:acceso`. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
@@ -280,11 +280,11 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 ## Análisis de menciones
 Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`. **Todavía ningún proceso los llama:** nada encola, clasifica, vence ni borra solo.
 
-**El agente** corre ciclos independientes (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado. **El servicio del agente necesita `stop_grace_period` de más de 25 s** cuando tenga contenedor.
+**El agente** corre ciclos independientes (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga. **El servicio del agente necesita `stop_grace_period` de más de 25 s** cuando tenga contenedor.
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
-- Si algo falla con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. También si el proceso murió con ella.
+- Si falla la llamada al modelo o muere el proceso con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. También si el proceso murió con ella.
 - Una **sonda** (un texto fijo y propio) dice si el modelo está vivo. Si falla, el ciclo para de 30 s a 5 min. Ninguna mención se toma sin que la última sonda haya pasado.
 - Lo que trae órdenes escondidas, no cabe o no se descifra va a una persona, sin etiquetas.
 
@@ -302,12 +302,15 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 | `analisis_total_dia` | Cuántas por día y etiqueta | Lee, inserta y suma | Nada |
 | `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe, su versión y su cuenta |
 
-- Toda escritura toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
+- Toda escritura de la cola y de los totales toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Límites conocidos
 - **Análisis:** «borrar lo leído» todavía no borra lo analizado; lo hará la migración 0050. Hasta entonces nada escribe en esas tablas.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
+- **Una fila que no se puede leer puede frenar a su cliente** si `leerSobre` o `abrir` lanzan siempre por ella: quien los escriba (PR 2) responde «ilegible».
+- **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
+- **Un cliente sin saldo o con el contador dañado frena a todos:** la clasificación para y vuelve cada 30 s, a razón de una mención de los demás por vuelta (medido: una cada 72 s). Con el contador dañado se marca, además, que el modelo no responde, y no es cierto. Se corrige antes de conectar el ciclo.
 - **La hora de lo ya vencido es aproximada:** se guarda sin minutos, así que un conteo de «últimas 24 horas» puede variar en una hora.
 - **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
 - **`posible_hueco` no se apaga** y guarda solo la primera fecha.

@@ -13,7 +13,10 @@ import { trasSonda } from "./decidir";
 export interface DepsColaBase {
   clientes(): Promise<readonly string[]>;
   enCliente(cliente: string): EnTransaccion;
-  /** El texto cifrado y su contexto, con la misma transacción que toma la mención. */
+  /**
+   * El texto cifrado y su contexto, con la misma transacción que toma la mención. Si lanza, la toma se deshace y la
+   * misma fila vuelve a salir primero: por algo de esa fila devuelve un sobre que no abre, no lanza.
+   */
   leerSobre(tx: Transaccion, publicacionId: string): Promise<unknown>;
 }
 
