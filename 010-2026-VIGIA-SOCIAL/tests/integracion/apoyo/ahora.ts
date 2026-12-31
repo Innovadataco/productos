@@ -26,12 +26,13 @@ export async function ponerJson(db: PrismaClient, cliente: string, clave: string
 }
 
 export async function ponerFuente(
-  db: PrismaClient, cliente: string, marcaEn: Date | null, posibleHueco = false,
+  db: PrismaClient, cliente: string, marcaEn: Date | null, posibleHueco = false, dudosoHasta: Date | null = null,
 ): Promise<void> {
   await db.$executeRaw`
-    INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, vueltas, descartadas, posible_hueco, historia_parcial)
+    INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, vueltas, descartadas, posible_hueco, dudoso_hasta,
+      historia_parcial)
     VALUES (${cliente}::text::uuid, 'menciones', NULL, ${marcaEn?.toISOString() ?? null}::text::timestamptz, 0, 0,
-      ${posibleHueco}::boolean, false)`;
+      ${posibleHueco}::boolean, ${dudosoHasta?.toISOString() ?? null}::text::timestamptz, false)`;
 }
 
 /** Temas, nombres, ciclo de cobro con su gasto previo y la última lectura hace un minuto. */

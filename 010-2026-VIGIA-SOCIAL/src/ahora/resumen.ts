@@ -73,12 +73,14 @@ export interface MencionGrave {
   readonly tema: string | null;
 }
 
+export const GRAVES_RECIENTES = 3;
+
 /** Clasificadas con gravedad `alta`: las de hoy y, además, las de la ventana que sean de antes de la medianoche. */
 export interface GravedadAlta {
   readonly total: number;
   /** Cuántas de `total` son de antes de la medianoche. */
   readonly deAyer: number;
-  /** Las más recientes primero; tres como mucho. Solo las que conservan su hora exacta: puede venir vacía. */
+  /** De las `GRAVES_RECIENTES` más nuevas, las que conservan su hora exacta, la más reciente primero: puede venir vacía. */
   readonly recientes: readonly MencionGrave[];
 }
 

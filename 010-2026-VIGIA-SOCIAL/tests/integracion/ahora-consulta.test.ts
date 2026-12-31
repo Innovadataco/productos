@@ -141,6 +141,13 @@ describe("lo que ya no se puede saber", () => {
     expect(resumen.gravedadAlta).toEqual({ total: 1, deAyer: 0, recientes: [] });
   });
 
+  test("si las graves más nuevas perdieron la hora, no se da por «última» una anterior", async () => {
+    await sembrar([90, 91, 92].map((m) => mencion(m, { alta: true })));
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T20:00:00Z"), { gravedad: "alta" });
+    const { total, recientes } = (await cargado()).resumen.gravedadAlta;
+    expect([total, recientes.map((x) => x.en)]).toEqual([4, [hace(90), hace(91)]]);
+  });
+
   test("la cortada en la hora en que empieza la ventana podría ser de ella", async () => {
     await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T19:00:00Z"));
     const { resumen } = await cargado();
@@ -191,6 +198,34 @@ describe("lo que ya no se puede saber", () => {
     expect(await uniones()).toEqual([1, null]);
     await varias(1, 6);
     expect(await uniones()).toEqual([null, null]);
+    // Lo que no se entregó es más viejo que esas 400: las horas de antes tampoco son «calma», aunque tengan pocas o ninguna.
+    const { tramos, temas } = (await cargado()).resumen;
+    expect(new Set(tramos.map((t) => t.autoresEnContraOPendientes))).toEqual(new Set([null]));
+    expect(temas.map((t) => t.autores)).toEqual([null, null]);
+  });
+
+  test("con un posible hueco, la hora con menos de 400 menciones desde que empezó sí se da por completa", async () => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(1), true);
+    await sembrar([mencion(5), mencion(90)]);
+    const { tramos, temas } = (await cargado()).resumen;
+    expect(tramos.every((t) => t.autoresEnContraOPendientes !== null)).toBe(true);
+    expect(temas[0]!.autores).toBe(1);
+  });
+
+  test("tras saltarse una página, nada que empiece antes de ese momento se da por completo: ni calma ni «ninguna»", async () => {
+    const saltada = async (minutos: number) => {
+      await quitarFuente();
+      await ponerFuente(arranque, CLIENTE_A, hace(1), true, hace(minutos));
+      const { ventana, anterior, temas, tramos } = (await cargado()).resumen;
+      return [ventana, anterior, tramos.at(-1)!, tramos[0]].map((c) => c.autoresEnContraOPendientes).concat(temas[0]!.autores);
+    };
+    expect(await saltada(2)).toEqual([null, null, null, null, null]);
+    const carga = await comoWeb((tx) => leerAhora(tx, OPCIONES));
+    expect(carga).toMatchObject({ datos: { mensaje: { nivel: null, texto: "Hoy no me consta ninguna mención." } } });
+    // La ventana de ahora ya empezó después; la anterior y el día, no.
+    expect(await saltada(61)).toEqual([0, null, 0, null, null]);
+    expect(await saltada(121)).toEqual([0, 0, 0, null, null]);
   });
 });
 

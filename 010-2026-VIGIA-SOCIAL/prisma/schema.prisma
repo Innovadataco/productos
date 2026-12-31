@@ -415,6 +415,7 @@ model LecturaFuente {
   apartadas   Int       @default(0)
   posibleHueco Boolean @map("posible_hueco")
   posibleHuecoEn DateTime? @db.Timestamptz(6) @map("posible_hueco_en")
+  dudosoHasta DateTime? @db.Timestamptz(6) @map("dudoso_hasta")
   historiaParcial Boolean @map("historia_parcial")
   historiaParcialEn DateTime? @db.Timestamptz(6) @map("historia_parcial_en")
 

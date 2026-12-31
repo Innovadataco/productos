@@ -1,6 +1,6 @@
 import type { Resumen, TramoResumen } from "./resumen";
 import type { Corte } from "./respuestas";
-import { conMayuscula, enContraDe, HOY_SIN_MENCIONES, menciones, sinAnalisis } from "./textos";
+import { conMayuscula, enContraDe, HOY_NO_CONSTA, HOY_SIN_MENCIONES, menciones, sinAnalisis } from "./textos";
 import { conArticulo, horaDeReloj, relojDe } from "./tiempo";
 
 const HORAS_POR_DIA = 24;
@@ -28,6 +28,9 @@ function empate(otras: number): string {
 export function respuestaDeHoraPico(r: Resumen, corte: Corte): string {
   const mayor = Math.max(...r.tramos.map((t) => t.menciones));
   if (mayor === 0) {
+    if (r.tramos.some((x) => x.autoresEnContraOPendientes === null)) {
+      return corte ? `${corte.hasta} no me constaba ninguna mención hoy.` : HOY_NO_CONSTA;
+    }
     return corte ? `${corte.hasta} no había llegado ninguna mención hoy.` : HOY_SIN_MENCIONES;
   }
   // Con empate se da la más reciente y se avisa.

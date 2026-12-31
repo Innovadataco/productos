@@ -43,8 +43,10 @@ function dia(semilla: number): Dia {
   const hostil = al();
   const nadaAnalizado = al() < 0.1;
   const conBorradas = al() < 0.2;
+  // Una lectura a medias ya guardó parte de lo que llegó después de la última terminada.
+  const hasta = al() < 0.2 ? ahora : ultima;
   const menciones = Array.from({ length: entero(40) }, (): Mencion => ({
-    en: new Date(ultima.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
+    en: new Date(hasta.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
     autor: `autor-${entero(25)}`,
     estado: nadaAnalizado ? estados[3 + entero(2)]! : al() < 0.5 ? "clasificada" : estados[entero(estados.length)]!,
     enContra: al() < hostil,
@@ -98,6 +100,7 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
     [/todavía sin analizar/.test(texto) && noSeAnaliza(fuera ? r.hoy : r.ventana), "promete analizar lo que llegó sin texto"],
     [/todavía sin analizar/.test(respuestas[2]!) && noSeAnaliza(pico), "la hora pico promete analizar lo que llegó sin texto"],
     [!deHoy && r.ventana.enContra > 0 && !/ en contra/.test(texto), "calla las críticas de anoche"],
+    [r.hoy.menciones > 0 && todo.some((t) => /de hoy no tengo/.test(t)), "niega las de hoy que ya tiene"],
     [respuestas.slice(0, 2).some((t) => /\d+ menci\S+ en contra/.test(t) && !/que ya analicé/.test(t))
       && r.hoy.sinAnalizar + r.hoy.porRevisar > 0, "un tema calla lo que falta por analizar"],
     [fuera && nivel === "alerta" && hace > 60, "alerta sin lectura en los últimos 60 minutos"],

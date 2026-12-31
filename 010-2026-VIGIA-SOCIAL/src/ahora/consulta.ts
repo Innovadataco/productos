@@ -4,7 +4,7 @@
  */
 import type { Transaccion } from "@/db/con-cliente";
 import { TEMA_OTRO } from "@/clasificador/etiquetas";
-import type { Conteos } from "./resumen";
+import { GRAVES_RECIENTES, type Conteos } from "./resumen";
 
 /** Un rato de tiempo, [desde, hasta). */
 export interface Periodo {
@@ -59,7 +59,6 @@ export interface QueContar {
   readonly gravesDesde: Date;
 }
 
-const RECIENTES = 3;
 const NADA: Omit<ConteoDePeriodo, "periodo"> = Object.freeze({
   menciones: 0, analizadas: 0, enContra: 0, sinAnalizar: 0, porRevisar: 0,
   autoresEnContra: 0, autoresEnContraOPendientes: 0, sinCuenta: 0,
@@ -120,8 +119,11 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
       (SELECT jsonb_build_object('total', count(*),
         'deAyer', count(*) FILTER (WHERE creada_en < ${texto(q.medianoche)}::text::timestamptz)) FROM grave) AS graves,
       (SELECT coalesce(jsonb_agg(x), '[]') FROM (
-        SELECT floor(extract(epoch FROM creada_en) * 1000)::bigint AS en, tema FROM grave
-        WHERE autor IS NOT NULL ORDER BY creada_en DESC, tema LIMIT ${RECIENTES}::int) x) AS "gravesRecientes",
+        -- Las tres más nuevas y, de esas, las que conservan los minutos: las cortadas pudieron ser del final de su hora.
+        SELECT floor(extract(epoch FROM creada_en) * 1000)::bigint AS en, tema FROM (
+          SELECT * FROM grave ORDER BY CASE WHEN autor IS NULL THEN creada_en + interval '1 hour' ELSE creada_en END DESC, tema
+          LIMIT ${GRAVES_RECIENTES}::int) g
+        WHERE autor IS NOT NULL ORDER BY creada_en DESC, tema) x) AS "gravesRecientes",
       jsonb_build_object(
         'sinAnalizar', (SELECT count(*) FROM falta),
         'masViejaEn', (SELECT floor(extract(epoch FROM min(creada_en)) * 1000)::bigint FROM falta),
