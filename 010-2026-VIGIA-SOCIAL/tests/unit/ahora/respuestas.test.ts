@@ -1,0 +1,156 @@
+import { describe, expect, test } from "vitest";
+import type { LecturaAhora } from "@/ahora/contrato-provisional";
+import type { Resumen, TemaDeHoy } from "@/ahora/resumen";
+import { responder } from "@/ahora/respuestas";
+import { AGUA, PUENTE, alDia, conteos, enPausa, hora, resumen, tramo } from "./apoyo";
+
+const texto = (opcionId: string, cambios: Partial<Resumen> = {}, lectura: LecturaAhora = alDia()) =>
+  responder(resumen(cambios), { opcionId, lectura })?.texto;
+const agua = (enContra: number, cambios: Partial<TemaDeHoy> = {}) => ({
+  temas: [{ nombre: AGUA, enContra, enContraGravedadAlta: 0, autores: enContra, ...cambios }],
+});
+const TEMA = "tema:corte-de-agua";
+
+describe("respuesta por tema", () => {
+  test("la del contrato, tal cual", () => {
+    expect(texto(TEMA, agua(23, { autores: 19, enContraGravedadAlta: 2 }))).toBe(
+      "Hoy van 23 menciones en contra por el corte de agua, de 19 cuentas distintas. Dos son de gravedad alta.",
+    );
+  });
+
+  test("si ya se borró alguna publicación contada, no dice cuántas cuentas", () => {
+    expect(texto(TEMA, agua(23, { autores: null }))).toBe("Hoy van 23 menciones en contra por el corte de agua.");
+  });
+
+  test("singulares", () => {
+    expect(texto(TEMA, agua(1, { enContraGravedadAlta: 1 }))).toBe(
+      "Hoy va 1 mención en contra por el corte de agua, de 1 cuenta distinta. Una es de gravedad alta.",
+    );
+  });
+
+  test("un tema de la lista se responde aunque hoy tenga cero", () => {
+    expect(texto("tema:obra-del-puente")).toBe("Hoy no hay menciones en contra por la obra del puente.");
+  });
+
+  test("cero con algo sin analizar no es «ninguna»", () => {
+    const hoy = conteos(5, { analizadas: 3, sinAnalizar: 2 });
+    expect(texto(TEMA, { hoy })).toBe(
+      "Hoy no hay menciones en contra por el corte de agua entre las 3 que ya analicé.",
+    );
+    expect(texto(TEMA, { hoy: conteos(2, { analizadas: 0, sinAnalizar: 2 }) })).toBe(
+      "Todavía no he analizado las menciones de hoy.",
+    );
+  });
+
+  test("sin estar al día, va fechada con la última lectura", () => {
+    expect(texto(TEMA, agua(3), enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05 iban 3 menciones en contra por el corte de agua, de 3 cuentas distintas.",
+    );
+    expect(texto(TEMA, {}, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05 no había menciones en contra por el corte de agua.",
+    );
+  });
+});
+
+describe("hora pico", () => {
+  const tramos = (menciones: number, cambios: object = {}) =>
+    [tramo(hora("8:00"), 3), tramo(hora("9:00"), menciones, cambios), tramo(hora("10:00"), 2)] as const;
+
+  test("la del contrato, tal cual", () => {
+    expect(texto("hora-pico", { tramos: tramos(21, { enContra: 17 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",
+    );
+  });
+
+  test("con algo sin analizar, dice entre cuántas", () => {
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 19, sinAnalizar: 2 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, ninguna en contra entre las 19 que ya analicé.",
+    );
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 21 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, todavía sin analizar.",
+    );
+  });
+
+  test("la hora que corre termina en «ahora», y la 1 lleva «la»", () => {
+    const r = { ahora: hora("1:20"), tramos: [tramo(hora("0:00"), 1), tramo(hora("1:00"), 4)] as const };
+    expect(texto("hora-pico", r)).toBe("Entre la 1:00 y la 1:20: 4 menciones, ninguna en contra.");
+  });
+
+  test("con empate, la más reciente y se dice", () => {
+    const r = { tramos: [tramo(hora("8:00"), 4), tramo(hora("9:00"), 4), tramo(hora("10:00"), 1)] as const };
+    expect(texto("hora-pico", r)).toBe(
+      "Entre las 9:00 y las 10:00: 4 menciones, ninguna en contra. Otra hora tuvo las mismas.",
+    );
+  });
+
+  test("sin menciones", () => {
+    expect(texto("hora-pico")).toBe("Hoy no ha llegado ninguna mención.");
+    expect(texto("hora-pico", {}, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05 no había llegado ninguna mención hoy.",
+    );
+  });
+
+  test("sin estar al día, va fechada", () => {
+    expect(texto("hora-pico", { tramos: tramos(21, { enContra: 17 }) }, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05, entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",
+    );
+  });
+});
+
+describe("lo pendiente", () => {
+  const con = (sinAnalizar: number, porRevisar: number, masViejaEn: Date | null = hora("9:40")) => ({
+    pendientes: { sinAnalizar, porRevisar, vencidas: 0, masViejaEn: sinAnalizar ? masViejaEn : null },
+  });
+
+  test.each([
+    [6, 2, "Me faltan 6 por analizar; la más vieja llegó a las 9:40. Otras 2 esperan revisión de una persona."],
+    [1, 1, "Me falta 1 por analizar; llegó a las 9:40. Otra espera revisión de una persona."],
+    [0, 2, "2 esperan revisión de una persona."],
+    [0, 1, "1 espera revisión de una persona."],
+    [0, 0, "Ahora no me falta nada por leer."],
+  ])("faltan %i y por revisar %i", (sinAnalizar, porRevisar, esperada) => {
+    expect(texto("pendientes", con(sinAnalizar, porRevisar))).toBe(esperada);
+  });
+
+  test("la más vieja de ayer", () => {
+    expect(texto("pendientes", con(2, 0, hora("23:50", 14)))).toBe(
+      "Me faltan 2 por analizar; la más vieja llegó ayer, 23:50.",
+    );
+  });
+
+  test("sin estar al día no se dice que no falta nada", () => {
+    expect(texto("pendientes", {}, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05 no me quedaba nada por analizar.",
+    );
+    expect(texto("pendientes", {}, enPausa(null))).toBe("Todavía no he podido leer.");
+  });
+});
+
+describe("la respuesta entera", () => {
+  test("lleva la pregunta del servidor, la hora del cálculo y un id que cambia con cada una", () => {
+    const uno = responder(resumen(), { opcionId: "pendientes", lectura: alDia() })!;
+    expect(uno.pregunta).toEqual({ origen: "opcion", opcionId: "pendientes", texto: "¿Qué le falta por leer?" });
+    expect(uno.calculada).toEqual({ iso: "2027-01-15T20:21:00.000Z", etiqueta: "15:21" });
+    const otro = responder(resumen({ ahora: hora("15:22") }), { opcionId: "pendientes", lectura: alDia() })!;
+    expect(otro.id).not.toBe(uno.id);
+  });
+
+  test.each(["", "tema:", "tema:otro", "tema:no-existe", "toString", "__proto__", "hora-pico ", "'; DROP TABLE x; --"])(
+    "«%s» no está en el catálogo",
+    (opcionId) => {
+      expect(responder(resumen({ temas: [] }), { opcionId, lectura: alDia() })).toBeNull();
+      expect(responder(resumen(), { opcionId, lectura: alDia() })).toBeNull();
+    },
+  );
+});
+
+test("el tema sin artículo se cita también en la respuesta", () => {
+  const temas = [{ nombre: "parques", enContra: 0, enContraGravedadAlta: 0, autores: 0 }, { nombre: PUENTE, enContra: 0, enContraGravedadAlta: 0, autores: 0 }];
+  expect(texto("tema:parques", { temas })).toBe("Hoy no hay menciones en contra por el tema «parques».");
+});
+
+test.each([TEMA, "hora-pico"])("«%s» con la última lectura de ayer no habla de cifras de ayer", (opcionId) => {
+  expect(texto(opcionId, { ahora: hora("8:00") }, enPausa(hora("23:50", 14)))).toBe(
+    "Hasta las 23:50 de ayer alcancé a leer; de hoy no tengo ninguna mención.",
+  );
+});

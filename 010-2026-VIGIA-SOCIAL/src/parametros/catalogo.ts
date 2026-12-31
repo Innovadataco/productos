@@ -2,15 +2,23 @@
  * Catálogo cerrado de parámetros por cliente (ADR_004). Lo que no está aquí no se lee ni se escribe. Cada uno tiene su
  * validador, su omisión documentada y, si quiere, una variable de entorno.
  */
+import { crearTemas } from "@/clasificador/temas";
+
 const HORAS_POR_DIA = 24;
 const MINUTOS_POR_HORA = 60;
 const DIAS_MAXIMOS_DE_RETENCION = 30;
 const TOPE_X_MICROUSD = 22_000_000;
 const TOPE_X_PROPIO_MICROUSD = 12_000_000;
 const DUDOSO_X_MICROUSD = 500_000;
+const AUTORES_PARA_ALERTA = 10;
+const AUTORES_MAXIMOS = 1_000;
+const VENTANA_MINIMA_MIN = 15;
+const DIAS_DE_CLASIFICACION = 90;
+const DIAS_MINIMOS_DE_CLASIFICACION = 7;
+const DIAS_MAXIMOS_DE_CLASIFICACION = 365;
 
-/** `O` es la omisión: la del valor, salvo en los que no tienen (`undefined`). */
-export interface Parametro<T, O extends T | undefined = T> {
+/** `O` es la omisión: la del valor, salvo en los que no tienen (`undefined`, o `null` = sin configurar). */
+export interface Parametro<T, O extends T | null | undefined = T> {
   readonly descripcion: string;
   readonly omision: O;
   readonly variable: string;
@@ -45,6 +53,11 @@ function validarZona(valor: unknown): string {
     }
   }
   throw new Error("debe ser una zona horaria IANA, como «America/Bogota»");
+}
+
+/** Se revisa con la lista del clasificador; se guardan los textos, sin el «otro» que agrega el sistema. */
+function validarTemas(valor: unknown): readonly string[] {
+  return Object.freeze(crearTemas(valor).valores.slice(0, -1));
 }
 
 export const CATALOGO = Object.freeze({
@@ -114,12 +127,38 @@ export const CATALOGO = Object.freeze({
     soloEntorno: true,
     ...entero(1, 31),
   } satisfies Parametro<number, undefined>,
+  alerta_autores: {
+    descripcion: "Cuántas cuentas distintas en contra, dentro de la ventana, encienden la alerta.",
+    omision: AUTORES_PARA_ALERTA,
+    variable: "VIGIA_ALERTA_AUTORES",
+    ...entero(1, AUTORES_MAXIMOS),
+  } satisfies Parametro<number>,
+  alerta_ventana_min: {
+    descripcion: "Minutos hacia atrás que se miran para la alerta.",
+    omision: MINUTOS_POR_HORA,
+    variable: "VIGIA_ALERTA_VENTANA_MIN",
+    ...entero(VENTANA_MINIMA_MIN, MINUTOS_POR_HORA * HORAS_POR_DIA),
+  } satisfies Parametro<number>,
+  retencion_clasificacion_dias: {
+    descripcion: "Cuántos días se conserva la clasificación de cada mención.",
+    omision: DIAS_DE_CLASIFICACION,
+    variable: "VIGIA_RETENCION_CLASIFICACION_DIAS",
+    ...entero(DIAS_MINIMOS_DE_CLASIFICACION, DIAS_MAXIMOS_DE_CLASIFICACION),
+  } satisfies Parametro<number>,
+  temas: {
+    descripcion: "Temas del cliente. Sin ellos no se clasifica.",
+    omision: null,
+    variable: "VIGIA_TEMAS",
+    validar: validarTemas,
+    // Son de cada cliente: un texto de la variable no pasa `validar` y el error se ve.
+    desdeTexto: (texto: string): unknown => texto,
+  } satisfies Parametro<readonly string[], null>,
 });
 
 export type ClaveParametro = keyof typeof CATALOGO;
 export type ValorDe<K extends ClaveParametro> = ReturnType<(typeof CATALOGO)[K]["validar"]>;
-/** Lo que se obtiene al leerlo: `undefined` solo en los que no tienen omisión. */
-export type VigenteDe<K extends ClaveParametro> = ValorDe<K> | Extract<(typeof CATALOGO)[K]["omision"], undefined>;
+/** Lo que se obtiene al leerlo: `undefined` o `null` solo en los que no tienen omisión. */
+export type VigenteDe<K extends ClaveParametro> = ValorDe<K> | Extract<(typeof CATALOGO)[K]["omision"], null | undefined>;
 
 /** La definición de una clave del catálogo; `hasOwn` para que «toString» y compañía no pasen. */
 export function definicionDe<K extends ClaveParametro>(clave: K): Parametro<ValorDe<K>, VigenteDe<K>> {

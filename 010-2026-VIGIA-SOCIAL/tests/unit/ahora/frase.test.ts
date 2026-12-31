@@ -1,0 +1,274 @@
+/** Las frases de la tabla §4 del contrato, TAL CUAL, y sus bordes. */
+import { describe, expect, test } from "vitest";
+import type { LecturaAhora } from "@/ahora/contrato-provisional";
+import { fraseDe } from "@/ahora/frase";
+import { nivelDe } from "@/ahora/nivel";
+import type { Resumen } from "@/ahora/resumen";
+import { AGUA, PUENTE, alDia, atrasada, conteos, enPausa, hora, resumen, sinConectar, ventana } from "./apoyo";
+
+const frase = (cambios: Partial<Resumen>, lectura: LecturaAhora = alDia()) => {
+  const r = resumen(cambios);
+  return fraseDe(r, nivelDe(r, { umbral: 10, lectura }), lectura);
+};
+const cuentas = (a: number, menciones = a + 3) =>
+  ventana(menciones, {
+    autoresEnContra: a,
+    autoresEnContraOPendientes: a,
+    enContra: a,
+    temas: [{ nombre: AGUA, enContra: a }],
+  });
+const antes = (n: number | null) => ({ autoresEnContraOPendientes: n });
+const cinco = { hoy: conteos(5), ventana: ventana(5) };
+const grave = (en: Date, tema: string | null = PUENTE) => ({ en, tema });
+const unaGrave = { total: 1, deAyer: 0, recientes: [grave(hora("11:20"))] };
+
+describe("frases de la tabla §4", () => {
+  test("calma", () => {
+    expect(frase(cinco)).toBe("Va tranquilo: 5 menciones en la última hora y ninguna en contra.");
+  });
+
+  test("alerta que sube", () => {
+    expect(frase({ ventana: cuentas(17), anterior: antes(4) })).toBe(
+      "Subieron las críticas por el corte de agua: 17 cuentas en contra en la última hora.",
+    );
+  });
+
+  test("alerta que no sube", () => {
+    expect(frase({ ventana: cuentas(17), anterior: antes(17) })).toBe(
+      "17 cuentas en contra en la última hora, por el corte de agua.",
+    );
+  });
+
+  test("gravedad alta sin alerta", () => {
+    expect(frase({ ...cinco, gravedadAlta: unaGrave })).toBe(
+      "Hoy llegó 1 mención de gravedad alta, a las 11:20, por la obra del puente. En la última hora, ninguna en contra.",
+    );
+  });
+
+  test("sin menciones hoy", () => {
+    expect(frase({})).toBe("Hoy no ha llegado ninguna mención.");
+  });
+
+  test("sin analizar, no cambia el nivel", () => {
+    const v = ventana(5, { analizadas: 3, sinAnalizar: 2 });
+    expect(frase({ hoy: v, ventana: v })).toBe(
+      "Van 5 menciones en la última hora, ninguna en contra entre las 3 que ya analicé.",
+    );
+  });
+
+  test("sin analizar, podría cambiarlo", () => {
+    const v = ventana(16, { analizadas: 2, sinAnalizar: 14, autoresEnContraOPendientes: 14 });
+    expect(frase({ hoy: v, ventana: v })).toBe(
+      "Llegaron 16 menciones en la última hora y me faltan 14 por analizar.",
+    );
+  });
+
+  test("por revisar y vencidas: la frase no cambia", () => {
+    const v = ventana(7, { analizadas: 5, porRevisar: 2, autoresEnContraOPendientes: 2 });
+    const pendientes = { sinAnalizar: 0, masViejaEn: null, porRevisar: 2, vencidas: 4 };
+    expect(frase({ hoy: v, ventana: v, pendientes })).toBe(frase(cinco));
+  });
+
+  test("falta configurar", () => {
+    const v = ventana(6, { analizadas: 0, sinAnalizar: 6, autoresEnContraOPendientes: 6 });
+    expect(frase({ configurado: false, hoy: v, ventana: v })).toBe(
+      "Hoy llegaron 6 menciones y todavía no puedo analizarlas.",
+    );
+  });
+
+  test.each([
+    ["pausa con datos", enPausa(hora("11:05")), "11:20", 8, 1, "Hasta las 11:05 iban 8 menciones hoy, 1 en contra."],
+    ["pausa por gasto", enPausa(hora("16:40")), "16:50", 12, 3, "Hasta las 16:40 iban 12 menciones hoy, 3 en contra."],
+    ["atrasada", atrasada(hora("13:10")), "14:00", 6, 0, "Hasta las 13:10 iban 6 menciones hoy, ninguna en contra."],
+    ["desconectada", sinConectar(hora("14:25")), "16:00", 9, 2, "Hasta las 14:25 iban 9 menciones hoy, 2 en contra."],
+  ])("%s", (_caso, lectura, ahora, menciones, enContra, esperada) => {
+    expect(frase({ ahora: hora(ahora), hoy: conteos(menciones, { enContra }) }, lectura)).toBe(esperada);
+  });
+
+  test("desconectada en plena alerta", () => {
+    expect(frase({ ahora: hora("14:40"), ventana: cuentas(17), anterior: antes(0) }, sinConectar(hora("14:25")))).toBe(
+      "Hasta las 14:25 iban 17 cuentas en contra en la última hora, por el corte de agua.",
+    );
+  });
+});
+
+describe("«subieron» solo si está demostrado", () => {
+  test.each([
+    ["antes hubo las mismas", antes(17)],
+    ["antes hubo más", antes(30)],
+    ["no se sabe cuántas hubo", antes(null)],
+  ])("%s", (_caso, anterior) => {
+    expect(frase({ ventana: cuentas(17), anterior })).not.toContain("Subieron");
+  });
+
+  test.each([enPausa(hora("15:00")), atrasada(hora("15:00")), sinConectar(hora("15:00"))])(
+    "fuera de «al día» ($tipo) empieza por «Hasta las» y no dice que subieron",
+    (lectura) => {
+      const texto = frase({ ventana: cuentas(17), anterior: antes(0) }, lectura);
+      expect(texto).toMatch(/^Hasta las 15:00 iban 17 cuentas/);
+      expect(texto.toLowerCase()).not.toContain("subieron");
+    },
+  );
+});
+
+describe("el tema", () => {
+  const con = (temas: { nombre: string; enContra: number }[]) => frase({ ventana: { ...cuentas(17), temas } });
+
+  test.each([
+    ["hay empate", [{ nombre: AGUA, enContra: 8 }, { nombre: PUENTE, enContra: 8 }]],
+    ["gana «otro»", [{ nombre: AGUA, enContra: 5 }, { nombre: "otro", enContra: 12 }]],
+    ["no hay temas", []],
+  ])("no se nombra si %s", (_caso, temas) => {
+    expect(con(temas)).toBe("Subieron las críticas: 17 cuentas en contra en la última hora.");
+  });
+
+  test("sin artículo en la lista del cliente, se cita como tema", () => {
+    expect(con([{ nombre: "parques", enContra: 9 }])).toBe(
+      "Subieron las críticas por el tema «parques»: 17 cuentas en contra en la última hora.",
+    );
+  });
+});
+
+describe("gravedad alta", () => {
+  test("varias: el total y las tres más recientes, en orden de hora", () => {
+    const recientes = [grave(hora("11:05")), grave(hora("10:40")), grave(hora("9:12"))];
+    expect(frase({ ...cinco, gravedadAlta: { total: 5, deAyer: 0, recientes } })).toContain(
+      "Hoy llegaron 5 menciones de gravedad alta; las últimas, a las 9:12, 10:40 y 11:05.",
+    );
+  });
+
+  test("se nombra la de hoy aunque ya no sea de la última hora", () => {
+    expect(frase({ hoy: conteos(1, { enContra: 1 }), gravedadAlta: unaGrave })).toContain("a las 11:20");
+  });
+
+  test("con alerta, primero la alerta y sin la cola de la última hora", () => {
+    expect(frase({ ventana: cuentas(17), anterior: antes(17), gravedadAlta: unaGrave })).toBe(
+      "17 cuentas en contra en la última hora, por el corte de agua. Hoy llegó 1 mención de gravedad alta, a las 11:20, por la obra del puente.",
+    );
+  });
+
+  test("pasada la medianoche, la de anoche sigue como «ayer, 23:50»", () => {
+    const gravedadAlta = { total: 1, deAyer: 1, recientes: [grave(hora("23:50", 14), null)] };
+    const v = ventana(1, { enContra: 1, autoresEnContra: 1, autoresEnContraOPendientes: 1 });
+    expect(frase({ ahora: hora("0:20"), ventana: v, gravedadAlta }, alDia(hora("0:19")))).toBe(
+      "En la última hora llegó 1 mención de gravedad alta, ayer, 23:50. En la última hora, 1 mención en contra.",
+    );
+  });
+
+  test("una de anoche y otra de hoy", () => {
+    const recientes = [grave(hora("0:10")), grave(hora("23:50", 14))];
+    const texto = frase({ ahora: hora("0:20"), gravedadAlta: { total: 2, deAyer: 1, recientes } }, alDia(hora("0:19")));
+    expect(texto).toContain("Entre ayer y hoy llegaron 2 menciones de gravedad alta; las últimas, ayer, 23:50 y a las 0:10.");
+  });
+
+  test("en pausa también se nombra", () => {
+    expect(frase({ hoy: conteos(1, { enContra: 1 }), gravedadAlta: unaGrave }, enPausa(hora("12:00")))).toBe(
+      "Hasta las 12:00 iba 1 mención hoy, 1 en contra. Hoy llegó 1 mención de gravedad alta, a las 11:20, por la obra del puente.",
+    );
+  });
+});
+
+describe("lo no analizado nunca pasa por «ninguna en contra»", () => {
+  test("pausa sin nada analizado", () => {
+    const hoy = conteos(8, { analizadas: 0, sinAnalizar: 8 });
+    expect(frase({ hoy }, enPausa(hora("11:05")))).toBe("Hasta las 11:05 iban 8 menciones hoy, todavía sin analizar.");
+  });
+
+  test("pausa con parte analizada", () => {
+    const hoy = conteos(8, { analizadas: 3, sinAnalizar: 5 });
+    expect(frase({ hoy }, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05 iban 8 menciones hoy, ninguna en contra entre las 3 que ya analicé.",
+    );
+  });
+
+  test("una sola analizada", () => {
+    const v = ventana(2, { analizadas: 1, sinAnalizar: 1 });
+    expect(frase({ hoy: v, ventana: v })).toBe(
+      "Van 2 menciones en la última hora, ninguna en contra en la única que ya analicé.",
+    );
+  });
+
+  test("lo que llegó sin texto tampoco cuenta como analizado", () => {
+    const v = ventana(5, { analizadas: 3 });
+    expect(frase({ hoy: v, ventana: v })).toContain("entre las 3 que ya analicé");
+  });
+
+  test("calma con alguna en contra no se llama «tranquilo»", () => {
+    const v = ventana(5, { enContra: 2, autoresEnContra: 1, autoresEnContraOPendientes: 1 });
+    expect(frase({ hoy: v, ventana: v })).toBe("Van 5 menciones en la última hora, 2 en contra.");
+  });
+
+  test("solo por revisar no es «ninguna mención»", () => {
+    const v = ventana(2, { analizadas: 0, porRevisar: 2 });
+    expect(frase({ hoy: v, ventana: v })).toBe(
+      "En la última hora llegaron 2 menciones que esperan revisión de una persona.",
+    );
+    expect(frase({ hoy: v, ventana: v }, enPausa(hora("15:00")))).toBe(
+      "Hasta las 15:00 iban 2 menciones hoy, en espera de revisión de una persona.",
+    );
+  });
+
+  test("hubo menciones hoy pero ninguna en la última hora", () => {
+    expect(frase({ hoy: conteos(4) })).toBe("Va tranquilo: ninguna mención en la última hora.");
+    expect(frase({ hoy: conteos(4), ventana: ventana(0, { autoresEnContra: null }) })).toBe(
+      "En la última hora no ha llegado ninguna mención.",
+    );
+  });
+
+  test("sin configurar, con algo ya analizado antes", () => {
+    const hoy = conteos(8, { analizadas: 5, sinAnalizar: 3 });
+    expect(frase({ configurado: false, hoy })).toBe("Hoy llegaron 8 menciones y no puedo analizar las nuevas.");
+    expect(frase({ configurado: false, hoy: conteos(1, { analizadas: 0, sinAnalizar: 1 }) })).toBe(
+      "Hoy llegó 1 mención y todavía no puedo analizarla.",
+    );
+    expect(frase({ configurado: false })).toBe("Hoy no ha llegado ninguna mención.");
+  });
+});
+
+describe("lectura vieja o que aún no existe", () => {
+  test("la última lectura fue ayer: no se dice «iban … hoy»", () => {
+    expect(frase({ ahora: hora("8:00") }, enPausa(hora("23:50", 14)))).toBe(
+      "Hasta las 23:50 de ayer alcancé a leer; de hoy no tengo ninguna mención.",
+    );
+  });
+
+  test("leído hoy y sin menciones", () => {
+    expect(frase({}, atrasada(hora("13:10")))).toBe("Hasta las 13:10 no había llegado ninguna mención hoy.");
+  });
+
+  test("nunca se leyó", () => {
+    expect(frase({}, enPausa(null))).toBe("Todavía no he podido leer.");
+    expect(frase({}, { tipo: "primera_lectura" })).toBe("Todavía no he terminado la primera lectura.");
+  });
+});
+
+describe("ventana distinta de 60 y singulares", () => {
+  test("dice los minutos, no «la última hora»", () => {
+    const texto = frase({ ...cinco, ventanaMin: 90 });
+    expect(texto).toBe("Va tranquilo: 5 menciones en los últimos 90 minutos y ninguna en contra.");
+    expect(frase({ ventana: cuentas(17), anterior: antes(17), ventanaMin: 15 })).toContain(
+      "en los últimos 15 minutos",
+    );
+    expect(frase({ ...cinco, gravedadAlta: unaGrave, ventanaMin: 90 })).toContain(
+      "En los últimos 90 minutos, ninguna en contra.",
+    );
+  });
+
+  test("una mención y una cuenta", () => {
+    expect(frase({ hoy: conteos(1), ventana: ventana(1) })).toBe(
+      "Va tranquilo: 1 mención en la última hora y ninguna en contra.",
+    );
+    const r = resumen({ ventana: cuentas(1), anterior: antes(1) });
+    expect(fraseDe(r, "alerta", alDia())).toBe("1 cuenta en contra en la última hora, por el corte de agua.");
+    expect(fraseDe(r, "alerta", enPausa(hora("15:00")))).toMatch(/^Hasta las 15:00 iba 1 cuenta en contra/);
+  });
+});
+
+describe("ninguna analizada (lo que llegó no tenía texto)", () => {
+  const v = ventana(2, { analizadas: 0 });
+
+  test("no se dice «ninguna en contra»", () => {
+    expect(frase({ hoy: v, ventana: v })).toBe("Van 2 menciones en la última hora, ninguna analizada.");
+    expect(frase({ hoy: v, ventana: v, gravedadAlta: unaGrave })).toContain("En la última hora, ninguna analizada.");
+  });
+});

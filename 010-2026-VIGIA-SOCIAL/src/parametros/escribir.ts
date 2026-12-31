@@ -14,7 +14,7 @@ export const MOTIVO_MAXIMO = 500;
 export interface Cambio {
   readonly clienteId: string;
   readonly clave: ClaveParametro;
-  readonly valor: number | string;
+  readonly valor: number | string | readonly string[];
   readonly autorId: string;
   readonly motivo: string;
 }
@@ -27,7 +27,7 @@ export async function escribirParametro(tx: Transaccion, cambio: Cambio): Promis
   if (definicion.soloEntorno) {
     throw new Error(`El parámetro «${clave}» solo se fija por la variable de entorno ${definicion.variable}.`);
   }
-  let valor: number | string;
+  let valor: number | string | readonly string[];
   try {
     valor = definicion.validar(cambio.valor);
   } catch (error) {
