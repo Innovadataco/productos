@@ -1,6 +1,6 @@
 -- 010 · lo que se audita de la conexión con X. La aplica vs010_migrador.
 
--- Las de 0006 y las de la conexión. X_CAMBIO_DE_CUENTA, X_DUENA_MARCADA y X_LEIDO_BORRADO las escriben los comandos.
+-- Las de 0006 y las de la conexión. X_CUENTA_CAMBIADA, X_DUENA_MARCADA y X_LEIDO_BORRADO las escriben los comandos.
 ALTER TABLE auditoria DROP CONSTRAINT auditoria_accion_valida;
 ALTER TABLE auditoria ADD CONSTRAINT auditoria_accion_valida
   CHECK (accion IN ('ENTRADA_ADMIN', 'ALTA_CLIENTE', 'ALTA_USUARIO', 'ALTA_ADMIN', 'BAJA_CLIENTE',
