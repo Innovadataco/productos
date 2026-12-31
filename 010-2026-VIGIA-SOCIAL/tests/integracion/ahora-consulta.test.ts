@@ -277,6 +277,12 @@ describe("lo pendiente", () => {
     expect((await pendientes()).sinAnalizar?.motivo).toBe("en_cola");
   });
 
+  test("lo vencido tiene su índice: sin él se recorren todos los días de análisis", async () => {
+    const [indice] = await arranque.$queryRaw<Array<{ indexdef: string }>>`
+      SELECT indexdef FROM pg_indexes WHERE indexname = 'analisis_mencion_vencida_idx'`;
+    expect(indice?.indexdef).toMatch(/\(cliente_id, cerrada_en\) WHERE \(estado = 'vencida'::text\)$/);
+  });
+
   test("las vencidas, solo de las últimas 24 horas", async () => {
     const vencida = (cerrada: string) => sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-12T00:00:00Z"), {
       estado: "vencida", postura: null, tema: null, gravedad: null, modelo: null, version_instrucciones: null, cerrada_en: cerrada,

@@ -1,6 +1,6 @@
 /**
  * La frontera entre la consulta SQL y las funciones puras de «Ahora»: conteos ya hechos, nunca un id de autor, cuenta o
- * publicación, ni texto. Solo tipos.
+ * publicación, ni texto.
  *
  * Para quien escribe el SQL:
  * - Toda hora es la de la mención en X (`creada_en`), no la de lectura.
