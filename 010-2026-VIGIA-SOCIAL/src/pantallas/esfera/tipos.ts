@@ -74,6 +74,8 @@ export interface Forma {
   readonly giro: number;
   /** 0 suelta, 1 recogida. Sin el campo, suelta. */
   readonly recogida?: number;
+  /** 0 la superficie sigue a `s`, con sus puntas; 1 lisa y tenue. Sin el campo, 0. */
+  readonly liso?: number;
 }
 
 /** Lo único del contexto 2D que usa el pintor. */

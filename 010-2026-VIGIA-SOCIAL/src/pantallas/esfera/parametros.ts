@@ -15,9 +15,24 @@ export const CUADROS_POR_SEGUNDO = 60;
 
 export const S_CALMA = 0;
 export const S_ALERTA = 0.85;
-export const S_ORIENTA = 0.16;
-/** El boceto usa 0,55; con las puntas de esta fórmula se veía como alarma. */
-export const S_TROPIEZO = 0.3;
+export const S_ORIENTA = 0.3;
+export const S_TROPIEZO = 0.55;
+/**
+ * «Liso»: la esfera de «orienta» y «tropiezo» como la dibuja BOCETO-4-ENTRADA. Sin puntas ni perspectiva, con un
+ * rizo leve, menos puntos, más pequeños y tenues. Medidas en píxeles CSS, como en el boceto.
+ */
+export const SUAVIZADO_LISO = 0.1;
+export const LISO_PARTICULAS = 1600;
+export const LISO_RIZO_BASE = 0.05;
+export const LISO_RIZO_POR_S = 0.12;
+export const LISO_RIZO_FRECUENCIA = 1.6;
+export const LISO_RIZO_FRECUENCIA_POR_S = 2;
+export const LISO_LADO_BASE = 0.7;
+export const LISO_LADO_POR_CERCANIA = 1.3;
+export const LISO_OPACIDAD_BASE = 0.18;
+export const LISO_OPACIDAD_POR_CERCANIA = 0.82;
+/** Escalones de color entre la paleta de siempre y la del boceto. */
+export const LISO_PASOS = 9;
 /** Recogida del todo, el radio de los puntos se encoge en esta fracción. */
 export const RECOGIDA_RADIO = 0.28;
 export const SUAVIZADO_RECOGIDA = 0.06;

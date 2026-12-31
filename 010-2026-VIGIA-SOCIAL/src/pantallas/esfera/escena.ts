@@ -21,7 +21,7 @@ function prepararDibujo(contexto: ContextoPintor, azar: Azar) {
   const paleta = crearPaleta();
   return (medidas: Medidas, animacion: Animacion, cuantos: number) => {
     calcularPuntos(nube, animacion, medidas, cuantos, puntos);
-    pintar(contexto, { medidas, paleta, s: animacion.s, habla: animacion.habla, puntos });
+    pintar(contexto, { medidas, paleta, s: animacion.s, habla: animacion.habla, liso: animacion.liso, puntos });
   };
 }
 

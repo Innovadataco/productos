@@ -14,6 +14,7 @@ import {
   S_TROPIEZO,
   SUAVIZADO_FORMA,
   SUAVIZADO_GIRO,
+  SUAVIZADO_LISO,
   SUAVIZADO_RECOGIDA,
   SUAVIZADO_S,
 } from "./parametros";
@@ -33,16 +34,21 @@ export interface Animacion extends Forma {
   readonly velocidad: number;
   readonly recogida: number;
   readonly metaRecogida: number;
+  readonly liso: number;
+  readonly metaLiso: number;
 }
 
 export function crearAnimacion(): Animacion {
-  return { estado: "calma", metaS: S_CALMA, velocidad: GIRO_BASE, s: S_CALMA, habla: 0, forma: 0, t: 0, giro: 0, recogida: 0, metaRecogida: 0 };
+  return { estado: "calma", metaS: S_CALMA, velocidad: GIRO_BASE, s: S_CALMA, habla: 0, forma: 0, t: 0, giro: 0, recogida: 0, metaRecogida: 0, liso: 0, metaLiso: 0 };
 }
 
 export function cambiarEstado(anterior: Animacion, estado: EstadoEsfera, aspecto: AspectoEsfera = {}): Animacion {
-  const calma = METAS_DE_TONO[aspecto.tono ?? "reposo"];
-  const metas = { calma, alerta: S_ALERTA, pensando: anterior.metaS } as const;
-  return { ...anterior, estado, metaS: metas[estado], metaRecogida: aspecto.recogida ? 1 : 0 };
+  const tono = aspecto.tono ?? "reposo";
+  const metas = { calma: METAS_DE_TONO[tono], alerta: S_ALERTA, pensando: anterior.metaS } as const;
+  // Los tonos de entrada van lisos; «pensando» sigue como venía y la alerta recupera sus puntas.
+  const lisas = { calma: tono === "reposo" ? 0 : 1, alerta: 0, pensando: anterior.metaLiso } as const;
+  const metaRecogida = aspecto.recogida ? 1 : 0;
+  return { ...anterior, estado, metaS: metas[estado], metaLiso: lisas[estado], metaRecogida };
 }
 
 export function avanzar(anterior: Animacion, dt: number): Animacion {
@@ -62,6 +68,7 @@ export function avanzar(anterior: Animacion, dt: number): Animacion {
     velocidad,
     forma: acercar(anterior.forma, 1, SUAVIZADO_FORMA),
     recogida: acercar(anterior.recogida, anterior.metaRecogida, SUAVIZADO_RECOGIDA),
+    liso: acercar(anterior.liso, anterior.metaLiso, SUAVIZADO_LISO),
     habla: anterior.estado === "pensando" ? Math.max(apagada, sostenida) : apagada,
     giro: anterior.giro + velocidad * cuadros,
   };
@@ -76,6 +83,7 @@ export function estadoFinal(anterior: Animacion): Animacion {
     habla: anterior.estado === "pensando" ? HABLA_PENSANDO : 0,
     forma: 1,
     recogida: anterior.metaRecogida,
+    liso: anterior.metaLiso,
     t: 0,
     giro: 0,
   };

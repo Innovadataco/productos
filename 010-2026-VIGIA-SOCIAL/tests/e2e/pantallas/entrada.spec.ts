@@ -95,6 +95,16 @@ function cortes(page: Page) {
         return fueraDeSuCaja || caja.left < 0 || caja.right > raiz.clientWidth || caja.top + area.scrollTop < 0;
       })
       .map((el) => `${el.tagName}: ${el.textContent}`);
+    // Una palabra repartida en dos renglones también es un corte.
+    for (const el of area.querySelectorAll("h1, p, button")) {
+      const nodo = el.firstChild as Text;
+      for (const palabra of nodo.data.matchAll(/\S+/g)) {
+        const rango = document.createRange();
+        rango.setStart(nodo, palabra.index);
+        rango.setEnd(nodo, palabra.index + palabra[0].length);
+        if (new Set([...rango.getClientRects()].map((r) => Math.round(r.top))).size > 1) malos.push(`partida: ${palabra[0]}`);
+      }
+    }
     const horizontal = Math.max(raiz.scrollWidth - raiz.clientWidth, area.scrollWidth - area.clientWidth);
     return { horizontal, malos };
   });

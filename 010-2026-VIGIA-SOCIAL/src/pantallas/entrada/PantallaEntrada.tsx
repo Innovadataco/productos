@@ -4,8 +4,10 @@ import { useEffect, useId, useRef } from "react";
 import { BotonPausa, usePausa } from "../esfera/BotonPausa";
 import { Esfera } from "../esfera/Esfera";
 import { Botones } from "./Botones";
+import { useCandado } from "./candado";
 import type { AccionesEntrada, EstadoEntrada, PropsPantallaEntrada } from "./contrato";
 import { type Accion, calcularVista } from "./vista";
+import { useVelo } from "./velo";
 import estilos from "./entrada.module.css";
 
 /**
@@ -44,6 +46,13 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
   const idTexto = useId();
   const vista = calcularVista(estado, equipo);
   const titulo = useFocoEnElTitulo(estado.tipo, vista.esperando);
+  const { area, bloque, velado } = useVelo();
+  const tomar = useCandado(estado);
+  const tocar = (accion: Accion) => {
+    // Solo estas dos abren la ventana del sistema.
+    if ((accion.tipo === "registrar" || accion.tipo === "entrar") && !tomar()) return;
+    hacer(accion, acciones);
+  };
   // PENDIENTE: pasar `quieta={pausada}` a <Esfera> cuando exista esa propiedad (la construye el 7a).
   const [pausada, setPausada] = usePausa();
 
@@ -52,24 +61,26 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
       <Esfera estado={vista.esperando ? "pensando" : "calma"} tono={vista.tono} recogida={vista.recogida} />
       <BotonPausa pausada={pausada} onCambiar={setPausada} />
       {/* Solo esto se desplaza: la franja del botón queda fuera y nada pasa por debajo. */}
-      <div className={estilos.desplazable} data-desplazable="">
+      <div ref={area} className={estilos.desplazable} data-desplazable="">
         <div className={estilos.columna}>
-          {/* `key`: un título nuevo en cada pantalla repite su entrada animada. */}
-          <h1
-            key={estado.tipo}
-            ref={titulo}
-            className={estilos.titulo}
-            tabIndex={-1}
-            aria-describedby={vista.texto === null ? undefined : idTexto}
-          >
-            {vista.titulo}
-          </h1>
-          {vista.texto !== null && (
-            <p id={idTexto} className={estilos.texto}>
-              {vista.texto}
-            </p>
-          )}
-          <Botones botones={vista.botones} esperando={vista.esperando} onTocar={(accion) => hacer(accion, acciones)} />
+          <div ref={bloque} className={estilos.bloque} data-velo={velado ? "" : undefined}>
+            {/* `key`: un título nuevo en cada pantalla repite su entrada animada. */}
+            <h1
+              key={estado.tipo}
+              ref={titulo}
+              className={estilos.titulo}
+              tabIndex={-1}
+              aria-describedby={vista.texto === null ? undefined : idTexto}
+            >
+              {vista.titulo}
+            </h1>
+            {vista.texto !== null && (
+              <p id={idTexto} className={estilos.texto}>
+                {vista.texto}
+              </p>
+            )}
+            <Botones botones={vista.botones} esperando={vista.esperando} onTocar={tocar} />
+          </div>
         </div>
       </div>
     </main>

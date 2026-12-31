@@ -36,6 +36,11 @@ export type EstadoEntrada =
 
 export type DestinoEntrada = "primera" | "que_guarda" | "entrar" | "celular_perdido";
 
+/**
+ * Después de `onRegistrar` u `onEntrar` la pantalla queda con candado hasta recibir otro objeto `estado`. El padre
+ * DEBE pasar siempre uno nuevo, también si la ventana del sistema falla o se cancela (aunque diga lo mismo que antes):
+ * si no, esos botones no vuelven a responder.
+ */
 export interface AccionesEntrada {
   readonly onRegistrar: () => void;
   readonly onEntrar: () => void;

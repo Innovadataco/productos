@@ -37,9 +37,22 @@
   max-width: 30rem;
   min-height: 100%;
   margin: 0 auto;
-  padding: max(0.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
-    max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  /* Los lados van en píxeles: en rem crecerían con la letra y le quitarían sitio hasta partir palabras. */
+  padding: max(0.75rem, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   overflow-wrap: anywhere;
+}
+
+.bloque {
+  display: flex;
+  flex-direction: column;
+}
+
+/* La sombra sin desenfoque da margen al fondo sin mover nada. */
+.bloque[data-velo] {
+  border-radius: 0.75rem;
+  background: #09090d;
+  box-shadow: 0 0 0 0.75rem #09090d;
 }
 
 .titulo {
@@ -127,5 +140,34 @@
   .pantalla * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/*
+ * Colores forzados (alto contraste): los colores los pone el sistema. La esfera es adorno y se quita; los botones se
+ * distinguen por su borde, el principal por el grosor, y el foco usa el color de selección.
+ */
+@media (forced-colors: active) {
+  .pantalla canvas {
+    display: none;
+  }
+
+  .boton,
+  .principal {
+    border: 2px solid ButtonText;
+  }
+
+  .principal {
+    border-width: 4px;
+  }
+
+  .boton[aria-disabled="true"],
+  .principal[aria-disabled="true"] {
+    border-style: dashed;
+    border-color: GrayText;
+  }
+
+  .pantalla :focus-visible {
+    outline-color: Highlight;
   }
 }

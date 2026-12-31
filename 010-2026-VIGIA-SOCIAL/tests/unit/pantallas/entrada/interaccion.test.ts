@@ -135,6 +135,67 @@ describe("mientras el equipo muestra su ventana", () => {
   });
 });
 
+describe("dos toques antes de que el padre cambie el estado", () => {
+  const CON_VENTANA = [
+    ["primera", "Registrar este celular", "onRegistrar"],
+    ["entrar", "Entrar con mi cara o huella", "onEntrar"],
+  ] as const;
+
+  test.each(CON_VENTANA)("en %s, «%s» llama una sola vez, aun sin volver a pintar", (tipo, nombre, accion) => {
+    mostrar({ tipo, ...quieta });
+
+    act(() => {
+      boton(nombre).click();
+      boton(nombre).click();
+    });
+    tocar(nombre);
+
+    expect(acciones[accion]).toHaveBeenCalledTimes(1);
+  });
+
+  test("volver a pintar con el mismo estado no suelta el candado", () => {
+    const estado = { tipo: "entrar", ...quieta } as const;
+    mostrar(estado);
+    tocar("Entrar con mi cara o huella");
+
+    mostrar(estado);
+    tocar("Entrar con mi cara o huella");
+
+    expect(acciones.onEntrar).toHaveBeenCalledTimes(1);
+  });
+
+  test("un estado nuevo lo suelta, aunque diga lo mismo (falló o se canceló)", () => {
+    mostrar({ tipo: "entrar", ...quieta });
+    tocar("Entrar con mi cara o huella");
+
+    mostrar({ tipo: "entrar", ...quieta });
+    tocar("Entrar con mi cara o huella");
+
+    expect(acciones.onEntrar).toHaveBeenCalledTimes(2);
+  });
+
+  test("también lo suelta volver a un estado que ya se había visto", () => {
+    const entrar = { tipo: "entrar", ...quieta } as const;
+    mostrar(entrar);
+    tocar("Entrar con mi cara o huella");
+
+    mostrar({ tipo: "entrar", esperando: true });
+    mostrar(entrar);
+    tocar("Entrar con mi cara o huella");
+
+    expect(acciones.onEntrar).toHaveBeenCalledTimes(2);
+  });
+
+  test("no frena los botones que solo cambian de pantalla", () => {
+    mostrar({ tipo: "entrar", ...quieta });
+    tocar("Entrar con mi cara o huella");
+
+    tocar("Perdí mi celular");
+
+    expect(acciones.onIr.mock.calls).toEqual([["celular_perdido"]]);
+  });
+});
+
 describe("foco", () => {
   test.each([
     ["sin más", (nodo: ReactNode) => nodo],
