@@ -894,3 +894,45 @@ test("el aviso de red de un pedido abandonado no adelanta los siguientes", async
 
   expect(cargas.cuantas()).toBe(0);
 });
+
+describe("si el equipo se durmió con la página a la vista más de 2 horas", () => {
+  // El reloj avanza y ningún temporizador ha corrido todavía.
+  const dormir = () => void (ahora += DATOS_SIN_NOTICIAS_MS);
+
+  test("un pedido que falla al despertar no deja los datos viejos", async () => {
+    abrir(ALERTA);
+    dormir();
+    volvioLaRed();
+    await cargas.contestar(SIN_RED);
+
+    expect(estado()).not.toHaveProperty("datos");
+    expect(estado()).toMatchObject({ tipo: "error", operacion: "cargar", sinConexion: true });
+  });
+
+  test("una pregunta que falla justo al cumplirse el plazo tampoco los deja", async () => {
+    abrir(ALERTA);
+    ahora += DATOS_SIN_NOTICIAS_MS - 1;
+    control.preguntar(OPCION);
+    ahora += 1;
+    await preguntas.contestar(FALLO);
+
+    expect(estado()).not.toHaveProperty("datos");
+  });
+
+  test("tocar una pregunta no los enseña: primero se vuelve a cargar", () => {
+    abrir(ALERTA);
+    dormir();
+    control.preguntar(OPCION);
+
+    expect([estado(), pedidas, cargas.cuantas()]).toEqual([{ tipo: "cargando" }, [], 1]);
+  });
+});
+
+test("al volver con «Atrás» sin red tampoco queda la hora de lo último", async () => {
+  abrir(ALERTA);
+  congelada();
+  restaurada();
+  await cargas.contestar(SIN_RED);
+
+  expect(estado()).toEqual({ tipo: "error", operacion: "cargar", sinConexion: true });
+});

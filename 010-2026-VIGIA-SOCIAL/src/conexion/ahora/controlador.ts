@@ -134,6 +134,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     return ms < -AJUSTE_DE_HORA_MS ? Infinity : Math.max(ms, 0);
   };
   const alDia = (datos: DatosAhora) => envejecer(datos, transcurrido(ultimaNoticia));
+  const vencidos = () => transcurrido(ultimaNoticia) >= DATOS_SIN_NOTICIAS_MS;
   const aplicar = (orden: number, desde: number, carga: CargaAhora) => {
     aplicado = orden;
     ultimaNoticia = desde;
@@ -154,7 +155,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     const { estado } = situacion;
     const datos = datosDe(estado);
     const sinNoticias = transcurrido(ultimaNoticia);
-    if (datos && sinNoticias >= DATOS_SIN_NOTICIAS_MS) ponerEstado(errorSinDatos(sinRed));
+    if (datos && vencidos()) ponerEstado(errorSinDatos(sinRed));
     else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
     else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "ultima" in estado) ponerEstado(errorSinDatos(sinRed));
     programarVencimiento();
@@ -182,7 +183,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   });
   const alCargarMal = (estado: EstadoAhora, pedida: boolean, sinConexion: boolean): EstadoAhora => {
     const antes = datosDe(estado);
-    const datos = antes && alDia(antes);
+    // Puede fallar antes de que corra el vencimiento, si el equipo se durmió.
+    const datos = antes && !vencidos() ? alDia(antes) : undefined;
     if (datos && conPregunta(estado)) return conDatos(estado, datos);
     // El mismo fallo de fondo no se vuelve a anunciar. El que se pidió, sí.
     const igual = estado.tipo === "error" && estado.operacion === "cargar" && !!estado.sinConexion === sinConexion;
@@ -267,6 +269,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   function soltarLoDeAntes(): void {
     enCurso = null;
     descartados = ordenes;
+    ultima = null;
   }
 
   /** Se sueltan los datos antes de que el navegador guarde la página: al volver no se ven ni un instante. */
@@ -292,6 +295,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   async function preguntar(pregunta: PreguntaAhora): Promise<void> {
     const datos = situacion.tipo === "dentro" ? datosDe(situacion.estado) : undefined;
     if (!datos) return;
+    if (vencidos()) return volverDeCero();
     const orden = (ordenes += 1);
     const desde = reloj.ahora();
     ponerEstado({ tipo: "pensando", pregunta, datos: alDia(datos) });
@@ -305,6 +309,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     const actuales = datosDe(situacion.estado);
     if (traida.tipo === "fallo") {
       // Sin datos a la vista no hay dónde contarlo: siguen «cargando» o «sin datos».
+      if (vencidos()) return envejecerLoVisto();
       return actuales && ponerEstado({ tipo: "error", operacion: "preguntar", pregunta, datos: alDia(actuales) });
     }
     // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta.
