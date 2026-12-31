@@ -1,0 +1,91 @@
+/** Almacén de lectura en memoria, con las reglas que la base tendrá que cumplir (`contratoDelAlmacen`). */
+import { ErrorTurnoPerdido, type Almacen, type ClaveDePublicacion, type FilaCifrada, type LotePagina } from "@/lectura/almacen";
+import { estadoInicial } from "@/lectura/recorrido";
+import type { EstadoFuente, Fuente, RegistroTerceros } from "@/lectura/tipos";
+import type { AlmacenDePrueba } from "./contrato-almacen";
+
+interface Datos {
+  readonly filas: readonly FilaCifrada[];
+  readonly terceros: readonly RegistroTerceros[];
+  readonly cifras: LotePagina["cifras"];
+  /** Huella en hexadecimal y hasta cuándo vale. */
+  readonly huellas: ReadonlyMap<string, Date>;
+  readonly estados: ReadonlyMap<Fuente, EstadoFuente>;
+}
+
+const VACIO: Datos = { filas: [], terceros: [], cifras: [], huellas: new Map(), estados: new Map() };
+
+const vigente = (d: Datos, huella: Buffer, ahora: Date) => (d.huellas.get(huella.toString("hex")) ?? ahora) > ahora;
+
+function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
+  let d = antes;
+  const idsDeFila = new Set(d.filas.map((f) => f.id));
+  for (const n of lote.nuevas) {
+    if (d.filas.some((f) => f.xId === n.fila.xId) || vigente(d, n.huella, ahora)) continue;
+    if (idsDeFila.has(n.fila.id)) throw new Error("uuid de fila repetido");
+    idsDeFila.add(n.fila.id);
+    d = {
+      ...d,
+      filas: [...d.filas, n.fila],
+      terceros: n.terceros ? [...d.terceros, n.terceros] : d.terceros,
+      huellas: new Map(d.huellas).set(n.huella.toString("hex"), n.huellaVenceEn),
+    };
+  }
+  const guardadas = new Set(d.filas.map((f) => f.xId));
+  return {
+    ...d,
+    cifras: [...d.cifras, ...lote.cifras.filter((c) => guardadas.has(c.xId))],
+    estados: new Map(d.estados).set(lote.estado.fuente, structuredClone(lote.estado)),
+  };
+}
+
+export function crearAlmacenMemoria({ ahora, turnoMs }: { readonly ahora: () => Date; readonly turnoMs: number }) {
+  let datos = VACIO;
+  let turno: { readonly id: string; readonly hasta: number } | null = null;
+  const darTurno = (id: string) => void (turno = { id, hasta: ahora().getTime() + turnoMs });
+
+  const almacen: Almacen = {
+    async tomarTurno(id) {
+      if (turno !== null && turno.hasta > ahora().getTime()) return false;
+      darTurno(id);
+      return true;
+    },
+    async soltarTurno(id) {
+      if (turno?.id === id) turno = null;
+    },
+    leerEstado: async (fuente) => structuredClone(datos.estados.get(fuente) ?? estadoInicial(fuente)),
+    async consultar(claves) {
+      const ids = (cumple: (c: ClaveDePublicacion) => boolean) => new Set(claves.filter(cumple).map((c) => c.xId));
+      return {
+        presentes: ids((c) => datos.filas.some((f) => f.xId === c.xId)),
+        conHuella: ids((c) => vigente(datos, c.huella, ahora())),
+      };
+    },
+    async guardarPagina(id, lote) {
+      if (turno?.id !== id) throw new ErrorTurnoPerdido();
+      datos = aplicar(datos, lote, ahora());
+      darTurno(id);
+    },
+  };
+
+  const prueba: AlmacenDePrueba = {
+    almacen,
+    volcar: async () => structuredClone({ filas: datos.filas, terceros: datos.terceros, cifras: datos.cifras }),
+    async olvidar({ xId, huella }, venceEn) {
+      datos = {
+        ...datos,
+        filas: datos.filas.filter((f) => f.xId !== xId),
+        terceros: datos.terceros.filter((t) => t.xId !== xId),
+        cifras: datos.cifras.filter((c) => c.xId !== xId),
+        huellas: new Map(datos.huellas).set(huella.toString("hex"), venceEn),
+      };
+    },
+  };
+
+  return {
+    ...prueba,
+    reponerEstado: async (e: EstadoFuente) => void (datos = { ...datos, estados: new Map(datos.estados).set(e.fuente, e) }),
+    borrarTercerosVencidos: async () =>
+      void (datos = { ...datos, terceros: datos.terceros.filter((t) => t.venceEn > ahora()) }),
+  };
+}

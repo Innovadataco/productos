@@ -143,7 +143,7 @@ describe("sin presupuesto para la historia", () => {
   });
 
   test("el sondeo tampoco pide historia", () => {
-    expect(iniciarSondeo(fuenteCon("propias"), AHORA, sin).desde).toEqual({ tipo: "fecha", fecha: AHORA });
+    expect(iniciarSondeo(fuenteCon("propias"), AHORA, sin).desde).toEqual({ tipo: "fecha", fecha: hace(MINUTO) });
   });
 
   test("las menciones se leen igual", () => {

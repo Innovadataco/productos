@@ -1,0 +1,68 @@
+/**
+ * X de mentira para pruebas largas: sirve menciones y publicaciones propias de una lista, paginando según lo
+ * que se le pida. Como `x-simulado`, rechaza todo destino que no conozca. Datos inventados.
+ */
+export interface Entrada {
+  readonly id: string;
+  readonly autorId: string;
+  readonly creadaEn: Date;
+  readonly texto: string;
+  readonly conversacionId?: string;
+  readonly respondeA?: string;
+  readonly republica?: string;
+}
+
+export interface Cronologias {
+  readonly menciones: readonly Entrada[];
+  readonly propias: readonly Entrada[];
+}
+
+export type Desvio = (n: number, url: URL) => Response | undefined | Promise<Response | undefined>;
+
+const RUTA = /^\/2\/users\/7\/(tweets|mentions)$/;
+const METRICAS = { impression_count: 5, like_count: 4, retweet_count: 3, quote_count: 2, reply_count: 1 };
+
+const cruda = (e: Entrada) => ({
+  id: e.id,
+  author_id: e.autorId,
+  created_at: e.creadaEn.toISOString(),
+  text: e.texto,
+  conversation_id: e.conversacionId ?? e.id,
+  ...(e.respondeA === undefined ? {} : { referenced_tweets: [{ type: "replied_to", id: e.respondeA }] }),
+  ...(e.republica === undefined ? {} : { referenced_tweets: [{ type: "retweeted", id: e.republica }] }),
+  public_metrics: METRICAS,
+});
+
+function pagina(todas: readonly Entrada[], q: URLSearchParams): Response {
+  const desde = q.get("since_id");
+  const inicio = q.get("start_time");
+  const validas = todas
+    .filter((e) => desde === null || BigInt(e.id) > BigInt(desde))
+    .filter((e) => inicio === null || e.creadaEn >= new Date(inicio))
+    .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1));
+  const salto = Number(q.get("pagination_token")?.slice(1) ?? 0);
+  const trozo = validas.slice(salto, salto + Number(q.get("max_results")));
+  const hasta = salto + trozo.length;
+  const meta = {
+    result_count: trozo.length,
+    ...(trozo[0] ? { newest_id: trozo[0].id } : {}),
+    ...(hasta < validas.length ? { next_token: `p${hasta}` } : {}),
+  };
+  return new Response(JSON.stringify({ data: trozo.map(cruda), meta }), { status: 200 });
+}
+
+export function crearXCronologia(datos: Cronologias) {
+  const peticiones: URL[] = [];
+  let desvio: Desvio = () => undefined;
+  const fetch = (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
+    const url = new URL(String(entrada));
+    const fuente = RUTA.exec(url.pathname)?.[1];
+    if (url.origin !== "https://api.x.com" || !fuente || (opciones.method ?? "GET") !== "GET") {
+      throw new Error("X de mentira: petición no permitida");
+    }
+    peticiones.push(url);
+    const propio = await desvio(peticiones.length, url);
+    return propio ?? pagina(fuente === "mentions" ? datos.menciones : datos.propias, url.searchParams);
+  }) as typeof globalThis.fetch;
+  return { fetch, peticiones, desviar: (d: Desvio) => void (desvio = d) };
+}

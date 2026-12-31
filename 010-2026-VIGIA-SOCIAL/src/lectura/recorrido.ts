@@ -43,8 +43,9 @@ const seQuedoAtras = (e: EstadoFuente, ahora: Date, a: AjustesLectura): boolean 
 function desdeDonde(e: EstadoFuente, ahora: Date, a: AjustesRecorrido): Desde {
   if (e.marca !== null && !seQuedoAtras(e, ahora, a)) return { tipo: "id", id: e.marca };
   if (e.fuente === "menciones") return { tipo: "fecha", fecha: inicioDeVentana(ahora, a) };
-  // Sin presupuesto para la historia, solo lo nuevo.
-  const sinMarca = e.marcaEn ?? (a.maximoPrimeraLectura === 0 ? ahora : INICIO_HISTORIA);
+  // Sin presupuesto para la historia, solo lo nuevo. Desde un minuto antes: X puede rechazar un `start_time`
+  // igual a ahora, por no ser anterior al final que pone por omisión (por verificar).
+  const sinMarca = e.marcaEn ?? (a.maximoPrimeraLectura === 0 ? new Date(ahora.getTime() - MINUTO_MS) : INICIO_HISTORIA);
   return { tipo: "fecha", fecha: sinMarca };
 }
 
