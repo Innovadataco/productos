@@ -1,0 +1,44 @@
+/** Constantes de la esfera, tomadas del boceto de referencia (sin mapa, balance ni panel). */
+export const PARTICULAS = 3000;
+export const PARTICULAS_REDUCIDAS = 1200;
+/** Paso con que se recorre la espiral. Es primo con `PARTICULAS`: cualquier prefijo cubre la esfera. */
+export const PASO_PERMUTACION = 7919;
+export const ANGULO_DORADO = 2.399963;
+
+/** Promedio entre cuadros a partir del cual (estrictamente) se baja de partículas. */
+export const LIMITE_CUADRO_MS = 20;
+export const CUADROS_PROMEDIO = 30;
+export const MUESTRA_MAXIMA_MS = 100;
+export const DT_MAXIMO_S = 0.05;
+/** Ritmo en que se calibraron los suavizados del boceto. */
+export const CUADROS_POR_SEGUNDO = 60;
+
+export const S_CALMA = 0;
+export const S_ALERTA = 0.85;
+export const SUAVIZADO_S = 0.045;
+export const SUAVIZADO_FORMA = 0.05;
+export const DECAIMIENTO_HABLA = 0.965;
+export const HABLA_PENSANDO = 0.45;
+export const HABLA_PENSANDO_AMPLITUD = 0.35;
+export const HABLA_PENSANDO_FRECUENCIA = 5;
+/** Giro en radianes por cuadro de referencia: base, extra con `s` en 1 y suavizado. */
+export const GIRO_BASE = 0.004;
+export const GIRO_POR_S = 0.006;
+export const SUAVIZADO_GIRO = 0.03;
+
+export const DENSIDAD_MAXIMA = 2;
+export const ANCHO_MAXIMO_RADIO = 480;
+export const RADIO_POR_ANCHO = 0.33;
+export const RADIO_POR_ALTO = 0.17;
+export const CENTRO_POR_ALTO = 0.285;
+
+export const CAMARA = 2.9;
+export const PERSPECTIVA = 0.8;
+export const PROFUNDIDAD_MAXIMA = 3.4;
+export const OPACIDAD_BASE = 0.6;
+export const OPACIDAD_MINIMA = 0.16;
+export const LADO_BASE = 0.9;
+export const LADO_POR_ESCALA = 1.5;
+export const RADIO_REFERENCIA = 125;
+export const TONOS = 8;
+export const PASOS_COLOR = 33;
