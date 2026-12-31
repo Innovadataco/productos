@@ -18,6 +18,8 @@ export const AUSENCIA_MS = 30 * 60_000;
 export const DATOS_SIN_NOTICIAS_MS = 2 * 60 * 60_000;
 /** Pasado un día, la hora sola ya no dice cuándo fue. */
 export const HORA_SIN_NOTICIAS_MS = 24 * 60 * 60_000;
+/** Cada cuánto se comprueba que el equipo sigue despierto y que lo que se ve no ha vencido. */
+export const PULSO_MS = 1000;
 /** Los equipos corrigen su hora unos segundos por su cuenta: hasta aquí, no es un reloj atrasado. */
 export const AJUSTE_DE_HORA_MS = 5000;
 /** Cuánto se espera tras uno, dos, tres o más fallos seguidos. */
@@ -100,7 +102,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   /** La red volvió con un pedido colgado: si ese falla, se pide otra vez sin esperar. */
   let volvioLaRed = false;
   let cancelar = () => {};
-  let cancelarVencimiento = () => {};
+  let cancelarLatido = () => {};
   /** La carga en curso. Una abandonada ya no cambia nada, salvo que diga que no hay sesión. */
   let enCurso: { readonly orden: number; readonly desde: number } | null = null;
   /** Los pedidos se numeran al salir: uno anterior al último aplicado trae cifras más viejas. */
@@ -110,8 +112,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   let descartados = 0;
   let congelada = false;
   let activo = false;
-  /** Desde cuándo está oculta la página. */
-  let ocultaDesde: number | null = null;
+  /** La última vez que se supo que la página estaba a la vista y el equipo despierto. */
+  let despierto = reloj.ahora();
   const oyentes = new Set<() => void>();
 
   const poner = (nueva: Situacion) => {
@@ -123,7 +125,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   };
   const alQuedarFuera = () => {
     cancelar();
-    cancelarVencimiento();
+    cancelarLatido();
     ultima = null;
     poner({ tipo: "fuera" });
   };
@@ -158,22 +160,21 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     if (datos && vencidos()) ponerEstado(errorSinDatos(sinRed));
     else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
     else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "ultima" in estado) ponerEstado(errorSinDatos(sinRed));
-    programarVencimiento();
+    latir();
   }
 
-  /** Lo que se muestra vence por su cuenta, haya o no un pedido en camino. */
-  function programarVencimiento(): void {
-    cancelarVencimiento();
+  /**
+   * Mientras la página está a la vista, revisa cada segundo. Lo que se muestra vence por su cuenta, haya o no un pedido
+   * en camino. Y si entre dos latidos pasó media hora, el equipo se durmió: dormido, los temporizadores no avanzan.
+   */
+  function latir(): void {
+    cancelarLatido();
     if (!activo || situacion.tipo !== "dentro" || !visibilidad.visible()) return;
     const sinNoticias = transcurrido(ultimaNoticia);
     const proximo = VENCIMIENTOS_MS.find((tope) => tope > sinNoticias);
-    if (proximo === undefined) return;
-    const previsto = ultimaNoticia + proximo;
-    // `previsto` es futuro: si el temporizador se adelanta, se reprograma. Por eso no se mide con `fueLarga`.
-    const seDurmio = () => reloj.ahora() - previsto >= AUSENCIA_MS;
-    // Dormido, el temporizador no avanza: se revisa cada minuto para no tardar más al despertar.
-    const espera = Math.min(proximo - sinNoticias, CADA_MS);
-    cancelarVencimiento = reloj.programar(espera, () => (seDurmio() ? volverDeCero() : envejecerLoVisto()));
+    const espera = proximo === undefined ? PULSO_MS : Math.min(proximo - sinNoticias, PULSO_MS);
+    despierto = reloj.ahora();
+    cancelarLatido = reloj.programar(espera, () => (huboAusencia() ? volverDeCero() : envejecerLoVisto()));
   }
   const errorSinDatos = (sinConexion: boolean): EstadoAhora => ({
     tipo: "error",
@@ -195,9 +196,16 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   };
 
   const fueLarga = (desde: number) => transcurrido(desde) >= AUSENCIA_MS;
+  /** Oculta o dormida, da igual. Quien pregunta y recibe que sí, borra lo que se ve antes de seguir. */
+  function huboAusencia(): boolean {
+    const larga = fueLarga(despierto);
+    despierto = reloj.ahora();
+    return larga;
+  }
   /** Tras media hora sin nadie la sesión ya venció o está por vencer: primero se pregunta, después se enseña. */
   function volverDeCero(): void {
     ponerEstado({ tipo: "cargando" });
+    latir();
     // Oculta o desmontada, se pide al volver.
     if (activo && visibilidad.visible()) void cargar();
   }
@@ -222,7 +230,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       sinRed = !!traida.sinConexion;
     } else fallos = 0;
     programar();
-    programarVencimiento();
+    latir();
     // Ya se aplicó algo más nuevo: ni su contenido ni su fallo dicen nada.
     if (mia.orden < aplicado) return;
     if (traida.tipo === "fallo") {
@@ -233,37 +241,38 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     }
     aplicar(mia.orden, mia.desde, traida.carga);
     ponerEstado(alCargarBien(estado, vigente(traida.carga)));
-    programarVencimiento();
+    latir();
+  }
+
+  function actualizar(): void {
+    if (huboAusencia()) volverDeCero();
+    else void cargar();
   }
 
   function programar(): void {
     cancelar();
     if (!activo || situacion.tipo !== "dentro" || !visibilidad.visible()) return;
-    const desde = reloj.ahora();
     const espera = ESPERAS_MS[Math.min(Math.max(fallos - 1, 0), ESPERAS_MS.length - 1)]!;
-    cancelar = reloj.programar(espera, () => (fueLarga(desde) ? volverDeCero() : void cargar()));
+    cancelar = reloj.programar(espera, actualizar);
   }
 
   function alCambiarVisibilidad(): void {
     if (!visibilidad.visible()) {
-      ocultaDesde ??= reloj.ahora();
-      cancelarVencimiento();
+      // `despierto` queda en el último latido: desde ahí se cuenta la ausencia.
+      cancelarLatido();
       return cancelar();
     }
-    const desde = ocultaDesde;
-    ocultaDesde = null;
     if (situacion.tipo === "fuera") return;
     // Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento.
     if (enCurso && transcurrido(enCurso.desde) > PLAZO_MS) enCurso = null;
-    // Con el reloj atrasado no se sabe de cuándo es lo que se ve.
-    if ((desde !== null && fueLarga(desde)) || transcurrido(ultimaNoticia) === Infinity) return volverDeCero();
+    if (huboAusencia()) return volverDeCero();
     envejecerLoVisto();
     void cargar();
   }
 
   function alVolverLaRed(): void {
     volvioLaRed = enCurso !== null;
-    if (visibilidad.visible()) void cargar();
+    if (visibilidad.visible()) actualizar();
   }
 
   function soltarLoDeAntes(): void {
@@ -278,7 +287,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     congelada = true;
     soltarLoDeAntes();
     cancelar();
-    cancelarVencimiento();
+    cancelarLatido();
     ponerEstado({ tipo: "cargando" });
   }
 
@@ -288,14 +297,13 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     // Si se congeló, lo de antes ya se soltó, y lo que esté en camino es de ahora.
     if (!congelada) soltarLoDeAntes();
     congelada = false;
-    ocultaDesde = null;
     volverDeCero();
   }
 
   async function preguntar(pregunta: PreguntaAhora): Promise<void> {
     const datos = situacion.tipo === "dentro" ? datosDe(situacion.estado) : undefined;
     if (!datos) return;
-    if (vencidos()) return volverDeCero();
+    if (huboAusencia() || vencidos()) return volverDeCero();
     const orden = (ordenes += 1);
     const desde = reloj.ahora();
     ponerEstado({ tipo: "pensando", pregunta, datos: alDia(datos) });
@@ -316,7 +324,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     if (orden < aplicado) return actuales && ponerEstado({ tipo: "listo", datos: alDia(actuales), respuesta: traida.respuesta });
     aplicar(orden, desde, traida.carga);
     ponerEstado(listo(vigente(traida.carga), traida.respuesta));
-    programarVencimiento();
+    latir();
     if (!enCurso) programar();
   }
 
@@ -328,8 +336,6 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     },
     iniciar() {
       activo = true;
-      // Abierta en segundo plano: nadie avisó que se ocultó.
-      if (!visibilidad.visible()) ocultaDesde ??= reloj.ahora();
       const soltar = [
         ventana.alCongelar(alCongelar),
         ventana.alRestaurar(alRestaurar),
@@ -337,13 +343,14 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
         visibilidad.alCambiar(alCambiarVisibilidad),
       ];
       programar();
+      if (huboAusencia()) volverDeCero();
       // Desmontada mientras cargaba: nadie lo pidió.
       if (situacion.tipo === "dentro" && situacion.estado.tipo === "cargando" && visibilidad.visible()) void cargar();
-      programarVencimiento();
+      latir();
       return () => {
         activo = false;
         cancelar();
-        cancelarVencimiento();
+        cancelarLatido();
         for (const uno of soltar) uno();
       };
     },
@@ -352,6 +359,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       if (situacion.tipo !== "dentro") return;
       const { estado } = situacion;
       if (estado.tipo !== "error") return;
+      if (huboAusencia()) return volverDeCero();
       if (estado.operacion === "preguntar") return void preguntar(estado.pregunta);
       ponerEstado(
         estado.datos

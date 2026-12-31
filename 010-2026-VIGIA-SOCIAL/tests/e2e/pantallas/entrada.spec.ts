@@ -8,7 +8,7 @@ import { type Parametros, VARIANTES } from "../../../src/app/vitrina/entrada/esc
 const ALTO_DE_BOTON = 52;
 const LADO_MINIMO = 44;
 const GROSOR_DE_FOCO = 3;
-/** La de las pantallas aprobadas. */
+/** La que se ve con el título ya en su sitio. */
 const DISTANCIA_TITULO_BOTONES = 20;
 const ANCHOS = [375, 320] as const;
 const ALTO = 812;

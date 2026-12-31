@@ -12,6 +12,8 @@ const CUADRO_FLUIDO_MS = 20;
 const CUADROS_PARA_MEDIR = 120;
 const PUNTOS_LIGERA = 1200;
 const RECTANGULOS_DE_FONDO = 2;
+/** Una pregunta y la pausa. */
+const TOQUES = 2;
 /** Lo que una persona siente como inmediato. */
 const RESPUESTA_MAXIMA_MS = 200;
 
@@ -79,7 +81,7 @@ test(`frenado ${FRENO} veces, la esfera va fluida o se aligera sola, y los boton
   await page.getByRole("button", { name: "¿A qué hora hablaron más?" }).click();
   await expect(page.locator("[data-respuesta]")).toBeVisible();
   await page.getByRole("button", { name: "Pausar animación" }).click();
-  await expect.poll(async () => (await leer(page)).toques).toBeGreaterThanOrEqual(1);
+  await expect.poll(async () => (await leer(page)).toques).toBeGreaterThanOrEqual(TOQUES);
   const { peorToque } = await leer(page);
   expect(peorToque).toBeLessThan(RESPUESTA_MAXIMA_MS);
 });
