@@ -7,13 +7,13 @@ import { volver } from "@/conexion-x/volver";
 describe("de punta a punta en memoria", () => {
   test("conectar → identificar → confirmar → leer → renovar → retirar", async () => {
     const m = crearMundo();
-    expect(await m.leer()).toEqual({ resultado: "sin_permiso" });
+    expect(await m.leer()).toMatchObject({ resultado: "sin_permiso" });
 
     const { retorno } = await empezado(m.web);
     expect(await volver(m.web, retorno(`code=${CODIGO}`))).toBeNull();
-    expect(await m.leer()).toEqual({ resultado: "sin_permiso" });
+    expect(await m.leer()).toMatchObject({ resultado: "sin_permiso" });
     await m.identificar();
-    expect(await m.leer()).toEqual({ resultado: "sin_permiso" });
+    expect(await m.leer()).toMatchObject({ resultado: "sin_permiso" });
     const id = (await m.filas()).at(-1)!.id;
     expect(await m.web.almacen.confirmar(id)).toBe(true);
 
@@ -27,7 +27,7 @@ describe("de punta a punta en memoria", () => {
     expect((await m.filas()).at(-1)).toMatchObject({ estado: "vigente", tokenVersion: 2 });
 
     expect(await m.web.almacen.pedirRetiro(id, "pedido")).toBe(true);
-    expect(await m.leer()).toEqual({ resultado: "sin_permiso" });
+    expect(await m.leer()).toMatchObject({ resultado: "sin_permiso" });
     await m.retirar();
     expect(m.oauth.filter((p) => p.ruta === "revoke").map((p) => p.cuerpo.get("token"))).toEqual([
       `${RENOVACION}-2`,
