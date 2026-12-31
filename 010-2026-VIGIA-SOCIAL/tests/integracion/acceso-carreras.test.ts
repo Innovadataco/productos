@@ -272,21 +272,17 @@ describe("crear un enlace a la vez que se registra", () => {
 });
 
 describe("volverse administrador a la vez que se entra", () => {
-  // La entrada que esperó es posterior al ascenso: ya entra como administrador, con su llave de siempre.
-  test("si ascender va primero, entrar espera: cierra la sesión de antes y la nueva queda", async () => {
+  test("si ascender va primero, entrar espera y se niega: la llave ya está revocada", async () => {
     const { credencial } = await llave();
-    const antes = await sembrarSesion(migrador, { usuario: USUARIO });
-    const nueva = huellaAlAzar();
+    await sembrarSesion(migrador, { usuario: USUARIO });
     const entrada = await carrera(
       migrador,
       (tx) => tx.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${USUARIO}')`),
       "vs010_ingreso",
-      () => entrar(ingreso, entradaCon(credencial, { sesion: nueva })),
+      () => entrar(ingreso, entradaCon(credencial)),
     );
-    expect(entrada.error).toBe("");
-    const vivas = (await sesionesDeAcceso(arranque)).filter((s) => s.cerrada === null).map((s) => s.huella);
-    expect(vivas).toEqual([nueva]);
-    expect(vivas).not.toContainEqual(antes);
+    expect(entrada.error).toMatch(/V1001/);
+    expect(await sesionesVivas()).toBe(0);
   });
 
   test("si entrar va primero, ascender espera y cierra la sesión recién abierta", async () => {
@@ -299,6 +295,7 @@ describe("volverse administrador a la vez que se entra", () => {
     );
     expect(ascenso.error).toBe("");
     expect(await sesionesVivas()).toBe(0);
+    await expect(entrar(ingreso, entradaCon(credencial))).rejects.toThrow(/V1001/);
   });
 });
 

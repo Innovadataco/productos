@@ -196,8 +196,9 @@ describe("volverse administrador de IDC", () => {
   const ascender = (db: Pick<PrismaClient, "$executeRawUnsafe">) =>
     db.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${USUARIO}')`);
 
-  test("cierra sus sesiones y su enlace abierto, no los de otros ni sus llaves, y lo audita", async () => {
+  test("cierra sus sesiones y su enlace abierto y revoca sus llaves, no los de otros, y lo audita", async () => {
     const suya = await llave();
+    const ajena = await llave({ usuario: OTRO });
     const abierto = await enlace();
     const ajeno = await enlace({ usuario: OTRO });
     await sesionCon(suya.id);
@@ -205,11 +206,18 @@ describe("volverse administrador de IDC", () => {
     await ascender(migrador);
     expect(await abiertas()).toEqual([deOtro]);
     expect([await cierreDe(abierto.id), await cierreDe(ajeno.id)]).toEqual(["revocado", null]);
-    expect(await revocada(suya.id)).toBe(false);
-    expect(await acciones()).toEqual(["SESIONES_CERRADAS_POR_ADMIN"]);
+    expect([await revocada(suya.id), await revocada(ajena.id)]).toEqual([true, false]);
+    expect(await leerLlave(ingreso, suya.credencial)).toEqual([]);
+    const linea = { usuario: USUARIO, actor: null, llave: null, enlace: null };
+    expect(await auditoriaDeCuenta(arranque)).toEqual([
+      { ...linea, enlace: abierto.id, accion: "ENLACE_CERRADO_POR_ADMIN" },
+      { ...linea, accion: "LLAVES_REVOCADAS" },
+      { ...linea, accion: "SESIONES_CERRADAS_POR_ADMIN" },
+    ]);
   });
 
-  test("sin ninguna sesión viva no deja huella, y un enlace ya vencido no se marca", async () => {
+  test("sin nada vivo que cerrar no deja huella, y un enlace ya vencido no se marca", async () => {
+    await llave({ revocada: true });
     const vencido = await enlace({ creadoHace: 31 });
     await sesionCon(null, { cerrada: true });
     await sesionCon(null, { creadaHace: VIDA_MAXIMA_MIN + 1 });

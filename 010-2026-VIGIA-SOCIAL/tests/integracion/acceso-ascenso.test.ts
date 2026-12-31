@@ -18,6 +18,7 @@ import {
   registrar,
   registroPara,
   sembrarEnlace,
+  sembrarLlave,
   sesionesDeAcceso,
 } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
@@ -116,7 +117,7 @@ describe("el ascenso a la vez que un registro en curso", () => {
     expect(await cierres()).toEqual([{ cierre: "revocado" }]);
   });
 
-  test("registro primero: el ascenso espera, conserva la llave y cierra la sesión recién abierta", PLAZO, async () => {
+  test("registro primero: el ascenso espera, revoca la llave y cierra la sesión recién abierta", PLAZO, async () => {
     const { huella } = await enlace();
     let ascenso!: ReturnType<typeof desenlace<{ usuarioId: string }>>;
     await ingreso.$transaction(async (tx) => {
@@ -125,9 +126,21 @@ describe("el ascenso a la vez que un registro en curso", () => {
       expect(await hastaBloqueadaOTerminada(arranque, "vs010_migrador", ascenso)).toBe("bloqueada");
     });
     expect((await ascenso).error).toBe("");
-    expect([await cuantas("llave_acceso WHERE revocada_en IS NULL"), await sesionesVivas()]).toEqual([1, 0]);
+    expect([await cuantas("llave_acceso WHERE revocada_en IS NULL"), await sesionesVivas()]).toEqual([0, 0]);
     expect(await cierres()).toEqual([{ cierre: "usado" }]);
     expect((await auditoriaDeCuenta(arranque)).map((a) => a.accion)).toContain("SESIONES_CERRADAS_POR_ADMIN");
+  });
+});
+
+describe("registrarse de nuevo después del ascenso", () => {
+  test("el mismo equipo se registra con un enlace nuevo y el mismo identificador", async () => {
+    const vieja = await sembrarLlave(migrador, { usuario: USUARIO });
+    await conMigrador(ascender);
+
+    const { huella } = await enlace();
+    expect(await mirar(ingreso, huella)).toEqual([{ identificador: vieja.identificador, excluidas: [] }]);
+    await registrar(ingreso, registroPara(huella, { identificador: vieja.identificador }));
+    expect([await cuantas("llave_acceso"), await cuantas("llave_acceso WHERE revocada_en IS NULL")]).toEqual([2, 1]);
   });
 });
 

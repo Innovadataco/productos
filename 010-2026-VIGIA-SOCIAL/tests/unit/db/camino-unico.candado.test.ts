@@ -10,6 +10,7 @@ import {
   AUTORIZADOS_A_FIJAR_VARIABLES,
   AUTORIZADOS_DE_INGRESO,
   AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO,
+  AUTORIZADOS_DE_NOMBRAR_LA_PURGA,
   AUTORIZADOS_DE_CON_CLIENTE,
   AUTORIZADOS_DE_NOMBRAR_EL_INGRESO,
   AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR,
@@ -36,6 +37,7 @@ const PRISMA = /db\/prisma solo lo importa/;
 const PRISMA_ENTERO = /módulo completo de db\/prisma/;
 const SESION_ABRIR = /nombra vs010_sesion_abrir/;
 const INGRESO = /nombra el rol vs010_ingreso/;
+const PURGA = /nombra vs010_cuenta_purgar/;
 
 type Caso = [forma: string, ruta: string, contenido: string, motivo: RegExp];
 
@@ -158,12 +160,40 @@ describe("quién nombra las funciones de ingreso", () => {
     "vs010_llave_leer",
     "vs010_entrada_completar",
     "vs010_intento_anotar",
-    "vs010_cuenta_purgar",
   ])("%s solo en db/ingreso", (funcion) => {
     const contenido = `await db.$queryRaw\`SELECT * FROM public.${funcion}(\${a})\`;`;
     exigirUnProblema("", "src/db/sesion.ts", contenido, FUNCIONES);
     exigirUnProblema("", "src/app/x.ts", `const s = "${funcion.toUpperCase()}";`, FUNCIONES);
     expect(revisar("src/db/ingreso.ts", contenido)).toEqual([]);
+  });
+});
+
+describe("quién nombra la purga", () => {
+  const contenido = "await tx.$queryRaw`SELECT public.vs010_cuenta_purgar()`;";
+
+  test.each<Caso>([
+    ["en otro comando de cuenta", "src/comandos/cuenta/baja.ts", contenido, PURGA],
+    ["en otro purgar.ts", "src/comandos/purgar.ts", contenido, PURGA],
+    ["en src/db", "src/db/sesion.ts", contenido, PURGA],
+    ["en mayúsculas", "src/app/x.ts", 'const s = "VS010_CUENTA_PURGAR";', PURGA],
+  ])("ve %s", exigirUnProblema);
+
+  test.each(["src/db/ingreso.ts", "src/comandos/cuenta/purgar.ts"])("admite a %s", (ruta) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+
+  test.each([
+    "vs010_enlace_mirar",
+    "vs010_registro_completar",
+    "vs010_llave_leer",
+    "vs010_entrada_completar",
+    "vs010_intento_anotar",
+  ])("purgar.ts no puede nombrar %s", (funcion) => {
+    exigirUnProblema("", "src/comandos/cuenta/purgar.ts", `const s = "${funcion}";`, FUNCIONES);
+  });
+
+  test("purgar.ts no importa db/ingreso", () => {
+    exigirUnProblema("", "src/comandos/cuenta/purgar.ts", 'import { leerLlave } from "@/db/ingreso";', PUERTA);
   });
 });
 
@@ -256,6 +286,7 @@ test("las listas de autorizados son las acordadas", () => {
   expect(AUTORIZADOS_A_FIJAR_VARIABLES).toEqual(["src/db/con-cliente.ts"]);
   expect(AUTORIZADOS_DE_INGRESO).toEqual(["src/acceso/registro.ts", "src/acceso/entrada.ts", "src/acceso/fallos.ts"]);
   expect(AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO).toEqual(["src/db/ingreso.ts"]);
+  expect(AUTORIZADOS_DE_NOMBRAR_LA_PURGA).toEqual(["src/db/ingreso.ts", "src/comandos/cuenta/purgar.ts"]);
 });
 
 test("informa la línea de cada problema, en todos los archivos", () => {
