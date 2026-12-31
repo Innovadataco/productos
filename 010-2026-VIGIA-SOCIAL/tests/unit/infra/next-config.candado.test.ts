@@ -30,4 +30,8 @@ describe("next.config", () => {
   test("mantiene apagada la caché en disco de Turbopack en `next dev`", () => {
     expect(nextConfig.experimental?.turbopackFileSystemCacheForDev).toBe(false);
   });
+
+  test("Next no guarda en memoria más de 64 KB del cuerpo de un pedido", () => {
+    expect(nextConfig.experimental?.proxyClientMaxBodySize).toBe("64kb");
+  });
 });
