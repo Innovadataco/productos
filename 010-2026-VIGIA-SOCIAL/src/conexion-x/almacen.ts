@@ -101,10 +101,15 @@ export interface AlmacenWeb {
    * sin ninguna, todas. Por eso cerrar una fila no borra `confirmadaEn`.
    */
   ultima(): Promise<FilaVisible | null>;
+  /** El de esa fila, aunque no sea la que se muestra. `null`: no existe o es de otro cliente. */
+  estadoDe(id: string): Promise<EstadoFila | null>;
 }
 
-/** `no_enviado`: no se llegó a llamar a X. */
-export type ResultadoDeRetiro = "hecho" | "no_confirmado" | "no_enviado";
+/**
+ * `no_enviado`: no se llegó a llamar a X y puede salir después. `no_abre`: el sobre guardado no abre, así que no hay
+ * qué enviar; no cuenta como envío, pero pasado el plazo se abandona para no trabar la baja para siempre.
+ */
+export type ResultadoDeRetiro = "hecho" | "no_confirmado" | "no_enviado" | "no_abre";
 
 export interface AlmacenAgente {
   /** El de todo lo que entrega: la lectura exige que sus piezas sean del mismo. */

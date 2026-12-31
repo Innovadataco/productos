@@ -16,8 +16,14 @@ interface Retiro {
 }
 
 async function retirarEnX(d: DepsAgente, { app, fila }: Retiro): Promise<ResultadoDeRetiro> {
+  let tokens;
   try {
-    const tokens = abrirDeFila(d.cifrador, fila);
+    tokens = abrirDeFila(d.cifrador, fila);
+  } catch (error) {
+    d.registro.warn("no abre el permiso que había que retirar de X", { error: claseDe(error) });
+    return "no_abre";
+  }
+  try {
     const r = await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX));
     const hecho = retiroHecho(r, fila.accesoVenceEn, d.x.ahora());
     if (!hecho) d.registro.warn("X no confirmó un retiro", { error: "no confirmado" });

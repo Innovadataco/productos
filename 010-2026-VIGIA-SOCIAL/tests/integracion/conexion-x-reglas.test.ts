@@ -7,6 +7,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, fabricaEnBase, sembrarConexion, type Roles } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { bloquearConexion } from "@/conexion-x/base-comun";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
 import { CUENTA, huellas, intento, permiso, uuid } from "../unit/conexion-x/apoyo/escenario";
 
@@ -63,6 +64,64 @@ const OTRO_SOBRE = `'{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"otro"}'::j
 describe("cada regla del disparador", () => {
   let e: Escenario;
   beforeEach(async () => void (e = await escenario()));
+
+  test.each([
+    ["id", `'${uuid(77)}'`],
+    ["cliente_id", `'${CLIENTES[1].id}'`],
+    ["iniciada_por", `'${SEGUNDA}'`],
+    ["creada_en", "creada_en - interval '1 hour'"],
+    ["orden", "orden + 1"],
+  ])("«%s» no cambia", async (columna, valor) => {
+    await hasta(e, "vigente");
+    const sql = `UPDATE x_autorizacion SET ${columna} = ${valor}`;
+    expect(await rechazo("vs010_agente", sql)).toMatch(/ese dato de la autorización no cambia/);
+  });
+
+  test("sin cambiar de estado no cambia el motivo", async () => {
+    await (await hasta(e, "vigente")).web.pedirRetiro(uuid(1), "pedido");
+    const sql = "UPDATE x_autorizacion SET motivo = 'sin_saldo'";
+    expect(await rechazo("vs010_agente", sql)).toMatch(/sin cambiar de estado/);
+  });
+
+  test("una fila cerrada no se toca", async () => {
+    const { web, agente } = await hasta(e, "vigente");
+    await web.pedirRetiro(uuid(1), "pedido");
+    await agente.tomarRetiro(uuid(4));
+    await agente.terminarRetiro(uuid(4), "hecho");
+    const sql = "UPDATE x_autorizacion SET intentos = intentos + 1";
+    expect(await rechazo("vs010_agente", sql)).toMatch(/sin cambiar de estado/);
+  });
+
+  test("al confirmar no se cambia la cuenta en el mismo paso", async () => {
+    await hasta(e, "por_confirmar");
+    const fija = [`INSERT INTO x_cuenta (cliente_id, cuenta_x_id) VALUES ('${A.id}', '${CUENTA.id}')`];
+    const sql = `${CONFIRMAR}, cuenta_usuario = 'otra_inventada'`;
+    expect(await rechazo("vs010_app", sql, PRIMERA, fija)).toMatch(/no es la cuenta fija/);
+  });
+
+  test("el agente no sube la versión fuera de vigente o por retirar", async () => {
+    await hasta(e, "identificando");
+    const sql = "UPDATE x_autorizacion SET token_version = token_version + 1";
+    expect(await rechazo("vs010_agente", sql)).toMatch(/la versión del permiso/);
+  });
+
+  const nueva = (estado: string, extra: [string, string] = ["vence_en", "now() + interval '1 minute'"], quien = PRIMERA) =>
+    `INSERT INTO x_autorizacion (id, cliente_id, iniciada_por, creada_en, estado, ${extra[0]})
+     VALUES ('${uuid(88)}', '${A.id}', '${quien}', now(), '${estado}', ${extra[1]})`;
+  const permisoDeAntemano = "GRANT INSERT ON x_autorizacion TO vs010_app";
+
+  test.each([
+    ["en otro estado", nueva("identificando")],
+    ["con motivo", nueva("canjeando", ["motivo", "'pedido'"])],
+    ["con permiso", nueva("canjeando", ["permiso_sobre", OTRO_SOBRE])],
+  ])("no nace %s", async (_caso, sql) => {
+    expect(await rechazo("vs010_app", sql, PRIMERA, [permisoDeAntemano])).toMatch(/nace canjeando y sin permiso/);
+  });
+
+  test("la web solo firma con el usuario activo", async () => {
+    const sql = nueva("canjeando", undefined, SEGUNDA);
+    expect(await rechazo("vs010_app", sql)).toMatch(/solo se firma con el usuario activo/);
+  });
 
   test("solo confirma quien empezó", async () => {
     await hasta(e, "por_confirmar");
@@ -189,6 +248,18 @@ describe("la auditoría", () => {
     expect(await lineas()).toEqual([{ accion: "X_RETIRO_PEDIDO", actor: null, motivo: "sin_respuesta" }]);
   });
 
+  test("un canje vencido tampoco tiene autor", async () => {
+    const web = e.web(A.id, PRIMERA);
+    await web.guardarIntento(intento(1));
+    await web.tomarIntento(huellas(1), true);
+    await roles.arranque.$executeRawUnsafe("UPDATE x_autorizacion SET vence_en = now() - interval '1 second'");
+    await e.web(A.id, SEGUNDA).guardarIntento(intento(2));
+    expect((await lineas()).map((l) => [l.accion, l.actor, l.motivo])).toEqual([
+      ["X_CERRADA", null, "canje_incierto"],
+      ["X_REVISAR_EN_X", null, "canje_incierto"],
+    ]);
+  });
+
   test.each(["vs010_app", "vs010_agente"] as const)("%s no puede escribir una línea X_ a mano", async (rol) => {
     const acciones = ["X_CONECTADA", "X_RETIRO_PEDIDO", "X_CERRADA", "X_REVISAR_EN_X", "X_PERMISO_SOBRANTE"];
     await sinDejarRastro(roles.arranque, [], async (tx) => {
@@ -202,35 +273,36 @@ describe("la auditoría", () => {
   });
 });
 
-/** Cuántos esperan el bloqueo de la conexión de ese cliente. */
-async function esperando(): Promise<number> {
+const clave = (id: string) => `vs010:conexion-x:${id}`;
+
+/** Cuántos esperan ESE bloqueo, no cualquiera. */
+async function esperando(id: string): Promise<number> {
   const [n] = await roles.arranque.$queryRawUnsafe<Array<{ n: number }>>(
-    "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+    `SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+       AND ((classid::bigint << 32) | objid::bigint) = hashtextextended('${clave(id)}', 0)`,
   );
   return n!.n;
 }
 
-async function hastaQueEspere(): Promise<void> {
-  for (let i = 0; i < 100; i += 1) {
-    if ((await esperando()) > 0) return;
+async function hastaQueEspere(id: string): Promise<void> {
+  for (let i = 0; i < 300; i += 1) {
+    if ((await esperando(id)) > 0) return;
     await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error("nadie quedó esperando el bloqueo");
 }
 
 /** Toma el bloqueo desde otra conexión y mira que la operación se quede esperándolo. */
-async function seDetiene(operacion: () => Promise<unknown>): Promise<void> {
+async function seDetiene(operacion: () => Promise<unknown>, id: string = A.id): Promise<void> {
   let pendiente: Promise<unknown> | undefined;
   await roles.arranque.$transaction(
     async (tx) => {
-      await tx.$executeRawUnsafe(
-        `SELECT pg_advisory_xact_lock(hashtextextended('vs010:conexion-x:${A.id}', 0))`,
-      );
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtextextended('${clave(id)}', 0))`);
       pendiente = operacion();
       pendiente.catch(() => {});
-      await hastaQueEspere();
+      await hastaQueEspere(id);
     },
-    { timeout: 10_000 },
+    { timeout: 15_000 },
   );
   await pendiente;
 }
@@ -241,6 +313,11 @@ describe("el bloqueo del cliente", () => {
 
   test("empezar lo espera", async () => {
     await seDetiene(() => e.web(A.id, PRIMERA).guardarIntento(intento(1)));
+  });
+
+  test("un id escrito en mayúsculas toma el mismo bloqueo", async () => {
+    const id = "abcdefab-0000-4000-8000-000000000001";
+    await seDetiene(() => roles.agentes[0]!.$transaction((tx) => bloquearConexion(tx, id.toUpperCase())), id);
   });
 
   test("la baja del cliente también", async () => {

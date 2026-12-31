@@ -90,6 +90,19 @@ export function contratoDelAbandono(fabrica: FabricaAlmacenDeConexion): void {
       expect(await baja(m(), "no_enviado").correr()).toBe("pendiente");
     });
 
+    test.each([
+      ["antes de los 7 días sigue pendiente", A.abandonoRetiroMs - 1, "por_retirar", false],
+      ["a los 7 días se abandona, a revisar en X", A.abandonoRetiroMs, "cerrada", true],
+    ] as const)("un sobre que no abre no cuenta como enviado, y %s", async (_caso, ms, estado, revisarEnX) => {
+      await pedida();
+      m().avanzar(ms);
+      await m().ag.tomarRetiro(T(1));
+      await m().ag.terminarRetiro(T(1), "no_abre");
+      expect(await m().fila()).toMatchObject({ estado, revisarEnX, retirosEnviados: 0 });
+      // Abandonado, la baja ya no tiene nada que la trabe.
+      if (estado === "cerrada") expect(await baja(m()).correr()).toBe("nada");
+    });
+
     test("abandonado tras un envío, la baja no dice «retirada»: hay que revisar en X", async () => {
       await pedida();
       await m().ag.tomarRetiro(T(1));

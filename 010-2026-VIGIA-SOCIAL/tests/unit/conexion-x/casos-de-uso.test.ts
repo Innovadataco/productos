@@ -41,9 +41,25 @@ describe("el retorno cuando la fila ya quedó cerrada", () => {
       guardarCanje: async (): Promise<boolean> => {
         throw new Error("base caída");
       },
-      ultima: async () => {
-        const fila = await m.wa.ultima();
-        return fila && { ...fila, estado: "cerrada" as const, motivo: "canje_incierto" as const };
+      estadoDe: async () => "cerrada" as const,
+    };
+    expect(await volver(m.depsWeb(almacen), retorno(`code=${CODIGO}`))).toBe("fallo");
+    expect(m.enviados("revoke")).toHaveLength(2);
+  });
+});
+
+describe("el retorno consulta su propia fila", () => {
+  test("con una por retirar anterior, ve que la suya quedó cerrada y retira lo canjeado", async () => {
+    const m = montar({ guion: [tokenNuevo(2), revocado, revocado] });
+    await m.wa.pedirRetiro(await m.conectada(1), "pedido");
+    const { retorno } = await empezado(m.depsWeb());
+    const almacen = {
+      ...m.wa,
+      guardarCanje: async (): Promise<boolean> => {
+        // Mientras la base no contesta, el canje vence y el agente lo cierra.
+        m.avanzar(6 * 60_000);
+        await m.ag.apartarVencidas();
+        throw new Error("base caída");
       },
     };
     expect(await volver(m.depsWeb(almacen), retorno(`code=${CODIGO}`))).toBe("fallo");

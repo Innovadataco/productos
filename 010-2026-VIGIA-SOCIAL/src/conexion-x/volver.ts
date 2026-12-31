@@ -55,11 +55,11 @@ async function descartar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Pr
 /** `null`: no se puede saber. */
 async function comoQuedo(d: DepsWeb, id: string): Promise<"guardado" | "sin_guardar" | null> {
   try {
-    const fila = await d.almacen.ultima();
-    if (fila?.id !== id) return null;
-    if (fila.estado === "canjeando") return "sin_guardar";
+    // Por su id: la que se muestra puede ser otra (una por retirar anterior).
+    const estado = await d.almacen.estadoDe(id);
+    if (estado === null) return null;
     // Cerrada: el permiso no quedó, o ya se retiró; retirar otra vez es seguro.
-    return fila.estado === "cerrada" ? "sin_guardar" : "guardado";
+    return estado === "canjeando" || estado === "cerrada" ? "sin_guardar" : "guardado";
   } catch (error) {
     anotar(d, "no se pudo comprobar el canje de X", error);
     return null;

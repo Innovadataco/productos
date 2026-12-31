@@ -64,6 +64,15 @@ describe("el bloqueo y la escritura", () => {
     await expect(bloquearConexion(base().tx, "")).rejects.toThrow(/cliente/);
   });
 
+  test("la clave del bloqueo sale del uuid normalizado, no del texto que llegue", async () => {
+    const b = base();
+    const sql: string[] = [];
+    const tx = { $executeRaw: async (p: TemplateStringsArray) => sql.push(p.join("?")) } as unknown as Transaccion;
+    await bloquearConexion(tx, CLIENTE);
+    expect(sql[0]).toContain("?::uuid::text");
+    expect(b.escrito).toEqual([]);
+  });
+
   test("undefined no escribe; null escribe NULL; los valores van por parámetro", async () => {
     const b = base();
     await cambiarFila(b.tx, { id: uuid(2), estado: "vigente" }, { turno_id: null, proximo_en: undefined, intentos: 3 });
@@ -103,6 +112,8 @@ describe("la web", () => {
     expect(await porConfirmar.web.confirmar(uuid(2))).toBe(true);
     expect(await porConfirmar.web.pedirRetiro(uuid(2), "rechazada")).toBe(true);
     expect(porConfirmar.sentencias("INSERT INTO x_cuenta")).toHaveLength(1);
+    expect(await porConfirmar.web.estadoDe(uuid(2))).toBe("por_confirmar");
+    expect(await porConfirmar.web.estadoDe(uuid(9))).toBeNull();
     expect(await porConfirmar.web.ultima()).toMatchObject({ estado: "por_confirmar", cuenta: CUENTA });
   });
 });

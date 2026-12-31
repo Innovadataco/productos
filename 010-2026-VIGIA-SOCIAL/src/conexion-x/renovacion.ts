@@ -69,7 +69,6 @@ export function trasIntento(envios: number, d: DesenlaceRenovacion): TrasIntento
   return { accion: "cerrar", motivo: d.motivo, revisarEnX: d.revisarEnX || reintento };
 }
 
-/** La espera tras un rechazo: se dobla con cada uno seguido. */
 /** Lo que pida X se respeta hasta la espera máxima: un valor disparatado no deja la conexión sin renovar. */
 export function volverARenovar(minima: Date, pedida: Date | undefined, ahora: Date, a: AjustesConexion): Date {
   if (!pedida || pedida <= minima) return minima;
@@ -77,6 +76,7 @@ export function volverARenovar(minima: Date, pedida: Date | undefined, ahora: Da
   return pedida < tope ? pedida : tope;
 }
 
+/** La espera tras un rechazo: se dobla con cada uno seguido. */
 export function esperaDeRenovacion(rechazos: number, a: AjustesConexion): number {
   return Math.min(a.esperaRenovacionMs * 2 ** Math.max(rechazos - 1, 0), a.esperaRenovacionMaxMs);
 }

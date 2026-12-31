@@ -184,7 +184,7 @@ describe("algo falla después del canje: no queda nada vivo", () => {
 
   test("no se sabe si quedó: no se retira y se anota", async () => {
     const { m, retorno } = await listo({ guion: [canje] });
-    const ciega = { ...m.wa, guardarCanje: roto, ultima: roto };
+    const ciega = { ...m.wa, guardarCanje: roto, estadoDe: roto };
     expect(await volver(m.depsWeb(ciega), retorno())).toBe("fallo");
     expect(m.enviados("revoke")).toEqual([]);
     expect(m.lineas.join("")).toContain("no se sabe");
@@ -233,7 +233,7 @@ describe("algo falla después del canje: no queda nada vivo", () => {
 
   test("si nunca se puede comprobar ni mirar la fila, no se retira", async () => {
     const { m, retorno } = await listo({ guion: [canje] });
-    const d = { ...m.depsWeb({ ...m.wa, ultima: roto }), sesion: sesionConCortes(m, 99) };
+    const d = { ...m.depsWeb({ ...m.wa, estadoDe: roto }), sesion: sesionConCortes(m, 99) };
     expect(await volver(d, retorno())).toBe("fallo");
     expect(m.enviados("revoke")).toEqual([]);
   });

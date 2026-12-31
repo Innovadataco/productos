@@ -207,9 +207,11 @@ const terminarRetiro = (d: DepsAlmacenAgente): Retiro["terminarRetiro"] => (turn
   conBloqueo(d, async (tx): Promise<Corte | undefined> => {
     const f = await enTurno(d, tx, turno);
     if (!f || f.estado !== "por_retirar" || !f.motivo || !f.retiroPedidoEn) return;
-    const cuenta = { retiros_enviados: f.retirosEnviados + (resultado === "no_enviado" ? 0 : 1) };
-    // Sin un solo envío no se abandona: en X seguiría vivo sin haberlo intentado.
-    const abandono = cuenta.retiros_enviados > 0 && d.ahora().getTime() - f.retiroPedidoEn.getTime() >= d.ajustes.abandonoRetiroMs;
+    const salio = resultado === "hecho" || resultado === "no_confirmado";
+    const cuenta = { retiros_enviados: f.retirosEnviados + (salio ? 1 : 0) };
+    // Sin un solo envío no se abandona (en X seguiría vivo sin haberlo intentado), salvo que no haya qué enviar.
+    const abandonable = resultado === "no_abre" || cuenta.retiros_enviados > 0;
+    const abandono = abandonable && d.ahora().getTime() - f.retiroPedidoEn.getTime() >= d.ajustes.abandonoRetiroMs;
     if (resultado !== "hecho" && !abandono) return void (await soltar(tx, f, cuenta));
     const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
     const revisar_en_x = resultado === "hecho" ? duda || f.revisarEnX : true;

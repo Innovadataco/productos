@@ -85,6 +85,18 @@ describe("qué cuenta como enviado", () => {
     expect(await m.fila()).toMatchObject({ estado: "por_retirar", retirosEnviados: 0 });
   });
 
+  test("un sobre que no abre: no cuenta, no se llama a X y a los 7 días se abandona", async () => {
+    const m = await pendiente();
+    const rota = () => retirarPendientes({ ...m.depsAgente(), cifrador: { ...m.cifrador, version: 2 } });
+    await rota();
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar", retirosEnviados: 0 });
+    m.avanzar(8 * 24 * 3_600_000);
+    await rota();
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: true, retirosEnviados: 0 });
+    expect(m.simulado.peticiones).toEqual([]);
+    expect(m.lineas.join("")).toContain("se abandonó");
+  });
+
   test("un corte por tiempo pudo llegar: cuenta", async () => {
     const m = await pendiente();
     await con(m, sinRed("ETIMEDOUT"));

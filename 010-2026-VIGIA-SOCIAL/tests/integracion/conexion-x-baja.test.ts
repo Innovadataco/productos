@@ -165,6 +165,23 @@ describe("un retiro que no sale hacia X", () => {
   });
 });
 
+describe("un sobre que nunca abre", () => {
+  test("a los 7 días se abandona a revisar en X y la baja del cliente pasa", async () => {
+    await sembrar("por_retirar");
+    const despues = new Date(Date.now() + AJUSTES_CONEXION.abandonoRetiroMs + 60_000);
+    const cola = crearAlmacenAgenteBase({
+      clienteId: A.id, ahora: () => despues, ajustes: AJUSTES_CONEXION,
+      enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente),
+    });
+    const turno = randomUUID();
+    expect(await cola.tomarRetiro(turno)).not.toBeNull();
+    await expect(darDeBajaAlCliente()).rejects.toThrow(/conexión con X sin retirar/);
+    await cola.terminarRetiro(turno, "no_abre");
+    await darDeBajaAlCliente();
+    expect(await filasDe(A.id)).toEqual(NADA);
+  });
+});
+
 describe("cuenta:baja y cuenta:purgar de quien empezó la conexión", () => {
   test.each(ESTADOS_FILA)("en %s no se traban ni dejan nada suelto", async (estado) => {
     await sembrar(estado);

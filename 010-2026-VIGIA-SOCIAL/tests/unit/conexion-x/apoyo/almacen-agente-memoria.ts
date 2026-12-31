@@ -190,14 +190,15 @@ function retiro(b: BaseMemoria, h: Ayudas): Retiro {
     terminarRetiro: async (turnoId, resultado): Promise<Corte | undefined> => {
       const antes = h.enTurno(turnoId);
       if (!antes || antes.estado !== "por_retirar" || !antes.motivo || !antes.retiroPedidoEn) return;
-      const enviados = antes.retirosEnviados + (resultado === "no_enviado" ? 0 : 1);
+      const salio = resultado === "hecho" || resultado === "no_confirmado";
+      const enviados = antes.retirosEnviados + (salio ? 1 : 0);
       const f = b.cambiar("agente", antes, { retirosEnviados: enviados });
       const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
       if (resultado === "hecho") {
         b.cerrar("agente", f, antes.motivo, duda);
         return undefined;
       }
-      const abandono = enviados > 0 && b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
+      const abandono = (resultado === "no_abre" || enviados > 0) && b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
       if (abandono) {
         b.cerrar("agente", f, antes.motivo, true);
         return { id: f.id, motivo: antes.motivo };

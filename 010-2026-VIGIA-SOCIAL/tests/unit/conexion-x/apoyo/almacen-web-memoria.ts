@@ -107,6 +107,7 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
       b.cambiar("web", f, { estado: "por_retirar", motivo });
       return true;
     },
+    estadoDe: async (id) => propia(id)?.estado ?? null,
     ultima: async () => {
       // El orden de inserción desempata.
       const filas = b.deCliente(clienteId).sort((x, y) => x.creadaEn.getTime() - y.creadaEn.getTime());

@@ -25,7 +25,7 @@ export async function bloquearConexion(tx: Transaccion, clienteId: string): Prom
   // `pg_advisory_xact_lock(NULL)` no toma nada y no avisa.
   if (!clienteId) throw new ErrorMostrable("Falta el cliente para el bloqueo de la conexión.");
   await tx.$executeRaw`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    'vs010:conexion-x:' || ${clienteId}::text, 0))`;
+    'vs010:conexion-x:' || ${clienteId}::uuid::text, 0))`;
 }
 
 export const conBloqueo = <T>(d: DepsBaseX, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>

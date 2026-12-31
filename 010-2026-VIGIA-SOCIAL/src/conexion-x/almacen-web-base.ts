@@ -168,6 +168,7 @@ export function crearAlmacenWebBase(d: DepsBaseX): AlmacenWeb {
     guardarCanje: guardarCanje(d),
     confirmar: confirmar(d),
     ultima: ultima(d),
+    estadoDe: (id) => d.enTransaccion(async (tx) => (await propia(tx, id))?.estado ?? null),
     cerrarCanje: (id, c) =>
       conBloqueo(d, async (tx) => {
         const f = await propia(tx, id);
