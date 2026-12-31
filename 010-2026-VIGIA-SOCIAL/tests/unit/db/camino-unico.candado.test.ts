@@ -1,0 +1,172 @@
+/**
+ * Candado de «camino único»: nadie en src/ llega a los datos de un cliente sin pasar por la sesión. Cada forma de
+ * saltárselo se prueba con un archivo inventado; después se recorre el src/ real.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "vitest";
+import {
+  AUTORIZADOS_A_FIJAR_VARIABLES,
+  AUTORIZADOS_DE_ABRIR_SESION,
+  AUTORIZADOS_DE_CON_CLIENTE,
+  CARPETAS_DE_CON_CLIENTE_DE_AGENTE,
+  problemasDeCaminoUnico,
+  type Archivo,
+} from "../../apoyo/camino-unico";
+
+const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
+
+const revisar = (ruta: string, contenido: string) => problemasDeCaminoUnico([{ ruta, contenido }]);
+
+const CON_CLIENTE = /conCliente solo lo importa/;
+const DE_AGENTE = /conClienteDeAgente solo lo importa/;
+const MODULO_ENTERO = /módulo completo de con-cliente/;
+const REEXPORTA = /reexporta/;
+const NO_FIJO = /no es una cadena fija/;
+const VARIABLES = /variables de la base/;
+const ABRIR = /abrir-sesion/;
+
+type Caso = [forma: string, ruta: string, contenido: string, motivo: RegExp];
+
+function exigirUnProblema(_forma: string, ruta: string, contenido: string, motivo: RegExp): void {
+  expect(revisar(ruta, contenido)).toEqual([{ ruta, linea: 1, motivo: expect.stringMatching(motivo) }]);
+}
+
+describe("quién importa conCliente y conClienteDeAgente", () => {
+  test.each<Caso>([
+    ["con nombre", "src/app/x.ts", 'import { conCliente } from "@/db/con-cliente";', CON_CLIENTE],
+    ["con alias", "src/app/x.ts", 'import { conCliente as abrir } from "@/db/con-cliente";', CON_CLIENTE],
+    ["con el nombre entre comillas", "src/app/x.ts", 'import { "conCliente" as abrir } from "@/db/con-cliente";', CON_CLIENTE],
+    ["junto a un tipo", "src/app/x.ts", 'import { type Transaccion, conCliente } from "@/db/con-cliente";', CON_CLIENTE],
+    ["ruta relativa", "src/app/x.ts", 'import { conCliente } from "../db/con-cliente";', CON_CLIENTE],
+    ["ruta relativa en su carpeta", "src/db/x.ts", 'import { conCliente } from "./con-cliente";', CON_CLIENTE],
+    ["con extensión .js", "src/db/x.ts", 'import { conCliente } from "./con-cliente.js";', CON_CLIENTE],
+    ["con extensión .ts y alias", "src/app/x.ts", 'import { conCliente } from "@/db/con-cliente.ts";', CON_CLIENTE],
+    ["ruta con rodeo", "src/app/x.ts", 'import { conCliente } from "@/app/../db/./con-cliente";', CON_CLIENTE],
+    ["desde un .tsx", "src/app/x.tsx", 'import { conCliente } from "@/db/con-cliente";', CON_CLIENTE],
+    ["desde el agente", "src/agente/x.ts", 'import { conCliente } from "@/db/con-cliente";', CON_CLIENTE],
+    ["el del agente desde la web", "src/app/x.ts", 'import { conClienteDeAgente } from "@/db/con-cliente";', DE_AGENTE],
+    ["el del agente desde con-sesion", "src/db/con-sesion.ts", 'import { conClienteDeAgente } from "./con-cliente";', DE_AGENTE],
+    ["import * as", "src/app/x.ts", 'import * as puerta from "@/db/con-cliente";', MODULO_ENTERO],
+    ["import * as en un autorizado", "src/db/con-sesion.ts", 'import * as puerta from "./con-cliente";', MODULO_ENTERO],
+    ["por omisión", "src/app/x.ts", 'import puerta from "@/db/con-cliente";', MODULO_ENTERO],
+    ["default con llaves", "src/app/x.ts", 'import { default as puerta } from "@/db/con-cliente";', MODULO_ENTERO],
+    ["export con nombre", "src/app/x.ts", 'export { conCliente } from "@/db/con-cliente";', REEXPORTA],
+    ["export con alias", "src/app/x.ts", 'export { conCliente as abrir } from "../db/con-cliente";', REEXPORTA],
+    ["export desde un autorizado", "src/db/con-sesion.ts", 'export { conCliente } from "./con-cliente";', REEXPORTA],
+    ["export del agente desde el agente", "src/agente/x.ts", 'export { conClienteDeAgente } from "@/db/con-cliente";', REEXPORTA],
+    ["export *", "src/db/indice.ts", 'export * from "./con-cliente";', MODULO_ENTERO],
+    ["export * as", "src/db/indice.ts", 'export * as puerta from "./con-cliente";', MODULO_ENTERO],
+    ["import() dinámico", "src/app/x.ts", 'const m = await import("@/db/con-cliente");', MODULO_ENTERO],
+    ["import() con plantilla fija", "src/app/x.ts", "const m = await import(`../db/con-cliente`);", MODULO_ENTERO],
+    ["require()", "src/app/x.js", 'const m = require("@/db/con-cliente");', MODULO_ENTERO],
+    ["import = require()", "src/app/x.ts", 'import m = require("@/db/con-cliente");', MODULO_ENTERO],
+    ["import() con variable", "src/app/x.ts", "const m = await import(ruta);", NO_FIJO],
+    ["import() con plantilla armada", "src/app/x.ts", "const m = await import(`@/db/${nombre}`);", NO_FIJO],
+    ["require() con suma", "src/app/x.js", 'const m = require("@/db/" + nombre);', NO_FIJO],
+  ])("ve %s", exigirUnProblema);
+
+  test.each([
+    'import { conCliente } from "./con-cliente";\nexport { conCliente };',
+    'import { conCliente } from "./con-cliente";\nexport { conCliente as abrir };',
+    'import { conCliente as abrir } from "./con-cliente";\nexport default abrir;',
+  ])("un autorizado no lo vuelve a sacar: %s", (contenido) => {
+    expect(revisar("src/db/con-sesion.ts", contenido)).toEqual([
+      { ruta: "src/db/con-sesion.ts", linea: 2, motivo: expect.stringMatching(REEXPORTA) },
+    ]);
+  });
+
+  test.each([
+    ["comentarios que lo nombran", "src/app/x.ts", '/** Se llama dentro de `conCliente`: ver import("@/db/con-cliente"). */\n// set_config app.cliente_id\nexport const a = 1;'],
+    ["import type", "src/app/x.ts", 'import type { Transaccion } from "@/db/con-cliente";'],
+    ["import type de todo", "src/app/x.ts", 'import type * as tipos from "@/db/con-cliente";'],
+    ["especificador type", "src/app/x.ts", 'import { type conCliente, type Transaccion } from "@/db/con-cliente";'],
+    ["export type", "src/app/x.ts", 'export type { Transaccion } from "@/db/con-cliente";\nexport { type Transaccion as T } from "@/db/con-cliente";'],
+    ["typeof import() en un tipo", "src/app/x.ts", 'type M = typeof import("@/db/con-cliente");'],
+    ["una constante del módulo", "src/app/x.ts", 'import { PLAZO_TRANSACCION_MS } from "@/db/con-cliente";'],
+    ["otro módulo con el mismo nombre", "src/app/x.ts", 'import { conCliente } from "@/app/con-cliente";'],
+    ["un paquete", "src/app/x.ts", 'import * as fs from "node:fs";\nconst m = await import("next/server");'],
+    ["con-sesion, autorizado", "src/db/con-sesion.ts", 'import { conCliente, type Transaccion } from "./con-cliente";'],
+    ["el agente con el suyo", "src/agente/x.ts", 'import { conClienteDeAgente } from "@/db/con-cliente";'],
+    ["fuera de src/", "tests/unit/x.test.ts", 'import { conCliente } from "@/db/con-cliente";\nconst s = "set_config";'],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+});
+
+describe("quién fija las variables de la base", () => {
+  test.each<Caso>([
+    ["una cadena", "src/app/x.ts", 'const s = "SELECT set_config(1)";', VARIABLES],
+    ["la variable del cliente", "src/app/x.ts", "const s = 'app.cliente_id';", VARIABLES],
+    ["mayúsculas", "src/app/x.ts", 'const s = "SELECT SET_CONFIG($1)";', VARIABLES],
+    ["mayúsculas en la variable", "src/app/x.ts", 'const s = "App.Cliente_ID";', VARIABLES],
+    ["plantilla sin huecos", "src/app/x.ts", "const s = `set_config`;", VARIABLES],
+    ["plantilla, antes del hueco", "src/app/x.ts", "const s = `set_config(${a})`;", VARIABLES],
+    ["plantilla, después del hueco", "src/app/x.ts", "const s = `${a} app.cliente_id`;", VARIABLES],
+    ["$queryRaw", "src/app/x.ts", "await tx.$queryRaw`SELECT set_config('app.x', ${id}, true)`;", VARIABLES],
+    ["Prisma.sql", "src/db/x.ts", "const q = Prisma.sql`SELECT set_config('app.x', ${id}, true)`;", VARIABLES],
+    ["SET LOCAL", "src/db/x.ts", 'const s = "SET LOCAL app.usuario_id = 1";', VARIABLES],
+    ["SET sin LOCAL, en minúsculas", "src/db/x.ts", 'const s = "set session app.usuario_id = 1";', VARIABLES],
+    ["SET con comillas en la base", "src/db/x.ts", `const s = 'SET LOCAL "app"."usuario_id" = 1';`, VARIABLES],
+    ["escape dentro de la cadena", "src/db/x.ts", 'const s = "set\\u005fconfig";', VARIABLES],
+  ])("ve %s", exigirUnProblema);
+
+  test.each([
+    ["la envoltura", "src/db/con-cliente.ts", "await tx.$executeRaw`SELECT set_config('app.cliente_id', ${id}, true)`;"],
+    ["otra variable o texto", "src/app/x.ts", 'const s = "app.usuario"; const t = "SET LOCAL lock_timeout = 1";'],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+});
+
+describe("quién importa abrir-sesion", () => {
+  test.each<Caso>([
+    ["con nombre", "src/app/x.ts", 'import { abrirSesion } from "@/db/abrir-sesion";', ABRIR],
+    ["desde src/db", "src/db/con-sesion.ts", 'import { abrirSesion } from "./abrir-sesion.js";', ABRIR],
+    ["solo por su efecto", "src/app/x.ts", 'import "@/db/abrir-sesion";', ABRIR],
+    ["reexportado", "src/db/indice.ts", 'export * from "./abrir-sesion";', ABRIR],
+    ["con import()", "src/app/x.ts", 'const m = await import("../db/abrir-sesion");', ABRIR],
+    ["con require()", "src/app/x.js", 'const m = require("@/db/abrir-sesion");', ABRIR],
+  ])("ve %s", exigirUnProblema);
+
+  test("admite solo el tipo", () => {
+    expect(revisar("src/app/x.ts", 'import type { Sesion } from "@/db/abrir-sesion";')).toEqual([]);
+  });
+});
+
+test("las listas de autorizados son las acordadas", () => {
+  expect(AUTORIZADOS_DE_CON_CLIENTE).toEqual(["src/db/con-sesion.ts"]);
+  expect(CARPETAS_DE_CON_CLIENTE_DE_AGENTE).toEqual(["src/agente/"]);
+  expect(AUTORIZADOS_A_FIJAR_VARIABLES).toEqual(["src/db/con-cliente.ts"]);
+  expect(AUTORIZADOS_DE_ABRIR_SESION).toEqual([]);
+});
+
+test("informa la línea de cada problema, en todos los archivos", () => {
+  const problemas = problemasDeCaminoUnico([
+    { ruta: "src/app/a.ts", contenido: '// uno\n\nimport { conCliente } from "@/db/con-cliente";' },
+    { ruta: "src/app/b.ts", contenido: 'const a = 1;\nconst s = "set_config";' },
+  ]);
+  expect(problemas.map(({ ruta, linea }) => `${ruta}:${linea}`)).toEqual(["src/app/a.ts:3", "src/app/b.ts:2"]);
+});
+
+describe("el src/ real", () => {
+  const archivos: Archivo[] = readdirSync(join(RAIZ, "src"), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(e.name))
+    .map((e) => join(e.parentPath, e.name))
+    .map((ruta) => ({ ruta: relative(RAIZ, ruta), contenido: readFileSync(ruta, "utf8") }));
+
+  test("se recorre y se lee de verdad", () => {
+    expect(archivos.length).toBeGreaterThan(0);
+    const envoltura = archivos.find((a) => a.ruta === "src/db/con-cliente.ts");
+    expect(envoltura?.contenido).toMatch(/export async function conCliente/);
+    // El mismo contenido en una ruta sin permiso debe dar problemas: prueba que el árbol real se analiza.
+    expect(revisar("src/app/copia.ts", envoltura!.contenido).length).toBeGreaterThan(0);
+    expect(() => problemasDeCaminoUnico(archivos)).not.toThrow();
+  });
+
+  // Hoy quedan usos anteriores a la sesión. Se activa (pasa a `test`) en la tarea T10 del PR 1a, que los retira.
+  test.fails("cumple el camino único", () => {
+    expect(problemasDeCaminoUnico(archivos)).toEqual([]);
+  });
+});

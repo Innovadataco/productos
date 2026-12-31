@@ -1,0 +1,186 @@
+/**
+ * Analizador del candado de «camino único»: en src/, a los datos de un cliente solo se llega por la sesión. Lee el
+ * árbol de TypeScript y no el texto, así que un comentario que nombre `conCliente` no cuenta. Es puro: recibe los
+ * archivos y devuelve los problemas.
+ *
+ * Protege contra un descuido, no contra quien quiera esquivarlo. No ve: una cadena armada por pedazos, `require`
+ * guardado en otra variable (`createRequire`, `module.require`), `eval`, SQL leído de un archivo, ni un archivo
+ * autorizado que entregue la puerta envuelta en otra función o constante.
+ */
+import { posix } from "node:path";
+import ts from "typescript";
+
+/** `ruta` es relativa a la raíz del producto, con `/`. */
+export type Archivo = { ruta: string; contenido: string };
+export type Problema = { ruta: string; linea: number; motivo: string };
+
+/** Los únicos que importan el valor `conCliente`: abre los datos con el usuario y el cliente de la sesión. */
+export const AUTORIZADOS_DE_CON_CLIENTE: readonly string[] = ["src/db/con-sesion.ts"];
+/** Las únicas carpetas que importan `conClienteDeAgente`: el agente no es un usuario y no tiene sesión. */
+export const CARPETAS_DE_CON_CLIENTE_DE_AGENTE: readonly string[] = ["src/agente/"];
+/** Los únicos que escriben `set_config`, `app.cliente_id` o `SET app.…`: la envoltura. */
+export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
+/** Quién importa `abrir-sesion`. Vacía a propósito: el 1b agrega el único autorizado. */
+export const AUTORIZADOS_DE_ABRIR_SESION: readonly string[] = [];
+
+const RAIZ_ANALIZADA = "src/";
+const ENVOLTURA = "src/db/con-cliente";
+const ABRIR_SESION = "src/db/abrir-sesion";
+const EXTENSION = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?"?app"?\s*\./i];
+
+/** Una forma de traer un módulo. `nombres` nulo: se trae entero. `modulo` nulo: no es una cadena fija. */
+type Acceso = { nodo: ts.Node; modulo: string | null; nombres: readonly string[] | null; reexporta: boolean };
+
+export function problemasDeCaminoUnico(archivos: readonly Archivo[]): Problema[] {
+  return archivos.filter((a) => a.ruta.startsWith(RAIZ_ANALIZADA)).flatMap(problemasDeArchivo);
+}
+
+function problemasDeArchivo({ ruta, contenido }: Archivo): Problema[] {
+  const arbol = ts.createSourceFile(ruta, contenido, ts.ScriptTarget.Latest, true);
+  const nodos = todosLosNodos(arbol);
+  const accesos = nodos.flatMap(accesosDe);
+  const hallazgos = [
+    ...accesos.flatMap((acceso) => motivosDeAcceso(ruta, acceso).map((motivo) => ({ nodo: acceso.nodo, motivo }))),
+    ...reexportacionesLocales(nodos),
+    ...variablesFijadas(ruta, nodos),
+  ];
+  return hallazgos.map(({ nodo, motivo }) => ({
+    ruta,
+    linea: arbol.getLineAndCharacterOfPosition(nodo.getStart(arbol)).line + 1,
+    motivo,
+  }));
+}
+
+function todosLosNodos(nodo: ts.Node): ts.Node[] {
+  const hijos: ts.Node[] = [];
+  nodo.forEachChild((hijo) => void hijos.push(hijo));
+  return [nodo, ...hijos.flatMap(todosLosNodos)];
+}
+
+function textoFijo(nodo: ts.Node | undefined): string | null {
+  return nodo && ts.isStringLiteralLike(nodo) ? nodo.text : null;
+}
+
+/** Nombres de origen de los especificadores que traen un valor (los `type` no). */
+function valoresDe(elementos: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>): string[] {
+  return elementos.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text);
+}
+
+/** `default` trae el módulo como un todo: con llaves o sin ellas. */
+function sinDefault(nombres: string[]): string[] | null {
+  return nombres.includes("default") ? null : nombres;
+}
+
+function accesosDe(nodo: ts.Node): Acceso[] {
+  if (ts.isImportDeclaration(nodo)) return accesosDeImport(nodo);
+  if (ts.isExportDeclaration(nodo)) return accesosDeExport(nodo);
+  if (ts.isImportEqualsDeclaration(nodo)) {
+    const referencia = nodo.moduleReference;
+    if (nodo.isTypeOnly || !ts.isExternalModuleReference(referencia)) return [];
+    return [{ nodo, modulo: textoFijo(referencia.expression), nombres: null, reexporta: false }];
+  }
+  if (ts.isCallExpression(nodo) && esCargaDinamica(nodo.expression)) {
+    return [{ nodo, modulo: textoFijo(nodo.arguments[0]), nombres: null, reexporta: false }];
+  }
+  return [];
+}
+
+function esCargaDinamica(llamado: ts.Expression): boolean {
+  return llamado.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(llamado) && llamado.text === "require");
+}
+
+function accesosDeImport(nodo: ts.ImportDeclaration): Acceso[] {
+  const clausula = nodo.importClause;
+  if (clausula?.isTypeOnly) return [];
+  const base = { nodo, modulo: textoFijo(nodo.moduleSpecifier), reexporta: false };
+  // `import "x"` no trae valores, pero ejecuta el módulo.
+  if (!clausula) return [{ ...base, nombres: [] }];
+  const ligaduras = clausula.namedBindings;
+  if (clausula.name || (ligaduras && ts.isNamespaceImport(ligaduras))) return [{ ...base, nombres: null }];
+  const valores = ligaduras ? valoresDe(ligaduras.elements) : [];
+  return valores.length > 0 ? [{ ...base, nombres: sinDefault(valores) }] : [];
+}
+
+function accesosDeExport(nodo: ts.ExportDeclaration): Acceso[] {
+  if (nodo.isTypeOnly || !nodo.moduleSpecifier) return [];
+  const base = { nodo, modulo: textoFijo(nodo.moduleSpecifier), reexporta: true };
+  const clausula = nodo.exportClause;
+  if (!clausula || ts.isNamespaceExport(clausula)) return [{ ...base, nombres: null }];
+  const valores = valoresDe(clausula.elements);
+  return valores.length > 0 ? [{ ...base, nombres: sinDefault(valores) }] : [];
+}
+
+/** La ruta del producto a la que apunta un especificador, sin extensión; nulo si es un paquete. */
+function destino(ruta: string, modulo: string): string | null {
+  let camino: string;
+  if (modulo.startsWith("@/")) camino = posix.join(RAIZ_ANALIZADA, modulo.slice("@/".length));
+  else if (modulo.startsWith(".")) camino = posix.join(posix.dirname(ruta), modulo);
+  else return null;
+  return camino.replace(EXTENSION, "");
+}
+
+function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): string[] {
+  if (modulo === null) return ["el módulo que se carga no es una cadena fija: no se puede comprobar"];
+  const apunta = destino(ruta, modulo);
+  if (apunta === ABRIR_SESION) {
+    return AUTORIZADOS_DE_ABRIR_SESION.includes(ruta) ? [] : ["importa abrir-sesion sin estar autorizado"];
+  }
+  if (apunta !== ENVOLTURA) return [];
+  // Entero, nadie: ningún archivo está autorizado para las dos puertas a la vez.
+  if (nombres === null) return ["trae el módulo completo de con-cliente: importe por nombre"];
+  return nombres.flatMap((nombre) => motivosDeNombre(ruta, nombre, reexporta));
+}
+
+function motivosDeNombre(ruta: string, nombre: string, reexporta: boolean): string[] {
+  if (nombre !== "conCliente" && nombre !== "conClienteDeAgente") return [];
+  // Reexportar abre otra puerta que este candado no seguiría: ni los autorizados.
+  if (reexporta) return [`reexporta ${nombre}`];
+  if (nombre === "conCliente") {
+    return AUTORIZADOS_DE_CON_CLIENTE.includes(ruta)
+      ? []
+      : [`conCliente solo lo importa ${AUTORIZADOS_DE_CON_CLIENTE.join(", ")}`];
+  }
+  return CARPETAS_DE_CON_CLIENTE_DE_AGENTE.some((carpeta) => ruta.startsWith(carpeta))
+    ? []
+    : [`conClienteDeAgente solo lo importa ${CARPETAS_DE_CON_CLIENTE_DE_AGENTE.join(", ")}`];
+}
+
+/** `export { x }` y `export default x` de algo importado de la envoltura. */
+function reexportacionesLocales(nodos: readonly ts.Node[]): { nodo: ts.Node; motivo: string }[] {
+  const puertas = new Set(
+    nodos
+      .filter(ts.isImportSpecifier)
+      .filter((e) => ["conCliente", "conClienteDeAgente"].includes((e.propertyName ?? e.name).text))
+      .filter((e) => !e.isTypeOnly && !e.parent.parent.isTypeOnly)
+      .map((e) => e.name.text),
+  );
+  return nodos.flatMap((nodo) => {
+    let exportados: ts.ModuleExportName[] = [];
+    if (ts.isExportAssignment(nodo) && ts.isIdentifier(nodo.expression)) exportados = [nodo.expression];
+    if (ts.isExportDeclaration(nodo) && !nodo.isTypeOnly && !nodo.moduleSpecifier) {
+      const clausula = nodo.exportClause;
+      if (clausula && ts.isNamedExports(clausula)) {
+        exportados = clausula.elements.filter((e) => !e.isTypeOnly).map((e) => e.propertyName ?? e.name);
+      }
+    }
+    return exportados.filter((e) => puertas.has(e.text)).map((e) => ({ nodo, motivo: `reexporta ${e.text}` }));
+  });
+}
+
+/** El texto de una cadena o plantilla (también etiquetada), ya sin escapes. */
+function textoDeCadena(nodo: ts.Node): string | null {
+  if (ts.isStringLiteralLike(nodo)) return nodo.text;
+  if (!ts.isTemplateExpression(nodo)) return null;
+  return [nodo.head.text, ...nodo.templateSpans.map((tramo) => tramo.literal.text)].join("?");
+}
+
+function variablesFijadas(ruta: string, nodos: readonly ts.Node[]): { nodo: ts.Node; motivo: string }[] {
+  if (AUTORIZADOS_A_FIJAR_VARIABLES.includes(ruta)) return [];
+  return nodos
+    .filter((nodo) => {
+      const texto = textoDeCadena(nodo);
+      return texto !== null && VARIABLES_DE_LA_BASE.some((patron) => patron.test(texto));
+    })
+    .map((nodo) => ({ nodo, motivo: "nombra las variables de la base fuera de la envoltura" }));
+}
