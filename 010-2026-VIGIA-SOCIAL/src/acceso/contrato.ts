@@ -16,6 +16,8 @@ export type Equipo = "celular" | "computador";
 export type PedidoMirarEnlace = { codigo: string };
 export type PedidoEmpezarRegistro = { codigo: string };
 export type PedidoTerminarRegistro = { respuesta: RegistrationResponseJSON; equipo: Equipo };
+/** Se manda `{}` como JSON: sin cuerpo, el servidor responde 400. */
+export type PedidoEmpezarEntrada = Record<string, never>;
 export type PedidoTerminarEntrada = { respuesta: AuthenticationResponseJSON };
 
 // Lo que recibe
