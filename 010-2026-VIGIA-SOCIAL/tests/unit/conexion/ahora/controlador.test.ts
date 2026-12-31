@@ -367,6 +367,15 @@ describe("nada se afirma sin noticias", () => {
     expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
   });
 
+  test("abierta en segundo plano y vista horas después, tampoco", () => {
+    visible = false;
+    abrir(CALMA);
+    ahora += AUSENCIA_MS;
+    mostrar(true);
+
+    expect(estado()).toEqual({ tipo: "cargando" });
+  });
+
   test.each([
     ["una pregunta", () => control.preguntar(OPCION), () => preguntas.contestar(FALLO)],
     ["una carga", () => pasar(CADA_MS), () => cargas.contestar(bien(CALMA))],

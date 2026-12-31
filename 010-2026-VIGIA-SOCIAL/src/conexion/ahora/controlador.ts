@@ -199,6 +199,8 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     },
     iniciar() {
       activo = true;
+      // Abierta en segundo plano: nadie avisó que se ocultó.
+      if (!visibilidad.visible()) ocultaDesde ??= reloj.ahora();
       const soltar = visibilidad.alCambiar(alCambiarVisibilidad);
       programar();
       return () => {

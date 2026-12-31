@@ -19,6 +19,8 @@ import type { CargaAhora, CuerpoAhora, CuerpoPregunta, CuerpoSinSesion, Respuest
 
 /** Tope del id de una pregunta: `tema:` y una clave corta. */
 const LARGO_MAXIMO_DE_OPCION = 100;
+/** La base no guarda U+0000, y ningún id lleva controles. */
+const CON_CONTROLES = /\p{Cc}/u;
 
 const contestar = (codigo: number, cuerpo: object): Response =>
   new Response(JSON.stringify(cuerpo), {
@@ -75,5 +77,6 @@ export function leerOpcion({ origen, cuerpo }: PedidoDePost): { readonly opcionI
   if (typeof cuerpo !== "object" || cuerpo === null || Array.isArray(cuerpo)) return PEDIDO_INVALIDO;
   const { opcionId } = cuerpo as { readonly opcionId?: unknown };
   if (typeof opcionId !== "string" || opcionId === "" || opcionId.length > LARGO_MAXIMO_DE_OPCION) return PEDIDO_INVALIDO;
+  if (CON_CONTROLES.test(opcionId)) return PEDIDO_INVALIDO;
   return { opcionId };
 }

@@ -90,7 +90,7 @@ describe("leerOpcion", () => {
     expect(leer({ opcionId: "hora-pico", clienteId: "otro", ahora: "ayer" })).toEqual({ opcionId: "hora-pico" });
   });
 
-  test.each([undefined, null, [], "hora-pico", {}, { opcionId: "" }, { opcionId: 3 }, { opcionId: "x".repeat(101) }, { origen: "escrita", texto: "¿Y?" }])(
+  test.each([undefined, null, [], "hora-pico", {}, { opcionId: "" }, { opcionId: 3 }, { opcionId: "tema:\u0000" }, { opcionId: "x".repeat(101) }, { origen: "escrita", texto: "¿Y?" }])(
     "%j se rechaza",
     (cuerpo) => {
       expect(leer(cuerpo)).toMatchObject({ codigo: 400 });

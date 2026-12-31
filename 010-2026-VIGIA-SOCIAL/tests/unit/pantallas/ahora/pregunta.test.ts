@@ -72,7 +72,7 @@ describe("caracteres que no se ven", () => {
   );
 
   test("si lo visible queda después del tope, tampoco", () => {
-    expect(normalizarPregunta(`${"\u00AD".repeat(300)}a`)).toBeNull();
+    expect(normalizarPregunta(`${"\uFE0F".repeat(300)}a`)).toBeNull();
   });
 
   test("no rompe los emojis unidos con U+200D", () => {
@@ -84,6 +84,20 @@ describe("caracteres que no se ven", () => {
 });
 
 describe("limpiarTexto: la limpieza de caracteres, también para el texto del agente", () => {
+  test("nada invisible pasa, salvo lo que arma letras y emojis", () => {
+    const pasan: string[] = [];
+    for (let codigo = 0; codigo <= 0x10ffff; codigo += 1) {
+      if (codigo >= 0xd800 && codigo <= 0xdfff) continue;
+      const caracter = String.fromCodePoint(codigo);
+      // Lo que aún no está asignado puede cambiar con la versión de Unicode de cada motor.
+      if (!/\p{Default_Ignorable_Code_Point}/u.test(caracter) || /\p{Cn}/u.test(caracter)) continue;
+      if (limpiarTexto(`a${caracter}b`) !== "ab") pasan.push(codigo.toString(16));
+    }
+
+    expect(pasan).toEqual(["200c", "200d", "fe0f"]);
+    expect(limpiarTexto("❤️")).toBe("❤️");
+  });
+
   test.each(["\u200B", "\u2060", "\uFEFF", "\u{E0000}", "\u{E0041}", "\u{E007F}"])("quita %j", (marca) => {
     expect(limpiarTexto(`ho${marca}la`)).toBe("hola");
   });
