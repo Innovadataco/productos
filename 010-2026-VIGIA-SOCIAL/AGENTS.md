@@ -284,7 +284,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
-- Si falla la llamada al modelo o muere el proceso con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. También si el proceso murió con ella.
+- Si falla la llamada al modelo o muere el proceso con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. No paga si la causa es la configuración o el apagado.
 - Una **sonda** (un texto fijo y propio) dice si el modelo está vivo. Si falla, el ciclo para de 30 s a 5 min. Ninguna mención se toma sin que la última sonda haya pasado.
 - Lo que trae órdenes escondidas, no cabe o no se descifra va a una persona, sin etiquetas.
 
@@ -310,7 +310,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
 - **Una fila que no se puede leer puede frenar a su cliente** si `leerSobre` o `abrir` lanzan siempre por ella: quien los escriba (PR 2) responde «ilegible».
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
-- **Un cliente sin saldo o con el contador dañado frena a todos:** la clasificación para y vuelve cada 30 s, a razón de una mención de los demás por vuelta (medido: una cada 72 s). Con el contador dañado se marca, además, que el modelo no responde, y no es cierto. Se corrige antes de conectar el ciclo.
+- **Un cliente sin saldo o con el contador dañado frena a todos:** la clasificación para y vuelve cada 30 s, y los demás avanzan mucho más despacio (con dos clientes, una mención cada 72 s en simulación). Con el contador dañado se marca, además, que el modelo no responde, y no es cierto. Se corrige antes de conectar el ciclo.
 - **La hora de lo ya vencido es aproximada:** se guarda sin minutos, así que un conteo de «últimas 24 horas» puede variar en una hora.
 - **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
 - **`posible_hueco` no se apaga** y guarda solo la primera fecha.
