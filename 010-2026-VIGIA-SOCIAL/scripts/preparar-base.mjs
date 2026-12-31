@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prepara una base de 010: crea o actualiza los cuatro roles, hace a vs010_migrador dueño de la base y de public, migra
+// Prepara una base de 010: crea o actualiza los cuatro roles (sin ninguna membresía), hace a vs010_migrador dueño de la base y de public, migra
 // como él y aplica prisma/privilegios.sql. No borra nada y se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
 // la integración (scripts/integracion.mjs) y, en la fase F, producción.
 // VIGIA_URL_PREPARAR: superusuario de arranque + base destino (por omisión, vigia_dev del compose).
@@ -138,6 +138,30 @@ function verificadorScram(clave) {
   return `SCRAM-SHA-256$${datos}$${guardada}:${firma("Server Key").toString("base64")}`;
 }
 
+/**
+ * Quita todas las membresías de los roles de 010, en los dos sentidos: con una heredada de otra corrida o puesta a mano,
+ * el ingreso podría hacer `SET ROLE vs010_app`. PostgreSQL 16 anota quién concedió cada una, y solo se revoca
+ * nombrándolo; CASCADE arrastra lo que se concedió con su ADMIN OPTION. `%I` escapa los nombres. Si algo queda, falla.
+ */
+function revocarMembresias(roles) {
+  const lista = roles.map((rol) => `'${rol}'`).join(", ");
+  const propias = `FROM pg_auth_members a
+      JOIN pg_roles r ON r.oid = a.roleid
+      JOIN pg_roles m ON m.oid = a.member
+      LEFT JOIN pg_roles g ON g.oid = a.grantor
+    WHERE r.rolname IN (${lista}) OR m.rolname IN (${lista})`;
+  return `DO $$
+  DECLARE fila record;
+  BEGIN
+    FOR fila IN SELECT r.rolname AS rol, m.rolname AS miembro, g.rolname AS concedio ${propias} LOOP
+      EXECUTE format('REVOKE %I FROM %I GRANTED BY %I CASCADE', fila.rol, fila.miembro, fila.concedio);
+    END LOOP;
+    IF EXISTS (SELECT 1 ${propias}) THEN
+      RAISE EXCEPTION 'quedan membresías en los roles de 010';
+    END IF;
+  END $$`;
+}
+
 async function comoSuperusuario(url, sentencias) {
   const { PrismaClient } = await import("@prisma/client");
   const db = new PrismaClient({ datasourceUrl: url });
@@ -170,6 +194,7 @@ export async function prepararBase({ url, nombre, claves }) {
   ]);
   await comoSuperusuario(urlCon(url), [
     ...crearRoles,
+    revocarMembresias(ROLES.map(({ rol }) => rol)),
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
     `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
   ]);

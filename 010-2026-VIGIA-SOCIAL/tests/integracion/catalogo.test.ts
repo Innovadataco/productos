@@ -24,6 +24,8 @@ const SIN_CLIENTE_ID = {
   cliente: { rls: true, motivo: "es el inquilino: se filtra por su propio id" },
   usuario: { rls: true, motivo: "una persona puede estar en varios clientes: se filtra por usuario" },
   administrador_idc: { rls: true, motivo: "condición global de IDC, no de un cliente" },
+  sesion: { rls: true, motivo: "es de una persona, no de un cliente: su cliente activo puede no estar elegido" },
+  auditoria_cuenta: { rls: true, motivo: "huella de la cuenta de una persona, no de un cliente" },
   _prisma_migrations: { rls: false, motivo: "historial de Prisma: la app y el agente no tienen ningún permiso" },
 };
 
@@ -38,6 +40,7 @@ const POLITICAS = [
   `auditoria | auditoria_app_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (accion = 'CAMBIO_PARAMETRO'::text) AND (actor_id = ${USUARIO_ACTUAL}))`,
   `auditoria | auditoria_inquilino_lee | PERMISSIVE | SELECT | vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "auditoria | auditoria_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
+  "auditoria_cuenta | auditoria_cuenta_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   `cliente | cliente_del_inquilino | PERMISSIVE | ALL | vs010_agente,vs010_app | USING (id = ${CLIENTE_ACTUAL}) | CHECK (id = ${CLIENTE_ACTUAL})`,
   "cliente | cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "cliente | cliente_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
@@ -48,6 +51,9 @@ const POLITICAS = [
   "llave_cliente | llave_cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
   `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (autor_id = ${USUARIO_ACTUAL}) AND ( SELECT vs010_autor_habilitado() AS vs010_autor_habilitado))`,
   `parametro | parametro_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
+  "sesion | sesion_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
+  "sesion | sesion_migrador_cambio | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
+  "sesion | sesion_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
   "usuario | usuario_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "usuario | usuario_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
   "usuario | usuario_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
@@ -60,11 +66,19 @@ const POLITICAS = [
   WHERE ((u.id = usuario_cliente.usuario_id) AND (u.estado = 'activo'::text)))))`,
 ];
 
+/** Firma completa de cada una: un argumento o una columna de salida que cambie se ve aquí. */
 const FUNCIONES_DEFINER = [
-  "vs010_autor_habilitado | vs010_migrador | search_path=pg_catalog, pg_temp",
-  "vs010_cliente_actual | vs010_migrador | search_path=pg_catalog, pg_temp",
-  "vs010_clientes_activos | vs010_migrador | search_path=pg_catalog, pg_temp",
-  "vs010_entrar_cliente | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_autor_habilitado() -> boolean | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_cliente_actual() -> uuid | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_cliente_admitido(p_usuario uuid, p_cliente uuid) -> boolean | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_clientes_activos() -> SETOF uuid | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_abrir(p_usuario uuid, p_huella bytea, p_vida_min integer, p_inactividad_min integer) -> timestamp with time zone | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_cerrar(p_huella bytea) -> boolean | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_fijar_cliente(p_huella bytea, p_huella_nueva bytea, p_cliente uuid) -> boolean | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_sin_alargar() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_tomar(p_huella bytea) -> TABLE(sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamp with time zone, usada_el timestamp with time zone, inactiva boolean) | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_validar(p_huella bytea) -> TABLE(motivo text, usuario uuid, cliente uuid, vence timestamp with time zone) | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_usuario_baja_cierra() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
 
 const PERMISOS = [
@@ -75,7 +89,9 @@ const PERMISOS = [
   "vs010_agente SELECT parametro",
   "vs010_app EXECUTE vs010_autor_habilitado",
   "vs010_app EXECUTE vs010_cliente_actual",
-  "vs010_app EXECUTE vs010_entrar_cliente",
+  "vs010_app EXECUTE vs010_sesion_cerrar",
+  "vs010_app EXECUTE vs010_sesion_fijar_cliente",
+  "vs010_app EXECUTE vs010_sesion_validar",
   "vs010_app EXECUTE vs010_usuario_actual",
   "vs010_app INSERT de columnas auditoria",
   "vs010_app INSERT de columnas parametro",
@@ -85,6 +101,7 @@ const PERMISOS = [
   "vs010_app SELECT parametro",
   "vs010_app SELECT usuario",
   "vs010_app SELECT usuario_cliente",
+  "vs010_ingreso EXECUTE vs010_sesion_abrir",
 ];
 
 const PERMISOS_POR_COLUMNA = [
@@ -100,11 +117,15 @@ const PERMISOS_POR_COLUMNA = [
 const DISPARADORES: string[] = [
   "auditoria | auditoria_sin_cambios | O | CREATE TRIGGER auditoria_sin_cambios BEFORE DELETE OR UPDATE ON public.auditoria FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
   "auditoria | auditoria_sin_vaciado | O | CREATE TRIGGER auditoria_sin_vaciado BEFORE TRUNCATE ON public.auditoria FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
+  "auditoria_cuenta | auditoria_cuenta_sin_cambios | O | CREATE TRIGGER auditoria_cuenta_sin_cambios BEFORE DELETE OR UPDATE ON public.auditoria_cuenta FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
+  "auditoria_cuenta | auditoria_cuenta_sin_vaciado | O | CREATE TRIGGER auditoria_cuenta_sin_vaciado BEFORE TRUNCATE ON public.auditoria_cuenta FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
   "cliente | cliente_baja_sin_vuelta | O | CREATE TRIGGER cliente_baja_sin_vuelta BEFORE UPDATE ON public.cliente FOR EACH ROW EXECUTE FUNCTION vs010_baja_sin_vuelta()",
   "llave_cliente | llave_cliente_sin_revivir | O | CREATE TRIGGER llave_cliente_sin_revivir BEFORE UPDATE ON public.llave_cliente FOR EACH ROW EXECUTE FUNCTION vs010_llave_sin_revivir()",
   "parametro | parametro_sin_cambios | O | CREATE TRIGGER parametro_sin_cambios BEFORE DELETE OR UPDATE ON public.parametro FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
   "parametro | parametro_sin_vaciado | O | CREATE TRIGGER parametro_sin_vaciado BEFORE TRUNCATE ON public.parametro FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion()",
   "parametro | parametro_version_consecutiva | O | CREATE TRIGGER parametro_version_consecutiva BEFORE INSERT ON public.parametro FOR EACH ROW EXECUTE FUNCTION vs010_parametro_version()",
+  "sesion | sesion_sin_alargar | O | CREATE TRIGGER sesion_sin_alargar BEFORE UPDATE ON public.sesion FOR EACH ROW EXECUTE FUNCTION vs010_sesion_sin_alargar()",
+  "usuario | usuario_baja_cierra | O | CREATE TRIGGER usuario_baja_cierra AFTER UPDATE OF estado ON public.usuario FOR EACH ROW WHEN (((new.estado = 'baja'::text) AND (old.estado <> 'baja'::text))) EXECUTE FUNCTION vs010_usuario_baja_cierra()",
 ];
 
 /**
@@ -116,12 +137,19 @@ const HUELLAS: string[] = [
   "vs010_autor_habilitado | 72c-745-280-33f-ea8-668-626-988-77c-ddb-f1",
   "vs010_baja_sin_vuelta | 33a-504-c6f-728-b67-a5d-327-a7b-45e-222-1e",
   "vs010_cliente_actual | 481-4a9-5fa-27b-733-e1c-93d-0a1-4bf-620-52",
+  "vs010_cliente_admitido | 2ad-95f-c8b-5ae-cce-58a-134-965-696-067-3f",
   "vs010_clientes_activos | d46-569-511-d2c-a2b-023-4c9-be5-32a-9dc-5a",
-  "vs010_entrar_cliente | 882-ef3-a55-949-eb9-3e7-364-894-bc0-e59-e2",
   "vs010_llave_sin_revivir | f50-769-bb8-f72-f8d-f95-da0-d23-63b-3e7-5d",
   "vs010_parametro_version | 688-e3b-5ef-810-3d1-5bf-c12-af6-b8a-775-c7",
+  "vs010_sesion_abrir | 1d5-fd5-51a-b05-53f-c41-57f-bc3-4f6-5be-00",
+  "vs010_sesion_cerrar | 4a4-18f-5e5-20e-8ad-3ae-d6e-a6b-093-bd8-6a",
+  "vs010_sesion_fijar_cliente | c26-d27-6aa-af5-341-2a1-301-20f-e5d-656-93",
+  "vs010_sesion_sin_alargar | c1e-9d1-6ae-f3a-6e3-cb0-155-1fd-7c2-752-63",
+  "vs010_sesion_tomar | ff1-fc8-449-260-390-a45-f9b-2d2-23d-cb5-f9",
+  "vs010_sesion_validar | 221-a15-61b-aee-56d-1a6-27a-527-889-22c-06",
   "vs010_solo_insercion | c5f-abf-9a1-baf-69f-53b-be6-92f-069-6ae-ab",
   "vs010_usuario_actual | afa-d33-d21-8a9-026-ecd-43d-a5d-dfa-9e6-24",
+  "vs010_usuario_baja_cierra | 82b-641-8dc-167-cd3-f2f-166-271-64d-527-62",
 ];
 
 let arranque: PrismaClient;
@@ -171,7 +199,7 @@ describe("catálogo", () => {
     expect(await permisosAPublic(arranque)).toEqual([]);
   });
 
-  test("la app, el agente y el ingreso tienen exactamente estos permisos (el ingreso, ninguno aquí)", async () => {
+  test("la app, el agente y el ingreso tienen exactamente estos permisos (el ingreso, solo abrir sesión)", async () => {
     expect(await permisosDeLosRolesDeServicio(arranque)).toEqual(PERMISOS);
   });
 });

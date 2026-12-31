@@ -6,9 +6,9 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { conCliente } from "@/db/con-cliente";
-import { entrarCliente } from "@/db/entrar-cliente";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { abrir, fijar, huellaAlAzar } from "./apoyo/sesiones";
 import { intentar } from "./apoyo/transacciones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -18,11 +18,13 @@ const ADMIN = uuidDe("8");
 let arranque: PrismaClient;
 let migrador: PrismaClient;
 let app: PrismaClient;
+let ingreso: PrismaClient;
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
   migrador = conectar("MIGRADOR");
   app = conectar("APP", 1);
+  ingreso = conectar("INGRESO", 1);
 });
 
 beforeEach(async () => {
@@ -38,7 +40,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
-  await Promise.all([arranque, migrador, app].map((db) => db?.$disconnect()));
+  await Promise.all([arranque, migrador, app, ingreso].map((db) => db?.$disconnect()));
 });
 
 const inscribirAlAdmin = `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${ADMIN}', 'ejecutivo')`;
@@ -46,6 +48,13 @@ const inscribirAlAdmin = `INSERT INTO usuario_cliente (cliente_id, usuario_id, r
 const huellas = () =>
   arranque.$queryRaw<Array<{ cliente: string; actor: string; accion: string }>>`
     SELECT cliente_id::text AS cliente, actor_id::text AS actor, accion FROM auditoria`;
+
+/** De punta a punta con los roles reales: el ingreso abre la sesión y la app elige el cliente. */
+async function entrarComoAdmin(): Promise<void> {
+  const huella = huellaAlAzar();
+  await abrir(ingreso, ADMIN, huella);
+  expect(await fijar(app, huella, huellaAlAzar(), CLIENTE)).toBe(true);
+}
 
 const ENTRADA = [{ cliente: CLIENTE, actor: ADMIN, accion: "ENTRADA_ADMIN" }];
 
@@ -57,13 +66,13 @@ describe("ataque: borrar la huella del administrador inscribiéndolo como miembr
 
   test("(2) un administrador que además es miembro entra y queda ENTRADA_ADMIN", async () => {
     await migrador.$executeRawUnsafe(inscribirAlAdmin);
-    await entrarCliente(CLIENTE, ADMIN, app);
+    await entrarComoAdmin();
     expect(await huellas()).toEqual(ENTRADA);
   });
 
   test("de punta a punta: la app intenta inscribirlo y, pase lo que pase, la entrada queda auditada", async () => {
     await conCliente(CLIENTE, ADMIN, (tx) => tx.$executeRawUnsafe(inscribirAlAdmin), app).catch(() => undefined);
-    await entrarCliente(CLIENTE, ADMIN, app);
+    await entrarComoAdmin();
     expect(await huellas()).toEqual(ENTRADA);
   });
 });

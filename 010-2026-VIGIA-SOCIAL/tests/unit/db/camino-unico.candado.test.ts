@@ -165,8 +165,7 @@ describe("el src/ real", () => {
     expect(() => problemasDeCaminoUnico(archivos)).not.toThrow();
   });
 
-  // Hoy quedan usos anteriores a la sesión. Se activa (pasa a `test`) en la tarea T10 del PR 1a, que los retira.
-  test.fails("cumple el camino único", () => {
+  test("cumple el camino único", () => {
     expect(problemasDeCaminoUnico(archivos)).toEqual([]);
   });
 });
