@@ -1,4 +1,4 @@
--- 010 · privilegios de vs010_app y vs010_agente. Lo corre vs010_migrador después de cada `migrate deploy`.
+-- 010 · privilegios de vs010_app, vs010_agente y vs010_ingreso. Lo corre vs010_migrador después de cada `migrate deploy`.
 -- Idempotente y en una sola transacción: quita todo y concede solo lo que hoy se usa.
 BEGIN;
 
@@ -8,15 +8,16 @@ ALTER DEFAULT PRIVILEGES FOR ROLE vs010_migrador REVOKE EXECUTE ON FUNCTIONS FRO
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 
 -- Sin tablas temporales ni objetos propios.
-DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()); END $$;
+DO $$ BEGIN EXECUTE pg_catalog.format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()); END $$;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM vs010_app, vs010_agente;
-REVOKE ALL ON SCHEMA public FROM vs010_app, vs010_agente;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente, vs010_ingreso;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente, vs010_ingreso;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM vs010_app, vs010_agente, vs010_ingreso;
+REVOKE ALL ON SCHEMA public FROM vs010_app, vs010_agente, vs010_ingreso;
 
-GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente;
+-- El ingreso: USAGE, ninguna tabla y las seis funciones del acceso con llave.
+GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente, vs010_ingreso;
 -- Las evalúan las políticas de fila con los permisos de quien consulta.
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_usuario_actual() TO vs010_app;
@@ -31,7 +32,26 @@ GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_agente;
 -- Auditoría: solo se inserta (y nadie más que la base pone el id y la hora). La app lee la de su cliente.
 GRANT INSERT (cliente_id, actor_id, accion, detalle) ON TABLE auditoria TO vs010_app, vs010_agente;
 GRANT SELECT ON TABLE auditoria TO vs010_app;
-GRANT EXECUTE ON FUNCTION vs010_entrar_cliente(uuid, uuid) TO vs010_app;
+
+-- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Ningún rol de servicio abre una
+-- sesión con solo decir quién es: el ingreso presenta un enlace vivo o una llave viva. La app, con la huella que le
+-- presentan, valida, lista los clientes, elige y cierra. `vs010_sesion_abrir`, `vs010_sesion_viva`,
+-- `vs010_sesion_tomar`, `vs010_reto_gastar` y `vs010_cliente_admitido` son internas. `vs010_enlace_crear` y
+-- `vs010_llaves_revocar` son del migrador (los comandos).
+GRANT EXECUTE ON FUNCTION vs010_sesion_validar(bytea) TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_sesion_cerrar(bytea) TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_sesion_fijar_cliente(bytea, bytea, uuid) TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_sesion_clientes(bytea) TO vs010_app;
+
+-- Acceso con llave: ninguna tabla. Las llaves, los enlaces, los retos y los intentos solo se alcanzan por aquí.
+GRANT EXECUTE ON FUNCTION vs010_enlace_mirar(bytea, text) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_registro_completar(bytea, bytea, timestamptz, bytea, bytea, integer, bigint, bytea, text,
+  text, boolean, bytea, integer, integer) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_llave_leer(bytea, text) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_entrada_completar(bytea, text, bytea, timestamptz, bigint, bytea, integer, integer)
+  TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_intento_anotar(text, text, bytea, bytea) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_cuenta_purgar() TO vs010_ingreso;
 
 -- Parámetros: solo se insertan versiones nuevas. El agente solo los lee.
 GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;
@@ -43,8 +63,23 @@ GRANT EXECUTE ON FUNCTION vs010_autor_habilitado() TO vs010_app;
 GRANT SELECT ON TABLE llave_cliente TO vs010_app, vs010_agente;
 -- La baja: el dueño se limita a las columnas que cambia. Puede volver a concedérselo, así que frena un error, no a
 -- quien tenga su clave. Una migración que rellene otras columnas de estas tablas tendrá que concederlo y quitarlo.
-REVOKE UPDATE ON TABLE cliente, llave_cliente FROM vs010_migrador;
+REVOKE UPDATE ON TABLE cliente, llave_cliente, usuario FROM vs010_migrador;
 GRANT UPDATE (estado, baja_en) ON TABLE cliente TO vs010_migrador;
 GRANT UPDATE (sobre, destruida_en) ON TABLE llave_cliente TO vs010_migrador;
+-- De un usuario, solo su estado. Las llaves foráneas que apuntan a usuario se comprueban como su dueño y necesitan
+-- UPDATE en alguna columna: esta basta.
+GRANT UPDATE (estado) ON TABLE usuario TO vs010_migrador;
+
+-- Gasto de X: nadie borra. El agente no escribe `previo_micro` (lo pone la base) ni cambia lo inmutable; la web solo
+-- lee, y de las reservas solo lo que dice si el freno está puesto.
+GRANT SELECT ON TABLE gasto_ciclo, x_estado TO vs010_app, vs010_agente;
+GRANT INSERT (cliente_id, servicio, inicio, fin) ON TABLE gasto_ciclo TO vs010_agente;
+GRANT UPDATE (total_micro, actualizado_en) ON TABLE gasto_ciclo TO vs010_agente;
+GRANT SELECT ON TABLE gasto_reserva TO vs010_agente;
+GRANT SELECT (cliente_id, servicio, dia, estado, peor_micro) ON TABLE gasto_reserva TO vs010_app;
+GRANT INSERT (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro) ON TABLE gasto_reserva TO vs010_agente;
+GRANT UPDATE (estado, costo_micro, cerrada_en) ON TABLE gasto_reserva TO vs010_agente;
+GRANT INSERT ON TABLE x_estado TO vs010_agente;
+GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
 
 COMMIT;

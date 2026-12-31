@@ -2,33 +2,37 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1) y la base mínima con sus roles (PR 2, en construcción): `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, la envoltura `conCliente` y los comandos de alta y baja. La web y el agente todavía no usan la base. Sin login y sin conexión a X, Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. Todavía sin conexión a X, Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
 - `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. En esta fase no hace nada más.
 
-Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`) y `APP_VERSION` (`local`). Contenedores con nombre `vs-010-*`.
+Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), y `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»). Contenedores con nombre `vs-010-*`.
 
 ## Comandos locales
 Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carpeta:
 | Comando | Qué hace |
 |---|---|
 | `npm ci` | Instala solo desde el lockfile |
-| `npm run dev` | Web en `127.0.0.1:${VIGIA_PUERTO:-5011}` |
-| `npm run agente` | Arranca el agente; se detiene con Ctrl-C |
+| `npm run dev` | Web en `127.0.0.1:${VIGIA_PUERTO:-5011}`. Necesita su base (`DATABASE_URL` con `vs010_app`); sin base, `VIGIA_VITRINA=1 npm run dev` (ver «Arranque y rol») |
+| `npm run agente` | Arranca el agente; se detiene con Ctrl-C. Necesita su base |
 | `npm run typecheck` | `next typegen` y `tsc --noEmit` |
 | `npm run lint` | ESLint (react-hooks y jsx-a11y, como 008) |
-| `npm test` · `npm run test:cobertura` | Vitest; la cobertura exige 80 % en líneas, ramas, funciones y sentencias |
-| `npm run build` | Build de producción (`standalone`) |
+| `npm test` · `npm run test:cobertura` | Vitest; la cobertura exige 80 % en líneas, ramas, funciones y sentencias. Las pruebas de unidad corren en Node: un archivo que necesite DOM declara jsdom con `// @vitest-environment jsdom` |
+| `npm run build` | Build de producción (`standalone`). Es el que se despliega: fuerza la vitrina apagada y comprueba que el build no la trae |
+| `npm run build:vitrina` | Build de la vitrina en `.next-vitrina`, para mirar pantallas. Nunca se despliega |
+| `npm run test:e2e` | Pruebas de navegador (Playwright, 375 px), contra `http://localhost:<puerto>`. Con base; sin base, `VIGIA_VITRINA=1 npm run test:e2e` |
 | `npm run db:up` | Levanta `vs-010-db` (PostgreSQL 16, `127.0.0.1:5440`, tope 384 MiB) y espera a que esté sano |
 | `npm run db:down` | Detiene `vs-010-db`; no borra el contenedor ni el volumen |
-| `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra nada y se puede repetir |
-| `npm run cliente:alta -- --nombre <n> --correo <c> --rol <r> [--administrador-idc]` | Alta de un cliente (ver «Alta y baja») |
+| `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra datos y se puede repetir |
+| `npm run cliente:alta -- --nombre <n> --correo <c> --rol ejecutivo [--administrador-idc]` | Alta de un cliente (ver «Alta y baja») |
 | `npm run cliente:baja -- --cliente <id>` | Baja de un cliente: **destruye su llave; no se deshace** |
+| `npm run cuenta:alta-admin -- --correo <c> [--operador <c>]` | Crea un administrador de IDC o asciende a un usuario activo (ver «Comandos de cuenta») |
+| `npm run cuenta:acceso -- --correo <c> --operador <c>` | Crea el enlace para que esa persona registre su equipo |
 | `npm run db:generate` | Genera el cliente de Prisma; va antes de `typecheck` y de la integración |
-| `npm run test:integracion` | **Borra y recrea** la base de pruebas, la prepara como `db:preparar` y corre `tests/integracion/`. No cambia las claves de los roles. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
+| `npm run test:integracion` | **Borra y recrea** la base de pruebas, la prepara como `db:preparar` y corre `tests/integracion/`. No cambia las claves de los roles. Compila la web, así que escribe `.next`. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
 | `npm run test:candados` | Candado de datos reales, su prueba por mutación y la prueba de `si-hay-prisma.sh` |
 
 Antes de pedir revisión se corren todos, como en el CI.
@@ -51,33 +55,136 @@ Antes de pedir revisión se corren todos, como en el CI.
 8. **Llaves cifradas en la base** y fuera de registros, errores y textos que vea el modelo.
 
 ## Base de datos y aislamiento
-La seguridad por fila **protege contra un olvido en el código, no contra una app comprometida**: el cliente activo es la variable `app.cliente_id`, que la propia app fija. Se lee en un solo sitio, `vs010_cliente_actual()`, para poder cambiarlo.
+La seguridad por fila **protege contra un olvido en el código, no contra una app comprometida**: el cliente activo es la variable `app.cliente_id` y el usuario activo `app.usuario_id`, que la propia app fija. Se lee en un solo sitio, `vs010_cliente_actual()`, para poder cambiarlo.
+
+**El cliente activo falla cerrado.** `vs010_cliente_actual()` (`SECURITY DEFINER`) devuelve el cliente fijado solo si está activo y, además, el usuario activo (`app.usuario_id`) existe, está activo y es miembro o administrador de IDC. Si no, es `NULL`: 0 filas y ningún alta. La única exención de usuario es la lista explícita por `session_user`: `vs010_agente`, que es un proceso y no una persona (el cliente tiene que seguir activo). Cualquier otro rol, también uno futuro y también `vs010_migrador` (nada suyo lo necesita), queda sin cliente si no hay usuario.
+
+- **READ COMMITTED (el de `conCliente`):** se evalúa en cada sentencia, así que una baja o una relación retirada ya confirmada corta desde la sentencia siguiente, aun con la transacción abierta.
+- **REPEATABLE READ o SERIALIZABLE:** una transacción ya abierta mantiene su foto y **sigue viendo y escribiendo hasta terminar**, también después de una baja; la siguiente transacción ya no ve. El código no usa esos niveles; quien los use asume esa ventana, que acotan los plazos de la transacción.
+- Lo propio (la fila de `usuario` y las relaciones propias) no depende del cliente activo, y **solo es visible si el usuario está activo**: un usuario de baja no lee ni lo propio.
 
 | Rol | Para qué | Puede |
 |---|---|---|
-| Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente y los comandos nunca se conectan con él |
-| `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas y bajas | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja |
-| `vs010_app` | La web | `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_entrar_cliente()` y `vs010_autor_habilitado()`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
-| `vs010_agente` | El agente | `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario` ni `usuario_cliente` |
+| Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente, la sesión y los comandos nunca se conectan con él |
+| `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas, bajas y funciones de sesión | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja, y en `usuario`, solo `estado` |
+| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
+| `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
+| `vs010_ingreso` | Registrar el equipo y entrar (`VIGIA_URL_INGRESO`) | `USAGE` en `public` y `EXECUTE` de `vs010_enlace_mirar()`, `vs010_registro_completar()`, `vs010_llave_leer()`, `vs010_entrada_completar()`, `vs010_intento_anotar()` y `vs010_cuenta_purgar()`. Ninguna tabla ni otra función |
 
-- **Regla de los roles:** los tres son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; la app y el agente no son dueños de nada. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
+- **Regla de los roles:** los cuatro son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; solo `vs010_migrador` es dueño de objetos. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
 - Toda tabla nueva lleva `ENABLE` y `FORCE ROW LEVEL SECURITY` y su política en la migración, y su `GRANT` mínimo en `prisma/privilegios.sql` (idempotente; lo corre `vs010_migrador` después de cada `migrate deploy`). Las funciones nuevas no las ejecuta nadie sin un `GRANT`.
-- **Una sola puerta:** los datos de un cliente se piden con `conCliente(clienteId, fn)` (`src/db/con-cliente.ts`), que abre una transacción y fija `app.cliente_id` solo para ella. Fuera de `src/db/` no se importa `@prisma/client` ni el cliente global, y nadie usa `set_config(..., false)` ni `SET app.`. Lo exigen ESLint y `tests/unit/db/aislamiento.candado.test.ts`.
+- **Una sola puerta:** los datos de un cliente se piden con `conCliente(clienteId, usuarioId, fn)` (`src/db/con-cliente.ts`), que abre una transacción y fija `app.cliente_id` y `app.usuario_id` solo para ella. En la web **solo se llega por `conSesion`** (ver «Sesión»); el agente usa `conClienteDeAgente(clienteId, fn)`, que no fija usuario. Si la web usa la del agente, no ve nada: la exención la decide el rol conectado, no la función llamada. Fuera de `src/db/` no se importa `@prisma/client` ni el cliente global (`src/db/prisma.ts`), y nadie usa `set_config(..., false)` ni `SET app.`. Lo exigen ESLint, `tests/unit/db/aislamiento.candado.test.ts` y el candado de camino único.
 - **Sin red dentro de `conCliente`:** ninguna llamada de red dentro de la función; la transacción retiene una conexión. El candado solo revisa el propio `con-cliente.ts`; en las funciones que se le pasan lo mira la revisión.
-- **Usuario activo:** `app.usuario_id`, leído solo en `vs010_usuario_actual()`, tiene el mismo límite que `app.cliente_id`: la app lo fija, así que protege contra un olvido, no contra una app comprometida. Ver las propias relaciones no permite inscribirse en otro cliente.
-- **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC) y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER`, de permisos, de disparadores (definición completa) y del md5 del cuerpo de las funciones que protegen datos, y exige que no haya más esquema propio que `public`: todo cambio de esos se declara allí. La limpieza de las pruebas falla si hay una tabla que no conoce.
+- **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC), `sesion` y `auditoria_cuenta` (son de la persona, no de un cliente; `sesion.cliente_activo` puede estar vacío), `llave_acceso`, `enlace_acceso`, `reto_gastado` e `intento_acceso` (de la entrada; ver «Llaves de acceso») y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER`, de permisos, de disparadores (definición completa) y del md5 del cuerpo de las funciones que protegen datos, y exige que no haya más esquema propio que `public`: todo cambio de esos se declara allí. La limpieza de las pruebas falla si hay una tabla que no conoce.
 - **`cliente.nombre`** (1 a 120 caracteres): es la identidad del inquilino que el admin necesita antes de que exista cualquier parámetro, y no es un valor operativo de ADR_004. En el repo, solo nombres inventados.
+
+### Usuario y correo
+- `usuario` no tiene clave: la columna `clave_hash` se quitó (migración 0011). Entrar es sesión (abajo).
+- **La 0011 se niega si ya hay correos fuera de la forma nueva** y dice cuántos, sin mostrarlos. Se corrigen como superusuario (`vs010_migrador` no puede cambiarlos y tocaría 0 filas sin error), se marca con `prisma migrate resolve --rolled-back 0011_usuario_correo_ascii` (con `DATABASE_URL` de `vs010_migrador`) y se repite.
+- **El correo es solo ASCII imprimible**, sin espacios en medio, con exactamente una `@` y hasta 254 caracteres. Lo normaliza una sola función, `normalizarCorreo` (`src/validacion/correo.ts`): quita solo los espacios ASCII de los extremos, exige la forma **antes** de pasar a minúsculas (en JavaScript, el signo Kelvin en minúscula se vuelve una «k» normal) y luego baja a minúsculas. El CHECK `usuario_correo_forma` repite la misma expresión con `COLLATE "C"`, y `tests/integracion/restricciones.test.ts` exige que coincidan.
 
 ### Auditoría y entrada del administrador de IDC
 - `auditoria` es **de solo inserción**: la app y el agente no tienen `UPDATE`, `DELETE` ni `TRUNCATE`, y dos disparadores por sentencia los rechazan también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
-- La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada, y cada rol tiene las suyas (políticas de alta): la app, `CAMBIO_PARAMETRO`; el agente, `LECTURA_EJECUTADA`; `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` solo las escriben el migrador y `vs010_entrar_cliente()`. Una nueva va por migración, con su rol. Todavía ningún código escribe `CAMBIO_PARAMETRO` ni `LECTURA_EJECUTADA`. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
-- La app firma solo con el usuario activo (`app.usuario_id`; sin fijarlo no puede escribir) y el agente, sin actor. `conCliente` hoy **no** fija el usuario (solo `escribirParametro`, si falta): quien arme el login (PR 3) debe fijarlo en `src/db/`. El usuario lo dice la app: el mismo límite que `app.cliente_id`.
-- **Entrada a un cliente:** `entrarCliente(cliente, usuario)` (`src/db/entrar-cliente.ts`) llama a `vs010_entrar_cliente()`, que exige que el usuario pedido sea el activo (`entrarCliente` fija `app.usuario_id` en esa misma transacción; sin él o con otro, error sin huella), que el cliente y el usuario estén activos y que el usuario sea miembro o administrador de IDC (a un cliente de baja no entra nadie); si es administrador de IDC deja `ENTRADA_ADMIN` **siempre**, sea o no miembro (por eso además la app no puede inscribir a nadie: las relaciones las crean los comandos). **Dos transacciones, a propósito:** la entrada se confirma en la primera y el trabajo va en `conCliente`, en la segunda; así un `ROLLBACK` no borra la huella. No se llama a la función dentro de `conCliente`. La función no fija el cliente ni obliga a llamarla: la base no obliga. Quien llame a la función dentro de una transacción propia puede borrar la huella con `SAVEPOINT` y `ROLLBACK TO` si no usa `entrarCliente`. **Requisito para el PR 3, junto con R3-1:** el login entra siempre por `entrarCliente`, antes de `conCliente`.
+- La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada, y cada rol tiene las suyas (políticas de alta): la app, `CAMBIO_PARAMETRO`; el agente, `LECTURA_EJECUTADA`; `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` las escriben el migrador y `vs010_sesion_fijar_cliente()`. Una nueva va por migración, con su rol. Todavía ningún código escribe `CAMBIO_PARAMETRO` ni `LECTURA_EJECUTADA`. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
+- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
+- La app firma solo con el usuario activo (`app.usuario_id`; sin fijarlo no puede escribir) y el agente, sin actor. El usuario lo dice la app: el mismo límite que `app.cliente_id`.
+- **ENTRADA_ADMIN** lo deja `vs010_sesion_fijar_cliente()` **cada vez que un administrador de IDC elige un cliente**, sea o no miembro, en la misma transacción que la rotación de la huella: si se deshace una, se deshace la otra. Ya no hay un camino aparte (`vs010_entrar_cliente()` y `entrarCliente` se retiran).
 
-### Parámetros
+## Sesión
+- **La base guarda solo la huella** del token (SHA-256, `sesion.huella`, única). El token lo tiene quien entró y no existe en la base: quien lea la tabla no puede presentar una sesión. Un token con mala forma no llega a la base.
+- **Topes en la base**, no solo en el código: la vida no pasa de 8 horas (`vence_en - creada_en`) y la inactividad va de 1 a 30 minutos. Por entorno, `VIGIA_SESION_VIDA_MIN` (480) y `VIGIA_SESION_INACTIVIDAD_MIN` (30) **solo se pueden acortar**, y la inactividad no puede ser mayor que la vida: sin fijarla, es la menor entre 30 y la vida (`leerDuracionDeSesion`). La web las valida al arrancar (un valor malo no la deja arrancar) y las aplica al abrir cada sesión.
+- **Una sesión no se alarga ni se reabre:** el disparador `sesion_sin_alargar` impide cambiar `id`, `usuario_id`, `creada_en`, `vence_en` e `inactividad_min`, volver a poner `cerrada_en` en nulo y retroceder `ultimo_uso`.
+- **Viva** solo la dice `vs010_sesion_viva()`, la única definición y sin candado: sin cerrar, sin vencer, dentro de la inactividad y con usuario activo. Usa la hora del reloj al momento (`clock_timestamp()`). `vs010_sesion_tomar()`, que usan cerrar y elegir cliente, primero bloquea la fila y **después** la consulta, para ver lo que confirmó quien la tenía.
+- `vs010_sesion_validar(huella)` (rol de la app) devuelve una fila con `motivo` nulo si la sesión está viva; una fila con `motivo = 'inactividad'` si solo pasó la inactividad (no la renueva); y 0 filas en cualquier otro caso, sin motivo: baja, revocada, vencida, cerrada o inventada dan lo mismo. No bloquea la sesión, y escribe `ultimo_uso` como mucho una vez por minuto (con inactividad corta, la mitad de ella); si al renovarlo otra transacción la cerró, cambió su huella o dio de baja al usuario, responde 0 filas.
+- `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
+- **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
+- `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
+- **La baja cierra las sesiones.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos, y conserva sus llaves, que son de la misma persona. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
+- `vs010_sesion_abrir` toma al usuario con `FOR SHARE`: abrir una sesión y dar de baja a la vez no deja una sesión viva. Un usuario inexistente y uno de baja dan el mismo error.
+- **Abrir sesión** solo ocurre al completar un registro o una entrada: `vs010_sesion_abrir` es interna de la base y ningún rol la ejecuta.
+- `src/db/sesion.ts` valida, elige cliente y cierra con el rol de la app. Ningún error lleva el token.
+
+## Camino único a los datos
+- La web llega a los datos de un cliente **solo por `conSesion(token, fn)`** (`src/db/con-sesion.ts`): valida la sesión (una sentencia, ya confirmada) y abre `conCliente` con el usuario y el cliente **de la sesión**. Quien llama no puede decir cuáles; `fn(tx, contexto)` los recibe en `contexto` (`usuarioId` y `clienteId`, congelado) para escribir con ellos. Sin cliente elegido, `SesionSinCliente`; sesión que no está viva, `SesionInvalida`.
+- **El candado** (`tests/unit/db/camino-unico.candado.test.ts`, con la lógica en `tests/apoyo/camino-unico.ts`) analiza el árbol de TypeScript, no el texto, para que un comentario que nombre `conCliente` no cuente. Fija que `conCliente` solo lo importa `src/db/con-sesion.ts`; que `conClienteDeAgente` solo lo importa `src/agente/`; que `set_config` con `app.cliente_id` o `app.usuario_id` aparece solo en `con-cliente.ts`; y que `db/ingreso` solo lo importan `src/acceso/registro.ts`, `entrada.ts` y `fallos.ts`. Con listas cerradas fija además quién importa `src/db/prisma` (`arranque`, `clientes-de-sesion`, `con-cliente`, `ingreso` y `sesion`), quién nombra las funciones de ingreso (`db/ingreso`), que nadie nombra `vs010_sesion_abrir` y quién nombra `vs010_ingreso` (`db/ingreso`, `db/comprobar-rol` y `db/arranque`, que solo comprueba esa conexión al arrancar la web). Sigue vigente el «sin red» de `conCliente`.
+- **Lo que se le escapa:** una cadena armada por pedazos, o un archivo autorizado que entregue la puerta o el cliente de Prisma envueltos en otra función. El candado revisa la forma del código, no lo que la base ejecuta.
+
+## Arranque y rol
+- Cada proceso comprueba **su rol** antes de usar la base (`src/db/comprobar-rol.ts`): `session_user` y `current_user` iguales al esperado, sin superusuario ni BYPASSRLS, y sin membresías en ningún sentido (ni miembro de otro rol ni otro miembro de él). La conexión se abre aparte, antes de la primera consulta. El error no lleva la URL ni la clave ni el texto de Prisma: solo su código, si tiene la forma `P` y cuatro dígitos (`P1000`, clave mala; `P1001`, sin respuesta).
+- **La web y el agente comprueban su rol al arrancar** y no arrancan sin su base: sin URL, con la de otro rol o con la base inaccesible, salen con código 1. La web lo hace desde `register()` (`src/instrumentation.ts` → `src/arranque-web.ts`; cualquier fallo, también al cargarlo, termina en `src/arranque-fallido.ts`); el agente, en `src/agente/principal.ts`. La web usa `DATABASE_URL` con `vs010_app` y, **si la configuración de acceso está completa**, comprueba además `VIGIA_URL_INGRESO` con `vs010_ingreso` (ausente o de otro rol, no arranca); sin esa configuración no la exige. El agente usa `DATABASE_URL` con `vs010_agente`.
+- **Excepción:** solo la vitrina exacta, `VIGIA_VITRINA=1` con `NODE_ENV` distinto de `production`, salta la comprobación al arrancar. El primer uso de la base se comprueba siempre. Por eso el e2e sin base necesita `VIGIA_VITRINA=1`.
+- **La vitrina** se mira con `VIGIA_VITRINA=1 npm run dev` o `npm run build:vitrina`. Nunca se despliega. **El despliegue usa `npm run build`, no `next build` directo**: `npm run build` fuerza la señal apagada y comprueba que el build no la trae.
+
+## Llaves de acceso
+Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usuario` no tiene clave. El código está en `src/acceso/`; el navegador solo puede importar `src/acceso/contrato.ts`. Las rutas de `src/app/api/acceso/` solo llaman a estas funciones: sin SQL, sin armar cookies y sin comparar orígenes por su cuenta. Lo que corre en el navegador está en `src/conexion/entrada/`.
+
+- **Registrar:** con un enlace de `cuenta:acceso`. El código va en el fragmento (`#`), que el navegador no envía al servidor. Vence, sirve una sola vez, uno nuevo reemplaza al anterior y a la base va solo su huella. Completar el registro abre la sesión.
+- **El reto** viaja firmado en una cookie, vive 5 minutos y en la base se escribe solo al gastarlo. La llave que lo firma se crea al azar en cada proceso.
+- **Identificador en el equipo:** quien ya tiene llaves conserva el suyo. Quien no, recibe uno que sale del código del enlace (`HMAC-SHA256` con etiqueta propia): repetir con el mismo enlace da el mismo, también tras un reinicio, y no sirve para encontrar el enlace.
+- **Se exige** verificación del usuario, llave descubrible y algoritmos EdDSA, ES256 o RS256; se pide atestación `none`.
+- **Cookies** `__Host-vigia_sesion` (`SameSite=Lax`) y `__Host-vigia_reto` (`SameSite=Strict`), las dos `HttpOnly` y `Secure`. Solo las arma `src/acceso/cookies.ts`.
+- **Límite de intentos:** 8 operaciones a la vez para registrar y 8 para entrar; sin lugar, 429 «ocupado». No bloquea llaves, usuarios ni direcciones, y no usa la IP. Un fallo anónimo solo deja una línea en el registro; el de una llave o un enlace que existen se cuenta en `intento_acceso`.
+- **Origen:** lo que cambia algo exige `Origin` igual a `VIGIA_ORIGEN`; no se leen `Host` ni `X-Forwarded-*`.
+- **La sesión anterior del navegador:** al registrar o entrar, con la nueva ya abierta se cierra la que traía la cookie, sea de quien sea. Las de otros equipos siguen. Corre aparte: si falla, se registra y la respuesta no cambia.
+- **Purga:** después de cada entrada correcta la web pide borrar (`vs010_cuenta_purgar`, hasta 500 filas por tabla en cada llamada) los intentos, sesiones y enlaces vencidos hace más de 30 días y los retos gastados hace más de 1 hora; si nadie entra, espera.
+- **Plazos:** la persona recibe 503 a los 10 s de la operación entera. Ninguna consulta se abandona: cada espera tiene su límite y el lugar del cupo se libera cuando el trabajo termina. Vencido el plazo no se piden escrituras nuevas; una ya pedida puede completarse después, y por eso un 503 no dice si alcanzó a hacerse.
+
+  | Espera | Límite | Dónde |
+  |---|---|---|
+  | Candado | 3 s | rol `vs010_ingreso` (`lock_timeout`) |
+  | Sentencia | 5 s | rol `vs010_ingreso` (`statement_timeout`) |
+  | Abrir una conexión | 3 s | URL (`connect_timeout`, `src/db/prisma.ts`) |
+  | Conexión libre del pool | 4 s | URL (`pool_timeout`) |
+  | Respuesta de una consulta | 7 s (ingreso) · 20 s (app) | URL (`socket_timeout`) |
+  | Operación | 10 s | `src/acceso/cupo.ts` |
+
+### Configuración
+| Variable | Qué es |
+|---|---|
+| `VIGIA_ORIGEN` | La dirección exacta con la que el navegador abre la web: `https`, o `http` solo en `localhost`; con nombre de dominio (no una IP) y sin barra final |
+| `VIGIA_RP_ID` | El dominio de las llaves: el host del origen o un dominio que lo contenga (lo recomendado es el mismo host) |
+| `VIGIA_URL_INGRESO` | La conexión con `vs010_ingreso` |
+
+- No hay omisión en ningún entorno. **Si faltan**, la web arranca, el registro dice cuál falta y la entrada responde 503. **Si están y no sirven**, no arranca: código 1, nombrando la variable y no su valor.
+- En este equipo: `VIGIA_RP_ID=localhost` y `VIGIA_ORIGEN=http://localhost:5011`, y se abre `localhost`, no `127.0.0.1`. El arranque avisa que Safari podría no guardar la sesión (la cookie es `Secure`). Que Chromium la guarda en `http://localhost` lo prueba `tests/e2e/cookie-de-sesion.spec.ts`; en Safari, Firefox y un teléfono no está probado.
+- **Para probar en un teléfono** se usa el build (`npm run build` y `npm run start`) detrás de una dirección https, con las dos variables apuntando a ella; no `npm run dev`, que bloquea recursos internos pedidos desde otro host.
+
+### Comandos de cuenta
+- Como `cliente:alta` y `cliente:baja`, se conectan como `vs010_migrador`, en una sola transacción.
+- `--operador` es el correo de un administrador de IDC activo y queda como actor en la auditoría. **Es declarado, no demostrado.** Solo se omite en `cuenta:alta-admin` cuando no hay ningún administrador activo; dos primeros a la vez no pasan, porque los comandos toman la tabla de administradores.
+- `cuenta:alta-admin` crea el usuario o asciende a uno activo (al ascender, la base cierra sus sesiones); a uno de baja no lo asciende. Imprime solo el id.
+- `cuenta:acceso` exige `VIGIA_RP_ID` y `VIGIA_ORIGEN` antes de tocar la base. Imprime `<origen>/primera-vez#<código>` una sola vez, solo después de confirmar la transacción, y cuándo vence. Los mensajes de error no dicen si un correo existe.
+- Si el comando falla sin decir por qué, no imprime enlace; repetirlo crea otro y cierra el anterior.
+
+## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**. El que manda se valida; si no vale, hay error, no se pasa al siguiente.
-- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`) y `retencion_texto_horas` (72), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
-- `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). `escribirParametro(tx, cambio)` fija `app.usuario_id` con `cambio.autorId` solo si la transacción no tiene usuario (queda hasta que termine); si ya tiene otro, la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72) y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
+- `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
+
+## Gasto de X
+**Para quien opera:**
+- Vigía solo cuenta lo que gasta Vigía. Lo que se gaste en la misma app de X por fuera **no se ve ni se descuenta del tope**, tampoco lo gastado mientras el agente estuvo apagado.
+- El gasto previo (lo ya gastado antes de que Vigía contara) se registra **una vez por cliente**, y sin él no se lee. Registrado en 0 no es lo mismo que sin registrar. Después, cada ciclo nuevo nace en 0, también tras ciclos con el agente apagado. **Todavía no hay comando para registrarlo.**
+- `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía.
+
+| Parámetro | Omisión | Rango (solo deja apretar) |
+|---|---|---|
+| `tope_x_ciclo_microusd` | 22.000.000 | 0 a 22.000.000 |
+| `dudoso_x_dia_microusd` | 500.000 | 1 a 500.000 |
+| `pausa_x_fallas` | 3 | 1 a 3 |
+| `pausa_x_inicial_min` | 30 | 30 a 360 |
+| `pausa_x_maxima_min` | 360 | 360 a 1.440 |
+| `ciclo_x_dia` | no tiene: sin él no se lee | 1 a 31 |
+
+**En la base** (montos en microdólares; 1.000.000 = 1 USD). Nadie borra; el ingreso no tiene nada.
+
+| Tabla | Qué guarda | Agente | Web |
+|---|---|---|---|
+| `gasto_ciclo` | El total y el previo de cada ciclo de cobro | Lee, inserta y cambia el total; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
+| `gasto_reserva` | Cada intento: peor caso, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee `cliente_id`, `servicio`, `dia`, `estado` y `peor_micro` |
+| `x_estado` | Pausa y freno de la lectura | Lee, inserta y cambia | Lee |
+
+- El código está en `src/gasto/`: la transacción entra inyectada y reservar, cerrar y abrir ciclo toman el mismo bloqueo por cliente. Una reserva que no se cerró sigue contando.
 
 ### Llaves por cliente
 - Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Todavía ningún código cifra datos.
@@ -86,19 +193,21 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 
 ### Alta y baja
 - Se conectan **como `vs010_migrador`** con `VIGIA_URL_MIGRADOR`; con la app o un superusuario se niegan. Cada uno es una sola transacción y queda auditado. Se exige `current_user` y `session_user` iguales a `vs010_migrador`. Los errores propios (argumentos, uuid, configuración) muestran su motivo; ante cualquier otro el comando dice que **no pudo confirmar el cambio**: hay que verificar el estado antes de repetir.
-- El nombre del cliente no admite caracteres de control, separadores de línea ni controles de dirección del texto (comando y `CHECK`). El rol (hasta 40 caracteres) y el correo (hasta 254) tampoco, en el comando.
-- El alta crea el cliente, su llave v1, su primer usuario (sin clave: el login llega en el PR 3), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
+- El nombre del cliente (sin controles ni marcas de dirección), el correo (solo ASCII, ver «Usuario y correo») y el rol (hasta 40, sin controles) se validan en el comando y en los `CHECK`. Los puntos de código de controles y marcas se definen una sola vez, en `src/validacion/texto.ts`.
+- **Rol de cliente: lista cerrada** con un solo valor, `ejecutivo` (`src/validacion/rol.ts` y `CHECK`). El administrador de IDC no es un rol de cliente. Otro rol entra por una migración. `tests/integracion/restricciones.test.ts` exige que el código y los `CHECK` coincidan.
+- El alta crea el cliente, su llave v1, su primer usuario (sin clave; entra por sesión), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
 - La baja exige exactamente 1 cliente activo y destruir todas las llaves vivas (al menos una): con seguridad por fila, una política que falte da 0 filas sin error.
-- Los comandos imprimen solo ids. En el repo, solo nombres inventados y correos `.example`.
+- Estos dos comandos imprimen solo ids. En el repo, solo nombres inventados y correos `.example`.
+- **La baja de un cliente no espera sin fin:** si otra transacción tiene su fila, falla a los 2 s con un mensaje claro, no deja nada a medias y se puede repetir.
 
 ### Base de desarrollo
 ```
 npm run db:up
 npm run db:preparar
 ```
-- **La app usa `vs010_app` y el agente `vs010_agente`** (las URL están en `.env.example`). El superusuario del contenedor **solo prepara**: ni la app ni el agente se conectan nunca con él, porque salta la seguridad por fila.
-- `scripts/preparar-base.mjs` es el único script que crea o actualiza los roles, hace a `vs010_migrador` dueño de la base y de `public`, migra como él y aplica `prisma/privilegios.sql`. Lo usan desarrollo, la integración y, en la fase F, producción.
-- **Claves:** `VIGIA_CLAVE_MIGRADOR`, `VIGIA_CLAVE_APP` y `VIGIA_CLAVE_AGENTE`. Si faltan, la omisión de desarrollo del script (no es secreto, como la del compose) se usa **solo** con host local **y** `VIGIA_ENTORNO=desarrollo`, la señal que pone `npm run db:preparar`. En cualquier otro caso son obligatorias y distintas de la omisión: si no, el script se niega antes de conectar. `NODE_ENV` no decide. La integración pone la señal por su cuenta (el CI no la define), después de exigir host local y base `vigia…_test`; como los roles son del servidor, **nunca se corre contra un túnel a otro servidor**. No se imprimen ni se escriben, y al servidor llega solo su verificador SCRAM.
+- **Cada proceso usa su rol:** la web `vs010_app`, el agente `vs010_agente` y la sesión `vs010_ingreso` (las URL están en `.env.example`). El superusuario del contenedor **solo prepara**: ningún proceso se conecta nunca con él, porque salta la seguridad por fila.
+- `scripts/preparar-base.mjs` es el único script que crea o actualiza los roles, hace a `vs010_migrador` dueño de la base y de `public`, migra como él y aplica `prisma/privilegios.sql`. Lo usan desarrollo, la integración y, en la fase F, producción. **Cada vez que corre** quita todas las membresías de los cuatro roles, diciendo cuáles, y borra los ajustes persistentes de la base destino y los de los cuatro roles (del servidor y de cada base) antes de poner los plazos: lo que se haya puesto a mano se pierde. Todo lo que hace como superusuario va desde la base `postgres`, salvo cambiar el dueño de `public`: en la base destino el migrador puede plantar funciones que se correrían como superusuario.
+- **Claves:** `VIGIA_CLAVE_MIGRADOR`, `VIGIA_CLAVE_APP`, `VIGIA_CLAVE_AGENTE` y `VIGIA_CLAVE_INGRESO`. Si faltan, la omisión de desarrollo del script (no es secreto, como la del compose) se usa **solo** con host local **y** `VIGIA_ENTORNO=desarrollo`, la señal que pone `npm run db:preparar`. En cualquier otro caso son obligatorias y distintas de la omisión: si no, el script se niega antes de conectar. `NODE_ENV` no decide. La integración pone la señal por su cuenta (el CI no la define), después de exigir host local y base `vigia…_test`; como los roles son del servidor, **nunca se corre contra un túnel a otro servidor**. No se imprimen ni se escriben, y al servidor llega solo su verificador SCRAM.
 - **Servidor desechable:** antes de poner una clave de omisión (y la integración, antes de borrar nada), se pregunta al servidor y se falla cerrado: `session_user` debe ser `vigia_dev` o `vigia_ci` y no puede haber bases fuera de `postgres`, `template0`, `template1` y las que empiezan por `vigia`.
 - **Plazos por rol** (los pone la preparación; constantes en el script):
 
@@ -106,19 +215,33 @@ npm run db:preparar
   |---|---|---|---|
   | `vs010_app` | 15 s | 5 s | 30 s |
   | `vs010_agente` | 30 s | 5 s | 60 s |
+  | `vs010_ingreso` | 5 s | 3 s | 30 s |
   | `vs010_migrador` | 5 min | 10 s | 60 s |
 
   Los plazos por rol **protegen contra descuidos, no contra una app comprometida**: cada rol puede cambiar sus propios parámetros.
-  Las URL de ejemplo limitan las conexiones: app 8, agente 3.
 - **Los roles son del servidor, no de cada base:** toda base del mismo servidor comparte sus claves. Por eso la integración no las rota; si define una clave propia, úsela igual en `db:preparar` y en la integración.
-- **Producción (fase F):** `node scripts/preparar-base.mjs` directamente, **nunca** `npm run db:preparar` (pone la señal de desarrollo), con `VIGIA_URL_PREPARAR`, las tres claves del gestor de secretos y sin `VIGIA_ENTORNO`. El usuario de arranque en producción **no** es `vigia_dev` (ni `vigia_ci`): son los nombres que el script toma por servidor desechable. «Local» se decide por el host de la URL (un túnel o el propio servidor también son `localhost`): por eso hace falta además la señal.
+- **Producción (fase F):** `node scripts/preparar-base.mjs` directamente, **nunca** `npm run db:preparar` (pone la señal de desarrollo), con `VIGIA_URL_PREPARAR`, las cuatro claves del gestor de secretos y sin `VIGIA_ENTORNO`. El usuario de arranque en producción **no** es `vigia_dev` (ni `vigia_ci`): son los nombres que el script toma por servidor desechable. «Local» se decide por el host de la URL (un túnel o el propio servidor también son `localhost`): por eso hace falta además la señal.
 
-### Pendientes conocidos (PR 3 o fase F)
-- Lista cerrada de valores de `usuario_cliente.rol`: hoy es texto libre.
-- Actor operador en altas y bajas: la auditoría no dice qué persona corrió el comando.
-- Fuerza mínima de las claves de rol fuera de desarrollo: solo se exige que existan, sean ASCII y no sean la omisión.
-- `conCliente` no mira el estado del cliente: quien entra lo comprueba con `entrarCliente`.
-- La huella de la entrada depende de usar `entrarCliente` (ver «Auditoría»): requisito del PR 3, junto con R3-1.
+## Límites conocidos
+- **`vs010_app` puede fijar `app.usuario_id` y `app.cliente_id` por su cuenta.** Con el rol nuevo no puede crear sesiones, pero si toma el proceso web puede leer datos de cualquier cliente activo. Se cierra con la opción B (PR 3c), antes del primer cliente externo.
+- **Quien tenga el proceso web tiene las dos conexiones** (`vs010_app` y `vs010_ingreso`). Quien use la de ingreso por su cuenta **y** conozca el identificador de una llave o la huella de un enlace vivo puede abrir sesión: que la firma sea válida lo verifica Node, no la base.
+- **REPEATABLE READ:** una transacción abierta antes de la baja sigue leyendo y escribiendo hasta terminar (ver «Base de datos»).
+- **Sesión cerrada en medio de una transacción:** la transacción en curso puede seguir hasta 5 s, el plazo de `conCliente`. La baja del usuario sí corta en la sentencia siguiente.
+- **Cambio de cliente con pedidos simultáneos:** los pedidos con el token viejo fallan. El PR 3 tiene que saberlo.
+- **Pooler:** un pooler entre la app y la base puede hacer fallar la comprobación de `session_user`, y entonces el proceso no arranca. No está probado.
+- **Quien tenga la conexión de `vs010_ingreso` puede frenar la baja de un usuario** dejando abierta una transacción que abrió una sesión suya: la fila del usuario queda retenida hasta que la transacción termina.
+- **SIGTERM durante el arranque del agente:** si llega mientras comprueba la base, el proceso muere por la señal, no con código 0.
+- **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es. Mientras tanto, antes de ascender a alguien a administrador se confirma con esa persona qué equipos tiene registrados.
+- **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
+- **Una inundación desde la red puede dar «ocupado»** mientras dura; frenarla le toca al proxy o a la red.
+- **Dos «Vigía Social» en un equipo:** si un enlace vence o se reemplaza sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
+- **Cambiar de dominio obliga a registrar otra vez:** una llave solo sirve para su RP ID.
+- **Un solo proceso web:** con más de uno haría falta una llave de reto compartida, porque cada proceso firma con la suya. Reiniciar invalida los retos en curso y se intenta de nuevo.
+- **La pantalla de registro aún no dice de quién es el enlace;** se resuelve antes del segundo cliente o de darle un enlace a alguien de fuera de IDC.
+- **El tiempo de respuesta de la entrada no es constante.**
+- **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
+- **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
+- **No se despliega sin el PR 1c.**
 
 ## Guardianes del CI
 | Check | Workflow | Cubre |
@@ -128,7 +251,7 @@ npm run db:preparar
 | `frontera-010-main` | `.github/workflows/vigia-frontera.yml` | Un PR `work/vigia-*` solo toca `010-2026-VIGIA-SOCIAL/`. Corre con `pull_request_target` desde `main` y no ejecuta nada del PR |
 
 - Los dos workflows de 010 los propuso el PR 1 de la fase A; los revisa y fusiona el Líder de Fábrica, que agrega `vigia-gate` y `frontera-010-main` al ruleset «Gate CI - main». Cualquier cambio posterior en `.github/` vuelve a ser del Líder.
-- **Base de pruebas en el CI:** `app-010` levanta PostgreSQL 16 (`vigia_test`, puerto 5440) y define `DATABASE_URL` y `DATABASE_URL_TEST`. Ese usuario es superusuario del contenedor y salta la seguridad por fila: solo sirve para preparar la base. Las pruebas de aislamiento se conectan con los roles reales de app y agente y verifican que no son superusuario ni tienen `BYPASSRLS`.
+- **Base de pruebas en el CI:** `app-010` levanta PostgreSQL 16 (`vigia_test`, puerto 5440) y define `DATABASE_URL` y `DATABASE_URL_TEST`. Ese usuario es superusuario del contenedor y salta la seguridad por fila: solo sirve para preparar la base. Las pruebas de aislamiento se conectan con los roles reales de cada proceso y verifican que no son superusuario ni tienen `BYPASSRLS`.
 - **Pasos condicionados a la base:** «Cliente de Prisma» (`db:generate`) y «Pruebas de integración (base real)» (`test:integracion`) corren con `scripts/ci/si-hay-prisma.sh`. Sin carpeta `prisma/` se omiten con aviso; con ella, el script de npm debe existir y pasar (se fuerza `--if-present=false`).
 - El CI no tiene paso de `migrate` y `.github/` es del Líder, así que `test:integracion` migra y crea los roles por sí mismo. Ya existe la base: la condición de `si-hay-prisma.sh` se puede quitar en un PR del Líder.
 - **Candados con prueba por mutación:**
@@ -138,7 +261,14 @@ npm run db:preparar
   - `tests/unit/infra/integracion-guardas.candado.test.ts` exige que el script de integración se niegue, antes de conectar, si la base no es local y de pruebas de 010.
   - `tests/unit/infra/preparar-base.candado.test.ts` exige que la preparación se niegue antes de conectar (base `_test`, de otro producto o con parámetros; claves ausentes sin la señal de desarrollo o fuera de local) y que no muestre claves. `tests/integracion/desarrollo.test.ts` exige que preparar la integración no deje sin entrar a la base de desarrollo; usa bases propias (`vigia_dev_comprobacion`, `vigia_comprobacion_test`), así que corre igual en el CI.
   - `tests/unit/infra/puertos.candado.test.ts` impide quemar el puerto o dejar uno reservado como omisión, y fija la lista exacta de reservados. La protección es de la omisión, en la prueba, no en ejecución: un `VIGIA_PUERTO` explícito manda, aunque sea un puerto reservado.
-- **Prueba del proceso real:** `tests/unit/agente/proceso.test.ts` lanza el agente y exige el apagado limpio (código 0).
+  - `tests/unit/db/camino-unico.candado.test.ts`: el camino único de la sección anterior.
+- **Prueba del proceso real:** `tests/integracion/arranque.test.ts` lanza el agente con su base y exige el apagado limpio con SIGTERM (código 0); `tests/unit/agente/proceso.test.ts` exige que sin poder arrancar salga con código 1.
+
+## Pendientes conocidos (PR 1c y PR 3)
+- **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
+- Actor operador en `cliente:alta` y `cliente:baja`: su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
+- Fuerza mínima de las claves de rol fuera de desarrollo: solo se exige que existan, sean ASCII y no sean la omisión.
+- No hay comando para dar de baja un usuario ni para revocar sus llaves: llegan en el PR 1c. Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.
 
 ## Prohibido
 - Datos reales, nombres de clientes, cuentas de redes, secretos, negocio o legal: **este repo es público**. Pruebas y ejemplos, solo con datos inventados (`@cuenta_ejemplo`, dominios `.example`).
@@ -146,8 +276,12 @@ npm run db:preparar
 - Subir sin pasar antes el cruce de coincidencias sobre todas las líneas agregadas del PR.
 - Tocar archivos fuera de esta carpeta. Se piden a la Fábrica, que los lleva al Líder.
 - Cambios a mano en la base de producción.
+- Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 5a, parte con base: gasto de X (tablas, contador, gasto previo, parámetros) y estado de la lectura
+> v0.12 · 2026-12-31 · Desarrollo Vigía · PR 1a (E1-PR1a): `usuario` sin clave y correo ASCII; `vs010_ingreso` y sus plazos; sesión por huella con topes en la base; camino único con `conSesion`; rol y base al arrancar; retirada de `vs010_entrar_cliente`
+> v0.11 · 2026-12-30 · Desarrollo Vigía · PR 3a, tareas 1 y 2: rol en lista cerrada; forma de nombre, correo y rol en la base; el cliente activo exige cliente y usuario activos con relación
 > v0.10 · 2026-12-30 · Desarrollo Vigía · PR 2: la entrada es solo del usuario activo; nombre, rol y correo sin controles de dirección; el autor es del cliente o administrador; límites anotados
 > v0.9 · 2026-12-30 · Desarrollo Vigía · PR 2, cierres de la revisión: la app no inscribe y el administrador deja huella siempre; autor y versión de parámetros; catálogo completo; servidor desechable; plazos por rol; AAD por tabla, campo y fila
 > v0.8 · 2026-12-30 · Desarrollo Vigía · PR 2, S1c: la omisión de claves exige `VIGIA_ENTORNO=desarrollo`; cada rol audita solo lo suyo y a un cliente de baja no se entra
@@ -158,3 +292,4 @@ npm run db:preparar
 > v0.3 · 2026-12-30 · Desarrollo Vigía · puerto 5011 (protegido en la omisión), candado de .json/.sql/.yml/.txt/.xml y de caracteres en nombres, base de pruebas en el CI y pendientes del PR 2
 > v0.2 · 2026-12-30 · Desarrollo Vigía · fase A, PR 1: stack fijado, comandos locales y guardianes del CI
 > v0.1 · 2026-12-29 · Fábrica Vigía · creación (paso 4 del manual 02), sin código
+> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 1b (E1-PR1b): llaves de acceso, `VIGIA_RP_ID` y `VIGIA_ORIGEN`, rol de ingreso al arrancar, `cuenta:alta-admin` y `cuenta:acceso`, plazos de las esperas, cierre de la sesión anterior del navegador y límites puestos al día

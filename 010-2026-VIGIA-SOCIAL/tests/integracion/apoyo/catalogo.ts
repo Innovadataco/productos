@@ -69,7 +69,8 @@ export const politicas = (db: Consulta) =>
 export const funcionesDefiner = (db: Consulta) =>
   textos(
     db,
-    `SELECT concat_ws(' | ', p.proname, pg_get_userbyid(p.proowner), array_to_string(p.proconfig, ';')) AS texto
+    `SELECT concat_ws(' | ', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') -> ' || pg_get_function_result(p.oid),
+                      pg_get_userbyid(p.proowner), array_to_string(p.proconfig, ';')) AS texto
      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.prosecdef ORDER BY 1`,
   );
@@ -95,11 +96,11 @@ export const permisosAPublic = (db: Consulta) =>
      ORDER BY 1`,
   );
 
-/** Todo lo que la app y el agente pueden hacer en public: tablas, columnas sueltas y funciones. */
-export const permisosDeLaAppYElAgente = (db: Consulta) =>
+/** Todo lo que la app, el agente y el ingreso pueden hacer en public: tablas, columnas sueltas y funciones. */
+export const permisosDeLosRolesDeServicio = (db: Consulta) =>
   textos(
     db,
-    `WITH roles(rol) AS (VALUES ('vs010_agente'), ('vs010_app')),
+    `WITH roles(rol) AS (VALUES ('vs010_agente'), ('vs010_app'), ('vs010_ingreso')),
      tablas AS (
        SELECT c.oid, c.relname::text AS nombre FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')

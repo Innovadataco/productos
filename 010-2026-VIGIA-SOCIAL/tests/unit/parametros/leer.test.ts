@@ -45,6 +45,18 @@ describe("un valor inválido no cae al siguiente en silencio", () => {
   });
 });
 
+describe("un parámetro sin omisión", () => {
+  test("sin fila ni variable no tiene valor", () => {
+    expect(resolverParametro("ciclo_x_dia", null, {})).toEqual({ valor: undefined, origen: "omision", version: null });
+  });
+
+  test("con fila o variable se valida como los demás", () => {
+    expect(resolverParametro("ciclo_x_dia", { valor: 9, version: 2 }, {}).valor).toBe(9);
+    expect(resolverParametro("ciclo_x_dia", null, { VIGIA_CICLO_X_DIA: "31" }).valor).toBe(31);
+    expect(() => resolverParametro("ciclo_x_dia", null, { VIGIA_CICLO_X_DIA: "32" })).toThrow(/VIGIA_CICLO_X_DIA/);
+  });
+});
+
 describe("leerParametro", () => {
   function transaccionFalsa(fila: unknown) {
     const findFirst = vi.fn(async (_consulta: unknown) => fila);

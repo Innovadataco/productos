@@ -5,6 +5,7 @@ import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
 import { leerArgumentos } from "@/comandos/argumentos";
 import { bajaEnTransaccion } from "@/comandos/baja";
 import { ErrorMostrable } from "@/errores";
+import { CORREOS_INVALIDOS, CORREOS_VALIDOS } from "../../apoyo/correos";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");
@@ -31,7 +32,8 @@ function transaccionFalsa({ rol = MIGRADOR, correoExiste = false, vivas = 1, cli
       return sql.startsWith("UPDATE llave_cliente") ? destruidas : 1;
     }),
   };
-  const tablas = () => sentencias.map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
+  const tablas = () =>
+    sentencias.filter((s) => !s.startsWith("LOCK TABLE")).map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
   return { tx: tx as never, sentencias, tablas };
 }
 
@@ -49,6 +51,15 @@ describe("alta", () => {
     const { clienteId, usuarioId } = await altaEnTransaccion(tx, DATOS, llavero);
     expect(clienteId).not.toBe(usuarioId);
     expect(tablas()).toEqual(["cliente", "llave_cliente", "usuario", "usuario_cliente", "auditoria", "auditoria"]);
+  });
+
+  test("con administrador, toma el candado de administradores antes de escribir nada", async () => {
+    const con = transaccionFalsa();
+    await altaEnTransaccion(con.tx, { ...DATOS, administrador: true }, llavero);
+    expect(con.sentencias[0]).toBe("LOCK TABLE public.administrador_idc IN SHARE ROW EXCLUSIVE MODE");
+    const sin = transaccionFalsa();
+    await altaEnTransaccion(sin.tx, DATOS, llavero);
+    expect(sin.sentencias.filter((s) => s.startsWith("LOCK"))).toEqual([]);
   });
 
   test("con administrador, además lo inscribe y lo audita", async () => {
@@ -69,10 +80,11 @@ describe("alta", () => {
     ["un carácter de control alto en el nombre", { nombre: "Cliente\x85Ficticio" }, /caracteres de control/],
     ["un control de dirección en el nombre", { nombre: "Cliente\u202EFicticio" }, /dirección del texto/],
     ["un separador de línea en el nombre", { nombre: "Cliente\u2028Ficticio" }, /dirección del texto/],
-    ["un salto de línea en el rol", { rol: "eje\ncutivo" }, /rol.*dirección del texto/],
-    ["un control de dirección en el rol", { rol: "eje\u202Ecutivo" }, /rol.*dirección del texto/],
-    ["un aislante de dirección en el rol", { rol: "eje\u2066cutivo" }, /rol.*dirección del texto/],
-    ["un rol largo", { rol: "r".repeat(41) }, /rol.*40/],
+    ["un rol fuera de la lista", { rol: "admin" }, /rol debe ser uno de: ejecutivo/],
+    ["un rol con otra capitalización", { rol: "Ejecutivo" }, /rol debe ser uno de/],
+    ["un salto de línea en el rol", { rol: "eje\ncutivo" }, /rol debe ser uno de/],
+    ["la marca árabe de dirección en el nombre", { nombre: "Cliente\u061cFicticio" }, /dirección del texto/],
+    ["la marca árabe de dirección en el correo", { correo: "a\u061cb@ejemplo.example" }, /correo/],
     ["un control de dirección en el correo", { correo: "a\u202Eb@ejemplo.example" }, /correo/],
     ["una marca de dirección en el correo", { correo: "a\u200Fb@ejemplo.example" }, /correo/],
     ["un carácter nulo en el correo", { correo: "a\x00b@ejemplo.example" }, /correo/],
@@ -83,12 +95,26 @@ describe("alta", () => {
     expect(sentencias).toEqual([]);
   });
 
-  test("un rol de 40 caracteres y un correo de 254 entran", async () => {
+  test("un correo de 254 caracteres entra", async () => {
     const { tx, tablas } = transaccionFalsa();
     const dominio = "@ejemplo.example";
     const correo = `${"a".repeat(254 - dominio.length)}${dominio}`;
-    await altaEnTransaccion(tx, { ...DATOS, rol: "r".repeat(40), correo }, llavero);
+    await altaEnTransaccion(tx, { ...DATOS, correo }, llavero);
     expect(tablas()).toContain("usuario_cliente");
+  });
+
+  test.each(CORREOS_INVALIDOS)("con un correo $caso no escribe nada", async ({ texto }) => {
+    const { tx, sentencias } = transaccionFalsa();
+    await expect(altaEnTransaccion(tx, { ...DATOS, correo: texto }, llavero)).rejects.toThrow(/correo/);
+    expect(sentencias).toEqual([]);
+  });
+
+  test.each(CORREOS_VALIDOS)("guarda normalizado un correo $caso", async ({ texto, ts }) => {
+    const { tx } = transaccionFalsa();
+    await altaEnTransaccion(tx, { ...DATOS, correo: texto }, llavero);
+    const escrituras = (tx as { $executeRaw: ReturnType<typeof vi.fn> }).$executeRaw.mock.calls;
+    const usuario = escrituras.find(([partes]) => String(partes[0]).includes("INSERT INTO usuario ("));
+    expect(usuario?.[2]).toBe(ts);
   });
 
   test("con un correo que ya existe responde en genérico y no escribe", async () => {

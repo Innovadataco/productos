@@ -18,9 +18,12 @@ import { siguientePausa, type Evento } from "./pausa";
 
 export type ModoLectura = "normal" | "sondeo";
 
+/** Por qué no se concede una reserva. «sin_gasto_previo» manda sobre «tope», y «tope» sobre «freno». */
+export type Negativa = "sin_gasto_previo" | "tope" | "freno";
+
 export interface ContadorDeModo extends ContadorGasto {
-  /** Quién negó la última reserva pedida aquí, o `null` si se concedió. Con los dos llenos, el tope. */
-  negadaPor(): "freno" | "tope" | null;
+  /** Quién negó la última reserva pedida aquí, o `null` si se concedió. */
+  negadaPor(): Negativa | null;
 }
 
 export interface ContadorCiclo {
@@ -31,6 +34,8 @@ export interface ContadorCiclo {
   para(modo: ModoLectura): ContadorDeModo;
   /** Peor caso de lo dudoso y de las reservas abiertas ese día UTC. */
   dudosoDelDia(ahora: Date): Promise<number>;
+  /** Lo gastado antes de que Vigía contara, en el ciclo vigente. `null`: no registrado, y no se concede nada. */
+  previoDelCiclo(ahora: Date): Promise<number | null>;
   cicloDeCobro(ahora: Date): Promise<CicloCobro>;
 }
 
@@ -63,7 +68,7 @@ export type Leer<T> = (modo: ModoLectura, contador: ContadorGasto) => Promise<T>
 /** `modo`, `hasta` y `proximoSondeo` como en `Modo`. Con «tope_de_gasto», `hasta` es el fin del ciclo de cobro. */
 export interface Situacion {
   readonly modo: Modo["modo"];
-  readonly motivo: Modo["motivo"] | "tope_de_gasto" | "sin_dia_de_ciclo";
+  readonly motivo: Modo["motivo"] | "tope_de_gasto" | "sin_dia_de_ciclo" | "sin_gasto_previo";
   readonly hasta: Date | null;
   readonly proximoSondeo: Date | null;
   readonly finDeCiclo: Date | null;
@@ -72,7 +77,7 @@ export interface Situacion {
 type Cierre<T> =
   | { readonly resultado: "leido" | "sondeo_bueno"; readonly valor: T }
   | { readonly resultado: "falla"; readonly error: unknown }
-  | { readonly resultado: "no_toca" | "freno" | "tope_de_gasto" };
+  | { readonly resultado: "no_toca" | "freno" | "tope_de_gasto" | "sin_gasto_previo" };
 
 export type ResultadoCiclo<T> = (Cierre<T> | { readonly resultado: "sin_dia_de_ciclo" }) & {
   readonly situacion: Situacion;
@@ -88,6 +93,13 @@ const SIN_DIA: Situacion = Object.freeze({
   proximoSondeo: null,
   finDeCiclo: null,
 });
+
+const SIN_PREVIO = Object.freeze({
+  modo: "esperar",
+  motivo: "sin_gasto_previo",
+  hasta: null,
+  proximoSondeo: null,
+} as const);
 
 async function estaFrenado(d: DepsCiclo): Promise<boolean> {
   return frenado(await d.contador.dudosoDelDia(d.ahora()), d.ajustes.limiteDudosoMicroUsd);
@@ -107,8 +119,20 @@ async function terminar<T>(d: DepsCiclo, cierre: Cierre<T>, e: EstadoCiclo): Pro
   const { fin } = await d.contador.cicloDeCobro(ahora);
   const modo = modoDe(estado, await d.contador.dudosoDelDia(ahora), ahora, d.ajustes);
   const tope = { modo: "esperar", motivo: "tope_de_gasto", hasta: fin, proximoSondeo: null } as const;
-  const situacion = Object.freeze({ ...(cierre.resultado === "tope_de_gasto" ? tope : modo), finDeCiclo: fin });
+  // Lo que impide leer por el contador manda sobre la pausa y el freno.
+  const bloqueo = cierre.resultado === "tope_de_gasto" ? tope : cierre.resultado === "sin_gasto_previo" ? SIN_PREVIO : null;
+  const situacion = Object.freeze({ ...(bloqueo ?? modo), finDeCiclo: fin });
   return Object.freeze({ ...cierre, situacion });
+}
+
+/** Lo que significa para el ciclo que el contador no conceda saldo. */
+const RESULTADO_DE_NEGATIVA = { freno: "freno", tope: "tope_de_gasto", sin_gasto_previo: "sin_gasto_previo" } as const;
+
+/** Sin gasto previo registrado no se llama a X ni se toca el estado. */
+async function sinGastoPrevio<T>(d: DepsCiclo): Promise<ResultadoCiclo<T>> {
+  const { fin } = await d.contador.cicloDeCobro(d.ahora());
+  const situacion: Situacion = Object.freeze({ ...SIN_PREVIO, finDeCiclo: fin });
+  return Object.freeze({ resultado: "sin_gasto_previo", situacion });
 }
 
 const conEvento = (d: DepsCiclo, e: EstadoCiclo, ev: Evento): EstadoCiclo => ({
@@ -129,7 +153,7 @@ async function anotarFallo<T>(
   { modo, negadaPor }: Lectura,
 ): Promise<ResultadoCiclo<T> | null> {
   if (error instanceof ErrorXSinSaldo) {
-    return terminar<T>(d, { resultado: negadaPor() === "freno" ? "freno" : "tope_de_gasto" }, e);
+    return terminar<T>(d, { resultado: RESULTADO_DE_NEGATIVA[negadaPor() ?? "tope"] }, e);
   }
   const conCursor = d.teniaCursor?.() ?? false;
   const evento = clasificar(error, { ahora: d.ahora(), esperaCuentaMin: d.ajustes.esperaCuentaMin, conCursor });
@@ -228,6 +252,7 @@ export async function ejecutarCiclo<T>(d: DepsCiclo, leer: Leer<T>): Promise<Res
   }
   validarModo(d.ajustes);
   validarEsperaCuenta(d.ajustes.esperaCuentaMin);
+  if ((await d.contador.previoDelCiclo(d.ahora())) === null) return sinGastoPrevio(d);
   const estado = await guardar(d, recortar(await d.repositorio.leer(), d.ahora(), d.ajustes.pausa));
   const ahora = d.ahora();
   const { modo } = modoDe(estado, await d.contador.dudosoDelDia(ahora), ahora, d.ajustes);

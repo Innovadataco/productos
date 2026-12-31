@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { abrirLlaveCliente, cifrarDato, descifrarDato } from "@/cifrado/llave-cliente";
 import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
 import { bajaEnTransaccion } from "@/comandos/baja";
-import { conCliente, type Transaccion } from "@/db/con-cliente";
+import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar, urlDe } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -151,8 +151,10 @@ async function problemasDeVisibilidad(tx: Transaccion, cliente: string): Promise
 
 describe("prueba 5: la llave de un cliente no abre lo del otro", () => {
   const dosClientes = async () => {
-    const ids = [(await alta(datos("a"))).clienteId, (await alta(datos("b"))).clienteId] as const;
-    const [a, b] = await Promise.all(ids.map(async (id) => ({ id, llave: await abrir(id) })));
+    const altas = [await alta(datos("a")), await alta(datos("b"))];
+    const [a, b] = await Promise.all(
+      altas.map(async ({ clienteId: id, usuarioId }) => ({ id, usuarioId, llave: await abrir(id) })),
+    );
     return [a!, b!] as const;
   };
 
@@ -161,10 +163,10 @@ describe("prueba 5: la llave de un cliente no abre lo del otro", () => {
     expect(problemasDeSeparacion(REAL, a, b)).toEqual([]);
     const [filaDeA] = await llaves(a.id);
     expect(() => abrirLlaveCliente(b.id, 1, filaDeA!.sobre, llavero)).toThrow(/autenticar/);
-    for (const db of [app, agente]) {
-      expect(await conCliente(a.id, (tx) => problemasDeVisibilidad(tx, a.id), db)).toEqual([]);
-      expect(await db.llaveCliente.findMany()).toEqual([]);
-    }
+    const revisar = (tx: Transaccion) => problemasDeVisibilidad(tx, a.id);
+    expect(await conCliente(a.id, a.usuarioId, revisar, app)).toEqual([]);
+    expect(await conClienteDeAgente(a.id, revisar, agente)).toEqual([]);
+    for (const db of [app, agente]) expect(await db.llaveCliente.findMany()).toEqual([]);
   });
 
   test("mutación: con la misma llave para los dos, la revisión lo ve", async () => {
@@ -183,7 +185,7 @@ describe("prueba 5: la llave de un cliente no abre lo del otro", () => {
       arranque,
       "ALTER POLICY llave_cliente_inquilino_lee ON llave_cliente USING (true)",
       async (tx) => {
-        await pasarARol(tx, "vs010_app", { cliente: a.id });
+        await pasarARol(tx, "vs010_app", { cliente: a.id, usuario: a.usuarioId });
         return problemasDeVisibilidad(tx, a.id);
       },
     );
@@ -294,25 +296,26 @@ describe("quién puede", () => {
     }
   });
 
-  test.each([
-    ["vs010_app", () => app],
-    ["vs010_agente", () => agente],
-  ])("%s no actualiza cliente ni llave_cliente, ni crea llaves", async (_rol, db) => {
-    const a = (await alta(datos("a"))).clienteId;
-    await conCliente(
-      a,
-      async (tx) => {
-        for (const sql of [
-          "UPDATE cliente SET estado = 'baja'",
-          "UPDATE llave_cliente SET sobre = NULL",
-          "DELETE FROM llave_cliente",
-          `INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra) VALUES ('${a}', 2, '{}', 'v1')`,
-        ]) {
-          expect((await intentar(tx, sql)).error).toMatch(/permission denied/);
-        }
-      },
-      db(),
-    );
+  /** Lo que ni la app ni el agente pueden hacer con el cliente y su llave. */
+  const sinEscritura = (cliente: string) => async (tx: Transaccion) => {
+    for (const sql of [
+      "UPDATE cliente SET estado = 'baja'",
+      "UPDATE llave_cliente SET sobre = NULL",
+      "DELETE FROM llave_cliente",
+      `INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra) VALUES ('${cliente}', 2, '{}', 'v1')`,
+    ]) {
+      expect((await intentar(tx, sql)).error).toMatch(/permission denied/);
+    }
+  };
+
+  test("vs010_app no actualiza cliente ni llave_cliente, ni crea llaves", async () => {
+    const { clienteId, usuarioId } = await alta(datos("a"));
+    await conCliente(clienteId, usuarioId, sinEscritura(clienteId), app);
+  });
+
+  test("vs010_agente no actualiza cliente ni llave_cliente, ni crea llaves", async () => {
+    const { clienteId } = await alta(datos("a"));
+    await conClienteDeAgente(clienteId, sinEscritura(clienteId), agente);
   });
 
   test("el migrador solo actualiza las columnas de la baja", async () => {
@@ -356,9 +359,12 @@ describe("un nombre de cliente sin separadores de línea ni controles de direcci
     expect(await contenido()).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
-  test.each(["\u202E", "\u2028"])("mutación: sin el CHECK, la base admite %j", async (caracter) => {
-    const sinCheck = "ALTER TABLE cliente DROP CONSTRAINT IF EXISTS cliente_nombre_sin_direccion";
-    expect((await probar(caracter, [sinCheck])).filas).toBe(1);
+  // cliente_nombre_sin_marcas repite estos caracteres: para que entren hay que quitar las dos.
+  test.each(["\u202E", "\u2028"])("mutación: sin los CHECK, la base admite %j", async (caracter) => {
+    const sinCheck = ["cliente_nombre_sin_direccion", "cliente_nombre_sin_marcas"].map(
+      (nombre) => `ALTER TABLE cliente DROP CONSTRAINT IF EXISTS ${nombre}`,
+    );
+    expect((await probar(caracter, sinCheck)).filas).toBe(1);
   });
 });
 
@@ -404,7 +410,7 @@ describe("por línea de comandos", () => {
     ["un id que no es uuid", ["baja", "--cliente", "todos"], /El id de cliente no es un uuid/, undefined],
     ["un comando desconocido", ["borrar"], /Uso:/, undefined],
     ["sin VIGIA_URL_MIGRADOR", ["baja", "--cliente", [8, 4, 4, 4, 12].map((largo) => "3".repeat(largo)).join("-")], /Falta VIGIA_URL_MIGRADOR/, ""],
-    ["un nombre con un carácter de control", ["alta", "--nombre", "Cli\tente", "--correo", "x@ejemplo.example", "--rol", "r"], /caracteres de control/, undefined],
+    ["un nombre con un carácter de control", ["alta", "--nombre", "Cli\tente", "--correo", "x@ejemplo.example", "--rol", "ejecutivo"], /caracteres de control/, undefined],
   ])("con %s muestra su motivo", (_caso, argumentos, motivo, url) => {
     const r = correr(argumentos, url ?? urlAnterior);
     expect(r.stderr).toMatch(motivo);

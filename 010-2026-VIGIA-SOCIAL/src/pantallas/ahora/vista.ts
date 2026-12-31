@@ -1,0 +1,97 @@
+/** Cálculo puro: del estado que llega a lo que se muestra. */
+import type { EstadoAhora, MensajeAgente, NivelAhora, OpcionAgente } from "../contrato/ahora";
+import type { EstadoEsfera } from "../esfera/tipos";
+import * as textos from "./textos";
+
+export interface Vista {
+  readonly frase: string;
+  /** Cambia solo cuando la frase es otra: con ella vuelve a entrar. */
+  readonly claveFrase: string;
+  readonly nivel: NivelAhora | null;
+  readonly etiquetaNivel: string | null;
+  readonly opciones: readonly OpcionAgente[];
+  /** Lo que pasa con la pregunta del usuario, aparte del mensaje actual. */
+  readonly aviso: string | null;
+  readonly pregunta: string | null;
+  /** La frase se achica para hacer sitio a una pregunta o a un fallo. Actualizar de fondo no la cambia. */
+  readonly compacto: boolean;
+  readonly ocupado: boolean;
+  readonly reintentar: boolean;
+  readonly conDatos: boolean;
+  readonly esfera: EstadoEsfera;
+}
+
+function sinDatos(frase: string, cambios: Partial<Vista> = {}): Vista {
+  return {
+    frase,
+    claveFrase: `propio:${frase}`,
+    nivel: null,
+    etiquetaNivel: null,
+    opciones: [],
+    aviso: null,
+    pregunta: null,
+    compacto: false,
+    ocupado: false,
+    reintentar: false,
+    conDatos: false,
+    esfera: "calma",
+    ...cambios,
+  };
+}
+
+function conMensaje(mensaje: MensajeAgente, cambios: Partial<Vista> = {}): Vista {
+  return sinDatos(mensaje.texto, {
+    claveFrase: `mensaje:${mensaje.id}`,
+    nivel: mensaje.nivel,
+    etiquetaNivel: textos.ETIQUETA_NIVEL[mensaje.nivel],
+    opciones: mensaje.opciones,
+    conDatos: true,
+    esfera: mensaje.nivel,
+    ...cambios,
+  });
+}
+
+function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
+  if (estado.operacion === "cargar") {
+    if (!estado.datos) return sinDatos(textos.ERROR_CARGAR, { reintentar: true });
+    return conMensaje(estado.datos.mensaje, { aviso: textos.ERROR_ACTUALIZAR, compacto: true, reintentar: true });
+  }
+  return conMensaje(estado.datos.mensaje, {
+    aviso: textos.ERROR_PREGUNTAR,
+    compacto: true,
+    pregunta: textos.citar(estado.pregunta.texto),
+    reintentar: true,
+  });
+}
+
+export function calcularVista(estado: EstadoAhora): Vista {
+  switch (estado.tipo) {
+    case "cargando":
+      // Con lo último que se supo, la alerta no desaparece mientras se actualiza.
+      if (estado.datos) return conMensaje(estado.datos.mensaje, { aviso: textos.ACTUALIZANDO });
+      return sinDatos(textos.CARGANDO, { ocupado: true, esfera: "pensando" });
+    case "sin_datos":
+      return sinDatos(textos.SIN_DATOS);
+    case "listo":
+      return conMensaje(estado.datos.mensaje);
+    case "pensando":
+      return conMensaje(estado.datos.mensaje, {
+        aviso: textos.REVISANDO,
+        compacto: true,
+        pregunta: textos.citar(estado.pregunta.texto),
+        ocupado: true,
+        esfera: "pensando",
+      });
+    case "error":
+      return conError(estado);
+    default: {
+      const imposible: never = estado;
+      return imposible;
+    }
+  }
+}
+
+/** Lo que oye quien usa lector de pantalla: el nivel y, si algo pasa con su pregunta, eso; si no, el mensaje. */
+export function anunciar({ etiquetaNivel, aviso, frase }: Vista): string {
+  return [etiquetaNivel, aviso ?? frase].filter(Boolean).join(". ");
+}

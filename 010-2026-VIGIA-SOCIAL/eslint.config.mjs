@@ -59,7 +59,7 @@ export default [
           paths: [{ name: "@prisma/client", message: "Solo src/db/ importa Prisma: use conCliente." }],
           patterns: [
             {
-              group: ["@prisma/client/*", ".prisma/client*", "**/db/prisma"],
+              group: ["@prisma/client/*", ".prisma/client*", "**/db/prisma", "**/db/prisma.*"],
               message: "El cliente global de Prisma no sale de src/db/: use conCliente.",
             },
           ],

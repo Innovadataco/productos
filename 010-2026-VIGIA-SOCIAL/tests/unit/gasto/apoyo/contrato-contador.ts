@@ -13,18 +13,26 @@ export interface AjustesDelContrato {
   readonly diaDeCiclo: () => number;
 }
 
-/** Debe entregar un contador sin gasto previo. */
-export type FabricaContador = (a: AjustesDelContrato) => Promise<ContadorCiclo>;
+/** El contador de un cliente y quien registra su gasto previo en el ciclo vigente. */
+export interface Cuenta {
+  readonly contador: ContadorCiclo;
+  registrarPrevio(microUsd: number): Promise<void>;
+}
+
+/** Debe entregar un cliente sin nada gastado ni registrado, y otro aparte para el aislamiento. */
+export type FabricaContador = (a: AjustesDelContrato) => Promise<Cuenta & { readonly otra: Cuenta }>;
 
 type Cierre = "confirmar" | "liberar" | "darPorGastado";
 
 const fecha = (texto: string) => new Date(texto);
 
-async function montar(fabrica: FabricaContador, topeMicroUsd = 1_000, limiteDudosoMicroUsd = 300) {
+/** Sin registrar el gasto previo: como nace un cliente. */
+async function montarSinRegistro(fabrica: FabricaContador, topeMicroUsd = 1_000, limiteDudosoMicroUsd = 300) {
   let ahora = fecha("2030-01-02T23:59:00.000Z");
   let dia = 7;
   const reloj = () => ahora;
-  const contador = await fabrica({ ahora: reloj, topeMicroUsd, limiteDudosoMicroUsd, diaDeCiclo: () => dia });
+  const cuenta = await fabrica({ ahora: reloj, topeMicroUsd, limiteDudosoMicroUsd, diaDeCiclo: () => dia });
+  const { contador } = cuenta;
   const pedir = async (monto: number, modo: ModoLectura = "normal") => {
     const de = contador.para(modo);
     const reserva = await de.reservar(monto);
@@ -32,7 +40,15 @@ async function montar(fabrica: FabricaContador, topeMicroUsd = 1_000, limiteDudo
   };
   const dudoso = () => contador.dudosoDelDia(ahora);
   const poner = (texto: string) => void (ahora = fecha(texto));
-  return { contador, pedir, dudoso, poner, cambiarDia: (d: number) => void (dia = d) };
+  const previo = () => contador.previoDelCiclo(ahora);
+  return { ...cuenta, pedir, dudoso, previo, poner, cambiarDia: (d: number) => void (dia = d) };
+}
+
+/** Con el gasto previo registrado en cero: el estado normal de un cliente que ya se lee. */
+async function montar(fabrica: FabricaContador, topeMicroUsd?: number, limiteDudosoMicroUsd?: number) {
+  const m = await montarSinRegistro(fabrica, topeMicroUsd, limiteDudosoMicroUsd);
+  await m.registrarPrevio(0);
+  return m;
 }
 
 const cerrar = (cierre: Cierre, reserva: { [c in Cierre]: (costo: number) => Promise<void> } | null) => {
@@ -149,9 +165,69 @@ function contratoDeDiasYCierres(fabrica: FabricaContador) {
   });
 }
 
+function contratoDeGastoPrevio(fabrica: FabricaContador) {
+  test.each<ModoLectura>(["normal", "sondeo"])("sin registrar, la reserva «%s» se niega", async (modo) => {
+    const m = await montarSinRegistro(fabrica);
+    expect(await m.pedir(1, modo)).toEqual({ reserva: null, negada: "sin_gasto_previo" });
+    expect(await m.previo()).toBeNull();
+  });
+
+  test.each([0, 1_000])("sin registrar manda sobre el tope (%i)", async (tope) => {
+    const m = await montarSinRegistro(fabrica, tope);
+    expect((await m.pedir(tope + 1)).negada).toBe("sin_gasto_previo");
+  });
+
+  test("registrado en cero no es lo mismo que sin registrar", async () => {
+    const m = await montar(fabrica);
+    expect(await m.previo()).toBe(0);
+    expect((await m.pedir(1)).negada).toBeNull();
+  });
+
+  test("lo registrado cuenta contra el tope y no es dudoso", async () => {
+    const m = await montarSinRegistro(fabrica);
+    await m.registrarPrevio(900);
+    expect(await m.previo()).toBe(900);
+    expect(await m.dudoso()).toBe(0);
+    expect((await m.pedir(101)).negada).toBe("tope");
+    expect((await m.pedir(100)).negada).toBeNull();
+  });
+
+  // Desde el ciclo 2029-12-07 → 2030-01-07: el pegado, uno entero apagado y varios.
+  test.each(["2030-01-07T00:00:00.000Z", "2030-02-20T12:00:00.000Z", "2030-06-15T12:00:00.000Z"])(
+    "tras uno registrado, el ciclo de %s nace en cero",
+    async (cuando) => {
+      const m = await montarSinRegistro(fabrica);
+      await m.registrarPrevio(900);
+      m.poner(cuando);
+      expect(await m.previo()).toBe(0);
+      expect((await m.pedir(1_000)).negada).toBeNull();
+    },
+  );
+
+  test.each(["2030-01-07T00:00:00.000Z", "2030-06-15T12:00:00.000Z"])(
+    "sin ninguno registrado, el ciclo de %s sigue negando",
+    async (cuando) => {
+      const m = await montarSinRegistro(fabrica);
+      await m.pedir(1);
+      m.poner(cuando);
+      expect(await m.previo()).toBeNull();
+      expect((await m.pedir(1)).negada).toBe("sin_gasto_previo");
+    },
+  );
+
+  test("el registro de otro cliente no cuenta", async () => {
+    const m = await montarSinRegistro(fabrica);
+    await m.otra.registrarPrevio(0);
+    expect((await m.pedir(1)).negada).toBe("sin_gasto_previo");
+    m.poner("2030-02-20T12:00:00.000Z");
+    expect((await m.pedir(1)).negada).toBe("sin_gasto_previo");
+  });
+}
+
 export function contratoDelContador(nombre: string, fabrica: FabricaContador): void {
   describe(`contrato del contador: ${nombre}`, () => {
     contratoDeTopeYFreno(fabrica);
     contratoDeDiasYCierres(fabrica);
+    contratoDeGastoPrevio(fabrica);
   });
 }

@@ -19,6 +19,7 @@ export interface OpcionesMontaje {
   readonly ajustes?: Partial<AjustesCiclo>;
   readonly topeMicroUsd?: number;
   readonly estado?: EstadoCiclo;
+  readonly gastoPrevio?: number | null;
 }
 
 export function montarCiclo(o: OpcionesMontaje = {}) {
@@ -30,6 +31,7 @@ export function montarCiclo(o: OpcionesMontaje = {}) {
     topeMicroUsd: o.topeMicroUsd ?? 22_000_000,
     limiteDudosoMicroUsd: ajustes.limiteDudosoMicroUsd,
     diaDeCiclo: () => ajustes.diaDeCiclo ?? 7,
+    gastoPrevio: o.gastoPrevio,
   });
   let estado: EstadoCiclo = o.estado ?? { pausa: { fallas: 0, hasta: null, motivo: null }, freno: null };
   const repositorio = {

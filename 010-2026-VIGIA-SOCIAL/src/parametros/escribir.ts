@@ -2,11 +2,10 @@
  * Cambia un parámetro insertando una versión nueva, con quién y por qué (la tabla es de solo inserción). Se llama
  * dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan en la clave única y uno falla.
  *
- * El autor es el usuario activo: si la transacción no lo tiene, se fija aquí con `autorId` y queda hasta que termine;
- * si ya tiene otro, la base rechaza el cambio.
+ * El autor tiene que ser el usuario activo, que fija `conCliente`; aquí no se fija. Sin él o con otro, la base rechaza
+ * el cambio.
  */
 import type { Transaccion } from "@/db/con-cliente";
-import { fijarUsuarioSiFalta } from "@/db/usuario-activo";
 import { exigirUuid } from "@/validacion/uuid";
 import { definicionDe, type ClaveParametro } from "./catalogo";
 
@@ -35,7 +34,6 @@ export async function escribirParametro(tx: Transaccion, cambio: Cambio): Promis
   if (motivo.length === 0 || motivo.length > MOTIVO_MAXIMO) {
     throw new Error(`El motivo del cambio es obligatorio, de hasta ${MOTIVO_MAXIMO} caracteres.`);
   }
-  await fijarUsuarioSiFalta(tx, autorId);
   const anterior = await tx.parametro.findFirst({
     where: { clienteId, clave },
     orderBy: { version: "desc" },

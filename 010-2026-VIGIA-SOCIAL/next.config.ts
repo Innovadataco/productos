@@ -48,6 +48,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `next dev` no escribe instrucciones para agentes de IA en AGENTS.md (ese archivo tiene dueño).
   agentRules: false,
+  // Sin caché en disco de Turbopack en `next dev`: puede recargar sin fin (https://github.com/vercel/next.js/issues/100267).
+  experimental: { turbopackFileSystemCacheForDev: false },
   async headers() {
     return [{ source: "/:path*", headers: CABECERAS_DE_SEGURIDAD }];
   },

@@ -1,0 +1,201 @@
+/*
+ * Pantallas de entrada. Fondo y letra propios: no tocan los estilos globales.
+ * Medidas en rem para que el texto crezca al 200 % sin cortarse; 3.25rem son 52 px.
+ */
+
+.pantalla {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #09090d;
+  color: #fff;
+  color-scheme: dark;
+  font: 400 1.0625rem/1.45 var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pantalla *,
+.pantalla *::before,
+.pantalla *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.desplazable {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.columna {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-width: 30rem;
+  min-height: 100%;
+  margin: 0 auto;
+  /* Los lados van en píxeles: en rem crecerían con la letra y le quitarían sitio hasta partir palabras. */
+  padding: max(0.75rem, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+
+.bloque {
+  display: flex;
+  flex-direction: column;
+}
+
+/* La sombra sin desenfoque da margen al fondo sin mover nada. */
+.bloque[data-velo] {
+  border-radius: 0.75rem;
+  background: #09090d;
+  box-shadow: 0 0 0 0.75rem #09090d;
+}
+
+.titulo {
+  margin: 0 0 0.625rem;
+  border-radius: 0.5rem;
+  animation: entrada 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  font-size: clamp(1.5625rem, 1rem + 2.6vw, 1.9375rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  text-wrap: pretty;
+}
+
+@keyframes entrada {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.texto {
+  margin: 0 0 1.25rem;
+  opacity: 0.85;
+  text-wrap: pretty;
+}
+
+/* Sin texto de apoyo, los botones no quedan pegados al título. */
+.titulo + .oculto + .botones {
+  margin-top: 0.625rem;
+}
+
+.botones {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.boton,
+.principal {
+  min-height: 3.25rem;
+  padding: 0.375rem 1.25rem;
+  border: 1.5px solid #ffffff60;
+  border-radius: 1.75rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.15s;
+}
+
+.principal {
+  border-color: #fff;
+  background: #fff;
+  color: #09090d;
+  font-weight: 600;
+}
+
+.boton:active,
+.principal:active {
+  transform: scale(0.97);
+}
+
+.boton[aria-disabled="true"],
+.principal[aria-disabled="true"] {
+  border-style: dashed;
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.aviso {
+  margin: 0 0 0.75rem;
+  text-wrap: pretty;
+}
+
+/* Sobre blanco, un borde punteado blanco no se vería. */
+.principal[aria-disabled="true"] {
+  border-width: 2px;
+  border-color: #09090d;
+}
+
+/* Una preparación corta no se nota. */
+.boton[aria-disabled="true"][data-breve] {
+  border: 1.5px solid #ffffff60;
+  opacity: 1;
+  cursor: default;
+}
+
+.principal[aria-disabled="true"][data-breve] {
+  border: 1.5px solid #fff;
+  opacity: 1;
+  cursor: default;
+}
+
+.pantalla :focus-visible {
+  outline: 3px solid #9fe8ff;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pantalla * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/*
+ * Colores forzados (alto contraste): los colores los pone el sistema. La esfera es adorno y se quita; los botones se
+ * distinguen por su borde, el principal por el grosor, y el foco usa el color de selección.
+ */
+@media (forced-colors: active) {
+  .pantalla canvas {
+    display: none;
+  }
+
+  .boton,
+  .principal {
+    border: 2px solid ButtonText;
+  }
+
+  .principal {
+    border-width: 4px;
+  }
+
+  .boton[aria-disabled="true"],
+  .principal[aria-disabled="true"] {
+    border-style: dashed;
+    border-color: GrayText;
+  }
+
+  .pantalla :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* Fuera de la vista, no del lector de pantalla. */
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

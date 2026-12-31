@@ -23,11 +23,14 @@
     "test:integracion": "node scripts/integracion.mjs",
     "db:preparar": "VIGIA_ENTORNO=desarrollo node scripts/preparar-base.mjs",
     "cliente:alta": "tsx src/comandos/principal.ts alta",
-    "cliente:baja": "tsx src/comandos/principal.ts baja"
+    "cliente:baja": "tsx src/comandos/principal.ts baja",
+    "cuenta:alta-admin": "tsx src/comandos/principal.ts alta-admin",
+    "cuenta:acceso": "tsx src/comandos/principal.ts acceso"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",
     "@prisma/client": "5.22.0",
+    "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.1",
     "geist": "1.10.0",
     "next": "16.4.6",

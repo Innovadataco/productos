@@ -21,6 +21,9 @@ model Cliente {
   auditorias Auditoria[]
   parametros Parametro[]
   llaves     LlaveCliente[]
+  sesiones   Sesion[]
+  gastos     GastoCiclo[]
+  estadoX    XEstado?
 
   @@map("cliente")
 }
@@ -28,7 +31,6 @@ model Cliente {
 model Usuario {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   correo    String   @unique
-  claveHash String?  @map("clave_hash")
   estado    String   @default("activo")
   creadoEn  DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
 
@@ -36,6 +38,11 @@ model Usuario {
   administrador AdministradorIdc?
   auditorias    Auditoria[]
   parametros    Parametro[]
+  sesiones      Sesion[]
+  cuenta        AuditoriaCuenta[] @relation("cuenta_de")
+  actuaciones   AuditoriaCuenta[] @relation("cuenta_actor")
+  llaves        LlaveAcceso[]
+  enlaces       EnlaceAcceso[]
 
   @@map("usuario")
 }
@@ -109,4 +116,160 @@ model LlaveCliente {
 
   @@id([clienteId, version])
   @@map("llave_cliente")
+}
+
+/// Solo la tocan las funciones `vs010_sesion_*`: ningún rol de servicio tiene permiso. `huella` es la del token.
+model Sesion {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId      String    @map("usuario_id") @db.Uuid
+  huella         Bytes     @unique
+  clienteActivo  String?   @map("cliente_activo") @db.Uuid
+  creadaEn       DateTime  @default(dbgenerated("transaction_timestamp()")) @map("creada_en") @db.Timestamptz(6)
+  ultimoUso      DateTime  @default(dbgenerated("transaction_timestamp()")) @map("ultimo_uso") @db.Timestamptz(6)
+  venceEn        DateTime  @map("vence_en") @db.Timestamptz(6)
+  inactividadMin Int       @map("inactividad_min")
+  cerradaEn      DateTime? @map("cerrada_en") @db.Timestamptz(6)
+  llaveId        String?   @map("llave_id") @db.Uuid
+
+  llave   LlaveAcceso? @relation(fields: [llaveId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cliente Cliente? @relation(fields: [clienteActivo], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId])
+  @@index([clienteActivo])
+  @@index([venceEn])
+  @@map("sesion")
+}
+
+/// Solo inserción. Lo que le pasa a la cuenta de una persona, sin cliente.
+model AuditoriaCuenta {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  en        DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  usuarioId String   @map("usuario_id") @db.Uuid
+  sesionId  String?  @map("sesion_id") @db.Uuid
+  accion    String
+  actorId   String?  @map("actor_id") @db.Uuid
+  llaveId   String?  @map("llave_id") @db.Uuid
+  enlaceId  String?  @map("enlace_id") @db.Uuid
+
+  usuario Usuario  @relation("cuenta_de", fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor   Usuario? @relation("cuenta_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId, en])
+  @@map("auditoria_cuenta")
+}
+
+/// Gasto en un servicio pagado, por ciclo de cobro, en microdólares. `previoMicro` nulo: no registrado (no es cero).
+model GastoCiclo {
+  clienteId     String   @map("cliente_id") @db.Uuid
+  servicio      String
+  inicio        DateTime @db.Timestamptz(6)
+  fin           DateTime @db.Timestamptz(6)
+  totalMicro    BigInt   @default(0) @map("total_micro")
+  previoMicro   BigInt?  @map("previo_micro")
+  actualizadoEn DateTime @default(dbgenerated("transaction_timestamp()")) @map("actualizado_en") @db.Timestamptz(6)
+
+  cliente  Cliente        @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reservas GastoReserva[]
+
+  @@id([clienteId, servicio, inicio])
+  @@map("gasto_ciclo")
+}
+
+/// Cada intento de lectura aparta su peor caso. Lo cerrado no cambia (disparador). El índice de lo dudoso es parcial
+/// y vive solo en la migración.
+model GastoReserva {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId   String    @map("cliente_id") @db.Uuid
+  servicio    String
+  cicloInicio DateTime  @map("ciclo_inicio") @db.Timestamptz(6)
+  dia         DateTime  @db.Date
+  abiertaEn   DateTime  @map("abierta_en") @db.Timestamptz(6)
+  peorMicro   BigInt    @map("peor_micro")
+  estado      String    @default("abierta")
+  costoMicro  BigInt?   @map("costo_micro")
+  cerradaEn   DateTime? @map("cerrada_en") @db.Timestamptz(6)
+
+  ciclo GastoCiclo @relation(fields: [clienteId, servicio, cicloInicio], references: [clienteId, servicio, inicio], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("gasto_reserva")
+}
+
+/// Pausa y freno de la lectura de X. Los tres del freno van juntos.
+model XEstado {
+  clienteId    String    @id @map("cliente_id") @db.Uuid
+  fallas       Int       @default(0)
+  hasta        DateTime? @db.Timestamptz(6)
+  motivo       String?
+  frenoDia     DateTime? @map("freno_dia") @db.Date
+  frenoSondeos Int?      @map("freno_sondeos")
+  frenoProximo DateTime? @map("freno_proximo") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("x_estado")
+}
+
+/// Solo la tocan las funciones del acceso: ningún rol de servicio tiene permiso.
+model LlaveAcceso {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId     String    @map("usuario_id") @db.Uuid
+  credencial    Bytes     @unique
+  clavePublica  Bytes     @map("clave_publica")
+  algoritmo     Int
+  contador      BigInt
+  identificador Bytes
+  rpId          String    @map("rp_id")
+  equipo        String
+  sincronizable Boolean
+  creadaEn      DateTime  @default(dbgenerated("transaction_timestamp()")) @map("creada_en") @db.Timestamptz(6)
+  ultimoUso     DateTime? @map("ultimo_uso") @db.Timestamptz(6)
+  revocadaEn    DateTime? @map("revocada_en") @db.Timestamptz(6)
+
+  usuario  Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sesiones Sesion[]
+
+  @@index([usuarioId])
+  @@index([identificador])
+  @@map("llave_acceso")
+}
+
+/// Un solo enlace abierto por persona: el índice parcial `enlace_acceso_uno_abierto` vive en la migración.
+model EnlaceAcceso {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId String    @map("usuario_id") @db.Uuid
+  huella    Bytes     @unique
+  creadoEn  DateTime  @default(dbgenerated("transaction_timestamp()")) @map("creado_en") @db.Timestamptz(6)
+  venceEn   DateTime  @map("vence_en") @db.Timestamptz(6)
+  cerradoEn DateTime? @map("cerrado_en") @db.Timestamptz(6)
+  cierre    String?
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId])
+  @@index([venceEn])
+  @@map("enlace_acceso")
+}
+
+model RetoGastado {
+  huella    Bytes    @id
+  proposito String
+  venceEn   DateTime @map("vence_en") @db.Timestamptz(6)
+
+  @@index([venceEn])
+  @@map("reto_gastado")
+}
+
+/// La unicidad es `NULLS NOT DISTINCT` (migración): Prisma no lo expresa, solo el índice.
+model IntentoAcceso {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hora      DateTime @db.Timestamptz(6)
+  operacion String
+  motivo    String
+  llaveId   String?  @map("llave_id") @db.Uuid
+  enlaceId  String?  @map("enlace_id") @db.Uuid
+  cantidad  Int
+
+  @@unique([hora, operacion, motivo, llaveId, enlaceId], map: "intento_acceso_unico")
+  @@map("intento_acceso")
 }

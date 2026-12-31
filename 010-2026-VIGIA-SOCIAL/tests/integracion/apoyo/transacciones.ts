@@ -22,13 +22,17 @@ export async function sinDejarRastro<T>(
   return resultado as T;
 }
 
-/** Dentro de una transacción del superusuario: desde aquí las políticas y los permisos son los del rol. */
+/**
+ * Dentro de una transacción del superusuario: desde aquí las políticas y los permisos son los del rol. Cambia también
+ * `session_user` (no solo `current_user`), como en una conexión real: `vs010_cliente_actual()` lo mira. Se deshace con
+ * `RESET SESSION AUTHORIZATION`.
+ */
 export async function pasarARol(
   tx: Prisma.TransactionClient,
-  rol: "vs010_app" | "vs010_agente" | "vs010_migrador",
+  rol: "vs010_app" | "vs010_agente" | "vs010_ingreso" | "vs010_migrador",
   actual: { cliente?: string; usuario?: string } = {},
 ): Promise<void> {
-  await tx.$executeRawUnsafe(`SET LOCAL ROLE ${rol}`);
+  await tx.$executeRawUnsafe(`SET LOCAL SESSION AUTHORIZATION ${rol}`);
   await tx.$executeRaw`SELECT set_config('app.cliente_id', ${actual.cliente ?? ""}::text, true)`;
   await tx.$executeRaw`SELECT set_config('app.usuario_id', ${actual.usuario ?? ""}::text, true)`;
 }
@@ -46,4 +50,27 @@ export async function intentar(
   } finally {
     await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT intento");
   }
+}
+
+/**
+ * La misma transacción, avisando antes y después de cada sentencia etiquetada: para detener un comando en un punto
+ * exacto o mirar con qué plazos corre. No cambia lo que se envía.
+ */
+export function interponer(
+  tx: Prisma.TransactionClient,
+  { antes, despues }: Partial<Record<"antes" | "despues", (sql: string) => Promise<unknown>>>,
+): Prisma.TransactionClient {
+  const envolver =
+    (correr: (...args: unknown[]) => Promise<unknown>) =>
+    async (partes: TemplateStringsArray, ...valores: unknown[]) => {
+      const sql = partes.join("?").replace(/\s+/g, " ").trim();
+      await antes?.(sql);
+      const resultado = await correr(partes, ...valores);
+      await despues?.(sql);
+      return resultado;
+    };
+  return {
+    $queryRaw: envolver(tx.$queryRaw.bind(tx) as never),
+    $executeRaw: envolver(tx.$executeRaw.bind(tx) as never),
+  } as unknown as Prisma.TransactionClient;
 }

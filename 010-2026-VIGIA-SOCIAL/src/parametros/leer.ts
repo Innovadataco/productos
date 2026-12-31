@@ -3,7 +3,7 @@
  * documentada. El que manda se valida; si no vale, hay error: nunca se pasa al siguiente en silencio.
  */
 import type { Transaccion } from "@/db/con-cliente";
-import { definicionDe, type ClaveParametro, type ValorDe } from "./catalogo";
+import { definicionDe, type ClaveParametro, type VigenteDe } from "./catalogo";
 
 export interface Vigente<T> {
   readonly valor: T;
@@ -27,7 +27,7 @@ export function resolverParametro<K extends ClaveParametro>(
   clave: K,
   fila: Fila | null,
   entorno: Entorno,
-): Vigente<ValorDe<K>> {
+): Vigente<VigenteDe<K>> {
   const definicion = definicionDe(clave);
   if (fila) {
     const valor = validado(definicion.validar, fila.valor, clave, `de la base (versión ${fila.version})`);
@@ -47,7 +47,7 @@ export async function leerParametro<K extends ClaveParametro>(
   tx: Transaccion,
   clave: K,
   entorno: Entorno = process.env,
-): Promise<Vigente<ValorDe<K>>> {
+): Promise<Vigente<VigenteDe<K>>> {
   definicionDe(clave);
   const fila = await tx.parametro.findFirst({
     where: { clave },
