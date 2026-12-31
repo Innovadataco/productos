@@ -44,8 +44,10 @@ export function crearAlmacenQueEncola({ zona, registro, ...deps }: DepsAlmacenQu
       try {
         return await contando(maximo).borrarVencido(maximo);
       } catch (error) {
+        // Antes del respaldo: si ese también falla, este sería el motivo perdido.
+        registro.error("no se pudo contar lo que se borra", { cliente: deps.clienteId, ...datosDeError(error) });
         const borrado = await base.borrarVencido(maximo);
-        registro.error("se borró lo vencido sin contarlo", { cliente: deps.clienteId, ...datosDeError(error) });
+        registro.error("se borró lo vencido sin contarlo", { cliente: deps.clienteId });
         return borrado;
       }
     },
