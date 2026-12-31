@@ -6,5 +6,12 @@ import { PantallaAhora } from "../../pantallas/ahora/PantallaAhora";
 const nada = () => undefined;
 
 export function AhoraSinDatos() {
-  return <PantallaAhora estado={{ tipo: "sin_datos" }} onPreguntar={nada} onReintentar={nada} onCambiarParte={nada} />;
+  return (
+    <PantallaAhora
+      estado={{ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } }}
+      onPreguntar={nada}
+      onReintentar={nada}
+      onCambiarParte={nada}
+    />
+  );
 }

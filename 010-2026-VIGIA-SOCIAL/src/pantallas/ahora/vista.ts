@@ -43,10 +43,11 @@ function conMensaje(mensaje: MensajeAgente, cambios: Partial<Vista> = {}): Vista
   return sinDatos(mensaje.texto, {
     claveFrase: `mensaje:${mensaje.id}`,
     nivel: mensaje.nivel,
-    etiquetaNivel: textos.ETIQUETA_NIVEL[mensaje.nivel],
+    // Sin nivel no se pone ninguno por omisión: sería afirmar lo que no se sabe.
+    etiquetaNivel: mensaje.nivel && textos.ETIQUETA_NIVEL[mensaje.nivel],
     opciones: mensaje.opciones,
     conDatos: true,
-    esfera: mensaje.nivel,
+    esfera: mensaje.nivel ?? "calma",
     ...cambios,
   });
 }
