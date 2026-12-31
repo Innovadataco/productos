@@ -109,6 +109,8 @@ export async function unMes(o: OpcionesMes) {
   for (let k = historia; k > 0; k -= 1) propias.push(nueva(-k * cadaMin, inicio));
   const ultimoDia: Partial<Record<Concepto, number>> = {};
   let agotado: number | null = null;
+  /** El primer día en que lo propio llegó a su tope. */
+  let propioDetenido: number | null = null;
   let contadas = 0;
   const primerDia = () => m.ciclo.ahora().getTime() - inicio < DIA_MIN * 60_000;
   const desde = () => (falla === undefined ? Infinity : primerDia() ? 1 : falla);
@@ -132,6 +134,7 @@ export async function unMes(o: OpcionesMes) {
     const leido = await m.leer(almacen);
     const dia = Math.floor(minuto / DIA_MIN) + 1;
     if (leido.resultado === "ciclo" && leido.ciclo.resultado === "tope_de_gasto") agotado ??= dia;
+    if (leido.resultado === "ciclo" && leido.ciclo.situacion.motivo === "tope_propio") propioDetenido ??= dia;
     for (const u of m.x.peticiones.slice(contadas)) ultimoDia[conceptoDe(u)] = dia;
     contadas = m.x.peticiones.length;
     m.ciclo.avanzar(PASO_MIN);
@@ -147,5 +150,5 @@ export async function unMes(o: OpcionesMes) {
   const mostradas = await deLaHora(m.memoria, m.ciclo.ahora());
   const sinCifraDeHora = mostradas.filter((c) => c.estado === "sin_cifra").length;
   const reparto = repartoDe(m, tarifa);
-  return { ...m, porDia, mes, mostradas, sinCifraDeHora, reparto, agotado, ultimoDia };
+  return { ...m, porDia, mes, mostradas, sinCifraDeHora, reparto, agotado, propioDetenido, ultimoDia };
 }
