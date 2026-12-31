@@ -8,6 +8,8 @@ export type TonoEsfera = "reposo" | "orienta" | "tropiezo";
 export interface AspectoEsfera {
   readonly tono?: TonoEsfera;
   readonly recogida?: boolean;
+  /** El nivel de los datos, para que «pensando» tome su color. Sin él, «pensando» sigue como venía. */
+  readonly alerta?: boolean;
 }
 
 /** Número al azar en [0, 1). Se inyecta para que las pruebas repitan la misma nube. */
