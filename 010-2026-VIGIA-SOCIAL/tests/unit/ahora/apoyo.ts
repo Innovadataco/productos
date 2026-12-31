@@ -13,6 +13,9 @@ export function conteos(menciones = 0, cambios: Partial<Conteos> = {}): Conteos 
   return { menciones, analizadas: menciones, enContra: 0, sinAnalizar: 0, porRevisar: 0, ...cambios };
 }
 
+/** Un día del que pudo perderse algo. */
+export const aMedias = (c: Conteos = conteos()) => ({ ...c, completo: false });
+
 export function ventana(menciones = 0, cambios: Partial<VentanaActual> = {}): VentanaActual {
   return { ...conteos(menciones), autoresEnContra: 0, autoresEnContraOPendientes: 0, temas: [], ...cambios };
 }
@@ -21,7 +24,10 @@ export function tramo(desde: Date, menciones = 0, cambios: Partial<TramoResumen>
   return { desde, ...conteos(menciones), autoresEnContra: 0, autoresEnContraOPendientes: 0, ...cambios };
 }
 
-export function resumen(cambios: Partial<Resumen> = {}): Resumen {
+/** `hoy` puede ir sin decir si está completo: por omisión lo está. */
+export type Cambios = Omit<Partial<Resumen>, "hoy"> & { readonly hoy?: Conteos & { readonly completo?: boolean } };
+
+export function resumen({ hoy = conteos(), ...cambios }: Cambios = {}): Resumen {
   return {
     ahora: hora("15:21"),
     zona: ZONA,
@@ -29,9 +35,10 @@ export function resumen(cambios: Partial<Resumen> = {}): Resumen {
     configurado: true,
     ventana: ventana(),
     anterior: { autoresEnContraOPendientes: 0 },
-    hoy: conteos(),
+    hoy: { completo: true, ...hoy },
     temas: [AGUA, PUENTE].map((nombre) => ({ nombre, enContra: 0, enContraGravedadAlta: 0, autores: 0 })),
     gravedadAlta: { total: 0, deAyer: 0, recientes: [] },
+    parcialEn: null,
     tramos: [tramo(hora("0:00"))],
     pendientes: { sinAnalizar: 0, masViejaEn: null, porRevisar: 0, vencidas: 0 },
     ...cambios,

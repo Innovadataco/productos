@@ -23,7 +23,7 @@ function sinNadaAnalizado(hoy: Conteos, corte: Corte): string {
 function sinCriticas(r: Resumen, tema: TemaDeHoy, corte: Corte): string {
   const { hoy } = r;
   if (hoy.menciones > 0 && hoy.analizadas === 0) return sinNadaAnalizado(hoy, corte);
-  const pudoPerderse = tema.autores === null;
+  const pudoPerderse = tema.autores === null || !hoy.completo;
   if (hoy.menciones === 0 && pudoPerderse) return corte ? `${corte.hasta} no me constaba ninguna mención hoy.` : HOY_NO_CONSTA;
   const inicio = corte ? `${corte.hasta} no había` : "Hoy no hay";
   // Podría ser justo una crítica por este tema.
@@ -42,6 +42,6 @@ export function respuestaDeTema(r: Resumen, tema: TemaDeHoy, corte: Corte): stri
   const inicio = corte ? `${corte.hasta} ${iban(n)}` : `Hoy ${n === 1 ? "va" : "van"}`;
   // Sin el dato completo no se dice cuántas cuentas.
   const distintas = tema.autores ? `, de ${cuentas(tema.autores)} ${tema.autores === 1 ? "distinta" : "distintas"}` : "";
-  const reserva = falta(r.hoy) ? `, ${entreLasAnalizadas(r.hoy.analizadas)}` : "";
+  const reserva = falta(r.hoy) || !r.hoy.completo ? `, ${entreLasAnalizadas(r.hoy.analizadas)}` : "";
   return `${inicio} ${menciones(n)} en contra ${porTema(tema.nombre)}${distintas}${reserva}.${gravedad(tema.enContraGravedadAlta)}`;
 }

@@ -56,6 +56,14 @@ export interface VentanaActual extends Conteos, Autores {
   readonly temas: readonly AutoresPorTema[];
 }
 
+export interface ConteosDeHoy extends Conteos {
+  /**
+   * `false` si de hoy pudo llegar algo que no está: no se ha terminado de leer desde la medianoche, se saltó una página, X cortó o
+   * el texto se conserva menos que el día. Entonces lo de hoy no se niega ni se da por todo.
+   */
+  readonly completo: boolean;
+}
+
 export interface TemaDeHoy {
   /** Tal como está en la lista del cliente. */
   readonly nombre: string;
@@ -109,7 +117,12 @@ export interface Resumen {
   readonly ventana: VentanaActual;
   /** `null` también si la lectura no cubrió todo ese periodo: un cero falso haría decir «Subieron». */
   readonly anterior: { readonly autoresEnContraOPendientes: number | null };
-  readonly hoy: Conteos;
+  readonly hoy: ConteosDeHoy;
+  /**
+   * Cuándo se guardó por última vez una mención posterior a la última lectura terminada: la guardó una que no terminó.
+   * `null` si no hay. Sostiene la alerta, y lo contado no se fecha con esa última.
+   */
+  readonly parcialEn: Date | null;
   /** Un elemento por cada tema de la lista del cliente, en su orden, aunque hoy tenga cero. Sin «otro». */
   readonly temas: readonly TemaDeHoy[];
   readonly gravedadAlta: GravedadAlta;

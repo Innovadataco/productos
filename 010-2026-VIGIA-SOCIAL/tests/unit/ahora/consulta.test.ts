@@ -6,7 +6,7 @@ import { hora } from "./apoyo";
 
 const PERIODO = { desde: hora("14:21"), desdeHora: hora("14:00"), hasta: hora("15:21"), conTemas: true };
 const QUE = {
-  ahora: hora("15:21"), medianoche: hora("0:00"), gravesDesde: hora("0:00"), temas: ["el agua"], periodos: [PERIODO, PERIODO],
+  ahora: hora("15:21"), medianoche: hora("0:00"), gravesDesde: hora("0:00"), temas: ["el agua"], trasLectura: null, periodos: [PERIODO, PERIODO],
 };
 const con = (filas: unknown[]) => {
   const $queryRaw = vi.fn(async () => filas);

@@ -119,7 +119,11 @@ function periodosDe({ ahora, zona, ventanaMin }: Base, tramos: readonly Date[]):
 /** Lo que X no alcanzó a entregar es más viejo que todo lo que sí: con menos recibidas desde que empezó, no es del periodo. */
 const MENCIONES_PARA_UN_HUECO = AJUSTES_DE_LECTURA.maximoMenciones / 2;
 
-function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: readonly Date[]): Resumen {
+/** Desde el minuto siguiente, que es lo que muestra la pantalla: la que llegó mientras empezaba la lectura es de ella. */
+const trasLectura = (marcaEn: Date | null): Date | null =>
+  marcaEn && new Date((Math.floor(marcaEn.getTime() / MINUTO_MS) + 1) * MINUTO_MS);
+
+function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: readonly [Date, ...Date[]]): Resumen {
   const t = b.ahora.getTime();
   // Lo que ya venció la web no lo ve, y no avisa que falta: lo que se conserva tiene que pasar del periodo entero.
   const seConserva = (k: number) => t - (periodos[k]!.desde.getTime() - 1) < b.retencionMs;
@@ -140,8 +144,12 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
   const ventana = periodo(VENTANA);
   const anterior = periodo(ANTERIOR);
   const marca = b.menciones?.marcaEn?.getTime() ?? -Infinity;
+  const parcialEn = c.guardadaEn === null ? null : new Date(c.guardadaEn);
   const cubierta = marca >= periodos[ANTERIOR]!.hasta.getTime() - 1;
   const { autoresEnContra: _a, autoresEnContraOPendientes: _b, ...hoy } = periodo(HOY);
+  const leidoHoy = marca >= periodos[HOY]!.desde.getTime();
+  const aTramo = (desde: Date, i: number): TramoResumen => ({ desde, ...periodo(PRIMER_TRAMO + i) });
+  const [medianoche, ...siguientes] = tramos;
   const deTema = (k: number, nombre: string): ConteoDeTema | undefined =>
     c.temas.find((x) => x.periodo === k && x.tema === nombre);
   return {
@@ -154,7 +162,8 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
       temas: c.temas.filter((x) => x.periodo === VENTANA).map(({ tema, autores }) => ({ nombre: tema, autores })),
     },
     anterior: { autoresEnContraOPendientes: cubierta ? anterior.autoresEnContraOPendientes : null },
-    hoy,
+    hoy: { ...hoy, completo: leidoHoy && parcialEn === null && seConserva(HOY) && !conHueco(HOY) },
+    parcialEn,
     temas: (b.temas ?? []).map((nombre): TemaDeHoy => {
       const x = deTema(HOY, nombre);
       const completo = seSabenLasCuentas(HOY, x?.sinCuenta ?? 0);
@@ -164,7 +173,7 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
       ...c.graves,
       recientes: c.gravesRecientes.map(({ en, tema }) => ({ en: new Date(en), tema: tema === TEMA_OTRO ? null : tema })),
     },
-    tramos: tramos.map((desde, i): TramoResumen => ({ desde, ...periodo(PRIMER_TRAMO + i) })) as unknown as Resumen["tramos"],
+    tramos: [aTramo(medianoche, 0), ...siguientes.map((desde, i) => aTramo(desde, i + 1))],
     pendientes: {
       sinAnalizar: c.pendientes.sinAnalizar,
       masViejaEn: c.pendientes.masViejaEn === null ? null : new Date(c.pendientes.masViejaEn),
@@ -192,7 +201,7 @@ export async function cargar(tx: Transaccion, o: OpcionesAhora): Promise<Cargado
   const medianoche = medianocheDe(b.ahora, b.zona);
   const inicioDeVentana = periodos[VENTANA]!.desde;
   const conteo = await contar(tx, {
-    ahora: b.ahora, periodos, medianoche, temas: b.temas ?? [],
+    ahora: b.ahora, periodos, medianoche, temas: b.temas ?? [], trasLectura: trasLectura(b.menciones?.marcaEn ?? null),
     gravesDesde: inicioDeVentana < medianoche ? inicioDeVentana : medianoche,
   });
   const resumen = resumenDe(b, conteo, periodos, tramos);

@@ -176,6 +176,14 @@ function contratoDeIdaYVuelta(fabrica: FabricaAlmacen) {
     }
   });
 
+  test("una página saltada queda anotada aunque la fuente ya tuviera su fila", async () => {
+    const estado = lleno("menciones", "id");
+    await m.almacen.guardarPagina(uuid(1), m.lote({ estado: { ...estado, dudosoHasta: null } }));
+    expect((await m.almacen.leerEstado("menciones")).dudosoHasta).toBeNull();
+    await m.almacen.guardarPagina(uuid(1), m.lote({ estado }));
+    expect((await m.almacen.leerEstado("menciones")).dudosoHasta).toEqual(estado.dudosoHasta);
+  });
+
   test("la fila y sus terceros vuelven enteros", async () => {
     const base = nueva(1);
     const fila: FilaCifrada = {

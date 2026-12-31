@@ -101,7 +101,7 @@ describe("C2 · una página que no se entiende tras un cursor, ya en la de 5", (
     const { m, fuente } = await roto(2);
     expect(fuente.recorrido?.cursor ?? null).toBeNull();
     expect([fuente.posibleHueco, fuente.vueltas, m.ciclo.estado().pausa.fallas]).toEqual([true, 1, 2]);
-    expect(fuente.dudosoHasta).toEqual(expect.any(Date));
+    expect(fuente.dudosoHasta).toEqual(INICIO);
   });
 });
 
