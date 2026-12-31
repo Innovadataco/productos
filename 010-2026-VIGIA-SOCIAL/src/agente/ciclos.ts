@@ -50,7 +50,7 @@ const CADA_MINUTO_MS = 60_000;
 /** Mirar si a alguien le toca cuesta una consulta por cliente. */
 const CADA_VISTAZO_MS = 5_000;
 
-type Tarea = (senal: AbortSignal) => Promise<void>;
+type Tarea = ((senal: AbortSignal) => Promise<void>) & { readonly reposo?: () => Promise<void> };
 
 function exigirConexion({ conexion }: DepsCiclos): PiezasDeConexion {
   if (!conexion) throw new ErrorMostrable("Falta la conexión con X.");
@@ -105,7 +105,8 @@ export function crearCiclos(d: DepsCiclos): readonly Ciclo[] {
   const { reloj, registro } = d;
   const ciclo = (nombre: string, cadaMs: number, armar: (d: DepsCiclos) => Tarea): Ciclo[] => {
     try {
-      return [crearCiclo({ nombre, cadaMs, tarea: armar(d), reloj, registro })];
+      const tarea = armar(d);
+      return [crearCiclo({ nombre, cadaMs, tarea, reposo: tarea.reposo, reloj, registro })];
     } catch (error) {
       registro.warn("ciclo apagado", { ciclo: nombre, motivo: motivoDe(error) });
       return [];

@@ -15,6 +15,8 @@ export interface OpcionesCiclo {
   readonly nombre: string;
   readonly cadaMs: number;
   tarea(senal: AbortSignal): Promise<void>;
+  /** Lo que la tarea dejó en marcha: al apagarse el ciclo lo espera. */
+  readonly reposo?: () => Promise<void>;
   readonly reloj: Reloj;
   readonly registro: Registro;
 }
@@ -28,7 +30,7 @@ export function anotarSinCaer(que: string, anotar: () => void): void {
   }
 }
 
-export function crearCiclo({ nombre, cadaMs, tarea, reloj, registro }: OpcionesCiclo): Ciclo {
+export function crearCiclo({ nombre, cadaMs, tarea, reposo, reloj, registro }: OpcionesCiclo): Ciclo {
   let pedida = false;
   let espera: AbortController | undefined;
 
@@ -68,6 +70,7 @@ export function crearCiclo({ nombre, cadaMs, tarea, reloj, registro }: OpcionesC
       if (!senal.aborted) await dormir(inicio);
     }
     senal.removeEventListener("abort", despertar);
+    await reposo?.();
   };
 
   return Object.freeze({ nombre, correr, despertar });

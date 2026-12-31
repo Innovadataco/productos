@@ -302,10 +302,11 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 | Ciclo | Cada cuánto | Qué hace | Necesita |
 |---|---|---|---|
 | Borrar | 1 minuto, a cada cliente activo: en pausa, sin permiso o sin conectar también | Borra lo vencido y corta su análisis; quita el de lo olvidado; encola lo que una lectura caída dejó; pasa lo viejo a totales | Solo la base |
-| Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); dos a la vez, 4 minutos como mucho | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
+| Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); cuatro a la vez, sin esperar a las que siguen en curso, con 4 minutos de plazo | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
 
 - **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
+- **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Un fallo antes de llamar a X se reintenta al minuto.
 - **El plazo manda sobre el conteo:** lo vencido se encola, se borra y se corta en una sola transacción; si contar falla, se borra igual y se anota.
 - **Un paso de borrar que falla** se anota y los demás siguen. Con un parámetro dañado se usa la omisión.
 - **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente. Si cambian con una llamada en curso, el resultado se descarta.

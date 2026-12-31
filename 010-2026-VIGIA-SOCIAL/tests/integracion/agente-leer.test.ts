@@ -1,7 +1,7 @@
 /** R25 · el ciclo de leer contra PostgreSQL, con X de mentira: cada cliente con su llave, su permiso y su cadencia. */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { crearTareaLeer } from "@/agente/leer";
+import { crearTareaLeer, FalloAntesDeLeer } from "@/agente/leer";
 import { cadenciaDe, crearLectorDeCliente, encolarLeidas, type DepsLector } from "@/agente/lector-de-cliente";
 import type { Reloj } from "@/agente/reloj";
 import { crearRegistro } from "@/registro/log";
@@ -54,7 +54,7 @@ function montar(entorno: Record<string, string> = ENTORNO) {
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     entorno,
   };
-  const tarea = (clientes: readonly string[]) =>
+  const nueva = (clientes: readonly string[]) =>
     crearTareaLeer({
       clientes: async () => clientes,
       cadencia: cadenciaDe(deps),
@@ -63,6 +63,14 @@ function montar(entorno: Record<string, string> = ENTORNO) {
       reloj,
       registro: deps.registro,
     });
+  /** Un vistazo y sus lecturas hasta el final. */
+  const tarea = (clientes: readonly string[]) => {
+    const t = nueva(clientes);
+    return async (senal: AbortSignal) => {
+      await t(senal);
+      await t.reposo();
+    };
+  };
   const senal = new AbortController().signal;
   return { x, lineas, deps, tarea, senal, correr: (ms: number) => void (corrido += ms) };
 }
@@ -119,11 +127,13 @@ describe("cuando no se debe llamar a X", () => {
     const m = montar({});
     await m.tarea([CLIENTE_A])(m.senal);
     expect(m.x.peticiones).toEqual([]);
+    expect(m.lineas).toContainEqual(expect.objectContaining({ msg: "lectura terminada", motivo: "sin_dia_de_ciclo" }));
   });
 
   test("sin el gasto previo registrado", async () => {
     const m = await conPrevio(CLIENTE_A);
     expect(m.x.peticiones).toEqual([]);
+    expect(m.lineas).toContainEqual(expect.objectContaining({ msg: "lectura terminada", motivo: "sin_gasto_previo" }));
   });
 
   test("con la señal ya abortada", async () => {
@@ -143,4 +153,11 @@ test("un cliente sin llave no detiene al otro, y se dice sin nada de su contenid
   expect(await encoladas(CLIENTE_B)).toHaveLength(2);
   expect(m.lineas).toContainEqual(expect.objectContaining({ msg: "falló la lectura", cliente: CLIENTE_A, motivo: "El cliente no tiene una llave vigente." }));
   expect(JSON.stringify(m.lineas)).not.toMatch(/inventada|token-inventado/);
+});
+
+test("lo que falla antes de llamar a X se distingue: se reintenta pronto", async () => {
+  await arranque.$executeRaw`UPDATE llave_cliente SET sobre = NULL, destruida_en = now() WHERE cliente_id = ${CLIENTE_A}::text::uuid`;
+  const m = montar();
+  await expect(crearLectorDeCliente(m.deps)(CLIENTE_A, m.senal)).rejects.toBeInstanceOf(FalloAntesDeLeer);
+  expect(m.x.peticiones).toEqual([]);
 });

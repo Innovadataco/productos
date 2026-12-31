@@ -1,6 +1,8 @@
 /** R25 · a quién le toca leer, con qué plazo y qué pasa cuando uno falla. */
 import { describe, expect, test } from "vitest";
-import { crearTareaLeer, type Cadencia } from "@/agente/leer";
+import { crearCiclo } from "@/agente/ciclo";
+import { crearTareaLeer, FalloAntesDeLeer, type Cadencia } from "@/agente/leer";
+import { ErrorMostrable } from "@/errores";
 import type { ResultadoCliente } from "@/lectura/leer-cliente";
 import { crearRegistro } from "@/registro/log";
 import { asentar, crearRelojSimulado } from "./apoyo/reloj-simulado";
@@ -22,6 +24,7 @@ function montar({ clientes = ["a"], cadencia = () => ({ intervaloMs: 5 * MIN, ul
   const lineas: Array<Record<string, unknown>> = [];
   const lecturas: Array<[string, number]> = [];
   const despues: string[] = [];
+  const registro = crearRegistro({ nivel: "info", escribir: (linea) => lineas.push(JSON.parse(linea)) });
   const tarea = crearTareaLeer({
     clientes: async () => clientes,
     cadencia: async (cliente) => cadencia(cliente),
@@ -31,10 +34,16 @@ function montar({ clientes = ["a"], cadencia = () => ({ intervaloMs: 5 * MIN, ul
     },
     trasLeer: async (cliente) => void despues.push(cliente),
     reloj: simulado.reloj,
-    registro: crearRegistro({ nivel: "info", escribir: (linea) => lineas.push(JSON.parse(linea)) }),
+    registro,
   });
   const corte = new AbortController();
-  const vuelta = () => tarea(corte.signal);
+  /** Lanza lo que toque, sin esperar a que acabe. */
+  const vistazo = () => tarea(corte.signal);
+  /** Un vistazo y sus lecturas hasta el final. */
+  const vuelta = async () => {
+    await vistazo();
+    await tarea.reposo();
+  };
   /** Una vuelta por minuto, como si el ciclo despertara cada tanto. */
   const correrMinutos = async (n: number) => {
     for (let i = 0; i <= n; i += 1) {
@@ -42,7 +51,8 @@ function montar({ clientes = ["a"], cadencia = () => ({ intervaloMs: 5 * MIN, ul
       simulado.saltar(MIN);
     }
   };
-  return { ...simulado, inicio, vuelta, correrMinutos, corte, lineas, lecturas, despues };
+  const minutosDe = (cliente: string) => lecturas.filter(([c]) => c === cliente).map(([, t]) => t);
+  return { ...simulado, inicio, tarea, registro, vistazo, vuelta, correrMinutos, corte, lineas, lecturas, despues, minutosDe };
 }
 
 describe("a quién le toca", () => {
@@ -152,20 +162,133 @@ describe("cuando algo sale mal", () => {
     expect(m.lineas).toHaveLength(1);
   });
 
-  test("lee a dos clientes a la vez, no a tres", async () => {
+  test("lee a cuatro clientes a la vez, no a cinco", async () => {
     let dentro = 0;
     let maximo = 0;
     const m = montar({
-      clientes: ["a", "b", "c", "d"],
+      clientes: ["a", "b", "c", "d", "e", "f"],
       leer: async () => {
         maximo = Math.max(maximo, ++dentro);
+        await asentar();
         await asentar();
         dentro -= 1;
         return SIN_PERMISO;
       },
     });
     await m.vuelta();
-    expect([maximo, m.lecturas.length]).toEqual([2, 4]);
+    expect([maximo, m.lecturas.length]).toEqual([4, 4]);
+    await m.vuelta();
+    expect([maximo, m.lecturas.length]).toEqual([4, 6]);
+  });
+});
+
+/** Una lectura que no atiende la señal y acaba solo cuando la prueba lo dice. */
+function colgada() {
+  const sueltas: Array<() => void> = [];
+  const leer = () => new Promise<ResultadoCliente>((resolver) => sueltas.push(() => resolver(SIN_PERMISO)));
+  return { leer, soltar: () => sueltas.splice(0).forEach((s) => s()) };
+}
+
+describe("un cliente colgado no frena a los demás", () => {
+  test("los otros siguen a su ritmo y a él no se le lee dos veces a la vez", async () => {
+    const a = colgada();
+    const m = montar({ clientes: ["a", "b", "c"], leer: (c) => (c === "a" ? a.leer() : Promise.resolve(SIN_PERMISO)) });
+    for (let i = 0; i <= 10; i += 1) {
+      await m.vistazo();
+      await m.avanzar(MIN);
+    }
+    expect([m.minutosDe("a"), m.minutosDe("b"), m.minutosDe("c")]).toEqual([[0], [0, 5, 10], [0, 5, 10]]);
+    a.soltar();
+    await m.tarea.reposo();
+    // Acabada la anterior, vuelve a tocarle.
+    await m.vistazo();
+    expect(m.minutosDe("a")).toEqual([0, 11]);
+  });
+
+  test("vencido el plazo suelta el cupo, pero el cliente sigue en curso hasta que acabe", async () => {
+    const trabado = colgada();
+    const m = montar({
+      clientes: ["a", "b", "c", "d", "e"],
+      leer: (c) => (c === "e" ? Promise.resolve(SIN_PERMISO) : trabado.leer()),
+    });
+    await m.vistazo();
+    expect(m.lecturas.map(([c]) => c)).toEqual(["a", "b", "c", "d"]);
+    await m.avanzar(4 * MIN);
+    await m.vistazo();
+    await asentar();
+    expect(m.minutosDe("e")).toEqual([4]);
+    await m.avanzar(5 * MIN);
+    await m.vistazo();
+    expect(m.lecturas.filter(([c]) => c !== "e")).toHaveLength(4);
+    trabado.soltar();
+    await m.tarea.reposo();
+    expect(m.despues.sort()).toEqual(["a", "b", "c", "d", "e", "e"]);
+  });
+
+  test("el apagado del ciclo espera la lectura en curso aunque no atienda la señal", async () => {
+    const a = colgada();
+    const m = montar({ leer: () => a.leer() });
+    const ciclo = crearCiclo({
+      nombre: "leer", cadaMs: 5_000, tarea: m.tarea, reposo: m.tarea.reposo, reloj: m.reloj, registro: m.registro,
+    });
+    let acabado = false;
+    void ciclo.correr(m.corte.signal).then(() => (acabado = true));
+    await m.avanzar(10_000);
+    m.corte.abort();
+    await m.avanzar(1);
+    expect(acabado).toBe(false);
+    a.soltar();
+    await asentar();
+    expect(acabado).toBe(true);
+    expect(m.despues).toEqual(["a"]);
+  });
+});
+
+describe("cómo se anota y cuándo se reintenta", () => {
+  const rechazaAlCortar = (_c: string, senal: AbortSignal) =>
+    new Promise<ResultadoCliente>((_, rechazar) => senal.addEventListener("abort", () => rechazar(new Error("cortada"))));
+
+  test("vencer el plazo tiene su propio aviso y no es una falla de lectura", async () => {
+    const m = montar({ leer: rechazaAlCortar });
+    await m.vistazo();
+    await m.avanzar(4 * MIN);
+    await m.tarea.reposo();
+    expect(m.lineas).toEqual([
+      expect.objectContaining({ nivel: "warn", msg: "venció el plazo de una lectura", cliente: "a" }),
+    ]);
+  });
+
+  test("lo que se corta por apagarse no se anota", async () => {
+    const m = montar({ leer: rechazaAlCortar });
+    await m.vistazo();
+    m.corte.abort();
+    await m.tarea.reposo();
+    expect(m.lineas).toEqual([]);
+  });
+
+  test("un fallo al preparar, antes de llamar a X, se reintenta al minuto y se anota su causa", async () => {
+    let veces = 0;
+    const m = montar({
+      leer: async () => {
+        if (++veces === 1) throw new FalloAntesDeLeer(new ErrorMostrable("causa inventada"));
+        return SIN_PERMISO;
+      },
+    });
+    await m.correrMinutos(3);
+    expect(m.lecturas.map(([, t]) => t)).toEqual([0, 1]);
+    expect(m.lineas[0]).toMatchObject({ msg: "falló la lectura", motivo: "causa inventada", error: "ErrorMostrable" });
+  });
+
+  test("manda lo más reciente entre el último intento en memoria y la marca guardada", async () => {
+    let marca: Date | null = null;
+    const m = montar({ cadencia: () => ({ intervaloMs: 5 * MIN, ultimaEn: marca }) });
+    await m.vuelta();
+    marca = new Date(m.inicio + 3 * MIN);
+    for (let i = 1; i <= 8; i += 1) {
+      m.saltar(MIN);
+      await m.vuelta();
+    }
+    expect(m.lecturas.map(([, t]) => t)).toEqual([0, 8]);
   });
 });
 
