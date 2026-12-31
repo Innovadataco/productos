@@ -1,4 +1,5 @@
 /** La política de contenido en la versión compilada. */
+import { readFileSync } from "node:fs";
 import { type APIResponse, expect, type Page } from "@playwright/test";
 import * as t from "../../src/pantallas/entrada/textos";
 import { crearPersona } from "./apoyo/cuentas";
@@ -98,16 +99,44 @@ test("registrar, entrar, llegar a «Ahora» y volver a entrar sin violaciones", 
   expect(violaciones).toEqual([]);
 });
 
-test("no se abre dentro de un marco de otra página", async ({ page, request }) => {
-  const ajena = "http://otra.example/";
-  await page.route(ajena, (ruta) => ruta.fulfill({ contentType: "text/html", body: `<iframe src="${ORIGEN}/"></iframe>` }));
+/** Quita cabeceras a la entrada, la abre dentro de un marco y dice en qué dirección quedó el marco. */
+async function enUnMarco(page: Page, quitar: string[]): Promise<string | undefined> {
+  // En la misma dirección: a una página de otro sitio, Chromium le bloquea localhost aunque no haya cabeceras.
+  const contenedora = `${ORIGEN}/pagina-con-marco`;
+  await page.route(contenedora, (ruta) =>
+    ruta.fulfill({ contentType: "text/html", body: `<iframe src="${ORIGEN}/"></iframe>` }),
+  );
+  await page.route(`${ORIGEN}/`, async (ruta) => {
+    const respuesta = await ruta.fetch();
+    const quedan = Object.entries(respuesta.headers()).filter(([nombre]) => !quitar.includes(nombre));
+    await ruta.fulfill({ response: respuesta, headers: Object.fromEntries(quedan) });
+  });
+  // `goto` espera a que el marco termine, cargado o bloqueado.
+  await page.goto(contenedora);
+  return page.frames()[1]?.url();
+}
 
-  await page.goto(ajena);
+const BLOQUEADO = "chrome-error://chromewebdata/";
+for (const [caso, quitar, queda] of [
+  ["con las dos cabeceras no se abre", [], BLOQUEADO],
+  ["basta la política para que no se abra", ["x-frame-options"], BLOQUEADO],
+  ["basta X-Frame-Options para que no se abra", [CSP], BLOQUEADO],
+  ["control: sin las dos, sí se abre", [CSP, "x-frame-options"], `${ORIGEN}/`],
+] as const) {
+  test(`dentro de un marco, ${caso}`, async ({ page }) => {
+    expect(await enUnMarco(page, [...quitar])).toBe(queda);
+  });
+}
 
-  await expect(page.frameLocator("iframe").getByRole("heading", { name: t.ENTRAR.titulo })).toHaveCount(0);
-  const cabeceras = (await request.get("/")).headers();
-  expect(cabeceras[CSP]).toContain("frame-ancestors 'none'");
-  expect([cabeceras["x-frame-options"], cabeceras["referrer-policy"]]).toEqual(["DENY", "no-referrer"]);
+test("la dirección no sale hacia otros sitios", async ({ request }) => {
+  expect((await request.get("/")).headers()["referrer-policy"]).toBe("no-referrer");
+});
+
+test("ninguna página propia es estática: no recibiría el nonce", () => {
+  const manifiesto = JSON.parse(readFileSync(".next/prerender-manifest.json", "utf8")) as { routes: object };
+
+  // La de error general es de Next.
+  expect(Object.keys(manifiesto.routes)).toEqual(["/_global-error"]);
 });
 
 test("la 404 se ve con sus estilos y lleva al inicio", async ({ nav }) => {

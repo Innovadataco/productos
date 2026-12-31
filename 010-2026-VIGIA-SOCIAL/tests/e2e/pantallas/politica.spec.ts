@@ -30,6 +30,8 @@ for (const ruta of RUTAS) {
     const respuesta = await page.goto(ruta);
     await page.waitForLoadState("networkidle");
 
+    // Sin la vitrina encendida, todas darían la 404 y la prueba pasaría sin mirar nada.
+    expect(respuesta!.status()).toBe(ruta === "/no-existe" ? 404 : 200);
     expect(respuesta!.headers()["content-security-policy"]).toContain("default-src 'none'");
     await expect(page.getByRole("main")).toBeVisible();
     expect({ violaciones: await violaciones(page), errores }).toEqual({ violaciones: [], errores: [] });

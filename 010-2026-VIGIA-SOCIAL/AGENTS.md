@@ -53,7 +53,7 @@ Antes de pedir revisión se corren todos, como en el CI.
 6. **Retención corta** del texto de terceros, y borrado cuando el original se borra en la red.
 7. **Gasto con corte.** Toda llamada con costo pasa antes por el contador del cliente; si no hay saldo, no sale.
 8. **Llaves cifradas en la base** y fuera de registros, errores y textos que vea el modelo.
-- **Política de contenido:** la pone `src/proxy.ts` en todas las respuestas menos `/_next/static`, con un nonce nuevo por pedido; el texto está en `src/seguridad/politica-de-contenido.ts` y solo en `next dev` admite `unsafe-eval` en guiones y `unsafe-inline` en estilos, que Next exige ahí. Una página que se pinte con guiones tiene que ser dinámica: una estática no recibe el nonce. Sin estilos ni guiones en línea propios.
+- **Política de contenido:** la pone `src/proxy.ts` en todas las páginas y en `/api`, con un nonce nuevo por pedido; no la llevan `/_next/static` ni las redirecciones que Next hace solo; el texto está en `src/seguridad/politica-de-contenido.ts` y solo en `next dev` admite `unsafe-eval` en guiones y `unsafe-inline` en estilos, que Next exige ahí. Una página que se pinte con guiones tiene que ser dinámica: una estática no recibe el nonce. Sin estilos ni guiones en línea propios.
 
 ## Base de datos y aislamiento
 La seguridad por fila **protege contra un olvido en el código, no contra una app comprometida**: el cliente activo es la variable `app.cliente_id` y el usuario activo `app.usuario_id`, que la propia app fija. Se lee en un solo sitio, `vs010_cliente_actual()`, para poder cambiarlo.
@@ -217,7 +217,7 @@ npm run db:preparar
 - **El tiempo de respuesta de la entrada no es constante.**
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
-- **La página de error general de Next se ve sin estilos:** es estática y no recibe nonce.
+- **La página de error general de Next se ve sin estilos y su botón no responde:** es estática y no recibe nonce.
 - **No se despliega sin el PR 1c.**
 
 ## Guardianes del CI
