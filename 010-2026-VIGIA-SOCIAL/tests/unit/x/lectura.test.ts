@@ -68,7 +68,7 @@ describe("leerConGasto: gasto", () => {
     const x = montar([], { dependencias: { fetch: async () => Response.error() } });
     await expect(x.leer()).rejects.toThrow(errores.ErrorXNoDisponible);
     expect(x.apuntes.length).toBeGreaterThan(0);
-    for (const a of x.apuntes) expect([a.estado, a.costo]).toEqual(["confirmada", a.peorCaso]);
+    for (const a of x.apuntes) expect([a.estado, a.costo]).toEqual(["dudosa", undefined]);
   });
 
   test("un token que no vale libera la reserva y no envía", async () => {
@@ -90,8 +90,8 @@ describe("leerConGasto: gasto", () => {
     ["un 503", { estado: 503 }, "liberada"],
     ["un 429", { estado: 429 }, "liberada"],
     ["sin salir", { corte: "ECONNREFUSED" }, "liberada"],
-    ["un corte", { corte: "ECONNRESET" }, 1_500_000],
-    ["el plazo vencido", { cuelga: true }, 1_500_000],
+    ["un corte", { corte: "ECONNRESET" }, "dudosa:1500000"],
+    ["el plazo vencido", { cuelga: true }, "dudosa:1500000"],
   ])("con %s se cierra como corresponde y se reintenta", async (_nombre, paso, cierre) => {
     const x = montar([paso, bien], { ajustes: { plazoMs: 20 } });
     await x.leer();
@@ -101,10 +101,10 @@ describe("leerConGasto: gasto", () => {
   test.each<[string, Paso]>([
     ["200 ilegible", { texto: "<html>" }],
     ["200 demasiado grande", { texto: JSON.stringify({ relleno: "a".repeat(200) }) }],
-  ])("un %s se confirma entero y no se reintenta", async (_nombre, paso) => {
+  ])("un %s se da por gastado y no se reintenta", async (_nombre, paso) => {
     const x = montar([paso], { ajustes: { respuestaMaximaBytes: 100 } });
     await expect(x.leer()).rejects.toThrow(errores.ErrorXRespuestaInvalida);
-    expect(x.resumen()).toEqual([1_500_000]);
+    expect(x.resumen()).toEqual(["dudosa:1500000"]);
   });
 
   test.each<[string, () => number]>([
@@ -112,10 +112,10 @@ describe("leerConGasto: gasto", () => {
     ["da NaN", () => Number.NaN],
     ["da un negativo", () => -1],
     ["da un decimal", () => 1.5],
-  ])("si el cálculo del costo %s, se confirma el peor caso", async (_nombre, costoMicroUsd) => {
+  ])("si el cálculo del costo %s, se da por gastado el peor caso", async (_nombre, costoMicroUsd) => {
     const x = montar([bien]);
     await x.leer({ costoMicroUsd });
-    expect(x.resumen()).toEqual([1_500_000]);
+    expect(x.resumen()).toEqual(["dudosa:1500000"]);
   });
 
   test("si no se puede confirmar, no se entrega la página", async () => {
@@ -138,6 +138,22 @@ describe("leerConGasto: gasto", () => {
     );
     expect(x.resumen()).toEqual(["liberada"]);
     expect(x.peticiones).toEqual([]);
+  });
+
+  // Ni éxito, ni error de HTTP, ni «no salió»: lo que nadie decidió no se libera.
+  test.each([600, 999])("un estado %i, que no es de HTTP, se da por gastado", async (status) => {
+    const rara = { status, ok: false, headers: new Headers(), body: null } as unknown as Response;
+    const x = montar([], { dependencias: { fetch: async () => rara }, ajustes: { intentos: 1 } });
+    await expect(x.leer()).rejects.toThrow(errores.ErrorXNoDisponible);
+    expect(x.resumen()).toEqual(["dudosa:1500000"]);
+  });
+
+  test("un fallo no previsto al preparar el envío se da por gastado", async () => {
+    const falla = new Error("fallo inventado");
+    const consulta = { toString: () => { throw falla; } } as unknown as URLSearchParams;
+    const x = montar([bien]);
+    await expect(x.leer({ consulta })).rejects.toBe(falla);
+    expect([x.resumen(), x.peticiones]).toEqual([["dudosa:1500000"], []]);
   });
 
   test("el contador es obligatorio", () => {
@@ -191,11 +207,11 @@ describe("leerConGasto: reintentos y cancelación", () => {
     expect(x.peticiones).toEqual([]);
   });
 
-  test("cancelada en vuelo: se cobra entera y no se reintenta", async () => {
+  test("cancelada en vuelo: se da por gastada y no se reintenta", async () => {
     const control = new AbortController();
     const x = montar([{ cuelga: true }], { contador: { alReservar: () => setTimeout(() => control.abort(), 5) } });
     await expect(x.leer({ senal: control.signal })).rejects.toThrow(errores.ErrorXCancelado);
-    expect(x.resumen()).toEqual([1_500_000]);
+    expect(x.resumen()).toEqual(["dudosa:1500000"]);
     expect([x.peticiones.length, x.esperas]).toEqual([1, []]);
   });
 

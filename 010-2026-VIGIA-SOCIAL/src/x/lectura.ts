@@ -1,5 +1,5 @@
 /**
- * El paso común de toda lectura: reservar, enviar, confirmar o liberar, y decidir si se reintenta.
+ * El paso común de toda lectura: reservar, enviar, cerrar la reserva y decidir si se reintenta.
  * Cada intento tiene su propia reserva: una llamada de resultado dudoso ya se dio por gastada.
  */
 import type { ContadorGasto, CuentaPropia, Reserva } from "./contador";
@@ -32,25 +32,35 @@ function exigirSinCancelar(senal?: AbortSignal): void {
   if (senal?.aborted) throw new ErrorXCancelado();
 }
 
-function costoDe(p: PeticionLectura, cuerpo: unknown): number {
+/** `null`: no se sabe contar, y el costo queda dudoso. */
+function costoDe(p: PeticionLectura, cuerpo: unknown): number | null {
   try {
     const costo = p.costoMicroUsd(cuerpo);
     if (esMonto(costo)) return costo;
   } catch {
-    // Un cuerpo que no se sabe contar se cobra por lo más caro, sin propagar lo que traiga.
+    // No se propaga lo que traiga el cuerpo.
   }
-  return p.peorCasoMicroUsd;
+  return null;
 }
 
 /**
- * Se libera ante un error HTTP o una petición que no salió: se supone que X no los cobra (por verificar).
- * Lo dudoso se da por gastado.
+ * Solo dos casos están decididos; todo lo demás se da por gastado:
+ * - se confirma una respuesta 2xx cuyo costo se puede contar;
+ * - se libera una petición que no salió o un estado 3xx, 4xx o 5xx (se supone que X no los cobra, por verificar).
  */
 async function cerrar(reserva: Reserva, i: Intento, p: PeticionLectura): Promise<void> {
-  if (i.clase === "respuesta" && i.estado < 300) return reserva.confirmar(costoDe(p, i.cuerpo));
-  if (i.clase === "respuesta" || i.clase === "no_salio") return reserva.liberar();
-  return reserva.confirmar(p.peorCasoMicroUsd);
+  if (i.clase === "no_salio") return reserva.liberar();
+  if (i.clase === "respuesta" && i.estado >= 300 && i.estado < 600) return reserva.liberar();
+  if (i.clase === "respuesta" && i.estado >= 200 && i.estado < 300) {
+    const costo = costoDe(p, i.cuerpo);
+    if (costo !== null) return reserva.confirmar(costo);
+  }
+  return reserva.darPorGastado();
 }
+
+/** Lo que se lanza sabiendo que la petición no salió. */
+const noSeEnvio = (error: unknown): boolean =>
+  error instanceof ErrorXCancelado || error instanceof ErrorXConfiguracion;
 
 /** Un intento con su reserva. Si el contador falla al cerrarla, queda abierta y cuenta como gastada. */
 async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Intento> {
@@ -63,8 +73,7 @@ async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Int
     const opciones = { plazoMs: a.plazoMs, respuestaMaximaBytes: a.respuestaMaximaBytes, senal: p.senal };
     intento = await enviarLectura(l.dependencias, p.ruta, p.consulta, l.token, opciones);
   } catch (error) {
-    // `enviarLectura` solo lanza antes de llamar a `fetch`: no hubo gasto.
-    await reserva.liberar();
+    await (noSeEnvio(error) ? reserva.liberar() : reserva.darPorGastado());
     throw error;
   }
   await cerrar(reserva, intento, p);
