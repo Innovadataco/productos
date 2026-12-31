@@ -173,30 +173,62 @@ describe("cada regla del disparador", () => {
     expect(await rechazo("vs010_migrador", sql)).toMatch(/ese paso/);
   });
 
-  test("la hora del retiro no se falsea: ni al pedirlo, ni después, ni antes", async () => {
+  test("la hora del retiro la pone la base, mande lo que mande quien pueda escribirla", async () => {
     const { web } = await hasta(e, "vigente");
-    const hace = "now() - interval '8 days'";
-    expect(await rechazo("vs010_app", `UPDATE x_autorizacion SET retiro_pedido_en = ${hace}`)).toBe("");
-    const alPedir = `UPDATE x_autorizacion SET estado = 'por_retirar', motivo = 'pedido', retiro_pedido_en = ${hace}`;
-    await sinDejarRastro(roles.arranque, [], async (tx) => {
-      await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
-      await tx.$executeRawUnsafe(`UPDATE x_autorizacion SET retiro_pedido_en = ${hace}`);
-      await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
-      const [antes] = await tx.$queryRawUnsafe<Array<{ hora: Date | null }>>(
-        "SELECT retiro_pedido_en AS hora FROM x_autorizacion",
-      );
-      expect(antes!.hora, "fuera de por_retirar es nula").toBeNull();
-      await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
-      await tx.$executeRawUnsafe(alPedir);
-      await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
-      const [f] = await tx.$queryRawUnsafe<Array<{ reciente: boolean }>>(
-        "SELECT retiro_pedido_en > now() - interval '1 minute' AS reciente FROM x_autorizacion",
-      );
-      expect(f!.reciente, "al pedirlo").toBe(true);
-    });
+    for (const hora of ["now() - interval '8 days'", "now() + interval '30 days'"]) {
+      await sinDejarRastro(roles.arranque, ["GRANT SELECT, UPDATE ON x_autorizacion TO vs010_app"], async (tx) => {
+        await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
+        await tx.$executeRawUnsafe(`UPDATE x_autorizacion SET retiro_pedido_en = ${hora}`);
+        await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+        const [antes] = await tx.$queryRawUnsafe<Array<{ hora: Date | null }>>(
+          "SELECT retiro_pedido_en AS hora FROM x_autorizacion",
+        );
+        expect(antes!.hora, "fuera de por_retirar es nula").toBeNull();
+        await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
+        await tx.$executeRawUnsafe(
+          `UPDATE x_autorizacion SET estado = 'por_retirar', motivo = 'pedido', retiro_pedido_en = ${hora}`,
+        );
+        await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+        const [f] = await tx.$queryRawUnsafe<Array<{ deAhora: boolean }>>(
+          `SELECT retiro_pedido_en BETWEEN now() - interval '1 minute' AND clock_timestamp() AS "deAhora"
+           FROM x_autorizacion`,
+        );
+        expect(f!.deAhora, hora).toBe(true);
+      });
+    }
     await web.pedirRetiro(uuid(1), "pedido");
-    const despues = `UPDATE x_autorizacion SET retiro_pedido_en = ${hace}`;
+    const despues = "UPDATE x_autorizacion SET retiro_pedido_en = now() + interval '1 day'";
     expect(await rechazo("vs010_app", despues)).toMatch(/la hora del retiro no cambia/);
+  });
+
+  /** Con los permisos de verdad de la web, sin agregar ninguno. */
+  const comoWeb = (sql: string): Promise<string> =>
+    sinDejarRastro(roles.arranque, [], async (tx) => {
+      await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
+      return (await intentar(tx, sql)).error;
+    });
+
+  const DATOS_DEL_PERMISO = [
+    ["llave_version", "2"],
+    ["permisos", "ARRAY['offline.access','users.read','tweet.read']"],
+    ["acceso_vence_en", "now() + interval '30 days'"],
+    ["acceso_emitido_en", "now() + interval '1 day'"],
+  ] as const;
+
+  describe.each(["vigente", "por_retirar"] as const)("la web en «%s»", (estado) => {
+    test.each(DATOS_DEL_PERMISO)("no cambia «%s» sin cambiar el permiso", async (columna, valor) => {
+      const { web } = await hasta(e, "vigente");
+      if (estado === "por_retirar") await web.pedirRetiro(uuid(1), "pedido");
+      const sql = `UPDATE x_autorizacion SET ${columna} = ${valor}`;
+      expect(await comoWeb(sql)).toMatch(/el permiso y sus datos cambian juntos/);
+    });
+  });
+
+  test("la web no escribe la hora del retiro", async () => {
+    await hasta(e, "vigente");
+    const sql = `UPDATE x_autorizacion SET estado = 'por_retirar', motivo = 'pedido',
+      retiro_pedido_en = now() + interval '30 days'`;
+    expect(await comoWeb(sql)).toMatch(/permission denied/);
   });
 
   test("la cuenta fija no cambia de id: cambiar es borrar e insertar, sin heredar la marca de dueña", async () => {

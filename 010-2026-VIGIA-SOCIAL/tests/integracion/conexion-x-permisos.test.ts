@@ -114,7 +114,7 @@ describe("un cliente no ve nada de otro", () => {
     await conFila("vigente", rol, async (tx) => {
       expect(await tx.$queryRawUnsafe("SELECT id FROM x_autorizacion")).toEqual([]);
       expect(await tx.$queryRawUnsafe("SELECT cliente_id FROM x_cuenta")).toEqual([]);
-      const retirar = "UPDATE x_autorizacion SET estado = 'por_retirar', motivo = 'pedido', retiro_pedido_en = now()";
+      const retirar = "UPDATE x_autorizacion SET estado = 'por_retirar', motivo = 'pedido'";
       expect(await intentar(tx, retirar)).toEqual({ filas: 0, error: "" });
     }, deB);
   });
@@ -142,7 +142,7 @@ function pasoA(a: EstadoFila, motivo: string | null): string {
     identificando: { ...PERMISO, vence_en: EN_UNA_HORA },
     por_confirmar: { ...CUENTAS, vence_en: EN_UNA_HORA },
     vigente: { vence_en: "NULL", confirmada_en: "now()" },
-    por_retirar: { retiro_pedido_en: "now()" },
+    por_retirar: {},
     cerrada: {},
   };
   const todo = { estado: `'${a}'`, motivo: m, ...cambios[a] };

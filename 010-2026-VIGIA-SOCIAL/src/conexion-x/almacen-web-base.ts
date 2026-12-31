@@ -44,7 +44,7 @@ async function apartar(d: DepsBaseX, tx: Transaccion): Promise<void> {
   for (const f of (await filasDe(tx)).filter((x) => vencida(x.venceEn, ahora))) {
     const paso = pasoPorVencimiento(f.estado);
     if (!paso) continue;
-    const extra = paso.a === "cerrada" ? { revisar_en_x: true } : { retiro_pedido_en: ahora };
+    const extra = paso.a === "cerrada" ? { revisar_en_x: true } : {};
     await cambiarFila(tx, f, { estado: paso.a, motivo: paso.motivo, ...extra });
   }
 }
@@ -180,7 +180,7 @@ export function crearAlmacenWebBase(d: DepsBaseX): AlmacenWeb {
       conBloqueo(d, async (tx) => {
         const f = await propia(tx, id);
         if (!f || !motivoPermitido("web", f.estado, "por_retirar", motivo)) return false;
-        return cambiarFila(tx, f, { estado: "por_retirar", motivo, retiro_pedido_en: d.ahora() });
+        return cambiarFila(tx, f, { estado: "por_retirar", motivo });
       }),
   };
 }

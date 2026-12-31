@@ -59,6 +59,35 @@ export interface Roles {
   readonly migrador: PrismaClient;
 }
 
+/** El reloj de la batería arranca en 2030; antes de esto, una hora de retiro solo la pudo poner la base. */
+const RELOJ_DE_LA_BATERIA = new Date("2029-01-01T00:00:00.000Z");
+
+/**
+ * La base pone la hora del retiro con SU reloj y la batería mide los plazos con el suyo: tras cada operación, lo
+ * que la base acaba de fechar pasa al reloj de la batería (como superusuario, sin disparadores). Con un reloj de
+ * verdad no toca nada.
+ */
+function conElRelojDeLaBateria<A extends object>(almacen: A, arranque: PrismaClient, ahora: () => Date): A {
+  const sellar = async () => {
+    const hora = ahora();
+    if (hora < RELOJ_DE_LA_BATERIA) return;
+    await arranque.$transaction([
+      arranque.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+      arranque.$executeRaw`UPDATE x_autorizacion SET retiro_pedido_en = ${hora.toISOString()}::text::timestamptz
+        WHERE retiro_pedido_en < ${RELOJ_DE_LA_BATERIA.toISOString()}::text::timestamptz`,
+    ]);
+  };
+  const envueltas = Object.entries(almacen).map(([nombre, valor]) => {
+    if (typeof valor !== "function") return [nombre, valor];
+    return [nombre, async (...args: unknown[]) => {
+      const resultado: unknown = await (valor as (...a: unknown[]) => Promise<unknown>)(...args);
+      await sellar();
+      return resultado;
+    }];
+  });
+  return Object.fromEntries(envueltas) as A;
+}
+
 export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
   return async ({ ahora, ajustes }) => {
     const { arranque, webs, agentes } = roles();
@@ -69,15 +98,19 @@ export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
       clientes: CLIENTES,
       web: (clienteId, usuarioId) => {
         const db = webs[w++ % 2]!;
-        return crearAlmacenWebBase({ clienteId, ahora, ajustes, enTransaccion: (fn) => conCliente(clienteId, usuarioId, fn, db) });
+        const web = crearAlmacenWebBase({ clienteId, ahora, ajustes, enTransaccion: (fn) => conCliente(clienteId, usuarioId, fn, db) });
+        return conElRelojDeLaBateria(web, arranque, ahora);
       },
       agente: (clienteId) => {
         const db = agentes[a++ % 2]!;
         const enTransaccion = <T>(fn: Parameters<typeof conClienteDeAgente<T>>[1]) => conClienteDeAgente(clienteId, fn, db);
-        return crearAlmacenAgenteBase({ clienteId, ahora, ajustes, enTransaccion });
+        return conElRelojDeLaBateria(crearAlmacenAgenteBase({ clienteId, ahora, ajustes, enTransaccion }), arranque, ahora);
       },
-      baja: (clienteId) =>
-        crearAlmacenBajaBase({ clienteId, ahora, enTransaccion: (fn) => roles().migrador.$transaction(fn) }),
+      baja: (clienteId) => {
+        const enTransaccion: Parameters<typeof crearAlmacenBajaBase>[0]["enTransaccion"] = (fn) =>
+          roles().migrador.$transaction(fn);
+        return conElRelojDeLaBateria(crearAlmacenBajaBase({ clienteId, ahora, enTransaccion }), arranque, ahora);
+      },
       volcar: (clienteId) => volcar(arranque, clienteId),
       cuentaFija: async (clienteId) => {
         const [c] = await arranque.$queryRaw<Array<{ id: string }>>`

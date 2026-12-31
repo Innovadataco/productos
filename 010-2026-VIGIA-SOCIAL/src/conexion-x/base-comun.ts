@@ -46,7 +46,7 @@ const TIPOS = {
   cuenta_x_id: "text", cuenta_usuario: "text", cuenta_nombre: "text", vence_en: "text::timestamptz",
   confirmada_en: "text::timestamptz", turno_id: "text::uuid", turno_vence_en: "text::timestamptz",
   turno_aplicado: "text::uuid", renovacion_envios: "int", renovacion_rechazos: "int", intentos: "int",
-  proximo_en: "text::timestamptz", retiro_pedido_en: "text::timestamptz", retiros_enviados: "int",
+  proximo_en: "text::timestamptz", retiros_enviados: "int",
   permiso_sobrante: "boolean", revisar_en_x: "boolean",
 } as const;
 

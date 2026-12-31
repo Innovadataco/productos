@@ -14,7 +14,7 @@ async function cortarFila(d: DepsAlmacenBaja, tx: Transaccion, f: FilaBase): Pro
   } else if (f.estado === "por_retirar") {
     await cambiarFila(tx, f, { proximo_en: null });
   } else {
-    await cambiarFila(tx, f, { estado: "por_retirar", motivo: "baja", retiro_pedido_en: d.ahora() });
+    await cambiarFila(tx, f, { estado: "por_retirar", motivo: "baja" });
   }
 }
 

@@ -170,6 +170,14 @@ BEGIN
        AND NEW.token_version = OLD.token_version THEN
       RAISE EXCEPTION 'vs010: el permiso guardado no se reescribe' USING ERRCODE = 'check_violation';
     END IF;
+    -- Lo que describe al permiso no se mueve sin él: una llave o una vigencia falsas trabarían el retiro y la baja.
+    IF NEW.permiso_sobre IS NOT DISTINCT FROM OLD.permiso_sobre
+       AND (NEW.llave_version IS DISTINCT FROM OLD.llave_version
+            OR NEW.permisos IS DISTINCT FROM OLD.permisos
+            OR NEW.acceso_vence_en IS DISTINCT FROM OLD.acceso_vence_en
+            OR NEW.acceso_emitido_en IS DISTINCT FROM OLD.acceso_emitido_en) THEN
+      RAISE EXCEPTION 'vs010: el permiso y sus datos cambian juntos' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   IF NEW.retiros_enviados NOT IN (OLD.retiros_enviados, OLD.retiros_enviados + 1) THEN
     RAISE EXCEPTION 'vs010: los retiros se cuentan de a uno' USING ERRCODE = 'check_violation';
@@ -189,8 +197,8 @@ BEGIN
     NEW.intentos := 0;
     NEW.proximo_en := NULL;
     NEW.retiros_enviados := 0;
-    -- Nunca antes de ahora: adelantar la hora acortaría los días de reintento. (`GREATEST` ignora el NULL.)
-    NEW.retiro_pedido_en := GREATEST(NEW.retiro_pedido_en, pg_catalog.clock_timestamp());
+    -- La hora la pone la base: con una ajena se acortan o se alargan los días de reintento.
+    NEW.retiro_pedido_en := pg_catalog.clock_timestamp();
   ELSIF NEW.estado = 'cerrada' AND OLD.estado <> 'cerrada' THEN
     NEW.permiso_sobre := NULL;
     NEW.llave_version := NULL;

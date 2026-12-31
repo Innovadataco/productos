@@ -12,7 +12,7 @@ import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
 import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
 import { AJUSTES_CONEXION, ESTADOS_FILA, type EstadoFila } from "@/conexion-x/tipos";
-import { conClienteDeAgente } from "@/db/con-cliente";
+import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { Secreto } from "@/x/secreto";
 import { APP } from "../unit/conexion-x/apoyo/montaje";
@@ -26,6 +26,7 @@ const QUIEN_EMPEZO = "persona00@ejemplo.example";
 const OPERADORA = "persona10@ejemplo.example";
 let arranque: PrismaClient;
 let agente: PrismaClient;
+let web: PrismaClient;
 
 async function sembrar(estado: EstadoFila, enviados = 0): Promise<void> {
   await arranque.$transaction(async (tx) => {
@@ -56,13 +57,14 @@ const darDeBajaAlCliente = () => conMigrador((tx) => bajaEnTransaccion(tx, A.id)
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
   agente = conectar("AGENTE", 1);
+  web = conectar("APP", 1);
 });
 
 beforeEach(async () => void (await sembrarConexion(arranque)));
 
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
-  await Promise.all([arranque, agente].map((db) => db?.$disconnect()));
+  await Promise.all([arranque, agente, web].map((db) => db?.$disconnect()));
 });
 
 describe("cliente:baja con filas de X", () => {
@@ -133,6 +135,43 @@ describe("un retiro que no sale hacia X", () => {
     );
     expect(n).toEqual({ enviados: 0, intentos: 1 });
     await expect(darDeBajaAlCliente()).rejects.toThrow(/conexión con X sin retirar/);
+  });
+});
+
+describe("la web no traba el retiro", () => {
+  test("tras intentar cambiar la llave y la hora, el permiso abre, el retiro sale y la baja pasa", async () => {
+    await sembrar("por_retirar");
+    const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
+    const { sobre } = generarLlaveCliente(A.id, 1, llavero);
+    const cifrador = abrirCifradorDePermiso({ clienteId: A.id, version: 1, sobre, llavero });
+    const [fila] = await arranque.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id::text AS id FROM x_autorizacion WHERE cliente_id = '${A.id}'`,
+    );
+    const tokens = { acceso: new Secreto("acceso-inventado"), renovacion: new Secreto("renovacion-inventada") };
+    await arranque.$executeRawUnsafe(`UPDATE x_autorizacion SET permiso_sobre =
+      '${JSON.stringify(cifrador.cifrarPermiso(fila!.id, tokens))}'::jsonb, token_version = 2 WHERE id = '${fila!.id}'`);
+    for (const cambio of ["llave_version = 2", "retiro_pedido_en = now() + interval '30 days'"]) {
+      const intento = conCliente(A.id, A.usuarios[0], (tx) => tx.$executeRawUnsafe(`UPDATE x_autorizacion SET ${cambio}`), web);
+      await intento.catch(() => {});
+    }
+    const cola = crearAlmacenAgenteBase({
+      clienteId: A.id, ahora: () => new Date(), ajustes: AJUSTES_CONEXION,
+      enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente),
+    });
+    const revocado = () => new Response(JSON.stringify({ revoked: true }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+    const fetch = (async () => revocado()) as unknown as typeof globalThis.fetch;
+    await retirarPendientes({
+      almacen: cola, cifrador, app: APP, ajustes: AJUSTES_CONEXION, x: dependencias(fetch, { ahora: () => new Date() }).d,
+      nuevoId: randomUUID, registro: { warn: () => {}, error: () => {} },
+    });
+    const [n] = await arranque.$queryRawUnsafe<Array<{ estado: string; revisar: boolean }>>(
+      `SELECT estado, revisar_en_x AS revisar FROM x_autorizacion WHERE id = '${fila!.id}'`,
+    );
+    expect(n).toEqual({ estado: "cerrada", revisar: false });
+    await darDeBajaAlCliente();
+    expect(await filasDe(A.id)).toEqual(NADA);
   });
 });
 

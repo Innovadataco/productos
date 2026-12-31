@@ -29,7 +29,7 @@ const soltar = (tx: Transaccion, f: FilaBase, cambios: Cambios = {}) => cambiarF
 
 /** Deja de usarse y queda para retirar. */
 const retirar = (d: DepsAlmacenAgente, tx: Transaccion, f: FilaBase, motivo: MotivoX, cambios: Cambios = {}) =>
-  soltar(tx, f, { ...cambios, estado: "por_retirar", motivo, retiro_pedido_en: d.ahora() });
+  soltar(tx, f, { ...cambios, estado: "por_retirar", motivo });
 
 const cortar = (d: DepsAlmacenAgente, tx: Transaccion, f: FilaBase) =>
   f.estado === "por_retirar"
@@ -115,7 +115,7 @@ async function apartarPorPlazo(d: DepsAlmacenAgente, tx: Transaccion): Promise<C
     const porVencer = pasoPorVencimiento(f.estado);
     if (!porVencer) continue;
     if (porVencer.a === "cerrada") await cerrar(tx, f, porVencer.motivo, true);
-    else await cambiarFila(tx, f, { estado: porVencer.a, motivo: porVencer.motivo, retiro_pedido_en: d.ahora() });
+    else await cambiarFila(tx, f, { estado: porVencer.a, motivo: porVencer.motivo });
     movidas.push({ id: f.id, motivo: porVencer.motivo });
   }
   return movidas;
