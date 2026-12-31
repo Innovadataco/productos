@@ -13,12 +13,13 @@ import {
   type ResultadoCiclo,
 } from "@/gasto/ciclo";
 import type { ContadorGasto } from "@/x/contador";
+import { ErrorXSinSaldo } from "@/x/errores";
 import { ErrorTurnoPerdido } from "./almacen";
 import type { DepsLote } from "./armar-lote";
 import { borrarVencido, type ResultadoBorrado } from "./borrar";
-import type { ContadorDe } from "./concepto";
 import { leerCifras } from "./leer-cifras";
 import { crearSesion, leerFuente, type ConexionX, type DepsFuente } from "./leer-fuente";
+import { vigilarLoPropio } from "./lo-propio";
 import type { PiezaPermiso } from "./permiso";
 import { ErrorSinPermisoVigente, pedirPermiso } from "./permiso-al-leer";
 import { leerSeguidores } from "./seguidores";
@@ -72,36 +73,58 @@ function vigilado(base: RepositorioEstado) {
 // Las menciones primero: son lo que vence.
 const FUENTES: readonly Fuente[] = ["menciones", "propias"];
 
+/** El contador de un ciclo y si ya negó algo por el tope de lo propio. */
+type Vigilancia = ReturnType<typeof vigilarLoPropio>;
+
+/** `false`: lo propio está detenido y no hay más que pedir de ello. */
+async function leerUna(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contador: ContadorGasto, v: Vigilancia) {
+  try {
+    await leerFuente(d, fuente, modo, contador);
+    return true;
+  } catch (error) {
+    if (!(error instanceof ErrorXSinSaldo) || v.detenido() === null) throw error;
+    return false;
+  }
+}
+
 /** La primera falla de una fuente corta el resto, ya guardado lo anterior. */
-async function leerTodo(d: DepsFuente, modo: ModoLectura, contador: ContadorGasto): Promise<void> {
-  // Hoy hay un solo tope y da igual de qué sea.
-  const contadorDe: ContadorDe = () => contador;
+async function leerTodo(d: DepsFuente, modo: ModoLectura, contador: ContadorGasto, v: Vigilancia): Promise<void> {
   // El sondeo tiene una reserva: una sola fuente.
-  if (modo === "sondeo") return leerFuente(d, FUENTES[0]!, modo, contadorDe);
-  for (const fuente of FUENTES) await leerFuente(d, fuente, modo, contadorDe);
+  if (modo === "sondeo") return leerFuente(d, FUENTES[0]!, modo, contador);
+  for (const fuente of FUENTES) {
+    if (!(await leerUna(d, fuente, modo, contador, v))) return;
+  }
   // Ninguna de las dos sube sus fallas: la pausa común es de las fuentes.
-  await leerSeguidores(d, contadorDe);
-  await leerCifras(d, contadorDe);
+  await leerSeguidores(d, contador);
+  await leerCifras(d, contador);
+}
+
+/** Lo propio detenido no cambia el resultado del ciclo, que salió bien: solo dice por qué falta. */
+function conLoPropio(ciclo: ResultadoCiclo<void>, v: Vigilancia): ResultadoCiclo<void> {
+  const motivo = v.detenido();
+  if (motivo === null || ciclo.resultado !== "leido") return ciclo;
+  return Object.freeze({ ...ciclo, situacion: Object.freeze({ ...ciclo.situacion, motivo }) });
 }
 
 /** Arma lo que necesita leer la primera vez que el ciclo deja leer: tras un sondeo se reutiliza. */
-function lecturas(d: DepsCliente, turnoId: string): Leer<void> {
+function lecturas(d: DepsCliente, turnoId: string, v: Vigilancia): Leer<void> {
   let deps: DepsFuente | undefined;
   return async (modo, contador) => {
     if (deps === undefined) {
       const sesion = crearSesion(d.permiso, await pedirPermiso(d.permiso, d.x.senal), d.x.senal);
       deps = { ...d, turnoId, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
     }
-    await leerTodo(deps, modo, contador);
+    await leerTodo(deps, modo, contador, v);
   };
 }
 
 async function leerConTurno(d: DepsCliente, turnoId: string): Promise<Lectura> {
   const estado = vigilado(d.almacen.estadoDeCiclo(turnoId));
+  const vigilancia = vigilarLoPropio(d.ciclo.contador);
   try {
-    const depsCiclo = { ...d.ciclo, repositorio: estado.repositorio };
-    const ciclo = await ejecutarCiclo<void>(depsCiclo, lecturas(d, turnoId));
-    return { resultado: "ciclo", ciclo };
+    const depsCiclo = { ...d.ciclo, contador: vigilancia.contador, repositorio: estado.repositorio };
+    const ciclo = await ejecutarCiclo<void>(depsCiclo, lecturas(d, turnoId, vigilancia));
+    return { resultado: "ciclo", ciclo: conLoPropio(ciclo, vigilancia) };
   } catch (error) {
     if (estado.perdido()) throw new ErrorTurnoPerdido();
     if (error instanceof ErrorSinPermisoVigente) return { resultado: "sin_permiso" };

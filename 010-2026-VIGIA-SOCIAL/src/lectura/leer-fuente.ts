@@ -16,7 +16,6 @@ import type { Lector } from "@/x/lectura";
 import type { AjustesX } from "@/x/parametros";
 import type { DependenciasX } from "@/x/transporte";
 import { armarLote, type DepsLote } from "./armar-lote";
-import type { ContadorDe } from "./concepto";
 import type { PermisoVigente, PiezaPermiso } from "./permiso";
 import { maximoDePrimeraLectura } from "./presupuesto";
 import {
@@ -166,9 +165,8 @@ export async function leerFuente(
   d: DepsFuente,
   fuente: Fuente,
   modo: ModoLectura,
-  contadorDe: ContadorDe,
+  contador: ContadorGasto,
 ): Promise<void> {
-  const contador = contadorDe(fuente === "menciones" ? "menciones" : "propio");
   try {
     await recorrer(d, fuente, modo, contador);
   } catch (error) {
