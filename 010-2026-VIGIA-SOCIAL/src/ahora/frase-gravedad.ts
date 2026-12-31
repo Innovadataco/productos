@@ -26,7 +26,9 @@ export function fraseDeGravedad(r: Resumen): string | null {
   if (g.total === 0) return null;
   const inicio = `${cuando(g, r.ventanaMin)} ${llegaron(g.total)} ${menciones(g.total)} de gravedad alta`;
   const fechas = g.recientes.map((m) => m.en).toSorted((a, b) => a.getTime() - b.getTime());
-  if (g.total > 1) return `${inicio}; las últimas, ${horas(fechas, r)}.`;
+  // De las que ya perdieron el vínculo solo queda la hora sin minutos: se cuentan y no se les da una hora.
+  if (fechas.length === 0) return `${inicio}.`;
+  if (g.total > 1) return `${inicio}; ${fechas.length === 1 ? "la última" : "las últimas"}, ${horas(fechas, r)}.`;
   const tema = g.recientes[0]?.tema;
   return `${inicio}, ${horas(fechas, r)}${tema ? `, ${porTema(tema)}` : ""}.`;
 }

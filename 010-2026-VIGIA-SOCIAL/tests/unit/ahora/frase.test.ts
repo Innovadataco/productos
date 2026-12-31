@@ -191,6 +191,14 @@ describe("el tema", () => {
 });
 
 describe("gravedad alta", () => {
+  test("sin hora exacta se cuenta, pero no se le inventa una", () => {
+    const g = (total: number, horas: string[]) =>
+      frase({ ...cinco, gravedadAlta: { total, deAyer: 0, recientes: horas.map((h) => ({ en: hora(h), tema: null })) } });
+    expect(g(1, [])).toContain("Hoy llegó 1 mención de gravedad alta. En la última hora");
+    expect(g(3, [])).toContain("Hoy llegaron 3 menciones de gravedad alta. En la última hora");
+    expect(g(3, ["11:05"])).toContain("Hoy llegaron 3 menciones de gravedad alta; la última, a las 11:05.");
+  });
+
   test("varias: el total y las tres más recientes, en orden de hora", () => {
     const recientes = [grave(hora("11:05")), grave(hora("10:40")), grave(hora("9:12"))];
     expect(frase({ ...cinco, gravedadAlta: { total: 5, deAyer: 0, recientes } })).toContain(

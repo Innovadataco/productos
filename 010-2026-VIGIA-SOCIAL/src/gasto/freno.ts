@@ -64,7 +64,8 @@ export function trasSondeo(freno: EstadoFreno | null, ahora: Date, a: AjustesPau
   return crear(hoy.dia, hoy.sondeos + 1, ahora, a);
 }
 
-const inicioDelDiaSiguiente = (ahora: Date): number =>
+/** La medianoche UTC en que se suelta el freno. */
+export const finDelDiaUtc = (ahora: Date): number =>
   Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate() + 1);
 
 const modoCon = (
@@ -89,7 +90,7 @@ export function recortar(e: EstadoCiclo, ahora: Date, a: AjustesPausa): EstadoCi
 
 /** Con freno solo sondeos, y ninguno antes de que acabe la pausa. */
 function modoFrenado(e: EstadoCiclo, finPausa: number, ahora: Date, a: AjustesPausa): Modo {
-  const medianoche = inicioDelDiaSiguiente(ahora);
+  const medianoche = finDelDiaUtc(ahora);
   const toca = Math.max(alTocarFreno(e.freno, ahora, a).proximo.getTime(), finPausa);
   const hasta = new Date(medianoche);
   if (toca <= ahora.getTime()) return modoCon("sondeo", "freno", hasta);
@@ -103,7 +104,7 @@ export function modoDe(estado: EstadoCiclo, dudosoMicroUsd: number, ahora: Date,
   const conFreno = frenado(dudosoMicroUsd, a.limiteDudosoMicroUsd);
   const libre = puedeLeer(e.pausa, ahora);
   const finPausa = libre ? 0 : (e.pausa.hasta?.getTime() ?? 0);
-  if (conFreno && finPausa < inicioDelDiaSiguiente(ahora)) return modoFrenado(e, finPausa, ahora, a.pausa);
+  if (conFreno && finPausa < finDelDiaUtc(ahora)) return modoFrenado(e, finPausa, ahora, a.pausa);
   const porFallas = e.pausa.fallas >= a.pausa.fallas;
   if (!libre) {
     const fin = new Date(finPausa);
