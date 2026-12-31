@@ -26,6 +26,8 @@ interface Guion {
 }
 
 function montar(guion: Guion = {}) {
+  let reloj = 1_000;
+  const senales: AbortSignal[] = [];
   const eventos: string[] = [];
   const peticiones: Peticion[] = [];
   const liquidaciones: Medida[] = [];
@@ -33,6 +35,7 @@ function montar(guion: Guion = {}) {
   const contador: ContadorGasto = {
     async reservar(maximo) {
       eventos.push(`reservar ${maximo}`);
+      reloj += 5;
       if (guion.falloReservar) throw guion.falloReservar;
       return real.reservar(maximo);
     },
@@ -51,21 +54,22 @@ function montar(guion: Guion = {}) {
       if (guion.falloCosto) throw guion.falloCosto;
       return MAXIMO;
     },
-    async pedir(peticion) {
+    async pedir(peticion, senal) {
       eventos.push("pedir");
+      reloj += 25;
+      senales.push(senal);
       peticiones.push(peticion);
       if (guion.falloPedir) throw guion.falloPedir.valor;
       return { respuesta: guion.respuesta ?? { terminada: true, texto: JSON.stringify(BUENA) }, medida: MEDIDA };
     },
   };
-  let reloj = 1_000;
-  const dependencias: Dependencias = { proveedor, contador, temas: TEMAS, persona: PERSONA, ahora: () => (reloj += 25) };
+  const dependencias: Dependencias = { proveedor, contador, temas: TEMAS, persona: PERSONA, ahora: () => reloj };
   const clasificador = crearClasificador(dependencias);
   const dato = () => JSON.parse(peticiones[0]!.dato) as Record<string, unknown>;
-  return { clasificador, dependencias, eventos, peticiones, liquidaciones, resumen: () => real.resumen(), dato };
+  return { clasificador, dependencias, senales, eventos, peticiones, liquidaciones, resumen: () => real.resumen(), dato };
 }
 
-const COMUN = { versionInstrucciones: VERSION_INSTRUCCIONES, modelo: "modelo-falso", usuariosIniciales: [], duracionMs: 25 };
+const COMUN = { versionInstrucciones: VERSION_INSTRUCCIONES, modelo: "modelo-falso", usuariosIniciales: [], duracionMs: 30 };
 const clasificar = (m: ReturnType<typeof montar>, texto = "el servicio de [x] es pésimo") =>
   m.clasificador.clasificar({ texto }, SENAL);
 
@@ -76,6 +80,12 @@ describe("respuesta que sirve", () => {
     expect(m.eventos).toEqual(["costoMaximo", "reservar 500", "pedir", "liquidar"]);
     expect(m.liquidaciones).toEqual([MEDIDA]);
     expect(m.resumen()).toMatchObject({ gastado: 120, llamadas: 1 });
+  });
+
+  test("la señal de quien llama llega al proveedor", async () => {
+    const m = montar();
+    await clasificar(m);
+    expect(m.senales[0]).toBe(SENAL);
   });
 
   test("la petición lleva el sistema y el esquema fijos", async () => {
@@ -98,9 +108,9 @@ describe("respuesta que sirve", () => {
       SENAL,
     );
     expect(m.dato()).toStrictEqual({
-      texto: "[persona] no contesta, pregunte a [cuenta]",
+      texto: "[cuenta] [persona] no contesta, pregunte a [cuenta]",
       mencionan_a_la_persona: true,
-      contexto: { tipo: "respuesta", autor: "la_persona", texto: "vea [enlace] [persona]" },
+      contexto: { tipo: "respuesta", autor: "la_persona", texto: "[cuenta] vea [enlace] [persona]" },
     });
     expect(resultado.usuariosIniciales).toEqual(["otra_cuenta"]);
   });
@@ -128,7 +138,7 @@ describe("respuesta que no sirve", () => {
 describe("sin llamada", () => {
   test("sin saldo no sale la llamada", async () => {
     const m = montar({ tope: MAXIMO - 1 });
-    expect(await clasificar(m)).toStrictEqual({ ...COMUN, estado: "sin_saldo" });
+    expect(await clasificar(m)).toStrictEqual({ ...COMUN, duracionMs: 5, estado: "sin_saldo" });
     expect(m.eventos).toEqual(["costoMaximo", "reservar 500"]);
   });
 
@@ -139,35 +149,94 @@ describe("sin llamada", () => {
     expect(m.peticiones).toHaveLength(1);
   });
 
-  test.each(["", "   ", "@uno @cuenta_ejemplo ", "\u200b"])("sin texto tras limpiar (%j): ni reserva ni llamada", async (texto) => {
+  test.each(["", "   ", "\u200b"])("sin texto tras limpiar (%j): ni reserva ni llamada", async (texto) => {
     const m = montar();
-    expect(await clasificar(m, texto)).toMatchObject({ estado: "sin_analizar", motivo: "SIN_TEXTO", reintentable: false });
+    expect(await clasificar(m, texto)).toMatchObject({ estado: "sin_analizar", motivo: "SIN_TEXTO", siguiente: "ninguno" });
     expect(m.eventos).toEqual([]);
+  });
+
+  test("con la señal ya cancelada: ni reserva ni llamada", async () => {
+    const m = montar();
+    const resultado = await m.clasificador.clasificar({ texto: "hola" }, AbortSignal.abort());
+    expect(resultado).toStrictEqual({ ...COMUN, duracionMs: 0, estado: "sin_analizar", motivo: "CANCELADA", siguiente: "ninguno" });
+    expect(m.eventos).toEqual(["costoMaximo"]);
+    expect(m.resumen()).toMatchObject({ gastado: 0, llamadas: 0 });
+  });
+
+  const soloMarcadores = ["@cuenta_ejemplo", "Evaristo Monteluna.", "@otra https://a.example", "@cuenta_ejemplo @x"];
+
+  test.each(soloMarcadores)("solo marcadores y sin contexto (%s): SIN_TEXTO", async (texto) => {
+    const m = montar();
+    expect(await clasificar(m, texto)).toMatchObject({ estado: "sin_analizar", motivo: "SIN_TEXTO" });
+    expect(m.eventos).toEqual([]);
+  });
+
+  test.each(soloMarcadores)("solo marcadores con contexto (%s): se envía", async (texto) => {
+    const m = montar();
+    const contexto = { tipo: "respuesta", autor: "la_persona", texto: "Mañana abrimos." } as const;
+    expect(await m.clasificador.clasificar({ texto, contexto }, SENAL)).toMatchObject({ estado: "clasificada" });
+    expect(m.peticiones).toHaveLength(1);
+  });
+
+  test("un emoji junto a un marcador sí es algo que clasificar", async () => {
+    expect(await clasificar(montar(), "@cuenta_ejemplo 👏")).toMatchObject({ estado: "clasificada" });
+  });
+
+  const LARGO = "a ".repeat(12_501);
+  const contextoLargo = { tipo: "cita", autor: "otra_cuenta", texto: LARGO } as const;
+
+  test.each([
+    ["el texto", { texto: `@uno ${LARGO}` }],
+    ["el contexto", { texto: "@uno hola", contexto: contextoLargo }],
+  ])("más de 25.000 caracteres en %s: no se limpia ni se reserva, y lo revisa una persona", async (_que, mencion) => {
+    const m = montar();
+    expect(await m.clasificador.clasificar(mencion, SENAL)).toStrictEqual({
+      ...COMUN,
+      duracionMs: 0,
+      estado: "sin_analizar",
+      motivo: "PETICION_MUY_LARGA",
+      siguiente: "revisar",
+    });
+    expect(m.eventos).toEqual([]);
+  });
+
+  test("justo 25.000 caracteres sí se limpian", async () => {
+    const m = montar();
+    expect(await clasificar(m, `@uno ${"a".repeat(24_995)}`)).toMatchObject({ usuariosIniciales: ["uno"] });
+  });
+
+  test("una lista de temas copiada no sirve para construir", () => {
+    const { proveedor, contador, temas, persona } = montar().dependencias;
+    expect(() => crearClasificador({ proveedor, contador, temas: { ...temas }, persona })).toThrow(/temas/);
   });
 
   test("una petición muy larga queda sin analizar y sin reservar", async () => {
     const m = montar({ falloCosto: new ErrorIa("PETICION_MUY_LARGA") });
     expect(await clasificar(m)).toStrictEqual({
       ...COMUN,
+      duracionMs: 0,
       estado: "sin_analizar",
       motivo: "PETICION_MUY_LARGA",
-      reintentable: false,
+      siguiente: "revisar",
     });
     expect(m.eventos).toEqual(["costoMaximo"]);
   });
 });
 
 describe("la llamada falla", () => {
-  test.each(CODIGOS_FALLO)("%s: sin analizar, sin liquidar, cobrada y sin reintento", async (codigo) => {
+  // El radicado pide registrar también el tiempo de la llamada que falla: se liquida con el máximo reservado como costo
+  // (sigue cobrada entera) y la duración medida aquí, porque del proveedor no llega medida.
+  test.each(CODIGOS_FALLO)("%s: sin analizar, cobrada entera con su tiempo y sin reintento", async (codigo) => {
     const m = montar({ falloPedir: { valor: new ErrorIa(codigo) } });
     expect(await clasificar(m)).toStrictEqual({
       ...COMUN,
       estado: "sin_analizar",
       motivo: codigo,
-      reintentable: CODIGOS_REINTENTABLES.includes(codigo),
+      siguiente: CODIGOS_REINTENTABLES.includes(codigo) ? "reintentar" : codigo === "CANCELADA" ? "ninguno" : "revisar",
     });
-    expect(m.eventos).toEqual(["costoMaximo", "reservar 500", "pedir"]);
-    expect(m.resumen()).toMatchObject({ gastado: MAXIMO, llamadas: 1 });
+    expect(m.eventos).toEqual(["costoMaximo", "reservar 500", "pedir", "liquidar"]);
+    expect(m.liquidaciones).toEqual([{ costo: MAXIMO, duracionMs: 25 }]);
+    expect(m.resumen()).toEqual({ gastado: MAXIMO, llamadas: 1, duracionMs: 25 });
   });
 
   test.each([new Error(SENUELO), SENUELO, { cuerpo: SENUELO }, undefined])(
@@ -180,13 +249,19 @@ describe("la llamada falla", () => {
         expect(error).toMatchObject({ codigo: "RESPUESTA_INVALIDA" });
         expect((error as Error).cause).toBeUndefined();
         expect(inspect(error, { depth: 5, showHidden: true })).not.toContain(SENUELO);
-        expect(m.liquidaciones).toEqual([]);
+        expect(m.liquidaciones).toEqual("falloPedir" in guion ? [{ costo: MAXIMO, duracionMs: 25 }] : []);
       }
     },
   );
 });
 
 describe("el contador falla", () => {
+  test("al liquidar una llamada fallida: también se propaga", async () => {
+    const fallo = new ErrorIa("RESERVA_DESCONOCIDA");
+    const m = montar({ falloPedir: { valor: new ErrorIa("SIN_CONEXION") }, falloLiquidar: fallo });
+    await expect(clasificar(m)).rejects.toBe(fallo);
+  });
+
   test("al reservar: se propaga y no sale la llamada", async () => {
     const fallo = new Error("base caída");
     const m = montar({ falloReservar: fallo });
@@ -218,7 +293,8 @@ describe("el resultado", () => {
     ["sin_analizar", { falloPedir: { valor: new ErrorIa("SIN_CONEXION") } }],
   ] as const)("%s: va congelado y trae versión, modelo, usuarios y duración", async (estado, guion) => {
     const resultado = await clasificar(montar(guion), "@uno hola");
-    expect(resultado).toMatchObject({ ...COMUN, estado, usuariosIniciales: ["uno"] });
+    const { modelo, versionInstrucciones } = COMUN;
+    expect(resultado).toMatchObject({ estado, modelo, versionInstrucciones, usuariosIniciales: ["uno"] });
     expect(Object.isFrozen(resultado)).toBe(true);
   });
 
@@ -230,7 +306,7 @@ describe("el resultado", () => {
 
   // Lo comprueba `tsc`: si el tipo admitiera una etiqueta en lo no clasificado, la directiva sobraría y fallaría.
   test("lo no clasificado no puede llevar postura, gravedad ni clasificación", () => {
-    const comun = { ...COMUN, estado: "sin_analizar", motivo: "SIN_TEXTO", reintentable: false } as const;
+    const comun = { ...COMUN, estado: "sin_analizar", motivo: "SIN_TEXTO", siguiente: "ninguno" } as const;
     const conClasificacion = { ...comun, clasificacion: BUENA };
     const conPostura = { ...comun, postura: "sin_postura" } as const;
     const conGravedad = { ...comun, gravedad: "baja" } as const;

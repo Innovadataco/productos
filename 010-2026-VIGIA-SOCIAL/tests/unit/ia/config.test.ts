@@ -40,7 +40,7 @@ describe("configDesde", () => {
   it("toma lo que venga en el entorno recibido", () => {
     const config = configDesde({
       VIGIA_IA_PROVEEDOR: "local",
-      VIGIA_IA_DIRECCION: "http://10.0.0.1:1234",
+      VIGIA_IA_URL: "http://10.0.0.1:1234",
       VIGIA_IA_MODELO: "ornith:9b",
       VIGIA_IA_PLAZO_MS: "5000",
       VIGIA_IA_CONTEXTO: "6000",
@@ -50,7 +50,7 @@ describe("configDesde", () => {
   });
 
   it.each([
-    ["VIGIA_IA_PLAZO_MS", "1000"], ["VIGIA_IA_PLAZO_MS", "600000"],
+    ["VIGIA_IA_PLAZO_MS", "1000"], ["VIGIA_IA_PLAZO_MS", "300000"],
     ["VIGIA_IA_CONTEXTO", "2048"], ["VIGIA_IA_CONTEXTO", "8192"],
   ])("admite el borde %s=%s", (variable, valor) => {
     expect(() => configDesde({ [variable]: valor })).not.toThrow();
@@ -59,7 +59,7 @@ describe("configDesde", () => {
   it.each([
     ["VIGIA_IA_PROVEEDOR", "proveedor-ajeno"], ["VIGIA_IA_MODELO", "modelo con espacio"],
     ["VIGIA_IA_MODELO", "m".repeat(129)],
-    ["VIGIA_IA_PLAZO_MS", "999"], ["VIGIA_IA_PLAZO_MS", "600001"], ["VIGIA_IA_PLAZO_MS", "5e3"],
+    ["VIGIA_IA_PLAZO_MS", "999"], ["VIGIA_IA_PLAZO_MS", "300001"], ["VIGIA_IA_PLAZO_MS", "5e3"],
     ["VIGIA_IA_PLAZO_MS", "5000.5"], ["VIGIA_IA_PLAZO_MS", " 5000"], ["VIGIA_IA_PLAZO_MS", "-5000"],
     ["VIGIA_IA_CONTEXTO", "2047"], ["VIGIA_IA_CONTEXTO", "8193"], ["VIGIA_IA_CONTEXTO", "cuatro mil"],
   ])("%s=%j falla nombrando la variable y sin repetir el valor", (variable, valor) => {
@@ -87,9 +87,9 @@ describe("configDesde", () => {
   });
 
   it("una dirección de fuera falla cerrado, con la variable y sin la dirección", () => {
-    const error = errorDe({ VIGIA_IA_DIRECCION: "http://secreto.ejemplo.example" });
+    const error = errorDe({ VIGIA_IA_URL: "http://secreto.ejemplo.example" });
     expect(error.codigo).toBe("DIRECCION_NO_PERMITIDA");
-    expect(error.message).toBe("Fallo del modelo: DIRECCION_NO_PERMITIDA (VIGIA_IA_DIRECCION).");
+    expect(error.message).toBe("Fallo del modelo: DIRECCION_NO_PERMITIDA (VIGIA_IA_URL).");
     expect(inspect(error)).not.toContain("secreto");
   });
 });

@@ -1,55 +1,25 @@
 /**
  * Candados del clasificador: una sola puerta de salida al modelo, nada de él en el navegador, sin conocer al proveedor
  * concreto y sin escribir en registros. Cada detector se prueba también con un archivo inventado que lo viola.
+ * Protegen contra descuidos, no contra quien quiera burlarlos.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join, posix, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
+import { destino, importacion, literal, nodos, nombreDe } from "../ia/apoyo/arbol";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const PUERTA = "src/clasificador/clasificador.ts";
+/** La única excepción: el comando de medir imprime sus cifras desde aquí. */
+const IMPRIME_CIFRAS = "src/clasificador/medir/principal.ts";
+const SALIDAS: ReadonlySet<string> = new Set(["console", "stdout", "stderr", "writeSync", "emitWarning"]);
 
 /** Ruta relativa al producto → texto. */
 type Fuentes = ReadonlyMap<string, string>;
 
 const enClasificadorOIa = /^src\/(?:ia|clasificador)(?:\/|$)/;
-
-function nodos(ruta: string, texto: string): ts.Node[] {
-  const todos: ts.Node[] = [];
-  const visitar = (nodo: ts.Node): void => {
-    todos.push(nodo);
-    ts.forEachChild(nodo, visitar);
-  };
-  visitar(ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true));
-  return todos;
-}
-
-const literal = (n: ts.Node | undefined) => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
-
-/** Lo que desaparece al compilar: no lleva código a ninguna parte. */
-function esSoloTipos(nodo: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
-  if (ts.isExportDeclaration(nodo)) return nodo.isTypeOnly;
-  return nodo.importClause?.isTypeOnly === true;
-}
-
-function importacion(nodo: ts.Node): { origen: string | undefined; soloTipos: boolean } | null {
-  if (ts.isImportDeclaration(nodo) || ts.isExportDeclaration(nodo)) {
-    return { origen: literal(nodo.moduleSpecifier), soloTipos: esSoloTipos(nodo) };
-  }
-  if (!ts.isCallExpression(nodo)) return null;
-  const llamado = nodo.expression;
-  const carga = llamado.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(llamado) && llamado.text === "require");
-  return carga ? { origen: literal(nodo.arguments[0]), soloTipos: false } : null;
-}
-
-/** A dónde apunta, sin extensión; `null` si es un paquete. */
-function destino(ruta: string, origen: string): string | null {
-  const sinExtension = origen.replace(/\.(?:ts|tsx|js|jsx|mjs)$/, "");
-  if (sinExtension.startsWith("@/")) return `src/${sinExtension.slice(2)}`;
-  return sinExtension.startsWith(".") ? posix.join(posix.dirname(ruta), sinExtension) : null;
-}
 
 function destinos(ruta: string, texto: string, conTipos: boolean): string[] {
   return nodos(ruta, texto).flatMap((nodo) => {
@@ -60,15 +30,17 @@ function destinos(ruta: string, texto: string, conTipos: boolean): string[] {
   });
 }
 
-function esLlamadaAPedir(nodo: ts.Node): boolean {
-  if (!ts.isCallExpression(nodo)) return false;
-  const llamado = nodo.expression;
-  if (ts.isPropertyAccessExpression(llamado)) return llamado.name.text === "pedir";
-  return ts.isElementAccessExpression(llamado) && literal(llamado.argumentExpression) === "pedir";
+/** Cualquier forma de hacerse con `pedir`, no solo llamarlo: acceso, desestructuración o reasignación. */
+function tomaPedir(nodo: ts.Node): boolean {
+  if (ts.isPropertyAccessExpression(nodo)) return nodo.name.text === "pedir";
+  if (ts.isElementAccessExpression(nodo)) return literal(nodo.argumentExpression) === "pedir";
+  if (ts.isBindingElement(nodo)) return nombreDe(nodo.propertyName ?? nodo.name) === "pedir";
+  if (!ts.isBinaryExpression(nodo) || nodo.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+  return ts.isObjectLiteralExpression(nodo.left) && nodo.left.properties.some((p) => nombreDe(p.name) === "pedir");
 }
 
 const llamadasAPedir = (f: Fuentes): string[] =>
-  [...f].filter(([ruta, texto]) => nodos(ruta, texto).some(esLlamadaAPedir)).map(([ruta]) => ruta);
+  [...f].filter(([ruta, texto]) => nodos(ruta, texto).some(tomaPedir)).map(([ruta]) => ruta);
 
 function esDeNavegador(ruta: string, texto: string): boolean {
   const archivo = ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true);
@@ -110,16 +82,15 @@ const proveedorConcreto = (f: Fuentes): string[] =>
     );
 
 function esEscritura(nodo: ts.Node): boolean {
-  if (ts.isIdentifier(nodo)) return nodo.text === "console";
-  if (!ts.isPropertyAccessExpression(nodo) || !ts.isIdentifier(nodo.expression)) return false;
-  return nodo.expression.text === "process" && /^std(?:out|err)$/.test(nodo.name.text);
+  if (ts.isIdentifier(nodo)) return SALIDAS.has(nodo.text);
+  return ts.isElementAccessExpression(nodo) && SALIDAS.has(literal(nodo.argumentExpression) ?? "");
 }
 
 const escrituras = (f: Fuentes): string[] =>
   [...f]
     .filter(([ruta]) => enClasificadorOIa.test(ruta))
     .flatMap(([ruta, texto]) => [
-      ...nodos(ruta, texto).filter(esEscritura).map((n) => `${ruta}: ${n.getText()}`),
+      ...(ruta === IMPRIME_CIFRAS ? [] : nodos(ruta, texto).filter(esEscritura)).map((n) => `${ruta}: ${n.getText()}`),
       ...destinos(ruta, texto, true)
         .filter((a) => /^src\/registro(?:\/|$)/.test(a))
         .map((a) => `${ruta} → ${a}`),
@@ -149,12 +120,20 @@ describe("el modelo se llama desde un solo sitio", () => {
     "await proveedor?.pedir(p, s);",
     'await proveedor["pedir"](p, s);',
     "await d.proveedor\n  .pedir(p, s);",
+    "const { pedir } = proveedor;",
+    "const { pedir: enviar } = d.proveedor;",
+    'const { "pedir": enviar } = proveedor;',
+    "const enviar = proveedor.pedir;",
+    'const enviar = proveedor["pedir"];',
+    "({ pedir } = proveedor);",
+    "({ pedir: enviar } = proveedor);",
+    "function f({ pedir }: Proveedor) {}",
   ])("ve la llamada en: %s", (codigo) => {
     expect(llamadasAPedir(inventadas({ "src/app/x.ts": codigo }))).toEqual(["src/app/x.ts"]);
   });
 
   test("no confunde la definición, otro nombre ni un comentario", () => {
-    const codigo = "const p = { async pedir() {} }; pedirRed(url); // proveedor.pedir(x)";
+    const codigo = "const p = { async pedir() {} }; pedirRed(url); type P = Proveedor['pedir']; function t(pedir: typeof fetch) { pedir(url); } // proveedor.pedir(x)";
     expect(llamadasAPedir(inventadas({ "src/app/x.ts": codigo }))).toEqual([]);
   });
 });
@@ -223,12 +202,25 @@ describe("ni src/ia ni src/clasificador escriben en registros", () => {
     "const { error } = console;",
     "process.stdout.write(texto);",
     "process.stderr.write(texto);",
+    "const { stdout } = process;",
+    "stderr.write(texto);",
+    "writeSync(1, texto);",
+    "fs.writeSync(2, texto);",
+    "process.emitWarning(texto);",
+    'process["stdout"].write(texto);',
     de("@/registro/log", "{ crearRegistro }"),
     de("../registro/log"),
   ])("ve la violación: %s", (codigo) => {
     for (const ruta of ["src/clasificador/x.ts", "src/ia/x.ts"]) {
-      expect(escrituras(inventadas({ [ruta]: codigo }))).toHaveLength(1);
+      expect(escrituras(inventadas({ [ruta]: codigo }))).not.toEqual([]);
     }
+  });
+
+  // La única excepción: el comando de medir imprime sus cifras desde su punto de entrada.
+  test("admite la salida en medir/principal.ts y en ningún otro archivo de medir/", () => {
+    const codigo = "process.stdout.write(cifras); console.log(cifras);";
+    expect(escrituras(inventadas({ "src/clasificador/medir/principal.ts": codigo }))).toEqual([]);
+    expect(escrituras(inventadas({ "src/clasificador/medir/informe.ts": codigo }))).not.toEqual([]);
   });
 
   test("no marca un comentario, ni lo de otras carpetas", () => {

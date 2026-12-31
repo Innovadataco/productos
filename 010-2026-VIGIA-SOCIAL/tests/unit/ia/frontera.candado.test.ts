@@ -2,7 +2,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { destino, importaciones, literal, nodos } from "./apoyo/arbol";
 
 const PRODUCTO = fileURLToPath(new URL("../../..", import.meta.url));
 const FUENTES = ["src/ia", "src/clasificador"];
@@ -23,22 +25,33 @@ function archivos(carpeta: string): string[] {
     .map((nombre) => `${carpeta}/${nombre.split(sep).join("/")}`);
 }
 const leer = (ruta: string) => readFileSync(join(PRODUCTO, ruta), "utf8");
-const sinComentarios = (codigo: string) => codigo.replace(/\/\*[\s\S]*?\*\/|(?<![:\\])\/\/.*$/gm, "");
+const SALIDAS_A_LA_RED: ReadonlySet<string> = new Set(["fetch", "WebSocket", "EventSource"]);
 
-const usaRed = (codigo: string) => /\bfetch\b/.test(sinComentarios(codigo));
+const usaRed = (codigo: string) =>
+  nodos("x.ts", codigo).some(
+    (n) =>
+      (ts.isIdentifier(n) && SALIDAS_A_LA_RED.has(n.text)) ||
+      (ts.isElementAccessExpression(n) && SALIDAS_A_LA_RED.has(literal(n.argumentExpression) ?? "")),
+  );
 
 const direccionesAjenas = (texto: string) =>
   (texto.match(/(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)/g) ?? []).filter((d) => !EJEMPLOS.has(d));
 
-const origenes = (codigo: string) =>
-  [...sinComentarios(codigo).matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`]([^"'`]+)["'`]/g)].map((h) => h[1]!);
+const origenes = (codigo: string) => importaciones("x.ts", codigo).flatMap((i) => i.origen ?? []);
 
-/** Otras salidas a la red, o a un proceso que la tenga. Con y sin `node:`. */
-const MODULOS_DE_RED = new Set<string>([
-  "node:http", "node:https", "http", "https", "node:http2", "node:net", "node:tls", "node:dgram",
-  "undici", "axios", "node:child_process", "http2", "net", "tls", "dgram", "child_process",
-]);
-const importaRed = (codigo: string) => origenes(codigo).filter((o) => MODULOS_DE_RED.has(o.split("/")[0]!));
+/** Lista de lo que se PUEDE importar: lo propio y los módulos de Node que hoy se usan. */
+const PERMITIDOS: ReadonlySet<string> = new Set(["node:crypto"]);
+const PERMITIDOS_EN_MEDIR: ReadonlySet<string> = new Set(["node:fs", "node:path", "node:url", "node:os", "node:crypto"]);
+
+function noPermitidas(ruta: string, codigo: string): string[] {
+  const deNode = ruta.startsWith("src/clasificador/medir/") ? PERMITIDOS_EN_MEDIR : PERMITIDOS;
+  return importaciones(ruta, codigo).flatMap(({ origen }) => {
+    if (origen === undefined) return ["(armada en ejecución)"];
+    const propio = destino(ruta, origen);
+    const vale = propio === null ? deNode.has(origen) : /^src\/(?:(?:ia|clasificador)\/|errores$)/.test(propio);
+    return vale ? [] : [origen];
+  });
+}
 
 function importacionesAjenas(ruta: string, codigo: string): string[] {
   return origenes(codigo).filter((origen) => {
@@ -51,11 +64,17 @@ function importacionesAjenas(ruta: string, codigo: string): string[] {
 const fuentes = FUENTES.flatMap(archivos);
 const todos = [...fuentes, ...PRUEBAS.flatMap(archivos)];
 
+// Estos candados protegen contra descuidos, no contra quien quiera burlarlos.
 describe("solo local.ts sale a la red", () => {
-  it("el detector ve una llamada y un alias, y no un comentario", () => {
-    expect(usaRed("await fetch(url)")).toBe(true);
-    expect(usaRed("const pedir = globalThis.fetch;")).toBe(true);
-    expect(usaRed("// aquí no hay fetch\n/* ni fetch */")).toBe(false);
+  it.each(["await fetch(url)", "const pedir = globalThis.fetch;", "new WebSocket(url);", "new EventSource(url);", 'const a = "/*"; fetch(url); const b = "*/";', 'globalThis["fetch"](url);'])(
+    "el detector ve: %s",
+    (codigo) => {
+      expect(usaRed(codigo)).toBe(true);
+    },
+  );
+
+  it("no confunde un comentario ni una cadena", () => {
+    expect(usaRed('// fetch\n/* ni WebSocket */\nconst a = "fetch(url) en una cadena";')).toBe(false);
   });
 
   it("ningún otro archivo de src lo usa", () => {
@@ -64,26 +83,31 @@ describe("solo local.ts sale a la red", () => {
   });
 });
 
-describe("sin otras salidas a la red", () => {
+describe("solo las importaciones permitidas", () => {
+  const de = (origen: string) => `import a ${"from"} "${origen}";`;
+
   it.each([
-    "node:http", "node:https", "http", "https", "node:http2", "node:net", "node:tls", "node:dgram",
-    "undici", "axios", "node:child_process", "http2", "net", "tls", "dgram", "child_process",
-  ])("el detector ve %s con import, import() y require", (modulo) => {
-    const usos = [
-      `import x ${"from"} "${modulo}";`,
-      `import "${modulo}";`,
-      `await ${"import"}("${modulo}");`,
-      `${"require"}('${modulo}');`,
-    ];
-    expect(usos.map((uso) => importaRed(uso))).toEqual(usos.map(() => [modulo]));
+    de("node:http"), de("http"), de("node:net"), de("node:child_process"), de("undici"), de("axios"),
+    de("server-only"), de("node:fs"), de("@/db/prisma"), de("../db/prisma"), de("@/erroresX"),
+    `await ${"import"}("node:tls");`, `${"require"}("node:dgram");`, `await ${"import"}(nombre);`,
+    `export * ${"from"} "node:http2";`,
+  ])("fuera de la lista: %s", (codigo) => {
+    expect(noPermitidas("src/ia/x.ts", codigo)).toHaveLength(1);
   });
 
-  it("no confunde otros módulos ni un comentario", () => {
-    expect(importaRed(`import a ${"from"} "node:crypto"; // ${"require"}("node:http")`)).toEqual([]);
+  it.each([de("./contrato"), de("../errores"), de("@/errores"), de("@/clasificador/temas"), de("node:crypto")])(
+    "en la lista: %s",
+    (codigo) => {
+      expect(noPermitidas("src/ia/x.ts", codigo)).toEqual([]);
+    },
+  );
+
+  it.each(["node:fs", "node:path", "node:url", "node:os", "node:crypto"])("en medir/ se admite %s", (modulo) => {
+    expect(noPermitidas("src/clasificador/medir/x.ts", de(modulo))).toEqual([]);
   });
 
-  it("ni src/ia ni src/clasificador las importan", () => {
-    expect(fuentes.flatMap((ruta) => importaRed(leer(ruta)).map((o) => `${ruta}: ${o}`))).toEqual([]);
+  it("ni src/ia ni src/clasificador importan otra cosa", () => {
+    expect(fuentes.flatMap((ruta) => noPermitidas(ruta, leer(ruta)).map((o) => `${ruta}: ${o}`))).toEqual([]);
   });
 });
 

@@ -10,7 +10,7 @@ const limpiar = (texto: string, persona: Persona = PERSONA) => limpiarTexto(text
 describe("«@» iniciales", () => {
   test("quita uno", () => {
     expect(limpiar("@otra_cuenta qué demora")).toEqual({
-      texto: "qué demora",
+      texto: "[cuenta] qué demora",
       usuariosIniciales: ["otra_cuenta"],
       mencionaALaPersona: false,
     });
@@ -25,15 +25,15 @@ describe("«@» iniciales", () => {
     "＠uno ＠dos @@tres hola",
     "\u200b@uno \u2066@dos \ufeff@tres hola",
   ])("quita varios: %j", (texto) => {
-    expect(limpiar(texto)).toMatchObject({ texto: "hola", usuariosIniciales: ["uno", "dos", "tres"] });
+    expect(limpiar(texto)).toMatchObject({ texto: "[cuenta] hola", usuariosIniciales: ["uno", "dos", "tres"] });
   });
 
   test("la cuenta propia entre los iniciales cuenta como mención, sin distinguir mayúsculas", () => {
-    expect(limpiar("@uno @Cuenta_Ejemplo gracias")).toMatchObject({ texto: "gracias", mencionaALaPersona: true });
+    expect(limpiar("@uno @Cuenta_Ejemplo gracias")).toMatchObject({ texto: "[cuenta] [persona] gracias", mencionaALaPersona: true });
   });
 
   test("un texto que queda vacío devuelve cadena vacía", () => {
-    expect(limpiar("@uno @dos  ")).toMatchObject({ texto: "", usuariosIniciales: ["uno", "dos"] });
+    expect(limpiar("@uno @dos  ")).toMatchObject({ texto: "[cuenta]", usuariosIniciales: ["uno", "dos"] });
     expect(limpiar("")).toEqual({ texto: "", usuariosIniciales: [], mencionaALaPersona: false });
   });
 });
@@ -68,7 +68,7 @@ describe("enlaces y correos", () => {
   });
 
   test("«.@usuario.Palabra» no es un correo: sigue siendo un «@» inicial", () => {
-    expect(limpiar(".@otra.Gracias")).toMatchObject({ texto: ".Gracias", usuariosIniciales: ["otra"] });
+    expect(limpiar(".@otra.Gracias")).toMatchObject({ texto: "[cuenta] .Gracias", usuariosIniciales: ["otra"] });
   });
 
   test("un dominio con guion bajo pasa entero a «[enlace]»", () => {
@@ -139,15 +139,15 @@ describe("alias", () => {
     expect(limpiar("hola Eva\u200bris\u200dto").texto).toBe("hola [persona]");
   });
 
-  test.each(["Evaristos", "preEvaristo", "Evaristo2", "Evaristo_x", "Evaristoñ"])(
+  test.each(["Evaristos", "preevaristo", "Evaristoñ"])(
     "solo como palabra completa: «%s» queda igual",
     (palabra) => {
       expect(limpiar(`vi a ${palabra}`)).toMatchObject({ texto: `vi a ${palabra}`, mencionaALaPersona: false });
     },
   );
 
-  test("dentro de un hashtag con separación sí se cambia", () => {
-    expect(limpiar("#Evaristo responda").texto).toBe("#[persona] responda");
+  test("un hashtag con el nombre pasa entero a «[persona]»", () => {
+    expect(limpiar("#Evaristo responda").texto).toBe("[persona] responda");
   });
 
   test("alias vacíos o con signos de expresión regular no rompen nada", () => {
@@ -162,6 +162,169 @@ describe("alias", () => {
   });
 });
 
+// Una fila por cada forma en que el nombre se escapaba.
+describe("el nombre no se escapa", () => {
+  const JUAN: Persona = { alias: ["Juan Pérez", "Pérez"], cuentas: ["juanperez_ejemplo"] };
+
+  test.each([
+    ["#JuanPérez", "[persona]"],
+    ["#FueraPérez", "[persona]"],
+    ["#fueraperezya", "[persona]"],
+    ["#Juan_Pérez", "[persona]"],
+    ["#Pe_rez", "[persona]"],
+    ["＃FueraPérez", "[persona]"],
+    ["Juan_Pérez miente", "[persona] miente"],
+    ["JuanPérez miente", "[persona] miente"],
+    ["juanperez miente", "[persona] miente"],
+    ["Juan.Pérez miente", "[persona] miente"],
+    ["Juan-Pérez miente", "[persona] miente"],
+    ["Pérez_ miente", "[persona]_ miente"],
+    ["ElPérez miente", "El[persona] miente"],
+    ["PérezMiente", "[persona]Miente"],
+    ["ELPérez miente", "EL[persona] miente"],
+    ["Pérez2 miente", "[persona]2 miente"],
+    ["2Pérez miente", "2[persona] miente"],
+    ["\u{1d40f}é\u{1d42b}é\u{1d433} miente", "[persona] miente"],
+    ["\uff30érez miente", "[persona] miente"],
+    ["Pe\u0301\u200drez miente", "[persona] miente"],
+    ["Pé\u200d\u200drez miente", "[persona] miente"],
+    ["Pé\u2061rez miente", "[persona] miente"],
+    ["Pé\u2063rez miente", "[persona] miente"],
+    ["Pé\u2064rez miente", "[persona] miente"],
+    ["Pé\u180erez miente", "[persona] miente"],
+    ["Pé\u061crez miente", "[persona] miente"],
+    ["Pé\ufe0frez miente", "[persona] miente"],
+    ["Pé\u115frez miente", "[persona] miente"],
+    ["Pé\u{e0041}rez miente", "[persona] miente"],
+    ["juanperez_ejemplo miente", "[persona] miente"],
+    ["@ juanperez_ejemplo hola", "@ [persona] hola"],
+    ["hola \ufe6bjuanperez_ejemplo", "hola [persona]"],
+    ["hola @\ufe0fjuanperez_ejemplo", "hola [persona]"],
+    ["juanperez_ejemplo@correo ya", "[cuenta] ya"],
+    ["#juanperez_ejemplo", "[persona]"],
+    ["#FueraJuanPerezEjemplo", "[persona]"],
+    ["juanperez.gov", "[enlace]"],
+    ["juanperez.CO", "[enlace]"],
+    ["juanperez.Com", "[enlace]"],
+    ["JUANPEREZ.XYZ", "[enlace]"],
+    ["www2.juan-perez.gov.co", "[enlace]"],
+  ])("%j", (texto, esperado) => {
+    expect(limpiar(texto, JUAN)).toMatchObject({ texto: esperado, mencionaALaPersona: true });
+  });
+
+  test("con un final que parece una frase, se tapa el nombre y no se come la palabra", () => {
+    expect(limpiar("Gracias Pérez.Pero no", JUAN).texto).toBe("Gracias [persona].Pero no");
+  });
+
+  test("«﹫» también marca una cuenta ajena", () => {
+    expect(limpiar("pregunte a \ufe6botro_usuario").texto).toBe("pregunte a [cuenta]");
+    expect(limpiar("\ufe6buno hola").usuariosIniciales).toEqual(["uno"]);
+  });
+
+  test("la cuenta propia en ancho completo se reconoce, escrita así o configurada así", () => {
+    expect(limpiar("ojo @\uff43uenta_ejemplo")).toMatchObject({ texto: "ojo [persona]", mencionaALaPersona: true });
+    const ancha: Persona = { alias: [], cuentas: ["\uff43uenta_ejemplo"] };
+    expect(limpiar("ojo @cuenta_ejemplo", ancha).mencionaALaPersona).toBe(true);
+  });
+
+  const CORTO: Persona = { alias: ["Evar"], cuentas: ["abcd"] };
+  test.each(["#FueraEvar", "#EvarNo", "#fuera_evar", "#evar_ya", "#Evar", "#Evar2"])("alias corto con límite: %s", (tag) => {
+    expect(limpiar(`${tag} ya`, CORTO)).toMatchObject({ texto: "[persona] ya", mencionaALaPersona: true });
+  });
+
+  test.each(["#Evaristo", "#fueraevar", "#prevaricato", "evaristo", "abcd", "#abcd"])(
+    "un nombre de menos de 5 letras no daña palabras comunes: %s",
+    (texto) => {
+      expect(limpiar(texto, CORTO)).toMatchObject({ texto, mencionaALaPersona: false });
+    },
+  );
+
+  test.each(["#Puntualidad", "#SeguridadVial", "#JuanEsperanza", "cuenta ejemplo", "juanperez_ejemplo_2", "perezoso"])(
+    "no toca %s",
+    (texto) => {
+      const persona: Persona = { alias: ["Juan Zuluaga", "Zuluaga"], cuentas: ["juanperez_ejemplo", "cuenta_ejemplo"] };
+      expect(limpiar(texto, persona)).toMatchObject({ texto, mencionaALaPersona: false });
+    },
+  );
+
+  test("un alias o una cuenta configurados con un invisible dentro también se reconocen", () => {
+    const persona: Persona = { alias: ["Pé\u00adrez"], cuentas: ["cuenta\u200b_ejemplo"] };
+    expect(limpiar("Pérez y cuenta_ejemplo", persona).texto).toBe("[persona] y [persona]");
+  });
+
+  // Límite declarado: un nombre que además es palabra corriente no se distingue de ella.
+  test("«luz» con el alias «Luz» se tapa: no hay cómo distinguirlos", () => {
+    expect(limpiar("se fue la luz", { alias: ["Luz"], cuentas: [] }).texto).toBe("se fue la [persona]");
+  });
+
+  test("respeta los emojis compuestos, los de teclado y las banderas de región", () => {
+    const texto = "👨‍👩‍👧 🏳️‍🌈 👍🏽 ❤️ 1️⃣ #️⃣ 🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} bien";
+    expect(limpiar(texto).texto).toBe(texto);
+  });
+});
+
+describe("la ñ no es una tilde", () => {
+  const PENA: Persona = { alias: ["Peña"], cuentas: [] };
+
+  test.each(["qué pena", "#QuéPena", "penal"])("«%s» queda igual", (texto) => {
+    expect(limpiar(texto, PENA)).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+
+  test.each(["Peña", "PEÑA", "Pen\u0303a", "peñá", "#FueraPeña", "ElPeña"])("%j sí es el alias", (nombre) => {
+    expect(limpiar(`vi a ${nombre}`, PENA)).toMatchObject({ mencionaALaPersona: true });
+  });
+});
+
+describe("correos sin punto e identificadores dentro de lo tapado", () => {
+  test("«ana@correo» se tapa entero", () => {
+    expect(limpiar("escriba a ana@correo ya").texto).toBe("escriba a [cuenta] ya");
+  });
+
+  test.each([
+    ["Evaristo.info", "[enlace]"],
+    ["https://a.example/cuenta_ejemplo/status/1", "[enlace]"],
+    ["https://evar\u00edsto.example/x", "[enlace]"],
+    ["evaristomonteluna.example", "[enlace]"],
+    ["evaristo@correo.example", "[cuenta]"],
+    ["ver@cuenta_ejemplo", "[cuenta]"],
+  ])("%s deja la mención en verdadero", (tapado, marcador) => {
+    expect(limpiar(`mire ${tapado} ya`)).toMatchObject({ texto: `mire ${marcador} ya`, mencionaALaPersona: true });
+  });
+});
+
+describe("las cuentas iniciales quedan como marcas", () => {
+  test.each([
+    ["solo él", "@cuenta_ejemplo es un ladrón", "[persona] es un ladrón"],
+    ["solo otro", "@otro es un ladrón", "[cuenta] es un ladrón"],
+    ["él y otro", "@cuenta_ejemplo @otro es un ladrón", "[persona] [cuenta] es un ladrón"],
+    ["otro y él", "@otro @cuenta_ejemplo es un ladrón", "[cuenta] [persona] es un ladrón"],
+    ["tres cuentas", "@uno @cuenta_ejemplo @dos es un ladrón", "[cuenta] [persona] [cuenta] es un ladrón"],
+    ["repetidas seguidas", "@uno @dos @cuenta_ejemplo @Cuenta_Ejemplo ya", "[cuenta] [persona] ya"],
+  ])("%s", (_caso, texto, esperado) => {
+    expect(limpiar(texto).texto).toBe(esperado);
+  });
+
+  test("usuariosIniciales no se reduce", () => {
+    expect(limpiar("@uno @dos @cuenta_ejemplo ya").usuariosIniciales).toEqual(["uno", "dos", "cuenta_ejemplo"]);
+  });
+});
+
+describe("los enlaces no se comen el texto", () => {
+  test.each([
+    ["“https://a.example”pésimo", "“[enlace]”pésimo"],
+    ["\"https://a.example\"pésimo", "\"[enlace]\"pésimo"],
+    ["«www.a.example»pésimo", "«[enlace]»pésimo"],
+    ["(ejemplo.com/x)pésimo", "([enlace])pésimo"],
+    ["https://a.example/x_(y) fin", "[enlace] fin"],
+    ["sí.no/tal vez", "sí.no/tal vez"],
+    ["Muy mal.Evaristo/Monteluna", "Muy mal.[persona]/Monteluna"],
+    ["peña.cl/otra_cuenta", "[enlace]"],
+    ["t.me/otra_cuenta", "[enlace]"],
+  ])("%s", (texto, esperado) => {
+    expect(limpiar(texto).texto).toBe(esperado);
+  });
+});
+
 describe("marcadores escritos por terceros", () => {
   test.each([
     ["[persona]", "(persona)"],
@@ -171,6 +334,7 @@ describe("marcadores escritos por terceros", () => {
     ["[per\u200bsona]", "(persona)"],
     ["[ｐｅｒｓｏｎａ]", "(ｐｅｒｓｏｎａ)"],
     ["[[persona]]", "[(persona)]"],
+    [`[${" ".repeat(60)}persona${" ".repeat(60)}]`, `(${" ".repeat(60)}persona${" ".repeat(60)})`],
   ])("«%s» no pasa por marcador nuestro", (escrito, esperado) => {
     expect(limpiar(`dijo ${escrito} hoy`)).toMatchObject({ texto: `dijo ${esperado} hoy`, mencionaALaPersona: false });
   });
@@ -202,6 +366,7 @@ describe("textos adversos de 100.000 caracteres", () => {
   test.each([
     "@", "＠", "a", "a.", "a@", "a@a.", "-", "a-", ".", ". ", " ", "[", "[ ", "www.", "http://", "@a ", ".@",
     "Evaristo ", "E\u0301", "\u0301", "don ", "https://a.example/)))))",
+    "#", "#a_", "#Evaristo", "[    ", "https://(", "www.(", "a@a", "ejemplo.co/(", "a\u200d", "Evaristo_", "A.", "Evaristo.", "aA",
   ])("termina a tiempo con %j repetido", (trozo) => {
     const inicio = performance.now();
     limpiar(repetir(trozo));

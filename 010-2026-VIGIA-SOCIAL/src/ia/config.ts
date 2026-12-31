@@ -24,7 +24,8 @@ type Entorno = Readonly<Record<string, string | undefined>>;
 
 const DIRECCION_POR_OMISION = "http://localhost:11435";
 const MODELO_POR_OMISION: ModeloAdmitido = "gemma2:27b";
-const PLAZO_MS = Object.freeze({ omision: 60_000, minimo: 1_000, maximo: 600_000 });
+/** El tope es el plazo interno de `fetch` para recibir cabeceras (supuesto del revisor, sin comprobar aquí). */
+const PLAZO_MS = Object.freeze({ omision: 60_000, minimo: 1_000, maximo: 300_000 });
 /** El tope es bajo porque el equipo tiene la memoria limitada. */
 const CONTEXTO = Object.freeze({ omision: 4_096, minimo: 2_048, maximo: 8_192 });
 
@@ -51,16 +52,27 @@ const valorDe = (entorno: Entorno, variable: VariableIa): string | undefined => 
 function entero(entorno: Entorno, variable: VariableIa, limites: typeof PLAZO_MS | typeof CONTEXTO): number {
   const texto = valorDe(entorno, variable);
   if (texto === undefined) return limites.omision;
-  const numero = /^[0-9]+$/.test(texto) ? Number(texto) : Number.NaN;
-  if (!(numero >= limites.minimo && numero <= limites.maximo)) throw new ErrorIa("CONFIG_INVALIDA", variable);
+  return enRango(/^[0-9]+$/.test(texto) ? Number(texto) : Number.NaN, variable, limites);
+}
+
+function enRango(numero: number, variable: VariableIa, { minimo, maximo }: typeof PLAZO_MS | typeof CONTEXTO): number {
+  if (!(Number.isInteger(numero) && numero >= minimo && numero <= maximo)) {
+    throw new ErrorIa("CONFIG_INVALIDA", variable);
+  }
   return numero;
+}
+
+/** Para una configuración que no salió de `configDesde`: los mismos límites. */
+export function exigirRangos({ plazoMs, contexto }: Pick<ConfigIa, "plazoMs" | "contexto">): void {
+  enRango(plazoMs, "VIGIA_IA_PLAZO_MS", PLAZO_MS);
+  enRango(contexto, "VIGIA_IA_CONTEXTO", CONTEXTO);
 }
 
 function direccionDe(entorno: Entorno): URL {
   try {
-    return validarDireccion(valorDe(entorno, "VIGIA_IA_DIRECCION") ?? DIRECCION_POR_OMISION);
+    return validarDireccion(valorDe(entorno, "VIGIA_IA_URL") ?? DIRECCION_POR_OMISION);
   } catch {
-    throw new ErrorIa("DIRECCION_NO_PERMITIDA", "VIGIA_IA_DIRECCION");
+    throw new ErrorIa("DIRECCION_NO_PERMITIDA", "VIGIA_IA_URL");
   }
 }
 

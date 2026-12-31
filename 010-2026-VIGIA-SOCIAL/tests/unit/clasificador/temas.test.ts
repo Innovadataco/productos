@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { crearTemas } from "@/clasificador/temas";
+import { crearTemas, esListaTemas } from "@/clasificador/temas";
 import { ErrorMostrable } from "@/errores";
 
 describe("crearTemas", () => {
@@ -74,6 +74,25 @@ describe("crearTemas", () => {
     "tráfico", "derechos del viajero", "discriminación de tarifas", "penalización", "razones de cambio",
   ])("no rechaza el tema legítimo: %s", (tema) => {
     expect(crearTemas([tema]).valores).toContain(tema);
+  });
+
+  // Uno por raíz: a cada ejemplo lo atrapa su raíz, para que quitarla ponga una prueba en rojo.
+  test.each(["politicos", "religioso", "corruptela", "fraudulento", "delito", "delincuentes", "homosexuales", "homosexismo", "bisexismo", "heterosexismo", "transexismo", "sexual", "narcos", "electorado", "ideologías", "candidatos", "izquierdas", "votaciones", "partidismo", "enfermeras", "medicamentos", "psiquiatría", "psicología", "discapacitados", "embarazadas", "drogadicción", "adicciones", "depresiones", "vacunas", "clínicas", "autismo", "diabetes", "iglesias", "catolicismo", "evangélicos", "cristianos", "musulmanes", "judaísmo", "creencias", "senado", "senadores", "etnias", "racismo", "racial", "xenofobia", "inmigrantes", "emigrantes", "migrantes", "extranjería", "nacionalidades", "originarios", "bisexuales", "heterosexual", "transexuales", "transgénero", "lesbianas", "lgbt", "lgtbi", "crimen", "criminales", "estafa", "sobornos", "hurtos", "ladrones", "extorsión", "secuestro", "homicidios", "asesinos", "peculado", "malversación", "violentos", "violaciones", "acoso", "abusos", "coimas", "contrabando", "maltrato", "agresión", "amenazas", "pornografía", "elección", "elecciones", "voto", "votos", "gobierno", "derecha", "salud", "saludable", "médico", "médica", "médicos", "médicas", "medicina", "medicinas", "medicinal", "mental", "sanidad", "hospital", "hospitales", "cáncer", "vih", "hiv", "sida", "aborto", "fe", "dios", "secta", "sectas", "islam", "judio", "judia", "judios", "ateo", "atea", "ateos", "ateismo", "origen", "orígenes", "raza", "razas", "sexo", "sexos", "género", "gay", "gays", "queer", "robo", "robos", "penal", "penales", "ilegal", "ilegales", "partido", "partidos", "lavado de activos", "lavado de dinero", "lavado activos", "trata de personas", "evasión fiscal", "campaña electoral", "gobierno corporativo y delitos"])("raíz prohibida: %s", (tema) => {
+    expect(() => crearTemas([tema])).toThrow(/no permitida/);
+  });
+
+  test("admite «gobierno corporativo»", () => {
+    expect(crearTemas(["Gobierno corporativo"]).valores).toContain("Gobierno corporativo");
+  });
+
+  test("la ñ no es una tilde: «año» y «ano» son temas distintos", () => {
+    expect(crearTemas(["año", "ano"]).valores).toHaveLength(3);
+  });
+
+  test("solo vale la lista que fabricó crearTemas, no una copia", () => {
+    const lista = crearTemas(["servicio"]);
+    expect(esListaTemas(lista)).toBe(true);
+    for (const falsa of [{ ...lista }, { valores: ["salud"] }, null, "x"]) expect(esListaTemas(falsa)).toBe(false);
   });
 
   test("el mensaje de error no repite el valor recibido", () => {

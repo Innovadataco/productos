@@ -6,11 +6,11 @@ import { esquemaDe, leerClasificacion } from "@/clasificador/esquema";
 import type { Clasificacion, Contexto } from "@/clasificador/etiquetas";
 import { armarDato, instruccionesDe, VERSION_INSTRUCCIONES } from "@/clasificador/instrucciones";
 import { limpiarTexto, type Persona, type TextoLimpio } from "@/clasificador/limpiar";
-import type { ListaTemas } from "@/clasificador/temas";
+import { esListaTemas, type ListaTemas } from "@/clasificador/temas";
 import { ErrorMostrable } from "@/errores";
 import { esContador, type ContadorGasto } from "@/ia/contador";
 import type { NanoUsd, Peticion, Proveedor } from "@/ia/contrato";
-import { CODIGOS_REINTENTABLES, ErrorIa, type CodigoFallo } from "@/ia/fallos";
+import { ErrorIa, type CodigoFallo } from "@/ia/fallos";
 
 export interface Dependencias {
   readonly proveedor: Proveedor;
@@ -22,12 +22,41 @@ export interface Dependencias {
 }
 
 export interface Mencion {
+  /**
+   * El texto ORIGINAL, sin quitarle nada antes. La lectura entrega también una versión sin los «@usuario» iniciales:
+   * con esa se pierde de quién se habla, así que aquí va la original.
+   */
   readonly texto: string;
   readonly contexto?: Contexto;
 }
 
 export type MotivoDescarte = "cortada" | "fuera_de_esquema";
 export type MotivoSinAnalizar = CodigoFallo | "SIN_TEXTO";
+/** Qué hacer con lo que quedó sin analizar; «revisar» es que lo vea una persona. */
+export type Siguiente = "reintentar" | "revisar" | "ninguno";
+
+/** Por el tipo, un código nuevo no compila hasta que aquí se diga qué hacer con él. */
+const SIGUIENTE: Readonly<Record<MotivoSinAnalizar, Siguiente>> = Object.freeze({
+  TIEMPO_AGOTADO: "reintentar",
+  SIN_CONEXION: "reintentar",
+  ERROR_DEL_SERVIDOR: "reintentar",
+  SIN_TEXTO: "ninguno",
+  CANCELADA: "ninguno",
+  PETICION_MUY_LARGA: "revisar",
+  DIRECCION_NO_PERMITIDA: "revisar",
+  CONFIG_INVALIDA: "revisar",
+  PROXY_NO_PERMITIDO: "revisar",
+  MODELO_NO_ENCONTRADO: "revisar",
+  PEDIDO_RECHAZADO: "revisar",
+  RESPUESTA_INVALIDA: "revisar",
+  RESPUESTA_DEMASIADO_GRANDE: "revisar",
+  MONTO_INVALIDO: "revisar",
+  RESERVA_DESCONOCIDA: "revisar",
+});
+
+/** Tope de entrada antes de normalizar nada: limpiar cuesta, y esto ya no cabe en el modelo. */
+const LARGO_MAXIMO = 25_000;
+const SOLO_MARCAS = /\[(?:persona|cuenta|enlace)\]|[\s.,;:…]/g;
 
 interface SinEtiquetas {
   readonly clasificacion?: never;
@@ -41,7 +70,7 @@ type Desenlace =
       (
         | { readonly estado: "descartada"; readonly motivo: MotivoDescarte; readonly costo: NanoUsd }
         | { readonly estado: "sin_saldo" }
-        | { readonly estado: "sin_analizar"; readonly motivo: MotivoSinAnalizar; readonly reintentable: boolean }
+        | { readonly estado: "sin_analizar"; readonly motivo: MotivoSinAnalizar; readonly siguiente: Siguiente }
       ));
 
 export type Resultado = Desenlace & {
@@ -60,7 +89,7 @@ type Fijo = Pick<Peticion, "sistema" | "esquema">;
 const sinAnalizar = (motivo: MotivoSinAnalizar): Desenlace => ({
   estado: "sin_analizar",
   motivo,
-  reintentable: (CODIGOS_REINTENTABLES as readonly string[]).includes(motivo),
+  siguiente: SIGUIENTE[motivo],
 });
 
 /** Un error ajeno puede traer texto del tercero o del servidor: sale uno nuevo, sin nada del original. */
@@ -69,8 +98,10 @@ function codigoDelProveedor(error: unknown): CodigoFallo {
   throw new ErrorIa("RESPUESTA_INVALIDA");
 }
 
-function armarPeticion(fijo: Fijo, limpio: TextoLimpio, contexto: Contexto | undefined, persona: Persona): Peticion {
-  const previo = contexto && limpiarTexto(contexto.texto, persona).texto;
+/** Nada que opinar: solo quedan marcas y puntuación. Un emoji sí dice algo. */
+const sinContenido = (limpio: string) => limpio.replace(SOLO_MARCAS, "") === "";
+
+function armarPeticion(fijo: Fijo, limpio: TextoLimpio, contexto: Contexto | undefined, previo: string): Peticion {
   const dato = armarDato({
     texto: limpio.texto,
     mencionanALaPersona: limpio.mencionaALaPersona,
@@ -79,11 +110,15 @@ function armarPeticion(fijo: Fijo, limpio: TextoLimpio, contexto: Contexto | und
   return Object.freeze({ ...fijo, dato });
 }
 
-/** Los fallos del contador no se atrapan: sin cuentas claras no se sigue. Si `pedir` falla, la reserva queda cobrada. */
+/**
+ * Los fallos del contador no se atrapan: sin cuentas claras no se sigue. Una llamada que falla se liquida con el máximo
+ * reservado, que sigue cobrado entero, y con su duración medida aquí, para que el tiempo conste.
+ */
 async function llamar(
   { proveedor, contador, temas }: Dependencias,
   peticion: Peticion,
   senal: AbortSignal,
+  ahora: () => number,
 ): Promise<Desenlace> {
   let maximo: NanoUsd;
   try {
@@ -91,12 +126,16 @@ async function llamar(
   } catch (error) {
     return sinAnalizar(codigoDelProveedor(error));
   }
+  // Ya cancelada: reservar cobraría y anotaría una llamada que no va a salir.
+  if (senal.aborted) return sinAnalizar("CANCELADA");
   const reserva = await contador.reservar(maximo);
   if (!reserva.ok) return { estado: "sin_saldo" };
+  const antes = ahora();
   let salida: Awaited<ReturnType<Proveedor["pedir"]>>;
   try {
     salida = await proveedor.pedir(peticion, senal);
   } catch (error) {
+    await contador.liquidar(reserva.id, { costo: maximo, duracionMs: transcurrido(ahora, antes) });
     return sinAnalizar(codigoDelProveedor(error));
   }
   const { respuesta, medida } = salida;
@@ -107,9 +146,18 @@ async function llamar(
   return { estado: "clasificada", clasificacion, costo: medida.costo };
 }
 
+const transcurrido = (ahora: () => number, desde: number) => Math.max(0, Math.round(ahora() - desde));
+
+const SIN_LIMPIAR: TextoLimpio = Object.freeze({
+  texto: "",
+  usuariosIniciales: Object.freeze([]),
+  mencionaALaPersona: false,
+});
+
 export function crearClasificador(dependencias: Dependencias): Clasificador {
   const { proveedor, contador, temas, persona, ahora = () => performance.now() } = dependencias;
   if (!esContador(contador)) throw new ErrorMostrable("El clasificador necesita un contador de gasto.");
+  if (!esListaTemas(temas)) throw new ErrorMostrable("Los temas del clasificador salen de crearTemas.");
   const fijo: Fijo = Object.freeze({
     sistema: instruccionesDe(temas),
     esquema: Object.freeze({ ...esquemaDe(temas) }),
@@ -118,17 +166,20 @@ export function crearClasificador(dependencias: Dependencias): Clasificador {
   return Object.freeze({
     async clasificar({ texto, contexto }: Mencion, senal: AbortSignal): Promise<Resultado> {
       const inicio = ahora();
-      const limpio = limpiarTexto(texto, persona);
-      const desenlace =
-        limpio.texto === ""
-          ? sinAnalizar("SIN_TEXTO")
-          : await llamar(dependencias, armarPeticion(fijo, limpio, contexto, persona), senal);
+      const cabe = texto.length <= LARGO_MAXIMO && (contexto?.texto.length ?? 0) <= LARGO_MAXIMO;
+      const limpio = cabe ? limpiarTexto(texto, persona) : SIN_LIMPIAR;
+      const limpiado = cabe && contexto ? limpiarTexto(contexto.texto, persona).texto : "";
+      const previo = sinContenido(limpiado) ? "" : limpiado;
+      let desenlace: Desenlace;
+      if (!cabe) desenlace = sinAnalizar("PETICION_MUY_LARGA");
+      else if (limpio.texto === "" || (sinContenido(limpio.texto) && !previo)) desenlace = sinAnalizar("SIN_TEXTO");
+      else desenlace = await llamar(dependencias, armarPeticion(fijo, limpio, contexto, previo), senal, ahora);
       return Object.freeze({
         ...desenlace,
         versionInstrucciones: VERSION_INSTRUCCIONES,
         modelo: proveedor.modelo,
         usuariosIniciales: limpio.usuariosIniciales,
-        duracionMs: Math.max(0, Math.round(ahora() - inicio)),
+        duracionMs: transcurrido(ahora, inicio),
       });
     },
   });
