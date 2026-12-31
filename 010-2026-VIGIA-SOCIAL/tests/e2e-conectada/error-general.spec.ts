@@ -2,6 +2,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./apoyo/navegador";
 
+// Como en un teléfono: sin la etiqueta de ancho, la página saldría diminuta.
+const ANCHO = 375;
+test.use({ viewport: { width: ANCHO, height: 667 }, isMobile: true, hasTouch: true });
+
 const TITULO = "Algo falló de mi lado.";
 const SECRETO = "detalle-que-no-debe-verse";
 
@@ -16,15 +20,22 @@ async function romperUnaVez(page: Page, armazon: boolean): Promise<string[]> {
       // `window.name` sobrevive a la recarga.
       if (window.name === "ya-fallo") return;
       window.name = "ya-fallo";
+      let seCayoLaEsfera = false;
       HTMLCanvasElement.prototype.getContext = () => {
+        seCayoLaEsfera = true;
         throw new Error(secreto);
       };
       if (!conArmazon) return;
-      const enfocar = HTMLElement.prototype.focus;
-      HTMLElement.prototype.focus = function () {
-        HTMLElement.prototype.focus = enfocar;
-        throw new Error(secreto);
-      };
+      // React reintenta la página de error de las pantallas: con cuatro fallas se rinde y sale la del armazón.
+      let fallas = 4;
+      const crear = document.createElement.bind(document) as (tipo: string, opciones?: ElementCreationOptions) => HTMLElement;
+      document.createElement = ((tipo: string, opciones?: ElementCreationOptions) => {
+        if (seCayoLaEsfera && tipo === "h1" && fallas > 0) {
+          fallas -= 1;
+          throw new Error(secreto);
+        }
+        return crear(tipo, opciones);
+      }) as typeof document.createElement;
     },
     { secreto: SECRETO, conArmazon: armazon },
   );
@@ -44,6 +55,8 @@ for (const [nombre, armazon] of [["una pantalla", false], ["el armazón", true]]
     await expect(page.locator("body > main")).toHaveCount(armazon ? 1 : 0);
     await expect(page.getByRole("main")).toHaveCSS("background-color", "rgb(9, 9, 13)");
     await expect(page.locator("html")).toHaveAttribute("lang", "es-CO");
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /width=device-width/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(ANCHO);
     expect(await page.content()).not.toContain(SECRETO);
 
     await page.getByRole("button", { name: "Intentar otra vez" }).click();

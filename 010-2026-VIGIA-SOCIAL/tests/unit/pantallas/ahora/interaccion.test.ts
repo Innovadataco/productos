@@ -588,4 +588,11 @@ describe("lo que cambia a cada rato", () => {
 
     expect(region()).toContain("3 menciones de gravedad alta");
   });
+
+  test("al quitarse los datos por viejos se dice cuándo fue lo último", () => {
+    mostrar({ tipo: "error", operacion: "cargar", sinConexion: true, datos: DATOS_ALERTA });
+    mostrar({ tipo: "error", operacion: "cargar", sinConexion: true, ultima: { iso: "2026-01-15T19:25:00.000Z", etiqueta: "14:25" } });
+
+    expect(region()).toBe("Sin conexión. Lo último que supe: 14:25.");
+  });
 });

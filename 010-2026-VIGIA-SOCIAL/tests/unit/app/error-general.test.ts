@@ -30,6 +30,7 @@ test("la del armazón trae su documento, en español y sin estilos en línea", (
 
   expect(html).toMatch(/^<html lang="es-CO">/);
   expect(html).toContain("<title>Vigía Social</title>");
+  expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1"/>');
   expect(html).toContain("Algo falló de mi lado.");
   expect(html).not.toContain("style=");
 });

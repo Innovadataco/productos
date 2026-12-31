@@ -72,7 +72,7 @@ function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
   if (estado.operacion === "cargar") {
     if (!estado.datos) {
       return sinDatos(estado.sinConexion ? textos.SIN_CONEXION : textos.ERROR_CARGAR, {
-        detalles: estado.ultima ? [{ texto: textos.loUltimo(estado.ultima.etiqueta) }] : [],
+        detalles: estado.ultima ? [{ texto: textos.loUltimo(estado.ultima.etiqueta), motivo: true }] : [],
         reintentar: true,
       });
     }
