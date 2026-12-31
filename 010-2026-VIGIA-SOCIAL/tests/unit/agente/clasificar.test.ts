@@ -36,6 +36,37 @@ describe("R6 · reparto entre clientes", () => {
   });
 });
 
+describe("una tanda no dura para siempre", () => {
+  test("el que falló una vez vuelve a tener turno aunque otro no deje de recibir", async () => {
+    let fallo = false;
+    let n = 0;
+    const b: Banco = crearBanco({
+      clientes: ["cliente-a", "cliente-b"],
+      cola: (real) => ({
+        ...real,
+        tomar: async (cliente, toma) => {
+          if (cliente === "cliente-b") b.sembrar(sana(n++), n, "cliente-b");
+          if (cliente === "cliente-a" && !fallo) {
+            fallo = true;
+            throw new Error("corte inventado");
+          }
+          // Sin el tope, la tanda no termina: se corta aquí para que la prueba falle y no se cuelgue.
+          return n > 200 ? null : real.tomar(cliente, toma);
+        },
+      }),
+    });
+    const deA = b.sembrar(sana(0), 0, "cliente-a");
+    await b.hasta(todas(b, [deA], "clasificada"));
+    expect(b.segundos(b.fila(deA).cerradaEn as Date)).toBeLessThan(120);
+  });
+});
+
+test("si la sonda no pasa, el registro dice por qué", async () => {
+  const b = crearBanco({ falla: () => ({ codigo: "MODELO_NO_ENCONTRADO" }) });
+  await b.vuelta();
+  expect(b.lineas.join("")).toContain("sin_analizar: MODELO_NO_ENCONTRADO");
+});
+
 describe("R7b · una venenosa, la más nueva, entre diez sanas", () => {
   const CASOS: readonly [string, Falla][] = [
     ["tiempo agotado", { codigo: "TIEMPO_AGOTADO" }],

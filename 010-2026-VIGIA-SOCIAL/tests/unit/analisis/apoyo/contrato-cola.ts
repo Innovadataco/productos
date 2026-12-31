@@ -146,6 +146,7 @@ function contratoDeTurnosVencidos(fabrica: FabricaCola) {
     await m.exigir(0);
     expect(await m.cola.barrerTurnosVencidos(m.uno, en(TURNO_MS / 1000 - 1))).toBe(0);
     expect(await m.tomar(1_000)).toBeNull();
+    expect(await m.cola.barrerTurnosVencidos(m.uno, en(TURNO_MS / 1000))).toBe(1);
   });
 
   test("cada turno vencido cuenta un fallo, y al tercero queda por revisar", async () => {
@@ -169,6 +170,13 @@ function contratoDeMarcas(fabrica: FabricaCola) {
     expect(vistas.filter((v) => v.motivo === "modelo_no_responde")).toHaveLength(1);
     expect(vistas[2]?.motivo).toBeNull();
     expect(vistas.map((v) => v.fallosPropios)).toEqual([0, 0, 0]);
+  });
+
+  test("no marca una que ya venció", async () => {
+    const m = await montar(fabrica);
+    const id = await m.sembrar(1, m.uno, 50);
+    await m.cola.marcarSinRespuesta(m.uno, en(50));
+    expect((await m.mirar(m.uno, id)).motivo).toBeNull();
   });
 
   test("limpia la marca también de la que espera reintento, y no toca otros motivos", async () => {

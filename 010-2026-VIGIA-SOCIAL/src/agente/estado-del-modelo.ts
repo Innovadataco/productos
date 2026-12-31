@@ -63,9 +63,11 @@ export function crearEstadoDelModelo({ cola, sonda, reloj, registro }: DepsDelMo
 
   const probar = async (senal: AbortSignal): Promise<Prueba> => {
     // Una sonda que lanza vale lo mismo que una que no pasa.
-    const paso = await sonda(senal).catch(() => false);
-    if (paso) return "vivo";
-    return senal.aborted ? "cortada" : "caido";
+    const falla = await sonda(senal).catch(motivoMostrable);
+    if (falla === null) return "vivo";
+    if (senal.aborted) return "cortada";
+    anotarSinCaer("la sonda no pasó", () => registro.warn("la sonda no pasó", { ciclo: "clasificar", causa: falla }));
+    return "caido";
   };
 
   const parar = async (marcar: boolean, senal: AbortSignal): Promise<void> => {

@@ -104,8 +104,8 @@ export function crearColaEnMemoria(clientes: readonly string[]) {
       poner(fila, { ...SIN_TURNO, ...(motivo ? { motivo } : {}) });
       return true;
     },
-    async marcarSinRespuesta(cliente) {
-      const fila = pendientes(cliente).filter((f) => f.turnoId === null).sort(ordenDeToma)[0];
+    async marcarSinRespuesta(cliente, ahora) {
+      const fila = pendientes(cliente).filter((f) => f.turnoId === null && f.venceEn > ahora).sort(ordenDeToma)[0];
       if (fila) poner(fila, { motivo: "modelo_no_responde" });
     },
     async limpiarSinRespuesta(cliente) {

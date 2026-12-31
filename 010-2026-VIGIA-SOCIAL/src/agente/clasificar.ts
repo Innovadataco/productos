@@ -22,6 +22,9 @@ interface DepsDeCliente extends DepsDeMencion {
   readonly turnoMs: number;
 }
 
+/** Pasado este tiempo se cierra la tanda: quien falló en ella vuelve a tener turno en la siguiente. */
+const TANDA_MAXIMA_MS = 60_000;
+
 const NADA: Paso = Object.freeze({ cerrada: false, sigue: "seguir" });
 
 /** Barre lo vencido y trata como mucho una mención de ese cliente. */
@@ -73,16 +76,17 @@ export function crearTareaClasificar(deps: DepsClasificar): (senal: AbortSignal)
     const inicio = reloj.ahora().getTime();
     const tanda: Tanda = { saltados: new Set(), cerradas: 0, parada: false };
     const vuelta = vueltas++;
+    const lleva = (): number => reloj.ahora().getTime() - inicio;
     let antes: number;
-    // Sin una sola mención cerrada en la ronda no hay avance: se sale.
+    // Sin una sola mención atendida en la ronda no hay avance: se sale.
     do {
       antes = tanda.cerradas;
       await darRonda(d, vuelta, senal, tanda);
-    } while (tanda.cerradas > antes && !tanda.parada && !senal.aborted);
+    } while (tanda.cerradas > antes && !tanda.parada && !senal.aborted && lleva() < TANDA_MAXIMA_MS);
     if (tanda.cerradas === 0) return;
-    const duracionMs = reloj.ahora().getTime() - inicio;
-    anotarSinCaer("menciones cerradas", () =>
-      registro.info("menciones cerradas", { ciclo: "clasificar", cantidad: tanda.cerradas, duracionMs }),
+    // Cuenta también las que quedaron para otro intento.
+    anotarSinCaer("menciones atendidas", () =>
+      registro.info("menciones atendidas", { ciclo: "clasificar", cantidad: tanda.cerradas, duracionMs: lleva() }),
     );
   };
 }
