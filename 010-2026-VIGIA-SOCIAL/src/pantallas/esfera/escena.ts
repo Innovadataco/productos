@@ -20,7 +20,7 @@ const MS_POR_SEGUNDO = 1000;
 
 /** Nada que redibujar: mismo estado y mismas metas de color y de forma. */
 const mismoDestino = (a: Animacion, b: Animacion): boolean =>
-  a.estado === b.estado && a.metaS === b.metaS && a.metaRecogida === b.metaRecogida;
+  a.estado === b.estado && a.metaS === b.metaS && a.metaRecogida === b.metaRecogida && a.metaVacia === b.metaVacia;
 
 /** Reserva una sola vez las memorias y la paleta; devuelve cómo dibujar un cuadro. */
 function prepararDibujo(contexto: ContextoPintor, azar: Azar) {
@@ -29,7 +29,8 @@ function prepararDibujo(contexto: ContextoPintor, azar: Azar) {
   const paleta = crearPaleta();
   return (medidas: Medidas, animacion: Animacion, cuantos: number) => {
     calcularPuntos(nube, animacion, medidas, cuantos, puntos);
-    pintar(contexto, { medidas, paleta, s: animacion.s, habla: animacion.habla, liso: animacion.liso, puntos });
+    const { s, habla, liso, vacia } = animacion;
+    pintar(contexto, { medidas, paleta, s, habla, liso, vacia, puntos });
   };
 }
 

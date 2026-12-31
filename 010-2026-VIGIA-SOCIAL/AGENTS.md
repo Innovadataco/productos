@@ -176,8 +176,19 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 
 ## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**, salvo las claves que la base solo aprieta (ver «Gasto de X»). El que manda se valida; si no vale, hay error, no se pasa al siguiente.
-- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72) y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas` y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
+- `temas` no tiene omisión: sin cargarlos en la base, vale `null` y no se clasifica. Son de cada cliente: con `VIGIA_TEMAS` puesta, el cliente que no los tenga cargados da error, en vez de recibir los de otro.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
+
+## Datos de «Ahora»
+`src/ahora/` convierte conteos en lo que muestra la pantalla: nivel, frase, horas, preguntas y respuestas. **Lo escribe el código, no el modelo**, y no consulta nada: la consulta y la ruta llegan después. Cumple el contrato de `src/pantallas/contrato/ahora.ts`.
+
+- **La entrada es `Resumen` (`resumen.ts`):** solo conteos y horas, nunca un id, una cuenta ni un texto de terceros. Ahí están las reglas para quien escriba la consulta.
+- **Alerta:** 10 cuentas distintas en contra en los últimos 60 minutos (`alerta_autores` y `alerta_ventana_min`). Se cuentan cuentas, no mensajes: una sola que insista no la enciende. El mínimo son 2. Si alguna publicación se borró, la alerta sigue mientras las cuentas que se conocen alcancen, y la frase dice «al menos». Sin ese dato completo no se dice calma. El tema se nombra solo si lo critica más de la mitad de las cuentas, y como «la mayoría por …».
+- **Calma** solo si la lectura está al día (nunca con más de 30 minutos, o más que la ventana de alerta, aunque llegue como «al día»: `vigencia.ts`) y no habría alerta aunque todo lo que falta fuera en contra. En lo demás el nivel es `null`, «no puedo decirlo».
+- **Sin lecturas nuevas** la alerta se apaga con la ventana, y como mucho a los 60 minutos. La frase y las respuestas dicen «Hasta las …», menos la de lo pendiente cuando queda algo, que habla de este momento.
+- **Las cifras cuentan todo lo recibido.** Si algo está sin analizar o espera revisión, se dice cuántas faltan o entre cuántas ya analizadas. Dos excepciones: la alerta nombra solo las cuentas en contra, y sin configurar puede decir solo que no puede analizar las nuevas.
+- **Preguntas:** catálogo cerrado (un tema, la hora con más menciones y lo pendiente). Lo que no está en él no se contesta.
 
 ## Gasto de X
 **Para quien opera:**

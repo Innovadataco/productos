@@ -1,11 +1,11 @@
 /** La política de contenido en la vitrina en desarrollo: ninguna pantalla choca con ella. */
 import { expect, type Page, test } from "@playwright/test";
-import { NOMBRES_ESCENARIO } from "../../../src/app/vitrina/ejemplos.ficticio";
+import { NOMBRES_VITRINA } from "../../../src/app/vitrina/ejemplos.ficticio";
 import { VARIANTES } from "../../../src/app/vitrina/entrada/escenarios.ficticio";
 
 const RUTAS = [
   ...VARIANTES.map((v) => `/vitrina/entrada?${new URLSearchParams(v.parametros as Record<string, string>)}`),
-  ...NOMBRES_ESCENARIO.map((nombre) => `/vitrina?estado=${nombre}`),
+  ...NOMBRES_VITRINA.map((nombre) => `/vitrina?estado=${nombre}`),
   "/no-existe",
 ];
 
