@@ -11,7 +11,7 @@ import {
   huellasDeFunciones,
   objetosNoAdmitidos,
   permisosAPublic,
-  permisosDeLaAppYElAgente,
+  permisosDeLosRolesDeServicio,
   permisosPorColumna,
   politicas,
   problemasDeTablas,
@@ -49,12 +49,15 @@ const POLITICAS = [
   `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (autor_id = ${USUARIO_ACTUAL}) AND ( SELECT vs010_autor_habilitado() AS vs010_autor_habilitado))`,
   `parametro | parametro_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,
   "usuario | usuario_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
+  "usuario | usuario_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
   "usuario | usuario_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
-  "usuario | usuario_propio | PERMISSIVE | SELECT | vs010_app | USING (id = vs010_usuario_actual())",
+  `usuario | usuario_propio | PERMISSIVE | SELECT | vs010_app | USING ((id = ${USUARIO_ACTUAL}) AND (estado = 'activo'::text))`,
   `usuario_cliente | usuario_cliente_del_inquilino | PERMISSIVE | ALL | vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL}) | CHECK (cliente_id = ${CLIENTE_ACTUAL})`,
   "usuario_cliente | usuario_cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "usuario_cliente | usuario_cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
-  `usuario_cliente | usuario_cliente_propias | PERMISSIVE | SELECT | vs010_app | USING (usuario_id = ${USUARIO_ACTUAL})`,
+  `usuario_cliente | usuario_cliente_propias | PERMISSIVE | SELECT | vs010_app | USING ((usuario_id = ${USUARIO_ACTUAL}) AND (EXISTS ( SELECT 1
+   FROM usuario u
+  WHERE ((u.id = usuario_cliente.usuario_id) AND (u.estado = 'activo'::text)))))`,
 ];
 
 const FUNCIONES_DEFINER = [
@@ -90,6 +93,7 @@ const PERMISOS_POR_COLUMNA = [
   "vs010_app INSERT parametro (autor_id, clave, cliente_id, motivo, valor, version)",
   "vs010_migrador UPDATE cliente (baja_en, estado)",
   "vs010_migrador UPDATE llave_cliente (destruida_en, sobre)",
+  "vs010_migrador UPDATE usuario (estado)",
 ];
 
 /** tabla | disparador | estado | definición completa (una condición WHEN o un cambio de columnas se ve aquí) */
@@ -167,8 +171,8 @@ describe("catálogo", () => {
     expect(await permisosAPublic(arranque)).toEqual([]);
   });
 
-  test("la app y el agente tienen exactamente estos permisos (nada en _prisma_migrations)", async () => {
-    expect(await permisosDeLaAppYElAgente(arranque)).toEqual(PERMISOS);
+  test("la app, el agente y el ingreso tienen exactamente estos permisos (el ingreso, ninguno aquí)", async () => {
+    expect(await permisosDeLosRolesDeServicio(arranque)).toEqual(PERMISOS);
   });
 });
 
@@ -276,11 +280,19 @@ describe("mutaciones que el catálogo debe ver", () => {
     expect(vistos).toEqual(["cliente: SELECT", "usuario.estado: UPDATE", "vs010_clientes_activos(): EXECUTE"]);
   });
 
+  test.each([
+    ["una tabla", "GRANT SELECT ON usuario TO vs010_ingreso", "vs010_ingreso SELECT usuario"],
+    ["una función", "GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_ingreso", "vs010_ingreso EXECUTE vs010_clientes_activos"],
+  ])("%s de más para el ingreso", async (_caso, concesion, visto) => {
+    const vistos = await sinDejarRastro(arranque, concesion, permisosDeLosRolesDeServicio);
+    expect(vistos.filter((p) => !PERMISOS.includes(p))).toEqual([visto]);
+  });
+
   test("un permiso de columna de más para el agente", async () => {
     const vistos = await sinDejarRastro(
       arranque,
-      "GRANT SELECT (clave_hash) ON usuario TO vs010_agente",
-      permisosDeLaAppYElAgente,
+      "GRANT SELECT (creado_en) ON usuario TO vs010_agente",
+      permisosDeLosRolesDeServicio,
     );
     expect(vistos.filter((p) => !PERMISOS.includes(p))).toEqual(["vs010_agente SELECT de columnas usuario"]);
   });

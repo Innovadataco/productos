@@ -63,6 +63,7 @@ const env = {
   VIGIA_URL_MIGRADOR: urlDeRol(ROL_MIGRADOR),
   VIGIA_URL_APP: urlDeRol("vs010_app"),
   VIGIA_URL_AGENTE: urlDeRol("vs010_agente"),
+  VIGIA_URL_INGRESO: urlDeRol("vs010_ingreso"),
   VIGIA_URL_ARRANQUE: urlCon(url),
 };
 delete env.DATABASE_URL_TEST;

@@ -2,10 +2,11 @@
 import type { Prisma } from "@prisma/client";
 import { intentar, pasarARol } from "./transacciones";
 
-/** Lo que frena a cada uno: a la app y al agente, el permiso; al dueño y al superusuario, el disparador. */
+/** Lo que frena a cada uno: a la app, al agente y al ingreso, el permiso; al dueño y al superusuario, el disparador. */
 const FRENOS = [
   ["vs010_app", /permission denied/],
   ["vs010_agente", /permission denied/],
+  ["vs010_ingreso", /permission denied/],
   ["vs010_migrador", /solo inserción/],
   ["superusuario", /solo inserción/],
 ] as const;

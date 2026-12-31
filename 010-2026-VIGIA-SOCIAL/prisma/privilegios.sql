@@ -1,4 +1,4 @@
--- 010 · privilegios de vs010_app y vs010_agente. Lo corre vs010_migrador después de cada `migrate deploy`.
+-- 010 · privilegios de vs010_app, vs010_agente y vs010_ingreso. Lo corre vs010_migrador después de cada `migrate deploy`.
 -- Idempotente y en una sola transacción: quita todo y concede solo lo que hoy se usa.
 BEGIN;
 
@@ -11,12 +11,13 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()); END $$;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM vs010_app, vs010_agente;
-REVOKE ALL ON SCHEMA public FROM vs010_app, vs010_agente;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente, vs010_ingreso;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agente, vs010_ingreso;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM vs010_app, vs010_agente, vs010_ingreso;
+REVOKE ALL ON SCHEMA public FROM vs010_app, vs010_agente, vs010_ingreso;
 
-GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente;
+-- El ingreso, solo USAGE: ninguna tabla y, por ahora, ninguna función.
+GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente, vs010_ingreso;
 -- Las evalúan las políticas de fila con los permisos de quien consulta.
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_usuario_actual() TO vs010_app;
@@ -43,8 +44,11 @@ GRANT EXECUTE ON FUNCTION vs010_autor_habilitado() TO vs010_app;
 GRANT SELECT ON TABLE llave_cliente TO vs010_app, vs010_agente;
 -- La baja: el dueño se limita a las columnas que cambia. Puede volver a concedérselo, así que frena un error, no a
 -- quien tenga su clave. Una migración que rellene otras columnas de estas tablas tendrá que concederlo y quitarlo.
-REVOKE UPDATE ON TABLE cliente, llave_cliente FROM vs010_migrador;
+REVOKE UPDATE ON TABLE cliente, llave_cliente, usuario FROM vs010_migrador;
 GRANT UPDATE (estado, baja_en) ON TABLE cliente TO vs010_migrador;
 GRANT UPDATE (sobre, destruida_en) ON TABLE llave_cliente TO vs010_migrador;
+-- De un usuario, solo su estado. Las llaves foráneas que apuntan a usuario se comprueban como su dueño y necesitan
+-- UPDATE en alguna columna: esta basta.
+GRANT UPDATE (estado) ON TABLE usuario TO vs010_migrador;
 
 COMMIT;

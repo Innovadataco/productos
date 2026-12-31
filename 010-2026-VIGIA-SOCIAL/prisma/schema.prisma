@@ -28,7 +28,6 @@ model Cliente {
 model Usuario {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   correo    String   @unique
-  claveHash String?  @map("clave_hash")
   estado    String   @default("activo")
   creadoEn  DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
 

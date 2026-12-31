@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Prepara una base de 010: crea o actualiza los tres roles, hace a vs010_migrador dueño de la base y de public, migra
+// Prepara una base de 010: crea o actualiza los cuatro roles, hace a vs010_migrador dueño de la base y de public, migra
 // como él y aplica prisma/privilegios.sql. No borra nada y se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
 // la integración (scripts/integracion.mjs) y, en la fase F, producción.
 // VIGIA_URL_PREPARAR: superusuario de arranque + base destino (por omisión, vigia_dev del compose).
-// VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE: obligatorias, salvo en local con la señal explícita
-// VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost. Y antes de
+// VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE, VIGIA_CLAVE_INGRESO: obligatorias, salvo en local con la
+// señal explícita VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost. Y antes de
 // poner una clave de omisión se le pregunta al servidor si es desechable (un túnel también es «localhost»).
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
@@ -24,7 +24,7 @@ const BYTES_DE_RESUMEN = 32;
 
 export const ROL_MIGRADOR = "vs010_migrador";
 // Plazos de cada rol, del lado del servidor: sentencia, espera de un candado y transacción abierta sin hacer nada.
-// La app responde a personas (cortos); el agente trabaja por lotes; el migrador corre migraciones.
+// La app y el ingreso responden a personas (cortos); el agente trabaja por lotes; el migrador corre migraciones.
 const plazos = (sentencia, candado, quieta) => ({
   statement_timeout: sentencia,
   lock_timeout: candado,
@@ -39,6 +39,8 @@ export const ROLES = [
   { rol: ROL_MIGRADOR, variable: "VIGIA_CLAVE_MIGRADOR", omision: "desarrollo-vs010-migrador", plazos: PLAZOS_MIGRADOR },
   { rol: "vs010_app", variable: "VIGIA_CLAVE_APP", omision: "desarrollo-vs010-app", plazos: PLAZOS_APP },
   { rol: "vs010_agente", variable: "VIGIA_CLAVE_AGENTE", omision: "desarrollo-vs010-agente", plazos: PLAZOS_AGENTE },
+  // Solo abre sesiones: ningún permiso sobre tablas (prisma/privilegios.sql).
+  { rol: "vs010_ingreso", variable: "VIGIA_CLAVE_INGRESO", omision: "desarrollo-vs010-ingreso", plazos: PLAZOS_APP },
 ];
 
 // Los únicos con los que se entra a un servidor desechable: el del compose local y el del CI.

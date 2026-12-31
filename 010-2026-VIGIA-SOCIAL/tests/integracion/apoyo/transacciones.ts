@@ -29,7 +29,7 @@ export async function sinDejarRastro<T>(
  */
 export async function pasarARol(
   tx: Prisma.TransactionClient,
-  rol: "vs010_app" | "vs010_agente" | "vs010_migrador",
+  rol: "vs010_app" | "vs010_agente" | "vs010_ingreso" | "vs010_migrador",
   actual: { cliente?: string; usuario?: string } = {},
 ): Promise<void> {
   await tx.$executeRawUnsafe(`SET LOCAL SESSION AUTHORIZATION ${rol}`);
