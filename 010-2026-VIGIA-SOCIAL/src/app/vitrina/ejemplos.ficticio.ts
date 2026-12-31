@@ -1,13 +1,59 @@
 /** Datos INVENTADOS para la vitrina y las pruebas de la pantalla «Ahora». Ninguna cuenta ni cifra es real. */
-import type { DatosAhora, EstadoAhora, HorasDelDia, PreguntaAhora } from "@/pantallas/contrato/ahora";
+import type {
+  DatosAhora,
+  EstadoAhora,
+  HorasDelDia,
+  MensajeAgente,
+  Momento,
+  PendientesAhora,
+  PreguntaAhora,
+  TramoHora,
+} from "@/pantallas/contrato/ahora";
 
-const HORAS_CALMA: HorasDelDia = [
-  { id: "h-13", etiqueta: "13:00", menciones: 4, enContra: 0, nivel: "calma" },
-  { id: "h-14", etiqueta: "14:00", menciones: 6, enContra: 1, nivel: "calma" },
-  { id: "h-15", etiqueta: "15:20", menciones: 5, enContra: 0, nivel: "calma" },
-];
+/** De «H:MM» del 15-01-2027 en una zona a cinco horas de UTC. Sirve hasta las 18:59. */
+function momento(etiqueta: string): Momento {
+  const [hora, minutos] = etiqueta.split(":");
+  return { iso: `2027-01-15T${String(Number(hora) + 5).padStart(2, "0")}:${minutos}:00Z`, etiqueta };
+}
 
-export const DATOS_CALMA: DatosAhora = {
+type Cifras = readonly [menciones: number, enContra: number, sinAnalizar?: number];
+
+interface Niveles {
+  readonly alerta?: readonly number[];
+  readonly sinNivel?: readonly number[];
+}
+
+/** De la medianoche a `ahora`: lo que no se da va en cero, y en calma si no se marca otra cosa. */
+function dia(ahora: string, conMenciones: Readonly<Record<number, Cifras>>, niveles: Niveles = {}): HorasDelDia {
+  const actual = Number(ahora.split(":")[0]);
+  const tramo = (hora: number): TramoHora => {
+    const [menciones, enContra, sinAnalizar = 0] = conMenciones[hora] ?? [0, 0];
+    const nivel = niveles.sinNivel?.includes(hora) ? null : niveles.alerta?.includes(hora) ? "alerta" : "calma";
+    const etiqueta = hora === actual ? ahora : `${hora}:00`;
+    return { id: `h-${hora}`, etiqueta, menciones, enContra, sinAnalizar, nivel };
+  };
+  return [tramo(0), ...Array.from({ length: actual }, (_, i) => tramo(i + 1))];
+}
+
+interface Base {
+  readonly mensaje: MensajeAgente;
+  readonly horas: HorasDelDia;
+  readonly lectura?: DatosAhora["lectura"];
+  readonly pendientes?: Partial<PendientesAhora>;
+}
+
+/** Al día en la última hora y sin pendientes, salvo que se diga. */
+function datos({ mensaje, horas, lectura, pendientes }: Base): DatosAhora {
+  const ahora = horas[horas.length - 1]!.etiqueta;
+  return {
+    mensaje,
+    horas,
+    lectura: lectura ?? { tipo: "al_dia", ultima: momento(ahora) },
+    pendientes: { sinAnalizar: null, porRevisar: 0, vencidas: 0, ...pendientes },
+  };
+}
+
+export const DATOS_CALMA: DatosAhora = datos({
   mensaje: {
     id: "m-calma",
     texto: "La tarde va tranquila: 5 menciones sobre la feria del libro y ninguna en contra.",
@@ -17,10 +63,10 @@ export const DATOS_CALMA: DatosAhora = {
       { id: "o-semana", texto: "¿Cómo va mi semana?" },
     ],
   },
-  horas: HORAS_CALMA,
-};
+  horas: dia("15:20", { 9: [4, 0], 15: [5, 0] }),
+});
 
-export const DATOS_ALERTA: DatosAhora = {
+export const DATOS_ALERTA: DatosAhora = datos({
   mensaje: {
     id: "m-alerta",
     texto: "Subieron las críticas por el corte de agua: 17 en la última hora. Conviene responder hoy.",
@@ -31,11 +77,8 @@ export const DATOS_ALERTA: DatosAhora = {
       { id: "o-pasa", texto: "¿Desde cuándo pasa?" },
     ],
   },
-  horas: [
-    { id: "h-8", etiqueta: "8:00", menciones: 3, enContra: 0, nivel: "calma" },
-    { id: "h-9", etiqueta: "9:10", menciones: 21, enContra: 17, nivel: "alerta" },
-  ],
-};
+  horas: dia("9:10", { 8: [3, 0], 9: [21, 17] }, { alerta: [9] }),
+});
 
 const PREGUNTA: PreguntaAhora = { origen: "escrita", texto: "¿Qué le respondo a @cuenta_ejemplo?" };
 
@@ -58,9 +101,152 @@ export const ESCENARIOS: Readonly<Record<NombreEscenario, EstadoAhora>> = {
   alerta: { tipo: "listo", datos: DATOS_ALERTA },
   pensando: { tipo: "pensando", pregunta: PREGUNTA, datos: DATOS_ALERTA },
   cargando: { tipo: "cargando" },
-  "sin-datos": { tipo: "sin_datos" },
+  "sin-datos": { tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } },
   "error-carga": { tipo: "error", operacion: "cargar" },
   "error-pregunta": { tipo: "error", operacion: "preguntar", pregunta: PREGUNTA, datos: DATOS_ALERTA },
   actualizando: { tipo: "cargando", datos: DATOS_ALERTA },
   "error-actualizar": { tipo: "error", operacion: "cargar", datos: DATOS_ALERTA },
+};
+
+const TEMA_AGUA = { id: "tema:corte-de-agua", texto: "¿Qué tanto critican por el corte de agua?" } as const;
+const TEMA_PUENTE = { id: "tema:obra-del-puente", texto: "¿Qué tanto critican por la obra del puente?" } as const;
+const HORA_PICO = { id: "hora-pico", texto: "¿A qué hora hablaron más?" } as const;
+const PENDIENTES = { id: "pendientes", texto: "¿Qué le falta por leer?" } as const;
+
+const TRANQUILO = "Va tranquilo: 5 menciones en la última hora y ninguna en contra.";
+const TARDE_TRANQUILA = dia("15:20", { 9: [4, 0], 15: [5, 0] });
+
+const listo = (base: Base): EstadoAhora => ({ tipo: "listo", datos: datos(base) });
+
+/** Los casos del contrato que no están arriba. La pantalla aún no muestra su lectura, pendientes ni respuesta. */
+export const NOMBRES_CASO = [
+  "alerta-sin-subir",
+  "gravedad-alta",
+  "sin-menciones",
+  "sin-analizar",
+  "sin-analizar-sin-nivel",
+  "por-revisar",
+  "vencidas",
+  "falta-configurar",
+  "pausa",
+  "pausa-por-gasto",
+  "atrasada",
+  "primera-lectura",
+  "respuesta",
+] as const;
+
+export type NombreCaso = (typeof NOMBRES_CASO)[number];
+
+export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
+  "alerta-sin-subir": listo({
+    mensaje: {
+      id: "m-sin-subir",
+      texto: "17 cuentas en contra en la última hora, por el corte de agua.",
+      nivel: "alerta",
+      opciones: [TEMA_AGUA, HORA_PICO],
+    },
+    horas: dia("10:10", { 9: [24, 19], 10: [19, 17] }, { alerta: [9, 10] }),
+  }),
+  "gravedad-alta": listo({
+    mensaje: {
+      id: "m-gravedad",
+      texto: "Hoy llegó 1 mención de gravedad alta, a las 11:20, por la obra del puente. En la última hora, ninguna en contra.",
+      nivel: "calma",
+      opciones: [TEMA_PUENTE, HORA_PICO],
+    },
+    horas: dia("14:05", { 11: [3, 1], 14: [2, 0] }),
+  }),
+  "sin-menciones": listo({
+    mensaje: { id: "m-sin-menciones", texto: "Hoy no ha llegado ninguna mención.", nivel: "calma", opciones: [] },
+    horas: dia("8:30", {}),
+  }),
+  "sin-analizar": listo({
+    mensaje: {
+      id: "m-sin-analizar",
+      texto: "Van 5 menciones en la última hora, ninguna en contra entre las 3 que ya analicé.",
+      nivel: "calma",
+      opciones: [HORA_PICO, PENDIENTES],
+    },
+    horas: dia("14:55", { 11: [4, 0], 14: [5, 0, 2] }),
+    pendientes: { sinAnalizar: { cantidad: 2, desde: momento("14:50"), motivo: "en_cola" } },
+  }),
+  "sin-analizar-sin-nivel": listo({
+    mensaje: {
+      id: "m-sin-nivel",
+      texto: "Llegaron 16 menciones en la última hora y me faltan 14 por analizar.",
+      nivel: null,
+      opciones: [HORA_PICO, PENDIENTES],
+    },
+    horas: dia("9:55", { 8: [2, 0], 9: [16, 0, 14] }, { sinNivel: [9] }),
+    pendientes: { sinAnalizar: { cantidad: 14, desde: momento("9:40"), motivo: "en_cola" } },
+  }),
+  "por-revisar": listo({
+    mensaje: { id: "m-por-revisar", texto: TRANQUILO, nivel: "calma", opciones: [HORA_PICO, PENDIENTES] },
+    horas: TARDE_TRANQUILA,
+    pendientes: { porRevisar: 2 },
+  }),
+  vencidas: listo({
+    mensaje: { id: "m-vencidas", texto: TRANQUILO, nivel: "calma", opciones: [HORA_PICO] },
+    horas: TARDE_TRANQUILA,
+    pendientes: { vencidas: 4 },
+  }),
+  "falta-configurar": listo({
+    mensaje: {
+      id: "m-configurar",
+      texto: "Hoy llegaron 6 menciones y todavía no puedo analizarlas.",
+      nivel: null,
+      opciones: [HORA_PICO, PENDIENTES],
+    },
+    horas: dia("10:30", { 8: [2, 0, 2], 10: [4, 0, 4] }, { sinNivel: [8, 10] }),
+    pendientes: { sinAnalizar: { cantidad: 6, desde: momento("8:15"), motivo: "falta_configurar" } },
+  }),
+  pausa: listo({
+    mensaje: {
+      id: "m-pausa",
+      texto: "Hasta las 11:05 iban 8 menciones hoy, 1 en contra.",
+      nivel: null,
+      opciones: [HORA_PICO],
+    },
+    horas: dia("11:20", { 8: [3, 0], 9: [4, 1], 10: [1, 0] }, { sinNivel: [11] }),
+    lectura: { tipo: "en_pausa", motivo: "x_no_responde", ultima: momento("11:05"), hasta: momento("11:35") },
+  }),
+  "pausa-por-gasto": listo({
+    mensaje: {
+      id: "m-gasto",
+      texto: "Hasta las 16:40 iban 12 menciones hoy, 3 en contra.",
+      nivel: null,
+      opciones: [HORA_PICO],
+    },
+    horas: dia("18:00", { 9: [5, 1], 12: [4, 2], 16: [3, 0] }, { sinNivel: [16, 17, 18] }),
+    lectura: {
+      tipo: "en_pausa",
+      motivo: "tope_de_gasto",
+      ultima: momento("16:40"),
+      hasta: { iso: "2027-02-01T05:00:00Z", etiqueta: "1 de febrero" },
+    },
+  }),
+  atrasada: listo({
+    mensaje: {
+      id: "m-atrasada",
+      texto: "Hasta las 13:10 iban 6 menciones hoy, ninguna en contra.",
+      nivel: null,
+      opciones: [HORA_PICO],
+    },
+    horas: dia("14:30", { 10: [4, 0], 12: [2, 0] }, { sinNivel: [13, 14] }),
+    lectura: { tipo: "atrasada", ultima: momento("13:10") },
+  }),
+  "primera-lectura": { tipo: "sin_datos", lectura: { tipo: "primera_lectura" } },
+  respuesta: {
+    tipo: "listo",
+    datos: datos({
+      mensaje: { id: "m-respondida", texto: TRANQUILO, nivel: "calma", opciones: [TEMA_AGUA, HORA_PICO] },
+      horas: dia("15:20", { 9: [21, 17], 12: [3, 0], 15: [5, 0] }, { alerta: [9] }),
+    }),
+    respuesta: {
+      id: "r-hora-pico",
+      pregunta: { origen: "opcion", opcionId: HORA_PICO.id, texto: HORA_PICO.texto },
+      texto: "Entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",
+      calculada: momento("15:21"),
+    },
+  },
 };

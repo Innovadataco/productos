@@ -3,7 +3,11 @@
  * nada. Quien lo entregue (PR 6) valida el texto del agente y revalida en el servidor la pregunta del usuario.
  */
 
-/** La decide el código del servidor. La pantalla no la calcula ni la cambia. */
+/**
+ * La decide el código del servidor. La pantalla no la calcula ni la cambia. Donde un nivel es `null`, es «no puedo
+ * decirlo»: «calma» solo si la lectura está al día y no habría alerta aunque todo lo que falta por analizar o revisar
+ * fuera en contra; «alerta» siempre que lo ya analizado alcance, aunque haya pausa.
+ */
 export type NivelAhora = "calma" | "alerta";
 
 /** La pantalla todavía no muestra las horas: las usa el PR 8. */
@@ -11,9 +15,12 @@ export interface TramoHora {
   readonly id: string;
   /** Ya formateada en la zona horaria del cliente, p. ej. «10:50». */
   readonly etiqueta: string;
+  /** Todas las recibidas. */
   readonly menciones: number;
+  /** Solo las analizadas en contra. */
   readonly enContra: number;
-  readonly nivel: NivelAhora;
+  readonly sinAnalizar: number;
+  readonly nivel: NivelAhora | null;
 }
 
 export interface OpcionAgente {
@@ -32,29 +39,91 @@ export type OpcionesAgente =
 export interface MensajeAgente {
   /** Cambia con cada mensaje. */
   readonly id: string;
-  /** Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). */
+  /**
+   * Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). Dice «subieron» solo si la
+   * hora anterior tuvo menos cuentas en contra, y nombra las de gravedad alta de hoy, con su hora, aunque ya no sean
+   * de la última hora.
+   */
   readonly texto: string;
-  readonly nivel: NivelAhora;
+  readonly nivel: NivelAhora | null;
   readonly opciones: OpcionesAgente;
 }
 
-/** De la más antigua a la actual; la última es «ahora». Sin horas, el estado es `sin_datos`. Las usa el PR 8. */
+/** De la medianoche del cliente a «ahora», con ceros donde no hubo nada. Las usa el PR 8. */
 export type HorasDelDia = readonly [TramoHora, ...TramoHora[]];
+
+/** `iso` para la máquina; `etiqueta` ya escrita en la zona del cliente, p. ej. «10:50» o «ayer, 22:15». */
+export interface Momento {
+  readonly iso: string;
+  readonly etiqueta: string;
+}
+
+/** Lista cerrada. El texto de cada motivo lo pone la pantalla, no el agente. */
+export type MotivoPausa =
+  | "x_no_responde" // Caída, respuesta que no se entiende o falla propia.
+  | "x_pide_esperar" // Límite de X.
+  | "x_sin_permiso" // Hay que conectar la cuenta otra vez.
+  | "x_sin_creditos"
+  | "tope_de_gasto" // Tope del ciclo o freno del día.
+  | "falta_configurar"; // Día de ciclo o gasto previo sin registrar.
+
+/** La pantalla todavía no la muestra: sus textos son de la pantalla y llegan después. */
+export type LecturaAhora =
+  | { readonly tipo: "al_dia"; readonly ultima: Momento }
+  /** Nadie dijo «pausa», pero no se lee hace más de tres intervalos: p. ej., el agente está detenido. */
+  | { readonly tipo: "atrasada"; readonly ultima: Momento }
+  | {
+      readonly tipo: "en_pausa";
+      readonly motivo: MotivoPausa;
+      readonly ultima: Momento | null;
+      readonly hasta: Momento | null;
+    }
+  /** Cuenta conectada, aún sin terminar la primera. */
+  | { readonly tipo: "primera_lectura" }
+  | { readonly tipo: "sin_conectar"; readonly ultima: Momento | null };
+
+/** `falta_configurar`: IDC no ha cargado los nombres o los temas del cliente; hasta entonces no se clasifica nada. */
+export type MotivoSinAnalizar = "en_cola" | "modelo_no_responde" | "falta_configurar";
+
+/** Cifras sin autor, cuenta, texto ni id de publicación. La pantalla todavía no las muestra. */
+export interface PendientesAhora {
+  /** `desde`: cuándo llegó la más vieja de las que faltan. `null` si no falta ninguna. */
+  readonly sinAnalizar: {
+    readonly cantidad: number;
+    readonly desde: Momento;
+    readonly motivo: MotivoSinAnalizar;
+  } | null;
+  readonly porRevisar: number;
+  /** Se borraron sin analizar o sin revisar, en las últimas 24 horas. */
+  readonly vencidas: number;
+}
 
 export interface DatosAhora {
   readonly mensaje: MensajeAgente;
   readonly horas: HorasDelDia;
+  readonly lectura: LecturaAhora;
+  readonly pendientes: PendientesAhora;
 }
 
 export type PreguntaAhora =
   | { readonly origen: "opcion"; readonly opcionId: string; readonly texto: string }
   | { readonly origen: "escrita"; readonly texto: string };
 
+/** La respuesta la arma el código con conteos. Texto plano. La pantalla todavía no la muestra. */
+export interface RespuestaAhora {
+  /** Cambia con cada respuesta. */
+  readonly id: string;
+  readonly pregunta: PreguntaAhora;
+  readonly texto: string;
+  readonly calculada: Momento;
+}
+
 /** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */
 export type EstadoAhora =
   | { readonly tipo: "cargando"; readonly datos?: DatosAhora }
-  | { readonly tipo: "sin_datos" }
-  | { readonly tipo: "listo"; readonly datos: DatosAhora }
+  /** «Nunca he leído nada». Si ya hubo lectura y hoy no llegó ninguna mención, es `listo` y la frase lo dice. */
+  | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora }
+  | { readonly tipo: "listo"; readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
   | { readonly tipo: "error"; readonly operacion: "cargar"; readonly datos?: DatosAhora }
   | {
@@ -72,11 +141,14 @@ export type EstadoAhora =
  * - `pensando` se pone en el mismo evento de `onPreguntar`, sin esperar al servidor.
  * - Se puede preguntar mientras se actualiza: una recarga de fondo no pisa ni el `pensando` ni el `error` de una pregunta.
  *   Sus `datos` sí se actualizan dentro de `pensando` y de `error`.
+ * - `respuesta` sigue visible cuando la actualización de fondo trae `datos` nuevos. Se quita con otra pregunta o al
+ *   recargar la página.
  * - Tras reintentar se pasa siempre por un estado intermedio (`cargando` o `pensando`), aunque vuelva a fallar.
  * - Quien recibe `onReintentar` no pinta el estado nuevo de forma síncrona dentro de la llamada (`flushSync`): callaría
  *   el aviso de que se está reintentando.
  * - El servidor repite `normalizarPregunta` (ahora/pregunta.ts) sobre la pregunta y aplica `limpiarTexto`, del mismo
  *   archivo, al texto del agente. El tope de 300 es solo de la pregunta.
+ * - En la entrega 1 el servidor rechaza las preguntas de origen `escrita`.
  */
 export interface AccionesAhora {
   readonly onPreguntar: (pregunta: PreguntaAhora) => void;
