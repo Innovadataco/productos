@@ -104,3 +104,21 @@ describe("colores forzados", () => {
 test("la frase se achica solo con la marca de compacto", () => {
   expect(valor(".dice[data-compacto] .frase", "font-size")).toBe("1.25rem");
 });
+
+describe("cabecera y área que se desplaza", () => {
+  test("solo se desplaza lo de abajo: la cabecera queda fija", () => {
+    expect(valor(".pantalla", "flex-direction")).toBe("column");
+    expect(valor(".pantalla", "overflow-y")).toBeUndefined();
+    expect(valor(".desplazable", "overflow-y")).toBe("auto");
+    expect(valor(".desplazable", "min-height")).toBe("0");
+    expect(valor(".cabecera", "flex")).toBe("none");
+  });
+
+  test("el título ocupa el renglón del botón, en píxeles y sin reservarle un hueco", () => {
+    expect(valor(".cabecera", "display")).toBe("flex");
+    expect(valor(".cabecera", "justify-content")).toBe("space-between");
+    expect(valor(".titulo", "min-height")).toBe("44px");
+    expect(valor(".titulo", "margin")).toBe("max(8px, env(safe-area-inset-top)) 0 8px max(20px, env(safe-area-inset-left))");
+    expect(valor(".titulo", "max-width")).toBeUndefined();
+  });
+});

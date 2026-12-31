@@ -4,9 +4,11 @@
 import { useEffect, useRef, useState } from "react";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
 import type { DatosAhora, EstadoAhora, PreguntaAhora } from "@/pantallas/contrato/ahora";
-import { DATOS_CALMA, ESCENARIOS, type NombreEscenario } from "./ejemplos.ficticio";
+import { DATOS_ALERTA, DATOS_CALMA, ESCENARIOS, type NombreEscenario } from "./ejemplos.ficticio";
 
 export const RETRASO_RESPUESTA_MS = 1500;
+/** Se lanza en `window` para ver llegar una alerta sin recargar la página, que olvidaría la pausa. */
+const EVENTO_LLEGA_ALERTA = "vitrina:llega-alerta";
 
 function respuesta(datos: DatosAhora, numero: number): EstadoAhora {
   const texto = `Respuesta de muestra ${numero}: piden la fecha de la reparación. Conviene publicarla hoy.`;
@@ -19,6 +21,12 @@ function useSimulacion(inicial: NombreEscenario) {
   const respuestas = useRef(0);
 
   useEffect(() => () => clearTimeout(pendiente.current), []);
+
+  useEffect(() => {
+    const llegar = () => setEstado({ tipo: "listo", datos: DATOS_ALERTA });
+    window.addEventListener(EVENTO_LLEGA_ALERTA, llegar);
+    return () => window.removeEventListener(EVENTO_LLEGA_ALERTA, llegar);
+  }, []);
 
   const contestarLuego = (datos: DatosAhora) => {
     clearTimeout(pendiente.current);

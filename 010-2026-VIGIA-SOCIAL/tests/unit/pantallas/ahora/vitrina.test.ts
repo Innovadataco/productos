@@ -123,3 +123,12 @@ describe("vitrina de «Ahora»", () => {
     expect(cancelar).toHaveBeenCalledWith(pendiente);
   });
 });
+
+test("la vitrina puede simular que llega una alerta, para probarla con la esfera en pausa", () => {
+  abrir("calma");
+  expect(dice()).toContain("En calma");
+
+  act(() => void window.dispatchEvent(new Event("vitrina:llega-alerta")));
+
+  expect(dice()).toContain("En alerta");
+});

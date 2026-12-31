@@ -3,7 +3,7 @@
  * VIGIA_VITRINA=1 VIGIA_PUERTO=5012 npx playwright test tests/e2e/pantallas/ahora.spec.ts
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { NOMBRES_ESCENARIO, type NombreEscenario } from "../../../src/app/vitrina/ejemplos.ficticio";
 
 const CELULAR = { width: 375, height: 812 };
@@ -13,10 +13,9 @@ const ESCRITORIO = { width: 1280, height: 800 };
 const AL_200_DE_ESCRITORIO = { width: 640, height: 400 };
 const HORIZONTAL = { width: 812, height: 375 };
 const TOQUE_MINIMO = 44;
-/** Márgenes de la columna: la esquina reservada para el botón de pausa empieza ahí. */
-const MARGEN_LATERAL = 20;
-const MARGEN_SUPERIOR = 12;
-/** Cuántas cosas se tocan en cada estado: opciones, «Intentar otra vez» y «Enviar», más el campo. */
+/** Lo más que puede ocupar la cabecera: la franja del botón, con sus márgenes. */
+const ALTO_DE_LA_CABECERA = 60;
+/** Cuántas cosas se tocan en cada estado, sin el botón de pausa: opciones, «Intentar otra vez», «Enviar» y el campo. */
 const CONTROLES: Readonly<Record<NombreEscenario, number>> = {
   calma: 4,
   alerta: 5,
@@ -101,19 +100,25 @@ function sobreLosPuntos(page: Page) {
   });
 }
 
-/** Lo que pisa la esquina superior derecha de 44 px, reservada para el botón de pausa. */
-function enLaEsquina(page: Page) {
-  return page.evaluate(
-    ({ lado, derecha, arriba }) => {
-      const x1 = document.documentElement.clientWidth - derecha;
-      const [x0, y0, y1] = [x1 - lado, arriba, arriba + lado];
-      return [...document.querySelectorAll("main *:not(canvas, main > div)")]
-        .map((e) => ({ e, c: e.getBoundingClientRect() }))
-        .filter(({ c }) => c.width > 1 && c.right > x0 && c.left < x1 && c.bottom > y0 && c.top < y1)
-        .map(({ e }) => `${e.tagName} ${e.textContent?.slice(0, 40)}`);
-    },
-    { lado: TOQUE_MINIMO, derecha: MARGEN_LATERAL, arriba: MARGEN_SUPERIOR },
-  );
+const pausa = (page: Page) => page.locator("button[data-pausa]");
+const desplazable = (page: Page) => page.locator("[data-desplazable]");
+const caja = async (objetivo: Locator) => (await objetivo.boundingBox())!;
+
+/** Lo visible que queda debajo del botón de pausa, recortado al área que se desplaza. Debe salir vacío. */
+function tapados(page: Page) {
+  return page.evaluate(() => {
+    const boton = document.querySelector("button[data-pausa]")!.getBoundingClientRect();
+    return [...document.querySelectorAll("main :is(h1, p, button:not([data-pausa]), input, [data-dice])")]
+      .filter((e) => {
+        const c = e.getBoundingClientRect();
+        const area = e.closest("[data-desplazable]")?.getBoundingClientRect();
+        const arriba = Math.max(c.top, area?.top ?? c.top);
+        const abajo = Math.min(c.bottom, area?.bottom ?? c.bottom);
+        const enAltura = arriba < Math.min(abajo, boton.bottom) && abajo > boton.top;
+        return c.width > 1 && enAltura && c.right > boton.left && c.left < boton.right;
+      })
+      .map((e) => `${e.tagName} ${e.textContent?.slice(0, 40)}`);
+  });
 }
 
 /** Que nada esté encima del elemento enfocado y que se vea entero. */
@@ -135,6 +140,7 @@ for (const pantalla of [CELULAR_ANGOSTO, AL_200_DE_ESCRITORIO, HORIZONTAL]) {
     await abrir(page, "error-pregunta");
     await page.addStyleTag({ content: SIN_AVISO_DE_DESARROLLO });
     const orden = [
+      pausa(page),
       boton(page, "Intentar otra vez"),
       boton(page, "¿Qué están pidiendo?"),
       boton(page, "¿Qué puedo decir?"),
@@ -164,6 +170,7 @@ test.describe("solo con teclado", () => {
   test("elegir una opción, escribir y enviar", async ({ page }) => {
     await abrir(page, "alerta");
 
+    await tabular(page, pausa(page));
     await tabular(page, boton(page, "¿Qué están pidiendo?"));
     await page.keyboard.press("Enter");
     await expect(vivo(page)).toBeFocused();
@@ -193,6 +200,7 @@ test.describe("solo con teclado", () => {
     test(`reintentar en ${estado}`, async ({ page }) => {
       await abrir(page, estado);
 
+      await tabular(page, pausa(page));
       await tabular(page, boton(page, "Intentar otra vez"));
       await page.keyboard.press("Enter");
 
@@ -211,7 +219,7 @@ for (const estado of NOMBRES_ESCENARIO) {
         await abrir(page, estado);
 
         const controles = page.locator("main :is(button, input, a, [tabindex='0'])");
-        await expect(controles).toHaveCount(CONTROLES[estado]);
+        await expect(controles).toHaveCount(CONTROLES[estado] + 1);
         for (const control of await controles.all()) {
           const caja = (await control.boundingBox())!;
           expect.soft(Math.min(caja.width, caja.height), await control.evaluate((e) => e.outerHTML)).toBeGreaterThanOrEqual(TOQUE_MINIMO);
@@ -226,7 +234,7 @@ for (const estado of NOMBRES_ESCENARIO) {
 
         expect(await cortados(page)).toEqual([]);
         // Lo de arriba se alcanza desplazando hasta el inicio, y lo último, hasta el final.
-        await page.locator("main").evaluate((e) => e.scrollTo(0, 0));
+        await desplazable(page).evaluate((e) => e.scrollTo(0, 0));
         await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
         if ((await campo(page).count()) === 0) return;
         const rotulo = page.locator("main label");
@@ -243,14 +251,29 @@ for (const estado of NOMBRES_ESCENARIO) {
       expect(await sobreLosPuntos(page)).toEqual([]);
     });
 
-    for (const pantalla of [CELULAR, CELULAR_ANGOSTO]) {
-      test(`a ${pantalla.width} px queda libre la esquina de arriba a la derecha`, async ({ page }) => {
+    for (const pantalla of [CELULAR, CELULAR_ANGOSTO, HORIZONTAL]) {
+      test(`a ${pantalla.width}x${pantalla.height} nada pasa bajo el botón de pausa, también al 200 % y desplazado`, async ({ page }) => {
         await page.setViewportSize(pantalla);
         await abrir(page, estado);
+        const antes = await caja(pausa(page));
+        expect(await tapados(page)).toEqual([]);
 
-        expect(await enLaEsquina(page)).toEqual([]);
+        await page.addStyleTag({ content: LETRA_AL_200 });
+
+        for (const lugar of [0, 0.3, 0.6, 1]) {
+          await desplazable(page).evaluate((e, f) => (e.scrollTop = (e.scrollHeight - e.clientHeight) * f), lugar);
+          expect(await tapados(page)).toEqual([]);
+          expect(await caja(pausa(page))).toEqual(antes);
+        }
       });
     }
+
+    test("a 375x812 todo cabe sin desplazar", async ({ page }) => {
+      await page.setViewportSize(CELULAR);
+      await abrir(page, estado);
+
+      expect(await desplazable(page).evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
+    });
 
     test("a 375x812 el texto empieza por debajo de la esfera", async ({ page }) => {
       await page.setViewportSize(CELULAR);
@@ -379,3 +402,101 @@ for (const [nombre, tamano] of [["375x812", CELULAR], ["320 al 200 %", CELULAR_A
     expect(await letra("actualizando")).toBe(await letra("alerta"));
   });
 }
+
+for (const pantalla of [CELULAR, ESCRITORIO]) {
+  test(`a ${pantalla.width}x${pantalla.height} el botón está donde en las pantallas de entrada y el título a su lado`, async ({ page }) => {
+    await page.setViewportSize(pantalla);
+    await page.goto("/vitrina/entrada?estado=entrar");
+    const enEntrada = await caja(pausa(page));
+
+    await abrir(page, "alerta");
+
+    const boton = await caja(pausa(page));
+    expect(boton).toEqual(enEntrada);
+    const titulo = await caja(page.getByRole("heading", { level: 1 }));
+    expect(titulo.y + titulo.height / 2).toBe(boton.y + boton.height / 2);
+    expect(titulo.x + titulo.width).toBeLessThan(boton.x);
+    expect((await caja(page.locator("main header"))).height).toBeLessThanOrEqual(ALTO_DE_LA_CABECERA);
+  });
+}
+
+for (const [caso, medios] of [
+  ["«reducir movimiento»", { reducedMotion: "reduce" }],
+  ["colores forzados", { forcedColors: "active" }],
+] as const) {
+  test(`con ${caso} no hay botón y el título queda en su sitio`, async ({ page }) => {
+    await page.emulateMedia(medios);
+    await page.goto("/vitrina?estado=alerta");
+    await expect(boton(page, "Enviar")).toBeEnabled();
+
+    await expect(pausa(page)).toBeHidden();
+    const titulo = await caja(page.getByRole("heading", { level: 1 }));
+    expect([titulo.x, titulo.y, titulo.height]).toEqual([20, 8, 44]);
+    expect((await caja(page.locator("main header"))).height).toBe(ALTO_DE_LA_CABECERA);
+  });
+}
+
+/** Lo que hay pintado. Con la esfera quieta no cambia entre lecturas. */
+const pintado = (page: Page) => page.locator("main canvas").evaluate((e) => (e as HTMLCanvasElement).toDataURL());
+
+/** Cuánto rojo y cuánto azul tiene lo pintado, en promedio. */
+function tono(page: Page) {
+  return page.locator("main canvas").evaluate((e) => {
+    const lienzo = e as HTMLCanvasElement;
+    const { data } = lienzo.getContext("2d")!.getImageData(0, 0, lienzo.width, lienzo.height);
+    let [rojo, azul] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      rojo += data[i]! * data[i + 3]!;
+      azul += data[i + 2]! * data[i + 3]!;
+    }
+    return { rojo, azul };
+  });
+}
+
+async function quietoDurante(page: Page, ms: number) {
+  const antes = await pintado(page);
+  await page.waitForTimeout(ms);
+  expect(await pintado(page)).toBe(antes);
+  return antes;
+}
+
+test("pausar detiene la esfera, reanudar la retoma y ni lo escrito ni el foco se pierden", async ({ page }) => {
+  await abrir(page, "calma");
+  await campo(page).fill("A medio escribir");
+  await pausa(page).focus();
+
+  await page.keyboard.press("Enter");
+
+  await expect(pausa(page)).toHaveAccessibleName("Reanudar animación");
+  await expect(pausa(page)).toBeFocused();
+  await expect(campo(page)).toHaveValue("A medio escribir");
+  const quieta = await quietoDurante(page, 700);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => pintado(page)).not.toBe(quieta);
+});
+
+test("pausada, una alerta que llega cambia el color de la esfera, y la pausa sigue", async ({ page }) => {
+  await abrir(page, "calma");
+  await page.waitForTimeout(1000);
+  await pausa(page).click();
+  await quietoDurante(page, 300);
+  const calma = await tono(page);
+  expect(calma.azul).toBeGreaterThan(calma.rojo);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("vitrina:llega-alerta")));
+
+  await expect(vivo(page)).toContainText("En alerta");
+  await expect.poll(async () => (await tono(page)).rojo - (await tono(page)).azul).toBeGreaterThan(0);
+  await quietoDurante(page, 700);
+  await expect(pausa(page)).toHaveAccessibleName("Reanudar animación");
+});
+
+test("la pausa no se guarda en el navegador: al recargar, la esfera vuelve a moverse", async ({ page }) => {
+  await abrir(page, "calma");
+  await pausa(page).click();
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ""]);
+
+  await abrir(page, "calma");
+
+  await expect(pausa(page)).toHaveAccessibleName("Pausar animación");
+});
