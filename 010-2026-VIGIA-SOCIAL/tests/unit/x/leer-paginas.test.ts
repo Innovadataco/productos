@@ -79,7 +79,8 @@ describe("paginación", () => {
     const { entregadas, error } = await hastaFallar(menciones(x.lector, "7"));
     expect(error).toBeInstanceOf(ErrorXRespuestaInvalida);
     expect(entregadas).toHaveLength(1);
-    expect(x.resumen()).toEqual([5_000, 5_000]);
+    // Lo que el lector rechaza no se confirma por debajo de lo reservado: la segunda queda dudosa entera.
+    expect(x.resumen()).toEqual([5_000, "dudosa:500000"]);
   });
 
   test("quien abandona no deja reserva abierta ni provoca más envíos", async () => {

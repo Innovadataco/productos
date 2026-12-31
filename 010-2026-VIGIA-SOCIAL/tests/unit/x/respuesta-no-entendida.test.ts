@@ -25,6 +25,7 @@ describe("M3 · cuerpos inesperados", () => {
     ["publicaciones incluidas que no son lista", { data: [], includes: { tweets: "x" } }],
     ["posts incluidos que no son lista", { data: [], includes: { posts: {} } }],
     ["includes que no es un objeto", { data: [], includes: "x" }],
+    ["data vacía sin meta", { data: [] }],
   ])("%s queda dudoso con el peor caso", async (_nombre, cuerpo) => {
     expect(await leer(cuerpo)).toEqual(["dudosa:25000"]);
   });
@@ -32,7 +33,7 @@ describe("M3 · cuerpos inesperados", () => {
   test.each([
     ["página vacía", { meta: { result_count: 0 } }, 0],
     ["data vacía", { data: [], meta: { result_count: 0 } }, 0],
-    ["data sin cuenta de resultados", { data: [{ id: "1" }] }, 5_000],
+    ["data sin cuenta de resultados", { data: [{ id: "1" }], meta: {} }, 5_000],
     ["con incluidos en listas", { data: [{ id: "1" }], includes: { users: [{ id: "9" }] }, meta: { result_count: 1 } }, 15_000],
   ])("%s cuesta %s", async (_nombre, cuerpo, costo) => {
     expect(await leer(cuerpo)).toEqual([costo]);
@@ -41,6 +42,9 @@ describe("M3 · cuerpos inesperados", () => {
   test.each([
     ["una lista", { data: [usuario] }],
     ["vacío y sin data", { meta: { result_count: 0 } }],
+    ["data vacía", { data: {} }],
+    ["otra cosa dentro de data", { data: { items: [usuario] } }],
+    ["username que no es texto", { data: { ...usuario, username: 5 } }],
   ])("en una lectura de un usuario, %s queda dudoso", async (_nombre, cuerpo) => {
     const m = montarLector([{ cuerpo }]);
     await quienEntro(m.lector).catch(() => {});
@@ -51,5 +55,49 @@ describe("M3 · cuerpos inesperados", () => {
     const m = montarLector([{ cuerpo: { data: usuario } }]);
     await quienEntro(m.lector);
     expect(m.resumen()).toEqual([10_000]);
+  });
+});
+
+/** Lo que el lector rechaza no se confirma nunca por debajo de lo reservado. */
+describe("M3 · equivalencia con el lector de verdad", () => {
+  const cuerpos: unknown[] = [
+    null,
+    "x",
+    5,
+    [],
+    {},
+    { data: [] },
+    { data: {} },
+    { data: { items: [1] } },
+    { data: "x", meta: {} },
+    { data: [], meta: "x" },
+    { data: [], meta: { next_token: "" } },
+    { data: [], meta: { next_token: 5 } },
+    { data: [{ id: "1" }], meta: { result_count: 1, next_token: "t".repeat(2_049) } },
+    { meta: {} },
+    { meta: { result_count: 0 } },
+    { data: [], meta: { result_count: 0 } },
+    { errors: [{ title: "x" }] },
+    { data: { username: "x" } },
+    { data: { id: "200", name: "x" } },
+    { data: usuario },
+  ];
+  const lecturas = {
+    menciones: (m: ReturnType<typeof montarLector>) => menciones(m.lector, "7", { porPagina: 5 }).next(),
+    quienEntro: (m: ReturnType<typeof montarLector>) => quienEntro(m.lector),
+  };
+  const casos = Object.entries(lecturas).flatMap(([nombre, leer]) =>
+    cuerpos.map((cuerpo) => [nombre, JSON.stringify(cuerpo).slice(0, 60), cuerpo, leer] as const),
+  );
+
+  test.each(casos)("%s con %s", async (_nombre, _texto, cuerpo, leer) => {
+    const m = montarLector([{ cuerpo }]);
+    const rechazado = await leer(m).then(
+      () => false,
+      () => true,
+    );
+    const [apunte] = m.apuntes;
+    const contado = apunte!.estado === "confirmada" ? apunte!.costo! : apunte!.peorCaso;
+    if (rechazado) expect(contado).toBeGreaterThanOrEqual(apunte!.peorCaso);
   });
 });

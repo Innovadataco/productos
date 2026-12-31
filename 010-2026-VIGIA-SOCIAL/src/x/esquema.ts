@@ -285,7 +285,10 @@ function incluidosContables(incluidos: unknown): boolean {
 export function seSabeCuanto(cuerpo: unknown, forma: FormaDeLectura): boolean {
   if (!incluidosContables(campo(cuerpo, "includes"))) return false;
   const datos = campo(cuerpo, "data");
-  if (forma === "usuario") return esObjeto(datos);
+  // Con `username` `contarRecibidos` lo cobra como usuario; sin él no se sabe qué se entregó.
+  if (forma === "usuario") return typeof campo(datos, "username") === "string";
+  // Lo que el lector de páginas rechaza no se confirma: se pregunta a él mismo para que no se separen.
+  if (!leerPagina(cuerpo, { conCifras: false, conAutor: false }).valida) return false;
   const cuantos = campo(campo(cuerpo, "meta"), "result_count");
   if (datos === undefined) return cuantos === 0;
   return Array.isArray(datos) && (cuantos === undefined || cuantos === datos.length);
