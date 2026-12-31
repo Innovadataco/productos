@@ -22,6 +22,8 @@ export const NOMBRE_BARRA = "Partes";
 export const PARTE_AHORA = "Ahora";
 export const ACTUALIZANDO = "Estoy actualizando la información.";
 export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
+/** Antepuesto a una frase que ya no se pudo confirmar. */
+export const LO_ULTIMO = "Esto es lo último que supe.";
 export const NOMBRE_DICE = "Lo que dice Vigía";
 export const SALIR = "Salir";
 export const SALIENDO = "Saliendo";

@@ -1,5 +1,5 @@
 /** Las rutas de «Ahora» y la de salir, desde el navegador. Ninguna respuesta se cree sin mirar su forma. */
-import type { RespuestaAhora } from "../../pantallas/contrato/ahora";
+import type { LecturaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
 import type { CargaAhora } from "./cuerpos";
 
 /** La base corta a los 15 s. */
@@ -23,15 +23,22 @@ const FUERA = { tipo: "fuera" } as const;
 const esObjeto = (valor: unknown): valor is Objeto => typeof valor === "object" && valor !== null && !Array.isArray(valor);
 const conTexto = (valor: unknown): valor is Objeto => esObjeto(valor) && typeof valor.id === "string" && typeof valor.texto === "string";
 
+const NIVELES: ReadonlySet<unknown> = new Set(["calma", "alerta", null]);
+const LECTURAS: Readonly<Record<LecturaAhora["tipo"], true>> = {
+  al_dia: true, atrasada: true, en_pausa: true, primera_lectura: true, sin_conectar: true,
+};
+const esLectura = (valor: unknown): boolean =>
+  esObjeto(valor) && typeof valor.tipo === "string" && Object.hasOwn(LECTURAS, valor.tipo);
+
 /** Lo que la pantalla lee sin preguntar: si falta, es otra versión del servidor o no contestó él. */
 function esCarga(valor: unknown): valor is CargaAhora {
   if (!esObjeto(valor)) return false;
-  if (valor.tipo === "sin_datos") return esObjeto(valor.lectura) && typeof valor.lectura.tipo === "string";
+  if (valor.tipo === "sin_datos") return esLectura(valor.lectura);
   if (valor.tipo !== "datos" || !esObjeto(valor.datos)) return false;
   const { mensaje, horas, lectura, pendientes } = valor.datos;
   return (
-    conTexto(mensaje) && Array.isArray(mensaje.opciones) && mensaje.opciones.every(conTexto) &&
-    Array.isArray(horas) && esObjeto(lectura) && typeof lectura.tipo === "string" && esObjeto(pendientes)
+    conTexto(mensaje) && NIVELES.has(mensaje.nivel) && Array.isArray(mensaje.opciones) && mensaje.opciones.every(conTexto) &&
+    Array.isArray(horas) && esLectura(lectura) && esObjeto(pendientes)
   );
 }
 

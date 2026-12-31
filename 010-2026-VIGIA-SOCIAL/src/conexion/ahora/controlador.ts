@@ -3,9 +3,10 @@
  * visibilidad. Con 401, o al salir, los datos se sueltan antes de cualquier otra cosa.
  */
 import type { DatosAhora, EstadoAhora, PreguntaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
+import { LO_ULTIMO } from "../../pantallas/ahora/textos";
 import type { Reloj, Visibilidad } from "../../pantallas/entrada/puertos";
 import type { CargaAhora } from "./cuerpos";
-import type { ServicioAhora } from "./servicio";
+import { PLAZO_MS, type ServicioAhora } from "./servicio";
 
 export const CADA_MS = 60_000;
 /** Sin noticias del servidor, «En calma» deja de poder sostenerse a los 5 minutos y la alerta a los 60. */
@@ -49,20 +50,28 @@ const respuestaDe = (estado: EstadoAhora) => ("respuesta" in estado ? estado.res
 const conPregunta = (estado: EstadoAhora) =>
   estado.tipo === "pensando" || (estado.tipo === "error" && estado.operacion === "preguntar") ? estado : null;
 
-/** Lo último que se supo, sin el nivel que ya no se puede sostener. */
-function envejecer(datos: DatosAhora, sinNoticias: number): DatosAhora {
-  const tope = datos.mensaje.nivel === "alerta" ? ALERTA_SIN_NOTICIAS_MS : CALMA_SIN_NOTICIAS_MS;
-  if (datos.mensaje.nivel === null || sinNoticias < tope) return datos;
-  return { ...datos, mensaje: { ...datos.mensaje, nivel: null } };
+/** Lo último que se supo, sin el nivel que ya no se puede sostener y sin contar como de ahora lo que dice la frase. */
+export function envejecer(datos: DatosAhora, sinNoticias: number): DatosAhora {
+  const { mensaje } = datos;
+  const tope = mensaje.nivel === "alerta" ? ALERTA_SIN_NOTICIAS_MS : CALMA_SIN_NOTICIAS_MS;
+  if (sinNoticias < tope || mensaje.texto.startsWith(LO_ULTIMO)) return datos;
+  return { ...datos, mensaje: { ...mensaje, nivel: null, texto: `${LO_ULTIMO} ${mensaje.texto}` } };
 }
+
+/** El mismo estado con otros datos, si los tiene. */
+const conDatos = (estado: EstadoAhora, datos: DatosAhora): EstadoAhora =>
+  datosDe(estado) === undefined || datosDe(estado) === datos ? estado : ({ ...estado, datos } as EstadoAhora);
 
 export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosAhora, inicial: CargaAhora | null): ControladorAhora {
   let situacion: Situacion = { tipo: "dentro", estado: estadoInicial(inicial), saliendo: false, noSalio: false };
+  /** De cuándo son los datos a la vista: cuando se pidieron, no cuando llegaron. */
   let ultimaNoticia = reloj.ahora();
   let cancelar = () => {};
-  let cargando = false;
-  /** Sube con cada pregunta: una recarga pedida antes trae cifras más viejas que la respuesta. */
-  let turno = 0;
+  /** La carga en curso. Una abandonada ya no cambia nada, salvo que diga que no hay sesión. */
+  let enCurso: { readonly orden: number; readonly desde: number } | null = null;
+  /** Los pedidos se numeran al salir: uno anterior al último aplicado trae cifras más viejas. */
+  let ordenes = 0;
+  let aplicado = 0;
   let activo = false;
   const oyentes = new Set<() => void>();
 
@@ -78,15 +87,18 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     poner({ tipo: "fuera" });
   };
 
-  const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) => {
-    const enCurso = conPregunta(estado);
-    if (enCurso) return carga.tipo === "datos" ? { ...enCurso, datos: carga.datos } : estado;
-    return listo(carga, respuestaDe(estado));
+  const alDia = (datos: DatosAhora) => envejecer(datos, reloj.ahora() - ultimaNoticia);
+  const aplicar = (orden: number, desde: number) => {
+    aplicado = orden;
+    ultimaNoticia = desde;
   };
+
+  const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) =>
+    conPregunta(estado) && carga.tipo === "datos" ? conDatos(estado, carga.datos) : listo(carga, respuestaDe(estado));
   const alCargarMal = (estado: EstadoAhora, pedida: boolean): EstadoAhora => {
     const antes = datosDe(estado);
-    const datos = antes && envejecer(antes, reloj.ahora() - ultimaNoticia);
-    if (conPregunta(estado)) return datos && datos !== antes ? ({ ...estado, datos } as EstadoAhora) : estado;
+    const datos = antes && alDia(antes);
+    if (datos && conPregunta(estado)) return conDatos(estado, datos);
     // El mismo fallo de fondo no se vuelve a anunciar. El que se pidió, sí.
     if (!pedida && estado.tipo === "error" && datos === antes) return estado;
     const respuesta = respuestaDe(estado);
@@ -94,21 +106,25 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
   };
 
   async function cargar(): Promise<void> {
-    if (cargando || situacion.tipo === "fuera") return;
-    cargando = true;
+    if (enCurso || situacion.tipo === "fuera") return;
+    const mia = { orden: (ordenes += 1), desde: reloj.ahora() };
+    enCurso = mia;
     cancelar();
-    const mio = turno;
     const traida = await servicio.cargar();
-    cargando = false;
     if (situacion.tipo !== "dentro") return;
     if (traida.tipo === "fuera") return alQuedarFuera();
+    if (enCurso !== mia) return;
+    enCurso = null;
     const { estado } = situacion;
     const pedida = estado.tipo === "cargando";
-    if (traida.tipo === "fallo") ponerEstado(alCargarMal(estado, pedida));
-    else if (mio === turno) {
-      ultimaNoticia = reloj.ahora();
+    // Ya se aplicó algo más nuevo: ni su contenido ni su fallo dicen nada. Si la persona lo pidió, se pide otra vez.
+    if (mia.orden < aplicado) {
+      if (pedida) return cargar();
+    } else if (traida.tipo === "fallo") ponerEstado(alCargarMal(estado, pedida));
+    else {
+      aplicar(mia.orden, mia.desde);
       ponerEstado(alCargarBien(estado, traida.carga));
-    } else if (pedida) return cargar();
+    }
     programar();
   }
 
@@ -120,24 +136,36 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
   function alCambiarVisibilidad(): void {
     if (!visibilidad.visible()) return cancelar();
     if (situacion.tipo === "fuera") return;
+    const { estado } = situacion;
+    const datos = datosDe(estado);
     // Tras una ausencia larga la sesión ya venció o está por vencer: primero se pregunta, después se enseña.
-    if (reloj.ahora() - ultimaNoticia >= AUSENCIA_MS && !conPregunta(situacion.estado)) ponerEstado({ tipo: "cargando" });
+    if (reloj.ahora() - ultimaNoticia >= AUSENCIA_MS) ponerEstado({ tipo: "cargando" });
+    else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
+    // Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento.
+    if (enCurso && reloj.ahora() - enCurso.desde > PLAZO_MS) enCurso = null;
     void cargar();
   }
 
   async function preguntar(pregunta: PreguntaAhora): Promise<void> {
     const datos = situacion.tipo === "dentro" ? datosDe(situacion.estado) : undefined;
     if (!datos) return;
-    ponerEstado({ tipo: "pensando", pregunta, datos });
+    const orden = (ordenes += 1);
+    const desde = reloj.ahora();
+    ponerEstado({ tipo: "pensando", pregunta, datos: alDia(datos) });
     // Una pregunta escrita no se contesta en esta entrega: ni se manda.
     const traida = pregunta.origen === "opcion" ? await servicio.preguntar(pregunta.opcionId) : ({ tipo: "fallo" } as const);
     if (situacion.tipo !== "dentro") return;
     if (traida.tipo === "fuera") return alQuedarFuera();
+    // Contestó por antes de una ausencia larga: lo que vale es la carga que ya va en camino.
+    if (reloj.ahora() - desde >= AUSENCIA_MS) return;
+    const actuales = datosDe(situacion.estado);
     if (traida.tipo === "fallo") {
-      return ponerEstado({ tipo: "error", operacion: "preguntar", pregunta, datos: datosDe(situacion.estado) ?? datos });
+      // Sin datos a la vista no hay dónde contarlo: siguen «cargando» o «sin datos».
+      return actuales && ponerEstado({ tipo: "error", operacion: "preguntar", pregunta, datos: alDia(actuales) });
     }
-    turno += 1;
-    ultimaNoticia = reloj.ahora();
+    // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta.
+    if (orden < aplicado) return actuales && ponerEstado({ tipo: "listo", datos: alDia(actuales), respuesta: traida.respuesta });
+    aplicar(orden, desde);
     ponerEstado(listo(traida.carga, traida.respuesta));
   }
 

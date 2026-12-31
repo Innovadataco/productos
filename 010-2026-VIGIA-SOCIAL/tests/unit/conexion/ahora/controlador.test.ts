@@ -5,7 +5,8 @@ import {
   ALERTA_SIN_NOTICIAS_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, type ControladorAhora,
 } from "@/conexion/ahora/controlador";
 import type { CargaAhora } from "@/conexion/ahora/cuerpos";
-import type { Contestada, ServicioAhora, Traida } from "@/conexion/ahora/servicio";
+import { PLAZO_MS, type Contestada, type ServicioAhora, type Traida } from "@/conexion/ahora/servicio";
+import { LO_ULTIMO } from "@/pantallas/ahora/textos";
 import type { EstadoAhora, RespuestaAhora } from "@/pantallas/contrato/ahora";
 
 const CALMA: CargaAhora = { tipo: "datos", datos: DATOS_CALMA };
@@ -283,6 +284,123 @@ describe("preguntar", () => {
 
     expect(pedidas).toEqual([]);
     expect(estado()).toMatchObject({ tipo: "error", operacion: "preguntar" });
+  });
+});
+
+describe("nada se afirma sin noticias", () => {
+  const mensaje = () => (estado() as Extract<EstadoAhora, { tipo: "listo" }>).datos.mensaje;
+  const SIN_SOSTENER = { nivel: null, texto: `${LO_ULTIMO} ${DATOS_CALMA.mensaje.texto}` };
+
+  test("al volver a los 5 minutos, «En calma» se quita antes de que conteste, y la frase dice que es lo último", async () => {
+    abrir(CALMA);
+    mostrar(false);
+    pasar(CALMA_SIN_NOTICIAS_MS);
+    mostrar(true);
+    expect(mensaje()).toMatchObject(SIN_SOSTENER);
+    // Otra vuelta no repite el aviso dentro de la frase.
+    mostrar(false);
+    mostrar(true);
+    expect(mensaje()).toMatchObject(SIN_SOSTENER);
+
+    await cargas.contestar(bien(CALMA));
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_CALMA });
+  });
+
+  test("una pregunta, contestada o no, tampoco sostiene un nivel viejo", async () => {
+    abrir(CALMA);
+    ahora += CALMA_SIN_NOTICIAS_MS;
+    control.preguntar(OPCION);
+    expect(mensaje()).toMatchObject(SIN_SOSTENER);
+
+    await preguntas.contestar(FALLO);
+    expect(estado()).toMatchObject({ tipo: "error", operacion: "preguntar", datos: { mensaje: SIN_SOSTENER } });
+  });
+
+  test.each([
+    ["pensando", async () => undefined],
+    ["fallida", async () => preguntas.contestar(FALLO)],
+  ])("tras media hora se borra también con una pregunta %s", async (_, seguir) => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    await seguir();
+    mostrar(false);
+    pasar(AUSENCIA_MS);
+    mostrar(true);
+
+    expect(estado()).toEqual({ tipo: "cargando" });
+  });
+
+  test("la respuesta a una pregunta de antes de la ausencia no trae datos de vuelta", async () => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    mostrar(false);
+    pasar(AUSENCIA_MS);
+    mostrar(true);
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
+    expect(estado()).toEqual({ tipo: "cargando" });
+
+    await cargas.contestar(bien(ALERTA));
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+  });
+
+  test("una carga pedida antes de irse no vale al volver: se pide otra", async () => {
+    abrir(ALERTA);
+    pasar(CADA_MS);
+    mostrar(false);
+    pasar(PLAZO_MS + 1);
+    mostrar(true);
+    expect(cargas.cuantas()).toBe(2);
+
+    await cargas.contestar(bien(CALMA));
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+    await cargas.contestar(FUERA);
+    expect(control.situacion()).toEqual({ tipo: "fuera" });
+  });
+
+  test("los datos cuentan desde que se pidieron, no desde que llegaron", async () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    ahora += PLAZO_MS;
+    await cargas.contestar(bien(CALMA));
+    mostrar(false);
+    ahora += CALMA_SIN_NOTICIAS_MS - PLAZO_MS;
+    mostrar(true);
+
+    expect(mensaje().nivel).toBeNull();
+  });
+});
+
+describe("respuestas cruzadas", () => {
+  test("una pregunta que tarda no pisa la carga que salió después: solo agrega su respuesta", async () => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    pasar(CADA_MS);
+    await cargas.contestar(bien(ALERTA));
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
+
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA, respuesta: RESPUESTA });
+  });
+
+  test("el fallo de una carga anterior a la respuesta no se anuncia", async () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    control.preguntar(OPCION);
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: ALERTA });
+    await cargas.contestar(FALLO);
+
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA, respuesta: RESPUESTA });
+  });
+
+  test("si el servidor ya no tiene datos, se quitan aunque haya una pregunta", async () => {
+    const vacia: CargaAhora = { tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } };
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    pasar(CADA_MS);
+    await cargas.contestar(bien(vacia));
+    expect(estado()).toEqual(vacia);
+
+    await preguntas.contestar(FALLO);
+    expect(estado()).toEqual(vacia);
   });
 });
 

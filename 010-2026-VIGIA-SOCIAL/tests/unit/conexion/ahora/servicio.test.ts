@@ -53,6 +53,8 @@ describe.each(LLAMADAS)("%s", (_, llamar, bueno) => {
     ["sin carga", { ...bueno, carga: undefined }],
     ["carga de otra forma", { ...bueno, carga: { tipo: "datos", datos: { mensaje: { id: "m", texto: "x" } } } }],
     ["opciones sin texto", { ...bueno, carga: { tipo: "datos", datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, opciones: [{}] } } } }],
+    ["sin nivel", { ...bueno, carga: { tipo: "datos", datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, nivel: undefined } } } }],
+    ["lectura desconocida", { ...bueno, carga: { tipo: "sin_datos", lectura: { tipo: "toString" } } }],
     ["sin lectura", { ...bueno, carga: { tipo: "sin_datos" } }],
     ["no reconocida", { estado: "no_reconocida" }],
   ])("%s es un fallo, no una salida", async (_caso, cuerpo, codigo) => {

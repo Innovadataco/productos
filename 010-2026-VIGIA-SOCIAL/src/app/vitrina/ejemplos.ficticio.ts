@@ -1,4 +1,5 @@
 /** Datos INVENTADOS para la vitrina y las pruebas de la pantalla «Ahora». Ninguna cuenta ni cifra es real. */
+import { ALERTA_SIN_NOTICIAS_MS, envejecer } from "@/conexion/ahora/controlador";
 import type {
   DatosAhora,
   EstadoAhora,
@@ -272,7 +273,16 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "recarga-fallida-con-respuesta": { tipo: "error", operacion: "cargar", ...RESPONDIDA },
 };
 
+/** Sin noticias del servidor por más de una hora: la alerta ya no se sostiene. Al volver a la página, y tras fallar. */
+const NOMBRES_SIN_NOTICIAS = ["al-volver", "sin-noticias"] as const;
+type NombreSinNoticias = (typeof NOMBRES_SIN_NOTICIAS)[number];
+const VIEJOS = envejecer(DATOS_ALERTA, ALERTA_SIN_NOTICIAS_MS);
+const SIN_NOTICIAS: Readonly<Record<NombreSinNoticias, EstadoAhora>> = {
+  "al-volver": { tipo: "listo", datos: VIEJOS },
+  "sin-noticias": { tipo: "error", operacion: "cargar", datos: VIEJOS },
+};
+
 /** Todo lo que la vitrina sabe mostrar. */
-export type NombreVitrina = NombreEscenario | NombreCaso;
-export const NOMBRES_VITRINA: readonly NombreVitrina[] = [...NOMBRES_ESCENARIO, ...NOMBRES_CASO];
-export const VITRINA: Readonly<Record<NombreVitrina, EstadoAhora>> = { ...ESCENARIOS, ...CASOS_DEL_CONTRATO };
+export type NombreVitrina = NombreEscenario | NombreCaso | NombreSinNoticias;
+export const NOMBRES_VITRINA: readonly NombreVitrina[] = [...NOMBRES_ESCENARIO, ...NOMBRES_CASO, ...NOMBRES_SIN_NOTICIAS];
+export const VITRINA: Readonly<Record<NombreVitrina, EstadoAhora>> = { ...ESCENARIOS, ...CASOS_DEL_CONTRATO, ...SIN_NOTICIAS };

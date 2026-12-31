@@ -17,7 +17,8 @@ function pendientes({ pendientes: { sinAnalizar, porRevisar } }: DatosAhora): st
   const faltan = sinAnalizar
     ? `Me faltan ${sinAnalizar.cantidad} por analizar; la más vieja llegó a las ${sinAnalizar.desde.etiqueta}.`
     : "No me falta ninguna por analizar.";
-  return porRevisar > 0 ? `${faltan} ${porRevisar} esperan revisión de una persona.` : faltan;
+  if (porRevisar === 0) return faltan;
+  return `${faltan} ${porRevisar === 1 ? "1 espera" : `${porRevisar} esperan`} revisión de una persona.`;
 }
 
 function tema({ horas }: DatosAhora): string {
