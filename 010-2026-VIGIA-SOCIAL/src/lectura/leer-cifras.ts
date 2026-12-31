@@ -4,12 +4,14 @@
  */
 import type { ContadorGasto } from "@/x/contador";
 import { publicacionesPropias, type PaginaLeida } from "@/x/leer";
+import type { EstadoRelectura } from "./almacen";
 import { cifrasPropias } from "./armar-lote";
+import { hayAviso, rachaAlIntentar } from "./estado-extras";
 import { conRenovacion, crearLector, type DepsFuente } from "./leer-fuente";
 import { relecturasQueTocan, type SituacionRelectura } from "./relectura";
 import { sinFrenar } from "./sin-frenar";
 import type { Relectura } from "./tipos";
-import { DIA_MS, HORA_MS } from "./ventana";
+import { DIA_MS, diaUtc, HORA_MS } from "./ventana";
 
 type Hora = Extract<Relectura, { tipo: "hora" }>;
 type Diaria = Extract<Relectura, { tipo: "dia" }>;
@@ -20,9 +22,7 @@ interface Leido {
   readonly masVieja: Date | null;
 }
 
-interface Situacion extends SituacionRelectura {
-  readonly horaNoAntesDe: Date | null;
-}
+type Situacion = SituacionRelectura & EstadoRelectura;
 
 async function situacionDe(d: DepsFuente): Promise<Situacion> {
   const a = d.ajustes;
@@ -66,48 +66,80 @@ async function leerPaginas(d: DepsFuente, r: Relectura, contador: ContadorGasto)
   return leido;
 }
 
-/** Devuelve desde dónde quedó todo leído. */
-async function releerDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<Date | undefined> {
+/** `true` si algo quedó guardado o X no tiene más que dar. */
+async function releerDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<boolean> {
+  const previo = { intentoDia: s.dia, aciertoEn: s.diaAciertoEn, sinAciertoDesde: s.diaSinAciertoDesde };
   // Antes de llamar: falle o muera el proceso, no se vuelve a pedir ese día.
-  await d.almacen.guardarRelectura(d.turnoId, { dia: r.dia });
+  const diaSinAciertoDesde = rachaAlIntentar(previo, s.ahora);
+  await d.almacen.guardarRelectura(d.turnoId, { dia: r.dia, diaSinAciertoDesde });
   const { fin, masVieja } = await leerPaginas(d, r, contador);
-  if (fin === "x_no_da_mas") return r.desdeFecha;
-  if (masVieja === null) return undefined;
+  if (fin === "x_no_da_mas") return true;
+  if (masVieja === null) return false;
   const fuera = s.propias.filter((p) => p.creadaEn >= r.desdeFecha && p.creadaEn < masVieja).length;
   d.registro.error("publicaciones propias fuera de la relectura diaria", { fuera });
-  return masVieja;
+  return true;
 }
 
-async function releerHora(d: DepsFuente, r: Hora, contador: ContadorGasto): Promise<void> {
-  const espera = new Date(d.ahora().getTime() + d.ajustes.relecturaHoraEsperaMin * 60_000);
-  // Antes de llamar: si la llamada falla o el proceso muere, la espera ya está puesta.
-  await d.almacen.guardarRelectura(d.turnoId, { horaNoAntesDe: espera });
-  const { fin } = await leerPaginas(d, r, contador);
-  if (fin !== "x_no_da_mas") {
+/** Lo que se anota al acertar la de la hora: leyéndola ella, o porque la diaria la cubrió. */
+const horaAcertada = (d: DepsFuente, horaHasta: Date) => ({
+  horaHasta,
+  horaAciertoEn: d.ahora(),
+  horaSinAciertoDesde: null,
+});
+
+/**
+ * Con el aviso encendido casi siempre es la escritura la que falla: cada intento se paga y se pierde. Se baja a
+ * uno por día UTC y de una sola página.
+ */
+const enAviso = (s: Situacion): boolean =>
+  hayAviso({ intentoDia: s.horaDia, sinAciertoDesde: s.horaSinAciertoDesde }, s.ahora);
+
+async function anotarHora(d: DepsFuente, s: Situacion): Promise<void> {
+  const horaNoAntesDe = new Date(d.ahora().getTime() + d.ajustes.relecturaHoraEsperaMin * 60_000);
+  const previo = { intentoDia: s.horaDia, aciertoEn: s.horaAciertoEn, sinAciertoDesde: s.horaSinAciertoDesde };
+  // Antes de llamar: si la llamada falla o el proceso muere, la espera y la racha ya están puestas.
+  const horaSinAciertoDesde = rachaAlIntentar(previo, s.ahora);
+  await d.almacen.guardarRelectura(d.turnoId, { horaNoAntesDe, horaDia: diaUtc(s.ahora), horaSinAciertoDesde });
+}
+
+async function releerHora(d: DepsFuente, s: Situacion, r: Hora, contador: ContadorGasto): Promise<void> {
+  const reducida = enAviso(s);
+  if (reducida && s.horaDia === diaUtc(s.ahora)) return;
+  await anotarHora(d, s);
+  const { fin, masVieja } = await leerPaginas(d, reducida ? { ...r, topePaginas: 1 } : r, contador);
+  if (fin === "x_no_da_mas") {
+    return d.almacen.guardarRelectura(d.turnoId, { ...horaAcertada(d, r.horaHasta), horaNoAntesDe: null });
+  }
+  if (!reducida || masVieja === null) {
     d.registro.error("la relectura a la hora quedó cortada", { fin });
     return;
   }
-  await d.almacen.guardarRelectura(d.turnoId, { horaHasta: r.horaHasta, horaNoAntesDe: null });
+  // La escritura volvió a funcionar, pero falta leer. La espera sigue: así nunca se intenta más que sin aviso.
+  await d.almacen.guardarRelectura(d.turnoId, { horaAciertoEn: d.ahora(), horaSinAciertoDesde: null });
 }
 
-const horaDe = (s: Situacion, d: DepsFuente): Hora | undefined =>
+const horaDe = (s: SituacionRelectura, d: DepsFuente): Hora | undefined =>
   relecturasQueTocan(s, d.ajustes).find((r) => r.tipo === "hora");
 
+/** La diaria, si toca. Si falla, la de la hora sigue. */
+async function laDelDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<void> {
+  await sinFrenar(d, "las cifras del día", async () => {
+    if (!(await releerDia(d, s, r, contador))) return;
+    await d.almacen.guardarRelectura(d.turnoId, { diaAciertoEn: d.ahora(), diaSinAciertoDesde: null });
+  });
+}
+
 async function releer(d: DepsFuente, contador: ContadorGasto): Promise<void> {
-  const s = await situacionDe(d);
-  const diaria = relecturasQueTocan(s, d.ajustes).find((r) => r.tipo === "dia");
-  let cubiertasDesde: Date | undefined;
-  // La diaria primero, para no pedir a la hora lo que ella cubra. Si falla, la de la hora sigue.
-  if (diaria) {
-    await sinFrenar(d, "las cifras del día", async () => {
-      cubiertasDesde = await releerDia(d, s, diaria, contador);
-    });
-  }
-  const antes = horaDe(s, d);
-  const hora = horaDe({ ...s, cubiertasDesde }, d);
-  if (antes && !hora) return d.almacen.guardarRelectura(d.turnoId, { horaHasta: antes.horaHasta });
+  const previa = await situacionDe(d);
+  const diaria = relecturasQueTocan(previa, d.ajustes).find((r) => r.tipo === "dia");
+  // Primero la diaria: lo que guarde ya tiene cifra y la de la hora no lo pide, así que se vuelve a mirar.
+  if (diaria) await laDelDia(d, previa, diaria, contador);
+  const s = diaria ? await situacionDe(d) : previa;
+  const antes = horaDe(previa, d);
+  const hora = horaDe(s, d);
+  if (antes && !hora) return d.almacen.guardarRelectura(d.turnoId, horaAcertada(d, antes.horaHasta));
   if (!hora || (s.horaNoAntesDe !== null && s.ahora < s.horaNoAntesDe)) return;
-  await releerHora(d, hora, contador);
+  await releerHora(d, s, hora, contador);
 }
 
 export const leerCifras = (d: DepsFuente, contador: ContadorGasto): Promise<void> =>

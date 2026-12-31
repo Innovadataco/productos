@@ -58,14 +58,25 @@ export interface CifraSeguidores {
   readonly seguidores: number;
 }
 
-/** Los días son UTC (AAAA-MM-DD) y anotan el último intento, saliera bien o no. `horaHasta`, solo lo leído. */
+/**
+ * Los días son UTC (AAAA-MM-DD). `horaDia`, `dia` y `seguidoresDia` anotan el último intento, saliera bien o
+ * no; `*AciertoEn`, cuándo quedaron guardadas las cifras por última vez; `*SinAciertoDesde`, desde qué día van
+ * seguidos los intentos sin acierto. `horaHasta`, solo lo leído.
+ */
 export interface EstadoRelectura {
   /** Hasta qué creación llegó la relectura a la hora. */
   readonly horaHasta: Date | null;
   /** Espera propia de la relectura a la hora, aparte de la pausa: se pone antes de llamar. */
   readonly horaNoAntesDe: Date | null;
+  readonly horaDia: string | null;
+  readonly horaAciertoEn: Date | null;
+  readonly horaSinAciertoDesde: string | null;
   readonly dia: string | null;
+  readonly diaAciertoEn: Date | null;
+  readonly diaSinAciertoDesde: string | null;
   readonly seguidoresDia: string | null;
+  readonly seguidoresAciertoEn: Date | null;
+  readonly seguidoresSinAciertoDesde: string | null;
 }
 
 /** Solo cambia lo que trae. */
@@ -74,8 +85,16 @@ export interface LoteRelectura {
   readonly horaHasta?: Date;
   /** `null` la quita. */
   readonly horaNoAntesDe?: Date | null;
+  readonly horaDia?: string;
+  readonly horaAciertoEn?: Date;
+  /** `null` corta la racha, como en las otras dos. */
+  readonly horaSinAciertoDesde?: string | null;
   readonly dia?: string;
+  readonly diaAciertoEn?: Date;
+  readonly diaSinAciertoDesde?: string | null;
   readonly seguidoresDia?: string;
+  readonly seguidoresAciertoEn?: Date;
+  readonly seguidoresSinAciertoDesde?: string | null;
   readonly seguidores?: CifraSeguidores;
 }
 
@@ -121,7 +140,11 @@ export interface Almacen {
    */
   borrarVencido(maximo: number): Promise<Borradas>;
   leerRelectura(): Promise<EstadoRelectura>;
-  /** Las publicaciones propias creadas desde esa fecha, incluida. `leidaEn` la pone quien guarda, al insertar. */
+  /**
+   * Las publicaciones propias creadas desde esa fecha, incluida. `cifraEn` es la mayor hora de sus cifras
+   * guardadas, vinieran de la lectura normal o de una relectura (en la base, el mayor `leida_en` de
+   * `publicacion_cifras`): con ella se sabe qué falta, sin anotarlo aparte.
+   */
   propiasDesde(desde: Date): Promise<readonly FechasDePropia[]>;
   /**
    * Con el turno, como `guardarPagina`: todo o nada y lo renueva. No crea publicaciones ni toca las fuentes:
