@@ -37,9 +37,20 @@ function hacer(accion: Accion, acciones: AccionesEntrada): void {
       return acciones.onContinuar();
     case "reintentar":
       return acciones.onReintentar();
+    case "salir":
+      return acciones.onSalir();
     case "ir":
       return acciones.onIr(accion.destino);
   }
+}
+
+/** Siempre montado: el lector de pantalla solo oye lo que cambia dentro de una región que ya estaba. */
+function Aviso({ texto }: { readonly texto: string | null }) {
+  return (
+    <div role="status" className={estilos.oculto}>
+      {texto}
+    </div>
+  );
 }
 
 export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEntrada) {
@@ -64,6 +75,7 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
         quieta={pausada}
       />
       <BotonPausa pausada={pausada} onCambiar={setPausada} />
+      <Aviso texto={vista.aviso} />
       {/* Solo esto se desplaza: la franja del botón queda fuera y nada pasa por debajo. */}
       <div ref={area} className={estilos.desplazable} data-desplazable="">
         <div className={estilos.columna}>

@@ -29,6 +29,12 @@ const ESTADOS = {
   equipo_no_sirve: { tipo: "equipo_no_sirve" },
   sin_conexion: { tipo: "sin_conexion", ...sinEspera },
   dentro: { tipo: "dentro" },
+  enlace_sin_codigo: { tipo: "enlace_sin_codigo" },
+  no_responde: { tipo: "no_responde", ...sinEspera },
+  ya_registrado: { tipo: "ya_registrado", ...sinEspera },
+  sin_cliente: { tipo: "sin_cliente", ...sinEspera },
+  varios_clientes: { tipo: "varios_clientes", ...sinEspera },
+  registro_incierto: { tipo: "registro_incierto", ...sinEspera },
 } as const satisfies Readonly<Record<EstadoEntrada["tipo"], EstadoEntrada>>;
 
 export const VARIANTES: readonly { readonly nombre: string; readonly parametros: Parametros }[] = [
@@ -48,9 +54,9 @@ function elegirEstado({ estado, motivo, leyendo }: Parametros): EstadoEntrada {
   return ESTADOS[nombre];
 }
 
-/** La espera solo existe en las pantallas que la tienen. */
-export const conEspera = (estado: EstadoEntrada): EstadoEntrada =>
-  "esperando" in estado ? { ...estado, esperando: true } : estado;
+/** La espera solo existe en las pantallas que la tienen. `ventanaAbierta`: el «equipo» está pidiendo la cara. */
+export const conEspera = (estado: EstadoEntrada, ventanaAbierta = false): EstadoEntrada =>
+  "esperando" in estado ? { ...estado, esperando: true, ...(ventanaAbierta && { ventanaAbierta }) } : estado;
 
 /** Ausente, desconocido o repetido (llega como arreglo): el valor por omisión. */
 export function elegirEscenario(parametros: Parametros): Escenario {

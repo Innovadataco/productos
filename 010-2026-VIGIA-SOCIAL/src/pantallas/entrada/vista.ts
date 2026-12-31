@@ -3,8 +3,10 @@ import type { TonoEsfera } from "../esfera/tipos";
 import type { DestinoEntrada, Equipo, EstadoEntrada } from "./contrato";
 import * as t from "./textos";
 
+type TipoDeAccion = "registrar" | "entrar" | "continuar" | "reintentar" | "salir";
+
 export type Accion =
-  | { readonly tipo: "registrar" | "entrar" | "continuar" | "reintentar" }
+  | { readonly tipo: TipoDeAccion }
   | { readonly tipo: "ir"; readonly destino: DestinoEntrada };
 
 export interface Boton {
@@ -20,11 +22,13 @@ export interface Vista {
   readonly tono: TonoEsfera;
   readonly recogida: boolean;
   readonly esperando: boolean;
+  /** Texto oculto: solo con la ventana del sistema abierta. */
+  readonly aviso: string | null;
 }
 
 type Contenido = Pick<Vista, "titulo" | "texto" | "botones"> & Partial<Pick<Vista, "tono" | "recogida">>;
 
-const boton = (nombre: string, tipo: "registrar" | "entrar" | "continuar" | "reintentar"): Boton => ({
+const boton = (nombre: string, tipo: TipoDeAccion): Boton => ({
   nombre,
   accion: { tipo },
 });
@@ -76,6 +80,27 @@ function delRegistro(
   }
 }
 
+type DelServidor = "no_responde" | "ya_registrado" | "sin_cliente" | "varios_clientes" | "registro_incierto";
+
+/** Lo que dice el servidor, o su silencio. */
+function delServidor(tipo: DelServidor, equipo: Equipo): Contenido {
+  const tono = "orienta";
+  const entrar = [boton(t.BOTONES.entrar(equipo), "entrar")];
+  const salir = [boton(t.BOTONES.salir, "salir")];
+  switch (tipo) {
+    case "no_responde":
+      return { ...t.NO_RESPONDE, botones: [boton(t.BOTONES.reintentar, "reintentar")], tono };
+    case "ya_registrado":
+      return { titulo: t.YA_REGISTRADO.titulo(equipo), texto: t.YA_REGISTRADO.texto, botones: entrar, tono };
+    case "sin_cliente":
+      return { ...t.SIN_CLIENTE, botones: salir, tono };
+    case "varios_clientes":
+      return { ...t.VARIOS_CLIENTES, botones: salir, tono };
+    case "registro_incierto":
+      return { titulo: t.REGISTRO_INCIERTO.titulo, texto: t.REGISTRO_INCIERTO.texto(equipo), botones: entrar, tono };
+  }
+}
+
 function contenido(estado: EstadoEntrada, equipo: Equipo): Contenido {
   const conCara = boton(t.BOTONES.entrar(equipo), "entrar");
   switch (estado.tipo) {
@@ -85,6 +110,14 @@ function contenido(estado: EstadoEntrada, equipo: Equipo): Contenido {
     case "registro_fallido":
     case "enlace_no_sirve":
       return delRegistro(estado.tipo, equipo);
+    case "no_responde":
+    case "ya_registrado":
+    case "sin_cliente":
+    case "varios_clientes":
+    case "registro_incierto":
+      return delServidor(estado.tipo, equipo);
+    case "enlace_sin_codigo":
+      return { ...t.ENLACE_SIN_CODIGO, texto: null, botones: [], tono: "orienta" };
     case "entrar":
       return { ...t.ENTRAR, texto: null, botones: [conCara, ir(t.BOTONES.perdi, "celular_perdido")] };
     case "entrada_fallida":
@@ -121,5 +154,7 @@ function estadoSinVista(estado: never): never {
 
 export function calcularVista(estado: EstadoEntrada, equipo: Equipo): Vista {
   const esperando = "esperando" in estado && estado.esperando;
-  return { tono: "reposo", recogida: false, ...contenido(estado, equipo), esperando };
+  const conVentana = esperando && "ventanaAbierta" in estado && estado.ventanaAbierta === true;
+  const aviso = conVentana ? t.ESPERANDO_EQUIPO : null;
+  return { tono: "reposo", recogida: false, ...contenido(estado, equipo), esperando, aviso };
 }

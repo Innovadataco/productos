@@ -53,16 +53,16 @@ describe("parámetros de la dirección", () => {
     expect(elegirEscenario({ estado: "celular_perdido", espera: "1" }).estado).toEqual({ tipo: "celular_perdido" });
   });
 
-  test.each(["registrado", "sin_conexion"])("espera=1 deja ver la espera de %s", (estado) => {
+  test.each(["registrado", "sin_conexion", "no_responde", "ya_registrado", "sin_cliente", "varios_clientes", "registro_incierto"])("espera=1 deja ver la espera de %s", (estado) => {
     expect(elegirEscenario({ estado, espera: "1" }).estado).toEqual({ tipo: estado, esperando: true });
   });
 
   test("hay una variante por cada pantalla y por cada caso de la sesión cerrada", () => {
     const vistas = VARIANTES.map((v) => elegirEscenario(v.parametros).estado);
 
-    expect(new Set(vistas.map((e) => e.tipo)).size).toBe(12);
+    expect(new Set(vistas.map((e) => e.tipo)).size).toBe(18);
     expect(new Set(vistas.map((e) => JSON.stringify(e))).size).toBe(VARIANTES.length);
-    expect(VARIANTES).toHaveLength(14);
+    expect(VARIANTES).toHaveLength(20);
   });
 });
 
@@ -105,6 +105,11 @@ describe("simulación", () => {
     ["registrado", "Entrar", undefined, "Es usted. Un momento."],
     ["sin_conexion", "Intentar de nuevo", undefined, "Soy Vigía. Cuido lo que dicen de usted."],
     ["sin_conexion", "Intentar de nuevo", "falla", "No tengo conexión."],
+    ["no_responde", "Intentar de nuevo", undefined, "Soy Vigía. Cuido lo que dicen de usted."],
+    ["ya_registrado", "Entrar con mi cara o huella", undefined, "Es usted. Un momento."],
+    ["registro_incierto", "Entrar con mi cara o huella", undefined, "Es usted. Un momento."],
+    ["sin_cliente", "Salir", undefined, "Soy Vigía. Cuido lo que dicen de usted."],
+    ["varios_clientes", "Salir", undefined, "Soy Vigía. Cuido lo que dicen de usted."],
   ])("%s · %s (%s) pasa por la espera y llega a «%s»", (estado, nombre, resultado, final) => {
     abrir({ estado, resultado });
     const antes = titulo();
@@ -115,6 +120,20 @@ describe("simulación", () => {
 
     esperar(1);
     expect(titulo()).toBe(final);
+  });
+
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+
+  test.each([
+    ["primera", "Registrar este celular", "Esperando a su equipo."],
+    ["entrar", "Entrar con mi cara o huella", "Esperando a su equipo."],
+    ["sin_cliente", "Salir", ""],
+  ])("%s · %s: la espera se anuncia «%s»", (estado, nombre, dicho) => {
+    abrir({ estado });
+
+    tocar(nombre);
+
+    expect(region()).toBe(dicho);
   });
 
   test("fallar dos veces seguidas vuelve a la misma pantalla, ya sin espera", () => {

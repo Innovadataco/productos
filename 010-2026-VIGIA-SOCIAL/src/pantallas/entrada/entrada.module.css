@@ -171,3 +171,13 @@
     outline-color: Highlight;
   }
 }
+
+/* Fuera de la vista, no del lector de pantalla. */
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

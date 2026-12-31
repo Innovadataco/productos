@@ -72,6 +72,34 @@ test.describe("solo con teclado", () => {
     await oprimir(page, "Volver");
     await llegarA(page, "Soy Vigía. Cuido lo que dicen de usted.");
   });
+
+  test("sin cliente solo se puede salir", async ({ page }) => {
+    await abrir(page, { estado: "sin_cliente" });
+
+    await oprimir(page, "Salir", 2);
+    await llegarA(page, "Soy Vigía. Cuido lo que dicen de usted.");
+  });
+});
+
+test("la espera se anuncia solo mientras el equipo pide la cara, sin verse", async ({ page }) => {
+  await abrir(page, { estado: "entrar" });
+  const region = page.getByRole("status");
+  await expect(region).toHaveText("");
+
+  await boton(page, "Entrar con mi cara o huella").click();
+
+  await expect(region).toHaveText("Esperando a su equipo.");
+  const caja = (await region.boundingBox())!;
+  expect([caja.width, caja.height]).toEqual([1, 1]);
+  await expect(region).toHaveText("");
+});
+
+test("sin código no hay botones ni se dice que el enlace no sirve", async ({ page }) => {
+  await abrir(page, { estado: "enlace_sin_codigo" });
+
+  await expect(titulo(page)).toHaveText("Abra otra vez el enlace que le envió IDC.");
+  await expect(page.locator(ACCIONES)).toHaveCount(0);
+  expect(await page.locator("main").innerText()).not.toMatch(/no sirve/i);
 });
 
 /**
