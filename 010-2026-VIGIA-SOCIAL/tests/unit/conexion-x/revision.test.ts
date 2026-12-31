@@ -68,7 +68,11 @@ describe("renovación", () => {
     await rota.obtener();
     expect(await m.fila()).toMatchObject({ renovacionEnvios: 0, renovacionRechazos: 1 });
     expect(m.lineas.join("")).toContain(clase);
-    m.avanzar(25 * 3_600_000);
+    // Siete más, cada uno pasada la espera máxima: con ocho y el acceso vencido hace más de un día se corta.
+    for (let n = 0; n < 7; n += 1) {
+      m.avanzar(6 * 3_600_000);
+      await rota.obtener();
+    }
     expect(await rota.obtener()).toBeNull();
     await m.ag.apartarVencidas();
     expect((await m.fila()).estado).toBe("por_retirar");

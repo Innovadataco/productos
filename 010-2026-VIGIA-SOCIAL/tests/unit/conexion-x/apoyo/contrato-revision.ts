@@ -96,10 +96,43 @@ function rechazos(fabrica: FabricaAlmacenDeConexion) {
     expect((await m().fila()).proximoEn).toEqual(m().despuesDe(A.esperaRenovacionMs));
   });
 
-  test("con el acceso vencido hace más de un día se corta, también por el barrido", async () => {
+  /** `cuantos` rechazos seguidos, esperando cada vez lo que toca. */
+  const rechazadas = async (cuantos: number) => {
+    for (let n = 1; n <= cuantos; n += 1) {
+      await rechazar(n);
+      if (n < cuantos) m().avanzar((await m().fila()).proximoEn!.getTime() - m().ahora().getTime());
+    }
+  };
+
+  test("un solo rechazo y días parada no la cortan: se envía", async () => {
     await m().conectada(1);
     await rechazar(1);
-    m().avanzar(7_200_000 + DIA);
+    m().avanzar(3 * DIA);
+    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await tomar(m(), 2)).not.toBeNull();
+  });
+
+  test("lo que X pide esperar tiene tope", async () => {
+    await m().conectada(1);
+    await tomar(m(), 1);
+    await m().ag.terminarRenovacion(T(1), { clase: "sin_gasto", volverEn: m().despuesDe(30 * DIA) });
+    expect((await m().fila()).proximoEn).toEqual(m().despuesDe(A.esperaRenovacionMaxMs));
+  });
+
+  test("un envío que no se pudo armar no gasta el reintento: un envío menos y un rechazo", async () => {
+    await m().conectada(1);
+    await tomar(m(), 1);
+    await m().ag.terminarRenovacion(T(1), { clase: "incierta" });
+    m().avanzar(A.esperaReintentoMs);
+    await tomar(m(), 2);
+    await m().ag.terminarRenovacion(T(2), { clase: "sin_armar" });
+    expect(await m().fila()).toMatchObject({ estado: "vigente", renovacionEnvios: 1, renovacionRechazos: 1 });
+  });
+
+  test("con ocho rechazos y el acceso vencido hace más de un día se corta, también por el barrido", async () => {
+    await m().conectada(1);
+    await rechazadas(8);
+    m().avanzar((await m().fila()).accesoVenceEn!.getTime() + DIA - m().ahora().getTime());
     expect(await m().ag.apartarVencidas()).toBe(0);
     m().avanzar(1);
     expect(await m().ag.vigente()).toBeNull();

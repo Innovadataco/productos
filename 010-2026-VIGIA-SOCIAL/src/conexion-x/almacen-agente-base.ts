@@ -4,7 +4,7 @@ import type { AlmacenAgente, FilaConPermiso } from "./almacen";
 import { cambiarFila, conBloqueo, exigirPermisos, type Cambios, type DepsBaseX } from "./base-comun";
 import { conPermiso, filasVivas, type FilaBase } from "./base-filas";
 import type { MotivoX } from "./contrato";
-import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento } from "./renovacion";
+import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento, volverARenovar } from "./renovacion";
 import { esperaDeRetiro, pasoPorVencimiento, vencida } from "./transiciones";
 
 export interface DepsAlmacenAgente extends DepsBaseX {
@@ -99,7 +99,7 @@ const terminarRenovacion = (d: DepsAlmacenAgente): Renovacion["terminarRenovacio
     const propia = r.rechazo ? esperaDeRenovacion(rechazos, d.ajustes) : d.ajustes.esperaRenovacionMs;
     const minima = despues(d, r.espera === "reintento" ? d.ajustes.esperaReintentoMs : propia);
     const volverEn = desenlace.clase === "sin_gasto" ? desenlace.volverEn : undefined;
-    const hasta = volverEn && volverEn > minima ? volverEn : minima;
+    const hasta = volverARenovar(minima, volverEn, d.ahora(), d.ajustes);
     const proximo_en = f.estado === "vigente" ? hasta : null;
     await soltar(tx, f, { renovacion_envios: r.envios, renovacion_rechazos: rechazos, proximo_en });
   });

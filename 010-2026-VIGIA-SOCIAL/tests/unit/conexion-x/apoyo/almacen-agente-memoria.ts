@@ -1,6 +1,6 @@
 /** El almacén del agente en memoria: turnos, renovación, identificación y retiro de su cliente. */
 import type { AlmacenAgente, FilaConPermiso } from "@/conexion-x/almacen";
-import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento } from "@/conexion-x/renovacion";
+import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento, volverARenovar } from "@/conexion-x/renovacion";
 import { esperaDeRetiro, vencida } from "@/conexion-x/transiciones";
 import { exigirPermisos, type BaseMemoria } from "./base-memoria";
 import type { FilaCompleta } from "./escenario";
@@ -92,7 +92,7 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
       const propia = r.rechazo ? esperaDeRenovacion(rechazos, b.ajustes) : b.ajustes.esperaRenovacionMs;
       const minima = h.despues(r.espera === "reintento" ? b.ajustes.esperaReintentoMs : propia);
       const volverEn = d.clase === "sin_gasto" ? d.volverEn : undefined;
-      const hasta = volverEn && volverEn > minima ? volverEn : minima;
+      const hasta = volverARenovar(minima, volverEn, b.ahora(), b.ajustes);
       const proximoEn = f.estado === "vigente" ? hasta : null;
       h.soltar(f, { renovacionEnvios: r.envios, renovacionRechazos: rechazos, proximoEn });
     },

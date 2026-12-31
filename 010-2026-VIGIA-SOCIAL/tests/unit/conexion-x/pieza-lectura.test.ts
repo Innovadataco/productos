@@ -1,6 +1,8 @@
 /** Lo que el 5b exige a la pieza del permiso (su cliente, la señal y un plazo propio) y el gasto previo. */
 import { describe, expect, test } from "vitest";
 import { identificar } from "@/conexion-x/identificar";
+import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
+import { uuid } from "./apoyo/escenario";
 import { crearPiezaPermiso } from "@/conexion-x/pieza-permiso";
 import { crearContadorMemoria } from "../gasto/apoyo/contador-memoria";
 import { HORAS_2, montar } from "./apoyo/montaje";
@@ -42,6 +44,21 @@ describe("la pieza del permiso y la lectura", () => {
     setTimeout(() => control.abort(), 20);
     expect(await pieza.renovar(`${(await m.fila()).id}:1`, control.signal)).toBeNull();
     expect(m.rutas()).toEqual(["token"]);
+  });
+});
+
+describe("un sobre que no abre", () => {
+  test("en el reintento no gasta el envío ni corta sin haber enviado", async () => {
+    const m = montar();
+    await m.conectada();
+    m.avanzar(HORAS_2 - 1_000);
+    await m.ag.tomarRenovacion(uuid(1), (await m.fila()).id, 1);
+    await m.ag.terminarRenovacion(uuid(1), { clase: "incierta" });
+    m.avanzar(AJUSTES_CONEXION.esperaReintentoMs);
+    const rota = crearPiezaPermiso({ ...m.depsAgente(), cifrador: { ...m.cifrador, version: 2 } });
+    await rota.obtener();
+    expect(await m.fila()).toMatchObject({ estado: "vigente", renovacionEnvios: 1, renovacionRechazos: 1 });
+    expect(m.simulado.peticiones).toEqual([]);
   });
 });
 

@@ -21,6 +21,8 @@ export interface Cierre {
 export type DesenlaceRenovacion =
   /** La petición no llegó a salir. */
   | { readonly clase: "no_salio" }
+  /** No se pudo armar el envío (el sobre no abre). */
+  | { readonly clase: "sin_armar" }
   /** X contestó sin gastar el permiso. */
   | { readonly clase: "sin_gasto"; readonly volverEn?: Date }
   /** No se sabe si X gastó el permiso. */

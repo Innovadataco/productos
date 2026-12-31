@@ -68,8 +68,10 @@ describe("rechazos seguidos", () => {
   const HORA = 3_600_000;
   test.each<[number, number, string]>([
     [0, 48 * HORA, "enviar"],
-    [1, 24 * HORA, "enviar"],
-    [1, 24 * HORA + 1, "cortar"],
+    [1, 72 * HORA, "enviar"],
+    [7, 25 * HORA, "enviar"],
+    [8, 24 * HORA, "enviar"],
+    [8, 24 * HORA + 1, "cortar"],
   ])("con %i y el acceso vencido hace %i ms: %s", (rechazos, hace, paso) => {
     const accesoVenceEn = new Date(AHORA.getTime() - hace);
     const fila = { envios: 0, turnoVenceEn: null, proximoEn: null, rechazos, accesoVenceEn };

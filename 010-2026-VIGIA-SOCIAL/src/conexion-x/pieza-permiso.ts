@@ -70,11 +70,11 @@ async function guardarNueva(d: DepsAgente, e: Envio, nueva: Autorizacion): Promi
   return entregar(d, { ...tomada, ...cambios, version: tomada.version + 1 });
 }
 
-/** Sin envío posible cuenta como rechazo: la espera crece y, vencido el acceso, se acaba cortando. */
+/** Sin envío posible cuenta como rechazo: la espera crece y, tras muchos con el acceso vencido, se corta. */
 async function sinEnviar(d: DepsAgente, fila: FilaConPermiso): Promise<null> {
   const turno = d.nuevoId();
   if (await d.almacen.tomarRenovacion(turno, fila.id, fila.version)) {
-    await d.almacen.terminarRenovacion(turno, { clase: "sin_gasto" });
+    await d.almacen.terminarRenovacion(turno, { clase: "sin_armar" });
   }
   return null;
 }

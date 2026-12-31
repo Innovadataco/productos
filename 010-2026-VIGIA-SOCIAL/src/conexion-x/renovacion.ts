@@ -9,7 +9,10 @@ import { vencida } from "./transiciones";
 /** El primero y un solo reintento. La columna lleva el mismo tope en su CHECK. */
 export const ENVIOS_MAXIMOS = 2;
 
-/** Con rechazos seguidos y el acceso vencido hace más de esto, se deja de decir «conectada». */
+/** Unas cuatro horas de intentos seguidos, con la espera que se dobla. Uno solo (un 429) no corta nada. */
+export const RECHAZOS_PARA_CORTAR = 8;
+
+/** Con esos rechazos Y el acceso vencido hace más de esto, se deja de decir «conectada». Estar parada no corta. */
 export const CORTE_SIN_RENOVAR_MS = 24 * 3_600_000;
 
 export interface EstadoRenovacion {
@@ -26,7 +29,7 @@ const porLlegar = (fecha: Date | null, ahora: Date): boolean => fecha !== null &
 export function pasoDeRenovacion(e: EstadoRenovacion, ahora: Date): "enviar" | "esperar" | "cortar" {
   if (porLlegar(e.turnoVenceEn, ahora)) return "esperar";
   if (e.envios >= ENVIOS_MAXIMOS) return "cortar";
-  if (e.rechazos > 0 && ahora.getTime() - e.accesoVenceEn.getTime() > CORTE_SIN_RENOVAR_MS) return "cortar";
+  if (e.rechazos >= RECHAZOS_PARA_CORTAR && ahora.getTime() - e.accesoVenceEn.getTime() > CORTE_SIN_RENOVAR_MS) return "cortar";
   return porLlegar(e.proximoEn, ahora) ? "esperar" : "enviar";
 }
 
@@ -57,6 +60,8 @@ const soltar = (
 export function trasIntento(envios: number, d: DesenlaceRenovacion): TrasIntento {
   const reintento = envios >= ENVIOS_MAXIMOS;
   if (d.clase === "no_salio") return soltar(envios - 1);
+  // No se llegó a armar: el envío anotado no gasta nada, pero cuenta como rechazo.
+  if (d.clase === "sin_armar") return soltar(envios - 1, "renovacion", true);
   if (d.clase === "sin_gasto") return reintento ? { accion: "cortar" } : soltar(0, "renovacion", true);
   if (d.clase === "incierta") return reintento ? { accion: "cortar" } : soltar(envios, "reintento");
   // En el reintento, «caducada» es X rechazando el permiso viejo: quizá el primero sí entró.
@@ -65,6 +70,13 @@ export function trasIntento(envios: number, d: DesenlaceRenovacion): TrasIntento
 }
 
 /** La espera tras un rechazo: se dobla con cada uno seguido. */
+/** Lo que pida X se respeta hasta la espera máxima: un valor disparatado no deja la conexión sin renovar. */
+export function volverARenovar(minima: Date, pedida: Date | undefined, ahora: Date, a: AjustesConexion): Date {
+  if (!pedida || pedida <= minima) return minima;
+  const tope = new Date(ahora.getTime() + a.esperaRenovacionMaxMs);
+  return pedida < tope ? pedida : tope;
+}
+
 export function esperaDeRenovacion(rechazos: number, a: AjustesConexion): number {
   return Math.min(a.esperaRenovacionMs * 2 ** Math.max(rechazos - 1, 0), a.esperaRenovacionMaxMs);
 }
