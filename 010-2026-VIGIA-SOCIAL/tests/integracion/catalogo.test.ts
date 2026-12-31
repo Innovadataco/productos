@@ -324,6 +324,7 @@ const DISPARADORES: string[] = [
   "usuario | usuario_baja_cierra | O | CREATE TRIGGER usuario_baja_cierra AFTER UPDATE OF estado ON public.usuario FOR EACH ROW WHEN (((new.estado = 'baja'::text) AND (old.estado <> 'baja'::text))) EXECUTE FUNCTION vs010_usuario_baja_cierra()",
   "x_autorizacion | x_autorizacion_audita | O | CREATE TRIGGER x_autorizacion_audita AFTER UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_audita()",
   "x_autorizacion | x_autorizacion_paso | O | CREATE TRIGGER x_autorizacion_paso BEFORE INSERT OR UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_autorizacion_paso()",
+  "x_cuenta | x_cuenta_fija | O | CREATE TRIGGER x_cuenta_fija BEFORE UPDATE ON public.x_cuenta FOR EACH ROW EXECUTE FUNCTION vs010_x_cuenta_fija()",
 ];
 
 /**
@@ -368,9 +369,10 @@ const HUELLAS: string[] = [
   "vs010_solo_insercion | c5f-abf-9a1-baf-69f-53b-be6-92f-069-6ae-ab",
   "vs010_usuario_actual | afa-d33-d21-8a9-026-ecd-43d-a5d-dfa-9e6-24",
   "vs010_usuario_baja_cierra | b09-9ee-a79-9ad-abf-2d5-e41-2ec-e28-b07-8a",
-  "vs010_x_audita | d1d-5dc-af4-f3b-772-99c-408-062-bae-b6f-c7",
-  "vs010_x_autorizacion_paso | 5df-44b-2a4-6ef-a2a-44f-d7e-9e0-e3f-d2b-3e",
+  "vs010_x_audita | 4fd-aef-a9f-706-02c-df4-9ff-1ec-1c9-a4b-55",
+  "vs010_x_autorizacion_paso | f02-dd3-1da-1f0-4de-c53-a23-fa9-32b-f66-07",
   "vs010_x_baja | bc2-16c-53f-2a3-d92-3f0-589-6f9-90f-c3a-72",
+  "vs010_x_cuenta_fija | ac9-2b3-1ad-4de-672-972-998-f2c-de9-f85-9a",
 ];
 
 let arranque: PrismaClient;

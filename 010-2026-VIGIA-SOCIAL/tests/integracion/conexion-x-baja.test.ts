@@ -168,8 +168,12 @@ describe("un retiro que no sale hacia X", () => {
 describe("cuenta:baja y cuenta:purgar de quien empezó la conexión", () => {
   test.each(ESTADOS_FILA)("en %s no se traban ni dejan nada suelto", async (estado) => {
     await sembrar(estado);
+    // Algo vencido de verdad, para que la purga borre.
+    await arranque.$executeRawUnsafe(`INSERT INTO reto_gastado (huella, proposito, vence_en)
+      VALUES (decode(repeat('ab', 32), 'hex'), 'entrada', now() - interval '2 days')`);
     await conMigrador((tx) => bajaDeCuentaEnTransaccion(tx, { correo: QUIEN_EMPEZO, operador: OPERADORA }));
-    await purgarCuentas({ operador: OPERADORA }, (fn) => conMigrador(fn));
+    const purga = await purgarCuentas({ operador: OPERADORA }, (fn) => conMigrador(fn));
+    expect(purga.borradas).toBeGreaterThan(0);
     // La conexión es del cliente: sigue ahí, con su cuenta, y la cola del agente la alcanza.
     expect(await filasDe(A.id)).toEqual(UNA);
   });

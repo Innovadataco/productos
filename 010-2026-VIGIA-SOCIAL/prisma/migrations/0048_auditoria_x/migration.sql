@@ -15,7 +15,9 @@ CREATE FUNCTION vs010_x_audita() RETURNS trigger
   SET search_path = pg_catalog, pg_temp
   AS $$
 DECLARE
-  v_actor constant uuid := CASE WHEN session_user = 'vs010_app' THEN public.vs010_usuario_actual() END;
+  -- Lo vencido no lo hizo nadie, aunque lo mueva la petición de alguien.
+  v_actor constant uuid := CASE WHEN session_user = 'vs010_app'
+    AND COALESCE(NEW.motivo, '') NOT IN ('sin_respuesta', 'canje_incierto') THEN public.vs010_usuario_actual() END;
   v_detalle constant jsonb := pg_catalog.jsonb_build_object('autorizacion', NEW.id, 'motivo', NEW.motivo,
     'revisar_en_x', NEW.revisar_en_x, 'pudo_sobrar_permiso', NEW.permiso_sobrante);
   v_accion text;

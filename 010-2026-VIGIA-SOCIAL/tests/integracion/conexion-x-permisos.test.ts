@@ -50,6 +50,7 @@ function conFila<T>(
   rol: RolX | null,
   revisar: (tx: Prisma.TransactionClient) => Promise<T>,
   quien: { cliente: string; usuario: string } = { cliente: A.id, usuario: A.usuarios[0] },
+  antes: string[] = [],
 ): Promise<T> {
   const columnas = columnasDe(estado);
   const sembrar = [
@@ -57,6 +58,7 @@ function conFila<T>(
     `INSERT INTO x_cuenta (cliente_id, cuenta_x_id) VALUES ('${A.id}', '${CUENTA}')`,
     `INSERT INTO x_autorizacion (${Object.keys(columnas).join(", ")}) VALUES (${Object.values(columnas).join(", ")})`,
     "SET LOCAL session_replication_role = origin",
+    ...antes,
   ];
   return sinDejarRastro(arranque, sembrar, async (tx) => {
     if (rol) await pasarARol(tx, ROL_PG[rol], quien);
@@ -153,18 +155,37 @@ function esperado(rol: RolX, de: EstadoFila, a: EstadoFila, motivo: string | nul
   return motivoPermitido(rol, de, a, motivo as never);
 }
 
+const TODAS_LAS_COLUMNAS = ["GRANT UPDATE ON x_autorizacion TO vs010_app, vs010_agente"];
+const DEL_DISPARADOR = /vs010: (ese paso|sin cambiar de estado)/;
+
+function pasosDesde(de: EstadoFila, rol: RolX) {
+  return ESTADOS_FILA.filter((e) => e !== de).flatMap((a) => {
+    const motivos = a === "por_retirar" || a === "cerrada" ? [null, ...MOTIVOS_X] : [null];
+    return motivos.map((motivo) => ({ a, motivo, vale: esperado(rol, de, a, motivo) }));
+  });
+}
+
 describe.each(ROLES_X)("TRANSICIONES contra el disparador · %s", (rol) => {
-  test.each(ESTADOS_FILA)("desde %s", { timeout: 60_000 }, async (de) => {
-    const distintos: string[] = [];
+  test.each(ESTADOS_FILA)("desde %s: lo permitido pasa con los permisos del rol", { timeout: 60_000 }, async (de) => {
+    const fallan: string[] = [];
     await conFila(de, rol, async (tx) => {
-      for (const a of ESTADOS_FILA.filter((e) => e !== de)) {
-        const motivos = a === "por_retirar" || a === "cerrada" ? [null, ...MOTIVOS_X] : [null];
-        for (const motivo of motivos) {
-          const r = await intentar(tx, pasoA(a, motivo));
-          if ((r.filas === 1) !== esperado(rol, de, a, motivo)) distintos.push(`${a} ${motivo} ${r.error.slice(-160)}`);
-        }
+      for (const p of pasosDesde(de, rol).filter((x) => x.vale)) {
+        const r = await intentar(tx, pasoA(p.a, p.motivo));
+        if (r.filas !== 1) fallan.push(`${p.a} ${p.motivo} ${r.error.slice(-160)}`);
       }
     });
+    expect(fallan).toEqual([]);
+  });
+
+  test.each(ESTADOS_FILA)("desde %s: lo demás lo rechaza el disparador", { timeout: 60_000 }, async (de) => {
+    const distintos: string[] = [];
+    const revisar = async (tx: Prisma.TransactionClient) => {
+      for (const p of pasosDesde(de, rol).filter((x) => !x.vale)) {
+        const r = await intentar(tx, pasoA(p.a, p.motivo));
+        if (!DEL_DISPARADOR.test(r.error)) distintos.push(`${p.a} ${p.motivo} ${r.filas} ${r.error.slice(-160)}`);
+      }
+    };
+    await conFila(de, rol, revisar, undefined, TODAS_LAS_COLUMNAS);
     expect(distintos).toEqual([]);
   });
 });

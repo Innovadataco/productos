@@ -14,6 +14,22 @@ CREATE TABLE x_cuenta (
     REFERENCES cliente (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 
+-- Cambiar de cuenta es borrar e insertar: así la marca de dueña no pasa a otra.
+CREATE FUNCTION vs010_x_cuenta_fija() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  IF ROW(NEW.cliente_id, NEW.cuenta_x_id) IS DISTINCT FROM ROW(OLD.cliente_id, OLD.cuenta_x_id) THEN
+    RAISE EXCEPTION 'vs010: la cuenta fija no cambia: se borra y se vuelve a fijar' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_x_cuenta_fija() FROM PUBLIC;
+CREATE TRIGGER x_cuenta_fija BEFORE UPDATE ON x_cuenta
+  FOR EACH ROW EXECUTE FUNCTION vs010_x_cuenta_fija();
+
 -- Del `state` y de la sesión, solo huellas. La hora la pone quien llama.
 CREATE TABLE x_intento (
   id                uuid        NOT NULL,

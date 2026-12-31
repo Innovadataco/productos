@@ -83,9 +83,12 @@ export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
         return c?.id ?? null;
       },
       fijarCuenta: async (clienteId, cuentaXId) => {
-        await arranque.$executeRaw`INSERT INTO x_cuenta (cliente_id, cuenta_x_id)
-          VALUES (${clienteId}::text::uuid, ${cuentaXId}::text)
-          ON CONFLICT (cliente_id) DO UPDATE SET cuenta_x_id = excluded.cuenta_x_id`;
+        // El id no se actualiza: cambiar de cuenta es borrar e insertar.
+        await arranque.$transaction([
+          arranque.$executeRaw`DELETE FROM x_cuenta WHERE cliente_id = ${clienteId}::text::uuid`,
+          arranque.$executeRaw`INSERT INTO x_cuenta (cliente_id, cuenta_x_id)
+            VALUES (${clienteId}::text::uuid, ${cuentaXId}::text)`,
+        ]);
       },
       marcarDuena: async (clienteId) => {
         await arranque.$executeRaw`UPDATE x_cuenta SET es_duena = true, duena_marcada_en = now()

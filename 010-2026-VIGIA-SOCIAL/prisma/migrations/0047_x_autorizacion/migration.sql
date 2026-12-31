@@ -175,13 +175,22 @@ BEGIN
     RAISE EXCEPTION 'vs010: los retiros se cuentan de a uno' USING ERRCODE = 'check_violation';
   END IF;
 
+  IF OLD.estado = 'por_retirar' THEN
+    IF NEW.retiro_pedido_en IS DISTINCT FROM OLD.retiro_pedido_en THEN
+      RAISE EXCEPTION 'vs010: la hora del retiro no cambia' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF NEW.estado <> 'por_retirar' THEN
+    NEW.retiro_pedido_en := NULL;
+  END IF;
+
   IF NEW.estado = 'por_retirar' AND OLD.estado <> 'por_retirar' THEN
     -- Los intentos de retiro empiezan de cero: los de identificar no cuentan.
     NEW.vence_en := NULL;
     NEW.intentos := 0;
     NEW.proximo_en := NULL;
     NEW.retiros_enviados := 0;
-    NEW.retiro_pedido_en := COALESCE(NEW.retiro_pedido_en, pg_catalog.clock_timestamp());
+    -- Nunca antes de ahora: adelantar la hora acortaría los días de reintento. (`GREATEST` ignora el NULL.)
+    NEW.retiro_pedido_en := GREATEST(NEW.retiro_pedido_en, pg_catalog.clock_timestamp());
   ELSIF NEW.estado = 'cerrada' AND OLD.estado <> 'cerrada' THEN
     NEW.permiso_sobre := NULL;
     NEW.llave_version := NULL;
