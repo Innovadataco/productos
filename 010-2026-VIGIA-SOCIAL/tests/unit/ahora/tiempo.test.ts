@@ -70,3 +70,7 @@ describe("el día del cliente", () => {
     expect(inicio).toEqual(iso("2027-03-14T01:00:00-04:00"));
   });
 });
+
+test("a la hora en punto, la hora que empieza ya tiene su tramo", () => {
+  expect(tramosDeHoy(new Date("2027-01-15T10:00:00-05:00"), "America/Bogota")).toHaveLength(11);
+});

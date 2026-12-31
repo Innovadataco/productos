@@ -7,9 +7,17 @@
  * - La ventana de alerta se cuenta desde `ahora`, NUNCA desde la última lectura: (ahora - ventanaMin, ahora]. La anterior
  *   es (ahora - 2·ventanaMin, ahora - ventanaMin]. Por eso una alerta sin lecturas nuevas se apaga sola.
  * - «Hoy» empieza en `medianocheDe(ahora, zona)` y los tramos son los de `tramosDeHoy(ahora, zona)`, en `tiempo.ts`.
- * - Los autores se cuentan con `count(DISTINCT)` sobre la publicación. Si falta alguna de las que entran en el conteo (se
- *   borró, o la retención no cubre el periodo), lo que se conoce es un piso: sirve para la alerta y para nada más. Así
- *   nadie apaga una alerta borrando su publicación.
+ * - Una mención guardada que aún no entra a la cola de análisis cuenta como pendiente en todo: si no, una tanda recién
+ *   leída podría pasar por calma.
+ * - Todos los conteos salen de una sola sentencia: entre dos, un barrido los descuadra.
+ * - Los autores se cuentan con `count(DISTINCT)` sobre la publicación, con LEFT JOIN: los nulos no avisan solos. Si
+ *   falta alguna de las que entran en el conteo (se borró, o la retención no cubre el periodo), lo que se conoce es un
+ *   piso: sostiene la alerta si por sí solo alcanza, y nunca da para decir calma.
+ * - Lo vencido y aún sin cortar no lo ve la web, así que no se nota que falta. Si la retención no supera la ventana (el
+ *   doble, para la anterior), `autoresEnContraOPendientes` va en `null`.
+ * - Solo se cuentan menciones de otros, no lo que publica la persona vigilada.
+ * - «Hoy» y los tramos incluyen su inicio y no el del siguiente: [desde, siguiente). El último llega hasta `ahora`.
+ * - Un tema que ya no está en la lista del cliente se cuenta como «otro».
  */
 
 /** Conteos de MENCIONES. Lo que sobra de `menciones` sin las otras tres partidas es `sin_texto` o `vencida`. */
@@ -36,14 +44,9 @@ export interface Autores {
   readonly autoresEnContraOPendientes: number | null;
 }
 
-export interface MencionesPorTema {
-  /** Tal como está en la lista del cliente, o «otro». */
-  readonly nombre: string;
-  readonly enContra: number;
-}
-
 /** Cuentas conocidas en contra en la ventana, por tema. Una cuenta puede estar en varios. */
 export interface AutoresPorTema {
+  /** Tal como está en la lista del cliente, o «otro». */
   readonly nombre: string;
   readonly autores: number;
 }
@@ -53,7 +56,11 @@ export interface VentanaActual extends Conteos, Autores {
   readonly temas: readonly AutoresPorTema[];
 }
 
-export interface TemaDeHoy extends MencionesPorTema {
+export interface TemaDeHoy {
+  /** Tal como está en la lista del cliente. */
+  readonly nombre: string;
+  /** Menciones, no cuentas. */
+  readonly enContra: number;
   /** De las que están en contra, las de gravedad alta. */
   readonly enContraGravedadAlta: number;
   /** Autores distintos de las que están en contra; `null` si ya se borró alguna de esas publicaciones. */
@@ -86,7 +93,7 @@ export interface PendientesResumen {
   /** `creada_en` de la más vieja de las que faltan; `null` si no falta ninguna. */
   readonly masViejaEn: Date | null;
   readonly porRevisar: number;
-  /** `vencida` con `cerrada_en` en las últimas 24 horas. */
+  /** `vencida` con `cerrada_en` en las últimas 24 horas. Ninguna frase la usa: es para lo pendiente del contrato. */
   readonly vencidas: number;
 }
 
@@ -98,6 +105,7 @@ export interface Resumen {
   /** Hay nombres cargados para la cuenta conectada y `temas` no es `null`. */
   readonly configurado: boolean;
   readonly ventana: VentanaActual;
+  /** `null` también si la lectura no cubrió todo ese periodo: un cero falso haría decir «Subieron». */
   readonly anterior: { readonly autoresEnContraOPendientes: number | null };
   readonly hoy: Conteos;
   /** Un elemento por cada tema de la lista del cliente, en su orden, aunque hoy tenga cero. Sin «otro». */

@@ -8,11 +8,10 @@ import type { Resumen } from "./resumen";
 import * as t from "./textos";
 import { diasDesde, hastaLas } from "./tiempo";
 
-const SIN_MENCIONES = "Hoy no ha llegado ninguna mención.";
-
 function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
   const { autoresEnContra: a, autoresEnContraOPendientes: completo, temas } = r.ventana;
-  const tema = t.temaDominante(temas, a);
+  // Sin todas las cuentas, la mayoría podría ser de otro tema.
+  const tema = completo === null ? null : t.temaDominante(temas, a);
   const porQue = tema ? ` ${t.porTema(tema)}` : "";
   const cifra = `${completo === null ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
   const colaDeTema = tema ? `, ${t.porTema(tema)}` : "";
@@ -30,7 +29,7 @@ function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "
   if (!lectura.ultima) return t.SIN_LEER;
   const ultima = new Date(lectura.ultima.iso);
   const hasta = hastaLas(ultima, r.ahora, r.zona);
-  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} alcancé a leer; de hoy no tengo ninguna mención.`;
+  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} ${t.NADA_DE_HOY}`;
   const { hoy } = r;
   if (hoy.menciones === 0) return `${hasta} no había llegado ninguna mención hoy.`;
   const n = t.contables(hoy);
@@ -94,7 +93,7 @@ function colaDeLaVentana(r: Resumen, nivel: NivelAhora | null): string {
 }
 
 function frasePrincipal(r: Resumen, nivel: NivelAhora | null): string {
-  if (r.hoy.menciones === 0 && r.ventana.menciones === 0) return SIN_MENCIONES;
+  if (r.hoy.menciones === 0 && r.ventana.menciones === 0) return t.HOY_SIN_MENCIONES;
   if (!r.configurado) return fraseSinConfigurar(r);
   return fraseDeLaVentana(r, nivel);
 }

@@ -7,7 +7,7 @@ import { respuestaDePendientes } from "./respuesta-pendientes";
 import { respuestaDeTema } from "./respuesta-tema";
 import type { Resumen } from "./resumen";
 import { temasConClave } from "./temas";
-import { PRIMERA_LECTURA, SIN_LEER } from "./textos";
+import { NADA_DE_HOY, PRIMERA_LECTURA, SIN_LEER } from "./textos";
 import { diasDesde, hastaLas, momentoDe } from "./tiempo";
 
 /** Desde cuándo vale lo que se responde; `null` si la lectura está al día. */
@@ -54,5 +54,5 @@ function textoDe(r: Resumen, contestada: Contestada, lectura: LecturaAhora): str
   const hasta = hastaLas(en, r.ahora, r.zona);
   // Sin lectura de hoy, las cifras de hoy (en cero) no dicen nada de ayer. Lo pendiente no es por día.
   const deAntes = diasDesde(en, r.ahora, r.zona) < 0 && contestada.pregunta !== PREGUNTA_PENDIENTES;
-  return deAntes ? `${hasta} alcancé a leer; de hoy no tengo ninguna mención.` : contestada.texto({ hasta });
+  return deAntes ? `${hasta} ${NADA_DE_HOY}` : contestada.texto({ hasta });
 }

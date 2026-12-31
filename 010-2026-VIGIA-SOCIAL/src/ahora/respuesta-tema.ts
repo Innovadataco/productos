@@ -1,8 +1,14 @@
 import type { Conteos, Resumen, TemaDeHoy } from "./resumen";
 import type { Corte } from "./respuestas";
-import { cuentas, enPalabras, iban, menciones, porTema } from "./textos";
+import { cuentas, enPalabras, entreLasAnalizadas, iban, menciones, porTema } from "./textos";
 
-function sinNadaAnalizado({ menciones: n, sinAnalizar, porRevisar }: Conteos): string {
+function sinNadaAnalizado({ menciones: n, sinAnalizar, porRevisar }: Conteos, corte: Corte): string {
+  if (corte) {
+    if (sinAnalizar > 0) return `${corte.hasta} no había analizado ninguna mención de hoy.`;
+    if (porRevisar < n) return `${corte.hasta} no había podido analizar ninguna mención de hoy.`;
+    const esperaban = n === 1 ? "la mención de hoy esperaba" : "las menciones de hoy esperaban";
+    return `${corte.hasta}, ${esperaban} revisión de una persona.`;
+  }
   if (sinAnalizar > 0) return "Todavía no he analizado las menciones de hoy.";
   if (porRevisar < n) return "De hoy no he podido analizar ninguna mención.";
   return n === 1 ? "La mención de hoy espera revisión de una persona." : "Las menciones de hoy esperan revisión de una persona.";
@@ -10,14 +16,10 @@ function sinNadaAnalizado({ menciones: n, sinAnalizar, porRevisar }: Conteos): s
 
 function sinCriticas(r: Resumen, tema: TemaDeHoy, corte: Corte): string {
   const { hoy } = r;
-  if (hoy.menciones > 0 && hoy.analizadas === 0) return sinNadaAnalizado(hoy);
+  if (hoy.menciones > 0 && hoy.analizadas === 0) return sinNadaAnalizado(hoy, corte);
   const inicio = corte ? `${corte.hasta} no había` : "Hoy no hay";
   // Lo que espera revisión también cuenta aquí: podría ser justo una crítica por este tema.
-  const reserva = hoy.analizadas === hoy.menciones
-    ? ""
-    : hoy.analizadas === 1
-      ? " en la única que ya analicé"
-      : ` entre las ${hoy.analizadas} que ya analicé`;
+  const reserva = hoy.analizadas === hoy.menciones ? "" : ` ${entreLasAnalizadas(hoy.analizadas)}`;
   return `${inicio} menciones en contra ${porTema(tema.nombre)}${reserva}.`;
 }
 

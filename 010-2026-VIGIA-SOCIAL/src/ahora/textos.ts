@@ -33,6 +33,9 @@ export function temaDominante(temas: readonly AutoresPorTema[], enContra: number
 
 export const PRIMERA_LECTURA = "Todavía no he terminado la primera lectura.";
 export const SIN_LEER = "Todavía no he podido leer.";
+export const HOY_SIN_MENCIONES = "Hoy no ha llegado ninguna mención.";
+/** Tras «Hasta las 23:50 de ayer». */
+export const NADA_DE_HOY = "alcancé a leer; de hoy no tengo ninguna mención.";
 export const EN_REVISION = "en espera de revisión de una persona";
 
 /** Por qué no hay nada analizado, sin prometer un análisis que no va a llegar. */
@@ -46,12 +49,12 @@ export const contables = (c: Conteos): number => c.menciones - c.porRevisar;
 
 export const falta = (c: Conteos): boolean => c.analizadas < contables(c);
 
+export const entreLasAnalizadas = (n: number): string =>
+  n === 1 ? "en la única que ya analicé" : `entre las ${n} que ya analicé`;
+
 /** «2 en contra» o «ninguna en contra», diciendo entre cuántas cuando no está todo analizado o no se puede afirmar. */
 export function enContraDe(c: Conteos, conReserva = falta(c)): string {
   if (c.analizadas === 0) return "ninguna analizada";
   const base = `${c.enContra === 0 ? "ninguna" : c.enContra} en contra`;
-  if (!conReserva) return base;
-  return c.analizadas === 1
-    ? `${base} en la única que ya analicé`
-    : `${base} entre las ${c.analizadas} que ya analicé`;
+  return conReserva ? `${base} ${entreLasAnalizadas(c.analizadas)}` : base;
 }

@@ -50,6 +50,9 @@ describe("respuesta por tema", () => {
       "Las menciones de hoy esperan revisión de una persona.",
     );
     expect(texto(TEMA, { hoy: conteos(3, { analizadas: 0 }) })).toBe("De hoy no he podido analizar ninguna mención.");
+    expect(texto(TEMA, { hoy: conteos(3, { analizadas: 1, porRevisar: 2 }) })).toBe(
+      "Hoy no hay menciones en contra por el corte de agua en la única que ya analicé.",
+    );
   });
 
   test("sin estar al día, va fechada con la última lectura", () => {
@@ -59,6 +62,14 @@ describe("respuesta por tema", () => {
     expect(texto(TEMA, {}, enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 no había menciones en contra por el corte de agua.",
     );
+  });
+
+  test.each([
+    [{ sinAnalizar: 3 }, "Hasta las 11:05 no había analizado ninguna mención de hoy."],
+    [{ porRevisar: 3 }, "Hasta las 11:05, las menciones de hoy esperaban revisión de una persona."],
+    [{}, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
+  ])("sin estar al día y sin nada analizado (%o), también va fechada", (cambios, esperada) => {
+    expect(texto(TEMA, { hoy: conteos(3, { analizadas: 0, ...cambios }) }, enPausa(hora("11:05")))).toBe(esperada);
   });
 });
 
@@ -116,6 +127,13 @@ describe("hora pico", () => {
     expect(texto("hora-pico")).toBe("Hoy no ha llegado ninguna mención.");
     expect(texto("hora-pico", {}, enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 no había llegado ninguna mención hoy.",
+    );
+  });
+
+  test("sin estar al día, la hora que corre no termina después de la última lectura", () => {
+    const r = { ahora: hora("14:40"), tramos: [tramo(hora("13:00"), 1), tramo(hora("14:00"), 2)] as const };
+    expect(texto("hora-pico", r, enPausa(hora("14:25")))).toBe(
+      "Hasta las 14:25, desde las 14:00: 2 menciones, ninguna en contra.",
     );
   });
 

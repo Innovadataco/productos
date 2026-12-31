@@ -93,13 +93,13 @@ describe("frases de la tabla §4", () => {
 });
 
 describe("falta alguna publicación de las contadas", () => {
-  test("la alerta sigue y dice «al menos»", () => {
+  test("la alerta sigue, dice «al menos» y no nombra tema: la mayoría podría ser otra", () => {
     const v = { ...cuentas(17), autoresEnContraOPendientes: null };
     expect(frase({ ventana: v, anterior: antes(4) })).toBe(
-      "Subieron las críticas por el corte de agua: al menos 17 cuentas en contra en la última hora.",
+      "Subieron las críticas: al menos 17 cuentas en contra en la última hora.",
     );
     expect(frase({ ventana: v, anterior: antes(null) })).toBe(
-      "Al menos 17 cuentas en contra en la última hora, por el corte de agua.",
+      "Al menos 17 cuentas en contra en la última hora.",
     );
     expect(frase({ ventana: v }, enPausa(hora("15:00")))).toMatch(/^Hasta las 15:00 iban al menos 17 cuentas en contra/);
   });
@@ -136,6 +136,11 @@ describe("el tema", () => {
     expect(con(temas)).toBe("Subieron las críticas: 17 cuentas en contra en la última hora.");
   });
 
+  test("la mitad justa no es mayoría", () => {
+    const v = { ...cuentas(10), temas: [{ nombre: AGUA, autores: 5 }] };
+    expect(frase({ ventana: v, anterior: antes(10) })).toBe("10 cuentas en contra en la última hora.");
+  });
+
   test("sin artículo en la lista del cliente, se cita como tema", () => {
     expect(con([{ nombre: "parques", autores: 9 }])).toBe(
       "Subieron las críticas por el tema «parques»: 17 cuentas en contra en la última hora.",
@@ -162,6 +167,27 @@ describe("gravedad alta", () => {
     const v = ventana(12, { analizadas: 5, porRevisar: 7, autoresEnContraOPendientes: 12 });
     expect(frase({ hoy: v, ventana: v, gravedadAlta: unaGrave })).toMatch(
       /En la última hora, ninguna en contra entre las 5 que ya analicé\.$/,
+    );
+  });
+
+  test("la cola no dice «ninguna en contra» si toda la última hora espera revisión", () => {
+    const v = ventana(2, { analizadas: 0, porRevisar: 2, autoresEnContraOPendientes: 2 });
+    expect(frase({ hoy: conteos(3, { porRevisar: 2 }), ventana: v, gravedadAlta: unaGrave })).toMatch(
+      /En la última hora llegaron 2 menciones que esperan revisión de una persona\.$/,
+    );
+  });
+
+  test("la cola dice entre cuántas si hay en contra y falta analizar", () => {
+    const v = ventana(5, { analizadas: 3, sinAnalizar: 2, enContra: 1, autoresEnContra: 1, autoresEnContraOPendientes: 3 });
+    expect(frase({ hoy: v, ventana: v, gravedadAlta: unaGrave })).toMatch(
+      /En la última hora, 1 en contra entre las 3 que ya analicé\.$/,
+    );
+  });
+
+  test("sin configurar, la gravedad va después de lo que no se puede analizar", () => {
+    const hoy = conteos(4, { analizadas: 1, sinAnalizar: 3 });
+    expect(frase({ configurado: false, hoy, gravedadAlta: unaGrave })).toMatch(
+      /^Hoy llegaron 4 menciones y no puedo analizar las nuevas\. Hoy llegó 1 mención de gravedad alta/,
     );
   });
 
@@ -207,6 +233,11 @@ describe("lo no analizado nunca pasa por «ninguna en contra»", () => {
     expect(frase({ hoy }, enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 iban 8 menciones hoy, ninguna en contra entre las 3 que ya analicé.",
     );
+  });
+
+  test("en calma y sin nada analizado, dice cuánto falta", () => {
+    const v = ventana(2, { analizadas: 0, sinAnalizar: 2, autoresEnContraOPendientes: 2 });
+    expect(frase({ hoy: v, ventana: v })).toBe("Llegaron 2 menciones en la última hora y me faltan 2 por analizar.");
   });
 
   test("una sola analizada", () => {

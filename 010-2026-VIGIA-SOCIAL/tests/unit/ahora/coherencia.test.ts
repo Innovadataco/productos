@@ -95,6 +95,7 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
     [nivel === "calma" && !r.configurado, "calma sin configurar"],
     [todo.some((t) => /(^|\D)0 (menciones|cuentas)/.test(t)), "dice «0 menciones»"],
     [todo.some((t) => /undefined|null|NaN/.test(t)), "se le escapa un valor vacío"],
+    [fuera && respuestas.slice(0, 3).some((t) => !t.startsWith("Hasta ")), "una respuesta sin fechar"],
     [respuestas.some((t) => /entre (las? \d+:\d+) y \1/i.test(t)), "un rango que empieza y acaba igual"],
     [niegaEnSeco && r.hoy.analizadas < r.hoy.menciones, "niega críticas sin haberlo analizado todo"],
     [horas.at(-1)!.etiqueta !== horaDeReloj(relojDe(r.ahora, r.zona)), "la última hora no marca «ahora»"],

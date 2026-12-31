@@ -1,6 +1,6 @@
 /** La frase de gravedad alta: las de hoy, con su hora, aunque ya no sean de la ventana. */
 import type { GravedadAlta, Resumen } from "./resumen";
-import { enLaVentana, llegaron, menciones, porTema } from "./textos";
+import { conMayuscula, enLaVentana, llegaron, menciones, porTema } from "./textos";
 import { conArticulo, diasDesde, horaDeReloj, relojDe } from "./tiempo";
 
 /** Las de hoy comparten un «a las», salvo que alguna sea «a la 1:05»; las de ayer van como «ayer, 23:50». */
@@ -18,8 +18,7 @@ function horas(fechas: readonly Date[], r: Resumen): string {
 function cuando({ total, deAyer }: GravedadAlta, ventanaMin: number): string {
   if (deAyer === 0) return "Hoy";
   if (deAyer < total) return "Entre ayer y hoy";
-  const ventana = enLaVentana(ventanaMin);
-  return ventana.charAt(0).toUpperCase() + ventana.slice(1);
+  return conMayuscula(enLaVentana(ventanaMin));
 }
 
 export function fraseDeGravedad(r: Resumen): string | null {
