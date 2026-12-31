@@ -20,6 +20,7 @@ const pagina = (cambios: Partial<ResumenPagina> = {}): ResumenPagina => ({
   siguiente: null,
   fin: "x_no_da_mas",
   todaFueraDeVentana: false,
+  algunaFueraDeVentana: false,
   ...cambios,
 });
 const sigue = (masNueva: string | null, cursor = "c1", cambios: Partial<ResumenPagina> = {}) =>
@@ -259,6 +260,7 @@ describe("resumirPagina", () => {
       siguiente: "a",
       fin: "sigue",
       todaFueraDeVentana: false,
+      algunaFueraDeVentana: false,
     });
   });
 

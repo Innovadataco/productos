@@ -13,7 +13,10 @@ export const inicioDeVentana = (ahora: Date, a: AjustesLectura): Date =>
 export const venceEn = (primeraLecturaEn: Date, a: AjustesLectura): Date =>
   sumar(primeraLecturaEn, a.retencionTextoHoras * HORA_MS);
 
-/** Un día más que lo que tarde en no poder volver a entrar, o en vencer: lo que llegue después. */
+/**
+ * Para una mención: un día después de lo que llegue más tarde, salir de la ventana o vencer. Una propia puede
+ * volver siempre, porque la historia no tiene ventana: que no se repita lo asegura su fila, no esta huella.
+ */
 export function huellaVenceEn(creadaEn: Date, vence: Date | null, a: AjustesLectura): Date {
   const porVentana = sumar(creadaEn, (a.ventanaMencionesDias + 1) * DIA_MS);
   if (vence === null) return porVentana;

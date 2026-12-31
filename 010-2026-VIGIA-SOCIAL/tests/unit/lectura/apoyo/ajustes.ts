@@ -3,6 +3,7 @@ import type { AjustesRecorrido, EstadoFuente, Fuente } from "@/lectura/tipos";
 
 export const AJUSTES: AjustesRecorrido = Object.freeze({
   ventanaMencionesDias: 7,
+  margenVentanaMin: 15,
   retencionTextoHoras: 72,
   porPagina: 20,
   porPaginaHistoria: 100,

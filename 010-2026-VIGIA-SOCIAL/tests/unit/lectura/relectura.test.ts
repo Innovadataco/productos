@@ -16,7 +16,7 @@ describe("relectura a la hora", () => {
   test("desde la propia más vieja que ya cumplió 60 minutos, página de 20", () => {
     const propias = [hace(10 * 60_000), hace(HORA), hace(3 * HORA), hace(2 * HORA)];
     expect(tocan({ propias })).toEqual([
-      { tipo: "hora", desdeFecha: hace(3 * HORA), porPagina: 20, horaHasta: hace(HORA) },
+      { tipo: "hora", desdeFecha: hace(3 * HORA), porPagina: 20, topePaginas: 2, horaHasta: hace(HORA) },
     ]);
   });
 
@@ -31,6 +31,28 @@ describe("relectura a la hora", () => {
 
   test("también sin constancia de dueña", () => {
     expect(tocan({ esDuenoDeLaApp: undefined }).map((r) => r.tipo)).toEqual(["hora"]);
+  });
+});
+
+describe("relectura a la hora con muchas pendientes", () => {
+  // La más vieja hace 3 h; el resto, repartidas después (las de menos de 1 h también ocupan la página).
+  const varias = (n: number) => [hace(3 * HORA), ...Array.from({ length: n - 1 }, (_, i) => hace(2 * HORA - i * 30_000))];
+
+  test.each([
+    [20, 20, 2],
+    [21, 21, 2],
+    [100, 100, 2],
+    [101, 100, 3],
+    [250, 100, 4],
+  ])("%i propias desde la pendiente: página de %i y hasta %i páginas", (n, porPagina, topePaginas) => {
+    expect(tocan({ propias: varias(n) })[0]).toMatchObject({ desdeFecha: hace(3 * HORA), porPagina, topePaginas });
+  });
+
+  test("las anteriores a la pendiente más vieja no cuentan", () => {
+    const antiguas = Array.from({ length: 50 }, () => hace(5 * HORA));
+    expect(tocan({ propias: [...antiguas, hace(2 * HORA)], horaHasta: hace(4 * HORA) })[0]).toMatchObject({
+      porPagina: 20,
+    });
   });
 });
 

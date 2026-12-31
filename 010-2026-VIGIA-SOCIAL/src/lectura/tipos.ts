@@ -4,6 +4,8 @@ import type { PaginaLeida } from "@/x/leer";
 
 export interface AjustesLectura {
   readonly ventanaMencionesDias: number;
+  /** Lo que una mención puede pasarse de la ventana, entre pedirla y procesarla, sin avisar un hueco. */
+  readonly margenVentanaMin: number;
   readonly retencionTextoHoras: number;
   /** Tamaño de página: ciclo normal, primera lectura y sondeo. */
   readonly porPagina: number;
@@ -46,7 +48,10 @@ export interface Recorrido {
 export interface EstadoFuente {
   readonly fuente: Fuente;
   readonly marca: string | null;
-  /** Hasta cuándo consta que está al día: el inicio del último recorrido terminado, trajera algo o no. */
+  /**
+   * Hasta cuándo consta que está al día: el inicio del último recorrido terminado, trajera algo o no. En las
+   * propias, sin `marca`, es desde dónde se lee: la historia ya terminó o no hubo presupuesto para ella.
+   */
   readonly marcaEn: Date | null;
   readonly recorrido: Recorrido | null;
   /** Cursores tirados sin que entre medias terminara un recorrido. */
@@ -64,6 +69,8 @@ export interface ResumenPagina {
   readonly siguiente: string | null;
   readonly fin: PaginaLeida["fin"];
   readonly todaFueraDeVentana: boolean;
+  /** Solo menciones: alguna se pasó de la ventana más que el margen, y no se va a guardar. */
+  readonly algunaFueraDeVentana: boolean;
 }
 
 export type Origen = "propia" | "mencion";
@@ -83,7 +90,11 @@ export interface FilaPublicacion {
   readonly texto: string | null;
 }
 
-/** Ids de terceros de una publicación propia: viven aparte y vencen. */
+/**
+ * Ids de terceros de una publicación propia: viven aparte y vencen.
+ * Contrato: solo se insertan junto con una fila de publicación NUEVA. La historia puede volver a traer una
+ * propia ya guardada, y eso no debe recrear ids que ya vencieron y se borraron.
+ */
 export interface RegistroTerceros {
   readonly xId: string;
   readonly respondeAXId: string | null;
@@ -101,5 +112,13 @@ export type Filtrada =
     };
 
 export type Relectura =
-  | { readonly tipo: "hora"; readonly desdeFecha: Date; readonly porPagina: number; readonly horaHasta: Date }
+  | {
+      readonly tipo: "hora";
+      readonly desdeFecha: Date;
+      readonly porPagina: number;
+      /** Para que quepan todas las pendientes. */
+      readonly topePaginas: number;
+      /** Se guarda solo si la lectura terminó (`x_no_da_mas`): cortada, las más viejas quedaron sin releer. */
+      readonly horaHasta: Date;
+    }
   | { readonly tipo: "dia"; readonly desdeFecha: Date; readonly porPagina: number; readonly dia: string };

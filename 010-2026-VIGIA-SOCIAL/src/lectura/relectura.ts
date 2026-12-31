@@ -14,6 +14,8 @@ export interface SituacionRelectura {
 }
 
 const MINUTO_MS = 60_000;
+// Lo más que X entrega en una página de la cronología.
+const MAXIMO_POR_PAGINA = 100;
 
 function aLaHora(s: SituacionRelectura, a: AjustesLectura): Relectura | null {
   const corte = s.ahora.getTime() - a.relecturaHoraMin * MINUTO_MS;
@@ -21,7 +23,12 @@ function aLaHora(s: SituacionRelectura, a: AjustesLectura): Relectura | null {
   const pendientes = s.propias.map((f) => f.getTime()).filter((t) => t > piso && t <= corte);
   if (pendientes.length === 0) return null;
   const desdeFecha = new Date(Math.min(...pendientes));
-  return { tipo: "hora", desdeFecha, porPagina: a.porPaginaRelecturaHora, horaHasta: new Date(corte) };
+  // Desde esa fecha entran también las que aún no cumplen la hora, y X las entrega primero.
+  const caben = s.propias.filter((f) => f >= desdeFecha).length;
+  const porPagina = Math.min(MAXIMO_POR_PAGINA, Math.max(a.porPaginaRelecturaHora, caben));
+  // Una de más: X puede entregar páginas incompletas o haber publicaciones aún sin guardar.
+  const topePaginas = Math.ceil(caben / porPagina) + 1;
+  return { tipo: "hora", desdeFecha, porPagina, topePaginas, horaHasta: new Date(corte) };
 }
 
 /** Apagada si no consta que la cuenta sea dueña: con la tarifa alta no cabe en el mes. */
