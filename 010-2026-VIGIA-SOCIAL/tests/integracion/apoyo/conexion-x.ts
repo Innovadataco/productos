@@ -67,7 +67,7 @@ export function fabricaEnBase(roles: () => Roles): FabricaAlmacenDeConexion {
       clientes: CLIENTES,
       web: (clienteId, usuarioId) => {
         const db = webs[w++ % 2]!;
-        return crearAlmacenWebBase({ ahora, ajustes, enTransaccion: (fn) => conCliente(clienteId, usuarioId, fn, db) });
+        return crearAlmacenWebBase({ clienteId, ahora, ajustes, enTransaccion: (fn) => conCliente(clienteId, usuarioId, fn, db) });
       },
       agente: (clienteId) => {
         const db = agentes[a++ % 2]!;

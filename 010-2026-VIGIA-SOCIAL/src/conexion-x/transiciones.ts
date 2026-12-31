@@ -59,9 +59,17 @@ export function motivoPermitido(rol: RolX, de: EstadoFila, a: EstadoFila, motivo
 
 /** A dónde va una fila cuyo plazo venció; `null`: ese estado no vence. */
 export function pasoPorVencimiento(estado: EstadoFila): { readonly a: EstadoFila; readonly motivo: MotivoX } | null {
-  if (estado === "canjeando") return { a: "cerrada", motivo: "canje_incierto" };
-  if (estado === "identificando" || estado === "por_confirmar") return { a: "por_retirar", motivo: "sin_respuesta" };
-  return null;
+  switch (estado) {
+    case "canjeando":
+      return { a: "cerrada", motivo: "canje_incierto" };
+    case "identificando":
+    case "por_confirmar":
+      return { a: "por_retirar", motivo: "sin_respuesta" };
+    case "vigente":
+    case "por_retirar":
+    case "cerrada":
+      return null;
+  }
 }
 
 export function vencida(venceEn: Date | null, ahora: Date): boolean {

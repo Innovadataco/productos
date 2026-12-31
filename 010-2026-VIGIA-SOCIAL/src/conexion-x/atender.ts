@@ -1,14 +1,19 @@
 /** Una ronda del agente para un cliente. Cada paso falla solo: ni frena a los demás ni tumba a quien llama. */
-import { claseDe } from "./comun";
+import { avisarCorte, claseDe, exigirMismoCliente } from "./comun";
 import type { DepsIdentificar } from "./deps";
 import { identificar } from "./identificar";
 import { retirarPendientes } from "./retirar-pendientes";
 
 type Paso = readonly [string, (d: DepsIdentificar, senal?: AbortSignal) => Promise<unknown>];
 
+async function apartar(d: DepsIdentificar): Promise<void> {
+  exigirMismoCliente(d.almacen, d.cifrador);
+  for (const corte of await d.almacen.apartarVencidas()) avisarCorte(d, "se cortó una conexión con X", corte);
+}
+
 /** En este orden: lo que se aparta o se rechaza al identificar se retira en la misma ronda. */
 const PASOS: readonly Paso[] = [
-  ["apartar", (d) => d.almacen.apartarVencidas()],
+  ["apartar", apartar],
   ["identificar", (d) => identificar(d)],
   ["retirar", retirarPendientes],
 ];

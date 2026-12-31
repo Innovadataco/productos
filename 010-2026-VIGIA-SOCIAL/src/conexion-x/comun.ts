@@ -1,4 +1,5 @@
 /** Lo que comparten los casos de uso al hablar con X y al anotar fallos. */
+import { ErrorMostrable } from "@/errores";
 import { retirar, type Autorizacion } from "@/x/oauth";
 import type { AjustesX } from "@/x/parametros";
 import type { CredencialesX, DependenciasX } from "@/x/transporte";
@@ -40,4 +41,21 @@ export async function retirarTokens(
 ): Promise<boolean> {
   const r = await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX));
   return r.acceso && r.renovacion;
+}
+
+/** Antes de llamar a X: todas las piezas son del mismo cliente, o no se llama. */
+export function exigirMismoCliente(...piezas: ReadonlyArray<{ readonly clienteId: string }>): void {
+  const [primera, ...resto] = piezas;
+  if (!primera?.clienteId || resto.some((p) => p.clienteId !== primera.clienteId)) {
+    throw new ErrorMostrable("Las piezas de la conexión con X no son del mismo cliente.");
+  }
+}
+
+/** El aviso de cada corte o abandono. Sin datos de la cuenta. */
+export function avisarCorte(
+  d: { readonly registro: { warn(mensaje: string, datos?: Record<string, string>): void } },
+  mensaje: string,
+  corte: { readonly id: string; readonly motivo: string } | undefined,
+): void {
+  if (corte) d.registro.warn(mensaje, { autorizacion: corte.id, motivo: corte.motivo });
 }

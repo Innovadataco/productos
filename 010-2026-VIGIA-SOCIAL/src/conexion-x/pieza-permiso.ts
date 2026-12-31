@@ -3,13 +3,12 @@
  * de salir y el permiso nuevo solo se entrega ya guardado. Solo se retira en X lo que consta que no quedó
  * guardado. Ante un fallo devuelve `null`; nunca lanza.
  */
-import { ErrorMostrable } from "@/errores";
 import { sellarPermiso, type PermisoVigente, type PiezaPermiso } from "@/lectura/permiso";
 import { renovar, type Autorizacion } from "@/x/oauth";
 import type { CredencialesX } from "@/x/transporte";
 import type { FilaConPermiso, PermisoCifrado } from "./almacen";
 import { abrirDeFila } from "./cifrar-permiso";
-import { ajustesOAuth, claseDe, conReintentos, ESPERAS_GUARDADO_MS, retirarTokens } from "./comun";
+import { ajustesOAuth, avisarCorte, claseDe, conReintentos, ESPERAS_GUARDADO_MS, exigirMismoCliente, retirarTokens } from "./comun";
 import type { DepsAgente } from "./deps";
 import { trasRenovar, type DesenlaceRenovacion } from "./desenlace";
 
@@ -72,12 +71,13 @@ async function guardarNueva(d: DepsAgente, e: Envio, nueva: Autorizacion): Promi
 
 /** Sin anotarlo quedaría como envío sin resolver y gastaría el reintento. Repetirlo no escribe dos veces. */
 async function anotarFin(d: DepsAgente, turno: string, desenlace: DesenlaceRenovacion): Promise<void> {
-  await conReintentos(
+  const corte = await conReintentos(
     d,
     ESPERAS_GUARDADO_MS,
     () => d.almacen.terminarRenovacion(turno, desenlace),
     (error) => aviso(d, "no se pudo anotar la renovación", error),
   );
+  avisarCorte(d, "se cortó una conexión con X", corte);
 }
 
 /** Sin envío posible cuenta como rechazo: la espera crece y, tras muchos con el acceso vencido, se corta. */
@@ -170,9 +170,7 @@ export interface PiezaPermisoX extends PiezaPermiso {
 }
 
 export function crearPiezaPermiso(d: DepsAgente): PiezaPermisoX {
-  if (d.almacen.clienteId !== d.cifrador.clienteId) {
-    throw new ErrorMostrable("El almacén y el cifrador del permiso no son del mismo cliente.");
-  }
+  exigirMismoCliente(d.almacen, d.cifrador);
   const enVuelo = new Set<Promise<unknown>>();
   const acotado = (senal: AbortSignal | undefined, accion: () => Promise<PermisoVigente | null>) => {
     // `sinLanzar` nunca rechaza.

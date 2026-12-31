@@ -1,7 +1,7 @@
 /** El almacén del agente en memoria: turnos, renovación, identificación y retiro de su cliente. */
-import type { AlmacenAgente, FilaConPermiso } from "@/conexion-x/almacen";
+import type { AlmacenAgente, Corte, FilaConPermiso } from "@/conexion-x/almacen";
 import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento, volverARenovar } from "@/conexion-x/renovacion";
-import { esperaDeRetiro, vencida } from "@/conexion-x/transiciones";
+import { esperaDeRetiro, pasoPorVencimiento, vencida } from "@/conexion-x/transiciones";
 import { exigirPermisos, type BaseMemoria } from "./base-memoria";
 import type { FilaCompleta } from "./escenario";
 
@@ -82,10 +82,14 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
       const f = enCurso(turnoId);
       if (!f) return;
       const r = trasIntento(f.renovacionEnvios, d);
-      if (r.accion === "cortar") return h.cortar(f);
+      if (r.accion === "cortar") {
+        h.cortar(f);
+        return f.estado === "vigente" ? { id: f.id, motivo: "renovacion_incierta" as const } : undefined;
+      }
       if (r.accion === "cerrar") {
         const motivo = f.estado === "vigente" ? r.motivo : (f.motivo ?? r.motivo);
-        return b.cerrar("agente", f, motivo, f.revisarEnX || f.permisoSobrante || r.revisarEnX);
+        b.cerrar("agente", f, motivo, f.revisarEnX || f.permisoSobrante || r.revisarEnX);
+        return { id: f.id, motivo };
       }
       // Pedido el retiro, no hay nada que esperar: retirar no depende de renovar.
       const rechazos = f.renovacionRechazos + (r.rechazo ? 1 : 0);
@@ -110,12 +114,20 @@ function barrido(b: BaseMemoria, clienteId: string, h: Ayudas): Pick<AlmacenAgen
   return {
     apartarVencidas: async () => {
       borrarIntentos();
-      const porPlazo = b.apartar("agente", clienteId);
+      const porPlazo = h.filas().flatMap((f) => {
+        const a = vencida(f.venceEn, b.ahora()) ? pasoPorVencimiento(f.estado) : null;
+        return a ? [{ id: f.id, motivo: a.motivo }] : [];
+      });
+      b.apartar("agente", clienteId);
       const sinIntentos = h.filas().filter(agotada);
       sinIntentos.forEach((f) => h.soltar(f, { estado: "por_retirar", motivo: "no_se_supo_la_cuenta" }));
       const muertas = h.filas().filter((f) => f.estado === "vigente" && h.paso(f) === "cortar");
-      muertas.forEach(h.cortar);
-      return porPlazo + sinIntentos.length + muertas.length;
+      muertas.forEach((f) => h.cortar(f));
+      return [
+        ...porPlazo,
+        ...sinIntentos.map((f) => ({ id: f.id, motivo: "no_se_supo_la_cuenta" as const })),
+        ...muertas.map((f) => ({ id: f.id, motivo: "renovacion_incierta" as const })),
+      ];
     },
   };
 }
@@ -175,16 +187,23 @@ function retiro(b: BaseMemoria, h: Ayudas): Retiro {
       const intentos = f.intentos + 1;
       return h.tomar(f, turnoId, { intentos, proximoEn: h.despues(esperaDeRetiro(intentos, b.ajustes)) });
     },
-    terminarRetiro: async (turnoId, resultado) => {
+    terminarRetiro: async (turnoId, resultado): Promise<Corte | undefined> => {
       const antes = h.enTurno(turnoId);
       if (!antes || antes.estado !== "por_retirar" || !antes.motivo || !antes.retiroPedidoEn) return;
       const enviados = antes.retirosEnviados + (resultado === "no_enviado" ? 0 : 1);
       const f = b.cambiar("agente", antes, { retirosEnviados: enviados });
       const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
-      if (resultado === "hecho") return b.cerrar("agente", f, antes.motivo, duda);
+      if (resultado === "hecho") {
+        b.cerrar("agente", f, antes.motivo, duda);
+        return undefined;
+      }
       const abandono = enviados > 0 && b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
-      if (abandono) return b.cerrar("agente", f, antes.motivo, true);
+      if (abandono) {
+        b.cerrar("agente", f, antes.motivo, true);
+        return { id: f.id, motivo: antes.motivo };
+      }
       h.soltar(f);
+      return undefined;
     },
   };
 }

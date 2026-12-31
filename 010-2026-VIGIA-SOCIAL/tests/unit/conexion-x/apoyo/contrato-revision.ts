@@ -108,7 +108,7 @@ function rechazos(fabrica: FabricaAlmacenDeConexion) {
     await m().conectada(1);
     await rechazar(1);
     m().avanzar(3 * DIA);
-    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await m().ag.apartarVencidas()).toHaveLength(0);
     expect(await tomar(m(), 2)).not.toBeNull();
   });
 
@@ -133,17 +133,17 @@ function rechazos(fabrica: FabricaAlmacenDeConexion) {
     await m().conectada(1);
     await rechazadas(8);
     m().avanzar((await m().fila()).accesoVenceEn!.getTime() + DIA - m().ahora().getTime());
-    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await m().ag.apartarVencidas()).toHaveLength(0);
     m().avanzar(1);
     expect(await m().ag.vigente()).toBeNull();
-    expect(await m().ag.apartarVencidas()).toBe(1);
+    expect(await m().ag.apartarVencidas()).toHaveLength(1);
     expect(await m().fila()).toMatchObject({ estado: "por_retirar", motivo: "renovacion_incierta", revisarEnX: true });
   });
 
   test("sin rechazos, un acceso viejo no se corta: se renueva", async () => {
     await m().conectada(1);
     m().avanzar(30 * DIA);
-    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await m().ag.apartarVencidas()).toHaveLength(0);
     expect(await tomar(m(), 1)).not.toBeNull();
   });
 
@@ -243,12 +243,20 @@ function otroClienteYOtroTurno(fabrica: FabricaAlmacenDeConexion) {
 function topeDeCanjes(fabrica: FabricaAlmacenDeConexion) {
   const m = usarEscenario(fabrica);
 
-  test("los intentos vivos cuentan: preparar de antemano no lo salta", async () => {
-    const r = [];
-    for (let n = 1; n <= A.canjesPorHora + 3; n += 1) r.push(await m().wa.guardarIntento(intento(n)));
-    expect(r.filter((x) => x === "guardado")).toHaveLength(A.canjesPorHora);
-    m().avanzar(A.intentoMs);
-    expect(await m().wa.guardarIntento(intento(40))).toBe("guardado");
+  test("el intento nuevo de un usuario reemplaza al suyo anterior: repetir «empezar» no bloquea al cliente", async () => {
+    const veces = A.canjesPorHora + 5;
+    for (let n = 1; n <= veces; n += 1) expect(await m().wa.guardarIntento(intento(n))).toBe("guardado");
+    expect(await m().wa.tomarIntento(huellas(1), true)).toBeNull();
+    expect(await m().wa.tomarIntento(huellas(veces), true)).not.toBeNull();
+  });
+
+  test("reemplazar no reinicia el tope, y el intento vivo de otro usuario cuenta", async () => {
+    const { wa, web, a, canjeando } = m();
+    for (let n = 1; n < A.canjesPorHora; n += 1) {
+      await wa.cerrarCanje(await canjeando(n), { motivo: "codigo_rechazado", revisarEnX: false });
+    }
+    expect(await web(a.id, a.usuarios[1]).guardarIntento(intento(30))).toBe("guardado");
+    expect(await wa.guardarIntento(intento(31))).toBe("demasiados");
   });
 
   test("el tope es de cada cliente", async () => {
@@ -268,7 +276,7 @@ function carreras(fabrica: FabricaAlmacenDeConexion) {
     const id = await m().porConfirmar(1);
     m().avanzar(A.confirmarMs - antes);
     const [a, b] = await Promise.all([m().otroAgente().apartarVencidas(), m().otraWeb().confirmar(id)]);
-    expect([a, b, (await m().fila()).estado]).toEqual([movidas, confirmada, estado]);
+    expect([a.length, b, (await m().fila()).estado]).toEqual([movidas, confirmada, estado]);
   });
 
   test.each([false, true])("pedir retiro contra guardar la renovación (al revés: %s)", async (alReves) => {

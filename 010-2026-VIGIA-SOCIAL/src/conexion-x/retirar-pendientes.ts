@@ -3,7 +3,7 @@ import { retirar } from "@/x/oauth";
 import type { CredencialesX } from "@/x/transporte";
 import type { FilaConPermiso, ResultadoDeRetiro } from "./almacen";
 import { abrirDeFila } from "./cifrar-permiso";
-import { ajustesOAuth, claseDe } from "./comun";
+import { ajustesOAuth, avisarCorte, claseDe, exigirMismoCliente } from "./comun";
 import type { DepsAgente } from "./deps";
 import { retiroHecho } from "./transiciones";
 
@@ -32,6 +32,7 @@ async function retirarEnX(d: DepsAgente, { app, fila }: Retiro): Promise<Resulta
 
 /** `senal` se mira entre filas: un envío empezado se termina. */
 export async function retirarPendientes(d: DepsAgente, senal?: AbortSignal): Promise<void> {
+  exigirMismoCliente(d.almacen, d.cifrador);
   if (!d.app) {
     d.registro.warn("faltan las llaves de la app de X: los retiros quedan pendientes");
     return;
@@ -42,7 +43,7 @@ export async function retirarPendientes(d: DepsAgente, senal?: AbortSignal): Pro
     if (!fila) return;
     const resultado = await retirarEnX(d, { app: d.app, fila });
     try {
-      await d.almacen.terminarRetiro(turno, resultado);
+      avisarCorte(d, "se abandonó un retiro de X sin confirmar: revisar en X", await d.almacen.terminarRetiro(turno, resultado));
     } catch (error) {
       // El turno vence y se vuelve a retirar, que es seguro.
       d.registro.warn("no se pudo anotar un retiro", { error: claseDe(error) });

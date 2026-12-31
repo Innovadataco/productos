@@ -31,6 +31,7 @@ export type CuerpoEmpezarX =
   | { estado: "listo"; url: string }
   | { estado: "ya_conectada" }
   | { estado: "por_confirmar" }
+  | { estado: "comprobando" }
   | { estado: "sin_configurar" }
   | { estado: "demasiados" }
   | { estado: "sin_sesion" };

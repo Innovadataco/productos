@@ -56,7 +56,8 @@ describe("los cuatro usos malos del state: ni una petición a X", () => {
   test("de otro cliente", async () => {
     const { m, retorno } = await listo();
     const ajena = m.e.web(m.b.id, m.b.usuarios[0]);
-    await sinPeticiones(m, await volver(m.depsWeb(ajena), retorno()));
+    const b = { sesion: { ...m.sesion, clienteId: m.b.id }, cifrador: { ...m.cifrador, clienteId: m.b.id } };
+    await sinPeticiones(m, await volver({ ...m.depsWeb(ajena), ...b }, retorno()));
   });
 });
 
@@ -112,7 +113,7 @@ describe("dos retornos a la vez", () => {
 
   test("dos pestañas: el código de la segunda no se canjea", async () => {
     const { m, retorno } = await listo();
-    const otra = await empezado(m.depsWeb());
+    const otra = await empezado(m.depsWeb(m.e.web(m.a.id, m.a.usuarios[1])));
     const r = await Promise.all([volver(m.depsWeb(), retorno()), volver(m.depsWeb(), otra.retorno())]);
     expect(r.sort()).toEqual([null, "ocupada"].sort());
     expect(m.simulado.peticiones).toHaveLength(1);

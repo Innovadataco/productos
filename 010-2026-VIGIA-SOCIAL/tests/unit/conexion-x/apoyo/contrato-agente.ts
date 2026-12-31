@@ -17,17 +17,17 @@ function vencidas(fabrica: FabricaAlmacenDeConexion) {
   ] as const)("%s: intacta un instante antes y apartada en el plazo", async (p, plazo, queda) => {
     await m()[p](1);
     m().avanzar(plazo - 1);
-    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await m().ag.apartarVencidas()).toHaveLength(0);
     m().avanzar(1);
-    expect(await m().ag.apartarVencidas()).toBe(1);
+    expect(await m().ag.apartarVencidas()).toHaveLength(1);
     expect(await m().fila()).toMatchObject(queda);
-    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await m().ag.apartarVencidas()).toHaveLength(0);
   });
 
   test("lo conectado no vence", async () => {
     await m().conectada(1);
     m().avanzar(30 * DIA);
-    expect(await m().ag.apartarVencidas()).toBe(0);
+    expect(await m().ag.apartarVencidas()).toHaveLength(0);
   });
 }
 
@@ -55,7 +55,7 @@ function identificacion(fabrica: FabricaAlmacenDeConexion) {
     // Aquí muere: nadie termina el tercero. Vence el turno antes que la identificación.
     m().avanzar(A.turnoMs);
     expect(await m().ag.tomarIdentificacion(T(4))).toBeNull();
-    expect(await m().ag.apartarVencidas()).toBe(1);
+    expect(await m().ag.apartarVencidas()).toHaveLength(1);
     expect(await m().fila()).toMatchObject({ estado: "por_retirar", motivo: "no_se_supo_la_cuenta" });
   });
 
@@ -220,7 +220,7 @@ function idaYVuelta(fabrica: FabricaAlmacenDeConexion) {
     expect((await m().fila()).turnoId).toBe(uuid(2));
     await m().wa.guardarIntento(intento(9));
     m().avanzar(DIA);
-    expect(await otro.apartarVencidas()).toBe(0);
+    expect(await otro.apartarVencidas()).toHaveLength(0);
     expect(await otro.tomarRetiro(uuid(3))).toBeNull();
     expect((await m().fila()).estado).toBe("vigente");
   });

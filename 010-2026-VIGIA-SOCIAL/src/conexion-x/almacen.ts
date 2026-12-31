@@ -66,14 +66,22 @@ export type ResultadoRenovacion =
   | { readonly estado: "vigente" | "por_retirar"; readonly pudoSobrar: boolean }
   | { readonly estado: "turno_perdido" };
 
+/** Lo que se avisa en el registro: solo el id propio y el motivo. */
+export interface Corte {
+  readonly id: string;
+  readonly motivo: MotivoX;
+}
+
 export type FalloIdentificacion = "reintentar" | "sin_saldo" | "sin_configurar" | "no_se_supo_la_cuenta";
 
 export interface AlmacenWeb {
+  readonly clienteId: string;
   /**
    * Antes de responder aparta lo vencido del cliente. «demasiados»: los canjes de la última hora más los intentos
-   * vivos ya llegan al tope.
+   * vivos ya llegan al tope. Reemplaza los intentos anteriores del mismo usuario. «comprobando»: hay una abierta
+   * que todavía no se puede confirmar.
    */
-  guardarIntento(nuevo: IntentoNuevo): Promise<"guardado" | "ya_conectada" | "por_confirmar" | "demasiados">;
+  guardarIntento(nuevo: IntentoNuevo): Promise<"guardado" | "ya_conectada" | "por_confirmar" | "comprobando" | "demasiados">;
   /**
    * Un solo uso: el intento se gasta aunque responda «ocupada». `null`: no existe, venció, es de otra sesión o
    * de otro cliente. Con `abrirCanje` deja la autorización en `canjeando` con el mismo id.
@@ -89,7 +97,7 @@ export interface AlmacenWeb {
   confirmar(id: string): Promise<boolean>;
   pedirRetiro(id: string, motivo: "rechazada" | "pedido"): Promise<boolean>;
   /**
-   * La más reciente. Su `revisarEnX` acumula las filas creadas desde la última con `confirmadaEn`, incluida ella;
+   * La abierta; si no hay, la última que se está retirando; si no, la más reciente. Su `revisarEnX` acumula las filas creadas desde la última con `confirmadaEn`, incluida ella;
    * sin ninguna, todas. Por eso cerrar una fila no borra `confirmadaEn`.
    */
   ultima(): Promise<FilaVisible | null>;
@@ -115,9 +123,10 @@ export interface AlmacenAgente {
    * quedó.
    */
   guardarRenovacion(turno: string, permiso: PermisoCifrado): Promise<ResultadoRenovacion>;
-  terminarRenovacion(turno: string, desenlace: DesenlaceRenovacion): Promise<void>;
-  /** Devuelve cuántas filas cambiaron de estado. También borra los intentos vencidos. */
-  apartarVencidas(): Promise<number>;
+  /** Devuelve el corte, si dejó de usarse. */
+  terminarRenovacion(turno: string, desenlace: DesenlaceRenovacion): Promise<Corte | undefined>;
+  /** Devuelve las filas que cambiaron de estado. También borra los intentos vencidos. */
+  apartarVencidas(): Promise<readonly Corte[]>;
   /** Cuenta el intento antes de llamar. */
   tomarIdentificacion(turno: string): Promise<FilaConPermiso | null>;
   guardarCuenta(turno: string, cuenta: CuentaX): Promise<"por_confirmar" | "cuenta_distinta" | "turno_perdido">;
@@ -130,5 +139,6 @@ export interface AlmacenAgente {
    * Se llama después de que X respondió o falló. `hecho` y `no_confirmado` cuentan como envío, que es lo que la
    * baja toma por intento de verdad; si el proceso muere antes, no cuenta y se repite, que es seguro.
    */
-  terminarRetiro(turno: string, resultado: ResultadoDeRetiro): Promise<void>;
+  /** Devuelve el corte solo si se ABANDONÓ sin que X confirmara. */
+  terminarRetiro(turno: string, resultado: ResultadoDeRetiro): Promise<Corte | undefined>;
 }

@@ -3,6 +3,7 @@ import { esDiaDeCiclo } from "@/gasto/ciclo-cobro";
 import { prepararAutorizacion, type Preparacion } from "@/x/autorizar";
 import { ErrorXConfiguracion } from "@/x/errores";
 import type { AppX } from "@/x/transporte";
+import { exigirMismoCliente } from "./comun";
 import type { CuerpoEmpezarX } from "./contrato";
 import type { DepsWeb } from "./deps";
 import { huellaDeSesionParaX, huellaDeState } from "./huellas";
@@ -18,6 +19,7 @@ function preparar(d: DepsWeb, app: AppX): Preparacion | null {
 }
 
 export async function empezar(d: DepsWeb): Promise<CuerpoEmpezarX> {
+  exigirMismoCliente(d.almacen, d.cifrador, d.sesion);
   if (!(await d.sesion.sigue())) return { estado: "sin_sesion" };
   // Sin día de ciclo no se podría preguntar después qué cuenta entró.
   if (!d.app || !esDiaDeCiclo(d.diaDeCiclo)) return { estado: "sin_configurar" };

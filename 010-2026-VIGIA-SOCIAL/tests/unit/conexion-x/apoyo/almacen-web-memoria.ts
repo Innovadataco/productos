@@ -27,7 +27,11 @@ function intentos(b: BaseMemoria, clienteId: string, usuarioId: string) {
   const guardarIntento = async (n: IntentoNuevo) => {
     b.apartar("web", clienteId);
     const abierta = b.abierta(clienteId);
-    if (abierta) return abierta.estado === "vigente" ? "ya_conectada" : "por_confirmar";
+    if (abierta) {
+      if (abierta.estado === "vigente") return "ya_conectada";
+      return abierta.estado === "por_confirmar" ? "por_confirmar" : "comprobando";
+    }
+    for (const [clave, i] of b.intentos) if (i.clienteId === clienteId && i.usuarioId === usuarioId) b.intentos.delete(clave);
     const desde = b.ahora().getTime() - HORA;
     const recientes = b.deCliente(clienteId).filter((f) => f.creadaEn.getTime() > desde);
     const vivos = [...b.intentos.values()].filter((i) => i.clienteId === clienteId && !vencida(i.venceEn, b.ahora()));
@@ -89,6 +93,7 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
   };
 
   return {
+    clienteId,
     ...intentos(b, clienteId, usuarioId),
     guardarCanje,
     confirmar,
@@ -105,7 +110,8 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
     ultima: async () => {
       // El orden de inserción desempata.
       const filas = b.deCliente(clienteId).sort((x, y) => x.creadaEn.getTime() - y.creadaEn.getTime());
-      const f = filas.at(-1);
+      const f = filas.find((x) => !["por_retirar", "cerrada"].includes(x.estado))
+        ?? filas.findLast((x) => x.estado === "por_retirar") ?? filas.at(-1);
       // Solo hay una abierta por cliente: el orden de creación es el de confirmación.
       const desde = Math.max(0, filas.findLastIndex((x) => x.confirmadaEn !== null));
       const revisarEnX = filas.slice(desde).some((x) => x.revisarEnX);

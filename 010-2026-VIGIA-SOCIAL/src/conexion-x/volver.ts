@@ -9,7 +9,7 @@ import { Secreto } from "@/x/secreto";
 import type { AppX } from "@/x/transporte";
 import type { IntentoTomado, PermisoCifrado } from "./almacen";
 import { exigirVersionDeLlave } from "./cifrar-permiso";
-import { ajustesOAuth, claseDe, conReintentos, ESPERAS_GUARDADO_MS, retirarTokens } from "./comun";
+import { ajustesOAuth, claseDe, conReintentos, exigirMismoCliente, ESPERAS_GUARDADO_MS, retirarTokens } from "./comun";
 import type { AvisoRetorno } from "./contrato";
 import type { DepsWeb } from "./deps";
 import { trasCanje, type Cierre } from "./desenlace";
@@ -58,7 +58,8 @@ async function comoQuedo(d: DepsWeb, id: string): Promise<"guardado" | "sin_guar
     const fila = await d.almacen.ultima();
     if (fila?.id !== id) return null;
     if (fila.estado === "canjeando") return "sin_guardar";
-    return fila.estado === "cerrada" ? null : "guardado";
+    // Cerrada: el permiso no quedó, o ya se retiró; retirar otra vez es seguro.
+    return fila.estado === "cerrada" ? "sin_guardar" : "guardado";
   } catch (error) {
     anotar(d, "no se pudo comprobar el canje de X", error);
     return null;
@@ -116,6 +117,7 @@ async function canjearYGuardar(d: DepsWeb, app: AppX, tomado: IntentoTomado, cod
 }
 
 async function procesar(d: DepsWeb, p: URLSearchParams): Promise<AvisoRetorno | null> {
+  exigirMismoCliente(d.almacen, d.cifrador, d.sesion);
   const estados = p.getAll("state");
   const state = estados.length === 1 ? estados[0] : undefined;
   if (!state) return "no_vale";

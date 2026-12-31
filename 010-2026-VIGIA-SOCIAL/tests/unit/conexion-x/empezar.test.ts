@@ -50,7 +50,7 @@ describe("empezar", () => {
   test("dice lo que diga el almacén y no entrega la URL", async () => {
     const m = montar();
     await m.identificando();
-    expect(await empezar(m.depsWeb())).toEqual({ estado: "por_confirmar" });
+    expect(await empezar(m.depsWeb())).toEqual({ estado: "comprobando" });
     const n = montar();
     await n.conectada();
     expect(await empezar(n.depsWeb())).toEqual({ estado: "ya_conectada" });

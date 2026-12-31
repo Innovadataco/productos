@@ -40,7 +40,7 @@ export function crearMundo() {
   const registro = lectura.deps().ciclo.registro as DepsAgente["registro"];
   const comunes = { cifrador: base.cifrador, x, nuevoId: lectura.deps().nuevoId, registro };
   const agente: DepsIdentificar = {
-    ...comunes, almacen: e.agente(a.id), app: APP, ajustes: A, contador: lectura.ciclo.contador, diaDeCiclo: 7,
+    ...comunes, almacen: e.agente(a.id), app: APP, ajustes: A, contador: { ...lectura.ciclo.contador, clienteId: a.id }, diaDeCiclo: 7,
   };
   const web: DepsWeb = {
     ...comunes, almacen: e.web(a.id, a.usuarios[0]), app: APP, diaDeCiclo: 7, sesion: base.sesion,

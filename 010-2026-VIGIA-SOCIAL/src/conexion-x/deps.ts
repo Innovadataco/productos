@@ -1,5 +1,6 @@
 /** Lo que los casos de uso reciben inyectado. Nada de aquí lee el entorno ni abre la base. */
 import type { ContadorCiclo } from "@/gasto/ciclo";
+import type { DeUnCliente } from "@/lectura/entrada";
 import type { Registro } from "@/registro/log";
 import type { AjustesX } from "@/x/parametros";
 import type { Secreto } from "@/x/secreto";
@@ -25,12 +26,13 @@ export interface DepsAgente extends DepsComunes {
 }
 
 export interface DepsIdentificar extends DepsAgente {
-  readonly contador: ContadorCiclo;
+  readonly contador: ContadorCiclo & DeUnCliente;
   /** Sin él no se sabe contar el gasto: no se llama a X. */
   readonly diaDeCiclo: number | undefined;
 }
 
 export interface SesionDeConexion {
+  readonly clienteId: string;
   /** El de la cookie: solo se usa para su huella. */
   readonly token: Secreto;
   /** `false`: la sesión se cerró, venció o ya es de otro cliente. */

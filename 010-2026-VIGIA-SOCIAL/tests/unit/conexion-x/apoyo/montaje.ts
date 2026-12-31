@@ -80,10 +80,10 @@ export function montar(o: OpcionesMontaje = {}) {
   const depsAgente = (almacen: AlmacenAgente = ag): DepsAgente => ({ ...comunes, almacen, app: APP, ajustes: A });
   const depsIdentificar = (contador: ContadorCiclo = gasto.contador): DepsIdentificar => ({
     ...depsAgente(),
-    contador,
+    contador: { clienteId: a.id, ...contador },
     diaDeCiclo: 7,
   });
-  const sesion = { token: new Secreto(TOKEN_SESION), sigue: async () => true };
+  const sesion = { clienteId: a.id, token: new Secreto(TOKEN_SESION), sigue: async () => true };
   const depsWeb = (almacen: AlmacenWeb = wa): DepsWeb => ({ ...comunes, almacen, app: APP, diaDeCiclo: 7, sesion });
 
   const rutas = () => simulado.peticiones.map((p) => p.url.pathname.split("/").at(-1));

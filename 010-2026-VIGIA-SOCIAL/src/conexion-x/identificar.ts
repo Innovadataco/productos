@@ -10,7 +10,7 @@ import {
 import { quienEntro } from "@/x/leer";
 import type { FalloIdentificacion, FilaConPermiso } from "./almacen";
 import { abrirDeFila } from "./cifrar-permiso";
-import { claseDe, conReintentos, ESPERAS_GUARDADO_MS } from "./comun";
+import { claseDe, conReintentos, exigirMismoCliente, ESPERAS_GUARDADO_MS } from "./comun";
 import type { DepsIdentificar } from "./deps";
 import type { CuentaX } from "./tipos";
 
@@ -50,6 +50,7 @@ async function preguntar(d: DepsIdentificar, fila: FilaConPermiso): Promise<Resp
 }
 
 export async function identificar(d: DepsIdentificar): Promise<void> {
+  exigirMismoCliente(d.almacen, d.cifrador, d.contador);
   const turno = d.nuevoId();
   const fila = await d.almacen.tomarIdentificacion(turno);
   if (!fila) return;

@@ -60,11 +60,18 @@ async function contarCanjes(d: DepsBaseX, tx: Transaccion): Promise<number> {
   return recientes + (vivos?.n ?? 0);
 }
 
+const DICE_LA_ABIERTA: Partial<Record<EstadoFila, "ya_conectada" | "por_confirmar">> = {
+  vigente: "ya_conectada",
+  por_confirmar: "por_confirmar",
+};
+
 const guardarIntento = (d: DepsBaseX) => (n: IntentoNuevo) =>
   conBloqueo(d, async (tx) => {
     await apartar(d, tx);
     const ya = await abierta(tx);
-    if (ya) return ya.estado === "vigente" ? ("ya_conectada" as const) : ("por_confirmar" as const);
+    if (ya) return DICE_LA_ABIERTA[ya.estado] ?? ("comprobando" as const);
+    // Repetir «empezar» reemplaza el intento propio. Los canjes ya hechos siguen contando para el tope.
+    await tx.$executeRaw`DELETE FROM x_intento WHERE usuario_id = vs010_usuario_actual()`;
     if ((await contarCanjes(d, tx)) >= d.ajustes.canjesPorHora) return "demasiados" as const;
     const ahora = d.ahora();
     const vence = new Date(ahora.getTime() + d.ajustes.intentoMs);
@@ -146,7 +153,8 @@ function visible(f: FilaWeb, revisarEnX: boolean): FilaVisible {
 const ultima = (d: DepsBaseX) => () =>
   d.enTransaccion(async (tx) => {
     const filas = await filasDe(tx);
-    const f = filas.at(-1);
+    const f = filas.find((x) => ABIERTAS.includes(x.estado))
+      ?? filas.findLast((x) => x.estado === "por_retirar") ?? filas.at(-1);
     // La duda se acumula desde la última conexión confirmada.
     const desde = Math.max(0, filas.findLastIndex((x) => x.confirmadaEn !== null));
     return f ? visible(f, filas.slice(desde).some((x) => x.revisarEnX)) : null;
@@ -154,6 +162,7 @@ const ultima = (d: DepsBaseX) => () =>
 
 export function crearAlmacenWebBase(d: DepsBaseX): AlmacenWeb {
   return {
+    clienteId: d.clienteId,
     guardarIntento: guardarIntento(d),
     tomarIntento: tomarIntento(d),
     guardarCanje: guardarCanje(d),

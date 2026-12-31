@@ -1,6 +1,6 @@
 /** El almacén del agente sobre PostgreSQL: turnos, renovación, identificación y retiro de un cliente. */
 import type { Transaccion } from "@/db/con-cliente";
-import type { AlmacenAgente, FilaConPermiso } from "./almacen";
+import type { AlmacenAgente, Corte, FilaConPermiso } from "./almacen";
 import { cambiarFila, conBloqueo, exigirPermisos, type Cambios, type DepsBaseX } from "./base-comun";
 import { conPermiso, filasVivas, type FilaBase } from "./base-filas";
 import type { MotivoX } from "./contrato";
@@ -85,14 +85,19 @@ const guardarRenovacion = (d: DepsAlmacenAgente): Renovacion["guardarRenovacion"
 };
 
 const terminarRenovacion = (d: DepsAlmacenAgente): Renovacion["terminarRenovacion"] => (turno, desenlace) =>
-  conBloqueo(d, async (tx) => {
+  conBloqueo(d, async (tx): Promise<Corte | undefined> => {
     const f = await enTurno(d, tx, turno);
     if (!f || f.renovacionEnvios === 0) return;
     const r = trasIntento(f.renovacionEnvios, desenlace);
-    if (r.accion === "cortar") return void (await cortar(d, tx, f));
+    if (r.accion === "cortar") {
+      await cortar(d, tx, f);
+      // En `por_retirar` ya estaba sin uso: no es un corte.
+      return f.estado === "vigente" ? { id: f.id, motivo: "renovacion_incierta" as const } : undefined;
+    }
     if (r.accion === "cerrar") {
       const motivo = f.estado === "vigente" ? r.motivo : (f.motivo ?? r.motivo);
-      return void (await cerrar(tx, f, motivo, f.permisoSobrante || r.revisarEnX));
+      await cerrar(tx, f, motivo, f.permisoSobrante || r.revisarEnX);
+      return { id: f.id, motivo };
     }
     // Pedido el retiro, no hay nada que esperar: retirar no depende de renovar.
     const rechazos = f.renovacionRechazos + (r.rechazo ? 1 : 0);
@@ -104,14 +109,14 @@ const terminarRenovacion = (d: DepsAlmacenAgente): Renovacion["terminarRenovacio
     await soltar(tx, f, { renovacion_envios: r.envios, renovacion_rechazos: rechazos, proximo_en });
   });
 
-async function apartarPorPlazo(d: DepsAlmacenAgente, tx: Transaccion): Promise<number> {
-  let movidas = 0;
+async function apartarPorPlazo(d: DepsAlmacenAgente, tx: Transaccion): Promise<Corte[]> {
+  const movidas: Corte[] = [];
   for (const f of (await filasVivas(tx, d.clienteId)).filter((x) => vencida(x.venceEn, d.ahora()))) {
     const porVencer = pasoPorVencimiento(f.estado);
     if (!porVencer) continue;
     if (porVencer.a === "cerrada") await cerrar(tx, f, porVencer.motivo, true);
     else await cambiarFila(tx, f, { estado: porVencer.a, motivo: porVencer.motivo, retiro_pedido_en: d.ahora() });
-    movidas += 1;
+    movidas.push({ id: f.id, motivo: porVencer.motivo });
   }
   return movidas;
 }
@@ -120,17 +125,17 @@ const apartarVencidas = (d: DepsAlmacenAgente) => () =>
   conBloqueo(d, async (tx) => {
     await tx.$executeRaw`DELETE FROM x_intento WHERE cliente_id = ${d.clienteId}::text::uuid
       AND vence_en <= ${d.ahora().toISOString()}::text::timestamptz`;
-    let movidas = await apartarPorPlazo(d, tx);
+    const movidas = await apartarPorPlazo(d, tx);
     const agotada = (f: FilaBase) =>
       f.estado === "identificando" && f.intentos >= d.ajustes.intentosIdentificar && libre(d, f);
     for (const f of (await filasVivas(tx, d.clienteId)).filter(agotada)) {
       await retirar(d, tx, f, "no_se_supo_la_cuenta");
-      movidas += 1;
+      movidas.push({ id: f.id, motivo: "no_se_supo_la_cuenta" });
     }
     for (const f of await filasVivas(tx, d.clienteId)) {
       if (f.estado !== "vigente" || paso(d, f) !== "cortar") continue;
       await cortar(d, tx, f);
-      movidas += 1;
+      movidas.push({ id: f.id, motivo: "renovacion_incierta" });
     }
     return movidas;
   });
@@ -199,7 +204,7 @@ const tomarRetiro = (d: DepsAlmacenAgente) => (turno: string) =>
   });
 
 const terminarRetiro = (d: DepsAlmacenAgente): Retiro["terminarRetiro"] => (turno, resultado) =>
-  conBloqueo(d, async (tx) => {
+  conBloqueo(d, async (tx): Promise<Corte | undefined> => {
     const f = await enTurno(d, tx, turno);
     if (!f || f.estado !== "por_retirar" || !f.motivo || !f.retiroPedidoEn) return;
     const cuenta = { retiros_enviados: f.retirosEnviados + (resultado === "no_enviado" ? 0 : 1) };
@@ -209,6 +214,7 @@ const terminarRetiro = (d: DepsAlmacenAgente): Retiro["terminarRetiro"] => (turn
     const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
     const revisar_en_x = resultado === "hecho" ? duda || f.revisarEnX : true;
     await cambiarFila(tx, f, { ...cuenta, estado: "cerrada", motivo: f.motivo, revisar_en_x });
+    return resultado === "hecho" ? undefined : { id: f.id, motivo: f.motivo };
   });
 
 export function crearAlmacenAgenteBase(d: DepsAlmacenAgente): AlmacenAgente {

@@ -4,6 +4,7 @@
  * condición el estado que leyó. El reloj entra por parámetro.
  */
 import type { Transaccion } from "@/db/con-cliente";
+import type { Sobre } from "@/cifrado/sobre";
 import { ErrorMostrable } from "@/errores";
 import type { EnTransaccion } from "@/gasto/transaccion";
 import { PERMISOS } from "@/x/permisos";
@@ -14,18 +15,22 @@ export interface DepsBaseX {
   /** Ya con su cliente fijado (y, en la web, su usuario). */
   readonly enTransaccion: EnTransaccion;
   readonly ahora: () => Date;
+  /** El mismo que fija `enTransaccion`: con él se toma el bloqueo. */
+  readonly clienteId: string;
   readonly ajustes: AjustesConexion;
 }
 
 /** El mismo que toma la baja (0049). */
-export async function bloquearConexion(tx: Transaccion, clienteId?: string): Promise<void> {
+export async function bloquearConexion(tx: Transaccion, clienteId: string): Promise<void> {
+  // `pg_advisory_xact_lock(NULL)` no toma nada y no avisa.
+  if (!clienteId) throw new ErrorMostrable("Falta el cliente para el bloqueo de la conexión.");
   await tx.$executeRaw`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    'vs010:conexion-x:' || COALESCE(${clienteId ?? null}::text, vs010_cliente_actual()::text), 0))`;
+    'vs010:conexion-x:' || ${clienteId}::text, 0))`;
 }
 
 export const conBloqueo = <T>(d: DepsBaseX, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>
   d.enTransaccion(async (tx) => {
-    await bloquearConexion(tx);
+    await bloquearConexion(tx, d.clienteId);
     return fn(tx);
   });
 
@@ -45,7 +50,16 @@ const TIPOS = {
   permiso_sobrante: "boolean", revisar_en_x: "boolean",
 } as const;
 
-export type Cambios = Partial<Record<keyof typeof TIPOS, unknown>>;
+type ValorDe<T extends string> = T extends "int" ? number
+  : T extends "boolean" ? boolean
+  : T extends "text::timestamptz" ? Date
+  : T extends "text::jsonb" ? Sobre
+  : string;
+
+/** `null` escribe NULL; una columna ausente o `undefined` no se toca. */
+export type Cambios = {
+  readonly [C in Exclude<keyof typeof TIPOS, "permisos">]?: ValorDe<(typeof TIPOS)[C]> | null;
+} & { readonly permisos?: readonly string[] | null };
 
 const valorDe = (columna: keyof typeof TIPOS, valor: unknown): unknown => {
   if (valor instanceof Date) return valor.toISOString();
@@ -60,10 +74,11 @@ export async function cambiarFila(
   cambios: Cambios,
 ): Promise<boolean> {
   const valores: unknown[] = [];
-  const asignaciones = (Object.keys(cambios) as (keyof typeof TIPOS)[]).map((columna) => {
+  const columnas = (Object.keys(cambios) as (keyof typeof TIPOS)[]).filter((c) => cambios[c] !== undefined);
+  const asignaciones = columnas.map((columna) => {
     if (!Object.hasOwn(TIPOS, columna)) throw new ErrorMostrable("Columna de la conexión desconocida.");
     const valor = cambios[columna];
-    if (valor === null || valor === undefined) return `${columna} = NULL`;
+    if (valor === null) return `${columna} = NULL`;
     const marca = `$${valores.push(valorDe(columna, valor))}::${TIPOS[columna]}`;
     return `${columna} = ${columna === "permisos" ? `string_to_array(${marca}, ',')` : marca}`;
   });

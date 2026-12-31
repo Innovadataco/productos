@@ -105,7 +105,7 @@ function reintento(fabrica: FabricaAlmacenDeConexion) {
     await primeroIncierto(m());
     await enviar(m(), 2);
     m().avanzar(A.turnoMs);
-    expect(await reiniciado(m()).apartarVencidas()).toBe(1);
+    expect(await reiniciado(m()).apartarVencidas()).toHaveLength(1);
     expect(await m().fila()).toMatchObject(CORTADA);
   });
 

@@ -65,9 +65,9 @@ function intentoDeUnSoloUso(fabrica: FabricaAlmacenDeConexion) {
   });
 
   test("dos intentos a la vez: el segundo encuentra ocupado y queda gastado", async () => {
-    const { wa } = m();
+    const { wa, web, a } = m();
     await wa.guardarIntento(intento(1));
-    await wa.guardarIntento(intento(2));
+    await web(a.id, a.usuarios[1]).guardarIntento(intento(2));
     const [uno, dos] = await Promise.all([1, 2].map((n) => wa.tomarIntento(huellas(n), true)));
     expect([uno, dos].filter((t) => t === "ocupada")).toHaveLength(1);
     expect(await m().volcar(m().a.id)).toHaveLength(1);
@@ -80,7 +80,8 @@ function unaConexionPorCliente(fabrica: FabricaAlmacenDeConexion) {
 
   test.each(["canjeando", "identificando", "porConfirmar"] as const)("abierta en %s: no se empieza otra", async (p) => {
     await m()[p](1);
-    expect(await m().wa.guardarIntento(intento(2))).toBe("por_confirmar");
+    const dice = p === "porConfirmar" ? "por_confirmar" : "comprobando";
+    expect(await m().wa.guardarIntento(intento(2))).toBe(dice);
   });
 
   test("conectada: ya_conectada; y el otro cliente sí puede", async () => {
@@ -266,7 +267,20 @@ function pedidoDeRetiro(fabrica: FabricaAlmacenDeConexion) {
   });
 }
 
+function loQueSeMuestra(fabrica: FabricaAlmacenDeConexion) {
+  const m = usarEscenario(fabrica);
+
+  test("mientras no haya una abierta se muestra la que se está retirando, aunque haya otra cerrada después", async () => {
+    const id = await m().conectada(1);
+    await m().wa.pedirRetiro(id, "pedido");
+    m().avanzar(1_000);
+    await m().wa.cerrarCanje(await m().canjeando(2), { motivo: "codigo_rechazado", revisarEnX: false });
+    expect(await m().wa.ultima()).toMatchObject({ id, estado: "por_retirar" });
+  });
+}
+
 export function contratoDeLaWeb(fabrica: FabricaAlmacenDeConexion): void {
+  describe("lo que se muestra", () => loQueSeMuestra(fabrica));
   describe("intento de un solo uso", () => intentoDeUnSoloUso(fabrica));
   describe("una conexión por cliente", () => unaConexionPorCliente(fabrica));
   describe("canje", () => canje(fabrica));
