@@ -11,7 +11,7 @@ import type { FilaConPermiso, PermisoCifrado } from "./almacen";
 import { abrirDeFila } from "./cifrar-permiso";
 import { ajustesOAuth, claseDe, conReintentos, ESPERAS_GUARDADO_MS, retirarTokens } from "./comun";
 import type { DepsAgente } from "./deps";
-import { trasRenovar } from "./desenlace";
+import { trasRenovar, type DesenlaceRenovacion } from "./desenlace";
 
 const quedaMasDe = (d: DepsAgente, fila: FilaConPermiso, ms: number): boolean =>
   fila.accesoVenceEn.getTime() - d.x.ahora().getTime() > ms;
@@ -70,11 +70,21 @@ async function guardarNueva(d: DepsAgente, e: Envio, nueva: Autorizacion): Promi
   return entregar(d, { ...tomada, ...cambios, version: tomada.version + 1 });
 }
 
+/** Sin anotarlo quedaría como envío sin resolver y gastaría el reintento. Repetirlo no escribe dos veces. */
+async function anotarFin(d: DepsAgente, turno: string, desenlace: DesenlaceRenovacion): Promise<void> {
+  await conReintentos(
+    d,
+    ESPERAS_GUARDADO_MS,
+    () => d.almacen.terminarRenovacion(turno, desenlace),
+    (error) => aviso(d, "no se pudo anotar la renovación", error),
+  );
+}
+
 /** Sin envío posible cuenta como rechazo: la espera crece y, tras muchos con el acceso vencido, se corta. */
 async function sinEnviar(d: DepsAgente, fila: FilaConPermiso): Promise<null> {
   const turno = d.nuevoId();
   if (await d.almacen.tomarRenovacion(turno, fila.id, fila.version)) {
-    await d.almacen.terminarRenovacion(turno, { clase: "sin_armar" });
+    await anotarFin(d, turno, { clase: "sin_armar" });
   }
   return null;
 }
@@ -97,7 +107,7 @@ async function enviar(d: DepsAgente, fila: FilaConPermiso, app: CredencialesX): 
     nueva = await renovar(app, previa, d.x, ajustesOAuth(d.ajustesX));
   } catch (error) {
     aviso(d, "no se renovó el permiso de X", error);
-    await d.almacen.terminarRenovacion(turno, trasRenovar(error));
+    await anotarFin(d, turno, trasRenovar(error));
     return null;
   }
   return guardarNueva(d, { app, turno, tomada }, nueva);
@@ -151,13 +161,30 @@ async function conPlazo(d: DepsAgente, senal: AbortSignal | undefined, trabajo: 
   }
 }
 
-export function crearPiezaPermiso(d: DepsAgente): PiezaPermiso {
+export interface PiezaPermisoX extends PiezaPermiso {
+  /**
+   * Espera lo que la pieza tenga en vuelo. Vencido el plazo, la renovación sigue: el agente llama a esto ANTES de
+   * desconectar o salir, o se pierde el permiso nuevo.
+   */
+  reposo(): Promise<void>;
+}
+
+export function crearPiezaPermiso(d: DepsAgente): PiezaPermisoX {
   if (d.almacen.clienteId !== d.cifrador.clienteId) {
     throw new ErrorMostrable("El almacén y el cifrador del permiso no son del mismo cliente.");
   }
-  const acotado = (senal: AbortSignal | undefined, accion: () => Promise<PermisoVigente | null>) =>
-    conPlazo(d, senal, sinLanzar(d, accion));
+  const enVuelo = new Set<Promise<unknown>>();
+  const acotado = (senal: AbortSignal | undefined, accion: () => Promise<PermisoVigente | null>) => {
+    // `sinLanzar` nunca rechaza.
+    const trabajo = sinLanzar(d, accion);
+    enVuelo.add(trabajo);
+    void trabajo.then(() => enVuelo.delete(trabajo));
+    return conPlazo(d, senal, trabajo);
+  };
   return {
+    reposo: async () => {
+      while (enVuelo.size > 0) await Promise.all(enVuelo);
+    },
     clienteId: d.almacen.clienteId,
     obtener: (senal) =>
       acotado(senal, async () => {

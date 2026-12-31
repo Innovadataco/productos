@@ -10,7 +10,7 @@ import {
 import { quienEntro } from "@/x/leer";
 import type { FalloIdentificacion, FilaConPermiso } from "./almacen";
 import { abrirDeFila } from "./cifrar-permiso";
-import { claseDe } from "./comun";
+import { claseDe, conReintentos, ESPERAS_GUARDADO_MS } from "./comun";
 import type { DepsIdentificar } from "./deps";
 import type { CuentaX } from "./tipos";
 
@@ -59,5 +59,11 @@ export async function identificar(d: DepsIdentificar): Promise<void> {
   }
   const r = await preguntar(d, fila);
   if ("fallo" in r) return d.almacen.terminarIdentificacion(turno, r.fallo, r.volverEn);
-  await d.almacen.guardarCuenta(turno, r.cuenta);
+  // La pregunta ya se pagó: perder la respuesta obliga a repetirla.
+  await conReintentos(
+    d,
+    ESPERAS_GUARDADO_MS,
+    () => d.almacen.guardarCuenta(turno, r.cuenta),
+    (error) => d.registro.warn("no se pudo guardar la cuenta de X", { error: claseDe(error) }),
+  );
 }
