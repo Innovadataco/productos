@@ -1,6 +1,7 @@
 /**
  * Proceso agente de 010. En la fase A solo arranca, deja registro y se apaga limpio ante SIGTERM o SIGINT.
  */
+import { motivoMostrable } from "@/errores";
 import type { Registro } from "@/registro/log";
 
 const SENALES = ["SIGTERM", "SIGINT"] as const;
@@ -42,8 +43,7 @@ export function crearAgente({ registro, proceso }: OpcionesAgente): Agente {
             registro.info("agente apagado", { senal });
           } catch (error) {
             // El registro es lo que falló: el aviso va por stderr y el apagado sigue siendo limpio.
-            const motivo = error instanceof Error ? error.message : "error desconocido";
-            process.stderr.write(`agente apagado; no se pudo registrar: ${motivo}\n`);
+            process.stderr.write(`agente apagado; no se pudo registrar: ${motivoMostrable(error)}\n`);
           }
         };
         manejadores.forEach((m) => proceso.once(m.senal, m.manejador));

@@ -5,7 +5,7 @@
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { conCliente } from "@/db/con-cliente";
+import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
@@ -79,7 +79,7 @@ async function problemasDeAislamiento(tx: Prisma.TransactionClient): Promise<str
 async function problemasDeEscritura(tx: Prisma.TransactionClient): Promise<string[]> {
   const problemas: string[] = [];
   for (const [verbo, sentencia] of [
-    ["UPDATE", "UPDATE usuario_cliente SET rol = 'otro' WHERE cliente_id ="],
+    ["UPDATE", "UPDATE usuario_cliente SET rol = 'ejecutivo' WHERE cliente_id ="],
     ["DELETE", "DELETE FROM usuario_cliente WHERE cliente_id ="],
   ] as const) {
     // Sobre filas ajenas lo correcto es 0 filas y sin error: un error del WITH CHECK ya dice que la fila se alcanzó.
@@ -94,7 +94,7 @@ async function problemasDeEscritura(tx: Prisma.TransactionClient): Promise<strin
 
 const CON_ESCRITURA = "GRANT UPDATE, DELETE ON usuario_cliente TO vs010_app";
 
-function mutado<T>(sentencias: string[], revisar: (tx: Prisma.TransactionClient) => Promise<T>, usuario?: string) {
+function mutado<T>(sentencias: string[], revisar: (tx: Prisma.TransactionClient) => Promise<T>, usuario = USUARIO_U) {
   return sinDejarRastro(arranque, sentencias, async (tx) => {
     await pasarARol(tx, "vs010_app", { cliente: CLIENTE_A, usuario });
     return revisar(tx);
@@ -109,6 +109,7 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
   test("la app no inscribe a nadie, ni en su propio cliente", async () => {
     await conCliente(
       CLIENTE_A,
+      USUARIO_U,
       async (tx) => {
         expect((await intentar(tx, altaDeRelacion(CLIENTE_A, USUARIO_SUELTO))).error).toMatch(/permission denied/);
       },
@@ -124,8 +125,9 @@ describe("prueba 1: un cliente no alcanza las filas de otro", () => {
   test("la app no tiene UPDATE ni DELETE en usuario_cliente", async () => {
     await conCliente(
       CLIENTE_A,
+      USUARIO_U,
       async (tx) => {
-        for (const sentencia of ["UPDATE usuario_cliente SET rol = 'otro'", "DELETE FROM usuario_cliente"]) {
+        for (const sentencia of ["UPDATE usuario_cliente SET rol = 'ejecutivo'", "DELETE FROM usuario_cliente"]) {
           expect((await intentar(tx, sentencia)).error).toMatch(/permission denied/);
         }
       },
@@ -179,15 +181,8 @@ async function problemasDeAutoInscripcion(tx: Prisma.TransactionClient): Promise
 }
 
 describe("auto-inscripción y filas por usuario", () => {
-  const comoUsuario = <T>(usuario: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
-    conCliente(
-      CLIENTE_A,
-      async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuario}::text, true)`;
-        return fn(tx);
-      },
-      app,
-    );
+  const comoUsuario = <T>(usuario: string, fn: (tx: Prisma.TransactionClient) => Promise<T>, cliente = CLIENTE_A) =>
+    conCliente(cliente, usuario, fn, app);
 
   test("con cliente A y usuario U fijados, U no se agrega al cliente B, ni con INSERT concedido", async () => {
     expect(await mutado([CON_ALTA], problemasDeAutoInscripcion, USUARIO_U)).toEqual([]);
@@ -207,7 +202,12 @@ describe("auto-inscripción y filas por usuario", () => {
   });
 
   test("un usuario ve además sus propias relaciones de otros clientes, sin ver las de terceros", async () => {
-    const vistas = await comoUsuario(USUARIO_V, (tx) => tx.usuarioCliente.findMany({ orderBy: { clienteId: "asc" } }));
+    // U es administrador: con el cliente B fijado ve las de B y la suya en A.
+    const vistas = await comoUsuario(
+      USUARIO_U,
+      (tx) => tx.usuarioCliente.findMany({ orderBy: { clienteId: "asc" } }),
+      CLIENTE_B,
+    );
     expect(vistas.map((r) => [r.clienteId, r.usuarioId])).toEqual([
       [CLIENTE_A, USUARIO_U],
       [CLIENTE_B, USUARIO_V],
@@ -238,6 +238,7 @@ async function problemasDeReutilizacion(db: PrismaClient, envoltura: Envoltura =
     let propias = 0;
     await conCliente(
       CLIENTE_A,
+      USUARIO_U,
       async (tx) => {
         dentro = await sesion(tx);
         propias = (await tx.cliente.findMany()).length;
@@ -302,11 +303,13 @@ describe("prueba 3: conexión reutilizada", () => {
   test("mutación sin NULLIF: la conexión reutilizada da error en vez de 0 filas", async () => {
     const [original] = await arranque.$queryRaw<Array<{ definicion: string }>>`
       SELECT pg_get_functiondef('public.vs010_cliente_actual()'::regprocedure) AS definicion`;
-    const propia = conectar("APP", 1);
-    await arranque.$executeRawUnsafe(
-      `CREATE OR REPLACE FUNCTION vs010_cliente_actual() RETURNS uuid LANGUAGE sql STABLE
-         AS $$ SELECT pg_catalog.current_setting('app.cliente_id', true)::uuid $$`,
+    const sinNullif = original!.definicion.replace(
+      /NULLIF\((pg_catalog\.current_setting\('app\.cliente_id'(?:::text)?, true\)), ''(?:::text)?\)/,
+      "$1",
     );
+    expect(sinNullif).not.toBe(original!.definicion);
+    const propia = conectar("APP", 1);
+    await arranque.$executeRawUnsafe(sinNullif);
     try {
       expect(await problemasDeReutilizacion(propia)).toContainEqual(
         expect.stringMatching(/^COMMIT: fuera de la envoltura falla: .*invalid input syntax/s),
@@ -345,7 +348,7 @@ describe("el agente", () => {
     "no puede leer %s, ni con un cliente fijado",
     async (tabla) => {
       await expect(
-        conCliente(CLIENTE_A, (tx) => tx.$queryRawUnsafe(`SELECT * FROM ${tabla}`), agente),
+        conClienteDeAgente(CLIENTE_A, (tx) => tx.$queryRawUnsafe(`SELECT * FROM ${tabla}`), agente),
       ).rejects.toThrow(/permission denied/);
     },
   );
@@ -393,7 +396,7 @@ describe("restricciones de las tablas", () => {
 
   test.each([
     ["en mayúsculas", "U2@ejemplo.example", /usuario_correo_valido/],
-    ["vacío", "", /usuario_correo_valido/],
+    ["vacío", "", /usuario_correo_forma/],
     ["repetido", "u@ejemplo.example", /already exists/],
   ])("rechaza un correo %s", async (_caso, correo, motivo) => {
     expect((await probar(`INSERT INTO usuario (correo) VALUES ('${correo}')`)).error).toMatch(motivo);

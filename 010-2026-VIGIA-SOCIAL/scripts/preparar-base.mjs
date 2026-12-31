@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Prepara una base de 010: crea o actualiza los tres roles, hace a vs010_migrador dueño de la base y de public, migra
-// como él y aplica prisma/privilegios.sql. No borra nada y se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
+// Prepara una base de 010: crea o actualiza los cuatro roles (sin ninguna membresía), hace a vs010_migrador dueño de la base y de public, migra
+// como él y aplica prisma/privilegios.sql. No borra datos, pero sí las membresías y los ajustes persistentes de los roles y los
+// de la base destino. Se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
 // la integración (scripts/integracion.mjs) y, en la fase F, producción.
 // VIGIA_URL_PREPARAR: superusuario de arranque + base destino (por omisión, vigia_dev del compose).
-// VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE: obligatorias, salvo en local con la señal explícita
-// VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost. Y antes de
+// VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE, VIGIA_CLAVE_INGRESO: obligatorias, salvo en local con la
+// señal explícita VIGIA_ENTORNO=desarrollo (la pone `npm run db:preparar`). Sin ella falla cerrado, también en localhost. Y antes de
 // poner una clave de omisión se le pregunta al servidor si es desechable (un túnel también es «localhost»).
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
@@ -24,7 +25,7 @@ const BYTES_DE_RESUMEN = 32;
 
 export const ROL_MIGRADOR = "vs010_migrador";
 // Plazos de cada rol, del lado del servidor: sentencia, espera de un candado y transacción abierta sin hacer nada.
-// La app responde a personas (cortos); el agente trabaja por lotes; el migrador corre migraciones.
+// La app y el ingreso responden a personas (cortos); el agente trabaja por lotes; el migrador corre migraciones.
 const plazos = (sentencia, candado, quieta) => ({
   statement_timeout: sentencia,
   lock_timeout: candado,
@@ -39,6 +40,8 @@ export const ROLES = [
   { rol: ROL_MIGRADOR, variable: "VIGIA_CLAVE_MIGRADOR", omision: "desarrollo-vs010-migrador", plazos: PLAZOS_MIGRADOR },
   { rol: "vs010_app", variable: "VIGIA_CLAVE_APP", omision: "desarrollo-vs010-app", plazos: PLAZOS_APP },
   { rol: "vs010_agente", variable: "VIGIA_CLAVE_AGENTE", omision: "desarrollo-vs010-agente", plazos: PLAZOS_AGENTE },
+  // Solo abre sesiones: ningún permiso sobre tablas (prisma/privilegios.sql).
+  { rol: "vs010_ingreso", variable: "VIGIA_CLAVE_INGRESO", omision: "desarrollo-vs010-ingreso", plazos: PLAZOS_APP },
 ];
 
 // Los únicos con los que se entra a un servidor desechable: el del compose local y el del CI.
@@ -136,11 +139,75 @@ function verificadorScram(clave) {
   return `SCRAM-SHA-256$${datos}$${guardada}:${firma("Server Key").toString("base64")}`;
 }
 
-async function comoSuperusuario(url, sentencias) {
+/**
+ * Borra los ajustes persistentes de cada rol, los del servidor y los puestos por base (`IN DATABASE`): un rol puede
+ * dejarse los suyos (un plazo en cero, otro nivel de aislamiento) y `ALTER ROLE … RESET ALL` no toca los de una base.
+ */
+function borrarAjustes(rol) {
+  return [
+    `ALTER ROLE ${rol} RESET ALL`,
+    `DO $$
+    DECLARE fila record;
+    BEGIN
+      FOR fila IN SELECT d.datname FROM pg_db_role_setting s
+        JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase
+        WHERE r.rolname = '${rol}' LOOP
+        EXECUTE pg_catalog.format('ALTER ROLE ${rol} IN DATABASE %I RESET ALL', fila.datname);
+      END LOOP;
+    END $$`,
+  ];
+}
+
+/**
+ * Quita todas las membresías de los roles de 010, en los dos sentidos: con una heredada de otra corrida o puesta a mano,
+ * el ingreso podría hacer `SET ROLE vs010_app`. PostgreSQL 16 anota quién concedió cada una, y solo se revoca
+ * nombrándolo; CASCADE arrastra lo que se concedió con su ADMIN OPTION. `%I` escapa los nombres. Si algo queda, falla.
+ */
+function membresiasDe(roles) {
+  const lista = roles.map((rol) => `'${rol}'`).join(", ");
+  return `FROM pg_auth_members a
+      JOIN pg_roles r ON r.oid = a.roleid
+      JOIN pg_roles m ON m.oid = a.member
+      LEFT JOIN pg_roles g ON g.oid = a.grantor
+    WHERE r.rolname IN (${lista}) OR m.rolname IN (${lista})`;
+}
+
+function revocarMembresias(roles) {
+  const propias = membresiasDe(roles);
+  return `DO $$
+  DECLARE fila record;
+  BEGIN
+    FOR fila IN SELECT r.rolname AS rol, m.rolname AS miembro, g.rolname AS concedio ${propias} LOOP
+      EXECUTE pg_catalog.format('REVOKE %I FROM %I GRANTED BY %I CASCADE', fila.rol, fila.miembro, fila.concedio);
+    END LOOP;
+    IF EXISTS (SELECT 1 ${propias}) THEN
+      RAISE EXCEPTION 'quedan membresías en los roles de 010';
+    END IF;
+  END $$`;
+}
+
+/** Un rol ajeno no se nombra: puede decir de quién es el servidor. */
+export function avisoDeMembresia({ rol, miembro }) {
+  const nombrar = (nombre) => (ROLES.some((r) => r.rol === nombre) ? nombre : "otro rol");
+  return `Se revoca la membresía: ${nombrar(rol)} de ${nombrar(miembro)}.`;
+}
+
+/** Antes de revocar se dice qué se va a quitar: Prisma no deja ver los avisos (NOTICE) del servidor. */
+async function avisarMembresias(db, roles) {
+  const filas = await db.$queryRawUnsafe(
+    `SELECT r.rolname::text AS rol, m.rolname::text AS miembro ${membresiasDe(roles)} ORDER BY 1, 2`,
+  );
+  for (const fila of filas) console.warn(avisoDeMembresia(fila));
+}
+
+async function comoSuperusuario(url, pasos) {
   const { PrismaClient } = await import("@prisma/client");
   const db = new PrismaClient({ datasourceUrl: url });
   try {
-    for (const sentencia of sentencias) await db.$executeRawUnsafe(sentencia);
+    for (const paso of pasos) {
+      if (typeof paso === "function") await paso(db);
+      else await db.$executeRawUnsafe(paso);
+    }
   } finally {
     await db.$disconnect();
   }
@@ -164,13 +231,22 @@ export async function prepararBase({ url, nombre, claves }) {
     `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${rol}') THEN CREATE ROLE ${rol}; END IF; END $$`,
     // Siempre, también si ya existía: un rol heredado de otra corrida no conserva atributos de más.
     `ALTER ROLE ${rol} WITH ${ATRIBUTOS} PASSWORD '${verificadorScram(claves.get(rol))}'`,
+    ...borrarAjustes(rol),
     ...Object.entries(plazosDeRol).map(([parametro, valor]) => `ALTER ROLE ${rol} SET ${parametro} = '${valor}'`),
   ]);
-  await comoSuperusuario(urlCon(url), [
+  const nombres = ROLES.map(({ rol }) => rol);
+  // Los roles son del servidor, así que todo esto va desde `postgres`. En la base destino manda el migrador: puede dejarle
+  // ajustes para todos los roles (solo lectura, otro `search_path`) y plantar en `public` funciones con el nombre de las
+  // del sistema, y aquí se entra como superusuario.
+  await comoSuperusuario(urlCon(url, { base: "postgres" }), [
+    `ALTER DATABASE "${nombre}" RESET ALL`,
     ...crearRoles,
+    (db) => avisarMembresias(db, nombres),
+    revocarMembresias(nombres),
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
-    `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
   ]);
+  // Lo único que hay que hacer dentro de ella: una sentencia sin funciones ni consultas.
+  await comoSuperusuario(urlCon(url), [`ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`]);
 
   const urlMigrador = urlCon(url, { usuario: ROL_MIGRADOR, clave: claves.get(ROL_MIGRADOR) });
   correrPrisma(["migrate", "deploy"], urlMigrador);

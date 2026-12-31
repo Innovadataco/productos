@@ -78,7 +78,8 @@ describe("crearAgente", () => {
     const avisos = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const fin = agente.iniciar();
     expect(() => proceso.emit("SIGTERM")).not.toThrow();
-    expect(String(avisos.mock.calls[0]?.[0])).toContain("registro roto");
+    // El error es ajeno: se dice que falló y la clase, no su mensaje.
+    expect(String(avisos.mock.calls[0]?.[0])).toBe("agente apagado; no se pudo registrar: error no previsto (Error)\n");
     avisos.mockRestore();
     await expect(fin).resolves.toBe(0);
     expect(vi.getTimerCount()).toBe(0);
