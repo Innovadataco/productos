@@ -19,7 +19,7 @@ const RELOJ_DEL_SERVIDOR = { ahora: () => 0, programar: () => () => undefined };
 function puertosDeAqui(): PuertosAhora {
   const servicio = crearServicioAhora();
   if (typeof window === "undefined") {
-    return { servicio, reloj: RELOJ_DEL_SERVIDOR, visibilidad: { visible: () => false, alCambiar: sinAvisos }, ventana: { alVolverLaRed: sinAvisos, alRestaurar: sinAvisos, alCongelar: sinAvisos } };
+    return { servicio, reloj: RELOJ_DEL_SERVIDOR, visibilidad: { visible: () => false, alCambiar: sinAvisos }, ventana: { alVolverLaRed: sinAvisos, alRestaurar: sinAvisos, alCongelar: sinAvisos, abiertaHace: () => 0 } };
   }
   return { servicio, reloj: crearReloj(window), visibilidad: crearVisibilidad(window, document), ventana: crearVentana(window) };
 }

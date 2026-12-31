@@ -42,3 +42,9 @@ test("avisa solo si el navegador va a guardar la página, hasta que se suelta", 
 
   expect(avisar).toHaveBeenCalledTimes(1);
 });
+
+test("dice cuánto hace que se abrió la página", () => {
+  vi.spyOn(performance, "now").mockReturnValue(1234);
+
+  expect(crearVentana(window).abiertaHace()).toBe(1234);
+});

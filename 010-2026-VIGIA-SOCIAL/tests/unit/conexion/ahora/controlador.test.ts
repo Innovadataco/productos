@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import {
   AJUSTE_DE_HORA_MS, ALERTA_SIN_NOTICIAS_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, DATOS_SIN_NOTICIAS_MS,
-  ESPERAS_MS, HORA_SIN_NOTICIAS_MS, PULSO_MS, type ControladorAhora,
+  ESPERAS_MS, HORA_SIN_NOTICIAS_MS, PULSO_MS, SUENO_MS as DORMIDO_MS, type ControladorAhora,
 } from "@/conexion/ahora/controlador";
 import type { CargaAhora } from "@/conexion/ahora/cuerpos";
 import { PLAZO_MS, type Contestada, type ServicioAhora, type Traida } from "@/conexion/ahora/servicio";
@@ -37,19 +37,20 @@ let preguntas: ReturnType<typeof buzon<Traida<Contestada>>>;
 let salidas: ReturnType<typeof buzon<boolean>>;
 let pedidas: string[];
 let ahora: number;
-let tareas: readonly { readonly en: number; readonly hacer: () => void }[];
+let tareas: readonly { readonly id: symbol; readonly en: number; readonly hacer: () => void }[];
 let volvioLaRed: () => void;
 let restaurada: () => void;
 let congelada: () => void;
 let visible: boolean;
+let abiertaHace: number;
 let avisar: () => void;
 let control: ControladorAhora;
 let detener: () => void;
 
 function programar(ms: number, hacer: () => void) {
-  const tarea = { en: ahora + ms, hacer };
+  const tarea = { id: Symbol(), en: ahora + ms, hacer };
   tareas = [...tareas, tarea];
-  return () => void (tareas = tareas.filter((otra) => otra !== tarea));
+  return () => void (tareas = tareas.filter(({ id }) => id !== tarea.id));
 }
 
 function abrir(inicial: CargaAhora | null) {
@@ -66,6 +67,7 @@ function abrir(inicial: CargaAhora | null) {
       ventana: {
         alVolverLaRed: (fn) => ((volvioLaRed = fn), () => void (volvioLaRed = () => undefined)),
         alCongelar: (fn) => ((congelada = fn), () => void (congelada = () => undefined)),
+        abiertaHace: () => abiertaHace,
         alRestaurar: (fn) => ((restaurada = fn), () => void (restaurada = () => undefined)),
       },
     },
@@ -73,12 +75,13 @@ function abrir(inicial: CargaAhora | null) {
   );
   detener = control.iniciar();
 }
-/** Pasa el tiempo de un salto, como un equipo dormido. Después corre lo que venció, por orden. */
+/** Pasa el tiempo con el equipo despierto: cada tarea corre a su hora. */
 function pasar(ms: number) {
-  ahora += ms;
+  const hasta = ahora + ms;
   for (;;) {
-    const [tarea] = tareas.filter(({ en }) => en <= ahora).toSorted((a, b) => a.en - b.en);
-    if (!tarea) return;
+    const [tarea] = tareas.filter(({ en }) => en <= hasta).toSorted((a, b) => a.en - b.en);
+    if (!tarea) return void (ahora = hasta);
+    ahora = Math.max(ahora, tarea.en);
     tareas = tareas.filter((otra) => otra !== tarea);
     tarea.hacer();
   }
@@ -98,6 +101,7 @@ const estado = () => {
 const mostrar = (seVe: boolean) => ((visible = seVe), avisar());
 
 beforeEach(() => {
+  abiertaHace = 0;
   cargas = buzon();
   preguntas = buzon();
   salidas = buzon();
@@ -384,7 +388,8 @@ describe("nada se afirma sin noticias", () => {
 
   test("si el equipo se duerme con la página a la vista, al despertar tampoco enseña lo de antes", async () => {
     abrir(CALMA);
-    pasar(AUSENCIA_MS);
+    ahora += AUSENCIA_MS;
+    pasar(0);
     expect(estado()).toEqual({ tipo: "cargando" });
     await cargas.contestar(bien(ALERTA));
     expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
@@ -1018,6 +1023,51 @@ describe("si el equipo se durmió con la página a la vista", () => {
     expect(estado()).toMatchObject({ tipo: "listo", datos: { mensaje: { nivel: null } } });
   });
 
+  test("tras un sueño corto pide al primer latido, sin esperar el minuto y sin quitar lo que se ve", async () => {
+    abrir(ALERTA);
+    dormir(DORMIDO_MS);
+    pasar(PULSO_MS);
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "listo", datos: DATOS_ALERTA }, 1]);
+
+    await cargas.contestar(bien(CALMA));
+    pasar(CADA_MS - PULSO_MS);
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "listo", datos: DATOS_CALMA }, 0]);
+  });
+
+  test("también con la espera en 5 minutos tras los fallos, y si vuelve a fallar espera uno", async () => {
+    abrir(ALERTA);
+    await fallar(12, FALLO);
+    dormir(DORMIDO_MS);
+    pasar(PULSO_MS);
+    expect(cargas.cuantas()).toBe(1);
+
+    await cargas.contestar(FALLO);
+    pasar(CADA_MS - 1);
+    expect(cargas.cuantas()).toBe(0);
+    pasar(1);
+    expect(cargas.cuantas()).toBe(1);
+  });
+
+  test("con un pedido reciente en camino no pide otro; con uno pasado de plazo, sí", () => {
+    abrir(ALERTA);
+    pasar(CADA_MS);
+    dormir(DORMIDO_MS);
+    pasar(PULSO_MS);
+    expect(cargas.cuantas()).toBe(1);
+
+    dormir(PLAZO_MS);
+    pasar(PULSO_MS);
+    expect(cargas.cuantas()).toBe(2);
+  });
+
+  test("un latido atrasado hasta 10 segundos no es un sueño", () => {
+    abrir(ALERTA);
+    dormir(DORMIDO_MS - PULSO_MS);
+    pasar(PULSO_MS);
+
+    expect(cargas.cuantas()).toBe(0);
+  });
+
   test("despierto, el latido no avisa si nada cambió", () => {
     abrir(ALERTA);
     const avisos = { cuantos: 0 };
@@ -1043,6 +1093,17 @@ describe("si el equipo se durmió con la página a la vista", () => {
 });
 
 describe("oculta", () => {
+  test("con los relojes frenados no se toma por sueño: pide una vez, al volver", () => {
+    abrir(ALERTA);
+    mostrar(false);
+    for (let i = 0; i < 10; i += 1) pasar(CADA_MS);
+    expect(cargas.cuantas()).toBe(0);
+    mostrar(true);
+    pasar(PULSO_MS);
+
+    expect(cargas.cuantas()).toBe(1);
+  });
+
   test("no queda ningún temporizador, y tras media hora minuto a minuto se borra al volver", () => {
     abrir(ALERTA);
     mostrar(false);
@@ -1064,5 +1125,28 @@ describe("oculta", () => {
     mostrar(true);
 
     expect(estado()).toEqual({ tipo: "cargando" });
+  });
+});
+
+describe("lo primero, leído por el servidor", () => {
+  test("se fecha cuando se abrió la página, no cuando se montó", () => {
+    abiertaHace = DORMIDO_MS;
+    abrir(ALERTA);
+    expect(cargas.cuantas()).toBe(0);
+    pasar(CADA_MS);
+    expect(cargas.cuantas()).toBe(1);
+
+    pasar(ALERTA_SIN_NOTICIAS_MS - CADA_MS - DORMIDO_MS);
+    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null } } });
+  });
+
+  test("si la página tardó en montar, como al volver con «Atrás» a medio cargar, primero confirma la sesión", async () => {
+    abiertaHace = DORMIDO_MS + 1;
+    abrir(ALERTA);
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 1]);
+
+    await cargas.contestar(FUERA);
+
+    expect(control.situacion()).toEqual({ tipo: "fuera" });
   });
 });

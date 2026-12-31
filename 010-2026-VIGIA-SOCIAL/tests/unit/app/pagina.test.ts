@@ -3,23 +3,29 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as acceso from "@/acceso/sesion";
+import { DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import RootLayout, { metadata } from "@/app/layout";
 import Pagina, * as raiz from "@/app/page";
 import PrimeraVez, * as primera from "@/app/primera-vez/page";
-import { AhoraSinDatos } from "@/conexion/entrada/AhoraSinDatos";
+import { AhoraConectada } from "@/conexion/ahora/AhoraConectada";
+import * as lector from "@/conexion/ahora/lector";
 import { EntradaConectada } from "@/conexion/entrada/EntradaConectada";
+import { SesionInvalida } from "@/db/con-sesion";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
 import { crearBaseDeAcceso, type BaseDeAcceso } from "../../apoyo/base-de-acceso";
 import { capturarRegistro, COOKIE_DE_SESION, ponerEntorno } from "../../apoyo/recorrido-de-acceso";
 
 let base: BaseDeAcceso | null;
 let cabeceras: Headers;
+let lineas: string[];
 vi.mock("@/db/prisma", () => ({
   baseDe: async () => {
     if (!base) throw new Error("no hay base");
     return base.db;
   },
 }));
+/** La transacción la prueban la integración y el recorrido conectado; aquí, la sesión de la base falsa y sin datos. */
+vi.mock("@/db/con-cliente", () => ({ conCliente: (_c: string, _u: string, fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock("next/headers", () => ({ headers: async () => cabeceras }));
 vi.mock("geist/font/sans", () => ({ GeistSans: { variable: "letra" } }));
 
@@ -31,7 +37,7 @@ beforeEach(() => {
   base = crearBaseDeAcceso();
   cabeceras = new Headers({ "user-agent": IPHONE });
   ponerEntorno();
-  capturarRegistro();
+  lineas = capturarRegistro();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -90,15 +96,51 @@ describe("/", () => {
     expect(consulta).toHaveBeenCalledTimes(1);
   });
 
-  test("con sesión y cliente, «Ahora» sin datos y sin nada de la sesión", async () => {
+  test("con sesión y cliente, «Ahora» con lo leído y sin nada de la sesión", async () => {
     conSesion({ cliente: CLIENTE });
+    vi.spyOn(lector, "leerAhora").mockResolvedValue({ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } });
 
     const { tipo, props, html } = await loDelNavegador(Pagina);
 
-    expect([tipo, props]).toEqual([AhoraSinDatos, {}]);
+    const inicial = { tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } };
+    expect([tipo, props]).toEqual([AhoraConectada, { inicial }]);
     expect(html).toContain("Todavía no tengo menciones para mostrarle.");
+    expect(html).toContain("Falta conectar su cuenta de X");
     expect(html).not.toMatch(new RegExp(`${USUARIO}|${CLIENTE}|@|20\\d\\d-\\d\\d`));
     expect(html).not.toContain("href=");
+  });
+
+  test("los textos del agente salen sin caracteres que no se ven", async () => {
+    conSesion({ cliente: CLIENTE });
+    const mensaje = { ...DATOS_CALMA.mensaje, texto: "corte\u200B de\u202E agua" };
+    vi.spyOn(lector, "leerAhora").mockResolvedValue({ tipo: "datos", datos: { ...DATOS_CALMA, mensaje } });
+
+    const { props } = await loDelNavegador(Pagina);
+
+    expect(props).toMatchObject({ inicial: { datos: { mensaje: { texto: "corte de agua" } } } });
+  });
+
+  test("si no se pudo leer, abre igual y ofrece intentar otra vez", async () => {
+    conSesion({ cliente: CLIENTE });
+    vi.spyOn(lector, "leerAhora").mockRejectedValue(new Error("clave=secreta"));
+
+    const { tipo, props, html } = await loDelNavegador(Pagina);
+
+    expect([tipo, props]).toEqual([AhoraConectada, { inicial: null }]);
+    expect(html).toContain("Intentar otra vez");
+    const averias = lineas.filter((linea) => linea.includes("acceso: avería"));
+    expect(averias).toHaveLength(1);
+    expect(JSON.parse(averias[0]!)).toMatchObject({ lugar: "ahora" });
+    expect(averias[0]).not.toMatch(new RegExp(`secreta|${USUARIO}|${CLIENTE}|${COOKIE_DE_SESION}`));
+  });
+
+  test("si la sesión se cierra justo antes de leer, sale la entrada", async () => {
+    conSesion({ cliente: CLIENTE });
+    vi.spyOn(lector, "leerAhora").mockRejectedValue(new SesionInvalida());
+
+    const { tipo, props } = await loDelNavegador(Pagina);
+
+    expect([tipo, props]).toEqual([EntradaConectada, { inicio: { pagina: "raiz", sesion: "ninguna" }, equipo: "celular" }]);
   });
 });
 

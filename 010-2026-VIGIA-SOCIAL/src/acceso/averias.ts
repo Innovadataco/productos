@@ -6,7 +6,7 @@ import { crearRegistro } from "@/registro/log";
  * Lo que falla por dentro, para poder diagnosticarlo: dónde y un motivo que ya pasó por `motivoMostrable`. Nunca el
  * `message` de un error: `registro/log.ts` escribiría el que le pasen. Una línea por minuto y lugar.
  */
-export type Lugar = "registro" | "entrada" | "sesion" | "purga";
+export type Lugar = "registro" | "entrada" | "sesion" | "purga" | "ahora";
 
 const MINUTO_MS = 60_000;
 const registro = crearRegistro({ nivel: leerEntorno(process.env).nivelLog });

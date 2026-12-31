@@ -34,7 +34,7 @@ beforeEach(async () => {
     servicio,
     reloj: { ahora: () => 0, programar: (_ms, fn) => (programadas.push(fn), () => undefined) },
     visibilidad: { visible: () => true, alCambiar: () => () => undefined },
-    ventana: { alVolverLaRed: () => () => undefined, alRestaurar: () => () => undefined, alCongelar: () => () => undefined },
+    ventana: { alVolverLaRed: () => () => undefined, alRestaurar: () => () => undefined, alCongelar: () => () => undefined, abiertaHace: () => 0 },
   });
   contenedor = document.body.appendChild(document.createElement("div"));
   raiz = createRoot(contenedor);

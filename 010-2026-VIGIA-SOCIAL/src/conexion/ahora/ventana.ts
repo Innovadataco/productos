@@ -2,6 +2,7 @@
 import type { Ventana } from "./controlador";
 
 export interface VentanaQueAvisa {
+  readonly performance: { now(): number };
   addEventListener(tipo: "online", avisar: () => void): void;
   addEventListener(tipo: "pageshow" | "pagehide", avisar: (evento: { readonly persisted: boolean }) => void): void;
   removeEventListener(tipo: "online", avisar: () => void): void;
@@ -25,5 +26,6 @@ export function crearVentana(ventana: VentanaQueAvisa): Ventana {
     },
     alCongelar: (avisar) => siPersiste(ventana, "pagehide", avisar),
     alRestaurar: (avisar) => siPersiste(ventana, "pageshow", avisar),
+    abiertaHace: () => ventana.performance.now(),
   };
 }
