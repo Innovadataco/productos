@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/unit/**/*.test.ts"],
+    include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
     environment: "node",
     coverage: {
       provider: "v8",
@@ -25,6 +25,8 @@ export default defineConfig({
         // Marcado estático sin lógica; lo verifica `next build`.
         "src/app/layout.tsx",
         "src/app/page.tsx",
+        // Página centinela de la vitrina: solo marcado; la prueba el build (scripts/comprobar-vitrina.mjs).
+        "src/**/*.vitrina.tsx",
       ],
       reporter: ["text", "text-summary"],
       reportsDirectory: "node_modules/.cache/cobertura",

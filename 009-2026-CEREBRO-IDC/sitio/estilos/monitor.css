@@ -230,3 +230,6 @@
 .mv-roles:empty { display: none; }
 .mv-vieja { color: var(--mv-tenue); font-style: italic; }
 .mv-pil.mv-vieja { opacity: .55; }
+
+/* monitor-6: «Dueño» y «Siguiente» (tercer y cuarto par de la lista de la fila) van cada uno en su línea; los textos largos se parten con overflow-wrap, sin empujar la fila */
+.mv-ahora div:nth-child(n+3) { flex-basis: 100%; }

@@ -293,7 +293,7 @@ test('armador: el titulo de IDC sale de la lista fija por codigo; un codigo cono
   const { monitor } = derivarMonitor({ leidos: LEIDOS_VACIOS, ahoraMs: AHORA, tablero: [fila('[009]'), fila('[777]'), fila('')] });
   assert.equal(JSON.stringify(monitor).includes('451'), false);
   assert.equal(monitor.proyectos.find((p) => p.id === '009').titulo, 'Cerebro IDC');
-  for (const p of monitor.proyectos.filter((x) => x.area === 'IDC' && !['002', '006', '007', '008', '009'].includes(x.id))) assert.equal(p.titulo, null, p.id);
+  for (const p of monitor.proyectos.filter((x) => x.area === 'IDC' && !['002', '006', '007', '008', '009', '010'].includes(x.id))) assert.equal(p.titulo, null, p.id);
   assert.equal(validarMonitor(JSON.stringify(monitor)).ok, true);
 });
 

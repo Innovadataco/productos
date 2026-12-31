@@ -4,7 +4,7 @@
  * Solo títulos y estados. Cada lista se vuelve a armar solo si su contenido cambió (no se mueve el foco ni el scroll).
  */
 import { elemento } from './dom.mjs';
-import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, haceTexto, historial, tira24h } from './monitor-modelo.mjs';
+import { ESTADOS_PROYECTO, ETAPAS, alturaPulso, aBogota, faseConEtapa, faseSinEtapa, haceTexto, historial, tira24h } from './monitor-modelo.mjs';
 import { nuevo, atributoMv, grupo, limpiar, llenarDl, marcar, ddmm } from './monitor-dom.mjs';
 
 const RAYA = '—';
@@ -61,14 +61,18 @@ function pintarDetalle(doc, m, filtro) {
   const p = typeof filtro === 'string' && filtro !== '' ? m.proyectos.find((/** @type {any} */ x) => x.id === filtro) : undefined;
   marcar(elemento(doc, 'mv-detalle-sec'), 'oculto', p === undefined);
   if (p === undefined) return;
-  const etapa = ETAPAS.find((e) => e.valor === p.etapa.valor)?.texto.toUpperCase() ?? 'SIN DATO';
+  const etapaConValor = ETAPAS.find((e) => e.valor === p.etapa.valor)?.texto.toUpperCase();
+  const fase = faseSinEtapa(p); // sin etapa y con fase: la fase en lugar de «SIN DATO»
+  const etapa = etapaConValor ?? fase ?? 'SIN DATO';
   const estado = ESTADOS_PROYECTO.find((e) => e.valor === p.estado)?.texto ?? 'SIN DATO';
   const ahora = p.ahora === null ? RAYA : `${p.ahora.rol || RAYA} · ${p.ahora.herramienta || RAYA} · ${p.ahora.objetivo || RAYA}`;
   const hace = p.etapa.haceMin === null ? '' : ` · ${haceTexto(p.etapa.haceMin)}`;
   const filas = /** @type {const} */ ([
-    ['Proyecto', `${p.codigo} ${p.titulo || p.id}`.trim()], ['Área', p.area || RAYA], ['Estado', estado], ['Actualizado', ddmm(p.fecha)],
+    ['Proyecto', `${p.codigo} ${p.titulo || p.id}`.trim()], ['Área', p.area || RAYA], ['Estado', estado],
+    ...(ddmm(p.fecha) === RAYA ? [] : [['Actualizado', ddmm(p.fecha)]]), // sin fecha no hay fila «Actualizado —»
     ...(p.hito === null ? [] : [['Hito', ddmm(p.hito)]]), ...(p.version === null ? [] : [['Versión', p.version]]),
-    ['Etapa', `${etapa}${p.etapa.origen === 'inferido' ? ' · inferido' : ''}${hace}`], ['Ahora', ahora], ['Agentes', String(p.agentes)],
+    ['Etapa', etapaConValor === undefined ? etapa : `${etapa}${p.etapa.origen === 'inferido' ? ' · inferido' : ''}${hace}`], ['Ahora', ahora], ['Agentes', String(p.agentes)],
+    ...(faseConEtapa(p) === null ? [] : [['Fase', p.fase]]), ...(p.dueno === null ? [] : [['Dueño', p.dueno]]), ...(p.siguiente === null ? [] : [['Siguiente', p.siguiente]]),
   ]);
   if (cambio(doc, 'detalle', JSON.stringify(filas))) llenarDl(doc, elemento(doc, 'mv-detalle'), filas);
 }

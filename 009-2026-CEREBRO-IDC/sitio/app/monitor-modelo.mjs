@@ -1,14 +1,22 @@
 // @ts-check
-import { MONITOR_VERSION, MONITOR_TRABAJANDO_ROLES_MAX, LISTAS_MONITOR, RE_VERSION_CORTA } from '../esquema/monitor-esquema.mjs';
+import {
+  MONITOR_VERSION, MONITOR_TRABAJANDO_ROLES_MAX, LISTAS_MONITOR, RE_VERSION_CORTA, RE_FASE, RE_SIGUIENTE, MONITOR_TOPE_FASE, MONITOR_TOPE_SIGUIENTE,
+} from '../esquema/monitor-esquema.mjs';
 import { FORMATOS_FECHA } from '../esquema/fecha-bogota.mjs';
 import { MS_MINUTO, DESFASE_BOGOTA_H } from './hora.mjs';
 import { leerTokens } from './tokens-lectura.mjs';
 
 /**
- * Lógica pura del Mapa vivo (contrato `monitor-5`): lectura tolerante, etapas, bandas por área, tira de 24 h y
+ * Lógica pura del Mapa vivo (contrato `monitor-6`): lectura tolerante, etapas, bandas por área, tira de 24 h y
  * cambios entre dos lecturas. Sin DOM, sin reloj y sin red. Nada se finge: lo que falta o no vale queda vacío,
  * `null` o `sin_dato`.
  */
+
+/** Motivo con el que `leerMonitor` rechaza un `monitor.json` que TRAE `esquema` y es otro (p. ej. `monitor-5`); la página lo reconoce para avisar con claridad. */
+export const MOTIVO_ESQUEMA_DISTINTO = 'esquema distinto';
+
+/** Motivo genérico de lectura: un cuerpo que no es JSON, no es un objeto o no trae `esquema` (no es «otro esquema»: no se sabe qué es). La página muestra su aviso genérico. */
+const MOTIVO_NO_ES_JSON = 'no es JSON';
 
 /** Tope de `monitor.json`: 256 KiB (contrato). */
 export const TOPE_MONITOR_BYTES = 256 * 2 ** 10;
@@ -61,6 +69,11 @@ const fechaDe = (v) => (typeof v === 'string' && FORMATOS_FECHA.fecha(v) ? v : n
 /** @param {unknown} v @returns {string | null} versión corta de 12 hex minúsculas, o null */
 const versionDe = (v) => (typeof v === 'string' && RE_VERSION_CORTA.test(v) ? v : null);
 
+/** @param {unknown} v @returns {string | null} el dueño si es de la lista cerrada del contrato, o null */
+const duenoDe = (v) => deLista(v, LISTAS_MONITOR.dueno);
+/** @param {unknown} v @param {RegExp} forma @param {number} tope @returns {string | null} el texto solo si tiene la forma cerrada del contrato (anclada y acotada), o null */
+const formaDe = (v, forma, tope) => (typeof v === 'string' && v.length <= tope && forma.test(v) ? v : null);
+
 /**
  * La antigüedad de la señal de la etapa, en minutos (monitor-5): solo existe si hay valor de etapa.
  * @param {unknown} e @returns {{valor: string | null, origen: string, haceMin: number | null}}
@@ -84,8 +97,24 @@ function proyectoDe(p) {
     id: texto(p.id), codigo: texto(p.codigo), area: texto(p.area), titulo: AREAS_CON_TITULO.includes(texto(p.area)) ? texto(p.titulo) : '',
     estado: deLista(p.estado, ESTADOS_PROYECTO.map((x) => x.valor)), fecha: texto(p.fecha), hito: fechaDe(p.hito), version: versionDe(p.version),
     agentes: entero(p.agentes) ?? 0, etapa: etapaDe(p.etapa), ahora: ahoraDe(p.ahora),
+    // monitor-6: de forma cerrada; la página la vuelve a exigir (se sirve sin login) y lo que no cumple queda null
+    dueno: duenoDe(p.dueno), fase: formaDe(p.fase, RE_FASE, MONITOR_TOPE_FASE), siguiente: formaDe(p.siguiente, RE_SIGUIENTE, MONITOR_TOPE_SIGUIENTE),
   };
 }
+
+/**
+ * La fase que se muestra EN LUGAR de «SIN DATO»: solo si la etapa no tiene valor (o es `sin_dato`) y la fase no es null. Con etapa con dato manda la etapa.
+ * La fase no es una etapa del riel: no da ficha ni posición (`nodoEtapa` no la mira).
+ * @param {{fase: string | null, etapa: {valor: string | null, origen: string}}} p @returns {string | null}
+ */
+export const faseSinEtapa = (p) => (p.fase !== null && (p.etapa.valor === null || p.etapa.origen === 'sin_dato') ? p.fase : null);
+
+/**
+ * La fase como LINEA propia («Fase»): solo si la fase no es null y la etapa SÍ tiene dato (con etapa sin dato la fase ya sale en lugar de «SIN DATO» y no se repite).
+ * Así la fase sale siempre una sola vez, en uno de los dos sitios.
+ * @param {{fase: string | null, etapa: {valor: string | null, origen: string}}} p @returns {string | null}
+ */
+export const faseConEtapa = (p) => (p.fase !== null && faseSinEtapa(p) === null ? p.fase : null);
 
 /** @param {unknown} e */
 function eventoDe(e) {
@@ -161,8 +190,10 @@ export function leerMonitor(entrada) {
   if (typeof entrada !== 'string' || entrada === '') return { ok: false, motivo: 'vacío' };
   if (new TextEncoder().encode(entrada).length > TOPE_MONITOR_BYTES) return { ok: false, motivo: 'pasa del tope' };
   let o;
-  try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: 'no es JSON' }; }
-  if (!esObjeto(o) || o.esquema !== MONITOR_VERSION) return { ok: false, motivo: 'esquema distinto' };
+  try { o = JSON.parse(entrada); } catch { return { ok: false, motivo: MOTIVO_NO_ES_JSON }; }
+  // «Esquema distinto» solo si `esquema` existe y es otro valor; null, un arreglo, un primitivo o un objeto sin `esquema` son una lectura que no sirve, no otro esquema.
+  if (!esObjeto(o) || !Object.hasOwn(o, 'esquema')) return { ok: false, motivo: MOTIVO_NO_ES_JSON };
+  if (o.esquema !== MONITOR_VERSION) return { ok: false, motivo: MOTIVO_ESQUEMA_DISTINTO };
   if (!Array.isArray(o.proyectos)) return { ok: false, motivo: 'faltan los proyectos' };
   const lista = (/** @type {unknown} */ v, /** @type {(x: unknown) => unknown} */ f) => (Array.isArray(v) ? v.map(f).filter(noNulo) : []);
   // `programadas` null = «sin dato» (la fuente no se leyó); [] = leída y sin tareas.
@@ -199,15 +230,21 @@ export function nodoEtapa(p) {
 /** @param {string | null | undefined} filtro @returns {boolean} */
 const hayFiltro = (filtro) => typeof filtro === 'string' && filtro !== '';
 
+/** Lugar de cada estado en la lista del recorrido (EN_CURSO primero); un estado desconocido o null va detrás de todos. */
+const RANGO_ESTADO = new Map(ESTADOS_PROYECTO.map((e, i) => [e.valor, i]));
+/** @param {unknown} estado @returns {number} */
+const rangoEstado = (estado) => RANGO_ESTADO.get(/** @type {string} */ (estado)) ?? ESTADOS_PROYECTO.length;
+
 /**
- * Filas del recorrido: los proyectos con código, en orden de código; el filtro deja solo uno.
- * @template {{id: string, codigo: string}} P
+ * Filas del recorrido: los proyectos con código, por estado (EN CURSO, ESPERA, EN PAUSA, CERRADO; un estado desconocido o null, al final) y, dentro de cada estado,
+ * por código ascendente; con el mismo estado y código se conserva el orden de entrada (la ordenación es estable). El filtro deja solo uno. No cambia la lista que recibe.
+ * @template {{id: string, codigo: string, estado?: string | null}} P
  * @param {P[]} proyectos @param {string | null} filtro @returns {P[]}
  */
 export function filasRecorrido(proyectos, filtro) {
   return proyectos
     .filter((p) => p.codigo !== '' && (!hayFiltro(filtro) || p.id === filtro))
-    .sort((a, b) => (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
+    .sort((a, b) => rangoEstado(a.estado) - rangoEstado(b.estado) || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
 }
 
 /** Fecha más reciente primero; la vacía al final. */

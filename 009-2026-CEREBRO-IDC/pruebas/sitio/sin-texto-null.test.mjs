@@ -185,7 +185,7 @@ test('monitor: el historial dice el tipo legible (no «—») cuando el evento n
   assert.equal(porId('e03')?.texto, 'CI');
   assert.equal(porId('e02')?.texto, 'Fábrica Inv → Líder de Fábrica');
   assert.match(porId('e99')?.texto ?? '', /^Consumo anormal/, 'la alerta de consumo conserva su plantilla');
-  assert.match(porId('e06')?.texto ?? '', /^Despliegue verificado/);
+  assert.equal(porId('e06')?.texto, 'Despliegue', 'un despliegue sin título (el de 008 no lo lleva) dice su tipo');
 });
 
 test('monitor: un marcador en el título de un evento sin plantilla o de una fila de área desconocida no se pinta', () => {

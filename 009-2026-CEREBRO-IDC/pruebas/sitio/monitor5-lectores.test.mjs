@@ -21,8 +21,9 @@ const leer = (cambio) => { const o = crudo(); cambio(o); const r = leerMonitor(J
 /** @param {any} m @param {string} id */
 const proyecto = (m, id) => m.proyectos.find((/** @type {any} */ p) => p.id === id);
 
-test('corte limpio: leerMonitor acepta monitor-5 y rechaza monitor-4 con «esquema distinto»', () => {
+test('corte limpio: leerMonitor acepta monitor-6 (el vigente) y rechaza monitor-5 y monitor-4 con «esquema distinto»', () => {
   assert.equal(leerMonitor(TEXTO).ok, true);
+  assert.deepEqual(leerMonitor(JSON.stringify({ ...crudo(), esquema: 'monitor-5' })), { ok: false, motivo: 'esquema distinto' });
   assert.deepEqual(leerMonitor(JSON.stringify({ ...crudo(), esquema: 'monitor-4' })), { ok: false, motivo: 'esquema distinto' });
 });
 

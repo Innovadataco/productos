@@ -45,14 +45,15 @@ test('commits: cada commit trae repo, hora, primera carpeta y si es auto-sync', 
   });
 });
 
-test('commits: la primera carpeta es la primera que toca el commit, en el orden de git', async () => {
+test('commits: la carpeta es la primera de las carpetas de proyecto que toca el commit (en el orden de los proyectos); .github y la raiz no cuentan', async () => {
   await conRepos(async ({ rutas, lector }) => {
     confirmar(rutas.codigo, { archivos: { '009-2026-CEREBRO-IDC/z.txt': '1', '.github/w.yml': '1' }, mensaje: 'dos', ms: AHORA - HORA });
     confirmar(rutas.codigo, { archivos: { 'README.md': '1' }, mensaje: 'raiz', ms: AHORA - 2 * HORA });
     confirmar(rutas.codigo, { archivos: { '006-2026-BI-INTELIGENCIA-NEGOCIO/a/b/c.txt': '1', '008-2026-INVERSIONES/q.txt': '1' }, mensaje: 'tres', ms: AHORA - 3 * HORA });
     const r = await lector(rango(AHORA - 24 * HORA));
     // El ultimo commit creado es el primero de la lista (orden de la cadena de git).
-    assert.deepEqual(r.valor.map((c) => c.carpeta), ['006-2026-BI-INTELIGENCIA-NEGOCIO', null, '.github']);
+    assert.deepEqual(r.valor.map((c) => c.carpeta), ['006-2026-BI-INTELIGENCIA-NEGOCIO', null, '009-2026-CEREBRO-IDC']);
+    assert.deepEqual(r.valor.map((c) => c.carpetas), [['006-2026-BI-INTELIGENCIA-NEGOCIO', '008-2026-INVERSIONES'], [], ['009-2026-CEREBRO-IDC']]);
   });
 });
 
@@ -133,7 +134,7 @@ test('commits: sale el asunto, pero ni el cuerpo del mensaje ni el autor ni el h
     const texto = JSON.stringify(r.valor);
     for (const dato of ['cuerpo-inventado', 'archivo-inventado', 'Prueba', 'example.invalid', sha.slice(0, 8)]) assert.equal(texto.includes(dato), false, dato);
     assert.ok(texto.includes('asunto-inventado-777'));
-    assert.deepEqual(Object.keys(r.valor[0]).sort(), ['asunto', 'autoSync', 'carpeta', 'ms', 'nuevo', 'repo']);
+    assert.deepEqual(Object.keys(r.valor[0]).sort(), ['asunto', 'autoSync', 'carpeta', 'carpetas', 'ms', 'nuevo', 'repo']);
   });
 });
 
@@ -162,11 +163,12 @@ test('commits (criterio 7): leer los tres repos no cambia ni un byte ni un mtime
 
 // ---------- nombres no ASCII y merges (ronda 3, punto 6) ----------
 
-test('commits: una carpeta con nombre no ASCII sale con su nombre, no entre comillas y octales', async () => {
+test('commits: una carpeta que no es de proyecto (tambien con nombre no ASCII) da null; un nombre no ASCII dentro de una carpeta de proyecto sigue contando', async () => {
   await conRepos(async ({ rutas, lector }) => {
-    confirmar(rutas.codigo, { archivos: { 'carpeta-ñandú/a.txt': '1' }, mensaje: 'x', ms: AHORA - HORA });
+    confirmar(rutas.codigo, { archivos: { 'carpeta-ñandú/a.txt': '1' }, mensaje: 'x', ms: AHORA - 2 * HORA });
+    confirmar(rutas.codigo, { archivos: { '010-2026-VIGIA-SOCIAL/ñandú-é/a.txt': '1' }, mensaje: 'y', ms: AHORA - HORA });
     const r = await lector(rango(AHORA - 24 * HORA));
-    assert.deepEqual(r.valor.filter((c) => c.repo === 'codigo').map((c) => c.carpeta), ['carpeta-ñandú']);
+    assert.deepEqual(r.valor.filter((c) => c.repo === 'codigo').map((c) => [c.carpeta, c.carpetas]), [['010-2026-VIGIA-SOCIAL', ['010-2026-VIGIA-SOCIAL']], [null, []]]);
   });
 });
 

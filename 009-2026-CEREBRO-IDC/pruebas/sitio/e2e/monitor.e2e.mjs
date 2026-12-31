@@ -90,7 +90,7 @@ test('solo pide lo suyo: el documento, sus hojas y módulos, monitor.json y la f
 });
 
 test('inferido se dibuja punteado y con dato sólido; SIN DATO queda gris y sin píldora; lo en pausa va tenue y sin ficha', async () => {
-  await conMapa({ cuerpo: monitorCon((o) => { o.proyectos[3].etapa.origen = 'dato'; o.proyectos[4].etapa.origen = 'sin_dato'; }) }, async ({ page }) => {
+  await conMapa({ cuerpo: monitorCon((o) => { o.proyectos[3].etapa.origen = 'dato'; o.proyectos[4].etapa.origen = 'sin_dato'; o.proyectos[4].fase = null; /* monitor-6: con fase se pinta la fase, ver monitor6.e2e.mjs */ }) }, async ({ page }) => {
     const borde = (/** @type {string} */ id) => page.evaluate((/** @type {string} */ i) => { const p = document.querySelector(`#mv-filas button[data-id="${i}"]`)?.closest('li')?.querySelector('.mv-pil'); return p ? getComputedStyle(p).borderTopStyle : null; }, id);
     assert.equal(await borde('008'), 'solid');
     assert.equal(await borde('009'), null, 'sin dato no se dibuja una píldora');
@@ -244,7 +244,7 @@ test('un monitor.json de otro esquema (monitor-1) se trata como lectura fallida:
     ctl.cuerpo = monitorCon((o) => { o.esquema = 'monitor-1'; o.contadores.decide_direccion = 0; });
     await sondear(c);
     await hastaDom(page, () => !document.querySelector('#mv-aviso')?.classList.contains('oculto'));
-    assert.match(await page.textContent('#mv-aviso') ?? '', /No se pudo leer el monitor/);
+    assert.match(await page.textContent('#mv-aviso') ?? '', /Esquema distinto/); // monitor-6: aviso propio del esquema (antes el genérico «No se pudo leer el monitor»)
     assert.equal(await page.textContent('#mv-c-decide'), '1', 'lo último se conserva');
     assert.equal(await page.locator('#mv-filas > li').count(), 5);
   });

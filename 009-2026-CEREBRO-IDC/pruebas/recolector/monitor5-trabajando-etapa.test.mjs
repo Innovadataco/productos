@@ -21,7 +21,15 @@ const leidos = (extra = {}) => congelar({
   bandeja: [], historial: [], commits: { commits: [] }, despliegues: [],
   sesiones: { registros: [], mensajes: [], actividad: {} }, ...extra,
 });
-const derivar = (extra = {}) => derivarMonitor({ leidos: leidos(extra), ahoraMs: AHORA }).monitor;
+// El despliegue de producto `inversiones` es el de la salud de [008] (`version008`): de ahi sale su etapa; el de `cerebro` es el ACTIVO de [009] (`despliegueActivo`).
+const derivar = (extra = {}) => {
+  const de = (producto) => (extra.despliegues ?? []).find((d) => d.producto === producto);
+  return derivarMonitor({
+    leidos: leidos(extra), ahoraMs: AHORA,
+    version008: de('inversiones') === undefined ? null : { version: '7f3a9c1d52be', desplegadoMs: de('inversiones').ms },
+    despliegueActivo: de('cerebro') === undefined ? null : { ms: de('cerebro').ms },
+  }).monitor;
+};
 
 test('trabajando cuenta todas las sesiones con rol activas hace menos de 2 min (Lider, CEO IDC y desarrollo), no solo las de un proyecto', () => {
   // Arrange: tres roles recientes (dos sin proyecto propio) y uno de hace 3 min
@@ -38,12 +46,13 @@ test('trabajando cuenta todas las sesiones con rol activas hace menos de 2 min (
   assert.equal(m.contadores.trabajando, 3);
 });
 
-test('etapaDe: sin senal en 60 min devuelve la ultima senal con su antiguedad (edadMs) en vez de SIN_DATO', () => {
+test('etapaDe: sin dato en 60 min devuelve el ultimo despliegue con su antiguedad (edadMs) en vez de SIN_DATO; una sesion vieja sola no da etapa', () => {
   const registros = [{ rol: 'desarrollo_cerebro', proyecto: '009', ms: AHORA - SENAL_VIEJA_MS, etapas: { CONSTRUYE: AHORA - SENAL_VIEJA_MS }, ahora: null }];
-  const r = etapaDe({ proyecto: '009', registros, commits: [], despliegues: [], ahoraMs: AHORA });
-  assert.equal(r.etapa, 'CONSTRUYE');
-  assert.equal(r.origen, 'inferido');
+  const r = etapaDe({ proyecto: '009', registros, commits: [], despliegues: [{ ms: AHORA - SENAL_VIEJA_MS, producto: 'cerebro' }], ahoraMs: AHORA });
+  assert.equal(r.etapa, 'DESPLIEGUE');
+  assert.equal(r.origen, 'dato');
   assert.equal(r.edadMs, SENAL_VIEJA_MS);
+  assert.deepEqual(etapaDe({ proyecto: '009', registros, commits: [], despliegues: [], ahoraMs: AHORA }), { etapa: 'SIN_DATO', origen: 'sin_dato', edadMs: null });
 });
 
 test('etapaDe: un despliegue de hace 5 min atribuido a Inversiones da DESPLIEGUE con origen dato en [008], igual que en [009]', () => {

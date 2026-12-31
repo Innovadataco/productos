@@ -23,8 +23,8 @@ function espia(respuesta = { stdout: '' }) {
   return { ejecutar, llamadas };
 }
 
-test('git: la lista cerrada de subcomandos es exactamente log, ls-tree, show, rev-parse, rev-list y status', () => {
-  assert.deepEqual([...SUBCOMANDOS].sort(), ['log', 'ls-tree', 'rev-list', 'rev-parse', 'show', 'status']);
+test('git: la lista cerrada de subcomandos es exactamente blame, log, ls-tree, show, rev-parse, rev-list y status', () => {
+  assert.deepEqual([...SUBCOMANDOS].sort(), ['blame', 'log', 'ls-tree', 'rev-list', 'rev-parse', 'show', 'status']);
 });
 
 test('git: arma el comando con --no-optional-locks primero, fsmonitor apagado, sin shell, con tope y tiempo', async () => {

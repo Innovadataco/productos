@@ -41,7 +41,7 @@ test('la píldora de cada proyecto va en la columna de su etapa: inferido puntea
     assert.equal(fila(d, id).conClase('mv-pil').length, 0, `${id} sin ficha`);
   }
   assert.equal(fila(d, '009').classes.has('mv-tenue'), false);
-  const sinDato = leer((o) => { o.proyectos[4].etapa.origen = 'sin_dato'; });
+  const sinDato = leer((o) => { o.proyectos[4].etapa.origen = 'sin_dato'; o.proyectos[4].fase = null; }); // monitor-6: con fase, la fase sustituye a «SIN DATO» (monitor6-dueno-fase.test.mjs)
   pintar(d, sinDato);
   assert.equal(fila(d, '009').conClase('mv-pil').length, 0);
   assert.equal(fila(d, '009').conClase('mv-sd')[0].textContent, 'SIN DATO');
@@ -229,7 +229,7 @@ test('si quien abrió el panel ya no existe, el foco vuelve al botón ☰', () =
   assert.equal(d.el('mv-menu').enfocado, 1);
 });
 
-test('al volver las filas que el filtro quitó, la fila que ya estaba NO se mueve (si no, perdería el foco) y el orden queda por código', () => {
+test('al volver las filas que el filtro quitó, la fila que ya estaba NO se mueve (si no, perdería el foco) y el orden queda por estado y luego por código (orden 30-12-C: 008 y 009 en curso, delante de 002, 006 y 007 en pausa)', () => {
   const d = crearDocMonitor();
   pintar(d, leer(), { filtro: '009' });
   assert.equal(d.el('mv-filas').hijos.length, 1);
@@ -240,8 +240,8 @@ test('al volver las filas que el filtro quitó, la fila que ya estaba NO se muev
   pintar(d, leer(), { filtro: null });
   assert.equal(d.el('mv-filas').hijos.length, 5);
   assert.equal(movida, 0);
-  assert.equal(d.el('mv-filas').hijos.at(-1), f009);
-  assert.deepEqual(d.el('mv-filas').hijos.map((/** @type {any} */ li) => li.conClase('mv-ficha')[0].atributos['data-id']), ['002', '006', '007', '008', '009']);
+  assert.equal(d.el('mv-filas').hijos[1], f009, 'la fila que ya estaba queda en su lugar nuevo (la segunda: detras de 008)');
+  assert.deepEqual(d.el('mv-filas').hijos.map((/** @type {any} */ li) => li.conClase('mv-ficha')[0].atributos['data-id']), ['008', '009', '002', '006', '007']);
 });
 
 test('el pie dice la verdad: «se actualiza cada 5 s» solo si corre; en pausa dice «en pausa» y la última lectura; la hora va en Bogotá aunque llegue en UTC', () => {

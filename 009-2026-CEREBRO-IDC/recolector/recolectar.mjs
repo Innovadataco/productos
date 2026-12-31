@@ -7,13 +7,14 @@
  * excepcion llega al resultado.
  */
 import { crearLectorGit } from './fuente-commits.mjs';
+import { crearUltimosCommits } from './ultimos-commits.mjs';
 import { guardarEstado } from './estado.mjs';
 import { entregar } from './entrega.mjs';
 import { escribirAtomico } from './atomico.mjs';
 import { abrirRegular } from './lectura.mjs';
 import { cargarClaveUnion } from './clave-union.mjs';
 import fs from 'node:fs/promises';
-import { leerDespliegues, EXEC_REAL } from './despliegues.mjs';
+import { leerDespliegues, crearLectorDespliegueActivo, EXEC_REAL } from './despliegues.mjs';
 import { estadoInicial } from './sesiones-incremental.mjs';
 import { RE_DIRECCION, sesionLocalValida } from './direcciones.mjs';
 import { leerFuentes } from './fuentes.mjs';
@@ -22,6 +23,7 @@ import { compuertaMonitor } from './compuerta-monitor.mjs';
 import { crearHistorial } from './historial-monitor.mjs';
 import { crearLimpiaNombre } from './nombre-dueno.mjs';
 import { leerTablero } from './fuente-tablero.mjs';
+import { crearFechadorTablero } from './fecha-tablero.mjs';
 import { crearLectorProgramadas } from './programadas.mjs';
 import { crearSalud008 } from './salud-008.mjs';
 import { crearVersion008 } from './version-008.mjs';
@@ -157,8 +159,8 @@ async function guardarSesionesEn(dir, estado) {
  *   execFile?: Function, rutaPlutil?: string, rutaLaunchctl?: string}} datos
  *   `registrar` (solo el residente) recibe las lineas fijas de las fuentes, que sin el van a stderr; si se da, tambien
  *   queda en `deps.registrar` para la lectura de sesiones. Sin el, las `deps` son las de siempre (`principal.mjs`).
- *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y
- *   SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
+ *   `execFile` (el real de `despliegues.mjs` por omision), `rutaPlutil` y `rutaLaunchctl` son para las programadas y el despliegue activo, y
+ *   `estadisticas` (lstat por omision) para la hora de la carpeta activa; SOLO existen como argumentos de la funcion (las pruebas inyectan falsos); nunca vienen de la linea de comandos.
  *   `leerTokens(ahoraMs, {roles, estado})` (solo el residente, que crea el contador de `tokens.mjs`): el campo `tokens` de `monitor.json`; sin el (corrida de
  *   una vez), `tokens` es `null` («sin dato»): una corrida de una vez no tiene memoria donde acumular el mes.
  *   El lector de programadas se crea aqui, una vez por proceso: su cache de 60 s vive tanto como las `deps`.
@@ -167,7 +169,7 @@ async function guardarSesionesEn(dir, estado) {
  *   `config.nombreDueno` (`--nombre-dueno`, `null` si falta): `deps.limpiaNombre` (o `null`) y `deps.avisoSinNombre` (`limpiaNombre === null`); el aviso de log
  *   NO sale de aqui, sino del arranque del programa (`principal.mjs`, `residente.mjs`).
  */
-export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, leerTokens, pedirSalud, resolverSalud }) {
+export function dependenciasReales({ config, validarFoto, git, registrar, execFile = EXEC_REAL, rutaPlutil, rutaLaunchctl, estadisticas, leerTokens, pedirSalud, resolverSalud }) {
   const repos = {
     codigo: { ruta: config.repoCodigo, ref: REFERENCIAS.codigo },
     gestion: { ruta: config.repoGestion, ref: REFERENCIAS.gestion },
@@ -178,9 +180,14 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
   const limpiaNombre = crearLimpiaNombre(config.nombreDueno ?? null);
   const historial = crearHistorial({ dir: config.estado, registrar: avisar, limpia: limpiaNombre });
   const programadas = crearLectorProgramadas({ config, registrar: avisar, execFile, rutaPlutil, rutaLaunchctl });
+  // La fecha de cada fila del TABLERO por blame de main de ODIN (monitor-6): se crea una vez por proceso; su memoria (una entrada, por punta de main) vive tanto como las `deps`.
+  const fechasTablero = crearFechadorTablero({ git, repo: repos.odin, registrar: avisar });
   return {
     git,
-    leerCommits: crearLectorGit({ git, repos }),
+    // `registrar: avisar`: si el lector omite algo (un repo, una consulta de carpeta o el asunto) queda UNA linea fija por lectura (`AVISO_COMMITS_EN_PARTE`), sin repo, ruta ni texto.
+    leerCommits: crearLectorGit({ git, repos, registrar: avisar }),
+    // El ultimo commit de main por carpeta, sin ventana, solo para la etapa del monitor; se crea una vez por proceso: su memoria por punta de main vive tanto como las `deps`.
+    leerUltimosCommits: crearUltimosCommits({ git, repo: repos.codigo }),
     validarFoto,
     // La marca de decision de la BANDEJA (`--marca-decide`): la consume el monitor; nunca se registra ni se imprime.
     marcaDecide: config.marcaDecide ?? null,
@@ -191,6 +198,8 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     cacheHistorial: new Map(),
     ...(registrar === undefined ? {} : { registrar }),
     leerDespliegues: () => leerDespliegues({ ejecutables: config.ejecutables, plistWeb: config.plistWeb, registrar: registrar ?? registrarLinea }),
+    // El despliegue ACTIVO de [009] (la carpeta del plist del recolector en `--launchd`), solo para la etapa del monitor; se crea una vez por proceso: guarda su lectura 60 s.
+    leerDespliegueActivo: crearLectorDespliegueActivo({ launchd: config.launchd, ejecutables: config.ejecutables, estadisticas, execFile, rutaPlutil, registrar: registrar ?? registrarLinea }),
     leerEstadoSesiones: () => leerSesionesGuardadas(config.estado, config.integracionDetalle === true),
     guardarSesiones: (estado) => guardarSesionesEn(config.estado, estado),
     entregar: (bytes) => entregar({ dir: config.entrega, bytes }),
@@ -198,7 +207,7 @@ export function dependenciasReales({ config, validarFoto, git, registrar, execFi
     // Monitor de trabajo (despues de la foto): su entrega, su historial, el TABLERO y las programadas opcionales.
     entregarMonitor: (bytes) => entregar({ dir: config.entrega, bytes, nombre: 'monitor.json' }),
     guardarHistorial: historial.guardar,
-    leerTablero: (ahoraMs) => leerTableroOpcional(config, avisar, ahoraMs),
+    leerTablero: (ahoraMs, contexto) => leerTableroOpcional(config, avisar, ahoraMs, fechasTablero, contexto?.punta ?? null),
     leerProgramadas: (ahoraMs) => programadas.leer(ahoraMs),
     leerVersion008: crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }),
     ...(typeof leerTokens === 'function' ? { leerTokens } : {}),
@@ -215,10 +224,14 @@ function crearLeerVersion008({ config, avisar, pedirSalud, resolverSalud }) {
 
 const AVISO_TABLERO = 'aviso: tablero no disponible';
 
-/** El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. */
-async function leerTableroOpcional(config, avisar, ahoraMs) {
+/**
+ * El TABLERO solo se lee con `--tablero`; si no se puede leer, el monitor sigue sin su lista y queda una linea fija. La `fecha` de cada fila sale del blame de main de ODIN
+ * (`fecha-tablero.mjs`; `punta` es la de main que la corrida ya leyo, si la hay); si el blame falla, queda la de la celda y el aviso fijo del fechador.
+ */
+async function leerTableroOpcional(config, avisar, ahoraMs, fechasTablero, punta) {
   if (typeof config.tablero !== 'string') return ok([]);
-  const r = await leerTablero({ archivo: config.tablero, ahoraMs });
+  // `registrar: avisar`: si un tope del parser recorta el TABLERO queda UNA linea fija (`AVISO_TABLERO_TOPE`), sin textos.
+  const r = await leerTablero({ archivo: config.tablero, ahoraMs, registrar: avisar, fechar: (filas, { mtimeMs }) => fechasTablero.fechar(filas, { ahoraMs, mtimeMs, punta }) });
   if (r.ok !== true) avisar(AVISO_TABLERO);
   return r;
 }

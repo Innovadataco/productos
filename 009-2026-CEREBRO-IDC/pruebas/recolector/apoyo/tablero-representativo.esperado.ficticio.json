@@ -1,0 +1,260 @@
+[
+ {
+  "codigo": "[002]",
+  "titulo": "Protección Infantil inventada",
+  "area": "IDC",
+  "estado": "EN_PAUSA",
+  "fecha": "2027-02-17",
+  "hito": "2027-03-13",
+  "fase": null,
+  "siguiente": "PR 4 de la fase B"
+ },
+ {
+  "codigo": "[006]",
+  "titulo": "BI de ejemplo",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": "2027-03-05",
+  "hito": "2027-03-13",
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "[007]",
+  "titulo": "Sitio de ejemplo",
+  "area": "IDC",
+  "estado": "CERRADO",
+  "fecha": "2027-02-17",
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "[008]",
+  "titulo": "Inversiones inventado",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": "2027-03-07",
+  "hito": "2027-03-20",
+  "fase": null,
+  "siguiente": "PR 2",
+  "produccion": {
+   "hex": "abcdef0",
+   "desdeMs": 1804430400000
+  }
+ },
+ {
+  "codigo": "[008]",
+  "titulo": "Otra inventada",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": "2027-02-28",
+  "hito": null,
+  "fase": null,
+  "siguiente": null,
+  "produccion": {
+   "hex": "a1b2c3d4",
+   "desdeMs": 1803818640000
+  }
+ },
+ {
+  "codigo": "[009]",
+  "titulo": "Cerebro de ejemplo",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": "2027-03-07",
+  "hito": "2027-04-05",
+  "fase": "Arranque · fase A en construcción",
+  "siguiente": "PR 3 de la fase A"
+ },
+ {
+  "codigo": "[010]",
+  "titulo": "Vigía de ejemplo",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": null,
+  "hito": null,
+  "fase": "Arranque · fase A en construcción",
+  "siguiente": "PR 1 de la fase A"
+ },
+ {
+  "codigo": "[010]",
+  "titulo": "Vigía, segunda",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": null,
+  "hito": null,
+  "fase": "Arranque · fase B",
+  "siguiente": "PR 12"
+ },
+ {
+  "codigo": "[TAR]",
+  "titulo": "Tarea de ejemplo",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": "2027-01-05",
+  "hito": "2027-01-05",
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Contrato de ejemplo con y inventados",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Título con enlace y salto y código",
+  "area": "IDC",
+  "estado": "ESPERA",
+  "fecha": null,
+  "hito": null,
+  "fase": "Fase B en construcción",
+  "siguiente": "PR 7 de la fase B"
+ },
+ {
+  "codigo": "",
+  "titulo": "Título muy largo palabra palabra palabra palabra palabra pa…",
+  "area": "IDC",
+  "estado": "ESPERA",
+  "fecha": "2027-03-08",
+  "hito": "2027-03-09",
+  "fase": null,
+  "siguiente": "PR 9999"
+ },
+ {
+  "codigo": "",
+  "titulo": "Estudio de ejemplo",
+  "area": "CGR",
+  "estado": "EN_PAUSA",
+  "fecha": "2027-02-13",
+  "hito": "2027-02-13",
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Estudio con monto y inventados",
+  "area": "CGR",
+  "estado": "CERRADO",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Estudio en minúscula",
+  "area": "CGR",
+  "estado": "ESPERA",
+  "fecha": null,
+  "hito": "2027-03-10",
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Area desconocida de ejemplo",
+  "area": "CGR",
+  "estado": "EN_CURSO",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Ahorro 1",
+  "area": "INV",
+  "estado": "CERRADO",
+  "fecha": "2027-03-02",
+  "hito": "2027-03-02",
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Ahorro 2",
+  "area": "INV",
+  "estado": "ESPERA",
+  "fecha": "2027-02-09",
+  "hito": "2027-02-09",
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Acciones",
+  "area": "INV",
+  "estado": "EN_CURSO",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Inmueble",
+  "area": "INV",
+  "estado": "ESPERA",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Crédito",
+  "area": "INV",
+  "estado": "EN_CURSO",
+  "fecha": "2027-03-01",
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "",
+  "titulo": "Inversiones",
+  "area": "INV",
+  "estado": "ESPERA",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": null
+ },
+ {
+  "codigo": "[009]",
+  "titulo": "Segunda tabla inventada",
+  "area": "IDC",
+  "estado": "EN_CURSO",
+  "fecha": null,
+  "hito": null,
+  "fase": "Arranque · fase B",
+  "siguiente": "PR 6 de la fase B"
+ },
+ {
+  "codigo": "[006]",
+  "titulo": "Con pocas celdas",
+  "area": "CGR",
+  "estado": "ESPERA",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": "PR 2"
+ },
+ {
+  "codigo": "[006]",
+  "titulo": "Con celdas de más",
+  "area": "IDC",
+  "estado": "EN_PAUSA",
+  "fecha": null,
+  "hito": null,
+  "fase": null,
+  "siguiente": "PR 2"
+ }
+]
