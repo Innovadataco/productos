@@ -68,7 +68,7 @@ function fraseConFaltantes(v: Conteos, donde: string): string {
   const inicio = `${t.conMayuscula(t.llegaron(v.menciones))} ${t.menciones(v.menciones)} ${donde}`;
   if (v.analizadas === 0 && v.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(v)}.`;
   // Lo demás se da por analizado, salvo que algo llegara sin texto: entonces se dice entre cuántas.
-  const restan = v.analizadas + v.sinAnalizar + v.porRevisar < v.menciones && v.analizadas > 0;
+  const restan = v.analizadas + v.sinAnalizar + v.porRevisar < v.menciones;
   const criticas = v.enContra > 0 || restan ? `, ${t.enContraDe(v, restan)},` : "";
   const faltan =
     v.porRevisar > 0

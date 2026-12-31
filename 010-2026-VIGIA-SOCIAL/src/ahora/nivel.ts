@@ -23,7 +23,7 @@ function decidir(r: Resumen, conteo: Autores, { umbral, lectura }: Regla): Nivel
 /** Lo leído solo sostiene la alerta mientras la última lectura caiga dentro de la ventana y no pase de una hora. */
 function yaNoSostiene(r: Resumen, lectura: LecturaAhora): boolean {
   const minutos = minutosSinLeer(r, lectura);
-  return minutos === null || minutos > Math.min(r.ventanaMin, SIN_LEER_MAXIMO_MIN);
+  return minutos === null || !(minutos <= Math.min(r.ventanaMin, SIN_LEER_MAXIMO_MIN));
 }
 
 export function nivelDe(r: Resumen, regla: Regla): NivelAhora | null {

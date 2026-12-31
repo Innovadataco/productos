@@ -122,6 +122,9 @@ describe("sin poder decir calma, las críticas ya analizadas no se callan", () =
     expect(deLaVentana(v(31, { analizadas: 20, sinAnalizar: 1, enContra: 0 }))).toBe(
       "Llegaron 31 menciones en la última hora, ninguna en contra entre las 20 que ya analicé, y me falta 1 por analizar.",
     );
+    expect(deLaVentana(v(31, { analizadas: 0, sinAnalizar: 1, enContra: 0 }))).toBe(
+      "Llegaron 31 menciones en la última hora, ninguna analizada, y me falta 1 por analizar.",
+    );
   });
 
   test("con una ventana de 15 minutos, una lectura de hace más de 15 no dice que no ha llegado nada", () => {
