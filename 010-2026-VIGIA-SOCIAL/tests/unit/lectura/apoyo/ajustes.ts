@@ -6,7 +6,7 @@ export const AJUSTES: AjustesRecorrido = Object.freeze({
   margenVentanaMin: 15,
   retencionTextoHoras: 72,
   porPagina: 20,
-  porPaginaHistoria: 100,
+  porPaginaHistoria: 50,
   porPaginaSondeo: 5,
   maximoMenciones: 800,
   vueltasParaFalla: 3,

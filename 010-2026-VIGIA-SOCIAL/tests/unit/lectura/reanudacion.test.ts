@@ -39,11 +39,13 @@ describe("corte en la página 2 de 4", () => {
   });
 
   test("la primera lectura reanudada repite su start_time", async () => {
+    // El simulador entrega páginas de 100.
+    const ajustes = { ...AJUSTES, porPaginaHistoria: 100 };
     const almacen = crearAlmacen(fuenteCon("menciones"));
     const primero = montarLector([conNueva(1, "p2"), CORTE, CORTE, CORTE]);
-    await expect(almacen.leerMenciones(primero.lector, AHORA_X, AJUSTES)).rejects.toThrow(ErrorXNoDisponible);
+    await expect(almacen.leerMenciones(primero.lector, AHORA_X, ajustes)).rejects.toThrow(ErrorXNoDisponible);
     const segundo = montarLector([conNueva(2)]);
-    await almacen.leerMenciones(segundo.lector, new Date(AHORA_X.getTime() + 300_000), AJUSTES);
+    await almacen.leerMenciones(segundo.lector, new Date(AHORA_X.getTime() + 300_000), ajustes);
     expect(segundo.consulta().start_time).toBe(primero.consulta().start_time);
     expect(almacen.guardadas()).toEqual(IDS.slice(0, 200));
   });

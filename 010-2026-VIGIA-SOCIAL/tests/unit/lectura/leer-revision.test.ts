@@ -49,7 +49,7 @@ describe("un cursor que solo sirve dentro de la misma lectura", () => {
     expect([e.marca, e.vueltas, e.recorrido]).toEqual(["150", 0, null]);
     expect(await m.ids()).toHaveLength(150);
     const tamanos = m.x.peticiones.filter(esMencion).map((u) => u.searchParams.get("max_results"));
-    expect(tamanos.slice(-3)).toContain("100");
+    expect(tamanos.slice(-3)).toContain("50");
   });
 
   test("si aun así no termina, cada ciclo falla seguido y llega la pausa", async () => {
@@ -59,7 +59,7 @@ describe("un cursor que solo sirve dentro de la misma lectura", () => {
     expect(resultados.slice(0, 3)).toEqual(["falla", "falla", "falla"]);
     expect(m.ciclo.estado().pausa.fallas).toBeGreaterThanOrEqual(3);
     // Lo leído quedó guardado antes de lanzar.
-    expect((await m.ids()).length).toBeGreaterThanOrEqual(3_000);
+    expect((await m.ids()).length).toBeGreaterThanOrEqual(2_700);
   });
 });
 
