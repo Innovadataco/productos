@@ -3,7 +3,8 @@
  * y sin invisibles; la ñ se conserva) y se reemplaza sobre el texto original.
  *
  * Límites que no se resuelven: letras parecidas de otro alfabeto, apodos que no estén en los alias, nombres de terceros
- * escritos en claro, y un alias que además es palabra corriente («Luz»), que se tapa siempre.
+ * escritos en claro, y un alias que además es palabra corriente («Luz»), que se tapa siempre. Un alias de una palabra, o
+ * la cuenta, con menos de 8 letras no se reconoce pegado en minúsculas a otra cosa («#fueramaría»).
  */
 
 export interface Persona {
@@ -11,9 +12,12 @@ export interface Persona {
   readonly cuentas: readonly string[];
 }
 
-/** Desde este largo, un nombre se reconoce aunque venga pegado dentro de un hashtag o un dominio. */
+/** Desde este largo, nombre y apellido se reconocen aunque vengan pegados dentro de un hashtag o un dominio. */
 const LARGO_PARA_CONTENIDO = 5;
-/** En texto corriente se exige más que en un hashtag o un dominio: «Ana Li» está dentro de «banalidad». */
+/**
+ * Lo que se exige para reconocer sin límite de palabra algo que puede estar dentro de otra: «Ana Li» en «banalidad»,
+ * «María» en «#Primaria», la cuenta «la_voz» en «la voz».
+ */
 const LARGO_PARA_PEGADO = 8;
 const HASHTAG = /#([\p{L}\p{N}_]+)/gu;
 const MARCADOR = /\[(?:persona|cuenta|enlace)\]/g;
@@ -21,7 +25,9 @@ const APOSTROFOS = /['’‘ʼ´`′＇]/g;
 /** Con esto se parte un alias (ya plegado: todo apóstrofo es «'» y todo guion «-»). */
 const SEPARADORES = /[\s._'\-/+·•|*]+/;
 /** Lo que puede ir entre dos palabras de un alias: los separadores y, además, comillas, paréntesis y emojis. */
-const ENTRE_PALABRAS = "[\\s._'\\-/+·•|*\"“”«»()\\p{Extended_Pictographic}\\p{Emoji_Modifier}]*";
+const SEPARADOR = "[\\s._'\\-/+·•|*\"“”«»()\\p{Extended_Pictographic}\\p{Emoji_Modifier}]";
+const ENTRE_PALABRAS = `${SEPARADOR}*`;
+const SOLO_SEPARADORES = new RegExp(`^${SEPARADOR}*$`, "u");
 const CODIFICADO = /(?:%[0-9a-f]{2})+/gi;
 
 export const plegar = (s: string): string =>
@@ -43,28 +49,40 @@ interface Clave {
   readonly esCuenta: boolean;
   /** Letras de la cuenta tal como es, o del alias junto. */
   readonly largo: number;
+  /** Basta con que esté dentro de un hashtag o un enlace, sin límite de palabra. */
+  readonly contenida: boolean;
   /** Nombre y apellido escritos juntos se reconocen sin límite de palabra («eljuanpérez»). */
   readonly valePegada: boolean;
+  /** La cuenta tal como es. Corta, solo se reconoce escrita así: «la_voz» no es «la voz». */
+  readonly literal?: string;
 }
 
 const escapar = (s: string) => s.replace(/[\^$\\.*+?()[\]{}|/]/g, "\\$&");
 
 function claveDeAlias(alias: string): Clave[] {
-  const palabras = plegar(alias).split(SEPARADORES).filter(Boolean);
+  // Una palabra hecha solo de signos dejaría dos tramos opcionales pegados: el tiempo se dispararía.
+  const palabras = plegar(alias)
+    .split(SEPARADORES)
+    .filter((palabra) => !SOLO_SEPARADORES.test(palabra));
   if (palabras.length === 0) return [];
   const junta = palabras.join("");
-  const valePegada = palabras.length > 1 && junta.length >= LARGO_PARA_PEGADO;
+  const varias = palabras.length > 1;
+  const contenida = junta.length >= (varias ? LARGO_PARA_CONTENIDO : LARGO_PARA_PEGADO);
+  const valePegada = varias && junta.length >= LARGO_PARA_PEGADO;
   const patron = palabras.map(escapar).join(ENTRE_PALABRAS);
-  return [{ junta, patron, esCuenta: false, largo: junta.length, valePegada }];
+  return [{ junta, patron, esCuenta: false, largo: junta.length, contenida, valePegada }];
 }
 
 /** Los «_» de la cuenta son opcionales y también pueden escribirse como espacio o punto. */
 function claveDeCuenta(cuenta: string): Clave[] {
-  const usuario = plegar(cuenta).replace(/^@+/, "").trim();
-  const partes = usuario.split("_").filter(Boolean);
+  const literal = plegar(cuenta).replace(/^@+/, "").trim();
+  // Un trozo hecho solo de puntos dejaría dos tramos opcionales pegados.
+  const partes = literal.split("_").filter((parte) => !/^[\s.]*$/.test(parte));
   if (partes.length === 0) return [];
+  const junta = partes.join("");
   const patron = partes.map(escapar).join("[\\s._]*");
-  return [{ junta: partes.join(""), patron, esCuenta: true, largo: usuario.length, valePegada: false }];
+  const contenida = junta.length >= LARGO_PARA_PEGADO;
+  return [{ junta, patron, esCuenta: true, largo: literal.length, contenida, valePegada: false, literal }];
 }
 
 const clavesDeAlias = (p: Persona) => p.alias.flatMap(claveDeAlias);
@@ -124,7 +142,12 @@ function tramoDeCuenta(plano: string, [inicio, fin]: Tramo): Tramo | null {
   return pegada.test(plano.charAt(desde - 1)) || pegada.test(plano.charAt(hasta)) ? null : [desde, hasta];
 }
 
-function apariciones(p: Proyeccion, { patron, esCuenta, junta, valePegada }: Clave): Tramo[] {
+/** Una cuenta corta escrita de otra forma no cuenta. */
+const escritaComoEs = (p: Proyeccion, [a, b]: Tramo, { junta, literal }: Clave) =>
+  literal === undefined || junta.length >= LARGO_PARA_PEGADO || p.plano.slice(a, b).includes(literal);
+
+function apariciones(p: Proyeccion, clave: Clave): Tramo[] {
+  const { patron, esCuenta, junta, valePegada } = clave;
   const expresion = new RegExp(patron, "gu");
   const halladas: Tramo[] = [];
   for (let m = expresion.exec(p.plano); m; m = expresion.exec(p.plano)) {
@@ -135,20 +158,25 @@ function apariciones(p: Proyeccion, { patron, esCuenta, junta, valePegada }: Cla
       : valePegada && m[0] === junta
         ? tramo
         : conBordes();
-    if (hallado) halladas.push(hallado);
+    if (hallado && escritaComoEs(p, hallado, clave)) halladas.push(hallado);
     else expresion.lastIndex = m.index + 1;
   }
   return halladas;
 }
 
+/** Dentro de un hashtag o un enlace, la cuenta se busca con los mismos límites de palabra que un alias. */
+const conLimiteDePalabra = (p: Proyeccion, clave: Clave) => apariciones(p, { ...clave, esCuenta: false });
+
 /** Un hashtag que nombra a la persona se tapa entero: el resto del hashtag también habla de ella. */
 function hashtagsQueNombran(p: Proyeccion, claves: readonly Clave[], halladas: readonly Tramo[]): Tramo[] {
+  const cuentas = claves.filter((c) => c.literal !== undefined);
+  const dentro = [...halladas, ...cuentas.flatMap((c) => conLimiteDePalabra(p, c))];
   return [...p.plano.matchAll(HASHTAG)].flatMap((m): Tramo[] => {
     const [inicio, fin] = [m.index, m.index + m[0].length];
     const junto = (m[1] ?? "").replace(/_/g, "");
     const nombra =
-      claves.some((c) => c.junta.length >= LARGO_PARA_CONTENIDO && junto.includes(c.junta)) ||
-      halladas.some(([a, b]) => a > inicio && b <= fin);
+      claves.some((c) => (c.contenida && junto.includes(c.junta)) || (c.literal === undefined && junto === c.junta)) ||
+      dentro.some(([a, b]) => a > inicio && b <= fin);
     return nombra ? [[inicio, fin]] : [];
   });
 }
@@ -196,7 +224,7 @@ const descodificar = (texto: string) =>
 export function nombraA(fragmento: string, persona: Persona): boolean {
   const p = proyectar(descodificar(fragmento));
   const junto = p.plano.replace(/[^\p{L}\p{N}]/gu, "");
-  return [...clavesDeAlias(persona), ...clavesDeCuenta(persona)].some((c) =>
-    c.junta.length >= LARGO_PARA_CONTENIDO ? junto.includes(c.junta) : apariciones(p, { ...c, esCuenta: false }).length > 0,
+  return [...clavesDeAlias(persona), ...clavesDeCuenta(persona)].some(
+    (c) => (c.contenida && junto.includes(c.junta)) || conLimiteDePalabra(p, c).length > 0,
   );
 }

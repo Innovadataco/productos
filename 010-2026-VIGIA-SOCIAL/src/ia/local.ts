@@ -86,7 +86,10 @@ async function traer(transporte: Transporte, url: URL, cuerpo: string, senales: 
   try {
     const respuesta = await transporte(url, { cuerpo, senal: senales.conPlazo });
     try {
-      return await leerRespuesta(respuesta);
+      const texto = await leerRespuesta(respuesta);
+      // Sin largo ni trozos, cortar la conexión parece el final del cuerpo.
+      if (senales.conPlazo.aborted) throw new ErrorIa(codigoDeCorte(senales));
+      return texto;
     } finally {
       respuesta.cerrar();
     }

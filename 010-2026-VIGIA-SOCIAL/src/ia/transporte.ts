@@ -46,5 +46,7 @@ export const transporteDirecto: Transporte = (url, { cuerpo, senal }) =>
       });
     });
     solicitud.on("error", rechazar);
+    // Un 101 con «Upgrade» cierra sin respuesta ni error. Tras responder, este rechazo no hace nada.
+    solicitud.on("close", () => rechazar(new Error("cerrada sin respuesta")));
     solicitud.end(cuerpo);
   });

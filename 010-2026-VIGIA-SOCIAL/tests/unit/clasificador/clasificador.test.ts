@@ -1,12 +1,16 @@
 import { inspect } from "node:util";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, test } from "vitest";
 import { crearClasificador, type Dependencias, type Resultado } from "@/clasificador/clasificador";
 import { esquemaDe } from "@/clasificador/esquema";
 import { instruccionesDe, VERSION_INSTRUCCIONES } from "@/clasificador/instrucciones";
 import { crearTemas } from "@/clasificador/temas";
+import { configDesde } from "@/ia/config";
 import { crearContadorEnMemoria, type ContadorGasto } from "@/ia/contador";
 import type { Medida, Peticion, Proveedor, Respuesta } from "@/ia/contrato";
 import { CODIGOS_FALLO, CODIGOS_REINTENTABLES, ErrorIa } from "@/ia/fallos";
+import { crearProveedorLocal } from "@/ia/local";
 
 const TEMAS = crearTemas(["servicio", "precios"]);
 const PERSONA = { alias: ["Evaristo Monteluna"], cuentas: ["cuenta_ejemplo"] };
@@ -317,5 +321,29 @@ describe("el resultado", () => {
     // @ts-expect-error sin gravedad
     const tres: Resultado = conGravedad;
     expect([uno, dos, tres]).toHaveLength(3);
+  });
+});
+
+describe("con el proveedor de verdad contra un servidor que cambia de protocolo", () => {
+  test("la llamada termina y la reserva queda liquidada", { timeout: 4_000 }, async () => {
+    const servidor = createServer((p) => {
+      p.socket.end("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n");
+    });
+    await new Promise<void>((listo) => servidor.listen(0, "127.0.0.1", listo));
+    const url = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
+    const liquidadas: string[] = [];
+    const real = crearContadorEnMemoria({ gasto: 10_000 });
+    const contador: ContadorGasto = {
+      reservar: (maximo) => real.reservar(maximo),
+      liquidar: (id, medida) => (liquidadas.push(id), real.liquidar(id, medida)),
+    };
+    const proveedor = crearProveedorLocal(configDesde({ VIGIA_IA_URL: url }));
+    const clasificador = crearClasificador({ proveedor, contador, temas: TEMAS, persona: PERSONA });
+    const resultado = await clasificador.clasificar({ texto: "el servicio es pésimo" }, SENAL);
+    servidor.closeAllConnections();
+    servidor.close();
+    expect(resultado).toMatchObject({ estado: "sin_analizar", motivo: "SIN_CONEXION" });
+    expect(liquidadas).toHaveLength(1);
+    expect(real.resumen().llamadas).toBe(1);
   });
 });

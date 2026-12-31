@@ -53,7 +53,7 @@ const SIGUIENTE: Readonly<Record<MotivoSinAnalizar, Siguiente>> = Object.freeze(
   RESERVA_DESCONOCIDA: "revisar",
 });
 
-/** Tope de entrada antes de normalizar nada: limpiar cuesta, y esto ya no cabe en el modelo. */
+/** Tope sobre el texto crudo, antes de normalizar nada: limpiar cuesta. Si cabe en el modelo se mide después. */
 const LARGO_MAXIMO = 25_000;
 const SOLO_MARCAS = /\[(?:persona|cuenta|enlace)\]|[\s.,;:…]/g;
 

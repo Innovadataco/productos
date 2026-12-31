@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { limpiarTexto, type Persona } from "@/clasificador/limpiar";
+import { APOSTROFO, limpiarTexto, type Persona } from "@/clasificador/limpiar";
 
 const PERSONA: Persona = {
   alias: ["Evaristo", "Evaristo Monteluna", "don Évar"],
@@ -25,7 +25,7 @@ describe("«@» iniciales", () => {
     "＠uno ＠dos @@tres hola",
     "\u200b@uno \u2066@dos \ufeff@tres hola",
   ])("quita varios: %j", (texto) => {
-    expect(limpiar(texto)).toMatchObject({ texto: "[cuenta] hola", usuariosIniciales: ["uno", "dos", "tres"] });
+    expect(limpiar(texto)).toMatchObject({ texto: "[cuenta] [cuenta] hola", usuariosIniciales: ["uno", "dos", "tres"] });
   });
 
   test("la cuenta propia entre los iniciales cuenta como mención, sin distinguir mayúsculas", () => {
@@ -33,7 +33,7 @@ describe("«@» iniciales", () => {
   });
 
   test("un texto que queda vacío devuelve cadena vacía", () => {
-    expect(limpiar("@uno @dos  ")).toMatchObject({ texto: "[cuenta]", usuariosIniciales: ["uno", "dos"] });
+    expect(limpiar("@uno @dos  ")).toMatchObject({ texto: "[cuenta] [cuenta]", usuariosIniciales: ["uno", "dos"] });
     expect(limpiar("")).toEqual({ texto: "", usuariosIniciales: [], mencionaALaPersona: false });
   });
 });
@@ -169,7 +169,6 @@ describe("el nombre no se escapa", () => {
   test.each([
     ["#JuanPérez", "[persona]"],
     ["#FueraPérez", "[persona]"],
-    ["#fueraperezya", "[persona]"],
     ["#Juan_Pérez", "[persona]"],
     ["#Pe_rez", "[persona]"],
     ["＃FueraPérez", "[persona]"],
@@ -299,7 +298,10 @@ describe("las cuentas iniciales quedan como marcas", () => {
     ["él y otro", "@cuenta_ejemplo @otro es un ladrón", "[persona] [cuenta] es un ladrón"],
     ["otro y él", "@otro @cuenta_ejemplo es un ladrón", "[cuenta] [persona] es un ladrón"],
     ["tres cuentas", "@uno @cuenta_ejemplo @dos es un ladrón", "[cuenta] [persona] [cuenta] es un ladrón"],
-    ["repetidas seguidas", "@uno @dos @cuenta_ejemplo @Cuenta_Ejemplo ya", "[cuenta] [persona] ya"],
+    ["dos iguales seguidas", "@uno @dos @cuenta_ejemplo @Cuenta_Ejemplo ya", "[cuenta] [cuenta] [persona] [persona] ya"],
+    ["tres iguales dejan dos", "@a @b @c hola", "[cuenta] [cuenta] hola"],
+    ["cinco iguales dejan dos", "@a @b @c @d @e hola", "[cuenta] [cuenta] hola"],
+    ["dos, otra y dos", "@a @b @cuenta_ejemplo @c @d @e ya", "[cuenta] [cuenta] [persona] [cuenta] [cuenta] ya"],
   ])("%s", (_caso, texto, esperado) => {
     expect(limpiar(texto).texto).toBe(esperado);
   });
@@ -494,6 +496,74 @@ describe("marcadores escritos por terceros", () => {
   });
 });
 
+test("ningún apóstrofo es a la vez letra: dos ramas para el mismo signo duplican el tiempo con cada uno", () => {
+  const signos = [...APOSTROFO.slice(1, -1)];
+  expect(signos.length).toBeGreaterThan(5);
+  expect(signos.filter((s) => /[\p{L}\p{M}\p{N}._%+-]/u.test(s))).toEqual([]);
+});
+
+describe("un alias de una sola palabra dentro de un hashtag o un enlace", () => {
+  const UNA: Persona = { alias: ["María", "Marta", "Mario", "Rosalba", "Herminia"], cuentas: ["pepito"] };
+
+  test.each([
+    "#Primaria", "#primaria", "#SmartAlert", "#SumarioAbierto", "#Marianela", "#fueramaría", "#fuerarosalba",
+    "#pepitoso", "#elpepito", "https://x.example/primaria",
+  ])("%s no la nombra", (texto) => {
+    const esperado = texto.startsWith("#") ? texto : "[enlace]";
+    expect(limpiar(texto, UNA)).toMatchObject({ texto: esperado, mencionaALaPersona: false });
+  });
+
+  test.each([
+    "#María", "#FueraMaría", "#María2027", "#fuera_maría", "#MaríaNo", "#2Marta", "#fueraherminia",
+    "#FueraPepito", "#pepito7", "#fuera_pepito",
+  ])("%s sí", (texto) => {
+    expect(limpiar(`${texto} ya`, UNA)).toMatchObject({ texto: "[persona] ya", mencionaALaPersona: true });
+  });
+
+  test.each([
+    "https://x.example/maria", "https://x.example/fueraherminia", "https://x.example/Fuera-Mar%C3%ADa",
+    "https://x.example/pepito",
+  ])("%s la nombra", (texto) => {
+    expect(limpiar(texto, UNA)).toMatchObject({ texto: "[enlace]", mencionaALaPersona: true });
+  });
+
+  test("con dos palabras sigue bastando que esté contenido, desde 5 letras", () => {
+    const persona: Persona = { alias: ["Ana Li"], cuentas: [] };
+    expect(limpiar("#fueraanaliya", persona).texto).toBe("[persona]");
+  });
+});
+
+describe("la cuenta escrita distinto de la literal exige 8 letras", () => {
+  test.each([
+    ["la_voz", "La voz del pueblo"],
+    ["la_voz", "#LaVoz"],
+    ["_sol_", "salió el sol"],
+    ["_sol_", "#Sol"],
+    ["_anita_", "vino anita"],
+    ["ab_cdefg", "ab cdefg"],
+  ])("«%s» no tapa %j", (cuenta, texto) => {
+    expect(limpiar(texto, { alias: [], cuentas: [cuenta] })).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+
+  test("tampoco cuenta como mención en un enlace", () => {
+    const persona: Persona = { alias: [], cuentas: ["la_voz"] };
+    expect(limpiar("https://x.example/lavoz", persona).mencionaALaPersona).toBe(false);
+    expect(limpiar("https://x.example/la_voz", persona).mencionaALaPersona).toBe(true);
+  });
+
+  test.each([
+    ["la_voz", "la_voz"],
+    ["_sol_", "_sol_"],
+    ["_anita_", "_anita_"],
+    ["pepito", "_pepito_"],
+    ["ab_cdefgh", "ab cdefgh"],
+    ["juan_perez77", "juan perez77"],
+    ["juan_perez77", "_juan_perez77_"],
+  ])("«%s» sí tapa %j", (cuenta, texto) => {
+    expect(limpiar(`es ${texto} ya`, { alias: [], cuentas: [cuenta] }).texto).toBe("es [persona] ya");
+  });
+});
+
 describe("lo que no se toca", () => {
   test("emojis, hashtags, tildes y signos quedan igual", () => {
     const texto = "¡Qué «maravilla»! 👨‍👩‍👧 🇨🇴 👍🏽 #Puntualidad ¿sí? ñandú… $3.500 <b>&amp;</b> 100%";
@@ -516,7 +586,7 @@ describe("textos adversos de 100.000 caracteres", () => {
   test.each([
     "@", "＠", "a", "a.", "a@", "a@a.", "-", "a-", ".", ". ", " ", "[", "[ ", "www.", "http://", "@a ", ".@",
     "Evaristo ", "E\u0301", "\u0301", "don ", "https://a.example/)))))",
-    "#", "#a_", "a'", "a'a@", "http://a'a", "don'", "@a.", "@a-", "%C3", "don-", "#Evaristo", "[    ", "https://(", "www.(", "a@a", "ejemplo.co/(", "a\u200d", "Evaristo_", "A.", "Evaristo.", "aA",
+    "#", "#a_", "a'", "a'a@", "http://a'a", "don'", "@a.", "@a-", "%C3", "don-", "#Evaristo", "[    ", "https://(", "www.(", "a@a", "ejemplo.co/(", "1'a", "_’a", "a\u200d", "Evaristo_", "A.", "Evaristo.", "aA",
   ])("termina a tiempo con %j repetido", (trozo) => {
     const inicio = performance.now();
     limpiar(repetir(trozo));

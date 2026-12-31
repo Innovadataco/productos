@@ -370,6 +370,39 @@ describe("respuesta de un modelo remoto", () => {
 });
 
 describe("el transporte directo", () => {
+  const CAMBIO = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n";
+
+  it("un 101 con Upgrade falla enseguida, sin esperar el plazo", { timeout: 4000 }, async () => {
+    const proveedor = await conServidor((p) => void p.socket.write(CAMBIO));
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("SIN_CONEXION");
+  });
+
+  it("un 101 sin Upgrade es un pedido rechazado", { timeout: 4000 }, async () => {
+    const proveedor = await conServidor((p) => void p.socket.write("HTTP/1.1 101 Switching Protocols\r\n\r\n"));
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("PEDIDO_RECHAZADO");
+  });
+
+  it.each(["", "HTTP/1.1 100 Continue\r\n\r\n"])("sin respuesta final vence el plazo (%j)", { timeout: 4000 }, async (previo) => {
+    const proveedor = await conServidor((p) => void p.socket.write(previo), { plazoMs: 1000 });
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("TIEMPO_AGOTADO");
+  });
+
+  /** Sin largo ni trozos: el cuerpo termina cuando se cierra la conexión, también si la cerramos nosotros. */
+  const SIN_LARGO = ["{", JSON.stringify(cuerpoOk())].map((parte) => `HTTP/1.1 200 OK\r\n\r\n${parte}`);
+
+  it.each(SIN_LARGO)("un cuerpo sin largo cortado por el plazo es tiempo agotado", { timeout: 4000 }, async (crudo) => {
+    const proveedor = await conServidor((p) => void p.socket.write(crudo), { plazoMs: 1000 });
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("TIEMPO_AGOTADO");
+  });
+
+  it.each(SIN_LARGO)("un cuerpo sin largo cortado al cancelar es cancelada", { timeout: 4000 }, async (crudo) => {
+    const control = new AbortController();
+    const proveedor = await conServidor((p) => {
+      p.socket.write(crudo, () => setTimeout(() => control.abort(), 100));
+    });
+    expect((await errorDe(proveedor.pedir(peticion, control.signal))).codigo).toBe("CANCELADA");
+  });
+
   it("con https negocia TLS: contra un servidor en claro falla y el texto no viaja legible", { timeout: 4000 }, async () => {
     const recibido: Buffer[] = [];
     const enClaro = await efimero((_p, r) => r.end(JSON.stringify(cuerpoOk())));

@@ -22,19 +22,20 @@ const CORCHETES =
 const MARCADORES: ReadonlySet<string> = new Set(["persona", "cuenta", "enlace"]);
 
 /** Un apóstrofo seguido de letra es parte de la palabra («o'brien»), no una comilla que cierra. */
-const APOSTROFO = "['’‘ʼ´`′＇]";
+/** Sin «ʼ», que ya es letra: en dos ramas a la vez, cada una duplicaría el tiempo. */
+export const APOSTROFO = "['’‘´`′＇]";
 const conApostrofo = (letra: string, sigue: string) => `${letra}(?:${letra}|${APOSTROFO}(?=${sigue}))*`;
 /** Lo que puede ir dentro de un enlace: se corta en espacios, comillas y cierres; un paréntesis, solo si va en pareja. */
 const EN_RUTA = String.raw`(?:[^\s"'“”‘’«»<>(){}\[\]]|\([^\s()]*\)|['’‘](?=\p{L}))`;
 /** Lo que no puede preceder a un dominio. Lo que sigue a una «@» es un usuario, no un dominio. */
-const ANTES = String.raw`(?<![\p{L}\p{M}\p{N}._@\uFF20\uFE6B-]|\p{L}${APOSTROFO})`;
+const ANTES = String.raw`(?<![\p{L}\p{M}\p{N}._@\uFF20\uFE6B-]|[\p{L}\p{M}\p{N}_-]${APOSTROFO})`;
 const ETIQUETAS = String.raw`(?:${conApostrofo(String.raw`[\p{L}\p{M}\p{N}_-]`, String.raw`\p{L}`)}\.)+`;
 const SIN_RUTA = "com|net|org|co|io|ly|info|app|example";
 const CON_RUTA = "COM|NET|ORG|CO|cl|mx|ar|pe|ec|es|us|me|tv|be|gg";
 
 const CON_ESQUEMA = new RegExp(`(?:https?|ftp):\\/\\/${EN_RUTA}+`, "giu");
 const CORREO = new RegExp(
-  String.raw`(?<![\p{L}\p{M}\p{N}._%+\-@\uFF20\uFE6B]|\p{L}${APOSTROFO})` +
+  String.raw`(?<![\p{L}\p{M}\p{N}._%+\-@\uFF20\uFE6B]|[\p{L}\p{M}\p{N}._%+-]${APOSTROFO})` +
     conApostrofo(String.raw`[\p{L}\p{M}\p{N}._%+-]`, String.raw`\p{L}`) +
     String.raw`(?<!\.)[@\uFF20\uFE6B][\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)*`,
   "gu",
@@ -61,7 +62,7 @@ const INTERIOR = new RegExp(String.raw`(?<![@\uFF20\uFE6B])${USUARIO}`, "gu");
 
 const claveCuenta = (s: string) => s.normalize("NFKC").replace(/^@+/, "").toLowerCase();
 
-/** Un «[persona]» escrito por un tercero no puede pasar por marcador nuestro: queda entre paréntesis. */
+/** Un «[persona]» escrito por un tercero queda entre paréntesis. Con letras de otro alfabeto no se reconoce. */
 function neutralizarMarcadores(texto: string): string {
   return texto.replace(CORCHETES, (todo, _abre, dentro: string) =>
     MARCADORES.has(plegar(dentro).trim()) ? `(${dentro})` : todo,
@@ -142,7 +143,8 @@ export function limpiarTexto(crudo: string, persona: Persona): TextoLimpio {
   // Las cuentas iniciales quedan como marcas: sin ellas, «es un ladrón» parecería dirigido a la persona.
   const marcas = iniciales
     .map(({ usuario, nombra }) => marcaDe(usuario, nombra))
-    .filter((marca, i, todas) => marca !== todas[i - 1]);
+    // Dos iguales seguidas bastan para que se vea que eran varias.
+    .filter((marca, i, todas) => marca !== todas[i - 1] || marca !== todas[i - 2]);
   const interior = resto.replace(INTERIOR, (_todo, usuario: string, cola: string) =>
     escribeElNombre(usuario, cola, persona) ? marcaDe(usuario, true) : `${marcaDe(usuario, false)}${cola}`,
   );
