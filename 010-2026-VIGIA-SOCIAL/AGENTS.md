@@ -308,7 +308,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 - **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
 - **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Un fallo antes de llamar a X se reintenta al minuto.
 - **El plazo manda sobre el conteo:** lo vencido se encola, se borra y se corta en una sola transacción; si contar falla, se borra igual y se anota.
-- **Un paso de borrar que falla** se anota y los demás siguen. Con un parámetro dañado se usa la omisión.
+- **Un paso de borrar que falla** se anota y los demás siguen. Con la zona dañada se usa la de omisión; si no se pueden leer los días de retención, esa vuelta no se pasa nada a totales, porque borra el detalle sin vuelta atrás.
 - **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente. Si cambian con una llamada en curso, el resultado se descarta.
 
 **Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga.

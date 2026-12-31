@@ -42,7 +42,9 @@ const publicaciones = async (cliente: string) =>
   (await arranque.$queryRawUnsafe<Array<{ n: number }>>(
     `SELECT count(*)::int AS n FROM publicacion WHERE cliente_id = '${cliente}'`))[0]!.n;
 
-function montar(opciones: { clientes?: readonly string[]; alEntrar?: (cliente: string) => void } = {}) {
+function montar(
+  opciones: { clientes?: readonly string[]; alEntrar?: (cliente: string) => void; entorno?: Record<string, string> } = {},
+) {
   const lineas: Array<[string, string, Record<string, unknown>]> = [];
   const anotar = (nivel: string) => (mensaje: string, datos: Record<string, unknown> = {}) =>
     void lineas.push([nivel, mensaje, datos]);
@@ -55,7 +57,7 @@ function montar(opciones: { clientes?: readonly string[]; alEntrar?: (cliente: s
     },
     reloj: { ahora: () => AHORA, esperar: async () => {} },
     registro,
-    entorno: {},
+    entorno: opciones.entorno ?? {},
   });
   return { correr: (senal = new AbortController().signal) => tarea(senal), lineas };
 }
@@ -114,6 +116,27 @@ describe("ningún fallo detiene el borrado", () => {
     expect(lineas).toContainEqual(["error", "falló un paso del borrado", expect.objectContaining({ cliente: CLIENTE_A, paso: "parametros" })]);
   });
 
+  /** Clasificada hace unos 125 días y ya sin publicación: con 90 pasa a totales y con 365 se queda. */
+  const antigua = () => sembrarAnalisis(arranque, CLIENTE_A, {
+    ...CLASIFICADA, ...SIN_VINCULO, creada_en: "2019-09-01T12:00:00Z", cerrada_en: "2019-09-01T12:00:00Z",
+  });
+
+  test("sin saber cuántos días se conserva no pasa nada a totales: ese borrado no tiene vuelta atrás", async () => {
+    await antigua();
+    await ponerParametro(arranque, CLIENTE_A, "retencion_clasificacion_dias", -1);
+    const { correr, lineas } = montar({ entorno: { VIGIA_RETENCION_CLASIFICACION_DIAS: "365" } });
+    await correr();
+    expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([["sin vínculo", "clasificada"]]);
+    expect(lineas).toContainEqual(["warn", "no se pasa a totales: no se supo cuántos días se conserva", expect.objectContaining({ cliente: CLIENTE_A })]);
+  });
+
+  test("con la zona dañada se respetan igual los días de retención", async () => {
+    await antigua();
+    await ponerParametro(arranque, CLIENTE_A, "zona_horaria", 7);
+    await montar({ entorno: { VIGIA_RETENCION_CLASIFICACION_DIAS: "365" } }).correr();
+    expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([["sin vínculo", "clasificada"]]);
+  });
+
   test("un cliente que falla no detiene al otro, y cada paso falla por su cuenta", async () => {
     await publicar(CLIENTE_B, "1");
     const { correr, lineas } = montar({
@@ -124,7 +147,7 @@ describe("ningún fallo detiene el borrado", () => {
     await correr();
     expect(await publicaciones(CLIENTE_B)).toBe(0);
     const pasos = lineas.filter(([nivel]) => nivel === "error").map(([, , datos]) => datos.paso);
-    expect(pasos).toEqual(["parametros", "publicaciones", "olvidadas", "encolar", "vencidas", "totales"]);
+    expect(pasos).toEqual(["parametros", "parametros", "publicaciones", "olvidadas", "encolar", "vencidas"]);
     expect(JSON.stringify(lineas)).not.toContain("texto ajeno");
   });
 

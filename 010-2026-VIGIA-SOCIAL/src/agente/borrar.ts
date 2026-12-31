@@ -7,12 +7,12 @@ import { porCadaCliente } from "@/agente/por-cliente";
 import type { Reloj } from "@/agente/reloj";
 import { crearAlmacenQueEncola } from "@/analisis/almacen-que-encola";
 import { pasarATotales, vencer } from "@/analisis/barrido";
-import { encolar, quitarOlvidadas } from "@/analisis/encolar";
+import { encolar, quitarOlvidadas, type Pasada } from "@/analisis/encolar";
 import type { Transaccion } from "@/db/con-cliente";
 import type { EnTransaccion } from "@/gasto/transaccion";
 import { borrarVencido } from "@/lectura/borrar";
 import { datosDeError } from "@/lectura/registro-de-error";
-import { definicionDe } from "@/parametros/catalogo";
+import { definicionDe, type VigenteDe } from "@/parametros/catalogo";
 import { leerParametro } from "@/parametros/leer";
 import type { Registro } from "@/registro/log";
 
@@ -60,29 +60,33 @@ async function porLotes(v: Vuelta, fn: (tx: Transaccion) => Promise<number>): Pr
   }
 }
 
-/** Un parámetro dañado no puede detener el borrado: se usa la omisión y se dice. */
-const parametros = (v: Vuelta) =>
-  paso(
-    v,
-    "parametros",
-    { zona: definicionDe("zona_horaria").omision, dias: definicionDe("retencion_clasificacion_dias").omision },
-    () =>
-      v.d.enCliente(v.cliente)(async (tx) => ({
-        zona: (await leerParametro(tx, "zona_horaria", v.d.entorno)).valor,
-        dias: (await leerParametro(tx, "retencion_clasificacion_dias", v.d.entorno)).valor,
-      })),
+/** Cada parámetro en su transacción: que uno esté dañado no se lleva al otro. `undefined` si no se pudo leer. */
+const parametro = <K extends "zona_horaria" | "retencion_clasificacion_dias">(v: Vuelta, clave: K) =>
+  paso<VigenteDe<K> | undefined>(v, "parametros", undefined, () =>
+    v.d.enCliente(v.cliente)(async (tx) => (await leerParametro(tx, clave, v.d.entorno)).valor),
   );
+
+/** Pasar a totales borra el detalle sin vuelta atrás: sin saber cuántos días se conserva, se deja para otra vuelta. */
+async function aTotales(v: Vuelta, pasada: () => Pasada, zona: string, dias: number | undefined): Promise<void> {
+  if (dias === undefined) {
+    v.d.registro.warn("no se pasa a totales: no se supo cuántos días se conserva", { ciclo: "borrar", cliente: v.cliente });
+    return;
+  }
+  await paso(v, "totales", undefined, () => porLotes(v, (tx) => pasarATotales(tx, { ...pasada(), zona, dias })));
+}
 
 async function atender(v: Vuelta): Promise<void> {
   const { d, cliente } = v;
-  const { zona, dias } = await parametros(v);
+  // La zona solo redondea horas y agrupa por día: con la de omisión se sigue borrando.
+  const zona = (await parametro(v, "zona_horaria")) ?? definicionDe("zona_horaria").omision;
+  const dias = await parametro(v, "retencion_clasificacion_dias");
   const ahora = () => d.reloj.ahora();
   await paso(v, "publicaciones", undefined, async () => {
     const almacen = crearAlmacenQueEncola({
       clienteId: cliente, enTransaccion: d.enCliente(cliente), ahora, zona, registro: d.registro,
     });
-    const { quedan } = await borrarVencido(almacen, AJUSTES);
-    if (quedan) d.registro.warn("puede quedar algo vencido sin borrar", { ciclo: "borrar", cliente });
+    const { quedan } = await borrarVencido(almacen, AJUSTES, v.senal);
+    if (quedan && !v.senal.aborted) d.registro.warn("puede quedar algo vencido sin borrar", { ciclo: "borrar", cliente });
   });
   const lote = (fn: (tx: Transaccion) => Promise<number>) => () => porLotes(v, fn);
   const pasada = () => ({ ahora: ahora(), maximo: POR_LOTE });
@@ -91,7 +95,7 @@ async function atender(v: Vuelta): Promise<void> {
   await paso(v, "encolar", undefined, lote((tx) => encolar(tx, { ...pasada(), leidasHasta })));
   // Lo que un borrado anterior dejó sin cortar.
   await paso(v, "vencidas", undefined, lote((tx) => vencer(tx, { ...pasada(), zona })));
-  await paso(v, "totales", undefined, lote((tx) => pasarATotales(tx, { ...pasada(), zona, dias })));
+  await aTotales(v, pasada, zona, dias);
 }
 
 export function crearTareaBorrar(d: DepsBorrar): (senal: AbortSignal) => Promise<void> {
