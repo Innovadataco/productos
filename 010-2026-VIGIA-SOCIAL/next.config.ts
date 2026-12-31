@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 /**
  * Cabeceras de seguridad en TODAS las rutas. Copia de las de 008 (008-2026-INVERSIONES/next.config.ts), sin sus
- * redirecciones: no hay pantallas retiradas en 010. La CSP con nonce llega con el login (PR 3 de la fase A).
+ * redirecciones: no hay pantallas retiradas en 010. La CSP, con un nonce por pedido, la pone src/proxy.ts.
  */
 const CABECERAS_DE_SEGURIDAD = [
   { key: "X-Frame-Options", value: "DENY" },
