@@ -46,8 +46,8 @@ type Cifras = readonly [dia: readonly number[], mes: readonly number[], sinCifra
 /** Por caso: [dueña, tarifa alta]. */
 const TABLA: readonly (readonly [Cifras, Cifras])[] = [
   [[[2, 27, 27_000], [63, 708, 708_000], 87], [[1, 2, 10_000], [33, 66, 330_000], 87]],
-  [[[2, 100, 100_000], [63, 2_962, 2_962_000], 2_784], [[1, 20, 100_000], [33, 641, 3_205_000], 2_784]],
-  [[[9, 240, 240_000], [196, 5_622, 5_622_000], 1_124], [[8, 160, 800_000], [166, 3_301, 16_505_000], 1_124]],
+  [[[2, 100, 100_000], [63, 2_962, 2_962_000], 2_780], [[1, 20, 100_000], [33, 641, 3_205_000], 2_780]],
+  [[[9, 240, 240_000], [196, 5_622, 5_622_000], 1_121], [[8, 160, 800_000], [166, 3_301, 16_505_000], 1_121]],
   [[[32, 262, 262_000], [1_366, 5_248, 5_248_000], 53], [[31, 182, 910_000], [1_336, 2_927, 14_635_000], 53]],
   [[[48, 174, 174_000], [1_439, 5_138, 5_138_000], 0], [[48, 96, 480_000], [1_438, 2_875, 14_375_000], 0]],
   [[[32, 228, 228_000], [1_403, 5_218, 5_218_000], 6], [[31, 148, 740_000], [1_401, 2_953, 14_765_000], 6]],
@@ -63,5 +63,9 @@ describe("cuánto se paga por las cifras en un mes", () => {
     const mayor = d.porDia.slice(2).reduce((a, b) => (b.microUsd > a.microUsd ? b : a));
     const fila = (g: typeof mayor) => [g.peticiones, g.publicaciones, g.microUsd];
     expect([fila(mayor), fila(d.mes), d.sinCifraDeHora]).toEqual(espera);
+    // Pasado un día, cada una tiene su cifra de la hora o consta que no la tendrá; nunca ceros de relleno.
+    const tomadas = d.mostradas.flatMap((c) => (c.estado === "tomada" ? [c.cifras] : []));
+    expect(tomadas.length + d.sinCifraDeHora).toBe(d.mostradas.length);
+    expect(tomadas.every((c) => Object.values(c).every((n) => n !== null && n > 0))).toBe(true);
   }, 120_000);
 });

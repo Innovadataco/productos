@@ -24,6 +24,8 @@ export interface AjustesLectura {
   readonly porPaginaRelecturaHora: number;
   /** Lo que espera la relectura a la hora tras no terminar. No toca la pausa común. */
   readonly relecturaHoraEsperaMin: number;
+  /** Lo que la cifra de la hora puede guardarse pasado `relecturaHoraAtrasMaxHoras` y seguir contando. */
+  readonly relecturaHoraMargenMin: number;
   readonly porPaginaRelecturaDia: number;
   readonly huellaPropiaBorradaDias: number;
   /** Lo más que borra de cada clase una sola sentencia. */
