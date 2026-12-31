@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import type { Persona } from "./cuentas";
 
 /** El dueño de la base de pruebas, con su clave pública de desarrollo: solo él atrasa las horas de una sesión. */
-const DUENO = "postgresql://vigia_dev:vigia_dev@127.0.0.1:5440/vigia_entrada_test?schema=public";
+export const DUENO = "postgresql://vigia_dev:vigia_dev@127.0.0.1:5440/vigia_entrada_test?schema=public";
 
 async function conLaBase(hacer: (db: PrismaClient) => Promise<number>): Promise<void> {
   const db = new PrismaClient({ datasourceUrl: DUENO });

@@ -1,18 +1,19 @@
 /**
  * Los datos no quedan a la vista con la sesión cerrada: al volver con «Atrás», tras 31 minutos oculta y al despertar.
- * La sesión es de verdad y quien contesta 401 es el servidor. Los datos los pone la prueba, solo si la sesión vale.
+ * La sesión, las menciones (inventadas) y lo que contesta el servidor son de verdad. La prueba solo retiene o corta la red.
  */
 import { chromium, expect, type Page } from "@playwright/test";
-import { DATOS_ALERTA } from "../../src/app/vitrina/ejemplos.ficticio";
 import * as t from "../../src/pantallas/entrada/textos";
 import { crearPersona, type Persona } from "./apoyo/cuentas";
 import { ORIGEN } from "./apoyo/entorno";
 import { type Navegador, test as base } from "./apoyo/navegador";
 import { registrar } from "./apoyo/pasos";
+import { sembrarAhora, TEMA } from "./apoyo/sembrar-ahora";
 import { cerrarEnLaBase, pasarMinutos } from "./apoyo/sesiones";
 
 const MINUTO_MS = 60_000;
-const DATO = DATOS_ALERTA.mensaje.texto;
+/** Está en la frase del agente y en su pregunta. */
+const DATO = TEMA;
 
 /** Playwright apaga la memoria de páginas del navegador: aquí hace falta. */
 const test = base.extend({
@@ -54,6 +55,7 @@ function vigilar(dato: string): void {
   document.addEventListener("visibilitychange", () => w.__avisos.push(`visibilitychange:${document.visibilityState}`), true);
 }
 
+const dato = (page: Page) => page.locator("main [data-dice]").filter({ hasText: DATO });
 const olvidarCuadros = (page: Page) => page.evaluate(() => void ((window as unknown as { __cuadros: boolean[] }).__cuadros = []));
 const seVio = (page: Page) => page.evaluate(() => (window as unknown as { __cuadros: boolean[] }).__cuadros.includes(true));
 const cuadros = (page: Page) => page.evaluate(() => (window as unknown as { __cuadros: boolean[] }).__cuadros.length);
@@ -69,15 +71,13 @@ async function conDatosALaVista(nav: Navegador): Promise<{ readonly persona: Per
     while (servidor.red === "retenida") await new Promise((seguir) => setTimeout(seguir, 20));
     const respuesta = await ruta.fetch();
     servidor.codigos.push(respuesta.status());
-    if (respuesta.status() === 401) return ruta.fulfill({ response: respuesta });
-    return ruta.fulfill({ json: { estado: "listo", carga: { tipo: "datos", datos: DATOS_ALERTA } } });
+    return ruta.fulfill({ response: respuesta });
   });
   const persona = await crearPersona();
+  await sembrarAhora(persona);
   await registrar(nav, persona);
   await nav.tocar(t.BOTONES.continuar);
-  await expect(nav.boton("Salir")).toBeVisible();
-  await nav.page.evaluate(() => void window.dispatchEvent(new Event("online")));
-  await expect(nav.page.getByText(DATO)).toBeVisible();
+  await expect(dato(nav.page)).toBeVisible();
   return { persona, servidor };
 }
 
@@ -92,6 +92,16 @@ async function unosCuadros(page: Page): Promise<void> {
   const antes = await cuadros(page);
   await expect.poll(() => cuadros(page)).toBeGreaterThan(antes + 5);
 }
+
+test("«Ahora» sale de la base: la alerta, y una pregunta contestada con los mismos conteos", async ({ nav }) => {
+  await conDatosALaVista(nav);
+  await expect(dato(nav.page)).toContainText("12");
+
+  await nav.page.getByRole("button", { name: `¿Qué tanto critican ${TEMA}?` }).click();
+
+  await expect(nav.page.locator("main")).toContainText("12 cuentas");
+  await expect(nav.page.getByRole("alert")).toHaveCount(0);
+});
 
 test("«Atrás» con la sesión cerrada en otra pestaña: no se ve ningún dato", async ({ nav }) => {
   await conDatosALaVista(nav);
@@ -120,7 +130,7 @@ test("«Atrás» desde la memoria del navegador, con la sesión cerrada en la ba
   // El orden real: se suelta antes de guardarse, y al volver se avisa que se ve antes que «pageshow».
   expect(await avisos(nav.page)).toEqual(["pageshow:false", "pagehide:true", "visibilitychange:hidden", "visibilitychange:visible", "pageshow:true"]);
   expect(await seVio(nav.page)).toBe(false);
-  await expect(nav.page.getByText(DATO)).toHaveCount(0);
+  await expect(dato(nav.page)).toHaveCount(0);
 
   servidor.red = "normal";
   await nav.titulo(t.ENTRAR.titulo);
@@ -138,7 +148,7 @@ test("31 minutos con la página oculta: al volver se borra, se pregunta y sale l
 
   servidor.red = "retenida";
   await mostrar(nav.page, true);
-  await expect(nav.page.getByText(DATO)).toHaveCount(0);
+  await expect(dato(nav.page)).toHaveCount(0);
   await expect.poll(() => servidor.pedidos).toBe(antes + 1);
 
   servidor.red = "normal";
@@ -157,7 +167,7 @@ test("equipo dormido 40 minutos con la página a la vista: nada reaparece, tampo
   await nav.page.clock.setSystemTime(Date.now() + 40 * MINUTO_MS);
   await expect.poll(() => servidor.pedidos).toBe(antes + 1);
   await expect(nav.boton("Intentar otra vez")).toBeVisible();
-  await expect(nav.page.getByText(DATO)).toHaveCount(0);
+  await expect(dato(nav.page)).toHaveCount(0);
   await olvidarCuadros(nav.page);
 
   servidor.red = "normal";
@@ -174,6 +184,6 @@ test("dormido 15 segundos: pide al despertar, sin esperar el minuto, y los datos
   await nav.page.clock.setSystemTime(Date.now() + 15_000);
 
   await expect.poll(() => servidor.codigos.length).toBe(antes + 1);
-  expect(servidor.codigos.at(-1)).not.toBe(401);
-  await expect(nav.page.getByText(DATO)).toBeVisible();
+  expect(servidor.codigos.at(-1)).toBe(200);
+  await expect(dato(nav.page)).toBeVisible();
 });
