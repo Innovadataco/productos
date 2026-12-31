@@ -9,17 +9,21 @@ export interface Corte {
   readonly ahora: Date;
   /** La del cliente, IANA. */
   readonly zona: string;
+  /** Cuántas filas como mucho en esta pasada. */
+  readonly maximo: number;
 }
 
 export interface PasoATotales extends Corte {
   /** Cuántos días dura una clasificación. */
   readonly dias: number;
-  /** Cuántas filas como mucho en esta pasada. */
-  readonly maximo: number;
 }
 
-/** Va en la transacción que borra las publicaciones vencidas. Devuelve cuántas se fueron sin analizar o sin revisar. */
-export async function vencer(tx: Transaccion, { ahora, zona }: Corte): Promise<number> {
+/**
+ * Va en la transacción que borra las publicaciones vencidas, después de borrarlas. Corta solo lo que ya no tiene
+ * publicación: si siguiera guardada, volvería a encolarse y se contaría dos veces. Devuelve cuántas se fueron sin
+ * analizar o sin revisar.
+ */
+export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): Promise<number> {
   await bloquearAnalisis(tx);
   const instante = ahora.toISOString();
   const [fila] = await tx.$queryRaw<Array<{ vencidas: number }>>`
@@ -31,7 +35,10 @@ export async function vencer(tx: Transaccion, { ahora, zona }: Corte): Promise<n
         creada_en = date_trunc('hour', creada_en, ${zona}::text),
         publicacion_id = NULL, leida_en = NULL, vence_en = NULL, ultimo_intento_en = NULL, proximo_en = NULL,
         turno_id = NULL, turno_vence_en = NULL, motivo = NULL, contexto = NULL, duracion_ms = NULL, fallos_propios = 0
-      WHERE publicacion_id IS NOT NULL AND vence_en <= ${instante}::text::timestamptz
+      WHERE id IN (SELECT a.id FROM analisis_mencion a
+        WHERE a.publicacion_id IS NOT NULL AND a.vence_en <= ${instante}::text::timestamptz
+          AND NOT EXISTS (SELECT 1 FROM publicacion p WHERE p.cliente_id = a.cliente_id AND p.id = a.publicacion_id)
+        ORDER BY a.vence_en LIMIT ${maximo}::int)
       RETURNING estado)
     SELECT count(*) FILTER (WHERE estado = 'vencida')::int AS vencidas FROM cortadas`;
   return fila?.vencidas ?? 0;

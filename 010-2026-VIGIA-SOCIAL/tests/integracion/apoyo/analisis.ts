@@ -99,3 +99,38 @@ export async function hayQuienEspera(db: PrismaClient): Promise<boolean> {
   const [f] = await db.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted`;
   return f!.n > 0;
 }
+
+export interface PublicacionSembrada {
+  readonly xId: string;
+  readonly origen?: "mencion" | "propia";
+  readonly autor?: string;
+  readonly creadaEn?: string;
+  readonly leidaEn?: string;
+  readonly venceEn?: string;
+}
+
+/** Una publicación sembrada con las horas de `PENDIENTE`. Devuelve su id. */
+export async function sembrarPublicacion(db: PrismaClient, cliente: string, p: PublicacionSembrada): Promise<string> {
+  const id = randomUUID();
+  const mencion = p.origen !== "propia";
+  const campos: Campos = {
+    id, cliente_id: cliente, x_id: p.xId, origen: p.origen ?? "mencion", tipo: "original",
+    autor_x_id: mencion ? (p.autor ?? "200") : null,
+    creada_en: p.creadaEn ?? PENDIENTE.creada_en!, leida_en: p.leidaEn ?? PENDIENTE.leida_en!,
+    vence_en: mencion ? (p.venceEn ?? PENDIENTE.vence_en!) : null,
+    texto_sobre: '{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"Y3Q="}', llave_version: 1,
+  };
+  await db.$executeRawUnsafe(
+    `INSERT INTO publicacion (${Object.keys(campos).join(", ")}) VALUES (${Object.values(campos).map(literal).join(", ")})`,
+  );
+  return id;
+}
+
+/** Las filas de análisis de un cliente, por el id de su publicación (o «sin vínculo»). */
+export async function estadosDeAnalisis(db: PrismaClient, cliente: string): Promise<Array<[string, string]>> {
+  const filas = await db.$queryRawUnsafe<Array<{ publicacion: string; estado: string }>>(
+    `SELECT COALESCE(publicacion_id::text, 'sin vínculo') AS publicacion, estado FROM analisis_mencion
+     WHERE cliente_id = '${cliente}' ORDER BY creada_en, estado`,
+  );
+  return filas.map((f) => [f.publicacion, f.estado]);
+}

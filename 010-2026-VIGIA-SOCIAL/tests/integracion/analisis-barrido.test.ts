@@ -30,7 +30,7 @@ afterAll(async () => {
   await Promise.all([arranque?.$disconnect(), agente?.$disconnect()]);
 });
 
-const vencerEn = (ahora: Date, zona = ZONA) => comoAgente(agente, CLIENTE_A)((tx) => vencer(tx, { ahora, zona }));
+const vencerEn = (ahora: Date, zona = ZONA) => comoAgente(agente, CLIENTE_A)((tx) => vencer(tx, { ahora, zona, maximo: 500 }));
 
 describe("a las 72 horas se corta el vínculo", () => {
   test("de una clasificada quedan las etiquetas, el modelo y la hora; columna por columna", async () => {
@@ -201,7 +201,7 @@ describe("lo que corre a cada rato no recorre los 90 días", () => {
     crearColaBase({ clientes: async () => [], leerSobre: async () => null, enCliente: () => (fn) => fn(tx) });
 
   test("vencer usa el índice de lo que todavía tiene vínculo", async () => {
-    expect(await planesDe((tx) => vencer(tx, { ahora: VENCE, zona: ZONA }))).toContain("analisis_mencion_vence_idx");
+    expect(await planesDe((tx) => vencer(tx, { ahora: VENCE, zona: ZONA, maximo: 500 }))).toContain("analisis_mencion_vence_idx");
   });
   test.each<[string, (c: Cola) => Promise<unknown>]>([
     ["barrer", (c) => c.barrerTurnosVencidos(CLIENTE_A, VENCE)],
