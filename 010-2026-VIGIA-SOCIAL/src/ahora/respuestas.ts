@@ -9,6 +9,7 @@ import type { Resumen } from "./resumen";
 import { temasConClave } from "./temas";
 import { NADA_DE_HOY, PRIMERA_LECTURA, SIN_LEER } from "./textos";
 import { diasDesde, hastaLas, momentoDe } from "./tiempo";
+import { lecturaVigente } from "./vigencia";
 
 /** Desde cuándo vale lo que se responde; `null` si la lectura está al día. */
 export type Corte = { readonly en: Date; readonly hasta: string } | null;
@@ -36,7 +37,7 @@ export function responder(
   const contestada = buscar(r, opcionId);
   if (!contestada) return null;
   const calculada = momentoDe(r.ahora, r.ahora, r.zona);
-  const texto = textoDe(r, contestada, lectura);
+  const texto = textoDe(r, contestada, lecturaVigente(r, lectura));
   const { id, texto: preguntado } = contestada.pregunta;
   return {
     id: `r-${huella([id, texto, calculada.iso], 12)}`,

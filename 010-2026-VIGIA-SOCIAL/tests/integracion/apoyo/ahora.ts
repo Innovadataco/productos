@@ -1,0 +1,79 @@
+/** Siembra de menciones inventadas para «Ahora», escrita por el superusuario. La hora es de 2030: nada vence solo. */
+import { randomUUID } from "node:crypto";
+import type { PrismaClient } from "@prisma/client";
+import type { CuentaDeX } from "@/ahora/cargar";
+import type { Mencion } from "../../unit/ahora/apoyo-menciones";
+import { AGUA, PUENTE } from "../../unit/ahora/apoyo";
+import { altaDe, altaDePersona, CLASIFICADA, POR_REVISAR, SIN_TEXTO, SIN_VINCULO, type Campos } from "./analisis";
+import { USUARIO } from "./gasto";
+
+/** 15:21 en Bogotá. */
+export const AHORA = new Date("2030-01-15T20:21:00.000Z");
+export const hace = (minutos: number): Date => new Date(AHORA.getTime() - minutos * 60_000);
+/** La de `altaDePersona`. */
+export const CUENTA: CuentaDeX = { xId: "700", esDuena: true };
+export const ENTORNO = Object.freeze({ VIGIA_CICLO_X_DIA: "1" });
+
+const SOBRE = '{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"Y3Q="}';
+const CAMPOS_POR_ESTADO: Readonly<Record<Mencion["estado"], Campos>> = {
+  clasificada: CLASIFICADA, por_revisar: POR_REVISAR, sin_texto: SIN_TEXTO, pendiente: {},
+};
+
+export async function ponerJson(db: PrismaClient, cliente: string, clave: string, valor: unknown): Promise<void> {
+  await db.$executeRaw`
+    INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
+    VALUES (${cliente}::text::uuid, ${clave}, ${JSON.stringify(valor)}::text::jsonb, 1, ${USUARIO}::text::uuid, 'prueba')`;
+}
+
+export async function ponerFuente(
+  db: PrismaClient, cliente: string, marcaEn: Date | null, posibleHueco = false,
+): Promise<void> {
+  await db.$executeRaw`
+    INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, vueltas, descartadas, posible_hueco, historia_parcial)
+    VALUES (${cliente}::text::uuid, 'menciones', NULL, ${marcaEn?.toISOString() ?? null}::text::timestamptz, 0, 0,
+      ${posibleHueco}::boolean, false)`;
+}
+
+/** Temas, nombres, ciclo de cobro con su gasto previo y la última lectura hace un minuto. */
+export async function dejarListo(db: PrismaClient, cliente: string): Promise<void> {
+  await ponerJson(db, cliente, "temas", [AGUA, PUENTE]);
+  await db.$executeRawUnsafe(altaDePersona(cliente, USUARIO));
+  await db.$executeRaw`
+    INSERT INTO gasto_ciclo (cliente_id, servicio, inicio, fin, previo_micro, tope_propio_micro)
+    VALUES (${cliente}::text::uuid, 'x', '2030-01-01T00:00:00Z', '2030-02-01T00:00:00Z', 0, 12000000)`;
+  await ponerFuente(db, cliente, hace(1));
+}
+
+let siguiente = 1;
+
+async function sembrarPublicacion(db: PrismaClient, cliente: string, m: Pick<Mencion, "en" | "autor">): Promise<string> {
+  const id = randomUUID();
+  const creada = m.en.toISOString();
+  await db.$executeRaw`
+    INSERT INTO publicacion (id, cliente_id, x_id, origen, autor_x_id, tipo, creada_en, leida_en, vence_en, texto_sobre, llave_version)
+    VALUES (${id}::text::uuid, ${cliente}::text::uuid, ${String(siguiente++)}, 'mencion', ${m.autor}, 'original',
+      ${creada}::text::timestamptz, ${creada}::text::timestamptz, ${creada}::text::timestamptz + interval '72 hours',
+      ${SOBRE}::text::jsonb, 1)`;
+  return id;
+}
+
+/** `sinCola`: guardada, pero todavía sin entrar a la cola. */
+export async function sembrarMencion(
+  db: PrismaClient, cliente: string, m: Mencion & { readonly sinCola?: boolean }, otros: Campos = {},
+): Promise<void> {
+  const publicacion = await sembrarPublicacion(db, cliente, m);
+  if (m.sinCola) return;
+  const etiquetas: Campos = m.estado === "clasificada"
+    ? { tema: m.tema, postura: m.enContra ? "en_contra" : "sin_postura", gravedad: m.alta ? "alta" : "media" }
+    : {};
+  await db.$executeRawUnsafe(altaDe(cliente, {
+    ...CAMPOS_POR_ESTADO[m.estado], ...etiquetas, publicacion_id: publicacion, creada_en: m.en.toISOString(),
+    leida_en: m.en.toISOString(), vence_en: new Date(m.en.getTime() + 72 * 3_600_000).toISOString(), ...otros,
+  }));
+}
+
+/** Lo que queda de una ya borrada: la hora en punto y sus etiquetas. */
+export async function sembrarCortada(db: PrismaClient, cliente: string, enPunto: Date, otros: Campos = {}): Promise<void> {
+  const creada = enPunto.toISOString();
+  await db.$executeRawUnsafe(altaDe(cliente, { ...CLASIFICADA, ...SIN_VINCULO, creada_en: creada, ...otros }));
+}

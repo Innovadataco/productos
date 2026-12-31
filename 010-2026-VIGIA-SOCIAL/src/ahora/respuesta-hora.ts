@@ -17,7 +17,7 @@ function rango(r: Resumen, indice: number, corte: Corte): string {
 }
 
 function detalle(t: TramoResumen): string {
-  return t.analizadas === 0 ? sinAnalisis(t) : enContraDe(t, t.analizadas < t.menciones);
+  return t.analizadas === 0 ? sinAnalisis(t) : enContraDe(t);
 }
 
 function empate(otras: number): string {

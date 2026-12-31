@@ -34,20 +34,28 @@ export function temaDominante(temas: readonly AutoresPorTema[], enContra: number
 export const PRIMERA_LECTURA = "Todavía no he terminado la primera lectura.";
 export const SIN_LEER = "Todavía no he podido leer.";
 export const HOY_SIN_MENCIONES = "Hoy no ha llegado ninguna mención.";
-/** Tras «Hasta las 23:50 de ayer». */
+/** Las dos, tras «Hasta las 23:50 de ayer». */
+export const nadaDeHoyPero = (deAnoche: string): string => `${deAnoche}; de hoy no tengo ninguna.`;
 export const NADA_DE_HOY = "alcancé a leer; de hoy no tengo ninguna mención.";
 export const EN_REVISION = "en espera de revisión de una persona";
 
+export const SIN_ANALIZAR_O_REVISAR = "sin analizar o por revisar";
+
+/** Algo no se va a analizar nunca: llegó sin texto o se venció. */
+export const hayPerdidas = (c: Conteos): boolean => c.analizadas + c.sinAnalizar + c.porRevisar < c.menciones;
+
 /** Por qué no hay nada analizado, sin prometer un análisis que no va a llegar. */
 export function sinAnalisis(c: Conteos): string {
-  if (c.sinAnalizar > 0) return "todavía sin analizar";
-  return c.porRevisar === c.menciones ? EN_REVISION : "ninguna analizada";
+  if (hayPerdidas(c)) return "ninguna analizada";
+  if (c.sinAnalizar > 0) return `todavía ${c.porRevisar > 0 ? SIN_ANALIZAR_O_REVISAR : "sin analizar"}`;
+  return EN_REVISION;
 }
 
-/** Lo recibido menos lo que espera revisión: esto último lo cuenta aparte la pantalla y no cambia las frases. */
-export const contables = (c: Conteos): number => c.menciones - c.porRevisar;
+/** Hay algo recibido que no se sabe si es en contra: pendiente, por revisar, sin texto o vencido. */
+export const falta = (c: Conteos): boolean => c.analizadas < c.menciones;
 
-export const falta = (c: Conteos): boolean => c.analizadas < contables(c);
+/** Ninguna se va a analizar sin que antes la vea una persona. */
+export const todoPorRevisar = (c: Conteos): boolean => c.menciones > 0 && c.porRevisar === c.menciones;
 
 export const entreLasAnalizadas = (n: number): string =>
   n === 1 ? "en la única que ya analicé" : `entre las ${n} que ya analicé`;

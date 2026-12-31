@@ -33,9 +33,10 @@ describe("sin pausa", () => {
     expect(leer({ ultimaEn: min(-29), intervaloMin: 10 }).tipo).toBe("al_dia");
   });
 
-  test("con un intervalo largo, atrasada en cuanto la última cae fuera de la ventana de alerta", () => {
-    expect(leer({ ultimaEn: min(-60), intervaloMin: 60 }).tipo).toBe("al_dia");
-    expect(leer({ ultimaEn: min(-61), intervaloMin: 60 }).tipo).toBe("atrasada");
+  test("con un intervalo largo, atrasada a los 30 minutos o en cuanto la última cae fuera de la ventana de alerta", () => {
+    expect(leer({ ultimaEn: min(-30), intervaloMin: 60 }).tipo).toBe("al_dia");
+    expect(leer({ ultimaEn: min(-31), intervaloMin: 60 }).tipo).toBe("atrasada");
+    expect(leer({ ultimaEn: min(-16), intervaloMin: 60, ventanaMin: 15 }).tipo).toBe("atrasada");
   });
 
   test("sin terminar ninguna, es la primera lectura", () => {

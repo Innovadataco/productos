@@ -1,11 +1,11 @@
 /**
- * Lo que sale de `src/ahora` cumple las reglas del contrato v0.5, las mismas que la línea de pantallas exige a sus
+ * Lo que sale de `src/ahora` cumple las reglas del contrato v0.8, las mismas que la línea de pantallas exige a sus
  * ejemplos (tests/unit/pantallas/ahora/coherencia.test.ts). Sobre días inventados con una semilla fija.
  */
 import { describe, expect, test } from "vitest";
 import { horasDe, mensajeDe } from "@/ahora/mensaje";
 import { responder } from "@/ahora/respuestas";
-import type { Resumen } from "@/ahora/resumen";
+import type { Conteos, Resumen } from "@/ahora/resumen";
 import { conArticulo, horaDeReloj, relojDe } from "@/ahora/tiempo";
 import type { LecturaAhora } from "@/pantallas/contrato/ahora";
 import { AGUA, alDia, atrasada, enPausa, hora, PUENTE, sinConectar } from "./apoyo";
@@ -37,27 +37,30 @@ function dia(semilla: number): Dia {
   const entero = (n: number) => Math.floor(al() * n);
   const ahora = new Date(hora("0:05").getTime() + entero(23 * 60) * MINUTO_MS);
   const modo = entero(4);
-  const ultima = new Date(ahora.getTime() - (modo === 0 ? 0 : entero(150)) * MINUTO_MS);
+  const ultima = new Date(ahora.getTime() - (modo === 0 ? Math.max(0, entero(150) - 75) : entero(150)) * MINUTO_MS);
   const lectura = [alDia, atrasada, enPausa, sinConectar][modo]!(ultima);
   const estados = ["clasificada", "clasificada", "clasificada", "pendiente", "por_revisar", "sin_texto"] as const;
   const hostil = al();
+  const nadaAnalizado = al() < 0.1;
   const conBorradas = al() < 0.2;
   const menciones = Array.from({ length: entero(40) }, (): Mencion => ({
     en: new Date(ultima.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
     autor: `autor-${entero(25)}`,
-    estado: al() < 0.5 ? "clasificada" : estados[entero(estados.length)]!,
+    estado: nadaAnalizado ? estados[3 + entero(2)]! : al() < 0.5 ? "clasificada" : estados[entero(estados.length)]!,
     enContra: al() < hostil,
     tema: al() < 0.7 ? AGUA : PUENTE,
     alta: al() < 0.03,
     borrada: conBorradas && al() < 0.1,
   }));
   const cliente = {
-    ventanaMin: [60, 60, 30, 180][entero(4)]!,
+    ventanaMin: [60, 60, 15, 180][entero(4)]!,
     configurado: al() < 0.8,
     zona: ["America/Bogota", "America/Bogota", "Asia/Tokyo"][entero(3)]!,
   };
   return { r: resumenDe(menciones, ahora, cliente), lectura, ultima };
 }
+
+const noSeAnaliza = (c: Conteos): boolean => c.analizadas + c.sinAnalizar + c.porRevisar < c.menciones;
 
 /** Qué regla se rompe. Vacío: ninguna. */
 function problemas({ r, lectura, ultima }: Dia): string[] {
@@ -66,7 +69,13 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
   const horas = horasDe(r, regla);
   const suma = (clave: "menciones" | "enContra" | "sinAnalizar") => horas.reduce((n, h) => n + h[clave], 0);
   const hace = (r.ahora.getTime() - ultima.getTime()) / MINUTO_MS;
-  const fuera = lectura.tipo !== "al_dia";
+  // Pasados 30 minutos, o media ventana si es menos, ya no vale como «al día», aunque llegue así.
+  const fuera = lectura.tipo !== "al_dia" || hace > Math.min(30, r.ventanaMin / 2);
+  const maximo = Math.max(...r.tramos.map((t) => t.menciones));
+  const pico = r.tramos.findLast((t) => t.menciones === maximo)!;
+  const incompleto = (c: { menciones: number; analizadas: number }) => c.analizadas < c.menciones;
+  const [, cifra, donde] = /(\d+) menci(?:ón|ones) (hoy|en la última hora|en los últimos)/.exec(texto) ?? [];
+  const seco = /ninguna en contra(?! (entre las|en la única))/;
   const deHoy = relojDe(ultima, r.zona).dia === relojDe(r.ahora, r.zona).dia;
   const ids = opciones.map((o) => o.id);
   const faltanDeHoy = r.tramos.reduce((n, t) => n + t.sinAnalizar, 0);
@@ -77,6 +86,20 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
   const niegaEnSeco = respuestas.slice(0, 2).some((t) => /menciones en contra por [^.]*(?<!analicé)\.$/.test(t) && /no (hay|había)/.test(t));
   const reglas: readonly (readonly [boolean, string])[] = [
     [fuera && nivel === "calma", "calma sin estar al día"],
+    [hace > 30 && (nivel === "calma" || /tranquilo/.test(texto) || horas.some((h) => h.nivel === "calma")),
+      "calma con una lectura de hace más de 30 minutos"],
+    [cifra !== undefined && Number(cifra) !== (donde === "hoy" ? r.hoy : r.ventana).menciones, "la cifra no cuenta todas las recibidas"],
+    [seco.test(texto) && incompleto(fuera ? r.hoy : r.ventana), "«ninguna en contra» sin decir entre cuántas"],
+    [seco.test(respuestas[2]!) && incompleto(pico), "la hora pico dice «ninguna en contra» sin decir entre cuántas"],
+    [!fuera && nivel === null && r.ventana.enContra > 0 && r.configurado && !/ en contra/.test(texto), "calla críticas ya analizadas"],
+    [/, por (el|la)/.test(texto.split(". ")[0]!) && nivel === "alerta", "da el tema por el de todas las cuentas"],
+    [/todavía sin analizar(?! o por revisar)/.test(texto) && (fuera ? r.hoy : r.ventana).porRevisar > 0,
+      "da por «sin analizar» lo que espera revisión"],
+    [/todavía sin analizar/.test(texto) && noSeAnaliza(fuera ? r.hoy : r.ventana), "promete analizar lo que llegó sin texto"],
+    [/todavía sin analizar/.test(respuestas[2]!) && noSeAnaliza(pico), "la hora pico promete analizar lo que llegó sin texto"],
+    [!deHoy && r.ventana.enContra > 0 && !/ en contra/.test(texto), "calla las críticas de anoche"],
+    [respuestas.slice(0, 2).some((t) => /\d+ menci\S+ en contra/.test(t) && !/que ya analicé/.test(t))
+      && r.hoy.sinAnalizar + r.hoy.porRevisar > 0, "un tema calla lo que falta por analizar"],
     [fuera && nivel === "alerta" && hace > 60, "alerta sin lectura en los últimos 60 minutos"],
     [nivel === "calma" && (r.ventana.autoresEnContraOPendientes ?? UMBRAL) >= UMBRAL, "calma pudiendo haber alerta"],
     [!fuera && nivel !== "alerta" && r.ventana.autoresEnContra >= UMBRAL, "calla una alerta"],
@@ -86,7 +109,7 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
     [horas.some((h) => h.enContra + h.sinAnalizar > h.menciones), "una hora cuenta más de lo que recibió"],
     [suma("sinAnalizar") !== faltanDeHoy, "lo que falta por analizar no suma"],
     [horas.some((h, i) => h.id !== `h-${i}`), "las horas no van seguidas desde la medianoche"],
-    [/no ha llegado ninguna mención\.$/.test(texto) && /^Hoy/.test(texto) && suma("menciones") > 0, "sí llegaron menciones"],
+    [/^Hoy no ha llegado ninguna mención\.$/.test(texto) && suma("menciones") > 0, "sí llegaron menciones"],
     [deHoy && /ninguna en contra\./.test(texto) && fuera && suma("enContra") > 0, "sí hubo en contra"],
     [!fuera && /ninguna en contra\./.test(texto) && r.ventana.enContra > 0, "sí hubo en contra en la ventana"],
     [ids.some((id) => id.startsWith("tema:")) !== r.temas.some((t) => t.enContra > 0), "pregunta de tema de más o de menos"],
@@ -116,8 +139,8 @@ test(`${DIAS} días inventados cumplen las reglas del contrato`, () => {
 });
 
 test("esos días pasan por los tres niveles, dentro y fuera de «al día»", () => {
-  const vistos = new Set(DIAS_INVENTADOS.map(([, { r, lectura }]) =>
-    `${lectura.tipo === "al_dia" ? "dentro" : "fuera"} ${mensajeDe(r, { umbral: UMBRAL, lectura }).nivel}`));
+  const vistos = new Set(DIAS_INVENTADOS.map(([, { r, lectura, ultima }]) =>
+    `${lectura.tipo === "al_dia" && r.ahora.getTime() - ultima.getTime() <= Math.min(30, r.ventanaMin / 2) * MINUTO_MS ? "dentro" : "fuera"} ${mensajeDe(r, { umbral: UMBRAL, lectura }).nivel}`));
   expect([...vistos].toSorted()).toEqual(["dentro alerta", "dentro calma", "dentro null", "fuera alerta", "fuera null"]);
 });
 

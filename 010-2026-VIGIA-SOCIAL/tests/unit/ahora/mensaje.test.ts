@@ -19,19 +19,16 @@ function con(escondidas: number, autores: number): Resumen {
 }
 
 describe("40 textos con órdenes escondidas", () => {
-  const limpio = mensajeDe(con(0, 0), regla);
+  const texto = "Van 45 menciones en la última hora, ninguna en contra entre las 5 que ya analicé.";
 
-  test("con menos cuentas que el umbral todo sigue igual", () => {
-    const sucio = mensajeDe(con(40, 9), regla);
-    expect([sucio.nivel, sucio.texto]).toEqual([limpio.nivel, limpio.texto]);
-    expect(sucio.nivel).toBe("calma");
+  test("con menos cuentas que el umbral el nivel sigue igual, y se cuentan como recibidas", () => {
+    expect(mensajeDe(con(0, 0), regla).nivel).toBe("calma");
+    expect(mensajeDe(con(40, 9), regla)).toMatchObject({ nivel: "calma", texto });
   });
 
   test.each([10, 40])("con %i cuentas no se puede decir, y nunca es alerta", (autores) => {
     const sucio = mensajeDe(con(40, autores), regla);
-    expect(sucio.nivel).toBeNull();
-    // La cifra no cambia; solo se retira la afirmación de calma.
-    expect(sucio.texto).toBe("Van 5 menciones en la última hora, ninguna en contra entre las 5 que ya analicé.");
+    expect(sucio).toMatchObject({ nivel: null, texto });
   });
 });
 
@@ -49,7 +46,7 @@ describe("mensaje", () => {
   test("junta texto, nivel y preguntas", () => {
     const m = mensajeDe(alerta, regla);
     expect(m.nivel).toBe("alerta");
-    expect(m.texto).toBe("Subieron las críticas por el corte de agua: 17 cuentas en contra en la última hora.");
+    expect(m.texto).toBe("Subieron las críticas: 17 cuentas en contra en la última hora, la mayoría por el corte de agua.");
     expect(m.opciones).toEqual([]);
   });
 
