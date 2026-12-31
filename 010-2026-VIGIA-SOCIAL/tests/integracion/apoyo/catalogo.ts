@@ -69,7 +69,8 @@ export const politicas = (db: Consulta) =>
 export const funcionesDefiner = (db: Consulta) =>
   textos(
     db,
-    `SELECT concat_ws(' | ', p.proname, pg_get_userbyid(p.proowner), array_to_string(p.proconfig, ';')) AS texto
+    `SELECT concat_ws(' | ', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') -> ' || pg_get_function_result(p.oid),
+                      pg_get_userbyid(p.proowner), array_to_string(p.proconfig, ';')) AS texto
      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.prosecdef ORDER BY 1`,
   );

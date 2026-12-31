@@ -10,6 +10,9 @@ import {
   AUTORIZADOS_A_FIJAR_VARIABLES,
   AUTORIZADOS_DE_ABRIR_SESION,
   AUTORIZADOS_DE_CON_CLIENTE,
+  AUTORIZADOS_DE_NOMBRAR_EL_INGRESO,
+  AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR,
+  AUTORIZADOS_DE_PRISMA,
   CARPETAS_DE_CON_CLIENTE_DE_AGENTE,
   problemasDeCaminoUnico,
   type Archivo,
@@ -26,6 +29,11 @@ const REEXPORTA = /reexporta/;
 const NO_FIJO = /no es una cadena fija/;
 const VARIABLES = /variables de la base/;
 const ABRIR = /abrir-sesion/;
+const DEL_AGENTE = /importa de src\/agente\//;
+const PRISMA = /db\/prisma solo lo importa/;
+const PRISMA_ENTERO = /módulo completo de db\/prisma/;
+const SESION_ABRIR = /nombra vs010_sesion_abrir/;
+const INGRESO = /nombra el rol vs010_ingreso/;
 
 type Caso = [forma: string, ruta: string, contenido: string, motivo: RegExp];
 
@@ -135,7 +143,84 @@ describe("quién importa abrir-sesion", () => {
   });
 });
 
+describe("quién importa de src/agente/", () => {
+  test.each<Caso>([
+    ["con alias desde la web", "src/app/x.ts", 'import { cosa } from "@/agente/envoltura";', DEL_AGENTE],
+    ["ruta relativa", "src/app/x.ts", 'import { cosa } from "../agente/envoltura";', DEL_AGENTE],
+    ["la carpeta misma", "src/app/x.ts", 'import cosa from "@/agente";', DEL_AGENTE],
+    ["desde src/db", "src/db/con-sesion.ts", 'import { cosa } from "../agente/envoltura";', DEL_AGENTE],
+    ["desde la raíz de src", "src/instrumentation.ts", 'import { crearAgente } from "./agente/agente";', DEL_AGENTE],
+    ["solo por su efecto", "src/app/x.ts", 'import "@/agente/principal";', DEL_AGENTE],
+    ["reexportado", "src/db/indice.ts", 'export * from "@/agente/envoltura";', DEL_AGENTE],
+    ["con import()", "src/app/x.ts", 'const m = await import("@/agente/envoltura");', DEL_AGENTE],
+    ["con require()", "src/app/x.js", 'const m = require("@/agente/envoltura");', DEL_AGENTE],
+    ["con un rodeo", "src/app/x.ts", 'import { cosa } from "@/app/../agente/envoltura.js";', DEL_AGENTE],
+    ["desde una carpeta de nombre parecido", "src/agentes/x.ts", 'import { cosa } from "@/agente/envoltura";', DEL_AGENTE],
+  ])("ve %s", exigirUnProblema);
+
+  test.each([
+    ["el agente a sí mismo", "src/agente/principal.ts", 'import { crearAgente } from "@/agente/agente";'],
+    ["solo el tipo", "src/app/x.ts", 'import type { Agente } from "@/agente/agente";'],
+    ["una carpeta de nombre parecido", "src/app/x.ts", 'import { cosa } from "@/agentes/cosa";'],
+    ["fuera de src/", "tests/unit/x.test.ts", 'import { crearAgente } from "@/agente/agente";'],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+});
+
+describe("quién importa el cliente de Prisma", () => {
+  test.each<Caso>([
+    ["con nombre y alias", "src/app/x.ts", 'import { baseDe } from "@/db/prisma";', PRISMA],
+    ["con extensión .js", "src/app/x.ts", 'import { baseDe } from "@/db/prisma.js";', PRISMA],
+    ["desde src/db sin estar en la lista", "src/db/otro.ts", 'import { baseDe } from "./prisma";', PRISMA],
+    ["solo por su efecto", "src/app/x.ts", 'import "@/db/prisma";', PRISMA],
+    ["con import()", "src/app/x.ts", 'const m = await import("@/db/prisma");', PRISMA],
+    ["con require()", "src/app/x.js", 'const m = require("../db/prisma.js");', PRISMA],
+    ["entero desde un autorizado", "src/db/sesion.ts", 'import * as p from "./prisma";', PRISMA_ENTERO],
+    ["reexportado por un autorizado", "src/db/sesion.ts", 'export { baseDe } from "./prisma";', REEXPORTA],
+    ["reexportado entero", "src/db/indice.ts", 'export * from "./prisma";', PRISMA],
+  ])("ve %s", exigirUnProblema);
+
+  test("un autorizado no lo vuelve a sacar", () => {
+    const contenido = 'import { baseDe } from "./prisma";\nexport { baseDe as otra };';
+    expect(revisar("src/db/sesion.ts", contenido)).toEqual([
+      { ruta: "src/db/sesion.ts", linea: 2, motivo: expect.stringMatching(REEXPORTA) },
+    ]);
+  });
+
+  test.each(AUTORIZADOS_DE_PRISMA)("admite a %s", (ruta) => {
+    expect(revisar(ruta, 'import { baseDe } from "./prisma";')).toEqual([]);
+  });
+});
+
+describe("quién nombra la apertura de sesión y el rol de ingreso", () => {
+  test.each<Caso>([
+    ["la función en una cadena", "src/db/sesion.ts", 'const s = "SELECT vs010_sesion_abrir($1)";', SESION_ABRIR],
+    ["la función en mayúsculas", "src/app/x.ts", "const s = 'public.VS010_SESION_ABRIR';", SESION_ABRIR],
+    ["la función en una plantilla etiquetada", "src/db/otro.ts", "await db.$queryRaw`SELECT public.vs010_sesion_abrir(${a})`;", SESION_ABRIR],
+    ["el rol", "src/db/otro.ts", 'const r = "vs010_ingreso";', INGRESO],
+    ["el rol en una plantilla", "src/app/x.ts", "const s = `SET ROLE vs010_ingreso ${a}`;", INGRESO],
+  ])("ve %s", exigirUnProblema);
+
+  test.each([
+    ["la función donde se abre", "src/db/abrir-sesion.ts", "await base.$queryRaw`SELECT public.vs010_sesion_abrir(${a})`;"],
+    ["el rol donde se abre", "src/db/abrir-sesion.ts", 'const r = "vs010_ingreso";'],
+    ["el rol donde se define", "src/db/comprobar-rol.ts", 'export type R = "vs010_app" | "vs010_ingreso";'],
+    ["un comentario", "src/app/x.ts", "// vs010_ingreso llama vs010_sesion_abrir\nexport const a = 1;"],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+});
+
 test("las listas de autorizados son las acordadas", () => {
+  expect(AUTORIZADOS_DE_PRISMA).toEqual([
+    "src/db/abrir-sesion.ts",
+    "src/db/arranque.ts",
+    "src/db/con-cliente.ts",
+    "src/db/sesion.ts",
+  ]);
+  expect(AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR).toEqual(["src/db/abrir-sesion.ts"]);
+  expect(AUTORIZADOS_DE_NOMBRAR_EL_INGRESO).toEqual(["src/db/abrir-sesion.ts", "src/db/comprobar-rol.ts"]);
   expect(AUTORIZADOS_DE_CON_CLIENTE).toEqual(["src/db/con-sesion.ts"]);
   expect(CARPETAS_DE_CON_CLIENTE_DE_AGENTE).toEqual(["src/agente/"]);
   expect(AUTORIZADOS_A_FIJAR_VARIABLES).toEqual(["src/db/con-cliente.ts"]);
@@ -165,8 +250,7 @@ describe("el src/ real", () => {
     expect(() => problemasDeCaminoUnico(archivos)).not.toThrow();
   });
 
-  // Hoy quedan usos anteriores a la sesión. Se activa (pasa a `test`) en la tarea T10 del PR 1a, que los retira.
-  test.fails("cumple el camino único", () => {
+  test("cumple el camino único", () => {
     expect(problemasDeCaminoUnico(archivos)).toEqual([]);
   });
 });

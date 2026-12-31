@@ -6,11 +6,11 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { bajaEnTransaccion } from "@/comandos/baja";
 import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
-import { entrarCliente } from "@/db/entrar-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar } from "./apoyo/conexiones";
 import { problemasDeInmutabilidad } from "./apoyo/inmutabilidad";
 import { vaciarBase } from "./apoyo/limpieza";
+import { fijar, huellaAlAzar, sembrarSesion, validar } from "./apoyo/sesiones";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -63,6 +63,21 @@ const alta = (cliente: string, accion = "ALTA_USUARIO"): string =>
   `INSERT INTO auditoria (cliente_id, accion) VALUES ('${cliente}', '${accion}')`;
 
 /** Lo que la app sí puede escribir: su acción, firmada por el usuario activo. */
+const FIRMA_DE_FIJAR = "public.vs010_sesion_fijar_cliente(bytea, bytea, uuid)";
+
+const definicionDe = async (funcion: string): Promise<string> => {
+  const [fila] = await arranque.$queryRawUnsafe<Array<{ definicion: string }>>(
+    `SELECT pg_get_functiondef('${funcion}'::regprocedure) AS definicion`,
+  );
+  return fila!.definicion;
+};
+
+/** La única entrada a un cliente: una sesión viva del usuario que lo elige. Falso: no entró. */
+async function entrar(cliente: string, usuario: string, db: PrismaClient = app): Promise<boolean> {
+  const huella = await sembrarSesion(migrador, { usuario });
+  return fijar(db, huella, huellaAlAzar(), cliente);
+}
+
 const cambioDeLaApp = (cliente: string): string =>
   `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${cliente}', '${MIEMBRO_DE_A}', 'CAMBIO_PARAMETRO')`;
 
@@ -71,39 +86,46 @@ const fijarUsuario = (tx: Transaccion, usuario: string) =>
 
 describe("entrada a un cliente", () => {
   test("el administrador que no es miembro entra y queda ENTRADA_ADMIN", async () => {
-    await entrarCliente(CLIENTE_A, ADMIN, app);
+    expect(await entrar(CLIENTE_A, ADMIN)).toBe(true);
     expect(await huellas()).toEqual([
       { cliente: CLIENTE_A, actor: ADMIN, accion: "ENTRADA_ADMIN", en: expect.any(Date) },
     ]);
   });
 
   test("un miembro entra sin huella de administrador", async () => {
-    await entrarCliente(CLIENTE_A, MIEMBRO_DE_A, app);
+    expect(await entrar(CLIENTE_A, MIEMBRO_DE_A)).toBe(true);
     expect(await huellas()).toEqual([]);
   });
 
   test("un administrador que además es miembro entra y queda ENTRADA_ADMIN", async () => {
     await migrador.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${MIEMBRO_DE_A}')`);
-    await entrarCliente(CLIENTE_A, MIEMBRO_DE_A, app);
+    expect(await entrar(CLIENTE_A, MIEMBRO_DE_A)).toBe(true);
     expect((await huellas()).map((h) => [h.actor, h.accion])).toEqual([[MIEMBRO_DE_A, "ENTRADA_ADMIN"]]);
   });
 
+  test("cada elección de cliente del administrador deja su huella", async () => {
+    const [primera, segunda] = [huellaAlAzar(), huellaAlAzar()];
+    const inicial = await sembrarSesion(migrador, { usuario: ADMIN });
+    expect(await fijar(app, inicial, primera, CLIENTE_A)).toBe(true);
+    expect(await fijar(app, primera, segunda, CLIENTE_B)).toBe(true);
+    expect((await huellas()).map((h) => h.cliente).sort()).toEqual([CLIENTE_A, CLIENTE_B]);
+  });
+
   test("mutación: auditar solo a quien no es miembro deja sin huella al administrador miembro", async () => {
-    const [funcion] = await arranque.$queryRaw<Array<{ definicion: string }>>`
-      SELECT pg_get_functiondef('public.vs010_entrar_cliente(uuid, uuid)'::regprocedure) AS definicion`;
-    const soloNoMiembros = funcion!.definicion.replace(
-      "WHERE a.usuario_id = p_usuario)",
-      `WHERE a.usuario_id = p_usuario) AND NOT EXISTS
-         (SELECT 1 FROM public.usuario_cliente AS m WHERE m.cliente_id = p_cliente AND m.usuario_id = p_usuario)`,
+    const definicion = await definicionDe(FIRMA_DE_FIJAR);
+    const soloNoMiembros = definicion.replace(
+      "WHERE a.usuario_id = viva.de_usuario)",
+      `WHERE a.usuario_id = viva.de_usuario) AND NOT EXISTS
+         (SELECT 1 FROM public.usuario_cliente AS m WHERE m.cliente_id = p_cliente AND m.usuario_id = viva.de_usuario)`,
     );
-    expect(soloNoMiembros).not.toBe(funcion!.definicion);
+    expect(soloNoMiembros).not.toBe(definicion);
     const probar = (mutaciones: string[]) =>
       sinDejarRastro(
         arranque,
         [`INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE_A}', '${ADMIN}', 'ejecutivo')`, ...mutaciones],
         async (tx) => {
-          await fijarUsuario(tx, ADMIN);
-          await tx.$executeRawUnsafe(`SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`);
+          const huella = await sembrarSesion(tx, { usuario: ADMIN });
+          expect(await fijar(tx, huella, huellaAlAzar(), CLIENTE_A)).toBe(true);
           return (await tx.auditoria.findMany()).map((h) => h.accion);
         },
       );
@@ -115,19 +137,30 @@ describe("entrada a un cliente", () => {
     ["sin membresía ni administración", CLIENTE_A, SUELTO],
     ["miembro de otro cliente", CLIENTE_A, MIEMBRO_DE_B],
     ["dado de baja", CLIENTE_A, DE_BAJA],
-    ["que no existe", CLIENTE_A, uuidDe("1")],
   ])("un usuario %s no entra", async (_caso, cliente, usuario) => {
-    await expect(entrarCliente(cliente, usuario, app)).rejects.toThrow(/sin derecho a entrar/);
+    expect(await entrar(cliente, usuario)).toBe(false);
+    expect(await huellas()).toEqual([]);
+  });
+
+  // Quien no existe no puede tener sesión: llega con un token que no es de ninguna.
+  test("un usuario que no existe no entra", async () => {
+    expect(await fijar(app, huellaAlAzar(), huellaAlAzar(), CLIENTE_A)).toBe(false);
     expect(await huellas()).toEqual([]);
   });
 
   test("el administrador no entra a un cliente que no existe", async () => {
-    await expect(entrarCliente(uuidDe("2"), ADMIN, app)).rejects.toThrow(/sin derecho a entrar/);
+    expect(await entrar(uuidDe("2"), ADMIN)).toBe(false);
     expect(await huellas()).toEqual([]);
   });
 
   test("el agente no puede llamar a la entrada", async () => {
-    await expect(entrarCliente(CLIENTE_A, ADMIN, agente)).rejects.toThrow(/permission denied/);
+    await expect(entrar(CLIENTE_A, ADMIN, agente)).rejects.toThrow(/permission denied/);
+  });
+
+  test("el camino anterior ya no existe", async () => {
+    await expect(app.$executeRawUnsafe(`SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`)).rejects.toThrow(
+      /does not exist/,
+    );
   });
 });
 
@@ -145,63 +178,72 @@ describe("un cliente dado de baja", () => {
     ["el administrador", ADMIN],
   ])("no lo abre %s, y no queda ENTRADA_ADMIN", async (_quien, usuario) => {
     await darDeBaja(CLIENTE_A);
-    await expect(entrarCliente(CLIENTE_A, usuario, app)).rejects.toThrow(/sin derecho a entrar/);
+    expect(await entrar(CLIENTE_A, usuario)).toBe(false);
     expect((await huellas()).map((h) => h.accion)).toEqual(["BAJA_CLIENTE"]);
   });
 
   test("la baja de uno no cierra los demás", async () => {
     await darDeBaja(CLIENTE_A);
-    await entrarCliente(CLIENTE_B, MIEMBRO_DE_B, app);
-    await entrarCliente(CLIENTE_B, ADMIN, app);
+    expect(await entrar(CLIENTE_B, MIEMBRO_DE_B)).toBe(true);
+    expect(await entrar(CLIENTE_B, ADMIN)).toBe(true);
     expect((await huellas()).map((h) => h.accion)).toEqual(["BAJA_CLIENTE", "ENTRADA_ADMIN"]);
   });
 
   test("mutación: sin mirar el estado del cliente, el administrador entra", async () => {
-    const [funcion] = await arranque.$queryRaw<Array<{ definicion: string }>>`
-      SELECT pg_get_functiondef('public.vs010_entrar_cliente(uuid, uuid)'::regprocedure) AS definicion`;
-    const sinEstado = funcion!.definicion.replace("c.estado = 'activo'", "true");
-    expect(sinEstado).not.toBe(funcion!.definicion);
+    const definicion = await definicionDe("public.vs010_cliente_admitido(uuid, uuid)");
+    const sinEstado = definicion.replace("c.estado = 'activo'", "true");
+    expect(sinEstado).not.toBe(definicion);
     const baja = `UPDATE cliente SET estado = 'baja', baja_en = now() WHERE id = '${CLIENTE_A}'`;
-    const entrar = `SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`;
     const probar = (mutaciones: string[]) =>
       sinDejarRastro(arranque, [baja, ...mutaciones], async (tx) => {
+        const huella = await sembrarSesion(tx, { usuario: ADMIN });
         await pasarARol(tx, "vs010_app", { usuario: ADMIN });
-        return (await intentar(tx, entrar)).error;
+        return fijar(tx, huella, huellaAlAzar(), CLIENTE_A);
       });
-    expect(await probar([])).toMatch(/sin derecho a entrar/);
-    expect(await probar([sinEstado])).toBe("");
+    expect(await probar([])).toBe(false);
+    expect(await probar([sinEstado])).toBe(true);
   });
 });
 
-describe("la entrada es solo del usuario activo", () => {
-  /** La app llama a la función por el admin, con el usuario activo que se diga (o ninguno). */
-  const forjar = (usuario: string | null) =>
+describe("quién entra lo dice la sesión, no el usuario activo que fije la app", () => {
+  /** La app presenta la huella de una sesión, con el usuario activo que se diga (o ninguno). */
+  const forjar = (huella: Buffer, activo: string | null) =>
     app.$transaction(async (tx) => {
-      if (usuario !== null) await fijarUsuario(tx, usuario);
-      await tx.$executeRaw`SELECT public.vs010_entrar_cliente(${CLIENTE_A}::uuid, ${ADMIN}::uuid)`;
+      if (activo !== null) await fijarUsuario(tx, activo);
+      return fijar(tx, huella, huellaAlAzar(), CLIENTE_A);
     });
 
-  test.each([
+  const ACTIVOS = [
     ["con otro usuario activo", MIEMBRO_DE_A],
     ["sin usuario activo", null],
     ["con el usuario activo vacío", ""],
-  ])("%s no hay entrada ni huella", async (_caso, usuario) => {
-    await expect(forjar(usuario)).rejects.toThrow(/sin derecho a entrar/);
-    expect(await huellas()).toEqual([]);
+  ] as const;
+
+  test.each(ACTIVOS)("%s, la huella queda a nombre del usuario de la sesión", async (_caso, activo) => {
+    expect(await forjar(await sembrarSesion(migrador, { usuario: ADMIN }), activo)).toBe(true);
+    expect((await huellas()).map((h) => h.actor)).toEqual([ADMIN]);
   });
 
-  test("mutación: sin exigir el usuario activo, la app forja una ENTRADA_ADMIN", async () => {
-    const [funcion] = await arranque.$queryRaw<Array<{ definicion: string }>>`
-      SELECT pg_get_functiondef('public.vs010_entrar_cliente(uuid, uuid)'::regprocedure) AS definicion`;
-    const sinUsuario = funcion!.definicion.replace("p_usuario = public.vs010_usuario_actual()", "true");
-    expect(sinUsuario).not.toBe(funcion!.definicion);
-    const acciones = await sinDejarRastro(arranque, sinUsuario, async (tx) => {
-      await pasarARol(tx, "vs010_app", { usuario: MIEMBRO_DE_A });
-      await tx.$executeRawUnsafe(`SELECT vs010_entrar_cliente('${CLIENTE_A}', '${ADMIN}')`);
+  test.each([...ACTIVOS, ["haciéndose pasar por el administrador", ADMIN] as const])(
+    "%s, quien no tiene derecho no entra ni deja huella",
+    async (_caso, activo) => {
+      expect(await forjar(await sembrarSesion(migrador, { usuario: MIEMBRO_DE_B }), activo)).toBe(false);
+      expect(await huellas()).toEqual([]);
+    },
+  );
+
+  test("mutación: con el usuario activo en lugar del de la sesión, la app forja una ENTRADA_ADMIN", async () => {
+    const definicion = await definicionDe(FIRMA_DE_FIJAR);
+    const delActivo = definicion.replaceAll("viva.de_usuario", "public.vs010_usuario_actual()");
+    expect(delActivo).not.toBe(definicion);
+    const actores = await sinDejarRastro(arranque, delActivo, async (tx) => {
+      const huella = await sembrarSesion(tx, { usuario: MIEMBRO_DE_B });
+      await pasarARol(tx, "vs010_app", { usuario: ADMIN });
+      await fijar(tx, huella, huellaAlAzar(), CLIENTE_A);
       await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
-      return (await tx.auditoria.findMany()).map((h) => h.accion);
+      return (await tx.auditoria.findMany()).map((h) => h.actorId);
     });
-    expect(acciones).toEqual(["ENTRADA_ADMIN"]);
+    expect(actores).toEqual([ADMIN]);
   });
 });
 
@@ -291,25 +333,31 @@ async function problemasDeHuella(entrada: Entrada): Promise<string[]> {
 describe("C2: la huella sobrevive al ROLLBACK", () => {
   test("se audita en tx1 con COMMIT y el cliente se fija en tx2", async () => {
     const problemas = await problemasDeHuella(async (trabajo) => {
-      await entrarCliente(CLIENTE_A, ADMIN, app);
+      expect(await entrar(CLIENTE_A, ADMIN)).toBe(true);
       await conCliente(CLIENTE_A, ADMIN, trabajo, app);
     });
     expect(problemas).toEqual([]);
   });
 
-  test("mutación: auditar y fijar en la misma transacción pierde la huella", async () => {
+  test("mutación: elegir y trabajar en la misma transacción pierde la huella", async () => {
+    const vieja = huellaAlAzar();
+    await sembrarSesion(migrador, { usuario: ADMIN, huella: vieja });
+    const nueva = huellaAlAzar();
     const problemas = await problemasDeHuella((trabajo) =>
       conCliente(
         CLIENTE_A,
         ADMIN,
         async (tx) => {
-          await tx.$executeRaw`SELECT vs010_entrar_cliente(${CLIENTE_A}::uuid, ${ADMIN}::uuid)`;
+          expect(await fijar(tx, vieja, nueva, CLIENTE_A)).toBe(true);
           await trabajo(tx);
         },
         app,
       ),
     );
     expect(problemas).toEqual(["el ROLLBACK borra la huella"]);
+    // Y con ella se va el cambio de huella: entrada y cliente van juntos.
+    expect(await validar(app, nueva)).toEqual([]);
+    expect(await validar(app, vieja)).toMatchObject([{ motivo: null, cliente: null }]);
   });
 });
 

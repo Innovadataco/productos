@@ -211,8 +211,8 @@ describe("mínimos privilegios", () => {
   });
 });
 
-// Por ahora solo entra: ninguna tabla y ninguna función. La de abrir sesión llega con su migración.
-describe("vs010_ingreso no alcanza nada", () => {
+// Ninguna tabla y una sola función: la que abre sesiones.
+describe("vs010_ingreso solo alcanza abrir sesión", () => {
   const relaciones = async (): Promise<string[]> => {
     const filas = await arranque.$queryRaw<Array<{ nombre: string }>>`
       SELECT c.relname::text AS nombre FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -228,11 +228,11 @@ describe("vs010_ingreso no alcanza nada", () => {
     }
   });
 
-  test("no ejecuta ninguna función de public", async () => {
+  test("de las funciones de public, ejecuta solo la de abrir sesión", async () => {
     const filas = await arranque.$queryRaw<Array<{ nombre: string }>>`
       SELECT p.proname::text AS nombre FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public' AND has_function_privilege('vs010_ingreso', p.oid, 'EXECUTE')`;
-    expect(filas).toEqual([]);
+    expect(filas).toEqual([{ nombre: "vs010_sesion_abrir" }]);
   });
 
   test("en public tiene USAGE y no CREATE", async () => {

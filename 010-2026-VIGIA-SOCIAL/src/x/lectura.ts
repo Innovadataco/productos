@@ -1,0 +1,99 @@
+/**
+ * El paso común de toda lectura: reservar, enviar, confirmar o liberar, y decidir si se reintenta.
+ * Cada intento tiene su propia reserva: una llamada de resultado dudoso ya se dio por gastada.
+ */
+import type { ContadorGasto, CuentaPropia, Reserva } from "./contador";
+import { ErrorXCancelado, ErrorXConfiguracion, ErrorXSinSaldo } from "./errores";
+import { decidir } from "./espera";
+import { resolverAjustes, type AjustesX } from "./parametros";
+import type { Secreto } from "./secreto";
+import { enviarLectura, type DependenciasX, type Intento, type RutaLectura } from "./transporte";
+
+export interface Lector {
+  readonly token: Secreto;
+  readonly contador: ContadorGasto;
+  readonly dependencias: DependenciasX;
+  readonly cuentaPropia?: CuentaPropia;
+  readonly ajustes?: Partial<AjustesX>;
+}
+
+export interface PeticionLectura {
+  readonly ruta: RutaLectura;
+  readonly consulta: URLSearchParams;
+  readonly peorCasoMicroUsd: number;
+  /** Recibe el cuerpo en crudo: se cobra lo recibido, aunque luego se descarte. */
+  readonly costoMicroUsd: (cuerpo: unknown) => number;
+  readonly senal?: AbortSignal;
+}
+
+const esMonto = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
+
+function exigirSinCancelar(senal?: AbortSignal): void {
+  if (senal?.aborted) throw new ErrorXCancelado();
+}
+
+function costoDe(p: PeticionLectura, cuerpo: unknown): number {
+  try {
+    const costo = p.costoMicroUsd(cuerpo);
+    if (esMonto(costo)) return costo;
+  } catch {
+    // Un cuerpo que no se sabe contar se cobra por lo más caro, sin propagar lo que traiga.
+  }
+  return p.peorCasoMicroUsd;
+}
+
+/**
+ * Se libera ante un error HTTP o una petición que no salió: se supone que X no los cobra (por verificar).
+ * Lo dudoso se da por gastado.
+ */
+async function cerrar(reserva: Reserva, i: Intento, p: PeticionLectura): Promise<void> {
+  if (i.clase === "respuesta" && i.estado < 300) return reserva.confirmar(costoDe(p, i.cuerpo));
+  if (i.clase === "respuesta" || i.clase === "no_salio") return reserva.liberar();
+  return reserva.confirmar(p.peorCasoMicroUsd);
+}
+
+/** Un intento con su reserva. Si el contador falla al cerrarla, queda abierta y cuenta como gastada. */
+async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Intento> {
+  exigirSinCancelar(p.senal);
+  const reserva = await l.contador.reservar(p.peorCasoMicroUsd);
+  if (reserva === null) throw new ErrorXSinSaldo();
+  let intento: Intento;
+  try {
+    exigirSinCancelar(p.senal);
+    const opciones = { plazoMs: a.plazoMs, respuestaMaximaBytes: a.respuestaMaximaBytes, senal: p.senal };
+    intento = await enviarLectura(l.dependencias, p.ruta, p.consulta, l.token, opciones);
+  } catch (error) {
+    // `enviarLectura` solo lanza antes de llamar a `fetch`: no hubo gasto.
+    await reserva.liberar();
+    throw error;
+  }
+  await cerrar(reserva, intento, p);
+  return intento;
+}
+
+/** La única espera del conector: cancelada antes o durante, sale como `ErrorXCancelado`. */
+export async function esperar(d: DependenciasX, ms: number, senal?: AbortSignal): Promise<void> {
+  exigirSinCancelar(senal);
+  try {
+    await d.esperar(ms, senal);
+  } catch (error) {
+    exigirSinCancelar(senal);
+    throw error;
+  }
+}
+
+/** Devuelve el cuerpo del 2xx sin validar: quien llama lo pasa por su esquema. */
+export async function leerConGasto(l: Lector, p: PeticionLectura): Promise<unknown> {
+  const a = resolverAjustes(l.ajustes);
+  if (!esMonto(p.peorCasoMicroUsd)) throw new ErrorXConfiguracion();
+  const d = l.dependencias;
+  for (let numero = 1; ; numero += 1) {
+    const intento = await intentar(l, p, a);
+    // Ya pagada: se entrega aunque se haya cancelado mientras llegaba.
+    if (intento.clase === "respuesta" && intento.estado < 300) return intento.cuerpo;
+    exigirSinCancelar(p.senal);
+    const decision = decidir(intento, numero, d.ahora(), d.azar(), a);
+    if (decision.accion === "fallar") throw decision.error;
+    await esperar(d, decision.esperaMs, p.senal);
+  }
+}

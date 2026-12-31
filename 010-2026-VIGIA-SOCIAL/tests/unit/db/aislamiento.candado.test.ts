@@ -14,7 +14,7 @@ const ENVOLTURA = "src/db/con-cliente.ts";
 type Fuente = { ruta: string; texto: string };
 
 const IMPORTA_PRISMA = /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'](?:@prisma\/client|\.prisma\/client)[^"']*["']/;
-const IMPORTA_CLIENTE_GLOBAL = /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'][^"']*db\/prisma["']/;
+const IMPORTA_CLIENTE_GLOBAL = /(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'][^"']*db\/prisma(?:\.[cm]?[jt]sx?)?["']/;
 const SET_CONFIG_DE_SESION = /set_config\s*\([^;`]*\bfalse\b/i;
 const SET_APP = /\bSET\s+(?:SESSION\s+|LOCAL\s+)?app\./i;
 const RED = /\bfetch\s*\(|["'](?:node:)?https?["']/;
@@ -50,7 +50,9 @@ describe("candado de acceso a la base", () => {
   test.each([
     ["src/agente/x.ts", 'import { PrismaClient } from "@prisma/client";', /importa Prisma/],
     ["src/app/x.ts", 'const p = await import("@prisma/client");', /importa Prisma/],
-    ["src/app/x.ts", 'import { obtenerPrisma } from "@/db/prisma";', /cliente global/],
+    ["src/app/x.ts", 'import { baseDe } from "@/db/prisma";', /cliente global/],
+    ["src/app/x.ts", 'import { baseDe } from "@/db/prisma.js";', /cliente global/],
+    ["src/app/x.ts", 'const m = await import("../db/prisma.ts");', /cliente global/],
     ["src/agente/x.ts", "await tx.$queryRaw`SELECT set_config('app.cliente_id', ${id}, false)`;", /is_local=false/],
     ["src/db/x.ts", 'await db.$executeRawUnsafe("SET app.cliente_id = \'\'");', /SET app\./],
     ["src/db/x.ts", 'await db.$executeRawUnsafe("set session app.usuario_id = \'\'");', /SET app\./],
@@ -71,8 +73,10 @@ describe("regla de ESLint para Prisma", () => {
   test.each([
     'import { PrismaClient } from "@prisma/client";',
     'import type { Prisma } from "@prisma/client";',
-    'import { obtenerPrisma } from "@/db/prisma";',
-    'import { obtenerPrisma } from "../db/prisma";',
+    'import { baseDe } from "@/db/prisma";',
+    'import { baseDe } from "../db/prisma";',
+    'import { baseDe } from "@/db/prisma.js";',
+    'import { baseDe } from "../db/prisma.ts";',
   ])("fuera de src/db rechaza: %s", async (codigo) => {
     expect(await restringidos("src/agente/inventado.ts", codigo)).toBe(1);
   });

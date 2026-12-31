@@ -21,6 +21,7 @@ model Cliente {
   auditorias Auditoria[]
   parametros Parametro[]
   llaves     LlaveCliente[]
+  sesiones   Sesion[]
 
   @@map("cliente")
 }
@@ -35,6 +36,8 @@ model Usuario {
   administrador AdministradorIdc?
   auditorias    Auditoria[]
   parametros    Parametro[]
+  sesiones      Sesion[]
+  cuenta        AuditoriaCuenta[]
 
   @@map("usuario")
 }
@@ -108,4 +111,38 @@ model LlaveCliente {
 
   @@id([clienteId, version])
   @@map("llave_cliente")
+}
+
+/// Solo la tocan las funciones `vs010_sesion_*`: ningún rol de servicio tiene permiso. `huella` es la del token.
+model Sesion {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId      String    @map("usuario_id") @db.Uuid
+  huella         Bytes     @unique
+  clienteActivo  String?   @map("cliente_activo") @db.Uuid
+  creadaEn       DateTime  @default(dbgenerated("transaction_timestamp()")) @map("creada_en") @db.Timestamptz(6)
+  ultimoUso      DateTime  @default(dbgenerated("transaction_timestamp()")) @map("ultimo_uso") @db.Timestamptz(6)
+  venceEn        DateTime  @map("vence_en") @db.Timestamptz(6)
+  inactividadMin Int       @map("inactividad_min")
+  cerradaEn      DateTime? @map("cerrada_en") @db.Timestamptz(6)
+
+  usuario Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cliente Cliente? @relation(fields: [clienteActivo], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId])
+  @@index([clienteActivo])
+  @@map("sesion")
+}
+
+/// Solo inserción. Lo que le pasa a la cuenta de una persona, sin cliente.
+model AuditoriaCuenta {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  en        DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  usuarioId String   @map("usuario_id") @db.Uuid
+  sesionId  String?  @map("sesion_id") @db.Uuid
+  accion    String
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId, en])
+  @@map("auditoria_cuenta")
 }
