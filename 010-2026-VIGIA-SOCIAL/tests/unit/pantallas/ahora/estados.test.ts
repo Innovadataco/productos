@@ -1,7 +1,8 @@
 /** R2: cargando, sin datos, pensando y los dos errores dicen lo suyo; solo se ofrece lo que sirve. */
 import { describe, expect, test } from "vitest";
 import { ESCENARIOS, type NombreEscenario, NOMBRES_ESCENARIO } from "@/app/vitrina/ejemplos.ficticio";
-import { calcularVista, type EstadoEsfera } from "@/pantallas/ahora/vista";
+import { calcularVista } from "@/pantallas/ahora/vista";
+import type { EstadoEsfera } from "@/pantallas/esfera/tipos";
 import { pintar } from "./apoyo";
 
 interface Caso {
@@ -47,7 +48,7 @@ function hastaLaRegionViva(html: string): readonly string[] {
   const abiertas: string[] = [];
   for (const [etiqueta] of html.matchAll(/<[^>]+>/g)) {
     if (etiqueta.startsWith("</")) abiertas.pop();
-    else if (etiqueta.includes("aria-live=")) return [...abiertas, etiqueta];
+    else if (etiqueta.includes('role="status"')) return [...abiertas, etiqueta];
     else if (!SIN_CIERRE.test(etiqueta)) abiertas.push(etiqueta);
   }
   return [];
@@ -64,7 +65,7 @@ describe.each(NOMBRES_ESCENARIO)("estado %s", (nombre) => {
   test("ni la región viva ni sus ancestros llevan aria-busy, que callaría el anuncio", () => {
     const cadena = hastaLaRegionViva(pintar(estado));
 
-    expect(cadena.at(-1)).toContain("aria-live=");
+    expect(cadena.at(-1)).toContain('role="status"');
     expect(cadena.filter((etiqueta) => etiqueta.includes("aria-busy"))).toEqual([]);
   });
 
@@ -107,6 +108,38 @@ describe("con una pregunta en curso o fallida", () => {
   test("sin pensar, ninguna opción queda marcada como no disponible", () => {
     expect(pintar(ESCENARIOS.alerta)).not.toContain("aria-disabled");
   });
+});
+
+test.each(NOMBRES_ESCENARIO)("%s marca el mensaje como compartido solo si debajo hay un aviso", (nombre) => {
+  const conAviso = nombre === "pensando" || nombre === "error-pregunta";
+
+  expect(pintar(ESCENARIOS[nombre]).includes("data-con-aviso")).toBe(conAviso);
+});
+
+const ANUNCIOS: Readonly<Record<NombreEscenario, string>> = {
+  calma: "En calma. La tarde va tranquila",
+  alerta: "En alerta. Subieron las críticas",
+  pensando: "En alerta. Estoy revisando su pregunta.",
+  cargando: "Estoy leyendo lo que dicen de usted.",
+  "sin-datos": "Todavía no tengo menciones para mostrarle.",
+  "error-carga": "No pude cargar la información.",
+  "error-pregunta": "En alerta. No pude responder su pregunta.",
+};
+
+test.each(NOMBRES_ESCENARIO)("%s tiene una sola región de estado, que dice lo que pasa", (nombre) => {
+  const html = pintar(ESCENARIOS[nombre]);
+  const regiones = [...html.matchAll(/<p[^>]*role="status"[^>]*>([^<]*)<\/p>/g)];
+
+  expect(regiones).toHaveLength(1);
+  expect(regiones[0]?.[1]).toContain(ANUNCIOS[nombre]);
+  expect(html).not.toContain("aria-live");
+});
+
+test.each(["pensando", "error-pregunta"] as const)("en %s la alerta sigue escrita a la vista", (nombre) => {
+  const bloque = /<div[^>]*data-dice[\s\S]*?<\/div>/.exec(pintar(ESCENARIOS[nombre]))?.[0];
+
+  expect(bloque).toContain(">En alerta</p>");
+  expect(bloque).toContain(nombre === "pensando" ? "Estoy revisando su pregunta." : "No pude responder su pregunta.");
 });
 
 test("cargando no muestra citas ni cuentas", () => {

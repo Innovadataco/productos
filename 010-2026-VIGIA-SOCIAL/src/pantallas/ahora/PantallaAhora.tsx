@@ -2,13 +2,14 @@
 
 import { useRef, useState } from "react";
 import type { OpcionAgente, PropsPantallaAhora } from "../contrato/ahora";
+import { Esfera } from "../esfera/Esfera";
 import { BarraDePartes, PARTES } from "./BarraDePartes";
 import { CampoPregunta } from "./CampoPregunta";
 import { LoQueDice } from "./LoQueDice";
 import { Opciones } from "./Opciones";
 import { normalizarPregunta } from "./pregunta";
 import { REINTENTAR, TITULO } from "./textos";
-import { calcularVista } from "./vista";
+import { anunciar, calcularVista } from "./vista";
 import estilos from "./ahora.module.css";
 
 export function PantallaAhora({ estado, onPreguntar, onReintentar, onCambiarParte }: PropsPantallaAhora) {
@@ -22,7 +23,7 @@ export function PantallaAhora({ estado, onPreguntar, onReintentar, onCambiarPart
     dice.current?.focus();
   };
 
-  // El botón desaparece al reintentar: el foco pasa a lo que dice el agente. Sin probar hasta jsdom (R12).
+  // El botón desaparece al reintentar: el foco pasa a lo que dice el agente.
   const reintentar = () => {
     onReintentar();
     dice.current?.focus();
@@ -37,20 +38,27 @@ export function PantallaAhora({ estado, onPreguntar, onReintentar, onCambiarPart
 
   return (
     <main className={estilos.pantalla} data-nivel={vista.nivel ?? undefined}>
-      {/* Aquí irá el lienzo de la esfera, que recibe el estado calma, alerta o pensando de la vista. */}
+      <Esfera estado={vista.esfera} />
       <div className={estilos.columna}>
         <h1 className={estilos.titulo}>{TITULO}</h1>
-        <LoQueDice vista={vista} ref={dice} />
-        {vista.reintentar && (
-          <button type="button" className={estilos.reintentar} onClick={reintentar}>
-            {REINTENTAR}
-          </button>
-        )}
-        <Opciones opciones={vista.opciones} ocupado={vista.ocupado} onElegir={elegir} />
-        {vista.conDatos && (
-          <CampoPregunta valor={escrito} ocupado={vista.ocupado} onCambiar={setEscrito} onEnviar={enviar} />
-        )}
-        <BarraDePartes partes={PARTES} actual="ahora" onCambiar={onCambiarParte} />
+        {/* Todo el texto va sobre un fondo opaco: nunca encima de los puntos de la esfera. */}
+        <div className={estilos.panel}>
+          {/* La única región de estado: está desde el inicio y solo cambia su texto. */}
+          <p className={estilos.anuncio} role="status">
+            {anunciar(vista)}
+          </p>
+          <LoQueDice vista={vista} ref={dice} />
+          {vista.reintentar && (
+            <button type="button" className={estilos.reintentar} onClick={reintentar}>
+              {REINTENTAR}
+            </button>
+          )}
+          <Opciones opciones={vista.opciones} ocupado={vista.ocupado} onElegir={elegir} />
+          {vista.conDatos && (
+            <CampoPregunta valor={escrito} ocupado={vista.ocupado} onCambiar={setEscrito} onEnviar={enviar} />
+          )}
+          <BarraDePartes partes={PARTES} actual="ahora" onCambiar={onCambiarParte} />
+        </div>
       </div>
     </main>
   );

@@ -24,10 +24,10 @@ describe("pantalla «Ahora» lista", () => {
     expect(html).not.toContain("En calma");
   });
 
-  test("el mensaje es una región viva que puede recibir el foco", () => {
+  test("el bloque del mensaje puede recibir el foco", () => {
     const html = pintar({ tipo: "listo", datos: DATOS_CALMA });
 
-    expect(html).toMatch(/<div[^>]*tabindex="-1"[^>]*aria-live="polite"|<div[^>]*aria-live="polite"[^>]*tabindex="-1"/);
+    expect(html).toMatch(/<div[^>]*data-dice="true"[^>]*tabindex="-1"/);
   });
 
   test("muestra el nivel del mensaje actual, no el de la última hora", () => {

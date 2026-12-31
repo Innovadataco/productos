@@ -7,10 +7,16 @@ interface PropsLoQueDice {
   readonly ref?: Ref<HTMLDivElement>;
 }
 
-/** Lo que dice el agente. Región viva: el lector de pantalla anuncia cada cambio. Recibe el foco al elegir. */
+/** Lo que dice el agente, a la vista. Recibe el foco al elegir; los cambios los anuncia la región de estado. */
 export function LoQueDice({ vista, ref }: PropsLoQueDice) {
   return (
-    <div ref={ref} className={estilos.dice} tabIndex={-1} aria-live="polite">
+    <div
+      ref={ref}
+      className={estilos.dice}
+      data-con-aviso={vista.aviso ? true : undefined}
+      data-dice
+      tabIndex={-1}
+    >
       {vista.etiquetaNivel && <p className={estilos.nivel}>{vista.etiquetaNivel}</p>}
       <p key={vista.claveFrase} className={estilos.frase}>
         {vista.frase}

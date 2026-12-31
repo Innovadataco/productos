@@ -1,9 +1,7 @@
 /** Cálculo puro: del estado que llega a lo que se muestra. */
 import type { EstadoAhora, MensajeAgente, NivelAhora, OpcionAgente } from "../contrato/ahora";
+import type { EstadoEsfera } from "../esfera/tipos";
 import * as textos from "./textos";
-
-/** Lo que la esfera debe mostrar. La esfera es otra pieza: aquí solo se calcula. */
-export type EstadoEsfera = NivelAhora | "pensando";
 
 export interface Vista {
   readonly frase: string;
@@ -81,4 +79,9 @@ export function calcularVista(estado: EstadoAhora): Vista {
       return imposible;
     }
   }
+}
+
+/** Lo que oye quien usa lector de pantalla: el nivel y, si algo pasa con su pregunta, eso; si no, el mensaje. */
+export function anunciar({ etiquetaNivel, aviso, frase }: Vista): string {
+  return [etiquetaNivel, aviso ?? frase].filter(Boolean).join(". ");
 }
