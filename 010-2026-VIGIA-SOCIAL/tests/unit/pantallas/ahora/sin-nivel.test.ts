@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DATOS_ALERTA, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
+import { ERROR_ACTUALIZAR } from "@/pantallas/ahora/textos";
 import { anunciar, calcularVista } from "@/pantallas/ahora/vista";
 import type { DatosAhora, EstadoAhora, PreguntaAhora } from "@/pantallas/contrato/ahora";
 import type { EstadoEsfera } from "@/pantallas/esfera/tipos";
@@ -46,10 +47,17 @@ describe("la región de estado, al perder el nivel", () => {
     vi.unstubAllGlobals();
   });
 
-  test.each([
-    ["con el mismo mensaje", sinNivel(DATOS_ALERTA)],
-    ["con otro mensaje", datos],
-  ])("%s anuncia la frase sin nivel", (_nombre, despues) => {
+  const listo = (d: DatosAhora): EstadoAhora => ({ tipo: "listo", datos: d });
+
+  test.each<[string, EstadoAhora, string]>([
+    ["con el mismo mensaje", listo(sinNivel(DATOS_ALERTA)), DATOS_ALERTA.mensaje.texto],
+    ["con otro mensaje", listo(datos), datos.mensaje.texto],
+    [
+      "con otro mensaje y la carga fallida",
+      { tipo: "error", operacion: "cargar", datos },
+      `${datos.mensaje.texto} ${ERROR_ACTUALIZAR}`,
+    ],
+  ])("%s anuncia la frase sin nivel", (_nombre, despues, anunciado) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -60,9 +68,9 @@ describe("la región de estado, al perder el nivel", () => {
       act(() => raiz.render(createElement(PantallaAhora, { estado, onPreguntar: nada, onReintentar: nada, onCambiarParte: nada })));
 
     mostrar({ tipo: "listo", datos: DATOS_ALERTA });
-    mostrar({ tipo: "listo", datos: despues });
+    mostrar(despues);
 
-    expect(contenedor.querySelector('[role="status"]')?.textContent).toBe(despues.mensaje.texto);
+    expect(contenedor.querySelector('[role="status"]')?.textContent).toBe(anunciado);
     act(() => raiz.unmount());
   });
 });

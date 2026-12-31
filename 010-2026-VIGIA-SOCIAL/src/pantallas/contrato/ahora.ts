@@ -94,7 +94,7 @@ export type MotivoSinAnalizar = "en_cola" | "modelo_no_responde" | "falta_config
 
 /** Cifras sin autor, cuenta, texto ni id de publicación. La pantalla todavía no las muestra. */
 export interface PendientesAhora {
-  /** `desde`: cuándo llegó la más vieja de las que faltan. `null` si no falta ninguna. */
+  /** `null` si no falta ninguna. `desde`: cuándo llegó la más vieja de las que faltan. */
   readonly sinAnalizar: {
     readonly cantidad: number;
     readonly desde: Momento;
