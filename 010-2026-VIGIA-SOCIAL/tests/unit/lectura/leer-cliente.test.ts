@@ -92,6 +92,8 @@ function mortal(base: Almacen, cuando: { antesDe?: number; despuesDe?: number })
     if (muerto) throw new Error("proceso muerto");
   };
   const almacen: Almacen = {
+    clienteId: base.clienteId,
+    turnoMs: base.turnoMs,
     tomarTurno: async (t) => (vivo(), base.tomarTurno(t)),
     soltarTurno: async (t) => (vivo(), base.soltarTurno(t)),
     estadoDeCiclo: (t) => {

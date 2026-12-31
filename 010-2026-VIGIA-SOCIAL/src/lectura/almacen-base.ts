@@ -10,6 +10,8 @@ import { guardarEstadoDeRelectura, guardarFuente, insertarCifras, insertarPublic
 import { fuenteDe, propiaDe, relecturaDe, type Fila } from "./base-filas";
 
 export interface DepsAlmacenBase {
+  /** El mismo que fija `enTransaccion`. */
+  readonly clienteId: string;
   readonly enTransaccion: EnTransaccion;
   readonly ahora: () => Date;
   readonly turnoMs?: number;
@@ -149,6 +151,8 @@ const escrituras = (d: Deps): Pick<Almacen, "guardarPagina" | "guardarRelectura"
 export function crearAlmacenBase(deps: DepsAlmacenBase): Almacen {
   const d: Deps = { turnoMs: DURACION_TURNO_MS, ...deps };
   return Object.freeze({
+    clienteId: d.clienteId,
+    turnoMs: d.turnoMs,
     tomarTurno: tomarTurno(d),
     soltarTurno: soltarTurno(d),
     borrarVencido: (maximo: number) =>

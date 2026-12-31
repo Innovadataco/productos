@@ -13,7 +13,9 @@ export interface PermisoVigente {
   readonly version: string;
 }
 
+/** Tiene plazo propio: `obtener` y `renovar` no pueden quedarse esperando más que el turno de lectura. */
 export interface PiezaPermiso {
+  readonly clienteId: string;
   /** `null`: no hay permiso vigente. */
   obtener(senal?: AbortSignal): Promise<PermisoVigente | null>;
   renovar(rechazada: string, senal?: AbortSignal): Promise<PermisoVigente | null>;

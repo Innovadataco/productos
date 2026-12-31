@@ -6,6 +6,7 @@ import { ErrorCifrado } from "@/cifrado/errores";
 import { ErrorMostrable } from "@/errores";
 import {
   ejecutarCiclo,
+  type ContadorCiclo,
   type DepsCiclo,
   type Leer,
   type ModoLectura,
@@ -17,6 +18,7 @@ import { ErrorXSinSaldo } from "@/x/errores";
 import { ErrorTurnoPerdido } from "./almacen";
 import type { DepsLote } from "./armar-lote";
 import { borrarVencido, type ResultadoBorrado } from "./borrar";
+import { exigirEntrada, type DeUnCliente } from "./entrada";
 import { leerCifras } from "./leer-cifras";
 import { crearSesion, leerFuente, type ConexionX, type DepsFuente } from "./leer-fuente";
 import { vigilarLoPropio } from "./lo-propio";
@@ -28,7 +30,9 @@ import { leerSeguidores } from "./seguidores";
 export interface DepsCliente extends DepsLote {
   readonly permiso: PiezaPermiso;
   /** La pausa la da el almacén, atada al turno. */
-  readonly ciclo: Omit<DepsCiclo, "teniaCursor" | "repositorio">;
+  readonly ciclo: Omit<DepsCiclo, "teniaCursor" | "repositorio" | "contador"> & {
+    readonly contador: ContadorCiclo & DeUnCliente;
+  };
   readonly x: ConexionX;
 }
 
@@ -170,6 +174,7 @@ async function borrarPrimero(d: DepsCliente): Promise<ResultadoBorrado | null> {
 }
 
 export async function leerCliente(d: DepsCliente): Promise<ResultadoCliente> {
+  exigirEntrada(d);
   // Antes que el turno, el permiso, la pausa y el gasto: nada de eso debe retrasar el borrado.
   const borrado = await borrarPrimero(d);
   if (borrado === null) return { resultado: "borrado_fallido", borrado };

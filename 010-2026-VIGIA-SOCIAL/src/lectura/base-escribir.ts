@@ -141,7 +141,7 @@ const COLUMNAS_DE_RELECTURA = {
   propioHasta: "propio_hasta",
   propioMotivo: "propio_motivo",
   propioSinLeerDesde: "propio_sin_leer_desde",
-} as const;
+} as const satisfies Record<Exclude<keyof LoteRelectura, "cifras" | "seguidores">, string>;
 
 /** Solo viajan las columnas que el lote trae; las demás se quedan como están. */
 export async function guardarEstadoDeRelectura(tx: Transaccion, lote: LoteRelectura): Promise<void> {

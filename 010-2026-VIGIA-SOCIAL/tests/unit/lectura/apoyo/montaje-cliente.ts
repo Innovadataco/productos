@@ -17,7 +17,7 @@ import { crearXCronologia, type Cronologias, type Entrada } from "./x-cronologia
 
 export const TOKEN = "token-inventado-secreto";
 export const SENUELO = "señuelo inventado";
-const CLIENTE = "11111111-1111-4111-8111-111111111111";
+export const CLIENTE = "11111111-1111-4111-8111-111111111111";
 
 // Las pruebas de las fuentes miran sus peticiones: las relecturas las enciende quien las prueba.
 const SIN_RELECTURAS = { relecturaPropiasDias: 0, relecturaHoraAtrasMaxHoras: 0 };
@@ -46,6 +46,7 @@ function permisoDe(dueno: boolean) {
   let actual: string | null = "1";
   let renueva = true;
   const pieza: PiezaPermiso = {
+    clienteId: CLIENTE,
     obtener: async () => (actual === null ? null : permiso(actual)),
     renovar: async (rechazada) => {
       pedidos.push(rechazada);
@@ -65,7 +66,7 @@ export function montarCliente(o: Opciones = {}) {
     ...o.datos,
   };
   const x = crearXCronologia(datos);
-  const memoria = crearAlmacenMemoria({ ahora: ciclo.ahora, turnoMs: 300_000, ciclo: ciclo.deps.repositorio });
+  const memoria = crearAlmacenMemoria({ ahora: ciclo.ahora, turnoMs: 300_000, clienteId: CLIENTE, ciclo: ciclo.deps.repositorio });
   const llavero: Llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
   const { sobre } = generarLlaveCliente(CLIENTE, 1, llavero);
   const cifrador = abrirCifradorDeCliente({ clienteId: CLIENTE, version: 1, sobre, llavero });
@@ -75,7 +76,7 @@ export function montarCliente(o: Opciones = {}) {
   const deps = (almacen: Almacen = memoria.almacen): DepsCliente => ({
     almacen,
     permiso: permiso.pieza,
-    ciclo: { ...ciclo.deps, registro },
+    ciclo: { ...ciclo.deps, registro, contador: { ...ciclo.deps.contador, clienteId: CLIENTE } },
     cifrador,
     ajustes: { ...AJUSTES, ...SIN_RELECTURAS, ...o.lectura },
     x: { dependencias: dependencias(x.fetch, { ahora: ciclo.ahora }).d },

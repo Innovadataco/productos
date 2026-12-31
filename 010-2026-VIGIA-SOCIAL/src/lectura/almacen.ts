@@ -122,6 +122,10 @@ export class ErrorTurnoPerdido extends ErrorMostrable {
 }
 
 export interface Almacen {
+  /** El cliente al que está atado: debe ser el mismo del cifrador, el permiso y el contador. */
+  readonly clienteId: string;
+  /** Lo que dura un turno sin renovar. */
+  readonly turnoMs: number;
   /** `false`: otro lo tiene y no ha vencido. */
   tomarTurno(turnoId: string): Promise<boolean>;
   /** Sin efecto si el turno ya es de otro. */

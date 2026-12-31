@@ -1,7 +1,8 @@
 /** De una página de X a lo que se guarda: solo lo nuevo, ya cifrado, y las cifras de lo propio. */
+import type { randomUUID } from "node:crypto";
 import type { PublicacionX } from "@/x/esquema";
 import type { Almacen, CifrasLeidas, LotePagina, PublicacionNueva } from "./almacen";
-import { defectoDeFechas, defectoDeId, type MotivoApartada } from "./apartar";
+import { defectoDeCreada, defectoDeId, exigirPlazos, type MotivoApartada } from "./apartar";
 import type { CifradorDeCliente } from "./cifrar-publicacion";
 import { filtrarPublicacion } from "./filtrar";
 import type { AjustesLectura, Fuente } from "./tipos";
@@ -12,7 +13,7 @@ export interface DepsLote {
   readonly cifrador: Omit<CifradorDeCliente, "descifrarTexto">;
   readonly ajustes: AjustesLectura;
   /** Uuid de cada fila nueva. */
-  readonly nuevoId: () => string;
+  readonly nuevoId: typeof randomUUID;
 }
 
 interface Contexto {
@@ -27,8 +28,10 @@ function preparar(d: DepsLote, c: Contexto, p: PublicacionX): readonly Preparada
   // Lo ya guardado no se reescribe nunca: aquí toda publicación se lee por primera vez.
   const f = filtrarPublicacion(p, { ...c, primeraLecturaEn: null, ajustes: d.ajustes });
   if (!f.guardar) return [];
-  const defecto = defectoDeFechas([f.fila.creadaEn, f.fila.venceEn, f.huellaVenceEn]);
+  // Se aparta solo por lo que dijo X: un plazo nuestro que no sale es una falla y no debe apartar nada.
+  const defecto = defectoDeCreada(f.fila.creadaEn);
   if (defecto !== null) return [defecto];
+  exigirPlazos([f.fila.venceEn, f.huellaVenceEn]);
   const id = d.nuevoId();
   const { texto, ...resto } = f.fila;
   const textoSobre = texto === null ? null : d.cifrador.cifrarTexto(id, texto);

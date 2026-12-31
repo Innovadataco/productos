@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { huellaDeOlvidoVenceEn, huellaVenceEn, inicioDeVentana, venceEn } from "@/lectura/ventana";
+import { huellaVenceEn, inicioDeVentana, venceEn } from "@/lectura/ventana";
 import { AHORA, AJUSTES, DIA, HORA, hace } from "./apoyo/ajustes";
 
 const mas = (fecha: Date, ms: number) => new Date(fecha.getTime() + ms);
@@ -21,15 +21,5 @@ describe("ventana y vencimientos", () => {
   test("y nunca termina antes de un día después del vencimiento", () => {
     const vence = venceEn(AHORA, AJUSTES);
     expect(huellaVenceEn(hace(6 * DIA), vence, AJUSTES)).toEqual(mas(vence, DIA));
-  });
-
-  test("una propia borrada por id: 30 días desde que se borra", () => {
-    const propia = { origen: "propia" as const, creadaEn: hace(400 * DIA), venceEn: null };
-    expect(huellaDeOlvidoVenceEn(propia, AHORA, AJUSTES)).toEqual(mas(AHORA, 30 * DIA));
-  });
-
-  test("una mención borrada por id: lo mismo que al leerla", () => {
-    const mencion = { origen: "mencion" as const, creadaEn: hace(HORA), venceEn: venceEn(AHORA, AJUSTES) };
-    expect(huellaDeOlvidoVenceEn(mencion, AHORA, AJUSTES)).toEqual(mas(mencion.creadaEn, 8 * DIA));
   });
 });

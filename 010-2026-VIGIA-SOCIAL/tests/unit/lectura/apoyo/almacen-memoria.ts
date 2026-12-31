@@ -130,6 +130,7 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
 interface Opciones {
   readonly ahora: () => Date;
   readonly turnoMs: number;
+  readonly clienteId?: string;
   /** Dónde queda la pausa; el montaje pasa la suya para mirarla. */
   readonly ciclo?: RepositorioEstado;
 }
@@ -139,12 +140,14 @@ function pausaEnMemoria(): RepositorioEstado {
   return { leer: async () => estado, guardar: async (e) => void (estado = structuredClone(e)) };
 }
 
-export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }: Opciones) {
+export function crearAlmacenMemoria({ ahora, turnoMs, clienteId = "inventado", ciclo = pausaEnMemoria() }: Opciones) {
   let datos = VACIO;
   let turno: { readonly id: string; readonly hasta: number } | null = null;
   const darTurno = (id: string) => void (turno = { id, hasta: ahora().getTime() + turnoMs });
 
   const almacen: Almacen = {
+    clienteId,
+    turnoMs,
     async tomarTurno(id) {
       if (turno !== null && turno.hasta > ahora().getTime()) return false;
       darTurno(id);

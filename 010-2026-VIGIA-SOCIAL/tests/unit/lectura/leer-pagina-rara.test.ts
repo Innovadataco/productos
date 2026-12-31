@@ -58,7 +58,7 @@ describe("lo que el gasto de 5a pide a quien lee", () => {
     let juntas = 0;
     const para = m.ciclo.deps.contador.para;
     const contador = {
-      ...m.ciclo.deps.contador,
+      ...m.deps().ciclo.contador,
       para: (modo: Parameters<typeof para>[0]) => {
         const c = para(modo);
         return {
@@ -95,7 +95,7 @@ describe("lo que el gasto de 5a pide a quien lee", () => {
     m.x.desviar(() => new Response("{}", { status: 400 }));
     const para = m.ciclo.deps.contador.para;
     const contador = {
-      ...m.ciclo.deps.contador,
+      ...m.deps().ciclo.contador,
       para: (modo: Parameters<typeof para>[0]) => {
         const c = para(modo);
         const romper = () => Promise.reject(new Error("sin base"));

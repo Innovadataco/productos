@@ -89,7 +89,7 @@ async function volcar(): Promise<Awaited<ReturnType<AlmacenDePrueba["volcar"]>>>
 
 const fabrica: FabricaAlmacen = async ({ ahora, turnoMs }) => {
   await sembrarClientes(arranque);
-  const crear = (db: PrismaClient) => crearAlmacenBase({ enTransaccion: comoAgente(db, CLIENTE_A), ahora, turnoMs });
+  const crear = (db: PrismaClient) => crearAlmacenBase({ clienteId: CLIENTE_A, enTransaccion: comoAgente(db, CLIENTE_A), ahora, turnoMs });
   return {
     almacen: crear(agente),
     otraConexion: () => crear(otroAgente),

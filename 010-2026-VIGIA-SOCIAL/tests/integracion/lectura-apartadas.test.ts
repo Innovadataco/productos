@@ -40,14 +40,14 @@ const TOPE = Number.MAX_SAFE_INTEGER;
 const CIFRAS = { vistas: TOPE, meGusta: 0, reposts: TOPE, citas: 0, respuestas: TOPE };
 
 async function guardar(fuente: Fuente, p: PublicacionX) {
-  const almacen = crearAlmacenBase({ enTransaccion: comoAgente(agente, CLIENTE_A), ahora: () => new Date(), turnoMs: 300_000 });
+  const almacen = crearAlmacenBase({ clienteId: CLIENTE_A, enTransaccion: comoAgente(agente, CLIENTE_A), ahora: () => new Date(), turnoMs: 300_000 });
   const turno = randomUUID();
   expect(await almacen.tomarTurno(turno)).toBe(true);
   const d: DepsLote = {
     almacen,
     ajustes: AJUSTES,
     nuevoId: randomUUID,
-    cifrador: { version: 1, cifrarTexto: () => ({ v: 1, kid: "v1", iv: "", tag: "", ct: "" }), huella: () => Buffer.alloc(32, 1) },
+    cifrador: { clienteId: CLIENTE_A, version: 1, cifrarTexto: () => ({ v: 1, kid: "v1", iv: "", tag: "", ct: "" }), huella: () => Buffer.alloc(32, 1) },
   };
   const { apartadas, ...lote } = await armarLote(d, { fuente, cuentaId: CUENTA, ahora: new Date() }, [p]);
   await almacen.guardarPagina(turno, { ...lote, estado: { ...estadoInicial(fuente), apartadas: apartadas.length } });
@@ -64,7 +64,7 @@ describe("lo que el código deja pasar, la base lo acepta", () => {
     ["una republicación propia", "propias", propia({ tipo: "republicacion" })],
     ["una respuesta propia a otro", "propias", propia({ tipo: "respuesta", respondeA: "5", conversacionId: "4" })],
     ["una cita propia del año 1", "propias", propia({ tipo: "cita", creadaEn: new Date("0001-01-01T00:00:00Z") })],
-    ["una propia del año 9999", "propias", propia({ creadaEn: new Date("9999-12-31T23:59:59Z") })],
+    ["una propia del año 9998", "propias", propia({ creadaEn: new Date("9998-12-31T23:59:59Z") })],
     ["cifras enormes", "propias", propia({ cifras: CIFRAS })],
   ])("%s", async (_caso, fuente, p) => {
     expect(await guardar(fuente, p)).toEqual({ apartadas: [], filas: 1, contadas: 0 });

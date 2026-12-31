@@ -9,6 +9,7 @@ import { contratoDelContador, type AjustesDelContrato, type Cuenta } from "./apo
 
 function cuenta(base: ReturnType<typeof crearBaseFalsa>, cliente: string, a: AjustesDelContrato): Cuenta {
   const contador = crearContador({
+    clienteId: "inventado",
     enTransaccion: base.para(cliente),
     ahora: a.ahora,
     leerAjustes: async () => ({
@@ -37,6 +38,7 @@ function montar(dia: number | null = 7) {
   const base = crearBaseFalsa();
   const entorno = dia === null ? {} : { VIGIA_CICLO_X_DIA: String(dia) };
   const contador = crearContador({
+    clienteId: "inventado",
     enTransaccion: base.para("a"),
     ahora: () => AHORA,
     leerAjustes: (tx) => leerAjustesDeContador(tx, entorno),

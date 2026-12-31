@@ -13,7 +13,7 @@ import { baseSimulada } from "./apoyo/transaccion-simulada";
 
 const montar = (responder?: Parameters<typeof baseSimulada>[0]) => {
   const base = baseSimulada(responder);
-  return Object.assign(base, { almacen: crearAlmacenBase({ enTransaccion: base.enTransaccion, ahora: () => INICIO, turnoMs: 1_000 }) });
+  return Object.assign(base, { almacen: crearAlmacenBase({ clienteId: "inventado", enTransaccion: base.enTransaccion, ahora: () => INICIO, turnoMs: 1_000 }) });
 };
 const lote = { estado: estadoInicial("propias"), nuevas: [], cifras: [] };
 const TURNO = /UPDATE lectura_cliente SET turno_vence_en/;
