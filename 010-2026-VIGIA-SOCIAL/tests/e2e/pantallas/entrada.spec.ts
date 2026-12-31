@@ -8,6 +8,8 @@ import { type Parametros, VARIANTES } from "../../../src/app/vitrina/entrada/esc
 const ALTO_DE_BOTON = 52;
 const LADO_MINIMO = 44;
 const GROSOR_DE_FOCO = 3;
+/** La de las pantallas aprobadas. */
+const DISTANCIA_TITULO_BOTONES = 17;
 const ANCHOS = [375, 320] as const;
 const ALTO = 812;
 
@@ -72,6 +74,59 @@ test.describe("solo con teclado", () => {
     await oprimir(page, "Volver");
     await llegarA(page, "Soy Vigía. Cuido lo que dicen de usted.");
   });
+
+  test("sin cliente solo se puede salir", async ({ page }) => {
+    await abrir(page, { estado: "sin_cliente" });
+
+    await oprimir(page, "Salir", 2);
+    await llegarA(page, "Soy Vigía. Cuido lo que dicen de usted.");
+  });
+});
+
+test("la espera se anuncia solo mientras el equipo pide la cara, sin verse", async ({ page }) => {
+  await abrir(page, { estado: "entrar" });
+  const region = page.getByRole("status");
+  await expect(region).toHaveText("");
+
+  await boton(page, "Entrar con mi cara o huella").click();
+
+  await expect(region).toHaveText("Esperando a su equipo.");
+  const caja = (await region.boundingBox())!;
+  expect([caja.width, caja.height]).toEqual([1, 1]);
+  await expect(region).toHaveText("");
+});
+
+test("sin código deja ir a entrar y no dice que el enlace no sirve", async ({ page }) => {
+  await abrir(page, { estado: "enlace_sin_codigo" });
+
+  await expect(titulo(page)).toHaveText("Abra otra vez el enlace que le envió IDC.");
+  await expect(page.locator(ACCIONES)).toHaveText(["Ya tengo este celular registrado"]);
+  expect(await page.locator("main").innerText()).not.toMatch(/no sirve/i);
+});
+
+// El aviso oculto va entre el título y los botones: no puede acercarlos.
+for (const estado of ["entrar", "dentro", "enlace_sin_codigo"]) {
+  test(`${estado}: sin párrafo, el título guarda su distancia de los botones`, async ({ page }) => {
+    await abrir(page, { estado });
+
+    const distancia = await page.getByRole("heading", { level: 1 }).evaluate((titulo) => {
+      const botones = titulo.parentElement?.lastElementChild;
+      return Math.round((botones?.getBoundingClientRect().top ?? 0) - titulo.getBoundingClientRect().bottom);
+    });
+
+    expect(distancia).toBe(DISTANCIA_TITULO_BOTONES);
+  });
+}
+
+test("mientras prepara solo se bloquea el botón del equipo, y lo que se dice se ve", async ({ page }) => {
+  await abrir(page, { estado: "entrar", preparacion: "lenta" });
+
+  await expect(boton(page, "Entrar con mi cara o huella")).toHaveAttribute("aria-disabled", "true");
+  await expect(boton(page, "Perdí mi celular")).not.toHaveAttribute("aria-disabled", "true");
+  const region = page.getByRole("status");
+  await expect(region).toHaveText("Un momento, estoy preparando la entrada.");
+  await expect(region).toBeInViewport();
+  expect((await region.boundingBox())!.height).toBeGreaterThan(1);
 });
 
 /**

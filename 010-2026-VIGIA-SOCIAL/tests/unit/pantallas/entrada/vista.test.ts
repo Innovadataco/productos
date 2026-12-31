@@ -9,6 +9,8 @@ const REGISTRAR = { tipo: "registrar" };
 const ENTRAR = { tipo: "entrar" };
 const SEGURIDAD = "Cerré la sesión por seguridad.";
 const CON_CARA = [["Entrar con mi cara o huella", ENTRAR]];
+const NO_RESPONDE = "Vigía no responde en este momento.";
+const SALIR = [["Salir", { tipo: "salir" }]];
 
 type Fila = readonly [
   nombre: string,
@@ -148,6 +150,52 @@ const TABLA: readonly Fila[] = [
     false,
   ],
   ["paso a «Ahora»", { tipo: "dentro" }, "Es usted. Un momento.", null, [], "reposo", true],
+  ["primera vez sin código", { tipo: "enlace_sin_codigo" }, "Abra otra vez el enlace que le envió IDC.", null, [["Ya tengo este celular registrado", { tipo: "ir", destino: "entrar" }]], "orienta", false],
+  [
+    "no responde",
+    { tipo: "no_responde", ...quieta },
+    NO_RESPONDE,
+    "Espere un minuto y pruebe otra vez. Nada se perdió.",
+    [["Intentar de nuevo", { tipo: "reintentar" }]],
+    "orienta",
+    false,
+  ],
+  [
+    "ya registrado",
+    { tipo: "ya_registrado", ...quieta },
+    "Este celular ya está registrado.",
+    "Entre con él. El enlace le sirve para registrar otro.",
+    CON_CARA,
+    "orienta",
+    false,
+  ],
+  [
+    "sin cliente",
+    { tipo: "sin_cliente", ...quieta },
+    "Su cuenta todavía no tiene acceso.",
+    "Llame a IDC. Lo resolvemos con usted.",
+    SALIR,
+    "orienta",
+    false,
+  ],
+  [
+    "varios clientes",
+    { tipo: "varios_clientes", ...quieta },
+    "Su cuenta tiene varios clientes.",
+    "Aquí todavía no se puede elegir uno. Llame a IDC.",
+    SALIR,
+    "orienta",
+    false,
+  ],
+  [
+    "registro incierto",
+    { tipo: "registro_incierto", ...quieta },
+    NO_RESPONDE,
+    "No sé si este celular quedó registrado. Espere un minuto y pruebe a entrar. Si no puede, abra otra vez el enlace.",
+    CON_CARA,
+    "orienta",
+    false,
+  ],
 ];
 
 describe("vista en un celular", () => {
@@ -168,4 +216,39 @@ describe("vista en un celular", () => {
 
     expect(durante).toEqual({ ...antes, esperando: true });
   });
+});
+
+describe("registro sin respuesta segura", () => {
+  test.each(["celular", "computador"] as const)("en %s nunca dice «Nada se perdió» y solo ofrece entrar", (equipo) => {
+    for (const esperando of [false, true]) {
+      const vista = calcularVista({ tipo: "registro_incierto", esperando }, equipo);
+
+      expect(JSON.stringify(vista)).not.toMatch(/nada se perdió/i);
+      expect(vista.botones.map((b) => b.accion)).toEqual([{ tipo: "entrar" }]);
+    }
+  });
+});
+
+describe("sin código en la dirección", () => {
+  test("no dice que el enlace no sirve, y deja ir a entrar", () => {
+    const vista = calcularVista({ tipo: "enlace_sin_codigo" }, "computador");
+
+    expect(JSON.stringify(vista)).not.toMatch(/no sirve/i);
+    expect(vista.botones.map((b) => b.nombre)).toEqual(["Ya tengo este equipo registrado"]);
+  });
+});
+
+describe("texto oculto de la espera", () => {
+  const AVISO = "Esperando a su equipo.";
+
+  test.each(TABLA.map(([, estado]) => estado).filter((e) => "esperando" in e))(
+    "$tipo lo dice solo con la ventana del sistema abierta",
+    (estado) => {
+      const aviso = (mas: object) => calcularVista({ ...estado, ...mas } as EstadoEntrada, "celular").aviso;
+
+      expect(aviso({ esperando: true, ventanaAbierta: true })).toBe(AVISO);
+      expect(aviso({ esperando: true })).toBeNull();
+      expect(aviso({ esperando: false, ventanaAbierta: true })).toBeNull();
+    },
+  );
 });

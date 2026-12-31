@@ -166,7 +166,7 @@ describe("el fondo del botón de pausa es solo de «Ahora»", () => {
         onEntrar: nada,
         onContinuar: nada,
         onReintentar: nada,
-        onIr: nada,
+        onSalir: () => undefined, onIr: nada,
       }),
     );
 

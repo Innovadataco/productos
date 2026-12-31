@@ -31,6 +31,16 @@ const PROHIBIDOS: readonly EstadoEntrada[] = [
   { tipo: "registrado" },
   // @ts-expect-error reintentar sin conexión también espera
   { tipo: "sin_conexion" },
+  // @ts-expect-error salir también puede esperar: hay que decir si espera
+  { tipo: "sin_cliente" },
+  // @ts-expect-error la pantalla no dice cuántos ni cuáles clientes hay
+  { tipo: "varios_clientes", esperando: false, clientes: [] },
+  // @ts-expect-error el registro incierto no dice por qué
+  { tipo: "registro_incierto", esperando: false, motivo: "inactividad" },
+  // @ts-expect-error «dentro» no abre ninguna ventana
+  { tipo: "dentro", ventanaAbierta: true },
+  // @ts-expect-error sin código no hay nada que esperar
+  { tipo: "enlace_sin_codigo", esperando: true },
 ];
 
 describe("contrato de la entrada", () => {
@@ -40,6 +50,6 @@ describe("contrato de la entrada", () => {
   });
 
   test("los estados prohibidos están marcados uno por uno", () => {
-    expect(PROHIBIDOS).toHaveLength(9);
+    expect(PROHIBIDOS).toHaveLength(14);
   });
 });

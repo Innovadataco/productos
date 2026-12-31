@@ -2,7 +2,7 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Todavía ninguna ruta ni pantalla de la app llama a las funciones de entrada, y sin conexión a X, Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. Todavía sin conexión a X, Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
@@ -116,7 +116,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - **La vitrina** se mira con `VIGIA_VITRINA=1 npm run dev` o `npm run build:vitrina`. Nunca se despliega. **El despliegue usa `npm run build`, no `next build` directo**: `npm run build` fuerza la señal apagada y comprueba que el build no la trae.
 
 ## Llaves de acceso
-Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usuario` no tiene clave. El código está en `src/acceso/`; el navegador solo puede importar `src/acceso/contrato.ts`. Todavía ninguna ruta de `src/app/` llama a estas funciones.
+Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usuario` no tiene clave. El código está en `src/acceso/`; el navegador solo puede importar `src/acceso/contrato.ts`. Las rutas de `src/app/api/acceso/` solo llaman a estas funciones: sin SQL, sin armar cookies y sin comparar orígenes por su cuenta. Lo que corre en el navegador está en `src/conexion/entrada/`.
 
 - **Registrar:** con un enlace de `cuenta:acceso`. El código va en el fragmento (`#`), que el navegador no envía al servidor. Vence, sirve una sola vez, uno nuevo reemplaza al anterior y a la base va solo su huella. Completar el registro abre la sesión.
 - **El reto** viaja firmado en una cookie, vive 5 minutos y en la base se escribe solo al gastarlo. La llave que lo firma se crea al azar en cada proceso.
@@ -241,7 +241,6 @@ npm run db:preparar
 
 ## Pendientes conocidos (PR 1c y PR 3)
 - **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
-- **Prueba de `Host` y `X-Forwarded-*` sobre la app compilada:** llega con las rutas del PR 3b; hoy está probado sobre las funciones.
 - Actor operador en `cliente:alta` y `cliente:baja`: su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
 - Fuerza mínima de las claves de rol fuera de desarrollo: solo se exige que existan, sean ASCII y no sean la omisión.
 - No hay comando para dar de baja un usuario ni para revocar sus llaves: llegan en el PR 1c. Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.

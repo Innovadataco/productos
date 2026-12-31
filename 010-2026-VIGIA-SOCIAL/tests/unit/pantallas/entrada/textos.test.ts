@@ -74,6 +74,37 @@ const COMPUTADOR: readonly (readonly [EstadoEntrada, string, string | null, read
     "Actualícelo o abra el enlace en otro equipo. Mientras no se registre, el enlace sigue sirviendo hasta que venza.",
     ["Probar otra vez"],
   ],
+  [{ tipo: "enlace_sin_codigo" }, "Abra otra vez el enlace que le envió IDC.", null, ["Ya tengo este equipo registrado"]],
+  [
+    { tipo: "no_responde", ...quieta },
+    "Vigía no responde en este momento.",
+    "Espere un minuto y pruebe otra vez. Nada se perdió.",
+    ["Intentar de nuevo"],
+  ],
+  [
+    { tipo: "ya_registrado", ...quieta },
+    "Este equipo ya está registrado.",
+    "Entre con él. El enlace le sirve para registrar otro.",
+    ["Entrar con este equipo"],
+  ],
+  [
+    { tipo: "sin_cliente", ...quieta },
+    "Su cuenta todavía no tiene acceso.",
+    "Llame a IDC. Lo resolvemos con usted.",
+    ["Salir"],
+  ],
+  [
+    { tipo: "varios_clientes", ...quieta },
+    "Su cuenta tiene varios clientes.",
+    "Aquí todavía no se puede elegir uno. Llame a IDC.",
+    ["Salir"],
+  ],
+  [
+    { tipo: "registro_incierto", ...quieta },
+    "Vigía no responde en este momento.",
+    "No sé si este equipo quedó registrado. Espere un minuto y pruebe a entrar. Si no puede, abra otra vez el enlace.",
+    ["Entrar con este equipo"],
+  ],
 ];
 
 describe("textos en un computador", () => {

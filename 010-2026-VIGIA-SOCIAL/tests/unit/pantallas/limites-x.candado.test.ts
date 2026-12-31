@@ -70,7 +70,8 @@ const REGLAS: readonly Regla[] = [
   ],
   [/\bspam\b/i, "habla de spam"],
   [/autom[aá]tic[oa]s?\b|automatizad/i, "dice que una cuenta es automatizada"],
-  [/\b(?:ro)?bots?\b/i, "llama a alguien un bot"],
+  // Con `\b`, «botón» se leería como «bot»: para JavaScript la «ó» no es letra.
+  [/(?<![\p{L}\p{N}_])(?:ro)?bots?(?![\p{L}\p{N}_])/iu, "llama a alguien un bot"],
   [/coordinad|coordinaci[oó]n/i, "habla de coordinación"],
   [/puntaje|puntuaci[oó]n|\bscore\b|\b\d{1,3}\s*\/\s*100\b/i, "pone un puntaje"],
   [/sospechos/i, "llama sospechosa a una cuenta"],
@@ -179,6 +180,7 @@ describe("candado de las pantallas", () => {
     ["x.ts", 'export const T = "Puntuación de riesgo";', /puntaje/],
     ["x.ts", 'export const T = "Parece un robot.";', /un bot/],
     ["x.ts", 'export const T = "Son robots.";', /un bot/],
+    ["x.ts", 'export const T = "¿Un BOT?";', /un bot/],
     ["x.ts", 'export const T = "La cuenta es falsa.";', /falsa/],
     ["x.ts", 'export const T = "Esas cuentas son falsas.";', /falsa/],
     ["x.ts", 'export const BOTON = "Investigar cuenta";', /investigar a una persona/],
@@ -253,6 +255,7 @@ describe("candado de las pantallas", () => {
 
   test.each([
     ["x.ts", 'export const T = "Se actualiza automáticamente.";'],
+    ["x.ts", 'export const T = "Toque el botón. Hay dos botones.";'],
     ["x.ts", "// Aquí nunca se usa localStorage.\nexport const UNO = 1;"],
     ["x.tsx", "/** Sin innerHTML ni fetch(): texto plano. */\nexport const X = () => <p>{/* nada de iframe */}Hola</p>;"],
     ["x.ts", "// Aquí nada se juzga como automático ni coordinado, ni hay puntaje.\nexport const UNO = 1;"],

@@ -50,7 +50,7 @@ describe("en la pantalla", () => {
     vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => desplazado);
     contenedor = document.body.appendChild(document.createElement("div"));
     raiz = createRoot(contenedor);
-    const acciones = { onRegistrar: vi.fn(), onEntrar: vi.fn(), onContinuar: vi.fn(), onReintentar: vi.fn(), onIr: vi.fn() };
+    const acciones = { onRegistrar: vi.fn(), onEntrar: vi.fn(), onContinuar: vi.fn(), onReintentar: vi.fn(), onSalir: vi.fn(), onIr: vi.fn() };
     act(() => raiz.render(createElement(PantallaEntrada, { ...acciones, equipo: "celular", estado: { tipo: "dentro" } })));
   });
 

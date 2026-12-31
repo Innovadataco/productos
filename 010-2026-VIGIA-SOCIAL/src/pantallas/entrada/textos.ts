@@ -18,6 +18,7 @@ export const BOTONES = {
   perdi: "Perdí mi celular",
   perdiOCambie: "Perdí o cambié de celular",
   probar: "Probar otra vez",
+  salir: "Salir",
 } as const;
 
 export const PRIMERA = {
@@ -83,3 +84,44 @@ export const SIN_CONEXION = {
 } as const;
 
 export const DENTRO = { titulo: "Es usted. Un momento." } as const;
+
+/** Provisional. Desde aquí no se puede volver a leer el enlace: el botón lleva a entrar. */
+export const ENLACE_SIN_CODIGO = { titulo: "Abra otra vez el enlace que le envió IDC." } as const;
+
+export const NO_RESPONDE = {
+  titulo: "Vigía no responde en este momento.",
+  texto: "Espere un minuto y pruebe otra vez. Nada se perdió.",
+} as const;
+
+export const YA_REGISTRADO = {
+  titulo: segun("Este celular ya está registrado.", "Este equipo ya está registrado."),
+  texto: "Entre con él. El enlace le sirve para registrar otro.",
+} as const;
+
+export const SIN_CLIENTE = {
+  titulo: "Su cuenta todavía no tiene acceso.",
+  texto: "Llame a IDC. Lo resolvemos con usted.",
+} as const;
+
+export const VARIOS_CLIENTES = {
+  titulo: "Su cuenta tiene varios clientes.",
+  texto: "Aquí todavía no se puede elegir uno. Llame a IDC.",
+} as const;
+
+export const REGISTRO_INCIERTO = {
+  titulo: NO_RESPONDE.titulo,
+  texto: segun(
+    "No sé si este celular quedó registrado. Espere un minuto y pruebe a entrar. Si no puede, abra otra vez el enlace.",
+    "No sé si este equipo quedó registrado. Espere un minuto y pruebe a entrar. Si no puede, abra otra vez el enlace.",
+  ),
+} as const;
+
+/** No se ve: lo oye quien usa lector de pantalla mientras el sistema muestra su ventana. */
+export const ESPERANDO_EQUIPO = "Esperando a su equipo.";
+
+/** Mientras llegan las opciones para abrir la ventana del equipo. Se ven y se anuncian. */
+export const PREPARACION = {
+  lenta: "Un momento, estoy preparando la entrada.",
+  fallo: "No pude prepararme. Toque el botón para intentar de nuevo.",
+  lista: "Ya está listo. Toque el botón.",
+} as const;

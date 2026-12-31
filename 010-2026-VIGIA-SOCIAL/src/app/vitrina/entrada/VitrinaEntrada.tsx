@@ -14,17 +14,19 @@ function useSimulacion({ estado: inicial, falla }: Escenario) {
 
   useEffect(() => () => clearTimeout(pendiente.current), []);
 
-  const responder = (respuesta: EstadoEntrada) => {
-    setEstado(conEspera);
+  const responder = (respuesta: EstadoEntrada, ventanaAbierta = false) => {
+    setEstado((actual) => conEspera(actual, ventanaAbierta));
     clearTimeout(pendiente.current);
     pendiente.current = setTimeout(() => setEstado(respuesta), RETRASO_RESPUESTA_MS);
   };
 
   const acciones: AccionesEntrada = {
-    onRegistrar: () => responder(falla ? { tipo: "registro_fallido", esperando: false } : { tipo: "registrado", esperando: false }),
-    onEntrar: () => responder(falla ? { tipo: "entrada_fallida", esperando: false } : { tipo: "dentro" }),
+    onRegistrar: () =>
+      responder(falla ? { tipo: "registro_fallido", esperando: false } : { tipo: "registrado", esperando: false }, true),
+    onEntrar: () => responder(falla ? { tipo: "entrada_fallida", esperando: false } : { tipo: "dentro" }, true),
     onContinuar: () => responder({ tipo: "dentro" }),
     onReintentar: () => responder(falla ? { tipo: "sin_conexion", esperando: false } : { tipo: "entrar", esperando: false }),
+    onSalir: () => responder({ tipo: "entrar", esperando: false }),
     onIr: (destino) =>
       setEstado(destino === "celular_perdido" ? { tipo: destino } : { tipo: destino, esperando: false }),
   };

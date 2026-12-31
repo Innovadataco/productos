@@ -38,6 +38,18 @@ function archivosDe(carpeta) {
     .map((entrada) => relative(carpeta, join(entrada.parentPath, entrada.name)));
 }
 
+/** Está en el servidor de mentira (src/app/vitrina/entrada/servicio.ficticio.ts) y en ningún otro sitio de src/. */
+export const MARCA_DEL_DOBLE = "vigia-servidor-de-mentira-7f3a";
+
+/** Los archivos compilados, en esas carpetas, que traen el servidor de mentira. */
+export function conServidorDeMentira(carpetas) {
+  return carpetas.flatMap((carpeta) =>
+    archivosDe(carpeta)
+      .filter((archivo) => readFileSync(join(carpeta, archivo), "utf8").includes(MARCA_DEL_DOBLE))
+      .map((archivo) => join(carpeta, archivo)),
+  );
+}
+
 function leerJson(ruta) {
   return JSON.parse(readFileSync(ruta, "utf8"));
 }
@@ -61,6 +73,8 @@ function comprobar() {
   if (encontradas.length > 0) {
     fallar(`el build normal contiene la vitrina: ${[...new Set(encontradas)].join(", ")}. La vitrina se construye con \`npm run build:vitrina\`.`);
   }
+  const marcados = conServidorDeMentira([join(SALIDA, "static"), join(SALIDA, "server")]);
+  if (marcados.length > 0) fallar(`el build normal contiene el servidor de mentira: ${marcados.join(", ")}`);
   process.stdout.write("comprobar-vitrina: el build normal no contiene la vitrina\n");
 }
 

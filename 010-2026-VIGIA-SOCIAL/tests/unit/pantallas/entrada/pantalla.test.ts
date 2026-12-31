@@ -10,6 +10,7 @@ const acciones = {
   onEntrar: vi.fn(),
   onContinuar: vi.fn(),
   onReintentar: vi.fn(),
+  onSalir: vi.fn(),
   onIr: vi.fn(),
 };
 

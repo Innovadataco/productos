@@ -95,7 +95,7 @@ describe("pausar y reanudar", () => {
         onEntrar: nada,
         onContinuar: nada,
         onReintentar: nada,
-        onIr: nada,
+        onSalir: () => undefined, onIr: nada,
       }),
     );
 
