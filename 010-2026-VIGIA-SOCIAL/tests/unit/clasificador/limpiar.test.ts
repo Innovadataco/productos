@@ -239,7 +239,7 @@ describe("el nombre no se escapa", () => {
     },
   );
 
-  test.each(["#Puntualidad", "#SeguridadVial", "#JuanEsperanza", "cuenta ejemplo", "juanperez_ejemplo_2", "perezoso"])(
+  test.each(["#Puntualidad", "#SeguridadVial", "#JuanEsperanza", "cuenta de ejemplo", "juanperez_ejemplo_2", "perezoso"])(
     "no toca %s",
     (texto) => {
       const persona: Persona = { alias: ["Juan Zuluaga", "Zuluaga"], cuentas: ["juanperez_ejemplo", "cuenta_ejemplo"] };
@@ -317,11 +317,161 @@ describe("los enlaces no se comen el texto", () => {
     ["(ejemplo.com/x)pésimo", "([enlace])pésimo"],
     ["https://a.example/x_(y) fin", "[enlace] fin"],
     ["sí.no/tal vez", "sí.no/tal vez"],
-    ["Muy mal.Evaristo/Monteluna", "Muy mal.[persona]/Monteluna"],
+    ["Muy mal.Evaristo/Monteluna", "Muy mal.[persona]"],
     ["peña.cl/otra_cuenta", "[enlace]"],
     ["t.me/otra_cuenta", "[enlace]"],
   ])("%s", (texto, esperado) => {
     expect(limpiar(texto).texto).toBe(esperado);
+  });
+});
+
+describe("apóstrofos y guiones separan, no esconden", () => {
+  const SEAN: Persona = { alias: ["Sean O'Brien", "O'Brien"], cuentas: [] };
+
+  test.each([
+    ["Sean O’Brien miente", "[persona] miente"],
+    ["Sean O‘Brien miente", "[persona] miente"],
+    ["Sean OʼBrien miente", "[persona] miente"],
+    ["Sean O´Brien miente", "[persona] miente"],
+    ["Sean O`Brien miente", "[persona] miente"],
+    ["Sean O′Brien miente", "[persona] miente"],
+    ["Sean O-Brien miente", "[persona] miente"],
+    ["Sean OBrien miente", "[persona] miente"],
+    ["Sean O Brien miente", "[persona] miente"],
+    ["O´Brien miente", "[persona] miente"],
+    ["O Brien miente", "[persona] miente"],
+    ["#SeanOBrien", "[persona]"],
+    ["vea https://a.example/wiki/Sean_O'Brien ya", "vea [enlace] ya"],
+    ["vea www.a.example/Sean_O’Brien ya", "vea [enlace] ya"],
+    ["vea sean-o'brien.com ya", "vea [enlace] ya"],
+    ["escriba a sean.o'brien@correo.com ya", "escriba a [cuenta] ya"],
+    ["escriba a sean.o’brien@correo.com ya", "escriba a [cuenta] ya"],
+  ])("%j", (texto, esperado) => {
+    expect(limpiar(texto, SEAN)).toMatchObject({ texto: esperado, mencionaALaPersona: true });
+  });
+
+  test("el alias con «’» reconoce el texto con «'»", () => {
+    expect(limpiar("Sean O'Brien", { alias: ["Sean O’Brien"], cuentas: [] }).texto).toBe("[persona]");
+  });
+
+  test.each(["o bien nada", "Sean dijo que o'clock", "'Brisa'"])("no toca %j", (texto) => {
+    expect(limpiar(texto, SEAN)).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+
+  test("un enlace entre comillas simples no se come la comilla", () => {
+    expect(limpiar("'https://a.example' ya").texto).toBe("'[enlace]' ya");
+  });
+});
+
+describe("lo que se mete entre el nombre y el apellido", () => {
+  const JUAN: Persona = { alias: ["Juan Pérez"], cuentas: [] };
+
+  test.each(["–", "—", " / ", "+", "·", "•", "|", "*", " \"", " (", " «", " 🔥 ", "👉", "” “"])(
+    "se tapa con %j en medio",
+    (medio) => {
+      expect(limpiar(`vi a Juan${medio}Pérez`, JUAN)).toMatchObject({ texto: "vi a [persona]", mencionaALaPersona: true });
+    },
+  );
+
+  test.each(["\u2010", "\u2011"])("un alias con guion reconoce el guion %j", (guion) => {
+    const jean: Persona = { alias: ["Jean-Pierre"], cuentas: [] };
+    expect(limpiar(`Jean${guion}Pierre`, jean).texto).toBe("[persona]");
+  });
+
+  test.each(["Juan, Pérez no vino", "Juan y Pérez", "Juan: Pérez", "Juan? Pérez"])("no une %j", (texto) => {
+    expect(limpiar(texto, JUAN)).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+});
+
+describe("nombre y apellido pegados en minúsculas, fuera de hashtag", () => {
+  const JUAN: Persona = { alias: ["Juan Pérez", "Ana Li"], cuentas: [] };
+
+  test.each([
+    ["juanpérezoficial", "[persona]oficial"],
+    ["eljuanpérez", "el[persona]"],
+    ["JUANPÉREZoficial", "[persona]oficial"],
+    ["eljuanperezoficial", "el[persona]oficial"],
+  ])("%s", (texto, esperado) => {
+    expect(limpiar(texto, JUAN)).toMatchObject({ texto: esperado, mencionaALaPersona: true });
+  });
+
+  // «Ana Li» junta 5 letras y «analí» 4: separado o más corto, hace falta límite de palabra.
+  test.each(["juan perezoso", "manlio"])("no toca %j con un alias separado o corto", (texto) => {
+    const persona: Persona = { alias: ["Juan Pérez", "An Li"], cuentas: [] };
+    expect(limpiar(texto, persona)).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+});
+
+describe("un nombre corto pegado no se busca dentro de otras palabras", () => {
+  const ANA: Persona = { alias: ["Ana Li"], cuentas: [] };
+
+  test.each(["la banalidad del asunto", "analicemos", "Mariana Lima", "#nada de banalidad"])("no toca %j", (texto) => {
+    expect(limpiar(texto, ANA)).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+
+  test.each(["Ana Li", "AnaLi", "Ana_Li", "anali", "#soyanali"])("sí tapa %j", (escrito) => {
+    expect(limpiar(`vi ${escrito} ayer`, ANA)).toMatchObject({ texto: "vi [persona] ayer", mencionaALaPersona: true });
+  });
+
+  // El corte está en 8 letras juntas.
+  test.each([
+    ["Juan Paz", "eljuanpaz", "eljuanpaz"],
+    ["Juan Sanz", "eljuansanz", "el[persona]"],
+  ])("con «%s», %s queda %s", (alias, texto, esperado) => {
+    expect(limpiar(texto, { alias: [alias], cuentas: [] }).texto).toBe(esperado);
+  });
+});
+
+describe("la cuenta propia con «_» escrita de otra forma", () => {
+  const CUENTA: Persona = { alias: [], cuentas: ["juan_perez77"] };
+
+  test.each(["juanperez77", "juan perez77", "juan.perez77", "juan_perez77_", "_juan_perez77_", "Juan__Perez77"])(
+    "%s",
+    (escrita) => {
+      expect(limpiar(`es ${escrita} ya`, CUENTA)).toMatchObject({ texto: "es [persona] ya", mencionaALaPersona: true });
+    },
+  );
+
+  test.each(["juan_perez778", "xjuanperez77", "juan_perez77_b", "juan perez", "perez77"])("no toca %s", (texto) => {
+    expect(limpiar(texto, CUENTA)).toMatchObject({ texto, mencionaALaPersona: false });
+  });
+});
+
+describe("enlaces con %, «@» con punto o guion y más marcadores ajenos", () => {
+  const JUAN: Persona = { alias: ["Juan Pérez"], cuentas: [] };
+
+  test.each(["https://a.example/Juan%20Perez", "https://a.example/Juan%20P%C3%A9rez", "www.a.example/%4Auan_Perez"])(
+    "%s nombra",
+    (enlace) => {
+      expect(limpiar(`vea ${enlace}`, JUAN)).toMatchObject({ texto: "vea [enlace]", mencionaALaPersona: true });
+    },
+  );
+
+  test.each(["https://a.example/%", "https://a.example/%C3", "https://a.example/%FF%FE"])("%s no lanza", (enlace) => {
+    expect(limpiar(`vea ${enlace}`, JUAN).texto).toBe("vea [enlace]");
+  });
+
+  test.each([
+    ["ojo @juan.perez ya", "ojo [persona] ya"],
+    ["ojo @Juan-Pérez ya", "ojo [persona] ya"],
+    ["@juan.perez miente", "[persona] miente"],
+    ["@uno @Juan-Pérez miente", "[cuenta] [persona] miente"],
+  ])("%s", (texto, esperado) => {
+    expect(limpiar(texto, JUAN)).toMatchObject({ texto: esperado, mencionaALaPersona: true });
+  });
+
+  test.each([
+    ["ojo @ana.maria ya", "ojo [cuenta].maria ya"],
+    ["@ana-maria ya", "[cuenta] -maria ya"],
+  ])("sin nombrar, %s queda como antes", (texto, esperado) => {
+    expect(limpiar(texto, JUAN)).toMatchObject({ texto: esperado, mencionaALaPersona: false });
+  });
+
+  test.each([
+    ["﹇persona﹈", "(persona)"],
+    ["｢cuenta｣", "(cuenta)"],
+  ])("%s no pasa por marcador nuestro", (escrito, esperado) => {
+    expect(limpiar(`dijo ${escrito} hoy`).texto).toBe(`dijo ${esperado} hoy`);
   });
 });
 
@@ -366,7 +516,7 @@ describe("textos adversos de 100.000 caracteres", () => {
   test.each([
     "@", "＠", "a", "a.", "a@", "a@a.", "-", "a-", ".", ". ", " ", "[", "[ ", "www.", "http://", "@a ", ".@",
     "Evaristo ", "E\u0301", "\u0301", "don ", "https://a.example/)))))",
-    "#", "#a_", "#Evaristo", "[    ", "https://(", "www.(", "a@a", "ejemplo.co/(", "a\u200d", "Evaristo_", "A.", "Evaristo.", "aA",
+    "#", "#a_", "a'", "a'a@", "http://a'a", "don'", "@a.", "@a-", "%C3", "don-", "#Evaristo", "[    ", "https://(", "www.(", "a@a", "ejemplo.co/(", "a\u200d", "Evaristo_", "A.", "Evaristo.", "aA",
   ])("termina a tiempo con %j repetido", (trozo) => {
     const inicio = performance.now();
     limpiar(repetir(trozo));

@@ -24,7 +24,7 @@ type Entorno = Readonly<Record<string, string | undefined>>;
 
 const DIRECCION_POR_OMISION = "http://localhost:11435";
 const MODELO_POR_OMISION: ModeloAdmitido = "gemma2:27b";
-/** El tope es el plazo interno de `fetch` para recibir cabeceras (supuesto del revisor, sin comprobar aquí). */
+/** El transporte no trae un tope propio: este es el único plazo, y cinco minutos sobran para una sola respuesta. */
 const PLAZO_MS = Object.freeze({ omision: 60_000, minimo: 1_000, maximo: 300_000 });
 /** El tope es bajo porque el equipo tiene la memoria limitada. */
 const CONTEXTO = Object.freeze({ omision: 4_096, minimo: 2_048, maximo: 8_192 });

@@ -13,13 +13,23 @@ export interface Persona {
 
 /** Desde este largo, un nombre se reconoce aunque venga pegado dentro de un hashtag o un dominio. */
 const LARGO_PARA_CONTENIDO = 5;
+/** En texto corriente se exige más que en un hashtag o un dominio: «Ana Li» está dentro de «banalidad». */
+const LARGO_PARA_PEGADO = 8;
 const HASHTAG = /#([\p{L}\p{N}_]+)/gu;
 const MARCADOR = /\[(?:persona|cuenta|enlace)\]/g;
-const SEPARADORES = /[\s._-]+/;
+const APOSTROFOS = /['’‘ʼ´`′＇]/g;
+/** Con esto se parte un alias (ya plegado: todo apóstrofo es «'» y todo guion «-»). */
+const SEPARADORES = /[\s._'\-/+·•|*]+/;
+/** Lo que puede ir entre dos palabras de un alias: los separadores y, además, comillas, paréntesis y emojis. */
+const ENTRE_PALABRAS = "[\\s._'\\-/+·•|*\"“”«»()\\p{Extended_Pictographic}\\p{Emoji_Modifier}]*";
+const CODIFICADO = /(?:%[0-9a-f]{2})+/gi;
 
 export const plegar = (s: string): string =>
   s
+    // Antes de NFKD, que descompone «´» en un espacio y una tilde.
+    .replace(APOSTROFOS, "'")
     .normalize("NFKD")
+    .replace(/\p{Pd}/gu, "-")
     .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .toLowerCase()
     .replace(/n\u0303/g, "ñ")
@@ -29,8 +39,12 @@ interface Clave {
   /** Sin separadores: para buscarla pegada. */
   readonly junta: string;
   readonly patron: string;
-  /** Una cuenta suelta exige que no sea parte de otro usuario: ni letra, ni número, ni «_» al lado. */
+  /** Una cuenta suelta exige que no sea parte de otro usuario: ni letra ni número al lado, salvo «_» de adorno. */
   readonly esCuenta: boolean;
+  /** Letras de la cuenta tal como es, o del alias junto. */
+  readonly largo: number;
+  /** Nombre y apellido escritos juntos se reconocen sin límite de palabra («eljuanpérez»). */
+  readonly valePegada: boolean;
 }
 
 const escapar = (s: string) => s.replace(/[\^$\\.*+?()[\]{}|/]/g, "\\$&");
@@ -38,13 +52,19 @@ const escapar = (s: string) => s.replace(/[\^$\\.*+?()[\]{}|/]/g, "\\$&");
 function claveDeAlias(alias: string): Clave[] {
   const palabras = plegar(alias).split(SEPARADORES).filter(Boolean);
   if (palabras.length === 0) return [];
-  return [{ junta: palabras.join(""), patron: palabras.map(escapar).join("[\\s._-]*"), esCuenta: false }];
+  const junta = palabras.join("");
+  const valePegada = palabras.length > 1 && junta.length >= LARGO_PARA_PEGADO;
+  const patron = palabras.map(escapar).join(ENTRE_PALABRAS);
+  return [{ junta, patron, esCuenta: false, largo: junta.length, valePegada }];
 }
 
+/** Los «_» de la cuenta son opcionales y también pueden escribirse como espacio o punto. */
 function claveDeCuenta(cuenta: string): Clave[] {
   const usuario = plegar(cuenta).replace(/^@+/, "").trim();
-  if (usuario === "") return [];
-  return [{ junta: usuario.replace(/_/g, ""), patron: escapar(usuario), esCuenta: true }];
+  const partes = usuario.split("_").filter(Boolean);
+  if (partes.length === 0) return [];
+  const patron = partes.map(escapar).join("[\\s._]*");
+  return [{ junta: partes.join(""), patron, esCuenta: true, largo: usuario.length, valePegada: false }];
 }
 
 const clavesDeAlias = (p: Persona) => p.alias.flatMap(claveDeAlias);
@@ -95,17 +115,28 @@ function esBorde(p: Proyeccion, k: number): boolean {
 
 type Tramo = readonly [inicio: number, fin: number];
 
-function apariciones(p: Proyeccion, { patron, esCuenta }: Clave): Tramo[] {
+/** La cuenta, con sus «_» de adorno. Se miran aquí y no en el patrón, que con muchos «_» sería cuadrático. */
+function tramoDeCuenta(plano: string, [inicio, fin]: Tramo): Tramo | null {
+  let [desde, hasta] = [inicio, fin];
+  while (plano.charAt(desde - 1) === "_") desde -= 1;
+  while (plano.charAt(hasta) === "_") hasta += 1;
+  const pegada = /[\p{L}\p{N}]/u;
+  return pegada.test(plano.charAt(desde - 1)) || pegada.test(plano.charAt(hasta)) ? null : [desde, hasta];
+}
+
+function apariciones(p: Proyeccion, { patron, esCuenta, junta, valePegada }: Clave): Tramo[] {
   const expresion = new RegExp(patron, "gu");
-  const deUsuario = (letra: string) => /[\p{L}\p{N}_]/u.test(letra);
   const halladas: Tramo[] = [];
   for (let m = expresion.exec(p.plano); m; m = expresion.exec(p.plano)) {
-    const [inicio, fin] = [m.index, m.index + m[0].length];
-    const sirve = esCuenta
-      ? !deUsuario(p.plano.charAt(inicio - 1)) && !deUsuario(p.plano.charAt(fin))
-      : esBorde(p, inicio) && esBorde(p, fin);
-    if (sirve) halladas.push([inicio, fin]);
-    else expresion.lastIndex = inicio + 1;
+    const tramo: Tramo = [m.index, m.index + m[0].length];
+    const conBordes = () => (esBorde(p, tramo[0]) && esBorde(p, tramo[1]) ? tramo : null);
+    const hallado = esCuenta
+      ? tramoDeCuenta(p.plano, tramo)
+      : valePegada && m[0] === junta
+        ? tramo
+        : conBordes();
+    if (hallado) halladas.push(hallado);
+    else expresion.lastIndex = m.index + 1;
   }
   return halladas;
 }
@@ -134,7 +165,7 @@ function unir(tramos: readonly Tramo[]): Tramo[] {
 
 /** Cambia por «[persona]» los alias y la cuenta propia escrita sin «@»; los marcadores ya puestos no se tocan. */
 export function taparNombres(texto: string, persona: Persona): { readonly texto: string; readonly hubo: boolean } {
-  const cuentas = clavesDeCuenta(persona).filter((c) => c.patron.length >= LARGO_PARA_CONTENIDO);
+  const cuentas = clavesDeCuenta(persona).filter((c) => c.largo >= LARGO_PARA_CONTENIDO);
   const claves = [...clavesDeAlias(persona), ...cuentas];
   const p = proyectar(texto);
   const halladas = claves.flatMap((c) => apariciones(p, c));
@@ -151,9 +182,19 @@ export function taparNombres(texto: string, persona: Persona): { readonly texto:
   return { texto: salida + texto.slice(copiado), hubo: tramos.length > 0 };
 }
 
+/** Los «%20» o «%C3%A9» de un enlace; lo que no sea UTF-8 válido se deja como está. */
+const descodificar = (texto: string) =>
+  texto.replace(CODIFICADO, (trozo) => {
+    try {
+      return decodeURIComponent(trozo);
+    } catch {
+      return trozo;
+    }
+  });
+
 /** Para lo que se va a tapar entero (enlace o correo): si la nombraba, la mención no se puede perder. */
 export function nombraA(fragmento: string, persona: Persona): boolean {
-  const p = proyectar(fragmento);
+  const p = proyectar(descodificar(fragmento));
   const junto = p.plano.replace(/[^\p{L}\p{N}]/gu, "");
   return [...clavesDeAlias(persona), ...clavesDeCuenta(persona)].some((c) =>
     c.junta.length >= LARGO_PARA_CONTENIDO ? junto.includes(c.junta) : apariciones(p, { ...c, esCuenta: false }).length > 0,

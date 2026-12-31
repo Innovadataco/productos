@@ -9,7 +9,7 @@ import { destino, importaciones, literal, nodos } from "./apoyo/arbol";
 const PRODUCTO = fileURLToPath(new URL("../../..", import.meta.url));
 const FUENTES = ["src/ia", "src/clasificador"];
 const PRUEBAS = ["tests/unit/ia", "tests/unit/clasificador"];
-const UNICO_CON_RED = "src/ia/local.ts";
+const UNICO_CON_RED = "src/ia/transporte.ts";
 /** Valores de ejemplo y bordes de rango. Ninguno es la dirección de un equipo de verdad. */
 const EJEMPLOS = new Set([
   "0.0.0.0", "8.8.8.8", "10.0.0.1", "11.0.0.1", "100.63.0.1", "100.64.0.1", "100.127.255.254",
@@ -41,10 +41,12 @@ const origenes = (codigo: string) => importaciones("x.ts", codigo).flatMap((i) =
 
 /** Lista de lo que se PUEDE importar: lo propio y los módulos de Node que hoy se usan. */
 const PERMITIDOS: ReadonlySet<string> = new Set(["node:crypto"]);
+const PERMITIDOS_DEL_TRANSPORTE: ReadonlySet<string> = new Set(["node:http", "node:https"]);
 const PERMITIDOS_EN_MEDIR: ReadonlySet<string> = new Set(["node:fs", "node:path", "node:url", "node:os", "node:crypto"]);
 
 function noPermitidas(ruta: string, codigo: string): string[] {
-  const deNode = ruta.startsWith("src/clasificador/medir/") ? PERMITIDOS_EN_MEDIR : PERMITIDOS;
+  const porCarpeta = ruta.startsWith("src/clasificador/medir/") ? PERMITIDOS_EN_MEDIR : PERMITIDOS;
+  const deNode = ruta === UNICO_CON_RED ? PERMITIDOS_DEL_TRANSPORTE : porCarpeta;
   return importaciones(ruta, codigo).flatMap(({ origen }) => {
     if (origen === undefined) return ["(armada en ejecución)"];
     const propio = destino(ruta, origen);
@@ -65,7 +67,7 @@ const fuentes = FUENTES.flatMap(archivos);
 const todos = [...fuentes, ...PRUEBAS.flatMap(archivos)];
 
 // Estos candados protegen contra descuidos, no contra quien quiera burlarlos.
-describe("solo local.ts sale a la red", () => {
+describe("nadie usa fetch ni sockets del navegador", () => {
   it.each(["await fetch(url)", "const pedir = globalThis.fetch;", "new WebSocket(url);", "new EventSource(url);", 'const a = "/*"; fetch(url); const b = "*/";', 'globalThis["fetch"](url);'])(
     "el detector ve: %s",
     (codigo) => {
@@ -77,9 +79,9 @@ describe("solo local.ts sale a la red", () => {
     expect(usaRed('// fetch\n/* ni WebSocket */\nconst a = "fetch(url) en una cadena";')).toBe(false);
   });
 
-  it("ningún otro archivo de src lo usa", () => {
+  it("ningún archivo de src lo usa", () => {
     expect(fuentes).toContain(UNICO_CON_RED);
-    expect(fuentes.filter((ruta) => ruta !== UNICO_CON_RED && usaRed(leer(ruta)))).toEqual([]);
+    expect(fuentes.filter((ruta) => usaRed(leer(ruta)))).toEqual([]);
   });
 });
 
@@ -101,6 +103,19 @@ describe("solo las importaciones permitidas", () => {
       expect(noPermitidas("src/ia/x.ts", codigo)).toEqual([]);
     },
   );
+
+  it.each(["node:http", "node:https"])("%s solo en transporte.ts", (modulo) => {
+    expect(noPermitidas(UNICO_CON_RED, de(modulo))).toEqual([]);
+    for (const otro of ["src/ia/local.ts", "src/ia/x.ts", "src/clasificador/x.ts", "src/clasificador/medir/x.ts"]) {
+      expect(noPermitidas(otro, de(modulo))).toEqual([modulo]);
+    }
+  });
+
+  it("transporte.ts no abre nada más", () => {
+    for (const modulo of ["node:net", "node:tls", "node:http2", "undici"]) {
+      expect(noPermitidas(UNICO_CON_RED, de(modulo))).toEqual([modulo]);
+    }
+  });
 
   it.each(["node:fs", "node:path", "node:url", "node:os", "node:crypto"])("en medir/ se admite %s", (modulo) => {
     expect(noPermitidas("src/clasificador/medir/x.ts", de(modulo))).toEqual([]);

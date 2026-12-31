@@ -45,7 +45,6 @@ const SIGUIENTE: Readonly<Record<MotivoSinAnalizar, Siguiente>> = Object.freeze(
   PETICION_MUY_LARGA: "revisar",
   DIRECCION_NO_PERMITIDA: "revisar",
   CONFIG_INVALIDA: "revisar",
-  PROXY_NO_PERMITIDO: "revisar",
   MODELO_NO_ENCONTRADO: "revisar",
   PEDIDO_RECHAZADO: "revisar",
   RESPUESTA_INVALIDA: "revisar",

@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { configDesde, type ConfigIa } from "@/ia/config";
 import type { Peticion } from "@/ia/contrato";
+import type { Transporte } from "@/ia/transporte";
 import { KEEP_ALIVE, MARGEN_PLANTILLA, MAX_BYTES_RESPUESTA, NUM_PREDICT, crearProveedorLocal } from "@/ia/local";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
@@ -14,8 +18,20 @@ const config = (cambios: Partial<ConfigIa> = {}): ConfigIa => ({ ...configDesde(
 const sinSenal = () => new AbortController().signal;
 const cuerpoOk = (cambios: Record<string, unknown> = {}) => ({ response: '{"x":1}', done: true, done_reason: "stop", ...cambios });
 const json = (cuerpo: unknown, status = 200) => new Response(JSON.stringify(cuerpo), { status });
+/** Las respuestas falsas se escriben como `Response`; esto las entrega con la forma del transporte. */
+const transporteDe =
+  (falso: typeof fetch): Transporte =>
+  async (url, { cuerpo, senal }) => {
+    const r = await falso(url, { method: "POST", body: cuerpo, signal: senal });
+    return {
+      estado: r.status,
+      codificacion: r.headers.get("content-encoding") ?? undefined,
+      cuerpo: (r.body as AsyncIterable<Uint8Array> | null) ?? (async function* () {})(),
+      cerrar: () => {},
+    };
+  };
 const conFetch = (fetch: typeof globalThis.fetch, cambios: Partial<ConfigIa> = {}) =>
-  crearProveedorLocal(config(cambios), { fetch });
+  crearProveedorLocal(config(cambios), { transporte: transporteDe(fetch) });
 const que = (respuesta: () => Response) => vi.fn<typeof fetch>(async () => respuesta());
 
 async function errorDe(promesa: Promise<unknown>): Promise<Error & { codigo?: string }> {
@@ -53,7 +69,7 @@ describe("el pedido", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe("http://localhost:11435/api/generate");
-    expect(init).toMatchObject({ method: "POST", redirect: "manual", headers: { "content-type": "application/json" } });
+    expect(init).toMatchObject({ method: "POST" });
     expect(KEEP_ALIVE).toBe("2m");
     expect(JSON.parse(String(init?.body))).toStrictEqual({
       model: "gemma2:27b",
@@ -81,7 +97,7 @@ describe("el pedido", () => {
   it.each(["algo:cloud", "modelo-desconocido:1b"])("no se construye con %s, y no llama", (modelo) => {
     const fetch = que(() => json(cuerpoOk()));
     const armada = config({ modelo: modelo as ConfigIa["modelo"] });
-    expect(() => crearProveedorLocal(armada, { fetch })).toThrow(
+    expect(() => crearProveedorLocal(armada, { transporte: transporteDe(fetch) })).toThrow(
       expect.objectContaining({ codigo: "CONFIG_INVALIDA", message: "Fallo del modelo: CONFIG_INVALIDA (VIGIA_IA_MODELO)." }),
     );
     expect(fetch).not.toHaveBeenCalled();
@@ -89,13 +105,13 @@ describe("el pedido", () => {
 
   it.each(["algo:cloud", "modelo-desconocido:1b"])("desde el entorno, %s falla sin llamar", (modelo) => {
     const fetch = que(() => json(cuerpoOk()));
-    expect(() => crearProveedorLocal(configDesde({ VIGIA_IA_MODELO: modelo }), { fetch })).toThrow(
+    expect(() => crearProveedorLocal(configDesde({ VIGIA_IA_MODELO: modelo }), { transporte: transporteDe(fetch) })).toThrow(
       expect.objectContaining({ codigo: "CONFIG_INVALIDA" }),
     );
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("sin fetch inyectado usa el del sistema", async () => {
+  it("sin transporte inyectado usa el directo", async () => {
     const direccion = await efimero((_p, r) => r.end(JSON.stringify(cuerpoOk())));
     const { respuesta } = await crearProveedorLocal(config({ direccion })).pedir(peticion, sinSenal());
     expect(respuesta).toEqual({ terminada: true, texto: '{"x":1}' });
@@ -149,7 +165,7 @@ describe("la respuesta", () => {
 
   it("mide la duración entera y el costo cero", async () => {
     const tiempos = [1000.2, 3500.9];
-    const proveedor = crearProveedorLocal(config(), { fetch: que(() => json(cuerpoOk())), ahora: () => tiempos.shift()! });
+    const proveedor = crearProveedorLocal(config(), { transporte: transporteDe(que(() => json(cuerpoOk()))), ahora: () => tiempos.shift()! });
     const { medida } = await proveedor.pedir(peticion, sinSenal());
     expect(medida).toStrictEqual({ duracionMs: 2501, costo: 0 });
   });
@@ -260,12 +276,6 @@ describe("fallos de la llamada", () => {
     expect(rutas).toEqual(["/api/generate"]);
   });
 
-  it("una redirección opaca también es un pedido rechazado", async () => {
-    const opaca = { ok: false, status: 0, type: "opaqueredirect", body: null } as unknown as Response;
-    const error = await errorDe(conFetch(que(() => opaca)).pedir(peticion, sinSenal()));
-    expect(error.codigo).toBe("PEDIDO_RECHAZADO");
-  });
-
   const sinPoderCancelar = () => new ReadableStream({ cancel: () => Promise.reject(new Error("SECRETO")) });
 
   it.each([[404, "MODELO_NO_ENCONTRADO"], [500, "ERROR_DEL_SERVIDOR"]] as const)(
@@ -277,10 +287,11 @@ describe("fallos de la llamada", () => {
   );
 
   it("si falla cancelar la lectura, sigue siendo demasiado grande", async () => {
+    let trozos = 0;
     const enorme = () =>
       new Response(
         new ReadableStream({
-          pull: (c) => c.enqueue(new Uint8Array(MAX_BYTES_RESPUESTA + 1)),
+          pull: (c) => (++trozos > 3 ? c.close() : c.enqueue(new Uint8Array(MAX_BYTES_RESPUESTA + 1))),
           cancel: () => Promise.reject(new Error("SECRETO")),
         }),
       );
@@ -333,7 +344,7 @@ describe("la configuración armada a mano", () => {
   it("cambiar la configuración después de construir no cambia nada", async () => {
     const fetch = que(() => json(cuerpoOk()));
     const armada = { ...configDesde({}) } as { -readonly [K in keyof ConfigIa]: ConfigIa[K] };
-    const proveedor = crearProveedorLocal(armada, { fetch });
+    const proveedor = crearProveedorLocal(armada, { transporte: transporteDe(fetch) });
     Object.assign(armada, { modelo: "algo:cloud", contexto: Number.NaN, plazoMs: Number.NaN });
     await proveedor.pedir(peticion, sinSenal());
     const cuerpo = JSON.parse(String(fetch.mock.calls[0]![1]?.body));
@@ -358,61 +369,161 @@ describe("respuesta de un modelo remoto", () => {
   });
 });
 
-describe("el proxy del entorno", () => {
-  const construir = (entorno: Record<string, string>, argumentos: readonly string[] = []) => () =>
-    crearProveedorLocal(config(), { entorno, argumentos });
-
-  it.each([
-    ["la variable", { NODE_USE_ENV_PROXY: "1" }, []],
-    ["el argumento", {}, ["--use-env-proxy"]],
-    ["NODE_OPTIONS", { NODE_OPTIONS: "--max-old-space-size=100 --use-env-proxy" }, []],
-    ["NODE_OPTIONS con guion bajo", { NODE_OPTIONS: "--use_env_proxy" }, []],
-  ])("se niega a construirse si lo activa %s", (_como, entorno, argumentos) => {
-    expect(construir(entorno, argumentos)).toThrow(expect.objectContaining({ codigo: "PROXY_NO_PERMITIDO" }));
+describe("el transporte directo", () => {
+  it("con https negocia TLS: contra un servidor en claro falla y el texto no viaja legible", { timeout: 4000 }, async () => {
+    const recibido: Buffer[] = [];
+    const enClaro = await efimero((_p, r) => r.end(JSON.stringify(cuerpoOk())));
+    servidor!.on("connection", (socket) => socket.on("data", (t: Buffer) => recibido.push(t)));
+    const direccion = new URL(enClaro.href.replace("http:", "https:"));
+    const proveedor = crearProveedorLocal(config({ direccion }));
+    const error = await errorDe(proveedor.pedir({ ...peticion, dato: "TEXTO-RESERVADO" }, sinSenal()));
+    expect(error.codigo).toBe("SIN_CONEXION");
+    await vi.waitFor(() => expect(recibido.length).toBeGreaterThan(0));
+    const bytes = Buffer.concat(recibido);
+    expect(bytes[0]).toBe(0x16); // saludo de TLS
+    expect(bytes.toString("latin1")).not.toContain("TEXTO-RESERVADO");
   });
 
-  it("sin activarlo se construye, aunque haya HTTP_PROXY", () => {
-    expect(construir({ HTTP_PROXY: "http://proxy.example", NODE_USE_ENV_PROXY: "0" }, ["--enable-source-maps"])).not.toThrow();
+  const conServidor = async (atender: Parameters<typeof efimero>[0], cambios: Partial<ConfigIa> = {}) =>
+    crearProveedorLocal(config({ direccion: await efimero(atender), ...cambios }));
+
+  it("manda un POST con su largo, sin pedir compresión y sin dejar la conexión abierta", async () => {
+    let visto: { metodo?: string; cabeceras?: IncomingMessage["headers"]; cuerpo: string } = { cuerpo: "" };
+    const proveedor = await conServidor((pedido, respuesta) => {
+      pedido.on("data", (t) => (visto = { ...visto, cuerpo: visto.cuerpo + String(t) }));
+      pedido.on("end", () => respuesta.end(JSON.stringify(cuerpoOk())));
+      visto = { ...visto, metodo: pedido.method, cabeceras: pedido.headers };
+    });
+    await proveedor.pedir({ ...peticion, dato: "ñandú" }, sinSenal());
+    expect(visto.metodo).toBe("POST");
+    expect(visto.cabeceras).toMatchObject({
+      "content-type": "application/json",
+      "accept-encoding": "identity",
+      connection: "close",
+      "content-length": String(Buffer.byteLength(visto.cuerpo)),
+    });
+    expect(JSON.parse(visto.cuerpo).prompt).toBe("ñandú");
   });
 
-  /** Corre en otro proceso de Node, con un proxy de verdad que cuenta las conexiones que le llegan. */
-  async function conProxy(guion: string): Promise<{ conexiones: number; salida: string }> {
+  it.each(["gzip", "br", "deflate"])("una respuesta en %s es inválida", async (codificacion) => {
+    const proveedor = await conServidor((_p, r) => {
+      r.writeHead(200, { "content-encoding": codificacion }).end(JSON.stringify(cuerpoOk()));
+    });
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("RESPUESTA_INVALIDA");
+  });
+
+  it("«identity» sirve", async () => {
+    const proveedor = await conServidor((_p, r) => {
+      r.writeHead(200, { "content-encoding": "Identity" }).end(JSON.stringify(cuerpoOk()));
+    });
+    expect((await proveedor.pedir(peticion, sinSenal())).respuesta.terminada).toBe(true);
+  });
+
+  it("un cuerpo cortado antes de tiempo es falta de conexión", async () => {
+    const proveedor = await conServidor((_p, r) => {
+      r.writeHead(200, { "content-length": "500" });
+      r.write("{", () => r.destroy());
+    });
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("SIN_CONEXION");
+  });
+
+  it("sin nadie escuchando es falta de conexión, sin detalle", async () => {
+    const direccion = await efimero(() => {});
+    await new Promise((listo) => servidor!.close(listo));
+    const error = await errorDe(crearProveedorLocal(config({ direccion })).pedir(peticion, sinSenal()));
+    expect(error.codigo).toBe("SIN_CONEXION");
+    expect(inspect(error, { depth: 5 })).not.toContain("ECONNREFUSED");
+    expect(error.cause).toBeUndefined();
+  });
+
+  it("un estado de error suelta la conexión aunque el cuerpo no termine", { timeout: 4000 }, async () => {
+    let cerrada = false;
+    const proveedor = await conServidor((_p, r) => {
+      r.writeHead(500, { "content-length": "500" });
+      r.write("{");
+    });
+    servidor!.on("connection", (socket) => socket.on("close", () => (cerrada = true)));
+    expect((await errorDe(proveedor.pedir(peticion, sinSenal()))).codigo).toBe("ERROR_DEL_SERVIDOR");
+    await vi.waitFor(() => expect(cerrada).toBe(true));
+  });
+
+  it("cancelar cierra la conexión y la siguiente llamada abre otra", { timeout: 4000 }, async () => {
     let conexiones = 0;
-    const proxy = createServer((_p, r) => r.end("{}"));
-    proxy.on("connection", () => (conexiones += 1));
-    proxy.on("connect", (_p, socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
-    await new Promise<void>((listo) => proxy.listen(0, "127.0.0.1", listo));
-    const url = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
-    const env = { NODE_ENV: "test" as const, PATH: process.env.PATH, NODE_USE_ENV_PROXY: "1", HTTP_PROXY: url, http_proxy: url };
-    const hijo = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", guion], { cwd: RAIZ, env });
-    let salida = "";
-    hijo.stdout.on("data", (t) => (salida += t));
-    // El aviso de Node sale por el otro canal: no se mezcla con el resultado.
-    hijo.stderr.resume();
-    await new Promise((listo) => hijo.on("close", listo));
-    proxy.closeAllConnections();
-    proxy.close();
-    return { conexiones, salida };
+    let cerradas = 0;
+    let colgar = true;
+    const proveedor = await conServidor((_p, r) => (colgar ? undefined : void r.end(JSON.stringify(cuerpoOk()))));
+    servidor!.on("connection", (socket) => {
+      conexiones += 1;
+      socket.on("close", () => (cerradas += 1));
+    });
+    const control = new AbortController();
+    const primera = errorDe(proveedor.pedir(peticion, control.signal));
+    await vi.waitFor(() => expect(conexiones).toBe(1));
+    control.abort();
+    expect((await primera).codigo).toBe("CANCELADA");
+    await vi.waitFor(() => expect(cerradas).toBe(1));
+    colgar = false;
+    await proveedor.pedir(peticion, sinSenal());
+    expect(conexiones).toBe(2);
+  });
+});
+
+// El proxy se puede activar de tres formas. En cada una, el control demuestra que `fetch` sí cae en él.
+describe("el proxy del entorno no ve el texto", () => {
+  const carpeta = mkdtempSync(join(tmpdir(), "vigia-proxy-"));
+  const archivo = join(carpeta, "node.config.json");
+  writeFileSync(archivo, JSON.stringify({ nodeOptions: { "use-env-proxy": true } }));
+  afterAll(() => rmSync(carpeta, { recursive: true, force: true }));
+
+  const FORMAS = [
+    ["la variable NODE_USE_ENV_PROXY", { NODE_USE_ENV_PROXY: "1" }, []],
+    ["el argumento --use-env-proxy", {}, ["--use-env-proxy"]],
+    ["el archivo de configuración", {}, [`--experimental-config-file=${archivo}`]],
+  ] as const;
+
+  async function escuchar(atender: Server): Promise<string> {
+    await new Promise<void>((listo) => atender.listen(0, "127.0.0.1", listo));
+    return `http://127.0.0.1:${(atender.address() as AddressInfo).port}`;
   }
 
-  it("control: un fetch directo en ese proceso sí llega al proxy", { timeout: 20_000 }, async () => {
-    const { conexiones } = await conProxy('await fetch("http://localhost:18999/control").then((r) => r.text()).catch(() => {});');
-    expect(conexiones).toBeGreaterThan(0);
+  /** Corre en otro proceso de Node, con un proxy y un destino de verdad que cuentan lo que les llega. */
+  async function correr(entorno: Record<string, string>, argumentos: readonly string[], guion: string) {
+    const cuenta = { proxy: 0, destino: 0, salida: "" };
+    const proxy = createServer((_p, r) => r.end("{}"));
+    proxy.on("connection", () => (cuenta.proxy += 1));
+    proxy.on("connect", (_p, socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
+    const final = createServer((_p, r) => {
+      cuenta.destino += 1;
+      r.end(JSON.stringify(cuerpoOk()));
+    });
+    const [urlProxy, urlDestino] = [await escuchar(proxy), await escuchar(final)];
+    const env = { NODE_ENV: "test" as const, PATH: process.env.PATH, HTTP_PROXY: urlProxy, http_proxy: urlProxy, DESTINO: urlDestino, ...entorno };
+    const hijo = spawn(process.execPath, [...argumentos, "--import", "tsx", "--input-type=module", "-e", guion], { cwd: RAIZ, env });
+    hijo.stdout.on("data", (t) => (cuenta.salida += t));
+    hijo.stderr.resume();
+    await new Promise((listo) => hijo.on("close", listo));
+    for (const s of [proxy, final]) {
+      s.closeAllConnections();
+      s.close();
+    }
+    return cuenta;
+  }
+
+  it.each(FORMAS)("control con %s: un fetch directo llega al proxy", { timeout: 20_000 }, async (_f, entorno, args) => {
+    const guion = "await fetch(process.env.DESTINO).then((r) => r.text()).catch(() => {});";
+    const { proxy, destino } = await correr(entorno, args, guion);
+    expect(proxy).toBeGreaterThan(0);
+    expect(destino).toBe(0);
   });
 
-  it("el proveedor se niega y al proxy no le llega nada", { timeout: 20_000 }, async () => {
+  it.each(FORMAS)("con %s, el proveedor llega directo y al proxy no le llega nada", { timeout: 20_000 }, async (_f, entorno, args) => {
     const guion = `
       const { configDesde } = await import("./src/ia/config.ts");
       const { crearProveedorLocal } = await import("./src/ia/local.ts");
-      try {
-        const p = crearProveedorLocal(configDesde({}));
-        await p.pedir({ sistema: "s", dato: "d", esquema: {} }, new AbortController().signal);
-        console.log("CONSTRUIDO");
-      } catch (e) {
-        console.log(e.codigo);
-      }`;
-    const { conexiones, salida } = await conProxy(guion);
-    expect(salida.trim()).toBe("PROXY_NO_PERMITIDO");
-    expect(conexiones).toBe(0);
+      const p = crearProveedorLocal(configDesde({ VIGIA_IA_URL: process.env.DESTINO }));
+      const r = await p.pedir({ sistema: "s", dato: "d", esquema: {} }, new AbortController().signal);
+      console.log(r.respuesta.terminada);`;
+    const cuenta = await correr(entorno, args, guion);
+    expect(cuenta).toEqual({ proxy: 0, destino: 1, salida: "true\n" });
   });
 });

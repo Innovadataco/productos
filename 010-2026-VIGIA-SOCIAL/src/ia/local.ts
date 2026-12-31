@@ -7,6 +7,7 @@ import { exigirModeloAdmitido, exigirRangos, type ConfigIa } from "./config";
 import type { Peticion, Proveedor, Respuesta } from "./contrato";
 import { validarDireccion } from "./direccion";
 import { ErrorIa, type CodigoFallo } from "./fallos";
+import { transporteDirecto, type RespuestaCruda, type Transporte } from "./transporte";
 
 /** Provisional: la salida es un JSON de cuatro campos cortos. */
 export const NUM_PREDICT = 256;
@@ -16,25 +17,10 @@ export const KEEP_ALIVE = "2m";
 export const MAX_BYTES_RESPUESTA = 1_048_576;
 
 export interface DependenciasLocal {
-  readonly fetch?: typeof fetch;
+  /** Por omisión, `transporteDirecto`. */
+  readonly transporte?: Transporte;
   /** Reloj en milisegundos; por omisión, `performance.now`. */
   readonly ahora?: () => number;
-  /** Por omisión, `process.env`. */
-  readonly entorno?: Readonly<Record<string, string | undefined>>;
-  /** Los argumentos de Node; por omisión, `process.execArgv`. */
-  readonly argumentos?: readonly string[];
-}
-
-const ARGUMENTO_DE_PROXY = /(?:^|[\s"'])--use[-_]env[-_]proxy/;
-
-/**
- * Con el proxy del entorno activo, `fetch` manda por HTTP_PROXY hasta lo dirigido a localhost y el texto saldría de la
- * red privada. Cubre la variable NODE_USE_ENV_PROXY y el argumento --use-env-proxy (también en NODE_OPTIONS), no un
- * despachador global cambiado por código.
- */
-function exigirSinProxy({ entorno = process.env, argumentos = process.execArgv }: DependenciasLocal): void {
-  const porArgumento = [...argumentos, entorno.NODE_OPTIONS ?? ""].some((a) => ARGUMENTO_DE_PROXY.test(a));
-  if (entorno.NODE_USE_ENV_PROXY === "1" || porArgumento) throw new ErrorIa("PROXY_NO_PERMITIDO");
 }
 
 const bytesDe = (texto: string): number => Buffer.byteLength(texto, "utf8");
@@ -66,22 +52,23 @@ function codigoDeEstado(estado: number): CodigoFallo {
   return estado >= 500 ? "ERROR_DEL_SERVIDOR" : "PEDIDO_RECHAZADO";
 }
 
-async function leerAcotado(respuesta: Response): Promise<string> {
-  if (respuesta.body === null) return "";
-  const lector = respuesta.body.getReader();
+async function leerAcotado(cuerpo: AsyncIterable<Uint8Array>): Promise<string> {
   const trozos: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await lector.read();
-    if (done) return Buffer.concat(trozos).toString("utf8");
-    total += value.byteLength;
-    if (total > MAX_BYTES_RESPUESTA) {
-      // Que falle cancelar no cambia lo que pasó.
-      await lector.cancel().catch(() => {});
-      throw new ErrorIa("RESPUESTA_DEMASIADO_GRANDE");
-    }
-    trozos.push(value);
+  // Salir del bucle con un error cancela la lectura.
+  for await (const trozo of cuerpo) {
+    total += trozo.byteLength;
+    if (total > MAX_BYTES_RESPUESTA) throw new ErrorIa("RESPUESTA_DEMASIADO_GRANDE");
+    trozos.push(trozo);
   }
+  return Buffer.concat(trozos).toString("utf8");
+}
+
+/** Un 3xx nunca se sigue: cae como pedido rechazado. Se pidió sin comprimir; otra cosa no se lee. */
+async function leerRespuesta({ estado, codificacion, cuerpo }: RespuestaCruda): Promise<string> {
+  if (estado < 200 || estado >= 300) throw new ErrorIa(codigoDeEstado(estado));
+  if ((codificacion ?? "identity").toLowerCase() !== "identity") throw new ErrorIa("RESPUESTA_INVALIDA");
+  return leerAcotado(cuerpo);
 }
 
 interface Senales {
@@ -95,19 +82,14 @@ function codigoDeCorte({ deFuera, conPlazo }: Senales): CodigoFallo {
 }
 
 /** La llamada y la lectura, las dos bajo la misma señal. Nada del error original sale de aquí. */
-async function traer(pedir: typeof fetch, url: URL, body: string, senales: Senales): Promise<string> {
+async function traer(transporte: Transporte, url: URL, cuerpo: string, senales: Senales): Promise<string> {
   try {
-    const respuesta = await pedir(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body,
-      // Nunca se sigue: un 3xx (o la respuesta opaca) cae abajo como pedido rechazado, que no se reintenta.
-      redirect: "manual",
-      signal: senales.conPlazo,
-    });
-    if (respuesta.ok) return await leerAcotado(respuesta);
-    await respuesta.body?.cancel().catch(() => {});
-    throw new ErrorIa(codigoDeEstado(respuesta.status));
+    const respuesta = await transporte(url, { cuerpo, senal: senales.conPlazo });
+    try {
+      return await leerRespuesta(respuesta);
+    } finally {
+      respuesta.cerrar();
+    }
   } catch (error) {
     if (error instanceof ErrorIa) throw error;
     throw new ErrorIa(codigoDeCorte(senales));
@@ -142,13 +124,12 @@ function leer(texto: string, contexto: number): Respuesta {
 }
 
 export function crearProveedorLocal(config: ConfigIa, dependencias: DependenciasLocal = {}): Proveedor {
-  exigirSinProxy(dependencias);
   // Se copian y se validan otra vez: una configuración armada a mano, o cambiada después, tampoco saca el texto.
   const fija: ConfigIa = Object.freeze({ ...config });
   exigirModeloAdmitido(fija.modelo);
   exigirRangos(fija);
   const url = new URL("/api/generate", validarDireccion(fija.direccion.href));
-  const pedirRed = dependencias.fetch ?? globalThis.fetch;
+  const transporte = dependencias.transporte ?? transporteDirecto;
   const ahora = dependencias.ahora ?? (() => performance.now());
 
   return Object.freeze({
@@ -163,7 +144,7 @@ export function crearProveedorLocal(config: ConfigIa, dependencias: Dependencias
       if (senal.aborted) throw new ErrorIa("CANCELADA");
       const conPlazo = AbortSignal.any([senal, AbortSignal.timeout(fija.plazoMs)]);
       const inicio = ahora();
-      const texto = await traer(pedirRed, url, cuerpoDe(peticion, fija), { deFuera: senal, conPlazo });
+      const texto = await traer(transporte, url, cuerpoDe(peticion, fija), { deFuera: senal, conPlazo });
       const medida = Object.freeze({ duracionMs: Math.max(0, Math.round(ahora() - inicio)), costo: 0 });
       return Object.freeze({ respuesta: leer(texto, fija.contexto), medida });
     },
