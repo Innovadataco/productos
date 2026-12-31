@@ -535,6 +535,25 @@ describe("si la hora del equipo se atrasa", () => {
 
     expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 1]);
   });
+
+  test("lo que estaba en camino al irse se abandona y se pide otra vez", () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    mostrar(false);
+    ahora -= HORA_MS;
+    mostrar(true);
+
+    expect(cargas.cuantas()).toBe(2);
+  });
+
+  test("una pregunta hecha antes del atraso no trae su respuesta: se empieza de cero", async () => {
+    abrir(CALMA);
+    control.preguntar(OPCION);
+    ahora -= HORA_MS;
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
+
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 1]);
+  });
 });
 
 describe("empezar de cero solo pide si alguien mira", () => {
@@ -559,6 +578,11 @@ describe("empezar de cero solo pide si alguien mira", () => {
     await preguntas.contestar(FALLO);
     expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 0]);
 
+    visible = false;
+    detener = control.iniciar();
+    expect(cargas.cuantas()).toBe(0);
+    detener();
+    visible = true;
     detener = control.iniciar();
 
     expect(cargas.cuantas()).toBe(1);

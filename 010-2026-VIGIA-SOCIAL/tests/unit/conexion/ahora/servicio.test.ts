@@ -80,6 +80,12 @@ describe.each(LLAMADAS)("%s", (_, llamar, bueno) => {
   });
 });
 
+test("una respuesta sin su hora es un fallo: la pantalla la muestra", async () => {
+  const sinHora = { ...respuesta, calculada: undefined };
+
+  expect(await crearServicioAhora(contesta({ estado: "respondida", respuesta: sinHora, carga })).preguntar("hora-pico")).toEqual({ tipo: "fallo" });
+});
+
 test.each<[string, unknown, number, boolean]>([
   ["fuera", { estado: "fuera" }, 200, true],
   ["sin base", { estado: "no_disponible" }, 503, false],

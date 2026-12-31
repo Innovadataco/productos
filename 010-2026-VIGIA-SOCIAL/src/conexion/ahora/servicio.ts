@@ -61,7 +61,7 @@ function esCarga(valor: unknown): valor is CargaAhora {
 }
 
 const esRespuesta = (valor: unknown): valor is RespuestaAhora =>
-  conTexto(valor) && esObjeto(valor.pregunta) && typeof valor.pregunta.texto === "string";
+  conTexto(valor) && esObjeto(valor.pregunta) && typeof valor.pregunta.texto === "string" && esMomento(valor.calculada);
 
 export function crearServicioAhora(traer: typeof fetch = (url, opciones) => fetch(url, opciones)): ServicioAhora {
   async function pedir<C>(ruta: string, opciones: RequestInit, leer: (cuerpo: Objeto) => C | null): Promise<Traida<C>> {
