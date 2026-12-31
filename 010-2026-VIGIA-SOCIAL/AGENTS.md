@@ -57,6 +57,7 @@ Antes de pedir revisión se corren todos, como en el CI.
 6. **Retención corta** del texto de terceros, y borrado cuando el original se borra en la red.
 7. **Gasto con corte.** Toda llamada con costo pasa antes por el contador del cliente; si no hay saldo, no sale.
 8. **Llaves cifradas en la base** y fuera de registros, errores y textos que vea el modelo.
+- **Política de contenido:** la pone `src/proxy.ts` en todas las páginas y en `/api`, con un nonce nuevo por pedido; no la llevan `/_next/static` ni las redirecciones que Next hace solo; el texto está en `src/seguridad/politica-de-contenido.ts` y solo en `next dev` admite `unsafe-eval` en guiones y `unsafe-inline` en estilos, que Next exige ahí. Una página que se pinte con guiones tiene que ser dinámica: una estática no recibe el nonce. Sin estilos ni guiones en línea propios.
 
 ## Base de datos y aislamiento
 La seguridad por fila **protege contra un olvido en el código, no contra una app comprometida**: el cliente activo es la variable `app.cliente_id` y el usuario activo `app.usuario_id`, que la propia app fija. Se lee en un solo sitio, `vs010_cliente_actual()`, para poder cambiarlo.
@@ -232,6 +233,8 @@ npm run db:preparar
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
 - **Despliegue:** los comandos de cuenta van con la migración 0021: sin ella, la purga falla y el ascenso no revoca las llaves. No se despliega el código sin la 0021. La 0021 revisa toda `auditoria_cuenta` y la bloquea mientras tanto: se aplica con la web detenida.
+- **Un envío lento espera en Next, no en la ruta:** al haber proxy, Next recibe el cuerpo entero antes de pasarlo, aunque guarde solo 64 KB. Frenarlo le toca al proxy de la red.
+- **La página de error general de Next se ve sin estilos y su botón no responde:** es estática y no recibe nonce.
 
 ## Guardianes del CI
 | Check | Workflow | Cubre |
