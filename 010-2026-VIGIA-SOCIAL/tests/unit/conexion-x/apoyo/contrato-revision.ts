@@ -3,10 +3,7 @@
  * pendientes, carreras cruzadas y la duda en X que no se tapa al reconectar.
  */
 import { describe, expect, test } from "vitest";
-import {
-  A, CUENTA, huellas, INICIO, intento, OTRA_CUENTA, permiso, sobre, usarEscenario, uuid, veinte,
-  type FabricaAlmacenDeConexion, type Montado,
-} from "./escenario";
+import { A, CUENTA, huellas, INICIO, intento, OTRA_CUENTA, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion, type Montado } from "./escenario";
 
 const T = (n: number) => uuid(5000 + n);
 const DIA = 24 * 3_600_000;
@@ -256,15 +253,64 @@ function carreras(fabrica: FabricaAlmacenDeConexion) {
 function dudaEnX(fabrica: FabricaAlmacenDeConexion) {
   const m = usarEscenario(fabrica);
 
-  test("«revisar en X» no se tapa al reconectar, y es de cada cliente", async () => {
-    await m().canjeando(1);
+  /** Un canje que venció deja la duda sin que haya habido conexión. */
+  const canjeIncierto = async (n: number) => {
+    await m().canjeando(n);
     m().avanzar(A.canjeMs);
-    await m().conectada(2);
-    expect(await m().wa.ultima()).toMatchObject({ estado: "vigente", revisarEnX: true });
-    const { web, b } = m();
-    await web(b.id, b.usuarios[0]).guardarIntento(intento(3));
-    await web(b.id, b.usuarios[0]).tomarIntento(huellas(3), true);
-    expect(await web(b.id, b.usuarios[0]).ultima()).toMatchObject({ revisarEnX: false });
+    await m().ag.apartarVencidas();
+  };
+  const desconectar = async (id: string, turno: number, resultado: "hecho" | "no_confirmado") => {
+    await m().wa.pedirRetiro(id, "pedido");
+    if (resultado === "no_confirmado") m().avanzar(A.abandonoRetiroMs);
+    await m().ag.tomarRetiro(T(turno));
+    await m().ag.terminarRetiro(T(turno), resultado);
+  };
+  const intentoFallido = async (n: number) => {
+    await m().wa.cerrarCanje(await m().canjeando(n), { motivo: "permisos", revisarEnX: false });
+  };
+  const avisa = async (revisarEnX: boolean) => expect(await m().wa.ultima()).toMatchObject({ revisarEnX });
+
+  test("reconectar apaga el aviso y desconectar limpio no lo devuelve", async () => {
+    await canjeIncierto(1);
+    const id = await m().conectada(2);
+    await avisa(false);
+    await desconectar(id, 1, "hecho");
+    await avisa(false);
+    await intentoFallido(3);
+    await avisa(false);
+  });
+
+  test("la duda de la última conexión confirmada avisa, también tras un intento que falla", async () => {
+    await desconectar(await m().conectada(1), 1, "no_confirmado");
+    await avisa(true);
+    await intentoFallido(2);
+    await avisa(true);
+  });
+
+  test("la duda de una conexión anterior no vuelve tras reconectar y desconectar limpio", async () => {
+    await desconectar(await m().conectada(1), 1, "no_confirmado");
+    await desconectar(await m().conectada(2), 2, "hecho");
+    await avisa(false);
+  });
+
+  test("sin ninguna confirmada cuentan todas las filas", async () => {
+    await canjeIncierto(1);
+    await intentoFallido(2);
+    await avisa(true);
+  });
+
+  test("lo que otro cliente conecte o deje en duda no influye", async () => {
+    await canjeIncierto(1);
+    const { web, agente, b } = m();
+    const [wb, ab] = [web(b.id, b.usuarios[0]), agente(b.id)];
+    await wb.guardarIntento(intento(3));
+    await wb.tomarIntento(huellas(3), true);
+    expect(await wb.ultima()).toMatchObject({ revisarEnX: false });
+    await wb.guardarCanje(uuid(3), permiso("b"));
+    await ab.tomarIdentificacion(T(3));
+    await ab.guardarCuenta(T(3), OTRA_CUENTA);
+    expect(await wb.confirmar(uuid(3))).toBe(true);
+    await avisa(true);
   });
 
   test("un retiro abandonado sigue diciéndolo después", async () => {

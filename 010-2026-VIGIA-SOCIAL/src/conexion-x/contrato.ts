@@ -39,7 +39,10 @@ export type CuerpoConfirmarX = { estado: "conectada" } | { estado: "no_vale" } |
 export type CuerpoRetirarX = { estado: "retirando" } | { estado: "no_vale" } | { estado: "sin_sesion" };
 
 export type CuentaMostrada = { usuario: string; nombre: string };
-/** `revisarEnX` es de todo el cliente: conectar otra vez no tapa un retiro que no consta. */
+/**
+ * `revisarEnX` es del cliente desde su última conexión confirmada. `conectada` no lo lleva: quien quitara la app
+ * en X después de reconectar podría tumbar la conexión nueva.
+ */
 export type ConexionMostradaX =
   | { situacion: "sin_conectar" }
   | { situacion: "comprobando"; id: string; revisarEnX: boolean }
@@ -51,7 +54,7 @@ export type ConexionMostradaX =
       puedeConfirmar: boolean;
       revisarEnX: boolean;
     }
-  | { situacion: "conectada"; id: string; cuenta: CuentaMostrada; desde: string; revisarEnX: boolean }
+  | { situacion: "conectada"; id: string; cuenta: CuentaMostrada; desde: string }
   | { situacion: "retirando"; motivo: MotivoX; revisarEnX: boolean }
   | { situacion: "desconectada"; motivo: MotivoX; revisarEnX: boolean };
 export type CuerpoEstadoX = { estado: "conexion"; conexion: ConexionMostradaX } | { estado: "sin_sesion" };

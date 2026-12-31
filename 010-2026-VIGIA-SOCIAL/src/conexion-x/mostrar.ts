@@ -50,7 +50,6 @@ export function conexionPara(fila: FilaVisible | null, usuarioId: string, ahora:
         id,
         cuenta: cuentaDe(fila),
         desde: exigir(fila.confirmadaEn).toISOString(),
-        revisarEnX,
       };
     case "por_retirar":
       return terminada("por_retirar", exigir(fila.motivo), revisarEnX);

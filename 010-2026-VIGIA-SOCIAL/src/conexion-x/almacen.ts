@@ -88,7 +88,10 @@ export interface AlmacenWeb {
   /** Solo quien empezó, sin vencer y con la cuenta que ya está fija (o fijándola si es la primera). */
   confirmar(id: string): Promise<boolean>;
   pedirRetiro(id: string, motivo: "rechazada" | "pedido"): Promise<boolean>;
-  /** La más reciente, con el `revisarEnX` acumulado del cliente. */
+  /**
+   * La más reciente. Su `revisarEnX` acumula las filas creadas desde la última con `confirmadaEn`, incluida ella;
+   * sin ninguna, todas. Por eso cerrar una fila no borra `confirmadaEn`.
+   */
   ultima(): Promise<FilaVisible | null>;
 }
 

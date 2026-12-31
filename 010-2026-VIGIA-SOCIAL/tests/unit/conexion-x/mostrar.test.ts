@@ -47,7 +47,7 @@ describe("lo que ve la pantalla", () => {
   test("vigente: conectada desde la confirmación, sin el id de la cuenta", () => {
     const vista = ver({ estado: "vigente", venceEn: null, confirmadaEn: DESPUES, cuenta: CUENTA });
     const esperada = { situacion: "conectada", id: "f1", cuenta: MOSTRADA, desde: DESPUES.toISOString() };
-    expect(vista).toEqual({ ...esperada, revisarEnX: false });
+    expect(vista).toEqual(esperada);
     expect(JSON.stringify(vista)).not.toContain(CUENTA.id);
   });
 
@@ -77,10 +77,14 @@ describe("lo que ve la pantalla", () => {
   test.each([
     { estado: "identificando" },
     { estado: "por_confirmar", cuenta: CUENTA },
-    { estado: "vigente", cuenta: CUENTA, confirmadaEn: AHORA },
     { estado: "por_retirar", motivo: "pedido" },
   ] as const)("$estado arrastra «revisar en X»", (cambios) => {
     expect(ver({ ...cambios, revisarEnX: true })).toMatchObject({ revisarEnX: true });
+  });
+
+  test("conectada no lleva «revisar en X»: quitar la app tumbaría la conexión nueva", () => {
+    const vista = ver({ estado: "vigente", venceEn: null, confirmadaEn: AHORA, cuenta: CUENTA, revisarEnX: true });
+    expect(vista).not.toHaveProperty("revisarEnX");
   });
 
   test.each<[string, Partial<FilaVisible>]>([

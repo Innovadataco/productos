@@ -104,8 +104,11 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
     },
     ultima: async () => {
       // El orden de inserción desempata.
-      const f = b.deCliente(clienteId).sort((x, y) => x.creadaEn.getTime() - y.creadaEn.getTime()).at(-1);
-      const revisarEnX = b.deCliente(clienteId).some((x) => x.revisarEnX);
+      const filas = b.deCliente(clienteId).sort((x, y) => x.creadaEn.getTime() - y.creadaEn.getTime());
+      const f = filas.at(-1);
+      // Solo hay una abierta por cliente: el orden de creación es el de confirmación.
+      const desde = Math.max(0, filas.findLastIndex((x) => x.confirmadaEn !== null));
+      const revisarEnX = filas.slice(desde).some((x) => x.revisarEnX);
       return f ? { ...visible(f), revisarEnX } : null;
     },
   };
