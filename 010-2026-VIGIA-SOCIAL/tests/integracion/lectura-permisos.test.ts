@@ -141,6 +141,13 @@ describe("la web", () => {
   });
 });
 
+describe("la web y los ids ajenos de las menciones", () => {
+  test.each(["marca", "desde_id", "candidata", "cursor"])("no puede leer %s", async (columna) => {
+    const r = await como("vs010_app", (tx) => intentar(tx, `SELECT ${columna} FROM lectura_fuente`));
+    expect(r.error).toMatch(/permission denied/);
+  });
+});
+
 describe("borrar por id", () => {
   const olvidar = (xId: string, motivo = "eliminada_en_x") =>
     `SELECT vs010_olvidar_publicacion('${xId}', sha256('${xId}'::bytea), '${motivo}')`;
@@ -159,7 +166,16 @@ describe("borrar por id", () => {
     expect(r.error).toMatch(/motivo/);
   });
 
-  test("lo del otro cliente sigue entero", async () => {
-    expect((await contarLectura(arranque, CLIENTE_B)).publicacion).toBe(1);
+  test("lo del otro cliente sigue entero, aunque tenga una publicación con el mismo id", async () => {
+    const [publicaciones, huellas] = await como("vs010_agente", async (tx) => {
+      await tx.$executeRawUnsafe(olvidar("1"));
+      // Dentro de la transacción y ya como superusuario: fuera no quedaría nada que mirar.
+      await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+      return [
+        await contar(tx, `publicacion WHERE cliente_id = '${CLIENTE_B}' AND x_id = '1'`),
+        await contar(tx, `publicacion_huella WHERE cliente_id = '${CLIENTE_B}'`),
+      ];
+    });
+    expect([publicaciones, huellas]).toEqual([1, 0]);
   });
 });

@@ -43,6 +43,22 @@ const PARES = [
   ...DE_LA_WEB.map((tabla) => ["vs010_app", tabla] as const),
 ];
 
+describe("el plazo de un id de tercero", () => {
+  const alta = (dias: number) =>
+    `INSERT INTO publicacion_tercero (cliente_id, publicacion_id, vence_en)
+     SELECT cliente_id, id, now() + interval '${dias} days' FROM publicacion
+     WHERE cliente_id = '${CLIENTE_A}' AND x_id = '1000001'`;
+
+  test.each([
+    [29, 1, ""],
+    [31, 0, "row-level security"],
+  ])("el agente pone uno de %i días", async (dias, filas, error) => {
+    const r = await como("vs010_agente", (tx) => intentar(tx, alta(dias)));
+    expect(r.filas).toBe(filas);
+    expect(r.error).toContain(error);
+  });
+});
+
 describe("aislamiento entre clientes", () => {
   test("la siembra deja filas de los dos en cada tabla", async () => {
     for (const cliente of [CLIENTE_A, CLIENTE_B]) {
@@ -98,6 +114,11 @@ const fuente = (cambio: string) =>
 const huella = (cambio: string) =>
   `UPDATE publicacion_huella SET ${cambio} WHERE cliente_id = '${CLIENTE_A}' AND huella = sha256('1000001'::bytea)`;
 
+/** Una fila del otro cliente colgada de una mención de este. */
+const ajena = (tabla: string, columnas: string, valores: string) =>
+  `INSERT INTO ${tabla} (cliente_id, publicacion_id, ${columnas})
+   SELECT '${CLIENTE_B}', id, ${valores} FROM publicacion WHERE cliente_id = '${CLIENTE_A}' AND x_id = '1000001'`;
+
 describe("lo que la base no admite, tampoco al superusuario", () => {
   test.each([
     [propia("x_id = 'a'"), "publicacion_x_id_valido"],
@@ -115,6 +136,15 @@ describe("lo que la base no admite, tampoco al superusuario", () => {
     [mencion("vence_en = NULL"), "publicacion_mencion_con_plazo"],
     [mencion("vence_en = leida_en"), "publicacion_mencion_con_plazo"],
     [mencion("vence_en = leida_en + interval '31 days'"), "publicacion_mencion_con_plazo"],
+    [
+      `UPDATE publicacion_tercero SET vence_en = 'infinity' WHERE cliente_id = '${CLIENTE_A}'`,
+      "publicacion_tercero_vence_en_finito",
+    ],
+    [ajena("publicacion_tercero", "vence_en", "now()"), "publicacion_tercero_cliente_id_publicacion_id_fkey"],
+    [
+      ajena("publicacion_cifras", "leida_en, vistas, me_gusta, reposts, citas, respuestas", "now(), 1, 1, 1, 1, 1"),
+      "publicacion_cifras_cliente_id_publicacion_id_fkey",
+    ],
     [huella("huella = decode('00', 'hex')"), "publicacion_huella_largo"],
     [huella("motivo = 'otra'"), "publicacion_huella_motivo_valido"],
     ["UPDATE lectura_cliente SET turno_id = gen_random_uuid(), turno_vence_en = NULL", "lectura_cliente_turno_entero"],

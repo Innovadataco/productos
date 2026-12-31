@@ -18,7 +18,11 @@ describe("borrar todo lo leído y volver a leer", () => {
     await m.leer();
     expect(await m.ids("propia")).toEqual(PROPIAS);
     const v = await m.memoria.volcar();
-    expect([v.seguidores.length, v.cifras.length > 0]).toEqual([1, true]);
+    // Los seguidores ya se pidieron hoy: vuelven mañana.
+    expect([v.seguidores.length, v.cifras.length > 0]).toEqual([0, true]);
+    m.ciclo.avanzar(24 * 60);
+    await m.leer();
+    expect((await m.memoria.volcar()).seguidores).toHaveLength(1);
   });
 
   test("una propia borrada por id no vuelve, ni tras borrar todo", async () => {
@@ -92,7 +96,8 @@ describe("borrar todo con una lectura en curso", () => {
     expect((await m.leer()).resultado).toBe("turno_perdido");
     const v = await m.memoria.volcar();
     expect([v.filas, v.terceros, v.cifras, v.seguidores]).toEqual([[], [], [], []]);
-    expect((await m.memoria.almacen.leerRelectura()).dia).toBeNull();
+    const { horaHasta, diaAciertoEn } = await m.memoria.almacen.leerRelectura();
+    expect([horaHasta, diaAciertoEn]).toEqual([null, null]);
     m.x.desviar(() => undefined);
     await m.leer();
     expect(await m.ids("propia")).toEqual(PROPIAS);

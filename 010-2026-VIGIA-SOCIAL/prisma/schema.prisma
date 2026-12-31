@@ -301,10 +301,11 @@ model Publicacion {
   llaveVersion Int @map("llave_version")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  terceros PublicacionTercero?
+  terceros PublicacionTercero[]
   cifras   PublicacionCifras[]
 
   @@unique([clienteId, xId], map: "publicacion_x_id_unico")
+  @@unique([clienteId, id], map: "publicacion_cliente_id_unico")
   @@index([clienteId, origen, creadaEn], map: "publicacion_origen_idx")
   @@map("publicacion")
 }
@@ -317,7 +318,7 @@ model PublicacionTercero {
   venceEn DateTime @db.Timestamptz(6) @map("vence_en")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  publicacion Publicacion @relation(fields: [publicacionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  publicacion Publicacion @relation(fields: [clienteId, publicacionId], references: [clienteId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([venceEn])
   @@map("publicacion_tercero")
@@ -348,7 +349,7 @@ model PublicacionCifras {
   respuestas BigInt
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  publicacion Publicacion @relation(fields: [publicacionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  publicacion Publicacion @relation(fields: [clienteId, publicacionId], references: [clienteId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([publicacionId, leidaEn], map: "publicacion_cifras_publicacion_idx")
   @@map("publicacion_cifras")

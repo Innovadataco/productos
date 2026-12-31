@@ -92,7 +92,7 @@ const lecturas = (d: Deps): Pick<Almacen, "leerEstado" | "consultar" | "leerRele
       const vigentes = await tx.$queryRaw<Array<{ huella: string }>>`
         SELECT encode(huella, 'hex') AS huella FROM publicacion_huella
         WHERE vence_en > ${d.ahora().toISOString()}::text::timestamptz
-          AND encode(huella, 'hex') = ANY(${claves.map((c) => c.huella.toString("hex"))}::text[])`;
+          AND huella = ANY(ARRAY(SELECT decode(h, 'hex') FROM unnest(${claves.map((c) => c.huella.toString("hex"))}::text[]) AS h))`;
       const conocidas = new Set(vigentes.map((f) => f.huella));
       return {
         presentes: new Set(presentes.map((f) => f.x_id)),

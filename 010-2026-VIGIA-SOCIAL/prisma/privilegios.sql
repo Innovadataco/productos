@@ -85,7 +85,7 @@ GRANT INSERT ON TABLE x_estado TO vs010_agente;
 GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
 
 -- Lectura de X. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR UPDATE SKIP
--- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, los ids de terceros
+-- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, la marca ni los ids ajenos de la lectura, los ids de terceros
 -- ni las huellas.
 GRANT SELECT ON TABLE publicacion, publicacion_cifras, cuenta_seguidores TO vs010_app, vs010_agente;
 GRANT SELECT ON TABLE publicacion_tercero, publicacion_huella, lectura_cliente, lectura_fuente TO vs010_agente;
@@ -93,7 +93,7 @@ GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora
   hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
   seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
   extras_no_antes_de) ON TABLE lectura_cliente TO vs010_app;
-GRANT SELECT (cliente_id, fuente, marca, marca_en, desde_id, desde_fecha, por_pagina, candidata, recibidas,
+GRANT SELECT (cliente_id, fuente, marca_en, desde_fecha, por_pagina, recibidas,
   iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_app;
 GRANT INSERT (id, cliente_id, x_id, origen, autor_x_id, tipo, conversacion_x_id, responde_a_x_id, creada_en, vence_en,

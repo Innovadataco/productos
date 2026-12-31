@@ -38,6 +38,19 @@ const VACIO: Datos = {
   seguidores: [],
 };
 
+/** La pausa de lo propio, la espera de los extras y lo ya intentado hoy no son de lo leído. */
+const loQueQueda = (r: EstadoRelectura): EstadoRelectura => ({
+  ...SIN_RELECTURA,
+  horaDia: r.horaDia,
+  dia: r.dia,
+  seguidoresDia: r.seguidoresDia,
+  propioFallas: r.propioFallas,
+  propioHasta: r.propioHasta,
+  propioMotivo: r.propioMotivo,
+  propioSinLeerDesde: r.propioSinLeerDesde,
+  extrasNoAntesDe: r.extrasNoAntesDe,
+});
+
 const vigente = (d: Datos, huella: Buffer, ahora: Date) => (d.huellas.get(huella.toString("hex")) ?? ahora) > ahora;
 
 /** Como los índices de la base. Los datos no se tocan: cada lista nueva se indexa una sola vez. */
@@ -200,7 +213,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, clienteId = "inventado", c
     async borrarLoLeido() {
       // Quien tenía el turno lo pierde; al terminar queda libre.
       turno = null;
-      datos = { ...VACIO, huellas: datos.huellas };
+      datos = { ...VACIO, huellas: datos.huellas, relectura: loQueQueda(datos.relectura) };
     },
     almacen,
     // En memoria no hay conexiones: es el mismo objeto.

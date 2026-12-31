@@ -30,6 +30,9 @@ beforeAll(async () => {
   for (const tabla of BORRABLES) {
     const solo = tabla === "publicacion" ? " AND origen = 'mencion'" : "";
     const propio = `cliente_id = (SELECT vs010_cliente_actual())${solo}`;
+    // Una corrida cortada pudo dejarlas puestas.
+    await arranque.$executeRawUnsafe(`DROP POLICY IF EXISTS de_prueba_borra ON ${tabla}`);
+    await arranque.$executeRawUnsafe(`DROP POLICY IF EXISTS de_prueba_bloquea ON ${tabla}`);
     await arranque.$executeRawUnsafe(`CREATE POLICY de_prueba_borra ON ${tabla} FOR DELETE TO vs010_agente USING (${propio})`);
     await arranque.$executeRawUnsafe(
       `CREATE POLICY de_prueba_bloquea ON ${tabla} FOR UPDATE TO vs010_agente USING (${propio}) WITH CHECK (false)`,
