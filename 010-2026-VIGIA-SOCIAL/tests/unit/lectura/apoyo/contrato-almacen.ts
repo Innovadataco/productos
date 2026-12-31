@@ -6,9 +6,11 @@ import { beforeEach, describe, expect, test } from "vitest";
 import {
   ErrorTurnoPerdido,
   type Almacen,
+  type CifraSeguidores,
   type ClaveDePublicacion,
   type FilaCifrada,
   type LotePagina,
+  type LoteRelectura,
   type PublicacionNueva,
 } from "@/lectura/almacen";
 import { estadoInicial } from "@/lectura/recorrido";
@@ -19,6 +21,7 @@ export interface Volcado {
   readonly filas: readonly FilaCifrada[];
   readonly terceros: readonly RegistroTerceros[];
   readonly cifras: LotePagina["cifras"];
+  readonly seguidores: readonly CifraSeguidores[];
 }
 
 export interface AlmacenDePrueba {
@@ -262,9 +265,83 @@ function contratoDeSimultaneos(fabrica: FabricaAlmacen) {
   });
 }
 
+const SIN_RELECTURA = { horaHasta: null, dia: null, seguidoresDia: null };
+
+function contratoDeRelectura(fabrica: FabricaAlmacen) {
+  let m: Montado;
+  const releer = (lote: LoteRelectura) => m.almacen.guardarRelectura(uuid(1), lote);
+  const cifrasDe = (xId: string) => [{ xId, leidaEn: INICIO, cifras: CIFRAS }];
+  const seguidores = (n: number) => ({ dia: "2030-01-02", leidaEn: INICIO, seguidores: n });
+  beforeEach(async () => {
+    m = await montar(fabrica);
+    await m.almacen.tomarTurno(uuid(1));
+  });
+
+  test("sin releer nada está vacía", async () => {
+    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
+    expect((await m.volcar()).seguidores).toEqual([]);
+  });
+
+  test("cada dato cambia solo lo que trae", async () => {
+    await releer({ horaHasta: INICIO });
+    await releer({ dia: "2030-01-02" });
+    await releer({ seguidoresDia: "2030-01-03" });
+    await releer({});
+    expect(await m.almacen.leerRelectura()).toEqual({ horaHasta: INICIO, dia: "2030-01-02", seguidoresDia: "2030-01-03" });
+  });
+
+  test("agrega una fila de cifras por relectura, solo de lo guardado, sin tocar publicaciones ni fuentes", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)], cifras: cifrasDe("1") }));
+    const antes = await m.volcar();
+    const estado = await m.almacen.leerEstado("propias");
+    await releer({ cifras: [...cifrasDe("1"), ...cifrasDe("2")] });
+    const despues = await m.volcar();
+    expect(despues.cifras).toEqual([...cifrasDe("1"), ...cifrasDe("1")]);
+    expect([despues.filas, despues.terceros]).toEqual([antes.filas, antes.terceros]);
+    expect(await m.almacen.leerEstado("propias")).toEqual(estado);
+  });
+
+  test("una cifra de seguidores por día: la primera manda", async () => {
+    await releer({ seguidores: seguidores(10) });
+    await releer({ seguidores: seguidores(11) });
+    expect((await m.volcar()).seguidores).toEqual([seguidores(10)]);
+  });
+
+  test("quien no tiene el turno no anota ni guarda nada", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
+    const lote = { cifras: cifrasDe("1"), horaHasta: INICIO, seguidores: seguidores(10) };
+    await expect(m.almacen.guardarRelectura(uuid(2), lote)).rejects.toThrow(ErrorTurnoPerdido);
+    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
+    const v = await m.volcar();
+    expect([v.cifras, v.seguidores]).toEqual([[], []]);
+  });
+
+  test("anotar renueva el turno", async () => {
+    m.avanzar(TURNO_MS - 1);
+    await releer({ dia: "2030-01-02" });
+    m.avanzar(TURNO_MS - 1);
+    expect(await m.almacen.tomarTurno(uuid(2))).toBe(false);
+  });
+
+  test("las fechas de las propias desde una fecha, incluida; ni menciones ni borradas", async () => {
+    const enSegundo = (n: number, segundos: number, origen: "propia" | "mencion" = "propia") => {
+      const base = nueva(n);
+      const creadaEn = new Date(INICIO.getTime() + segundos * 1_000);
+      return { ...base, fila: { ...base.fila, origen, creadaEn } };
+    };
+    const nuevas = [enSegundo(1, 0), enSegundo(2, 10), enSegundo(3, 20, "mencion"), enSegundo(4, 30)];
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas }));
+    await m.olvidar(clave(4), new Date(INICIO.getTime() + 60_000));
+    const fechas = await m.almacen.fechasDePropias(new Date(INICIO.getTime() + 10_000));
+    expect(fechas).toEqual([new Date(INICIO.getTime() + 10_000)]);
+    expect(await m.almacen.fechasDePropias(INICIO)).toHaveLength(2);
+  });
+}
+
 export function contratoDelAlmacen(nombre: string, fabrica: FabricaAlmacen): void {
   describe(`contrato del almacén, ida y vuelta: ${nombre}`, () => contratoDeIdaYVuelta(fabrica));
   describe(`contrato del almacén, a la vez: ${nombre}`, () => contratoDeSimultaneos(fabrica));
   describe(`contrato del almacén, turno: ${nombre}`, () => contratoDelTurno(fabrica));
   describe(`contrato del almacén, guardado: ${nombre}`, () => contratoDelGuardado(fabrica));
+  describe(`contrato del almacén, relecturas: ${nombre}`, () => contratoDeRelectura(fabrica));
 }

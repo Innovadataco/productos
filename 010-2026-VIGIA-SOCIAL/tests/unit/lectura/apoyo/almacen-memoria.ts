@@ -1,5 +1,14 @@
 /** Almacén de lectura en memoria, con las reglas que la base tendrá que cumplir (`contratoDelAlmacen`). */
-import { ErrorTurnoPerdido, type Almacen, type ClaveDePublicacion, type FilaCifrada, type LotePagina } from "@/lectura/almacen";
+import {
+  ErrorTurnoPerdido,
+  type Almacen,
+  type CifraSeguidores,
+  type ClaveDePublicacion,
+  type EstadoRelectura,
+  type FilaCifrada,
+  type LotePagina,
+  type LoteRelectura,
+} from "@/lectura/almacen";
 import { estadoInicial } from "@/lectura/recorrido";
 import type { RepositorioEstado } from "@/gasto/ciclo";
 import type { EstadoCiclo } from "@/gasto/freno";
@@ -13,11 +22,36 @@ interface Datos {
   /** Huella en hexadecimal y hasta cuándo vale. */
   readonly huellas: ReadonlyMap<string, Date>;
   readonly estados: ReadonlyMap<Fuente, EstadoFuente>;
+  readonly relectura: EstadoRelectura;
+  readonly seguidores: readonly CifraSeguidores[];
 }
 
-const VACIO: Datos = { filas: [], terceros: [], cifras: [], huellas: new Map(), estados: new Map() };
+const VACIO: Datos = {
+  filas: [],
+  terceros: [],
+  cifras: [],
+  huellas: new Map(),
+  estados: new Map(),
+  relectura: { horaHasta: null, dia: null, seguidoresDia: null },
+  seguidores: [],
+};
 
 const vigente = (d: Datos, huella: Buffer, ahora: Date) => (d.huellas.get(huella.toString("hex")) ?? ahora) > ahora;
+
+const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"]) => {
+  const guardadas = new Set(d.filas.map((f) => f.xId));
+  return cifras.filter((c) => guardadas.has(c.xId));
+};
+
+function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura): Datos {
+  const repetida = seguidores === undefined || d.seguidores.some((s) => s.dia === seguidores.dia);
+  return {
+    ...d,
+    cifras: [...d.cifras, ...soloGuardadas(d, cifras)],
+    relectura: structuredClone({ ...d.relectura, ...cambios }),
+    seguidores: repetida ? d.seguidores : [...d.seguidores, seguidores],
+  };
+}
 
 function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
   let d = antes;
@@ -33,10 +67,9 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
       huellas: new Map(d.huellas).set(n.huella.toString("hex"), n.huellaVenceEn),
     };
   }
-  const guardadas = new Set(d.filas.map((f) => f.xId));
   return {
     ...d,
-    cifras: [...d.cifras, ...lote.cifras.filter((c) => guardadas.has(c.xId))],
+    cifras: [...d.cifras, ...soloGuardadas(d, lote.cifras)],
     estados: new Map(d.estados).set(lote.estado.fuente, structuredClone(lote.estado)),
   };
 }
@@ -88,11 +121,22 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
       datos = aplicar(datos, lote, ahora());
       darTurno(id);
     },
+    leerRelectura: async () => structuredClone(datos.relectura),
+    fechasDePropias: async (desde) =>
+      structuredClone(datos.filas.filter((f) => f.origen === "propia" && f.creadaEn >= desde).map((f) => f.creadaEn)),
+    async guardarRelectura(id, lote) {
+      if (turno?.id !== id) throw new ErrorTurnoPerdido();
+      datos = anotar(datos, lote);
+      darTurno(id);
+    },
   };
 
   const prueba: AlmacenDePrueba = {
     almacen,
-    volcar: async () => structuredClone({ filas: datos.filas, terceros: datos.terceros, cifras: datos.cifras }),
+    volcar: async () => {
+      const { filas, terceros, cifras, seguidores } = datos;
+      return structuredClone({ filas, terceros, cifras, seguidores });
+    },
     async olvidar({ xId, huella }, venceEn) {
       datos = {
         ...datos,

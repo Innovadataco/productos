@@ -47,7 +47,8 @@ describe("un ciclo", () => {
     const m = montarCliente();
     const [a, b] = await Promise.all([m.leer(), m.leer()]);
     expect([a.resultado, b.resultado].sort()).toEqual(["ciclo", "ocupado"]);
-    expect(m.x.peticiones).toHaveLength(2);
+    // Menciones, propias y seguidores de un solo lector.
+    expect(m.x.peticiones).toHaveLength(3);
   });
 
   test("el turno dura más que el peor caso de una página", () => {
@@ -95,6 +96,9 @@ function mortal(base: Almacen, cuando: { antesDe?: number; despuesDe?: number })
       return { leer: async () => (vivo(), repositorio.leer()), guardar: async (e) => (vivo(), repositorio.guardar(e)) };
     },
     leerEstado: async (f) => (vivo(), base.leerEstado(f)),
+    leerRelectura: async () => (vivo(), base.leerRelectura()),
+    fechasDePropias: async (d) => (vivo(), base.fechasDePropias(d)),
+    guardarRelectura: async (t, l) => (vivo(), base.guardarRelectura(t, l)),
     consultar: async (c) => (vivo(), base.consultar(c)),
     async guardarPagina(t, lote) {
       vivo();
@@ -172,7 +176,8 @@ describe("historia en varios ciclos", () => {
     expect(await m.ids()).toHaveLength(1_000);
     const estado = await m.memoria.almacen.leerEstado("propias");
     expect([estado.marca, estado.historiaParcial, estado.recorrido]).toEqual(["11500", true, null]);
-    expect(m.ciclo.total()).toBeLessThanOrEqual(5_000_000);
+    // Aparte va la cifra de seguidores del día.
+    expect(m.ciclo.total() - AJUSTES_X.tarifaUsuarioMicroUsd).toBeLessThanOrEqual(5_000_000);
     const ultima = m.x.peticiones.filter((u) => ruta(u) === "tweets").at(-1)!;
     expect(ultima.searchParams.get("since_id")).toBe("11500");
   });
@@ -309,7 +314,7 @@ describe("sondeo", () => {
     const m = montarCliente({ estado: pausado, datos: { menciones } });
     const r = await m.leer();
     expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("leido");
-    expect(m.ciclo.apuntes.map((a) => a.modo)).toEqual(["sondeo", "normal", "normal"]);
+    expect(m.ciclo.apuntes.map((a) => a.modo)).toEqual(["sondeo", "normal", "normal", "normal"]);
     expect(m.x.peticiones[0]!.searchParams.get("max_results")).toBe("5");
   });
 

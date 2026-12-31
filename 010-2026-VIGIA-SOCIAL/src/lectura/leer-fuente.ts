@@ -78,20 +78,29 @@ interface Pedido {
   readonly topePaginas?: number;
 }
 
-function pedir(d: DepsFuente, { fuente, recorrido: r, modo, contador, topePaginas }: Pedido) {
+/** Con el permiso vigente; `cambios` pisa los ajustes del conector en esta lectura. */
+export function crearLector(d: DepsFuente, contador: ContadorGasto, cambios: Partial<AjustesX> = {}): Lector {
   const { token, cuenta } = d.sesion.vigente();
-  const { dependencias, ajustes, senal } = d.x;
+  const { dependencias, ajustes } = d.x;
+  return { token, contador, dependencias, cuentaPropia: cuenta, ajustes: { ...ajustes, ...cambios } };
+}
+
+/** Ante un token rechazado renueva y repite `accion` una vez. */
+export async function conRenovacion<T>(sesion: SesionPermiso, accion: () => Promise<T>): Promise<T> {
+  try {
+    return await accion();
+  } catch (error) {
+    if (!(error instanceof ErrorXTokenNoAceptado) || !(await sesion.renovar())) throw error;
+    return accion();
+  }
+}
+
+function pedir(d: DepsFuente, { fuente, recorrido: r, modo, contador, topePaginas }: Pedido) {
   // El sondeo es una sola reserva: ni reintentos ni segunda página.
   const sondeo = modo === "sondeo";
-  const lector: Lector = {
-    token,
-    contador,
-    dependencias,
-    cuentaPropia: cuenta,
-    ajustes: sondeo ? { ...ajustes, intentos: 1 } : ajustes,
-  };
-  const opciones = { ...opcionesDe(r), senal, topePaginas: sondeo ? 1 : topePaginas };
-  return (fuente === "menciones" ? menciones : publicacionesPropias)(lector, cuenta.id, opciones);
+  const lector = crearLector(d, contador, sondeo ? { intentos: 1 } : {});
+  const opciones = { ...opcionesDe(r), senal: d.x.senal, topePaginas: sondeo ? 1 : topePaginas };
+  return (fuente === "menciones" ? menciones : publicacionesPropias)(lector, d.sesion.vigente().cuenta.id, opciones);
 }
 
 async function guardarPagina(

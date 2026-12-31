@@ -1,6 +1,6 @@
 /**
  * X de mentira para pruebas largas: sirve menciones y publicaciones propias de una lista, paginando según lo
- * que se le pida. Como `x-simulado`, rechaza todo destino que no conozca. Datos inventados.
+ * que se le pida, y el perfil de la cuenta propia. Como `x-simulado`, rechaza todo destino que no conozca. Datos inventados.
  */
 export interface Entrada {
   readonly id: string;
@@ -15,11 +15,13 @@ export interface Entrada {
 export interface Cronologias {
   readonly menciones: readonly Entrada[];
   readonly propias: readonly Entrada[];
+  /** De la cuenta propia; `null`: X no los entrega. */
+  readonly seguidores?: number | null;
 }
 
 export type Desvio = (n: number, url: URL) => Response | undefined | Promise<Response | undefined>;
 
-const RUTA = /^\/2\/users\/7\/(tweets|mentions)$/;
+const RUTA = /^\/2\/users\/(me|7\/(tweets|mentions))$/;
 const METRICAS = { impression_count: 5, like_count: 4, retweet_count: 3, quote_count: 2, reply_count: 1 };
 
 const cruda = (e: Entrada) => ({
@@ -32,6 +34,12 @@ const cruda = (e: Entrada) => ({
   ...(e.republica === undefined ? {} : { referenced_tweets: [{ type: "retweeted", id: e.republica }] }),
   public_metrics: METRICAS,
 });
+
+function perfil(seguidores: number | null): Response {
+  const metricas = seguidores === null ? {} : { public_metrics: { followers_count: seguidores } };
+  const data = { id: "7", username: "inventada", name: "Cuenta inventada", ...metricas };
+  return new Response(JSON.stringify({ data }), { status: 200 });
+}
 
 function pagina(todas: readonly Entrada[], q: URLSearchParams): Response {
   const desde = q.get("since_id");
@@ -62,7 +70,9 @@ export function crearXCronologia(datos: Cronologias) {
     }
     peticiones.push(url);
     const propio = await desvio(peticiones.length, url);
-    return propio ?? pagina(fuente === "mentions" ? datos.menciones : datos.propias, url.searchParams);
+    if (propio) return propio;
+    if (fuente === "me") return perfil(datos.seguidores === undefined ? 1_234 : datos.seguidores);
+    return pagina(fuente.endsWith("mentions") ? datos.menciones : datos.propias, url.searchParams);
   }) as typeof globalThis.fetch;
   return { fetch, peticiones, desviar: (d: Desvio) => void (desvio = d) };
 }

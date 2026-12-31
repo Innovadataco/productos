@@ -49,6 +49,30 @@ export interface LotePagina {
   readonly cifras: readonly CifrasLeidas[];
 }
 
+export interface CifraSeguidores {
+  /** Día UTC (AAAA-MM-DD). */
+  readonly dia: string;
+  readonly leidaEn: Date;
+  readonly seguidores: number;
+}
+
+/** Los días son UTC (AAAA-MM-DD) y anotan el último intento, saliera bien o no. */
+export interface EstadoRelectura {
+  /** Hasta qué creación llegó la relectura a la hora. */
+  readonly horaHasta: Date | null;
+  readonly dia: string | null;
+  readonly seguidoresDia: string | null;
+}
+
+/** Solo cambia lo que trae. */
+export interface LoteRelectura {
+  readonly cifras?: readonly CifrasLeidas[];
+  readonly horaHasta?: Date;
+  readonly dia?: string;
+  readonly seguidoresDia?: string;
+  readonly seguidores?: CifraSeguidores;
+}
+
 export class ErrorTurnoPerdido extends ErrorMostrable {
   constructor() {
     super("Otro proceso tomó el turno de lectura; no se guardó.");
@@ -77,4 +101,12 @@ export interface Almacen {
    * un borrado que entró después de `consultar` manda. Las cifras solo entran si la publicación queda guardada.
    */
   guardarPagina(turnoId: string, lote: LotePagina): Promise<void>;
+  leerRelectura(): Promise<EstadoRelectura>;
+  /** Cuándo se crearon las publicaciones propias guardadas desde esa fecha, incluida. */
+  fechasDePropias(desde: Date): Promise<readonly Date[]>;
+  /**
+   * Con el turno, como `guardarPagina`: todo o nada y lo renueva. No crea publicaciones ni toca las fuentes:
+   * las cifras de lo que no está guardado se descartan. De seguidores hay una fila por día y la primera manda.
+   */
+  guardarRelectura(turnoId: string, lote: LoteRelectura): Promise<void>;
 }

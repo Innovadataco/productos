@@ -19,6 +19,10 @@ export const TOKEN = "token-inventado-secreto";
 export const SENUELO = "señuelo inventado";
 const CLIENTE = "11111111-1111-4111-8111-111111111111";
 
+// Las pruebas de las fuentes miran sus peticiones: las relecturas las enciende quien las prueba.
+const SIN_RELECTURAS = { relecturaPropiasDias: 0, relecturaHoraAtrasMaxHoras: 0 };
+export const CON_RELECTURAS = { relecturaPropiasDias: 8, relecturaHoraAtrasMaxHoras: 24 };
+
 export interface Opciones extends OpcionesMontaje {
   readonly datos?: Partial<Cronologias>;
   readonly dueno?: boolean;
@@ -73,7 +77,7 @@ export function montarCliente(o: Opciones = {}) {
     permiso: permiso.pieza,
     ciclo: { ...ciclo.deps, registro },
     cifrador,
-    ajustes: { ...AJUSTES, ...o.lectura },
+    ajustes: { ...AJUSTES, ...SIN_RELECTURAS, ...o.lectura },
     x: { dependencias: dependencias(x.fetch, { ahora: ciclo.ahora }).d },
     nuevoId: randomUUID,
   });

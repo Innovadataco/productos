@@ -1,6 +1,6 @@
 /** De una página de X a lo que se guarda: solo lo nuevo, ya cifrado, y las cifras de lo propio. */
 import type { PublicacionX } from "@/x/esquema";
-import type { Almacen, LotePagina, PublicacionNueva } from "./almacen";
+import type { Almacen, CifrasLeidas, LotePagina, PublicacionNueva } from "./almacen";
 import type { CifradorDeCliente } from "./cifrar-publicacion";
 import { filtrarPublicacion } from "./filtrar";
 import type { AjustesLectura, Fuente } from "./tipos";
@@ -31,21 +31,31 @@ function preparar(d: DepsLote, c: Contexto, p: PublicacionX, huella: Buffer): re
   return [{ fila, terceros: f.terceros, huella, huellaVenceEn: f.huellaVenceEn }];
 }
 
+/** Solo las de la cuenta propia, una por id. El almacén descarta las de lo que no está guardado. */
+export function cifrasPropias(
+  publicaciones: readonly PublicacionX[],
+  cuentaId: string,
+  leidaEn: Date,
+): readonly CifrasLeidas[] {
+  return unaPorId(publicaciones).flatMap((p) =>
+    p.cifras && p.autorId === cuentaId ? [{ xId: p.id, leidaEn, cifras: p.cifras }] : [],
+  );
+}
+
+/** X puede repetir un id dentro de una página. */
+const unaPorId = (publicaciones: readonly PublicacionX[]): readonly PublicacionX[] => [
+  ...new Map(publicaciones.map((p) => [p.id, p])).values(),
+];
+
 export async function armarLote(
   d: DepsLote,
   c: Contexto,
   publicaciones: readonly PublicacionX[],
 ): Promise<Omit<LotePagina, "estado">> {
-  // X puede repetir un id dentro de una página.
-  const unicas = [...new Map(publicaciones.map((p) => [p.id, p])).values()];
-  const leidas = unicas.map((p) => ({ p, huella: d.cifrador.huella(p.id) }));
+  const leidas = unaPorId(publicaciones).map((p) => ({ p, huella: d.cifrador.huella(p.id) }));
   const { presentes, conHuella } = await d.almacen.consultar(leidas.map(({ p, huella }) => ({ xId: p.id, huella })));
   const nuevas = leidas
     .filter(({ p }) => !presentes.has(p.id) && !conHuella.has(p.id))
     .flatMap(({ p, huella }) => preparar(d, c, p, huella));
-  // Solo las de la cuenta propia. El almacén descarta las de lo que no queda guardado.
-  const cifras = unicas.flatMap((p) =>
-    p.cifras && p.autorId === c.cuentaId ? [{ xId: p.id, leidaEn: c.ahora, cifras: p.cifras }] : [],
-  );
-  return { nuevas, cifras };
+  return { nuevas, cifras: cifrasPropias(publicaciones, c.cuentaId, c.ahora) };
 }
