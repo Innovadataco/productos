@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 /**
  * Cabeceras de seguridad en TODAS las rutas. Copia de las de 008 (008-2026-INVERSIONES/next.config.ts), sin sus
- * redirecciones: no hay pantallas retiradas en 010. La CSP con nonce llega con el login (PR 3 de la fase A).
+ * redirecciones: no hay pantallas retiradas en 010. La CSP, con un nonce por pedido, la pone src/proxy.ts.
  */
 const CABECERAS_DE_SEGURIDAD = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -48,8 +48,13 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `next dev` no escribe instrucciones para agentes de IA en AGENTS.md (ese archivo tiene dueño).
   agentRules: false,
-  // Sin caché en disco de Turbopack en `next dev`: puede recargar sin fin (https://github.com/vercel/next.js/issues/100267).
-  experimental: { turbopackFileSystemCacheForDev: false },
+  experimental: {
+    // Sin caché en disco de Turbopack en `next dev`: puede recargar sin fin (https://github.com/vercel/next.js/issues/100267).
+    turbopackFileSystemCacheForDev: false,
+    // Por haber proxy, Next guarda en memoria el cuerpo de cada pedido antes de pasarlo a la ruta, hasta 10 MB si no se
+    // le dice otra cosa. Del trozo que pasa del tope en adelante lo descarta: a la ruta le puede llegar un cuerpo corto.
+    proxyClientMaxBodySize: "64kb",
+  },
   async headers() {
     return [{ source: "/:path*", headers: CABECERAS_DE_SEGURIDAD }];
   },
