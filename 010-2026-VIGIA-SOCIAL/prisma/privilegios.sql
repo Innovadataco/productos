@@ -34,7 +34,8 @@ GRANT INSERT (cliente_id, actor_id, accion, detalle) ON TABLE auditoria TO vs010
 GRANT SELECT ON TABLE auditoria TO vs010_app;
 
 -- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Abrir es solo del ingreso, y la app,
--- con la huella que le presentan, valida, elige el cliente y cierra. `vs010_sesion_tomar` y `vs010_cliente_admitido` son internas.
+-- con la huella que le presentan, valida, elige el cliente y cierra. `vs010_sesion_viva`, `vs010_sesion_tomar`
+-- y `vs010_cliente_admitido` son internas.
 GRANT EXECUTE ON FUNCTION vs010_sesion_abrir(uuid, bytea, integer, integer) TO vs010_ingreso;
 GRANT EXECUTE ON FUNCTION vs010_sesion_validar(bytea) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_cerrar(bytea) TO vs010_app;

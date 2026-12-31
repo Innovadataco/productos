@@ -139,17 +139,40 @@ function verificadorScram(clave) {
 }
 
 /**
+ * Borra los ajustes persistentes de cada rol, los del servidor y los puestos por base (`IN DATABASE`): un rol puede
+ * dejarse los suyos (un plazo en cero, otro nivel de aislamiento) y `ALTER ROLE … RESET ALL` no toca los de una base.
+ */
+function borrarAjustes(rol) {
+  return [
+    `ALTER ROLE ${rol} RESET ALL`,
+    `DO $$
+    DECLARE fila record;
+    BEGIN
+      FOR fila IN SELECT d.datname FROM pg_db_role_setting s
+        JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase
+        WHERE r.rolname = '${rol}' LOOP
+        EXECUTE format('ALTER ROLE ${rol} IN DATABASE %I RESET ALL', fila.datname);
+      END LOOP;
+    END $$`,
+  ];
+}
+
+/**
  * Quita todas las membresías de los roles de 010, en los dos sentidos: con una heredada de otra corrida o puesta a mano,
  * el ingreso podría hacer `SET ROLE vs010_app`. PostgreSQL 16 anota quién concedió cada una, y solo se revoca
  * nombrándolo; CASCADE arrastra lo que se concedió con su ADMIN OPTION. `%I` escapa los nombres. Si algo queda, falla.
  */
-function revocarMembresias(roles) {
+function membresiasDe(roles) {
   const lista = roles.map((rol) => `'${rol}'`).join(", ");
-  const propias = `FROM pg_auth_members a
+  return `FROM pg_auth_members a
       JOIN pg_roles r ON r.oid = a.roleid
       JOIN pg_roles m ON m.oid = a.member
       LEFT JOIN pg_roles g ON g.oid = a.grantor
     WHERE r.rolname IN (${lista}) OR m.rolname IN (${lista})`;
+}
+
+function revocarMembresias(roles) {
+  const propias = membresiasDe(roles);
   return `DO $$
   DECLARE fila record;
   BEGIN
@@ -162,11 +185,22 @@ function revocarMembresias(roles) {
   END $$`;
 }
 
-async function comoSuperusuario(url, sentencias) {
+/** Antes de revocar se dice qué se va a quitar: Prisma no deja ver los avisos (NOTICE) del servidor. */
+async function avisarMembresias(db, roles) {
+  const filas = await db.$queryRawUnsafe(
+    `SELECT r.rolname::text AS rol, m.rolname::text AS miembro ${membresiasDe(roles)} ORDER BY 1, 2`,
+  );
+  for (const { rol, miembro } of filas) console.warn(`Se revoca la membresía: ${rol} de ${miembro}.`);
+}
+
+async function comoSuperusuario(url, pasos) {
   const { PrismaClient } = await import("@prisma/client");
   const db = new PrismaClient({ datasourceUrl: url });
   try {
-    for (const sentencia of sentencias) await db.$executeRawUnsafe(sentencia);
+    for (const paso of pasos) {
+      if (typeof paso === "function") await paso(db);
+      else await db.$executeRawUnsafe(paso);
+    }
   } finally {
     await db.$disconnect();
   }
@@ -190,11 +224,14 @@ export async function prepararBase({ url, nombre, claves }) {
     `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${rol}') THEN CREATE ROLE ${rol}; END IF; END $$`,
     // Siempre, también si ya existía: un rol heredado de otra corrida no conserva atributos de más.
     `ALTER ROLE ${rol} WITH ${ATRIBUTOS} PASSWORD '${verificadorScram(claves.get(rol))}'`,
+    ...borrarAjustes(rol),
     ...Object.entries(plazosDeRol).map(([parametro, valor]) => `ALTER ROLE ${rol} SET ${parametro} = '${valor}'`),
   ]);
+  const nombres = ROLES.map(({ rol }) => rol);
   await comoSuperusuario(urlCon(url), [
     ...crearRoles,
-    revocarMembresias(ROLES.map(({ rol }) => rol)),
+    (db) => avisarMembresias(db, nombres),
+    revocarMembresias(nombres),
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
     `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
   ]);

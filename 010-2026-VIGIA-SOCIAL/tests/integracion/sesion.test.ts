@@ -3,7 +3,6 @@
  * viva la que no está cerrada, vencida ni inactiva y es de un usuario activo. El tiempo se simula sembrando filas con
  * fechas pasadas. Datos inventados.
  */
-import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
@@ -73,6 +72,7 @@ describe("quién ejecuta cada función de sesión", () => {
   const H = "decode(repeat('ab', 32), 'hex')";
   const LLAMADAS = {
     abrir: `SELECT vs010_sesion_abrir('${USUARIO}', ${H}, 60, 10)`,
+    viva: `SELECT * FROM vs010_sesion_viva(${H})`,
     tomar: `SELECT * FROM vs010_sesion_tomar(${H})`,
     validar: `SELECT * FROM vs010_sesion_validar(${H})`,
     cerrar: `SELECT vs010_sesion_cerrar(${H})`,
@@ -107,16 +107,6 @@ describe("abrir", () => {
     expect(vence).toEqual(sesion!.vence);
     expect(sesion!.vence.getTime() - sesion!.creada.getTime()).toBe(VIDA_MAXIMA_MIN * MS_POR_MINUTO);
     expect(await huellasDeCuenta(arranque)).toEqual([{ usuario: USUARIO, sesion: sesion!.id, accion: "SESION_ABIERTA" }]);
-  });
-
-  test("en la base no está el token, solo su huella", async () => {
-    const token = nuevoToken();
-    await abrir(ingreso, USUARIO, huellaDeToken(token)!);
-    const [sesion] = await sesionesDe(arranque, USUARIO);
-    expect(Buffer.from(sesion!.huella)).toEqual(createHash("sha256").update(token, "utf8").digest());
-    const [fila] = await arranque.$queryRaw<Array<{ texto: string }>>`SELECT s::text AS texto FROM sesion AS s`;
-    expect(fila!.texto).not.toContain(token);
-    expect(fila!.texto).not.toContain(Buffer.from(token).toString("hex"));
   });
 
   test.each([

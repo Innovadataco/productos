@@ -129,6 +129,7 @@ model Sesion {
   cliente Cliente? @relation(fields: [clienteActivo], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([usuarioId])
+  @@index([clienteActivo])
   @@map("sesion")
 }
 

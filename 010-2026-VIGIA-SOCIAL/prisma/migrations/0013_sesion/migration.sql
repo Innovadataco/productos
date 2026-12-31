@@ -26,6 +26,7 @@ CREATE TABLE sesion (
 );
 CREATE UNIQUE INDEX sesion_huella_key ON sesion (huella);
 CREATE INDEX sesion_usuario_id_idx ON sesion (usuario_id);
+CREATE INDEX sesion_cliente_activo_idx ON sesion (cliente_activo);
 
 -- Los topes se ponen al crear: después nadie los mueve, ni el dueño ni el superusuario.
 CREATE FUNCTION vs010_sesion_sin_alargar() RETURNS trigger
@@ -69,12 +70,17 @@ CREATE TRIGGER auditoria_cuenta_sin_cambios BEFORE UPDATE OR DELETE ON auditoria
 CREATE TRIGGER auditoria_cuenta_sin_vaciado BEFORE TRUNCATE ON auditoria_cuenta
   FOR EACH STATEMENT EXECUTE FUNCTION vs010_solo_insercion();
 
--- Al pasar un usuario a baja se cierran sus sesiones, venga de donde venga el cambio: al reactivarlo no reviven.
+-- Al pasar un usuario a baja se cierran sus sesiones, venga de donde venga el cambio: al reactivarlo no reviven. Solo en
+-- READ COMMITTED: en otro nivel la foto es la del inicio y una sesión recién abierta podría quedar sin cerrar.
 CREATE FUNCTION vs010_usuario_baja_cierra() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'la baja de un usuario solo se hace en READ COMMITTED: en otro nivel podría no ver una sesión recién abierta'
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
   UPDATE public.sesion AS s SET cerrada_en = pg_catalog.clock_timestamp()
   WHERE s.usuario_id = NEW.id AND s.cerrada_en IS NULL AND s.vence_en > pg_catalog.clock_timestamp();
   IF FOUND THEN

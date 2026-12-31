@@ -2,7 +2,7 @@
  * Las tablas `sesion` y `auditoria_cuenta`: los topes los pone la base, una sesión no se alarga ni se reabre, la baja
  * de un usuario las cierra y ningún rol de servicio las toca. Con los roles reales y datos inventados.
  */
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
 import { problemasDeInmutabilidad } from "./apoyo/inmutabilidad";
@@ -79,24 +79,26 @@ describe("topes de una sesión", () => {
   });
 });
 
+/** Todo lo que alargaría o reabriría una sesión. */
+const PROHIBIDOS = [
+  "id = gen_random_uuid()",
+  `usuario_id = '${OTRO}'`,
+  "creada_en = creada_en + interval '1 minute'",
+  "vence_en = vence_en + interval '1 minute'",
+  "vence_en = vence_en - interval '1 minute'",
+  "inactividad_min = inactividad_min - 1",
+  "cerrada_en = NULL",
+  "ultimo_uso = ultimo_uso - interval '1 second'",
+];
+
 /** Como el dueño de la tabla y como el superusuario: el disparador no distingue. */
 async function problemasDeAlargar(db: PrismaClient, mutaciones: string[] = []): Promise<string[]> {
-  const prohibidos = [
-    "id = gen_random_uuid()",
-    `usuario_id = '${OTRO}'`,
-    "creada_en = creada_en + interval '1 minute'",
-    "vence_en = vence_en + interval '1 minute'",
-    "vence_en = vence_en - interval '1 minute'",
-    "inactividad_min = inactividad_min - 1",
-    "cerrada_en = NULL",
-    "ultimo_uso = ultimo_uso - interval '1 second'",
-  ];
   return sinDejarRastro(db, mutaciones, async (tx) => {
     await sembrarSesion(tx, { usuario: USUARIO, creadaHace: 10, usoHace: 5, cerrada: true });
     const problemas: string[] = [];
     for (const rol of ["vs010_migrador", "superusuario"] as const) {
       if (rol !== "superusuario") await pasarARol(tx, rol);
-      for (const cambio of prohibidos) {
+      for (const cambio of PROHIBIDOS) {
         const { error } = await intentar(tx, `UPDATE sesion SET ${cambio}`);
         if (!/no se alarga ni se reabre/.test(error)) problemas.push(`${rol}: ${cambio}`);
       }
@@ -109,6 +111,13 @@ async function problemasDeAlargar(db: PrismaClient, mutaciones: string[] = []): 
 describe("una sesión no se alarga ni se reabre", () => {
   test("ni el dueño ni el superusuario cambian lo que la limita", async () => {
     expect(await problemasDeAlargar(arranque)).toEqual([]);
+  });
+
+  test("mutación: sin el disparador, todo eso se puede y la revisión lo ve", async () => {
+    const problemas = await problemasDeAlargar(arranque, ["ALTER TABLE sesion DISABLE TRIGGER sesion_sin_alargar"]);
+    expect(problemas).toEqual(
+      ["vs010_migrador", "superusuario"].flatMap((rol) => PROHIBIDOS.map((cambio) => `${rol}: ${cambio}`)),
+    );
   });
 
   test("lo que sí cambia: la huella, el cliente activo, el último uso y el cierre", async () => {
@@ -157,6 +166,36 @@ describe("la baja de un usuario cierra sus sesiones", () => {
     await sembrarSesion(migrador, { usuario: USUARIO });
     await migrador.$executeRawUnsafe(`UPDATE usuario SET estado = 'activo' WHERE id = '${USUARIO}'`);
     expect(await cerradas(USUARIO)).toEqual([false]);
+  });
+});
+
+describe("la baja de un usuario solo va en READ COMMITTED", () => {
+  // En otro nivel la foto es la del inicio: podría no ver una sesión recién abierta, que reviviría al reactivar.
+  test.each([
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+    Prisma.TransactionIsolationLevel.Serializable,
+  ])("en %s se rechaza, con su motivo, y no cambia nada", async (isolationLevel) => {
+    await sembrarSesion(migrador, { usuario: USUARIO });
+    const pedido = migrador.$transaction(
+      (tx) => tx.$executeRawUnsafe(`UPDATE usuario SET estado = 'baja' WHERE id = '${USUARIO}'`),
+      { isolationLevel },
+    );
+    await expect(pedido).rejects.toThrow(/la baja de un usuario solo se hace en READ COMMITTED/);
+    await expect(arranque.usuario.findUniqueOrThrow({ where: { id: USUARIO } })).resolves.toMatchObject({ estado: "activo" });
+    expect((await sesionesDe(arranque, USUARIO)).map((s) => s.cerrada)).toEqual([null]);
+  });
+});
+
+describe("índices de sesion", () => {
+  test("son estos: también el de cliente_activo, para no recorrer la tabla al mirar un cliente", async () => {
+    const filas = await arranque.$queryRaw<Array<{ nombre: string }>>`
+      SELECT indexname::text AS nombre FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'sesion'`;
+    expect(filas.map((f) => f.nombre).sort()).toEqual([
+      "sesion_cliente_activo_idx",
+      "sesion_huella_key",
+      "sesion_pkey",
+      "sesion_usuario_id_idx",
+    ]);
   });
 });
 

@@ -76,8 +76,9 @@ const FUNCIONES_DEFINER = [
   "vs010_sesion_cerrar(p_huella bytea) -> boolean | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_sesion_fijar_cliente(p_huella bytea, p_huella_nueva bytea, p_cliente uuid) -> boolean | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_sesion_sin_alargar() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
-  "vs010_sesion_tomar(p_huella bytea) -> TABLE(sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamp with time zone, usada_el timestamp with time zone, inactiva boolean) | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_tomar(p_huella bytea) -> TABLE(sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamp with time zone, inactiva boolean) | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_sesion_validar(p_huella bytea) -> TABLE(motivo text, usuario uuid, cliente uuid, vence timestamp with time zone) | vs010_migrador | search_path=pg_catalog, pg_temp",
+  "vs010_sesion_viva(p_huella bytea) -> TABLE(sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamp with time zone, inactiva boolean) | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_usuario_baja_cierra() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
 
@@ -142,14 +143,15 @@ const HUELLAS: string[] = [
   "vs010_llave_sin_revivir | f50-769-bb8-f72-f8d-f95-da0-d23-63b-3e7-5d",
   "vs010_parametro_version | 688-e3b-5ef-810-3d1-5bf-c12-af6-b8a-775-c7",
   "vs010_sesion_abrir | 1d5-fd5-51a-b05-53f-c41-57f-bc3-4f6-5be-00",
-  "vs010_sesion_cerrar | 4a4-18f-5e5-20e-8ad-3ae-d6e-a6b-093-bd8-6a",
-  "vs010_sesion_fijar_cliente | c26-d27-6aa-af5-341-2a1-301-20f-e5d-656-93",
+  "vs010_sesion_cerrar | 7dc-041-adb-c5b-f50-ec1-8e9-d9b-8af-899-c8",
+  "vs010_sesion_fijar_cliente | 83a-41c-d0e-793-e22-ff1-dd2-6ef-918-b9a-5a",
   "vs010_sesion_sin_alargar | c1e-9d1-6ae-f3a-6e3-cb0-155-1fd-7c2-752-63",
-  "vs010_sesion_tomar | ff1-fc8-449-260-390-a45-f9b-2d2-23d-cb5-f9",
-  "vs010_sesion_validar | 221-a15-61b-aee-56d-1a6-27a-527-889-22c-06",
+  "vs010_sesion_tomar | fe6-8d7-76e-f77-58d-94d-cfa-fd8-f2f-dd4-b1",
+  "vs010_sesion_validar | 054-df3-e1a-75b-25c-fbc-638-205-651-02e-a3",
+  "vs010_sesion_viva | dc6-f28-f57-b6b-e36-e8b-c81-06c-bd4-09f-62",
   "vs010_solo_insercion | c5f-abf-9a1-baf-69f-53b-be6-92f-069-6ae-ab",
   "vs010_usuario_actual | afa-d33-d21-8a9-026-ecd-43d-a5d-dfa-9e6-24",
-  "vs010_usuario_baja_cierra | 82b-641-8dc-167-cd3-f2f-166-271-64d-527-62",
+  "vs010_usuario_baja_cierra | f30-b18-231-847-b75-f55-676-d13-fc8-741-74",
 ];
 
 let arranque: PrismaClient;

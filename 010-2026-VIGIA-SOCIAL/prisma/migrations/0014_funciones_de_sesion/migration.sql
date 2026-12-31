@@ -43,26 +43,41 @@ $$;
 REVOKE ALL ON FUNCTION vs010_sesion_abrir(uuid, bytea, integer, integer) FROM PUBLIC;
 
 -- Interna: nadie la ejecuta. Es la única definición de sesión viva. Devuelve 0 filas si no existe, está cerrada o
--- vencida, o su usuario no está activo; `inactiva` dice si, además de eso, pasó su plazo sin uso. Bloquea la fila: de
--- dos cambios con la misma huella, el segundo espera y ya no la encuentra.
-CREATE FUNCTION vs010_sesion_tomar(p_huella bytea)
-  RETURNS TABLE (sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamptz, usada_el timestamptz, inactiva boolean)
-  LANGUAGE sql VOLATILE SECURITY DEFINER
+-- vencida, o su usuario no está activo; `inactiva` dice si, además de eso, pasó su plazo sin uso. No toma candado.
+CREATE FUNCTION vs010_sesion_viva(p_huella bytea)
+  RETURNS TABLE (sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamptz, inactiva boolean)
+  LANGUAGE sql STABLE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
-    SELECT s.id, s.usuario_id, s.cliente_activo, s.vence_en, s.ultimo_uso,
+    SELECT s.id, s.usuario_id, s.cliente_activo, s.vence_en,
            s.ultimo_uso + pg_catalog.make_interval(mins => s.inactividad_min) <= pg_catalog.clock_timestamp()
     FROM public.sesion AS s
     WHERE s.huella = p_huella
       AND s.cerrada_en IS NULL
       AND s.vence_en > pg_catalog.clock_timestamp()
       AND EXISTS (SELECT 1 FROM public.usuario AS u WHERE u.id = s.usuario_id AND u.estado = 'activo')
-    FOR NO KEY UPDATE OF s
   $$;
+REVOKE ALL ON FUNCTION vs010_sesion_viva(bytea) FROM PUBLIC;
+
+-- Interna: la viva, para cambiarla. Primero bloquea la fila por su huella y DESPUÉS la evalúa, en una sentencia nueva:
+-- así ve lo que confirmó la transacción a la que esperó (un cierre, una rotación o la baja de su usuario).
+CREATE FUNCTION vs010_sesion_tomar(p_huella bytea)
+  RETURNS TABLE (sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamptz, inactiva boolean)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  PERFORM 1 FROM public.sesion AS s WHERE s.huella = p_huella FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  RETURN QUERY SELECT * FROM public.vs010_sesion_viva(p_huella);
+END
+$$;
 REVOKE ALL ON FUNCTION vs010_sesion_tomar(bytea) FROM PUBLIC;
 
 -- Viva: una fila con `motivo` nulo. Solo falla la inactividad: una fila con el motivo y nada más, sin renovarla. Lo
--- demás: 0 filas, sin decir por qué.
+-- demás: 0 filas, sin decir por qué. No bloquea la sesión: solo escribe cuando toca renovar el último uso.
 CREATE FUNCTION vs010_sesion_validar(p_huella bytea)
   RETURNS TABLE (motivo text, usuario uuid, cliente uuid, vence timestamptz)
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -71,7 +86,17 @@ CREATE FUNCTION vs010_sesion_validar(p_huella bytea)
 DECLARE
   viva record;
 BEGIN
-  SELECT * INTO viva FROM public.vs010_sesion_tomar(p_huella);
+  -- Como mucho una escritura por minuto. Con un tope de un minuto, a la mitad: si no, moriría una sesión en uso.
+  -- Va antes de la lectura: si otra transacción está cambiando la fila, espera y la condición se vuelve a mirar sobre
+  -- lo que quedó (una cerrada o con otra huella no se toca), y la lectura de abajo ya lo ve.
+  UPDATE public.sesion AS s SET ultimo_uso = pg_catalog.clock_timestamp()
+  WHERE s.huella = p_huella
+    AND s.cerrada_en IS NULL
+    AND s.ultimo_uso <= pg_catalog.clock_timestamp()
+        - LEAST(interval '1 minute', pg_catalog.make_interval(mins => s.inactividad_min) / 2)
+    AND EXISTS (SELECT 1 FROM public.vs010_sesion_viva(p_huella) AS v WHERE NOT v.inactiva);
+
+  SELECT * INTO viva FROM public.vs010_sesion_viva(p_huella);
   IF NOT FOUND THEN
     RETURN;
   END IF;
@@ -80,11 +105,6 @@ BEGIN
     RETURN NEXT;
     RETURN;
   END IF;
-  -- Como mucho una escritura por minuto. Con un tope de un minuto, a la mitad: si no, moriría una sesión en uso.
-  UPDATE public.sesion AS s SET ultimo_uso = pg_catalog.clock_timestamp()
-  WHERE s.id = viva.sesion
-    AND s.ultimo_uso <= pg_catalog.clock_timestamp()
-        - LEAST(interval '1 minute', pg_catalog.make_interval(mins => s.inactividad_min) / 2);
   usuario := viva.de_usuario;
   vence := viva.vence_el;
   IF public.vs010_cliente_admitido(viva.de_usuario, viva.en_cliente) THEN
@@ -101,12 +121,17 @@ CREATE FUNCTION vs010_sesion_cerrar(p_huella bytea) RETURNS boolean
   AS $$
 DECLARE
   viva record;
+  v_filas bigint;
 BEGIN
   SELECT * INTO viva FROM public.vs010_sesion_tomar(p_huella);
   IF NOT FOUND OR viva.inactiva THEN
     RETURN false;
   END IF;
   UPDATE public.sesion AS s SET cerrada_en = pg_catalog.clock_timestamp() WHERE s.id = viva.sesion;
+  GET DIAGNOSTICS v_filas = ROW_COUNT;
+  IF v_filas <> 1 THEN
+    RAISE EXCEPTION 'no cambió exactamente una sesión';
+  END IF;
   INSERT INTO public.auditoria_cuenta (usuario_id, sesion_id, accion)
   VALUES (viva.de_usuario, viva.sesion, 'SESION_CERRADA');
   RETURN true;
@@ -123,16 +148,26 @@ CREATE FUNCTION vs010_sesion_fijar_cliente(p_huella bytea, p_huella_nueva bytea,
   AS $$
 DECLARE
   viva record;
+  v_filas bigint;
 BEGIN
   SELECT * INTO viva FROM public.vs010_sesion_tomar(p_huella);
   IF NOT FOUND OR viva.inactiva THEN
     RETURN false;
   END IF;
-  IF p_huella_nueva IS NULL OR p_huella_nueva = p_huella
-     OR NOT public.vs010_cliente_admitido(viva.de_usuario, p_cliente) THEN
+  IF p_huella_nueva IS NULL OR p_huella_nueva = p_huella THEN
+    RETURN false;
+  END IF;
+  -- FOR SHARE choca con el UPDATE de la baja del cliente: o la baja espera y queda después de la entrada, o esta espera
+  -- y ve al cliente de baja. La llave foránea sola (FOR KEY SHARE) no la frena. Sin interbloqueo: la baja no toca `sesion`.
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = p_cliente FOR SHARE;
+  IF NOT public.vs010_cliente_admitido(viva.de_usuario, p_cliente) THEN
     RETURN false;
   END IF;
   UPDATE public.sesion AS s SET huella = p_huella_nueva, cliente_activo = p_cliente WHERE s.id = viva.sesion;
+  GET DIAGNOSTICS v_filas = ROW_COUNT;
+  IF v_filas <> 1 THEN
+    RAISE EXCEPTION 'no cambió exactamente una sesión';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.administrador_idc AS a WHERE a.usuario_id = viva.de_usuario) THEN
     INSERT INTO public.auditoria (cliente_id, actor_id, accion) VALUES (p_cliente, viva.de_usuario, 'ENTRADA_ADMIN');
   END IF;
