@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Prepara una base de 010: crea o actualiza los cuatro roles (sin ninguna membresía), hace a vs010_migrador dueño de la base y de public, migra
-// como él y aplica prisma/privilegios.sql. No borra nada y se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
+// como él y aplica prisma/privilegios.sql. No borra datos, pero sí las membresías y los ajustes persistentes de los roles y los
+// de la base destino. Se puede repetir. Lo usan desarrollo (`npm run db:preparar`),
 // la integración (scripts/integracion.mjs) y, en la fase F, producción.
 // VIGIA_URL_PREPARAR: superusuario de arranque + base destino (por omisión, vigia_dev del compose).
 // VIGIA_CLAVE_MIGRADOR, VIGIA_CLAVE_APP, VIGIA_CLAVE_AGENTE, VIGIA_CLAVE_INGRESO: obligatorias, salvo en local con la
@@ -185,12 +186,18 @@ function revocarMembresias(roles) {
   END $$`;
 }
 
+/** Un rol ajeno no se nombra: puede decir de quién es el servidor. */
+export function avisoDeMembresia({ rol, miembro }) {
+  const nombrar = (nombre) => (ROLES.some((r) => r.rol === nombre) ? nombre : "otro rol");
+  return `Se revoca la membresía: ${nombrar(rol)} de ${nombrar(miembro)}.`;
+}
+
 /** Antes de revocar se dice qué se va a quitar: Prisma no deja ver los avisos (NOTICE) del servidor. */
 async function avisarMembresias(db, roles) {
   const filas = await db.$queryRawUnsafe(
     `SELECT r.rolname::text AS rol, m.rolname::text AS miembro ${membresiasDe(roles)} ORDER BY 1, 2`,
   );
-  for (const { rol, miembro } of filas) console.warn(`Se revoca la membresía: ${rol} de ${miembro}.`);
+  for (const fila of filas) console.warn(avisoDeMembresia(fila));
 }
 
 async function comoSuperusuario(url, pasos) {
@@ -232,6 +239,8 @@ export async function prepararBase({ url, nombre, claves }) {
     ...crearRoles,
     (db) => avisarMembresias(db, nombres),
     revocarMembresias(nombres),
+    // Los puestos a la base para todos los roles: su dueño, el migrador, puede dejarlos.
+    `ALTER DATABASE "${nombre}" RESET ALL`,
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
     `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
   ]);

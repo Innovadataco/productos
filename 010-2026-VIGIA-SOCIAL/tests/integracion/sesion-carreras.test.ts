@@ -183,7 +183,7 @@ describe("cerrar y elegir cliente evalúan después de bloquear", () => {
     await app.$transaction(async (tx) => {
       expect(await cerrar(tx, huella)).toBe(true);
       segundo = desenlace(cerrar(otraApp, huella));
-      await hastaBloqueadaOTerminada(arranque, "vs010_app", segundo);
+      expect(await hastaBloqueadaOTerminada(arranque, "vs010_app", segundo)).toBe("bloqueada");
     });
     expect(await segundo).toEqual({ valor: false, error: "" });
     expect(await cuentas()).toEqual(["SESION_CERRADA"]);
@@ -195,7 +195,7 @@ describe("cerrar y elegir cliente evalúan después de bloquear", () => {
     await migrador.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(`UPDATE usuario SET estado = 'baja' WHERE id = '${ADMIN}'`);
       pedido = desenlace(fijar(otraApp, huella, huellaAlAzar(), CLIENTE));
-      await hastaBloqueadaOTerminada(arranque, "vs010_app", pedido);
+      expect(await hastaBloqueadaOTerminada(arranque, "vs010_app", pedido)).toBe("bloqueada");
     });
     expect(await pedido).toEqual({ valor: false, error: "" });
     expect(await acciones()).toEqual([]);

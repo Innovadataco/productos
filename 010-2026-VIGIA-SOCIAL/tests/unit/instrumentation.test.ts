@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 import { comprobarBaseAlArrancar } from "@/db/arranque";
+import { ErrorMostrable } from "@/errores";
 import { register } from "@/instrumentation";
 
 vi.mock("@/db/arranque", () => ({ comprobarBaseAlArrancar: vi.fn() }));
@@ -42,12 +43,21 @@ describe("register (arranque del servidor web)", () => {
 
   // Con solo lanzar, `next start` queda atendiendo y responde 500.
   test("si la comprobación falla, termina el proceso con código 1 y dice el motivo", async () => {
-    comprobar.mockRejectedValue(new Error("rol equivocado (inventado)"));
+    comprobar.mockRejectedValue(new ErrorMostrable("rol equivocado (inventado)"));
 
     await register();
 
     expect(terminar.mock.calls).toEqual([[1]]);
     expect(escrito()).toContain("La web no arranca: rol equivocado (inventado)");
+  });
+
+  test("de un error ajeno dice la clase y no su mensaje, que puede traer la URL y la clave", async () => {
+    comprobar.mockRejectedValue(new TypeError("postgresql://rol:clave-inventada@base.example/x"));
+
+    await register();
+
+    expect(terminar.mock.calls).toEqual([[1]]);
+    expect(escrito()).toBe("La web no arranca: error no previsto (TypeError)\n");
   });
 
   test("si lo que se lanza no es un Error, termina igual y no lo vuelca", async () => {
@@ -94,7 +104,8 @@ describe("register (arranque del servidor web)", () => {
       await expect((await import("@/instrumentation")).register()).resolves.toBeUndefined();
 
       expect(terminar.mock.calls).toEqual([[1]]);
-      expect(escrito()).toContain("La web no arranca");
+      expect(escrito()).toMatch(/^La web no arranca: error no previsto \(\w+\)\n$/);
+      expect(escrito()).not.toContain("no carga");
     } finally {
       vi.doUnmock("@/arranque-web");
       vi.resetModules();

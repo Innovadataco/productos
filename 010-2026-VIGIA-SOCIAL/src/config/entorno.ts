@@ -2,6 +2,7 @@
  * Configuración de arranque de 010 desde variables de entorno (ADR_004): base de datos (llega en el PR 2) > variable de
  * entorno > valor por omisión documentado aquí. La usan la web y el agente.
  */
+import { ErrorMostrable } from "@/errores";
 
 /** Puerto local de la web (VIGIA_PUERTO). 008 usa 5008 y el mapa de puertos (ADR_002) reserva otros. */
 export const PUERTO_OMISION = 5011;
@@ -29,7 +30,7 @@ function leerPuerto(valor: string | undefined): number {
   if (!valor) return PUERTO_OMISION;
   const puerto = /^\d+$/.test(valor) ? Number(valor) : Number.NaN;
   if (puerto >= 1 && puerto <= PUERTO_MAXIMO) return puerto;
-  throw new Error(`VIGIA_PUERTO inválido: debe ser un entero entre 1 y ${PUERTO_MAXIMO}`);
+  throw new ErrorMostrable(`VIGIA_PUERTO inválido: debe ser un entero entre 1 y ${PUERTO_MAXIMO}`);
 }
 
 function esNivelLog(valor: string): valor is NivelLog {
@@ -39,7 +40,7 @@ function esNivelLog(valor: string): valor is NivelLog {
 function leerNivelLog(valor: string | undefined): NivelLog {
   if (!valor) return NIVEL_LOG_OMISION;
   if (esNivelLog(valor)) return valor;
-  throw new Error(`VIGIA_NIVEL_LOG inválido: debe ser uno de ${NIVELES_LOG.join(", ")}`);
+  throw new ErrorMostrable(`VIGIA_NIVEL_LOG inválido: debe ser uno de ${NIVELES_LOG.join(", ")}`);
 }
 
 /** Lee y valida el entorno. Lanza un error que nombra la variable, sin volcar valores del entorno. */
@@ -62,7 +63,7 @@ function leerMinutos(env: Record<string, string | undefined>, variable: string, 
   if (!valor) return omision;
   const minutos = /^\d+$/.test(valor) ? Number(valor) : Number.NaN;
   if (minutos >= 1 && minutos <= maximo) return minutos;
-  throw new Error(`${variable} inválido: debe ser un entero entre 1 y ${maximo}`);
+  throw new ErrorMostrable(`${variable} inválido: debe ser un entero entre 1 y ${maximo}`);
 }
 
 /** Lee la duración de la sesión; sin inactividad, la menor entre su máximo y la vida. El error nombra la variable y no muestra su valor. */
@@ -75,7 +76,7 @@ export function leerDuracionDeSesion(env: Record<string, string | undefined>): D
     Math.min(SESION_INACTIVIDAD_MAXIMA_MIN, vidaMin),
   );
   if (inactividadMin > vidaMin) {
-    throw new Error("VIGIA_SESION_INACTIVIDAD_MIN inválido: no puede ser mayor que VIGIA_SESION_VIDA_MIN");
+    throw new ErrorMostrable("VIGIA_SESION_INACTIVIDAD_MIN inválido: no puede ser mayor que VIGIA_SESION_VIDA_MIN");
   }
   return Object.freeze({ vidaMin, inactividadMin });
 }

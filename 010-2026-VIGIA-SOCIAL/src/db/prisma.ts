@@ -4,6 +4,7 @@
  * Sin `import "server-only"`: el agente corre fuera de Next, donde ese paquete lanza al importarse.
  */
 import { PrismaClient } from "@prisma/client";
+import { ErrorMostrable } from "@/errores";
 import { codigoEntreParentesis, comprobarRol, RolInesperado, type RolDeBase } from "./comprobar-rol";
 
 /** La app y el agente son procesos distintos y cada uno trae la suya; si trae la de otro rol, falla. */
@@ -32,7 +33,7 @@ async function abrir(rol: RolDeBase): Promise<PrismaClient> {
   const variable = VARIABLE_DE_URL[rol];
   const url = process.env[variable];
   // Ningún mensaje lleva la URL: trae la clave.
-  if (!url) throw new Error(`Falta ${variable}: la base se usa con el rol ${rol}.`);
+  if (!url) throw new ErrorMostrable(`Falta ${variable}: la base se usa con el rol ${rol}.`);
   const db = crear(url, rol);
   try {
     await conectar(db, rol);

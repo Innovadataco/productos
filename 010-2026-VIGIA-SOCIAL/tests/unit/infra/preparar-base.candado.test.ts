@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { motivoNoDesechable } from "../../../scripts/preparar-base.mjs";
+import { avisoDeMembresia, motivoNoDesechable } from "../../../scripts/preparar-base.mjs";
 
 const MS_POR_SEGUNDO = 1e3;
 const SEGUNDOS_POR_CASO = 30;
@@ -206,5 +206,22 @@ describe("URL de ejemplo", () => {
     const texto = readFileSync(fileURLToPath(new URL("../../../.env.example", import.meta.url)), "utf8");
     const linea = new RegExp(`^# DATABASE_URL=(postgresql://${rol}:\\S+)$`, "m").exec(texto);
     expect(new URL(linea![1]!).searchParams.get("connection_limit")).toBe(limite);
+  });
+});
+
+describe("el aviso de las membresías que se revocan", () => {
+  test("entre roles de 010, los nombra", () => {
+    expect(avisoDeMembresia({ rol: "vs010_app", miembro: "vs010_ingreso" })).toBe(
+      "Se revoca la membresía: vs010_app de vs010_ingreso.",
+    );
+  });
+
+  test("un rol ajeno no se nombra: puede decir de quién es el servidor", () => {
+    expect(avisoDeMembresia({ rol: "vs010_app", miembro: "Operación Ficticia" })).toBe(
+      "Se revoca la membresía: vs010_app de otro rol.",
+    );
+    expect(avisoDeMembresia({ rol: "vs010_parecido", miembro: "vs010_app" })).toBe(
+      "Se revoca la membresía: otro rol de vs010_app.",
+    );
   });
 });

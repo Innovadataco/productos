@@ -8,6 +8,7 @@ import { prepararBase, ROLES } from "../../scripts/preparar-base.mjs";
 import { conectar, urlDe, type Rol } from "./apoyo/conexiones";
 
 const PLAZO_MS = 120_000;
+const OTRA_BASE = "vigia_ajena_comprobacion";
 const DE_ROL: Record<string, Rol> = {
   vs010_migrador: "MIGRADOR",
   vs010_app: "APP",
@@ -44,6 +45,12 @@ const ajustes = () =>
     WHERE r.rolname LIKE 'vs010\\_%'
     ORDER BY 1, 2`;
 
+/** Los puestos a la base para todos los roles: el dueño, vs010_migrador, puede dejar ahí otro nivel de aislamiento. */
+const ajustesDeLaBase = (cual = base) =>
+  arranque.$queryRaw<unknown[]>`
+    SELECT s.setconfig FROM pg_db_role_setting AS s JOIN pg_database AS d ON d.oid = s.setdatabase
+    WHERE s.setrole = 0 AND d.datname = ${cual}`;
+
 // Lo único que un rol de 010 tiene que tener: sus tres plazos, para todo el servidor. Se exige el estado exacto y no
 // «como antes»: los ajustes de rol sobreviven a recrear la base, y uno heredado pasaría por limpio.
 const soloPlazos = (rol: string, sentencia: string, candado: string, quieta: string) => ({
@@ -69,6 +76,7 @@ async function quitarLoSembrado(): Promise<void> {
     `ALTER ROLE vs010_app IN DATABASE "${base}" RESET ALL`,
     `ALTER ROLE vs010_ingreso IN DATABASE "${base}" RESET ALL`,
     "REVOKE vs010_app FROM vs010_ingreso",
+    `ALTER DATABASE "${base}" RESET ALL`,
   ]) {
     await arranque.$executeRawUnsafe(sentencia);
   }
@@ -82,15 +90,35 @@ describe("preparar la base de nuevo", () => {
       await arranque.$executeRawUnsafe(`ALTER ROLE vs010_app IN DATABASE "${base}" SET statement_timeout = '0'`);
       await arranque.$executeRawUnsafe(`ALTER ROLE vs010_ingreso IN DATABASE "${base}" SET work_mem = '1GB'`);
       await arranque.$executeRawUnsafe("GRANT vs010_app TO vs010_ingreso");
+      await arranque.$executeRawUnsafe(`ALTER DATABASE "${base}" SET default_transaction_isolation = 'serializable'`);
       expect(await ajustes()).not.toEqual(LIMPIOS);
+      expect(await ajustesDeLaBase()).toHaveLength(1);
 
       await preparar();
 
       expect(await ajustes()).toEqual(LIMPIOS);
+      expect(await ajustesDeLaBase()).toEqual([]);
       expect(avisos.mock.calls.flat().join("\n")).toContain("vs010_app de vs010_ingreso");
     } finally {
       avisos.mockRestore();
       await quitarLoSembrado();
+    }
+  }, PLAZO_MS);
+
+  test("no toca los ajustes de otra base del mismo servidor", async () => {
+    const borrar = () => arranque.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${OTRA_BASE}`);
+    await borrar();
+    try {
+      await arranque.$executeRawUnsafe(`CREATE DATABASE ${OTRA_BASE}`);
+      await arranque.$executeRawUnsafe(`ALTER DATABASE ${OTRA_BASE} SET default_transaction_isolation = 'serializable'`);
+      const antes = await ajustesDeLaBase(OTRA_BASE);
+      expect(antes).toHaveLength(1);
+
+      await preparar();
+
+      expect(await ajustesDeLaBase(OTRA_BASE)).toEqual(antes);
+    } finally {
+      await borrar();
     }
   }, PLAZO_MS);
 });
