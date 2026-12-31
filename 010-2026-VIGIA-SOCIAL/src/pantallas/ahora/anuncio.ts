@@ -5,11 +5,11 @@ import { anunciar, type Vista } from "./vista";
 /** Lo que ya cierra una frase: no lleva otro punto. */
 const YA_CIERRA = /[.?!\u2026]$/;
 
-/** Con un aviso a la vista, un mensaje nuevo también se oye: nivel, frase y aviso. */
-function conFraseNueva({ etiquetaNivel, aviso, frase }: Vista): string {
-  const cerrada = YA_CIERRA.test(frase) ? frase : `${frase}.`;
-  return [etiquetaNivel && `${etiquetaNivel}.`, cerrada, aviso].filter(Boolean).join(" ");
-}
+const unir = (partes: readonly (string | null | undefined)[]): string =>
+  partes.flatMap((parte) => (parte ? [YA_CIERRA.test(parte) ? parte : `${parte}.`] : [])).join(" ");
+
+/** Por qué falta algo. La hora de la última lectura y las cantidades cambian a cada rato: no se dicen solas. */
+const motivosDe = ({ detalles }: Vista) => detalles.filter(({ motivo }) => motivo).map(({ texto }) => texto);
 
 /**
  * El texto de la región de estado. Solo cambia cuando cambia lo que hay que decir; al cargar va vacío, y actualizar de
@@ -20,18 +20,26 @@ export function useAnuncio(estado: EstadoAhora, vista: Vista) {
   const actualizando = estado.tipo === "cargando" && estado.datos !== undefined;
   // Mientras actualiza, lo que hay que decir sigue siendo el mensaje.
   const actual = anunciar(actualizando ? { ...vista, aviso: null } : vista);
-  const [memoria, setMemoria] = useState({ estado, sabido: actual, frase: vista.frase, pedido: false, texto: "" });
+  const [memoria, setMemoria] = useState({ estado, sabido: actual, frase: vista.frase, respuesta: vista.respuesta?.id, motivos: motivosDe(vista), pedido: false, texto: "" });
   if (memoria.estado !== estado) {
     const { frase } = vista;
+    const respuesta = vista.respuesta?.id;
+    const contesta = respuesta !== undefined && respuesta !== memoria.respuesta;
     const nueva = frase !== memoria.frase;
+    const motivos = motivosDe(vista);
+    const motivosNuevos = motivos.filter((motivo) => !memoria.motivos.includes(motivo));
     const siguiente = { estado, pedido: false };
     if (actualizando) {
       setMemoria({ ...memoria, ...siguiente, texto: memoria.pedido ? anunciar(vista) : memoria.texto });
-    } else if (actual === memoria.sabido && !nueva) {
-      setMemoria({ ...memoria, ...siguiente });
+    } else if (actual === memoria.sabido && !nueva && !contesta) {
+      setMemoria({ ...memoria, ...siguiente, motivos, texto: motivosNuevos.length > 0 ? unir(motivosNuevos) : memoria.texto });
     } else {
-      const texto = nueva && vista.aviso ? conFraseNueva(vista) : actual;
-      setMemoria({ ...siguiente, sabido: actual, frase, texto });
+      // Con una respuesta ya oída a la vista, lo que hay que decir es el mensaje.
+      const conFrase = nueva || (respuesta !== undefined && !contesta && !vista.aviso);
+      const extra = vista.aviso ?? (contesta ? vista.respuesta?.texto : null);
+      const base = conFrase && extra !== frase ? unir([vista.etiquetaNivel, frase, extra]) : actual;
+      const texto = motivosNuevos.length > 0 ? unir([base, ...motivosNuevos]) : base;
+      setMemoria({ ...siguiente, sabido: actual, frase, respuesta: respuesta ?? memoria.respuesta, motivos, texto });
     }
   }
 

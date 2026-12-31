@@ -57,6 +57,6 @@ describe("pantalla «Ahora» lista", () => {
 
     const html = pintar({ tipo: "listo", datos });
 
-    expect(html).not.toContain("<ul");
+    expect(html).not.toMatch(/<ul[^>]*opciones/);
   });
 });

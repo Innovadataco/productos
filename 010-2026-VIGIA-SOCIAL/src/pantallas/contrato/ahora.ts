@@ -74,10 +74,10 @@ export type MotivoPausa =
   | "tope_de_gasto" // Tope del ciclo o freno del día.
   | "falta_configurar"; // Día de ciclo o gasto previo sin registrar.
 
-/** La pantalla todavía no la muestra: sus textos son de la pantalla y llegan después. */
+/** Los textos los pone la pantalla. */
 export type LecturaAhora =
   | { readonly tipo: "al_dia"; readonly ultima: Momento }
-  /** Nadie dijo «pausa», pero no se lee hace más de tres intervalos: p. ej., el agente está detenido. */
+  /** Nadie dijo «pausa», pero no se lee hace más de tres intervalos o de 30 minutos: p. ej., el agente está detenido. */
   | { readonly tipo: "atrasada"; readonly ultima: Momento }
   | {
       readonly tipo: "en_pausa";
@@ -92,7 +92,7 @@ export type LecturaAhora =
 /** `falta_configurar`: IDC no ha cargado los nombres o los temas del cliente; hasta entonces no se clasifica nada. */
 export type MotivoSinAnalizar = "en_cola" | "modelo_no_responde" | "falta_configurar";
 
-/** Cifras sin autor, cuenta, texto ni id de publicación. La pantalla todavía no las muestra. */
+/** Cifras sin autor, cuenta, texto ni id de publicación. */
 export interface PendientesAhora {
   /** `null` si no falta ninguna. `desde`: cuándo llegó la más vieja de las que faltan. */
   readonly sinAnalizar: {
@@ -116,7 +116,7 @@ export type PreguntaAhora =
   | { readonly origen: "opcion"; readonly opcionId: string; readonly texto: string }
   | { readonly origen: "escrita"; readonly texto: string };
 
-/** La respuesta la arma el código con conteos. Texto plano. La pantalla todavía no la muestra. */
+/** La respuesta la arma el código con conteos. Texto plano. */
 export interface RespuestaAhora {
   /** Cambia con cada respuesta. */
   readonly id: string;

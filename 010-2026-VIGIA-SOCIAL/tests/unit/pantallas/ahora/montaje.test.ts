@@ -22,6 +22,7 @@ async function conectar(antes: (contenedor: HTMLDivElement) => void = () => unde
   const onPreguntar = vi.fn();
   const nada = () => undefined;
   const pantalla = createElement(PantallaAhora, {
+    campoLibre: true,
     estado: ESCENARIOS.calma,
     onPreguntar,
     onReintentar: nada,

@@ -35,7 +35,7 @@ afterEach(() => {
 
 const pintarEn = (elemento: ReactElement) => act(() => raiz.render(elemento));
 const mostrar = (estado: EstadoAhora) =>
-  pintarEn(createElement(PantallaAhora, { estado, onPreguntar: nada, onReintentar: nada, onCambiarParte: nada }));
+  pintarEn(createElement(PantallaAhora, { estado, campoLibre: true, onPreguntar: nada, onReintentar: nada, onCambiarParte: nada }));
 const pausa = () => contenedor.querySelector<HTMLButtonElement>("button[data-pausa]")!;
 const tocarPausa = () => act(() => pausa().click());
 const esfera = () => {

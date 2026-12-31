@@ -7,8 +7,9 @@ const MEDIO_CARACTER_AL_FINAL = /[\uD800-\uDBFF]$/;
 
 /** Controles y separadores de línea o de párrafo. */
 const SEPARAN = /[\p{Cc}\u2028\u2029]/gu;
-/** Cambian el orden en que se lee el texto, o no se ven. U+200C y U+200D se quedan: unen letras y emojis. */
-const SOBRAN = /[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+/** Cambian el orden en que se lee el texto, o no se ven. Se quedan U+200C y U+200D, que unen letras y emojis, y U+FE0F, que da color al emoji. */
+const SOBRAN =
+  /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0E\uFEFF\uFFA0\uFFF0-\uFFFB\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0100}-\u{E01EF}]/gu;
 /** Las etiquetas no se ven y pueden esconder texto: solo se quedan las de una bandera regional completa. */
 const ETIQUETAS = /(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{3,6}\u{E007F})|[\u{E0000}-\u{E007F}]/gu;
 /** Espacios y uniones que quedan sin nada que unir al final. */
