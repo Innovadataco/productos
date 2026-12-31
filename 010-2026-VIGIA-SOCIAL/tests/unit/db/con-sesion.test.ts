@@ -70,6 +70,20 @@ describe("conSesion", () => {
     expect(pasos.join(" ")).not.toContain(AJENO);
   });
 
+  test("la función recibe con quién trabaja: congelado y tomado de la sesión, no de quien llama", async () => {
+    const { db } = baseCon([VIVA]);
+    const llamar = conSesion as (...args: unknown[]) => Promise<unknown>;
+    let recibido: unknown;
+
+    await llamar(nuevoToken(), async (_tx: unknown, contexto: unknown) => (recibido = contexto), {
+      base: db,
+      contexto: { usuarioId: AJENO, clienteId: AJENO },
+    });
+
+    expect(recibido).toStrictEqual({ usuarioId: USUARIO, clienteId: CLIENTE });
+    expect(Object.isFrozen(recibido)).toBe(true);
+  });
+
   test("sin cliente en la sesión lanza SesionSinCliente, aunque quien llama ofrezca uno", async () => {
     const { db, $transaction } = baseCon([{ ...VIVA, cliente: null }]);
     const fn = nunca();

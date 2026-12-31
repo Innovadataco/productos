@@ -4,7 +4,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { ErrorMostrable } from "@/errores";
-import { huellaDeToken, nuevoToken } from "@/sesion/token";
+import { huellaDeToken, nuevoTokenConHuella } from "@/sesion/token";
 import { esUuid, exigirUuid } from "@/validacion/uuid";
 import { baseDe } from "./prisma";
 import { esFecha, filasDe, RespuestaDeSesionInesperada, unaFila } from "./respuesta";
@@ -61,13 +61,13 @@ export async function elegirCliente(token: string, clienteId: string, db?: Base)
   exigirUuid(clienteId, "cliente");
   const huella = huellaDeToken(token);
   if (!huella) throw new EleccionRechazada();
-  const nuevo = nuevoToken();
+  const nuevo = nuevoTokenConHuella();
   const base = await baseDeLaApp(db);
   const hecho = hechoDe(
-    await base.$queryRaw`SELECT public.vs010_sesion_fijar_cliente(${huella}::bytea, ${huellaDeToken(nuevo)}::bytea, ${clienteId}::uuid) AS hecho`,
+    await base.$queryRaw`SELECT public.vs010_sesion_fijar_cliente(${huella}::bytea, ${nuevo.huella}::bytea, ${clienteId}::uuid) AS hecho`,
   );
   if (!hecho) throw new EleccionRechazada();
-  return Object.freeze({ token: nuevo });
+  return Object.freeze({ token: nuevo.token });
 }
 
 /** `false` si no había una sesión viva que cerrar. */

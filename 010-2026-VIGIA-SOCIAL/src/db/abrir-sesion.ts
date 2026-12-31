@@ -4,7 +4,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import type { DuracionDeSesion } from "@/config/entorno";
-import { huellaDeToken, nuevoToken } from "@/sesion/token";
+import { nuevoTokenConHuella } from "@/sesion/token";
 import { exigirUuid } from "@/validacion/uuid";
 import { baseDe } from "./prisma";
 import { esFecha, RespuestaDeSesionInesperada, unaFila } from "./respuesta";
@@ -20,10 +20,10 @@ export async function abrirSesion(
   db?: Pick<PrismaClient, "$queryRaw">,
 ): Promise<SesionAbierta> {
   exigirUuid(usuarioId, "usuario");
-  const token = nuevoToken();
+  const { token, huella } = nuevoTokenConHuella();
   const base = db ?? (await baseDe("vs010_ingreso"));
   const { vence } = unaFila(
-    await base.$queryRaw`SELECT public.vs010_sesion_abrir(${usuarioId}::uuid, ${huellaDeToken(token)}::bytea, ${vidaMin}::integer, ${inactividadMin}::integer) AS vence`,
+    await base.$queryRaw`SELECT public.vs010_sesion_abrir(${usuarioId}::uuid, ${huella}::bytea, ${vidaMin}::integer, ${inactividadMin}::integer) AS vence`,
   );
   if (!esFecha(vence)) throw new RespuestaDeSesionInesperada();
   return Object.freeze({ token, venceEn: vence });

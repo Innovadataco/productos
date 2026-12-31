@@ -9,6 +9,7 @@ import { abrirSesion } from "@/db/abrir-sesion";
 import type { Transaccion } from "@/db/con-cliente";
 import { conSesion, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
 import { cerrarSesion, elegirCliente, EleccionRechazada, validarSesion } from "@/db/sesion";
+import { escribirParametro } from "@/parametros/escribir";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -103,6 +104,28 @@ describe("la sesión de punta a punta", () => {
     await expect(
       arranque.$queryRaw`SELECT cliente_id::text AS cliente, actor_id::text AS actor, accion FROM auditoria`,
     ).resolves.toEqual([{ cliente: OTRO_CLIENTE, actor: ADMIN, accion: "ENTRADA_ADMIN" }]);
+  });
+
+  test("la función recibe con quién trabaja, y con eso escribe un parámetro como su autor", async () => {
+    const token = await conElegido(USUARIO, CLIENTE);
+
+    const escrito = await conSesion(
+      token,
+      (tx, { usuarioId, clienteId }) =>
+        escribirParametro(tx, {
+          clienteId,
+          autorId: usuarioId,
+          clave: "intervalo_lectura_min",
+          valor: 9,
+          motivo: "ajuste inventado",
+        }),
+      { base: app },
+    );
+
+    expect(escrito).toEqual({ version: 1 });
+    await expect(
+      arranque.$queryRaw`SELECT cliente_id::text AS cliente, autor_id::text AS autor, version FROM parametro`,
+    ).resolves.toEqual([{ cliente: CLIENTE, autor: USUARIO, version: 1 }]);
   });
 
   test("con una sola conexión, un pedido no deja nada fijado para el siguiente", async () => {

@@ -2,7 +2,13 @@
 export async function register(): Promise<void> {
   // La comparación va así, en positivo, para que el empaquetado de edge no traiga Prisma ni `process.exit`.
   if (process.env.NEXT_RUNTIME !== "edge") {
-    const { arrancarWeb } = await import("@/arranque-web");
-    await arrancarWeb();
+    try {
+      const { arrancarWeb } = await import("@/arranque-web");
+      await arrancarWeb();
+    } catch (error) {
+      // También si lo que falla es cargarlo.
+      const { noArrancar } = await import("@/arranque-fallido");
+      noArrancar(error);
+    }
   }
 }

@@ -56,19 +56,24 @@ export interface DuracionDeSesion {
   readonly inactividadMin: number;
 }
 
-/** Entero de 1 a `maximo`; sin valor, `maximo`: por entorno solo se puede acortar. */
-function leerMinutos(env: Record<string, string | undefined>, variable: string, maximo: number): number {
+/** Entero de 1 a `maximo`; sin valor, `omision`: por entorno solo se puede acortar. */
+function leerMinutos(env: Record<string, string | undefined>, variable: string, maximo: number, omision = maximo): number {
   const valor = env[variable];
-  if (!valor) return maximo;
+  if (!valor) return omision;
   const minutos = /^\d+$/.test(valor) ? Number(valor) : Number.NaN;
   if (minutos >= 1 && minutos <= maximo) return minutos;
   throw new Error(`${variable} inválido: debe ser un entero entre 1 y ${maximo}`);
 }
 
-/** Lee la duración de la sesión. El error nombra la variable y no muestra su valor. */
+/** Lee la duración de la sesión; sin inactividad, la menor entre su máximo y la vida. El error nombra la variable y no muestra su valor. */
 export function leerDuracionDeSesion(env: Record<string, string | undefined>): DuracionDeSesion {
   const vidaMin = leerMinutos(env, "VIGIA_SESION_VIDA_MIN", SESION_VIDA_MAXIMA_MIN);
-  const inactividadMin = leerMinutos(env, "VIGIA_SESION_INACTIVIDAD_MIN", SESION_INACTIVIDAD_MAXIMA_MIN);
+  const inactividadMin = leerMinutos(
+    env,
+    "VIGIA_SESION_INACTIVIDAD_MIN",
+    SESION_INACTIVIDAD_MAXIMA_MIN,
+    Math.min(SESION_INACTIVIDAD_MAXIMA_MIN, vidaMin),
+  );
   if (inactividadMin > vidaMin) {
     throw new Error("VIGIA_SESION_INACTIVIDAD_MIN inválido: no puede ser mayor que VIGIA_SESION_VIDA_MIN");
   }

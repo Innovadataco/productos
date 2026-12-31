@@ -10,6 +10,7 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { comprobarRol, RolInesperado, type RolDeBase } from "@/db/comprobar-rol";
 import { conectar, urlDe, type Rol } from "./apoyo/conexiones";
+import { sinDejarRastro } from "./apoyo/transacciones";
 
 const RAIZ = fileURLToPath(new URL("../..", import.meta.url));
 const MS_POR_SEGUNDO = 1e3;
@@ -62,13 +63,26 @@ describe("comprobarRol con los roles reales", () => {
     await expect(intento).rejects.toThrow(/la conexión es de otro rol/);
   });
 
+  /**
+   * Cambia el rol y comprueba como la app en UNA transacción que se deshace: `SET SESSION AUTHORIZATION` cambia
+   * `session_user` y `current_user`, como una conexión real, y los demás nunca ven el cambio.
+   */
+  const comoAppTrasAplicar = (sentencia: string, motivo: RegExp) =>
+    sinDejarRastro(arranque, [sentencia, "SET LOCAL SESSION AUTHORIZATION vs010_app"], async (tx) => {
+      await expect(comprobarRol(tx, "vs010_app")).rejects.toThrow(motivo);
+      // Por otra conexión: nada quedó confirmado.
+      await expect(comprobarCon("APP", "vs010_app")).resolves.toBeUndefined();
+    });
+
   test.each(["BYPASSRLS", "SUPERUSER"])("mutación: la app con %s se rechaza", async (atributo) => {
-    await arranque.$executeRawUnsafe(`ALTER ROLE vs010_app ${atributo}`);
-    try {
-      await expect(comprobarCon("APP", "vs010_app")).rejects.toThrow(/saltarse la seguridad por fila/);
-    } finally {
-      await arranque.$executeRawUnsafe(`ALTER ROLE vs010_app NO${atributo}`);
-    }
+    await comoAppTrasAplicar(`ALTER ROLE vs010_app ${atributo}`, /saltarse la seguridad por fila/);
+  });
+
+  test.each([
+    ["es miembro de otro", "GRANT vs010_agente TO vs010_app"],
+    ["tiene a otro de miembro", "GRANT vs010_app TO vs010_agente"],
+  ])("mutación: si la app %s, se rechaza", async (_caso, sentencia) => {
+    await comoAppTrasAplicar(sentencia, /tiene membresías/);
   });
 });
 
@@ -76,6 +90,25 @@ describe("baseDe con los roles reales", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();
+  });
+
+  const conClaveMala = () => {
+    const url = new URL(urlDe("APP"));
+    url.password = "clave-inventada";
+    return url.toString();
+  };
+
+  test.each([
+    ["una clave mala", conClaveMala, "P1000"],
+    ["nadie al otro lado", () => URL_SIN_NADIE, "P1001"],
+  ])("con %s, el error dice el código de Prisma y no la URL", async (_caso, url, codigo) => {
+    vi.stubEnv("DATABASE_URL", url());
+    const { baseDe } = await import("@/db/prisma");
+
+    const error = await baseDe("vs010_app").catch((e: unknown) => e as Error);
+
+    expect((error as Error).message).toContain(`no se pudo conectar con la base (${codigo}).`);
+    expect((error as Error).message).not.toMatch(/clave-inventada|postgresql:/);
   });
 
   test.each(DE_SERVICIO)("%s con la URL de otro se niega, no lo recuerda y entra con la suya", async (rol, propia) => {
@@ -109,6 +142,8 @@ function entorno(extra: Record<string, string>): NodeJS.ProcessEnv {
     VIGIA_PUERTO: "",
     VIGIA_NIVEL_LOG: "",
     VIGIA_VITRINA: "0",
+    VIGIA_SESION_VIDA_MIN: "",
+    VIGIA_SESION_INACTIVIDAD_MIN: "",
     NEXT_TELEMETRY_DISABLED: "1",
     ...extra,
   };
@@ -271,6 +306,18 @@ describe("servidor web compilado", () => {
       PLAZO_DE_PROCESO_MS,
     );
   });
+
+  test.each(SERVIDORES)(
+    "%s con una duración de sesión inválida no atiende: termina con código 1",
+    async (_nombre, servidor) => {
+      const web = await levantar(servidor, { DATABASE_URL: urlDe("APP"), VIGIA_SESION_VIDA_MIN: "481" });
+
+      expect(await web.fin).toEqual({ codigo: 1, senal: null });
+      expect([...web.respuestas]).not.toContain(200);
+      expect(web.salida()).toContain("VIGIA_SESION_VIDA_MIN");
+    },
+    PLAZO_DE_PROCESO_MS,
+  );
 
   // Solo standalone lo puede probar: con la señal puesta, `next start` busca la carpeta de la vitrina y muere antes.
   test(

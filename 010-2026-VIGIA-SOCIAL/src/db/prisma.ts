@@ -4,7 +4,7 @@
  * Sin `import "server-only"`: el agente corre fuera de Next, donde ese paquete lanza al importarse.
  */
 import { PrismaClient } from "@prisma/client";
-import { comprobarRol, RolInesperado, type RolDeBase } from "./comprobar-rol";
+import { codigoEntreParentesis, comprobarRol, RolInesperado, type RolDeBase } from "./comprobar-rol";
 
 /** La app y el agente son procesos distintos y cada uno trae la suya; si trae la de otro rol, falla. */
 const VARIABLE_DE_URL: Readonly<Record<RolDeBase, "DATABASE_URL" | "VIGIA_URL_INGRESO">> = {
@@ -35,6 +35,7 @@ async function abrir(rol: RolDeBase): Promise<PrismaClient> {
   if (!url) throw new Error(`Falta ${variable}: la base se usa con el rol ${rol}.`);
   const db = crear(url, rol);
   try {
+    await conectar(db, rol);
     await comprobarRol(db, rol);
     return db;
   } catch (error) {
@@ -44,10 +45,19 @@ async function abrir(rol: RolDeBase): Promise<PrismaClient> {
   }
 }
 
+/** Aparte de la primera consulta: solo así Prisma dice el código (clave mala, base caída) de una conexión fallida. */
+async function conectar(db: PrismaClient, rol: RolDeBase): Promise<void> {
+  try {
+    await db.$connect();
+  } catch (error) {
+    throw new RolInesperado(rol, `no se pudo conectar con la base${codigoEntreParentesis(error)}`);
+  }
+}
+
 function crear(url: string, rol: RolDeBase): PrismaClient {
   try {
     return new PrismaClient({ datasourceUrl: url });
-  } catch {
-    throw new RolInesperado(rol, "no se pudo preparar la conexión");
+  } catch (error) {
+    throw new RolInesperado(rol, `no se pudo preparar la conexión${codigoEntreParentesis(error)}`);
   }
 }
