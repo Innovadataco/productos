@@ -14,11 +14,11 @@ const SIGUIENTE_FIN = "2030-03-07T00:00:00Z";
 let arranque: PrismaClient;
 
 const ciclo = (cliente: string, inicio = INICIO, fin = FIN, extra: [string, string] = ["", ""]) =>
-  `INSERT INTO gasto_ciclo (cliente_id, servicio, inicio, fin${extra[0]})
-   VALUES ('${cliente}', 'x', '${inicio}', '${fin}'${extra[1]})`;
+  `INSERT INTO gasto_ciclo (cliente_id, servicio, inicio, fin, tope_propio_micro${extra[0]})
+   VALUES ('${cliente}', 'x', '${inicio}', '${fin}', 100${extra[1]})`;
 const reserva = (cliente: string) =>
-  `INSERT INTO gasto_reserva (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro)
-   VALUES ('${cliente}', 'x', '${INICIO}', '2030-01-08', '2030-01-08T01:00:00Z', 10)`;
+  `INSERT INTO gasto_reserva (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro, propio)
+   VALUES ('${cliente}', 'x', '${INICIO}', '2030-01-08', '2030-01-08T01:00:00Z', 10, false)`;
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
@@ -85,6 +85,7 @@ describe("el agente", () => {
     `UPDATE gasto_ciclo SET fin = '${SIGUIENTE_FIN}'`,
     "UPDATE gasto_reserva SET peor_micro = 1",
     "UPDATE gasto_reserva SET dia = '2030-01-09'",
+    "UPDATE gasto_reserva SET propio = true",
     `UPDATE x_estado SET cliente_id = '${CLIENTE_B}'`,
   ])("no puede: %s", async (sentencia) => {
     expect((await prueba("vs010_agente", sentencia)).error).toMatch(/permission denied/);
@@ -103,15 +104,50 @@ describe("la web", () => {
     "UPDATE x_estado SET fallas = 0",
     "SELECT * FROM gasto_reserva",
     "SELECT id FROM gasto_reserva",
-    "SELECT costo_micro FROM gasto_reserva",
-    "SELECT ciclo_inicio, abierta_en, cerrada_en FROM gasto_reserva",
+    "SELECT abierta_en FROM gasto_reserva",
+    "SELECT cerrada_en FROM gasto_reserva",
   ])("no puede: %s", async (sentencia) => {
     expect((await prueba("vs010_app", sentencia)).error).toMatch(/permission denied/);
   });
 
-  test("lee lo que dice si el freno está puesto", async () => {
-    const sentencia = "SELECT cliente_id, servicio, dia, estado, peor_micro FROM gasto_reserva";
+  test("lee lo que dice si el freno está puesto y cuánto lleva lo propio", async () => {
+    const sentencia =
+      "SELECT cliente_id, servicio, ciclo_inicio, dia, estado, peor_micro, costo_micro, propio FROM gasto_reserva";
     expect(await prueba("vs010_app", sentencia)).toEqual({ filas: 1, error: "" });
+  });
+});
+
+describe("el día de cobro está cerrado para la web", () => {
+  const alta = (clave: string) =>
+    `INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
+     VALUES ('${CLIENTE_A}', '${clave}', to_jsonb(7), 1, '${USUARIO}', 'prueba')`;
+
+  test("la web no puede escribir «ciclo_x_dia»", async () => {
+    expect((await prueba("vs010_app", alta("ciclo_x_dia"))).error).toMatch(/row-level security/);
+  });
+
+  test("y sí otro parámetro, con la misma sentencia", async () => {
+    expect(await prueba("vs010_app", alta("tope_x_ciclo_microusd"))).toEqual({ filas: 1, error: "" });
+  });
+
+  test("tampoco puede cambiar ni borrar una fila que ya esté", async () => {
+    for (const sentencia of ["UPDATE parametro SET clave = 'ciclo_x_dia'", "DELETE FROM parametro"]) {
+      expect((await prueba("vs010_app", sentencia)).error).toMatch(/permission denied/);
+    }
+  });
+});
+
+describe("el tope de lo propio fijado en un ciclo", () => {
+  test("el agente puede bajarlo", async () => {
+    expect(await prueba("vs010_agente", "UPDATE gasto_ciclo SET tope_propio_micro = 99")).toEqual({
+      filas: 1,
+      error: "",
+    });
+  });
+
+  test("ni el agente lo sube", async () => {
+    const { error } = await prueba("vs010_agente", "UPDATE gasto_ciclo SET tope_propio_micro = 101");
+    expect(error).toMatch(/no sube/);
   });
 });
 
@@ -136,7 +172,9 @@ describe("lo que la base no admite, tampoco al superusuario", () => {
   });
 
   test("de una abierta no cambia lo inmutable", async () => {
-    expect(await error("UPDATE gasto_reserva SET peor_micro = 1")).toMatch(/una reserva cerrada no cambia/);
+    for (const cambio of ["peor_micro = 1", "propio = true"]) {
+      expect(await error(`UPDATE gasto_reserva SET ${cambio}`)).toMatch(/una reserva cerrada no cambia/);
+    }
   });
 
   test.each([
@@ -145,6 +183,8 @@ describe("lo que la base no admite, tampoco al superusuario", () => {
     ["UPDATE gasto_reserva SET estado = 'liberada', costo_micro = 1, cerrada_en = now()", /gasto_reserva_segun_estado/],
     ["UPDATE gasto_reserva SET costo_micro = 1", /gasto_reserva_segun_estado/],
     ["UPDATE gasto_ciclo SET total_micro = -1", /gasto_ciclo_total_valido/],
+    ["UPDATE gasto_ciclo SET tope_propio_micro = -1", /gasto_ciclo_tope_propio_valido/],
+    ["UPDATE gasto_ciclo SET tope_propio_micro = 101", /no sube/],
     ["UPDATE gasto_ciclo SET previo_micro = -1", /gasto_ciclo_(previo|total)_valido/],
     [ciclo(CLIENTE_A, FIN, "2030-02-20T00:00:00Z"), /gasto_ciclo_duracion/],
     [ciclo(CLIENTE_A, FIN, "2030-05-07T00:00:00Z"), /gasto_ciclo_duracion/],

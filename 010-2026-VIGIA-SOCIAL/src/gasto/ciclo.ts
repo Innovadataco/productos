@@ -15,11 +15,15 @@ import { esDiaDeCiclo, type CicloCobro } from "./ciclo-cobro";
 import { clasificar, validarEsperaCuenta } from "./clasificar";
 import { alTocarFreno, frenado, modoDe, recortar, trasSondeo, validarModo, type AjustesModo, type EstadoCiclo, type Modo } from "./freno";
 import { siguientePausa, type Evento } from "./pausa";
+import type { DetenidoPropio } from "./tope-propio";
 
 export type ModoLectura = "normal" | "sondeo";
 
-/** Por qué no se concede una reserva. «sin_gasto_previo» manda sobre «tope», y «tope» sobre «freno». */
-export type Negativa = "sin_gasto_previo" | "tope" | "freno";
+/**
+ * Por qué no se concede una reserva. «sin_gasto_previo» manda sobre «tope», «tope» sobre los de lo propio, y
+ * estos sobre «freno». Los de lo propio no dicen nada de las menciones.
+ */
+export type Negativa = "sin_gasto_previo" | "tope" | DetenidoPropio | "freno";
 
 export interface ContadorDeModo extends ContadorGasto {
   /** Quién negó la última reserva pedida aquí, o `null` si se concedió. */
@@ -68,7 +72,7 @@ export type Leer<T> = (modo: ModoLectura, contador: ContadorGasto) => Promise<T>
 /** `modo`, `hasta` y `proximoSondeo` como en `Modo`. Con «tope_de_gasto», `hasta` es el fin del ciclo de cobro. */
 export interface Situacion {
   readonly modo: Modo["modo"];
-  readonly motivo: Modo["motivo"] | "tope_de_gasto" | "sin_dia_de_ciclo" | "sin_gasto_previo";
+  readonly motivo: Modo["motivo"] | "tope_de_gasto" | "sin_dia_de_ciclo" | "sin_gasto_previo" | DetenidoPropio;
   readonly hasta: Date | null;
   readonly proximoSondeo: Date | null;
   readonly finDeCiclo: Date | null;
@@ -77,7 +81,7 @@ export interface Situacion {
 type Cierre<T> =
   | { readonly resultado: "leido" | "sondeo_bueno"; readonly valor: T }
   | { readonly resultado: "falla"; readonly error: unknown }
-  | { readonly resultado: "no_toca" | "freno" | "tope_de_gasto" | "sin_gasto_previo" };
+  | { readonly resultado: "no_toca" | "freno" | "tope_de_gasto" | "sin_gasto_previo" | DetenidoPropio };
 
 export type ResultadoCiclo<T> = (Cierre<T> | { readonly resultado: "sin_dia_de_ciclo" }) & {
   readonly situacion: Situacion;
@@ -121,12 +125,21 @@ async function terminar<T>(d: DepsCiclo, cierre: Cierre<T>, e: EstadoCiclo): Pro
   const tope = { modo: "esperar", motivo: "tope_de_gasto", hasta: fin, proximoSondeo: null } as const;
   // Lo que impide leer por el contador manda sobre la pausa y el freno.
   const bloqueo = cierre.resultado === "tope_de_gasto" ? tope : cierre.resultado === "sin_gasto_previo" ? SIN_PREVIO : null;
-  const situacion = Object.freeze({ ...(bloqueo ?? modo), finDeCiclo: fin });
+  // Lo propio detenido no cambia cuándo se lee: solo dice por qué no se leyó.
+  const { resultado } = cierre;
+  const propio = resultado === "tope_propio" || resultado === "tope_propio_mal_puesto" ? { motivo: resultado } : null;
+  const situacion = Object.freeze({ ...(bloqueo ?? { ...modo, ...propio }), finDeCiclo: fin });
   return Object.freeze({ ...cierre, situacion });
 }
 
 /** Lo que significa para el ciclo que el contador no conceda saldo. */
-const RESULTADO_DE_NEGATIVA = { freno: "freno", tope: "tope_de_gasto", sin_gasto_previo: "sin_gasto_previo" } as const;
+const RESULTADO_DE_NEGATIVA = {
+  freno: "freno",
+  tope: "tope_de_gasto",
+  sin_gasto_previo: "sin_gasto_previo",
+  tope_propio: "tope_propio",
+  tope_propio_mal_puesto: "tope_propio_mal_puesto",
+} as const;
 
 /** Sin gasto previo registrado no se llama a X ni se toca el estado. */
 async function sinGastoPrevio<T>(d: DepsCiclo): Promise<ResultadoCiclo<T>> {
@@ -218,13 +231,13 @@ function deUnaReserva(contador: ContadorDeModo) {
   let pedida = false;
   let concedida = false;
   let negadaOtra = false;
-  const reservar: ContadorGasto["reservar"] = async (peorCaso) => {
+  const reservar: ContadorGasto["reservar"] = async (peorCaso, clase) => {
     if (pedida) {
       negadaOtra = concedida;
       return null;
     }
     pedida = true;
-    const reserva = await contador.reservar(peorCaso);
+    const reserva = await contador.reservar(peorCaso, clase);
     concedida = reserva !== null;
     return reserva;
   };

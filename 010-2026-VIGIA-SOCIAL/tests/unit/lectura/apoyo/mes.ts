@@ -29,6 +29,8 @@ export interface OpcionesMes {
   /** Publicaciones anteriores al mes, a la misma cadencia: las trae la historia inicial. */
   readonly historia?: number;
   readonly topeMicroUsd?: number;
+  /** Sin él, abierto: justo por debajo del tope del ciclo. */
+  readonly topePropioMicroUsd?: number;
   /** Los días en que la cuenta calla. */
   readonly calla?: (dia: number) => boolean;
 }
@@ -97,12 +99,12 @@ const nueva = (t: number, inicio: number): Entrada => ({
 });
 
 export async function unMes(o: OpcionesMes) {
-  const { cadaMin, dueno, falla, mala, historia = 0, topeMicroUsd = 1e9, calla = () => false } = o;
+  const { cadaMin, dueno, falla, mala, historia = 0, topeMicroUsd = 1e9, topePropioMicroUsd = topeMicroUsd - 1, calla = () => false } = o;
   const propias: Entrada[] = [];
   // Con el día de cobro 2 los treinta días caben en un solo ciclo: un solo tope.
   const ajustes = { diaDeCiclo: 2 };
   const datos = { propias, menciones: [] };
-  const m = montarCliente({ lectura: CON_RELECTURAS, dueno, topeMicroUsd, ajustes, datos });
+  const m = montarCliente({ lectura: CON_RELECTURAS, dueno, topeMicroUsd, topePropioMicroUsd, ajustes, datos });
   const inicio = m.ciclo.ahora().getTime();
   for (let k = historia; k > 0; k -= 1) propias.push(nueva(-k * cadaMin, inicio));
   const ultimoDia: Partial<Record<Concepto, number>> = {};

@@ -9,11 +9,15 @@ CREATE TABLE gasto_ciclo (
   total_micro    bigint      NOT NULL DEFAULT 0,
   -- Lo gastado antes de que Vigía contara. NULL: no registrado, y no se reserva. 0: registrado en cero.
   previo_micro   bigint,
+  -- Segundo tope, el de lo propio de la cuenta, fijado en este ciclo para que no lo gaste todo y queden menciones.
+  -- Nace con el parámetro `tope_x_propio_microusd` y solo puede bajar; subirlo rige desde el ciclo siguiente.
+  tope_propio_micro bigint   NOT NULL,
   actualizado_en timestamptz NOT NULL DEFAULT transaction_timestamp(),
   CONSTRAINT gasto_ciclo_pkey PRIMARY KEY (cliente_id, servicio, inicio),
   CONSTRAINT gasto_ciclo_servicio_valido CHECK (servicio = 'x'),
   CONSTRAINT gasto_ciclo_total_valido CHECK (total_micro >= 0),
   CONSTRAINT gasto_ciclo_previo_valido CHECK (previo_micro >= 0),
+  CONSTRAINT gasto_ciclo_tope_propio_valido CHECK (tope_propio_micro >= 0),
   -- En segundos: restar dos instantes no depende de la zona horaria de la conexión.
   CONSTRAINT gasto_ciclo_duracion CHECK (EXTRACT(EPOCH FROM (fin - inicio)) BETWEEN 28 * 86400 AND 62 * 86400),
   CONSTRAINT gasto_ciclo_a_medianoche CHECK (
@@ -32,6 +36,9 @@ CREATE TABLE gasto_reserva (
   dia          date        NOT NULL,
   abierta_en   timestamptz NOT NULL,
   peor_micro   bigint      NOT NULL,
+  -- Si es de lo propio: cuenta además contra `gasto_ciclo.tope_propio_micro`. Las menciones, no. Sin omisión: quien
+  -- reserva lo dice siempre.
+  propio       boolean     NOT NULL,
   estado       text        NOT NULL DEFAULT 'abierta',
   costo_micro  bigint,
   cerrada_en   timestamptz,
@@ -49,6 +56,7 @@ CREATE TABLE gasto_reserva (
 );
 CREATE INDEX gasto_reserva_dudosa_idx ON gasto_reserva (cliente_id, servicio, dia)
   WHERE estado IN ('abierta', 'dudosa');
+CREATE INDEX gasto_reserva_propia_idx ON gasto_reserva (cliente_id, servicio, ciclo_inicio) WHERE propio;
 
 -- Quién decide el previo es la base: el agente no puede escribir la columna. Un ciclo nace en 0 si el cliente ya
 -- registró el de cualquiera anterior, pegado o no; si no, NULL. Quien sí pueda darle un valor, lo conserva. Lo que
@@ -77,6 +85,22 @@ REVOKE ALL ON FUNCTION vs010_gasto_ciclo_previo() FROM PUBLIC;
 CREATE TRIGGER gasto_ciclo_previo BEFORE INSERT OR UPDATE OF previo_micro ON gasto_ciclo
   FOR EACH ROW EXECUTE FUNCTION vs010_gasto_ciclo_previo();
 
+-- El tope de lo propio fijado en un ciclo no sube.
+CREATE FUNCTION vs010_gasto_ciclo_tope_fijo() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  IF NEW.tope_propio_micro > OLD.tope_propio_micro THEN
+    RAISE EXCEPTION 'el tope de lo propio fijado en un ciclo no sube';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_gasto_ciclo_tope_fijo() FROM PUBLIC;
+CREATE TRIGGER gasto_ciclo_tope_fijo BEFORE UPDATE OF tope_propio_micro ON gasto_ciclo
+  FOR EACH ROW EXECUTE FUNCTION vs010_gasto_ciclo_tope_fijo();
+
 -- Lo cerrado no cambia ni se reabre; de una abierta solo cambian estado, costo y cierre.
 CREATE FUNCTION vs010_gasto_reserva_sin_reabrir() RETURNS trigger
   LANGUAGE plpgsql
@@ -90,7 +114,8 @@ BEGIN
      OR NEW.ciclo_inicio IS DISTINCT FROM OLD.ciclo_inicio
      OR NEW.dia IS DISTINCT FROM OLD.dia
      OR NEW.abierta_en IS DISTINCT FROM OLD.abierta_en
-     OR NEW.peor_micro IS DISTINCT FROM OLD.peor_micro THEN
+     OR NEW.peor_micro IS DISTINCT FROM OLD.peor_micro
+     OR NEW.propio IS DISTINCT FROM OLD.propio THEN
     RAISE EXCEPTION 'una reserva cerrada no cambia, y de una abierta solo se cierra';
   END IF;
   RETURN NEW;
@@ -120,3 +145,9 @@ CREATE POLICY gasto_reserva_inquilino_alta ON gasto_reserva FOR INSERT TO vs010_
 CREATE POLICY gasto_reserva_inquilino_cambio ON gasto_reserva FOR UPDATE TO vs010_agente
   USING (cliente_id = (SELECT vs010_cliente_actual()))
   WITH CHECK (cliente_id = (SELECT vs010_cliente_actual()));
+
+-- El día de cobro de X no lo escribe la web: cambiarlo movería los ciclos y con ellos el tope. Se fija solo por la
+-- variable de entorno, hasta que haya un comando. RESTRICTIVE: se suma a `parametro_inquilino_alta`, no la afloja.
+-- Solo INSERT: la web no tiene UPDATE ni DELETE sobre `parametro`.
+CREATE POLICY parametro_dia_de_cobro_cerrado ON parametro AS RESTRICTIVE FOR INSERT TO vs010_app
+  WITH CHECK (clave <> 'ciclo_x_dia');

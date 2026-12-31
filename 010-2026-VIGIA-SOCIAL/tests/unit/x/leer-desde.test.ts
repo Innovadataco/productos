@@ -75,6 +75,6 @@ describe.each(NOMBRES)("desdeFecha en %s", (nombre) => {
 
 describe("desdeFecha en la conversación", () => {
   test.each(["reciente", "completa"] as const)("«%s» no la admite", async (alcance) => {
-    await noSale((l) => conversacion(l, "7", alcance, { desdeFecha }));
+    await noSale((l) => conversacion(l, "7", alcance, "propio", { desdeFecha }));
   });
 });

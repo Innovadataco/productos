@@ -6,6 +6,7 @@ const HORAS_POR_DIA = 24;
 const MINUTOS_POR_HORA = 60;
 const DIAS_MAXIMOS_DE_RETENCION = 30;
 const TOPE_X_MICROUSD = 22_000_000;
+const TOPE_X_PROPIO_MICROUSD = 12_000_000;
 const DUDOSO_X_MICROUSD = 500_000;
 
 /** `O` es la omisión: la del valor, salvo en los que no tienen (`undefined`). */
@@ -13,6 +14,8 @@ export interface Parametro<T, O extends T | undefined = T> {
   readonly descripcion: string;
   readonly omision: O;
   readonly variable: string;
+  /** No se toma de la base ni se escribe en ella: solo de la variable de entorno. */
+  readonly soloEntorno?: boolean;
   /** Devuelve el valor si vale; si no, lanza con el motivo (sin repetir el valor). */
   validar(valor: unknown): T;
   /** El texto de la variable de entorno, como el valor que entiende `validar`. */
@@ -69,6 +72,12 @@ export const CATALOGO = Object.freeze({
     variable: "VIGIA_TOPE_X_CICLO_MICROUSD",
     ...entero(0, TOPE_X_MICROUSD),
   } satisfies Parametro<number>,
+  tope_x_propio_microusd: {
+    descripcion: "Parte del tope del ciclo que puede gastar lo propio; menor que ese tope, en microdólares.",
+    omision: TOPE_X_PROPIO_MICROUSD,
+    variable: "VIGIA_TOPE_X_PROPIO_MICROUSD",
+    ...entero(0, TOPE_X_PROPIO_MICROUSD),
+  } satisfies Parametro<number>,
   dudoso_x_dia_microusd: {
     descripcion: "Gasto dudoso en X que frena las lecturas del día (UTC), en microdólares.",
     omision: DUDOSO_X_MICROUSD,
@@ -97,6 +106,7 @@ export const CATALOGO = Object.freeze({
     descripcion: "Día del mes en que empieza el ciclo de cobro de X. Sin él no se lee.",
     omision: undefined,
     variable: "VIGIA_CICLO_X_DIA",
+    soloEntorno: true,
     ...entero(1, 31),
   } satisfies Parametro<number, undefined>,
 });

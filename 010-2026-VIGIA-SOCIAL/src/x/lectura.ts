@@ -2,7 +2,7 @@
  * El paso común de toda lectura: reservar, enviar, cerrar la reserva y decidir si se reintenta.
  * Cada intento tiene su propia reserva: una llamada de resultado dudoso ya se dio por gastada.
  */
-import type { ContadorGasto, CuentaPropia, Reserva } from "./contador";
+import type { ClaseDeGasto, ContadorGasto, CuentaPropia, Reserva } from "./contador";
 import { ErrorXCancelado, ErrorXConfiguracion, ErrorXSinSaldo } from "./errores";
 import { decidir } from "./espera";
 import { resolverAjustes, type AjustesX } from "./parametros";
@@ -21,6 +21,7 @@ export interface PeticionLectura {
   readonly ruta: RutaLectura;
   readonly consulta: URLSearchParams;
   readonly peorCasoMicroUsd: number;
+  readonly clase: ClaseDeGasto;
   /** Recibe el cuerpo en crudo: se cobra lo recibido, aunque luego se descarte. */
   readonly costoMicroUsd: (cuerpo: unknown) => number;
   readonly senal?: AbortSignal;
@@ -65,7 +66,7 @@ const noSeEnvio = (error: unknown): boolean =>
 /** Un intento con su reserva. Si el contador falla al cerrarla, queda abierta y cuenta como gastada. */
 async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Intento> {
   exigirSinCancelar(p.senal);
-  const reserva = await l.contador.reservar(p.peorCasoMicroUsd);
+  const reserva = await l.contador.reservar(p.peorCasoMicroUsd, p.clase);
   if (reserva === null) throw new ErrorXSinSaldo();
   let intento: Intento;
   try {

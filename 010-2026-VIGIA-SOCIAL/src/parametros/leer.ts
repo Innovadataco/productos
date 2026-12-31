@@ -29,7 +29,8 @@ export function resolverParametro<K extends ClaveParametro>(
   entorno: Entorno,
 ): Vigente<VigenteDe<K>> {
   const definicion = definicionDe(clave);
-  if (fila) {
+  // La base también se lo niega a la web; aquí no se toma venga de quien venga.
+  if (fila && !definicion.soloEntorno) {
     const valor = validado(definicion.validar, fila.valor, clave, `de la base (versión ${fila.version})`);
     return { valor, origen: "base", version: fila.version };
   }
@@ -48,7 +49,7 @@ export async function leerParametro<K extends ClaveParametro>(
   clave: K,
   entorno: Entorno = process.env,
 ): Promise<Vigente<VigenteDe<K>>> {
-  definicionDe(clave);
+  if (definicionDe(clave).soloEntorno) return resolverParametro(clave, null, entorno);
   const fila = await tx.parametro.findFirst({
     where: { clave },
     orderBy: { version: "desc" },

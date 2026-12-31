@@ -58,6 +58,6 @@ describe("hastaFecha", () => {
 
   test("en la conversación no se admite", async () => {
     const x = montarLector([], cuenta);
-    await expect(conversacion(x.lector, "7", "reciente", { hastaFecha }).next()).rejects.toThrow(ErrorXConfiguracion);
+    await expect(conversacion(x.lector, "7", "reciente", "propio", { hastaFecha }).next()).rejects.toThrow(ErrorXConfiguracion);
   });
 });

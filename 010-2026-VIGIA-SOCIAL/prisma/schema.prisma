@@ -175,6 +175,7 @@ model GastoCiclo {
   fin           DateTime @db.Timestamptz(6)
   totalMicro    BigInt   @default(0) @map("total_micro")
   previoMicro   BigInt?  @map("previo_micro")
+  topePropioMicro BigInt @map("tope_propio_micro")
   actualizadoEn DateTime @default(dbgenerated("transaction_timestamp()")) @map("actualizado_en") @db.Timestamptz(6)
 
   cliente  Cliente        @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -194,6 +195,7 @@ model GastoReserva {
   dia         DateTime  @db.Date
   abiertaEn   DateTime  @map("abierta_en") @db.Timestamptz(6)
   peorMicro   BigInt    @map("peor_micro")
+  propio      Boolean
   estado      String    @default("abierta")
   costoMicro  BigInt?   @map("costo_micro")
   cerradaEn   DateTime? @map("cerrada_en") @db.Timestamptz(6)

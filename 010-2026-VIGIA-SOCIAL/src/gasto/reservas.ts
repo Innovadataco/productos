@@ -1,6 +1,7 @@
 /** Las escrituras del gasto. Todas van con el bloqueo del cliente ya tomado. */
 import type { Transaccion } from "@/db/con-cliente";
 import { ErrorMostrable } from "@/errores";
+import type { ClaseDeGasto } from "@/x/contador";
 import { cicloVigente, primerCiclo, type CicloCobro } from "./ciclo-cobro";
 import { cicloDeFila, ultimoCiclo, type CicloGuardado } from "./consultas";
 import { diaUtc, ErrorRespuestaDeGasto, montoDe } from "./transaccion";
@@ -17,20 +18,38 @@ export type Cierre =
   | { readonly estado: "confirmada"; readonly costoMicroUsd: number }
   | { readonly estado: "liberada" | "dudosa" };
 
-/** El vigente, creado si aún no está. Lo calcula `ciclo-cobro.ts` desde el último guardado. */
-export async function abrirCiclo(tx: Transaccion, ahora: Date, dia: number | undefined): Promise<CicloGuardado> {
+/**
+ * El vigente, creado si aún no está. Lo calcula `ciclo-cobro.ts` desde el último guardado. El tope de lo propio
+ * queda fijado en él: si el configurado baja, se baja también el fijado; si sube, rige desde el siguiente.
+ */
+export async function abrirCiclo(
+  tx: Transaccion,
+  ahora: Date,
+  dia: number | undefined,
+  topePropio: number,
+): Promise<CicloGuardado> {
   const ultimo = await ultimoCiclo(tx);
   const vigente = ultimo ? cicloVigente(ultimo, ahora, dia) : primerCiclo(ahora, dia);
-  if (ultimo && vigente.inicio.getTime() === ultimo.inicio.getTime()) return ultimo;
-  return crearCiclo(tx, vigente);
+  if (!ultimo || vigente.inicio.getTime() !== ultimo.inicio.getTime()) return crearCiclo(tx, vigente, topePropio);
+  if (topePropio >= ultimo.topePropioMicroUsd) return ultimo;
+  await bajarTopePropio(tx, ultimo.inicio, topePropio);
+  return Object.freeze({ ...ultimo, topePropioMicroUsd: topePropio });
+}
+
+async function bajarTopePropio(tx: Transaccion, inicio: Date, topePropio: number): Promise<void> {
+  const filas = await tx.$executeRaw`
+    UPDATE gasto_ciclo SET tope_propio_micro = ${topePropio}::bigint, actualizado_en = transaction_timestamp()
+    WHERE servicio = 'x' AND inicio = ${inicio.toISOString()}::text::timestamptz`;
+  if (filas !== 1) throw new ErrorRespuestaDeGasto();
 }
 
 /** El previo no se escribe: lo pone la base (disparador `gasto_ciclo_previo`). */
-async function crearCiclo(tx: Transaccion, c: CicloCobro): Promise<CicloGuardado> {
+async function crearCiclo(tx: Transaccion, c: CicloCobro, topePropio: number): Promise<CicloGuardado> {
   const [fila] = await tx.$queryRaw<Array<Record<string, unknown>>>`
-    INSERT INTO gasto_ciclo (cliente_id, servicio, inicio, fin)
-    VALUES (vs010_cliente_actual(), 'x', ${c.inicio.toISOString()}::text::timestamptz, ${c.fin.toISOString()}::text::timestamptz)
-    RETURNING inicio, fin, total_micro, previo_micro`;
+    INSERT INTO gasto_ciclo (cliente_id, servicio, inicio, fin, tope_propio_micro)
+    VALUES (vs010_cliente_actual(), 'x', ${c.inicio.toISOString()}::text::timestamptz,
+      ${c.fin.toISOString()}::text::timestamptz, ${topePropio}::bigint)
+    RETURNING inicio, fin, total_micro, previo_micro, tope_propio_micro`;
   if (!fila) throw new ErrorRespuestaDeGasto();
   return cicloDeFila(fila);
 }
@@ -43,11 +62,16 @@ async function sumarAlCiclo(tx: Transaccion, inicio: Date, deltaMicroUsd: number
 }
 
 /** Apunta la reserva abierta y la suma al peor caso. Devuelve su id. */
-export async function apuntarReserva(tx: Transaccion, ciclo: CicloCobro, ahora: Date, peor: number): Promise<string> {
+export async function apuntarReserva(
+  tx: Transaccion,
+  ciclo: CicloCobro,
+  ahora: Date,
+  { peor, clase }: { readonly peor: number; readonly clase: ClaseDeGasto },
+): Promise<string> {
   const [fila] = await tx.$queryRaw<Array<{ id: unknown }>>`
-    INSERT INTO gasto_reserva (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro)
+    INSERT INTO gasto_reserva (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro, propio)
     VALUES (vs010_cliente_actual(), 'x', ${ciclo.inicio.toISOString()}::text::timestamptz, ${diaUtc(ahora)}::text::date,
-      ${ahora.toISOString()}::text::timestamptz, ${peor}::bigint)
+      ${ahora.toISOString()}::text::timestamptz, ${peor}::bigint, ${clase === "propio"}::boolean)
     RETURNING id::text AS id`;
   if (typeof fila?.id !== "string") throw new ErrorRespuestaDeGasto();
   await sumarAlCiclo(tx, ciclo.inicio, peor);

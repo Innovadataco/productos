@@ -21,7 +21,7 @@ function guion(...pasos: (Error | "bien")[]) {
 
 /** Deja dudoso el límite entero, como haría una lectura cortada. */
 async function frenar(m: ReturnType<typeof montarCiclo>) {
-  const reserva = await m.contador.para("normal").reservar(AJUSTES.limiteDudosoMicroUsd);
+  const reserva = await m.contador.para("normal").reservar(AJUSTES.limiteDudosoMicroUsd, "menciones");
   await reserva?.darPorGastado();
 }
 
@@ -105,7 +105,7 @@ describe("ejecutarCiclo", () => {
     const m = montarCiclo();
     const r = await ejecutarCiclo(m.deps, async (_modo, contador) => {
       await frenar(m);
-      if ((await contador.reservar(1)) === null) throw new errores.ErrorXSinSaldo();
+      if ((await contador.reservar(1, "menciones")) === null) throw new errores.ErrorXSinSaldo();
     });
     expect(r.resultado).toBe("freno");
     expect(r.situacion).toMatchObject({ modo: "esperar", motivo: "freno", hasta: enMin(24 * 60), proximoSondeo: enMin(30) });
@@ -114,7 +114,7 @@ describe("ejecutarCiclo", () => {
   test("si la negó el tope, dice tope de gasto hasta el fin del ciclo", async () => {
     const m = montarCiclo({ topeMicroUsd: 0 });
     const r = await ejecutarCiclo(m.deps, async (_modo, contador) => {
-      if ((await contador.reservar(1)) === null) throw new errores.ErrorXSinSaldo();
+      if ((await contador.reservar(1, "menciones")) === null) throw new errores.ErrorXSinSaldo();
     });
     const fin = new Date("2030-01-07T00:00:00.000Z");
     expect(r.resultado).toBe("tope_de_gasto");
@@ -193,9 +193,9 @@ describe("contador en memoria", () => {
       limiteDudosoMicroUsd: 100,
       diaDeCiclo: () => dia,
     });
-    await m.contador.para("normal").reservar(10);
+    await m.contador.para("normal").reservar(10, "menciones");
     dia = 2;
-    expect(await m.contador.para("normal").reservar(1)).toBeNull();
+    expect(await m.contador.para("normal").reservar(1, "menciones")).toBeNull();
   });
 });
 
@@ -228,8 +228,8 @@ describe("guardar falla mientras se atiende otro error", () => {
 test("sondeo: si el tope negó la primera reserva, insistir no la convierte en «caida»", async () => {
   const m = montarCiclo({ estado: tras(3), topeMicroUsd: 0 });
   const r = await ejecutarCiclo(m.deps, async (_modo, contador) => {
-    await contador.reservar(1);
-    if ((await contador.reservar(1)) === null) throw new errores.ErrorXSinSaldo();
+    await contador.reservar(1, "menciones");
+    if ((await contador.reservar(1, "menciones")) === null) throw new errores.ErrorXSinSaldo();
   });
   expect(r.resultado).toBe("tope_de_gasto");
   expect(m.estado().pausa).toEqual(tras(3).pausa);
@@ -255,7 +255,7 @@ test.each([
 
 describe("quién negó la reserva lo dice el contador", () => {
   const negada: Leer<void> = async (_modo, contador) => {
-    if ((await contador.reservar(1)) === null) throw new errores.ErrorXSinSaldo();
+    if ((await contador.reservar(1, "menciones")) === null) throw new errores.ErrorXSinSaldo();
   };
 
   test("negada por el freno justo antes de medianoche sigue siendo «freno»", async () => {

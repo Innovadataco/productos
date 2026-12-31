@@ -99,27 +99,27 @@ describe("espera del archivo completo y cancelación", () => {
   test("«completa» espera 1 s solo entre páginas", async () => {
     const x = montarLector(tres());
     const antes: number[] = [];
-    for await (const _ of conversacion(x.lector, "7", "completa")) antes.push(x.esperas.length);
+    for await (const _ of conversacion(x.lector, "7", "completa", "menciones")) antes.push(x.esperas.length);
     expect(antes).toEqual([0, 1, 2]);
     expect(x.esperas).toEqual([1_000, 1_000]);
   });
 
   test("«completa» no espera después de la página del tope", async () => {
     const x = montarLector(tres());
-    await recoger(conversacion(x.lector, "7", "completa", { topePaginas: 2 }));
+    await recoger(conversacion(x.lector, "7", "completa", "menciones", { topePaginas: 2 }));
     expect(x.esperas).toEqual([1_000]);
   });
 
   test("«reciente» no espera", async () => {
     const x = montarLector(tres());
-    await recoger(conversacion(x.lector, "7", "reciente"));
+    await recoger(conversacion(x.lector, "7", "reciente", "menciones"));
     expect(x.esperas).toEqual([]);
   });
 
   test.each(["reciente", "completa"] as const)("cancelar entre páginas (%s): sin nuevo envío", async (alcance) => {
     const control = new AbortController();
     const x = montarLector(tres());
-    const paginas = conversacion(x.lector, "7", alcance, { senal: control.signal });
+    const paginas = conversacion(x.lector, "7", alcance, "menciones", { senal: control.signal });
     await paginas.next();
     control.abort();
     await expect(paginas.next()).rejects.toThrow(ErrorXCancelado);
@@ -138,7 +138,7 @@ describe("espera del archivo completo y cancelación", () => {
       if (atiende) throw new Error("abortada");
     };
     const x = montarLector(tres(), { dependencias: { esperar } });
-    const { error } = await hastaFallar(conversacion(x.lector, "7", "completa", { senal: control.signal }));
+    const { error } = await hastaFallar(conversacion(x.lector, "7", "completa", "menciones", { senal: control.signal }));
     expect(error).toBeInstanceOf(ErrorXCancelado);
     expect(senales).toEqual([control.signal]);
     expect(x.peticiones).toHaveLength(1);
@@ -147,7 +147,7 @@ describe("espera del archivo completo y cancelación", () => {
   test("un fallo de la espera que no es cancelación sale tal cual", async () => {
     const falla = new Error("reloj roto");
     const x = montarLector(tres(), { dependencias: { esperar: async () => Promise.reject(falla) } });
-    const { error } = await hastaFallar(conversacion(x.lector, "7", "completa"));
+    const { error } = await hastaFallar(conversacion(x.lector, "7", "completa", "menciones"));
     expect(error).toBe(falla);
     expect(x.peticiones).toHaveLength(1);
   });

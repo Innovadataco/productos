@@ -13,6 +13,7 @@ describe("catálogo de parámetros", () => {
       ["zona_horaria", "America/Bogota", "VIGIA_ZONA_HORARIA"],
       ["retencion_texto_horas", 72, "VIGIA_RETENCION_TEXTO_HORAS"],
       ["tope_x_ciclo_microusd", 22_000_000, "VIGIA_TOPE_X_CICLO_MICROUSD"],
+      ["tope_x_propio_microusd", 12_000_000, "VIGIA_TOPE_X_PROPIO_MICROUSD"],
       ["dudoso_x_dia_microusd", 500_000, "VIGIA_DUDOSO_X_DIA_MICROUSD"],
       ["pausa_x_fallas", 3, "VIGIA_PAUSA_X_FALLAS"],
       ["pausa_x_inicial_min", 30, "VIGIA_PAUSA_X_INICIAL_MIN"],
@@ -34,6 +35,7 @@ describe("catálogo de parámetros", () => {
     ["retencion_texto_horas", [1, RETENCION_MAXIMA]],
     ["zona_horaria", ["UTC", "Europe/Madrid", "America/Argentina/Buenos_Aires"]],
     ["tope_x_ciclo_microusd", [0, 22_000_000]],
+    ["tope_x_propio_microusd", [0, 12_000_000]],
     ["dudoso_x_dia_microusd", [1, 500_000]],
     ["pausa_x_fallas", [1, 3]],
     ["pausa_x_inicial_min", [30, 360]],
@@ -50,6 +52,7 @@ describe("catálogo de parámetros", () => {
     ["zona_horaria", ["", "Marte/Olimpo", "America/Bogota ", "'; DROP TABLE parametro; --", "+05:00", 5, null, undefined]],
     // Los rangos del gasto solo dejan apretar: la web puede escribir parámetros.
     ["tope_x_ciclo_microusd", [-1, 1.5, "0", 22_000_001]],
+    ["tope_x_propio_microusd", [-1, 1.5, "0", 12_000_001]],
     ["dudoso_x_dia_microusd", [0, 500_001]],
     ["pausa_x_fallas", [0, 4]],
     ["pausa_x_inicial_min", [29, 361]],

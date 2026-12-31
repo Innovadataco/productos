@@ -37,7 +37,7 @@ describe("cada reserva se declara propia o de menciones", () => {
     const contador = m.ciclo.deps.contador.para("normal");
     const declarado: Concepto[] = [];
     const de = (concepto: Concepto): ContadorGasto => ({
-      reservar: (peor) => (declarado.push(concepto), contador.reservar(peor)),
+      reservar: (peor, clase) => (declarado.push(concepto), contador.reservar(peor, clase)),
     });
     return { ...m, de, declarado };
   }

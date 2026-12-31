@@ -63,7 +63,7 @@ describe("antes de leer", () => {
   test("también con el tope agotado", async () => {
     // Alcanza para la primera lectura y nada más.
     const m = await conVencidas({ topeMicroUsd: 130_000 });
-    await m.ciclo.contador.para("normal").reservar(130_000 - m.ciclo.total());
+    await m.ciclo.contador.para("normal").reservar(130_000 - m.ciclo.total(), "menciones");
     const r = await m.leer();
     expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("tope_de_gasto");
     expect([await m.ids("mencion"), m.pedidas()]).toEqual([[], 0]);
