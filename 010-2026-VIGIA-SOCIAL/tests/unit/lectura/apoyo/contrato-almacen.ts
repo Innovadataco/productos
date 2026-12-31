@@ -156,6 +156,7 @@ const lleno = (fuente: Fuente, desde: "id" | "fecha"): EstadoFuente => ({
   descartadas: 3,
   apartadas: 2,
   posibleHueco: true,
+  dudosoHasta: new Date("2030-01-01T09:00:00.321Z"),
   historiaParcial: true,
 });
 

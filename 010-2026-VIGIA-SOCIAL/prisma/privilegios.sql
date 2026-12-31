@@ -95,7 +95,7 @@ GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora
   seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
   extras_no_antes_de) ON TABLE lectura_cliente TO vs010_app;
 GRANT SELECT (cliente_id, fuente, marca_en, desde_fecha, por_pagina, recibidas,
-  iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, dudoso_hasta, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_app;
 GRANT INSERT (id, cliente_id, x_id, origen, autor_x_id, tipo, conversacion_x_id, responde_a_x_id, creada_en, vence_en,
   texto_sobre, llave_version) ON TABLE publicacion TO vs010_agente;
@@ -111,10 +111,27 @@ GRANT UPDATE (turno_id, turno_vence_en, relectura_hora_hasta, relectura_hora_no_
   extras_no_antes_de) ON TABLE lectura_cliente TO vs010_agente;
 GRANT INSERT ON TABLE lectura_fuente TO vs010_agente;
 GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en, vueltas,
-  descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  descartadas, apartadas, posible_hueco, posible_hueco_en, dudoso_hasta, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
 
+-- Conexión con X. La web escribe el canje, confirma y pide retirar; NUNCA lee `permiso_sobre` ni el turno, y no marca
+-- dueña. El agente no crea ni borra autorizaciones.
+GRANT SELECT ON TABLE x_cuenta TO vs010_app, vs010_agente;
+GRANT INSERT (cliente_id, cuenta_x_id) ON TABLE x_cuenta TO vs010_app;
+GRANT SELECT, INSERT, DELETE ON TABLE x_intento TO vs010_app;
+GRANT SELECT (cliente_id, vence_en) ON TABLE x_intento TO vs010_agente;
+GRANT DELETE ON TABLE x_intento TO vs010_agente;
+GRANT SELECT (id, cliente_id, iniciada_por, creada_en, orden, estado, motivo, vence_en, confirmada_en, cuenta_x_id,
+  cuenta_usuario, cuenta_nombre, revisar_en_x) ON TABLE x_autorizacion TO vs010_app;
+GRANT INSERT (id, cliente_id, iniciada_por, creada_en, estado, vence_en) ON TABLE x_autorizacion TO vs010_app;
+GRANT UPDATE (estado, motivo, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en, vence_en,
+  confirmada_en, revisar_en_x) ON TABLE x_autorizacion TO vs010_app;
+GRANT SELECT ON TABLE x_autorizacion TO vs010_agente;
+GRANT UPDATE (estado, motivo, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en,
+  token_version, cuenta_x_id, cuenta_usuario, cuenta_nombre, vence_en, turno_id, turno_vence_en, turno_aplicado,
+  renovacion_envios, renovacion_rechazos, intentos, proximo_en, retiros_enviados, permiso_sobrante,
+  revisar_en_x) ON TABLE x_autorizacion TO vs010_agente;
 -- Análisis: la web lee el resultado, sin turnos ni conteo de fallos, y de la persona solo si está cargada y para qué
 -- cuenta. El agente no toca la persona ni borra totales.
 GRANT SELECT, DELETE ON TABLE analisis_mencion TO vs010_agente;

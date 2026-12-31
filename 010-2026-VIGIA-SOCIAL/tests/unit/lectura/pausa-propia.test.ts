@@ -124,7 +124,7 @@ describe("al revés no se separa", () => {
     const m = montarCliente();
     await m.memoria.reponerEstado({
       fuente: "menciones", marca: null, marcaEn: null, vueltas: 0, descartadas: 0,
-        apartadas: 0, posibleHueco: false,
+        apartadas: 0, posibleHueco: false, dudosoHasta: null,
       historiaParcial: false,
       recorrido: { desde: { tipo: "id", id: "1" }, porPagina: 20, cursor: "p9", candidata: null, recibidas: 0, iniciadoEn: m.ciclo.ahora() },
     });

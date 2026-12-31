@@ -5,10 +5,11 @@ import { cargar, type OpcionesAhora } from "@/ahora/cargar";
 import { leerAhora } from "@/ahora/leer-ahora";
 import { responderSugerida } from "@/ahora/responder";
 import type { Resumen } from "@/ahora/resumen";
+import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
 import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { AGUA, PUENTE } from "../unit/ahora/apoyo";
 import { resumenDe, type Mencion } from "../unit/ahora/apoyo-menciones";
-import { AHORA, CUENTA, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
+import { AHORA, conectarX, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -31,7 +32,7 @@ afterAll(async () => {
   await Promise.all([arranque?.$disconnect(), app?.$disconnect(), agente?.$disconnect()]);
 });
 
-const OPCIONES: OpcionesAhora = { ahora: AHORA, entorno: ENTORNO, cuentaDe: async () => CUENTA };
+const OPCIONES: OpcionesAhora = { ahora: AHORA, entorno: ENTORNO };
 const comoWeb = <T>(fn: (tx: Transaccion) => Promise<T>, cliente = CLIENTE_A) => conCliente(cliente, USUARIO, fn, app);
 const cargado = (o: Partial<OpcionesAhora> = {}, cliente = CLIENTE_A) =>
   comoWeb((tx) => cargar(tx, { ...OPCIONES, ...o }), cliente);
@@ -41,6 +42,7 @@ const mencion = (minutos: number, cambios: Partial<Mencion> = {}): Mencion => ({
 const sembrar = async (menciones: readonly (Mencion & { sinCola?: boolean })[], cliente = CLIENTE_A) => {
   for (const m of menciones) await sembrarMencion(arranque, cliente, m);
 };
+const desconectarX = () => arranque.$executeRaw`DELETE FROM x_autorizacion`;
 const quitarFuente = () => arranque.$executeRaw`DELETE FROM lectura_fuente`;
 
 /** Mulberry32. */
@@ -141,6 +143,13 @@ describe("lo que ya no se puede saber", () => {
     expect(resumen.gravedadAlta).toEqual({ total: 1, deAyer: 0, recientes: [] });
   });
 
+  test("si las graves más nuevas perdieron la hora, no se da por «última» una anterior", async () => {
+    await sembrar([90, 91, 92].map((m) => mencion(m, { alta: true })));
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T20:00:00Z"), { gravedad: "alta" });
+    const { total, recientes } = (await cargado()).resumen.gravedadAlta;
+    expect([total, recientes.map((x) => x.en)]).toEqual([4, [hace(90), hace(91)]]);
+  });
+
   test("la cortada en la hora en que empieza la ventana podría ser de ella", async () => {
     await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T19:00:00Z"));
     const { resumen } = await cargado();
@@ -191,6 +200,34 @@ describe("lo que ya no se puede saber", () => {
     expect(await uniones()).toEqual([1, null]);
     await varias(1, 6);
     expect(await uniones()).toEqual([null, null]);
+    // Lo que no se entregó es más viejo que esas 400: las horas de antes tampoco son «calma», aunque tengan pocas o ninguna.
+    const { tramos, temas } = (await cargado()).resumen;
+    expect(new Set(tramos.map((t) => t.autoresEnContraOPendientes))).toEqual(new Set([null]));
+    expect(temas.map((t) => t.autores)).toEqual([null, null]);
+  });
+
+  test("con un posible hueco, la hora con menos de 400 menciones desde que empezó sí se da por completa", async () => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(1), true);
+    await sembrar([mencion(5), mencion(90)]);
+    const { tramos, temas } = (await cargado()).resumen;
+    expect(tramos.every((t) => t.autoresEnContraOPendientes !== null)).toBe(true);
+    expect(temas[0]!.autores).toBe(1);
+  });
+
+  test("tras saltarse una página, nada que empiece antes de ese momento se da por completo: ni calma ni «ninguna»", async () => {
+    const saltada = async (minutos: number) => {
+      await quitarFuente();
+      await ponerFuente(arranque, CLIENTE_A, hace(1), true, hace(minutos));
+      const { ventana, anterior, temas, tramos } = (await cargado()).resumen;
+      return [ventana, anterior, tramos.at(-1)!, tramos[0]].map((c) => c.autoresEnContraOPendientes).concat(temas[0]!.autores);
+    };
+    expect(await saltada(2)).toEqual([null, null, null, null, null]);
+    const carga = await comoWeb((tx) => leerAhora(tx, OPCIONES));
+    expect(carga).toMatchObject({ datos: { mensaje: { nivel: null, texto: "Hoy no me consta ninguna mención." } } });
+    // La ventana de ahora ya empezó después; la anterior y el día, no.
+    expect(await saltada(61)).toEqual([0, null, 0, null, null]);
+    expect(await saltada(121)).toEqual([0, 0, 0, null, null]);
   });
 });
 
@@ -199,14 +236,28 @@ describe("si está configurado", () => {
 
   test("con temas y con los nombres de la cuenta conectada", async () => {
     expect(await configurado()).toBe(true);
-    expect(await configurado({ cuentaDe: async () => null })).toBe(true);
-    expect(await configurado({ cuentaDe: async () => ({ xId: "701", esDuena: false }) })).toBe(false);
+    await conectarX(arranque, CLIENTE_A, "701");
+    expect(await configurado()).toBe(false);
+    await desconectarX();
+    expect(await configurado()).toBe(true);
   });
 
   test("sin los nombres, o sin temas, no", async () => {
     await arranque.$executeRaw`DELETE FROM persona_vigilada`;
     expect(await configurado()).toBe(false);
     expect((await cargado({}, CLIENTE_B)).resumen.configurado).toBe(false);
+  });
+});
+
+describe("la cuenta de X conectada", () => {
+  test("la ven igual la web y el agente, con la tarifa de la dueña solo si consta para esa cuenta", async () => {
+    const lasDos = async () => [await comoWeb(cuentaConectada), await conClienteDeAgente(CLIENTE_A, cuentaConectada, agente)];
+    const cuenta = { xId: "700", usuario: "inventada", esDuena: true };
+    expect(await lasDos()).toEqual([cuenta, cuenta]);
+    await conectarX(arranque, CLIENTE_A, "700", false);
+    expect(await lasDos()).toEqual([{ ...cuenta, esDuena: false }, { ...cuenta, esDuena: false }]);
+    await desconectarX();
+    expect(await lasDos()).toEqual([null, null]);
   });
 });
 
@@ -240,6 +291,12 @@ describe("lo pendiente", () => {
     expect((await pendientes()).sinAnalizar?.motivo).toBe("modelo_no_responde");
     await sembrarMencion(arranque, CLIENTE_A, mencion(21), { cerrada_en: hace(3).toISOString() });
     expect((await pendientes()).sinAnalizar?.motivo).toBe("en_cola");
+  });
+
+  test("lo vencido tiene su índice: sin él se recorren todos los días de análisis", async () => {
+    const [indice] = await arranque.$queryRaw<Array<{ indexdef: string }>>`
+      SELECT indexdef FROM pg_indexes WHERE indexname = 'analisis_mencion_vencida_idx'`;
+    expect(indice?.indexdef).toMatch(/\(cliente_id, cerrada_en\) WHERE \(estado = 'vencida'::text\)$/);
   });
 
   test("las vencidas, solo de las últimas 24 horas", async () => {
@@ -285,13 +342,35 @@ describe("leerAhora", () => {
 
   test("sin conectar, con lo que se alcanzó a leer", async () => {
     await sembrar([mencion(5)]);
-    expect(await leer({ cuentaDe: undefined })).toMatchObject({
+    await desconectarX();
+    expect(await leer()).toMatchObject({
       datos: { lectura: { tipo: "sin_conectar", ultima: { etiqueta: "15:20" } }, mensaje: { nivel: null, texto: "Hasta las 15:20 iba 1 mención hoy, 1 en contra." } },
     });
   });
 
+  test("conectada solo mientras la autorización esté vigente: ni por confirmar ni ya pedida de retirar", async () => {
+    const conEstado = async (cambio: string) => {
+      await conectarX(arranque, CLIENTE_A);
+      await arranque.$transaction([
+        arranque.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+        arranque.$executeRawUnsafe(`UPDATE x_autorizacion SET ${cambio}`),
+      ]);
+      const carga = await leer();
+      return carga.tipo === "datos" ? carga.datos.lectura.tipo : carga.tipo;
+    };
+    expect(await conEstado("estado = 'vigente'")).toBe("al_dia");
+    expect(await conEstado("estado = 'por_confirmar', vence_en = now() + interval '1 hour'")).toBe("sin_conectar");
+    expect(await conEstado("estado = 'por_retirar', motivo = 'pedido', retiro_pedido_en = now()")).toBe("sin_conectar");
+  });
+
+  test("la conexión de otro cliente no cuenta", async () => {
+    await desconectarX();
+    await conectarX(arranque, CLIENTE_B);
+    expect(await leer()).toMatchObject({ datos: { lectura: { tipo: "sin_conectar" } } });
+  });
+
   test("nunca se ha leído", async () => {
-    expect(await leer({ cuentaDe: undefined }, CLIENTE_B)).toEqual({ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } });
+    expect(await leer({}, CLIENTE_B)).toEqual({ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } });
     await quitarFuente();
     await ponerFuente(arranque, CLIENTE_A, null);
     expect(await leer()).toEqual({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" } });

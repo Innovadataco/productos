@@ -1,6 +1,7 @@
 /** Todo lo que «Ahora» necesita de la base, con la transacción de quien pregunta. Solo lee. */
 import type { Transaccion } from "@/db/con-cliente";
 import { TEMA_OTRO } from "@/clasificador/etiquetas";
+import { cuentaConectada, type CuentaDeX } from "@/conexion-x/cuenta-conectada";
 import { leerGastoParaPantalla } from "@/gasto/pantalla";
 import { AJUSTES_DE_LECTURA } from "@/lectura/ajustes";
 import { datosDePantalla } from "@/lectura/para-pantalla";
@@ -20,17 +21,9 @@ const ANTERIOR = 1;
 const HOY = 2;
 const PRIMER_TRAMO = 3;
 
-/** La cuenta de X conectada. */
-export interface CuentaDeX {
-  readonly xId: string;
-  readonly esDuena: boolean;
-}
-
 export interface OpcionesAhora {
   readonly ahora: Date;
   readonly entorno?: Readonly<Record<string, string | undefined>>;
-  /** Sin ella, «sin conectar»: la conexión con X llega con su propio PR. */
-  readonly cuentaDe?: (tx: Transaccion) => Promise<CuentaDeX | null>;
 }
 
 export interface Cargado {
@@ -47,6 +40,7 @@ interface FilaDeFuente {
   readonly marcaEn: Date | null;
   readonly porPagina: number | null;
   readonly posibleHueco: boolean;
+  readonly dudosoHasta: Date | null;
 }
 
 interface Base {
@@ -62,7 +56,8 @@ interface Base {
 }
 
 const leerFuentes = (tx: Transaccion) => tx.$queryRaw<FilaDeFuente[]>`
-  SELECT fuente, marca_en AS "marcaEn", por_pagina::int AS "porPagina", posible_hueco AS "posibleHueco" FROM lectura_fuente`;
+  SELECT fuente, marca_en AS "marcaEn", por_pagina::int AS "porPagina", posible_hueco AS "posibleHueco",
+    dudoso_hasta AS "dudosoHasta" FROM lectura_fuente`;
 
 /** Los nombres valen solo para la cuenta que se conectó; sin conectar, basta con que estén. */
 async function hayPersona(tx: Transaccion, cuenta: CuentaDeX | null): Promise<boolean> {
@@ -73,7 +68,7 @@ async function hayPersona(tx: Transaccion, cuenta: CuentaDeX | null): Promise<bo
 /** Lo que no son conteos. Va antes que ellos: si una lectura termina en medio, se cuenta de más y no de menos. */
 async function leerBase(tx: Transaccion, o: OpcionesAhora): Promise<Base> {
   const { ahora, entorno = process.env } = o;
-  const cuenta = (await o.cuentaDe?.(tx)) ?? null;
+  const cuenta = await cuentaConectada(tx);
   const fuentes = await leerFuentes(tx);
   const menciones = fuentes.find((f) => f.fuente === "menciones") ?? null;
   const zona = (await leerParametro(tx, "zona_horaria", entorno)).valor;
@@ -121,23 +116,31 @@ function periodosDe({ ahora, zona, ventanaMin }: Base, tramos: readonly Date[]):
   ];
 }
 
-/** Con menos recibidas que esto, lo que X no alcanzó a entregar es más viejo que el periodo. */
+/** Lo que X no alcanzó a entregar es más viejo que todo lo que sí: con menos recibidas desde que empezó, no es del periodo. */
 const MENCIONES_PARA_UN_HUECO = AJUSTES_DE_LECTURA.maximoMenciones / 2;
 
 function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: readonly Date[]): Resumen {
   const t = b.ahora.getTime();
   // Lo que ya venció la web no lo ve, y no avisa que falta: lo que se conserva tiene que pasar del periodo entero.
   const seConserva = (k: number) => t - (periodos[k]!.desde.getTime() - 1) < b.retencionMs;
-  const conHueco = (recibidas: number) => b.menciones?.posibleHueco === true && recibidas >= MENCIONES_PARA_UN_HUECO;
-  const todas = (k: number, n: ConteoDePeriodo) => (n.sinCuenta === 0 && seConserva(k) ? n.autoresEnContraOPendientes : null);
+  const suma = (ks: readonly ConteoDePeriodo[]) => ks.reduce((n, p) => n + p.menciones, 0);
+  const recibidasDesde = (k: number) => {
+    if (k === ANTERIOR) return suma(c.periodos.slice(VENTANA, ANTERIOR + 1));
+    return k < PRIMER_TRAMO ? c.periodos[k]!.menciones : suma(c.periodos.slice(k));
+  };
+  const conHueco = (k: number) =>
+    b.menciones !== null &&
+    ((b.menciones.posibleHueco && recibidasDesde(k) >= MENCIONES_PARA_UN_HUECO) ||
+      (b.menciones.dudosoHasta !== null && periodos[k]!.desde <= b.menciones.dudosoHasta));
+  const seSabenLasCuentas = (k: number, sinCuenta: number) => sinCuenta === 0 && seConserva(k) && !conHueco(k);
   const periodo = (k: number) => {
-    const { sinCuenta: _s, periodo: _p, ...n } = c.periodos[k]!;
-    return { ...n, autoresEnContraOPendientes: todas(k, c.periodos[k]!) };
+    const { sinCuenta, periodo: _p, autoresEnContraOPendientes: todas, ...n } = c.periodos[k]!;
+    return { ...n, autoresEnContraOPendientes: seSabenLasCuentas(k, sinCuenta) ? todas : null };
   };
   const ventana = periodo(VENTANA);
   const anterior = periodo(ANTERIOR);
   const marca = b.menciones?.marcaEn?.getTime() ?? -Infinity;
-  const cubierta = marca >= periodos[ANTERIOR]!.hasta.getTime() - 1 && !conHueco(ventana.menciones + anterior.menciones);
+  const cubierta = marca >= periodos[ANTERIOR]!.hasta.getTime() - 1;
   const { autoresEnContra: _a, autoresEnContraOPendientes: _b, ...hoy } = periodo(HOY);
   const deTema = (k: number, nombre: string): ConteoDeTema | undefined =>
     c.temas.find((x) => x.periodo === k && x.tema === nombre);
@@ -148,14 +151,13 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
     configurado: b.configurado,
     ventana: {
       ...ventana,
-      autoresEnContraOPendientes: conHueco(ventana.menciones) ? null : ventana.autoresEnContraOPendientes,
       temas: c.temas.filter((x) => x.periodo === VENTANA).map(({ tema, autores }) => ({ nombre: tema, autores })),
     },
     anterior: { autoresEnContraOPendientes: cubierta ? anterior.autoresEnContraOPendientes : null },
     hoy,
     temas: (b.temas ?? []).map((nombre): TemaDeHoy => {
       const x = deTema(HOY, nombre);
-      const completo = seConserva(HOY) && (x?.sinCuenta ?? 0) === 0;
+      const completo = seSabenLasCuentas(HOY, x?.sinCuenta ?? 0);
       return { nombre, enContra: x?.enContra ?? 0, enContraGravedadAlta: x?.alta ?? 0, autores: completo ? (x?.autores ?? 0) : null };
     }),
     gravedadAlta: {

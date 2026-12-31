@@ -1,6 +1,6 @@
 import type { Conteos, Resumen, TemaDeHoy } from "./resumen";
 import type { Corte } from "./respuestas";
-import { cuentas, enPalabras, entreLasAnalizadas, falta, hayPerdidas, iban, menciones, porTema, SIN_ANALIZAR_O_REVISAR } from "./textos";
+import { cuentas, enPalabras, entreLasAnalizadas, falta, hayPerdidas, HOY_NO_CONSTA, iban, menciones, porTema, SIN_ANALIZAR_O_REVISAR } from "./textos";
 
 function sinNadaAnalizado(hoy: Conteos, corte: Corte): string {
   const { menciones: n, sinAnalizar, porRevisar } = hoy;
@@ -23,9 +23,11 @@ function sinNadaAnalizado(hoy: Conteos, corte: Corte): string {
 function sinCriticas(r: Resumen, tema: TemaDeHoy, corte: Corte): string {
   const { hoy } = r;
   if (hoy.menciones > 0 && hoy.analizadas === 0) return sinNadaAnalizado(hoy, corte);
+  const pudoPerderse = tema.autores === null;
+  if (hoy.menciones === 0 && pudoPerderse) return corte ? `${corte.hasta} no me constaba ninguna mención hoy.` : HOY_NO_CONSTA;
   const inicio = corte ? `${corte.hasta} no había` : "Hoy no hay";
   // Podría ser justo una crítica por este tema.
-  const reserva = falta(hoy) ? ` ${entreLasAnalizadas(hoy.analizadas)}` : "";
+  const reserva = falta(hoy) || pudoPerderse ? ` ${entreLasAnalizadas(hoy.analizadas)}` : "";
   return `${inicio} menciones en contra ${porTema(tema.nombre)}${reserva}.`;
 }
 

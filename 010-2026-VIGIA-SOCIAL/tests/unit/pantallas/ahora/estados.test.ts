@@ -14,7 +14,7 @@ interface Caso {
 }
 
 const CASOS: Readonly<Record<NombreEscenario, Caso>> = {
-  calma: { texto: "La tarde va tranquila", ocupado: false, reintento: false, conDatos: true, esfera: "calma" },
+  calma: { texto: "Va tranquilo", ocupado: false, reintento: false, conDatos: true, esfera: "calma" },
   alerta: { texto: "Subieron las críticas", ocupado: false, reintento: false, conDatos: true, esfera: "alerta" },
   pensando: { texto: "Estoy revisando su pregunta.", ocupado: true, reintento: false, conDatos: true, esfera: "pensando" },
   cargando: {
@@ -90,7 +90,7 @@ describe.each(NOMBRES_ESCENARIO)("estado %s", (nombre) => {
   test("muestra opciones y nivel solo si hay datos", () => {
     const html = pintar(estado);
 
-    expect(html.includes("<ul")).toBe(caso.conDatos);
+    expect(/<ul[^>]*opciones/.test(html)).toBe(caso.conDatos);
     expect(/En calma|En alerta/.test(html)).toBe(caso.conDatos);
   });
 
@@ -132,7 +132,7 @@ test.each(NOMBRES_ESCENARIO)("%s achica la frase solo con una pregunta o un fall
 });
 
 const ANUNCIOS: Readonly<Record<NombreEscenario, string>> = {
-  calma: "En calma. La tarde va tranquila",
+  calma: "En calma. Va tranquilo",
   alerta: "En alerta. Subieron las críticas",
   pensando: "En alerta. Estoy revisando su pregunta.",
   cargando: "Estoy leyendo lo que dicen de usted.",

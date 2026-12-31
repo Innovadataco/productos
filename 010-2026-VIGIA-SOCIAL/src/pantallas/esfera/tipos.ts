@@ -8,6 +8,8 @@ export type TonoEsfera = "reposo" | "orienta" | "tropiezo";
 export interface AspectoEsfera {
   readonly tono?: TonoEsfera;
   readonly recogida?: boolean;
+  /** No se sabe el nivel: solo el contorno, sin el color de la calma ni el de la alerta. */
+  readonly vacia?: boolean;
   /** El nivel de los datos, para que «pensando» tome su color. Sin él, «pensando» sigue como venía. */
   readonly alerta?: boolean;
 }
@@ -78,6 +80,8 @@ export interface Forma {
   readonly recogida?: number;
   /** 0 la superficie sigue a `s`, con sus puntas; 1 lisa y tenue. Sin el campo, 0. */
   readonly liso?: number;
+  /** 0 llena; 1 solo el contorno. Sin el campo, 0. */
+  readonly vacia?: number;
 }
 
 /** Lo único del contexto 2D que usa el pintor. */

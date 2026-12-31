@@ -336,7 +336,7 @@ test("desconectada en plena alerta: sigue en alerta, con las cuentas repartidas 
   expect(datos).toMatchObject({
     mensaje: {
       nivel: "alerta",
-      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, por el corte de agua.",
+      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
     },
     lectura: { tipo: "sin_conectar", ultima: { etiqueta: "14:25" } },
   });

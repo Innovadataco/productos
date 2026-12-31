@@ -38,6 +38,7 @@ export const fuenteCon = (fuente: Fuente, cambios: Partial<EstadoFuente> = {}): 
   descartadas: 0,
   apartadas: 0,
   posibleHueco: false,
+  dudosoHasta: null,
   historiaParcial: false,
   ...cambios,
 });

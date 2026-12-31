@@ -187,8 +187,8 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 - **La entrada es `Resumen` (`resumen.ts`):** solo conteos y horas, nunca un id, una cuenta ni un texto de terceros. Ahí están las reglas de los conteos.
 - **Entradas:** `leerAhora(tx, { ahora })` y `responderSugerida(tx, { opcionId, ahora })`, dentro de `conCliente`. Solo leen, no reciben un id de cliente y `ahora` lo pone el servidor. Sin ninguna lectura terminada, `sin_datos`. Una opción fuera del catálogo, `no_reconocida`.
 - **`consulta.ts` es una sola sentencia:** en dos, un barrido entre ellas descuadraría las cifras. Lo guardado que aún no entra a la cola cuenta como pendiente. `cargar.ts` lee antes los parámetros, la lectura y el gasto. `tests/integracion/ahora-consulta.test.ts` compara con una versión lenta y obvia.
-- **Lo que no se puede saber va en `null`, no en cero:** las cuentas distintas, si se borró alguna publicación contada o si el texto se conserva menos que el periodo; y la hora anterior, si la última lectura no la cubrió o pudo haber un hueco.
-- **`cuentaDe`** da la cuenta de X conectada. Hasta que se conecte de verdad vale `null`, y la lectura sale «sin conectar».
+- **Lo que no se puede saber va en `null`, no en cero:** las cuentas distintas, si se borró alguna publicación contada o si el texto se conserva menos que el periodo; y la hora anterior, si la última lectura no la cubrió. Tampoco se saben con un posible hueco: desde que empezó el periodo se recibieron 400 menciones o más, o empezó antes de `dudoso_hasta`. Con cero guardadas la frase dice «no me consta ninguna», no «no ha llegado».
+- **La cuenta de X conectada** la da `cuentaConectada(tx)` (`src/conexion-x/cuenta-conectada.ts`): la autorización `vigente` del cliente. Una por confirmar o por retirar no cuenta, y la lectura sale «sin conectar». Los nombres de la persona valen solo si se cargaron para esa cuenta.
 - **Alerta:** 10 cuentas distintas en contra en los últimos 60 minutos (`alerta_autores` y `alerta_ventana_min`). Se cuentan cuentas, no mensajes: una sola que insista no la enciende. El mínimo son 2. Si alguna publicación se borró, la alerta sigue mientras las cuentas que se conocen alcancen, y la frase dice «al menos». Sin ese dato completo no se dice calma. El tema se nombra solo si lo critica más de la mitad de las cuentas, y como «la mayoría por …».
 - **Calma** solo si la lectura está al día (nunca con más de 30 minutos, ni sin haber leído al menos media ventana de alerta, aunque llegue como «al día»: `vigencia.ts`) y no habría alerta aunque todo lo que falta fuera en contra. En lo demás el nivel es `null`, «no puedo decirlo».
 - **Sin lecturas nuevas** la alerta se apaga con la ventana, y como mucho a los 60 minutos. La frase y las respuestas dicen «Hasta las …», menos la de lo pendiente cuando queda algo, que habla de este momento.
@@ -273,7 +273,7 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo ll
 - **Hay dos pausas.** La común frena todo. La de lo propio frena solo sus publicaciones, cifras y seguidores cuando fallan con las menciones leídas bien; usa los mismos tiempos y se ve en `estadoDeLoPropio`. El límite de X, la falta de créditos y la de permiso van siempre a la común. Los topes y el freno diario son comunes.
 - Una falla de cifras o de seguidores no frena las menciones ni lo propio, salvo un 401, que sí frena todo porque el permiso es uno solo. Si es de la cuenta, no se pide otro extra en ese ciclo, y con hora de X, hasta esa hora (un día como mucho).
 - **Aviso de cifras o de seguidores:** se enciende tras dos días seguidos intentando sin acertar. Con el de la relectura a la hora encendido, esta baja a un intento al día de una sola página.
-- **Páginas** (los ajustes entran como argumento; cifras previstas): 20 al leer, 50 en la historia y al ponerse al día, 5 en el sondeo y tras una respuesta que no se entiende. Si la de 5 vuelve a salir inválida tras un cursor, se tira el cursor y se avisa `posible_hueco`.
+- **Páginas** (los ajustes entran como argumento; cifras previstas): 20 al leer, 50 en la historia y al ponerse al día, 5 en el sondeo y tras una respuesta que no se entiende. Si la de 5 vuelve a salir inválida tras un cursor, se tira el cursor y se avisa `posible_hueco`. Una página de menciones que no se entiende y se salta deja además `dudoso_hasta`: lo perdido es de ese momento o de antes.
 - **Apartadas:** una publicación que no puede guardarse por su id o su fecha se cuenta en `lectura_fuente.apartadas` y la lectura sigue. Se anota solo la clase y la fuente. Un fallo de la llave, el cifrado o la base no aparta nada. Una mención con fecha imposible antigua no se cuenta como apartada, porque sale antes por fuera de ventana.
 - Borrar lo leído conserva huellas, pausas, freno, gasto y lo ya intentado hoy: los seguidores borrados no se vuelven a pedir hasta el día siguiente.
 
@@ -335,6 +335,58 @@ Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el
 - Toda escritura de la cola y de los totales toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
+## Conexión con X
+La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la llama:** faltan las rutas, el bucle del agente y los comandos.
+
+**Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es un comando.
+
+**Renovación:** la fila cuenta los envíos que pudieron llegar a X; nunca hay un tercero. Se corta por un reintento sin resolver, o por 8 rechazos seguidos **y** el acceso vencido hace más de 24 h. Estar parada no corta. Un envío que no se pudo armar no gasta el reintento. Aparte, X la cierra de inmediato si contesta `invalid_grant` al primer envío (en el reintento, se corta), o en cualquiera de los dos si los permisos que declara no son los de lectura o la renovación llega incompleta (también si un token pasa de 4.096 bytes): ahí se borra el sobre y no hay 7 días de reintentos de retiro.
+
+**La pieza de permiso** (`crearPiezaPermiso(d)`) responde `null` pasado su plazo (1 min) o si la señal se corta durante la espera, pero la renovación sigue: quien la usa llama a `reposo()` antes de desconectar o salir. Si la señal ya venía cortada al llamar, no renueva: `obtener` entrega el acceso vivo que haya, y `renovar` solo si ya es otro que el rechazado.
+
+**Bloqueos en la baja:** los disparadores de `cliente` corren por nombre (`cliente_baja_borra_lectura`, `cliente_baja_borra_persona`, `cliente_baja_conexion_x`): lectura, análisis y conexión. Con `vs010:conexion-x` tomado, nadie pide `vs010:lectura` ni `vs010:analisis`.
+
+**Retiro y baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
+
+**En la base** (con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada):
+
+| Tabla | Qué guarda | Web | Agente |
+|---|---|---|---|
+| `x_cuenta` | La cuenta fija y si es la dueña de la app | Lee e inserta, sin la marca de dueña | Lee |
+| `x_intento` | Intento de un solo uso, 10 min como mucho | Lee, inserta y borra | Borra; lee cliente y plazo |
+| `x_autorizacion` | La autorización y el permiso cifrado | Escribe el canje, confirma y pide retirar; **nunca lee el permiso** ni el turno | Lee y cambia; no crea ni borra |
+
+El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` la escribe un disparador; la web y el agente no pueden escribirla.
+
+**Para quien la llame (segunda parte):**
+- Las piezas (almacén, cifrador, sesión, contador) son de un mismo cliente, o no se llama a X.
+- El bucle corre `atenderConexiones` por cliente activo y el borrado de vencidos cada minuto.
+- `cliente:baja` llama a `retirarParaBaja` antes, se niega con retiros sin confirmar salvo `--aunque-x-no-responda` y avisa «revisar en X».
+- `cliente:baja` consulta además las filas **cerradas con `revisar_en_x`**: si no, al repetirla diría `nada` con algo por revisar en X.
+- `x:cambiar-cuenta` y `x:borrar-lo-leido` toman los bloqueos en este orden: `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`.
+- Si la llave del cliente no abre, `abrirCifradorDePermiso` lanza y la cola no corre: quien la arma lo trata como `no_abre`.
+- La cola lee una fila a la vez, sin cargar todas, con una prueba de volumen. No necesita migración.
+- Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
+
+**Límites:**
+- Hoy la baja, con un envío que X no confirmó, borra el permiso sin pedirlo (queda auditado «revisar en X»).
+- Si el sobre no abre (dañado, o sellado con otra versión de la llave) **y la llave del cliente sí**, la conexión queda hasta 7 días por retirar y la baja espera; luego se cierra a revisar en X.
+- Si es la llave del cliente la que no abre, hoy la cola no corre y la baja queda negada sin plazo.
+- Un fallo de certificado o de TLS cuenta como enviado aunque nada llegara a X.
+- Un secreto de la app mal puesto suma rechazos: con 8 y el acceso vencido hace más de 24 h, se cortan todas las conexiones que se estén leyendo. Una renovación que ya tenía un envío incierto se corta en el primer rechazo, sin esperar los 8.
+- Con la web comprometida se puede fijar una cuenta sin confirmación, porque puede insertar en `x_cuenta`.
+- Con la web comprometida se pueden crear miles de filas por retirar, porque el tope por hora vive en la aplicación. `filasVivas` las carga todas en cada paso, así que los retiros y la baja de ese cliente podrían no terminar.
+- Con la web comprometida se puede poner desde el inicio un plazo lejano, que bloquea una conexión nueva.
+- Tras 8 rechazos seguidos y más de 24 h sin leer, el barrido corta sin un último intento.
+- Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
+- Los cortes del agente no se auditan hasta el cierre: la fila guarda motivo y hora, y queda el aviso en el registro.
+- El historial de `x_autorizacion` no se purga, y `iniciada_por` y `usuario_id` no tienen índice.
+- Cualquier usuario del cliente puede pedir el retiro o rechazar lo de otro, y quien confirma primero fija la cuenta. Lo decide la Fábrica.
+- Un corte al tomar la renovación (carrera rara) no deja aviso.
+- **Por verificar contra X:** si retirar tumba toda la autorización, un retiro pendiente viejo mataría una reconexión de la misma cuenta, o la de otro cliente con esa cuenta.
+- **Por verificar contra X:** el tamaño real de sus tokens. Si pasaran de 4.096 bytes, nadie podría conectarse, y al renovar se cerraría una conexión buena.
+
+
 ## Límites conocidos
 - **Olvidar una publicación** (`vs010_olvidar_publicacion`) no borra su análisis en el momento: lo hace el ciclo de borrar, en el minuto siguiente.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
@@ -342,7 +394,9 @@ Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el
 - **El contador del modelo es en memoria y solo admite costo cero.** Con un modelo que cobre, un cliente sin saldo frenaría a todos: hay que corregirlo antes de conectar uno.
 - **La hora de lo ya vencido es aproximada:** se guarda sin minutos, así que un conteo de «últimas 24 horas» puede incluir hasta una hora de más.
 - **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
-- **`posible_hueco` no se apaga** y guarda solo la primera fecha. Por eso, desde el primero, «Ahora» no da por completo un periodo con 400 menciones o más: ahí no dice calma ni «subieron».
+- **`posible_hueco` no se apaga** y guarda solo la primera fecha. Por eso, desde el primero, «Ahora» no da por completo un periodo si desde que empezó se recibieron 400 menciones o más: ahí no dice calma ni «subieron».
+- **Una mención suelta que X entrega mal o que no se puede guardar** suma en `descartadas` o `apartadas` y no marca hueco: «Ahora» no la cuenta ni avisa que falta.
+- **`temas` no tiene comando todavía** y la web no puede escribirlo: hasta que lo haya, ningún cliente queda configurado.
 - **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
 - **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
 - **Las 72 h dependen de que el agente esté corriendo:** con él apagado no se borra nada, aunque la web deja de ver lo vencido al instante.
@@ -411,6 +465,7 @@ Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.17 · 2026-12-31 · Desarrollo Vigía · PR 4b, primera parte (E1-PR4b): tablas y almacenes de la conexión con X (0046 a 0049), renovación, retiro y baja, y sus límites
 > v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites
 > v0.15 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
 > v0.14 · 2026-12-31 · Desarrollo Vigía · PR 1c (E1-PR1c), T7: comandos de cuenta de llaves, baja y purga; ascenso revoca llaves; «Comando ocupado»; pendientes al día

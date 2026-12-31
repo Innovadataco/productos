@@ -74,8 +74,8 @@ export function lecturaDe(d: DatosDeLecturaAhora): LecturaAhora {
   const pausa = pausaDe(d);
   if (pausa) return { tipo: "en_pausa", motivo: pausa.motivo, ultima, hasta: momento(pausa.hasta) };
   if (!ultima || !d.ultimaEn) return { tipo: "primera_lectura" };
-  // Con un intervalo más largo que la ventana, «al día» daría por tranquila una hora que nadie ha leído.
-  const graciaMin = Math.min(INTERVALOS_DE_GRACIA * d.intervaloMin, d.ventanaMin);
+  // `lecturaVigente` la acorta si el intervalo es largo o la ventana, corta.
+  const graciaMin = INTERVALOS_DE_GRACIA * d.intervaloMin;
   const sinLeerMs = d.ahora.getTime() - d.ultimaEn.getTime();
   return lecturaVigente(d, { tipo: sinLeerMs > graciaMin * MINUTO_MS ? "atrasada" : "al_dia", ultima });
 }

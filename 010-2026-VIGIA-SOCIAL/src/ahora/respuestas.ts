@@ -7,7 +7,7 @@ import { respuestaDePendientes } from "./respuesta-pendientes";
 import { respuestaDeTema } from "./respuesta-tema";
 import type { Resumen } from "./resumen";
 import { temasConClave } from "./temas";
-import { NADA_DE_HOY, PRIMERA_LECTURA, SIN_LEER } from "./textos";
+import { DE_HOY_UNA_PARTE, NADA_DE_HOY, PRIMERA_LECTURA, SIN_LEER } from "./textos";
 import { diasDesde, hastaLas, momentoDe } from "./tiempo";
 import { lecturaVigente } from "./vigencia";
 
@@ -53,7 +53,8 @@ function textoDe(r: Resumen, contestada: Contestada, lectura: LecturaAhora): str
   if (!lectura.ultima) return SIN_LEER;
   const en = new Date(lectura.ultima.iso);
   const hasta = hastaLas(en, r.ahora, r.zona);
-  // Sin lectura de hoy, las cifras de hoy (en cero) no dicen nada de ayer. Lo pendiente no es por día.
-  const deAntes = diasDesde(en, r.ahora, r.zona) < 0 && contestada.pregunta !== PREGUNTA_PENDIENTES;
-  return deAntes ? `${hasta} ${NADA_DE_HOY}` : contestada.texto({ en, hasta });
+  // Lo pendiente no es por día. Lo demás es de hoy: no se fecha con una lectura de ayer.
+  const terminadaAyer = diasDesde(en, r.ahora, r.zona) < 0 && contestada.pregunta !== PREGUNTA_PENDIENTES;
+  if (!terminadaAyer) return contestada.texto({ en, hasta });
+  return r.hoy.menciones === 0 ? `${hasta} ${NADA_DE_HOY}` : `${hasta} ${DE_HOY_UNA_PARTE}. ${contestada.texto(null)}`;
 }

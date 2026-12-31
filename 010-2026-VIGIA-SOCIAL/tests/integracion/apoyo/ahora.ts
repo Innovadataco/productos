@@ -1,7 +1,6 @@
 /** Siembra de menciones inventadas para «Ahora», escrita por el superusuario. La hora es de 2030: nada vence solo. */
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import type { CuentaDeX } from "@/ahora/cargar";
 import type { Mencion } from "../../unit/ahora/apoyo-menciones";
 import { AGUA, PUENTE } from "../../unit/ahora/apoyo";
 import { altaDe, altaDePersona, CLASIFICADA, POR_REVISAR, SIN_TEXTO, SIN_VINCULO, type Campos } from "./analisis";
@@ -11,7 +10,7 @@ import { USUARIO } from "./gasto";
 export const AHORA = new Date("2030-01-15T20:21:00.000Z");
 export const hace = (minutos: number): Date => new Date(AHORA.getTime() - minutos * 60_000);
 /** La de `altaDePersona`. */
-export const CUENTA: CuentaDeX = { xId: "700", esDuena: true };
+export const CUENTA_X = "700";
 export const ENTORNO = Object.freeze({ VIGIA_CICLO_X_DIA: "1" });
 
 const SOBRE = '{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"Y3Q="}';
@@ -26,16 +25,36 @@ export async function ponerJson(db: PrismaClient, cliente: string, clave: string
 }
 
 export async function ponerFuente(
-  db: PrismaClient, cliente: string, marcaEn: Date | null, posibleHueco = false,
+  db: PrismaClient, cliente: string, marcaEn: Date | null, posibleHueco = false, dudosoHasta: Date | null = null,
 ): Promise<void> {
   await db.$executeRaw`
-    INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, vueltas, descartadas, posible_hueco, historia_parcial)
+    INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, vueltas, descartadas, posible_hueco, dudoso_hasta,
+      historia_parcial)
     VALUES (${cliente}::text::uuid, 'menciones', NULL, ${marcaEn?.toISOString() ?? null}::text::timestamptz, 0, 0,
-      ${posibleHueco}::boolean, false)`;
+      ${posibleHueco}::boolean, ${dudosoHasta?.toISOString() ?? null}::text::timestamptz, false)`;
 }
 
-/** Temas, nombres, ciclo de cobro con su gasto previo y la última lectura hace un minuto. */
+const AUTORIZACION_X = "00000000-0000-4000-8000-0000000000a1";
+const CON_PERMISO = `'${SOBRE}'::jsonb, 1, ARRAY['tweet.read','users.read','offline.access'], now() + interval '1 hour', now()`;
+
+/** La autorización confirmada de esa cuenta, en lugar de la que hubiera. Sin los pasos: los disparadores no corren. */
+export async function conectarX(db: PrismaClient, cliente: string, xId = CUENTA_X, esDuena = true): Promise<void> {
+  await db.$transaction([
+    db.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+    db.$executeRaw`DELETE FROM x_autorizacion WHERE cliente_id = ${cliente}::text::uuid`,
+    db.$executeRaw`DELETE FROM x_cuenta WHERE cliente_id = ${cliente}::text::uuid`,
+    db.$executeRaw`INSERT INTO x_cuenta (cliente_id, cuenta_x_id, es_duena, duena_marcada_en)
+      VALUES (${cliente}::text::uuid, ${xId}, ${esDuena}::boolean, CASE WHEN ${esDuena}::boolean THEN now() END)`,
+    db.$executeRawUnsafe(`INSERT INTO x_autorizacion (id, cliente_id, iniciada_por, creada_en, orden, estado, confirmada_en,
+        cuenta_x_id, cuenta_usuario, cuenta_nombre, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en)
+      VALUES ('${AUTORIZACION_X}', '${cliente}', '${USUARIO}', now(), 1, 'vigente', now(),
+        '${xId}', 'inventada', 'Inventada', ${CON_PERMISO})`),
+  ]);
+}
+
+/** X conectada, temas, nombres, ciclo de cobro con su gasto previo y la última lectura hace un minuto. */
 export async function dejarListo(db: PrismaClient, cliente: string): Promise<void> {
+  await conectarX(db, cliente);
   await ponerJson(db, cliente, "temas", [AGUA, PUENTE]);
   await db.$executeRawUnsafe(altaDePersona(cliente, USUARIO));
   await db.$executeRaw`

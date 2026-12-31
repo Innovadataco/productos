@@ -56,6 +56,7 @@ export function fuenteDe(fuente: Fuente, f: Fila | undefined): EstadoFuente {
     descartadas: exigir(f.descartadas, esEntero),
     apartadas: exigir(f.apartadas, esEntero),
     posibleHueco: exigir(f.posible_hueco, esLogico),
+    dudosoHasta: oNulo(f.dudoso_hasta, esFecha),
     historiaParcial: exigir(f.historia_parcial, esLogico),
   };
 }

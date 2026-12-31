@@ -37,6 +37,10 @@ export const HOY_SIN_MENCIONES = "Hoy no ha llegado ninguna mención.";
 /** Las dos, tras «Hasta las 23:50 de ayer». */
 export const nadaDeHoyPero = (deAnoche: string): string => `${deAnoche}; de hoy no tengo ninguna.`;
 export const NADA_DE_HOY = "alcancé a leer; de hoy no tengo ninguna mención.";
+/** Hay de hoy, pero de una lectura que no ha terminado. */
+export const DE_HOY_UNA_PARTE = "llega la última lectura terminada; de hoy tengo solo una parte";
+/** Cero guardadas, y pudo perderse alguna: no se afirma que no llegó. */
+export const HOY_NO_CONSTA = "Hoy no me consta ninguna mención.";
 export const EN_REVISION = "en espera de revisión de una persona";
 
 export const SIN_ANALIZAR_O_REVISAR = "sin analizar o por revisar";

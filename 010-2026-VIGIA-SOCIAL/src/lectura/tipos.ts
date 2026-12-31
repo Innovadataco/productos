@@ -66,6 +66,11 @@ export interface EstadoFuente {
   /** Las que no pudieron guardarse (`apartar.ts`). Se acumulan, como las descartadas. */
   readonly apartadas: number;
   readonly posibleHueco: boolean;
+  /**
+   * Se saltó una página que no se entendió, y lo perdido es de este momento o de antes. Las demás causas
+   * del hueco pierden lo más viejo; esta puede perder lo de hace un minuto.
+   */
+  readonly dudosoHasta: Date | null;
   readonly historiaParcial: boolean;
 }
 

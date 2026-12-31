@@ -1,46 +1,13 @@
-/* Mismo fondo, letra y foco que la entrada. */
+/* La 404 se ve igual que las páginas de error. */
 
 .pantalla {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* `safe`: si el texto grande no cabe, el principio queda a la vista. */
-  justify-content: safe center;
-  overflow-y: auto;
-  padding: 20px;
-  background: #09090d;
-  color: #fff;
-  color-scheme: dark;
-  font: 400 1.0625rem/1.45 var(--font-geist-sans), system-ui, sans-serif;
-  text-align: center;
-  overflow-wrap: anywhere;
+  composes: pantalla from "../pantallas/aviso/aviso.module.css";
 }
 
 .titulo {
-  margin: 0 0 1.25rem;
-  font-size: clamp(1.5625rem, 1rem + 2.6vw, 1.9375rem);
-  font-weight: 500;
-  line-height: 1.18;
+  composes: titulo from "../pantallas/aviso/aviso.module.css";
 }
 
-/* 3.25rem son 52 px: de sobra para tocar. */
 .enlace {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 3.25rem;
-  padding: 0.375rem 1.5rem;
-  border: 1.5px solid #fff;
-  border-radius: 1.75rem;
-  color: inherit;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.enlace:focus-visible {
-  outline: 3px solid #9fe8ff;
-  outline-offset: 3px;
+  composes: enlace from "../pantallas/aviso/aviso.module.css";
 }

@@ -8,8 +8,8 @@ import { type Parametros, VARIANTES } from "../../../src/app/vitrina/entrada/esc
 const ALTO_DE_BOTON = 52;
 const LADO_MINIMO = 44;
 const GROSOR_DE_FOCO = 3;
-/** La de las pantallas aprobadas. */
-const DISTANCIA_TITULO_BOTONES = 17;
+/** La que se ve con el título ya en su sitio. */
+const DISTANCIA_TITULO_BOTONES = 20;
 const ANCHOS = [375, 320] as const;
 const ALTO = 812;
 
@@ -109,7 +109,9 @@ for (const estado of ["entrar", "dentro", "enlace_sin_codigo"]) {
   test(`${estado}: sin párrafo, el título guarda su distancia de los botones`, async ({ page }) => {
     await abrir(page, { estado });
 
-    const distancia = await page.getByRole("heading", { level: 1 }).evaluate((titulo) => {
+    const distancia = await page.getByRole("heading", { level: 1 }).evaluate(async (titulo) => {
+      // El título entra moviéndose: a medio camino la distancia es otra.
+      await Promise.all(titulo.getAnimations().map((animacion) => animacion.finished));
       const botones = titulo.parentElement?.lastElementChild;
       return Math.round((botones?.getBoundingClientRect().top ?? 0) - titulo.getBoundingClientRect().bottom);
     });

@@ -7,6 +7,7 @@ import { Esfera } from "../esfera/Esfera";
 import { useAcciones } from "./acciones";
 import { useAnuncio } from "./anuncio";
 import { BarraDePartes, PARTES } from "./BarraDePartes";
+import { AvisoDeSalida, BotonSalir, type Salida } from "./BotonSalir";
 import { CampoPregunta } from "./CampoPregunta";
 import { GuardaFoco } from "./GuardaFoco";
 import { LoQueDice } from "./LoQueDice";
@@ -15,10 +16,19 @@ import { REINTENTAR, TITULO } from "./textos";
 import { calcularVista } from "./vista";
 import estilos from "./ahora.module.css";
 
-export function PantallaAhora(props: PropsPantallaAhora) {
+interface Props extends PropsPantallaAhora {
+  /** Escribir una pregunta propia. En la entrega 1 el servidor la rechaza: por omisión, no se ve. */
+  readonly campoLibre?: boolean;
+  /** Sin ella no hay botón «Salir». */
+  readonly salida?: Salida;
+}
+
+export function PantallaAhora({ campoLibre = false, salida, ...props }: Props) {
   const { estado, onCambiarParte } = props;
   const dice = useRef<HTMLDivElement>(null);
-  const vista = calcularVista(estado);
+  const suya = calcularVista(estado);
+  // El campo ocupa el sitio de la frase grande.
+  const vista = campoLibre && suya.conDatos ? { ...suya, compacto: true } : suya;
   const anuncio = useAnuncio(estado, vista);
   const entorno = { ocupado: vista.ocupado, dice, alReintentar: anuncio.olvidar };
   const { escrito, setEscrito, elegir, reintentar, enviar } = useAcciones(props, entorno);
@@ -26,11 +36,13 @@ export function PantallaAhora(props: PropsPantallaAhora) {
 
   return (
     <main className={estilos.pantalla} data-nivel={vista.nivel ?? undefined}>
-      <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} quieta={pausada} />
+      <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} vacia={vista.nivel === null} quieta={pausada} />
       <header className={estilos.cabecera}>
         <h1 className={estilos.titulo}>{TITULO}</h1>
+        {salida && <BotonSalir {...salida} />}
         <BotonPausa pausada={pausada} onCambiar={setPausada} />
       </header>
+      {salida && <AvisoDeSalida saliendo={salida.saliendo} fallo={salida.fallo} />}
       {/* Solo esto se desplaza: la cabecera queda fuera y nada pasa por debajo del botón. */}
       <div className={estilos.desplazable} data-desplazable="">
         <GuardaFoco className={estilos.columna} destino={dice}>
@@ -47,7 +59,7 @@ export function PantallaAhora(props: PropsPantallaAhora) {
               </button>
             )}
             <Opciones opciones={vista.opciones} ocupado={vista.ocupado} onElegir={elegir} />
-            {vista.conDatos && (
+            {campoLibre && vista.conDatos && (
               <CampoPregunta valor={escrito} ocupado={vista.ocupado} onCambiar={setEscrito} onEnviar={enviar} />
             )}
             <BarraDePartes partes={PARTES} actual="ahora" onCambiar={onCambiarParte} />

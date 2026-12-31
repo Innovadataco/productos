@@ -276,6 +276,20 @@ test("el tema sin artículo se cita también en la respuesta", () => {
   expect(texto("tema:parques", { temas })).toBe("Hoy no hay menciones en contra por el tema «parques».");
 });
 
+test("con la última terminada ayer y parte de hoy ya guardada, contesta con lo de hoy y dice que es una parte", () => {
+  const temas = [{ nombre: AGUA, enContra: 4, enContraGravedadAlta: 0, autores: 3 }];
+  const hoy = conteos(4, { enContra: 4 });
+  expect(texto(TEMA, { ahora: hora("0:20"), hoy, temas }, enPausa(hora("23:55", 14)))).toBe(
+    "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte. Hoy van 4 menciones en contra por el corte de agua, de 3 cuentas distintas.",
+  );
+});
+
+test("si pudo perderse alguna, no niega en seco", () => {
+  const temas = [{ nombre: AGUA, enContra: 0, enContraGravedadAlta: 0, autores: null }];
+  expect(texto(TEMA, { temas, hoy: conteos(3) })).toBe("Hoy no hay menciones en contra por el corte de agua entre las 3 que ya analicé.");
+  expect(texto(TEMA, { temas })).toBe("Hoy no me consta ninguna mención.");
+});
+
 test.each([TEMA, "hora-pico"])("«%s» con la última lectura de ayer no habla de cifras de ayer", (opcionId) => {
   expect(texto(opcionId, { ahora: hora("8:00") }, enPausa(hora("23:50", 14)))).toBe(
     "Hasta las 23:50 de ayer alcancé a leer; de hoy no tengo ninguna mención.",

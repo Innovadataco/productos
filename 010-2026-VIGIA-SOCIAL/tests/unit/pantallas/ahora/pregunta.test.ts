@@ -72,7 +72,7 @@ describe("caracteres que no se ven", () => {
   );
 
   test("si lo visible queda después del tope, tampoco", () => {
-    expect(normalizarPregunta(`${"\u00AD".repeat(300)}a`)).toBeNull();
+    expect(normalizarPregunta(`${"\uFE0F".repeat(300)}a`)).toBeNull();
   });
 
   test("no rompe los emojis unidos con U+200D", () => {
@@ -84,6 +84,20 @@ describe("caracteres que no se ven", () => {
 });
 
 describe("limpiarTexto: la limpieza de caracteres, también para el texto del agente", () => {
+  test("nada invisible pasa, salvo lo que arma letras y emojis", () => {
+    const pasan: string[] = [];
+    for (let codigo = 0; codigo <= 0x10ffff; codigo += 1) {
+      if (codigo >= 0xd800 && codigo <= 0xdfff) continue;
+      const caracter = String.fromCodePoint(codigo);
+      // Lo que aún no está asignado puede cambiar con la versión de Unicode de cada motor.
+      if (!/\p{Default_Ignorable_Code_Point}/u.test(caracter) || /\p{Cn}/u.test(caracter)) continue;
+      if (limpiarTexto(`a${caracter}b`) !== "ab") pasan.push(codigo.toString(16));
+    }
+
+    expect(pasan).toEqual(["200c", "200d", "fe0f"]);
+    expect(limpiarTexto("❤️")).toBe("❤️");
+  });
+
   test.each(["\u200B", "\u2060", "\uFEFF", "\u{E0000}", "\u{E0041}", "\u{E007F}"])("quita %j", (marca) => {
     expect(limpiarTexto(`ho${marca}la`)).toBe("hola");
   });
@@ -126,7 +140,7 @@ describe("el tope de la pregunta y lo invisible", () => {
 
 describe("campo de pregunta", () => {
   test("tiene etiqueta, tope de 300 y botón «Enviar» dentro de un formulario", () => {
-    const html = pintar(ESCENARIOS.calma);
+    const html = pintar(ESCENARIOS.calma, true);
     const id = /<label[^>]*for="([^"]+)"[^>]*>Pregúntele lo que quiera<\/label>/.exec(html)?.[1];
 
     expect(id).toBeDefined();
@@ -137,7 +151,7 @@ describe("campo de pregunta", () => {
   });
 
   test("«Enviar» es un botón con nombre y una flecha que no se anuncia", () => {
-    const html = pintar(ESCENARIOS.calma);
+    const html = pintar(ESCENARIOS.calma, true);
 
     expect(html).toMatch(/<button type="submit"[^>]*aria-label="Enviar"[^>]*><svg[^>]*aria-hidden="true"/);
   });
@@ -153,11 +167,11 @@ describe("campo de pregunta", () => {
     ["actualizando", true],
     ["error-actualizar", true],
   ])("en %s, hay campo: %s", (nombre, hay) => {
-    expect(pintar(ESCENARIOS[nombre]).includes("<input")).toBe(hay);
+    expect(pintar(ESCENARIOS[nombre], true).includes("<input")).toBe(hay);
   });
 
   test("mientras piensa queda de solo lectura y no se deshabilita", () => {
-    const html = pintar(ESCENARIOS.pensando);
+    const html = pintar(ESCENARIOS.pensando, true);
 
     expect(html).toContain("readOnly");
     expect(html).toMatch(/<button type="submit"[^>]*aria-disabled="true"/);
@@ -165,10 +179,10 @@ describe("campo de pregunta", () => {
   });
 
   test("desde el servidor «Enviar» sale inactivo, para que Enter no recargue la página", () => {
-    expect(pintar(ESCENARIOS.calma)).toMatch(/<button type="submit"[^>]*\sdisabled=""/);
+    expect(pintar(ESCENARIOS.calma, true)).toMatch(/<button type="submit"[^>]*\sdisabled=""/);
   });
 
   test("sin pensar se puede escribir", () => {
-    expect(pintar(ESCENARIOS.calma)).not.toContain("readOnly");
+    expect(pintar(ESCENARIOS.calma, true)).not.toContain("readOnly");
   });
 });

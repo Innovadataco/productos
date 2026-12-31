@@ -32,6 +32,9 @@ model Cliente {
   seguidores         CuentaSeguidores[]
   lectura            LecturaCliente?
   fuentes            LecturaFuente[]
+  xCuenta            XCuenta?
+  xIntentos          XIntento[]
+  xAutorizaciones    XAutorizacion[]
 
   analisis        AnalisisMencion[]
   totalesAnalisis AnalisisTotalDia[]
@@ -55,6 +58,8 @@ model Usuario {
   actuaciones   AuditoriaCuenta[] @relation("cuenta_actor")
   llaves        LlaveAcceso[]
   enlaces       EnlaceAcceso[]
+  xIntentos       XIntento[]
+  xAutorizaciones XAutorizacion[]
   personas      PersonaVigilada[]
 
   @@map("usuario")
@@ -415,6 +420,7 @@ model LecturaFuente {
   apartadas   Int       @default(0)
   posibleHueco Boolean @map("posible_hueco")
   posibleHuecoEn DateTime? @db.Timestamptz(6) @map("posible_hueco_en")
+  dudosoHasta DateTime? @db.Timestamptz(6) @map("dudoso_hasta")
   historiaParcial Boolean @map("historia_parcial")
   historiaParcialEn DateTime? @db.Timestamptz(6) @map("historia_parcial_en")
 
@@ -422,6 +428,77 @@ model LecturaFuente {
 
   @@id([clienteId, fuente])
   @@map("lectura_fuente")
+}
+
+/// La cuenta de X fija del cliente: cambiarla es un comando.
+model XCuenta {
+  clienteId      String    @id @map("cliente_id") @db.Uuid
+  cuentaXId      String    @map("cuenta_x_id")
+  fijadaEn       DateTime  @default(dbgenerated("transaction_timestamp()")) @map("fijada_en") @db.Timestamptz(6)
+  esDuena        Boolean   @default(false) @map("es_duena")
+  duenaMarcadaEn DateTime? @map("duena_marcada_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("x_cuenta")
+}
+
+/// Intento de autorizar, de un solo uso.
+model XIntento {
+  id               String   @id @db.Uuid
+  clienteId        String   @map("cliente_id") @db.Uuid
+  usuarioId        String   @map("usuario_id") @db.Uuid
+  stateHuella      Bytes    @unique(map: "x_intento_state_unico") @map("state_huella")
+  sesionHuella     Bytes    @map("sesion_huella")
+  verificadorSobre Json     @map("verificador_sobre")
+  llaveVersion     Int      @map("llave_version")
+  creadoEn         DateTime @map("creado_en") @db.Timestamptz(6)
+  venceEn          DateTime @map("vence_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([clienteId, venceEn], map: "x_intento_cliente_idx")
+  @@map("x_intento")
+}
+
+/// Los pasos los vigila un disparador. El índice de «una abierta por cliente» es parcial y vive solo en la migración.
+model XAutorizacion {
+  id                 String    @id @db.Uuid
+  clienteId          String    @map("cliente_id") @db.Uuid
+  iniciadaPor        String    @map("iniciada_por") @db.Uuid
+  creadaEn           DateTime  @map("creada_en") @db.Timestamptz(6)
+  orden              Int
+  estado             String
+  motivo             String?
+  permisoSobre       Json?     @map("permiso_sobre")
+  llaveVersion       Int?      @map("llave_version")
+  permisos           String[]
+  accesoVenceEn      DateTime? @map("acceso_vence_en") @db.Timestamptz(6)
+  accesoEmitidoEn    DateTime? @map("acceso_emitido_en") @db.Timestamptz(6)
+  tokenVersion       Int       @default(1) @map("token_version")
+  cuentaXId          String?   @map("cuenta_x_id")
+  cuentaUsuario      String?   @map("cuenta_usuario")
+  cuentaNombre       String?   @map("cuenta_nombre")
+  venceEn            DateTime? @map("vence_en") @db.Timestamptz(6)
+  confirmadaEn       DateTime? @map("confirmada_en") @db.Timestamptz(6)
+  turnoId            String?   @map("turno_id") @db.Uuid
+  turnoVenceEn       DateTime? @map("turno_vence_en") @db.Timestamptz(6)
+  turnoAplicado      String?   @map("turno_aplicado") @db.Uuid
+  renovacionEnvios   Int       @default(0) @map("renovacion_envios") @db.SmallInt
+  renovacionRechazos Int       @default(0) @map("renovacion_rechazos")
+  intentos           Int       @default(0)
+  proximoEn          DateTime? @map("proximo_en") @db.Timestamptz(6)
+  retiroPedidoEn     DateTime? @map("retiro_pedido_en") @db.Timestamptz(6)
+  retirosEnviados    Int       @default(0) @map("retiros_enviados")
+  permisoSobrante    Boolean   @default(false) @map("permiso_sobrante")
+  revisarEnX         Boolean   @default(false) @map("revisar_en_x")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario Usuario @relation(fields: [iniciadaPor], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([clienteId, orden], map: "x_autorizacion_orden_unico")
+  @@map("x_autorizacion")
 }
 
 /// La cola de análisis: cada fila es el trabajo y su resultado. `publicacionId` no lleva llave foránea.
