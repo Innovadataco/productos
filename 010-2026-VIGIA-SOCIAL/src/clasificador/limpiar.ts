@@ -12,11 +12,12 @@ export interface TextoLimpio {
 // comprueban las pruebas con textos adversos.
 
 /**
- * Invisibles, de formato y controles (salvo tabulación y saltos de línea): parten un nombre o una «@». El unidor, el
+ * Invisibles, de formato, sin dibujo propio y controles (salvo tabulación y saltos de línea): parten un nombre o una
+ * «@». Un emoji más nuevo que el Unicode de Node también se quita. El unidor, el
  * selector de variante y las etiquetas tienen su propia regla.
  */
 const INVISIBLES =
-  /(?![\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}])[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]|(?![\t\n\r])\p{Cc}/gu;
+  /(?![\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}])[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u{1D159}]|(?![\t\n\r])\p{Cc}/gu;
 /** Un solo selector y tras su base: un pictograma, o la cifra de una tecla («1️⃣»). */
 const SELECTOR_SUELTO = /(?<!\p{Extended_Pictographic})(?<![0-9#*](?=[\uFE0E\uFE0F]\u20E3))[\uFE0E\uFE0F]/gu;
 /** El unidor solo une dos pictogramas; el primero puede traer su tono de piel o su selector. */
