@@ -50,10 +50,12 @@ export const MOTIVO_SIN_ANALIZAR: Readonly<Record<MotivoSinAnalizar, string | nu
 };
 export const ultimaLectura = (hora: string) => `Última lectura: ${hora}`;
 export const enPausaHasta = (hora: string) => `En pausa hasta: ${hora}`;
+/** Espacios que no se parten: la hora no queda sola en otro renglón. */
+const enUnRenglon = (texto: string) => texto.replaceAll(" ", "\u00a0");
 export const sinAnalizar = (cantidad: number, desde: string) =>
   cantidad === 1
-    ? `Falta 1 mención por analizar. Llegó: ${desde}`
-    : `Faltan ${cantidad} menciones por analizar. La más vieja: ${desde}`;
+    ? `Falta 1 mención por analizar. ${enUnRenglon(`Llegó: ${desde}`)}`
+    : `Faltan ${cantidad} menciones por analizar. ${enUnRenglon(`La más vieja: ${desde}`)}`;
 export const porRevisar = (cantidad: number) =>
   cantidad === 1 ? "1 mención espera la revisión de una persona" : `${cantidad} menciones esperan la revisión de una persona`;
 export const vencidas = (cantidad: number) =>

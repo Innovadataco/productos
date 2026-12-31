@@ -43,10 +43,10 @@ describe("lo pendiente", () => {
 
   test.each<[PendientesAhora, readonly string[]]>([
     [NADA, []],
-    [faltan(14, "en_cola"), ["Faltan 14 menciones por analizar. La más vieja: 11:05"]],
-    [faltan(1, "en_cola"), ["Falta 1 mención por analizar. Llegó: 11:05"]],
-    [faltan(2, "modelo_no_responde"), ["Faltan 2 menciones por analizar. La más vieja: 11:05", "El análisis no responde"]],
-    [faltan(6, "falta_configurar"), ["Faltan 6 menciones por analizar. La más vieja: 11:05", "Faltan por cargar sus nombres y temas"]],
+    [faltan(14, "en_cola"), ["Faltan 14 menciones por analizar. La\u00a0más\u00a0vieja:\u00a011:05"]],
+    [faltan(1, "en_cola"), ["Falta 1 mención por analizar. Llegó:\u00a011:05"]],
+    [faltan(2, "modelo_no_responde"), ["Faltan 2 menciones por analizar. La\u00a0más\u00a0vieja:\u00a011:05", "El análisis no responde"]],
+    [faltan(6, "falta_configurar"), ["Faltan 6 menciones por analizar. La\u00a0más\u00a0vieja:\u00a011:05", "Faltan por cargar sus nombres y temas"]],
     [{ ...NADA, porRevisar: 2 }, ["2 menciones esperan la revisión de una persona"]],
     [{ ...NADA, porRevisar: 1 }, ["1 mención espera la revisión de una persona"]],
     [{ ...NADA, vencidas: 4 }, ["4 menciones se borraron sin analizar o sin revisar en las últimas 24 horas"]],

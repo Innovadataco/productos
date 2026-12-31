@@ -73,7 +73,7 @@ export const DATOS_CALMA: DatosAhora = datos({
 export const DATOS_ALERTA: DatosAhora = datos({
   mensaje: {
     id: "m-alerta",
-    texto: "Subieron las críticas por el corte de agua: 17 cuentas en contra en la última hora.",
+    texto: "Subieron las críticas: 17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
     nivel: "alerta",
     opciones: [TEMA_AGUA, HORA_PICO, PENDIENTES],
   },
@@ -152,7 +152,7 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "alerta-sin-subir": listo({
     mensaje: {
       id: "m-sin-subir",
-      texto: "17 cuentas en contra en la última hora, por el corte de agua.",
+      texto: "17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
       nivel: "alerta",
       opciones: [TEMA_AGUA, HORA_PICO],
     },
@@ -260,7 +260,7 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "desconectada-en-alerta": listo({
     mensaje: {
       id: "m-desconectada-alerta",
-      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, por el corte de agua.",
+      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
       nivel: "alerta",
       opciones: [TEMA_AGUA, HORA_PICO],
     },
