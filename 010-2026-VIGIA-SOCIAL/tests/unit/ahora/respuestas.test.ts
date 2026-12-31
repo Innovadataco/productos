@@ -137,6 +137,29 @@ describe("hora pico", () => {
     );
   });
 
+  test("tampoco si la última lectura cayó dentro de una hora que ya cerró", () => {
+    const r = {
+      ahora: hora("14:40"),
+      tramos: [tramo(hora("12:00"), 1), tramo(hora("13:00"), 2), tramo(hora("14:00"), 0)] as const,
+    };
+    expect(texto("hora-pico", r, enPausa(hora("13:30")))).toBe(
+      "Hasta las 13:30, desde las 13:00: 2 menciones, ninguna en contra.",
+    );
+    expect(texto("hora-pico", r, enPausa(hora("14:00")))).toBe(
+      "Hasta las 14:00, entre las 13:00 y las 14:00: 2 menciones, ninguna en contra.",
+    );
+  });
+
+  test("si el reloj repite las 23:00, la primera termina a las 0:00", () => {
+    const desde = ["2027-04-03T23:00:00-03:00", "2027-04-03T23:00:00-04:00"].map((s) => new Date(s));
+    const r = {
+      zona: "America/Santiago",
+      ahora: new Date("2027-04-03T23:30:00-04:00"),
+      tramos: [tramo(desde[0]!, 2), tramo(desde[1]!, 1)] as const,
+    };
+    expect(texto("hora-pico", r)).toBe("Entre las 23:00 y las 0:00: 2 menciones, ninguna en contra.");
+  });
+
   test("sin estar al día, va fechada", () => {
     expect(texto("hora-pico", { tramos: tramos(21, { enContra: 17 }) }, enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05, entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",

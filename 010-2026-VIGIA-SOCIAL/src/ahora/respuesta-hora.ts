@@ -3,13 +3,16 @@ import type { Corte } from "./respuestas";
 import { conMayuscula, enContraDe, HOY_SIN_MENCIONES, menciones, sinAnalisis } from "./textos";
 import { conArticulo, horaDeReloj, relojDe } from "./tiempo";
 
+const HORAS_POR_DIA = 24;
+
 /** El tramo que corre termina ahora; los demás, en la siguiente hora en punto. */
 function rango(r: Resumen, indice: number, corte: Corte): string {
   const desde = relojDe(r.tramos[indice]!.desde, r.zona);
-  const corre = indice === r.tramos.length - 1;
-  const hasta = corre ? relojDe(r.ahora, r.zona) : { hora: desde.hora + 1, minuto: 0 };
-  // Sin estar al día ya se dijo hasta cuándo; y en el primer minuto de la hora no hay rango que dar.
-  if (corre && (corte || hasta.minuto === desde.minuto)) return `desde ${conArticulo(horaDeReloj(desde))}`;
+  const siguiente = r.tramos[indice + 1]?.desde;
+  const hasta = siguiente ? { hora: (desde.hora + 1) % HORAS_POR_DIA, minuto: 0 } : relojDe(r.ahora, r.zona);
+  // Si no se leyó hasta el final, ya se dijo hasta cuándo; y en el primer minuto de la hora no hay rango que dar.
+  const aMedias = corte && (!siguiente || corte.en < siguiente);
+  if (aMedias || (!siguiente && hasta.minuto === desde.minuto)) return `desde ${conArticulo(horaDeReloj(desde))}`;
   return `entre ${conArticulo(horaDeReloj(desde))} y ${conArticulo(horaDeReloj(hasta))}`;
 }
 

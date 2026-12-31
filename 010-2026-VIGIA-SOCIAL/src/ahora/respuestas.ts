@@ -11,7 +11,7 @@ import { NADA_DE_HOY, PRIMERA_LECTURA, SIN_LEER } from "./textos";
 import { diasDesde, hastaLas, momentoDe } from "./tiempo";
 
 /** Desde cuándo vale lo que se responde; `null` si la lectura está al día. */
-export type Corte = { readonly hasta: string } | null;
+export type Corte = { readonly en: Date; readonly hasta: string } | null;
 
 interface Contestada {
   readonly pregunta: OpcionAgente;
@@ -54,5 +54,5 @@ function textoDe(r: Resumen, contestada: Contestada, lectura: LecturaAhora): str
   const hasta = hastaLas(en, r.ahora, r.zona);
   // Sin lectura de hoy, las cifras de hoy (en cero) no dicen nada de ayer. Lo pendiente no es por día.
   const deAntes = diasDesde(en, r.ahora, r.zona) < 0 && contestada.pregunta !== PREGUNTA_PENDIENTES;
-  return deAntes ? `${hasta} ${NADA_DE_HOY}` : contestada.texto({ hasta });
+  return deAntes ? `${hasta} ${NADA_DE_HOY}` : contestada.texto({ en, hasta });
 }
