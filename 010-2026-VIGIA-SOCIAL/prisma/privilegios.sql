@@ -114,4 +114,22 @@ GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candid
   ON TABLE lectura_fuente TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
 
+-- Conexión con X. La web escribe el canje, confirma y pide retirar; NUNCA lee `permiso_sobre` ni el turno, y no marca
+-- dueña. El agente no crea ni borra autorizaciones.
+GRANT SELECT ON TABLE x_cuenta TO vs010_app, vs010_agente;
+GRANT INSERT (cliente_id, cuenta_x_id) ON TABLE x_cuenta TO vs010_app;
+GRANT SELECT, INSERT, DELETE ON TABLE x_intento TO vs010_app;
+GRANT SELECT (cliente_id, vence_en) ON TABLE x_intento TO vs010_agente;
+GRANT DELETE ON TABLE x_intento TO vs010_agente;
+GRANT SELECT (id, cliente_id, iniciada_por, creada_en, orden, estado, motivo, vence_en, confirmada_en, cuenta_x_id,
+  cuenta_usuario, cuenta_nombre, revisar_en_x) ON TABLE x_autorizacion TO vs010_app;
+GRANT INSERT (id, cliente_id, iniciada_por, creada_en, estado, vence_en) ON TABLE x_autorizacion TO vs010_app;
+GRANT UPDATE (estado, motivo, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en, vence_en,
+  confirmada_en, revisar_en_x, retiro_pedido_en) ON TABLE x_autorizacion TO vs010_app;
+GRANT SELECT ON TABLE x_autorizacion TO vs010_agente;
+GRANT UPDATE (estado, motivo, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en,
+  token_version, cuenta_x_id, cuenta_usuario, cuenta_nombre, vence_en, turno_id, turno_vence_en, turno_aplicado,
+  renovacion_envios, renovacion_rechazos, intentos, proximo_en, retiro_pedido_en, retiros_enviados, permiso_sobrante,
+  revisar_en_x) ON TABLE x_autorizacion TO vs010_agente;
+
 COMMIT;
