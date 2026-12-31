@@ -1,0 +1,238 @@
+/**
+ * Candados del clasificador: una sola puerta de salida al modelo, nada de él en el navegador, sin conocer al proveedor
+ * concreto y sin escribir en registros. Cada detector se prueba también con un archivo inventado que lo viola.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { join, posix, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { describe, expect, test } from "vitest";
+
+const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
+const PUERTA = "src/clasificador/clasificador.ts";
+
+/** Ruta relativa al producto → texto. */
+type Fuentes = ReadonlyMap<string, string>;
+
+const enClasificadorOIa = /^src\/(?:ia|clasificador)(?:\/|$)/;
+
+function nodos(ruta: string, texto: string): ts.Node[] {
+  const todos: ts.Node[] = [];
+  const visitar = (nodo: ts.Node): void => {
+    todos.push(nodo);
+    ts.forEachChild(nodo, visitar);
+  };
+  visitar(ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true));
+  return todos;
+}
+
+const literal = (n: ts.Node | undefined) => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
+
+/** Lo que desaparece al compilar: no lleva código a ninguna parte. */
+function esSoloTipos(nodo: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (ts.isExportDeclaration(nodo)) return nodo.isTypeOnly;
+  return nodo.importClause?.isTypeOnly === true;
+}
+
+function importacion(nodo: ts.Node): { origen: string | undefined; soloTipos: boolean } | null {
+  if (ts.isImportDeclaration(nodo) || ts.isExportDeclaration(nodo)) {
+    return { origen: literal(nodo.moduleSpecifier), soloTipos: esSoloTipos(nodo) };
+  }
+  if (!ts.isCallExpression(nodo)) return null;
+  const llamado = nodo.expression;
+  const carga = llamado.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(llamado) && llamado.text === "require");
+  return carga ? { origen: literal(nodo.arguments[0]), soloTipos: false } : null;
+}
+
+/** A dónde apunta, sin extensión; `null` si es un paquete. */
+function destino(ruta: string, origen: string): string | null {
+  const sinExtension = origen.replace(/\.(?:ts|tsx|js|jsx|mjs)$/, "");
+  if (sinExtension.startsWith("@/")) return `src/${sinExtension.slice(2)}`;
+  return sinExtension.startsWith(".") ? posix.join(posix.dirname(ruta), sinExtension) : null;
+}
+
+function destinos(ruta: string, texto: string, conTipos: boolean): string[] {
+  return nodos(ruta, texto).flatMap((nodo) => {
+    const hallada = importacion(nodo);
+    if (!hallada?.origen || (!conTipos && hallada.soloTipos)) return [];
+    const a = destino(ruta, hallada.origen);
+    return a ? [a] : [];
+  });
+}
+
+function esLlamadaAPedir(nodo: ts.Node): boolean {
+  if (!ts.isCallExpression(nodo)) return false;
+  const llamado = nodo.expression;
+  if (ts.isPropertyAccessExpression(llamado)) return llamado.name.text === "pedir";
+  return ts.isElementAccessExpression(llamado) && literal(llamado.argumentExpression) === "pedir";
+}
+
+const llamadasAPedir = (f: Fuentes): string[] =>
+  [...f].filter(([ruta, texto]) => nodos(ruta, texto).some(esLlamadaAPedir)).map(([ruta]) => ruta);
+
+function esDeNavegador(ruta: string, texto: string): boolean {
+  const archivo = ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true);
+  return archivo.statements.some((s) => ts.isExpressionStatement(s) && literal(s.expression) === "use client");
+}
+
+const SUFIJOS = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx"];
+
+/** Recorre lo que el archivo arrastra consigo, directa o indirectamente. */
+function alcanzados(f: Fuentes, desde: string): string[] {
+  const vistos = new Set([desde]);
+  const pendientes = [desde];
+  const prohibidos = new Set<string>();
+  for (let ruta = pendientes.pop(); ruta !== undefined; ruta = pendientes.pop()) {
+    for (const a of destinos(ruta, f.get(ruta) ?? "", false)) {
+      if (enClasificadorOIa.test(a)) prohibidos.add(a);
+      const siguiente = SUFIJOS.map((s) => `${a}${s}`).find((c) => f.has(c));
+      if (siguiente && !vistos.has(siguiente) && !enClasificadorOIa.test(a)) {
+        vistos.add(siguiente);
+        pendientes.push(siguiente);
+      }
+    }
+  }
+  return [...prohibidos];
+}
+
+const delNavegador = (f: Fuentes): string[] =>
+  [...f]
+    .filter(([ruta, texto]) => esDeNavegador(ruta, texto))
+    .flatMap(([ruta]) => alcanzados(f, ruta).map((a) => `${ruta} → ${a}`));
+
+const proveedorConcreto = (f: Fuentes): string[] =>
+  [...f]
+    .filter(([ruta]) => ruta.startsWith("src/clasificador/"))
+    .flatMap(([ruta, texto]) =>
+      destinos(ruta, texto, true)
+        .filter((a) => /^src\/ia\/(?:local|config)$/.test(a))
+        .map((a) => `${ruta} → ${a}`),
+    );
+
+function esEscritura(nodo: ts.Node): boolean {
+  if (ts.isIdentifier(nodo)) return nodo.text === "console";
+  if (!ts.isPropertyAccessExpression(nodo) || !ts.isIdentifier(nodo.expression)) return false;
+  return nodo.expression.text === "process" && /^std(?:out|err)$/.test(nodo.name.text);
+}
+
+const escrituras = (f: Fuentes): string[] =>
+  [...f]
+    .filter(([ruta]) => enClasificadorOIa.test(ruta))
+    .flatMap(([ruta, texto]) => [
+      ...nodos(ruta, texto).filter(esEscritura).map((n) => `${ruta}: ${n.getText()}`),
+      ...destinos(ruta, texto, true)
+        .filter((a) => /^src\/registro(?:\/|$)/.test(a))
+        .map((a) => `${ruta} → ${a}`),
+    ]);
+
+function fuentesDeSrc(): Fuentes {
+  return new Map(
+    readdirSync(join(RAIZ, "src"), { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile() && /\.(?:ts|tsx|js|jsx|mjs)$/.test(e.name))
+      .map((e) => join(e.parentPath, e.name))
+      .map((ruta) => [relative(RAIZ, ruta).split(sep).join("/"), readFileSync(ruta, "utf8")]),
+  );
+}
+
+// Se arma así para que el candado de `src/ia` no lea estos ejemplos como importaciones de este archivo.
+const de = (origen: string, que = "a") => `import ${que} ${"from"} "${origen}";`;
+const inventadas = (archivos: Record<string, string>): Fuentes => new Map(Object.entries(archivos));
+const fuentes = fuentesDeSrc();
+
+describe("el modelo se llama desde un solo sitio", () => {
+  test("en src/ solo clasificador.ts llama a `.pedir(`", () => {
+    expect(llamadasAPedir(fuentes)).toEqual([PUERTA]);
+  });
+
+  test.each([
+    "await proveedor.pedir(p, s);",
+    "await proveedor?.pedir(p, s);",
+    'await proveedor["pedir"](p, s);',
+    "await d.proveedor\n  .pedir(p, s);",
+  ])("ve la llamada en: %s", (codigo) => {
+    expect(llamadasAPedir(inventadas({ "src/app/x.ts": codigo }))).toEqual(["src/app/x.ts"]);
+  });
+
+  test("no confunde la definición, otro nombre ni un comentario", () => {
+    const codigo = "const p = { async pedir() {} }; pedirRed(url); // proveedor.pedir(x)";
+    expect(llamadasAPedir(inventadas({ "src/app/x.ts": codigo }))).toEqual([]);
+  });
+});
+
+describe("nada del modelo llega al navegador", () => {
+  test("ningún archivo «use client» alcanza src/ia ni src/clasificador", () => {
+    expect(delNavegador(fuentes)).toEqual([]);
+  });
+
+  test.each([
+    ["directa", { "src/app/x.tsx": `"use client";\n${de("@/ia/fallos")}` }, "src/ia/fallos"],
+    ["relativa", { "src/app/x.tsx": `'use client'\n${de("../clasificador/temas")}` }, "src/clasificador/temas"],
+    ["con import()", { "src/app/x.tsx": `"use client";\nawait import("@/ia/local");` }, "src/ia/local"],
+    ["con require", { "src/app/x.tsx": `"use client";\nrequire("@/ia/local");` }, "src/ia/local"],
+    [
+      "indirecta y con reexportación",
+      {
+        "src/app/x.tsx": `"use client";\n${de("./medio")}`,
+        "src/app/medio.ts": `export * ${"from"} "@/lib";`,
+        "src/lib/index.ts": de("@/clasificador/esquema", "{ esquemaDe }"),
+      },
+      "src/clasificador/esquema",
+    ],
+  ])("ve la importación %s", (_como, archivos, destino) => {
+    expect(delNavegador(inventadas(archivos))).toEqual([`src/app/x.tsx → ${destino}`]);
+  });
+
+  test("no marca un archivo de servidor, una importación solo de tipos ni un ciclo", () => {
+    const archivos = {
+      "src/app/servidor.ts": de("@/ia/local"),
+      "src/app/x.tsx": `"use client";\n${de("@/clasificador/etiquetas", "type { Postura }")}\n${de("./y")}`,
+      "src/app/y.ts": `${de("./x")}\nexport type { Resultado } ${"from"} "@/clasificador/clasificador";`,
+    };
+    expect(delNavegador(inventadas(archivos))).toEqual([]);
+  });
+});
+
+describe("el clasificador no conoce al proveedor concreto", () => {
+  test("src/clasificador no importa src/ia/local ni src/ia/config", () => {
+    expect(proveedorConcreto(fuentes)).toEqual([]);
+  });
+
+  test.each([
+    de("@/ia/local"),
+    de("@/ia/config", "type { ConfigIa }"),
+    de("../ia/local.ts"),
+    `await import("@/ia/config");`,
+  ])("ve la violación: %s", (codigo) => {
+    expect(proveedorConcreto(inventadas({ "src/clasificador/x.ts": codigo }))).toHaveLength(1);
+  });
+
+  test("admite el contrato, y fuera del clasificador no aplica", () => {
+    const archivos = { "src/clasificador/x.ts": de("@/ia/contrato"), "src/agente/x.ts": de("@/ia/local") };
+    expect(proveedorConcreto(inventadas(archivos))).toEqual([]);
+  });
+});
+
+describe("ni src/ia ni src/clasificador escriben en registros", () => {
+  test("sin console, sin la salida del proceso y sin el registro", () => {
+    expect([...fuentes.keys()]).toContain(PUERTA);
+    expect(escrituras(fuentes)).toEqual([]);
+  });
+
+  test.each([
+    "console.log(texto);",
+    "const { error } = console;",
+    "process.stdout.write(texto);",
+    "process.stderr.write(texto);",
+    de("@/registro/log", "{ crearRegistro }"),
+    de("../registro/log"),
+  ])("ve la violación: %s", (codigo) => {
+    for (const ruta of ["src/clasificador/x.ts", "src/ia/x.ts"]) {
+      expect(escrituras(inventadas({ [ruta]: codigo }))).toHaveLength(1);
+    }
+  });
+
+  test("no marca un comentario, ni lo de otras carpetas", () => {
+    const archivos = { "src/ia/x.ts": "// console.log\n/* process.stdout */", "src/agente/x.ts": "console.log(1);" };
+    expect(escrituras(inventadas(archivos))).toEqual([]);
+  });
+});
