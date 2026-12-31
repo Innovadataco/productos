@@ -116,6 +116,7 @@ cookies*.txt
 # Next.js y Node (artefactos locales)
 node_modules/
 .next/
+.next-vitrina/
 *.tsbuildinfo
 coverage/
 next-env.d.ts

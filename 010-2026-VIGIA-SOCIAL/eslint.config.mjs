@@ -13,7 +13,7 @@ import tseslint from "typescript-eslint";
 export default [
   {
     // Lo generado o de terceros: ni se lee ni se avisa. (`**/` porque la config puede correr desde otra carpeta.)
-    ignores: ["**/.next/**", "**/node_modules/**", "**/coverage/**", "**/next-env.d.ts", "**/playwright-report/**", "**/test-results/**"],
+    ignores: ["**/.next/**", "**/.next-vitrina/**", "**/node_modules/**", "**/coverage/**", "**/next-env.d.ts", "**/playwright-report/**", "**/test-results/**"],
   },
   {
     files: ["**/*.{ts,tsx,mjs,js}"],
