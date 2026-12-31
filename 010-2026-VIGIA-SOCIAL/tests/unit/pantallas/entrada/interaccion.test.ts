@@ -60,7 +60,7 @@ describe("cada botón llama una vez a lo suyo", () => {
     [{ tipo: "primera", ...quieta }, "¿Qué guarda Vigía?", ["onIr", "que_guarda"]],
     [{ tipo: "que_guarda", ...quieta }, "Registrar este celular", ["onRegistrar"]],
     [{ tipo: "que_guarda", ...quieta }, "Volver", ["onIr", "primera"]],
-    [{ tipo: "registrado" }, "Entrar", ["onContinuar"]],
+    [{ tipo: "registrado", ...quieta }, "Entrar", ["onContinuar"]],
     [{ tipo: "registro_fallido", ...quieta }, "Intentar de nuevo", ["onRegistrar"]],
     [{ tipo: "enlace_no_sirve" }, "Ya tengo este celular registrado", ["onIr", "entrar"]],
     [{ tipo: "entrar", ...quieta }, "Entrar con mi cara o huella", ["onEntrar"]],
@@ -69,7 +69,7 @@ describe("cada botón llama una vez a lo suyo", () => {
     [{ tipo: "entrada_fallida", ...quieta }, "Perdí o cambié de celular", ["onIr", "celular_perdido"]],
     [{ tipo: "sesion_cerrada", ...quieta }, "Entrar con mi cara o huella", ["onEntrar"]],
     [{ tipo: "equipo_no_sirve" }, "Probar otra vez", ["onIr", "primera"]],
-    [{ tipo: "sin_conexion" }, "Intentar de nuevo", ["onReintentar"]],
+    [{ tipo: "sin_conexion", ...quieta }, "Intentar de nuevo", ["onReintentar"]],
   ])("%o · %s", (estado, nombre, esperada) => {
     mostrar(estado);
 
@@ -115,7 +115,16 @@ describe("mientras el equipo muestra su ventana", () => {
     expect(document.activeElement).toBe(boton("Entrar con mi cara o huella"));
   });
 
-  test.each(["primera", "que_guarda", "registro_fallido", "entrar", "entrada_fallida", "sesion_cerrada"] as const)(
+  test.each([
+    "primera",
+    "que_guarda",
+    "registrado",
+    "registro_fallido",
+    "entrar",
+    "entrada_fallida",
+    "sesion_cerrada",
+    "sin_conexion",
+  ] as const)(
     "en %s los botones se anuncian apagados, siguen enfocables y ninguno llama a nada",
     (tipo) => {
       mostrar({ tipo, esperando: true } as EstadoEntrada);
@@ -136,12 +145,14 @@ describe("mientras el equipo muestra su ventana", () => {
 });
 
 describe("dos toques antes de que el padre cambie el estado", () => {
-  const CON_VENTANA = [
+  const CON_ESPERA = [
     ["primera", "Registrar este celular", "onRegistrar"],
     ["entrar", "Entrar con mi cara o huella", "onEntrar"],
+    ["registrado", "Entrar", "onContinuar"],
+    ["sin_conexion", "Intentar de nuevo", "onReintentar"],
   ] as const;
 
-  test.each(CON_VENTANA)("en %s, «%s» llama una sola vez, aun sin volver a pintar", (tipo, nombre, accion) => {
+  test.each(CON_ESPERA)("en %s, «%s» llama una sola vez, aun sin volver a pintar", (tipo, nombre, accion) => {
     mostrar({ tipo, ...quieta });
 
     act(() => {
@@ -233,6 +244,15 @@ describe("foco", () => {
     expect(document.activeElement).toBe(titulo());
   });
 
+  test("si el reintento sin conexión vuelve a fallar, va al título aunque diga lo mismo", () => {
+    mostrar({ tipo: "sin_conexion", ...quieta });
+    mostrar({ tipo: "sin_conexion", esperando: true });
+
+    mostrar({ tipo: "sin_conexion", ...quieta });
+
+    expect(document.activeElement).toBe(titulo());
+  });
+
   test("volver a pintar lo mismo no lo mueve", () => {
     mostrar({ tipo: "entrar", ...quieta });
 
@@ -254,6 +274,9 @@ describe("esfera", () => {
 
     mostrar({ tipo: "entrada_fallida", esperando: true });
     expect(ultima()).toEqual(["pensando", { tono: "tropiezo", recogida: false }]);
+
+    mostrar({ tipo: "registrado", esperando: true });
+    expect(ultima()).toEqual(["pensando", { tono: "reposo", recogida: true }]);
 
     mostrar({ tipo: "dentro" });
     expect(ultima()).toEqual(["calma", { tono: "reposo", recogida: true }]);

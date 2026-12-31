@@ -23,11 +23,11 @@ const COMPUTADOR: readonly (readonly [EstadoEntrada, string, string | null, read
   [
     { tipo: "que_guarda", ...quieta },
     "Su cara y su huella no salen de su equipo.",
-    "Vigía guarda una llave que solo sirve con este equipo y con usted. No recibe ninguna foto ni huella.",
+    "Vigía guarda una llave para abrirle. No recibe ninguna foto ni huella.",
     ["Registrar este equipo", "Volver"],
   ],
   [
-    { tipo: "registrado" },
+    { tipo: "registrado", ...quieta },
     "Listo. Este equipo ya abre Vigía.",
     "Registre otro equipo por si pierde este. Pídale a IDC el enlace.",
     ["Entrar"],
@@ -93,6 +93,10 @@ describe("lo que solo vale en un celular", () => {
   test.each(["Sin claves", "Entrar con mi cara o huella"])("ninguna pantalla de computador dice «%s»", (frase) => {
     expect(JSON.stringify(todo("computador"))).not.toContain(frase);
     expect(JSON.stringify(todo("celular"))).toContain(frase);
+  });
+
+  test.each(["celular", "computador"] as const)("ningún texto de %s dice «solo sirve con»", (equipo) => {
+    expect(JSON.stringify(todo(equipo))).not.toContain("solo sirve con");
   });
 
   test("en el celular siguen los textos aprobados", () => {

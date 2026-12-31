@@ -54,7 +54,7 @@ function delRegistro(
     case "que_guarda":
       return {
         titulo: t.QUE_GUARDA.titulo(equipo),
-        texto: t.QUE_GUARDA.texto(equipo),
+        texto: t.QUE_GUARDA.texto,
         botones: [registrar, ir(t.BOTONES.volver, "primera")],
       };
     case "registrado":

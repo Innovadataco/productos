@@ -49,8 +49,8 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
   const { area, bloque, velado } = useVelo();
   const tomar = useCandado(estado);
   const tocar = (accion: Accion) => {
-    // Solo estas dos abren la ventana del sistema.
-    if ((accion.tipo === "registrar" || accion.tipo === "entrar") && !tomar()) return;
+    // Toda acción que espera respuesta toma el candado; «ir» solo cambia de pantalla.
+    if (accion.tipo !== "ir" && !tomar()) return;
     hacer(accion, acciones);
   };
   const [pausada, setPausada] = usePausa();

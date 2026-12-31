@@ -29,7 +29,7 @@ describe.each([
   [
     "que_guarda",
     "Su cara y su huella no salen de su celular.",
-    "Vigía guarda una llave que solo sirve con este celular y con usted. No recibe ninguna foto ni huella.",
+    "Vigía guarda una llave para abrirle. No recibe ninguna foto ni huella.",
     ["Registrar este celular", "Volver"],
   ],
 ] as const)("pantalla %s", (tipo, titulo, texto, botones) => {

@@ -38,18 +38,19 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
   let animacion = crearAnimacion();
   let fluidez = crearFluidez();
   let medidas = calcularMedidas({ ancho: 0, alto: 0, densidad: 1 });
-  /** El lienzo está en blanco (recién montado o borrado al medirlo) hasta que se dibuje. */
-  let enBlanco = true;
+  /** Lo que se ve no vale (recién montado, borrado al medirlo o con otras medidas) hasta que se dibuje. */
+  let porDibujar = true;
   const dibujar = () => {
-    enBlanco = false;
+    porDibujar = false;
     pintarCuadro(medidas, animacion, cuantosPuntos(fluidez));
   };
 
   return {
     dibujar,
     fijarMedidas: (nuevas: Medidas, borrado: boolean) => {
+      // Con zoom pueden cambiar las medidas en CSS sin que cambien los píxeles del lienzo.
+      porDibujar ||= borrado || nuevas.ancho !== medidas.ancho || nuevas.alto !== medidas.alto;
       medidas = nuevas;
-      enBlanco ||= borrado;
     },
     avanzarCuadro: (ms: number) => {
       const dt = fluidez.anterior === null ? 0 : (ms - fluidez.anterior) / MS_POR_SEGUNDO;
@@ -67,7 +68,7 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
     },
     /** Pausa: lo que ya se ve asentado no se redibuja, para que no dé ni un salto. */
     congelar: () => {
-      const yaSeVe = !enBlanco && estaAsentada(animacion);
+      const yaSeVe = !porDibujar && estaAsentada(animacion);
       animacion = asentar(animacion);
       if (!yaSeVe) dibujar();
     },

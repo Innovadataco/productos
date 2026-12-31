@@ -90,7 +90,9 @@ describe("en la pantalla", () => {
   });
 
   test("vigila el texto y su área, y al desmontar deja de hacerlo", () => {
-    expect(observados).toHaveLength(2);
+    const area = contenedor.querySelector("[data-desplazable]");
+    const texto = contenedor.querySelector("h1")!.parentElement;
+    expect(observados).toEqual([area, texto]);
 
     act(() => raiz.unmount());
 

@@ -128,6 +128,48 @@ describe("pausar a mitad de camino", () => {
   });
 });
 
+describe("pausar a mitad de la recogida", () => {
+  test("con todo lo demás asentado, llega a la forma recogida", () => {
+    const { lienzo, motor, correr } = montar();
+    correr(ASENTADA);
+    motor.cambiar("calma", { recogida: true });
+    correr(10);
+    lienzo.limpiar();
+
+    motor.fijarQuieta(true);
+
+    const recogiendo = cambiarEstado(tras(ASENTADA), "calma", { recogida: true });
+    const antes = Array.from({ length: 10 }).reduce<Animacion>((actual) => avanzar(actual, MS / 1000), recogiendo);
+    expect(antes.recogida).toBeLessThan(0.9);
+    expect(enX(lienzo)).toEqual(puntosDe({ ...armada(antes), recogida: 1 }));
+  });
+});
+
+describe("pausada y con zoom del navegador", () => {
+  test("cambian las medidas en CSS pero no los píxeles del lienzo: redibuja", () => {
+    const { lienzo, doble, motor, correr } = montar();
+    correr(ASENTADA);
+    motor.fijarQuieta(true);
+    lienzo.limpiar();
+
+    doble.cambiar({ ancho: 800, alto: 1600, densidad: 1 });
+
+    expect([lienzo.lienzo.width, lienzo.lienzo.height]).toEqual([800, 1600]);
+    expect(enX(lienzo)).toEqual(puntosDe(armada(tras(ASENTADA)), 800, 1600));
+  });
+
+  test("con las mismas medidas un aviso no redibuja", () => {
+    const { lienzo, doble, motor, correr } = montar();
+    correr(ASENTADA);
+    motor.fijarQuieta(true);
+    lienzo.limpiar();
+
+    doble.cambiar({ ancho: 400, alto: 800 });
+
+    expect(lienzo.rectangulos).toHaveLength(0);
+  });
+});
+
 describe("pausada y cambia el estado", () => {
   test("dibuja el color y la forma nuevos donde estaba: la alerta no se esconde", () => {
     const { lienzo, doble, motor, correr } = montar();

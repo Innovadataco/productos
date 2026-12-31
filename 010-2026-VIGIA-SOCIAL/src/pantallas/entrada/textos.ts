@@ -30,10 +30,8 @@ export const PRIMERA = {
 
 export const QUE_GUARDA = {
   titulo: segun("Su cara y su huella no salen de su celular.", "Su cara y su huella no salen de su equipo."),
-  texto: segun(
-    "Vigía guarda una llave que solo sirve con este celular y con usted. No recibe ninguna foto ni huella.",
-    "Vigía guarda una llave que solo sirve con este equipo y con usted. No recibe ninguna foto ni huella.",
-  ),
+  // Sin prometer que la llave no sale del aparato: suele copiarse a la cuenta de Apple o Google.
+  texto: "Vigía guarda una llave para abrirle. No recibe ninguna foto ni huella.",
 } as const;
 
 export const REGISTRADO = {

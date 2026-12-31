@@ -2,7 +2,7 @@
 
 export type Equipo = "celular" | "computador";
 
-/** Mientras el equipo muestra su ventana. Quien usa la pantalla lo enciende en el mismo toque. */
+/** Mientras una acción está en curso. Quien usa la pantalla lo enciende en el mismo toque. */
 interface ConEspera {
   readonly esperando: boolean;
 }
@@ -10,7 +10,7 @@ interface ConEspera {
 export type EstadoEntrada =
   | ({ readonly tipo: "primera" } & ConEspera)
   | ({ readonly tipo: "que_guarda" } & ConEspera)
-  | { readonly tipo: "registrado" }
+  | ({ readonly tipo: "registrado" } & ConEspera)
   | ({ readonly tipo: "registro_fallido" } & ConEspera)
   /** Vencido, usado, reemplazado o inventado: no se distingue. */
   | { readonly tipo: "enlace_no_sirve" }
@@ -30,16 +30,20 @@ export type EstadoEntrada =
    */
   | ({ readonly tipo: "sesion_cerrada"; readonly motivo?: undefined; readonly leyendo?: undefined } & ConEspera)
   | { readonly tipo: "equipo_no_sirve" }
-  | { readonly tipo: "sin_conexion" }
+  | ({ readonly tipo: "sin_conexion" } & ConEspera)
   /** Paso a «Ahora». Sin botones. */
   | { readonly tipo: "dentro" };
 
 export type DestinoEntrada = "primera" | "que_guarda" | "entrar" | "celular_perdido";
 
 /**
- * Después de `onRegistrar` u `onEntrar` la pantalla queda con candado hasta recibir otro objeto `estado`. El padre
- * DEBE pasar siempre uno nuevo, también si la ventana del sistema falla o se cancela (aunque diga lo mismo que antes):
- * si no, esos botones no vuelven a responder.
+ * Reglas para quien conecte la pantalla:
+ * - `estado` se guarda (`useState` o `useMemo`) y no se crea en cada pintada: otro objeto suelta el candado.
+ * - `onRegistrar`, `onEntrar`, `onContinuar` y `onReintentar` dejan candado hasta recibir otro objeto `estado`. Tras
+ *   cada una llega SIEMPRE uno nuevo, también si falla o se cancela y dice lo mismo: si no, el botón no responde más.
+ * - El código del enlace vive solo en memoria: nunca en el almacenamiento del navegador ni de vuelta en la dirección.
+ * - La pantalla se mantiene montada y solo cambia `estado`: si se monta una nueva en cada paso, el foco no pasa al
+ *   título. En la primera carga no se mueve.
  */
 export interface AccionesEntrada {
   readonly onRegistrar: () => void;

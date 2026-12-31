@@ -21,10 +21,10 @@ function useSimulacion({ estado: inicial, falla }: Escenario) {
   };
 
   const acciones: AccionesEntrada = {
-    onRegistrar: () => responder(falla ? { tipo: "registro_fallido", esperando: false } : { tipo: "registrado" }),
+    onRegistrar: () => responder(falla ? { tipo: "registro_fallido", esperando: false } : { tipo: "registrado", esperando: false }),
     onEntrar: () => responder(falla ? { tipo: "entrada_fallida", esperando: false } : { tipo: "dentro" }),
-    onContinuar: () => setEstado({ tipo: "dentro" }),
-    onReintentar: () => setEstado({ tipo: "entrar", esperando: false }),
+    onContinuar: () => responder({ tipo: "dentro" }),
+    onReintentar: () => responder(falla ? { tipo: "sin_conexion", esperando: false } : { tipo: "entrar", esperando: false }),
     onIr: (destino) =>
       setEstado(destino === "celular_perdido" ? { tipo: destino } : { tipo: destino, esperando: false }),
   };

@@ -53,6 +53,10 @@ describe("parámetros de la dirección", () => {
     expect(elegirEscenario({ estado: "celular_perdido", espera: "1" }).estado).toEqual({ tipo: "celular_perdido" });
   });
 
+  test.each(["registrado", "sin_conexion"])("espera=1 deja ver la espera de %s", (estado) => {
+    expect(elegirEscenario({ estado, espera: "1" }).estado).toEqual({ tipo: estado, esperando: true });
+  });
+
   test("hay una variante por cada pantalla y por cada caso de la sesión cerrada", () => {
     const vistas = VARIANTES.map((v) => elegirEscenario(v.parametros).estado);
 
@@ -98,6 +102,9 @@ describe("simulación", () => {
     ["entrar", "Entrar con mi cara o huella", undefined, "Es usted. Un momento."],
     ["entrar", "Entrar con mi cara o huella", "falla", "No pude confirmar que es usted."],
     ["sesion_cerrada", "Entrar con mi cara o huella", undefined, "Es usted. Un momento."],
+    ["registrado", "Entrar", undefined, "Es usted. Un momento."],
+    ["sin_conexion", "Intentar de nuevo", undefined, "Soy Vigía. Cuido lo que dicen de usted."],
+    ["sin_conexion", "Intentar de nuevo", "falla", "No tengo conexión."],
   ])("%s · %s (%s) pasa por la espera y llega a «%s»", (estado, nombre, resultado, final) => {
     abrir({ estado, resultado });
     const antes = titulo();
@@ -121,8 +128,6 @@ describe("simulación", () => {
   });
 
   test.each([
-    ["registrado", "Entrar", "Es usted. Un momento."],
-    ["sin_conexion", "Intentar de nuevo", "Soy Vigía. Cuido lo que dicen de usted."],
     ["primera", "¿Qué guarda Vigía?", "Su cara y su huella no salen de su celular."],
     ["entrar", "Perdí mi celular", "Llame a IDC. Lo resolvemos con usted."],
     ["celular_perdido", "Volver", "Soy Vigía. Cuido lo que dicen de usted."],

@@ -19,7 +19,7 @@ const sinEspera = { esperando: false } as const;
 const ESTADOS = {
   primera: { tipo: "primera", ...sinEspera },
   que_guarda: { tipo: "que_guarda", ...sinEspera },
-  registrado: { tipo: "registrado" },
+  registrado: { tipo: "registrado", ...sinEspera },
   registro_fallido: { tipo: "registro_fallido", ...sinEspera },
   enlace_no_sirve: { tipo: "enlace_no_sirve" },
   entrar: { tipo: "entrar", ...sinEspera },
@@ -27,7 +27,7 @@ const ESTADOS = {
   celular_perdido: { tipo: "celular_perdido" },
   sesion_cerrada: { tipo: "sesion_cerrada", ...sinEspera },
   equipo_no_sirve: { tipo: "equipo_no_sirve" },
-  sin_conexion: { tipo: "sin_conexion" },
+  sin_conexion: { tipo: "sin_conexion", ...sinEspera },
   dentro: { tipo: "dentro" },
 } as const satisfies Readonly<Record<EstadoEntrada["tipo"], EstadoEntrada>>;
 

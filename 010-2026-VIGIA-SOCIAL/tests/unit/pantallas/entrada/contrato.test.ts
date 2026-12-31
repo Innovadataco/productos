@@ -27,6 +27,10 @@ const PROHIBIDOS: readonly EstadoEntrada[] = [
   { tipo: "sesion_cerrada", esperando: false, leyendo: true },
   // @ts-expect-error «celular perdido» no hace nada, así que no espera nada
   { tipo: "celular_perdido", esperando: true },
+  // @ts-expect-error «Entrar» después de registrar también puede esperar: hay que decir si espera
+  { tipo: "registrado" },
+  // @ts-expect-error reintentar sin conexión también espera
+  { tipo: "sin_conexion" },
 ];
 
 describe("contrato de la entrada", () => {
@@ -36,6 +40,6 @@ describe("contrato de la entrada", () => {
   });
 
   test("los estados prohibidos están marcados uno por uno", () => {
-    expect(PROHIBIDOS).toHaveLength(7);
+    expect(PROHIBIDOS).toHaveLength(9);
   });
 });
