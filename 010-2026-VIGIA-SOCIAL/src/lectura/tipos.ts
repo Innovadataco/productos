@@ -115,7 +115,8 @@ export type Filtrada =
       readonly guardar: true;
       readonly fila: FilaPublicacion;
       readonly terceros: RegistroTerceros | null;
-      readonly huellaVenceEn: Date;
+      /** Nulo en las propias: al leerlas no se deja huella. */
+      readonly huellaVenceEn: Date | null;
     };
 
 export interface FechasDePropia {

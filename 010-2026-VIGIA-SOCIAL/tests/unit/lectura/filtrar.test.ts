@@ -73,6 +73,10 @@ describe("menciones", () => {
 });
 
 describe("propias", () => {
+  test("al leerla no se deja huella", () => {
+    expect(guardada(propia(), enPropias)).toHaveProperty("huellaVenceEn", null);
+  });
+
   test("no vence, no lleva autor y no se corta por la ventana", () => {
     const p = propia({ tipo: "original", respondeA: null, conversacionId: "100", creadaEn: hace(400 * DIA) });
     const f = guardada(p, enPropias);

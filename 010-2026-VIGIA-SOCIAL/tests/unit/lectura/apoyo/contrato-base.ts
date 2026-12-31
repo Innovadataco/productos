@@ -27,6 +27,11 @@ export interface AlmacenDePrueba {
   volcar(): Promise<Volcado>;
   /** Borra la publicación y deja su huella hasta esa fecha, como hará la base. */
   olvidar(clave: ClaveDePublicacion, venceEn: Date): Promise<void>;
+  /**
+   * Borra todo lo leído, como hará una función del migrador: publicaciones, cifras, seguidores, ids de terceros,
+   * marcas, cursores y estado de relectura. Deja huellas, pausa y freno. Toma el turno: quien leía lo pierde.
+   */
+  borrarLoLeido(): Promise<void>;
 }
 
 /** Cada llamada da datos vacíos, y cada `Almacen` que entrega (con `otraConexion`) usa su propia conexión. */
@@ -39,6 +44,7 @@ export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart
 export const huella = (n: number) => Buffer.alloc(32, n);
 export const clave = (n: number): ClaveDePublicacion => ({ xId: String(n), huella: huella(n) });
 
+/** Una propia: no lleva vencimiento de huella, porque al leerla no se deja ninguna. */
 export function nueva(n: number, idFila = n): PublicacionNueva {
   return {
     fila: {
@@ -56,7 +62,19 @@ export function nueva(n: number, idFila = n): PublicacionNueva {
     },
     terceros: { xId: String(n), respondeAXId: "95", conversacionXId: "90", venceEn: new Date(INICIO.getTime() + 1_000) },
     huella: huella(n),
-    huellaVenceEn: new Date(INICIO.getTime() + 60_000),
+    huellaVenceEn: null,
+  };
+}
+
+/** Una mención, con la huella que deja al leerse. */
+export function mencionNueva(n: number, venceMs = 30_000, huellaMs = 60_000): PublicacionNueva {
+  const { fila } = nueva(n);
+  const en = (ms: number) => new Date(INICIO.getTime() + ms);
+  return {
+    fila: { ...fila, origen: "mencion", autorXId: "200", venceEn: en(venceMs) },
+    terceros: null,
+    huella: huella(n),
+    huellaVenceEn: en(huellaMs),
   };
 }
 

@@ -23,10 +23,6 @@ describe("ventana y vencimientos", () => {
     expect(huellaVenceEn(hace(6 * DIA), vence, AJUSTES)).toEqual(mas(vence, DIA));
   });
 
-  test("sin vencimiento (propia) manda la ventana", () => {
-    expect(huellaVenceEn(AHORA, null, AJUSTES)).toEqual(mas(AHORA, 8 * DIA));
-  });
-
   test("una propia borrada por id: 30 días desde que se borra", () => {
     const propia = { origen: "propia" as const, creadaEn: hace(400 * DIA), venceEn: null };
     expect(huellaDeOlvidoVenceEn(propia, AHORA, AJUSTES)).toEqual(mas(AHORA, 30 * DIA));
