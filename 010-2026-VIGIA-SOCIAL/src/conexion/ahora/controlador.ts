@@ -18,6 +18,8 @@ export const AUSENCIA_MS = 30 * 60_000;
 export const DATOS_SIN_NOTICIAS_MS = 2 * 60 * 60_000;
 /** Pasado un día, la hora sola ya no dice cuándo fue. */
 export const HORA_SIN_NOTICIAS_MS = 24 * 60 * 60_000;
+/** Los equipos corrigen su hora unos segundos por su cuenta: hasta aquí, no es un reloj atrasado. */
+export const AJUSTE_DE_HORA_MS = 5000;
 /** Cuánto se espera tras uno, dos, tres o más fallos seguidos. */
 export const ESPERAS_MS = [CADA_MS, 2 * CADA_MS, 4 * CADA_MS, 5 * CADA_MS] as const;
 
@@ -126,7 +128,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   /** Si la hora del equipo se atrasó, no se sabe cuánto pasó: cuenta como vencido. */
   const transcurrido = (desde: number) => {
     const ms = reloj.ahora() - desde;
-    return ms < 0 ? Infinity : ms;
+    return ms < -AJUSTE_DE_HORA_MS ? Infinity : Math.max(ms, 0);
   };
   const alDia = (datos: DatosAhora) => envejecer(datos, transcurrido(ultimaNoticia));
   const aplicar = (orden: number, desde: number, carga: CargaAhora) => {

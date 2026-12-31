@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import {
-  ALERTA_SIN_NOTICIAS_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, DATOS_SIN_NOTICIAS_MS,
+  AJUSTE_DE_HORA_MS, ALERTA_SIN_NOTICIAS_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, DATOS_SIN_NOTICIAS_MS,
   ESPERAS_MS, HORA_SIN_NOTICIAS_MS, type ControladorAhora,
 } from "@/conexion/ahora/controlador";
 import type { CargaAhora } from "@/conexion/ahora/cuerpos";
@@ -831,4 +831,17 @@ describe("temporizadores que se cruzan", () => {
 
     expect(tareas).toEqual([]);
   });
+});
+
+test("un ajuste de segundos hacia atrás no recarga desde cero", async () => {
+  abrir(ALERTA);
+  pasar(CADA_MS);
+  ahora -= AJUSTE_DE_HORA_MS;
+  await cargas.contestar(bien(ALERTA));
+  expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+
+  pasar(CADA_MS);
+  ahora -= AJUSTE_DE_HORA_MS + 1;
+  await cargas.contestar(bien(ALERTA));
+  expect(estado()).toEqual({ tipo: "cargando" });
 });
