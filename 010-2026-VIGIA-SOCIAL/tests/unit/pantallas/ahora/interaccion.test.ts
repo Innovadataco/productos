@@ -3,10 +3,10 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DATOS_ALERTA, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
+import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
 import { BarraDePartes } from "@/pantallas/ahora/BarraDePartes";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
-import type { EstadoAhora } from "@/pantallas/contrato/ahora";
+import type { EstadoAhora, LecturaAhora } from "@/pantallas/contrato/ahora";
 
 let contenedor: HTMLDivElement;
 let raiz: Root;
@@ -29,7 +29,7 @@ afterEach(() => {
   Object.values(acciones).forEach((accion) => accion.mockReset());
 });
 
-const mostrar = (estado: EstadoAhora) => act(() => raiz.render(createElement(PantallaAhora, { estado, ...acciones })));
+const mostrar = (estado: EstadoAhora) => act(() => raiz.render(createElement(PantallaAhora, { estado, campoLibre: true, ...acciones })));
 const campo = () => contenedor.querySelector("input")!;
 const bloqueDelMensaje = () => contenedor.querySelector("[data-dice]");
 
@@ -53,10 +53,10 @@ describe("elegir una opción", () => {
   test("pregunta una vez con su id y pasa el foco a lo que dice el agente", () => {
     mostrar(ESCENARIOS.alerta);
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(acciones.onPreguntar.mock.calls).toEqual([
-      [{ origen: "opcion", opcionId: "o-digo", texto: "¿Qué puedo decir?" }],
+      [{ origen: "opcion", opcionId: "hora-pico", texto: "¿A qué hora hablaron más?" }],
     ]);
     expect(document.activeElement).toBe(bloqueDelMensaje());
   });
@@ -101,7 +101,7 @@ describe("mientras piensa", () => {
   test("una opción tocada no vuelve a preguntar", () => {
     mostrar(ESCENARIOS.pensando);
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(acciones.onPreguntar).not.toHaveBeenCalled();
   });
@@ -311,10 +311,10 @@ describe("el candado se suelta por identidad del objeto `estado`", () => {
   test("repintar con el mismo objeto no lo suelta", () => {
     const estado = structuredClone(ESCENARIOS.alerta);
     mostrar(estado);
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     mostrar(estado);
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(acciones.onPreguntar).toHaveBeenCalledTimes(1);
   });
@@ -351,9 +351,9 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
   test("dos toques en una opción preguntan una vez, y otra opción tampoco entra", () => {
     mostrar(ESCENARIOS.alerta);
 
-    tocar("¿Qué puedo decir?");
-    tocar("¿Qué puedo decir?");
-    tocar("¿Desde cuándo pasa?");
+    tocar("¿A qué hora hablaron más?");
+    tocar("¿A qué hora hablaron más?");
+    tocar("¿Qué le falta por leer?");
 
     expect(veces()).toBe(1);
   });
@@ -383,18 +383,18 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
     mostrar(ESCENARIOS.alerta);
     tocar("Enviar");
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(veces()).toBe(1);
   });
 
   test("se suelta al cambiar el estado, aunque después vuelva el mismo de antes", () => {
     mostrar(ESCENARIOS.alerta);
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
     mostrar(ESCENARIOS.pensando);
     mostrar(ESCENARIOS.alerta);
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(veces()).toBe(2);
   });
@@ -402,7 +402,7 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
 
 describe("si la acción lanza en el acto", () => {
   test.each([
-    ["una opción", "alerta", () => tocar("¿Qué puedo decir?"), acciones.onPreguntar],
+    ["una opción", "alerta", () => tocar("¿A qué hora hablaron más?"), acciones.onPreguntar],
     ["«Intentar otra vez»", "error-pregunta", () => tocar("Intentar otra vez"), acciones.onReintentar],
     ["«Enviar»", "alerta", () => (escribir("¿Sigue?"), tocar("Enviar")), acciones.onPreguntar],
   ] as const)("con %s suelta el candado y el error sigue saliendo", (_nombre, desde, hacer, accion) => {
@@ -481,5 +481,118 @@ describe("barra de partes", () => {
     tocar("Parte uno");
 
     expect(onCambiar.mock.calls).toEqual([["uno"]]);
+  });
+});
+
+describe("la respuesta, para quien usa lector de pantalla", () => {
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+  const conRespuesta = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
+  const TEXTO = "En calma. Entre las 9:00 y las 10:00: 21 menciones, 17 en contra.";
+
+  test("se oye al llegar, y no se repite al actualizar de fondo", () => {
+    mostrar({ tipo: "listo", datos: conRespuesta.datos });
+    mostrar(conRespuesta);
+    expect(region()).toBe(TEXTO);
+
+    mostrar({ ...conRespuesta, tipo: "cargando" });
+    mostrar({ ...conRespuesta });
+
+    expect(region()).toBe(TEXTO);
+  });
+
+  test("la misma respuesta a otra pregunta sí es nueva", () => {
+    mostrar(conRespuesta);
+    expect(region()).toBe("");
+
+    mostrar({ ...conRespuesta, respuesta: { ...conRespuesta.respuesta!, id: "r-otra" } });
+
+    expect(region()).toBe(TEXTO);
+  });
+
+  test("si la respuesta llega con un mensaje nuevo, se oyen los dos", () => {
+    mostrar(ESCENARIOS.alerta);
+    mostrar(conRespuesta);
+
+    expect(region()).toBe(`En calma. ${conRespuesta.datos.mensaje.texto} ${conRespuesta.respuesta!.texto}`);
+  });
+
+  test("al recuperarse de un fallo no repite la respuesta vieja: dice el mensaje", () => {
+    mostrar(conRespuesta);
+    mostrar({ ...conRespuesta, tipo: "error", operacion: "cargar" });
+    expect(region()).toBe("En calma. No pude actualizar la información.");
+    mostrar({ ...conRespuesta });
+
+    expect(region()).toBe(`En calma. ${conRespuesta.datos.mensaje.texto}`);
+  });
+
+  test("un motivo que aparece se oye una vez; la hora de la última lectura, no", () => {
+    const con = (lectura: LecturaAhora): EstadoAhora => ({ tipo: "listo", datos: { ...DATOS_ALERTA, lectura } });
+    const ultima = { iso: "2027-01-15T14:25:00Z", etiqueta: "9:25" };
+    mostrar(ESCENARIOS.alerta);
+    mostrar(con({ tipo: "al_dia", ultima }));
+    expect(region()).toBe("");
+
+    mostrar(con({ tipo: "sin_conectar", ultima }));
+    expect(region()).toBe("Su cuenta de X está desconectada.");
+    mostrar(con({ tipo: "sin_conectar", ultima }));
+    expect(region()).toBe("Su cuenta de X está desconectada.");
+  });
+
+  test("una alerta que llega con la respuesta a la vista se oye", () => {
+    mostrar(conRespuesta);
+
+    mostrar({ ...conRespuesta, datos: DATOS_ALERTA });
+
+    expect(region()).toContain(DATOS_ALERTA.mensaje.texto);
+  });
+});
+
+describe("la respuesta dice de cuándo es", () => {
+  const conRespuesta = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
+
+  test.each([
+    ["15:21", "Respuesta de las 15:21"],
+    ["1:05", "Respuesta de la 1:05"],
+    ["ayer, 22:15", "Respuesta: ayer, 22:15"],
+  ])("%s", (etiqueta, texto) => {
+    const respuesta = { ...conRespuesta.respuesta!, calculada: { iso: "2027-01-15T20:21:00Z", etiqueta } };
+
+    mostrar({ ...conRespuesta, respuesta });
+
+    expect(contenedor.querySelector("[data-respuesta]")!.textContent).toContain(texto);
+  });
+});
+
+describe("lo que cambia a cada rato", () => {
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+  const con = (texto: string, nivel: "calma" | "alerta"): EstadoAhora => ({
+    tipo: "listo",
+    datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, texto, nivel } },
+  });
+
+  test("si en la frase solo cambian las cifras no se repite; si cambia el nivel o lo que dice, sí", () => {
+    mostrar(con("Hasta las 16:40 van 12 menciones, 3 en contra.", "calma"));
+    mostrar(con("Hasta las 16:41 van 14 menciones, 3 en contra.", "calma"));
+    expect(region()).toBe("");
+    expect(contenedor.querySelector("[data-dice]")!.textContent).toContain("16:41");
+
+    mostrar(con("Hasta las 16:42 van 15 menciones, 9 en contra.", "alerta"));
+    expect(region()).toBe("En alerta. Hasta las 16:42 van 15 menciones, 9 en contra.");
+    mostrar(con("Subieron las críticas.", "alerta"));
+    expect(region()).toBe("En alerta. Subieron las críticas.");
+  });
+
+  test("otra mención de gravedad alta sí se dice", () => {
+    mostrar(con("Hoy llegaron 2 menciones de gravedad alta, la última a las 11:20.", "calma"));
+    mostrar(con("Hoy llegaron 3 menciones de gravedad alta, la última a las 11:40.", "calma"));
+
+    expect(region()).toContain("3 menciones de gravedad alta");
+  });
+
+  test("al quitarse los datos por viejos se dice cuándo fue lo último", () => {
+    mostrar({ tipo: "error", operacion: "cargar", sinConexion: true, datos: DATOS_ALERTA });
+    mostrar({ tipo: "error", operacion: "cargar", sinConexion: true, ultima: { iso: "2026-01-15T19:25:00.000Z", etiqueta: "14:25" } });
+
+    expect(region()).toBe("Sin conexión. Lo último que supe: 14:25.");
   });
 });

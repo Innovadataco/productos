@@ -6,8 +6,9 @@ import type { EstadoAhora } from "@/pantallas/contrato/ahora";
 
 const nada = () => undefined;
 
-export function pintar(estado: EstadoAhora): string {
+/** `campoLibre`: con el campo para escribir, que por omisión no se ve. */
+export function pintar(estado: EstadoAhora, campoLibre = false): string {
   return renderToStaticMarkup(
-    createElement(PantallaAhora, { estado, onPreguntar: nada, onReintentar: nada, onCambiarParte: nada }),
+    createElement(PantallaAhora, { estado, campoLibre, onPreguntar: nada, onReintentar: nada, onCambiarParte: nada }),
   );
 }

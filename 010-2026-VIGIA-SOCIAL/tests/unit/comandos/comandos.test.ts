@@ -187,6 +187,13 @@ describe("baja", () => {
     expect(tablas()).not.toContain("auditoria");
   });
 
+  test("si la base la detiene por la conexión con X, el motivo se entiende", async () => {
+    const { tx } = transaccionFalsa();
+    const falla = vi.spyOn(tx, "$executeRaw").mockRejectedValue(new Error("P2010 vs010:x_baja: sin retirar"));
+    await expect(bajaEnTransaccion(tx, CLIENTE)).rejects.toThrow(/conexión con X sin retirar/);
+    falla.mockRestore();
+  });
+
   test("con un id que no es uuid no toca la base", async () => {
     const { tx, sentencias } = transaccionFalsa();
     await expect(bajaEnTransaccion(tx, "todos")).rejects.toThrow(/uuid/);

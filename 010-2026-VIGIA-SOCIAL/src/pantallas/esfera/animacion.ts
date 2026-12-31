@@ -17,6 +17,8 @@ import {
   SUAVIZADO_LISO,
   SUAVIZADO_RECOGIDA,
   SUAVIZADO_S,
+  SUAVIZADO_VACIA,
+  VACIA_GIRO,
 } from "./parametros";
 import type { AspectoEsfera, EstadoEsfera, Forma, TonoEsfera } from "./tipos";
 
@@ -36,10 +38,12 @@ export interface Animacion extends Forma {
   readonly metaRecogida: number;
   readonly liso: number;
   readonly metaLiso: number;
+  readonly vacia: number;
+  readonly metaVacia: number;
 }
 
 export function crearAnimacion(): Animacion {
-  return { estado: "calma", metaS: S_CALMA, velocidad: GIRO_BASE, s: S_CALMA, habla: 0, forma: 0, t: 0, giro: 0, recogida: 0, metaRecogida: 0, liso: 0, metaLiso: 0 };
+  return { estado: "calma", metaS: S_CALMA, velocidad: GIRO_BASE, s: S_CALMA, habla: 0, forma: 0, t: 0, giro: 0, recogida: 0, metaRecogida: 0, liso: 0, metaLiso: 0, vacia: 0, metaVacia: 0 };
 }
 
 /** A dónde va «pensando»: al nivel de los datos o, si no lo dicen, donde ya iba. */
@@ -55,8 +59,14 @@ export function cambiarEstado(anterior: Animacion, estado: EstadoEsfera, aspecto
   // Los tonos de entrada van lisos; la alerta recupera sus puntas.
   const lisas = { calma: tono === "reposo" ? 0 : 1, alerta: 0, pensando: pensando.liso } as const;
   const metaRecogida = aspecto.recogida ? 1 : 0;
-  return { ...anterior, estado, metaS: metas[estado], metaLiso: lisas[estado], metaRecogida };
+  const metaVacia = aspecto.vacia ? 1 : 0;
+  // Recién montada nace vacía: ni por un momento se ve en calma.
+  const vacia = anterior.t === 0 ? metaVacia : anterior.vacia;
+  return { ...anterior, estado, metaS: metas[estado], metaLiso: lisas[estado], metaRecogida, metaVacia, vacia };
 }
+
+/** Giro al que tiende: más rápido hacia la alerta, más lento vacía. */
+const giroPara = (s: number, vacia: number): number => (GIRO_BASE + s * GIRO_POR_S) * (1 - (1 - VACIA_GIRO) * vacia);
 
 export function avanzar(anterior: Animacion, dt: number): Animacion {
   const paso = Math.max(0, Math.min(dt, DT_MAXIMO_S));
@@ -67,7 +77,7 @@ export function avanzar(anterior: Animacion, dt: number): Animacion {
   const s = acercar(anterior.s, anterior.metaS, SUAVIZADO_S);
   const apagada = anterior.habla * DECAIMIENTO_HABLA ** cuadros;
   const sostenida = HABLA_PENSANDO + HABLA_PENSANDO_AMPLITUD * Math.sin(t * HABLA_PENSANDO_FRECUENCIA);
-  const velocidad = acercar(anterior.velocidad, GIRO_BASE + s * GIRO_POR_S, SUAVIZADO_GIRO);
+  const velocidad = acercar(anterior.velocidad, giroPara(s, anterior.vacia), SUAVIZADO_GIRO);
   return {
     ...anterior,
     t,
@@ -76,6 +86,7 @@ export function avanzar(anterior: Animacion, dt: number): Animacion {
     forma: acercar(anterior.forma, 1, SUAVIZADO_FORMA),
     recogida: acercar(anterior.recogida, anterior.metaRecogida, SUAVIZADO_RECOGIDA),
     liso: acercar(anterior.liso, anterior.metaLiso, SUAVIZADO_LISO),
+    vacia: acercar(anterior.vacia, anterior.metaVacia, SUAVIZADO_VACIA),
     habla: anterior.estado === "pensando" ? Math.max(apagada, sostenida) : apagada,
     giro: anterior.giro + velocidad * cuadros,
   };
@@ -97,17 +108,18 @@ export function asentar(anterior: Animacion): Animacion {
   return {
     ...anterior,
     s: anterior.metaS,
-    velocidad: GIRO_BASE + anterior.metaS * GIRO_POR_S,
+    velocidad: giroPara(anterior.metaS, anterior.metaVacia),
     habla: hablaAsentada(anterior),
     forma: 1,
     recogida: anterior.metaRecogida,
     liso: anterior.metaLiso,
+    vacia: anterior.metaVacia,
   };
 }
 
 export function estaAsentada(animacion: Animacion): boolean {
   const meta = asentar(animacion);
-  const campos = ["s", "habla", "forma", "recogida", "liso"] as const;
+  const campos = ["s", "habla", "forma", "recogida", "liso", "vacia"] as const;
   return campos.every((campo) => Math.abs(animacion[campo] - meta[campo]) < TOLERANCIA);
 }
 

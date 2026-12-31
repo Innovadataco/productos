@@ -74,10 +74,10 @@ export type MotivoPausa =
   | "tope_de_gasto" // Tope del ciclo o freno del día.
   | "falta_configurar"; // Día de ciclo o gasto previo sin registrar.
 
-/** La pantalla todavía no la muestra: sus textos son de la pantalla y llegan después. */
+/** Los textos los pone la pantalla. */
 export type LecturaAhora =
   | { readonly tipo: "al_dia"; readonly ultima: Momento }
-  /** Nadie dijo «pausa», pero no se lee hace más de tres intervalos: p. ej., el agente está detenido. */
+  /** Nadie dijo «pausa», pero no se lee hace más de tres intervalos o de 30 minutos: p. ej., el agente está detenido. */
   | { readonly tipo: "atrasada"; readonly ultima: Momento }
   | {
       readonly tipo: "en_pausa";
@@ -92,7 +92,7 @@ export type LecturaAhora =
 /** `falta_configurar`: IDC no ha cargado los nombres o los temas del cliente; hasta entonces no se clasifica nada. */
 export type MotivoSinAnalizar = "en_cola" | "modelo_no_responde" | "falta_configurar";
 
-/** Cifras sin autor, cuenta, texto ni id de publicación. La pantalla todavía no las muestra. */
+/** Cifras sin autor, cuenta, texto ni id de publicación. */
 export interface PendientesAhora {
   /** `null` si no falta ninguna. `desde`: cuándo llegó la más vieja de las que faltan. */
   readonly sinAnalizar: {
@@ -116,7 +116,7 @@ export type PreguntaAhora =
   | { readonly origen: "opcion"; readonly opcionId: string; readonly texto: string }
   | { readonly origen: "escrita"; readonly texto: string };
 
-/** La respuesta la arma el código con conteos. Texto plano. La pantalla todavía no la muestra. */
+/** La respuesta la arma el código con conteos. Texto plano. */
 export interface RespuestaAhora {
   /** Cambia con cada respuesta. */
   readonly id: string;
@@ -125,6 +125,20 @@ export interface RespuestaAhora {
   readonly calculada: Momento;
 }
 
+/** No se pudo cargar: con lo último que se supo a la vista, o ya sin datos. */
+export type FalloDeCarga<ConDatos extends boolean> = {
+  readonly tipo: "error";
+  readonly operacion: "cargar";
+  /** El pedido no llegó a ninguna parte. Sin esto, algo contestó y no sirvió, o no contestó a tiempo. */
+  readonly sinConexion?: true;
+} & (ConDatos extends true
+  ? { readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
+  : {
+      readonly datos?: undefined;
+      /** Cuándo se leyó X por última vez, si los datos ya se quitaron por viejos. */
+      readonly ultima?: Momento;
+    });
+
 /** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */
 export type EstadoAhora =
   | { readonly tipo: "cargando"; readonly datos?: DatosAhora; readonly respuesta?: RespuestaAhora }
@@ -132,12 +146,8 @@ export type EstadoAhora =
   | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora }
   | { readonly tipo: "listo"; readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
-  | {
-      readonly tipo: "error";
-      readonly operacion: "cargar";
-      readonly datos?: DatosAhora;
-      readonly respuesta?: RespuestaAhora;
-    }
+  | FalloDeCarga<true>
+  | FalloDeCarga<false>
   | {
       readonly tipo: "error";
       readonly operacion: "preguntar";

@@ -11,13 +11,22 @@ import { exigirMigrador } from "./exigir-migrador";
 
 const FILA_OCUPADA = "La fila del cliente está ocupada por otra operación: no se cambió nada. Repita la baja.";
 
+const CONEXION_X_SIN_RETIRAR =
+  "El cliente tiene una conexión con X sin retirar: no se cambió nada. Retírela y repita la baja.";
+
 async function marcarDeBaja(tx: Transaccion, clienteId: string): Promise<number> {
   await ponerPlazoDeCandado(tx);
-  return traduciendoOcupado(
-    () => tx.$executeRaw`UPDATE cliente SET estado = 'baja', baja_en = now()
-      WHERE id = ${clienteId}::uuid AND estado = 'activo'`,
-    FILA_OCUPADA,
-  );
+  try {
+    return await traduciendoOcupado(
+      () => tx.$executeRaw`UPDATE cliente SET estado = 'baja', baja_en = now()
+        WHERE id = ${clienteId}::uuid AND estado = 'activo'`,
+      FILA_OCUPADA,
+    );
+  } catch (error) {
+    // La marca la pone el disparador de la 0049.
+    if (!String(error).includes("vs010:x_baja")) throw error;
+    throw new ErrorComando(CONEXION_X_SIN_RETIRAR);
+  }
 }
 
 export async function bajaEnTransaccion(tx: Transaccion, clienteId: string): Promise<{ llavesDestruidas: number }> {

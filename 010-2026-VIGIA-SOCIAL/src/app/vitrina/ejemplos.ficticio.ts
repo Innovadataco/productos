@@ -1,4 +1,5 @@
 /** Datos INVENTADOS para la vitrina y las pruebas de la pantalla «Ahora». Ninguna cuenta ni cifra es real. */
+import { ALERTA_SIN_NOTICIAS_MS, envejecer } from "@/conexion/ahora/controlador";
 import type {
   DatosAhora,
   EstadoAhora,
@@ -53,15 +54,19 @@ function datos({ mensaje, horas, lectura, pendientes }: Base): DatosAhora {
   };
 }
 
+const TEMA_AGUA = { id: "tema:corte-de-agua", texto: "¿Qué tanto critican por el corte de agua?" } as const;
+const TEMA_PUENTE = { id: "tema:obra-del-puente", texto: "¿Qué tanto critican por la obra del puente?" } as const;
+const HORA_PICO = { id: "hora-pico", texto: "¿A qué hora hablaron más?" } as const;
+const PENDIENTES = { id: "pendientes", texto: "¿Qué le falta por leer?" } as const;
+
+const TRANQUILO = "Va tranquilo: 5 menciones en la última hora y ninguna en contra.";
+
 export const DATOS_CALMA: DatosAhora = datos({
   mensaje: {
     id: "m-calma",
-    texto: "La tarde va tranquila: 5 menciones sobre la feria del libro y ninguna en contra.",
+    texto: TRANQUILO,
     nivel: "calma",
-    opciones: [
-      { id: "o-feria", texto: "¿Qué dicen de la feria?" },
-      { id: "o-semana", texto: "¿Cómo va mi semana?" },
-    ],
+    opciones: [HORA_PICO],
   },
   horas: dia("15:20", { 9: [4, 0], 15: [5, 0] }),
 });
@@ -69,15 +74,12 @@ export const DATOS_CALMA: DatosAhora = datos({
 export const DATOS_ALERTA: DatosAhora = datos({
   mensaje: {
     id: "m-alerta",
-    texto: "Subieron las críticas por el corte de agua: 17 en la última hora. Conviene responder hoy.",
+    texto: "Subieron las críticas: 17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
     nivel: "alerta",
-    opciones: [
-      { id: "o-piden", texto: "¿Qué están pidiendo?" },
-      { id: "o-digo", texto: "¿Qué puedo decir?" },
-      { id: "o-pasa", texto: "¿Desde cuándo pasa?" },
-    ],
+    opciones: [TEMA_AGUA, HORA_PICO, PENDIENTES],
   },
   horas: dia("9:10", { 8: [3, 0], 9: [21, 17] }, { alerta: [9] }),
+  pendientes: { porRevisar: 2 },
 });
 
 const PREGUNTA: PreguntaAhora = { origen: "escrita", texto: "¿Qué le respondo a @cuenta_ejemplo?" };
@@ -108,12 +110,6 @@ export const ESCENARIOS: Readonly<Record<NombreEscenario, EstadoAhora>> = {
   "error-actualizar": { tipo: "error", operacion: "cargar", datos: DATOS_ALERTA },
 };
 
-const TEMA_AGUA = { id: "tema:corte-de-agua", texto: "¿Qué tanto critican por el corte de agua?" } as const;
-const TEMA_PUENTE = { id: "tema:obra-del-puente", texto: "¿Qué tanto critican por la obra del puente?" } as const;
-const HORA_PICO = { id: "hora-pico", texto: "¿A qué hora hablaron más?" } as const;
-const PENDIENTES = { id: "pendientes", texto: "¿Qué le falta por leer?" } as const;
-
-const TRANQUILO = "Va tranquilo: 5 menciones en la última hora y ninguna en contra.";
 const TARDE_TRANQUILA = dia("15:20", { 9: [4, 0], 15: [5, 0] });
 
 const listo = (base: Base): EstadoAhora => ({ tipo: "listo", datos: datos(base) });
@@ -131,7 +127,7 @@ const RESPONDIDA = {
   },
 } as const;
 
-/** Los casos del contrato que no están arriba. La pantalla aún no muestra su lectura, pendientes ni respuesta. */
+/** Los casos del contrato que no están arriba. */
 export const NOMBRES_CASO = [
   "alerta-sin-subir",
   "gravedad-alta",
@@ -157,7 +153,7 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "alerta-sin-subir": listo({
     mensaje: {
       id: "m-sin-subir",
-      texto: "17 cuentas en contra en la última hora, por el corte de agua.",
+      texto: "17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
       nivel: "alerta",
       opciones: [TEMA_AGUA, HORA_PICO],
     },
@@ -265,7 +261,7 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "desconectada-en-alerta": listo({
     mensaje: {
       id: "m-desconectada-alerta",
-      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, por el corte de agua.",
+      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, la mayoría por el corte de agua.",
       nivel: "alerta",
       opciones: [TEMA_AGUA, HORA_PICO],
     },
@@ -275,4 +271,62 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   "primera-lectura": { tipo: "sin_datos", lectura: { tipo: "primera_lectura" } },
   respuesta: { tipo: "listo", ...RESPONDIDA },
   "recarga-fallida-con-respuesta": { tipo: "error", operacion: "cargar", ...RESPONDIDA },
+};
+
+/** Sin noticias del servidor por más de una hora: la alerta ya no se sostiene. Al volver a la página, y tras fallar. */
+const NOMBRES_SIN_NOTICIAS = ["al-volver", "sin-noticias"] as const;
+type NombreSinNoticias = (typeof NOMBRES_SIN_NOTICIAS)[number];
+const VIEJOS = envejecer(DATOS_ALERTA, ALERTA_SIN_NOTICIAS_MS);
+const SIN_NOTICIAS: Readonly<Record<NombreSinNoticias, EstadoAhora>> = {
+  "al-volver": { tipo: "listo", datos: VIEJOS },
+  "sin-noticias": { tipo: "error", operacion: "cargar", datos: VIEJOS },
+};
+
+/** Lo que más fuerza la pantalla: sin red, cifras de 5 dígitos, el tema más largo que admite la base y otro día. */
+export const NOMBRES_BORDE = ["sin-conexion", "sin-conexion-larga", "cifras-grandes", "tema-largo", "cambio-de-dia"] as const;
+export type NombreBorde = (typeof NOMBRES_BORDE)[number];
+export const LARGO_MAXIMO_DE_TEMA = 40;
+export const TEMA_LARGO = "la demora en la reparación del acueducto";
+export const BORDES: Readonly<Record<NombreBorde, EstadoAhora>> = {
+  "sin-conexion": { tipo: "error", operacion: "cargar", datos: VIEJOS, sinConexion: true },
+  "sin-conexion-larga": { tipo: "error", operacion: "cargar", sinConexion: true, ultima: momento("14:25") },
+  "cifras-grandes": listo({
+    mensaje: {
+      id: "m-grandes",
+      texto: "Subieron las críticas: 12480 cuentas en contra en la última hora, la mayoría por el corte de agua.",
+      nivel: "alerta",
+      opciones: [TEMA_AGUA, HORA_PICO, PENDIENTES],
+    },
+    horas: dia("15:20", { 14: [20350, 9120, 10240], 15: [18760, 12480, 10110] }, { alerta: [15] }),
+    pendientes: { sinAnalizar: { cantidad: 20350, desde: momento("14:05"), motivo: "en_cola" }, porRevisar: 10240, vencidas: 10110 },
+  }),
+  "tema-largo": listo({
+    mensaje: {
+      id: "m-tema-largo",
+      texto: `Subieron las críticas: 17 cuentas en contra en la última hora, la mayoría por ${TEMA_LARGO}.`,
+      nivel: "alerta",
+      opciones: [{ id: "tema:largo", texto: `¿Qué tanto critican por ${TEMA_LARGO}?` }, HORA_PICO],
+    },
+    horas: dia("15:20", { 15: [23, 17] }, { alerta: [15] }),
+  }),
+  "cambio-de-dia": listo({
+    mensaje: { id: "m-otro-dia", texto: "Hoy no ha llegado ninguna mención.", nivel: null, opciones: [] },
+    horas: dia("0:10", {}, { sinNivel: [0] }),
+    lectura: { tipo: "atrasada", ultima: { iso: "2027-01-15T03:15:00Z", etiqueta: "ayer, 22:15" } },
+  }),
+};
+
+/** Todo lo que la vitrina sabe mostrar. */
+export type NombreVitrina = NombreEscenario | NombreCaso | NombreSinNoticias | NombreBorde;
+export const NOMBRES_VITRINA: readonly NombreVitrina[] = [
+  ...NOMBRES_ESCENARIO,
+  ...NOMBRES_CASO,
+  ...NOMBRES_SIN_NOTICIAS,
+  ...NOMBRES_BORDE,
+];
+export const VITRINA: Readonly<Record<NombreVitrina, EstadoAhora>> = {
+  ...ESCENARIOS,
+  ...CASOS_DEL_CONTRATO,
+  ...SIN_NOTICIAS,
+  ...BORDES,
 };
