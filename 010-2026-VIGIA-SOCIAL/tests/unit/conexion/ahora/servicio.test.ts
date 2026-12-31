@@ -14,6 +14,13 @@ const LLAMADAS: readonly [string, (s: ServicioAhora) => Promise<unknown>, object
   ["preguntar", (s) => s.preguntar("hora-pico"), { estado: "respondida", respuesta, carga }],
 ];
 
+test("cree todos los casos del contrato", async () => {
+  for (const [nombre, caso] of Object.entries(CASOS_DEL_CONTRATO)) {
+    const suya = caso.tipo === "sin_datos" ? caso : { tipo: "datos", datos: "datos" in caso && caso.datos };
+    expect([nombre, await crearServicioAhora(contesta({ estado: "listo", carga: suya })).cargar()]).toEqual([nombre, { tipo: "bien", carga: suya }]);
+  }
+});
+
 test("cargar es un GET sin cuerpo ni marcas; preguntar manda solo el id", async () => {
   const traer = contesta({});
   const servicio = crearServicioAhora(traer);
@@ -55,6 +62,13 @@ describe.each(LLAMADAS)("%s", (_, llamar, bueno) => {
     ["opciones sin texto", { ...bueno, carga: { tipo: "datos", datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, opciones: [{}] } } } }],
     ["sin nivel", { ...bueno, carga: { tipo: "datos", datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, nivel: undefined } } } }],
     ["lectura desconocida", { ...bueno, carga: { tipo: "sin_datos", lectura: { tipo: "toString" } } }],
+    ...[
+      { pendientes: { sinAnalizar: { cantidad: 1, motivo: "en_cola" }, porRevisar: 0, vencidas: 0 } },
+      { pendientes: { sinAnalizar: { cantidad: 1, motivo: "otro", desde: { etiqueta: "9:40" } }, porRevisar: 0, vencidas: 0 } },
+      { pendientes: {} },
+      { lectura: { tipo: "al_dia" } },
+      { lectura: { tipo: "en_pausa", motivo: "otro", ultima: null, hasta: null } },
+    ].map((parte): [string, unknown] => [JSON.stringify(parte), { ...bueno, carga: { tipo: "datos", datos: { ...DATOS_CALMA, ...parte } } }]),
     ["sin lectura", { ...bueno, carga: { tipo: "sin_datos" } }],
     ["no reconocida", { estado: "no_reconocida" }],
   ])("%s es un fallo, no una salida", async (_caso, cuerpo, codigo) => {

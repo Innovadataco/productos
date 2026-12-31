@@ -197,10 +197,13 @@ describe("si no contesta", () => {
     ["alerta", ALERTA, ALERTA_SIN_NOTICIAS_MS],
   ] as const)("«%s» no se sostiene para siempre: pasa a no saberse", async (nivel, carga, tope) => {
     abrir(carga);
+    // Minuto a minuto: un salto largo sería el equipo dormido.
     const nivelTras = async (ms: number) => {
-      ahora += ms - CADA_MS;
-      pasar(CADA_MS);
-      await cargas.contestar(FALLO);
+      ahora += ms % CADA_MS;
+      for (let falta = ms - (ms % CADA_MS); falta > 0; falta -= CADA_MS) {
+        pasar(CADA_MS);
+        await cargas.contestar(FALLO);
+      }
       return (estado() as Extract<EstadoAhora, { tipo: "listo" }>).datos.mensaje.nivel;
     };
 
@@ -341,6 +344,50 @@ describe("nada se afirma sin noticias", () => {
 
     await cargas.contestar(bien(ALERTA));
     expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+  });
+
+  test("con el servidor caído más de media hora, un cambio de pestaña no borra la alerta", async () => {
+    abrir(ALERTA);
+    for (let minuto = 1; minuto <= 31; minuto += 1) {
+      pasar(CADA_MS);
+      await cargas.contestar(FALLO);
+    }
+    mostrar(false);
+    pasar(1000);
+    mostrar(true);
+
+    expect(estado()).toMatchObject({ tipo: "error", datos: DATOS_ALERTA });
+  });
+
+  test("si el equipo se duerme con la página a la vista, al despertar tampoco enseña lo de antes", async () => {
+    abrir(CALMA);
+    pasar(AUSENCIA_MS);
+    expect(estado()).toEqual({ tipo: "cargando" });
+    await cargas.contestar(bien(ALERTA));
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+  });
+
+  test.each([
+    ["una pregunta", () => control.preguntar(OPCION), () => preguntas.contestar(FALLO)],
+    ["una carga", () => pasar(CADA_MS), () => cargas.contestar(bien(CALMA))],
+  ])("dormido con %s en curso: no queda atascado, pide de nuevo", async (_, empezar, contestar) => {
+    abrir(CALMA);
+    empezar();
+    ahora += AUSENCIA_MS;
+    await contestar();
+    expect(estado()).toEqual({ tipo: "cargando" });
+
+    await cargas.contestar(bien(ALERTA));
+    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA });
+  });
+
+  test("una respuesta que estuvo retenida no se enseña como de ahora", async () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    ahora += CALMA_SIN_NOTICIAS_MS;
+    await cargas.contestar(bien(CALMA));
+
+    expect(mensaje()).toMatchObject(SIN_SOSTENER);
   });
 
   test("una carga pedida antes de irse no vale al volver: se pide otra", async () => {

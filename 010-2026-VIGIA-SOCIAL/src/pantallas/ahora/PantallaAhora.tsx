@@ -26,7 +26,9 @@ interface Props extends PropsPantallaAhora {
 export function PantallaAhora({ campoLibre = false, salida, ...props }: Props) {
   const { estado, onCambiarParte } = props;
   const dice = useRef<HTMLDivElement>(null);
-  const vista = calcularVista(estado);
+  const suya = calcularVista(estado);
+  // El campo ocupa el sitio de la frase grande.
+  const vista = campoLibre && suya.conDatos ? { ...suya, compacto: true } : suya;
   const anuncio = useAnuncio(estado, vista);
   const entorno = { ocupado: vista.ocupado, dice, alReintentar: anuncio.olvidar };
   const { escrito, setEscrito, elegir, reintentar, enviar } = useAcciones(props, entorno);

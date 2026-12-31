@@ -73,6 +73,8 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
   let ordenes = 0;
   let aplicado = 0;
   let activo = false;
+  /** Desde cuándo está oculta la página. */
+  let ocultaDesde: number | null = null;
   const oyentes = new Set<() => void>();
 
   const poner = (nueva: Situacion) => {
@@ -95,6 +97,12 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
 
   const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) =>
     conPregunta(estado) && carga.tipo === "datos" ? conDatos(estado, carga.datos) : listo(carga, respuestaDe(estado));
+  /** Lo que llegó tarde no se enseña como de ahora. */
+  const vigente = (carga: CargaAhora): CargaAhora => (carga.tipo === "datos" ? { ...carga, datos: alDia(carga.datos) } : carga);
+  const envejecerLoVisto = () => {
+    const datos = situacion.tipo === "dentro" && datosDe(situacion.estado);
+    if (situacion.tipo === "dentro" && datos) ponerEstado(conDatos(situacion.estado, alDia(datos)));
+  };
   const alCargarMal = (estado: EstadoAhora, pedida: boolean): EstadoAhora => {
     const antes = datosDe(estado);
     const datos = antes && alDia(antes);
@@ -104,6 +112,13 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     const respuesta = respuestaDe(estado);
     return { tipo: "error", operacion: "cargar", ...(datos && { datos }), ...(datos && respuesta && { respuesta }) };
   };
+
+  const fueLarga = (desde: number) => reloj.ahora() - desde >= AUSENCIA_MS;
+  /** Tras media hora sin nadie la sesión ya venció o está por vencer: primero se pregunta, después se enseña. */
+  function volverDeCero(): void {
+    ponerEstado({ tipo: "cargando" });
+    void cargar();
+  }
 
   async function cargar(): Promise<void> {
     if (enCurso || situacion.tipo === "fuera") return;
@@ -115,34 +130,41 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     if (traida.tipo === "fuera") return alQuedarFuera();
     if (enCurso !== mia) return;
     enCurso = null;
+    // El equipo se durmió con la página a la vista y nadie avisó.
+    if (fueLarga(mia.desde)) return volverDeCero();
     const { estado } = situacion;
     const pedida = estado.tipo === "cargando";
-    // Ya se aplicó algo más nuevo: ni su contenido ni su fallo dicen nada. Si la persona lo pidió, se pide otra vez.
-    if (mia.orden < aplicado) {
-      if (pedida) return cargar();
-    } else if (traida.tipo === "fallo") ponerEstado(alCargarMal(estado, pedida));
-    else {
-      aplicar(mia.orden, mia.desde);
-      ponerEstado(alCargarBien(estado, traida.carga));
-    }
     programar();
+    // Ya se aplicó algo más nuevo: ni su contenido ni su fallo dicen nada.
+    if (mia.orden < aplicado) return;
+    if (traida.tipo === "fallo") return ponerEstado(alCargarMal(estado, pedida));
+    aplicar(mia.orden, mia.desde);
+    ponerEstado(alCargarBien(estado, vigente(traida.carga)));
   }
 
   function programar(): void {
     cancelar();
-    if (activo && situacion.tipo === "dentro" && visibilidad.visible()) cancelar = reloj.programar(CADA_MS, () => void cargar());
+    if (!activo || situacion.tipo !== "dentro" || !visibilidad.visible()) return;
+    const desde = reloj.ahora();
+    cancelar = reloj.programar(CADA_MS, () => {
+      if (fueLarga(desde)) return volverDeCero();
+      envejecerLoVisto();
+      void cargar();
+    });
   }
 
   function alCambiarVisibilidad(): void {
-    if (!visibilidad.visible()) return cancelar();
+    if (!visibilidad.visible()) {
+      ocultaDesde ??= reloj.ahora();
+      return cancelar();
+    }
+    const desde = ocultaDesde;
+    ocultaDesde = null;
     if (situacion.tipo === "fuera") return;
-    const { estado } = situacion;
-    const datos = datosDe(estado);
-    // Tras una ausencia larga la sesión ya venció o está por vencer: primero se pregunta, después se enseña.
-    if (reloj.ahora() - ultimaNoticia >= AUSENCIA_MS) ponerEstado({ tipo: "cargando" });
-    else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
     // Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento.
     if (enCurso && reloj.ahora() - enCurso.desde > PLAZO_MS) enCurso = null;
+    if (desde !== null && fueLarga(desde)) return volverDeCero();
+    envejecerLoVisto();
     void cargar();
   }
 
@@ -156,8 +178,8 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     const traida = pregunta.origen === "opcion" ? await servicio.preguntar(pregunta.opcionId) : ({ tipo: "fallo" } as const);
     if (situacion.tipo !== "dentro") return;
     if (traida.tipo === "fuera") return alQuedarFuera();
-    // Contestó por antes de una ausencia larga: lo que vale es la carga que ya va en camino.
-    if (reloj.ahora() - desde >= AUSENCIA_MS) return;
+    // Contestó por antes de una ausencia larga: lo que vale es una carga de ahora.
+    if (fueLarga(desde)) return volverDeCero();
     const actuales = datosDe(situacion.estado);
     if (traida.tipo === "fallo") {
       // Sin datos a la vista no hay dónde contarlo: siguen «cargando» o «sin datos».
@@ -166,7 +188,7 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta.
     if (orden < aplicado) return actuales && ponerEstado({ tipo: "listo", datos: alDia(actuales), respuesta: traida.respuesta });
     aplicar(orden, desde);
-    ponerEstado(listo(traida.carga, traida.respuesta));
+    ponerEstado(listo(vigente(traida.carga), traida.respuesta));
   }
 
   return {

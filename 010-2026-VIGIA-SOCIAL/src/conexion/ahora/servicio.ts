@@ -1,5 +1,6 @@
 /** Las rutas de «Ahora» y la de salir, desde el navegador. Ninguna respuesta se cree sin mirar su forma. */
 import type { LecturaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
+import { MOTIVO_PAUSA, MOTIVO_SIN_ANALIZAR } from "../../pantallas/ahora/textos";
 import type { CargaAhora } from "./cuerpos";
 
 /** La base corta a los 15 s. */
@@ -24,11 +25,28 @@ const esObjeto = (valor: unknown): valor is Objeto => typeof valor === "object" 
 const conTexto = (valor: unknown): valor is Objeto => esObjeto(valor) && typeof valor.id === "string" && typeof valor.texto === "string";
 
 const NIVELES: ReadonlySet<unknown> = new Set(["calma", "alerta", null]);
-const LECTURAS: Readonly<Record<LecturaAhora["tipo"], true>> = {
-  al_dia: true, atrasada: true, en_pausa: true, primera_lectura: true, sin_conectar: true,
+const esMomento = (valor: unknown): boolean => esObjeto(valor) && typeof valor.etiqueta === "string";
+const esMomentoONulo = (valor: unknown): boolean => valor === null || esMomento(valor);
+const esClaveDe = (textos: object, clave: unknown): boolean => typeof clave === "string" && Object.hasOwn(textos, clave);
+const LECTURAS: Readonly<Record<LecturaAhora["tipo"], (lectura: Objeto) => boolean>> = {
+  al_dia: ({ ultima }) => esMomento(ultima),
+  atrasada: ({ ultima }) => esMomento(ultima),
+  en_pausa: ({ motivo, ultima, hasta }) => esClaveDe(MOTIVO_PAUSA, motivo) && esMomentoONulo(ultima) && esMomentoONulo(hasta),
+  primera_lectura: () => true,
+  sin_conectar: ({ ultima }) => esMomentoONulo(ultima),
 };
 const esLectura = (valor: unknown): boolean =>
-  esObjeto(valor) && typeof valor.tipo === "string" && Object.hasOwn(LECTURAS, valor.tipo);
+  esObjeto(valor) && esClaveDe(LECTURAS, valor.tipo) && LECTURAS[valor.tipo as LecturaAhora["tipo"]](valor);
+
+function sonPendientes(valor: unknown): boolean {
+  if (!esObjeto(valor) || typeof valor.porRevisar !== "number" || typeof valor.vencidas !== "number") return false;
+  const { sinAnalizar } = valor;
+  if (sinAnalizar === null) return true;
+  return (
+    esObjeto(sinAnalizar) && typeof sinAnalizar.cantidad === "number" && esMomento(sinAnalizar.desde) &&
+    esClaveDe(MOTIVO_SIN_ANALIZAR, sinAnalizar.motivo)
+  );
+}
 
 /** Lo que la pantalla lee sin preguntar: si falta, es otra versión del servidor o no contestó él. */
 function esCarga(valor: unknown): valor is CargaAhora {
@@ -38,7 +56,7 @@ function esCarga(valor: unknown): valor is CargaAhora {
   const { mensaje, horas, lectura, pendientes } = valor.datos;
   return (
     conTexto(mensaje) && NIVELES.has(mensaje.nivel) && Array.isArray(mensaje.opciones) && mensaje.opciones.every(conTexto) &&
-    Array.isArray(horas) && esLectura(lectura) && esObjeto(pendientes)
+    Array.isArray(horas) && esLectura(lectura) && sonPendientes(pendientes)
   );
 }
 
