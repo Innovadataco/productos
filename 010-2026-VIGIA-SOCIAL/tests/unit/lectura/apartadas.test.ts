@@ -85,7 +85,7 @@ describe("caminos que el lector de X ya cierra", () => {
   const cruda = { id: "1", author_id: "200", created_at: "2030-01-02T00:00:00.000Z", text: "inventado" };
   const metricas = { impression_count: 1, like_count: 1, retweet_count: 1, quote_count: 1, reply_count: 1 };
   const leida = (cambios: object) => {
-    const p = leerPagina({ data: [{ ...cruda, ...cambios }], meta: { result_count: 1 } }, { conCifras: true, conAutor: false });
+    const p = leerPagina({ data: [{ ...cruda, ...cambios }], meta: { result_count: 1 } }, { conCifras: true, conAutor: false, ahora: new Date("2030-01-02T00:00:00Z") });
     return p.valida ? p.publicaciones : null;
   };
 

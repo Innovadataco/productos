@@ -253,13 +253,13 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 - El texto de terceros se conserva **72 h** por omisión (`retencion_texto_horas`, de 1 h a 30 días) y sus ids, el mismo plazo. Lo propio no vence. Lo vencido deja de verse en la web al instante y se borra en la siguiente pasada.
 - La huella impide volver a guardar lo ya leído: en una mención, hasta un día después de vencer o de salir de la ventana (7 días como mucho), lo que llegue más tarde. Lo borrado por id no vuelve en **8 días**.
 - **Hay dos pausas.** La común frena todo. La de lo propio frena solo sus publicaciones, cifras y seguidores cuando fallan con las menciones leídas bien; usa los mismos tiempos y se ve en `estadoDeLoPropio`. El límite de X, la falta de créditos y la de permiso van siempre a la común. Los topes y el freno diario son comunes.
-- Una falla de cifras o de seguidores no frena nada más. Si es de la cuenta, no se pide otro extra en ese ciclo, y con hora de X, hasta esa hora (un día como mucho).
+- Una falla de cifras o de seguidores no frena las menciones ni lo propio, salvo un 401, que sí frena todo porque el permiso es uno solo. Si es de la cuenta, no se pide otro extra en ese ciclo, y con hora de X, hasta esa hora (un día como mucho).
 - **Aviso de cifras o de seguidores:** se enciende tras dos días seguidos intentando sin acertar. Con el de la relectura a la hora encendido, esta baja a un intento al día de una sola página.
 - **Páginas** (los ajustes entran como argumento; cifras previstas): 20 al leer, 50 en la historia y al ponerse al día, 5 en el sondeo y tras una respuesta que no se entiende. Si la de 5 vuelve a salir inválida tras un cursor, se tira el cursor y se avisa `posible_hueco`.
-- **Apartadas:** una publicación que no puede guardarse por su id o su fecha se cuenta en `lectura_fuente.apartadas` y la lectura sigue. Se anota solo la clase y la fuente. Un fallo de la llave, el cifrado o la base no aparta nada.
+- **Apartadas:** una publicación que no puede guardarse por su id o su fecha se cuenta en `lectura_fuente.apartadas` y la lectura sigue. Se anota solo la clase y la fuente. Un fallo de la llave, el cifrado o la base no aparta nada. Una mención con fecha imposible antigua no se cuenta como apartada, porque sale antes por fuera de ventana.
 - Borrar lo leído conserva huellas, pausas, freno, gasto y lo ya intentado hoy: los seguidores borrados no se vuelven a pedir hasta el día siguiente.
 
-**Al entrar** se exige, antes de tocar la base, que almacén, cifrador, permiso y contador sean del mismo cliente. Luego se borra lo vencido, y solo después se exigen ajustes dentro de rango y que el turno (5 min) alcance para una llamada a X con todos sus reintentos: un ajuste inválido no detiene el borrado. La pieza de permiso tiene plazo propio.
+**Al entrar** se exige, antes de tocar la base, que almacén, cifrador, permiso y contador sean del mismo cliente. Luego se borra lo vencido, y solo después se exigen ajustes dentro de rango y que el turno (5 min) alcance para una llamada a X con todos sus reintentos: un ajuste inválido de la lectura no detiene el borrado; uno del propio borrado (`borradoPorLote` o `borradoLotesPorPasada` en 0) sí. La pieza de permiso tiene plazo propio.
 
 **En la base** (todas con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada). «Web» es `vs010_app`; el migrador solo entra para borrar.
 
@@ -276,7 +276,9 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 - `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
 
 ## Límites conocidos
-- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo:** sin la marca se volvería a pagar lo leído. Lo decide la Fábrica.
+- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
+- **`posible_hueco` no se apaga** y guarda solo la primera fecha.
+- **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
 - **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
 - **Las 72 h dependen de que el bucle llame a `borrarVencido` por cada cliente activo** (PR 4b). `leerCliente` lo hace al empezar, pero solo para el cliente que se lee.
 - **Condición para el PR 4b:** pasar siempre `x.senal`; hoy es opcional.

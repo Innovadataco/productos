@@ -123,6 +123,11 @@ async function guardarPagina(
   return final;
 }
 
+/** El id no se anota: es de una publicación ajena y no hace falta para revisar. */
+function anotarIdsFuturos(d: DepsFuente, fuente: Fuente, cuantas: number): void {
+  if (cuantas > 0) d.registro.error("ids con fecha futura", { fuente, motivo: "id_futuro", cuantas });
+}
+
 const esCursorInservible = (error: unknown, e: EstadoFuente): boolean =>
   error instanceof ErrorXPaginacionRepetida ||
   (error instanceof ErrorXPeticionRechazada && (e.recorrido?.cursor ?? null) !== null);
@@ -174,6 +179,7 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
   const vacias = vigilarVacias(contador);
   try {
     for await (const pagina of pedir(d, { fuente, recorrido, modo, contador: vacias.contador, topePaginas })) {
+      anotarIdsFuturos(d, fuente, pagina.idsFuturos);
       vacias.exigirEntendida(pagina);
       const ahora = d.ahora();
       const resumen = resumirPagina(pagina, fuente, ahora, a);

@@ -142,7 +142,7 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
 
 const lleno = (fuente: Fuente, desde: "id" | "fecha"): EstadoFuente => ({
   fuente,
-  marca: "9223372036854775807",
+  marca: "1234567890123456789",
   marcaEn: new Date("2030-01-01T10:00:00.123Z"),
   recorrido: {
     desde: desde === "id" ? { tipo: "id", id: "41" } : { tipo: "fecha", fecha: new Date("2029-12-28T00:00:00.456Z") },

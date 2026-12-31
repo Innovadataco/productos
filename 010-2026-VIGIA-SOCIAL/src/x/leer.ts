@@ -49,6 +49,8 @@ export interface PaginaLeida {
   readonly erroresParciales: number;
   /** La más nueva de esta página según X, aunque se haya descartado; la de la lectura es la de la primera. */
   readonly masNueva: string | null;
+  /** Cuántos ids de la página no sirven de marca por traer fecha futura. */
+  readonly idsFuturos: number;
   readonly siguiente: string | null;
   readonly fin: "sigue" | "x_no_da_mas" | "tope_de_paginas";
 }
@@ -174,7 +176,9 @@ async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof prepara
   const { peorCasoMicroUsd, costoMicroUsd, senal } = p;
   const peticion = { ruta: r.ruta, consulta, peorCasoMicroUsd, clase: r.clase, costoMicroUsd, senal };
   const cuerpo = await leerConGasto(l, peticion);
-  const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor: p.conAutor, maximo: p.porPagina });
+  const { conAutor, porPagina: maximo } = p;
+  const ahora = l.dependencias.ahora();
+  const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor, maximo, ahora });
   if (!pagina.valida) throw new ErrorXRespuestaInvalida();
   return pagina;
 }
@@ -191,10 +195,10 @@ async function* paginar(l: Lector, r: Recurso, o: OpcionesLectura): AsyncGenerat
   for (let numero = 1; ; numero += 1) {
     if (numero > 1 && r.pausaMs > 0) await esperar(l.dependencias, r.pausaMs, p.senal);
     const pagina = await leerUnaPagina(l, r, p, token);
-    const { publicaciones, descartadas, erroresParciales, masNueva, siguienteToken: siguiente } = pagina;
+    const { publicaciones, descartadas, erroresParciales, masNueva, idsFuturos, siguienteToken: siguiente } = pagina;
     const repetido = siguiente !== null && vistos.has(siguiente);
     const fin = finDe(siguiente, repetido, numero >= p.topePaginas);
-    yield Object.freeze({ publicaciones, descartadas, erroresParciales, masNueva, siguiente, fin });
+    yield Object.freeze({ publicaciones, descartadas, erroresParciales, masNueva, idsFuturos, siguiente, fin });
     // La página ya se pagó: se entrega antes de cortar el bucle de X.
     if (repetido) throw new ErrorXPaginacionRepetida();
     if (siguiente === null || fin !== "sigue") return;

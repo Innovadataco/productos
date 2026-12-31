@@ -18,6 +18,7 @@ const leida = (publicaciones: PublicacionX[], cambios: Partial<PaginaLeida> = {}
   descartadas: 0,
   erroresParciales: 0,
   masNueva: null,
+  idsFuturos: 0,
   siguiente: null,
   fin: "x_no_da_mas",
   ...cambios,

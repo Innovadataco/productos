@@ -249,6 +249,7 @@ describe("resumirPagina", () => {
     descartadas,
     erroresParciales: 0,
     masNueva: "9",
+    idsFuturos: 0,
     siguiente: "a",
     fin: "sigue" as const,
   });

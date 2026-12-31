@@ -5,7 +5,7 @@ import { esCursor, esId, leerPagina } from "@/x/esquema";
 import { menciones } from "@/x/leer";
 import { hoja, montarLector, publicacion, recoger } from "./apoyo/leer-montaje";
 
-const opciones = { conCifras: false, conAutor: false };
+const opciones = { conCifras: false, conAutor: false, ahora: new Date("2030-01-02T00:00:00Z") };
 const leer = (data: unknown[], meta: Record<string, unknown> = {}) => {
   const pagina = leerPagina({ data, meta }, opciones);
   if (!pagina.valida) throw new Error("se esperaba una página válida");
