@@ -28,7 +28,7 @@ export interface Conteos {
   readonly analizadas: number;
   /** Clasificadas con postura `en_contra`. */
   readonly enContra: number;
-  /** Estado `pendiente`. */
+  /** Estado `pendiente`, o aún sin entrar a la cola. */
   readonly sinAnalizar: number;
   readonly porRevisar: number;
 }
