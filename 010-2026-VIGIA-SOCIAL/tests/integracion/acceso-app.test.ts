@@ -80,17 +80,20 @@ const identificadorDe = (r: Awaited<ReturnType<typeof empezarRegistro>>): Buffer
 
 type Equipo = { credencial: Credencial; identificador: Buffer };
 
-async function registrar(codigo: string, equipo: Credencial = crearCredencial()) {
+/** `previas` son las cookies que el navegador ya traía. */
+const junto = (reto: string, previas: string | null): string => (previas ? `${reto}; ${previas}` : reto);
+
+async function registrar(codigo: string, equipo: Credencial = crearCredencial(), previas: string | null = null) {
   const inicio = await empezarRegistro(post({ codigo }));
   const respuesta = respuestaDeRegistro(equipo, contextoDe(inicio));
-  const fin = await terminarRegistro(post({ respuesta, equipo: "celular" }, cabeceraDe(inicio)));
+  const fin = await terminarRegistro(post({ respuesta, equipo: "celular" }, junto(cabeceraDe(inicio), previas)));
   return { fin, equipo: { credencial: equipo, identificador: identificadorDe(inicio) } satisfies Equipo };
 }
 
-async function entrar({ credencial, identificador }: Equipo, contador?: number) {
+async function entrar({ credencial, identificador }: Equipo, contador?: number, previas: string | null = null) {
   const inicio = await empezarEntrada(post({}));
   const respuesta = respuestaDeEntrada(credencial, { ...contextoDe(inicio), identificador }, contador === undefined ? {} : { contador });
-  const pedido = post({ respuesta }, cabeceraDe(inicio));
+  const pedido = post({ respuesta }, junto(cabeceraDe(inicio), previas));
   return { pedido, fin: await terminarEntrada(pedido) };
 }
 
@@ -139,6 +142,7 @@ describe("de la primera vez a trabajar", () => {
     const { fin, equipo } = await registrar(codigo);
     await entrar(equipo);
     await entrar({ ...equipo, identificador: randomBytes(32) });
+    expect(lineas.length).toBeGreaterThan(0);
     const todo = lineas.join("");
     for (const secreto of [codigo, huellaDeToken(codigo)!.toString("hex"), tokenDeSesion(cabeceraDe(fin))!, equipo.credencial.id.toString("base64url")]) {
       expect(todo).not.toContain(secreto);
@@ -183,7 +187,8 @@ describe("el enlace", () => {
       await expect(terminarRegistro(post(cuerpo, cabeceraDe(inicio)))).resolves.toMatchObject({ codigo: 429 });
       return { esperando };
     });
-    await Promise.all(otros.esperando);
+    const retenidas = await Promise.all(otros.esperando);
+    for (const retenida of retenidas) expect(retenida).toMatchObject(ESTADO("no_sirve"));
     expect(await fotoDelAcceso(arranque)).toBe(antes);
     await expect(terminarRegistro(post(cuerpo, cabeceraDe(inicio)))).resolves.toMatchObject(ESTADO("registrado"));
   });
@@ -205,17 +210,77 @@ describe("el enlace", () => {
 
   test("dos registros a la vez con el mismo enlace: uno entra y queda una llave", async () => {
     const codigo = await enlaceDelComando();
-    const estados = (await Promise.all([registrar(codigo), registrar(codigo)])).map(({ fin }) => (fin.cuerpo as { estado: string }).estado);
-    expect(estados.sort()).toEqual(["no_sirve", "registrado"]);
+    const preparar = async () => {
+      const inicio = await empezarRegistro(post({ codigo }));
+      const respuesta = respuestaDeRegistro(crearCredencial(), contextoDe(inicio));
+      return post({ respuesta, equipo: "celular" }, cabeceraDe(inicio));
+    };
+    const pedidos = [await preparar(), await preparar()];
+    const fines = await Promise.all(pedidos.map((pedido) => terminarRegistro(pedido)));
+    expect(fines.map((fin) => (fin.cuerpo as { estado: string }).estado).sort()).toEqual(["no_sirve", "registrado"]);
     await expect(arranque.$queryRaw`SELECT count(*)::int AS n FROM llave_acceso`).resolves.toEqual([{ n: 1 }]);
   });
 
   test("si la respuesta del registro se pierde, el enlace ya no sirve y la llave entra", async () => {
     const codigo = await enlaceDelComando();
-    // La base confirmó y al navegador no le llegó nada: solo le queda la llave en el equipo.
-    const { equipo } = await registrar(codigo);
-    await expect(mirarEnlace(post({ codigo }))).resolves.toMatchObject(ESTADO("no_sirve"));
-    expect((await entrar(equipo)).fin).toMatchObject(ESTADO("entro"));
+    const inicio = await empezarRegistro(post({ codigo }));
+    const credencial = crearCredencial();
+    const respuesta = respuestaDeRegistro(credencial, contextoDe(inicio));
+    const pedido = post({ respuesta, equipo: "celular" }, cabeceraDe(inicio));
+    // La base confirmó y al navegador no le llegó nada: solo le queda la llave en el equipo, y repite.
+    await expect(terminarRegistro(pedido)).resolves.toMatchObject(ESTADO("registrado"));
+    await expect(empezarRegistro(post({ codigo }))).resolves.toMatchObject(ESTADO("no_sirve"));
+    await expect(terminarRegistro(pedido)).resolves.toMatchObject(ESTADO("no_sirve"));
+    expect((await entrar({ credencial, identificador: identificadorDe(inicio) })).fin).toMatchObject(ESTADO("entro"));
+  });
+});
+
+/** La cookie nueva reemplaza a la que traía ese navegador: esa sesión se cierra. Las de otros equipos siguen. */
+describe("volver a entrar en un navegador con sesión", () => {
+  const abierta = { estado: "abierta" };
+  const cerrada = (cookies: string) =>
+    vi.waitFor(async () => expect(await estadoDeSesion(cookies)).toEqual({ estado: "ninguna" }));
+
+  test("mismo navegador: la anterior se cierra y la nueva queda", async () => {
+    const { fin, equipo } = await registrar(await enlaceDelComando());
+    const anterior = cabeceraDe(fin);
+    const { fin: otraVez } = await entrar(equipo, undefined, anterior);
+    expect(otraVez).toMatchObject(ESTADO("entro"));
+    await cerrada(anterior);
+    await expect(estadoDeSesion(cabeceraDe(otraVez))).resolves.toMatchObject(abierta);
+  });
+
+  test("otro equipo de la misma persona: su sesión sigue", async () => {
+    const primero = await registrar(await enlaceDelComando());
+    const segundo = await registrar(await enlaceDelComando());
+    const { fin } = await entrar(segundo.equipo, undefined, cabeceraDe(segundo.fin));
+    expect(fin).toMatchObject(ESTADO("entro"));
+    await cerrada(cabeceraDe(segundo.fin));
+    await expect(estadoDeSesion(cabeceraDe(primero.fin))).resolves.toMatchObject(abierta);
+  });
+
+  test("una entrada que no se hace no cierra nada", async () => {
+    const { fin, equipo } = await registrar(await enlaceDelComando());
+    const anterior = cabeceraDe(fin);
+    const fallida = await entrar({ ...equipo, identificador: randomBytes(32) }, undefined, anterior);
+    expect(fallida.fin).toMatchObject(ESTADO("fallo"));
+    // Y una que rechaza la base, no la firma: la respuesta repetida, con su reto ya gastado.
+    const buena = await entrar(equipo, 0);
+    const despues = cabeceraDe(buena.fin);
+    const repetida = { ...buena.pedido, cookies: `${buena.pedido.cookies}; ${despues}` };
+    await expect(terminarEntrada(repetida)).resolves.toMatchObject(ESTADO("fallo"));
+    const sinEnlace = await registrar(await enlaceDelComando());
+    await expect(estadoDeSesion(anterior)).resolves.toMatchObject(abierta);
+    await expect(estadoDeSesion(cabeceraDe(sinEnlace.fin))).resolves.toMatchObject(abierta);
+    await expect(estadoDeSesion(despues)).resolves.toMatchObject(abierta);
+  });
+
+  test("si la cookie trae la sesión de otra persona, al registrar también se cierra", async () => {
+    const otra = await registrar(await enlaceDelComando(OPERADOR));
+    const { fin } = await registrar(await enlaceDelComando(), crearCredencial(), cabeceraDe(otra.fin));
+    expect(fin).toMatchObject(ESTADO("registrado"));
+    await cerrada(cabeceraDe(otra.fin));
+    await expect(estadoDeSesion(cabeceraDe(fin))).resolves.toMatchObject(abierta);
   });
 });
 
@@ -224,9 +289,11 @@ describe("lo que no entra, todo con la misma respuesta", () => {
 
   test("respuesta repetida, contador que no avanza, llave revocada y usuario de baja", async () => {
     const { equipo } = await registrar(await enlaceDelComando());
-    const { pedido, fin } = await entrar(equipo, 5);
-    expect(fin).toMatchObject(ESTADO("entro"));
-    FALLO(await terminarEntrada(pedido));
+    // Con contador 0 la regla del contador no interviene: la repetida cae solo por el reto gastado.
+    const repetible = await entrar(equipo, 0);
+    expect(repetible.fin).toMatchObject(ESTADO("entro"));
+    FALLO(await terminarEntrada(repetible.pedido));
+    expect((await entrar(equipo, 5)).fin).toMatchObject(ESTADO("entro"));
     FALLO((await entrar(equipo, 5)).fin);
     expect((await entrar(equipo, 6)).fin).toMatchObject(ESTADO("entro"));
 

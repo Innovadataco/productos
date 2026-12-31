@@ -160,13 +160,25 @@ describe("elegirClienteDeSesion", () => {
     await expect(estadoDeSesion(cookie)).resolves.toMatchObject({ estado: "abierta" });
   });
 
-  test("si la sesión muere justo después de elegir: no_se_pudo, sin cookie", async () => {
-    const soltar = base.retener("vs010_sesion_validar");
+  test("se valida antes de elegir, y si la sesión muere entre las dos: no_se_pudo, sin cookie", async () => {
+    const soltar = base.retener("vs010_sesion_fijar_cliente");
     const respuesta = elegirClienteDeSesion(post({}, cookie), CLIENTE);
-    await vi.waitFor(() => expect(base.funciones()).toContain("vs010_sesion_validar"));
+    await vi.waitFor(() => expect(base.funciones()).toEqual(["vs010_sesion_validar", "vs010_sesion_fijar_cliente"]));
     base.sesiones.length = 0;
     soltar();
     await expect(respuesta).resolves.toMatchObject({ cuerpo: { estado: "no_se_pudo" }, cookies: [] });
+  });
+
+  test("una sesión que no está viva no elige", async () => {
+    base.sesiones[0]!.inactiva = true;
+    await expect(elegirClienteDeSesion(post({}, cookie), CLIENTE)).resolves.toMatchObject({ cuerpo: { estado: "no_se_pudo" } });
+    expect(base.funciones()).not.toContain("vs010_sesion_fijar_cliente");
+  });
+
+  test("si la validación falla, no se rota el token: la persona sigue dentro", async () => {
+    base.averiar({ funcion: "vs010_sesion_validar", cuando: "antes" });
+    await expect(elegirClienteDeSesion(post({}, cookie), CLIENTE)).resolves.toEqual(NO_DISPONIBLE);
+    await expect(estadoDeSesion(cookie)).resolves.toMatchObject({ estado: "abierta", clienteId: null });
   });
 
   test.each(["vs010_sesion_fijar_cliente", "vs010_sesion_validar"])("fallo de la base en %s: 503", async (funcion) => {

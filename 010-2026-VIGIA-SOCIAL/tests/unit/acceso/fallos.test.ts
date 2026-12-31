@@ -76,7 +76,7 @@ describe("una línea por minuto y motivo", () => {
   });
 });
 
-describe("anotar en la base (llega en T9)", () => {
+describe("anotar en la base", () => {
   test("sin quién anote, registrar no falla aunque se sepa la llave", async () => {
     const { registrar, lineas } = montar();
     await expect(registrar(fallo, conocido)).resolves.toBeUndefined();
@@ -97,6 +97,14 @@ describe("anotar en la base (llega en T9)", () => {
       [fallo, conocido],
       [{ operacion: "registro", motivo: "reto" }, enlace],
     ]);
+  });
+
+  test("con el plazo de la operación vencido no anota, pero deja la línea", async () => {
+    const anotar = vi.fn(async () => true);
+    const { registrar, lineas } = montar(anotar);
+    await registrar(fallo, conocido, AbortSignal.abort());
+    expect(anotar).not.toHaveBeenCalled();
+    expect(lineas).toHaveLength(1);
   });
 
   test("un fallo anónimo no anota", async () => {

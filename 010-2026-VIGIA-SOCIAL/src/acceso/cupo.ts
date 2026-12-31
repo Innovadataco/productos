@@ -6,14 +6,14 @@ import "server-only";
  *  - `sin_respuesta` (503): empezó y venció el plazo; no se sabe si alcanzó a confirmar.
  *  - `hecho`: terminó a tiempo.
  *
- * El lugar se libera cuando la operación termina de verdad, no al vencer el plazo: si no, entrarían más operaciones
- * reales que el tope. JavaScript no puede matar una operación, así que para que ninguna se quede con el lugar, cada
- * espera de adentro debe tener su propio límite (la base corta con los plazos del rol, `scripts/preparar-base.mjs`, y
- * la transacción con los de `src/db/con-cliente.ts`). Al vencer se avisa además con la señal. Una que no termine nunca
- * ni atienda la señal conserva su lugar hasta que el proceso reinicie.
+ * El plazo es de la operación entera, no de cada llamada a la base. El lugar se libera cuando la operación termina de
+ * verdad, no al vencer el plazo: si no, entrarían más operaciones reales que el tope. JavaScript no puede matar una
+ * operación, así que cada espera de adentro tiene su propio límite en la conexión (`src/db/prisma.ts`) o en la base
+ * (`scripts/preparar-base.mjs`). Al vencer se avisa además con la señal, para no empezar escrituras. Una que no termine
+ * nunca ni atienda la señal conserva su lugar hasta que el proceso reinicie.
  */
 export const CUPO_POR_OPERACION = 8;
-/** Por encima de lo que la transacción puede tardar, para no dar por perdido lo que la base va a responder. */
+/** Lo que espera la persona antes del 503. Por encima de cada límite de una llamada (conexión, pool y consulta). */
 export const PLAZO_DE_CUPO_MS = 10_000;
 
 export type ResultadoConCupo<T> = Readonly<

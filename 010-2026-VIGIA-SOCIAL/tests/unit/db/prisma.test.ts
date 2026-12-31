@@ -66,8 +66,36 @@ describe("baseDe", () => {
     const db = await baseDe(rol);
 
     expect(db).toBe(creados[0]);
-    expect(creados[0]!.url).toBe(url);
+    expect(creados[0]!.url.split("?")[0]).toBe(url);
     expect(creados[0]!.$queryRaw).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ["vs010_ingreso", { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" }],
+    ["vs010_app", { socket_timeout: "20" }],
+    ["vs010_agente", {}],
+  ] as const)("%s: los límites de la conexión van en la URL y mandan sobre lo que ella traiga", async (rol, limites) => {
+    respuestas = [rol];
+    vi.stubEnv("DATABASE_URL", `${URL_DE_DATOS}?schema=public`);
+    vi.stubEnv("VIGIA_URL_INGRESO", `${URL_DE_INGRESO}?schema=public&socket_timeout=600`);
+    const baseDe = await cargar();
+
+    await baseDe(rol);
+
+    const puestos = Object.fromEntries(new URL(creados[0]!.url).searchParams);
+    const traia = rol === "vs010_ingreso" ? { socket_timeout: "600" } : {};
+    expect(puestos).toEqual({ schema: "public", ...traia, ...limites });
+  });
+
+  test("una URL ilegible falla nombrando el rol, sin la URL", async () => {
+    vi.stubEnv("VIGIA_URL_INGRESO", "clave-inventada sin forma");
+    respuestas = ["vs010_ingreso"];
+    const baseDe = await cargar();
+
+    const error = await baseDe("vs010_ingreso").catch((e: unknown) => e as Error);
+
+    expect((error as Error).message).toContain("vs010_ingreso");
+    expect((error as Error).message).not.toContain("clave-inventada");
   });
 
   test("comprueba una vez y reutiliza el cliente, también con pedidos simultáneos", async () => {

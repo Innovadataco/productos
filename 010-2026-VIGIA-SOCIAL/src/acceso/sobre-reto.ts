@@ -20,7 +20,8 @@ type Comun = Readonly<{ reto: Buffer; venceEn: Date; rpId: string }>;
 export type Proposito = "registro" | "entrada";
 export type RetoDe<P extends Proposito> = Comun & Extract<DeRegistro | DeEntrada, { proposito: P }>;
 
-type Datos = { p: Proposito; r: string; v: number; d: string; e?: string; i?: string };
+type Datos = { r: string; v: number; d: string } & ({ p: "registro"; e: string; i: string } | { p: "entrada" });
+type Abierto = Comun & (DeRegistro | DeEntrada);
 
 type Firmar = (texto: string) => Buffer;
 const DONDE = Symbol.for("vigia.acceso.llave-del-reto");
@@ -57,16 +58,16 @@ export function sellarReto(
   if (rpId === null) throw new Error("no hay configuración de acceso: no se puede sellar un reto");
   const reto = randomBytes(BYTES_DE_RETO);
   const vence = ahora + VIDA_DEL_RETO_MS;
-  const datos: Datos = {
-    p: contenido.proposito,
-    r: reto.toString("base64url"),
-    v: vence,
-    d: rpId,
-    ...(contenido.proposito === "registro" && {
-      e: contenido.enlace.toString("base64url"),
-      i: contenido.identificador.toString("base64url"),
-    }),
-  };
+  const comun = { r: reto.toString("base64url"), v: vence, d: rpId };
+  const datos: Datos =
+    contenido.proposito === "registro"
+      ? {
+          p: "registro",
+          ...comun,
+          e: contenido.enlace.toString("base64url"),
+          i: contenido.identificador.toString("base64url"),
+        }
+      : { p: "entrada", ...comun };
   const cuerpo = Buffer.from(JSON.stringify(datos), "utf8").toString("base64url");
   return Object.freeze({ sobre: `${cuerpo}.${firmador()(cuerpo).toString("base64url")}`, reto, venceEn: new Date(vence) });
 }
@@ -81,6 +82,18 @@ function datosFirmados(sobre: string): Datos | null {
   return JSON.parse(Buffer.from(cuerpo, "base64url").toString("utf8")) as Datos;
 }
 
+function abiertoDe(datos: Datos): Abierto {
+  const bytes = (texto: string) => Buffer.from(texto, "base64url");
+  const comun = { reto: bytes(datos.r), venceEn: new Date(datos.v), rpId: datos.d };
+  return datos.p === "registro"
+    ? { proposito: "registro", ...comun, enlace: bytes(datos.e), identificador: bytes(datos.i) }
+    : { proposito: "entrada", ...comun };
+}
+
+function esDe<P extends Proposito>(abierto: Abierto, proposito: P): abierto is RetoDe<P> {
+  return abierto.proposito === proposito;
+}
+
 /** El reto si el sobre es auténtico, de este propósito, sin vencer y del RP ID activo; si no, null. */
 export function abrirReto<P extends Proposito>(
   sobre: string | null,
@@ -89,13 +102,9 @@ export function abrirReto<P extends Proposito>(
 ): RetoDe<P> | null {
   if (typeof sobre !== "string" || sobre.length > LARGO_MAXIMO_DE_SOBRE) return null;
   const datos = datosFirmados(sobre);
-  if (!datos || datos.p !== proposito || ahora >= datos.v || datos.d !== rpIdActivo()) return null;
-  const bytes = (texto = "") => Buffer.from(texto, "base64url");
-  return Object.freeze({
-    proposito,
-    reto: bytes(datos.r),
-    venceEn: new Date(datos.v),
-    rpId: datos.d,
-    ...(datos.p === "registro" && { enlace: bytes(datos.e), identificador: bytes(datos.i) }),
-  }) as unknown as RetoDe<P>;
+  if (!datos || ahora >= datos.v || datos.d !== rpIdActivo()) return null;
+  const abierto = abiertoDe(datos);
+  // Congelar antes y por separado: el tipo que devuelve `freeze` pierde la unión.
+  Object.freeze(abierto);
+  return esDe(abierto, proposito) ? abierto : null;
 }

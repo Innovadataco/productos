@@ -14,6 +14,7 @@ import { registrarFallo, type Motivo } from "./fallos";
 import { leerPedidoConCodigo, leerPedidoTerminarRegistro } from "./forma";
 import type { PedidoDePost } from "./pedido";
 import type { Resultado } from "./resultado";
+import { cerrarSesionReemplazada } from "./sesion";
 import { abrirReto, sellarReto, type RetoDe } from "./sobre-reto";
 import { huellaDeReto, sinBase, tramitar, type Entorno } from "./tramite";
 import { opcionesDeRegistro, verificarRegistro } from "./webauthn";
@@ -43,9 +44,11 @@ function identificadorDelEnlace(codigo: string): Buffer {
   return createHmac("sha256", codigo).update(ETIQUETA_DE_IDENTIFICADOR).digest();
 }
 
-async function noSirve<C>(cookies: readonly string[] = []): Promise<Resultado<C>> {
+type NoSirve = { estado: "no_sirve" };
+
+async function noSirve(cookies: readonly string[] = []): Promise<Resultado<NoSirve>> {
   await registrarFallo({ operacion, motivo: "enlace" });
-  return conEstado({ estado: "no_sirve" } as C, cookies);
+  return conEstado<NoSirve>({ estado: "no_sirve" }, cookies);
 }
 
 export function mirarEnlace(p: PedidoDePost): Promise<Resultado<CuerpoMirarEnlace>> {
@@ -56,7 +59,7 @@ export function mirarEnlace(p: PedidoDePost): Promise<Resultado<CuerpoMirarEnlac
     hacer: async ({ codigo }, { webauthn }) => {
       const mirado = await mirarEnlaceEnBase(huellaDeEnlace(codigo), webauthn.rpId);
       if (mirado.estado === "fallo") return sinBase(operacion, mirado.motivo);
-      if (mirado.estado === "rechazo" || !mirado.valor) return noSirve<CuerpoMirarEnlace>();
+      if (mirado.estado === "rechazo" || !mirado.valor) return noSirve();
       return conEstado<CuerpoMirarEnlace>({ estado: "sirve" });
     },
   });
@@ -71,7 +74,7 @@ export function empezarRegistro(p: PedidoDePost): Promise<Resultado<CuerpoEmpeza
       const enlace = huellaDeEnlace(codigo);
       const mirado = await mirarEnlaceEnBase(enlace, webauthn.rpId);
       if (mirado.estado === "fallo") return sinBase(operacion, mirado.motivo);
-      if (mirado.estado === "rechazo" || !mirado.valor) return noSirve<CuerpoEmpezarRegistro>();
+      if (mirado.estado === "rechazo" || !mirado.valor) return noSirve();
       const identificador = mirado.valor.identificador ?? identificadorDelEnlace(codigo);
       const { sobre, reto } = sellarReto({ proposito: "registro", enlace, identificador });
       const hechas = await opcionesDeRegistro(webauthn, reto, identificador, mirado.valor.excluidas);
@@ -86,8 +89,8 @@ const terminado = (estado: Estado, ...cookies: string[]): Resultado<CuerpoTermin
   conEstado<CuerpoTerminarRegistro>({ estado }, [borrarCookieDeReto(), ...cookies]);
 
 /** Un intento fallido sobre un enlace que la base ya dijo que existe: se anota en él. */
-async function fallido(motivo: Motivo, enlace: Buffer, estado: Estado = "fallo") {
-  await registrarFallo({ operacion, motivo }, { enlace });
+async function fallido(motivo: Motivo, enlace: Buffer, senal: AbortSignal, estado: Estado = "fallo") {
+  await registrarFallo({ operacion, motivo }, { enlace }, senal);
   return terminado(estado);
 }
 
@@ -95,6 +98,7 @@ async function completar(
   { equipo, respuesta }: PedidoTerminarRegistro,
   { reto, venceEn, enlace, identificador }: RetoDe<"registro">,
   { webauthn, duracion }: Entorno,
+  { cookies, senal }: Readonly<{ cookies: string | null; senal: AbortSignal }>,
 ): Promise<Resultado<CuerpoTerminarRegistro>> {
   const mirado = await mirarEnlaceEnBase(enlace, webauthn.rpId);
   if (mirado.estado === "fallo") return sinBase(operacion, mirado.motivo);
@@ -103,11 +107,11 @@ async function completar(
   const verificado = await verificarRegistro(webauthn, reto, respuesta);
   if (!verificado.ok) {
     const estado = verificado.motivo === "equipo_no_sirve" ? "equipo_no_sirve" : "fallo";
-    return fallido(verificado.motivo, enlace, estado);
+    return fallido(verificado.motivo, enlace, senal, estado);
   }
 
   const { token, huella } = nuevoTokenConHuella();
-  const hecho = await completarRegistro({
+  const datos = {
     ...verificado.llave,
     ...duracion,
     enlace,
@@ -117,14 +121,18 @@ async function completar(
     rpId: webauthn.rpId,
     equipo,
     sesion: huella,
-  });
+  };
+  const hecho = await completarRegistro(datos, undefined, senal);
   if (hecho.estado === "fallo") return sinBase(operacion, hecho.motivo);
-  if (hecho.estado === "hecho") return terminado("registrado", cookieDeSesion(token, hecho.valor));
+  if (hecho.estado === "hecho") {
+    cerrarSesionReemplazada(cookies, senal);
+    return terminado("registrado", cookieDeSesion(token, hecho.valor));
+  }
   // La base no dice por qué rechaza: se vuelve a mirar para no llamar fallo a un enlace que otro acaba de gastar.
   const despues = await mirarEnlaceEnBase(enlace, webauthn.rpId);
   if (despues.estado === "fallo") return sinBase(operacion, despues.motivo);
   if (despues.estado === "rechazo" || !despues.valor) return noSirve([borrarCookieDeReto()]);
-  return fallido("otro", enlace);
+  return fallido("otro", enlace, senal);
 }
 
 export function terminarRegistro(p: PedidoDePost): Promise<Resultado<CuerpoTerminarRegistro>> {
@@ -132,9 +140,9 @@ export function terminarRegistro(p: PedidoDePost): Promise<Resultado<CuerpoTermi
     operacion,
     leer: leerPedidoTerminarRegistro,
     cupo: cupoDeRegistro,
-    hacer: async (pedido, entorno) => {
+    hacer: async (pedido, entorno, senal) => {
       const reto = abrirReto(leerCookieDeReto(p.cookies), "registro");
-      if (reto) return completar(pedido, reto, entorno);
+      if (reto) return completar(pedido, reto, entorno, { cookies: p.cookies, senal });
       await registrarFallo({ operacion, motivo: "reto" });
       return terminado("fallo");
     },

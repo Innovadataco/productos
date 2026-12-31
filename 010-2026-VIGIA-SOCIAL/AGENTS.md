@@ -75,7 +75,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - Toda tabla nueva lleva `ENABLE` y `FORCE ROW LEVEL SECURITY` y su política en la migración, y su `GRANT` mínimo en `prisma/privilegios.sql` (idempotente; lo corre `vs010_migrador` después de cada `migrate deploy`). Las funciones nuevas no las ejecuta nadie sin un `GRANT`.
 - **Una sola puerta:** los datos de un cliente se piden con `conCliente(clienteId, usuarioId, fn)` (`src/db/con-cliente.ts`), que abre una transacción y fija `app.cliente_id` y `app.usuario_id` solo para ella. En la web **solo se llega por `conSesion`** (ver «Sesión»); el agente usa `conClienteDeAgente(clienteId, fn)`, que no fija usuario. Si la web usa la del agente, no ve nada: la exención la decide el rol conectado, no la función llamada. Fuera de `src/db/` no se importa `@prisma/client` ni el cliente global (`src/db/prisma.ts`), y nadie usa `set_config(..., false)` ni `SET app.`. Lo exigen ESLint, `tests/unit/db/aislamiento.candado.test.ts` y el candado de camino único.
 - **Sin red dentro de `conCliente`:** ninguna llamada de red dentro de la función; la transacción retiene una conexión. El candado solo revisa el propio `con-cliente.ts`; en las funciones que se le pasan lo mira la revisión.
-- **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC), `sesion` y `auditoria_cuenta` (son de la persona, no de un cliente; `sesion.cliente_activo` puede estar vacío) `llave_acceso`, `enlace_acceso`, `reto_gastado` e `intento_acceso` (de la entrada; ver «Llaves de acceso») y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER`, de permisos, de disparadores (definición completa) y del md5 del cuerpo de las funciones que protegen datos, y exige que no haya más esquema propio que `public`: todo cambio de esos se declara allí. La limpieza de las pruebas falla si hay una tabla que no conoce.
+- **Lista cerrada de tablas sin `cliente_id`:** `cliente` (es el inquilino; se filtra por su id), `usuario` (una persona puede estar en varios clientes), `administrador_idc` (condición global de IDC), `sesion` y `auditoria_cuenta` (son de la persona, no de un cliente; `sesion.cliente_activo` puede estar vacío), `llave_acceso`, `enlace_acceso`, `reto_gastado` e `intento_acceso` (de la entrada; ver «Llaves de acceso») y `_prisma_migrations` (sin ningún permiso para la app ni el agente). `tests/integracion/catalogo.test.ts` la exige, junto con las listas exactas de políticas, de funciones `SECURITY DEFINER`, de permisos, de disparadores (definición completa) y del md5 del cuerpo de las funciones que protegen datos, y exige que no haya más esquema propio que `public`: todo cambio de esos se declara allí. La limpieza de las pruebas falla si hay una tabla que no conoce.
 - **`cliente.nombre`** (1 a 120 caracteres): es la identidad del inquilino que el admin necesita antes de que exista cualquier parámetro, y no es un valor operativo de ADR_004. En el repo, solo nombres inventados.
 
 ### Usuario y correo
@@ -125,7 +125,18 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - **Cookies** `__Host-vigia_sesion` (`SameSite=Lax`) y `__Host-vigia_reto` (`SameSite=Strict`), las dos `HttpOnly` y `Secure`. Solo las arma `src/acceso/cookies.ts`.
 - **Límite de intentos:** 8 operaciones a la vez para registrar y 8 para entrar; sin lugar, 429 «ocupado». No bloquea llaves, usuarios ni direcciones, y no usa la IP. Un fallo anónimo solo deja una línea en el registro; el de una llave o un enlace que existen se cuenta en `intento_acceso`.
 - **Origen:** lo que cambia algo exige `Origin` igual a `VIGIA_ORIGEN`; no se leen `Host` ni `X-Forwarded-*`.
-- **Purga:** después de cada entrada correcta la web pide borrar lo vencido hace más de 30 días (`vs010_cuenta_purgar`, hasta 500 filas por tabla en cada llamada); si nadie entra, espera.
+- **La sesión anterior del navegador:** al registrar o entrar, con la nueva ya abierta se cierra la que traía la cookie, sea de quien sea. Las de otros equipos siguen. Corre aparte: si falla, se registra y la respuesta no cambia.
+- **Purga:** después de cada entrada correcta la web pide borrar (`vs010_cuenta_purgar`, hasta 500 filas por tabla en cada llamada) los intentos, sesiones y enlaces vencidos hace más de 30 días y los retos gastados hace más de 1 hora; si nadie entra, espera.
+- **Plazos:** la persona recibe 503 a los 10 s de la operación entera. Ninguna consulta se abandona: cada espera tiene su límite y el lugar del cupo se libera cuando el trabajo termina. Vencido el plazo no se empiezan escrituras.
+
+  | Espera | Límite | Dónde |
+  |---|---|---|
+  | Candado | 3 s | rol `vs010_ingreso` (`lock_timeout`) |
+  | Sentencia | 5 s | rol `vs010_ingreso` (`statement_timeout`) |
+  | Abrir una conexión | 3 s | URL (`connect_timeout`, `src/db/prisma.ts`) |
+  | Conexión libre del pool | 4 s | URL (`pool_timeout`) |
+  | Respuesta de una consulta | 7 s (ingreso) · 20 s (app) | URL (`socket_timeout`) |
+  | Operación | 10 s | `src/acceso/cupo.ts` |
 
 ### Configuración
 | Variable | Qué es |
@@ -179,7 +190,7 @@ npm run db:preparar
   |---|---|---|---|
   | `vs010_app` | 15 s | 5 s | 30 s |
   | `vs010_agente` | 30 s | 5 s | 60 s |
-  | `vs010_ingreso` | 15 s | 5 s | 30 s |
+  | `vs010_ingreso` | 5 s | 3 s | 30 s |
   | `vs010_migrador` | 5 min | 10 s | 60 s |
 
   Los plazos por rol **protegen contra descuidos, no contra una app comprometida**: cada rol puede cambiar sus propios parámetros.
@@ -198,9 +209,13 @@ npm run db:preparar
 - **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es.
 - **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
 - **Una inundación desde la red puede dar «ocupado»** mientras dura; frenarla le toca al proxy o a la red.
-- **Dos «Vigía Social» en un equipo:** si un enlace vence sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
+- **Dos «Vigía Social» en un equipo:** si un enlace vence o se reemplaza sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
 - **Cambiar de dominio obliga a registrar otra vez:** una llave solo sirve para su RP ID.
 - **Un solo proceso web:** con más de uno haría falta una llave de reto compartida, porque cada proceso firma con la suya. Reiniciar invalida los retos en curso y se intenta de nuevo.
+- **La pantalla de registro aún no dice de quién es el enlace;** se resuelve antes del segundo cliente o de darle un enlace a alguien de fuera de IDC.
+- **El tiempo de respuesta de la entrada no es constante.**
+- **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
+- **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
 - **No se despliega sin el PR 1c.**
 
 ## Guardianes del CI
@@ -224,7 +239,9 @@ npm run db:preparar
   - `tests/unit/db/camino-unico.candado.test.ts`: el camino único de la sección anterior.
 - **Prueba del proceso real:** `tests/integracion/arranque.test.ts` lanza el agente con su base y exige el apagado limpio con SIGTERM (código 0); `tests/unit/agente/proceso.test.ts` exige que sin poder arrancar salga con código 1.
 
-## Pendientes conocidos (1b o PR 3)
+## Pendientes conocidos (PR 1c y PR 3)
+- **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
+- **Prueba de `Host` y `X-Forwarded-*` sobre la app compilada:** llega con las rutas del PR 3b; hoy está probado sobre las funciones.
 - Actor operador en `cliente:alta` y `cliente:baja`: su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
 - Fuerza mínima de las claves de rol fuera de desarrollo: solo se exige que existan, sean ASCII y no sean la omisión.
 - No hay comando para dar de baja un usuario ni para revocar sus llaves: llegan en el PR 1c. Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.
@@ -250,4 +267,4 @@ npm run db:preparar
 > v0.3 · 2026-12-30 · Desarrollo Vigía · puerto 5011 (protegido en la omisión), candado de .json/.sql/.yml/.txt/.xml y de caracteres en nombres, base de pruebas en el CI y pendientes del PR 2
 > v0.2 · 2026-12-30 · Desarrollo Vigía · fase A, PR 1: stack fijado, comandos locales y guardianes del CI
 > v0.1 · 2026-12-29 · Fábrica Vigía · creación (paso 4 del manual 02), sin código
-> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 1b (E1-PR1b): llaves de acceso, `VIGIA_RP_ID` y `VIGIA_ORIGEN`, rol de ingreso al arrancar, `cuenta:alta-admin` y `cuenta:acceso`, y límites puestos al día
+> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 1b (E1-PR1b): llaves de acceso, `VIGIA_RP_ID` y `VIGIA_ORIGEN`, rol de ingreso al arrancar, `cuenta:alta-admin` y `cuenta:acceso`, plazos de las esperas, cierre de la sesión anterior del navegador y límites puestos al día

@@ -14,12 +14,6 @@ export type Desenlace<T> = Readonly<
   { estado: "hecho"; valor: T } | { estado: "rechazo" } | { estado: "fallo"; motivo: string }
 >;
 
-/**
- * Lo más que se espera cada llamada, con la conexión incluida: una base que no contesta no puede quedarse con su lugar
- * en el cupo. Está por encima de `lock_timeout` del rol (5 s) y por debajo del plazo del cupo (10 s).
- */
-export const PLAZO_DE_BASE_MS = 8_000;
-
 /** Lo que Prisma dice de una consulta propia que la base rechazó. */
 const CONSULTA_FALLIDA = "P2010";
 const RECHAZO_DE_LA_BASE = "V1001";
@@ -34,29 +28,34 @@ export function esRechazoDeIngreso(error: unknown): boolean {
   return code === CONSULTA_FALLIDA && meta?.code === RECHAZO_DE_LA_BASE;
 }
 
-async function intentar<T>(db: Base | undefined, trabajo: (base: Base) => Promise<T>): Promise<Desenlace<T>> {
-  let reloj: ReturnType<typeof setTimeout> | undefined;
-  const plazo = new Promise<never>((_, rechazar) => {
-    reloj = setTimeout(() => rechazar(new ErrorMostrable("La base no respondió a tiempo.")), PLAZO_DE_BASE_MS);
-  });
+/**
+ * Aquí no se abandona ninguna espera: cada una tiene su límite en la conexión (`prisma.ts`) o en la base
+ * (`scripts/preparar-base.mjs`), y así el desenlace llega cuando el trabajo de verdad terminó. El plazo de la operación
+ * es el del cupo (`src/acceso/cupo.ts`); su `senal` la reciben las que abren una sesión.
+ */
+async function intentar<T>(
+  db: Base | undefined,
+  trabajo: (base: Base) => Promise<T>,
+  senal?: AbortSignal,
+): Promise<Desenlace<T>> {
   try {
-    const hacer = async () => trabajo(db ?? (await baseDe("vs010_ingreso")));
-    return Object.freeze({ estado: "hecho", valor: await Promise.race([hacer(), plazo]) });
+    const base = db ?? (await baseDe("vs010_ingreso"));
+    // Después de conectar, que puede tardar, y justo antes de la sentencia.
+    if (senal?.aborted) throw new ErrorMostrable("El plazo de la operación venció antes de escribir.");
+    return Object.freeze({ estado: "hecho", valor: await trabajo(base) });
   } catch (error) {
     if (esRechazoDeIngreso(error)) return Object.freeze({ estado: "rechazo" });
     return Object.freeze({ estado: "fallo", motivo: motivoMostrable(error) });
-  } finally {
-    clearTimeout(reloj);
   }
 }
 
-function exigir(condicion: boolean): void {
+function exigir(condicion: boolean): asserts condicion {
   if (!condicion) throw new RespuestaDeSesionInesperada();
 }
 
 function bytes(valor: unknown, largo?: number): Buffer {
   exigir(valor instanceof Uint8Array && valor.length > 0 && (largo === undefined || valor.length === largo));
-  return Buffer.from(valor as Uint8Array);
+  return Buffer.from(valor);
 }
 
 function vencimiento(respuesta: unknown): Date {
@@ -108,12 +107,12 @@ export type DatosDeRegistro = DatosDeSesion &
   }>;
 
 /** Gasta el enlace y el reto, guarda la llave y abre la sesión, todo o nada. Devuelve cuándo vence la sesión. */
-export function completarRegistro(d: DatosDeRegistro, db?: Base): Promise<Desenlace<Date>> {
-  return intentar(db, async (base) =>
+export function completarRegistro(d: DatosDeRegistro, db?: Base, senal?: AbortSignal): Promise<Desenlace<Date>> {
+  const escribir = async (base: Base) =>
     vencimiento(
       await base.$queryRaw`SELECT public.vs010_registro_completar(${d.enlace}::bytea, ${d.reto}::bytea, ${d.retoVence}::timestamptz, ${Buffer.from(d.credencial)}::bytea, ${Buffer.from(d.clavePublica)}::bytea, ${d.algoritmo}::integer, ${BigInt(d.contador)}::bigint, ${d.identificador}::bytea, ${d.rpId}::text, ${d.equipo}::text, ${d.sincronizable}::boolean, ${d.sesion}::bytea, ${d.vidaMin}::integer, ${d.inactividadMin}::integer) AS vence`,
-    ),
-  );
+    );
+  return intentar(db, escribir, senal);
 }
 
 export type LlaveLeida = Readonly<{ clavePublica: Buffer; contador: number; identificador: Buffer }>;
@@ -143,12 +142,12 @@ export function leerLlave(credencial: Uint8Array, rpId: string, db?: Base): Prom
 export type DatosDeEntrada = DatosDeSesion & DatosDelReto & Readonly<{ credencial: Uint8Array; contador: number }>;
 
 /** Actualiza la llave, gasta el reto y abre la sesión. Devuelve cuándo vence. */
-export function completarEntrada(d: DatosDeEntrada, db?: Base): Promise<Desenlace<Date>> {
-  return intentar(db, async (base) =>
+export function completarEntrada(d: DatosDeEntrada, db?: Base, senal?: AbortSignal): Promise<Desenlace<Date>> {
+  const escribir = async (base: Base) =>
     vencimiento(
       await base.$queryRaw`SELECT public.vs010_entrada_completar(${Buffer.from(d.credencial)}::bytea, ${d.rpId}::text, ${d.reto}::bytea, ${d.retoVence}::timestamptz, ${BigInt(d.contador)}::bigint, ${d.sesion}::bytea, ${d.vidaMin}::integer, ${d.inactividadMin}::integer) AS vence`,
-    ),
-  );
+    );
+  return intentar(db, escribir, senal);
 }
 
 /** Suma un fallo a la llave o al enlace; `false` si la base no lo conoce. */

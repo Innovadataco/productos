@@ -69,9 +69,10 @@ export function crearRegistroDeFallos({ registro, ahora = () => performance.now(
   }
 
   /** Nunca lanza: un fallo al anotar no cambia la respuesta del intento. */
-  return async function registrarFallo(fallo: Fallo, conocido?: Conocido): Promise<void> {
+  return async function registrarFallo(fallo: Fallo, conocido?: Conocido, senal?: AbortSignal): Promise<void> {
     escribir(fallo.operacion, fallo.motivo);
-    if (!anotar || !conocido) return;
+    // Con el plazo de la operación vencido no se empieza otra escritura: queda la línea.
+    if (!anotar || !conocido || senal?.aborted) return;
     try {
       await anotar(fallo, conocido);
     } catch {

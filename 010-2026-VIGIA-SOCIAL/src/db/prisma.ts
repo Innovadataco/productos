@@ -14,6 +14,26 @@ const VARIABLE_DE_URL: Readonly<Record<RolDeBase, "DATABASE_URL" | "VIGIA_URL_IN
   vs010_ingreso: "VIGIA_URL_INGRESO",
 };
 
+/**
+ * Límites de cada conexión, en segundos (Prisma 5.22): abrirla, esperar una libre del pool y esperar la respuesta de una
+ * consulta. Los plazos del rol los corta la base; estos valen cuando la base no contesta, y por eso `socket_timeout` va
+ * por encima de `statement_timeout`. Mandan sobre lo que traiga la URL. En la app solo faltaba el último: los otros dos
+ * ya tienen omisión (5 s y 10 s).
+ */
+const LIMITES_DE_CONEXION: Readonly<Record<RolDeBase, Readonly<Record<string, string>>>> = {
+  vs010_ingreso: { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" },
+  vs010_app: { socket_timeout: "20" },
+  vs010_agente: {},
+};
+
+function conLimites(url: string, rol: RolDeBase): string {
+  const limites = Object.entries(LIMITES_DE_CONEXION[rol]);
+  if (limites.length === 0) return url;
+  const conellos = new URL(url);
+  for (const [nombre, valor] of limites) conellos.searchParams.set(nombre, valor);
+  return conellos.toString();
+}
+
 const comprobadas = new Map<RolDeBase, Promise<PrismaClient>>();
 
 /**
@@ -57,7 +77,7 @@ async function conectar(db: PrismaClient, rol: RolDeBase): Promise<void> {
 
 function crear(url: string, rol: RolDeBase): PrismaClient {
   try {
-    return new PrismaClient({ datasourceUrl: url });
+    return new PrismaClient({ datasourceUrl: conLimites(url, rol) });
   } catch (error) {
     throw new RolInesperado(rol, `no se pudo preparar la conexión${codigoEntreParentesis(error)}`);
   }
