@@ -61,7 +61,9 @@ describe("un ciclo", () => {
     const m = montarCliente();
     m.x.desviar((_n, u) => (ruta(u) === "tweets" ? json({}) : undefined));
     const r = await m.leer();
-    expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("falla");
+    // Con las menciones bien, la falla queda en la pausa de lo propio y el ciclo termina leído.
+    expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("leido");
+    expect((await m.memoria.almacen.leerRelectura()).propioFallas).toBe(1);
     expect(await m.ids()).toEqual(["1001", "1002", "1003"]);
     expect((await m.memoria.almacen.leerEstado("menciones")).marca).toBe("1003");
   });

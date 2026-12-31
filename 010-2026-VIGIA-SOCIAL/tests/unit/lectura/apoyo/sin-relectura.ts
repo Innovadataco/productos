@@ -13,4 +13,8 @@ export const SIN_RELECTURA: EstadoRelectura = Object.freeze({
   seguidoresDia: null,
   seguidoresAciertoEn: null,
   seguidoresSinAciertoDesde: null,
+  propioFallas: 0,
+  propioHasta: null,
+  propioMotivo: null,
+  propioSinLeerDesde: null,
 });

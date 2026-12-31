@@ -105,7 +105,8 @@ const lecturas = (d: Deps): Pick<Almacen, "leerEstado" | "consultar" | "leerRele
           to_char(relectura_dia, 'YYYY-MM-DD') AS relectura_dia, dia_acierto_en,
           to_char(dia_sin_acierto_desde, 'YYYY-MM-DD') AS dia_sin_acierto_desde,
           to_char(seguidores_dia, 'YYYY-MM-DD') AS seguidores_dia, seguidores_acierto_en,
-          to_char(seguidores_sin_acierto_desde, 'YYYY-MM-DD') AS seguidores_sin_acierto_desde
+          to_char(seguidores_sin_acierto_desde, 'YYYY-MM-DD') AS seguidores_sin_acierto_desde,
+          propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde
         FROM lectura_cliente`;
       return relecturaDe(fila);
     }),

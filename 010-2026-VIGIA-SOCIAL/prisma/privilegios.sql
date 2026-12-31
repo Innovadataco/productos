@@ -91,7 +91,8 @@ GRANT SELECT ON TABLE publicacion, publicacion_cifras, cuenta_seguidores TO vs01
 GRANT SELECT ON TABLE publicacion_tercero, publicacion_huella, lectura_cliente, lectura_fuente TO vs010_agente;
 GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
   hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
-  seguidores_sin_acierto_desde) ON TABLE lectura_cliente TO vs010_app;
+  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde)
+  ON TABLE lectura_cliente TO vs010_app;
 GRANT SELECT (cliente_id, fuente, marca, marca_en, desde_id, desde_fecha, por_pagina, candidata, recibidas,
   iniciado_en, vueltas, descartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_app;
@@ -105,7 +106,8 @@ GRANT UPDATE (cliente_id) ON TABLE publicacion, publicacion_tercero, publicacion
 GRANT INSERT (cliente_id) ON TABLE lectura_cliente TO vs010_agente;
 GRANT UPDATE (turno_id, turno_vence_en, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
   hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
-  seguidores_sin_acierto_desde) ON TABLE lectura_cliente TO vs010_agente;
+  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde)
+  ON TABLE lectura_cliente TO vs010_agente;
 GRANT INSERT ON TABLE lectura_fuente TO vs010_agente;
 GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en, vueltas,
   descartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)

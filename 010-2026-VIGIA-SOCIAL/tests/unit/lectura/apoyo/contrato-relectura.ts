@@ -63,6 +63,22 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, ...extras, ...sinRacha });
   });
 
+  test("la pausa de lo propio se guarda entera, aparte de lo demás, y nulo la quita", async () => {
+    const espera = {
+      propioFallas: 3,
+      propioHasta: new Date(INICIO.getTime() + 1_800_000),
+      propioMotivo: "rechazo" as const,
+      propioSinLeerDesde: INICIO,
+    };
+    await releer({ horaHasta: INICIO });
+    await releer(espera);
+    await releer({});
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO, ...espera });
+    const libre = { propioFallas: 0, propioHasta: null, propioMotivo: null, propioSinLeerDesde: null };
+    await releer(libre);
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO });
+  });
+
   test("todo o nada: si una cifra no entra, no queda ni la anotación ni las demás", async () => {
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1), nueva(2)] }));
     const mala = { xId: "2", leidaEn: INICIO, cifras: { ...CIFRAS, vistas: -1 } };

@@ -17,6 +17,16 @@ CREATE TABLE lectura_cliente (
   seguidores_dia                date,
   seguidores_acierto_en         timestamptz,
   seguidores_sin_acierto_desde  date,
+  -- La pausa de lo propio, aparte de la común: sus fallas seguidas, hasta cuándo espera, por qué y desde cuándo no
+  -- se lee. Los motivos son solo los de una falla: límite, créditos y permiso van a la común.
+  propio_fallas                 integer     NOT NULL DEFAULT 0,
+  propio_hasta                  timestamptz,
+  propio_motivo                 text,
+  propio_sin_leer_desde         timestamptz,
+  CONSTRAINT lectura_cliente_propio_fallas_validas CHECK (propio_fallas BETWEEN 0 AND 1000),
+  CONSTRAINT lectura_cliente_propio_motivo_valido CHECK (
+    propio_motivo IN ('caida', 'respuesta_invalida', 'rechazo', 'interno')),
+  CONSTRAINT lectura_cliente_propio_espera_entera CHECK ((propio_hasta IS NULL) = (propio_motivo IS NULL)),
   CONSTRAINT lectura_cliente_pkey PRIMARY KEY (cliente_id),
   CONSTRAINT lectura_cliente_turno_entero CHECK (num_nulls(turno_id, turno_vence_en) IN (0, 2)),
   CONSTRAINT lectura_cliente_cliente_id_fkey FOREIGN KEY (cliente_id)

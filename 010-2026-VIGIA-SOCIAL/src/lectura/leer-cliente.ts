@@ -20,10 +20,10 @@ import { borrarVencido, type ResultadoBorrado } from "./borrar";
 import { leerCifras } from "./leer-cifras";
 import { crearSesion, leerFuente, type ConexionX, type DepsFuente } from "./leer-fuente";
 import { vigilarLoPropio } from "./lo-propio";
+import { conPausaPropia, type ReglasDePausa } from "./pausa-propia";
 import type { PiezaPermiso } from "./permiso";
 import { ErrorSinPermisoVigente, pedirPermiso } from "./permiso-al-leer";
 import { leerSeguidores } from "./seguidores";
-import type { Fuente } from "./tipos";
 
 export interface DepsCliente extends DepsLote {
   readonly permiso: PiezaPermiso;
@@ -70,31 +70,35 @@ function vigilado(base: RepositorioEstado) {
   return { repositorio, perdido: () => perdido };
 }
 
-// Las menciones primero: son lo que vence.
-const FUENTES: readonly Fuente[] = ["menciones", "propias"];
-
 /** El contador de un ciclo y si ya negó algo por el tope de lo propio. */
 type Vigilancia = ReturnType<typeof vigilarLoPropio>;
 
-/** `false`: lo propio está detenido y no hay más que pedir de ello. */
-async function leerUna(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contador: ContadorGasto, v: Vigilancia) {
+/** `false`: lo propio falló, está en espera o llegó a su tope, y no hay más que pedir de ello. */
+async function leerPropias(c: Ciclo, mencionesBien: boolean): Promise<boolean> {
+  const { d, reglas, modo, contador, v } = c;
   try {
-    await leerFuente(d, fuente, modo, contador);
-    return true;
+    return await conPausaPropia(d, reglas, mencionesBien, () => leerFuente(d, "propias", modo, contador));
   } catch (error) {
     if (!(error instanceof ErrorXSinSaldo) || v.detenido() === null) throw error;
     return false;
   }
 }
 
-/** La primera falla de una fuente corta el resto, ya guardado lo anterior. */
-async function leerTodo(d: DepsFuente, modo: ModoLectura, contador: ContadorGasto, v: Vigilancia): Promise<void> {
-  // El sondeo tiene una reserva: una sola fuente.
-  if (modo === "sondeo") return leerFuente(d, FUENTES[0]!, modo, contador);
-  for (const fuente of FUENTES) {
-    if (!(await leerUna(d, fuente, modo, contador, v))) return;
-  }
-  // Ninguna de las dos sube sus fallas: la pausa común es de las fuentes.
+interface Ciclo {
+  readonly d: DepsFuente;
+  readonly reglas: ReglasDePausa;
+  readonly modo: ModoLectura;
+  readonly contador: ContadorGasto;
+  readonly v: Vigilancia;
+}
+
+/** Las menciones primero: son lo que vence, y si fallan se detiene todo. */
+async function leerTodo(c: Ciclo): Promise<void> {
+  const { d, modo, contador } = c;
+  const mencionesBien = await leerFuente(d, "menciones", modo, contador);
+  // El sondeo tiene una reserva: solo menciones.
+  if (modo === "sondeo" || !(await leerPropias(c, mencionesBien))) return;
+  // Ninguna de las dos sube sus fallas: la pausa es de las fuentes.
   await leerSeguidores(d, contador);
   await leerCifras(d, contador);
 }
@@ -114,7 +118,9 @@ function lecturas(d: DepsCliente, turnoId: string, v: Vigilancia): Leer<void> {
       const sesion = crearSesion(d.permiso, await pedirPermiso(d.permiso, d.x.senal), d.x.senal);
       deps = { ...d, turnoId, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
     }
-    await leerTodo(deps, modo, contador, v);
+    const { pausa, esperaCuentaMin } = d.ciclo.ajustes;
+    const reglas = { pausa, esperaCuentaMin, comun: d.almacen.estadoDeCiclo(turnoId) };
+    await leerTodo({ d: deps, reglas, modo, contador, v });
   };
 }
 

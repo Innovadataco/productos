@@ -120,11 +120,13 @@ const esCursorInservible = (error: unknown, e: EstadoFuente): boolean =>
   error instanceof ErrorXPaginacionRepetida ||
   (error instanceof ErrorXPeticionRechazada && (e.recorrido?.cursor ?? null) !== null);
 
-async function tirarCursor(d: DepsFuente, e: EstadoFuente, a: AjustesRecorrido): Promise<void> {
+/** `false`: no se llegó a leer; queda para la vuelta siguiente. */
+async function tirarCursor(d: DepsFuente, e: EstadoFuente, a: AjustesRecorrido): Promise<boolean> {
   const estado = trasCursorInservible(e);
   await d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
   // La página repetida ya se cobró y X no la marca como falla: hay que hacerlo aquí para llegar a la pausa.
   if (cuentaComoFalla(estado, a)) throw new ErrorXRespuestaInvalida();
+  return false;
 }
 
 /**
@@ -137,14 +139,17 @@ async function achicar(d: DepsFuente, e: EstadoFuente): Promise<void> {
   await d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
 }
 
-async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contador: ContadorGasto): Promise<void> {
+async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contador: ContadorGasto): Promise<boolean> {
   const { cuenta } = d.sesion.vigente();
   const maximoPrimeraLectura = maximoDePrimeraLectura(cuenta, d.ajustes, d.x.ajustes);
   const a: AjustesRecorrido = { ...d.ajustes, maximoPrimeraLectura };
   const guardado = await d.almacen.leerEstado(fuente);
   let estado = modo === "sondeo" ? guardado : iniciarOReanudar(guardado, d.ahora(), a);
   const recorrido = modo === "sondeo" ? iniciarSondeo(guardado, d.ahora(), a) : estado.recorrido;
-  if (recorrido === null) return d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
+  if (recorrido === null) {
+    await d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
+    return true;
+  }
   // Con un cursor ya tirado, se intenta terminar ahora en vez de repartirlo entre lecturas.
   const topePaginas = estado.vueltas > 0 ? paginasParaTerminar(estado, recorrido, a) : undefined;
   // Lo que se lanza por una página ya guardada no es por no haberla entendido.
@@ -161,7 +166,7 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
       // Ya guardado el avance, cuenta como falla: se pagó por algo que no se pudo leer.
       if (resumen.ilegible) throw new ErrorXRespuestaInvalida();
       // Terminado por el máximo o la ventana, aunque X tenga más: no se pide.
-      if (modo === "normal" && estado.recorrido === null) return;
+      if (modo === "normal" && estado.recorrido === null) return true;
     }
   } catch (error) {
     if (modo === "normal" && !guardada && error instanceof ErrorXRespuestaInvalida) await achicar(d, estado);
@@ -172,6 +177,7 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
   if (modo === "normal" && estado.recorrido !== null && cuentaComoFalla(estado, a)) {
     throw new ErrorXRespuestaInvalida();
   }
+  return true;
 }
 
 /**
@@ -183,13 +189,13 @@ export async function leerFuente(
   fuente: Fuente,
   modo: ModoLectura,
   contador: ContadorGasto,
-): Promise<void> {
+): Promise<boolean> {
   try {
-    await recorrer(d, fuente, modo, contador);
+    return await recorrer(d, fuente, modo, contador);
   } catch (error) {
     if (!(error instanceof ErrorXTokenNoAceptado)) throw error;
     const renovado = await d.sesion.renovar();
     if (modo === "sondeo" || !renovado) throw error;
-    await recorrer(d, fuente, modo, contador);
+    return recorrer(d, fuente, modo, contador);
   }
 }

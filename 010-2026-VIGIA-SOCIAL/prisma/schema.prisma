@@ -381,6 +381,10 @@ model LecturaCliente {
   seguidoresDia DateTime? @db.Date @map("seguidores_dia")
   seguidoresAciertoEn DateTime? @db.Timestamptz(6) @map("seguidores_acierto_en")
   seguidoresSinAciertoDesde DateTime? @db.Date @map("seguidores_sin_acierto_desde")
+  propioFallas              Int       @default(0) @map("propio_fallas")
+  propioHasta               DateTime? @db.Timestamptz(6) @map("propio_hasta")
+  propioMotivo              String?   @map("propio_motivo")
+  propioSinLeerDesde        DateTime? @db.Timestamptz(6) @map("propio_sin_leer_desde")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

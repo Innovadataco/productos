@@ -118,6 +118,9 @@ describe("lo que la base no admite, tampoco al superusuario", () => {
     [huella("huella = decode('00', 'hex')"), "publicacion_huella_largo"],
     [huella("motivo = 'otra'"), "publicacion_huella_motivo_valido"],
     ["UPDATE lectura_cliente SET turno_id = gen_random_uuid(), turno_vence_en = NULL", "lectura_cliente_turno_entero"],
+    ["UPDATE lectura_cliente SET propio_fallas = -1", "lectura_cliente_propio_fallas_validas"],
+    ["UPDATE lectura_cliente SET propio_motivo = 'limite', propio_hasta = now()", "lectura_cliente_propio_motivo_valido"],
+    ["UPDATE lectura_cliente SET propio_hasta = now()", "lectura_cliente_propio_espera_entera"],
     [fuente("fuente = 'otra'"), "lectura_fuente_fuente_valida"],
     [fuente("recibidas = 1"), "lectura_fuente_recorrido_entero"],
     [
