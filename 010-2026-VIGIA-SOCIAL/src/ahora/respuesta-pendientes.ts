@@ -2,15 +2,19 @@ import type { Resumen } from "./resumen";
 import type { Corte } from "./respuestas";
 import { conArticulo, etiquetaDe } from "./tiempo";
 
+/** «a las 9:40», «ayer, 23:50», «el 12 de enero, 9:10». */
+function cuandoLlego(en: Date, r: Resumen): string {
+  const etiqueta = etiquetaDe(en, r.ahora, r.zona);
+  if (/^\d{1,2}:\d{2}$/.test(etiqueta)) return `a ${conArticulo(etiqueta)}`;
+  return /^\d/.test(etiqueta) ? `el ${etiqueta}` : etiqueta;
+}
+
 function analisis(r: Resumen): string | null {
   const { sinAnalizar: n, masViejaEn } = r.pendientes;
-  if (n === 0 || !masViejaEn) return null;
-  const etiqueta = etiquetaDe(masViejaEn, r.ahora, r.zona);
-  // «a las 9:40», pero «ayer, 23:50».
-  const cuando = /^\d{1,2}:\d{2}$/.test(etiqueta) ? `a ${conArticulo(etiqueta)}` : etiqueta;
-  return n === 1
-    ? `Me falta 1 por analizar; llegó ${cuando}.`
-    : `Me faltan ${n} por analizar; la más vieja llegó ${cuando}.`;
+  if (n === 0) return null;
+  const faltan = `Me ${n === 1 ? "falta" : "faltan"} ${n} por analizar`;
+  if (!masViejaEn) return `${faltan}.`;
+  return `${faltan}; ${n === 1 ? "" : "la más vieja "}llegó ${cuandoLlego(masViejaEn, r)}.`;
 }
 
 function revision(n: number, hayOtras: boolean): string | null {

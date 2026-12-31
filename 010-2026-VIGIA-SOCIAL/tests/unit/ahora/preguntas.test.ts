@@ -33,6 +33,11 @@ describe("preguntas sugeridas", () => {
     expect(uno).toEqual([{ id: "tema:obra-del-puente", texto: "¿Qué tanto critican por la obra del puente?" }]);
   });
 
+  test("con empate, el primero de la lista", () => {
+    const [una] = preguntasDe(resumen({ temas: [tema(PUENTE, 4), tema(AGUA, 4)] }));
+    expect(una?.id).toBe("tema:obra-del-puente");
+  });
+
   test("menciones en una sola hora no dan hora pico", () => {
     const r = resumen({ hoy: conteos(5), tramos: [tramo(hora("9:00"), 0), tramo(hora("10:00"), 5)] });
     expect(preguntasDe(r)).toEqual([]);

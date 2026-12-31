@@ -1,6 +1,6 @@
 /** Trozos comunes de frases y respuestas. */
 import { TEMA_OTRO } from "@/clasificador/etiquetas";
-import type { Conteos, MencionesPorTema } from "./resumen";
+import type { AutoresPorTema, Conteos } from "./resumen";
 
 const ARTICULO = /^(el|la|los|las) /i;
 const NUMEROS = ["", "Una", "Dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete", "Ocho", "Nueve", "Diez"];
@@ -23,12 +23,22 @@ export const enLaVentana = (minutos: number): string =>
 
 export const conMayuscula = (texto: string): string => texto.charAt(0).toUpperCase() + texto.slice(1);
 
-/** El de más críticas. Con empate, o si gana «otro», ninguno. */
-export function temaDominante(temas: readonly MencionesPorTema[]): string | null {
-  const mayor = Math.max(0, ...temas.map((t) => t.enContra));
-  const primeros = temas.filter((t) => t.enContra === mayor);
-  const unico = mayor > 0 && primeros.length === 1 ? primeros[0]!.nombre : null;
+/** El que critican más cuentas, si son más de la mitad de las que están en contra. Con empate, o si gana «otro», ninguno. */
+export function temaDominante(temas: readonly AutoresPorTema[], enContra: number): string | null {
+  const mayor = Math.max(0, ...temas.map((t) => t.autores));
+  const primeros = temas.filter((t) => t.autores === mayor);
+  const unico = mayor * 2 > enContra && primeros.length === 1 ? primeros[0]!.nombre : null;
   return unico === TEMA_OTRO ? null : unico;
+}
+
+export const PRIMERA_LECTURA = "Todavía no he terminado la primera lectura.";
+export const SIN_LEER = "Todavía no he podido leer.";
+export const EN_REVISION = "en espera de revisión de una persona";
+
+/** Por qué no hay nada analizado, sin prometer un análisis que no va a llegar. */
+export function sinAnalisis(c: Conteos): string {
+  if (c.sinAnalizar > 0) return "todavía sin analizar";
+  return c.porRevisar === c.menciones ? EN_REVISION : "ninguna analizada";
 }
 
 /** Lo recibido menos lo que espera revisión: esto último lo cuenta aparte la pantalla y no cambia las frases. */

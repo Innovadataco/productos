@@ -5,7 +5,7 @@ import { alDia, atrasada, enPausa, hora, resumen, sinConectar, tramo, ventana } 
 const UMBRAL = 10;
 const de = (cambios: Parameters<typeof resumen>[0], lectura = alDia()) =>
   nivelDe(resumen(cambios), { umbral: UMBRAL, lectura });
-const autores = (a: number | null, ap: number | null = a) =>
+const autores = (a: number, ap: number | null = a) =>
   ventana(40, { autoresEnContra: a, autoresEnContraOPendientes: ap, enContra: 40 });
 
 const FUERA_DE_AL_DIA = [
@@ -33,8 +33,9 @@ describe("nivel", () => {
     expect(de({ configurado: false })).toBeNull();
   });
 
-  test("si la retención no cubre la ventana, no se puede decir", () => {
-    expect(de({ ventana: autores(null) })).toBeNull();
+  test("si falta alguna publicación, las cuentas que sí se conocen bastan para la alerta, nunca para la calma", () => {
+    expect(de({ ventana: autores(10, null) })).toBe("alerta");
+    expect(de({ ventana: autores(9, null) })).toBeNull();
     expect(de({ ventana: ventana(0, { autoresEnContraOPendientes: null }) })).toBeNull();
   });
 
@@ -68,7 +69,7 @@ describe("nivel", () => {
       { tipo: "primera_lectura" } as const,
     ];
     for (const lectura of lecturas) {
-      for (const a of [0, 9, 10, null]) {
+      for (const a of [0, 9, 10]) {
         for (const configurado of [true, false]) {
           for (const ahora of [hora("14:26"), hora("23:00")]) {
             const cambios = { configurado, ahora, ventana: autores(a), tramos: [tramo(hora("0:00"))] as const };
@@ -86,7 +87,7 @@ describe("nivel", () => {
 });
 
 describe("nivel de un tramo", () => {
-  const nivel = (a: number | null, ap: number | null, lectura = alDia(), configurado = true) =>
+  const nivel = (a: number, ap: number | null, lectura = alDia(), configurado = true) =>
     nivelDeTramo(resumen({ configurado }), tramo(hora("9:00"), 40, { autoresEnContra: a, autoresEnContraOPendientes: ap }), {
       umbral: UMBRAL,
       lectura,
@@ -96,7 +97,7 @@ describe("nivel de un tramo", () => {
     expect(nivel(10, 10)).toBe("alerta");
     expect(nivel(1, 1)).toBe("calma");
     expect(nivel(3, 10)).toBeNull();
-    expect(nivel(null, null)).toBeNull();
+    expect(nivel(0, null)).toBeNull();
     expect(nivel(0, 0, alDia(), false)).toBeNull();
   });
 

@@ -42,7 +42,7 @@ describe("mensaje", () => {
       autoresEnContra: 17,
       autoresEnContraOPendientes: 17,
       enContra: 17,
-      temas: [{ nombre: AGUA, enContra: 17 }],
+      temas: [{ nombre: AGUA, autores: 17 }],
     }),
   });
 
@@ -57,7 +57,9 @@ describe("mensaje", () => {
     const uno = mensajeDe(alerta, regla);
     expect(uno.id).toMatch(/^m-[0-9a-f]{12}$/);
     expect(mensajeDe({ ...alerta, ahora: hora("15:22") }, regla).id).toBe(uno.id);
-    expect(mensajeDe(alerta, { ...regla, umbral: 20 }).id).not.toBe(uno.id);
+    const otraCifra = { ...alerta, ventana: { ...alerta.ventana, autoresEnContra: 18, autoresEnContraOPendientes: 18 } };
+    expect(mensajeDe(otraCifra, regla).nivel).toBe(uno.nivel);
+    expect(mensajeDe(otraCifra, regla).id).not.toBe(uno.id);
   });
 });
 

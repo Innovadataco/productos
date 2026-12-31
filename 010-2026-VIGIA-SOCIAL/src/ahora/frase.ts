@@ -11,23 +11,23 @@ import { diasDesde, hastaLas } from "./tiempo";
 const SIN_MENCIONES = "Hoy no ha llegado ninguna mención.";
 
 function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
-  const a = r.ventana.autoresEnContra ?? 0;
-  const tema = t.temaDominante(r.ventana.temas);
+  const { autoresEnContra: a, autoresEnContraOPendientes: completo, temas } = r.ventana;
+  const tema = t.temaDominante(temas, a);
   const porQue = tema ? ` ${t.porTema(tema)}` : "";
-  const cifra = `${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
+  const cifra = `${completo === null ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
   const colaDeTema = tema ? `, ${t.porTema(tema)}` : "";
   if (lectura.tipo !== "al_dia") {
     const ultima = "ultima" in lectura ? lectura.ultima : null;
     const desde = ultima ? `${hastaLas(new Date(ultima.iso), r.ahora, r.zona)} ${t.iban(a)} ` : "";
-    return `${desde}${cifra}${colaDeTema}.`;
+    return t.conMayuscula(`${desde}${cifra}${colaDeTema}.`);
   }
   const antes = r.anterior.autoresEnContraOPendientes;
-  return antes !== null && antes < a ? `Subieron las críticas${porQue}: ${cifra}.` : `${cifra}${colaDeTema}.`;
+  return antes !== null && antes < a ? `Subieron las críticas${porQue}: ${cifra}.` : t.conMayuscula(`${cifra}${colaDeTema}.`);
 }
 
 function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "al_dia" }>): string {
-  if (lectura.tipo === "primera_lectura") return "Todavía no he terminado la primera lectura.";
-  if (!lectura.ultima) return "Todavía no he podido leer.";
+  if (lectura.tipo === "primera_lectura") return t.PRIMERA_LECTURA;
+  if (!lectura.ultima) return t.SIN_LEER;
   const ultima = new Date(lectura.ultima.iso);
   const hasta = hastaLas(ultima, r.ahora, r.zona);
   if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} alcancé a leer; de hoy no tengo ninguna mención.`;
@@ -36,16 +36,22 @@ function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "
   const n = t.contables(hoy);
   if (n === 0) {
     const total = hoy.menciones;
-    return `${hasta} ${t.iban(total)} ${t.menciones(total)} hoy, en espera de revisión de una persona.`;
+    return `${hasta} ${t.iban(total)} ${t.menciones(total)} hoy, ${t.EN_REVISION}.`;
   }
-  const detalle = hoy.analizadas === 0 ? "todavía sin analizar" : t.enContraDe(hoy);
+  const detalle = hoy.analizadas === 0 ? t.sinAnalisis(hoy) : t.enContraDe(hoy);
   return `${hasta} ${t.iban(n)} ${t.menciones(n)} hoy, ${detalle}.`;
 }
 
+const esperanRevision = (donde: string, n: number): string =>
+  `${donde} ${t.llegaron(n)} ${t.menciones(n)} que ${n === 1 ? "espera" : "esperan"} revisión de una persona.`;
+
 function fraseSinConfigurar(r: Resumen): string {
-  const n = t.contables(r.hoy);
-  const inicio = `Hoy ${t.llegaron(n)} ${t.menciones(n)}`;
-  if (r.hoy.analizadas > 0) return `${inicio} y no puedo analizar las nuevas.`;
+  // Pasada la medianoche puede no haber ninguna de hoy y sí de anoche, dentro de la ventana.
+  const [donde, c] = r.hoy.menciones > 0 ? ["Hoy", r.hoy] : [t.conMayuscula(t.enLaVentana(r.ventanaMin)), r.ventana];
+  const n = t.contables(c);
+  if (n === 0) return esperanRevision(donde, c.menciones);
+  const inicio = `${donde} ${t.llegaron(n)} ${t.menciones(n)}`;
+  if (c.analizadas > 0) return `${inicio} y no puedo analizar las nuevas.`;
   return `${inicio} y todavía no puedo ${n === 1 ? "analizarla" : "analizarlas"}.`;
 }
 
@@ -53,10 +59,7 @@ function fraseSinConfigurar(r: Resumen): string {
 function fraseSinContables(r: Resumen, nivel: NivelAhora | null): string {
   const donde = t.enLaVentana(r.ventanaMin);
   const n = r.ventana.menciones;
-  if (n > 0) {
-    const esperan = n === 1 ? "espera" : "esperan";
-    return `${t.conMayuscula(donde)} ${t.llegaron(n)} ${t.menciones(n)} que ${esperan} revisión de una persona.`;
-  }
+  if (n > 0) return esperanRevision(t.conMayuscula(donde), n);
   return nivel === "calma"
     ? `Va tranquilo: ninguna mención ${donde}.`
     : `${t.conMayuscula(donde)} no ha llegado ninguna mención.`;

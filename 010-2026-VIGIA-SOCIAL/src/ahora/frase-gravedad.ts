@@ -3,14 +3,15 @@ import type { GravedadAlta, Resumen } from "./resumen";
 import { enLaVentana, llegaron, menciones, porTema } from "./textos";
 import { conArticulo, diasDesde, horaDeReloj, relojDe } from "./tiempo";
 
-/** Las de hoy comparten un «a las»; las de ayer van como «ayer, 23:50». */
+/** Las de hoy comparten un «a las», salvo que alguna sea «a la 1:05»; las de ayer van como «ayer, 23:50». */
 function horas(fechas: readonly Date[], r: Resumen): string {
   const trozos = fechas.map((en) => {
     const hhmm = horaDeReloj(relojDe(en, r.zona));
     return diasDesde(en, r.ahora, r.zona) === 0 ? { hhmm, texto: hhmm } : { hhmm: null, texto: `ayer, ${hhmm}` };
   });
+  const articulos = new Set(trozos.flatMap((t) => (t.hhmm ? [conArticulo(t.hhmm).split(" ")[0]] : [])));
   const primeraDeHoy = trozos.findIndex((t) => t.hhmm !== null);
-  const textos = trozos.map((t, i) => (i === primeraDeHoy ? `a ${conArticulo(t.texto)}` : t.texto));
+  const textos = trozos.map((t, i) => (t.hhmm && (articulos.size > 1 || i === primeraDeHoy) ? `a ${conArticulo(t.texto)}` : t.texto));
   return textos.length === 1 ? textos[0]! : `${textos.slice(0, -1).join(", ")} y ${textos.at(-1)}`;
 }
 

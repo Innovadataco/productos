@@ -7,9 +7,9 @@
  * - La ventana de alerta se cuenta desde `ahora`, NUNCA desde la última lectura: (ahora - ventanaMin, ahora]. La anterior
  *   es (ahora - 2·ventanaMin, ahora - ventanaMin]. Por eso una alerta sin lecturas nuevas se apaga sola.
  * - «Hoy» empieza en `medianocheDe(ahora, zona)` y los tramos son los de `tramosDeHoy(ahora, zona)`, en `tiempo.ts`.
- * - Los autores se cuentan con `count(DISTINCT)`, y solo si TODAS las menciones que entran en el conteo conservan su
- *   publicación (y la retención cubre el periodo). Si falta una, `null`: nunca un número parcial.
- * - Si `retencion_texto_horas` no supera la ventana de alerta, los autores de `ventana` y de `anterior` van en `null`.
+ * - Los autores se cuentan con `count(DISTINCT)` sobre la publicación. Si falta alguna de las que entran en el conteo (se
+ *   borró, o la retención no cubre el periodo), lo que se conoce es un piso: sirve para la alerta y para nada más. Así
+ *   nadie apaga una alerta borrando su publicación.
  */
 
 /** Conteos de MENCIONES. Lo que sobra de `menciones` sin las otras tres partidas es `sin_texto` o `vencida`. */
@@ -27,9 +27,12 @@ export interface Conteos {
 
 /** Conteos de AUTORES distintos. */
 export interface Autores {
-  /** |A|: con alguna mención en contra. */
-  readonly autoresEnContra: number | null;
-  /** |A ∪ P|: en contra, o con algo pendiente o por revisar. Es la unión, no la suma. */
+  /** |A|: con alguna mención en contra. Las que se conocen: es un piso si falta alguna publicación. */
+  readonly autoresEnContra: number;
+  /**
+   * |A ∪ P|: en contra, o con algo sin clasificar por lo que sea (pendiente, por revisar, sin texto o vencida). Es la
+   * unión, no la suma, y va completa: `null` si falta alguna publicación.
+   */
   readonly autoresEnContraOPendientes: number | null;
 }
 
@@ -39,9 +42,15 @@ export interface MencionesPorTema {
   readonly enContra: number;
 }
 
+/** Cuentas conocidas en contra en la ventana, por tema. Una cuenta puede estar en varios. */
+export interface AutoresPorTema {
+  readonly nombre: string;
+  readonly autores: number;
+}
+
 export interface VentanaActual extends Conteos, Autores {
-  /** Menciones en contra de la ventana por tema, incluido «otro». Los temas en cero pueden faltar. */
-  readonly temas: readonly MencionesPorTema[];
+  /** Incluido «otro». Los temas en cero pueden faltar. */
+  readonly temas: readonly AutoresPorTema[];
 }
 
 export interface TemaDeHoy extends MencionesPorTema {

@@ -14,7 +14,7 @@ export interface Regla {
 /** «No puedo decirlo» (`null`) es la salida de todo lo que no alcance para alerta ni asegure calma. */
 function decidir(r: Resumen, conteo: Autores, { umbral, lectura }: Regla): NivelAhora | null {
   const { autoresEnContra: a, autoresEnContraOPendientes: ap } = conteo;
-  if (a === null || lectura.tipo === "primera_lectura") return null;
+  if (lectura.tipo === "primera_lectura") return null;
   if (a >= umbral) return "alerta";
   return lectura.tipo === "al_dia" && r.configurado && ap !== null && ap < umbral ? "calma" : null;
 }

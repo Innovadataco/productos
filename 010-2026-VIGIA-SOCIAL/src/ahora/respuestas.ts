@@ -7,6 +7,7 @@ import { respuestaDePendientes } from "./respuesta-pendientes";
 import { respuestaDeTema } from "./respuesta-tema";
 import type { Resumen } from "./resumen";
 import { temasConClave } from "./temas";
+import { PRIMERA_LECTURA, SIN_LEER } from "./textos";
 import { diasDesde, hastaLas, momentoDe } from "./tiempo";
 
 /** Desde cuándo vale lo que se responde; `null` si la lectura está al día. */
@@ -47,9 +48,9 @@ export function responder(
 
 function textoDe(r: Resumen, contestada: Contestada, lectura: LecturaAhora): string {
   if (lectura.tipo === "al_dia") return contestada.texto(null);
-  const ultima = lectura.tipo === "primera_lectura" ? null : lectura.ultima;
-  if (!ultima) return "Todavía no he podido leer.";
-  const en = new Date(ultima.iso);
+  if (lectura.tipo === "primera_lectura") return PRIMERA_LECTURA;
+  if (!lectura.ultima) return SIN_LEER;
+  const en = new Date(lectura.ultima.iso);
   const hasta = hastaLas(en, r.ahora, r.zona);
   // Sin lectura de hoy, las cifras de hoy (en cero) no dicen nada de ayer. Lo pendiente no es por día.
   const deAntes = diasDesde(en, r.ahora, r.zona) < 0 && contestada.pregunta !== PREGUNTA_PENDIENTES;

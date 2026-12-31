@@ -45,7 +45,7 @@ describe("catálogo de parámetros", () => {
     ["pausa_x_inicial_min", [30, 360]],
     ["pausa_x_maxima_min", [360, 1_440]],
     ["ciclo_x_dia", [1, 31]],
-    ["alerta_autores", [1, 1_000]],
+    ["alerta_autores", [2, 1_000]],
     ["alerta_ventana_min", [15, 1_440]],
     ["retencion_clasificacion_dias", [7, 365]],
   ] as const)("%s acepta sus límites", (clave, valores) => {
@@ -65,7 +65,7 @@ describe("catálogo de parámetros", () => {
     ["pausa_x_inicial_min", [29, 361]],
     ["pausa_x_maxima_min", [359, 1_441]],
     ["ciclo_x_dia", [0, 32, 1.5, "5", null, undefined]],
-    ["alerta_autores", [...malosEnteros, 1_001]],
+    ["alerta_autores", [...malosEnteros, 1, 1_001]],
     ["alerta_ventana_min", [14, 1_441, 15.5, "60", null]],
     ["retencion_clasificacion_dias", [6, 366, "90", null]],
     ["temas", [null, undefined, "el corte de agua", {}, [1], ["x"], ["otro"], ["agua", "Agua"], ["elecciones"], Array(21).fill("agua")]],

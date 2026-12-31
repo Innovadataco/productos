@@ -4,10 +4,11 @@
  */
 import { describe, expect, test } from "vitest";
 import { horasDe, mensajeDe } from "@/ahora/mensaje";
+import { responder } from "@/ahora/respuestas";
 import type { Resumen } from "@/ahora/resumen";
 import { conArticulo, horaDeReloj, relojDe } from "@/ahora/tiempo";
 import type { LecturaAhora } from "@/pantallas/contrato/ahora";
-import { AGUA, alDia, atrasada, enPausa, hora, PUENTE, sinConectar, ZONA } from "./apoyo";
+import { AGUA, alDia, atrasada, enPausa, hora, PUENTE, sinConectar } from "./apoyo";
 import { resumenDe, type Mencion } from "./apoyo-menciones";
 
 const UMBRAL = 5;
@@ -40,6 +41,7 @@ function dia(semilla: number): Dia {
   const lectura = [alDia, atrasada, enPausa, sinConectar][modo]!(ultima);
   const estados = ["clasificada", "clasificada", "clasificada", "pendiente", "por_revisar", "sin_texto"] as const;
   const hostil = al();
+  const conBorradas = al() < 0.2;
   const menciones = Array.from({ length: entero(40) }, (): Mencion => ({
     en: new Date(ultima.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
     autor: `autor-${entero(25)}`,
@@ -47,8 +49,14 @@ function dia(semilla: number): Dia {
     enContra: al() < hostil,
     tema: al() < 0.7 ? AGUA : PUENTE,
     alta: al() < 0.03,
+    borrada: conBorradas && al() < 0.1,
   }));
-  return { r: resumenDe(menciones, ahora, [60, 60, 30, 180][entero(4)]), lectura, ultima };
+  const cliente = {
+    ventanaMin: [60, 60, 30, 180][entero(4)]!,
+    configurado: al() < 0.8,
+    zona: ["America/Bogota", "America/Bogota", "Asia/Tokyo"][entero(3)]!,
+  };
+  return { r: resumenDe(menciones, ahora, cliente), lectura, ultima };
 }
 
 /** Qué regla se rompe. Vacío: ninguna. */
@@ -59,17 +67,22 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
   const suma = (clave: "menciones" | "enContra" | "sinAnalizar") => horas.reduce((n, h) => n + h[clave], 0);
   const hace = (r.ahora.getTime() - ultima.getTime()) / MINUTO_MS;
   const fuera = lectura.tipo !== "al_dia";
-  const deHoy = relojDe(ultima, ZONA).dia === relojDe(r.ahora, ZONA).dia;
+  const deHoy = relojDe(ultima, r.zona).dia === relojDe(r.ahora, r.zona).dia;
   const ids = opciones.map((o) => o.id);
   const faltanDeHoy = r.tramos.reduce((n, t) => n + t.sinAnalizar, 0);
+  const respuestas = ["tema:corte-de-agua", "tema:obra-del-puente", "hora-pico", "pendientes"].map(
+    (opcionId) => responder(r, { opcionId, lectura })!.texto,
+  );
+  const todo = [texto, ...respuestas];
+  const niegaEnSeco = respuestas.slice(0, 2).some((t) => /menciones en contra por [^.]*(?<!analicé)\.$/.test(t) && /no (hay|había)/.test(t));
   const reglas: readonly (readonly [boolean, string])[] = [
     [fuera && nivel === "calma", "calma sin estar al día"],
     [fuera && nivel === "alerta" && hace > 60, "alerta sin lectura en los últimos 60 minutos"],
-    [nivel === "calma" && r.ventana.autoresEnContraOPendientes! >= UMBRAL, "calma pudiendo haber alerta"],
-    [!fuera && nivel !== "alerta" && r.ventana.autoresEnContra! >= UMBRAL, "calla una alerta"],
-    [fuera && !texto.startsWith(`Hasta ${conArticulo(horaDeReloj(relojDe(ultima, ZONA)))}`), "no dice hasta cuándo"],
+    [nivel === "calma" && (r.ventana.autoresEnContraOPendientes ?? UMBRAL) >= UMBRAL, "calma pudiendo haber alerta"],
+    [!fuera && nivel !== "alerta" && r.ventana.autoresEnContra >= UMBRAL, "calla una alerta"],
+    [fuera && !texto.startsWith(`Hasta ${conArticulo(horaDeReloj(relojDe(ultima, r.zona)))}`), "no dice hasta cuándo"],
     [fuera && /subieron/i.test(texto), "«subieron» sin estar al día"],
-    [/^Subieron/.test(texto) && r.anterior.autoresEnContraOPendientes! >= r.ventana.autoresEnContra!, "no subieron"],
+    [/^Subieron/.test(texto) && (r.anterior.autoresEnContraOPendientes ?? Infinity) >= r.ventana.autoresEnContra, "no subieron"],
     [horas.some((h) => h.enContra + h.sinAnalizar > h.menciones), "una hora cuenta más de lo que recibió"],
     [suma("sinAnalizar") !== faltanDeHoy, "lo que falta por analizar no suma"],
     [horas.some((h, i) => h.id !== `h-${i}`), "las horas no van seguidas desde la medianoche"],
@@ -79,6 +92,13 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
     [ids.some((id) => id.startsWith("tema:")) !== r.temas.some((t) => t.enContra > 0), "pregunta de tema de más o de menos"],
     [ids.includes("hora-pico") !== horas.filter((h) => h.menciones > 0).length >= 2, "pregunta de hora de más o de menos"],
     [ids.includes("pendientes") !== r.pendientes.sinAnalizar + r.pendientes.porRevisar > 0, "pregunta de pendientes de más o de menos"],
+    [nivel === "calma" && !r.configurado, "calma sin configurar"],
+    [todo.some((t) => /(^|\D)0 (menciones|cuentas)/.test(t)), "dice «0 menciones»"],
+    [todo.some((t) => /undefined|null|NaN/.test(t)), "se le escapa un valor vacío"],
+    [respuestas.some((t) => /entre (las? \d+:\d+) y \1/i.test(t)), "un rango que empieza y acaba igual"],
+    [niegaEnSeco && r.hoy.analizadas < r.hoy.menciones, "niega críticas sin haberlo analizado todo"],
+    [horas.at(-1)!.etiqueta !== horaDeReloj(relojDe(r.ahora, r.zona)), "la última hora no marca «ahora»"],
+    [r.pendientes.sinAnalizar > 0 && !respuestas[3]!.includes("por analizar"), "calla lo que falta por analizar"],
     [r.gravedadAlta.total > 0 !== /gravedad alta/.test(texto), "calla o inventa la gravedad alta"],
   ];
   return reglas.filter(([rota]) => rota).map(([, motivo]) => motivo);

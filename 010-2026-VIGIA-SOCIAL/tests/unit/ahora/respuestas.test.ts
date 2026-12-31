@@ -42,6 +42,16 @@ describe("respuesta por tema", () => {
     );
   });
 
+  test("lo que espera revisión tampoco deja decir «no hay»", () => {
+    expect(texto(TEMA, { hoy: conteos(25, { analizadas: 5, porRevisar: 20 }) })).toBe(
+      "Hoy no hay menciones en contra por el corte de agua entre las 5 que ya analicé.",
+    );
+    expect(texto(TEMA, { hoy: conteos(12, { analizadas: 0, porRevisar: 12 }) })).toBe(
+      "Las menciones de hoy esperan revisión de una persona.",
+    );
+    expect(texto(TEMA, { hoy: conteos(3, { analizadas: 0 }) })).toBe("De hoy no he podido analizar ninguna mención.");
+  });
+
   test("sin estar al día, va fechada con la última lectura", () => {
     expect(texto(TEMA, agua(3), enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 iban 3 menciones en contra por el corte de agua, de 3 cuentas distintas.",
@@ -71,6 +81,23 @@ describe("hora pico", () => {
     );
   });
 
+  test("lo que espera revisión o no traía texto no promete un análisis", () => {
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 5, porRevisar: 16 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, ninguna en contra entre las 5 que ya analicé.",
+    );
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, porRevisar: 21 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, en espera de revisión de una persona.",
+    );
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, ninguna analizada.",
+    );
+  });
+
+  test("en el primer minuto de la hora no dice «entre las 9:00 y las 9:00»", () => {
+    const r = { ahora: hora("9:00"), tramos: [tramo(hora("8:00"), 1), tramo(hora("9:00"), 4)] as const };
+    expect(texto("hora-pico", r)).toBe("Desde las 9:00: 4 menciones, ninguna en contra.");
+  });
+
   test("la hora que corre termina en «ahora», y la 1 lleva «la»", () => {
     const r = { ahora: hora("1:20"), tramos: [tramo(hora("0:00"), 1), tramo(hora("1:00"), 4)] as const };
     expect(texto("hora-pico", r)).toBe("Entre la 1:00 y la 1:20: 4 menciones, ninguna en contra.");
@@ -81,6 +108,8 @@ describe("hora pico", () => {
     expect(texto("hora-pico", r)).toBe(
       "Entre las 9:00 y las 10:00: 4 menciones, ninguna en contra. Otra hora tuvo las mismas.",
     );
+    const tres = [tramo(hora("7:00"), 4), ...r.tramos] as const;
+    expect(texto("hora-pico", { tramos: tres })).toMatch(/Otras 2 horas tuvieron las mismas\.$/);
   });
 
   test("sin menciones", () => {
@@ -118,11 +147,29 @@ describe("lo pendiente", () => {
     );
   });
 
+  test("la más vieja de antes de ayer lleva «el»", () => {
+    expect(texto("pendientes", con(2, 0, hora("9:10", 12)))).toBe(
+      "Me faltan 2 por analizar; la más vieja llegó el 12 de enero, 9:10.",
+    );
+  });
+
+  test("sin la hora de la más vieja, igual dice que faltan", () => {
+    expect(texto("pendientes", con(2, 0, null))).toBe("Me faltan 2 por analizar.");
+    expect(texto("pendientes", con(1, 0, null))).toBe("Me falta 1 por analizar.");
+  });
+
+  test("con la última lectura de ayer, lo pendiente se dice igual: no es por día", () => {
+    expect(texto("pendientes", { ahora: hora("8:00"), ...con(2, 0, hora("23:40", 14)) }, enPausa(hora("23:50", 14)))).toBe(
+      "Me faltan 2 por analizar; la más vieja llegó ayer, 23:40.",
+    );
+  });
+
   test("sin estar al día no se dice que no falta nada", () => {
     expect(texto("pendientes", {}, enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 no me quedaba nada por analizar.",
     );
     expect(texto("pendientes", {}, enPausa(null))).toBe("Todavía no he podido leer.");
+    expect(texto("pendientes", {}, { tipo: "primera_lectura" })).toBe("Todavía no he terminado la primera lectura.");
   });
 });
 

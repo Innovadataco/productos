@@ -3,6 +3,13 @@ import type { Autores, Conteos, Resumen, TramoResumen } from "@/ahora/resumen";
 import { medianocheDe, tramosDeHoy } from "@/ahora/tiempo";
 import { AGUA, PUENTE, ZONA } from "./apoyo";
 
+/** Lo que cambia de un cliente a otro. */
+export interface Cliente {
+  readonly ventanaMin?: number;
+  readonly configurado?: boolean;
+  readonly zona?: string;
+}
+
 export interface Mencion {
   readonly en: Date;
   readonly autor: string;
@@ -10,13 +17,18 @@ export interface Mencion {
   readonly enContra: boolean;
   readonly tema: string;
   readonly alta: boolean;
+  /** Su publicación ya no está: no se sabe de qué cuenta era. */
+  readonly borrada?: boolean;
 }
 
 const MINUTO_MS = 60_000;
 const critica = (m: Mencion) => m.estado === "clasificada" && m.enContra;
-const falta = (m: Mencion) => m.estado === "pendiente" || m.estado === "por_revisar";
+const podriaSerlo = (m: Mencion) => critica(m) || m.estado !== "clasificada";
 const cuantas = (de: readonly Mencion[], si: (m: Mencion) => boolean) => de.filter(si).length;
 const autoresDe = (de: readonly Mencion[]) => new Set(de.map((m) => m.autor)).size;
+
+/** `null` si falta la publicación de alguna. */
+const todosDe = (de: readonly Mencion[]) => (de.some((m) => m.borrada) ? null : autoresDe(de));
 
 const contar = (de: readonly Mencion[]): Conteos & Autores => ({
   menciones: de.length,
@@ -24,20 +36,21 @@ const contar = (de: readonly Mencion[]): Conteos & Autores => ({
   enContra: cuantas(de, critica),
   sinAnalizar: cuantas(de, (m) => m.estado === "pendiente"),
   porRevisar: cuantas(de, (m) => m.estado === "por_revisar"),
-  autoresEnContra: autoresDe(de.filter(critica)),
-  autoresEnContraOPendientes: autoresDe(de.filter((m) => critica(m) || falta(m))),
+  autoresEnContra: autoresDe(de.filter((m) => critica(m) && !m.borrada)),
+  autoresEnContraOPendientes: todosDe(de.filter(podriaSerlo)),
 });
 
 const porTemaDe = (de: readonly Mencion[], nombre: string) => de.filter((m) => critica(m) && m.tema === nombre);
 
-export function resumenDe(menciones: readonly Mencion[], ahora: Date, ventanaMin = 60): Resumen {
+export function resumenDe(menciones: readonly Mencion[], ahora: Date, cliente: Cliente = {}): Resumen {
+  const { ventanaMin = 60, configurado = true, zona = ZONA } = cliente;
   const entre = (desde: number, hasta: number) => menciones.filter((m) => m.en.getTime() > desde && m.en.getTime() <= hasta);
   const t = ahora.getTime();
   const largo = ventanaMin * MINUTO_MS;
   const ventana = entre(t - largo, t);
-  const medianoche = medianocheDe(ahora, ZONA);
+  const medianoche = medianocheDe(ahora, zona);
   const hoy = menciones.filter((m) => m.en >= medianoche && m.en <= ahora);
-  const inicios = tramosDeHoy(ahora, ZONA);
+  const inicios = tramosDeHoy(ahora, zona);
   const altas = menciones
     .filter((m) => m.estado === "clasificada" && m.alta && (m.en >= medianoche || ventana.includes(m)))
     .toSorted((a, b) => b.en.getTime() - a.en.getTime());
@@ -45,15 +58,18 @@ export function resumenDe(menciones: readonly Mencion[], ahora: Date, ventanaMin
   const temas = [AGUA, PUENTE];
   return {
     ahora,
-    zona: ZONA,
+    zona,
     ventanaMin,
-    configurado: true,
-    ventana: { ...contar(ventana), temas: temas.map((nombre) => ({ nombre, enContra: porTemaDe(ventana, nombre).length })) },
+    configurado,
+    ventana: { ...contar(ventana), temas: temas.map((nombre) => ({
+        nombre,
+        autores: autoresDe(porTemaDe(ventana, nombre).filter((m) => !m.borrada)),
+      })) },
     anterior: contar(entre(t - 2 * largo, t - largo)),
     hoy: contar(hoy),
     temas: temas.map((nombre) => {
       const suyas = porTemaDe(hoy, nombre);
-      return { nombre, enContra: suyas.length, enContraGravedadAlta: cuantas(suyas, (m) => m.alta), autores: autoresDe(suyas) };
+      return { nombre, enContra: suyas.length, enContraGravedadAlta: cuantas(suyas, (m) => m.alta), autores: todosDe(suyas) };
     }),
     gravedadAlta: {
       total: altas.length,

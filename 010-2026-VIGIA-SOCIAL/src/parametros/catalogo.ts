@@ -11,6 +11,8 @@ const TOPE_X_MICROUSD = 22_000_000;
 const TOPE_X_PROPIO_MICROUSD = 12_000_000;
 const DUDOSO_X_MICROUSD = 500_000;
 const AUTORES_PARA_ALERTA = 10;
+/** Con una bastaría una sola cuenta para encenderla. */
+const AUTORES_MINIMOS = 2;
 const AUTORES_MAXIMOS = 1_000;
 const VENTANA_MINIMA_MIN = 15;
 const DIAS_DE_CLASIFICACION = 90;
@@ -131,7 +133,7 @@ export const CATALOGO = Object.freeze({
     descripcion: "Cuántas cuentas distintas en contra, dentro de la ventana, encienden la alerta.",
     omision: AUTORES_PARA_ALERTA,
     variable: "VIGIA_ALERTA_AUTORES",
-    ...entero(1, AUTORES_MAXIMOS),
+    ...entero(AUTORES_MINIMOS, AUTORES_MAXIMOS),
   } satisfies Parametro<number>,
   alerta_ventana_min: {
     descripcion: "Minutos hacia atrás que se miran para la alerta.",

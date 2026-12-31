@@ -4,7 +4,7 @@ import { fraseDe } from "./frase";
 import { huella } from "./huella";
 import { nivelDe, nivelDeTramo, type Regla } from "./nivel";
 import { preguntasDe } from "./preguntas";
-import type { Resumen } from "./resumen";
+import type { Resumen, TramoResumen } from "./resumen";
 import { horaDeReloj, relojDe } from "./tiempo";
 
 export function mensajeDe(r: Resumen, regla: Regla): MensajeAgente {
@@ -16,7 +16,7 @@ export function mensajeDe(r: Resumen, regla: Regla): MensajeAgente {
 
 export function horasDe(r: Resumen, regla: Regla): HorasDelDia {
   const relojes = r.tramos.map((t) => relojDe(t.desde, r.zona));
-  const tramos = r.tramos.map((t, i): TramoHora => {
+  const aHora = (t: TramoResumen, i: number): TramoHora => {
     const { hora } = relojes[i]!;
     // El día que se atrasa el reloj, una hora aparece dos veces.
     const vez = relojes.slice(0, i + 1).filter((x) => x.hora === hora).length;
@@ -29,6 +29,7 @@ export function horasDe(r: Resumen, regla: Regla): HorasDelDia {
       sinAnalizar: t.sinAnalizar,
       nivel: nivelDeTramo(r, t, regla),
     };
-  });
-  return tramos as unknown as HorasDelDia;
+  };
+  const [primero, ...resto] = r.tramos;
+  return [aHora(primero, 0), ...resto.map((t, i) => aHora(t, i + 1))];
 }
