@@ -1,0 +1,75 @@
+/** Lo del CSS que se puede comprobar sin navegador: medidas, contraste, entrada y «reducir movimiento». */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "vitest";
+
+const RUTA = fileURLToPath(new URL("../../../../src/pantallas/ahora/ahora.module.css", import.meta.url));
+const CSS = readFileSync(RUTA, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** Las declaraciones de la regla cuyo selector es exactamente ese. */
+function regla(selector: string): string {
+  const reglas = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  return reglas.find(([, nombre]) => nombre?.trim() === selector)?.[2] ?? "";
+}
+
+const valor = (selector: string, propiedad: string) =>
+  new RegExp(`(?:^|;)\\s*${propiedad}:\\s*([^;]+)`).exec(regla(selector))?.[1]?.trim();
+
+type Color = readonly [number, number, number, number];
+
+function color(hex: string): Color {
+  const [r = 0, g = 0, b = 0, a = 255] = (hex.slice(1).match(/../g) ?? []).map((par) => Number.parseInt(par, 16));
+  return [r, g, b, a / 255];
+}
+
+function luminancia(canales: readonly number[]): number {
+  const [r = 0, g = 0, b = 0] = canales.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contraste(texto: string, fondo: string): number {
+  const [delante, detras] = [color(texto), color(fondo)];
+  const mezcla = [0, 1, 2].map((i) => delante[i]! * delante[3] + detras[i]! * (1 - delante[3]));
+  const [claro, oscuro] = [luminancia(mezcla), luminancia(detras.slice(0, 3))].sort((a, b) => b - a);
+  return (claro! + 0.05) / (oscuro! + 0.05);
+}
+
+describe("campo en píldora", () => {
+  test("mide 52 px, ocupa todo el ancho y el botón redondo de 44 px va adentro a la derecha", () => {
+    expect(valor(".campo", "min-height")).toBe("3.25rem");
+    expect(valor(".campo", "width")).toBe("100%");
+    expect(valor(".campo", "border-radius")).toBe("999px");
+    expect(valor(".enviar", "position")).toBe("absolute");
+    expect(valor(".enviar", "right")).toBe("0.25rem");
+    expect(valor(".enviar", "width")).toBe("2.75rem");
+    expect(valor(".enviar", "height")).toBe("2.75rem");
+    expect(valor(".enviar", "border-radius")).toBe("50%");
+    expect(valor(".enviar", "background")).toBe("#fff");
+  });
+
+  test("el texto de ayuda llega a 4,5:1 sobre el fondo del campo", () => {
+    const texto = valor(".campo::placeholder", "color");
+    const fondo = valor(".campo", "background");
+
+    expect(texto).toMatch(/^#[0-9a-f]{8}$/i);
+    expect(valor(".campo::placeholder", "opacity")).toBe("1");
+    expect(contraste(texto!, fondo!)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("si el texto de ayuda no cabe, pasa arriba como rótulo que sí parte en líneas", () => {
+    expect(valor(".formulario", "container-type")).toBe("inline-size");
+    expect(CSS).toMatch(/@container \(max-width: 18em\)\s*\{\s*\.etiquetaCampo\s*\{[^}]*position: static/);
+    expect(CSS).toMatch(/@container[\s\S]*\.campo::placeholder\s*\{\s*color: transparent/);
+  });
+});
+
+describe("entrada suave", () => {
+  test("la frase entera entra en medio segundo desde 12 px más abajo", () => {
+    expect(valor(".frase", "animation")).toBe("entrada 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both");
+    expect(CSS).toMatch(/@keyframes entrada\s*\{\s*from\s*\{\s*opacity: 0;\s*transform: translateY\(12px\);/);
+  });
+
+  test("con «reducir movimiento» nada se anima", () => {
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.pantalla \*\s*\{\s*animation: none !important;/);
+  });
+});

@@ -1,0 +1,69 @@
+/**
+ * Contrato de la pantalla «Ahora». El estado llega por propiedades y la pantalla avisa con funciones: no consulta
+ * nada. Quien lo entregue (PR 6) valida el texto del agente y revalida en el servidor la pregunta del usuario.
+ */
+
+/** La decide el código del servidor. La pantalla no la calcula ni la cambia. */
+export type NivelAhora = "calma" | "alerta";
+
+/** La pantalla todavía no muestra las horas: las usa el PR 8. */
+export interface TramoHora {
+  readonly id: string;
+  /** Ya formateada en la zona horaria del cliente, p. ej. «10:50». */
+  readonly etiqueta: string;
+  readonly menciones: number;
+  readonly enContra: number;
+  readonly nivel: NivelAhora;
+}
+
+export interface OpcionAgente {
+  readonly id: string;
+  readonly texto: string;
+}
+
+export interface MensajeAgente {
+  /** Cambia con cada mensaje. */
+  readonly id: string;
+  /** Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). */
+  readonly texto: string;
+  readonly nivel: NivelAhora;
+  /** De 0 a 3. */
+  readonly opciones: readonly OpcionAgente[];
+}
+
+/** De la más antigua a la actual; la última es «ahora». Sin horas, el estado es `sin_datos`. Las usa el PR 8. */
+export type HorasDelDia = readonly [TramoHora, ...TramoHora[]];
+
+export interface DatosAhora {
+  readonly mensaje: MensajeAgente;
+  readonly horas: HorasDelDia;
+}
+
+export type PreguntaAhora =
+  | { readonly origen: "opcion"; readonly opcionId: string; readonly texto: string }
+  | { readonly origen: "escrita"; readonly texto: string };
+
+export type EstadoAhora =
+  | { readonly tipo: "cargando" }
+  | { readonly tipo: "sin_datos" }
+  | { readonly tipo: "listo"; readonly datos: DatosAhora }
+  | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
+  | { readonly tipo: "error"; readonly operacion: "cargar" }
+  | {
+      readonly tipo: "error";
+      readonly operacion: "preguntar";
+      readonly pregunta: PreguntaAhora;
+      readonly datos: DatosAhora;
+    };
+
+export interface AccionesAhora {
+  readonly onPreguntar: (pregunta: PreguntaAhora) => void;
+  /** Repite lo que falló: la carga o la pregunta que trae el estado. */
+  readonly onReintentar: () => void;
+  /** La barra la llama con la parte elegida. Con una sola parte no hay barra y no se llama. */
+  readonly onCambiarParte: (parteId: string) => void;
+}
+
+export interface PropsPantallaAhora extends AccionesAhora {
+  readonly estado: EstadoAhora;
+}

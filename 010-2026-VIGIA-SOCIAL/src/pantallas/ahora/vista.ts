@@ -1,0 +1,84 @@
+/** Cálculo puro: del estado que llega a lo que se muestra. */
+import type { EstadoAhora, MensajeAgente, NivelAhora, OpcionAgente } from "../contrato/ahora";
+import * as textos from "./textos";
+
+/** Lo que la esfera debe mostrar. La esfera es otra pieza: aquí solo se calcula. */
+export type EstadoEsfera = NivelAhora | "pensando";
+
+export interface Vista {
+  readonly frase: string;
+  /** Cambia solo cuando la frase es otra: con ella vuelve a entrar. */
+  readonly claveFrase: string;
+  readonly nivel: NivelAhora | null;
+  readonly etiquetaNivel: string | null;
+  readonly opciones: readonly OpcionAgente[];
+  /** Lo que pasa con la pregunta del usuario, aparte del mensaje actual. */
+  readonly aviso: string | null;
+  readonly pregunta: string | null;
+  readonly ocupado: boolean;
+  readonly reintentar: boolean;
+  readonly conDatos: boolean;
+  readonly esfera: EstadoEsfera;
+}
+
+function sinDatos(frase: string, cambios: Partial<Vista> = {}): Vista {
+  return {
+    frase,
+    claveFrase: `propio:${frase}`,
+    nivel: null,
+    etiquetaNivel: null,
+    opciones: [],
+    aviso: null,
+    pregunta: null,
+    ocupado: false,
+    reintentar: false,
+    conDatos: false,
+    esfera: "calma",
+    ...cambios,
+  };
+}
+
+function conMensaje(mensaje: MensajeAgente, cambios: Partial<Vista> = {}): Vista {
+  return sinDatos(mensaje.texto, {
+    claveFrase: `mensaje:${mensaje.id}`,
+    nivel: mensaje.nivel,
+    etiquetaNivel: textos.ETIQUETA_NIVEL[mensaje.nivel],
+    opciones: mensaje.opciones,
+    conDatos: true,
+    esfera: mensaje.nivel,
+    ...cambios,
+  });
+}
+
+function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
+  if (estado.operacion === "cargar") return sinDatos(textos.ERROR_CARGAR, { reintentar: true });
+  return conMensaje(estado.datos.mensaje, {
+    aviso: textos.ERROR_PREGUNTAR,
+    pregunta: textos.citar(estado.pregunta.texto),
+    reintentar: true,
+  });
+}
+
+export function calcularVista(estado: EstadoAhora): Vista {
+  switch (estado.tipo) {
+    case "cargando":
+      return sinDatos(textos.CARGANDO, { ocupado: true, esfera: "pensando" });
+    case "sin_datos":
+      return sinDatos(textos.SIN_DATOS);
+    case "listo":
+      return conMensaje(estado.datos.mensaje);
+    case "pensando":
+      return conMensaje(estado.datos.mensaje, {
+        aviso: textos.REVISANDO,
+        pregunta: textos.citar(estado.pregunta.texto),
+        ocupado: true,
+        esfera: "pensando",
+      });
+    case "error":
+      return conError(estado);
+    default: {
+      const imposible: never = estado;
+      return imposible;
+    }
+  }
+}

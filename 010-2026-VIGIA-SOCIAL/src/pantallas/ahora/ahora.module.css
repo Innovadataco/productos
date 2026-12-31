@@ -1,0 +1,265 @@
+/*
+ * Pantalla «Ahora». Fondo y letra propios: no toca los estilos globales.
+ * Medidas en rem para que el texto crezca al 200 % sin cortarse; 2.75rem son 44 px, lo mínimo que se toca.
+ */
+
+.pantalla {
+  position: fixed;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #09090d;
+  color: #fff;
+  color-scheme: dark;
+  font: 400 1.0625rem/1.45 var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.pantalla *,
+.pantalla *::before,
+.pantalla *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.columna {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  max-width: 30rem;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+    max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+
+.titulo {
+  margin: 0 0 auto;
+  font-size: 0.875rem;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+.dice {
+  border-radius: 0.75rem;
+}
+
+/* El nivel se lee en palabras; en alerta cambian además la forma y el grosor del borde, no solo el color. */
+.nivel {
+  display: inline-block;
+  margin: 0 0 0.5rem;
+  padding: 0.125rem 0.75rem;
+  border: 1px solid #86e6ff;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.pantalla[data-nivel="alerta"] .nivel {
+  border: 3px double #ff8296;
+  border-radius: 0.25rem;
+  text-transform: uppercase;
+}
+
+.frase {
+  margin: 0;
+  animation: entrada 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  font-size: clamp(1.5rem, 1rem + 2.6vw, 1.9375rem);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+@keyframes entrada {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.aviso {
+  margin: 0.75rem 0 0;
+  font-weight: 600;
+}
+
+.pregunta {
+  margin: 0.25rem 0 0;
+  opacity: 0.85;
+}
+
+.opciones,
+.partes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opciones {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.opcion,
+.reintentar,
+.parte,
+.parteActual {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  font: inherit;
+  font-weight: 500;
+}
+
+.opcion,
+.reintentar {
+  border: 1.5px solid #ffffff60;
+  border-radius: 1.75rem;
+  background: transparent;
+  color: inherit;
+  padding: 0.375rem 1.25rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.15s;
+}
+
+.opcion {
+  width: 100%;
+  text-align: start;
+}
+
+.opciones li:first-child .opcion,
+.reintentar {
+  border-color: #fff;
+  background: #fff;
+  color: #09090d;
+  font-weight: 600;
+}
+
+.enviar {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #09090d;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.15s;
+}
+
+.opcion:active,
+.reintentar:active,
+.enviar:active {
+  transform: scale(0.97);
+}
+
+.opcion[aria-disabled="true"],
+.enviar[aria-disabled="true"] {
+  border-style: dashed;
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.formulario {
+  container-type: inline-size;
+}
+
+/* Fuera de la vista, no del lector de pantalla: a la vista está el texto de ayuda del campo. */
+.etiquetaCampo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.filaCampo {
+  position: relative;
+}
+
+/* La derecha deja libre el botón: 2.75rem más sus márgenes. */
+.campo {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0 3.625rem 0 1.25rem;
+  border: 1.5px solid #ffffff60;
+  border-radius: 999px;
+  background: #16161d;
+  color: inherit;
+  font: inherit;
+}
+
+.campo::placeholder {
+  color: #ffffffa8;
+  opacity: 1;
+}
+
+/*
+ * El texto de ayuda de un campo no parte en líneas. Si no cabe (pantalla angosta o texto al 200 %), se muestra
+ * arriba el rótulo, que sí parte, y el de ayuda se vuelve invisible.
+ */
+@container (max-width: 18em) {
+  .etiquetaCampo {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    margin-bottom: 0.25rem;
+    clip-path: none;
+    white-space: normal;
+    font-size: 0.9375rem;
+  }
+
+  .campo::placeholder {
+    color: transparent;
+  }
+}
+
+.barra {
+  border-top: 1px solid #ffffff30;
+}
+
+.partes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+}
+
+.parte,
+.parteActual {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-top: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+}
+
+.parte {
+  cursor: pointer;
+}
+
+.parteActual {
+  border-top-color: #fff;
+  font-weight: 600;
+}
+
+.pantalla :focus-visible {
+  outline: 3px solid #9fe8ff;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pantalla * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
