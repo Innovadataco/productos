@@ -275,6 +275,42 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 
 - `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
 
+## Conexión con X
+La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la llama:** faltan las rutas, el bucle del agente y los comandos.
+
+**Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es un comando.
+
+**Renovación:** la fila cuenta los envíos que pudieron llegar a X; nunca hay un tercero. Se corta por un reintento sin resolver, o por 8 rechazos seguidos **y** el acceso vencido hace más de 24 h. Estar parada no corta. Un envío que no se pudo armar no gasta el reintento.
+
+**La pieza de permiso** (`crearPiezaPermiso(d)`) responde `null` pasado su plazo (1 min) o cortada la señal, pero la renovación sigue: quien la usa llama a `reposo()` antes de desconectar o salir.
+
+**Retiro y baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona. A los 7 días con envíos se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo sin un envío.
+
+**En la base** (con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada):
+
+| Tabla | Qué guarda | Web | Agente |
+|---|---|---|---|
+| `x_cuenta` | La cuenta fija y si es la dueña de la app | Lee e inserta, sin la marca de dueña | Lee |
+| `x_intento` | Intento de un solo uso, 10 min como mucho | Lee, inserta y borra | Borra; lee cliente y plazo |
+| `x_autorizacion` | La autorización y el permiso cifrado | Escribe el canje, confirma y pide retirar; **nunca lee el permiso** ni el turno | Lee y cambia; no crea ni borra |
+
+El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` la escribe un disparador; la web y el agente no pueden escribirla.
+
+**Para quien la llame (segunda parte):**
+- Las piezas (almacén, cifrador, sesión, contador) son de un mismo cliente, o no se llama a X.
+- El bucle corre `atenderConexiones` por cliente activo y el borrado de vencidos cada minuto.
+- `cliente:baja` llama a `retirarParaBaja` antes, se niega con retiros sin confirmar salvo `--aunque-x-no-responda` y avisa «revisar en X».
+- `x:cambiar-cuenta` y `x:borrar-lo-leido` toman los bloqueos en este orden: `vs010:lectura` y después `vs010:conexion-x`.
+- Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
+
+**Límites:**
+- Hoy la baja, con un envío que X no confirmó, borra el permiso sin pedirlo (queda auditado «revisar en X»).
+- Los cortes del agente no se auditan hasta el cierre: la fila guarda motivo y hora, y queda el aviso en el registro.
+- El historial de `x_autorizacion` no se purga, y `iniciada_por` y `usuario_id` no tienen índice.
+- Cualquier usuario del cliente puede pedir el retiro o rechazar lo de otro, y quien confirma primero fija la cuenta. Lo decide la Fábrica.
+- Un corte al tomar la renovación (carrera rara) no deja aviso.
+- **Por verificar contra X:** si retirar tumba toda la autorización, un retiro pendiente viejo mataría una reconexión de la misma cuenta, o la de otro cliente con esa cuenta.
+
 ## Límites conocidos
 - **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
 - **`posible_hueco` no se apaga** y guarda solo la primera fecha.
@@ -347,6 +383,7 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.17 · 2026-12-31 · Desarrollo Vigía · PR 4b, primera parte (E1-PR4b): tablas y almacenes de la conexión con X (0046 a 0049), renovación, retiro y baja, y sus límites
 > v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites
 > v0.15 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
 > v0.14 · 2026-12-31 · Desarrollo Vigía · PR 1c (E1-PR1c), T7: comandos de cuenta de llaves, baja y purga; ascenso revoca llaves; «Comando ocupado»; pendientes al día
