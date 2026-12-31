@@ -7,7 +7,7 @@ import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { bloquearConexion, cambiarFila } from "@/conexion-x/base-comun";
-import type { FilaBase } from "@/conexion-x/base-filas";
+import { conPermiso, filasVivas, type FilaBase } from "@/conexion-x/base-filas";
 import { AJUSTES_CONEXION, type EstadoFila } from "@/conexion-x/tipos";
 import type { Transaccion } from "@/db/con-cliente";
 import { CUENTA, huellas, INICIO, intento, permiso, uuid } from "./apoyo/escenario";
@@ -171,5 +171,26 @@ describe("la baja", () => {
     expect(b.sentencias("UPDATE x_autorizacion")).toHaveLength(3);
     const quedan = base({ filas: [fila("por_retirar", { turnoVenceEn: en(1) }), fila("cerrada", { revisarEnX: true })] });
     expect(await quedan.baja.estado([uuid(2)])).toEqual({ porRetirar: 1, ocupadas: 1, revisarEnX: true });
+  });
+});
+
+describe("una fila que no se puede leer", () => {
+  test("nunca lanza: sale como un permiso que no abre", () => {
+    const rota = {
+      ...fila("por_retirar"), permisoSobre: null, llaveVersion: null, accesoVenceEn: null, accesoEmitidoEn: null,
+      permisos: null,
+    };
+    expect(conPermiso(rota as never)).toMatchObject({
+      permisoSobre: {}, llaveVersion: 0, accesoVenceEn: new Date(0), accesoEmitidoEn: new Date(0), permisos: [],
+    });
+  });
+
+  test.each([
+    ['{"v":1}', { v: 1 }],
+    ["esto no es JSON", null],
+    [null, null],
+  ])("el sobre guardado %s se lee sin lanzar", async (guardado, esperado) => {
+    const tx = { $queryRaw: async () => [{ ...fila("por_retirar"), permisoSobre: guardado }] } as unknown as Transaccion;
+    expect((await filasVivas(tx, CLIENTE))[0]!.permisoSobre).toEqual(esperado);
   });
 });

@@ -65,6 +65,21 @@ CREATE TABLE x_autorizacion (
   CONSTRAINT x_autorizacion_retiro_pedido CHECK (estado <> 'por_retirar' OR retiro_pedido_en IS NOT NULL),
   CONSTRAINT x_autorizacion_conteos
     CHECK (token_version > 0 AND intentos >= 0 AND renovacion_rechazos >= 0 AND retiros_enviados >= 0),
+  -- Lo que quien lee no puede convertir rompe la lectura de TODAS las filas del cliente: no entra. El rango de las
+  -- fechas deja fuera también 'infinity' y '-infinity'.
+  CONSTRAINT x_autorizacion_llave_version CHECK (llave_version > 0),
+  CONSTRAINT x_autorizacion_sobre_objeto CHECK (jsonb_typeof(permiso_sobre) = 'object'),
+  CONSTRAINT x_autorizacion_permisos_lista CHECK (array_ndims(permisos) = 1),
+  CONSTRAINT x_autorizacion_creada_en_legible
+    CHECK (creada_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
+  CONSTRAINT x_autorizacion_vence_en_legible
+    CHECK (vence_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
+  CONSTRAINT x_autorizacion_acceso_vence_en_legible
+    CHECK (acceso_vence_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
+  CONSTRAINT x_autorizacion_acceso_emitido_en_legible
+    CHECK (acceso_emitido_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
+  CONSTRAINT x_autorizacion_confirmada_en_legible
+    CHECK (confirmada_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
   CONSTRAINT x_autorizacion_cliente_id_fkey FOREIGN KEY (cliente_id)
     REFERENCES cliente (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT x_autorizacion_iniciada_por_fkey FOREIGN KEY (iniciada_por)
@@ -138,6 +153,13 @@ BEGIN
   IF (OLD.revisar_en_x AND NOT NEW.revisar_en_x) OR (OLD.permiso_sobrante AND NOT NEW.permiso_sobrante)
      OR (OLD.confirmada_en IS NOT NULL AND NEW.confirmada_en IS DISTINCT FROM OLD.confirmada_en) THEN
     RAISE EXCEPTION 'vs010: esa constancia no se borra' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.confirmada_en IS DISTINCT FROM OLD.confirmada_en
+     AND NOT (OLD.estado = 'por_confirmar' AND NEW.estado = 'vigente') THEN
+    RAISE EXCEPTION 'vs010: la confirmación solo se anota al confirmar' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.estado = OLD.estado AND NEW.vence_en > OLD.vence_en THEN
+    RAISE EXCEPTION 'vs010: el plazo no se alarga sin cambiar de estado' USING ERRCODE = 'check_violation';
   END IF;
 
   IF NEW.estado = 'por_confirmar' AND OLD.estado = 'por_confirmar'
