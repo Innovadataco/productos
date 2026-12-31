@@ -30,7 +30,7 @@ const pagina = (data: unknown, resto: Record<string, unknown> = {}) => ({
   ...resto,
 });
 
-const sinCifras = { conCifras: false };
+const sinCifras = { conCifras: false, conAutor: true };
 function leer(cuerpo: unknown, opciones = sinCifras) {
   const resultado = leerPagina(cuerpo, opciones);
   if (!resultado.valida) throw new Error("se esperaba una página válida");
@@ -118,6 +118,7 @@ describe("leerPagina: publicaciones", () => {
     ["id con letras", { id: "12a" }],
     ["sin fecha", { created_at: undefined }],
     ["fecha que no es ISO", { created_at: "1" }],
+    ["fecha sin zona", { created_at: "2026-01-01T10:00:00" }],
     ["fecha imposible", { created_at: "2026-99-99T10:00:00Z" }],
     ["sin texto", { text: undefined }],
     ["texto que no es cadena", { text: 5 }],
@@ -145,7 +146,7 @@ describe("leerPagina: publicaciones", () => {
     }
   });
 
-  it.each(["http://img.ejemplo.invalid/f.png", "javascript:alert(1)", "no es url", 7, undefined])(
+  it.each(["http://img.ejemplo.invalid/f.png", "data:image/png;base64,AAAA", "ftp://img.ejemplo.invalid/f.png", "javascript:alert(1)", "no es url", 7, undefined])(
     "deja foto nula si no es https: %j",
     (foto) => {
       const includes = { users: [{ ...usuario, profile_image_url: foto, created_at: "ayer" }] };
@@ -181,6 +182,19 @@ describe("leerPagina: forma de la página", () => {
     ["cadena", "x"],
   ])("no es válida: %s", (_caso, cuerpo) => {
     expect(leerPagina(cuerpo, sinCifras)).toEqual({ valida: false });
+  });
+});
+
+describe("leerPagina: autor y cursor", () => {
+  it("sin pedir autor, es nulo aunque X mande usuarios", () => {
+    const resultado = leer(pagina([base]), { conCifras: false, conAutor: false });
+    expect(resultado.publicaciones[0]).toMatchObject({ autorId: "200", autor: null });
+  });
+
+  it("un next_token de 2.048 caracteres vale y uno de 2.049 no", () => {
+    const conToken = (largo: number) => leerPagina({ data: [], meta: { next_token: "t".repeat(largo) } }, sinCifras);
+    expect(conToken(2_048).valida).toBe(true);
+    expect(conToken(2_049)).toEqual({ valida: false });
   });
 });
 
@@ -241,7 +255,7 @@ describe("leerPagina: cifras", () => {
   const metricas = { impression_count: 0, like_count: 2, retweet_count: 3, quote_count: 4, reply_count: 5, bookmark_count: 9 };
   const cifras = { vistas: 0, meGusta: 2, reposts: 3, citas: 4, respuestas: 5 };
   const conMetricas = (public_metrics: unknown) =>
-    leer(pagina([{ ...base, public_metrics }]), { conCifras: true });
+    leer(pagina([{ ...base, public_metrics }]), { conCifras: true, conAutor: true });
 
   it("las lee cuando se piden", () => {
     expect(conMetricas(metricas).publicaciones[0]?.cifras).toEqual(cifras);

@@ -9,6 +9,7 @@ import type { Secreto } from "./secreto";
 export interface DependenciasX {
   readonly fetch: typeof globalThis.fetch;
   readonly ahora: () => Date;
+  /** Debe atender la señal y rechazar en cuanto se aborte: si no, cancelar aguarda la espera entera. */
   readonly esperar: (ms: number, senal?: AbortSignal) => Promise<void>;
   readonly azar: () => number;
   readonly bytesAleatorios: (n: number) => Uint8Array;
@@ -49,12 +50,24 @@ const RUTAS_LECTURA: readonly RegExp[] = [
   /^\/2\/tweets\/search\/(recent|all)$/,
 ];
 const RUTAS_OAUTH: readonly string[] = ["/2/oauth2/token", "/2/oauth2/revoke"];
-// Fallos en los que consta que la petición no llegó a salir.
-const NO_SALIO: readonly string[] = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"];
+// Fallos en los que la petición no llegó a salir. ETIMEDOUT no está: puede ocurrir con ella ya enviada.
+const NO_SALIO: readonly unknown[] = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"];
+// Estos solo cuando fallan al conectar.
+const SIN_RUTA: readonly unknown[] = ["ENETUNREACH", "EHOSTUNREACH"];
+// Un token con espacios o controles no es de X, y en una cabecera haría fallar `fetch` como si fuera un corte.
+const TOKEN_ENVIABLE = /^[\x21-\x7e]+$/;
+
+function falloSinEnviar(causa: unknown): boolean {
+  const { code, syscall } = (causa ?? {}) as { code?: unknown; syscall?: unknown };
+  return NO_SALIO.includes(code) || (SIN_RUTA.includes(code) && syscall === "connect");
+}
 
 function noSalio(error: unknown): boolean {
-  const causa = (error as { cause?: { code?: unknown } } | null)?.cause;
-  return typeof causa?.code === "string" && NO_SALIO.includes(causa.code);
+  const causa = (error as { cause?: unknown } | null)?.cause;
+  // Con varias direcciones llega un grupo, y su `code` es solo el del primero: tienen que cumplir todas.
+  const grupo = (causa as { errors?: unknown } | null | undefined)?.errors;
+  if (!Array.isArray(grupo)) return falloSinEnviar(causa);
+  return grupo.length > 0 && grupo.every(falloSinEnviar);
 }
 
 /** `null`: el cuerpo pasó del tope, se cortó o venció el plazo. */
@@ -103,7 +116,8 @@ async function enviar(d: DependenciasX, url: string, peticion: RequestInit, o: O
   });
   cortado.catch(() => {});
   try {
-    const llamada = d.fetch(url, { ...peticion, redirect: "error", signal: control.signal });
+    // «manual»: el 3xx llega como respuesta y no se sigue, así el token no viaja a otro host.
+    const llamada = d.fetch(url, { ...peticion, redirect: "manual", signal: control.signal });
     const r = await Promise.race([llamada, cortado]);
     const texto = await leerTexto(r, o.respuestaMaximaBytes, cortado);
     return interpretar(r.status, r.ok, r.headers, texto);
@@ -123,6 +137,7 @@ export async function enviarLectura(
   o: OpcionesEnvio,
 ): Promise<Intento> {
   if (!RUTAS_LECTURA.some((r) => r.test(ruta))) throw new ErrorXConfiguracion();
+  if (!TOKEN_ENVIABLE.test(token.revelar())) throw new ErrorXConfiguracion();
   const cola = consulta.toString();
   const url = `${BASE}${ruta}${cola ? `?${cola}` : ""}`;
   return enviar(d, url, { method: "GET", headers: { authorization: `Bearer ${token.revelar()}` } }, o);

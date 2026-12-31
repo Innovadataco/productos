@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import * as errores from "@/x/errores";
-import { canjear } from "@/x/oauth";
+import { canjear, renovar } from "@/x/oauth";
 import { PERMISOS } from "@/x/permisos";
 import { Secreto } from "@/x/secreto";
-import { APP, CENTINELA, fallo, montar, respuestaToken } from "./apoyo/oauth-simulado";
+import { APP, CENTINELA, fallo, montar, PREVIA, respuestaToken } from "./apoyo/oauth-simulado";
 import { AHORA, type Paso } from "./apoyo/x-simulado";
 
 const canje = (x: ReturnType<typeof montar>) =>
@@ -113,10 +113,53 @@ describe("canjear", () => {
     expect(x.peticiones).toEqual([]);
   });
 
-  test("un 200 sin nada no tiene qué retirar", async () => {
-    const x = montar({ texto: "null" });
+  test.each<[string, Paso]>([
+    ["null", { texto: "null" }],
+    ["vacío", { cuerpo: {} }],
+    ["con permisos de más", { cuerpo: { scope: "tweet.write", expires_in: 7200 } }],
+  ])("un 200 sin ningún token (%s) es canje incompleto, no permisos", async (_nombre, paso) => {
+    const x = montar(paso);
     const error = await fallo(canje(x));
-    expect((error as errores.ErrorXPermisosIndebidos).retirados).toBe(false);
+    expect(error).toBeInstanceOf(errores.ErrorXCanjeIncompleto);
+    expect((error as errores.ErrorXCanjeIncompleto).retirados).toBe(false);
     expect(x.peticiones).toHaveLength(1);
+  });
+
+  test("un 302 no es éxito ni se sigue", async () => {
+    const x = montar({ estado: 302, cabeceras: { location: "https://otro.example/" }, cuerpo: respuestaToken() });
+    expect(await fallo(canje(x))).toBeInstanceOf(errores.ErrorXPeticionRechazada);
+    expect([x.peticiones.length, x.rechazadas]).toEqual([1, []]);
+  });
+});
+
+describe("canjear y renovar: reloj y ajustes", () => {
+  const conRelojQueAvanza = (x: ReturnType<typeof montar>) => {
+    let ahora = AHORA.getTime();
+    const fetch: typeof globalThis.fetch = (entrada, opciones) => ((ahora += 5_000), x.fetch(entrada, opciones));
+    return { ...x.d, fetch, ahora: () => new Date(ahora) };
+  };
+  const desdeAntes = new Date(AHORA.getTime() + 7_200_000);
+
+  test("venceEn se cuenta desde antes de enviar", async () => {
+    const x = montar({ cuerpo: respuestaToken() });
+    const a = await canjear(APP, new Secreto("codigo-x"), new Secreto("verificador-x"), conRelojQueAvanza(x));
+    expect(a.venceEn).toEqual(desdeAntes);
+    const y = montar({ cuerpo: respuestaToken() });
+    expect((await renovar(APP, PREVIA, conRelojQueAvanza(y))).venceEn).toEqual(desdeAntes);
+  });
+
+  test("un 429 sin cabeceras pide volver tras la espera máxima", async () => {
+    const x = montar({ estado: 429 });
+    const error = await fallo(canje(x));
+    expect((error as errores.ErrorXLimite).volverEn).toEqual(new Date(AHORA.getTime() + 60_000));
+  });
+
+  test.each<[Record<string, number>, Paso]>([
+    [{ plazoMs: 20 }, { cuelga: true }],
+    [{ respuestaMaximaBytes: 10 }, { cuerpo: respuestaToken() }],
+  ])("canjear respeta sus ajustes %j", async (ajustes, paso) => {
+    const x = montar(paso);
+    const promesa = canjear(APP, new Secreto("codigo-x"), new Secreto("verificador-x"), x.d, ajustes);
+    expect(await fallo(promesa)).toBeInstanceOf(errores.ErrorXResultadoIncierto);
   });
 });

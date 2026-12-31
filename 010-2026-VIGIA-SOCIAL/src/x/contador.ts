@@ -10,6 +10,10 @@ export interface Reserva {
   liberar(): Promise<void>;
 }
 
+/**
+ * Contrato del contador real: una reserva abierta cuenta como gastada. Si el proceso muere o `confirmar`
+ * falla, el saldo no se recupera solo.
+ */
 export interface ContadorGasto {
   /** `null`: no hay saldo. */
   reservar(peorCasoMicroUsd: number): Promise<Reserva | null>;
@@ -17,7 +21,8 @@ export interface ContadorGasto {
 
 export interface CuentaPropia {
   readonly id: string;
-  readonly esDuenoDeLaApp: boolean;
+  /** Si falta, se toma que no lo es: tarifa alta. */
+  readonly esDuenoDeLaApp?: boolean;
 }
 
 export interface Tarifa {

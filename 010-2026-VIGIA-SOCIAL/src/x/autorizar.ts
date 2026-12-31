@@ -6,6 +6,7 @@ import { Secreto } from "./secreto";
 import type { AppX, DependenciasX } from "./transporte";
 
 export interface Preparacion {
+  /** Lleva el `state` en claro: no se registra. */
   readonly url: string;
   readonly estado: Secreto;
   readonly verificador: Secreto;

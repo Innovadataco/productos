@@ -117,6 +117,8 @@ export function parametrosDePerfil(): Record<string, string> {
 }
 
 const ID = /^[0-9]{1,19}$/;
+/** La documentación de X no da un máximo; este evita arrastrar y reenviar un texto sin tope. */
+export const LARGO_MAXIMO_CURSOR = 2_048;
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 const esObjeto = (valor: unknown): valor is Objeto =>
@@ -125,7 +127,10 @@ const esObjeto = (valor: unknown): valor is Objeto =>
 const campo = (valor: unknown, clave: string): unknown =>
   esObjeto(valor) && Object.hasOwn(valor, clave) ? valor[clave] : undefined;
 const lista = (valor: unknown): readonly unknown[] => (Array.isArray(valor) ? valor : []);
-const leerId = (valor: unknown): string | null => (typeof valor === "string" && ID.test(valor) ? valor : null);
+export const esId = (valor: unknown): valor is string => typeof valor === "string" && ID.test(valor);
+export const esCursor = (valor: unknown): valor is string =>
+  typeof valor === "string" && valor !== "" && valor.length <= LARGO_MAXIMO_CURSOR;
+const leerId = (valor: unknown): string | null => (esId(valor) ? valor : null);
 
 function leerFecha(valor: unknown): Date | null {
   if (typeof valor !== "string" || !FECHA_ISO.test(valor)) return null;
@@ -214,12 +219,14 @@ function leerTexto(valor: unknown): string | null {
 export interface OpcionesPagina {
   /** En publicaciones de terceros, falso: sus cifras no se guardan aunque X las mande. */
   readonly conCifras: boolean;
+  /** Falso: el autor queda nulo aunque X mande usuarios (se cobran igual, en `contarRecibidos`). */
+  readonly conAutor: boolean;
 }
 
 function publicacionDe(
   valor: unknown,
   autores: ReadonlyMap<string, AutorX>,
-  { conCifras }: OpcionesPagina,
+  { conCifras }: Pick<OpcionesPagina, "conCifras">,
 ): PublicacionX | null {
   const id = leerId(campo(valor, "id"));
   const autorId = leerId(campo(valor, "author_id"));
@@ -247,12 +254,12 @@ export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
   const meta = campo(cuerpo, "meta");
   if (!esObjeto(meta)) return { valida: false };
   const token = campo(meta, "next_token");
-  if (token !== undefined && (typeof token !== "string" || token === "")) return { valida: false };
+  if (token !== undefined && !esCursor(token)) return { valida: false };
   const datos = campo(cuerpo, "data");
   // Sin `data` solo vale si X dice que no hay nada o que sigue en otra página.
   const vaciaLegitima = datos === undefined && (campo(meta, "result_count") === 0 || token !== undefined);
   if (!Array.isArray(datos) && !vaciaLegitima) return { valida: false };
-  const autores = leerAutores(cuerpo);
+  const autores = opciones.conAutor ? leerAutores(cuerpo) : new Map<string, AutorX>();
   const leidas = lista(datos).map((valor) => publicacionDe(valor, autores, opciones));
   const publicaciones = leidas.filter((publicacion) => publicacion !== null);
   return {

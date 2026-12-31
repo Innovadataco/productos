@@ -1,6 +1,7 @@
 /**
  * Canje, renovación y retiro de tokens. El código y el token de renovación sirven una sola vez: se envían
  * una vez, sin señal de cancelación, y ante la duda se dice «incierto» en vez de repetir.
+ * Renovar nunca va en paralelo con la misma autorización: el bloqueo es de quien la guarda.
  */
 import { exigirUrlRetorno } from "./autorizar";
 import {
@@ -38,16 +39,28 @@ type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 // Un año de sobra: un número mayor daría una fecha sin sentido.
 const VIDA_MAXIMA_S = 31_536_000;
 
-async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function intentarRetiro(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
   const cuerpo = new URLSearchParams({ token: token.revelar() });
   for (let numero = 1; ; numero += 1) {
     const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
     // Un 2xx que no se lee también es un retiro hecho.
     if (intento.clase === "ilegible") return true;
-    if (intento.clase === "respuesta" && intento.estado < 300) return true;
+    // `revoked: false` se toma como no retirado; el formato de esa respuesta está por verificar.
+    if (intento.clase === "respuesta" && intento.estado < 300) {
+      return (intento.cuerpo as { revoked?: unknown } | null | undefined)?.revoked !== false;
+    }
     const decision = decidir(intento, numero, d.ahora(), d.azar(), a);
     if (decision.accion === "fallar") return false;
     await d.esperar(decision.esperaMs);
+  }
+}
+
+/** Nunca lanza: un fallo aquí no puede dejar sin intentar el otro token ni tapar el error de quien llama. */
+async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+  try {
+    return await intentarRetiro(app, token, d, a);
+  } catch {
+    return false;
   }
 }
 
@@ -137,6 +150,8 @@ export async function canjear(
     redirect_uri: app.urlRetorno,
   });
   const r = leerRespuesta(await pedirToken(app, cuerpo, "canje", d, a));
+  // Sin ningún token no hay permisos que juzgar ni nada que retirar.
+  if (!r.acceso && !r.renovacion) throw new ErrorXCanjeIncompleto(false);
   const permisos = revisarPermisos(r.scope);
   if (!permisos.valido) throw new ErrorXPermisosIndebidos(await retirarLlegados(app, r, d, a));
   if (!r.acceso || !r.renovacion || !r.vida) {
@@ -160,6 +175,10 @@ export async function renovar(
     const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
     throw new ErrorXPermisosIndebidos(await retirarLlegados(app, vivos, d, a));
   }
-  if (!r.acceso || !r.renovacion || !r.vida) throw new ErrorXResultadoIncierto("renovacion");
+  if (!r.acceso || !r.renovacion || !r.vida) {
+    // Lo llegado no se puede usar: no se deja vivo.
+    await retirarLlegados(app, r, d, a);
+    throw new ErrorXResultadoIncierto("renovacion");
+  }
   return autorizacion(r.acceso, r.renovacion, desde, r.vida, previa.permisos);
 }

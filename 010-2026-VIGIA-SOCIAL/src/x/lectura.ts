@@ -42,14 +42,17 @@ function costoDe(p: PeticionLectura, cuerpo: unknown): number {
   return p.peorCasoMicroUsd;
 }
 
-/** Se libera lo que consta que X no cobró (error o petición que no salió); lo dudoso se da por gastado. */
+/**
+ * Se libera ante un error HTTP o una petición que no salió: se supone que X no los cobra (por verificar).
+ * Lo dudoso se da por gastado.
+ */
 async function cerrar(reserva: Reserva, i: Intento, p: PeticionLectura): Promise<void> {
   if (i.clase === "respuesta" && i.estado < 300) return reserva.confirmar(costoDe(p, i.cuerpo));
   if (i.clase === "respuesta" || i.clase === "no_salio") return reserva.liberar();
   return reserva.confirmar(p.peorCasoMicroUsd);
 }
 
-/** Un intento con su reserva, que siempre queda cerrada. */
+/** Un intento con su reserva. Si el contador falla al cerrarla, queda abierta y cuenta como gastada. */
 async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Intento> {
   exigirSinCancelar(p.senal);
   const reserva = await l.contador.reservar(p.peorCasoMicroUsd);
@@ -68,7 +71,9 @@ async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Int
   return intento;
 }
 
-async function esperar(d: DependenciasX, ms: number, senal?: AbortSignal): Promise<void> {
+/** La única espera del conector: cancelada antes o durante, sale como `ErrorXCancelado`. */
+export async function esperar(d: DependenciasX, ms: number, senal?: AbortSignal): Promise<void> {
+  exigirSinCancelar(senal);
   try {
     await d.esperar(ms, senal);
   } catch (error) {

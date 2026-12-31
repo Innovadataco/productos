@@ -79,6 +79,7 @@ describe("urlRetorno", () => {
     "https://usuario@vigia.example/retorno",
     "https://usuario:clave@vigia.example/retorno",
     "http://usuario@localhost/retorno",
+    "https://:clave@vigia.example/retorno",
   ])("rechaza %s", (url) => {
     expect(preparar(url)).toThrow(ErrorXConfiguracion);
   });

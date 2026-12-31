@@ -33,10 +33,16 @@ function esSinFondos(cuerpo: unknown): boolean {
 // Hasta 10 cifras: un número absurdo daría una fecha inválida.
 const entero = (texto: string | null): number | null => (texto && /^[0-9]{1,10}$/.test(texto) ? Number(texto) : null);
 
-/** Milisegundos que X pide esperar, o `null` si no lo dice bien. Nunca cero: sería una ráfaga. */
-export function esperaPedida(cabeceras: Headers, ahora: Date): number | null {
+/** Nunca cero: sería una ráfaga. */
+function reintentoPedido(cabeceras: Headers): number | null {
   const segundos = entero(cabeceras.get("retry-after"));
-  if (segundos) return segundos * 1000;
+  return segundos ? segundos * 1000 : null;
+}
+
+/** Milisegundos que X pide esperar ante un límite (429), o `null` si no lo dice bien. */
+export function esperaPedida(cabeceras: Headers, ahora: Date): number | null {
+  const reintento = reintentoPedido(cabeceras);
+  if (reintento !== null) return reintento;
   const reinicio = entero(cabeceras.get("x-rate-limit-reset"));
   const faltan = reinicio === null ? 0 : reinicio * 1000 - ahora.getTime();
   return faltan > 0 ? faltan : null;
@@ -66,7 +72,9 @@ export function decidir(i: Intento, numero: number, ahora: Date, azar: number, a
   if (estado === 402 || sinFondos) return fallar(new ErrorXSinCreditos());
   if (estado === 401) return fallar(new ErrorXTokenNoAceptado());
   if (estado === 403) return fallar(new ErrorXSinPermiso());
-  const esperaMs = esperaPedida(cabeceras, ahora) ?? creciente(numero, azar, a);
+  // El reinicio de la cuota habla del límite de llamadas, no de una caída: en 5xx solo vale `retry-after`.
+  const pedida = estado === 429 ? esperaPedida(cabeceras, ahora) : reintentoPedido(cabeceras);
+  const esperaMs = pedida ?? creciente(numero, azar, a);
   if (estado === 429) {
     const limite = (ms: number) => new ErrorXLimite(new Date(ahora.getTime() + ms));
     return reintentarO(limite, esperaMs, numero, a);

@@ -241,7 +241,7 @@ describe("candado de solo lectura en marcha", () => {
       { cuerpo: { data: usuario } },
       { cuerpo: { data: usuario } },
       ...Array.from({ length: 4 }, () => hoja(["1"])),
-    ]);
+    ], { cuentaPropia: { id: "200" } });
     await lecturas.quienEntro(x.lector);
     await lecturas.leerPerfilDe(x.lector, "200");
     await recoger(lecturas.publicacionesPropias(x.lector, "200"));

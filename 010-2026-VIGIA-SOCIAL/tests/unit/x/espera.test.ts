@@ -125,6 +125,14 @@ describe("decidir ante lo demás", () => {
     expect(decidir({ clase: "incierto" }, 15, AHORA, 0.9, ajustes)).toEqual({ accion: "reintentar", esperaMs: 60_000 });
   });
 
+  test.each([30, 900])("en un 5xx x-rate-limit-reset (%i s) no cuenta", (s) => {
+    expect(espera(respuesta(503, { "x-rate-limit-reset": enSegundos(s) }), 1, 0)).toBe(1_000);
+  });
+
+  test("en un 5xx retry-after sí se respeta", () => {
+    expect(espera(respuesta(503, { "retry-after": "7" }))).toBe(7_000);
+  });
+
   test("un 503 que pide esperar demasiado no se espera", () => {
     expect(error(respuesta(503, { "retry-after": "900" }))).toBeInstanceOf(errores.ErrorXNoDisponible);
   });

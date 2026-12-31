@@ -57,6 +57,22 @@ describe("leerConGasto: gasto", () => {
     expect(x.esperas).toEqual([]);
   });
 
+  test.each([301, 302, 307])("un %s libera, se envía una vez y es petición rechazada", async (estado) => {
+    const x = montar([{ estado, cabeceras: { location: "https://otro.example/" } }, bien, bien]);
+    await expect(x.leer()).rejects.toThrow(errores.ErrorXPeticionRechazada);
+    expect(x.resumen()).toEqual(["liberada"]);
+    expect([x.peticiones.length, x.rechazadas, x.esperas]).toEqual([1, [], []]);
+  });
+
+  test("un token que no vale libera la reserva y no envía", async () => {
+    const x = crearXSimulado([bien]);
+    const gasto = crearContador();
+    const lector: Lector = { token: new Secreto("a b"), contador: gasto.contador, dependencias: dependencias(x.fetch).d };
+    const peticion = { ruta: "/2/users/me", consulta: new URLSearchParams(), peorCasoMicroUsd: 1 } as const;
+    await expect(leerConGasto(lector, { ...peticion, costoMicroUsd: () => 1 })).rejects.toThrow(errores.ErrorXConfiguracion);
+    expect([gasto.resumen(), x.peticiones]).toEqual([["liberada"], []]);
+  });
+
   test("el tope de uso libera y no se reintenta", async () => {
     const x = montar([{ estado: 429, cuerpo: { type: "https://api.x.com/2/problems/usage-capped" } }]);
     await expect(x.leer()).rejects.toThrow(errores.ErrorXSinCreditos);
@@ -173,6 +189,14 @@ describe("leerConGasto: reintentos y cancelación", () => {
     const x = montar([{ cuelga: true }], { contador: { alReservar: () => setTimeout(() => control.abort(), 5) } });
     await expect(x.leer({ senal: control.signal })).rejects.toThrow(errores.ErrorXCancelado);
     expect(x.resumen()).toEqual([1_500_000]);
+    expect([x.peticiones.length, x.esperas]).toEqual([1, []]);
+  });
+
+  test("cancelada en vuelo en el último intento: sale como cancelada, no como X caído", async () => {
+    const control = new AbortController();
+    const contador = { alReservar: () => setTimeout(() => control.abort(), 5) };
+    const x = montar([{ cuelga: true }], { contador, ajustes: { intentos: 1 } });
+    await expect(x.leer({ senal: control.signal })).rejects.toThrow(errores.ErrorXCancelado);
   });
 
   test.each([["la espera atiende la señal", true], ["la espera la ignora", false]])(

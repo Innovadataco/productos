@@ -7,6 +7,7 @@ import type { DependenciasX } from "@/x/transporte";
 export type Paso =
   | { readonly estado?: number; readonly cuerpo?: unknown; readonly texto?: string; readonly cabeceras?: Record<string, string> }
   | { readonly corte: string | null }
+  | { readonly causa: unknown }
   | { readonly cuelga: true }
   | { readonly cuerpoSinFin: true; readonly estado?: number };
 
@@ -29,6 +30,7 @@ function conocido(metodo: string, url: URL): boolean {
 }
 
 function responder(paso: Paso): Promise<Response> {
+  if ("causa" in paso) return Promise.reject(new TypeError("fetch failed", { cause: paso.causa }));
   if ("cuelga" in paso) return new Promise<Response>(() => {});
   if ("corte" in paso) {
     const causa = paso.corte === null ? undefined : { code: paso.corte };
@@ -45,7 +47,7 @@ function responder(paso: Paso): Promise<Response> {
 export function crearXSimulado(guion: readonly Paso[]) {
   const peticiones: Peticion[] = [];
   const rechazadas: string[] = [];
-  const fetch = (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
+  const fetch: typeof globalThis.fetch = (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
     const url = new URL(String(entrada));
     const metodo = opciones.method ?? "GET";
     const paso = guion[peticiones.length];
@@ -61,7 +63,13 @@ export function crearXSimulado(guion: readonly Paso[]) {
       redirect: opciones.redirect,
       senal: opciones.signal ?? null,
     });
-    return responder(paso);
+    const respuesta = await responder(paso);
+    const destino = respuesta.headers.get("location");
+    if (respuesta.status < 300 || respuesta.status > 399 || destino === null) return respuesta;
+    // Como el `fetch` real: «manual» entrega el 3xx, «error» falla y la omisión lo sigue con sus cabeceras.
+    if (opciones.redirect === "manual") return respuesta;
+    if (opciones.redirect === "error") throw new TypeError("fetch failed", { cause: new Error("redirect") });
+    return fetch(destino, opciones);
   }) as typeof globalThis.fetch;
   return { fetch, peticiones, rechazadas };
 }

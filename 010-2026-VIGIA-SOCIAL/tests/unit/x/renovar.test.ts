@@ -55,8 +55,6 @@ describe("renovar", () => {
     ["un corte", { corte: "ECONNRESET" }],
     ["un 503", { estado: 503 }],
     ["un 200 ilegible", { texto: CENTINELA }],
-    ["una respuesta sin token de renovación", { cuerpo: respuestaToken({ refresh_token: undefined }) }],
-    ["una respuesta sin token de acceso", { cuerpo: respuestaToken({ access_token: undefined }) }],
   ])("con %s hay un solo envío y el resultado es incierto", async (_nombre, paso) => {
     const x = montar(paso);
     const error = await fallo(renueva(x));
@@ -66,7 +64,39 @@ describe("renovar", () => {
   });
 });
 
+describe("renovar con respuesta incompleta o redirigida", () => {
+  test.each<[Record<string, unknown>, string[]]>([
+    [{ refresh_token: undefined }, ["acceso-nuevo"]],
+    [{ access_token: undefined }, ["renovacion-nueva"]],
+    [{ expires_in: 0 }, ["renovacion-nueva", "acceso-nuevo"]],
+  ])("con %j retira lo llegado y el resultado es incierto", async (cambios, esperados) => {
+    const x = montar({ cuerpo: respuestaToken(cambios) }, revocado, revocado);
+    expect(await fallo(renueva(x))).toBeInstanceOf(errores.ErrorXResultadoIncierto);
+    expect(x.retirados()).toEqual(esperados);
+    expect(x.rechazadas).toEqual([]);
+  });
+
+  test("un 302 no es éxito", async () => {
+    const x = montar({ estado: 302, cabeceras: { location: "https://otro.example/" }, cuerpo: respuestaToken() });
+    expect(await fallo(renueva(x))).toBeInstanceOf(errores.ErrorXPeticionRechazada);
+    expect([x.peticiones.length, x.rechazadas]).toEqual([1, []]);
+  });
+});
+
 describe("retirar", () => {
+  test("si la espera falla, ese token da falso y se sigue con el otro", async () => {
+    const x = montar({ estado: 503 }, revocado);
+    const d = { ...x.d, esperar: async () => Promise.reject(new Error("abortada")) };
+    expect(await retirar(APP, PREVIA, d)).toEqual({ renovacion: false, acceso: true });
+    expect(x.peticiones).toHaveLength(2);
+  });
+
+  test("un 200 que dice revoked: false no es un retiro", async () => {
+    const x = montar({ cuerpo: { revoked: false } }, revocado);
+    expect(await retirar(APP, PREVIA, x.d)).toEqual({ renovacion: false, acceso: true });
+    expect(x.peticiones).toHaveLength(2);
+  });
+
   test("retira la renovación y el acceso", async () => {
     const x = montar(revocado, revocado);
     expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: true });

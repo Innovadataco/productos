@@ -30,7 +30,7 @@ describe("tarifaDe", () => {
   test.each([
     [undefined],
     [{ id: "123", esDuenoDeLaApp: false }],
-    [{ id: "123" } as unknown as typeof DUENO],
+    [{ id: "123" }],
     [{ id: "123", esDuenoDeLaApp: "si" } as unknown as typeof DUENO],
   ])("si no consta que es el dueño, paga la alta: %j", (cuenta) => {
     expect(tarifaDe("/2/users/123/tweets", cuenta, AJUSTES)).toEqual(ALTA);

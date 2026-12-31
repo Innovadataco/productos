@@ -22,13 +22,14 @@ const NOMBRES = Object.keys(LECTORES) as Nombre[];
 
 /** Lee una sola página y devuelve el montaje para mirar qué salió. */
 async function una(nombre: Nombre, o?: OpcionesLectura, m: Montaje = {}) {
-  const x = montarLector([hoja(["1", "2"])], m);
+  const x = montarLector([hoja(["1", "2"])], { cuentaPropia: { id: "7" }, ...m });
   const [pagina] = await recoger(LECTORES[nombre](x.lector, "7", o));
   return { ...x, pagina: pagina! };
 }
 
 async function noSale(nombre: Nombre, id: string, o?: OpcionesLectura) {
-  const x = montarLector([]);
+  // La cuenta coincide: lo que falla es el argumento, no la comprobación de cuenta propia.
+  const x = montarLector([], { cuentaPropia: { id } });
   await expect(LECTORES[nombre](x.lector, id, o).next()).rejects.toThrow(ErrorXConfiguracion);
   expect([x.apuntes, x.peticiones]).toEqual([[], []]);
 }
@@ -137,6 +138,20 @@ describe("lectores de publicaciones: petición", () => {
     for (const nombre of NOMBRES) await noSale(nombre, id, o);
   });
 
+  test.each([
+    ["sin cuenta", undefined],
+    ["con otra cuenta", { id: "8", esDuenoDeLaApp: true }],
+  ])("propias %s: ni reserva ni envío", async (_nombre, cuentaPropia) => {
+    const x = montarLector([], { cuentaPropia });
+    await expect(publicacionesPropias(x.lector, "7").next()).rejects.toThrow(ErrorXConfiguracion);
+    expect([x.apuntes, x.peticiones]).toEqual([[], []]);
+  });
+
+  test("un cursor de 2.048 caracteres vale y uno de 2.049 no", async () => {
+    expect((await una("menciones", { cursor: "c".repeat(2_048) })).rutas()).toHaveLength(1);
+    for (const nombre of NOMBRES) await noSale(nombre, "7", { cursor: "c".repeat(2_049) });
+  });
+
   test.each(NOMBRES)("%s: crear el lector no reserva ni envía", (nombre) => {
     const x = montarLector([]);
     LECTORES[nombre](x.lector, "7");
@@ -186,6 +201,13 @@ describe("lectores de publicaciones: gasto", () => {
     expect(x.apuntes[0]?.peorCaso).toBe(peorCaso);
   });
 
+  test("sin conAutor el autor es nulo aunque X mande usuarios, y se cobran", async () => {
+    const x = montarLector([hoja(["1"], undefined, { includes: { users: [usuario] } })]);
+    const [pagina] = await recoger(menciones(x.lector, "7"));
+    expect(pagina?.publicaciones[0]?.autor).toBeNull();
+    expect(x.resumen()).toEqual([5_000 + 10_000]);
+  });
+
   test("cobra lo recibido en crudo, aunque se descarte", async () => {
     const cuerpo = { data: [{ id: "roto" }, { id: "1" }], includes: { users: [usuario] }, meta: {} };
     const x = montarLector([{ cuerpo }]);
@@ -198,5 +220,13 @@ describe("lectores de publicaciones: gasto", () => {
     const x = montarLector([hoja(["1", "2", "3", "4", "5", "6"])]);
     await recoger(menciones(x.lector, "7", { porPagina: 5 }));
     expect(x.apuntes).toEqual([{ peorCaso: 25_000, estado: "confirmada", costo: 30_000 }]);
+  });
+});
+
+describe("quienEntro con los ajustes de quien llama", () => {
+  test("usa la tarifa de usuario cambiada para reservar y cobrar", async () => {
+    const x = montarLector([{ cuerpo: { data: usuario } }], { ajustes: { tarifaUsuarioMicroUsd: 7 } });
+    await quienEntro(x.lector);
+    expect(x.apuntes).toEqual([{ peorCaso: 7, estado: "confirmada", costo: 7 }]);
   });
 });

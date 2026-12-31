@@ -32,7 +32,8 @@ describe("paginación", () => {
   });
 
   test("entrega descartadas y errores parciales", async () => {
-    const x = montarLector([hoja(["1", "mal"], undefined, { errors: [{}, {}] })]);
+    const paso = hoja(["1", "mal"], undefined, { errors: [{}, {}] });
+    const x = montarLector([paso], { cuentaPropia: { id: "7" } });
     const [pagina] = await recoger(publicacionesPropias(x.lector, "7"));
     expect(pagina).toMatchObject({ descartadas: 1, erroresParciales: 2 });
   });
