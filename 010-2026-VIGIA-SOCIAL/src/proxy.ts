@@ -1,6 +1,7 @@
 /**
- * Pone la política de contenido, con un nonce nuevo por pedido. Va en el pedido que sigue a Next, de donde este toma
- * el nonce para sus guiones, y en la respuesta. Lo que traiga quien pide se descarta. No lee el cuerpo.
+ * Pone la política de contenido, con un nonce nuevo por pedido. Va en la respuesta y en el pedido que sigue a Next.
+ * Next toma el nonce de sus guiones de la cabecera del pedido, que esta versión pisa además con la de la respuesta: la
+ * que manda es la de la respuesta, y ninguna de las dos puede salir de lo que traiga quien pide.
  */
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";

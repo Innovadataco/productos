@@ -217,6 +217,7 @@ npm run db:preparar
 - **El tiempo de respuesta de la entrada no es constante.**
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
+- **Un envío lento espera en Next, no en la ruta:** al haber proxy, Next recibe el cuerpo entero antes de pasarlo, aunque guarde solo 64 KB. Frenarlo le toca al proxy de la red.
 - **La página de error general de Next se ve sin estilos y su botón no responde:** es estática y no recibe nonce.
 - **No se despliega sin el PR 1c.**
 

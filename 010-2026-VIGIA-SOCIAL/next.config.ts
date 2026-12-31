@@ -48,8 +48,13 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `next dev` no escribe instrucciones para agentes de IA en AGENTS.md (ese archivo tiene dueño).
   agentRules: false,
-  // Sin caché en disco de Turbopack en `next dev`: puede recargar sin fin (https://github.com/vercel/next.js/issues/100267).
-  experimental: { turbopackFileSystemCacheForDev: false },
+  experimental: {
+    // Sin caché en disco de Turbopack en `next dev`: puede recargar sin fin (https://github.com/vercel/next.js/issues/100267).
+    turbopackFileSystemCacheForDev: false,
+    // Por haber proxy, Next guarda en memoria el cuerpo de cada pedido antes de pasarlo a la ruta, hasta 10 MB si no se
+    // le dice otra cosa. Del trozo que pasa del tope en adelante lo descarta: a la ruta le puede llegar un cuerpo corto.
+    proxyClientMaxBodySize: "64kb",
+  },
   async headers() {
     return [{ source: "/:path*", headers: CABECERAS_DE_SEGURIDAD }];
   },
