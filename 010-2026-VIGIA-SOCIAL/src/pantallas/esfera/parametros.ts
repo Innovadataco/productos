@@ -8,6 +8,8 @@ export const ANGULO_DORADO = 2.399963;
 /** Promedio entre cuadros a partir del cual (estrictamente) se baja de partículas. */
 export const LIMITE_CUADRO_MS = 20;
 export const CUADROS_PROMEDIO = 30;
+/** Tandas lentas seguidas que hacen falta para bajar de partículas. */
+export const TANDAS_LENTAS = 2;
 export const MUESTRA_MAXIMA_MS = 100;
 export const DT_MAXIMO_S = 0.05;
 /** Ritmo en que se calibraron los suavizados del boceto. */
@@ -15,6 +17,27 @@ export const CUADROS_POR_SEGUNDO = 60;
 
 export const S_CALMA = 0;
 export const S_ALERTA = 0.85;
+export const S_ORIENTA = 0.3;
+export const S_TROPIEZO = 0.55;
+/**
+ * «Liso»: la esfera de «orienta» y «tropiezo» como la dibuja BOCETO-4-ENTRADA. Sin puntas ni perspectiva, con un
+ * rizo leve, menos puntos, más pequeños y tenues. Medidas en píxeles CSS, como en el boceto.
+ */
+export const SUAVIZADO_LISO = 0.1;
+export const LISO_PARTICULAS = 1600;
+export const LISO_RIZO_BASE = 0.05;
+export const LISO_RIZO_POR_S = 0.12;
+export const LISO_RIZO_FRECUENCIA = 1.6;
+export const LISO_RIZO_FRECUENCIA_POR_S = 2;
+export const LISO_LADO_BASE = 0.7;
+export const LISO_LADO_POR_CERCANIA = 1.3;
+export const LISO_OPACIDAD_BASE = 0.18;
+export const LISO_OPACIDAD_POR_CERCANIA = 0.82;
+/** Escalones de color entre la paleta de siempre y la del boceto. */
+export const LISO_PASOS = 9;
+/** Recogida del todo, el radio de los puntos se encoge en esta fracción. */
+export const RECOGIDA_RADIO = 0.28;
+export const SUAVIZADO_RECOGIDA = 0.06;
 export const SUAVIZADO_S = 0.045;
 export const SUAVIZADO_FORMA = 0.05;
 export const DECAIMIENTO_HABLA = 0.965;

@@ -19,7 +19,14 @@ export function crearEntornoNavegador(lienzo: HTMLCanvasElement): EntornoEsfera 
     window.addEventListener("resize", fn);
     document.addEventListener("visibilitychange", fn);
     movimiento.addEventListener("change", fn);
+    // El contexto restaurado vuelve en blanco y sin escala: con ancho 0 el motor lo mide y dibuja de nuevo.
+    const restaurar = () => {
+      lienzo.width = 0;
+      fn();
+    };
+    lienzo.addEventListener("contextrestored", restaurar);
     return () => {
+      lienzo.removeEventListener("contextrestored", restaurar);
       tamano.disconnect();
       interseccion.disconnect();
       window.removeEventListener("resize", fn);

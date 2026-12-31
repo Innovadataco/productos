@@ -4,16 +4,16 @@ import { useEffect, useRef } from "react";
 import { crearEntornoNavegador } from "./entorno-navegador";
 import estilos from "./esfera.module.css";
 import { montarEsfera } from "./motor";
-import type { EstadoEsfera, MotorEsfera } from "./tipos";
+import type { AspectoEsfera, EstadoEsfera, MotorEsfera } from "./tipos";
 
-interface Props {
+interface Props extends AspectoEsfera {
   readonly estado: EstadoEsfera;
   /** Sin animación: un cuadro fijo, que sigue reflejando el estado. No anula «reducir movimiento». */
   readonly quieta?: boolean;
 }
 
 /** El lienzo es decorativo (`aria-hidden`): el estado en texto lo da la pantalla que lo usa. */
-export function Esfera({ estado, quieta = false }: Props) {
+export function Esfera({ estado, tono, recogida, quieta = false }: Props) {
   const lienzo = useRef<HTMLCanvasElement>(null);
   const motor = useRef<MotorEsfera | null>(null);
   const quietaActual = useRef(quieta);
@@ -37,8 +37,8 @@ export function Esfera({ estado, quieta = false }: Props) {
   }, []);
 
   useEffect(() => {
-    motor.current?.cambiar(estado);
-  }, [estado]);
+    motor.current?.cambiar(estado, { tono, recogida });
+  }, [estado, tono, recogida]);
 
   return <canvas ref={lienzo} aria-hidden="true" className={estilos.lienzo} />;
 }

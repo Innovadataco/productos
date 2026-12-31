@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, StrictMode } from "react";
+import { act, Activity, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Esfera } from "@/pantallas/esfera/Esfera";
@@ -171,5 +171,77 @@ describe("montaje de la esfera", () => {
 
     expect(cuadros.size).toBe(1);
     expect(getContext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("montaje: pruebas aplazadas", () => {
+  /** La esfera dentro de `Activity`, que desmonta sus efectos al ocultar y los vuelve a montar al mostrar. */
+  function pintarOculta(mode: "visible" | "hidden", quieta: boolean) {
+    if (!raiz) raiz = createRoot(document.body.appendChild(document.createElement("div")));
+    const esfera = createElement(Esfera, { estado: "calma", quieta });
+    act(() => raiz?.render(createElement(Activity, { mode, children: esfera })));
+  }
+
+  test.each([
+    [false, true, 0],
+    [true, false, 1],
+  ])("si `quieta` pasa de %s a %s estando oculta, al volver manda el valor nuevo", (antes, despues, enCurso) => {
+    pintarOculta("visible", antes);
+    pintarOculta("hidden", antes);
+    pintarOculta("hidden", despues);
+
+    pintarOculta("visible", despues);
+
+    expect(cuadros.size).toBe(enCurso);
+  });
+
+  test("con StrictMode de verdad se monta dos veces y se suelta una", () => {
+    const creados = vi.spyOn(Observador.prototype, "observe");
+    const soltados = vi.spyOn(Observador.prototype, "disconnect");
+
+    pintarEn("calma", true);
+
+    // Dos observadores por montaje (tamaño e intersección).
+    expect(getContext).toHaveBeenCalledTimes(2);
+    expect(creados).toHaveBeenCalledTimes(4);
+    expect(soltados).toHaveBeenCalledTimes(2);
+    expect(observando.size).toBe(2);
+  });
+
+  const avisar = (evento: string) => {
+    for (const [tipo, fn] of oyentes) if (tipo === evento) (fn as () => void)();
+  };
+
+  test.each([false, true])("si solo cambia el alto de la ventana se redibuja con la medida nueva (quieta: %s)", (quieta) => {
+    pintarEn("calma", false, quieta);
+    lienzo.limpiar();
+
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500);
+    act(() => avisar("resize"));
+
+    expect(document.querySelector("canvas")?.height).toBeGreaterThan(0);
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(lienzo.degradados[0].argumentos[1]).toBeCloseTo(500 * 0.285, 8);
+  });
+
+  test("al restaurarse el contexto 2D vuelve a escalar y a dibujar, también quieta", () => {
+    pintarEn("calma", false, true);
+    lienzo.limpiar();
+    lienzo.transformaciones.length = 0;
+
+    act(() => void document.querySelector("canvas")!.dispatchEvent(new Event("contextrestored")));
+
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(lienzo.transformaciones).toHaveLength(1);
+  });
+
+  test("al desmontar deja de escuchar la restauración", () => {
+    pintarEn("calma", false, true);
+    const canvas = document.querySelector("canvas")!;
+    const quitado = vi.spyOn(canvas, "removeEventListener");
+
+    desmontar();
+
+    expect(quitado.mock.calls.map(([tipo]) => tipo)).toContain("contextrestored");
   });
 });

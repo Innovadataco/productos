@@ -18,7 +18,8 @@ const ANCHOS = [
 ] as const;
 /** Fondo y halo: los dos `fillRect` de cada cuadro que no son partículas. */
 const RECTANGULOS_DE_FONDO = 2;
-const CUADROS_PARA_DECIDIR = 45;
+/** Dos tandas lentas de 30 cuadros, y margen. */
+const CUADROS_PARA_DECIDIR = 75;
 const LADO_MINIMO = 44;
 
 interface Medida {

@@ -3,11 +3,21 @@ import {
   CAMARA,
   LADO_BASE,
   LADO_POR_ESCALA,
+  LISO_LADO_BASE,
+  LISO_LADO_POR_CERCANIA,
+  LISO_OPACIDAD_BASE,
+  LISO_OPACIDAD_POR_CERCANIA,
+  LISO_PARTICULAS,
+  LISO_RIZO_BASE,
+  LISO_RIZO_FRECUENCIA,
+  LISO_RIZO_FRECUENCIA_POR_S,
+  LISO_RIZO_POR_S,
   OPACIDAD_BASE,
   OPACIDAD_MINIMA,
   PERSPECTIVA,
   PROFUNDIDAD_MAXIMA,
   RADIO_REFERENCIA,
+  RECOGIDA_RADIO,
   TONOS,
 } from "./parametros";
 import type { Forma, Medidas, Nube, Puntos } from "./tipos";
@@ -34,29 +44,63 @@ function relieve(x: number, y: number, z: number, { s, habla, t }: Forma): numbe
   return ondas * amplitud + punta * punta * s * 1.5;
 }
 
+const mezclar = (desde: number, hasta: number, peso: number): number => desde + (hasta - desde) * peso;
+
+/** El rizo leve del boceto, desfasado punto a punto: sin puntas. */
+function rizo(x: number, y: number, matiz: number, { s, habla, t }: Forma): number {
+  const amplitud = LISO_RIZO_BASE + s * LISO_RIZO_POR_S + habla * 0.07;
+  const ritmo = LISO_RIZO_FRECUENCIA + s * LISO_RIZO_FRECUENCIA_POR_S;
+  return amplitud * Math.sin(t * ritmo + x * 4 + y * 5 + matiz * 3);
+}
+
+/** Tamaño, opacidad y color del punto `k`, entre los de siempre y los del boceto según `liso`. */
+function vestir(destino: Puntos, k: number, datos: Vestido): void {
+  const { profundidad, escala, proporcion, liso, matiz, n } = datos;
+  const cercania = Math.max(0, Math.min(1, (profundidad + 1) / 2));
+  const lado = (LADO_BASE + escala * LADO_POR_ESCALA) * proporcion;
+  const opacidad = Math.max(OPACIDAD_MINIMA, Math.min(1, OPACIDAD_BASE + profundidad * OPACIDAD_BASE));
+  const tono = mezclar(matiz * 5 + n * 6, matiz * TONOS, liso);
+  destino.lado[k] = mezclar(lado, LISO_LADO_BASE + cercania * LISO_LADO_POR_CERCANIA, liso);
+  destino.opacidad[k] = mezclar(opacidad, LISO_OPACIDAD_BASE + cercania * LISO_OPACIDAD_POR_CERCANIA, liso);
+  destino.tono[k] = Math.max(0, Math.min(TONOS - 1, Math.trunc(tono)));
+}
+
+interface Vestido {
+  readonly profundidad: number;
+  readonly escala: number;
+  /** Radio de la esfera frente al de referencia. */
+  readonly proporcion: number;
+  readonly liso: number;
+  readonly matiz: number;
+  readonly n: number;
+}
+
 export function calcularPuntos(nube: Nube, forma: Forma, medidas: Medidas, limite: number, destino: Puntos): void {
   const { base, dispersion, matiz } = nube;
   const { radio, cx, cy } = medidas;
   const suelta = 1 - forma.forma;
+  const liso = forma.liso ?? 0;
+  const recogida = forma.recogida ?? 0;
+  const radioPuntos = radio * (1 - RECOGIDA_RADIO * recogida);
   const coseno = Math.cos(forma.giro);
   const seno = Math.sin(forma.giro);
-  const total = Math.min(limite, nube.cantidad);
+  // Lisa se dibujan menos puntos; cualquier prefijo de la nube cubre la esfera.
+  const cuantos = Math.round(mezclar(nube.cantidad, Math.min(nube.cantidad, LISO_PARTICULAS), liso));
+  const total = Math.min(limite, cuantos);
   let escritos = 0;
   for (let i = 0; i < total; i += 1) {
     const j = 3 * i;
-    const n = relieve(base[j], base[j + 1], base[j + 2], forma);
+    const puntas = relieve(base[j], base[j + 1], base[j + 2], forma);
+    const n = (liso > 0 ? mezclar(puntas, rizo(base[j], base[j + 1], matiz[i], forma), liso) : puntas) * (1 - recogida);
     const x = base[j] * (1 + n) + dispersion[j] * suelta;
     const y = base[j + 1] * (1 + n) + dispersion[j + 1] * suelta;
     const z = base[j + 2] * (1 + n) + dispersion[j + 2] * suelta;
     const profundidad = z * coseno - x * seno;
     if (profundidad > PROFUNDIDAD_MAXIMA) continue;
-    const escala = CAMARA / (CAMARA - profundidad * PERSPECTIVA);
-    const opacidad = OPACIDAD_BASE + profundidad * OPACIDAD_BASE;
-    destino.u[escritos] = cx + (x * coseno + z * seno) * radio * escala;
-    destino.v[escritos] = cy + y * radio * escala;
-    destino.lado[escritos] = (LADO_BASE + escala * LADO_POR_ESCALA) * (radio / RADIO_REFERENCIA);
-    destino.opacidad[escritos] = Math.max(OPACIDAD_MINIMA, Math.min(1, opacidad));
-    destino.tono[escritos] = Math.max(0, Math.min(TONOS - 1, Math.trunc(matiz[i] * 5 + n * 6)));
+    const escala = CAMARA / (CAMARA - profundidad * PERSPECTIVA * (1 - liso));
+    destino.u[escritos] = cx + (x * coseno + z * seno) * radioPuntos * escala;
+    destino.v[escritos] = cy + y * radioPuntos * escala;
+    vestir(destino, escritos, { profundidad, escala, proporcion: radio / RADIO_REFERENCIA, liso, matiz: matiz[i], n });
     escritos += 1;
   }
   destino.cantidad = escritos;
