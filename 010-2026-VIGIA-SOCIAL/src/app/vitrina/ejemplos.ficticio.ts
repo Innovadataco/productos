@@ -53,15 +53,19 @@ function datos({ mensaje, horas, lectura, pendientes }: Base): DatosAhora {
   };
 }
 
+const TEMA_AGUA = { id: "tema:corte-de-agua", texto: "¿Qué tanto critican por el corte de agua?" } as const;
+const TEMA_PUENTE = { id: "tema:obra-del-puente", texto: "¿Qué tanto critican por la obra del puente?" } as const;
+const HORA_PICO = { id: "hora-pico", texto: "¿A qué hora hablaron más?" } as const;
+const PENDIENTES = { id: "pendientes", texto: "¿Qué le falta por leer?" } as const;
+
+const TRANQUILO = "Va tranquilo: 5 menciones en la última hora y ninguna en contra.";
+
 export const DATOS_CALMA: DatosAhora = datos({
   mensaje: {
     id: "m-calma",
-    texto: "La tarde va tranquila: 5 menciones sobre la feria del libro y ninguna en contra.",
+    texto: TRANQUILO,
     nivel: "calma",
-    opciones: [
-      { id: "o-feria", texto: "¿Qué dicen de la feria?" },
-      { id: "o-semana", texto: "¿Cómo va mi semana?" },
-    ],
+    opciones: [HORA_PICO],
   },
   horas: dia("15:20", { 9: [4, 0], 15: [5, 0] }),
 });
@@ -69,15 +73,12 @@ export const DATOS_CALMA: DatosAhora = datos({
 export const DATOS_ALERTA: DatosAhora = datos({
   mensaje: {
     id: "m-alerta",
-    texto: "Subieron las críticas por el corte de agua: 17 en la última hora. Conviene responder hoy.",
+    texto: "Subieron las críticas por el corte de agua: 17 cuentas en contra en la última hora.",
     nivel: "alerta",
-    opciones: [
-      { id: "o-piden", texto: "¿Qué están pidiendo?" },
-      { id: "o-digo", texto: "¿Qué puedo decir?" },
-      { id: "o-pasa", texto: "¿Desde cuándo pasa?" },
-    ],
+    opciones: [TEMA_AGUA, HORA_PICO, PENDIENTES],
   },
   horas: dia("9:10", { 8: [3, 0], 9: [21, 17] }, { alerta: [9] }),
+  pendientes: { porRevisar: 2 },
 });
 
 const PREGUNTA: PreguntaAhora = { origen: "escrita", texto: "¿Qué le respondo a @cuenta_ejemplo?" };
@@ -108,12 +109,6 @@ export const ESCENARIOS: Readonly<Record<NombreEscenario, EstadoAhora>> = {
   "error-actualizar": { tipo: "error", operacion: "cargar", datos: DATOS_ALERTA },
 };
 
-const TEMA_AGUA = { id: "tema:corte-de-agua", texto: "¿Qué tanto critican por el corte de agua?" } as const;
-const TEMA_PUENTE = { id: "tema:obra-del-puente", texto: "¿Qué tanto critican por la obra del puente?" } as const;
-const HORA_PICO = { id: "hora-pico", texto: "¿A qué hora hablaron más?" } as const;
-const PENDIENTES = { id: "pendientes", texto: "¿Qué le falta por leer?" } as const;
-
-const TRANQUILO = "Va tranquilo: 5 menciones en la última hora y ninguna en contra.";
 const TARDE_TRANQUILA = dia("15:20", { 9: [4, 0], 15: [5, 0] });
 
 const listo = (base: Base): EstadoAhora => ({ tipo: "listo", datos: datos(base) });
@@ -131,7 +126,7 @@ const RESPONDIDA = {
   },
 } as const;
 
-/** Los casos del contrato que no están arriba. La pantalla aún no muestra su lectura, pendientes ni respuesta. */
+/** Los casos del contrato que no están arriba. */
 export const NOMBRES_CASO = [
   "alerta-sin-subir",
   "gravedad-alta",
@@ -276,3 +271,8 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
   respuesta: { tipo: "listo", ...RESPONDIDA },
   "recarga-fallida-con-respuesta": { tipo: "error", operacion: "cargar", ...RESPONDIDA },
 };
+
+/** Todo lo que la vitrina sabe mostrar. */
+export type NombreVitrina = NombreEscenario | NombreCaso;
+export const NOMBRES_VITRINA: readonly NombreVitrina[] = [...NOMBRES_ESCENARIO, ...NOMBRES_CASO];
+export const VITRINA: Readonly<Record<NombreVitrina, EstadoAhora>> = { ...ESCENARIOS, ...CASOS_DEL_CONTRATO };

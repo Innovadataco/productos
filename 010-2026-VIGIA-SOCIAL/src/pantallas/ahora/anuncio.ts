@@ -20,18 +20,20 @@ export function useAnuncio(estado: EstadoAhora, vista: Vista) {
   const actualizando = estado.tipo === "cargando" && estado.datos !== undefined;
   // Mientras actualiza, lo que hay que decir sigue siendo el mensaje.
   const actual = anunciar(actualizando ? { ...vista, aviso: null } : vista);
-  const [memoria, setMemoria] = useState({ estado, sabido: actual, frase: vista.frase, pedido: false, texto: "" });
+  const [memoria, setMemoria] = useState({ estado, sabido: actual, frase: vista.frase, respuesta: vista.respuesta?.id, pedido: false, texto: "" });
   if (memoria.estado !== estado) {
     const { frase } = vista;
+    const respuesta = vista.respuesta?.id;
+    const contesta = respuesta !== undefined && respuesta !== memoria.respuesta;
     const nueva = frase !== memoria.frase;
     const siguiente = { estado, pedido: false };
     if (actualizando) {
       setMemoria({ ...memoria, ...siguiente, texto: memoria.pedido ? anunciar(vista) : memoria.texto });
-    } else if (actual === memoria.sabido && !nueva) {
+    } else if (actual === memoria.sabido && !nueva && !contesta) {
       setMemoria({ ...memoria, ...siguiente });
     } else {
-      const texto = nueva && vista.aviso ? conFraseNueva(vista) : actual;
-      setMemoria({ ...siguiente, sabido: actual, frase, texto });
+      const texto = nueva && !contesta && (vista.aviso || respuesta) ? conFraseNueva(vista) : actual;
+      setMemoria({ ...siguiente, sabido: actual, frase, respuesta: respuesta ?? memoria.respuesta, texto });
     }
   }
 

@@ -1,18 +1,25 @@
 "use client";
 
-/** Simula al servidor para ver la pantalla: piensa un momento y contesta con un mensaje inventado y nuevo. */
+/** Simula al servidor para ver la pantalla: piensa un momento y contesta con una respuesta inventada y nueva. */
 import { useEffect, useRef, useState } from "react";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
 import type { DatosAhora, EstadoAhora, PreguntaAhora } from "@/pantallas/contrato/ahora";
-import { DATOS_ALERTA, DATOS_CALMA, ESCENARIOS, type NombreEscenario } from "./ejemplos.ficticio";
+import { DATOS_ALERTA, DATOS_CALMA, type NombreVitrina, VITRINA } from "./ejemplos.ficticio";
+import { responder } from "./respuestas.ficticio";
 
 export const RETRASO_RESPUESTA_MS = 1500;
 /** Se lanza en `window` para ver llegar una alerta sin recargar la página, que olvidaría la pausa. */
 const EVENTO_LLEGA_ALERTA = "vitrina:llega-alerta";
 
-function respuesta(datos: DatosAhora, numero: number): EstadoAhora {
-  const texto = `Respuesta de muestra ${numero}: piden la fecha de la reparación. Conviene publicarla hoy.`;
-  return { tipo: "listo", datos: { ...datos, mensaje: { ...datos.mensaje, id: `m-respuesta-${numero}`, texto } } };
+function conRespuesta(datos: DatosAhora, pregunta: PreguntaAhora, numero: number): EstadoAhora {
+  const calculada = datos.horas[datos.horas.length - 1]!;
+  const respuesta = {
+    id: `r-${numero}`,
+    pregunta,
+    texto: responder(datos, pregunta),
+    calculada: { iso: "2027-01-15T20:21:00Z", etiqueta: calculada.etiqueta },
+  };
+  return { tipo: "listo", datos, respuesta };
 }
 
 const datosDe = (estado: EstadoAhora) => ("datos" in estado ? estado.datos : undefined);
@@ -21,8 +28,8 @@ const datosDe = (estado: EstadoAhora) => ("datos" in estado ? estado.datos : und
 const conPregunta = (estado: EstadoAhora) =>
   estado.tipo === "pensando" || (estado.tipo === "error" && estado.operacion === "preguntar");
 
-function useSimulacion(inicial: NombreEscenario) {
-  const [estado, setEstado] = useState<EstadoAhora>(ESCENARIOS[inicial]);
+function useSimulacion(inicial: NombreVitrina) {
+  const [estado, setEstado] = useState<EstadoAhora>(VITRINA[inicial]);
   const pendiente = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const respuestas = useRef(0);
 
@@ -40,13 +47,16 @@ function useSimulacion(inicial: NombreEscenario) {
     return () => window.removeEventListener(EVENTO_LLEGA_ALERTA, llegar);
   }, []);
 
-  /** La respuesta se arma al llegar, con los datos vigentes. */
-  const contestarLuego = () => {
+  /** La respuesta se arma al llegar, con los datos vigentes. Sin pregunta, solo vuelven los datos. */
+  const contestarLuego = (pregunta?: PreguntaAhora) => {
     clearTimeout(pendiente.current);
     pendiente.current = setTimeout(() => {
       respuestas.current += 1;
       const numero = respuestas.current;
-      setEstado((actual) => respuesta(datosDe(actual) ?? DATOS_CALMA, numero));
+      setEstado((actual) => {
+        const vigentes = datosDe(actual) ?? DATOS_CALMA;
+        return pregunta ? conRespuesta(vigentes, pregunta, numero) : { tipo: "listo", datos: vigentes };
+      });
     }, RETRASO_RESPUESTA_MS);
   };
 
@@ -55,7 +65,7 @@ function useSimulacion(inicial: NombreEscenario) {
   const preguntar = (pregunta: PreguntaAhora) => {
     if (!datos) return;
     setEstado({ tipo: "pensando", pregunta, datos });
-    contestarLuego();
+    contestarLuego(pregunta);
   };
 
   const reintentar = () => {
@@ -68,12 +78,18 @@ function useSimulacion(inicial: NombreEscenario) {
   return { estado, preguntar, reintentar };
 }
 
-export function VitrinaAhora({ inicial }: { readonly inicial: NombreEscenario }) {
+interface Props {
+  readonly inicial: NombreVitrina;
+  readonly campoLibre?: boolean;
+}
+
+export function VitrinaAhora({ inicial, campoLibre }: Props) {
   const { estado, preguntar, reintentar } = useSimulacion(inicial);
   // Con una sola parte no hay barra: nada que cambiar.
   return (
     <PantallaAhora
       estado={estado}
+      campoLibre={campoLibre}
       onPreguntar={preguntar}
       onReintentar={reintentar}
       onCambiarParte={() => undefined}

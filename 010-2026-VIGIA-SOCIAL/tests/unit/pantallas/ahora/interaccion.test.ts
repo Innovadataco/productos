@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DATOS_ALERTA, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
+import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
 import { BarraDePartes } from "@/pantallas/ahora/BarraDePartes";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
 import type { EstadoAhora } from "@/pantallas/contrato/ahora";
@@ -53,10 +53,10 @@ describe("elegir una opción", () => {
   test("pregunta una vez con su id y pasa el foco a lo que dice el agente", () => {
     mostrar(ESCENARIOS.alerta);
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(acciones.onPreguntar.mock.calls).toEqual([
-      [{ origen: "opcion", opcionId: "o-digo", texto: "¿Qué puedo decir?" }],
+      [{ origen: "opcion", opcionId: "hora-pico", texto: "¿A qué hora hablaron más?" }],
     ]);
     expect(document.activeElement).toBe(bloqueDelMensaje());
   });
@@ -101,7 +101,7 @@ describe("mientras piensa", () => {
   test("una opción tocada no vuelve a preguntar", () => {
     mostrar(ESCENARIOS.pensando);
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(acciones.onPreguntar).not.toHaveBeenCalled();
   });
@@ -311,10 +311,10 @@ describe("el candado se suelta por identidad del objeto `estado`", () => {
   test("repintar con el mismo objeto no lo suelta", () => {
     const estado = structuredClone(ESCENARIOS.alerta);
     mostrar(estado);
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     mostrar(estado);
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(acciones.onPreguntar).toHaveBeenCalledTimes(1);
   });
@@ -351,9 +351,9 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
   test("dos toques en una opción preguntan una vez, y otra opción tampoco entra", () => {
     mostrar(ESCENARIOS.alerta);
 
-    tocar("¿Qué puedo decir?");
-    tocar("¿Qué puedo decir?");
-    tocar("¿Desde cuándo pasa?");
+    tocar("¿A qué hora hablaron más?");
+    tocar("¿A qué hora hablaron más?");
+    tocar("¿Qué le falta por leer?");
 
     expect(veces()).toBe(1);
   });
@@ -383,18 +383,18 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
     mostrar(ESCENARIOS.alerta);
     tocar("Enviar");
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(veces()).toBe(1);
   });
 
   test("se suelta al cambiar el estado, aunque después vuelva el mismo de antes", () => {
     mostrar(ESCENARIOS.alerta);
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
     mostrar(ESCENARIOS.pensando);
     mostrar(ESCENARIOS.alerta);
 
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
 
     expect(veces()).toBe(2);
   });
@@ -402,7 +402,7 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
 
 describe("si la acción lanza en el acto", () => {
   test.each([
-    ["una opción", "alerta", () => tocar("¿Qué puedo decir?"), acciones.onPreguntar],
+    ["una opción", "alerta", () => tocar("¿A qué hora hablaron más?"), acciones.onPreguntar],
     ["«Intentar otra vez»", "error-pregunta", () => tocar("Intentar otra vez"), acciones.onReintentar],
     ["«Enviar»", "alerta", () => (escribir("¿Sigue?"), tocar("Enviar")), acciones.onPreguntar],
   ] as const)("con %s suelta el candado y el error sigue saliendo", (_nombre, desde, hacer, accion) => {
@@ -481,5 +481,39 @@ describe("barra de partes", () => {
     tocar("Parte uno");
 
     expect(onCambiar.mock.calls).toEqual([["uno"]]);
+  });
+});
+
+describe("la respuesta, para quien usa lector de pantalla", () => {
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+  const conRespuesta = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
+  const TEXTO = "En calma. Entre las 9:00 y las 10:00: 21 menciones, 17 en contra.";
+
+  test("se oye al llegar, y no se repite al actualizar de fondo", () => {
+    mostrar({ tipo: "listo", datos: conRespuesta.datos });
+    mostrar(conRespuesta);
+    expect(region()).toBe(TEXTO);
+
+    mostrar({ ...conRespuesta, tipo: "cargando" });
+    mostrar({ ...conRespuesta });
+
+    expect(region()).toBe(TEXTO);
+  });
+
+  test("la misma respuesta a otra pregunta sí es nueva", () => {
+    mostrar(conRespuesta);
+    expect(region()).toBe("");
+
+    mostrar({ ...conRespuesta, respuesta: { ...conRespuesta.respuesta!, id: "r-otra" } });
+
+    expect(region()).toBe(TEXTO);
+  });
+
+  test("una alerta que llega con la respuesta a la vista se oye", () => {
+    mostrar(conRespuesta);
+
+    mostrar({ ...conRespuesta, datos: DATOS_ALERTA });
+
+    expect(region()).toContain(DATOS_ALERTA.mensaje.texto);
   });
 });

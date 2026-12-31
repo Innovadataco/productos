@@ -28,7 +28,9 @@ afterEach(() => {
 
 const abrir = (inicial: NombreEscenario) => act(() => raiz.render(createElement(VitrinaAhora, { inicial })));
 const dice = () => contenedor.querySelector("[data-dice]")!.textContent;
-const frase = () => contenedor.querySelector('[data-dice] p:nth-of-type(2)');
+const respuesta = () => contenedor.querySelector("[data-respuesta]");
+const PICO_ALERTA = "Entre las 9:00 y las 9:10: 21 menciones, 17 en contra.";
+const PICO_CALMA = "Entre las 15:00 y las 15:20: 5 menciones, ninguna en contra.";
 const esperar = (ms = RETRASO_RESPUESTA_MS) => act(() => void vi.advanceTimersByTime(ms));
 
 function tocar(nombre: string) {
@@ -37,33 +39,31 @@ function tocar(nombre: string) {
 }
 
 describe("vitrina de «Ahora»", () => {
-  test("al preguntar piensa y después contesta con un mensaje nuevo", () => {
+  test("al preguntar piensa y después contesta, y la frase sigue", () => {
     abrir("alerta");
-    const anterior = frase();
-
-    tocar("¿Qué puedo decir?");
-    expect(dice()).toContain("Estoy revisando su pregunta.«¿Qué puedo decir?»");
+    tocar("¿A qué hora hablaron más?");
+    expect(dice()).toContain("Estoy revisando su pregunta.«¿A qué hora hablaron más?»");
     esperar(RETRASO_RESPUESTA_MS - 1);
     expect(dice()).toContain("Estoy revisando su pregunta.");
     esperar(1);
 
     expect(dice()).toContain("En alerta");
-    expect(dice()).toContain("Respuesta de muestra 1");
+    expect(respuesta()?.textContent).toBe(`«¿A qué hora hablaron más?»${PICO_ALERTA}`);
+    expect(dice()).toContain(DATOS_ALERTA.mensaje.texto);
     expect(dice()).not.toContain("Estoy revisando");
-    expect(frase()).not.toBe(anterior);
   });
 
-  test("cada respuesta es un mensaje distinto, para que vuelva a entrar", () => {
+  test("cada respuesta es otra, para que vuelva a entrar", () => {
     abrir("calma");
-    tocar("¿Qué dicen de la feria?");
+    tocar("¿A qué hora hablaron más?");
     esperar();
-    const primera = frase();
+    const primera = respuesta();
 
-    tocar("¿Qué dicen de la feria?");
+    tocar("¿A qué hora hablaron más?");
     esperar();
 
-    expect(dice()).toContain("Respuesta de muestra 2");
-    expect(frase()).not.toBe(primera);
+    expect(respuesta()?.textContent).toContain(PICO_CALMA);
+    expect(respuesta()).not.toBe(primera);
   });
 
   test("«Intentar otra vez» tras una pregunta fallida la vuelve a hacer", () => {
@@ -73,7 +73,7 @@ describe("vitrina de «Ahora»", () => {
     expect(dice()).toContain("Estoy revisando su pregunta.«¿Qué le respondo a @cuenta_ejemplo?»");
     esperar();
 
-    expect(dice()).toContain("Respuesta de muestra 1");
+    expect(dice()).toContain("Respuesta de muestra.");
   });
 
   test("«Intentar otra vez» tras una carga fallida vuelve a cargar", () => {
@@ -84,7 +84,7 @@ describe("vitrina de «Ahora»", () => {
     esperar();
 
     expect(dice()).toContain("En calma");
-    expect(dice()).toContain("Respuesta de muestra 1");
+    expect(dice()).not.toContain("Estoy");
   });
 
   test("«Intentar otra vez» tras fallar la actualización conserva la alerta mientras carga", () => {
@@ -96,7 +96,7 @@ describe("vitrina de «Ahora»", () => {
     esperar();
 
     expect(dice()).toContain("En alerta");
-    expect(dice()).toContain("Respuesta de muestra 1");
+    expect(dice()).not.toContain("Estoy");
   });
 
   test.each(["pensando", "cargando", "actualizando"] as const)("el escenario «%s» se queda quieto para poder mirarlo", (nombre) => {
@@ -113,16 +113,16 @@ describe("vitrina de «Ahora»", () => {
 
   test("la alerta que llega mientras piensa cambia los datos, no la pregunta, y la respuesta sale con ellos", () => {
     abrir("calma");
-    tocar("¿Qué dicen de la feria?");
+    tocar("¿A qué hora hablaron más?");
 
     llegaLaAlerta();
     expect(dice()).toContain("En alerta");
     expect(dice()).toContain(DATOS_ALERTA.mensaje.texto);
-    expect(dice()).toContain("Estoy revisando su pregunta.«¿Qué dicen de la feria?»");
+    expect(dice()).toContain("Estoy revisando su pregunta.«¿A qué hora hablaron más?»");
     esperar();
 
     expect(dice()).toContain("En alerta");
-    expect(dice()).toContain("Respuesta de muestra 1");
+    expect(respuesta()?.textContent).toContain(PICO_ALERTA);
   });
 
   test("la alerta que llega con una pregunta fallida no borra el fallo ni la pregunta", () => {
@@ -141,14 +141,14 @@ describe("vitrina de «Ahora»", () => {
     esperar();
 
     expect(dice()).toContain("En alerta");
-    expect(dice()).not.toContain("Respuesta de muestra");
+    expect(respuesta()).toBeNull();
   });
 
   test("al desmontar cancela la respuesta pendiente", () => {
     abrir("alerta");
     const pedir = vi.spyOn(globalThis, "setTimeout");
     const cancelar = vi.spyOn(globalThis, "clearTimeout");
-    tocar("¿Qué puedo decir?");
+    tocar("¿A qué hora hablaron más?");
     const turno = pedir.mock.calls.findIndex(([, ms]) => ms === RETRASO_RESPUESTA_MS);
     const pendiente: unknown = pedir.mock.results[turno]?.value;
     expect(pendiente).toBeDefined();

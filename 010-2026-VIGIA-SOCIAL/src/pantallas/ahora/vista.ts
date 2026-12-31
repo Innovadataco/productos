@@ -110,7 +110,7 @@ export function calcularVista(estado: EstadoAhora): Vista {
   }
 }
 
-/** Lo que oye quien usa lector de pantalla: el nivel y, si algo pasa con su pregunta, eso; si no, el mensaje. */
-export function anunciar({ etiquetaNivel, aviso, frase }: Vista): string {
-  return [etiquetaNivel, aviso ?? frase].filter(Boolean).join(". ");
+/** Lo que oye quien usa lector de pantalla: el nivel y, si algo pasa con su pregunta o ya tiene respuesta, eso; si no, el mensaje. */
+export function anunciar({ etiquetaNivel, aviso, respuesta, frase }: Vista): string {
+  return [etiquetaNivel, aviso ?? respuesta?.texto ?? frase].filter(Boolean).join(". ");
 }
