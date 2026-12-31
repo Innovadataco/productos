@@ -90,7 +90,7 @@ describe.each(NOMBRES_ESCENARIO)("estado %s", (nombre) => {
   test("muestra opciones y nivel solo si hay datos", () => {
     const html = pintar(estado);
 
-    expect(html.includes("<ul")).toBe(caso.conDatos);
+    expect(/<ul[^>]*opciones/.test(html)).toBe(caso.conDatos);
     expect(/En calma|En alerta/.test(html)).toBe(caso.conDatos);
   });
 

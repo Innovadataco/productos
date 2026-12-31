@@ -15,7 +15,12 @@ import { REINTENTAR, TITULO } from "./textos";
 import { calcularVista } from "./vista";
 import estilos from "./ahora.module.css";
 
-export function PantallaAhora(props: PropsPantallaAhora) {
+interface Props extends PropsPantallaAhora {
+  /** Escribir una pregunta propia. En la entrega 1 el servidor la rechaza: por omisión, no se ve. */
+  readonly campoLibre?: boolean;
+}
+
+export function PantallaAhora({ campoLibre = false, ...props }: Props) {
   const { estado, onCambiarParte } = props;
   const dice = useRef<HTMLDivElement>(null);
   const vista = calcularVista(estado);
@@ -47,7 +52,7 @@ export function PantallaAhora(props: PropsPantallaAhora) {
               </button>
             )}
             <Opciones opciones={vista.opciones} ocupado={vista.ocupado} onElegir={elegir} />
-            {vista.conDatos && (
+            {campoLibre && vista.conDatos && (
               <CampoPregunta valor={escrito} ocupado={vista.ocupado} onCambiar={setEscrito} onEnviar={enviar} />
             )}
             <BarraDePartes partes={PARTES} actual="ahora" onCambiar={onCambiarParte} />

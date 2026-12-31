@@ -1,5 +1,5 @@
 /** Todos los textos fijos de la pantalla «Ahora». Usted, español de Colombia. */
-import type { NivelAhora } from "../contrato/ahora";
+import type { MotivoPausa, MotivoSinAnalizar, NivelAhora } from "../contrato/ahora";
 
 export const TITULO = "Vigía Social";
 
@@ -23,3 +23,33 @@ export const PARTE_AHORA = "Ahora";
 export const ACTUALIZANDO = "Estoy actualizando la información.";
 export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
 export const NOMBRE_DICE = "Lo que dice Vigía";
+
+/** Lectura y pendientes. Provisionales: los confirma la Dirección. Las horas llegan ya escritas en la zona del cliente. */
+export const ATRASADA = "La lectura de X va atrasada";
+export const PRIMERA_LECTURA = "Estoy leyendo X por primera vez";
+export const SIN_CONECTAR = "Falta conectar su cuenta de X";
+export const DESCONECTADA = "Su cuenta de X está desconectada";
+export const MOTIVO_PAUSA: Readonly<Record<MotivoPausa, string>> = {
+  x_no_responde: "X no responde",
+  x_pide_esperar: "X pidió esperar",
+  x_sin_permiso: "X quitó el permiso: hay que conectar la cuenta otra vez",
+  x_sin_creditos: "Se acabaron los créditos de X",
+  tope_de_gasto: "Llegué al tope de gasto en X",
+  falta_configurar: "Falta registrar el ciclo o el gasto de X",
+};
+/** En cola es lo normal: no hay causa que contar. */
+export const MOTIVO_SIN_ANALIZAR: Readonly<Record<MotivoSinAnalizar, string | null>> = {
+  en_cola: null,
+  modelo_no_responde: "El análisis no responde",
+  falta_configurar: "Faltan por cargar sus nombres y temas",
+};
+export const ultimaLectura = (hora: string) => `Última lectura: ${hora}`;
+export const enPausaHasta = (hora: string) => `En pausa hasta: ${hora}`;
+export const sinAnalizar = (cantidad: number, desde: string) =>
+  cantidad === 1
+    ? `Falta 1 mención por analizar. Llegó: ${desde}`
+    : `Faltan ${cantidad} menciones por analizar. La más vieja: ${desde}`;
+export const porRevisar = (cantidad: number) =>
+  cantidad === 1 ? "1 mención espera la revisión de una persona" : `${cantidad} menciones esperan la revisión de una persona`;
+export const vencidas = (cantidad: number) =>
+  `${cantidad === 1 ? "1 mención se borró" : `${cantidad} menciones se borraron`} sin analizar o sin revisar en las últimas 24 horas`;

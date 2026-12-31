@@ -126,7 +126,7 @@ describe("el tope de la pregunta y lo invisible", () => {
 
 describe("campo de pregunta", () => {
   test("tiene etiqueta, tope de 300 y botón «Enviar» dentro de un formulario", () => {
-    const html = pintar(ESCENARIOS.calma);
+    const html = pintar(ESCENARIOS.calma, true);
     const id = /<label[^>]*for="([^"]+)"[^>]*>Pregúntele lo que quiera<\/label>/.exec(html)?.[1];
 
     expect(id).toBeDefined();
@@ -137,7 +137,7 @@ describe("campo de pregunta", () => {
   });
 
   test("«Enviar» es un botón con nombre y una flecha que no se anuncia", () => {
-    const html = pintar(ESCENARIOS.calma);
+    const html = pintar(ESCENARIOS.calma, true);
 
     expect(html).toMatch(/<button type="submit"[^>]*aria-label="Enviar"[^>]*><svg[^>]*aria-hidden="true"/);
   });
@@ -153,11 +153,11 @@ describe("campo de pregunta", () => {
     ["actualizando", true],
     ["error-actualizar", true],
   ])("en %s, hay campo: %s", (nombre, hay) => {
-    expect(pintar(ESCENARIOS[nombre]).includes("<input")).toBe(hay);
+    expect(pintar(ESCENARIOS[nombre], true).includes("<input")).toBe(hay);
   });
 
   test("mientras piensa queda de solo lectura y no se deshabilita", () => {
-    const html = pintar(ESCENARIOS.pensando);
+    const html = pintar(ESCENARIOS.pensando, true);
 
     expect(html).toContain("readOnly");
     expect(html).toMatch(/<button type="submit"[^>]*aria-disabled="true"/);
@@ -165,10 +165,10 @@ describe("campo de pregunta", () => {
   });
 
   test("desde el servidor «Enviar» sale inactivo, para que Enter no recargue la página", () => {
-    expect(pintar(ESCENARIOS.calma)).toMatch(/<button type="submit"[^>]*\sdisabled=""/);
+    expect(pintar(ESCENARIOS.calma, true)).toMatch(/<button type="submit"[^>]*\sdisabled=""/);
   });
 
   test("sin pensar se puede escribir", () => {
-    expect(pintar(ESCENARIOS.calma)).not.toContain("readOnly");
+    expect(pintar(ESCENARIOS.calma, true)).not.toContain("readOnly");
   });
 });

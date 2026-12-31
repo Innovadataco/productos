@@ -29,7 +29,7 @@ afterEach(() => {
   Object.values(acciones).forEach((accion) => accion.mockReset());
 });
 
-const mostrar = (estado: EstadoAhora) => act(() => raiz.render(createElement(PantallaAhora, { estado, ...acciones })));
+const mostrar = (estado: EstadoAhora) => act(() => raiz.render(createElement(PantallaAhora, { estado, campoLibre: true, ...acciones })));
 const campo = () => contenedor.querySelector("input")!;
 const bloqueDelMensaje = () => contenedor.querySelector("[data-dice]");
 
