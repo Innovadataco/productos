@@ -51,3 +51,26 @@ export async function intentar(
     await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT intento");
   }
 }
+
+/**
+ * La misma transacción, avisando antes y después de cada sentencia etiquetada: para detener un comando en un punto
+ * exacto o mirar con qué plazos corre. No cambia lo que se envía.
+ */
+export function interponer(
+  tx: Prisma.TransactionClient,
+  { antes, despues }: Partial<Record<"antes" | "despues", (sql: string) => Promise<unknown>>>,
+): Prisma.TransactionClient {
+  const envolver =
+    (correr: (...args: unknown[]) => Promise<unknown>) =>
+    async (partes: TemplateStringsArray, ...valores: unknown[]) => {
+      const sql = partes.join("?").replace(/\s+/g, " ").trim();
+      await antes?.(sql);
+      const resultado = await correr(partes, ...valores);
+      await despues?.(sql);
+      return resultado;
+    };
+  return {
+    $queryRaw: envolver(tx.$queryRaw.bind(tx) as never),
+    $executeRaw: envolver(tx.$executeRaw.bind(tx) as never),
+  } as unknown as Prisma.TransactionClient;
+}

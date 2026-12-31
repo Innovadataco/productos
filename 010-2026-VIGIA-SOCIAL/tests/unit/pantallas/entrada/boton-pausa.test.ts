@@ -69,7 +69,7 @@ describe("el botón, controlado", () => {
 });
 
 describe("la elección en las pantallas de entrada", () => {
-  const acciones = { onRegistrar: vi.fn(), onEntrar: vi.fn(), onContinuar: vi.fn(), onReintentar: vi.fn(), onIr: vi.fn() };
+  const acciones = { onRegistrar: vi.fn(), onEntrar: vi.fn(), onContinuar: vi.fn(), onReintentar: vi.fn(), onSalir: () => undefined, onIr: vi.fn() };
   const pantalla = (tipo: "entrar" | "celular_perdido") =>
     createElement(PantallaEntrada, {
       ...acciones,

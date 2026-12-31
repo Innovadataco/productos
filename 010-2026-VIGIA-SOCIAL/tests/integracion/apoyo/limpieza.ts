@@ -9,15 +9,7 @@ const TABLAS = [
   "gasto_reserva",
   "gasto_ciclo",
   "x_estado",
-  "auditoria_cuenta",
-  "sesion",
-  "llave_cliente",
-  "parametro",
-  "auditoria",
-  "usuario_cliente",
-  "administrador_idc",
-  "usuario",
-  "cliente",
+  "auditoria_cuenta", "intento_acceso", "reto_gastado", "enlace_acceso", "sesion", "llave_acceso", "llave_cliente", "parametro", "auditoria", "usuario_cliente", "administrador_idc", "usuario", "cliente",
 ];
 
 /** Tablas de public que la limpieza no conoce (el historial de Prisma se conserva). */

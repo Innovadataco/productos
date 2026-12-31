@@ -23,6 +23,7 @@ const acciones = {
   onEntrar: vi.fn(),
   onContinuar: vi.fn(),
   onReintentar: vi.fn(),
+  onSalir: vi.fn(),
   onIr: vi.fn(),
 };
 
@@ -70,6 +71,11 @@ describe("cada botón llama una vez a lo suyo", () => {
     [{ tipo: "sesion_cerrada", ...quieta }, "Entrar con mi cara o huella", ["onEntrar"]],
     [{ tipo: "equipo_no_sirve" }, "Probar otra vez", ["onIr", "primera"]],
     [{ tipo: "sin_conexion", ...quieta }, "Intentar de nuevo", ["onReintentar"]],
+    [{ tipo: "no_responde", ...quieta }, "Intentar de nuevo", ["onReintentar"]],
+    [{ tipo: "ya_registrado", ...quieta }, "Entrar con mi cara o huella", ["onEntrar"]],
+    [{ tipo: "registro_incierto", ...quieta }, "Entrar con mi cara o huella", ["onEntrar"]],
+    [{ tipo: "sin_cliente", ...quieta }, "Salir", ["onSalir"]],
+    [{ tipo: "varios_clientes", ...quieta }, "Salir", ["onSalir"]],
   ])("%o · %s", (estado, nombre, esperada) => {
     mostrar(estado);
 
@@ -124,6 +130,11 @@ describe("mientras el equipo muestra su ventana", () => {
     "entrada_fallida",
     "sesion_cerrada",
     "sin_conexion",
+    "no_responde",
+    "ya_registrado",
+    "sin_cliente",
+    "varios_clientes",
+    "registro_incierto",
   ] as const)(
     "en %s los botones se anuncian apagados, siguen enfocables y ninguno llama a nada",
     (tipo) => {
@@ -150,6 +161,7 @@ describe("dos toques antes de que el padre cambie el estado", () => {
     ["entrar", "Entrar con mi cara o huella", "onEntrar"],
     ["registrado", "Entrar", "onContinuar"],
     ["sin_conexion", "Intentar de nuevo", "onReintentar"],
+    ["sin_cliente", "Salir", "onSalir"],
   ] as const;
 
   test.each(CON_ESPERA)("en %s, «%s» llama una sola vez, aun sin volver a pintar", (tipo, nombre, accion) => {
@@ -281,5 +293,25 @@ describe("esfera", () => {
     mostrar({ tipo: "dentro" });
     expect(ultima()).toEqual(["calma", { tono: "reposo", recogida: true }]);
     expect(motor.montar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("texto oculto para el lector de pantalla", () => {
+  const region = () => contenedor.querySelector('[role="status"]')!;
+
+  test("la región está siempre y solo habla con la ventana del sistema abierta", () => {
+    mostrar({ tipo: "entrar", ...quieta });
+    const antes = region();
+    expect(antes.textContent).toBe("");
+
+    mostrar({ tipo: "entrar", esperando: true });
+    expect(region().textContent).toBe("");
+
+    mostrar({ tipo: "entrar", esperando: true, ventanaAbierta: true });
+    expect(region()).toBe(antes);
+    expect(region().textContent).toBe("Esperando a su equipo.");
+
+    mostrar({ tipo: "entrar", ...quieta });
+    expect(region().textContent).toBe("");
   });
 });

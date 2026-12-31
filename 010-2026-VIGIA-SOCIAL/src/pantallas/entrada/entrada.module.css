@@ -80,7 +80,7 @@
 }
 
 /* Sin texto de apoyo, los botones no quedan pegados al título. */
-.titulo + .botones {
+.titulo + .oculto + .botones {
   margin-top: 0.625rem;
 }
 
@@ -125,10 +125,28 @@
   cursor: progress;
 }
 
+.aviso {
+  margin: 0 0 0.75rem;
+  text-wrap: pretty;
+}
+
 /* Sobre blanco, un borde punteado blanco no se vería. */
 .principal[aria-disabled="true"] {
   border-width: 2px;
   border-color: #09090d;
+}
+
+/* Una preparación corta no se nota. */
+.boton[aria-disabled="true"][data-breve] {
+  border: 1.5px solid #ffffff60;
+  opacity: 1;
+  cursor: default;
+}
+
+.principal[aria-disabled="true"][data-breve] {
+  border: 1.5px solid #fff;
+  opacity: 1;
+  cursor: default;
 }
 
 .pantalla :focus-visible {
@@ -170,4 +188,14 @@
   .pantalla :focus-visible {
     outline-color: Highlight;
   }
+}
+
+/* Fuera de la vista, no del lector de pantalla. */
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

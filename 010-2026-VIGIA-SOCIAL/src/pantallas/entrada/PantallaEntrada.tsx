@@ -17,11 +17,15 @@ import estilos from "./entrada.module.css";
 function useFocoEnElTitulo(tipo: EstadoEntrada["tipo"], esperando: boolean) {
   const titulo = useRef<HTMLHeadingElement>(null);
   const anterior = useRef({ tipo, esperando });
+  // La página puede llegar ya en espera: terminar esa carga tampoco mueve el foco.
+  const cargando = useRef(esperando);
 
   useEffect(() => {
     const antes = anterior.current;
     anterior.current = { tipo, esperando };
-    if (antes.tipo !== tipo || (antes.esperando && !esperando)) titulo.current?.focus();
+    const termino = antes.esperando && !esperando;
+    if (antes.tipo !== tipo || (termino && !cargando.current)) titulo.current?.focus();
+    if (antes.tipo !== tipo || termino) cargando.current = false;
   }, [tipo, esperando]);
 
   return titulo;
@@ -37,9 +41,29 @@ function hacer(accion: Accion, acciones: AccionesEntrada): void {
       return acciones.onContinuar();
     case "reintentar":
       return acciones.onReintentar();
+    case "salir":
+      return acciones.onSalir();
     case "ir":
       return acciones.onIr(accion.destino);
   }
+}
+
+/** Siempre montado: el lector de pantalla solo oye lo que cambia dentro de una región que ya estaba. */
+function Aviso({ texto, aLaVista }: { readonly texto: string | null; readonly aLaVista: boolean }) {
+  return (
+    <div role="status" className={aLaVista ? estilos.aviso : estilos.oculto}>
+      {texto}
+    </div>
+  );
+}
+
+/** Toda acción que espera respuesta toma el candado; «ir» solo cambia de pantalla. */
+function useToque(estado: EstadoEntrada, acciones: AccionesEntrada) {
+  const tomar = useCandado(estado);
+  return (accion: Accion) => {
+    if (accion.tipo !== "ir" && !tomar()) return;
+    hacer(accion, acciones);
+  };
 }
 
 export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEntrada) {
@@ -47,14 +71,8 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
   const vista = calcularVista(estado, equipo);
   const titulo = useFocoEnElTitulo(estado.tipo, vista.esperando);
   const { area, bloque, velado } = useVelo();
-  const tomar = useCandado(estado);
-  const tocar = (accion: Accion) => {
-    // Toda acción que espera respuesta toma el candado; «ir» solo cambia de pantalla.
-    if (accion.tipo !== "ir" && !tomar()) return;
-    hacer(accion, acciones);
-  };
+  const tocar = useToque(estado, acciones);
   const [pausada, setPausada] = usePausa();
-
   return (
     <main className={estilos.pantalla}>
       <Esfera
@@ -83,7 +101,14 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
                 {vista.texto}
               </p>
             )}
-            <Botones botones={vista.botones} esperando={vista.esperando} onTocar={tocar} />
+            <Aviso texto={vista.aviso} aLaVista={vista.avisoALaVista} />
+            <Botones
+              botones={vista.botones}
+              esperando={vista.esperando}
+              preparando={vista.preparando}
+              tarda={vista.tarda}
+              onTocar={tocar}
+            />
           </div>
         </div>
       </div>

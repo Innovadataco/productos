@@ -6,9 +6,10 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { conCliente } from "@/db/con-cliente";
+import { entrar, entradaCon, sembrarLlave } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
-import { abrir, fijar, huellaAlAzar } from "./apoyo/sesiones";
+import { fijar, huellaAlAzar } from "./apoyo/sesiones";
 import { intentar } from "./apoyo/transacciones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -49,10 +50,11 @@ const huellas = () =>
   arranque.$queryRaw<Array<{ cliente: string; actor: string; accion: string }>>`
     SELECT cliente_id::text AS cliente, actor_id::text AS actor, accion FROM auditoria`;
 
-/** De punta a punta con los roles reales: el ingreso abre la sesión y la app elige el cliente. */
+/** De punta a punta con los roles reales: el ingreso abre la sesión con una llave y la app elige el cliente. */
 async function entrarComoAdmin(): Promise<void> {
   const huella = huellaAlAzar();
-  await abrir(ingreso, ADMIN, huella);
+  const { credencial } = await sembrarLlave(migrador, { usuario: ADMIN });
+  await entrar(ingreso, entradaCon(credencial, { sesion: huella }));
   expect(await fijar(app, huella, huellaAlAzar(), CLIENTE)).toBe(true);
 }
 

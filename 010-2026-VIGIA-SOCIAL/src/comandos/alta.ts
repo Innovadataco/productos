@@ -9,6 +9,7 @@ import type { Transaccion } from "@/db/con-cliente";
 import { normalizarCorreo } from "@/validacion/correo";
 import { ROLES_CLIENTE } from "@/validacion/rol";
 import { CARACTER_NO_ADMITIDO } from "@/validacion/texto";
+import { bloquearAdministradores } from "./cuenta/operador";
 import { ErrorComando } from "./errores";
 import { exigirMigrador } from "./exigir-migrador";
 
@@ -45,6 +46,9 @@ export async function altaEnTransaccion(
 ): Promise<{ clienteId: string; usuarioId: string }> {
   await exigirMigrador(tx);
   const { nombre, correo, rol, administrador } = validar(datos);
+  // Antes de insertar el usuario y en el mismo orden que `cuenta:alta-admin`: con el mismo correo a la vez, tomarlo
+  // después se interbloquea.
+  if (administrador) await bloquearAdministradores(tx);
   const repetido = await tx.$queryRaw<unknown[]>`SELECT 1 AS uno FROM usuario WHERE correo = ${correo}`;
   // Genérico a propósito: no confirma qué correos existen.
   if (repetido.length > 0) throw new ErrorComando("No se pudo dar el alta.");

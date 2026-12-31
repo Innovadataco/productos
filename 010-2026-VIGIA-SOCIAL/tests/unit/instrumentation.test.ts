@@ -7,7 +7,7 @@ import { comprobarBaseAlArrancar } from "@/db/arranque";
 import { ErrorMostrable } from "@/errores";
 import { register } from "@/instrumentation";
 
-vi.mock("@/db/arranque", () => ({ comprobarBaseAlArrancar: vi.fn() }));
+vi.mock("@/db/arranque", () => ({ comprobarBaseAlArrancar: vi.fn(), comprobarIngresoAlArrancar: vi.fn() }));
 
 const comprobar = vi.mocked(comprobarBaseAlArrancar);
 let terminar: MockInstance<typeof process.exit>;
@@ -23,6 +23,10 @@ beforeEach(() => {
   vi.stubEnv("VIGIA_VITRINA", "");
   vi.stubEnv("VIGIA_SESION_VIDA_MIN", "");
   vi.stubEnv("VIGIA_SESION_INACTIVIDAD_MIN", "");
+  // Sin configuración de acceso: lo que hace con ella lo prueba arranque-acceso.test.ts.
+  vi.stubEnv("VIGIA_RP_ID", "");
+  vi.stubEnv("VIGIA_ORIGEN", "");
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   vi.stubEnv("NEXT_RUNTIME", "nodejs");
 });
 

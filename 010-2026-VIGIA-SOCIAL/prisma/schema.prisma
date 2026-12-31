@@ -39,7 +39,10 @@ model Usuario {
   auditorias    Auditoria[]
   parametros    Parametro[]
   sesiones      Sesion[]
-  cuenta        AuditoriaCuenta[]
+  cuenta        AuditoriaCuenta[] @relation("cuenta_de")
+  actuaciones   AuditoriaCuenta[] @relation("cuenta_actor")
+  llaves        LlaveAcceso[]
+  enlaces       EnlaceAcceso[]
 
   @@map("usuario")
 }
@@ -126,12 +129,15 @@ model Sesion {
   venceEn        DateTime  @map("vence_en") @db.Timestamptz(6)
   inactividadMin Int       @map("inactividad_min")
   cerradaEn      DateTime? @map("cerrada_en") @db.Timestamptz(6)
+  llaveId        String?   @map("llave_id") @db.Uuid
 
+  llave   LlaveAcceso? @relation(fields: [llaveId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   usuario Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   cliente Cliente? @relation(fields: [clienteActivo], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([usuarioId])
   @@index([clienteActivo])
+  @@index([venceEn])
   @@map("sesion")
 }
 
@@ -142,8 +148,12 @@ model AuditoriaCuenta {
   usuarioId String   @map("usuario_id") @db.Uuid
   sesionId  String?  @map("sesion_id") @db.Uuid
   accion    String
+  actorId   String?  @map("actor_id") @db.Uuid
+  llaveId   String?  @map("llave_id") @db.Uuid
+  enlaceId  String?  @map("enlace_id") @db.Uuid
 
-  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario Usuario  @relation("cuenta_de", fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor   Usuario? @relation("cuenta_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([usuarioId, en])
   @@map("auditoria_cuenta")
@@ -198,4 +208,68 @@ model XEstado {
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("x_estado")
+}
+
+/// Solo la tocan las funciones del acceso: ningún rol de servicio tiene permiso.
+model LlaveAcceso {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId     String    @map("usuario_id") @db.Uuid
+  credencial    Bytes     @unique
+  clavePublica  Bytes     @map("clave_publica")
+  algoritmo     Int
+  contador      BigInt
+  identificador Bytes
+  rpId          String    @map("rp_id")
+  equipo        String
+  sincronizable Boolean
+  creadaEn      DateTime  @default(dbgenerated("transaction_timestamp()")) @map("creada_en") @db.Timestamptz(6)
+  ultimoUso     DateTime? @map("ultimo_uso") @db.Timestamptz(6)
+  revocadaEn    DateTime? @map("revocada_en") @db.Timestamptz(6)
+
+  usuario  Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sesiones Sesion[]
+
+  @@index([usuarioId])
+  @@index([identificador])
+  @@map("llave_acceso")
+}
+
+/// Un solo enlace abierto por persona: el índice parcial `enlace_acceso_uno_abierto` vive en la migración.
+model EnlaceAcceso {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId String    @map("usuario_id") @db.Uuid
+  huella    Bytes     @unique
+  creadoEn  DateTime  @default(dbgenerated("transaction_timestamp()")) @map("creado_en") @db.Timestamptz(6)
+  venceEn   DateTime  @map("vence_en") @db.Timestamptz(6)
+  cerradoEn DateTime? @map("cerrado_en") @db.Timestamptz(6)
+  cierre    String?
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId])
+  @@index([venceEn])
+  @@map("enlace_acceso")
+}
+
+model RetoGastado {
+  huella    Bytes    @id
+  proposito String
+  venceEn   DateTime @map("vence_en") @db.Timestamptz(6)
+
+  @@index([venceEn])
+  @@map("reto_gastado")
+}
+
+/// La unicidad es `NULLS NOT DISTINCT` (migración): Prisma no lo expresa, solo el índice.
+model IntentoAcceso {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hora      DateTime @db.Timestamptz(6)
+  operacion String
+  motivo    String
+  llaveId   String?  @map("llave_id") @db.Uuid
+  enlaceId  String?  @map("enlace_id") @db.Uuid
+  cantidad  Int
+
+  @@unique([hora, operacion, motivo, llaveId, enlaceId], map: "intento_acceso_unico")
+  @@map("intento_acceso")
 }

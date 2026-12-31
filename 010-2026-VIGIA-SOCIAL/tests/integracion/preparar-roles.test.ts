@@ -65,7 +65,7 @@ const soloPlazos = (rol: string, sentencia: string, candado: string, quieta: str
 const LIMPIOS = [
   soloPlazos("vs010_agente", "30s", "5s", "60s"),
   soloPlazos("vs010_app", "15s", "5s", "30s"),
-  soloPlazos("vs010_ingreso", "15s", "5s", "30s"),
+  soloPlazos("vs010_ingreso", "5s", "3s", "30s"),
   soloPlazos("vs010_migrador", "5min", "10s", "60s"),
 ];
 
