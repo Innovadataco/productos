@@ -25,8 +25,8 @@ function montar(entorno: Record<string, string> = ENTORNO) {
     await contador.cicloDeCobro(AHORA);
     base.registrarPrevio("a", micro);
   };
-  const ver = (ahora = AHORA, lecturaPropia = PAGINA) =>
-    base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno, lecturaPropia }));
+  const ver = (ahora = AHORA, lecturaPropia = PAGINA, lecturaMinimaMicroUsd = 100_000) =>
+    base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno, lecturaPropia, lecturaMinimaMicroUsd }));
   const guardar = (e: EstadoCiclo) => crearRepositorioEstado(base.para("a")).guardar(e);
   return { base, contador, registrar, ver, guardar };
 }
@@ -68,6 +68,24 @@ describe("H1 · la pantalla dice que no se lee nada", () => {
     const m = montar();
     await m.registrar(0);
     expect(await m.ver()).toMatchObject({ detenido: null, mensaje: null, modo: { modo: "normal" } });
+  });
+});
+
+describe("M6 · el tope total usa la lectura más pequeña que se puede pedir", () => {
+  test.each([
+    [21_975_000, null],
+    [21_975_001, "tope"],
+  ])("gastados %i y una mínima de 25.000: detenido «%s», aunque la página propia no quepa", async (previo, detenido) => {
+    const m = montar();
+    await m.registrar(previo);
+    const v = await m.ver(AHORA, PAGINA, 25_000);
+    expect(v.detenido).toBe(detenido);
+    const pedida = await m.contador.para("normal").reservar(25_000, "menciones");
+    expect(pedida === null).toBe(detenido !== null);
+  });
+
+  test.each([0, -1, 1.5, Number.NaN])("una mínima de %s no vale", async (minima) => {
+    await expect(montar().ver(AHORA, PAGINA, minima)).rejects.toThrow(RangeError);
   });
 });
 

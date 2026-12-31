@@ -52,6 +52,11 @@ export interface OpcionesPantalla {
   readonly entorno?: Readonly<Record<string, string | undefined>>;
   /** Sin omisión: de ella sale cuándo lo propio se da por detenido. */
   readonly lecturaPropia: LecturaPropia;
+  /**
+   * Peor caso de la lectura más pequeña que se puede pedir, de cualquier clase: si no cabe en el total, no se lee
+   * nada. Sin omisión.
+   */
+  readonly lecturaMinimaMicroUsd: number;
 }
 
 /** La página de publicaciones propias más pequeña que se pide de verdad. Los tamaños los decide quien lee. */
@@ -121,7 +126,12 @@ const MENSAJE_DE_DETENIDO = {
   tope: MENSAJE_TOPE_DEL_CICLO,
 } as const;
 
-/** `peor` es la página más pequeña: si no cabe en el total, no se lee. */
+function exigirMinima(microUsd: number): number {
+  if (!Number.isSafeInteger(microUsd) || microUsd <= 0) throw new RangeError("La lectura mínima no es válida");
+  return microUsd;
+}
+
+/** `peor` es la lectura más pequeña: si no cabe en el total, no se lee. */
 function detenidoDe(ciclo: CicloGuardado | null, ahora: Date, tope: number, peor: number): Detenido | null {
   if (!ciclo) return "sin_dia_de_ciclo";
   if (ahora < ciclo.inicio) return "reloj_atrasado";
@@ -137,6 +147,7 @@ function modoDetenido(detenido: Detenido, finDeCiclo: Date | null): GastoParaPan
 
 export async function leerGastoParaPantalla(tx: Transaccion, o: OpcionesPantalla): Promise<GastoParaPantalla> {
   const peor = peorCasoPropio(o.lecturaPropia);
+  const minima = exigirMinima(o.lecturaMinimaMicroUsd);
   const entorno = o.entorno ?? process.env;
   const a = await leerAjustesDeContador(tx, entorno);
   const pausa = await leerAjustesDePausa(tx, entorno);
@@ -145,7 +156,7 @@ export async function leerGastoParaPantalla(tx: Transaccion, o: OpcionesPantalla
   // El mismo recorte para la pausa que se enseña y para el modo.
   const estado = recortar(await leerEstadoDeLectura(tx), o.ahora, pausa);
   const dudoso = await dudosoDe(tx, o.ahora);
-  const detenido = detenidoDe(ciclo, o.ahora, a.topeMicroUsd, peor);
+  const detenido = detenidoDe(ciclo, o.ahora, a.topeMicroUsd, minima);
   const ajustesModo = { pausa, limiteDudosoMicroUsd: a.limiteDudosoMicroUsd };
   return Object.freeze({
     topeMicroUsd: a.topeMicroUsd,

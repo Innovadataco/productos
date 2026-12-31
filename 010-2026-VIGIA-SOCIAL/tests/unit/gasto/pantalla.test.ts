@@ -30,8 +30,8 @@ function montar(dia: number | null = 7) {
     await contador.cicloDeCobro(AHORA);
     base.registrarPrevio("a", micro);
   };
-  const ver = (ahora = AHORA, lecturaPropia = LECTURA_PROPIA) =>
-    base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno, lecturaPropia }));
+  const ver = (ahora = AHORA, lecturaPropia = LECTURA_PROPIA, lecturaMinimaMicroUsd = 25_000) =>
+    base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno, lecturaPropia, lecturaMinimaMicroUsd }));
   return { base, contador, registrar, ver };
 }
 

@@ -185,7 +185,7 @@ describe("con los parámetros de la base", () => {
     const visto = await conCliente(
       CLIENTE_A,
       USUARIO,
-      (tx) => leerGastoParaPantalla(tx, { ahora: AHORA, entorno: ENTORNO, lecturaPropia: PAGINA_PROPIA }),
+      (tx) => leerGastoParaPantalla(tx, { ahora: AHORA, entorno: ENTORNO, lecturaPropia: PAGINA_PROPIA, lecturaMinimaMicroUsd: 10_000 }),
       app,
     );
     expect(visto).toMatchObject({

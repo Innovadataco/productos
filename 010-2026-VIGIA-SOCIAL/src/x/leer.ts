@@ -8,6 +8,7 @@ import { ErrorXConfiguracion, ErrorXPaginacionRepetida, ErrorXRespuestaInvalida 
 import {
   contarRecibidos,
   seSabeCuanto,
+  type FormaDeLectura,
   esCursor,
   esId,
   leerCuenta,
@@ -65,9 +66,9 @@ function exigir(condicion: boolean): void {
 }
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
-const costoCon = (t: Tarifa) => (cuerpo: unknown): number => {
+const costoCon = (t: Tarifa, forma: FormaDeLectura) => (cuerpo: unknown): number => {
   // Lo que no se entiende no cuesta cero: al fallar aquí, la reserva se da por gastada entera.
-  if (!seSabeCuanto(cuerpo)) throw new ErrorXRespuestaInvalida();
+  if (!seSabeCuanto(cuerpo, forma)) throw new ErrorXRespuestaInvalida();
   const { publicaciones, usuarios } = contarRecibidos(cuerpo);
   return publicaciones * t.publicacion + usuarios * t.usuario;
 };
@@ -81,7 +82,7 @@ async function leerUsuario(
 ): Promise<unknown> {
   const tarifa = tarifaDe(ruta, l.cuentaPropia, resolverAjustes(l.ajustes));
   const consulta = new URLSearchParams(parametros);
-  const costoMicroUsd = costoCon(tarifa);
+  const costoMicroUsd = costoCon(tarifa, "usuario");
   return leerConGasto(l, { ruta, consulta, peorCasoMicroUsd: tarifa.usuario, clase, costoMicroUsd, senal });
 }
 
@@ -123,7 +124,7 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
     ...(desdeId === undefined ? {} : { since_id: desdeId }),
   };
   const peorCasoMicroUsd = peorCasoDePagina(tarifa, porPagina, ajustes, conAutor);
-  return { parametros, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa), conAutor, cursor, topePaginas, senal };
+  return { parametros, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa, "pagina"), conAutor, cursor, topePaginas, senal };
 }
 
 async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof preparar>, token: string | undefined) {
