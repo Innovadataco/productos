@@ -7,11 +7,9 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { problemasDeCabeceras, type Archivo } from "../../apoyo/cabeceras";
+import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
-
-/** Analiza todo src/ y crece con él; en el CI, con cobertura y otras pruebas a la vez, tarda unas diez veces más que solo. */
-const PLAZO_DE_TODO_SRC_MS = 30_000;
 
 const revisar = (contenido: string, ruta = "src/app/x.ts") => problemasDeCabeceras([{ ruta, contenido }]);
 

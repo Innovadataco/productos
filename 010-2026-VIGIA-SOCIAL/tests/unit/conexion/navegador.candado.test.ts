@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { arbolDe, destino, importaciones, literal } from "../ia/apoyo/arbol";
+import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const PERMITIDO = /^src\/(pantallas\/|conexion\/|acceso\/contrato$)/;
@@ -83,7 +84,7 @@ describe("lo que llega al navegador", () => {
   test("el código real no trae nada del servidor", () => {
     expect([...fuentes].filter(([r, t]) => esRaizDeNavegador(r, t)).length).toBeGreaterThan(5);
     expect(delNavegador(fuentes)).toEqual([]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 
   test.each([
     ["la base", de("@/db/prisma"), "src/db/prisma"],

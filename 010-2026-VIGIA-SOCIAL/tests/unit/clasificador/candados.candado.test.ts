@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { arbolDe, destino, importacion, literal, nodos, nombreDe } from "../ia/apoyo/arbol";
+import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const PUERTA = "src/clasificador/clasificador.ts";
@@ -112,7 +113,7 @@ const fuentes = fuentesDeSrc();
 describe("el modelo se llama desde un solo sitio", () => {
   test("en src/ solo clasificador.ts llama a `.pedir(`", () => {
     expect(llamadasAPedir(fuentes)).toEqual([PUERTA]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 
   test.each([
     "await proveedor.pedir(p, s);",
@@ -140,7 +141,7 @@ describe("el modelo se llama desde un solo sitio", () => {
 describe("nada del modelo llega al navegador", () => {
   test("ningún archivo «use client» alcanza src/ia ni src/clasificador", () => {
     expect(delNavegador(fuentes)).toEqual([]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 
   test.each([
     ["directa", { "src/app/x.tsx": `"use client";\n${de("@/ia/fallos")}` }, "src/ia/fallos"],
