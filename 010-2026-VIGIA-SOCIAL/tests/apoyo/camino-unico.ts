@@ -18,6 +18,24 @@ export type Problema = { ruta: string; linea: number; motivo: string };
 export const AUTORIZADOS_DE_CON_CLIENTE: readonly string[] = ["src/db/con-sesion.ts"];
 /** Las únicas carpetas que importan `conClienteDeAgente`: el agente no es un usuario y no tiene sesión. */
 export const CARPETAS_DE_CON_CLIENTE_DE_AGENTE: readonly string[] = ["src/agente/"];
+/** Los únicos que importan la puerta que no renueva la sesión: el GET de «Ahora». */
+export const AUTORIZADOS_DE_SIN_RENOVAR: readonly string[] = ["src/app/api/ahora/route.ts"];
+/** Los únicos que importan `mirarSesion`: quien abre los datos. */
+export const AUTORIZADOS_DE_MIRAR_SESION: readonly string[] = ["src/db/con-sesion.ts"];
+/** Los únicos que nombran la función que mira sin renovar. */
+export const AUTORIZADOS_DE_NOMBRAR_SESION_MIRAR: readonly string[] = ["src/db/sesion.ts"];
+/** La ruta de «Ahora» y lo que puede exportar: su GET y la configuración de ruta de Next. */
+const RUTA_DE_AHORA = "src/app/api/ahora/route.ts";
+const EXPORTA_LA_RUTA_DE_AHORA: readonly string[] = [
+  "GET",
+  "dynamic",
+  "dynamicParams",
+  "revalidate",
+  "fetchCache",
+  "runtime",
+  "preferredRegion",
+  "maxDuration",
+];
 /** Los únicos que escriben `set_config`, `app.cliente_id` o `SET app.…`: la envoltura. */
 export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
 /** Lo de esta carpeta solo lo importa ella misma: así la web no usa una envoltura del agente. */
@@ -56,14 +74,32 @@ const RAIZ_ANALIZADA = "src/";
 const ENVOLTURA = "src/db/con-cliente";
 const INGRESO = "src/db/ingreso";
 const PRISMA = "src/db/prisma";
+const CON_SESION = "src/db/con-sesion";
+const SESION = "src/db/sesion";
+/** De estos módulos, el nombre que solo importan algunos. */
+const NOMBRES_RESERVADOS = [
+  { modulo: CON_SESION, nombre: "conSesionSinRenovar", autorizados: AUTORIZADOS_DE_SIN_RENOVAR },
+  { modulo: SESION, nombre: "mirarSesion", autorizados: AUTORIZADOS_DE_MIRAR_SESION },
+];
 const EXTENSION = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?"?app"?\s*\./i];
 
-/** Lo que no se reexporta ni se vuelve a sacar: las dos puertas a los datos y el cliente de Prisma. */
-const NO_SE_VUELVE_A_SACAR: readonly string[] = ["conCliente", "conClienteDeAgente", "baseDe"];
+/** Lo que no se reexporta ni se vuelve a sacar: las puertas a los datos, mirar la sesión y el cliente de Prisma. */
+const NO_SE_VUELVE_A_SACAR: readonly string[] = [
+  "conCliente",
+  "conClienteDeAgente",
+  "conSesionSinRenovar",
+  "mirarSesion",
+  "baseDe",
+];
 
 /** Textos que en la base abren una sesión o llevan a abrirla, y los únicos archivos que pueden escribirlos. */
 const TEXTOS_RESERVADOS = [
+  {
+    patron: /vs010_sesion_mirar/i,
+    autorizados: AUTORIZADOS_DE_NOMBRAR_SESION_MIRAR,
+    motivo: "nombra vs010_sesion_mirar fuera de db/sesion",
+  },
   {
     patron: /vs010_sesion_abrir/i,
     autorizados: AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR,
@@ -102,6 +138,7 @@ function problemasDeArchivo({ ruta, contenido }: Archivo): Problema[] {
     ...reexportacionesLocales(nodos),
     ...variablesFijadas(ruta, nodos),
     ...textosReservados(ruta, nodos),
+    ...exportacionesDeAhora(ruta, arbol),
   ];
   return hallazgos.map(({ nodo, motivo }) => ({
     ruta,
@@ -187,6 +224,9 @@ function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): 
     return reexporta ? ["reexporta db/ingreso"] : [];
   }
   if (apunta === PRISMA) return motivosDePrisma(ruta, nombres, reexporta);
+  // Quien la reexportara desde otra ruta publicaría la sesión sin renovar con otro método o en otra dirección.
+  if (apunta === RUTA_DE_AHORA.replace(EXTENSION, "")) return ["importa la ruta de «Ahora»"];
+  if (apunta === CON_SESION || apunta === SESION) return motivosDeReservados(ruta, apunta, nombres, reexporta);
   if (apunta !== ENVOLTURA) return [];
   // Entero, nadie: ningún archivo está autorizado para las dos puertas a la vez.
   if (nombres === null) return ["trae el módulo completo de con-cliente: importe por nombre"];
@@ -197,6 +237,45 @@ function motivosDePrisma(ruta: string, nombres: readonly string[] | null, reexpo
   if (!AUTORIZADOS_DE_PRISMA.includes(ruta)) return [`db/prisma solo lo importa ${AUTORIZADOS_DE_PRISMA.join(", ")}`];
   if (nombres === null) return ["trae el módulo completo de db/prisma: importe por nombre"];
   return reexporta ? nombres.map((nombre) => `reexporta ${nombre}`) : [];
+}
+
+function motivosDeReservados(ruta: string, apunta: string, nombres: readonly string[] | null, reexporta: boolean): string[] {
+  // Entero, el módulo trae también el nombre reservado.
+  if (nombres === null) return [`trae el módulo completo de ${apunta.slice(RAIZ_ANALIZADA.length)}: importe por nombre`];
+  return NOMBRES_RESERVADOS.filter((r) => r.modulo === apunta && nombres.includes(r.nombre)).flatMap((r) => {
+    if (reexporta) return [`reexporta ${r.nombre}`];
+    return r.autorizados.includes(ruta) ? [] : [`${r.nombre} solo lo importa ${r.autorizados.join(", ")}`];
+  });
+}
+
+/** Los nombres de valor que un archivo exporta con esta sentencia; `*` si no se pueden saber. */
+function exportadosPor(sentencia: ts.Statement): string[] {
+  if (ts.isExportAssignment(sentencia)) return ["default"];
+  if (ts.isExportDeclaration(sentencia)) {
+    const clausula = sentencia.exportClause;
+    if (sentencia.isTypeOnly) return [];
+    if (!clausula) return ["*"];
+    if (ts.isNamespaceExport(clausula)) return [clausula.name.text];
+    return clausula.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text);
+  }
+  const marcas = ts.canHaveModifiers(sentencia) ? (ts.getModifiers(sentencia) ?? []) : [];
+  const tiene = (marca: ts.SyntaxKind) => marcas.some((m) => m.kind === marca);
+  if (!tiene(ts.SyntaxKind.ExportKeyword)) return [];
+  if (ts.isInterfaceDeclaration(sentencia) || ts.isTypeAliasDeclaration(sentencia)) return [];
+  if (tiene(ts.SyntaxKind.DefaultKeyword)) return ["default"];
+  if (ts.isVariableStatement(sentencia)) {
+    return sentencia.declarationList.declarations.map((d) => (ts.isIdentifier(d.name) ? d.name.text : "*"));
+  }
+  if (ts.isFunctionDeclaration(sentencia) || ts.isClassDeclaration(sentencia)) return [sentencia.name?.text ?? "*"];
+  return ["*"];
+}
+
+/** Con otro método, la sesión sin renovar serviría para algo que dispara la persona. */
+function exportacionesDeAhora(ruta: string, arbol: ts.SourceFile): { nodo: ts.Node; motivo: string }[] {
+  if (ruta !== RUTA_DE_AHORA) return [];
+  return arbol.statements
+    .filter((s) => exportadosPor(s).some((nombre) => !EXPORTA_LA_RUTA_DE_AHORA.includes(nombre)))
+    .map((nodo) => ({ nodo, motivo: "la ruta de «Ahora» solo puede exportar GET y la configuración de Next" }));
 }
 
 /** `apunta` puede ser la carpeta misma (`@/agente`). */

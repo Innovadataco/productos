@@ -35,10 +35,11 @@ GRANT SELECT ON TABLE auditoria TO vs010_app;
 
 -- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Ningún rol de servicio abre una
 -- sesión con solo decir quién es: el ingreso presenta un enlace vivo o una llave viva. La app, con la huella que le
--- presentan, valida, lista los clientes, elige y cierra. `vs010_sesion_abrir`, `vs010_sesion_viva`,
+-- presentan, valida (o mira, sin renovar), lista los clientes, elige y cierra. `vs010_sesion_abrir`, `vs010_sesion_viva`,
 -- `vs010_sesion_tomar`, `vs010_reto_gastar` y `vs010_cliente_admitido` son internas. `vs010_enlace_crear` y
 -- `vs010_llaves_revocar` son del migrador (los comandos).
 GRANT EXECUTE ON FUNCTION vs010_sesion_validar(bytea) TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_sesion_mirar(bytea) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_cerrar(bytea) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_fijar_cliente(bytea, bytea, uuid) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_clientes(bytea) TO vs010_app;

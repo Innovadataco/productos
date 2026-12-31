@@ -1,6 +1,6 @@
 /** `conSesion`, con una base falsa: el usuario y el cliente salen de la sesión, y nunca de quien llama. */
 import { describe, expect, test, vi } from "vitest";
-import { conSesion, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
+import { conSesion, conSesionSinRenovar, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
 import { RespuestaDeSesionInesperada } from "@/db/sesion";
 import { nuevoToken } from "@/sesion/token";
 
@@ -135,5 +135,60 @@ describe("conSesion", () => {
     const fallo = new Error("fallo inventado");
 
     await expect(conSesion(nuevoToken(), async () => Promise.reject(fallo), { base: baseCon([VIVA]).db })).rejects.toBe(fallo);
+  });
+});
+
+/** La base falsa de arriba solo entiende `set_config`: esta anota la sentencia entera. */
+function baseQueMira(filas: unknown) {
+  const pasos: string[] = [];
+  const tx = {
+    $executeRaw: vi.fn(async (partes: TemplateStringsArray) => {
+      pasos.push(partes.join("?"));
+      return 1;
+    }),
+  };
+  const $queryRaw = vi.fn(async (partes: TemplateStringsArray) => {
+    pasos.push(/vs010_sesion_\w+/.exec(partes.join("?"))![0]);
+    return filas;
+  });
+  const $transaction = vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx));
+  return { pasos, $transaction, db: { $queryRaw, $transaction } as never };
+}
+
+describe("conSesionSinRenovar", () => {
+  test("mira en vez de validar y deja la transacción en solo lectura antes de la función", async () => {
+    const { db, pasos } = baseQueMira([VIVA]);
+
+    const contexto = await conSesionSinRenovar(
+      nuevoToken(),
+      async (_tx, recibido) => {
+        pasos.push("función");
+        return recibido;
+      },
+      { base: db },
+    );
+
+    expect(contexto).toStrictEqual({ usuarioId: USUARIO, clienteId: CLIENTE });
+    expect(pasos).toEqual([
+      "vs010_sesion_mirar",
+      expect.stringContaining("app.cliente_id"),
+      expect.stringContaining("app.usuario_id"),
+      "SET TRANSACTION READ ONLY",
+      "función",
+    ]);
+  });
+
+  test.each([
+    ["inactiva", [INACTIVA], SesionInvalida],
+    ["sin filas", [], SesionInvalida],
+    ["sin cliente", [{ ...VIVA, cliente: null }], SesionSinCliente],
+  ])("una sesión %s no abre nada", async (_caso, filas, error) => {
+    const { db, $transaction } = baseQueMira(filas);
+    const fn = nunca();
+
+    await expect(conSesionSinRenovar(nuevoToken(), fn, { base: db })).rejects.toBeInstanceOf(error);
+
+    expect($transaction).not.toHaveBeenCalled();
+    expect(fn).not.toHaveBeenCalled();
   });
 });
