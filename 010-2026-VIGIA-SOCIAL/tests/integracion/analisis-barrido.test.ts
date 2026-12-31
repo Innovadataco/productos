@@ -1,7 +1,11 @@
 /** Lo que pasa a las 72 horas y a los 90 días, con las políticas y restricciones reales. */
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { pasarATotales, vencer } from "@/analisis/barrido";
+import { bloquearAnalisis } from "@/analisis/candado";
+import type { Cola } from "@/analisis/cola";
+import { crearColaBase } from "@/analisis/cola-base";
+import type { Transaccion } from "@/db/con-cliente";
 import {
   CLASIFICADA, filaDeAnalisis, PENDIENTE, POR_REVISAR, sembrarAnalisis, SIN_TEXTO, SIN_VINCULO, type Campos,
 } from "./apoyo/analisis";
@@ -161,5 +165,53 @@ describe("R12 · a los 90 días, totales", () => {
       await arranque.$executeRawUnsafe("ALTER TABLE analisis_total_dia DROP CONSTRAINT nadie");
     }
     expect(await quedan()).toBe(1);
+  });
+});
+
+test("sin cliente activo el candado falla: no deja creer que se tiene", async () => {
+  const sinCliente = arranque.$transaction((tx) => bloquearAnalisis(tx));
+  await expect(sinCliente).rejects.toThrow(/sin cliente activo/);
+});
+
+describe("lo que corre a cada rato no recorre los 90 días", () => {
+  /** El plan de cada consulta, sin ejecutarla. */
+  async function planesDe(correr: (tx: Transaccion) => Promise<unknown>): Promise<string> {
+    const planes: string[] = [];
+    await comoAgente(agente, CLIENTE_A)(async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL enable_seqscan = off");
+      const explicar = async (partes: TemplateStringsArray, ...valores: unknown[]) => {
+        const sql = Prisma.sql(partes, ...valores);
+        const filas = await tx.$queryRaw<Array<Record<string, string>>>(Prisma.sql`EXPLAIN ${sql}`);
+        planes.push(filas.map((f) => Object.values(f)[0]).join("\n"));
+        // La primera es la del candado, que exige un cliente activo.
+        return planes.length === 1 ? [{ activo: true }] : [];
+      };
+      await correr({ $queryRaw: explicar, $executeRaw: explicar } as unknown as Transaccion);
+    });
+    return planes.join("\n");
+  }
+  /** 90 días de filas ya cortadas y ninguna en el aire: con la tabla vacía cualquier índice cuesta lo mismo. */
+  beforeEach(async () => {
+    await arranque.$executeRawUnsafe(`INSERT INTO analisis_mencion (cliente_id, creada_en, cerrada_en, estado)
+      SELECT '${CLIENTE_A}', '2029-10-01T12:00:00Z'::timestamptz + n * interval '1 hour', '2029-12-31T12:00:00Z', 'vencida'
+      FROM generate_series(1, 2000) AS n`);
+    await arranque.$executeRawUnsafe("ANALYZE analisis_mencion");
+  });
+  const cola = (tx: Transaccion) =>
+    crearColaBase({ clientes: async () => [], leerSobre: async () => null, enCliente: () => (fn) => fn(tx) });
+
+  test("vencer usa el índice de lo que todavía tiene vínculo", async () => {
+    expect(await planesDe((tx) => vencer(tx, { ahora: VENCE, zona: ZONA }))).toContain("analisis_mencion_vence_idx");
+  });
+  test.each<[string, (c: Cola) => Promise<unknown>]>([
+    ["barrer", (c) => c.barrerTurnosVencidos(CLIENTE_A, VENCE)],
+    ["cerrar", (c) => c.cerrar(CLIENTE_A, CLIENTE_A, { tipo: "sin_texto" }, VENCE)],
+    ["soltar", (c) => c.soltar(CLIENTE_A, CLIENTE_A, { ahora: VENCE })],
+  ])("%s usa el índice de los turnos", async (_nombre, operacion) => {
+    expect(await planesDe((tx) => operacion(cola(tx)))).toContain("analisis_mencion_turno_idx");
+  });
+  test("tomar usa el índice de la cola", async () => {
+    const plan = await planesDe((tx) => cola(tx).tomar(CLIENTE_A, { ahora: VENCE, turnoMs: 1 }));
+    expect(plan).toContain("analisis_mencion_cola_idx");
   });
 });

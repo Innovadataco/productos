@@ -36,6 +36,12 @@ const EXPORTA_LA_RUTA_DE_AHORA: readonly string[] = [
   "preferredRegion",
   "maxDuration",
 ];
+/** Lo que renueva la sesión, por módulo; nulo, el módulo entero. La ruta de «Ahora» se pide sola y no puede usarlo. */
+const RENUEVAN_LA_SESION: Readonly<Record<string, readonly string[] | null>> = {
+  "src/db/sesion": ["validarSesion"],
+  "src/db/con-sesion": ["conSesion"],
+  "src/acceso/sesion": null,
+};
 /** Los únicos que escriben `set_config`, `app.cliente_id` o `SET app.…`: la envoltura. */
 export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
 /** Lo de esta carpeta solo lo importa ella misma: así la web no usa una envoltura del agente. */
@@ -226,11 +232,20 @@ function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): 
   if (apunta === PRISMA) return motivosDePrisma(ruta, nombres, reexporta);
   // Quien la reexportara desde otra ruta publicaría la sesión sin renovar con otro método o en otra dirección.
   if (apunta === RUTA_DE_AHORA.replace(EXTENSION, "")) return ["importa la ruta de «Ahora»"];
+  if (ruta === RUTA_DE_AHORA && apunta !== null && renuevaLaSesion(apunta, nombres)) {
+    return ["la ruta de «Ahora» no puede importar lo que renueva la sesión"];
+  }
   if (apunta === CON_SESION || apunta === SESION) return motivosDeReservados(ruta, apunta, nombres, reexporta);
   if (apunta !== ENVOLTURA) return [];
   // Entero, nadie: ningún archivo está autorizado para las dos puertas a la vez.
   if (nombres === null) return ["trae el módulo completo de con-cliente: importe por nombre"];
   return nombres.flatMap((nombre) => motivosDeNombre(ruta, nombre, reexporta));
+}
+
+function renuevaLaSesion(apunta: string, nombres: readonly string[] | null): boolean {
+  const reservados = RENUEVAN_LA_SESION[apunta];
+  if (reservados === undefined) return false;
+  return reservados === null || nombres === null || nombres.some((nombre) => reservados.includes(nombre));
 }
 
 function motivosDePrisma(ruta: string, nombres: readonly string[] | null, reexporta: boolean): string[] {

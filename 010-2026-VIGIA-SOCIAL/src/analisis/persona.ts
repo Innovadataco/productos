@@ -38,21 +38,31 @@ const lugar = (clienteId: string, version: number, filaId: string): LugarDelDato
   clienteId, version, tabla: "persona_vigilada", campo: "sobre", filaId,
 });
 
-const esLista = (valor: unknown): valor is string[] =>
-  Array.isArray(valor) && valor.every((v) => typeof v === "string" && v.trim() !== "");
+const MAXIMO_POR_LISTA = 20;
+const LARGO_MAXIMO = 80;
+const letrasDe = (texto: string) => texto.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+
+/** De solo signos no sale con qué tapar nada. */
+const esLista = (valor: unknown, letrasMinimas: number): valor is string[] =>
+  Array.isArray(valor) && valor.length <= MAXIMO_POR_LISTA
+  && valor.every((v) => typeof v === "string" && v.length <= LARGO_MAXIMO && letrasDe(v) >= letrasMinimas);
 
 /** Sin nombres no se clasifica: el texto llegaría al modelo con el nombre en claro. */
 function exigirPersona(valor: unknown): Persona {
   const { alias, cuentas } = (valor ?? {}) as { alias?: unknown; cuentas?: unknown };
-  if (!esLista(alias) || alias.length === 0 || !esLista(cuentas)) {
-    throw new ErrorMostrable("La persona vigilada lleva al menos un nombre, y ningún nombre ni cuenta va vacío.");
+  if (!esLista(alias, 2) || alias.length === 0 || !esLista(cuentas, 1)) {
+    throw new ErrorMostrable(
+      `La persona vigilada lleva de 1 a ${MAXIMO_POR_LISTA} nombres de dos letras o más y hasta ${MAXIMO_POR_LISTA} ` +
+        `cuentas, cada uno de ${LARGO_MAXIMO} caracteres como mucho.`,
+    );
   }
   return Object.freeze({ alias: Object.freeze([...alias]), cuentas: Object.freeze([...cuentas]) });
 }
 
 export async function leerPersona(tx: Transaccion): Promise<PersonaGuardada | null> {
   const [fila] = await tx.$queryRaw<PersonaGuardada[]>`
-    SELECT id::text AS id, cuenta_x_id AS "cuentaXId", llave_version AS "llaveVersion", sobre FROM persona_vigilada`;
+    SELECT id::text AS id, cuenta_x_id AS "cuentaXId", llave_version AS "llaveVersion", sobre FROM persona_vigilada
+    WHERE cliente_id = vs010_cliente_actual()`;
   return fila ?? null;
 }
 
@@ -70,7 +80,7 @@ export async function guardarPersona(tx: Transaccion, { llave, cuentaXId, autorI
   const claro = JSON.stringify(exigirPersona(persona));
   // O la baja espera a esta transacción y borra lo recién escrito, o aquí ya no hay cliente activo.
   const activo = await tx.$queryRaw<unknown[]>`
-    SELECT 1 FROM cliente WHERE id = ${clienteId}::text::uuid AND estado = 'activo' FOR UPDATE`;
+    SELECT 1 FROM cliente WHERE id = ${clienteId}::text::uuid AND estado = 'activo' FOR NO KEY UPDATE`;
   if (activo.length !== 1) throw new ErrorMostrable("El cliente no existe o no está activo.");
   const [previa] = await tx.$queryRaw<Array<{ version: number }>>`
     DELETE FROM persona_vigilada WHERE cliente_id = ${clienteId}::text::uuid RETURNING version`;

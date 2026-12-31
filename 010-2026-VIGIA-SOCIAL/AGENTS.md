@@ -113,7 +113,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 ## Camino único a los datos
 - La web llega a los datos de un cliente **solo por `conSesion(token, fn)`** (`src/db/con-sesion.ts`): valida la sesión (una sentencia, ya confirmada) y abre `conCliente` con el usuario y el cliente **de la sesión**. Quien llama no puede decir cuáles; `fn(tx, contexto)` los recibe en `contexto` (`usuarioId` y `clienteId`, congelado) para escribir con ellos. Sin cliente elegido, `SesionSinCliente`; sesión que no está viva, `SesionInvalida`.
 - **El candado** (`tests/unit/db/camino-unico.candado.test.ts`, con la lógica en `tests/apoyo/camino-unico.ts`) analiza el árbol de TypeScript, no el texto, para que un comentario que nombre `conCliente` no cuente. Fija que `conCliente` solo lo importa `src/db/con-sesion.ts`; que `conClienteDeAgente` solo lo importa `src/agente/`; que `set_config` con `app.cliente_id` o `app.usuario_id` aparece solo en `con-cliente.ts`; y que `db/ingreso` solo lo importan `src/acceso/registro.ts`, `entrada.ts` y `fallos.ts`. Con listas cerradas fija además quién importa `src/db/prisma` (`arranque`, `clientes-de-sesion`, `con-cliente`, `ingreso` y `sesion`), quién nombra las funciones de ingreso (`db/ingreso`), que nadie nombra `vs010_sesion_abrir` y quién nombra `vs010_ingreso` (`db/ingreso`, `db/comprobar-rol` y `db/arranque`, que solo comprueba esa conexión al arrancar la web). Sigue vigente el «sin red» de `conCliente`.
-- El candado fija también que `conSesionSinRenovar` solo la importa `src/app/api/ahora/route.ts`, que solo puede exportar su `GET` y la configuración de ruta de Next.
+- El candado fija también que `conSesionSinRenovar` solo la importa `src/app/api/ahora/route.ts`, que solo puede exportar su `GET` y la configuración de ruta de Next, y que esa ruta no importa lo que renueva la sesión (`validarSesion`, `conSesion` ni `src/acceso/sesion`). No sigue lo que renueve a través de otro módulo.
 - **Lo que se le escapa:** una cadena armada por pedazos, o un archivo autorizado que entregue la puerta o el cliente de Prisma envueltos en otra función. El candado revisa la forma del código, no lo que la base ejecuta.
 
 ## Arranque y rol
@@ -298,7 +298,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 **En la base** (con seguridad por fila forzada; el ingreso no tiene nada; el migrador solo entra para borrar y para cargar la persona y los temas):
 | Tabla | Qué guarda | Agente | Web |
 |---|---|---|---|
-| `analisis_mencion` | La cola y su resultado. La base rechaza una etiqueta en lo no clasificado | Lee, inserta, cambia y borra | Lee el resultado; sin turnos, fallos ni modelo |
+| `analisis_mencion` | La cola y su resultado. La base rechaza una etiqueta en lo no clasificado | Lee, inserta, cambia y borra | Lee el resultado de lo no vencido; sin turnos, fallos ni modelo |
 | `analisis_total_dia` | Cuántas por día y etiqueta | Lee, inserta y suma | Nada |
 | `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe, su versión y su cuenta |
 

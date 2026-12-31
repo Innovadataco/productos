@@ -300,6 +300,7 @@ const CON_SESION_ENTERO = /módulo completo de db\/con-sesion/;
 const SESION_ENTERO = /módulo completo de db\/sesion/;
 const LA_RUTA = /importa la ruta de «Ahora»/;
 const RUTA_DE_AHORA = "src/app/api/ahora/route.ts";
+const RENUEVA = /la ruta de «Ahora» no puede importar lo que renueva la sesión/;
 
 describe("quién usa la sesión sin renovarla", () => {
   const importa = 'import { conSesionSinRenovar } from "@/db/con-sesion";';
@@ -315,11 +316,17 @@ describe("quién usa la sesión sin renovarla", () => {
     ["reexportado", "src/db/indice.ts", 'export { conSesionSinRenovar } from "./con-sesion";', REEXPORTA],
     ["reexportado entero", "src/db/indice.ts", 'export * from "./con-sesion";', CON_SESION_ENTERO],
     ["reexportado por la ruta", RUTA_DE_AHORA, 'export { conSesionSinRenovar as GET } from "@/db/con-sesion";', REEXPORTA],
+    ["la ruta con validarSesion", RUTA_DE_AHORA, 'import { validarSesion } from "@/db/sesion";', RENUEVA],
+    ["la ruta con conSesion", RUTA_DE_AHORA, 'import { conSesion as abrir } from "@/db/con-sesion";', RENUEVA],
+    ["la ruta con el estado de la sesión", RUTA_DE_AHORA, 'import { estadoDeSesion } from "@/acceso/sesion";', RENUEVA],
+    ["la ruta con ese módulo por ruta relativa", RUTA_DE_AHORA, 'import * as s from "../../../acceso/sesion";', RENUEVA],
     ["la ruta importada desde otra", "src/app/api/otra/route.ts", 'export { GET as POST } from "../ahora/route";', LA_RUTA],
   ])("ve %s", exigirUnProblema);
 
   test.each([
     ["la ruta de «Ahora»", RUTA_DE_AHORA, `${importa}\nexport async function GET() { return new Response(); }`],
+    ["la ruta con los errores de la sesión", RUTA_DE_AHORA, 'import { conSesionSinRenovar, SesionInvalida } from "@/db/con-sesion";'],
+    ["conSesion desde otra ruta", "src/app/api/otra/route.ts", 'import { estadoDeSesion } from "@/acceso/sesion";'],
     ["su configuración de Next y sus tipos", RUTA_DE_AHORA, `${importa}\nexport const dynamic = "force-dynamic";\nexport const runtime = "nodejs", revalidate = 0;\nexport const maxDuration = 5, fetchCache = "default-no-store", preferredRegion = "auto", dynamicParams = false;\nexport type Carga = string;\nexport interface Otra { a: 1 }\nexport const GET = async () => new Response();`],
     ["conSesion desde cualquiera", "src/app/x.ts", 'import { conSesion, SesionInvalida } from "@/db/con-sesion";'],
     ["solo el tipo", "src/app/x.ts", 'import type { ContextoDeSesion } from "@/db/con-sesion";'],

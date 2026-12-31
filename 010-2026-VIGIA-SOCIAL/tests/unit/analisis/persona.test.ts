@@ -23,19 +23,30 @@ const MALAS: Array<[string, unknown]> = [
   ["un nombre que no es texto", { alias: [7], cuentas: [] }],
   ["sin cuentas", { alias: ["Persona Ficticia"] }],
   ["nula", null],
+  ["un nombre de solo signos", { alias: ["***"], cuentas: [] }],
+  ["un nombre de una letra", { alias: ["J."], cuentas: [] }],
+  ["una cuenta de solo signos", { alias: ["Persona Ficticia"], cuentas: ["@__"] }],
+  ["un nombre larguísimo", { alias: ["a".repeat(81)], cuentas: [] }],
+  ["demasiados nombres", { alias: Array.from({ length: 21 }, (_, i) => `Nombre ${i}`), cuentas: [] }],
 ];
 
 describe("la persona vigilada", () => {
   test.each(MALAS)("guardar rechaza %s sin tocar la base", async (_nombre, persona) => {
     const tx = { $queryRaw: vi.fn(), $executeRaw: vi.fn() };
     const carga = { llave: LLAVE, cuentaXId: "700", autorId: FILA, persona: persona as never };
-    await expect(guardarPersona(tx as unknown as Transaccion, carga)).rejects.toThrow(/al menos un nombre/);
+    await expect(guardarPersona(tx as unknown as Transaccion, carga)).rejects.toThrow(/La persona vigilada/);
     expect(tx.$queryRaw).not.toHaveBeenCalled();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   test.each(MALAS)("abrir rechaza %s: sin nombres, el texto llegaría al modelo con el nombre en claro", (_nombre, persona) => {
-    expect(() => abrirPersona(guardada(JSON.stringify(persona)), LLAVE, CONECTADA)).toThrow(/al menos un nombre/);
+    expect(() => abrirPersona(guardada(JSON.stringify(persona)), LLAVE, CONECTADA)).toThrow(/La persona vigilada/);
+  });
+
+  test("admite nombres con signos, tildes y emojis, y hasta 20 de 80 letras", () => {
+    const alias = ["J. Pérez", "El Ñato 🌟", "李明", ...Array.from({ length: 17 }, (_, i) => `${"a".repeat(78)}${10 + i}`)];
+    const abierta = abrirPersona(guardada(JSON.stringify({ alias, cuentas: ["_x_"] })), LLAVE, CONECTADA);
+    expect(abierta).toEqual({ alias, cuentas: ["ejemplo_uno", "_x_"] });
   });
 
   test("no abre un sobre hecho para otro campo ni para otro cliente", () => {

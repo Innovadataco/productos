@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { Transaccion } from "@/db/con-cliente";
 import type { EnTransaccion } from "@/gasto/transaccion";
-import { bloquearAnalisis } from "./candado";
+import { pedirCandado } from "./candado";
 import type { Cierre, Cola, MencionTomada, Suelta, Toma } from "./cola";
 import { trasSonda } from "./decidir";
 
@@ -87,7 +87,7 @@ async function cerrar(tx: Transaccion, turnoId: string, cierre: Cierre, ahora: D
 async function barrerTurnos(tx: Transaccion, ahora: Date): Promise<number> {
   const vencidos = await tx.$queryRaw<Array<{ turno: string; fallos: number }>>`
     SELECT turno_id::text AS turno, fallos_propios::int AS fallos FROM analisis_mencion
-    WHERE turno_vence_en <= ${texto(ahora)}::text::timestamptz`;
+    WHERE turno_id IS NOT NULL AND turno_vence_en <= ${texto(ahora)}::text::timestamptz`;
   for (const { turno, fallos } of vencidos) {
     const { mencion } = trasSonda(true, fallos, ahora);
     const cierre: Cierre =
@@ -116,19 +116,17 @@ const limpiar = (tx: Transaccion) => tx.$executeRaw`
   UPDATE analisis_mencion SET motivo = NULL WHERE estado = 'pendiente' AND motivo = 'modelo_no_responde'`;
 
 export function crearColaBase({ clientes, enCliente, leerSobre }: DepsColaBase): Cola {
-  const conCandado = <T>(cliente: string, fn: (tx: Transaccion) => Promise<T>): Promise<T> =>
-    enCliente(cliente)(async (tx) => {
-      await bloquearAnalisis(tx);
-      return fn(tx);
-    });
+  /** Un cliente dado de baja a mitad de la ronda no es una falla: no hay nada que hacer con él. */
+  const conCandado = <T, N>(cliente: string, nada: N, fn: (tx: Transaccion) => Promise<T>): Promise<T | N> =>
+    enCliente(cliente)(async (tx) => ((await pedirCandado(tx)) ? fn(tx) : nada));
   const cola: Cola = {
     clientes: () => clientes(),
-    barrerTurnosVencidos: (cliente, ahora) => conCandado(cliente, (tx) => barrerTurnos(tx, ahora)),
-    tomar: (cliente, toma) => conCandado(cliente, (tx) => tomar(tx, toma, leerSobre)),
-    cerrar: (cliente, turnoId, cierre, ahora) => conCandado(cliente, (tx) => cerrar(tx, turnoId, cierre, ahora)),
-    soltar: (cliente, turnoId, suelta) => conCandado(cliente, (tx) => soltar(tx, turnoId, suelta)),
-    marcarSinRespuesta: async (cliente, ahora) => void (await conCandado(cliente, (tx) => marcar(tx, ahora))),
-    limpiarSinRespuesta: async (cliente) => void (await conCandado(cliente, limpiar)),
+    barrerTurnosVencidos: (cliente, ahora) => conCandado(cliente, 0, (tx) => barrerTurnos(tx, ahora)),
+    tomar: (cliente, toma) => conCandado(cliente, null, (tx) => tomar(tx, toma, leerSobre)),
+    cerrar: (cliente, turnoId, cierre, ahora) => conCandado(cliente, false, (tx) => cerrar(tx, turnoId, cierre, ahora)),
+    soltar: (cliente, turnoId, suelta) => conCandado(cliente, false, (tx) => soltar(tx, turnoId, suelta)),
+    marcarSinRespuesta: async (cliente, ahora) => void (await conCandado(cliente, 0, (tx) => marcar(tx, ahora))),
+    limpiarSinRespuesta: async (cliente) => void (await conCandado(cliente, 0, limpiar)),
   };
   return Object.freeze(cola);
 }

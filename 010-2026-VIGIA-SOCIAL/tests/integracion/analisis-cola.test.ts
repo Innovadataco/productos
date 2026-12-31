@@ -156,5 +156,8 @@ describe("R11 · dos conexiones", () => {
     ]);
     expect(await cola.clientes()).toEqual([CLIENTE_B]);
     expect(await cola.tomar(CLIENTE_A, TOMA)).toBeNull();
+    expect(await cola.barrerTurnosVencidos(CLIENTE_A, TOMA.ahora)).toBe(0);
+    expect(await cola.cerrar(CLIENTE_A, CLIENTE_A, { tipo: "sin_texto" }, TOMA.ahora)).toBe(false);
+    expect(await cola.soltar(CLIENTE_A, CLIENTE_A, { ahora: TOMA.ahora })).toBe(false);
   });
 });

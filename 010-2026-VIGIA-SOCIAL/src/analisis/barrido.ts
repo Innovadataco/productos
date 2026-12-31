@@ -31,7 +31,7 @@ export async function vencer(tx: Transaccion, { ahora, zona }: Corte): Promise<n
         creada_en = date_trunc('hour', creada_en, ${zona}::text),
         publicacion_id = NULL, leida_en = NULL, vence_en = NULL, ultimo_intento_en = NULL, proximo_en = NULL,
         turno_id = NULL, turno_vence_en = NULL, motivo = NULL, contexto = NULL, duracion_ms = NULL, fallos_propios = 0
-      WHERE vence_en <= ${instante}::text::timestamptz
+      WHERE publicacion_id IS NOT NULL AND vence_en <= ${instante}::text::timestamptz
       RETURNING estado)
     SELECT count(*) FILTER (WHERE estado = 'vencida')::int AS vencidas FROM cortadas`;
   return fila?.vencidas ?? 0;

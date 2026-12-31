@@ -172,6 +172,17 @@ describe("R10 · aislamiento entre dos clientes", () => {
     expect((await prueba("vs010_agente", altaDe(CLIENTE_A, CLASIFICADA))).error).toMatch(/permission denied/);
   });
 
+  test("la web deja de ver lo vencido aunque nadie lo haya cortado; el agente sí, para cortarlo", async () => {
+    await arranque.$executeRawUnsafe(altaDe(CLIENTE_A, {
+      ...CLASIFICADA, creada_en: "2020-01-01T12:34:56Z", leida_en: "2020-01-01T12:40:00Z", vence_en: "2020-01-04T12:40:00Z",
+    }));
+    await arranque.$executeRawUnsafe(altaDe(CLIENTE_A, { ...CLASIFICADA, ...SIN_VINCULO }));
+    const cuantas = (rol: Rol) =>
+      como(rol, (tx) => tx.$queryRawUnsafe("SELECT count(*)::int AS n FROM analisis_mencion"));
+    expect(await cuantas("vs010_app")).toEqual([{ n: 2 }]);
+    expect(await cuantas("vs010_agente")).toEqual([{ n: 3 }]);
+  });
+
   test("la web no escribe, ni ve turnos, fallos, totales o el sobre de la persona", async () => {
     for (const sentencia of [
       "UPDATE analisis_mencion SET motivo = NULL",

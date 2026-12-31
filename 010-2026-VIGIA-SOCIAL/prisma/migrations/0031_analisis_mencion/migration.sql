@@ -72,11 +72,16 @@ CREATE INDEX analisis_mencion_cola_idx ON analisis_mencion (cliente_id, (fallos_
   WHERE estado = 'pendiente';
 CREATE INDEX analisis_mencion_creada_idx ON analisis_mencion (cliente_id, creada_en);
 CREATE INDEX analisis_mencion_vence_idx ON analisis_mencion (cliente_id, vence_en) WHERE publicacion_id IS NOT NULL;
+-- Las pocas que están en el aire: cerrar, soltar y barrer turnos.
+CREATE INDEX analisis_mencion_turno_idx ON analisis_mencion (cliente_id, turno_id) WHERE turno_id IS NOT NULL;
 
 ALTER TABLE analisis_mencion ENABLE ROW LEVEL SECURITY;
 ALTER TABLE analisis_mencion FORCE ROW LEVEL SECURITY;
 
-CREATE POLICY analisis_mencion_inquilino_lee ON analisis_mencion FOR SELECT TO vs010_app, vs010_agente
+-- Lo vencido deja de verse en la web al instante, aunque todavía no se le haya cortado el vínculo.
+CREATE POLICY analisis_mencion_web_lee ON analisis_mencion FOR SELECT TO vs010_app
+  USING (cliente_id = (SELECT vs010_cliente_actual()) AND (vence_en IS NULL OR vence_en > now()));
+CREATE POLICY analisis_mencion_agente_lee ON analisis_mencion FOR SELECT TO vs010_agente
   USING (cliente_id = (SELECT vs010_cliente_actual()));
 CREATE POLICY analisis_mencion_agente_alta ON analisis_mencion FOR INSERT TO vs010_agente
   WITH CHECK (cliente_id = (SELECT vs010_cliente_actual()));
