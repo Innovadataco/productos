@@ -395,7 +395,7 @@ const HUELLAS: string[] = [
   "vs010_llave_no_cambia | a20-f95-8ec-8e0-62f-860-85a-203-025-55b-d8",
   "vs010_llave_sin_revivir | f50-769-bb8-f72-f8d-f95-da0-d23-63b-3e7-5d",
   "vs010_llaves_revocar | 353-af8-d04-523-9f7-93d-4e3-955-308-6bc-4c",
-  "vs010_olvidar_publicacion | 5f7-c1d-2dd-bcb-d8e-7e1-692-8e9-951-943-8a",
+  "vs010_olvidar_publicacion | 1a8-5c7-57b-b66-241-061-18a-995-847-cf7-6a",
   "vs010_parametro_version | 688-e3b-5ef-810-3d1-5bf-c12-af6-b8a-775-c7",
   "vs010_registro_completar | c91-744-11d-a71-7f4-0c5-8c0-52f-ef6-c32-fc",
   "vs010_reto_gastar | 445-ca7-073-6a8-80d-d0c-446-329-e0f-79f-7e",

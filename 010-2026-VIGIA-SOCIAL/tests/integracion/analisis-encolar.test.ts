@@ -2,12 +2,13 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { crearAlmacenQueEncola } from "@/analisis/almacen-que-encola";
-import { vencer } from "@/analisis/barrido";
+import { pasarATotales, vencer } from "@/analisis/barrido";
+import { pedirCandado } from "@/analisis/candado";
 import { encolar, encolarVencidas, quitarOlvidadas } from "@/analisis/encolar";
 import type { Transaccion } from "@/db/con-cliente";
 import type { Registro } from "@/registro/log";
 import {
-  CLASIFICADA, estadosDeAnalisis, filaDeAnalisis, PENDIENTE, sembrarAnalisis, sembrarPublicacion,
+  CLASIFICADA, estadosDeAnalisis, hayQuienEspera, filaDeAnalisis, PENDIENTE, sembrarAnalisis, sembrarPublicacion,
 } from "./apoyo/analisis";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes } from "./apoyo/gasto";
@@ -72,13 +73,45 @@ describe("encolar", () => {
 describe("quitar lo olvidado", () => {
   const quitar = (ahora = AHORA) => enA((tx) => quitarOlvidadas(tx, { ahora, maximo: 10 }));
 
-  test("la publicación olvidada se lleva su análisis; las demás se quedan", async () => {
+  const olvidar = (xId: string) =>
+    enA((tx) => tx.$executeRawUnsafe(`SELECT vs010_olvidar_publicacion('${xId}', sha256('${xId}'::bytea), 'solicitud')`));
+  const totales = () => arranque.$queryRaw<unknown[]>`SELECT 1 FROM analisis_total_dia`;
+
+  test("olvidar borra el análisis en el momento: aunque venza antes de la pasada, no queda ni suma", async () => {
+    await sembrarPublicacion(arranque, CLIENTE_A, { xId: "900" });
+    const queda = await sembrarPublicacion(arranque, CLIENTE_A, { xId: "901" });
+    await encolarEn();
+    const ajena = await sembrarAnalisis(arranque, CLIENTE_B, CLASIFICADA);
+    await olvidar("900");
+    expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([[queda, "pendiente"]]);
+    await arranque.$executeRawUnsafe("DELETE FROM publicacion WHERE x_id = '901'");
+    await enA((tx) => vencer(tx, { ahora: VENCE, zona: ZONA, maximo: 10 }));
+    await enA((tx) => pasarATotales(tx, { ahora: new Date("2031-01-01T00:00:00Z"), dias: 90, zona: ZONA, maximo: 10 }));
+    // La única suma es la de la que no se olvidó.
+    expect(await totales()).toHaveLength(1);
+    expect(await filaDeAnalisis(arranque, ajena)).not.toBeNull();
+  });
+
+  test("olvidar espera a quien esté escribiendo el análisis", async () => {
+    await sembrarPublicacion(arranque, CLIENTE_A, { xId: "900" });
+    let olvido: Promise<unknown> | undefined;
+    await enA(async (tx) => {
+      await pedirCandado(tx);
+      olvido = olvidar("900");
+      while (!(await hayQuienEspera(arranque))) await new Promise((r) => setTimeout(r, 20));
+      await encolar(tx, { ahora: AHORA, maximo: 10 });
+    });
+    await olvido;
+    expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([]);
+  });
+
+  test("la red: una publicación que se fue sin avisar y no había vencido se lleva su análisis", async () => {
     await sembrarPublicacion(arranque, CLIENTE_A, { xId: "900" });
     const queda = await sembrarPublicacion(arranque, CLIENTE_A, { xId: "901" });
     await encolarEn();
     const clasificada = await sembrarAnalisis(arranque, CLIENTE_B, CLASIFICADA);
     expect(await quitar()).toBe(0);
-    await enA((tx) => tx.$executeRawUnsafe("SELECT vs010_olvidar_publicacion('900', sha256('900'::bytea), 'solicitud')"));
+    await arranque.$executeRawUnsafe("DELETE FROM publicacion WHERE x_id = '900'");
     expect(await quitar()).toBe(1);
     expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([[queda, "pendiente"]]);
     expect(await filaDeAnalisis(arranque, clasificada)).not.toBeNull();

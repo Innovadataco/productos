@@ -301,7 +301,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 
 | Ciclo | Cada cuánto | Qué hace | Necesita |
 |---|---|---|---|
-| Borrar | 1 minuto, a cada cliente activo: en pausa, sin permiso o sin conectar también | Borra lo vencido y corta su análisis; quita el de lo olvidado; encola lo que una lectura caída dejó; pasa lo viejo a totales | Solo la base |
+| Borrar | 1 minuto, a cada cliente activo: en pausa, sin permiso o sin conectar también | Borra lo vencido y corta su análisis; quita el de una publicación que ya no está sin haber vencido (red: olvidar ya lo borra en el momento); encola lo que una lectura caída dejó; pasa lo viejo a totales | Solo la base |
 | Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); cuatro a la vez, sin esperar a las que siguen en curso, con 4 minutos de plazo | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
 
@@ -335,6 +335,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 | `analisis_total_dia` | Cuántas por día y etiqueta | Lee, inserta y suma | Nada |
 | `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe, su versión y su cuenta |
 
+- Olvidar una publicación (`vs010_olvidar_publicacion`) borra su análisis en la misma transacción: no queda ni suma.
 - Toda escritura de la cola y de los totales toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
@@ -393,7 +394,6 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 
 
 ## Límites conocidos
-- **Olvidar una publicación** (`vs010_olvidar_publicacion`) no borra su análisis en el momento: lo hace el ciclo de borrar, en el minuto siguiente.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
 - **El contador del modelo es en memoria y solo admite costo cero.** Con un modelo que cobre, un cliente sin saldo frenaría a todos: hay que corregirlo antes de conectar uno.
