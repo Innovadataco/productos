@@ -72,23 +72,34 @@ describe("el orden: configuración, origen, forma, cupo y base", () => {
   });
 
   test.each(FUNCIONES)("%s: origen ajeno, null, ausente o casi igual, 403 aunque el cuerpo esté mal", async (_n, funcion, cuerpo) => {
+    const listo = await empezado();
+    const delEnlace = funcion === terminarRegistro ? listo.pedido.cuerpo : { codigo: listo.codigo };
+    const antes = base.llamadas.length;
     for (const origen of ["https://ajeno.example", "null", null, `${ORIGEN}/`, "http://vigia.example", `${ORIGEN}:444`, "https://a.vigia.example"]) {
-      for (const contenido of [cuerpo(), undefined]) {
-        await expect(funcion(post(contenido, null, origen))).resolves.toEqual({
+      for (const contenido of [cuerpo(), delEnlace, undefined]) {
+        await expect(funcion(post(contenido, listo.pedido.cookies, origen))).resolves.toEqual({
           codigo: 403,
           cuerpo: { estado: "origen_no_permitido" },
           cookies: [],
         });
       }
     }
-    expect(base.llamadas).toEqual([]);
+    expect(base.llamadas).toHaveLength(antes);
+    await expect(terminarRegistro(listo.pedido)).resolves.toMatchObject({ cuerpo: { estado: "registrado" } });
   });
 
   test.each(FUNCIONES)("%s: cuerpo que no sirve, 400 sin tocar la base", async (_n, funcion) => {
+    const listo = await empezado();
+    const antes = base.llamadas.length;
     for (const cuerpo of [undefined, null, [], "texto", {}, { codigo: "corto" }, { codigo: "'; DROP TABLE x; --" }, { codigo: "🙂".repeat(43) }]) {
-      await expect(funcion(post(cuerpo))).resolves.toEqual({ codigo: 400, cuerpo: { estado: "pedido_invalido" }, cookies: [] });
+      await expect(funcion(post(cuerpo, listo.pedido.cookies))).resolves.toEqual({
+        codigo: 400,
+        cuerpo: { estado: "pedido_invalido" },
+        cookies: [],
+      });
     }
-    expect(base.llamadas).toEqual([]);
+    expect(base.llamadas).toHaveLength(antes);
+    await expect(terminarRegistro(listo.pedido)).resolves.toMatchObject({ cuerpo: { estado: "registrado" } });
   });
 
   test("con el cupo lleno: 429 sin tocar la base, el enlace sigue vivo y el registro siguiente funciona", async () => {
@@ -160,15 +171,6 @@ describe("mirar y empezar", () => {
     });
   });
 
-  test("sin llaves previas, el identificador son 32 bytes al azar", async () => {
-    const identificador = async () => {
-      const resultado = await empezarRegistro(post({ codigo: enlaceNuevo(base).codigo }));
-      return (resultado.cuerpo as { opciones: { user: { id: string } } }).opciones.user.id;
-    };
-    const [a, b] = [await identificador(), await identificador()];
-    expect(Buffer.from(a, "base64url")).toHaveLength(32);
-    expect(a).not.toBe(b);
-  });
 });
 
 describe("terminar", () => {

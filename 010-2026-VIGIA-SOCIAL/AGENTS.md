@@ -120,6 +120,7 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 
 - **Registrar:** con un enlace de `cuenta:acceso`. El código va en el fragmento (`#`), que el navegador no envía al servidor. Vence, sirve una sola vez, uno nuevo reemplaza al anterior y a la base va solo su huella. Completar el registro abre la sesión.
 - **El reto** viaja firmado en una cookie, vive 5 minutos y en la base se escribe solo al gastarlo. La llave que lo firma se crea al azar en cada proceso.
+- **Identificador en el equipo:** quien ya tiene llaves conserva el suyo. Quien no, recibe uno que sale del código del enlace (`HMAC-SHA256` con etiqueta propia): repetir con el mismo enlace da el mismo, también tras un reinicio, y no sirve para encontrar el enlace.
 - **Se exige** verificación del usuario, llave descubrible y algoritmos EdDSA, ES256 o RS256; se pide atestación `none`.
 - **Cookies** `__Host-vigia_sesion` (`SameSite=Lax`) y `__Host-vigia_reto` (`SameSite=Strict`), las dos `HttpOnly` y `Secure`. Solo las arma `src/acceso/cookies.ts`.
 - **Límite de intentos:** 8 operaciones a la vez para registrar y 8 para entrar; sin lugar, 429 «ocupado». No bloquea llaves, usuarios ni direcciones, y no usa la IP. Un fallo anónimo solo deja una línea en el registro; el de una llave o un enlace que existen se cuenta en `intento_acceso`.
@@ -196,6 +197,7 @@ npm run db:preparar
 - **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es.
 - **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
 - **Una inundación desde la red puede dar «ocupado»** mientras dura; frenarla le toca al proxy o a la red.
+- **Dos «Vigía Social» en un equipo:** si un enlace vence sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
 - **Cambiar de dominio obliga a registrar otra vez:** una llave solo sirve para su RP ID.
 - **Un solo proceso web:** con más de uno haría falta una llave de reto compartida, porque cada proceso firma con la suya. Reiniciar invalida los retos en curso y se intenta de nuevo.
 - **No se despliega sin el PR 1c.**

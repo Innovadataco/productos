@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { completarRegistro, mirarEnlaceEnBase } from "@/db/ingreso";
 import { huellaDeToken, nuevoTokenConHuella } from "@/sesion/token";
 import type {
@@ -23,7 +23,8 @@ import { opcionesDeRegistro, verificarRegistro } from "./webauthn";
  * reemplazado o inventado responde exactamente lo mismo en las tres funciones.
  */
 const operacion = "registro";
-const BYTES_DE_IDENTIFICADOR = 32;
+/** Separa este uso del código de cualquier otro. Cambiarla cambia el identificador de los enlaces vivos. */
+const ETIQUETA_DE_IDENTIFICADOR = "vigia:identificador-de-usuario:v1";
 
 type Estado = CuerpoTerminarRegistro["estado"];
 
@@ -31,6 +32,16 @@ const conEstado = <C>(cuerpo: C, cookies: readonly string[] = []): Resultado<C> 
 
 /** La forma ya se comprobó: un código de 32 bytes siempre tiene huella. */
 const huellaDeEnlace = (codigo: string): Buffer => huellaDeToken(codigo)!;
+
+/**
+ * El identificador de quien todavía no tiene llaves: 32 bytes, siempre los mismos para el mismo enlace. Si el equipo ya
+ * creó la llave y el servidor la rechazó (reto vencido, otra pestaña), al repetir pide reemplazarla y no dejar dos. La
+ * llave del HMAC es el código, que no está en la base (solo su SHA-256): con el identificador no se encuentra el enlace.
+ * No usa la llave del reto, que cambia en cada reinicio.
+ */
+function identificadorDelEnlace(codigo: string): Buffer {
+  return createHmac("sha256", codigo).update(ETIQUETA_DE_IDENTIFICADOR).digest();
+}
 
 async function noSirve<C>(cookies: readonly string[] = []): Promise<Resultado<C>> {
   await registrarFallo({ operacion, motivo: "enlace" });
@@ -61,7 +72,7 @@ export function empezarRegistro(p: PedidoDePost): Promise<Resultado<CuerpoEmpeza
       const mirado = await mirarEnlaceEnBase(enlace, webauthn.rpId);
       if (mirado.estado === "fallo") return sinBase(operacion, mirado.motivo);
       if (mirado.estado === "rechazo" || !mirado.valor) return noSirve<CuerpoEmpezarRegistro>();
-      const identificador = mirado.valor.identificador ?? randomBytes(BYTES_DE_IDENTIFICADOR);
+      const identificador = mirado.valor.identificador ?? identificadorDelEnlace(codigo);
       const { sobre, reto } = sellarReto({ proposito: "registro", enlace, identificador });
       const hechas = await opcionesDeRegistro(webauthn, reto, identificador, mirado.valor.excluidas);
       if (!hechas.ok) return sinBase(operacion, hechas.motivo);
