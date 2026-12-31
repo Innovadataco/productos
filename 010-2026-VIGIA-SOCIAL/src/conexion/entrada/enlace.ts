@@ -2,9 +2,8 @@
  * La dirección: el código va en el fragmento (`/primera-vez#<codigo>`), que no viaja al servidor. Se borra al leerlo,
  * antes de cualquier pedido, y no se guarda en ningún sitio.
  */
+import { RUTA_PRIMERA_VEZ } from "../../acceso/contrato";
 import type { Navegacion } from "../../pantallas/entrada/puertos";
-
-export const RUTA_PRIMERA_VEZ = "/primera-vez";
 
 /** Lo que se usa de `window`. */
 export interface Ventana {

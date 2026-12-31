@@ -7,15 +7,10 @@ import { PantallaEntrada } from "../../pantallas/entrada/PantallaEntrada";
 import type { Inicio, LlavesDelEquipo, Puertos } from "../../pantallas/entrada/puertos";
 import { useEntrada } from "../../pantallas/entrada/useEntrada";
 import { crearNavegacion, recargarSiLlegaOtroEnlace, type Ventana } from "./enlace";
+import { crearLlaves } from "./llaves-navegador";
 import { crearReloj, type VentanaDelReloj } from "./reloj";
 import { crearServicioHttp } from "./servicio-http";
 import { crearVisibilidad, type DocumentoVisible, type VentanaQueVuelve } from "./visibilidad";
-
-/** Sin llaves todavía: ningún toque abre nada. Se cambia por `import { crearLlaves } from "./llaves-navegador";`. */
-const crearLlaves = (): LlavesDelEquipo => {
-  const noHay = async () => ({ ok: false, error: "NotSupportedError" }) as const;
-  return { disponibles: () => false, registrar: noHay, entrar: noHay };
-};
 
 export interface Navegador {
   readonly ventana: Ventana & VentanaDelReloj & VentanaQueVuelve;

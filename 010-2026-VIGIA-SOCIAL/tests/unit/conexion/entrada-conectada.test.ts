@@ -72,12 +72,28 @@ describe("con el navegador de verdad", () => {
     expect(window.location.hash).toBe("");
   });
 
-  test("mientras no lleguen las llaves reales, un toque dice que el equipo no sirve y no pide opciones", async () => {
+  test("sin PublicKeyCredential, un toque dice que el equipo no sirve y no pide opciones", async () => {
     await montar({ inicio: RAIZ });
 
     await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Entrar"))!.click());
 
     expect([titulo(), rutas()]).toEqual(["Este celular no puede guardar su llave.", []]);
+  });
+});
+
+describe("las llaves de verdad", () => {
+  test("con opciones listas, el toque llega a `navigator.credentials.get` en el mismo turno", async () => {
+    const get = vi.fn(() => new Promise(() => undefined));
+    vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+    Object.defineProperty(navigator, "credentials", { configurable: true, value: { get } });
+    traer.mockImplementation(async () => new Response('{"estado":"listo","opciones":{"challenge":"cmV0bw"}}'));
+    await montar({ inicio: RAIZ });
+    const entrar = [...document.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Entrar"))!;
+
+    act(() => {
+      entrar.click();
+      expect(get).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

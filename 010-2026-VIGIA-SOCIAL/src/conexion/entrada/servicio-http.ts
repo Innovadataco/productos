@@ -1,7 +1,20 @@
 /**
- * La entrada contra las rutas de acceso. Los cuerpos son los de PLAN-E1-PR1b §1.1, escritos aquí mientras no exista
- * src/acceso/contrato. Nada de lo que llega se cree sin comprobar su forma, y solo pasa lo comprobado.
+ * La entrada contra las rutas de acceso, con los cuerpos de src/acceso/contrato. Nada de lo que llega se cree sin
+ * comprobar su forma, y solo pasa lo comprobado.
  */
+import type {
+  CuerpoEmpezarRegistro,
+  CuerpoMirarEnlace,
+  CuerpoSalir,
+  CuerpoTerminarEntrada,
+  CuerpoTerminarRegistro,
+  PedidoEmpezarEntrada,
+  PedidoEmpezarRegistro,
+  PedidoMirarEnlace,
+  PedidoTerminarEntrada,
+  PedidoTerminarRegistro,
+} from "../../acceso/contrato";
+import type { CuerpoCliente } from "./cuerpo-cliente";
 import type { Falla, Respuesta, ServicioEntrada } from "../../pantallas/entrada/puertos";
 
 /** La base corta a los 15 s. */
@@ -51,9 +64,9 @@ async function leer<C>(respuesta: Response, lector: Lector<C>): Promise<Respuest
   return { ok: false, falla: rechazo && rechazo[0] === cuerpo.estado ? rechazo[1] : "ilegible" };
 }
 
-export function crearServicioHttp({ traer = (url, opciones) => fetch(url, opciones) }: { traer?: typeof fetch } = {}): ServicioEntrada {
+function conPlazo(traer: typeof fetch) {
   /** Sin `mode`: con él, o con un formulario, el navegador mandaría `Origin: null`. */
-  async function enviar<C>(ruta: string, envia: object, lector: Lector<C>, senal: AbortSignal): Promise<Respuesta<C>> {
+  return async function enviar<C>(ruta: string, envia: object, lector: Lector<C>, senal: AbortSignal): Promise<Respuesta<C>> {
     const corte = new AbortController();
     const reloj = setTimeout(() => corte.abort(), PLAZO_MS);
     const cortar = () => {
@@ -79,17 +92,22 @@ export function crearServicioHttp({ traer = (url, opciones) => fetch(url, opcion
       senal.removeEventListener("abort", cortar);
     }
   }
+}
+
+export function crearServicioHttp({ traer = (url, opciones) => fetch(url, opciones) }: { traer?: typeof fetch } = {}): ServicioEntrada {
+  const enviar = conPlazo(traer);
 
   return {
-    mirarEnlace: (codigo, senal) => enviar("enlace", { codigo }, unoDe("sirve", "no_sirve"), senal),
+    mirarEnlace: (codigo, senal) => enviar("enlace", { codigo } satisfies PedidoMirarEnlace, unoDe<CuerpoMirarEnlace["estado"]>("sirve", "no_sirve"), senal),
     empezarRegistro: (codigo, senal) =>
-      enviar("registro/empezar", { codigo }, (c) => opcionesDeRegistro(c) ?? enlaceQueNoSirve(c), senal),
+      enviar("registro/empezar", { codigo } satisfies PedidoEmpezarRegistro, (c) => opcionesDeRegistro(c) ?? enlaceQueNoSirve(c), senal),
     terminarRegistro: (respuesta, equipo, senal) =>
-      enviar("registro/terminar", { respuesta, equipo }, unoDe("registrado", "no_sirve", "equipo_no_sirve", "fallo"), senal),
-    empezarEntrada: (senal) => enviar("entrada/empezar", {}, listo(tieneReto), senal),
-    terminarEntrada: (respuesta, senal) => enviar("entrada/terminar", { respuesta }, unoDe("entro", "fallo"), senal),
+      enviar("registro/terminar", { respuesta: respuesta as PedidoTerminarRegistro["respuesta"], equipo } satisfies PedidoTerminarRegistro, unoDe<CuerpoTerminarRegistro["estado"]>("registrado", "no_sirve", "equipo_no_sirve", "fallo"), senal),
+    empezarEntrada: (senal) => enviar("entrada/empezar", {} satisfies PedidoEmpezarEntrada, listo(tieneReto), senal),
+    terminarEntrada: (respuesta, senal) =>
+      enviar("entrada/terminar", { respuesta: respuesta as PedidoTerminarEntrada["respuesta"] } satisfies PedidoTerminarEntrada, unoDe<CuerpoTerminarEntrada["estado"]>("entro", "fallo"), senal),
     elegirCliente: (senal) =>
-      enviar("cliente", {}, unoDe("elegido", "sin_cliente", "varios_clientes", "sin_sesion", "no_se_pudo"), senal),
-    salir: (senal) => enviar("salir", {}, unoDe("fuera"), senal),
+      enviar("cliente", {}, unoDe<CuerpoCliente["estado"]>("elegido", "sin_cliente", "varios_clientes", "sin_sesion", "no_se_pudo"), senal),
+    salir: (senal) => enviar("salir", {}, unoDe<CuerpoSalir["estado"]>("fuera"), senal),
   };
 }
