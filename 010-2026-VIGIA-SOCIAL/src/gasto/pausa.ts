@@ -1,13 +1,17 @@
 /** Máquina de la pausa de lectura: funciones puras, sin reloj ni base. */
 
-export type MotivoPausa =
-  | "caida"
-  | "respuesta_invalida"
-  | "rechazo"
-  | "interno"
-  | "limite"
-  | "sin_creditos"
-  | "sin_permiso";
+/** Es también la lista del CHECK de `x_estado` (migración 0041). */
+export const MOTIVOS_DE_PAUSA = Object.freeze([
+  "caida",
+  "respuesta_invalida",
+  "rechazo",
+  "interno",
+  "limite",
+  "sin_creditos",
+  "sin_permiso",
+] as const);
+
+export type MotivoPausa = (typeof MOTIVOS_DE_PAUSA)[number];
 
 export interface EstadoPausa {
   readonly fallas: number;

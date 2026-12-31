@@ -5,7 +5,20 @@
 import type { PrismaClient } from "@prisma/client";
 
 /** En orden de borrado: primero las que apuntan a otras. */
-const TABLAS = ["auditoria_cuenta", "sesion", "llave_cliente", "parametro", "auditoria", "usuario_cliente", "administrador_idc", "usuario", "cliente"];
+const TABLAS = [
+  "gasto_reserva",
+  "gasto_ciclo",
+  "x_estado",
+  "auditoria_cuenta",
+  "sesion",
+  "llave_cliente",
+  "parametro",
+  "auditoria",
+  "usuario_cliente",
+  "administrador_idc",
+  "usuario",
+  "cliente",
+];
 
 /** Tablas de public que la limpieza no conoce (el historial de Prisma se conserva). */
 export async function tablasSinCubrir(db: PrismaClient): Promise<string[]> {

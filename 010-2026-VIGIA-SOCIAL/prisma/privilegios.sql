@@ -58,4 +58,16 @@ GRANT UPDATE (sobre, destruida_en) ON TABLE llave_cliente TO vs010_migrador;
 -- UPDATE en alguna columna: esta basta.
 GRANT UPDATE (estado) ON TABLE usuario TO vs010_migrador;
 
+-- Gasto de X: nadie borra. El agente no escribe `previo_micro` (lo pone la base) ni cambia lo inmutable; la web solo
+-- lee, y de las reservas solo lo que dice si el freno está puesto.
+GRANT SELECT ON TABLE gasto_ciclo, x_estado TO vs010_app, vs010_agente;
+GRANT INSERT (cliente_id, servicio, inicio, fin) ON TABLE gasto_ciclo TO vs010_agente;
+GRANT UPDATE (total_micro, actualizado_en) ON TABLE gasto_ciclo TO vs010_agente;
+GRANT SELECT ON TABLE gasto_reserva TO vs010_agente;
+GRANT SELECT (cliente_id, servicio, dia, estado, peor_micro) ON TABLE gasto_reserva TO vs010_app;
+GRANT INSERT (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro) ON TABLE gasto_reserva TO vs010_agente;
+GRANT UPDATE (estado, costo_micro, cerrada_en) ON TABLE gasto_reserva TO vs010_agente;
+GRANT INSERT ON TABLE x_estado TO vs010_agente;
+GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
+
 COMMIT;

@@ -65,8 +65,8 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente, la sesión y los comandos nunca se conectan con él |
 | `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas, bajas y funciones de sesión | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja, y en `usuario`, solo `estado` |
-| `vs010_app` | La web | `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_fijar_cliente()` y `vs010_sesion_cerrar()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
-| `vs010_agente` | El agente | `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
+| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_fijar_cliente()` y `vs010_sesion_cerrar()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
+| `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
 | `vs010_ingreso` | Abrir sesión al entrar (`VIGIA_URL_INGRESO`) | `USAGE` en `public` y `EXECUTE` de `vs010_sesion_abrir()`. Ninguna tabla ni otra función |
 
 - **Regla de los roles:** los cuatro son `NOSUPERUSER NOBYPASSRLS`, sin `CREATEDB` ni `CREATEROLE` y sin membresías; solo `vs010_migrador` es dueño de objetos. `tests/integracion/roles.test.ts` lo exige con los roles reales. La lista de roles que saltan la seguridad por fila es cerrada: solo el de arranque (el de respaldo de la fase F se agregará allí, con su motivo).
@@ -115,8 +115,33 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 
 ## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**. El que manda se valida; si no vale, hay error, no se pasa al siguiente.
-- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`) y `retencion_texto_horas` (72), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72) y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
+
+## Gasto de X
+**Para quien opera:**
+- Vigía solo cuenta lo que gasta Vigía. Lo que se gaste en la misma app de X por fuera **no se ve ni se descuenta del tope**, tampoco lo gastado mientras el agente estuvo apagado.
+- El gasto previo (lo ya gastado antes de que Vigía contara) se registra **una vez por cliente**, y sin él no se lee. Registrado en 0 no es lo mismo que sin registrar. Después, cada ciclo nuevo nace en 0, también tras ciclos con el agente apagado. **Todavía no hay comando para registrarlo.**
+- `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía.
+
+| Parámetro | Omisión | Rango (solo deja apretar) |
+|---|---|---|
+| `tope_x_ciclo_microusd` | 22.000.000 | 0 a 22.000.000 |
+| `dudoso_x_dia_microusd` | 500.000 | 1 a 500.000 |
+| `pausa_x_fallas` | 3 | 1 a 3 |
+| `pausa_x_inicial_min` | 30 | 30 a 360 |
+| `pausa_x_maxima_min` | 360 | 360 a 1.440 |
+| `ciclo_x_dia` | no tiene: sin él no se lee | 1 a 31 |
+
+**En la base** (montos en microdólares; 1.000.000 = 1 USD). Nadie borra; el ingreso no tiene nada.
+
+| Tabla | Qué guarda | Agente | Web |
+|---|---|---|---|
+| `gasto_ciclo` | El total y el previo de cada ciclo de cobro | Lee, inserta y cambia el total; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
+| `gasto_reserva` | Cada intento: peor caso, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee `cliente_id`, `servicio`, `dia`, `estado` y `peor_micro` |
+| `x_estado` | Pausa y freno de la lectura | Lee, inserta y cambia | Lee |
+
+- El código está en `src/gasto/`: la transacción entra inyectada y reservar, cerrar y abrir ciclo toman el mismo bloqueo por cliente. Una reserva que no se cerró sigue contando.
 
 ### Llaves por cliente
 - Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Todavía ningún código cifra datos.
@@ -205,6 +230,7 @@ npm run db:preparar
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 5a, parte con base: gasto de X (tablas, contador, gasto previo, parámetros) y estado de la lectura
 > v0.12 · 2026-12-31 · Desarrollo Vigía · PR 1a (E1-PR1a): `usuario` sin clave y correo ASCII; `vs010_ingreso` y sus plazos; sesión por huella con topes en la base; camino único con `conSesion`; rol y base al arrancar; retirada de `vs010_entrar_cliente`
 > v0.11 · 2026-12-30 · Desarrollo Vigía · PR 3a, tareas 1 y 2: rol en lista cerrada; forma de nombre, correo y rol en la base; el cliente activo exige cliente y usuario activos con relación
 > v0.10 · 2026-12-30 · Desarrollo Vigía · PR 2: la entrada es solo del usuario activo; nombre, rol y correo sin controles de dirección; el autor es del cliente o administrador; límites anotados
