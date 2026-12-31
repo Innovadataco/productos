@@ -89,7 +89,12 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     poner({ tipo: "fuera" });
   };
 
-  const alDia = (datos: DatosAhora) => envejecer(datos, reloj.ahora() - ultimaNoticia);
+  /** Si la hora del equipo se atrasó, no se sabe cuánto pasó: cuenta como vencido. */
+  const transcurrido = (desde: number) => {
+    const ms = reloj.ahora() - desde;
+    return ms < 0 ? Infinity : ms;
+  };
+  const alDia = (datos: DatosAhora) => envejecer(datos, transcurrido(ultimaNoticia));
   const aplicar = (orden: number, desde: number) => {
     aplicado = orden;
     ultimaNoticia = desde;
@@ -113,11 +118,12 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     return { tipo: "error", operacion: "cargar", ...(datos && { datos }), ...(datos && respuesta && { respuesta }) };
   };
 
-  const fueLarga = (desde: number) => reloj.ahora() - desde >= AUSENCIA_MS;
+  const fueLarga = (desde: number) => transcurrido(desde) >= AUSENCIA_MS;
   /** Tras media hora sin nadie la sesión ya venció o está por vencer: primero se pregunta, después se enseña. */
   function volverDeCero(): void {
     ponerEstado({ tipo: "cargando" });
-    void cargar();
+    // Oculta o desmontada, se pide al volver.
+    if (activo && visibilidad.visible()) void cargar();
   }
 
   async function cargar(): Promise<void> {
@@ -162,7 +168,7 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     ocultaDesde = null;
     if (situacion.tipo === "fuera") return;
     // Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento.
-    if (enCurso && reloj.ahora() - enCurso.desde > PLAZO_MS) enCurso = null;
+    if (enCurso && transcurrido(enCurso.desde) > PLAZO_MS) enCurso = null;
     if (desde !== null && fueLarga(desde)) return volverDeCero();
     envejecerLoVisto();
     void cargar();
@@ -203,6 +209,8 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
       if (!visibilidad.visible()) ocultaDesde ??= reloj.ahora();
       const soltar = visibilidad.alCambiar(alCambiarVisibilidad);
       programar();
+      // Desmontada mientras cargaba: nadie lo pidió.
+      if (situacion.tipo === "dentro" && situacion.estado.tipo === "cargando" && visibilidad.visible()) void cargar();
       return () => {
         activo = false;
         cancelar();

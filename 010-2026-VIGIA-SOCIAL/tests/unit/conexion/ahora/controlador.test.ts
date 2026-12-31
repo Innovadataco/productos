@@ -501,3 +501,66 @@ describe("quedar por fuera", () => {
     expect(control.situacion()).toMatchObject({ saliendo: true, noSalio: false });
   });
 });
+
+describe("si la hora del equipo se atrasa", () => {
+  const HORA_MS = 60 * CADA_MS;
+
+  test("no alarga «En calma»: al volver a la página ya no se afirma ni se enseña", async () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    await cargas.contestar(FALLO);
+    mostrar(false);
+    pasar(-HORA_MS);
+    mostrar(true);
+
+    expect(estado()).toEqual({ tipo: "cargando" });
+    expect(cargas.cuantas()).toBe(1);
+  });
+
+  test("el dato pedido antes del atraso tampoco sostiene el nivel", async () => {
+    abrir(CALMA);
+    ahora -= HORA_MS;
+    // Se oculta y se ve ya con la hora atrasada: la ausencia fue corta, pero no se sabe de cuándo es el dato.
+    mostrar(false);
+    mostrar(true);
+
+    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null } } });
+  });
+
+  test("una carga que salió antes del atraso se vuelve a pedir", async () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    ahora -= HORA_MS;
+    await cargas.contestar(bien(CALMA));
+
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 1]);
+  });
+});
+
+describe("empezar de cero solo pide si alguien mira", () => {
+  test("con la página oculta espera a que vuelva", async () => {
+    abrir(ALERTA);
+    control.preguntar(OPCION);
+    mostrar(false);
+    pasar(AUSENCIA_MS);
+    await preguntas.contestar(FALLO);
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 0]);
+
+    mostrar(true);
+
+    expect(cargas.cuantas()).toBe(1);
+  });
+
+  test("desmontada no pide; si se monta otra vez, sí", async () => {
+    abrir(ALERTA);
+    control.preguntar(OPCION);
+    detener();
+    pasar(AUSENCIA_MS);
+    await preguntas.contestar(FALLO);
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 0]);
+
+    detener = control.iniciar();
+
+    expect(cargas.cuantas()).toBe(1);
+  });
+});

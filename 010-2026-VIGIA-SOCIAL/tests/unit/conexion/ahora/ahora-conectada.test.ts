@@ -74,7 +74,8 @@ test("si no pudo salir lo avisa, y los datos siguen", async () => {
 
   await hacer(() => boton("Salir")!.click());
 
-  expect(aviso.textContent).toContain("sigue abierta");
+  // Tampoco se sabe si sigue abierta: pudo perderse solo la respuesta.
+  expect(aviso.textContent).toBe("No pude confirmar que la sesión se cerró. Toque «Salir» otra vez.");
   expect(contenedor.textContent).toContain(DATOS_ALERTA.mensaje.texto);
   expect(alQuedarFuera).not.toHaveBeenCalled();
 });

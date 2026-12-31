@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { citar, NOMBRE_DICE } from "./textos";
+import { citar, NOMBRE_DICE, respuestaDeLas } from "./textos";
 import type { Vista } from "./vista";
 import estilos from "./ahora.module.css";
 
@@ -37,6 +37,7 @@ export function LoQueDice({ vista, ref }: PropsLoQueDice) {
         <div key={vista.respuesta.id} className={estilos.respuesta} data-respuesta="">
           <p className={estilos.pregunta}>{citar(vista.respuesta.pregunta.texto)}</p>
           <p className={estilos.contestado}>{vista.respuesta.texto}</p>
+          <p className={estilos.pregunta}>{respuestaDeLas(vista.respuesta.calculada.etiqueta)}</p>
         </div>
       )}
       {vista.aviso && <p className={estilos.aviso}>{vista.aviso}</p>}

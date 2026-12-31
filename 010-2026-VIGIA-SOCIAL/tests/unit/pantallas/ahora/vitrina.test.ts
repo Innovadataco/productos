@@ -48,7 +48,7 @@ describe("vitrina de «Ahora»", () => {
     esperar(1);
 
     expect(dice()).toContain("En alerta");
-    expect(respuesta()?.textContent).toBe(`«¿A qué hora hablaron más?»${PICO_ALERTA}`);
+    expect(respuesta()?.textContent).toBe(`«¿A qué hora hablaron más?»${PICO_ALERTA}Respuesta de las 9:10`);
     expect(dice()).toContain(DATOS_ALERTA.mensaje.texto);
     expect(dice()).not.toContain("Estoy revisando");
   });

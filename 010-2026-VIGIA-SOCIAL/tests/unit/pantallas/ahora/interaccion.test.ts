@@ -546,3 +546,19 @@ describe("la respuesta, para quien usa lector de pantalla", () => {
     expect(region()).toContain(DATOS_ALERTA.mensaje.texto);
   });
 });
+
+describe("la respuesta dice de cuándo es", () => {
+  const conRespuesta = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
+
+  test.each([
+    ["15:21", "Respuesta de las 15:21"],
+    ["1:05", "Respuesta de la 1:05"],
+    ["ayer, 22:15", "Respuesta: ayer, 22:15"],
+  ])("%s", (etiqueta, texto) => {
+    const respuesta = { ...conRespuesta.respuesta!, calculada: { iso: "2027-01-15T20:21:00Z", etiqueta } };
+
+    mostrar({ ...conRespuesta, respuesta });
+
+    expect(contenedor.querySelector("[data-respuesta]")!.textContent).toContain(texto);
+  });
+});

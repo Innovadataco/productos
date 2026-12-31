@@ -27,7 +27,7 @@ export const LO_ULTIMO = "Esto es lo último que supe.";
 export const NOMBRE_DICE = "Lo que dice Vigía";
 export const SALIR = "Salir";
 export const SALIENDO = "Saliendo";
-export const NO_SALIO = "No pude cerrar la sesión: sigue abierta. Toque «Salir» otra vez.";
+export const NO_SALIO = "No pude confirmar que la sesión se cerró. Toque «Salir» otra vez.";
 export const SESION_CERRADA = "Su sesión se cerró.";
 export const VOLVER_A_ENTRAR = "Volver a entrar";
 
@@ -49,6 +49,11 @@ export const MOTIVO_SIN_ANALIZAR: Readonly<Record<MotivoSinAnalizar, string | nu
   en_cola: null,
   modelo_no_responde: "El análisis no responde",
   falta_configurar: "Faltan por cargar sus nombres y temas",
+};
+/** «Las 15:21», pero «la 1:05». Una etiqueta que no empieza por la hora, como «ayer, 22:15», va sin artículo. */
+export const respuestaDeLas = (etiqueta: string) => {
+  if (!/^\d/.test(etiqueta)) return `Respuesta: ${etiqueta}`;
+  return `Respuesta de ${/^0?1:/.test(etiqueta) ? "la" : "las"} ${etiqueta}`;
 };
 export const ultimaLectura = (hora: string) => `Última lectura: ${hora}`;
 export const enPausaHasta = (hora: string) => `En pausa hasta: ${hora}`;

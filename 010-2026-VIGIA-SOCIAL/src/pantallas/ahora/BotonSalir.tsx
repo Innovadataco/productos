@@ -4,7 +4,7 @@ import estilos from "./ahora.module.css";
 export interface Salida {
   readonly onSalir: () => void;
   readonly saliendo: boolean;
-  /** No se pudo cerrar: la sesión sigue abierta, y hay que decirlo. */
+  /** No se supo si cerró: pudo fallar o perderse la respuesta, y hay que decirlo. */
   readonly fallo: boolean;
 }
 
