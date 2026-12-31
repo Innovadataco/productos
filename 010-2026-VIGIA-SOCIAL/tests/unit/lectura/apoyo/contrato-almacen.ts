@@ -95,6 +95,14 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
     expect((await m.almacen.leerEstado("propias")).marca).toBeNull();
   });
 
+  test("las apartadas se cuentan con su página: si la página no entra, el conteo tampoco", async () => {
+    const estado = { ...estadoInicial("propias"), apartadas: 2 };
+    await expect(guardar({ estado, nuevas: [nueva(1), nueva(2, 1)] })).rejects.toThrow();
+    expect((await m.almacen.leerEstado("propias")).apartadas).toBe(0);
+    await guardar({ estado, nuevas: [nueva(1)] });
+    expect((await m.almacen.leerEstado("propias")).apartadas).toBe(2);
+  });
+
   test("la que ya está no se duplica ni recrea terceros, pero suma cifras", async () => {
     const cifras = [{ xId: "1", leidaEn: INICIO, cifras: CIFRAS }];
     await guardar({ nuevas: [nueva(1)], cifras });
@@ -146,6 +154,7 @@ const lleno = (fuente: Fuente, desde: "id" | "fecha"): EstadoFuente => ({
   },
   vueltas: 2,
   descartadas: 3,
+  apartadas: 2,
   posibleHueco: true,
   historiaParcial: true,
 });

@@ -54,6 +54,7 @@ export function fuenteDe(fuente: Fuente, f: Fila | undefined): EstadoFuente {
     recorrido: recorridoDe(f),
     vueltas: exigir(f.vueltas, esEntero),
     descartadas: exigir(f.descartadas, esEntero),
+    apartadas: exigir(f.apartadas, esEntero),
     posibleHueco: exigir(f.posible_hueco, esLogico),
     historiaParcial: exigir(f.historia_parcial, esLogico),
   };

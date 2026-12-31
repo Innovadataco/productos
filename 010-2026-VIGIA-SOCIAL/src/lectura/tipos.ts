@@ -64,6 +64,8 @@ export interface EstadoFuente {
   /** Cursores tirados sin que entre medias terminara un recorrido. */
   readonly vueltas: number;
   readonly descartadas: number;
+  /** Las que no pudieron guardarse (`apartar.ts`). Se acumulan, como las descartadas. */
+  readonly apartadas: number;
   readonly posibleHueco: boolean;
   readonly historiaParcial: boolean;
 }

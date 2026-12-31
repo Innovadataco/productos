@@ -28,6 +28,7 @@ export const estadoInicial = (fuente: Fuente): EstadoFuente => ({
   recorrido: null,
   vueltas: 0,
   descartadas: 0,
+  apartadas: 0,
   posibleHueco: false,
   historiaParcial: false,
 });

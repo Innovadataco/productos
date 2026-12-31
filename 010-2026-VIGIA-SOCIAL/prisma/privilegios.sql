@@ -94,7 +94,7 @@ GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora
   seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde)
   ON TABLE lectura_cliente TO vs010_app;
 GRANT SELECT (cliente_id, fuente, marca, marca_en, desde_id, desde_fecha, por_pagina, candidata, recibidas,
-  iniciado_en, vueltas, descartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_app;
 GRANT INSERT (id, cliente_id, x_id, origen, autor_x_id, tipo, conversacion_x_id, responde_a_x_id, creada_en, vence_en,
   texto_sobre, llave_version) ON TABLE publicacion TO vs010_agente;
@@ -110,7 +110,7 @@ GRANT UPDATE (turno_id, turno_vence_en, relectura_hora_hasta, relectura_hora_no_
   ON TABLE lectura_cliente TO vs010_agente;
 GRANT INSERT ON TABLE lectura_fuente TO vs010_agente;
 GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en, vueltas,
-  descartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
 

@@ -405,6 +405,7 @@ model LecturaFuente {
   iniciadoEn DateTime? @db.Timestamptz(6) @map("iniciado_en")
   vueltas Int
   descartadas Int
+  apartadas   Int       @default(0)
   posibleHueco Boolean @map("posible_hueco")
   posibleHuecoEn DateTime? @db.Timestamptz(6) @map("posible_hueco_en")
   historiaParcial Boolean @map("historia_parcial")

@@ -37,6 +37,7 @@ export const fuenteCon = (fuente: Fuente, cambios: Partial<EstadoFuente> = {}): 
   recorrido: null,
   vueltas: 0,
   descartadas: 0,
+  apartadas: 0,
   posibleHueco: false,
   historiaParcial: false,
   ...cambios,

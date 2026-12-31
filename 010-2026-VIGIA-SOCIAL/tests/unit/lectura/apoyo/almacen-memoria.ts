@@ -95,7 +95,18 @@ function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura
   };
 }
 
+/** La base no admite años fuera de 1 a 9999: la página entera se cae. */
+function exigirFechas(nuevas: LotePagina["nuevas"]): void {
+  for (const { fila, huellaVenceEn } of nuevas) {
+    for (const f of [fila.creadaEn, fila.venceEn, huellaVenceEn]) {
+      const anio = f?.getUTCFullYear() ?? 2000;
+      if (anio < 1 || anio > 9999) throw new Error("fecha fuera de rango");
+    }
+  }
+}
+
 function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
+  exigirFechas(lote.nuevas);
   let d = antes;
   const idsDeFila = new Set(d.filas.map((f) => f.id));
   for (const n of lote.nuevas) {

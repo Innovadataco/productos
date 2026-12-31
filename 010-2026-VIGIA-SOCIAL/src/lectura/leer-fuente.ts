@@ -105,15 +105,22 @@ function pedir(d: DepsFuente, { fuente, recorrido: r, modo, contador, topePagina
   return (fuente === "menciones" ? menciones : publicacionesPropias)(lector, d.sesion.vigente().cuenta.id, opciones);
 }
 
+/** Guarda la página con su avance y, en la misma transacción, cuántas se apartaron. */
 async function guardarPagina(
   d: DepsFuente,
   estado: EstadoFuente,
   pagina: PaginaLeida,
   ahora: Date,
-): Promise<void> {
+  modo: ModoLectura,
+): Promise<EstadoFuente> {
   const contexto = { fuente: estado.fuente, cuentaId: d.sesion.vigente().cuenta.id, ahora };
-  const lote = await armarLote(d, contexto, pagina.publicaciones);
-  await d.almacen.guardarPagina(d.turnoId, { ...lote, estado });
+  const { apartadas, ...lote } = await armarLote(d, contexto, pagina.publicaciones);
+  // El sondeo no avanza: la lectura normal las vuelve a ver y ahí se cuentan.
+  const cuantas = modo === "normal" ? apartadas.length : 0;
+  const final = { ...estado, apartadas: estado.apartadas + cuantas };
+  await d.almacen.guardarPagina(d.turnoId, { ...lote, estado: final });
+  if (cuantas > 0) d.registro.error("publicaciones apartadas", { motivo: [...new Set(apartadas)].join(","), cuantas });
+  return final;
 }
 
 const esCursorInservible = (error: unknown, e: EstadoFuente): boolean =>
@@ -161,7 +168,7 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
       const ahora = d.ahora();
       const resumen = resumirPagina(pagina, fuente, ahora, a);
       estado = trasPagina(estado, resumen, a, modo);
-      await guardarPagina(d, estado, pagina, ahora);
+      estado = await guardarPagina(d, estado, pagina, ahora, modo);
       guardada = resumen.ilegible;
       // Ya guardado el avance, cuenta como falla: se pagó por algo que no se pudo leer.
       if (resumen.ilegible) throw new ErrorXRespuestaInvalida();

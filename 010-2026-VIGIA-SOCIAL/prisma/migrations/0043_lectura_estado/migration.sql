@@ -47,6 +47,8 @@ CREATE TABLE lectura_fuente (
   iniciado_en          timestamptz,
   vueltas              integer     NOT NULL,
   descartadas          integer     NOT NULL,
+  -- Publicaciones que no pudieron guardarse: se cuentan y la lectura sigue. Se escribe con su página.
+  apartadas            integer     NOT NULL DEFAULT 0,
   posible_hueco        boolean     NOT NULL,
   posible_hueco_en     timestamptz,
   historia_parcial     boolean     NOT NULL,
@@ -57,7 +59,7 @@ CREATE TABLE lectura_fuente (
     (por_pagina IS NULL AND num_nonnulls(desde_id, desde_fecha, cursor, candidata, recibidas, iniciado_en) = 0)
     OR (num_nonnulls(por_pagina, recibidas, iniciado_en) = 3 AND num_nonnulls(desde_id, desde_fecha) = 1)),
   CONSTRAINT lectura_fuente_cursor_acotado CHECK (length(cursor) <= 2048),
-  CONSTRAINT lectura_fuente_cuentas_validas CHECK (vueltas >= 0 AND descartadas >= 0 AND recibidas >= 0),
+  CONSTRAINT lectura_fuente_cuentas_validas CHECK (vueltas >= 0 AND descartadas >= 0 AND recibidas >= 0 AND apartadas >= 0),
   CONSTRAINT lectura_fuente_cliente_id_fkey FOREIGN KEY (cliente_id)
     REFERENCES cliente (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
