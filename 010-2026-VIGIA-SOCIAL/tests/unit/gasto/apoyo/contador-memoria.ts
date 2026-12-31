@@ -1,8 +1,7 @@
 /** Contador en memoria: tope por ciclo de cobro, dudoso por día UTC y freno de la reserva normal. */
-import type { ContadorCiclo, ModoLectura } from "@/gasto/ciclo";
+import type { ContadorCiclo, ContadorDeModo, ModoLectura } from "@/gasto/ciclo";
 import { cicloVigente, primerCiclo, type CicloCobro } from "@/gasto/ciclo-cobro";
 import { frenado } from "@/gasto/freno";
-import { ErrorXCancelado } from "@/x/errores";
 import type { Reserva } from "@/x/contador";
 
 export interface Apunte {
@@ -35,7 +34,7 @@ const suma = (apuntes: readonly Apunte[]) => apuntes.reduce((total, a) => total 
 
 function reservaDe(a: Apunte): Reserva {
   const cerrar = async (estado: Apunte["estado"], costo?: number) => {
-    if (a.estado !== "abierta") throw new ErrorXCancelado();
+    if (a.estado !== "abierta") throw new Error("reserva cerrada dos veces");
     a.estado = estado;
     a.costo = costo;
   };
@@ -56,18 +55,30 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
   const dudoso = (ahora: Date) => suma(apuntes.filter((a) => esDudosa(a) && dia(a.cuando) === dia(ahora)));
   const total = (ciclo: CicloCobro) => suma(apuntes.filter((a) => a.ciclo === ciclo.inicio.getTime()));
 
-  const reservar = (modo: ModoLectura, peorCaso: number): Reserva | null => {
+  const reservar = (modo: ModoLectura, peorCaso: number): Reserva | "freno" | "tope" => {
     const ahora = o.ahora();
     const ciclo = vigente(ahora);
-    if (modo === "normal" && frenado(dudoso(ahora), o.limiteDudosoMicroUsd)) return null;
-    if (total(ciclo) + peorCaso > o.topeMicroUsd) return null;
+    if (total(ciclo) + peorCaso > o.topeMicroUsd) return "tope";
+    if (modo === "normal" && frenado(dudoso(ahora), o.limiteDudosoMicroUsd)) return "freno";
     const apunte: Apunte = { modo, ciclo: ciclo.inicio.getTime(), cuando: ahora, peorCaso, estado: "abierta" };
     apuntes.push(apunte);
     return reservaDe(apunte);
   };
 
+  const para = (modo: ModoLectura): ContadorDeModo => {
+    let negada: "freno" | "tope" | null = null;
+    return {
+      reservar: async (peorCaso) => {
+        const r = reservar(modo, peorCaso);
+        negada = typeof r === "string" ? r : null;
+        return typeof r === "string" ? null : r;
+      },
+      negadaPor: () => negada,
+    };
+  };
+
   const contador: ContadorCiclo = {
-    para: (modo) => ({ reservar: async (peorCaso) => reservar(modo, peorCaso) }),
+    para,
     dudosoDelDia: async (ahora) => dudoso(ahora),
     cicloDeCobro: async (ahora) => vigente(ahora),
   };

@@ -30,10 +30,14 @@ type MotivoEspera = Extract<Evento, { tipo: "espera" }>["motivo"];
 const falla = (motivo: MotivoFalla): Evento => Object.freeze({ tipo: "falla", motivo });
 const espera = (motivo: MotivoEspera, hasta: Date): Evento => Object.freeze({ tipo: "espera", motivo, hasta });
 
-export function clasificar(error: unknown, d: DatosDelError): Evento {
-  if (!Number.isInteger(d.esperaCuentaMin) || d.esperaCuentaMin <= 0) {
+export function validarEsperaCuenta(minutos: number): void {
+  if (!Number.isInteger(minutos) || minutos <= 0) {
     throw new RangeError("La espera de la cuenta debe ser un entero mayor que cero");
   }
+}
+
+export function clasificar(error: unknown, d: DatosDelError): Evento {
+  validarEsperaCuenta(d.esperaCuentaMin);
   const trasEsperar = () => new Date(d.ahora.getTime() + d.esperaCuentaMin * 60_000);
   // Lo que no es de X (la base, un fallo nuestro) puede llegar con la página ya pagada: cuenta para la pausa.
   if (!(error instanceof x.ErrorX)) return falla("interno");

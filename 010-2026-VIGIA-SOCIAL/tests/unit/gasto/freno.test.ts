@@ -48,45 +48,63 @@ describe("freno", () => {
 });
 
 describe("modoDe", () => {
+  const MEDIANOCHE = new Date("2030-01-03T00:00:00.000Z");
+  const de = (m: string, motivo: string | null, hasta: Date | null = null, proximoSondeo: Date | null = null) => ({
+    modo: m,
+    motivo,
+    hasta,
+    proximoSondeo,
+  });
+
   test("sin pausa ni freno es normal", () => {
-    expect(modo(LIMPIA, null, 0)).toEqual({ modo: "normal", motivo: null, hasta: null });
+    expect(modo(LIMPIA, null, 0)).toEqual(de("normal", null));
   });
 
   test("con fallas bajo el umbral sigue normal", () => {
     expect(modo({ fallas: 2, hasta: null, motivo: null }, null, 0).modo).toBe("normal");
   });
 
-  test("en pausa se espera, con su motivo", () => {
-    expect(modo(pausa(3, 10), null, 0)).toEqual({ modo: "esperar", motivo: "caida", hasta: enMin(10) });
+  test("en pausa por fallas, al acabar toca sondeo", () => {
+    expect(modo(pausa(3, 10), null, 0)).toEqual(de("esperar", "caida", enMin(10), enMin(10)));
+  });
+
+  test("en una espera sin fallas, al acabar no hay sondeo", () => {
+    const espera: EstadoPausa = { fallas: 0, hasta: enMin(10), motivo: "limite" };
+    expect(modo(espera, null, 0)).toEqual(de("esperar", "limite", enMin(10)));
   });
 
   test("tras una pausa por fallas sale sondeo", () => {
-    expect(modo(pausa(3, 0), null, 0)).toEqual({ modo: "sondeo", motivo: "caida", hasta: null });
+    expect(modo(pausa(3, 0), null, 0)).toEqual(de("sondeo", "caida"));
   });
 
   test("tras una espera sin fallas sale normal", () => {
     expect(modo({ fallas: 0, hasta: enMin(-1), motivo: "limite" }, null, 0).modo).toBe("normal");
   });
 
-  test("con freno se espera al próximo sondeo", () => {
-    expect(modo(LIMPIA, freno(20), 500_000)).toEqual({ modo: "esperar", motivo: "freno", hasta: enMin(20) });
-    expect(modo(LIMPIA, null, 500_000)).toEqual({ modo: "esperar", motivo: "freno", hasta: enMin(30) });
+  test("con freno dura hasta la medianoche UTC y aparte dice el próximo sondeo", () => {
+    expect(modo(LIMPIA, freno(20), 500_000)).toEqual(de("esperar", "freno", MEDIANOCHE, enMin(20)));
+    expect(modo(LIMPIA, null, 500_000)).toEqual(de("esperar", "freno", MEDIANOCHE, enMin(30)));
   });
 
   test("con freno, llegada la hora, solo sondeo", () => {
-    expect(modo(LIMPIA, freno(0), 500_000)).toEqual({ modo: "sondeo", motivo: "freno", hasta: null });
+    expect(modo(LIMPIA, freno(0), 500_000)).toEqual(de("sondeo", "freno", MEDIANOCHE));
   });
 
-  test("manda la espera que termine más tarde", () => {
-    expect(modo(pausa(3, 90), freno(20), 500_000)).toEqual({ modo: "esperar", motivo: "caida", hasta: enMin(90) });
-    expect(modo(pausa(3, 10), freno(20), 500_000)).toEqual({ modo: "esperar", motivo: "freno", hasta: enMin(20) });
-    expect(modo(pausa(3, 10), freno(-1), 500_000)).toEqual({ modo: "esperar", motivo: "caida", hasta: enMin(10) });
+  test("con freno, una pausa que acaba hoy retrasa el sondeo", () => {
+    expect(modo(pausa(3, 90), freno(20), 500_000)).toEqual(de("esperar", "freno", MEDIANOCHE, enMin(90)));
+    expect(modo(pausa(3, 10), freno(-1), 500_000)).toEqual(de("esperar", "freno", MEDIANOCHE, enMin(10)));
   });
 
-  test("el freno no pasa del día UTC", () => {
-    const medianoche = new Date("2030-01-03T00:00:00.000Z");
-    expect(modo(LIMPIA, freno(2_000), 500_000).hasta).toEqual(medianoche);
-    expect(modo(LIMPIA, freno(2_000), 0, medianoche).modo).toBe("normal");
+  test("una pausa que pasa de la medianoche manda sobre el freno", () => {
+    const tarde = new Date("2030-01-02T23:00:00.000Z");
+    const larga: EstadoPausa = { fallas: 3, hasta: enMin(360, tarde), motivo: "caida" };
+    expect(modo(larga, null, 500_000, tarde)).toEqual(de("esperar", "caida", larga.hasta, larga.hasta));
+  });
+
+  test("sin sondeos que quepan hoy no anuncia ninguno, y al día siguiente se levanta", () => {
+    const tarde = new Date("2030-01-02T23:50:00.000Z");
+    expect(modo(LIMPIA, null, 500_000, tarde)).toEqual(de("esperar", "freno", MEDIANOCHE));
+    expect(modo(LIMPIA, freno(30), 0, MEDIANOCHE).modo).toBe("normal");
   });
 
   test.each([0, -1, 1.5, Number.NaN])("un límite de %s lanza", (limiteDudosoMicroUsd) => {

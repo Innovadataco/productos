@@ -114,6 +114,7 @@ async function correrMuriendo(m: ReturnType<typeof montar>, ciclos: number) {
           const reserva = await m.deps.contador.para(modo).reservar(peorCaso);
           return reserva && { confirmar: nunca, liberar: nunca, darPorGastado: nunca };
         },
+        negadaPor: () => null,
       }),
     };
     await Promise.race([ejecutarCiclo({ ...m.deps, contador }, m.leer), muerte]);
@@ -125,15 +126,17 @@ describe("el proceso muere tras cada llamada", () => {
     m.sondeos().map((a) => (a.cuando.getTime() - INICIO.getTime()) / 60_000);
 
   test.each([
-    { ...DUENA, normales: 5, desde: [55, 115, 235, 475, 835, 1_195] },
-    { ...ALTA, normales: 1, desde: [35, 95, 215, 455, 815, 1_175] },
-  ])("el freno lo para, con sondeos espaciados: tarifa $nombre", async ({ esDueno, normales, desde, sondeo }) => {
+    { ...DUENA, normales: 3, desde: [40, 100, 220, 460, 820, 1_180], tocaFreno: false },
+    { ...ALTA, normales: 1, desde: [35, 95, 215, 455, 815, 1_175], tocaFreno: true },
+  ])("la pausa o el freno lo paran, con sondeos espaciados: tarifa $nombre", async (caso) => {
+    const { esDueno, normales, desde, sondeo, intento, tocaFreno } = caso;
     const m = montar(Array.from({ length: 400 }, () => hoja(["1"])), esDueno);
     await correrMuriendo(m, DIA);
     expect(m.apuntes.every((a) => a.estado === "abierta")).toBe(true);
     expect(m.x.peticiones).toHaveLength(normales + desde.length);
     expect(minutos(m)).toEqual(desde);
-    expect(m.dudoso(INICIO)).toBe(LIMITE + desde.length * sondeo);
+    expect(m.dudoso(INICIO)).toBe(normales * intento + desde.length * sondeo);
+    expect(normales * intento >= LIMITE).toBe(tocaFreno);
   });
 
   test("los sondeos de una pausa por fallas también quedan espaciados", async () => {
@@ -206,4 +209,73 @@ test("X responde bien y guardar falla: la pausa acota lo que se vuelve a pagar",
   for (let i = 0; i < 100; i += 1, m.avanzar()) await ejecutarCiclo(m.deps, leer).catch(() => {});
   expect([m.x.peticiones.length, m.total()]).toEqual([7, 320_000]);
   expect(m.estado().pausa.motivo).toBe("interno");
+});
+
+describe("una lectura normal que no llega a anotarse cuenta como falla", () => {
+  const cien = Array.from({ length: 100 }, (_, i) => String(i + 1));
+  const paginas = () => Array.from({ length: 400 }, () => hoja(cien));
+
+  /** El proceso muere justo después de confirmar las lecturas de los modos dados. */
+  async function muriendoTrasConfirmar(m: ReturnType<typeof montar>, modos: readonly string[]) {
+    for (let i = 0; i < DIA; i += 1, m.avanzar()) {
+      let morir = () => {};
+      const muerte = new Promise<void>((avisar) => (morir = avisar));
+      const contador: DepsCiclo["contador"] = {
+        ...m.deps.contador,
+        para: (modo) => {
+          const real = m.deps.contador.para(modo);
+          if (!modos.includes(modo)) return real;
+          const reservar: typeof real.reservar = async (peorCaso) => {
+            const reserva = await real.reservar(peorCaso);
+            const confirmar = async (costo: number) => {
+              await reserva?.confirmar(costo);
+              morir();
+              await new Promise<void>(() => {});
+            };
+            return reserva && { ...reserva, confirmar };
+          };
+          return { ...real, reservar };
+        },
+      };
+      await Promise.race([ejecutarCiclo({ ...m.deps, contador }, m.leer), muerte]);
+    }
+  }
+
+  test("muere tras confirmar, siempre: tres lecturas y después solo sondeos espaciados", async () => {
+    const m = montar(paginas(), true);
+    await muriendoTrasConfirmar(m, ["normal", "sondeo"]);
+    expect([m.x.peticiones.length, m.sondeos().length]).toEqual([9, 6]);
+    expect(m.estado().pausa).toMatchObject({ fallas: 9 });
+  });
+
+  test("muere solo la lectura normal que sigue a un sondeo bueno: la pausa sigue creciendo", async () => {
+    const m = montar(paginas(), true);
+    await muriendoTrasConfirmar(m, ["normal"]);
+    expect([m.x.peticiones.length, m.sondeos().length]).toEqual([15, 6]);
+    expect(m.estado().pausa).toMatchObject({ fallas: 9, motivo: "interno" });
+  });
+
+  test("falla siempre el guardar del final: queda lo anotado antes de leer", async () => {
+    const m = montar(paginas(), true);
+    const repositorio = {
+      leer: m.deps.repositorio.leer,
+      guardar: async (e: Parameters<typeof m.deps.repositorio.guardar>[0]) => {
+        if (m.x.peticiones.length > 0 && e.pausa.fallas === 0) throw new Error("la base no guarda el estado");
+        await m.deps.repositorio.guardar(e);
+      },
+    };
+    for (let i = 0; i < DIA; i += 1, m.avanzar()) await ejecutarCiclo({ ...m.deps, repositorio }, m.leer).catch(() => {});
+    expect([m.x.peticiones.length, m.sondeos().length]).toEqual([15, 6]);
+    // El X simulado entrega 100 publicaciones también al sondeo: 15 lecturas.
+    expect(m.total()).toBe(1_500_000);
+  });
+
+  test("un ciclo sano nunca acumula fallas, tampoco tras un sondeo", async () => {
+    const pausa = { fallas: 3, hasta: INICIO, motivo: "caida" as const };
+    const m = montar(paginas(), true, { estado: { pausa, freno: null } });
+    for (let i = 0; i < 20; i += 1, m.avanzar()) {
+      await ejecutarCiclo(m.deps, m.leer);
+      expect(m.estado().pausa).toEqual({ fallas: 0, hasta: null, motivo: null });
+    }
+  });
 });

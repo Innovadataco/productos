@@ -32,7 +32,13 @@ describe("ejecutarCiclo", () => {
     expect(await ejecutarCiclo(m.deps, g.leer)).toEqual({
       resultado: "leido",
       valor: "normal",
-      situacion: { modo: "normal", motivo: null, hasta: null, finDeCiclo: new Date("2030-01-07T00:00:00.000Z") },
+      situacion: {
+        modo: "normal",
+        motivo: null,
+        hasta: null,
+        proximoSondeo: null,
+        finDeCiclo: new Date("2030-01-07T00:00:00.000Z"),
+      },
     });
   });
 
@@ -76,11 +82,12 @@ describe("ejecutarCiclo", () => {
     const m = montarCiclo();
     await frenar(m);
     const g = guion();
-    expect((await ejecutarCiclo(m.deps, g.leer)).situacion).toMatchObject({ motivo: "freno", hasta: enMin(30) });
+    const antes = await ejecutarCiclo(m.deps, g.leer);
+    expect(antes.situacion).toMatchObject({ motivo: "freno", hasta: enMin(24 * 60), proximoSondeo: enMin(30) });
     m.avanzar(30);
     const r = await ejecutarCiclo(m.deps, g.leer);
     expect(r.resultado).toBe("sondeo_bueno");
-    expect(r.situacion).toMatchObject({ modo: "esperar", motivo: "freno", hasta: enMin(90) });
+    expect(r.situacion).toMatchObject({ modo: "esperar", motivo: "freno", proximoSondeo: enMin(90) });
     expect(g.modos).toEqual(["sondeo"]);
   });
 
@@ -101,7 +108,7 @@ describe("ejecutarCiclo", () => {
       if ((await contador.reservar(1)) === null) throw new errores.ErrorXSinSaldo();
     });
     expect(r.resultado).toBe("freno");
-    expect(r.situacion).toMatchObject({ modo: "esperar", motivo: "freno", hasta: enMin(30) });
+    expect(r.situacion).toMatchObject({ modo: "esperar", motivo: "freno", hasta: enMin(24 * 60), proximoSondeo: enMin(30) });
   });
 
   test("si la negó el tope, dice tope de gasto hasta el fin del ciclo", async () => {
@@ -111,7 +118,7 @@ describe("ejecutarCiclo", () => {
     });
     const fin = new Date("2030-01-07T00:00:00.000Z");
     expect(r.resultado).toBe("tope_de_gasto");
-    expect(r.situacion).toEqual({ modo: "esperar", motivo: "tope_de_gasto", hasta: fin, finDeCiclo: fin });
+    expect(r.situacion).toEqual({ modo: "esperar", motivo: "tope_de_gasto", hasta: fin, proximoSondeo: null, finDeCiclo: fin });
   });
 
   test("un sondeo negado por el tope no cuenta como falla", async () => {
@@ -170,7 +177,7 @@ describe("ejecutarCiclo", () => {
     const g = guion();
     expect(await ejecutarCiclo(m.deps, g.leer)).toEqual({
       resultado: "sin_dia_de_ciclo",
-      situacion: { modo: "esperar", motivo: "sin_dia_de_ciclo", hasta: null, finDeCiclo: null },
+      situacion: { modo: "esperar", motivo: "sin_dia_de_ciclo", hasta: null, proximoSondeo: null, finDeCiclo: null },
     });
     expect(g.modos).toEqual([]);
   });
@@ -226,4 +233,94 @@ test("sondeo: si el tope negó la primera reserva, insistir no la convierte en �
   });
   expect(r.resultado).toBe("tope_de_gasto");
   expect(m.estado().pausa).toEqual(tras(3).pausa);
+});
+
+const { pausa: PAUSA } = AJUSTES;
+
+test.each([
+  ["esperaCuentaMin 0", { esperaCuentaMin: 0 }],
+  ["esperaCuentaMin 1,5", { esperaCuentaMin: 1.5 }],
+  ["pausa sin máxima", { pausa: { ...PAUSA, maximaMin: 0 } }],
+  ["pausa con inicial mayor que la máxima", { pausa: { ...PAUSA, inicialMin: 400 } }],
+  ["límite dudoso 0", { limiteDudosoMicroUsd: 0 }],
+  ["límite dudoso NaN", { limiteDudosoMicroUsd: Number.NaN }],
+])("con %s lanza antes de leer nada", async (_nombre, ajustes) => {
+  const m = montarCiclo({ ajustes });
+  let leidoEstado = 0;
+  const repositorio = { ...m.deps.repositorio, leer: async () => ((leidoEstado += 1), m.estado()) };
+  const g = guion();
+  await expect(ejecutarCiclo({ ...m.deps, repositorio }, g.leer)).rejects.toThrow(RangeError);
+  expect([leidoEstado, g.modos]).toEqual([0, []]);
+});
+
+describe("quién negó la reserva lo dice el contador", () => {
+  const negada: Leer<void> = async (_modo, contador) => {
+    if ((await contador.reservar(1)) === null) throw new errores.ErrorXSinSaldo();
+  };
+
+  test("negada por el freno justo antes de medianoche sigue siendo «freno»", async () => {
+    const m = montarCiclo();
+    m.avanzar(24 * 60 - 1);
+    const r = await ejecutarCiclo(m.deps, async (modo, contador) => {
+      await frenar(m);
+      try {
+        await negada(modo, contador);
+      } finally {
+        m.avanzar(2);
+      }
+    });
+    expect(r.resultado).toBe("freno");
+    expect(r.situacion.modo).toBe("normal");
+  });
+
+  test("con el tope y el freno llenos manda el tope", async () => {
+    const m = montarCiclo({ topeMicroUsd: AJUSTES.limiteDudosoMicroUsd });
+    const r = await ejecutarCiclo(m.deps, async (modo, contador) => {
+      await frenar(m);
+      await negada(modo, contador);
+    });
+    expect(r.resultado).toBe("tope_de_gasto");
+  });
+
+  test("un sondeo con el tope agotado y el freno puesto es «tope de gasto»", async () => {
+    const m = montarCiclo({ topeMicroUsd: AJUSTES.limiteDudosoMicroUsd });
+    await frenar(m);
+    await ejecutarCiclo(m.deps, negada);
+    m.avanzar(30);
+    const r = await ejecutarCiclo(m.deps, negada);
+    expect(r.resultado).toBe("tope_de_gasto");
+  });
+});
+
+describe("el reloj estuvo adelantado y se corrigió", () => {
+  const ANIO = 365 * 24 * 60;
+
+  test.each<[string, EstadoCiclo["pausa"]]>([
+    ["una pausa por fallas", { fallas: 3, hasta: enMin(ANIO), motivo: "caida" }],
+    ["un límite de X", { fallas: 0, hasta: enMin(ANIO), motivo: "limite" }],
+  ])("%s con fecha absurda se cumple como mucho la máxima", async (_nombre, pausa) => {
+    const m = montarCiclo({ estado: { pausa, freno: null } });
+    const g = guion();
+    const r = await ejecutarCiclo(m.deps, g.leer);
+    expect(r.situacion.hasta).toEqual(enMin(360));
+    expect(m.estado().pausa.hasta).toEqual(enMin(360));
+    for (m.avanzar(); m.minuto() <= 360; m.avanzar()) await ejecutarCiclo(m.deps, g.leer);
+    expect(g.modos.length).toBeGreaterThan(0);
+  });
+
+  test("un sondeo del freno con fecha absurda no pasa de la máxima", async () => {
+    const freno = { dia: "2030-01-02", sondeos: 0, proximo: enMin(ANIO) };
+    const m = montarCiclo({ estado: { pausa: { fallas: 0, hasta: null, motivo: null }, freno } });
+    await frenar(m);
+    const r = await ejecutarCiclo(m.deps, guion().leer);
+    expect(r.situacion.proximoSondeo).toEqual(enMin(360));
+    expect(m.estado().freno?.proximo).toEqual(enMin(360));
+  });
+
+  test("una espera legítima, la mayor posible, no se toca", async () => {
+    const pausa = { fallas: 0, hasta: enMin(360), motivo: "limite" as const };
+    const m = montarCiclo({ estado: { pausa, freno: null } });
+    await ejecutarCiclo(m.deps, guion().leer);
+    expect(m.estado().pausa).toEqual(pausa);
+  });
 });
