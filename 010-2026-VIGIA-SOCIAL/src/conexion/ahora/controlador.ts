@@ -48,6 +48,9 @@ export interface Ventana {
   alRestaurar(avisar: () => void): () => void;
   /** Cuántos milisegundos lleva abierta la página, contados desde que se pidió. */
   abiertaHace(): number;
+  /** Dice a las otras pestañas que se cerró la sesión. No lleva ningún dato. */
+  avisarSalida(): void;
+  alSalirEnOtra(avisar: () => void): () => void;
 }
 
 export interface ControladorAhora {
@@ -185,8 +188,11 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   function alLatir(): void {
     const durmio = transcurrido(despierto) > SUENO_MS;
     if (huboAusencia()) return volverDeCero();
+    if (durmio) pedirAlDespertar();
+    else envejecerLoVisto();
+  }
+  function pedirAlDespertar(): void {
     envejecerLoVisto();
-    if (!durmio) return;
     // Los fallos de antes de dormir no alargan la espera de ahora.
     fallos = 0;
     abandonarVencido();
@@ -244,6 +250,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     enCurso = null;
     // El equipo se durmió con la página a la vista y nadie avisó.
     if (fueLarga(mia.desde)) return volverDeCero();
+    // Durmió un rato corto con esto en camino: contesta por antes de dormir.
+    if (activo && visibilidad.visible() && transcurrido(despierto) > SUENO_MS) return pedirAlDespertar();
     const { estado } = situacion;
     const pedida = estado.tipo === "cargando";
     if (traida.tipo === "fallo") {
@@ -266,6 +274,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   }
 
   function actualizar(): void {
+    abandonarVencido();
     if (huboAusencia()) volverDeCero();
     else void cargar();
   }
@@ -320,6 +329,13 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     volverDeCero();
   }
 
+  /** Quien entre después en este equipo no puede encontrar aquí lo de quien salió. */
+  function alSalirEnOtra(): void {
+    if (situacion.tipo === "fuera") return;
+    soltarLoDeAntes();
+    volverDeCero();
+  }
+
   async function preguntar(pregunta: PreguntaAhora): Promise<void> {
     const datos = situacion.tipo === "dentro" ? datosDe(situacion.estado) : undefined;
     if (!datos) return;
@@ -360,13 +376,14 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
         ventana.alCongelar(alCongelar),
         ventana.alRestaurar(alRestaurar),
         ventana.alVolverLaRed(alVolverLaRed),
+        ventana.alSalirEnOtra(alSalirEnOtra),
         visibilidad.alCambiar(alCambiarVisibilidad),
       ];
       programar();
       // Oculta, la cuenta sigue: se revisa al mostrarse.
       const tardo = !montada && transcurrido(despierto) > SUENO_MS;
       montada = true;
-      if (visibilidad.visible() && (huboAusencia() || tardo)) volverDeCero();
+      if ((visibilidad.visible() && huboAusencia()) || tardo) volverDeCero();
       // Desmontada mientras cargaba: nadie lo pidió.
       if (situacion.tipo === "dentro" && situacion.estado.tipo === "cargando" && visibilidad.visible()) void cargar();
       latir();
@@ -395,6 +412,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       if (situacion.tipo !== "dentro" || situacion.saliendo) return;
       poner({ ...situacion, saliendo: true, noSalio: false });
       void servicio.salir().then((salio) => {
+        if (salio) ventana.avisarSalida();
         if (situacion.tipo !== "dentro") return;
         if (salio) return alQuedarFuera();
         poner({ ...situacion, saliendo: false, noSalio: true });

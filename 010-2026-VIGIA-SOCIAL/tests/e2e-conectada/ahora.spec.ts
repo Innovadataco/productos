@@ -1,6 +1,6 @@
-/** «Ahora» con sesión de verdad: salir, vencerse sola, y que atrás no traiga nada. */
+/** «Ahora» con sesión de verdad y sin X conectada: salir y vencerse sola. «Atrás» está en `ahora-ausencia.spec.ts`. */
 import { expect } from "@playwright/test";
-import { SESION_CERRADA, SIN_CONECTAR, SIN_DATOS } from "../../src/pantallas/ahora/textos";
+import { NO_SALIO, SESION_CERRADA, SIN_CONECTAR, SIN_DATOS } from "../../src/pantallas/ahora/textos";
 import * as t from "../../src/pantallas/entrada/textos";
 import { crearPersona } from "./apoyo/cuentas";
 import { test } from "./apoyo/navegador";
@@ -9,7 +9,7 @@ import { enAhora, registrar } from "./apoyo/pasos";
 const COOKIE = "__Host-vigia_sesion";
 const ES_AHORA = (url: string) => new URL(url).pathname === "/api/ahora";
 
-test("dice qué falta, y «Salir» cierra: ni atrás ni recargar la traen de vuelta", async ({ nav }) => {
+test("dice qué falta, y «Salir» cierra: ni la cookie de antes la trae de vuelta", async ({ nav }) => {
   await registrar(nav, await crearPersona());
   await nav.tocar(t.BOTONES.continuar);
   await enAhora(nav);
@@ -20,8 +20,6 @@ test("dice qué falta, y «Salir» cierra: ni atrás ni recargar la traen de vue
 
   await nav.titulo(t.ENTRAR.titulo);
   expect((await nav.page.context().cookies()).filter((c) => c.name === COOKIE)).toEqual([]);
-  await nav.page.goBack().catch(() => null);
-  await expect(nav.page.getByText(SIN_DATOS)).toHaveCount(0);
   // La cookie de antes tampoco sirve: se cerró en la base, no solo en el navegador.
   await nav.page.context().addCookies([cookie!]);
   await nav.page.goto("/");
@@ -56,7 +54,7 @@ test("sin red no puede salir: lo dice y sigue dentro", async ({ nav }) => {
 
   await nav.tocar("Salir");
 
-  await expect(nav.page.getByRole("alert").filter({ hasText: "sigue abierta" })).toBeVisible();
+  await expect(nav.page.getByRole("alert").filter({ hasText: NO_SALIO })).toBeVisible();
   await enAhora(nav);
   await expect(nav.page.getByText(SESION_CERRADA)).toHaveCount(0);
 });

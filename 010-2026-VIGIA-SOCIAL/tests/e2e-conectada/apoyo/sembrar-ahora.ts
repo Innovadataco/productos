@@ -3,18 +3,20 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { altaDe, altaDePersona, CLASIFICADA } from "../../integracion/apoyo/analisis";
 import type { Persona } from "./cuentas";
-import { DUENO } from "./sesiones";
+import { URL_DEL_DUENO } from "./entorno";
 
 export const TEMA = "el corte de agua";
 /** Alcanza para la alerta de omisión, que es de 10 cuentas distintas. */
 const CUENTAS = 12;
-const MINUTO_MS = 60_000;
+/** Seguidas, para que casi nunca queden a los dos lados de la medianoche. */
+const ENTRE_MENCIONES_MS = 2000;
+const CONSERVACION_MS = 72 * 60 * 60_000;
 const CUENTA_X = "700";
 const SOBRE = '{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"Y3Q="}';
 
 /** X conectada, un tema, el ciclo de cobro y una lectura recién terminada con 12 cuentas en contra. */
 export async function sembrarAhora({ clienteId, usuarioId }: Persona): Promise<void> {
-  const db = new PrismaClient({ datasourceUrl: DUENO });
+  const db = new PrismaClient({ datasourceUrl: URL_DEL_DUENO });
   const hace = (ms: number) => new Date(Date.now() - ms).toISOString();
   try {
     await db.$transaction([
@@ -36,8 +38,8 @@ export async function sembrarAhora({ clienteId, usuarioId }: Persona): Promise<v
     ]);
     for (let i = 1; i <= CUENTAS; i += 1) {
       const id = randomUUID();
-      const creada = hace(i * MINUTO_MS);
-      const vence = hace(i * MINUTO_MS - 72 * 60 * MINUTO_MS);
+      const creada = hace(i * ENTRE_MENCIONES_MS);
+      const vence = hace(i * ENTRE_MENCIONES_MS - CONSERVACION_MS);
       await db.$executeRaw`INSERT INTO publicacion (id, cliente_id, x_id, origen, autor_x_id, tipo, creada_en, leida_en, vence_en,
           texto_sobre, llave_version)
         VALUES (${id}::uuid, ${clienteId}::uuid, ${String(i)}, 'mencion', ${String(800 + i)}, 'original', ${creada}::text::timestamptz,
