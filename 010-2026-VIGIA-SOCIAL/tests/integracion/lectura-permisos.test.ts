@@ -2,7 +2,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
-import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
+import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { contarLectura, LECTURAS_DE_CIFRAS, sembrarLectura } from "./apoyo/lectura";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
@@ -68,6 +68,48 @@ describe("el agente", () => {
     expect(vistas).toBe(4);
     expect((ajena as { error: string }).error).toMatch(/row-level security/);
   });
+});
+
+describe("el permiso de bloqueo, con la conexión real del agente", () => {
+  let agente: PrismaClient;
+  /** El bloqueo solo alcanza lo vencido: sin un tercero vencido esa tabla no probaría nada. */
+  const vencerTerceros = (dias: number) =>
+    arranque.$executeRawUnsafe(
+      `UPDATE publicacion_tercero SET vence_en = now() + interval '${dias} day' WHERE cliente_id = '${CLIENTE_A}'`,
+    );
+
+  beforeAll(async () => {
+    agente = conectar("AGENTE");
+    await vencerTerceros(-1);
+  });
+  afterAll(async () => {
+    await vencerTerceros(1);
+    await agente?.$disconnect();
+  });
+
+  const correr = (sentencia: string) => comoAgente(agente, CLIENTE_A)((tx) => tx.$executeRawUnsafe(sentencia));
+  const todo = (tabla: string) => arranque.$queryRawUnsafe(`SELECT t::text AS fila FROM ${tabla} AS t ORDER BY 1`);
+  const columnas = (tabla: string) =>
+    arranque.$queryRawUnsafe<Array<{ c: string }>>(
+      `SELECT attname::text AS c FROM pg_attribute
+       WHERE attrelid = '${tabla}'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum`,
+    );
+
+  test.each(["publicacion", "publicacion_tercero", "publicacion_huella"])(
+    "en %s no cambia ningún valor, ni para dejarlo igual",
+    async (tabla) => {
+      const antes = await todo(tabla);
+      for (const { c } of await columnas(tabla)) {
+        const motivo = c === "cliente_id" ? /row-level security/ : /permission denied/;
+        await expect(correr(`UPDATE ${tabla} SET ${c} = ${c}`), c).rejects.toThrow(motivo);
+      }
+      const aOtro = `UPDATE ${tabla} SET cliente_id = '${CLIENTE_B}'`;
+      await expect(correr(aOtro)).rejects.toThrow(/row-level security/);
+      // Lo que no está vencido ni siquiera lo alcanza.
+      expect(await correr(`${aOtro} WHERE vence_en IS NULL OR vence_en > now()`)).toBe(0);
+      expect(await todo(tabla)).toEqual(antes);
+    },
+  );
 });
 
 describe("la web", () => {
