@@ -92,7 +92,7 @@ describe("quitar lo olvidado", () => {
 });
 
 describe("cortar el vínculo", () => {
-  const cortar = (maximo: number) => enA((tx) => vencer(tx, { ahora: VENCE, zona: ZONA, maximo }));
+  const cortar = (maximo: number) => enA(async (tx) => (await vencer(tx, { ahora: VENCE, zona: ZONA, maximo })).cortadas);
 
   test("mientras la publicación siga guardada no se corta: se contaría dos veces", async () => {
     await sembrarPublicacion(arranque, CLIENTE_A, { xId: "1" });

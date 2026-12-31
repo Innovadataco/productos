@@ -30,7 +30,7 @@ afterAll(async () => {
   await Promise.all([arranque?.$disconnect(), agente?.$disconnect()]);
 });
 
-const vencerEn = (ahora: Date, zona = ZONA) => comoAgente(agente, CLIENTE_A)((tx) => vencer(tx, { ahora, zona, maximo: 500 }));
+const vencerEn = (ahora: Date, zona = ZONA) => comoAgente(agente, CLIENTE_A)(async (tx) => (await vencer(tx, { ahora, zona, maximo: 500 })).vencidas);
 
 describe("a las 72 horas se corta el vínculo", () => {
   test("de una clasificada quedan las etiquetas, el modelo y la hora; columna por columna", async () => {
@@ -176,7 +176,7 @@ test("sin cliente activo el candado lo dice, y nada se corta ni se suma", async 
     await vencer(tx, { ahora: VENCE, zona: ZONA, maximo: 500 }),
     await pasarATotales(tx, { ahora: VENCE, dias: 90, zona: ZONA, maximo: 500 }),
   ]);
-  expect(sinCliente).toEqual([false, 0, 0]);
+  expect(sinCliente).toEqual([false, { cortadas: 0, vencidas: 0 }, 0]);
 });
 
 describe("lo que corre a cada rato no recorre los 90 días", () => {

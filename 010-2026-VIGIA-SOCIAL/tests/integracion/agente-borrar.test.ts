@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { crearTareaBorrar } from "@/agente/borrar";
 import type { Registro } from "@/registro/log";
 import {
-  altaDePersona, CLASIFICADA, estadosDeAnalisis, sembrarAnalisis, sembrarPublicacion, SIN_VINCULO,
+  altaDe, altaDePersona, CLASIFICADA, estadosDeAnalisis, sembrarAnalisis, sembrarPublicacion, SIN_VINCULO,
 } from "./apoyo/analisis";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, ponerParametro, sembrarClientes, USUARIO } from "./apoyo/gasto";
@@ -104,6 +104,26 @@ describe("una vuelta", () => {
     const totales = await arranque.$queryRaw`SELECT cantidad::int AS n FROM analisis_total_dia`;
     expect(totales).toEqual([{ n: 1 }]);
   });
+});
+
+test("con más de un lote sin publicación lo corta todo en la misma vuelta, aunque pocas cuenten como vencidas", async () => {
+  const de2020 = { creada_en: "2020-01-01T11:20:00Z", leida_en: "2020-01-01T12:00:00Z" };
+  const clasificada = { ...CLASIFICADA, ...de2020, ultimo_intento_en: "2020-01-01T12:01:00Z", cerrada_en: "2020-01-01T12:01:00Z" };
+  // Las 1.000 primeras las corta el borrado de publicaciones. De lo que queda, las clasificadas vencen antes: el primer
+  // lote de `vencidas` corta 500 y solo 100 pasan a vencidas.
+  const altas = [
+    ...Array.from({ length: 1_000 }, () => altaDe(CLIENTE_A, { ...clasificada, vence_en: "2020-01-01T13:00:00Z" })),
+    ...Array.from({ length: 400 }, () => altaDe(CLIENTE_A, { ...clasificada, vence_en: "2020-01-02T00:00:00Z" })),
+    ...Array.from({ length: 300 }, () => altaDe(CLIENTE_A, { ...de2020, vence_en: "2020-01-03T00:00:00Z" })),
+  ];
+  await arranque.$transaction(altas.map((alta) => arranque.$executeRawUnsafe(alta)));
+  await montar().correr();
+  const filas = await arranque.$queryRaw`
+    SELECT estado, count(*)::int AS n, count(publicacion_id)::int AS con_vinculo FROM analisis_mencion GROUP BY estado ORDER BY estado`;
+  expect(filas).toEqual([
+    { estado: "clasificada", n: 1_400, con_vinculo: 0 },
+    { estado: "vencida", n: 300, con_vinculo: 0 },
+  ]);
 });
 
 describe("ningún fallo detiene el borrado", () => {

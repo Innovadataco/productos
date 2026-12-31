@@ -94,7 +94,7 @@ async function atender(v: Vuelta): Promise<void> {
   const leidasHasta = new Date(ahora().getTime() - LO_QUE_DURA_UNA_LECTURA_MS);
   await paso(v, "encolar", undefined, lote((tx) => encolar(tx, { ...pasada(), leidasHasta })));
   // Lo que un borrado anterior dejó sin cortar.
-  await paso(v, "vencidas", undefined, lote((tx) => vencer(tx, { ...pasada(), zona })));
+  await paso(v, "vencidas", undefined, lote(async (tx) => (await vencer(tx, { ...pasada(), zona })).cortadas));
   await aTotales(v, pasada, zona, dias);
 }
 

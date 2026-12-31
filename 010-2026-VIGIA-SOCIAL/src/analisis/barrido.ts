@@ -19,15 +19,21 @@ export interface PasoATotales extends Corte {
   readonly dias: number;
 }
 
+export interface Vencidas {
+  /** Filas a las que se les cortó el vínculo: con ellas se sabe si el lote salió lleno. */
+  readonly cortadas: number;
+  /** De ellas, las que se fueron sin analizar o sin revisar. */
+  readonly vencidas: number;
+}
+
 /**
  * Va en la transacción que borra las publicaciones vencidas, después de borrarlas. Corta solo lo que ya no tiene
- * publicación: si siguiera guardada, volvería a encolarse y se contaría dos veces. Devuelve cuántas se fueron sin
- * analizar o sin revisar.
+ * publicación: si siguiera guardada, volvería a encolarse y se contaría dos veces.
  */
-export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): Promise<number> {
-  if (!(await pedirCandado(tx))) return 0;
+export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): Promise<Vencidas> {
+  if (!(await pedirCandado(tx))) return { cortadas: 0, vencidas: 0 };
   const instante = ahora.toISOString();
-  const [fila] = await tx.$queryRaw<Array<{ vencidas: number }>>`
+  const [fila] = await tx.$queryRaw<Vencidas[]>`
     WITH cortadas AS (
       UPDATE analisis_mencion SET
         estado = CASE WHEN estado IN ('pendiente', 'por_revisar') THEN 'vencida' ELSE estado END,
@@ -41,8 +47,8 @@ export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): P
           AND NOT EXISTS (SELECT 1 FROM publicacion p WHERE p.cliente_id = a.cliente_id AND p.id = a.publicacion_id)
         ORDER BY a.vence_en LIMIT ${maximo}::int)
       RETURNING estado)
-    SELECT count(*) FILTER (WHERE estado = 'vencida')::int AS vencidas FROM cortadas`;
-  return fila?.vencidas ?? 0;
+    SELECT count(*)::int AS cortadas, count(*) FILTER (WHERE estado = 'vencida')::int AS vencidas FROM cortadas`;
+  return { cortadas: fila?.cortadas ?? 0, vencidas: fila?.vencidas ?? 0 };
 }
 
 /** Suma y borra en una sola sentencia: un corte no pierde ni duplica. Devuelve cuántas filas pasó. */
