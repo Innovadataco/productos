@@ -192,6 +192,13 @@ describe("argumentos", () => {
     ["purgar", ...CUENTA],
     ["purgar", "--operador", DATOS.operador, "sobra"],
   ])("rechaza %j", (...args) => expect(() => leerArgumentos(args)).toThrow(/Uso:/));
+
+  // Sin esto gana la última y se revoca solo parte de lo pedido.
+  test.each([
+    ["revocar-llaves", ...CUENTA, "--llave", uuidDe("e"), "--llave", uuidDe("f")],
+    ["llaves", ...CUENTA, "--correo", "c@ejemplo.example"],
+    ["revocar-llaves", ...CUENTA, "--todas", "--todas"],
+  ])("rechaza una opción repetida: %j", (...args) => expect(() => leerArgumentos(args)).toThrow(/Uso:/));
 });
 
 describe("cuenta:alta-admin", () => {

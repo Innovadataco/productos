@@ -32,13 +32,16 @@ const CUENTA = { correo: { type: "string" }, operador: { type: "string" } } as c
 
 function valores(args: string[], options: NonNullable<ParseArgsConfig["options"]>) {
   try {
-    return parseArgs({ args, options, strict: true, allowPositionals: false }).values as Record<
-      string,
-      string | boolean | undefined
-    >;
+    const leido = parseArgs({ args, options, strict: true, allowPositionals: false, tokens: true });
+    // parseArgs deja ganar a la última: una opción repetida se rechaza.
+    const nombres = leido.tokens.flatMap((t) => (t.kind === "option" ? [t.name] : []));
+    if (new Set(nombres).size === nombres.length) {
+      return leido.values as Record<string, string | boolean | undefined>;
+    }
   } catch {
-    throw new ErrorComando(USO);
+    // Opción desconocida o mal escrita: mismo error que la repetida.
   }
+  throw new ErrorComando(USO);
 }
 
 function ordenDeCliente(comando: string | undefined, resto: string[]): Orden | undefined {
