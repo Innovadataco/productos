@@ -73,7 +73,7 @@ describe("baseDe", () => {
   test.each([
     ["vs010_ingreso", { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" }],
     ["vs010_app", { socket_timeout: "20" }],
-    ["vs010_agente", {}],
+    ["vs010_agente", { socket_timeout: "20" }],
   ] as const)("%s: los límites de la conexión van en la URL y mandan sobre lo que ella traiga", async (rol, limites) => {
     respuestas = [rol];
     vi.stubEnv("DATABASE_URL", `${URL_DE_DATOS}?schema=public`);

@@ -1,28 +1,39 @@
 /**
  * Lo que el tiempo le hace al análisis. Al vencer la publicación se corta el vínculo: quedan las etiquetas, el modelo y
- * la hora sin minutos. Pasados los días de retención quedan solo totales por día. Las dos toman el candado del cliente.
+ * la hora sin minutos. Pasados los días de retención quedan solo totales por día. Las dos toman el candado del
+ * cliente; si ya no está activo, no hacen nada.
  */
 import type { Transaccion } from "@/db/con-cliente";
-import { bloquearAnalisis } from "./candado";
+import { pedirCandado } from "./candado";
 
 export interface Corte {
   readonly ahora: Date;
   /** La del cliente, IANA. */
   readonly zona: string;
+  /** Cuántas filas como mucho en esta pasada. */
+  readonly maximo: number;
 }
 
 export interface PasoATotales extends Corte {
   /** Cuántos días dura una clasificación. */
   readonly dias: number;
-  /** Cuántas filas como mucho en esta pasada. */
-  readonly maximo: number;
 }
 
-/** Va en la transacción que borra las publicaciones vencidas. Devuelve cuántas se fueron sin analizar o sin revisar. */
-export async function vencer(tx: Transaccion, { ahora, zona }: Corte): Promise<number> {
-  await bloquearAnalisis(tx);
+export interface Vencidas {
+  /** Filas a las que se les cortó el vínculo: con ellas se sabe si el lote salió lleno. */
+  readonly cortadas: number;
+  /** De ellas, las que se fueron sin analizar o sin revisar. */
+  readonly vencidas: number;
+}
+
+/**
+ * Va en la transacción que borra las publicaciones vencidas, después de borrarlas. Corta solo lo que ya no tiene
+ * publicación: si siguiera guardada, volvería a encolarse y se contaría dos veces.
+ */
+export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): Promise<Vencidas> {
+  if (!(await pedirCandado(tx))) return { cortadas: 0, vencidas: 0 };
   const instante = ahora.toISOString();
-  const [fila] = await tx.$queryRaw<Array<{ vencidas: number }>>`
+  const [fila] = await tx.$queryRaw<Vencidas[]>`
     WITH cortadas AS (
       UPDATE analisis_mencion SET
         estado = CASE WHEN estado IN ('pendiente', 'por_revisar') THEN 'vencida' ELSE estado END,
@@ -31,15 +42,18 @@ export async function vencer(tx: Transaccion, { ahora, zona }: Corte): Promise<n
         creada_en = date_trunc('hour', creada_en, ${zona}::text),
         publicacion_id = NULL, leida_en = NULL, vence_en = NULL, ultimo_intento_en = NULL, proximo_en = NULL,
         turno_id = NULL, turno_vence_en = NULL, motivo = NULL, contexto = NULL, duracion_ms = NULL, fallos_propios = 0
-      WHERE publicacion_id IS NOT NULL AND vence_en <= ${instante}::text::timestamptz
+      WHERE id IN (SELECT a.id FROM analisis_mencion a
+        WHERE a.publicacion_id IS NOT NULL AND a.vence_en <= ${instante}::text::timestamptz
+          AND NOT EXISTS (SELECT 1 FROM publicacion p WHERE p.cliente_id = a.cliente_id AND p.id = a.publicacion_id)
+        ORDER BY a.vence_en LIMIT ${maximo}::int)
       RETURNING estado)
-    SELECT count(*) FILTER (WHERE estado = 'vencida')::int AS vencidas FROM cortadas`;
-  return fila?.vencidas ?? 0;
+    SELECT count(*)::int AS cortadas, count(*) FILTER (WHERE estado = 'vencida')::int AS vencidas FROM cortadas`;
+  return { cortadas: fila?.cortadas ?? 0, vencidas: fila?.vencidas ?? 0 };
 }
 
 /** Suma y borra en una sola sentencia: un corte no pierde ni duplica. Devuelve cuántas filas pasó. */
 export async function pasarATotales(tx: Transaccion, { ahora, dias, zona, maximo }: PasoATotales): Promise<number> {
-  await bloquearAnalisis(tx);
+  if (!(await pedirCandado(tx))) return 0;
   const [fila] = await tx.$queryRaw<Array<{ pasadas: number }>>`
     WITH idas AS (
       DELETE FROM analisis_mencion WHERE id IN (SELECT id FROM analisis_mencion

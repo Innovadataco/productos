@@ -32,6 +32,7 @@ const CLASIFICADA: Cierre = {
   tipo: "clasificada",
   etiquetas: { postura: "en_contra", tema: "otro", gravedad: "baja" },
   contexto: "no_aplica",
+  sello: "sello inventado",
   modelo: "modelo-inventado",
   versionInstrucciones: "v0",
   duracionMs: 1,

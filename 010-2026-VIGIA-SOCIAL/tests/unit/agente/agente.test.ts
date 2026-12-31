@@ -248,3 +248,119 @@ describe("crearAgente con ciclos", () => {
     expect(vi.getTimerCount()).toBe(1);
   });
 });
+
+describe("lo que queda pendiente al apagar", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function montarPendiente(ciclos: readonly Ciclo[] = []) {
+    const proceso = new EventEmitter();
+    const lineas: Array<Record<string, unknown>> = [];
+    const registro = crearRegistro({ nivel: "info", escribir: (linea) => lineas.push(JSON.parse(linea)) });
+    const pendiente: { llamadas: number; acabar?: () => void; romper?: (error: unknown) => void } = { llamadas: 0 };
+    const alApagar = () => {
+      pendiente.llamadas += 1;
+      return new Promise<void>((acabar, romper) => Object.assign(pendiente, { acabar, romper }));
+    };
+    const agente = crearAgente({ registro, proceso, ciclos, alApagar });
+    const estado: { codigo?: number } = {};
+    const iniciar = () => void agente.iniciar().then((codigo) => (estado.codigo = codigo));
+    return { proceso, lineas, pendiente, estado, iniciar, mensajes: () => lineas.map((l) => l.msg) };
+  }
+
+  test("se espera después de los ciclos y antes de dar por apagado, sin el plazo de la gracia", async () => {
+    const a = cicloAMano("leer");
+    const m = montarPendiente([a.ciclo]);
+    m.iniciar();
+    m.proceso.emit("SIGTERM");
+    await asentar();
+    expect(m.pendiente.llamadas).toBe(0);
+    a.visto.acabar?.();
+    await vi.advanceTimersByTimeAsync(5 * GRACIA_MS);
+    expect(m.pendiente.llamadas).toBe(1);
+    expect(m.estado.codigo).toBeUndefined();
+    expect(m.mensajes()).toEqual(["agente arrancó"]);
+    expect(vi.getTimerCount()).toBe(2); // el latido, que mantiene vivo el proceso, y el plazo de lo pendiente
+    m.pendiente.acabar?.();
+    await asentar();
+    expect(m.estado.codigo).toBe(0);
+    expect(m.mensajes()).toEqual(["agente arrancó", "agente apagado"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("vencida la gracia se dice qué quedó colgado y aun así se espera", async () => {
+    const a = cicloAMano("clasificar");
+    const m = montarPendiente([a.ciclo]);
+    m.iniciar();
+    m.proceso.emit("SIGTERM");
+    await vi.advanceTimersByTimeAsync(GRACIA_MS);
+    expect(m.pendiente.llamadas).toBe(1);
+    expect(m.lineas.at(-1)).toMatchObject({ nivel: "warn", ciclos: ["clasificar"] });
+    m.pendiente.acabar?.();
+    await asentar();
+    expect(m.estado.codigo).toBe(0);
+    expect(m.mensajes().at(-1)).toBe("agente apagado");
+  });
+
+  test("lo pendiente tiene plazo propio, de 150 s: vencido se anota y se apaga", async () => {
+    const m = montarPendiente();
+    m.iniciar();
+    m.proceso.emit("SIGTERM");
+    await vi.advanceTimersByTimeAsync(150_000 - 1);
+    expect(m.estado.codigo).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(m.estado.codigo).toBe(0);
+    expect(m.lineas.slice(1)).toMatchObject([
+      { nivel: "warn", msg: "no acabó lo pendiente a tiempo: puede haberse perdido un permiso, revisar en X" },
+      { msg: "agente apagado" },
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("con algo a medias, la segunda señal solo avisa; la siguiente ya termina el proceso", async () => {
+    const m = montarPendiente();
+    m.iniciar();
+    m.proceso.emit("SIGINT");
+    await asentar();
+    expect(m.proceso.emit("SIGINT")).toBe(true);
+    expect(m.lineas.at(-1)).toMatchObject({
+      nivel: "warn", msg: "apagándose: puede haber un permiso a medio guardar; otra señal lo corta",
+    });
+    expect(m.estado.codigo).toBeUndefined();
+    // Sin oyentes, la vía normal de Node termina el proceso.
+    expect(m.proceso.listenerCount("SIGINT") + m.proceso.listenerCount("SIGTERM")).toBe(0);
+    m.pendiente.acabar?.();
+    await asentar();
+    expect(m.estado.codigo).toBe(0);
+  });
+
+  test("al terminar no queda ningún oyente", async () => {
+    const m = montarPendiente();
+    m.iniciar();
+    m.proceso.emit("SIGTERM");
+    await asentar();
+    expect(m.proceso.listenerCount("SIGTERM")).toBe(1);
+    m.pendiente.acabar?.();
+    await asentar();
+    expect(m.proceso.listenerCount("SIGINT") + m.proceso.listenerCount("SIGTERM")).toBe(0);
+  });
+
+  test("si falla se anota sin su mensaje y se apaga igual", async () => {
+    const m = montarPendiente();
+    m.iniciar();
+    m.proceso.emit("SIGINT");
+    await asentar();
+    m.pendiente.romper?.(new RangeError("mensaje-senuelo"));
+    await asentar();
+    expect(m.estado.codigo).toBe(0);
+    expect(m.lineas.slice(1)).toMatchObject([
+      { nivel: "error", error: "error no previsto (RangeError)" },
+      { msg: "agente apagado" },
+    ]);
+    expect(JSON.stringify(m.lineas)).not.toContain("mensaje-senuelo");
+  });
+});

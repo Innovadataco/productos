@@ -23,11 +23,12 @@ afterAll(async () => {
 });
 
 const leerSobre = async (_tx: Transaccion, publicacionId: string): Promise<unknown> => ({ de: publicacionId });
+const leerSello = async () => "sello inventado";
 const clientes = async () => {
   const filas = await agente.$queryRaw<Array<{ id: string }>>`SELECT c::text AS id FROM vs010_clientes_activos() c`;
   return filas.map((f) => f.id);
 };
-const crear = () => crearColaBase({ clientes, enCliente: (cliente) => comoAgente(agente, cliente), leerSobre });
+const crear = () => crearColaBase({ clientes, enCliente: (cliente) => comoAgente(agente, cliente), leerSobre, leerSello });
 
 async function banco(): Promise<BancoDeCola> {
   await sembrarClientes(arranque);
@@ -78,6 +79,7 @@ describe("lo que queda escrito", () => {
       tipo: "clasificada" as const,
       etiquetas: { postura: "a_favor" as const, tema: "la feria", gravedad: "baja" as const },
       contexto: "sin_contexto" as const,
+      sello: "sello inventado",
       modelo: "gemma2:27b",
       versionInstrucciones: "vigia-clasificador-2",
       duracionMs: 4_400,
@@ -105,6 +107,7 @@ describe("R11 · dos conexiones", () => {
   async function mientrasToma<T>(otra: () => Promise<T>) {
     let segunda: Promise<T> | undefined;
     const retenida = crearColaBase({
+      leerSello,
       clientes,
       leerSobre: async () => {
         segunda = otra();

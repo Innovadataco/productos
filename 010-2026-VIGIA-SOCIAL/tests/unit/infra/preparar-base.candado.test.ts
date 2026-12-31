@@ -201,7 +201,7 @@ describe("servidor desechable para las claves de omisión", () => {
 describe("URL de ejemplo", () => {
   test.each([
     ["vs010_app", "8"],
-    ["vs010_agente", "3"],
+    ["vs010_agente", "8"],
   ])("la de %s limita sus conexiones a %s", (rol, limite) => {
     const texto = readFileSync(fileURLToPath(new URL("../../../.env.example", import.meta.url)), "utf8");
     const linea = new RegExp(`^# DATABASE_URL=(postgresql://${rol}:\\S+)$`, "m").exec(texto);

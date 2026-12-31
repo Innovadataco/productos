@@ -2,7 +2,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { pasarATotales, vencer } from "@/analisis/barrido";
-import { bloquearAnalisis } from "@/analisis/candado";
+import { pedirCandado } from "@/analisis/candado";
 import type { Cola } from "@/analisis/cola";
 import { crearColaBase } from "@/analisis/cola-base";
 import type { Transaccion } from "@/db/con-cliente";
@@ -30,7 +30,7 @@ afterAll(async () => {
   await Promise.all([arranque?.$disconnect(), agente?.$disconnect()]);
 });
 
-const vencerEn = (ahora: Date, zona = ZONA) => comoAgente(agente, CLIENTE_A)((tx) => vencer(tx, { ahora, zona }));
+const vencerEn = (ahora: Date, zona = ZONA) => comoAgente(agente, CLIENTE_A)(async (tx) => (await vencer(tx, { ahora, zona, maximo: 500 })).vencidas);
 
 describe("a las 72 horas se corta el vínculo", () => {
   test("de una clasificada quedan las etiquetas, el modelo y la hora; columna por columna", async () => {
@@ -168,9 +168,15 @@ describe("R12 · a los 90 días, totales", () => {
   });
 });
 
-test("sin cliente activo el candado falla: no deja creer que se tiene", async () => {
-  const sinCliente = arranque.$transaction((tx) => bloquearAnalisis(tx));
-  await expect(sinCliente).rejects.toThrow(/sin cliente activo/);
+test("sin cliente activo el candado lo dice, y nada se corta ni se suma", async () => {
+  await sembrarAnalisis(arranque, CLIENTE_A);
+  // El superusuario salta las políticas: si no se mirara el candado, aquí se cortaría.
+  const sinCliente = await arranque.$transaction(async (tx) => [
+    await pedirCandado(tx),
+    await vencer(tx, { ahora: VENCE, zona: ZONA, maximo: 500 }),
+    await pasarATotales(tx, { ahora: VENCE, dias: 90, zona: ZONA, maximo: 500 }),
+  ]);
+  expect(sinCliente).toEqual([false, { cortadas: 0, vencidas: 0 }, 0]);
 });
 
 describe("lo que corre a cada rato no recorre los 90 días", () => {
@@ -198,10 +204,10 @@ describe("lo que corre a cada rato no recorre los 90 días", () => {
     await arranque.$executeRawUnsafe("ANALYZE analisis_mencion");
   });
   const cola = (tx: Transaccion) =>
-    crearColaBase({ clientes: async () => [], leerSobre: async () => null, enCliente: () => (fn) => fn(tx) });
+    crearColaBase({ clientes: async () => [], leerSobre: async () => null, leerSello: async () => "sello inventado", enCliente: () => (fn) => fn(tx) });
 
   test("vencer usa el índice de lo que todavía tiene vínculo", async () => {
-    expect(await planesDe((tx) => vencer(tx, { ahora: VENCE, zona: ZONA }))).toContain("analisis_mencion_vence_idx");
+    expect(await planesDe((tx) => vencer(tx, { ahora: VENCE, zona: ZONA, maximo: 500 }))).toContain("analisis_mencion_vence_idx");
   });
   test.each<[string, (c: Cola) => Promise<unknown>]>([
     ["barrer", (c) => c.barrerTurnosVencidos(CLIENTE_A, VENCE)],

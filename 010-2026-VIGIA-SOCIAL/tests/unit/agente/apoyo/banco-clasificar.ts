@@ -30,8 +30,10 @@ export interface OpcionesBanco {
   readonly clientes?: readonly string[];
   /** Se mira cada petición; la sonda también pasa por aquí. */
   readonly falla?: (dato: string) => Falla | undefined;
-  readonly contador?: ContadorGasto;
+  /** El del cliente; sin decirlo, uno propio que no corta. */
+  readonly contador?: (cliente: string) => ContadorGasto | undefined;
   readonly sinConfigurar?: readonly string[];
+  readonly noPrepara?: readonly string[];
   readonly abrir?: (cliente: string, tomada: MencionTomada) => Apertura | undefined;
   readonly cola?: (real: Cola) => Cola;
 }
@@ -95,9 +97,11 @@ export function crearBanco(o: OpcionesBanco = {}) {
   const suelto = () => crearContadorEnMemoria({ gasto: 0 });
 
   const preparar: PrepararCliente = async (cliente) => {
+    if (o.noPrepara?.includes(cliente)) throw new Error("llave-que-no-abre");
     if (o.sinConfigurar?.includes(cliente)) return null;
     return {
-      clasificador: dependencias(o.contador ?? suelto()),
+      clasificador: dependencias(o.contador?.(cliente) ?? suelto()),
+      sello: `sello de ${cliente}`,
       abrir: async (tomada) =>
         o.abrir?.(cliente, tomada) ?? {
           estado: "abierta",

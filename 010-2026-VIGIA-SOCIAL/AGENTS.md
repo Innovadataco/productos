@@ -2,14 +2,14 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. Todavía sin conexión a X, Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. El agente ya tiene la conexión con X para leer y renovar, pero no hay pantalla ni comando para conectar una cuenta; sin Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
-- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Sus ciclos están construidos y todavía no se conecta ninguno (ver «Análisis de menciones»).
+- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer y clasificar (ver «Los ciclos del agente»).
 
-Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), y `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»). Contenedores con nombre `vs-010-*`.
+Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), y las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»). Contenedores con nombre `vs-010-*`.
 
 ## Comandos locales
 Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carpeta:
@@ -176,7 +176,7 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 
 ## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**, salvo las claves que la base solo aprieta (ver «Gasto de X»). El que manda se valida; si no vale, hay error, no se pasa al siguiente.
-- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas` y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas` y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. El agente usa `zona_horaria` y `retencion_clasificacion_dias` al borrar, `intervalo_lectura_min`, `retencion_texto_horas` y los del gasto al leer, y `temas` al clasificar.
 - `temas` no tiene omisión: sin cargarlos en la base, vale `null` y no se clasifica. Son de cada cliente: con `VIGIA_TEMAS` puesta, el cliente que no los tenga cargados da error, en vez de recibir los de otro.
 - **La web no escribe `temas`, `alerta_autores`, `alerta_ventana_min`, `retencion_clasificacion_dias` ni `retencion_texto_horas`** (política restrictiva de la 0051): con ellos se podría apagar la alerta sin que se note. Menos `temas`, se fijan hoy solo con su variable, para todos los clientes.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
@@ -265,7 +265,7 @@ npm run db:preparar
 - **Producción (fase F):** `node scripts/preparar-base.mjs` directamente, **nunca** `npm run db:preparar` (pone la señal de desarrollo), con `VIGIA_URL_PREPARAR`, las cuatro claves del gestor de secretos y sin `VIGIA_ENTORNO`. El usuario de arranque en producción **no** es `vigia_dev` (ni `vigia_ci`): son los nombres que el script toma por servidor desechable. «Local» se decide por el host de la URL (un túnel o el propio servidor también son `localhost`): por eso hace falta además la señal.
 
 ## Lectura de X
-El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todavía ningún proceso lo llama.
+El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo llama el ciclo de leer (ver «Los ciclos del agente»).
 
 **Para quien opera:**
 - El tope de gasto es **por cliente, no por app de X**: dos clientes sobre la misma app gastan cada uno hasta el suyo.
@@ -292,12 +292,29 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 | `lectura_cliente` | Turno, relecturas, pausa de lo propio y espera de los extras | Lee, inserta y cambia | Lee todo menos el turno |
 | `lectura_fuente` | Por dónde va cada fuente, avisos y conteos | Lee, inserta y cambia | Lee sin `cursor`, `marca`, `desde_id` ni `candidata` |
 
-- `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
+- `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente y, desde la 0050, su análisis. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
 
 ## Análisis de menciones
-Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`. **Todavía ningún proceso los llama:** nada encola, clasifica, vence ni borra solo.
+Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`.
 
-**El agente** corre ciclos independientes (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga. **El servicio del agente necesita `stop_grace_period` de más de 25 s** cuando tenga contenedor.
+### Los ciclos del agente
+Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el reloj y la base se pueden inyectar desde fuera de `src/`; `principal.ts` solo comprueba la base, lo llama y desconecta. Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el registro dice «ciclo apagado» y qué falta, y los demás corren.
+
+| Ciclo | Cada cuánto | Qué hace | Necesita |
+|---|---|---|---|
+| Borrar | 1 minuto, a cada cliente activo: en pausa, sin permiso o sin conectar también | Borra lo vencido y corta su análisis; quita el de una publicación que ya no está sin haber vencido (red: olvidar ya lo borra en el momento); encola lo que una lectura caída dejó; pasa lo viejo a totales | Solo la base |
+| Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); cuatro a la vez, sin esperar a las que siguen en curso, con 4 minutos de plazo | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
+| Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
+
+- **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
+- **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Si no se pudo preparar la lectura, o el turno estaba ocupado o se perdió, se reintenta al minuto; sin permiso, en el siguiente intervalo.
+- **El plazo manda sobre el conteo:** lo vencido se encola, se borra y se corta en una sola transacción; si contar falla, se borra igual y se anota.
+- **Un paso de borrar que falla** se anota y los demás siguen. Con la zona dañada se usa la de omisión; si no se pueden leer los días de retención, esa vuelta no se pasa nada a totales, porque borra el detalle sin vuelta atrás.
+- **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente; tampoco si un tema nombra a la persona. Si cambian con una llamada en curso, el resultado se descarta.
+
+**Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga.
+
+**Orden del apagado:** parar los ciclos (25 s), esperar los permisos a medias (`reposo()`, hasta 150 s más: 15 s de X, 26 s de esperas entre reintentos de guardado y hasta 20 s de socket en cada intento), desconectar de la base (5 s) y salir. Vencidos los 150 s se anota y se sale: puede haberse perdido un permiso. **El servicio del agente necesita `stop_grace_period` de 3 minutos** cuando tenga contenedor. Una segunda señal solo avisa de que puede haber un permiso a medio guardar; la tercera termina el proceso sin esperar.
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
@@ -319,11 +336,14 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 | `analisis_total_dia` | Cuántas por día y etiqueta | Lee, inserta y suma | Nada |
 | `persona_vigilada` | Nombres y cuentas adicionales, cifrados. Valen solo para la cuenta de X con que se cargaron | Lee | Solo si existe, su versión y su cuenta |
 
+- Olvidar una publicación (`vs010_olvidar_publicacion`) borra su análisis en la misma transacción: no queda ni suma.
 - Toda escritura de la cola y de los totales toma el candado `vs010:analisis:<cliente>`. Quien ya tiene `vs010:lectura` puede pedirlo; nunca al revés.
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Conexión con X
-La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la llama:** faltan las rutas, el bucle del agente y los comandos.
+La autorización de cada cliente está en `src/conexion-x/`. El agente ya la usa para **entregar y renovar** el permiso al leer. **Todavía nada llama** a lo demás: faltan las rutas, los comandos y el ciclo que identifica cuentas y retira permisos (`atenderConexiones`).
+
+**Llaves de la app:** `VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, las dos o ninguna. Sin ellas el agente lo avisa una vez al arrancar, no renueva y lee con el acceso mientras viva.
 
 **Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es un comando.
 
@@ -375,20 +395,23 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 
 
 ## Límites conocidos
-- **Análisis:** «borrar lo leído» y olvidar una publicación (`vs010_olvidar_publicacion`) todavía no borran lo analizado. Lo harán la migración 0050 y un barrido, los dos en el PR 2. Hasta entonces nada escribe en esas tablas.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
-- **Una fila que no se puede leer puede frenar a su cliente** si `leerSobre` o `abrir` lanzan siempre por ella: quien los escriba (PR 2) responde «ilegible».
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
-- **Un cliente sin saldo o con el contador dañado frena a todos:** la clasificación para y vuelve cada 30 s, y los demás avanzan mucho más despacio (con dos clientes, una mención cada 72 s en simulación). Con el contador dañado se marca, además, que el modelo no responde, y no es cierto. Se corrige antes de conectar el ciclo.
+- **El contador del modelo es en memoria y solo admite costo cero.** Un cliente sin saldo o con el contador caído no frena a los demás (se le suelta la mención y descansa un minuto), pero antes de conectar un modelo que cobre hace falta un contador que guarde en la base.
 - **La hora de lo ya vencido es aproximada:** se guarda sin minutos, así que un conteo de «últimas 24 horas» puede incluir hasta una hora de más.
-- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
+- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin vencimiento. BLOQUEA leer datos reales de X:** antes tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud.
 - **`posible_hueco` no se apaga** y guarda solo la primera fecha. Por eso, desde el primero, «Ahora» no da por completo un periodo si desde que empezó se recibieron 400 menciones o más: ahí no dice calma ni «subieron».
 - **Una mención suelta que X entrega mal o que no se puede guardar** suma en `descartadas` o `apartadas` y no marca hueco: «Ahora» no la cuenta ni avisa que falta.
 - **`temas` no tiene comando todavía** y la web no puede escribirlo: hasta que lo haya, ningún cliente queda configurado.
 - **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
 - **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
-- **Las 72 h dependen de que el bucle llame a `borrarVencido` por cada cliente activo** (PR 4b). `leerCliente` lo hace al empezar, pero solo para el cliente que se lee.
-- **Condición para el PR 4b:** pasar siempre `x.senal`; hoy es opcional.
+- **Identificar cuentas y retirar permisos (`atenderConexiones`) no tiene ciclo todavía:** el agente solo entrega y renueva.
+- **Dos agentes vivos a la vez pueden pagar dos veces una lectura:** la agenda es de cada proceso y la marca se mira antes de tomar el turno. Se resuelve antes del segundo cliente.
+- **Una lectura que no atienda la señal deja a ese cliente sin leer** hasta que acabe o se reinicie el agente; los demás siguen.
+- **Una zona horaria que Node acepte y PostgreSQL no** pasa la validación y haría fallar lo que la base calcula con ella: cortar lo vencido y pasar a totales (lo vencido se borra igual, sin contarse).
+- **Los controles y separadores Unicode se quitan del texto:** si separaban dos palabras, quedan pegadas, y un nombre de una sola palabra en minúsculas puede no reconocerse. U+2800 y U+FFFC quedan como un espacio: partir un nombre con ellos es como escribirlo con un espacio en medio, y no se reconoce.
+- **Un tema que coincide con un alias que es palabra corriente** («Luz») detiene la clasificación de ese cliente hasta corregir la lista.
+- **Las 72 h dependen de que el agente esté corriendo:** con él apagado no se borra nada, aunque la web deja de ver lo vencido al instante.
 - **Una retención de 720 h no deja holgura de reloj:** si el del agente va adelantado respecto de la base, las menciones no entran. Con 72 h sobra.
 - **El cliente de cada pieza es el que ella declara:** se comparan entre sí, no con el que fija su transacción.
 - **Las apartadas se cuentan cada vez que se ven:** releer un tramo las suma otra vez.
@@ -436,6 +459,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
   - `tests/unit/infra/preparar-base.candado.test.ts` exige que la preparación se niegue antes de conectar (base `_test`, de otro producto o con parámetros; claves ausentes sin la señal de desarrollo o fuera de local) y que no muestre claves. `tests/integracion/desarrollo.test.ts` exige que preparar la integración no deje sin entrar a la base de desarrollo; usa bases propias (`vigia_dev_comprobacion`, `vigia_comprobacion_test`), así que corre igual en el CI.
   - `tests/unit/infra/puertos.candado.test.ts` impide quemar el puerto o dejar uno reservado como omisión, y fija la lista exacta de reservados. La protección es de la omisión, en la prueba, no en ejecución: un `VIGIA_PUERTO` explícito manda, aunque sea un puerto reservado.
   - `tests/unit/db/camino-unico.candado.test.ts`: el camino único de la sección anterior.
+- **Compuerta del apagado:** `tests/integracion/agente-conexion.test.ts`, «COMPUERTA · apagar con una renovación en vuelo guarda el permiso nuevo antes de terminar».
 - **Prueba del proceso real:** `tests/integracion/arranque.test.ts` lanza el agente con su base y exige el apagado limpio con SIGTERM (código 0); `tests/unit/agente/proceso.test.ts` exige que sin poder arrancar salga con código 1.
 
 ## Pendientes conocidos (PR 1c y PR 3)
@@ -454,6 +478,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.18 · 2026-12-31 · Desarrollo Vigía · el agente con la conexión con X (lee y renueva), orden y plazos del apagado, hallazgos de revisión en la lectura, el borrado y el texto, y sus límites
 > v0.17 · 2026-12-31 · Desarrollo Vigía · PR 4b, primera parte (E1-PR4b): tablas y almacenes de la conexión con X (0046 a 0049), renovación, retiro y baja, y sus límites
 > v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites
 > v0.15 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
