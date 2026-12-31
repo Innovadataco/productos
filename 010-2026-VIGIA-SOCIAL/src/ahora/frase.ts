@@ -1,0 +1,118 @@
+/**
+ * La frase de «Ahora»: código, no modelo. Lo que no está analizado no se afirma, y fuera de «al día» todo va fechado con
+ * la última lectura.
+ */
+import type { LecturaAhora, NivelAhora } from "@/pantallas/contrato/ahora";
+import { fraseDeGravedad } from "./frase-gravedad";
+import type { Conteos, Resumen } from "./resumen";
+import * as t from "./textos";
+import { diasDesde, hastaLas } from "./tiempo";
+import { lecturaVigente } from "./vigencia";
+
+function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
+  const { autoresEnContra: a, autoresEnContraOPendientes: completo, temas } = r.ventana;
+  // Sin todas las cuentas, la mayoría podría ser de otro tema.
+  const tema = completo === null ? null : t.temaDominante(temas, a);
+  const cifra = `${completo === null ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
+  // Se nombra con más de la mitad de las cuentas, no con todas.
+  const colaDeTema = tema ? `, la mayoría ${t.porTema(tema)}` : "";
+  if (lectura.tipo !== "al_dia") {
+    const ultima = "ultima" in lectura ? lectura.ultima : null;
+    const desde = ultima ? `${hastaLas(new Date(ultima.iso), r.ahora, r.zona)} ${t.iban(a)} ` : "";
+    return t.conMayuscula(`${desde}${cifra}${colaDeTema}.`);
+  }
+  const antes = r.anterior.autoresEnContraOPendientes;
+  return antes !== null && antes < a ? `Subieron las críticas: ${cifra}${colaDeTema}.` : t.conMayuscula(`${cifra}${colaDeTema}.`);
+}
+
+function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "al_dia" }>): string {
+  if (lectura.tipo === "primera_lectura") return t.PRIMERA_LECTURA;
+  if (!lectura.ultima) return t.SIN_LEER;
+  const ultima = new Date(lectura.ultima.iso);
+  const hasta = hastaLas(ultima, r.ahora, r.zona);
+  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} ${t.NADA_DE_HOY}`;
+  const { hoy } = r;
+  const n = hoy.menciones;
+  if (n === 0) return `${hasta} no había llegado ninguna mención hoy.`;
+  const detalle = hoy.analizadas === 0 ? t.sinAnalisis(hoy) : t.enContraDe(hoy);
+  return `${hasta} ${t.iban(n)} ${t.menciones(n)} hoy, ${detalle}.`;
+}
+
+const esperanRevision = (donde: string, n: number): string =>
+  `${donde} ${t.llegaron(n)} ${t.menciones(n)} que ${n === 1 ? "espera" : "esperan"} revisión de una persona.`;
+
+function fraseSinConfigurar(r: Resumen): string {
+  // Pasada la medianoche puede no haber ninguna de hoy y sí de anoche, dentro de la ventana.
+  const [donde, c] = r.hoy.menciones > 0 ? ["Hoy", r.hoy] : [t.conMayuscula(t.enLaVentana(r.ventanaMin)), r.ventana];
+  const n = c.menciones;
+  if (t.todoPorRevisar(c)) return esperanRevision(donde, n);
+  const inicio = `${donde} ${t.llegaron(n)} ${t.menciones(n)}`;
+  if (c.enContra > 0) return `${inicio}, ${t.enContraDe(c)}, y no puedo analizar las nuevas.`;
+  if (c.analizadas > 0) return `${inicio} y no puedo analizar las nuevas.`;
+  if (c.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(c)}, y no puedo analizar las nuevas.`;
+  return `${inicio} y todavía no puedo ${n === 1 ? "analizarla" : "analizarlas"}.`;
+}
+
+/** La ventana sin nada que contar: o no llegó nada, o todo espera revisión. */
+function fraseSinContar(r: Resumen, nivel: NivelAhora | null): string {
+  const donde = t.enLaVentana(r.ventanaMin);
+  const n = r.ventana.menciones;
+  if (n > 0) return esperanRevision(t.conMayuscula(donde), n);
+  return nivel === "calma"
+    ? `Va tranquilo: ninguna mención ${donde}.`
+    : `${t.conMayuscula(donde)} no ha llegado ninguna mención.`;
+}
+
+/** Lo que falta manda en la frase; lo que ya se sabe en contra no se calla. */
+function fraseConFaltantes(v: Conteos, donde: string): string {
+  const inicio = `${t.conMayuscula(t.llegaron(v.menciones))} ${t.menciones(v.menciones)} ${donde}`;
+  if (v.analizadas === 0 && v.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(v)}.`;
+  // Lo demás se da por analizado, salvo que algo llegara sin texto: entonces se dice entre cuántas.
+  const restan = v.analizadas + v.sinAnalizar + v.porRevisar < v.menciones;
+  const criticas = v.enContra > 0 || restan ? `, ${t.enContraDe(v, restan)},` : "";
+  const faltan =
+    v.porRevisar > 0
+      ? `${v.sinAnalizar + v.porRevisar} están ${t.SIN_ANALIZAR_O_REVISAR}`
+      : `me ${v.sinAnalizar === 1 ? "falta" : "faltan"} ${v.sinAnalizar} por analizar`;
+  return `${inicio}${criticas} y ${faltan}.`;
+}
+
+function fraseDeLaVentana(r: Resumen, nivel: NivelAhora | null): string {
+  const v = r.ventana;
+  const n = v.menciones;
+  if (n === 0 || t.todoPorRevisar(v)) return fraseSinContar(r, nivel);
+  const donde = t.enLaVentana(r.ventanaMin);
+  if (v.sinAnalizar > 0 && (nivel === null || v.analizadas === 0)) return fraseConFaltantes(v, donde);
+  const van = `${n === 1 ? "Va" : "Van"} ${t.menciones(n)} ${donde}`;
+  // Sin poder decir «calma» (p. ej., hay mucho por revisar) se dice entre cuántas se sabe.
+  if (nivel === null) return `${van}, ${t.enContraDe(v, true)}.`;
+  if (t.falta(v) || v.enContra > 0) return `${van}, ${t.enContraDe(v)}.`;
+  return `Va tranquilo: ${t.menciones(n)} ${donde} y ninguna en contra.`;
+}
+
+/** Tras la gravedad alta, cómo va la ventana. */
+function colaDeLaVentana(r: Resumen, nivel: NivelAhora | null): string {
+  const v = r.ventana;
+  const donde = t.conMayuscula(t.enLaVentana(r.ventanaMin));
+  if (v.menciones === 0 && nivel === "calma") return `${donde}, ninguna en contra.`;
+  if (v.menciones === 0 || t.todoPorRevisar(v)) return fraseSinContar(r, nivel);
+  if (nivel === null) return `${donde}, ${t.enContraDe(v, true)}.`;
+  if (v.enContra > 0 && !t.falta(v)) return `${donde}, ${t.menciones(v.enContra)} en contra.`;
+  return `${donde}, ${t.enContraDe(v)}.`;
+}
+
+function frasePrincipal(r: Resumen, nivel: NivelAhora | null): string {
+  if (r.hoy.menciones === 0 && r.ventana.menciones === 0) return t.HOY_SIN_MENCIONES;
+  if (!r.configurado) return fraseSinConfigurar(r);
+  return fraseDeLaVentana(r, nivel);
+}
+
+export function fraseDe(r: Resumen, nivel: NivelAhora | null, recibida: LecturaAhora): string {
+  const lectura = lecturaVigente(r, recibida);
+  const gravedad = fraseDeGravedad(r);
+  const unir = (frase: string) => (gravedad ? `${frase} ${gravedad}` : frase);
+  if (nivel === "alerta") return unir(fraseDeAlerta(r, lectura));
+  if (lectura.tipo !== "al_dia") return unir(fraseSinEstarAlDia(r, lectura));
+  if (gravedad && r.configurado) return `${gravedad} ${colaDeLaVentana(r, nivel)}`;
+  return unir(frasePrincipal(r, nivel));
+}
