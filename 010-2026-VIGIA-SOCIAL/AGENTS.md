@@ -2,14 +2,14 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. Todavía sin conexión a X, Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. El agente ya tiene la conexión con X para leer y renovar, pero no hay pantalla ni comando para conectar una cuenta; sin Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
-- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre el ciclo de borrar; leer y clasificar quedan apagados hasta que haya conexión con X (ver «Los ciclos del agente»).
+- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer y clasificar (ver «Los ciclos del agente»).
 
-Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), y `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»). Contenedores con nombre `vs-010-*`.
+Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), y las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»). Contenedores con nombre `vs-010-*`.
 
 ## Comandos locales
 Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carpeta:
@@ -297,7 +297,7 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo ll
 Cada mención leída se clasifica con el modelo local (postura, tema y gravedad). La cola está en `src/analisis/` y los ciclos en `src/agente/`.
 
 ### Los ciclos del agente
-Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el registro dice «ciclo apagado» y qué falta, y los demás corren.
+Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el reloj y la base se pueden inyectar desde fuera de `src/`; `principal.ts` solo comprueba la base, lo llama y desconecta. Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el registro dice «ciclo apagado» y qué falta, y los demás corren.
 
 | Ciclo | Cada cuánto | Qué hace | Necesita |
 |---|---|---|---|
@@ -305,12 +305,14 @@ Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el
 | Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); dos a la vez, 4 minutos como mucho | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
 
-- **Hoy solo corre borrar:** `principal.ts` pasa `conexion: null`. La conexión con X la pone su propio PR.
+- **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
 - **El plazo manda sobre el conteo:** lo vencido se encola, se borra y se corta en una sola transacción; si contar falla, se borra igual y se anota.
 - **Un paso de borrar que falla** se anota y los demás siguen. Con un parámetro dañado se usa la omisión.
 - **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente. Si cambian con una llamada en curso, el resultado se descarta.
 
-**Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga. **El servicio del agente necesita `stop_grace_period` de más de 25 s** cuando tenga contenedor.
+**Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga.
+
+**Orden del apagado:** parar los ciclos (25 s), esperar los permisos a medias (`reposo()`, hasta 150 s más: 15 s de X, 26 s de esperas entre reintentos de guardado y hasta 20 s de socket en cada intento), desconectar de la base (5 s) y salir. Vencidos los 150 s se anota y se sale: puede haberse perdido un permiso. **El servicio del agente necesita `stop_grace_period` de 3 minutos** cuando tenga contenedor. Una segunda señal termina el proceso sin esperar.
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
@@ -336,7 +338,9 @@ Los arma `src/agente/ciclos.ts`. Si a uno le falta configuración no arranca, el
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Conexión con X
-La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la llama:** faltan las rutas, el bucle del agente y los comandos.
+La autorización de cada cliente está en `src/conexion-x/`. El agente ya la usa para **entregar y renovar** el permiso al leer. **Todavía nada llama** a lo demás: faltan las rutas, los comandos y el ciclo que identifica cuentas y retira permisos (`atenderConexiones`).
+
+**Llaves de la app:** `VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, las dos o ninguna. Sin ellas el agente lo avisa una vez al arrancar, no renueva y lee con el acceso mientras viva.
 
 **Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es un comando.
 
