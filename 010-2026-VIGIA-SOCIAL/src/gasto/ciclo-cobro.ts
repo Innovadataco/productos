@@ -9,7 +9,7 @@ export interface CicloCobro {
 
 export class ErrorDiaDeCicloInvalido extends ErrorMostrable {
   constructor() {
-    super("Falta el día de inicio del ciclo de cobro o no es válido.");
+    super("Falta el día de inicio del ciclo de cobro o no es válido: VIGIA_CICLO_X_DIA, en el agente y en la web.");
     this.name = "ErrorDiaDeCicloInvalido";
   }
 }

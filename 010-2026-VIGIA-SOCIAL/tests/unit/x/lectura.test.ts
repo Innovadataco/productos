@@ -1,6 +1,7 @@
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
 import * as errores from "@/x/errores";
+import { montarLector } from "./apoyo/leer-montaje";
 import { leerConGasto, type Lector, type PeticionLectura } from "@/x/lectura";
 import { Secreto } from "@/x/secreto";
 import type { DependenciasX } from "@/x/transporte";
@@ -246,5 +247,27 @@ describe("leerConGasto: reintentos y cancelación", () => {
     const error = await x.leer().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(errores.ErrorXPeticionRechazada);
     expect(inspect(error)).not.toMatch(/centinela|token-inventado/);
+  });
+});
+
+describe("L6 · si liberar falla, manda el error de X", () => {
+  test.each([429, 400])("un %s se sigue viendo como lo que es, y del otro se anota solo la clase", async (estado) => {
+    const anotado: unknown[] = [];
+    const registro = { error: (msg: string, datos?: object) => void anotado.push([msg, datos]) };
+    const x = montarLector([{ estado, cabeceras: { "retry-after": "9999" } }]);
+    const contador = {
+      reservar: async () => ({
+        confirmar: async () => {},
+        liberar: async () => Promise.reject(new TypeError("dato que no debe salir")),
+        darPorGastado: async () => {},
+      }),
+    };
+    const peticion = { ruta: "/2/users/me", consulta: new URLSearchParams(), peorCasoMicroUsd: 1 } as const;
+    const leida = leerConGasto(
+      { ...x.lector, contador, registro },
+      { ...peticion, clase: "propio", costoMicroUsd: () => 1 },
+    );
+    await expect(leida).rejects.toThrow(estado === 429 ? errores.ErrorXLimite : errores.ErrorXPeticionRechazada);
+    expect(anotado).toEqual([["no se pudo cerrar la reserva", { error: "TypeError" }]]);
   });
 });

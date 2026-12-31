@@ -69,7 +69,8 @@ describe("quienEntro y leerPerfilDe", () => {
   ])("%s: una respuesta que no sirve es inválida", async (_nombre, leer) => {
     const x = montarLector([{ cuerpo: { errors: [{ title: "no está" }] } }]);
     await expect(leer(x.lector)).rejects.toThrow(ErrorXRespuestaInvalida);
-    expect(x.resumen()).toEqual([0]);
+    // No dice cuánto entregó: se da por gastado lo reservado, nunca cero.
+    expect(x.resumen()).toEqual(["dudosa:10000"]);
   });
 
   test("el id más grande que X puede dar se admite", async () => {

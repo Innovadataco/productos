@@ -20,10 +20,11 @@ import type { DetenidoPropio } from "./tope-propio";
 export type ModoLectura = "normal" | "sondeo";
 
 /**
- * Por qué no se concede una reserva. «sin_gasto_previo» manda sobre «tope», «tope» sobre los de lo propio, y
+ * Por qué no se concede una reserva. «reloj_atrasado» (la hora es anterior al inicio del ciclo guardado) manda sobre
+ * todos; «sin_gasto_previo» manda sobre «tope», «tope» sobre los de lo propio, y
  * estos sobre «freno». Los de lo propio no dicen nada de las menciones.
  */
-export type Negativa = "sin_gasto_previo" | "tope" | DetenidoPropio | "freno";
+export type Negativa = "reloj_atrasado" | "sin_gasto_previo" | "tope" | DetenidoPropio | "freno";
 
 export interface ContadorDeModo extends ContadorGasto {
   /** Quién negó la última reserva pedida aquí, o `null` si se concedió. */
@@ -41,6 +42,8 @@ export interface ContadorCiclo {
   /** Lo gastado antes de que Vigía contara, en el ciclo vigente. `null`: no registrado, y no se concede nada. */
   previoDelCiclo(ahora: Date): Promise<number | null>;
   cicloDeCobro(ahora: Date): Promise<CicloCobro>;
+  /** Ya no queda nada del tope del ciclo vigente. */
+  topeAgotado(ahora: Date): Promise<boolean>;
 }
 
 export interface RepositorioEstado {
@@ -66,13 +69,22 @@ export interface DepsCiclo {
  * Lanza si el ciclo no queda entero. En modo «sondeo» solo se puede pedir UNA reserva en total: una sola
  * fuente, un intento, una página (`topePaginas: 1`). Cualquier otra se niega y el sondeo cuenta como «caida»,
  * aunque X esté bien: la pausa no se levantaría nunca.
+ *
+ * Las reservas van de una en una: `negadaPor` es la de la última. Si se niega algo de lo propio, quien lee lo atrapa,
+ * sigue con las menciones y el ciclo termina bien, sin sumar fallas; por eso el sondeo se hace con menciones.
  */
 export type Leer<T> = (modo: ModoLectura, contador: ContadorGasto) => Promise<T>;
 
 /** `modo`, `hasta` y `proximoSondeo` como en `Modo`. Con «tope_de_gasto», `hasta` es el fin del ciclo de cobro. */
 export interface Situacion {
   readonly modo: Modo["modo"];
-  readonly motivo: Modo["motivo"] | "tope_de_gasto" | "sin_dia_de_ciclo" | "sin_gasto_previo" | DetenidoPropio;
+  readonly motivo:
+    | Modo["motivo"]
+    | "tope_de_gasto"
+    | "sin_dia_de_ciclo"
+    | "sin_gasto_previo"
+    | "reloj_atrasado"
+    | DetenidoPropio;
   readonly hasta: Date | null;
   readonly proximoSondeo: Date | null;
   readonly finDeCiclo: Date | null;
@@ -81,7 +93,7 @@ export interface Situacion {
 type Cierre<T> =
   | { readonly resultado: "leido" | "sondeo_bueno"; readonly valor: T }
   | { readonly resultado: "falla"; readonly error: unknown }
-  | { readonly resultado: "no_toca" | "freno" | "tope_de_gasto" | "sin_gasto_previo" | DetenidoPropio };
+  | { readonly resultado: "no_toca" | "freno" | "tope_de_gasto" | "sin_gasto_previo" | "reloj_atrasado" | DetenidoPropio };
 
 export type ResultadoCiclo<T> = (Cierre<T> | { readonly resultado: "sin_dia_de_ciclo" }) & {
   readonly situacion: Situacion;
@@ -105,6 +117,22 @@ const SIN_PREVIO = Object.freeze({
   proximoSondeo: null,
 } as const);
 
+const RELOJ_ATRASADO = Object.freeze({
+  modo: "esperar",
+  motivo: "reloj_atrasado",
+  hasta: null,
+  proximoSondeo: null,
+} as const);
+
+/** Lo que impide leer por el contador manda sobre la pausa y el freno. */
+function bloqueoDe(resultado: string, finDeCiclo: Date) {
+  if (resultado === "tope_de_gasto") {
+    return { modo: "esperar", motivo: "tope_de_gasto", hasta: finDeCiclo, proximoSondeo: null } as const;
+  }
+  if (resultado === "sin_gasto_previo") return SIN_PREVIO;
+  return resultado === "reloj_atrasado" ? RELOJ_ATRASADO : null;
+}
+
 async function estaFrenado(d: DepsCiclo): Promise<boolean> {
   return frenado(await d.contador.dudosoDelDia(d.ahora()), d.ajustes.limiteDudosoMicroUsd);
 }
@@ -122,9 +150,7 @@ async function terminar<T>(d: DepsCiclo, cierre: Cierre<T>, e: EstadoCiclo): Pro
   const ahora = d.ahora();
   const { fin } = await d.contador.cicloDeCobro(ahora);
   const modo = modoDe(estado, await d.contador.dudosoDelDia(ahora), ahora, d.ajustes);
-  const tope = { modo: "esperar", motivo: "tope_de_gasto", hasta: fin, proximoSondeo: null } as const;
-  // Lo que impide leer por el contador manda sobre la pausa y el freno.
-  const bloqueo = cierre.resultado === "tope_de_gasto" ? tope : cierre.resultado === "sin_gasto_previo" ? SIN_PREVIO : null;
+  const bloqueo = bloqueoDe(cierre.resultado, fin);
   // Lo propio detenido no cambia cuándo se lee: solo dice por qué no se leyó.
   const { resultado } = cierre;
   const propio = resultado === "tope_propio" || resultado === "tope_propio_mal_puesto" ? { motivo: resultado } : null;
@@ -134,6 +160,7 @@ async function terminar<T>(d: DepsCiclo, cierre: Cierre<T>, e: EstadoCiclo): Pro
 
 /** Lo que significa para el ciclo que el contador no conceda saldo. */
 const RESULTADO_DE_NEGATIVA = {
+  reloj_atrasado: "reloj_atrasado",
   freno: "freno",
   tope: "tope_de_gasto",
   sin_gasto_previo: "sin_gasto_previo",
@@ -141,11 +168,15 @@ const RESULTADO_DE_NEGATIVA = {
   tope_propio_mal_puesto: "tope_propio_mal_puesto",
 } as const;
 
-/** Sin gasto previo registrado no se llama a X ni se toca el estado. */
-async function sinGastoPrevio<T>(d: DepsCiclo): Promise<ResultadoCiclo<T>> {
-  const { fin } = await d.contador.cicloDeCobro(d.ahora());
-  const situacion: Situacion = Object.freeze({ ...SIN_PREVIO, finDeCiclo: fin });
-  return Object.freeze({ resultado: "sin_gasto_previo", situacion });
+/** Con el reloj atrasado o sin gasto previo registrado no se llama a X ni se toca el estado. */
+async function sinLeer<T>(d: DepsCiclo): Promise<ResultadoCiclo<T> | null> {
+  const ahora = d.ahora();
+  const { inicio, fin } = await d.contador.cicloDeCobro(ahora);
+  const resultado =
+    ahora < inicio ? "reloj_atrasado" : (await d.contador.previoDelCiclo(ahora)) === null ? "sin_gasto_previo" : null;
+  if (resultado === null) return null;
+  const situacion: Situacion = Object.freeze({ ...bloqueoDe(resultado, fin)!, finDeCiclo: fin });
+  return Object.freeze({ resultado, situacion });
 }
 
 const conEvento = (d: DepsCiclo, e: EstadoCiclo, ev: Evento): EstadoCiclo => ({
@@ -265,10 +296,14 @@ export async function ejecutarCiclo<T>(d: DepsCiclo, leer: Leer<T>): Promise<Res
   }
   validarModo(d.ajustes);
   validarEsperaCuenta(d.ajustes.esperaCuentaMin);
-  if ((await d.contador.previoDelCiclo(d.ahora())) === null) return sinGastoPrevio(d);
+  const impedido = await sinLeer<T>(d);
+  if (impedido) return impedido;
   const estado = await guardar(d, recortar(await d.repositorio.leer(), d.ahora(), d.ajustes.pausa));
   const ahora = d.ahora();
   const { modo } = modoDe(estado, await d.contador.dudosoDelDia(ahora), ahora, d.ajustes);
-  if (modo === "esperar") return terminar<T>(d, { resultado: "no_toca" }, estado);
+  if (modo === "esperar") {
+    const resultado = (await d.contador.topeAgotado(ahora)) ? "tope_de_gasto" : "no_toca";
+    return terminar<T>(d, { resultado }, estado);
+  }
   return modo === "normal" ? leerNormal(d, leer, estado) : sondear(d, leer, estado);
 }

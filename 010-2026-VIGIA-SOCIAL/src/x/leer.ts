@@ -5,13 +5,14 @@
  * va con `desdeId`.
  * Tras `ErrorXPaginacionRepetida` no se reanuda con ese cursor. La conversación «reciente» solo cubre 7 días.
  */
-import { tarifaDe, type ClaseDeGasto, type Tarifa } from "./contador";
+import { PAGINA_DE_CRONOLOGIA, peorCasoDePagina, tarifaDe, type ClaseDeGasto, type Tarifa } from "./contador";
 import { ErrorXConfiguracion, ErrorXPaginacionRepetida, ErrorXRespuestaInvalida } from "./errores";
 import {
   contarRecibidos,
+  seSabeCuanto,
+  type FormaDeLectura,
   esCursor,
   esId,
-  esRespuestaDeX,
   leerCuenta,
   leerPagina,
   leerPerfil,
@@ -102,9 +103,9 @@ function fechasDe({ desdeId, desdeFecha, hastaFecha }: OpcionesLectura, admite: 
 }
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
-const costoCon = (t: Tarifa) => (cuerpo: unknown): number => {
-  // Sin forma reconocible no se confirma en 0: al lanzar, la reserva queda dudosa.
-  if (!esRespuestaDeX(cuerpo)) throw new ErrorXRespuestaInvalida();
+const costoCon = (t: Tarifa, forma: FormaDeLectura) => (cuerpo: unknown): number => {
+  // Lo que no se entiende no cuesta cero: al fallar aquí, la reserva se da por gastada entera.
+  if (!seSabeCuanto(cuerpo, forma)) throw new ErrorXRespuestaInvalida();
   const { publicaciones, usuarios } = contarRecibidos(cuerpo);
   return publicaciones * t.publicacion + usuarios * t.usuario;
 };
@@ -118,7 +119,7 @@ async function leerUsuario(
 ): Promise<unknown> {
   const tarifa = tarifaDe(ruta, l.cuentaPropia, resolverAjustes(l.ajustes));
   const consulta = new URLSearchParams(parametros);
-  const costoMicroUsd = costoCon(tarifa);
+  const costoMicroUsd = costoCon(tarifa, "usuario");
   return leerConGasto(l, { ruta, consulta, peorCasoMicroUsd: tarifa.usuario, clase, costoMicroUsd, senal });
 }
 
@@ -154,8 +155,6 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
   const fechas = fechasDe(o, r.admiteDesdeFecha, l.dependencias.ahora());
 
   const tarifa = tarifaDe(r.ruta, l.cuentaPropia, ajustes);
-  // Con el juego «post» `author_id` es una expansión: pueden llegar usuarios aunque no se pidan autores.
-  const porUsuario = conAutor || ajustes.nombres === "post" ? tarifa.usuario : 0;
   const parametros = {
     ...r.filtro,
     ...parametrosDeCampos(ajustes.nombres, { conAutor, conCifras: r.conCifras }),
@@ -163,9 +162,8 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
     ...(desdeId === undefined ? {} : { since_id: desdeId }),
     ...fechas,
   };
-  const peorCasoMicroUsd = porPagina * (tarifa.publicacion + porUsuario);
-  const costoMicroUsd = costoCon(tarifa);
-  return { parametros, porPagina, peorCasoMicroUsd, costoMicroUsd, conAutor, cursor, topePaginas, senal };
+  const peorCasoMicroUsd = peorCasoDePagina(tarifa, porPagina, ajustes, conAutor);
+  return { parametros, porPagina, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa, "pagina"), conAutor, cursor, topePaginas, senal };
 }
 
 async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof preparar>, token: string | undefined) {
@@ -212,8 +210,8 @@ const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean, clase: Cl
   admiteDesdeFecha: true,
   clase,
   filtro: {},
-  minimoPorPagina: 5,
-  maximoPorPagina: 100,
+  minimoPorPagina: PAGINA_DE_CRONOLOGIA.minimo,
+  maximoPorPagina: PAGINA_DE_CRONOLOGIA.maximo,
   pausaMs: 0,
 });
 

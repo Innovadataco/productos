@@ -53,6 +53,7 @@ Antes de pedir revisión se corren todos, como en el CI.
 6. **Retención corta** del texto de terceros, y borrado cuando el original se borra en la red.
 7. **Gasto con corte.** Toda llamada con costo pasa antes por el contador del cliente; si no hay saldo, no sale.
 8. **Llaves cifradas en la base** y fuera de registros, errores y textos que vea el modelo.
+- **Política de contenido:** la pone `src/proxy.ts` en todas las páginas y en `/api`, con un nonce nuevo por pedido; no la llevan `/_next/static` ni las redirecciones que Next hace solo; el texto está en `src/seguridad/politica-de-contenido.ts` y solo en `next dev` admite `unsafe-eval` en guiones y `unsafe-inline` en estilos, que Next exige ahí. Una página que se pinte con guiones tiene que ser dinámica: una estática no recibe el nonce. Sin estilos ni guiones en línea propios.
 
 ## Base de datos y aislamiento
 La seguridad por fila **protege contra un olvido en el código, no contra una app comprometida**: el cliente activo es la variable `app.cliente_id` y el usuario activo `app.usuario_id`, que la propia app fija. Se lee en un solo sitio, `vs010_cliente_actual()`, para poder cambiarlo.
@@ -157,7 +158,7 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - Si el comando falla sin decir por qué, no imprime enlace; repetirlo crea otro y cierra el anterior.
 
 ## Parámetros
-- Precedencia (ADR_004): **base > variable de entorno > omisión documentada**. El que manda se valida; si no vale, hay error, no se pasa al siguiente.
+- Precedencia (ADR_004): **base > variable de entorno > omisión documentada**, salvo las claves que la base solo aprieta (ver «Gasto de X»). El que manda se valida; si no vale, hay error, no se pasa al siguiente.
 - Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72) y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
 
@@ -167,6 +168,10 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - El gasto previo (lo ya gastado antes de que Vigía contara) se registra **una vez por cliente**, y sin él no se lee. Registrado en 0 no es lo mismo que sin registrar. Después, cada ciclo nuevo nace en 0, también tras ciclos con el agente apagado. **Todavía no hay comando para registrarlo.**
 - `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía. **Solo se fija por la variable `VIGIA_CICLO_X_DIA`**, en el entorno del agente y en el de la web: la base se lo niega a la web (política restrictiva) y no se toma de ella aunque haya una fila.
 - **Lo propio** (publicaciones, sus cifras y los datos de la cuenta) tiene además su propio tope dentro del total, para que queden menciones. Al llegar se detiene solo lo propio (`tope_propio`). Si queda configurado igual o mayor que el del ciclo está **mal puesto** (`tope_propio_mal_puesto`): lo propio no se lee hasta corregirlo, las menciones siguen. Bajarlo rige ya; subirlo, desde el ciclo siguiente. El gasto previo cuenta para el total, no para lo propio.
+- **La base solo aprieta** el tope del ciclo, el de lo propio y el límite dudoso: rige el menor entre su fila y la variable de entorno (u omisión). En los demás parámetros manda la base.
+- **Cuando no se lee nada** la pantalla lo dice en `detenido`, en este orden: `sin_dia_de_ciclo`, `reloj_atrasado` (la hora es anterior al inicio del ciclo guardado), `sin_gasto_previo`, `tope`; `modo` sale entonces en «esperar» con ese motivo (`tope` como `tope_de_gasto`).
+- Un 2xx de X que no dice cuánto entregó (en una página, `data` lista o `meta.result_count` en 0 y coherente con lo recibido; y que el lector de páginas la acepte; en la lectura de un usuario, `data` con `username`; lo de `includes`, en listas) se da por gastado con lo reservado, como dudoso.
+- **Límites conocidos:** un 5xx libera la reserva (por verificar si X lo cobra); un agente comprometido puede bajar el total; la web puede frenar el contador tomando su bloqueo (solo niega servicio); durante una lectura con dos fallas previas la pantalla puede decir «en pausa» unos segundos. El comando que registre el gasto previo tendrá que tomar `bloquearGasto` antes del `UPDATE` y traer su política y su permiso. La pantalla lo da por detenido cuando ya no cabe la página de publicaciones propias más pequeña que se pide: quien la lee pasa ese tamaño (`OpcionesPantalla.lecturaPropia`, obligatorio). Para el total usa la lectura más pequeña de cualquier clase (`lecturaMinimaMicroUsd`, también obligatorio). Además: con el reloj adelantado se adelanta gasto del ciclo siguiente, no se multiplica; la web puede aflojar los tres parámetros de la pausa, no los topes; `topeAgotado` deja que se informe la pausa si queda un resto menor que una página.
 
 | Parámetro | Omisión | Rango (solo deja apretar) |
 |---|---|---|
@@ -244,6 +249,8 @@ npm run db:preparar
 - **El tiempo de respuesta de la entrada no es constante.**
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
+- **Un envío lento espera en Next, no en la ruta:** al haber proxy, Next recibe el cuerpo entero antes de pasarlo, aunque guarde solo 64 KB. Frenarlo le toca al proxy de la red.
+- **La página de error general de Next se ve sin estilos y su botón no responde:** es estática y no recibe nonce.
 - **No se despliega sin el PR 1c.**
 
 ## Guardianes del CI
@@ -282,7 +289,7 @@ npm run db:preparar
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
-> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 5a, parte con base: gasto de X (tablas, contador, gasto previo, parámetros) y estado de la lectura
+> v0.14 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
 > v0.12 · 2026-12-31 · Desarrollo Vigía · PR 1a (E1-PR1a): `usuario` sin clave y correo ASCII; `vs010_ingreso` y sus plazos; sesión por huella con topes en la base; camino único con `conSesion`; rol y base al arrancar; retirada de `vs010_entrar_cliente`
 > v0.11 · 2026-12-30 · Desarrollo Vigía · PR 3a, tareas 1 y 2: rol en lista cerrada; forma de nombre, correo y rol en la base; el cliente activo exige cliente y usuario activos con relación
 > v0.10 · 2026-12-30 · Desarrollo Vigía · PR 2: la entrada es solo del usuario activo; nombre, rol y correo sin controles de dirección; el autor es del cliente o administrador; límites anotados

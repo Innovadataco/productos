@@ -64,6 +64,8 @@ contratoDelContador("contra PostgreSQL", async (ajustes) => {
 /** El día de cobro solo llega por la variable de entorno. */
 const ENTORNO = { VIGIA_CICLO_X_DIA: String(DIA_DE_CICLO) };
 
+const PAGINA_PROPIA = { porPagina: 20, cuentaPropia: undefined };
+
 /** Con los parámetros de la base y del entorno, como en producción. */
 const contadorEn = (enTransaccion: EnTransaccion, ahora: () => Date = () => AHORA) =>
   crearContador({ enTransaccion, ahora, leerAjustes: (tx) => leerAjustesDeContador(tx, ENTORNO) });
@@ -183,7 +185,7 @@ describe("con los parámetros de la base", () => {
     const visto = await conCliente(
       CLIENTE_A,
       USUARIO,
-      (tx) => leerGastoParaPantalla(tx, { ahora: AHORA, entorno: ENTORNO }),
+      (tx) => leerGastoParaPantalla(tx, { ahora: AHORA, entorno: ENTORNO, lecturaPropia: PAGINA_PROPIA, lecturaMinimaMicroUsd: 10_000 }),
       app,
     );
     expect(visto).toMatchObject({
