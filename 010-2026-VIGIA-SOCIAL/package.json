@@ -23,7 +23,9 @@
     "test:integracion": "node scripts/integracion.mjs",
     "db:preparar": "VIGIA_ENTORNO=desarrollo node scripts/preparar-base.mjs",
     "cliente:alta": "tsx src/comandos/principal.ts alta",
-    "cliente:baja": "tsx src/comandos/principal.ts baja"
+    "cliente:baja": "tsx src/comandos/principal.ts baja",
+    "cuenta:alta-admin": "tsx src/comandos/principal.ts alta-admin",
+    "cuenta:acceso": "tsx src/comandos/principal.ts acceso"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",

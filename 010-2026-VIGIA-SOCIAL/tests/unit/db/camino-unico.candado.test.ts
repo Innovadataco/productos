@@ -230,6 +230,7 @@ describe("quién nombra la apertura de sesión y el rol de ingreso", () => {
   test.each([
     ["el rol en la puerta de ingreso", "src/db/ingreso.ts", 'const r = "vs010_ingreso";'],
     ["el rol donde se define", "src/db/comprobar-rol.ts", 'export type R = "vs010_app" | "vs010_ingreso";'],
+    ["el rol donde se comprueba al arrancar", "src/db/arranque.ts", 'await baseDe("vs010_ingreso");'],
     ["un comentario", "src/app/x.ts", "// vs010_ingreso llama vs010_sesion_abrir\nexport const a = 1;"],
   ])("admite %s", (_caso, ruta, contenido) => {
     expect(revisar(ruta, contenido)).toEqual([]);
@@ -245,7 +246,11 @@ test("las listas de autorizados son las acordadas", () => {
     "src/db/sesion.ts",
   ]);
   expect(AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR).toEqual([]);
-  expect(AUTORIZADOS_DE_NOMBRAR_EL_INGRESO).toEqual(["src/db/ingreso.ts", "src/db/comprobar-rol.ts"]);
+  expect(AUTORIZADOS_DE_NOMBRAR_EL_INGRESO).toEqual([
+    "src/db/ingreso.ts",
+    "src/db/comprobar-rol.ts",
+    "src/db/arranque.ts",
+  ]);
   expect(AUTORIZADOS_DE_CON_CLIENTE).toEqual(["src/db/con-sesion.ts"]);
   expect(CARPETAS_DE_CON_CLIENTE_DE_AGENTE).toEqual(["src/agente/"]);
   expect(AUTORIZADOS_A_FIJAR_VARIABLES).toEqual(["src/db/con-cliente.ts"]);

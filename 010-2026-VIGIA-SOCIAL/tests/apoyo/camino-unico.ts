@@ -41,8 +41,15 @@ export const AUTORIZADOS_DE_PRISMA: readonly string[] = [
 export const AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR: readonly string[] = [];
 /** Los únicos que nombran las funciones de ingreso. */
 export const AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO: readonly string[] = ["src/db/ingreso.ts"];
-/** Los únicos que nombran el rol que la puede ejecutar: quien lo usa y quien define los roles. */
-export const AUTORIZADOS_DE_NOMBRAR_EL_INGRESO: readonly string[] = ["src/db/ingreso.ts", "src/db/comprobar-rol.ts"];
+/**
+ * Los únicos que nombran el rol de ingreso: quien lo usa, quien define los roles y quien lo comprueba al arrancar la web
+ * (db/arranque: abre la conexión y mira su rol, sin llamar ninguna función de ingreso).
+ */
+export const AUTORIZADOS_DE_NOMBRAR_EL_INGRESO: readonly string[] = [
+  "src/db/ingreso.ts",
+  "src/db/comprobar-rol.ts",
+  "src/db/arranque.ts",
+];
 const RAIZ_ANALIZADA = "src/";
 const ENVOLTURA = "src/db/con-cliente";
 const INGRESO = "src/db/ingreso";

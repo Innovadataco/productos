@@ -1,6 +1,6 @@
 /** La comprobación de arranque no entrega el cliente de Prisma, y la excepción de la web no llega al primer uso. */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { comprobarBaseAlArrancar } from "@/db/arranque";
+import { comprobarBaseAlArrancar, comprobarIngresoAlArrancar } from "@/db/arranque";
 import { conCliente } from "@/db/con-cliente";
 import { register } from "@/instrumentation";
 
@@ -26,5 +26,22 @@ describe("comprobarBaseAlArrancar", () => {
 
     await expect(register()).resolves.toBeUndefined();
     await expect(conCliente(uuidDe("c"), uuidDe("f"), async () => "no llega")).rejects.toThrow(/vs010_app/);
+  });
+});
+
+describe("comprobarIngresoAlArrancar", () => {
+  test("sin VIGIA_URL_INGRESO rechaza y la nombra", async () => {
+    vi.stubEnv("VIGIA_URL_INGRESO", "");
+
+    await expect(comprobarIngresoAlArrancar()).rejects.toThrow(/^Falta VIGIA_URL_INGRESO: .*vs010_ingreso/);
+  });
+
+  test("con la base inaccesible rechaza, nombra el rol de ingreso y no muestra la clave", async () => {
+    vi.stubEnv("VIGIA_URL_INGRESO", URL_SIN_NADIE.replace("vs010_app", "vs010_ingreso"));
+
+    const error = await comprobarIngresoAlArrancar().catch((e: unknown) => e as Error);
+
+    expect((error as Error).message).toMatch(/vs010_ingreso/);
+    expect((error as Error).message).not.toMatch(/clave-inventada|postgresql:/);
   });
 });
