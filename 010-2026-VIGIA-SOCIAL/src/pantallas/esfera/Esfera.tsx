@@ -1,19 +1,10 @@
 "use client";
 
-import { type CSSProperties, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { crearEntornoNavegador } from "./entorno-navegador";
+import estilos from "./esfera.module.css";
 import { montarEsfera } from "./motor";
 import type { EstadoEsfera, MotorEsfera } from "./tipos";
-
-/** Cubre la ventana, detrás del contenido de su contenedor, sin recibir toques. */
-const ESTILO: CSSProperties = {
-  position: "fixed",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  zIndex: -1,
-  pointerEvents: "none",
-};
 
 /** El lienzo es decorativo (`aria-hidden`): el estado en texto lo da la pantalla que lo usa. */
 export function Esfera({ estado }: { readonly estado: EstadoEsfera }) {
@@ -35,5 +26,5 @@ export function Esfera({ estado }: { readonly estado: EstadoEsfera }) {
     motor.current?.cambiar(estado);
   }, [estado]);
 
-  return <canvas ref={lienzo} aria-hidden="true" style={ESTILO} />;
+  return <canvas ref={lienzo} aria-hidden="true" className={estilos.lienzo} />;
 }

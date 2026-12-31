@@ -1,6 +1,6 @@
 /** Une el cálculo, el pintor y el bucle con un `EntornoEsfera`. */
 import { type Animacion, avanzar, cambiarEstado, crearAnimacion, estadoFinal } from "./animacion";
-import { crearBucle } from "./bucle";
+import { type Bucle, crearBucle } from "./bucle";
 import { crearFluidez, cuantosPuntos, pausarFluidez, registrarCuadro } from "./fluidez";
 import { calcularMedidas } from "./medidas";
 import { crearNube } from "./nube";
@@ -26,15 +26,22 @@ export interface PartesMotor {
   readonly azar: Azar;
 }
 
-/** Ajusta el tamaño real del lienzo. Asignarlo lo borra, así que solo se toca si cambió. */
+/** Ajusta el tamaño real del lienzo. Asignarlo lo borra: solo se toca si cambió, y lo dice. */
 function ajustarLienzo({ lienzo, contexto, entorno }: PartesMotor) {
   const medidas = calcularMedidas(entorno.medir());
   const ancho = Math.round(medidas.ancho * medidas.densidad);
   const alto = Math.round(medidas.alto * medidas.densidad);
+  const borrado = lienzo.width !== ancho || lienzo.height !== alto;
   if (lienzo.width !== ancho) lienzo.width = ancho;
   if (lienzo.height !== alto) lienzo.height = alto;
   contexto.setTransform(medidas.densidad, 0, 0, medidas.densidad, 0, 0);
-  return medidas;
+  return { medidas, borrado };
+}
+
+/** El aviso de tamaño llega antes de pintar: si el lienzo se borró, se redibuja ya, sin avanzar. */
+function seguirAnimando(bucle: Bucle, borrado: boolean, dibujar: () => void): void {
+  if (borrado) dibujar();
+  bucle.arrancar();
 }
 
 /** Reserva una sola vez las memorias y la paleta; devuelve cómo dibujar un cuadro. */
@@ -69,9 +76,10 @@ export function crearMotor(partes: PartesMotor): MotorEsfera {
   };
   /** Decide qué toca según el tamaño, la visibilidad y «reducir movimiento». */
   const revisar = () => {
-    medidas = ajustarLienzo(partes);
+    const ajuste = ajustarLienzo(partes);
+    medidas = ajuste.medidas;
     if (!entorno.seVe() || medidas.ancho <= 0 || medidas.alto <= 0) return detener();
-    if (!entorno.reducirMovimiento()) return bucle.arrancar();
+    if (!entorno.reducirMovimiento()) return seguirAnimando(bucle, ajuste.borrado, dibujar);
     detener();
     animacion = estadoFinal(animacion);
     dibujar();

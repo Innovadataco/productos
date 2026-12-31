@@ -1,0 +1,48 @@
+/* `position: fixed` crea el contexto de apilamiento: el lienzo (z-index -1) queda sobre este fondo. */
+.contenedor {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  background: #09090d;
+  color: #fff;
+  color-scheme: dark;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.principal {
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+}
+
+.estados {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.boton {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 88px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #fff;
+  border-radius: 22px;
+  background: #09090d;
+  color: #fff;
+  text-decoration: none;
+}
+
+.boton[aria-current="true"] {
+  background: #fff;
+  color: #09090d;
+}

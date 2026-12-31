@@ -68,6 +68,37 @@ describe("motor: cuadros y tamaño", () => {
   });
 });
 
+describe("motor: cambio de tamaño con animación", () => {
+  test("redibuja de inmediato, sin avanzar la animación ni pedir otro cuadro", () => {
+    const { lienzo, doble, correr } = montar();
+    correr(3);
+    const antes = lienzo.puntos().map((r) => r.x);
+    const pedidos = doble.pedidos();
+
+    lienzo.limpiar();
+    doble.cambiar({ ancho: 300 });
+    expect(lienzo.puntos()).toHaveLength(3000);
+    lienzo.limpiar();
+    doble.cambiar({ ancho: 400 });
+
+    expect(lienzo.puntos().map((r) => r.x)).toEqual(antes);
+    expect(doble.pedidos()).toBe(pedidos);
+    expect(doble.pendientes()).toBe(1);
+  });
+
+  test("si el tamaño no cambia, o no se ve, no dibuja fuera de su cuadro", () => {
+    const { lienzo, doble, correr } = montar();
+    correr(2);
+    lienzo.limpiar();
+
+    doble.cambiar({});
+    doble.cambiar({ seVe: false });
+    doble.cambiar({ ancho: 300 });
+
+    expect(lienzo.rectangulos).toHaveLength(0);
+  });
+});
+
 describe("motor: visibilidad", () => {
   test("sin verse desde el principio no pide ningún cuadro", () => {
     const { lienzo, doble } = montar({ seVe: false });
