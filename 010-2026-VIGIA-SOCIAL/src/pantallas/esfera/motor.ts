@@ -2,7 +2,7 @@
 import { type Bucle, crearBucle } from "./bucle";
 import { crearEscena } from "./escena";
 import { calcularMedidas } from "./medidas";
-import type { Azar, ContextoPintor, EntornoEsfera, EstadoEsfera, LienzoEsfera, MotorEsfera } from "./tipos";
+import type { AspectoEsfera, Azar, ContextoPintor, EntornoEsfera, EstadoEsfera, LienzoEsfera, MotorEsfera } from "./tipos";
 
 export interface PartesMotor {
   readonly lienzo: LienzoEsfera;
@@ -57,8 +57,8 @@ export function crearMotor(partes: PartesMotor): MotorEsfera {
   revisar();
 
   return {
-    cambiar: (estado: EstadoEsfera) => {
-      if (montado && escena.cambiar(estado) && sinMovimiento()) revisar();
+    cambiar: (estado: EstadoEsfera, aspecto?: AspectoEsfera) => {
+      if (montado && escena.cambiar(estado, aspecto) && sinMovimiento()) revisar();
     },
     fijarQuieta: (nueva: boolean) => {
       if (!montado || nueva === quieta) return;

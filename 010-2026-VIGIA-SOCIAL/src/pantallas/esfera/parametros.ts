@@ -15,6 +15,12 @@ export const CUADROS_POR_SEGUNDO = 60;
 
 export const S_CALMA = 0;
 export const S_ALERTA = 0.85;
+export const S_ORIENTA = 0.16;
+/** El boceto usa 0,55; con las puntas de esta fórmula se veía como alarma. */
+export const S_TROPIEZO = 0.3;
+/** Recogida del todo, el radio de los puntos se encoge en esta fracción. */
+export const RECOGIDA_RADIO = 0.28;
+export const SUAVIZADO_RECOGIDA = 0.06;
 export const SUAVIZADO_S = 0.045;
 export const SUAVIZADO_FORMA = 0.05;
 export const DECAIMIENTO_HABLA = 0.965;

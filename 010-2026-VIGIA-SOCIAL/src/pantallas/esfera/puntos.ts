@@ -8,6 +8,7 @@ import {
   PERSPECTIVA,
   PROFUNDIDAD_MAXIMA,
   RADIO_REFERENCIA,
+  RECOGIDA_RADIO,
   TONOS,
 } from "./parametros";
 import type { Forma, Medidas, Nube, Puntos } from "./tipos";
@@ -38,13 +39,15 @@ export function calcularPuntos(nube: Nube, forma: Forma, medidas: Medidas, limit
   const { base, dispersion, matiz } = nube;
   const { radio, cx, cy } = medidas;
   const suelta = 1 - forma.forma;
+  const recogida = forma.recogida ?? 0;
+  const radioPuntos = radio * (1 - RECOGIDA_RADIO * recogida);
   const coseno = Math.cos(forma.giro);
   const seno = Math.sin(forma.giro);
   const total = Math.min(limite, nube.cantidad);
   let escritos = 0;
   for (let i = 0; i < total; i += 1) {
     const j = 3 * i;
-    const n = relieve(base[j], base[j + 1], base[j + 2], forma);
+    const n = relieve(base[j], base[j + 1], base[j + 2], forma) * (1 - recogida);
     const x = base[j] * (1 + n) + dispersion[j] * suelta;
     const y = base[j + 1] * (1 + n) + dispersion[j + 1] * suelta;
     const z = base[j + 2] * (1 + n) + dispersion[j + 2] * suelta;
@@ -52,8 +55,8 @@ export function calcularPuntos(nube: Nube, forma: Forma, medidas: Medidas, limit
     if (profundidad > PROFUNDIDAD_MAXIMA) continue;
     const escala = CAMARA / (CAMARA - profundidad * PERSPECTIVA);
     const opacidad = OPACIDAD_BASE + profundidad * OPACIDAD_BASE;
-    destino.u[escritos] = cx + (x * coseno + z * seno) * radio * escala;
-    destino.v[escritos] = cy + y * radio * escala;
+    destino.u[escritos] = cx + (x * coseno + z * seno) * radioPuntos * escala;
+    destino.v[escritos] = cy + y * radioPuntos * escala;
     destino.lado[escritos] = (LADO_BASE + escala * LADO_POR_ESCALA) * (radio / RADIO_REFERENCIA);
     destino.opacidad[escritos] = Math.max(OPACIDAD_MINIMA, Math.min(1, opacidad));
     destino.tono[escritos] = Math.max(0, Math.min(TONOS - 1, Math.trunc(matiz[i] * 5 + n * 6)));

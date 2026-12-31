@@ -2,6 +2,14 @@
 export const ESTADOS_ESFERA = ["calma", "alerta", "pensando"] as const;
 export type EstadoEsfera = (typeof ESTADOS_ESFERA)[number];
 
+/** Matiz de las pantallas de entrada. No es una alerta de X y solo cuenta en «calma». */
+export type TonoEsfera = "reposo" | "orienta" | "tropiezo";
+
+export interface AspectoEsfera {
+  readonly tono?: TonoEsfera;
+  readonly recogida?: boolean;
+}
+
 /** Número al azar en [0, 1). Se inyecta para que las pruebas repitan la misma nube. */
 export type Azar = () => number;
 
@@ -22,7 +30,7 @@ export interface EntornoEsfera {
 }
 
 export interface MotorEsfera {
-  readonly cambiar: (estado: EstadoEsfera) => void;
+  readonly cambiar: (estado: EstadoEsfera, aspecto?: AspectoEsfera) => void;
   readonly fijarQuieta: (quieta: boolean) => void;
   readonly desmontar: () => void;
 }
@@ -64,6 +72,8 @@ export interface Forma {
   readonly forma: number;
   readonly t: number;
   readonly giro: number;
+  /** 0 suelta, 1 recogida. Sin el campo, suelta. */
+  readonly recogida?: number;
 }
 
 /** Lo único del contexto 2D que usa el pintor. */

@@ -6,9 +6,13 @@ import { crearNube } from "./nube";
 import { crearPaleta } from "./paleta";
 import { pintar } from "./pintar";
 import { calcularPuntos, crearPuntos } from "./puntos";
-import type { Azar, ContextoPintor, EstadoEsfera, Medidas } from "./tipos";
+import type { AspectoEsfera, Azar, ContextoPintor, EstadoEsfera, Medidas } from "./tipos";
 
 const MS_POR_SEGUNDO = 1000;
+
+/** Nada que redibujar: mismo estado y mismas metas de color y de forma. */
+const mismoDestino = (a: Animacion, b: Animacion): boolean =>
+  a.estado === b.estado && a.metaS === b.metaS && a.metaRecogida === b.metaRecogida;
 
 /** Reserva una sola vez las memorias y la paleta; devuelve cómo dibujar un cuadro. */
 function prepararDibujo(contexto: ContextoPintor, azar: Azar) {
@@ -47,10 +51,11 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
       animacion = estadoFinal(animacion);
       dibujar();
     },
-    /** Devuelve si el estado era otro. */
-    cambiar: (estado: EstadoEsfera): boolean => {
-      if (estado === animacion.estado) return false;
-      animacion = cambiarEstado(animacion, estado);
+    /** Devuelve si cambió algo que haya que dibujar. */
+    cambiar: (estado: EstadoEsfera, aspecto?: AspectoEsfera): boolean => {
+      const siguiente = cambiarEstado(animacion, estado, aspecto);
+      if (mismoDestino(animacion, siguiente)) return false;
+      animacion = siguiente;
       return true;
     },
   };

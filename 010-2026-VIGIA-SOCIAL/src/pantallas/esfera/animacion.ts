@@ -10,11 +10,20 @@ import {
   HABLA_PENSANDO_FRECUENCIA,
   S_ALERTA,
   S_CALMA,
+  S_ORIENTA,
+  S_TROPIEZO,
   SUAVIZADO_FORMA,
   SUAVIZADO_GIRO,
+  SUAVIZADO_RECOGIDA,
   SUAVIZADO_S,
 } from "./parametros";
-import type { EstadoEsfera, Forma } from "./tipos";
+import type { AspectoEsfera, EstadoEsfera, Forma, TonoEsfera } from "./tipos";
+
+const METAS_DE_TONO: Readonly<Record<TonoEsfera, number>> = {
+  reposo: S_CALMA,
+  orienta: S_ORIENTA,
+  tropiezo: S_TROPIEZO,
+};
 
 export interface Animacion extends Forma {
   readonly estado: EstadoEsfera;
@@ -22,15 +31,18 @@ export interface Animacion extends Forma {
   readonly metaS: number;
   /** Giro en radianes por cuadro de referencia. */
   readonly velocidad: number;
+  readonly recogida: number;
+  readonly metaRecogida: number;
 }
 
 export function crearAnimacion(): Animacion {
-  return { estado: "calma", metaS: S_CALMA, velocidad: GIRO_BASE, s: S_CALMA, habla: 0, forma: 0, t: 0, giro: 0 };
+  return { estado: "calma", metaS: S_CALMA, velocidad: GIRO_BASE, s: S_CALMA, habla: 0, forma: 0, t: 0, giro: 0, recogida: 0, metaRecogida: 0 };
 }
 
-export function cambiarEstado(anterior: Animacion, estado: EstadoEsfera): Animacion {
-  const metas = { calma: S_CALMA, alerta: S_ALERTA, pensando: anterior.metaS } as const;
-  return { ...anterior, estado, metaS: metas[estado] };
+export function cambiarEstado(anterior: Animacion, estado: EstadoEsfera, aspecto: AspectoEsfera = {}): Animacion {
+  const calma = METAS_DE_TONO[aspecto.tono ?? "reposo"];
+  const metas = { calma, alerta: S_ALERTA, pensando: anterior.metaS } as const;
+  return { ...anterior, estado, metaS: metas[estado], metaRecogida: aspecto.recogida ? 1 : 0 };
 }
 
 export function avanzar(anterior: Animacion, dt: number): Animacion {
@@ -49,6 +61,7 @@ export function avanzar(anterior: Animacion, dt: number): Animacion {
     s,
     velocidad,
     forma: acercar(anterior.forma, 1, SUAVIZADO_FORMA),
+    recogida: acercar(anterior.recogida, anterior.metaRecogida, SUAVIZADO_RECOGIDA),
     habla: anterior.estado === "pensando" ? Math.max(apagada, sostenida) : apagada,
     giro: anterior.giro + velocidad * cuadros,
   };
@@ -62,6 +75,7 @@ export function estadoFinal(anterior: Animacion): Animacion {
     velocidad: GIRO_BASE + anterior.metaS * GIRO_POR_S,
     habla: anterior.estado === "pensando" ? HABLA_PENSANDO : 0,
     forma: 1,
+    recogida: anterior.metaRecogida,
     t: 0,
     giro: 0,
   };

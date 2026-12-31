@@ -1,0 +1,80 @@
+/** E5: en un computador se dice «equipo» donde el texto habla de este aparato, y solo ahí. */
+import { describe, expect, test } from "vitest";
+import type { EstadoEntrada } from "@/pantallas/entrada/contrato";
+import { calcularVista } from "@/pantallas/entrada/vista";
+
+const quieta = { esperando: false } as const;
+
+function textoDe(estado: EstadoEntrada) {
+  const { titulo, texto, botones } = calcularVista(estado, "computador");
+  return [titulo, texto, botones.map((b) => b.nombre)];
+}
+
+const PERDIDO = "Perdí o cambié de celular";
+
+const COMPUTADOR: readonly (readonly [EstadoEntrada, string, string | null, readonly string[]])[] = [
+  [
+    { tipo: "primera", ...quieta },
+    "Hola. Soy Vigía. Cuido lo que dicen de usted.",
+    "Para entrar solo necesita su cara o su huella. Sin claves.",
+    ["Registrar este equipo", "¿Qué guarda Vigía?"],
+  ],
+  [
+    { tipo: "que_guarda", ...quieta },
+    "Su cara y su huella no salen de su equipo.",
+    "Vigía guarda una llave que solo sirve con este equipo y con usted. No recibe ninguna foto ni huella.",
+    ["Registrar este equipo", "Volver"],
+  ],
+  [
+    { tipo: "registrado" },
+    "Listo. Este equipo ya abre Vigía.",
+    "Registre otro equipo por si pierde este. Pídale a IDC el enlace.",
+    ["Entrar"],
+  ],
+  [
+    { tipo: "registro_fallido", ...quieta },
+    "No se registró el equipo.",
+    "No pasó nada. Puede intentarlo de nuevo con el mismo enlace.",
+    ["Intentar de nuevo"],
+  ],
+  [
+    { tipo: "enlace_no_sirve" },
+    "Este enlace ya no sirve.",
+    "Dura 30 minutos y se usa una sola vez. Pídale a IDC uno nuevo.",
+    ["Ya tengo este equipo registrado"],
+  ],
+  [
+    { tipo: "entrar", ...quieta },
+    "Soy Vigía. Cuido lo que dicen de usted.",
+    null,
+    ["Entrar con mi cara o huella", "Perdí mi celular"],
+  ],
+  [
+    { tipo: "entrada_fallida", ...quieta },
+    "No pude confirmar que es usted.",
+    "Intente otra vez. Su equipo también le deja usar el PIN o su contraseña.",
+    ["Intentar de nuevo", PERDIDO],
+  ],
+  [
+    { tipo: "celular_perdido" },
+    "Llame a IDC. Lo resolvemos con usted.",
+    "Confirmamos que es usted, le quitamos la entrada al celular perdido y le enviamos un enlace para el nuevo.",
+    ["Volver"],
+  ],
+  [
+    { tipo: "equipo_no_sirve" },
+    "Este equipo no puede guardar su llave.",
+    "Actualícelo o abra el enlace en otro equipo. Mientras no se registre, el enlace sigue sirviendo hasta que venza.",
+    ["Probar otra vez"],
+  ],
+];
+
+describe("textos en un computador", () => {
+  test.each(COMPUTADOR)("$tipo", (estado, titulo, texto, botones) => {
+    expect(textoDe(estado)).toEqual([titulo, texto, botones]);
+  });
+
+  test.each(COMPUTADOR)("$tipo no dice «este celular» ni «su celular»", (estado) => {
+    expect(JSON.stringify(textoDe(estado))).not.toMatch(/este celular|su celular/i);
+  });
+});

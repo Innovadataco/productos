@@ -1,0 +1,63 @@
+/**
+ * Variantes de las pantallas de entrada que muestra la vitrina. Todo es inventado.
+ * Lo que llega en la dirección es texto de fuera: solo elige entre listas cerradas y nunca se pinta.
+ */
+import type { Equipo, EstadoEntrada } from "../../../pantallas/entrada/contrato";
+
+export type Parametros = Readonly<Record<string, string | readonly string[] | undefined>>;
+
+export interface Escenario {
+  readonly estado: EstadoEntrada;
+  readonly equipo: Equipo;
+  /** Si la simulación debe fallar cuando «el equipo» responda. */
+  readonly falla: boolean;
+}
+
+const sinEspera = { esperando: false } as const;
+
+/** La sesión cerrada se arma aparte: depende del motivo. */
+const ESTADOS = {
+  primera: { tipo: "primera", ...sinEspera },
+  que_guarda: { tipo: "que_guarda", ...sinEspera },
+  registrado: { tipo: "registrado" },
+  registro_fallido: { tipo: "registro_fallido", ...sinEspera },
+  enlace_no_sirve: { tipo: "enlace_no_sirve" },
+  entrar: { tipo: "entrar", ...sinEspera },
+  entrada_fallida: { tipo: "entrada_fallida", ...sinEspera },
+  celular_perdido: { tipo: "celular_perdido" },
+  sesion_cerrada: { tipo: "sesion_cerrada", ...sinEspera },
+  equipo_no_sirve: { tipo: "equipo_no_sirve" },
+  sin_conexion: { tipo: "sin_conexion" },
+  dentro: { tipo: "dentro" },
+} as const satisfies Readonly<Record<EstadoEntrada["tipo"], EstadoEntrada>>;
+
+export const VARIANTES: readonly { readonly nombre: string; readonly parametros: Parametros }[] = [
+  ...Object.keys(ESTADOS).map((estado) => ({ nombre: estado, parametros: { estado } })),
+  { nombre: "sesion_inactividad", parametros: { estado: "sesion_cerrada", motivo: "inactividad" } },
+  { nombre: "sesion_leyendo", parametros: { estado: "sesion_cerrada", motivo: "inactividad", leyendo: "1" } },
+];
+
+const esNombre = (valor: unknown): valor is keyof typeof ESTADOS =>
+  typeof valor === "string" && Object.hasOwn(ESTADOS, valor);
+
+function elegirEstado({ estado, motivo, leyendo }: Parametros): EstadoEntrada {
+  const nombre = esNombre(estado) ? estado : "primera";
+  if (nombre === "sesion_cerrada" && motivo === "inactividad") {
+    return { tipo: nombre, motivo, leyendo: leyendo === "1", ...sinEspera };
+  }
+  return ESTADOS[nombre];
+}
+
+/** La espera solo existe en las pantallas que la tienen. */
+export const conEspera = (estado: EstadoEntrada): EstadoEntrada =>
+  "esperando" in estado ? { ...estado, esperando: true } : estado;
+
+/** Ausente, desconocido o repetido (llega como arreglo): el valor por omisión. */
+export function elegirEscenario(parametros: Parametros): Escenario {
+  const estado = elegirEstado(parametros);
+  return {
+    estado: parametros.espera === "1" ? conEspera(estado) : estado,
+    equipo: parametros.equipo === "computador" ? "computador" : "celular",
+    falla: parametros.resultado === "falla",
+  };
+}
