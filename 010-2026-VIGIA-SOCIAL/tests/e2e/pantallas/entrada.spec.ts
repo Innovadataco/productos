@@ -8,6 +8,8 @@ import { type Parametros, VARIANTES } from "../../../src/app/vitrina/entrada/esc
 const ALTO_DE_BOTON = 52;
 const LADO_MINIMO = 44;
 const GROSOR_DE_FOCO = 3;
+/** La de las pantallas aprobadas. */
+const DISTANCIA_TITULO_BOTONES = 17;
 const ANCHOS = [375, 320] as const;
 const ALTO = 812;
 
@@ -101,6 +103,20 @@ test("sin código deja ir a entrar y no dice que el enlace no sirve", async ({ p
   await expect(page.locator(ACCIONES)).toHaveText(["Ya tengo este celular registrado"]);
   expect(await page.locator("main").innerText()).not.toMatch(/no sirve/i);
 });
+
+// El aviso oculto va entre el título y los botones: no puede acercarlos.
+for (const estado of ["entrar", "dentro", "enlace_sin_codigo"]) {
+  test(`${estado}: sin párrafo, el título guarda su distancia de los botones`, async ({ page }) => {
+    await abrir(page, { estado });
+
+    const distancia = await page.getByRole("heading", { level: 1 }).evaluate((titulo) => {
+      const botones = titulo.parentElement?.lastElementChild;
+      return Math.round((botones?.getBoundingClientRect().top ?? 0) - titulo.getBoundingClientRect().bottom);
+    });
+
+    expect(distancia).toBe(DISTANCIA_TITULO_BOTONES);
+  });
+}
 
 test("mientras prepara solo se bloquea el botón del equipo, y lo que se dice se ve", async ({ page }) => {
   await abrir(page, { estado: "entrar", preparacion: "lenta" });

@@ -80,7 +80,7 @@
 }
 
 /* Sin texto de apoyo, los botones no quedan pegados al título. */
-.titulo + .botones {
+.titulo + .oculto + .botones {
   margin-top: 0.625rem;
 }
 
