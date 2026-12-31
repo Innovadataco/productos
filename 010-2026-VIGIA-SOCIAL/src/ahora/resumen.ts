@@ -78,7 +78,7 @@ export interface GravedadAlta {
   readonly total: number;
   /** Cuántas de `total` son de antes de la medianoche. */
   readonly deAyer: number;
-  /** Las más recientes primero; tres como mucho. */
+  /** Las más recientes primero; tres como mucho. Solo las que conservan su hora exacta: puede venir vacía. */
   readonly recientes: readonly MencionGrave[];
 }
 

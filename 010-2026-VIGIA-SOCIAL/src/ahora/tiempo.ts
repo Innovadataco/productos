@@ -65,6 +65,12 @@ export const momentoDe = (en: Date, ahora: Date, zona: string): Momento => ({
   etiqueta: etiquetaDe(en, ahora, zona),
 });
 
+/** La hora en punto, en el reloj de la zona, en que cae ese instante. */
+export function inicioDeHora(en: Date, zona: string): Date {
+  const minuto = Math.floor(en.getTime() / MINUTO_MS);
+  return new Date((minuto - relojDe(en, zona).minuto) * MINUTO_MS);
+}
+
 /**
  * El primer instante de hoy en la zona, buscado al minuto: así vale también el día en que el horario de verano se salta
  * la medianoche.
