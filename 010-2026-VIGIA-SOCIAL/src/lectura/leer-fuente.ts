@@ -83,7 +83,7 @@ interface Pedido {
 export function crearLector(d: DepsFuente, contador: ContadorGasto, cambios: Partial<AjustesX> = {}): Lector {
   const { token, cuenta } = d.sesion.vigente();
   const { dependencias, ajustes } = d.x;
-  return { token, contador, dependencias, cuentaPropia: cuenta, ajustes: { ...ajustes, ...cambios } };
+  return { token, contador, dependencias, registro: d.registro, cuentaPropia: cuenta, ajustes: { ...ajustes, ...cambios } };
 }
 
 /** Ante un token rechazado renueva y repite `accion` una vez. */
@@ -126,6 +126,16 @@ async function tirarCursor(d: DepsFuente, e: EstadoFuente, a: AjustesRecorrido):
   if (cuentaComoFalla(estado, a)) throw new ErrorXRespuestaInvalida();
 }
 
+/**
+ * Lo que no se entiende se da por gastado entero, contra el freno del día. Volver a pedirlo del mismo tamaño lo
+ * gastaría otra vez cada día: el recorrido sigue con la página más pequeña.
+ */
+async function achicar(d: DepsFuente, e: EstadoFuente): Promise<void> {
+  if (e.recorrido === null) return;
+  const estado = { ...e, recorrido: { ...e.recorrido, porPagina: d.ajustes.porPaginaSondeo } };
+  await d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
+}
+
 async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contador: ContadorGasto): Promise<void> {
   const { cuenta } = d.sesion.vigente();
   const maximoPrimeraLectura = maximoDePrimeraLectura(cuenta, d.ajustes, d.x.ajustes);
@@ -136,18 +146,22 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
   if (recorrido === null) return d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
   // Con un cursor ya tirado, se intenta terminar ahora en vez de repartirlo entre lecturas.
   const topePaginas = estado.vueltas > 0 ? paginasParaTerminar(estado, recorrido, a) : undefined;
+  // Lo que se lanza por una página ya guardada no es por no haberla entendido.
+  let guardada = false;
   try {
     for await (const pagina of pedir(d, { fuente, recorrido, modo, contador, topePaginas })) {
       const ahora = d.ahora();
       const resumen = resumirPagina(pagina, fuente, ahora, a);
       estado = trasPagina(estado, resumen, a, modo);
       await guardarPagina(d, estado, pagina, ahora);
+      guardada = resumen.ilegible;
       // Ya guardado el avance, cuenta como falla: se pagó por algo que no se pudo leer.
       if (resumen.ilegible) throw new ErrorXRespuestaInvalida();
       // Terminado por el máximo o la ventana, aunque X tenga más: no se pide.
       if (modo === "normal" && estado.recorrido === null) return;
     }
   } catch (error) {
+    if (modo === "normal" && !guardada && error instanceof ErrorXRespuestaInvalida) await achicar(d, estado);
     if (modo === "sondeo" || !esCursorInservible(error, estado)) throw error;
     return tirarCursor(d, estado, a);
   }

@@ -318,6 +318,8 @@ describe("sondeo", () => {
     const cobradas = m.ciclo.apuntes.filter((a) => a.estado !== "liberada");
     expect(cobradas.map((a) => a.modo)).toEqual(["sondeo", "normal", "normal", "normal"]);
     expect(m.x.peticiones[0]!.searchParams.get("max_results")).toBe("5");
+    // Con menciones: lo propio puede estar detenido por su tope y el sondeo no saldría nunca.
+    expect(m.x.peticiones[0]!.pathname).toMatch(/mentions$/);
   });
 
   test.each<[string, number, string[]]>([
