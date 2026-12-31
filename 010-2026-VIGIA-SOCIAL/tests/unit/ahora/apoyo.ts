@@ -1,5 +1,5 @@
 /** Resúmenes y lecturas inventados para las pruebas de «Ahora». */
-import type { LecturaAhora } from "@/ahora/contrato-provisional";
+import type { LecturaAhora } from "@/pantallas/contrato/ahora";
 import type { Conteos, Resumen, TramoResumen, VentanaActual } from "@/ahora/resumen";
 
 export const ZONA = "America/Bogota"; // UTC-5, sin horario de verano.

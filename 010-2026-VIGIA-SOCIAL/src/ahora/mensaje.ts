@@ -1,5 +1,5 @@
 /** Arma lo que la pantalla muestra a partir de los conteos. */
-import type { HorasDelDia, MensajeAgente, TramoHora } from "./contrato-provisional";
+import type { HorasDelDia, MensajeAgente, TramoHora } from "@/pantallas/contrato/ahora";
 import { fraseDe } from "./frase";
 import { huella } from "./huella";
 import { nivelDe, nivelDeTramo, type Regla } from "./nivel";
@@ -26,7 +26,7 @@ export function horasDe(r: Resumen, regla: Regla): HorasDelDia {
       etiqueta: horaDeReloj(corre ? relojDe(r.ahora, r.zona) : relojes[i]!),
       menciones: t.menciones,
       enContra: t.enContra,
-      sinAnalizar: t.menciones - t.analizadas,
+      sinAnalizar: t.sinAnalizar,
       nivel: nivelDeTramo(r, t, regla),
     };
   });

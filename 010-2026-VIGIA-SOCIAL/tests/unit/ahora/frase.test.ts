@@ -1,6 +1,6 @@
 /** Las frases de la tabla §4 del contrato, TAL CUAL, y sus bordes. */
 import { describe, expect, test } from "vitest";
-import type { LecturaAhora } from "@/ahora/contrato-provisional";
+import type { LecturaAhora } from "@/pantallas/contrato/ahora";
 import { fraseDe } from "@/ahora/frase";
 import { nivelDe } from "@/ahora/nivel";
 import type { Resumen } from "@/ahora/resumen";

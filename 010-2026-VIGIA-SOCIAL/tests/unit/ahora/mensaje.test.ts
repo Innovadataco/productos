@@ -82,9 +82,9 @@ describe("horas", () => {
     ]);
   });
 
-  test("sin analizar incluye lo que espera revisión", () => {
+  test("sin analizar no incluye lo que espera revisión", () => {
     const r = resumen({ tramos: [tramo(hora("15:00"), 4, { analizadas: 1, porRevisar: 2, sinAnalizar: 1 })] });
-    expect(horasDe(r, regla)[0].sinAnalizar).toBe(3);
+    expect(horasDe(r, regla)[0].sinAnalizar).toBe(1);
   });
 
   test("cuando el reloj repite una hora, los ids no se repiten", () => {

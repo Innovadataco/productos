@@ -1,5 +1,5 @@
 /** El catálogo cerrado de preguntas sugeridas (contrato §3): aparecen solo si hay de qué hablar. */
-import type { OpcionAgente, OpcionesAgente } from "./contrato-provisional";
+import type { OpcionAgente, OpcionesAgente } from "@/pantallas/contrato/ahora";
 import type { Resumen, TemaDeHoy } from "./resumen";
 import { temasConClave } from "./temas";
 import { porTema } from "./textos";

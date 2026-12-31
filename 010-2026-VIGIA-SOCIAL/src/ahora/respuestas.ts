@@ -1,5 +1,5 @@
 /** Las respuestas se arman con conteos. Solo se contesta lo que está en el catálogo. */
-import type { LecturaAhora, OpcionAgente, RespuestaAhora } from "./contrato-provisional";
+import type { LecturaAhora, OpcionAgente, RespuestaAhora } from "@/pantallas/contrato/ahora";
 import { huella } from "./huella";
 import { PREGUNTA_HORA_PICO, PREGUNTA_PENDIENTES, preguntaDeTema } from "./preguntas";
 import { respuestaDeHoraPico } from "./respuesta-hora";

@@ -51,10 +51,13 @@ describe("nivel", () => {
     expect(de({ ahora: hora("15:26"), ventana: autores(17) }, lectura)).toBeNull();
   });
 
-  test("con una ventana de 90 minutos, se apaga al pasar los 90", () => {
-    const cambios = { ventanaMin: 90, ventana: autores(17) };
-    expect(de({ ...cambios, ahora: hora("15:55") }, enPausa(hora("14:25")))).toBe("alerta");
-    expect(de({ ...cambios, ahora: hora("15:56") }, enPausa(hora("14:25")))).toBeNull();
+  test.each([
+    [90, "15:25", "15:26"],
+    [30, "14:55", "14:56"],
+  ])("con una ventana de %i minutos se apaga al pasarla, y nunca después de una hora", (ventanaMin, sigue, seApaga) => {
+    const cambios = { ventanaMin, ventana: autores(17) };
+    expect(de({ ...cambios, ahora: hora(sigue) }, enPausa(hora("14:25")))).toBe("alerta");
+    expect(de({ ...cambios, ahora: hora(seApaga) }, enPausa(hora("14:25")))).toBeNull();
   });
 
   test("fuera de «al día» nunca es calma, en ninguna combinación", () => {

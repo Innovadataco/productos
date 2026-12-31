@@ -1,5 +1,5 @@
 /** Horas y días en la zona del cliente. Puro: «ahora» siempre llega de fuera. */
-import type { Momento } from "./contrato-provisional";
+import type { Momento } from "@/pantallas/contrato/ahora";
 
 const MINUTO_MS = 60_000;
 const DIA_MS = 86_400_000;

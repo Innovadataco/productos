@@ -2,7 +2,7 @@
  * La frase de «Ahora»: código, no modelo. Lo que no está analizado no se afirma, y fuera de «al día» todo va fechado con
  * la última lectura.
  */
-import type { LecturaAhora, NivelAhora } from "./contrato-provisional";
+import type { LecturaAhora, NivelAhora } from "@/pantallas/contrato/ahora";
 import { fraseDeGravedad } from "./frase-gravedad";
 import type { Resumen } from "./resumen";
 import * as t from "./textos";

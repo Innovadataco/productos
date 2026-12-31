@@ -1,0 +1,111 @@
+/**
+ * Lo que sale de `src/ahora` cumple las reglas del contrato v0.5, las mismas que la línea de pantallas exige a sus
+ * ejemplos (tests/unit/pantallas/ahora/coherencia.test.ts). Sobre días inventados con una semilla fija.
+ */
+import { describe, expect, test } from "vitest";
+import { horasDe, mensajeDe } from "@/ahora/mensaje";
+import type { Resumen } from "@/ahora/resumen";
+import { conArticulo, horaDeReloj, relojDe } from "@/ahora/tiempo";
+import type { LecturaAhora } from "@/pantallas/contrato/ahora";
+import { AGUA, alDia, atrasada, enPausa, hora, PUENTE, sinConectar, ZONA } from "./apoyo";
+import { resumenDe, type Mencion } from "./apoyo-menciones";
+
+const UMBRAL = 5;
+const MINUTO_MS = 60_000;
+const DIAS = 400;
+
+/** Mulberry32: la misma semilla da el mismo día. */
+function azar(semilla: number): () => number {
+  let a = semilla;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+interface Dia {
+  readonly r: Resumen;
+  readonly lectura: LecturaAhora;
+  readonly ultima: Date;
+}
+
+function dia(semilla: number): Dia {
+  const al = azar(semilla);
+  const entero = (n: number) => Math.floor(al() * n);
+  const ahora = new Date(hora("0:05").getTime() + entero(23 * 60) * MINUTO_MS);
+  const modo = entero(4);
+  const ultima = new Date(ahora.getTime() - (modo === 0 ? 0 : entero(150)) * MINUTO_MS);
+  const lectura = [alDia, atrasada, enPausa, sinConectar][modo]!(ultima);
+  const estados = ["clasificada", "clasificada", "clasificada", "pendiente", "por_revisar", "sin_texto"] as const;
+  const hostil = al();
+  const menciones = Array.from({ length: entero(40) }, (): Mencion => ({
+    en: new Date(ultima.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
+    autor: `autor-${entero(25)}`,
+    estado: al() < 0.5 ? "clasificada" : estados[entero(estados.length)]!,
+    enContra: al() < hostil,
+    tema: al() < 0.7 ? AGUA : PUENTE,
+    alta: al() < 0.03,
+  }));
+  return { r: resumenDe(menciones, ahora, [60, 60, 30, 180][entero(4)]), lectura, ultima };
+}
+
+/** Qué regla se rompe. Vacío: ninguna. */
+function problemas({ r, lectura, ultima }: Dia): string[] {
+  const regla = { umbral: UMBRAL, lectura };
+  const { nivel, texto, opciones } = mensajeDe(r, regla);
+  const horas = horasDe(r, regla);
+  const suma = (clave: "menciones" | "enContra" | "sinAnalizar") => horas.reduce((n, h) => n + h[clave], 0);
+  const hace = (r.ahora.getTime() - ultima.getTime()) / MINUTO_MS;
+  const fuera = lectura.tipo !== "al_dia";
+  const deHoy = relojDe(ultima, ZONA).dia === relojDe(r.ahora, ZONA).dia;
+  const ids = opciones.map((o) => o.id);
+  const faltanDeHoy = r.tramos.reduce((n, t) => n + t.sinAnalizar, 0);
+  const reglas: readonly (readonly [boolean, string])[] = [
+    [fuera && nivel === "calma", "calma sin estar al día"],
+    [fuera && nivel === "alerta" && hace > 60, "alerta sin lectura en los últimos 60 minutos"],
+    [nivel === "calma" && r.ventana.autoresEnContraOPendientes! >= UMBRAL, "calma pudiendo haber alerta"],
+    [!fuera && nivel !== "alerta" && r.ventana.autoresEnContra! >= UMBRAL, "calla una alerta"],
+    [fuera && !texto.startsWith(`Hasta ${conArticulo(horaDeReloj(relojDe(ultima, ZONA)))}`), "no dice hasta cuándo"],
+    [fuera && /subieron/i.test(texto), "«subieron» sin estar al día"],
+    [/^Subieron/.test(texto) && r.anterior.autoresEnContraOPendientes! >= r.ventana.autoresEnContra!, "no subieron"],
+    [horas.some((h) => h.enContra + h.sinAnalizar > h.menciones), "una hora cuenta más de lo que recibió"],
+    [suma("sinAnalizar") !== faltanDeHoy, "lo que falta por analizar no suma"],
+    [horas.some((h, i) => h.id !== `h-${i}`), "las horas no van seguidas desde la medianoche"],
+    [/no ha llegado ninguna mención\.$/.test(texto) && /^Hoy/.test(texto) && suma("menciones") > 0, "sí llegaron menciones"],
+    [deHoy && /ninguna en contra\./.test(texto) && fuera && suma("enContra") > 0, "sí hubo en contra"],
+    [!fuera && /ninguna en contra\./.test(texto) && r.ventana.enContra > 0, "sí hubo en contra en la ventana"],
+    [ids.some((id) => id.startsWith("tema:")) !== r.temas.some((t) => t.enContra > 0), "pregunta de tema de más o de menos"],
+    [ids.includes("hora-pico") !== horas.filter((h) => h.menciones > 0).length >= 2, "pregunta de hora de más o de menos"],
+    [ids.includes("pendientes") !== r.pendientes.sinAnalizar + r.pendientes.porRevisar > 0, "pregunta de pendientes de más o de menos"],
+    [r.gravedadAlta.total > 0 !== /gravedad alta/.test(texto), "calla o inventa la gravedad alta"],
+  ];
+  return reglas.filter(([rota]) => rota).map(([, motivo]) => motivo);
+}
+
+const DIAS_INVENTADOS = Array.from({ length: DIAS }, (_, i) => [i, dia(i)] as const);
+
+test(`${DIAS} días inventados cumplen las reglas del contrato`, () => {
+  const rotos = DIAS_INVENTADOS.flatMap(([i, d]) => {
+    const que = problemas(d);
+    return que.length > 0 ? [`${i}: ${que.join(", ")} · ${mensajeDe(d.r, { umbral: UMBRAL, lectura: d.lectura }).texto}`] : [];
+  });
+  expect(rotos).toEqual([]);
+});
+
+test("esos días pasan por los tres niveles, dentro y fuera de «al día»", () => {
+  const vistos = new Set(DIAS_INVENTADOS.map(([, { r, lectura }]) =>
+    `${lectura.tipo === "al_dia" ? "dentro" : "fuera"} ${mensajeDe(r, { umbral: UMBRAL, lectura }).nivel}`));
+  expect([...vistos].toSorted()).toEqual(["dentro alerta", "dentro calma", "dentro null", "fuera alerta", "fuera null"]);
+});
+
+describe("lo que espera revisión", () => {
+  const una = (estado: Mencion["estado"]): Mencion =>
+    ({ en: hora("15:10"), autor: "autor-1", estado, enContra: false, tema: AGUA, alta: false });
+
+  test("no cuenta como sin analizar en su hora: la pantalla lo cuenta aparte", () => {
+    const r = resumenDe([una("pendiente"), una("por_revisar"), una("por_revisar"), una("sin_texto")], hora("15:21"));
+    expect(horasDe(r, { umbral: UMBRAL, lectura: alDia() }).at(-1)).toMatchObject({ menciones: 4, sinAnalizar: 1 });
+  });
+});

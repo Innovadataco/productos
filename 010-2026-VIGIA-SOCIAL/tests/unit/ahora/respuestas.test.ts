@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { LecturaAhora } from "@/ahora/contrato-provisional";
+import type { LecturaAhora } from "@/pantallas/contrato/ahora";
 import type { Resumen, TemaDeHoy } from "@/ahora/resumen";
 import { responder } from "@/ahora/respuestas";
 import { AGUA, PUENTE, alDia, conteos, enPausa, hora, resumen, tramo } from "./apoyo";
