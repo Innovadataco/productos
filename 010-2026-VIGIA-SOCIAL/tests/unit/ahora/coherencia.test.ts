@@ -41,18 +41,19 @@ function dia(semilla: number): Dia {
   const lectura = [alDia, atrasada, enPausa, sinConectar][modo]!(ultima);
   const estados = ["clasificada", "clasificada", "clasificada", "pendiente", "por_revisar", "sin_texto"] as const;
   const hostil = al();
+  const nadaAnalizado = al() < 0.1;
   const conBorradas = al() < 0.2;
   const menciones = Array.from({ length: entero(40) }, (): Mencion => ({
     en: new Date(ultima.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
     autor: `autor-${entero(25)}`,
-    estado: al() < 0.5 ? "clasificada" : estados[entero(estados.length)]!,
+    estado: nadaAnalizado ? estados[3 + entero(2)]! : al() < 0.5 ? "clasificada" : estados[entero(estados.length)]!,
     enContra: al() < hostil,
     tema: al() < 0.7 ? AGUA : PUENTE,
     alta: al() < 0.03,
     borrada: conBorradas && al() < 0.1,
   }));
   const cliente = {
-    ventanaMin: [60, 60, 30, 180][entero(4)]!,
+    ventanaMin: [60, 60, 15, 180][entero(4)]!,
     configurado: al() < 0.8,
     zona: ["America/Bogota", "America/Bogota", "Asia/Tokyo"][entero(3)]!,
   };
@@ -66,11 +67,12 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
   const horas = horasDe(r, regla);
   const suma = (clave: "menciones" | "enContra" | "sinAnalizar") => horas.reduce((n, h) => n + h[clave], 0);
   const hace = (r.ahora.getTime() - ultima.getTime()) / MINUTO_MS;
-  // Pasados 30 minutos ya no vale como «al día», aunque llegue así.
-  const fuera = lectura.tipo !== "al_dia" || hace > 30;
+  // Pasados 30 minutos, o la ventana si es menor, ya no vale como «al día», aunque llegue así.
+  const fuera = lectura.tipo !== "al_dia" || hace > Math.min(30, r.ventanaMin);
   const maximo = Math.max(...r.tramos.map((t) => t.menciones));
   const pico = r.tramos.findLast((t) => t.menciones === maximo)!;
   const incompleto = (c: { menciones: number; analizadas: number }) => c.analizadas < c.menciones;
+  const cifra = /(\d+) menci(?:ón|ones) (?:hoy|en la última hora|en los últimos)/.exec(texto)?.[1];
   const seco = /ninguna en contra(?! (entre las|en la única))/;
   const deHoy = relojDe(ultima, r.zona).dia === relojDe(r.ahora, r.zona).dia;
   const ids = opciones.map((o) => o.id);
@@ -84,6 +86,7 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
     [fuera && nivel === "calma", "calma sin estar al día"],
     [hace > 30 && (nivel === "calma" || /tranquilo/.test(texto) || horas.some((h) => h.nivel === "calma")),
       "calma con una lectura de hace más de 30 minutos"],
+    [cifra !== undefined && Number(cifra) !== (fuera ? r.hoy : r.ventana).menciones, "la cifra no cuenta todas las recibidas"],
     [seco.test(texto) && incompleto(fuera ? r.hoy : r.ventana), "«ninguna en contra» sin decir entre cuántas"],
     [seco.test(respuestas[2]!) && incompleto(pico), "la hora pico dice «ninguna en contra» sin decir entre cuántas"],
     [!fuera && nivel === null && r.ventana.enContra > 0 && r.configurado && !/ en contra/.test(texto), "calla críticas ya analizadas"],
@@ -94,7 +97,7 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
       && r.hoy.sinAnalizar + r.hoy.porRevisar > 0, "un tema calla lo que falta por analizar"],
     [fuera && nivel === "alerta" && hace > 60, "alerta sin lectura en los últimos 60 minutos"],
     [nivel === "calma" && (r.ventana.autoresEnContraOPendientes ?? UMBRAL) >= UMBRAL, "calma pudiendo haber alerta"],
-    [!fuera && hace <= r.ventanaMin && nivel !== "alerta" && r.ventana.autoresEnContra >= UMBRAL, "calla una alerta"],
+    [!fuera && nivel !== "alerta" && r.ventana.autoresEnContra >= UMBRAL, "calla una alerta"],
     [fuera && !texto.startsWith(`Hasta ${conArticulo(horaDeReloj(relojDe(ultima, r.zona)))}`), "no dice hasta cuándo"],
     [fuera && /subieron/i.test(texto), "«subieron» sin estar al día"],
     [/^Subieron/.test(texto) && (r.anterior.autoresEnContraOPendientes ?? Infinity) >= r.ventana.autoresEnContra, "no subieron"],
@@ -132,7 +135,7 @@ test(`${DIAS} días inventados cumplen las reglas del contrato`, () => {
 
 test("esos días pasan por los tres niveles, dentro y fuera de «al día»", () => {
   const vistos = new Set(DIAS_INVENTADOS.map(([, { r, lectura, ultima }]) =>
-    `${lectura.tipo === "al_dia" && r.ahora.getTime() - ultima.getTime() <= 30 * MINUTO_MS ? "dentro" : "fuera"} ${mensajeDe(r, { umbral: UMBRAL, lectura }).nivel}`));
+    `${lectura.tipo === "al_dia" && r.ahora.getTime() - ultima.getTime() <= Math.min(30, r.ventanaMin) * MINUTO_MS ? "dentro" : "fuera"} ${mensajeDe(r, { umbral: UMBRAL, lectura }).nivel}`));
   expect([...vistos].toSorted()).toEqual(["dentro alerta", "dentro calma", "dentro null", "fuera alerta", "fuera null"]);
 });
 

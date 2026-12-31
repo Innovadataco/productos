@@ -30,7 +30,7 @@ export function nivelDe(r: Resumen, regla: Regla): NivelAhora | null {
   return yaNoSostiene(r, regla.lectura) ? null : decidir(r, r.ventana, regla);
 }
 
-/** El de un tramo de reloj es su historia: no caduca. */
+/** El de un tramo de reloj es su historia: la alerta no caduca, la calma sí. */
 export function nivelDeTramo(r: Resumen, tramo: Autores, regla: Regla): NivelAhora | null {
   return decidir(r, tramo, regla);
 }

@@ -47,7 +47,7 @@ function fraseSinConfigurar(r: Resumen): string {
   const n = c.menciones;
   if (t.todoPorRevisar(c)) return esperanRevision(donde, n);
   const inicio = `${donde} ${t.llegaron(n)} ${t.menciones(n)}`;
-  if (c.enContra > 0) return `${inicio}, ${c.enContra} en contra, y no puedo analizar las nuevas.`;
+  if (c.enContra > 0) return `${inicio}, ${t.enContraDe(c)}, y no puedo analizar las nuevas.`;
   if (c.analizadas > 0) return `${inicio} y no puedo analizar las nuevas.`;
   if (c.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(c)}, y no puedo analizar las nuevas.`;
   return `${inicio} y todavía no puedo ${n === 1 ? "analizarla" : "analizarlas"}.`;
@@ -67,7 +67,9 @@ function fraseSinContar(r: Resumen, nivel: NivelAhora | null): string {
 function fraseConFaltantes(v: Conteos, donde: string): string {
   const inicio = `${t.conMayuscula(t.llegaron(v.menciones))} ${t.menciones(v.menciones)} ${donde}`;
   if (v.analizadas === 0 && v.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(v)}.`;
-  const criticas = v.enContra > 0 ? `, ${v.enContra} en contra,` : "";
+  // Lo demás se da por analizado, salvo que algo llegara sin texto: entonces se dice entre cuántas.
+  const restan = v.analizadas + v.sinAnalizar + v.porRevisar < v.menciones && v.analizadas > 0;
+  const criticas = v.enContra > 0 || restan ? `, ${t.enContraDe(v, restan)},` : "";
   const faltan =
     v.porRevisar > 0
       ? `${v.sinAnalizar + v.porRevisar} están ${t.SIN_ANALIZAR_O_REVISAR}`

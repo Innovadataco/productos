@@ -185,9 +185,9 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 
 - **La entrada es `Resumen` (`resumen.ts`):** solo conteos y horas, nunca un id, una cuenta ni un texto de terceros. Ahí están las reglas para quien escriba la consulta.
 - **Alerta:** 10 cuentas distintas en contra en los últimos 60 minutos (`alerta_autores` y `alerta_ventana_min`). Se cuentan cuentas, no mensajes: una sola que insista no la enciende. El mínimo son 2. Si alguna publicación se borró, la alerta sigue mientras las cuentas que se conocen alcancen, y la frase dice «al menos». Sin ese dato completo no se dice calma. El tema se nombra solo si lo critica más de la mitad de las cuentas, y como «la mayoría por …».
-- **Calma** solo si la lectura está al día (nunca con más de 30 minutos, aunque llegue como «al día»: `vigencia.ts`) y no habría alerta aunque todo lo que falta fuera en contra. En lo demás el nivel es `null`, «no puedo decirlo».
-- **Sin lecturas nuevas** la alerta se apaga con la ventana, y como mucho a los 60 minutos. La frase y las respuestas dicen «Hasta las …», menos la de lo pendiente, que habla de este momento.
-- **Las cifras cuentan todo lo recibido.** Si algo está sin analizar o espera revisión, se dice entre cuántas ya analizadas.
+- **Calma** solo si la lectura está al día (nunca con más de 30 minutos, o más que la ventana de alerta, aunque llegue como «al día»: `vigencia.ts`) y no habría alerta aunque todo lo que falta fuera en contra. En lo demás el nivel es `null`, «no puedo decirlo».
+- **Sin lecturas nuevas** la alerta se apaga con la ventana, y como mucho a los 60 minutos. La frase y las respuestas dicen «Hasta las …», menos la de lo pendiente cuando queda algo, que habla de este momento.
+- **Las cifras cuentan todo lo recibido.** Si algo está sin analizar o espera revisión, se dice cuántas faltan o entre cuántas ya analizadas.
 - **Preguntas:** catálogo cerrado (un tema, la hora con más menciones y lo pendiente). Lo que no está en él no se contesta.
 
 ## Gasto de X
