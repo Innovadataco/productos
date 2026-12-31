@@ -7,7 +7,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { exigirUuid } from "@/validacion/uuid";
-import { obtenerPrisma } from "./prisma";
+import { baseDe } from "./prisma";
 
 export async function entrarCliente(
   clienteId: string,
@@ -16,7 +16,7 @@ export async function entrarCliente(
 ): Promise<void> {
   exigirUuid(clienteId, "cliente");
   exigirUuid(usuarioId, "usuario");
-  await (db ?? obtenerPrisma()).$transaction(async (tx) => {
+  await (db ?? (await baseDe("vs010_app"))).$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuarioId}::text, true)`;
     await tx.$executeRaw`SELECT public.vs010_entrar_cliente(${clienteId}::uuid, ${usuarioId}::uuid)`;
   });

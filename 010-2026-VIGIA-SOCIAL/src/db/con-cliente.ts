@@ -13,7 +13,8 @@
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { exigirUuid } from "@/validacion/uuid";
-import { obtenerPrisma } from "./prisma";
+import type { RolDeBase } from "./comprobar-rol";
+import { baseDe } from "./prisma";
 
 /** La transacción que reciben las funciones. Fuera de src/db se usa este tipo, no el de Prisma. */
 export type Transaccion = Prisma.TransactionClient;
@@ -36,6 +37,7 @@ export async function conCliente<T>(
   exigirUuid(clienteId, "cliente");
   exigirUuid(usuarioId, "usuario");
   return enTransaccionDeCliente(
+    "vs010_app",
     clienteId,
     async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuarioId}::text, true)`;
@@ -48,11 +50,17 @@ export async function conCliente<T>(
 /** La del agente: sin usuario. */
 export async function conClienteDeAgente<T>(clienteId: string, fn: (tx: Transaccion) => Promise<T>, db?: Base): Promise<T> {
   exigirUuid(clienteId, "cliente");
-  return enTransaccionDeCliente(clienteId, fn, db);
+  return enTransaccionDeCliente("vs010_agente", clienteId, fn, db);
 }
 
-function enTransaccionDeCliente<T>(clienteId: string, fn: (tx: Transaccion) => Promise<T>, db?: Base): Promise<T> {
-  return (db ?? obtenerPrisma()).$transaction(
+/** `db` es para las pruebas. Sin él, el cliente del rol, comprobado. */
+async function enTransaccionDeCliente<T>(
+  rol: RolDeBase,
+  clienteId: string,
+  fn: (tx: Transaccion) => Promise<T>,
+  db?: Base,
+): Promise<T> {
+  return (db ?? (await baseDe(rol))).$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.cliente_id', ${clienteId}::text, true)`;
       return fn(tx);

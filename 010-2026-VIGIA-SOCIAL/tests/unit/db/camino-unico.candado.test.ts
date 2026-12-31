@@ -26,6 +26,7 @@ const REEXPORTA = /reexporta/;
 const NO_FIJO = /no es una cadena fija/;
 const VARIABLES = /variables de la base/;
 const ABRIR = /abrir-sesion/;
+const DEL_AGENTE = /importa de src\/agente\//;
 
 type Caso = [forma: string, ruta: string, contenido: string, motivo: RegExp];
 
@@ -135,6 +136,31 @@ describe("quién importa abrir-sesion", () => {
   });
 });
 
+describe("quién importa de src/agente/", () => {
+  test.each<Caso>([
+    ["con alias desde la web", "src/app/x.ts", 'import { cosa } from "@/agente/envoltura";', DEL_AGENTE],
+    ["ruta relativa", "src/app/x.ts", 'import { cosa } from "../agente/envoltura";', DEL_AGENTE],
+    ["la carpeta misma", "src/app/x.ts", 'import cosa from "@/agente";', DEL_AGENTE],
+    ["desde src/db", "src/db/con-sesion.ts", 'import { cosa } from "../agente/envoltura";', DEL_AGENTE],
+    ["desde la raíz de src", "src/instrumentation.ts", 'import { crearAgente } from "./agente/agente";', DEL_AGENTE],
+    ["solo por su efecto", "src/app/x.ts", 'import "@/agente/principal";', DEL_AGENTE],
+    ["reexportado", "src/db/indice.ts", 'export * from "@/agente/envoltura";', DEL_AGENTE],
+    ["con import()", "src/app/x.ts", 'const m = await import("@/agente/envoltura");', DEL_AGENTE],
+    ["con require()", "src/app/x.js", 'const m = require("@/agente/envoltura");', DEL_AGENTE],
+    ["con un rodeo", "src/app/x.ts", 'import { cosa } from "@/app/../agente/envoltura.js";', DEL_AGENTE],
+    ["desde una carpeta de nombre parecido", "src/agentes/x.ts", 'import { cosa } from "@/agente/envoltura";', DEL_AGENTE],
+  ])("ve %s", exigirUnProblema);
+
+  test.each([
+    ["el agente a sí mismo", "src/agente/principal.ts", 'import { crearAgente } from "@/agente/agente";'],
+    ["solo el tipo", "src/app/x.ts", 'import type { Agente } from "@/agente/agente";'],
+    ["una carpeta de nombre parecido", "src/app/x.ts", 'import { cosa } from "@/agentes/cosa";'],
+    ["fuera de src/", "tests/unit/x.test.ts", 'import { crearAgente } from "@/agente/agente";'],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+});
+
 test("las listas de autorizados son las acordadas", () => {
   expect(AUTORIZADOS_DE_CON_CLIENTE).toEqual(["src/db/con-sesion.ts"]);
   expect(CARPETAS_DE_CON_CLIENTE_DE_AGENTE).toEqual(["src/agente/"]);
@@ -163,6 +189,11 @@ describe("el src/ real", () => {
     // El mismo contenido en una ruta sin permiso debe dar problemas: prueba que el árbol real se analiza.
     expect(revisar("src/app/copia.ts", envoltura!.contenido).length).toBeGreaterThan(0);
     expect(() => problemasDeCaminoUnico(archivos)).not.toThrow();
+  });
+
+  // Aparte del `test.fails` de abajo, que taparía una violación nueva.
+  test("nadie fuera del agente importa de src/agente/", () => {
+    expect(problemasDeCaminoUnico(archivos).filter((p) => DEL_AGENTE.test(p.motivo))).toEqual([]);
   });
 
   // Hoy quedan usos anteriores a la sesión. Se activa (pasa a `test`) en la tarea T10 del PR 1a, que los retira.

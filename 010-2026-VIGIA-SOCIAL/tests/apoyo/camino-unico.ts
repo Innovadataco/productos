@@ -20,6 +20,8 @@ export const AUTORIZADOS_DE_CON_CLIENTE: readonly string[] = ["src/db/con-sesion
 export const CARPETAS_DE_CON_CLIENTE_DE_AGENTE: readonly string[] = ["src/agente/"];
 /** Los únicos que escriben `set_config`, `app.cliente_id` o `SET app.…`: la envoltura. */
 export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
+/** Lo de esta carpeta solo lo importa ella misma: así la web no usa una envoltura del agente. */
+export const CARPETA_DEL_AGENTE = "src/agente/";
 /** Quién importa `abrir-sesion`. Vacía a propósito: el 1b agrega el único autorizado. */
 export const AUTORIZADOS_DE_ABRIR_SESION: readonly string[] = [];
 
@@ -123,6 +125,7 @@ function destino(ruta: string, modulo: string): string | null {
 function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): string[] {
   if (modulo === null) return ["el módulo que se carga no es una cadena fija: no se puede comprobar"];
   const apunta = destino(ruta, modulo);
+  if (apunta !== null && entraAlAgente(ruta, apunta)) return [`importa de ${CARPETA_DEL_AGENTE} desde fuera`];
   if (apunta === ABRIR_SESION) {
     return AUTORIZADOS_DE_ABRIR_SESION.includes(ruta) ? [] : ["importa abrir-sesion sin estar autorizado"];
   }
@@ -130,6 +133,11 @@ function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): 
   // Entero, nadie: ningún archivo está autorizado para las dos puertas a la vez.
   if (nombres === null) return ["trae el módulo completo de con-cliente: importe por nombre"];
   return nombres.flatMap((nombre) => motivosDeNombre(ruta, nombre, reexporta));
+}
+
+/** `apunta` puede ser la carpeta misma (`@/agente`). */
+function entraAlAgente(ruta: string, apunta: string): boolean {
+  return `${apunta}/`.startsWith(CARPETA_DEL_AGENTE) && !ruta.startsWith(CARPETA_DEL_AGENTE);
 }
 
 function motivosDeNombre(ruta: string, nombre: string, reexporta: boolean): string[] {
