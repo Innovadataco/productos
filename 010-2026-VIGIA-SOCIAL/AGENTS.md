@@ -309,7 +309,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 - **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Un fallo antes de llamar a X se reintenta al minuto.
 - **El plazo manda sobre el conteo:** lo vencido se encola, se borra y se corta en una sola transacción; si contar falla, se borra igual y se anota.
 - **Un paso de borrar que falla** se anota y los demás siguen. Con la zona dañada se usa la de omisión; si no se pueden leer los días de retención, esa vuelta no se pasa nada a totales, porque borra el detalle sin vuelta atrás.
-- **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente. Si cambian con una llamada en curso, el resultado se descarta.
+- **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente; tampoco si un tema nombra a la persona. Si cambian con una llamada en curso, el resultado se descarta.
 
 **Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga.
 
@@ -396,14 +396,20 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 ## Límites conocidos
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
-- **El contador del modelo es en memoria y solo admite costo cero.** Con un modelo que cobre, un cliente sin saldo frenaría a todos: hay que corregirlo antes de conectar uno.
+- **El contador del modelo es en memoria y solo admite costo cero.** Un cliente sin saldo o con el contador caído no frena a los demás (se le suelta la mención y descansa un minuto), pero antes de conectar un modelo que cobre hace falta un contador que guarde en la base.
 - **La hora de lo ya vencido es aproximada:** se guarda sin minutos, así que un conteo de «últimas 24 horas» puede incluir hasta una hora de más.
-- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
+- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin vencimiento. BLOQUEA leer datos reales de X:** antes tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud.
 - **`posible_hueco` no se apaga** y guarda solo la primera fecha. Por eso, desde el primero, «Ahora» no da por completo un periodo si desde que empezó se recibieron 400 menciones o más: ahí no dice calma ni «subieron».
 - **Una mención suelta que X entrega mal o que no se puede guardar** suma en `descartadas` o `apartadas` y no marca hueco: «Ahora» no la cuenta ni avisa que falta.
 - **`temas` no tiene comando todavía** y la web no puede escribirlo: hasta que lo haya, ningún cliente queda configurado.
 - **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
 - **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
+- **Identificar cuentas y retirar permisos (`atenderConexiones`) no tiene ciclo todavía:** el agente solo entrega y renueva.
+- **Dos agentes vivos a la vez pueden pagar dos veces una lectura:** la agenda es de cada proceso y la marca se mira antes de tomar el turno. Se resuelve antes del segundo cliente.
+- **Una lectura que no atienda la señal deja a ese cliente sin leer** hasta que acabe o se reinicie el agente; los demás siguen.
+- **Una zona horaria que Node acepte y PostgreSQL no** pasa la validación y haría fallar lo que la base calcula con ella: cortar lo vencido y pasar a totales (lo vencido se borra igual, sin contarse).
+- **Los controles y separadores Unicode se quitan del texto:** si separaban dos palabras, quedan pegadas, y un nombre de una sola palabra en minúsculas puede no reconocerse.
+- **Un tema que coincide con un alias que es palabra corriente** («Luz») detiene la clasificación de ese cliente hasta corregir la lista.
 - **Las 72 h dependen de que el agente esté corriendo:** con él apagado no se borra nada, aunque la web deja de ver lo vencido al instante.
 - **Una retención de 720 h no deja holgura de reloj:** si el del agente va adelantado respecto de la base, las menciones no entran. Con 72 h sobra.
 - **El cliente de cada pieza es el que ella declara:** se comparan entre sí, no con el que fija su transacción.
@@ -452,6 +458,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
   - `tests/unit/infra/preparar-base.candado.test.ts` exige que la preparación se niegue antes de conectar (base `_test`, de otro producto o con parámetros; claves ausentes sin la señal de desarrollo o fuera de local) y que no muestre claves. `tests/integracion/desarrollo.test.ts` exige que preparar la integración no deje sin entrar a la base de desarrollo; usa bases propias (`vigia_dev_comprobacion`, `vigia_comprobacion_test`), así que corre igual en el CI.
   - `tests/unit/infra/puertos.candado.test.ts` impide quemar el puerto o dejar uno reservado como omisión, y fija la lista exacta de reservados. La protección es de la omisión, en la prueba, no en ejecución: un `VIGIA_PUERTO` explícito manda, aunque sea un puerto reservado.
   - `tests/unit/db/camino-unico.candado.test.ts`: el camino único de la sección anterior.
+- **Compuerta del apagado:** `tests/integracion/agente-conexion.test.ts`, «COMPUERTA · apagar con una renovación en vuelo guarda el permiso nuevo antes de terminar».
 - **Prueba del proceso real:** `tests/integracion/arranque.test.ts` lanza el agente con su base y exige el apagado limpio con SIGTERM (código 0); `tests/unit/agente/proceso.test.ts` exige que sin poder arrancar salga con código 1.
 
 ## Pendientes conocidos (PR 1c y PR 3)
@@ -470,6 +477,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.18 · 2026-12-31 · Desarrollo Vigía · el agente con la conexión con X (lee y renueva), orden y plazos del apagado, hallazgos de revisión en la lectura, el borrado y el texto, y sus límites
 > v0.17 · 2026-12-31 · Desarrollo Vigía · PR 4b, primera parte (E1-PR4b): tablas y almacenes de la conexión con X (0046 a 0049), renovación, retiro y baja, y sus límites
 > v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites
 > v0.15 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
