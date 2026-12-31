@@ -39,6 +39,14 @@ export interface Tarifa {
   readonly usuario: number;
 }
 
+/** Cuántas publicaciones propias o menciones puede pedir una página. */
+export const PAGINA_DE_CRONOLOGIA = { minimo: 5, maximo: 100 } as const;
+
+/** Lo más que puede costar una página: lo que se reserva. Con el juego «post» pueden llegar usuarios sin pedirlos. */
+export function peorCasoDePagina(t: Tarifa, porPagina: number, a: AjustesX, conAutor: boolean): number {
+  return porPagina * (t.publicacion + (conAutor || a.nombres === "post" ? t.usuario : 0));
+}
+
 /** La tarifa propia solo si consta todo; ante la duda, la alta: reservar de menos saltaría el corte. */
 export function tarifaDe(ruta: RutaLectura, cuenta: CuentaPropia | undefined, a: AjustesX): Tarifa {
   const propia =

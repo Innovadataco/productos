@@ -9,11 +9,14 @@ import {
   MENSAJE_TOPE_PROPIO,
   MENSAJE_TOPE_PROPIO_MAL_PUESTO,
 } from "@/gasto/mensajes";
-import { leerGastoParaPantalla } from "@/gasto/pantalla";
+import { leerGastoParaPantalla, type LecturaPropia } from "@/gasto/pantalla";
 import { crearBaseFalsa } from "./apoyo/base-falsa";
 
 const AHORA = new Date("2030-01-02T10:00:00.000Z");
 const LUEGO = new Date("2030-03-02T10:00:00.000Z");
+
+/** La página propia más pequeña de estas pruebas: 20 publicaciones a la tarifa alta, 100.000 de peor caso. */
+const LECTURA_PROPIA: LecturaPropia = { porPagina: 20, cuentaPropia: undefined };
 
 function montar(dia: number | null = 7) {
   const base = crearBaseFalsa();
@@ -27,7 +30,8 @@ function montar(dia: number | null = 7) {
     await contador.cicloDeCobro(AHORA);
     base.registrarPrevio("a", micro);
   };
-  const ver = (ahora = AHORA) => base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno }));
+  const ver = (ahora = AHORA, lecturaPropia = LECTURA_PROPIA) =>
+    base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno, lecturaPropia }));
   return { base, contador, registrar, ver };
 }
 
@@ -116,6 +120,33 @@ describe("estado para la pantalla", () => {
       detenido: "tope_propio_mal_puesto",
       mensaje: MENSAJE_TOPE_PROPIO_MAL_PUESTO,
     });
+  });
+
+  // Tope propio de 12 millones: con 100.000 libres la página aún cabe; con uno menos, no.
+  test.each([
+    ["justo por debajo", 11_899_999, null],
+    ["en el borde", 11_900_000, null],
+    ["justo por encima", 11_900_001, "tope_propio"],
+    ["con 11,91 de 12", 11_910_000, "tope_propio"],
+  ])("lo propio %s (%i): la pantalla dice lo mismo que el contador", async (_caso, gastado, detenido) => {
+    const m = montar();
+    await m.registrar(0);
+    await (await m.contador.para("normal").reservar(gastado, "propio"))!.confirmar(gastado);
+    expect((await m.ver()).propio).toMatchObject({ gastadoMicroUsd: gastado, detenido });
+    const pagina = await m.contador.para("normal").reservar(100_000, "propio");
+    expect(pagina === null).toBe(detenido !== null);
+  });
+
+  test("con la tarifa propia la misma página cuesta menos y aún cabe", async () => {
+    const m = montar();
+    await m.registrar(0);
+    await (await m.contador.para("normal").reservar(11_910_000, "propio"))!.confirmar(11_910_000);
+    const cuentaPropia = { id: "200", esDuenoDeLaApp: true };
+    expect((await m.ver(AHORA, { porPagina: 20, cuentaPropia })).propio.detenido).toBeNull();
+  });
+
+  test.each([4, 101, 20.5])("un tamaño de página de %s no es válido", async (porPagina) => {
+    await expect(montar().ver(AHORA, { porPagina, cuentaPropia: undefined })).rejects.toThrow(RangeError);
   });
 
   test("los dos motivos de lo propio tienen mensajes distintos", () => {

@@ -3,7 +3,7 @@
  * lo que no vale no gasta ni sale. Las cifras solo se piden y se leen en las publicaciones propias.
  * Tras `ErrorXPaginacionRepetida` no se reanuda con ese cursor. La conversación «reciente» solo cubre 7 días.
  */
-import { tarifaDe, type ClaseDeGasto, type Tarifa } from "./contador";
+import { PAGINA_DE_CRONOLOGIA, peorCasoDePagina, tarifaDe, type ClaseDeGasto, type Tarifa } from "./contador";
 import { ErrorXConfiguracion, ErrorXPaginacionRepetida, ErrorXRespuestaInvalida } from "./errores";
 import {
   contarRecibidos,
@@ -113,15 +113,13 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
   exigir(Number.isInteger(topePaginas) && topePaginas >= 1);
 
   const tarifa = tarifaDe(r.ruta, l.cuentaPropia, ajustes);
-  // Con el juego «post» `author_id` es una expansión: pueden llegar usuarios aunque no se pidan autores.
-  const porUsuario = conAutor || ajustes.nombres === "post" ? tarifa.usuario : 0;
   const parametros = {
     ...r.filtro,
     ...parametrosDeCampos(ajustes.nombres, { conAutor, conCifras: r.conCifras }),
     max_results: String(porPagina),
     ...(desdeId === undefined ? {} : { since_id: desdeId }),
   };
-  const peorCasoMicroUsd = porPagina * (tarifa.publicacion + porUsuario);
+  const peorCasoMicroUsd = peorCasoDePagina(tarifa, porPagina, ajustes, conAutor);
   return { parametros, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa), conAutor, cursor, topePaginas, senal };
 }
 
@@ -168,8 +166,8 @@ const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean, clase: Cl
   conCifras,
   clase,
   filtro: {},
-  minimoPorPagina: 5,
-  maximoPorPagina: 100,
+  minimoPorPagina: PAGINA_DE_CRONOLOGIA.minimo,
+  maximoPorPagina: PAGINA_DE_CRONOLOGIA.maximo,
   pausaMs: 0,
 });
 
