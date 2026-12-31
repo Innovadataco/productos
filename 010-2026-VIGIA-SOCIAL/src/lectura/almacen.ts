@@ -6,7 +6,7 @@ import type { Sobre } from "@/cifrado/sobre";
 import type { RepositorioEstado } from "@/gasto/ciclo";
 import { ErrorMostrable } from "@/errores";
 import type { CifrasX } from "@/x/esquema";
-import type { EstadoFuente, FilaPublicacion, Fuente, RegistroTerceros } from "./tipos";
+import type { EstadoFuente, FechasDePropia, FilaPublicacion, Fuente, RegistroTerceros } from "./tipos";
 
 /** Mayor que el peor caso de una página (tres plazos y dos esperas máximas): se renueva con cada guardado. */
 export const DURACION_TURNO_MS = 5 * 60_000;
@@ -56,10 +56,12 @@ export interface CifraSeguidores {
   readonly seguidores: number;
 }
 
-/** Los días son UTC (AAAA-MM-DD) y anotan el último intento, saliera bien o no. */
+/** Los días son UTC (AAAA-MM-DD) y anotan el último intento, saliera bien o no. `horaHasta`, solo lo leído. */
 export interface EstadoRelectura {
   /** Hasta qué creación llegó la relectura a la hora. */
   readonly horaHasta: Date | null;
+  /** Espera propia de la relectura a la hora, aparte de la pausa: se pone antes de llamar. */
+  readonly horaNoAntesDe: Date | null;
   readonly dia: string | null;
   readonly seguidoresDia: string | null;
 }
@@ -68,9 +70,17 @@ export interface EstadoRelectura {
 export interface LoteRelectura {
   readonly cifras?: readonly CifrasLeidas[];
   readonly horaHasta?: Date;
+  /** `null` la quita. */
+  readonly horaNoAntesDe?: Date | null;
   readonly dia?: string;
   readonly seguidoresDia?: string;
   readonly seguidores?: CifraSeguidores;
+}
+
+export interface Borradas {
+  readonly menciones: number;
+  readonly terceros: number;
+  readonly huellas: number;
 }
 
 export class ErrorTurnoPerdido extends ErrorMostrable {
@@ -101,9 +111,16 @@ export interface Almacen {
    * un borrado que entró después de `consultar` manda. Las cifras solo entran si la publicación queda guardada.
    */
   guardarPagina(turnoId: string, lote: LotePagina): Promise<void>;
+  /**
+   * Un lote: borra lo que vence ahora o antes, como mucho `maximo` de cada clase. Las menciones con sus cifras,
+   * los ids de terceros y las huellas. Nunca una publicación propia.
+   * No pide turno ni lo renueva: el plazo no puede depender de quien esté leyendo. Es idempotente, y ni dos a la
+   * vez ni un `guardarPagina` en curso chocan o se bloquean con él: en PostgreSQL, `FOR UPDATE SKIP LOCKED`.
+   */
+  borrarVencido(maximo: number): Promise<Borradas>;
   leerRelectura(): Promise<EstadoRelectura>;
-  /** Cuándo se crearon las publicaciones propias guardadas desde esa fecha, incluida. */
-  fechasDePropias(desde: Date): Promise<readonly Date[]>;
+  /** Las publicaciones propias creadas desde esa fecha, incluida. `leidaEn` la pone quien guarda, al insertar. */
+  propiasDesde(desde: Date): Promise<readonly FechasDePropia[]>;
   /**
    * Con el turno, como `guardarPagina`: todo o nada y lo renueva. No crea publicaciones ni toca las fuentes:
    * las cifras de lo que no está guardado se descartan. De seguidores hay una fila por día y la primera manda.

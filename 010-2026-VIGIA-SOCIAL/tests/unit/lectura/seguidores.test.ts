@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { Almacen } from "@/lectura/almacen";
 import { leerSeguidores } from "@/lectura/seguidores";
-import { ErrorXNoDisponible, ErrorXRespuestaInvalida } from "@/x/errores";
+import { ErrorXTokenNoAceptado } from "@/x/errores";
 import type { Opciones } from "./apoyo/montaje-cliente";
 import { montarPieza } from "./apoyo/montaje-extras";
 
@@ -47,7 +47,8 @@ describe("seguidores", () => {
   test("si la llamada falla, ese día no se repite ni reintenta", async () => {
     const m = await montar();
     m.x.desviar(() => json({}, 500));
-    await expect(m.leerSeguidores()).rejects.toThrow(ErrorXNoDisponible);
+    await m.leerSeguidores();
+    expect(m.lineas.join("")).toContain("ErrorXNoDisponible");
     await m.leerSeguidores();
     expect([await m.filas(), m.x.peticiones.length]).toEqual([[], 1]);
   });
@@ -66,7 +67,7 @@ describe("seguidores", () => {
   test("si no se puede anotar, no se llama", async () => {
     const m = await montar();
     const roto: Almacen = { ...m.memoria.almacen, guardarRelectura: async () => Promise.reject(new Error("no entra")) };
-    await expect(m.leerSeguidores(roto)).rejects.toThrow("no entra");
+    await m.leerSeguidores(roto);
     expect(m.x.peticiones).toHaveLength(0);
   });
 
@@ -74,7 +75,8 @@ describe("seguidores", () => {
     const m = await montar();
     const data = { id: "8", username: "otra", name: "Otra", public_metrics: { followers_count: 9 } };
     m.x.desviar(() => json({ data }));
-    await expect(m.leerSeguidores()).rejects.toThrow(ErrorXRespuestaInvalida);
+    await m.leerSeguidores();
+    expect(m.lineas.join("")).toContain("ErrorXRespuestaInvalida");
     expect(await m.filas()).toEqual([]);
   });
 
@@ -83,5 +85,11 @@ describe("seguidores", () => {
     m.x.desviar((n) => (n === 1 ? json({}, 401) : undefined));
     await m.leerSeguidores();
     expect([m.permiso.pedidos, m.x.peticiones.length, (await m.filas()).length]).toEqual([["1"], 2, 1]);
+  });
+
+  test("un token que sigue rechazado sí sube", async () => {
+    const m = await montar();
+    m.x.desviar(() => json({}, 401));
+    await expect(m.leerSeguidores()).rejects.toThrow(ErrorXTokenNoAceptado);
   });
 });

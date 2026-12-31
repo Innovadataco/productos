@@ -41,16 +41,20 @@ function perfil(seguidores: number | null): Response {
   return new Response(JSON.stringify({ data }), { status: 200 });
 }
 
-function pagina(todas: readonly Entrada[], q: URLSearchParams): Response {
+/** `end_time`, excluyente: el caso estricto. */
+function pagina(todas: readonly Entrada[], q: URLSearchParams, entregar: (n: number) => void): Response {
   const desde = q.get("since_id");
   const inicio = q.get("start_time");
+  const fin = q.get("end_time");
   const validas = todas
     .filter((e) => desde === null || BigInt(e.id) > BigInt(desde))
     .filter((e) => inicio === null || e.creadaEn >= new Date(inicio))
+    .filter((e) => fin === null || e.creadaEn < new Date(fin))
     .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1));
   const salto = Number(q.get("pagination_token")?.slice(1) ?? 0);
   const trozo = validas.slice(salto, salto + Number(q.get("max_results")));
   const hasta = salto + trozo.length;
+  entregar(trozo.length);
   const meta = {
     result_count: trozo.length,
     ...(trozo[0] ? { newest_id: trozo[0].id } : {}),
@@ -61,6 +65,8 @@ function pagina(todas: readonly Entrada[], q: URLSearchParams): Response {
 
 export function crearXCronologia(datos: Cronologias) {
   const peticiones: URL[] = [];
+  /** Lo que X cobraría: los recursos entregados en cada petición de cronología atendida. */
+  const entregas: { readonly url: URL; readonly recursos: number }[] = [];
   let desvio: Desvio = () => undefined;
   const fetch = (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
     const url = new URL(String(entrada));
@@ -72,7 +78,8 @@ export function crearXCronologia(datos: Cronologias) {
     const propio = await desvio(peticiones.length, url);
     if (propio) return propio;
     if (fuente === "me") return perfil(datos.seguidores === undefined ? 1_234 : datos.seguidores);
-    return pagina(fuente.endsWith("mentions") ? datos.menciones : datos.propias, url.searchParams);
+    const lista = fuente.endsWith("mentions") ? datos.menciones : datos.propias;
+    return pagina(lista, url.searchParams, (recursos) => entregas.push({ url, recursos }));
   }) as typeof globalThis.fetch;
-  return { fetch, peticiones, desviar: (d: Desvio) => void (desvio = d) };
+  return { fetch, peticiones, entregas, desviar: (d: Desvio) => void (desvio = d) };
 }

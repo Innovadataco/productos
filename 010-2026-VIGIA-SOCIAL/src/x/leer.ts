@@ -1,7 +1,8 @@
 /**
  * Las lecturas de X que hace el conector, página por página. Todo argumento se valida antes de reservar:
  * lo que no vale no gasta ni sale. Las cifras solo se piden y se leen en las publicaciones propias.
- * `desdeFecha` solo vale en las cronologías: en la conversación ya acota su id y lo incremental va con `desdeId`.
+ * `desdeFecha` y `hastaFecha` solo valen en las cronologías: en la conversación ya acota su id y lo incremental
+ * va con `desdeId`.
  * Tras `ErrorXPaginacionRepetida` no se reanuda con ese cursor. La conversación «reciente» solo cubre 7 días.
  */
 import { tarifaDe, type Tarifa } from "./contador";
@@ -31,6 +32,8 @@ export interface OpcionesLectura {
   readonly desdeId?: string;
   /** Solo publicaciones propias y menciones, y sin `desdeId`. Con `cursor` hay que repetir la misma. */
   readonly desdeFecha?: Date;
+  /** Incluida. Como `desdeFecha`: solo cronologías, sin `desdeId` y repetida al seguir con `cursor`. */
+  readonly hastaFecha?: Date;
   readonly cursor?: string;
   readonly porPagina?: number;
   readonly topePaginas?: number;
@@ -71,13 +74,30 @@ function exigir(condicion: boolean): void {
   if (!condicion) throw new ErrorXConfiguracion();
 }
 
-/** El `start_time` de X, sin milisegundos: al recortar se pide desde un poco antes, nunca desde después. */
-function inicioDe(fecha: Date, ahora: Date): string {
+function msDe(fecha: Date, ahora: Date): number {
   exigir(fecha instanceof Date);
   const ms = fecha.getTime();
   // Una fecha inválida da NaN y no cumple ninguna de las dos.
   exigir(ms >= FECHA_MINIMA_MS && ms <= ahora.getTime());
-  return `${fecha.toISOString().slice(0, 19)}Z`;
+  return ms;
+}
+
+const sinMilisegundos = (ms: number): string => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+
+/**
+ * `start_time` y `end_time` de X, sin milisegundos y siempre hacia fuera: nunca se deja algo sin pedir. El final
+ * va en el segundo siguiente porque no consta si X lo incluye (por verificar); si lo incluye, sobra ese segundo.
+ */
+function fechasDe({ desdeId, desdeFecha, hastaFecha }: OpcionesLectura, admite: boolean, ahora: Date) {
+  if (desdeFecha === undefined && hastaFecha === undefined) return {};
+  exigir(admite && desdeId === undefined);
+  const desde = desdeFecha === undefined ? undefined : msDe(desdeFecha, ahora);
+  const hasta = hastaFecha === undefined ? undefined : msDe(hastaFecha, ahora);
+  exigir(desde === undefined || hasta === undefined || desde <= hasta);
+  return {
+    ...(desde === undefined ? {} : { start_time: sinMilisegundos(desde) }),
+    ...(hasta === undefined ? {} : { end_time: sinMilisegundos(hasta + 1_000) }),
+  };
 }
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
@@ -115,15 +135,14 @@ export async function leerPerfilDe(l: Lector, usuarioId: string, senal?: AbortSi
 /** Valida y completa las opciones; de aquí sale todo lo que no cambia entre páginas. */
 function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
   const ajustes: AjustesX = resolverAjustes(l.ajustes);
-  const { desdeId, desdeFecha, cursor, senal, conAutor = false } = o;
+  const { desdeId, cursor, senal, conAutor = false } = o;
   const { porPagina = POR_PAGINA, topePaginas = ajustes.paginasPorLectura } = o;
   exigir(esId(r.id) && (desdeId === undefined || esId(desdeId)) && (cursor === undefined || esCursor(cursor)));
   // Las cifras son solo de la cuenta propia: `conCifras` marca ese lector y con otro id serían de un tercero.
   exigir(!r.conCifras || l.cuentaPropia?.id === r.id);
   exigir(Number.isInteger(porPagina) && porPagina >= r.minimoPorPagina && porPagina <= r.maximoPorPagina);
   exigir(Number.isInteger(topePaginas) && topePaginas >= 1);
-  exigir(desdeFecha === undefined || (r.admiteDesdeFecha && desdeId === undefined));
-  const inicio = desdeFecha === undefined ? undefined : inicioDe(desdeFecha, l.dependencias.ahora());
+  const fechas = fechasDe(o, r.admiteDesdeFecha, l.dependencias.ahora());
 
   const tarifa = tarifaDe(r.ruta, l.cuentaPropia, ajustes);
   // Con el juego «post» `author_id` es una expansión: pueden llegar usuarios aunque no se pidan autores.
@@ -133,7 +152,7 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
     ...parametrosDeCampos(ajustes.nombres, { conAutor, conCifras: r.conCifras }),
     max_results: String(porPagina),
     ...(desdeId === undefined ? {} : { since_id: desdeId }),
-    ...(inicio === undefined ? {} : { start_time: inicio }),
+    ...fechas,
   };
   const peorCasoMicroUsd = porPagina * (tarifa.publicacion + porUsuario);
   const costoMicroUsd = costoCon(tarifa);
