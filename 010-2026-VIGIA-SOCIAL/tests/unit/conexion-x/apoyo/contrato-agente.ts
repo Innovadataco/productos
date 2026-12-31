@@ -49,6 +49,7 @@ function identificacion(fabrica: FabricaAlmacenDeConexion) {
       expect(await m().ag.tomarIdentificacion(T(n))).toMatchObject({ intentos: n });
       expect(await m().ag.tomarIdentificacion(T(n + 10))).toBeNull();
       await m().ag.terminarIdentificacion(T(n), "reintentar");
+      m().avanzar(A.esperaIdentificacionMs);
     }
     expect(await m().ag.tomarIdentificacion(T(3))).toMatchObject({ intentos: 3 });
     // Aquí muere: nadie termina el tercero. Vence el turno antes que la identificación.
@@ -58,11 +59,24 @@ function identificacion(fabrica: FabricaAlmacenDeConexion) {
     expect(await m().fila()).toMatchObject({ estado: "por_retirar", motivo: "no_se_supo_la_cuenta" });
   });
 
+  test("entre un intento y otro se espera, y esa espera no frena la renovación después", async () => {
+    await m().identificando(1);
+    await m().ag.tomarIdentificacion(T(1));
+    await m().ag.terminarIdentificacion(T(1), "reintentar");
+    m().avanzar(A.esperaIdentificacionMs - 1);
+    expect(await m().ag.tomarIdentificacion(T(2))).toBeNull();
+    m().avanzar(1);
+    expect(await m().ag.tomarIdentificacion(T(2))).toMatchObject({ intentos: 2 });
+    await m().ag.guardarCuenta(T(2), CUENTA);
+    expect((await m().fila()).proximoEn).toBeNull();
+  });
+
   test("agotados los intentos con el proceso vivo, se retira", async () => {
     await m().identificando(1);
     for (let n = 1; n <= A.intentosIdentificar; n += 1) {
       await m().ag.tomarIdentificacion(T(n));
       await m().ag.terminarIdentificacion(T(n), "reintentar");
+      m().avanzar(A.esperaIdentificacionMs);
     }
     expect(await m().fila()).toMatchObject({
       estado: "por_retirar", motivo: "no_se_supo_la_cuenta", turnoId: null, intentos: 0,

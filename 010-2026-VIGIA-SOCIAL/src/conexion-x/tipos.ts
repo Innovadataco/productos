@@ -45,6 +45,9 @@ export interface AjustesConexion {
   readonly margenRenovacionMs: number;
   /** Espera tras una renovación que X no llegó a gastar. */
   readonly esperaRenovacionMs: number;
+  /** Antes del único reintento de una renovación incierta: un corte corto no debe gastarlo. */
+  readonly esperaReintentoMs: number;
+  readonly esperaIdentificacionMs: number;
   readonly intentosIdentificar: number;
   readonly canjesPorHora: number;
   readonly esperaRetiroMinMs: number;
@@ -61,8 +64,11 @@ export const AJUSTES_CONEXION: AjustesConexion = Object.freeze({
   identificarMs: 10 * MINUTO,
   confirmarMs: 10 * MINUTO,
   turnoMs: 5 * MINUTO,
-  margenRenovacionMs: 10 * MINUTO,
+  // Cubre la espera del reintento y deja holgura para otra pasada.
+  margenRenovacionMs: 20 * MINUTO,
   esperaRenovacionMs: MINUTO,
+  esperaReintentoMs: 5 * MINUTO,
+  esperaIdentificacionMs: MINUTO,
   intentosIdentificar: 3,
   canjesPorHora: 10,
   esperaRetiroMinMs: MINUTO,

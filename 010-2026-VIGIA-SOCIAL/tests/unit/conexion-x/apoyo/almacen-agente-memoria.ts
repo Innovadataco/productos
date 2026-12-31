@@ -78,9 +78,9 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
         return b.cerrar("agente", f, motivo, f.revisarEnX || f.permisoSobrante || r.revisarEnX);
       }
       // Pedido el retiro, no hay nada que esperar: retirar no depende de renovar.
-      const espera = r.espera && f.estado === "vigente";
       const volverEn = d.clase === "sin_gasto" ? d.volverEn : undefined;
-      const proximoEn = espera ? (volverEn ?? h.despues(b.ajustes.esperaRenovacionMs)) : null;
+      const ms = r.espera === "reintento" ? b.ajustes.esperaReintentoMs : b.ajustes.esperaRenovacionMs;
+      const proximoEn = f.estado === "vigente" ? (volverEn ?? h.despues(ms)) : null;
       h.soltar(f, { renovacionEnvios: r.envios, proximoEn });
     },
   };
@@ -115,7 +115,7 @@ function identificacion(b: BaseMemoria, clienteId: string, h: Ayudas): Identific
   return {
     tomarIdentificacion: async (turnoId) => {
       b.apartar("agente", clienteId);
-      const f = h.filas().find((x) => x.estado === "identificando" && h.libre(x));
+      const f = h.filas().find((x) => x.estado === "identificando" && h.libre(x) && h.sinEspera(x));
       if (!f || f.intentos >= b.ajustes.intentosIdentificar) return null;
       return h.tomar(f, turnoId, { intentos: f.intentos + 1 });
     },
@@ -132,7 +132,7 @@ function identificacion(b: BaseMemoria, clienteId: string, h: Ayudas): Identific
         retirar(f, "cuenta_distinta");
         return "cuenta_distinta";
       }
-      h.soltar(f, { estado: "por_confirmar", cuenta, venceEn: h.despues(b.ajustes.confirmarMs) });
+      h.soltar(f, { estado: "por_confirmar", cuenta, proximoEn: null, venceEn: h.despues(b.ajustes.confirmarMs) });
       return "por_confirmar";
     },
     terminarIdentificacion: async (turnoId, fallo) => {
@@ -142,7 +142,9 @@ function identificacion(b: BaseMemoria, clienteId: string, h: Ayudas): Identific
       if (f.estado === "por_retirar") return h.soltar(f);
       if (f.estado !== "identificando") return;
       if (fallo !== "reintentar") return retirar(f, fallo);
-      if (f.intentos < b.ajustes.intentosIdentificar) return h.soltar(f);
+      if (f.intentos < b.ajustes.intentosIdentificar) {
+        return h.soltar(f, { proximoEn: h.despues(b.ajustes.esperaIdentificacionMs) });
+      }
       retirar(f, "no_se_supo_la_cuenta");
     },
   };

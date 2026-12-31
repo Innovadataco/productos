@@ -1,0 +1,46 @@
+/** Lo que los casos de uso reciben inyectado. Nada de aquí lee el entorno ni abre la base. */
+import type { ContadorCiclo } from "@/gasto/ciclo";
+import type { Registro } from "@/registro/log";
+import type { AjustesX } from "@/x/parametros";
+import type { Secreto } from "@/x/secreto";
+import type { AppX, CredencialesX, DependenciasX } from "@/x/transporte";
+import type { AlmacenAgente, AlmacenWeb } from "./almacen";
+import type { CifradorDePermiso } from "./cifrar-permiso";
+import type { AjustesConexion } from "./tipos";
+
+interface DepsComunes {
+  /** Del cliente que se atiende, como el almacén. */
+  readonly cifrador: CifradorDePermiso;
+  readonly x: DependenciasX;
+  readonly ajustesX?: Partial<AjustesX>;
+  readonly nuevoId: () => string;
+  readonly registro: Pick<Registro, "warn" | "error">;
+}
+
+export interface DepsAgente extends DepsComunes {
+  readonly almacen: AlmacenAgente;
+  /** `null`: faltan las llaves de la app y no se llama a X. */
+  readonly app: CredencialesX | null;
+  readonly ajustes: AjustesConexion;
+}
+
+export interface DepsIdentificar extends DepsAgente {
+  readonly contador: ContadorCiclo;
+  /** Sin él no se sabe contar el gasto: no se llama a X. */
+  readonly diaDeCiclo: number | undefined;
+}
+
+export interface SesionDeConexion {
+  /** El de la cookie: solo se usa para su huella. */
+  readonly token: Secreto;
+  /** `false`: la sesión se cerró, venció o ya es de otro cliente. */
+  sigue(): Promise<boolean>;
+}
+
+export interface DepsWeb extends DepsComunes {
+  readonly almacen: AlmacenWeb;
+  /** De la configuración, con la URL de retorno; `null` si falta. */
+  readonly app: AppX | null;
+  readonly diaDeCiclo: number | undefined;
+  readonly sesion: SesionDeConexion;
+}

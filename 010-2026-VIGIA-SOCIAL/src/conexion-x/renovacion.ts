@@ -23,7 +23,8 @@ export function pasoDeRenovacion(e: EstadoRenovacion, ahora: Date): "enviar" | "
 }
 
 export type TrasIntento =
-  | { readonly accion: "soltar"; readonly envios: number; readonly espera: boolean }
+  /** `espera`: la corta de «X no lo gastó» o la del reintento. */
+  | { readonly accion: "soltar"; readonly envios: number; readonly espera: "renovacion" | "reintento" }
   /** Se deja de usar: `por_retirar` por `renovacion_incierta`. */
   | { readonly accion: "cortar" }
   | {
@@ -32,14 +33,18 @@ export type TrasIntento =
       readonly revisarEnX: boolean;
     };
 
-const soltar = (envios: number, espera: boolean): TrasIntento => ({ accion: "soltar", envios, espera });
+const soltar = (envios: number, espera: "renovacion" | "reintento" = "renovacion"): TrasIntento => ({
+  accion: "soltar",
+  envios,
+  espera,
+});
 
 /** `envios` incluye el que acaba de contestar. */
 export function trasIntento(envios: number, d: DesenlaceRenovacion): TrasIntento {
   const reintento = envios >= ENVIOS_MAXIMOS;
-  if (d.clase === "no_salio") return soltar(envios - 1, true);
-  if (d.clase === "sin_gasto") return reintento ? { accion: "cortar" } : soltar(0, true);
-  if (d.clase === "incierta") return reintento ? { accion: "cortar" } : soltar(envios, false);
+  if (d.clase === "no_salio") return soltar(envios - 1);
+  if (d.clase === "sin_gasto") return reintento ? { accion: "cortar" } : soltar(0);
+  if (d.clase === "incierta") return reintento ? { accion: "cortar" } : soltar(envios, "reintento");
   // En el reintento, «caducada» es X rechazando el permiso viejo: quizá el primero sí entró.
   if (reintento && d.motivo === "caducada") return { accion: "cortar" };
   return { accion: "cerrar", motivo: d.motivo, revisarEnX: d.revisarEnX || reintento };

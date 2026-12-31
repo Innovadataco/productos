@@ -16,6 +16,7 @@ async function primeroIncierto(m: Montado) {
   await m.conectada(1);
   await enviar(m, 1);
   await m.ag.terminarRenovacion(T(1), INCIERTA);
+  m.avanzar(A.esperaReintentoMs);
 }
 
 function turno(fabrica: FabricaAlmacenDeConexion) {
@@ -69,7 +70,18 @@ function reintento(fabrica: FabricaAlmacenDeConexion) {
     expect(await enviar(m(), 2)).toMatchObject({ enviosRenovacion: 2 });
   });
 
-  test("tras un incierto sale ya, y 20 a la vez dan uno", async () => {
+  test("tras un incierto espera su plazo: con X caído no se gasta en el mismo corte", async () => {
+    await m().conectada(1);
+    await enviar(m(), 1);
+    await m().ag.terminarRenovacion(T(1), INCIERTA);
+    m().avanzar(A.esperaReintentoMs - 1);
+    expect(await enviar(m(), 2)).toBeNull();
+    expect(await m().ag.vigente()).toMatchObject({ version: 1 });
+    m().avanzar(1);
+    expect(await enviar(m(), 2)).toMatchObject({ enviosRenovacion: 2 });
+  });
+
+  test("y al cumplirse, 20 a la vez dan uno", async () => {
     await primeroIncierto(m());
     expect(await m().fila()).toMatchObject({ estado: "vigente", renovacionEnvios: 1, turnoId: null });
     expect((await veinte((n) => enviar(m(), 10 + n))).filter(Boolean)).toHaveLength(1);
@@ -149,6 +161,16 @@ function sinGasto(fabrica: FabricaAlmacenDeConexion) {
     expect(await enviar(m(), 2)).toBeNull();
     m().avanzar(1);
     expect(await enviar(m(), 2)).toMatchObject({ enviosRenovacion: 1 });
+  });
+
+  test("«no salió» repetido no gira sin espera", async () => {
+    await m().conectada(1);
+    for (let n = 1; n <= 3; n += 1) {
+      expect(await enviar(m(), n)).not.toBeNull();
+      await m().ag.terminarRenovacion(T(n), { clase: "no_salio" });
+      expect(await enviar(m(), 10 + n)).toBeNull();
+      m().avanzar(A.esperaRenovacionMs);
+    }
   });
 
   test("respeta cuándo volver", async () => {
