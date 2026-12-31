@@ -289,7 +289,7 @@ const DISPARADORES: string[] = [
  * un número largo.
  */
 const HUELLAS: string[] = [
-  "vs010_admin_cierra | c18-c20-f9b-5ae-280-501-be5-a14-ef0-25f-00",
+  "vs010_admin_cierra | b7f-6d2-547-bac-1cd-16f-ecd-48a-208-03d-19",
   "vs010_autor_habilitado | 72c-745-280-33f-ea8-668-626-988-77c-ddb-f1",
   "vs010_baja_borra_lectura | 4ee-74c-3de-33f-26b-15c-033-342-685-281-fa",
   "vs010_baja_sin_vuelta | 33a-504-c6f-728-b67-a5d-327-a7b-45e-222-1e",

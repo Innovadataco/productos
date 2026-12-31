@@ -1,6 +1,6 @@
 /**
  * `cuenta:alta-admin` y `cuenta:acceso` contra la base real, conectados como vs010_migrador, y la comprobación del rol de
- * ingreso al arrancar. Necesita las migraciones 0015 a 0020, sus privilegios y la limpieza con las tablas nuevas. Los
+ * ingreso al arrancar. Necesita las migraciones 0015 a 0021, sus privilegios y la limpieza con las tablas nuevas. Los
  * datos son inventados.
  */
 import { spawnSync } from "node:child_process";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { altaAdminEnTransaccion } from "@/comandos/cuenta/alta-admin";
+import { AVISO_DE_ASCENSO } from "@/comandos/despacho";
 import { comprobarIngresoAlArrancar } from "@/db/arranque";
 import { conMigrador } from "@/db/migrador";
 import { conectar, urlDe } from "./apoyo/conexiones";
@@ -92,7 +93,9 @@ describe("cuenta:alta-admin", () => {
 
   test("asciende a un usuario activo sin crear otro", async () => {
     const id = await crearPersona(PERSONA);
-    expect(altaAdmin(PERSONA)).toBe(id);
+    const r = correr(["alta-admin", "--correo", PERSONA]);
+    expect([r.status, r.stderr]).toEqual([0, `${AVISO_DE_ASCENSO}\n`]);
+    expect(JSON.parse(r.stdout)).toEqual({ usuarioId: id, llavesRevocadas: 0 });
     expect(await administradores()).toEqual([{ id }]);
   });
 

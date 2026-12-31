@@ -3,7 +3,11 @@
  * los cambios de administradores.
  */
 import type { Transaccion } from "@/db/con-cliente";
+import { ponerPlazoDeCandado, traduciendoOcupado } from "../candado";
 import { ErrorComando } from "../errores";
+import { exigirMigrador } from "../exigir-migrador";
+
+export const SIN_CUENTA = "No hay una cuenta con ese correo: no se cambió nada.";
 
 /**
  * Hasta el fin de la transacción, nadie más agrega un administrador: ni otro comando de cuenta ni `cliente:alta`. Así
@@ -20,4 +24,21 @@ export async function exigirOperador(tx: Transaccion, correo: string): Promise<s
     WHERE u.correo = ${correo} AND u.estado = 'activo' FOR SHARE OF u`;
   if (!operador) throw new ErrorComando("El --operador tiene que ser un administrador de IDC activo.");
   return operador.id;
+}
+
+/**
+ * El turno de un comando de cuenta: rol, plazo, candado de administradores y operador (ya normalizado), en ese orden.
+ * Si algo está ocupado, el aviso es el de las cuentas.
+ */
+export async function enTurnoDeCuentas<T>(
+  tx: Transaccion,
+  operador: string,
+  trabajo: (actorId: string) => Promise<T>,
+): Promise<T> {
+  return traduciendoOcupado(async () => {
+    await exigirMigrador(tx);
+    await ponerPlazoDeCandado(tx);
+    await bloquearAdministradores(tx);
+    return trabajo(await exigirOperador(tx, operador));
+  });
 }
