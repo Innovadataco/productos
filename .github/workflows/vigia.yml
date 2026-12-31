@@ -16,6 +16,7 @@
 #    sus jobs comparten su condición, así que un job saltado es un error.
 #  - La app instala solo desde el lockfile (`npm ci`).
 #  - `app-010` levanta un PostgreSQL 16 de pruebas, propio del job y con datos inventados.
+#  - `e2e-010` corre las pruebas de navegador en Chromium, con la vitrina (datos inventados) y sin base.
 #  - Cliente de Prisma y pruebas de integración van condicionados con
 #    `scripts/ci/si-hay-prisma.sh`: sin `prisma/` se omiten; con `prisma/`, el script de npm
 #    es obligatorio. Su prueba corre en `candado-datos-reales-010` (en CI, solo ahí).
@@ -120,11 +121,41 @@ jobs:
       - name: Build
         run: npm run build
 
+  # Pruebas de navegador (Playwright) contra `next dev`, con la vitrina encendida y sin base.
+  e2e-010:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'work/vigia-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 010-2026-VIGIA-SOCIAL
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: 010-2026-VIGIA-SOCIAL/.nvmrc
+          cache: npm
+          cache-dependency-path: 010-2026-VIGIA-SOCIAL/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Cliente de Prisma
+        run: bash scripts/ci/si-hay-prisma.sh db:generate
+      - name: Navegador (solo Chromium)
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Pruebas de navegador
+        env:
+          VIGIA_VITRINA: "1"
+        run: npm run test:e2e
+
   # Compuerta (check obligatorio). Solo evalúa en push o en PR de ramas work/vigia-*;
   # en el resto se salta y reporta «skipped».
   vigia-gate:
     if: always() && (github.event_name == 'push' || startsWith(github.head_ref, 'work/vigia-'))
-    needs: [candado-datos-reales-010, app-010]
+    needs: [candado-datos-reales-010, app-010, e2e-010]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
