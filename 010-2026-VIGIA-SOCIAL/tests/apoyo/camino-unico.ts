@@ -22,23 +22,30 @@ export const CARPETAS_DE_CON_CLIENTE_DE_AGENTE: readonly string[] = ["src/agente
 export const AUTORIZADOS_A_FIJAR_VARIABLES: readonly string[] = ["src/db/con-cliente.ts"];
 /** Lo de esta carpeta solo lo importa ella misma: así la web no usa una envoltura del agente. */
 export const CARPETA_DEL_AGENTE = "src/agente/";
-/** Quién importa `abrir-sesion`. Vacía a propósito: el 1b agrega el único autorizado. */
-export const AUTORIZADOS_DE_ABRIR_SESION: readonly string[] = [];
+/** Los únicos que importan la puerta a las funciones de ingreso. */
+export const AUTORIZADOS_DE_INGRESO: readonly string[] = [
+  "src/acceso/registro.ts",
+  "src/acceso/entrada.ts",
+  "src/acceso/fallos.ts",
+];
 
 /** Los únicos que importan el cliente de Prisma del proceso: con `baseDe` se llega a cualquier rol. */
 export const AUTORIZADOS_DE_PRISMA: readonly string[] = [
-  "src/db/abrir-sesion.ts",
   "src/db/arranque.ts",
+  "src/db/clientes-de-sesion.ts",
   "src/db/con-cliente.ts",
+  "src/db/ingreso.ts",
   "src/db/sesion.ts",
 ];
-/** Los únicos que nombran la función que abre sesiones. */
-export const AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR: readonly string[] = ["src/db/abrir-sesion.ts"];
+/** Nadie: desde el 1b la función que abre sesiones es interna de la base. */
+export const AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR: readonly string[] = [];
+/** Los únicos que nombran las funciones de ingreso. */
+export const AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO: readonly string[] = ["src/db/ingreso.ts"];
 /** Los únicos que nombran el rol que la puede ejecutar: quien lo usa y quien define los roles. */
-export const AUTORIZADOS_DE_NOMBRAR_EL_INGRESO: readonly string[] = ["src/db/abrir-sesion.ts", "src/db/comprobar-rol.ts"];
+export const AUTORIZADOS_DE_NOMBRAR_EL_INGRESO: readonly string[] = ["src/db/ingreso.ts", "src/db/comprobar-rol.ts"];
 const RAIZ_ANALIZADA = "src/";
 const ENVOLTURA = "src/db/con-cliente";
-const ABRIR_SESION = "src/db/abrir-sesion";
+const INGRESO = "src/db/ingreso";
 const PRISMA = "src/db/prisma";
 const EXTENSION = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?"?app"?\s*\./i];
@@ -46,12 +53,17 @@ const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /\bSET\s+(?:(?:
 /** Lo que no se reexporta ni se vuelve a sacar: las dos puertas a los datos y el cliente de Prisma. */
 const NO_SE_VUELVE_A_SACAR: readonly string[] = ["conCliente", "conClienteDeAgente", "baseDe"];
 
-/** Textos que en la base abren una sesión, y los únicos archivos que pueden escribirlos. */
+/** Textos que en la base abren una sesión o llevan a abrirla, y los únicos archivos que pueden escribirlos. */
 const TEXTOS_RESERVADOS = [
   {
     patron: /vs010_sesion_abrir/i,
     autorizados: AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR,
     motivo: "nombra vs010_sesion_abrir fuera de quien abre la sesión",
+  },
+  {
+    patron: /vs010_(?:enlace_mirar|registro_completar|llave_leer|entrada_completar|intento_anotar|cuenta_purgar)/i,
+    autorizados: AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO,
+    motivo: "nombra una función de ingreso fuera de db/ingreso",
   },
   {
     patron: /vs010_ingreso/i,
@@ -156,8 +168,9 @@ function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): 
   if (modulo === null) return ["el módulo que se carga no es una cadena fija: no se puede comprobar"];
   const apunta = destino(ruta, modulo);
   if (apunta !== null && entraAlAgente(ruta, apunta)) return [`importa de ${CARPETA_DEL_AGENTE} desde fuera`];
-  if (apunta === ABRIR_SESION) {
-    return AUTORIZADOS_DE_ABRIR_SESION.includes(ruta) ? [] : ["importa abrir-sesion sin estar autorizado"];
+  if (apunta === INGRESO) {
+    if (!AUTORIZADOS_DE_INGRESO.includes(ruta)) return ["importa db/ingreso sin estar autorizado"];
+    return reexporta ? ["reexporta db/ingreso"] : [];
   }
   if (apunta === PRISMA) return motivosDePrisma(ruta, nombres, reexporta);
   if (apunta !== ENVOLTURA) return [];

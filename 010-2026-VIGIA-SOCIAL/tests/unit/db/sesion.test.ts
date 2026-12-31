@@ -1,10 +1,9 @@
 /**
- * La sesión en TypeScript (abrir, validar, elegir cliente y cerrar), con una base falsa. Las funciones SQL viven en la
+ * La sesión en TypeScript (validar, elegir cliente y cerrar), con una base falsa. Las funciones SQL viven en la
  * migración; aquí se prueba qué se les manda y qué se hace con lo que responden.
  */
 import { createHash } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
-import { abrirSesion } from "@/db/abrir-sesion";
 import { cerrarSesion, elegirCliente, EleccionRechazada, RespuestaDeSesionInesperada, validarSesion } from "@/db/sesion";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
 
@@ -12,7 +11,6 @@ const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digit
 const USUARIO = uuidDe("f");
 const CLIENTE = uuidDe("c");
 const VENCE = new Date("2030-01-01T08:00:00Z");
-const DURACION = { vidaMin: 480, inactividadMin: 30 };
 const VIVA = { motivo: null, usuario: USUARIO, cliente: CLIENTE, vence: VENCE };
 const INACTIVA = { motivo: "inactividad", usuario: null, cliente: null, vence: null };
 
@@ -44,48 +42,6 @@ const volcado = (error: unknown) => {
   const e = error as Error;
   return `${e.message} ${e.stack} ${String(e.cause)} ${JSON.stringify(e)}`;
 };
-
-describe("abrirSesion", () => {
-  test("manda la huella y la duración, nunca el token, y devuelve el token y el vencimiento", async () => {
-    const { db, llamadas } = baseCon([{ vence: VENCE }]);
-
-    const sesion = await abrirSesion(USUARIO, DURACION, db);
-
-    expect(sesion).toEqual({ token: expect.any(String), venceEn: VENCE });
-    expect(huellaDeToken(sesion.token)).not.toBeNull();
-    expect(llamadas).toEqual([
-      {
-        sql: expect.stringContaining("public.vs010_sesion_abrir(?::uuid, ?::bytea, ?::integer, ?::integer)"),
-        valores: [USUARIO, huella(sesion.token), 480, 30],
-      },
-    ]);
-  });
-
-  test("cada sesión trae un token distinto", async () => {
-    const { db } = baseCon([{ vence: VENCE }]);
-
-    const [a, b] = await Promise.all([abrirSesion(USUARIO, DURACION, db), abrirSesion(USUARIO, DURACION, db)]);
-
-    expect(a.token).not.toBe(b.token);
-  });
-
-  test("un id de usuario que no es uuid no llega a la base", async () => {
-    const { db, $queryRaw } = baseCon([{ vence: VENCE }]);
-
-    await expect(abrirSesion("nadie", DURACION, db)).rejects.toThrow(/usuario no es un uuid/);
-
-    expect($queryRaw).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    ["sin filas", []],
-    ["con dos filas", [{ vence: VENCE }, { vence: VENCE }]],
-    ["sin vencimiento", [{ vence: null }]],
-    ["con un vencimiento que es texto", [{ vence: "mañana" }]],
-  ])("falla cerrado ante una respuesta %s", async (_caso, filas) => {
-    await expect(abrirSesion(USUARIO, DURACION, baseCon(filas).db)).rejects.toBeInstanceOf(RespuestaDeSesionInesperada);
-  });
-});
 
 describe("validarSesion", () => {
   test("viva: usuario, cliente y vencimiento, preguntando por la huella y no por el token", async () => {

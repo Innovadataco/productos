@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
   AUTORIZADOS_A_FIJAR_VARIABLES,
-  AUTORIZADOS_DE_ABRIR_SESION,
+  AUTORIZADOS_DE_INGRESO,
+  AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO,
   AUTORIZADOS_DE_CON_CLIENTE,
   AUTORIZADOS_DE_NOMBRAR_EL_INGRESO,
   AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR,
@@ -28,7 +29,8 @@ const MODULO_ENTERO = /módulo completo de con-cliente/;
 const REEXPORTA = /reexporta/;
 const NO_FIJO = /no es una cadena fija/;
 const VARIABLES = /variables de la base/;
-const ABRIR = /abrir-sesion/;
+const PUERTA = /importa db\/ingreso sin estar autorizado/;
+const FUNCIONES = /nombra una función de ingreso/;
 const DEL_AGENTE = /importa de src\/agente\//;
 const PRISMA = /db\/prisma solo lo importa/;
 const PRISMA_ENTERO = /módulo completo de db\/prisma/;
@@ -128,18 +130,40 @@ describe("quién fija las variables de la base", () => {
   });
 });
 
-describe("quién importa abrir-sesion", () => {
+describe("quién importa db/ingreso", () => {
   test.each<Caso>([
-    ["con nombre", "src/app/x.ts", 'import { abrirSesion } from "@/db/abrir-sesion";', ABRIR],
-    ["desde src/db", "src/db/con-sesion.ts", 'import { abrirSesion } from "./abrir-sesion.js";', ABRIR],
-    ["solo por su efecto", "src/app/x.ts", 'import "@/db/abrir-sesion";', ABRIR],
-    ["reexportado", "src/db/indice.ts", 'export * from "./abrir-sesion";', ABRIR],
-    ["con import()", "src/app/x.ts", 'const m = await import("../db/abrir-sesion");', ABRIR],
-    ["con require()", "src/app/x.js", 'const m = require("@/db/abrir-sesion");', ABRIR],
+    ["con nombre", "src/app/x.ts", 'import { leerLlave } from "@/db/ingreso";', PUERTA],
+    ["desde otro de acceso", "src/acceso/sesion.ts", 'import { leerLlave } from "@/db/ingreso";', PUERTA],
+    ["desde src/db", "src/db/con-sesion.ts", 'import { leerLlave } from "./ingreso.js";', PUERTA],
+    ["solo por su efecto", "src/app/x.ts", 'import "@/db/ingreso";', PUERTA],
+    ["reexportado", "src/db/indice.ts", 'export * from "./ingreso";', PUERTA],
+    ["con import()", "src/app/x.ts", 'const m = await import("../db/ingreso");', PUERTA],
+    ["con require()", "src/app/x.js", 'const m = require("@/db/ingreso");', PUERTA],
+    ["reexportado por un autorizado", "src/acceso/entrada.ts", 'export { leerLlave } from "@/db/ingreso";', REEXPORTA],
   ])("ve %s", exigirUnProblema);
 
+  test.each(["src/acceso/registro.ts", "src/acceso/entrada.ts", "src/acceso/fallos.ts"])("admite a %s", (ruta) => {
+    expect(revisar(ruta, 'import { leerLlave } from "@/db/ingreso";')).toEqual([]);
+  });
+
   test("admite solo el tipo", () => {
-    expect(revisar("src/app/x.ts", 'import type { Sesion } from "@/db/abrir-sesion";')).toEqual([]);
+    expect(revisar("src/app/x.ts", 'import type { Desenlace } from "@/db/ingreso";')).toEqual([]);
+  });
+});
+
+describe("quién nombra las funciones de ingreso", () => {
+  test.each([
+    "vs010_enlace_mirar",
+    "vs010_registro_completar",
+    "vs010_llave_leer",
+    "vs010_entrada_completar",
+    "vs010_intento_anotar",
+    "vs010_cuenta_purgar",
+  ])("%s solo en db/ingreso", (funcion) => {
+    const contenido = `await db.$queryRaw\`SELECT * FROM public.${funcion}(\${a})\`;`;
+    exigirUnProblema("", "src/db/sesion.ts", contenido, FUNCIONES);
+    exigirUnProblema("", "src/app/x.ts", `const s = "${funcion.toUpperCase()}";`, FUNCIONES);
+    expect(revisar("src/db/ingreso.ts", contenido)).toEqual([]);
   });
 });
 
@@ -195,6 +219,7 @@ describe("quién importa el cliente de Prisma", () => {
 
 describe("quién nombra la apertura de sesión y el rol de ingreso", () => {
   test.each<Caso>([
+    ["la función en la puerta de ingreso", "src/db/ingreso.ts", 'const s = "vs010_sesion_abrir";', SESION_ABRIR],
     ["la función en una cadena", "src/db/sesion.ts", 'const s = "SELECT vs010_sesion_abrir($1)";', SESION_ABRIR],
     ["la función en mayúsculas", "src/app/x.ts", "const s = 'public.VS010_SESION_ABRIR';", SESION_ABRIR],
     ["la función en una plantilla etiquetada", "src/db/otro.ts", "await db.$queryRaw`SELECT public.vs010_sesion_abrir(${a})`;", SESION_ABRIR],
@@ -203,8 +228,7 @@ describe("quién nombra la apertura de sesión y el rol de ingreso", () => {
   ])("ve %s", exigirUnProblema);
 
   test.each([
-    ["la función donde se abre", "src/db/abrir-sesion.ts", "await base.$queryRaw`SELECT public.vs010_sesion_abrir(${a})`;"],
-    ["el rol donde se abre", "src/db/abrir-sesion.ts", 'const r = "vs010_ingreso";'],
+    ["el rol en la puerta de ingreso", "src/db/ingreso.ts", 'const r = "vs010_ingreso";'],
     ["el rol donde se define", "src/db/comprobar-rol.ts", 'export type R = "vs010_app" | "vs010_ingreso";'],
     ["un comentario", "src/app/x.ts", "// vs010_ingreso llama vs010_sesion_abrir\nexport const a = 1;"],
   ])("admite %s", (_caso, ruta, contenido) => {
@@ -214,17 +238,19 @@ describe("quién nombra la apertura de sesión y el rol de ingreso", () => {
 
 test("las listas de autorizados son las acordadas", () => {
   expect(AUTORIZADOS_DE_PRISMA).toEqual([
-    "src/db/abrir-sesion.ts",
     "src/db/arranque.ts",
+    "src/db/clientes-de-sesion.ts",
     "src/db/con-cliente.ts",
+    "src/db/ingreso.ts",
     "src/db/sesion.ts",
   ]);
-  expect(AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR).toEqual(["src/db/abrir-sesion.ts"]);
-  expect(AUTORIZADOS_DE_NOMBRAR_EL_INGRESO).toEqual(["src/db/abrir-sesion.ts", "src/db/comprobar-rol.ts"]);
+  expect(AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR).toEqual([]);
+  expect(AUTORIZADOS_DE_NOMBRAR_EL_INGRESO).toEqual(["src/db/ingreso.ts", "src/db/comprobar-rol.ts"]);
   expect(AUTORIZADOS_DE_CON_CLIENTE).toEqual(["src/db/con-sesion.ts"]);
   expect(CARPETAS_DE_CON_CLIENTE_DE_AGENTE).toEqual(["src/agente/"]);
   expect(AUTORIZADOS_A_FIJAR_VARIABLES).toEqual(["src/db/con-cliente.ts"]);
-  expect(AUTORIZADOS_DE_ABRIR_SESION).toEqual([]);
+  expect(AUTORIZADOS_DE_INGRESO).toEqual(["src/acceso/registro.ts", "src/acceso/entrada.ts", "src/acceso/fallos.ts"]);
+  expect(AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO).toEqual(["src/db/ingreso.ts"]);
 });
 
 test("informa la línea de cada problema, en todos los archivos", () => {

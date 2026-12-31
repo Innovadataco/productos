@@ -1,5 +1,6 @@
 import "server-only";
 import { leerEntorno } from "@/config/entorno";
+import { anotarIntento } from "@/db/ingreso";
 import { crearRegistro, type Registro } from "@/registro/log";
 import type { MotivoDeRechazo } from "./webauthn";
 
@@ -7,8 +8,8 @@ import type { MotivoDeRechazo } from "./webauthn";
  * Fallos de acceso (§3.2 y §1.6): al registro solo van la operación y un motivo de lista cerrada, una línea por minuto
  * y motivo. Nunca el pedido, el reto, la llave ni el mensaje de un error. No bloquea nada.
  *
- * Anotar en la base el fallo de una llave o un enlace conocidos es de T9: aquí se recibe como `anotar`, y mientras no
- * se entregue, solo queda la línea.
+ * El fallo de una llave o un enlace que la base ya dijo que existe se anota además en ella: quien llama los entrega
+ * como `conocido` solo entonces. Un fallo anónimo deja solo la línea.
  */
 export type Motivo =
   | MotivoDeRechazo
@@ -80,6 +81,13 @@ export function crearRegistroDeFallos({ registro, ahora = () => performance.now(
   };
 }
 
+const anotar: Anotar = async ({ operacion, motivo }, conocido) => {
+  const desenlace = await anotarIntento(operacion, motivo, conocido);
+  // Lanzar deja la línea de «base»; la respuesta del intento no cambia.
+  if (desenlace.estado !== "hecho") throw new Error("no se anotó el intento");
+};
+
 export const registrarFallo = crearRegistroDeFallos({
   registro: crearRegistro({ nivel: leerEntorno(process.env).nivelLog }),
+  anotar,
 });

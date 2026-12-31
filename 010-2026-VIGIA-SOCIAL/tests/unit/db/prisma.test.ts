@@ -172,13 +172,22 @@ describe("baseDe", () => {
   });
 });
 
+test("las de ingreso piden vs010_ingreso", async () => {
+  respuestas = ["vs010_app"];
+  const { leerLlave } = await import("@/db/ingreso");
+
+  await expect(leerLlave(Buffer.alloc(32), "vigia.example")).resolves.toEqual({
+    estado: "fallo",
+    motivo: expect.stringContaining("se esperaba el rol vs010_ingreso "),
+  });
+});
+
 /** Sin base inyectada, cada función pide la de su rol: la base falsa contesta otro y el error lo nombra. */
 describe("el rol que pide cada función de sesión", () => {
   const TOKEN = Buffer.alloc(32).toString("base64url");
-  const DURACION = { vidaMin: 480, inactividadMin: 30 };
 
   test.each([
-    ["abrirSesion", "vs010_ingreso", async () => (await import("@/db/abrir-sesion")).abrirSesion(uuidDe("f"), DURACION)],
+    ["clientesDeToken", "vs010_app", async () => (await import("@/db/clientes-de-sesion")).clientesDeToken(TOKEN)],
     ["validarSesion", "vs010_app", async () => (await import("@/db/sesion")).validarSesion(TOKEN)],
     ["elegirCliente", "vs010_app", async () => (await import("@/db/sesion")).elegirCliente(TOKEN, uuidDe("c"))],
     ["cerrarSesion", "vs010_app", async () => (await import("@/db/sesion")).cerrarSesion(TOKEN)],
