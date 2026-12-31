@@ -10,6 +10,7 @@ import { hayAviso, rachaAlIntentar } from "./estado-extras";
 import { conRenovacion, crearLector, type DepsFuente } from "./leer-fuente";
 import { relecturasQueTocan, type SituacionRelectura } from "./relectura";
 import { sinFrenar } from "./sin-frenar";
+import { vigilarVacias } from "./vacia-dudosa";
 import type { Relectura } from "./tipos";
 import { DIA_MS, diaUtc, HORA_MS } from "./ventana";
 
@@ -45,9 +46,10 @@ async function leerPaginas(d: DepsFuente, r: Relectura, contador: ContadorGasto)
   let leido: Leido = { fin: "sigue", masVieja: null };
   let cursor: string | undefined;
   let quedan = r.tipo === "hora" ? r.topePaginas : 1;
+  const vacias = vigilarVacias(contador);
   await conRenovacion(d.sesion, async () => {
     const { id } = d.sesion.vigente().cuenta;
-    const paginas = publicacionesPropias(crearLector(d, contador, { intentos: 1 }), id, {
+    const paginas = publicacionesPropias(crearLector(d, vacias.contador, { intentos: 1 }), id, {
       desdeFecha: r.desdeFecha,
       ...(r.tipo === "hora" ? { hastaFecha: r.hastaFecha } : {}),
       porPagina: r.porPagina,
@@ -56,6 +58,7 @@ async function leerPaginas(d: DepsFuente, r: Relectura, contador: ContadorGasto)
       senal: d.x.senal,
     });
     for await (const pagina of paginas) {
+      vacias.exigirEntendida(pagina);
       const cifras = cifrasPropias(pagina.publicaciones, id, d.ahora());
       await d.almacen.guardarRelectura(d.turnoId, { cifras });
       leido = { fin: pagina.fin, masVieja: masViejaDe(leido.masVieja, pagina) };

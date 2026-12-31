@@ -28,6 +28,7 @@ import {
   trasPagina,
 } from "./recorrido";
 import type { AjustesRecorrido, EstadoFuente, Fuente, Recorrido } from "./tipos";
+import { vigilarVacias } from "./vacia-dudosa";
 
 export interface ConexionX {
   readonly dependencias: DependenciasX;
@@ -148,8 +149,10 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
   const topePaginas = estado.vueltas > 0 ? paginasParaTerminar(estado, recorrido, a) : undefined;
   // Lo que se lanza por una página ya guardada no es por no haberla entendido.
   let guardada = false;
+  const vacias = vigilarVacias(contador);
   try {
-    for await (const pagina of pedir(d, { fuente, recorrido, modo, contador, topePaginas })) {
+    for await (const pagina of pedir(d, { fuente, recorrido, modo, contador: vacias.contador, topePaginas })) {
+      vacias.exigirEntendida(pagina);
       const ahora = d.ahora();
       const resumen = resumirPagina(pagina, fuente, ahora, a);
       estado = trasPagina(estado, resumen, a, modo);
