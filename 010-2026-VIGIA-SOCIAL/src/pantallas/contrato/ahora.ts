@@ -49,7 +49,8 @@ export interface MensajeAgente {
    * Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). Dice «subieron» solo si los
    * 60 minutos anteriores tuvieron menos cuentas en contra, y nombra las de gravedad alta de hoy, con su hora, aunque
    * ya no sean de la última hora. La frase de alerta cuenta cuentas y `enContra` cuenta menciones: cada texto nombra su
-   * unidad. Si la lectura no está al día, empieza por «Hasta las …» y no dice «subieron».
+   * unidad. Si la lectura no está al día, empieza por «Hasta las …» y no dice «subieron». La alerta con una lectura a
+   * medias dice primero las cuentas y después «Desde las … tengo solo una parte».
    */
   readonly texto: string;
   readonly nivel: NivelAhora | null;

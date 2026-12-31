@@ -16,6 +16,9 @@ const ROLES = {
   migrador: ["vs010_migrador", "VIGIA_CLAVE_MIGRADOR", "desarrollo-vs010-migrador"],
 } as const;
 
+/** El dueño de la base de pruebas, con su clave pública de desarrollo: siembra y atrasa horas. */
+export const URL_DEL_DUENO = `postgresql://vigia_dev:vigia_dev@${BASE}`;
+
 export function urlDeRol(nombre: keyof typeof ROLES): string {
   const [rol, variable, omision] = ROLES[nombre];
   return `postgresql://${rol}:${encodeURIComponent(process.env[variable] || omision)}@${BASE}`;
@@ -27,6 +30,8 @@ export function entornoDelServidor(): Record<string, string> {
     VIGIA_RP_ID: RP_ID,
     VIGIA_ORIGEN: ORIGEN,
     DATABASE_URL: `${urlDeRol("app")}&connection_limit=8`,
+    /** Sin él, «Ahora» dice que falta configurar el cobro de X. */
+    VIGIA_CICLO_X_DIA: "1",
     VIGIA_URL_INGRESO: `${urlDeRol("ingreso")}&connection_limit=8`,
   };
 }

@@ -16,9 +16,10 @@ const sucia: CargaAhora = {
   datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, texto: SUCIO, opciones: [{ id: "tema:agua", texto: SUCIO }] } },
 };
 
+let lineas: string[];
 beforeEach(() => {
   ponerEntorno();
-  capturarRegistro();
+  lineas = capturarRegistro();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -70,8 +71,14 @@ describe("conToken", () => {
     expect((await conToken(cookie(), () => Promise.reject(error))).status).toBe(401);
   });
 
-  test("otra falla es 503 y su mensaje no sale", async () => {
-    const r = await conToken(cookie(), () => Promise.reject(new Error("clave=secreta")));
+  test("otra falla es 503 y su mensaje no sale: el registro dice «ahora» y nada de la persona", async () => {
+    const token = nuevoToken();
+    const r = await conToken(`${COOKIE_DE_SESION}=${token}`, () => Promise.reject(new Error(`clave=secreta ${SUCIO}`)));
+    const averias = lineas.filter((linea) => linea.includes("acceso: avería"));
+
+    expect(averias).toHaveLength(1);
+    expect(JSON.parse(averias[0]!)).toMatchObject({ lugar: "ahora" });
+    expect(averias[0]).not.toMatch(new RegExp(`secreta|corte|agua|${token}`));
 
     expect([r.status, await r.json()]).toEqual([503, { estado: "no_disponible" }]);
   });

@@ -65,7 +65,7 @@ export async function conToken(cookies: string | null, trabajo: (token: string) 
     return await trabajo(token);
   } catch (error) {
     if (error instanceof SesionInvalida || error instanceof SesionSinCliente) return sinSesion();
-    registrarAveria("sesion", motivoMostrable(error));
+    registrarAveria("ahora", motivoMostrable(error));
     return rechazar(NO_DISPONIBLE);
   }
 }
