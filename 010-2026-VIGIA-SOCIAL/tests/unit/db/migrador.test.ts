@@ -8,7 +8,7 @@ const URL_INVENTADA = "postgresql://vs010_migrador:clave-inventada@localhost/vig
 function clienteFalso() {
   const tx = {};
   const db = {
-    $transaction: vi.fn(async (fn: (t: object) => Promise<unknown>) => fn(tx)),
+    $transaction: vi.fn(async (fn: (t: object) => Promise<unknown>, _opciones?: object) => fn(tx)),
     $disconnect: vi.fn(async () => {}),
   };
   const crear = vi.fn((_url: string) => db as never);
@@ -24,6 +24,13 @@ describe("conMigrador", () => {
     expect(await conMigrador(async (recibida) => (recibida === (tx as never) ? "hecho" : "otra"), crear)).toBe("hecho");
     expect(crear).toHaveBeenCalledWith(URL_INVENTADA);
     expect(db.$disconnect).toHaveBeenCalledOnce();
+  });
+
+  test("la transacción dura más que tres esperas de candado seguidas", async () => {
+    vi.stubEnv("VIGIA_URL_MIGRADOR", URL_INVENTADA);
+    const { db, crear } = clienteFalso();
+    await conMigrador(async () => "hecho", crear);
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 15_000 });
   });
 
   test("desconecta también si falla", async () => {
