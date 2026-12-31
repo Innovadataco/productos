@@ -131,6 +131,7 @@ export const NOMBRES_CASO = [
   "pausa",
   "pausa-por-gasto",
   "atrasada",
+  "desconectada",
   "primera-lectura",
   "respuesta",
 ] as const;
@@ -145,7 +146,8 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
       nivel: "alerta",
       opciones: [TEMA_AGUA, HORA_PICO],
     },
-    horas: dia("10:10", { 9: [24, 19], 10: [19, 17] }, { alerta: [9, 10] }),
+    // A las 10:10, los últimos 60 minutos son casi todos del tramo de las 9: el de las 10 va en calma.
+    horas: dia("10:10", { 9: [30, 22], 10: [4, 3] }, { alerta: [9] }),
   }),
   "gravedad-alta": listo({
     mensaje: {
@@ -167,7 +169,7 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
       nivel: "calma",
       opciones: [HORA_PICO, PENDIENTES],
     },
-    horas: dia("14:55", { 11: [4, 0], 14: [5, 0, 2] }),
+    horas: dia("15:20", { 11: [4, 0], 14: [3, 0, 2], 15: [3, 0] }),
     pendientes: { sinAnalizar: { cantidad: 2, desde: momento("14:50"), motivo: "en_cola" } },
   }),
   "sin-analizar-sin-nivel": listo({
@@ -177,7 +179,7 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
       nivel: null,
       opciones: [HORA_PICO, PENDIENTES],
     },
-    horas: dia("9:55", { 8: [2, 0], 9: [16, 0, 14] }, { sinNivel: [9] }),
+    horas: dia("9:55", { 8: [2, 0], 9: [15, 0, 14] }, { sinNivel: [9] }),
     pendientes: { sinAnalizar: { cantidad: 14, desde: momento("9:40"), motivo: "en_cola" } },
   }),
   "por-revisar": listo({
@@ -234,6 +236,16 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
     },
     horas: dia("14:30", { 10: [4, 0], 12: [2, 0] }, { sinNivel: [13, 14] }),
     lectura: { tipo: "atrasada", ultima: momento("13:10") },
+  }),
+  desconectada: listo({
+    mensaje: {
+      id: "m-desconectada",
+      texto: "Hasta las 14:25 iban 9 menciones hoy, 2 en contra.",
+      nivel: null,
+      opciones: [HORA_PICO],
+    },
+    horas: dia("16:00", { 9: [5, 1], 14: [4, 1] }, { sinNivel: [14, 15, 16] }),
+    lectura: { tipo: "sin_conectar", ultima: momento("14:25") },
   }),
   "primera-lectura": { tipo: "sin_datos", lectura: { tipo: "primera_lectura" } },
   respuesta: {

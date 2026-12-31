@@ -7,6 +7,9 @@
  * La decide el código del servidor. La pantalla no la calcula ni la cambia. Donde un nivel es `null`, es «no puedo
  * decirlo»: «calma» solo si la lectura está al día y no habría alerta aunque todo lo que falta por analizar o revisar
  * fuera en contra; «alerta» siempre que lo ya analizado alcance, aunque haya pausa.
+ *
+ * «En la última hora» son los últimos 60 minutos, no el tramo de reloj: vale para el nivel, la frase y «subieron». Con
+ * otra ventana, la frase dice la duración real.
  */
 export type NivelAhora = "calma" | "alerta";
 
@@ -20,6 +23,7 @@ export interface TramoHora {
   /** Solo las analizadas en contra. */
   readonly enContra: number;
   readonly sinAnalizar: number;
+  /** El de este tramo de reloj. En el último puede no coincidir con el del mensaje: manda el del mensaje. */
   readonly nivel: NivelAhora | null;
 }
 
@@ -40,16 +44,17 @@ export interface MensajeAgente {
   /** Cambia con cada mensaje. */
   readonly id: string;
   /**
-   * Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). Dice «subieron» solo si la
-   * hora anterior tuvo menos cuentas en contra, y nombra las de gravedad alta de hoy, con su hora, aunque ya no sean
-   * de la última hora.
+   * Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). Dice «subieron» solo si los
+   * 60 minutos anteriores tuvieron menos cuentas en contra, y nombra las de gravedad alta de hoy, con su hora, aunque
+   * ya no sean de la última hora. La frase de alerta cuenta cuentas y `enContra` cuenta menciones: cada texto nombra su
+   * unidad.
    */
   readonly texto: string;
   readonly nivel: NivelAhora | null;
   readonly opciones: OpcionesAgente;
 }
 
-/** De la medianoche del cliente a «ahora», con ceros donde no hubo nada. Las usa el PR 8. */
+/** Por tramo de reloj, como hora-pico: de la medianoche del cliente a «ahora», con ceros donde no hubo nada. PR 8. */
 export type HorasDelDia = readonly [TramoHora, ...TramoHora[]];
 
 /** `iso` para la máquina; `etiqueta` ya escrita en la zona del cliente, p. ej. «10:50» o «ayer, 22:15». */
@@ -121,7 +126,10 @@ export interface RespuestaAhora {
 /** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */
 export type EstadoAhora =
   | { readonly tipo: "cargando"; readonly datos?: DatosAhora }
-  /** «Nunca he leído nada». Si ya hubo lectura y hoy no llegó ninguna mención, es `listo` y la frase lo dice. */
+  /**
+   * Solo «nunca he leído nada». Si ya hubo lectura es `listo`, aunque hoy no haya llegado nada; con `sin_conectar` y
+   * `ultima`, además, con nivel `null`.
+   */
   | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora }
   | { readonly tipo: "listo"; readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }

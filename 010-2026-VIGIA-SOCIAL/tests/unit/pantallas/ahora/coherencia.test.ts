@@ -40,9 +40,13 @@ function problemas(estado: EstadoAhora): string[] {
   const primeraQueFalta = horas.findIndex((hora) => hora.sinAnalizar > 0);
   const desde = pendientes.sinAnalizar?.desde.etiqueta.split(":")[0];
   const reglas: readonly (readonly [boolean, string])[] = [
-    [lectura.tipo === "sin_conectar" || lectura.tipo === "primera_lectura", "con datos sin haber leído"],
-    [lectura.tipo !== "al_dia" && (mensaje.nivel === "calma" || ultimo(d).nivel === "calma"), "calma sin estar al día"],
-    [ultimo(d).nivel !== mensaje.nivel, "la última hora y el mensaje difieren de nivel"],
+    [
+      lectura.tipo === "primera_lectura" || (lectura.tipo === "sin_conectar" && lectura.ultima === null),
+      "con datos sin haber leído",
+    ],
+    // El nivel del último tramo de reloj puede no ser el de los últimos 60 minutos: manda el del mensaje.
+    [lectura.tipo !== "al_dia" && mensaje.nivel === "calma", "calma sin estar al día"],
+    [lectura.tipo === "sin_conectar" && mensaje.nivel !== null, "desconectada con nivel"],
     [lectura.tipo === "al_dia" && lectura.ultima.etiqueta !== ultimo(d).etiqueta, "la última hora no es «ahora»"],
     [
       horas.some((h, i) => h.id !== `h-${i}` || (i < horas.length - 1 ? h.etiqueta !== `${i}:00` : !h.etiqueta.startsWith(`${i}:`))),
@@ -73,7 +77,7 @@ test.each<[string, EstadoAhora]>([
   ["con datos sin haber leído", en({ ...calma, lectura: { tipo: "primera_lectura" } })],
   ["calma sin estar al día", en({ ...calma, lectura: { tipo: "atrasada", ultima: hora } })],
   ["calma sin estar al día", en({ ...calma, lectura: { tipo: "en_pausa", motivo: "x_no_responde", ultima: hora, hasta: null } })],
-  ["la última hora y el mensaje difieren de nivel", en(conUltimo({ nivel: "alerta" }))],
+  ["desconectada con nivel", en({ ...DATOS_ALERTA, lectura: { tipo: "sin_conectar", ultima: hora } })],
   ["la última hora no es «ahora»", en(conUltimo({ etiqueta: "15:59" }))],
   ["las horas no van seguidas desde la medianoche", en(conUltimo({ id: "h-99" }))],
   ["una hora cuenta más de lo que recibió", en(conUltimo({ enContra: 99 }))],
@@ -82,63 +86,155 @@ test.each<[string, EstadoAhora]>([
   expect(problemas(estado)).toContain(motivo);
 });
 
-/** Las cifras de cada frase, en el orden en que salen, calculadas de las horas y los pendientes. Sin las horas del reloj. */
-const CIFRAS: Readonly<Record<Nombre, (d: DatosAhora) => readonly number[]>> = {
-  calma: (d) => [ultimo(d).menciones],
-  alerta: (d) => [ultimo(d).enContra],
-  pensando: (d) => [ultimo(d).enContra],
+test("el mensaje en alerta con el último tramo en otro nivel cumple", () => {
+  const horas = DATOS_ALERTA.horas.map((h, i) => (i === DATOS_ALERTA.horas.length - 1 ? { ...h, nivel: "calma" } : h));
+
+  expect(problemas(en({ ...DATOS_ALERTA, horas: horas as unknown as DatosAhora["horas"] }))).toEqual([]);
+});
+
+/** Entre qué valores puede estar una cifra de la frase. */
+type Rango = readonly [minimo: number, maximo: number];
+type Cuenta = (hora: TramoHora) => number;
+
+const exacta = (n: number): Rango => [n, n];
+const dosUltimos = (d: DatosAhora, cuenta: Cuenta) => d.horas.slice(-2).reduce((total, h) => total + cuenta(h), 0);
+/**
+ * «En la última hora» son los últimos 60 minutos, que caen en los dos últimos tramos de reloj: no menos que el último
+ * ni más que los dos juntos.
+ */
+const enLaHora = (d: DatosAhora, cuenta: Cuenta): Rango => [cuenta(ultimo(d)), dosUltimos(d, cuenta)];
+const menciones: Cuenta = (h) => h.menciones;
+const enContra: Cuenta = (h) => h.enContra;
+const faltantes: Cuenta = (h) => h.sinAnalizar;
+/** Una cuenta puede tener varias menciones: de cuentas solo se sabe que no pasan de las menciones en contra. */
+const cuentas = (d: DatosAhora): Rango => [0, dosUltimos(d, enContra)];
+/** La frase aprobada de alerta cuenta críticas, o sea menciones en contra. */
+const criticas = (d: DatosAhora): readonly Rango[] => [enLaHora(d, enContra)];
+const mencionesDeLaHora = (d: DatosAhora): readonly Rango[] => [enLaHora(d, menciones)];
+
+/** Las cifras de cada frase, en el orden en que salen. Sin las horas del reloj. */
+const CIFRAS: Readonly<Record<Nombre, (d: DatosAhora) => readonly Rango[]>> = {
+  calma: mencionesDeLaHora,
+  alerta: criticas,
+  pensando: criticas,
   cargando: () => [],
   "sin-datos": () => [],
   "error-carga": () => [],
-  "error-pregunta": (d) => [ultimo(d).enContra],
-  actualizando: (d) => [ultimo(d).enContra],
-  "error-actualizar": (d) => [ultimo(d).enContra],
-  "alerta-sin-subir": (d) => [ultimo(d).enContra],
+  "error-pregunta": criticas,
+  actualizando: criticas,
+  "error-actualizar": criticas,
+  "alerta-sin-subir": (d) => [cuentas(d)],
   // Las de gravedad alta no viajan en las horas: solo se comprueba aparte que a esa hora hubo algo en contra.
-  "gravedad-alta": () => [1],
+  "gravedad-alta": () => [exacta(1)],
   "sin-menciones": () => [],
-  "sin-analizar": (d) => [ultimo(d).menciones, ultimo(d).menciones - ultimo(d).sinAnalizar],
-  "sin-analizar-sin-nivel": (d) => [ultimo(d).menciones, d.pendientes.sinAnalizar!.cantidad],
-  "por-revisar": (d) => [ultimo(d).menciones],
-  vencidas: (d) => [ultimo(d).menciones],
-  "falta-configurar": (d) => [suma(d, "menciones")],
-  pausa: (d) => [suma(d, "menciones"), suma(d, "enContra")],
-  "pausa-por-gasto": (d) => [suma(d, "menciones"), suma(d, "enContra")],
-  atrasada: (d) => [suma(d, "menciones")],
+  "sin-analizar": (d) => [enLaHora(d, menciones), enLaHora(d, (h) => h.menciones - h.sinAnalizar)],
+  "sin-analizar-sin-nivel": (d) => [enLaHora(d, menciones), enLaHora(d, faltantes)],
+  "por-revisar": mencionesDeLaHora,
+  vencidas: mencionesDeLaHora,
+  "falta-configurar": (d) => [exacta(suma(d, "menciones"))],
+  pausa: (d) => [exacta(suma(d, "menciones")), exacta(suma(d, "enContra"))],
+  "pausa-por-gasto": (d) => [exacta(suma(d, "menciones")), exacta(suma(d, "enContra"))],
+  atrasada: (d) => [exacta(suma(d, "menciones"))],
+  desconectada: (d) => [exacta(suma(d, "menciones")), exacta(suma(d, "enContra"))],
   "primera-lectura": () => [],
-  respuesta: (d) => [ultimo(d).menciones],
+  respuesta: mencionesDeLaHora,
 };
+
+const cifras = (texto: string) => (texto.replace(/\d{1,2}:\d{2}/g, "").match(/\d+/g) ?? []).map(Number);
+
+function cuadran(texto: string, rangos: readonly Rango[]): boolean {
+  const dichas = cifras(texto);
+  return dichas.length === rangos.length && rangos.every(([min, max], i) => dichas[i]! >= min && dichas[i]! <= max);
+}
+
+/** Lo que la frase afirma y los tramos permiten desmentir. */
+function desmentidos(d: DatosAhora): string[] {
+  const { texto } = d.mensaje;
+  const analizadas = /(\d+) menciones.*entre las (\d+) que ya analicé/.exec(texto);
+  const [minimo, maximo] = enLaHora(d, faltantes);
+  const sinContar = analizadas ? Number(analizadas[1]) - Number(analizadas[2]) : minimo;
+  const hasta = /^Hasta las (\d{1,2}:\d{2})/.exec(texto)?.[1];
+  const aLas = /gravedad alta, a las (\d{1,2}):/.exec(texto)?.[1];
+  const ultima = "ultima" in d.lectura ? d.lectura.ultima?.etiqueta : undefined;
+  const ninguna = /iban/.test(texto) ? suma(d, "enContra") : ultimo(d).enContra;
+  const reglas: readonly (readonly [boolean, string])[] = [
+    [/ninguna en contra/i.test(texto) && ninguna > 0, "sí hubo en contra"],
+    [/no ha llegado ninguna/.test(texto) && suma(d, "menciones") > 0, "sí llegaron menciones"],
+    [sinContar < minimo || sinContar > maximo, "lo que falta no cabe en la última hora"],
+    // «Subieron» compara con los 60 minutos anteriores, que los tramos de reloj no permiten calcular. Solo es seguro que
+    // para subir tiene que haber algo en contra en la última hora.
+    [/^Subieron/.test(texto) && dosUltimos(d, enContra) === 0, "no pudo subir: nada en contra"],
+    [hasta !== undefined && hasta !== ultima, "«hasta» no es la última lectura"],
+    [aLas !== undefined && !d.horas[Number(aLas)]?.enContra, "a esa hora no hubo nada en contra"],
+  ];
+  return reglas.filter(([rota]) => rota).map(([, motivo]) => motivo);
+}
 
 const conDatos = TODOS.flatMap(([nombre, estado]) => {
   const datos = datosDe(estado);
   return datos ? [[nombre, datos] as const] : [];
 });
-const cifras = (texto: string) => (texto.replace(/\d{1,2}:\d{2}/g, "").match(/\d+/g) ?? []).map(Number);
 
 describe.each(conDatos)("la frase de «%s»", (nombre, datos) => {
-  const { texto } = datos.mensaje;
+  test("dice cifras que caben en sus horas y sus pendientes", () => {
+    const rangos = CIFRAS[nombre](datos);
 
-  test("dice las cifras de sus horas y sus pendientes", () => {
-    expect(cifras(texto)).toEqual(CIFRAS[nombre](datos));
+    expect(cuadran(datos.mensaje.texto, rangos), `${cifras(datos.mensaje.texto).join()} en ${JSON.stringify(rangos)}`).toBe(true);
   });
 
-  test("lo que afirma sin cifras también cuadra", () => {
-    if (/ninguna en contra/i.test(texto)) {
-      expect(/iban/.test(texto) ? suma(datos, "enContra") : ultimo(datos).enContra).toBe(0);
-    }
-    if (/no ha llegado ninguna/.test(texto)) expect(suma(datos, "menciones")).toBe(0);
-    if (/^Subieron/.test(texto)) expect(datos.horas.at(-2)!.enContra).toBeLessThan(ultimo(datos).enContra);
-    const hasta = /^Hasta las (\d{1,2}:\d{2})/.exec(texto)?.[1];
-    if (hasta) expect(datos.lectura).toMatchObject({ ultima: { etiqueta: hasta } });
-    const aLas = /gravedad alta, a las (\d{1,2}):/.exec(texto)?.[1];
-    if (aLas) expect(datos.horas[Number(aLas)]!.enContra).toBeGreaterThan(0);
+  test("no afirma nada que sus horas desmientan", () => {
+    expect(desmentidos(datos)).toEqual([]);
   });
 });
 
-test("la alerta que no sube no tuvo menos en contra la hora anterior", () => {
-  const datos = datosDe(CASOS_DEL_CONTRATO["alerta-sin-subir"])!;
+const datosDelCaso = (nombre: NombreCaso) => datosDe(CASOS_DEL_CONTRATO[nombre])!;
 
-  expect(datos.horas.at(-2)!.enContra).toBeGreaterThanOrEqual(ultimo(datos).enContra);
+// «sin-analizar»: tramos 14 (3, faltan 2) y 15 (3). «sin-nivel»: 8 (2) y 9 (15, faltan 14). «sin subir»: 22 y 3 en contra.
+test.each<[string, NombreCaso, string]>([
+  ["menos menciones que el último tramo", "sin-analizar", "Van 2 menciones; las 3 que ya analicé."],
+  ["más menciones que los dos últimos tramos", "sin-analizar", "Van 7 menciones; las 3 que ya analicé."],
+  ["más por analizar que en los dos últimos tramos", "sin-analizar-sin-nivel", "Llegaron 16 y me faltan 15."],
+  ["menos por analizar que en el último tramo", "sin-analizar-sin-nivel", "Llegaron 16 y me faltan 13."],
+  ["más cuentas que menciones en contra", "alerta-sin-subir", "26 cuentas en contra en la última hora."],
+])("la revisión ve %s", (_regla, nombre, texto) => {
+  const datos = datosDelCaso(nombre);
+
+  expect(cuadran(texto, CIFRAS[nombre](datos))).toBe(false);
+});
+
+const conFrase = (nombre: NombreCaso, texto: string): DatosAhora => {
+  const datos = datosDelCaso(nombre);
+  return { ...datos, mensaje: { ...datos.mensaje, texto } };
+};
+
+test.each<[string, NombreCaso, string]>([
+  ["sí hubo en contra", "alerta-sin-subir", "Ninguna en contra."],
+  ["sí llegaron menciones", "atrasada", "Hoy no ha llegado ninguna mención."],
+  ["lo que falta no cabe en la última hora", "sin-analizar", "Van 6 menciones, entre las 3 que ya analicé."],
+  ["no pudo subir: nada en contra", "sin-analizar", "Subieron las críticas."],
+  ["«hasta» no es la última lectura", "atrasada", "Hasta las 13:11 iban 6."],
+  ["a esa hora no hubo nada en contra", "atrasada", "Una de gravedad alta, a las 10:20."],
+])("la revisión ve «%s»", (motivo, nombre, texto) => {
+  expect(desmentidos(conFrase(nombre, texto))).toContain(motivo);
+});
+
+test("hay ejemplos con la última hora repartida entre dos tramos, y con otro nivel en el último", () => {
+  const repartida = datosDelCaso("sin-analizar");
+  const sinSubir = datosDelCaso("alerta-sin-subir");
+
+  expect(cifras(repartida.mensaje.texto)[0]).toBeGreaterThan(ultimo(repartida).menciones);
+  expect(cifras(sinSubir.mensaje.texto)[0]).toBeGreaterThan(ultimo(sinSubir).enContra);
+  expect([sinSubir.mensaje.nivel, ultimo(sinSubir).nivel]).toEqual(["alerta", "calma"]);
+});
+
+test("desconectada después de haber leído: es «listo», sin nivel y dice hasta cuándo", () => {
+  expect(CASOS_DEL_CONTRATO.desconectada).toMatchObject({
+    tipo: "listo",
+    datos: {
+      mensaje: { nivel: null, texto: "Hasta las 14:25 iban 9 menciones hoy, 2 en contra." },
+      lectura: { tipo: "sin_conectar", ultima: { etiqueta: "14:25" } },
+    },
+  });
 });
 
 test("la respuesta a «hora-pico» dice la hora con más menciones y sus cifras", () => {
