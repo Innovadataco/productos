@@ -21,6 +21,11 @@ let migrador: PrismaClient;
 let app: PrismaClient;
 let cookie: string;
 vi.mock("@/db/prisma", () => ({ baseDe: async () => app }));
+/** Aquí se mide la sesión, no los datos: el lector de prueba responde siempre lo mismo. */
+vi.mock("@/conexion/ahora/lector", () => ({
+  leerAhora: async () => ({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" } }),
+  responderSugerida: async () => ({ tipo: "no_reconocida" }),
+}));
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
