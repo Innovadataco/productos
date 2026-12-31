@@ -1,11 +1,12 @@
 /**
- * Abrir, validar y cerrar una sesión, con los roles reales: solo el ingreso abre, la app valida y cierra, y solo está
- * viva la que no está cerrada, vencida ni inactiva y es de un usuario activo. El tiempo se simula sembrando filas con
+ * Abrir, validar y cerrar una sesión, con los roles reales: ningún rol de servicio abre con solo el id de un usuario
+ * (la función es interna y se llama como migrador), la app valida y cierra, y solo está viva la que no está cerrada, vencida ni inactiva y es de un usuario activo. El tiempo se simula sembrando filas con
  * fechas pasadas. Datos inventados.
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
+import { sembrarLlave } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import {
@@ -55,6 +56,8 @@ beforeEach(async () => {
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
+  // Cada sesión se abre con una llave de su usuario.
+  for (const usuario of [USUARIO, ADMIN, DE_BAJA]) await sembrarLlave(migrador, { usuario });
 });
 
 afterAll(async () => {
@@ -71,7 +74,7 @@ const abiertas = async (usuario = USUARIO) => (await sesionesDe(arranque, usuari
 describe("quién ejecuta cada función de sesión", () => {
   const H = "decode(repeat('ab', 32), 'hex')";
   const LLAMADAS = {
-    abrir: `SELECT vs010_sesion_abrir('${USUARIO}', ${H}, 60, 10)`,
+    abrir: `SELECT vs010_sesion_abrir('${USUARIO}', '${USUARIO}', ${H}, 60, 10)`,
     viva: `SELECT * FROM vs010_sesion_viva(${H})`,
     tomar: `SELECT * FROM vs010_sesion_tomar(${H})`,
     validar: `SELECT * FROM vs010_sesion_validar(${H})`,
@@ -82,7 +85,7 @@ describe("quién ejecuta cada función de sesión", () => {
   test.each([
     ["vs010_app", () => app, ["validar", "cerrar", "fijar"]],
     ["vs010_agente", () => agente, []],
-    ["vs010_ingreso", () => ingreso, ["abrir"]],
+    ["vs010_ingreso", () => ingreso, []],
   ] as const)("%s: solo ejecuta lo suyo", async (_rol, db, permitidas) => {
     for (const [nombre, sentencia] of Object.entries(LLAMADAS)) {
       const { error } = await desenlace(db().$queryRawUnsafe(sentencia));
@@ -100,7 +103,7 @@ describe("quién ejecuta cada función de sesión", () => {
 
 describe("abrir", () => {
   test("guarda la sesión con sus topes, devuelve cuándo vence y deja huella", async () => {
-    const vence = await abrir(ingreso, USUARIO);
+    const vence = await abrir(migrador, USUARIO);
     const [sesion, ...otras] = await sesionesDe(arranque, USUARIO);
     expect(otras).toEqual([]);
     expect(sesion).toMatchObject({ usuario: USUARIO, cliente: null, cerrada: null });
@@ -115,16 +118,15 @@ describe("abrir", () => {
     ["sin vida", null, INACTIVIDAD_MAXIMA_MIN, /vence_en|23502/],
     ["sin inactividad", VIDA_MAXIMA_MIN, null, /inactividad_min|23502/],
   ])("con %s no abre ni deja huella", async (_caso, vida, inactividad, motivo) => {
-    await expect(abrir(ingreso, USUARIO, huellaAlAzar(), vida, inactividad)).rejects.toThrow(motivo);
+    await expect(abrir(migrador, USUARIO, huellaAlAzar(), vida, inactividad)).rejects.toThrow(motivo);
     expect(await sesionesDe(arranque, USUARIO)).toEqual([]);
     expect(await huellasDeCuenta(arranque)).toEqual([]);
   });
 
   test("a un usuario de baja y a uno que no existe les responde lo mismo", async () => {
-    const baja = await desenlace(abrir(ingreso, DE_BAJA));
-    const inexistente = await desenlace(abrir(ingreso, uuidDe("1")));
-    expect(baja.error).toMatch(/no se puede abrir una sesión/);
-    expect(baja.error).toMatch(/42501/);
+    const baja = await desenlace(abrir(migrador, DE_BAJA));
+    const inexistente = await desenlace(abrir(migrador, uuidDe("1")));
+    expect(baja.error).toMatch(/V1001.*acceso rechazado/);
     expect(inexistente.error).toBe(baja.error);
     expect(await huellasDeCuenta(arranque)).toEqual([]);
   });
@@ -139,7 +141,7 @@ describe("validar", () => {
 
   test("una sesión recién abierta: una fila sin motivo, sin cliente y con su vencimiento", async () => {
     const huella = huellaAlAzar();
-    const vence = await abrir(ingreso, USUARIO, huella);
+    const vence = await abrir(migrador, USUARIO, huella);
     expect(await validar(app, huella)).toEqual([{ motivo: null, usuario: USUARIO, cliente: null, vence }]);
   });
 
@@ -249,17 +251,17 @@ describe("abrir a la vez que se da de baja", () => {
     let pedido!: ReturnType<typeof desenlace<Date>>;
     await migrador.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(`UPDATE usuario SET estado = 'baja' WHERE id = '${USUARIO}'`);
-      pedido = desenlace(abrir(ingreso, USUARIO));
-      await hastaBloqueadaOTerminada(arranque, "vs010_ingreso", pedido);
+      pedido = desenlace(abrir(migrador, USUARIO));
+      await hastaBloqueadaOTerminada(arranque, "vs010_migrador", pedido);
     });
     const { error } = await pedido;
     expect(await abiertas()).toEqual([]);
-    expect(error).toMatch(/no se puede abrir una sesión/);
+    expect(error).toMatch(/V1001/);
   });
 
   test("si abrir va primero, la baja espera y cierra la sesión recién abierta", async () => {
     let baja!: ReturnType<typeof desenlace<number>>;
-    await ingreso.$transaction(async (tx) => {
+    await migrador.$transaction(async (tx) => {
       await abrir(tx, USUARIO);
       baja = desenlace(darDeBaja());
       await hastaBloqueadaOTerminada(arranque, "vs010_migrador", baja);

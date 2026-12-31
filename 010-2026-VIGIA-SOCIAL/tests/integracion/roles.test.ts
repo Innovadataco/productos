@@ -211,8 +211,8 @@ describe("mínimos privilegios", () => {
   });
 });
 
-// Ninguna tabla y una sola función: la que abre sesiones.
-describe("vs010_ingreso solo alcanza abrir sesión", () => {
+// Ninguna tabla y seis funciones: las del acceso con llave.
+describe("vs010_ingreso solo alcanza las funciones del acceso", () => {
   const relaciones = async (): Promise<string[]> => {
     const filas = await arranque.$queryRaw<Array<{ nombre: string }>>`
       SELECT c.relname::text AS nombre FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -228,11 +228,18 @@ describe("vs010_ingreso solo alcanza abrir sesión", () => {
     }
   });
 
-  test("de las funciones de public, ejecuta solo la de abrir sesión", async () => {
+  test("de las funciones de public, ejecuta solo las seis del acceso", async () => {
     const filas = await arranque.$queryRaw<Array<{ nombre: string }>>`
       SELECT p.proname::text AS nombre FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = 'public' AND has_function_privilege('vs010_ingreso', p.oid, 'EXECUTE')`;
-    expect(filas).toEqual([{ nombre: "vs010_sesion_abrir" }]);
+      WHERE n.nspname = 'public' AND has_function_privilege('vs010_ingreso', p.oid, 'EXECUTE') ORDER BY 1`;
+    expect(filas.map((f) => f.nombre)).toEqual([
+      "vs010_cuenta_purgar",
+      "vs010_enlace_mirar",
+      "vs010_entrada_completar",
+      "vs010_intento_anotar",
+      "vs010_llave_leer",
+      "vs010_registro_completar",
+    ]);
   });
 
   test("en public tiene USAGE y no CREATE", async () => {

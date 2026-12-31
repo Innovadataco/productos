@@ -16,7 +16,7 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, vs010_app, vs010_agent
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM vs010_app, vs010_agente, vs010_ingreso;
 REVOKE ALL ON SCHEMA public FROM vs010_app, vs010_agente, vs010_ingreso;
 
--- El ingreso: USAGE, ninguna tabla y una sola función, la de abrir sesión.
+-- El ingreso: USAGE, ninguna tabla y las seis funciones del acceso con llave.
 GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente, vs010_ingreso;
 -- Las evalúan las políticas de fila con los permisos de quien consulta.
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
@@ -33,13 +33,25 @@ GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_agente;
 GRANT INSERT (cliente_id, actor_id, accion, detalle) ON TABLE auditoria TO vs010_app, vs010_agente;
 GRANT SELECT ON TABLE auditoria TO vs010_app;
 
--- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Abrir es solo del ingreso, y la app,
--- con la huella que le presentan, valida, elige el cliente y cierra. `vs010_sesion_viva`, `vs010_sesion_tomar`
--- y `vs010_cliente_admitido` son internas.
-GRANT EXECUTE ON FUNCTION vs010_sesion_abrir(uuid, bytea, integer, integer) TO vs010_ingreso;
+-- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Ningún rol de servicio abre una
+-- sesión con solo decir quién es: el ingreso presenta un enlace vivo o una llave viva. La app, con la huella que le
+-- presentan, valida, lista los clientes, elige y cierra. `vs010_sesion_abrir`, `vs010_sesion_viva`,
+-- `vs010_sesion_tomar`, `vs010_reto_gastar` y `vs010_cliente_admitido` son internas. `vs010_enlace_crear` y
+-- `vs010_llaves_revocar` son del migrador (los comandos).
 GRANT EXECUTE ON FUNCTION vs010_sesion_validar(bytea) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_cerrar(bytea) TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_sesion_fijar_cliente(bytea, bytea, uuid) TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_sesion_clientes(bytea) TO vs010_app;
+
+-- Acceso con llave: ninguna tabla. Las llaves, los enlaces, los retos y los intentos solo se alcanzan por aquí.
+GRANT EXECUTE ON FUNCTION vs010_enlace_mirar(bytea, text) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_registro_completar(bytea, bytea, timestamptz, bytea, bytea, integer, bigint, bytea, text,
+  text, boolean, bytea, integer, integer) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_llave_leer(bytea, text) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_entrada_completar(bytea, text, bytea, timestamptz, bigint, bytea, integer, integer)
+  TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_intento_anotar(text, text, bytea, bytea) TO vs010_ingreso;
+GRANT EXECUTE ON FUNCTION vs010_cuenta_purgar() TO vs010_ingreso;
 
 -- Parámetros: solo se insertan versiones nuevas. El agente solo los lee.
 GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;
