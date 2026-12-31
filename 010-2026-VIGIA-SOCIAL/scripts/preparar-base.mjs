@@ -235,12 +235,13 @@ export async function prepararBase({ url, nombre, claves }) {
     ...Object.entries(plazosDeRol).map(([parametro, valor]) => `ALTER ROLE ${rol} SET ${parametro} = '${valor}'`),
   ]);
   const nombres = ROLES.map(({ rol }) => rol);
+  // De primero y desde otra base: su dueño, el migrador, puede dejarle ajustes para todos los roles (solo lectura, otro
+  // `search_path`), y la conexión de abajo nacería con ellos.
+  await comoSuperusuario(urlCon(url, { base: "postgres" }), [`ALTER DATABASE "${nombre}" RESET ALL`]);
   await comoSuperusuario(urlCon(url), [
     ...crearRoles,
     (db) => avisarMembresias(db, nombres),
     revocarMembresias(nombres),
-    // Los puestos a la base para todos los roles: su dueño, el migrador, puede dejarlos.
-    `ALTER DATABASE "${nombre}" RESET ALL`,
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
     `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
   ]);

@@ -105,6 +105,22 @@ describe("preparar la base de nuevo", () => {
     }
   }, PLAZO_MS);
 
+  test("se recupera de un ajuste de la base que no dejaría ni empezar", async () => {
+    try {
+      await arranque.$executeRawUnsafe(`ALTER DATABASE "${base}" SET default_transaction_read_only = 'on'`);
+
+      await preparar();
+
+      expect(await ajustesDeLaBase()).toEqual([]);
+    } finally {
+      // Por si falló: una conexión nueva a esta base también nacería en solo lectura.
+      await arranque.$transaction([
+        arranque.$executeRawUnsafe("SET TRANSACTION READ WRITE"),
+        arranque.$executeRawUnsafe(`ALTER DATABASE "${base}" RESET ALL`),
+      ]);
+    }
+  }, PLAZO_MS);
+
   test("no toca los ajustes de otra base del mismo servidor", async () => {
     const borrar = () => arranque.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${OTRA_BASE}`);
     await borrar();

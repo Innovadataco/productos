@@ -21,6 +21,17 @@ describe("motivoMostrable", () => {
     expect(motivoMostrable(new rara("x"))).toBe("error no previsto (Error)");
   });
 
+  test("dice el código del sistema o de Node, y solo si tiene esa forma", () => {
+    const con = (code: unknown) => motivoMostrable(Object.assign(new Error(CON_CLAVE), { code }));
+    expect(con("ERR_MODULE_NOT_FOUND")).toBe("error no previsto (Error, ERR_MODULE_NOT_FOUND)");
+    for (const raro of [CON_CLAVE, "con espacio", "", 5, null, Symbol("x")]) expect(con(raro)).toBe("error no previsto (Error)");
+  });
+
+  // Si lanzara, taparía el arranque fallido y la web quedaría atendiendo.
+  test.each([null, undefined, {}, { name: Symbol("x") }, { name: 5 }])("nunca lanza, con el constructor en %j", (constructor) => {
+    expect(motivoMostrable(Object.assign(new Error(CON_CLAVE), { constructor }))).toBe("error no previsto (Error)");
+  });
+
   test.each([CON_CLAVE, undefined, null, { message: CON_CLAVE }])("lo que no es un Error no se vuelca", (lanzado) => {
     expect(motivoMostrable(lanzado)).toBe("error desconocido");
   });
