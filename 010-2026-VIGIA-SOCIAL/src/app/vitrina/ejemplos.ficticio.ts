@@ -282,7 +282,51 @@ const SIN_NOTICIAS: Readonly<Record<NombreSinNoticias, EstadoAhora>> = {
   "sin-noticias": { tipo: "error", operacion: "cargar", datos: VIEJOS },
 };
 
+/** Lo que más fuerza la pantalla: sin red, cifras de 5 dígitos, el tema más largo que admite la base y otro día. */
+export const NOMBRES_BORDE = ["sin-conexion", "sin-conexion-larga", "cifras-grandes", "tema-largo", "cambio-de-dia"] as const;
+export type NombreBorde = (typeof NOMBRES_BORDE)[number];
+export const LARGO_MAXIMO_DE_TEMA = 40;
+export const TEMA_LARGO = "la demora en la reparación del acueducto";
+export const BORDES: Readonly<Record<NombreBorde, EstadoAhora>> = {
+  "sin-conexion": { tipo: "error", operacion: "cargar", datos: VIEJOS, sinConexion: true },
+  "sin-conexion-larga": { tipo: "error", operacion: "cargar", sinConexion: true, ultima: momento("14:25") },
+  "cifras-grandes": listo({
+    mensaje: {
+      id: "m-grandes",
+      texto: "Subieron las críticas: 12480 cuentas en contra en la última hora, la mayoría por el corte de agua.",
+      nivel: "alerta",
+      opciones: [TEMA_AGUA, HORA_PICO, PENDIENTES],
+    },
+    horas: dia("15:20", { 14: [20350, 9120, 10240], 15: [18760, 12480, 10110] }, { alerta: [15] }),
+    pendientes: { sinAnalizar: { cantidad: 20350, desde: momento("14:05"), motivo: "en_cola" }, porRevisar: 10240, vencidas: 10110 },
+  }),
+  "tema-largo": listo({
+    mensaje: {
+      id: "m-tema-largo",
+      texto: `Subieron las críticas: 17 cuentas en contra en la última hora, la mayoría por ${TEMA_LARGO}.`,
+      nivel: "alerta",
+      opciones: [{ id: "tema:largo", texto: `¿Qué tanto critican por ${TEMA_LARGO}?` }, HORA_PICO],
+    },
+    horas: dia("15:20", { 15: [23, 17] }, { alerta: [15] }),
+  }),
+  "cambio-de-dia": listo({
+    mensaje: { id: "m-otro-dia", texto: "Hoy no ha llegado ninguna mención.", nivel: null, opciones: [] },
+    horas: dia("0:10", {}, { sinNivel: [0] }),
+    lectura: { tipo: "atrasada", ultima: { iso: "2027-01-15T03:15:00Z", etiqueta: "ayer, 22:15" } },
+  }),
+};
+
 /** Todo lo que la vitrina sabe mostrar. */
-export type NombreVitrina = NombreEscenario | NombreCaso | NombreSinNoticias;
-export const NOMBRES_VITRINA: readonly NombreVitrina[] = [...NOMBRES_ESCENARIO, ...NOMBRES_CASO, ...NOMBRES_SIN_NOTICIAS];
-export const VITRINA: Readonly<Record<NombreVitrina, EstadoAhora>> = { ...ESCENARIOS, ...CASOS_DEL_CONTRATO, ...SIN_NOTICIAS };
+export type NombreVitrina = NombreEscenario | NombreCaso | NombreSinNoticias | NombreBorde;
+export const NOMBRES_VITRINA: readonly NombreVitrina[] = [
+  ...NOMBRES_ESCENARIO,
+  ...NOMBRES_CASO,
+  ...NOMBRES_SIN_NOTICIAS,
+  ...NOMBRES_BORDE,
+];
+export const VITRINA: Readonly<Record<NombreVitrina, EstadoAhora>> = {
+  ...ESCENARIOS,
+  ...CASOS_DEL_CONTRATO,
+  ...SIN_NOTICIAS,
+  ...BORDES,
+};

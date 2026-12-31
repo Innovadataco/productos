@@ -76,6 +76,10 @@ export function envejecer(datos: DatosAhora, sinNoticias: number): DatosAhora {
 
 const ultimaDe = (lectura: LecturaAhora): Momento | null => ("ultima" in lectura ? lectura.ultima : null);
 
+/** Las horas del día vuelven a empezar. Una respuesta de ayer dice «las 15:21» como si fuera de hoy: se quita. */
+const cambioDeDia = (antes: DatosAhora | undefined, carga: CargaAhora) =>
+  antes !== undefined && carga.tipo === "datos" && carga.datos.horas.length < antes.horas.length;
+
 /** El mismo estado con otros datos, si los tiene. */
 const conDatos = (estado: EstadoAhora, datos: DatosAhora): EstadoAhora =>
   datosDe(estado) === undefined || datosDe(estado) === datos ? estado : ({ ...estado, datos } as EstadoAhora);
@@ -126,8 +130,10 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     ultima = carga.tipo === "datos" ? ultimaDe(carga.datos.lectura) : null;
   };
 
-  const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) =>
-    conPregunta(estado) && carga.tipo === "datos" ? conDatos(estado, carga.datos) : listo(carga, respuestaDe(estado));
+  const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) => {
+    if (conPregunta(estado) && carga.tipo === "datos") return conDatos(estado, carga.datos);
+    return listo(carga, cambioDeDia(datosDe(estado), carga) ? undefined : respuestaDe(estado));
+  };
   /** Lo que llegó tarde no se enseña como de ahora. */
   const vigente = (carga: CargaAhora): CargaAhora => (carga.tipo === "datos" ? { ...carga, datos: alDia(carga.datos) } : carga);
   function envejecerLoVisto(): void {

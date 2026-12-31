@@ -265,8 +265,10 @@ describe("preguntar", () => {
     control.preguntar(OPCION);
     await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: CALMA });
     pasar(CADA_MS);
-    await cargas.contestar(bien(ALERTA));
-    expect(estado()).toEqual({ tipo: "listo", datos: DATOS_ALERTA, respuesta: RESPUESTA });
+    // Del mismo día: las horas no retroceden.
+    const datos = { ...DATOS_ALERTA, horas: DATOS_CALMA.horas };
+    await cargas.contestar(bien({ tipo: "datos", datos }));
+    expect(estado()).toEqual({ tipo: "listo", datos, respuesta: RESPUESTA });
 
     pasar(CADA_MS);
     await cargas.contestar(FALLO);
@@ -726,4 +728,19 @@ describe("empezar de cero solo pide si alguien mira", () => {
 
     expect(cargas.cuantas()).toBe(1);
   });
+});
+
+test("al cambiar el día se quita la respuesta de ayer; el mismo día sigue", async () => {
+  abrir(ALERTA);
+  control.preguntar(OPCION);
+  await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: ALERTA });
+  pasar(CADA_MS);
+  await cargas.contestar(bien(ALERTA));
+  expect(estado()).toHaveProperty("respuesta", RESPUESTA);
+
+  const [medianoche] = DATOS_CALMA.horas;
+  pasar(CADA_MS);
+  await cargas.contestar(bien({ tipo: "datos", datos: { ...DATOS_CALMA, horas: [medianoche!] } }));
+
+  expect(estado()).not.toHaveProperty("respuesta");
 });
