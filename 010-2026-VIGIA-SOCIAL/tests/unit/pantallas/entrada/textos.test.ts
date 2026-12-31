@@ -74,7 +74,7 @@ const COMPUTADOR: readonly (readonly [EstadoEntrada, string, string | null, read
     "Actualícelo o abra el enlace en otro equipo. Mientras no se registre, el enlace sigue sirviendo hasta que venza.",
     ["Probar otra vez"],
   ],
-  [{ tipo: "enlace_sin_codigo" }, "Abra otra vez el enlace que le envió IDC.", null, []],
+  [{ tipo: "enlace_sin_codigo" }, "Abra otra vez el enlace que le envió IDC.", null, ["Ya tengo este equipo registrado"]],
   [
     { tipo: "no_responde", ...quieta },
     "Vigía no responde en este momento.",

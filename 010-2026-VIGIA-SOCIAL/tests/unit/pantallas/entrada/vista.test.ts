@@ -150,7 +150,7 @@ const TABLA: readonly Fila[] = [
     false,
   ],
   ["paso a «Ahora»", { tipo: "dentro" }, "Es usted. Un momento.", null, [], "reposo", true],
-  ["primera vez sin código", { tipo: "enlace_sin_codigo" }, "Abra otra vez el enlace que le envió IDC.", null, [], "orienta", false],
+  ["primera vez sin código", { tipo: "enlace_sin_codigo" }, "Abra otra vez el enlace que le envió IDC.", null, [["Ya tengo este celular registrado", { tipo: "ir", destino: "entrar" }]], "orienta", false],
   [
     "no responde",
     { tipo: "no_responde", ...quieta },
@@ -230,11 +230,11 @@ describe("registro sin respuesta segura", () => {
 });
 
 describe("sin código en la dirección", () => {
-  test("no dice que el enlace no sirve ni promete un botón", () => {
+  test("no dice que el enlace no sirve, y deja ir a entrar", () => {
     const vista = calcularVista({ tipo: "enlace_sin_codigo" }, "computador");
 
     expect(JSON.stringify(vista)).not.toMatch(/no sirve/i);
-    expect(vista.botones).toEqual([]);
+    expect(vista.botones.map((b) => b.nombre)).toEqual(["Ya tengo este equipo registrado"]);
   });
 });
 

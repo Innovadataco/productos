@@ -10,6 +10,10 @@ export const RENOVAR_MS = 4 * 60_000;
 export const REINTENTOS_OCUPADO_MS = [2_000, 4_000, 8_000] as const;
 
 export type Pedido = Respuesta<CuerpoOpciones | { estado: "no_sirve" }>;
+/** `quieto`: no hay opciones ni se están pidiendo, y nada falló. */
+export type Situacion = "listo" | "preparando" | "fallido" | "quieto";
+
+const CORTADO: Pedido = { ok: false, falla: "sin_respuesta" };
 
 interface Dependencias {
   readonly solicitar: (clase: Clase, senal: AbortSignal) => Promise<Pedido>;
@@ -17,7 +21,10 @@ interface Dependencias {
   readonly puede: (clase: Clase) => boolean;
   readonly reloj: Reloj;
   readonly visible: () => boolean;
-  readonly alNoServir: () => void;
+  /** El enlace no sirve, o llegó mal copiado. */
+  readonly alNoServir: (malCopiado: boolean) => void;
+  /** La situación pudo cambiar. */
+  readonly alCambiar: () => void;
 }
 
 interface EnVuelo {
@@ -34,6 +41,7 @@ export class Adelanto {
   private cancelar: (() => void) | null = null;
   private porReintentar = false;
   private intentos = 0;
+  private fallida: Clase | null = null;
 
   constructor(private readonly de: Dependencias) {}
 
@@ -45,17 +53,15 @@ export class Adelanto {
     return opciones;
   }
 
-  /** Para un toque que llegó antes: espera el pedido en curso, o hace uno. */
-  async esperar(clase: Clase): Promise<Pedido> {
-    const opciones = this.tomar(clase);
-    if (opciones) return { ok: true, estado: "listo", opciones };
-    const r = await this.solicitar(clase);
-    this.listo = null;
-    return r;
+  situacion(clase: Clase): Situacion {
+    if (!this.de.puede(clase)) return "quieto";
+    if (this.listo?.clase === clase && this.fresco(this.listo.desde)) return "listo";
+    if (this.enVuelo || this.porReintentar) return "preparando";
+    return this.fallida === clase ? "fallido" : "quieto";
   }
 
   /** La pantalla a la vista cambió. Se resuelve cuando contesta el pedido en curso, si lo hay. */
-  atender(clase: Clase | null): Promise<unknown> {
+  atender(clase: Clase | null): Promise<Pedido | void> {
     if (clase !== this.necesita) {
       this.parar();
       this.intentos = 0;
@@ -73,6 +79,7 @@ export class Adelanto {
   pausar(): void {
     this.necesita = null;
     this.intentos = 0;
+    this.fallida = null;
     this.parar();
   }
 
@@ -85,6 +92,7 @@ export class Adelanto {
 
   detener(): void {
     this.necesita = null;
+    this.fallida = null;
     this.soltar();
   }
 
@@ -117,7 +125,9 @@ export class Adelanto {
 
   private solicitar(clase: Clase): Promise<Pedido> {
     const enCurso = this.enVuelo;
-    if (enCurso) return enCurso.clase === clase ? enCurso.promesa : enCurso.promesa.then(() => this.solicitar(clase));
+    if (enCurso?.clase === clase) return enCurso.promesa;
+    // Si mientras esperaba turno se detuvo o cambió de pantalla, este ya no sale.
+    if (enCurso) return enCurso.promesa.then(() => (this.necesita === clase ? this.solicitar(clase) : CORTADO));
     this.parar();
     this.listo = null;
     const corte = new AbortController();
@@ -127,6 +137,8 @@ export class Adelanto {
       return r;
     });
     this.enVuelo = { clase, promesa, corte };
+    this.fallida = null;
+    this.de.alCambiar();
     return promesa;
   }
 
@@ -145,13 +157,23 @@ export class Adelanto {
       this.intentos = 0;
       if (this.necesita === clase) this.programar(RENOVAR_MS);
     } else if (this.necesita === clase) {
-      if (!r.ok) this.insistir(r.falla);
-      else if (r.estado === "no_sirve" && clase === "registro") this.de.alNoServir();
+      this.sinOpciones(clase, r);
     }
+    this.de.alCambiar();
+  }
+
+  private sinOpciones(clase: Clase, r: Pedido): void {
+    const malCopiado = !r.ok && r.falla === "invalido";
+    const noSirve = r.ok && r.estado === "no_sirve";
+    if (clase === "registro" && (malCopiado || noSirve)) return this.de.alNoServir(malCopiado);
+    if (!r.ok) this.insistir(r.falla);
   }
 
   private insistir(falla: Falla): void {
-    if (falla !== "ocupado" || this.intentos >= REINTENTOS_OCUPADO_MS.length) return;
+    if (falla !== "ocupado" || this.intentos >= REINTENTOS_OCUPADO_MS.length) {
+      this.fallida = this.necesita;
+      return;
+    }
     this.programar(REINTENTOS_OCUPADO_MS[this.intentos]);
     this.intentos += 1;
     this.porReintentar = true;

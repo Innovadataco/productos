@@ -98,7 +98,7 @@ describe("primera vez", () => {
     await contestar("mirarEnlace", si("sirve"));
 
     expect(p.nombres()).toEqual(["mirarEnlace", "empezarRegistro"]);
-    expect(estado()).toEqual({ tipo: "primera", esperando: false });
+    expect(estado()).toMatchObject({ tipo: "primera", esperando: false });
   });
 
   test("sin código no dice que el enlace no sirve ni pide nada", async () => {
@@ -169,28 +169,6 @@ describe("el toque abre la ventana", () => {
     expect(p.pedidos.at(-1)!.args).toEqual([nuevas.opciones]);
   });
 
-  test("toque antes de que lleguen: espera ese único pedido y abre al llegar", async () => {
-    await abrir(RAIZ);
-
-    await tocar(ENTRAR);
-    expect(estado()).toEqual({ tipo: "entrar", esperando: true });
-    expect([p.nombres(), anuncio()]).toEqual([["empezarEntrada"], ""]);
-
-    await contestar("empezarEntrada", listo);
-    expect(p.nombres()).toEqual(["empezarEntrada", "entrar"]);
-    expect(estado()).toMatchObject({ ventanaAbierta: true });
-  });
-
-  test("toque antes de que lleguen y el pedido falla: el estado de la tabla, sin pedir otra vez", async () => {
-    await abrir(RAIZ);
-    await tocar(ENTRAR);
-
-    await contestar("empezarEntrada", falla("sin_respuesta"));
-
-    expect(estado()).toEqual({ tipo: "sin_conexion", esperando: false });
-    expect(cuantos("empezarEntrada")).toBe(1);
-  });
-
   test("dos toques seguidos abren una sola ventana", async () => {
     await enEntrar();
 
@@ -223,11 +201,12 @@ describe("el adelanto", () => {
     const antes = estado();
 
     await contestar("empezarEntrada", respuesta);
-    expect(estado()).toBe(antes);
+    expect(estado().tipo).toBe(antes.tipo);
     expect(cuantos("empezarEntrada")).toBe(1);
 
     await tocar(ENTRAR);
-    expect([cuantos("empezarEntrada"), cuantos("entrar")]).toEqual([2, 0]);
+    // Ocupado: sigue preparando y el toque no hace nada. Sin red: el toque solo pide.
+    expect([cuantos("empezarEntrada"), cuantos("entrar")]).toEqual([respuesta.falla === "ocupado" ? 1 : 2, 0]);
   });
 
   test("si lanza, tampoco cambia la pantalla", async () => {
@@ -235,7 +214,7 @@ describe("el adelanto", () => {
 
     await lanzar("empezarEntrada", new TypeError("inventado"));
 
-    expect(estado()).toEqual({ tipo: "entrar", esperando: false });
+    expect(estado()).toEqual({ tipo: "entrar", esperando: false, preparacion: "fallo" });
   });
 
   test("«no sirve» al pedir las de registro lleva a «este enlace ya no sirve»", async () => {
@@ -263,7 +242,7 @@ describe("el adelanto", () => {
     await pasar(60 * MINUTO);
 
     expect([pedidos(), vi.getTimerCount()]).toEqual([4, 0]);
-    expect(estado()).toBe(antes);
+    expect(estado()).toEqual({ ...antes, preparando: undefined, preparacion: "fallo" });
   });
 
   test("el 429 no se reintenta al terminar", async () => {
@@ -336,17 +315,16 @@ describe("el adelanto", () => {
     expect(cuantos("empezarEntrada")).toBe(1);
   });
 
-  test("toque con las opciones vencidas: espera unas nuevas", async () => {
+  test("toque con las opciones vencidas: solo pide unas nuevas", async () => {
     await enEntrar();
     await verPagina(false);
     await pasar(5 * MINUTO);
 
     await tocar(ENTRAR);
-    expect([cuantos("entrar"), cuantos("empezarEntrada")]).toEqual([0, 2]);
-    expect(estado()).toMatchObject({ esperando: true });
-
     await contestar("empezarEntrada", nuevas);
-    expect(ultimo("entrar").args).toEqual([nuevas.opciones]);
+
+    expect([cuantos("entrar"), cuantos("empezarEntrada")]).toEqual([0, 2]);
+    expect(estado()).toEqual({ tipo: "entrar", esperando: false, preparacion: "lista" });
   });
 
   test("cada juego se usa una vez: cancelar dos veces pide y abre de nuevo", async () => {
@@ -354,7 +332,7 @@ describe("el adelanto", () => {
     await tocar(ENTRAR);
     await contestar("entrar", cancelado);
     const primero = estado();
-    expect([primero, cuantos("empezarEntrada")]).toEqual([{ tipo: "entrada_fallida", esperando: false }, 2]);
+    expect([primero, cuantos("empezarEntrada")]).toMatchObject([{ tipo: "entrada_fallida", esperando: false }, 2]);
     await contestar("empezarEntrada", listo);
 
     await tocar(REINTENTAR);
@@ -379,7 +357,7 @@ describe("el adelanto", () => {
     await tocar(REGISTRAR);
     await contestar("registrar", { ok: false, error: "InvalidStateError" });
 
-    expect(estado()).toEqual({ tipo: "ya_registrado", esperando: false });
+    expect(estado()).toMatchObject({ tipo: "ya_registrado", esperando: false });
     await tocar(ENTRAR);
 
     expect([cuantos("empezarEntrada"), cuantos("entrar")]).toEqual([1, 0]);
@@ -411,16 +389,17 @@ describe("el adelanto", () => {
 });
 
 describe("tras un fallo, que borra el reto", () => {
-  test("el botón queda en espera sin anunciar al equipo, y un toque no abre nada", async () => {
+  test("todos los botones quedan bloqueados sin mover la esfera, y un toque no hace nada", async () => {
     await trasFallarLaEntrada();
 
-    expect(estado()).toEqual({ tipo: "entrada_fallida", esperando: true });
+    expect(estado()).toEqual({ tipo: "entrada_fallida", esperando: false, preparando: "todo" });
     expect([anuncio(), cuantos("empezarEntrada")]).toEqual(["", 2]);
     act(() => {
       boton(REINTENTAR).click();
       entrada.acciones.onEntrar();
+      entrada.acciones.onIr("celular_perdido");
     });
-    expect([cuantos("entrar"), cuantos("empezarEntrada")]).toEqual([1, 2]);
+    expect([cuantos("entrar"), cuantos("empezarEntrada"), estado().tipo]).toEqual([1, 2, "entrada_fallida"]);
   });
 
   test("con las opciones nuevas, el toque abre en el acto", async () => {
@@ -433,11 +412,11 @@ describe("tras un fallo, que borra el reto", () => {
     expect([cuantos("entrar"), ultimo("entrar").args]).toEqual([2, [nuevas.opciones]]);
   });
 
-  test.each([falla("sin_respuesta"), falla("ocupado")])("si el pedido falla (%j), el botón vuelve a servir", async (respuesta) => {
+  test("si el pedido falla, el botón vuelve a servir y lo dice", async () => {
     await trasFallarLaEntrada();
 
-    await contestar("empezarEntrada", respuesta);
-    expect(estado()).toEqual({ tipo: "entrada_fallida", esperando: false });
+    await contestar("empezarEntrada", falla("sin_respuesta"));
+    expect(estado()).toEqual({ tipo: "entrada_fallida", esperando: false, preparacion: "fallo" });
     await tocar(REINTENTAR);
 
     expect([cuantos("empezarEntrada"), cuantos("entrar")]).toEqual([3, 1]);
@@ -448,7 +427,7 @@ describe("tras un fallo, que borra el reto", () => {
     await tocar(REGISTRAR);
     await contestar("registrar", hecho);
     await contestar("terminarRegistro", si("fallo"));
-    expect(estado()).toEqual({ tipo: "registro_fallido", esperando: true });
+    expect(estado()).toEqual({ tipo: "registro_fallido", esperando: false, preparando: "todo" });
 
     await contestar("empezarRegistro", si("no_sirve"));
 
@@ -467,19 +446,17 @@ describe("reintentar", () => {
     expect(estado()).toEqual({ tipo: "sin_conexion", esperando: true });
   });
 
-  test("si falló terminar la entrada, vuelve a empezarla y abre en el toque", async () => {
+  test("si falló terminar la entrada, «Intentar de nuevo» solo pide opciones y vuelve", async () => {
     await enEntrar();
     await tocar(ENTRAR);
     await contestar("entrar", hecho);
     await contestar("terminarEntrada", falla("sin_respuesta"));
+
+    await tocar(REINTENTAR);
     await contestar("empezarEntrada", nuevas);
 
-    act(() => {
-      boton(REINTENTAR).click();
-      expect(cuantos("entrar")).toBe(2);
-    });
-
-    expect([cuantos("terminarEntrada"), cuantos("empezarEntrada")]).toEqual([1, 2]);
+    expect([cuantos("entrar"), cuantos("terminarEntrada"), cuantos("empezarEntrada")]).toEqual([1, 1, 2]);
+    expect(estado()).toEqual({ tipo: "entrar", esperando: false, preparacion: "lista" });
   });
 
   test("salir se repite si falla, y al salir queda «entrar»", async () => {
@@ -491,7 +468,7 @@ describe("reintentar", () => {
     await tocar(REINTENTAR);
     await contestar("salir", si("fuera"));
 
-    expect([cuantos("salir"), estado()]).toEqual([2, { tipo: "entrar", esperando: false }]);
+    expect([cuantos("salir"), estado()]).toMatchObject([2, { tipo: "entrar", esperando: false }]);
   });
 
   test("con el servidor caído al abrir, recarga el inicio", async () => {
@@ -513,7 +490,7 @@ describe("registro incierto", () => {
     await contestar("registrar", hecho);
 
     await contestar("terminarRegistro", respuesta);
-    expect(estado()).toEqual({ tipo: "registro_incierto", esperando: false });
+    expect(estado()).toMatchObject({ tipo: "registro_incierto", esperando: false });
     // Con las opciones de entrada ya contestadas, nada taparía un reenvío.
     await contestar("empezarEntrada", listo);
     await act(async () => entrada.acciones.onReintentar());
@@ -529,7 +506,7 @@ describe("registro incierto", () => {
 
     await lanzar("terminarRegistro", new Error("inventado"));
 
-    expect(estado()).toEqual({ tipo: "registro_incierto", esperando: false });
+    expect(estado()).toMatchObject({ tipo: "registro_incierto", esperando: false });
   });
 });
 
@@ -540,9 +517,10 @@ describe("si algo lanza", () => {
 
     await lanzar("entrar", new Error("inventado"));
 
-    expect(estado()).toEqual({ tipo: "entrada_fallida", esperando: false });
+    expect(estado()).toMatchObject({ tipo: "entrada_fallida", esperando: false });
+    await contestar("empezarEntrada", listo);
     await tocar(REINTENTAR);
-    expect(estado()).toMatchObject({ esperando: true });
+    expect(cuantos("entrar")).toBe(2);
   });
 
   test("si falla cargar el inicio, se puede reintentar", async () => {

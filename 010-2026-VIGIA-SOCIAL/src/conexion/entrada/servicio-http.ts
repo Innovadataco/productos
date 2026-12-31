@@ -1,6 +1,6 @@
 /**
- * La entrada contra las rutas de acceso, con los cuerpos de src/acceso/contrato. Nada de lo que llega se cree sin
- * comprobar su forma, y solo pasa lo comprobado.
+ * La entrada contra las rutas de acceso, con los cuerpos de src/acceso/contrato. De lo que llega se comprueban
+ * el estado y, en las opciones, lo mínimo para abrir la ventana; el resto de las opciones pasa tal cual.
  */
 import type {
   CuerpoEmpezarRegistro,
@@ -47,7 +47,7 @@ const enlaceQueNoSirve = unoDe("no_sirve");
 
 /** Un rechazo solo vale con el cuerpo que le toca a su código: el de un proxy no asegura nada. */
 const RECHAZOS: Readonly<Record<number, readonly [estado: string, falla: Falla]>> = {
-  400: ["pedido_invalido", "rechazado"],
+  400: ["pedido_invalido", "invalido"],
   403: ["origen_no_permitido", "rechazado"],
   429: ["ocupado", "ocupado"],
   503: ["no_disponible", "no_disponible"],
@@ -79,6 +79,7 @@ function conPlazo(traer: typeof fetch) {
     try {
       const respuesta = await traer(`${BASE}/${ruta}`, {
         method: "POST",
+        redirect: "error",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(envia),
         signal: corte.signal,

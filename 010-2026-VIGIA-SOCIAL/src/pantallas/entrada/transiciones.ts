@@ -7,8 +7,6 @@ export interface Tras {
   readonly sigue?: Paso;
   /** El servidor borró el reto: el botón espera hasta tener opciones nuevas, o hasta que ese pedido falle. */
   readonly bloquea?: true;
-  /** Fallaron las opciones que alguien esperaba: se piden otra vez solo con el próximo toque. */
-  readonly sinPreparar?: true;
 }
 
 type De<M extends keyof ServicioEntrada> = Awaited<ReturnType<ServicioEntrada[M]>>;
@@ -26,6 +24,9 @@ export function enEspera(actual: EstadoEntrada): EstadoEntrada {
   return { ...resto, esperando: true };
 }
 
+export const sinEspera = (actual: EstadoEntrada): EstadoEntrada =>
+  "esperando" in actual ? { ...actual, esperando: false } : { ...actual };
+
 export const conVentana = (actual: EstadoEntrada): EstadoEntrada =>
   "esperando" in actual ? { ...actual, esperando: true, ventanaAbierta: true } : { ...actual };
 
@@ -34,9 +35,13 @@ export const conVentana = (actual: EstadoEntrada): EstadoEntrada =>
  * reconozca, queda incierto.
  */
 export function alFallar(paso: NombreDePaso, falla: Falla): Tras {
-  if (paso === "terminarRegistro" && falla !== "ocupado" && falla !== "rechazado") return ver("registro_incierto");
-  const tras = ver(falla === "sin_respuesta" ? "sin_conexion" : "no_responde");
-  return paso === "empezarRegistro" || paso === "empezarEntrada" ? { ...tras, sinPreparar: true } : tras;
+  const sinGastar = falla === "ocupado" || falla === "rechazado" || falla === "invalido";
+  if (paso === "terminarRegistro" && !sinGastar) return ver("registro_incierto");
+  // Un 400 con el código es un enlace mal copiado: reintentar no sirve.
+  if (falla === "invalido" && (paso === "mirarEnlace" || paso === "empezarRegistro")) {
+    return { estado: { tipo: "enlace_sin_codigo" } };
+  }
+  return ver(falla === "sin_respuesta" ? "sin_conexion" : "no_responde");
 }
 
 function alFallarElEquipo(ventana: "registrar" | "entrar", error: string): Tras {
@@ -65,18 +70,6 @@ export function alMirarEnlace(r: De<"mirarEnlace">): Tras {
   return r.estado === "no_sirve" ? noSirve() : alFallar("mirarEnlace", "ilegible");
 }
 
-export function alEmpezar(
-  actual: EstadoEntrada,
-  paso: "empezarRegistro" | "empezarEntrada",
-  r: De<"empezarRegistro"> | De<"empezarEntrada">,
-): Tras {
-  if (!r.ok) return alFallar(paso, r.falla);
-  if (r.estado === "no_sirve") return noSirve();
-  if (r.estado !== "listo") return alFallar(paso, "ilegible");
-  const nombre = paso === "empezarRegistro" ? "registrar" : "entrar";
-  return { estado: conVentana(actual), sigue: { nombre, opciones: r.opciones } };
-}
-
 export function alTerminarRegistro(r: De<"terminarRegistro">): Tras {
   if (!r.ok) return alFallar("terminarRegistro", r.falla);
   switch (r.estado) {
@@ -100,6 +93,7 @@ export function alTerminarEntrada(r: De<"terminarEntrada">): Tras {
   return alFallar("terminarEntrada", "ilegible");
 }
 
+/** Límite conocido: «sin_sesion» justo tras entrar (la cookie no se guardó) se ve como sesión cerrada y puede repetirse. */
 export function alElegirCliente(r: De<"elegirCliente">): Tras {
   if (!r.ok) return alFallar("cliente", r.falla);
   switch (r.estado) {
@@ -159,7 +153,7 @@ export function reintentoDe(paso: Paso, estado: EstadoEntrada): Paso {
 }
 
 /** Qué opciones conviene tener listas: las del botón que abre la ventana del equipo. */
-export function opcionesQuePide(estado: EstadoEntrada, reintento: Paso): Clase | null {
+export function opcionesQuePide(estado: EstadoEntrada): Clase | null {
   if ("esperando" in estado && estado.esperando) return null;
   switch (estado.tipo) {
     case "primera":
@@ -172,10 +166,6 @@ export function opcionesQuePide(estado: EstadoEntrada, reintento: Paso): Clase |
     case "ya_registrado":
     case "registro_incierto":
       return "entrada";
-    case "no_responde":
-    case "sin_conexion":
-      if (reintento.nombre === "empezarRegistro") return "registro";
-      return reintento.nombre === "empezarEntrada" ? "entrada" : null;
     default:
       return null;
   }

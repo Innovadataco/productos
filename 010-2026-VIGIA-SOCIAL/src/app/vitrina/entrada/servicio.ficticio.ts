@@ -20,7 +20,8 @@ export const CASOS = [
 
 export type Caso = (typeof CASOS)[number];
 
-const OPCIONES = { challenge: "reto-inventado" };
+/** Marca única: `scripts/comprobar-vitrina.mjs` la busca para que este doble no llegue al build normal. */
+const OPCIONES = { challenge: "vigia-servidor-de-mentira-7f3a" };
 
 function servidor(caso: Caso, retrasoMs: number): ServicioEntrada {
   const dar = <C>(cuerpo: C): Promise<Respuesta<C>> => {

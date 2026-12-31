@@ -1,6 +1,6 @@
 /**
  * Lo que llega al navegador (los «use client» y todo lo que arrastran) solo importa de `src/pantallas/`,
- * `src/conexion/` y `src/acceso/contrato.ts`, y ningún paquete de servidor. La vitrina importa además lo suyo.
+ * `src/conexion/` y `src/acceso/contrato.ts`, y solo los paquetes de la lista. La vitrina importa además lo suyo.
  * Se sigue la cadena con el árbol de TypeScript; una importación solo de tipos no llega al navegador.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -12,7 +12,8 @@ import { destino, importaciones, literal } from "../ia/apoyo/arbol";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const PERMITIDO = /^src\/(pantallas\/|conexion\/|acceso\/contrato$)/;
-const DE_SERVIDOR = /^(server-only$|@prisma\/|node:|@simplewebauthn\/server)/;
+/** Los únicos paquetes que pueden llegar al navegador. */
+const PAQUETES = /^(react|react\/jsx-runtime|@simplewebauthn\/browser|geist\/font\/sans)$/;
 const VITRINA = "src/app/vitrina/";
 const SUFIJOS = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx"];
 /** Estilos e imágenes: no importan nada. */
@@ -42,7 +43,7 @@ function revisar(f: Fuentes, ruta: string): { faltas: string[]; siguientes: stri
     }
     const hacia = destino(ruta, origen);
     if (hacia === null) {
-      if (DE_SERVIDOR.test(origen)) falta(origen);
+      if (!PAQUETES.test(origen)) falta(origen);
       continue;
     }
     if (!permitido(ruta, hacia)) falta(hacia);
@@ -90,6 +91,7 @@ describe("lo que llega al navegador", () => {
     ["la configuración, relativa", de("../config/entorno"), "src/config/entorno"],
     ["otra parte de acceso", de("@/acceso/sesion"), "src/acceso/sesion"],
     ["server-only", 'import "server-only";', "server-only"],
+    ["un paquete que no está en la lista", de("lodash"), "lodash"],
     ["prisma", de("@prisma/client"), "@prisma/client"],
     ["una importación dinámica", 'await import("@/db/prisma");', "src/db/prisma"],
     ["require", 'require("@/db/prisma");', "src/db/prisma"],

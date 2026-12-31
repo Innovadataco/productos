@@ -62,7 +62,7 @@ describe("parámetros de la dirección", () => {
 
     expect(new Set(vistas.map((e) => e.tipo)).size).toBe(18);
     expect(new Set(vistas.map((e) => JSON.stringify(e))).size).toBe(VARIANTES.length);
-    expect(VARIANTES).toHaveLength(20);
+    expect(VARIANTES).toHaveLength(24);
   });
 });
 

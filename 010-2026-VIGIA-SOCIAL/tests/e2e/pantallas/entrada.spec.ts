@@ -94,12 +94,23 @@ test("la espera se anuncia solo mientras el equipo pide la cara, sin verse", asy
   await expect(region).toHaveText("");
 });
 
-test("sin código no hay botones ni se dice que el enlace no sirve", async ({ page }) => {
+test("sin código deja ir a entrar y no dice que el enlace no sirve", async ({ page }) => {
   await abrir(page, { estado: "enlace_sin_codigo" });
 
   await expect(titulo(page)).toHaveText("Abra otra vez el enlace que le envió IDC.");
-  await expect(page.locator(ACCIONES)).toHaveCount(0);
+  await expect(page.locator(ACCIONES)).toHaveText(["Ya tengo este celular registrado"]);
   expect(await page.locator("main").innerText()).not.toMatch(/no sirve/i);
+});
+
+test("mientras prepara solo se bloquea el botón del equipo, y lo que se dice se ve", async ({ page }) => {
+  await abrir(page, { estado: "entrar", preparacion: "lenta" });
+
+  await expect(boton(page, "Entrar con mi cara o huella")).toHaveAttribute("aria-disabled", "true");
+  await expect(boton(page, "Perdí mi celular")).not.toHaveAttribute("aria-disabled", "true");
+  const region = page.getByRole("status");
+  await expect(region).toHaveText("Un momento, estoy preparando la entrada.");
+  await expect(region).toBeInViewport();
+  expect((await region.boundingBox())!.height).toBeGreaterThan(1);
 });
 
 /**

@@ -125,10 +125,28 @@
   cursor: progress;
 }
 
+.aviso {
+  margin: 0 0 0.75rem;
+  text-wrap: pretty;
+}
+
 /* Sobre blanco, un borde punteado blanco no se vería. */
 .principal[aria-disabled="true"] {
   border-width: 2px;
   border-color: #09090d;
+}
+
+/* Una preparación corta no se nota. */
+.boton[aria-disabled="true"][data-breve] {
+  border: 1.5px solid #ffffff60;
+  opacity: 1;
+  cursor: default;
+}
+
+.principal[aria-disabled="true"][data-breve] {
+  border: 1.5px solid #fff;
+  opacity: 1;
+  cursor: default;
 }
 
 .pantalla :focus-visible {

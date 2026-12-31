@@ -7,6 +7,13 @@ interface ConEspera {
   readonly esperando: boolean;
   /** Solo mientras el sistema muestra su ventana: se anuncia al lector de pantalla. */
   readonly ventanaAbierta?: boolean;
+  /**
+   * Faltan las opciones: se bloquea el botón que abre la ventana del equipo (`todo`: también los demás, tras un fallo).
+   * No es `esperando`: la esfera no cambia y el foco no se mueve.
+   */
+  readonly preparando?: "ventana" | "todo";
+  /** Lo que se dice de la preparación: tarda, falló, o ya está tras haber fallado. */
+  readonly preparacion?: "lenta" | "fallo" | "lista";
 }
 
 export type EstadoEntrada =

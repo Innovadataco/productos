@@ -41,7 +41,7 @@ afterEach(() => {
 function navegadorFalso(hash = "#codigo-inventado") {
   const ventana = {
     ...crearOyentes(),
-    location: { hash, replace: vi.fn(), reload: vi.fn() },
+    location: { pathname: "/primera-vez", hash, replace: vi.fn(), reload: vi.fn() },
     history: { state: null, replaceState: vi.fn(() => void (ventana.location.hash = "")) },
     Date,
     setTimeout: (hacer: () => void, ms: number) => setTimeout(hacer, ms) as unknown as number,

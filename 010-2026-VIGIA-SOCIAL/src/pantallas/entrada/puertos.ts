@@ -6,9 +6,9 @@ import type { Equipo } from "./contrato";
 
 /**
  * Por qué no hubo una respuesta que creer: `sin_respuesta` (no volvió o pasó el plazo), `ocupado` (429),
- * `rechazado` (400 o 403), `no_disponible` (503) e `ilegible` (cualquier otra cosa).
+ * `invalido` (400), `rechazado` (403), `no_disponible` (503) e `ilegible` (cualquier otra cosa).
  */
-export type Falla = "sin_respuesta" | "ocupado" | "rechazado" | "no_disponible" | "ilegible";
+export type Falla = "sin_respuesta" | "ocupado" | "invalido" | "rechazado" | "no_disponible" | "ilegible";
 
 export type Respuesta<C> = Readonly<(C & { ok: true }) | { ok: false; falla: Falla }>;
 
@@ -75,7 +75,9 @@ export type Inicio =
 export type Clase = "registro" | "entrada";
 
 export type Paso =
-  | { readonly nombre: "mirarEnlace" | "empezarRegistro" | "empezarEntrada" | "cliente" | "salir" | "inicio" }
+  /** Pedir las opciones: nunca encadena la ventana del equipo. */
+  | { readonly nombre: "empezarRegistro" | "empezarEntrada" }
+  | { readonly nombre: "mirarEnlace" | "cliente" | "salir" | "inicio" }
   | { readonly nombre: "registrar" | "entrar"; readonly opciones: object }
   | { readonly nombre: "terminarRegistro" | "terminarEntrada"; readonly respuesta: object };
 

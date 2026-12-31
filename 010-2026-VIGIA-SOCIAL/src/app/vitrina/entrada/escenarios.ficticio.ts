@@ -40,6 +40,10 @@ const ESTADOS = {
 export const VARIANTES: readonly { readonly nombre: string; readonly parametros: Parametros }[] = [
   ...Object.keys(ESTADOS).map((estado) => ({ nombre: estado, parametros: { estado } })),
   { nombre: "sesion_inactividad", parametros: { estado: "sesion_cerrada", motivo: "inactividad" } },
+  { nombre: "preparando", parametros: { estado: "entrar", preparacion: "breve" } },
+  { nombre: "preparando_lento", parametros: { estado: "entrar", preparacion: "lenta" } },
+  { nombre: "no_pudo_prepararse", parametros: { estado: "entrar", preparacion: "fallo" } },
+  { nombre: "listo_tras_fallar", parametros: { estado: "entrar", preparacion: "lista" } },
   { nombre: "sesion_leyendo", parametros: { estado: "sesion_cerrada", motivo: "inactividad", leyendo: "1" } },
 ];
 
@@ -58,9 +62,16 @@ function elegirEstado({ estado, motivo, leyendo }: Parametros): EstadoEntrada {
 export const conEspera = (estado: EstadoEntrada, ventanaAbierta = false): EstadoEntrada =>
   "esperando" in estado ? { ...estado, esperando: true, ...(ventanaAbierta && { ventanaAbierta }) } : estado;
 
+function conPreparacion(estado: EstadoEntrada, preparacion: Parametros[string]): EstadoEntrada {
+  if (!("esperando" in estado)) return estado;
+  if (preparacion === "breve") return { ...estado, preparando: "ventana" };
+  if (preparacion === "lenta") return { ...estado, preparando: "ventana", preparacion };
+  return preparacion === "fallo" || preparacion === "lista" ? { ...estado, preparacion } : estado;
+}
+
 /** Ausente, desconocido o repetido (llega como arreglo): el valor por omisión. */
 export function elegirEscenario(parametros: Parametros): Escenario {
-  const estado = elegirEstado(parametros);
+  const estado = conPreparacion(elegirEstado(parametros), parametros.preparacion);
   return {
     estado: parametros.espera === "1" ? conEspera(estado) : estado,
     equipo: parametros.equipo === "computador" ? "computador" : "celular",

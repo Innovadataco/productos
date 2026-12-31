@@ -1,12 +1,13 @@
 /** F4: el código se lee del fragmento y se borra antes de que salga cualquier pedido. */
 import { describe, expect, test, vi } from "vitest";
 import { crearNavegacion, recargarSiLlegaOtroEnlace, type Ventana } from "@/conexion/entrada/enlace";
+import { apartarCodigo, consumirCodigo } from "@/conexion/entrada/codigo-del-enlace";
 import { crearServicioHttp } from "@/conexion/entrada/servicio-http";
 import { Controlador } from "@/pantallas/entrada/controlador";
 
 function ventanaFalsa(hash: string) {
   const oyentes = new Set<() => void>();
-  const location = { hash, replace: vi.fn(), reload: vi.fn() };
+  const location = { pathname: "/primera-vez", hash, replace: vi.fn(), reload: vi.fn() };
   const estado = { de: "next" };
   const ventana: Ventana = {
     location,
@@ -80,6 +81,41 @@ describe("el código del enlace", () => {
 
     expect(alPedir).toEqual([["", '{"codigo":"abc-inventado"}']]);
     detener();
+  });
+});
+
+describe("el código apartado antes de que arranque Next", () => {
+  test("se borra de la dirección y se entrega una sola vez", () => {
+    const { ventana, location, estado } = ventanaFalsa("#abc-inventado");
+
+    apartarCodigo(ventana);
+
+    expect([location.hash, ventana.history.replaceState]).toEqual(["", expect.anything()]);
+    expect(ventana.history.replaceState).toHaveBeenCalledWith(estado, "", "/primera-vez");
+    const navegacion = crearNavegacion(ventana);
+    expect([navegacion.tomarCodigo(), navegacion.tomarCodigo()]).toEqual(["abc-inventado", null]);
+  });
+
+  test.each([
+    ["otra página", "/", "#abc"],
+    ["sin código", "/primera-vez", "#"],
+  ])("en %s no toca nada", (_, pathname, hash) => {
+    const { ventana } = ventanaFalsa(hash);
+
+    apartarCodigo({ ...ventana, location: { ...ventana.location, pathname, hash } });
+
+    expect(ventana.history.replaceState).not.toHaveBeenCalled();
+    expect(consumirCodigo()).toBeNull();
+  });
+
+  test("nunca lanza, y si no pudo borrar no se queda con nada", () => {
+    const { ventana } = ventanaFalsa("#abc-inventado");
+    vi.mocked(ventana.history.replaceState).mockImplementation(() => {
+      throw new Error("inventado");
+    });
+
+    expect(() => apartarCodigo(ventana)).not.toThrow();
+    expect(consumirCodigo()).toBeNull();
   });
 });
 

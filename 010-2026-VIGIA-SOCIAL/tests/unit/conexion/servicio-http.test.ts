@@ -52,6 +52,8 @@ describe("lo que envía", () => {
     expect(opciones).toMatchObject({ method: "POST", headers: { "content-type": "application/json" } });
     expect(JSON.parse(opciones!.body as string)).toEqual(envia);
     expect(opciones).not.toHaveProperty("mode");
+    // Una redirección no se sigue: el código no sale a otra dirección.
+    expect(opciones).toMatchObject({ redirect: "error" });
   });
 });
 
@@ -98,7 +100,7 @@ describe("formas que no se creen", () => {
 
 describe("códigos HTTP", () => {
   test.each([
-    [400, "pedido_invalido", "rechazado"],
+    [400, "pedido_invalido", "invalido"],
     [403, "origen_no_permitido", "rechazado"],
     [429, "ocupado", "ocupado"],
     [503, "no_disponible", "no_disponible"],

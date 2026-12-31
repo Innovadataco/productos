@@ -1,7 +1,7 @@
 /**
  * Las llaves del equipo sobre @simplewebauthn/browser. La librería llega a `navigator.credentials` sin ningún `await`
  * antes (salvo el autorrelleno, que aquí no se usa), y aquí tampoco se pone uno: Safari exige abrir dentro del toque.
- * De un error solo sale el nombre; el mensaje no se registra ni se devuelve.
+ * De un error solo sale el nombre, a la tabla y, si no es corriente, a la consola.
  */
 import {
   browserSupportsWebAuthn,
@@ -12,6 +12,9 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
 import type { DelEquipo, LlavesDelEquipo } from "../../pantallas/entrada/puertos";
+
+/** Lo corriente: cancelar, cortar o repetir un registro. Lo demás se anota, que en un celular no se ve de otro modo. */
+const CORRIENTES = ["NotAllowedError", "AbortError", "InvalidStateError"];
 
 const CANCELADO = { ok: false, error: "AbortError" } as const;
 
@@ -27,7 +30,12 @@ function enVentana(abrir: () => Promise<object>, senal: AbortSignal): Promise<De
   return abrir()
     .then(
       (respuesta): DelEquipo => ({ ok: true, respuesta }),
-      (error: unknown): DelEquipo => ({ ok: false, error: nombreDe(error) }),
+      (error: unknown): DelEquipo => {
+        const nombre = nombreDe(error);
+        // Solo el nombre, nunca el mensaje: un identificador de sitio mal puesto se vería igual que cancelar.
+        if (!CORRIENTES.includes(nombre)) console.warn(nombre);
+        return { ok: false, error: nombre };
+      },
     )
     .finally(() => senal.removeEventListener("abort", cancelar));
 }

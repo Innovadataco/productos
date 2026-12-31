@@ -71,6 +71,7 @@ describe("errores", () => {
     ["ConstraintError", "equipo_no_sirve"],
     ["NotSupportedError", "equipo_no_sirve"],
     ["AbortError", "registro_fallido"],
+    ["SecurityError", "registro_fallido"],
   ])("%s conserva su nombre al registrar y lleva a %s, sin el mensaje", async (nombre, tipo) => {
     const registrado = vi.spyOn(console, "warn");
     create.mockRejectedValue(new DOMException("detalle privado", nombre));
@@ -79,7 +80,9 @@ describe("errores", () => {
 
     expect(r).toStrictEqual({ ok: false, error: nombre });
     expect(alDelEquipo({ tipo: "primera", esperando: true }, "registrar", r).estado.tipo).toBe(tipo);
-    expect(registrado).not.toHaveBeenCalled();
+    // Cancelar y «ya registrado» no se anotan; lo demás, solo el nombre.
+    const callado = ["NotAllowedError", "AbortError", "InvalidStateError"].includes(nombre);
+    expect(registrado.mock.calls).toEqual(callado ? [] : [[nombre]]);
   });
 
   test.each(["InvalidStateError", "NotAllowedError", "ConstraintError", "NotSupportedError", "AbortError"])(

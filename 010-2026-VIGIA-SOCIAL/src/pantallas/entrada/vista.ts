@@ -22,8 +22,12 @@ export interface Vista {
   readonly tono: TonoEsfera;
   readonly recogida: boolean;
   readonly esperando: boolean;
-  /** Texto oculto: solo con la ventana del sistema abierta. */
+  /** Qué se bloquea mientras faltan las opciones, y si ya tarda lo bastante para que se note. */
+  readonly preparando: "ventana" | "todo" | null;
+  readonly tarda: boolean;
   readonly aviso: string | null;
+  /** «Esperando a su equipo.» no se ve; lo de la preparación, sí. */
+  readonly avisoALaVista: boolean;
 }
 
 type Contenido = Pick<Vista, "titulo" | "texto" | "botones"> & Partial<Pick<Vista, "tono" | "recogida">>;
@@ -117,7 +121,7 @@ function contenido(estado: EstadoEntrada, equipo: Equipo): Contenido {
     case "registro_incierto":
       return delServidor(estado.tipo, equipo);
     case "enlace_sin_codigo":
-      return { ...t.ENLACE_SIN_CODIGO, texto: null, botones: [], tono: "orienta" };
+      return { ...t.ENLACE_SIN_CODIGO, texto: null, botones: [ir(t.BOTONES.yaRegistrado(equipo), "entrar")], tono: "orienta" };
     case "entrar":
       return { ...t.ENTRAR, texto: null, botones: [conCara, ir(t.BOTONES.perdi, "celular_perdido")] };
     case "entrada_fallida":
@@ -152,9 +156,19 @@ function estadoSinVista(estado: never): never {
   throw new Error(`Estado de entrada sin vista: ${JSON.stringify(estado)}`);
 }
 
+/** Lo que se anuncia: la ventana del sistema, o cómo va la preparación. */
+function avisoDe(estado: EstadoEntrada, conVentana: boolean) {
+  const preparacion = "preparacion" in estado ? estado.preparacion : undefined;
+  return {
+    preparando: ("preparando" in estado && estado.preparando) || null,
+    tarda: preparacion === "lenta",
+    aviso: conVentana ? t.ESPERANDO_EQUIPO : preparacion ? t.PREPARACION[preparacion] : null,
+    avisoALaVista: !conVentana && preparacion !== undefined,
+  };
+}
+
 export function calcularVista(estado: EstadoEntrada, equipo: Equipo): Vista {
   const esperando = "esperando" in estado && estado.esperando;
   const conVentana = esperando && "ventanaAbierta" in estado && estado.ventanaAbierta === true;
-  const aviso = conVentana ? t.ESPERANDO_EQUIPO : null;
-  return { tono: "reposo", recogida: false, ...contenido(estado, equipo), esperando, aviso };
+  return { tono: "reposo", recogida: false, ...contenido(estado, equipo), esperando, ...avisoDe(estado, conVentana) };
 }

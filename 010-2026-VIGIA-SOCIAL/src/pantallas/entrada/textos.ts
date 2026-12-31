@@ -118,3 +118,10 @@ export const REGISTRO_INCIERTO = {
 
 /** No se ve: lo oye quien usa lector de pantalla mientras el sistema muestra su ventana. */
 export const ESPERANDO_EQUIPO = "Esperando a su equipo.";
+
+/** Mientras llegan las opciones para abrir la ventana del equipo. Se ven y se anuncian. */
+export const PREPARACION = {
+  lenta: "Un momento, estoy preparando la entrada.",
+  fallo: "No pude prepararme. Toque el botón para intentar de nuevo.",
+  lista: "Ya está listo. Toque el botón.",
+} as const;

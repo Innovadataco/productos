@@ -7,7 +7,6 @@ import * as t from "@/pantallas/entrada/transiciones";
 const quieta = { esperando: false } as const;
 const entrar: EstadoEntrada = { tipo: "entrar", esperando: true };
 const primera: EstadoEntrada = { tipo: "primera", esperando: true };
-const opciones = { reto: "inventado" };
 const si = <E extends string>(estado: E) => ({ ok: true, estado }) as const;
 /** Una respuesta que el contrato no prevé. */
 const rara = { ok: true, estado: "otra_cosa" } as never;
@@ -16,7 +15,6 @@ describe("respuestas previstas", () => {
   test.each([
     ["mirar: sirve", () => t.alMirarEnlace(si("sirve")), { tipo: "primera", ...quieta }],
     ["mirar: no sirve", () => t.alMirarEnlace(si("no_sirve")), { tipo: "enlace_no_sirve" }],
-    ["empezar registro: no sirve", () => t.alEmpezar(primera, "empezarRegistro", si("no_sirve")), { tipo: "enlace_no_sirve" }],
     ["registrado", () => t.alTerminarRegistro(si("registrado")), { tipo: "registrado", ...quieta }],
     ["registro: no sirve", () => t.alTerminarRegistro(si("no_sirve")), { tipo: "enlace_no_sirve" }],
     ["registro: equipo no sirve", () => t.alTerminarRegistro(si("equipo_no_sirve")), { tipo: "equipo_no_sirve" }],
@@ -46,16 +44,6 @@ describe("respuestas previstas", () => {
   });
 
   test.each([
-    ["empezarRegistro", primera, "registrar"],
-    ["empezarEntrada", entrar, "entrar"],
-  ] as const)("%s listo: la misma pantalla, con la ventana abierta", (paso, actual, ventana) => {
-    expect(t.alEmpezar(actual, paso, { ok: true, estado: "listo", opciones })).toStrictEqual({
-      estado: { ...actual, ventanaAbierta: true },
-      sigue: { nombre: ventana, opciones },
-    });
-  });
-
-  test.each([
     ["registrar", "terminarRegistro"],
     ["entrar", "terminarEntrada"],
   ] as const)("el equipo contesta al %s: se cierra la ventana y sigue la espera", (ventana, termina) => {
@@ -68,7 +56,6 @@ describe("respuestas previstas", () => {
 
   test.each([
     ["mirar", () => t.alMirarEnlace(rara), "no_responde"],
-    ["empezar", () => t.alEmpezar(entrar, "empezarEntrada", rara), "no_responde"],
     ["terminar registro", () => t.alTerminarRegistro(rara), "registro_incierto"],
     ["terminar entrada", () => t.alTerminarEntrada(rara), "no_responde"],
     ["cliente", () => t.alElegirCliente(rara), "no_responde"],
@@ -165,7 +152,7 @@ describe("qué se repite", () => {
 });
 
 describe("qué opciones pide cada pantalla", () => {
-  const de = (tipo: string, paso = "inicio") => t.opcionesQuePide({ tipo, ...quieta } as EstadoEntrada, { nombre: paso } as never);
+  const de = (tipo: string) => t.opcionesQuePide({ tipo, ...quieta } as EstadoEntrada);
 
   test.each(["primera", "que_guarda", "registro_fallido"])("%s: las de registro", (tipo) => {
     expect(de(tipo)).toBe("registro");
@@ -182,12 +169,12 @@ describe("qué opciones pide cada pantalla", () => {
     },
   );
 
-  test.each(["no_responde", "sin_conexion"])("%s: las de lo que se va a repetir", (tipo) => {
-    expect([de(tipo, "empezarRegistro"), de(tipo, "empezarEntrada"), de(tipo, "cliente")]).toEqual(["registro", "entrada", null]);
+  test.each(["no_responde", "sin_conexion"])("%s: ninguna; solo se piden al tocar", (tipo) => {
+    expect(de(tipo)).toBeNull();
   });
 
   test("en espera no se pide nada", () => {
-    expect(t.opcionesQuePide(entrar, { nombre: "inicio" })).toBeNull();
+    expect(t.opcionesQuePide(entrar)).toBeNull();
   });
 });
 
