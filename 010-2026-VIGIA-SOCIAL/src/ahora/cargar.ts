@@ -1,6 +1,7 @@
 /** Todo lo que «Ahora» necesita de la base, con la transacción de quien pregunta. Solo lee. */
 import type { Transaccion } from "@/db/con-cliente";
 import { TEMA_OTRO } from "@/clasificador/etiquetas";
+import { cuentaConectada, type CuentaDeX } from "@/conexion-x/cuenta-conectada";
 import { leerGastoParaPantalla } from "@/gasto/pantalla";
 import { AJUSTES_DE_LECTURA } from "@/lectura/ajustes";
 import { datosDePantalla } from "@/lectura/para-pantalla";
@@ -20,17 +21,9 @@ const ANTERIOR = 1;
 const HOY = 2;
 const PRIMER_TRAMO = 3;
 
-/** La cuenta de X conectada. */
-export interface CuentaDeX {
-  readonly xId: string;
-  readonly esDuena: boolean;
-}
-
 export interface OpcionesAhora {
   readonly ahora: Date;
   readonly entorno?: Readonly<Record<string, string | undefined>>;
-  /** Sin ella, «sin conectar»: la conexión con X llega con su propio PR. */
-  readonly cuentaDe?: (tx: Transaccion) => Promise<CuentaDeX | null>;
 }
 
 export interface Cargado {
@@ -75,7 +68,7 @@ async function hayPersona(tx: Transaccion, cuenta: CuentaDeX | null): Promise<bo
 /** Lo que no son conteos. Va antes que ellos: si una lectura termina en medio, se cuenta de más y no de menos. */
 async function leerBase(tx: Transaccion, o: OpcionesAhora): Promise<Base> {
   const { ahora, entorno = process.env } = o;
-  const cuenta = (await o.cuentaDe?.(tx)) ?? null;
+  const cuenta = await cuentaConectada(tx);
   const fuentes = await leerFuentes(tx);
   const menciones = fuentes.find((f) => f.fuente === "menciones") ?? null;
   const zona = (await leerParametro(tx, "zona_horaria", entorno)).valor;

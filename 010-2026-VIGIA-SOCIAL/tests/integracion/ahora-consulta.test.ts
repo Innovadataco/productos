@@ -8,7 +8,7 @@ import type { Resumen } from "@/ahora/resumen";
 import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { AGUA, PUENTE } from "../unit/ahora/apoyo";
 import { resumenDe, type Mencion } from "../unit/ahora/apoyo-menciones";
-import { AHORA, CUENTA, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
+import { AHORA, conectarX, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -31,7 +31,7 @@ afterAll(async () => {
   await Promise.all([arranque?.$disconnect(), app?.$disconnect(), agente?.$disconnect()]);
 });
 
-const OPCIONES: OpcionesAhora = { ahora: AHORA, entorno: ENTORNO, cuentaDe: async () => CUENTA };
+const OPCIONES: OpcionesAhora = { ahora: AHORA, entorno: ENTORNO };
 const comoWeb = <T>(fn: (tx: Transaccion) => Promise<T>, cliente = CLIENTE_A) => conCliente(cliente, USUARIO, fn, app);
 const cargado = (o: Partial<OpcionesAhora> = {}, cliente = CLIENTE_A) =>
   comoWeb((tx) => cargar(tx, { ...OPCIONES, ...o }), cliente);
@@ -41,6 +41,7 @@ const mencion = (minutos: number, cambios: Partial<Mencion> = {}): Mencion => ({
 const sembrar = async (menciones: readonly (Mencion & { sinCola?: boolean })[], cliente = CLIENTE_A) => {
   for (const m of menciones) await sembrarMencion(arranque, cliente, m);
 };
+const desconectarX = () => arranque.$executeRaw`DELETE FROM x_autorizacion`;
 const quitarFuente = () => arranque.$executeRaw`DELETE FROM lectura_fuente`;
 
 /** Mulberry32. */
@@ -234,8 +235,10 @@ describe("si está configurado", () => {
 
   test("con temas y con los nombres de la cuenta conectada", async () => {
     expect(await configurado()).toBe(true);
-    expect(await configurado({ cuentaDe: async () => null })).toBe(true);
-    expect(await configurado({ cuentaDe: async () => ({ xId: "701", esDuena: false }) })).toBe(false);
+    await conectarX(arranque, CLIENTE_A, "701");
+    expect(await configurado()).toBe(false);
+    await desconectarX();
+    expect(await configurado()).toBe(true);
   });
 
   test("sin los nombres, o sin temas, no", async () => {
@@ -326,13 +329,35 @@ describe("leerAhora", () => {
 
   test("sin conectar, con lo que se alcanzó a leer", async () => {
     await sembrar([mencion(5)]);
-    expect(await leer({ cuentaDe: undefined })).toMatchObject({
+    await desconectarX();
+    expect(await leer()).toMatchObject({
       datos: { lectura: { tipo: "sin_conectar", ultima: { etiqueta: "15:20" } }, mensaje: { nivel: null, texto: "Hasta las 15:20 iba 1 mención hoy, 1 en contra." } },
     });
   });
 
+  test("conectada solo mientras la autorización esté vigente: ni por confirmar ni ya pedida de retirar", async () => {
+    const conEstado = async (cambio: string) => {
+      await conectarX(arranque, CLIENTE_A);
+      await arranque.$transaction([
+        arranque.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+        arranque.$executeRawUnsafe(`UPDATE x_autorizacion SET ${cambio}`),
+      ]);
+      const carga = await leer();
+      return carga.tipo === "datos" ? carga.datos.lectura.tipo : carga.tipo;
+    };
+    expect(await conEstado("estado = 'vigente'")).toBe("al_dia");
+    expect(await conEstado("estado = 'por_confirmar', vence_en = now() + interval '1 hour'")).toBe("sin_conectar");
+    expect(await conEstado("estado = 'por_retirar', motivo = 'pedido', retiro_pedido_en = now()")).toBe("sin_conectar");
+  });
+
+  test("la conexión de otro cliente no cuenta", async () => {
+    await desconectarX();
+    await conectarX(arranque, CLIENTE_B);
+    expect(await leer()).toMatchObject({ datos: { lectura: { tipo: "sin_conectar" } } });
+  });
+
   test("nunca se ha leído", async () => {
-    expect(await leer({ cuentaDe: undefined }, CLIENTE_B)).toEqual({ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } });
+    expect(await leer({}, CLIENTE_B)).toEqual({ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } });
     await quitarFuente();
     await ponerFuente(arranque, CLIENTE_A, null);
     expect(await leer()).toEqual({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" } });
