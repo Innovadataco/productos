@@ -1,5 +1,5 @@
 /**
- * La sesión de punta a punta, por las funciones de TypeScript y con los roles reales: abrir con `vs010_ingreso`; validar,
+ * La sesión de punta a punta, por las funciones de TypeScript y con los roles reales: abrir con `vs010_ingreso`, registrando una llave; validar,
  * elegir cliente, trabajar y cerrar con `vs010_app`. Las funciones de la base se prueban solas en sesion.test.ts; aquí,
  * que el código y la base se entienden. Datos inventados.
  */
@@ -7,9 +7,11 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { Transaccion } from "@/db/con-cliente";
 import { conSesion, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
+import { completarRegistro } from "@/db/ingreso";
 import { cerrarSesion, elegirCliente, EleccionRechazada, validarSesion } from "@/db/sesion";
 import { escribirParametro } from "@/parametros/escribir";
-import { huellaDeToken, nuevoToken } from "@/sesion/token";
+import { huellaDeToken, nuevoToken, nuevoTokenConHuella } from "@/sesion/token";
+import { registroPara, sembrarEnlace } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { sembrarSesion, sesionesDe } from "./apoyo/sesiones";
@@ -22,11 +24,16 @@ const ADMIN = uuidDe("8");
 const DURACION = { vidaMin: 60, inactividadMin: 10 };
 const MS_POR_MINUTO = 60_000;
 
-// PENDIENTE (E1-PR1b §10): `db/abrir-sesion` ya no existe. Estas pruebas tienen que abrir la sesión como migrador o por el
-// registro. Esto solo mantiene el chequeo de tipos; quien las llame falla.
-const abrirSesion = async (..._: unknown[]): Promise<{ token: string; venceEn: Date }> => {
-  throw new Error("pendiente: abrir la sesión sin db/abrir-sesion");
-};
+/** Sin atajos: se abre registrando una llave con un enlace vivo, por la conexión que se pase. */
+async function abrirSesion(usuario: string, db: PrismaClient): Promise<{ token: string; venceEn: Date }> {
+  const { huella: enlace } = await sembrarEnlace(migrador, { usuario });
+  const { token, huella: sesion } = nuevoTokenConHuella();
+  const { reto, retoVence, credencial, clavePublica, algoritmo, contador, identificador, rpId, sincronizable } = registroPara(enlace);
+  const datos = { reto, retoVence, credencial, clavePublica, algoritmo, contador, identificador, rpId, sincronizable };
+  const hecho = await completarRegistro({ ...datos, ...DURACION, enlace, sesion, equipo: "celular" }, db);
+  if (hecho.estado !== "hecho") throw new Error(`no se abrió: ${JSON.stringify(hecho)}`);
+  return { token, venceEn: hecho.valor };
+}
 
 let arranque: PrismaClient;
 let migrador: PrismaClient;
@@ -62,14 +69,14 @@ const loQueSeVe = async (tx: Transaccion) => ({
   clientes: (await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM cliente ORDER BY id`).map((c) => c.id),
   usuario: (await tx.$queryRaw<Array<{ id: string }>>`SELECT vs010_usuario_actual()::text AS id`)[0]?.id,
 });
-const abierta = async (usuario: string) => (await abrirSesion(usuario, DURACION, ingreso)).token;
+const abierta = async (usuario: string) => (await abrirSesion(usuario, ingreso)).token;
 const conElegido = async (usuario: string, cliente: string) =>
   (await elegirCliente(await abierta(usuario), cliente, app)).token;
 
 describe("la sesión de punta a punta", () => {
   test("abrir, validar, elegir, trabajar y cerrar", async () => {
     const antes = Date.now();
-    const { token, venceEn } = await abrirSesion(USUARIO, DURACION, ingreso);
+    const { token, venceEn } = await abrirSesion(USUARIO, ingreso);
     expect(Math.abs(venceEn.getTime() - antes - DURACION.vidaMin * MS_POR_MINUTO)).toBeLessThan(MS_POR_MINUTO);
     await expect(validarSesion(token, app)).resolves.toEqual({ estado: "viva", usuarioId: USUARIO, clienteId: null, venceEn });
     await expect(conSesion(token, loQueSeVe, { base: app })).rejects.toBeInstanceOf(SesionSinCliente);
@@ -172,7 +179,8 @@ describe("una sesión que no sirve", () => {
 
 describe("cada función, solo con su rol", () => {
   test("la conexión de la app no abre sesiones, ni siquiera por el código", async () => {
-    await expect(abrirSesion(USUARIO, DURACION, app)).rejects.toThrow(/42501|permission denied/i);
+    // Lo dice como fallo y no como rechazo: a la app le falta el permiso.
+    await expect(abrirSesion(USUARIO, app)).rejects.toThrow(/no se abrió: \{"estado":"fallo"/);
     await expect(sesionesDe(arranque, USUARIO)).resolves.toEqual([]);
   });
 
