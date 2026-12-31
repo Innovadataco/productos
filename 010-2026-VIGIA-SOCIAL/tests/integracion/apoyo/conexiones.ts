@@ -1,7 +1,7 @@
 /** Una conexión por rol real, con las URL que arma scripts/integracion.mjs. Si falta una, falla: nunca se salta. */
 import { PrismaClient } from "@prisma/client";
 
-export type Rol = "ARRANQUE" | "MIGRADOR" | "APP" | "AGENTE";
+export type Rol = "ARRANQUE" | "MIGRADOR" | "APP" | "AGENTE" | "INGRESO";
 
 export function urlDe(rol: Rol): string {
   const url = process.env[`VIGIA_URL_${rol}`];

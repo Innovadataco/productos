@@ -13,9 +13,13 @@ export const ALTO_CELULAR = 812;
 const SEGUNDOS_POR_PRUEBA = 30;
 const SEGUNDOS_ARRANQUE_SERVIDOR = 120;
 
-/** Origen local de la web para las pruebas, con el puerto de VIGIA_PUERTO (o el de omisión). */
+/**
+ * Origen local de la web para las pruebas, con el puerto de VIGIA_PUERTO (o el de omisión). Es `localhost` y no
+ * `127.0.0.1` porque las llaves de acceso no admiten una IP como dominio. `npm run dev` escucha en `127.0.0.1`: donde
+ * `localhost` resuelve primero a `::1`, el cliente pasa a la otra dirección.
+ */
 export function origenDePruebas(entorno: Readonly<Record<string, string | undefined>>): string {
-  return `http://127.0.0.1:${leerEntorno(entorno).puerto}`;
+  return `http://localhost:${leerEntorno(entorno).puerto}`;
 }
 
 const ORIGEN = origenDePruebas(process.env);

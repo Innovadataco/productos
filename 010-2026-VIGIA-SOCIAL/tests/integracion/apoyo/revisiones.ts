@@ -8,7 +8,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 type Consulta = PrismaClient | Prisma.TransactionClient;
 
 export const ROL_MIGRADOR = "vs010_migrador";
-export const ROLES_SIN_PROPIEDAD = ["vs010_app", "vs010_agente"] as const;
+export const ROLES_SIN_PROPIEDAD = ["vs010_app", "vs010_agente", "vs010_ingreso"] as const;
 
 type Atributos = {
   rolsuper: boolean;
@@ -16,19 +16,20 @@ type Atributos = {
   rolcreaterole: boolean;
   rolcreatedb: boolean;
   rolinherit: boolean;
+  rolreplication: boolean;
   membresias: number;
 };
 
 /** El rol con el que se está conectado: su nombre, sus atributos y sus membresías. */
 export async function problemasDelRolConectado(db: PrismaClient, rol: string): Promise<string[]> {
   const [fila] = await db.$queryRaw<Array<Atributos & { actual: string }>>`
-    SELECT current_user::text AS actual, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolinherit,
+    SELECT current_user::text AS actual, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb, r.rolinherit, r.rolreplication,
            (SELECT count(*)::int FROM pg_auth_members m WHERE m.member = r.oid) AS membresias
     FROM pg_roles r WHERE r.rolname = current_user`;
   if (!fila) return [`no se encontró el rol conectado (${rol})`];
   return [
     ...(fila.actual !== rol ? [`conectado como ${fila.actual}, no como ${rol}`] : []),
-    ...(["rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolinherit"] as const)
+    ...(["rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolinherit", "rolreplication"] as const)
       .filter((atributo) => fila[atributo])
       .map((atributo) => `${fila.actual} tiene ${atributo}`),
     ...(fila.membresias > 0 ? [`${fila.actual} es miembro de ${fila.membresias} rol(es)`] : []),
@@ -44,6 +45,17 @@ export async function problemasDePropiedad(db: Consulta): Promise<string[]> {
     ORDER BY 1`;
   if (filas.length === 0) return ["no hay tablas en public"];
   return filas.filter((f) => f.dueno !== ROL_MIGRADOR).map((f) => `${f.nombre} es de ${f.dueno}`);
+}
+
+/**
+ * Objetos de los que el rol es dueño, de cualquier tipo (tablas, secuencias, funciones, tipos, esquemas y bases) y en
+ * cualquier base del servidor: el catálogo de dependencias compartidas los anota todos.
+ */
+export async function objetosPropios(db: Consulta, rol: string): Promise<number> {
+  const [fila] = await db.$queryRaw<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid
+    WHERE d.refclassid = 'pg_authid'::regclass AND d.deptype = 'o' AND r.rolname = ${rol}`;
+  return fila!.n;
 }
 
 /** Roles que saltan la seguridad por fila (superusuario o BYPASSRLS). */

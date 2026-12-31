@@ -174,7 +174,7 @@ function contratoDeIdaYVuelta(fabrica: FabricaAlmacen) {
       autorXId: "200",
       conversacionXId: "90",
       respondeAXId: "95",
-      venceEn: new Date("2030-01-05T00:00:00.321Z"),
+      venceEn: new Date(INICIO.getTime() + 3 * 86_400_000 + 321),
       llaveVersion: 3,
     };
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [{ ...base, fila }] }));

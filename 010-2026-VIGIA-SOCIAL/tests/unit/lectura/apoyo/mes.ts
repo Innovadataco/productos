@@ -1,17 +1,23 @@
 /** Treinta días de ciclos con la escritura de cifras rota, y lo que se le paga a X por las cifras. */
 import type { Almacen } from "@/lectura/almacen";
+import { cifraDeHora } from "@/lectura/cifra-de-hora";
+import { AJUSTES } from "./ajustes";
 import { CON_RELECTURAS, montarCliente } from "./montaje-cliente";
 import type { Entrada } from "./x-cronologia";
 
 export const DIAS = 30;
 const PASO_MIN = 30;
 const DIA_MIN = 24 * 60;
+/** Alto, para que las de antes del mes también tengan id positivo. */
+const BASE_ID = 10_000_000;
 
 /**
  * Desde qué página de cada intento de la hora falla la escritura. La diaria, de una sola, falla siempre. El
  * primer día falla entera: sin ese atraso nunca habría segunda página.
  */
 export type Falla = 1 | 2 | 5;
+
+type Memoria = ReturnType<typeof montarCliente>["memoria"];
 
 export interface OpcionesMes {
   /** La cuenta publica una vez cada tantos minutos. */
@@ -20,6 +26,9 @@ export interface OpcionesMes {
   readonly falla?: Falla;
   /** Minuto en que se publica la única cuya cifra la base rechaza siempre. */
   readonly mala?: number;
+  /** Publicaciones anteriores al mes, a la misma cadencia: las trae la historia inicial. */
+  readonly historia?: number;
+  readonly topeMicroUsd?: number;
   /** Los días en que la cuenta calla. */
   readonly calla?: (dia: number) => boolean;
 }
@@ -45,26 +54,63 @@ function sinCifrasDesde(a: Almacen, falla: () => number, mala: string): Almacen 
   };
 }
 
-const esDeCifras = (u: URL) => u.searchParams.has("end_time") || u.searchParams.get("max_results") === "80";
+export type Concepto = "cifras" | "propias" | "historia" | "seguidores" | "menciones";
 
-/** Las que se quedaron sin cifra tomada con una hora o más; las del último día aún pueden tenerla. */
-async function sinCifraDeHora(memoria: ReturnType<typeof montarCliente>["memoria"], inicio: number): Promise<number> {
-  const { filas, cifras } = await memoria.volcar();
-  const creadas = new Map(filas.map((f) => [f.xId, f.creadaEn.getTime()]));
-  const hechas = new Set(
-    cifras.filter((c) => c.leidaEn.getTime() - creadas.get(c.xId)! >= 3_600_000).map((c) => c.xId),
-  );
-  const corte = inicio + (DIAS - 1) * DIA_MIN * 60_000;
-  return filas.filter((f) => f.creadaEn.getTime() < corte && !hechas.has(f.xId)).length;
+function conceptoDe({ pathname, searchParams: q }: URL): Concepto {
+  if (pathname.endsWith("me")) return "seguidores";
+  if (pathname.endsWith("mentions")) return "menciones";
+  if (q.has("end_time") || q.get("max_results") === "80") return "cifras";
+  // Toda la historia se pide desde la fecha más antigua que X admite.
+  return q.get("start_time")?.startsWith("2010-11-06") ? "historia" : "propias";
 }
 
-export async function unMes({ cadaMin, dueno, falla, mala, calla = () => false }: OpcionesMes) {
+const esDeCifras = (u: URL) => conceptoDe(u) === "cifras";
+
+/** Cómo se mostraría cada propia de más de un día, con la misma función que la pantalla. */
+async function deLaHora(memoria: Memoria, ahora: Date) {
+  const { filas, cifras } = await memoria.volcar();
+  const porId = new Map<string, typeof cifras[number][]>();
+  for (const c of cifras) porId.set(c.xId, [...(porId.get(c.xId) ?? []), c]);
+  const corte = ahora.getTime() - 25 * 3_600_000;
+  return filas
+    .filter((f) => f.creadaEn.getTime() < corte)
+    .map((f) => cifraDeHora({ creadaEn: f.creadaEn, cifras: porId.get(f.xId) ?? [], ahora }, AJUSTES));
+}
+
+/** Lo que X cobró por cada cosa en todo el mes; «resto» es lo que no cae en ninguna. */
+function repartoDe(m: ReturnType<typeof montarCliente>, tarifa: number) {
+  const de = (c: Concepto) =>
+    m.x.entregas.filter((e) => conceptoDe(e.url) === c).reduce((total, e) => total + e.recursos, 0) * tarifa;
+  // El perfil propio se cobra como un usuario, con cualquier cuenta.
+  const seguidores = m.x.peticiones.filter((u) => conceptoDe(u) === "seguidores").length * 10_000;
+  const [cifras, propias, historia] = [de("cifras"), de("propias"), de("historia")];
+  const total = m.ciclo.apuntes.reduce((suma, a) => suma + (a.estado === "confirmada" ? (a.costo ?? 0) : 0), 0);
+  const resto = total - cifras - propias - historia - seguidores;
+  return { cifras, propias, historia, seguidores, resto, total };
+}
+
+const nueva = (t: number, inicio: number): Entrada => ({
+  id: String(BASE_ID + t),
+  autorId: "7",
+  creadaEn: new Date(inicio + t * 60_000),
+  texto: "inventado",
+});
+
+export async function unMes(o: OpcionesMes) {
+  const { cadaMin, dueno, falla, mala, historia = 0, topeMicroUsd = 1e9, calla = () => false } = o;
   const propias: Entrada[] = [];
-  const m = montarCliente({ lectura: CON_RELECTURAS, dueno, topeMicroUsd: 1e9, datos: { propias, menciones: [] } });
+  // Con el día de cobro 2 los treinta días caben en un solo ciclo: un solo tope.
+  const ajustes = { diaDeCiclo: 2 };
+  const datos = { propias, menciones: [] };
+  const m = montarCliente({ lectura: CON_RELECTURAS, dueno, topeMicroUsd, ajustes, datos });
   const inicio = m.ciclo.ahora().getTime();
+  for (let k = historia; k > 0; k -= 1) propias.push(nueva(-k * cadaMin, inicio));
+  const ultimoDia: Partial<Record<Concepto, number>> = {};
+  let agotado: number | null = null;
+  let contadas = 0;
   const primerDia = () => m.ciclo.ahora().getTime() - inicio < DIA_MIN * 60_000;
   const desde = () => (falla === undefined ? Infinity : primerDia() ? 1 : falla);
-  const almacen = sinCifrasDesde(m.memoria.almacen, desde, String(10_000 + (mala ?? -1)));
+  const almacen = sinCifrasDesde(m.memoria.almacen, desde, String(BASE_ID + (mala ?? -1)));
   const tarifa = dueno ? 1_000 : 5_000;
   const gasto = (desde: number): Gasto => {
     const publicaciones = m.x.entregas
@@ -79,10 +125,13 @@ export async function unMes({ cadaMin, dueno, falla, mala, calla = () => false }
   for (let minuto = 0; minuto < DIAS * DIA_MIN; minuto += PASO_MIN) {
     for (let t = minuto - PASO_MIN + 1; t <= minuto; t += 1) {
       if (t < 0 || t % cadaMin !== 0 || calla(Math.floor(t / DIA_MIN))) continue;
-      const creadaEn = new Date(inicio + t * 60_000);
-      propias.push({ id: String(10_000 + t), autorId: "7", creadaEn, texto: "inventado" });
+      propias.push(nueva(t, inicio));
     }
-    await m.leer(almacen);
+    const leido = await m.leer(almacen);
+    const dia = Math.floor(minuto / DIA_MIN) + 1;
+    if (leido.resultado === "ciclo" && leido.ciclo.resultado === "tope_de_gasto") agotado ??= dia;
+    for (const u of m.x.peticiones.slice(contadas)) ultimoDia[conceptoDe(u)] = dia;
+    contadas = m.x.peticiones.length;
     m.ciclo.avanzar(PASO_MIN);
     if ((minuto + PASO_MIN) % DIA_MIN === 0) {
       // Sin ceder, un mes entero deja sin respuesta al ejecutor de pruebas.
@@ -93,5 +142,8 @@ export async function unMes({ cadaMin, dueno, falla, mala, calla = () => false }
     }
   }
   const mes = gasto(0);
-  return { ...m, porDia, mes, sinCifraDeHora: await sinCifraDeHora(m.memoria, inicio) };
+  const mostradas = await deLaHora(m.memoria, m.ciclo.ahora());
+  const sinCifraDeHora = mostradas.filter((c) => c.estado === "sin_cifra").length;
+  const reparto = repartoDe(m, tarifa);
+  return { ...m, porDia, mes, mostradas, sinCifraDeHora, reparto, agotado, ultimoDia };
 }

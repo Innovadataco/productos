@@ -17,6 +17,7 @@ export const AJUSTES: AjustesRecorrido = Object.freeze({
   relecturaHoraAtrasMaxHoras: 24,
   porPaginaRelecturaHora: 20,
   relecturaHoraEsperaMin: 360,
+  relecturaHoraMargenMin: 15,
   porPaginaRelecturaDia: 80,
   huellaPropiaBorradaDias: 30,
   borradoPorLote: 500,

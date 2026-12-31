@@ -41,16 +41,19 @@ function perfil(seguidores: number | null): Response {
   return new Response(JSON.stringify({ data }), { status: 200 });
 }
 
+/** Ids de X como números sin convertirlos: sin ceros delante, el más largo es mayor. */
+const comparar = (a: string, b: string): number => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
 /** `end_time`, excluyente: el caso estricto. */
 function pagina(todas: readonly Entrada[], q: URLSearchParams, entregar: (n: number) => void): Response {
   const desde = q.get("since_id");
   const inicio = q.get("start_time");
   const fin = q.get("end_time");
   const validas = todas
-    .filter((e) => desde === null || BigInt(e.id) > BigInt(desde))
+    .filter((e) => desde === null || comparar(e.id, desde) > 0)
     .filter((e) => inicio === null || e.creadaEn >= new Date(inicio))
     .filter((e) => fin === null || e.creadaEn < new Date(fin))
-    .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1));
+    .sort((a, b) => comparar(b.id, a.id));
   const salto = Number(q.get("pagination_token")?.slice(1) ?? 0);
   const trozo = validas.slice(salto, salto + Number(q.get("max_results")));
   const hasta = salto + trozo.length;

@@ -1,6 +1,6 @@
 /**
  * Candado de la preparación de la base (roles, dueño, migraciones y privilegios): se niega ANTES de conectar si el
- * destino no es seguro, sin la señal de desarrollo (o fuera de local) exige las tres claves y nunca las muestra. Se prueba el script real en otro
+ * destino no es seguro, sin la señal de desarrollo (o fuera de local) exige las cuatro claves y nunca las muestra. Se prueba el script real en otro
  * proceso, contra el puerto 1: no hay ningún servidor al que hacerle daño.
  */
 import { spawnSync } from "node:child_process";
@@ -9,18 +9,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { motivoNoDesechable } from "../../../scripts/preparar-base.mjs";
+import { avisoDeMembresia, motivoNoDesechable } from "../../../scripts/preparar-base.mjs";
 
 const MS_POR_SEGUNDO = 1e3;
 const SEGUNDOS_POR_CASO = 30;
 const PLAZO = { timeout: SEGUNDOS_POR_CASO * MS_POR_SEGUNDO };
 const SCRIPT = fileURLToPath(new URL("../../../scripts/preparar-base.mjs", import.meta.url));
 const CLAVE_DE_ARRANQUE = "arranque-inventada";
-const VARIABLES = ["VIGIA_CLAVE_MIGRADOR", "VIGIA_CLAVE_APP", "VIGIA_CLAVE_AGENTE"];
-const TRES_CLAVES: Record<string, string> = {
+const VARIABLES = ["VIGIA_CLAVE_MIGRADOR", "VIGIA_CLAVE_APP", "VIGIA_CLAVE_AGENTE", "VIGIA_CLAVE_INGRESO"];
+const CUATRO_CLAVES: Record<string, string> = {
   VIGIA_CLAVE_MIGRADOR: "secreta-del-migrador",
   VIGIA_CLAVE_APP: "secreta-de-la-app",
   VIGIA_CLAVE_AGENTE: "secreta-del-agente",
+  VIGIA_CLAVE_INGRESO: "secreta-del-ingreso",
 };
 const INTENTA_CONECTAR = /No se pudo preparar la base/;
 const NO_TOCA = /No se toca la base/;
@@ -55,18 +56,27 @@ describe("candados de scripts/preparar-base.mjs", () => {
     ["un parámetro cambia el host", url("127.0.0.1", "vigia_dev", "?host=base.example"), /parámetro/],
     ["la URL no se puede leer", "no-es-una-url", /no es una URL/],
   ])("se niega si %s", PLAZO, (_caso, destino, motivo) => {
-    const { codigo, salida } = correr(destino, TRES_CLAVES);
+    const { codigo, salida } = correr(destino, CUATRO_CLAVES);
     expect(salida).toMatch(motivo);
     expect(salida).toMatch(NO_TOCA);
-    sinClaves(salida, TRES_CLAVES);
+    sinClaves(salida, CUATRO_CLAVES);
     expect(codigo).toBe(1);
   });
 
   test.each(VARIABLES)("fuera de local se niega si falta %s, sin conectarse", PLAZO, (falta) => {
-    const claves = { ...TRES_CLAVES, [falta]: "" };
+    const claves = { ...CUATRO_CLAVES, [falta]: "" };
     const { codigo, salida } = correr(url("base.example", "vigia"), claves);
     expect(salida).toContain(falta);
     expect(salida).toMatch(NO_TOCA);
+    expect(salida).not.toMatch(INTENTA_CONECTAR);
+    sinClaves(salida, claves);
+    expect(codigo).toBe(1);
+  });
+
+  test("fuera de local se niega con la omisión pública del ingreso", PLAZO, () => {
+    const claves = { ...CUATRO_CLAVES, VIGIA_CLAVE_INGRESO: "desarrollo-vs010-ingreso" };
+    const { codigo, salida } = correr(url("base.example", "vigia"), claves);
+    expect(salida).toMatch(/VIGIA_CLAVE_INGRESO es la omisión pública/);
     expect(salida).not.toMatch(INTENTA_CONECTAR);
     sinClaves(salida, claves);
     expect(codigo).toBe(1);
@@ -76,7 +86,7 @@ describe("candados de scripts/preparar-base.mjs", () => {
     ["la clave de omisión de desarrollo, que es pública", "desarrollo-vs010-app"],
     ["una clave con caracteres fuera de ASCII imprimible", "clave-con-eñe"],
   ])("fuera de local se niega con %s", PLAZO, (_caso, clave) => {
-    const { codigo, salida } = correr(url("base.example", "vigia"), { ...TRES_CLAVES, VIGIA_CLAVE_APP: clave });
+    const { codigo, salida } = correr(url("base.example", "vigia"), { ...CUATRO_CLAVES, VIGIA_CLAVE_APP: clave });
     expect(salida).toContain("VIGIA_CLAVE_APP");
     expect(salida).toMatch(NO_TOCA);
     expect(salida).not.toContain(clave);
@@ -116,7 +126,7 @@ describe("candados de scripts/preparar-base.mjs", () => {
   });
 
   test("sin la señal, en local, tampoco admite la omisión escrita a mano", PLAZO, () => {
-    const claves = { ...TRES_CLAVES, VIGIA_CLAVE_APP: "desarrollo-vs010-app" };
+    const claves = { ...CUATRO_CLAVES, VIGIA_CLAVE_APP: "desarrollo-vs010-app" };
     const { salida } = correr(url("localhost", "vigia_dev"), claves);
     expect(salida).toMatch(/omisión pública/);
     expect(salida).not.toMatch(INTENTA_CONECTAR);
@@ -144,11 +154,11 @@ describe("candados de scripts/preparar-base.mjs", () => {
     expect(scripts["db:preparar"]).toBe("VIGIA_ENTORNO=desarrollo node scripts/preparar-base.mjs");
   });
 
-  test("con las tres claves intenta preparar y tampoco las muestra al fallar", PLAZO, () => {
-    const { codigo, salida } = correr(url("127.0.0.1", "vigia_dev"), TRES_CLAVES);
+  test("con las cuatro claves intenta preparar y tampoco las muestra al fallar", PLAZO, () => {
+    const { codigo, salida } = correr(url("127.0.0.1", "vigia_dev"), CUATRO_CLAVES);
     expect(salida).toMatch(INTENTA_CONECTAR);
     expect(salida).not.toMatch(/omisión de desarrollo/);
-    sinClaves(salida, TRES_CLAVES);
+    sinClaves(salida, CUATRO_CLAVES);
     expect(codigo).toBe(1);
   });
 });
@@ -196,5 +206,22 @@ describe("URL de ejemplo", () => {
     const texto = readFileSync(fileURLToPath(new URL("../../../.env.example", import.meta.url)), "utf8");
     const linea = new RegExp(`^# DATABASE_URL=(postgresql://${rol}:\\S+)$`, "m").exec(texto);
     expect(new URL(linea![1]!).searchParams.get("connection_limit")).toBe(limite);
+  });
+});
+
+describe("el aviso de las membresías que se revocan", () => {
+  test("entre roles de 010, los nombra", () => {
+    expect(avisoDeMembresia({ rol: "vs010_app", miembro: "vs010_ingreso" })).toBe(
+      "Se revoca la membresía: vs010_app de vs010_ingreso.",
+    );
+  });
+
+  test("un rol ajeno no se nombra: puede decir de quién es el servidor", () => {
+    expect(avisoDeMembresia({ rol: "vs010_app", miembro: "Operación Ficticia" })).toBe(
+      "Se revoca la membresía: vs010_app de otro rol.",
+    );
+    expect(avisoDeMembresia({ rol: "vs010_parecido", miembro: "vs010_app" })).toBe(
+      "Se revoca la membresía: otro rol de vs010_app.",
+    );
   });
 });
