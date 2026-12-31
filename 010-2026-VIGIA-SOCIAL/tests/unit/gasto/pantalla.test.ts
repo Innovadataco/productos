@@ -22,6 +22,7 @@ function montar(dia: number | null = 7) {
   const base = crearBaseFalsa();
   const entorno = dia === null ? {} : { VIGIA_CICLO_X_DIA: String(dia) };
   const contador = crearContador({
+    clienteId: "inventado",
     enTransaccion: base.para("a"),
     ahora: () => AHORA,
     leerAjustes: (tx) => leerAjustesDeContador(tx, entorno),

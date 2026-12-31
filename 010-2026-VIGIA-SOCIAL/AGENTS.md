@@ -210,7 +210,7 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 - El código está en `src/gasto/`: la transacción entra inyectada y reservar, cerrar y abrir ciclo toman el mismo bloqueo por cliente. Una reserva que no se cerró sigue contando.
 
 ### Llaves por cliente
-- Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Todavía ningún código cifra datos.
+- Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Hoy solo se cifra el texto de lo que la lectura guarda.
 - La maestra va por entorno: `VIGIA_CLAVE_MAESTRA_ACTIVA=v<n>` y `VIGIA_CLAVE_MAESTRA_V<n>` (32 bytes en base64). No tiene omisión y nunca se escribe en el repo. **Perderla deja ilegibles todos los datos.** Rotar la maestra o las llaves de cliente todavía no tiene comando.
 - La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta, **ni hasta que `VACUUM` recoja las tuplas muertas**, que siguen en los archivos de la tabla. Ni la llave destruida revive ni la baja se revierte (disparadores).
 
@@ -245,7 +245,49 @@ npm run db:preparar
 - **Los roles son del servidor, no de cada base:** toda base del mismo servidor comparte sus claves. Por eso la integración no las rota; si define una clave propia, úsela igual en `db:preparar` y en la integración.
 - **Producción (fase F):** `node scripts/preparar-base.mjs` directamente, **nunca** `npm run db:preparar` (pone la señal de desarrollo), con `VIGIA_URL_PREPARAR`, las cuatro claves del gestor de secretos y sin `VIGIA_ENTORNO`. El usuario de arranque en producción **no** es `vigia_dev` (ni `vigia_ci`): son los nombres que el script toma por servidor desechable. «Local» se decide por el host de la URL (un túnel o el propio servidor también son `localhost`): por eso hace falta además la señal.
 
+## Lectura de X
+El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todavía ningún proceso lo llama.
+
+**Para quien opera:**
+- El tope de gasto es **por cliente, no por app de X**: dos clientes sobre la misma app gastan cada uno hasta el suyo.
+- El texto de terceros se conserva **72 h** por omisión (`retencion_texto_horas`, de 1 h a 30 días) y sus ids, el mismo plazo. Lo propio no vence. Lo vencido deja de verse en la web al instante y se borra en la siguiente pasada.
+- La huella impide volver a guardar lo ya leído: en una mención, hasta un día después de vencer o de salir de la ventana (7 días como mucho), lo que llegue más tarde. Lo borrado por id no vuelve en **8 días**.
+- **Hay dos pausas.** La común frena todo. La de lo propio frena solo sus publicaciones, cifras y seguidores cuando fallan con las menciones leídas bien; usa los mismos tiempos y se ve en `estadoDeLoPropio`. El límite de X, la falta de créditos y la de permiso van siempre a la común. Los topes y el freno diario son comunes.
+- Una falla de cifras o de seguidores no frena las menciones ni lo propio, salvo un 401, que sí frena todo porque el permiso es uno solo. Si es de la cuenta, no se pide otro extra en ese ciclo, y con hora de X, hasta esa hora (un día como mucho).
+- **Aviso de cifras o de seguidores:** se enciende tras dos días seguidos intentando sin acertar. Con el de la relectura a la hora encendido, esta baja a un intento al día de una sola página.
+- **Páginas** (los ajustes entran como argumento; cifras previstas): 20 al leer, 50 en la historia y al ponerse al día, 5 en el sondeo y tras una respuesta que no se entiende. Si la de 5 vuelve a salir inválida tras un cursor, se tira el cursor y se avisa `posible_hueco`.
+- **Apartadas:** una publicación que no puede guardarse por su id o su fecha se cuenta en `lectura_fuente.apartadas` y la lectura sigue. Se anota solo la clase y la fuente. Un fallo de la llave, el cifrado o la base no aparta nada. Una mención con fecha imposible antigua no se cuenta como apartada, porque sale antes por fuera de ventana.
+- Borrar lo leído conserva huellas, pausas, freno, gasto y lo ya intentado hoy: los seguidores borrados no se vuelven a pedir hasta el día siguiente.
+
+**Al entrar** se exige, antes de tocar la base, que almacén, cifrador, permiso y contador sean del mismo cliente. Luego se borra lo vencido, y solo después se exigen ajustes dentro de rango y que el turno (5 min) alcance para una llamada a X con todos sus reintentos: un ajuste inválido de la lectura no detiene el borrado; uno del propio borrado (`borradoPorLote` o `borradoLotesPorPasada` en 0) sí. La pieza de permiso tiene plazo propio.
+
+**En la base** (todas con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada). «Web» es `vs010_app`; el migrador solo entra para borrar.
+
+| Tabla | Qué guarda | Agente | Web |
+|---|---|---|---|
+| `publicacion` | Menciones y publicaciones propias, con el texto cifrado | Lee, inserta y borra solo menciones vencidas | Lee lo vigente |
+| `publicacion_tercero` | Ids ajenos de una propia, con plazo (30 días como mucho) | Lee, inserta y borra lo vencido | Nada |
+| `publicacion_huella` | Lo ya leído u olvidado | Lee, inserta y borra lo vencido | Nada |
+| `publicacion_cifras` | Una fila por cada vez que se tomaron | Lee e inserta | Lee las de lo que ve |
+| `cuenta_seguidores` | Una cifra por día | Lee e inserta | Lee |
+| `lectura_cliente` | Turno, relecturas, pausa de lo propio y espera de los extras | Lee, inserta y cambia | Lee todo menos el turno |
+| `lectura_fuente` | Por dónde va cada fuente, avisos y conteos | Lee, inserta y cambia | Lee sin `cursor`, `marca`, `desde_id` ni `candidata` |
+
+- `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
+
 ## Límites conocidos
+- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
+- **`posible_hueco` no se apaga** y guarda solo la primera fecha.
+- **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
+- **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
+- **Las 72 h dependen de que el bucle llame a `borrarVencido` por cada cliente activo** (PR 4b). `leerCliente` lo hace al empezar, pero solo para el cliente que se lee.
+- **Condición para el PR 4b:** pasar siempre `x.senal`; hoy es opcional.
+- **Una retención de 720 h no deja holgura de reloj:** si el del agente va adelantado respecto de la base, las menciones no entran. Con 72 h sobra.
+- **El cliente de cada pieza es el que ella declara:** se comparan entre sí, no con el que fija su transacción.
+- **Las apartadas se cuentan cada vez que se ven:** releer un tramo las suma otra vez.
+- **Con las menciones leídas bien, un fallo nuestro posterior en el mismo ciclo no abre la pausa común.**
+- **Una propia borrada por solicitud que siga en X puede volver** pasados los 8 días si se borra lo leído, porque la historia se trae de nuevo.
+- **Una página mala persistente se vuelve a pagar en cada intento**, al ritmo de la pausa y bajo los topes, y lo que quede detrás no se lee mientras dure.
 - **`vs010_app` puede fijar `app.usuario_id` y `app.cliente_id` por su cuenta.** Con el rol nuevo no puede crear sesiones, pero si toma el proceso web puede leer datos de cualquier cliente activo. Se cierra con la opción B (PR 3c), antes del primer cliente externo.
 - **Quien tenga el proceso web tiene las dos conexiones** (`vs010_app` y `vs010_ingreso`). Quien use la de ingreso por su cuenta **y** conozca el identificador de una llave o la huella de un enlace vivo puede abrir sesión: que la firma sea válida lo verifica Node, no la base.
 - **REPEATABLE READ:** una transacción abierta antes de la baja sigue leyendo y escribiendo hasta terminar (ver «Base de datos»).
@@ -305,6 +347,7 @@ npm run db:preparar
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites
 > v0.15 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
 > v0.14 · 2026-12-31 · Desarrollo Vigía · PR 1c (E1-PR1c), T7: comandos de cuenta de llaves, baja y purga; ascenso revoca llaves; «Comando ocupado»; pendientes al día
 > v0.12 · 2026-12-31 · Desarrollo Vigía · PR 1a (E1-PR1a): `usuario` sin clave y correo ASCII; `vs010_ingreso` y sus plazos; sesión por huella con topes en la base; camino único con `conSesion`; rol y base al arrancar; retirada de `vs010_entrar_cliente`

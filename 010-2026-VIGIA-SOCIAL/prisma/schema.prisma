@@ -25,6 +25,14 @@ model Cliente {
   gastos     GastoCiclo[]
   estadoX    XEstado?
 
+  publicaciones      Publicacion[]
+  terceros           PublicacionTercero[]
+  huellas            PublicacionHuella[]
+  cifras             PublicacionCifras[]
+  seguidores         CuentaSeguidores[]
+  lectura            LecturaCliente?
+  fuentes            LecturaFuente[]
+
   @@map("cliente")
 }
 
@@ -274,4 +282,139 @@ model IntentoAcceso {
 
   @@unique([hora, operacion, motivo, llaveId, enlaceId], map: "intento_acceso_unico")
   @@map("intento_acceso")
+}
+
+/// Lectura de X (0042 a 0044). Los CHECK y los índices parciales viven en las migraciones.
+model Publicacion {
+  id String @id @db.Uuid
+  clienteId String @db.Uuid @map("cliente_id")
+  xId String @map("x_id")
+  origen String
+  autorXId String? @map("autor_x_id")
+  tipo String
+  conversacionXId String? @map("conversacion_x_id")
+  respondeAXId String? @map("responde_a_x_id")
+  creadaEn DateTime @db.Timestamptz(6) @map("creada_en")
+  leidaEn DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6) @map("leida_en")
+  venceEn DateTime? @db.Timestamptz(6) @map("vence_en")
+  textoSobre Json? @map("texto_sobre")
+  llaveVersion Int @map("llave_version")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  terceros PublicacionTercero[]
+  cifras   PublicacionCifras[]
+
+  @@unique([clienteId, xId], map: "publicacion_x_id_unico")
+  @@unique([clienteId, id], map: "publicacion_cliente_id_unico")
+  @@index([clienteId, origen, creadaEn], map: "publicacion_origen_idx")
+  @@map("publicacion")
+}
+
+model PublicacionTercero {
+  clienteId String @db.Uuid @map("cliente_id")
+  publicacionId String @id @db.Uuid @map("publicacion_id")
+  respondeAXId String? @map("responde_a_x_id")
+  conversacionXId String? @map("conversacion_x_id")
+  venceEn DateTime @db.Timestamptz(6) @map("vence_en")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  publicacion Publicacion @relation(fields: [clienteId, publicacionId], references: [clienteId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([venceEn])
+  @@map("publicacion_tercero")
+}
+
+model PublicacionHuella {
+  clienteId String @db.Uuid @map("cliente_id")
+  huella Bytes
+  motivo String
+  venceEn DateTime @db.Timestamptz(6) @map("vence_en")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([clienteId, huella])
+  @@index([venceEn])
+  @@map("publicacion_huella")
+}
+
+model PublicacionCifras {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId String @db.Uuid @map("cliente_id")
+  publicacionId String @db.Uuid @map("publicacion_id")
+  leidaEn DateTime @db.Timestamptz(6) @map("leida_en")
+  vistas BigInt
+  meGusta BigInt @map("me_gusta")
+  reposts BigInt
+  citas BigInt
+  respuestas BigInt
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  publicacion Publicacion @relation(fields: [clienteId, publicacionId], references: [clienteId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([publicacionId, leidaEn], map: "publicacion_cifras_publicacion_idx")
+  @@map("publicacion_cifras")
+}
+
+model CuentaSeguidores {
+  clienteId String @db.Uuid @map("cliente_id")
+  dia DateTime @db.Date
+  seguidores BigInt
+  leidaEn DateTime @db.Timestamptz(6) @map("leida_en")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([clienteId, dia])
+  @@map("cuenta_seguidores")
+}
+
+model LecturaCliente {
+  clienteId String @id @db.Uuid @map("cliente_id")
+  turnoId String? @db.Uuid @map("turno_id")
+  turnoVenceEn DateTime? @db.Timestamptz(6) @map("turno_vence_en")
+  relecturaHoraHasta DateTime? @db.Timestamptz(6) @map("relectura_hora_hasta")
+  relecturaHoraNoAntesDe DateTime? @db.Timestamptz(6) @map("relectura_hora_no_antes_de")
+  horaDia DateTime? @db.Date @map("hora_dia")
+  horaAciertoEn DateTime? @db.Timestamptz(6) @map("hora_acierto_en")
+  horaSinAciertoDesde DateTime? @db.Date @map("hora_sin_acierto_desde")
+  relecturaDia DateTime? @db.Date @map("relectura_dia")
+  diaAciertoEn DateTime? @db.Timestamptz(6) @map("dia_acierto_en")
+  diaSinAciertoDesde DateTime? @db.Date @map("dia_sin_acierto_desde")
+  seguidoresDia DateTime? @db.Date @map("seguidores_dia")
+  seguidoresAciertoEn DateTime? @db.Timestamptz(6) @map("seguidores_acierto_en")
+  seguidoresSinAciertoDesde DateTime? @db.Date @map("seguidores_sin_acierto_desde")
+  propioFallas              Int       @default(0) @map("propio_fallas")
+  propioHasta               DateTime? @db.Timestamptz(6) @map("propio_hasta")
+  propioMotivo              String?   @map("propio_motivo")
+  propioSinLeerDesde        DateTime? @db.Timestamptz(6) @map("propio_sin_leer_desde")
+  extrasNoAntesDe           DateTime? @db.Timestamptz(6) @map("extras_no_antes_de")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("lectura_cliente")
+}
+
+model LecturaFuente {
+  clienteId String @db.Uuid @map("cliente_id")
+  fuente String
+  marca String?
+  marcaEn DateTime? @db.Timestamptz(6) @map("marca_en")
+  desdeId String? @map("desde_id")
+  desdeFecha DateTime? @db.Timestamptz(6) @map("desde_fecha")
+  porPagina Int? @map("por_pagina")
+  cursor String?
+  candidata String?
+  recibidas Int?
+  iniciadoEn DateTime? @db.Timestamptz(6) @map("iniciado_en")
+  vueltas Int
+  descartadas Int
+  apartadas   Int       @default(0)
+  posibleHueco Boolean @map("posible_hueco")
+  posibleHuecoEn DateTime? @db.Timestamptz(6) @map("posible_hueco_en")
+  historiaParcial Boolean @map("historia_parcial")
+  historiaParcialEn DateTime? @db.Timestamptz(6) @map("historia_parcial_en")
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([clienteId, fuente])
+  @@map("lectura_fuente")
 }
