@@ -1,16 +1,22 @@
 /** La baja de un cliente, la de una cuenta y la purga, con las funciones reales y filas de X en cada estado. */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import { bajaEnTransaccion } from "@/comandos/baja";
 import { bajaDeCuentaEnTransaccion } from "@/comandos/cuenta/baja";
 import { purgarCuentas } from "@/comandos/cuenta/purgar";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { retirarParaBaja } from "@/conexion-x/baja";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
+import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
+import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
 import { AJUSTES_CONEXION, ESTADOS_FILA, type EstadoFila } from "@/conexion-x/tipos";
 import { conClienteDeAgente } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
+import { Secreto } from "@/x/secreto";
+import { APP } from "../unit/conexion-x/apoyo/montaje";
+import { dependencias } from "../unit/x/apoyo/x-simulado";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -121,10 +127,41 @@ describe("cliente:baja con filas de X", () => {
       const turno = randomUUID();
       if (await cola.tomarRetiro(turno)) await cola.terminarRetiro(turno, "no_confirmado");
     };
-    const sinNada = estado === "canjeando" || estado === "cerrada";
-    expect(await retirarParaBaja({ almacen, retirar })).toBe(sinNada ? "nada" : "pendiente");
+    const resultado = { canjeando: "revisar_en_x", cerrada: "nada" }[estado as string] ?? "pendiente";
+    expect(await retirarParaBaja({ almacen, retirar })).toBe(resultado);
     await darDeBajaAlCliente();
     expect(await filasDe(A.id)).toEqual(NADA);
+  });
+});
+
+describe("un retiro que no sale hacia X", () => {
+  test("no cuenta como enviado y la baja se niega", async () => {
+    await sembrar("por_retirar");
+    const cola = crearAlmacenAgenteBase({
+      clienteId: A.id, ahora: () => new Date(), ajustes: AJUSTES_CONEXION,
+      enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente),
+    });
+    const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
+    const { sobre } = generarLlaveCliente(A.id, 1, llavero);
+    const cifrador = abrirCifradorDePermiso({ clienteId: A.id, version: 1, sobre, llavero });
+    const [fila] = await arranque.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id::text AS id FROM x_autorizacion WHERE cliente_id = '${A.id}'`,
+    );
+    const tokens = { acceso: new Secreto("acceso-inventado"), renovacion: new Secreto("renovacion-inventada") };
+    await arranque.$executeRawUnsafe(`UPDATE x_autorizacion SET permiso_sobre =
+      '${JSON.stringify(cifrador.cifrarPermiso(fila!.id, tokens))}'::jsonb, token_version = 2 WHERE id = '${fila!.id}'`);
+    const fetch = (async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+    }) as unknown as typeof globalThis.fetch;
+    await retirarPendientes({
+      almacen: cola, cifrador, app: APP, ajustes: AJUSTES_CONEXION, x: dependencias(fetch, { ahora: () => new Date() }).d,
+      nuevoId: randomUUID, registro: { warn: () => {}, error: () => {} },
+    });
+    const [n] = await arranque.$queryRawUnsafe<Array<{ enviados: number; intentos: number }>>(
+      `SELECT retiros_enviados AS enviados, intentos FROM x_autorizacion WHERE id = '${fila!.id}'`,
+    );
+    expect(n).toEqual({ enviados: 0, intentos: 1 });
+    await expect(darDeBajaAlCliente()).rejects.toThrow(/conexión con X sin retirar/);
   });
 });
 

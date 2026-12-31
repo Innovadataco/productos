@@ -18,7 +18,7 @@ describe("CredencialesX sin URL de retorno", () => {
 
   test("retira", async () => {
     const x = montar(revocado, revocado);
-    expect(await retirar(CREDENCIALES, PREVIA, x.d)).toEqual({ acceso: true, renovacion: true });
+    expect(await retirar(CREDENCIALES, PREVIA, x.d)).toMatchObject({ acceso: true, renovacion: true });
   });
 
   test("una AppX completa sigue sirviendo como credenciales", () => {

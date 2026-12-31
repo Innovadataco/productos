@@ -21,7 +21,9 @@ async function retirarEnX(d: DepsAgente, { app, fila }: Retiro): Promise<Resulta
     const r = await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX));
     const hecho = retiroHecho(r, fila.accesoVenceEn, d.x.ahora());
     if (!hecho) d.registro.warn("X no confirmó un retiro", { error: "no confirmado" });
-    return hecho ? "hecho" : "no_confirmado";
+    if (hecho) return "hecho";
+    // Lo que nunca salió no cuenta: la baja exige un intento de verdad.
+    return r.enviado ? "no_confirmado" : "no_enviado";
   } catch (error) {
     d.registro.warn("no se pudo retirar un permiso de X", { error: claseDe(error) });
     return "no_enviado";

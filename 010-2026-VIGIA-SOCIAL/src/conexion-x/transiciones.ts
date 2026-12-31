@@ -73,6 +73,6 @@ export function esperaDeRetiro(intentos: number, a: AjustesConexion): number {
 }
 
 /** Un acceso ya vencido que X no deja retirar no cuenta: ya no sirve. La renovación sí tiene que caer. */
-export function retiroHecho(r: ResultadoRetiro, accesoVenceEn: Date, ahora: Date): boolean {
+export function retiroHecho(r: Pick<ResultadoRetiro, "acceso" | "renovacion">, accesoVenceEn: Date, ahora: Date): boolean {
   return r.renovacion && (r.acceso || vencida(accesoVenceEn, ahora));
 }

@@ -102,45 +102,45 @@ describe("retirar", () => {
   test("una respuesta con estado 0 no es un retiro hecho", async () => {
     const x = montar();
     const d = { ...x.d, fetch: async () => Response.error() };
-    expect(await retirar(APP, PREVIA, d)).toEqual({ renovacion: false, acceso: false });
+    expect(await retirar(APP, PREVIA, d)).toMatchObject({ renovacion: false, acceso: false });
   });
 
   test("si la espera falla, ese token da falso y se sigue con el otro", async () => {
     const x = montar({ estado: 503 }, revocado);
     const d = { ...x.d, esperar: async () => Promise.reject(new Error("abortada")) };
-    expect(await retirar(APP, PREVIA, d)).toEqual({ renovacion: false, acceso: true });
+    expect(await retirar(APP, PREVIA, d)).toMatchObject({ renovacion: false, acceso: true });
     expect(x.peticiones).toHaveLength(2);
   });
 
   test("un 200 que dice revoked: false no es un retiro", async () => {
     const x = montar({ cuerpo: { revoked: false } }, revocado);
-    expect(await retirar(APP, PREVIA, x.d)).toEqual({ renovacion: false, acceso: true });
+    expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ renovacion: false, acceso: true });
     expect(x.peticiones).toHaveLength(2);
   });
 
   test("retira la renovación y el acceso", async () => {
     const x = montar(revocado, revocado);
-    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: true });
+    expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ acceso: true, renovacion: true });
     expect(x.rutas()).toEqual(["/2/oauth2/revoke", "/2/oauth2/revoke"]);
     expect(x.retirados()).toEqual(["renovacion-vieja", "acceso-viejo"]);
   });
 
   test("si falla el primero, intenta el segundo", async () => {
     const x = montar({ estado: 400 }, revocado);
-    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: false });
+    expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ acceso: true, renovacion: false });
     expect(x.peticiones).toHaveLength(2);
   });
 
   test("reintenta lo pasajero, esperando entre intentos", async () => {
     const x = montar({ estado: 503 }, { corte: "ECONNRESET" }, revocado, { texto: "" });
-    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: true });
+    expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ acceso: true, renovacion: true });
     expect(x.peticiones).toHaveLength(4);
     expect(x.esperas).toHaveLength(2);
   });
 
   test("agotados los intentos, dice que no", async () => {
     const x = montar(...Array<Paso>(6).fill({ estado: 500 }));
-    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: false, renovacion: false });
+    expect(await retirar(APP, PREVIA, x.d)).toMatchObject({ acceso: false, renovacion: false });
     expect(x.peticiones).toHaveLength(6);
   });
 });

@@ -182,7 +182,7 @@ function retiro(b: BaseMemoria, h: Ayudas): Retiro {
       const f = b.cambiar("agente", antes, { retirosEnviados: enviados });
       const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
       if (resultado === "hecho") return b.cerrar("agente", f, antes.motivo, duda);
-      const abandono = b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
+      const abandono = enviados > 0 && b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
       if (abandono) return b.cerrar("agente", f, antes.motivo, true);
       h.soltar(f);
     },

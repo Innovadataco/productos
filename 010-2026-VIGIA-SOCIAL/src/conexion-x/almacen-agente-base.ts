@@ -203,7 +203,8 @@ const terminarRetiro = (d: DepsAlmacenAgente): Retiro["terminarRetiro"] => (turn
     const f = await enTurno(d, tx, turno);
     if (!f || f.estado !== "por_retirar" || !f.motivo || !f.retiroPedidoEn) return;
     const cuenta = { retiros_enviados: f.retirosEnviados + (resultado === "no_enviado" ? 0 : 1) };
-    const abandono = d.ahora().getTime() - f.retiroPedidoEn.getTime() >= d.ajustes.abandonoRetiroMs;
+    // Sin un solo envío no se abandona: en X seguiría vivo sin haberlo intentado.
+    const abandono = cuenta.retiros_enviados > 0 && d.ahora().getTime() - f.retiroPedidoEn.getTime() >= d.ajustes.abandonoRetiroMs;
     if (resultado !== "hecho" && !abandono) return void (await soltar(tx, f, cuenta));
     const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
     const revisar_en_x = resultado === "hecho" ? duda || f.revisarEnX : true;

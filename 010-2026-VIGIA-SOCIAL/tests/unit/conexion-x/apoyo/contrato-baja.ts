@@ -39,7 +39,7 @@ export function contratoDeLaBaja(fabrica: FabricaAlmacenDeConexion): void {
 
     test("un canje a medias se cierra con la duda, y un intento sin usar ya no sirve", async () => {
       await m().canjeando(1);
-      expect(await baja(m()).correr()).toBe("nada");
+      expect(await baja(m()).correr()).toBe("revisar_en_x");
       expect(await m().fila()).toMatchObject({ estado: "cerrada", motivo: "baja", revisarEnX: true });
       expect(await m().wa.guardarIntento(intento(2))).toBe("guardado");
       await baja(m()).correr();
@@ -68,7 +68,35 @@ export function contratoDeLaBaja(fabrica: FabricaAlmacenDeConexion): void {
       expect(await baja(m()).correr()).toBe("ocupada");
       expect((await m().fila()).estado).toBe("por_retirar");
       m().avanzar(A.turnoMs + 1);
-      expect(await baja(m()).correr()).toBe("retirada");
+      // La renovación que quedó sin resolver pudo dejar un permiso en X.
+      expect(await baja(m()).correr()).toBe("revisar_en_x");
+    });
+  });
+}
+
+export function contratoDelAbandono(fabrica: FabricaAlmacenDeConexion): void {
+  describe("lo que no se pudo confirmar", () => {
+    const m = usarEscenario(fabrica);
+    const pedida = async () => {
+      await m().wa.pedirRetiro(await m().conectada(1), "pedido");
+    };
+
+    test("sin un solo envío no se abandona, pasen los días que pasen", async () => {
+      await pedida();
+      await m().ag.tomarRetiro(T(1));
+      m().avanzar(A.abandonoRetiroMs + 1);
+      await m().ag.terminarRetiro(T(1), "no_enviado");
+      expect(await m().fila()).toMatchObject({ estado: "por_retirar", retirosEnviados: 0 });
+      expect(await baja(m(), "no_enviado").correr()).toBe("pendiente");
+    });
+
+    test("abandonado tras un envío, la baja no dice «retirada»: hay que revisar en X", async () => {
+      await pedida();
+      await m().ag.tomarRetiro(T(1));
+      await m().ag.terminarRetiro(T(1), "no_confirmado");
+      m().avanzar(A.abandonoRetiroMs);
+      expect(await baja(m(), "no_confirmado").correr()).toBe("revisar_en_x");
+      expect(await m().fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
     });
   });
 }

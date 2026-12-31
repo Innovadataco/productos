@@ -3,11 +3,18 @@
  * rechaza la baja si queda algo sin un retiro realmente enviado, así que olvidar esta llamada no pasa callado.
  */
 
+export interface EstadoDeBaja {
+  readonly porRetirar: number;
+  /** De esas, las que tiene tomadas otro proceso. */
+  readonly ocupadas: number;
+  /** Alguna quedó sin confirmar en X. */
+  readonly revisarEnX: boolean;
+}
+
 export interface AlmacenBaja {
-  /** Como migrador: borra los intentos y deja toda conexión cerrada o por retirar, sin espera. */
-  cortar(): Promise<void>;
-  /** Las que siguen por retirar, y cuántas tiene tomadas otro proceso. */
-  pendientes(): Promise<{ readonly total: number; readonly ocupadas: number }>;
+  /** Como migrador: borra los intentos y deja toda conexión cerrada o por retirar, sin espera. Da sus ids. */
+  cortar(): Promise<readonly string[]>;
+  estado(ids: readonly string[]): Promise<EstadoDeBaja>;
 }
 
 export interface DepsBaja {
@@ -16,13 +23,14 @@ export interface DepsBaja {
   readonly retirar: () => Promise<void>;
 }
 
-export type ResultadoDeBaja = "nada" | "retirada" | "pendiente" | "ocupada";
+/** `revisar_en_x`: quedó cerrada sin que X lo confirmara. */
+export type ResultadoDeBaja = "nada" | "retirada" | "revisar_en_x" | "pendiente" | "ocupada";
 
 export async function retirarParaBaja(d: DepsBaja): Promise<ResultadoDeBaja> {
-  await d.almacen.cortar();
-  if ((await d.almacen.pendientes()).total === 0) return "nada";
+  const ids = await d.almacen.cortar();
+  if (ids.length === 0) return "nada";
   await d.retirar();
-  const { total, ocupadas } = await d.almacen.pendientes();
-  if (total === 0) return "retirada";
+  const { porRetirar, ocupadas, revisarEnX } = await d.almacen.estado(ids);
+  if (porRetirar === 0) return revisarEnX ? "revisar_en_x" : "retirada";
   return ocupadas > 0 ? "ocupada" : "pendiente";
 }

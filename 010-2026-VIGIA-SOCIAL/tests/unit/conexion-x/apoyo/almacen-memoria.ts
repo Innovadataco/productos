@@ -10,17 +10,23 @@ import { uuid, type EscenarioDeConexion, type FabricaAlmacenDeConexion } from ".
 function crearAlmacenBajaMemoria(b: BaseMemoria, clienteId: string): AlmacenBaja {
   return {
     cortar: async () => {
+      const vivas = b.deCliente(clienteId).filter((f) => f.estado !== "cerrada");
       for (const [clave, i] of b.intentos) if (i.clienteId === clienteId) b.intentos.delete(clave);
-      for (const f of b.deCliente(clienteId)) {
+      for (const f of vivas) {
         if (f.estado === "canjeando") b.cerrar("migrador", f, "baja", true);
         else if (f.estado === "por_retirar") b.cambiar("migrador", f, { proximoEn: null });
         else if (f.estado !== "cerrada") b.cambiar("migrador", f, { estado: "por_retirar", motivo: "baja" });
       }
+      return vivas.map((f) => f.id);
     },
-    pendientes: async () => {
-      const filas = b.deCliente(clienteId).filter((f) => f.estado === "por_retirar");
-      const ocupadas = filas.filter((f) => f.turnoVenceEn !== null && f.turnoVenceEn > b.ahora()).length;
-      return { total: filas.length, ocupadas };
+    estado: async (ids) => {
+      const filas = b.deCliente(clienteId).filter((f) => ids.includes(f.id));
+      const porRetirar = filas.filter((f) => f.estado === "por_retirar");
+      return {
+        porRetirar: porRetirar.length,
+        ocupadas: porRetirar.filter((f) => f.turnoVenceEn !== null && f.turnoVenceEn > b.ahora()).length,
+        revisarEnX: filas.some((f) => f.estado === "cerrada" && f.revisarEnX),
+      };
     },
   };
 }

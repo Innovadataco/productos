@@ -24,13 +24,21 @@ export function crearAlmacenBajaBase(d: DepsAlmacenBaja): AlmacenBaja {
       d.enTransaccion(async (tx) => {
         await bloquearConexion(tx, d.clienteId);
         await tx.$executeRaw`DELETE FROM x_intento WHERE cliente_id = ${d.clienteId}::text::uuid`;
-        for (const f of await filasVivas(tx, d.clienteId)) await cortarFila(d, tx, f);
+        const vivas = await filasVivas(tx, d.clienteId);
+        for (const f of vivas) await cortarFila(d, tx, f);
+        return vivas.map((f) => f.id);
       }),
-    pendientes: () =>
+    estado: (ids) =>
       d.enTransaccion(async (tx) => {
-        const filas = (await filasVivas(tx, d.clienteId)).filter((f) => f.estado === "por_retirar");
-        const ocupadas = filas.filter((f) => f.turnoVenceEn !== null && f.turnoVenceEn > d.ahora()).length;
-        return { total: filas.length, ocupadas };
+        const filas = await tx.$queryRaw<Array<{ estado: string; turnoVenceEn: Date | null; revisarEnX: boolean }>>`
+          SELECT estado, turno_vence_en AS "turnoVenceEn", revisar_en_x AS "revisarEnX" FROM x_autorizacion
+          WHERE cliente_id = ${d.clienteId}::text::uuid AND id = ANY(string_to_array(${ids.join(",")}::text, ',')::uuid[])`;
+        const porRetirar = filas.filter((f) => f.estado === "por_retirar");
+        return {
+          porRetirar: porRetirar.length,
+          ocupadas: porRetirar.filter((f) => f.turnoVenceEn !== null && f.turnoVenceEn > d.ahora()).length,
+          revisarEnX: filas.some((f) => f.estado === "cerrada" && f.revisarEnX),
+        };
       }),
   };
 }

@@ -32,6 +32,8 @@ export interface Autorizacion {
 export interface ResultadoRetiro {
   readonly acceso: boolean;
   readonly renovacion: boolean;
+  /** `true`: al menos un intento de retirar la renovación salió hacia X (un corte por tiempo pudo llegar). */
+  readonly enviado: boolean;
 }
 
 type Operacion = "canje" | "renovacion";
@@ -40,10 +42,17 @@ type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 // Un año de sobra: un número mayor daría una fecha sin sentido.
 const VIDA_MAXIMA_S = 31_536_000;
 
-async function intentarRetiro(app: CredencialesX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function intentarRetiro(
+  app: CredencialesX,
+  token: Secreto,
+  d: DependenciasX,
+  a: AjustesX,
+  alSalir: () => void,
+): Promise<boolean> {
   const cuerpo = new URLSearchParams({ token: token.revelar() });
   for (let numero = 1; ; numero += 1) {
     const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
+    if (intento.clase !== "no_salio") alSalir();
     // Un 2xx que no se lee también es un retiro hecho.
     if (intento.clase === "ilegible") return true;
     // `revoked: false` se toma como no retirado; el formato de esa respuesta está por verificar.
@@ -57,9 +66,15 @@ async function intentarRetiro(app: CredencialesX, token: Secreto, d: Dependencia
 }
 
 /** Nunca lanza: un fallo aquí no puede dejar sin intentar el otro token ni tapar el error de quien llama. */
-async function retirarUno(app: CredencialesX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function retirarUno(
+  app: CredencialesX,
+  token: Secreto,
+  d: DependenciasX,
+  a: AjustesX,
+  alSalir: () => void = () => {},
+): Promise<boolean> {
   try {
-    return await intentarRetiro(app, token, d, a);
+    return await intentarRetiro(app, token, d, a, alSalir);
   } catch {
     return false;
   }
@@ -73,9 +88,12 @@ export async function retirar(
   ajustes?: Partial<AjustesX>,
 ): Promise<ResultadoRetiro> {
   const a = resolverAjustes(ajustes);
-  const renovacion = await retirarUno(app, tokens.renovacion, d, a);
+  let enviado = false;
+  const renovacion = await retirarUno(app, tokens.renovacion, d, a, () => {
+    enviado = true;
+  });
   const acceso = await retirarUno(app, tokens.acceso, d, a);
-  return Object.freeze({ acceso, renovacion });
+  return Object.freeze({ acceso, renovacion, enviado });
 }
 
 /** `true` solo si había algo que retirar y X confirmó todo. */

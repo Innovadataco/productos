@@ -64,3 +64,30 @@ describe("retirar lo pendiente", () => {
     expect(m.lineas.join("")).not.toContain("senuelo");
   });
 });
+
+/** Un `fetch` que falla como Node cuando la petición no llega a salir, o como cuando se corta por tiempo. */
+const sinRed = (code: string) =>
+  (async () => {
+    throw Object.assign(new TypeError("fetch failed"), { cause: { code } });
+  }) as unknown as typeof globalThis.fetch;
+
+describe("qué cuenta como enviado", () => {
+  const con = (m: Montaje, fetch: typeof globalThis.fetch) => {
+    const d = m.depsAgente();
+    return retirarPendientes({ ...d, x: { ...d.x, fetch } });
+  };
+
+  test.each(["ENOTFOUND", "ECONNREFUSED"])("%s: nunca salió, no cuenta ni se abandona", async (code) => {
+    const m = await pendiente();
+    await con(m, sinRed(code));
+    m.avanzar(8 * 24 * 3_600_000);
+    await con(m, sinRed(code));
+    expect(await m.fila()).toMatchObject({ estado: "por_retirar", retirosEnviados: 0 });
+  });
+
+  test("un corte por tiempo pudo llegar: cuenta", async () => {
+    const m = await pendiente();
+    await con(m, sinRed("ETIMEDOUT"));
+    expect((await m.fila()).retirosEnviados).toBe(1);
+  });
+});
