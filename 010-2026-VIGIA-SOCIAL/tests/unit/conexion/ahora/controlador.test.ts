@@ -744,3 +744,91 @@ test("al cambiar el día se quita la respuesta de ayer; el mismo día sigue", as
 
   expect(estado()).not.toHaveProperty("respuesta");
 });
+
+describe("temporizadores que se cruzan", () => {
+  /** Corre la tarea de los 60 minutos cuando el reloj marca un poco antes de su hora. */
+  const adelantada = (en: number) => {
+    const tarea = tareas.find((una) => una.en === en)!;
+    tareas = tareas.filter((otra) => otra !== tarea);
+    ahora = en - 1;
+    tarea.hacer();
+  };
+
+  test("uno que se adelanta un milisegundo no borra los datos: se vuelve a programar", async () => {
+    const inicio = ahora;
+    abrir(ALERTA);
+    await fallar(ALERTA_SIN_NOTICIAS_MS / CADA_MS - 1, FALLO);
+
+    adelantada(inicio + ALERTA_SIN_NOTICIAS_MS);
+    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: "alerta" } } });
+    pasar(1);
+
+    expect(estado()).toMatchObject({ datos: { mensaje: { nivel: null } } });
+  });
+
+  test("si vuelve sin red tras una ausencia larga, la hora de lo último también se quita a las 24 horas", async () => {
+    abrir(ALERTA);
+    mostrar(false);
+    pasar(AUSENCIA_MS);
+    mostrar(true);
+    await cargas.contestar(SIN_RED);
+    expect(estado()).toHaveProperty("ultima");
+
+    await fallar((HORA_SIN_NOTICIAS_MS - AUSENCIA_MS) / CADA_MS, SIN_RED);
+
+    expect(estado()).toEqual({ tipo: "error", operacion: "cargar", sinConexion: true });
+  });
+
+  test("una pregunta de antes de «Atrás» no enseña nada sin confirmar la sesión", async () => {
+    abrir(ALERTA);
+    control.preguntar(OPCION);
+    restaurada();
+
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: ALERTA });
+
+    expect(estado()).toEqual({ tipo: "cargando" });
+  });
+
+  test("una pregunta bien contestada devuelve la espera a un minuto", async () => {
+    abrir(ALERTA);
+    // Pide a los minutos 1, 2, 4 y 8: el siguiente quedaba para el 13.
+    await fallar(8, FALLO);
+    control.preguntar(OPCION);
+    await preguntas.contestar({ tipo: "bien", respuesta: RESPUESTA, carga: ALERTA });
+
+    pasar(CADA_MS);
+
+    expect(cargas.cuantas()).toBe(1);
+  });
+
+  test("si la red vuelve con un pedido colgado, al fallar se pide otra vez enseguida, y una sola", async () => {
+    abrir(ALERTA);
+    pasar(CADA_MS);
+    volvioLaRed();
+    await cargas.contestar(SIN_RED);
+    expect(cargas.cuantas()).toBe(1);
+
+    await cargas.contestar(SIN_RED);
+
+    expect(cargas.cuantas()).toBe(0);
+  });
+
+  test("a las 2 horas sigue diciendo «sin conexión» aunque se esté reintentando", async () => {
+    abrir(ALERTA);
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS - 1, SIN_RED);
+    control.reintentar();
+
+    pasar(CADA_MS);
+
+    expect(estado()).toMatchObject({ tipo: "error", sinConexion: true });
+  });
+
+  test("detenido no deja ningún temporizador", async () => {
+    abrir(ALERTA);
+    pasar(CADA_MS);
+    detener();
+    await cargas.contestar(FALLO);
+
+    expect(tareas).toEqual([]);
+  });
+});

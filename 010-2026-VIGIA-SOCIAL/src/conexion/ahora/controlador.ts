@@ -91,6 +91,10 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   let ultimaNoticia = reloj.ahora();
   let ultima = inicial?.tipo === "datos" ? ultimaDe(inicial.datos.lectura) : null;
   let fallos = 0;
+  /** El último pedido no llegó a ninguna parte. */
+  let sinRed = false;
+  /** La red volvió con un pedido colgado: si ese falla, se pide otra vez sin esperar. */
+  let volvioLaRed = false;
   let cancelar = () => {};
   let cancelarVencimiento = () => {};
   /** La carga en curso. Una abandonada ya no cambia nada, salvo que diga que no hay sesión. */
@@ -98,6 +102,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   /** Los pedidos se numeran al salir: uno anterior al último aplicado trae cifras más viejas. */
   let ordenes = 0;
   let aplicado = 0;
+  /** Los pedidos hasta aquí son de antes de volver con «Atrás»: no enseñan nada. */
+  let descartados = 0;
   let activo = false;
   /** Desde cuándo está oculta la página. */
   let ocultaDesde: number | null = null;
@@ -127,6 +133,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     aplicado = orden;
     ultimaNoticia = desde;
     fallos = 0;
+    sinRed = false;
+    volvioLaRed = false;
     ultima = carga.tipo === "datos" ? ultimaDe(carga.datos.lectura) : null;
   };
 
@@ -141,10 +149,9 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     const { estado } = situacion;
     const datos = datosDe(estado);
     const sinNoticias = transcurrido(ultimaNoticia);
-    const sinConexion = estado.tipo === "error" && estado.operacion === "cargar" && !!estado.sinConexion;
-    if (datos && sinNoticias >= DATOS_SIN_NOTICIAS_MS) ponerEstado(errorSinDatos(sinConexion));
+    if (datos && sinNoticias >= DATOS_SIN_NOTICIAS_MS) ponerEstado(errorSinDatos(sinRed));
     else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
-    else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "ultima" in estado) ponerEstado(errorSinDatos(sinConexion));
+    else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "ultima" in estado) ponerEstado(errorSinDatos(sinRed));
     programarVencimiento();
   }
 
@@ -156,7 +163,11 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     const proximo = VENCIMIENTOS_MS.find((tope) => tope > sinNoticias);
     if (proximo === undefined) return;
     const previsto = ultimaNoticia + proximo;
-    cancelarVencimiento = reloj.programar(proximo - sinNoticias, () => (fueLarga(previsto) ? volverDeCero() : envejecerLoVisto()));
+    // `previsto` es futuro: si el temporizador se adelanta, se reprograma. Por eso no se mide con `fueLarga`.
+    const seDurmio = () => reloj.ahora() - previsto >= AUSENCIA_MS;
+    // Dormido, el temporizador no avanza: se revisa cada minuto para no tardar más al despertar.
+    const espera = Math.min(proximo - sinNoticias, CADA_MS);
+    cancelarVencimiento = reloj.programar(espera, () => (seDurmio() ? volverDeCero() : envejecerLoVisto()));
   }
   const errorSinDatos = (sinConexion: boolean): EstadoAhora => ({
     tipo: "error",
@@ -198,12 +209,20 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     if (fueLarga(mia.desde)) return volverDeCero();
     const { estado } = situacion;
     const pedida = estado.tipo === "cargando";
-    if (traida.tipo === "fallo") fallos += 1;
-    else fallos = 0;
+    if (traida.tipo === "fallo") {
+      fallos += 1;
+      sinRed = !!traida.sinConexion;
+    } else fallos = 0;
     programar();
+    programarVencimiento();
     // Ya se aplicó algo más nuevo: ni su contenido ni su fallo dicen nada.
     if (mia.orden < aplicado) return;
-    if (traida.tipo === "fallo") return ponerEstado(alCargarMal(estado, pedida, !!traida.sinConexion));
+    if (traida.tipo === "fallo") {
+      ponerEstado(alCargarMal(estado, pedida, sinRed));
+      if (volvioLaRed && activo && visibilidad.visible()) void cargar();
+      volvioLaRed = false;
+      return;
+    }
     aplicar(mia.orden, mia.desde, traida.carga);
     ponerEstado(alCargarBien(estado, vigente(traida.carga)));
     programarVencimiento();
@@ -235,13 +254,16 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   }
 
   function alVolverLaRed(): void {
-    if (visibilidad.visible()) void cargar();
+    if (!visibilidad.visible()) return;
+    volvioLaRed = enCurso !== null;
+    void cargar();
   }
 
   /** La sesión pudo cerrarse en otra pestaña: nada se enseña sin confirmar. Lo que estaba en camino ya no llega. */
   function alRestaurar(): void {
     if (situacion.tipo === "fuera") return;
     enCurso = null;
+    descartados = ordenes;
     ocultaDesde = null;
     volverDeCero();
   }
@@ -256,6 +278,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     const traida = pregunta.origen === "opcion" ? await servicio.preguntar(pregunta.opcionId) : ({ tipo: "fallo" } as const);
     if (situacion.tipo !== "dentro") return;
     if (traida.tipo === "fuera") return alQuedarFuera();
+    if (orden <= descartados) return;
     // Contestó por antes de una ausencia larga: lo que vale es una carga de ahora.
     if (fueLarga(desde)) return volverDeCero();
     const actuales = datosDe(situacion.estado);
@@ -268,6 +291,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     aplicar(orden, desde, traida.carga);
     ponerEstado(listo(vigente(traida.carga), traida.respuesta));
     programarVencimiento();
+    if (!enCurso) programar();
   }
 
   return {
@@ -281,9 +305,10 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       // Abierta en segundo plano: nadie avisó que se ocultó.
       if (!visibilidad.visible()) ocultaDesde ??= reloj.ahora();
       const soltar = [
-        visibilidad.alCambiar(alCambiarVisibilidad),
-        ventana.alVolverLaRed(alVolverLaRed),
+        // Antes que la visibilidad, que también oye esa vuelta: así sale un solo pedido.
         ventana.alRestaurar(alRestaurar),
+        ventana.alVolverLaRed(alVolverLaRed),
+        visibilidad.alCambiar(alCambiarVisibilidad),
       ];
       programar();
       // Desmontada mientras cargaba: nadie lo pidió.
