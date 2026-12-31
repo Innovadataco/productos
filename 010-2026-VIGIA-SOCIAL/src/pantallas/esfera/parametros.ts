@@ -8,6 +8,8 @@ export const ANGULO_DORADO = 2.399963;
 /** Promedio entre cuadros a partir del cual (estrictamente) se baja de partículas. */
 export const LIMITE_CUADRO_MS = 20;
 export const CUADROS_PROMEDIO = 30;
+/** Tandas lentas seguidas que hacen falta para bajar de partículas. */
+export const TANDAS_LENTAS = 2;
 export const MUESTRA_MAXIMA_MS = 100;
 export const DT_MAXIMO_S = 0.05;
 /** Ritmo en que se calibraron los suavizados del boceto. */

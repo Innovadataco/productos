@@ -77,3 +77,46 @@ test("con «reducir movimiento» no aparece, ni con la página abierta, y la hid
 
   expect(errores).toEqual([]);
 });
+
+/** Lo que hay pintado. Con la esfera quieta no cambia entre lecturas. */
+const pintado = (page: Page) => page.locator("canvas").evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+/** Lo que tarda la esfera en asentarse. */
+const ASENTARSE_MS = 4000;
+
+async function quietoDurante(page: Page, ms: number) {
+  const antes = await pintado(page);
+  await page.waitForTimeout(ms);
+  expect(await pintado(page)).toBe(antes);
+  return antes;
+}
+
+test("pausar detiene la esfera donde está, sin salto, y reanudar la retoma", async ({ page }) => {
+  await abrir(page, "estado=entrar");
+  await page.waitForTimeout(ASENTARSE_MS);
+
+  // Todo en una sola tarea del navegador: entre la lectura y el toque no cabe ningún cuadro.
+  const antes = await page.evaluate(() => {
+    const imagen = document.querySelector("canvas")!.toDataURL();
+    document.querySelector<HTMLButtonElement>("button[data-pausa]")!.click();
+    return imagen;
+  });
+  await expect(boton(page)).toHaveAccessibleName("Reanudar animación");
+  expect(await quietoDurante(page, 700)).toBe(antes);
+
+  await boton(page).click();
+  await expect.poll(() => pintado(page)).not.toBe(antes);
+});
+
+test("pausada no es apagada: esperar y tropezar sí cambian la esfera", async ({ page }) => {
+  await abrir(page, "estado=entrar&resultado=falla");
+  await boton(page).click();
+  const calma = await quietoDurante(page, 300);
+
+  await page.getByRole("button", { name: "Entrar con mi cara o huella" }).click();
+  const esperando = await quietoDurante(page, 300);
+  expect(esperando).not.toBe(calma);
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("No pude confirmar que es usted.");
+  const tropiezo = await quietoDurante(page, 700);
+  expect(tropiezo).not.toBe(esperando);
+});

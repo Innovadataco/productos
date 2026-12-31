@@ -1,5 +1,6 @@
 /** E5: en un computador se dice «equipo» donde el texto habla de este aparato, y solo ahí. */
 import { describe, expect, test } from "vitest";
+import { elegirEscenario, VARIANTES } from "@/app/vitrina/entrada/escenarios.ficticio";
 import type { EstadoEntrada } from "@/pantallas/entrada/contrato";
 import { calcularVista } from "@/pantallas/entrada/vista";
 
@@ -16,7 +17,7 @@ const COMPUTADOR: readonly (readonly [EstadoEntrada, string, string | null, read
   [
     { tipo: "primera", ...quieta },
     "Hola. Soy Vigía. Cuido lo que dicen de usted.",
-    "Para entrar solo necesita su cara o su huella. Sin claves.",
+    "Para entrar solo necesita su cara, su huella o la contraseña de este equipo.",
     ["Registrar este equipo", "¿Qué guarda Vigía?"],
   ],
   [
@@ -47,13 +48,19 @@ const COMPUTADOR: readonly (readonly [EstadoEntrada, string, string | null, read
     { tipo: "entrar", ...quieta },
     "Soy Vigía. Cuido lo que dicen de usted.",
     null,
-    ["Entrar con mi cara o huella", "Perdí mi celular"],
+    ["Entrar con este equipo", "Perdí mi celular"],
   ],
   [
     { tipo: "entrada_fallida", ...quieta },
     "No pude confirmar que es usted.",
     "Intente otra vez. Su equipo también le deja usar el PIN o su contraseña.",
     ["Intentar de nuevo", PERDIDO],
+  ],
+  [
+    { tipo: "sesion_cerrada", ...quieta },
+    "Cerré la sesión por seguridad.",
+    "Entre otra vez para seguir.",
+    ["Entrar con este equipo"],
   ],
   [
     { tipo: "celular_perdido" },
@@ -76,5 +83,23 @@ describe("textos en un computador", () => {
 
   test.each(COMPUTADOR)("$tipo no dice «este celular» ni «su celular»", (estado) => {
     expect(JSON.stringify(textoDe(estado))).not.toMatch(/este celular|su celular/i);
+  });
+});
+
+describe("lo que solo vale en un celular", () => {
+  const todo = (equipo: "celular" | "computador") =>
+    VARIANTES.map(({ parametros }) => calcularVista(elegirEscenario(parametros).estado, equipo));
+
+  test.each(["Sin claves", "Entrar con mi cara o huella"])("ninguna pantalla de computador dice «%s»", (frase) => {
+    expect(JSON.stringify(todo("computador"))).not.toContain(frase);
+    expect(JSON.stringify(todo("celular"))).toContain(frase);
+  });
+
+  test("en el celular siguen los textos aprobados", () => {
+    const primera = calcularVista({ tipo: "primera", ...quieta }, "celular");
+    const entrar = calcularVista({ tipo: "entrar", ...quieta }, "celular");
+
+    expect(primera.texto).toBe("Para entrar solo necesita su cara o su huella. Sin claves.");
+    expect(entrar.botones[0].nombre).toBe("Entrar con mi cara o huella");
   });
 });

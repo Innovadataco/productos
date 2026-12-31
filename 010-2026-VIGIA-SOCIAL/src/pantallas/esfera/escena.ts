@@ -1,5 +1,13 @@
 /** Lo que se dibuja: partículas, animación, fluidez y medidas. Cuándo dibujar lo decide el motor. */
-import { type Animacion, avanzar, cambiarEstado, crearAnimacion, estadoFinal } from "./animacion";
+import {
+  type Animacion,
+  asentar,
+  avanzar,
+  cambiarEstado,
+  crearAnimacion,
+  estaAsentada,
+  estadoFinal,
+} from "./animacion";
 import { crearFluidez, cuantosPuntos, pausarFluidez, registrarCuadro } from "./fluidez";
 import { calcularMedidas } from "./medidas";
 import { crearNube } from "./nube";
@@ -30,12 +38,18 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
   let animacion = crearAnimacion();
   let fluidez = crearFluidez();
   let medidas = calcularMedidas({ ancho: 0, alto: 0, densidad: 1 });
-  const dibujar = () => pintarCuadro(medidas, animacion, cuantosPuntos(fluidez));
+  /** El lienzo está en blanco (recién montado o borrado al medirlo) hasta que se dibuje. */
+  let enBlanco = true;
+  const dibujar = () => {
+    enBlanco = false;
+    pintarCuadro(medidas, animacion, cuantosPuntos(fluidez));
+  };
 
   return {
     dibujar,
-    fijarMedidas: (nuevas: Medidas) => {
+    fijarMedidas: (nuevas: Medidas, borrado: boolean) => {
       medidas = nuevas;
+      enBlanco ||= borrado;
     },
     avanzarCuadro: (ms: number) => {
       const dt = fluidez.anterior === null ? 0 : (ms - fluidez.anterior) / MS_POR_SEGUNDO;
@@ -50,6 +64,12 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
     dibujarFinal: () => {
       animacion = estadoFinal(animacion);
       dibujar();
+    },
+    /** Pausa: lo que ya se ve asentado no se redibuja, para que no dé ni un salto. */
+    congelar: () => {
+      const yaSeVe = !enBlanco && estaAsentada(animacion);
+      animacion = asentar(animacion);
+      if (!yaSeVe) dibujar();
     },
     /** Devuelve si cambió algo que haya que dibujar. */
     cambiar: (estado: EstadoEsfera, aspecto?: AspectoEsfera): boolean => {

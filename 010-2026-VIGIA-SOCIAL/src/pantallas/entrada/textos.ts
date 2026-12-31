@@ -13,7 +13,7 @@ export const BOTONES = {
   continuar: "Entrar",
   reintentar: "Intentar de nuevo",
   yaRegistrado: segun("Ya tengo este celular registrado", "Ya tengo este equipo registrado"),
-  entrar: "Entrar con mi cara o huella",
+  entrar: segun("Entrar con mi cara o huella", "Entrar con este equipo"),
   // Quien perdió el celular puede estar en su computador: estos dos no cambian.
   perdi: "Perdí mi celular",
   perdiOCambie: "Perdí o cambié de celular",
@@ -22,7 +22,10 @@ export const BOTONES = {
 
 export const PRIMERA = {
   titulo: "Hola. Soy Vigía. Cuido lo que dicen de usted.",
-  texto: "Para entrar solo necesita su cara o su huella. Sin claves.",
+  texto: segun(
+    "Para entrar solo necesita su cara o su huella. Sin claves.",
+    "Para entrar solo necesita su cara, su huella o la contraseña de este equipo.",
+  ),
 } as const;
 
 export const QUE_GUARDA = {

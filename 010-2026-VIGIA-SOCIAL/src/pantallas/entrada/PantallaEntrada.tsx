@@ -53,12 +53,16 @@ export function PantallaEntrada({ estado, equipo, ...acciones }: PropsPantallaEn
     if ((accion.tipo === "registrar" || accion.tipo === "entrar") && !tomar()) return;
     hacer(accion, acciones);
   };
-  // PENDIENTE: pasar `quieta={pausada}` a <Esfera> cuando exista esa propiedad (la construye el 7a).
   const [pausada, setPausada] = usePausa();
 
   return (
     <main className={estilos.pantalla}>
-      <Esfera estado={vista.esperando ? "pensando" : "calma"} tono={vista.tono} recogida={vista.recogida} />
+      <Esfera
+        estado={vista.esperando ? "pensando" : "calma"}
+        tono={vista.tono}
+        recogida={vista.recogida}
+        quieta={pausada}
+      />
       <BotonPausa pausada={pausada} onCambiar={setPausada} />
       {/* Solo esto se desplaza: la franja del botón queda fuera y nada pasa por debajo. */}
       <div ref={area} className={estilos.desplazable} data-desplazable="">

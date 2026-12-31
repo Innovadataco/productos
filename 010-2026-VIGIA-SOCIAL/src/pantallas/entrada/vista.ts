@@ -46,7 +46,11 @@ function delRegistro(
   const registrar = boton(t.BOTONES.registrar(equipo), "registrar");
   switch (tipo) {
     case "primera":
-      return { ...t.PRIMERA, botones: [registrar, ir(t.BOTONES.queGuarda, "que_guarda")] };
+      return {
+        titulo: t.PRIMERA.titulo,
+        texto: t.PRIMERA.texto(equipo),
+        botones: [registrar, ir(t.BOTONES.queGuarda, "que_guarda")],
+      };
     case "que_guarda":
       return {
         titulo: t.QUE_GUARDA.titulo(equipo),
@@ -73,7 +77,7 @@ function delRegistro(
 }
 
 function contenido(estado: EstadoEntrada, equipo: Equipo): Contenido {
-  const conCara = boton(t.BOTONES.entrar, "entrar");
+  const conCara = boton(t.BOTONES.entrar(equipo), "entrar");
   switch (estado.tipo) {
     case "primera":
     case "que_guarda":

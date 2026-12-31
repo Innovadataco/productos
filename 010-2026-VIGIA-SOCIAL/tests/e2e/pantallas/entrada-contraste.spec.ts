@@ -25,6 +25,8 @@ test("el lienzo se oculta y el texto se distingue del fondo", async ({ page }) =
   await abrir(page, "estado=primera");
 
   await expect(page.locator("canvas")).toBeHidden();
+  // Sin esfera no hay qué pausar.
+  await expect(page.locator("button[data-pausa]")).toBeHidden();
   const titulo = await estilo(page.getByRole("heading", { level: 1 }));
   expect(titulo.letra).not.toBe(titulo.fondo);
 });
@@ -44,15 +46,13 @@ test("los dos botones se ven como botones y el principal se reconoce", async ({ 
 
 test("el foco se ve, con un color que no es el del borde ni el del fondo", async ({ page }) => {
   await abrir(page, "estado=primera");
-  // El primer Tab es el botón de pausa.
-  for (const nombre of ["Pausar animación", "Registrar este celular", "¿Qué guarda Vigía?"]) {
+  for (const nombre of ["Registrar este celular", "¿Qué guarda Vigía?"]) {
     await page.keyboard.press("Tab");
     await expect(boton(page, nombre)).toBeFocused();
     const { foco, borde, fondo } = await estilo(boton(page, nombre));
     expect([foco.estilo, foco.grosor]).toEqual(["solid", 3]);
     expect(foco.color).not.toBe(fondo);
-    // Sin grosor no se pinta borde (el botón de pausa): no hay con qué confundirlo.
-    if (borde.grosor > 0) expect(foco.color).not.toBe(borde.color);
+    expect(foco.color).not.toBe(borde.color);
   }
 });
 

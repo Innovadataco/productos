@@ -2,7 +2,8 @@
 
 /**
  * Pausa de la animación de la esfera (WCAG 2.2.2). Trae su propia franja arriba a la derecha: puesto fuera del área
- * que se desplaza, no tapa nada, y quitar su línea quita también el espacio. Con «reducir movimiento» no aparece (CSS).
+ * que se desplaza, no tapa nada, y quitar su línea quita también el espacio. Con «reducir movimiento» o colores forzados
+ * no aparece (CSS).
  */
 import { useSyncExternalStore } from "react";
 import estilos from "./boton-pausa.module.css";

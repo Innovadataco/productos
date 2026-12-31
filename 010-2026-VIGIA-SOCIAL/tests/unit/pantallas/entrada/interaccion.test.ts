@@ -11,7 +11,7 @@ const motor = vi.hoisted(() => ({ montar: vi.fn(), cambiar: vi.fn(), desmontar: 
 vi.mock("@/pantallas/esfera/motor", () => ({
   montarEsfera: () => {
     motor.montar();
-    return { cambiar: motor.cambiar, desmontar: motor.desmontar };
+    return { cambiar: motor.cambiar, fijarQuieta: vi.fn(), desmontar: motor.desmontar };
   },
 }));
 vi.mock("@/pantallas/esfera/entorno-navegador", () => ({ crearEntornoNavegador: () => ({}) }));

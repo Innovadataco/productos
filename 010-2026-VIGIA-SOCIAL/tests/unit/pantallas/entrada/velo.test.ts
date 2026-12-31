@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PantallaEntrada } from "@/pantallas/entrada/PantallaEntrada";
 import { cruzaLaEsfera } from "@/pantallas/entrada/velo";
 
-vi.mock("@/pantallas/esfera/motor", () => ({ montarEsfera: () => ({ cambiar: vi.fn(), desmontar: vi.fn() }) }));
+vi.mock("@/pantallas/esfera/motor", () => ({ montarEsfera: () => ({ cambiar: vi.fn(), fijarQuieta: vi.fn(), desmontar: vi.fn() }) }));
 vi.mock("@/pantallas/esfera/entorno-navegador", () => ({ crearEntornoNavegador: () => ({}) }));
 
 describe("cuándo se cruzan", () => {

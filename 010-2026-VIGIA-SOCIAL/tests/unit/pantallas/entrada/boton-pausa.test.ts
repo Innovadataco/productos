@@ -9,8 +9,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PantallaEntrada } from "@/pantallas/entrada/PantallaEntrada";
 import { BotonPausa } from "@/pantallas/esfera/BotonPausa";
 
+const motor = vi.hoisted(() => ({ montar: vi.fn(), fijarQuieta: vi.fn() }));
 vi.mock("@/pantallas/esfera/motor", () => ({
-  montarEsfera: () => ({ cambiar: vi.fn(), desmontar: vi.fn() }),
+  montarEsfera: (_lienzo: unknown, _entorno: unknown, opciones: unknown) => {
+    motor.montar(opciones);
+    return { cambiar: vi.fn(), fijarQuieta: motor.fijarQuieta, desmontar: vi.fn() };
+  },
 }));
 vi.mock("@/pantallas/esfera/entorno-navegador", () => ({ crearEntornoNavegador: () => ({}) }));
 
@@ -92,5 +96,20 @@ describe("la elección en las pantallas de entrada", () => {
     expect(nombre()).toBe("Pausar animación");
     expect(guardar).not.toHaveBeenCalled();
     expect(document.cookie).toBe("");
+  });
+
+  test("pausar y reanudar llega a la esfera, y al volver a montar nace pausada", () => {
+    mostrar("entrar");
+
+    tocar();
+    expect(motor.fijarQuieta.mock.calls.at(-1)).toEqual([true]);
+
+    act(() => raiz.unmount());
+    raiz = createRoot(contenedor);
+    mostrar("entrar");
+    expect(motor.montar.mock.calls.at(-1)).toEqual([{ quieta: true }]);
+
+    tocar();
+    expect(motor.fijarQuieta.mock.calls.at(-1)).toEqual([false]);
   });
 });

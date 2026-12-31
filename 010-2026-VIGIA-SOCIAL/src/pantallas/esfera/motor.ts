@@ -46,11 +46,13 @@ export function crearMotor(partes: PartesMotor): MotorEsfera {
   /** Decide qué toca según el tamaño, la visibilidad, `quieta` y «reducir movimiento». */
   const revisar = () => {
     const { medidas, borrado } = ajustarLienzo(partes);
-    escena.fijarMedidas(medidas);
+    escena.fijarMedidas(medidas, borrado);
     if (!entorno.seVe() || medidas.ancho <= 0 || medidas.alto <= 0) return detener();
     if (!sinMovimiento()) return seguirAnimando(bucle, borrado, escena.dibujar);
     detener();
-    escena.dibujarFinal();
+    // Si coinciden la pausa y «reducir movimiento», manda «reducir movimiento».
+    if (entorno.reducirMovimiento()) return escena.dibujarFinal();
+    escena.congelar();
   };
 
   const soltar = entorno.alCambiar(revisar);

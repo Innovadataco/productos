@@ -74,17 +74,38 @@ export function avanzar(anterior: Animacion, dt: number): Animacion {
   };
 }
 
-/** El cuadro fijo de «reducir movimiento»: color y forma ya en su final. */
-export function estadoFinal(anterior: Animacion): Animacion {
+/** Por debajo de esta distancia a la meta, el cuadro dibujado no se distingue del final. */
+const TOLERANCIA = 1e-3;
+/** Lo mínimo que habla la esfera mientras piensa. */
+const HABLA_MINIMA = HABLA_PENSANDO - HABLA_PENSANDO_AMPLITUD;
+
+/** El habla no tiene meta fija: pensando se respeta la que lleve; si apenas empieza, la media. */
+function hablaAsentada({ estado, habla }: Animacion): number {
+  if (estado !== "pensando") return 0;
+  return habla >= HABLA_MINIMA ? habla : HABLA_PENSANDO;
+}
+
+/** Color y forma en su meta, sin tocar el tiempo ni el giro: es lo que se ve al pausar. */
+export function asentar(anterior: Animacion): Animacion {
   return {
     ...anterior,
     s: anterior.metaS,
     velocidad: GIRO_BASE + anterior.metaS * GIRO_POR_S,
-    habla: anterior.estado === "pensando" ? HABLA_PENSANDO : 0,
+    habla: hablaAsentada(anterior),
     forma: 1,
     recogida: anterior.metaRecogida,
     liso: anterior.metaLiso,
-    t: 0,
-    giro: 0,
   };
+}
+
+export function estaAsentada(animacion: Animacion): boolean {
+  const meta = asentar(animacion);
+  const campos = ["s", "habla", "forma", "recogida", "liso"] as const;
+  return campos.every((campo) => Math.abs(animacion[campo] - meta[campo]) < TOLERANCIA);
+}
+
+/** El cuadro fijo de «reducir movimiento»: asentado y además en la pose del principio. */
+export function estadoFinal(anterior: Animacion): Animacion {
+  const habla = anterior.estado === "pensando" ? HABLA_PENSANDO : 0;
+  return { ...asentar(anterior), habla, t: 0, giro: 0 };
 }

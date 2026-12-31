@@ -31,7 +31,8 @@
   color: #fff;
 }
 
-@media (prefers-reduced-motion: reduce) {
+/* Sin movimiento o sin esfera (colores forzados) no hay qué pausar. */
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .franja {
     display: none;
   }
