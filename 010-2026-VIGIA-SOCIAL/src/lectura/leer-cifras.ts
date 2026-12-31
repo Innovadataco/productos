@@ -6,6 +6,7 @@ import type { ContadorGasto } from "@/x/contador";
 import { publicacionesPropias, type PaginaLeida } from "@/x/leer";
 import type { EstadoRelectura } from "./almacen";
 import { cifrasPropias } from "./armar-lote";
+import type { ContadorDe } from "./concepto";
 import { hayAviso, rachaAlIntentar } from "./estado-extras";
 import { conRenovacion, crearLector, type DepsFuente } from "./leer-fuente";
 import { relecturasQueTocan, type SituacionRelectura } from "./relectura";
@@ -142,5 +143,5 @@ async function releer(d: DepsFuente, contador: ContadorGasto): Promise<void> {
   await releerHora(d, s, hora, contador);
 }
 
-export const leerCifras = (d: DepsFuente, contador: ContadorGasto): Promise<void> =>
-  sinFrenar(d, "las cifras", () => releer(d, contador));
+export const leerCifras = (d: DepsFuente, contadorDe: ContadorDe): Promise<void> =>
+  sinFrenar(d, "las cifras", () => releer(d, contadorDe("propio")));

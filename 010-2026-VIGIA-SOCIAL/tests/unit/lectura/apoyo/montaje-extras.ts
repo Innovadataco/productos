@@ -13,6 +13,9 @@ export async function montarPieza(o: Opciones = {}) {
     const sesion = crearSesion(d.permiso, (await d.permiso.obtener())!);
     return { ...d, turnoId: TURNO, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
   };
-  const contador = () => m.ciclo.deps.contador.para("normal");
+  const contador = () => {
+    const unico = m.ciclo.deps.contador.para("normal");
+    return () => unico;
+  };
   return { ...m, piezaDeps: deps, contador };
 }
