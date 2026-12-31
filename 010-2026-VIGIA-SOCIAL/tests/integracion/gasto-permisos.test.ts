@@ -185,7 +185,6 @@ describe("lo que la base no admite, tampoco al superusuario", () => {
     ["UPDATE gasto_ciclo SET total_micro = -1", /gasto_ciclo_total_valido/],
     ["UPDATE gasto_ciclo SET tope_propio_micro = -1", /gasto_ciclo_tope_propio_valido/],
     ["UPDATE gasto_ciclo SET tope_propio_micro = 101", /no sube/],
-    ["UPDATE gasto_ciclo SET previo_micro = -1", /gasto_ciclo_(previo|total)_valido/],
     [ciclo(CLIENTE_A, FIN, "2030-02-20T00:00:00Z"), /gasto_ciclo_duracion/],
     [ciclo(CLIENTE_A, FIN, "2030-05-07T00:00:00Z"), /gasto_ciclo_duracion/],
     [ciclo(CLIENTE_A, "2030-02-07T01:00:00Z", "2030-03-09T00:00:00Z"), /gasto_ciclo_a_medianoche/],
@@ -194,6 +193,12 @@ describe("lo que la base no admite, tampoco al superusuario", () => {
     ["UPDATE x_estado SET freno_dia = '2030-01-08'", /x_estado_freno_entero/],
   ])("%s", async (sentencia, motivo) => {
     expect(await error(sentencia)).toMatch(motivo);
+  });
+
+  // Con total de sobra, lo único que puede fallar es el CHECK del previo.
+  test("un previo negativo no entra", async () => {
+    const antes = ["UPDATE gasto_ciclo SET total_micro = 10"];
+    expect(await error("UPDATE gasto_ciclo SET previo_micro = -1", antes)).toMatch(/gasto_ciclo_previo_valido/);
   });
 
   test("el costo confirmado puede pasar del peor caso", async () => {

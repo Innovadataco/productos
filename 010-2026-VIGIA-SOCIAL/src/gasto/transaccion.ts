@@ -9,7 +9,7 @@ export type EnTransaccion = <T>(fn: (tx: Transaccion) => Promise<T>) => Promise<
 
 export class ErrorRespuestaDeGasto extends ErrorMostrable {
   constructor() {
-    super("La base devolvió un dato de gasto que no se entiende.");
+    super("La base devolvió un dato de gasto que no se entiende. Revise que las migraciones estén al día y reintente.");
     this.name = "ErrorRespuestaDeGasto";
   }
 }

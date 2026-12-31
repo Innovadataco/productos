@@ -7,6 +7,7 @@ import { PAGINA_DE_CRONOLOGIA, peorCasoDePagina, tarifaDe, type ClaseDeGasto, ty
 import { ErrorXConfiguracion, ErrorXPaginacionRepetida, ErrorXRespuestaInvalida } from "./errores";
 import {
   contarRecibidos,
+  seSabeCuanto,
   esCursor,
   esId,
   leerCuenta,
@@ -65,6 +66,8 @@ function exigir(condicion: boolean): void {
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
 const costoCon = (t: Tarifa) => (cuerpo: unknown): number => {
+  // Lo que no se entiende no cuesta cero: al fallar aquí, la reserva se da por gastada entera.
+  if (!seSabeCuanto(cuerpo)) throw new ErrorXRespuestaInvalida();
   const { publicaciones, usuarios } = contarRecibidos(cuerpo);
   return publicaciones * t.publicacion + usuarios * t.usuario;
 };

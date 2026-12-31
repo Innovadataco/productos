@@ -271,6 +271,13 @@ export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
   };
 }
 
+/** Si el cuerpo de un 2xx permite saber qué entregó X: trae `data` (objeto o lista) o dice que no hay resultados. */
+export function seSabeCuanto(cuerpo: unknown): boolean {
+  const datos = campo(cuerpo, "data");
+  if (typeof datos === "object" && datos !== null) return true;
+  return datos === undefined && campo(campo(cuerpo, "meta"), "result_count") === 0;
+}
+
 /** Para el gasto: cuenta lo que X entregó, sirva o no. Ante la duda, de más. */
 export function contarRecibidos(cuerpo: unknown): Recibidos {
   const datos = campo(cuerpo, "data");

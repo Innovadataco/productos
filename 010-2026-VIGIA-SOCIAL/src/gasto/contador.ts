@@ -35,7 +35,8 @@ function exigirMonto(valor: number, minimo: number): void {
 }
 
 /** `null`: ninguno de los topes lo impide. El total manda sobre el de lo propio. */
-async function negadaPorTopes(tx: Transaccion, a: AjustesDeContador, ciclo: CicloGuardado, p: Pedido) {
+async function negadaPorTopes(tx: Transaccion, a: AjustesDeContador, ciclo: CicloGuardado, p: Pedido, ahora: Date) {
+  if (ahora < ciclo.inicio) return "reloj_atrasado";
   if (ciclo.previoMicroUsd === null) return "sin_gasto_previo";
   if (ciclo.totalMicroUsd + p.peor > a.topeMicroUsd) return "tope";
   if (p.clase !== "propio") return null;
@@ -53,7 +54,7 @@ async function intentarReserva(d: Deps, tx: Transaccion, p: Pedido): Promise<Int
   const ahora = d.ahora();
   const a = await d.leerAjustes(tx);
   const ciclo = await abrirCiclo(tx, ahora, a.diaDeCiclo, a.topePropioMicroUsd);
-  const negada = await negadaPorTopes(tx, a, ciclo, p);
+  const negada = await negadaPorTopes(tx, a, ciclo, p, ahora);
   if (negada) return { negada };
   if (p.modo === "normal" && frenado(await dudosoDe(tx, ahora), a.limiteDudosoMicroUsd)) {
     return { negada: "freno" };
@@ -112,5 +113,12 @@ export function crearContador(deps: DepsContador): ContadorCiclo {
       const { inicio, fin } = await vigente(ahora);
       return Object.freeze({ inicio, fin });
     },
+    topeAgotado: async (ahora: Date) =>
+      d.enTransaccion(async (tx) => {
+        await bloquearGasto(tx);
+        const a = await d.leerAjustes(tx);
+        const ciclo = await abrirCiclo(tx, ahora, a.diaDeCiclo, a.topePropioMicroUsd);
+        return ciclo.totalMicroUsd >= a.topeMicroUsd;
+      }),
   });
 }

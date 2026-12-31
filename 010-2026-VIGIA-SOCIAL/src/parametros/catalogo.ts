@@ -16,6 +16,8 @@ export interface Parametro<T, O extends T | undefined = T> {
   readonly variable: string;
   /** No se toma de la base ni se escribe en ella: solo de la variable de entorno. */
   readonly soloEntorno?: boolean;
+  /** La base solo puede apretarlo: rige el menor entre su fila y la variable de entorno (u omisión). */
+  readonly soloAprieta?: boolean;
   /** Devuelve el valor si vale; si no, lanza con el motivo (sin repetir el valor). */
   validar(valor: unknown): T;
   /** El texto de la variable de entorno, como el valor que entiende `validar`. */
@@ -70,18 +72,21 @@ export const CATALOGO = Object.freeze({
     descripcion: "Gasto máximo en X por ciclo de cobro, en microdólares.",
     omision: TOPE_X_MICROUSD,
     variable: "VIGIA_TOPE_X_CICLO_MICROUSD",
+    soloAprieta: true,
     ...entero(0, TOPE_X_MICROUSD),
   } satisfies Parametro<number>,
   tope_x_propio_microusd: {
     descripcion: "Parte del tope del ciclo que puede gastar lo propio; menor que ese tope, en microdólares.",
     omision: TOPE_X_PROPIO_MICROUSD,
     variable: "VIGIA_TOPE_X_PROPIO_MICROUSD",
+    soloAprieta: true,
     ...entero(0, TOPE_X_PROPIO_MICROUSD),
   } satisfies Parametro<number>,
   dudoso_x_dia_microusd: {
     descripcion: "Gasto dudoso en X que frena las lecturas del día (UTC), en microdólares.",
     omision: DUDOSO_X_MICROUSD,
     variable: "VIGIA_DUDOSO_X_DIA_MICROUSD",
+    soloAprieta: true,
     ...entero(1, DUDOSO_X_MICROUSD),
   } satisfies Parametro<number>,
   pausa_x_fallas: {

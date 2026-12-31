@@ -328,11 +328,26 @@ function contratoDelTopePropio(fabrica: FabricaContador) {
   });
 }
 
+function contratoDelReloj(fabrica: FabricaContador) {
+  test("M1 · con el reloj antes del inicio del ciclo guardado no se concede, y se dice por qué", async () => {
+    const m = await montar(fabrica);
+    m.poner("2030-02-07T00:00:00.000Z");
+    expect((await m.pedir(1)).negada).toBeNull();
+    m.poner("2030-02-06T23:59:59.000Z");
+    expect(await m.pedir(1)).toEqual({ reserva: null, negada: "reloj_atrasado" });
+    expect((await m.pedir(1, "sondeo")).negada).toBe("reloj_atrasado");
+    expect((await m.propia(1)).negada).toBe("reloj_atrasado");
+    m.poner("2030-02-07T00:00:00.000Z");
+    expect((await m.pedir(1)).negada).toBeNull();
+  });
+}
+
 export function contratoDelContador(nombre: string, fabrica: FabricaContador): void {
   describe(`contrato del contador: ${nombre}`, () => {
     contratoDeTopeYFreno(fabrica);
     contratoDeDiasYCierres(fabrica);
     contratoDeGastoPrevio(fabrica);
     contratoDelTopePropio(fabrica);
+    contratoDelReloj(fabrica);
   });
 }

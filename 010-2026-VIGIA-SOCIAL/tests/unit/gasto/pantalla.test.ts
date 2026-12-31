@@ -50,7 +50,10 @@ describe("estado para la pantalla", () => {
       propio: { topeMicroUsd: 12_000_000, gastadoMicroUsd: 0, detenido: null, mensaje: null },
       pausa: { fallas: 0, hasta: null, motivo: null },
       frenoPuesto: false,
-      modo: { modo: "normal", motivo: null, hasta: null, proximoSondeo: null },
+      // Sin previo no se lee nada: el modo no puede decir «normal».
+      detenido: "sin_gasto_previo",
+      mensaje: MENSAJE_SIN_GASTO_PREVIO,
+      modo: { modo: "esperar", motivo: "sin_gasto_previo", hasta: null, proximoSondeo: null },
       aviso: MENSAJE_SIN_GASTO_PREVIO,
       limite: AVISO_SOLO_GASTO_DE_VIGIA,
     });
@@ -89,6 +92,7 @@ describe("estado para la pantalla", () => {
     const m = montar();
     const hasta = new Date("2030-01-02T11:00:00.000Z");
     const pausa = { fallas: 3, hasta, motivo: "caida" as const };
+    await m.registrar(0);
     await crearRepositorioEstado(m.base.para("a")).guardar({ pausa, freno: null });
     expect(await m.ver()).toMatchObject({ pausa, modo: { modo: "esperar", motivo: "caida", hasta } });
   });

@@ -92,6 +92,7 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
   const reservar = (modo: ModoLectura, peorCaso: number, clase: ClaseDeGasto): Reserva | Negativa => {
     const ahora = o.ahora();
     const ciclo = vigente(ahora);
+    if (ahora < ciclo.inicio) return "reloj_atrasado";
     if (previoDe(ciclo) === null) return "sin_gasto_previo";
     if (total(ciclo) + peorCaso > o.topeMicroUsd) return "tope";
     const detenido = clase === "propio" ? propioDetenido(ciclo, peorCaso) : null;
@@ -120,6 +121,7 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
     dudosoDelDia: async (ahora) => dudoso(ahora),
     previoDelCiclo: async (ahora) => previoDe(vigente(ahora)),
     cicloDeCobro: async (ahora) => vigente(ahora),
+    topeAgotado: async (ahora) => total(vigente(ahora)) >= o.topeMicroUsd,
   };
   const registrarPrevio = (micro: number) => void previos.set(vigente(o.ahora()).inicio.getTime(), micro);
   return { contador, apuntes, registrarPrevio, dudoso: (fecha: Date = o.ahora()) => dudoso(fecha), total: () => total(vigente(o.ahora())) };
