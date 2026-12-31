@@ -154,6 +154,6 @@ test("si el turno se pierde en la llamada de seguidores, no se guarda la cifra",
     await m.memoria.almacen.tomarTurno("otro");
     return undefined;
   });
-  expect(await m.leer()).toEqual({ resultado: "turno_perdido" });
+  expect(await m.leer()).toMatchObject({ resultado: "turno_perdido" });
   expect((await m.memoria.volcar()).seguidores).toEqual([]);
 });

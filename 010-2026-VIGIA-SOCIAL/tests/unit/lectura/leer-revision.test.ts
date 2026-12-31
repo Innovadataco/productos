@@ -107,7 +107,7 @@ describe("quien perdió el turno no escribe la pausa", () => {
       pausaDeB = m.ciclo.estado().pausa;
       return undefined;
     });
-    expect(await m.leer()).toEqual({ resultado: "turno_perdido" });
+    expect(await m.leer()).toMatchObject({ resultado: "turno_perdido" });
     expect(pausaDeB).toMatchObject({ motivo: "limite" });
     expect(m.ciclo.estado().pausa).toEqual(pausaDeB);
   });
@@ -126,7 +126,7 @@ describe("quien perdió el turno no escribe la pausa", () => {
         await base.tomarTurno("otro");
       },
     };
-    expect(await m.leer(almacen)).toEqual({ resultado: "turno_perdido" });
+    expect(await m.leer(almacen)).toMatchObject({ resultado: "turno_perdido" });
   });
 
   test("y si además X le falla", async () => {
@@ -136,7 +136,7 @@ describe("quien perdió el turno no escribe la pausa", () => {
       await m.memoria.almacen.tomarTurno("otro");
       return limite();
     });
-    expect(await m.leer()).toEqual({ resultado: "turno_perdido" });
+    expect(await m.leer()).toMatchObject({ resultado: "turno_perdido" });
     expect(m.ciclo.estado().pausa).toMatchObject({ fallas: 1, motivo: null });
   });
 

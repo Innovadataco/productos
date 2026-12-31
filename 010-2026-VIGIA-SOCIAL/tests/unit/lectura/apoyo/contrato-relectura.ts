@@ -106,7 +106,7 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
   const cifrasDe = (xId: string) => ({ xId, leidaEn: INICIO, cifras: CIFRAS });
   const guardar = (nuevas: readonly PublicacionNueva[], cifras: LotePagina["cifras"] = []) =>
     m.almacen.guardarPagina(uuid(1), m.lote({ nuevas, cifras }));
-  const borrar = (maximo = 100) => m.almacen.borrarVencido(uuid(1), maximo);
+  const borrar = (maximo = 100) => m.almacen.borrarVencido(maximo);
   beforeEach(async () => {
     m = await montar(fabrica);
     await m.almacen.tomarTurno(uuid(1));
@@ -147,13 +147,32 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
     expect(await m.ids()).toEqual([]);
   });
 
-  test("quien no tiene el turno no borra; quien lo tiene lo renueva", async () => {
+  test("con el turno en manos de otro borra igual, sin quitárselo ni renovarlo", async () => {
     await guardar([mencion(1, 1_000)]);
+    await m.almacen.soltarTurno(uuid(1));
+    await m.almacen.tomarTurno(uuid(2));
     m.avanzar(TURNO_MS - 1);
-    await expect(m.almacen.borrarVencido(uuid(2), 100)).rejects.toThrow(ErrorTurnoPerdido);
-    expect(await m.ids()).toEqual(["1"]);
-    await borrar();
-    m.avanzar(TURNO_MS - 1);
-    expect(await m.almacen.tomarTurno(uuid(2))).toBe(false);
+    expect((await borrar()).menciones).toBe(1);
+    expect(await m.almacen.tomarTurno(uuid(3))).toBe(false);
+    m.avanzar(1);
+    expect(await m.almacen.tomarTurno(uuid(3))).toBe(true);
+  });
+
+  test("dos a la vez no fallan y cada cosa se cuenta una sola vez", async () => {
+    await guardar([1, 2, 3].map((n) => mencion(n, 1_000)).concat([4, 5].map((n) => propia(n, 1_000))));
+    m.avanzar(20_000);
+    const [a, b] = await Promise.all([borrar(), borrar()]);
+    const suma = [a.menciones + b.menciones, a.terceros + b.terceros, a.huellas + b.huellas];
+    expect(suma).toEqual([3, 2, 5]);
+    expect(await m.ids()).toEqual(["4", "5"]);
+  });
+
+  test.each([["antes"], ["después"]])("a la vez que se guarda una página (borrado %s): las dos cosas quedan", async (orden) => {
+    await guardar([mencion(1, 1_000)]);
+    m.avanzar(1_000);
+    const pagina = () => guardar([mencion(2, 500_000)]);
+    const [a, b] = orden === "antes" ? [borrar, pagina] : [pagina, borrar];
+    await Promise.all([a(), b()]);
+    expect(await m.ids()).toEqual(["2"]);
   });
 }

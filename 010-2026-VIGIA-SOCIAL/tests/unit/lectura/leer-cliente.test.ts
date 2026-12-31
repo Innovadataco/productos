@@ -73,7 +73,7 @@ describe("un ciclo", () => {
       await m.memoria.almacen.tomarTurno("otro");
       return undefined;
     });
-    expect(await m.leer()).toEqual({ resultado: "turno_perdido" });
+    expect(await m.leer()).toMatchObject({ resultado: "turno_perdido" });
     expect(await m.ids()).toHaveLength(100);
     expect((await m.memoria.almacen.leerEstado("menciones")).recorrido?.cursor).toBe("p100");
     // Tampoco escribe la pausa: queda la que anotó antes de perder el turno.
@@ -98,7 +98,7 @@ function mortal(base: Almacen, cuando: { antesDe?: number; despuesDe?: number })
     leerEstado: async (f) => (vivo(), base.leerEstado(f)),
     leerRelectura: async () => (vivo(), base.leerRelectura()),
     propiasDesde: async (d) => (vivo(), base.propiasDesde(d)),
-    borrarVencido: async (t, n) => (vivo(), base.borrarVencido(t, n)),
+    borrarVencido: async (n) => (vivo(), base.borrarVencido(n)),
     guardarRelectura: async (t, l) => (vivo(), base.guardarRelectura(t, l)),
     consultar: async (c) => (vivo(), base.consultar(c)),
     async guardarPagina(t, lote) {

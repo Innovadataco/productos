@@ -144,11 +144,9 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
       datos = aplicar(datos, lote, ahora());
       darTurno(id);
     },
-    async borrarVencido(id, maximo) {
-      if (turno?.id !== id) throw new ErrorTurnoPerdido();
+    async borrarVencido(maximo) {
       const resultado = borrar(datos, ahora(), maximo);
       datos = resultado.datos;
-      darTurno(id);
       return resultado.borradas;
     },
     leerRelectura: async () => structuredClone(datos.relectura),

@@ -1,6 +1,6 @@
 /**
  * Borra lo vencido por lotes, para que cada sentencia quepa en su plazo. La pasada tiene un máximo: lo que no
- * alcance queda para la siguiente y se dice.
+ * alcance queda para la siguiente y se dice. No usa el turno: se puede llamar sola, aparte de la lectura.
  */
 import type { Almacen, Borradas } from "./almacen";
 import type { AjustesLectura } from "./tipos";
@@ -26,14 +26,13 @@ function validar({ borradoPorLote, borradoLotesPorPasada }: AjustesBorrado): voi
 
 export async function borrarVencido(
   almacen: Pick<Almacen, "borrarVencido">,
-  turnoId: string,
   a: AjustesBorrado,
 ): Promise<ResultadoBorrado> {
   validar(a);
   let total: Borradas = { menciones: 0, terceros: 0, huellas: 0 };
   let quedan = true;
   for (let lotes = 0; quedan && lotes < a.borradoLotesPorPasada; lotes += 1) {
-    const lote = await almacen.borrarVencido(turnoId, a.borradoPorLote);
+    const lote = await almacen.borrarVencido(a.borradoPorLote);
     total = sumar(total, lote);
     quedan = Math.max(lote.menciones, lote.terceros, lote.huellas) >= a.borradoPorLote;
   }

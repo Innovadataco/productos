@@ -1,5 +1,5 @@
 /**
- * Un ciclo de lectura de un cliente: turno, borrado de lo vencido, permiso, pausa y gasto, las fuentes, los
+ * Un ciclo de lectura de un cliente: borrado de lo vencido, turno, permiso, pausa y gasto, las fuentes, los
  * seguidores y las cifras.
  */
 import { ErrorCifrado } from "@/cifrado/errores";
@@ -21,10 +21,13 @@ export interface DepsCliente extends DepsLote {
   readonly x: ConexionX;
 }
 
+type Lectura =
+  | { readonly resultado: "ocupado" | "sin_permiso" | "turno_perdido" }
+  | { readonly resultado: "ciclo"; readonly ciclo: ResultadoCiclo<void> };
+
 export type ResultadoCliente =
-  | { readonly resultado: "ocupado" | "turno_perdido" | "borrado_fallido" }
-  | { readonly resultado: "sin_permiso"; readonly borrado: ResultadoBorrado }
-  | { readonly resultado: "ciclo"; readonly ciclo: ResultadoCiclo<void>; readonly borrado: ResultadoBorrado };
+  | (Lectura & { readonly borrado: ResultadoBorrado })
+  | { readonly resultado: "borrado_fallido"; readonly borrado: null };
 
 /** Lo que se sube cuando falla algo que no es nuestro: su mensaje y su causa pueden traer datos. */
 export class ErrorDeLectura extends ErrorMostrable {
@@ -71,31 +74,16 @@ const lecturas =
     await leerCifras(d, contador);
   };
 
-/** `null`: falló. Entonces no se lee: no se guarda nada nuevo encima de lo que no se pudo borrar. */
-async function borrarPrimero(d: DepsCliente, turnoId: string): Promise<ResultadoBorrado | null> {
-  try {
-    return await borrarVencido(d.almacen, turnoId, d.ajustes);
-  } catch (error) {
-    if (error instanceof ErrorTurnoPerdido) throw error;
-    const clase = error instanceof Error ? error.constructor.name : typeof error;
-    d.ciclo.registro.error("no se pudo borrar lo vencido; no se lee", { error: clase });
-    return null;
-  }
-}
-
-async function leerConTurno(d: DepsCliente, turnoId: string): Promise<ResultadoCliente> {
-  // Antes que el permiso, la pausa y el gasto: nada de eso debe retrasar el borrado.
-  const borrado = await borrarPrimero(d, turnoId);
-  if (borrado === null) return { resultado: "borrado_fallido" };
+async function leerConTurno(d: DepsCliente, turnoId: string): Promise<Lectura> {
   const permiso = await d.permiso.obtener(d.x.senal);
-  if (permiso === null) return { resultado: "sin_permiso", borrado };
+  if (permiso === null) return { resultado: "sin_permiso" };
   const sesion = crearSesion(d.permiso, permiso, d.x.senal);
   const deps: DepsFuente = { ...d, turnoId, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
   const estado = vigilado(d.almacen.estadoDeCiclo(turnoId));
   try {
     const depsCiclo = { ...d.ciclo, repositorio: estado.repositorio };
     const ciclo = await ejecutarCiclo<void>(depsCiclo, lecturas(deps));
-    return { resultado: "ciclo", ciclo, borrado };
+    return { resultado: "ciclo", ciclo };
   } catch (error) {
     throw estado.perdido() ? new ErrorTurnoPerdido() : error;
   }
@@ -111,7 +99,7 @@ async function soltar(d: DepsCliente, turnoId: string): Promise<void> {
   }
 }
 
-async function conTurno(d: DepsCliente): Promise<ResultadoCliente> {
+async function conTurno(d: DepsCliente): Promise<Lectura> {
   const turnoId = d.nuevoId();
   if (!(await d.almacen.tomarTurno(turnoId))) return { resultado: "ocupado" };
   try {
@@ -121,11 +109,25 @@ async function conTurno(d: DepsCliente): Promise<ResultadoCliente> {
   }
 }
 
-export async function leerCliente(d: DepsCliente): Promise<ResultadoCliente> {
+/** `null`: falló. Entonces no se lee: no se guarda nada nuevo encima de lo que no se pudo borrar. */
+async function borrarPrimero(d: DepsCliente): Promise<ResultadoBorrado | null> {
   try {
-    return await conTurno(d);
+    return await borrarVencido(d.almacen, d.ajustes);
   } catch (error) {
-    if (error instanceof ErrorTurnoPerdido) return { resultado: "turno_perdido" };
+    const clase = error instanceof Error ? error.constructor.name : typeof error;
+    d.ciclo.registro.error("no se pudo borrar lo vencido; no se lee", { error: clase });
+    return null;
+  }
+}
+
+export async function leerCliente(d: DepsCliente): Promise<ResultadoCliente> {
+  // Antes que el turno, el permiso, la pausa y el gasto: nada de eso debe retrasar el borrado.
+  const borrado = await borrarPrimero(d);
+  if (borrado === null) return { resultado: "borrado_fallido", borrado };
+  try {
+    return { ...(await conTurno(d)), borrado };
+  } catch (error) {
+    if (error instanceof ErrorTurnoPerdido) return { resultado: "turno_perdido", borrado };
     throw sinDatosAjenos(error);
   }
 }

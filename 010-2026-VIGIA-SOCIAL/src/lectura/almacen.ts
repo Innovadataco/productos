@@ -108,10 +108,12 @@ export interface Almacen {
    */
   guardarPagina(turnoId: string, lote: LotePagina): Promise<void>;
   /**
-   * Un lote, con el turno como `guardarPagina`: borra lo que vence ahora o antes, como mucho `maximo` de cada
-   * clase. Las menciones con sus cifras, los ids de terceros y las huellas. Nunca una publicación propia.
+   * Un lote: borra lo que vence ahora o antes, como mucho `maximo` de cada clase. Las menciones con sus cifras,
+   * los ids de terceros y las huellas. Nunca una publicación propia.
+   * No pide turno ni lo renueva: el plazo no puede depender de quien esté leyendo. Es idempotente, y ni dos a la
+   * vez ni un `guardarPagina` en curso chocan o se bloquean con él: en PostgreSQL, `FOR UPDATE SKIP LOCKED`.
    */
-  borrarVencido(turnoId: string, maximo: number): Promise<Borradas>;
+  borrarVencido(maximo: number): Promise<Borradas>;
   leerRelectura(): Promise<EstadoRelectura>;
   /** Las publicaciones propias creadas desde esa fecha, incluida. `leidaEn` la pone quien guarda, al insertar. */
   propiasDesde(desde: Date): Promise<readonly FechasDePropia[]>;
