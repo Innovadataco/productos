@@ -3,18 +3,32 @@
  * calcula sin guardarlo.
  */
 import type { Transaccion } from "@/db/con-cliente";
-import { leerAjustesDeContador, leerAjustesDePausa } from "./ajustes";
+import { leerAjustesDeContador, leerAjustesDePausa, type AjustesDeContador } from "./ajustes";
 import { cicloVigente, esDiaDeCiclo, primerCiclo } from "./ciclo-cobro";
-import { dudosoDe, hayPrevioRegistradoAntes, ultimoCiclo, type CicloGuardado } from "./consultas";
+import { dudosoDe, gastadoPropioDe, hayPrevioRegistradoAntes, ultimoCiclo, type CicloGuardado } from "./consultas";
 import { leerEstadoDeLectura } from "./estado";
 import { frenado, modoDe, type Modo } from "./freno";
-import { AVISO_SOLO_GASTO_DE_VIGIA, MENSAJE_SIN_GASTO_PREVIO } from "./mensajes";
+import {
+  AVISO_SOLO_GASTO_DE_VIGIA,
+  MENSAJE_SIN_GASTO_PREVIO,
+  MENSAJE_TOPE_PROPIO,
+  MENSAJE_TOPE_PROPIO_MAL_PUESTO,
+} from "./mensajes";
 import type { EstadoPausa } from "./pausa";
+import { detenidoLoPropio, topePropioVigente, type DetenidoPropio } from "./tope-propio";
+
+export interface LoPropio {
+  readonly topeMicroUsd: number;
+  readonly gastadoMicroUsd: number;
+  readonly detenido: DetenidoPropio | null;
+  readonly mensaje: string | null;
+}
 
 export interface GastoParaPantalla {
   readonly topeMicroUsd: number;
   /** `null`: falta el día de inicio del ciclo. */
   readonly ciclo: CicloGuardado | null;
+  readonly propio: LoPropio;
   readonly pausa: EstadoPausa;
   readonly frenoPuesto: boolean;
   readonly modo: Modo;
@@ -27,24 +41,52 @@ export interface OpcionesPantalla {
   readonly entorno?: Readonly<Record<string, string | undefined>>;
 }
 
-async function cicloQueSeVe(tx: Transaccion, ahora: Date, dia: number): Promise<CicloGuardado> {
+async function cicloQueSeVe(tx: Transaccion, ahora: Date, a: AjustesDeContador): Promise<CicloGuardado | null> {
+  const dia = a.diaDeCiclo;
+  if (!esDiaDeCiclo(dia)) return null;
   const ultimo = await ultimoCiclo(tx);
   const vigente = ultimo ? cicloVigente(ultimo, ahora, dia) : primerCiclo(ahora, dia);
   if (ultimo && vigente.inicio.getTime() === ultimo.inicio.getTime()) return ultimo;
   const previo = (await hayPrevioRegistradoAntes(tx, vigente.inicio)) ? 0 : null;
-  return Object.freeze({ inicio: vigente.inicio, fin: vigente.fin, totalMicroUsd: 0, previoMicroUsd: previo });
+  const { inicio, fin } = vigente;
+  const topePropioMicroUsd = a.topePropioMicroUsd;
+  return Object.freeze({ inicio, fin, totalMicroUsd: 0, previoMicroUsd: previo, topePropioMicroUsd });
+}
+
+const MENSAJE_DE_LO_PROPIO = {
+  tope_propio: MENSAJE_TOPE_PROPIO,
+  tope_propio_mal_puesto: MENSAJE_TOPE_PROPIO_MAL_PUESTO,
+} as const;
+
+/** «Llegó al tope» es aquí que no queda nada; una página que no quepa se niega antes y lo dice el ciclo. */
+async function loPropio(tx: Transaccion, a: AjustesDeContador, ciclo: CicloGuardado | null): Promise<LoPropio> {
+  const topes = {
+    configurado: a.topePropioMicroUsd,
+    delCiclo: ciclo?.topePropioMicroUsd ?? a.topePropioMicroUsd,
+    topeDelCiclo: a.topeMicroUsd,
+  };
+  const gastado = ciclo ? await gastadoPropioDe(tx, ciclo.inicio) : 0;
+  const detenido = detenidoLoPropio(topes, gastado, 1);
+  return Object.freeze({
+    topeMicroUsd: topePropioVigente(topes),
+    gastadoMicroUsd: gastado,
+    detenido,
+    mensaje: detenido && MENSAJE_DE_LO_PROPIO[detenido],
+  });
 }
 
 export async function leerGastoParaPantalla(tx: Transaccion, o: OpcionesPantalla): Promise<GastoParaPantalla> {
   const entorno = o.entorno ?? process.env;
   const a = await leerAjustesDeContador(tx, entorno);
   const pausa = await leerAjustesDePausa(tx, entorno);
-  const ciclo = esDiaDeCiclo(a.diaDeCiclo) ? await cicloQueSeVe(tx, o.ahora, a.diaDeCiclo) : null;
+  const ciclo = await cicloQueSeVe(tx, o.ahora, a);
+  const propio = await loPropio(tx, a, ciclo);
   const estado = await leerEstadoDeLectura(tx);
   const dudoso = await dudosoDe(tx, o.ahora);
   return Object.freeze({
     topeMicroUsd: a.topeMicroUsd,
     ciclo,
+    propio,
     pausa: estado.pausa,
     frenoPuesto: frenado(dudoso, a.limiteDudosoMicroUsd),
     modo: modoDe(estado, dudoso, o.ahora, { pausa, limiteDudosoMicroUsd: a.limiteDudosoMicroUsd }),

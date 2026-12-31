@@ -14,13 +14,16 @@ export interface Reserva {
   darPorGastado(): Promise<void>;
 }
 
+/** Contra qué tope cuenta una reserva: lo propio de la cuenta tiene el suyo, además del total del ciclo. */
+export type ClaseDeGasto = "propio" | "menciones";
+
 /**
  * Contrato del contador real: una reserva abierta cuenta como gastada, y como gasto dudoso del día en que se
  * abrió. Si el proceso muere o el cierre falla, el saldo no se recupera solo.
  */
 export interface ContadorGasto {
-  /** `null`: no hay saldo. */
-  reservar(peorCasoMicroUsd: number): Promise<Reserva | null>;
+  /** `null`: no hay saldo. Quien reserva dice siempre de qué clase es. */
+  reservar(peorCasoMicroUsd: number, clase: ClaseDeGasto): Promise<Reserva | null>;
 }
 
 export interface CuentaPropia {

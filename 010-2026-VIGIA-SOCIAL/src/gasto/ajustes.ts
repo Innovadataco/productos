@@ -7,6 +7,8 @@ type Entorno = Readonly<Record<string, string | undefined>>;
 
 export interface AjustesDeContador {
   readonly topeMicroUsd: number;
+  /** El de lo propio, tal como está configurado. */
+  readonly topePropioMicroUsd: number;
   readonly limiteDudosoMicroUsd: number;
   /** `undefined`: sin configurar, y no se lee. */
   readonly diaDeCiclo: number | undefined;
@@ -14,9 +16,15 @@ export interface AjustesDeContador {
 
 export async function leerAjustesDeContador(tx: Transaccion, entorno: Entorno = process.env): Promise<AjustesDeContador> {
   const tope = await leerParametro(tx, "tope_x_ciclo_microusd", entorno);
+  const propio = await leerParametro(tx, "tope_x_propio_microusd", entorno);
   const limite = await leerParametro(tx, "dudoso_x_dia_microusd", entorno);
   const dia = await leerParametro(tx, "ciclo_x_dia", entorno);
-  return Object.freeze({ topeMicroUsd: tope.valor, limiteDudosoMicroUsd: limite.valor, diaDeCiclo: dia.valor });
+  return Object.freeze({
+    topeMicroUsd: tope.valor,
+    topePropioMicroUsd: propio.valor,
+    limiteDudosoMicroUsd: limite.valor,
+    diaDeCiclo: dia.valor,
+  });
 }
 
 export async function leerAjustesDePausa(tx: Transaccion, entorno: Entorno = process.env): Promise<AjustesPausa> {

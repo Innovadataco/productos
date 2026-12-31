@@ -165,25 +165,28 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 **Para quien opera:**
 - Vigía solo cuenta lo que gasta Vigía. Lo que se gaste en la misma app de X por fuera **no se ve ni se descuenta del tope**, tampoco lo gastado mientras el agente estuvo apagado.
 - El gasto previo (lo ya gastado antes de que Vigía contara) se registra **una vez por cliente**, y sin él no se lee. Registrado en 0 no es lo mismo que sin registrar. Después, cada ciclo nuevo nace en 0, también tras ciclos con el agente apagado. **Todavía no hay comando para registrarlo.**
-- `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía.
+- `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía. **Solo se fija por la variable `VIGIA_CICLO_X_DIA`**, en el entorno del agente y en el de la web: la base se lo niega a la web (política restrictiva) y no se toma de ella aunque haya una fila.
+- **Lo propio** (publicaciones, sus cifras y los datos de la cuenta) tiene además su propio tope dentro del total, para que queden menciones. Al llegar se detiene solo lo propio (`tope_propio`). Si queda configurado igual o mayor que el del ciclo está **mal puesto** (`tope_propio_mal_puesto`): lo propio no se lee hasta corregirlo, las menciones siguen. Bajarlo rige ya; subirlo, desde el ciclo siguiente. El gasto previo cuenta para el total, no para lo propio.
 
 | Parámetro | Omisión | Rango (solo deja apretar) |
 |---|---|---|
 | `tope_x_ciclo_microusd` | 22.000.000 | 0 a 22.000.000 |
+| `tope_x_propio_microusd` | 12.000.000 | 0 a 12.000.000 |
 | `dudoso_x_dia_microusd` | 500.000 | 1 a 500.000 |
 | `pausa_x_fallas` | 3 | 1 a 3 |
 | `pausa_x_inicial_min` | 30 | 30 a 360 |
 | `pausa_x_maxima_min` | 360 | 360 a 1.440 |
-| `ciclo_x_dia` | no tiene: sin él no se lee | 1 a 31 |
+| `ciclo_x_dia` | no tiene: sin él no se lee. **Solo por variable de entorno** | 1 a 31 |
 
 **En la base** (montos en microdólares; 1.000.000 = 1 USD). Nadie borra; el ingreso no tiene nada.
 
 | Tabla | Qué guarda | Agente | Web |
 |---|---|---|---|
-| `gasto_ciclo` | El total y el previo de cada ciclo de cobro | Lee, inserta y cambia el total; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
-| `gasto_reserva` | Cada intento: peor caso, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee `cliente_id`, `servicio`, `dia`, `estado` y `peor_micro` |
+| `gasto_ciclo` | El total, el previo y el tope de lo propio de cada ciclo de cobro | Lee, inserta y cambia el total y (solo hacia abajo) el tope propio; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
+| `gasto_reserva` | Cada intento: peor caso, si es de lo propio, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee todo menos `id`, `abierta_en` y `cerrada_en` |
 | `x_estado` | Pausa y freno de la lectura | Lee, inserta y cambia | Lee |
 
+- Quien reserva dice siempre la clase, `propio` o `menciones` (`ContadorGasto.reservar(peorCaso, clase)`).
 - El código está en `src/gasto/`: la transacción entra inyectada y reservar, cerrar y abrir ciclo toman el mismo bloqueo por cliente. Una reserva que no se cerró sigue contando.
 
 ### Llaves por cliente

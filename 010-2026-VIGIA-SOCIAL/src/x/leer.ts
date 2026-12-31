@@ -3,7 +3,7 @@
  * lo que no vale no gasta ni sale. Las cifras solo se piden y se leen en las publicaciones propias.
  * Tras `ErrorXPaginacionRepetida` no se reanuda con ese cursor. La conversación «reciente» solo cubre 7 días.
  */
-import { tarifaDe, type Tarifa } from "./contador";
+import { tarifaDe, type ClaseDeGasto, type Tarifa } from "./contador";
 import { ErrorXConfiguracion, ErrorXPaginacionRepetida, ErrorXRespuestaInvalida } from "./errores";
 import {
   contarRecibidos,
@@ -51,6 +51,7 @@ interface Recurso {
   readonly minimoPorPagina: number;
   readonly maximoPorPagina: number;
   readonly conCifras: boolean;
+  readonly clase: ClaseDeGasto;
   readonly pausaMs: number;
 }
 
@@ -72,22 +73,30 @@ async function leerUsuario(
   l: Lector,
   ruta: RutaLectura,
   parametros: Record<string, string>,
+  clase: ClaseDeGasto,
   senal?: AbortSignal,
 ): Promise<unknown> {
   const tarifa = tarifaDe(ruta, l.cuentaPropia, resolverAjustes(l.ajustes));
   const consulta = new URLSearchParams(parametros);
-  return leerConGasto(l, { ruta, consulta, peorCasoMicroUsd: tarifa.usuario, costoMicroUsd: costoCon(tarifa), senal });
+  const costoMicroUsd = costoCon(tarifa);
+  return leerConGasto(l, { ruta, consulta, peorCasoMicroUsd: tarifa.usuario, clase, costoMicroUsd, senal });
 }
 
 export async function quienEntro(l: Lector, senal?: AbortSignal): Promise<CuentaX> {
-  const cuenta = leerCuenta(await leerUsuario(l, "/2/users/me", parametrosDeCuenta(), senal));
+  const cuenta = leerCuenta(await leerUsuario(l, "/2/users/me", parametrosDeCuenta(), "propio", senal));
   if (cuenta === null) throw new ErrorXRespuestaInvalida();
   return cuenta;
 }
 
-export async function leerPerfilDe(l: Lector, usuarioId: string, senal?: AbortSignal): Promise<AutorX> {
+/** El perfil de cualquier cuenta: quien lo pide dice contra qué tope va. */
+export async function leerPerfilDe(
+  l: Lector,
+  usuarioId: string,
+  clase: ClaseDeGasto,
+  senal?: AbortSignal,
+): Promise<AutorX> {
   exigir(esId(usuarioId));
-  const perfil = leerPerfil(await leerUsuario(l, `/2/users/${usuarioId}`, parametrosDePerfil(), senal));
+  const perfil = leerPerfil(await leerUsuario(l, `/2/users/${usuarioId}`, parametrosDePerfil(), clase, senal));
   if (perfil?.id !== usuarioId) throw new ErrorXRespuestaInvalida();
   return perfil;
 }
@@ -122,7 +131,8 @@ async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof prepara
     ...(token === undefined ? {} : { pagination_token: token }),
   });
   const { peorCasoMicroUsd, costoMicroUsd, senal } = p;
-  const cuerpo = await leerConGasto(l, { ruta: r.ruta, consulta, peorCasoMicroUsd, costoMicroUsd, senal });
+  const peticion = { ruta: r.ruta, consulta, peorCasoMicroUsd, clase: r.clase, costoMicroUsd, senal };
+  const cuerpo = await leerConGasto(l, peticion);
   const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor: p.conAutor });
   if (!pagina.valida) throw new ErrorXRespuestaInvalida();
   return pagina;
@@ -152,10 +162,11 @@ async function* paginar(l: Lector, r: Recurso, o: OpcionesLectura): AsyncGenerat
   }
 }
 
-const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean): Recurso => ({
+const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean, clase: ClaseDeGasto): Recurso => ({
   id,
   ruta,
   conCifras,
+  clase,
   filtro: {},
   minimoPorPagina: 5,
   maximoPorPagina: 100,
@@ -167,17 +178,18 @@ export function publicacionesPropias(
   usuarioId: string,
   o: OpcionesLectura = {},
 ): AsyncGenerator<PaginaLeida, void> {
-  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/tweets`, true), o);
+  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/tweets`, true, "propio"), o);
 }
 
 export function menciones(l: Lector, usuarioId: string, o: OpcionesLectura = {}): AsyncGenerator<PaginaLeida, void> {
-  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/mentions`, false), o);
+  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/mentions`, false, "menciones"), o);
 }
 
 export function conversacion(
   l: Lector,
   id: string,
   alcance: AlcanceConversacion,
+  clase: ClaseDeGasto,
   o: OpcionesLectura = {},
 ): AsyncGenerator<PaginaLeida, void> {
   const completa = alcance === "completa";
@@ -188,6 +200,7 @@ export function conversacion(
     minimoPorPagina: 10,
     maximoPorPagina: completa ? 500 : 100,
     conCifras: false,
+    clase,
     pausaMs: completa ? PAUSA_ARCHIVO_COMPLETO_MS : 0,
   };
   return paginar(l, recurso, o);

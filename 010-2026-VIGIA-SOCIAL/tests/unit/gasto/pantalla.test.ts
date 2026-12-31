@@ -1,8 +1,14 @@
 /** El estado del gasto para la pantalla: solo lee. Base falsa y datos inventados. */
 import { describe, expect, test } from "vitest";
+import { leerAjustesDeContador } from "@/gasto/ajustes";
 import { crearContador } from "@/gasto/contador";
 import { crearRepositorioEstado } from "@/gasto/estado";
-import { AVISO_SOLO_GASTO_DE_VIGIA, MENSAJE_SIN_GASTO_PREVIO } from "@/gasto/mensajes";
+import {
+  AVISO_SOLO_GASTO_DE_VIGIA,
+  MENSAJE_SIN_GASTO_PREVIO,
+  MENSAJE_TOPE_PROPIO,
+  MENSAJE_TOPE_PROPIO_MAL_PUESTO,
+} from "@/gasto/mensajes";
 import { leerGastoParaPantalla } from "@/gasto/pantalla";
 import { crearBaseFalsa } from "./apoyo/base-falsa";
 
@@ -11,13 +17,17 @@ const LUEGO = new Date("2030-03-02T10:00:00.000Z");
 
 function montar(dia: number | null = 7) {
   const base = crearBaseFalsa();
-  if (dia !== null) base.parametros.set("ciclo_x_dia", dia);
-  const contador = crearContador({ enTransaccion: base.para("a"), ahora: () => AHORA });
+  const entorno = dia === null ? {} : { VIGIA_CICLO_X_DIA: String(dia) };
+  const contador = crearContador({
+    enTransaccion: base.para("a"),
+    ahora: () => AHORA,
+    leerAjustes: (tx) => leerAjustesDeContador(tx, entorno),
+  });
   const registrar = async (micro: number) => {
     await contador.cicloDeCobro(AHORA);
     base.registrarPrevio("a", micro);
   };
-  const ver = (ahora = AHORA) => base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno: {} }));
+  const ver = (ahora = AHORA) => base.para("a")((tx) => leerGastoParaPantalla(tx, { ahora, entorno }));
   return { base, contador, registrar, ver };
 }
 
@@ -31,7 +41,9 @@ describe("estado para la pantalla", () => {
         fin: new Date("2030-01-07T00:00:00.000Z"),
         totalMicroUsd: 0,
         previoMicroUsd: null,
+        topePropioMicroUsd: 12_000_000,
       },
+      propio: { topeMicroUsd: 12_000_000, gastadoMicroUsd: 0, detenido: null, mensaje: null },
       pausa: { fallas: 0, hasta: null, motivo: null },
       frenoPuesto: false,
       modo: { modo: "normal", motivo: null, hasta: null, proximoSondeo: null },
@@ -50,7 +62,7 @@ describe("estado para la pantalla", () => {
   test("con gasto y freno puesto dice total, previo y freno", async () => {
     const m = montar();
     await m.registrar(900);
-    await (await m.contador.para("normal").reservar(500_000))!.darPorGastado();
+    await (await m.contador.para("normal").reservar(500_000, "menciones"))!.darPorGastado();
     expect(await m.ver()).toMatchObject({
       ciclo: { totalMicroUsd: 500_900, previoMicroUsd: 900 },
       frenoPuesto: true,
@@ -79,6 +91,36 @@ describe("estado para la pantalla", () => {
 
   test("sin día de ciclo no hay ciclo que mostrar", async () => {
     expect(await montar(null).ver()).toMatchObject({ ciclo: null, aviso: null, limite: AVISO_SOLO_GASTO_DE_VIGIA });
+  });
+
+  test("dice que lo propio llegó a su tope", async () => {
+    const m = montar();
+    m.base.parametros.set("tope_x_propio_microusd", 100);
+    await m.registrar(0);
+    await m.contador.para("normal").reservar(100, "propio");
+    expect((await m.ver()).propio).toEqual({
+      topeMicroUsd: 100,
+      gastadoMicroUsd: 100,
+      detenido: "tope_propio",
+      mensaje: MENSAJE_TOPE_PROPIO,
+    });
+  });
+
+  test.each([1_000, 2_000])("un tope propio de %i sobre uno de ciclo de 1000 se ve como mal puesto", async (propio) => {
+    const m = montar();
+    m.base.parametros.set("tope_x_ciclo_microusd", 1_000);
+    m.base.parametros.set("tope_x_propio_microusd", propio);
+    await m.registrar(0);
+    expect((await m.ver()).propio).toMatchObject({
+      topeMicroUsd: propio,
+      detenido: "tope_propio_mal_puesto",
+      mensaje: MENSAJE_TOPE_PROPIO_MAL_PUESTO,
+    });
+  });
+
+  test("los dos motivos de lo propio tienen mensajes distintos", () => {
+    expect(MENSAJE_TOPE_PROPIO_MAL_PUESTO).not.toBe(MENSAJE_TOPE_PROPIO);
+    expect(MENSAJE_TOPE_PROPIO_MAL_PUESTO).toMatch(/mal puesto/);
   });
 
   test("el texto del límite", () => {

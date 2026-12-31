@@ -44,3 +44,21 @@ describe("sin gasto previo registrado", () => {
     );
   });
 });
+
+describe("lo propio detenido a media lectura", () => {
+  test.each(["tope_propio", "tope_propio_mal_puesto"] as const)(
+    "«%s» es su propio resultado: no es falla ni detiene la lectura siguiente",
+    async (negada) => {
+      const m = montarCiclo();
+      const contador: DepsCiclo["contador"] = {
+        ...m.contador,
+        para: () => ({ reservar: async () => null, negadaPor: () => negada }),
+      };
+      const resultado = await ejecutarCiclo({ ...m.deps, contador }, async () => {
+        throw new ErrorXSinSaldo();
+      });
+      expect(resultado).toMatchObject({ resultado: negada, situacion: { modo: "normal", motivo: negada } });
+      expect(m.estado().pausa).toEqual({ fallas: 0, hasta: null, motivo: null });
+    },
+  );
+});

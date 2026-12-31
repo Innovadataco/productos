@@ -26,6 +26,7 @@ function montar(guion: readonly Paso[], m: Montaje = {}) {
       ruta: "/2/users/1/mentions",
       consulta: new URLSearchParams({ max_results: "100" }),
       peorCasoMicroUsd: 1_500_000,
+      clase: "menciones",
       costoMicroUsd: (cuerpo) => (cuerpo as { data: unknown[] }).data.length * 5_000,
       ...cambios,
     });
@@ -39,7 +40,7 @@ describe("leerConGasto: gasto", () => {
     const cuerpo = await x.leer({ costoMicroUsd: (c) => (vistos.push(c), 10_000) });
     expect(cuerpo).toEqual({ data: [1, 2], extra: "crudo" });
     expect(vistos).toEqual([cuerpo]);
-    expect(x.apuntes).toEqual([{ peorCaso: 1_500_000, estado: "confirmada", costo: 10_000 }]);
+    expect(x.apuntes).toEqual([{ peorCaso: 1_500_000, clase: "menciones", estado: "confirmada", costo: 10_000 }]);
     expect(x.peticiones[0]?.url.search).toBe("?max_results=100");
   });
 
@@ -75,7 +76,7 @@ describe("leerConGasto: gasto", () => {
     const x = crearXSimulado([bien]);
     const gasto = crearContador();
     const lector: Lector = { token: new Secreto("a b"), contador: gasto.contador, dependencias: dependencias(x.fetch).d };
-    const peticion = { ruta: "/2/users/me", consulta: new URLSearchParams(), peorCasoMicroUsd: 1 } as const;
+    const peticion = { ruta: "/2/users/me", consulta: new URLSearchParams(), peorCasoMicroUsd: 1, clase: "menciones" } as const;
     await expect(leerConGasto(lector, { ...peticion, costoMicroUsd: () => 1 })).rejects.toThrow(errores.ErrorXConfiguracion);
     expect([gasto.resumen(), x.peticiones]).toEqual([["liberada"], []]);
   });

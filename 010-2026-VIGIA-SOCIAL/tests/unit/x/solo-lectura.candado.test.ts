@@ -243,11 +243,11 @@ describe("candado de solo lectura en marcha", () => {
       ...Array.from({ length: 4 }, () => hoja(["1"])),
     ], { cuentaPropia: { id: "200" } });
     await lecturas.quienEntro(x.lector);
-    await lecturas.leerPerfilDe(x.lector, "200");
+    await lecturas.leerPerfilDe(x.lector, "200", "propio");
     await recoger(lecturas.publicacionesPropias(x.lector, "200"));
     await recoger(lecturas.menciones(x.lector, "200"));
-    await recoger(lecturas.conversacion(x.lector, "90", "reciente"));
-    await recoger(lecturas.conversacion(x.lector, "90", "completa"));
+    await recoger(lecturas.conversacion(x.lector, "90", "reciente", "menciones"));
+    await recoger(lecturas.conversacion(x.lector, "90", "completa", "menciones"));
 
     expect(x.rechazadas).toEqual([]);
     expect(x.peticiones.map((p) => `${p.metodo} ${p.url.origin}${p.url.pathname}`)).toEqual(

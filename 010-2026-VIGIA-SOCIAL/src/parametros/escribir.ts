@@ -24,6 +24,9 @@ export async function escribirParametro(tx: Transaccion, cambio: Cambio): Promis
   exigirUuid(clienteId, "cliente");
   exigirUuid(autorId, "autor");
   const definicion = definicionDe(clave);
+  if (definicion.soloEntorno) {
+    throw new Error(`El parámetro «${clave}» solo se fija por la variable de entorno ${definicion.variable}.`);
+  }
   let valor: number | string;
   try {
     valor = definicion.validar(cambio.valor);
