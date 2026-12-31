@@ -122,3 +122,45 @@ describe("cabecera y área que se desplaza", () => {
     expect(valor(".titulo", "max-width")).toBeUndefined();
   });
 });
+
+describe("texto de terceros y fondos opacos", () => {
+  test.each([".frase", ".pregunta", ".opcion"])("%s aísla la dirección de su texto", (selector) => {
+    expect(valor(selector, "unicode-bidi")).toBe("isolate");
+  });
+
+  test("el panel tiene fondo opaco y su sombra del mismo color", () => {
+    expect(valor(".panel", "background")).toBe("#09090d");
+    expect(valor(".panel", "box-shadow")).toBe("0 0 1rem 0.5rem #09090d");
+  });
+
+  test("el botón de pausa tiene fondo opaco: el ícono no queda sobre los puntos", () => {
+    const ruta = fileURLToPath(new URL("../../../../src/pantallas/esfera/boton-pausa.module.css", import.meta.url));
+    const boton = /\.boton\s*\{([^}]*)\}/.exec(readFileSync(ruta, "utf8"))?.[1];
+
+    expect(boton).toMatch(/\sbackground: #09090d;/);
+  });
+});
+
+describe("contraste del ícono de pausa (lo mínimo para un control es 3:1)", () => {
+  const css = readFileSync(fileURLToPath(new URL("../../../../src/pantallas/esfera/boton-pausa.module.css", import.meta.url)), "utf8");
+  const boton = /\.boton\s*\{([^}]*)\}/.exec(css)![1]!;
+  const icono = /\scolor: (#[0-9a-f]{8});/.exec(boton)![1]!;
+  const fondo = /\sbackground: ([^;]+);/.exec(boton)![1]!;
+  /** El punto más claro de la esfera en alerta. */
+  const PUNTO_CLARO = "#ffd696";
+
+  test("sobre el fondo del botón pasa con holgura, con o sin puntos detrás de la pantalla", () => {
+    expect(fondo).toBe("#09090d");
+    expect(contraste(icono, fondo)).toBeCloseTo(8.66, 1);
+  });
+
+  test("sin fondo propio, sobre un punto claro de la alerta no llegaría", () => {
+    expect(contraste(icono, PUNTO_CLARO)).toBeLessThan(3);
+  });
+});
+
+test("con «reducir movimiento» tampoco hay transiciones", () => {
+  const reducido = /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.pantalla \*\s*\{([^}]*)\}/.exec(CSS)?.[1];
+
+  expect(reducido).toMatch(/transition: none !important;/);
+});

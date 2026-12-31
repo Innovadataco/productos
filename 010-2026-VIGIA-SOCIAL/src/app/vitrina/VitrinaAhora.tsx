@@ -23,7 +23,11 @@ function useSimulacion(inicial: NombreEscenario) {
   useEffect(() => () => clearTimeout(pendiente.current), []);
 
   useEffect(() => {
-    const llegar = () => setEstado({ tipo: "listo", datos: DATOS_ALERTA });
+    const llegar = () => {
+      // Lo que estuviera por contestarse no debe pisar la alerta.
+      clearTimeout(pendiente.current);
+      setEstado({ tipo: "listo", datos: DATOS_ALERTA });
+    };
     window.addEventListener(EVENTO_LLEGA_ALERTA, llegar);
     return () => window.removeEventListener(EVENTO_LLEGA_ALERTA, llegar);
   }, []);

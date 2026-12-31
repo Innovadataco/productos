@@ -163,7 +163,7 @@ describe("anuncio para el lector de pantalla", () => {
       expect.stringContaining("En alerta. Subieron las críticas"),
       "En alerta. Estoy revisando su pregunta.",
       "En alerta. Ya revisé.",
-      "En alerta. No pude responder su pregunta.",
+      expect.stringMatching(/^En alerta\. Subieron las críticas.*hoy\. No pude responder su pregunta\.$/),
     ]);
   });
 
@@ -188,6 +188,7 @@ describe("el lector solo oye lo que cambia", () => {
   const falloAlActualizar: EstadoAhora = { tipo: "error", operacion: "cargar", datos: DATOS_ALERTA };
   const MENSAJE = `En alerta. ${DATOS_ALERTA.mensaje.texto}`;
   const FALLO = "En alerta. No pude actualizar la información.";
+  const ACTUALIZANDO = "En alerta. Estoy actualizando la información.";
   /** Muestra cada estado y devuelve lo que la región fue diciendo: solo cuenta cuando su texto cambia. */
   const oido = (...estados: readonly EstadoAhora[]) => {
     const dicho: string[] = [];
@@ -240,7 +241,48 @@ describe("el lector solo oye lo que cambia", () => {
     tocar("Intentar otra vez");
     expect(region()).toBe("");
 
-    expect(oido(actualizando, structuredClone(falloAlActualizar))).toEqual([FALLO]);
+    expect(oido(actualizando, structuredClone(falloAlActualizar))).toEqual([ACTUALIZANDO, FALLO]);
+  });
+
+  test("el reintento pedido se anuncia, y el mismo mensaje al terminar también", () => {
+    mostrar(alerta);
+    mostrar(falloAlActualizar);
+    tocar("Intentar otra vez");
+
+    expect(oido(actualizando, structuredClone(actualizando), alerta)).toEqual([ACTUALIZANDO, MENSAJE]);
+  });
+
+  test("tras un reintento pedido, la siguiente actualización de fondo vuelve a ser silenciosa", () => {
+    mostrar(alerta);
+    mostrar(falloAlActualizar);
+    tocar("Intentar otra vez");
+    oido(actualizando, alerta);
+
+    expect(oido(actualizando, structuredClone(alerta))).toEqual([]);
+  });
+
+  const conFrase = (texto: string) => ({ ...DATOS_ALERTA, mensaje: { ...DATOS_ALERTA.mensaje, id: texto, texto } });
+  const NUEVA = "Ya son 30 menciones.";
+
+  test.each<[string, (datos: typeof DATOS_ALERTA) => EstadoAhora, string]>([
+    ["pensando", (datos) => ({ tipo: "pensando", pregunta, datos }), "Estoy revisando su pregunta."],
+    ["el fallo de la pregunta", (datos) => ({ tipo: "error", operacion: "preguntar", pregunta, datos }), "No pude responder su pregunta."],
+    ["el fallo al actualizar", (datos) => ({ tipo: "error", operacion: "cargar", datos }), "No pude actualizar la información."],
+  ])("con %s, un mensaje nuevo se oye con su nivel, su frase y el aviso, una sola vez", (_nombre, estado, aviso) => {
+    mostrar(alerta);
+    mostrar(estado(DATOS_ALERTA));
+
+    const dicho = oido(estado(conFrase(NUEVA)), structuredClone(estado(conFrase(NUEVA))));
+
+    expect(dicho).toEqual([`En alerta. Ya son 30 menciones. ${aviso}`]);
+  });
+
+  test("una frase sin punto final no se pega con el aviso", () => {
+    mostrar(alerta);
+
+    expect(oido({ tipo: "pensando", pregunta, datos: conFrase("Sin punto") })).toEqual([
+      "En alerta. Sin punto. Estoy revisando su pregunta.",
+    ]);
   });
 
   test("pensar y el fallo de la pregunta se anuncian", () => {
@@ -344,6 +386,32 @@ describe("doble toque, con un padre que tarda en cambiar el estado", () => {
     tocar("¿Qué puedo decir?");
 
     expect(veces()).toBe(2);
+  });
+});
+
+describe("si la acción lanza en el acto", () => {
+  test.each([
+    ["una opción", "alerta", () => tocar("¿Qué puedo decir?"), acciones.onPreguntar],
+    ["«Intentar otra vez»", "error-pregunta", () => tocar("Intentar otra vez"), acciones.onReintentar],
+    ["«Enviar»", "alerta", () => (escribir("¿Sigue?"), tocar("Enviar")), acciones.onPreguntar],
+  ] as const)("con %s suelta el candado y el error sigue saliendo", (_nombre, desde, hacer, accion) => {
+    const errores: unknown[] = [];
+    const anotar = (evento: ErrorEvent) => {
+      evento.preventDefault();
+      errores.push(evento.error);
+    };
+    window.addEventListener("error", anotar);
+    accion.mockImplementationOnce(() => {
+      throw new Error("sin conexión inventada");
+    });
+    mostrar(ESCENARIOS[desde]);
+
+    hacer();
+    hacer();
+    window.removeEventListener("error", anotar);
+
+    expect(accion).toHaveBeenCalledTimes(2);
+    expect(errores).toEqual([new Error("sin conexión inventada")]);
   });
 });
 

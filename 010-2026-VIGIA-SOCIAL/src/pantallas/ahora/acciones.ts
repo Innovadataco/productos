@@ -3,7 +3,10 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { EstadoAhora, OpcionAgente, PropsPantallaAhora } from "../contrato/ahora";
 import { normalizarPregunta } from "./pregunta";
 
-/** Deja pasar una sola llamada por estado, aunque el padre tarde en cambiarlo. Dice si la dejó pasar. */
+/**
+ * Deja pasar una sola llamada por estado, aunque el padre tarde en cambiarlo. Dice si la dejó pasar. Si la llamada
+ * lanza en el acto, no habrá estado nuevo: se suelta y el error sigue su camino.
+ */
 function useUnaPorEstado(estado: EstadoAhora) {
   const tomado = useRef(false);
   useEffect(() => {
@@ -13,7 +16,12 @@ function useUnaPorEstado(estado: EstadoAhora) {
   return (llamar: () => void): boolean => {
     if (tomado.current) return false;
     tomado.current = true;
-    llamar();
+    try {
+      llamar();
+    } catch (error) {
+      tomado.current = false;
+      throw error;
+    }
     return true;
   };
 }

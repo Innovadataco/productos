@@ -69,7 +69,10 @@ export type EstadoAhora =
  * - `estado` se guarda (estado de React o `useMemo`): no se crea un objeto nuevo en cada pintada.
  * - Tras `onPreguntar` u `onReintentar` llega SIEMPRE otro objeto, también si falla igual. La pantalla no vuelve a
  *   llamarlas hasta recibirlo, y lo reconoce por identidad, no por contenido.
- * - Se puede preguntar mientras se actualiza: una recarga que termina después no debe pisar el «pensando» de esa pregunta.
+ * - `pensando` se pone en el mismo evento de `onPreguntar`, sin esperar al servidor.
+ * - Se puede preguntar mientras se actualiza: una recarga de fondo no pisa ni el `pensando` ni el `error` de una pregunta.
+ * - Tras reintentar se pasa siempre por un estado intermedio (`cargando` o `pensando`), aunque vuelva a fallar.
+ * - El servidor repite la limpieza de la pregunta (ahora/pregunta.ts) y limpia igual el texto del agente.
  */
 export interface AccionesAhora {
   readonly onPreguntar: (pregunta: PreguntaAhora) => void;

@@ -109,6 +109,17 @@ describe("vitrina de «Ahora»", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  test("si llega la alerta mientras piensa, la respuesta pendiente se cancela y no la pisa", () => {
+    abrir("calma");
+    tocar("¿Qué dicen de la feria?");
+
+    act(() => void window.dispatchEvent(new Event("vitrina:llega-alerta")));
+    esperar();
+
+    expect(dice()).toContain("En alerta");
+    expect(dice()).not.toContain("Respuesta de muestra");
+  });
+
   test("al desmontar cancela la respuesta pendiente", () => {
     abrir("alerta");
     const pedir = vi.spyOn(globalThis, "setTimeout");

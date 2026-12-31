@@ -105,7 +105,9 @@
   text-transform: uppercase;
 }
 
+/* La frase, la pregunta y la opción son texto de terceros: su dirección de escritura no sale de ellas. */
 .frase {
+  unicode-bidi: isolate;
   margin: 0;
   animation: entrada 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   font-size: clamp(1.5rem, 1rem + 2.6vw, 1.9375rem);
@@ -131,6 +133,7 @@
 }
 
 .pregunta {
+  unicode-bidi: isolate;
   margin: 0;
   opacity: 0.85;
 }
@@ -170,6 +173,7 @@
 }
 
 .opcion {
+  unicode-bidi: isolate;
   width: 100%;
   text-align: start;
 }

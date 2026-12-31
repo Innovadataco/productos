@@ -491,6 +491,70 @@ test("pausada, una alerta que llega cambia el color de la esfera, y la pausa sig
   await expect(pausa(page)).toHaveAccessibleName("Reanudar animación");
 });
 
+/** Con VIGIA_CAPTURAS (una carpeta) deja ahí la imagen de lo que se comprueba. */
+const CAPTURAS = process.env.VIGIA_CAPTURAS;
+
+test("pensando con datos en alerta, la esfera sale en color de alerta, también en pausa", async ({ page }) => {
+  await page.setViewportSize(CELULAR);
+  await abrir(page, "pensando");
+
+  await expect(vivo(page)).toContainText("En alerta");
+  await expect.poll(async () => (await tono(page)).rojo - (await tono(page)).azul).toBeGreaterThan(0);
+  if (CAPTURAS) {
+    // La esfera termina de armarse y el texto de entrar.
+    await page.waitForTimeout(2500);
+    await page.addStyleTag({ content: SIN_AVISO_DE_DESARROLLO });
+    await page.screenshot({ path: `${CAPTURAS}/pensando-alerta-375x812.png` });
+  }
+  await pausa(page).click();
+  const quieta = await tono(page);
+  expect(quieta.rojo).toBeGreaterThan(quieta.azul);
+});
+
+/** Contraste, en los píxeles, entre el centro del ícono y el fondo del botón a su izquierda. */
+async function contrasteDelIcono(page: Page) {
+  const imagen = (await pausa(page).screenshot()).toString("base64");
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const mapa = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const lienzo = new OffscreenCanvas(mapa.width, mapa.height).getContext("2d")!;
+    lienzo.drawImage(mapa, 0, 0);
+    const luz = (x: number) => {
+      const [r, g, b] = [...lienzo.getImageData(x, 22, 1, 1).data].map((c) =>
+        c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4,
+      );
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const [claro, oscuro] = [luz(22), luz(8)].sort((a, b) => b - a);
+    return (claro! + 0.05) / (oscuro! + 0.05);
+  }, imagen);
+}
+
+test("el ícono de pausa se lee igual sobre el fondo liso y con puntos claros de la alerta detrás", async ({ page }) => {
+  await abrir(page, "alerta");
+  await page.addStyleTag({ content: SIN_AVISO_DE_DESARROLLO });
+  await pausa(page).click();
+  await page.mouse.move(0, 400);
+  await page.locator("main canvas").evaluate((e) => ((e as HTMLElement).style.visibility = "hidden"));
+  const liso = await contrasteDelIcono(page);
+  // Lo peor que puede pasar detrás: todo del color del punto más claro. En pausa nada lo vuelve a pintar.
+  await page.locator("main canvas").evaluate((e) => {
+    const lienzo = e as HTMLCanvasElement;
+    lienzo.style.visibility = "";
+    const contexto = lienzo.getContext("2d")!;
+    contexto.globalAlpha = 1;
+    contexto.fillStyle = "#ffd696";
+    contexto.fillRect(0, 0, lienzo.width, lienzo.height);
+  });
+
+  const conPuntos = await contrasteDelIcono(page);
+
+  test.info().annotations.push({ type: "contraste", description: `liso ${liso.toFixed(2)}, puntos ${conPuntos.toFixed(2)}` });
+  console.log(`Contraste del ícono de pausa: liso ${liso.toFixed(2)}:1, con puntos claros detrás ${conPuntos.toFixed(2)}:1`);
+  expect(liso).toBeGreaterThanOrEqual(3);
+  expect(conPuntos).toBeCloseTo(liso, 1);
+});
+
 test("la pausa no se guarda en el navegador: al recargar, la esfera vuelve a moverse", async ({ page }) => {
   await abrir(page, "calma");
   await pausa(page).click();

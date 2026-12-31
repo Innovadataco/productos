@@ -37,6 +37,52 @@ describe("normalizarPregunta", () => {
   });
 });
 
+describe("caracteres que no se ven", () => {
+  test("los de control se cambian por un espacio", () => {
+    expect(normalizarPregunta("uno\u0000dos\u0007tres\ncuatro\u007Fcinco\u0085seis")).toBe("uno dos tres cuatro cinco seis");
+    expect(normalizarPregunta("\u0001\u0002")).toBeNull();
+  });
+
+  test.each([
+    "\u061C",
+    "\u200E",
+    "\u200F",
+    "\u202A",
+    "\u202B",
+    "\u202C",
+    "\u202D",
+    "\u202E",
+    "\u2066",
+    "\u2067",
+    "\u2068",
+    "\u2069",
+  ])("se quita el bidireccional %j", (marca) => {
+    expect(normalizarPregunta(`${marca}¿Qué ${marca}pasó?${marca}`)).toBe("¿Qué pasó?");
+  });
+
+  test("se limpia antes de recortar: no gastan sitio", () => {
+    expect(normalizarPregunta(`${"\u202E".repeat(10)}${"a".repeat(300)}`)).toBe("a".repeat(300));
+  });
+
+  test.each(["\u200B", "\u200B\u200C\u200D\u2060", " \u200B \uFEFF\u00AD ", "\uFE0F\u3164"])(
+    "sin nada visible (%j) no es una pregunta",
+    (texto) => {
+      expect(normalizarPregunta(texto)).toBeNull();
+    },
+  );
+
+  test("si lo visible queda después del tope, tampoco", () => {
+    expect(normalizarPregunta(`${"\u200B".repeat(300)}a`)).toBeNull();
+  });
+
+  test("no rompe los emojis unidos con U+200D", () => {
+    const familia = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+
+    expect(normalizarPregunta(familia)).toBe(familia);
+    expect(normalizarPregunta("\u2764\uFE0F")).toBe("\u2764\uFE0F");
+  });
+});
+
 describe("campo de pregunta", () => {
   test("tiene etiqueta, tope de 300 y botón «Enviar» dentro de un formulario", () => {
     const html = pintar(ESCENARIOS.calma);

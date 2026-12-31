@@ -172,6 +172,10 @@ test.each(["pensando", "error-pregunta"] as const)("en %s la alerta sigue escrit
   expect(bloque).toContain(nombre === "pensando" ? "Estoy revisando su pregunta." : "No pude responder su pregunta.");
 });
 
+test.each(NOMBRES_ESCENARIO)("«%s» no lleva estilos en línea", (nombre) => {
+  expect(pintar(ESCENARIOS[nombre])).not.toMatch(/\sstyle=/);
+});
+
 test("cargando no muestra citas ni cuentas", () => {
   expect(pintar(ESCENARIOS.cargando)).not.toMatch(/[«»@]/);
 });

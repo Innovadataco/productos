@@ -1,7 +1,8 @@
 /**
  * Candado de src/pantallas/ (todas sus subcarpetas). Se revisa el código sin comentarios, y cada regla tiene un caso
  * inventado que la viola:
- * - la red, el almacenamiento del navegador, el HTML interpretado, iframes y objetos, otras ventanas y asignar `.src`;
+ * - la red, el almacenamiento del navegador, el HTML interpretado, iframes y objetos, otras ventanas, cambiar la
+ *   dirección (historial o `location`) y asignar `.src`;
  * - importaciones: solo `react` y rutas relativas que no salgan de src/pantallas; en CSS, nada de fuera;
  * - límites de X: ofrecer investigar a una persona; llamar spam, automatizada, bot, coordinada, sospechosa o falsa a una
  *   cuenta; y puntajes;
@@ -43,6 +44,10 @@ const REGLAS: readonly Regla[] = [
   [/<iframe\b|["']iframe["']/i, "usa un iframe"],
   [/<object\b|createElement\(\s*["']object["']/i, "usa un objeto incrustado"],
   [/\bwindow\.open\s*\(/, "abre otra ventana"],
+  [
+    /\bhistory\s*\.\s*(?:pushState|replaceState)\b|\blocation(?:\s*\.\s*(?:href|hash|search|pathname))?\s*=(?!=)|\blocation\s*\.\s*(?:assign|replace)\s*\(/,
+    "cambia la dirección",
+  ],
   [/\.src\s*=(?!=)/, "carga una dirección asignada"],
   [/@import\b|url\(\s*["']?(?:https?:)?\/\//i, "carga algo de fuera"],
   [
@@ -174,6 +179,13 @@ describe("candado de las pantallas", () => {
     ["x.ts", 'caches.open("v");', /guarda en el navegador/],
     ["x.ts", 'cookieStore.set("a", "b");', /guarda en el navegador/],
     ["x.ts", 'window.open(url);', /abre otra ventana/],
+    ["x.ts", 'history.pushState({}, "", "/otra");', /cambia la dirección/],
+    ["x.ts", 'window.history.replaceState(null, "", url);', /cambia la dirección/],
+    ["x.ts", 'window.location = url;', /cambia la dirección/],
+    ["x.ts", 'location.href = url;', /cambia la dirección/],
+    ["x.ts", 'document.location.hash = "#otra";', /cambia la dirección/],
+    ["x.ts", 'location.assign(url);', /cambia la dirección/],
+    ["x.ts", 'window.location.replace(url);', /cambia la dirección/],
     ["x.ts", 'document.write(texto);', /interpreta HTML/],
     ["x.ts", 'nodo.setHTMLUnsafe(texto);', /interpreta HTML/],
     ["x.ts", 'imagen.src = url;', /carga una dirección asignada/],
@@ -218,6 +230,7 @@ describe("candado de las pantallas", () => {
     ["x.ts", 'export const esObjeto = (v: unknown) => typeof v === "object";'],
     ["x.ts", "export const igual = (a: { src: string }, b: string) => a.src === b;"],
     ["x.tsx", 'export const X = () => <a href="#ayuda">Ayuda</a>;'],
+    ["x.ts", "export const aqui = () => location.href === inicio || location.hash !== \"\";"],
   ])("deja pasar %s: %s", (nombre, texto) => {
     expect(problemas([{ ruta: `${CARPETA}/ahora/${nombre}`, texto }])).toEqual([]);
   });
