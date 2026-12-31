@@ -176,7 +176,7 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 
 ## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**, salvo las claves que la base solo aprieta (ver «Gasto de X»). El que manda se valida; si no vale, hay error, no se pasa al siguiente.
-- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas` y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. El agente usa hoy `zona_horaria` y `retencion_clasificacion_dias`, al borrar.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas` y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. El agente usa `zona_horaria` y `retencion_clasificacion_dias` al borrar, `intervalo_lectura_min`, `retencion_texto_horas` y los del gasto al leer, y `temas` al clasificar.
 - `temas` no tiene omisión: sin cargarlos en la base, vale `null` y no se clasifica. Son de cada cliente: con `VIGIA_TEMAS` puesta, el cliente que no los tenga cargados da error, en vez de recibir los de otro.
 - **La web no escribe `temas`, `alerta_autores`, `alerta_ventana_min`, `retencion_clasificacion_dias` ni `retencion_texto_horas`** (política restrictiva de la 0051): con ellos se podría apagar la alerta sin que se note. Menos `temas`, se fijan hoy solo con su variable, para todos los clientes.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
@@ -265,7 +265,7 @@ npm run db:preparar
 - **Producción (fase F):** `node scripts/preparar-base.mjs` directamente, **nunca** `npm run db:preparar` (pone la señal de desarrollo), con `VIGIA_URL_PREPARAR`, las cuatro claves del gestor de secretos y sin `VIGIA_ENTORNO`. El usuario de arranque en producción **no** es `vigia_dev` (ni `vigia_ci`): son los nombres que el script toma por servidor desechable. «Local» se decide por el host de la URL (un túnel o el propio servidor también son `localhost`): por eso hace falta además la señal.
 
 ## Lectura de X
-El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo llama el ciclo de leer, apagado hasta que haya conexión con X.
+El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Lo llama el ciclo de leer (ver «Los ciclos del agente»).
 
 **Para quien opera:**
 - El tope de gasto es **por cliente, no por app de X**: dos clientes sobre la misma app gastan cada uno hasta el suyo.
@@ -307,7 +307,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
 
 - **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
-- **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Un fallo antes de llamar a X se reintenta al minuto.
+- **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Si no se pudo preparar la lectura, o el turno estaba ocupado o se perdió, se reintenta al minuto; sin permiso, en el siguiente intervalo.
 - **El plazo manda sobre el conteo:** lo vencido se encola, se borra y se corta en una sola transacción; si contar falla, se borra igual y se anota.
 - **Un paso de borrar que falla** se anota y los demás siguen. Con la zona dañada se usa la de omisión; si no se pueden leer los días de retención, esa vuelta no se pasa nada a totales, porque borra el detalle sin vuelta atrás.
 - **Sin nombres cargados, sin temas o con los nombres de otra cuenta** no se clasifica a ese cliente; tampoco si un tema nombra a la persona. Si cambian con una llamada en curso, el resultado se descarta.
@@ -409,7 +409,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - **Dos agentes vivos a la vez pueden pagar dos veces una lectura:** la agenda es de cada proceso y la marca se mira antes de tomar el turno. Se resuelve antes del segundo cliente.
 - **Una lectura que no atienda la señal deja a ese cliente sin leer** hasta que acabe o se reinicie el agente; los demás siguen.
 - **Una zona horaria que Node acepte y PostgreSQL no** pasa la validación y haría fallar lo que la base calcula con ella: cortar lo vencido y pasar a totales (lo vencido se borra igual, sin contarse).
-- **Los controles y separadores Unicode se quitan del texto:** si separaban dos palabras, quedan pegadas, y un nombre de una sola palabra en minúsculas puede no reconocerse.
+- **Los controles y separadores Unicode se quitan del texto:** si separaban dos palabras, quedan pegadas, y un nombre de una sola palabra en minúsculas puede no reconocerse. U+2800 y U+FFFC quedan como un espacio: partir un nombre con ellos es como escribirlo con un espacio en medio, y no se reconoce.
 - **Un tema que coincide con un alias que es palabra corriente** («Luz») detiene la clasificación de ese cliente hasta corregir la lista.
 - **Las 72 h dependen de que el agente esté corriendo:** con él apagado no se borra nada, aunque la web deja de ver lo vencido al instante.
 - **Una retención de 720 h no deja holgura de reloj:** si el del agente va adelantado respecto de la base, las menciones no entran. Con 72 h sobra.
