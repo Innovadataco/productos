@@ -1,8 +1,8 @@
 /** El nivel lo decide el código con cuentas distintas, nunca con mensajes (contrato §2, regla 1). */
 import type { LecturaAhora, NivelAhora } from "@/pantallas/contrato/ahora";
 import type { Autores, Resumen } from "./resumen";
+import { lecturaVigente, minutosSinLeer } from "./vigencia";
 
-const MINUTO_MS = 60_000;
 /** Lo más que dura una alerta sin lecturas nuevas, aunque la ventana del cliente sea más larga (contrato). */
 const SIN_LEER_MAXIMO_MIN = 60;
 
@@ -16,14 +16,14 @@ function decidir(r: Resumen, conteo: Autores, { umbral, lectura }: Regla): Nivel
   const { autoresEnContra: a, autoresEnContraOPendientes: ap } = conteo;
   if (lectura.tipo === "primera_lectura") return null;
   if (a >= umbral) return "alerta";
-  return lectura.tipo === "al_dia" && r.configurado && ap !== null && ap < umbral ? "calma" : null;
+  const alDia = lecturaVigente(r, lectura).tipo === "al_dia";
+  return alDia && r.configurado && ap !== null && ap < umbral ? "calma" : null;
 }
 
-/** Sin estar al día, lo leído solo sostiene la alerta mientras la última lectura caiga dentro de la ventana y no pase de una hora. */
+/** Lo leído solo sostiene la alerta mientras la última lectura caiga dentro de la ventana y no pase de una hora. */
 function yaNoSostiene(r: Resumen, lectura: LecturaAhora): boolean {
-  if (lectura.tipo === "al_dia" || lectura.tipo === "primera_lectura") return false;
-  if (!lectura.ultima) return true;
-  return r.ahora.getTime() - Date.parse(lectura.ultima.iso) > Math.min(r.ventanaMin, SIN_LEER_MAXIMO_MIN) * MINUTO_MS;
+  const minutos = minutosSinLeer(r, lectura);
+  return minutos === null || minutos > Math.min(r.ventanaMin, SIN_LEER_MAXIMO_MIN);
 }
 
 export function nivelDe(r: Resumen, regla: Regla): NivelAhora | null {

@@ -61,6 +61,20 @@ describe("nivel", () => {
     expect(de({ ...cambios, ahora: hora(seApaga) }, enPausa(hora("14:25")))).toBeNull();
   });
 
+  test("aunque diga «al día», con la última lectura de hace más de 30 minutos no es calma", () => {
+    const con = (ultima: string) => alDia(hora(ultima));
+    expect(de({ ventana: autores(0) }, con("14:51"))).toBe("calma");
+    expect(de({ ventana: autores(0) }, con("14:50"))).toBeNull();
+    const t = tramo(hora("9:00"));
+    expect(nivelDeTramo(resumen(), t, { umbral: UMBRAL, lectura: con("14:51") })).toBe("calma");
+    expect(nivelDeTramo(resumen(), t, { umbral: UMBRAL, lectura: con("14:50") })).toBeNull();
+  });
+
+  test("y con más de 60, la alerta se apaga", () => {
+    expect(de({ ventana: autores(17) }, alDia(hora("14:21")))).toBe("alerta");
+    expect(de({ ventana: autores(17) }, alDia(hora("14:20")))).toBeNull();
+  });
+
   test("fuera de «al día» nunca es calma, en ninguna combinación", () => {
     const lecturas = [
       ...FUERA_DE_AL_DIA.map(([, lectura]) => lectura),
