@@ -16,25 +16,34 @@ const rechazo = { clase: "sin_gasto" } as const;
 function guardarDosVeces(fabrica: FabricaAlmacenDeConexion) {
   const m = usarEscenario(fabrica);
 
-  test("el canje ya guardado con el mismo sobre es éxito; con otro, no", async () => {
+  test("el canje ya guardado se repite por id: true sin escribir", async () => {
     const id = await m().identificando(1);
-    expect(await m().wa.guardarCanje(id, permiso("p1"))).toBe(true);
-    expect(await m().wa.guardarCanje(id, permiso("otro"))).toBe(false);
+    expect(await m().wa.guardarCanje(id, permiso("otro"))).toBe(true);
+    expect((await m().fila()).permisoSobre).toEqual(sobre("p1"));
     await m().wa.pedirRetiro(id, "pedido");
     expect(await m().otraWeb().guardarCanje(id, permiso("p1"))).toBe(true);
     expect((await m().fila()).estado).toBe("por_retirar");
-    const { web, b } = m();
+    const { web, a, b } = m();
+    expect(await web(a.id, a.usuarios[1]).guardarCanje(id, permiso("p1"))).toBe(false);
     expect(await web(b.id, b.usuarios[0]).guardarCanje(id, permiso("p1"))).toBe(false);
   });
 
-  test("la renovación ya guardada con el mismo turno y sobre es éxito y no sube la versión", async () => {
+  test("cerrada ya no responde true", async () => {
+    const id = await m().identificando(1);
+    await m().wa.pedirRetiro(id, "pedido");
+    await m().ag.tomarRetiro(T(1));
+    await m().ag.terminarRetiro(T(1), "hecho");
+    expect(await m().wa.guardarCanje(id, permiso("p1"))).toBe(false);
+  });
+
+  test("la renovación ya guardada se repite por turno: no escribe ni sube la versión", async () => {
     await m().conectada(1);
     await tomar(m(), 1);
-    const nuevo = permiso("nuevo");
-    const primero = await m().ag.guardarRenovacion(T(1), nuevo);
-    expect(await m().otroAgente().guardarRenovacion(T(1), nuevo)).toEqual(primero);
-    expect((await m().fila()).tokenVersion).toBe(2);
-    expect(await m().ag.guardarRenovacion(T(2), nuevo)).toEqual({ estado: "turno_perdido" });
+    const primero = await m().ag.guardarRenovacion(T(1), permiso("nuevo"));
+    expect(await m().otroAgente().guardarRenovacion(T(1), permiso("otro"))).toEqual(primero);
+    expect(await m().fila()).toMatchObject({ tokenVersion: 2, permisoSobre: sobre("nuevo") });
+    expect(await m().ag.guardarRenovacion(T(2), permiso("nuevo"))).toEqual({ estado: "turno_perdido" });
+    expect(await m().agente(m().b.id).guardarRenovacion(T(1), permiso("nuevo"))).toEqual({ estado: "turno_perdido" });
   });
 
   test("repetida tras un reintento sigue diciendo que pudo sobrar", async () => {
@@ -129,7 +138,7 @@ function otroClienteYOtroTurno(fabrica: FabricaAlmacenDeConexion) {
     expect(await otro.tomarIdentificacion(T(2))).toBeNull();
     expect(await m().ag.tomarRetiro(T(3))).not.toBeNull();
     expect(await m().ag.tomarIdentificacion(T(4))).not.toBeNull();
-    await otro.terminarRetiro(T(3), true);
+    await otro.terminarRetiro(T(3), "hecho");
     await otro.terminarIdentificacion(T(4), "sin_saldo");
     expect((await m().volcar(m().a.id)).map((f) => f.estado)).toEqual(["por_retirar", "identificando"]);
   });
@@ -181,18 +190,23 @@ function otroClienteYOtroTurno(fabrica: FabricaAlmacenDeConexion) {
     m().avanzar(30 * DIA);
     await m().wa.pedirRetiro(id, "pedido");
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), false);
+    await m().ag.terminarRetiro(T(1), "no_confirmado");
     expect((await m().fila()).estado).toBe("por_retirar");
   });
 
-  test("solo cuenta como enviado el retiro que se anota, y solo con su turno", async () => {
+  test.each([
+    ["hecho", 1, "cerrada"],
+    ["no_confirmado", 1, "por_retirar"],
+    ["no_enviado", 0, "por_retirar"],
+  ] as const)("retiro «%s»: cuenta %i envíos", async (resultado, enviados, estado) => {
     await m().wa.pedirRetiro(await m().conectada(1), "pedido");
     await m().ag.tomarRetiro(T(1));
     expect(await m().fila()).toMatchObject({ intentos: 1, retirosEnviados: 0 });
-    expect(await m().ag.anotarEnvioDeRetiro(T(9))).toBe(false);
-    expect(await m().agente(m().b.id).anotarEnvioDeRetiro(T(1))).toBe(false);
-    expect(await m().ag.anotarEnvioDeRetiro(T(1))).toBe(true);
-    expect((await m().fila()).retirosEnviados).toBe(1);
+    await m().agente(m().b.id).terminarRetiro(T(1), resultado);
+    await m().ag.terminarRetiro(T(9), resultado);
+    expect((await m().fila()).retirosEnviados).toBe(0);
+    await m().ag.terminarRetiro(T(1), resultado);
+    expect(await m().fila()).toMatchObject({ estado, retirosEnviados: enviados });
   });
 }
 
@@ -257,7 +271,7 @@ function dudaEnX(fabrica: FabricaAlmacenDeConexion) {
     await m().wa.pedirRetiro(await m().conectada(1), "pedido");
     m().avanzar(A.abandonoRetiroMs);
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), false);
+    await m().ag.terminarRetiro(T(1), "no_confirmado");
     await m().identificando(2);
     expect(await m().wa.ultima()).toMatchObject({ estado: "identificando", revisarEnX: true });
     expect(m().ahora().getTime()).toBeGreaterThan(INICIO.getTime());

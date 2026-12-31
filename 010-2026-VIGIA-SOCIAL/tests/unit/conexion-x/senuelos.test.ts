@@ -21,7 +21,7 @@ function sinSenuelos(salidas: readonly unknown[], senuelos: readonly string[]) {
 }
 
 /** Recorre todo, con el almacén fallando donde se diga, y junta lo que sale. */
-async function recorrer(falla?: "guardarCanje" | "guardarRenovacion" | "guardarCuenta" | "anotarEnvioDeRetiro" | "terminarRetiro") {
+async function recorrer(falla?: "guardarCanje" | "guardarRenovacion" | "guardarCuenta" | "terminarRetiro") {
   const m = crearMundo();
   const salidas: unknown[] = [];
   const senuelos = [ACCESO, RENOVACION, CODIGO, TOKEN_SESION];
@@ -50,7 +50,7 @@ async function recorrer(falla?: "guardarCanje" | "guardarRenovacion" | "guardarC
 const verificador = (m: Mundo): string => m.oauth[0]?.cuerpo.get("code_verifier") ?? "senuelo-sin-verificador";
 
 describe("señuelos", () => {
-  test.each([undefined, "guardarCanje", "guardarRenovacion", "guardarCuenta", "anotarEnvioDeRetiro", "terminarRetiro"] as const)(
+  test.each([undefined, "guardarCanje", "guardarRenovacion", "guardarCuenta", "terminarRetiro"] as const)(
     "no salen (falla: %s)",
     async (falla) => {
       const { m, salidas, senuelos } = await recorrer(falla);

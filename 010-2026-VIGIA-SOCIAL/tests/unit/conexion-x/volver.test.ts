@@ -213,6 +213,30 @@ describe("algo falla después del canje: no queda nada vivo", () => {
     expect(m.lineas.join("")).toContain("ErrorVersionDeLlave");
   });
 
+  /** `fallos` veces lanza la comprobación que sigue al canje. */
+  const sesionConCortes = (m: Montaje, fallos: number) => {
+    let llamadas = 0;
+    const sigue = async () => {
+      if (llamadas++ > 0 && llamadas <= 1 + fallos) throw new TypeError("base");
+      return true;
+    };
+    return { ...m.sesion, sigue };
+  };
+
+  test("la sesión no se puede comprobar una vez: se reintenta y el permiso no se pierde", async () => {
+    const { m, retorno } = await listo({ guion: [canje] });
+    expect(await volver({ ...m.depsWeb(), sesion: sesionConCortes(m, 1) }, retorno())).toBeNull();
+    expect(m.enviados("revoke")).toEqual([]);
+    expect((await m.fila()).estado).toBe("identificando");
+  });
+
+  test("si nunca se puede comprobar ni mirar la fila, no se retira", async () => {
+    const { m, retorno } = await listo({ guion: [canje] });
+    const d = { ...m.depsWeb({ ...m.wa, ultima: roto }), sesion: sesionConCortes(m, 99) };
+    expect(await volver(d, retorno())).toBe("fallo");
+    expect(m.enviados("revoke")).toEqual([]);
+  });
+
   test("tampoco se puede cerrar la fila: el retiro ya se hizo y no lanza", async () => {
     const { m, retorno } = await listo({ guion: [canje, revocado, revocado] });
     const caida = { ...m.wa, guardarCanje: roto, cerrarCanje: roto };

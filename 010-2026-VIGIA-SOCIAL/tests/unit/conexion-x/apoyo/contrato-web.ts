@@ -124,7 +124,7 @@ function canje(fabrica: FabricaAlmacenDeConexion) {
       estado: "identificando", permisoSobre: sobre("p1"), llaveVersion: 1, permisos: PERMISOS,
       venceEn: m().despuesDe(A.identificarMs), intentos: 0, tokenVersion: 1,
     });
-    expect(await wa.guardarCanje(id, permiso("otro"))).toBe(false);
+    expect(await wa.guardarCanje(id, permiso("otro"))).toBe(true);
     expect((await m().fila()).permisoSobre).toEqual(sobre("p1"));
   });
 

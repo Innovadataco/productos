@@ -1,7 +1,7 @@
 /** La única cola de retiros: toma cada fila pendiente, la retira en X y anota cómo quedó. */
 import { retirar } from "@/x/oauth";
 import type { CredencialesX } from "@/x/transporte";
-import type { FilaConPermiso } from "./almacen";
+import type { FilaConPermiso, ResultadoDeRetiro } from "./almacen";
 import { abrirDeFila } from "./cifrar-permiso";
 import { ajustesOAuth, claseDe } from "./comun";
 import type { DepsAgente } from "./deps";
@@ -12,21 +12,19 @@ export const RETIROS_POR_RONDA = 10;
 
 interface Retiro {
   readonly app: CredencialesX;
-  readonly turno: string;
   readonly fila: FilaConPermiso;
 }
 
-async function retirarEnX(d: DepsAgente, { app, turno, fila }: Retiro): Promise<boolean> {
+async function retirarEnX(d: DepsAgente, { app, fila }: Retiro): Promise<ResultadoDeRetiro> {
   try {
     const tokens = abrirDeFila(d.cifrador, fila);
-    if (!(await d.almacen.anotarEnvioDeRetiro(turno))) return false;
     const r = await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX));
     const hecho = retiroHecho(r, fila.accesoVenceEn, d.x.ahora());
     if (!hecho) d.registro.warn("X no confirmó un retiro", { error: "no confirmado" });
-    return hecho;
+    return hecho ? "hecho" : "no_confirmado";
   } catch (error) {
     d.registro.warn("no se pudo retirar un permiso de X", { error: claseDe(error) });
-    return false;
+    return "no_enviado";
   }
 }
 
@@ -40,9 +38,9 @@ export async function retirarPendientes(d: DepsAgente, senal?: AbortSignal): Pro
     const turno = d.nuevoId();
     const fila = await d.almacen.tomarRetiro(turno);
     if (!fila) return;
-    const hecho = await retirarEnX(d, { app: d.app, turno, fila });
+    const resultado = await retirarEnX(d, { app: d.app, fila });
     try {
-      await d.almacen.terminarRetiro(turno, hecho);
+      await d.almacen.terminarRetiro(turno, resultado);
     } catch (error) {
       // El turno vence y se vuelve a retirar, que es seguro.
       d.registro.warn("no se pudo anotar un retiro", { error: claseDe(error) });

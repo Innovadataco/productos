@@ -67,7 +67,7 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
   const guardarCanje = async (id: string, p: PermisoCifrado) => {
     exigirPermisos(p);
     const ya = propia(id);
-    if (ya?.iniciadaPor === usuarioId && ya.permisoSobre?.ct === p.sobre.ct) return true;
+    if (ya?.iniciadaPor === usuarioId && ya.estado !== "canjeando" && ya.estado !== "cerrada") return true;
     const f = canjeDe(id);
     if (!f || vencida(f.venceEn, b.ahora())) return false;
     b.cambiar("web", f, {

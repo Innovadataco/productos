@@ -77,11 +77,8 @@ async function guardar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Prom
     d,
     ESPERAS_CANJE_MS,
     async () => {
-      const sigue = await d.sesion.sigue().catch((error: unknown) => {
-        anotar(d, "no se pudo comprobar la sesión", error);
-        return null;
-      });
-      if (sigue !== true) return sigue === false ? "sin_sesion" : "fallo";
+      // Si lanza es la base fallando: se reintenta como el guardado.
+      if (!(await d.sesion.sigue())) return "sin_sesion";
       return (await d.almacen.guardarCanje(id, permiso)) ? "guardado" : "fallo";
     },
     (error) => anotar(d, "no se pudo guardar el permiso de X", error),

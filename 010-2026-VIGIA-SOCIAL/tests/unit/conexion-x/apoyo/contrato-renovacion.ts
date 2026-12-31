@@ -54,7 +54,7 @@ function turno(fabrica: FabricaAlmacenDeConexion) {
       permisoSobre: sobre("nuevo"), accesoVenceEn: nuevo.accesoVenceEn, tokenVersion: 2,
       renovacionEnvios: 0, turnoId: null, permisoSobrante: false,
     });
-    expect(await m().ag.guardarRenovacion(T(1), permiso("otro"))).toEqual({ estado: "turno_perdido" });
+    expect(await m().ag.guardarRenovacion(T(2), permiso("otro"))).toEqual({ estado: "turno_perdido" });
     expect((await m().fila()).tokenVersion).toBe(2);
   });
 }
@@ -132,7 +132,7 @@ function reintento(fabrica: FabricaAlmacenDeConexion) {
     expect(await m().ag.guardarRenovacion(T(3), permiso("c"))).toEqual({ estado: "vigente", pudoSobrar: false });
     await m().wa.pedirRetiro((await m().fila()).id, "pedido");
     await m().ag.tomarRetiro(T(4));
-    await m().ag.terminarRetiro(T(4), true);
+    await m().ag.terminarRetiro(T(4), "hecho");
     expect(await m().fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
   });
 
@@ -217,7 +217,7 @@ function retiroDurante(fabrica: FabricaAlmacenDeConexion) {
   };
   const retirar = async () => {
     const tomada = await m().ag.tomarRetiro(T(8));
-    await m().ag.terminarRetiro(T(8), true);
+    await m().ag.terminarRetiro(T(8), "hecho");
     return tomada;
   };
 
@@ -255,7 +255,7 @@ function retiroDurante(fabrica: FabricaAlmacenDeConexion) {
     m().avanzar(A.turnoMs);
     expect(await m().ag.tomarRetiro(T(8))).not.toBeNull();
     expect(await m().ag.guardarRenovacion(T(1), permiso("tarde"))).toEqual({ estado: "turno_perdido" });
-    await m().ag.terminarRetiro(T(8), true);
+    await m().ag.terminarRetiro(T(8), "hecho");
     expect(await m().fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
   });
 }

@@ -64,7 +64,7 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
     },
     guardarRenovacion: async (turnoId, p) => {
       exigirPermisos(p);
-      const ya = h.filas().find((x) => x.turnoAplicado === turnoId && x.permisoSobre?.ct === p.sobre.ct);
+      const ya = h.filas().find((x) => x.turnoAplicado === turnoId);
       if (ya && (ya.estado === "vigente" || ya.estado === "por_retirar")) {
         return { estado: ya.estado, pudoSobrar: ya.permisoSobrante };
       }
@@ -165,7 +165,7 @@ function identificacion(b: BaseMemoria, clienteId: string, h: Ayudas): Identific
   };
 }
 
-type Retiro = Pick<AlmacenAgente, "tomarRetiro" | "anotarEnvioDeRetiro" | "terminarRetiro">;
+type Retiro = Pick<AlmacenAgente, "tomarRetiro" | "terminarRetiro">;
 
 function retiro(b: BaseMemoria, h: Ayudas): Retiro {
   return {
@@ -175,19 +175,15 @@ function retiro(b: BaseMemoria, h: Ayudas): Retiro {
       const intentos = f.intentos + 1;
       return h.tomar(f, turnoId, { intentos, proximoEn: h.despues(esperaDeRetiro(intentos, b.ajustes)) });
     },
-    anotarEnvioDeRetiro: async (turnoId) => {
-      const f = h.enTurno(turnoId);
-      if (!f || f.estado !== "por_retirar") return false;
-      b.cambiar("agente", f, { retirosEnviados: f.retirosEnviados + 1 });
-      return true;
-    },
-    terminarRetiro: async (turnoId, hecho) => {
-      const f = h.enTurno(turnoId);
-      if (!f || f.estado !== "por_retirar" || !f.motivo || !f.retiroPedidoEn) return;
+    terminarRetiro: async (turnoId, resultado) => {
+      const antes = h.enTurno(turnoId);
+      if (!antes || antes.estado !== "por_retirar" || !antes.motivo || !antes.retiroPedidoEn) return;
+      const enviados = antes.retirosEnviados + (resultado === "no_enviado" ? 0 : 1);
+      const f = b.cambiar("agente", antes, { retirosEnviados: enviados });
       const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
-      if (hecho) return b.cerrar("agente", f, f.motivo, duda);
-      const abandono = b.ahora().getTime() - f.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
-      if (abandono) return b.cerrar("agente", f, f.motivo, true);
+      if (resultado === "hecho") return b.cerrar("agente", f, antes.motivo, duda);
+      const abandono = b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
+      if (abandono) return b.cerrar("agente", f, antes.motivo, true);
       h.soltar(f);
     },
   };

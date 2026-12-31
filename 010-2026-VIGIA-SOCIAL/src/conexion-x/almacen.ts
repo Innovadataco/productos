@@ -80,8 +80,8 @@ export interface AlmacenWeb {
    */
   tomarIntento(huellas: Huellas, abrirCanje: boolean): Promise<IntentoTomado | "ocupada" | null>;
   /**
-   * Con el mismo id y el mismo sobre ya guardados responde `true`. `false`: consta que no quedó (venció o ya no
-   * está) y quien llama retira con lo que tiene en memoria.
+   * El intento es de un solo uso: si la fila de ese id ya pasó de `canjeando` y no está `cerrada`, responde `true`
+   * sin escribir. `false`: consta que no quedó (venció o ya no está) y quien llama retira con lo que tiene en memoria.
    */
   guardarCanje(id: string, permiso: PermisoCifrado): Promise<boolean>;
   cerrarCanje(id: string, cierre: Cierre): Promise<void>;
@@ -91,6 +91,9 @@ export interface AlmacenWeb {
   /** La más reciente, con el `revisarEnX` acumulado del cliente. */
   ultima(): Promise<FilaVisible | null>;
 }
+
+/** `no_enviado`: no se llegó a llamar a X. */
+export type ResultadoDeRetiro = "hecho" | "no_confirmado" | "no_enviado";
 
 export interface AlmacenAgente {
   /** `null` también si la renovación ya no tiene salida y toca cortar. */
@@ -102,8 +105,8 @@ export interface AlmacenAgente {
   tomarRenovacion(turno: string, id: string, version: number): Promise<FilaConPermiso | null>;
   /**
    * Si pidieron retirar mientras tanto, guarda los tokens nuevos y la fila sigue en `por_retirar`. Se ACEPTA con
-   * el turno vencido si nadie lo tomó: el permiso viejo ya se gastó y perder el nuevo es peor. Repetido con el
-   * mismo turno y el mismo sobre ya aplicados, responde lo mismo sin escribir. `turno_perdido`: consta que no
+   * el turno vencido si nadie lo tomó: el permiso viejo ya se gastó y perder el nuevo es peor. Repetido con un turno
+   * ya aplicado, responde lo mismo sin escribir. `turno_perdido`: consta que no
    * quedó.
    */
   guardarRenovacion(turno: string, permiso: PermisoCifrado): Promise<ResultadoRenovacion>;
@@ -119,9 +122,8 @@ export interface AlmacenAgente {
   /** Espera a que termine una renovación en curso: así se retiran los últimos tokens. */
   tomarRetiro(turno: string): Promise<FilaConPermiso | null>;
   /**
-   * Justo antes de enviar el retiro: es lo que la baja cuenta como intento de verdad. `false`: el turno ya no es
-   * suyo y no se envía.
+   * Se llama después de que X respondió o falló. `hecho` y `no_confirmado` cuentan como envío, que es lo que la
+   * baja toma por intento de verdad; si el proceso muere antes, no cuenta y se repite, que es seguro.
    */
-  anotarEnvioDeRetiro(turno: string): Promise<boolean>;
-  terminarRetiro(turno: string, hecho: boolean): Promise<void>;
+  terminarRetiro(turno: string, resultado: ResultadoDeRetiro): Promise<void>;
 }

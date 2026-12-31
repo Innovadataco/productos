@@ -131,7 +131,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
   test("hecho: cerrada, sin sobre ni cuenta, con el motivo que traía", async () => {
     await pedido();
     expect(await m().ag.tomarRetiro(T(1))).toMatchObject({ permisoSobre: sobre("p1"), intentos: 1 });
-    await m().ag.terminarRetiro(T(1), true);
+    await m().ag.terminarRetiro(T(1), "hecho");
     expect(await m().fila()).toMatchObject({
       estado: "cerrada", motivo: "pedido", permisoSobre: null, cuenta: null, revisarEnX: false,
     });
@@ -147,7 +147,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
     await pedido();
     for (const [n, espera] of [[1, A.esperaRetiroMinMs], [2, 2 * A.esperaRetiroMinMs]] as const) {
       expect(await m().ag.tomarRetiro(T(n))).toMatchObject({ intentos: n });
-      await m().ag.terminarRetiro(T(n), false);
+      await m().ag.terminarRetiro(T(n), "no_confirmado");
       m().avanzar(espera - 1);
       expect(await m().ag.tomarRetiro(T(50))).toBeNull();
       m().avanzar(1);
@@ -162,7 +162,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
     expect(await m().ag.tomarRetiro(T(2))).toBeNull();
     m().avanzar(1);
     expect(await m().ag.tomarRetiro(T(2))).not.toBeNull();
-    await m().ag.terminarRetiro(T(1), true);
+    await m().ag.terminarRetiro(T(1), "hecho");
     expect((await m().fila()).estado).toBe("por_retirar");
   });
 
@@ -173,7 +173,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
     await pedido();
     m().avanzar(ms);
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), false);
+    await m().ag.terminarRetiro(T(1), "no_confirmado");
     expect(await m().fila()).toMatchObject({ estado, revisarEnX });
   });
 }

@@ -153,13 +153,22 @@ describe("retirar", () => {
     expect(await m.fila()).toMatchObject({ intentos: 1, retirosEnviados: 0 });
   });
 
-  test("si el envío no se puede anotar, no se envía", async () => {
-    const m = montar();
+  test("con X caído cuenta como enviado", async () => {
+    const corte = { corte: "ECONNRESET" };
+    const m = montar({ guion: Array(6).fill(corte) });
     await pendiente(m);
-    const roto = () => Promise.reject(new TypeError(`fila ${ACCESO}`));
-    await retirarPendientes(m.depsAgente({ ...m.ag, anotarEnvioDeRetiro: roto }));
-    await retirarPendientes(m.depsAgente({ ...m.ag, anotarEnvioDeRetiro: async () => false }));
-    expect(m.simulado.peticiones).toEqual([]);
+    await retirarPendientes(m.depsAgente());
+    expect((await m.fila()).retirosEnviados).toBe(1);
+  });
+
+  test("si el proceso muere antes de anotar, no cuenta y se repite", async () => {
+    const m = montar({ guion: [revocado, revocado, revocado, revocado] });
+    await pendiente(m);
+    await retirarPendientes(m.depsAgente({ ...m.ag, terminarRetiro: () => Promise.reject(new TypeError("x")) }));
+    expect((await m.fila()).retirosEnviados).toBe(0);
+    m.avanzar(A.turnoMs);
+    await retirarPendientes(m.depsAgente());
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", retirosEnviados: 1 });
   });
 });
 
