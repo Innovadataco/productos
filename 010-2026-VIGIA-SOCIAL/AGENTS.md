@@ -16,7 +16,7 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | Comando | Qué hace |
 |---|---|
 | `npm ci` | Instala solo desde el lockfile |
-| `npm run dev` | Web en `127.0.0.1:${VIGIA_PUERTO:-5011}`. Necesita su base, salvo con la vitrina (ver «Arranque y rol») |
+| `npm run dev` | Web en `127.0.0.1:${VIGIA_PUERTO:-5011}`. Necesita su base (`DATABASE_URL` con `vs010_app`); sin base, `VIGIA_VITRINA=1 npm run dev` (ver «Arranque y rol») |
 | `npm run agente` | Arranca el agente; se detiene con Ctrl-C. Necesita su base |
 | `npm run typecheck` | `next typegen` y `tsc --noEmit` |
 | `npm run lint` | ESLint (react-hooks y jsx-a11y, como 008) |
