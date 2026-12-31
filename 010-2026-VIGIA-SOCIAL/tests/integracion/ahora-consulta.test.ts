@@ -310,6 +310,15 @@ describe("lo que ya no se puede saber", () => {
       expect((await cargado()).resumen.hoy.completo).toBe(false);
     });
 
+    test("lo propio no cuenta: se lee aparte", async () => {
+      await alasDe75();
+      await arranque.$executeRaw`
+        INSERT INTO publicacion (id, cliente_id, x_id, origen, tipo, creada_en, texto_sobre, llave_version)
+        VALUES (gen_random_uuid(), ${CLIENTE_A}::text::uuid, '998', 'propia', 'original',
+          ${hace(3).toISOString()}::text::timestamptz, '{}'::jsonb, 1)`;
+      expect(await parcial()).toBeNull();
+    });
+
     test("sin ninguna lectura terminada no hay con qué comparar", async () => {
       await quitarFuente();
       await ponerFuente(arranque, CLIENTE_A, null);
