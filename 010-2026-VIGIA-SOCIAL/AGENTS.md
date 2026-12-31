@@ -335,6 +335,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - `cliente:baja` consulta además las filas **cerradas con `revisar_en_x`**: si no, al repetirla diría `nada` con algo por revisar en X.
 - `x:cambiar-cuenta` y `x:borrar-lo-leido` toman los bloqueos en este orden: `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`.
 - Si la llave del cliente no abre, `abrirCifradorDePermiso` lanza y la cola no corre: quien la arma lo trata como `no_abre`.
+- La cola lee una fila a la vez, sin cargar todas, con una prueba de volumen. No necesita migración.
 - Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
 
 **Límites:**
@@ -344,7 +345,8 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Un fallo de certificado o de TLS cuenta como enviado aunque nada llegara a X.
 - Un secreto de la app mal puesto suma rechazos: con 8 y el acceso vencido hace más de 24 h, se cortan todas las conexiones que se estén leyendo. Una renovación que ya tenía un envío incierto se corta en el primer rechazo, sin esperar los 8.
 - Con la web comprometida se puede fijar una cuenta sin confirmación, porque puede insertar en `x_cuenta`.
-- Con la web comprometida se pueden crear muchas conexiones por retirar, porque el tope por hora vive en la aplicación, y poner desde el inicio un plazo lejano que bloquea una conexión nueva.
+- Con la web comprometida se pueden crear miles de filas por retirar, porque el tope por hora vive en la aplicación. `filasVivas` las carga todas en cada paso, así que los retiros y la baja de ese cliente podrían no terminar.
+- Con la web comprometida se puede poner desde el inicio un plazo lejano, que bloquea una conexión nueva.
 - Tras 8 rechazos seguidos y más de 24 h sin leer, el barrido corta sin un último intento.
 - Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
 - Los cortes del agente no se auditan hasta el cierre: la fila guarda motivo y hora, y queda el aviso en el registro.
@@ -352,6 +354,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Cualquier usuario del cliente puede pedir el retiro o rechazar lo de otro, y quien confirma primero fija la cuenta. Lo decide la Fábrica.
 - Un corte al tomar la renovación (carrera rara) no deja aviso.
 - **Por verificar contra X:** si retirar tumba toda la autorización, un retiro pendiente viejo mataría una reconexión de la misma cuenta, o la de otro cliente con esa cuenta.
+- **Por verificar contra X:** el tamaño real de sus tokens. Si pasaran de 4.096 bytes, nadie podría conectarse, y al renovar se cerraría una conexión buena.
 
 
 ## Límites conocidos
