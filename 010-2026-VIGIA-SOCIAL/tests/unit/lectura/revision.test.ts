@@ -67,46 +67,52 @@ describe("página mezclada al reanudar", () => {
   });
 });
 
-describe("sin newest_id", () => {
-  test("vale el mayor id legible, comparado como número", () => {
-    const p = leida([una("999"), una("1000"), una("5")]);
-    expect(resumirPagina(p, "menciones", AHORA, AJUSTES).masNueva).toBe("1000");
-  });
-
-  test("con newest_id manda el de X", () => {
+describe("masNueva", () => {
+  test("es la que trae la página, que ya sale de los datos", () => {
     expect(resumirPagina(leida([una("5")], { masNueva: "9" }), "menciones", AHORA, AJUSTES).masNueva).toBe("9");
-  });
-
-  test("sin nada legible sigue nula", () => {
-    expect(resumirPagina(leida([]), "menciones", AHORA, AJUSTES).masNueva).toBeNull();
   });
 });
 
 describe("página sin nada legible", () => {
-  test.each(["menciones", "propias"] as const)("2 recibidas de %s: respuesta inválida", (fuente) => {
-    const p = leida([], { descartadas: 2, masNueva: "90" });
-    expect(() => resumirPagina(p, fuente, AHORA, AJUSTES)).toThrow(ErrorXRespuestaInvalida);
+  const ilegible = leida([], { descartadas: 2, masNueva: "90", siguiente: "b", fin: "sigue" });
+  const abierto = iniciarOReanudar(conMarca, AHORA, AJUSTES);
+  const conCursor = leer(abierto, leida([una("80")], { masNueva: "80", siguiente: "a", fin: "sigue" }));
+
+  test("sin cursor no avanza nada: respuesta inválida", () => {
+    expect(() => leer(abierto, ilegible)).toThrow(ErrorXRespuestaInvalida);
   });
 
-  test("una sola descartada se salta", () => {
-    const fin = leer(iniciarOReanudar(conMarca, AHORA, AJUSTES), leida([], { descartadas: 1, masNueva: "90" }));
-    expect([fin.marca, fin.descartadas]).toEqual(["90", 1]);
+  test("detrás de un cursor avanza y avisa; quien guarda lanza después", () => {
+    const e = leer(conCursor, ilegible);
+    expect([e.recorrido?.cursor, e.descartadas, e.posibleHueco, e.historiaParcial]).toEqual(["b", 2, true, false]);
+  });
+
+  test("en las propias el aviso es historia parcial", () => {
+    const propias = leer(iniciarOReanudar(fuenteCon("propias"), AHORA, AJUSTES), leida([una("80")], { siguiente: "a", fin: "sigue" }));
+    const e = leer(propias, ilegible);
+    expect([e.historiaParcial, e.posibleHueco]).toEqual([true, false]);
+  });
+
+  test("si era la última, termina el recorrido con el aviso", () => {
+    const e = leer(conCursor, leida([], { descartadas: 2 }));
+    expect([e.recorrido, e.marca, e.posibleHueco]).toEqual([null, "80", true]);
+  });
+
+  test("una sola descartada se salta sin aviso", () => {
+    const fin = leer(abierto, leida([], { descartadas: 1, masNueva: "90" }));
+    expect([fin.marca, fin.descartadas, fin.posibleHueco]).toEqual(["90", 1, false]);
   });
 
   // El sondeo resume su página igual que el ciclo normal.
-  test("el sondeo tampoco la acepta", async () => {
+  test("el sondeo no la acepta, tenga o no cursor el recorrido", async () => {
     const x = montarLector([hoja(["mal", "peor"])]);
     const opciones = opcionesDe(iniciarSondeo(conMarca, AHORA, AJUSTES));
     const { value } = await menciones(x.lector, "7", opciones).next();
     expect(x.consulta()).toMatchObject({ max_results: "5", since_id: "50" });
-    expect(() => resumirPagina(value!, "menciones", AHORA, AJUSTES)).toThrow(ErrorXRespuestaInvalida);
-  });
-
-  test("no avanza marca, cursor ni candidata", async () => {
-    const almacen = crearAlmacen(fuenteCon("menciones", { marca: "50", marcaEn: AHORA_X }));
-    const x = montarLector([hoja(["90"], "p2"), hoja(["mal", "peor"], "p3")]);
-    await expect(almacen.leerMenciones(x.lector, AHORA_X, AJUSTES)).rejects.toThrow(ErrorXRespuestaInvalida);
-    expect(almacen.estado()).toMatchObject({ marca: "50", recorrido: { cursor: "p2", recibidas: 1 } });
+    const resumen = resumirPagina(value!, "menciones", AHORA, AJUSTES);
+    for (const e of [abierto, conCursor]) {
+      expect(() => trasPagina(e, resumen, AJUSTES, "sondeo")).toThrow(ErrorXRespuestaInvalida);
+    }
   });
 });
 
@@ -132,7 +138,7 @@ describe("sin presupuesto para la historia", () => {
   test("la vez siguiente lee lo nuevo desde entonces, y con ello nace la marca", () => {
     const e = iniciarOReanudar(primero, luego, sin);
     expect(e.recorrido).toMatchObject({ desde: { tipo: "fecha", fecha: AHORA }, porPagina: 20 });
-    const fin = trasPagina(e, resumirPagina(leida([una("80")]), "propias", luego, sin), sin);
+    const fin = trasPagina(e, resumirPagina(leida([una("80")], { masNueva: "80" }), "propias", luego, sin), sin);
     expect([fin.marca, fin.marcaEn, fin.historiaParcial]).toEqual(["80", luego, true]);
   });
 

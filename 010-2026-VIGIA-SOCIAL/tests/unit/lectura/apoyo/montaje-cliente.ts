@@ -61,7 +61,7 @@ export function montarCliente(o: Opciones = {}) {
     ...o.datos,
   };
   const x = crearXCronologia(datos);
-  const memoria = crearAlmacenMemoria({ ahora: ciclo.ahora, turnoMs: 300_000 });
+  const memoria = crearAlmacenMemoria({ ahora: ciclo.ahora, turnoMs: 300_000, ciclo: ciclo.deps.repositorio });
   const llavero: Llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
   const { sobre } = generarLlaveCliente(CLIENTE, 1, llavero);
   const cifrador = abrirCifradorDeCliente({ clienteId: CLIENTE, version: 1, sobre, llavero });

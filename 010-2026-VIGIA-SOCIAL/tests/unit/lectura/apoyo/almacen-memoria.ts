@@ -1,6 +1,8 @@
 /** Almacén de lectura en memoria, con las reglas que la base tendrá que cumplir (`contratoDelAlmacen`). */
 import { ErrorTurnoPerdido, type Almacen, type ClaveDePublicacion, type FilaCifrada, type LotePagina } from "@/lectura/almacen";
 import { estadoInicial } from "@/lectura/recorrido";
+import type { RepositorioEstado } from "@/gasto/ciclo";
+import type { EstadoCiclo } from "@/gasto/freno";
 import type { EstadoFuente, Fuente, RegistroTerceros } from "@/lectura/tipos";
 import type { AlmacenDePrueba } from "./contrato-almacen";
 
@@ -39,7 +41,19 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
   };
 }
 
-export function crearAlmacenMemoria({ ahora, turnoMs }: { readonly ahora: () => Date; readonly turnoMs: number }) {
+interface Opciones {
+  readonly ahora: () => Date;
+  readonly turnoMs: number;
+  /** Dónde queda la pausa; el montaje pasa la suya para mirarla. */
+  readonly ciclo?: RepositorioEstado;
+}
+
+function pausaEnMemoria(): RepositorioEstado {
+  let estado: EstadoCiclo = { pausa: { fallas: 0, hasta: null, motivo: null }, freno: null };
+  return { leer: async () => estado, guardar: async (e) => void (estado = structuredClone(e)) };
+}
+
+export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }: Opciones) {
   let datos = VACIO;
   let turno: { readonly id: string; readonly hasta: number } | null = null;
   const darTurno = (id: string) => void (turno = { id, hasta: ahora().getTime() + turnoMs });
@@ -53,6 +67,14 @@ export function crearAlmacenMemoria({ ahora, turnoMs }: { readonly ahora: () => 
     async soltarTurno(id) {
       if (turno?.id === id) turno = null;
     },
+    estadoDeCiclo: (id) => ({
+      leer: () => ciclo.leer(),
+      async guardar(estado) {
+        if (turno?.id !== id) throw new ErrorTurnoPerdido();
+        darTurno(id);
+        await ciclo.guardar(estado);
+      },
+    }),
     leerEstado: async (fuente) => structuredClone(datos.estados.get(fuente) ?? estadoInicial(fuente)),
     async consultar(claves) {
       const ids = (cumple: (c: ClaveDePublicacion) => boolean) => new Set(claves.filter(cumple).map((c) => c.xId));

@@ -10,6 +10,7 @@ import {
   contarRecibidos,
   esCursor,
   esId,
+  esRespuestaDeX,
   leerCuenta,
   leerPagina,
   leerPerfil,
@@ -81,6 +82,8 @@ function inicioDe(fecha: Date, ahora: Date): string {
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
 const costoCon = (t: Tarifa) => (cuerpo: unknown): number => {
+  // Sin forma reconocible no se confirma en 0: al lanzar, la reserva queda dudosa.
+  if (!esRespuestaDeX(cuerpo)) throw new ErrorXRespuestaInvalida();
   const { publicaciones, usuarios } = contarRecibidos(cuerpo);
   return publicaciones * t.publicacion + usuarios * t.usuario;
 };
@@ -133,7 +136,8 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
     ...(inicio === undefined ? {} : { start_time: inicio }),
   };
   const peorCasoMicroUsd = porPagina * (tarifa.publicacion + porUsuario);
-  return { parametros, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa), conAutor, cursor, topePaginas, senal };
+  const costoMicroUsd = costoCon(tarifa);
+  return { parametros, porPagina, peorCasoMicroUsd, costoMicroUsd, conAutor, cursor, topePaginas, senal };
 }
 
 async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof preparar>, token: string | undefined) {
@@ -143,7 +147,7 @@ async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof prepara
   });
   const { peorCasoMicroUsd, costoMicroUsd, senal } = p;
   const cuerpo = await leerConGasto(l, { ruta: r.ruta, consulta, peorCasoMicroUsd, costoMicroUsd, senal });
-  const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor: p.conAutor });
+  const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor: p.conAutor, maximo: p.porPagina });
   if (!pagina.valida) throw new ErrorXRespuestaInvalida();
   return pagina;
 }

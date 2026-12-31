@@ -3,6 +3,7 @@
  * cifrado: aquí no hay forma de entregarlo en claro.
  */
 import type { Sobre } from "@/cifrado/sobre";
+import type { RepositorioEstado } from "@/gasto/ciclo";
 import { ErrorMostrable } from "@/errores";
 import type { CifrasX } from "@/x/esquema";
 import type { EstadoFuente, FilaPublicacion, Fuente, RegistroTerceros } from "./tipos";
@@ -50,7 +51,7 @@ export interface LotePagina {
 
 export class ErrorTurnoPerdido extends ErrorMostrable {
   constructor() {
-    super("Otro proceso tomó el turno de lectura; esta página no se guardó.");
+    super("Otro proceso tomó el turno de lectura; no se guardó.");
     this.name = "ErrorTurnoPerdido";
   }
 }
@@ -60,11 +61,18 @@ export interface Almacen {
   tomarTurno(turnoId: string): Promise<boolean>;
   /** Sin efecto si el turno ya es de otro. */
   soltarTurno(turnoId: string): Promise<void>;
+  /**
+   * La pausa y el freno del cliente, atados al turno: `guardar` lanza `ErrorTurnoPerdido` si `turnoId` ya no lo
+   * tiene. Comprobar y escribir son un solo paso.
+   */
+  estadoDeCiclo(turnoId: string): RepositorioEstado;
   /** El inicial si la fuente nunca se leyó. */
   leerEstado(fuente: Fuente): Promise<EstadoFuente>;
   consultar(claves: readonly ClaveDePublicacion[]): Promise<Conocidas>;
   /**
-   * Todo o nada. Si `turnoId` ya no tiene el turno, `ErrorTurnoPerdido`; si lo tiene, lo renueva.
+   * Todo o nada. Si `turnoId` ya no tiene el turno, `ErrorTurnoPerdido`; si lo tiene, lo renueva. Comprobar el
+   * turno y guardar son un solo paso: nadie puede tomarlo entre medias. Borrar una publicación por id toma el
+   * mismo bloqueo, para que no quede a medias con una página que se está guardando.
    * Una nueva cuyo id ya está o cuya huella sigue vigente no se inserta, ni sus terceros ni su huella: así
    * un borrado que entró después de `consultar` manda. Las cifras solo entran si la publicación queda guardada.
    */

@@ -1,6 +1,7 @@
 /**
  * La lectura de una fuente. Cada página se guarda, con su avance, antes de pedir la siguiente: si el proceso
- * muere, se sigue desde lo guardado y como mucho se vuelve a pagar una página.
+ * muere, se sigue desde lo guardado y se vuelve a pagar la página que no se alcanzó a guardar. Un cursor que X
+ * deja de aceptar obliga a volver a la marca y pagar otra vez desde ahí.
  */
 import type { ModoLectura } from "@/gasto/ciclo";
 import type { ContadorGasto } from "@/x/contador";
@@ -62,7 +63,22 @@ export interface DepsFuente extends DepsLote {
   readonly ahora: () => Date;
 }
 
-function pedir(d: DepsFuente, fuente: Fuente, r: Recorrido, modo: ModoLectura, contador: ContadorGasto) {
+/** Las que hacen falta para terminar en esta llamada, con holgura por las páginas incompletas. */
+function paginasParaTerminar(e: EstadoFuente, r: Recorrido, a: AjustesRecorrido): number {
+  const historia = e.fuente === "propias" && e.marca === null;
+  const quedan = e.fuente === "menciones" ? a.maximoMenciones : a.maximoPrimeraLectura - (historia ? r.recibidas : 0);
+  return Math.ceil(Math.max(quedan, 0) / r.porPagina) + 2;
+}
+
+interface Pedido {
+  readonly fuente: Fuente;
+  readonly recorrido: Recorrido;
+  readonly modo: ModoLectura;
+  readonly contador: ContadorGasto;
+  readonly topePaginas?: number;
+}
+
+function pedir(d: DepsFuente, { fuente, recorrido: r, modo, contador, topePaginas }: Pedido) {
   const { token, cuenta } = d.sesion.vigente();
   const { dependencias, ajustes, senal } = d.x;
   // El sondeo es una sola reserva: ni reintentos ni segunda página.
@@ -74,7 +90,7 @@ function pedir(d: DepsFuente, fuente: Fuente, r: Recorrido, modo: ModoLectura, c
     cuentaPropia: cuenta,
     ajustes: sondeo ? { ...ajustes, intentos: 1 } : ajustes,
   };
-  const opciones = { ...opcionesDe(r), senal, ...(sondeo ? { topePaginas: 1 } : {}) };
+  const opciones = { ...opcionesDe(r), senal, topePaginas: sondeo ? 1 : topePaginas };
   return (fuente === "menciones" ? menciones : publicacionesPropias)(lector, cuenta.id, opciones);
 }
 
@@ -108,21 +124,33 @@ async function recorrer(d: DepsFuente, fuente: Fuente, modo: ModoLectura, contad
   let estado = modo === "sondeo" ? guardado : iniciarOReanudar(guardado, d.ahora(), a);
   const recorrido = modo === "sondeo" ? iniciarSondeo(guardado, d.ahora(), a) : estado.recorrido;
   if (recorrido === null) return d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
+  // Con un cursor ya tirado, se intenta terminar ahora en vez de repartirlo entre lecturas.
+  const topePaginas = estado.vueltas > 0 ? paginasParaTerminar(estado, recorrido, a) : undefined;
   try {
-    for await (const pagina of pedir(d, fuente, recorrido, modo, contador)) {
+    for await (const pagina of pedir(d, { fuente, recorrido, modo, contador, topePaginas })) {
       const ahora = d.ahora();
-      estado = trasPagina(estado, resumirPagina(pagina, fuente, ahora, a), a, modo);
+      const resumen = resumirPagina(pagina, fuente, ahora, a);
+      estado = trasPagina(estado, resumen, a, modo);
       await guardarPagina(d, estado, pagina, ahora);
+      // Ya guardado el avance, cuenta como falla: se pagó por algo que no se pudo leer.
+      if (resumen.ilegible) throw new ErrorXRespuestaInvalida();
       // Terminado por el máximo o la ventana, aunque X tenga más: no se pide.
       if (modo === "normal" && estado.recorrido === null) return;
     }
   } catch (error) {
     if (modo === "sondeo" || !esCursorInservible(error, estado)) throw error;
-    await tirarCursor(d, estado, a);
+    return tirarCursor(d, estado, a);
+  }
+  // Varias vueltas y sigue sin terminar: las fallas tienen que ser seguidas para que llegue la pausa.
+  if (modo === "normal" && estado.recorrido !== null && cuentaComoFalla(estado, a)) {
+    throw new ErrorXRespuestaInvalida();
   }
 }
 
-/** Ante un token rechazado renueva y reintenta una vez; el sondeo no, porque solo tiene una reserva. */
+/**
+ * Ante un token rechazado renueva y reintenta una vez. El sondeo renueva pero no reintenta, porque solo tiene
+ * una reserva: el siguiente ciclo ya usa el permiso nuevo.
+ */
 export async function leerFuente(
   d: DepsFuente,
   fuente: Fuente,
@@ -132,8 +160,9 @@ export async function leerFuente(
   try {
     await recorrer(d, fuente, modo, contador);
   } catch (error) {
-    const renovable = modo === "normal" && error instanceof ErrorXTokenNoAceptado;
-    if (!renovable || !(await d.sesion.renovar())) throw error;
+    if (!(error instanceof ErrorXTokenNoAceptado)) throw error;
+    const renovado = await d.sesion.renovar();
+    if (modo === "sondeo" || !renovado) throw error;
     await recorrer(d, fuente, modo, contador);
   }
 }

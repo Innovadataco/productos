@@ -55,7 +55,7 @@ export type PaginaX =
       readonly descartadas: number;
       /** Cuántos `errors` acompañan a los datos; su texto es de terceros y no se arrastra. */
       readonly erroresParciales: number;
-      /** `meta.newest_id`: incluye lo que aquí se descarte. */
+      /** El mayor id de `data`: incluye lo que aquí se descarte. */
       readonly masNueva: string | null;
       readonly siguienteToken: string | null;
     }
@@ -119,6 +119,15 @@ export function parametrosDePerfil(): Record<string, string> {
 }
 
 const ID = /^[0-9]{1,19}$/;
+// Los ids de X son enteros de 64 bits con signo.
+const ID_MAXIMO = BigInt("9223372036854775807");
+/**
+ * X admite publicaciones largas de hasta 25.000 caracteres y puede entregar `&` como `&amp;`: cinco veces eso
+ * (por verificar contra X). Lo que pase de aquí no es una publicación.
+ */
+export const LARGO_MAXIMO_TEXTO = 125_000;
+// Solo ASCII visible: el cursor viaja en la URL y se guarda.
+const CURSOR = /^[\x21-\x7e]+$/;
 /** La documentación de X no da un máximo; este evita arrastrar y reenviar un texto sin tope. */
 export const LARGO_MAXIMO_CURSOR = 2_048;
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -129,9 +138,10 @@ const esObjeto = (valor: unknown): valor is Objeto =>
 const campo = (valor: unknown, clave: string): unknown =>
   esObjeto(valor) && Object.hasOwn(valor, clave) ? valor[clave] : undefined;
 const lista = (valor: unknown): readonly unknown[] => (Array.isArray(valor) ? valor : []);
-export const esId = (valor: unknown): valor is string => typeof valor === "string" && ID.test(valor);
+export const esId = (valor: unknown): valor is string =>
+  typeof valor === "string" && ID.test(valor) && BigInt(valor) <= ID_MAXIMO;
 export const esCursor = (valor: unknown): valor is string =>
-  typeof valor === "string" && valor !== "" && valor.length <= LARGO_MAXIMO_CURSOR;
+  typeof valor === "string" && valor.length <= LARGO_MAXIMO_CURSOR && CURSOR.test(valor);
 const leerId = (valor: unknown): string | null => (esId(valor) ? valor : null);
 
 function leerFecha(valor: unknown): Date | null {
@@ -207,7 +217,8 @@ function leerReferencias(valor: unknown): Pick<PublicacionX, "tipo" | "respondeA
   const deClase = (clase: string) => referencias.find((referencia) => campo(referencia, "type") === clase);
   const respuesta = deClase("replied_to");
   if (respuesta) return { tipo: "respuesta", respondeA: leerId(campo(respuesta, "id")) };
-  if (deClase("retweeted")) return { tipo: "republicacion", respondeA: null };
+  // `reposted`: el nombre que usaría el juego «post» (por verificar contra X).
+  if (deClase("retweeted") || deClase("reposted")) return { tipo: "republicacion", respondeA: null };
   return { tipo: deClase("quoted") ? "cita" : "original", respondeA: null };
 }
 
@@ -215,7 +226,7 @@ function leerReferencias(valor: unknown): Pick<PublicacionX, "tipo" | "respondeA
 function leerTexto(valor: unknown): string | null {
   const largo = campo(campo(valor, "note_tweet") ?? campo(valor, "note_post"), "text");
   const texto = typeof largo === "string" ? largo : campo(valor, "text");
-  return typeof texto === "string" ? texto : null;
+  return typeof texto === "string" && texto.length <= LARGO_MAXIMO_TEXTO ? texto : null;
 }
 
 export interface OpcionesPagina {
@@ -223,6 +234,8 @@ export interface OpcionesPagina {
   readonly conCifras: boolean;
   /** Falso: el autor queda nulo aunque X mande usuarios (se cobran igual, en `contarRecibidos`). */
   readonly conAutor: boolean;
+  /** Lo que se pidió por página: con más, la respuesta no es de fiar. */
+  readonly maximo?: number;
 }
 
 function publicacionDe(
@@ -252,6 +265,23 @@ function publicacionDe(
   };
 }
 
+/** El mayor id de lo entregado, sirva o no. De los datos y no de `meta.newest_id`, que no se puede contrastar. */
+function mayorId(datos: readonly unknown[]): string | null {
+  return datos.reduce<string | null>((mayor, valor) => {
+    const id = leerId(campo(valor, "id"));
+    return id !== null && (mayor === null || BigInt(id) > BigInt(mayor)) ? id : mayor;
+  }, null);
+}
+
+/** Si el cuerpo de un 2xx tiene alguna forma con la que X responde. Si no, no se sabe qué costó. */
+export function esRespuestaDeX(cuerpo: unknown): boolean {
+  const datos = campo(cuerpo, "data");
+  const meta = campo(cuerpo, "meta");
+  if (datos !== undefined && datos !== null) return true;
+  if (lista(campo(cuerpo, "errors")).length > 0) return true;
+  return campo(meta, "result_count") === 0 || esCursor(campo(meta, "next_token"));
+}
+
 export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
   const meta = campo(cuerpo, "meta");
   if (!esObjeto(meta)) return { valida: false };
@@ -261,6 +291,7 @@ export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
   // Sin `data` solo vale si X dice que no hay nada o que sigue en otra página.
   const vaciaLegitima = datos === undefined && (campo(meta, "result_count") === 0 || token !== undefined);
   if (!Array.isArray(datos) && !vaciaLegitima) return { valida: false };
+  if (lista(datos).length > (opciones.maximo ?? Infinity)) return { valida: false };
   const autores = opciones.conAutor ? leerAutores(cuerpo) : new Map<string, AutorX>();
   const leidas = lista(datos).map((valor) => publicacionDe(valor, autores, opciones));
   const publicaciones = leidas.filter((publicacion) => publicacion !== null);
@@ -269,7 +300,7 @@ export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
     publicaciones,
     descartadas: leidas.length - publicaciones.length,
     erroresParciales: lista(campo(cuerpo, "errors")).length,
-    masNueva: leerId(campo(meta, "newest_id")),
+    masNueva: mayorId(lista(datos)),
     siguienteToken: token ?? null,
   };
 }

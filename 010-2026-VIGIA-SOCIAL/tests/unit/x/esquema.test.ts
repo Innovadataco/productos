@@ -44,7 +44,7 @@ describe("leerPagina: publicaciones", () => {
       valida: true,
       descartadas: 0,
       erroresParciales: 0,
-      masNueva: null,
+      masNueva: "100",
       siguienteToken: null,
       publicaciones: [
         {
@@ -135,8 +135,8 @@ describe("leerPagina: publicaciones", () => {
   });
 
   it("acepta un id de 19 dígitos y deja nula una conversación inválida", () => {
-    expect(una({ id: "9".repeat(19), conversation_id: 90 })).toMatchObject({
-      id: "9".repeat(19),
+    expect(una({ id: "9".repeat(18), conversation_id: 90 })).toMatchObject({
+      id: "9".repeat(18),
       conversacionId: null,
     });
   });

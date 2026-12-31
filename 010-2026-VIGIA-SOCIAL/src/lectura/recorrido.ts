@@ -60,7 +60,8 @@ function nuevoRecorrido(e: EstadoFuente, ahora: Date, a: AjustesRecorrido, porPa
  */
 export function iniciarOReanudar(e: EstadoFuente, ahora: Date, a: AjustesRecorrido): EstadoFuente {
   if (e.recorrido !== null && e.recorrido.cursor !== null) return e;
-  const porPagina = esPrimera(e) ? a.porPaginaHistoria : a.porPagina;
+  // Tras tirar un cursor, páginas grandes: hay que terminar sin depender de otro entre una lectura y otra.
+  const porPagina = esPrimera(e) || e.vueltas > 0 ? a.porPaginaHistoria : a.porPagina;
   // Sin cursor solo queda un recorrido en la historia reiniciada: lo ya recibido sigue contando.
   const recibidas = e.recorrido?.recibidas ?? 0;
   if (esHistoria(e) && recibidas >= a.maximoPrimeraLectura) {
@@ -83,13 +84,9 @@ export function opcionesDe({ desde, cursor, porPagina }: Recorrido): OpcionesLec
   return { ...corte, porPagina, ...(cursor === null ? {} : { cursor }) };
 }
 
-/**
- * Toda página pasa por aquí, también la del sondeo. Si X entrega varias y ninguna se puede leer, es una
- * respuesta inválida: saltarla perdería todo y seguiría pagando. Una sola sí se salta.
- */
+/** Toda página pasa por aquí, también la del sondeo. */
 export function resumirPagina(p: PaginaLeida, fuente: Fuente, ahora: Date, a: AjustesLectura): ResumenPagina {
-  const { publicaciones, descartadas, siguiente, fin } = p;
-  if (publicaciones.length === 0 && descartadas >= 2) throw new ErrorXRespuestaInvalida();
+  const { publicaciones, descartadas, masNueva, siguiente, fin } = p;
   const inicio = inicioDeVentana(ahora, a);
   // Por fecha de ahora, que es con la que se filtra; el margen cubre lo que tarda en procesarse.
   const limite = new Date(inicio.getTime() - a.margenVentanaMin * MINUTO_MS);
@@ -97,12 +94,13 @@ export function resumirPagina(p: PaginaLeida, fuente: Fuente, ahora: Date, a: Aj
   return {
     recibidas: publicaciones.length + descartadas,
     descartadas,
-    // Sin `newest_id`, la más nueva de las que se pudieron leer.
-    masNueva: p.masNueva ?? publicaciones.reduce<string | null>((mayor, u) => laMasNueva(mayor, u.id), null),
+    masNueva,
     siguiente,
     fin,
     todaFueraDeVentana: conVentana && publicaciones.length > 0 && publicaciones.every((u) => u.creadaEn < inicio),
     algunaFueraDeVentana: conVentana && publicaciones.some((u) => u.creadaEn < limite),
+    // Una sola descartada se salta; varias sin ninguna legible apuntan a que se está leyendo mal.
+    ilegible: publicaciones.length === 0 && descartadas >= 2,
   };
 }
 
@@ -124,13 +122,19 @@ function terminar(e: EstadoFuente, r: Recorrido, huboCorte: boolean, a: AjustesR
   };
 }
 
-/** Se llama con cada página, en la misma transacción que la guarda. El sondeo no mueve nada. */
+/**
+ * Se llama con cada página, en la misma transacción que la guarda. El sondeo no mueve nada.
+ * Una ilegible sin cursor no avanza: lanza. Detrás de un cursor avanza y avisa, para no atascar la fuente; quien
+ * la guarda debe lanzar después.
+ */
 export function trasPagina(
   e: EstadoFuente,
   p: ResumenPagina,
   a: AjustesRecorrido,
   modo: Modo = "normal",
 ): EstadoFuente {
+  const sinCursor = (e.recorrido?.cursor ?? null) === null;
+  if (p.ilegible && (modo === "sondeo" || sinCursor)) throw new ErrorXRespuestaInvalida();
   if (modo === "sondeo") return e;
   if (e.recorrido === null) throw new ErrorMostrable("No hay un recorrido en curso.");
   const recorrido: Recorrido = {
@@ -144,7 +148,8 @@ export function trasPagina(
     ...e,
     recorrido,
     descartadas: e.descartadas + p.descartadas,
-    posibleHueco: e.posibleHueco || p.algunaFueraDeVentana,
+    posibleHueco: e.posibleHueco || p.algunaFueraDeVentana || (p.ilegible && e.fuente === "menciones"),
+    historiaParcial: e.historiaParcial || (p.ilegible && e.fuente === "propias"),
   };
   const enElMaximo = esHistoria(e) && recorrido.recibidas >= a.maximoPrimeraLectura;
   if (p.fin !== "x_no_da_mas" && !enElMaximo && !p.todaFueraDeVentana) return avanzado;

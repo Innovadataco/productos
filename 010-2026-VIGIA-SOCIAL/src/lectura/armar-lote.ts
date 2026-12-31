@@ -7,7 +7,8 @@ import type { AjustesLectura, Fuente } from "./tipos";
 
 export interface DepsLote {
   readonly almacen: Almacen;
-  readonly cifrador: CifradorDeCliente;
+  /** Para leer solo hace falta cifrar: descifrar no entra. */
+  readonly cifrador: Omit<CifradorDeCliente, "descifrarTexto">;
   readonly ajustes: AjustesLectura;
   /** Uuid de cada fila nueva. */
   readonly nuevoId: () => string;
@@ -35,12 +36,16 @@ export async function armarLote(
   c: Contexto,
   publicaciones: readonly PublicacionX[],
 ): Promise<Omit<LotePagina, "estado">> {
-  const leidas = publicaciones.map((p) => ({ p, huella: d.cifrador.huella(p.id) }));
+  // X puede repetir un id dentro de una página.
+  const unicas = [...new Map(publicaciones.map((p) => [p.id, p])).values()];
+  const leidas = unicas.map((p) => ({ p, huella: d.cifrador.huella(p.id) }));
   const { presentes, conHuella } = await d.almacen.consultar(leidas.map(({ p, huella }) => ({ xId: p.id, huella })));
   const nuevas = leidas
     .filter(({ p }) => !presentes.has(p.id) && !conHuella.has(p.id))
     .flatMap(({ p, huella }) => preparar(d, c, p, huella));
-  // Solo llegan en las propias. El almacén descarta las de lo que no queda guardado.
-  const cifras = publicaciones.flatMap((p) => (p.cifras ? [{ xId: p.id, leidaEn: c.ahora, cifras: p.cifras }] : []));
+  // Solo las de la cuenta propia. El almacén descarta las de lo que no queda guardado.
+  const cifras = unicas.flatMap((p) =>
+    p.cifras && p.autorId === c.cuentaId ? [{ xId: p.id, leidaEn: c.ahora, cifras: p.cifras }] : [],
+  );
   return { nuevas, cifras };
 }

@@ -69,6 +69,8 @@ export interface ResumenPagina {
   readonly siguiente: string | null;
   readonly fin: PaginaLeida["fin"];
   readonly todaFueraDeVentana: boolean;
+  /** Varias recibidas y ninguna legible. */
+  readonly ilegible: boolean;
   /** Solo menciones: alguna se pasó de la ventana más que el margen, y no se va a guardar. */
   readonly algunaFueraDeVentana: boolean;
 }

@@ -12,12 +12,13 @@ import {
   type PublicacionNueva,
 } from "@/lectura/almacen";
 import { estadoInicial } from "@/lectura/recorrido";
+import type { EstadoFuente, Fuente, RegistroTerceros } from "@/lectura/tipos";
 import type { CifrasX } from "@/x/esquema";
 
 export interface Volcado {
   readonly filas: readonly FilaCifrada[];
-  readonly terceros: readonly { readonly xId: string }[];
-  readonly cifras: readonly { readonly xId: string }[];
+  readonly terceros: readonly RegistroTerceros[];
+  readonly cifras: LotePagina["cifras"];
 }
 
 export interface AlmacenDePrueba {
@@ -162,7 +163,108 @@ function contratoDelGuardado(fabrica: FabricaAlmacen) {
   });
 }
 
+const lleno = (fuente: Fuente, desde: "id" | "fecha"): EstadoFuente => ({
+  fuente,
+  marca: "9223372036854775807",
+  marcaEn: new Date("2030-01-01T10:00:00.123Z"),
+  recorrido: {
+    desde: desde === "id" ? { tipo: "id", id: "41" } : { tipo: "fecha", fecha: new Date("2029-12-28T00:00:00.456Z") },
+    porPagina: 100,
+    cursor: "cursor-inventado",
+    candidata: "43",
+    recibidas: 700,
+    iniciadoEn: new Date("2030-01-01T11:00:00.789Z"),
+  },
+  vueltas: 2,
+  descartadas: 3,
+  posibleHueco: true,
+  historiaParcial: true,
+});
+
+function contratoDeIdaYVuelta(fabrica: FabricaAlmacen) {
+  let m: Montado;
+  beforeEach(async () => {
+    m = await montar(fabrica);
+    await m.almacen.tomarTurno(uuid(1));
+  });
+
+  test.each<["id" | "fecha"]>([["id"], ["fecha"]])("el estado vuelve entero en las dos fuentes (desde %s)", async (desde) => {
+    for (const fuente of ["menciones", "propias"] as const) {
+      await m.almacen.guardarPagina(uuid(1), m.lote({ estado: lleno(fuente, desde) }));
+    }
+    for (const fuente of ["menciones", "propias"] as const) {
+      expect(await m.almacen.leerEstado(fuente)).toEqual(lleno(fuente, desde));
+    }
+  });
+
+  test("la fila y sus terceros vuelven enteros", async () => {
+    const base = nueva(1);
+    const fila: FilaCifrada = {
+      ...base.fila,
+      origen: "mencion",
+      autorXId: "200",
+      conversacionXId: "90",
+      respondeAXId: "95",
+      venceEn: new Date("2030-01-05T00:00:00.321Z"),
+      llaveVersion: 3,
+    };
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [{ ...base, fila }] }));
+    const v = await m.volcar();
+    expect([v.filas, v.terceros]).toEqual([[fila], [base.terceros]]);
+  });
+
+  test("el mismo id dos veces en un lote entra una vez", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1), nueva(1, 2)] }));
+    const v = await m.volcar();
+    expect([v.filas.length, v.terceros.length]).toEqual([1, 1]);
+  });
+
+  test("el estado del ciclo lo escribe quien tiene el turno", async () => {
+    const estado = { pausa: { fallas: 2, hasta: INICIO, motivo: "caida" as const }, freno: null };
+    await m.almacen.estadoDeCiclo(uuid(1)).guardar(estado);
+    const ajeno = m.almacen.estadoDeCiclo(uuid(2));
+    await expect(ajeno.guardar({ ...estado, pausa: { fallas: 0, hasta: null, motivo: null } })).rejects.toThrow(
+      ErrorTurnoPerdido,
+    );
+    expect(await ajeno.leer()).toEqual(estado);
+  });
+}
+
+function contratoDeSimultaneos(fabrica: FabricaAlmacen) {
+  let m: Montado;
+  beforeEach(async () => void (m = await montar(fabrica)));
+
+  test("tomar el turno a la vez: solo uno", async () => {
+    const tomados = await Promise.all([1, 2, 3, 4].map((n) => m.almacen.tomarTurno(uuid(n))));
+    expect(tomados.filter(Boolean)).toHaveLength(1);
+  });
+
+  test("guardar y perder el turno a la vez: gana uno solo", async () => {
+    await m.almacen.tomarTurno(uuid(1));
+    m.avanzar(TURNO_MS + 1);
+    const [guardado, tomado] = await Promise.allSettled([
+      m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] })),
+      m.almacen.tomarTurno(uuid(2)),
+    ]);
+    const guardo = guardado.status === "fulfilled";
+    const tomo = tomado.status === "fulfilled" && tomado.value;
+    expect(guardo).not.toBe(tomo);
+    expect(await m.ids()).toEqual(guardo ? ["1"] : []);
+  });
+
+  test.each([["antes"], ["después"]])("olvidar a la vez que se guarda (%s): no queda", async (orden) => {
+    await m.almacen.tomarTurno(uuid(1));
+    const guardar = () => m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
+    const olvidar = () => m.olvidar(clave(1), new Date(INICIO.getTime() + 60_000));
+    await Promise.all(orden === "antes" ? [olvidar(), guardar()] : [guardar(), olvidar()]);
+    const v = await m.volcar();
+    expect([v.filas, v.terceros]).toEqual([[], []]);
+  });
+}
+
 export function contratoDelAlmacen(nombre: string, fabrica: FabricaAlmacen): void {
+  describe(`contrato del almacén, ida y vuelta: ${nombre}`, () => contratoDeIdaYVuelta(fabrica));
+  describe(`contrato del almacén, a la vez: ${nombre}`, () => contratoDeSimultaneos(fabrica));
   describe(`contrato del almacén, turno: ${nombre}`, () => contratoDelTurno(fabrica));
   describe(`contrato del almacén, guardado: ${nombre}`, () => contratoDelGuardado(fabrica));
 }

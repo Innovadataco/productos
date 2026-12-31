@@ -2,7 +2,9 @@
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
 import { DURACION_TURNO_MS, type Almacen } from "@/lectura/almacen";
+import { ErrorDeLectura } from "@/lectura/leer-cliente";
 import { estadoInicial } from "@/lectura/recorrido";
+import { ErrorXNoDisponible } from "@/x/errores";
 import { AJUSTES_X } from "@/x/parametros";
 import { entradas, montarCliente, SENUELO, TOKEN } from "./apoyo/montaje-cliente";
 
@@ -73,6 +75,8 @@ describe("un ciclo", () => {
     expect(await m.leer()).toEqual({ resultado: "turno_perdido" });
     expect(await m.ids()).toHaveLength(100);
     expect((await m.memoria.almacen.leerEstado("menciones")).recorrido?.cursor).toBe("p100");
+    // Tampoco escribe la pausa: queda la que anotó antes de perder el turno.
+    expect(m.ciclo.estado().pausa).toMatchObject({ fallas: 1, motivo: null });
   });
 });
 
@@ -86,6 +90,10 @@ function mortal(base: Almacen, cuando: { antesDe?: number; despuesDe?: number })
   const almacen: Almacen = {
     tomarTurno: async (t) => (vivo(), base.tomarTurno(t)),
     soltarTurno: async (t) => (vivo(), base.soltarTurno(t)),
+    estadoDeCiclo: (t) => {
+      const repositorio = base.estadoDeCiclo(t);
+      return { leer: async () => (vivo(), repositorio.leer()), guardar: async (e) => (vivo(), repositorio.guardar(e)) };
+    },
     leerEstado: async (f) => (vivo(), base.leerEstado(f)),
     consultar: async (c) => (vivo(), base.consultar(c)),
     async guardarPagina(t, lote) {
@@ -142,7 +150,8 @@ describe("morir a mitad", () => {
       envuelto.matar();
       throw new Error("proceso muerto");
     });
-    await m.leer(envuelto.almacen);
+    // El ciclo no logra anotar la falla y relanza la de X.
+    await expect(m.leer(envuelto.almacen)).rejects.toThrow(ErrorXNoDisponible);
     // Quedó a medias y con el turno tomado.
     expect((await m.ids()).length).toBeLessThan(TODAS.length);
     expect(await m.memoria.almacen.tomarTurno("otro")).toBe(false);
@@ -304,14 +313,14 @@ describe("sondeo", () => {
     expect(m.x.peticiones[0]!.searchParams.get("max_results")).toBe("5");
   });
 
-  test.each([
-    ["una caída", 500],
-    ["un 401", 401],
-  ])("con %s hace una sola petición y no renueva", async (_caso, estado) => {
+  test.each<[string, number, string[]]>([
+    ["una caída hace una sola petición y no renueva", 500, []],
+    ["un 401 renueva el permiso y no reintenta", 401, ["1"]],
+  ])("%s", async (_caso, estado, renovados) => {
     const m = montarCliente({ estado: pausado });
     m.x.desviar(() => json({}, estado));
     await m.leer();
-    expect([m.x.peticiones.length, m.permiso.pedidos]).toEqual([1, []]);
+    expect([m.x.peticiones.length, m.permiso.pedidos]).toEqual([1, renovados]);
   });
 
   test("un límite de X se trata como límite, no como caída", async () => {
@@ -327,7 +336,7 @@ describe("sondeo", () => {
   test("guarda lo que trae y no mueve el estado", async () => {
     const m = montarCliente({ estado: pausado, datos: { menciones: entradas(8, 0, new Date("2030-01-02T00:00:00.000Z")) } });
     // Muere tras guardar el sondeo: lo que se ve es solo lo que hizo él.
-    await expect(m.leer(mortal(m.memoria.almacen, { despuesDe: 1 }).almacen)).rejects.toThrow("proceso muerto");
+    await expect(m.leer(mortal(m.memoria.almacen, { despuesDe: 1 }).almacen)).rejects.toThrow(ErrorDeLectura);
     expect(await m.ids()).toHaveLength(5);
     expect(await m.memoria.almacen.leerEstado("menciones")).toEqual(estadoInicial("menciones"));
   });
@@ -342,7 +351,7 @@ describe("nada en claro y gasto acotado", () => {
       soltarTurno: async () => Promise.reject(new TypeError("tampoco suelta")),
     };
     const error = await m.leer(roto).then(() => null, (e: unknown) => e);
-    expect(error).toBeInstanceOf(TypeError);
+    expect(error).toBeInstanceOf(ErrorDeLectura);
     m.ciclo.avanzar(6);
     await m.leer();
     const todo = [JSON.stringify(await m.memoria.volcar()), inspect(error), m.lineas.join("")].join("\n");

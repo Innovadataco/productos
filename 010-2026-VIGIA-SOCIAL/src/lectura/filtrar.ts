@@ -16,6 +16,9 @@ export interface ContextoFiltro {
   readonly ajustes: AjustesLectura;
 }
 
+// Así marca X una republicación en su texto; vale aunque las referencias no lo digan.
+const REPUBLICADA = /^RT @[A-Za-z0-9_]{1,15}:/;
+
 function comunes(p: PublicacionX) {
   return { xId: p.id, tipo: p.tipo, creadaEn: p.creadaEn };
 }
@@ -39,6 +42,9 @@ function mencion(p: PublicacionX, vence: Date): FilaPublicacion {
 function propia(p: PublicacionX, vence: Date): { fila: FilaPublicacion; terceros: RegistroTerceros | null } {
   const empezadaAqui = p.conversacionId === p.id;
   const ajena = empezadaAqui ? null : p.conversacionId;
+  const republicada = p.tipo === "republicacion" || REPUBLICADA.test(p.texto);
+  // En una respuesta, los @usuarios del comienzo los antepone X y son de otros.
+  const dicho = p.tipo === "respuesta" ? p.textoSinDestinatarios : p.texto;
   const fila: FilaPublicacion = {
     ...comunes(p),
     origen: "propia",
@@ -46,8 +52,9 @@ function propia(p: PublicacionX, vence: Date): { fila: FilaPublicacion; terceros
     conversacionXId: empezadaAqui ? p.conversacionId : null,
     respondeAXId: null,
     venceEn: null,
+    tipo: republicada ? "republicacion" : p.tipo,
     // El texto de una republicación es de otro, y lo propio no vence.
-    texto: p.tipo === "republicacion" ? null : p.texto,
+    texto: republicada ? null : dicho,
   };
   if (ajena === null && p.respondeA === null) return { fila, terceros: null };
   return { fila, terceros: { xId: p.id, respondeAXId: p.respondeA, conversacionXId: ajena, venceEn: vence } };
