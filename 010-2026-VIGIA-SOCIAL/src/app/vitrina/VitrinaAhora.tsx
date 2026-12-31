@@ -28,17 +28,19 @@ function useSimulacion(inicial: NombreEscenario) {
     }, RETRASO_RESPUESTA_MS);
   };
 
+  const datos = "datos" in estado ? estado.datos : undefined;
+
   const preguntar = (pregunta: PreguntaAhora) => {
-    if (!("datos" in estado)) return;
-    setEstado({ tipo: "pensando", pregunta, datos: estado.datos });
-    contestarLuego(estado.datos);
+    if (!datos) return;
+    setEstado({ tipo: "pensando", pregunta, datos });
+    contestarLuego(datos);
   };
 
   const reintentar = () => {
     if (estado.tipo !== "error") return;
     if (estado.operacion === "preguntar") return preguntar(estado.pregunta);
-    setEstado({ tipo: "cargando" });
-    contestarLuego(DATOS_CALMA);
+    setEstado({ tipo: "cargando", datos });
+    contestarLuego(datos ?? DATOS_CALMA);
   };
 
   return { estado, preguntar, reintentar };

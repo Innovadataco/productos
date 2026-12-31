@@ -20,3 +20,6 @@ export const ETIQUETA_CAMPO = "Pregúntele lo que quiera";
 export const ENVIAR = "Enviar";
 export const NOMBRE_BARRA = "Partes";
 export const PARTE_AHORA = "Ahora";
+export const ACTUALIZANDO = "Estoy actualizando la información.";
+export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
+export const NOMBRE_DICE = "Lo que dice Vigía";

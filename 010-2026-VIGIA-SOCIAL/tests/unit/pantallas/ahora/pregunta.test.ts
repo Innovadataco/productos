@@ -63,6 +63,8 @@ describe("campo de pregunta", () => {
     ["cargando", false],
     ["sin-datos", false],
     ["error-carga", false],
+    ["actualizando", true],
+    ["error-actualizar", true],
   ])("en %s, hay campo: %s", (nombre, hay) => {
     expect(pintar(ESCENARIOS[nombre]).includes("<input")).toBe(hay);
   });
@@ -72,7 +74,11 @@ describe("campo de pregunta", () => {
 
     expect(html).toContain("readOnly");
     expect(html).toMatch(/<button type="submit"[^>]*aria-disabled="true"/);
-    expect(html).not.toMatch(/\sdisabled/);
+    expect(html).not.toMatch(/<input[^>]*\sdisabled/);
+  });
+
+  test("desde el servidor «Enviar» sale inactivo, para que Enter no recargue la página", () => {
+    expect(pintar(ESCENARIOS.calma)).toMatch(/<button type="submit"[^>]*\sdisabled=""/);
   });
 
   test("sin pensar se puede escribir", () => {

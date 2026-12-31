@@ -1,10 +1,16 @@
 /**
- * Candado de src/pantallas/: la pantalla no consulta nada, no guarda nada en el navegador, no interpreta HTML y no
- * cruza los límites de X (sin «Investigar esta cuenta», sin juicios de spam o coordinación, sin puntajes, sin fecha
- * de apertura y sin iframe). Recorre toda la carpeta, y cada regla se prueba con un archivo inventado que la viola.
+ * Candado de src/pantallas/ (todas sus subcarpetas). Se revisa el código sin comentarios, y cada regla tiene un caso
+ * inventado que la viola:
+ * - la red, el almacenamiento del navegador, el HTML interpretado y los iframes;
+ * - importaciones: solo `react` y rutas relativas que no salgan de src/pantallas; en CSS, nada de fuera;
+ * - límites de X: ofrecer investigar a una persona; llamar spam, automatizada, bot, coordinada, sospechosa o falsa a una
+ *   cuenta; y puntajes;
+ * - fecha de apertura de una cuenta: solo se admitirá en la tarjeta (PR 8). La conclusión sobre la antigüedad, en
+ *   ningún sitio (PLAN-2 §3).
+ * Las reglas de texto son una red, no una garantía: no entienden frases escritas de otra manera.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
@@ -14,44 +20,73 @@ import { pintar } from "./ahora/apoyo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const CARPETA = "src/pantallas";
+/** La tarjeta de la publicación (PR 8): el único sitio donde la fecha de apertura se mostrará, como dato. */
+const CARPETA_CON_FECHA = `${CARPETA}/tarjeta/`;
 
 interface Fuente {
   readonly ruta: string;
   readonly texto: string;
 }
 
-/** Se buscan en el archivo entero, comentarios incluidos. */
-const EN_EL_CODIGO: readonly (readonly [RegExp, string])[] = [
+type Regla = readonly [RegExp, string];
+
+const REGLAS: readonly Regla[] = [
   [/\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b/, "consulta la red"],
-  [/(?:from\s*|import\s*\(?\s*)["'](?:@\/|(?:\.\.\/)+)(?:db|nube)(?:\/|["'])/, "importa datos o nube"],
-  [/["']@anthropic-ai\//, "importa el modelo"],
-  [/(?:from\s*|import\s*\(?\s*)["'][^"']*app\/vitrina/, "importa la vitrina"],
   [/\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b|\bdocument\.cookie\b/, "guarda en el navegador"],
   [/\bdangerouslySetInnerHTML\b|\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b/, "interpreta HTML"],
   [/<iframe\b|["']iframe["']/i, "usa un iframe"],
+  [/@import\b|url\(\s*["']?(?:https?:)?\/\//i, "carga algo de fuera"],
+  [
+    /investig(?:ar|ue)\s+(?:a\s+)?(?:la|esta|una|este|un|el|las|estas|unas|estos|unos|los)\s+(?:cuenta|persona|usuario|perfil)/i,
+    "ofrece investigar a una persona",
+  ],
+  [/\bspam\b/i, "habla de spam"],
+  [/autom[aá]tic[oa]s?\b|automatizad/i, "dice que una cuenta es automatizada"],
+  [/\bbots?\b/i, "llama a alguien un bot"],
+  [/coordinad|coordinaci[oó]n/i, "habla de coordinación"],
+  [/puntaje|\bscore\b|\b\d{1,3}\s*\/\s*100\b/i, "pone un puntaje"],
+  [/sospechos/i, "llama sospechosa a una cuenta"],
+  [/(?:cuentas?|perfil(?:es)?)\s+fals[ao]s?/i, "llama falsa a una cuenta"],
+  [
+    /cuentas?\s+(?:muy\s+)?(?:nuevas?|recientes?)\b|reci[eé]n\s+(?:cread|abiert)|(?:abri[oó]|abiert[ao]|cread[ao])[^"'`<.]{0,30}hace\s+poco/i,
+    "saca una conclusión sobre la antigüedad",
+  ],
 ];
 
-/** Se buscan en lo que puede llegar a la pantalla: el código sin comentarios. */
-const EN_LOS_TEXTOS: readonly (readonly [RegExp, string])[] = [
-  [/investigar\s+esta\s+cuenta/i, "ofrece investigar una cuenta"],
-  [/\bspam\b|autom[aá]tic|coordinad/i, "juzga cuentas o publicaciones"],
+const FECHA_DE_APERTURA: Regla = [
+  /abri[oó]\s+(?:la|su)\s+cuenta|cuenta\s+(?:abierta|creada)|fecha\s+de\s+(?:apertura|creaci[oó]n)|abrioCuenta|fecha(?:De)?Apertura/i,
+  "muestra la fecha de apertura",
 ];
 
 function sinComentarios({ ruta, texto }: Fuente): string {
   if (!/\.tsx?$/.test(ruta)) return texto.replace(/\/\*[\s\S]*?\*\//g, "");
-  const opciones = { removeComments: true, jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ESNext };
-  return ts.transpileModule(texto, { compilerOptions: opciones, fileName: ruta }).outputText;
+  const tipo = ruta.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const arbol = ts.createSourceFile(ruta, texto, ts.ScriptTarget.ESNext, true, tipo);
+  return ts.createPrinter({ removeComments: true }).printFile(arbol);
+}
+
+function permitida(ruta: string, modulo: string): boolean {
+  if (modulo === "react") return true;
+  return modulo.startsWith(".") && posix.join(posix.dirname(ruta), modulo).startsWith(`${CARPETA}/`);
+}
+
+function importaciones({ ruta, texto }: Fuente, codigo: string): string[] {
+  if (!/\.tsx?$/.test(ruta)) return [];
+  const prohibidas = ts
+    .preProcessFile(texto, true, true)
+    .importedFiles.filter(({ fileName }) => !permitida(ruta, fileName))
+    .map(({ fileName }) => `importación no permitida (${fileName})`);
+  const sinNombre = /\b(?:import|require)\s*\(\s*(?=[^\s"'])/.test(codigo);
+  return sinNombre ? [...prohibidas, "importación que no se puede revisar"] : prohibidas;
 }
 
 function problemas(fuentes: readonly Fuente[]): string[] {
   if (fuentes.length === 0) return ["no hay archivos que revisar"];
   return fuentes.flatMap((fuente) => {
-    const visible = sinComentarios(fuente);
-    const hallados = [
-      ...EN_EL_CODIGO.filter(([regla]) => regla.test(fuente.texto)),
-      ...EN_LOS_TEXTOS.filter(([regla]) => regla.test(visible)),
-    ];
-    return hallados.map(([, motivo]) => `${fuente.ruta}: ${motivo}`);
+    const codigo = sinComentarios(fuente);
+    const reglas = fuente.ruta.startsWith(CARPETA_CON_FECHA) ? REGLAS : [...REGLAS, FECHA_DE_APERTURA];
+    const motivos = reglas.filter(([regla]) => regla.test(codigo)).map(([, motivo]) => motivo);
+    return [...motivos, ...importaciones(fuente, codigo)].map((motivo) => `${fuente.ruta}: ${motivo}`);
   });
 }
 
@@ -82,10 +117,18 @@ describe("candado de las pantallas", () => {
     ["x.ts", "const s = new WebSocket(url);", /consulta la red/],
     ["x.ts", "const e = new EventSource(url);", /consulta la red/],
     ["x.ts", "navigator.sendBeacon(url, dato);", /consulta la red/],
-    ["x.ts", 'import { conCliente } from "@/db/con-cliente";', /datos o nube/],
-    ["x.ts", 'import { x } from "../../nube/x";', /datos o nube/],
-    ["x.ts", 'import Anthropic from "@anthropic-ai/sdk";', /el modelo/],
-    ["x.ts", 'import { ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";', /la vitrina/],
+    ["x.ts", 'import { conCliente } from "@/db/con-cliente";', /importación no permitida/],
+    ["x.ts", 'import { x } from "../../nube/x";', /importación no permitida/],
+    ["x.ts", 'import Anthropic from "@anthropic-ai/sdk";', /importación no permitida/],
+    ["x.ts", 'import { ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";', /importación no permitida/],
+    ["x.ts", 'import type { Cliente } from "@prisma/client";', /importación no permitida/],
+    ["x.ts", 'import { readFileSync } from "node:fs";', /importación no permitida/],
+    ["x.ts", 'export { salud } from "../../salud/salud";', /importación no permitida/],
+    ["x.ts", 'const m = await import("swr");', /importación no permitida/],
+    ["x.ts", 'const m = require("axios");', /importación no permitida/],
+    ["x.ts", "const m = await import(nombre);", /importación que no se puede revisar/],
+    ["x.css", '@import "https://ejemplo.example/x.css";', /carga algo de fuera/],
+    ["x.css", '.x { background: url("https://ejemplo.example/x.png"); }', /carga algo de fuera/],
     ["x.ts", 'localStorage.setItem("pregunta", texto);', /navegador/],
     ["x.ts", "sessionStorage.clear();", /navegador/],
     ["x.ts", 'indexedDB.open("v");', /navegador/],
@@ -94,20 +137,56 @@ describe("candado de las pantallas", () => {
     ["x.ts", "nodo.innerHTML = texto;", /interpreta HTML/],
     ["x.ts", "nodo.insertAdjacentHTML('beforeend', texto);", /interpreta HTML/],
     ["x.tsx", 'export const X = () => <iframe title="x" />;', /iframe/],
-    ["x.ts", 'export const BOTON = "Investigar esta cuenta";', /investigar una cuenta/],
-    ["x.tsx", "export const X = () => <p>Investigar esta cuenta</p>;", /investigar una cuenta/],
-    ["x.ts", 'export const T = "Parece Spam.";', /juzga/],
-    ["x.ts", 'export const T = "Es una cuenta automática.";', /juzga/],
-    ["x.ts", 'export const T = "Parece coordinado.";', /juzga/],
-    ["x.css", '.x::after { content: "spam"; }', /juzga/],
+    ["x.ts", 'export const BOTON = "Investigar esta cuenta";', /investigar a una persona/],
+    ["x.tsx", "export const X = () => <p>Investigar esta cuenta</p>;", /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigue la cuenta";', /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigar una persona";', /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigue a este usuario";', /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigar estas cuentas";', /investigar a una persona/],
+    ["x.ts", 'export const BOTON = "Investigue a los usuarios";', /investigar a una persona/],
+    ["x.ts", 'export const T = "Parece Spam.";', /spam/],
+    ["x.ts", 'export const T = "Es una cuenta automática.";', /automatizada/],
+    ["x.ts", 'export const T = "Actividad automatizada.";', /automatizada/],
+    ["x.ts", 'export const T = "Parece un bot.";', /un bot/],
+    ["x.ts", 'export const T = "Son bots.";', /un bot/],
+    ["x.ts", 'export const T = "Parece coordinado.";', /coordinación/],
+    ["x.ts", 'export const T = "Hay coordinación.";', /coordinación/],
+    ["x.ts", 'export const T = "Críticas coordinadas.";', /coordinación/],
+    ["x.ts", 'export const T = "Puntaje de riesgo";', /puntaje/],
+    ["x.ts", "export const score = 3;", /puntaje/],
+    ["x.tsx", "export const X = () => <p>Riesgo: 85/100</p>;", /puntaje/],
+    ["x.ts", 'export const T = "Actividad sospechosa";', /sospechosa/],
+    ["x.ts", 'export const T = "Parece una cuenta falsa";', /falsa/],
+    ["x.ts", 'export const T = "Son perfiles falsos";', /falsa/],
+    ["x.css", '.x::after { content: "spam"; }', /spam/],
+    ["x.ts", 'export const T = "Abrió la cuenta en 2024";', /fecha de apertura/],
+    ["x.ts", 'export const T = "Fecha de apertura";', /fecha de apertura/],
+    ["x.ts", "export interface C { readonly abrioCuenta: string }", /fecha de apertura/],
+    ["x.ts", 'export const T = "Es una cuenta nueva";', /conclusión sobre la antigüedad/],
+    ["x.ts", 'export const T = "Cuenta recién creada";', /conclusión sobre la antigüedad/],
+    ["x.ts", 'export const T = "Se abrió hace poco";', /conclusión sobre la antigüedad/],
   ])("ve la violación en %s: %s", (nombre, texto, motivo) => {
     expect(problemas([{ ruta: `${CARPETA}/esfera/${nombre}`, texto }])).toEqual([expect.stringMatching(motivo)]);
   });
 
-  test("un comentario que explica la regla no es un texto de pantalla", () => {
-    const texto = "// Aquí nada se ajusta de forma automática ni coordinada.\nexport const UNO = 1;";
+  test.each([
+    ["x.ts", 'export const T = "Se actualiza automáticamente.";'],
+    ["x.ts", "// Aquí nunca se usa localStorage.\nexport const UNO = 1;"],
+    ["x.tsx", "/** Sin innerHTML ni fetch(): texto plano. */\nexport const X = () => <p>{/* nada de iframe */}Hola</p>;"],
+    ["x.ts", "// Aquí nada se juzga como automático ni coordinado, ni hay puntaje.\nexport const UNO = 1;"],
+    ["x.css", "/* sin spam ni @import */\n.x { width: 100%; }"],
+    ["x.ts", 'import { useRef } from "react";\nimport estilos from "./x.module.css";\nimport type { Y } from "../contrato/ahora";'],
+  ])("deja pasar %s: %s", (nombre, texto) => {
+    expect(problemas([{ ruta: `${CARPETA}/ahora/${nombre}`, texto }])).toEqual([]);
+  });
 
-    expect(problemas([{ ruta: `${CARPETA}/x.ts`, texto }])).toEqual([]);
+  test("en la tarjeta (PR 8) la fecha sola se admite y la conclusión no", () => {
+    const ruta = `${CARPETA}/tarjeta/Tarjeta.tsx`;
+
+    expect(problemas([{ ruta, texto: 'export const T = "Abrió la cuenta en marzo de 2024";' }])).toEqual([]);
+    expect(problemas([{ ruta, texto: 'export const T = "Abrió la cuenta hace poco";' }])).toEqual([
+      expect.stringMatching(/conclusión sobre la antigüedad/),
+    ]);
   });
 });
 
@@ -115,7 +194,7 @@ describe("límites en lo que se ve", () => {
   test.each(NOMBRES_ESCENARIO)("el escenario %s no cruza ningún límite", (nombre) => {
     const html = pintar(ESCENARIOS[nombre]);
 
-    expect(html).not.toMatch(/investigar\s+esta\s+cuenta|spam|autom[aá]tic|coordinad|<iframe/i);
+    expect(problemas([{ ruta: `${CARPETA}/ahora/${nombre}.html.ts`, texto: `const html = ${JSON.stringify(html)};` }])).toEqual([]);
   });
 
   test.each(NOMBRES_ESCENARIO)("el escenario %s no pregunta por personas", (nombre) => {
@@ -125,7 +204,7 @@ describe("límites en lo que se ve", () => {
   const ATAQUE = "<img src=x onerror=alert(1)>";
   const datos = {
     ...DATOS_ALERTA,
-    mensaje: { ...DATOS_ALERTA.mensaje, texto: ATAQUE, opciones: [{ id: "o", texto: ATAQUE }] },
+    mensaje: { ...DATOS_ALERTA.mensaje, texto: ATAQUE, opciones: [{ id: "o", texto: ATAQUE }] as const },
   };
   const conPregunta: EstadoAhora = { tipo: "pensando", pregunta: { origen: "escrita", texto: ATAQUE }, datos };
 

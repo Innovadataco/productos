@@ -16,6 +16,18 @@ const TOQUE_MINIMO = 44;
 /** Márgenes de la columna: la esquina reservada para el botón de pausa empieza ahí. */
 const MARGEN_LATERAL = 20;
 const MARGEN_SUPERIOR = 12;
+/** Cuántas cosas se tocan en cada estado: opciones, «Intentar otra vez» y «Enviar», más el campo. */
+const CONTROLES: Readonly<Record<NombreEscenario, number>> = {
+  calma: 4,
+  alerta: 5,
+  pensando: 5,
+  cargando: 0,
+  "sin-datos": 0,
+  "error-carga": 1,
+  "error-pregunta": 6,
+  actualizando: 5,
+  "error-actualizar": 6,
+};
 /** El aviso de desarrollo de Next tapa una esquina de la ventana y no es parte de la pantalla. */
 const SIN_AVISO_DE_DESARROLLO = "nextjs-portal { display: none !important; }";
 /** Centro (0,285 del alto) más radio (0,33 del ancho) de la esfera a 375x812: ver esfera/parametros.ts. */
@@ -198,7 +210,9 @@ for (const estado of NOMBRES_ESCENARIO) {
         await page.setViewportSize(pantalla);
         await abrir(page, estado);
 
-        for (const control of await page.locator("main :is(button, input, a, [tabindex='0'])").all()) {
+        const controles = page.locator("main :is(button, input, a, [tabindex='0'])");
+        await expect(controles).toHaveCount(CONTROLES[estado]);
+        for (const control of await controles.all()) {
           const caja = (await control.boundingBox())!;
           expect.soft(Math.min(caja.width, caja.height), await control.evaluate((e) => e.outerHTML)).toBeGreaterThanOrEqual(TOQUE_MINIMO);
         }
@@ -278,4 +292,57 @@ test("la frase entra con suavidad, y con «reducir movimiento» no", async ({ pa
   expect(await frase.evaluate((e) => getComputedStyle(e).animationDuration)).toBe("0.5s");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(frase).toHaveCSS("animation-name", "none");
+});
+
+test.describe("con colores forzados y tema claro", () => {
+  test.use({ colorScheme: "light", contextOptions: { forcedColors: "active" } });
+
+  test("el lienzo se oculta, el foco se ve y «Enviar» conserva su borde", async ({ page }) => {
+    await page.goto("/vitrina?estado=alerta");
+    await expect(boton(page, "Enviar")).toBeEnabled();
+    expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
+
+    await expect(page.locator("main canvas")).toBeHidden();
+    await tabular(page, boton(page, "¿Qué están pidiendo?"));
+    const borde = await boton(page, "Enviar").evaluate((e) => {
+      const estilo = getComputedStyle(e);
+      return { forma: estilo.borderTopStyle, grosor: Number.parseFloat(estilo.borderTopWidth), color: estilo.borderTopColor };
+    });
+    expect(borde.forma).toBe("solid");
+    expect(borde.grosor).toBeGreaterThanOrEqual(1);
+    expect(borde.color).not.toBe("rgba(0, 0, 0, 0)");
+  });
+});
+
+test("sin JavaScript todavía, Enter no recarga la página ni borra lo escrito", async ({ browser, baseURL }) => {
+  const contexto = await browser.newContext({ javaScriptEnabled: false, baseURL, viewport: CELULAR });
+  const page = await contexto.newPage();
+  await page.goto("/vitrina?estado=calma");
+  await expect(boton(page, "Enviar")).toBeDisabled();
+
+  await campo(page).fill("¿Qué pasó?");
+  await campo(page).press("Enter");
+  // Si el formulario se enviara, la navegación ocurriría enseguida.
+  await page.waitForTimeout(1000);
+
+  expect(new URL(page.url()).search).toBe("?estado=calma");
+  await expect(campo(page)).toHaveValue("¿Qué pasó?");
+  await contexto.close();
+});
+
+test("al montar no hay errores de hidratación ni de consola", async ({ page }) => {
+  const errores: string[] = [];
+  page.on("console", (mensaje) => mensaje.type() === "error" && errores.push(mensaje.text()));
+  page.on("pageerror", (error) => errores.push(error.message));
+
+  await abrir(page, "alerta");
+
+  await expect(boton(page, "Enviar")).toBeEnabled();
+  expect(errores).toEqual([]);
+});
+
+test("al pensar, el campo de solo lectura se ve distinto", async ({ page }) => {
+  await abrir(page, "pensando");
+
+  await expect(campo(page)).toHaveCSS("border-top-style", "dashed");
 });

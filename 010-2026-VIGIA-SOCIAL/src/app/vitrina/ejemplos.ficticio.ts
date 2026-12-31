@@ -47,6 +47,8 @@ export const NOMBRES_ESCENARIO = [
   "sin-datos",
   "error-carga",
   "error-pregunta",
+  "actualizando",
+  "error-actualizar",
 ] as const;
 
 export type NombreEscenario = (typeof NOMBRES_ESCENARIO)[number];
@@ -59,4 +61,6 @@ export const ESCENARIOS: Readonly<Record<NombreEscenario, EstadoAhora>> = {
   "sin-datos": { tipo: "sin_datos" },
   "error-carga": { tipo: "error", operacion: "cargar" },
   "error-pregunta": { tipo: "error", operacion: "preguntar", pregunta: PREGUNTA, datos: DATOS_ALERTA },
+  actualizando: { tipo: "cargando", datos: DATOS_ALERTA },
+  "error-actualizar": { tipo: "error", operacion: "cargar", datos: DATOS_ALERTA },
 };

@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { NOMBRE_DICE } from "./textos";
 import type { Vista } from "./vista";
 import estilos from "./ahora.module.css";
 
@@ -13,6 +14,8 @@ export function LoQueDice({ vista, ref }: PropsLoQueDice) {
     <div
       ref={ref}
       className={estilos.dice}
+      role="group"
+      aria-label={NOMBRE_DICE}
       data-con-aviso={vista.aviso ? true : undefined}
       data-dice
       tabIndex={-1}

@@ -138,11 +138,12 @@ describe("intentar otra vez", () => {
 });
 
 describe("anuncio para el lector de pantalla", () => {
-  test("es el mismo nodo desde el inicio y solo cambia su texto: piensa, termina y falla", () => {
-    const pregunta = { origen: "escrita", texto: "¿Y ahora?" } as const;
+  const pregunta = { origen: "escrita", texto: "¿Y ahora?" } as const;
+
+  test("se monta vacío y desde el primer cambio dice lo que pasa, siempre en el mismo nodo", () => {
     mostrar({ tipo: "cargando" });
     const region = contenedor.querySelector('[role="status"]')!;
-    const texto = region.firstChild;
+    expect(region.textContent).toBe("");
     const dichos: string[] = [];
     const pasos: readonly EstadoAhora[] = [
       { tipo: "listo", datos: DATOS_ALERTA },
@@ -155,15 +156,125 @@ describe("anuncio para el lector de pantalla", () => {
       mostrar(paso);
       expect(contenedor.querySelectorAll('[role="status"]')).toHaveLength(1);
       expect(contenedor.querySelector('[role="status"]')).toBe(region);
-      expect(region.firstChild).toBe(texto);
       dichos.push(region.textContent!);
     }
 
-    expect(dichos.slice(1)).toEqual([
+    expect(dichos).toEqual([
+      expect.stringContaining("En alerta. Subieron las críticas"),
       "En alerta. Estoy revisando su pregunta.",
       "En alerta. Ya revisé.",
       "En alerta. No pude responder su pregunta.",
     ]);
+  });
+
+  test("volver al primer estado también se anuncia, y repetir el mismo no cambia nada", () => {
+    mostrar(ESCENARIOS.alerta);
+    mostrar(ESCENARIOS.alerta);
+    const region = contenedor.querySelector('[role="status"]')!;
+    expect(region.textContent).toBe("");
+
+    mostrar(ESCENARIOS.pensando);
+    mostrar(ESCENARIOS.alerta);
+
+    expect(region.textContent).toContain("En alerta. Subieron las críticas");
+  });
+});
+
+describe("doble toque, con un padre que tarda en cambiar el estado", () => {
+  const veces = () => acciones.onPreguntar.mock.calls.length + acciones.onReintentar.mock.calls.length;
+
+  test("dos toques en una opción preguntan una vez, y otra opción tampoco entra", () => {
+    mostrar(ESCENARIOS.alerta);
+
+    tocar("¿Qué puedo decir?");
+    tocar("¿Qué puedo decir?");
+    tocar("¿Desde cuándo pasa?");
+
+    expect(veces()).toBe(1);
+  });
+
+  test("tras enviar, un segundo envío no sale y lo escrito se conserva", () => {
+    mostrar(ESCENARIOS.alerta);
+    escribir("Primera");
+    tocar("Enviar");
+    escribir("Segunda");
+
+    tocar("Enviar");
+
+    expect(veces()).toBe(1);
+    expect(campo().value).toBe("Segunda");
+  });
+
+  test("dos toques en «Intentar otra vez» reintentan una vez", () => {
+    mostrar(ESCENARIOS["error-pregunta"]);
+
+    tocar("Intentar otra vez");
+    tocar("Intentar otra vez");
+
+    expect(veces()).toBe(1);
+  });
+
+  test("un envío vacío no deja nada bloqueado", () => {
+    mostrar(ESCENARIOS.alerta);
+    tocar("Enviar");
+
+    tocar("¿Qué puedo decir?");
+
+    expect(veces()).toBe(1);
+  });
+
+  test("se suelta al cambiar el estado, aunque después vuelva el mismo de antes", () => {
+    mostrar(ESCENARIOS.alerta);
+    tocar("¿Qué puedo decir?");
+    mostrar(ESCENARIOS.pensando);
+    mostrar(ESCENARIOS.alerta);
+
+    tocar("¿Qué puedo decir?");
+
+    expect(veces()).toBe(2);
+  });
+});
+
+describe("foco cuando llegan opciones nuevas", () => {
+  const conOpciones = (mensajeId: string, ids: readonly string[]): EstadoAhora => {
+    const [a, b] = ids.map((id) => ({ id, texto: `Opción ${id}` }));
+    const opciones = a && b ? ([a, b] as const) : a ? ([a] as const) : ([] as const);
+    return { tipo: "listo", datos: { ...DATOS_ALERTA, mensaje: { ...DATOS_ALERTA.mensaje, id: mensajeId, opciones } } };
+  };
+
+  test.each([[["c", "d"]], [[]]])("si desaparece la opción enfocada (%j), pasa a lo que dice el agente", (ids) => {
+    mostrar(conOpciones("m-1", ["a", "b"]));
+    act(() => boton("Opción b").focus());
+
+    mostrar(conOpciones("m-2", ids));
+
+    expect(document.activeElement).toBe(bloqueDelMensaje());
+  });
+
+  test("si la opción enfocada sigue, el foco no se mueve", () => {
+    mostrar(conOpciones("m-1", ["a", "b"]));
+    act(() => boton("Opción b").focus());
+
+    mostrar(conOpciones("m-2", ["b", "c"]));
+
+    expect(document.activeElement).toBe(boton("Opción b"));
+  });
+
+  test("si el foco estaba en otro lugar, no se mueve", () => {
+    mostrar(conOpciones("m-1", ["a", "b"]));
+    act(() => campo().focus());
+
+    mostrar(conOpciones("m-2", ["c", "d"]));
+
+    expect(document.activeElement).toBe(campo());
+  });
+
+  test("sin foco en la pantalla, unas opciones nuevas no se lo llevan", () => {
+    mostrar(conOpciones("m-1", ["a", "b"]));
+
+    mostrar(conOpciones("m-2", ["c", "d"]));
+
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

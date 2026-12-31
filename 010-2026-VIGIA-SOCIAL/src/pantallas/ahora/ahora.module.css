@@ -183,7 +183,8 @@
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
-  border: 0;
+  /* Transparente: solo se ve cuando el sistema fuerza los colores. */
+  border: 1px solid transparent;
   border-radius: 50%;
   background: #fff;
   color: #09090d;
@@ -233,6 +234,13 @@
   background: #16161d;
   color: inherit;
   font: inherit;
+}
+
+/* Pensando: se puede recorrer y copiar, pero no escribir. */
+.campo:read-only {
+  border-style: dashed;
+  color: #ffffffa8;
+  cursor: progress;
 }
 
 .campo::placeholder {
@@ -299,6 +307,17 @@
 .pantalla :focus-visible {
   outline: 3px solid #9fe8ff;
   outline-offset: 3px;
+}
+
+/* Colores forzados: los puntos estorban, y un borde transparente pasa a verse. */
+@media (forced-colors: active) {
+  .pantalla canvas {
+    display: none;
+  }
+
+  .parte {
+    border-top-color: Canvas;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,7 +1,7 @@
 /** R2: cargando, sin datos, pensando y los dos errores dicen lo suyo; solo se ofrece lo que sirve. */
 import { describe, expect, test } from "vitest";
 import { ESCENARIOS, type NombreEscenario, NOMBRES_ESCENARIO } from "@/app/vitrina/ejemplos.ficticio";
-import { calcularVista } from "@/pantallas/ahora/vista";
+import { anunciar, calcularVista } from "@/pantallas/ahora/vista";
 import type { EstadoEsfera } from "@/pantallas/esfera/tipos";
 import { pintar } from "./apoyo";
 
@@ -34,6 +34,20 @@ const CASOS: Readonly<Record<NombreEscenario, Caso>> = {
   "error-carga": { texto: "No pude cargar la información.", ocupado: false, reintento: true, conDatos: false, esfera: "calma" },
   "error-pregunta": {
     texto: "No pude responder su pregunta.",
+    ocupado: false,
+    reintento: true,
+    conDatos: true,
+    esfera: "alerta",
+  },
+  actualizando: {
+    texto: "Estoy actualizando la información.",
+    ocupado: false,
+    reintento: false,
+    conDatos: true,
+    esfera: "alerta",
+  },
+  "error-actualizar": {
+    texto: "No pude actualizar la información.",
     ocupado: false,
     reintento: true,
     conDatos: true,
@@ -102,7 +116,7 @@ describe("con una pregunta en curso o fallida", () => {
     const html = pintar(ESCENARIOS.pensando);
 
     expect(html.match(/aria-disabled="true"/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(html).not.toMatch(/\sdisabled/);
+    expect(html).not.toMatch(/<button type="button"[^>]*\sdisabled/);
   });
 
   test("sin pensar, ninguna opción queda marcada como no disponible", () => {
@@ -111,7 +125,7 @@ describe("con una pregunta en curso o fallida", () => {
 });
 
 test.each(NOMBRES_ESCENARIO)("%s marca el mensaje como compartido solo si debajo hay un aviso", (nombre) => {
-  const conAviso = nombre === "pensando" || nombre === "error-pregunta";
+  const conAviso = ["pensando", "error-pregunta", "actualizando", "error-actualizar"].includes(nombre);
 
   expect(pintar(ESCENARIOS[nombre]).includes("data-con-aviso")).toBe(conAviso);
 });
@@ -124,15 +138,30 @@ const ANUNCIOS: Readonly<Record<NombreEscenario, string>> = {
   "sin-datos": "Todavía no tengo menciones para mostrarle.",
   "error-carga": "No pude cargar la información.",
   "error-pregunta": "En alerta. No pude responder su pregunta.",
+  actualizando: "En alerta. Estoy actualizando la información.",
+  "error-actualizar": "En alerta. No pude actualizar la información.",
 };
 
-test.each(NOMBRES_ESCENARIO)("%s tiene una sola región de estado, que dice lo que pasa", (nombre) => {
+test.each(NOMBRES_ESCENARIO)("%s: una sola región de estado, vacía al cargar, y lo que dirá", (nombre) => {
   const html = pintar(ESCENARIOS[nombre]);
   const regiones = [...html.matchAll(/<p[^>]*role="status"[^>]*>([^<]*)<\/p>/g)];
 
   expect(regiones).toHaveLength(1);
-  expect(regiones[0]?.[1]).toContain(ANUNCIOS[nombre]);
+  expect(regiones[0]?.[1]).toBe("");
+  expect(anunciar(calcularVista(ESCENARIOS[nombre]))).toContain(ANUNCIOS[nombre]);
   expect(html).not.toContain("aria-live");
+});
+
+test.each(["actualizando", "error-actualizar"] as const)("«%s» conserva la alerta y su mensaje", (nombre) => {
+  const html = pintar(ESCENARIOS[nombre]);
+
+  expect(html).toContain('data-nivel="alerta"');
+  expect(html).toContain(">En alerta</p>");
+  expect(html).toContain("Subieron las críticas");
+});
+
+test.each(["cargando", "error-carga"] as const)("«%s» sin datos queda como siempre: sin nivel ni mensaje", (nombre) => {
+  expect(pintar(ESCENARIOS[nombre])).not.toContain("data-nivel");
 });
 
 test.each(["pensando", "error-pregunta"] as const)("en %s la alerta sigue escrita a la vista", (nombre) => {

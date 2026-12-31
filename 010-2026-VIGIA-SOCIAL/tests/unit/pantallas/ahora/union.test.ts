@@ -19,6 +19,8 @@ describe("esfera en la pantalla", () => {
     ["sin-datos", "calma"],
     ["error-carga", "calma"],
     ["error-pregunta", "alerta"],
+    ["actualizando", "alerta"],
+    ["error-actualizar", "alerta"],
   ])("en %s recibe «%s», y hay una sola", (nombre, estado) => {
     const html = pintar(ESCENARIOS[nombre]);
 

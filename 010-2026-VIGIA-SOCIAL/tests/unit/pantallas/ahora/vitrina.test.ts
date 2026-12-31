@@ -87,7 +87,19 @@ describe("vitrina de «Ahora»", () => {
     expect(dice()).toContain("Respuesta de muestra 1");
   });
 
-  test.each(["pensando", "cargando"] as const)("el escenario «%s» se queda quieto para poder mirarlo", (nombre) => {
+  test("«Intentar otra vez» tras fallar la actualización conserva la alerta mientras carga", () => {
+    abrir("error-actualizar");
+
+    tocar("Intentar otra vez");
+    expect(dice()).toContain("En alerta");
+    expect(dice()).toContain("Estoy actualizando la información.");
+    esperar();
+
+    expect(dice()).toContain("En alerta");
+    expect(dice()).toContain("Respuesta de muestra 1");
+  });
+
+  test.each(["pensando", "cargando", "actualizando"] as const)("el escenario «%s» se queda quieto para poder mirarlo", (nombre) => {
     abrir(nombre);
     const antes = dice();
 

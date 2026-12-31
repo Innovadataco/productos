@@ -1,4 +1,4 @@
-/** La vitrina solo admite los siete escenarios de la lista; cualquier otra cosa cae en calma. */
+/** La vitrina solo admite los escenarios de la lista; cualquier otra cosa cae en calma. */
 import { describe, expect, test } from "vitest";
 import { NOMBRES_ESCENARIO } from "@/app/vitrina/ejemplos.ficticio";
 import { elegirEscenario } from "@/app/vitrina/escenario";

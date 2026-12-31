@@ -21,14 +21,20 @@ export interface OpcionAgente {
   readonly texto: string;
 }
 
+/** De cero a tres. */
+export type OpcionesAgente =
+  | readonly []
+  | readonly [OpcionAgente]
+  | readonly [OpcionAgente, OpcionAgente]
+  | readonly [OpcionAgente, OpcionAgente, OpcionAgente];
+
 export interface MensajeAgente {
   /** Cambia con cada mensaje. */
   readonly id: string;
   /** Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). */
   readonly texto: string;
   readonly nivel: NivelAhora;
-  /** De 0 a 3. */
-  readonly opciones: readonly OpcionAgente[];
+  readonly opciones: OpcionesAgente;
 }
 
 /** De la más antigua a la actual; la última es «ahora». Sin horas, el estado es `sin_datos`. Las usa el PR 8. */
@@ -43,12 +49,13 @@ export type PreguntaAhora =
   | { readonly origen: "opcion"; readonly opcionId: string; readonly texto: string }
   | { readonly origen: "escrita"; readonly texto: string };
 
+/** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */
 export type EstadoAhora =
-  | { readonly tipo: "cargando" }
+  | { readonly tipo: "cargando"; readonly datos?: DatosAhora }
   | { readonly tipo: "sin_datos" }
   | { readonly tipo: "listo"; readonly datos: DatosAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
-  | { readonly tipo: "error"; readonly operacion: "cargar" }
+  | { readonly tipo: "error"; readonly operacion: "cargar"; readonly datos?: DatosAhora }
   | {
       readonly tipo: "error";
       readonly operacion: "preguntar";
@@ -56,6 +63,10 @@ export type EstadoAhora =
       readonly datos: DatosAhora;
     };
 
+/**
+ * El padre debe cambiar `estado` siempre tras `onPreguntar` y `onReintentar`, también si falla: hasta que cambie, la
+ * pantalla no vuelve a llamarlas (así un doble toque no pregunta dos veces).
+ */
 export interface AccionesAhora {
   readonly onPreguntar: (pregunta: PreguntaAhora) => void;
   /** Repite lo que falló: la carga o la pregunta que trae el estado. */

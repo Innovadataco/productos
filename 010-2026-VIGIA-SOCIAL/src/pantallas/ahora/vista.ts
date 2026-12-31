@@ -49,7 +49,10 @@ function conMensaje(mensaje: MensajeAgente, cambios: Partial<Vista> = {}): Vista
 }
 
 function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
-  if (estado.operacion === "cargar") return sinDatos(textos.ERROR_CARGAR, { reintentar: true });
+  if (estado.operacion === "cargar") {
+    if (!estado.datos) return sinDatos(textos.ERROR_CARGAR, { reintentar: true });
+    return conMensaje(estado.datos.mensaje, { aviso: textos.ERROR_ACTUALIZAR, reintentar: true });
+  }
   return conMensaje(estado.datos.mensaje, {
     aviso: textos.ERROR_PREGUNTAR,
     pregunta: textos.citar(estado.pregunta.texto),
@@ -60,6 +63,8 @@ function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
 export function calcularVista(estado: EstadoAhora): Vista {
   switch (estado.tipo) {
     case "cargando":
+      // Con lo último que se supo, la alerta no desaparece mientras se actualiza.
+      if (estado.datos) return conMensaje(estado.datos.mensaje, { aviso: textos.ACTUALIZANDO });
       return sinDatos(textos.CARGANDO, { ocupado: true, esfera: "pensando" });
     case "sin_datos":
       return sinDatos(textos.SIN_DATOS);

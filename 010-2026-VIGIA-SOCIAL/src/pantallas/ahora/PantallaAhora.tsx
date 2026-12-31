@@ -1,40 +1,24 @@
 "use client";
 
-import { useRef, useState } from "react";
-import type { OpcionAgente, PropsPantallaAhora } from "../contrato/ahora";
+import { useRef } from "react";
+import type { PropsPantallaAhora } from "../contrato/ahora";
 import { Esfera } from "../esfera/Esfera";
+import { useAcciones } from "./acciones";
+import { useAnuncio } from "./anuncio";
 import { BarraDePartes, PARTES } from "./BarraDePartes";
 import { CampoPregunta } from "./CampoPregunta";
 import { LoQueDice } from "./LoQueDice";
 import { Opciones } from "./Opciones";
-import { normalizarPregunta } from "./pregunta";
 import { REINTENTAR, TITULO } from "./textos";
-import { anunciar, calcularVista } from "./vista";
+import { calcularVista } from "./vista";
 import estilos from "./ahora.module.css";
 
-export function PantallaAhora({ estado, onPreguntar, onReintentar, onCambiarParte }: PropsPantallaAhora) {
+export function PantallaAhora(props: PropsPantallaAhora) {
+  const { estado, onCambiarParte } = props;
   const dice = useRef<HTMLDivElement>(null);
   const vista = calcularVista(estado);
-  const [escrito, setEscrito] = useState("");
-
-  const elegir = (opcion: OpcionAgente) => {
-    if (vista.ocupado) return;
-    onPreguntar({ origen: "opcion", opcionId: opcion.id, texto: opcion.texto });
-    dice.current?.focus();
-  };
-
-  // El botón desaparece al reintentar: el foco pasa a lo que dice el agente.
-  const reintentar = () => {
-    onReintentar();
-    dice.current?.focus();
-  };
-
-  const enviar = () => {
-    const texto = normalizarPregunta(escrito);
-    if (vista.ocupado || texto === null) return;
-    onPreguntar({ origen: "escrita", texto });
-    setEscrito("");
-  };
+  const anuncio = useAnuncio(estado, vista);
+  const { escrito, setEscrito, elegir, reintentar, enviar, enfocarDice } = useAcciones(props, vista.ocupado, dice);
 
   return (
     <main className={estilos.pantalla} data-nivel={vista.nivel ?? undefined}>
@@ -43,9 +27,9 @@ export function PantallaAhora({ estado, onPreguntar, onReintentar, onCambiarPart
         <h1 className={estilos.titulo}>{TITULO}</h1>
         {/* Todo el texto va sobre un fondo opaco: nunca encima de los puntos de la esfera. */}
         <div className={estilos.panel}>
-          {/* La única región de estado: está desde el inicio y solo cambia su texto. */}
+          {/* La única región de estado: está desde el inicio, vacía, y solo cambia su texto. */}
           <p className={estilos.anuncio} role="status">
-            {anunciar(vista)}
+            {anuncio}
           </p>
           <LoQueDice vista={vista} ref={dice} />
           {vista.reintentar && (
@@ -53,7 +37,12 @@ export function PantallaAhora({ estado, onPreguntar, onReintentar, onCambiarPart
               {REINTENTAR}
             </button>
           )}
-          <Opciones opciones={vista.opciones} ocupado={vista.ocupado} onElegir={elegir} />
+          <Opciones
+            opciones={vista.opciones}
+            ocupado={vista.ocupado}
+            onElegir={elegir}
+            onFocoPerdido={enfocarDice}
+          />
           {vista.conDatos && (
             <CampoPregunta valor={escrito} ocupado={vista.ocupado} onCambiar={setEscrito} onEnviar={enviar} />
           )}

@@ -1,4 +1,4 @@
-import { type FormEvent, useId } from "react";
+import { type FormEvent, useId, useSyncExternalStore } from "react";
 import { LARGO_MAXIMO_PREGUNTA } from "./pregunta";
 import { ENVIAR, ETIQUETA_CAMPO } from "./textos";
 import estilos from "./ahora.module.css";
@@ -28,9 +28,21 @@ function Flecha() {
   );
 }
 
+const sinSuscripcion = () => () => undefined;
+
+/** Falso en el servidor y al conectar; verdadero ya en el navegador. Sin error de hidratación. */
+const useMontado = () =>
+  useSyncExternalStore(
+    sinSuscripcion,
+    () => true,
+    () => false,
+  );
+
 /** Ocupado, el campo queda de solo lectura y no deshabilitado: así no pierde el foco del teclado. */
 export function CampoPregunta({ valor, ocupado, onCambiar, onEnviar }: PropsCampoPregunta) {
   const id = useId();
+  // Con el botón inactivo, Enter no envía el formulario por su cuenta y la página no se recarga.
+  const montado = useMontado();
 
   const enviar = (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
@@ -55,7 +67,13 @@ export function CampoPregunta({ valor, ocupado, onCambiar, onEnviar }: PropsCamp
           readOnly={ocupado}
           onChange={(evento) => onCambiar(evento.target.value)}
         />
-        <button type="submit" className={estilos.enviar} aria-label={ENVIAR} aria-disabled={ocupado || undefined}>
+        <button
+          type="submit"
+          className={estilos.enviar}
+          aria-label={ENVIAR}
+          aria-disabled={ocupado || undefined}
+          disabled={!montado}
+        >
           <Flecha />
         </button>
       </div>

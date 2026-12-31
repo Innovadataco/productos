@@ -73,3 +73,30 @@ describe("entrada suave", () => {
     expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.pantalla \*\s*\{\s*animation: none !important;/);
   });
 });
+
+describe("señales que no dependen solo del color", () => {
+  test("la alerta cambia el borde y la letra de su etiqueta", () => {
+    const etiqueta = '.pantalla[data-nivel="alerta"] .nivel';
+
+    expect(valor(etiqueta, "border")).toBe("3px double #ff8296");
+    expect(valor(etiqueta, "text-transform")).toBe("uppercase");
+  });
+
+  test("de solo lectura, el campo se ve distinto", () => {
+    expect(valor(".campo:read-only", "border-style")).toBe("dashed");
+    expect(valor(".campo:read-only", "cursor")).toBe("progress");
+  });
+});
+
+describe("colores forzados", () => {
+  const forzados = /@media \(forced-colors: active\)\s*\{([\s\S]*?\})\s*\}/.exec(CSS)?.[1] ?? "";
+
+  test("el lienzo se oculta y la parte inactiva no parece la actual", () => {
+    expect(forzados).toMatch(/\.pantalla canvas\s*\{\s*display: none;/);
+    expect(forzados).toMatch(/\.parte\s*\{\s*border-top-color: Canvas;/);
+  });
+
+  test("«Enviar» tiene un borde que se ve cuando los colores se fuerzan", () => {
+    expect(valor(".enviar", "border")).toBe("1px solid transparent");
+  });
+});

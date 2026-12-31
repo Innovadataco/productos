@@ -30,6 +30,19 @@ describe("pantalla «Ahora» lista", () => {
     expect(html).toMatch(/<div[^>]*data-dice="true"[^>]*tabindex="-1"/);
   });
 
+  test("el bloque del mensaje es un grupo con nombre", () => {
+    const html = pintar({ tipo: "listo", datos: DATOS_CALMA });
+
+    expect(html).toMatch(/<div[^>]*role="group"[^>]*aria-label="Lo que dice Vigía"[^>]*data-dice="true"/);
+  });
+
+  test.each([
+    ["calma", DATOS_CALMA],
+    ["alerta", DATOS_ALERTA],
+  ])("marca la pantalla con data-nivel %s", (nivel, datos) => {
+    expect(pintar({ tipo: "listo", datos })).toMatch(new RegExp(`<main[^>]*data-nivel="${nivel}"`));
+  });
+
   test("muestra el nivel del mensaje actual, no el de la última hora", () => {
     const datos = { ...DATOS_CALMA, horas: DATOS_ALERTA.horas };
 
@@ -40,7 +53,7 @@ describe("pantalla «Ahora» lista", () => {
   });
 
   test("sin opciones no deja un grupo de botones vacío", () => {
-    const datos = { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, opciones: [] } };
+    const datos = { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, opciones: [] as const } };
 
     const html = pintar({ tipo: "listo", datos });
 
