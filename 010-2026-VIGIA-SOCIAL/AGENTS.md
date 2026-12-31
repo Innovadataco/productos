@@ -72,7 +72,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente, la sesión y los comandos nunca se conectan con él |
 | `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas, bajas y funciones de sesión | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja, y en `usuario`, solo `estado` |
-| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
+| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_mirar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
 | `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»), y la cola de análisis (ver «Análisis de menciones»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
 | `vs010_ingreso` | Registrar el equipo y entrar (`VIGIA_URL_INGRESO`) | `USAGE` en `public` y `EXECUTE` de `vs010_enlace_mirar()`, `vs010_registro_completar()`, `vs010_llave_leer()`, `vs010_entrada_completar()`, `vs010_intento_anotar()` y `vs010_cuenta_purgar()`. Ninguna tabla ni otra función |
 
@@ -284,7 +284,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
-- Si falla la llamada al modelo o muere el proceso con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. No paga si la causa es la configuración o el apagado.
+- Si falla la llamada al modelo o muere el proceso con una mención en el aire, esa mención paga: espera 1 minuto, luego 4, y al tercer fallo queda `por_revisar`. Un rechazo del modelo también paga. No paga si lo que falla es la configuración, el saldo o el contador, ni al apagarse el agente, salvo que se agoten los 25 s.
 - Una **sonda** (un texto fijo y propio) dice si el modelo está vivo. Si falla, el ciclo para de 30 s a 5 min. Ninguna mención se toma sin que la última sonda haya pasado.
 - Lo que trae órdenes escondidas, no cabe o no se descifra va a una persona, sin etiquetas.
 
@@ -292,7 +292,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 | Cuándo | Qué queda |
 |---|---|
 | Hasta que vence la publicación (72 h por omisión) | Las etiquetas, enlazadas a su publicación |
-| Después | Postura, tema, gravedad, modelo y la hora sin minutos. Ningún id, plazo ni hora exacta de la publicación. Lo que no se analizó o revisó a tiempo pasa a `vencida` |
+| Después | Postura, tema, gravedad, modelo, versión de las instrucciones y la hora sin minutos. Ningún id, plazo ni hora exacta que lleve a la publicación, a su autor o a la conversación; la fila conserva el suyo, aleatorio. Lo que no se analizó o revisó a tiempo pasa a `vencida` |
 | Pasados los días de clasificación (90 previstos) | Totales por día |
 
 **En la base** (con seguridad por fila forzada; el ingreso no tiene nada; el migrador solo entra para borrar y para cargar la persona y los temas):
@@ -306,7 +306,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Límites conocidos
-- **Análisis:** «borrar lo leído» todavía no borra lo analizado; lo hará la migración 0050. Hasta entonces nada escribe en esas tablas.
+- **Análisis:** «borrar lo leído» y olvidar una publicación (`vs010_olvidar_publicacion`) todavía no borran lo analizado. Lo harán la migración 0050 y un barrido, los dos en el PR 2. Hasta entonces nada escribe en esas tablas.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
 - **Una fila que no se puede leer puede frenar a su cliente** si `leerSobre` o `abrir` lanzan siempre por ella: quien los escriba (PR 2) responde «ilegible».
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.
