@@ -40,13 +40,25 @@ const VACIO: Datos = {
 
 const vigente = (d: Datos, huella: Buffer, ahora: Date) => (d.huellas.get(huella.toString("hex")) ?? ahora) > ahora;
 
-const ultimaCifra = (d: Datos, xId: string): Date | null =>
-  d.cifras.reduce<Date | null>((u, c) => (c.xId === xId && (u === null || c.leidaEn > u) ? c.leidaEn : u), null);
+/** Como los índices de la base. Los datos no se tocan: cada lista nueva se indexa una sola vez. */
+function indice<T, R>(crear: (lista: readonly T[]) => R): (lista: readonly T[]) => R {
+  const hechos = new WeakMap<readonly T[], R>();
+  return (lista) => {
+    const hecho = hechos.get(lista) ?? crear(lista);
+    hechos.set(lista, hecho);
+    return hecho;
+  };
+}
 
-const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"]) => {
-  const guardadas = new Set(d.filas.map((f) => f.xId));
-  return cifras.filter((c) => guardadas.has(c.xId));
-};
+const idsDe = indice((filas: readonly FilaCifrada[]) => new Set(filas.map((f) => f.xId)));
+
+const ultimasCifras = indice((cifras: LotePagina["cifras"]) => {
+  const ultimas = new Map<string, Date>();
+  for (const { xId, leidaEn } of cifras) if (!(ultimas.get(xId)! >= leidaEn)) ultimas.set(xId, leidaEn);
+  return ultimas;
+});
+
+const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"]) => cifras.filter((c) => idsDe(d.filas).has(c.xId));
 
 function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos; readonly borradas: Borradas } {
   const vence = (fecha: Date | null) => fecha !== null && fecha <= ahora;
@@ -81,7 +93,7 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
   let d = antes;
   const idsDeFila = new Set(d.filas.map((f) => f.id));
   for (const n of lote.nuevas) {
-    if (d.filas.some((f) => f.xId === n.fila.xId) || vigente(d, n.huella, ahora)) continue;
+    if (idsDe(d.filas).has(n.fila.xId) || vigente(d, n.huella, ahora)) continue;
     if (idsDeFila.has(n.fila.id)) throw new Error("uuid de fila repetido");
     idsDeFila.add(n.fila.id);
     d = {
@@ -136,7 +148,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
     async consultar(claves) {
       const ids = (cumple: (c: ClaveDePublicacion) => boolean) => new Set(claves.filter(cumple).map((c) => c.xId));
       return {
-        presentes: ids((c) => datos.filas.some((f) => f.xId === c.xId)),
+        presentes: ids((c) => idsDe(datos.filas).has(c.xId)),
         conHuella: ids((c) => vigente(datos, c.huella, ahora())),
       };
     },
@@ -155,7 +167,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
       structuredClone(
         datos.filas
           .filter((f) => f.origen === "propia" && f.creadaEn >= desde)
-          .map((f) => ({ creadaEn: f.creadaEn, cifraEn: ultimaCifra(datos, f.xId) })),
+          .map((f) => ({ creadaEn: f.creadaEn, cifraEn: ultimasCifras(datos.cifras).get(f.xId) ?? null })),
       ),
     async guardarRelectura(id, lote) {
       if (turno?.id !== id) throw new ErrorTurnoPerdido();
