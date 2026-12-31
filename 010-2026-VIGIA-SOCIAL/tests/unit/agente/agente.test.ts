@@ -321,6 +321,34 @@ describe("lo que queda pendiente al apagar", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  test("con algo a medias, la segunda señal solo avisa; la siguiente ya termina el proceso", async () => {
+    const m = montarPendiente();
+    m.iniciar();
+    m.proceso.emit("SIGINT");
+    await asentar();
+    expect(m.proceso.emit("SIGINT")).toBe(true);
+    expect(m.lineas.at(-1)).toMatchObject({
+      nivel: "warn", msg: "apagándose: puede haber un permiso a medio guardar; otra señal lo corta",
+    });
+    expect(m.estado.codigo).toBeUndefined();
+    // Sin oyentes, la vía normal de Node termina el proceso.
+    expect(m.proceso.listenerCount("SIGINT") + m.proceso.listenerCount("SIGTERM")).toBe(0);
+    m.pendiente.acabar?.();
+    await asentar();
+    expect(m.estado.codigo).toBe(0);
+  });
+
+  test("al terminar no queda ningún oyente", async () => {
+    const m = montarPendiente();
+    m.iniciar();
+    m.proceso.emit("SIGTERM");
+    await asentar();
+    expect(m.proceso.listenerCount("SIGTERM")).toBe(1);
+    m.pendiente.acabar?.();
+    await asentar();
+    expect(m.proceso.listenerCount("SIGINT") + m.proceso.listenerCount("SIGTERM")).toBe(0);
+  });
+
   test("si falla se anota sin su mensaje y se apaga igual", async () => {
     const m = montarPendiente();
     m.iniciar();

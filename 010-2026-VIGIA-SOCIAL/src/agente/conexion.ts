@@ -42,7 +42,8 @@ export function crearConexion({ enCliente, registro, entorno, llavero, x, ajuste
   const apuntar = (pieza: PiezaPermisoX): void => {
     const reposo = pieza.reposo();
     enVuelo.add(reposo);
-    void reposo.then(() => enVuelo.delete(reposo));
+    const quitar = (): void => void enVuelo.delete(reposo);
+    void reposo.then(quitar, quitar);
   };
 
   const vigilada = (pieza: PiezaPermisoX): PiezaPermiso => {

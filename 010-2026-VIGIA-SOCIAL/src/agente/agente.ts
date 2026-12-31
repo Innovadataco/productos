@@ -97,6 +97,19 @@ async function cerrarPendiente(alApagar: () => Promise<void>, registro: Registro
   }
 }
 
+/** Mientras se espera un permiso, una segunda señal solo avisa; la siguiente, ya sin oyentes, termina el proceso. */
+function avisarSiInsisten(proceso: OpcionesAgente["proceso"], registro: Registro): () => void {
+  const soltar = (): void => SENALES.forEach((senal) => proceso.off(senal, avisar));
+  const avisar = (): void => {
+    soltar();
+    anotarSinCaer("insisten en apagar", () =>
+      registro.warn("apagándose: puede haber un permiso a medio guardar; otra señal lo corta"),
+    );
+  };
+  SENALES.forEach((senal) => proceso.once(senal, avisar));
+  return soltar;
+}
+
 export function crearAgente(opciones: OpcionesAgente): Agente {
   const { registro, proceso, ciclos = [], graciaMs = GRACIA_MS, alApagar } = opciones;
   return Object.freeze({
@@ -106,7 +119,7 @@ export function crearAgente(opciones: OpcionesAgente): Agente {
         const corte = new AbortController();
         let marcha: Marcha | undefined;
         const manejadores = SENALES.map((senal) => ({ senal, manejador: () => void apagar(senal) }));
-        // Sin oyentes, una segunda señal termina el proceso por la vía normal.
+        // Sin oyentes, la siguiente señal termina el proceso por la vía normal.
         const soltarSenales = (): void => manejadores.forEach((m) => proceso.off(m.senal, m.manejador));
 
         const avisarColgados = (): void => {
@@ -125,11 +138,13 @@ export function crearAgente(opciones: OpcionesAgente): Agente {
 
         const apagar = async (senal: Senal): Promise<void> => {
           soltarSenales();
+          const dejarDeAvisar = alApagar ? avisarSiInsisten(proceso, registro) : undefined;
           corte.abort();
           // Sin ciclos no hay nada que esperar: se apaga en el acto.
           if (marcha && ciclos.length > 0) await esperarConGracia(marcha.todos, graciaMs);
           avisarColgados();
           if (alApagar) await cerrarPendiente(alApagar, registro);
+          dejarDeAvisar?.();
           terminar(senal);
         };
 

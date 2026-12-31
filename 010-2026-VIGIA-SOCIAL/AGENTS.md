@@ -314,7 +314,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 
 **Los ciclos son independientes** (`crearCiclo`): uno que falla o se cuelga no detiene a los demás. Al apagarse espera hasta 25 s lo que esté en curso y suelta lo tomado; si no alcanza, el turno vence y esa mención paga.
 
-**Orden del apagado:** parar los ciclos (25 s), esperar los permisos a medias (`reposo()`, hasta 150 s más: 15 s de X, 26 s de esperas entre reintentos de guardado y hasta 20 s de socket en cada intento), desconectar de la base (5 s) y salir. Vencidos los 150 s se anota y se sale: puede haberse perdido un permiso. **El servicio del agente necesita `stop_grace_period` de 3 minutos** cuando tenga contenedor. Una segunda señal termina el proceso sin esperar.
+**Orden del apagado:** parar los ciclos (25 s), esperar los permisos a medias (`reposo()`, hasta 150 s más: 15 s de X, 26 s de esperas entre reintentos de guardado y hasta 20 s de socket en cada intento), desconectar de la base (5 s) y salir. Vencidos los 150 s se anota y se sale: puede haberse perdido un permiso. **El servicio del agente necesita `stop_grace_period` de 3 minutos** cuando tenga contenedor. Una segunda señal solo avisa de que puede haber un permiso a medio guardar; la tercera termina el proceso sin esperar.
 
 **Un mensaje no frena la cola:**
 - Una sola llamada al modelo a la vez y una mención por cliente en cada ronda. Primero las que nunca fallaron y, entre ellas, la más nueva.
