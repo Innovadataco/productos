@@ -16,6 +16,7 @@ export interface LlaveDeCliente {
 }
 
 export interface CifradorDeCliente {
+  readonly clienteId: string;
   readonly version: number;
   /** `filaId` es el uuid de la fila de la publicación. */
   cifrarTexto(filaId: string, texto: string): Sobre;
@@ -33,6 +34,7 @@ export function abrirCifradorDeCliente({ clienteId, version, sobre, llavero }: L
     filaId,
   });
   return Object.freeze({
+    clienteId,
     version,
     cifrarTexto: (filaId: string, texto: string) => cifrarDato(texto, lugar(filaId), llave),
     descifrarTexto: (filaId: string, cifrado: unknown) => descifrarDato(cifrado, lugar(filaId), llave),

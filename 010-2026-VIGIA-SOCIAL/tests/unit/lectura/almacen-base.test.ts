@@ -13,7 +13,7 @@ import { baseSimulada } from "./apoyo/transaccion-simulada";
 
 const montar = (responder?: Parameters<typeof baseSimulada>[0]) => {
   const base = baseSimulada(responder);
-  return Object.assign(base, { almacen: crearAlmacenBase({ enTransaccion: base.enTransaccion, ahora: () => INICIO, turnoMs: 1_000 }) });
+  return Object.assign(base, { almacen: crearAlmacenBase({ clienteId: "inventado", enTransaccion: base.enTransaccion, ahora: () => INICIO, turnoMs: 1_000 }) });
 };
 const lote = { estado: estadoInicial("propias"), nuevas: [], cifras: [] };
 const TURNO = /UPDATE lectura_cliente SET turno_vence_en/;
@@ -92,7 +92,7 @@ describe("escribir el recorrido", () => {
 
 const FUENTE = {
   marca: "41", marca_en: INICIO, por_pagina: null, desde_id: null, desde_fecha: null, cursor: null, candidata: null,
-  recibidas: null, iniciado_en: null, vueltas: 1, descartadas: 2, posible_hueco: true, historia_parcial: false,
+  recibidas: null, iniciado_en: null, vueltas: 1, descartadas: 2, apartadas: 3, posible_hueco: true, historia_parcial: false,
 };
 
 describe("leer lo guardado", () => {
@@ -105,7 +105,7 @@ describe("leer lo guardado", () => {
   test("una fuente con y sin recorrido", async () => {
     let fila: Record<string, unknown> = FUENTE;
     const m = montar(() => [fila]);
-    const base = { fuente: "propias", marca: "41", marcaEn: INICIO, vueltas: 1, descartadas: 2, posibleHueco: true,
+    const base = { fuente: "propias", marca: "41", marcaEn: INICIO, vueltas: 1, descartadas: 2, apartadas: 3, posibleHueco: true,
       historiaParcial: false };
     expect(await m.almacen.leerEstado("propias")).toEqual({ ...base, recorrido: null });
     const comun = { porPagina: 5, cursor: null, candidata: "43", recibidas: 7, iniciadoEn: INICIO };

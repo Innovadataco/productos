@@ -23,16 +23,9 @@ function validado<T>(validar: (valor: unknown) => T, valor: unknown, clave: stri
   }
 }
 
-export function resolverParametro<K extends ClaveParametro>(
-  clave: K,
-  fila: Fila | null,
-  entorno: Entorno,
-): Vigente<VigenteDe<K>> {
+/** Sin la base: la variable de entorno o, si no está, la omisión. */
+function sinBase<K extends ClaveParametro>(clave: K, entorno: Entorno): Vigente<VigenteDe<K>> {
   const definicion = definicionDe(clave);
-  if (fila) {
-    const valor = validado(definicion.validar, fila.valor, clave, `de la base (versión ${fila.version})`);
-    return { valor, origen: "base", version: fila.version };
-  }
   const texto = entorno[definicion.variable];
   if (texto) {
     const origen = `de la variable ${definicion.variable}`;
@@ -42,13 +35,28 @@ export function resolverParametro<K extends ClaveParametro>(
   return { valor: definicion.omision, origen: "omision", version: null };
 }
 
+export function resolverParametro<K extends ClaveParametro>(
+  clave: K,
+  fila: Fila | null,
+  entorno: Entorno,
+): Vigente<VigenteDe<K>> {
+  const definicion = definicionDe(clave);
+  // La base también se lo niega a la web; aquí no se toma venga de quien venga.
+  if (!fila || definicion.soloEntorno) return sinBase(clave, entorno);
+  const valor = validado(definicion.validar, fila.valor, clave, `de la base (versión ${fila.version})`);
+  const deLaBase = { valor, origen: "base", version: fila.version } as const;
+  if (!definicion.soloAprieta) return deLaBase;
+  const piso = sinBase(clave, entorno);
+  return Number(piso.valor) < Number(valor) ? piso : deLaBase;
+}
+
 /** Se llama dentro de `conCliente`: la seguridad por fila deja ver solo las filas del cliente fijado. */
 export async function leerParametro<K extends ClaveParametro>(
   tx: Transaccion,
   clave: K,
   entorno: Entorno = process.env,
 ): Promise<Vigente<VigenteDe<K>>> {
-  definicionDe(clave);
+  if (definicionDe(clave).soloEntorno) return resolverParametro(clave, null, entorno);
   const fila = await tx.parametro.findFirst({
     where: { clave },
     orderBy: { version: "desc" },

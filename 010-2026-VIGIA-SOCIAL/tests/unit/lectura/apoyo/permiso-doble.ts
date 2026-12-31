@@ -18,6 +18,7 @@ export function crearPermisoDoble({ vigente = permisoInventado("1"), renovado = 
   const pedidos: string[] = [];
   let actual = vigente;
   const pieza: PiezaPermiso = {
+    clienteId: "inventado",
     async obtener() {
       pedidos.push("obtener");
       return actual;

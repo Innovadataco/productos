@@ -1,6 +1,8 @@
 /** De una página de X a lo que se guarda: solo lo nuevo, ya cifrado, y las cifras de lo propio. */
+import type { randomUUID } from "node:crypto";
 import type { PublicacionX } from "@/x/esquema";
 import type { Almacen, CifrasLeidas, LotePagina, PublicacionNueva } from "./almacen";
+import { defectoDeCreada, defectoDeId, exigirPlazos, type MotivoApartada } from "./apartar";
 import type { CifradorDeCliente } from "./cifrar-publicacion";
 import { filtrarPublicacion } from "./filtrar";
 import type { AjustesLectura, Fuente } from "./tipos";
@@ -11,7 +13,7 @@ export interface DepsLote {
   readonly cifrador: Omit<CifradorDeCliente, "descifrarTexto">;
   readonly ajustes: AjustesLectura;
   /** Uuid de cada fila nueva. */
-  readonly nuevoId: () => string;
+  readonly nuevoId: typeof randomUUID;
 }
 
 interface Contexto {
@@ -20,16 +22,24 @@ interface Contexto {
   readonly ahora: Date;
 }
 
-function preparar(d: DepsLote, c: Contexto, p: PublicacionX, huella: Buffer): readonly PublicacionNueva[] {
+type Preparada = PublicacionNueva | MotivoApartada;
+
+function preparar(d: DepsLote, c: Contexto, p: PublicacionX): readonly Preparada[] {
   // Lo ya guardado no se reescribe nunca: aquí toda publicación se lee por primera vez.
   const f = filtrarPublicacion(p, { ...c, primeraLecturaEn: null, ajustes: d.ajustes });
   if (!f.guardar) return [];
+  // Se aparta solo por lo que dijo X: un plazo nuestro que no sale es una falla y no debe apartar nada.
+  const defecto = defectoDeCreada(f.fila.creadaEn);
+  if (defecto !== null) return [defecto];
+  exigirPlazos([f.fila.venceEn, f.huellaVenceEn]);
   const id = d.nuevoId();
   const { texto, ...resto } = f.fila;
   const textoSobre = texto === null ? null : d.cifrador.cifrarTexto(id, texto);
   const fila = { ...resto, id, textoSobre, llaveVersion: d.cifrador.version };
-  return [{ fila, terceros: f.terceros, huella, huellaVenceEn: f.huellaVenceEn }];
+  return [{ fila, terceros: f.terceros, huella: d.cifrador.huella(p.id), huellaVenceEn: f.huellaVenceEn }];
 }
+
+const esMotivo = (x: Preparada): x is MotivoApartada => typeof x === "string";
 
 /** Solo las de la cuenta propia, una por id. El almacén descarta las de lo que no está guardado. */
 export function cifrasPropias(
@@ -51,11 +61,17 @@ export async function armarLote(
   d: DepsLote,
   c: Contexto,
   publicaciones: readonly PublicacionX[],
-): Promise<Omit<LotePagina, "estado">> {
-  const leidas = unaPorId(publicaciones).map((p) => ({ p, huella: d.cifrador.huella(p.id) }));
+): Promise<Omit<LotePagina, "estado"> & { readonly apartadas: readonly MotivoApartada[] }> {
+  const todas = unaPorId(publicaciones);
+  const sinId = todas.flatMap((p) => defectoDeId(p.id) ?? []);
+  const leidas = todas.filter((p) => defectoDeId(p.id) === null).map((p) => ({ p, huella: d.cifrador.huella(p.id) }));
   const { presentes, conHuella } = await d.almacen.consultar(leidas.map(({ p, huella }) => ({ xId: p.id, huella })));
-  const nuevas = leidas
+  const preparadas = leidas
     .filter(({ p }) => !presentes.has(p.id) && !conHuella.has(p.id))
-    .flatMap(({ p, huella }) => preparar(d, c, p, huella));
-  return { nuevas, cifras: cifrasPropias(publicaciones, c.cuentaId, c.ahora) };
+    .flatMap(({ p }) => preparar(d, c, p));
+  return {
+    nuevas: preparadas.filter((x): x is PublicacionNueva => !esMotivo(x)),
+    cifras: cifrasPropias(publicaciones, c.cuentaId, c.ahora),
+    apartadas: [...sinId, ...preparadas.filter(esMotivo)],
+  };
 }

@@ -6,11 +6,11 @@ import type { ContadorGasto } from "@/x/contador";
 import { publicacionesPropias, type PaginaLeida } from "@/x/leer";
 import type { EstadoRelectura } from "./almacen";
 import { cifrasPropias } from "./armar-lote";
-import type { ContadorDe } from "./concepto";
 import { hayAviso, rachaAlIntentar } from "./estado-extras";
 import { conRenovacion, crearLector, type DepsFuente } from "./leer-fuente";
 import { relecturasQueTocan, type SituacionRelectura } from "./relectura";
 import { sinFrenar } from "./sin-frenar";
+import { vigilarVacias } from "./vacia-dudosa";
 import type { Relectura } from "./tipos";
 import { DIA_MS, diaUtc, HORA_MS } from "./ventana";
 
@@ -46,9 +46,10 @@ async function leerPaginas(d: DepsFuente, r: Relectura, contador: ContadorGasto)
   let leido: Leido = { fin: "sigue", masVieja: null };
   let cursor: string | undefined;
   let quedan = r.tipo === "hora" ? r.topePaginas : 1;
+  const vacias = vigilarVacias(contador);
   await conRenovacion(d.sesion, async () => {
     const { id } = d.sesion.vigente().cuenta;
-    const paginas = publicacionesPropias(crearLector(d, contador, { intentos: 1 }), id, {
+    const paginas = publicacionesPropias(crearLector(d, vacias.contador, { intentos: 1 }), id, {
       desdeFecha: r.desdeFecha,
       ...(r.tipo === "hora" ? { hastaFecha: r.hastaFecha } : {}),
       porPagina: r.porPagina,
@@ -57,6 +58,7 @@ async function leerPaginas(d: DepsFuente, r: Relectura, contador: ContadorGasto)
       senal: d.x.senal,
     });
     for await (const pagina of paginas) {
+      vacias.exigirEntendida(pagina);
       const cifras = cifrasPropias(pagina.publicaciones, id, d.ahora());
       await d.almacen.guardarRelectura(d.turnoId, { cifras });
       leido = { fin: pagina.fin, masVieja: masViejaDe(leido.masVieja, pagina) };
@@ -122,9 +124,9 @@ async function releerHora(d: DepsFuente, s: Situacion, r: Hora, contador: Contad
 const horaDe = (s: SituacionRelectura, d: DepsFuente): Hora | undefined =>
   relecturasQueTocan(s, d.ajustes).find((r) => r.tipo === "hora");
 
-/** La diaria, si toca. Si falla, la de la hora sigue. */
-async function laDelDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<void> {
-  await sinFrenar(d, "las cifras del día", async () => {
+/** La diaria, si toca. Si falla, la de la hora sigue, salvo que la falla sea de la cuenta. */
+function laDelDia(d: DepsFuente, s: Situacion, r: Diaria, contador: ContadorGasto): Promise<boolean> {
+  return sinFrenar(d, "las cifras del día", async () => {
     if (!(await releerDia(d, s, r, contador))) return;
     await d.almacen.guardarRelectura(d.turnoId, { diaAciertoEn: d.ahora(), diaSinAciertoDesde: null });
   });
@@ -134,7 +136,7 @@ async function releer(d: DepsFuente, contador: ContadorGasto): Promise<void> {
   const previa = await situacionDe(d);
   const diaria = relecturasQueTocan(previa, d.ajustes).find((r) => r.tipo === "dia");
   // Primero la diaria: lo que guarde ya tiene cifra y la de la hora no lo pide, así que se vuelve a mirar.
-  if (diaria) await laDelDia(d, previa, diaria, contador);
+  if (diaria && !(await laDelDia(d, previa, diaria, contador))) return;
   const s = diaria ? await situacionDe(d) : previa;
   const antes = horaDe(previa, d);
   const hora = horaDe(s, d);
@@ -143,5 +145,5 @@ async function releer(d: DepsFuente, contador: ContadorGasto): Promise<void> {
   await releerHora(d, s, hora, contador);
 }
 
-export const leerCifras = (d: DepsFuente, contadorDe: ContadorDe): Promise<void> =>
-  sinFrenar(d, "las cifras", () => releer(d, contadorDe("propio")));
+export const leerCifras = (d: DepsFuente, contador: ContadorGasto): Promise<boolean> =>
+  sinFrenar(d, "las cifras", () => releer(d, contador));

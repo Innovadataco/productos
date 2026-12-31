@@ -37,11 +37,11 @@ describe("iniciarOReanudar", () => {
     expect(estadoInicial("menciones")).toEqual(fuenteCon("menciones"));
   });
 
-  test("primera lectura de menciones: desde el inicio de la ventana, página de 100", () => {
+  test("primera lectura de menciones: desde el inicio de la ventana, página grande", () => {
     const e = iniciar(fuenteCon("menciones"));
     expect(e.recorrido).toEqual({
       desde: { tipo: "fecha", fecha: hace(7 * DIA) },
-      porPagina: 100,
+      porPagina: AJUSTES.porPaginaHistoria,
       cursor: null,
       candidata: null,
       recibidas: 0,
@@ -92,7 +92,7 @@ describe("opcionesDe", () => {
 
   test("desde una fecha y sin cursor", () => {
     const opciones = opcionesDe(iniciar(fuenteCon("menciones")).recorrido!);
-    expect(opciones).toEqual({ desdeFecha: hace(7 * DIA), porPagina: 100 });
+    expect(opciones).toEqual({ desdeFecha: hace(7 * DIA), porPagina: AJUSTES.porPaginaHistoria });
   });
 });
 
@@ -249,6 +249,7 @@ describe("resumirPagina", () => {
     descartadas,
     erroresParciales: 0,
     masNueva: "9",
+    idsFuturos: 0,
     siguiente: "a",
     fin: "sigue" as const,
   });

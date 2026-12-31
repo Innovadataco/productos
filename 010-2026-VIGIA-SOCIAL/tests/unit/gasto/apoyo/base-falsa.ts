@@ -10,6 +10,7 @@ export interface CicloFalso {
   readonly fin: Date;
   total_micro: bigint;
   previo_micro: bigint | null;
+  tope_propio_micro: bigint;
 }
 
 export interface ReservaFalsa {
@@ -18,6 +19,7 @@ export interface ReservaFalsa {
   readonly ciclo_inicio: Date;
   readonly dia: string;
   readonly peor_micro: bigint;
+  readonly propio: boolean;
   estado: string;
   costo_micro: bigint | null;
 }
@@ -42,14 +44,16 @@ export function crearBaseFalsa() {
     propios(cliente).some((c) => c.inicio < inicio && c.previo_micro !== null);
 
   const acciones: readonly (readonly [RegExp, Sentencia])[] = [
-    [/^SELECT inicio, fin, total_micro, previo_micro FROM gasto_ciclo/, (c) => propios(c).slice(0, 1).map((f) => ({ ...f }))],
+    [/^SELECT inicio, fin, total_micro, previo_micro, tope_propio_micro FROM gasto_ciclo/, (c) => propios(c).slice(0, 1).map((f) => ({ ...f }))],
     [/^SELECT EXISTS/, (c, [inicio]) => [{ registrado: registradoAntes(c, fecha(inicio)) }]],
     [
       /^INSERT INTO gasto_ciclo/,
-      (cliente, [inicio, fin]) => {
+      (cliente, [inicio, fin, topePropio]) => {
         // Lo que en la base hace el disparador `gasto_ciclo_previo`.
         const previo = registradoAntes(cliente, fecha(inicio)) ? 0n : null;
-        const nuevo = { cliente, inicio: fecha(inicio), fin: fecha(fin), total_micro: 0n, previo_micro: previo };
+        const tope = BigInt(topePropio as number);
+        const comun = { cliente, inicio: fecha(inicio), fin: fecha(fin), total_micro: 0n };
+        const nuevo = { ...comun, previo_micro: previo, tope_propio_micro: tope };
         ciclos.push(nuevo);
         return [{ ...nuevo }];
       },
@@ -65,10 +69,10 @@ export function crearBaseFalsa() {
     ],
     [
       /^INSERT INTO gasto_reserva/,
-      (cliente, [inicio, dia, , peor]) => {
+      (cliente, [inicio, dia, , peor, propio]) => {
         const id = `00000000-0000-4000-8000-${String(reservas.length + 1).padStart(12, "0")}`;
         const base = { id, cliente, ciclo_inicio: fecha(inicio), dia: dia as string, peor_micro: BigInt(peor as number) };
-        reservas.push({ ...base, estado: "abierta", costo_micro: null });
+        reservas.push({ ...base, propio: propio as boolean, estado: "abierta", costo_micro: null });
         return [{ id }];
       },
     ],
@@ -83,11 +87,30 @@ export function crearBaseFalsa() {
       },
     ],
     [
-      /^UPDATE gasto_ciclo/,
+      /^UPDATE gasto_ciclo SET total_micro/,
       (cliente, [delta, inicio]) => {
         const filas = propios(cliente).filter((c) => mismoInstante(c.inicio, inicio));
         for (const c of filas) c.total_micro += BigInt(delta as number);
         return filas.length;
+      },
+    ],
+    [
+      /^UPDATE gasto_ciclo SET tope_propio_micro/,
+      (cliente, [tope, inicio]) => {
+        const filas = propios(cliente).filter((c) => mismoInstante(c.inicio, inicio));
+        for (const c of filas) c.tope_propio_micro = BigInt(tope as number);
+        return filas.length;
+      },
+    ],
+    [
+      /^SELECT coalesce\(sum\(CASE/,
+      (cliente, [inicio]) => {
+        const deLoPropio = reservas.filter((r) => r.cliente === cliente && r.propio && mismoInstante(r.ciclo_inicio, inicio));
+        const cuenta = (r: ReservaFalsa) => {
+          if (r.estado === "confirmada") return r.costo_micro ?? 0n;
+          return r.estado === "liberada" ? 0n : r.peor_micro;
+        };
+        return [{ total: deLoPropio.reduce((suma, r) => suma + cuenta(r), 0n) }];
       },
     ],
     [/^SELECT fallas/, (c) => (estados.has(c) ? [{ ...estados.get(c)! }] : [])],

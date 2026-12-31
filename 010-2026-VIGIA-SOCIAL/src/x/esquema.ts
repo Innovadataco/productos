@@ -2,6 +2,7 @@
  * Lo que responde X, convertido en datos propios. Es un borde de confianza: de la respuesta solo se
  * copian los campos listados, uno a uno, y nunca el objeto entero.
  */
+import { idEnElFuturo } from "@/x/id-futuro";
 import type { JuegoNombres } from "@/x/parametros";
 import { separarDestinatarios } from "@/x/texto";
 
@@ -55,8 +56,10 @@ export type PaginaX =
       readonly descartadas: number;
       /** Cuántos `errors` acompañan a los datos; su texto es de terceros y no se arrastra. */
       readonly erroresParciales: number;
-      /** El mayor id de `data`: incluye lo que aquí se descarte. */
+      /** El mayor id creíble de `data`: incluye lo que aquí se descarte. */
       readonly masNueva: string | null;
+      /** Cuántos ids de `data` quedaron fuera de `masNueva` por traer fecha futura. */
+      readonly idsFuturos: number;
       readonly siguienteToken: string | null;
     }
   | { readonly valida: false };
@@ -236,6 +239,8 @@ export interface OpcionesPagina {
   readonly conAutor: boolean;
   /** Lo que se pidió por página: con más, la respuesta no es de fiar. */
   readonly maximo?: number;
+  /** La hora de la lectura: un id posterior a ella no vale como el más nuevo. */
+  readonly ahora: Date;
 }
 
 function publicacionDe(
@@ -265,44 +270,72 @@ function publicacionDe(
   };
 }
 
-/** El mayor id de lo entregado, sirva o no. De los datos y no de `meta.newest_id`, que no se puede contrastar. */
-function mayorId(datos: readonly unknown[]): string | null {
-  return datos.reduce<string | null>((mayor, valor) => {
-    const id = leerId(campo(valor, "id"));
-    return id !== null && (mayor === null || BigInt(id) > BigInt(mayor)) ? id : mayor;
-  }, null);
+/**
+ * El mayor id creíble de lo entregado, sirva o no su entrada, y cuántos se dejaron fuera por futuros.
+ * De los datos y no de `meta.newest_id`, que no se puede contrastar.
+ */
+function mayorId(datos: readonly unknown[], ahora: Date): { masNueva: string | null; idsFuturos: number } {
+  const ids = datos.map((valor) => leerId(campo(valor, "id"))).filter((id) => id !== null);
+  const creibles = ids.filter((id) => !idEnElFuturo(id, ahora));
+  const masNueva = creibles.reduce<string | null>(
+    (mayor, id) => (mayor === null || BigInt(id) > BigInt(mayor) ? id : mayor),
+    null,
+  );
+  return { masNueva, idsFuturos: ids.length - creibles.length };
 }
 
-/** Si el cuerpo de un 2xx tiene alguna forma con la que X responde. Si no, no se sabe qué costó. */
-export function esRespuestaDeX(cuerpo: unknown): boolean {
-  const datos = campo(cuerpo, "data");
+/** Lo que vino en una página bien formada; `null` si no lo es. */
+function formaDePagina(cuerpo: unknown, maximo = Infinity) {
   const meta = campo(cuerpo, "meta");
-  if (datos !== undefined && datos !== null) return true;
-  if (lista(campo(cuerpo, "errors")).length > 0) return true;
-  return campo(meta, "result_count") === 0 || esCursor(campo(meta, "next_token"));
-}
-
-export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
-  const meta = campo(cuerpo, "meta");
-  if (!esObjeto(meta)) return { valida: false };
+  if (!esObjeto(meta)) return null;
   const token = campo(meta, "next_token");
-  if (token !== undefined && !esCursor(token)) return { valida: false };
+  if (token !== undefined && !esCursor(token)) return null;
   const datos = campo(cuerpo, "data");
   // Sin `data` solo vale si X dice que no hay nada o que sigue en otra página.
   const vaciaLegitima = datos === undefined && (campo(meta, "result_count") === 0 || token !== undefined);
-  if (!Array.isArray(datos) && !vaciaLegitima) return { valida: false };
-  if (lista(datos).length > (opciones.maximo ?? Infinity)) return { valida: false };
+  if (!Array.isArray(datos) && !vaciaLegitima) return null;
+  if (lista(datos).length > maximo) return null;
+  return { datos: lista(datos), token: token ?? null };
+}
+
+export function leerPagina(cuerpo: unknown, opciones: OpcionesPagina): PaginaX {
+  const forma = formaDePagina(cuerpo, opciones.maximo);
+  if (forma === null) return { valida: false };
+  const { datos, token } = forma;
   const autores = opciones.conAutor ? leerAutores(cuerpo) : new Map<string, AutorX>();
-  const leidas = lista(datos).map((valor) => publicacionDe(valor, autores, opciones));
+  const leidas = datos.map((valor) => publicacionDe(valor, autores, opciones));
   const publicaciones = leidas.filter((publicacion) => publicacion !== null);
   return {
     valida: true,
     publicaciones,
     descartadas: leidas.length - publicaciones.length,
     erroresParciales: lista(campo(cuerpo, "errors")).length,
-    masNueva: mayorId(lista(datos)),
-    siguienteToken: token ?? null,
+    ...mayorId(datos, opciones.ahora),
+    siguienteToken: token,
   };
+}
+
+/** Qué se pidió: en una página `data` es una lista; en la lectura de un usuario, un objeto. */
+export type FormaDeLectura = "pagina" | "usuario";
+
+/** Lo que se cobra aparte tiene que venir en listas: de otra forma `contarRecibidos` no lo vería. */
+function incluidosContables(incluidos: unknown): boolean {
+  if (incluidos === undefined) return true;
+  const esLista = (clave: string) => campo(incluidos, clave) === undefined || Array.isArray(campo(incluidos, clave));
+  return esObjeto(incluidos) && ["users", "tweets", "posts"].every(esLista);
+}
+
+/** Si el cuerpo de un 2xx permite saber cuánto entregó X. `result_count`, si viene, tiene que coincidir. */
+export function seSabeCuanto(cuerpo: unknown, forma: FormaDeLectura): boolean {
+  if (!incluidosContables(campo(cuerpo, "includes"))) return false;
+  const datos = campo(cuerpo, "data");
+  // Con `username` `contarRecibidos` lo cobra como usuario; sin él no se sabe qué se entregó.
+  if (forma === "usuario") return typeof campo(datos, "username") === "string";
+  // Lo que el lector de páginas rechaza no se confirma: se pregunta a él mismo para que no se separen.
+  if (formaDePagina(cuerpo) === null) return false;
+  const cuantos = campo(campo(cuerpo, "meta"), "result_count");
+  if (datos === undefined) return cuantos === 0;
+  return Array.isArray(datos) && (cuantos === undefined || cuantos === datos.length);
 }
 
 /** Para el gasto: cuenta lo que X entregó, sirva o no. Ante la duda, de más. */

@@ -105,19 +105,19 @@ export async function guardarFuente(tx: Transaccion, e: EstadoFuente, ahora: Dat
   const en = ahora.toISOString();
   await tx.$executeRaw`
     INSERT INTO lectura_fuente (cliente_id, fuente, marca, marca_en, desde_id, desde_fecha, por_pagina, cursor,
-      candidata, recibidas, iniciado_en, vueltas, descartadas, posible_hueco, posible_hueco_en, historia_parcial,
+      candidata, recibidas, iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial,
       historia_parcial_en)
     VALUES (vs010_cliente_actual(), ${e.fuente}, ${e.marca}::text, ${iso(e.marcaEn)}::text::timestamptz,
       ${r?.desde.tipo === "id" ? r.desde.id : null}::text,
       ${r?.desde.tipo === "fecha" ? iso(r.desde.fecha) : null}::text::timestamptz, ${r?.porPagina ?? null}::int,
       ${r?.cursor ?? null}::text, ${r?.candidata ?? null}::text, ${r?.recibidas ?? null}::int,
-      ${iso(r?.iniciadoEn)}::text::timestamptz, ${e.vueltas}::int, ${e.descartadas}::int, ${e.posibleHueco}::boolean,
+      ${iso(r?.iniciadoEn)}::text::timestamptz, ${e.vueltas}::int, ${e.descartadas}::int, ${e.apartadas}::int, ${e.posibleHueco}::boolean,
       CASE WHEN ${e.posibleHueco}::boolean THEN ${en}::text::timestamptz END, ${e.historiaParcial}::boolean,
       CASE WHEN ${e.historiaParcial}::boolean THEN ${en}::text::timestamptz END)
     ON CONFLICT (cliente_id, fuente) DO UPDATE SET marca = excluded.marca, marca_en = excluded.marca_en,
       desde_id = excluded.desde_id, desde_fecha = excluded.desde_fecha, por_pagina = excluded.por_pagina,
       cursor = excluded.cursor, candidata = excluded.candidata, recibidas = excluded.recibidas,
-      iniciado_en = excluded.iniciado_en, vueltas = excluded.vueltas, descartadas = excluded.descartadas,
+      iniciado_en = excluded.iniciado_en, vueltas = excluded.vueltas, descartadas = excluded.descartadas, apartadas = excluded.apartadas,
       posible_hueco = excluded.posible_hueco, historia_parcial = excluded.historia_parcial,
       posible_hueco_en = CASE WHEN excluded.posible_hueco
         THEN coalesce(lectura_fuente.posible_hueco_en, excluded.posible_hueco_en) END,
@@ -137,7 +137,12 @@ const COLUMNAS_DE_RELECTURA = {
   seguidoresDia: "seguidores_dia",
   seguidoresAciertoEn: "seguidores_acierto_en",
   seguidoresSinAciertoDesde: "seguidores_sin_acierto_desde",
-} as const;
+  propioFallas: "propio_fallas",
+  propioHasta: "propio_hasta",
+  propioMotivo: "propio_motivo",
+  propioSinLeerDesde: "propio_sin_leer_desde",
+  extrasNoAntesDe: "extras_no_antes_de",
+} as const satisfies Record<Exclude<keyof LoteRelectura, "cifras" | "seguidores">, string>;
 
 /** Solo viajan las columnas que el lote trae; las demás se quedan como están. */
 export async function guardarEstadoDeRelectura(tx: Transaccion, lote: LoteRelectura): Promise<void> {
@@ -151,9 +156,11 @@ export async function guardarEstadoDeRelectura(tx: Transaccion, lote: LoteRelect
   await tx.$executeRaw`
     UPDATE lectura_cliente SET (relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
       hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia,
-      seguidores_acierto_en, seguidores_sin_acierto_desde) =
+      seguidores_acierto_en, seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo,
+      propio_sin_leer_desde, extras_no_antes_de) =
     (SELECT n.relectura_hora_hasta, n.relectura_hora_no_antes_de, n.hora_dia, n.hora_acierto_en,
       n.hora_sin_acierto_desde, n.relectura_dia, n.dia_acierto_en, n.dia_sin_acierto_desde, n.seguidores_dia,
-      n.seguidores_acierto_en, n.seguidores_sin_acierto_desde
+      n.seguidores_acierto_en, n.seguidores_sin_acierto_desde, n.propio_fallas, n.propio_hasta, n.propio_motivo,
+      n.propio_sin_leer_desde, n.extras_no_antes_de
       FROM jsonb_populate_record(lectura_cliente, ${j}::text::jsonb) AS n)`;
 }

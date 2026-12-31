@@ -2,7 +2,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
-import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
+import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { contarLectura, LECTURAS_DE_CIFRAS, sembrarLectura } from "./apoyo/lectura";
 import { vaciarBase } from "./apoyo/limpieza";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
@@ -70,6 +70,48 @@ describe("el agente", () => {
   });
 });
 
+describe("el permiso de bloqueo, con la conexión real del agente", () => {
+  let agente: PrismaClient;
+  /** El bloqueo solo alcanza lo vencido: sin un tercero vencido esa tabla no probaría nada. */
+  const vencerTerceros = (dias: number) =>
+    arranque.$executeRawUnsafe(
+      `UPDATE publicacion_tercero SET vence_en = now() + interval '${dias} day' WHERE cliente_id = '${CLIENTE_A}'`,
+    );
+
+  beforeAll(async () => {
+    agente = conectar("AGENTE");
+    await vencerTerceros(-1);
+  });
+  afterAll(async () => {
+    await vencerTerceros(1);
+    await agente?.$disconnect();
+  });
+
+  const correr = (sentencia: string) => comoAgente(agente, CLIENTE_A)((tx) => tx.$executeRawUnsafe(sentencia));
+  const todo = (tabla: string) => arranque.$queryRawUnsafe(`SELECT t::text AS fila FROM ${tabla} AS t ORDER BY 1`);
+  const columnas = (tabla: string) =>
+    arranque.$queryRawUnsafe<Array<{ c: string }>>(
+      `SELECT attname::text AS c FROM pg_attribute
+       WHERE attrelid = '${tabla}'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum`,
+    );
+
+  test.each(["publicacion", "publicacion_tercero", "publicacion_huella"])(
+    "en %s no cambia ningún valor, ni para dejarlo igual",
+    async (tabla) => {
+      const antes = await todo(tabla);
+      for (const { c } of await columnas(tabla)) {
+        const motivo = c === "cliente_id" ? /row-level security/ : /permission denied/;
+        await expect(correr(`UPDATE ${tabla} SET ${c} = ${c}`), c).rejects.toThrow(motivo);
+      }
+      const aOtro = `UPDATE ${tabla} SET cliente_id = '${CLIENTE_B}'`;
+      await expect(correr(aOtro)).rejects.toThrow(/row-level security/);
+      // Lo que no está vencido ni siquiera lo alcanza.
+      expect(await correr(`${aOtro} WHERE vence_en IS NULL OR vence_en > now()`)).toBe(0);
+      expect(await todo(tabla)).toEqual(antes);
+    },
+  );
+});
+
 describe("la web", () => {
   test.each([
     ["el cursor", "SELECT cursor FROM lectura_fuente"],
@@ -99,6 +141,13 @@ describe("la web", () => {
   });
 });
 
+describe("la web y los ids ajenos de las menciones", () => {
+  test.each(["marca", "desde_id", "candidata", "cursor"])("no puede leer %s", async (columna) => {
+    const r = await como("vs010_app", (tx) => intentar(tx, `SELECT ${columna} FROM lectura_fuente`));
+    expect(r.error).toMatch(/permission denied/);
+  });
+});
+
 describe("borrar por id", () => {
   const olvidar = (xId: string, motivo = "eliminada_en_x") =>
     `SELECT vs010_olvidar_publicacion('${xId}', sha256('${xId}'::bytea), '${motivo}')`;
@@ -117,7 +166,16 @@ describe("borrar por id", () => {
     expect(r.error).toMatch(/motivo/);
   });
 
-  test("lo del otro cliente sigue entero", async () => {
-    expect((await contarLectura(arranque, CLIENTE_B)).publicacion).toBe(1);
+  test("lo del otro cliente sigue entero, aunque tenga una publicación con el mismo id", async () => {
+    const [publicaciones, huellas] = await como("vs010_agente", async (tx) => {
+      await tx.$executeRawUnsafe(olvidar("1"));
+      // Dentro de la transacción y ya como superusuario: fuera no quedaría nada que mirar.
+      await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+      return [
+        await contar(tx, `publicacion WHERE cliente_id = '${CLIENTE_B}' AND x_id = '1'`),
+        await contar(tx, `publicacion_huella WHERE cliente_id = '${CLIENTE_B}'`),
+      ];
+    });
+    expect([publicaciones, huellas]).toEqual([1, 0]);
   });
 });

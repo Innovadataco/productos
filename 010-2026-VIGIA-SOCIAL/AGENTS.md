@@ -31,6 +31,10 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run cliente:baja -- --cliente <id>` | Baja de un cliente: **destruye su llave; no se deshace** |
 | `npm run cuenta:alta-admin -- --correo <c> [--operador <c>]` | Crea un administrador de IDC o asciende a un usuario activo (ver «Comandos de cuenta») |
 | `npm run cuenta:acceso -- --correo <c> --operador <c>` | Crea el enlace para que esa persona registre su equipo |
+| `npm run cuenta:llaves -- --correo <c> --operador <c>` | Lista las llaves de una cuenta (solo lee) |
+| `npm run cuenta:revocar-llaves -- --correo <c> --operador <c> (--llave <id> \| --todas)` | Revoca una llave o todas (ver «Comandos de cuenta») |
+| `npm run cuenta:baja -- --correo <c> --operador <c>` | Da de baja una cuenta: **no tiene vuelta atrás** |
+| `npm run cuenta:purgar -- --operador <c>` | Borra en tandas los datos vencidos de la entrada |
 | `npm run db:generate` | Genera el cliente de Prisma; va antes de `typecheck` y de la integración |
 | `npm run test:integracion` | **Borra y recrea** la base de pruebas, la prepara como `db:preparar` y corre `tests/integracion/`. No cambia las claves de los roles. Compila la web, así que escribe `.next`. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
 | `npm run test:candados` | Candado de datos reales, su prueba por mutación y la prueba de `si-hay-prisma.sh` |
@@ -53,6 +57,7 @@ Antes de pedir revisión se corren todos, como en el CI.
 6. **Retención corta** del texto de terceros, y borrado cuando el original se borra en la red.
 7. **Gasto con corte.** Toda llamada con costo pasa antes por el contador del cliente; si no hay saldo, no sale.
 8. **Llaves cifradas en la base** y fuera de registros, errores y textos que vea el modelo.
+- **Política de contenido:** la pone `src/proxy.ts` en todas las páginas y en `/api`, con un nonce nuevo por pedido; no la llevan `/_next/static` ni las redirecciones que Next hace solo; el texto está en `src/seguridad/politica-de-contenido.ts` y solo en `next dev` admite `unsafe-eval` en guiones y `unsafe-inline` en estilos, que Next exige ahí. Una página que se pinte con guiones tiene que ser dinámica: una estática no recibe el nonce. Sin estilos ni guiones en línea propios.
 
 ## Base de datos y aislamiento
 La seguridad por fila **protege contra un olvido en el código, no contra una app comprometida**: el cliente activo es la variable `app.cliente_id` y el usuario activo `app.usuario_id`, que la propia app fija. Se lee en un solo sitio, `vs010_cliente_actual()`, para poder cambiarlo.
@@ -86,7 +91,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 ### Auditoría y entrada del administrador de IDC
 - `auditoria` es **de solo inserción**: la app y el agente no tienen `UPDATE`, `DELETE` ni `TRUNCATE`, y dos disparadores por sentencia los rechazan también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
 - La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada, y cada rol tiene las suyas (políticas de alta): la app, `CAMBIO_PARAMETRO`; el agente, `LECTURA_EJECUTADA`; `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` las escriben el migrador y `vs010_sesion_fijar_cliente()`. Una nueva va por migración, con su rol. Todavía ningún código escribe `CAMBIO_PARAMETRO` ni `LECTURA_EJECUTADA`. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
-- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
+- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `ENLACE_CERRADO_POR_ADMIN`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `PURGA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
 - La app firma solo con el usuario activo (`app.usuario_id`; sin fijarlo no puede escribir) y el agente, sin actor. El usuario lo dice la app: el mismo límite que `app.cliente_id`.
 - **ENTRADA_ADMIN** lo deja `vs010_sesion_fijar_cliente()` **cada vez que un administrador de IDC elige un cliente**, sea o no miembro, en la misma transacción que la rotación de la huella: si se deshace una, se deshace la otra. Ya no hay un camino aparte (`vs010_entrar_cliente()` y `entrarCliente` se retiran).
 
@@ -99,7 +104,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
 - **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
 - `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
-- **La baja cierra las sesiones.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos, y conserva sus llaves, que son de la misma persona. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
+- **La baja cierra sesiones, enlaces y llaves.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos y revoca sus llaves: quien asciende registra su equipo otra vez con un enlace nuevo de `cuenta:acceso`. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
 - `vs010_sesion_abrir` toma al usuario con `FOR SHARE`: abrir una sesión y dar de baja a la vez no deja una sesión viva. Un usuario inexistente y uno de baja dan el mismo error.
 - **Abrir sesión** solo ocurre al completar un registro o una entrada: `vs010_sesion_abrir` es interna de la base y ningún rol la ejecuta.
 - `src/db/sesion.ts` valida, elige cliente y cierra con el rol de la app. Ningún error lleva el token.
@@ -150,14 +155,25 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - **Para probar en un teléfono** se usa el build (`npm run build` y `npm run start`) detrás de una dirección https, con las dos variables apuntando a ella; no `npm run dev`, que bloquea recursos internos pedidos desde otro host.
 
 ### Comandos de cuenta
-- Como `cliente:alta` y `cliente:baja`, se conectan como `vs010_migrador`, en una sola transacción.
+- Como `cliente:alta` y `cliente:baja`, se conectan como `vs010_migrador`, en una sola transacción (`cuenta:purgar`, una por tanda).
 - `--operador` es el correo de un administrador de IDC activo y queda como actor en la auditoría. **Es declarado, no demostrado.** Solo se omite en `cuenta:alta-admin` cuando no hay ningún administrador activo; dos primeros a la vez no pasan, porque los comandos toman la tabla de administradores.
-- `cuenta:alta-admin` crea el usuario o asciende a uno activo (al ascender, la base cierra sus sesiones); a uno de baja no lo asciende. Imprime solo el id.
+- `cuenta:alta-admin` crea el usuario o asciende a uno activo. Al ascender, la base cierra sus sesiones y sus enlaces abiertos y **revoca sus llaves**; el comando imprime cuántas revocó y recuerda que falta el enlace nuevo de `cuenta:acceso`. Quien ya era administrador no cambia: conserva sus llaves y no se dispara nada. A uno de baja no lo asciende. Imprime el id; `llavesRevocadas` y el aviso salen solo al ascender a alguien que ya existía.
 - `cuenta:acceso` exige `VIGIA_RP_ID` y `VIGIA_ORIGEN` antes de tocar la base. Imprime `<origen>/primera-vez#<código>` una sola vez, solo después de confirmar la transacción, y cuándo vence. Los mensajes de error no dicen si un correo existe.
 - Si el comando falla sin decir por qué, no imprime enlace; repetirlo crea otro y cierra el anterior.
+- `cuenta:llaves` solo lee: una fila por llave con `id`, `equipo`, `creada`, `ultimoUso`, `sincronizable` y `revocada`. No muestra la credencial, la clave pública, el identificador de la persona en su equipo ni el correo. Lista vacía solo si la cuenta existe y no tiene llaves; un correo desconocido es un error (código 1).
+- `cuenta:revocar-llaves` revoca una llave (`--llave <id>`, el id de `cuenta:llaves`) o todas (`--todas`). Imprime `{llaves, enlaces, sesiones}`: cierra también las sesiones de esas llaves y los enlaces vivos (si hay uno recién creado, lo cierra). Con `--llave` ajena o inexistente falla sin cambiar nada. `--todas` es obligatorio para revocar todo: olvidar `--llave` no deja a nadie sin acceso por accidente. Al repetirlo imprime ceros y no agrega líneas de auditoría, salvo que haya un enlace recién creado: lo cierra y lo audita. Revocar a uno mismo está permitido (equipo perdido): sigue siendo administrador y recupera el acceso con `cuenta:acceso` sobre su propio correo.
+- **Celular perdido:** revocar la llave en Vigía (`cuenta:revocar-llaves`). Quitarle el celular a la persona, o borrarlo, no basta: la llave puede estar sincronizada en otros equipos de la misma cuenta. La columna `sincronizable` de `cuenta:llaves` lo indica.
+- `cuenta:baja` pasa la cuenta a `baja`: cierra sus sesiones, enlaces y llaves. **No tiene vuelta atrás y su correo no se vuelve a usar** (`cuenta:alta-admin`, `cliente:alta` y `cuenta:acceso` lo rechazan). Nadie se da de baja a sí mismo: lo hace otro administrador activo. Imprime `{usuarioId}` y el aviso. Al repetirla: «No hay una cuenta activa con ese correo», código 1, sin cambios.
+- `cuenta:purgar` borra en tandas de 500 filas por tabla hasta que una tanda no borra nada (tope de 200 tandas). Imprime `{borradas, quedan}` (`quedan: true` es que llegó al tope: se repite) y deja una línea `PURGA` por cada tanda que borró. Si falla a mitad, dice cuántas filas borró y se detuvo: se repite. Con nada que borrar imprime `borradas: 0` y no agrega líneas.
+- El operador (`--operador`) se declara, no se demuestra, en todos los comandos de cuenta.
+
+## Comando ocupado
+Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre las cuentas», otra operación tenía tomado lo que necesitaba:
+1. Repita el comando en unos segundos.
+2. Si sigue igual, detenga la web, repita el comando y vuelva a arrancarla.
 
 ## Parámetros
-- Precedencia (ADR_004): **base > variable de entorno > omisión documentada**. El que manda se valida; si no vale, hay error, no se pasa al siguiente.
+- Precedencia (ADR_004): **base > variable de entorno > omisión documentada**, salvo las claves que la base solo aprieta (ver «Gasto de X»). El que manda se valida; si no vale, hay error, no se pasa al siguiente.
 - Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72) y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. Todavía ningún proceso los usa.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
 
@@ -165,29 +181,36 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 **Para quien opera:**
 - Vigía solo cuenta lo que gasta Vigía. Lo que se gaste en la misma app de X por fuera **no se ve ni se descuenta del tope**, tampoco lo gastado mientras el agente estuvo apagado.
 - El gasto previo (lo ya gastado antes de que Vigía contara) se registra **una vez por cliente**, y sin él no se lee. Registrado en 0 no es lo mismo que sin registrar. Después, cada ciclo nuevo nace en 0, también tras ciclos con el agente apagado. **Todavía no hay comando para registrarlo.**
-- `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía.
+- `ciclo_x_dia` debe ser el día en que X empieza a cobrar. Si no coincide, en un mismo periodo de cobro de X puede entrar gasto de dos ciclos de Vigía. **Solo se fija por la variable `VIGIA_CICLO_X_DIA`**, en el entorno del agente y en el de la web: la base se lo niega a la web (política restrictiva) y no se toma de ella aunque haya una fila.
+- **Lo propio** (publicaciones, sus cifras y los datos de la cuenta) tiene además su propio tope dentro del total, para que queden menciones. Al llegar se detiene solo lo propio (`tope_propio`). Si queda configurado igual o mayor que el del ciclo está **mal puesto** (`tope_propio_mal_puesto`): lo propio no se lee hasta corregirlo, las menciones siguen. Bajarlo rige ya; subirlo, desde el ciclo siguiente. El gasto previo cuenta para el total, no para lo propio.
+- **La base solo aprieta** el tope del ciclo, el de lo propio y el límite dudoso: rige el menor entre su fila y la variable de entorno (u omisión). En los demás parámetros manda la base.
+- **Cuando no se lee nada** la pantalla lo dice en `detenido`, en este orden: `sin_dia_de_ciclo`, `reloj_atrasado` (la hora es anterior al inicio del ciclo guardado), `sin_gasto_previo`, `tope`; `modo` sale entonces en «esperar» con ese motivo (`tope` como `tope_de_gasto`).
+- Un 2xx de X que no dice cuánto entregó (en una página, `data` lista o `meta.result_count` en 0 y coherente con lo recibido; y que el lector de páginas la acepte; en la lectura de un usuario, `data` con `username`; lo de `includes`, en listas) se da por gastado con lo reservado, como dudoso.
+- **Límites conocidos:** un 5xx libera la reserva (por verificar si X lo cobra); un agente comprometido puede bajar el total; la web puede frenar el contador tomando su bloqueo (solo niega servicio); durante una lectura con dos fallas previas la pantalla puede decir «en pausa» unos segundos. El comando que registre el gasto previo tendrá que tomar `bloquearGasto` antes del `UPDATE` y traer su política y su permiso. La pantalla lo da por detenido cuando ya no cabe la página de publicaciones propias más pequeña que se pide: quien la lee pasa ese tamaño (`OpcionesPantalla.lecturaPropia`, obligatorio). Para el total usa la lectura más pequeña de cualquier clase (`lecturaMinimaMicroUsd`, también obligatorio). Además: con el reloj adelantado se adelanta gasto del ciclo siguiente, no se multiplica; la web puede aflojar los tres parámetros de la pausa, no los topes; `topeAgotado` deja que se informe la pausa si queda un resto menor que una página.
 
 | Parámetro | Omisión | Rango (solo deja apretar) |
 |---|---|---|
 | `tope_x_ciclo_microusd` | 22.000.000 | 0 a 22.000.000 |
+| `tope_x_propio_microusd` | 12.000.000 | 0 a 12.000.000 |
 | `dudoso_x_dia_microusd` | 500.000 | 1 a 500.000 |
 | `pausa_x_fallas` | 3 | 1 a 3 |
 | `pausa_x_inicial_min` | 30 | 30 a 360 |
 | `pausa_x_maxima_min` | 360 | 360 a 1.440 |
-| `ciclo_x_dia` | no tiene: sin él no se lee | 1 a 31 |
+| `ciclo_x_dia` | no tiene: sin él no se lee. **Solo por variable de entorno** | 1 a 31 |
 
 **En la base** (montos en microdólares; 1.000.000 = 1 USD). Nadie borra; el ingreso no tiene nada.
 
 | Tabla | Qué guarda | Agente | Web |
 |---|---|---|---|
-| `gasto_ciclo` | El total y el previo de cada ciclo de cobro | Lee, inserta y cambia el total; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
-| `gasto_reserva` | Cada intento: peor caso, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee `cliente_id`, `servicio`, `dia`, `estado` y `peor_micro` |
+| `gasto_ciclo` | El total, el previo y el tope de lo propio de cada ciclo de cobro | Lee, inserta y cambia el total y (solo hacia abajo) el tope propio; **no escribe `previo_micro`** (lo pone un disparador) | Lee |
+| `gasto_reserva` | Cada intento: peor caso, si es de lo propio, estado y costo. Lo cerrado no cambia | Lee, inserta y cierra | Lee todo menos `id`, `abierta_en` y `cerrada_en` |
 | `x_estado` | Pausa y freno de la lectura | Lee, inserta y cambia | Lee |
 
+- Quien reserva dice siempre la clase, `propio` o `menciones` (`ContadorGasto.reservar(peorCaso, clase)`).
 - El código está en `src/gasto/`: la transacción entra inyectada y reservar, cerrar y abrir ciclo toman el mismo bloqueo por cliente. Una reserva que no se cerró sigue contando.
 
 ### Llaves por cliente
-- Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Todavía ningún código cifra datos.
+- Cada cliente tiene una llave de datos de 32 bytes, guardada **solo envuelta** con la clave maestra (AES-256-GCM, `src/cifrado/`, adaptado de 008). AAD: `vs010|llave_cliente|<cliente_id>|<versión>` en la llave envuelta y `vs010|dato|<cliente_id>|<versión>|<tabla>|<campo>|<id de fila>` en los datos: un sobre copiado a otro campo, tabla o fila no abre. Hoy solo se cifra el texto de lo que la lectura guarda.
 - La maestra va por entorno: `VIGIA_CLAVE_MAESTRA_ACTIVA=v<n>` y `VIGIA_CLAVE_MAESTRA_V<n>` (32 bytes en base64). No tiene omisión y nunca se escribe en el repo. **Perderla deja ilegibles todos los datos.** Rotar la maestra o las llaves de cliente todavía no tiene comando.
 - La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta, **ni hasta que `VACUUM` recoja las tuplas muertas**, que siguen en los archivos de la tabla. Ni la llave destruida revive ni la baja se revierte (disparadores).
 
@@ -222,16 +245,58 @@ npm run db:preparar
 - **Los roles son del servidor, no de cada base:** toda base del mismo servidor comparte sus claves. Por eso la integración no las rota; si define una clave propia, úsela igual en `db:preparar` y en la integración.
 - **Producción (fase F):** `node scripts/preparar-base.mjs` directamente, **nunca** `npm run db:preparar` (pone la señal de desarrollo), con `VIGIA_URL_PREPARAR`, las cuatro claves del gestor de secretos y sin `VIGIA_ENTORNO`. El usuario de arranque en producción **no** es `vigia_dev` (ni `vigia_ci`): son los nombres que el script toma por servidor desechable. «Local» se decide por el host de la URL (un túnel o el propio servidor también son `localhost`): por eso hace falta además la señal.
 
+## Lectura de X
+El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todavía ningún proceso lo llama.
+
+**Para quien opera:**
+- El tope de gasto es **por cliente, no por app de X**: dos clientes sobre la misma app gastan cada uno hasta el suyo.
+- El texto de terceros se conserva **72 h** por omisión (`retencion_texto_horas`, de 1 h a 30 días) y sus ids, el mismo plazo. Lo propio no vence. Lo vencido deja de verse en la web al instante y se borra en la siguiente pasada.
+- La huella impide volver a guardar lo ya leído: en una mención, hasta un día después de vencer o de salir de la ventana (7 días como mucho), lo que llegue más tarde. Lo borrado por id no vuelve en **8 días**.
+- **Hay dos pausas.** La común frena todo. La de lo propio frena solo sus publicaciones, cifras y seguidores cuando fallan con las menciones leídas bien; usa los mismos tiempos y se ve en `estadoDeLoPropio`. El límite de X, la falta de créditos y la de permiso van siempre a la común. Los topes y el freno diario son comunes.
+- Una falla de cifras o de seguidores no frena las menciones ni lo propio, salvo un 401, que sí frena todo porque el permiso es uno solo. Si es de la cuenta, no se pide otro extra en ese ciclo, y con hora de X, hasta esa hora (un día como mucho).
+- **Aviso de cifras o de seguidores:** se enciende tras dos días seguidos intentando sin acertar. Con el de la relectura a la hora encendido, esta baja a un intento al día de una sola página.
+- **Páginas** (los ajustes entran como argumento; cifras previstas): 20 al leer, 50 en la historia y al ponerse al día, 5 en el sondeo y tras una respuesta que no se entiende. Si la de 5 vuelve a salir inválida tras un cursor, se tira el cursor y se avisa `posible_hueco`.
+- **Apartadas:** una publicación que no puede guardarse por su id o su fecha se cuenta en `lectura_fuente.apartadas` y la lectura sigue. Se anota solo la clase y la fuente. Un fallo de la llave, el cifrado o la base no aparta nada. Una mención con fecha imposible antigua no se cuenta como apartada, porque sale antes por fuera de ventana.
+- Borrar lo leído conserva huellas, pausas, freno, gasto y lo ya intentado hoy: los seguidores borrados no se vuelven a pedir hasta el día siguiente.
+
+**Al entrar** se exige, antes de tocar la base, que almacén, cifrador, permiso y contador sean del mismo cliente. Luego se borra lo vencido, y solo después se exigen ajustes dentro de rango y que el turno (5 min) alcance para una llamada a X con todos sus reintentos: un ajuste inválido de la lectura no detiene el borrado; uno del propio borrado (`borradoPorLote` o `borradoLotesPorPasada` en 0) sí. La pieza de permiso tiene plazo propio.
+
+**En la base** (todas con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada). «Web» es `vs010_app`; el migrador solo entra para borrar.
+
+| Tabla | Qué guarda | Agente | Web |
+|---|---|---|---|
+| `publicacion` | Menciones y publicaciones propias, con el texto cifrado | Lee, inserta y borra solo menciones vencidas | Lee lo vigente |
+| `publicacion_tercero` | Ids ajenos de una propia, con plazo (30 días como mucho) | Lee, inserta y borra lo vencido | Nada |
+| `publicacion_huella` | Lo ya leído u olvidado | Lee, inserta y borra lo vencido | Nada |
+| `publicacion_cifras` | Una fila por cada vez que se tomaron | Lee e inserta | Lee las de lo que ve |
+| `cuenta_seguidores` | Una cifra por día | Lee e inserta | Lee |
+| `lectura_cliente` | Turno, relecturas, pausa de lo propio y espera de los extras | Lee, inserta y cambia | Lee todo menos el turno |
+| `lectura_fuente` | Por dónde va cada fuente, avisos y conteos | Lee, inserta y cambia | Lee sin `cursor`, `marca`, `desde_id` ni `candidata` |
+
+- `vs010_olvidar_publicacion` (agente) borra una publicación y deja su huella. `vs010_borrar_lo_leido` (solo el migrador, sin comando todavía) borra lo leído de un cliente. La baja borra todo, huellas incluidas, o no se confirma. Las tres toman el mismo bloqueo que guardar una página.
+
 ## Límites conocidos
+- **`marca`, `desde_id` y `candidata` de menciones guardan ids ajenos sin plazo.** Se acepta solo mientras no se lea X de verdad: antes de eso tienen que caducar con la retención y desaparecer si se borra esa publicación por solicitud. No es definitivo.
+- **`posible_hueco` no se apaga** y guarda solo la primera fecha.
+- **Si la base falla al anotar un 429 de lo propio,** se pierde la hora de espera que dio X.
+- **La marca y lo propio no están atados a la cuenta de X.** Condición para quien conecte cuentas: cambiar de cuenta exige borrar antes lo leído.
+- **Las 72 h dependen de que el bucle llame a `borrarVencido` por cada cliente activo** (PR 4b). `leerCliente` lo hace al empezar, pero solo para el cliente que se lee.
+- **Condición para el PR 4b:** pasar siempre `x.senal`; hoy es opcional.
+- **Una retención de 720 h no deja holgura de reloj:** si el del agente va adelantado respecto de la base, las menciones no entran. Con 72 h sobra.
+- **El cliente de cada pieza es el que ella declara:** se comparan entre sí, no con el que fija su transacción.
+- **Las apartadas se cuentan cada vez que se ven:** releer un tramo las suma otra vez.
+- **Con las menciones leídas bien, un fallo nuestro posterior en el mismo ciclo no abre la pausa común.**
+- **Una propia borrada por solicitud que siga en X puede volver** pasados los 8 días si se borra lo leído, porque la historia se trae de nuevo.
+- **Una página mala persistente se vuelve a pagar en cada intento**, al ritmo de la pausa y bajo los topes, y lo que quede detrás no se lee mientras dure.
 - **`vs010_app` puede fijar `app.usuario_id` y `app.cliente_id` por su cuenta.** Con el rol nuevo no puede crear sesiones, pero si toma el proceso web puede leer datos de cualquier cliente activo. Se cierra con la opción B (PR 3c), antes del primer cliente externo.
 - **Quien tenga el proceso web tiene las dos conexiones** (`vs010_app` y `vs010_ingreso`). Quien use la de ingreso por su cuenta **y** conozca el identificador de una llave o la huella de un enlace vivo puede abrir sesión: que la firma sea válida lo verifica Node, no la base.
 - **REPEATABLE READ:** una transacción abierta antes de la baja sigue leyendo y escribiendo hasta terminar (ver «Base de datos»).
 - **Sesión cerrada en medio de una transacción:** la transacción en curso puede seguir hasta 5 s, el plazo de `conCliente`. La baja del usuario sí corta en la sentencia siguiente.
 - **Cambio de cliente con pedidos simultáneos:** los pedidos con el token viejo fallan. El PR 3 tiene que saberlo.
 - **Pooler:** un pooler entre la app y la base puede hacer fallar la comprobación de `session_user`, y entonces el proceso no arranca. No está probado.
-- **Quien tenga la conexión de `vs010_ingreso` puede frenar la baja de un usuario** dejando abierta una transacción que abrió una sesión suya: la fila del usuario queda retenida hasta que la transacción termina.
+- **Un comando de cuenta puede encontrar la cuenta ocupada:** falla sin cambiar nada; se sigue «Comando ocupado».
 - **SIGTERM durante el arranque del agente:** si llega mientras comprueba la base, el proceso muere por la señal, no con código 0.
-- **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es. Mientras tanto, antes de ascender a alguien a administrador se confirma con esa persona qué equipos tiene registrados.
+- **Quitar una llave es `cuenta:revocar-llaves`.** Hacerlo a mano en la base no es un camino soportado. Si la llave se sincroniza entre equipos, revocarla en Vigía es lo que corta el acceso (ver «Comandos de cuenta»).
 - **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
 - **Una inundación desde la red puede dar «ocupado»** mientras dura; frenarla le toca al proxy o a la red.
 - **Dos «Vigía Social» en un equipo:** si un enlace vence o se reemplaza sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
@@ -241,7 +306,9 @@ npm run db:preparar
 - **El tiempo de respuesta de la entrada no es constante.**
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
-- **No se despliega sin el PR 1c.**
+- **Despliegue:** los comandos de cuenta van con la migración 0021: sin ella, la purga falla y el ascenso no revoca las llaves. No se despliega el código sin la 0021. La 0021 revisa toda `auditoria_cuenta` y la bloquea mientras tanto: se aplica con la web detenida.
+- **Un envío lento espera en Next, no en la ruta:** al haber proxy, Next recibe el cuerpo entero antes de pasarlo, aunque guarde solo 64 KB. Frenarlo le toca al proxy de la red.
+- **La página de error general de Next se ve sin estilos y su botón no responde:** es estática y no recibe nonce.
 
 ## Guardianes del CI
 | Check | Workflow | Cubre |
@@ -266,9 +333,10 @@ npm run db:preparar
 
 ## Pendientes conocidos (PR 1c y PR 3)
 - **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
-- Actor operador en `cliente:alta` y `cliente:baja`: su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
+- **Reactivar una cuenta de baja:** no existe, y tiene que existir antes del primer cliente externo. Quien la haga debe resolver que la persona conserva su fila en `administrador_idc`: si era administradora, vuelve a serlo.
+- **`cliente:alta` y `cliente:baja` siguen sin `--operador`:** su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
 - Fuerza mínima de las claves de rol fuera de desarrollo: solo se exige que existan, sean ASCII y no sean la omisión.
-- No hay comando para dar de baja un usuario ni para revocar sus llaves: llegan en el PR 1c. Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.
+- Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.
 
 ## Prohibido
 - Datos reales, nombres de clientes, cuentas de redes, secretos, negocio o legal: **este repo es público**. Pruebas y ejemplos, solo con datos inventados (`@cuenta_ejemplo`, dominios `.example`).
@@ -279,7 +347,9 @@ npm run db:preparar
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
-> v0.13 · 2026-12-31 · Desarrollo Vigía · PR 5a, parte con base: gasto de X (tablas, contador, gasto previo, parámetros) y estado de la lectura
+> v0.16 · 2026-12-31 · Desarrollo Vigía · PR 5b (E1-PR5b): lectura de X (tablas y permisos, plazos, dos pausas, páginas, apartadas, avisos, borrado y baja) y sus límites
+> v0.15 · 2026-12-31 · Desarrollo Vigía · PR 5a (E1-PR5a): gasto de X en la base (tablas, contador, gasto previo, topes del ciclo y de lo propio, parámetros que solo aprietan), estado de la lectura y de la pantalla, y lo que no se entiende de X dado por gastado
+> v0.14 · 2026-12-31 · Desarrollo Vigía · PR 1c (E1-PR1c), T7: comandos de cuenta de llaves, baja y purga; ascenso revoca llaves; «Comando ocupado»; pendientes al día
 > v0.12 · 2026-12-31 · Desarrollo Vigía · PR 1a (E1-PR1a): `usuario` sin clave y correo ASCII; `vs010_ingreso` y sus plazos; sesión por huella con topes en la base; camino único con `conSesion`; rol y base al arrancar; retirada de `vs010_entrar_cliente`
 > v0.11 · 2026-12-30 · Desarrollo Vigía · PR 3a, tareas 1 y 2: rol en lista cerrada; forma de nombre, correo y rol en la base; el cliente activo exige cliente y usuario activos con relación
 > v0.10 · 2026-12-30 · Desarrollo Vigía · PR 2: la entrada es solo del usuario activo; nombre, rol y correo sin controles de dirección; el autor es del cliente o administrador; límites anotados

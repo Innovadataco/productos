@@ -7,9 +7,10 @@
  * `lectura-permisos.test.ts`.
  */
 import type { PrismaClient } from "@prisma/client";
-import { afterAll, beforeAll } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { crearAlmacenBase } from "@/lectura/almacen-base";
 import { contratoDelAlmacen, type AlmacenDePrueba, type FabricaAlmacen } from "../unit/lectura/apoyo/contrato-almacen";
+import { clave, montar, nueva, uuid } from "../unit/lectura/apoyo/contrato-base";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, comoAgente, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -29,6 +30,9 @@ beforeAll(async () => {
   for (const tabla of BORRABLES) {
     const solo = tabla === "publicacion" ? " AND origen = 'mencion'" : "";
     const propio = `cliente_id = (SELECT vs010_cliente_actual())${solo}`;
+    // Una corrida cortada pudo dejarlas puestas.
+    await arranque.$executeRawUnsafe(`DROP POLICY IF EXISTS de_prueba_borra ON ${tabla}`);
+    await arranque.$executeRawUnsafe(`DROP POLICY IF EXISTS de_prueba_bloquea ON ${tabla}`);
     await arranque.$executeRawUnsafe(`CREATE POLICY de_prueba_borra ON ${tabla} FOR DELETE TO vs010_agente USING (${propio})`);
     await arranque.$executeRawUnsafe(
       `CREATE POLICY de_prueba_bloquea ON ${tabla} FOR UPDATE TO vs010_agente USING (${propio}) WITH CHECK (false)`,
@@ -88,7 +92,7 @@ async function volcar(): Promise<Awaited<ReturnType<AlmacenDePrueba["volcar"]>>>
 
 const fabrica: FabricaAlmacen = async ({ ahora, turnoMs }) => {
   await sembrarClientes(arranque);
-  const crear = (db: PrismaClient) => crearAlmacenBase({ enTransaccion: comoAgente(db, CLIENTE_A), ahora, turnoMs });
+  const crear = (db: PrismaClient) => crearAlmacenBase({ clienteId: CLIENTE_A, enTransaccion: comoAgente(db, CLIENTE_A), ahora, turnoMs });
   return {
     almacen: crear(agente),
     otraConexion: () => crear(otroAgente),
@@ -108,3 +112,28 @@ const fabrica: FabricaAlmacen = async ({ ahora, turnoMs }) => {
 };
 
 contratoDelAlmacen("PostgreSQL", fabrica);
+
+/** Cuántas sesiones esperan un bloqueo de aviso: así se sabe que el guardado está detenido, no solo lento. */
+async function esperando(): Promise<number> {
+  const [f] = await arranque.$queryRaw<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
+  return f!.n;
+}
+
+// La batería no fija el orden: aquí el olvido queda sin confirmar mientras llega el guardado.
+describe("guardar mientras un olvido aún no confirma", () => {
+  test("espera a que confirme y no vuelve a poner la publicación", async () => {
+    await vaciarBase(arranque);
+    const m = await montar(fabrica);
+    await m.almacen.tomarTurno(uuid(1));
+    const { xId, huella } = clave(1);
+    let guardado: Promise<void> | undefined;
+    await comoAgente(otroAgente, CLIENTE_A)(async (tx) => {
+      await tx.$executeRaw`SELECT vs010_olvidar_publicacion(${xId}, ${huella}::bytea, 'solicitud')`;
+      guardado = m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
+      await expect.poll(esperando, { timeout: 3_000 }).toBe(1);
+    });
+    await guardado;
+    expect((await volcar()).filas).toEqual([]);
+  });
+});

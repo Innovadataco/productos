@@ -13,7 +13,7 @@ describe("al día hasta", () => {
       cifrasAlDiaHasta: null,
       avisoCifras: false,
       seguidoresAlDiaHasta: null,
-      avisoSeguidores: false,
+      avisoSeguidores: false, extrasNoAntesDe: null,
     });
   });
 

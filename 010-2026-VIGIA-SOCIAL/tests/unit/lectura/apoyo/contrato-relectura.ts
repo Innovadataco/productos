@@ -63,6 +63,49 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, ...extras, ...sinRacha });
   });
 
+  test("la pausa de lo propio se guarda entera, aparte de lo demás, y nulo la quita", async () => {
+    const espera = {
+      propioFallas: 3,
+      propioHasta: new Date(INICIO.getTime() + 1_800_000),
+      propioMotivo: "rechazo" as const,
+      propioSinLeerDesde: INICIO,
+    };
+    await releer({ horaHasta: INICIO });
+    await releer(espera);
+    await releer({});
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO, ...espera });
+    await releer({ extrasNoAntesDe: INICIO });
+    expect((await m.almacen.leerRelectura()).extrasNoAntesDe).toEqual(INICIO);
+    await releer({ extrasNoAntesDe: null });
+    const libre = { propioFallas: 0, propioHasta: null, propioMotivo: null, propioSinLeerDesde: null };
+    await releer(libre);
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO });
+  });
+
+  test("cada clave de la relectura se escribe y se lee: ninguna columna se queda por fuera", async () => {
+    // El tipo obliga a ponerlas todas: una clave nueva no compila sin su valor aquí.
+    const todas: Required<Omit<LoteRelectura, "cifras" | "seguidores">> = {
+      horaHasta: INICIO,
+      horaNoAntesDe: INICIO,
+      horaDia: "2030-01-02",
+      horaAciertoEn: INICIO,
+      horaSinAciertoDesde: "2030-01-03",
+      dia: "2030-01-04",
+      diaAciertoEn: INICIO,
+      diaSinAciertoDesde: "2030-01-05",
+      seguidoresDia: "2030-01-06",
+      seguidoresAciertoEn: INICIO,
+      seguidoresSinAciertoDesde: "2030-01-07",
+      propioFallas: 4,
+      propioHasta: INICIO,
+      propioMotivo: "caida",
+      propioSinLeerDesde: INICIO,
+      extrasNoAntesDe: INICIO,
+    };
+    await releer(todas);
+    expect(await m.almacen.leerRelectura()).toEqual(todas);
+  });
+
   test("todo o nada: si una cifra no entra, no queda ni la anotación ni las demás", async () => {
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1), nueva(2)] }));
     const mala = { xId: "2", leidaEn: INICIO, cifras: { ...CIFRAS, vistas: -1 } };
@@ -182,6 +225,14 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
     expect(await borrar()).toEqual({ menciones: 2, terceros: 0, huellas: 0 });
     const v = await m.volcar();
     expect([await m.ids(), v.cifras.map((c) => c.xId), v.huellas.length]).toEqual([["3"], ["3"], 3]);
+  });
+
+  test("a una mención ya vencida y aún sin borrar no se le agregan cifras, ni con la página ni al releer", async () => {
+    await guardar([mencion(1, 1_000), mencion(2, 1_001), propia(3, 1_000)]);
+    m.avanzar(1_000);
+    await guardar([], ["1", "2", "3"].map(cifrasDe));
+    await m.almacen.guardarRelectura(uuid(1), { cifras: ["1", "2", "3"].map(cifrasDe) });
+    expect((await m.volcar()).cifras.map((c) => c.xId).sort()).toEqual(["2", "2", "3", "3"]);
   });
 
   test("nunca las propias ni sus cifras; sí sus terceros y las huellas vencidas", async () => {

@@ -110,8 +110,8 @@ async function correrMuriendo(m: ReturnType<typeof montar>, ciclos: number) {
     const contador: DepsCiclo["contador"] = {
       ...m.deps.contador,
       para: (modo) => ({
-        reservar: async (peorCaso) => {
-          const reserva = await m.deps.contador.para(modo).reservar(peorCaso);
+        reservar: async (peorCaso, clase) => {
+          const reserva = await m.deps.contador.para(modo).reservar(peorCaso, clase);
           return reserva && { confirmar: nunca, liberar: nunca, darPorGastado: nunca };
         },
         negadaPor: () => null,
@@ -185,7 +185,7 @@ describe("el sondeo gasta una sola reserva aunque quien lee pida más", () => {
     const freno = { dia: "2030-01-02", sondeos: 0, proximo: INICIO };
     const limpia = { fallas: 0, hasta: null, motivo: null };
     const m = sinCuidado([CORTE, CORTE], { estado: { pausa: limpia, freno }, ajustes: { limiteDudosoMicroUsd: 1 } });
-    await (await m.contador.para("sondeo").reservar(1))?.darPorGastado();
+    await (await m.contador.para("sondeo").reservar(1, "menciones"))?.darPorGastado();
     const r = await ejecutarCiclo(m.deps, m.leer);
     expect([r.resultado, m.x.peticiones.length]).toEqual(["falla", 1]);
   });
@@ -226,8 +226,8 @@ describe("una lectura normal que no llega a anotarse cuenta como falla", () => {
         para: (modo) => {
           const real = m.deps.contador.para(modo);
           if (!modos.includes(modo)) return real;
-          const reservar: typeof real.reservar = async (peorCaso) => {
-            const reserva = await real.reservar(peorCaso);
+          const reservar: typeof real.reservar = async (peorCaso, clase) => {
+            const reserva = await real.reservar(peorCaso, clase);
             const confirmar = async (costo: number) => {
               await reserva?.confirmar(costo);
               morir();

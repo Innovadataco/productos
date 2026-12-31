@@ -38,6 +38,19 @@ const VACIO: Datos = {
   seguidores: [],
 };
 
+/** La pausa de lo propio, la espera de los extras y lo ya intentado hoy no son de lo leído. */
+const loQueQueda = (r: EstadoRelectura): EstadoRelectura => ({
+  ...SIN_RELECTURA,
+  horaDia: r.horaDia,
+  dia: r.dia,
+  seguidoresDia: r.seguidoresDia,
+  propioFallas: r.propioFallas,
+  propioHasta: r.propioHasta,
+  propioMotivo: r.propioMotivo,
+  propioSinLeerDesde: r.propioSinLeerDesde,
+  extrasNoAntesDe: r.extrasNoAntesDe,
+});
+
 const vigente = (d: Datos, huella: Buffer, ahora: Date) => (d.huellas.get(huella.toString("hex")) ?? ahora) > ahora;
 
 /** Como los índices de la base. Los datos no se tocan: cada lista nueva se indexa una sola vez. */
@@ -51,6 +64,7 @@ function indice<T, R>(crear: (lista: readonly T[]) => R): (lista: readonly T[]) 
 }
 
 const idsDe = indice((filas: readonly FilaCifrada[]) => new Set(filas.map((f) => f.xId)));
+const porId = indice((filas: readonly FilaCifrada[]) => new Map(filas.map((f) => [f.xId, f])));
 
 const ultimasCifras = indice((cifras: LotePagina["cifras"]) => {
   const ultimas = new Map<string, Date>();
@@ -58,7 +72,12 @@ const ultimasCifras = indice((cifras: LotePagina["cifras"]) => {
   return ultimas;
 });
 
-const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"]) => cifras.filter((c) => idsDe(d.filas).has(c.xId));
+/** A una mención ya vencida no se le agrega nada aunque todavía no se haya borrado. Igual que en la base. */
+const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"], ahora: Date) =>
+  cifras.filter((c) => {
+    const fila = porId(d.filas).get(c.xId);
+    return fila !== undefined && (fila.venceEn === null || fila.venceEn > ahora);
+  });
 
 function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos; readonly borradas: Borradas } {
   const vence = (fecha: Date | null) => fecha !== null && fecha <= ahora;
@@ -77,19 +96,30 @@ function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos;
   return { datos, borradas: { menciones: menciones.size, terceros: terceros.size, huellas: huellas.size } };
 }
 
-function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura): Datos {
+function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura, ahora: Date): Datos {
   // Como el CHECK de la tabla. Va antes de tocar nada: todo o nada.
   if (cifras.some((c) => Object.values(c.cifras).some((n) => n < 0))) throw new Error("cifra negativa");
   const repetida = seguidores === undefined || d.seguidores.some((s) => s.dia === seguidores.dia);
   return {
     ...d,
-    cifras: [...d.cifras, ...soloGuardadas(d, cifras)],
+    cifras: [...d.cifras, ...soloGuardadas(d, cifras, ahora)],
     relectura: structuredClone({ ...d.relectura, ...cambios }),
     seguidores: repetida ? d.seguidores : [...d.seguidores, seguidores],
   };
 }
 
+/** La base no admite años fuera de 1 a 9999: la página entera se cae. */
+function exigirFechas(nuevas: LotePagina["nuevas"]): void {
+  for (const { fila, huellaVenceEn } of nuevas) {
+    for (const f of [fila.creadaEn, fila.venceEn, huellaVenceEn]) {
+      const anio = f?.getUTCFullYear() ?? 2000;
+      if (anio < 1 || anio > 9999) throw new Error("fecha fuera de rango");
+    }
+  }
+}
+
 function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
+  exigirFechas(lote.nuevas);
   let d = antes;
   const idsDeFila = new Set(d.filas.map((f) => f.id));
   for (const n of lote.nuevas) {
@@ -105,7 +135,7 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
   }
   return {
     ...d,
-    cifras: [...d.cifras, ...soloGuardadas(d, lote.cifras)],
+    cifras: [...d.cifras, ...soloGuardadas(d, lote.cifras, ahora)],
     estados: new Map(d.estados).set(lote.estado.fuente, structuredClone(lote.estado)),
   };
 }
@@ -113,6 +143,7 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
 interface Opciones {
   readonly ahora: () => Date;
   readonly turnoMs: number;
+  readonly clienteId?: string;
   /** Dónde queda la pausa; el montaje pasa la suya para mirarla. */
   readonly ciclo?: RepositorioEstado;
 }
@@ -122,12 +153,14 @@ function pausaEnMemoria(): RepositorioEstado {
   return { leer: async () => estado, guardar: async (e) => void (estado = structuredClone(e)) };
 }
 
-export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }: Opciones) {
+export function crearAlmacenMemoria({ ahora, turnoMs, clienteId = "inventado", ciclo = pausaEnMemoria() }: Opciones) {
   let datos = VACIO;
   let turno: { readonly id: string; readonly hasta: number } | null = null;
   const darTurno = (id: string) => void (turno = { id, hasta: ahora().getTime() + turnoMs });
 
   const almacen: Almacen = {
+    clienteId,
+    turnoMs,
     async tomarTurno(id) {
       if (turno !== null && turno.hasta > ahora().getTime()) return false;
       darTurno(id);
@@ -171,7 +204,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
       ),
     async guardarRelectura(id, lote) {
       if (turno?.id !== id) throw new ErrorTurnoPerdido();
-      datos = anotar(datos, lote);
+      datos = anotar(datos, lote, ahora());
       darTurno(id);
     },
   };
@@ -180,7 +213,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
     async borrarLoLeido() {
       // Quien tenía el turno lo pierde; al terminar queda libre.
       turno = null;
-      datos = { ...VACIO, huellas: datos.huellas };
+      datos = { ...VACIO, huellas: datos.huellas, relectura: loQueQueda(datos.relectura) };
     },
     almacen,
     // En memoria no hay conexiones: es el mismo objeto.

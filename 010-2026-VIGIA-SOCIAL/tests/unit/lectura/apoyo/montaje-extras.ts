@@ -14,8 +14,7 @@ export async function montarPieza(o: Opciones = {}) {
     return { ...d, turnoId: TURNO, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
   };
   const contador = () => {
-    const unico = m.ciclo.deps.contador.para("normal");
-    return () => unico;
+    return m.ciclo.deps.contador.para("normal");
   };
   return { ...m, piezaDeps: deps, contador };
 }

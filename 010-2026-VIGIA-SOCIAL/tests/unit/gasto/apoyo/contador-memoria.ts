@@ -2,13 +2,15 @@
 import type { ContadorCiclo, ContadorDeModo, ModoLectura, Negativa } from "@/gasto/ciclo";
 import { cicloVigente, primerCiclo, type CicloCobro } from "@/gasto/ciclo-cobro";
 import { frenado } from "@/gasto/freno";
-import type { Reserva } from "@/x/contador";
+import { detenidoLoPropio } from "@/gasto/tope-propio";
+import type { ClaseDeGasto, Reserva } from "@/x/contador";
 
 export interface Apunte {
   readonly modo: ModoLectura;
   readonly ciclo: number;
   readonly cuando: Date;
   readonly peorCaso: number;
+  readonly clase: ClaseDeGasto;
   estado: "abierta" | "confirmada" | "liberada" | "dudosa";
   costo?: number;
 }
@@ -20,6 +22,8 @@ export interface OpcionesMemoria {
   readonly diaDeCiclo: () => number;
   /** Con qué nace el primer ciclo. Por omisión, registrado en cero; `null`, sin registrar. */
   readonly gastoPrevio?: number | null;
+  /** Por omisión, el del catálogo. */
+  readonly topePropioMicroUsd?: () => number;
 }
 
 const dia = (fecha: Date) => fecha.toISOString().slice(0, 10);
@@ -50,6 +54,14 @@ function reservaDe(a: Apunte): Reserva {
 export function crearContadorMemoria(o: OpcionesMemoria) {
   const apuntes: Apunte[] = [];
   const previos = new Map<number, number | null>();
+  const fijados = new Map<number, number>();
+  const configurado = o.topePropioMicroUsd ?? (() => 12_000_000);
+  /** Como en la base: el fijado del ciclo solo baja. */
+  const fijar = (ciclo: CicloCobro) => {
+    const inicio = ciclo.inicio.getTime();
+    fijados.set(inicio, Math.min(fijados.get(inicio) ?? configurado(), configurado()));
+    return fijados.get(inicio)!;
+  };
   let actual: CicloCobro | null = null;
   /** El primero nace con lo pedido; los demás, en cero si alguno anterior está registrado. */
   const nacer = (ciclo: CicloCobro) => {
@@ -62,6 +74,7 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
   const vigente = (ahora: Date) => {
     actual = actual ? cicloVigente(actual, ahora, o.diaDeCiclo()) : primerCiclo(ahora, o.diaDeCiclo());
     nacer(actual);
+    fijar(actual);
     return actual;
   };
   const previoDe = (ciclo: CicloCobro) => previos.get(ciclo.inicio.getTime()) ?? null;
@@ -69,13 +82,24 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
   const total = (ciclo: CicloCobro) =>
     (previoDe(ciclo) ?? 0) + suma(apuntes.filter((a) => a.ciclo === ciclo.inicio.getTime()));
 
-  const reservar = (modo: ModoLectura, peorCaso: number): Reserva | Negativa => {
+  const delPropio = (ciclo: CicloCobro) =>
+    suma(apuntes.filter((a) => a.ciclo === ciclo.inicio.getTime() && a.clase === "propio"));
+  const propioDetenido = (ciclo: CicloCobro, peor: number) => {
+    const topes = { configurado: configurado(), delCiclo: fijar(ciclo), topeDelCiclo: o.topeMicroUsd };
+    return detenidoLoPropio(topes, delPropio(ciclo), peor);
+  };
+
+  const reservar = (modo: ModoLectura, peorCaso: number, clase: ClaseDeGasto): Reserva | Negativa => {
     const ahora = o.ahora();
     const ciclo = vigente(ahora);
+    if (ahora < ciclo.inicio) return "reloj_atrasado";
     if (previoDe(ciclo) === null) return "sin_gasto_previo";
     if (total(ciclo) + peorCaso > o.topeMicroUsd) return "tope";
+    const detenido = clase === "propio" ? propioDetenido(ciclo, peorCaso) : null;
+    if (detenido) return detenido;
     if (modo === "normal" && frenado(dudoso(ahora), o.limiteDudosoMicroUsd)) return "freno";
-    const apunte: Apunte = { modo, ciclo: ciclo.inicio.getTime(), cuando: ahora, peorCaso, estado: "abierta" };
+    const base = { modo, ciclo: ciclo.inicio.getTime(), cuando: ahora, peorCaso, clase };
+    const apunte: Apunte = { ...base, estado: "abierta" };
     apuntes.push(apunte);
     return reservaDe(apunte);
   };
@@ -83,8 +107,8 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
   const para = (modo: ModoLectura): ContadorDeModo => {
     let negada: Negativa | null = null;
     return {
-      reservar: async (peorCaso) => {
-        const r = reservar(modo, peorCaso);
+      reservar: async (peorCaso, clase) => {
+        const r = reservar(modo, peorCaso, clase);
         negada = typeof r === "string" ? r : null;
         return typeof r === "string" ? null : r;
       },
@@ -97,6 +121,7 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
     dudosoDelDia: async (ahora) => dudoso(ahora),
     previoDelCiclo: async (ahora) => previoDe(vigente(ahora)),
     cicloDeCobro: async (ahora) => vigente(ahora),
+    topeAgotado: async (ahora) => total(vigente(ahora)) >= o.topeMicroUsd,
   };
   const registrarPrevio = (micro: number) => void previos.set(vigente(o.ahora()).inicio.getTime(), micro);
   return { contador, apuntes, registrarPrevio, dudoso: (fecha: Date = o.ahora()) => dudoso(fecha), total: () => total(vigente(o.ahora())) };

@@ -2,6 +2,7 @@
  * Lo que la lectura le pide a quien guarda. Una instancia ve los datos de UN cliente. El texto llega ya
  * cifrado: aquí no hay forma de entregarlo en claro.
  */
+import type { MotivoPausa } from "@/gasto/pausa";
 import type { Sobre } from "@/cifrado/sobre";
 import type { RepositorioEstado } from "@/gasto/ciclo";
 import { ErrorMostrable } from "@/errores";
@@ -77,6 +78,13 @@ export interface EstadoRelectura {
   readonly seguidoresDia: string | null;
   readonly seguidoresAciertoEn: Date | null;
   readonly seguidoresSinAciertoDesde: string | null;
+  /** La pausa de lo propio (`pausa-propia.ts`), aparte de la común. */
+  readonly propioFallas: number;
+  readonly propioHasta: Date | null;
+  readonly propioMotivo: MotivoPausa | null;
+  readonly propioSinLeerDesde: Date | null;
+  /** X pidió esperar en un extra: antes de esta hora no se pide ninguno. */
+  readonly extrasNoAntesDe: Date | null;
 }
 
 /** Solo cambia lo que trae. */
@@ -95,6 +103,11 @@ export interface LoteRelectura {
   readonly seguidoresDia?: string;
   readonly seguidoresAciertoEn?: Date;
   readonly seguidoresSinAciertoDesde?: string | null;
+  readonly propioFallas?: number;
+  readonly propioHasta?: Date | null;
+  readonly propioMotivo?: MotivoPausa | null;
+  readonly propioSinLeerDesde?: Date | null;
+  readonly extrasNoAntesDe?: Date | null;
   readonly seguidores?: CifraSeguidores;
 }
 
@@ -112,6 +125,10 @@ export class ErrorTurnoPerdido extends ErrorMostrable {
 }
 
 export interface Almacen {
+  /** El cliente al que está atado: debe ser el mismo del cifrador, el permiso y el contador. */
+  readonly clienteId: string;
+  /** Lo que dura un turno sin renovar. */
+  readonly turnoMs: number;
   /** `false`: otro lo tiene y no ha vencido. */
   tomarTurno(turnoId: string): Promise<boolean>;
   /** Sin efecto si el turno ya es de otro. */

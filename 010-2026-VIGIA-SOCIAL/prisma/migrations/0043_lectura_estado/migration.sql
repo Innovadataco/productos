@@ -17,6 +17,18 @@ CREATE TABLE lectura_cliente (
   seguidores_dia                date,
   seguidores_acierto_en         timestamptz,
   seguidores_sin_acierto_desde  date,
+  -- La pausa de lo propio, aparte de la común: sus fallas seguidas, hasta cuándo espera, por qué y desde cuándo no
+  -- se lee. Los motivos son solo los de una falla: límite, créditos y permiso van a la común.
+  propio_fallas                 integer     NOT NULL DEFAULT 0,
+  propio_hasta                  timestamptz,
+  propio_motivo                 text,
+  propio_sin_leer_desde         timestamptz,
+  -- X pidió esperar en una lectura de cifras o de seguidores: antes de esta hora no se pide ninguna.
+  extras_no_antes_de            timestamptz,
+  CONSTRAINT lectura_cliente_propio_fallas_validas CHECK (propio_fallas BETWEEN 0 AND 1000),
+  CONSTRAINT lectura_cliente_propio_motivo_valido CHECK (
+    propio_motivo IN ('caida', 'respuesta_invalida', 'rechazo', 'interno')),
+  CONSTRAINT lectura_cliente_propio_espera_entera CHECK ((propio_hasta IS NULL) = (propio_motivo IS NULL)),
   CONSTRAINT lectura_cliente_pkey PRIMARY KEY (cliente_id),
   CONSTRAINT lectura_cliente_turno_entero CHECK (num_nulls(turno_id, turno_vence_en) IN (0, 2)),
   CONSTRAINT lectura_cliente_cliente_id_fkey FOREIGN KEY (cliente_id)
@@ -37,6 +49,8 @@ CREATE TABLE lectura_fuente (
   iniciado_en          timestamptz,
   vueltas              integer     NOT NULL,
   descartadas          integer     NOT NULL,
+  -- Publicaciones que no pudieron guardarse: se cuentan y la lectura sigue. Se escribe con su página.
+  apartadas            integer     NOT NULL DEFAULT 0,
   posible_hueco        boolean     NOT NULL,
   posible_hueco_en     timestamptz,
   historia_parcial     boolean     NOT NULL,
@@ -47,7 +61,7 @@ CREATE TABLE lectura_fuente (
     (por_pagina IS NULL AND num_nonnulls(desde_id, desde_fecha, cursor, candidata, recibidas, iniciado_en) = 0)
     OR (num_nonnulls(por_pagina, recibidas, iniciado_en) = 3 AND num_nonnulls(desde_id, desde_fecha) = 1)),
   CONSTRAINT lectura_fuente_cursor_acotado CHECK (length(cursor) <= 2048),
-  CONSTRAINT lectura_fuente_cuentas_validas CHECK (vueltas >= 0 AND descartadas >= 0 AND recibidas >= 0),
+  CONSTRAINT lectura_fuente_cuentas_validas CHECK (vueltas >= 0 AND descartadas >= 0 AND recibidas >= 0 AND apartadas >= 0),
   CONSTRAINT lectura_fuente_cliente_id_fkey FOREIGN KEY (cliente_id)
     REFERENCES cliente (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );

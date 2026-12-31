@@ -14,8 +14,8 @@ CREATE TABLE publicacion_cifras (
   CONSTRAINT publicacion_cifras_pkey PRIMARY KEY (id),
   CONSTRAINT publicacion_cifras_no_negativas CHECK (
     vistas >= 0 AND me_gusta >= 0 AND reposts >= 0 AND citas >= 0 AND respuestas >= 0),
-  CONSTRAINT publicacion_cifras_publicacion_id_fkey FOREIGN KEY (publicacion_id)
-    REFERENCES publicacion (id) ON DELETE CASCADE ON UPDATE RESTRICT,
+  CONSTRAINT publicacion_cifras_cliente_id_publicacion_id_fkey FOREIGN KEY (cliente_id, publicacion_id)
+    REFERENCES publicacion (cliente_id, id) ON DELETE CASCADE ON UPDATE RESTRICT,
   CONSTRAINT publicacion_cifras_cliente_id_fkey FOREIGN KEY (cliente_id)
     REFERENCES cliente (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );

@@ -17,6 +17,18 @@ import { SIN_RELECTURA } from "./sin-relectura";
 
 const PAUSA = { pausa: { fallas: 2, hasta: INICIO, motivo: "caida" as const }, freno: { dia: "2030-01-02", sondeos: 1, proximo: INICIO } };
 
+/** La pausa de lo propio, la espera de los extras y lo ya intentado hoy no son de lo leído. */
+const QUEDAN = {
+  horaDia: "2030-01-02",
+  dia: "2030-01-02",
+  seguidoresDia: "2030-01-02",
+  propioFallas: 3,
+  propioHasta: INICIO,
+  propioMotivo: "caida" as const,
+  propioSinLeerDesde: INICIO,
+  extrasNoAntesDe: INICIO,
+};
+
 export function contratoDeBorrarLoLeido(fabrica: FabricaAlmacen) {
   let m: Montado;
   const cifras = [{ xId: "1", leidaEn: INICIO, cifras: CIFRAS }];
@@ -28,6 +40,7 @@ export function contratoDeBorrarLoLeido(fabrica: FabricaAlmacen) {
     await m.almacen.guardarRelectura(uuid(1), { horaHasta: INICIO, horaNoAntesDe: INICIO, dia: "2030-01-02" });
     await m.almacen.guardarRelectura(uuid(1), { seguidoresDia: "2030-01-02", seguidores });
     await m.almacen.guardarRelectura(uuid(1), { horaSinAciertoDesde: "2030-01-02", diaAciertoEn: INICIO });
+    await m.almacen.guardarRelectura(uuid(1), QUEDAN);
     await m.almacen.estadoDeCiclo(uuid(1)).guardar(PAUSA);
   });
 
@@ -36,7 +49,7 @@ export function contratoDeBorrarLoLeido(fabrica: FabricaAlmacen) {
     const v = await m.volcar();
     expect([v.filas, v.terceros, v.cifras, v.seguidores]).toEqual([[], [], [], []]);
     expect(await m.almacen.leerEstado("propias")).toEqual(estadoInicial("propias"));
-    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, ...QUEDAN });
     expect(await m.almacen.propiasDesde(INICIO)).toEqual([]);
   });
 
@@ -55,7 +68,7 @@ export function contratoDeBorrarLoLeido(fabrica: FabricaAlmacen) {
     await expect(pagina).rejects.toThrow(ErrorTurnoPerdido);
     await expect(m.almacen.guardarRelectura(uuid(1), { dia: "2030-01-03" })).rejects.toThrow(ErrorTurnoPerdido);
     await expect(m.almacen.estadoDeCiclo(uuid(1)).guardar(PAUSA)).rejects.toThrow(ErrorTurnoPerdido);
-    expect([await m.ids(), (await m.almacen.leerRelectura()).dia]).toEqual([[], null]);
+    expect([await m.ids(), (await m.almacen.leerRelectura()).dia]).toEqual([[], "2030-01-02"]);
     expect(await m.almacen.tomarTurno(uuid(2))).toBe(true);
   });
 

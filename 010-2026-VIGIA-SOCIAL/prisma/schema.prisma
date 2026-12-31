@@ -175,6 +175,7 @@ model GastoCiclo {
   fin           DateTime @db.Timestamptz(6)
   totalMicro    BigInt   @default(0) @map("total_micro")
   previoMicro   BigInt?  @map("previo_micro")
+  topePropioMicro BigInt @map("tope_propio_micro")
   actualizadoEn DateTime @default(dbgenerated("transaction_timestamp()")) @map("actualizado_en") @db.Timestamptz(6)
 
   cliente  Cliente        @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -194,6 +195,7 @@ model GastoReserva {
   dia         DateTime  @db.Date
   abiertaEn   DateTime  @map("abierta_en") @db.Timestamptz(6)
   peorMicro   BigInt    @map("peor_micro")
+  propio      Boolean
   estado      String    @default("abierta")
   costoMicro  BigInt?   @map("costo_micro")
   cerradaEn   DateTime? @map("cerrada_en") @db.Timestamptz(6)
@@ -299,10 +301,11 @@ model Publicacion {
   llaveVersion Int @map("llave_version")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  terceros PublicacionTercero?
+  terceros PublicacionTercero[]
   cifras   PublicacionCifras[]
 
   @@unique([clienteId, xId], map: "publicacion_x_id_unico")
+  @@unique([clienteId, id], map: "publicacion_cliente_id_unico")
   @@index([clienteId, origen, creadaEn], map: "publicacion_origen_idx")
   @@map("publicacion")
 }
@@ -315,7 +318,7 @@ model PublicacionTercero {
   venceEn DateTime @db.Timestamptz(6) @map("vence_en")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  publicacion Publicacion @relation(fields: [publicacionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  publicacion Publicacion @relation(fields: [clienteId, publicacionId], references: [clienteId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([venceEn])
   @@map("publicacion_tercero")
@@ -346,7 +349,7 @@ model PublicacionCifras {
   respuestas BigInt
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  publicacion Publicacion @relation(fields: [publicacionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  publicacion Publicacion @relation(fields: [clienteId, publicacionId], references: [clienteId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([publicacionId, leidaEn], map: "publicacion_cifras_publicacion_idx")
   @@map("publicacion_cifras")
@@ -379,6 +382,11 @@ model LecturaCliente {
   seguidoresDia DateTime? @db.Date @map("seguidores_dia")
   seguidoresAciertoEn DateTime? @db.Timestamptz(6) @map("seguidores_acierto_en")
   seguidoresSinAciertoDesde DateTime? @db.Date @map("seguidores_sin_acierto_desde")
+  propioFallas              Int       @default(0) @map("propio_fallas")
+  propioHasta               DateTime? @db.Timestamptz(6) @map("propio_hasta")
+  propioMotivo              String?   @map("propio_motivo")
+  propioSinLeerDesde        DateTime? @db.Timestamptz(6) @map("propio_sin_leer_desde")
+  extrasNoAntesDe           DateTime? @db.Timestamptz(6) @map("extras_no_antes_de")
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
@@ -399,6 +407,7 @@ model LecturaFuente {
   iniciadoEn DateTime? @db.Timestamptz(6) @map("iniciado_en")
   vueltas Int
   descartadas Int
+  apartadas   Int       @default(0)
   posibleHueco Boolean @map("posible_hueco")
   posibleHuecoEn DateTime? @db.Timestamptz(6) @map("posible_hueco_en")
   historiaParcial Boolean @map("historia_parcial")

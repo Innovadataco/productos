@@ -18,6 +18,8 @@ CREATE TABLE publicacion (
   llave_version     integer     NOT NULL,
   CONSTRAINT publicacion_pkey PRIMARY KEY (id),
   CONSTRAINT publicacion_x_id_unico UNIQUE (cliente_id, x_id),
+  -- Para que lo que cuelga de una publicación sea, por la llave foránea, del mismo cliente.
+  CONSTRAINT publicacion_cliente_id_unico UNIQUE (cliente_id, id),
   CONSTRAINT publicacion_x_id_valido CHECK (x_id ~ '^[0-9]{1,19}$'),
   CONSTRAINT publicacion_origen_valido CHECK (origen IN ('propia', 'mencion')),
   CONSTRAINT publicacion_tipo_valido CHECK (tipo IN ('original', 'respuesta', 'cita', 'republicacion')),
@@ -44,8 +46,9 @@ CREATE TABLE publicacion_tercero (
   conversacion_x_id text,
   vence_en          timestamptz NOT NULL,
   CONSTRAINT publicacion_tercero_pkey PRIMARY KEY (publicacion_id),
-  CONSTRAINT publicacion_tercero_publicacion_id_fkey FOREIGN KEY (publicacion_id)
-    REFERENCES publicacion (id) ON DELETE CASCADE ON UPDATE RESTRICT,
+  CONSTRAINT publicacion_tercero_cliente_id_publicacion_id_fkey FOREIGN KEY (cliente_id, publicacion_id)
+    REFERENCES publicacion (cliente_id, id) ON DELETE CASCADE ON UPDATE RESTRICT,
+  CONSTRAINT publicacion_tercero_vence_en_finito CHECK (isfinite(vence_en)),
   CONSTRAINT publicacion_tercero_cliente_id_fkey FOREIGN KEY (cliente_id)
     REFERENCES cliente (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
@@ -88,8 +91,10 @@ CREATE POLICY publicacion_agente_bloquea ON publicacion FOR UPDATE TO vs010_agen
 
 CREATE POLICY publicacion_tercero_agente_lee ON publicacion_tercero FOR SELECT TO vs010_agente
   USING (cliente_id = (SELECT vs010_cliente_actual()));
+-- Un id de tercero no se guarda más de 30 días, como el texto. Aquí y no en un CHECK: la fila no tiene su hora.
 CREATE POLICY publicacion_tercero_agente_alta ON publicacion_tercero FOR INSERT TO vs010_agente
-  WITH CHECK (cliente_id = (SELECT vs010_cliente_actual()));
+  WITH CHECK (cliente_id = (SELECT vs010_cliente_actual())
+    AND vence_en <= now() + interval '30 days');
 CREATE POLICY publicacion_tercero_agente_borra ON publicacion_tercero FOR DELETE TO vs010_agente
   USING (cliente_id = (SELECT vs010_cliente_actual()) AND vence_en <= now());
 CREATE POLICY publicacion_tercero_agente_bloquea ON publicacion_tercero FOR UPDATE TO vs010_agente

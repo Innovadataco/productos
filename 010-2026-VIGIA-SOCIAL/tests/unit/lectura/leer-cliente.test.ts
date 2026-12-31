@@ -1,4 +1,5 @@
 /** La lectura de punta a punta: conector real contra un X de mentira, almacén y contador en memoria. */
+import { AJUSTES } from "./apoyo/ajustes";
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
 import { DURACION_TURNO_MS, type Almacen } from "@/lectura/almacen";
@@ -60,7 +61,9 @@ describe("un ciclo", () => {
     const m = montarCliente();
     m.x.desviar((_n, u) => (ruta(u) === "tweets" ? json({}) : undefined));
     const r = await m.leer();
-    expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("falla");
+    // Con las menciones bien, la falla queda en la pausa de lo propio y el ciclo termina leído.
+    expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("leido");
+    expect((await m.memoria.almacen.leerRelectura()).propioFallas).toBe(1);
     expect(await m.ids()).toEqual(["1001", "1002", "1003"]);
     expect((await m.memoria.almacen.leerEstado("menciones")).marca).toBe("1003");
   });
@@ -74,8 +77,8 @@ describe("un ciclo", () => {
       return undefined;
     });
     expect(await m.leer()).toMatchObject({ resultado: "turno_perdido" });
-    expect(await m.ids()).toHaveLength(100);
-    expect((await m.memoria.almacen.leerEstado("menciones")).recorrido?.cursor).toBe("p100");
+    expect(await m.ids()).toHaveLength(AJUSTES.porPaginaHistoria);
+    expect((await m.memoria.almacen.leerEstado("menciones")).recorrido?.cursor).toBe("p50");
     // Tampoco escribe la pausa: queda la que anotó antes de perder el turno.
     expect(m.ciclo.estado().pausa).toMatchObject({ fallas: 1, motivo: null });
   });
@@ -89,6 +92,8 @@ function mortal(base: Almacen, cuando: { antesDe?: number; despuesDe?: number })
     if (muerto) throw new Error("proceso muerto");
   };
   const almacen: Almacen = {
+    clienteId: base.clienteId,
+    turnoMs: base.turnoMs,
     tomarTurno: async (t) => (vivo(), base.tomarTurno(t)),
     soltarTurno: async (t) => (vivo(), base.soltarTurno(t)),
     estadoDeCiclo: (t) => {
@@ -170,7 +175,8 @@ describe("historia en varios ciclos", () => {
     const AHORA = new Date("2030-01-02T00:00:00.000Z");
     const propias = entradas(1_500, 10_000, AHORA, "7");
     const m = montarCliente({ dueno: false, datos: { menciones: [], propias } });
-    for (let i = 0; i < 4; i += 1) {
+    // Cuatro ciclos de historia, a 5 páginas de 50, y uno de lo nuevo.
+    for (let i = 0; i < 5; i += 1) {
       await m.leer();
       m.ciclo.avanzar();
     }
@@ -190,7 +196,7 @@ test("al cerrar la historia no pide la página siguiente", async () => {
   const m = montarCliente({ dueno: false, lectura, datos: { menciones: [], propias } });
   await m.leer();
   expect(await m.ids()).toHaveLength(200);
-  expect(m.x.peticiones.filter((u) => ruta(u) === "tweets")).toHaveLength(2);
+  expect(m.x.peticiones.filter((u) => ruta(u) === "tweets")).toHaveLength(200 / AJUSTES.porPaginaHistoria);
 });
 
 describe("releer", () => {
@@ -318,6 +324,8 @@ describe("sondeo", () => {
     const cobradas = m.ciclo.apuntes.filter((a) => a.estado !== "liberada");
     expect(cobradas.map((a) => a.modo)).toEqual(["sondeo", "normal", "normal", "normal"]);
     expect(m.x.peticiones[0]!.searchParams.get("max_results")).toBe("5");
+    // Con menciones: lo propio puede estar detenido por su tope y el sondeo no saldría nunca.
+    expect(m.x.peticiones[0]!.pathname).toMatch(/mentions$/);
   });
 
   test.each<[string, number, string[]]>([

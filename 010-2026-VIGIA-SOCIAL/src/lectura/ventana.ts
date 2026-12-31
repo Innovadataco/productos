@@ -1,5 +1,5 @@
 /** Fechas de la lectura: hasta dónde se mira atrás, cuándo vence el texto y cuánto se recuerda su huella. */
-import type { AjustesLectura, FilaPublicacion } from "./tipos";
+import type { AjustesLectura } from "./tipos";
 
 export const HORA_MS = 3_600_000;
 export const DIA_MS = 24 * HORA_MS;
@@ -20,14 +20,4 @@ export function huellaVenceEn(creadaEn: Date, vence: Date, a: AjustesLectura): D
   const porVentana = sumar(creadaEn, (a.ventanaMencionesDias + 1) * DIA_MS);
   const porVencimiento = sumar(vence, DIA_MS);
   return porVencimiento > porVentana ? porVencimiento : porVentana;
-}
-
-/** Huella al borrar por id. Una propia no vence y la historia podría traerla otra vez: se recuerda más. */
-export function huellaDeOlvidoVenceEn(
-  fila: Pick<FilaPublicacion, "origen" | "creadaEn" | "venceEn">,
-  ahora: Date,
-  a: AjustesLectura,
-): Date {
-  if (fila.origen === "propia" || fila.venceEn === null) return sumar(ahora, a.huellaPropiaBorradaDias * DIA_MS);
-  return huellaVenceEn(fila.creadaEn, fila.venceEn, a);
 }

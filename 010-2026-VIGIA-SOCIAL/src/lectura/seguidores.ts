@@ -2,7 +2,6 @@
 import type { ContadorGasto } from "@/x/contador";
 import { ErrorXRespuestaInvalida } from "@/x/errores";
 import { quienEntro } from "@/x/leer";
-import type { ContadorDe } from "./concepto";
 import { rachaAlIntentar } from "./estado-extras";
 import { conRenovacion, crearLector, type DepsFuente } from "./leer-fuente";
 import { sinFrenar } from "./sin-frenar";
@@ -42,5 +41,5 @@ async function unaVezAlDia(d: DepsFuente, contador: ContadorGasto): Promise<void
   });
 }
 
-export const leerSeguidores = (d: DepsFuente, contadorDe: ContadorDe): Promise<void> =>
-  sinFrenar(d, "los seguidores", () => unaVezAlDia(d, contadorDe("propio")));
+export const leerSeguidores = (d: DepsFuente, contador: ContadorGasto): Promise<boolean> =>
+  sinFrenar(d, "los seguidores", () => unaVezAlDia(d, contador));

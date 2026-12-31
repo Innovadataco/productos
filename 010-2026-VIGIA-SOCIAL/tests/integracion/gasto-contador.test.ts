@@ -5,6 +5,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { conCliente } from "@/db/con-cliente";
+import { leerAjustesDeContador } from "@/gasto/ajustes";
 import { crearContador, ErrorReservaNoAbierta } from "@/gasto/contador";
 import { crearRepositorioEstado } from "@/gasto/estado";
 import type { EstadoCiclo } from "@/gasto/freno";
@@ -39,10 +40,12 @@ afterAll(async () => {
 
 function cuenta(cliente: string, a: AjustesDelContrato): Cuenta {
   const contador = crearContador({
+    clienteId: CLIENTE_A,
     enTransaccion: comoAgente(agente, cliente),
     ahora: a.ahora,
     leerAjustes: async () => ({
       topeMicroUsd: a.topeMicroUsd,
+      topePropioMicroUsd: a.topePropioMicroUsd(),
       limiteDudosoMicroUsd: a.limiteDudosoMicroUsd,
       diaDeCiclo: a.diaDeCiclo(),
     }),
@@ -59,9 +62,14 @@ contratoDelContador("contra PostgreSQL", async (ajustes) => {
   return { ...cuenta(CLIENTE_A, ajustes), otra: cuenta(CLIENTE_B, ajustes) };
 });
 
-/** Con los parámetros de la base, como en producción. */
+/** El día de cobro solo llega por la variable de entorno. */
+const ENTORNO = { VIGIA_CICLO_X_DIA: String(DIA_DE_CICLO) };
+
+const PAGINA_PROPIA = { porPagina: 20, cuentaPropia: undefined };
+
+/** Con los parámetros de la base y del entorno, como en producción. */
 const contadorEn = (enTransaccion: EnTransaccion, ahora: () => Date = () => AHORA) =>
-  crearContador({ enTransaccion, ahora });
+  crearContador({ clienteId: CLIENTE_A, enTransaccion, ahora, leerAjustes: (tx) => leerAjustesDeContador(tx, ENTORNO) });
 const contadorDe = (db: PrismaClient, ahora?: () => Date) => contadorEn(comoAgente(db, CLIENTE_A), ahora);
 
 const ciclos = () =>
@@ -70,10 +78,7 @@ const ciclos = () =>
 const estados = () => arranque.$queryRaw<Array<{ estado: string }>>`SELECT estado FROM gasto_reserva`;
 
 describe("con los parámetros de la base", () => {
-  beforeEach(async () => {
-    await sembrarClientes(arranque);
-    await ponerParametro(arranque, CLIENTE_A, "ciclo_x_dia", DIA_DE_CICLO);
-  });
+  beforeEach(() => sembrarClientes(arranque));
 
   const listo = async () => {
     await contadorDe(agente).cicloDeCobro(AHORA);
@@ -101,7 +106,7 @@ describe("con los parámetros de la base", () => {
     });
     await conCandado;
     const de = contadorDe(agente).para("normal");
-    const pedido = de.reservar(1);
+    const pedido = de.reservar(1, "menciones");
     expect(await hastaBloqueadaOTerminada(arranque, "vs010_agente", pedido)).toBe("bloqueada");
     soltar();
     await otra;
@@ -112,7 +117,7 @@ describe("con los parámetros de la base", () => {
   test("dos reservas a la vez en el límite: solo pasa una", async () => {
     await ponerParametro(arranque, CLIENTE_A, "tope_x_ciclo_microusd", 100);
     await listo();
-    const pedidas = await Promise.all([agente, otroAgente].map((db) => contadorDe(db).para("normal").reservar(100)));
+    const pedidas = await Promise.all([agente, otroAgente].map((db) => contadorDe(db).para("normal").reservar(100, "menciones")));
     expect(pedidas.filter((r) => r !== null)).toHaveLength(1);
     expect(await ciclos()).toEqual([{ total: 100n, previo: 0n }]);
   });
@@ -120,7 +125,7 @@ describe("con los parámetros de la base", () => {
   test("el proceso muere con la reserva abierta: sigue contando y es dudosa", async () => {
     await listo();
     const efimero = conectar("AGENTE");
-    await contadorDe(efimero).para("normal").reservar(70);
+    await contadorDe(efimero).para("normal").reservar(70, "menciones");
     await efimero.$disconnect();
     expect(await contadorDe(otroAgente).dudosoDelDia(AHORA)).toBe(70);
     expect(await ciclos()).toEqual([{ total: 70n, previo: 0n }]);
@@ -135,7 +140,7 @@ describe("con los parámetros de la base", () => {
         if (cortar) throw new Error("corte inventado");
         return valor;
       });
-    const reserva = await contadorEn(conCorte).para("normal").reservar(70);
+    const reserva = await contadorEn(conCorte).para("normal").reservar(70, "menciones");
     cortar = true;
     await expect(reserva!.confirmar(1)).rejects.toThrow("corte inventado");
     expect(await estados()).toEqual([{ estado: "abierta" }]);
@@ -144,7 +149,7 @@ describe("con los parámetros de la base", () => {
 
   test("dos cierres a la vez: entra uno solo y el total cambia una vez", async () => {
     await listo();
-    const reserva = await contadorDe(agente).para("normal").reservar(70);
+    const reserva = await contadorDe(agente).para("normal").reservar(70, "menciones");
     const cierres = await Promise.allSettled([reserva!.confirmar(5), reserva!.confirmar(5)]);
     expect(cierres.map((c) => c.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(cierres.find((c) => c.status === "rejected")).toMatchObject({ reason: expect.any(ErrorReservaNoAbierta) });
@@ -155,9 +160,9 @@ describe("con los parámetros de la base", () => {
     await listo();
     let ahora = AHORA;
     const contador = contadorDe(agente, () => ahora);
-    const reserva = await contador.para("normal").reservar(70);
+    const reserva = await contador.para("normal").reservar(70, "menciones");
     ahora = new Date("2030-01-08T00:00:00.000Z");
-    await contador.para("normal").reservar(30);
+    await contador.para("normal").reservar(30, "menciones");
     await reserva!.confirmar(4);
     expect(await ciclos()).toEqual([
       { total: 4n, previo: 0n },
@@ -168,23 +173,44 @@ describe("con los parámetros de la base", () => {
   test("un tope que baja a mitad de ciclo rige desde la siguiente reserva", async () => {
     await listo();
     const de = contadorDe(agente).para("normal");
-    expect(await de.reservar(50)).not.toBeNull();
+    expect(await de.reservar(50, "menciones")).not.toBeNull();
     await ponerParametro(arranque, CLIENTE_A, "tope_x_ciclo_microusd", 50);
-    expect(await de.reservar(1)).toBeNull();
+    expect(await de.reservar(1, "menciones")).toBeNull();
     expect(de.negadaPor()).toBe("tope");
   });
 
   test("la web lee el estado para la pantalla con sus permisos", async () => {
     await contadorDe(agente).cicloDeCobro(AHORA);
     await registrarPrevio(arranque, CLIENTE_A, 900);
-    await contadorDe(agente).para("normal").reservar(100);
+    await contadorDe(agente).para("normal").reservar(100, "menciones");
     const visto = await conCliente(
       CLIENTE_A,
       USUARIO,
-      (tx) => leerGastoParaPantalla(tx, { ahora: AHORA, entorno: {} }),
+      (tx) => leerGastoParaPantalla(tx, { ahora: AHORA, entorno: ENTORNO, lecturaPropia: PAGINA_PROPIA, lecturaMinimaMicroUsd: 10_000 }),
       app,
     );
-    expect(visto).toMatchObject({ ciclo: { totalMicroUsd: 1_000, previoMicroUsd: 900 }, frenoPuesto: false });
+    expect(visto).toMatchObject({
+      ciclo: { totalMicroUsd: 1_000, previoMicroUsd: 900 },
+      propio: { gastadoMicroUsd: 0, detenido: null },
+      frenoPuesto: false,
+    });
+  });
+
+  test("a la vez y con varias conexiones, ninguna clase pasa su tope ni el total", async () => {
+    await ponerParametro(arranque, CLIENTE_A, "tope_x_ciclo_microusd", 1_000);
+    await ponerParametro(arranque, CLIENTE_A, "tope_x_propio_microusd", 300);
+    await listo();
+    const contadores = [agente, otroAgente].map((db) => contadorDe(db).para("sondeo"));
+    const pedidas = await Promise.all(
+      Array.from({ length: 24 }, async (_, i) => {
+        const clase = i % 4 < 2 ? "propio" : "menciones";
+        return { clase, paso: (await contadores[i % 2]!.reservar(100, clase)) !== null };
+      }),
+    );
+    const pasaron = (clase: string) => pedidas.filter((p) => p.paso && p.clase === clase).length;
+    expect(pasaron("propio")).toBeLessThanOrEqual(3);
+    expect(pasaron("propio") + pasaron("menciones")).toBe(10);
+    expect(await ciclos()).toEqual([{ total: 1_000n, previo: 0n }]);
   });
 });
 

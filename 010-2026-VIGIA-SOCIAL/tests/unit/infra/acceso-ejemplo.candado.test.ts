@@ -31,10 +31,14 @@ describe(".env.example", () => {
 describe("package.json", () => {
   const { scripts } = JSON.parse(leer("package.json")) as { scripts: Record<string, string> };
 
-  test("solo trae los dos comandos de cuenta que existen", () => {
+  test("solo trae los comandos de cuenta que existen", () => {
     expect(Object.entries(scripts).filter(([nombre]) => nombre.startsWith("cuenta:"))).toEqual([
       ["cuenta:alta-admin", "tsx src/comandos/principal.ts alta-admin"],
       ["cuenta:acceso", "tsx src/comandos/principal.ts acceso"],
+      ["cuenta:llaves", "tsx src/comandos/principal.ts llaves"],
+      ["cuenta:revocar-llaves", "tsx src/comandos/principal.ts revocar-llaves"],
+      ["cuenta:baja", "tsx src/comandos/principal.ts baja-cuenta"],
+      ["cuenta:purgar", "tsx src/comandos/principal.ts purgar"],
     ]);
   });
 });

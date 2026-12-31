@@ -62,7 +62,7 @@ describe("cifrado de la publicación", () => {
   });
 
   test("no expone la llave", () => {
-    expect(Object.keys(cifrador).sort()).toEqual(["cifrarTexto", "descifrarTexto", "huella", "version"]);
+    expect(Object.keys(cifrador).sort()).toEqual(["cifrarTexto", "clienteId", "descifrarTexto", "huella", "version"]);
     expect(Object.isFrozen(cifrador)).toBe(true);
   });
 });

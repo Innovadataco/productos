@@ -163,8 +163,10 @@ describe("el acierto y la racha", () => {
     const nuevo = await m.relectura();
     await m.dia(1, m.rota());
     await m.dia(2, m.rota());
+    const { horaDia, dia, seguidoresDia } = await m.relectura();
     await m.memoria.borrarLoLeido();
-    expect(await m.relectura()).toEqual(nuevo);
+    // Lo ya intentado hoy se conserva: borrar no da otro intento de pago.
+    expect(await m.relectura()).toEqual({ ...nuevo, horaDia, dia, seguidoresDia });
     expect(await m.extras()).toMatchObject({ avisoCifras: false, cifrasAlDiaHasta: null, seguidoresAlDiaHasta: null });
   });
 

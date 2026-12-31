@@ -4,11 +4,14 @@
  */
 import { describe, expect, test } from "vitest";
 import type { ContadorCiclo, ModoLectura } from "@/gasto/ciclo";
+import type { ClaseDeGasto } from "@/x/contador";
 import { ErrorX } from "@/x/errores";
 
 export interface AjustesDelContrato {
   readonly ahora: () => Date;
   readonly topeMicroUsd: number;
+  /** Se lee en cada reserva: puede cambiar a mitad de ciclo. */
+  readonly topePropioMicroUsd: () => number;
   readonly limiteDudosoMicroUsd: number;
   readonly diaDeCiclo: () => number;
 }
@@ -30,18 +33,28 @@ const fecha = (texto: string) => new Date(texto);
 async function montarSinRegistro(fabrica: FabricaContador, topeMicroUsd = 1_000, limiteDudosoMicroUsd = 300) {
   let ahora = fecha("2030-01-02T23:59:00.000Z");
   let dia = 7;
+  let propio = 600;
   const reloj = () => ahora;
-  const cuenta = await fabrica({ ahora: reloj, topeMicroUsd, limiteDudosoMicroUsd, diaDeCiclo: () => dia });
+  const topePropioMicroUsd = () => propio;
+  const cuenta = await fabrica({
+    ahora: reloj,
+    topeMicroUsd,
+    topePropioMicroUsd,
+    limiteDudosoMicroUsd,
+    diaDeCiclo: () => dia,
+  });
   const { contador } = cuenta;
-  const pedir = async (monto: number, modo: ModoLectura = "normal") => {
+  const pedir = async (monto: number, modo: ModoLectura = "normal", clase: ClaseDeGasto = "menciones") => {
     const de = contador.para(modo);
-    const reserva = await de.reservar(monto);
+    const reserva = await de.reservar(monto, clase);
     return { reserva, negada: de.negadaPor() };
   };
   const dudoso = () => contador.dudosoDelDia(ahora);
   const poner = (texto: string) => void (ahora = fecha(texto));
   const previo = () => contador.previoDelCiclo(ahora);
-  return { ...cuenta, pedir, dudoso, previo, poner, cambiarDia: (d: number) => void (dia = d) };
+  const propia = (monto: number, modo: ModoLectura = "normal") => pedir(monto, modo, "propio");
+  const ponerTopePropio = (micro: number) => void (propio = micro);
+  return { ...cuenta, pedir, propia, ponerTopePropio, dudoso, previo, poner, cambiarDia: (d: number) => void (dia = d) };
 }
 
 /** Con el gasto previo registrado en cero: el estado normal de un cliente que ya se lee. */
@@ -224,10 +237,117 @@ function contratoDeGastoPrevio(fabrica: FabricaContador) {
   });
 }
 
+function contratoDelTopePropio(fabrica: FabricaContador) {
+  const nuevo = async (propio: number, tope = 1_000, limite = 10_000) => {
+    const m = await montarSinRegistro(fabrica, tope, limite);
+    m.ponerTopePropio(propio);
+    await m.registrarPrevio(0);
+    return m;
+  };
+
+  test("lo propio llega a su tope y las menciones siguen reservando", async () => {
+    const m = await nuevo(300);
+    expect((await m.propia(300)).negada).toBeNull();
+    expect((await m.propia(1)).negada).toBe("tope_propio");
+    expect((await m.propia(1, "sondeo")).negada).toBe("tope_propio");
+    expect((await m.pedir(700)).negada).toBeNull();
+    expect((await m.pedir(1)).negada).toBe("tope");
+  });
+
+  test.each<[Cierre, number]>([
+    ["confirmar", 290],
+    ["liberar", 300],
+    ["darPorGastado", 0],
+  ])("tras «%s», a lo propio le quedan %i", async (cierre, queda) => {
+    const m = await nuevo(300);
+    await cerrar(cierre, (await m.propia(300)).reserva);
+    if (queda > 0) expect((await m.propia(queda)).negada).toBeNull();
+    expect((await m.propia(1)).negada).toBe("tope_propio");
+  });
+
+  test("lo gastado en menciones y el gasto previo no cuentan para lo propio", async () => {
+    const m = await nuevo(300);
+    await m.registrarPrevio(500);
+    await m.pedir(100);
+    expect((await m.propia(300)).negada).toBeNull();
+  });
+
+  test("el tope total manda sobre lo propio y sobre las menciones", async () => {
+    const m = await nuevo(300);
+    await m.pedir(900);
+    expect((await m.propia(101)).negada).toBe("tope");
+    await m.pedir(100);
+    expect((await m.propia(1)).negada).toBe("tope");
+    expect((await m.pedir(1)).negada).toBe("tope");
+  });
+
+  test.each([1_000, 1_001])("un tope propio de %i con uno de ciclo de 1000 está mal puesto", async (propio) => {
+    const m = await nuevo(propio);
+    expect(await m.propia(1)).toEqual({ reserva: null, negada: "tope_propio_mal_puesto" });
+    expect((await m.propia(1, "sondeo")).negada).toBe("tope_propio_mal_puesto");
+    expect((await m.pedir(1_000)).negada).toBeNull();
+    expect((await m.propia(1)).negada).toBe("tope");
+  });
+
+  test("corregido el que estaba mal puesto, lo propio vuelve", async () => {
+    const m = await nuevo(1_000);
+    expect((await m.propia(1)).negada).toBe("tope_propio_mal_puesto");
+    m.ponerTopePropio(999);
+    expect((await m.propia(999)).negada).toBeNull();
+  });
+
+  test("bajar el tope propio rige ya; subirlo, desde el ciclo siguiente", async () => {
+    const m = await nuevo(300);
+    m.ponerTopePropio(100);
+    expect((await m.propia(101)).negada).toBe("tope_propio");
+    m.ponerTopePropio(300);
+    expect((await m.propia(101)).negada).toBe("tope_propio");
+    expect((await m.propia(100)).negada).toBeNull();
+    m.poner("2030-01-07T00:00:00.000Z");
+    expect((await m.propia(300)).negada).toBeNull();
+  });
+
+  test("a la vez, ninguna de las dos clases pasa su tope ni el total", async () => {
+    const m = await nuevo(300);
+    const todas = await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? m.pedir(100) : m.propia(100))));
+    const pasaron = (resto: number) => todas.filter((r, i) => i % 2 === resto && r.reserva !== null).length;
+    expect(pasaron(0)).toBeLessThanOrEqual(3);
+    expect(pasaron(0) + pasaron(1)).toBe(10);
+  });
+
+  // Supuesto de la Fábrica: 96 publicaciones al día a la tarifa alta (5.000 microdólares).
+  test("un mes de 96 publicaciones propias al día deja al menos 10 USD para menciones", async () => {
+    const m = await nuevo(12_000_000, 22_000_000, 500_000);
+    for (let dia = 8; dia <= 37; dia += 1) {
+      m.poner(new Date(Date.UTC(2030, 0, dia, 12)).toISOString());
+      const { reserva } = await m.propia(96 * 5_000);
+      await reserva?.confirmar(96 * 5_000);
+    }
+    expect((await m.propia(96 * 5_000)).negada).toBe("tope_propio");
+    expect((await m.pedir(10_000_000)).negada).toBeNull();
+  });
+}
+
+function contratoDelReloj(fabrica: FabricaContador) {
+  test("M1 · con el reloj antes del inicio del ciclo guardado no se concede, y se dice por qué", async () => {
+    const m = await montar(fabrica);
+    m.poner("2030-02-07T00:00:00.000Z");
+    expect((await m.pedir(1)).negada).toBeNull();
+    m.poner("2030-02-06T23:59:59.000Z");
+    expect(await m.pedir(1)).toEqual({ reserva: null, negada: "reloj_atrasado" });
+    expect((await m.pedir(1, "sondeo")).negada).toBe("reloj_atrasado");
+    expect((await m.propia(1)).negada).toBe("reloj_atrasado");
+    m.poner("2030-02-07T00:00:00.000Z");
+    expect((await m.pedir(1)).negada).toBeNull();
+  });
+}
+
 export function contratoDelContador(nombre: string, fabrica: FabricaContador): void {
   describe(`contrato del contador: ${nombre}`, () => {
     contratoDeTopeYFreno(fabrica);
     contratoDeDiasYCierres(fabrica);
     contratoDeGastoPrevio(fabrica);
+    contratoDelTopePropio(fabrica);
+    contratoDelReloj(fabrica);
   });
 }

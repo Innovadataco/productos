@@ -5,22 +5,19 @@
  */
 import type { Transaccion } from "@/db/con-cliente";
 import { exigirUuid } from "@/validacion/uuid";
+import { ponerPlazoDeCandado, traduciendoOcupado } from "./candado";
 import { ErrorComando } from "./errores";
 import { exigirMigrador } from "./exigir-migrador";
 
-/** `lock_not_available` de PostgreSQL, como lo entrega Prisma en `meta.code`. */
-const CANDADO_OCUPADO = "55P03";
+const FILA_OCUPADA = "La fila del cliente está ocupada por otra operación: no se cambió nada. Repita la baja.";
 
 async function marcarDeBaja(tx: Transaccion, clienteId: string): Promise<number> {
-  // Vale solo para esta transacción. Menos que su plazo (5 s): así falla por el candado, que dice qué pasó.
-  await tx.$queryRaw`SET LOCAL lock_timeout = '2s'`;
-  try {
-    return await tx.$executeRaw`UPDATE cliente SET estado = 'baja', baja_en = now()
-      WHERE id = ${clienteId}::uuid AND estado = 'activo'`;
-  } catch (error) {
-    if ((error as { meta?: { code?: unknown } } | null)?.meta?.code !== CANDADO_OCUPADO) throw error;
-    throw new ErrorComando("La fila del cliente está ocupada por otra operación: no se cambió nada. Repita la baja.");
-  }
+  await ponerPlazoDeCandado(tx);
+  return traduciendoOcupado(
+    () => tx.$executeRaw`UPDATE cliente SET estado = 'baja', baja_en = now()
+      WHERE id = ${clienteId}::uuid AND estado = 'activo'`,
+    FILA_OCUPADA,
+  );
 }
 
 export async function bajaEnTransaccion(tx: Transaccion, clienteId: string): Promise<{ llavesDestruidas: number }> {

@@ -1,5 +1,6 @@
 /** De las filas de la base a los tipos de la lectura. Un dato que no se entiende no se inventa. */
 import { ErrorMostrable } from "@/errores";
+import { MOTIVOS_DE_PAUSA, type MotivoPausa } from "@/gasto/pausa";
 import type { EstadoRelectura } from "./almacen";
 import { estadoInicial } from "./recorrido";
 import type { Desde, EstadoFuente, FechasDePropia, Fuente, Recorrido } from "./tipos";
@@ -20,6 +21,7 @@ function exigir<T>(valor: unknown, es: (v: unknown) => v is T): T {
 
 const esTexto = (v: unknown): v is string => typeof v === "string";
 const esEntero = (v: unknown): v is number => Number.isInteger(v);
+const esMotivo = (v: unknown): v is MotivoPausa => MOTIVOS_DE_PAUSA.some((m) => m === v);
 const esLogico = (v: unknown): v is boolean => typeof v === "boolean";
 const esFecha = (v: unknown): v is Date => v instanceof Date;
 
@@ -52,6 +54,7 @@ export function fuenteDe(fuente: Fuente, f: Fila | undefined): EstadoFuente {
     recorrido: recorridoDe(f),
     vueltas: exigir(f.vueltas, esEntero),
     descartadas: exigir(f.descartadas, esEntero),
+    apartadas: exigir(f.apartadas, esEntero),
     posibleHueco: exigir(f.posible_hueco, esLogico),
     historiaParcial: exigir(f.historia_parcial, esLogico),
   };
@@ -73,6 +76,11 @@ export function relecturaDe(f: Fila = {}): EstadoRelectura {
     seguidoresDia: dia(f.seguidores_dia),
     seguidoresAciertoEn: fecha(f.seguidores_acierto_en),
     seguidoresSinAciertoDesde: dia(f.seguidores_sin_acierto_desde),
+    propioFallas: exigir(f.propio_fallas ?? 0, esEntero),
+    propioHasta: fecha(f.propio_hasta),
+    propioMotivo: oNulo(f.propio_motivo ?? null, esMotivo),
+    propioSinLeerDesde: fecha(f.propio_sin_leer_desde),
+    extrasNoAntesDe: fecha(f.extras_no_antes_de),
   };
 }
 

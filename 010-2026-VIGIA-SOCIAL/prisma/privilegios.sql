@@ -71,27 +71,30 @@ GRANT UPDATE (sobre, destruida_en) ON TABLE llave_cliente TO vs010_migrador;
 GRANT UPDATE (estado) ON TABLE usuario TO vs010_migrador;
 
 -- Gasto de X: nadie borra. El agente no escribe `previo_micro` (lo pone la base) ni cambia lo inmutable; la web solo
--- lee, y de las reservas solo lo que dice si el freno está puesto.
+-- lee, y de las reservas solo lo que dice si el freno está puesto y cuánto lleva lo propio.
 GRANT SELECT ON TABLE gasto_ciclo, x_estado TO vs010_app, vs010_agente;
-GRANT INSERT (cliente_id, servicio, inicio, fin) ON TABLE gasto_ciclo TO vs010_agente;
-GRANT UPDATE (total_micro, actualizado_en) ON TABLE gasto_ciclo TO vs010_agente;
+GRANT INSERT (cliente_id, servicio, inicio, fin, tope_propio_micro) ON TABLE gasto_ciclo TO vs010_agente;
+GRANT UPDATE (total_micro, tope_propio_micro, actualizado_en) ON TABLE gasto_ciclo TO vs010_agente;
 GRANT SELECT ON TABLE gasto_reserva TO vs010_agente;
-GRANT SELECT (cliente_id, servicio, dia, estado, peor_micro) ON TABLE gasto_reserva TO vs010_app;
-GRANT INSERT (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro) ON TABLE gasto_reserva TO vs010_agente;
+GRANT SELECT (cliente_id, servicio, ciclo_inicio, dia, estado, peor_micro, costo_micro, propio)
+  ON TABLE gasto_reserva TO vs010_app;
+GRANT INSERT (cliente_id, servicio, ciclo_inicio, dia, abierta_en, peor_micro, propio)
+  ON TABLE gasto_reserva TO vs010_agente;
 GRANT UPDATE (estado, costo_micro, cerrada_en) ON TABLE gasto_reserva TO vs010_agente;
 GRANT INSERT ON TABLE x_estado TO vs010_agente;
 GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
 
 -- Lectura de X. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR UPDATE SKIP
--- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, los ids de terceros
+-- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, la marca ni los ids ajenos de la lectura, los ids de terceros
 -- ni las huellas.
 GRANT SELECT ON TABLE publicacion, publicacion_cifras, cuenta_seguidores TO vs010_app, vs010_agente;
 GRANT SELECT ON TABLE publicacion_tercero, publicacion_huella, lectura_cliente, lectura_fuente TO vs010_agente;
 GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
   hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
-  seguidores_sin_acierto_desde) ON TABLE lectura_cliente TO vs010_app;
-GRANT SELECT (cliente_id, fuente, marca, marca_en, desde_id, desde_fecha, por_pagina, candidata, recibidas,
-  iniciado_en, vueltas, descartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
+  extras_no_antes_de) ON TABLE lectura_cliente TO vs010_app;
+GRANT SELECT (cliente_id, fuente, marca_en, desde_fecha, por_pagina, recibidas,
+  iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_app;
 GRANT INSERT (id, cliente_id, x_id, origen, autor_x_id, tipo, conversacion_x_id, responde_a_x_id, creada_en, vence_en,
   texto_sobre, llave_version) ON TABLE publicacion TO vs010_agente;
@@ -103,10 +106,11 @@ GRANT UPDATE (cliente_id) ON TABLE publicacion, publicacion_tercero, publicacion
 GRANT INSERT (cliente_id) ON TABLE lectura_cliente TO vs010_agente;
 GRANT UPDATE (turno_id, turno_vence_en, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
   hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
-  seguidores_sin_acierto_desde) ON TABLE lectura_cliente TO vs010_agente;
+  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
+  extras_no_antes_de) ON TABLE lectura_cliente TO vs010_agente;
 GRANT INSERT ON TABLE lectura_fuente TO vs010_agente;
 GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en, vueltas,
-  descartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
+  descartadas, apartadas, posible_hueco, posible_hueco_en, historia_parcial, historia_parcial_en)
   ON TABLE lectura_fuente TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
 

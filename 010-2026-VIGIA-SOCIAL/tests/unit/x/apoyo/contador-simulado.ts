@@ -1,8 +1,9 @@
 /** Contador de gasto en memoria: apunta cada reserva y cómo se cerró. Cerrar dos veces es un fallo. */
-import type { ContadorGasto } from "@/x/contador";
+import type { ClaseDeGasto, ContadorGasto } from "@/x/contador";
 
 export interface Apunte {
   readonly peorCaso: number;
+  readonly clase: ClaseDeGasto;
   estado: "abierta" | "confirmada" | "liberada" | "dudosa";
   costo?: number;
 }
@@ -20,9 +21,9 @@ export function crearContador(o: OpcionesContador = {}) {
     a.estado = estado;
   };
   const contador: ContadorGasto = {
-    async reservar(peorCaso) {
+    async reservar(peorCaso, clase) {
       if (apuntes.length >= (o.reservasConSaldo ?? Infinity)) return null;
-      const apunte: Apunte = { peorCaso, estado: "abierta" };
+      const apunte: Apunte = { peorCaso, clase, estado: "abierta" };
       apuntes.push(apunte);
       o.alReservar?.();
       return {

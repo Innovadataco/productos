@@ -10,6 +10,8 @@ import { guardarEstadoDeRelectura, guardarFuente, insertarCifras, insertarPublic
 import { fuenteDe, propiaDe, relecturaDe, type Fila } from "./base-filas";
 
 export interface DepsAlmacenBase {
+  /** El mismo que fija `enTransaccion`. */
+  readonly clienteId: string;
   readonly enTransaccion: EnTransaccion;
   readonly ahora: () => Date;
   readonly turnoMs?: number;
@@ -79,7 +81,7 @@ const lecturas = (d: Deps): Pick<Almacen, "leerEstado" | "consultar" | "leerRele
     d.enTransaccion(async (tx) => {
       const [fila] = await tx.$queryRaw<Fila[]>`
         SELECT marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en,
-          vueltas, descartadas, posible_hueco, historia_parcial
+          vueltas, descartadas, apartadas, posible_hueco, historia_parcial
         FROM lectura_fuente WHERE fuente = ${fuente}`;
       return fuenteDe(fuente, fila);
     }),
@@ -90,7 +92,7 @@ const lecturas = (d: Deps): Pick<Almacen, "leerEstado" | "consultar" | "leerRele
       const vigentes = await tx.$queryRaw<Array<{ huella: string }>>`
         SELECT encode(huella, 'hex') AS huella FROM publicacion_huella
         WHERE vence_en > ${d.ahora().toISOString()}::text::timestamptz
-          AND encode(huella, 'hex') = ANY(${claves.map((c) => c.huella.toString("hex"))}::text[])`;
+          AND huella = ANY(ARRAY(SELECT decode(h, 'hex') FROM unnest(${claves.map((c) => c.huella.toString("hex"))}::text[]) AS h))`;
       const conocidas = new Set(vigentes.map((f) => f.huella));
       return {
         presentes: new Set(presentes.map((f) => f.x_id)),
@@ -105,7 +107,8 @@ const lecturas = (d: Deps): Pick<Almacen, "leerEstado" | "consultar" | "leerRele
           to_char(relectura_dia, 'YYYY-MM-DD') AS relectura_dia, dia_acierto_en,
           to_char(dia_sin_acierto_desde, 'YYYY-MM-DD') AS dia_sin_acierto_desde,
           to_char(seguidores_dia, 'YYYY-MM-DD') AS seguidores_dia, seguidores_acierto_en,
-          to_char(seguidores_sin_acierto_desde, 'YYYY-MM-DD') AS seguidores_sin_acierto_desde
+          to_char(seguidores_sin_acierto_desde, 'YYYY-MM-DD') AS seguidores_sin_acierto_desde,
+          propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde, extras_no_antes_de
         FROM lectura_cliente`;
       return relecturaDe(fila);
     }),
@@ -148,6 +151,8 @@ const escrituras = (d: Deps): Pick<Almacen, "guardarPagina" | "guardarRelectura"
 export function crearAlmacenBase(deps: DepsAlmacenBase): Almacen {
   const d: Deps = { turnoMs: DURACION_TURNO_MS, ...deps };
   return Object.freeze({
+    clienteId: d.clienteId,
+    turnoMs: d.turnoMs,
     tomarTurno: tomarTurno(d),
     soltarTurno: soltarTurno(d),
     borrarVencido: (maximo: number) =>

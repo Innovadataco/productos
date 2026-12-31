@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
 import { leerArgumentos } from "@/comandos/argumentos";
 import { bajaEnTransaccion } from "@/comandos/baja";
+import { CUENTAS_OCUPADAS } from "@/comandos/candado";
 import { ErrorMostrable } from "@/errores";
 import { CORREOS_INVALIDOS, CORREOS_VALIDOS } from "../../apoyo/correos";
 
@@ -61,6 +62,44 @@ describe("alta", () => {
     await altaEnTransaccion(sin.tx, DATOS, llavero);
     expect(sin.sentencias.filter((s) => s.startsWith("LOCK"))).toEqual([]);
   });
+
+  /** Anota todas las sentencias en orden y, si se pide, hace fallar una como un candado ocupado. */
+  function conPasos(ocupada?: string) {
+    const falsa = transaccionFalsa();
+    const pasos: string[] = [];
+    const anotando =
+      (original: (partes: TemplateStringsArray) => Promise<unknown>) => async (partes: TemplateStringsArray) => {
+        const sql = partes.join("?").replace(/\s+/g, " ").trim();
+        pasos.push(sql);
+        if (ocupada && sql.includes(ocupada)) {
+          throw Object.assign(new Error("inventado"), { meta: { code: "55P03" } });
+        }
+        return original(partes);
+      };
+    const { $queryRaw, $executeRaw } = falsa.tx as unknown as Record<string, Parameters<typeof anotando>[0]>;
+    const tx = { $queryRaw: anotando($queryRaw!), $executeRaw: anotando($executeRaw!) } as never;
+    return { tx, pasos };
+  }
+
+  test("con administrador, pone el plazo antes del candado; sin él, no cambia el plazo", async () => {
+    const con = conPasos();
+    await altaEnTransaccion(con.tx, { ...DATOS, administrador: true }, llavero);
+    expect(con.pasos.slice(1, 3)).toEqual([
+      "SET LOCAL lock_timeout = '2s'",
+      "LOCK TABLE public.administrador_idc IN SHARE ROW EXCLUSIVE MODE",
+    ]);
+    const sin = conPasos();
+    await altaEnTransaccion(sin.tx, DATOS, llavero);
+    expect(sin.pasos.filter((sql) => sql.startsWith("SET LOCAL"))).toEqual([]);
+  });
+
+  test.each(["LOCK TABLE", "FROM usuario", "INSERT INTO usuario (", "INSERT INTO administrador_idc"])(
+    "con administrador, ocupado en «%s»: el mensaje de las cuentas",
+    async (ocupada) => {
+      const { tx } = conPasos(ocupada);
+      await expect(altaEnTransaccion(tx, { ...DATOS, administrador: true }, llavero)).rejects.toThrow(CUENTAS_OCUPADAS);
+    },
+  );
 
   test("con administrador, además lo inscribe y lo audita", async () => {
     const { tx, tablas } = transaccionFalsa();

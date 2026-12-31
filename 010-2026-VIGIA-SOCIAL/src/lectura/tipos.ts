@@ -27,7 +27,6 @@ export interface AjustesLectura {
   /** Lo que la cifra de la hora puede guardarse pasado `relecturaHoraAtrasMaxHoras` y seguir contando. */
   readonly relecturaHoraMargenMin: number;
   readonly porPaginaRelecturaDia: number;
-  readonly huellaPropiaBorradaDias: number;
   /** Lo más que borra de cada clase una sola sentencia. */
   readonly borradoPorLote: number;
   readonly borradoLotesPorPasada: number;
@@ -64,6 +63,8 @@ export interface EstadoFuente {
   /** Cursores tirados sin que entre medias terminara un recorrido. */
   readonly vueltas: number;
   readonly descartadas: number;
+  /** Las que no pudieron guardarse (`apartar.ts`). Se acumulan, como las descartadas. */
+  readonly apartadas: number;
   readonly posibleHueco: boolean;
   readonly historiaParcial: boolean;
 }

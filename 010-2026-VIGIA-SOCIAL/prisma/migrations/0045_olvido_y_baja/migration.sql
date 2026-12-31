@@ -37,6 +37,10 @@ BEGIN
     RAISE EXCEPTION 'el motivo del borrado no es válido' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('vs010:lectura:' || v_cliente::text, 0));
+  -- Pudo estar esperando a la baja: se vuelve a mirar, o dejaría la huella de un cliente que ya no está.
+  IF public.vs010_cliente_actual() IS DISTINCT FROM v_cliente THEN
+    RAISE EXCEPTION 'no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   INSERT INTO public.publicacion_huella AS h (cliente_id, huella, motivo, vence_en)
   VALUES (v_cliente, p_huella, p_motivo, pg_catalog.clock_timestamp() + interval '8 days')
   ON CONFLICT (cliente_id, huella) DO UPDATE SET motivo = excluded.motivo,
@@ -46,8 +50,9 @@ END
 $$;
 REVOKE ALL ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) FROM PUBLIC;
 
--- Todo lo leído de un cliente y por dónde iba. Quien leía pierde el turno y este queda libre. Quedan las huellas, la
--- pausa, el freno y el gasto. Solo la ejecuta vs010_migrador (comando de IDC).
+-- Todo lo leído de un cliente y por dónde iba. Quien leía pierde el turno y este queda libre. Quedan las huellas, las
+-- dos pausas, la espera de los extras, lo ya intentado hoy, el freno y el gasto. Solo la ejecuta vs010_migrador
+-- (comando de IDC).
 CREATE FUNCTION vs010_borrar_lo_leido(p_cliente uuid) RETURNS void
   LANGUAGE plpgsql VOLATILE
   SET search_path = pg_catalog, pg_temp
@@ -55,12 +60,14 @@ CREATE FUNCTION vs010_borrar_lo_leido(p_cliente uuid) RETURNS void
 BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('vs010:lectura:' || p_cliente::text, 0));
   PERFORM 1 FROM public.lectura_cliente AS l WHERE l.cliente_id = p_cliente FOR UPDATE;
-  DELETE FROM public.publicacion_cifras AS c WHERE c.cliente_id = p_cliente;
-  DELETE FROM public.publicacion_tercero AS t WHERE t.cliente_id = p_cliente;
+  -- Sus cifras y sus ids de terceros caen en cascada.
   DELETE FROM public.publicacion AS p WHERE p.cliente_id = p_cliente;
   DELETE FROM public.cuenta_seguidores AS s WHERE s.cliente_id = p_cliente;
   DELETE FROM public.lectura_fuente AS f WHERE f.cliente_id = p_cliente;
-  DELETE FROM public.lectura_cliente AS l WHERE l.cliente_id = p_cliente;
+  UPDATE public.lectura_cliente AS l SET turno_id = NULL, turno_vence_en = NULL, relectura_hora_hasta = NULL,
+    relectura_hora_no_antes_de = NULL, hora_acierto_en = NULL, hora_sin_acierto_desde = NULL, dia_acierto_en = NULL,
+    dia_sin_acierto_desde = NULL, seguidores_acierto_en = NULL, seguidores_sin_acierto_desde = NULL
+  WHERE l.cliente_id = p_cliente;
 END
 $$;
 REVOKE ALL ON FUNCTION vs010_borrar_lo_leido(uuid) FROM PUBLIC;
@@ -77,6 +84,7 @@ BEGIN
   END IF;
   PERFORM public.vs010_borrar_lo_leido(NEW.id);
   DELETE FROM public.publicacion_huella AS h WHERE h.cliente_id = NEW.id;
+  DELETE FROM public.lectura_cliente AS l WHERE l.cliente_id = NEW.id;
   IF EXISTS (SELECT 1 FROM public.publicacion AS p WHERE p.cliente_id = NEW.id)
      OR EXISTS (SELECT 1 FROM public.publicacion_tercero AS t WHERE t.cliente_id = NEW.id)
      OR EXISTS (SELECT 1 FROM public.publicacion_cifras AS c WHERE c.cliente_id = NEW.id)

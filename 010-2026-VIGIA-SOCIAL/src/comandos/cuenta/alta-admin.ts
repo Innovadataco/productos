@@ -1,15 +1,27 @@
 /**
  * `cuenta:alta-admin`: crea el usuario como administrador de IDC o asciende a uno activo. Todo en la transacción que
- * recibe. El operador solo se omite cuando todavía no hay ningún administrador activo.
+ * recibe. El operador solo se omite cuando todavía no hay ningún administrador activo. Al ascender, la base revoca las
+ * llaves de la persona; aquí solo se cuentan.
  */
 import { randomUUID } from "node:crypto";
 import type { Transaccion } from "@/db/con-cliente";
 import { normalizarCorreo } from "@/validacion/correo";
+import { ponerPlazoDeCandado, traduciendoOcupado } from "../candado";
 import { ErrorComando } from "../errores";
 import { exigirMigrador } from "../exigir-migrador";
 import { bloquearAdministradores, exigirOperador } from "./operador";
 
 export type DatosDeAltaAdmin = Readonly<{ correo: string; operador?: string | undefined }>;
+/** `llavesRevocadas` solo viene cuando se ascendió a alguien que ya existía. */
+export type AltaAdmin = Readonly<{ usuarioId: string; llavesRevocadas?: number }>;
+
+/** Con la fila de la persona ya tomada y antes de insertar: después la base ya las revocó. */
+async function llavesVivas(tx: Transaccion, usuarioId: string): Promise<number> {
+  const [conteo] = await tx.$queryRaw<Array<{ vivas: number }>>`
+    SELECT count(*)::int AS vivas FROM llave_acceso WHERE usuario_id = ${usuarioId}::uuid AND revocada_en IS NULL`;
+  if (conteo === undefined) throw new ErrorComando("La base no devolvió cuántas llaves tenía.");
+  return conteo.vivas;
+}
 
 async function hayAdministradorActivo(tx: Transaccion): Promise<boolean> {
   const [conteo] = await tx.$queryRaw<Array<{ n: number }>>`
@@ -28,10 +40,8 @@ async function actorDe(tx: Transaccion, operador: string | undefined): Promise<s
   return null;
 }
 
-export async function altaAdminEnTransaccion(tx: Transaccion, datos: DatosDeAltaAdmin): Promise<{ usuarioId: string }> {
-  const correo = normalizarCorreo(datos.correo);
-  const operador = datos.operador === undefined ? undefined : normalizarCorreo(datos.operador);
-  await exigirMigrador(tx);
+async function inscribir(tx: Transaccion, correo: string, operador: string | undefined): Promise<AltaAdmin> {
+  await ponerPlazoDeCandado(tx);
   await bloquearAdministradores(tx);
   const actor = await actorDe(tx, operador);
 
@@ -44,9 +54,17 @@ export async function altaAdminEnTransaccion(tx: Transaccion, datos: DatosDeAlta
   if (usuario?.admin) return { usuarioId: usuario.id };
 
   const usuarioId = usuario?.id ?? randomUUID();
+  const llavesRevocadas = usuario ? await llavesVivas(tx, usuarioId) : undefined;
   if (!usuario) await tx.$executeRaw`INSERT INTO usuario (id, correo) VALUES (${usuarioId}::uuid, ${correo})`;
   await tx.$executeRaw`INSERT INTO administrador_idc (usuario_id) VALUES (${usuarioId}::uuid)`;
   await tx.$executeRaw`INSERT INTO auditoria_cuenta (usuario_id, actor_id, accion)
     VALUES (${usuarioId}::uuid, ${actor}::uuid, 'ALTA_ADMIN')`;
-  return { usuarioId };
+  return llavesRevocadas === undefined ? { usuarioId } : { usuarioId, llavesRevocadas };
+}
+
+export async function altaAdminEnTransaccion(tx: Transaccion, datos: DatosDeAltaAdmin): Promise<AltaAdmin> {
+  const correo = normalizarCorreo(datos.correo);
+  const operador = datos.operador === undefined ? undefined : normalizarCorreo(datos.operador);
+  await exigirMigrador(tx);
+  return traduciendoOcupado(() => inscribir(tx, correo, operador));
 }

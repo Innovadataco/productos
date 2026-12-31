@@ -20,6 +20,10 @@ beforeAll(() => {
 
 beforeEach(async () => {
   await sembrarClientes(arranque);
+  // Todo cliente nace con su llave: sin ella la baja se niega.
+  await arranque.$executeRawUnsafe(
+    `INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra) VALUES ('${CLIENTE_A}', 1, '{}', 'ficticia')`,
+  );
   await sembrarLectura(arranque, CLIENTE_A, { propias: PROPIAS, menciones: 200 });
   await sembrarLectura(arranque, CLIENTE_B, { propias: 3, menciones: 2 });
 }, 60_000);

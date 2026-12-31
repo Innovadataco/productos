@@ -28,6 +28,7 @@ export const estadoInicial = (fuente: Fuente): EstadoFuente => ({
   recorrido: null,
   vueltas: 0,
   descartadas: 0,
+  apartadas: 0,
   posibleHueco: false,
   historiaParcial: false,
 });
@@ -61,7 +62,10 @@ function nuevoRecorrido(e: EstadoFuente, ahora: Date, a: AjustesRecorrido, porPa
 export function iniciarOReanudar(e: EstadoFuente, ahora: Date, a: AjustesRecorrido): EstadoFuente {
   if (e.recorrido !== null && e.recorrido.cursor !== null) return e;
   // Tras tirar un cursor, páginas grandes: hay que terminar sin depender de otro entre una lectura y otra.
-  const porPagina = esPrimera(e) || e.vueltas > 0 ? a.porPaginaHistoria : a.porPagina;
+  // La pequeña solo queda guardada tras una página que no se entendió, y se conserva hasta terminar.
+  const pequena = e.recorrido?.porPagina === a.porPaginaSondeo;
+  const grande = esPrimera(e) || e.vueltas > 0 ? a.porPaginaHistoria : a.porPagina;
+  const porPagina = pequena ? a.porPaginaSondeo : grande;
   // Sin cursor solo queda un recorrido en la historia reiniciada: lo ya recibido sigue contando.
   const recibidas = e.recorrido?.recibidas ?? 0;
   if (esHistoria(e) && recibidas >= a.maximoPrimeraLectura) {

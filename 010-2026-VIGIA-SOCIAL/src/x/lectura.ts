@@ -2,7 +2,7 @@
  * El paso común de toda lectura: reservar, enviar, cerrar la reserva y decidir si se reintenta.
  * Cada intento tiene su propia reserva: una llamada de resultado dudoso ya se dio por gastada.
  */
-import type { ContadorGasto, CuentaPropia, Reserva } from "./contador";
+import type { ClaseDeGasto, ContadorGasto, CuentaPropia, Reserva } from "./contador";
 import { ErrorXCancelado, ErrorXConfiguracion, ErrorXSinSaldo } from "./errores";
 import { decidir } from "./espera";
 import { resolverAjustes, type AjustesX } from "./parametros";
@@ -15,12 +15,15 @@ export interface Lector {
   readonly dependencias: DependenciasX;
   readonly cuentaPropia?: CuentaPropia;
   readonly ajustes?: Partial<AjustesX>;
+  /** Por omisión, la consola: `src/x` no importa nada de fuera. */
+  readonly registro?: { error(mensaje: string, datos?: Readonly<Record<string, unknown>>): void };
 }
 
 export interface PeticionLectura {
   readonly ruta: RutaLectura;
   readonly consulta: URLSearchParams;
   readonly peorCasoMicroUsd: number;
+  readonly clase: ClaseDeGasto;
   /** Recibe el cuerpo en crudo: se cobra lo recibido, aunque luego se descarte. */
   readonly costoMicroUsd: (cuerpo: unknown) => number;
   readonly senal?: AbortSignal;
@@ -41,6 +44,19 @@ function costoDe(p: PeticionLectura, cuerpo: unknown): number | null {
     // No se propaga lo que traiga el cuerpo.
   }
   return null;
+}
+
+/**
+ * Cierra sin tapar el error de X (un 429 con su hora, un cancelado): la reserva queda abierta, que cuenta como
+ * gastada, y del fallo se registra solo la clase.
+ */
+async function sinTapar(l: Lector, cerrando: () => Promise<void>): Promise<void> {
+  try {
+    await cerrando();
+  } catch (error) {
+    const clase = error instanceof Error ? error.name : typeof error;
+    (l.registro ?? console).error("no se pudo cerrar la reserva", { error: clase });
+  }
 }
 
 /**
@@ -65,7 +81,7 @@ const noSeEnvio = (error: unknown): boolean =>
 /** Un intento con su reserva. Si el contador falla al cerrarla, queda abierta y cuenta como gastada. */
 async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Intento> {
   exigirSinCancelar(p.senal);
-  const reserva = await l.contador.reservar(p.peorCasoMicroUsd);
+  const reserva = await l.contador.reservar(p.peorCasoMicroUsd, p.clase);
   if (reserva === null) throw new ErrorXSinSaldo();
   let intento: Intento;
   try {
@@ -73,10 +89,13 @@ async function intentar(l: Lector, p: PeticionLectura, a: AjustesX): Promise<Int
     const opciones = { plazoMs: a.plazoMs, respuestaMaximaBytes: a.respuestaMaximaBytes, senal: p.senal };
     intento = await enviarLectura(l.dependencias, p.ruta, p.consulta, l.token, opciones);
   } catch (error) {
-    await (noSeEnvio(error) ? reserva.liberar() : reserva.darPorGastado());
+    await sinTapar(l, () => (noSeEnvio(error) ? reserva.liberar() : reserva.darPorGastado()));
     throw error;
   }
-  await cerrar(reserva, intento, p);
+  // Con un 2xx el fallo del cierre sí se lanza; con lo demás manda lo que dijo X.
+  const entregada = intento.clase === "respuesta" && intento.estado < 300;
+  if (entregada) await cerrar(reserva, intento, p);
+  else await sinTapar(l, () => cerrar(reserva, intento, p));
   return intento;
 }
 

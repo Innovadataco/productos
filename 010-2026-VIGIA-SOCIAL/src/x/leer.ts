@@ -5,13 +5,14 @@
  * va con `desdeId`.
  * Tras `ErrorXPaginacionRepetida` no se reanuda con ese cursor. La conversación «reciente» solo cubre 7 días.
  */
-import { tarifaDe, type Tarifa } from "./contador";
+import { PAGINA_DE_CRONOLOGIA, peorCasoDePagina, tarifaDe, type ClaseDeGasto, type Tarifa } from "./contador";
 import { ErrorXConfiguracion, ErrorXPaginacionRepetida, ErrorXRespuestaInvalida } from "./errores";
 import {
   contarRecibidos,
+  seSabeCuanto,
+  type FormaDeLectura,
   esCursor,
   esId,
-  esRespuestaDeX,
   leerCuenta,
   leerPagina,
   leerPerfil,
@@ -48,6 +49,8 @@ export interface PaginaLeida {
   readonly erroresParciales: number;
   /** La más nueva de esta página según X, aunque se haya descartado; la de la lectura es la de la primera. */
   readonly masNueva: string | null;
+  /** Cuántos ids de la página no sirven de marca por traer fecha futura. */
+  readonly idsFuturos: number;
   readonly siguiente: string | null;
   readonly fin: "sigue" | "x_no_da_mas" | "tope_de_paginas";
 }
@@ -61,6 +64,7 @@ interface Recurso {
   readonly maximoPorPagina: number;
   readonly conCifras: boolean;
   readonly admiteDesdeFecha: boolean;
+  readonly clase: ClaseDeGasto;
   readonly pausaMs: number;
 }
 
@@ -101,9 +105,9 @@ function fechasDe({ desdeId, desdeFecha, hastaFecha }: OpcionesLectura, admite: 
 }
 
 /** Se cobra todo lo que X entregó, también lo que después se descarta. */
-const costoCon = (t: Tarifa) => (cuerpo: unknown): number => {
-  // Sin forma reconocible no se confirma en 0: al lanzar, la reserva queda dudosa.
-  if (!esRespuestaDeX(cuerpo)) throw new ErrorXRespuestaInvalida();
+const costoCon = (t: Tarifa, forma: FormaDeLectura) => (cuerpo: unknown): number => {
+  // Lo que no se entiende no cuesta cero: al fallar aquí, la reserva se da por gastada entera.
+  if (!seSabeCuanto(cuerpo, forma)) throw new ErrorXRespuestaInvalida();
   const { publicaciones, usuarios } = contarRecibidos(cuerpo);
   return publicaciones * t.publicacion + usuarios * t.usuario;
 };
@@ -112,22 +116,30 @@ async function leerUsuario(
   l: Lector,
   ruta: RutaLectura,
   parametros: Record<string, string>,
+  clase: ClaseDeGasto,
   senal?: AbortSignal,
 ): Promise<unknown> {
   const tarifa = tarifaDe(ruta, l.cuentaPropia, resolverAjustes(l.ajustes));
   const consulta = new URLSearchParams(parametros);
-  return leerConGasto(l, { ruta, consulta, peorCasoMicroUsd: tarifa.usuario, costoMicroUsd: costoCon(tarifa), senal });
+  const costoMicroUsd = costoCon(tarifa, "usuario");
+  return leerConGasto(l, { ruta, consulta, peorCasoMicroUsd: tarifa.usuario, clase, costoMicroUsd, senal });
 }
 
 export async function quienEntro(l: Lector, senal?: AbortSignal): Promise<CuentaX> {
-  const cuenta = leerCuenta(await leerUsuario(l, "/2/users/me", parametrosDeCuenta(), senal));
+  const cuenta = leerCuenta(await leerUsuario(l, "/2/users/me", parametrosDeCuenta(), "propio", senal));
   if (cuenta === null) throw new ErrorXRespuestaInvalida();
   return cuenta;
 }
 
-export async function leerPerfilDe(l: Lector, usuarioId: string, senal?: AbortSignal): Promise<AutorX> {
+/** El perfil de cualquier cuenta: quien lo pide dice contra qué tope va. */
+export async function leerPerfilDe(
+  l: Lector,
+  usuarioId: string,
+  clase: ClaseDeGasto,
+  senal?: AbortSignal,
+): Promise<AutorX> {
   exigir(esId(usuarioId));
-  const perfil = leerPerfil(await leerUsuario(l, `/2/users/${usuarioId}`, parametrosDePerfil(), senal));
+  const perfil = leerPerfil(await leerUsuario(l, `/2/users/${usuarioId}`, parametrosDePerfil(), clase, senal));
   if (perfil?.id !== usuarioId) throw new ErrorXRespuestaInvalida();
   return perfil;
 }
@@ -145,8 +157,6 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
   const fechas = fechasDe(o, r.admiteDesdeFecha, l.dependencias.ahora());
 
   const tarifa = tarifaDe(r.ruta, l.cuentaPropia, ajustes);
-  // Con el juego «post» `author_id` es una expansión: pueden llegar usuarios aunque no se pidan autores.
-  const porUsuario = conAutor || ajustes.nombres === "post" ? tarifa.usuario : 0;
   const parametros = {
     ...r.filtro,
     ...parametrosDeCampos(ajustes.nombres, { conAutor, conCifras: r.conCifras }),
@@ -154,9 +164,8 @@ function preparar(l: Lector, r: Recurso, o: OpcionesLectura) {
     ...(desdeId === undefined ? {} : { since_id: desdeId }),
     ...fechas,
   };
-  const peorCasoMicroUsd = porPagina * (tarifa.publicacion + porUsuario);
-  const costoMicroUsd = costoCon(tarifa);
-  return { parametros, porPagina, peorCasoMicroUsd, costoMicroUsd, conAutor, cursor, topePaginas, senal };
+  const peorCasoMicroUsd = peorCasoDePagina(tarifa, porPagina, ajustes, conAutor);
+  return { parametros, porPagina, peorCasoMicroUsd, costoMicroUsd: costoCon(tarifa, "pagina"), conAutor, cursor, topePaginas, senal };
 }
 
 async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof preparar>, token: string | undefined) {
@@ -165,8 +174,11 @@ async function leerUnaPagina(l: Lector, r: Recurso, p: ReturnType<typeof prepara
     ...(token === undefined ? {} : { pagination_token: token }),
   });
   const { peorCasoMicroUsd, costoMicroUsd, senal } = p;
-  const cuerpo = await leerConGasto(l, { ruta: r.ruta, consulta, peorCasoMicroUsd, costoMicroUsd, senal });
-  const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor: p.conAutor, maximo: p.porPagina });
+  const peticion = { ruta: r.ruta, consulta, peorCasoMicroUsd, clase: r.clase, costoMicroUsd, senal };
+  const cuerpo = await leerConGasto(l, peticion);
+  const { conAutor, porPagina: maximo } = p;
+  const ahora = l.dependencias.ahora();
+  const pagina = leerPagina(cuerpo, { conCifras: r.conCifras, conAutor, maximo, ahora });
   if (!pagina.valida) throw new ErrorXRespuestaInvalida();
   return pagina;
 }
@@ -183,10 +195,10 @@ async function* paginar(l: Lector, r: Recurso, o: OpcionesLectura): AsyncGenerat
   for (let numero = 1; ; numero += 1) {
     if (numero > 1 && r.pausaMs > 0) await esperar(l.dependencias, r.pausaMs, p.senal);
     const pagina = await leerUnaPagina(l, r, p, token);
-    const { publicaciones, descartadas, erroresParciales, masNueva, siguienteToken: siguiente } = pagina;
+    const { publicaciones, descartadas, erroresParciales, masNueva, idsFuturos, siguienteToken: siguiente } = pagina;
     const repetido = siguiente !== null && vistos.has(siguiente);
     const fin = finDe(siguiente, repetido, numero >= p.topePaginas);
-    yield Object.freeze({ publicaciones, descartadas, erroresParciales, masNueva, siguiente, fin });
+    yield Object.freeze({ publicaciones, descartadas, erroresParciales, masNueva, idsFuturos, siguiente, fin });
     // La página ya se pagó: se entrega antes de cortar el bucle de X.
     if (repetido) throw new ErrorXPaginacionRepetida();
     if (siguiente === null || fin !== "sigue") return;
@@ -195,14 +207,15 @@ async function* paginar(l: Lector, r: Recurso, o: OpcionesLectura): AsyncGenerat
   }
 }
 
-const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean): Recurso => ({
+const cronologia = (id: string, ruta: RutaLectura, conCifras: boolean, clase: ClaseDeGasto): Recurso => ({
   id,
   ruta,
   conCifras,
   admiteDesdeFecha: true,
+  clase,
   filtro: {},
-  minimoPorPagina: 5,
-  maximoPorPagina: 100,
+  minimoPorPagina: PAGINA_DE_CRONOLOGIA.minimo,
+  maximoPorPagina: PAGINA_DE_CRONOLOGIA.maximo,
   pausaMs: 0,
 });
 
@@ -211,17 +224,18 @@ export function publicacionesPropias(
   usuarioId: string,
   o: OpcionesLectura = {},
 ): AsyncGenerator<PaginaLeida, void> {
-  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/tweets`, true), o);
+  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/tweets`, true, "propio"), o);
 }
 
 export function menciones(l: Lector, usuarioId: string, o: OpcionesLectura = {}): AsyncGenerator<PaginaLeida, void> {
-  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/mentions`, false), o);
+  return paginar(l, cronologia(usuarioId, `/2/users/${usuarioId}/mentions`, false, "menciones"), o);
 }
 
 export function conversacion(
   l: Lector,
   id: string,
   alcance: AlcanceConversacion,
+  clase: ClaseDeGasto,
   o: OpcionesLectura = {},
 ): AsyncGenerator<PaginaLeida, void> {
   const completa = alcance === "completa";
@@ -233,6 +247,7 @@ export function conversacion(
     maximoPorPagina: completa ? 500 : 100,
     conCifras: false,
     admiteDesdeFecha: false,
+    clase,
     pausaMs: completa ? PAUSA_ARCHIVO_COMPLETO_MS : 0,
   };
   return paginar(l, recurso, o);
