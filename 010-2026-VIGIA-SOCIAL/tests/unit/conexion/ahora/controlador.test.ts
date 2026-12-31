@@ -145,6 +145,25 @@ describe("cada minuto", () => {
     expect(control.situacion()).toEqual({ tipo: "fuera" });
   });
 
+  test("volver a la página con un pedido en curso no hace otro", () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    mostrar(false);
+    mostrar(true);
+
+    expect(cargas.cuantas()).toBe(1);
+  });
+
+  test("si la respuesta llega con la página oculta, no programa la siguiente", async () => {
+    abrir(CALMA);
+    pasar(CADA_MS);
+    mostrar(false);
+    await cargas.contestar(bien(ALERTA));
+    pasar(10 * CADA_MS);
+
+    expect(cargas.cuantas()).toBe(0);
+  });
+
   test("detenido, no pide más", () => {
     abrir(CALMA);
     detener();
