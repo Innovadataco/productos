@@ -1,0 +1,105 @@
+/** Contratos de la lectura y el guardado. Los ajustes y la hora siempre entran como argumento. */
+import type { TipoPublicacion } from "@/x/esquema";
+import type { PaginaLeida } from "@/x/leer";
+
+export interface AjustesLectura {
+  readonly ventanaMencionesDias: number;
+  readonly retencionTextoHoras: number;
+  /** Tamaño de página: ciclo normal, primera lectura y sondeo. */
+  readonly porPagina: number;
+  readonly porPaginaHistoria: number;
+  readonly porPaginaSondeo: number;
+  /** Lo más que X entrega de menciones; al llegar pudo quedar algo sin recuperar. */
+  readonly maximoMenciones: number;
+  readonly vueltasParaFalla: number;
+  readonly primeraLecturaMaxPropias: number;
+  readonly primeraLecturaTopeMicroUsd: number;
+  /** 0 apaga la relectura diaria. */
+  readonly relecturaPropiasDias: number;
+  readonly relecturaHoraMin: number;
+  /** La relectura a la hora no busca propias más viejas que esto. */
+  readonly relecturaHoraAtrasMaxHoras: number;
+  readonly porPaginaRelecturaHora: number;
+  readonly porPaginaRelecturaDia: number;
+  readonly huellaPropiaBorradaDias: number;
+}
+
+export interface AjustesRecorrido extends AjustesLectura {
+  /** Sale de `maximoDePrimeraLectura`: depende de la tarifa de la cuenta. */
+  readonly maximoPrimeraLectura: number;
+}
+
+export type Fuente = "menciones" | "propias";
+export type Modo = "normal" | "sondeo";
+export type Desde = { readonly tipo: "id"; readonly id: string } | { readonly tipo: "fecha"; readonly fecha: Date };
+
+export interface Recorrido {
+  readonly desde: Desde;
+  readonly porPagina: number;
+  readonly cursor: string | null;
+  /** La marca que quedará si el recorrido termina. */
+  readonly candidata: string | null;
+  readonly recibidas: number;
+  readonly iniciadoEn: Date;
+}
+
+export interface EstadoFuente {
+  readonly fuente: Fuente;
+  readonly marca: string | null;
+  /** Hasta cuándo consta que está al día: el inicio del último recorrido terminado, trajera algo o no. */
+  readonly marcaEn: Date | null;
+  readonly recorrido: Recorrido | null;
+  /** Cursores tirados sin que entre medias terminara un recorrido. */
+  readonly vueltas: number;
+  readonly descartadas: number;
+  readonly posibleHueco: boolean;
+  readonly historiaParcial: boolean;
+}
+
+export interface ResumenPagina {
+  /** Todo lo que X entregó, sirva o no. */
+  readonly recibidas: number;
+  readonly descartadas: number;
+  readonly masNueva: string | null;
+  readonly siguiente: string | null;
+  readonly fin: PaginaLeida["fin"];
+  readonly todaFueraDeVentana: boolean;
+}
+
+export type Origen = "propia" | "mencion";
+
+export interface FilaPublicacion {
+  readonly xId: string;
+  readonly origen: Origen;
+  /** Nulo en las propias. */
+  readonly autorXId: string | null;
+  readonly tipo: TipoPublicacion;
+  readonly conversacionXId: string | null;
+  readonly respondeAXId: string | null;
+  readonly creadaEn: Date;
+  /** Nulo en las propias: no vencen. */
+  readonly venceEn: Date | null;
+  /** Nulo solo en una republicación propia. Va en claro hasta cifrarlo. */
+  readonly texto: string | null;
+}
+
+/** Ids de terceros de una publicación propia: viven aparte y vencen. */
+export interface RegistroTerceros {
+  readonly xId: string;
+  readonly respondeAXId: string | null;
+  readonly conversacionXId: string | null;
+  readonly venceEn: Date;
+}
+
+export type Filtrada =
+  | { readonly guardar: false; readonly motivo: "mencion_propia" | "fuera_de_ventana" | "autor_ajeno" }
+  | {
+      readonly guardar: true;
+      readonly fila: FilaPublicacion;
+      readonly terceros: RegistroTerceros | null;
+      readonly huellaVenceEn: Date;
+    };
+
+export type Relectura =
+  | { readonly tipo: "hora"; readonly desdeFecha: Date; readonly porPagina: number; readonly horaHasta: Date }
+  | { readonly tipo: "dia"; readonly desdeFecha: Date; readonly porPagina: number; readonly dia: string };
