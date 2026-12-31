@@ -314,6 +314,8 @@ La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la 
 
 **La pieza de permiso** (`crearPiezaPermiso(d)`) responde `null` pasado su plazo (1 min) o cortada la señal, pero la renovación sigue: quien la usa llama a `reposo()` antes de desconectar o salir.
 
+**Bloqueos en la baja:** los disparadores de `cliente` corren por nombre (`cliente_baja_borra_lectura`, `cliente_baja_borra_persona`, `cliente_baja_conexion_x`): lectura, análisis y conexión. Con `vs010:conexion-x` tomado, nadie pide `vs010:lectura` ni `vs010:analisis`.
+
 **Retiro y baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío.
 
 **En la base** (con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada):

@@ -1,4 +1,5 @@
 -- 010 · la baja de un cliente no deja un permiso de X sin intentar retirar ni una fila. La aplica vs010_migrador.
+-- Orden en la baja (disparadores por nombre): lectura, análisis y conexión; con `vs010:conexion-x` tomado nadie pide `vs010:lectura` ni `vs010:analisis`.
 
 CREATE FUNCTION vs010_x_baja() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER

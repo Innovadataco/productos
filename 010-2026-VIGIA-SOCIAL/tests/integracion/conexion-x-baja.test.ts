@@ -18,48 +18,19 @@ import { Secreto } from "@/x/secreto";
 import { APP } from "../unit/conexion-x/apoyo/montaje";
 import { dependencias } from "../unit/x/apoyo/x-simulado";
 import { conectar } from "./apoyo/conexiones";
-import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
+import { CLIENTES, sembrarConexion, sembrarFilasX } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
 
 const [A, B] = CLIENTES;
 const QUIEN_EMPEZO = "persona00@ejemplo.example";
 const OPERADORA = "persona10@ejemplo.example";
-const SOBRE = `'{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"x"}'::jsonb`;
-const PERMISO = `${SOBRE}, 1, ARRAY['tweet.read','users.read','offline.access'], now() + interval '1 hour', now()`;
-const HORA = "now() + interval '1 hour'";
-const CUENTA = "'1234567890', 'inventada', 'Inventada'";
-const CON_PERMISO = "permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en";
-
-/** Columnas y valores propios de cada estado. `por_retirar` va con un envío o con ninguno. */
-function propias(estado: EstadoFila, enviados: number): [string, string] {
-  if (estado === "canjeando") return ["vence_en", HORA];
-  if (estado === "identificando") return [`${CON_PERMISO}, vence_en`, `${PERMISO}, ${HORA}`];
-  const conCuenta = `${CON_PERMISO}, cuenta_x_id, cuenta_usuario, cuenta_nombre`;
-  if (estado === "por_confirmar") return [`${conCuenta}, vence_en`, `${PERMISO}, ${CUENTA}, ${HORA}`];
-  if (estado === "vigente") return [`${conCuenta}, confirmada_en`, `${PERMISO}, ${CUENTA}, now()`];
-  if (estado === "por_retirar") {
-    return [`${CON_PERMISO}, motivo, retiro_pedido_en, retiros_enviados`, `${PERMISO}, 'pedido', now(), ${enviados}`];
-  }
-  return ["motivo", "'pedido'"];
-}
-
 let arranque: PrismaClient;
 let agente: PrismaClient;
 
 async function sembrar(estado: EstadoFila, enviados = 0): Promise<void> {
-  const [columnas, valores] = propias(estado, enviados);
   await arranque.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
-    for (const [n, c] of CLIENTES.entries()) {
-      const usuario = c.usuarios[0];
-      await tx.$executeRawUnsafe(`INSERT INTO x_cuenta (cliente_id, cuenta_x_id) VALUES ('${c.id}', '1234567890')`);
-      await tx.$executeRawUnsafe(`INSERT INTO x_intento (id, cliente_id, usuario_id, state_huella, sesion_huella,
-        verificador_sobre, llave_version, creado_en, vence_en) VALUES ('${randomUUID()}', '${c.id}', '${usuario}',
-        decode(repeat('0${n}', 32), 'hex'), decode(repeat('0${n}', 32), 'hex'), ${SOBRE}, 1, now(),
-        now() + interval '5 minutes')`);
-      await tx.$executeRawUnsafe(`INSERT INTO x_autorizacion (id, cliente_id, iniciada_por, creada_en, orden, estado,
-        ${columnas}) VALUES ('${randomUUID()}', '${c.id}', '${usuario}', now(), 1, '${estado}', ${valores})`);
-    }
+    for (const [n, c] of CLIENTES.entries()) await sembrarFilasX(tx, c, n, estado, enviados);
     await tx.$executeRawUnsafe("SET LOCAL session_replication_role = origin");
     // Todo cliente nace con su llave: sin ella la baja se niega.
     await tx.$executeRawUnsafe(
