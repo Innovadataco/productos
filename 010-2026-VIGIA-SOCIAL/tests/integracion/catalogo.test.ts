@@ -97,6 +97,7 @@ const POLITICAS = [
   "llave_cliente | llave_cliente_migrador_alta | PERMISSIVE | INSERT | vs010_migrador | CHECK true",
   "llave_cliente | llave_cliente_migrador_baja | PERMISSIVE | UPDATE | vs010_migrador | USING true | CHECK true",
   "llave_cliente | llave_cliente_migrador_lee | PERMISSIVE | SELECT | vs010_migrador | USING true",
+  "parametro | parametro_de_la_alerta_cerrados | RESTRICTIVE | INSERT | vs010_app | CHECK (clave <> ALL (ARRAY['temas'::text, 'alerta_autores'::text, 'alerta_ventana_min'::text, 'retencion_clasificacion_dias'::text]))",
   "parametro | parametro_dia_de_cobro_cerrado | RESTRICTIVE | INSERT | vs010_app | CHECK (clave <> 'ciclo_x_dia'::text)",
   `parametro | parametro_inquilino_alta | PERMISSIVE | INSERT | vs010_app | CHECK ((cliente_id = ${CLIENTE_ACTUAL}) AND (autor_id = ${USUARIO_ACTUAL}) AND ( SELECT vs010_autor_habilitado() AS vs010_autor_habilitado))`,
   `parametro | parametro_inquilino_lee | PERMISSIVE | SELECT | vs010_agente,vs010_app | USING (cliente_id = ${CLIENTE_ACTUAL})`,

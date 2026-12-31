@@ -17,6 +17,8 @@ export interface Periodo {
 }
 
 export interface ConteoDePeriodo extends Conteos {
+  /** Su puesto en lo pedido. */
+  readonly periodo: number;
   readonly autoresEnContra: number;
   readonly autoresEnContraOPendientes: number;
   /** Las que contarían en la unión y ya no tienen publicación: con una basta para no saber cuántas cuentas son. */
@@ -58,12 +60,10 @@ export interface QueContar {
 }
 
 const RECIENTES = 3;
-const NADA: ConteoDePeriodo = Object.freeze({
+const NADA: Omit<ConteoDePeriodo, "periodo"> = Object.freeze({
   menciones: 0, analizadas: 0, enContra: 0, sinAnalizar: 0, porRevisar: 0,
   autoresEnContra: 0, autoresEnContraOPendientes: 0, sinCuenta: 0,
 });
-
-type Fila = Omit<Conteo, "periodos"> & { readonly periodos: readonly (ConteoDePeriodo & { readonly periodo: number })[] };
 
 const texto = (en: Date): string => en.toISOString();
 
@@ -73,7 +73,7 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
   );
   const primero = new Date(Math.min(q.gravesDesde.getTime(), ...q.periodos.map((p) => p.desdeHora.getTime())));
   const ultimo = new Date(q.ahora.getTime() + 1);
-  const [fila] = await tx.$queryRaw<Fila[]>`
+  const [fila] = await tx.$queryRaw<Conteo[]>`
     WITH periodo AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${periodos}::text::jsonb)
         AS p(k int, desde timestamptz, desde_hora timestamptz, hasta timestamptz, con_temas boolean)
@@ -127,12 +127,13 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
         'masViejaEn', (SELECT floor(extract(epoch FROM min(creada_en)) * 1000)::bigint FROM falta),
         'porRevisar', (SELECT count(*) FROM analisis_mencion WHERE estado = 'por_revisar' AND publicacion_id IS NOT NULL),
         'vencidas', (SELECT count(*) FROM analisis_mencion WHERE estado = 'vencida'
-          AND cerrada_en > ${texto(q.ahora)}::text::timestamptz - interval '24 hours'),
+          -- Las cortadas solo conservan la hora en punto en que se cerraron.
+          AND cerrada_en >= date_trunc('hour', ${texto(q.ahora)}::text::timestamptz - interval '24 hours')),
         -- Ya se recuperó si clasificó algo después de la última vez que no respondió.
         'modeloNoResponde', (SELECT coalesce(max(f.ultimo_intento_en) > coalesce((SELECT max(a.cerrada_en)
             FROM analisis_mencion a WHERE a.estado = 'clasificada' AND a.publicacion_id IS NOT NULL), '-infinity'), false)
           FROM falta f WHERE f.motivo = 'modelo_no_responde')) AS pendientes`;
   if (!fila) throw new Error("La consulta de «Ahora» no devolvió su fila.");
   const porPeriodo = new Map(fila.periodos.map((p) => [p.periodo, p]));
-  return { ...fila, periodos: q.periodos.map((_, k) => porPeriodo.get(k) ?? NADA) };
+  return { ...fila, periodos: q.periodos.map((_, k) => porPeriodo.get(k) ?? { ...NADA, periodo: k }) };
 }

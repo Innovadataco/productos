@@ -1,0 +1,204 @@
+/** Todo lo que «Ahora» necesita de la base, con la transacción de quien pregunta. Solo lee. */
+import type { Transaccion } from "@/db/con-cliente";
+import { TEMA_OTRO } from "@/clasificador/etiquetas";
+import { leerGastoParaPantalla } from "@/gasto/pantalla";
+import { AJUSTES_DE_LECTURA } from "@/lectura/ajustes";
+import { datosDePantalla } from "@/lectura/para-pantalla";
+import type { LecturaAhora, MotivoSinAnalizar, PendientesAhora } from "@/pantallas/contrato/ahora";
+import { leerParametro } from "@/parametros/leer";
+import { contar, type Conteo, type ConteoDePeriodo, type ConteoDeTema, type Periodo } from "./consulta";
+import { lecturaDe } from "./lectura-de";
+import type { Regla } from "./nivel";
+import type { Resumen, TemaDeHoy, TramoResumen } from "./resumen";
+import { inicioDeHora, medianocheDe, momentoDe, tramosDeHoy } from "./tiempo";
+
+const MINUTO_MS = 60_000;
+const HORA_MS = 60 * MINUTO_MS;
+/** El orden de los periodos en la consulta; los tramos de hoy van detrás. */
+const VENTANA = 0;
+const ANTERIOR = 1;
+const HOY = 2;
+const PRIMER_TRAMO = 3;
+
+/** La cuenta de X conectada. */
+export interface CuentaDeX {
+  readonly xId: string;
+  readonly esDuena: boolean;
+}
+
+export interface OpcionesAhora {
+  readonly ahora: Date;
+  readonly entorno?: Readonly<Record<string, string | undefined>>;
+  /** Sin ella, «sin conectar»: la conexión con X llega con su propio PR. */
+  readonly cuentaDe?: (tx: Transaccion) => Promise<CuentaDeX | null>;
+}
+
+export interface Cargado {
+  readonly resumen: Resumen;
+  readonly regla: Regla;
+  readonly lectura: LecturaAhora;
+  readonly pendientes: PendientesAhora;
+  /** `false`: nunca ha terminado una lectura. */
+  readonly haLeido: boolean;
+}
+
+interface FilaDeFuente {
+  readonly fuente: "menciones" | "propias";
+  readonly marcaEn: Date | null;
+  readonly porPagina: number | null;
+  readonly posibleHueco: boolean;
+}
+
+interface Base {
+  readonly ahora: Date;
+  readonly zona: string;
+  readonly ventanaMin: number;
+  readonly retencionMs: number;
+  readonly temas: readonly string[] | null;
+  readonly configurado: boolean;
+  readonly umbral: number;
+  readonly menciones: FilaDeFuente | null;
+  readonly lectura: LecturaAhora;
+}
+
+const leerFuentes = (tx: Transaccion) => tx.$queryRaw<FilaDeFuente[]>`
+  SELECT fuente, marca_en AS "marcaEn", por_pagina::int AS "porPagina", posible_hueco AS "posibleHueco" FROM lectura_fuente`;
+
+/** Los nombres valen solo para la cuenta que se conectó; sin conectar, basta con que estén. */
+async function hayPersona(tx: Transaccion, cuenta: CuentaDeX | null): Promise<boolean> {
+  const [persona] = await tx.$queryRaw<Array<{ cuentaXId: string }>>`SELECT cuenta_x_id AS "cuentaXId" FROM persona_vigilada`;
+  return persona !== undefined && (cuenta === null || persona.cuentaXId === cuenta.xId);
+}
+
+/** Lo que no son conteos. Va antes que ellos: si una lectura termina en medio, se cuenta de más y no de menos. */
+async function leerBase(tx: Transaccion, o: OpcionesAhora): Promise<Base> {
+  const { ahora, entorno = process.env } = o;
+  const cuenta = (await o.cuentaDe?.(tx)) ?? null;
+  const fuentes = await leerFuentes(tx);
+  const menciones = fuentes.find((f) => f.fuente === "menciones") ?? null;
+  const zona = (await leerParametro(tx, "zona_horaria", entorno)).valor;
+  const ventanaMin = (await leerParametro(tx, "alerta_ventana_min", entorno)).valor;
+  const retencionTextoHoras = (await leerParametro(tx, "retencion_texto_horas", entorno)).valor;
+  const temas = (await leerParametro(tx, "temas", entorno)).valor;
+  const porPagina = fuentes.find((f) => f.fuente === "propias")?.porPagina ?? null;
+  const gasto = await leerGastoParaPantalla(tx, {
+    ahora,
+    entorno,
+    ...datosDePantalla({
+      ajustes: { ...AJUSTES_DE_LECTURA, retencionTextoHoras },
+      cuenta: cuenta ? { id: cuenta.xId, esDuenoDeLaApp: cuenta.esDuena } : undefined,
+      propias: { recorrido: porPagina === null ? null : { porPagina } },
+    }),
+  });
+  const lectura = lecturaDe({
+    ahora, zona, ventanaMin, gasto,
+    conectada: cuenta !== null,
+    ultimaEn: menciones?.marcaEn ?? null,
+    intervaloMin: (await leerParametro(tx, "intervalo_lectura_min", entorno)).valor,
+  });
+  return {
+    ahora, zona, ventanaMin, temas, menciones, lectura,
+    retencionMs: retencionTextoHoras * HORA_MS,
+    configurado: temas !== null && (await hayPersona(tx, cuenta)),
+    umbral: (await leerParametro(tx, "alerta_autores", entorno)).valor,
+  };
+}
+
+/** En la base las horas llegan al milisegundo: (a, b] es [a + 1 ms, b + 1 ms). */
+const trasDe = (ms: number): Date => new Date(ms + 1);
+
+function periodosDe({ ahora, zona, ventanaMin }: Base, tramos: readonly Date[]): readonly Periodo[] {
+  const t = ahora.getTime();
+  const largo = ventanaMin * MINUTO_MS;
+  const periodo = (desde: Date, hasta: Date, conTemas = false): Periodo => ({
+    desde, desdeHora: inicioDeHora(desde, zona), hasta, conTemas,
+  });
+  return [
+    periodo(trasDe(t - largo), trasDe(t), true),
+    periodo(trasDe(t - 2 * largo), trasDe(t - largo)),
+    periodo(tramos[0]!, trasDe(t), true),
+    ...tramos.map((desde, i) => periodo(desde, tramos[i + 1] ?? trasDe(t))),
+  ];
+}
+
+/** Con menos recibidas que esto, lo que X no alcanzó a entregar es más viejo que el periodo. */
+const MENCIONES_PARA_UN_HUECO = AJUSTES_DE_LECTURA.maximoMenciones / 2;
+
+function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: readonly Date[]): Resumen {
+  const t = b.ahora.getTime();
+  // Lo que ya venció la web no lo ve, y no avisa que falta: lo que se conserva tiene que pasar del periodo entero.
+  const seConserva = (k: number) => t - (periodos[k]!.desde.getTime() - 1) < b.retencionMs;
+  const conHueco = (recibidas: number) => b.menciones?.posibleHueco === true && recibidas >= MENCIONES_PARA_UN_HUECO;
+  const todas = (k: number, n: ConteoDePeriodo) => (n.sinCuenta === 0 && seConserva(k) ? n.autoresEnContraOPendientes : null);
+  const periodo = (k: number) => {
+    const { sinCuenta: _s, periodo: _p, ...n } = c.periodos[k]!;
+    return { ...n, autoresEnContraOPendientes: todas(k, c.periodos[k]!) };
+  };
+  const ventana = periodo(VENTANA);
+  const anterior = periodo(ANTERIOR);
+  const marca = b.menciones?.marcaEn?.getTime() ?? -Infinity;
+  const cubierta = marca >= periodos[ANTERIOR]!.hasta.getTime() - 1 && !conHueco(ventana.menciones + anterior.menciones);
+  const { autoresEnContra: _a, autoresEnContraOPendientes: _b, ...hoy } = periodo(HOY);
+  const deTema = (k: number, nombre: string): ConteoDeTema | undefined =>
+    c.temas.find((x) => x.periodo === k && x.tema === nombre);
+  return {
+    ahora: b.ahora,
+    zona: b.zona,
+    ventanaMin: b.ventanaMin,
+    configurado: b.configurado,
+    ventana: {
+      ...ventana,
+      autoresEnContraOPendientes: conHueco(ventana.menciones) ? null : ventana.autoresEnContraOPendientes,
+      temas: c.temas.filter((x) => x.periodo === VENTANA).map(({ tema, autores }) => ({ nombre: tema, autores })),
+    },
+    anterior: { autoresEnContraOPendientes: cubierta ? anterior.autoresEnContraOPendientes : null },
+    hoy,
+    temas: (b.temas ?? []).map((nombre): TemaDeHoy => {
+      const x = deTema(HOY, nombre);
+      const completo = seConserva(HOY) && (x?.sinCuenta ?? 0) === 0;
+      return { nombre, enContra: x?.enContra ?? 0, enContraGravedadAlta: x?.alta ?? 0, autores: completo ? (x?.autores ?? 0) : null };
+    }),
+    gravedadAlta: {
+      ...c.graves,
+      recientes: c.gravesRecientes.map(({ en, tema }) => ({ en: new Date(en), tema: tema === TEMA_OTRO ? null : tema })),
+    },
+    tramos: tramos.map((desde, i): TramoResumen => ({ desde, ...periodo(PRIMER_TRAMO + i) })) as unknown as Resumen["tramos"],
+    pendientes: {
+      sinAnalizar: c.pendientes.sinAnalizar,
+      masViejaEn: c.pendientes.masViejaEn === null ? null : new Date(c.pendientes.masViejaEn),
+      porRevisar: c.pendientes.porRevisar,
+      vencidas: c.pendientes.vencidas,
+    },
+  };
+}
+
+function pendientesDe(r: Resumen, modeloNoResponde: boolean): PendientesAhora {
+  const { sinAnalizar, masViejaEn, porRevisar, vencidas } = r.pendientes;
+  const yaRespondio: MotivoSinAnalizar = modeloNoResponde ? "modelo_no_responde" : "en_cola";
+  const motivo: MotivoSinAnalizar = r.configurado ? yaRespondio : "falta_configurar";
+  return {
+    sinAnalizar: masViejaEn && { cantidad: sinAnalizar, desde: momentoDe(masViejaEn, r.ahora, r.zona), motivo },
+    porRevisar,
+    vencidas,
+  };
+}
+
+export async function cargar(tx: Transaccion, o: OpcionesAhora): Promise<Cargado> {
+  const b = await leerBase(tx, o);
+  const tramos = tramosDeHoy(b.ahora, b.zona);
+  const periodos = periodosDe(b, tramos);
+  const medianoche = medianocheDe(b.ahora, b.zona);
+  const inicioDeVentana = periodos[VENTANA]!.desde;
+  const conteo = await contar(tx, {
+    ahora: b.ahora, periodos, medianoche, temas: b.temas ?? [],
+    gravesDesde: inicioDeVentana < medianoche ? inicioDeVentana : medianoche,
+  });
+  const resumen = resumenDe(b, conteo, periodos, tramos);
+  return {
+    resumen,
+    regla: { umbral: b.umbral, lectura: b.lectura },
+    lectura: b.lectura,
+    pendientes: pendientesDe(resumen, conteo.pendientes.modeloNoResponde),
+    haLeido: b.menciones?.marcaEn != null,
+  };
+}
