@@ -1,22 +1,30 @@
 /** Los clientes de Prisma por rol: se crean y se comprueban al primer uso. Con un Prisma falso, sin conexiones. */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const creados: Array<{ url: string; $queryRaw: ReturnType<typeof vi.fn>; $disconnect: ReturnType<typeof vi.fn> }> = [];
+const creados: Array<{ url: string; $connect: ReturnType<typeof vi.fn>; $queryRaw: ReturnType<typeof vi.fn>; $disconnect: ReturnType<typeof vi.fn> }> = [];
 /** El rol que «contesta» la base a cada cliente nuevo, en orden. Un Error: la base no responde. */
 let respuestas: Array<string | Error> = [];
 
 const NO_CONSTRUYE = "no construye";
+let codigoAlConstruir: string | undefined;
+/** Si se pone, abrir la conexión falla así. */
+let falloAlConectar: Error | undefined;
 
 vi.mock("@prisma/client", () => ({
   PrismaClient: class {
     constructor({ datasourceUrl }: { datasourceUrl: string }) {
       const respuesta = respuestas.shift() ?? new Error("sin respuesta preparada");
-      if (respuesta === NO_CONSTRUYE) throw new Error(`URL ilegible: ${datasourceUrl}`);
+      if (respuesta === NO_CONSTRUYE) {
+        throw Object.assign(new Error(`URL ilegible: ${datasourceUrl}`), { errorCode: codigoAlConstruir });
+      }
       const cliente = {
         url: datasourceUrl,
+        $connect: vi.fn(async () => {
+          if (falloAlConectar) throw falloAlConectar;
+        }),
         $queryRaw: vi.fn(async () => {
           if (respuesta instanceof Error) throw respuesta;
-          return [{ sesion: respuesta, actual: respuesta, superusuario: false, salta: false }];
+          return [{ sesion: respuesta, actual: respuesta, superusuario: false, salta: false, membresias: false }];
         }),
         $disconnect: vi.fn(async () => {}),
       };
@@ -40,6 +48,8 @@ afterEach(() => {
   vi.resetModules();
   creados.length = 0;
   respuestas = [];
+  codigoAlConstruir = undefined;
+  falloAlConectar = undefined;
 });
 
 const cargar = async () => (await import("@/db/prisma")).baseDe;
@@ -122,6 +132,33 @@ describe("baseDe", () => {
 
     await expect(conCliente(uuidDe("c"), uuidDe("f"), async () => "no llega")).rejects.toThrow(/vs010_app/);
     await expect(conClienteDeAgente(uuidDe("c"), async () => "no llega")).rejects.toThrow(/vs010_agente/);
+  });
+
+  test("si no se puede crear y Prisma da un código, el error lo agrega sin la URL", async () => {
+    respuestas = [NO_CONSTRUYE];
+    codigoAlConstruir = "P1012";
+    const baseDe = await cargar();
+
+    const error = await baseDe("vs010_app").catch((e: unknown) => e as Error);
+
+    expect((error as Error).message).toContain("no se pudo preparar la conexión (P1012).");
+    expect((error as Error).message).not.toMatch(/clave-inventada|postgresql:/);
+  });
+
+  test.each([
+    ["clave mala", "P1000"],
+    ["base caída o host mal escrito", "P1001"],
+  ])("si no conecta por %s, el error lleva el código y no el texto de Prisma, y desconecta", async (_caso, codigo) => {
+    respuestas = ["vs010_app"];
+    falloAlConectar = Object.assign(new Error(`rechazo de ${URL_DE_DATOS}`), { errorCode: codigo });
+    const baseDe = await cargar();
+
+    const error = await baseDe("vs010_app").catch((e: unknown) => e as Error);
+
+    expect((error as Error).message).toContain(`no se pudo conectar con la base (${codigo}).`);
+    expect((error as Error).message).not.toMatch(/clave-inventada|postgresql:/);
+    expect(creados[0]!.$queryRaw).not.toHaveBeenCalled();
+    expect(creados[0]!.$disconnect).toHaveBeenCalledOnce();
   });
 
   test("si el cliente ni se puede crear, el error nombra el rol sin la URL", async () => {

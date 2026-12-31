@@ -91,8 +91,17 @@ describe("leerDuracionDeSesion", () => {
   });
 
   test.each([
+    ["1", 1],
+    ["29", 29],
+    ["30", 30],
+    ["31", 30],
+  ])("acortar solo la vida a %s deja la inactividad en %d", (vida, inactividad) => {
+    expect(leerDuracionDeSesion({ [VIDA]: vida })).toEqual({ vidaMin: Number(vida), inactividadMin: inactividad });
+  });
+
+  test.each([
     ["las dos dadas", { [VIDA]: "10", [INACTIVIDAD]: "11" }],
-    ["la inactividad por omisión", { [VIDA]: "29" }],
+    ["las dos en el borde bajo", { [VIDA]: "1", [INACTIVIDAD]: "2" }],
   ])("rechaza una inactividad mayor que la vida (%s)", (_caso, env) => {
     expect(() => leerDuracionDeSesion(env)).toThrow(/VIGIA_SESION_INACTIVIDAD_MIN.*VIGIA_SESION_VIDA_MIN/);
   });

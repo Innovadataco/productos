@@ -8,9 +8,9 @@ export class RespuestaDeSesionInesperada extends Error {
   }
 }
 
-/** Las filas, si son una lista de `maximo` objetos como mucho. */
-export function filasDe(respuesta: unknown, maximo = 1): ReadonlyArray<Record<string, unknown>> {
-  if (!Array.isArray(respuesta) || respuesta.length > maximo) throw new RespuestaDeSesionInesperada();
+/** Las filas, si son una lista de un objeto como mucho. */
+export function filasDe(respuesta: unknown): ReadonlyArray<Record<string, unknown>> {
+  if (!Array.isArray(respuesta) || respuesta.length > 1) throw new RespuestaDeSesionInesperada();
   if (respuesta.some((fila) => typeof fila !== "object" || fila === null)) throw new RespuestaDeSesionInesperada();
   return respuesta as Array<Record<string, unknown>>;
 }

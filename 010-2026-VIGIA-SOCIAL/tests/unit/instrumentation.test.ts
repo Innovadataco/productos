@@ -20,6 +20,8 @@ beforeEach(() => {
   vi.stubEnv("VIGIA_PUERTO", "");
   vi.stubEnv("VIGIA_NIVEL_LOG", "");
   vi.stubEnv("VIGIA_VITRINA", "");
+  vi.stubEnv("VIGIA_SESION_VIDA_MIN", "");
+  vi.stubEnv("VIGIA_SESION_INACTIVIDAD_MIN", "");
   vi.stubEnv("NEXT_RUNTIME", "nodejs");
 });
 
@@ -48,6 +50,15 @@ describe("register (arranque del servidor web)", () => {
     expect(escrito()).toContain("La web no arranca: rol equivocado (inventado)");
   });
 
+  test("si lo que se lanza no es un Error, termina igual y no lo vuelca", async () => {
+    comprobar.mockRejectedValue("texto suelto (inventado)");
+
+    await register();
+
+    expect(terminar.mock.calls).toEqual([[1]]);
+    expect(escrito()).toBe("La web no arranca: error desconocido\n");
+  });
+
   test.each([
     ["1", "production", "comprueba"],
     ["1", "development", "se salta"],
@@ -74,6 +85,22 @@ describe("register (arranque del servidor web)", () => {
     },
   );
 
+  test("si cargar arranque-web falla, termina con código 1 y no rechaza", async () => {
+    vi.resetModules();
+    vi.doMock("@/arranque-web", () => {
+      throw new Error("no carga (inventado)");
+    });
+    try {
+      await expect((await import("@/instrumentation")).register()).resolves.toBeUndefined();
+
+      expect(terminar.mock.calls).toEqual([[1]]);
+      expect(escrito()).toContain("La web no arranca");
+    } finally {
+      vi.doUnmock("@/arranque-web");
+      vi.resetModules();
+    }
+  });
+
   test("en el runtime edge no hay base que comprobar", async () => {
     vi.stubEnv("NEXT_RUNTIME", "edge");
 
@@ -85,6 +112,8 @@ describe("register (arranque del servidor web)", () => {
   test.each([
     ["VIGIA_NIVEL_LOG", "raro"],
     ["VIGIA_PUERTO", "0"],
+    ["VIGIA_SESION_VIDA_MIN", "481"],
+    ["VIGIA_SESION_INACTIVIDAD_MIN", "raro"],
   ])("con %s inválido termina y nombra la variable, también con la vitrina", async (variable, valor) => {
     vi.stubEnv("VIGIA_VITRINA", "1");
     vi.stubEnv("NODE_ENV", "development");

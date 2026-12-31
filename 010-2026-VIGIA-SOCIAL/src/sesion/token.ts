@@ -16,7 +16,15 @@ function tieneFormaDeToken(token: string): boolean {
   return bytes.length === BYTES_DE_TOKEN && bytes.toString("base64url") === token;
 }
 
+const sha256 = (token: string): Buffer => createHash("sha256").update(token, "utf8").digest();
+
 /** SHA-256 del texto del token; null si no tiene la forma de uno. */
 export function huellaDeToken(token: string): Buffer | null {
-  return tieneFormaDeToken(token) ? createHash("sha256").update(token, "utf8").digest() : null;
+  return tieneFormaDeToken(token) ? sha256(token) : null;
+}
+
+/** Un token nuevo con su huella, que en uno recién hecho siempre existe. */
+export function nuevoTokenConHuella(): { readonly token: string; readonly huella: Buffer } {
+  const token = nuevoToken();
+  return Object.freeze({ token, huella: sha256(token) });
 }

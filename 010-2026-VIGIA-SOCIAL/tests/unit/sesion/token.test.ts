@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
-import { huellaDeToken, nuevoToken } from "@/sesion/token";
+import { huellaDeToken, nuevoToken, nuevoTokenConHuella } from "@/sesion/token";
 
 const BYTES = 32;
 const REPETICIONES = 500;
@@ -20,6 +20,15 @@ describe("nuevoToken", () => {
   test("no se repite", () => {
     const tokens = Array.from({ length: 200 }, nuevoToken);
     expect(new Set(tokens).size).toBe(tokens.length);
+  });
+});
+
+describe("nuevoTokenConHuella", () => {
+  test("da un token nuevo con su huella, juntos y congelados", () => {
+    const uno = nuevoTokenConHuella();
+    expect(uno.huella).toEqual(huellaDeToken(uno.token));
+    expect(uno.token).not.toBe(nuevoTokenConHuella().token);
+    expect(Object.isFrozen(uno)).toBe(true);
   });
 });
 

@@ -5,7 +5,7 @@
  *
  * Protege contra un descuido, no contra quien quiera esquivarlo. No ve: una cadena armada por pedazos, `require`
  * guardado en otra variable (`createRequire`, `module.require`), `eval`, SQL leído de un archivo, ni un archivo
- * autorizado que entregue la puerta envuelta en otra función o constante.
+ * autorizado que entregue la puerta o el cliente de Prisma envueltos en otra función o constante.
  */
 import { posix } from "node:path";
 import ts from "typescript";
@@ -25,11 +25,40 @@ export const CARPETA_DEL_AGENTE = "src/agente/";
 /** Quién importa `abrir-sesion`. Vacía a propósito: el 1b agrega el único autorizado. */
 export const AUTORIZADOS_DE_ABRIR_SESION: readonly string[] = [];
 
+/** Los únicos que importan el cliente de Prisma del proceso: con `baseDe` se llega a cualquier rol. */
+export const AUTORIZADOS_DE_PRISMA: readonly string[] = [
+  "src/db/abrir-sesion.ts",
+  "src/db/arranque.ts",
+  "src/db/con-cliente.ts",
+  "src/db/sesion.ts",
+];
+/** Los únicos que nombran la función que abre sesiones. */
+export const AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR: readonly string[] = ["src/db/abrir-sesion.ts"];
+/** Los únicos que nombran el rol que la puede ejecutar: quien lo usa y quien define los roles. */
+export const AUTORIZADOS_DE_NOMBRAR_EL_INGRESO: readonly string[] = ["src/db/abrir-sesion.ts", "src/db/comprobar-rol.ts"];
 const RAIZ_ANALIZADA = "src/";
 const ENVOLTURA = "src/db/con-cliente";
 const ABRIR_SESION = "src/db/abrir-sesion";
+const PRISMA = "src/db/prisma";
 const EXTENSION = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const VARIABLES_DE_LA_BASE = [/set_config/i, /app\.cliente_id/i, /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?"?app"?\s*\./i];
+
+/** Lo que no se reexporta ni se vuelve a sacar: las dos puertas a los datos y el cliente de Prisma. */
+const NO_SE_VUELVE_A_SACAR: readonly string[] = ["conCliente", "conClienteDeAgente", "baseDe"];
+
+/** Textos que en la base abren una sesión, y los únicos archivos que pueden escribirlos. */
+const TEXTOS_RESERVADOS = [
+  {
+    patron: /vs010_sesion_abrir/i,
+    autorizados: AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR,
+    motivo: "nombra vs010_sesion_abrir fuera de quien abre la sesión",
+  },
+  {
+    patron: /vs010_ingreso/i,
+    autorizados: AUTORIZADOS_DE_NOMBRAR_EL_INGRESO,
+    motivo: "nombra el rol vs010_ingreso sin estar autorizado",
+  },
+];
 
 /** Una forma de traer un módulo. `nombres` nulo: se trae entero. `modulo` nulo: no es una cadena fija. */
 type Acceso = { nodo: ts.Node; modulo: string | null; nombres: readonly string[] | null; reexporta: boolean };
@@ -46,6 +75,7 @@ function problemasDeArchivo({ ruta, contenido }: Archivo): Problema[] {
     ...accesos.flatMap((acceso) => motivosDeAcceso(ruta, acceso).map((motivo) => ({ nodo: acceso.nodo, motivo }))),
     ...reexportacionesLocales(nodos),
     ...variablesFijadas(ruta, nodos),
+    ...textosReservados(ruta, nodos),
   ];
   return hallazgos.map(({ nodo, motivo }) => ({
     ruta,
@@ -129,10 +159,17 @@ function motivosDeAcceso(ruta: string, { modulo, nombres, reexporta }: Acceso): 
   if (apunta === ABRIR_SESION) {
     return AUTORIZADOS_DE_ABRIR_SESION.includes(ruta) ? [] : ["importa abrir-sesion sin estar autorizado"];
   }
+  if (apunta === PRISMA) return motivosDePrisma(ruta, nombres, reexporta);
   if (apunta !== ENVOLTURA) return [];
   // Entero, nadie: ningún archivo está autorizado para las dos puertas a la vez.
   if (nombres === null) return ["trae el módulo completo de con-cliente: importe por nombre"];
   return nombres.flatMap((nombre) => motivosDeNombre(ruta, nombre, reexporta));
+}
+
+function motivosDePrisma(ruta: string, nombres: readonly string[] | null, reexporta: boolean): string[] {
+  if (!AUTORIZADOS_DE_PRISMA.includes(ruta)) return [`db/prisma solo lo importa ${AUTORIZADOS_DE_PRISMA.join(", ")}`];
+  if (nombres === null) return ["trae el módulo completo de db/prisma: importe por nombre"];
+  return reexporta ? nombres.map((nombre) => `reexporta ${nombre}`) : [];
 }
 
 /** `apunta` puede ser la carpeta misma (`@/agente`). */
@@ -154,12 +191,12 @@ function motivosDeNombre(ruta: string, nombre: string, reexporta: boolean): stri
     : [`conClienteDeAgente solo lo importa ${CARPETAS_DE_CON_CLIENTE_DE_AGENTE.join(", ")}`];
 }
 
-/** `export { x }` y `export default x` de algo importado de la envoltura. */
+/** `export { x }` y `export default x` de una puerta importada. */
 function reexportacionesLocales(nodos: readonly ts.Node[]): { nodo: ts.Node; motivo: string }[] {
   const puertas = new Set(
     nodos
       .filter(ts.isImportSpecifier)
-      .filter((e) => ["conCliente", "conClienteDeAgente"].includes((e.propertyName ?? e.name).text))
+      .filter((e) => NO_SE_VUELVE_A_SACAR.includes((e.propertyName ?? e.name).text))
       .filter((e) => !e.isTypeOnly && !e.parent.parent.isTypeOnly)
       .map((e) => e.name.text),
   );
@@ -191,4 +228,15 @@ function variablesFijadas(ruta: string, nodos: readonly ts.Node[]): { nodo: ts.N
       return texto !== null && VARIABLES_DE_LA_BASE.some((patron) => patron.test(texto));
     })
     .map((nodo) => ({ nodo, motivo: "nombra las variables de la base fuera de la envoltura" }));
+}
+
+function textosReservados(ruta: string, nodos: readonly ts.Node[]): { nodo: ts.Node; motivo: string }[] {
+  return nodos.flatMap((nodo) => {
+    const texto = textoDeCadena(nodo);
+    if (texto === null) return [];
+    return TEXTOS_RESERVADOS.filter((r) => !r.autorizados.includes(ruta) && r.patron.test(texto)).map(({ motivo }) => ({
+      nodo,
+      motivo,
+    }));
+  });
 }
