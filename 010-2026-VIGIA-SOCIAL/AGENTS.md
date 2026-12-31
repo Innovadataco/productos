@@ -99,7 +99,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
 - **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
 - `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
-- **La baja cierra las sesiones.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
+- **La baja cierra las sesiones.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
 - `vs010_sesion_abrir` toma al usuario con `FOR SHARE`: abrir una sesión y dar de baja a la vez no deja una sesión viva. Un usuario inexistente y uno de baja dan el mismo error.
 - **Abrir sesión** solo ocurre al completar un registro o una entrada: `vs010_sesion_abrir` es interna de la base y ningún rol la ejecuta.
 - `src/db/sesion.ts` valida, elige cliente y cierra con el rol de la app. Ningún error lleva el token.
@@ -125,7 +125,7 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - **Cookies** `__Host-vigia_sesion` (`SameSite=Lax`) y `__Host-vigia_reto` (`SameSite=Strict`), las dos `HttpOnly` y `Secure`. Solo las arma `src/acceso/cookies.ts`.
 - **Límite de intentos:** 8 operaciones a la vez para registrar y 8 para entrar; sin lugar, 429 «ocupado». No bloquea llaves, usuarios ni direcciones, y no usa la IP. Un fallo anónimo solo deja una línea en el registro; el de una llave o un enlace que existen se cuenta en `intento_acceso`.
 - **Origen:** lo que cambia algo exige `Origin` igual a `VIGIA_ORIGEN`; no se leen `Host` ni `X-Forwarded-*`.
-- **Purga:** después de cada entrada correcta la web pide borrar lo vencido hace más de 30 días (`vs010_cuenta_purgar`); si nadie entra, espera.
+- **Purga:** después de cada entrada correcta la web pide borrar lo vencido hace más de 30 días (`vs010_cuenta_purgar`, hasta 500 filas por tabla en cada llamada); si nadie entra, espera.
 
 ### Configuración
 | Variable | Qué es |
@@ -162,6 +162,7 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - El alta crea el cliente, su llave v1, su primer usuario (sin clave; entra por sesión), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
 - La baja exige exactamente 1 cliente activo y destruir todas las llaves vivas (al menos una): con seguridad por fila, una política que falte da 0 filas sin error.
 - Estos dos comandos imprimen solo ids. En el repo, solo nombres inventados y correos `.example`.
+- **La baja de un cliente no espera sin fin:** si otra transacción tiene su fila, falla a los 2 s con un mensaje claro, no deja nada a medias y se puede repetir.
 
 ### Base de desarrollo
 ```
