@@ -31,6 +31,10 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run cliente:baja -- --cliente <id>` | Baja de un cliente: **destruye su llave; no se deshace** |
 | `npm run cuenta:alta-admin -- --correo <c> [--operador <c>]` | Crea un administrador de IDC o asciende a un usuario activo (ver «Comandos de cuenta») |
 | `npm run cuenta:acceso -- --correo <c> --operador <c>` | Crea el enlace para que esa persona registre su equipo |
+| `npm run cuenta:llaves -- --correo <c> --operador <c>` | Lista las llaves de una cuenta (solo lee) |
+| `npm run cuenta:revocar-llaves -- --correo <c> --operador <c> (--llave <id> \| --todas)` | Revoca una llave o todas (ver «Comandos de cuenta») |
+| `npm run cuenta:baja -- --correo <c> --operador <c>` | Da de baja una cuenta: **no tiene vuelta atrás** |
+| `npm run cuenta:purgar -- --operador <c>` | Borra en tandas los datos vencidos de la entrada |
 | `npm run db:generate` | Genera el cliente de Prisma; va antes de `typecheck` y de la integración |
 | `npm run test:integracion` | **Borra y recrea** la base de pruebas, la prepara como `db:preparar` y corre `tests/integracion/`. No cambia las claves de los roles. Compila la web, así que escribe `.next`. Exige host local y una base `vigia…_test`; lee `DATABASE_URL_TEST` (por omisión, la del compose) |
 | `npm run test:candados` | Candado de datos reales, su prueba por mutación y la prueba de `si-hay-prisma.sh` |
@@ -86,7 +90,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 ### Auditoría y entrada del administrador de IDC
 - `auditoria` es **de solo inserción**: la app y el agente no tienen `UPDATE`, `DELETE` ni `TRUNCATE`, y dos disparadores por sentencia los rechazan también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
 - La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada, y cada rol tiene las suyas (políticas de alta): la app, `CAMBIO_PARAMETRO`; el agente, `LECTURA_EJECUTADA`; `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` las escriben el migrador y `vs010_sesion_fijar_cliente()`. Una nueva va por migración, con su rol. Todavía ningún código escribe `CAMBIO_PARAMETRO` ni `LECTURA_EJECUTADA`. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
-- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
+- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `ENLACE_CERRADO_POR_ADMIN`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `PURGA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
 - La app firma solo con el usuario activo (`app.usuario_id`; sin fijarlo no puede escribir) y el agente, sin actor. El usuario lo dice la app: el mismo límite que `app.cliente_id`.
 - **ENTRADA_ADMIN** lo deja `vs010_sesion_fijar_cliente()` **cada vez que un administrador de IDC elige un cliente**, sea o no miembro, en la misma transacción que la rotación de la huella: si se deshace una, se deshace la otra. Ya no hay un camino aparte (`vs010_entrar_cliente()` y `entrarCliente` se retiran).
 
@@ -99,7 +103,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 - `conSesion` rechaza también la inactiva: cualquier sesión que no esté viva responde igual.
 - **Elegir o cambiar cliente** (`vs010_sesion_fijar_cliente`) rota la huella en la misma fila: el token anterior deja de valer, el nuevo se devuelve una vez y `vence_en` no se mueve (la vida no se reinicia). Exige sesión viva, huella nueva distinta, cliente activo y que quien elige sea miembro o administrador de IDC. Falla con `false`, sin decir cuál de las condiciones falló. Toma el cliente con `FOR SHARE`: elegirlo y darlo de baja se ordenan, y no queda una entrada después de su baja. Cerrar y elegir dan error si no cambian exactamente una fila.
 - `vs010_sesion_cerrar` cierra y audita `SESION_CERRADA` una sola vez; repetir da `false`.
-- **La baja cierra las sesiones.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos, y conserva sus llaves, que son de la misma persona. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
+- **La baja cierra sesiones, enlaces y llaves.** Cuando un usuario pasa a `baja`, el disparador `usuario_baja_cierra` cierra toda sesión suya sin cerrar ni vencida (también la inactiva) y audita `SESIONES_CERRADAS_POR_BAJA`. Venga de donde venga el cambio. Al reactivar al usuario, las sesiones cerradas no reviven. La baja cierra también sus enlaces y revoca sus llaves; ascender a un usuario a administrador cierra sus sesiones y sus enlaces abiertos y revoca sus llaves: quien asciende registra su equipo otra vez con un enlace nuevo de `cuenta:acceso`. La migración 0015 cierra las sesiones abiertas antes de ella. **Solo se hace en READ COMMITTED:** en otro nivel la base la rechaza, porque podría no ver una sesión recién abierta.
 - `vs010_sesion_abrir` toma al usuario con `FOR SHARE`: abrir una sesión y dar de baja a la vez no deja una sesión viva. Un usuario inexistente y uno de baja dan el mismo error.
 - **Abrir sesión** solo ocurre al completar un registro o una entrada: `vs010_sesion_abrir` es interna de la base y ningún rol la ejecuta.
 - `src/db/sesion.ts` valida, elige cliente y cierra con el rol de la app. Ningún error lleva el token.
@@ -152,9 +156,20 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 ### Comandos de cuenta
 - Como `cliente:alta` y `cliente:baja`, se conectan como `vs010_migrador`, en una sola transacción.
 - `--operador` es el correo de un administrador de IDC activo y queda como actor en la auditoría. **Es declarado, no demostrado.** Solo se omite en `cuenta:alta-admin` cuando no hay ningún administrador activo; dos primeros a la vez no pasan, porque los comandos toman la tabla de administradores.
-- `cuenta:alta-admin` crea el usuario o asciende a uno activo (al ascender, la base cierra sus sesiones); a uno de baja no lo asciende. Imprime solo el id.
+- `cuenta:alta-admin` crea el usuario o asciende a uno activo. Al ascender, la base cierra sus sesiones y sus enlaces abiertos y **revoca sus llaves**; el comando imprime cuántas revocó y recuerda que falta el enlace nuevo de `cuenta:acceso`. Quien ya era administrador no cambia: conserva sus llaves y no se dispara nada. A uno de baja no lo asciende. Imprime el id y el aviso.
 - `cuenta:acceso` exige `VIGIA_RP_ID` y `VIGIA_ORIGEN` antes de tocar la base. Imprime `<origen>/primera-vez#<código>` una sola vez, solo después de confirmar la transacción, y cuándo vence. Los mensajes de error no dicen si un correo existe.
 - Si el comando falla sin decir por qué, no imprime enlace; repetirlo crea otro y cierra el anterior.
+- `cuenta:llaves` solo lee: una fila por llave con `id`, `equipo`, `creada`, `ultimoUso`, `sincronizable` y `revocada`. No muestra la credencial, la clave pública, el identificador de la persona en su equipo ni el correo. Lista vacía solo si la cuenta existe y no tiene llaves; un correo desconocido es un error (código 1).
+- `cuenta:revocar-llaves` revoca una llave (`--llave <id>`, el id de `cuenta:llaves`) o todas (`--todas`). Imprime `{llaves, enlaces, sesiones}`: cierra también las sesiones de esas llaves y los enlaces vivos (si hay uno recién creado, lo cierra). Con `--llave` ajena o inexistente falla sin cambiar nada. `--todas` es obligatorio para revocar todo: olvidar `--llave` no deja a nadie sin acceso por accidente. Al repetirlo imprime ceros y no agrega líneas de auditoría. Revocar a uno mismo está permitido (equipo perdido): sigue siendo administrador y recupera el acceso con `cuenta:acceso` sobre su propio correo.
+- **Celular perdido:** revocar la llave en Vigía (`cuenta:revocar-llaves`). Quitarle el celular a la persona, o borrarlo, no basta: la llave puede estar sincronizada en otros equipos de la misma cuenta. La columna `sincronizable` de `cuenta:llaves` lo indica.
+- `cuenta:baja` pasa la cuenta a `baja`: cierra sus sesiones, enlaces y llaves. **No tiene vuelta atrás y su correo no se vuelve a usar** (`cuenta:alta-admin`, `cliente:alta` y `cuenta:acceso` lo rechazan). Nadie se da de baja a sí mismo: lo hace otro administrador activo. Imprime `{usuarioId}` y el aviso. Al repetirla: «No hay una cuenta activa con ese correo», código 1, sin cambios.
+- `cuenta:purgar` borra en tandas de 500 filas por tabla hasta que una tanda no borra nada (tope de 200 tandas). Imprime `{borradas, quedan}` y deja una línea `PURGA` por cada tanda que borró. Si falla a mitad, dice cuántas filas borró y se detuvo: se repite. Con nada que borrar imprime `borradas: 0` y no agrega líneas.
+- El operador (`--operador`) se declara, no se demuestra, en todos los comandos de cuenta.
+
+## Comando ocupado
+Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre las cuentas», otra operación tenía tomado lo que necesitaba:
+1. Repita el comando en unos segundos.
+2. Si sigue igual, detenga la web, repita el comando y vuelva a arrancarla.
 
 ## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**. El que manda se valida; si no vale, hay error, no se pasa al siguiente.
@@ -206,7 +221,7 @@ npm run db:preparar
 - **Pooler:** un pooler entre la app y la base puede hacer fallar la comprobación de `session_user`, y entonces el proceso no arranca. No está probado.
 - **Quien tenga la conexión de `vs010_ingreso` puede frenar la baja de un usuario** dejando abierta una transacción que abrió una sesión suya: la fila del usuario queda retenida hasta que la transacción termina.
 - **SIGTERM durante el arranque del agente:** si llega mientras comprueba la base, el proceso muere por la señal, no con código 0.
-- **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es. Mientras tanto, antes de ascender a alguien a administrador se confirma con esa persona qué equipos tiene registrados.
+- **Quitar una llave es `cuenta:revocar-llaves`.** Hacerlo a mano en la base no es un camino soportado. Si la llave se sincroniza entre equipos, revocarla en Vigía es lo que corta el acceso (ver «Comandos de cuenta»).
 - **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
 - **Una inundación desde la red puede dar «ocupado»** mientras dura; frenarla le toca al proxy o a la red.
 - **Dos «Vigía Social» en un equipo:** si un enlace vence o se reemplaza sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
@@ -216,7 +231,7 @@ npm run db:preparar
 - **El tiempo de respuesta de la entrada no es constante.**
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
-- **No se despliega sin el PR 1c.**
+- **Despliegue:** los comandos de cuenta de llaves, baja y purga requieren la migración 0021; no se despliegan sin ella.
 
 ## Guardianes del CI
 | Check | Workflow | Cubre |
@@ -241,9 +256,10 @@ npm run db:preparar
 
 ## Pendientes conocidos (PR 1c y PR 3)
 - **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
-- Actor operador en `cliente:alta` y `cliente:baja`: su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
+- **Reactivar una cuenta de baja:** no existe, y tiene que existir antes del primer cliente externo. Quien la haga debe resolver que la persona conserva su fila en `administrador_idc`: si era administradora, vuelve a serlo.
+- **`cliente:alta` y `cliente:baja` siguen sin `--operador`:** su auditoría no dice qué persona corrió el comando. Los comandos `cuenta:*` sí lo piden.
 - Fuerza mínima de las claves de rol fuera de desarrollo: solo se exige que existan, sean ASCII y no sean la omisión.
-- No hay comando para dar de baja un usuario ni para revocar sus llaves: llegan en el PR 1c. Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.
+- Tampoco se puede retirar una relación: no hay comando ni política que deje a `vs010_migrador` borrarla.
 
 ## Prohibido
 - Datos reales, nombres de clientes, cuentas de redes, secretos, negocio o legal: **este repo es público**. Pruebas y ejemplos, solo con datos inventados (`@cuenta_ejemplo`, dominios `.example`).
@@ -254,6 +270,7 @@ npm run db:preparar
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.14 · 2026-12-31 · Desarrollo Vigía · PR 1c (E1-PR1c), T7: comandos de cuenta de llaves, baja y purga; ascenso revoca llaves; «Comando ocupado»; pendientes al día
 > v0.12 · 2026-12-31 · Desarrollo Vigía · PR 1a (E1-PR1a): `usuario` sin clave y correo ASCII; `vs010_ingreso` y sus plazos; sesión por huella con topes en la base; camino único con `conSesion`; rol y base al arrancar; retirada de `vs010_entrar_cliente`
 > v0.11 · 2026-12-30 · Desarrollo Vigía · PR 3a, tareas 1 y 2: rol en lista cerrada; forma de nombre, correo y rol en la base; el cliente activo exige cliente y usuario activos con relación
 > v0.10 · 2026-12-30 · Desarrollo Vigía · PR 2: la entrada es solo del usuario activo; nombre, rol y correo sin controles de dirección; el autor es del cliente o administrador; límites anotados
