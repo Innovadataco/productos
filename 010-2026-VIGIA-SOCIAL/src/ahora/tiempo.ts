@@ -53,8 +53,12 @@ export function etiquetaDe(en: Date, ahora: Date, zona: string): string {
   return dias > 0 ? fechaCorta(en, zona) : `${fechaCorta(en, zona)}, ${hhmm}`;
 }
 
-export function hastaLas(en: Date, ahora: Date, zona: string): string {
-  const base = `Hasta ${conArticulo(horaDeReloj(relojDe(en, zona)))}`;
+export const hastaLas = (en: Date, ahora: Date, zona: string): string => `Hasta ${conDia(en, ahora, zona)}`;
+export const desdeLas = (en: Date, ahora: Date, zona: string): string => `Desde ${conDia(en, ahora, zona)}`;
+
+/** «las 14:06», «las 23:50 de ayer», «las 9:10 del 12 de enero». */
+function conDia(en: Date, ahora: Date, zona: string): string {
+  const base = `${conArticulo(horaDeReloj(relojDe(en, zona)))}`;
   const dias = diasDesde(en, ahora, zona);
   if (dias === 0) return base;
   return dias === -1 ? `${base} de ayer` : `${base} del ${fechaCorta(en, zona)}`;

@@ -37,10 +37,10 @@ export async function ponerFuente(
 const AUTORIZACION_X = "00000000-0000-4000-8000-0000000000a1";
 const CON_PERMISO = `'${SOBRE}'::jsonb, 1, ARRAY['tweet.read','users.read','offline.access'], now() + interval '1 hour', now()`;
 
-/** Una lectura de menciones a medias, con esas ya recibidas. */
+/** Una lectura de menciones en curso, con esas ya recibidas. */
 export const ponerRecorrido = (db: PrismaClient, cliente: string, iniciadoEn: Date, recibidas: number) => db.$executeRaw`
   UPDATE lectura_fuente SET iniciado_en = ${iniciadoEn.toISOString()}::text::timestamptz, recibidas = ${recibidas}::int,
-    por_pagina = 20, desde_fecha = ${iniciadoEn.toISOString()}::text::timestamptz
+    por_pagina = 50, desde_fecha = ${iniciadoEn.toISOString()}::text::timestamptz, cursor = 'cursor-inventado'
   WHERE cliente_id = ${cliente}::text::uuid AND fuente = 'menciones'`;
 
 /** La autorización confirmada de esa cuenta, en lugar de la que hubiera. Sin los pasos: los disparadores no corren. */
@@ -73,13 +73,13 @@ export async function dejarListo(db: PrismaClient, cliente: string): Promise<voi
 
 let siguiente = 1;
 
-async function sembrarPublicacion(db: PrismaClient, cliente: string, m: Pick<Mencion, "en" | "autor">): Promise<string> {
+async function sembrarPublicacion(db: PrismaClient, cliente: string, m: Pick<Mencion, "en" | "autor" | "guardada">): Promise<string> {
   const id = randomUUID();
   const creada = m.en.toISOString();
   await db.$executeRaw`
     INSERT INTO publicacion (id, cliente_id, x_id, origen, autor_x_id, tipo, creada_en, leida_en, vence_en, texto_sobre, llave_version)
     VALUES (${id}::text::uuid, ${cliente}::text::uuid, ${String(siguiente++)}, 'mencion', ${m.autor}, 'original',
-      ${creada}::text::timestamptz, ${creada}::text::timestamptz, ${creada}::text::timestamptz + interval '72 hours',
+      ${creada}::text::timestamptz, ${(m.guardada ?? m.en).toISOString()}::text::timestamptz, ${creada}::text::timestamptz + interval '72 hours',
       ${SOBRE}::text::jsonb, 1)`;
   return id;
 }

@@ -40,6 +40,8 @@ export interface Conteo {
   readonly temas: readonly ConteoDeTema[];
   readonly graves: { readonly total: number; readonly deAyer: number };
   readonly gravesRecientes: readonly { readonly en: number; readonly tema: string }[];
+  /** Milisegundos: cuándo se guardó por última vez alguna de las creadas desde `trasLectura`. */
+  readonly guardadaEn: number | null;
   readonly pendientes: {
     readonly sinAnalizar: number;
     /** Milisegundos. */
@@ -54,6 +56,8 @@ export interface QueContar {
   readonly ahora: Date;
   readonly periodos: readonly Periodo[];
   readonly temas: readonly string[];
+  /** Desde cuándo una mención es posterior a la última lectura terminada; `null` si no hay ninguna. */
+  readonly trasLectura: Date | null;
   readonly medianoche: Date;
   /** Desde cuándo se nombran las de gravedad alta: la medianoche o el inicio de la ventana, lo que sea antes. */
   readonly gravesDesde: Date;
@@ -124,6 +128,9 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
           SELECT * FROM grave ORDER BY CASE WHEN autor IS NULL THEN creada_en + interval '1 hour' ELSE creada_en END DESC, tema
           LIMIT ${GRAVES_RECIENTES}::int) g
         WHERE autor IS NOT NULL ORDER BY creada_en DESC, tema) x) AS "gravesRecientes",
+      (SELECT floor(extract(epoch FROM max(leida_en)) * 1000)::float8 FROM publicacion
+        WHERE origen = 'mencion' AND creada_en >= ${q.trasLectura && texto(q.trasLectura)}::text::timestamptz
+          AND creada_en < ${texto(ultimo)}::text::timestamptz) AS "guardadaEn",
       jsonb_build_object(
         'sinAnalizar', (SELECT count(*) FROM falta),
         'masViejaEn', (SELECT floor(extract(epoch FROM min(creada_en)) * 1000)::bigint FROM falta),

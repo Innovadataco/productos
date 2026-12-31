@@ -6,7 +6,7 @@ import type { LecturaAhora, NivelAhora } from "@/pantallas/contrato/ahora";
 import { fraseDeGravedad } from "./frase-gravedad";
 import type { Conteos, Resumen } from "./resumen";
 import * as t from "./textos";
-import { diasDesde, hastaLas } from "./tiempo";
+import { desdeLas, diasDesde, hastaLas } from "./tiempo";
 import { lecturaVigente } from "./vigencia";
 
 /** Lo guardado después de la última lectura terminada no se fecha con ella: se dice que falta. `null` si no hay. */
@@ -19,13 +19,14 @@ function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
   const { autoresEnContra: a, autoresEnContraOPendientes: completo, temas } = r.ventana;
   // Sin todas las cuentas, la mayoría podría ser de otro tema.
   const tema = completo === null ? null : t.temaDominante(temas, a);
-  const cifra = `${completo === null ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
+  const ultima = "ultima" in lectura && lectura.ultima ? new Date(lectura.ultima.iso) : null;
+  const parte = lectura.tipo !== "al_dia" && ultima !== null && soloUnaParte(r, ultima) !== null;
+  const cifra = `${completo === null || parte ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
   // Se nombra con más de la mitad de las cuentas, no con todas.
   const colaDeTema = tema ? `, la mayoría ${t.porTema(tema)}` : "";
   if (lectura.tipo !== "al_dia") {
-    const ultima = "ultima" in lectura && lectura.ultima ? new Date(lectura.ultima.iso) : null;
-    const parte = ultima && soloUnaParte(r, ultima);
-    if (parte) return `${hastaLas(ultima, r.ahora, r.zona)} ${parte}. ${t.conMayuscula(`${cifra}${colaDeTema}`)}.`;
+    // Aquí va primero la alerta (contrato, §4).
+    if (parte) return `${t.conMayuscula(`${cifra}${colaDeTema}`)}. ${desdeLas(ultima, r.ahora, r.zona)} tengo solo una parte.`;
     const desde = ultima ? `${hastaLas(ultima, r.ahora, r.zona)} ${t.iban(a)} ` : "";
     return t.conMayuscula(`${desde}${cifra}${colaDeTema}.`);
   }
@@ -34,7 +35,7 @@ function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
 }
 
 /** Pasada la medianoche, las críticas de anoche se dicen mientras sigan en la ventana. */
-function terminadaAyer({ ventana: v, ventanaMin, hoy }: Resumen): string {
+function terminadaAyer({ ventana: v, ventanaMin, hoy, parcialEn }: Resumen): string {
   if (hoy.menciones > 0) {
     const detalle = (c: Conteos) => `${t.menciones(c.menciones)}, ${c.analizadas === 0 ? t.sinAnalisis(c) : t.enContraDe(c)}.`;
     return v.menciones > hoy.menciones && v.enContra > 0
@@ -42,7 +43,13 @@ function terminadaAyer({ ventana: v, ventanaMin, hoy }: Resumen): string {
       : `${t.DE_HOY_UNA_PARTE}: ${detalle(hoy)}`;
   }
   if (v.enContra === 0) return t.NADA_DE_HOY;
-  return t.nadaDeHoyPero(`${t.iban(v.menciones)} ${t.menciones(v.menciones)} ${t.enLaVentana(ventanaMin)}, ${t.enContraDe(v)}`);
+  const donde = t.enLaVentana(ventanaMin);
+  const cuantas = t.menciones(v.menciones);
+  return t.nadaDeHoyPero(
+    parcialEn
+      ? `${t.DESPUES_UNA_PARTE}. ${t.conMayuscula(donde)}, ${cuantas}, ${t.enContraDe(v)}`
+      : `${t.iban(v.menciones)} ${cuantas} ${donde}, ${t.enContraDe(v)}`,
+  );
 }
 
 function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "al_dia" }>): string {

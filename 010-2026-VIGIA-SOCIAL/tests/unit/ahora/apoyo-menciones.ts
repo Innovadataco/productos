@@ -8,6 +8,8 @@ export interface Cliente {
   readonly ventanaMin?: number;
   readonly configurado?: boolean;
   readonly zona?: string;
+  /** El inicio de la última lectura terminada. */
+  readonly ultima?: Date;
 }
 
 export interface Mencion {
@@ -19,6 +21,8 @@ export interface Mencion {
   readonly alta: boolean;
   /** Su publicación ya no está: no se sabe de qué cuenta era. */
   readonly borrada?: boolean;
+  /** Cuándo se guardó; si no se dice, cuando se escribió. */
+  readonly guardada?: Date;
 }
 
 const MINUTO_MS = 60_000;
@@ -43,7 +47,7 @@ const contar = (de: readonly Mencion[]): Conteos & Autores => ({
 const porTemaDe = (de: readonly Mencion[], nombre: string) => de.filter((m) => critica(m) && m.tema === nombre);
 
 export function resumenDe(menciones: readonly Mencion[], ahora: Date, cliente: Cliente = {}): Resumen {
-  const { ventanaMin = 60, configurado = true, zona = ZONA } = cliente;
+  const { ventanaMin = 60, configurado = true, zona = ZONA, ultima = ahora } = cliente;
   const entre = (desde: number, hasta: number) => menciones.filter((m) => m.en.getTime() > desde && m.en.getTime() <= hasta);
   const t = ahora.getTime();
   const largo = ventanaMin * MINUTO_MS;
@@ -56,6 +60,9 @@ export function resumenDe(menciones: readonly Mencion[], ahora: Date, cliente: C
     .toSorted((a, b) => b.en.getTime() - a.en.getTime());
   const pendientes = menciones.filter((m) => m.estado === "pendiente");
   const temas = [AGUA, PUENTE];
+  const minuto = (en: Date) => Math.floor(en.getTime() / MINUTO_MS);
+  const posteriores = menciones.filter((m) => !m.borrada && m.en <= ahora && minuto(m.en) > minuto(ultima));
+  const [parcialEn = null] = posteriores.map((m) => m.guardada ?? m.en).toSorted((a, b) => b.getTime() - a.getTime());
   return {
     ahora,
     zona,
@@ -66,8 +73,8 @@ export function resumenDe(menciones: readonly Mencion[], ahora: Date, cliente: C
         autores: autoresDe(porTemaDe(ventana, nombre).filter((m) => !m.borrada)),
       })) },
     anterior: contar(entre(t - 2 * largo, t - largo)),
-    hoy: { ...contar(hoy), completo: true },
-    parcialEn: null,
+    hoy: { ...contar(hoy), completo: ultima >= medianoche && parcialEn === null },
+    parcialEn,
     temas: temas.map((nombre) => {
       const suyas = porTemaDe(hoy, nombre);
       return { nombre, enContra: suyas.length, enContraGravedadAlta: cuantas(suyas, (m) => m.alta), autores: todosDe(suyas) };
