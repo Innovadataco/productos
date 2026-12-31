@@ -310,7 +310,7 @@ La autorización de cada cliente está en `src/conexion-x/`. **Todavía nada la 
 
 **Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es un comando.
 
-**Renovación:** la fila cuenta los envíos que pudieron llegar a X; nunca hay un tercero. Se corta por un reintento sin resolver, o por 8 rechazos seguidos **y** el acceso vencido hace más de 24 h. Estar parada no corta. Un envío que no se pudo armar no gasta el reintento. Aparte, X la cierra de inmediato si contesta `invalid_grant` al primer envío (en el reintento, se corta), o en cualquiera de los dos si los permisos que declara no son los de lectura o la renovación llega incompleta: ahí se borra el sobre y no hay 7 días de reintentos de retiro.
+**Renovación:** la fila cuenta los envíos que pudieron llegar a X; nunca hay un tercero. Se corta por un reintento sin resolver, o por 8 rechazos seguidos **y** el acceso vencido hace más de 24 h. Estar parada no corta. Un envío que no se pudo armar no gasta el reintento. Aparte, X la cierra de inmediato si contesta `invalid_grant` al primer envío (en el reintento, se corta), o en cualquiera de los dos si los permisos que declara no son los de lectura o la renovación llega incompleta (también si un token pasa de 4.096 bytes): ahí se borra el sobre y no hay 7 días de reintentos de retiro.
 
 **La pieza de permiso** (`crearPiezaPermiso(d)`) responde `null` pasado su plazo (1 min) o si la señal se corta durante la espera, pero la renovación sigue: quien la usa llama a `reposo()` antes de desconectar o salir. Si la señal ya venía cortada al llamar, no renueva: `obtener` entrega el acceso vivo que haya, y `renovar` solo si ya es otro que el rechazado.
 
@@ -344,6 +344,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Un fallo de certificado o de TLS cuenta como enviado aunque nada llegara a X.
 - Un secreto de la app mal puesto suma rechazos: con 8 y el acceso vencido hace más de 24 h, se cortan todas las conexiones que se estén leyendo. Una renovación que ya tenía un envío incierto se corta en el primer rechazo, sin esperar los 8.
 - Con la web comprometida se puede fijar una cuenta sin confirmación, porque puede insertar en `x_cuenta`.
+- Con la web comprometida se pueden crear muchas conexiones por retirar, porque el tope por hora vive en la aplicación, y poner desde el inicio un plazo lejano que bloquea una conexión nueva.
 - Tras 8 rechazos seguidos y más de 24 h sin leer, el barrido corta sin un último intento.
 - Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
 - Los cortes del agente no se auditan hasta el cierre: la fila guarda motivo y hora, y queda el aviso en el registro.
