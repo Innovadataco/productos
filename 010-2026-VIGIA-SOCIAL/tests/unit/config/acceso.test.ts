@@ -1,6 +1,7 @@
 /** §2.1: sin variables no hay omisión; una presente que no sirve lanza, nombrando la variable y no su valor. */
 import { describe, expect, test } from "vitest";
 import { leerConfiguracionDeAcceso } from "@/config/acceso";
+import { ErrorMostrable } from "@/errores";
 
 const leer = (VIGIA_RP_ID?: string, VIGIA_ORIGEN?: string) =>
   leerConfiguracionDeAcceso({ VIGIA_RP_ID, VIGIA_ORIGEN });
@@ -112,5 +113,16 @@ describe("valores que no sirven", () => {
     expect(mensaje(() => leer("vigia.example", "no es://secreto"))).not.toContain("secreto");
     expect(mensaje(() => leer("Secreto.example", undefined))).not.toMatch(/secreto/i);
     expect(mensaje(() => leer("secreto.example", "https://vigia.example"))).not.toContain("secreto");
+  });
+});
+
+describe("el error de una variable que no sirve", () => {
+  // Solo los mensajes propios se muestran al no arrancar y en los comandos: uno cualquiera perdería el nombre.
+  test.each([
+    { VIGIA_RP_ID: "Mayusculas.Example" },
+    { VIGIA_ORIGEN: "vigia.example" },
+    { VIGIA_RP_ID: "otro.example", VIGIA_ORIGEN: "https://vigia.example" },
+  ])("es mostrable: %j", (env) => {
+    expect(() => leerConfiguracionDeAcceso(env)).toThrow(ErrorMostrable);
   });
 });

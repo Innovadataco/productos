@@ -2,6 +2,8 @@
  * Configuración de las llaves de acceso (§2.1): VIGIA_RP_ID y VIGIA_ORIGEN. No hay omisión en ningún entorno. Si falta,
  * se dice cuál; si está y no sirve, lanza nombrando la variable y nunca su valor. La usan la web y los comandos.
  */
+import { ErrorMostrable } from "@/errores";
+
 type Variable = "VIGIA_RP_ID" | "VIGIA_ORIGEN";
 
 export type ConfiguracionDeAcceso =
@@ -28,14 +30,14 @@ function leerHost(origen: string): string {
   const url = URL.canParse(origen) ? new URL(origen) : null;
   const seguro = url?.protocol === "https:" || (url?.protocol === "http:" && url.hostname === HOST_LOCAL);
   if (url && url.origin === origen && seguro && esDominio(url.hostname)) return url.hostname;
-  throw new Error(
+  throw new ErrorMostrable(
     "VIGIA_ORIGEN inválido: debe ser un origen https (o http solo en localhost), con nombre de dominio y sin barra final",
   );
 }
 
 function exigirRpId(rpId: string): void {
   if (esDominio(rpId) && (rpId.includes(".") || rpId === HOST_LOCAL)) return;
-  throw new Error("VIGIA_RP_ID inválido: debe ser un dominio en minúsculas, sin puerto ni punto final, o localhost");
+  throw new ErrorMostrable("VIGIA_RP_ID inválido: debe ser un dominio en minúsculas, sin puerto ni punto final, o localhost");
 }
 
 /** Lanza si un valor presente no sirve, aunque falte el otro. */
@@ -50,7 +52,7 @@ export function leerConfiguracionDeAcceso(env: Record<string, string | undefined
     return Object.freeze({ estado: "falta", variables: Object.freeze(variables) });
   }
   if (host !== rpId && !host.endsWith(`.${rpId}`)) {
-    throw new Error("VIGIA_RP_ID no corresponde a VIGIA_ORIGEN: debe ser su host o un dominio que lo contenga");
+    throw new ErrorMostrable("VIGIA_RP_ID no corresponde a VIGIA_ORIGEN: debe ser su host o un dominio que lo contenga");
   }
   return Object.freeze({ estado: "lista", rpId, origen });
 }

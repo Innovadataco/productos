@@ -5,7 +5,6 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { abrirSesion } from "@/db/abrir-sesion";
 import type { Transaccion } from "@/db/con-cliente";
 import { conSesion, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
 import { cerrarSesion, elegirCliente, EleccionRechazada, validarSesion } from "@/db/sesion";
@@ -22,6 +21,12 @@ const USUARIO = uuidDe("f");
 const ADMIN = uuidDe("8");
 const DURACION = { vidaMin: 60, inactividadMin: 10 };
 const MS_POR_MINUTO = 60_000;
+
+// PENDIENTE (E1-PR1b §10): `db/abrir-sesion` ya no existe. Estas pruebas tienen que abrir la sesión como migrador o por el
+// registro. Esto solo mantiene el chequeo de tipos; quien las llame falla.
+const abrirSesion = async (..._: unknown[]): Promise<{ token: string; venceEn: Date }> => {
+  throw new Error("pendiente: abrir la sesión sin db/abrir-sesion");
+};
 
 let arranque: PrismaClient;
 let migrador: PrismaClient;
