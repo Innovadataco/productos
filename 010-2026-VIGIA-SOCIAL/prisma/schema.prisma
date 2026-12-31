@@ -36,6 +36,10 @@ model Cliente {
   xIntentos          XIntento[]
   xAutorizaciones    XAutorizacion[]
 
+  analisis        AnalisisMencion[]
+  totalesAnalisis AnalisisTotalDia[]
+  persona         PersonaVigilada?
+
   @@map("cliente")
 }
 
@@ -56,6 +60,7 @@ model Usuario {
   enlaces       EnlaceAcceso[]
   xIntentos       XIntento[]
   xAutorizaciones XAutorizacion[]
+  personas      PersonaVigilada[]
 
   @@map("usuario")
 }
@@ -493,4 +498,68 @@ model XAutorizacion {
 
   @@unique([clienteId, orden], map: "x_autorizacion_orden_unico")
   @@map("x_autorizacion")
+}
+
+/// La cola de análisis: cada fila es el trabajo y su resultado. `publicacionId` no lleva llave foránea.
+model AnalisisMencion {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId            String    @map("cliente_id") @db.Uuid
+  publicacionId        String?   @map("publicacion_id") @db.Uuid
+  creadaEn             DateTime  @map("creada_en") @db.Timestamptz(6)
+  leidaEn              DateTime? @map("leida_en") @db.Timestamptz(6)
+  venceEn              DateTime? @map("vence_en") @db.Timestamptz(6)
+  estado               String    @default("pendiente")
+  fallosPropios        Int       @default(0) @map("fallos_propios") @db.SmallInt
+  ultimoIntentoEn      DateTime? @map("ultimo_intento_en") @db.Timestamptz(6)
+  proximoEn            DateTime? @map("proximo_en") @db.Timestamptz(6)
+  turnoId              String?   @map("turno_id") @db.Uuid
+  turnoVenceEn         DateTime? @map("turno_vence_en") @db.Timestamptz(6)
+  motivo               String?
+  postura              String?
+  tema                 String?
+  gravedad             String?
+  contexto             String?
+  modelo               String?
+  versionInstrucciones String?   @map("version_instrucciones")
+  duracionMs           Int?      @map("duracion_ms")
+  cerradaEn            DateTime? @map("cerrada_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([clienteId, publicacionId], map: "analisis_mencion_publicacion_unica")
+  @@index([clienteId, creadaEn], map: "analisis_mencion_creada_idx")
+  @@map("analisis_mencion")
+}
+
+/// Lo que queda del análisis después de la retención: cuántas por día.
+model AnalisisTotalDia {
+  clienteId String   @map("cliente_id") @db.Uuid
+  dia       DateTime @db.Date
+  estado    String
+  postura   String
+  tema      String
+  gravedad  String
+  cantidad  BigInt
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([clienteId, dia, estado, postura, tema, gravedad])
+  @@map("analisis_total_dia")
+}
+
+/// Nombres y cuentas de la persona vigilada, cifrados; valen solo para esa cuenta de X.
+model PersonaVigilada {
+  id           String   @id @db.Uuid
+  clienteId    String   @unique(map: "persona_vigilada_una_por_cliente") @map("cliente_id") @db.Uuid
+  cuentaXId    String   @map("cuenta_x_id")
+  version      Int
+  sobre        Json
+  llaveVersion Int      @map("llave_version")
+  autorId      String   @map("autor_id") @db.Uuid
+  creadaEn     DateTime @default(dbgenerated("transaction_timestamp()")) @map("creada_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  autor   Usuario @relation(fields: [autorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("persona_vigilada")
 }

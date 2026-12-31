@@ -9,6 +9,9 @@ import { describe, expect, test } from "vitest";
 import {
   AUTORIZADOS_A_FIJAR_VARIABLES,
   AUTORIZADOS_DE_INGRESO,
+  AUTORIZADOS_DE_MIRAR_SESION,
+  AUTORIZADOS_DE_NOMBRAR_SESION_MIRAR,
+  AUTORIZADOS_DE_SIN_RENOVAR,
   AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO,
   AUTORIZADOS_DE_NOMBRAR_LA_PURGA,
   AUTORIZADOS_DE_CON_CLIENTE,
@@ -287,6 +290,104 @@ test("las listas de autorizados son las acordadas", () => {
   expect(AUTORIZADOS_DE_INGRESO).toEqual(["src/acceso/registro.ts", "src/acceso/entrada.ts", "src/acceso/fallos.ts"]);
   expect(AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO).toEqual(["src/db/ingreso.ts"]);
   expect(AUTORIZADOS_DE_NOMBRAR_LA_PURGA).toEqual(["src/db/ingreso.ts", "src/comandos/cuenta/purgar.ts"]);
+});
+
+const SIN_RENOVAR = /conSesionSinRenovar solo lo importa/;
+const MIRAR = /mirarSesion solo lo importa/;
+const NOMBRA_MIRAR = /nombra vs010_sesion_mirar/;
+const SOLO_GET = /solo puede exportar GET/;
+const CON_SESION_ENTERO = /módulo completo de db\/con-sesion/;
+const SESION_ENTERO = /módulo completo de db\/sesion/;
+const LA_RUTA = /importa la ruta de «Ahora»/;
+const RUTA_DE_AHORA = "src/app/api/ahora/route.ts";
+const RENUEVA = /la ruta de «Ahora» no puede importar lo que renueva la sesión/;
+
+describe("quién usa la sesión sin renovarla", () => {
+  const importa = 'import { conSesionSinRenovar } from "@/db/con-sesion";';
+
+  test.each<Caso>([
+    ["desde otra ruta", "src/app/api/otra/route.ts", importa, SIN_RENOVAR],
+    ["desde la página", "src/app/page.tsx", importa, SIN_RENOVAR],
+    ["desde una ruta de nombre parecido", "src/app/api/ahora/pregunta/route.ts", importa, SIN_RENOVAR],
+    ["desde un vecino de la ruta", "src/app/api/ahora/apoyo.ts", importa, SIN_RENOVAR],
+    ["con alias y ruta relativa", "src/ahora/leer.ts", 'import { conSesionSinRenovar as abrir } from "../db/con-sesion.js";', SIN_RENOVAR],
+    ["el módulo entero", "src/app/x.ts", 'import * as sesion from "@/db/con-sesion";', CON_SESION_ENTERO],
+    ["con import()", "src/app/x.ts", 'const m = await import("@/db/con-sesion");', CON_SESION_ENTERO],
+    ["reexportado", "src/db/indice.ts", 'export { conSesionSinRenovar } from "./con-sesion";', REEXPORTA],
+    ["reexportado entero", "src/db/indice.ts", 'export * from "./con-sesion";', CON_SESION_ENTERO],
+    ["reexportado por la ruta", RUTA_DE_AHORA, 'export { conSesionSinRenovar as GET } from "@/db/con-sesion";', REEXPORTA],
+    ["la ruta con validarSesion", RUTA_DE_AHORA, 'import { validarSesion } from "@/db/sesion";', RENUEVA],
+    ["la ruta con conSesion", RUTA_DE_AHORA, 'import { conSesion as abrir } from "@/db/con-sesion";', RENUEVA],
+    ["la ruta con el estado de la sesión", RUTA_DE_AHORA, 'import { estadoDeSesion } from "@/acceso/sesion";', RENUEVA],
+    ["la ruta con ese módulo por ruta relativa", RUTA_DE_AHORA, 'import * as s from "../../../acceso/sesion";', RENUEVA],
+    ["la ruta importada desde otra", "src/app/api/otra/route.ts", 'export { GET as POST } from "../ahora/route";', LA_RUTA],
+  ])("ve %s", exigirUnProblema);
+
+  test.each([
+    ["la ruta de «Ahora»", RUTA_DE_AHORA, `${importa}\nexport async function GET() { return new Response(); }`],
+    ["la ruta con los errores de la sesión", RUTA_DE_AHORA, 'import { conSesionSinRenovar, SesionInvalida } from "@/db/con-sesion";'],
+    ["conSesion desde otra ruta", "src/app/api/otra/route.ts", 'import { estadoDeSesion } from "@/acceso/sesion";'],
+    ["su configuración de Next y sus tipos", RUTA_DE_AHORA, `${importa}\nexport const dynamic = "force-dynamic";\nexport const runtime = "nodejs", revalidate = 0;\nexport const maxDuration = 5, fetchCache = "default-no-store", preferredRegion = "auto", dynamicParams = false;\nexport type Carga = string;\nexport interface Otra { a: 1 }\nexport const GET = async () => new Response();`],
+    ["conSesion desde cualquiera", "src/app/x.ts", 'import { conSesion, SesionInvalida } from "@/db/con-sesion";'],
+    ["solo el tipo", "src/app/x.ts", 'import type { ContextoDeSesion } from "@/db/con-sesion";'],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+
+  test.each([
+    "export async function POST() {}",
+    "export function HEAD() {}",
+    "export const PUT = 1;",
+    "export const dynamic = 1, DELETE = 2;",
+    "export const { GET, POST } = manejadores;",
+    "export class Cosa {}",
+    "export default function GET() {}",
+    "export default GET;",
+    "export = GET;",
+    "const a = 1;\nexport { a as PATCH };",
+    'export * from "./otros";',
+    'export * as POST from "./otros";',
+    'export { GET, POST } from "./otros";',
+    "export enum Metodo { A }",
+  ])("la ruta de «Ahora» no exporta otra cosa: %s", (contenido) => {
+    expect(revisar(RUTA_DE_AHORA, contenido)).toEqual([
+      expect.objectContaining({ ruta: RUTA_DE_AHORA, motivo: expect.stringMatching(SOLO_GET) }),
+    ]);
+  });
+});
+
+describe("quién mira la sesión y nombra su función", () => {
+  const importa = 'import { mirarSesion } from "@/db/sesion";';
+
+  test.each<Caso>([
+    ["desde una ruta", RUTA_DE_AHORA, importa, MIRAR],
+    ["desde otro de acceso", "src/acceso/sesion.ts", importa, MIRAR],
+    ["el módulo entero", "src/app/x.ts", 'import * as s from "@/db/sesion";', SESION_ENTERO],
+    ["reexportado por con-sesion", "src/db/con-sesion.ts", 'export { mirarSesion } from "./sesion";', REEXPORTA],
+    ["la función en otro archivo de la base", "src/db/con-sesion.ts", "const s = `SELECT vs010_sesion_mirar(${h})`;", NOMBRA_MIRAR],
+    ["la función en mayúsculas", "src/app/x.ts", 'const s = "VS010_SESION_MIRAR";', NOMBRA_MIRAR],
+  ])("ve %s", exigirUnProblema);
+
+  test("con-sesion no lo vuelve a sacar", () => {
+    const contenido = 'import { mirarSesion } from "./sesion";\nexport { mirarSesion as otra };';
+    expect(revisar("src/db/con-sesion.ts", contenido)).toEqual([
+      { ruta: "src/db/con-sesion.ts", linea: 2, motivo: expect.stringMatching(REEXPORTA) },
+    ]);
+  });
+
+  test.each([
+    ["con-sesion lo importa", "src/db/con-sesion.ts", 'import { mirarSesion, validarSesion } from "./sesion";'],
+    ["db/sesion nombra la función", "src/db/sesion.ts", "await db.$queryRaw`SELECT * FROM public.vs010_sesion_mirar(${h})`;"],
+    ["lo demás de db/sesion", "src/acceso/sesion.ts", 'import { validarSesion, cerrarSesion } from "@/db/sesion";'],
+  ])("admite %s", (_caso, ruta, contenido) => {
+    expect(revisar(ruta, contenido)).toEqual([]);
+  });
+
+  test("las listas son las acordadas", () => {
+    expect(AUTORIZADOS_DE_SIN_RENOVAR).toEqual([RUTA_DE_AHORA]);
+    expect(AUTORIZADOS_DE_MIRAR_SESION).toEqual(["src/db/con-sesion.ts"]);
+    expect(AUTORIZADOS_DE_NOMBRAR_SESION_MIRAR).toEqual(["src/db/sesion.ts"]);
+  });
 });
 
 test("informa la línea de cada problema, en todos los archivos", () => {
