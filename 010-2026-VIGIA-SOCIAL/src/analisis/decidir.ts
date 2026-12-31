@@ -12,7 +12,7 @@ export const MAXIMO_FALLOS_PROPIOS = 3;
 
 export type Etiquetas = Readonly<Pick<Clasificacion, "postura" | "tema" | "gravedad">>;
 export type CodigoDeSondeo = CodigoFallo | MotivoDescarte | "excepcion";
-export type CodigoDeParada = CodigoFallo | "sin_saldo";
+export type CodigoDeParada = CodigoFallo | "sin_saldo" | "contador";
 
 export type Decision =
   | { readonly tipo: "guardar"; readonly etiquetas: Etiquetas }
