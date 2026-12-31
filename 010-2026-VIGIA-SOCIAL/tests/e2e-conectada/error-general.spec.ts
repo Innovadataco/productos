@@ -1,0 +1,53 @@
+/** Las páginas de error en la versión compilada, con la política de contenido puesta: se ven, y el botón funciona. */
+import { expect, type Page } from "@playwright/test";
+import { test } from "./apoyo/navegador";
+
+const TITULO = "Algo falló de mi lado.";
+const SECRETO = "detalle-que-no-debe-verse";
+
+/** La primera carga se cae al dibujar la esfera; la siguiente, no. Con `armazon`, también se cae la página de error. */
+async function romperUnaVez(page: Page, armazon: boolean): Promise<string[]> {
+  const violaciones: string[] = [];
+  await page.exposeFunction("__violacion", (v: string) => void violaciones.push(v));
+  await page.addInitScript(
+    ({ secreto, conArmazon }) => {
+      const w = window as unknown as { __violacion(v: string): void };
+      document.addEventListener("securitypolicyviolation", (e) => w.__violacion(`${e.effectiveDirective} ${e.blockedURI}`));
+      // `window.name` sobrevive a la recarga.
+      if (window.name === "ya-fallo") return;
+      window.name = "ya-fallo";
+      HTMLCanvasElement.prototype.getContext = () => {
+        throw new Error(secreto);
+      };
+      if (!conArmazon) return;
+      const enfocar = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function () {
+        HTMLElement.prototype.focus = enfocar;
+        throw new Error(secreto);
+      };
+    },
+    { secreto: SECRETO, conArmazon: armazon },
+  );
+  return violaciones;
+}
+
+for (const [nombre, armazon] of [["una pantalla", false], ["el armazón", true]] as const) {
+  test(`si se cae ${nombre}, sale la página de error y su botón la recupera`, async ({ page }) => {
+    const violaciones = await romperUnaVez(page, armazon);
+
+    await page.goto("/");
+
+    const titulo = page.getByRole("heading", { name: TITULO });
+    await expect(titulo).toBeVisible();
+    await expect(titulo).toBeFocused();
+    await expect(page.getByRole("main")).toHaveCSS("background-color", "rgb(9, 9, 13)");
+    await expect(page.locator("html")).toHaveAttribute("lang", "es-CO");
+    expect(await page.content()).not.toContain(SECRETO);
+
+    await page.getByRole("button", { name: "Intentar otra vez" }).click();
+
+    await expect(titulo).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeVisible();
+    expect(violaciones).toEqual([]);
+  });
+}

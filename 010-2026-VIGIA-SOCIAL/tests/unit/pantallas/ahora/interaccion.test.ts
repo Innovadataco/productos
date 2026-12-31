@@ -562,3 +562,23 @@ describe("la respuesta dice de cuándo es", () => {
     expect(contenedor.querySelector("[data-respuesta]")!.textContent).toContain(texto);
   });
 });
+
+describe("lo que cambia a cada rato", () => {
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+  const con = (texto: string, nivel: "calma" | "alerta"): EstadoAhora => ({
+    tipo: "listo",
+    datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, texto, nivel } },
+  });
+
+  test("si en la frase solo cambian las cifras no se repite; si cambia el nivel o lo que dice, sí", () => {
+    mostrar(con("Hasta las 16:40 van 12 menciones, 3 en contra.", "calma"));
+    mostrar(con("Hasta las 16:41 van 14 menciones, 3 en contra.", "calma"));
+    expect(region()).toBe("");
+    expect(contenedor.querySelector("[data-dice]")!.textContent).toContain("16:41");
+
+    mostrar(con("Hasta las 16:42 van 15 menciones, 9 en contra.", "alerta"));
+    expect(region()).toBe("En alerta. Hasta las 16:42 van 15 menciones, 9 en contra.");
+    mostrar(con("Subieron las críticas.", "alerta"));
+    expect(region()).toBe("En alerta. Subieron las críticas.");
+  });
+});

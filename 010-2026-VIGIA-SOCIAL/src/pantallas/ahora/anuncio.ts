@@ -8,6 +8,9 @@ const YA_CIERRA = /[.?!\u2026]$/;
 const unir = (partes: readonly (string | null | undefined)[]): string =>
   partes.flatMap((parte) => (parte ? [YA_CIERRA.test(parte) ? parte : `${parte}.`] : [])).join(" ");
 
+/** Las cifras y las horas cambian a cada minuto: por ellas solas no se repite la frase. */
+const sinCifras = (texto: string) => texto.replaceAll(/\d+/g, "#");
+
 /** Por qué falta algo. La hora de la última lectura y las cantidades cambian a cada rato: no se dicen solas. */
 const motivosDe = ({ detalles }: Vista) => detalles.filter(({ motivo }) => motivo).map(({ texto }) => texto);
 
@@ -25,13 +28,13 @@ export function useAnuncio(estado: EstadoAhora, vista: Vista) {
     const { frase } = vista;
     const respuesta = vista.respuesta?.id;
     const contesta = respuesta !== undefined && respuesta !== memoria.respuesta;
-    const nueva = frase !== memoria.frase;
+    const nueva = sinCifras(frase) !== sinCifras(memoria.frase);
     const motivos = motivosDe(vista);
     const motivosNuevos = motivos.filter((motivo) => !memoria.motivos.includes(motivo));
     const siguiente = { estado, pedido: false };
     if (actualizando) {
       setMemoria({ ...memoria, ...siguiente, texto: memoria.pedido ? anunciar(vista) : memoria.texto });
-    } else if (actual === memoria.sabido && !nueva && !contesta) {
+    } else if (sinCifras(actual) === sinCifras(memoria.sabido) && !nueva && !contesta) {
       setMemoria({ ...memoria, ...siguiente, motivos, texto: motivosNuevos.length > 0 ? unir(motivosNuevos) : memoria.texto });
     } else {
       // Con una respuesta ya oída a la vista, lo que hay que decir es el mensaje.
