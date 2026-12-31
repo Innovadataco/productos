@@ -1,4 +1,7 @@
-/** El agente como proceso REAL: señales y código de salida de verdad, sin dobles. */
+/**
+ * El agente como proceso REAL que no puede arrancar: código de salida de verdad, sin dobles. El arranque bueno necesita
+ * la base: está en tests/integracion/arranque.test.ts.
+ */
 import { spawn, type ChildProcess } from "node:child_process";
 import { delimiter, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,21 +29,12 @@ function lanzar(env: Record<string, string>) {
   });
   vivos.push(hijo);
   let salida = "";
-  let errores = "";
   const fin = new Promise<{ codigo: number | null; senal: NodeJS.Signals | null }>((resolver) => {
     hijo.on("close", (codigo, senal) => resolver({ codigo, senal }));
   });
-  const arranco = new Promise<void>((resolver, rechazar) => {
-    hijo.stdout?.on("data", (trozo) => {
-      salida += trozo;
-      if (salida.includes('"agente arrancó"')) resolver();
-    });
-    hijo.on("close", (codigo) => rechazar(new Error(`terminó sin arrancar (código ${codigo}): ${errores}`)));
-  });
-  arranco.catch(() => {});
-  hijo.stderr?.on("data", (trozo) => (errores += trozo));
+  hijo.stdout?.on("data", (trozo) => (salida += trozo));
   const lineas = () => salida.trim().split("\n").map((linea) => JSON.parse(linea) as Record<string, unknown>);
-  return { hijo, fin, arranco, lineas };
+  return { fin, lineas };
 }
 
 describe("proceso agente", () => {
@@ -55,18 +49,6 @@ describe("proceso agente", () => {
   });
 
   test(
-    "arranca, y con SIGTERM se apaga limpio con código 0",
-    async () => {
-      const agente = lanzar({});
-      await agente.arranco;
-      agente.hijo.kill("SIGTERM");
-      expect(await agente.fin).toEqual({ codigo: 0, senal: null });
-      expect(agente.lineas().at(-1)).toMatchObject({ nivel: "info", msg: "agente apagado", senal: "SIGTERM" });
-    },
-    TIEMPO_MAXIMO_MS,
-  );
-
-  test(
     "con un entorno inválido sale con código 1 y deja el motivo en el registro",
     async () => {
       const agente = lanzar({ VIGIA_NIVEL_LOG: "raro" });
@@ -74,6 +56,24 @@ describe("proceso agente", () => {
       expect(agente.lineas()).toMatchObject([
         { nivel: "error", msg: "agente no pudo arrancar", error: expect.stringContaining("VIGIA_NIVEL_LOG") },
       ]);
+    },
+    TIEMPO_MAXIMO_MS,
+  );
+
+  test.each([
+    ["no responde", "postgresql://vs010_agente:clave-inventada@127.0.0.1:1/vigia_test", /vs010_agente/],
+    ["no está configurada", "", /DATABASE_URL.*vs010_agente/],
+  ])(
+    "si la base %s, se niega a arrancar con código 1 y sin mostrar la clave",
+    async (_caso, url, motivo) => {
+      const agente = lanzar({ DATABASE_URL: url });
+
+      expect(await agente.fin).toEqual({ codigo: 1, senal: null });
+
+      expect(agente.lineas()).toMatchObject([
+        { nivel: "error", msg: "agente no pudo arrancar", error: expect.stringMatching(motivo) },
+      ]);
+      expect(JSON.stringify(agente.lineas())).not.toMatch(/clave-inventada|postgresql:/);
     },
     TIEMPO_MAXIMO_MS,
   );

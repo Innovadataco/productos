@@ -1,0 +1,125 @@
+/** De un estado y un equipo a lo que se pinta. Pura: sin React ni navegador. */
+import type { TonoEsfera } from "../esfera/tipos";
+import type { DestinoEntrada, Equipo, EstadoEntrada } from "./contrato";
+import * as t from "./textos";
+
+export type Accion =
+  | { readonly tipo: "registrar" | "entrar" | "continuar" | "reintentar" }
+  | { readonly tipo: "ir"; readonly destino: DestinoEntrada };
+
+export interface Boton {
+  readonly nombre: string;
+  readonly accion: Accion;
+}
+
+export interface Vista {
+  readonly titulo: string;
+  readonly texto: string | null;
+  /** El primero es el principal. */
+  readonly botones: readonly Boton[];
+  readonly tono: TonoEsfera;
+  readonly recogida: boolean;
+  readonly esperando: boolean;
+}
+
+type Contenido = Pick<Vista, "titulo" | "texto" | "botones"> & Partial<Pick<Vista, "tono" | "recogida">>;
+
+const boton = (nombre: string, tipo: "registrar" | "entrar" | "continuar" | "reintentar"): Boton => ({
+  nombre,
+  accion: { tipo },
+});
+const ir = (nombre: string, destino: DestinoEntrada): Boton => ({ nombre, accion: { tipo: "ir", destino } });
+
+type SesionCerrada = Extract<EstadoEntrada, { readonly tipo: "sesion_cerrada" }>;
+
+/** Sin motivo no se dice nada de la causa: tampoco que la lectura sigue. */
+function textoDeCierre(estado: SesionCerrada): string {
+  if (estado.motivo !== "inactividad") return t.SESION_CERRADA.sinMotivo;
+  return estado.leyendo === true ? t.SESION_CERRADA.leyendo : t.SESION_CERRADA.inactividad;
+}
+
+/** Pantallas del registro. */
+function delRegistro(
+  tipo: "primera" | "que_guarda" | "registrado" | "registro_fallido" | "enlace_no_sirve",
+  equipo: Equipo,
+): Contenido {
+  const registrar = boton(t.BOTONES.registrar(equipo), "registrar");
+  switch (tipo) {
+    case "primera":
+      return {
+        titulo: t.PRIMERA.titulo,
+        texto: t.PRIMERA.texto(equipo),
+        botones: [registrar, ir(t.BOTONES.queGuarda, "que_guarda")],
+      };
+    case "que_guarda":
+      return {
+        titulo: t.QUE_GUARDA.titulo(equipo),
+        texto: t.QUE_GUARDA.texto,
+        botones: [registrar, ir(t.BOTONES.volver, "primera")],
+      };
+    case "registrado":
+      return {
+        titulo: t.REGISTRADO.titulo(equipo),
+        texto: t.REGISTRADO.texto,
+        botones: [boton(t.BOTONES.continuar, "continuar")],
+        recogida: true,
+      };
+    case "registro_fallido":
+      return {
+        titulo: t.REGISTRO_FALLIDO.titulo(equipo),
+        texto: t.REGISTRO_FALLIDO.texto,
+        botones: [boton(t.BOTONES.reintentar, "registrar")],
+        tono: "tropiezo",
+      };
+    case "enlace_no_sirve":
+      return { ...t.ENLACE_NO_SIRVE, botones: [ir(t.BOTONES.yaRegistrado(equipo), "entrar")], tono: "tropiezo" };
+  }
+}
+
+function contenido(estado: EstadoEntrada, equipo: Equipo): Contenido {
+  const conCara = boton(t.BOTONES.entrar(equipo), "entrar");
+  switch (estado.tipo) {
+    case "primera":
+    case "que_guarda":
+    case "registrado":
+    case "registro_fallido":
+    case "enlace_no_sirve":
+      return delRegistro(estado.tipo, equipo);
+    case "entrar":
+      return { ...t.ENTRAR, texto: null, botones: [conCara, ir(t.BOTONES.perdi, "celular_perdido")] };
+    case "entrada_fallida":
+      return {
+        titulo: t.ENTRADA_FALLIDA.titulo,
+        texto: t.ENTRADA_FALLIDA.texto(equipo),
+        botones: [boton(t.BOTONES.reintentar, "entrar"), ir(t.BOTONES.perdiOCambie, "celular_perdido")],
+        tono: "tropiezo",
+      };
+    case "celular_perdido":
+      return { ...t.CELULAR_PERDIDO, botones: [ir(t.BOTONES.volver, "entrar")], tono: "orienta" };
+    case "sesion_cerrada":
+      return { titulo: t.SESION_CERRADA.titulo, texto: textoDeCierre(estado), botones: [conCara] };
+    case "equipo_no_sirve":
+      return {
+        titulo: t.EQUIPO_NO_SIRVE.titulo(equipo),
+        texto: t.EQUIPO_NO_SIRVE.texto,
+        botones: [ir(t.BOTONES.probar, "primera")],
+        tono: "orienta",
+      };
+    case "sin_conexion":
+      return { ...t.SIN_CONEXION, botones: [boton(t.BOTONES.reintentar, "reintentar")], tono: "orienta" };
+    case "dentro":
+      return { ...t.DENTRO, texto: null, botones: [], recogida: true };
+    default:
+      return estadoSinVista(estado);
+  }
+}
+
+/** Si aparece un estado nuevo sin vista, `typecheck` falla aquí. */
+function estadoSinVista(estado: never): never {
+  throw new Error(`Estado de entrada sin vista: ${JSON.stringify(estado)}`);
+}
+
+export function calcularVista(estado: EstadoEntrada, equipo: Equipo): Vista {
+  const esperando = "esperando" in estado && estado.esperando;
+  return { tono: "reposo", recogida: false, ...contenido(estado, equipo), esperando };
+}

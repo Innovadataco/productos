@@ -3,7 +3,7 @@ import type { DatosDeAlta } from "./alta";
 import { ErrorComando } from "./errores";
 
 export const USO = `Uso:
-  alta --nombre <nombre> --correo <correo> --rol <rol> [--administrador-idc]
+  alta --nombre <nombre> --correo <correo> --rol ejecutivo [--administrador-idc]
   baja --cliente <id>`;
 
 export type Orden = { comando: "alta"; datos: DatosDeAlta } | { comando: "baja"; clienteId: string };
