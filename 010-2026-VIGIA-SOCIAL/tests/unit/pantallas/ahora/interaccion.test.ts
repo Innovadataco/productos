@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA, ESCENARIOS } from "@/app/vitrina/ejemplos.ficticio";
 import { BarraDePartes } from "@/pantallas/ahora/BarraDePartes";
 import { PantallaAhora } from "@/pantallas/ahora/PantallaAhora";
-import type { EstadoAhora } from "@/pantallas/contrato/ahora";
+import type { EstadoAhora, LecturaAhora } from "@/pantallas/contrato/ahora";
 
 let contenedor: HTMLDivElement;
 let raiz: Root;
@@ -507,6 +507,35 @@ describe("la respuesta, para quien usa lector de pantalla", () => {
     mostrar({ ...conRespuesta, respuesta: { ...conRespuesta.respuesta!, id: "r-otra" } });
 
     expect(region()).toBe(TEXTO);
+  });
+
+  test("si la respuesta llega con un mensaje nuevo, se oyen los dos", () => {
+    mostrar(ESCENARIOS.alerta);
+    mostrar(conRespuesta);
+
+    expect(region()).toBe(`En calma. ${conRespuesta.datos.mensaje.texto} ${conRespuesta.respuesta!.texto}`);
+  });
+
+  test("al recuperarse de un fallo no repite la respuesta vieja: dice el mensaje", () => {
+    mostrar(conRespuesta);
+    mostrar({ ...conRespuesta, tipo: "error", operacion: "cargar" });
+    expect(region()).toBe("En calma. No pude actualizar la información.");
+    mostrar({ ...conRespuesta });
+
+    expect(region()).toBe(`En calma. ${conRespuesta.datos.mensaje.texto}`);
+  });
+
+  test("un motivo que aparece se oye una vez; la hora de la última lectura, no", () => {
+    const con = (lectura: LecturaAhora): EstadoAhora => ({ tipo: "listo", datos: { ...DATOS_ALERTA, lectura } });
+    const ultima = { iso: "2027-01-15T14:25:00Z", etiqueta: "9:25" };
+    mostrar(ESCENARIOS.alerta);
+    mostrar(con({ tipo: "al_dia", ultima }));
+    expect(region()).toBe("");
+
+    mostrar(con({ tipo: "sin_conectar", ultima }));
+    expect(region()).toBe("Su cuenta de X está desconectada.");
+    mostrar(con({ tipo: "sin_conectar", ultima }));
+    expect(region()).toBe("Su cuenta de X está desconectada.");
   });
 
   test("una alerta que llega con la respuesta a la vista se oye", () => {

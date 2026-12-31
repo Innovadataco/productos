@@ -42,7 +42,7 @@ export function PantallaAhora({ campoLibre = false, salida, ...props }: Props) {
         {salida && <BotonSalir {...salida} />}
         <BotonPausa pausada={pausada} onCambiar={setPausada} />
       </header>
-      {salida && <AvisoDeSalida fallo={salida.fallo} />}
+      {salida && <AvisoDeSalida saliendo={salida.saliendo} fallo={salida.fallo} />}
       {/* Solo esto se desplaza: la cabecera queda fuera y nada pasa por debajo del botón. */}
       <div className={estilos.desplazable} data-desplazable="">
         <GuardaFoco className={estilos.columna} destino={dice}>

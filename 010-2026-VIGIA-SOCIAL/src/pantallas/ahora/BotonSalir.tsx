@@ -16,11 +16,13 @@ export function BotonSalir({ onSalir, saliendo }: Salida) {
   );
 }
 
-/** La región está desde el inicio, vacía: así el lector de pantalla oye el fallo. */
-export function AvisoDeSalida({ fallo }: Pick<Salida, "fallo">) {
+/** La región está desde el inicio, vacía: así el lector de pantalla oye que está saliendo y si falla. */
+export function AvisoDeSalida({ saliendo, fallo }: Pick<Salida, "saliendo" | "fallo">) {
   return (
     <p className={estilos.noSalio} role="alert">
-      {fallo ? NO_SALIO : null}
+      {fallo && NO_SALIO}
+      {/* A la vista ya lo dice el botón. */}
+      {saliendo && <span className={estilos.anuncio}>{SALIENDO}</span>}
     </p>
   );
 }

@@ -47,6 +47,7 @@ afterEach(() => {
 const vacia = () => {
   expect(contenedor.textContent).toBe("Su sesión se cerró.Volver a entrar");
   expect(contenedor.querySelector("a")?.getAttribute("href")).toBe("/");
+  expect(document.activeElement).toBe(contenedor.querySelector("h1"));
 };
 
 test("un 401 al actualizar borra los datos antes de ir a la entrada", async () => {
@@ -76,6 +77,15 @@ test("si no pudo salir lo avisa, y los datos siguen", async () => {
   expect(aviso.textContent).toContain("sigue abierta");
   expect(contenedor.textContent).toContain(DATOS_ALERTA.mensaje.texto);
   expect(alQuedarFuera).not.toHaveBeenCalled();
+});
+
+test("mientras sale, se oye", async () => {
+  servicio.salir.mockReturnValue(new Promise(() => undefined));
+  const aviso = contenedor.querySelector('[role="alert"]')!;
+
+  await hacer(() => boton("Salir")!.click());
+
+  expect(aviso.textContent).toBe("Saliendo");
 });
 
 test("una pregunta fallida se ve como tal", async () => {
