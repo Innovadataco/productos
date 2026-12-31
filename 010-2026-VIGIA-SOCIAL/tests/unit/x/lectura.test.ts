@@ -64,6 +64,13 @@ describe("leerConGasto: gasto", () => {
     expect([x.peticiones.length, x.rechazadas, x.esperas]).toEqual([1, [], []]);
   });
 
+  test("un estado 0 nunca es éxito: se da por gastado lo más caro", async () => {
+    const x = montar([], { dependencias: { fetch: async () => Response.error() } });
+    await expect(x.leer()).rejects.toThrow(errores.ErrorXNoDisponible);
+    expect(x.apuntes.length).toBeGreaterThan(0);
+    for (const a of x.apuntes) expect([a.estado, a.costo]).toEqual(["confirmada", a.peorCaso]);
+  });
+
   test("un token que no vale libera la reserva y no envía", async () => {
     const x = crearXSimulado([bien]);
     const gasto = crearContador();

@@ -44,7 +44,7 @@ export class ErrorXRenovacionIncompleta extends ErrorX {
     super(
       retirados
         ? "X respondió la renovación incompleta; lo recibido se retiró y hay que volver a autorizar."
-        : "X respondió la renovación incompleta y no consta que se haya retirado; hay que volver a autorizar.",
+        : "X respondió la renovación incompleta y no consta que se haya retirado lo recibido; hay que volver a autorizar.",
     );
   }
 }
