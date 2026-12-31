@@ -7,9 +7,10 @@
  * `lectura-permisos.test.ts`.
  */
 import type { PrismaClient } from "@prisma/client";
-import { afterAll, beforeAll } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { crearAlmacenBase } from "@/lectura/almacen-base";
 import { contratoDelAlmacen, type AlmacenDePrueba, type FabricaAlmacen } from "../unit/lectura/apoyo/contrato-almacen";
+import { clave, montar, nueva, uuid } from "../unit/lectura/apoyo/contrato-base";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, comoAgente, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -108,3 +109,28 @@ const fabrica: FabricaAlmacen = async ({ ahora, turnoMs }) => {
 };
 
 contratoDelAlmacen("PostgreSQL", fabrica);
+
+/** Cuántas sesiones esperan un bloqueo de aviso: así se sabe que el guardado está detenido, no solo lento. */
+async function esperando(): Promise<number> {
+  const [f] = await arranque.$queryRaw<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
+  return f!.n;
+}
+
+// La batería no fija el orden: aquí el olvido queda sin confirmar mientras llega el guardado.
+describe("guardar mientras un olvido aún no confirma", () => {
+  test("espera a que confirme y no vuelve a poner la publicación", async () => {
+    await vaciarBase(arranque);
+    const m = await montar(fabrica);
+    await m.almacen.tomarTurno(uuid(1));
+    const { xId, huella } = clave(1);
+    let guardado: Promise<void> | undefined;
+    await comoAgente(otroAgente, CLIENTE_A)(async (tx) => {
+      await tx.$executeRaw`SELECT vs010_olvidar_publicacion(${xId}, ${huella}::bytea, 'solicitud')`;
+      guardado = m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
+      await expect.poll(esperando, { timeout: 3_000 }).toBe(1);
+    });
+    await guardado;
+    expect((await volcar()).filas).toEqual([]);
+  });
+});
