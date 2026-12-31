@@ -41,6 +41,8 @@ export const AUTORIZADOS_DE_PRISMA: readonly string[] = [
 export const AUTORIZADOS_DE_NOMBRAR_SESION_ABRIR: readonly string[] = [];
 /** Los únicos que nombran las funciones de ingreso. */
 export const AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO: readonly string[] = ["src/db/ingreso.ts"];
+/** La purga la llaman la web y su comando; a este no se le abren las demás funciones de ingreso. */
+export const AUTORIZADOS_DE_NOMBRAR_LA_PURGA: readonly string[] = ["src/db/ingreso.ts", "src/comandos/cuenta/purgar.ts"];
 /**
  * Los únicos que nombran el rol de ingreso: quien lo usa, quien define los roles y quien lo comprueba al arrancar la web
  * (db/arranque: abre la conexión y mira su rol, sin llamar ninguna función de ingreso).
@@ -68,9 +70,14 @@ const TEXTOS_RESERVADOS = [
     motivo: "nombra vs010_sesion_abrir fuera de quien abre la sesión",
   },
   {
-    patron: /vs010_(?:enlace_mirar|registro_completar|llave_leer|entrada_completar|intento_anotar|cuenta_purgar)/i,
+    patron: /vs010_(?:enlace_mirar|registro_completar|llave_leer|entrada_completar|intento_anotar)/i,
     autorizados: AUTORIZADOS_DE_NOMBRAR_FUNCIONES_DE_INGRESO,
     motivo: "nombra una función de ingreso fuera de db/ingreso",
+  },
+  {
+    patron: /vs010_cuenta_purgar/i,
+    autorizados: AUTORIZADOS_DE_NOMBRAR_LA_PURGA,
+    motivo: "nombra vs010_cuenta_purgar fuera de quien purga",
   },
   {
     patron: /vs010_ingreso/i,
