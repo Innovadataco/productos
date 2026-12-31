@@ -115,4 +115,19 @@ GRANT UPDATE (marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candid
   ON TABLE lectura_fuente TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_agente;
 
+-- Análisis: la web lee el resultado, sin turnos ni conteo de fallos, y de la persona solo si está cargada y para qué
+-- cuenta. El agente no toca la persona ni borra totales.
+GRANT SELECT, DELETE ON TABLE analisis_mencion TO vs010_agente;
+GRANT INSERT (cliente_id, publicacion_id, creada_en, leida_en, vence_en) ON TABLE analisis_mencion TO vs010_agente;
+GRANT UPDATE (publicacion_id, creada_en, leida_en, vence_en, estado, fallos_propios, ultimo_intento_en, proximo_en,
+  turno_id, turno_vence_en, motivo, postura, tema, gravedad, contexto, modelo, version_instrucciones, duracion_ms,
+  cerrada_en) ON TABLE analisis_mencion TO vs010_agente;
+GRANT SELECT (cliente_id, publicacion_id, creada_en, estado, motivo, ultimo_intento_en, postura, tema, gravedad,
+  cerrada_en) ON TABLE analisis_mencion TO vs010_app;
+GRANT SELECT ON TABLE analisis_total_dia TO vs010_agente;
+GRANT INSERT (cliente_id, dia, estado, postura, tema, gravedad, cantidad) ON TABLE analisis_total_dia TO vs010_agente;
+GRANT UPDATE (cantidad) ON TABLE analisis_total_dia TO vs010_agente;
+GRANT SELECT ON TABLE persona_vigilada TO vs010_agente;
+GRANT SELECT (cliente_id, version, cuenta_x_id) ON TABLE persona_vigilada TO vs010_app;
+
 COMMIT;
