@@ -24,6 +24,9 @@ export const ACTUALIZANDO = "Estoy actualizando la información.";
 export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
 /** Antepuesto a una frase que ya no se pudo confirmar. */
 export const LO_ULTIMO = "Esto es lo último que supe.";
+export const SIN_CONEXION = "Sin conexión.";
+export const SIN_CONEXION_SIGO = "Sin conexión. Sigo intentando.";
+export const loUltimo = (hora: string) => `Lo último que supe: ${hora}`;
 export const NOMBRE_DICE = "Lo que dice Vigía";
 export const SALIR = "Salir";
 export const SALIENDO = "Saliendo";

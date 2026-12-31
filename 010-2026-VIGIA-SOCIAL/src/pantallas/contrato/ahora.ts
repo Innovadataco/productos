@@ -137,6 +137,10 @@ export type EstadoAhora =
       readonly operacion: "cargar";
       readonly datos?: DatosAhora;
       readonly respuesta?: RespuestaAhora;
+      /** El pedido no llegó a ninguna parte. Sin esto, algo contestó y no sirvió, o no contestó a tiempo. */
+      readonly sinConexion?: true;
+      /** Cuándo se leyó X por última vez, si los datos ya se quitaron por viejos. */
+      readonly ultima?: Momento;
     }
   | {
       readonly tipo: "error";

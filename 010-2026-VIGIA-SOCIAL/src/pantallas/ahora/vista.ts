@@ -65,9 +65,14 @@ const conRespuesta = (respuesta: RespuestaAhora | undefined): Partial<Vista> =>
 
 function conError(estado: Extract<EstadoAhora, { tipo: "error" }>): Vista {
   if (estado.operacion === "cargar") {
-    if (!estado.datos) return sinDatos(textos.ERROR_CARGAR, { reintentar: true });
+    if (!estado.datos) {
+      return sinDatos(estado.sinConexion ? textos.SIN_CONEXION : textos.ERROR_CARGAR, {
+        detalles: estado.ultima ? [{ texto: textos.loUltimo(estado.ultima.etiqueta) }] : [],
+        reintentar: true,
+      });
+    }
     return conMensaje(estado.datos, {
-      aviso: textos.ERROR_ACTUALIZAR,
+      aviso: estado.sinConexion ? textos.SIN_CONEXION_SIGO : textos.ERROR_ACTUALIZAR,
       compacto: true,
       reintentar: true,
       respuesta: estado.respuesta ?? null,

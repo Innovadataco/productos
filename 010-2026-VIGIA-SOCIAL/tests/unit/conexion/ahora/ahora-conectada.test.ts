@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DATOS_ALERTA } from "@/app/vitrina/ejemplos.ficticio";
 import { AhoraConectada } from "@/conexion/ahora/AhoraConectada";
-import type { PuertosAhora } from "@/conexion/ahora/controlador";
+import { CADA_MS, type PuertosAhora } from "@/conexion/ahora/controlador";
 import type { ServicioAhora } from "@/conexion/ahora/servicio";
 
 const inicial = { tipo: "datos", datos: DATOS_ALERTA } as const;
@@ -30,8 +30,9 @@ beforeEach(async () => {
   };
   const puertos = (): PuertosAhora => ({
     servicio,
-    reloj: { ahora: () => 0, programar: (_ms, fn) => ((alMinuto = fn), () => undefined) },
+    reloj: { ahora: () => 0, programar: (ms, fn) => (ms === CADA_MS && (alMinuto = fn), () => undefined) },
     visibilidad: { visible: () => true, alCambiar: () => () => undefined },
+    ventana: { alVolverLaRed: () => () => undefined, alRestaurar: () => () => undefined },
   });
   contenedor = document.body.appendChild(document.createElement("div"));
   raiz = createRoot(contenedor);

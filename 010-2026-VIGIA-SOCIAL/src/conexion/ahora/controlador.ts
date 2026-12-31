@@ -2,7 +2,7 @@
  * Qué muestra «Ahora» y cuándo vuelve a pedir. No sabe de React ni del navegador: recibe el servicio, el reloj y la
  * visibilidad. Con 401, o al salir, los datos se sueltan antes de cualquier otra cosa.
  */
-import type { DatosAhora, EstadoAhora, PreguntaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
+import type { DatosAhora, EstadoAhora, LecturaAhora, Momento, PreguntaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
 import { LO_ULTIMO } from "../../pantallas/ahora/textos";
 import type { Reloj, Visibilidad } from "../../pantallas/entrada/puertos";
 import type { CargaAhora } from "./cuerpos";
@@ -14,6 +14,12 @@ export const CALMA_SIN_NOTICIAS_MS = 5 * 60_000;
 export const ALERTA_SIN_NOTICIAS_MS = 60 * 60_000;
 /** Lo mismo que dura la sesión sin uso: al volver después de eso, no se enseña nada sin confirmar. */
 export const AUSENCIA_MS = 30 * 60_000;
+/** Con la página a la vista y sin noticias, lo último que se supo se quita a las 2 horas. */
+export const DATOS_SIN_NOTICIAS_MS = 2 * 60 * 60_000;
+/** Pasado un día, la hora sola ya no dice cuándo fue. */
+export const HORA_SIN_NOTICIAS_MS = 24 * 60 * 60_000;
+/** Cuánto se espera tras uno, dos, tres o más fallos seguidos. */
+export const ESPERAS_MS = [CADA_MS, 2 * CADA_MS, 4 * CADA_MS, 5 * CADA_MS] as const;
 
 export type Situacion =
   | { readonly tipo: "dentro"; readonly estado: EstadoAhora; readonly saliendo: boolean; readonly noSalio: boolean }
@@ -24,6 +30,14 @@ export interface PuertosAhora {
   readonly servicio: ServicioAhora;
   readonly reloj: Reloj;
   readonly visibilidad: Visibilidad;
+  readonly ventana: Ventana;
+}
+
+/** Los avisos del navegador. Solo adelantan un pedido: lo que se muestra lo decide su resultado. */
+export interface Ventana {
+  alVolverLaRed(avisar: () => void): () => void;
+  /** La página vuelve entera desde la memoria del navegador, con lo que mostraba al irse. */
+  alRestaurar(avisar: () => void): () => void;
 }
 
 export interface ControladorAhora {
@@ -35,6 +49,8 @@ export interface ControladorAhora {
   reintentar(): void;
   salir(): void;
 }
+
+const VENCIMIENTOS_MS = [CALMA_SIN_NOTICIAS_MS, ALERTA_SIN_NOTICIAS_MS, DATOS_SIN_NOTICIAS_MS, HORA_SIN_NOTICIAS_MS] as const;
 
 const listo = (carga: CargaAhora, respuesta?: RespuestaAhora): EstadoAhora =>
   carga.tipo === "datos"
@@ -58,15 +74,21 @@ export function envejecer(datos: DatosAhora, sinNoticias: number): DatosAhora {
   return { ...datos, mensaje: { ...mensaje, nivel: null, texto: `${LO_ULTIMO} ${mensaje.texto}` } };
 }
 
+const ultimaDe = (lectura: LecturaAhora): Momento | null => ("ultima" in lectura ? lectura.ultima : null);
+
 /** El mismo estado con otros datos, si los tiene. */
 const conDatos = (estado: EstadoAhora, datos: DatosAhora): EstadoAhora =>
   datosDe(estado) === undefined || datosDe(estado) === datos ? estado : ({ ...estado, datos } as EstadoAhora);
 
-export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosAhora, inicial: CargaAhora | null): ControladorAhora {
+export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora | null): ControladorAhora {
+  const { servicio, reloj, visibilidad, ventana } = puertos;
   let situacion: Situacion = { tipo: "dentro", estado: estadoInicial(inicial), saliendo: false, noSalio: false };
   /** De cuándo son los datos a la vista: cuando se pidieron, no cuando llegaron. */
   let ultimaNoticia = reloj.ahora();
+  let ultima = inicial?.tipo === "datos" ? ultimaDe(inicial.datos.lectura) : null;
+  let fallos = 0;
   let cancelar = () => {};
+  let cancelarVencimiento = () => {};
   /** La carga en curso. Una abandonada ya no cambia nada, salvo que diga que no hay sesión. */
   let enCurso: { readonly orden: number; readonly desde: number } | null = null;
   /** Los pedidos se numeran al salir: uno anterior al último aplicado trae cifras más viejas. */
@@ -86,6 +108,8 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
   };
   const alQuedarFuera = () => {
     cancelar();
+    cancelarVencimiento();
+    ultima = null;
     poner({ tipo: "fuera" });
   };
 
@@ -95,27 +119,55 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     return ms < 0 ? Infinity : ms;
   };
   const alDia = (datos: DatosAhora) => envejecer(datos, transcurrido(ultimaNoticia));
-  const aplicar = (orden: number, desde: number) => {
+  const aplicar = (orden: number, desde: number, carga: CargaAhora) => {
     aplicado = orden;
     ultimaNoticia = desde;
+    fallos = 0;
+    ultima = carga.tipo === "datos" ? ultimaDe(carga.datos.lectura) : null;
   };
 
   const alCargarBien = (estado: EstadoAhora, carga: CargaAhora) =>
     conPregunta(estado) && carga.tipo === "datos" ? conDatos(estado, carga.datos) : listo(carga, respuestaDe(estado));
   /** Lo que llegó tarde no se enseña como de ahora. */
   const vigente = (carga: CargaAhora): CargaAhora => (carga.tipo === "datos" ? { ...carga, datos: alDia(carga.datos) } : carga);
-  const envejecerLoVisto = () => {
-    const datos = situacion.tipo === "dentro" && datosDe(situacion.estado);
-    if (situacion.tipo === "dentro" && datos) ponerEstado(conDatos(situacion.estado, alDia(datos)));
-  };
-  const alCargarMal = (estado: EstadoAhora, pedida: boolean): EstadoAhora => {
+  function envejecerLoVisto(): void {
+    if (situacion.tipo !== "dentro") return;
+    const { estado } = situacion;
+    const datos = datosDe(estado);
+    const sinNoticias = transcurrido(ultimaNoticia);
+    const sinConexion = estado.tipo === "error" && estado.operacion === "cargar" && !!estado.sinConexion;
+    if (datos && sinNoticias >= DATOS_SIN_NOTICIAS_MS) ponerEstado(errorSinDatos(sinConexion));
+    else if (datos) ponerEstado(conDatos(estado, alDia(datos)));
+    else if (sinNoticias >= HORA_SIN_NOTICIAS_MS && "ultima" in estado) ponerEstado(errorSinDatos(sinConexion));
+    programarVencimiento();
+  }
+
+  /** Lo que se muestra vence por su cuenta, haya o no un pedido en camino. */
+  function programarVencimiento(): void {
+    cancelarVencimiento();
+    if (!activo || situacion.tipo !== "dentro" || !visibilidad.visible()) return;
+    const sinNoticias = transcurrido(ultimaNoticia);
+    const proximo = VENCIMIENTOS_MS.find((tope) => tope > sinNoticias);
+    if (proximo === undefined) return;
+    const previsto = ultimaNoticia + proximo;
+    cancelarVencimiento = reloj.programar(proximo - sinNoticias, () => (fueLarga(previsto) ? volverDeCero() : envejecerLoVisto()));
+  }
+  const errorSinDatos = (sinConexion: boolean): EstadoAhora => ({
+    tipo: "error",
+    operacion: "cargar",
+    ...(sinConexion && { sinConexion }),
+    ...(ultima && transcurrido(ultimaNoticia) < HORA_SIN_NOTICIAS_MS && { ultima }),
+  });
+  const alCargarMal = (estado: EstadoAhora, pedida: boolean, sinConexion: boolean): EstadoAhora => {
     const antes = datosDe(estado);
     const datos = antes && alDia(antes);
     if (datos && conPregunta(estado)) return conDatos(estado, datos);
     // El mismo fallo de fondo no se vuelve a anunciar. El que se pidió, sí.
-    if (!pedida && estado.tipo === "error" && datos === antes) return estado;
+    const igual = estado.tipo === "error" && estado.operacion === "cargar" && !!estado.sinConexion === sinConexion;
+    if (!pedida && igual && datos === antes) return estado;
+    if (!datos) return errorSinDatos(sinConexion);
     const respuesta = respuestaDe(estado);
-    return { tipo: "error", operacion: "cargar", ...(datos && { datos }), ...(datos && respuesta && { respuesta }) };
+    return { tipo: "error", operacion: "cargar", datos, ...(respuesta && { respuesta }), ...(sinConexion && { sinConexion }) };
   };
 
   const fueLarga = (desde: number) => transcurrido(desde) >= AUSENCIA_MS;
@@ -140,28 +192,29 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     if (fueLarga(mia.desde)) return volverDeCero();
     const { estado } = situacion;
     const pedida = estado.tipo === "cargando";
+    if (traida.tipo === "fallo") fallos += 1;
+    else fallos = 0;
     programar();
     // Ya se aplicó algo más nuevo: ni su contenido ni su fallo dicen nada.
     if (mia.orden < aplicado) return;
-    if (traida.tipo === "fallo") return ponerEstado(alCargarMal(estado, pedida));
-    aplicar(mia.orden, mia.desde);
+    if (traida.tipo === "fallo") return ponerEstado(alCargarMal(estado, pedida, !!traida.sinConexion));
+    aplicar(mia.orden, mia.desde, traida.carga);
     ponerEstado(alCargarBien(estado, vigente(traida.carga)));
+    programarVencimiento();
   }
 
   function programar(): void {
     cancelar();
     if (!activo || situacion.tipo !== "dentro" || !visibilidad.visible()) return;
     const desde = reloj.ahora();
-    cancelar = reloj.programar(CADA_MS, () => {
-      if (fueLarga(desde)) return volverDeCero();
-      envejecerLoVisto();
-      void cargar();
-    });
+    const espera = ESPERAS_MS[Math.min(Math.max(fallos - 1, 0), ESPERAS_MS.length - 1)]!;
+    cancelar = reloj.programar(espera, () => (fueLarga(desde) ? volverDeCero() : void cargar()));
   }
 
   function alCambiarVisibilidad(): void {
     if (!visibilidad.visible()) {
       ocultaDesde ??= reloj.ahora();
+      cancelarVencimiento();
       return cancelar();
     }
     const desde = ocultaDesde;
@@ -169,9 +222,22 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     if (situacion.tipo === "fuera") return;
     // Lo que se pidió antes de irse, si pasó su plazo, contestaría por otro momento.
     if (enCurso && transcurrido(enCurso.desde) > PLAZO_MS) enCurso = null;
-    if (desde !== null && fueLarga(desde)) return volverDeCero();
+    // Con el reloj atrasado no se sabe de cuándo es lo que se ve.
+    if ((desde !== null && fueLarga(desde)) || transcurrido(ultimaNoticia) === Infinity) return volverDeCero();
     envejecerLoVisto();
     void cargar();
+  }
+
+  function alVolverLaRed(): void {
+    if (visibilidad.visible()) void cargar();
+  }
+
+  /** La sesión pudo cerrarse en otra pestaña: nada se enseña sin confirmar. Lo que estaba en camino ya no llega. */
+  function alRestaurar(): void {
+    if (situacion.tipo === "fuera") return;
+    enCurso = null;
+    ocultaDesde = null;
+    volverDeCero();
   }
 
   async function preguntar(pregunta: PreguntaAhora): Promise<void> {
@@ -193,8 +259,9 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
     }
     // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta.
     if (orden < aplicado) return actuales && ponerEstado({ tipo: "listo", datos: alDia(actuales), respuesta: traida.respuesta });
-    aplicar(orden, desde);
+    aplicar(orden, desde, traida.carga);
     ponerEstado(listo(vigente(traida.carga), traida.respuesta));
+    programarVencimiento();
   }
 
   return {
@@ -207,14 +274,20 @@ export function crearControladorAhora({ servicio, reloj, visibilidad }: PuertosA
       activo = true;
       // Abierta en segundo plano: nadie avisó que se ocultó.
       if (!visibilidad.visible()) ocultaDesde ??= reloj.ahora();
-      const soltar = visibilidad.alCambiar(alCambiarVisibilidad);
+      const soltar = [
+        visibilidad.alCambiar(alCambiarVisibilidad),
+        ventana.alVolverLaRed(alVolverLaRed),
+        ventana.alRestaurar(alRestaurar),
+      ];
       programar();
       // Desmontada mientras cargaba: nadie lo pidió.
       if (situacion.tipo === "dentro" && situacion.estado.tipo === "cargando" && visibilidad.visible()) void cargar();
+      programarVencimiento();
       return () => {
         activo = false;
         cancelar();
-        soltar();
+        cancelarVencimiento();
+        for (const uno of soltar) uno();
       };
     },
     preguntar: (pregunta) => void preguntar(pregunta),
