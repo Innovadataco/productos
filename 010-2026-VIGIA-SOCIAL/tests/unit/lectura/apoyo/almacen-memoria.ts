@@ -51,6 +51,7 @@ function indice<T, R>(crear: (lista: readonly T[]) => R): (lista: readonly T[]) 
 }
 
 const idsDe = indice((filas: readonly FilaCifrada[]) => new Set(filas.map((f) => f.xId)));
+const porId = indice((filas: readonly FilaCifrada[]) => new Map(filas.map((f) => [f.xId, f])));
 
 const ultimasCifras = indice((cifras: LotePagina["cifras"]) => {
   const ultimas = new Map<string, Date>();
@@ -58,7 +59,12 @@ const ultimasCifras = indice((cifras: LotePagina["cifras"]) => {
   return ultimas;
 });
 
-const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"]) => cifras.filter((c) => idsDe(d.filas).has(c.xId));
+/** A una mención ya vencida no se le agrega nada aunque todavía no se haya borrado. Igual que en la base. */
+const soloGuardadas = (d: Datos, cifras: LotePagina["cifras"], ahora: Date) =>
+  cifras.filter((c) => {
+    const fila = porId(d.filas).get(c.xId);
+    return fila !== undefined && (fila.venceEn === null || fila.venceEn > ahora);
+  });
 
 function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos; readonly borradas: Borradas } {
   const vence = (fecha: Date | null) => fecha !== null && fecha <= ahora;
@@ -77,13 +83,13 @@ function borrar(d: Datos, ahora: Date, maximo: number): { readonly datos: Datos;
   return { datos, borradas: { menciones: menciones.size, terceros: terceros.size, huellas: huellas.size } };
 }
 
-function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura): Datos {
+function anotar(d: Datos, { cifras = [], seguidores, ...cambios }: LoteRelectura, ahora: Date): Datos {
   // Como el CHECK de la tabla. Va antes de tocar nada: todo o nada.
   if (cifras.some((c) => Object.values(c.cifras).some((n) => n < 0))) throw new Error("cifra negativa");
   const repetida = seguidores === undefined || d.seguidores.some((s) => s.dia === seguidores.dia);
   return {
     ...d,
-    cifras: [...d.cifras, ...soloGuardadas(d, cifras)],
+    cifras: [...d.cifras, ...soloGuardadas(d, cifras, ahora)],
     relectura: structuredClone({ ...d.relectura, ...cambios }),
     seguidores: repetida ? d.seguidores : [...d.seguidores, seguidores],
   };
@@ -105,7 +111,7 @@ function aplicar(antes: Datos, lote: LotePagina, ahora: Date): Datos {
   }
   return {
     ...d,
-    cifras: [...d.cifras, ...soloGuardadas(d, lote.cifras)],
+    cifras: [...d.cifras, ...soloGuardadas(d, lote.cifras, ahora)],
     estados: new Map(d.estados).set(lote.estado.fuente, structuredClone(lote.estado)),
   };
 }
@@ -171,7 +177,7 @@ export function crearAlmacenMemoria({ ahora, turnoMs, ciclo = pausaEnMemoria() }
       ),
     async guardarRelectura(id, lote) {
       if (turno?.id !== id) throw new ErrorTurnoPerdido();
-      datos = anotar(datos, lote);
+      datos = anotar(datos, lote, ahora());
       darTurno(id);
     },
   };

@@ -184,6 +184,14 @@ export function contratoDelBorrado(fabrica: FabricaAlmacen) {
     expect([await m.ids(), v.cifras.map((c) => c.xId), v.huellas.length]).toEqual([["3"], ["3"], 3]);
   });
 
+  test("a una mención ya vencida y aún sin borrar no se le agregan cifras, ni con la página ni al releer", async () => {
+    await guardar([mencion(1, 1_000), mencion(2, 1_001), propia(3, 1_000)]);
+    m.avanzar(1_000);
+    await guardar([], ["1", "2", "3"].map(cifrasDe));
+    await m.almacen.guardarRelectura(uuid(1), { cifras: ["1", "2", "3"].map(cifrasDe) });
+    expect((await m.volcar()).cifras.map((c) => c.xId).sort()).toEqual(["2", "2", "3", "3"]);
+  });
+
   test("nunca las propias ni sus cifras; sí sus terceros y las huellas vencidas", async () => {
     await guardar([propia(1, 1_000), propia(2, 1_001)], [cifrasDe("1")]);
     await m.olvidar(clave(8), en(1_000));
