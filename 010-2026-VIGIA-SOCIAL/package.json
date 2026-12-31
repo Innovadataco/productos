@@ -25,7 +25,11 @@
     "cliente:alta": "tsx src/comandos/principal.ts alta",
     "cliente:baja": "tsx src/comandos/principal.ts baja",
     "cuenta:alta-admin": "tsx src/comandos/principal.ts alta-admin",
-    "cuenta:acceso": "tsx src/comandos/principal.ts acceso"
+    "cuenta:acceso": "tsx src/comandos/principal.ts acceso",
+    "cuenta:llaves": "tsx src/comandos/principal.ts llaves",
+    "cuenta:revocar-llaves": "tsx src/comandos/principal.ts revocar-llaves",
+    "cuenta:baja": "tsx src/comandos/principal.ts baja-cuenta",
+    "cuenta:purgar": "tsx src/comandos/principal.ts purgar"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",

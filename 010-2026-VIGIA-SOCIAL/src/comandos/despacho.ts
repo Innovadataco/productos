@@ -1,0 +1,66 @@
+/**
+ * Qué corre cada orden y qué escribe. El resultado va en una línea JSON por `escribir`; los avisos, por `avisar`, para
+ * no romperla. `cuenta:acceso` escribe su propio texto.
+ */
+import type { Llavero } from "@/cifrado/llavero";
+import type { Transaccion } from "@/db/con-cliente";
+import { altaEnTransaccion } from "./alta";
+import type { Orden } from "./argumentos";
+import { bajaEnTransaccion } from "./baja";
+import { crearAcceso } from "./cuenta/acceso";
+import { altaAdminEnTransaccion } from "./cuenta/alta-admin";
+import { AVISO_DE_BAJA, bajaDeCuentaEnTransaccion } from "./cuenta/baja";
+import { llavesEnTransaccion } from "./cuenta/llaves";
+import { purgarCuentas } from "./cuenta/purgar";
+import { revocarEnTransaccion } from "./cuenta/revocar";
+
+export const AVISO_DE_ASCENSO =
+  "Falta crear el enlace nuevo con cuenta:acceso para que la persona registre su equipo.";
+
+type Dependencias = Readonly<{
+  env: Record<string, string | undefined>;
+  /** Devuelve solo después de confirmar; si no se confirma, lanza. */
+  transaccion: <T>(fn: (tx: Transaccion) => Promise<T>) => Promise<T>;
+  llavero: () => Llavero;
+  escribir: (texto: string) => unknown;
+  avisar: (texto: string) => unknown;
+}>;
+
+type Salida = Readonly<{ resultado: object; aviso?: string | undefined }>;
+
+async function correr(orden: Exclude<Orden, { comando: "acceso" }>, deps: Dependencias): Promise<Salida> {
+  const { transaccion } = deps;
+  switch (orden.comando) {
+    case "alta": {
+      const llavero = deps.llavero();
+      return { resultado: await transaccion((tx) => altaEnTransaccion(tx, orden.datos, llavero)) };
+    }
+    case "baja":
+      return { resultado: await transaccion((tx) => bajaEnTransaccion(tx, orden.clienteId)) };
+    case "alta-admin": {
+      const resultado = await transaccion((tx) => altaAdminEnTransaccion(tx, orden.datos));
+      // Solo un ascenso trae la cuenta de llaves.
+      return { resultado, aviso: resultado.llavesRevocadas === undefined ? undefined : AVISO_DE_ASCENSO };
+    }
+    case "llaves":
+      return { resultado: await transaccion((tx) => llavesEnTransaccion(tx, orden.datos)) };
+    case "revocar-llaves":
+      return { resultado: await transaccion((tx) => revocarEnTransaccion(tx, orden.datos)) };
+    case "baja-cuenta":
+      return { resultado: await transaccion((tx) => bajaDeCuentaEnTransaccion(tx, orden.datos)), aviso: AVISO_DE_BAJA };
+    case "purgar":
+      // Una transacción por tanda.
+      return { resultado: await purgarCuentas(orden.datos, transaccion) };
+  }
+}
+
+export async function despachar(orden: Orden, deps: Dependencias): Promise<void> {
+  const { env, transaccion, escribir, avisar } = deps;
+  if (orden.comando === "acceso") {
+    await crearAcceso(orden.datos, { env, transaccion, escribir });
+    return;
+  }
+  const { resultado, aviso } = await correr(orden, deps);
+  escribir(`${JSON.stringify(resultado)}\n`);
+  if (aviso !== undefined) avisar(`${aviso}\n`);
+}

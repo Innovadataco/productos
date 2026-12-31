@@ -4,6 +4,7 @@
  */
 import { describe, expect, test, vi } from "vitest";
 import { leerArgumentos } from "@/comandos/argumentos";
+import { CUENTAS_OCUPADAS } from "@/comandos/candado";
 import { crearAcceso } from "@/comandos/cuenta/acceso";
 import { altaAdminEnTransaccion, type DatosDeAltaAdmin } from "@/comandos/cuenta/alta-admin";
 import type { Transaccion } from "@/db/con-cliente";
@@ -29,19 +30,28 @@ const COMUN = persona("b", "comun");
 const DE_BAJA = persona("c", "retirada", { estado: "baja" });
 const ADMIN_DE_BAJA = persona("d", "exoperadora", { estado: "baja", admin: true });
 
-type Opciones = { rol?: object; fallaAlConfirmar?: Error; vence?: unknown };
+/** `vivas`: llaves sin revocar de la persona. `ocupada`: la sentencia que la contenga falla como un candado ocupado. */
+type Opciones = { rol?: object; fallaAlConfirmar?: Error; vence?: unknown; vivas?: number; ocupada?: string };
 
-function baseSimulada(iniciales: Usuario[], { rol = MIGRADOR, fallaAlConfirmar, vence = VENCE }: Opciones = {}) {
+function baseSimulada(iniciales: Usuario[], { rol = MIGRADOR, fallaAlConfirmar, vence = VENCE, vivas = 0, ocupada }: Opciones = {}) {
   const usuarios = iniciales.map((u) => ({ ...u }));
   const auditoria: Array<{ usuario: string; actor: string | null; accion: string }> = [];
   const enlaces: Array<{ usuario: string; huella: Buffer; actor: string }> = [];
   const sucesos: string[] = [];
+  const sentencias: string[] = [];
   let cola: Promise<void> = Promise.resolve();
 
   async function transaccion<T>(fn: (tx: Transaccion) => Promise<T>): Promise<T> {
     const pendientes: Array<() => void> = [];
     let soltar: (() => void) | undefined;
-    const texto = (partes: TemplateStringsArray) => partes.join("?").replace(/\s+/g, " ").trim();
+    const texto = (partes: TemplateStringsArray) => {
+      const sql = partes.join("?").replace(/\s+/g, " ").trim();
+      sentencias.push(sql);
+      if (ocupada && sql.includes(ocupada)) {
+        throw Object.assign(new Error("candado ocupado (inventado)"), { meta: { code: "55P03" } });
+      }
+      return sql;
+    };
     const tx = {
       $queryRaw: async (partes: TemplateStringsArray, ...valores: unknown[]) => {
         await Promise.resolve();
@@ -52,6 +62,8 @@ function baseSimulada(iniciales: Usuario[], { rol = MIGRADOR, fallaAlConfirmar, 
           pendientes.push(() => enlaces.push({ usuario, huella, actor }));
           return [{ vence }];
         }
+        if (sql.startsWith("SET LOCAL")) return [];
+        if (sql.includes("FROM llave_acceso")) return [{ vivas: valores[0] === COMUN.id ? vivas : 0 }];
         if (sql.includes("count(*)")) return [{ n: usuarios.filter((u) => u.admin && u.estado === "activo").length }];
         const hallado = usuarios.find((u) => u.correo === valores[0]);
         if (!hallado) return [];
@@ -93,7 +105,7 @@ function baseSimulada(iniciales: Usuario[], { rol = MIGRADOR, fallaAlConfirmar, 
     }
   }
   const admins = () => usuarios.filter((u) => u.admin).map((u) => u.correo);
-  return { transaccion: vi.fn(transaccion) as typeof transaccion, usuarios, auditoria, enlaces, sucesos, admins };
+  return { transaccion: vi.fn(transaccion) as typeof transaccion, usuarios, auditoria, enlaces, sucesos, sentencias, admins };
 }
 
 type Base = ReturnType<typeof baseSimulada>;
@@ -135,19 +147,51 @@ describe("argumentos", () => {
     ["acceso", "--correo", "a@ejemplo.example", "--operador", "b@ejemplo.example", "--codigo", "x"],
   ])("rechaza %j", (...args) => expect(() => leerArgumentos(args)).toThrow(/Uso:/));
 
-  test("el uso no anuncia los comandos del 1c", () => {
-    const uso = (() => {
-      try {
-        leerArgumentos([]);
-        return "";
-      } catch (error) {
-        return (error as Error).message;
-      }
-    })();
-    expect(uso).toContain("alta-admin --correo");
-    expect(uso).toContain("acceso --correo");
-    expect(uso).not.toMatch(/revocar|purgar|cuenta:baja/);
+  test("el uso anuncia los comandos de cuenta", () => {
+    for (const comando of ["alta-admin", "acceso", "llaves", "revocar-llaves", "baja-cuenta", "purgar"]) {
+      expect(() => leerArgumentos([])).toThrow(new RegExp(`\n  ${comando} --`));
+    }
+    expect(() => leerArgumentos([])).toThrow("(--llave <id> | --todas)");
   });
+
+  const CUENTA = ["--correo", "a@ejemplo.example", "--operador", "b@ejemplo.example"];
+  const DATOS = { correo: "a@ejemplo.example", operador: "b@ejemplo.example" };
+
+  test("llaves, baja-cuenta y purgar", () => {
+    expect(leerArgumentos(["llaves", ...CUENTA])).toEqual({ comando: "llaves", datos: DATOS });
+    expect(leerArgumentos(["baja-cuenta", ...CUENTA])).toEqual({ comando: "baja-cuenta", datos: DATOS });
+    expect(leerArgumentos(["purgar", "--operador", DATOS.operador])).toEqual({
+      comando: "purgar",
+      datos: { operador: DATOS.operador },
+    });
+  });
+
+  test("revocar-llaves con una llave o con todas", () => {
+    expect(leerArgumentos(["revocar-llaves", ...CUENTA, "--todas"])).toStrictEqual({
+      comando: "revocar-llaves",
+      datos: DATOS,
+    });
+    expect(leerArgumentos(["revocar-llaves", ...CUENTA, "--llave", uuidDe("e")])).toStrictEqual({
+      comando: "revocar-llaves",
+      datos: { ...DATOS, llave: uuidDe("e") },
+    });
+    // Un texto vacío no es «todas»: lo rechaza el comando como id mal escrito.
+    expect(leerArgumentos(["revocar-llaves", ...CUENTA, "--llave="])).toMatchObject({ datos: { llave: "" } });
+  });
+
+  test.each([
+    ["revocar-llaves", ...CUENTA],
+    ["revocar-llaves", ...CUENTA, "--todas", "--llave", uuidDe("e")],
+    ["revocar-llaves", ...CUENTA, "--llave"],
+    ["revocar-llaves", "--correo", DATOS.correo, "--todas"],
+    ["llaves", "--correo", DATOS.correo],
+    ["llaves", ...CUENTA, "--todas"],
+    ["baja-cuenta", "--operador", DATOS.operador],
+    ["baja-cuenta", ...CUENTA, "--llave", uuidDe("e")],
+    ["purgar"],
+    ["purgar", ...CUENTA],
+    ["purgar", "--operador", DATOS.operador, "sobra"],
+  ])("rechaza %j", (...args) => expect(() => leerArgumentos(args)).toThrow(/Uso:/));
 });
 
 describe("cuenta:alta-admin", () => {
@@ -162,6 +206,7 @@ describe("cuenta:alta-admin", () => {
     const base = baseSimulada([ADMIN, COMUN]);
     expect(await altaAdmin(base, { correo: COMUN.correo, operador: "Operadora@ejemplo.example" })).toEqual({
       usuarioId: COMUN.id,
+      llavesRevocadas: 0,
     });
     expect(base.admins()).toEqual([ADMIN.correo, COMUN.correo]);
     expect(base.usuarios).toHaveLength(2);
@@ -171,6 +216,45 @@ describe("cuenta:alta-admin", () => {
   test("quien ya es administrador se queda igual, sin otra línea de auditoría", async () => {
     const base = baseSimulada([ADMIN]);
     expect(await altaAdmin(base, { correo: ADMIN.correo, operador: ADMIN.correo })).toEqual({ usuarioId: ADMIN.id });
+    expect(base.auditoria).toEqual([]);
+  });
+
+  test("al ascender dice cuántas llaves vivas tenía, contadas antes de insertar y con la fila tomada", async () => {
+    const base = baseSimulada([ADMIN, COMUN], { vivas: 2 });
+    expect(await altaAdmin(base, { correo: COMUN.correo, operador: ADMIN.correo })).toEqual({
+      usuarioId: COMUN.id,
+      llavesRevocadas: 2,
+    });
+    const posicion = (texto: string) => base.sentencias.findIndex((sql) => sql.includes(texto));
+    expect(posicion("FOR NO KEY UPDATE")).toBeLessThan(posicion("FROM llave_acceso"));
+    expect(posicion("FROM llave_acceso")).toBeLessThan(posicion("INSERT INTO administrador_idc"));
+    expect(base.sentencias[posicion("FROM llave_acceso")]).toContain("revocada_en IS NULL");
+  });
+
+  test("a quien ya es administrador no le cuenta llaves", async () => {
+    const base = baseSimulada([ADMIN], { vivas: 2 });
+    await altaAdmin(base, { correo: ADMIN.correo, operador: ADMIN.correo });
+    expect(base.sentencias.filter((sql) => sql.includes("llave_acceso"))).toEqual([]);
+  });
+
+  test("pone el plazo antes del candado de la tabla", async () => {
+    const base = baseSimulada([]);
+    await altaAdmin(base, { correo: "a@ejemplo.example" });
+    expect(base.sentencias.slice(1, 3)).toEqual([
+      "SET LOCAL lock_timeout = '2s'",
+      "LOCK TABLE public.administrador_idc IN SHARE ROW EXCLUSIVE MODE",
+    ]);
+  });
+
+  test.each([
+    "LOCK TABLE",
+    "JOIN administrador_idc AS a ON a.usuario_id = u.id WHERE u.correo",
+    "FOR NO KEY UPDATE",
+    "INSERT INTO administrador_idc",
+  ])("ocupado en «%s»: el mensaje de las cuentas y nada cambia", async (ocupada) => {
+    const base = baseSimulada([ADMIN, COMUN], { ocupada });
+    expect(await fallo(altaAdmin(base, { correo: COMUN.correo, operador: ADMIN.correo }))).toBe(CUENTAS_OCUPADAS);
+    expect(base.admins()).toEqual([ADMIN.correo]);
     expect(base.auditoria).toEqual([]);
   });
 
@@ -308,6 +392,25 @@ describe("cuenta:acceso", () => {
     expect(mensajes).toEqual(["No se pudo crear el enlace.", "No se pudo crear el enlace."]);
     expect(escribir).not.toHaveBeenCalled();
   });
+
+  test("pone el plazo antes del candado de la tabla", async () => {
+    const { base, correr } = montar();
+    await correr();
+    expect(base.sentencias.slice(1, 3)).toEqual([
+      "SET LOCAL lock_timeout = '2s'",
+      "LOCK TABLE public.administrador_idc IN SHARE ROW EXCLUSIVE MODE",
+    ]);
+  });
+
+  test.each(["LOCK TABLE", "JOIN administrador_idc", "FOR NO KEY UPDATE", "vs010_enlace_crear"])(
+    "ocupado en «%s»: el mensaje de las cuentas y nada impreso",
+    async (ocupada) => {
+      const { base, escribir, correr } = montar({ ocupada });
+      expect(await fallo(correr())).toBe(CUENTAS_OCUPADAS);
+      expect(base.enlaces).toEqual([]);
+      expect(escribir).not.toHaveBeenCalled();
+    },
+  );
 
   test("con otro rol de base se niega", async () => {
     const { correr } = montar({ rol: { ...MIGRADOR, sesion: "vigia_dev" } });

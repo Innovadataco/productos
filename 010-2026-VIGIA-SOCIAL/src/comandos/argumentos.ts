@@ -1,35 +1,38 @@
-import { parseArgs } from "node:util";
+import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { DatosDeAlta } from "./alta";
 import type { DatosDeAcceso } from "./cuenta/acceso";
 import type { DatosDeAltaAdmin } from "./cuenta/alta-admin";
+import type { DatosDeBajaDeCuenta } from "./cuenta/baja";
+import type { DatosDeLlaves } from "./cuenta/llaves";
+import type { DatosDePurga } from "./cuenta/purgar";
+import type { DatosDeRevocacion } from "./cuenta/revocar";
 import { ErrorComando } from "./errores";
 
 export const USO = `Uso:
   alta --nombre <nombre> --correo <correo> --rol ejecutivo [--administrador-idc]
   baja --cliente <id>
   alta-admin --correo <correo> [--operador <correo>]
-  acceso --correo <correo> --operador <correo>`;
+  acceso --correo <correo> --operador <correo>
+  llaves --correo <correo> --operador <correo>
+  revocar-llaves --correo <correo> --operador <correo> (--llave <id> | --todas)
+  baja-cuenta --correo <correo> --operador <correo>
+  purgar --operador <correo>`;
 
 export type Orden =
   | { comando: "alta"; datos: DatosDeAlta }
   | { comando: "baja"; clienteId: string }
   | { comando: "alta-admin"; datos: DatosDeAltaAdmin }
-  | { comando: "acceso"; datos: DatosDeAcceso };
+  | { comando: "acceso"; datos: DatosDeAcceso }
+  | { comando: "llaves"; datos: DatosDeLlaves }
+  | { comando: "revocar-llaves"; datos: DatosDeRevocacion }
+  | { comando: "baja-cuenta"; datos: DatosDeBajaDeCuenta }
+  | { comando: "purgar"; datos: DatosDePurga };
 
-const OPCIONES = {
-  alta: {
-    nombre: { type: "string" },
-    correo: { type: "string" },
-    rol: { type: "string" },
-    "administrador-idc": { type: "boolean" },
-  },
-  baja: { cliente: { type: "string" } },
-  cuenta: { correo: { type: "string" }, operador: { type: "string" } },
-} as const;
+const CUENTA = { correo: { type: "string" }, operador: { type: "string" } } as const;
 
-function valores(args: string[], opciones: (typeof OPCIONES)[keyof typeof OPCIONES]) {
+function valores(args: string[], options: NonNullable<ParseArgsConfig["options"]>) {
   try {
-    return parseArgs({ args, options: opciones, strict: true, allowPositionals: false }).values as Record<
+    return parseArgs({ args, options, strict: true, allowPositionals: false }).values as Record<
       string,
       string | boolean | undefined
     >;
@@ -38,23 +41,54 @@ function valores(args: string[], opciones: (typeof OPCIONES)[keyof typeof OPCION
   }
 }
 
-export function leerArgumentos([comando, ...resto]: string[]): Orden {
+function ordenDeCliente(comando: string | undefined, resto: string[]): Orden | undefined {
   if (comando === "alta") {
-    const { nombre, correo, rol, "administrador-idc": admin } = valores(resto, OPCIONES.alta);
+    const { nombre, correo, rol, "administrador-idc": admin } = valores(resto, {
+      nombre: { type: "string" },
+      correo: { type: "string" },
+      rol: { type: "string" },
+      "administrador-idc": { type: "boolean" },
+    });
     if (typeof nombre === "string" && typeof correo === "string" && typeof rol === "string") {
       return { comando, datos: { nombre, correo, rol, administrador: admin === true } };
     }
   }
   if (comando === "baja") {
-    const { cliente } = valores(resto, OPCIONES.baja);
+    const { cliente } = valores(resto, { cliente: { type: "string" } });
     if (typeof cliente === "string") return { comando, clienteId: cliente };
   }
-  if (comando === "alta-admin" || comando === "acceso") {
-    const { correo, operador } = valores(resto, OPCIONES.cuenta) as { correo?: string; operador?: string };
-    if (comando === "alta-admin" && correo !== undefined) return { comando, datos: { correo, operador } };
-    if (comando === "acceso" && correo !== undefined && operador !== undefined) {
-      return { comando, datos: { correo, operador } };
-    }
+  return undefined;
+}
+
+function ordenDeRevocacion(resto: string[]): Orden | undefined {
+  const { correo, operador, llave, todas } = valores(resto, {
+    ...CUENTA,
+    llave: { type: "string" },
+    todas: { type: "boolean" },
+  }) as { correo?: string; operador?: string; llave?: string; todas?: boolean };
+  // Exactamente uno: olvidar --llave no debe revocarlo todo.
+  if (correo === undefined || operador === undefined || (llave !== undefined) === (todas === true)) return undefined;
+  const datos = llave === undefined ? { correo, operador } : { correo, operador, llave };
+  return { comando: "revocar-llaves", datos };
+}
+
+function ordenDeCuenta(comando: string | undefined, resto: string[]): Orden | undefined {
+  if (comando === "revocar-llaves") return ordenDeRevocacion(resto);
+  if (comando === "purgar") {
+    const { operador } = valores(resto, { operador: CUENTA.operador });
+    return typeof operador === "string" ? { comando, datos: { operador } } : undefined;
   }
-  throw new ErrorComando(USO);
+  if (comando !== "alta-admin" && comando !== "acceso" && comando !== "llaves" && comando !== "baja-cuenta") {
+    return undefined;
+  }
+  const { correo, operador } = valores(resto, CUENTA) as { correo?: string; operador?: string };
+  if (correo === undefined) return undefined;
+  if (comando === "alta-admin") return { comando, datos: { correo, operador } };
+  return operador === undefined ? undefined : { comando, datos: { correo, operador } };
+}
+
+export function leerArgumentos([comando, ...resto]: string[]): Orden {
+  const orden = ordenDeCliente(comando, resto) ?? ordenDeCuenta(comando, resto);
+  if (!orden) throw new ErrorComando(USO);
+  return orden;
 }

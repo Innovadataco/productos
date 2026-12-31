@@ -9,6 +9,7 @@ import type { Transaccion } from "@/db/con-cliente";
 import { normalizarCorreo } from "@/validacion/correo";
 import { ROLES_CLIENTE } from "@/validacion/rol";
 import { CARACTER_NO_ADMITIDO } from "@/validacion/texto";
+import { ponerPlazoDeCandado, traduciendoOcupado } from "./candado";
 import { bloquearAdministradores } from "./cuenta/operador";
 import { ErrorComando } from "./errores";
 import { exigirMigrador } from "./exigir-migrador";
@@ -39,16 +40,27 @@ function validar({ nombre, correo, rol, administrador = false }: DatosDeAlta) {
   return { ...limpio, correo: correoLimpio };
 }
 
-export async function altaEnTransaccion(
-  tx: Transaccion,
-  datos: DatosDeAlta,
-  llavero: Llavero,
-): Promise<{ clienteId: string; usuarioId: string }> {
+type Alta = { clienteId: string; usuarioId: string };
+
+export async function altaEnTransaccion(tx: Transaccion, datos: DatosDeAlta, llavero: Llavero): Promise<Alta> {
   await exigirMigrador(tx);
-  const { nombre, correo, rol, administrador } = validar(datos);
-  // Antes de insertar el usuario y en el mismo orden que `cuenta:alta-admin`: con el mismo correo a la vez, tomarlo
-  // después se interbloquea.
-  if (administrador) await bloquearAdministradores(tx);
+  const limpios = validar(datos);
+  if (!limpios.administrador) return insertar(tx, limpios, llavero);
+  // Con administrador entra en el turno de las cuentas: plazo antes del candado y el mismo aviso de ocupado.
+  return traduciendoOcupado(async () => {
+    await ponerPlazoDeCandado(tx);
+    // Antes de insertar el usuario y en el mismo orden que `cuenta:alta-admin`: con el mismo correo a la vez, tomarlo
+    // después se interbloquea.
+    await bloquearAdministradores(tx);
+    return insertar(tx, limpios, llavero);
+  });
+}
+
+async function insertar(
+  tx: Transaccion,
+  { nombre, correo, rol, administrador }: ReturnType<typeof validar>,
+  llavero: Llavero,
+): Promise<Alta> {
   const repetido = await tx.$queryRaw<unknown[]>`SELECT 1 AS uno FROM usuario WHERE correo = ${correo}`;
   // Genérico a propósito: no confirma qué correos existen.
   if (repetido.length > 0) throw new ErrorComando("No se pudo dar el alta.");
