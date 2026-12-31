@@ -10,6 +10,9 @@ import { problemasDeCabeceras, type Archivo } from "../../apoyo/cabeceras";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 
+/** Analiza todo src/ y crece con él; en el CI, con cobertura y otras pruebas a la vez, tarda unas diez veces más que solo. */
+const PLAZO_DE_TODO_SRC_MS = 30_000;
+
 const revisar = (contenido: string, ruta = "src/app/x.ts") => problemasDeCabeceras([{ ruta, contenido }]);
 
 const SERVER_ACTION = /Server Action/;
@@ -92,5 +95,5 @@ describe("el src/ real", () => {
 
   test("no tiene nada de lo prohibido", () => {
     expect(problemasDeCabeceras(archivos)).toEqual([]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 });

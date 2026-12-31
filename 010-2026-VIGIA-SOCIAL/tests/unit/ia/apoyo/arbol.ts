@@ -2,13 +2,24 @@
 import { posix } from "node:path";
 import ts from "typescript";
 
+const arboles = new Map<string, ts.SourceFile>();
+
+/** El árbol de un archivo, analizado una sola vez mientras su texto no cambie: es lo que más tarda en estos candados. */
+export function arbolDe(ruta: string, texto: string): ts.SourceFile {
+  const guardado = arboles.get(ruta);
+  if (guardado?.text === texto) return guardado;
+  const arbol = ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true);
+  arboles.set(ruta, arbol);
+  return arbol;
+}
+
 export function nodos(ruta: string, texto: string): ts.Node[] {
   const todos: ts.Node[] = [];
   const visitar = (nodo: ts.Node): void => {
     todos.push(nodo);
     ts.forEachChild(nodo, visitar);
   };
-  visitar(ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true));
+  visitar(arbolDe(ruta, texto));
   return todos;
 }
 

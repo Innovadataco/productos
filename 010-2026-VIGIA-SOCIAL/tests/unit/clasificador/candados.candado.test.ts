@@ -8,7 +8,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { destino, importacion, literal, nodos, nombreDe } from "../ia/apoyo/arbol";
+import { arbolDe, destino, importacion, literal, nodos, nombreDe } from "../ia/apoyo/arbol";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const PUERTA = "src/clasificador/clasificador.ts";
@@ -43,8 +43,7 @@ const llamadasAPedir = (f: Fuentes): string[] =>
   [...f].filter(([ruta, texto]) => nodos(ruta, texto).some(tomaPedir)).map(([ruta]) => ruta);
 
 function esDeNavegador(ruta: string, texto: string): boolean {
-  const archivo = ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true);
-  return archivo.statements.some((s) => ts.isExpressionStatement(s) && literal(s.expression) === "use client");
+  return arbolDe(ruta, texto).statements.some((s) => ts.isExpressionStatement(s) && literal(s.expression) === "use client");
 }
 
 const SUFIJOS = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx"];
