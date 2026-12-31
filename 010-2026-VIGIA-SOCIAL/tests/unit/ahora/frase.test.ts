@@ -457,7 +457,7 @@ describe("lectura vieja o que aún no existe", () => {
     const v = ventana(12, { enContra: 12, autoresEnContra: 12, autoresEnContraOPendientes: 12 });
     const ayer = atrasada(hora("23:55", 14));
     expect(frase({ ahora: hora("0:20"), hoy: conteos(12, { enContra: 12 }), ventana: v }, ayer)).toBe(
-      "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte. 12 cuentas en contra en la última hora.",
+      "Al menos 12 cuentas en contra en la última hora. Desde las 23:55 de ayer tengo solo una parte.",
     );
     expect(frase({ ahora: hora("0:20"), ventana: v }, ayer)).toBe("Hasta las 23:55 de ayer iban 12 cuentas en contra en la última hora.");
   });
@@ -470,7 +470,15 @@ describe("lectura vieja o que aún no existe", () => {
     test("la alerta se sostiene con lo ya guardado, y dice que es una parte", () => {
       const v = ventana(40, { enContra: 40, autoresEnContra: 40, autoresEnContraOPendientes: null });
       expect(frase({ hoy: conteos(40, { enContra: 40 }), ventana: v, parcialEn }, vieja)).toBe(
-        `${parte} Al menos 40 cuentas en contra en la última hora.`,
+        "Al menos 40 cuentas en contra en la última hora. Desde las 14:06 tengo solo una parte.",
+      );
+    });
+
+    test("tampoco pasada la medianoche, sin ninguna de hoy", () => {
+      const r = { ahora: hora("0:20"), ventana: ventana(5, { enContra: 4 }), parcialEn: hora("23:50", 14) };
+      expect(frase(r, atrasada(hora("23:40", 14)))).toBe(
+        "Hasta las 23:40 de ayer llega la última lectura terminada; de ahí en adelante tengo solo una parte. " +
+          "En la última hora, 5 menciones, 4 en contra; de hoy no tengo ninguna.",
       );
     });
 

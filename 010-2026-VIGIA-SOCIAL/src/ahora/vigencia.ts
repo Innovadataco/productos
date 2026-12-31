@@ -20,8 +20,8 @@ export function minutosSinLeer({ ahora }: Pick<Cuando, "ahora">, lectura: Lectur
   return (ahora.getTime() - Date.parse(lectura.ultima.iso)) / MINUTO_MS;
 }
 
-/** Desde lo último que se guardó, también de una lectura que no ha terminado. */
-export function minutosSinGuardar(r: Pick<Resumen, "ahora" | "parcialEn">, lectura: LecturaAhora): number | null {
+/** Desde lo último que se sabe: la última lectura terminada, o lo que guardó después otra sin terminar. */
+export function minutosSinSaber(r: Pick<Resumen, "ahora" | "parcialEn">, lectura: LecturaAhora): number | null {
   const minutos = minutosSinLeer(r, lectura);
   if (minutos === null || !r.parcialEn) return minutos;
   return Math.min(minutos, (r.ahora.getTime() - r.parcialEn.getTime()) / MINUTO_MS);

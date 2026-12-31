@@ -96,7 +96,7 @@ describe("los conteos", () => {
     await sembrar(menciones);
     await sembrar(inventar(semilla + 100, 20), CLIENTE_B);
     const { resumen } = await cargado();
-    expect(comparable(resumen)).toEqual(comparable(soloDelContrato(resumenDe(menciones, AHORA))));
+    expect(comparable(resumen)).toEqual(comparable(soloDelContrato(resumenDe(menciones, AHORA, { ultima: hace(1) }))));
   });
 
   test("los bordes: la que cumple justo una hora ya no está en la ventana, y la de la medianoche es de hoy", async () => {
@@ -111,7 +111,7 @@ describe("los conteos", () => {
     const { resumen } = await cargado();
     expect(resumen.ventana.menciones).toBe(2);
     expect(resumen.hoy.menciones).toBe(5);
-    expect(comparable(resumen)).toEqual(comparable(soloDelContrato(resumenDe(menciones, AHORA))));
+    expect(comparable(resumen)).toEqual(comparable(soloDelContrato(resumenDe(menciones, AHORA, { ultima: hace(1) }))));
   });
 
   test("lo propio y lo de otro cliente no cuentan", async () => {
@@ -245,28 +245,77 @@ describe("lo que ya no se puede saber", () => {
     expect(await completo()).toBe(false);
   });
 
-  test("tras una caída, lo que ya guardó la lectura a medias sostiene la alerta y no se fecha con la anterior", async () => {
-    await quitarFuente();
-    await ponerFuente(arranque, CLIENTE_A, hace(75));
-    await sembrar(Array.from({ length: 12 }, (_, i) => mencion(10 + i, { autor: String(i + 1) })));
-    const mensaje = async () => (await comoWeb((tx) => leerAhora(tx, OPCIONES))) as { datos: { mensaje: { nivel: unknown; texto: string } } };
-    expect((await mensaje()).datos.mensaje.nivel).toBeNull();
-    // Empezada y sin nada recibido todavía, no dice nada nuevo.
-    await ponerRecorrido(arranque, CLIENTE_A, hace(2), 0);
-    expect((await mensaje()).datos.mensaje.nivel).toBeNull();
-    await ponerRecorrido(arranque, CLIENTE_A, hace(2), 12);
-    const { nivel, texto } = (await mensaje()).datos.mensaje;
-    expect(nivel).toBe("alerta");
-    expect(texto).toMatch(/^Hasta las 14:06 llega la última lectura terminada; de ahí en adelante tengo solo una parte\. 12 cuentas en contra/);
-  });
+  describe("lo guardado después de la última lectura terminada", () => {
+    const parcial = async () => (await cargado()).resumen.parcialEn;
+    const criticas = (cuantas: number, minutos = 10, guardada?: Date, cliente = CLIENTE_A) =>
+      sembrar(Array.from({ length: cuantas }, (_, i) => mencion(minutos + i, { autor: String(i + 1), guardada })), cliente);
+    const nivel = async (o: Partial<OpcionesAhora> = {}) => {
+      const carga = await comoWeb((tx) => leerAhora(tx, { ...OPCIONES, ...o }));
+      return carga.tipo === "datos" ? carga.datos.mensaje.nivel : carga.tipo;
+    };
+    const TRES_HORAS = { entorno: { ...ENTORNO, VIGIA_ALERTA_VENTANA_MIN: "180" } };
+    const alasDe75 = async () => {
+      await quitarFuente();
+      await ponerFuente(arranque, CLIENTE_A, hace(75));
+    };
 
-  test("si la lectura a medias se abandonó, lo que guardó sigue contando igual", async () => {
-    await quitarFuente();
-    await ponerFuente(arranque, CLIENTE_A, hace(75), true, hace(2));
-    expect((await cargado()).resumen.parcialEn).toEqual(hace(2));
-    await quitarFuente();
-    await ponerFuente(arranque, CLIENTE_A, hace(1), true, hace(1));
-    expect((await cargado()).resumen.parcialEn).toBeNull();
+    test("COMPUERTA: con críticas de sobra, el agente que vuelve de una caída y aún se pone al día no apaga la alerta", async () => {
+      await alasDe75();
+      expect(await nivel()).toBeNull();
+      await ponerRecorrido(arranque, CLIENTE_A, hace(2), 40);
+      await criticas(40, 5, hace(1));
+      expect(await nivel()).toBe("alerta");
+    });
+
+    test("la sostiene por la hora en que se guardó", async () => {
+      await quitarFuente();
+      await ponerFuente(arranque, CLIENTE_A, hace(170));
+      await criticas(12, 100, hace(61));
+      expect(await nivel(TRES_HORAS)).toBeNull();
+      await criticas(1, 120, hace(60));
+      expect(await nivel(TRES_HORAS)).toBe("alerta");
+    });
+
+    test("no la revive una vieja recién guardada, ni la de otro cliente", async () => {
+      await alasDe75();
+      await criticas(12, 76, hace(1));
+      await criticas(12, 5, hace(1), CLIENTE_B);
+      expect(await parcial()).toBeNull();
+      expect([await nivel(), await nivel(TRES_HORAS)]).toEqual([null, null]);
+    });
+
+    test("tras una caída, la frase dice primero la alerta y no la fecha con la anterior", async () => {
+      await alasDe75();
+      await criticas(12);
+      expect(await parcial()).toEqual(hace(10));
+      expect(await comoWeb((tx) => leerAhora(tx, OPCIONES))).toMatchObject({
+        datos: {
+          lectura: { tipo: "atrasada", ultima: { etiqueta: "14:06" } },
+          mensaje: {
+            nivel: "alerta",
+            texto:
+              "Al menos 12 cuentas en contra en la última hora, la mayoría por el corte de agua. " +
+              "Desde las 14:06 tengo solo una parte.",
+          },
+        },
+      });
+    });
+
+    test("cuenta aunque no haya entrado a la cola, y no lo que ya estaba", async () => {
+      await alasDe75();
+      await sembrar([mencion(80), mencion(75)]);
+      expect(await parcial()).toBeNull();
+      await sembrar([{ ...mencion(20, { estado: "pendiente" }), sinCola: true }]);
+      expect(await parcial()).toEqual(hace(20));
+      expect((await cargado()).resumen.hoy.completo).toBe(false);
+    });
+
+    test("sin ninguna lectura terminada no hay con qué comparar", async () => {
+      await quitarFuente();
+      await ponerFuente(arranque, CLIENTE_A, null);
+      await criticas(1);
+      expect(await parcial()).toBeNull();
+    });
   });
 });
 
@@ -346,7 +395,8 @@ describe("lo pendiente", () => {
       estado: "vencida", postura: null, tema: null, gravedad: null, modelo: null, version_instrucciones: null, cerrada_en: cerrada,
     });
     await vencida("2030-01-15T10:00:00Z");
-    await vencida("2030-01-14T21:00:00Z");
+    // Pudo cerrarse entre las 20:00 y las 21:00, y son las 20:21.
+    await vencida("2030-01-14T20:00:00Z");
     await vencida("2030-01-14T19:00:00Z");
     expect((await pendientes()).vencidas).toBe(2);
   });

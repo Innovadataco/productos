@@ -1,7 +1,7 @@
 /** El nivel lo decide el código con cuentas distintas, nunca con mensajes (contrato §2, regla 1). */
 import type { LecturaAhora, NivelAhora } from "@/pantallas/contrato/ahora";
 import type { Autores, Resumen, TramoResumen } from "./resumen";
-import { lecturaVigente, minutosSinGuardar } from "./vigencia";
+import { lecturaVigente, minutosSinSaber } from "./vigencia";
 
 /** Lo más que dura una alerta sin lecturas nuevas, aunque la ventana del cliente sea más larga (contrato). */
 const SIN_LEER_MAXIMO_MIN = 60;
@@ -20,9 +20,9 @@ function decidir(r: Resumen, conteo: Autores, { umbral, lectura }: Regla): Nivel
   return alDia && r.configurado && ap !== null && ap < umbral ? "calma" : null;
 }
 
-/** Lo leído solo sostiene la alerta mientras lo último guardado caiga dentro de la ventana y no pase de una hora. */
+/** Lo leído solo sostiene la alerta mientras lo último que se sabe caiga dentro de la ventana y no pase de una hora. */
 function yaNoSostiene(r: Resumen, lectura: LecturaAhora): boolean {
-  const minutos = minutosSinGuardar(r, lectura);
+  const minutos = minutosSinSaber(r, lectura);
   return minutos === null || !(minutos <= Math.min(r.ventanaMin, SIN_LEER_MAXIMO_MIN));
 }
 
