@@ -84,9 +84,11 @@ describe("motor: cuadros y tamaño", () => {
     expect(peor).toBeLessThan(0.01);
   });
 
-  test("con cuadros lentos pasa a 1.200 puntos", () => {
+  test("con dos tandas de cuadros lentos pasa a 1.200 puntos", () => {
     const { lienzo, correr } = montar();
     correr(31, 25);
+    expect(lienzo.puntos()).toHaveLength(3000);
+    correr(30, 25);
     correr(1, 25);
     expect(lienzo.puntos()).toHaveLength(1200);
   });
@@ -234,7 +236,7 @@ describe("motor: quieta", () => {
   const deAlerta = (lienzo: ReturnType<typeof contextoDoble>) =>
     lienzo.puntos().every((r) => PALETA.puntos[PASO_ALERTA].includes(r.estilo as string));
 
-  test("al fijarla detiene el bucle y dibuja un solo cuadro con el estado final", () => {
+  test("al fijarla a mitad de una transición detiene el bucle y dibuja un solo cuadro con la forma en su meta", () => {
     const { lienzo, doble, motor, correr } = montar();
     motor.cambiar("alerta");
     correr(3);
@@ -245,7 +247,9 @@ describe("motor: quieta", () => {
 
     expect(doble.pendientes()).toBe(0);
     expect(lienzo.degradados).toHaveLength(1);
-    expect(posiciones(lienzo)).toEqual(cuadroEsperado(0.85));
+    expect(deAlerta(lienzo)).toBe(true);
+    // No salta a la pose fija (t y giro en 0): conserva donde iba. El valor exacto está en pausa.test.ts.
+    expect(posiciones(lienzo)).not.toEqual(cuadroEsperado(0.85));
     correr(3);
     expect(lienzo.rectangulos).toHaveLength(0);
   });
@@ -281,8 +285,9 @@ describe("motor: quieta", () => {
   test("al quitarla sigue desde el cuadro fijo, sin salto", () => {
     const { lienzo, doble, motor, correr } = montar();
     correr(3);
+    lienzo.limpiar();
     motor.fijarQuieta(true);
-    const fijo = cuadroEsperado(0);
+    const fijo = posiciones(lienzo);
     doble.avanzar(60_000);
 
     motor.fijarQuieta(false);

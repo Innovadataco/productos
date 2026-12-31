@@ -2,7 +2,7 @@
 import { type Bucle, crearBucle } from "./bucle";
 import { crearEscena } from "./escena";
 import { calcularMedidas } from "./medidas";
-import type { Azar, ContextoPintor, EntornoEsfera, EstadoEsfera, LienzoEsfera, MotorEsfera } from "./tipos";
+import type { AspectoEsfera, Azar, ContextoPintor, EntornoEsfera, EstadoEsfera, LienzoEsfera, MotorEsfera } from "./tipos";
 
 export interface PartesMotor {
   readonly lienzo: LienzoEsfera;
@@ -46,19 +46,21 @@ export function crearMotor(partes: PartesMotor): MotorEsfera {
   /** Decide qué toca según el tamaño, la visibilidad, `quieta` y «reducir movimiento». */
   const revisar = () => {
     const { medidas, borrado } = ajustarLienzo(partes);
-    escena.fijarMedidas(medidas);
+    escena.fijarMedidas(medidas, borrado);
     if (!entorno.seVe() || medidas.ancho <= 0 || medidas.alto <= 0) return detener();
     if (!sinMovimiento()) return seguirAnimando(bucle, borrado, escena.dibujar);
     detener();
-    escena.dibujarFinal();
+    // Si coinciden la pausa y «reducir movimiento», manda «reducir movimiento».
+    if (entorno.reducirMovimiento()) return escena.dibujarFinal();
+    escena.congelar();
   };
 
   const soltar = entorno.alCambiar(revisar);
   revisar();
 
   return {
-    cambiar: (estado: EstadoEsfera) => {
-      if (montado && escena.cambiar(estado) && sinMovimiento()) revisar();
+    cambiar: (estado: EstadoEsfera, aspecto?: AspectoEsfera) => {
+      if (montado && escena.cambiar(estado, aspecto) && sinMovimiento()) revisar();
     },
     fijarQuieta: (nueva: boolean) => {
       if (!montado || nueva === quieta) return;

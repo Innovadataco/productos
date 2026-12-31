@@ -36,7 +36,9 @@ class Observador {
 class Tamano extends Observador {}
 class Interseccion extends Observador {}
 
-const lienzo = { clientWidth: 375, clientHeight: 800 } as HTMLCanvasElement;
+const crearLienzo = () => Object.assign(new Destino(), { clientWidth: 375, clientHeight: 800, width: 750 });
+let soporte = crearLienzo();
+let lienzo = soporte as unknown as HTMLCanvasElement;
 let movimiento = Object.assign(new Destino(), { matches: false });
 let ventana = new Destino();
 let documento = Object.assign(new Destino(), { visibilityState: "visible" });
@@ -46,6 +48,8 @@ const consultar = vi.fn(() => movimiento);
 
 beforeEach(() => {
   Observador.creados = [];
+  soporte = crearLienzo();
+  lienzo = soporte as unknown as HTMLCanvasElement;
   movimiento = Object.assign(new Destino(), { matches: false });
   ventana = new Destino();
   documento = Object.assign(new Destino(), { visibilityState: "visible" });
@@ -115,6 +119,17 @@ describe("entorno del navegador: avisos", () => {
     expect(avisado).toHaveBeenCalledTimes(4);
   });
 
+  test("al restaurarse el contexto 2D marca el lienzo como borrado y avisa", () => {
+    const avisado = vi.fn();
+    crearEntornoNavegador(lienzo).alCambiar(avisado);
+
+    lienzo.dispatchEvent(new Event("contextrestored"));
+
+    // Con ancho 0 el motor lo vuelve a medir, a escalar y a dibujar.
+    expect(lienzo.width).toBe(0);
+    expect(avisado).toHaveBeenCalledTimes(1);
+  });
+
   test("fuera de la pantalla no se ve, y manda la última entrada", () => {
     const entorno = crearEntornoNavegador(lienzo);
     const avisado = vi.fn();
@@ -139,6 +154,7 @@ describe("entorno del navegador: avisos", () => {
     movimiento.dispatchEvent(new Event("change"));
 
     expect([ventana.oyentes.size, documento.oyentes.size, movimiento.oyentes.size]).toEqual([0, 0, 0]);
+    expect(soporte.oyentes.size).toBe(0);
     expect(Observador.creados.flatMap((o) => o.mirando)).toEqual([]);
     expect(avisado).not.toHaveBeenCalled();
   });

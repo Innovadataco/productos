@@ -13,6 +13,8 @@ export interface Cuadro {
   readonly paleta: Paleta;
   readonly s: number;
   readonly habla: number;
+  /** Sin el campo, 0: los colores de siempre. */
+  readonly liso?: number;
   readonly puntos: Puntos;
 }
 
@@ -31,9 +33,10 @@ function pintarFondo(contexto: ContextoPintor, { medidas, paleta, s, habla }: Cu
 }
 
 export function pintar(contexto: ContextoPintor, cuadro: Cuadro): void {
-  const { paleta, s, puntos } = cuadro;
+  const { paleta, s, liso = 0, puntos } = cuadro;
   pintarFondo(contexto, cuadro);
-  const tonos = paleta.puntos[pasoDe(s)];
+  const tabla = liso > 0 ? paleta.lisos[Math.round(liso * (paleta.lisos.length - 1))] : paleta.puntos;
+  const tonos = tabla[pasoDe(s)];
   for (let i = 0; i < puntos.cantidad; i += 1) {
     contexto.globalAlpha = puntos.opacidad[i];
     contexto.fillStyle = tonos[puntos.tono[i]];
