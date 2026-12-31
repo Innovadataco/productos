@@ -26,11 +26,22 @@ export function tokenDeSesion(cookies: string | null): string | null {
   return valor !== null && huellaDeToken(valor) ? valor : null;
 }
 
-const conEstado = <C>(cuerpo: C, cookies: readonly string[] = []): Resultado<C> => ({ codigo: 200, cuerpo, cookies });
-
 function averia(error: unknown): void {
   registrarAveria("sesion", motivoMostrable(error));
 }
+
+/**
+ * Cierra la sesión que traía la cookie de este navegador, sea de quien sea: la nueva la reemplaza. Se llama solo con la
+ * nueva ya abierta y corre aparte, así que no retiene la respuesta ni la cambia. Con el plazo de la operación vencido no
+ * cierra nada: la cookie nueva no llegó.
+ */
+export function cerrarSesionReemplazada(cookies: string | null, senal: AbortSignal): void {
+  const token = tokenDeSesion(cookies);
+  if (!token || senal.aborted) return;
+  void cerrarSesion(token).catch(averia);
+}
+
+const conEstado = <C>(cuerpo: C, cookies: readonly string[] = []): Resultado<C> => ({ codigo: 200, cuerpo, cookies });
 
 async function oNoDisponible<C>(trabajo: () => Promise<Resultado<C>>): Promise<Resultado<C>> {
   try {
@@ -84,11 +95,12 @@ export async function elegirClienteDeSesion(
     oNoDisponible(async () => {
       const token = tokenDeSesion(p.cookies);
       if (!token || !esUuid(clienteId)) return conEstado(NO_SE_PUDO);
+      // Elegir no devuelve el vencimiento, que no cambia: se toma ANTES. Validar después, con el token ya rotado, dejaría
+      // fuera a la persona si fallara.
+      const sesion = await validarSesion(token);
+      if (sesion.estado !== "viva") return conEstado(NO_SE_PUDO);
       try {
         const { token: nuevo } = await elegirCliente(token, clienteId);
-        // Elegir no devuelve el vencimiento: se toma de validar el token nuevo.
-        const sesion = await validarSesion(nuevo);
-        if (sesion.estado !== "viva") return conEstado(NO_SE_PUDO);
         return conEstado<CuerpoElegirCliente>({ estado: "elegido" }, [cookieDeSesion(nuevo, sesion.venceEn)]);
       } catch (error) {
         if (error instanceof EleccionRechazada) return conEstado(NO_SE_PUDO);

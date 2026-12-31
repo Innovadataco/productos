@@ -159,7 +159,7 @@ describe("plazos por rol", () => {
   test.each([
     ["vs010_app", "15s", "5s", "30s"],
     ["vs010_agente", "30s", "5s", "60s"],
-    ["vs010_ingreso", "15s", "5s", "30s"],
+    ["vs010_ingreso", "5s", "3s", "30s"],
     ["vs010_migrador", "5min", "10s", "60s"],
   ])("%s: sentencia %s, candado %s, transacción quieta %s", async (rol, sentencia, candado, quieta) => {
     const [fila] = await arranque.$queryRaw<Array<{ config: string[] | null }>>`

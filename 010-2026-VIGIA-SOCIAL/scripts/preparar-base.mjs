@@ -26,12 +26,14 @@ const BYTES_DE_RESUMEN = 32;
 export const ROL_MIGRADOR = "vs010_migrador";
 // Plazos de cada rol, del lado del servidor: sentencia, espera de un candado y transacción abierta sin hacer nada.
 // La app y el ingreso responden a personas (cortos); el agente trabaja por lotes; el migrador corre migraciones.
+// Los del ingreso van por debajo del plazo de cada operación de acceso (10 s, src/acceso/cupo.ts).
 const plazos = (sentencia, candado, quieta) => ({
   statement_timeout: sentencia,
   lock_timeout: candado,
   idle_in_transaction_session_timeout: quieta,
 });
 const PLAZOS_APP = plazos("15s", "5s", "30s");
+const PLAZOS_INGRESO = plazos("5s", "3s", "30s");
 const PLAZOS_AGENTE = plazos("30s", "5s", "60s");
 const PLAZOS_MIGRADOR = plazos("5min", "10s", "60s");
 
@@ -41,7 +43,7 @@ export const ROLES = [
   { rol: "vs010_app", variable: "VIGIA_CLAVE_APP", omision: "desarrollo-vs010-app", plazos: PLAZOS_APP },
   { rol: "vs010_agente", variable: "VIGIA_CLAVE_AGENTE", omision: "desarrollo-vs010-agente", plazos: PLAZOS_AGENTE },
   // Solo abre sesiones: ningún permiso sobre tablas (prisma/privilegios.sql).
-  { rol: "vs010_ingreso", variable: "VIGIA_CLAVE_INGRESO", omision: "desarrollo-vs010-ingreso", plazos: PLAZOS_APP },
+  { rol: "vs010_ingreso", variable: "VIGIA_CLAVE_INGRESO", omision: "desarrollo-vs010-ingreso", plazos: PLAZOS_INGRESO },
 ];
 
 // Los únicos con los que se entra a un servidor desechable: el del compose local y el del CI.

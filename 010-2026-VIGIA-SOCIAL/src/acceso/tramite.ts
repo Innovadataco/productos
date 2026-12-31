@@ -40,7 +40,8 @@ type Tramite<P, C> = Readonly<{
   leer: (cuerpo: unknown) => P | null;
   /** Sin cupo solo lo que no toca la base. */
   cupo?: ConCupo;
-  hacer: (pedido: P, entorno: Entorno) => Promise<Resultado<C>>;
+  /** `senal` se activa al vencer el plazo de la operación. */
+  hacer: (pedido: P, entorno: Entorno, senal: AbortSignal) => Promise<Resultado<C>>;
 }>;
 
 export async function tramitar<P, C>(
@@ -57,8 +58,8 @@ export async function tramitar<P, C>(
     if (!origenPermitido(recibido.origen)) return await rechazar("origen", ORIGEN_NO_PERMITIDO);
     const pedido = leer(recibido.cuerpo);
     if (pedido === null) return await rechazar("forma", PEDIDO_INVALIDO);
-    if (!cupo) return await hacer(pedido, entorno);
-    const turno = await cupo(() => hacer(pedido, entorno));
+    if (!cupo) return await hacer(pedido, entorno, new AbortController().signal);
+    const turno = await cupo((senal) => hacer(pedido, entorno, senal));
     if (turno.estado === "ocupado") return await rechazar("cupo", OCUPADO);
     if (turno.estado === "sin_respuesta") return await rechazar("sin_respuesta", NO_DISPONIBLE);
     return turno.valor;

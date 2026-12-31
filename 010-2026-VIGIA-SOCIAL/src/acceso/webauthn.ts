@@ -151,15 +151,15 @@ async function comprobarRegistro(
   if (vieneDeOtroOrigen(respuesta.response.clientDataJSON)) return rechazo("origen_cruzado");
   if (!formatoAdmitido(respuesta.response.attestationObject)) return rechazo("formato_no_admitido");
 
-  const { verified, registrationInfo } = await verifyRegistrationResponse({
+  const verificacion = await verifyRegistrationResponse({
     ...esperado(config, reto),
     response: respuesta,
     requireUserVerification: true,
     supportedAlgorithmIDs: [...ALGORITMOS],
   });
-  if (verified !== true) return rechazo("firma_no_valida");
+  if (!verificacion.verified) return rechazo("firma_no_valida");
 
-  const { credential, credentialDeviceType } = registrationInfo!;
+  const { credential, credentialDeviceType } = verificacion.registrationInfo;
   // La librería no compara el `id` declarado con el que firmó el equipo.
   if (credential.id !== respuesta.id) return rechazo("identidad_no_coincide");
   const credencial = new Uint8Array(isoBase64URL.toBuffer(credential.id));

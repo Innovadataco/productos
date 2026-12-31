@@ -7,7 +7,6 @@ import {
   esRechazoDeIngreso,
   leerLlave,
   mirarEnlaceEnBase,
-  PLAZO_DE_BASE_MS,
   purgarCuentas,
 } from "@/db/ingreso";
 import { errorDePrisma } from "../../apoyo/base-de-acceso";
@@ -227,14 +226,28 @@ describe("rechazo o fallo", () => {
     expect(JSON.stringify(desenlace)).not.toContain("secreto-inventado");
   });
 
-  test("una base que no contesta es un fallo al cumplirse el plazo, no antes", async () => {
+  // El límite de cada espera está en la conexión y en la base: abandonarla aquí dejaría la consulta viva sin dueño.
+  test("una consulta sin terminar no se abandona: el desenlace llega cuando ella termina", async () => {
     vi.useFakeTimers();
-    const colgada = { $queryRaw: () => new Promise(() => {}) } as never;
+    let soltar!: (filas: unknown) => void;
+    const lenta = { $queryRaw: () => new Promise((resolver) => (soltar = resolver)) } as never;
     let desenlace: unknown;
-    void mirar(colgada).then((d) => (desenlace = d));
-    await vi.advanceTimersByTimeAsync(PLAZO_DE_BASE_MS - 1);
+    void mirar(lenta).then((d) => (desenlace = d));
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(desenlace).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(desenlace).toEqual({ estado: "fallo", motivo: "La base no respondió a tiempo." });
+    soltar([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(desenlace).toEqual({ estado: "hecho", valor: null });
+  });
+});
+
+describe("con el plazo de la operación vencido no se empieza una escritura", () => {
+  test.each<[string, (db: never, senal: AbortSignal) => Promise<unknown>]>([
+    ["completarRegistro", (db, senal) => completarRegistro(registro, db, senal)],
+    ["completarEntrada", (db, senal) => completarEntrada(entrada, db, senal)],
+  ])("%s", async (_nombre, llamar) => {
+    const { db, llamadas } = baseCon([]);
+    await expect(llamar(db, AbortSignal.abort())).resolves.toEqual({ estado: "fallo", motivo: expect.any(String) });
+    expect(llamadas).toEqual([]);
   });
 });

@@ -24,6 +24,13 @@ import {
   valorDe,
 } from "../../apoyo/recorrido-de-acceso";
 
+/** Suelta lo retenido y deja terminar el trabajo en tiempo real: el reloj falso no mueve la comprobación de firmas. */
+async function soltarYReposar(soltar: () => void): Promise<void> {
+  vi.useRealTimers();
+  soltar();
+  await new Promise((resolver) => setTimeout(resolver, 50));
+}
+
 let base: BaseDeAcceso;
 vi.mock("@/db/prisma", () => ({ baseDe: async () => base.db }));
 
@@ -362,15 +369,60 @@ function contextoDeValor(sobre: string): Buffer {
 describe("los plazos", () => {
   const faltos = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-  test("con la base colgada: 503, y los lugares se liberan", async () => {
+  test("con la base colgada: 503 al plazo, y los lugares siguen tomados mientras las consultas vivan", async () => {
     faltos();
     const { codigo } = enlaceNuevo(base);
-    Array.from({ length: 8 }, () => base.retener("vs010_enlace_mirar"));
+    const sueltas = Array.from({ length: 8 }, () => base.retener("vs010_enlace_mirar"));
     const colgadas = Array.from({ length: 8 }, () => mirarEnlace(post({ codigo })));
-    await vi.advanceTimersByTimeAsync(8_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     for (const resultado of await Promise.all(colgadas)) expect(resultado).toEqual(NO_DISPONIBLE);
 
+    // No entran consultas reales por encima del tope.
+    await expect(mirarEnlace(post({ codigo }))).resolves.toMatchObject({ codigo: 429 });
+    expect(base.funciones().filter((f) => f === "vs010_enlace_mirar")).toHaveLength(8);
+
+    for (const soltar of sueltas) soltar();
+    await vi.advanceTimersByTimeAsync(0);
     await expect(mirarEnlace(post({ codigo }))).resolves.toMatchObject({ cuerpo: { estado: "sirve" } });
+  });
+
+  test("el plazo es de la operación y no de cada llamada: una llamada de 9 s no es un fallo", async () => {
+    const { codigo } = enlaceNuevo(base);
+    faltos();
+    const soltar = base.retener("vs010_enlace_mirar");
+    const respuesta = mirarEnlace(post({ codigo }));
+    await vi.advanceTimersByTimeAsync(9_000);
+    soltar();
+
+    await expect(respuesta).resolves.toMatchObject({ cuerpo: { estado: "sirve" } });
+  });
+
+  test("si el plazo venció antes de completar, no se escribe nada y el enlace sigue vivo", async () => {
+    const { pedido, enlace } = await empezado();
+    faltos();
+    const soltar = base.retener("vs010_enlace_mirar");
+    const respuesta = terminarRegistro(pedido);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(respuesta).resolves.toEqual(NO_DISPONIBLE);
+
+    await soltarYReposar(soltar);
+
+    expect(base.funciones()).not.toContain("vs010_registro_completar");
+    expect(enlace.cerrado).toBe(false);
+  });
+
+  test("si el plazo venció, un intento fallido tampoco se anota", async () => {
+    const { pedido } = await empezado({ origen: "https://ajeno.example" });
+    base.anotados.length = 0;
+    faltos();
+    const soltar = base.retener("vs010_enlace_mirar");
+    const respuesta = terminarRegistro(pedido);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(respuesta).resolves.toEqual(NO_DISPONIBLE);
+
+    await soltarYReposar(soltar);
+
+    expect(base.anotados).toEqual([]);
   });
 
   test("si vence el plazo del cupo con la operación en curso: 503 (no se sabe), no 429", async () => {
@@ -417,4 +469,35 @@ test("ni las respuestas ni el registro llevan el código, el token, el reto, la 
   expect(lineas.length).toBeGreaterThan(0);
   for (const secreto of [...secretos, token]) expect(salida).not.toContain(secreto);
   expect(JSON.stringify(registrado.cuerpo)).not.toContain(token);
+});
+
+describe("la sesión que traía la cookie", () => {
+  async function conSesionPrevia(cambios = {}) {
+    const token = nuevoToken();
+    const huella = huellaDeToken(token)!;
+    base.sesiones.push({ huella, usuario: "otra", cliente: null, venceEn: new Date(Date.now() + 3_600_000), inactiva: false });
+    const listo = await empezado(cambios);
+    const pedido = { ...listo.pedido, cookies: `${listo.pedido.cookies}; ${COOKIE_DE_SESION}=${token}` };
+    return { ...listo, pedido, viva: () => base.sesiones.some((s) => s.huella.equals(huella)) };
+  }
+
+  test("se cierra después de completar el registro", async () => {
+    const { pedido, viva } = await conSesionPrevia();
+    await expect(terminarRegistro(pedido)).resolves.toMatchObject({ cuerpo: { estado: "registrado" } });
+    await vi.waitFor(() => expect(viva()).toBe(false));
+    const funciones = base.funciones();
+    expect(funciones.indexOf("vs010_sesion_cerrar")).toBeGreaterThan(funciones.indexOf("vs010_registro_completar"));
+  });
+
+  test.each([
+    ["la respuesta no vale", { origen: "https://ajeno.example" }, false],
+    ["la base rechaza", {}, true],
+  ])("si el registro no se hace porque %s, sigue viva", async (_caso, cambios, rechaza) => {
+    const { pedido, viva } = await conSesionPrevia(cambios);
+    if (rechaza) base.averiar({ funcion: "vs010_registro_completar", cuando: "antes", error: rechazo() });
+    await expect(terminarRegistro(pedido)).resolves.not.toMatchObject({ cuerpo: { estado: "registrado" } });
+    await new Promise((resolver) => setTimeout(resolver, 20));
+    expect(viva()).toBe(true);
+    expect(base.funciones()).not.toContain("vs010_sesion_cerrar");
+  });
 });

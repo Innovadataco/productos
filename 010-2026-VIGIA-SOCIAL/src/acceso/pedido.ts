@@ -7,7 +7,8 @@ const TIPO_ADMITIDO = "application/json";
 
 /**
  * Lee solo Origin, Cookie y el cuerpo (JSON, tope 32 KB). Nunca Host, X-Forwarded-* ni la dirección del pedido.
- * Un cuerpo ilegible, de otro tipo o grande llega como `undefined`: la función de destino responde 400.
+ * Un cuerpo ilegible, de otro tipo o grande llega como `undefined`: el registro y la entrada responden 400. Salir y
+ * elegir cliente no usan el cuerpo y no lo miran.
  */
 export async function leerPedido(request: Request): Promise<PedidoDePost> {
   return Object.freeze({

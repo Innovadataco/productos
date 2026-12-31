@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { empezarEntrada, terminarEntrada } from "@/acceso/entrada";
 import { leerPedido } from "@/acceso/pedido";
 import { sellarReto } from "@/acceso/sobre-reto";
-import { huellaDeToken } from "@/sesion/token";
+import { huellaDeToken, nuevoToken } from "@/sesion/token";
 import { crearCredencial } from "../../apoyo/autenticador";
 import { crearBaseDeAcceso, rechazo, type BaseDeAcceso } from "../../apoyo/base-de-acceso";
 import {
@@ -20,6 +20,13 @@ import {
   valorDe,
   type Registrada,
 } from "../../apoyo/recorrido-de-acceso";
+
+/** Suelta lo retenido y deja terminar el trabajo en tiempo real: el reloj falso no mueve la comprobación de firmas. */
+async function soltarYReposar(soltar: () => void): Promise<void> {
+  vi.useRealTimers();
+  soltar();
+  await new Promise((resolver) => setTimeout(resolver, 50));
+}
 
 let base: BaseDeAcceso;
 vi.mock("@/db/prisma", () => ({ baseDe: async () => base.db }));
@@ -275,4 +282,87 @@ test("con la base caída y nivel debug, nada del pedido sale en respuestas ni re
   expect(lineas.length).toBeGreaterThan(0);
   expect(salida).toContain("error no previsto (Error)");
   for (const secreto of secretos) expect(salida).not.toContain(secreto);
+});
+
+/** Volver a entrar en un navegador que ya traía una sesión: la cookie nueva la reemplaza, así que se cierra. */
+describe("la sesión que traía la cookie", () => {
+  async function conSesionPrevia(cambios: Parameters<typeof pedidoDeEntrada>[1] = {}) {
+    const token = nuevoToken();
+    const huella = huellaDeToken(token)!;
+    base.sesiones.push({ huella, usuario: "otra", cliente: null, venceEn: new Date(Date.now() + 3_600_000), inactiva: false });
+    const pedido = await pedidoDeEntrada(registrada, cambios);
+    const viva = () => base.sesiones.some((s) => s.huella.equals(huella));
+    return { pedido: { ...pedido, cookies: `${pedido.cookies}; ${COOKIE_DE_SESION}=${token}` }, viva };
+  }
+  const reposo = () => new Promise((resolver) => setTimeout(resolver, 20));
+  const ENTRO = { cuerpo: { estado: "entro" } };
+
+  test("se cierra después de abrir la nueva, y la nueva queda", async () => {
+    const { pedido, viva } = await conSesionPrevia();
+    await expect(terminarEntrada(pedido)).resolves.toMatchObject(ENTRO);
+    await vi.waitFor(() => expect(viva()).toBe(false));
+    const funciones = base.funciones();
+    expect(funciones.indexOf("vs010_sesion_cerrar")).toBeGreaterThan(funciones.indexOf("vs010_entrada_completar"));
+    expect(base.sesiones).toHaveLength(1);
+  });
+
+  test.each([
+    ["la firma no vale", { firmaAlterada: true }, undefined],
+    ["la base rechaza", {}, "rechazo"],
+    ["la base falla", {}, "fallo"],
+  ] as const)("si la entrada no se hace porque %s, sigue viva", async (_caso, cambios, averia) => {
+    const { pedido, viva } = await conSesionPrevia(cambios);
+    if (averia) {
+      base.averiar({ funcion: "vs010_entrada_completar", cuando: "antes", error: averia === "rechazo" ? rechazo() : undefined });
+    }
+    await terminarEntrada(pedido);
+    await reposo();
+    expect(viva()).toBe(true);
+    expect(base.funciones()).not.toContain("vs010_sesion_cerrar");
+  });
+
+  test("si cerrar falla, se registra sin el mensaje y la respuesta no cambia", async () => {
+    const { pedido } = await conSesionPrevia();
+    base.averiar({ funcion: "vs010_sesion_cerrar", cuando: "antes", error: new Error("secreto-de-la-base") });
+    await expect(terminarEntrada(pedido)).resolves.toMatchObject(ENTRO);
+    await vi.waitFor(() => expect(lineas.join("")).toContain('"sesion"'));
+    expect(lineas.join("")).not.toContain("secreto-de-la-base");
+  });
+
+  test("si cerrar no termina, la respuesta no la espera", async () => {
+    const { pedido, viva } = await conSesionPrevia();
+    const soltar = base.retener("vs010_sesion_cerrar");
+    await expect(terminarEntrada(pedido)).resolves.toMatchObject(ENTRO);
+    soltar();
+    await vi.waitFor(() => expect(viva()).toBe(false));
+  });
+
+  test("si el plazo venció mientras se abría la nueva, no se cierra: esa cookie nunca llegó", async () => {
+    const { pedido, viva } = await conSesionPrevia();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const soltar = base.retener("vs010_entrada_completar");
+    const respuesta = terminarEntrada(pedido);
+    // La escritura ya salió cuando vence el plazo (la firma se comprueba con asíncronos que el reloj falso no mueve).
+    await vi.waitFor(() => expect(base.funciones()).toContain("vs010_entrada_completar"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(respuesta).resolves.toEqual(NO_DISPONIBLE);
+    await soltarYReposar(soltar);
+    // La que ya había salido sí abrió la sesión.
+    expect(base.sesiones).toHaveLength(2);
+    expect(viva()).toBe(true);
+    expect(base.funciones()).not.toContain("vs010_sesion_cerrar");
+    expect(base.funciones()).not.toContain("vs010_cuenta_purgar");
+  });
+
+  test("si el plazo venció antes de completar, no se abre sesión", async () => {
+    const pedido = await pedidoDeEntrada(registrada);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const soltar = base.retener("vs010_llave_leer");
+    const respuesta = terminarEntrada(pedido);
+    await vi.waitFor(() => expect(base.funciones()).toContain("vs010_llave_leer"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(respuesta).resolves.toEqual(NO_DISPONIBLE);
+    await soltarYReposar(soltar);
+    expect(base.funciones()).not.toContain("vs010_entrada_completar");
+  });
 });
