@@ -25,8 +25,9 @@ async function enlaceEnTransaccion(tx: Transaccion, { correo, operador }: DatosD
   await exigirMigrador(tx);
   await bloquearAdministradores(tx);
   const actor = await exigirOperador(tx, operador);
+  // La fila queda tomada: una baja a la vez espera, o esta consulta la espera y ya no lo encuentra.
   const [usuario] = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT u.id::text AS id FROM usuario AS u WHERE u.correo = ${correo} AND u.estado = 'activo'`;
+    SELECT u.id::text AS id FROM usuario AS u WHERE u.correo = ${correo} AND u.estado = 'activo' FOR NO KEY UPDATE OF u`;
   // El mismo mensaje para quien no existe y para quien está de baja.
   if (!usuario) throw new ErrorComando("No se pudo crear el enlace.");
   const [fila] = await tx.$queryRaw<Array<{ vence: unknown }>>`

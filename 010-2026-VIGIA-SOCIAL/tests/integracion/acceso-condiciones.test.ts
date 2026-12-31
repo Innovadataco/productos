@@ -31,6 +31,7 @@ import {
   validar,
   type Validacion,
 } from "./apoyo/sesiones";
+import { interponer } from "./apoyo/transacciones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");
@@ -143,11 +144,12 @@ describe("condición 2: validar solo en READ COMMITTED", () => {
 
 describe("condición 3: una sesión ya inactiva no se renueva aunque la validación hubiera esperado", () => {
   test("cumple su inactividad mientras espera a una transacción que solo tiene la fila", PLAZO_DE_PRUEBA, async () => {
-    // Con un tope de un minuto y el último uso hace 57 s: viva al pedir, inactiva 3 s después.
+    // Con un tope de un minuto y el último uso hace 50 s: viva al pedir, inactiva 10 s después. La app corta a los 5 s
+    // una espera de candado: aquí se le da más, para que el margen no dependa de lo cargada que esté la máquina.
     const huella = await sembrarSesion(migrador, {
       usuario: USUARIO,
       creadaHace: 10,
-      usoHace: 57 / 60,
+      usoHace: 50 / 60,
       inactividad: 1,
     });
     const [antes] = await sesionesDe(arranque, USUARIO);
@@ -159,7 +161,16 @@ describe("condición 3: una sesión ya inactiva no se renueva aunque la validaci
     let pedido!: ReturnType<typeof desenlace<Validacion[]>>;
     await migrador.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS uno FROM sesion WHERE huella = ${huella} FOR NO KEY UPDATE`;
-      pedido = desenlace(validar(app, huella));
+      pedido = desenlace(
+        app.$transaction(
+          async (deLaApp) => {
+            await deLaApp.$executeRawUnsafe("SET LOCAL lock_timeout = '25s'");
+            await deLaApp.$executeRawUnsafe("SET LOCAL statement_timeout = '25s'");
+            return validar(deLaApp, huella);
+          },
+          { timeout: 25_000 },
+        ),
+      );
       expect(await hastaBloqueadaOTerminada(arranque, "vs010_app", pedido)).toBe("bloqueada");
       expect(await cumplida()).toBe(false);
       while (!(await cumplida())) await new Promise((seguir) => setTimeout(seguir, 100));
@@ -174,15 +185,30 @@ describe("condición 3: una sesión ya inactiva no se renueva aunque la validaci
 });
 
 describe("condición 4: la baja de un cliente falla pronto si no consigue la fila", () => {
-  /** Menos que el plazo de candado del migrador (10 s) y que el de la transacción de Prisma (5 s). */
-  const PRONTO_MS = 4_000;
+  /** El plazo que pone la baja. Se mira en la base al ir a tocar la fila: no depende del reloj de la prueba. */
+  const PLAZO_DE_LA_BAJA = "2s";
+  /** Y, con margen para una máquina cargada, menos que el plazo de candado del migrador (10 s). */
+  const PRONTO_MS = 8_000;
   const estado = async () => {
     const [fila] = await arranque.$queryRaw<Array<{ estado: string; con_llave: boolean; huellas: number }>>`
       SELECT c.estado, l.sobre IS NOT NULL AS con_llave, (SELECT count(*)::int FROM auditoria) AS huellas
       FROM cliente c JOIN llave_cliente l ON l.cliente_id = c.id`;
     return fila!;
   };
-  const baja = () => conMigrador((tx) => bajaEnTransaccion(tx, CLIENTE));
+  const plazos: string[] = [];
+  const baja = () =>
+    conMigrador((tx) =>
+      bajaEnTransaccion(
+        interponer(tx, {
+          antes: async (sql) => {
+            if (!sql.startsWith("UPDATE cliente")) return;
+            const [fila] = await tx.$queryRaw<Array<{ plazo: string }>>`SELECT current_setting('lock_timeout') AS plazo`;
+            plazos.push(fila!.plazo);
+          },
+        }),
+        CLIENTE,
+      ),
+    );
 
   test("con la fila ocupada falla con su mensaje, sin nada a medias, y repetida funciona", PLAZO_DE_PRUEBA, async () => {
     let error: unknown;
@@ -202,6 +228,7 @@ describe("condición 4: la baja de un cliente falla pronto si no consigue la fil
       "La fila del cliente está ocupada por otra operación: no se cambió nada. Repita la baja.",
     );
     expect(duro).toBeLessThan(PRONTO_MS);
+    expect(plazos).toEqual([PLAZO_DE_LA_BAJA]);
     expect(await estado()).toEqual({ estado: "activo", con_llave: true, huellas: 0 });
 
     await expect(baja()).resolves.toEqual({ llavesDestruidas: 1 });

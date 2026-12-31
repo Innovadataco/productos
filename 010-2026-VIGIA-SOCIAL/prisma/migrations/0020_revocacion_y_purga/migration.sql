@@ -27,7 +27,9 @@ BEGIN
 END
 $$;
 
--- Quien pasa a administrador de IDC entra de nuevo: una sesión de antes no hereda lo que ahora puede.
+-- Quien pasa a administrador de IDC entra de nuevo: ni una sesión ni un enlace de antes heredan lo que ahora puede.
+-- Con un enlace viejo, quien lo tenga registraría su equipo y entraría como administrador. Sus llaves sí se conservan:
+-- son de la misma persona, que ya demostró tener el equipo, y para entrar con ellas hay que firmar otra vez.
 CREATE FUNCTION vs010_admin_cierra() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
@@ -39,6 +41,8 @@ BEGIN
   END IF;
   -- Choca con el FOR SHARE de quien está entrando: o espera y ve su sesión, o la entrada espera al ascenso.
   PERFORM 1 FROM public.usuario AS u WHERE u.id = NEW.usuario_id FOR NO KEY UPDATE;
+  UPDATE public.enlace_acceso AS e SET cerrado_en = pg_catalog.clock_timestamp(), cierre = 'revocado'
+  WHERE e.usuario_id = NEW.usuario_id AND e.cerrado_en IS NULL AND e.vence_en > pg_catalog.clock_timestamp();
   UPDATE public.sesion AS s SET cerrada_en = pg_catalog.clock_timestamp()
   WHERE s.usuario_id = NEW.usuario_id AND s.cerrada_en IS NULL AND s.vence_en > pg_catalog.clock_timestamp();
   IF FOUND THEN
@@ -50,6 +54,11 @@ $$;
 REVOKE ALL ON FUNCTION vs010_admin_cierra() FROM PUBLIC;
 CREATE TRIGGER administrador_idc_cierra AFTER INSERT ON administrador_idc
   FOR EACH ROW EXECUTE FUNCTION vs010_admin_cierra();
+
+-- La purga busca por vencimiento (intento_acceso, por su índice único, que empieza por la hora).
+CREATE INDEX sesion_vence_en_idx ON sesion (vence_en);
+CREATE INDEX enlace_acceso_vence_en_idx ON enlace_acceso (vence_en);
+CREATE INDEX reto_gastado_vence_en_idx ON reto_gastado (vence_en);
 
 -- El plazo está aquí: ni el dueño de las tablas borra antes.
 CREATE POLICY sesion_migrador_purga ON sesion FOR DELETE TO vs010_migrador

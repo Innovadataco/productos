@@ -22,6 +22,8 @@ CREATE TABLE llave_acceso (
   CONSTRAINT llave_acceso_clave_publica_presente CHECK (octet_length(clave_publica) > 0),
   CONSTRAINT llave_acceso_algoritmo_lista CHECK (algoritmo IN (-7, -8, -257)),
   CONSTRAINT llave_acceso_contador_positivo CHECK (contador >= 0),
+  -- Lo más que cabe en el contador de WebAuthn (4 bytes): uno mayor no lo mandó un equipo.
+  CONSTRAINT llave_acceso_contador_tope CHECK (contador <= 4294967295),
   CONSTRAINT llave_acceso_identificador_32 CHECK (octet_length(identificador) = 32),
   CONSTRAINT llave_acceso_rp_id_presente CHECK (rp_id <> ''),
   CONSTRAINT llave_acceso_equipo_lista CHECK (equipo IN ('celular', 'computador')),
@@ -67,6 +69,8 @@ CREATE POLICY llave_acceso_migrador_cambio ON llave_acceso FOR UPDATE TO vs010_m
 
 -- Puede ser nula por las sesiones abiertas antes de esta migración; vs010_sesion_abrir la exige.
 ALTER TABLE sesion ADD COLUMN llave_id uuid;
+-- Esas se cierran: sin llave, revocar una no las alcanzaría.
+UPDATE sesion SET cerrada_en = clock_timestamp() WHERE cerrada_en IS NULL AND vence_en > clock_timestamp();
 ALTER TABLE sesion ADD CONSTRAINT sesion_llave_id_fkey FOREIGN KEY (llave_id)
   REFERENCES llave_acceso (id) ON DELETE RESTRICT ON UPDATE RESTRICT;
 

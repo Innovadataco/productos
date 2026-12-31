@@ -196,21 +196,26 @@ describe("volverse administrador de IDC", () => {
   const ascender = (db: Pick<PrismaClient, "$executeRawUnsafe">) =>
     db.$executeRawUnsafe(`INSERT INTO administrador_idc (usuario_id) VALUES ('${USUARIO}')`);
 
-  test("cierra sus sesiones, no las de otros ni sus llaves, y lo audita", async () => {
+  test("cierra sus sesiones y su enlace abierto, no los de otros ni sus llaves, y lo audita", async () => {
     const suya = await llave();
+    const abierto = await enlace();
+    const ajeno = await enlace({ usuario: OTRO });
     await sesionCon(suya.id);
     const deOtro = await sesionCon(null, { usuario: OTRO });
     await ascender(migrador);
     expect(await abiertas()).toEqual([deOtro]);
+    expect([await cierreDe(abierto.id), await cierreDe(ajeno.id)]).toEqual(["revocado", null]);
     expect(await revocada(suya.id)).toBe(false);
     expect(await acciones()).toEqual(["SESIONES_CERRADAS_POR_ADMIN"]);
   });
 
-  test("sin ninguna sesión viva no deja huella", async () => {
+  test("sin ninguna sesión viva no deja huella, y un enlace ya vencido no se marca", async () => {
+    const vencido = await enlace({ creadoHace: 31 });
     await sesionCon(null, { cerrada: true });
     await sesionCon(null, { creadaHace: VIDA_MAXIMA_MIN + 1 });
     await ascender(migrador);
     expect(await acciones()).toEqual([]);
+    expect(await cierreDe(vencido.id)).toBeNull();
   });
 
   test.each([

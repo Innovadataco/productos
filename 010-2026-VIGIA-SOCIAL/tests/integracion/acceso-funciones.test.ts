@@ -4,6 +4,7 @@
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { completarEntrada, completarRegistro, leerLlave as leerLlaveDeIngreso } from "@/db/ingreso";
 import {
   anotar,
   auditoriaDeCuenta,
@@ -30,6 +31,7 @@ import {
 } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conHoraPorDelante, esperaParaNoPartirLaHora } from "./apoyo/reloj";
 import { desenlace, huellaAlAzar, sembrarSesion, VIDA_MAXIMA_MIN, type Siembra } from "./apoyo/sesiones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -390,6 +392,37 @@ describe("vs010_entrada_completar", () => {
   });
 });
 
+// 4 294 967 295 es lo más que cabe en el contador de WebAuthn: más allá, la base no lo guarda y la web ve un fallo.
+describe("un contador mayor que el de WebAuthn", () => {
+  const MAXIMO = 4_294_967_295;
+  const deSesion = () => ({ sesion: huellaAlAzar(), vidaMin: 60, inactividadMin: 10 });
+  const delReto = () => ({ reto: huellaAlAzar(), retoVence: enMinutos(5), rpId: RP_ID });
+
+  test("al entrar: fallo, no rechazo; la llave sigue como estaba y sirve", async () => {
+    const { credencial } = await llave({ contador: 3 });
+    const antes = await foto();
+    const pedido = { ...deSesion(), ...delReto(), credencial, contador: MAXIMO + 1 };
+    expect(await completarEntrada(pedido, ingreso)).toMatchObject({ estado: "fallo" });
+    expect(await foto()).toBe(antes);
+    expect(await leerLlaveDeIngreso(credencial, RP_ID, ingreso)).toMatchObject({ estado: "hecho", valor: { contador: 3 } });
+  });
+
+  test("al registrar: fallo, sin llave, y el enlace sigue vivo", async () => {
+    const { huella } = await enlace();
+    const { sesion, vida, inactividad, ...datos } = registroPara(huella, { contador: MAXIMO + 1 });
+    const antes = await foto();
+    const pedido = { ...datos, equipo: "celular" as const, sesion, vidaMin: vida, inactividadMin: inactividad };
+    expect(await completarRegistro(pedido, ingreso)).toMatchObject({ estado: "fallo" });
+    expect(await foto()).toBe(antes);
+  });
+
+  test("el máximo entra y la llave se sigue leyendo", async () => {
+    const { credencial } = await llave({ contador: 3 });
+    await entrar(ingreso, entradaCon(credencial, { contador: MAXIMO }));
+    expect(await leerLlaveDeIngreso(credencial, RP_ID, ingreso)).toMatchObject({ valor: { contador: MAXIMO } });
+  });
+});
+
 describe("internas", () => {
   const abrir = (usuario: string, llaveId: string | null) =>
     migrador.$queryRaw`SELECT public.vs010_sesion_abrir(${usuario}::uuid, ${llaveId}::uuid, ${huellaAlAzar()}, 60, 10) AS vence`;
@@ -434,8 +467,16 @@ describe("vs010_intento_anotar", () => {
     expect(await filas()).toEqual([]);
   });
 
-  test("con una llave conocida suma en una fila por hora, operación y motivo, y no bloquea nada", async () => {
+  test("solo se espera el cambio de hora si no queda el margen", () => {
+    expect(esperaParaNoPartirLaHora(15, 15)).toBe(0);
+    expect(esperaParaNoPartirLaHora(3600, 15)).toBe(0);
+    expect(esperaParaNoPartirLaHora(14, 15)).toBe(14_500);
+    expect(esperaParaNoPartirLaHora(0.0001, 15)).toBe(501);
+  });
+
+  test("con una llave conocida suma en una fila por hora, operación y motivo, y no bloquea nada", { timeout: 45_000 }, async () => {
     const { credencial } = await llave();
+    await conHoraPorDelante(arranque, 15);
     for (let i = 0; i < 100; i += 1) expect(await anotar(ingreso, "entrada", "firma_no_valida", credencial, null)).toBe(true);
     await anotar(ingreso, "entrada", "contador", credencial, null);
     expect(await filas()).toEqual([

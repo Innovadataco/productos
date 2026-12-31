@@ -135,6 +135,7 @@ model Sesion {
 
   @@index([usuarioId])
   @@index([clienteActivo])
+  @@index([venceEn])
   @@map("sesion")
 }
 
@@ -193,6 +194,7 @@ model EnlaceAcceso {
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([usuarioId])
+  @@index([venceEn])
   @@map("enlace_acceso")
 }
 
@@ -201,6 +203,7 @@ model RetoGastado {
   proposito String
   venceEn   DateTime @map("vence_en") @db.Timestamptz(6)
 
+  @@index([venceEn])
   @@map("reto_gastado")
 }
 

@@ -56,6 +56,7 @@ describe("llave_acceso", () => {
     ["una clave pública vacía", { clavePublica: Buffer.alloc(0) }, "llave_acceso_clave_publica_presente"],
     ["un algoritmo fuera de la lista", { algoritmo: -35 }, "llave_acceso_algoritmo_lista"],
     ["un contador negativo", { contador: -1 }, "llave_acceso_contador_positivo"],
+    ["un contador mayor que el de WebAuthn", { contador: 4_294_967_296 }, "llave_acceso_contador_tope"],
     ["un identificador de 31 bytes", { identificador: bytesAlAzar(31) }, "llave_acceso_identificador_32"],
     ["un rp_id vacío", { rpId: "" }, "llave_acceso_rp_id_presente"],
     ["otro equipo", { equipo: "tableta" }, "llave_acceso_equipo_lista"],
@@ -64,7 +65,7 @@ describe("llave_acceso", () => {
   });
 
   test("entran los bordes y los tres algoritmos, y una credencial no se repite", async () => {
-    await llave({ credencial: bytesAlAzar(1), algoritmo: -8 });
+    await llave({ credencial: bytesAlAzar(1), algoritmo: -8, contador: 4_294_967_295 });
     await llave({ credencial: bytesAlAzar(1023), algoritmo: -257, equipo: "computador" });
     const { credencial } = await llave({ algoritmo: -7 });
     await expect(llave({ credencial })).rejects.toThrow(/23505|already exists/);
@@ -248,6 +249,16 @@ describe("auditoría de la cuenta, acciones nuevas", () => {
   test("el actor es un usuario que existe", async () => {
     const sentencia = `INSERT INTO auditoria_cuenta (usuario_id, actor_id, accion) VALUES ('${USUARIO}', '${uuidDe("1")}', 'ALTA_ADMIN')`;
     expect(await error(sentencia)).toMatch(/auditoria_cuenta_actor_id_fkey/);
+  });
+});
+
+describe("la purga busca por vencimiento", () => {
+  test.each(["sesion", "enlace_acceso", "reto_gastado"])("%s tiene un índice por vence_en", async (tabla) => {
+    const indices = await arranque.$queryRaw<Array<{ definicion: string }>>`
+      SELECT indexdef AS definicion FROM pg_indexes WHERE schemaname = 'public' AND tablename = ${tabla}`;
+    expect(indices.map((i) => i.definicion)).toContain(
+      `CREATE INDEX ${tabla}_vence_en_idx ON public.${tabla} USING btree (vence_en)`,
+    );
   });
 });
 

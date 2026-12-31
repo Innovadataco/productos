@@ -32,7 +32,8 @@ function transaccionFalsa({ rol = MIGRADOR, correoExiste = false, vivas = 1, cli
       return sql.startsWith("UPDATE llave_cliente") ? destruidas : 1;
     }),
   };
-  const tablas = () => sentencias.map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
+  const tablas = () =>
+    sentencias.filter((s) => !s.startsWith("LOCK TABLE")).map((s) => /^(?:INSERT INTO|UPDATE) (\w+)/.exec(s)![1]);
   return { tx: tx as never, sentencias, tablas };
 }
 
@@ -50,6 +51,15 @@ describe("alta", () => {
     const { clienteId, usuarioId } = await altaEnTransaccion(tx, DATOS, llavero);
     expect(clienteId).not.toBe(usuarioId);
     expect(tablas()).toEqual(["cliente", "llave_cliente", "usuario", "usuario_cliente", "auditoria", "auditoria"]);
+  });
+
+  test("con administrador, toma el candado de administradores antes de escribir nada", async () => {
+    const con = transaccionFalsa();
+    await altaEnTransaccion(con.tx, { ...DATOS, administrador: true }, llavero);
+    expect(con.sentencias[0]).toBe("LOCK TABLE public.administrador_idc IN SHARE ROW EXCLUSIVE MODE");
+    const sin = transaccionFalsa();
+    await altaEnTransaccion(sin.tx, DATOS, llavero);
+    expect(sin.sentencias.filter((s) => s.startsWith("LOCK"))).toEqual([]);
   });
 
   test("con administrador, además lo inscribe y lo audita", async () => {
