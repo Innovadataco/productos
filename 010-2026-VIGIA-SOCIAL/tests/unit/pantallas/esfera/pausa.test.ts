@@ -1,6 +1,6 @@
 /** Pausar congela la esfera donde está: color y forma en su meta, sin perder el tiempo ni el giro. */
 import { describe, expect, test } from "vitest";
-import { type Animacion, avanzar, cambiarEstado, crearAnimacion } from "@/pantallas/esfera/animacion";
+import { type Animacion, avanzar, cambiarEstado, crearAnimacion, estaAsentada } from "@/pantallas/esfera/animacion";
 import { calcularMedidas } from "@/pantallas/esfera/medidas";
 import { crearMotor } from "@/pantallas/esfera/motor";
 import { crearNube } from "@/pantallas/esfera/nube";
@@ -13,8 +13,10 @@ import { entornoDoble } from "./apoyo/entorno-doble";
 
 const PALETA = crearPaleta();
 const MS = 16;
-/** Más de lo que tarda en asentarse cualquier transición. */
-const ASENTADA = 900;
+/** Cuadros que bastan para asentar los tres estados (la alerta, el más lento, pide 154). Lo comprueba la primera prueba. */
+const ASENTADA = 160;
+/** Cuadros para que en calma el giro pase de 1 radián (pide 262) y se note si se pierde. */
+const CON_GIRO = 270;
 
 function montar() {
   const lienzo = contextoDoble();
@@ -48,6 +50,12 @@ function puntosDe(forma: Forma, ancho = 400, alto = 800) {
 const enX = (lienzo: ReturnType<typeof contextoDoble>) => lienzo.puntos().map((r) => r.x);
 const armada = ({ t, giro }: Animacion, s = 0): Forma => ({ s, habla: 0, forma: 1, t, giro });
 
+describe("la espera de estas pruebas", () => {
+  test.each(["calma", "alerta", "pensando"] as const)("ASENTADA alcanza para que %s quede asentada", (estado) => {
+    expect(estaAsentada(tras(ASENTADA, cambiarEstado(crearAnimacion(), estado)))).toBe(true);
+  });
+});
+
 describe("pausar con la animación asentada", () => {
   test.each(["calma", "alerta", "pensando"] as const)("en %s el cuadro queda idéntico: no se redibuja", (estado) => {
     const { lienzo, doble, motor, correr } = montar();
@@ -63,13 +71,13 @@ describe("pausar con la animación asentada", () => {
 
   test("al cambiar el tamaño redibuja conservando tiempo y giro", () => {
     const { lienzo, doble, motor, correr } = montar();
-    correr(ASENTADA);
+    correr(CON_GIRO);
     motor.fijarQuieta(true);
     lienzo.limpiar();
 
     doble.cambiar({ ancho: 300 });
 
-    const antes = tras(ASENTADA);
+    const antes = tras(CON_GIRO);
     expect(enX(lienzo)).toEqual(puntosDe(armada(antes), 300));
     expect(antes.giro).toBeGreaterThan(1);
   });
@@ -255,6 +263,8 @@ describe("cambio solo de alto", () => {
     doble.cambiar({ alto: 500 });
 
     expect(lienzo.lienzo.height).toBe(1000);
-    expect(enX(lienzo)).toEqual(puntosDe(armada(tras(ASENTADA)), 400, 500));
+    // En marcha, a la forma le falta un resto para 1: solo la pausa la deja armada del todo.
+    const antes = tras(ASENTADA);
+    expect(enX(lienzo)).toEqual(puntosDe(pausada ? armada(antes) : antes, 400, 500));
   });
 });
