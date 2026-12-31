@@ -581,4 +581,11 @@ describe("lo que cambia a cada rato", () => {
     mostrar(con("Subieron las críticas.", "alerta"));
     expect(region()).toBe("En alerta. Subieron las críticas.");
   });
+
+  test("otra mención de gravedad alta sí se dice", () => {
+    mostrar(con("Hoy llegaron 2 menciones de gravedad alta, la última a las 11:20.", "calma"));
+    mostrar(con("Hoy llegaron 3 menciones de gravedad alta, la última a las 11:40.", "calma"));
+
+    expect(region()).toContain("3 menciones de gravedad alta");
+  });
 });

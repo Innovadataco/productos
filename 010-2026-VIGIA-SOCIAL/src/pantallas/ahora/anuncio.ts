@@ -8,8 +8,8 @@ const YA_CIERRA = /[.?!\u2026]$/;
 const unir = (partes: readonly (string | null | undefined)[]): string =>
   partes.flatMap((parte) => (parte ? [YA_CIERRA.test(parte) ? parte : `${parte}.`] : [])).join(" ");
 
-/** Las cifras y las horas cambian a cada minuto: por ellas solas no se repite la frase. */
-const sinCifras = (texto: string) => texto.replaceAll(/\d+/g, "#");
+/** Las cifras y las horas cambian a cada minuto: por ellas solas no se repite la frase. Otra de gravedad alta sí. */
+const sinCifras = (texto: string) => texto.replaceAll(/\b\d+\b(?! menci(?:ón|ones) de gravedad alta)/g, "#");
 
 /** Por qué falta algo. La hora de la última lectura y las cantidades cambian a cada rato: no se dicen solas. */
 const motivosDe = ({ detalles }: Vista) => detalles.filter(({ motivo }) => motivo).map(({ texto }) => texto);

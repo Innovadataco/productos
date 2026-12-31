@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Lo que sale si una pantalla se cae. No dice qué falló: el detalle queda en el registro. El botón carga la página
+ * Lo que sale si una pantalla se cae. No dice qué falló. El botón carga la página
  * entera, con su propio nonce, y no depende de lo que se cayó.
  */
 import { useEffect, useRef } from "react";

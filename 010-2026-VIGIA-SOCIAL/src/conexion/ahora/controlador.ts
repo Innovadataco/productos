@@ -38,6 +38,8 @@ export interface PuertosAhora {
 /** Los avisos del navegador. Solo adelantan un pedido: lo que se muestra lo decide su resultado. */
 export interface Ventana {
   alVolverLaRed(avisar: () => void): () => void;
+  /** El navegador va a guardar la página entera, con lo que muestre. */
+  alCongelar(avisar: () => void): () => void;
   /** La página vuelve entera desde la memoria del navegador, con lo que mostraba al irse. */
   alRestaurar(avisar: () => void): () => void;
 }
@@ -106,6 +108,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   let aplicado = 0;
   /** Los pedidos hasta aquí son de antes de volver con «Atrás»: no enseñan nada. */
   let descartados = 0;
+  let congelada = false;
   let activo = false;
   /** Desde cuándo está oculta la página. */
   let ocultaDesde: number | null = null;
@@ -201,6 +204,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     if (enCurso || situacion.tipo === "fuera") return;
     const mia = { orden: (ordenes += 1), desde: reloj.ahora() };
     enCurso = mia;
+    volvioLaRed = false;
     cancelar();
     const traida = await servicio.cargar();
     if (situacion.tipo !== "dentro") return;
@@ -256,16 +260,31 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
   }
 
   function alVolverLaRed(): void {
-    if (!visibilidad.visible()) return;
     volvioLaRed = enCurso !== null;
-    void cargar();
+    if (visibilidad.visible()) void cargar();
+  }
+
+  function soltarLoDeAntes(): void {
+    enCurso = null;
+    descartados = ordenes;
+  }
+
+  /** Se sueltan los datos antes de que el navegador guarde la página: al volver no se ven ni un instante. */
+  function alCongelar(): void {
+    if (situacion.tipo === "fuera") return;
+    congelada = true;
+    soltarLoDeAntes();
+    cancelar();
+    cancelarVencimiento();
+    ponerEstado({ tipo: "cargando" });
   }
 
   /** La sesión pudo cerrarse en otra pestaña: nada se enseña sin confirmar. Lo que estaba en camino ya no llega. */
   function alRestaurar(): void {
     if (situacion.tipo === "fuera") return;
-    enCurso = null;
-    descartados = ordenes;
+    // Si se congeló, lo de antes ya se soltó, y lo que esté en camino es de ahora.
+    if (!congelada) soltarLoDeAntes();
+    congelada = false;
     ocultaDesde = null;
     volverDeCero();
   }
@@ -307,7 +326,7 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       // Abierta en segundo plano: nadie avisó que se ocultó.
       if (!visibilidad.visible()) ocultaDesde ??= reloj.ahora();
       const soltar = [
-        // Antes que la visibilidad, que también oye esa vuelta: así sale un solo pedido.
+        ventana.alCongelar(alCongelar),
         ventana.alRestaurar(alRestaurar),
         ventana.alVolverLaRed(alVolverLaRed),
         visibilidad.alCambiar(alCambiarVisibilidad),
@@ -329,8 +348,11 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       const { estado } = situacion;
       if (estado.tipo !== "error") return;
       if (estado.operacion === "preguntar") return void preguntar(estado.pregunta);
-      const { datos, respuesta } = estado;
-      ponerEstado({ tipo: "cargando", ...(datos && { datos }), ...(respuesta && { respuesta }) });
+      ponerEstado(
+        estado.datos
+          ? { tipo: "cargando", datos: estado.datos, ...(estado.respuesta && { respuesta: estado.respuesta }) }
+          : { tipo: "cargando" },
+      );
       void cargar();
     },
     salir() {

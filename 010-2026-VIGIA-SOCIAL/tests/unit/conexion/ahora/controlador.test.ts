@@ -40,6 +40,7 @@ let ahora: number;
 let tareas: readonly { readonly en: number; readonly hacer: () => void }[];
 let volvioLaRed: () => void;
 let restaurada: () => void;
+let congelada: () => void;
 let visible: boolean;
 let avisar: () => void;
 let control: ControladorAhora;
@@ -64,6 +65,7 @@ function abrir(inicial: CargaAhora | null) {
       visibilidad: { visible: () => visible, alCambiar: (fn) => ((avisar = fn), () => void (avisar = () => undefined)) },
       ventana: {
         alVolverLaRed: (fn) => ((volvioLaRed = fn), () => void (volvioLaRed = () => undefined)),
+        alCongelar: (fn) => ((congelada = fn), () => void (congelada = () => undefined)),
         alRestaurar: (fn) => ((restaurada = fn), () => void (restaurada = () => undefined)),
       },
     },
@@ -844,4 +846,51 @@ test("un ajuste de segundos hacia atrás no recarga desde cero", async () => {
   ahora -= AJUSTE_DE_HORA_MS + 1;
   await cargas.contestar(bien(ALERTA));
   expect(estado()).toEqual({ tipo: "cargando" });
+});
+
+describe("al irse con «Atrás» y volver", () => {
+  test("los datos se sueltan antes de que el navegador guarde la página", () => {
+    abrir(ALERTA);
+    congelada();
+
+    expect([estado(), cargas.cuantas(), tareas]).toEqual([{ tipo: "cargando" }, 0, []]);
+  });
+
+  test.each([
+    ["primero se ve y después se restaura", () => [mostrar(true), restaurada()]],
+    ["primero se restaura y después se ve", () => [((visible = true), restaurada()), mostrar(true)]],
+  ])("si %s, sale un solo pedido", (_orden, volver) => {
+    abrir(ALERTA);
+    congelada();
+    mostrar(false);
+
+    volver();
+
+    expect([estado(), cargas.cuantas()]).toEqual([{ tipo: "cargando" }, 1]);
+  });
+});
+
+test("si la red vuelve con la página oculta y un pedido colgado, al fallar ya a la vista se pide otra vez", async () => {
+  abrir(ALERTA);
+  pasar(CADA_MS);
+  mostrar(false);
+  volvioLaRed();
+  mostrar(true);
+  await cargas.contestar(SIN_RED);
+
+  expect(cargas.cuantas()).toBe(1);
+});
+
+test("el aviso de red de un pedido abandonado no adelanta los siguientes", async () => {
+  abrir(ALERTA);
+  pasar(CADA_MS);
+  volvioLaRed();
+  mostrar(false);
+  pasar(PLAZO_MS + 1);
+  mostrar(true);
+  expect(cargas.cuantas()).toBe(2);
+  await cargas.contestar(SIN_RED);
+  await cargas.contestar(SIN_RED);
+
+  expect(cargas.cuantas()).toBe(0);
 });

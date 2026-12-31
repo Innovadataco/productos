@@ -28,3 +28,17 @@ test("avisa solo si la página vuelve de la memoria del navegador, hasta que se 
 
   expect(avisar).toHaveBeenCalledTimes(1);
 });
+
+test("avisa solo si el navegador va a guardar la página, hasta que se suelta", () => {
+  const avisar = vi.fn();
+  const alIrse = (persisted: boolean) => Object.assign(new Event("pagehide"), { persisted });
+  const soltar = crearVentana(window).alCongelar(avisar);
+
+  window.dispatchEvent(alIrse(false));
+  expect(avisar).not.toHaveBeenCalled();
+  window.dispatchEvent(alIrse(true));
+  soltar();
+  window.dispatchEvent(alIrse(true));
+
+  expect(avisar).toHaveBeenCalledTimes(1);
+});

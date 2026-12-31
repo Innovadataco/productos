@@ -125,6 +125,20 @@ export interface RespuestaAhora {
   readonly calculada: Momento;
 }
 
+/** No se pudo cargar: con lo último que se supo a la vista, o ya sin datos. */
+export type FalloDeCarga<ConDatos extends boolean> = {
+  readonly tipo: "error";
+  readonly operacion: "cargar";
+  /** El pedido no llegó a ninguna parte. Sin esto, algo contestó y no sirvió, o no contestó a tiempo. */
+  readonly sinConexion?: true;
+} & (ConDatos extends true
+  ? { readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
+  : {
+      readonly datos?: undefined;
+      /** Cuándo se leyó X por última vez, si los datos ya se quitaron por viejos. */
+      readonly ultima?: Momento;
+    });
+
 /** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */
 export type EstadoAhora =
   | { readonly tipo: "cargando"; readonly datos?: DatosAhora; readonly respuesta?: RespuestaAhora }
@@ -132,16 +146,8 @@ export type EstadoAhora =
   | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora }
   | { readonly tipo: "listo"; readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
-  | {
-      readonly tipo: "error";
-      readonly operacion: "cargar";
-      readonly datos?: DatosAhora;
-      readonly respuesta?: RespuestaAhora;
-      /** El pedido no llegó a ninguna parte. Sin esto, algo contestó y no sirvió, o no contestó a tiempo. */
-      readonly sinConexion?: true;
-      /** Cuándo se leyó X por última vez, si los datos ya se quitaron por viejos. */
-      readonly ultima?: Momento;
-    }
+  | FalloDeCarga<true>
+  | FalloDeCarga<false>
   | {
       readonly tipo: "error";
       readonly operacion: "preguntar";

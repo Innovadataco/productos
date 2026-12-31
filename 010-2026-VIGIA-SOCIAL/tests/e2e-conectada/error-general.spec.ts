@@ -40,6 +40,8 @@ for (const [nombre, armazon] of [["una pantalla", false], ["el armazón", true]]
     const titulo = page.getByRole("heading", { name: TITULO });
     await expect(titulo).toBeVisible();
     await expect(titulo).toBeFocused();
+    // La del armazón reemplaza el documento: no lleva la envoltura de las pantallas.
+    await expect(page.locator("body > main")).toHaveCount(armazon ? 1 : 0);
     await expect(page.getByRole("main")).toHaveCSS("background-color", "rgb(9, 9, 13)");
     await expect(page.locator("html")).toHaveAttribute("lang", "es-CO");
     expect(await page.content()).not.toContain(SECRETO);
