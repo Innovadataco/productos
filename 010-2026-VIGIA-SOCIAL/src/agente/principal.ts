@@ -1,7 +1,10 @@
 /** Entrada del proceso agente (`npm run agente`). */
 import { crearAgente } from "@/agente/agente";
+import { crearCiclos } from "@/agente/ciclos";
+import { relojReal } from "@/agente/reloj";
 import { NIVEL_LOG_OMISION, leerEntorno } from "@/config/entorno";
 import { comprobarBaseAlArrancar } from "@/db/arranque";
+import { clientesActivos, conClienteDeAgente } from "@/db/con-cliente";
 import { motivoMostrable } from "@/errores";
 import { crearRegistro } from "@/registro/log";
 
@@ -10,7 +13,16 @@ async function principal(): Promise<void> {
   const registro = crearRegistro({ nivel: nivelLog });
   // Sin base, o con otro rol, el agente no arranca.
   await comprobarBaseAlArrancar("vs010_agente");
-  terminar(await crearAgente({ registro, proceso: process }).iniciar());
+  const ciclos = crearCiclos({
+    clientes: () => clientesActivos(),
+    enCliente: (cliente) => (fn) => conClienteDeAgente(cliente, fn),
+    reloj: relojReal,
+    registro,
+    entorno: process.env,
+    // La pone la conexión con X, que todavía no está: hasta entonces el agente solo borra.
+    conexion: null,
+  });
+  terminar(await crearAgente({ registro, proceso: process, ciclos }).iniciar());
 }
 
 /**

@@ -11,13 +11,19 @@ export interface Pasada {
   readonly maximo: number;
 }
 
-/** Las que siguen vigentes, primero las nuevas. Devuelve cuántas entraron. */
-export async function encolar(tx: Transaccion, { ahora, maximo }: Pasada): Promise<number> {
+/** Las que siguen vigentes, primero las nuevas; con `leidasHasta`, solo las leídas para entonces. Dice cuántas entraron. */
+export async function encolar(
+  tx: Transaccion,
+  { ahora, maximo, leidasHasta }: Pasada & { readonly leidasHasta?: Date },
+): Promise<number> {
   if (!(await pedirCandado(tx))) return 0;
+  // `leida_en` es la hora de la base: sin límite no se compara con la del agente, que puede ir atrasada.
+  const hasta = leidasHasta?.toISOString() ?? null;
   return tx.$executeRaw`
     INSERT INTO analisis_mencion (cliente_id, publicacion_id, creada_en, leida_en, vence_en)
     SELECT p.cliente_id, p.id, p.creada_en, p.leida_en, p.vence_en FROM publicacion p
     WHERE p.origen = 'mencion' AND p.vence_en > ${ahora.toISOString()}::text::timestamptz
+      AND (${hasta}::text IS NULL OR p.leida_en <= ${hasta}::text::timestamptz)
       AND NOT EXISTS (SELECT 1 FROM analisis_mencion a WHERE a.cliente_id = p.cliente_id AND a.publicacion_id = p.id)
     ORDER BY p.creada_en DESC LIMIT ${maximo}::int
     ON CONFLICT DO NOTHING`;

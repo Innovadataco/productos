@@ -5,6 +5,7 @@
 import { anotarSinCaer } from "@/agente/ciclo";
 import { porCadaCliente } from "@/agente/por-cliente";
 import type { Reloj } from "@/agente/reloj";
+import { motivoMostrable } from "@/errores";
 import type { ResultadoCliente } from "@/lectura/leer-cliente";
 import { datosDeError } from "@/lectura/registro-de-error";
 import type { Registro } from "@/registro/log";
@@ -86,7 +87,7 @@ export function crearTareaLeer(d: DepsLeer): (senal: AbortSignal) => Promise<voi
 
   const alFallar = (cliente: string, error: unknown): void => {
     agenda.treguas.set(cliente, ahora());
-    d.registro.error("falló un cliente al leer", { ciclo: "leer", cliente, ...datosDeError(error) });
+    d.registro.error("falló un cliente al leer", { ciclo: "leer", cliente, motivo: motivoMostrable(error), ...datosDeError(error) });
   };
 
   return async (senal) => {
@@ -97,7 +98,7 @@ export function crearTareaLeer(d: DepsLeer): (senal: AbortSignal) => Promise<voi
         await leer(cliente, senal);
       } catch (error) {
         anotarSinCaer("falló la lectura", () =>
-          d.registro.error("falló la lectura", { ciclo: "leer", cliente, ...datosDeError(error) }),
+          d.registro.error("falló la lectura", { ciclo: "leer", cliente, motivo: motivoMostrable(error), ...datosDeError(error) }),
         );
       }
       await d.trasLeer(cliente);

@@ -1,0 +1,118 @@
+/**
+ * Los tres ciclos del agente y con qué corre cada uno. Borrar corre siempre; a los otros, si les falta configuración,
+ * no se les arranca y se dice cuál falta.
+ */
+import { crearTareaBorrar } from "@/agente/borrar";
+import { crearCiclo, type Ciclo } from "@/agente/ciclo";
+import { crearTareaClasificar } from "@/agente/clasificar";
+import { cadenciaDe, crearLectorDeCliente, encolarLeidas } from "@/agente/lector-de-cliente";
+import { crearTareaLeer } from "@/agente/leer";
+import { crearPreparador, leerSelloCon, leerSobre, type LeerCuenta } from "@/agente/preparar-cliente";
+import type { Reloj } from "@/agente/reloj";
+import { crearColaBase } from "@/analisis/cola-base";
+import { crearSonda } from "@/analisis/sonda";
+import { ErrorCifrado } from "@/cifrado/errores";
+import { obtenerLlavero } from "@/cifrado/llavero";
+import { crearClasificador } from "@/clasificador/clasificador";
+import { crearTemas } from "@/clasificador/temas";
+import { ErrorMostrable, motivoMostrable } from "@/errores";
+import type { EnTransaccion } from "@/gasto/transaccion";
+import { configDesde, type ConfigIa } from "@/ia/config";
+import { crearContadorEnMemoria } from "@/ia/contador";
+import type { Proveedor } from "@/ia/contrato";
+import { crearProveedorLocal } from "@/ia/local";
+import type { PiezaPermiso } from "@/lectura/permiso";
+import type { Registro } from "@/registro/log";
+import type { DependenciasX } from "@/x/transporte";
+
+/** Lo que pone la conexión con X. */
+export interface PiezasDeConexion {
+  permisoDe(cliente: string): PiezaPermiso;
+  readonly cuentaConectada: LeerCuenta;
+  readonly x: DependenciasX;
+}
+
+export interface DepsCiclos {
+  /** Los activos. */
+  clientes(): Promise<readonly string[]>;
+  enCliente(cliente: string): EnTransaccion;
+  readonly reloj: Reloj;
+  readonly registro: Registro;
+  readonly entorno: Readonly<Record<string, string | undefined>>;
+  /** Nula: no hay con qué conectarse a X. */
+  readonly conexion: PiezasDeConexion | null;
+  /** Por omisión, el modelo local. */
+  readonly proveedorDe?: (config: ConfigIa) => Proveedor;
+}
+
+const CADA_MINUTO_MS = 60_000;
+/** Mirar si a alguien le toca cuesta una consulta por cliente. */
+const CADA_VISTAZO_MS = 5_000;
+
+type Tarea = (senal: AbortSignal) => Promise<void>;
+
+function exigirConexion({ conexion }: DepsCiclos): PiezasDeConexion {
+  if (!conexion) throw new ErrorMostrable("Falta la conexión con X.");
+  return conexion;
+}
+
+/** Aunque el código tenga una omisión: decidir qué equipo lee los textos es de quien despliega. */
+function exigirVariable({ entorno }: DepsCiclos, nombre: string): void {
+  if (!entorno[nombre]) throw new ErrorMostrable(`Falta ${nombre}.`);
+}
+
+function tareaLeer(d: DepsCiclos): Tarea {
+  const { permisoDe, x } = exigirConexion(d);
+  exigirVariable(d, "VIGIA_CICLO_X_DIA");
+  const { enCliente, reloj, registro, entorno } = d;
+  const lector = { enCliente, reloj, registro, entorno, x, permisoDe, llavero: obtenerLlavero(entorno) };
+  return crearTareaLeer({
+    clientes: d.clientes,
+    cadencia: cadenciaDe(lector),
+    leer: crearLectorDeCliente(lector),
+    trasLeer: encolarLeidas(lector),
+    reloj,
+    registro,
+  });
+}
+
+function tareaClasificar(d: DepsCiclos): Tarea {
+  const { cuentaConectada } = exigirConexion(d);
+  exigirVariable(d, "VIGIA_IA_URL");
+  const { clientes, enCliente, reloj, registro, entorno } = d;
+  const config = configDesde(entorno);
+  const proveedor = (d.proveedorDe ?? crearProveedorLocal)(config);
+  const llavero = obtenerLlavero(entorno);
+  // La sonda no es de ningún cliente: sin nombres y con el único tema que siempre hay.
+  const deLaSonda = {
+    proveedor, contador: crearContadorEnMemoria({ gasto: 0 }), temas: crearTemas([]), persona: { alias: [], cuentas: [] },
+  };
+  return crearTareaClasificar({
+    cola: crearColaBase({ clientes, enCliente, leerSobre, leerSello: leerSelloCon(cuentaConectada) }),
+    preparar: crearPreparador({ enCliente, cuentaConectada, llavero, proveedor, registro, entorno }),
+    sonda: crearSonda(crearClasificador(deLaSonda)),
+    reloj,
+    registro,
+    plazoModeloMs: config.plazoMs,
+  });
+}
+
+/** Los mensajes de `ErrorCifrado` son propios y nombran la variable, nunca la clave. */
+const motivoDe = (error: unknown): string => (error instanceof ErrorCifrado ? error.message : motivoMostrable(error));
+
+export function crearCiclos(d: DepsCiclos): readonly Ciclo[] {
+  const { reloj, registro } = d;
+  const ciclo = (nombre: string, cadaMs: number, armar: (d: DepsCiclos) => Tarea): Ciclo[] => {
+    try {
+      return [crearCiclo({ nombre, cadaMs, tarea: armar(d), reloj, registro })];
+    } catch (error) {
+      registro.warn("ciclo apagado", { ciclo: nombre, motivo: motivoDe(error) });
+      return [];
+    }
+  };
+  return [
+    ...ciclo("borrar", CADA_MINUTO_MS, crearTareaBorrar),
+    ...ciclo("leer", CADA_VISTAZO_MS, tareaLeer),
+    ...ciclo("clasificar", CADA_VISTAZO_MS, tareaClasificar),
+  ];
+}

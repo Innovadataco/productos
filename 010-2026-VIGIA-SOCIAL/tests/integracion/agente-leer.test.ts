@@ -4,19 +4,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { crearTareaLeer } from "@/agente/leer";
 import { cadenciaDe, crearLectorDeCliente, encolarLeidas, type DepsLector } from "@/agente/lector-de-cliente";
 import type { Reloj } from "@/agente/reloj";
-import { generarLlaveCliente } from "@/cifrado/llave-cliente";
-import type { Llavero } from "@/cifrado/llavero";
-import { sellarPermiso } from "@/lectura/permiso";
 import { crearRegistro } from "@/registro/log";
-import { Secreto } from "@/x/secreto";
 import { crearXCronologia } from "../unit/lectura/apoyo/x-cronologia";
 import { dependencias } from "../unit/x/apoyo/x-simulado";
+import { LLAVERO, permisoDeMentira, sembrarLlave } from "./apoyo/agente";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, ponerParametro, registrarPrevio, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
 
 const MIN = 60_000;
-const LLAVERO: Llavero = { activa: "v1", claves: new Map([["v1", Buffer.alloc(32, 7)]]) };
 const ENTORNO = { VIGIA_CICLO_X_DIA: "1" };
 
 let arranque: PrismaClient;
@@ -28,11 +24,7 @@ beforeAll(() => {
 });
 beforeEach(async () => {
   await sembrarClientes(arranque);
-  for (const cliente of [CLIENTE_A, CLIENTE_B]) {
-    const { sobre, kidMaestra } = generarLlaveCliente(cliente, 1, LLAVERO);
-    await arranque.$executeRaw`INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra)
-      VALUES (${cliente}::text::uuid, 1, ${JSON.stringify(sobre)}::text::jsonb, ${kidMaestra})`;
-  }
+  for (const cliente of [CLIENTE_A, CLIENTE_B]) await sembrarLlave(arranque, cliente);
 });
 afterAll(async () => {
   if (arranque) await vaciarBase(arranque);
@@ -55,10 +47,7 @@ function montar(entorno: Record<string, string> = ENTORNO) {
   const enCliente = (cliente: string) => comoAgente(agente, cliente);
   const deps: DepsLector = {
     enCliente,
-    permisoDe: (clienteId) => {
-      const permiso = sellarPermiso({ token: new Secreto("token-inventado"), cuenta: { id: "7", esDuenoDeLaApp: true }, version: "1" });
-      return { clienteId, obtener: async () => permiso, renovar: async () => permiso };
-    },
+    permisoDe: permisoDeMentira,
     llavero: LLAVERO,
     x: dependencias(x.fetch, { ahora: reloj.ahora }).d,
     reloj,
@@ -152,6 +141,6 @@ test("un cliente sin llave no detiene al otro, y se dice sin nada de su contenid
   await m.tarea([CLIENTE_A, CLIENTE_B])(m.senal);
   expect(await encoladas(CLIENTE_A)).toEqual([]);
   expect(await encoladas(CLIENTE_B)).toHaveLength(2);
-  expect(m.lineas).toContainEqual(expect.objectContaining({ msg: "falló la lectura", cliente: CLIENTE_A }));
+  expect(m.lineas).toContainEqual(expect.objectContaining({ msg: "falló la lectura", cliente: CLIENTE_A, motivo: "El cliente no tiene una llave vigente." }));
   expect(JSON.stringify(m.lineas)).not.toMatch(/inventada|token-inventado/);
 });

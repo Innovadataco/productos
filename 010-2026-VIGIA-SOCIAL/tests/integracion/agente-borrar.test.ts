@@ -75,6 +75,16 @@ describe("una vuelta", () => {
     expect(lineas.filter(([nivel]) => nivel === "error")).toEqual([]);
   });
 
+  test("no encola lo recién leído: su lectura puede no haber traído aún la publicación a la que responde", async () => {
+    const hace = (min: number) => new Date(AHORA.getTime() - min * 60_000).toISOString();
+    const leida = (xId: string, min: number) =>
+      sembrarPublicacion(arranque, CLIENTE_A, { xId, creadaEn: hace(90), leidaEn: hace(min), venceEn: VIGENTE });
+    await leida("1", 4);
+    const olvidada = await leida("2", 5);
+    await montar().correr();
+    expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([[olvidada, "pendiente"]]);
+  });
+
   test("no necesita permiso, temas, persona ni día de cobro, y quien no tiene nada no deja línea", async () => {
     const { correr, lineas } = montar();
     await correr();

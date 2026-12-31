@@ -6,20 +6,16 @@ import { crearTareaClasificar } from "@/agente/clasificar";
 import { crearPreparador, leerSelloCon, leerSobre } from "@/agente/preparar-cliente";
 import type { Reloj } from "@/agente/reloj";
 import { crearColaBase } from "@/analisis/cola-base";
-import { guardarPersona, type CuentaConectada } from "@/analisis/persona";
-import { abrirLlaveCliente, generarLlaveCliente } from "@/cifrado/llave-cliente";
-import type { Llavero } from "@/cifrado/llavero";
-import { conMigrador } from "@/db/migrador";
+import type { CuentaConectada } from "@/analisis/persona";
 import type { Proveedor } from "@/ia/contrato";
 import { abrirCifradorDeCliente, type CifradorDeCliente } from "@/lectura/cifrar-publicacion";
 import { crearRegistro } from "@/registro/log";
+import { cargarPersona, cargarTemas, CUENTA, LLAVERO, sembrarLlave } from "./apoyo/agente";
 import { sembrarAnalisis, TABLAS_DE_ANALISIS } from "./apoyo/analisis";
 import { conectar } from "./apoyo/conexiones";
-import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes, USUARIO } from "./apoyo/gasto";
+import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
 
-const LLAVERO: Llavero = { activa: "v1", claves: new Map([["v1", Buffer.alloc(32, 7)]]) };
-const CUENTA: CuentaConectada = { xId: "700", usuario: "cuenta_ejemplo" };
 const AUTOR = "8675309";
 const BUENA = '{"postura":"en_contra","tema":"el puente","gravedad":"media","ordenesEscondidas":false}';
 const HORA = 3_600_000;
@@ -29,17 +25,10 @@ let agente: PrismaClient;
 let cifradores: Map<string, CifradorDeCliente>;
 
 async function conLlave(cliente: string): Promise<void> {
-  const { sobre, kidMaestra } = generarLlaveCliente(cliente, 1, LLAVERO);
-  await arranque.$executeRaw`INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra)
-    VALUES (${cliente}::text::uuid, 1, ${JSON.stringify(sobre)}::text::jsonb, ${kidMaestra})`;
+  const sobre = await sembrarLlave(arranque, cliente);
   cifradores.set(cliente, abrirCifradorDeCliente({ clienteId: cliente, version: 1, sobre, llavero: LLAVERO }));
-  const llave = { clienteId: cliente, version: 1, llave: abrirLlaveCliente(cliente, 1, sobre, LLAVERO) };
-  const persona = { alias: ["Evaristo Monteluna"], cuentas: [] };
-  await conMigrador((tx) => guardarPersona(tx, { llave, cuentaXId: CUENTA.xId, autorId: USUARIO, persona }));
+  await cargarPersona(cliente, sobre, { alias: ["Evaristo Monteluna"], cuentas: [] });
 }
-const conTemas = (cliente: string) => arranque.$executeRaw`
-  INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
-  VALUES (${cliente}::text::uuid, 'temas', '["el puente"]'::jsonb, 1, ${USUARIO}::text::uuid, 'prueba')`;
 
 beforeAll(() => {
   arranque = conectar("ARRANQUE");
@@ -51,7 +40,7 @@ async function empezar(temas = true): Promise<void> {
   await sembrarClientes(arranque);
   for (const cliente of [CLIENTE_A, CLIENTE_B]) {
     await conLlave(cliente);
-    if (temas) await conTemas(cliente);
+    if (temas) await cargarTemas(arranque, cliente, ["el puente"]);
   }
 }
 beforeEach(() => empezar());
@@ -231,9 +220,7 @@ describe("si algo cambia mientras el modelo responde, el resultado se descarta",
       cambiada = true;
       const [l] = await arranque.$queryRaw<Array<{ sobre: unknown }>>`
         SELECT sobre FROM llave_cliente WHERE cliente_id = ${CLIENTE_A}::text::uuid`;
-      const llave = { clienteId: CLIENTE_A, version: 1, llave: abrirLlaveCliente(CLIENTE_A, 1, l!.sobre, LLAVERO) };
-      const persona = { alias: ["Rosalinda"], cuentas: [] };
-      await conMigrador((tx) => guardarPersona(tx, { llave, cuentaXId: CUENTA.xId, autorId: USUARIO, persona }));
+      await cargarPersona(CLIENTE_A, l!.sobre, { alias: ["Rosalinda"], cuentas: [] });
     });
     await m.vuelta();
     expect((await fila(id)).estado).toBe("pendiente");

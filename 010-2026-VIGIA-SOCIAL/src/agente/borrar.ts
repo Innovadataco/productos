@@ -29,6 +29,12 @@ const POR_LOTE = 500;
 const LOTES_POR_PASADA = 20;
 const AJUSTES = Object.freeze({ borradoPorLote: POR_LOTE, borradoLotesPorPasada: LOTES_POR_PASADA });
 
+/**
+ * Lo que dura su turno. Lo recién leído lo encola la propia lectura al terminar, ya con las publicaciones del cliente
+ * guardadas; antes de eso se clasificaría sin su contexto. Aquí solo se recoge lo que una lectura caída dejó.
+ */
+const LO_QUE_DURA_UNA_LECTURA_MS = 5 * 60_000;
+
 interface Vuelta {
   readonly d: DepsBorrar;
   readonly cliente: string;
@@ -81,7 +87,8 @@ async function atender(v: Vuelta): Promise<void> {
   const lote = (fn: (tx: Transaccion) => Promise<number>) => () => porLotes(v, fn);
   const pasada = () => ({ ahora: ahora(), maximo: POR_LOTE });
   await paso(v, "olvidadas", undefined, lote((tx) => quitarOlvidadas(tx, pasada())));
-  await paso(v, "encolar", undefined, lote((tx) => encolar(tx, pasada())));
+  const leidasHasta = new Date(ahora().getTime() - LO_QUE_DURA_UNA_LECTURA_MS);
+  await paso(v, "encolar", undefined, lote((tx) => encolar(tx, { ...pasada(), leidasHasta })));
   // Lo que un borrado anterior dejó sin cortar.
   await paso(v, "vencidas", undefined, lote((tx) => vencer(tx, { ...pasada(), zona })));
   await paso(v, "totales", undefined, lote((tx) => pasarATotales(tx, { ...pasada(), zona, dias })));

@@ -53,6 +53,14 @@ export async function conClienteDeAgente<T>(clienteId: string, fn: (tx: Transacc
   return enTransaccionDeCliente("vs010_agente", clienteId, fn, db);
 }
 
+/** A quién atiende el agente: solo ids, y es su única consulta sin un cliente fijado. Con otro rol, la base la niega. */
+export async function clientesActivos(db?: Pick<PrismaClient, "$queryRaw">): Promise<readonly string[]> {
+  const base = db ?? (await baseDe("vs010_agente"));
+  const filas = await base.$queryRaw<Array<{ id: string }>>`
+    SELECT c::text AS id FROM public.vs010_clientes_activos() c ORDER BY c`;
+  return filas.map((f) => f.id);
+}
+
 /** `db` es para las pruebas. Sin él, el cliente del rol, comprobado. */
 async function enTransaccionDeCliente<T>(
   rol: RolDeBase,
