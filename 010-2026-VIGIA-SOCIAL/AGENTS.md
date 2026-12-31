@@ -342,7 +342,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Si el sobre no abre (dañado, o sellado con otra versión de la llave) **y la llave del cliente sí**, la conexión queda hasta 7 días por retirar y la baja espera; luego se cierra a revisar en X.
 - Si es la llave del cliente la que no abre, hoy la cola no corre y la baja queda negada sin plazo.
 - Un fallo de certificado o de TLS cuenta como enviado aunque nada llegara a X.
-- Un secreto de la app mal puesto suma rechazos: con 8 y el acceso vencido hace más de 24 h, se cortan todas las conexiones que se estén leyendo.
+- Un secreto de la app mal puesto suma rechazos: con 8 y el acceso vencido hace más de 24 h, se cortan todas las conexiones que se estén leyendo. Una renovación que ya tenía un envío incierto se corta en el primer rechazo, sin esperar los 8.
 - Con la web comprometida se puede fijar una cuenta sin confirmación, porque puede insertar en `x_cuenta`.
 - Tras 8 rechazos seguidos y más de 24 h sin leer, el barrido corta sin un último intento.
 - Si el primer envío de una renovación quedó incierto y el reintento recibe un 429, se corta.
