@@ -259,7 +259,7 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 - **Apartadas:** una publicación que no puede guardarse por su id o su fecha se cuenta en `lectura_fuente.apartadas` y la lectura sigue. Se anota solo la clase y la fuente. Un fallo de la llave, el cifrado o la base no aparta nada.
 - Borrar lo leído conserva huellas, pausas, freno, gasto y lo ya intentado hoy: los seguidores borrados no se vuelven a pedir hasta el día siguiente.
 
-**Al entrar** se exige, antes de tocar la base: almacén, cifrador, permiso y contador del mismo cliente; ajustes dentro de rango; y que el turno (5 min) alcance para una llamada a X con todos sus reintentos. La pieza de permiso tiene plazo propio.
+**Al entrar** se exige, antes de tocar la base, que almacén, cifrador, permiso y contador sean del mismo cliente. Luego se borra lo vencido, y solo después se exigen ajustes dentro de rango y que el turno (5 min) alcance para una llamada a X con todos sus reintentos: un ajuste inválido no detiene el borrado. La pieza de permiso tiene plazo propio.
 
 **En la base** (todas con `cliente_id` y seguridad por fila forzada; el ingreso no tiene nada). «Web» es `vs010_app`; el migrador solo entra para borrar.
 
