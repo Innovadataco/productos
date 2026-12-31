@@ -1,0 +1,75 @@
+/** Contador en memoria: tope por ciclo de cobro, dudoso por día UTC y freno de la reserva normal. */
+import type { ContadorCiclo, ModoLectura } from "@/gasto/ciclo";
+import { cicloVigente, primerCiclo, type CicloCobro } from "@/gasto/ciclo-cobro";
+import { frenado } from "@/gasto/freno";
+import { ErrorXCancelado } from "@/x/errores";
+import type { Reserva } from "@/x/contador";
+
+export interface Apunte {
+  readonly modo: ModoLectura;
+  readonly ciclo: number;
+  readonly cuando: Date;
+  readonly peorCaso: number;
+  estado: "abierta" | "confirmada" | "liberada" | "dudosa";
+  costo?: number;
+}
+
+export interface OpcionesMemoria {
+  readonly ahora: () => Date;
+  readonly topeMicroUsd: number;
+  readonly limiteDudosoMicroUsd: number;
+  readonly diaDeCiclo: () => number;
+}
+
+const dia = (fecha: Date) => fecha.toISOString().slice(0, 10);
+
+/** Una reserva abierta pesa lo mismo que una dudosa. */
+const esDudosa = (a: Apunte) => a.estado === "abierta" || a.estado === "dudosa";
+
+function gastado(a: Apunte): number {
+  if (esDudosa(a)) return a.peorCaso;
+  return a.estado === "confirmada" ? (a.costo ?? 0) : 0;
+}
+
+const suma = (apuntes: readonly Apunte[]) => apuntes.reduce((total, a) => total + gastado(a), 0);
+
+function reservaDe(a: Apunte): Reserva {
+  const cerrar = async (estado: Apunte["estado"], costo?: number) => {
+    if (a.estado !== "abierta") throw new ErrorXCancelado();
+    a.estado = estado;
+    a.costo = costo;
+  };
+  return {
+    confirmar: (costo) => cerrar("confirmada", costo),
+    liberar: () => cerrar("liberada"),
+    darPorGastado: () => cerrar("dudosa"),
+  };
+}
+
+export function crearContadorMemoria(o: OpcionesMemoria) {
+  const apuntes: Apunte[] = [];
+  let actual: CicloCobro | null = null;
+  const vigente = (ahora: Date) => {
+    actual = actual ? cicloVigente(actual, ahora, o.diaDeCiclo()) : primerCiclo(ahora, o.diaDeCiclo());
+    return actual;
+  };
+  const dudoso = (ahora: Date) => suma(apuntes.filter((a) => esDudosa(a) && dia(a.cuando) === dia(ahora)));
+  const total = (ciclo: CicloCobro) => suma(apuntes.filter((a) => a.ciclo === ciclo.inicio.getTime()));
+
+  const reservar = (modo: ModoLectura, peorCaso: number): Reserva | null => {
+    const ahora = o.ahora();
+    const ciclo = vigente(ahora);
+    if (modo === "normal" && frenado(dudoso(ahora), o.limiteDudosoMicroUsd)) return null;
+    if (total(ciclo) + peorCaso > o.topeMicroUsd) return null;
+    const apunte: Apunte = { modo, ciclo: ciclo.inicio.getTime(), cuando: ahora, peorCaso, estado: "abierta" };
+    apuntes.push(apunte);
+    return reservaDe(apunte);
+  };
+
+  const contador: ContadorCiclo = {
+    para: (modo) => ({ reservar: async (peorCaso) => reservar(modo, peorCaso) }),
+    dudosoDelDia: async (ahora) => dudoso(ahora),
+    cicloDeCobro: async (ahora) => vigente(ahora),
+  };
+  return { contador, apuntes, dudoso: (fecha: Date = o.ahora()) => dudoso(fecha), total: () => total(vigente(o.ahora())) };
+}

@@ -1,6 +1,13 @@
 /** Máquina de la pausa de lectura: funciones puras, sin reloj ni base. */
 
-export type MotivoPausa = "caida" | "respuesta_invalida" | "rechazo" | "limite" | "sin_creditos" | "sin_permiso";
+export type MotivoPausa =
+  | "caida"
+  | "respuesta_invalida"
+  | "rechazo"
+  | "interno"
+  | "limite"
+  | "sin_creditos"
+  | "sin_permiso";
 
 export interface EstadoPausa {
   readonly fallas: number;
@@ -17,7 +24,7 @@ export interface AjustesPausa {
 
 export type Evento =
   | { readonly tipo: "ciclo_bueno" }
-  | { readonly tipo: "falla"; readonly motivo: "caida" | "respuesta_invalida" | "rechazo" }
+  | { readonly tipo: "falla"; readonly motivo: "caida" | "respuesta_invalida" | "rechazo" | "interno" }
   | { readonly tipo: "espera"; readonly motivo: "limite" | "sin_creditos" | "sin_permiso"; readonly hasta: Date }
   | { readonly tipo: "neutro" };
 
@@ -30,12 +37,18 @@ function milisegundos(fecha: Date): number {
   return ms;
 }
 
-function validar(a: AjustesPausa): void {
+export function validarPausa(a: AjustesPausa): void {
   const valores = [a.fallas, a.inicialMin, a.maximaMin];
   if (!valores.every((v) => Number.isInteger(v) && v > 0)) {
     throw new RangeError("Los ajustes de la pausa deben ser enteros mayores que cero");
   }
+  if (a.fallas > MAXIMO_DE_FALLAS) throw new RangeError("La pausa pide más fallas de las que se cuentan");
   if (a.inicialMin > a.maximaMin) throw new RangeError("La pausa inicial no puede pasar de la máxima");
+}
+
+/** Minutos de la espera número `n`, desde 0: la inicial, el doble cada vez y como mucho la máxima. */
+export function esperaMin(n: number, a: AjustesPausa): number {
+  return Math.min(a.inicialMin * 2 ** n, a.maximaMin);
 }
 
 /** Copia la fecha: congelar el estado no impide cambiar un `Date`. */
@@ -52,7 +65,7 @@ function pausar(e: EstadoPausa, fallas: number, finNuevo: number, motivo: Motivo
 }
 
 export function siguientePausa(e: EstadoPausa, ev: Evento, ahora: Date, a: AjustesPausa): EstadoPausa {
-  validar(a);
+  validarPausa(a);
   const desde = milisegundos(ahora);
   switch (ev.tipo) {
     case "ciclo_bueno":
@@ -66,7 +79,7 @@ export function siguientePausa(e: EstadoPausa, ev: Evento, ahora: Date, a: Ajust
     case "falla": {
       const fallas = Math.min(e.fallas + 1, MAXIMO_DE_FALLAS);
       // Bajo el umbral no hay espera nueva: un fin igual a «ahora» no crea pausa.
-      const minutos = fallas < a.fallas ? 0 : Math.min(a.inicialMin * 2 ** (fallas - a.fallas), a.maximaMin);
+      const minutos = fallas < a.fallas ? 0 : esperaMin(fallas - a.fallas, a);
       return pausar(e, fallas, desde + minutos * MS_POR_MINUTO, ev.motivo, desde);
     }
   }

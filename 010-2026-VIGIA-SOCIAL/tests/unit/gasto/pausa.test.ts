@@ -131,6 +131,11 @@ describe("validación", () => {
     expect(() => paso(LIMPIO, falla, AHORA, { ...AJUSTES, [campo]: valor })).toThrow(RangeError);
   });
 
+  test("unas fallas por encima de la saturación lanzan: la pausa nunca se abriría", () => {
+    expect(() => paso(LIMPIO, falla, AHORA, { ...AJUSTES, fallas: 1_001 })).toThrow(RangeError);
+    expect(paso(pausado(999, -1), falla, AHORA, { ...AJUSTES, fallas: 1_000 }).hasta).toEqual(enMin(30));
+  });
+
   test("la inicial mayor que la máxima lanza", () => {
     expect(() => paso(LIMPIO, falla, AHORA, { ...AJUSTES, inicialMin: 361 })).toThrow(RangeError);
   });

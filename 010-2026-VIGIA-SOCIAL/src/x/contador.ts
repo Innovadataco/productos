@@ -6,13 +6,17 @@ import type { AjustesX } from "./parametros";
 import type { RutaLectura } from "./transporte";
 
 export interface Reserva {
+  /** X cobró esto. */
   confirmar(costoMicroUsd: number): Promise<void>;
+  /** X no cobró. */
   liberar(): Promise<void>;
+  /** No se sabe si X cobró: cierra por el peor caso. */
+  darPorGastado(): Promise<void>;
 }
 
 /**
- * Contrato del contador real: una reserva abierta cuenta como gastada. Si el proceso muere o `confirmar`
- * falla, el saldo no se recupera solo.
+ * Contrato del contador real: una reserva abierta cuenta como gastada, y como gasto dudoso del día en que se
+ * abrió. Si el proceso muere o el cierre falla, el saldo no se recupera solo.
  */
 export interface ContadorGasto {
   /** `null`: no hay saldo. */
