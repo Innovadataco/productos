@@ -28,6 +28,8 @@ export interface OpcionesMes {
   readonly mala?: number;
   /** Publicaciones anteriores al mes, a la misma cadencia: las trae la historia inicial. */
   readonly historia?: number;
+  /** Llega una mención de un tercero cada tantos minutos; sin dato, ninguna. */
+  readonly mencionCadaMin?: number;
   readonly topeMicroUsd?: number;
   /** Sin él, abierto: justo por debajo del tope del ciclo. */
   readonly topePropioMicroUsd?: number;
@@ -98,12 +100,30 @@ const nueva = (t: number, inicio: number): Entrada => ({
   texto: "inventado",
 });
 
+/** Ids aparte de los de las propias. */
+const mencionEn = (t: number, inicio: number): Entrada => ({
+  id: String(2 * BASE_ID + t),
+  autorId: "200",
+  creadaEn: new Date(inicio + t * 60_000),
+  texto: "inventado",
+});
+
+/** Cada mención que se guardó alguna vez: a los tres días se borran y al final ya no están. */
+const anotandoMenciones = (a: Almacen, vistas: Set<string>): Almacen => ({
+  ...a,
+  guardarPagina: async (turno, lote) => {
+    await a.guardarPagina(turno, lote);
+    for (const { fila } of lote.nuevas) if (fila.origen === "mencion") vistas.add(fila.xId);
+  },
+});
+
 export async function unMes(o: OpcionesMes) {
   const { cadaMin, dueno, falla, mala, historia = 0, topeMicroUsd = 1e9, topePropioMicroUsd = topeMicroUsd - 1, calla = () => false } = o;
   const propias: Entrada[] = [];
   // Con el día de cobro 2 los treinta días caben en un solo ciclo: un solo tope.
   const ajustes = { diaDeCiclo: 2 };
-  const datos = { propias, menciones: [] };
+  const menciones: Entrada[] = [];
+  const datos = { propias, menciones };
   const m = montarCliente({ lectura: CON_RELECTURAS, dueno, topeMicroUsd, topePropioMicroUsd, ajustes, datos });
   const inicio = m.ciclo.ahora().getTime();
   for (let k = historia; k > 0; k -= 1) propias.push(nueva(-k * cadaMin, inicio));
@@ -125,13 +145,17 @@ export async function unMes(o: OpcionesMes) {
     return { peticiones, publicaciones, microUsd: publicaciones * tarifa };
   };
   const porDia: Gasto[] = [];
+  const guardadas = new Set<string>();
   let [vistas, pedidas] = [0, 0];
   for (let minuto = 0; minuto < DIAS * DIA_MIN; minuto += PASO_MIN) {
     for (let t = minuto - PASO_MIN + 1; t <= minuto; t += 1) {
       if (t < 0 || t % cadaMin !== 0 || calla(Math.floor(t / DIA_MIN))) continue;
       propias.push(nueva(t, inicio));
     }
-    const leido = await m.leer(almacen);
+    for (let t = minuto - PASO_MIN + 1; o.mencionCadaMin !== undefined && t <= minuto; t += 1) {
+      if (t >= 0 && t % o.mencionCadaMin === 0) menciones.push(mencionEn(t, inicio));
+    }
+    const leido = await m.leer(anotandoMenciones(almacen, guardadas));
     const dia = Math.floor(minuto / DIA_MIN) + 1;
     if (leido.resultado === "ciclo" && leido.ciclo.resultado === "tope_de_gasto") agotado ??= dia;
     if (leido.resultado === "ciclo" && leido.ciclo.situacion.motivo === "tope_propio") propioDetenido ??= dia;
@@ -150,5 +174,5 @@ export async function unMes(o: OpcionesMes) {
   const mostradas = await deLaHora(m.memoria, m.ciclo.ahora());
   const sinCifraDeHora = mostradas.filter((c) => c.estado === "sin_cifra").length;
   const reparto = repartoDe(m, tarifa);
-  return { ...m, porDia, mes, mostradas, sinCifraDeHora, reparto, agotado, propioDetenido, ultimoDia };
+  return { ...m, menciones, guardadas, porDia, mes, mostradas, sinCifraDeHora, reparto, agotado, propioDetenido, ultimoDia };
 }

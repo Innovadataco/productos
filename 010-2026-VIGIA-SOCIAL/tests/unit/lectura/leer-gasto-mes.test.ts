@@ -49,3 +49,14 @@ describe("el gasto de treinta días por concepto", () => {
     expect(mes.ciclo.apuntes.filter((a) => a.clase === "menciones")).toHaveLength(30 * 48);
   }, 300_000);
 });
+
+describe("un mes con menciones", () => {
+  test.each([true, false])("dueña %s: mientras el tope alcanza se guardan todas y no hay huecos", async (dueno) => {
+    const mes = await unMes({ cadaMin: 60, mencionCadaMin: 20, dueno, topeMicroUsd: TOPE, topePropioMicroUsd: TOPE_PROPIO });
+    const menciones = await mes.memoria.almacen.leerEstado("menciones");
+    expect([mes.agotado, mes.reparto.total < TOPE]).toEqual([null, true]);
+    expect([menciones.posibleHueco, menciones.apartadas, menciones.recorrido]).toEqual([false, 0, null]);
+    expect(mes.menciones.filter((m) => !mes.guardadas.has(m.id))).toEqual([]);
+    expect(mes.guardadas.size).toBeGreaterThan(2_000);
+  }, 300_000);
+});

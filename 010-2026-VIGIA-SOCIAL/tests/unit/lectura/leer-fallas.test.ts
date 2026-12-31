@@ -56,7 +56,8 @@ describe.each<[string, (u: URL) => boolean]>([
     ["corte de red", cortar],
   ])("con %s: un intento y las menciones a su ritmo", async (_c, mala) => {
     const d = await unDia({ cadaMin: 15, desvio: solo(cual, mala) });
-    expect([d.mayorHueco, d.x.peticiones.filter(cual).length]).toEqual([PASO_MIN, 1]);
+    expect([d.lecturasDeMenciones, d.mayorHueco]).toEqual([(24 * 60) / PASO_MIN, PASO_MIN]);
+    expect(d.x.peticiones.filter(cual)).toHaveLength(1);
   });
 });
 
