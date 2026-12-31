@@ -8,12 +8,14 @@ import type { Apertura, MencionTomada, PrepararCliente } from "@/analisis/cola";
 import { abrirPersona, leerPersona, type CuentaConectada, type PersonaGuardada } from "@/analisis/persona";
 import { abrirLlaveCliente } from "@/cifrado/llave-cliente";
 import type { Llavero } from "@/cifrado/llavero";
+import { nombraA } from "@/clasificador/nombres";
 import { crearTemas } from "@/clasificador/temas";
 import type { Transaccion } from "@/db/con-cliente";
 import type { EnTransaccion } from "@/gasto/transaccion";
 import { crearContadorEnMemoria } from "@/ia/contador";
 import type { Proveedor } from "@/ia/contrato";
 import { abrirCifradorDeCliente, type CifradorDeCliente } from "@/lectura/cifrar-publicacion";
+import { ErrorMostrable } from "@/errores";
 import { leerParametro } from "@/parametros/leer";
 import type { Registro } from "@/registro/log";
 
@@ -104,6 +106,10 @@ export function crearPreparador(d: DepsPreparador): PrepararCliente {
     const llave = abrirLlaveCliente(clienteId, version, sobre, d.llavero);
     const persona = abrirPersona(guardado.persona, { clienteId, version, llave }, guardado.cuenta);
     if (!persona) return null;
+    // El tema va en las instrucciones al modelo y se guarda en claro con cada resultado: no puede llevar un nombre.
+    if (guardado.temas.some((tema) => nombraA(tema, persona))) {
+      throw new ErrorMostrable("Un tema nombra a la persona vigilada: no se clasifica hasta corregir la lista.");
+    }
     const cifrador = abrirCifradorDeCliente({ clienteId, version, sobre, llavero: d.llavero });
     const alPerderContexto = () =>
       anotarSinCaer("no se descifra el contexto", () =>

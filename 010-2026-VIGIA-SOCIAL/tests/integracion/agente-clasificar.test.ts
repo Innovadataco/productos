@@ -253,3 +253,18 @@ test("ni el texto, ni el autor, ni usuarios o nombres quedan en el registro ni e
   // Al modelo sí llega el texto, pero ya sin nombres ni cuentas.
   expect(m.peticiones.join("\n")).not.toMatch(/usuario_senuelo|Monteluna|cuenta_ejemplo/);
 });
+
+test("un tema que nombra a la persona vigilada no se clasifica: iría al modelo y quedaría escrito en claro", async () => {
+  await empezar(false);
+  await cargarTemas(arranque, CLIENTE_A, ["Evaristo Monteluna y el agua"]);
+  await cargarTemas(arranque, CLIENTE_B, ["el puente"]);
+  const suya = await sembrar("1", { texto: "zarzaparrilla" });
+  const otra = await sembrar("2", { cliente: CLIENTE_B, texto: "zarzaparrilla" });
+  const m = montar();
+  await m.vuelta();
+  const estados = await arranque.$queryRaw<Array<{ id: string; estado: string }>>`SELECT id::text AS id, estado FROM analisis_mencion`;
+  expect(Object.fromEntries(estados.map((f) => [f.id, f.estado]))).toEqual({ [suya]: "pendiente", [otra]: "clasificada" });
+  expect(m.peticiones.join("")).not.toContain("Monteluna");
+  expect(m.lineas.join("")).toContain("Un tema nombra a la persona vigilada");
+  expect(m.lineas.join("")).not.toContain("Monteluna");
+});
