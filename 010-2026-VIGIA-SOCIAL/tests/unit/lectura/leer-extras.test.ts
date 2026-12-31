@@ -12,8 +12,9 @@ const esMencion = (u: URL) => u.pathname.endsWith("mentions");
 const esALaHora = (u: URL) =>
   u.pathname.endsWith("tweets") && u.searchParams.get("max_results") === "20" && u.searchParams.has("start_time");
 
-/** Propias de hace dos horas: ya cumplieron la hora. */
-const propias = () => entradas(2, 2_000, new Date(AHORA.getTime() - 3_600_000), "7");
+const esCronologiaPropia = (u: URL) => u.pathname.endsWith("tweets");
+/** Propias recién publicadas: se leen a tiempo y cumplen la hora una hora después. */
+const propias = () => entradas(2, 2_000, new Date(AHORA.getTime() + 3_299_000), "7");
 
 function montar(o: Opciones = {}) {
   const m = montarCliente({
@@ -41,10 +42,15 @@ function montar(o: Opciones = {}) {
 describe("dentro del ciclo normal", () => {
   test("después de las dos fuentes: seguidores y relecturas", async () => {
     const m = montar();
+    const rutas = () => m.x.peticiones.map((u) => u.pathname.split("/").at(-1));
     expect(await m.ciclos(1)).toEqual(["leido"]);
-    expect(m.x.peticiones.map((u) => u.pathname.split("/").at(-1))).toEqual(["mentions", "tweets", "me", "tweets", "tweets"]);
+    expect(rutas()).toEqual(["mentions", "tweets", "me", "tweets"]);
     const v = await m.memoria.volcar();
-    expect([v.seguidores.length, v.cifras.length]).toEqual([1, 6]);
+    expect([v.seguidores.length, v.cifras.length]).toEqual([1, 4]);
+    // A la hora de publicadas entra la relectura a la hora.
+    await m.ciclos(12);
+    expect(m.x.peticiones.filter(esALaHora)).toHaveLength(1);
+    expect((await m.memoria.volcar()).cifras).toHaveLength(6);
   });
 
   test("el sondeo solo hace su reserva; lo demás va en el ciclo que le sigue", async () => {
@@ -90,24 +96,39 @@ describe("fallas permanentes", () => {
     expect(m.mayorHueco()).toBe(m.ciclo.deps.ajustes.esperaCuentaMin);
   });
 
-  const HORAS = 12;
-  test.each<[string, () => Response]>([
-    ["un rechazo", () => json({}, 400)],
-    ["una respuesta ilegible que se paga", () => json({})],
-    ["una página que se repite", () => json({ data: [], meta: { result_count: 0, next_token: "q1" } })],
-  ])("de la relectura a la hora, %s: llega a la pausa y las menciones se siguen leyendo", async (_caso, mala) => {
-    const m = montar();
+  /** Un día de ciclos; la cuenta publica una vez cada `cada` ciclos. */
+  async function unDiaPublicando(mala: () => Response, cada: number) {
+    const lista = propias();
+    const m = montar({ datos: { propias: lista } });
     m.x.desviar((_n, u) => (esALaHora(u) ? mala() : undefined));
-    await m.ciclos((HORAS * 60) / PASO_MIN);
-    expect(m.ciclo.estado().pausa.fallas).toBeGreaterThanOrEqual(3);
-    // 3 hasta la pausa y después una al vencer cada espera (30, 60, 120, 240 y 360 min).
-    expect(m.x.peticiones.filter(esALaHora).length).toBeLessThanOrEqual(2 * 8);
-    expect(m.mayorHueco()).toBeLessThanOrEqual(360 + PASO_MIN);
-    // Las de una vez al día no se quedan sin turno.
-    expect((await m.memoria.volcar()).seguidores).toHaveLength(1);
+    let publicadas = lista.length;
+    for (let i = 0; i < (24 * 60) / PASO_MIN; i += 1) {
+      if (i % cada === 0) {
+        lista.push(...entradas(1, 3_000 + i, new Date(m.ciclo.ahora().getTime() + 3_600_000), "7"));
+        publicadas += 1;
+      }
+      await m.ciclos(1);
+    }
+    return { ...m, publicadas };
+  }
+
+  // Las que se pagan como dudosas van más espaciadas: con más, actúa el freno diario, que es otra regla.
+  test.each<[string, () => Response, number]>([
+    ["un rechazo, publicando cada 5 minutos", () => json({}, 400), 1],
+    ["una caída, publicando cada 5 minutos", () => json({}, 500), 1],
+    ["una respuesta ilegible que se paga", () => json({}), 24],
+    ["una página que se repite", () => json({ data: [], meta: { result_count: 0, next_token: "q1" } }), 24],
+  ])("de la relectura a la hora, %s: las menciones siguen a su ritmo", async (_caso, mala, cada) => {
+    const m = await unDiaPublicando(mala, cada);
+    expect(m.mayorHueco()).toBe(PASO_MIN);
+    expect(m.ciclo.estado().pausa.fallas).toBe(0);
+    // Cada publicación provoca como mucho un intento, con sus reintentos y sus páginas.
+    const pedidas = m.x.peticiones.filter(esALaHora).length;
+    expect(pedidas).toBeGreaterThan(0);
+    expect(pedidas).toBeLessThanOrEqual(3 * m.publicadas);
   });
 
-  test("si las cifras no se pueden guardar, llega a la pausa", async () => {
+  test("si las cifras no se pueden guardar, falla ese ciclo y no se vuelve a pagar", async () => {
     const m = montar();
     const roto: Almacen = {
       ...m.memoria.almacen,
@@ -116,13 +137,12 @@ describe("fallas permanentes", () => {
         return m.memoria.almacen.guardarRelectura(t, lote);
       },
     };
-    for (let i = 0; i < 100; i += 1) {
+    for (let i = 0; i < 30; i += 1) {
       await m.leer(roto).catch(() => undefined);
       m.ciclo.avanzar(PASO_MIN);
     }
-    expect(m.ciclo.estado().pausa).toMatchObject({ motivo: "interno" });
-    expect(m.ciclo.estado().pausa.fallas).toBeGreaterThanOrEqual(3);
-    expect(m.x.peticiones.filter(esALaHora).length).toBeLessThanOrEqual(10);
+    // La diaria y la de la hora, una vez cada una.
+    expect(m.x.peticiones.filter((u) => u.searchParams.has("start_time") && esCronologiaPropia(u))).toHaveLength(3);
   });
 });
 

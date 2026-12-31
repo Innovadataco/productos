@@ -38,7 +38,7 @@ describe("un ciclo", () => {
   test("sin permiso no se llama a X y lo dice", async () => {
     const m = montarCliente();
     m.permiso.quitar();
-    expect(await m.leer()).toEqual({ resultado: "sin_permiso" });
+    expect(await m.leer()).toMatchObject({ resultado: "sin_permiso" });
     expect([m.x.peticiones, m.ciclo.apuntes]).toEqual([[], []]);
     expect(await m.memoria.almacen.tomarTurno("otro")).toBe(true);
   });
@@ -97,7 +97,8 @@ function mortal(base: Almacen, cuando: { antesDe?: number; despuesDe?: number })
     },
     leerEstado: async (f) => (vivo(), base.leerEstado(f)),
     leerRelectura: async () => (vivo(), base.leerRelectura()),
-    fechasDePropias: async (d) => (vivo(), base.fechasDePropias(d)),
+    propiasDesde: async (d) => (vivo(), base.propiasDesde(d)),
+    borrarVencido: async (t, n) => (vivo(), base.borrarVencido(t, n)),
     guardarRelectura: async (t, l) => (vivo(), base.guardarRelectura(t, l)),
     consultar: async (c) => (vivo(), base.consultar(c)),
     async guardarPagina(t, lote) {
@@ -205,11 +206,11 @@ describe("releer", () => {
     const antes = await m.memoria.volcar();
     expect(antes.terceros).toHaveLength(1);
     m.pasarDias(4);
-    await m.memoria.borrarTercerosVencidos();
     await releerPropias(m);
     const despues = await m.memoria.volcar();
     expect(despues.terceros).toEqual([]);
-    expect(despues.filas.find((f) => f.xId === "1001")?.venceEn).toEqual(antes.filas.find((f) => f.xId === "1001")?.venceEn);
+    // Las menciones vencieron a las 72 h: se borraron y releer no las trae de vuelta.
+    expect(despues.filas.filter((f) => f.origen === "mencion")).toEqual([]);
   });
 
   test("una borrada por id con huella vigente no vuelve", async () => {

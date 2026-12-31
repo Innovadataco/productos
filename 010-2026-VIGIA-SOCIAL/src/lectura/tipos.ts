@@ -24,6 +24,9 @@ export interface AjustesLectura {
   readonly porPaginaRelecturaHora: number;
   readonly porPaginaRelecturaDia: number;
   readonly huellaPropiaBorradaDias: number;
+  /** Lo más que borra de cada clase una sola sentencia. */
+  readonly borradoPorLote: number;
+  readonly borradoLotesPorPasada: number;
 }
 
 export interface AjustesRecorrido extends AjustesLectura {
@@ -113,6 +116,12 @@ export type Filtrada =
       readonly huellaVenceEn: Date;
     };
 
+export interface FechasDePropia {
+  readonly creadaEn: Date;
+  /** Cuándo se guardó por primera vez: ahí ya se leyeron sus cifras. */
+  readonly leidaEn: Date;
+}
+
 export type Relectura =
   | {
       readonly tipo: "hora";
@@ -120,7 +129,7 @@ export type Relectura =
       readonly porPagina: number;
       /** Para que quepan todas las pendientes. */
       readonly topePaginas: number;
-      /** Se guarda solo si la lectura terminó (`x_no_da_mas`): cortada, las más viejas quedaron sin releer. */
+      /** Se anota antes de llamar: se intenta una vez y, si falla, esas cifras de la hora se pierden. */
       readonly horaHasta: Date;
     }
   | { readonly tipo: "dia"; readonly desdeFecha: Date; readonly porPagina: number; readonly dia: string };

@@ -1,0 +1,159 @@
+/** La parte de la batería de las relecturas y del borrado de lo vencido. */
+import { beforeEach, expect, test } from "vitest";
+import { ErrorTurnoPerdido, type LotePagina, type LoteRelectura, type PublicacionNueva } from "@/lectura/almacen";
+import {
+  CIFRAS,
+  clave,
+  INICIO,
+  montar,
+  nueva,
+  TURNO_MS,
+  uuid,
+  type FabricaAlmacen,
+  type Montado,
+} from "./contrato-base";
+
+const SIN_RELECTURA = { horaHasta: null, dia: null, seguidoresDia: null };
+
+export function contratoDeRelectura(fabrica: FabricaAlmacen) {
+  let m: Montado;
+  const releer = (lote: LoteRelectura) => m.almacen.guardarRelectura(uuid(1), lote);
+  const cifrasDe = (xId: string) => [{ xId, leidaEn: INICIO, cifras: CIFRAS }];
+  const seguidores = (n: number) => ({ dia: "2030-01-02", leidaEn: INICIO, seguidores: n });
+  beforeEach(async () => {
+    m = await montar(fabrica);
+    await m.almacen.tomarTurno(uuid(1));
+  });
+
+  test("sin releer nada está vacía", async () => {
+    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
+    expect((await m.volcar()).seguidores).toEqual([]);
+  });
+
+  test("cada dato cambia solo lo que trae", async () => {
+    await releer({ horaHasta: INICIO });
+    await releer({ dia: "2030-01-02" });
+    await releer({ seguidoresDia: "2030-01-03" });
+    await releer({});
+    expect(await m.almacen.leerRelectura()).toEqual({ horaHasta: INICIO, dia: "2030-01-02", seguidoresDia: "2030-01-03" });
+  });
+
+  test("agrega una fila de cifras por relectura, solo de lo guardado, sin tocar publicaciones ni fuentes", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)], cifras: cifrasDe("1") }));
+    const antes = await m.volcar();
+    const estado = await m.almacen.leerEstado("propias");
+    await releer({ cifras: [...cifrasDe("1"), ...cifrasDe("2")] });
+    const despues = await m.volcar();
+    expect(despues.cifras).toEqual([...cifrasDe("1"), ...cifrasDe("1")]);
+    expect([despues.filas, despues.terceros]).toEqual([antes.filas, antes.terceros]);
+    expect(await m.almacen.leerEstado("propias")).toEqual(estado);
+  });
+
+  test("una cifra de seguidores por día: la primera manda", async () => {
+    await releer({ seguidores: seguidores(10) });
+    await releer({ seguidores: seguidores(11) });
+    expect((await m.volcar()).seguidores).toEqual([seguidores(10)]);
+  });
+
+  test("quien no tiene el turno no anota ni guarda nada", async () => {
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1)] }));
+    const lote = { cifras: cifrasDe("1"), horaHasta: INICIO, seguidores: seguidores(10) };
+    await expect(m.almacen.guardarRelectura(uuid(2), lote)).rejects.toThrow(ErrorTurnoPerdido);
+    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
+    const v = await m.volcar();
+    expect([v.cifras, v.seguidores]).toEqual([[], []]);
+  });
+
+  test("anotar renueva el turno", async () => {
+    m.avanzar(TURNO_MS - 1);
+    await releer({ dia: "2030-01-02" });
+    m.avanzar(TURNO_MS - 1);
+    expect(await m.almacen.tomarTurno(uuid(2))).toBe(false);
+  });
+
+  test("creación y primera lectura de las propias desde una fecha, incluida; ni menciones ni borradas", async () => {
+    const enSegundo = (n: number, segundos: number, origen: "propia" | "mencion" = "propia") => {
+      const base = nueva(n);
+      const creadaEn = new Date(INICIO.getTime() + segundos * 1_000);
+      return { ...base, fila: { ...base.fila, origen, creadaEn } };
+    };
+    const nuevas = [enSegundo(1, 0), enSegundo(2, 10), enSegundo(3, 20, "mencion"), enSegundo(4, 30)];
+    m.avanzar(40_000);
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas }));
+    await m.olvidar(clave(4), new Date(INICIO.getTime() + 60_000));
+    // Volver a guardarla no cambia cuándo se leyó.
+    m.avanzar(1_000);
+    await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas }));
+    const leidaEn = new Date(INICIO.getTime() + 40_000);
+    const segunda = { creadaEn: new Date(INICIO.getTime() + 10_000), leidaEn };
+    expect(await m.almacen.propiasDesde(segunda.creadaEn)).toEqual([segunda]);
+    expect(await m.almacen.propiasDesde(INICIO)).toEqual([{ creadaEn: INICIO, leidaEn }, segunda]);
+  });
+}
+
+export function contratoDelBorrado(fabrica: FabricaAlmacen) {
+  let m: Montado;
+  const en = (ms: number) => new Date(INICIO.getTime() + ms);
+  const mencion = (n: number, venceMs: number): PublicacionNueva => {
+    const base = nueva(n);
+    const fila = { ...base.fila, origen: "mencion" as const, autorXId: "200", venceEn: en(venceMs) };
+    return { ...base, fila, terceros: null, huellaVenceEn: en(venceMs + 10_000) };
+  };
+  const propia = (n: number, tercerosMs: number): PublicacionNueva => {
+    const base = nueva(n);
+    return { ...base, terceros: { ...base.terceros!, venceEn: en(tercerosMs) }, huellaVenceEn: en(tercerosMs) };
+  };
+  const cifrasDe = (xId: string) => ({ xId, leidaEn: INICIO, cifras: CIFRAS });
+  const guardar = (nuevas: readonly PublicacionNueva[], cifras: LotePagina["cifras"] = []) =>
+    m.almacen.guardarPagina(uuid(1), m.lote({ nuevas, cifras }));
+  const borrar = (maximo = 100) => m.almacen.borrarVencido(uuid(1), maximo);
+  beforeEach(async () => {
+    m = await montar(fabrica);
+    await m.almacen.tomarTurno(uuid(1));
+  });
+
+  test("menciones vencidas con sus cifras; la que vence justo ahora ya venció y la de 1 ms después no", async () => {
+    const cifras = ["1", "2", "3"].map(cifrasDe);
+    await guardar([mencion(1, 500), mencion(2, 1_000), mencion(3, 1_001)], cifras);
+    m.avanzar(1_000);
+    expect(await borrar()).toEqual({ menciones: 2, terceros: 0, huellas: 0 });
+    const v = await m.volcar();
+    expect([await m.ids(), v.cifras.map((c) => c.xId), v.huellas.length]).toEqual([["3"], ["3"], 3]);
+  });
+
+  test("nunca las propias ni sus cifras; sí sus terceros y las huellas vencidas", async () => {
+    await guardar([propia(1, 1_000), propia(2, 1_001)], [cifrasDe("1")]);
+    m.avanzar(1_000);
+    expect(await borrar()).toEqual({ menciones: 0, terceros: 1, huellas: 1 });
+    const v = await m.volcar();
+    expect([await m.ids(), v.cifras.length]).toEqual([["1", "2"], 1]);
+    expect([v.terceros.map((t) => t.xId), v.huellas]).toEqual([["2"], [en(1_001)]]);
+  });
+
+  test("por lotes: como mucho ese máximo de cada clase en cada llamada", async () => {
+    await guardar([1, 2, 3].map((n) => mencion(n, 1_000)).concat([4, 5, 6].map((n) => propia(n, 1_000))));
+    m.avanzar(20_000);
+    expect(await borrar(2)).toEqual({ menciones: 2, terceros: 2, huellas: 2 });
+    expect(await borrar(2)).toEqual({ menciones: 1, terceros: 1, huellas: 2 });
+    expect(await borrar(2)).toEqual({ menciones: 0, terceros: 0, huellas: 2 });
+    expect(await m.ids()).toEqual(["4", "5", "6"]);
+  });
+
+  test("lo borrado no vuelve mientras su huella siga vigente", async () => {
+    await guardar([mencion(1, 1_000)]);
+    m.avanzar(1_000);
+    await borrar();
+    await guardar([mencion(1, 500_000)]);
+    expect(await m.ids()).toEqual([]);
+  });
+
+  test("quien no tiene el turno no borra; quien lo tiene lo renueva", async () => {
+    await guardar([mencion(1, 1_000)]);
+    m.avanzar(TURNO_MS - 1);
+    await expect(m.almacen.borrarVencido(uuid(2), 100)).rejects.toThrow(ErrorTurnoPerdido);
+    expect(await m.ids()).toEqual(["1"]);
+    await borrar();
+    m.avanzar(TURNO_MS - 1);
+    expect(await m.almacen.tomarTurno(uuid(2))).toBe(false);
+  });
+}

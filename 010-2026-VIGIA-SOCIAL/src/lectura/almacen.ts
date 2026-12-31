@@ -6,7 +6,7 @@ import type { Sobre } from "@/cifrado/sobre";
 import type { RepositorioEstado } from "@/gasto/ciclo";
 import { ErrorMostrable } from "@/errores";
 import type { CifrasX } from "@/x/esquema";
-import type { EstadoFuente, FilaPublicacion, Fuente, RegistroTerceros } from "./tipos";
+import type { EstadoFuente, FechasDePropia, FilaPublicacion, Fuente, RegistroTerceros } from "./tipos";
 
 /** Mayor que el peor caso de una página (tres plazos y dos esperas máximas): se renueva con cada guardado. */
 export const DURACION_TURNO_MS = 5 * 60_000;
@@ -73,6 +73,12 @@ export interface LoteRelectura {
   readonly seguidores?: CifraSeguidores;
 }
 
+export interface Borradas {
+  readonly menciones: number;
+  readonly terceros: number;
+  readonly huellas: number;
+}
+
 export class ErrorTurnoPerdido extends ErrorMostrable {
   constructor() {
     super("Otro proceso tomó el turno de lectura; no se guardó.");
@@ -101,9 +107,14 @@ export interface Almacen {
    * un borrado que entró después de `consultar` manda. Las cifras solo entran si la publicación queda guardada.
    */
   guardarPagina(turnoId: string, lote: LotePagina): Promise<void>;
+  /**
+   * Un lote, con el turno como `guardarPagina`: borra lo que vence ahora o antes, como mucho `maximo` de cada
+   * clase. Las menciones con sus cifras, los ids de terceros y las huellas. Nunca una publicación propia.
+   */
+  borrarVencido(turnoId: string, maximo: number): Promise<Borradas>;
   leerRelectura(): Promise<EstadoRelectura>;
-  /** Cuándo se crearon las publicaciones propias guardadas desde esa fecha, incluida. */
-  fechasDePropias(desde: Date): Promise<readonly Date[]>;
+  /** Las publicaciones propias creadas desde esa fecha, incluida. `leidaEn` la pone quien guarda, al insertar. */
+  propiasDesde(desde: Date): Promise<readonly FechasDePropia[]>;
   /**
    * Con el turno, como `guardarPagina`: todo o nada y lo renueva. No crea publicaciones ni toca las fuentes:
    * las cifras de lo que no está guardado se descartan. De seguidores hay una fila por día y la primera manda.

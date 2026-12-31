@@ -18,6 +18,8 @@ export const AJUSTES: AjustesRecorrido = Object.freeze({
   porPaginaRelecturaHora: 20,
   porPaginaRelecturaDia: 80,
   huellaPropiaBorradaDias: 30,
+  borradoPorLote: 500,
+  borradoLotesPorPasada: 20,
   maximoPrimeraLectura: 1_000,
 });
 

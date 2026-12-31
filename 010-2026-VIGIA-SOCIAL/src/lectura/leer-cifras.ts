@@ -3,8 +3,13 @@
  * publicaciones ni toca la marca, el cursor o los vencimientos.
  */
 import type { ContadorGasto } from "@/x/contador";
-import { ErrorXPaginacionRepetida, ErrorXRespuestaInvalida } from "@/x/errores";
-import { publicacionesPropias, type PaginaLeida } from "@/x/leer";
+import {
+  ErrorXNoDisponible,
+  ErrorXPaginacionRepetida,
+  ErrorXPeticionRechazada,
+  ErrorXRespuestaInvalida,
+} from "@/x/errores";
+import { publicacionesPropias } from "@/x/leer";
 import { cifrasPropias } from "./armar-lote";
 import { conRenovacion, crearLector, type DepsFuente } from "./leer-fuente";
 import { relecturasQueTocan } from "./relectura";
@@ -16,7 +21,7 @@ async function queToca(d: DepsFuente): Promise<readonly Relectura[]> {
   const ahora = d.ahora();
   const plazo = Math.max(a.relecturaHoraAtrasMaxHoras * HORA_MS, a.relecturaPropiasDias * DIA_MS);
   const { horaHasta, dia } = await d.almacen.leerRelectura();
-  const propias = await d.almacen.fechasDePropias(new Date(ahora.getTime() - plazo));
+  const propias = await d.almacen.propiasDesde(new Date(ahora.getTime() - plazo));
   const { esDuenoDeLaApp } = d.sesion.vigente().cuenta;
   return relecturasQueTocan({ ahora, esDuenoDeLaApp, propias, horaHasta, dia }, a);
 }
@@ -33,32 +38,32 @@ function pedir(d: DepsFuente, r: Relectura, contador: ContadorGasto) {
   });
 }
 
-/** Cada página se guarda antes de pedir la siguiente. Devuelve cómo terminó. */
-async function guardarCifras(d: DepsFuente, r: Relectura, contador: ContadorGasto): Promise<PaginaLeida["fin"]> {
+/** Cada página se guarda antes de pedir la siguiente. */
+async function guardarCifras(d: DepsFuente, r: Relectura, contador: ContadorGasto): Promise<void> {
   const cuentaId = d.sesion.vigente().cuenta.id;
-  let fin: PaginaLeida["fin"] = "sigue";
   for await (const pagina of pedir(d, r, contador)) {
-    fin = pagina.fin;
     const cifras = cifrasPropias(pagina.publicaciones, cuentaId, d.ahora());
-    const terminada = r.tipo === "hora" && fin === "x_no_da_mas";
-    await d.almacen.guardarRelectura(d.turnoId, terminada ? { cifras, horaHasta: r.horaHasta } : { cifras });
+    await d.almacen.guardarRelectura(d.turnoId, { cifras });
   }
-  return fin;
 }
 
+/**
+ * Fallas de la lectura misma. Las de la hora no suben: se perdió esa hora y la pausa frenaría las menciones.
+ * Lo demás (límite, permiso, saldo, la base) sí sube, porque cambia lo que el ciclo debe hacer.
+ */
+const PERDIBLES = [ErrorXNoDisponible, ErrorXRespuestaInvalida, ErrorXPeticionRechazada, ErrorXPaginacionRepetida];
+
 async function releer(d: DepsFuente, r: Relectura, contador: ContadorGasto): Promise<void> {
-  // Antes de llamar: falle o muera el proceso, no se vuelve a pedir ese día.
-  if (r.tipo === "dia") await d.almacen.guardarRelectura(d.turnoId, { dia: r.dia });
-  let fin: PaginaLeida["fin"];
+  // Antes de llamar: falle o muera el proceso, no se vuelve a pedir lo mismo.
+  const intento = r.tipo === "dia" ? { dia: r.dia } : { horaHasta: r.horaHasta };
+  await d.almacen.guardarRelectura(d.turnoId, intento);
   try {
-    fin = await conRenovacion(d.sesion, () => guardarCifras(d, r, contador));
+    await conRenovacion(d.sesion, () => guardarCifras(d, r, contador));
   } catch (error) {
-    // Para la pausa es neutro, pero la página se pagó y se repetiría en cada ciclo.
-    if (error instanceof ErrorXPaginacionRepetida) throw new ErrorXRespuestaInvalida();
-    throw error;
+    const perdible = PERDIBLES.find((clase) => error instanceof clase);
+    if (r.tipo !== "hora" || !perdible) throw error;
+    d.registro.error("se perdió una relectura de cifras a la hora", { error: perdible.name });
   }
-  // La de la hora cortada se vuelve a pedir entera: sin contarlo como falla se pagaría sin llegar a la pausa.
-  if (r.tipo === "hora" && fin !== "x_no_da_mas") throw new ErrorXRespuestaInvalida();
 }
 
 export async function leerCifras(d: DepsFuente, contador: ContadorGasto): Promise<void> {

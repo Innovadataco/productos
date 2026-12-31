@@ -1,9 +1,13 @@
-/** Un ciclo de lectura de un cliente: turno, permiso, pausa y gasto, las fuentes, los seguidores y las cifras. */
+/**
+ * Un ciclo de lectura de un cliente: turno, borrado de lo vencido, permiso, pausa y gasto, las fuentes, los
+ * seguidores y las cifras.
+ */
 import { ErrorCifrado } from "@/cifrado/errores";
 import { ErrorMostrable } from "@/errores";
 import { ejecutarCiclo, type DepsCiclo, type Leer, type RepositorioEstado, type ResultadoCiclo } from "@/gasto/ciclo";
 import { ErrorTurnoPerdido } from "./almacen";
 import type { DepsLote } from "./armar-lote";
+import { borrarVencido, type ResultadoBorrado } from "./borrar";
 import { leerCifras } from "./leer-cifras";
 import { crearSesion, leerFuente, type ConexionX, type DepsFuente } from "./leer-fuente";
 import type { PiezaPermiso } from "./permiso";
@@ -18,8 +22,9 @@ export interface DepsCliente extends DepsLote {
 }
 
 export type ResultadoCliente =
-  | { readonly resultado: "ocupado" | "sin_permiso" | "turno_perdido" }
-  | { readonly resultado: "ciclo"; readonly ciclo: ResultadoCiclo<void> };
+  | { readonly resultado: "ocupado" | "turno_perdido" | "borrado_fallido" }
+  | { readonly resultado: "sin_permiso"; readonly borrado: ResultadoBorrado }
+  | { readonly resultado: "ciclo"; readonly ciclo: ResultadoCiclo<void>; readonly borrado: ResultadoBorrado };
 
 /** Lo que se sube cuando falla algo que no es nuestro: su mensaje y su causa pueden traer datos. */
 export class ErrorDeLectura extends ErrorMostrable {
@@ -66,16 +71,31 @@ const lecturas =
     await leerCifras(d, contador);
   };
 
+/** `null`: falló. Entonces no se lee: no se guarda nada nuevo encima de lo que no se pudo borrar. */
+async function borrarPrimero(d: DepsCliente, turnoId: string): Promise<ResultadoBorrado | null> {
+  try {
+    return await borrarVencido(d.almacen, turnoId, d.ajustes);
+  } catch (error) {
+    if (error instanceof ErrorTurnoPerdido) throw error;
+    const clase = error instanceof Error ? error.constructor.name : typeof error;
+    d.ciclo.registro.error("no se pudo borrar lo vencido; no se lee", { error: clase });
+    return null;
+  }
+}
+
 async function leerConTurno(d: DepsCliente, turnoId: string): Promise<ResultadoCliente> {
+  // Antes que el permiso, la pausa y el gasto: nada de eso debe retrasar el borrado.
+  const borrado = await borrarPrimero(d, turnoId);
+  if (borrado === null) return { resultado: "borrado_fallido" };
   const permiso = await d.permiso.obtener(d.x.senal);
-  if (permiso === null) return { resultado: "sin_permiso" };
+  if (permiso === null) return { resultado: "sin_permiso", borrado };
   const sesion = crearSesion(d.permiso, permiso, d.x.senal);
-  const deps: DepsFuente = { ...d, turnoId, sesion, ahora: d.ciclo.ahora };
+  const deps: DepsFuente = { ...d, turnoId, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
   const estado = vigilado(d.almacen.estadoDeCiclo(turnoId));
   try {
     const depsCiclo = { ...d.ciclo, repositorio: estado.repositorio };
     const ciclo = await ejecutarCiclo<void>(depsCiclo, lecturas(deps));
-    return { resultado: "ciclo", ciclo };
+    return { resultado: "ciclo", ciclo, borrado };
   } catch (error) {
     throw estado.perdido() ? new ErrorTurnoPerdido() : error;
   }

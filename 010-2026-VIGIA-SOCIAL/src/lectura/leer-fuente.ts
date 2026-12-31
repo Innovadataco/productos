@@ -3,7 +3,7 @@
  * muere, se sigue desde lo guardado y se vuelve a pagar la página que no se alcanzó a guardar. Un cursor que X
  * deja de aceptar obliga a volver a la marca y pagar otra vez desde ahí.
  */
-import type { ModoLectura } from "@/gasto/ciclo";
+import type { DepsCiclo, ModoLectura } from "@/gasto/ciclo";
 import type { ContadorGasto } from "@/x/contador";
 import {
   ErrorXPaginacionRepetida,
@@ -57,6 +57,7 @@ export function crearSesion(pieza: PiezaPermiso, inicial: PermisoVigente, senal?
 }
 
 export interface DepsFuente extends DepsLote {
+  readonly registro: DepsCiclo["registro"];
   readonly turnoId: string;
   readonly sesion: SesionPermiso;
   readonly x: ConexionX;

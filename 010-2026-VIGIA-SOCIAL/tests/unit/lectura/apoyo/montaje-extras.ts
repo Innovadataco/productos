@@ -11,7 +11,7 @@ export async function montarPieza(o: Opciones = {}) {
   const deps = async (almacen: Almacen = m.memoria.almacen): Promise<DepsFuente> => {
     const d = m.deps(almacen);
     const sesion = crearSesion(d.permiso, (await d.permiso.obtener())!);
-    return { ...d, turnoId: TURNO, sesion, ahora: d.ciclo.ahora };
+    return { ...d, turnoId: TURNO, sesion, ahora: d.ciclo.ahora, registro: d.ciclo.registro };
   };
   const contador = () => m.ciclo.deps.contador.para("normal");
   return { ...m, piezaDeps: deps, contador };
