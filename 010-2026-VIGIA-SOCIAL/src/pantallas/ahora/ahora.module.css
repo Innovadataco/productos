@@ -37,6 +37,41 @@
   background: #09090d;
 }
 
+/* Lleva el fondo de la pantalla: no queda sobre los puntos. Empuja la pausa a la derecha. */
+.salir {
+  min-height: 44px;
+  margin: max(8px, env(safe-area-inset-top)) 0 8px auto;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: #09090d;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.salir:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -3px;
+}
+
+.noSalio {
+  position: relative;
+  margin: 0;
+  padding: 0 1.25rem;
+  background: #09090d;
+  font-weight: 600;
+}
+
+.cerrada {
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.25rem;
+  text-align: center;
+}
+
 .desplazable {
   flex: 1;
   min-height: 0;

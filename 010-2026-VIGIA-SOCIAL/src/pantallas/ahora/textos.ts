@@ -23,6 +23,11 @@ export const PARTE_AHORA = "Ahora";
 export const ACTUALIZANDO = "Estoy actualizando la información.";
 export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
 export const NOMBRE_DICE = "Lo que dice Vigía";
+export const SALIR = "Salir";
+export const SALIENDO = "Saliendo";
+export const NO_SALIO = "No pude cerrar la sesión: sigue abierta. Toque «Salir» otra vez.";
+export const SESION_CERRADA = "Su sesión se cerró.";
+export const VOLVER_A_ENTRAR = "Volver a entrar";
 
 /** Lectura y pendientes. Provisionales: los confirma la Dirección. Las horas llegan ya escritas en la zona del cliente. */
 export const ATRASADA = "La lectura de X va atrasada";

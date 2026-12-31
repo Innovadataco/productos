@@ -7,6 +7,7 @@ import { Esfera } from "../esfera/Esfera";
 import { useAcciones } from "./acciones";
 import { useAnuncio } from "./anuncio";
 import { BarraDePartes, PARTES } from "./BarraDePartes";
+import { AvisoDeSalida, BotonSalir, type Salida } from "./BotonSalir";
 import { CampoPregunta } from "./CampoPregunta";
 import { GuardaFoco } from "./GuardaFoco";
 import { LoQueDice } from "./LoQueDice";
@@ -18,9 +19,11 @@ import estilos from "./ahora.module.css";
 interface Props extends PropsPantallaAhora {
   /** Escribir una pregunta propia. En la entrega 1 el servidor la rechaza: por omisión, no se ve. */
   readonly campoLibre?: boolean;
+  /** Sin ella no hay botón «Salir». */
+  readonly salida?: Salida;
 }
 
-export function PantallaAhora({ campoLibre = false, ...props }: Props) {
+export function PantallaAhora({ campoLibre = false, salida, ...props }: Props) {
   const { estado, onCambiarParte } = props;
   const dice = useRef<HTMLDivElement>(null);
   const vista = calcularVista(estado);
@@ -34,8 +37,10 @@ export function PantallaAhora({ campoLibre = false, ...props }: Props) {
       <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} vacia={vista.nivel === null} quieta={pausada} />
       <header className={estilos.cabecera}>
         <h1 className={estilos.titulo}>{TITULO}</h1>
+        {salida && <BotonSalir {...salida} />}
         <BotonPausa pausada={pausada} onCambiar={setPausada} />
       </header>
+      {salida && <AvisoDeSalida fallo={salida.fallo} />}
       {/* Solo esto se desplaza: la cabecera queda fuera y nada pasa por debajo del botón. */}
       <div className={estilos.desplazable} data-desplazable="">
         <GuardaFoco className={estilos.columna} destino={dice}>
