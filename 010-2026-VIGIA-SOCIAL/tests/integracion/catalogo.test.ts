@@ -293,6 +293,7 @@ const HUELLAS: string[] = [
   "vs010_autor_habilitado | 72c-745-280-33f-ea8-668-626-988-77c-ddb-f1",
   "vs010_baja_borra_lectura | 4ee-74c-3de-33f-26b-15c-033-342-685-281-fa",
   "vs010_baja_sin_vuelta | 33a-504-c6f-728-b67-a5d-327-a7b-45e-222-1e",
+  "vs010_borrar_lo_leido | ec1-314-18f-96c-664-4b4-19e-9ab-ac1-d55-0f",
   "vs010_cliente_actual | 481-4a9-5fa-27b-733-e1c-93d-0a1-4bf-620-52",
   "vs010_cliente_admitido | 2ad-95f-c8b-5ae-cce-58a-134-965-696-067-3f",
   "vs010_clientes_activos | d46-569-511-d2c-a2b-023-4c9-be5-32a-9dc-5a",
