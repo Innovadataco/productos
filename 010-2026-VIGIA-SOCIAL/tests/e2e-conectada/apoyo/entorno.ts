@@ -27,6 +27,6 @@ export function entornoDelServidor(): Record<string, string> {
     VIGIA_RP_ID: RP_ID,
     VIGIA_ORIGEN: ORIGEN,
     DATABASE_URL: `${urlDeRol("app")}&connection_limit=8`,
-    VIGIA_URL_INGRESO: urlDeRol("ingreso"),
+    VIGIA_URL_INGRESO: `${urlDeRol("ingreso")}&connection_limit=8`,
   };
 }
