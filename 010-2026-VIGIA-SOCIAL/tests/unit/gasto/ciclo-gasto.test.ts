@@ -212,8 +212,9 @@ test("X responde bien y guardar falla: la pausa acota lo que se vuelve a pagar",
 });
 
 describe("una lectura normal que no llega a anotarse cuenta como falla", () => {
-  const cien = Array.from({ length: 100 }, (_, i) => String(i + 1));
-  const paginas = () => Array.from({ length: 400 }, () => hoja(cien));
+  // Cinco: lo que cabe en la página del sondeo. Con más de lo pedido, la respuesta sería inválida.
+  const cinco = Array.from({ length: 5 }, (_, i) => String(i + 1));
+  const paginas = () => Array.from({ length: 400 }, () => hoja(cinco));
 
   /** El proceso muere justo después de confirmar las lecturas de los modos dados. */
   async function muriendoTrasConfirmar(m: ReturnType<typeof montar>, modos: readonly string[]) {
@@ -266,8 +267,8 @@ describe("una lectura normal que no llega a anotarse cuenta como falla", () => {
     };
     for (let i = 0; i < DIA; i += 1, m.avanzar()) await ejecutarCiclo({ ...m.deps, repositorio }, m.leer).catch(() => {});
     expect([m.x.peticiones.length, m.sondeos().length]).toEqual([15, 6]);
-    // El X simulado entrega 100 publicaciones también al sondeo: 15 lecturas.
-    expect(m.total()).toBe(1_500_000);
+    // 15 lecturas de 5 publicaciones.
+    expect(m.total()).toBe(75_000);
   });
 
   test("un ciclo sano nunca acumula fallas, tampoco tras un sondeo", async () => {

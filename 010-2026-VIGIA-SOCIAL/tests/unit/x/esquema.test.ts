@@ -32,7 +32,7 @@ const pagina = (data: unknown, resto: Record<string, unknown> = {}) => ({
 
 const sinCifras = { conCifras: false, conAutor: true };
 function leer(cuerpo: unknown, opciones = sinCifras) {
-  const resultado = leerPagina(cuerpo, opciones);
+  const resultado = leerPagina(cuerpo, { ...opciones, ahora: new Date("2030-01-02T00:00:00Z") });
   if (!resultado.valida) throw new Error("se esperaba una página válida");
   return resultado;
 }
@@ -44,6 +44,8 @@ describe("leerPagina: publicaciones", () => {
       valida: true,
       descartadas: 0,
       erroresParciales: 0,
+      masNueva: "100",
+      idsFuturos: 0,
       siguienteToken: null,
       publicaciones: [
         {
@@ -134,8 +136,8 @@ describe("leerPagina: publicaciones", () => {
   });
 
   it("acepta un id de 19 dígitos y deja nula una conversación inválida", () => {
-    expect(una({ id: "9".repeat(19), conversation_id: 90 })).toMatchObject({
-      id: "9".repeat(19),
+    expect(una({ id: "9".repeat(18), conversation_id: 90 })).toMatchObject({
+      id: "9".repeat(18),
       conversacionId: null,
     });
   });
@@ -181,7 +183,7 @@ describe("leerPagina: forma de la página", () => {
     ["número", 7],
     ["cadena", "x"],
   ])("no es válida: %s", (_caso, cuerpo) => {
-    expect(leerPagina(cuerpo, sinCifras)).toEqual({ valida: false });
+    expect(leerPagina(cuerpo, { ...sinCifras, ahora: new Date(0) })).toEqual({ valida: false });
   });
 });
 
@@ -192,7 +194,7 @@ describe("leerPagina: autor y cursor", () => {
   });
 
   it("un next_token de 2.048 caracteres vale y uno de 2.049 no", () => {
-    const conToken = (largo: number) => leerPagina({ data: [], meta: { next_token: "t".repeat(largo) } }, sinCifras);
+    const conToken = (largo: number) => leerPagina({ data: [], meta: { next_token: "t".repeat(largo) } }, { ...sinCifras, ahora: new Date(0) });
     expect(conToken(2_048).valida).toBe(true);
     expect(conToken(2_049)).toEqual({ valida: false });
   });

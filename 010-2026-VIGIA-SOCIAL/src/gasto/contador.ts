@@ -15,6 +15,8 @@ import { bloquearGasto, type EnTransaccion } from "./transaccion";
 export { ErrorReservaNoAbierta } from "./reservas";
 
 export interface DepsContador {
+  /** El mismo que fija `enTransaccion`; la lectura lo compara con el de sus otras piezas. */
+  readonly clienteId: string;
   readonly enTransaccion: EnTransaccion;
   readonly ahora: () => Date;
   /** Por omisión, los parámetros del cliente. */
@@ -97,7 +99,7 @@ function contadorDeModo(d: Deps, modo: ModoLectura): ContadorDeModo {
   };
 }
 
-export function crearContador(deps: DepsContador): ContadorCiclo {
+export function crearContador(deps: DepsContador): ContadorCiclo & { readonly clienteId: string } {
   const d: Deps = { leerAjustes: leerAjustesDeContador, ...deps };
   const vigente = (ahora: Date) =>
     d.enTransaccion(async (tx) => {
@@ -106,6 +108,7 @@ export function crearContador(deps: DepsContador): ContadorCiclo {
       return abrirCiclo(tx, ahora, a.diaDeCiclo, a.topePropioMicroUsd);
     });
   return Object.freeze({
+    clienteId: d.clienteId,
     para: (modo: ModoLectura) => contadorDeModo(d, modo),
     dudosoDelDia: (ahora: Date) => d.enTransaccion((tx) => dudosoDe(tx, ahora)),
     previoDelCiclo: async (ahora: Date) => (await vigente(ahora)).previoMicroUsd,
