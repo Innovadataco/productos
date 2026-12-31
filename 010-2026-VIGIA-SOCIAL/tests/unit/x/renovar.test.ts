@@ -1,0 +1,95 @@
+import { describe, expect, test } from "vitest";
+import * as errores from "@/x/errores";
+import { renovar, retirar } from "@/x/oauth";
+import { PERMISOS } from "@/x/permisos";
+import { APP, CENTINELA, fallo, montar, PREVIA, respuestaToken } from "./apoyo/oauth-simulado";
+import type { Paso } from "./apoyo/x-simulado";
+
+const revocado: Paso = { cuerpo: { revoked: true } };
+const renueva = (x: ReturnType<typeof montar>) => renovar(APP, PREVIA, x.d);
+
+describe("renovar", () => {
+  test("devuelve el token de renovación nuevo y no toca la autorización previa", async () => {
+    const x = montar({ cuerpo: respuestaToken() });
+    const a = await renueva(x);
+    expect(Object.fromEntries(x.peticiones[0]?.cuerpo ?? [])).toEqual({
+      grant_type: "refresh_token",
+      refresh_token: "renovacion-vieja",
+      client_id: APP.idCliente,
+    });
+    expect(a.renovacion.revelar()).toBe("renovacion-nueva");
+    expect(a.acceso.revelar()).toBe("acceso-nuevo");
+    expect(PREVIA.renovacion.revelar()).toBe("renovacion-vieja");
+  });
+
+  test("sin scope conserva los permisos ya validados y no retira nada", async () => {
+    const x = montar({ cuerpo: respuestaToken({ scope: undefined }) });
+    expect((await renueva(x)).permisos).toEqual(PERMISOS);
+    expect(x.peticiones).toHaveLength(1);
+  });
+
+  test("con un permiso de más retira y rechaza", async () => {
+    const scope = "tweet.read users.read offline.access tweet.write";
+    const x = montar({ cuerpo: respuestaToken({ scope }) }, revocado, revocado);
+    expect(await fallo(renueva(x))).toBeInstanceOf(errores.ErrorXPermisosIndebidos);
+    expect(x.retirados()).toEqual(["renovacion-nueva", "acceso-nuevo"]);
+  });
+
+  test("si el permiso de más llega sin tokens nuevos, retira los previos", async () => {
+    const cuerpo = { scope: "tweet.write" };
+    const x = montar({ cuerpo }, revocado, revocado);
+    await fallo(renueva(x));
+    expect(x.retirados()).toEqual(["renovacion-vieja", "acceso-viejo"]);
+  });
+
+  test.each<[unknown, new (...a: never[]) => Error]>([
+    [{ error: "invalid_grant", error_description: CENTINELA }, errores.ErrorXAutorizacionCaducada],
+    [{ error: "invalid_client" }, errores.ErrorXConfiguracion],
+  ])("un 400 %j tiene su propio error", async (cuerpo, clase) => {
+    const x = montar({ estado: 400, cuerpo });
+    expect(await fallo(renueva(x))).toBeInstanceOf(clase);
+    expect(x.peticiones).toHaveLength(1);
+  });
+
+  test.each<[string, Paso]>([
+    ["un corte", { corte: "ECONNRESET" }],
+    ["un 503", { estado: 503 }],
+    ["un 200 ilegible", { texto: CENTINELA }],
+    ["una respuesta sin token de renovación", { cuerpo: respuestaToken({ refresh_token: undefined }) }],
+    ["una respuesta sin token de acceso", { cuerpo: respuestaToken({ access_token: undefined }) }],
+  ])("con %s hay un solo envío y el resultado es incierto", async (_nombre, paso) => {
+    const x = montar(paso);
+    const error = await fallo(renueva(x));
+    expect(error).toBeInstanceOf(errores.ErrorXResultadoIncierto);
+    expect((error as errores.ErrorXResultadoIncierto).operacion).toBe("renovacion");
+    expect(x.peticiones).toHaveLength(1);
+  });
+});
+
+describe("retirar", () => {
+  test("retira la renovación y el acceso", async () => {
+    const x = montar(revocado, revocado);
+    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: true });
+    expect(x.rutas()).toEqual(["/2/oauth2/revoke", "/2/oauth2/revoke"]);
+    expect(x.retirados()).toEqual(["renovacion-vieja", "acceso-viejo"]);
+  });
+
+  test("si falla el primero, intenta el segundo", async () => {
+    const x = montar({ estado: 400 }, revocado);
+    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: false });
+    expect(x.peticiones).toHaveLength(2);
+  });
+
+  test("reintenta lo pasajero, esperando entre intentos", async () => {
+    const x = montar({ estado: 503 }, { corte: "ECONNRESET" }, revocado, { texto: "" });
+    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: true, renovacion: true });
+    expect(x.peticiones).toHaveLength(4);
+    expect(x.esperas).toHaveLength(2);
+  });
+
+  test("agotados los intentos, dice que no", async () => {
+    const x = montar(...Array<Paso>(6).fill({ estado: 500 }));
+    expect(await retirar(APP, PREVIA, x.d)).toEqual({ acceso: false, renovacion: false });
+    expect(x.peticiones).toHaveLength(6);
+  });
+});

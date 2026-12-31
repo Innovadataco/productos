@@ -1,0 +1,165 @@
+/**
+ * Canje, renovación y retiro de tokens. El código y el token de renovación sirven una sola vez: se envían
+ * una vez, sin señal de cancelación, y ante la duda se dice «incierto» en vez de repetir.
+ */
+import { exigirUrlRetorno } from "./autorizar";
+import {
+  ErrorXAutorizacionCaducada,
+  ErrorXAutorizacionRechazada,
+  ErrorXCanjeIncompleto,
+  ErrorXConfiguracion,
+  ErrorXLimite,
+  ErrorXNoDisponible,
+  ErrorXPermisosIndebidos,
+  ErrorXPeticionRechazada,
+  ErrorXResultadoIncierto,
+} from "./errores";
+import { decidir, esperaPedida } from "./espera";
+import { resolverAjustes, type AjustesX } from "./parametros";
+import { revisarPermisos, type Permiso } from "./permisos";
+import { Secreto } from "./secreto";
+import { enviarOAuth, type AppX, type DependenciasX } from "./transporte";
+
+export interface Autorizacion {
+  readonly acceso: Secreto;
+  readonly renovacion: Secreto;
+  readonly venceEn: Date;
+  readonly permisos: readonly Permiso[];
+}
+
+export interface ResultadoRetiro {
+  readonly acceso: boolean;
+  readonly renovacion: boolean;
+}
+
+type Operacion = "canje" | "renovacion";
+type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
+
+// Un año de sobra: un número mayor daría una fecha sin sentido.
+const VIDA_MAXIMA_S = 31_536_000;
+
+async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+  const cuerpo = new URLSearchParams({ token: token.revelar() });
+  for (let numero = 1; ; numero += 1) {
+    const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
+    // Un 2xx que no se lee también es un retiro hecho.
+    if (intento.clase === "ilegible") return true;
+    if (intento.clase === "respuesta" && intento.estado < 300) return true;
+    const decision = decidir(intento, numero, d.ahora(), d.azar(), a);
+    if (decision.accion === "fallar") return false;
+    await d.esperar(decision.esperaMs);
+  }
+}
+
+/** La renovación va primero: es la que dura meses. Se intentan las dos aunque falle una. */
+export async function retirar(
+  app: AppX,
+  tokens: Pick<Autorizacion, "acceso" | "renovacion">,
+  d: DependenciasX,
+  ajustes?: Partial<AjustesX>,
+): Promise<ResultadoRetiro> {
+  const a = resolverAjustes(ajustes);
+  const renovacion = await retirarUno(app, tokens.renovacion, d, a);
+  const acceso = await retirarUno(app, tokens.acceso, d, a);
+  return Object.freeze({ acceso, renovacion });
+}
+
+/** `true` solo si había algo que retirar y X confirmó todo. */
+async function retirarLlegados(app: AppX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
+  const hechos: boolean[] = [];
+  for (const token of [t.renovacion, t.acceso]) {
+    if (token) hechos.push(await retirarUno(app, token, d, a));
+  }
+  return hechos.length > 0 && hechos.every(Boolean);
+}
+
+/** Envía una sola vez y devuelve el cuerpo del 2xx. */
+async function pedirToken(
+  app: AppX,
+  cuerpo: URLSearchParams,
+  operacion: Operacion,
+  d: DependenciasX,
+  a: AjustesX,
+): Promise<unknown> {
+  const i = await enviarOAuth(d, "/2/oauth2/token", cuerpo, app, a);
+  if (i.clase === "no_salio") throw new ErrorXNoDisponible();
+  if (i.clase !== "respuesta" || i.estado >= 500) throw new ErrorXResultadoIncierto(operacion);
+  if (i.estado < 300) return i.cuerpo;
+  const error = (i.cuerpo as { error?: unknown } | null | undefined)?.error;
+  if (i.estado === 401 || error === "invalid_client") throw new ErrorXConfiguracion();
+  if (error === "invalid_grant") {
+    if (operacion === "renovacion") throw new ErrorXAutorizacionCaducada();
+    throw new ErrorXAutorizacionRechazada("codigo_rechazado");
+  }
+  if (i.estado === 429) {
+    const ms = esperaPedida(i.cabeceras, d.ahora()) ?? a.esperaMaximaMs;
+    throw new ErrorXLimite(new Date(d.ahora().getTime() + ms));
+  }
+  throw new ErrorXPeticionRechazada(i.estado);
+}
+
+function leerRespuesta(cuerpo: unknown) {
+  const c = (cuerpo ?? {}) as Record<string, unknown>;
+  const secreto = (v: unknown) => (typeof v === "string" && v !== "" ? new Secreto(v) : undefined);
+  const vida = c.expires_in;
+  return {
+    scope: c.scope,
+    acceso: secreto(c.access_token),
+    renovacion: secreto(c.refresh_token),
+    vida: typeof vida === "number" && vida > 0 && vida <= VIDA_MAXIMA_S ? vida : undefined,
+  };
+}
+
+const autorizacion = (
+  acceso: Secreto,
+  renovacion: Secreto,
+  desde: Date,
+  vida: number,
+  permisos: readonly Permiso[],
+): Autorizacion =>
+  Object.freeze({ acceso, renovacion, permisos, venceEn: new Date(desde.getTime() + vida * 1000) });
+
+export async function canjear(
+  app: AppX,
+  codigo: Secreto,
+  verificador: Secreto,
+  d: DependenciasX,
+  ajustes?: Partial<AjustesX>,
+): Promise<Autorizacion> {
+  const a = resolverAjustes(ajustes);
+  exigirUrlRetorno(app.urlRetorno);
+  // Antes de enviar: el vencimiento calculado nunca queda más allá del real.
+  const desde = d.ahora();
+  const cuerpo = new URLSearchParams({
+    grant_type: "authorization_code",
+    code: codigo.revelar(),
+    code_verifier: verificador.revelar(),
+    redirect_uri: app.urlRetorno,
+  });
+  const r = leerRespuesta(await pedirToken(app, cuerpo, "canje", d, a));
+  const permisos = revisarPermisos(r.scope);
+  if (!permisos.valido) throw new ErrorXPermisosIndebidos(await retirarLlegados(app, r, d, a));
+  if (!r.acceso || !r.renovacion || !r.vida) {
+    throw new ErrorXCanjeIncompleto(await retirarLlegados(app, r, d, a));
+  }
+  return autorizacion(r.acceso, r.renovacion, desde, r.vida, permisos.permisos);
+}
+
+export async function renovar(
+  app: AppX,
+  previa: Autorizacion,
+  d: DependenciasX,
+  ajustes?: Partial<AjustesX>,
+): Promise<Autorizacion> {
+  const a = resolverAjustes(ajustes);
+  const desde = d.ahora();
+  const cuerpo = new URLSearchParams({ grant_type: "refresh_token", refresh_token: previa.renovacion.revelar() });
+  const r = leerRespuesta(await pedirToken(app, cuerpo, "renovacion", d, a));
+  // X puede omitir `scope` si no cambió (RFC 6749 §5.1): desconectar por eso sería un error nuestro.
+  if (r.scope !== undefined && !revisarPermisos(r.scope).valido) {
+    const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
+    throw new ErrorXPermisosIndebidos(await retirarLlegados(app, vivos, d, a));
+  }
+  if (!r.acceso || !r.renovacion || !r.vida) throw new ErrorXResultadoIncierto("renovacion");
+  return autorizacion(r.acceso, r.renovacion, desde, r.vida, previa.permisos);
+}

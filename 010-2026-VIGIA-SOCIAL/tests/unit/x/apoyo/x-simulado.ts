@@ -1,0 +1,83 @@
+/**
+ * X simulado: un `fetch` falso que registra, responde por guion y rechaza todo destino desconocido.
+ * Su lista de rutas es propia a propósito: si el conector inventa una, aquí se ve.
+ */
+import type { DependenciasX } from "@/x/transporte";
+
+export type Paso =
+  | { readonly estado?: number; readonly cuerpo?: unknown; readonly texto?: string; readonly cabeceras?: Record<string, string> }
+  | { readonly corte: string | null }
+  | { readonly cuelga: true }
+  | { readonly cuerpoSinFin: true; readonly estado?: number };
+
+export interface Peticion {
+  readonly metodo: string;
+  readonly url: URL;
+  readonly cabeceras: Headers;
+  readonly cuerpo: URLSearchParams | null;
+  readonly redirect: string | undefined;
+  readonly senal: AbortSignal | null;
+}
+
+const GET = [/^\/2\/users\/(me|\d{1,19}(\/(tweets|mentions))?)$/, /^\/2\/tweets\/search\/(recent|all)$/];
+const POST = [/^\/2\/oauth2\/(token|revoke)$/];
+
+function conocido(metodo: string, url: URL): boolean {
+  if (url.origin !== "https://api.x.com") return false;
+  const rutas = metodo === "GET" ? GET : metodo === "POST" ? POST : [];
+  return rutas.some((r) => r.test(url.pathname));
+}
+
+function responder(paso: Paso): Promise<Response> {
+  if ("cuelga" in paso) return new Promise<Response>(() => {});
+  if ("corte" in paso) {
+    const causa = paso.corte === null ? undefined : { code: paso.corte };
+    return Promise.reject(new TypeError("fetch failed", { cause: causa }));
+  }
+  if ("cuerpoSinFin" in paso) {
+    const flujo = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode("{")) });
+    return Promise.resolve(new Response(flujo, { status: paso.estado ?? 200 }));
+  }
+  const texto = paso.texto ?? JSON.stringify(paso.cuerpo ?? {});
+  return Promise.resolve(new Response(texto, { status: paso.estado ?? 200, headers: paso.cabeceras }));
+}
+
+export function crearXSimulado(guion: readonly Paso[]) {
+  const peticiones: Peticion[] = [];
+  const rechazadas: string[] = [];
+  const fetch = (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
+    const url = new URL(String(entrada));
+    const metodo = opciones.method ?? "GET";
+    const paso = guion[peticiones.length];
+    if (!conocido(metodo, url) || paso === undefined) {
+      rechazadas.push(`${metodo} ${url.href}`);
+      throw new Error("X simulado: petición no permitida o fuera del guion");
+    }
+    peticiones.push({
+      metodo,
+      url,
+      cabeceras: new Headers(opciones.headers),
+      cuerpo: opciones.body === undefined ? null : new URLSearchParams(String(opciones.body)),
+      redirect: opciones.redirect,
+      senal: opciones.signal ?? null,
+    });
+    return responder(paso);
+  }) as typeof globalThis.fetch;
+  return { fetch, peticiones, rechazadas };
+}
+
+export const AHORA = new Date("2030-01-02T00:00:00.000Z");
+
+export function dependencias(fetch: typeof globalThis.fetch, cambios: Partial<DependenciasX> = {}) {
+  const esperas: number[] = [];
+  let semilla = 0;
+  const d: DependenciasX = {
+    fetch,
+    ahora: () => AHORA,
+    esperar: async (ms) => void esperas.push(ms),
+    azar: () => 0.5,
+    bytesAleatorios: (n) => new Uint8Array(n).fill(++semilla),
+    ...cambios,
+  };
+  return { d, esperas };
+}
