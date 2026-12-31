@@ -1,8 +1,7 @@
 /**
- * La dirección: el código va en el fragmento (`/primera-vez#<codigo>`), que no viaja al servidor. Se borra al leerlo,
- * antes de cualquier pedido, y no se guarda en ningún sitio.
+ * La dirección: el código va en el fragmento (`/primera-vez#<codigo>`), que no viaja al servidor. Lo aparta y lo borra
+ * `codigo-del-enlace.ts` antes de que arranque Next; aquí solo se consume. No hay otra forma de leerlo.
  */
-import { RUTA_PRIMERA_VEZ } from "../../acceso/contrato";
 import type { Navegacion } from "../../pantallas/entrada/puertos";
 import { consumirCodigo } from "./codigo-del-enlace";
 
@@ -18,14 +17,7 @@ const codigoDe = (hash: string) => hash.slice(1) || null;
 
 export function crearNavegacion(ventana: Ventana): Navegacion {
   return {
-    tomarCodigo() {
-      const apartado = consumirCodigo();
-      if (apartado) return apartado;
-      const codigo = codigoDe(ventana.location.hash);
-      // Se conserva lo que Next guarda en el historial.
-      if (codigo) ventana.history.replaceState(ventana.history.state, "", RUTA_PRIMERA_VEZ);
-      return codigo;
-    },
+    tomarCodigo: consumirCodigo,
     irAInicio: () => ventana.location.replace("/"),
   };
 }

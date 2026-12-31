@@ -43,6 +43,13 @@ export class Tardanza {
     private readonly avisar: () => void,
   ) {}
 
+  /** Alguien tocó: se dice ya, sin esperar el plazo. */
+  ya(): void {
+    this.cancelar?.();
+    this.cancelar = () => undefined;
+    this.tarda = true;
+  }
+
   seguir(preparando: boolean): void {
     if (!preparando) return this.parar();
     if (this.cancelar) return;

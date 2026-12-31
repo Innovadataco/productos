@@ -85,7 +85,7 @@ export const SIN_CONEXION = {
 
 export const DENTRO = { titulo: "Es usted. Un momento." } as const;
 
-/** Provisional. Sin botón: desde aquí no se puede volver a leer el enlace. */
+/** Provisional. Desde aquí no se puede volver a leer el enlace: el botón lleva a entrar. */
 export const ENLACE_SIN_CODIGO = { titulo: "Abra otra vez el enlace que le envió IDC." } as const;
 
 export const NO_RESPONDE = {

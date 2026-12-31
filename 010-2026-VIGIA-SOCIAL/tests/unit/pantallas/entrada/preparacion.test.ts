@@ -135,7 +135,8 @@ describe("el botón bloqueado, por sí solo", () => {
     await tocar(ENTRAR);
     await tocar("Perdí mi celular");
 
-    expect([acciones.onEntrar.mock.calls.length, acciones.onIr.mock.calls.length]).toEqual([0, responde.length]);
+    // El de la ventana avisa siempre: el controlador responde «Un momento» sin pedir ni abrir.
+    expect([acciones.onEntrar.mock.calls.length, acciones.onIr.mock.calls.length]).toEqual([1, responde.length]);
   });
 });
 
@@ -320,5 +321,55 @@ describe("después de un registro incierto", () => {
     // Entrado, ya se sabe: ahí sí puede decirse.
     if (paso === "elegirCliente") expect(estado().tipo).toBe("sin_conexion");
     else sigueIncierto();
+  });
+});
+
+describe("nadie se queda sin respuesta", () => {
+  test("si ya se dijo «Un momento», al llegar se dice que está listo", async () => {
+    await abrir(RAIZ);
+    await pasar(600);
+
+    await contestar("empezarEntrada", listo);
+
+    expect([anuncio(), bloqueado(ENTRAR)]).toEqual([LISTA, false]);
+  });
+
+  test.each([
+    ["al cargar", () => abrir(RAIZ), ENTRAR],
+    ["tras fallar", () => trasFallarLaEntrada(), REINTENTAR],
+  ] as const)("%s, un toque antes de los 600 ms lo dice ya, sin pedir ni abrir", async (_, preparar, nombre) => {
+    await preparar();
+    const antes = p.pedidos.length;
+
+    await tocar(nombre);
+    expect([anuncio(), p.pedidos.length, bloqueado(nombre)]).toEqual([LENTA, antes, true]);
+    await contestar("empezarEntrada", nuevas);
+
+    expect([anuncio(), p.pedidos.length]).toEqual([LISTA, antes]);
+  });
+
+  test("un toque mientras se espera el reintento de un 429 no cambia de pantalla", async () => {
+    await abrir(RAIZ);
+    await contestar("empezarEntrada", falla("ocupado"));
+
+    await tocar(ENTRAR);
+
+    expect([estado().tipo, anuncio(), cuantos("empezarEntrada")]).toEqual(["entrar", LENTA, 1]);
+  });
+
+  test.each([falla("sin_respuesta"), falla("ocupado")])("registro incierto y otra falla (%j): se vuelve a decir", async (respuesta) => {
+    await enPrimera();
+    await tocar(REGISTRAR);
+    await contestar("registrar", hecho);
+    await contestar("terminarRegistro", falla("sin_respuesta"));
+    await contestar("empezarEntrada", falla("sin_respuesta"));
+    expect(anuncio()).toBe(FALLO);
+
+    await tocar(ENTRAR);
+    // Mientras pide, el aviso cambia: así vuelve a anunciarse aunque después diga lo mismo.
+    expect(anuncio()).toBe(LENTA);
+    await contestar("empezarEntrada", respuesta);
+
+    expect([estado().tipo, anuncio(), bloqueado(ENTRAR)]).toEqual(["registro_incierto", FALLO, false]);
   });
 });

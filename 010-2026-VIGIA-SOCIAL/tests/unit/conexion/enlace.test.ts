@@ -29,21 +29,12 @@ function ventanaFalsa(hash: string) {
 
 describe("el código del enlace", () => {
   test("se entrega una vez y se borra de la dirección, sin tocar lo que guarda el historial", () => {
-    const { ventana, location, estado } = ventanaFalsa("#abc-inventado");
+    const { ventana, location } = ventanaFalsa("#abc-inventado");
     const navegacion = crearNavegacion(ventana);
 
-    expect(navegacion.tomarCodigo()).toBe("abc-inventado");
-
-    expect(ventana.history.replaceState).toHaveBeenCalledWith(estado, "", "/primera-vez");
-    expect(location.hash).toBe("");
+    // Sin apartar (no corrió), el fragmento no se lee: no hay respaldo.
     expect(navegacion.tomarCodigo()).toBeNull();
-  });
-
-  test.each(["", "#"])("sin código (%j) no toca la dirección", (hash) => {
-    const { ventana } = ventanaFalsa(hash);
-
-    expect(crearNavegacion(ventana).tomarCodigo()).toBeNull();
-    expect(ventana.history.replaceState).not.toHaveBeenCalled();
+    expect([location.hash, vi.mocked(ventana.history.replaceState).mock.calls]).toEqual(["#abc-inventado", []]);
   });
 
   test("al inicio se va con una ruta relativa y sin dejar esta en el historial", () => {
@@ -61,6 +52,7 @@ describe("el código del enlace", () => {
       alPedir.push([location.hash, opciones!.body]);
       return new Response('{"estado":"no_sirve"}');
     });
+    apartarCodigo(ventana);
     const controlador = new Controlador(
       {
         puertos: {
@@ -115,7 +107,7 @@ describe("el código apartado antes de que arranque Next", () => {
     });
 
     expect(() => apartarCodigo(ventana)).not.toThrow();
-    expect(consumirCodigo()).toBeNull();
+    expect(crearNavegacion(ventana).tomarCodigo()).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { EntradaConectada, type Navegador } from "@/conexion/entrada/EntradaConectada";
 import type { Inicio, LlavesDelEquipo } from "@/pantallas/entrada/puertos";
 import { crearOyentes } from "./navegador-falso";
+import { apartarCodigo } from "@/conexion/entrada/codigo-del-enlace";
 
 vi.mock("@/pantallas/esfera/motor", () => ({ montarEsfera: () => ({ cambiar: vi.fn(), fijarQuieta: vi.fn(), desmontar: vi.fn() }) }));
 vi.mock("@/pantallas/esfera/entorno-navegador", () => ({ crearEntornoNavegador: () => ({}) }));
@@ -49,6 +50,8 @@ function navegadorFalso(hash = "#codigo-inventado") {
   };
   const documento = { ...crearOyentes(), visibilityState: "visible" as const };
   const navegador = vi.fn((): Navegador => ({ ventana, documento }));
+  // Lo que en la aplicación hace instrumentation-client antes de montar.
+  apartarCodigo(ventana);
   return { ventana, documento, navegador };
 }
 
@@ -64,6 +67,7 @@ const titulo = () => document.querySelector("h1")!.textContent;
 describe("con el navegador de verdad", () => {
   test("en StrictMode el enlace se mira una sola vez y se borra de la dirección", async () => {
     window.history.replaceState(null, "", "/primera-vez#codigo-inventado");
+    apartarCodigo(window);
 
     await montar({ inicio: PRIMERA_VEZ }, true);
 

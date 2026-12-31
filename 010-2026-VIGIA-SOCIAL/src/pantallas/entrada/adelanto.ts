@@ -83,6 +83,12 @@ export class Adelanto {
     this.parar();
   }
 
+  /** Falló con alguien esperando: no se insiste, y la falla se recuerda para la pantalla que quede. */
+  rendirse(clase: Clase): void {
+    this.pausar();
+    this.fallida = clase;
+  }
+
   /** Al volver a verse la página se pide siempre: otra pestaña pudo reemplazar la cookie. */
   readonly volverAVer = (): void => {
     if (!this.de.visible()) return;

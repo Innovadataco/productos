@@ -42,8 +42,8 @@ export class Controlador {
   }
 
   readonly acciones: AccionesEntrada = {
-    onRegistrar: () => this.siLibre(() => this.abrirVentana("empezarRegistro")),
-    onEntrar: () => this.siLibre(() => this.abrirVentana("empezarEntrada")),
+    onRegistrar: () => this.tocarVentana("empezarRegistro"),
+    onEntrar: () => this.tocarVentana("empezarEntrada"),
     onContinuar: () => this.siLibre(() => this.seguir({ nombre: "cliente" })),
     onSalir: () => this.siLibre(() => this.seguir({ nombre: "salir" })),
     onReintentar: () => this.siLibre(() => this.repetir()),
@@ -111,6 +111,8 @@ export class Controlador {
     const clase = t.opcionesQuePide(this.actual);
     const situacion = clase ? this.adelanto.situacion(clase) : "quieto";
     if (situacion === "preparando") this.lista = false;
+    // Si se llegó a decir «Un momento», también se dice que ya está.
+    else if (situacion === "listo" && this.tardanza.tarda) this.lista = true;
     this.tardanza.seguir(situacion === "preparando");
     const marcas = { total: this.total, tarda: this.tardanza.tarda, lista: this.lista };
     this.poner(conPreparacion(this.actual, situacion, marcas));
@@ -186,6 +188,18 @@ export class Controlador {
     void this.correr(paso);
   }
 
+  /** Mientras se prepara, el toque solo recibe respuesta: ni pide ni abre. */
+  private tocarVentana(paso: Empieza): void {
+    const enEspera = "esperando" in this.actual && this.actual.esperando;
+    if (!enEspera && this.adelanto.situacion(claseDe(paso)) === "preparando") return this.decirYa();
+    this.siLibre(() => this.abrirVentana(paso));
+  }
+
+  private decirYa(): void {
+    this.tardanza.ya();
+    this.publicar();
+  }
+
   /** Con opciones listas, la ventana se abre ya. Si no, el toque nunca la abre: a lo sumo las pide. */
   private abrirVentana(paso: Empieza): void {
     const clase = claseDe(paso);
@@ -198,7 +212,7 @@ export class Controlador {
     }
     if (clase === "registro" && this.codigo === null) return this.ver({ tipo: "enlace_sin_codigo" });
     if (!this.puede(clase)) return this.ver({ tipo: "equipo_no_sirve" });
-    if (this.adelanto.situacion(clase) !== "preparando") void this.soloPedir(paso, this.actual);
+    void this.soloPedir(paso, this.actual);
   }
 
   /** Pide las opciones porque alguien tocó. Al llegar muestra `volver`, con el botón listo. */
@@ -207,7 +221,7 @@ export class Controlador {
     const senal = this.vida.signal;
     const mostrado = this.actual;
     const pedido = this.adelanto.atender(clase);
-    this.publicar();
+    this.decirYa();
     const r = await pedido;
     if (senal.aborted) return;
     this.enCurso = false;
@@ -216,8 +230,7 @@ export class Controlador {
       this.lista = true;
       return this.ver(volver);
     }
-    // Falló con alguien esperando: a su pantalla, y sin seguir insistiendo.
-    this.adelanto.pausar();
+    this.adelanto.rendirse(clase);
     this.reintento = { nombre: paso };
     this.anterior = volver;
     this.ver(t.alFallar(paso, r && !r.ok ? r.falla : "ilegible").estado);

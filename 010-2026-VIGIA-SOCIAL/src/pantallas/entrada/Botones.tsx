@@ -25,7 +25,8 @@ export function Botones({ botones, esperando, preparando, tarda, onTocar }: Prop
           aria-disabled={bloqueado(boton) || undefined}
           // Mientras no tarde se ve igual que siempre: nada parpadea.
           data-breve={!esperando && !tarda && bloqueado(boton) ? "" : undefined}
-          onClick={() => !bloqueado(boton) && onTocar(boton.accion)}
+          // El de la ventana avisa aunque se esté preparando: el controlador contesta sin abrir nada.
+          onClick={() => !esperando && (!bloqueado(boton) || abreVentana(boton)) && onTocar(boton.accion)}
         >
           {boton.nombre}
         </button>
