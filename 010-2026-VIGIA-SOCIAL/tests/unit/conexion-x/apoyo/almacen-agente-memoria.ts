@@ -191,5 +191,5 @@ function retiro(b: BaseMemoria, h: Ayudas): Retiro {
 
 export function crearAlmacenAgenteMemoria(b: BaseMemoria, clienteId: string): AlmacenAgente {
   const h = ayudas(b, clienteId);
-  return { ...renovacion(b, h), ...barrido(b, clienteId, h), ...identificacion(b, clienteId, h), ...retiro(b, h) };
+  return { clienteId, ...renovacion(b, h), ...barrido(b, clienteId, h), ...identificacion(b, clienteId, h), ...retiro(b, h) };
 }

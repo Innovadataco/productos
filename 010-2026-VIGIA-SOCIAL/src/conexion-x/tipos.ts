@@ -42,6 +42,8 @@ export interface AjustesConexion {
   readonly identificarMs: number;
   readonly confirmarMs: number;
   readonly turnoMs: number;
+  /** Lo más que la lectura espera a la pieza del permiso: menos que su turno. */
+  readonly plazoPiezaMs: number;
   /** Con menos vida que esta, el acceso se renueva. */
   readonly margenRenovacionMs: number;
   /** Espera tras una renovación que X no llegó a gastar. */
@@ -67,6 +69,7 @@ export const AJUSTES_CONEXION: AjustesConexion = Object.freeze({
   identificarMs: 10 * MINUTO,
   confirmarMs: 10 * MINUTO,
   turnoMs: 5 * MINUTO,
+  plazoPiezaMs: MINUTO,
   // Cubre la espera del reintento y deja holgura: un corte de X de 25 minutos no desconecta.
   margenRenovacionMs: 60 * MINUTO,
   esperaRenovacionMs: MINUTO,

@@ -45,8 +45,18 @@ export function crearMundo() {
   const web: DepsWeb = {
     ...comunes, almacen: e.web(a.id, a.usuarios[0]), app: APP, diaDeCiclo: 7, sesion: base.sesion,
   };
-  const leer = () =>
-    leerCliente({ ...lectura.deps(), permiso: crearPiezaPermiso(agente), x: { dependencias: x } });
+  /** La lectura exige que sus piezas declaren un mismo cliente: el de la conexión. */
+  const leer = () => {
+    const d = lectura.deps();
+    return leerCliente({
+      ...d,
+      almacen: { ...d.almacen, clienteId: a.id },
+      cifrador: { ...d.cifrador, clienteId: a.id },
+      ciclo: { ...d.ciclo, contador: { ...d.ciclo.contador, clienteId: a.id } },
+      permiso: crearPiezaPermiso(agente),
+      x: { dependencias: x },
+    });
+  };
   return {
     lectura, e, a, web, agente, oauth, usados, leer,
     identificar: () => identificar(agente),

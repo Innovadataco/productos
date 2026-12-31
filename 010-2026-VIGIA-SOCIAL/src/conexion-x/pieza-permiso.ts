@@ -3,6 +3,7 @@
  * de salir y el permiso nuevo solo se entrega ya guardado. Solo se retira en X lo que consta que no quedó
  * guardado. Ante un fallo devuelve `null`; nunca lanza.
  */
+import { ErrorMostrable } from "@/errores";
 import { sellarPermiso, type PermisoVigente, type PiezaPermiso } from "@/lectura/permiso";
 import { renovar, type Autorizacion } from "@/x/oauth";
 import type { CredencialesX } from "@/x/transporte";
@@ -126,10 +127,40 @@ async function sinLanzar(d: DepsAgente, accion: () => Promise<PermisoVigente | n
   }
 }
 
+/**
+ * Vencido el plazo o cortada la señal se responde `null`, pero el trabajo sigue: renovar no se corta a medias, y
+ * lo que X conteste se guarda igual.
+ */
+async function conPlazo(d: DepsAgente, senal: AbortSignal | undefined, trabajo: Promise<PermisoVigente | null>) {
+  let soltar = (): void => {};
+  const limite = new Promise<null>((resolver) => {
+    const rendirse = () => resolver(null);
+    const reloj = setTimeout(rendirse, d.ajustes.plazoPiezaMs);
+    // Ya cortada antes de empezar no se renueva: se entrega lo que haya.
+    const atendida = senal && !senal.aborted ? senal : undefined;
+    atendida?.addEventListener("abort", rendirse, { once: true });
+    soltar = () => {
+      clearTimeout(reloj);
+      atendida?.removeEventListener("abort", rendirse);
+    };
+  });
+  try {
+    return await Promise.race([trabajo, limite]);
+  } finally {
+    soltar();
+  }
+}
+
 export function crearPiezaPermiso(d: DepsAgente): PiezaPermiso {
+  if (d.almacen.clienteId !== d.cifrador.clienteId) {
+    throw new ErrorMostrable("El almacén y el cifrador del permiso no son del mismo cliente.");
+  }
+  const acotado = (senal: AbortSignal | undefined, accion: () => Promise<PermisoVigente | null>) =>
+    conPlazo(d, senal, sinLanzar(d, accion));
   return {
+    clienteId: d.almacen.clienteId,
     obtener: (senal) =>
-      sinLanzar(d, async () => {
+      acotado(senal, async () => {
         const fila = await d.almacen.vigente();
         if (!fila) return null;
         if (quedaMasDe(d, fila, margenDe(d, fila))) return entregar(d, fila);
@@ -137,7 +168,7 @@ export function crearPiezaPermiso(d: DepsAgente): PiezaPermiso {
         return (await intentarRenovar(d, fila, senal)) ?? entregar(d, await d.almacen.vigente());
       }),
     renovar: (rechazada, senal) =>
-      sinLanzar(d, async () => {
+      acotado(senal, async () => {
         const fila = await d.almacen.vigente();
         if (!fila) return null;
         if (versionDe(fila) !== rechazada) return entregar(d, fila);

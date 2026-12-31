@@ -28,6 +28,11 @@ function falloDe(error: unknown): Extract<Respuesta, { fallo: FalloIdentificacio
 
 async function preguntar(d: DepsIdentificar, fila: FilaConPermiso): Promise<Respuesta> {
   try {
+    // Sin gasto previo el contador no concede nada: no es falta de saldo, es que falta configurarlo.
+    if ((await d.contador.previoDelCiclo(d.x.ahora())) === null) {
+      d.registro.warn("no está registrado el gasto previo del ciclo: no se llama a X");
+      return { fallo: "sin_configurar" };
+    }
     const { acceso } = abrirDeFila(d.cifrador, fila);
     // Sin cuenta propia todavía: se reserva con la tarifa alta.
     const lector = {

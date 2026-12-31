@@ -26,6 +26,7 @@ export interface TokensX {
 }
 
 export interface CifradorDePermiso {
+  readonly clienteId: string;
   readonly version: number;
   /** `filaId` es el uuid de la fila de la autorización. */
   cifrarPermiso(filaId: string, tokens: TokensX): Sobre;
@@ -66,6 +67,7 @@ export function abrirCifradorDePermiso({ clienteId, version, sobre, llavero }: L
   const permiso = (filaId: string) => lugar("x_autorizacion", "permiso_sobre", filaId);
   const intento = (filaId: string) => lugar("x_intento", "verificador_sobre", filaId);
   return Object.freeze({
+    clienteId,
     version,
     cifrarPermiso: (filaId: string, { acceso, renovacion }: TokensX) =>
       cifrarDato(JSON.stringify({ a: acceso.revelar(), r: renovacion.revelar() }), permiso(filaId), llave),

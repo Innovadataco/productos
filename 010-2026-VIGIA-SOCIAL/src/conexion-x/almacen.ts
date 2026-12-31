@@ -99,6 +99,8 @@ export interface AlmacenWeb {
 export type ResultadoDeRetiro = "hecho" | "no_confirmado" | "no_enviado";
 
 export interface AlmacenAgente {
+  /** El de todo lo que entrega: la lectura exige que sus piezas sean del mismo. */
+  readonly clienteId: string;
   /** `null` también si la renovación ya no tiene salida y toca cortar. */
   vigente(): Promise<FilaConPermiso | null>;
   /**
