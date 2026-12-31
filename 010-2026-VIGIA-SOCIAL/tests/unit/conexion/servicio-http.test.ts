@@ -37,7 +37,7 @@ const PASOS: Readonly<Record<string, { llamar: Llamada; ruta: string; envia: obj
   salir: { llamar: (s, x) => s.salir(x), ruta: "salir", envia: {}, bueno: { estado: "fuera" } },
 };
 
-const llamar = (paso: string, pedir: typeof fetch) => PASOS[paso].llamar(crearServicioHttp({ pedir }), viva());
+const llamar = (paso: string, pedir: typeof fetch) => PASOS[paso].llamar(crearServicioHttp({ traer: pedir }), viva());
 
 afterEach(() => vi.useRealTimers());
 
@@ -45,7 +45,7 @@ describe("lo que envía", () => {
   test.each(Object.entries(PASOS))("%s: POST con JSON a su ruta, sin `mode`", async (_, { llamar: dar, ruta, envia, bueno }) => {
     const pedir = contesta(bueno);
 
-    expect(await dar(crearServicioHttp({ pedir }), viva())).toEqual({ ok: true, ...bueno });
+    expect(await dar(crearServicioHttp({ traer: pedir }), viva())).toEqual({ ok: true, ...bueno });
 
     const [url, opciones] = pedir.mock.calls[0];
     expect(url).toBe(`/api/acceso/${ruta}`);
@@ -155,7 +155,7 @@ describe("la red", () => {
     vi.useFakeTimers();
     const pedir = colgado();
     const corte = new AbortController();
-    const respuesta = crearServicioHttp({ pedir }).salir(corte.signal);
+    const respuesta = crearServicioHttp({ traer: pedir }).salir(corte.signal);
 
     corte.abort();
 
@@ -172,7 +172,7 @@ describe("la red", () => {
       return new Response("{}");
     });
 
-    expect(await crearServicioHttp({ pedir }).salir(corte.signal)).toEqual(SIN_RESPUESTA);
+    expect(await crearServicioHttp({ traer: pedir }).salir(corte.signal)).toEqual(SIN_RESPUESTA);
   });
 
   test("al contestar no queda reloj vivo", async () => {

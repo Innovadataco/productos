@@ -65,7 +65,7 @@ export class Controlador {
   private nuevoAdelanto(): Adelanto {
     const { servicio, reloj, visibilidad } = this.de.puertos;
     return new Adelanto({
-      pedir: (clase, senal) =>
+      solicitar: (clase, senal) =>
         clase === "registro" ? servicio.empezarRegistro(this.codigo ?? "", senal) : servicio.empezarEntrada(senal),
       puede: (clase) => this.puede(clase),
       reloj,

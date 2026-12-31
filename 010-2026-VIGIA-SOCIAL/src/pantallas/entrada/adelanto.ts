@@ -12,7 +12,7 @@ export const REINTENTOS_OCUPADO_MS = [2_000, 4_000, 8_000] as const;
 export type Pedido = Respuesta<CuerpoOpciones | { estado: "no_sirve" }>;
 
 interface Dependencias {
-  readonly pedir: (clase: Clase, senal: AbortSignal) => Promise<Pedido>;
+  readonly solicitar: (clase: Clase, senal: AbortSignal) => Promise<Pedido>;
   /** Sin llaves de acceso, o sin código para registrar, no se pide nada. */
   readonly puede: (clase: Clase) => boolean;
   readonly reloj: Reloj;
@@ -49,7 +49,7 @@ export class Adelanto {
   async esperar(clase: Clase): Promise<Pedido> {
     const opciones = this.tomar(clase);
     if (opciones) return { ok: true, estado: "listo", opciones };
-    const r = await this.pedir(clase);
+    const r = await this.solicitar(clase);
     this.listo = null;
     return r;
   }
@@ -66,7 +66,7 @@ export class Adelanto {
     if (this.listo?.clase === clase && this.fresco(this.listo.desde)) {
       return Promise.resolve(this.programar(this.listo.desde + RENOVAR_MS - this.de.reloj.ahora()));
     }
-    return this.pedir(clase);
+    return this.solicitar(clase);
   }
 
   /** Empieza un paso: ni renovar ni reintentar. Un pedido en curso sigue, para quien lo espere. */
@@ -106,7 +106,7 @@ export class Adelanto {
 
   private renovar(): void {
     this.porReintentar = false;
-    if (this.necesita && this.de.visible() && !this.enVuelo && this.de.puede(this.necesita)) void this.pedir(this.necesita);
+    if (this.necesita && this.de.visible() && !this.enVuelo && this.de.puede(this.necesita)) void this.solicitar(this.necesita);
   }
 
   private soltar(): void {
@@ -115,9 +115,9 @@ export class Adelanto {
     this.enVuelo = null;
   }
 
-  private pedir(clase: Clase): Promise<Pedido> {
+  private solicitar(clase: Clase): Promise<Pedido> {
     const enCurso = this.enVuelo;
-    if (enCurso) return enCurso.clase === clase ? enCurso.promesa : enCurso.promesa.then(() => this.pedir(clase));
+    if (enCurso) return enCurso.clase === clase ? enCurso.promesa : enCurso.promesa.then(() => this.solicitar(clase));
     this.parar();
     this.listo = null;
     const corte = new AbortController();
@@ -132,7 +132,7 @@ export class Adelanto {
 
   private async lanzar(clase: Clase, senal: AbortSignal): Promise<Pedido> {
     try {
-      return await this.de.pedir(clase, senal);
+      return await this.de.solicitar(clase, senal);
     } catch {
       return { ok: false, falla: "ilegible" };
     }

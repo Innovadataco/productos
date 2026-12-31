@@ -51,7 +51,7 @@ async function leer<C>(respuesta: Response, lector: Lector<C>): Promise<Respuest
   return { ok: false, falla: rechazo && rechazo[0] === cuerpo.estado ? rechazo[1] : "ilegible" };
 }
 
-export function crearServicioHttp({ pedir = (url, opciones) => fetch(url, opciones) }: { pedir?: typeof fetch } = {}): ServicioEntrada {
+export function crearServicioHttp({ traer = (url, opciones) => fetch(url, opciones) }: { traer?: typeof fetch } = {}): ServicioEntrada {
   /** Sin `mode`: con él, o con un formulario, el navegador mandaría `Origin: null`. */
   async function enviar<C>(ruta: string, envia: object, lector: Lector<C>, senal: AbortSignal): Promise<Respuesta<C>> {
     const corte = new AbortController();
@@ -64,7 +64,7 @@ export function crearServicioHttp({ pedir = (url, opciones) => fetch(url, opcion
     if (senal.aborted) cortar();
     let llego = false;
     try {
-      const respuesta = await pedir(`${BASE}/${ruta}`, {
+      const respuesta = await traer(`${BASE}/${ruta}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(envia),

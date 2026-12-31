@@ -63,7 +63,7 @@ describe("el código del enlace", () => {
     const controlador = new Controlador(
       {
         puertos: {
-          servicio: crearServicioHttp({ pedir }),
+          servicio: crearServicioHttp({ traer: pedir }),
           navegacion: crearNavegacion(ventana),
           llaves: { disponibles: () => true, registrar: vi.fn(), entrar: vi.fn() },
           reloj: { ahora: () => 0, programar: () => () => undefined },
