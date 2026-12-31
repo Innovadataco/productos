@@ -6,8 +6,11 @@ import type { CargaAhora } from "./cuerpos";
 /** La base corta a los 15 s. */
 export const PLAZO_MS = 30_000;
 
-/** `fuera`: ya no hay sesión. `fallo`: no se sabe; la sesión puede seguir viva. */
-export type Traida<C> = ({ readonly tipo: "bien" } & C) | { readonly tipo: "fuera" } | { readonly tipo: "fallo" };
+/** `fuera`: ya no hay sesión. `fallo`: no se sabe; la sesión puede seguir viva. `sinConexion`: el pedido no llegó. */
+export type Traida<C> =
+  | ({ readonly tipo: "bien" } & C)
+  | { readonly tipo: "fuera" }
+  | { readonly tipo: "fallo"; readonly sinConexion?: true };
 export type Contestada = { readonly respuesta: RespuestaAhora; readonly carga: CargaAhora };
 
 export interface ServicioAhora {
@@ -19,6 +22,7 @@ export interface ServicioAhora {
 
 type Objeto = Readonly<Record<string, unknown>>;
 const FALLO = { tipo: "fallo" } as const;
+const SIN_CONEXION = { tipo: "fallo", sinConexion: true } as const;
 const FUERA = { tipo: "fuera" } as const;
 
 const esObjeto = (valor: unknown): valor is Objeto => typeof valor === "object" && valor !== null && !Array.isArray(valor);
@@ -65,8 +69,15 @@ const esRespuesta = (valor: unknown): valor is RespuestaAhora =>
 
 export function crearServicioAhora(traer: typeof fetch = (url, opciones) => fetch(url, opciones)): ServicioAhora {
   async function pedir<C>(ruta: string, opciones: RequestInit, leer: (cuerpo: Objeto) => C | null): Promise<Traida<C>> {
+    let respuesta: Response;
     try {
-      const respuesta = await traer(ruta, { ...opciones, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(PLAZO_MS) });
+      // `manual`: con `error`, una redirección se vería igual que no tener red. Su respuesta llega vacía y es un fallo.
+      respuesta = await traer(ruta, { ...opciones, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(PLAZO_MS) });
+    } catch (error) {
+      // `fetch` rechaza con TypeError cuando no hay red. Si se agota el plazo es otro error: pudo ser el servidor.
+      return error instanceof TypeError ? SIN_CONEXION : FALLO;
+    }
+    try {
       const cuerpo: unknown = await respuesta.json();
       if (!esObjeto(cuerpo)) return FALLO;
       // El 401 de un intermediario no dice nada de la sesión: vale con su cuerpo.

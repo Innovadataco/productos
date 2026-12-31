@@ -35,7 +35,7 @@ test("cargar es un GET sin cuerpo ni marcas; preguntar manda solo el id", async 
   expect([preguntar![0], preguntar![1]?.method, preguntar![1]?.body]).toEqual(["/api/ahora/pregunta", "POST", '{"opcionId":"hora-pico"}']);
   expect([salir![0], salir![1]?.body]).toEqual(["/api/acceso/salir", "{}"]);
   for (const [, opciones] of traer.mock.calls) {
-    expect(opciones).toMatchObject({ redirect: "error", cache: "no-store", signal: expect.any(AbortSignal) });
+    expect(opciones).toMatchObject({ redirect: "manual", cache: "no-store", signal: expect.any(AbortSignal) });
     expect(opciones).not.toHaveProperty("mode");
   }
 });
@@ -75,8 +75,22 @@ describe.each(LLAMADAS)("%s", (_, llamar, bueno) => {
     expect(await con(contesta(cuerpo, codigo))).toEqual({ tipo: "fallo" });
   });
 
-  test("sin red es un fallo", async () => {
-    expect(await con(vi.fn<typeof fetch>(async () => Promise.reject(new TypeError("red"))))).toEqual({ tipo: "fallo" });
+  test("sin red es un fallo sin conexión", async () => {
+    expect(await con(vi.fn<typeof fetch>(async () => Promise.reject(new TypeError("red"))))).toEqual({ tipo: "fallo", sinConexion: true });
+  });
+
+  test("si no contesta a tiempo, o se corta a la mitad, no se culpa a la conexión", async () => {
+    const tarde = vi.fn<typeof fetch>(async () => Promise.reject(new DOMException("tarde", "TimeoutError")));
+    const cortada = { status: 200, ok: true, json: () => Promise.reject(new TypeError("corte")) } as unknown as Response;
+
+    expect(await con(tarde)).toEqual({ tipo: "fallo" });
+    expect(await con(vi.fn<typeof fetch>(async () => cortada))).toEqual({ tipo: "fallo" });
+  });
+
+  test("una redirección no se sigue y es un fallo", async () => {
+    const redirigida = { type: "opaqueredirect", status: 0, ok: false, json: () => Promise.reject(new SyntaxError("vacía")) } as unknown as Response;
+
+    expect(await con(vi.fn<typeof fetch>(async () => redirigida))).toEqual({ tipo: "fallo" });
   });
 });
 

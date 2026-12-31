@@ -562,3 +562,37 @@ describe("la respuesta dice de cuándo es", () => {
     expect(contenedor.querySelector("[data-respuesta]")!.textContent).toContain(texto);
   });
 });
+
+describe("lo que cambia a cada rato", () => {
+  const region = () => contenedor.querySelector('[role="status"]')!.textContent;
+  const con = (texto: string, nivel: "calma" | "alerta"): EstadoAhora => ({
+    tipo: "listo",
+    datos: { ...DATOS_CALMA, mensaje: { ...DATOS_CALMA.mensaje, texto, nivel } },
+  });
+
+  test("si en la frase solo cambian las cifras no se repite; si cambia el nivel o lo que dice, sí", () => {
+    mostrar(con("Hasta las 16:40 van 12 menciones, 3 en contra.", "calma"));
+    mostrar(con("Hasta las 16:41 van 14 menciones, 3 en contra.", "calma"));
+    expect(region()).toBe("");
+    expect(contenedor.querySelector("[data-dice]")!.textContent).toContain("16:41");
+
+    mostrar(con("Hasta las 16:42 van 15 menciones, 9 en contra.", "alerta"));
+    expect(region()).toBe("En alerta. Hasta las 16:42 van 15 menciones, 9 en contra.");
+    mostrar(con("Subieron las críticas.", "alerta"));
+    expect(region()).toBe("En alerta. Subieron las críticas.");
+  });
+
+  test("otra mención de gravedad alta sí se dice", () => {
+    mostrar(con("Hoy llegaron 2 menciones de gravedad alta, la última a las 11:20.", "calma"));
+    mostrar(con("Hoy llegaron 3 menciones de gravedad alta, la última a las 11:40.", "calma"));
+
+    expect(region()).toContain("3 menciones de gravedad alta");
+  });
+
+  test("al quitarse los datos por viejos se dice cuándo fue lo último", () => {
+    mostrar({ tipo: "error", operacion: "cargar", sinConexion: true, datos: DATOS_ALERTA });
+    mostrar({ tipo: "error", operacion: "cargar", sinConexion: true, ultima: { iso: "2026-01-15T19:25:00.000Z", etiqueta: "14:25" } });
+
+    expect(region()).toBe("Sin conexión. Lo último que supe: 14:25.");
+  });
+});

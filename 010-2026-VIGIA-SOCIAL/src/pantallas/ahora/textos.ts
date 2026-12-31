@@ -24,6 +24,9 @@ export const ACTUALIZANDO = "Estoy actualizando la información.";
 export const ERROR_ACTUALIZAR = "No pude actualizar la información.";
 /** Antepuesto a una frase que ya no se pudo confirmar. */
 export const LO_ULTIMO = "Esto es lo último que supe.";
+export const SIN_CONEXION = "Sin conexión.";
+export const SIN_CONEXION_SIGO = "Sin conexión. Sigo intentando.";
+export const loUltimo = (hora: string) => `Lo último que supe: ${hora}`;
 export const NOMBRE_DICE = "Lo que dice Vigía";
 export const SALIR = "Salir";
 export const SALIENDO = "Saliendo";
@@ -42,7 +45,7 @@ export const MOTIVO_PAUSA: Readonly<Record<MotivoPausa, string>> = {
   x_sin_permiso: "X quitó el permiso: hay que conectar la cuenta otra vez",
   x_sin_creditos: "Se acabaron los créditos de X",
   tope_de_gasto: "Llegué al tope de gasto en X",
-  falta_configurar: "Falta registrar el ciclo o el gasto de X",
+  falta_configurar: "Falta completar la configuración de X",
 };
 /** En cola es lo normal: no hay causa que contar. */
 export const MOTIVO_SIN_ANALIZAR: Readonly<Record<MotivoSinAnalizar, string | null>> = {
