@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { LecturaAhora } from "@/pantallas/contrato/ahora";
-import type { Resumen, TemaDeHoy } from "@/ahora/resumen";
+import type { TemaDeHoy } from "@/ahora/resumen";
 import { responder } from "@/ahora/respuestas";
-import { AGUA, PUENTE, alDia, conteos, enPausa, hora, resumen, tramo } from "./apoyo";
+import { AGUA, PUENTE, aMedias, alDia, conteos, enPausa, hora, resumen, tramo, type Cambios } from "./apoyo";
 
-const texto = (opcionId: string, cambios: Partial<Resumen> = {}, lectura: LecturaAhora = alDia()) =>
+const texto = (opcionId: string, cambios: Cambios = {}, lectura: LecturaAhora = alDia()) =>
   responder(resumen(cambios), { opcionId, lectura })?.texto;
 const agua = (enContra: number, cambios: Partial<TemaDeHoy> = {}) => ({
   temas: [{ nombre: AGUA, enContra, enContraGravedadAlta: 0, autores: enContra, ...cambios }],
@@ -145,12 +145,39 @@ describe("hora pico", () => {
 
   test("en el primer minuto de la hora no dice «entre las 9:00 y las 9:00»", () => {
     const r = { ahora: hora("9:00"), tramos: [tramo(hora("8:00"), 1), tramo(hora("9:00"), 4)] as const };
-    expect(texto("hora-pico", r)).toBe("Desde las 9:00: 4 menciones, ninguna en contra.");
+    expect(texto("hora-pico", r, alDia(r.ahora))).toBe("Desde las 9:00: 4 menciones, ninguna en contra.");
   });
 
   test("la hora que corre termina en «ahora», y la 1 lleva «la»", () => {
     const r = { ahora: hora("1:20"), tramos: [tramo(hora("0:00"), 1), tramo(hora("1:00"), 4)] as const };
-    expect(texto("hora-pico", r)).toBe("Entre la 1:00 y la 1:20: 4 menciones, ninguna en contra.");
+    expect(texto("hora-pico", r, alDia(r.ahora))).toBe("Entre la 1:00 y la 1:20: 4 menciones, ninguna en contra.");
+  });
+
+  test("si pudo perderse algo de hoy, la hora pico es la que consta", () => {
+    const r = { tramos: tramos(21, { enContra: 17 }), hoy: aMedias(conteos(26, { enContra: 17 })) };
+    expect(texto("hora-pico", r)).toBe("Que me conste, entre las 9:00 y las 10:00: 21 menciones, 17 en contra.");
+    expect(texto("hora-pico", r, enPausa(hora("11:05")))).toBe(
+      "Hasta las 11:05, que me conste, entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",
+    );
+  });
+
+  test("con solo una parte de hoy, ni la hora pico ni el tema niegan en seco", () => {
+    const r = { ahora: hora("0:20"), hoy: conteos(4), tramos: [tramo(hora("0:00"), 4)] as const };
+    const parte = "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte.";
+    const ayer = enPausa(hora("23:55", 14));
+    expect(texto("hora-pico", r, ayer)).toBe(`${parte} Que me conste, entre las 0:00 y las 0:20: 4 menciones, ninguna en contra.`);
+    expect(texto(TEMA, r, ayer)).toBe(`${parte} Hoy no hay menciones en contra por el corte de agua entre las 4 que ya analicé.`);
+  });
+
+  test("con una lectura a medias, no se fecha con la que terminó", () => {
+    const r = { hoy: conteos(26, { enContra: 17 }), tramos: tramos(21, { enContra: 17 }), parcialEn: hora("15:18"), ...agua(17) };
+    const parte = "Hasta las 14:06 llega la última lectura terminada; de ahí en adelante tengo solo una parte.";
+    const vieja = enPausa(hora("14:06"));
+    expect(texto("hora-pico", r, vieja)).toBe(`${parte} Que me conste, entre las 9:00 y las 10:00: 21 menciones, 17 en contra.`);
+    expect(texto(TEMA, r, vieja)).toBe(
+      `${parte} Hoy van 17 menciones en contra por el corte de agua, de 17 cuentas distintas, entre las 26 que ya analicé.`,
+    );
+    expect(texto("pendientes", r, vieja)).toBe("De lo que tengo no me falta nada por analizar.");
   });
 
   test("con empate, la más reciente y se dice", () => {
@@ -280,8 +307,18 @@ test("con la última terminada ayer y parte de hoy ya guardada, contesta con lo 
   const temas = [{ nombre: AGUA, enContra: 4, enContraGravedadAlta: 0, autores: 3 }];
   const hoy = conteos(4, { enContra: 4 });
   expect(texto(TEMA, { ahora: hora("0:20"), hoy, temas }, enPausa(hora("23:55", 14)))).toBe(
-    "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte. Hoy van 4 menciones en contra por el corte de agua, de 3 cuentas distintas.",
+    "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte. Hoy van 4 menciones en contra por el corte de agua, de 3 cuentas distintas, entre las 4 que ya analicé.",
   );
+});
+
+test("si pudo perderse algo de hoy, ni el tema ni lo pendiente lo afirman sin reserva", () => {
+  const con = (enContra: number, hoy = conteos(5, { enContra })) => texto(TEMA, { ...agua(enContra, { autores: null }), hoy: aMedias(hoy) });
+  expect(con(3)).toBe("Hoy van 3 menciones en contra por el corte de agua, entre las 5 que ya analicé.");
+  expect(con(0)).toBe("Hoy no hay menciones en contra por el corte de agua entre las 5 que ya analicé.");
+  expect(con(0, conteos())).toBe("Hoy no me consta ninguna mención.");
+  expect(texto("hora-pico", { hoy: aMedias() })).toBe("Hoy no me consta ninguna mención.");
+  expect(texto("pendientes", { hoy: aMedias() })).toBe("De lo que tengo no me falta nada por analizar.");
+  expect(texto("pendientes")).toBe("Ahora no me falta nada por leer.");
 });
 
 test("si pudo perderse alguna, no niega en seco", () => {

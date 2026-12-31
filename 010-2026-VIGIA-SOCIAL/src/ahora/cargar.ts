@@ -41,6 +41,8 @@ interface FilaDeFuente {
   readonly porPagina: number | null;
   readonly posibleHueco: boolean;
   readonly dudosoHasta: Date | null;
+  readonly iniciadoEn: Date | null;
+  readonly recibidas: number | null;
 }
 
 interface Base {
@@ -57,7 +59,7 @@ interface Base {
 
 const leerFuentes = (tx: Transaccion) => tx.$queryRaw<FilaDeFuente[]>`
   SELECT fuente, marca_en AS "marcaEn", por_pagina::int AS "porPagina", posible_hueco AS "posibleHueco",
-    dudoso_hasta AS "dudosoHasta" FROM lectura_fuente`;
+    dudoso_hasta AS "dudosoHasta", iniciado_en AS "iniciadoEn", recibidas::int FROM lectura_fuente`;
 
 /** Los nombres valen solo para la cuenta que se conectó; sin conectar, basta con que estén. */
 async function hayPersona(tx: Transaccion, cuenta: CuentaDeX | null): Promise<boolean> {
@@ -119,7 +121,14 @@ function periodosDe({ ahora, zona, ventanaMin }: Base, tramos: readonly Date[]):
 /** Lo que X no alcanzó a entregar es más viejo que todo lo que sí: con menos recibidas desde que empezó, no es del periodo. */
 const MENCIONES_PARA_UN_HUECO = AJUSTES_DE_LECTURA.maximoMenciones / 2;
 
-function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: readonly Date[]): Resumen {
+/** La que sigue a medias con algo recibido, o la que se abandonó: `dudoso_hasta` guarda cuándo empezó. */
+function parcialDe(f: FilaDeFuente | null): Date | null {
+  if (!f) return null;
+  if (f.iniciadoEn && (f.recibidas ?? 0) > 0) return f.iniciadoEn;
+  return f.dudosoHasta && f.marcaEn && f.dudosoHasta > f.marcaEn ? f.dudosoHasta : null;
+}
+
+function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: readonly [Date, ...Date[]]): Resumen {
   const t = b.ahora.getTime();
   // Lo que ya venció la web no lo ve, y no avisa que falta: lo que se conserva tiene que pasar del periodo entero.
   const seConserva = (k: number) => t - (periodos[k]!.desde.getTime() - 1) < b.retencionMs;
@@ -142,6 +151,9 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
   const marca = b.menciones?.marcaEn?.getTime() ?? -Infinity;
   const cubierta = marca >= periodos[ANTERIOR]!.hasta.getTime() - 1;
   const { autoresEnContra: _a, autoresEnContraOPendientes: _b, ...hoy } = periodo(HOY);
+  const leidoHoy = marca >= periodos[HOY]!.desde.getTime();
+  const aTramo = (desde: Date, i: number): TramoResumen => ({ desde, ...periodo(PRIMER_TRAMO + i) });
+  const [medianoche, ...siguientes] = tramos;
   const deTema = (k: number, nombre: string): ConteoDeTema | undefined =>
     c.temas.find((x) => x.periodo === k && x.tema === nombre);
   return {
@@ -154,7 +166,8 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
       temas: c.temas.filter((x) => x.periodo === VENTANA).map(({ tema, autores }) => ({ nombre: tema, autores })),
     },
     anterior: { autoresEnContraOPendientes: cubierta ? anterior.autoresEnContraOPendientes : null },
-    hoy,
+    hoy: { ...hoy, completo: leidoHoy && seConserva(HOY) && !conHueco(HOY) },
+    parcialEn: parcialDe(b.menciones),
     temas: (b.temas ?? []).map((nombre): TemaDeHoy => {
       const x = deTema(HOY, nombre);
       const completo = seSabenLasCuentas(HOY, x?.sinCuenta ?? 0);
@@ -164,7 +177,7 @@ function resumenDe(b: Base, c: Conteo, periodos: readonly Periodo[], tramos: rea
       ...c.graves,
       recientes: c.gravesRecientes.map(({ en, tema }) => ({ en: new Date(en), tema: tema === TEMA_OTRO ? null : tema })),
     },
-    tramos: tramos.map((desde, i): TramoResumen => ({ desde, ...periodo(PRIMER_TRAMO + i) })) as unknown as Resumen["tramos"],
+    tramos: [aTramo(medianoche, 0), ...siguientes.map((desde, i) => aTramo(desde, i + 1))],
     pendientes: {
       sinAnalizar: c.pendientes.sinAnalizar,
       masViejaEn: c.pendientes.masViejaEn === null ? null : new Date(c.pendientes.masViejaEn),

@@ -28,7 +28,7 @@ function empate(otras: number): string {
 export function respuestaDeHoraPico(r: Resumen, corte: Corte): string {
   const mayor = Math.max(...r.tramos.map((t) => t.menciones));
   if (mayor === 0) {
-    if (r.tramos.some((x) => x.autoresEnContraOPendientes === null)) {
+    if (!r.hoy.completo) {
       return corte ? `${corte.hasta} no me constaba ninguna mención hoy.` : HOY_NO_CONSTA;
     }
     return corte ? `${corte.hasta} no había llegado ninguna mención hoy.` : HOY_SIN_MENCIONES;
@@ -37,5 +37,6 @@ export function respuestaDeHoraPico(r: Resumen, corte: Corte): string {
   const indice = r.tramos.findLastIndex((t) => t.menciones === mayor);
   const otras = r.tramos.filter((t) => t.menciones === mayor).length - 1;
   const cuerpo = `${rango(r, indice, corte)}: ${menciones(mayor)}, ${detalle(r.tramos[indice]!)}.${empate(otras)}`;
-  return corte ? `${corte.hasta}, ${cuerpo}` : conMayuscula(cuerpo);
+  const conReserva = r.hoy.completo ? cuerpo : `que me conste, ${cuerpo}`;
+  return corte ? `${corte.hasta}, ${conReserva}` : conMayuscula(conReserva);
 }

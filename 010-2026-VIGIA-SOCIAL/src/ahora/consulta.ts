@@ -129,8 +129,8 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
         'masViejaEn', (SELECT floor(extract(epoch FROM min(creada_en)) * 1000)::bigint FROM falta),
         'porRevisar', (SELECT count(*) FROM analisis_mencion WHERE estado = 'por_revisar' AND publicacion_id IS NOT NULL),
         'vencidas', (SELECT count(*) FROM analisis_mencion WHERE estado = 'vencida'
-          -- Las cortadas solo conservan la hora en punto en que se cerraron.
-          AND cerrada_en >= date_trunc('hour', ${texto(q.ahora)}::text::timestamptz - interval '24 hours')),
+          -- Las cortadas solo conservan la hora en punto en que se cerraron: con una hora más no se escapa ninguna.
+          AND cerrada_en > ${texto(q.ahora)}::text::timestamptz - interval '25 hours'),
         -- Ya se recuperó si clasificó algo después de la última vez que no respondió.
         'modeloNoResponde', (SELECT coalesce(max(f.ultimo_intento_en) > coalesce((SELECT max(a.cerrada_en)
             FROM analisis_mencion a WHERE a.estado = 'clasificada' AND a.publicacion_id IS NOT NULL), '-infinity'), false)

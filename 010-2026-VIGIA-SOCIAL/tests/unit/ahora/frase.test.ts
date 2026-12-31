@@ -3,10 +3,9 @@ import { describe, expect, test } from "vitest";
 import type { LecturaAhora } from "@/pantallas/contrato/ahora";
 import { fraseDe } from "@/ahora/frase";
 import { nivelDe } from "@/ahora/nivel";
-import type { Resumen } from "@/ahora/resumen";
-import { AGUA, PUENTE, alDia, atrasada, conteos, enPausa, hora, resumen, sinConectar, ventana } from "./apoyo";
+import { AGUA, PUENTE, aMedias, alDia, atrasada, conteos, enPausa, hora, resumen, sinConectar, ventana, type Cambios } from "./apoyo";
 
-const frase = (cambios: Partial<Resumen>, lectura: LecturaAhora = alDia()) => {
+const frase = (cambios: Cambios, lectura: LecturaAhora = alDia()) => {
   const r = resumen(cambios);
   return fraseDe(r, nivelDe(r, { umbral: 10, lectura }), lectura);
 };
@@ -214,12 +213,14 @@ describe("el tema", () => {
 
 describe("gravedad alta", () => {
   test("sin hora exacta se cuenta, pero no se le inventa una", () => {
-    const g = (total: number, horas: string[]) =>
-      frase({ ...cinco, gravedadAlta: { total, deAyer: 0, recientes: horas.map((h) => ({ en: hora(h), tema: null })) } });
+    const g = (total: number, horas: string[], hoy = cinco.hoy) =>
+      frase({ ...cinco, hoy, gravedadAlta: { total, deAyer: 0, recientes: horas.map((h) => ({ en: hora(h), tema: null })) } });
     expect(g(1, [])).toContain("Hoy llegó 1 mención de gravedad alta. En la última hora");
     expect(g(3, [])).toContain("Hoy llegaron 3 menciones de gravedad alta. En la última hora");
     expect(g(3, ["11:05"])).toContain("Hoy llegaron 3 menciones de gravedad alta; una de ellas, a las 11:05.");
     expect(g(3, ["11:05", "10:40"])).toContain("de gravedad alta; dos de ellas, a las 10:40 y 11:05.");
+    // Pudo perderse una más nueva.
+    expect(g(2, ["11:05", "10:40"], aMedias(conteos(5)))).toContain("de gravedad alta; las últimas que me constan, a las 10:40 y 11:05.");
   });
 
   test("varias: el total y las tres más recientes, en orden de hora", () => {
@@ -434,9 +435,51 @@ describe("lectura vieja o que aún no existe", () => {
 
   test("si pudo perderse alguna, no afirma que no llegó ninguna", () => {
     const v = ventana(0, { autoresEnContraOPendientes: null });
-    expect(frase({ ventana: v })).toBe("Hoy no me consta ninguna mención.");
+    expect(frase({ hoy: aMedias(), ventana: v })).toBe("Hoy no me consta ninguna mención.");
     expect(frase({ hoy: conteos(2), ventana: v })).toBe("En la última hora no me consta ninguna mención.");
-    expect(frase({ ventana: v }, atrasada(hora("13:10")))).toBe("Hasta las 13:10 no me constaba ninguna mención hoy.");
+    expect(frase({ hoy: aMedias(), ventana: v }, atrasada(hora("13:10")))).toBe("Hasta las 13:10 no me constaba ninguna mención hoy.");
+  });
+
+  test("lo de hoy lo decide el día, no la ventana: una completa no tapa lo que se perdió por la mañana", () => {
+    // La última hora sí se leyó entera: eso es lo que se afirma.
+    expect(frase({ hoy: aMedias() })).toBe("Va tranquilo: ninguna mención en la última hora.");
+    expect(frase({ configurado: false, hoy: aMedias() })).toBe("Hoy no me consta ninguna mención.");
+    expect(frase({ hoy: aMedias() }, atrasada(hora("13:10")))).toBe("Hasta las 13:10 no me constaba ninguna mención hoy.");
+    expect(frase({ hoy: aMedias(conteos(5)) }, atrasada(hora("13:10")))).toBe(
+      "Hasta las 13:10 iban 5 menciones hoy, ninguna en contra entre las 5 que ya analicé.",
+    );
+    // Pasada la medianoche: lo perdido es de anoche.
+    const deAnoche = ventana(0, { autoresEnContraOPendientes: null });
+    expect(frase({ ahora: hora("0:20"), ventana: deAnoche }, alDia(hora("0:19")))).toBe("Hoy no ha llegado ninguna mención.");
+  });
+
+  test("una alerta con cuentas de hoy no se fecha con la lectura que terminó ayer", () => {
+    const v = ventana(12, { enContra: 12, autoresEnContra: 12, autoresEnContraOPendientes: 12 });
+    const ayer = atrasada(hora("23:55", 14));
+    expect(frase({ ahora: hora("0:20"), hoy: conteos(12, { enContra: 12 }), ventana: v }, ayer)).toBe(
+      "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte. 12 cuentas en contra en la última hora.",
+    );
+    expect(frase({ ahora: hora("0:20"), ventana: v }, ayer)).toBe("Hasta las 23:55 de ayer iban 12 cuentas en contra en la última hora.");
+  });
+
+  describe("con una lectura a medias, lo guardado después no se fecha con la que terminó", () => {
+    const parte = "Hasta las 14:06 llega la última lectura terminada; de ahí en adelante tengo solo una parte.";
+    const vieja = atrasada(hora("14:06"));
+    const parcialEn = hora("15:18");
+
+    test("la alerta se sostiene con lo ya guardado, y dice que es una parte", () => {
+      const v = ventana(40, { enContra: 40, autoresEnContra: 40, autoresEnContraOPendientes: null });
+      expect(frase({ hoy: conteos(40, { enContra: 40 }), ventana: v, parcialEn }, vieja)).toBe(
+        `${parte} Al menos 40 cuentas en contra en la última hora.`,
+      );
+    });
+
+    test("sin alerta", () => {
+      const con = (hoy: Cambios["hoy"]) => frase({ hoy, parcialEn }, vieja);
+      expect(con(conteos(400, { enContra: 2 }))).toBe(`${parte} Hoy van 400 menciones, 2 en contra entre las 400 que ya analicé.`);
+      expect(con(conteos(1, { analizadas: 0, sinAnalizar: 1 }))).toBe(`${parte} Hoy va 1 mención, todavía sin analizar.`);
+      expect(con(aMedias())).toBe(`${parte} Hoy no me consta ninguna mención.`);
+    });
   });
 
   test("leído hoy y sin menciones", () => {

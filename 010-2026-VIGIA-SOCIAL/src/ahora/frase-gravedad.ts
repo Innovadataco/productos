@@ -22,9 +22,9 @@ function cuando({ total, deAyer }: GravedadAlta, ventanaMin: number): string {
 }
 
 /** Si alguna de las más nuevas perdió su hora, no se sabe cuál fue la última. */
-function cuales({ total }: GravedadAlta, conHora: number): string {
+function cuales({ gravedadAlta: { total }, hoy }: Resumen, conHora: number): string {
   if (conHora < Math.min(total, GRAVES_RECIENTES)) return `${enPalabras(conHora).toLowerCase()} de ellas`;
-  return conHora === 1 ? "la última" : "las últimas";
+  return hoy.completo ? "las últimas" : "las últimas que me constan";
 }
 
 export function fraseDeGravedad(r: Resumen): string | null {
@@ -34,7 +34,7 @@ export function fraseDeGravedad(r: Resumen): string | null {
   const fechas = g.recientes.map((m) => m.en).toSorted((a, b) => a.getTime() - b.getTime());
   // Sin su publicación, la hora no es de fiar (se le quitan los minutos): se cuentan y no se les da una.
   if (fechas.length === 0) return `${inicio}.`;
-  if (g.total > 1) return `${inicio}; ${cuales(g, fechas.length)}, ${horas(fechas, r)}.`;
+  if (g.total > 1) return `${inicio}; ${cuales(r, fechas.length)}, ${horas(fechas, r)}.`;
   const tema = g.recientes[0]?.tema;
   return `${inicio}, ${horas(fechas, r)}${tema ? `, ${porTema(tema)}` : ""}.`;
 }

@@ -9,7 +9,7 @@ import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
 import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { AGUA, PUENTE } from "../unit/ahora/apoyo";
 import { resumenDe, type Mencion } from "../unit/ahora/apoyo-menciones";
-import { AHORA, conectarX, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
+import { AHORA, conectarX, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, ponerRecorrido, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -84,8 +84,8 @@ const comparable = (r: Resumen): Resumen => ({
 });
 const soloDelContrato = (r: Resumen): Resumen => {
   const { autoresEnContraOPendientes } = r.anterior;
-  const { menciones, analizadas, enContra, sinAnalizar, porRevisar } = r.hoy;
-  return { ...r, anterior: { autoresEnContraOPendientes }, hoy: { menciones, analizadas, enContra, sinAnalizar, porRevisar } };
+  const { menciones, analizadas, enContra, sinAnalizar, porRevisar, completo } = r.hoy;
+  return { ...r, anterior: { autoresEnContraOPendientes }, hoy: { menciones, analizadas, enContra, sinAnalizar, porRevisar, completo } };
 };
 
 describe("los conteos", () => {
@@ -145,7 +145,8 @@ describe("lo que ya no se puede saber", () => {
 
   test("si las graves más nuevas perdieron la hora, no se da por «última» una anterior", async () => {
     await sembrar([90, 91, 92].map((m) => mencion(m, { alta: true })));
-    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T20:00:00Z"), { gravedad: "alta" });
+    // Entre las 18:00 y las 19:00: pudo ser más nueva que cualquiera de las tres.
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T18:00:00Z"), { gravedad: "alta" });
     const { total, recientes } = (await cargado()).resumen.gravedadAlta;
     expect([total, recientes.map((x) => x.en)]).toEqual([4, [hace(90), hace(91)]]);
   });
@@ -228,6 +229,44 @@ describe("lo que ya no se puede saber", () => {
     // La ventana de ahora ya empezó después; la anterior y el día, no.
     expect(await saltada(61)).toEqual([0, null, 0, null, null]);
     expect(await saltada(121)).toEqual([0, 0, 0, null, null]);
+    expect(await comoWeb((tx) => leerAhora(tx, OPCIONES))).toMatchObject({
+      datos: { mensaje: { nivel: "calma", texto: "Va tranquilo: ninguna mención en la última hora." } },
+    });
+    const respuesta = await comoWeb((tx) => responderSugerida(tx, { ...OPCIONES, opcionId: "hora-pico" }));
+    expect(JSON.stringify(respuesta)).toContain("Hoy no me consta ninguna mención.");
+  });
+
+  test("lo de hoy está completo solo si se leyó hoy y se conserva desde la medianoche", async () => {
+    const completo = async (o: Partial<OpcionesAhora> = {}) => (await cargado(o)).resumen.hoy.completo;
+    expect(await completo()).toBe(true);
+    expect(await completo({ entorno: { VIGIA_RETENCION_TEXTO_HORAS: "15" } })).toBe(false);
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, new Date("2030-01-15T04:59:00Z"));
+    expect(await completo()).toBe(false);
+  });
+
+  test("tras una caída, lo que ya guardó la lectura a medias sostiene la alerta y no se fecha con la anterior", async () => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(75));
+    await sembrar(Array.from({ length: 12 }, (_, i) => mencion(10 + i, { autor: String(i + 1) })));
+    const mensaje = async () => (await comoWeb((tx) => leerAhora(tx, OPCIONES))) as { datos: { mensaje: { nivel: unknown; texto: string } } };
+    expect((await mensaje()).datos.mensaje.nivel).toBeNull();
+    // Empezada y sin nada recibido todavía, no dice nada nuevo.
+    await ponerRecorrido(arranque, CLIENTE_A, hace(2), 0);
+    expect((await mensaje()).datos.mensaje.nivel).toBeNull();
+    await ponerRecorrido(arranque, CLIENTE_A, hace(2), 12);
+    const { nivel, texto } = (await mensaje()).datos.mensaje;
+    expect(nivel).toBe("alerta");
+    expect(texto).toMatch(/^Hasta las 14:06 llega la última lectura terminada; de ahí en adelante tengo solo una parte\. 12 cuentas en contra/);
+  });
+
+  test("si la lectura a medias se abandonó, lo que guardó sigue contando igual", async () => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(75), true, hace(2));
+    expect((await cargado()).resumen.parcialEn).toEqual(hace(2));
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(1), true, hace(1));
+    expect((await cargado()).resumen.parcialEn).toBeNull();
   });
 });
 
@@ -256,6 +295,9 @@ describe("la cuenta de X conectada", () => {
     expect(await lasDos()).toEqual([cuenta, cuenta]);
     await conectarX(arranque, CLIENTE_A, "700", false);
     expect(await lasDos()).toEqual([{ ...cuenta, esDuena: false }, { ...cuenta, esDuena: false }]);
+    // La dueña que consta es otra cuenta.
+    await conectarX(arranque, CLIENTE_A, "700", true, "701");
+    expect((await lasDos()).map((c) => c?.esDuena)).toEqual([false, false]);
     await desconectarX();
     expect(await lasDos()).toEqual([null, null]);
   });
@@ -451,6 +493,7 @@ describe("los parámetros de la alerta", () => {
 
   test.each([
     ["alerta_autores", 1_000], ["alerta_ventana_min", 15], ["retencion_clasificacion_dias", 7], ["temas", ["las vías"]],
+    ["retencion_texto_horas", 1],
   ])("la web no puede escribir «%s»", async (clave, valor) => {
     await expect(comoWeb(alta(clave, valor), CLIENTE_B)).rejects.toThrow(/row-level security|42501/);
   });
