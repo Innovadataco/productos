@@ -38,7 +38,11 @@ export interface AlmacenDePrueba {
 export type FabricaAlmacen = (o: { readonly ahora: () => Date; readonly turnoMs: number }) => Promise<AlmacenDePrueba>;
 
 export const TURNO_MS = 300_000;
-export const INICIO = new Date("2030-01-02T00:00:00.000Z");
+/**
+ * Mañana, al segundo. Contra la base, `leida_en` es su hora real y un vencimiento de mención tiene que quedar
+ * después y a menos de 30 días.
+ */
+export const INICIO = new Date((Math.floor(Date.now() / 1_000) + 86_400) * 1_000);
 export const CIFRAS: CifrasX = { vistas: 5, meGusta: 4, reposts: 3, citas: 2, respuestas: 1 };
 export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const huella = (n: number) => Buffer.alloc(32, n);
