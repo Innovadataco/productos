@@ -20,8 +20,11 @@ export interface DepsClasificar extends DepsDelModelo {
 interface DepsDeCliente extends DepsDeMencion {
   readonly preparar: PrepararCliente;
   readonly turnoMs: number;
+  /** Hasta cuándo no se atiende a cada uno: lo suyo no se arregla en segundos y llenaría el registro. */
+  readonly descansos: Map<string, number>;
 }
 
+const DESCANSO_MS = 60_000;
 /** Pasado este tiempo se cierra la tanda: quien falló en ella vuelve a tener turno en la siguiente. */
 const TANDA_MAXIMA_MS = 60_000;
 
@@ -36,7 +39,7 @@ async function atender(d: DepsDeCliente, cliente: string, senal: AbortSignal): P
   const clasificador = crearClasificador({ ...preparado.clasificador, contador: vigilarContador(contador) });
   const tomada = await d.cola.tomar(cliente, { ahora: d.reloj.ahora(), turnoMs: d.turnoMs });
   if (!tomada) return NADA;
-  return tratarMencion(d, { cliente, tomada, clasificador, abrir: preparado.abrir, senal });
+  return tratarMencion(d, { cliente, tomada, clasificador, abrir: preparado.abrir, sello: preparado.sello, senal });
 }
 
 interface Tanda {
@@ -45,9 +48,19 @@ interface Tanda {
   parada: boolean;
 }
 
+/** Si la hora del equipo retrocede, lo que falta nunca supera el descanso. */
+function descansa(d: DepsDeCliente, cliente: string): boolean {
+  const falta = (d.descansos.get(cliente) ?? 0) - d.reloj.ahora().getTime();
+  return falta > 0 && falta <= DESCANSO_MS;
+}
+
 async function darRonda(d: DepsDeCliente, vuelta: number, senal: AbortSignal, tanda: Tanda): Promise<void> {
-  const alFallar = (cliente: string, error: unknown): void => {
+  const descansar = (cliente: string): void => {
     tanda.saltados.add(cliente);
+    d.descansos.set(cliente, d.reloj.ahora().getTime() + DESCANSO_MS);
+  };
+  const alFallar = (cliente: string, error: unknown): void => {
+    descansar(cliente);
     d.registro.error("falló un cliente al clasificar", {
       ciclo: "clasificar",
       cliente,
@@ -56,10 +69,11 @@ async function darRonda(d: DepsDeCliente, vuelta: number, senal: AbortSignal, ta
   };
   const ids = await d.cola.clientes();
   await porCadaCliente(ids, { vuelta, aLaVez: 1, senal, alFallar }, async (cliente) => {
-    if (tanda.parada || tanda.saltados.has(cliente)) return;
+    if (tanda.parada || tanda.saltados.has(cliente) || descansa(d, cliente)) return;
     const { cerrada, sigue } = await atender(d, cliente, senal);
     if (cerrada) tanda.cerradas += 1;
     if (sigue === "saltar") tanda.saltados.add(cliente);
+    if (sigue === "descansar") descansar(cliente);
     if (sigue === "parar") tanda.parada = true;
   });
 }
@@ -68,7 +82,7 @@ export function crearTareaClasificar(deps: DepsClasificar): (senal: AbortSignal)
   const { reloj, registro, preparar, cola } = deps;
   const modelo = crearEstadoDelModelo(deps);
   const turnoMs = duracionDelTurno(deps.plazoModeloMs);
-  const d: DepsDeCliente = Object.freeze({ cola, reloj, registro, modelo, preparar, turnoMs });
+  const d: DepsDeCliente = Object.freeze({ cola, reloj, registro, modelo, preparar, turnoMs, descansos: new Map() });
   let vueltas = 0;
 
   return async (senal) => {

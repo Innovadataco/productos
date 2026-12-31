@@ -24,6 +24,8 @@ export type Cierre =
       readonly tipo: "clasificada";
       readonly etiquetas: Etiquetas;
       readonly contexto: ContextoUsado;
+      /** El de `ClientePreparado`: si ya no es el vigente, el resultado se descarta. */
+      readonly sello: string;
       readonly modelo: string;
       readonly versionInstrucciones: string;
       readonly duracionMs: number;
@@ -50,7 +52,10 @@ export interface ColaPorCliente {
    * No entrega una con turno puesto, aunque esté vencido, ni una mención vencida.
    */
   tomar(cliente: string, toma: Toma): Promise<MencionTomada | null>;
-  /** `false` y no escribe nada si el turno ya no es este, venció, o la mención venció. */
+  /**
+   * `false` y no escribe nada si el turno ya no es este, venció, o la mención venció. También `false` si cambió el
+   * sello, y entonces la suelta.
+   */
   cerrar(cliente: string, turnoId: string, cierre: Cierre, ahora: Date): Promise<boolean>;
   /** Devuelve la mención sin contar el intento. `false` si el turno ya no es este. */
   soltar(cliente: string, turnoId: string, suelta: Suelta): Promise<boolean>;
@@ -68,15 +73,18 @@ export interface Cola extends ColaPorCliente {
 export type Apertura =
   | { readonly estado: "abierta"; readonly mencion: Mencion; readonly contexto: ContextoUsado }
   /** Este sobre no se descifra: lo ve una persona. */
-  | { readonly estado: "ilegible" }
-  /** No abre la llave del cliente: no es culpa de la mención. */
-  | { readonly estado: "sin_llave" };
+  | { readonly estado: "ilegible" };
 
 export interface ClientePreparado {
+  /** Identifica la cuenta conectada y los nombres con que se preparó. */
+  readonly sello: string;
   readonly clasificador: Dependencias;
   /** Si lanza, la mención se suelta sin contar y vuelve a salir primero: por algo de esa fila, `ilegible`, no lanzar. */
   abrir(tomada: MencionTomada): Promise<Apertura>;
 }
 
-/** `null`: faltan nombres o temas, y de ese cliente no se toma nada. */
+/**
+ * `null`: faltan nombres o temas, y de ese cliente no se toma nada. Si lanza, por ejemplo porque no abre su llave, se
+ * anota y siguen los demás.
+ */
 export type PrepararCliente = (cliente: string) => Promise<ClientePreparado | null>;

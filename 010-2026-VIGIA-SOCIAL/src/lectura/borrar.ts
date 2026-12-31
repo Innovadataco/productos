@@ -6,7 +6,7 @@ import type { Almacen, Borradas } from "./almacen";
 import type { AjustesLectura } from "./tipos";
 
 export interface ResultadoBorrado extends Borradas {
-  /** El último lote salió lleno: puede quedar algo vencido. */
+  /** El último lote salió lleno o se cortó: puede quedar algo vencido. */
   readonly quedan: boolean;
 }
 
@@ -27,11 +27,13 @@ function validar({ borradoPorLote, borradoLotesPorPasada }: AjustesBorrado): voi
 export async function borrarVencido(
   almacen: Pick<Almacen, "borrarVencido">,
   a: AjustesBorrado,
+  /** Mirada entre lotes, para no alargar un apagado. La lectura no la pasa: borra antes de leer. */
+  senal?: AbortSignal,
 ): Promise<ResultadoBorrado> {
   validar(a);
   let total: Borradas = { menciones: 0, terceros: 0, huellas: 0 };
   let quedan = true;
-  for (let lotes = 0; quedan && lotes < a.borradoLotesPorPasada; lotes += 1) {
+  for (let lotes = 0; quedan && lotes < a.borradoLotesPorPasada && !senal?.aborted; lotes += 1) {
     const lote = await almacen.borrarVencido(a.borradoPorLote);
     total = sumar(total, lote);
     quedan = Math.max(lote.menciones, lote.terceros, lote.huellas) >= a.borradoPorLote;

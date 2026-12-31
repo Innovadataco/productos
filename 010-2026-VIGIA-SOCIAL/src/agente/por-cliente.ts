@@ -9,6 +9,12 @@ export interface OpcionesPorCliente {
   alFallar(id: string, error: unknown): void;
 }
 
+/** El mismo orden empezando cada vuelta por otro: los de delante no se quedan con todo. */
+export function rotados(ids: readonly string[], vuelta: number): string[] {
+  const primero = ids.length === 0 ? 0 : vuelta % ids.length;
+  return [...ids.slice(primero), ...ids.slice(0, primero)];
+}
+
 export async function porCadaCliente(
   ids: readonly string[],
   { vuelta, aLaVez, senal, alFallar }: OpcionesPorCliente,
@@ -17,8 +23,7 @@ export async function porCadaCliente(
   // Con un tope así no se atendería a nadie, y en silencio.
   if (!Number.isInteger(aLaVez) || aLaVez < 1) throw new ErrorMostrable("aLaVez debe ser un entero mayor que cero");
   if (ids.length === 0) return;
-  const primero = vuelta % ids.length;
-  const enOrden = [...ids.slice(primero), ...ids.slice(0, primero)];
+  const enOrden = rotados(ids, vuelta);
   // Un solo iterador compartido: cada cliente lo toma un único trabajador.
   const pendientes = enOrden.values();
 

@@ -18,6 +18,8 @@ export interface DepsColaBase {
    * misma fila vuelve a salir primero: por algo de esa fila devuelve un sobre que no abre, no lanza.
    */
   leerSobre(tx: Transaccion, publicacionId: string): Promise<unknown>;
+  /** El sello vigente del cliente de la transacción; nulo si hoy no se puede clasificar. */
+  leerSello(tx: Transaccion): Promise<string | null>;
 }
 
 interface Tomada {
@@ -80,11 +82,17 @@ async function tomar(tx: Transaccion, { ahora, turnoMs }: Toma, leer: DepsColaBa
   return { id: fila.id, turnoId, fallosPropios: fila.fallos, sobre: await leer(tx, fila.publicacion) };
 }
 
-async function cerrar(tx: Transaccion, turnoId: string, cierre: Cierre, ahora: Date): Promise<boolean> {
+async function cerrar(tx: Transaccion, turnoId: string, cierre: Cierre, ahora: Date, d: DepsColaBase): Promise<boolean> {
   const vale = await tx.$queryRaw<unknown[]>`
     SELECT 1 FROM analisis_mencion WHERE turno_id = ${turnoId}::text::uuid
       AND turno_vence_en > ${texto(ahora)}::text::timestamptz AND vence_en > ${texto(ahora)}::text::timestamptz`;
-  return vale.length === 1 && (await escribir(tx, turnoId, cambioDe(cierre), ahora)) === 1;
+  if (vale.length !== 1) return false;
+  // Cambió la cuenta o los nombres mientras el modelo respondía: no se sabe de quién habla el resultado.
+  if (cierre.tipo === "clasificada" && cierre.sello !== (await d.leerSello(tx))) {
+    await soltar(tx, turnoId, { ahora });
+    return false;
+  }
+  return (await escribir(tx, turnoId, cambioDe(cierre), ahora)) === 1;
 }
 
 async function barrerTurnos(tx: Transaccion, ahora: Date): Promise<number> {
@@ -118,15 +126,15 @@ const marcar = (tx: Transaccion, ahora: Date) => tx.$executeRaw`
 const limpiar = (tx: Transaccion) => tx.$executeRaw`
   UPDATE analisis_mencion SET motivo = NULL WHERE estado = 'pendiente' AND motivo = 'modelo_no_responde'`;
 
-export function crearColaBase({ clientes, enCliente, leerSobre }: DepsColaBase): Cola {
+export function crearColaBase(d: DepsColaBase): Cola {
   /** Un cliente dado de baja a mitad de la ronda no es una falla: no hay nada que hacer con él. */
   const conCandado = <T, N>(cliente: string, nada: N, fn: (tx: Transaccion) => Promise<T>): Promise<T | N> =>
-    enCliente(cliente)(async (tx) => ((await pedirCandado(tx)) ? fn(tx) : nada));
+    d.enCliente(cliente)(async (tx) => ((await pedirCandado(tx)) ? fn(tx) : nada));
   const cola: Cola = {
-    clientes: () => clientes(),
+    clientes: () => d.clientes(),
     barrerTurnosVencidos: (cliente, ahora) => conCandado(cliente, 0, (tx) => barrerTurnos(tx, ahora)),
-    tomar: (cliente, toma) => conCandado(cliente, null, (tx) => tomar(tx, toma, leerSobre)),
-    cerrar: (cliente, turnoId, cierre, ahora) => conCandado(cliente, false, (tx) => cerrar(tx, turnoId, cierre, ahora)),
+    tomar: (cliente, toma) => conCandado(cliente, null, (tx) => tomar(tx, toma, d.leerSobre)),
+    cerrar: (cliente, turnoId, cierre, ahora) => conCandado(cliente, false, (tx) => cerrar(tx, turnoId, cierre, ahora, d)),
     soltar: (cliente, turnoId, suelta) => conCandado(cliente, false, (tx) => soltar(tx, turnoId, suelta)),
     marcarSinRespuesta: async (cliente, ahora) => void (await conCandado(cliente, 0, (tx) => marcar(tx, ahora))),
     limpiarSinRespuesta: async (cliente) => void (await conCandado(cliente, 0, limpiar)),

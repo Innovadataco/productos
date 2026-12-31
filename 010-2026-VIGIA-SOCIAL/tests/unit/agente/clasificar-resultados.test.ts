@@ -1,6 +1,6 @@
 /** Cada resultado que no depende de la sonda, el apagado, los fallos de la base y lo que llega al registro. */
 import { describe, expect, test } from "vitest";
-import type { Apertura, Cola } from "@/analisis/cola";
+import type { Cola } from "@/analisis/cola";
 import { crearContadorEnMemoria, type ContadorGasto } from "@/ia/contador";
 import { BUENA, crearBanco } from "./apoyo/banco-clasificar";
 
@@ -20,6 +20,7 @@ describe("lo que no sondea", () => {
         tipo: "clasificada",
         etiquetas: { postura: "en_contra", tema: "servicio", gravedad: "media" },
         contexto: "no_aplica",
+        sello: "sello de cliente-a",
         modelo: "modelo-falso",
         versionInstrucciones: expect.any(String),
         duracionMs: expect.any(Number),
@@ -68,15 +69,14 @@ describe("lo que no sondea", () => {
     expect(b.peticiones).toHaveLength(1);
   });
 
-  test("si no abre la llave de un cliente se le salta y siguen los demás", async () => {
-    const abrir = (cliente: string): Apertura | undefined =>
-      cliente === "cliente-a" ? { estado: "sin_llave" } : undefined;
-    const b = crearBanco({ clientes: ["cliente-a", "cliente-b"], abrir });
-    const [a1, a2] = [b.sembrar(TEXTO, 1, "cliente-a"), b.sembrar(TEXTO, 2, "cliente-a")];
-    const de = b.sembrar(TEXTO, 1, "cliente-b");
+  test("si no se puede preparar a un cliente no se toma nada suyo y siguen los demás", async () => {
+    const b = crearBanco({ clientes: ["cliente-a", "cliente-b"], noPrepara: ["cliente-a"] });
+    const suya = b.sembrar(TEXTO, 1, "cliente-a");
+    const otra = b.sembrar(TEXTO, 1, "cliente-b");
     await b.vuelta();
-    expect(estado(b, de)).toBe("clasificada");
-    expect([a1, a2].map((id) => [b.fila(id).turnoId, b.fila(id).fallosPropios])).toEqual([[null, 0], [null, 0]]);
+    expect(estado(b, otra)).toBe("clasificada");
+    expect(b.fila(suya)).toMatchObject({ estado: "pendiente", turnoId: null, fallosPropios: 0 });
+    expect(b.lineas.join("")).toContain("falló un cliente al clasificar");
   });
 
   test("sin persona o temas no se llama al modelo ni se toma nada de ese cliente", async () => {
@@ -94,28 +94,50 @@ describe("lo que no sondea", () => {
   });
 });
 
-describe("lo que detiene el ciclo sin contar", () => {
+test("la configuración rota detiene el ciclo sin contar y queda dicha", async () => {
+  const b = crearBanco({ falla: (d) => (d.includes("sana") ? { codigo: "MODELO_NO_ENCONTRADO" } : undefined) });
+  const ids = [b.sembrar(TEXTO, 1), b.sembrar(TEXTO, 2)];
+  await b.vuelta();
+  expect(ids.map((id) => [estado(b, id), b.fila(id).fallosPropios, b.fila(id).turnoId])).toEqual([
+    ["pendiente", 0, null],
+    ["pendiente", 0, null],
+  ]);
+  expect(b.filas().map((f) => f.motivo).filter(Boolean)).toEqual(["modelo_no_responde"]);
+  const llamadas = b.peticiones.length;
+  await b.vuelta();
+  expect(b.peticiones).toHaveLength(llamadas);
+});
+
+describe("lo que es de un solo cliente no detiene a los demás", () => {
   const roto: ContadorGasto = {
     reservar: () => Promise.reject(new Error("contador-caido")),
     liquidar: () => Promise.resolve(),
   };
+  const deA = (contador: ContadorGasto) => (cliente: string) => (cliente === "cliente-a" ? contador : undefined);
 
-  test.each<[string, Parameters<typeof crearBanco>[0], string | null]>([
-    ["configuración rota", { falla: (d) => (d.includes("sana") ? { codigo: "MODELO_NO_ENCONTRADO" } : undefined) }, "modelo_no_responde"],
-    ["contador caído", { contador: roto }, "modelo_no_responde"],
-    ["sin saldo", { contador: crearContadorEnMemoria({ gasto: 0, llamadas: 0 }) }, "sin_saldo"],
-  ])("%s", async (_nombre, opciones, motivo) => {
-    const b = crearBanco(opciones);
-    const ids = [b.sembrar(TEXTO, 1), b.sembrar(TEXTO, 2)];
+  test.each<[string, ContadorGasto, string | null]>([
+    ["contador caído", roto, null],
+    ["sin saldo", crearContadorEnMemoria({ gasto: 0, llamadas: 0 }), "sin_saldo"],
+  ])("%s: se suelta sin contar, siguen los otros y nadie queda «sin respuesta»", async (_nombre, contador, motivo) => {
+    const b = crearBanco({ clientes: ["cliente-a", "cliente-b"], contador: deA(contador) });
+    const suya = b.sembrar(TEXTO, 1, "cliente-a");
+    const otras = [1, 2].map((n) => b.sembrar(TEXTO, n, "cliente-b"));
     await b.vuelta();
-    expect(ids.map((id) => [estado(b, id), b.fila(id).fallosPropios, b.fila(id).turnoId])).toEqual([
-      ["pendiente", 0, null],
-      ["pendiente", 0, null],
-    ]);
-    expect(b.filas().map((f) => f.motivo).filter(Boolean)).toEqual([motivo]);
-    const llamadas = b.peticiones.length;
+    expect(otras.map((id) => estado(b, id))).toEqual(["clasificada", "clasificada"]);
+    expect(b.fila(suya)).toMatchObject({ estado: "pendiente", fallosPropios: 0, turnoId: null, motivo });
+    expect(b.marcadas()).toEqual([]);
+  });
+
+  test("se prueba con él una vez por minuto, no en cada vuelta", async () => {
+    let pedidas = 0;
+    const cuenta: ContadorGasto = { ...roto, reservar: () => (pedidas++, Promise.reject(new Error("contador-caido"))) };
+    const b = crearBanco({ contador: () => cuenta });
+    b.sembrar(TEXTO);
+    // La primera vuelta tarda lo de la sonda; las otras, cinco segundos cada una.
+    for (let i = 0; i < 13; i += 1) await b.vuelta();
+    expect(pedidas).toBe(1);
     await b.vuelta();
-    expect(b.peticiones).toHaveLength(llamadas);
+    expect(pedidas).toBe(2);
   });
 });
 

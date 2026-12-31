@@ -80,7 +80,7 @@ describe("la baja", () => {
 describe("a la vez que otra escritura", () => {
   const TOMA = { ahora: new Date("2030-01-01T13:00:00Z"), turnoMs: 180_000 };
   const cola = (leerSobre: () => Promise<unknown>) =>
-    crearColaBase({ clientes: async () => [CLIENTE_A], enCliente: (c) => comoAgente(agente, c), leerSobre });
+    crearColaBase({ clientes: async () => [CLIENTE_A], enCliente: (c) => comoAgente(agente, c), leerSobre, leerSello: async () => "sello inventado" });
   const esperar = () => expect.poll(() => hayQuienEspera(arranque), { timeout: 1_500, interval: 20 }).toBe(true);
 
   test("la baja espera a quien está escribiendo y se lleva también lo suyo", async () => {

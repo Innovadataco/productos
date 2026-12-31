@@ -17,13 +17,13 @@ const VARIABLE_DE_URL: Readonly<Record<RolDeBase, "DATABASE_URL" | "VIGIA_URL_IN
 /**
  * Límites de cada conexión, en segundos (Prisma 5.22): abrirla, esperar una libre del pool y esperar la respuesta de una
  * consulta. Los plazos del rol los corta la base; estos valen cuando la base no contesta, y por eso `socket_timeout` va
- * por encima de `statement_timeout`. Mandan sobre lo que traiga la URL. En la app solo faltaba el último: los otros dos
- * ya tienen omisión (5 s y 10 s).
+ * por encima de `statement_timeout`. Mandan sobre lo que traiga la URL. En la app y el agente solo faltaba el último: los
+ * otros dos ya tienen omisión (5 s y 10 s).
  */
 const LIMITES_DE_CONEXION: Readonly<Record<RolDeBase, Readonly<Record<string, string>>>> = {
   vs010_ingreso: { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" },
   vs010_app: { socket_timeout: "20" },
-  vs010_agente: {},
+  vs010_agente: { socket_timeout: "20" },
 };
 
 function conLimites(url: string, rol: RolDeBase): string {
@@ -47,6 +47,15 @@ export function baseDe(rol: RolDeBase): Promise<PrismaClient> {
   comprobadas.set(rol, nueva);
   nueva.catch(() => comprobadas.delete(rol));
   return nueva;
+}
+
+/** Para salir limpio. Un fallo se dice y no impide salir. */
+export async function desconectarTodas(): Promise<void> {
+  const abiertas = [...comprobadas.values()];
+  comprobadas.clear();
+  const cerrar = async (abierta: Promise<PrismaClient>) => (await abierta).$disconnect();
+  const resultados = await Promise.allSettled(abiertas.map(cerrar));
+  if (resultados.some((r) => r.status === "rejected")) process.stderr.write("Aviso: no se pudo desconectar de la base.\n");
 }
 
 async function abrir(rol: RolDeBase): Promise<PrismaClient> {

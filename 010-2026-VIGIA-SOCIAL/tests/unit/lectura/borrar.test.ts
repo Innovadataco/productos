@@ -54,3 +54,17 @@ describe("borrar lo vencido", () => {
     expect(d.pedidos).toEqual([]);
   });
 });
+
+test("con la señal cortada no empieza otro lote, y dice que puede quedar", async () => {
+  const corte = new AbortController();
+  let lotes = 0;
+  const almacen = {
+    borrarVencido: async (maximo: number) => {
+      lotes += 1;
+      corte.abort();
+      return { menciones: maximo, terceros: 0, huellas: 0 };
+    },
+  };
+  const r = await borrarVencido(almacen, { borradoPorLote: 10, borradoLotesPorPasada: 5 }, corte.signal);
+  expect([lotes, r.quedan]).toEqual([1, true]);
+});

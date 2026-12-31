@@ -23,14 +23,15 @@ export interface Encargo {
   readonly cliente: string;
   readonly tomada: MencionTomada;
   readonly abrir: ClientePreparado["abrir"];
+  readonly sello: string;
   readonly clasificador: Clasificador;
   readonly senal: AbortSignal;
 }
 
-/** «saltar»: ese cliente no se vuelve a atender en esta tarea. */
+/** «saltar»: ese cliente no se vuelve a atender en esta tarea. «descansar»: tampoco en el minuto siguiente. */
 export interface Paso {
   readonly cerrada: boolean;
-  readonly sigue: "seguir" | "saltar" | "parar";
+  readonly sigue: "seguir" | "saltar" | "descansar" | "parar";
 }
 
 interface Intento {
@@ -90,10 +91,9 @@ async function intentar(d: DepsDeMencion, e: Encargo, { mencion, contexto }: Abi
 }
 
 /** Campo a campo: el resultado trae usuarios que no se guardan. */
-function cierreClasificada(decision: Extract<Decision, { tipo: "guardar" }>, i: Intento): Cierre {
+function cierreClasificada({ etiquetas }: Extract<Decision, { tipo: "guardar" }>, i: Intento, sello: string): Cierre {
   const { modelo, versionInstrucciones, duracionMs } = i.resultado as Resultado;
-  const { etiquetas } = decision;
-  return { tipo: "clasificada", etiquetas, contexto: i.contexto, modelo, versionInstrucciones, duracionMs };
+  return { tipo: "clasificada", etiquetas, contexto: i.contexto, sello, modelo, versionInstrucciones, duracionMs };
 }
 
 async function trasFallo(d: DepsDeMencion, e: Encargo, codigo: CodigoDeSondeo): Promise<Paso> {
@@ -111,11 +111,11 @@ async function trasFallo(d: DepsDeMencion, e: Encargo, codigo: CodigoDeSondeo): 
 }
 
 async function detener(d: DepsDeMencion, e: Encargo, codigo: CodigoDeParada): Promise<Paso> {
-  const sinSaldo = codigo === "sin_saldo";
-  await soltar(d, e, sinSaldo ? "sin_saldo" : undefined);
+  await soltar(d, e, codigo === "sin_saldo" ? codigo : undefined);
   anotarFallo(d.registro, e.cliente, "no se puede clasificar", { codigo });
-  // Sin saldo el modelo responde: decir que no responde sería falso.
-  await d.modelo.parar(!sinSaldo, e.senal);
+  // El contador es de cada cliente: no dice nada del modelo ni de los demás.
+  if (codigo === "sin_saldo" || codigo === "contador") return paso(false, "descansar");
+  await d.modelo.parar(true, e.senal);
   return paso(false, "parar");
 }
 
@@ -123,7 +123,7 @@ async function aplicar(d: DepsDeMencion, e: Encargo, intento: Intento): Promise<
   const { decision } = intento;
   switch (decision.tipo) {
     case "guardar":
-      return cerrar(d, e, cierreClasificada(decision, intento));
+      return cerrar(d, e, cierreClasificada(decision, intento, e.sello));
     case "revisar":
       return cerrar(d, e, { tipo: "por_revisar", motivo: decision.motivo });
     case "sin_texto":
@@ -150,10 +150,5 @@ export async function tratarMencion(d: DepsDeMencion, e: Encargo): Promise<Paso>
     throw error;
   }
   if (apertura.estado === "ilegible") return cerrar(d, e, { tipo: "por_revisar", motivo: "ilegible" });
-  if (apertura.estado === "sin_llave") {
-    await soltar(d, e);
-    anotarFallo(d.registro, e.cliente, "no abre la llave del cliente", {});
-    return paso(false, "saltar");
-  }
   return aplicar(d, e, await intentar(d, e, apertura));
 }

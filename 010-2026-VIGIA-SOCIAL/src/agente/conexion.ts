@@ -1,0 +1,84 @@
+/**
+ * La conexión con X del agente: con qué se pide y se renueva el permiso de cada cliente y qué cuenta tiene. Cada
+ * petición arma sus piezas y las suelta: la baja destruye la llave del cliente y no puede quedar una copia abierta.
+ */
+import { randomUUID } from "node:crypto";
+import type { PiezasDeConexion } from "@/agente/ciclos";
+import type { LlaveGuardada } from "@/agente/lector-de-cliente";
+import type { Llavero } from "@/cifrado/llavero";
+import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
+import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
+import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
+import { crearPiezaPermiso, type PiezaPermisoX } from "@/conexion-x/pieza-permiso";
+import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
+import type { EnTransaccion } from "@/gasto/transaccion";
+import type { PiezaPermiso } from "@/lectura/permiso";
+import type { Registro } from "@/registro/log";
+import { leerAppX } from "@/x/app";
+import type { AjustesX } from "@/x/parametros";
+import type { DependenciasX } from "@/x/transporte";
+
+export interface DepsConexion {
+  enCliente(cliente: string): EnTransaccion;
+  readonly registro: Registro;
+  readonly entorno: Readonly<Record<string, string | undefined>>;
+  readonly llavero: Llavero;
+  readonly x: DependenciasX;
+  readonly ajustesX?: Partial<AjustesX>;
+}
+
+export type ConexionDeAgente = PiezasDeConexion & {
+  /** Se resuelve cuando ningún permiso está a medias: salir antes pierde el que X ya entregó. */
+  reposo(): Promise<void>;
+};
+
+export function crearConexion({ enCliente, registro, entorno, llavero, x, ajustesX }: DepsConexion): ConexionDeAgente {
+  const app = leerAppX(entorno);
+  if (!app) registro.warn("faltan las llaves de la app de X: los permisos no se renuevan");
+  // Sin llaves no hay renovación que adelantar: intentarlo en cada lectura solo llenaría el registro.
+  const ajustes = app ? AJUSTES_CONEXION : Object.freeze({ ...AJUSTES_CONEXION, margenRenovacionMs: 0 });
+  const enVuelo = new Set<Promise<void>>();
+
+  const apuntar = (pieza: PiezaPermisoX): void => {
+    const reposo = pieza.reposo();
+    enVuelo.add(reposo);
+    const quitar = (): void => void enVuelo.delete(reposo);
+    void reposo.then(quitar, quitar);
+  };
+
+  const vigilada = (pieza: PiezaPermisoX): PiezaPermiso => {
+    // La pieza anota el trabajo al recibir la llamada: su reposo, pedido justo después, ya lo incluye.
+    const conApunte = <T>(trabajo: T): T => {
+      apuntar(pieza);
+      return trabajo;
+    };
+    return {
+      clienteId: pieza.clienteId,
+      obtener: (senal) => conApunte(pieza.obtener(senal)),
+      renovar: (rechazada, senal) => conApunte(pieza.renovar(rechazada, senal)),
+    };
+  };
+
+  const permisoDe = (clienteId: string, llave: LlaveGuardada): PiezaPermiso =>
+    vigilada(
+      crearPiezaPermiso({
+        cifrador: abrirCifradorDePermiso({ clienteId, ...llave, llavero }),
+        almacen: crearAlmacenAgenteBase({ clienteId, ahora: x.ahora, ajustes, enTransaccion: enCliente(clienteId) }),
+        app,
+        ajustes,
+        x,
+        ajustesX,
+        nuevoId: randomUUID,
+        registro,
+      }),
+    );
+
+  return Object.freeze({
+    permisoDe,
+    cuentaConectada,
+    x,
+    reposo: async () => {
+      while (enVuelo.size > 0) await Promise.all(enVuelo);
+    },
+  });
+}
