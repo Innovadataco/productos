@@ -31,6 +31,7 @@ export interface FilaVisible {
   readonly venceEn: Date | null;
   readonly confirmadaEn: Date | null;
   readonly cuenta: CuentaX | null;
+  /** De cualquier fila del cliente, no solo de esta. */
   readonly revisarEnX: boolean;
 }
 
@@ -45,6 +46,8 @@ export interface AjustesConexion {
   readonly margenRenovacionMs: number;
   /** Espera tras una renovación que X no llegó a gastar. */
   readonly esperaRenovacionMs: number;
+  /** Tope de la espera, que crece con cada rechazo seguido. */
+  readonly esperaRenovacionMaxMs: number;
   /** Antes del único reintento de una renovación incierta: un corte corto no debe gastarlo. */
   readonly esperaReintentoMs: number;
   readonly esperaIdentificacionMs: number;
@@ -64,10 +67,11 @@ export const AJUSTES_CONEXION: AjustesConexion = Object.freeze({
   identificarMs: 10 * MINUTO,
   confirmarMs: 10 * MINUTO,
   turnoMs: 5 * MINUTO,
-  // Cubre la espera del reintento y deja holgura para otra pasada.
-  margenRenovacionMs: 20 * MINUTO,
+  // Cubre la espera del reintento y deja holgura: un corte de X de 25 minutos no desconecta.
+  margenRenovacionMs: 60 * MINUTO,
   esperaRenovacionMs: MINUTO,
-  esperaReintentoMs: 5 * MINUTO,
+  esperaRenovacionMaxMs: 6 * 60 * MINUTO,
+  esperaReintentoMs: 30 * MINUTO,
   esperaIdentificacionMs: MINUTO,
   intentosIdentificar: 3,
   canjesPorHora: 10,

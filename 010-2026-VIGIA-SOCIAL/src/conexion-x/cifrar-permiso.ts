@@ -8,6 +8,18 @@ import type { Sobre } from "@/cifrado/sobre";
 import type { LlaveDeCliente } from "@/lectura/cifrar-publicacion";
 import { Secreto } from "@/x/secreto";
 
+/** La fila se selló con otra versión de la llave: no se intenta abrir. */
+export class ErrorVersionDeLlave extends ErrorCifrado {
+  constructor() {
+    super("El dato se cifró con otra versión de la llave del cliente.");
+    this.name = "ErrorVersionDeLlave";
+  }
+}
+
+export function exigirVersionDeLlave(cifrador: { readonly version: number }, llaveVersion: number): void {
+  if (cifrador.version !== llaveVersion) throw new ErrorVersionDeLlave();
+}
+
 export interface TokensX {
   readonly acceso: Secreto;
   readonly renovacion: Secreto;
@@ -21,6 +33,15 @@ export interface CifradorDePermiso {
   /** `filaId` es el uuid de la fila del intento. */
   cifrarVerificador(filaId: string, verificador: Secreto): Sobre;
   abrirVerificador(filaId: string, sobre: unknown): Secreto;
+}
+
+/** Abre el permiso de una fila, comprobando antes la versión de la llave. */
+export function abrirDeFila(
+  cifrador: CifradorDePermiso,
+  fila: { readonly id: string; readonly permisoSobre: unknown; readonly llaveVersion: number },
+): TokensX {
+  exigirVersionDeLlave(cifrador, fila.llaveVersion);
+  return cifrador.abrirPermiso(fila.id, fila.permisoSobre);
 }
 
 /** El error de `JSON.parse` repite parte del texto: no se propaga. */

@@ -66,8 +66,8 @@ describe("renovar", () => {
 
 describe("renovar con respuesta incompleta o redirigida", () => {
   test.each<[Record<string, unknown>, string[]]>([
-    [{ refresh_token: undefined }, ["acceso-nuevo"]],
-    [{ access_token: undefined }, ["renovacion-nueva"]],
+    [{ refresh_token: undefined }, ["renovacion-vieja", "acceso-nuevo"]],
+    [{ access_token: undefined }, ["renovacion-nueva", "acceso-viejo"]],
     [{ expires_in: 0 }, ["renovacion-nueva", "acceso-nuevo"]],
   ])("con %j retira lo llegado y lo dice", async (cambios, esperados) => {
     const x = montar({ cuerpo: respuestaToken(cambios) }, revocado, revocado);

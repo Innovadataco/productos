@@ -59,7 +59,7 @@ function intentoDeUnSoloUso(fabrica: FabricaAlmacenDeConexion) {
   test("20 retornos a la vez: un solo canje", async () => {
     const { wa } = m();
     await wa.guardarIntento(intento(1));
-    const tomados = await veinte(() => wa.tomarIntento(huellas(1), true));
+    const tomados = await veinte(() => m().otraWeb().tomarIntento(huellas(1), true));
     expect(tomados.filter((t) => t !== null)).toHaveLength(1);
     expect(await m().volcar(m().a.id)).toHaveLength(1);
   });
@@ -197,12 +197,12 @@ function confirmacion(fabrica: FabricaAlmacenDeConexion) {
 
   test("20 confirmaciones a la vez: una", async () => {
     const id = await m().porConfirmar(1);
-    expect((await veinte(() => m().wa.confirmar(id))).filter(Boolean)).toHaveLength(1);
+    expect((await veinte(() => m().otraWeb().confirmar(id))).filter(Boolean)).toHaveLength(1);
   });
 
   test("confirmar y rechazar a la vez: gana uno solo", async () => {
     const id = await m().porConfirmar(1);
-    const r = await Promise.all([m().wa.confirmar(id), m().wa.pedirRetiro(id, "rechazada")]);
+    const r = await Promise.all([m().otraWeb().confirmar(id), m().otraWeb().pedirRetiro(id, "rechazada")]);
     expect(r.filter(Boolean)).toHaveLength(1);
   });
 

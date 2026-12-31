@@ -33,6 +33,14 @@ export interface FilaCompleta {
   readonly retiroPedidoEn: Date | null;
   readonly permisoSobrante: boolean;
   readonly revisarEnX: boolean;
+  /** Cuándo llegó el acceso que hay. */
+  readonly accesoEmitidoEn: Date | null;
+  /** Renovaciones seguidas que X contestó sin gastar el permiso, o que no se pudieron armar. */
+  readonly renovacionRechazos: number;
+  /** El turno de la última renovación guardada: repetir el guardado es éxito. */
+  readonly turnoAplicado: string | null;
+  /** Retiros que de verdad salieron desde que se pidió. */
+  readonly retirosEnviados: number;
 }
 
 export interface ClienteDePrueba {
@@ -40,6 +48,10 @@ export interface ClienteDePrueba {
   readonly usuarios: readonly [string, string];
 }
 
+/**
+ * `web()` y `agente()` dan en cada llamada una instancia NUEVA y, contra la base, con su propia conexión: así las
+ * pruebas simultáneas compiten de verdad y no hacen cola en una sola.
+ */
 export interface EscenarioDeConexion {
   readonly clientes: readonly [ClienteDePrueba, ClienteDePrueba];
   web(clienteId: string, usuarioId: string): AlmacenWeb;
@@ -107,6 +119,9 @@ export interface Montado extends EscenarioDeConexion {
   readonly web: EscenarioDeConexion["web"];
   readonly wa: AlmacenWeb;
   readonly ag: AlmacenAgente;
+  /** Instancias nuevas del cliente A, para competir. */
+  otraWeb(): AlmacenWeb;
+  otroAgente(): AlmacenAgente;
   fila(n?: number): Promise<FilaCompleta>;
   canjeando(n: number): Promise<string>;
   identificando(n: number): Promise<string>;
@@ -152,7 +167,9 @@ async function montar(fabrica: FabricaAlmacenDeConexion): Promise<Montado> {
   };
   const despuesDe = (ms: number) => new Date(reloj.getTime() + ms);
   const avanzar = (ms: number) => void (reloj = despuesDe(ms));
-  return { ...e, ...pasos(e, wa, ag), a, b, wa, ag, fila, despuesDe, avanzar, ahora: () => reloj };
+  const otraWeb = () => e.web(a.id, a.usuarios[0]);
+  const otroAgente = () => e.agente(a.id);
+  return { ...e, ...pasos(e, wa, ag), a, b, wa, ag, otraWeb, otroAgente, fila, despuesDe, avanzar, ahora: () => reloj };
 }
 
 /** Monta un escenario limpio por prueba y, al acabar, mira que todas las filas sigan siendo coherentes. */

@@ -8,11 +8,15 @@ import { canjear, type Autorizacion } from "@/x/oauth";
 import { Secreto } from "@/x/secreto";
 import type { AppX } from "@/x/transporte";
 import type { IntentoTomado, PermisoCifrado } from "./almacen";
-import { ajustesOAuth, claseDe, retirarTokens } from "./comun";
+import { exigirVersionDeLlave } from "./cifrar-permiso";
+import { ajustesOAuth, claseDe, conReintentos, ESPERAS_GUARDADO_MS, retirarTokens } from "./comun";
 import type { AvisoRetorno } from "./contrato";
 import type { DepsWeb } from "./deps";
 import { trasCanje, type Cierre } from "./desenlace";
 import { huellaDeSesionParaX, huellaDeState } from "./huellas";
+
+// En una petición web hay alguien esperando: se prescinde de la espera larga.
+const ESPERAS_CANJE_MS = ESPERAS_GUARDADO_MS.slice(0, 2);
 
 type Retorno = { readonly codigo: Secreto } | { readonly aviso: "denegada" | "fallo" };
 
@@ -37,31 +41,66 @@ async function cerrar(d: DepsWeb, id: string, cierre: Cierre): Promise<void> {
   }
 }
 
-async function guardar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Promise<AvisoRetorno | null> {
-  let aviso: AvisoRetorno = "fallo";
-  try {
-    // La sesión pudo cerrarse o cambiar de cliente mientras X contestaba.
-    if (!(await d.sesion.sigue())) aviso = "sin_sesion";
-    else {
-      const permiso: PermisoCifrado = {
-        sobre: d.cifrador.cifrarPermiso(id, a),
-        llaveVersion: d.cifrador.version,
-        accesoVenceEn: a.venceEn,
-        permisos: a.permisos,
-      };
-      if (await d.almacen.guardarCanje(id, permiso)) return null;
-    }
-  } catch (error) {
-    anotar(d, "no se pudo guardar el permiso de X", error);
-  }
+/** Retira lo canjeado y, si la fila ya había quedado viva, la saca de «comprobando». */
+async function descartar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Promise<void> {
   const retirados = await retirarTokens(d, app, a);
   await cerrar(d, id, { motivo: "canje_incompleto", revisarEnX: !retirados });
-  return aviso;
+  try {
+    if (!(await d.almacen.pedirRetiro(id, "pedido"))) await d.almacen.pedirRetiro(id, "rechazada");
+  } catch (error) {
+    anotar(d, "no se pudo pedir el retiro de X", error);
+  }
+}
+
+/** `null`: no se puede saber. */
+async function comoQuedo(d: DepsWeb, id: string): Promise<"guardado" | "sin_guardar" | null> {
+  try {
+    const fila = await d.almacen.ultima();
+    if (fila?.id !== id) return null;
+    if (fila.estado === "canjeando") return "sin_guardar";
+    return fila.estado === "cerrada" ? null : "guardado";
+  } catch (error) {
+    anotar(d, "no se pudo comprobar el canje de X", error);
+    return null;
+  }
+}
+
+/** La sesión pudo cerrarse o cambiar de cliente mientras X contestaba o se reintentaba. */
+async function guardar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Promise<AvisoRetorno | null> {
+  const permiso: PermisoCifrado = {
+    sobre: d.cifrador.cifrarPermiso(id, a),
+    llaveVersion: d.cifrador.version,
+    accesoVenceEn: a.venceEn,
+    permisos: a.permisos,
+  };
+  const r = await conReintentos(
+    d,
+    ESPERAS_CANJE_MS,
+    async () => {
+      const sigue = await d.sesion.sigue().catch((error: unknown) => {
+        anotar(d, "no se pudo comprobar la sesión", error);
+        return null;
+      });
+      if (sigue !== true) return sigue === false ? "sin_sesion" : "fallo";
+      return (await d.almacen.guardarCanje(id, permiso)) ? "guardado" : "fallo";
+    },
+    (error) => anotar(d, "no se pudo guardar el permiso de X", error),
+  );
+  if (r === "guardado") return null;
+  const quedo = r ?? (await comoQuedo(d, id));
+  if (quedo === "guardado") return null;
+  if (quedo === null) {
+    d.registro.warn("no se sabe si el permiso de X quedó guardado: no se retira; revisar en X");
+    return "fallo";
+  }
+  await descartar(d, app, id, a);
+  return quedo === "sin_sesion" ? "sin_sesion" : "fallo";
 }
 
 async function canjearYGuardar(d: DepsWeb, app: AppX, tomado: IntentoTomado, codigo: Secreto) {
   let verificador: Secreto;
   try {
+    exigirVersionDeLlave(d.cifrador, tomado.llaveVersion);
     verificador = d.cifrador.abrirVerificador(tomado.id, tomado.verificadorSobre);
   } catch (error) {
     anotar(d, "no se pudo abrir el verificador", error);

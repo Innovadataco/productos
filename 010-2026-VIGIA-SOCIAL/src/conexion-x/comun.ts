@@ -8,6 +8,27 @@ export const AJUSTES_OAUTH = Object.freeze({ esperaMaximaMs: 5_000 });
 
 export const ajustesOAuth = (propios?: Partial<AjustesX>): Partial<AjustesX> => ({ ...propios, ...AJUSTES_OAUTH });
 
+/** Antes de cada nuevo intento de guardar: una base que reinicia tarda segundos. */
+export const ESPERAS_GUARDADO_MS: readonly number[] = Object.freeze([1_000, 5_000, 20_000]);
+
+/** `undefined`: fallaron todos y NO se sabe si quedó escrito. La operación tiene que ser repetible. */
+export async function conReintentos<T>(
+  d: { readonly x: DependenciasX },
+  esperas: readonly number[],
+  operacion: () => Promise<T>,
+  alFallar: (error: unknown) => void,
+): Promise<T | undefined> {
+  for (const espera of [0, ...esperas]) {
+    if (espera > 0) await d.x.esperar(espera);
+    try {
+      return await operacion();
+    } catch (error) {
+      alFallar(error);
+    }
+  }
+  return undefined;
+}
+
 /** Lo único de un error que va al registro: su mensaje y su causa pueden traer secretos. */
 export const claseDe = (error: unknown): string => (error instanceof Error ? error.constructor.name : typeof error);
 

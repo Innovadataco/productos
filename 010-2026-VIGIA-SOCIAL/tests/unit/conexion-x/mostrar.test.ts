@@ -27,7 +27,7 @@ describe("lo que ve la pantalla", () => {
   });
 
   test.each(["canjeando", "identificando"] as const)("%s: comprobando", (estado) => {
-    expect(ver({ estado })).toEqual({ situacion: "comprobando", id: "f1" });
+    expect(ver({ estado })).toEqual({ situacion: "comprobando", id: "f1", revisarEnX: false });
   });
 
   test.each([
@@ -40,17 +40,23 @@ describe("lo que ve la pantalla", () => {
       cuenta: MOSTRADA,
       venceEn: DESPUES.toISOString(),
       puedeConfirmar: puede,
+      revisarEnX: false,
     });
   });
 
   test("vigente: conectada desde la confirmación, sin el id de la cuenta", () => {
     const vista = ver({ estado: "vigente", venceEn: null, confirmadaEn: DESPUES, cuenta: CUENTA });
-    expect(vista).toEqual({ situacion: "conectada", id: "f1", cuenta: MOSTRADA, desde: DESPUES.toISOString() });
+    const esperada = { situacion: "conectada", id: "f1", cuenta: MOSTRADA, desde: DESPUES.toISOString() };
+    expect(vista).toEqual({ ...esperada, revisarEnX: false });
     expect(JSON.stringify(vista)).not.toContain(CUENTA.id);
   });
 
   test("por retirar y cerrada dicen su motivo", () => {
-    expect(ver({ estado: "por_retirar", motivo: "pedido" })).toEqual({ situacion: "retirando", motivo: "pedido" });
+    expect(ver({ estado: "por_retirar", motivo: "pedido" })).toEqual({
+      situacion: "retirando",
+      motivo: "pedido",
+      revisarEnX: false,
+    });
     expect(ver({ estado: "cerrada", motivo: "caducada", revisarEnX: true })).toEqual({
       situacion: "desconectada",
       motivo: "caducada",
@@ -64,7 +70,17 @@ describe("lo que ve la pantalla", () => {
   });
 
   test.each(["identificando", "por_confirmar"] as const)("%s vencida: retirando", (estado) => {
-    expect(ver({ estado, cuenta: CUENTA }, "u1", DESPUES)).toEqual({ situacion: "retirando", motivo: "sin_respuesta" });
+    const esperada = { situacion: "retirando", motivo: "sin_respuesta", revisarEnX: false };
+    expect(ver({ estado, cuenta: CUENTA }, "u1", DESPUES)).toEqual(esperada);
+  });
+
+  test.each([
+    { estado: "identificando" },
+    { estado: "por_confirmar", cuenta: CUENTA },
+    { estado: "vigente", cuenta: CUENTA, confirmadaEn: AHORA },
+    { estado: "por_retirar", motivo: "pedido" },
+  ] as const)("$estado arrastra «revisar en X»", (cambios) => {
+    expect(ver({ ...cambios, revisarEnX: true })).toMatchObject({ revisarEnX: true });
   });
 
   test.each<[string, Partial<FilaVisible>]>([

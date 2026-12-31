@@ -177,8 +177,9 @@ export async function renovar(
     throw new ErrorXPermisosIndebidos(await retirarLlegados(app, vivos, d, a));
   }
   if (!r.acceso || !r.renovacion || !r.vida) {
-    // Lo llegado no se puede usar: no se deja vivo.
-    throw new ErrorXRenovacionIncompleta(await retirarLlegados(app, r, d, a));
+    // Lo llegado no se puede usar: no se deja vivo. Donde X no mandó nada nuevo, la previa puede seguir sirviendo.
+    const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
+    throw new ErrorXRenovacionIncompleta(await retirarLlegados(app, vivos, d, a));
   }
   return autorizacion(r.acceso, r.renovacion, desde, r.vida, previa.permisos);
 }

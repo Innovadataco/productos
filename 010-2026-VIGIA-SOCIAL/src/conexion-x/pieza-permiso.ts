@@ -1,16 +1,16 @@
 /**
  * La pieza de permiso que usa la lectura: entrega el acceso vigente y lo renueva. El envío queda anotado antes
- * de salir y el permiso nuevo solo se entrega ya guardado. Ante un fallo devuelve `null`; nunca lanza.
+ * de salir y el permiso nuevo solo se entrega ya guardado. Solo se retira en X lo que consta que no quedó
+ * guardado. Ante un fallo devuelve `null`; nunca lanza.
  */
 import { sellarPermiso, type PermisoVigente, type PiezaPermiso } from "@/lectura/permiso";
 import { renovar, type Autorizacion } from "@/x/oauth";
 import type { CredencialesX } from "@/x/transporte";
-import type { FilaConPermiso, PermisoCifrado, ResultadoRenovacion } from "./almacen";
-import { ajustesOAuth, claseDe, retirarTokens } from "./comun";
+import type { FilaConPermiso, PermisoCifrado } from "./almacen";
+import { abrirDeFila } from "./cifrar-permiso";
+import { ajustesOAuth, claseDe, conReintentos, ESPERAS_GUARDADO_MS, retirarTokens } from "./comun";
 import type { DepsAgente } from "./deps";
 import { trasRenovar } from "./desenlace";
-
-const GUARDADOS = 3;
 
 const quedaMasDe = (d: DepsAgente, fila: FilaConPermiso, ms: number): boolean =>
   fila.accesoVenceEn.getTime() - d.x.ahora().getTime() > ms;
@@ -18,50 +18,16 @@ const versionDe = (fila: FilaConPermiso): string => `${fila.id}:${fila.version}`
 const aviso = (d: DepsAgente, mensaje: string, error: unknown): void =>
   d.registro.warn(mensaje, { error: claseDe(error) });
 
+/** Nunca más que la mitad de su vida: un acceso corto no se renueva en cada lectura. */
+const margenDe = (d: DepsAgente, fila: FilaConPermiso): number =>
+  Math.min(d.ajustes.margenRenovacionMs, (fila.accesoVenceEn.getTime() - fila.accesoEmitidoEn.getTime()) / 2);
+
 /** `null` si el acceso ya venció. */
 function entregar(d: DepsAgente, fila: FilaConPermiso | null): PermisoVigente | null {
   if (!fila?.cuenta || !quedaMasDe(d, fila, 0)) return null;
-  const { acceso } = d.cifrador.abrirPermiso(fila.id, fila.permisoSobre);
+  const { acceso } = abrirDeFila(d.cifrador, fila);
   const cuenta = { id: fila.cuenta.id, esDuenoDeLaApp: fila.esDuena };
   return sellarPermiso({ token: acceso, cuenta, version: versionDe(fila) });
-}
-
-/** Con la base: la fila nueva quedó si es la siguiente versión y lleva nuestro sobre. */
-async function quedoGuardada(d: DepsAgente, previa: FilaConPermiso, p: PermisoCifrado): Promise<boolean> {
-  try {
-    const fila = await d.almacen.vigente();
-    if (fila?.id !== previa.id || fila.version !== previa.version + 1) return false;
-    return fila.permisoSobre.ct === p.sobre.ct && fila.permisoSobre.iv === p.sobre.iv;
-  } catch (error) {
-    aviso(d, "no se pudo comprobar la renovación guardada", error);
-    return false;
-  }
-}
-
-async function guardarConReintentos(d: DepsAgente, turno: string, p: PermisoCifrado): Promise<ResultadoRenovacion | null> {
-  for (let n = 1; n <= GUARDADOS; n += 1) {
-    try {
-      return await d.almacen.guardarRenovacion(turno, p);
-    } catch (error) {
-      aviso(d, "no se pudo guardar la renovación", error);
-    }
-  }
-  return null;
-}
-
-/** Lo que no quedó guardado no se deja vivo. Si nadie pudo guardar, la conexión se cierra. */
-async function descartar(
-  d: DepsAgente,
-  app: CredencialesX,
-  turno: string,
-  nueva: Autorizacion,
-  cerrar: boolean,
-): Promise<void> {
-  const retirados = await retirarTokens(d, app, nueva);
-  if (!retirados) d.registro.warn("no consta que se haya retirado un permiso sin guardar: revisar en X");
-  if (!cerrar) return;
-  const desenlace = { clase: "cerrar", motivo: "renovacion_incompleta", revisarEnX: !retirados } as const;
-  await d.almacen.terminarRenovacion(turno, desenlace);
 }
 
 interface Envio {
@@ -79,26 +45,50 @@ async function guardarNueva(d: DepsAgente, e: Envio, nueva: Autorizacion): Promi
     accesoVenceEn: nueva.venceEn,
     permisos: nueva.permisos,
   };
-  const r = await guardarConReintentos(d, turno, permiso);
-  const guardada = r && r.estado !== "turno_perdido" ? r : null;
-  if (!guardada && !(await quedoGuardada(d, tomada, permiso))) {
-    await descartar(d, app, turno, nueva, r === null);
+  const r = await conReintentos(
+    d,
+    ESPERAS_GUARDADO_MS,
+    () => d.almacen.guardarRenovacion(turno, permiso),
+    (error) => aviso(d, "no se pudo guardar la renovación", error),
+  );
+  // Quizá quedó: retirarlo podría matar lo guardado. El turno vence y el siguiente lo resuelve.
+  if (!r) {
+    d.registro.warn("no se sabe si la renovación quedó guardada: no se retira; revisar en X");
     return null;
   }
-  if (guardada ? guardada.pudoSobrar : tomada.enviosRenovacion > 1) {
-    d.registro.warn("renovación con reintento: en X pudo sobrar un permiso");
+  if (r.estado === "turno_perdido") {
+    if (!(await retirarTokens(d, app, nueva))) {
+      d.registro.warn("no consta que se haya retirado un permiso sin guardar: revisar en X");
+    }
+    return null;
   }
+  if (r.pudoSobrar) d.registro.warn("renovación con reintento: en X pudo sobrar un permiso");
   // Pidieron retirar mientras tanto: lo nuevo queda guardado solo para retirarlo.
-  if (guardada?.estado === "por_retirar") return null;
-  const fila = { ...tomada, permisoSobre: permiso.sobre, accesoVenceEn: nueva.venceEn, version: tomada.version + 1 };
-  return entregar(d, fila);
+  if (r.estado === "por_retirar") return null;
+  const cambios = { permisoSobre: permiso.sobre, accesoVenceEn: nueva.venceEn, accesoEmitidoEn: d.x.ahora() };
+  return entregar(d, { ...tomada, ...cambios, version: tomada.version + 1 });
+}
+
+/** Sin envío posible cuenta como rechazo: la espera crece y, vencido el acceso, se acaba cortando. */
+async function sinEnviar(d: DepsAgente, fila: FilaConPermiso): Promise<null> {
+  const turno = d.nuevoId();
+  if (await d.almacen.tomarRenovacion(turno, fila.id, fila.version)) {
+    await d.almacen.terminarRenovacion(turno, { clase: "sin_gasto" });
+  }
+  return null;
 }
 
 async function enviar(d: DepsAgente, fila: FilaConPermiso, app: CredencialesX): Promise<PermisoVigente | null> {
   // Antes de anotar el envío: un sobre que no abre no debe gastarlo.
-  const tokens = d.cifrador.abrirPermiso(fila.id, fila.permisoSobre);
+  let tokens;
+  try {
+    tokens = abrirDeFila(d.cifrador, fila);
+  } catch (error) {
+    aviso(d, "no se pudo abrir el permiso guardado", error);
+    return sinEnviar(d, fila);
+  }
   const turno = d.nuevoId();
-  const tomada = await d.almacen.tomarRenovacion(turno, fila.version);
+  const tomada = await d.almacen.tomarRenovacion(turno, fila.id, fila.version);
   if (!tomada) return null;
   let nueva: Autorizacion;
   try {
@@ -142,7 +132,7 @@ export function crearPiezaPermiso(d: DepsAgente): PiezaPermiso {
       sinLanzar(d, async () => {
         const fila = await d.almacen.vigente();
         if (!fila) return null;
-        if (quedaMasDe(d, fila, d.ajustes.margenRenovacionMs)) return entregar(d, fila);
+        if (quedaMasDe(d, fila, margenDe(d, fila))) return entregar(d, fila);
         // Sin renovar (en espera, otro la hace o falló) sirve el acceso mientras viva.
         return (await intentarRenovar(d, fila, senal)) ?? entregar(d, await d.almacen.vigente());
       }),

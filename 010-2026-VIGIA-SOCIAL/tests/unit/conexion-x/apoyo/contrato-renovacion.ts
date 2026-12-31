@@ -9,8 +9,9 @@ const CADUCADA: DesenlaceRenovacion = { clase: "cerrar", motivo: "caducada", rev
 const CORTADA = { estado: "por_retirar", motivo: "renovacion_incierta", revisarEnX: true } as const;
 
 /** Un agente nuevo cada vez: como tras reiniciar el proceso. */
-const reiniciado = (m: Montado) => m.agente(m.a.id);
-const enviar = (m: Montado, n: number, version = 1) => reiniciado(m).tomarRenovacion(T(n), version);
+const reiniciado = (m: Montado) => m.otroAgente();
+const enviar = async (m: Montado, n: number, version = 1) =>
+  reiniciado(m).tomarRenovacion(T(n), (await m.fila()).id, version);
 
 async function primeroIncierto(m: Montado) {
   await m.conectada(1);
@@ -53,7 +54,7 @@ function turno(fabrica: FabricaAlmacenDeConexion) {
       permisoSobre: sobre("nuevo"), accesoVenceEn: nuevo.accesoVenceEn, tokenVersion: 2,
       renovacionEnvios: 0, turnoId: null, permisoSobrante: false,
     });
-    expect(await m().ag.guardarRenovacion(T(1), permiso("tarde"))).toEqual({ estado: "turno_perdido" });
+    expect(await m().ag.guardarRenovacion(T(1), permiso("otro"))).toEqual({ estado: "turno_perdido" });
     expect((await m().fila()).tokenVersion).toBe(2);
   });
 }

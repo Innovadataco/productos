@@ -1,6 +1,6 @@
 /** De la fila a lo que ve la pantalla. Una fila vencida se muestra como quedará cuando el agente pase. */
 import { ErrorMostrable } from "@/errores";
-import type { ConexionX, CuentaMostrada, MotivoX } from "./contrato";
+import type { ConexionMostradaX, CuentaMostrada, MotivoX } from "./contrato";
 import type { FilaVisible } from "./tipos";
 import { pasoPorVencimiento, vencida } from "./transiciones";
 
@@ -15,23 +15,26 @@ function cuentaDe(fila: FilaVisible): CuentaMostrada {
   return { usuario, nombre };
 }
 
-const terminada = (a: "cerrada" | "por_retirar", motivo: MotivoX, revisarEnX: boolean): ConexionX =>
-  a === "cerrada" ? { situacion: "desconectada", motivo, revisarEnX } : { situacion: "retirando", motivo };
+const terminada = (a: "cerrada" | "por_retirar", motivo: MotivoX, revisarEnX: boolean): ConexionMostradaX => ({
+  situacion: a === "cerrada" ? "desconectada" : "retirando",
+  motivo,
+  revisarEnX,
+});
 
-export function conexionPara(fila: FilaVisible | null, usuarioId: string, ahora: Date): ConexionX {
+export function conexionPara(fila: FilaVisible | null, usuarioId: string, ahora: Date): ConexionMostradaX {
   if (fila === null) return { situacion: "sin_conectar" };
-  const { id, estado } = fila;
+  const { id, estado, revisarEnX } = fila;
   const porVencer = pasoPorVencimiento(estado);
   if (porVencer && vencida(fila.venceEn, ahora)) {
     // Un canje que venció pudo dejar un permiso vivo que nadie tiene.
     return porVencer.a === "cerrada"
       ? terminada("cerrada", porVencer.motivo, true)
-      : terminada("por_retirar", porVencer.motivo, false);
+      : terminada("por_retirar", porVencer.motivo, revisarEnX);
   }
   switch (estado) {
     case "canjeando":
     case "identificando":
-      return { situacion: "comprobando", id };
+      return { situacion: "comprobando", id, revisarEnX };
     case "por_confirmar":
       return {
         situacion: "por_confirmar",
@@ -39,12 +42,19 @@ export function conexionPara(fila: FilaVisible | null, usuarioId: string, ahora:
         cuenta: cuentaDe(fila),
         venceEn: exigir(fila.venceEn).toISOString(),
         puedeConfirmar: fila.iniciadaPor === usuarioId,
+        revisarEnX,
       };
     case "vigente":
-      return { situacion: "conectada", id, cuenta: cuentaDe(fila), desde: exigir(fila.confirmadaEn).toISOString() };
+      return {
+        situacion: "conectada",
+        id,
+        cuenta: cuentaDe(fila),
+        desde: exigir(fila.confirmadaEn).toISOString(),
+        revisarEnX,
+      };
     case "por_retirar":
-      return terminada("por_retirar", exigir(fila.motivo), fila.revisarEnX);
+      return terminada("por_retirar", exigir(fila.motivo), revisarEnX);
     case "cerrada":
-      return terminada("cerrada", exigir(fila.motivo), fila.revisarEnX);
+      return terminada("cerrada", exigir(fila.motivo), revisarEnX);
   }
 }

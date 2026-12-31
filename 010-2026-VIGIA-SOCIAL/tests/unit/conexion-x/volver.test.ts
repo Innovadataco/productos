@@ -154,6 +154,65 @@ describe("algo falla después del canje: no queda nada vivo", () => {
     expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
   });
 
+  test("entra y se pierde la respuesta: el reintento lo confirma y no se retira", async () => {
+    const { m, retorno } = await listo({ guion: [canje] });
+    let primera = true;
+    const guardarCanje: AlmacenWeb["guardarCanje"] = async (id, p) => {
+      const r = await m.wa.guardarCanje(id, p);
+      if (primera) {
+        primera = false;
+        throw new Error("red");
+      }
+      return r;
+    };
+    expect(await volver(m.depsWeb({ ...m.wa, guardarCanje }), retorno())).toBeNull();
+    expect(m.enviados("revoke")).toEqual([]);
+    expect((await m.fila()).estado).toBe("identificando");
+    expect(m.esperas).toHaveLength(1);
+  });
+
+  test("entra y se pierden todas las respuestas: se ve que quedó", async () => {
+    const { m, retorno } = await listo({ guion: [canje] });
+    const guardarCanje: AlmacenWeb["guardarCanje"] = async (id, p) => {
+      await m.wa.guardarCanje(id, p);
+      throw new Error("red");
+    };
+    expect(await volver(m.depsWeb({ ...m.wa, guardarCanje }), retorno())).toBeNull();
+    expect(m.enviados("revoke")).toEqual([]);
+  });
+
+  test("no se sabe si quedó: no se retira y se anota", async () => {
+    const { m, retorno } = await listo({ guion: [canje] });
+    const ciega = { ...m.wa, guardarCanje: roto, ultima: roto };
+    expect(await volver(m.depsWeb(ciega), retorno())).toBe("fallo");
+    expect(m.enviados("revoke")).toEqual([]);
+    expect(m.lineas.join("")).toContain("no se sabe");
+    expect((await m.fila()).estado).toBe("canjeando");
+  });
+
+  test("la sesión se cierra con la fila ya viva: se retira y queda por retirar, no «comprobando»", async () => {
+    const { m, retorno } = await listo({ guion: [canje, revocado, revocado] });
+    let llamadas = 0;
+    const sesion = { ...m.sesion, sigue: async () => llamadas++ < 2 };
+    const guardarCanje: AlmacenWeb["guardarCanje"] = async (id, p) => {
+      await m.wa.guardarCanje(id, p);
+      throw new Error("red");
+    };
+    const d = { ...m.depsWeb({ ...m.wa, guardarCanje }), sesion };
+    expect(await volver(d, retorno())).toBe("sin_sesion");
+    expect(m.retirados()).toEqual(NUEVOS);
+    expect((await m.fila()).estado).toBe("por_retirar");
+  });
+
+  test("el verificador de otra versión de llave no se abre ni se canjea", async () => {
+    const { m, retorno } = await listo();
+    const cifrador = { ...m.cifrador, version: 2 };
+    expect(await volver({ ...m.depsWeb(), cifrador }, retorno())).toBe("fallo");
+    expect(m.simulado.peticiones).toEqual([]);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", motivo: "configuracion" });
+    expect(m.lineas.join("")).toContain("ErrorVersionDeLlave");
+  });
+
   test("tampoco se puede cerrar la fila: el retiro ya se hizo y no lanza", async () => {
     const { m, retorno } = await listo({ guion: [canje, revocado, revocado] });
     const caida = { ...m.wa, guardarCanje: roto, cerrarCanje: roto };

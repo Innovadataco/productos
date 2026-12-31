@@ -1,6 +1,6 @@
 /** El almacén del agente en memoria: turnos, renovación, identificación y retiro de su cliente. */
 import type { AlmacenAgente, FilaConPermiso } from "@/conexion-x/almacen";
-import { pasoDeRenovacion, quedaDudaEnX, trasIntento } from "@/conexion-x/renovacion";
+import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento } from "@/conexion-x/renovacion";
 import { esperaDeRetiro, vencida } from "@/conexion-x/transiciones";
 import { exigirPermisos, type BaseMemoria } from "./base-memoria";
 import type { FilaCompleta } from "./escenario";
@@ -14,8 +14,11 @@ function ayudas(b: BaseMemoria, clienteId: string) {
   const sinEspera = (f: FilaCompleta) => f.proximoEn === null || vencida(f.proximoEn, b.ahora());
   const vigente = () => filas().find((f) => f.estado === "vigente");
   const enTurno = (turnoId: string) => filas().find((f) => f.turnoId === turnoId);
-  const paso = (f: FilaCompleta) =>
-    pasoDeRenovacion({ envios: f.renovacionEnvios, turnoVenceEn: f.turnoVenceEn, proximoEn: f.proximoEn }, b.ahora());
+  const paso = (f: FilaCompleta) => {
+    const { renovacionEnvios: envios, turnoVenceEn, proximoEn, renovacionRechazos: rechazos, accesoVenceEn } = f;
+    if (!accesoVenceEn) throw new Error("fila sin permiso");
+    return pasoDeRenovacion({ envios, turnoVenceEn, proximoEn, rechazos, accesoVenceEn }, b.ahora());
+  };
   const tomar = (f: FilaCompleta, turnoId: string, cambios: Partial<FilaCompleta>) =>
     conPermiso(b.cambiar("agente", f, { ...cambios, turnoId, turnoVenceEn: despues(b.ajustes.turnoMs) }));
   const soltar = (f: FilaCompleta, cambios: Partial<FilaCompleta> = {}) =>
@@ -24,11 +27,13 @@ function ayudas(b: BaseMemoria, clienteId: string) {
     soltar(f, { estado: "por_retirar", motivo: f.motivo ?? "renovacion_incierta", revisarEnX: true });
 
   function conPermiso(f: FilaCompleta): FilaConPermiso {
-    const { permisoSobre, llaveVersion, accesoVenceEn, permisos } = f;
-    if (!permisoSobre || !llaveVersion || !accesoVenceEn || !permisos) throw new Error("fila sin permiso");
+    const { permisoSobre, llaveVersion, accesoVenceEn, accesoEmitidoEn, permisos } = f;
+    if (!permisoSobre || !llaveVersion || !accesoVenceEn || !accesoEmitidoEn || !permisos) {
+      throw new Error("fila sin permiso");
+    }
     const fija = b.cuentas.get(clienteId);
     return Object.freeze({
-      id: f.id, estado: f.estado, motivo: f.motivo, permisoSobre, llaveVersion, accesoVenceEn, permisos,
+      id: f.id, estado: f.estado, motivo: f.motivo, permisoSobre, llaveVersion, accesoVenceEn, accesoEmitidoEn, permisos,
       version: f.tokenVersion, cuenta: f.cuenta, esDuena: fija?.esDuena === true && fija.cuentaXId === f.cuenta?.id,
       enviosRenovacion: f.renovacionEnvios, intentos: f.intentos,
     });
@@ -49,9 +54,9 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
       const f = h.vigente();
       return f && h.paso(f) !== "cortar" ? h.conPermiso(f) : null;
     },
-    tomarRenovacion: async (turnoId, version) => {
+    tomarRenovacion: async (turnoId, id, version) => {
       const f = h.vigente();
-      if (!f || f.tokenVersion !== version) return null;
+      if (!f || f.id !== id || f.tokenVersion !== version) return null;
       const paso = h.paso(f);
       if (paso === "cortar") h.cortar(f);
       if (paso !== "enviar") return null;
@@ -59,12 +64,17 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
     },
     guardarRenovacion: async (turnoId, p) => {
       exigirPermisos(p);
+      const ya = h.filas().find((x) => x.turnoAplicado === turnoId && x.permisoSobre?.ct === p.sobre.ct);
+      if (ya && (ya.estado === "vigente" || ya.estado === "por_retirar")) {
+        return { estado: ya.estado, pudoSobrar: ya.permisoSobrante };
+      }
       const f = enCurso(turnoId);
       if (!f || (f.estado !== "vigente" && f.estado !== "por_retirar")) return { estado: "turno_perdido" };
       const pudoSobrar = f.renovacionEnvios > 1;
       h.soltar(f, {
         permisoSobre: p.sobre, llaveVersion: p.llaveVersion, accesoVenceEn: p.accesoVenceEn, permisos: p.permisos,
         tokenVersion: f.tokenVersion + 1, renovacionEnvios: 0, permisoSobrante: f.permisoSobrante || pudoSobrar,
+        turnoAplicado: turnoId, accesoEmitidoEn: b.ahora(), renovacionRechazos: 0,
       });
       return { estado: f.estado, pudoSobrar };
     },
@@ -78,10 +88,13 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
         return b.cerrar("agente", f, motivo, f.revisarEnX || f.permisoSobrante || r.revisarEnX);
       }
       // Pedido el retiro, no hay nada que esperar: retirar no depende de renovar.
+      const rechazos = f.renovacionRechazos + (r.rechazo ? 1 : 0);
+      const propia = r.rechazo ? esperaDeRenovacion(rechazos, b.ajustes) : b.ajustes.esperaRenovacionMs;
+      const minima = h.despues(r.espera === "reintento" ? b.ajustes.esperaReintentoMs : propia);
       const volverEn = d.clase === "sin_gasto" ? d.volverEn : undefined;
-      const ms = r.espera === "reintento" ? b.ajustes.esperaReintentoMs : b.ajustes.esperaRenovacionMs;
-      const proximoEn = f.estado === "vigente" ? (volverEn ?? h.despues(ms)) : null;
-      h.soltar(f, { renovacionEnvios: r.envios, proximoEn });
+      const hasta = volverEn && volverEn > minima ? volverEn : minima;
+      const proximoEn = f.estado === "vigente" ? hasta : null;
+      h.soltar(f, { renovacionEnvios: r.envios, renovacionRechazos: rechazos, proximoEn });
     },
   };
 }
@@ -135,28 +148,38 @@ function identificacion(b: BaseMemoria, clienteId: string, h: Ayudas): Identific
       h.soltar(f, { estado: "por_confirmar", cuenta, proximoEn: null, venceEn: h.despues(b.ajustes.confirmarMs) });
       return "por_confirmar";
     },
-    terminarIdentificacion: async (turnoId, fallo) => {
+    terminarIdentificacion: async (turnoId, fallo, volverEn) => {
       const f = h.enTurno(turnoId);
       // Con envíos sin resolver el turno es de una renovación, no de esto.
       if (!f || f.renovacionEnvios > 0) return;
       if (f.estado === "por_retirar") return h.soltar(f);
       if (f.estado !== "identificando") return;
       if (fallo !== "reintentar") return retirar(f, fallo);
-      if (f.intentos < b.ajustes.intentosIdentificar) {
-        return h.soltar(f, { proximoEn: h.despues(b.ajustes.esperaIdentificacionMs) });
+      const tarde = volverEn !== undefined && f.venceEn !== null && volverEn >= f.venceEn;
+      if (!tarde && f.intentos < b.ajustes.intentosIdentificar) {
+        const minima = h.despues(b.ajustes.esperaIdentificacionMs);
+        return h.soltar(f, { proximoEn: volverEn && volverEn > minima ? volverEn : minima });
       }
       retirar(f, "no_se_supo_la_cuenta");
     },
   };
 }
 
-function retiro(b: BaseMemoria, h: Ayudas): Pick<AlmacenAgente, "tomarRetiro" | "terminarRetiro"> {
+type Retiro = Pick<AlmacenAgente, "tomarRetiro" | "anotarEnvioDeRetiro" | "terminarRetiro">;
+
+function retiro(b: BaseMemoria, h: Ayudas): Retiro {
   return {
     tomarRetiro: async (turnoId) => {
       const f = h.filas().find((x) => x.estado === "por_retirar" && h.libre(x) && h.sinEspera(x));
       if (!f) return null;
       const intentos = f.intentos + 1;
       return h.tomar(f, turnoId, { intentos, proximoEn: h.despues(esperaDeRetiro(intentos, b.ajustes)) });
+    },
+    anotarEnvioDeRetiro: async (turnoId) => {
+      const f = h.enTurno(turnoId);
+      if (!f || f.estado !== "por_retirar") return false;
+      b.cambiar("agente", f, { retirosEnviados: f.retirosEnviados + 1 });
+      return true;
     },
     terminarRetiro: async (turnoId, hecho) => {
       const f = h.enTurno(turnoId);

@@ -45,7 +45,7 @@ function alPasar(antes: FilaCompleta, despues: FilaCompleta, rol: RolX, ahora: D
   if (!valido) throw new Error(`disparador: ${rol} ${antes.estado} → ${despues.estado}`);
   if (despues.estado !== "por_retirar") return despues;
   // Los intentos de retiro empiezan de cero: los de identificar no cuentan.
-  return { ...despues, venceEn: null, intentos: 0, proximoEn: null, retiroPedidoEn: ahora };
+  return { ...despues, venceEn: null, intentos: 0, proximoEn: null, retiroPedidoEn: ahora, retirosEnviados: 0 };
 }
 
 export function crearBase(ahora: () => Date, ajustes: AjustesConexion) {

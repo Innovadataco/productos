@@ -39,12 +39,20 @@ export type CuerpoConfirmarX = { estado: "conectada" } | { estado: "no_vale" } |
 export type CuerpoRetirarX = { estado: "retirando" } | { estado: "no_vale" } | { estado: "sin_sesion" };
 
 export type CuentaMostrada = { usuario: string; nombre: string };
-export type ConexionX =
+/** `revisarEnX` es de todo el cliente: conectar otra vez no tapa un retiro que no consta. */
+export type ConexionMostradaX =
   | { situacion: "sin_conectar" }
-  | { situacion: "comprobando"; id: string }
-  | { situacion: "por_confirmar"; id: string; cuenta: CuentaMostrada; venceEn: string; puedeConfirmar: boolean }
-  | { situacion: "conectada"; id: string; cuenta: CuentaMostrada; desde: string }
-  | { situacion: "retirando"; motivo: MotivoX }
+  | { situacion: "comprobando"; id: string; revisarEnX: boolean }
+  | {
+      situacion: "por_confirmar";
+      id: string;
+      cuenta: CuentaMostrada;
+      venceEn: string;
+      puedeConfirmar: boolean;
+      revisarEnX: boolean;
+    }
+  | { situacion: "conectada"; id: string; cuenta: CuentaMostrada; desde: string; revisarEnX: boolean }
+  | { situacion: "retirando"; motivo: MotivoX; revisarEnX: boolean }
   | { situacion: "desconectada"; motivo: MotivoX; revisarEnX: boolean };
-export type CuerpoEstadoX = { estado: "conexion"; conexion: ConexionX } | { estado: "sin_sesion" };
+export type CuerpoEstadoX = { estado: "conexion"; conexion: ConexionMostradaX } | { estado: "sin_sesion" };
 export type AvisoRetorno = "denegada" | "no_vale" | "sin_sesion" | "ocupada" | "fallo";

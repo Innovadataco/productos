@@ -3,6 +3,10 @@
  * web no tiene ningún método que devuelva el permiso. Una instancia ve los datos de UN cliente.
  *
  * Cada operación es atómica: comprobar y escribir son un solo paso. El reloj es el de quien implementa.
+ * Guardar es repetible: quien no supo si entró lo manda otra vez.
+ *
+ * Contra la base, cada instancia usa su propia conexión o transacción.
+ *
  * Lo que no se puede hacer (turno ajeno, estado que no toca, id de otro cliente) no escribe nada y lo dice
  * con `null`, `false` o `turno_perdido`; solo un dato imposible (permiso de más, id de cuenta mal formado,
  * motivo que ese rol no puede dar) lanza.
@@ -47,7 +51,10 @@ export interface FilaConPermiso {
   readonly version: number;
   readonly permisos: readonly Permiso[];
   readonly cuenta: CuentaX | null;
+  /** `true` solo si la marcada como dueña es esta misma cuenta. */
   readonly esDuena: boolean;
+  /** Cuándo llegó el acceso: de ahí sale cuánto vive. */
+  readonly accesoEmitidoEn: Date;
   /** Envíos de renovación sin resolver, contando el que se va a hacer: 2 es el reintento. */
   readonly enviosRenovacion: number;
   /** De identificación o de retiro, según el estado. */
@@ -62,31 +69,43 @@ export type ResultadoRenovacion =
 export type FalloIdentificacion = "reintentar" | "sin_saldo" | "sin_configurar" | "no_se_supo_la_cuenta";
 
 export interface AlmacenWeb {
-  /** Antes de responder aparta lo vencido del cliente. */
+  /**
+   * Antes de responder aparta lo vencido del cliente. «demasiados»: los canjes de la última hora más los intentos
+   * vivos ya llegan al tope.
+   */
   guardarIntento(nuevo: IntentoNuevo): Promise<"guardado" | "ya_conectada" | "por_confirmar" | "demasiados">;
   /**
    * Un solo uso: el intento se gasta aunque responda «ocupada». `null`: no existe, venció, es de otra sesión o
    * de otro cliente. Con `abrirCanje` deja la autorización en `canjeando` con el mismo id.
    */
   tomarIntento(huellas: Huellas, abrirCanje: boolean): Promise<IntentoTomado | "ocupada" | null>;
-  /** `false`: el canje venció o ya no está. Quien llama retira con lo que tiene en memoria. */
+  /**
+   * Con el mismo id y el mismo sobre ya guardados responde `true`. `false`: consta que no quedó (venció o ya no
+   * está) y quien llama retira con lo que tiene en memoria.
+   */
   guardarCanje(id: string, permiso: PermisoCifrado): Promise<boolean>;
   cerrarCanje(id: string, cierre: Cierre): Promise<void>;
   /** Solo quien empezó, sin vencer y con la cuenta que ya está fija (o fijándola si es la primera). */
   confirmar(id: string): Promise<boolean>;
   pedirRetiro(id: string, motivo: "rechazada" | "pedido"): Promise<boolean>;
+  /** La más reciente, con el `revisarEnX` acumulado del cliente. */
   ultima(): Promise<FilaVisible | null>;
 }
 
 export interface AlmacenAgente {
-  /** `null` también si el reintento de renovación venció sin resolverse. */
+  /** `null` también si la renovación ya no tiene salida y toca cortar. */
   vigente(): Promise<FilaConPermiso | null>;
   /**
-   * Anota el envío ANTES de que salga. `null`: otra versión, otro lo tiene, hay que esperar, o ya no quedan
-   * envíos (y entonces deja la fila en `por_retirar`). `turno` es un uuid nuevo cada vez.
+   * Anota el envío ANTES de que salga, para esa autorización y esa versión. `null`: es otra, otro lo tiene, hay
+   * que esperar, o toca cortar (y entonces deja la fila en `por_retirar`). `turno` es un uuid nuevo cada vez.
    */
-  tomarRenovacion(turno: string, version: number): Promise<FilaConPermiso | null>;
-  /** Si pidieron retirar mientras tanto, guarda los tokens nuevos y la fila sigue en `por_retirar`. */
+  tomarRenovacion(turno: string, id: string, version: number): Promise<FilaConPermiso | null>;
+  /**
+   * Si pidieron retirar mientras tanto, guarda los tokens nuevos y la fila sigue en `por_retirar`. Se ACEPTA con
+   * el turno vencido si nadie lo tomó: el permiso viejo ya se gastó y perder el nuevo es peor. Repetido con el
+   * mismo turno y el mismo sobre ya aplicados, responde lo mismo sin escribir. `turno_perdido`: consta que no
+   * quedó.
+   */
   guardarRenovacion(turno: string, permiso: PermisoCifrado): Promise<ResultadoRenovacion>;
   terminarRenovacion(turno: string, desenlace: DesenlaceRenovacion): Promise<void>;
   /** Devuelve cuántas filas cambiaron de estado. También borra los intentos vencidos. */
@@ -95,8 +114,14 @@ export interface AlmacenAgente {
   tomarIdentificacion(turno: string): Promise<FilaConPermiso | null>;
   guardarCuenta(turno: string, cuenta: CuentaX): Promise<"por_confirmar" | "cuenta_distinta" | "turno_perdido">;
   /** «reintentar» suelta el turno; agotados los intentos, se retira. Los demás retiran ya. */
-  terminarIdentificacion(turno: string, fallo: FalloIdentificacion): Promise<void>;
+  /** `volverEn`: lo que pidió X. Si cae fuera del plazo de la fila, se retira ya. */
+  terminarIdentificacion(turno: string, fallo: FalloIdentificacion, volverEn?: Date): Promise<void>;
   /** Espera a que termine una renovación en curso: así se retiran los últimos tokens. */
   tomarRetiro(turno: string): Promise<FilaConPermiso | null>;
+  /**
+   * Justo antes de enviar el retiro: es lo que la baja cuenta como intento de verdad. `false`: el turno ya no es
+   * suyo y no se envía.
+   */
+  anotarEnvioDeRetiro(turno: string): Promise<boolean>;
   terminarRetiro(turno: string, hecho: boolean): Promise<void>;
 }

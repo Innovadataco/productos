@@ -37,7 +37,7 @@ function identificacion(fabrica: FabricaAlmacenDeConexion) {
 
   test("20 a la vez: uno la toma, con el permiso y el intento ya contado", async () => {
     await m().identificando(1);
-    const tomadas = (await veinte((n) => m().ag.tomarIdentificacion(T(n)))).filter(Boolean);
+    const tomadas = (await veinte((n) => m().otroAgente().tomarIdentificacion(T(n)))).filter(Boolean);
     expect(tomadas).toHaveLength(1);
     expect(tomadas[0]).toMatchObject({ permisoSobre: sobre("p1"), intentos: 1, cuenta: null });
     expect((await m().fila()).intentos).toBe(1);
@@ -140,7 +140,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
 
   test("20 a la vez: uno", async () => {
     await pedido();
-    expect((await veinte((n) => m().ag.tomarRetiro(T(n)))).filter(Boolean)).toHaveLength(1);
+    expect((await veinte((n) => m().otroAgente().tomarRetiro(T(n)))).filter(Boolean)).toHaveLength(1);
   });
 
   test("si falla, espera cada vez más", async () => {
@@ -191,8 +191,10 @@ function idaYVuelta(fabrica: FabricaAlmacenDeConexion) {
       ...comun, clienteId: m().a.id, iniciadaPor: m().a.usuarios[0], creadaEn: INICIO, tokenVersion: 1,
       venceEn: null, confirmadaEn: INICIO, turnoId: null, turnoVenceEn: null, renovacionEnvios: 0,
       proximoEn: null, retiroPedidoEn: null, permisoSobrante: false, revisarEnX: false,
+      accesoEmitidoEn: INICIO, renovacionRechazos: 0, turnoAplicado: null, retirosEnviados: 0,
     });
-    expect(await m().ag.vigente()).toEqual({ ...comun, version: 1, esDuena: false, enviosRenovacion: 0 });
+    const leida = { ...comun, version: 1, esDuena: false, enviosRenovacion: 0, accesoEmitidoEn: INICIO };
+    expect(await m().ag.vigente()).toEqual(leida);
   });
 
   test("dueña solo si consta", async () => {
@@ -204,15 +206,15 @@ function idaYVuelta(fabrica: FabricaAlmacenDeConexion) {
   test.each(["identificando", "porConfirmar"] as const)("en %s no hay permiso vigente", async (p) => {
     await m()[p](1);
     expect(await m().ag.vigente()).toBeNull();
-    expect(await m().ag.tomarRenovacion(uuid(1), 1)).toBeNull();
+    expect(await m().ag.tomarRenovacion(uuid(1), (await m().fila()).id, 1)).toBeNull();
   });
 
   test("el agente de otro cliente no ve ni mueve nada", async () => {
     await m().conectada(1);
     const otro = m().agente(m().b.id);
     expect(await otro.vigente()).toBeNull();
-    expect(await otro.tomarRenovacion(uuid(1), 1)).toBeNull();
-    await m().ag.tomarRenovacion(uuid(2), 1);
+    expect(await otro.tomarRenovacion(uuid(1), (await m().fila()).id, 1)).toBeNull();
+    await m().ag.tomarRenovacion(uuid(2), (await m().fila()).id, 1);
     expect(await otro.guardarRenovacion(uuid(2), permiso("ajeno"))).toEqual({ estado: "turno_perdido" });
     await otro.terminarRenovacion(uuid(2), { clase: "incierta" });
     expect((await m().fila()).turnoId).toBe(uuid(2));

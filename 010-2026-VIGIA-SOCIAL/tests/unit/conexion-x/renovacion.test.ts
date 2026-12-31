@@ -20,7 +20,8 @@ describe("antes de enviar", () => {
     [2, AHORA, null, "cortar"],
     [2, null, VIVO, "cortar"],
   ])("con %i envíos, turno %s y espera %s: %s", (envios, turnoVenceEn, proximoEn, paso) => {
-    expect(pasoDeRenovacion({ envios, turnoVenceEn, proximoEn }, AHORA)).toBe(paso);
+    const fila = { envios, turnoVenceEn, proximoEn, rechazos: 0, accesoVenceEn: AHORA };
+    expect(pasoDeRenovacion(fila, AHORA)).toBe(paso);
   });
 });
 
@@ -29,13 +30,13 @@ const cerrar = (motivo: "caducada" | "permisos" | "renovacion_incompleta", revis
 
 describe("con el resultado del envío", () => {
   test.each<[string, number, DesenlaceRenovacion, object]>([
-    ["primero, no salió", 1, { clase: "no_salio" }, { accion: "soltar", envios: 0, espera: "renovacion" }],
-    ["primero, sin gasto", 1, { clase: "sin_gasto" }, { accion: "soltar", envios: 0, espera: "renovacion" }],
-    ["primero, incierto", 1, { clase: "incierta" }, { accion: "soltar", envios: 1, espera: "reintento" }],
+    ["primero, no salió", 1, { clase: "no_salio" }, { accion: "soltar", envios: 0, espera: "renovacion", rechazo: false }],
+    ["primero, sin gasto", 1, { clase: "sin_gasto" }, { accion: "soltar", envios: 0, espera: "renovacion", rechazo: true }],
+    ["primero, incierto", 1, { clase: "incierta" }, { accion: "soltar", envios: 1, espera: "reintento", rechazo: false }],
     ["primero, caducada", 1, cerrar("caducada"), { accion: "cerrar", motivo: "caducada", revisarEnX: false }],
     ["primero, permisos", 1, cerrar("permisos"), { accion: "cerrar", motivo: "permisos", revisarEnX: false }],
     // El reintento que no salió no se gastó: sigue debiéndose uno, no dos.
-    ["reintento, no salió", 2, { clase: "no_salio" }, { accion: "soltar", envios: 1, espera: "renovacion" }],
+    ["reintento, no salió", 2, { clase: "no_salio" }, { accion: "soltar", envios: 1, espera: "renovacion", rechazo: false }],
     ["reintento, sin gasto (X lo rechaza)", 2, { clase: "sin_gasto" }, { accion: "cortar" }],
     ["reintento, incierto", 2, { clase: "incierta" }, { accion: "cortar" }],
     ["reintento, caducada (X lo rechaza)", 2, cerrar("caducada"), { accion: "cortar" }],
@@ -63,10 +64,23 @@ describe("al cerrar, la duda se arrastra", () => {
   });
 });
 
+describe("rechazos seguidos", () => {
+  const HORA = 3_600_000;
+  test.each<[number, number, string]>([
+    [0, 48 * HORA, "enviar"],
+    [1, 24 * HORA, "enviar"],
+    [1, 24 * HORA + 1, "cortar"],
+  ])("con %i y el acceso vencido hace %i ms: %s", (rechazos, hace, paso) => {
+    const accesoVenceEn = new Date(AHORA.getTime() - hace);
+    const fila = { envios: 0, turnoVenceEn: null, proximoEn: null, rechazos, accesoVenceEn };
+    expect(pasoDeRenovacion(fila, AHORA)).toBe(paso);
+  });
+});
+
 describe("los plazos", () => {
   test("el reintento espera, y el acceso vigente cubre esa espera con holgura", () => {
     const { esperaReintentoMs, esperaRenovacionMs, margenRenovacionMs } = AJUSTES_CONEXION;
-    expect(esperaReintentoMs).toBe(5 * 60_000);
+    expect([margenRenovacionMs, esperaReintentoMs]).toEqual([60 * 60_000, 30 * 60_000]);
     expect(esperaRenovacionMs).toBeGreaterThan(0);
     expect(margenRenovacionMs).toBeGreaterThanOrEqual(esperaReintentoMs + 10 * 60_000);
   });

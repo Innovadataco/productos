@@ -1,10 +1,12 @@
 /**
  * Batería de contrato del almacén de la conexión con X. Hoy corre contra el de memoria y mañana contra la base,
- * con su propia fábrica: dos clientes con dos usuarios cada uno y el reloj que la batería le pasa.
+ * con su propia fábrica: dos clientes con dos usuarios cada uno, el reloj que la batería le pasa e instancias con
+ * conexiones distintas (ver `EscenarioDeConexion`).
  */
 import { describe } from "vitest";
 import { contratoDelAgente } from "./contrato-agente";
 import { contratoDeLaRenovacion } from "./contrato-renovacion";
+import { contratoDeLaRevision } from "./contrato-revision";
 import { contratoDeLaWeb } from "./contrato-web";
 import type { FabricaAlmacenDeConexion } from "./escenario";
 
@@ -15,5 +17,6 @@ export function contratoDelAlmacenDeConexion(nombre: string, fabrica: FabricaAlm
     contratoDeLaWeb(fabrica);
     contratoDeLaRenovacion(fabrica);
     contratoDelAgente(fabrica);
+    contratoDeLaRevision(fabrica);
   });
 }

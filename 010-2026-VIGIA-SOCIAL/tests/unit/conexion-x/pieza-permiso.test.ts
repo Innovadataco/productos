@@ -2,21 +2,22 @@
 import { inspect } from "node:util";
 import { describe, expect, test } from "vitest";
 import type { AlmacenAgente } from "@/conexion-x/almacen";
-import { AJUSTES_OAUTH } from "@/conexion-x/comun";
+import { AJUSTES_OAUTH, ESPERAS_GUARDADO_MS } from "@/conexion-x/comun";
 import { crearPiezaPermiso } from "@/conexion-x/pieza-permiso";
 import { AJUSTES_X } from "@/x/parametros";
 import { A, uuid, veinte } from "./apoyo/escenario";
 import { ACCESO, HORAS_2, montar, RENOVACION, revocado, tokenNuevo, type Montaje } from "./apoyo/montaje";
 
 const MIN = 60_000;
-/** Dentro del margen de renovación, con el acceso todavía vivo 15 minutos. */
+/** Dentro del margen de renovación, con el acceso todavía vivo 50 minutos. */
 const porRenovar = async (m: Montaje) => {
   const id = await m.conectada();
-  m.avanzar(HORAS_2 - 15 * MIN);
+  m.avanzar(HORAS_2 - 50 * MIN);
   return id;
 };
 const pieza = (m: Montaje, almacen?: AlmacenAgente) => crearPiezaPermiso(m.depsAgente(almacen));
 const caido = { estado: 503 };
+const tomar = async (m: Montaje, n: number) => m.ag.tomarRenovacion(uuid(n), (await m.fila()).id, 1);
 const caducado = { estado: 400, cuerpo: { error: "invalid_grant" } };
 
 describe("entregar", () => {
@@ -31,20 +32,28 @@ describe("entregar", () => {
     expect(m.simulado.peticiones).toEqual([]);
   });
 
-  test("sin conexión, sin confirmar o con el acceso vencido y sin poder renovar: null", async () => {
-    const m = montar({ guion: [caido] });
+  test("sin conexión o sin confirmar: null y sin llamar", async () => {
+    const m = montar();
     expect(await pieza(m).obtener()).toBeNull();
     await m.identificando();
     expect(await pieza(m).obtener()).toBeNull();
     expect(m.simulado.peticiones).toEqual([]);
   });
 
+  test("con el acceso vencido y X caído al renovar: null", async () => {
+    const m = montar({ guion: [caido] });
+    await m.conectada();
+    m.avanzar(HORAS_2);
+    expect(await pieza(m).obtener()).toBeNull();
+    expect(m.simulado.peticiones).toHaveLength(1);
+  });
+
   test("con el acceso vencido y la renovación en espera no se entrega", async () => {
     const m = montar({ guion: [caido] });
     await porRenovar(m);
     await pieza(m).obtener();
-    m.avanzar(15 * MIN);
-    await m.ag.tomarRenovacion(uuid(3), 1);
+    m.avanzar(50 * MIN);
+    await tomar(m, 3);
     expect(await pieza(m).obtener()).toBeNull();
     expect(m.simulado.peticiones).toHaveLength(1);
   });
@@ -169,7 +178,7 @@ describe("muerte en cada paso", () => {
   test("con el turno tomado y sin enviar: espera al turno y hace el único reintento", async () => {
     const m = montar({ guion: [tokenNuevo(2)] });
     await porRenovar(m);
-    await m.ag.tomarRenovacion(uuid(1), 1);
+    await tomar(m, 1);
     expect((await pieza(m).obtener())?.token.revelar()).toBe(ACCESO);
     expect(m.simulado.peticiones).toEqual([]);
     m.avanzar(A.turnoMs);
@@ -193,9 +202,9 @@ describe("muerte en cada paso", () => {
   test("muere dos veces: no hay tercer envío", async () => {
     const m = montar();
     await porRenovar(m);
-    await m.ag.tomarRenovacion(uuid(1), 1);
+    await tomar(m, 1);
     m.avanzar(A.turnoMs);
-    await m.ag.tomarRenovacion(uuid(2), 1);
+    await tomar(m, 2);
     m.avanzar(A.turnoMs);
     expect(await pieza(m).obtener()).toBeNull();
     expect(m.simulado.peticiones).toEqual([]);
@@ -227,7 +236,7 @@ describe("retiro pedido y turno perdido", () => {
       durante: async (n) => {
         if (n !== 1) return;
         m.avanzar(A.turnoMs);
-        await m.ag.tomarRenovacion(uuid(2), 1);
+        await tomar(m, 2);
       },
     });
     await porRenovar(m);
@@ -239,9 +248,10 @@ describe("retiro pedido y turno perdido", () => {
 });
 
 describe("el guardado falla", () => {
-  const conFallos = (m: Montaje, veces: number, guardaIgual = false): AlmacenAgente => {
+  /** Falla las primeras `veces`; con `guardaIgual`, guarda y pierde la respuesta. */
+  const conFallos = (m: Montaje, veces: number, guardaIgual = false) => {
     let quedan = veces;
-    return {
+    const almacen: AlmacenAgente = {
       ...m.ag,
       guardarRenovacion: async (turno, p) => {
         if (quedan-- <= 0) return m.ag.guardarRenovacion(turno, p);
@@ -249,42 +259,50 @@ describe("el guardado falla", () => {
         throw new Error(`base caída ${ACCESO}`);
       },
     };
+    return almacen;
   };
 
-  test("dos fallos y al tercero entra: se entrega", async () => {
+  test.each([1, 3])("%i fallos, con espera entre intentos, y al final entra", async (veces) => {
     const m = montar({ guion: [tokenNuevo(2)] });
     await porRenovar(m);
-    expect((await pieza(m, conFallos(m, 2)).obtener())?.token.revelar()).toBe(`${ACCESO}-2`);
+    expect((await pieza(m, conFallos(m, veces)).obtener())?.token.revelar()).toBe(`${ACCESO}-2`);
+    expect(m.esperas).toEqual(ESPERAS_GUARDADO_MS.slice(0, veces));
     expect(m.retirados()).toEqual([]);
     expect(m.lineas.join("")).not.toContain("senuelo");
   });
 
-  test.each([
-    [revocado, false],
-    [{ estado: 400 }, true],
-  ])("tres fallos: se retira lo nuevo y se cierra (retiro %j, revisar %s)", async (paso, revisarEnX) => {
-    const m = montar({ guion: [tokenNuevo(2), paso, paso] });
+  test("no se sabe si quedó: NO se retira, se anota y se deja vencer el turno", async () => {
+    const m = montar({ guion: [tokenNuevo(2)] });
     await porRenovar(m);
-    expect(await pieza(m, conFallos(m, 3)).obtener()).toBeNull();
-    expect(m.retirados()).toEqual([`${RENOVACION}-2`, `${ACCESO}-2`]);
-    expect(await m.fila()).toMatchObject({ estado: "cerrada", motivo: "renovacion_incompleta", revisarEnX });
+    await pieza(m, conFallos(m, 99)).obtener();
+    expect(m.esperas).toEqual(ESPERAS_GUARDADO_MS);
+    expect(m.enviados("revoke")).toEqual([]);
+    expect(await m.fila()).toMatchObject({ estado: "vigente", renovacionEnvios: 1, tokenVersion: 1 });
+    expect((await m.fila()).turnoId).not.toBeNull();
+    expect(m.lineas.join("")).toContain("no se sabe");
   });
 
-  test("si además no se puede comprobar, no se entrega y se retira", async () => {
-    const m = montar({ guion: [tokenNuevo(2), revocado, revocado] });
+  test("entró y se perdieron todas las respuestas: tampoco se retira", async () => {
+    const m = montar({ guion: [tokenNuevo(2)] });
     await porRenovar(m);
-    let lecturas = 0;
-    const almacen = conFallos(m, 3);
-    const ciego = { ...almacen, vigente: () => (lecturas++ === 0 ? m.ag.vigente() : Promise.reject(new TypeError("x"))) };
-    expect(await pieza(m, ciego).obtener()).toBeNull();
-    expect(m.retirados()).toEqual([`${RENOVACION}-2`, `${ACCESO}-2`]);
+    await pieza(m, conFallos(m, 99, true)).obtener();
+    expect(m.enviados("revoke")).toEqual([]);
+    expect(await m.fila()).toMatchObject({ estado: "vigente", tokenVersion: 2 });
   });
 
-  test("entró pero se perdió la respuesta: no se retira lo que quedó guardado", async () => {
+  test("entró pero se perdió la primera respuesta: se entrega", async () => {
     const m = montar({ guion: [tokenNuevo(2)] });
     await porRenovar(m);
     expect((await pieza(m, conFallos(m, 1, true)).obtener())?.token.revelar()).toBe(`${ACCESO}-2`);
-    expect(m.retirados()).toEqual([]);
+    expect(m.enviados("revoke")).toEqual([]);
+  });
+
+  test("el peor caso (enviar, esperar al guardar y retirar) cabe en el turno", () => {
+    const { plazoMs, intentos } = AJUSTES_X;
+    const retiroDeUno = intentos * plazoMs + (intentos - 1) * AJUSTES_OAUTH.esperaMaximaMs!;
+    const esperas = ESPERAS_GUARDADO_MS.reduce((total, ms) => total + ms, 0);
+    expect(ESPERAS_GUARDADO_MS).toEqual([1_000, 5_000, 20_000]);
+    expect(plazoMs + esperas + 2 * retiroDeUno).toBeLessThan(A.turnoMs);
   });
 });
 
@@ -309,10 +327,4 @@ describe("nunca lanza", () => {
     expect(m.simulado.peticiones).toEqual([]);
     expect((await m.fila()).renovacionEnvios).toBe(0);
   });
-});
-
-test("el peor caso de enviar y retirar cabe en el turno", () => {
-  const { plazoMs, intentos } = AJUSTES_X;
-  const retiroDeUno = intentos * plazoMs + (intentos - 1) * AJUSTES_OAUTH.esperaMaximaMs!;
-  expect(plazoMs + 2 * retiroDeUno).toBeLessThan(A.turnoMs);
 });

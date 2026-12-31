@@ -13,7 +13,8 @@ function canjeNuevo(i: IntentoGuardado, b: BaseMemoria): FilaCompleta {
     motivo: null, permisoSobre: null, llaveVersion: null, permisos: null, accesoVenceEn: null, tokenVersion: 1,
     cuenta: null, venceEn: new Date(b.ahora().getTime() + b.ajustes.canjeMs), confirmadaEn: null, turnoId: null,
     turnoVenceEn: null, renovacionEnvios: 0, intentos: 0, proximoEn: null, retiroPedidoEn: null,
-    permisoSobrante: false, revisarEnX: false,
+    permisoSobrante: false, revisarEnX: false, accesoEmitidoEn: null, renovacionRechazos: 0, turnoAplicado: null,
+    retirosEnviados: 0,
   };
 }
 
@@ -29,7 +30,8 @@ function intentos(b: BaseMemoria, clienteId: string, usuarioId: string) {
     if (abierta) return abierta.estado === "vigente" ? "ya_conectada" : "por_confirmar";
     const desde = b.ahora().getTime() - HORA;
     const recientes = b.deCliente(clienteId).filter((f) => f.creadaEn.getTime() > desde);
-    if (recientes.length >= b.ajustes.canjesPorHora) return "demasiados";
+    const vivos = [...b.intentos.values()].filter((i) => i.clienteId === clienteId && !vencida(i.venceEn, b.ahora()));
+    if (recientes.length + vivos.length >= b.ajustes.canjesPorHora) return "demasiados";
     const venceEn = new Date(b.ahora().getTime() + b.ajustes.intentoMs);
     b.intentos.set(n.id, { ...n, clienteId, usuarioId, venceEn });
     return "guardado";
@@ -64,11 +66,13 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
 
   const guardarCanje = async (id: string, p: PermisoCifrado) => {
     exigirPermisos(p);
+    const ya = propia(id);
+    if (ya?.iniciadaPor === usuarioId && ya.permisoSobre?.ct === p.sobre.ct) return true;
     const f = canjeDe(id);
     if (!f || vencida(f.venceEn, b.ahora())) return false;
     b.cambiar("web", f, {
       estado: "identificando", permisoSobre: p.sobre, llaveVersion: p.llaveVersion, permisos: p.permisos,
-      accesoVenceEn: p.accesoVenceEn, venceEn: new Date(b.ahora().getTime() + b.ajustes.identificarMs),
+      accesoVenceEn: p.accesoVenceEn, accesoEmitidoEn: b.ahora(), venceEn: new Date(b.ahora().getTime() + b.ajustes.identificarMs),
     });
     return true;
   };
@@ -101,7 +105,8 @@ export function crearAlmacenWebMemoria(b: BaseMemoria, clienteId: string, usuari
     ultima: async () => {
       // El orden de inserción desempata.
       const f = b.deCliente(clienteId).sort((x, y) => x.creadaEn.getTime() - y.creadaEn.getTime()).at(-1);
-      return f ? visible(f) : null;
+      const revisarEnX = b.deCliente(clienteId).some((x) => x.revisarEnX);
+      return f ? { ...visible(f), revisarEnX } : null;
     },
   };
 }
