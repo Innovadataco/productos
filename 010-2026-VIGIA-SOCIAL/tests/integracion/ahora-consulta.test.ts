@@ -5,6 +5,7 @@ import { cargar, type OpcionesAhora } from "@/ahora/cargar";
 import { leerAhora } from "@/ahora/leer-ahora";
 import { responderSugerida } from "@/ahora/responder";
 import type { Resumen } from "@/ahora/resumen";
+import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
 import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { AGUA, PUENTE } from "../unit/ahora/apoyo";
 import { resumenDe, type Mencion } from "../unit/ahora/apoyo-menciones";
@@ -245,6 +246,18 @@ describe("si está configurado", () => {
     await arranque.$executeRaw`DELETE FROM persona_vigilada`;
     expect(await configurado()).toBe(false);
     expect((await cargado({}, CLIENTE_B)).resumen.configurado).toBe(false);
+  });
+});
+
+describe("la cuenta de X conectada", () => {
+  test("la ven igual la web y el agente, con la tarifa de la dueña solo si consta para esa cuenta", async () => {
+    const lasDos = async () => [await comoWeb(cuentaConectada), await conClienteDeAgente(CLIENTE_A, cuentaConectada, agente)];
+    const cuenta = { xId: "700", usuario: "inventada", esDuena: true };
+    expect(await lasDos()).toEqual([cuenta, cuenta]);
+    await conectarX(arranque, CLIENTE_A, "700", false);
+    expect(await lasDos()).toEqual([{ ...cuenta, esDuena: false }, { ...cuenta, esDuena: false }]);
+    await desconectarX();
+    expect(await lasDos()).toEqual([null, null]);
   });
 });
 
