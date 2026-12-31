@@ -1,9 +1,10 @@
 /**
  * Lo que el tiempo le hace al análisis. Al vencer la publicación se corta el vínculo: quedan las etiquetas, el modelo y
- * la hora sin minutos. Pasados los días de retención quedan solo totales por día. Las dos toman el candado del cliente.
+ * la hora sin minutos. Pasados los días de retención quedan solo totales por día. Las dos toman el candado del
+ * cliente; si ya no está activo, no hacen nada.
  */
 import type { Transaccion } from "@/db/con-cliente";
-import { bloquearAnalisis } from "./candado";
+import { pedirCandado } from "./candado";
 
 export interface Corte {
   readonly ahora: Date;
@@ -24,7 +25,7 @@ export interface PasoATotales extends Corte {
  * analizar o sin revisar.
  */
 export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): Promise<number> {
-  await bloquearAnalisis(tx);
+  if (!(await pedirCandado(tx))) return 0;
   const instante = ahora.toISOString();
   const [fila] = await tx.$queryRaw<Array<{ vencidas: number }>>`
     WITH cortadas AS (
@@ -46,7 +47,7 @@ export async function vencer(tx: Transaccion, { ahora, zona, maximo }: Corte): P
 
 /** Suma y borra en una sola sentencia: un corte no pierde ni duplica. Devuelve cuántas filas pasó. */
 export async function pasarATotales(tx: Transaccion, { ahora, dias, zona, maximo }: PasoATotales): Promise<number> {
-  await bloquearAnalisis(tx);
+  if (!(await pedirCandado(tx))) return 0;
   const [fila] = await tx.$queryRaw<Array<{ pasadas: number }>>`
     WITH idas AS (
       DELETE FROM analisis_mencion WHERE id IN (SELECT id FROM analisis_mencion

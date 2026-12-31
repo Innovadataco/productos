@@ -1,0 +1,100 @@
+/**
+ * El ciclo de borrar: por cada cliente activo, en pausa o no, con permiso o sin él. No espera a X ni al modelo. Cada
+ * paso va por su cuenta: el que falla se anota y los demás siguen.
+ */
+import { anotarSinCaer } from "@/agente/ciclo";
+import { porCadaCliente } from "@/agente/por-cliente";
+import type { Reloj } from "@/agente/reloj";
+import { crearAlmacenQueEncola } from "@/analisis/almacen-que-encola";
+import { pasarATotales, vencer } from "@/analisis/barrido";
+import { encolar, quitarOlvidadas } from "@/analisis/encolar";
+import type { Transaccion } from "@/db/con-cliente";
+import type { EnTransaccion } from "@/gasto/transaccion";
+import { borrarVencido } from "@/lectura/borrar";
+import { datosDeError } from "@/lectura/registro-de-error";
+import { definicionDe } from "@/parametros/catalogo";
+import { leerParametro } from "@/parametros/leer";
+import type { Registro } from "@/registro/log";
+
+export interface DepsBorrar {
+  clientes(): Promise<readonly string[]>;
+  enCliente(cliente: string): EnTransaccion;
+  readonly reloj: Reloj;
+  readonly registro: Registro;
+  readonly entorno?: Readonly<Record<string, string | undefined>>;
+}
+
+/** Cada sentencia tiene que caber en el plazo de una transacción; lo que no alcance queda para el minuto siguiente. */
+const POR_LOTE = 500;
+const LOTES_POR_PASADA = 20;
+const AJUSTES = Object.freeze({ borradoPorLote: POR_LOTE, borradoLotesPorPasada: LOTES_POR_PASADA });
+
+interface Vuelta {
+  readonly d: DepsBorrar;
+  readonly cliente: string;
+  readonly senal: AbortSignal;
+}
+
+/** `nada` si falla. */
+async function paso<T>({ d, cliente }: Vuelta, nombre: string, nada: T, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    anotarSinCaer("falló un paso del borrado", () =>
+      d.registro.error("falló un paso del borrado", { ciclo: "borrar", cliente, paso: nombre, ...datosDeError(error) }),
+    );
+    return nada;
+  }
+}
+
+/** Una transacción por lote, hasta que uno no se llene. */
+async function porLotes(v: Vuelta, fn: (tx: Transaccion) => Promise<number>): Promise<void> {
+  for (let lote = 0; lote < LOTES_POR_PASADA && !v.senal.aborted; lote += 1) {
+    if ((await v.d.enCliente(v.cliente)(fn)) < POR_LOTE) return;
+  }
+}
+
+/** Un parámetro dañado no puede detener el borrado: se usa la omisión y se dice. */
+const parametros = (v: Vuelta) =>
+  paso(
+    v,
+    "parametros",
+    { zona: definicionDe("zona_horaria").omision, dias: definicionDe("retencion_clasificacion_dias").omision },
+    () =>
+      v.d.enCliente(v.cliente)(async (tx) => ({
+        zona: (await leerParametro(tx, "zona_horaria", v.d.entorno)).valor,
+        dias: (await leerParametro(tx, "retencion_clasificacion_dias", v.d.entorno)).valor,
+      })),
+  );
+
+async function atender(v: Vuelta): Promise<void> {
+  const { d, cliente } = v;
+  const { zona, dias } = await parametros(v);
+  const ahora = () => d.reloj.ahora();
+  await paso(v, "publicaciones", undefined, async () => {
+    const almacen = crearAlmacenQueEncola({
+      clienteId: cliente, enTransaccion: d.enCliente(cliente), ahora, zona, registro: d.registro,
+    });
+    const { quedan } = await borrarVencido(almacen, AJUSTES);
+    if (quedan) d.registro.warn("puede quedar algo vencido sin borrar", { ciclo: "borrar", cliente });
+  });
+  const lote = (fn: (tx: Transaccion) => Promise<number>) => () => porLotes(v, fn);
+  const pasada = () => ({ ahora: ahora(), maximo: POR_LOTE });
+  await paso(v, "olvidadas", undefined, lote((tx) => quitarOlvidadas(tx, pasada())));
+  await paso(v, "encolar", undefined, lote((tx) => encolar(tx, pasada())));
+  // Lo que un borrado anterior dejó sin cortar.
+  await paso(v, "vencidas", undefined, lote((tx) => vencer(tx, { ...pasada(), zona })));
+  await paso(v, "totales", undefined, lote((tx) => pasarATotales(tx, { ...pasada(), zona, dias })));
+}
+
+export function crearTareaBorrar(d: DepsBorrar): (senal: AbortSignal) => Promise<void> {
+  let vueltas = 0;
+  return async (senal) => {
+    const vuelta = vueltas++;
+    const alFallar = (cliente: string, error: unknown): void =>
+      d.registro.error("falló un cliente al borrar", { ciclo: "borrar", cliente, ...datosDeError(error) });
+    await porCadaCliente(await d.clientes(), { vuelta, aLaVez: 1, senal, alFallar }, (cliente) =>
+      atender({ d, cliente, senal }),
+    );
+  };
+}

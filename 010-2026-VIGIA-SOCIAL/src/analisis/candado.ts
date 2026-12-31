@@ -14,8 +14,3 @@ export async function pedirCandado(tx: Transaccion): Promise<boolean> {
     FROM (SELECT vs010_cliente_actual() AS cliente) AS c`;
   return fila?.activo === true;
 }
-
-/** Para quien no puede seguir sin él. */
-export async function bloquearAnalisis(tx: Transaccion): Promise<void> {
-  if (!(await pedirCandado(tx))) throw new Error("bloquearAnalisis: sin cliente activo no hay candado");
-}
