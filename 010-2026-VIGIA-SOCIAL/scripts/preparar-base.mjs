@@ -152,7 +152,7 @@ function borrarAjustes(rol) {
       FOR fila IN SELECT d.datname FROM pg_db_role_setting s
         JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase
         WHERE r.rolname = '${rol}' LOOP
-        EXECUTE format('ALTER ROLE ${rol} IN DATABASE %I RESET ALL', fila.datname);
+        EXECUTE pg_catalog.format('ALTER ROLE ${rol} IN DATABASE %I RESET ALL', fila.datname);
       END LOOP;
     END $$`,
   ];
@@ -178,7 +178,7 @@ function revocarMembresias(roles) {
   DECLARE fila record;
   BEGIN
     FOR fila IN SELECT r.rolname AS rol, m.rolname AS miembro, g.rolname AS concedio ${propias} LOOP
-      EXECUTE format('REVOKE %I FROM %I GRANTED BY %I CASCADE', fila.rol, fila.miembro, fila.concedio);
+      EXECUTE pg_catalog.format('REVOKE %I FROM %I GRANTED BY %I CASCADE', fila.rol, fila.miembro, fila.concedio);
     END LOOP;
     IF EXISTS (SELECT 1 ${propias}) THEN
       RAISE EXCEPTION 'quedan membresías en los roles de 010';
@@ -235,16 +235,18 @@ export async function prepararBase({ url, nombre, claves }) {
     ...Object.entries(plazosDeRol).map(([parametro, valor]) => `ALTER ROLE ${rol} SET ${parametro} = '${valor}'`),
   ]);
   const nombres = ROLES.map(({ rol }) => rol);
-  // De primero y desde otra base: su dueño, el migrador, puede dejarle ajustes para todos los roles (solo lectura, otro
-  // `search_path`), y la conexión de abajo nacería con ellos.
-  await comoSuperusuario(urlCon(url, { base: "postgres" }), [`ALTER DATABASE "${nombre}" RESET ALL`]);
-  await comoSuperusuario(urlCon(url), [
+  // Los roles son del servidor, así que todo esto va desde `postgres`. En la base destino manda el migrador: puede dejarle
+  // ajustes para todos los roles (solo lectura, otro `search_path`) y plantar en `public` funciones con el nombre de las
+  // del sistema, y aquí se entra como superusuario.
+  await comoSuperusuario(urlCon(url, { base: "postgres" }), [
+    `ALTER DATABASE "${nombre}" RESET ALL`,
     ...crearRoles,
     (db) => avisarMembresias(db, nombres),
     revocarMembresias(nombres),
     `ALTER DATABASE "${nombre}" OWNER TO ${ROL_MIGRADOR}`,
-    `ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`,
   ]);
+  // Lo único que hay que hacer dentro de ella: una sentencia sin funciones ni consultas.
+  await comoSuperusuario(urlCon(url), [`ALTER SCHEMA public OWNER TO ${ROL_MIGRADOR}`]);
 
   const urlMigrador = urlCon(url, { usuario: ROL_MIGRADOR, clave: claves.get(ROL_MIGRADOR) });
   correrPrisma(["migrate", "deploy"], urlMigrador);

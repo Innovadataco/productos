@@ -32,6 +32,18 @@ describe("motivoMostrable", () => {
     expect(motivoMostrable(Object.assign(new Error(CON_CLAVE), { constructor }))).toBe("error no previsto (Error)");
   });
 
+  test("tampoco lanza ni deja pasar texto con un objeto que falla al leerlo", () => {
+    const falla = () => {
+      throw new Error(CON_CLAVE);
+    };
+    const hostiles = ["constructor", "code"].map((campo) => Object.defineProperty(new Error("x"), campo, { get: falla }));
+    const propio = Object.defineProperty(new ErrorMostrable("x"), "message", { get: falla });
+    const sinTexto = Object.defineProperty(new ErrorMostrable("x"), "message", { value: Symbol("x") });
+    for (const raro of [...hostiles, propio, sinTexto, new Proxy(new Error("x"), { getPrototypeOf: falla })]) {
+      expect(motivoMostrable(raro)).toBe("error desconocido");
+    }
+  });
+
   test.each([CON_CLAVE, undefined, null, { message: CON_CLAVE }])("lo que no es un Error no se vuelca", (lanzado) => {
     expect(motivoMostrable(lanzado)).toBe("error desconocido");
   });

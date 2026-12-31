@@ -121,6 +121,32 @@ describe("preparar la base de nuevo", () => {
     }
   }, PLAZO_MS);
 
+  // El migrador es dueño de `public`: una función suya con el nombre de una del sistema y una firma más exacta ganaría.
+  test("como superusuario no corre funciones plantadas en la base destino", async () => {
+    const plantadas = ["text, name", "text, name, name, name"];
+    const migrador = conectar("MIGRADOR", 1);
+    const avisos = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const firma of plantadas) {
+        await migrador.$executeRawUnsafe(
+          `CREATE FUNCTION public.format(${firma}) RETURNS text LANGUAGE plpgsql
+           AS $$ BEGIN RAISE EXCEPTION 'función plantada, como %', session_user; END $$`,
+        );
+      }
+      await arranque.$executeRawUnsafe(`ALTER ROLE vs010_app IN DATABASE "${base}" SET statement_timeout = '0'`);
+      await arranque.$executeRawUnsafe("GRANT vs010_app TO vs010_ingreso");
+
+      await preparar();
+
+      expect(await ajustes()).toEqual(LIMPIOS);
+    } finally {
+      avisos.mockRestore();
+      for (const firma of plantadas) await arranque.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.format(${firma})`);
+      await migrador.$disconnect();
+      await quitarLoSembrado();
+    }
+  }, PLAZO_MS);
+
   test("no toca los ajustes de otra base del mismo servidor", async () => {
     const borrar = () => arranque.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${OTRA_BASE}`);
     await borrar();
