@@ -20,7 +20,7 @@ import { decidir, esperaPedida } from "./espera";
 import { resolverAjustes, type AjustesX } from "./parametros";
 import { revisarPermisos, type Permiso } from "./permisos";
 import { Secreto } from "./secreto";
-import { enviarOAuth, type AppX, type DependenciasX } from "./transporte";
+import { enviarOAuth, type AppX, type CredencialesX, type DependenciasX } from "./transporte";
 
 export interface Autorizacion {
   readonly acceso: Secreto;
@@ -40,7 +40,7 @@ type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 // Un año de sobra: un número mayor daría una fecha sin sentido.
 const VIDA_MAXIMA_S = 31_536_000;
 
-async function intentarRetiro(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function intentarRetiro(app: CredencialesX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
   const cuerpo = new URLSearchParams({ token: token.revelar() });
   for (let numero = 1; ; numero += 1) {
     const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
@@ -57,7 +57,7 @@ async function intentarRetiro(app: AppX, token: Secreto, d: DependenciasX, a: Aj
 }
 
 /** Nunca lanza: un fallo aquí no puede dejar sin intentar el otro token ni tapar el error de quien llama. */
-async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function retirarUno(app: CredencialesX, token: Secreto, d: DependenciasX, a: AjustesX): Promise<boolean> {
   try {
     return await intentarRetiro(app, token, d, a);
   } catch {
@@ -67,7 +67,7 @@ async function retirarUno(app: AppX, token: Secreto, d: DependenciasX, a: Ajuste
 
 /** La renovación va primero: es la que dura meses. Se intentan las dos aunque falle una. */
 export async function retirar(
-  app: AppX,
+  app: CredencialesX,
   tokens: Pick<Autorizacion, "acceso" | "renovacion">,
   d: DependenciasX,
   ajustes?: Partial<AjustesX>,
@@ -79,7 +79,7 @@ export async function retirar(
 }
 
 /** `true` solo si había algo que retirar y X confirmó todo. */
-async function retirarLlegados(app: AppX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
+async function retirarLlegados(app: CredencialesX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
   const hechos: boolean[] = [];
   for (const token of [t.renovacion, t.acceso]) {
     if (token) hechos.push(await retirarUno(app, token, d, a));
@@ -89,7 +89,7 @@ async function retirarLlegados(app: AppX, t: Tokens, d: DependenciasX, a: Ajuste
 
 /** Envía una sola vez y devuelve el cuerpo del 2xx. */
 async function pedirToken(
-  app: AppX,
+  app: CredencialesX,
   cuerpo: URLSearchParams,
   operacion: Operacion,
   d: DependenciasX,
@@ -162,7 +162,7 @@ export async function canjear(
 }
 
 export async function renovar(
-  app: AppX,
+  app: CredencialesX,
   previa: Autorizacion,
   d: DependenciasX,
   ajustes?: Partial<AjustesX>,

@@ -1,0 +1,56 @@
+/**
+ * El permiso de X y el verificador PKCE, cifrados con la llave del cliente y atados a su fila. La llave abierta
+ * queda dentro y lo abierto sale envuelto en `Secreto`.
+ */
+import { ErrorCifrado } from "@/cifrado/errores";
+import { abrirLlaveCliente, cifrarDato, descifrarDato, type LugarDelDato } from "@/cifrado/llave-cliente";
+import type { Sobre } from "@/cifrado/sobre";
+import type { LlaveDeCliente } from "@/lectura/cifrar-publicacion";
+import { Secreto } from "@/x/secreto";
+
+export interface TokensX {
+  readonly acceso: Secreto;
+  readonly renovacion: Secreto;
+}
+
+export interface CifradorDePermiso {
+  readonly version: number;
+  /** `filaId` es el uuid de la fila de la autorización. */
+  cifrarPermiso(filaId: string, tokens: TokensX): Sobre;
+  abrirPermiso(filaId: string, sobre: unknown): TokensX;
+  /** `filaId` es el uuid de la fila del intento. */
+  cifrarVerificador(filaId: string, verificador: Secreto): Sobre;
+  abrirVerificador(filaId: string, sobre: unknown): Secreto;
+}
+
+/** El error de `JSON.parse` repite parte del texto: no se propaga. */
+function leerTokens(texto: string): TokensX {
+  try {
+    const { a, r } = JSON.parse(texto) as { a?: unknown; r?: unknown };
+    return Object.freeze({ acceso: new Secreto(a as string), renovacion: new Secreto(r as string) });
+  } catch {
+    throw new ErrorCifrado("El permiso guardado no tiene la forma esperada.");
+  }
+}
+
+export function abrirCifradorDePermiso({ clienteId, version, sobre, llavero }: LlaveDeCliente): CifradorDePermiso {
+  const llave = abrirLlaveCliente(clienteId, version, sobre, llavero);
+  const lugar = (tabla: string, campo: string, filaId: string): LugarDelDato => ({
+    clienteId,
+    version,
+    tabla,
+    campo,
+    filaId,
+  });
+  const permiso = (filaId: string) => lugar("x_autorizacion", "permiso_sobre", filaId);
+  const intento = (filaId: string) => lugar("x_intento", "verificador_sobre", filaId);
+  return Object.freeze({
+    version,
+    cifrarPermiso: (filaId: string, { acceso, renovacion }: TokensX) =>
+      cifrarDato(JSON.stringify({ a: acceso.revelar(), r: renovacion.revelar() }), permiso(filaId), llave),
+    abrirPermiso: (filaId: string, cifrado: unknown) => leerTokens(descifrarDato(cifrado, permiso(filaId), llave)),
+    cifrarVerificador: (filaId: string, v: Secreto) => cifrarDato(v.revelar(), intento(filaId), llave),
+    abrirVerificador: (filaId: string, cifrado: unknown) =>
+      new Secreto(descifrarDato(cifrado, intento(filaId), llave)),
+  });
+}
