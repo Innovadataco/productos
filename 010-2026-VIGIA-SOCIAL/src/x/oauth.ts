@@ -41,6 +41,11 @@ type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 
 // Un año de sobra: un número mayor daría una fecha sin sentido.
 const VIDA_MAXIMA_S = 31_536_000;
+/** Escrito en JSON. Los de X son de unos cientos; con dos así, el sobre cabe en el tope de la base (0047). */
+export const LARGO_MAXIMO_TOKEN_BYTES = 4_096;
+
+const cabe = (token: Secreto): boolean =>
+  Buffer.byteLength(JSON.stringify(token.revelar())) - 2 <= LARGO_MAXIMO_TOKEN_BYTES;
 
 async function intentarRetiro(
   app: CredencialesX,
@@ -173,7 +178,8 @@ export async function canjear(
   if (!r.acceso && !r.renovacion) throw new ErrorXCanjeIncompleto(false);
   const permisos = revisarPermisos(r.scope);
   if (!permisos.valido) throw new ErrorXPermisosIndebidos(await retirarLlegados(app, r, d, a));
-  if (!r.acceso || !r.renovacion || !r.vida) {
+  // Uno que no se puede guardar no sirve: se retira como lo demás.
+  if (!r.acceso || !r.renovacion || !r.vida || !cabe(r.acceso) || !cabe(r.renovacion)) {
     throw new ErrorXCanjeIncompleto(await retirarLlegados(app, r, d, a));
   }
   return autorizacion(r.acceso, r.renovacion, desde, r.vida, permisos.permisos);
@@ -194,7 +200,7 @@ export async function renovar(
     const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
     throw new ErrorXPermisosIndebidos(await retirarLlegados(app, vivos, d, a));
   }
-  if (!r.acceso || !r.renovacion || !r.vida) {
+  if (!r.acceso || !r.renovacion || !r.vida || !cabe(r.acceso) || !cabe(r.renovacion)) {
     // Lo llegado no se puede usar: no se deja vivo. Donde X no mandó nada nuevo, la previa puede seguir sirviendo.
     const vivos = { acceso: r.acceso ?? previa.acceso, renovacion: r.renovacion ?? previa.renovacion };
     throw new ErrorXRenovacionIncompleta(await retirarLlegados(app, vivos, d, a));

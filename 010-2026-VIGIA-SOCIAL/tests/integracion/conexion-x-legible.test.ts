@@ -115,6 +115,38 @@ describe("lo que la web no puede escribir: un valor que después no se pueda lee
   });
 });
 
+/** Un objeto cuyo texto en la base mide exactamente `bytes`: `{"ct": "…"}` son 10 más el relleno. */
+const sobreDe = (bytes: number) => `jsonb_build_object('ct', repeat('x', ${bytes - 10}))`;
+
+describe("el tamaño de lo cifrado que la web puede guardar", () => {
+  test("el sobre del permiso: 16.384 bytes entran y uno más no", async () => {
+    await sembrar("canjeando");
+    expect(await como("vs010_app", canje({ permiso_sobre: sobreDe(16_384) }))).toBe("");
+    expect(await como("vs010_app", canje({ permiso_sobre: sobreDe(16_385) }))).toContain("x_autorizacion_sobre_largo");
+  });
+
+  test("el sobre del verificador: 512 bytes entran y uno más no", async () => {
+    const con = (bytes: number) => intento("now()", "now() + interval '5 minutes'").replace(SOBRE, sobreDe(bytes));
+    expect(await como("vs010_app", con(512))).toBe("");
+    expect(await como("vs010_app", con(513))).toContain("x_intento_verificador_largo");
+  });
+
+  test("los tokens más largos que se aceptan de X, ya cifrados, caben", async () => {
+    await sembrar("canjeando");
+    const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
+    const { sobre } = generarLlaveCliente(A.id, 1, llavero);
+    const cifrador = abrirCifradorDePermiso({ clienteId: A.id, version: 1, sobre, llavero });
+    // 4.096 bytes cada uno, el tope de `@/x/oauth`.
+    const largo = new Secreto("t".repeat(4_096));
+    const cifrado = cifrador.cifrarPermiso(randomUUID(), { acceso: largo, renovacion: largo });
+    const verificador = cifrador.cifrarVerificador(randomUUID(), new Secreto("v".repeat(43)));
+    expect(await como("vs010_app", canje({ permiso_sobre: `'${JSON.stringify(cifrado)}'::jsonb` }))).toBe("");
+    const alta = intento("now()", "now() + interval '5 minutes'")
+      .replace(SOBRE, `'${JSON.stringify(verificador)}'::jsonb`);
+    expect(await como("vs010_app", alta)).toBe("");
+  });
+});
+
 describe("plazos y constancias", () => {
   test.each(["canjeando", "identificando", "por_confirmar"] as const)(
     "en %s el plazo se acorta pero no se alarga",

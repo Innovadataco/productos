@@ -46,6 +46,8 @@ CREATE TABLE x_intento (
   CONSTRAINT x_intento_huellas CHECK (octet_length(state_huella) = 32 AND octet_length(sesion_huella) = 32),
   CONSTRAINT x_intento_llave_version_valida CHECK (llave_version > 0),
   CONSTRAINT x_intento_plazo CHECK (vence_en > creado_en AND EXTRACT(EPOCH FROM (vence_en - creado_en)) <= 600),
+  -- El verificador mide siempre 43 caracteres: su sobre ronda los 150 bytes.
+  CONSTRAINT x_intento_verificador_largo CHECK (octet_length(verificador_sobre::text) <= 512),
   CONSTRAINT x_intento_creado_en_legible
     CHECK (creado_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
   CONSTRAINT x_intento_vence_en_legible

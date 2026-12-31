@@ -69,6 +69,8 @@ CREATE TABLE x_autorizacion (
   -- fechas deja fuera también 'infinity' y '-infinity'.
   CONSTRAINT x_autorizacion_llave_version CHECK (llave_version > 0),
   CONSTRAINT x_autorizacion_sobre_objeto CHECK (jsonb_typeof(permiso_sobre) = 'object'),
+  -- Sin tope, un sobre de cientos de MB tumba al agente al leerlo. El mayor que arma el código ronda los 11.100.
+  CONSTRAINT x_autorizacion_sobre_largo CHECK (octet_length(permiso_sobre::text) <= 16384),
   CONSTRAINT x_autorizacion_permisos_lista CHECK (array_ndims(permisos) = 1),
   CONSTRAINT x_autorizacion_creada_en_legible
     CHECK (creada_en BETWEEN '0001-01-01 00:00:00+00' AND '9999-12-31 23:59:59+00'),
