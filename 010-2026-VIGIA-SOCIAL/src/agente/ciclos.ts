@@ -5,7 +5,7 @@
 import { crearTareaBorrar } from "@/agente/borrar";
 import { crearCiclo, type Ciclo } from "@/agente/ciclo";
 import { crearTareaClasificar } from "@/agente/clasificar";
-import { cadenciaDe, crearLectorDeCliente, encolarLeidas } from "@/agente/lector-de-cliente";
+import { cadenciaDe, crearLectorDeCliente, encolarLeidas, type LlaveGuardada } from "@/agente/lector-de-cliente";
 import { crearTareaLeer } from "@/agente/leer";
 import { crearPreparador, leerSelloCon, leerSobre, type LeerCuenta } from "@/agente/preparar-cliente";
 import type { Reloj } from "@/agente/reloj";
@@ -27,7 +27,8 @@ import type { DependenciasX } from "@/x/transporte";
 
 /** Lo que pone la conexión con X. */
 export interface PiezasDeConexion {
-  permisoDe(cliente: string): PiezaPermiso;
+  /** Con la llave que el lector ya leyó. */
+  permisoDe(cliente: string, llave: LlaveGuardada): PiezaPermiso;
   readonly cuentaConectada: LeerCuenta;
   readonly x: DependenciasX;
 }

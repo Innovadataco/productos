@@ -1,10 +1,8 @@
 /** Entrada del proceso agente (`npm run agente`). */
-import { crearAgente } from "@/agente/agente";
-import { crearCiclos } from "@/agente/ciclos";
+import { correrAgente } from "@/agente/arrancar";
 import { relojReal } from "@/agente/reloj";
 import { NIVEL_LOG_OMISION, leerEntorno } from "@/config/entorno";
-import { comprobarBaseAlArrancar } from "@/db/arranque";
-import { clientesActivos, conClienteDeAgente } from "@/db/con-cliente";
+import { comprobarBaseAlArrancar, desconectarAlSalir } from "@/db/arranque";
 import { motivoMostrable } from "@/errores";
 import { crearRegistro } from "@/registro/log";
 
@@ -13,16 +11,18 @@ async function principal(): Promise<void> {
   const registro = crearRegistro({ nivel: nivelLog });
   // Sin base, o con otro rol, el agente no arranca.
   await comprobarBaseAlArrancar("vs010_agente");
-  const ciclos = crearCiclos({
-    clientes: () => clientesActivos(),
-    enCliente: (cliente) => (fn) => conClienteDeAgente(cliente, fn),
-    reloj: relojReal,
-    registro,
-    entorno: process.env,
-    // La pone la conexión con X, que todavía no está: hasta entonces el agente solo borra.
-    conexion: null,
-  });
-  terminar(await crearAgente({ registro, proceso: process, ciclos }).iniciar());
+  const codigo = await correrAgente({ registro, proceso: process, entorno: process.env });
+  await desconectar();
+  terminar(codigo);
+}
+
+/** Una base que no contesta no puede impedir salir. */
+const PLAZO_DESCONEXION_MS = 5_000;
+
+async function desconectar(): Promise<void> {
+  const plazo = new AbortController();
+  await Promise.race([desconectarAlSalir(), relojReal.esperar(PLAZO_DESCONEXION_MS, plazo.signal)]);
+  plazo.abort();
 }
 
 /**
