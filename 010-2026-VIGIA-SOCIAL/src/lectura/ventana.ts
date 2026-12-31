@@ -4,6 +4,8 @@ import type { AjustesLectura, FilaPublicacion } from "./tipos";
 export const HORA_MS = 3_600_000;
 export const DIA_MS = 24 * HORA_MS;
 
+export const diaUtc = (fecha: Date): string => fecha.toISOString().slice(0, 10);
+
 const sumar = (fecha: Date, ms: number): Date => new Date(fecha.getTime() + ms);
 
 export const inicioDeVentana = (ahora: Date, a: AjustesLectura): Date =>

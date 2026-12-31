@@ -1,6 +1,6 @@
 /** Qué relectura de cifras propias toca ahora. Solo agrega cifras: nunca crea publicaciones. */
 import type { AjustesLectura, FechasDePropia, Relectura } from "./tipos";
-import { DIA_MS, HORA_MS } from "./ventana";
+import { DIA_MS, diaUtc, HORA_MS } from "./ventana";
 
 export interface SituacionRelectura {
   readonly ahora: Date;
@@ -40,7 +40,7 @@ function aLaHora(s: SituacionRelectura, a: AjustesLectura): Relectura | null {
 
 /** Apagada si no consta que la cuenta sea dueña: con la tarifa alta no cabe en el mes. */
 function delDia(s: SituacionRelectura, a: AjustesLectura): Relectura | null {
-  const dia = s.ahora.toISOString().slice(0, 10);
+  const dia = diaUtc(s.ahora);
   if (s.esDuenoDeLaApp !== true || a.relecturaPropiasDias === 0 || s.dia === dia) return null;
   const desdeFecha = new Date(s.ahora.getTime() - a.relecturaPropiasDias * DIA_MS);
   if (!s.propias.some((p) => p.creadaEn >= desdeFecha)) return null;

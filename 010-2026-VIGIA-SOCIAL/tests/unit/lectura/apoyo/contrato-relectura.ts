@@ -13,8 +13,8 @@ import {
   type FabricaAlmacen,
   type Montado,
 } from "./contrato-base";
+import { SIN_RELECTURA } from "./sin-relectura";
 
-const SIN_RELECTURA = { horaHasta: null, horaNoAntesDe: null, dia: null, seguidoresDia: null };
 
 export function contratoDeRelectura(fabrica: FabricaAlmacen) {
   let m: Montado;
@@ -37,11 +37,30 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     await releer({ seguidoresDia: "2030-01-03" });
     await releer({ horaNoAntesDe: INICIO });
     await releer({});
-    const todo = { horaHasta: INICIO, horaNoAntesDe: INICIO, dia: "2030-01-02", seguidoresDia: "2030-01-03" };
+    const dados = { horaHasta: INICIO, horaNoAntesDe: INICIO, dia: "2030-01-02", seguidoresDia: "2030-01-03" };
+    const todo = { ...SIN_RELECTURA, ...dados };
     expect(await m.almacen.leerRelectura()).toEqual(todo);
     // Nulo la quita; no traerla la deja.
     await releer({ horaNoAntesDe: null });
     expect(await m.almacen.leerRelectura()).toEqual({ ...todo, horaNoAntesDe: null });
+  });
+
+  test("el acierto y la racha de cada una se guardan aparte; nulo quita la racha", async () => {
+    const extras = {
+      horaDia: "2030-01-02",
+      horaAciertoEn: INICIO,
+      horaSinAciertoDesde: "2030-01-02",
+      diaAciertoEn: new Date(INICIO.getTime() + 1),
+      diaSinAciertoDesde: "2030-01-03",
+      seguidoresAciertoEn: new Date(INICIO.getTime() + 2),
+      seguidoresSinAciertoDesde: "2030-01-04",
+    };
+    await releer(extras);
+    await releer({});
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, ...extras });
+    const sinRacha = { horaSinAciertoDesde: null, diaSinAciertoDesde: null, seguidoresSinAciertoDesde: null };
+    await releer(sinRacha);
+    expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, ...extras, ...sinRacha });
   });
 
   test("todo o nada: si una cifra no entra, no queda ni la anotación ni las demás", async () => {

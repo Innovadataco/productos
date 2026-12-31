@@ -13,6 +13,7 @@ import {
   type FabricaAlmacen,
   type Montado,
 } from "./contrato-base";
+import { SIN_RELECTURA } from "./sin-relectura";
 
 const PAUSA = { pausa: { fallas: 2, hasta: INICIO, motivo: "caida" as const }, freno: { dia: "2030-01-02", sondeos: 1, proximo: INICIO } };
 
@@ -26,6 +27,7 @@ export function contratoDeBorrarLoLeido(fabrica: FabricaAlmacen) {
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1), mencionNueva(2)], cifras }));
     await m.almacen.guardarRelectura(uuid(1), { horaHasta: INICIO, horaNoAntesDe: INICIO, dia: "2030-01-02" });
     await m.almacen.guardarRelectura(uuid(1), { seguidoresDia: "2030-01-02", seguidores });
+    await m.almacen.guardarRelectura(uuid(1), { horaSinAciertoDesde: "2030-01-02", diaAciertoEn: INICIO });
     await m.almacen.estadoDeCiclo(uuid(1)).guardar(PAUSA);
   });
 
@@ -34,12 +36,7 @@ export function contratoDeBorrarLoLeido(fabrica: FabricaAlmacen) {
     const v = await m.volcar();
     expect([v.filas, v.terceros, v.cifras, v.seguidores]).toEqual([[], [], [], []]);
     expect(await m.almacen.leerEstado("propias")).toEqual(estadoInicial("propias"));
-    expect(await m.almacen.leerRelectura()).toEqual({
-      horaHasta: null,
-      horaNoAntesDe: null,
-      dia: null,
-      seguidoresDia: null,
-    });
+    expect(await m.almacen.leerRelectura()).toEqual(SIN_RELECTURA);
     expect(await m.almacen.propiasDesde(INICIO)).toEqual([]);
   });
 

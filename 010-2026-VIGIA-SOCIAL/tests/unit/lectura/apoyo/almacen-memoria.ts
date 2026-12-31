@@ -15,6 +15,7 @@ import type { RepositorioEstado } from "@/gasto/ciclo";
 import type { EstadoCiclo } from "@/gasto/freno";
 import type { EstadoFuente, Fuente, RegistroTerceros } from "@/lectura/tipos";
 import type { AlmacenDePrueba } from "./contrato-almacen";
+import { SIN_RELECTURA } from "./sin-relectura";
 
 interface Datos {
   readonly filas: readonly FilaCifrada[];
@@ -35,7 +36,7 @@ const VACIO: Datos = {
   cifras: [],
   huellas: new Map(),
   estados: new Map(),
-  relectura: { horaHasta: null, horaNoAntesDe: null, dia: null, seguidoresDia: null },
+  relectura: SIN_RELECTURA,
   seguidores: [],
   leidas: new Map(),
 };
