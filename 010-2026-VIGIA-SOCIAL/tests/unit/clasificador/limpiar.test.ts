@@ -564,6 +564,47 @@ describe("la cuenta escrita distinto de la literal exige 8 letras", () => {
   });
 });
 
+describe("los adornos de un alias no exigen que estén en el texto", () => {
+  test.each(["🇨🇴", "❤️", "✅", "👨🏽‍⚖️", "®", "™", "|", "ℹ️", "⭐"])("alias «Juan Pérez %s»", (adorno) => {
+    for (const nombre of [`Juan Pérez ${adorno}`, `${adorno} Juan Pérez`, `Juan Pérez${adorno}`]) {
+      const persona: Persona = { alias: [nombre], cuentas: [] };
+      expect(limpiar("Juan Pérez es un ladrón", persona)).toMatchObject({
+        texto: "[persona] es un ladrón",
+        mencionaALaPersona: true,
+      });
+    }
+  });
+
+  test("un título abreviado sí se exige: el nombre sin título es otro alias", () => {
+    expect(limpiar("Juan Pérez miente", { alias: ["Dr. Juan Pérez"], cuentas: [] }).mencionaALaPersona).toBe(false);
+  });
+});
+
+describe("dos o más mayúsculas seguidas de minúscula cierran el nombre", () => {
+  const MARIA: Persona = { alias: ["María"], cuentas: [] };
+
+  test.each([
+    ["#MARÍAfuera", "[persona]"],
+    ["#MARIAcorrupta", "[persona]"],
+    ["#YoConMARÍAya", "[persona]"],
+    ["MARÍAfuera", "[persona]fuera"],
+  ])("%s", (texto, esperado) => {
+    expect(limpiar(texto, MARIA)).toMatchObject({ texto: esperado, mencionaALaPersona: true });
+  });
+
+  test("en un enlace cuenta como mención", () => {
+    expect(limpiar("x.com/MARÍAfuera", MARIA)).toMatchObject({ texto: "[enlace]", mencionaALaPersona: true });
+  });
+
+  // Con una sola mayúscula no hay borde, y el tramo de mayúsculas solo cierra: no abre un nombre.
+  test.each(["#Primaria", "#PRIMARIA", "#PRIMARIAmente", "#FUERAMARÍA", "Mariano", "MariAna", "#YOmaría"])(
+    "no toca %s",
+    (texto) => {
+      expect(limpiar(texto, MARIA).texto).toBe(texto);
+    },
+  );
+});
+
 describe("lo que no se toca", () => {
   test("emojis, hashtags, tildes y signos quedan igual", () => {
     const texto = "¡Qué «maravilla»! 👨‍👩‍👧 🇨🇴 👍🏽 #Puntualidad ¿sí? ñandú… $3.500 <b>&amp;</b> 100%";

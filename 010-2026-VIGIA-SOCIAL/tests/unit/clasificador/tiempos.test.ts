@@ -68,3 +68,40 @@ describe("textos adversos, signo por signo, con 20 alias y 20 cuentas", () => {
     expect(Number(ultima.slice(5))).toBeLessThan(3_000);
   });
 });
+
+/** Reintentar a mitad de un par sustituto hace que el motor vuelva al mismo sitio sin fin. */
+const UNO = `
+  const { limpiarTexto } = await import("./src/clasificador/limpiar.ts");
+  const { persona, texto } = JSON.parse(process.env.CASO);
+  console.log(JSON.stringify(limpiarTexto(texto, persona).texto));
+`;
+
+function limpiarAparte(persona: object, texto: string): Promise<{ codigo: number | null; salida: string }> {
+  return new Promise((listo) => {
+    const hijo = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", UNO], {
+      cwd: RAIZ,
+      env: { NODE_ENV: "test", PATH: process.env.PATH, CASO: JSON.stringify({ persona, texto }) },
+      timeout: 15_000,
+      killSignal: "SIGKILL",
+    });
+    let salida = "";
+    hijo.stdout.on("data", (t) => (salida += t));
+    hijo.stderr.resume();
+    hijo.on("close", (codigo) => listo({ codigo, salida: salida.trim() }));
+  });
+}
+
+const alias = (nombre: string) => ({ alias: [nombre], cuentas: [] });
+const cuenta = (nombre: string) => ({ alias: [], cuentas: [nombre] });
+
+describe("rechazar una coincidencia que empieza fuera del plano básico termina", () => {
+  test.concurrent.each([
+    [alias("🇨🇴 Juan"), "🇨🇴 Juanito", "🇨🇴 Juanito"],
+    [alias("𠮷野"), "𠮷野a y 𠮷野", "𠮷野a y [persona]"],
+    [cuenta("🇨🇴juancho"), "x🇨🇴juancho y 🇨🇴juancho", "x🇨🇴juancho y [persona]"],
+    [cuenta("🔥_🔥_🔥"), ".🔥.🔥", ".🔥.🔥"],
+    [cuenta("🔥_🔥_🔥"), "a🔥.🔥.🔥", "a🔥.🔥.🔥"],
+  ])("%j en %j", { timeout: 20_000 }, async (persona, texto, esperado) => {
+    expect(await limpiarAparte(persona, texto)).toEqual({ codigo: 0, salida: JSON.stringify(esperado) });
+  });
+});

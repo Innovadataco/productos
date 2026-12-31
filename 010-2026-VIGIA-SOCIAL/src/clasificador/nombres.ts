@@ -3,8 +3,10 @@
  * y sin invisibles; la ñ se conserva) y se reemplaza sobre el texto original.
  *
  * Límites que no se resuelven: letras parecidas de otro alfabeto, apodos que no estén en los alias, nombres de terceros
- * escritos en claro, y un alias que además es palabra corriente («Luz»), que se tapa siempre. Un alias de una palabra, o
- * la cuenta, con menos de 8 letras no se reconoce pegado en minúsculas a otra cosa («#fueramaría»).
+ * escritos en claro, y un alias que además es palabra corriente («Luz»), que se tapa siempre.
+ *
+ * Con menos de 8 letras, un nombre de una palabra se escapa si va pegado sin cambio de caja, todo en minúsculas o todo en
+ * mayúsculas («#fueramaría», «#FUERAMARÍA»), y una cuenta solo se reconoce escrita tal cual («mm26» por «mm_26» pasa).
  */
 
 export interface Persona {
@@ -25,8 +27,10 @@ const APOSTROFOS = /['’‘ʼ´`′＇]/g;
 /** Con esto se parte un alias (ya plegado: todo apóstrofo es «'» y todo guion «-»). */
 const SEPARADORES = /[\s._'\-/+·•|*]+/;
 /** Lo que puede ir entre dos palabras de un alias: los separadores y, además, comillas, paréntesis y emojis. */
-const SEPARADOR = "[\\s._'\\-/+·•|*\"“”«»()\\p{Extended_Pictographic}\\p{Emoji_Modifier}]";
+const SEPARADOR = "[\\s._'\\-/+·•|*\"“”«»()\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{Regional_Indicator}]";
 const ENTRE_PALABRAS = `${SEPARADOR}*`;
+/** Banderas, emojis y «®» o «™» adornan un alias: el texto no tiene por qué traerlos. */
+const ADORNOS = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]/gu;
 const SOLO_SEPARADORES = new RegExp(`^${SEPARADOR}*$`, "u");
 const CODIFICADO = /(?:%[0-9a-f]{2})+/gi;
 
@@ -61,7 +65,8 @@ const escapar = (s: string) => s.replace(/[\^$\\.*+?()[\]{}|/]/g, "\\$&");
 
 function claveDeAlias(alias: string): Clave[] {
   // Una palabra hecha solo de signos dejaría dos tramos opcionales pegados: el tiempo se dispararía.
-  const palabras = plegar(alias)
+  // Antes de plegar, que convierte «™» en las letras «tm».
+  const palabras = plegar(alias.replace(ADORNOS, " "))
     .split(SEPARADORES)
     .filter((palabra) => !SOLO_SEPARADORES.test(palabra));
   if (palabras.length === 0) return [];
@@ -131,6 +136,12 @@ function esBorde(p: Proyeccion, k: number): boolean {
   return /^\p{Ll}/u.test(antes) || (/^\p{Lu}/u.test(antes) && /^\p{Ll}/u.test(letraEn(p, k + 1)));
 }
 
+/** El nombre en mayúsculas seguido de minúsculas («MARÍAfuera»). Solo cierra: «YOmaría» no abre un nombre. */
+function cierraMayusculas(p: Proyeccion, k: number): boolean {
+  const mayuscula = (i: number) => /^\p{Lu}/u.test(letraEn(p, i));
+  return mayuscula(k - 2) && mayuscula(k - 1) && /^\p{Ll}/u.test(letraEn(p, k));
+}
+
 type Tramo = readonly [inicio: number, fin: number];
 
 /** La cuenta, con sus «_» de adorno. Se miran aquí y no en el patrón, que con muchos «_» sería cuadrático. */
@@ -152,14 +163,16 @@ function apariciones(p: Proyeccion, clave: Clave): Tramo[] {
   const halladas: Tramo[] = [];
   for (let m = expresion.exec(p.plano); m; m = expresion.exec(p.plano)) {
     const tramo: Tramo = [m.index, m.index + m[0].length];
-    const conBordes = () => (esBorde(p, tramo[0]) && esBorde(p, tramo[1]) ? tramo : null);
+    const cierra = () => esBorde(p, tramo[1]) || cierraMayusculas(p, tramo[1]);
+    const conBordes = () => (esBorde(p, tramo[0]) && cierra() ? tramo : null);
     const hallado = esCuenta
       ? tramoDeCuenta(p.plano, tramo)
       : valePegada && m[0] === junta
         ? tramo
         : conBordes();
     if (hallado && escritaComoEs(p, hallado, clave)) halladas.push(hallado);
-    else expresion.lastIndex = m.index + 1;
+    // Un punto de código entero: a mitad de un par sustituto el motor retrocede y repite la coincidencia sin fin.
+    else expresion.lastIndex = m.index + ((p.plano.codePointAt(m.index) ?? 0) > 0xffff ? 2 : 1);
   }
   return halladas;
 }
