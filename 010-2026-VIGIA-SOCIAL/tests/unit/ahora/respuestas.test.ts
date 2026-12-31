@@ -82,6 +82,10 @@ describe("respuesta por tema", () => {
     );
   });
 
+  test("si algo llegó sin texto, no promete analizarlo", () => {
+    expect(texto(TEMA, { hoy: conteos(10, { analizadas: 0, sinAnalizar: 1 }) })).toBe("De hoy no he podido analizar ninguna mención.");
+  });
+
   test("sin estar al día, va fechada con la última lectura", () => {
     expect(texto(TEMA, agua(3), enPausa(hora("11:05")))).toBe(
       "Hasta las 11:05 iban 3 menciones en contra por el corte de agua, de 3 cuentas distintas.",
@@ -93,6 +97,8 @@ describe("respuesta por tema", () => {
 
   test.each([
     [{ sinAnalizar: 3 }, "Hasta las 11:05 no había analizado ninguna mención de hoy."],
+    [{ sinAnalizar: 1 }, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
+    [{ sinAnalizar: 1, porRevisar: 1 }, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
     [{ porRevisar: 3 }, "Hasta las 11:05, las menciones de hoy esperaban revisión de una persona."],
     [{}, "Hasta las 11:05 no había podido analizar ninguna mención de hoy."],
   ])("sin estar al día y sin nada analizado (%o), también va fechada", (cambios, esperada) => {
@@ -116,6 +122,9 @@ describe("hora pico", () => {
     );
     expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 21 }) })).toBe(
       "Entre las 9:00 y las 10:00: 21 menciones, todavía sin analizar.",
+    );
+    expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 1 }) })).toBe(
+      "Entre las 9:00 y las 10:00: 21 menciones, ninguna analizada.",
     );
     expect(texto("hora-pico", { tramos: tramos(21, { analizadas: 0, sinAnalizar: 1, porRevisar: 20 }) })).toBe(
       "Entre las 9:00 y las 10:00: 21 menciones, todavía sin analizar o por revisar.",
@@ -265,6 +274,20 @@ describe("la respuesta entera", () => {
 test("el tema sin artículo se cita también en la respuesta", () => {
   const temas = [{ nombre: "parques", enContra: 0, enContraGravedadAlta: 0, autores: 0 }, { nombre: PUENTE, enContra: 0, enContraGravedadAlta: 0, autores: 0 }];
   expect(texto("tema:parques", { temas })).toBe("Hoy no hay menciones en contra por el tema «parques».");
+});
+
+test("con la última terminada ayer y parte de hoy ya guardada, contesta con lo de hoy y dice que es una parte", () => {
+  const temas = [{ nombre: AGUA, enContra: 4, enContraGravedadAlta: 0, autores: 3 }];
+  const hoy = conteos(4, { enContra: 4 });
+  expect(texto(TEMA, { ahora: hora("0:20"), hoy, temas }, enPausa(hora("23:55", 14)))).toBe(
+    "Hasta las 23:55 de ayer llega la última lectura terminada; de hoy tengo solo una parte. Hoy van 4 menciones en contra por el corte de agua, de 3 cuentas distintas.",
+  );
+});
+
+test("si pudo perderse alguna, no niega en seco", () => {
+  const temas = [{ nombre: AGUA, enContra: 0, enContraGravedadAlta: 0, autores: null }];
+  expect(texto(TEMA, { temas, hoy: conteos(3) })).toBe("Hoy no hay menciones en contra por el corte de agua entre las 3 que ya analicé.");
+  expect(texto(TEMA, { temas })).toBe("Hoy no me consta ninguna mención.");
 });
 
 test.each([TEMA, "hora-pico"])("«%s» con la última lectura de ayer no habla de cifras de ayer", (opcionId) => {

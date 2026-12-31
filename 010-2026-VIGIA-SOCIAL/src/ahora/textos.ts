@@ -34,16 +34,25 @@ export function temaDominante(temas: readonly AutoresPorTema[], enContra: number
 export const PRIMERA_LECTURA = "Todavía no he terminado la primera lectura.";
 export const SIN_LEER = "Todavía no he podido leer.";
 export const HOY_SIN_MENCIONES = "Hoy no ha llegado ninguna mención.";
-/** Tras «Hasta las 23:50 de ayer». */
+/** Las dos, tras «Hasta las 23:50 de ayer». */
+export const nadaDeHoyPero = (deAnoche: string): string => `${deAnoche}; de hoy no tengo ninguna.`;
 export const NADA_DE_HOY = "alcancé a leer; de hoy no tengo ninguna mención.";
+/** Hay de hoy, pero de una lectura que no ha terminado. */
+export const DE_HOY_UNA_PARTE = "llega la última lectura terminada; de hoy tengo solo una parte";
+/** Cero guardadas, y pudo perderse alguna: no se afirma que no llegó. */
+export const HOY_NO_CONSTA = "Hoy no me consta ninguna mención.";
 export const EN_REVISION = "en espera de revisión de una persona";
 
 export const SIN_ANALIZAR_O_REVISAR = "sin analizar o por revisar";
 
+/** Algo no se va a analizar nunca: llegó sin texto o se venció. */
+export const hayPerdidas = (c: Conteos): boolean => c.analizadas + c.sinAnalizar + c.porRevisar < c.menciones;
+
 /** Por qué no hay nada analizado, sin prometer un análisis que no va a llegar. */
 export function sinAnalisis(c: Conteos): string {
+  if (hayPerdidas(c)) return "ninguna analizada";
   if (c.sinAnalizar > 0) return `todavía ${c.porRevisar > 0 ? SIN_ANALIZAR_O_REVISAR : "sin analizar"}`;
-  return todoPorRevisar(c) ? EN_REVISION : "ninguna analizada";
+  return EN_REVISION;
 }
 
 /** Hay algo recibido que no se sabe si es en contra: pendiente, por revisar, sin texto o vencido. */

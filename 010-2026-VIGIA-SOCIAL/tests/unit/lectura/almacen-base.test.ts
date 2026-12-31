@@ -92,7 +92,8 @@ describe("escribir el recorrido", () => {
 
 const FUENTE = {
   marca: "41", marca_en: INICIO, por_pagina: null, desde_id: null, desde_fecha: null, cursor: null, candidata: null,
-  recibidas: null, iniciado_en: null, vueltas: 1, descartadas: 2, apartadas: 3, posible_hueco: true, historia_parcial: false,
+  recibidas: null, iniciado_en: null, vueltas: 1, descartadas: 2, apartadas: 3, posible_hueco: true, dudoso_hasta: INICIO,
+  historia_parcial: false,
 };
 
 describe("leer lo guardado", () => {
@@ -106,7 +107,7 @@ describe("leer lo guardado", () => {
     let fila: Record<string, unknown> = FUENTE;
     const m = montar(() => [fila]);
     const base = { fuente: "propias", marca: "41", marcaEn: INICIO, vueltas: 1, descartadas: 2, apartadas: 3, posibleHueco: true,
-      historiaParcial: false };
+      dudosoHasta: INICIO, historiaParcial: false };
     expect(await m.almacen.leerEstado("propias")).toEqual({ ...base, recorrido: null });
     const comun = { porPagina: 5, cursor: null, candidata: "43", recibidas: 7, iniciadoEn: INICIO };
     fila = { ...FUENTE, por_pagina: 5, candidata: "43", recibidas: 7, iniciado_en: INICIO, desde_id: "9" };

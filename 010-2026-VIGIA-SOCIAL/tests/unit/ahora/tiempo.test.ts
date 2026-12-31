@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { etiquetaDe, hastaLas, medianocheDe, momentoDe, tramosDeHoy } from "@/ahora/tiempo";
+import { etiquetaDe, hastaLas, inicioDeHora, medianocheDe, momentoDe, tramosDeHoy } from "@/ahora/tiempo";
 import { hora, ZONA } from "./apoyo";
 
 const iso = (s: string) => new Date(s);
@@ -73,4 +73,9 @@ describe("el día del cliente", () => {
 
 test("a la hora en punto, la hora que empieza ya tiene su tramo", () => {
   expect(tramosDeHoy(new Date("2027-01-15T10:00:00-05:00"), "America/Bogota")).toHaveLength(11);
+});
+
+test("el inicio de la hora es el del reloj del cliente, también donde la zona va corrida media hora", () => {
+  expect(inicioDeHora(new Date("2027-01-15T14:10:09.123Z"), "America/Bogota")).toEqual(new Date("2027-01-15T14:00:00Z"));
+  expect(inicioDeHora(new Date("2027-01-15T14:10:09.123Z"), "Asia/Kolkata")).toEqual(new Date("2027-01-15T13:30:00Z"));
 });

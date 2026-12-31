@@ -1,0 +1,463 @@
+/** Lo que lee «Ahora» contra la base real, con el rol de la web. Los conteos se comparan con la versión lenta y obvia. */
+import type { PrismaClient } from "@prisma/client";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { cargar, type OpcionesAhora } from "@/ahora/cargar";
+import { leerAhora } from "@/ahora/leer-ahora";
+import { responderSugerida } from "@/ahora/responder";
+import type { Resumen } from "@/ahora/resumen";
+import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
+import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { AGUA, PUENTE } from "../unit/ahora/apoyo";
+import { resumenDe, type Mencion } from "../unit/ahora/apoyo-menciones";
+import { AHORA, conectarX, dejarListo, ENTORNO, hace, ponerFuente, ponerJson, sembrarCortada, sembrarMencion } from "./apoyo/ahora";
+import { conectar } from "./apoyo/conexiones";
+import { CLIENTE_A, CLIENTE_B, sembrarClientes, USUARIO } from "./apoyo/gasto";
+import { vaciarBase } from "./apoyo/limpieza";
+
+let arranque: PrismaClient;
+let app: PrismaClient;
+let agente: PrismaClient;
+
+beforeAll(() => {
+  arranque = conectar("ARRANQUE");
+  app = conectar("APP", 1);
+  agente = conectar("AGENTE", 1);
+});
+beforeEach(async () => {
+  await sembrarClientes(arranque);
+  await dejarListo(arranque, CLIENTE_A);
+});
+afterAll(async () => {
+  if (arranque) await vaciarBase(arranque);
+  await Promise.all([arranque?.$disconnect(), app?.$disconnect(), agente?.$disconnect()]);
+});
+
+const OPCIONES: OpcionesAhora = { ahora: AHORA, entorno: ENTORNO };
+const comoWeb = <T>(fn: (tx: Transaccion) => Promise<T>, cliente = CLIENTE_A) => conCliente(cliente, USUARIO, fn, app);
+const cargado = (o: Partial<OpcionesAhora> = {}, cliente = CLIENTE_A) =>
+  comoWeb((tx) => cargar(tx, { ...OPCIONES, ...o }), cliente);
+const mencion = (minutos: number, cambios: Partial<Mencion> = {}): Mencion => ({
+  en: hace(minutos), autor: "1", estado: "clasificada", enContra: true, tema: AGUA, alta: false, ...cambios,
+});
+const sembrar = async (menciones: readonly (Mencion & { sinCola?: boolean })[], cliente = CLIENTE_A) => {
+  for (const m of menciones) await sembrarMencion(arranque, cliente, m);
+};
+const desconectarX = () => arranque.$executeRaw`DELETE FROM x_autorizacion`;
+const quitarFuente = () => arranque.$executeRaw`DELETE FROM lectura_fuente`;
+
+/** Mulberry32. */
+function azar(semilla: number): () => number {
+  let a = semilla;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function inventar(semilla: number, cuantas: number): (Mencion & { sinCola: boolean })[] {
+  const al = azar(semilla);
+  const estados = ["clasificada", "clasificada", "clasificada", "pendiente", "por_revisar", "sin_texto"] as const;
+  return Array.from({ length: cuantas }, (_, i) => {
+    const estado = estados[Math.floor(al() * estados.length)]!;
+    return {
+      // Un milisegundo distinto para cada una: sin empates de hora.
+      en: new Date(hace(Math.floor(al() ** 2 * 26 * 60)).getTime() - i),
+      autor: String(100 + Math.floor(al() * 20)),
+      estado,
+      enContra: al() < 0.5,
+      tema: al() < 0.6 ? AGUA : PUENTE,
+      alta: al() < 0.1,
+      sinCola: estado === "pendiente" && al() < 0.5,
+    };
+  });
+}
+
+/** La versión lenta pone los temas en cero; la base no los trae. */
+const comparable = (r: Resumen): Resumen => ({
+  ...r,
+  ventana: {
+    ...r.ventana,
+    temas: r.ventana.temas.filter((t) => t.autores > 0).toSorted((a, b) => a.nombre.localeCompare(b.nombre)),
+  },
+});
+const soloDelContrato = (r: Resumen): Resumen => {
+  const { autoresEnContraOPendientes } = r.anterior;
+  const { menciones, analizadas, enContra, sinAnalizar, porRevisar } = r.hoy;
+  return { ...r, anterior: { autoresEnContraOPendientes }, hoy: { menciones, analizadas, enContra, sinAnalizar, porRevisar } };
+};
+
+describe("los conteos", () => {
+  test.each([
+    [1, 0], [2, 1], [3, 25], [4, 60], [5, 60], [6, 120],
+  ])("con la semilla %i y %i menciones, son los de la versión lenta", async (semilla, cuantas) => {
+    const menciones = inventar(semilla, cuantas);
+    await sembrar(menciones);
+    await sembrar(inventar(semilla + 100, 20), CLIENTE_B);
+    const { resumen } = await cargado();
+    expect(comparable(resumen)).toEqual(comparable(soloDelContrato(resumenDe(menciones, AHORA))));
+  });
+
+  test("los bordes: la que cumple justo una hora ya no está en la ventana, y la de la medianoche es de hoy", async () => {
+    const medianoche = new Date("2030-01-15T05:00:00.000Z");
+    const menciones = [
+      mencion(60), mencion(0, { autor: "2" }), mencion(120, { autor: "3" }),
+      { ...mencion(0, { autor: "4" }), en: medianoche },
+      { ...mencion(0, { autor: "5" }), en: new Date(medianoche.getTime() - 1) },
+      { ...mencion(0, { autor: "6" }), en: new Date(hace(60).getTime() + 1) },
+    ];
+    await sembrar(menciones);
+    const { resumen } = await cargado();
+    expect(resumen.ventana.menciones).toBe(2);
+    expect(resumen.hoy.menciones).toBe(5);
+    expect(comparable(resumen)).toEqual(comparable(soloDelContrato(resumenDe(menciones, AHORA))));
+  });
+
+  test("lo propio y lo de otro cliente no cuentan", async () => {
+    await sembrar([mencion(5)], CLIENTE_B);
+    await arranque.$executeRaw`
+      INSERT INTO publicacion (id, cliente_id, x_id, origen, tipo, creada_en, texto_sobre, llave_version)
+      VALUES (gen_random_uuid(), ${CLIENTE_A}::text::uuid, '999', 'propia', 'original',
+        ${hace(3).toISOString()}::text::timestamptz, '{}'::jsonb, 1)`;
+    const { resumen } = await cargado();
+    expect([resumen.hoy.menciones, resumen.pendientes.sinAnalizar]).toEqual([0, 0]);
+  });
+
+  test("un tema que ya no está en la lista cuenta como «otro», sin contar dos veces la cuenta", async () => {
+    await sembrar([mencion(5, { tema: "los parques", alta: true }), mencion(6, { tema: "las vías" })]);
+    const { resumen } = await cargado();
+    expect(resumen.ventana.temas).toEqual([{ nombre: "otro", autores: 1 }]);
+    expect(resumen.gravedadAlta.recientes).toEqual([{ en: hace(5), tema: null }]);
+    expect(resumen.temas.map((t) => t.enContra)).toEqual([0, 0]);
+  });
+});
+
+describe("lo que ya no se puede saber", () => {
+  test("sin la publicación no se sabe de qué cuenta era: ni unión, ni cuentas por tema", async () => {
+    await sembrar([mencion(5), mencion(7, { autor: "2" })]);
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T20:00:00Z"), { gravedad: "alta" });
+    const { resumen } = await cargado();
+    expect(resumen.ventana).toMatchObject({ menciones: 3, enContra: 3, autoresEnContra: 2, autoresEnContraOPendientes: null });
+    expect(resumen.temas[0]).toMatchObject({ enContra: 3, autores: null });
+    expect(resumen.gravedadAlta).toEqual({ total: 1, deAyer: 0, recientes: [] });
+  });
+
+  test("si las graves más nuevas perdieron la hora, no se da por «última» una anterior", async () => {
+    await sembrar([90, 91, 92].map((m) => mencion(m, { alta: true })));
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T20:00:00Z"), { gravedad: "alta" });
+    const { total, recientes } = (await cargado()).resumen.gravedadAlta;
+    expect([total, recientes.map((x) => x.en)]).toEqual([4, [hace(90), hace(91)]]);
+  });
+
+  test("la cortada en la hora en que empieza la ventana podría ser de ella", async () => {
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T19:00:00Z"));
+    const { resumen } = await cargado();
+    expect(resumen.ventana).toMatchObject({ menciones: 0, autoresEnContraOPendientes: null });
+  });
+
+  test("una cortada que no era crítica no impide saberlo", async () => {
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T20:00:00Z"), { postura: "a_favor" });
+    expect((await cargado()).resumen.ventana.autoresEnContraOPendientes).toBe(0);
+  });
+
+  test("si el texto se conserva menos que el periodo, tampoco", async () => {
+    await ponerJson(arranque, CLIENTE_A, "retencion_texto_horas", 1);
+    const { resumen } = await cargado();
+    expect(resumen.ventana.autoresEnContraOPendientes).toBeNull();
+    expect(resumen.temas[0]!.autores).toBeNull();
+    expect(resumen.tramos.at(-1)!.autoresEnContraOPendientes).toBe(0);
+  });
+
+  test.each([
+    ["terminó dentro de la ventana", 59, 0],
+    ["terminó justo al empezar la ventana", 60, 0],
+    ["es más vieja que la ventana", 61, null],
+  ])("la hora anterior solo está cubierta si la última lectura %s", async (_caso, minutos, esperado) => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(minutos));
+    expect((await cargado()).resumen.anterior.autoresEnContraOPendientes).toBe(esperado);
+  });
+
+  test("con un posible hueco y muchas menciones, ni la ventana ni la anterior se dan por completas", async () => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(1), true);
+    const varias = async (n: number, minutos: number) => {
+      await arranque.$executeRaw`
+        INSERT INTO publicacion (id, cliente_id, x_id, origen, autor_x_id, tipo, creada_en, leida_en, vence_en, texto_sobre, llave_version)
+        SELECT gen_random_uuid(), ${CLIENTE_A}::text::uuid, (500000 + ${minutos}::int * 1000 + n)::text, 'mencion', '1', 'original',
+          ${hace(minutos).toISOString()}::text::timestamptz, ${hace(minutos).toISOString()}::text::timestamptz,
+          ${hace(minutos).toISOString()}::text::timestamptz + interval '72 hours', '{}'::jsonb, 1
+        FROM generate_series(1, ${n}::int) n`;
+    };
+    const uniones = async () => {
+      const { ventana, anterior } = (await cargado()).resumen;
+      return [ventana.autoresEnContraOPendientes, anterior.autoresEnContraOPendientes];
+    };
+    await varias(399, 5);
+    expect(await uniones()).toEqual([1, 0]);
+    await varias(1, 90);
+    expect(await uniones()).toEqual([1, null]);
+    await varias(1, 6);
+    expect(await uniones()).toEqual([null, null]);
+    // Lo que no se entregó es más viejo que esas 400: las horas de antes tampoco son «calma», aunque tengan pocas o ninguna.
+    const { tramos, temas } = (await cargado()).resumen;
+    expect(new Set(tramos.map((t) => t.autoresEnContraOPendientes))).toEqual(new Set([null]));
+    expect(temas.map((t) => t.autores)).toEqual([null, null]);
+  });
+
+  test("con un posible hueco, la hora con menos de 400 menciones desde que empezó sí se da por completa", async () => {
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(1), true);
+    await sembrar([mencion(5), mencion(90)]);
+    const { tramos, temas } = (await cargado()).resumen;
+    expect(tramos.every((t) => t.autoresEnContraOPendientes !== null)).toBe(true);
+    expect(temas[0]!.autores).toBe(1);
+  });
+
+  test("tras saltarse una página, nada que empiece antes de ese momento se da por completo: ni calma ni «ninguna»", async () => {
+    const saltada = async (minutos: number) => {
+      await quitarFuente();
+      await ponerFuente(arranque, CLIENTE_A, hace(1), true, hace(minutos));
+      const { ventana, anterior, temas, tramos } = (await cargado()).resumen;
+      return [ventana, anterior, tramos.at(-1)!, tramos[0]].map((c) => c.autoresEnContraOPendientes).concat(temas[0]!.autores);
+    };
+    expect(await saltada(2)).toEqual([null, null, null, null, null]);
+    const carga = await comoWeb((tx) => leerAhora(tx, OPCIONES));
+    expect(carga).toMatchObject({ datos: { mensaje: { nivel: null, texto: "Hoy no me consta ninguna mención." } } });
+    // La ventana de ahora ya empezó después; la anterior y el día, no.
+    expect(await saltada(61)).toEqual([0, null, 0, null, null]);
+    expect(await saltada(121)).toEqual([0, 0, 0, null, null]);
+  });
+});
+
+describe("si está configurado", () => {
+  const configurado = async (o: Partial<OpcionesAhora> = {}) => (await cargado(o)).resumen.configurado;
+
+  test("con temas y con los nombres de la cuenta conectada", async () => {
+    expect(await configurado()).toBe(true);
+    await conectarX(arranque, CLIENTE_A, "701");
+    expect(await configurado()).toBe(false);
+    await desconectarX();
+    expect(await configurado()).toBe(true);
+  });
+
+  test("sin los nombres, o sin temas, no", async () => {
+    await arranque.$executeRaw`DELETE FROM persona_vigilada`;
+    expect(await configurado()).toBe(false);
+    expect((await cargado({}, CLIENTE_B)).resumen.configurado).toBe(false);
+  });
+});
+
+describe("la cuenta de X conectada", () => {
+  test("la ven igual la web y el agente, con la tarifa de la dueña solo si consta para esa cuenta", async () => {
+    const lasDos = async () => [await comoWeb(cuentaConectada), await conClienteDeAgente(CLIENTE_A, cuentaConectada, agente)];
+    const cuenta = { xId: "700", usuario: "inventada", esDuena: true };
+    expect(await lasDos()).toEqual([cuenta, cuenta]);
+    await conectarX(arranque, CLIENTE_A, "700", false);
+    expect(await lasDos()).toEqual([{ ...cuenta, esDuena: false }, { ...cuenta, esDuena: false }]);
+    await desconectarX();
+    expect(await lasDos()).toEqual([null, null]);
+  });
+});
+
+describe("lo pendiente", () => {
+  const pendientes = async () => (await cargado()).pendientes;
+  const PENDIENTE = { estado: "pendiente" as const, enContra: false };
+
+  test("sin nada pendiente", async () => {
+    expect(await pendientes()).toEqual({ sinAnalizar: null, porRevisar: 0, vencidas: 0 });
+  });
+
+  test("lo que no ha entrado a la cola cuenta, y la más vieja puede ser de otro día", async () => {
+    await sembrar([mencion(5, PENDIENTE), { ...mencion(48 * 60, PENDIENTE), sinCola: true }, mencion(9, { estado: "por_revisar" })]);
+    expect(await pendientes()).toEqual({
+      sinAnalizar: { cantidad: 2, desde: { iso: hace(48 * 60).toISOString(), etiqueta: "13 de enero, 15:21" }, motivo: "en_cola" },
+      porRevisar: 1,
+      vencidas: 0,
+    });
+  });
+
+  test("sin configurar, ese es el motivo", async () => {
+    await arranque.$executeRaw`DELETE FROM persona_vigilada`;
+    await sembrarMencion(arranque, CLIENTE_A, mencion(5, PENDIENTE), { motivo: "modelo_no_responde", ultimo_intento_en: hace(2).toISOString() });
+    expect((await pendientes()).sinAnalizar?.motivo).toBe("falta_configurar");
+  });
+
+  test("el modelo no responde, hasta que vuelve a clasificar", async () => {
+    await sembrarMencion(arranque, CLIENTE_A, mencion(5, PENDIENTE), { motivo: "modelo_no_responde", ultimo_intento_en: hace(4).toISOString() });
+    expect((await pendientes()).sinAnalizar?.motivo).toBe("modelo_no_responde");
+    await sembrarMencion(arranque, CLIENTE_A, mencion(20), { cerrada_en: hace(10).toISOString() });
+    expect((await pendientes()).sinAnalizar?.motivo).toBe("modelo_no_responde");
+    await sembrarMencion(arranque, CLIENTE_A, mencion(21), { cerrada_en: hace(3).toISOString() });
+    expect((await pendientes()).sinAnalizar?.motivo).toBe("en_cola");
+  });
+
+  test("lo vencido tiene su índice: sin él se recorren todos los días de análisis", async () => {
+    const [indice] = await arranque.$queryRaw<Array<{ indexdef: string }>>`
+      SELECT indexdef FROM pg_indexes WHERE indexname = 'analisis_mencion_vencida_idx'`;
+    expect(indice?.indexdef).toMatch(/\(cliente_id, cerrada_en\) WHERE \(estado = 'vencida'::text\)$/);
+  });
+
+  test("las vencidas, solo de las últimas 24 horas", async () => {
+    const vencida = (cerrada: string) => sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-12T00:00:00Z"), {
+      estado: "vencida", postura: null, tema: null, gravedad: null, modelo: null, version_instrucciones: null, cerrada_en: cerrada,
+    });
+    await vencida("2030-01-15T10:00:00Z");
+    await vencida("2030-01-14T21:00:00Z");
+    await vencida("2030-01-14T19:00:00Z");
+    expect((await pendientes()).vencidas).toBe(2);
+  });
+});
+
+describe("leerAhora", () => {
+  const leer = (o: Partial<OpcionesAhora> = {}, cliente = CLIENTE_A) => comoWeb((tx) => leerAhora(tx, { ...OPCIONES, ...o }), cliente);
+
+  test("la alerta, de punta a punta", async () => {
+    await sembrar(Array.from({ length: 12 }, (_, i) => mencion(3 + i, { autor: String(i), tema: i < 7 ? AGUA : PUENTE })));
+    const carga = await leer();
+    expect(carga).toMatchObject({
+      tipo: "datos",
+      datos: {
+        mensaje: {
+          nivel: "alerta",
+          texto: "Subieron las críticas: 12 cuentas en contra en la última hora, la mayoría por el corte de agua.",
+          opciones: [{ id: "tema:corte-de-agua" }],
+        },
+        lectura: { tipo: "al_dia", ultima: { etiqueta: "15:20" } },
+        pendientes: { sinAnalizar: null },
+      },
+    });
+    expect(carga.tipo === "datos" && carga.datos.horas.at(-1)).toMatchObject({ etiqueta: "15:21", menciones: 12, nivel: "alerta" });
+    // Ni una cuenta, ni un id, ni el sobre.
+    expect(JSON.stringify(carga)).not.toMatch(/autor|publicacion|sobre|700/);
+  });
+
+  test("una tanda recién leída y sin entrar a la cola no pasa por calma", async () => {
+    await sembrar(Array.from({ length: 10 }, (_, i) => ({ ...mencion(3, { autor: String(i), estado: "pendiente", enContra: false }), sinCola: true })));
+    expect(await leer()).toMatchObject({
+      datos: { mensaje: { nivel: null, texto: "Llegaron 10 menciones en la última hora y me faltan 10 por analizar." } },
+    });
+  });
+
+  test("sin conectar, con lo que se alcanzó a leer", async () => {
+    await sembrar([mencion(5)]);
+    await desconectarX();
+    expect(await leer()).toMatchObject({
+      datos: { lectura: { tipo: "sin_conectar", ultima: { etiqueta: "15:20" } }, mensaje: { nivel: null, texto: "Hasta las 15:20 iba 1 mención hoy, 1 en contra." } },
+    });
+  });
+
+  test("conectada solo mientras la autorización esté vigente: ni por confirmar ni ya pedida de retirar", async () => {
+    const conEstado = async (cambio: string) => {
+      await conectarX(arranque, CLIENTE_A);
+      await arranque.$transaction([
+        arranque.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+        arranque.$executeRawUnsafe(`UPDATE x_autorizacion SET ${cambio}`),
+      ]);
+      const carga = await leer();
+      return carga.tipo === "datos" ? carga.datos.lectura.tipo : carga.tipo;
+    };
+    expect(await conEstado("estado = 'vigente'")).toBe("al_dia");
+    expect(await conEstado("estado = 'por_confirmar', vence_en = now() + interval '1 hour'")).toBe("sin_conectar");
+    expect(await conEstado("estado = 'por_retirar', motivo = 'pedido', retiro_pedido_en = now()")).toBe("sin_conectar");
+  });
+
+  test("la conexión de otro cliente no cuenta", async () => {
+    await desconectarX();
+    await conectarX(arranque, CLIENTE_B);
+    expect(await leer()).toMatchObject({ datos: { lectura: { tipo: "sin_conectar" } } });
+  });
+
+  test("nunca se ha leído", async () => {
+    expect(await leer({}, CLIENTE_B)).toEqual({ tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: null } });
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, null);
+    expect(await leer()).toEqual({ tipo: "sin_datos", lectura: { tipo: "primera_lectura" } });
+  });
+
+  test.each([
+    ["sin día de ciclo", {}, null, "falta_configurar"],
+    ["sin gasto previo", ENTORNO, "UPDATE gasto_ciclo SET previo_micro = NULL", "falta_configurar"],
+    ["con el tope alcanzado", ENTORNO, "UPDATE gasto_ciclo SET total_micro = 22000000", "tope_de_gasto"],
+  ])("en pausa %s", async (_caso, entorno, sentencia, motivo) => {
+    if (sentencia) await arranque.$executeRawUnsafe(sentencia);
+    expect(await leer({ entorno })).toMatchObject({ datos: { lectura: { tipo: "en_pausa", motivo } } });
+  });
+
+  test("en pausa porque X retiró el permiso", async () => {
+    await arranque.$executeRaw`
+      INSERT INTO x_estado (cliente_id, fallas, hasta, motivo)
+      VALUES (${CLIENTE_A}::text::uuid, 1, ${hace(-20).toISOString()}::text::timestamptz, 'sin_permiso')`;
+    expect(await leer()).toMatchObject({ datos: { lectura: { tipo: "en_pausa", motivo: "x_sin_permiso", hasta: null } } });
+  });
+
+  test("con intervalo de una hora, a los 31 minutos ya va atrasada", async () => {
+    await ponerJson(arranque, CLIENTE_A, "intervalo_lectura_min", 60);
+    await quitarFuente();
+    await ponerFuente(arranque, CLIENTE_A, hace(31));
+    expect(await leer()).toMatchObject({ datos: { lectura: { tipo: "atrasada" }, mensaje: { nivel: null } } });
+  });
+
+  test("con otro usuario, o sin ser miembro, no se ve nada", async () => {
+    await sembrar([mencion(5)]);
+    await arranque.$executeRaw`DELETE FROM usuario_cliente WHERE cliente_id = ${CLIENTE_A}::text::uuid`;
+    expect((await leer()).tipo).toBe("sin_datos");
+  });
+
+  test("solo lee: vale en una transacción de solo lectura", async () => {
+    await expect(comoWeb(async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      return leerAhora(tx, OPCIONES);
+    })).resolves.toMatchObject({ tipo: "datos" });
+  });
+});
+
+describe("responderSugerida", () => {
+  const preguntar = (opcionId: string, o: Partial<OpcionesAhora> = {}, cliente = CLIENTE_A) =>
+    comoWeb((tx) => responderSugerida(tx, { ...OPCIONES, ...o, opcionId }), cliente);
+
+  test("un tema, con los datos de los mismos conteos", async () => {
+    await sembrar([mencion(5), mencion(6, { autor: "2", alta: true }), mencion(9, { autor: "3", estado: "por_revisar" })]);
+    expect(await preguntar("tema:corte-de-agua")).toMatchObject({
+      tipo: "respondida",
+      respuesta: {
+        pregunta: { origen: "opcion", opcionId: "tema:corte-de-agua" },
+        texto: "Hoy van 2 menciones en contra por el corte de agua, de 2 cuentas distintas, entre las 2 que ya analicé. Una es de gravedad alta.",
+      },
+      carga: { tipo: "datos", datos: { pendientes: { porRevisar: 1 } } },
+    });
+  });
+
+  test("lo que no está en el catálogo no se reconoce, tampoco el tema de otro cliente", async () => {
+    await ponerJson(arranque, CLIENTE_B, "temas", ["las vías"]);
+    for (const opcionId of ["", "tema:vias", "tema:otro", "escrita", "'; DROP TABLE cliente; --"]) {
+      expect(await preguntar(opcionId)).toEqual({ tipo: "no_reconocida" });
+    }
+  });
+
+  test("sin ninguna lectura terminada, lo dice", async () => {
+    await quitarFuente();
+    expect(await preguntar("pendientes")).toMatchObject({
+      respuesta: { texto: "Todavía no he terminado la primera lectura." }, carga: { tipo: "sin_datos" },
+    });
+  });
+});
+
+describe("los parámetros de la alerta", () => {
+  const alta = (clave: string, valor: unknown) => (tx: Transaccion) => tx.$executeRaw`
+    INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
+    VALUES (${CLIENTE_B}::text::uuid, ${clave}, ${JSON.stringify(valor)}::text::jsonb, 1, ${USUARIO}::text::uuid, 'prueba')`;
+
+  test.each([
+    ["alerta_autores", 1_000], ["alerta_ventana_min", 15], ["retencion_clasificacion_dias", 7], ["temas", ["las vías"]],
+  ])("la web no puede escribir «%s»", async (clave, valor) => {
+    await expect(comoWeb(alta(clave, valor), CLIENTE_B)).rejects.toThrow(/row-level security|42501/);
+  });
+
+  test("los demás, sí, y el agente los lee", async () => {
+    await comoWeb(alta("intervalo_lectura_min", 10), CLIENTE_B);
+    const filas = await conClienteDeAgente(CLIENTE_B, (tx) => tx.$queryRaw<unknown[]>`SELECT clave FROM parametro ORDER BY clave`, agente);
+    expect(filas).toEqual([{ clave: "intervalo_lectura_min" }]);
+  });
+});

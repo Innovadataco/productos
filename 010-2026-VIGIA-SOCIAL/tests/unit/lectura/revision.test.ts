@@ -86,12 +86,16 @@ describe("página sin nada legible", () => {
   test("detrás de un cursor avanza y avisa; quien guarda lanza después", () => {
     const e = leer(conCursor, ilegible);
     expect([e.recorrido?.cursor, e.descartadas, e.posibleHueco, e.historiaParcial]).toEqual(["b", 2, true, false]);
+    // Lo perdido va detrás de la primera página: es de antes de empezar el recorrido, no de ahora.
+    expect(e.dudosoHasta).toEqual(AHORA);
+    const otra = iniciarOReanudar({ ...e, recorrido: null }, new Date(AHORA.getTime() + 3_600_000), AJUSTES);
+    expect(leer(otra, leida([una("95")])).dudosoHasta).toEqual(AHORA);
   });
 
   test("en las propias el aviso es historia parcial", () => {
     const propias = leer(iniciarOReanudar(fuenteCon("propias"), AHORA, AJUSTES), leida([una("80")], { siguiente: "a", fin: "sigue" }));
     const e = leer(propias, ilegible);
-    expect([e.historiaParcial, e.posibleHueco]).toEqual([true, false]);
+    expect([e.historiaParcial, e.posibleHueco, e.dudosoHasta]).toEqual([true, false, null]);
   });
 
   test("si era la última, termina el recorrido con el aviso", () => {
