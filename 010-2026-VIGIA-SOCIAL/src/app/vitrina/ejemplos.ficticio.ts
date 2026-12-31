@@ -118,6 +118,19 @@ const TARDE_TRANQUILA = dia("15:20", { 9: [4, 0], 15: [5, 0] });
 
 const listo = (base: Base): EstadoAhora => ({ tipo: "listo", datos: datos(base) });
 
+const RESPONDIDA = {
+  datos: datos({
+    mensaje: { id: "m-respondida", texto: TRANQUILO, nivel: "calma", opciones: [TEMA_AGUA, HORA_PICO] },
+    horas: dia("15:20", { 9: [21, 17], 12: [3, 0], 15: [5, 0] }, { alerta: [9] }),
+  }),
+  respuesta: {
+    id: "r-hora-pico",
+    pregunta: { origen: "opcion", opcionId: HORA_PICO.id, texto: HORA_PICO.texto },
+    texto: "Entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",
+    calculada: momento("15:21"),
+  },
+} as const;
+
 /** Los casos del contrato que no están arriba. La pantalla aún no muestra su lectura, pendientes ni respuesta. */
 export const NOMBRES_CASO = [
   "alerta-sin-subir",
@@ -132,8 +145,10 @@ export const NOMBRES_CASO = [
   "pausa-por-gasto",
   "atrasada",
   "desconectada",
+  "desconectada-en-alerta",
   "primera-lectura",
   "respuesta",
+  "recarga-fallida-con-respuesta",
 ] as const;
 
 export type NombreCaso = (typeof NOMBRES_CASO)[number];
@@ -247,18 +262,17 @@ export const CASOS_DEL_CONTRATO: Readonly<Record<NombreCaso, EstadoAhora>> = {
     horas: dia("16:00", { 9: [5, 1], 14: [4, 1] }, { sinNivel: [14, 15, 16] }),
     lectura: { tipo: "sin_conectar", ultima: momento("14:25") },
   }),
-  "primera-lectura": { tipo: "sin_datos", lectura: { tipo: "primera_lectura" } },
-  respuesta: {
-    tipo: "listo",
-    datos: datos({
-      mensaje: { id: "m-respondida", texto: TRANQUILO, nivel: "calma", opciones: [TEMA_AGUA, HORA_PICO] },
-      horas: dia("15:20", { 9: [21, 17], 12: [3, 0], 15: [5, 0] }, { alerta: [9] }),
-    }),
-    respuesta: {
-      id: "r-hora-pico",
-      pregunta: { origen: "opcion", opcionId: HORA_PICO.id, texto: HORA_PICO.texto },
-      texto: "Entre las 9:00 y las 10:00: 21 menciones, 17 en contra.",
-      calculada: momento("15:21"),
+  "desconectada-en-alerta": listo({
+    mensaje: {
+      id: "m-desconectada-alerta",
+      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, por el corte de agua.",
+      nivel: "alerta",
+      opciones: [TEMA_AGUA, HORA_PICO],
     },
-  },
+    horas: dia("14:40", { 13: [14, 11], 14: [9, 7] }, { alerta: [13], sinNivel: [14] }),
+    lectura: { tipo: "sin_conectar", ultima: momento("14:25") },
+  }),
+  "primera-lectura": { tipo: "sin_datos", lectura: { tipo: "primera_lectura" } },
+  respuesta: { tipo: "listo", ...RESPONDIDA },
+  "recarga-fallida-con-respuesta": { tipo: "error", operacion: "cargar", ...RESPONDIDA },
 };

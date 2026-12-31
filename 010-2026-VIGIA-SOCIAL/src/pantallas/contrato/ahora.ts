@@ -6,7 +6,9 @@
 /**
  * La decide el código del servidor. La pantalla no la calcula ni la cambia. Donde un nivel es `null`, es «no puedo
  * decirlo»: «calma» solo si la lectura está al día y no habría alerta aunque todo lo que falta por analizar o revisar
- * fuera en contra; «alerta» siempre que lo ya analizado alcance, aunque haya pausa.
+ * fuera en contra; «alerta» siempre que lo ya analizado alcance, aunque la lectura esté en pausa, atrasada o sin
+ * conectar. Sin lecturas nuevas se apaga sola, como mucho 60 minutos después de la última, y pasa a `null`, nunca a
+ * «calma».
  *
  * «En la última hora» son los últimos 60 minutos, no el tramo de reloj: vale para el nivel, la frase y «subieron». Con
  * otra ventana, la frase dice la duración real.
@@ -47,7 +49,7 @@ export interface MensajeAgente {
    * Texto plano. Nunca HTML. No trae publicaciones citadas: esas van en la tarjeta (PR 8). Dice «subieron» solo si los
    * 60 minutos anteriores tuvieron menos cuentas en contra, y nombra las de gravedad alta de hoy, con su hora, aunque
    * ya no sean de la última hora. La frase de alerta cuenta cuentas y `enContra` cuenta menciones: cada texto nombra su
-   * unidad.
+   * unidad. Si la lectura no está al día, empieza por «Hasta las …» y no dice «subieron».
    */
   readonly texto: string;
   readonly nivel: NivelAhora | null;
@@ -125,15 +127,17 @@ export interface RespuestaAhora {
 
 /** `datos` en `cargando` y en `error` de carga es lo último que se supo: la pantalla lo sigue mostrando. */
 export type EstadoAhora =
-  | { readonly tipo: "cargando"; readonly datos?: DatosAhora }
-  /**
-   * Solo «nunca he leído nada». Si ya hubo lectura es `listo`, aunque hoy no haya llegado nada; con `sin_conectar` y
-   * `ultima`, además, con nivel `null`.
-   */
+  | { readonly tipo: "cargando"; readonly datos?: DatosAhora; readonly respuesta?: RespuestaAhora }
+  /** Solo «nunca he leído nada». Si ya hubo lectura es `listo`, aunque hoy no haya llegado nada o esté desconectada. */
   | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora }
   | { readonly tipo: "listo"; readonly datos: DatosAhora; readonly respuesta?: RespuestaAhora }
   | { readonly tipo: "pensando"; readonly pregunta: PreguntaAhora; readonly datos: DatosAhora }
-  | { readonly tipo: "error"; readonly operacion: "cargar"; readonly datos?: DatosAhora }
+  | {
+      readonly tipo: "error";
+      readonly operacion: "cargar";
+      readonly datos?: DatosAhora;
+      readonly respuesta?: RespuestaAhora;
+    }
   | {
       readonly tipo: "error";
       readonly operacion: "preguntar";
@@ -149,8 +153,8 @@ export type EstadoAhora =
  * - `pensando` se pone en el mismo evento de `onPreguntar`, sin esperar al servidor.
  * - Se puede preguntar mientras se actualiza: una recarga de fondo no pisa ni el `pensando` ni el `error` de una pregunta.
  *   Sus `datos` sí se actualizan dentro de `pensando` y de `error`.
- * - `respuesta` sigue visible cuando la actualización de fondo trae `datos` nuevos. Se quita con otra pregunta o al
- *   recargar la página.
+ * - `respuesta` sigue visible cuando la actualización de fondo trae `datos` nuevos, mientras se recarga y si la recarga
+ *   falla. Se quita con otra pregunta o al recargar la página. Solo va con `datos`.
  * - Tras reintentar se pasa siempre por un estado intermedio (`cargando` o `pensando`), aunque vuelva a fallar.
  * - Quien recibe `onReintentar` no pinta el estado nuevo de forma síncrona dentro de la llamada (`flushSync`): callaría
  *   el aviso de que se está reintentando.

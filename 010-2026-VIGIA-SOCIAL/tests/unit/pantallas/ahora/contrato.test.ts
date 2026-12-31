@@ -25,7 +25,7 @@ test("no admite un nivel inventado, una escritura ni un día sin horas", () => {
   const inventado: MensajeAgente = { ...copia.mensaje, nivel: "panico" };
   // @ts-expect-error -- las propiedades son de solo lectura.
   copia.mensaje.texto = "otro";
-  // @ts-expect-error -- sin horas, el estado es «sin_datos».
+  // @ts-expect-error -- siempre hay al menos un tramo, el de la medianoche.
   const vacias: HorasDelDia = [];
 
   expect([inventado, vacias]).toHaveLength(2);
@@ -77,7 +77,9 @@ test("«sin_datos» dice por qué, y lo que falta por analizar trae su motivo", 
   expect([mudo, sinMotivo, hora]).toHaveLength(3);
 });
 
-test("la respuesta solo va en «listo»", () => {
+type Fallo<T extends Estado<"error">["operacion"]> = Extract<Estado<"error">, { operacion: T }>;
+
+test("la respuesta va en «listo» y sigue en la recarga y en su fallo, pero no con una pregunta", () => {
   const datos: DatosAhora = DATOS_CALMA;
   const respuesta: RespuestaAhora = {
     id: "r",
@@ -85,17 +87,18 @@ test("la respuesta solo va en «listo»", () => {
     texto: "t",
     calculada: { iso: "2027-01-15T20:21:00Z", etiqueta: "15:21" },
   };
+  const { pregunta } = respuesta;
   const listo: EstadoAhora = { tipo: "listo", datos, respuesta };
-  // @ts-expect-error -- respuesta fuera de «listo».
   const cargando: EstadoAhora = { tipo: "cargando", datos, respuesta };
-  // @ts-expect-error -- respuesta fuera de «listo».
-  const pensando: EstadoAhora = { tipo: "pensando", pregunta: respuesta.pregunta, datos, respuesta };
-  // @ts-expect-error -- respuesta fuera de «listo».
   const fallo: EstadoAhora = { tipo: "error", operacion: "cargar", datos, respuesta };
-  // @ts-expect-error -- respuesta fuera de «listo».
+  // @ts-expect-error -- con una pregunta en curso, la respuesta anterior se quita.
+  const pensando: Estado<"pensando"> = { tipo: "pensando", pregunta, datos, respuesta };
+  // @ts-expect-error -- lo mismo si la pregunta falló.
+  const sinContestar: Fallo<"preguntar"> = { tipo: "error", operacion: "preguntar", pregunta, datos, respuesta };
+  // @ts-expect-error -- quien nunca ha leído no tiene respuesta.
   const vacio: EstadoAhora = { tipo: "sin_datos", lectura: { tipo: "primera_lectura" }, respuesta };
 
-  expect([listo, cargando, pensando, fallo, vacio]).toHaveLength(5);
+  expect([listo, cargando, fallo, pensando, sinContestar, vacio]).toHaveLength(6);
 });
 
 test("las piezas nuevas tienen exactamente sus claves", () => {
@@ -114,6 +117,10 @@ test("las piezas nuevas tienen exactamente sus claves", () => {
     true satisfies Igual<keyof Lectura<"sin_conectar">, "tipo" | "ultima">,
     true satisfies Igual<keyof Estado<"sin_datos">, "tipo" | "lectura">,
     true satisfies Igual<keyof Estado<"listo">, "tipo" | "datos" | "respuesta">,
+    true satisfies Igual<keyof Estado<"cargando">, "tipo" | "datos" | "respuesta">,
+    true satisfies Igual<keyof Fallo<"cargar">, "tipo" | "operacion" | "datos" | "respuesta">,
+    true satisfies Igual<keyof Estado<"pensando">, "tipo" | "pregunta" | "datos">,
+    true satisfies Igual<keyof Fallo<"preguntar">, "tipo" | "operacion" | "pregunta" | "datos">,
     true satisfies Igual<MensajeAgente["nivel"], "calma" | "alerta" | null>,
     true satisfies Igual<TramoHora["nivel"], "calma" | "alerta" | null>,
   ];

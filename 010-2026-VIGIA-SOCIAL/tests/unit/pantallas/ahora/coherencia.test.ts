@@ -34,7 +34,8 @@ function problemas(estado: EstadoAhora): string[] {
     return nuncaLeyo ? [] : ["sin_datos habiendo leído"];
   }
   const d = datosDe(estado);
-  if (!d) return [];
+  // El tipo deja `respuesta` en una carga sin `datos`; no vale, porque se calculó sobre datos.
+  if (!d) return "respuesta" in estado && estado.respuesta ? ["respuesta sin datos"] : [];
   const { lectura, pendientes, mensaje, horas } = d;
   const faltan = suma(d, "sinAnalizar");
   const primeraQueFalta = horas.findIndex((hora) => hora.sinAnalizar > 0);
@@ -46,13 +47,15 @@ function problemas(estado: EstadoAhora): string[] {
     ],
     // El nivel del último tramo de reloj puede no ser el de los últimos 60 minutos: manda el del mensaje.
     [lectura.tipo !== "al_dia" && mensaje.nivel === "calma", "calma sin estar al día"],
-    [lectura.tipo === "sin_conectar" && mensaje.nivel !== null, "desconectada con nivel"],
+    [lectura.tipo !== "al_dia" && !mensaje.texto.startsWith("Hasta las "), "sin estar al día no dice hasta cuándo"],
+    [lectura.tipo !== "al_dia" && /subieron/i.test(mensaje.texto), "«subieron» sin estar al día"],
     [lectura.tipo === "al_dia" && lectura.ultima.etiqueta !== ultimo(d).etiqueta, "la última hora no es «ahora»"],
     [
       horas.some((h, i) => h.id !== `h-${i}` || (i < horas.length - 1 ? h.etiqueta !== `${i}:00` : !h.etiqueta.startsWith(`${i}:`))),
       "las horas no van seguidas desde la medianoche",
     ],
     [horas.some((h) => h.enContra + h.sinAnalizar > h.menciones), "una hora cuenta más de lo que recibió"],
+    [pendientes.sinAnalizar?.cantidad === 0, "si no falta ninguna va null, no cero"],
     [(pendientes.sinAnalizar?.cantidad ?? 0) !== faltan, "lo que falta por analizar no suma"],
     [faltan > 0 && desde !== String(primeraQueFalta), "«desde» no cae en la primera hora con faltantes"],
   ];
@@ -71,19 +74,61 @@ const conUltimo = (cambios: Partial<TramoHora>): DatosAhora => {
 };
 const hora = { iso: "2027-01-15T20:00:00Z", etiqueta: "15:00" };
 
+/** Los mismos datos, atrasados y con otra frase. */
+function fuera(datos: DatosAhora, texto: string): DatosAhora {
+  return { ...datos, lectura: { tipo: "atrasada", ultima: hora }, mensaje: { ...datos.mensaje, texto } };
+}
+
+const SIN_AL_DIA: readonly DatosAhora["lectura"][] = [
+  { tipo: "atrasada", ultima: hora },
+  { tipo: "en_pausa", motivo: "x_no_responde", ultima: hora, hasta: null },
+  { tipo: "sin_conectar", ultima: hora },
+];
+
+/** La alerta sostenida con lo leído no se apaga por desconectarse o entrar en pausa; `null` también vale. */
+test.each(SIN_AL_DIA.flatMap((lectura) => [["alerta", lectura] as const, [null, lectura] as const]))(
+  "fuera de «al día» el nivel %s cumple",
+  (nivel, lectura) => {
+    const mensaje = { ...DATOS_ALERTA.mensaje, nivel, texto: "Hasta las 15:00 iban 17 cuentas en contra." };
+
+    expect(problemas(en({ ...DATOS_ALERTA, lectura, mensaje }))).toEqual([]);
+  },
+);
+
 test.each<[string, EstadoAhora]>([
   ["sin_datos habiendo leído", { tipo: "sin_datos", lectura: { tipo: "al_dia", ultima: hora } }],
   ["sin_datos habiendo leído", { tipo: "sin_datos", lectura: { tipo: "sin_conectar", ultima: hora } }],
   ["con datos sin haber leído", en({ ...calma, lectura: { tipo: "primera_lectura" } })],
   ["calma sin estar al día", en({ ...calma, lectura: { tipo: "atrasada", ultima: hora } })],
   ["calma sin estar al día", en({ ...calma, lectura: { tipo: "en_pausa", motivo: "x_no_responde", ultima: hora, hasta: null } })],
-  ["desconectada con nivel", en({ ...DATOS_ALERTA, lectura: { tipo: "sin_conectar", ultima: hora } })],
+  ["calma sin estar al día", en({ ...calma, lectura: { tipo: "sin_conectar", ultima: hora } })],
+  ["sin estar al día no dice hasta cuándo", en({ ...DATOS_ALERTA, lectura: { tipo: "sin_conectar", ultima: hora } })],
+  ["«subieron» sin estar al día", en(fuera(DATOS_ALERTA, "Hasta las 15:00 subieron las críticas."))],
+  [
+    "si no falta ninguna va null, no cero",
+    en({ ...calma, pendientes: { ...calma.pendientes, sinAnalizar: { cantidad: 0, desde: hora, motivo: "en_cola" } } }),
+  ],
   ["la última hora no es «ahora»", en(conUltimo({ etiqueta: "15:59" }))],
   ["las horas no van seguidas desde la medianoche", en(conUltimo({ id: "h-99" }))],
   ["una hora cuenta más de lo que recibió", en(conUltimo({ enContra: 99 }))],
   ["lo que falta por analizar no suma", en(conUltimo({ sinAnalizar: 1 }))],
 ])("la revisión ve «%s»", (motivo, estado) => {
   expect(problemas(estado)).toContain(motivo);
+});
+
+const RESPUESTA = {
+  id: "r",
+  pregunta: { origen: "opcion", opcionId: "hora-pico", texto: "¿A qué hora hablaron más?" },
+  texto: "t",
+  calculada: hora,
+} as const;
+
+test.each<EstadoAhora>([
+  { tipo: "cargando", respuesta: RESPUESTA },
+  { tipo: "error", operacion: "cargar", respuesta: RESPUESTA },
+])("la revisión ve una respuesta sin datos en «$tipo», y con ellos pasa", (estado) => {
+  expect(problemas(estado)).toEqual(["respuesta sin datos"]);
+  expect(problemas({ ...estado, datos: calma } as EstadoAhora)).toEqual([]);
 });
 
 test("el mensaje en alerta con el último tramo en otro nivel cumple", () => {
@@ -136,8 +181,10 @@ const CIFRAS: Readonly<Record<Nombre, (d: DatosAhora) => readonly Rango[]>> = {
   "pausa-por-gasto": (d) => [exacta(suma(d, "menciones")), exacta(suma(d, "enContra"))],
   atrasada: (d) => [exacta(suma(d, "menciones"))],
   desconectada: (d) => [exacta(suma(d, "menciones")), exacta(suma(d, "enContra"))],
+  "desconectada-en-alerta": (d) => [cuentas(d)],
   "primera-lectura": () => [],
   respuesta: mencionesDeLaHora,
+  "recarga-fallida-con-respuesta": mencionesDeLaHora,
 };
 
 const cifras = (texto: string) => (texto.replace(/\d{1,2}:\d{2}/g, "").match(/\d+/g) ?? []).map(Number);
@@ -237,6 +284,20 @@ test("desconectada después de haber leído: es «listo», sin nivel y dice hast
   });
 });
 
+test("desconectada en plena alerta: sigue en alerta, con las cuentas repartidas en los dos últimos tramos", () => {
+  const datos = datosDelCaso("desconectada-en-alerta");
+
+  expect(datos).toMatchObject({
+    mensaje: {
+      nivel: "alerta",
+      texto: "Hasta las 14:25 iban 17 cuentas en contra en la última hora, por el corte de agua.",
+    },
+    lectura: { tipo: "sin_conectar", ultima: { etiqueta: "14:25" } },
+  });
+  expect(ultimo(datos).etiqueta).toBe("14:40");
+  expect(cifras(datos.mensaje.texto)[0]).toBeGreaterThan(ultimo(datos).enContra);
+});
+
 test("la respuesta a «hora-pico» dice la hora con más menciones y sus cifras", () => {
   const estado = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
   const pico = estado.datos.horas.reduce((mayor, h) => (h.menciones > mayor.menciones ? h : mayor));
@@ -249,10 +310,24 @@ test("la respuesta a «hora-pico» dice la hora con más menciones y sus cifras"
   expect(pico.id).toBe("h-9");
 });
 
+test("si la recarga falla, la respuesta se conserva con sus datos", () => {
+  const antes = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
+
+  expect(CASOS_DEL_CONTRATO["recarga-fallida-con-respuesta"]).toEqual({
+    tipo: "error",
+    operacion: "cargar",
+    datos: antes.datos,
+    respuesta: antes.respuesta,
+  });
+});
+
+test("el único caso nuevo sin datos es «primera-lectura»", () => {
+  expect(NOMBRES_CASO.filter((nombre) => !datosDe(CASOS_DEL_CONTRATO[nombre]))).toEqual(["primera-lectura"]);
+});
+
 /** Las preguntas de los casos nuevos salen del catálogo (§3). Las de los aprobados no se tocan. */
-test.each(NOMBRES_CASO)("«%s» ofrece las preguntas del catálogo, en orden y solo si hay de qué hablar", (nombre) => {
-  const datos = datosDe(CASOS_DEL_CONTRATO[nombre]);
-  if (!datos) return;
+test.each(NOMBRES_CASO.filter((nombre) => nombre !== "primera-lectura"))("«%s» ofrece las preguntas del catálogo, en orden y solo si hay de qué hablar", (nombre) => {
+  const datos = datosDelCaso(nombre);
   const ids = datos.mensaje.opciones.map((o) => o.id);
   const faltaAlgo = datos.pendientes.sinAnalizar !== null || datos.pendientes.porRevisar > 0;
   const tema = ids.filter((id) => id.startsWith("tema:"));
