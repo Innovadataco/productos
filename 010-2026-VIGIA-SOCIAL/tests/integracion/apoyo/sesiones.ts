@@ -62,6 +62,7 @@ export const huellasDeCuenta = (arranque: Consulta) =>
   arranque.$queryRaw<Array<{ usuario: string; sesion: string | null; accion: string }>>`
     SELECT usuario_id::text AS usuario, sesion_id::text AS sesion, accion FROM auditoria_cuenta ORDER BY en, accion`;
 
+/** La función es interna desde el PR 1b: se llama como migrador, y el usuario tiene que tener sembrada una llave. */
 export const abrir = async (
   db: Consulta,
   usuario: string,
@@ -70,7 +71,9 @@ export const abrir = async (
   inactividad: number | null = INACTIVIDAD_MAXIMA_MIN,
 ): Promise<Date> => {
   const [fila] = await db.$queryRaw<Array<{ vence: Date }>>`
-    SELECT public.vs010_sesion_abrir(${usuario}::uuid, ${huella}, ${vida}::int, ${inactividad}::int) AS vence`;
+    SELECT public.vs010_sesion_abrir(${usuario}::uuid,
+      (SELECT id FROM llave_acceso WHERE usuario_id = ${usuario}::uuid LIMIT 1),
+      ${huella}, ${vida}::int, ${inactividad}::int) AS vence`;
   return fila!.vence;
 };
 

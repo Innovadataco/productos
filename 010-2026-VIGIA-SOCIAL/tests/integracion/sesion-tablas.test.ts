@@ -195,6 +195,7 @@ describe("índices de sesion", () => {
       "sesion_huella_key",
       "sesion_pkey",
       "sesion_usuario_id_idx",
+      "sesion_vence_en_idx",
     ]);
   });
 });
