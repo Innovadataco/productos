@@ -120,6 +120,7 @@ test("con «reducir movimiento» el dibujo no crece, y cambiar de estado dibuja 
 test("cambia de estado sin recargar ni volver a crear el lienzo, con la letra Geist", async ({ page }) => {
   await abrir(page, "calma");
   await page.locator("canvas").evaluate((lienzo) => lienzo.setAttribute("data-marca", "mismo"));
+  await page.getByRole("status").evaluate((nodo) => nodo.setAttribute("data-marca", "mismo"));
   await page.evaluate(() => Object.assign(window, { sinRecargar: true }));
 
   for (const [nombre, texto] of [["Alerta", "En alerta"], ["Pensar", "Pensando"], ["Calma", "En calma"]] as const) {
@@ -129,9 +130,118 @@ test("cambia de estado sin recargar ni volver a crear el lienzo, con la letra Ge
   }
 
   await expect(page.locator("canvas")).toHaveAttribute("data-marca", "mismo");
+  // La región viva tiene que ser el mismo nodo, o el lector de pantalla no anuncia el cambio.
+  await expect(page.getByRole("status")).toHaveAttribute("data-marca", "mismo");
   expect(await page.evaluate(() => (window as unknown as { sinRecargar?: boolean }).sinRecargar)).toBe(true);
   const letra = await page.getByRole("heading", { level: 1 }).evaluate((titulo) => getComputedStyle(titulo).fontFamily);
   expect(letra).toContain("GeistSans");
+});
+
+/** Suma del rojo y del azul de lo que hay pintado: en calma manda el azul y en alerta el rojo. */
+const rojoYAzul = (page: Page) =>
+  page.locator("canvas").evaluate((lienzo: HTMLCanvasElement) => {
+    const { data } = lienzo.getContext("2d")!.getImageData(0, 0, lienzo.width, lienzo.height);
+    let rojo = 0;
+    let azul = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      rojo += data[i];
+      azul += data[i + 2];
+    }
+    return { rojo, azul };
+  });
+
+test("con el teclado: Tab, Enter y foco visible", async ({ page }) => {
+  await abrir(page, "calma");
+  const enfocado = page.locator(":focus");
+
+  await page.keyboard.press("Tab");
+  await expect(enfocado).toHaveText("Calma");
+  await page.keyboard.press("Tab");
+  await expect(enfocado).toHaveText("Alerta");
+  await expect(enfocado).toHaveCSS("outline-style", "solid");
+  await expect(enfocado).toHaveCSS("outline-width", "3px");
+  await expect(enfocado).toHaveCSS("outline-offset", "3px");
+  await expect(enfocado).toHaveCSS("outline-color", "rgb(255, 255, 255)");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toHaveText("En alerta");
+
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(enfocado).toHaveText("Pausar animación");
+  await expect(enfocado).toHaveCSS("outline-width", "3px");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("link", { name: "Seguir animación" })).toBeVisible();
+});
+
+test("pausar detiene el dibujo y seguir lo reanuda, sin crear otro lienzo", async ({ page }) => {
+  await abrir(page, "calma");
+  await page.locator("canvas").evaluate((lienzo) => lienzo.setAttribute("data-marca", "mismo"));
+  await page.getByRole("link", { name: "Pausar animación" }).click();
+  await expect(page.getByRole("link", { name: "Seguir animación" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("En calma");
+  await page.waitForTimeout(300);
+  const pausada = await leer(page);
+  await page.waitForTimeout(600);
+  expect((await leer(page)).total).toBe(pausada.total);
+
+  await page.getByRole("link", { name: "Seguir animación" }).click();
+  await expect.poll(async () => (await leer(page)).cuadros).toBeGreaterThan(pausada.cuadros + 5);
+  await expect(page.locator("canvas")).toHaveAttribute("data-marca", "mismo");
+});
+
+test("pausada no es apagada: al llegar alerta dibuja un cuadro fijo con sus colores", async ({ page }) => {
+  await instrumentar(page, 16);
+  await page.goto(`${RUTA}?estado=calma&quieta=1`);
+  await expect.poll(async () => (await leer(page)).total).toBeGreaterThan(0);
+  await page.waitForTimeout(600);
+  const antes = await leer(page);
+  const calma = await rojoYAzul(page);
+  expect(antes.cuadros).toBe(0);
+  expect(calma.azul).toBeGreaterThan(calma.rojo);
+
+  await page.getByRole("link", { name: "Alerta" }).click();
+  await expect(page.getByRole("status")).toHaveText("En alerta");
+  await expect.poll(async () => (await rojoYAzul(page)).rojo - (await rojoYAzul(page)).azul).toBeGreaterThan(0);
+  await page.waitForTimeout(600);
+  const despues = await leer(page);
+  expect(despues.total - antes.total).toBe(3000 + RECTANGULOS_DE_FONDO);
+  expect(despues.cuadros).toBe(0);
+  await expect(page.getByRole("link", { name: "Seguir animación" })).toBeVisible();
+});
+
+test("a 320 px los enlaces se parten sin desborde y todos miden 44 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await abrir(page, "calma");
+
+  const desborde = await page.evaluate(() =>
+    [document.documentElement, document.querySelector("main")!.parentElement!].map((e) => e.scrollWidth - e.clientWidth),
+  );
+  expect(desborde).toEqual([0, 0]);
+  const controles = await page.getByRole("link").all();
+  expect(controles).toHaveLength(4);
+  // Los tres estados no caben en una fila: se parten en dos en lugar de salirse de su sitio.
+  const estados = await page.getByRole("navigation").getByRole("link").all();
+  const filas = await Promise.all(estados.map(async (enlace) => (await enlace.boundingBox())!.y));
+  expect(new Set(filas).size).toBe(2);
+  for (const control of controles) {
+    const caja = (await control.boundingBox())!;
+    expect(caja.width).toBeGreaterThanOrEqual(LADO_MINIMO);
+    expect(caja.height).toBeGreaterThanOrEqual(LADO_MINIMO);
+    expect(caja.x).toBeGreaterThanOrEqual(0);
+    expect(caja.x + caja.width).toBeLessThanOrEqual(320);
+  }
+});
+
+test("con colores forzados el estado elegido conserva una marca propia", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await abrir(page, "alerta");
+  const elegido = page.getByRole("link", { name: "Alerta" });
+  const otro = page.getByRole("link", { name: "Calma" });
+
+  await expect(elegido).toHaveCSS("border-top-width", "4px");
+  await expect(elegido).toHaveCSS("text-decoration-line", "underline");
+  await expect(otro).toHaveCSS("border-top-width", "1px");
+  await expect(otro).toHaveCSS("text-decoration-line", "none");
 });
 
 test("el HTML del servidor no trae atributos style y el lienzo conserva su lugar", async ({ page, request }) => {

@@ -13,7 +13,8 @@ let lienzo = contextoDoble();
 let movimientoReducido = false;
 const cuadros = new Map<number, FrameRequestCallback>();
 const observando = new Set<object>();
-const oyentes = new Set<string>();
+/** Pares (tipo, función) puestos y aún sin quitar. */
+const oyentes: [string, unknown][] = [];
 let pedidos = 0;
 let raiz: Root | null = null;
 
@@ -27,10 +28,19 @@ class Observador {
   }
 }
 
+const poner = (tipo: string, fn: unknown) => void oyentes.push([tipo, fn]);
+
+function quitar(tipo: string, fn: unknown): void {
+  const i = oyentes.findIndex(([t, f]) => t === tipo && f === fn);
+  if (i >= 0) oyentes.splice(i, 1);
+}
+
+const tipos = () => oyentes.map(([tipo]) => tipo).sort();
+
 /** Anota los oyentes que la esfera pone y quita en `destino`. */
 function vigilar(destino: EventTarget, tipo: string) {
-  vi.spyOn(destino, "addEventListener").mockImplementation((t) => void (t === tipo && oyentes.add(tipo)));
-  vi.spyOn(destino, "removeEventListener").mockImplementation((t) => void (t === tipo && oyentes.delete(tipo)));
+  vi.spyOn(destino, "addEventListener").mockImplementation((t, fn) => void (t === tipo && poner(t, fn)));
+  vi.spyOn(destino, "removeEventListener").mockImplementation((t, fn) => void (t === tipo && quitar(t, fn)));
 }
 
 const getContext = vi.fn(() => lienzo.contexto);
@@ -47,8 +57,8 @@ beforeEach(() => {
     get matches() {
       return movimientoReducido;
     },
-    addEventListener: () => void oyentes.add("change"),
-    removeEventListener: () => void oyentes.delete("change"),
+    addEventListener: poner,
+    removeEventListener: quitar,
   };
   vi.stubGlobal("matchMedia", () => medios);
   vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => (cuadros.set((pedidos += 1), fn), pedidos));
@@ -65,15 +75,15 @@ afterEach(() => {
   desmontar();
   cuadros.clear();
   observando.clear();
-  oyentes.clear();
+  oyentes.length = 0;
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-function pintarEn(estado: EstadoEsfera, estricto = false) {
+function pintarEn(estado: EstadoEsfera, estricto = false, quieta?: boolean) {
   if (!raiz) raiz = createRoot(document.body.appendChild(document.createElement("div")));
-  const esfera = createElement(Esfera, { estado });
+  const esfera = createElement(Esfera, { estado, quieta });
   act(() => raiz?.render(estricto ? createElement(StrictMode, null, esfera) : esfera));
 }
 
@@ -89,11 +99,11 @@ describe("montaje de la esfera", () => {
     pintarEn("calma");
     expect(cuadros.size).toBe(1);
     expect(observando.size).toBe(2);
-    expect([...oyentes].sort()).toEqual(["change", "resize", "visibilitychange"]);
+    expect(tipos()).toEqual(["change", "resize", "visibilitychange"]);
 
     desmontar();
 
-    expect([cuadros.size, observando.size, oyentes.size]).toEqual([0, 0, 0]);
+    expect([cuadros.size, observando.size, oyentes.length]).toEqual([0, 0, 0]);
   });
 
   test("cambiar de estado no vuelve a montar el motor", () => {
@@ -128,7 +138,38 @@ describe("montaje de la esfera", () => {
 
     expect(cuadros.size).toBe(1);
     expect(observando.size).toBe(2);
+    expect(tipos()).toEqual(["change", "resize", "visibilitychange"]);
     desmontar();
-    expect([cuadros.size, observando.size, oyentes.size]).toEqual([0, 0, 0]);
+    expect([cuadros.size, observando.size, oyentes.length]).toEqual([0, 0, 0]);
+  });
+
+  test("con StrictMode y «reducir movimiento», «alerta» llega al motor que sobrevive", () => {
+    movimientoReducido = true;
+    pintarEn("alerta", true);
+    lienzo.limpiar();
+
+    // Solo el motor que sigue montado tiene oyente: es él quien redibuja.
+    for (const [tipo, fn] of oyentes) if (tipo === "resize") (fn as () => void)();
+
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(colorDelHalo()).toBe(`rgba(${ROJO},0)`);
+  });
+
+  test.each([false, true])("nacida quieta no pide ni un cuadro de animación (StrictMode: %s)", (estricto) => {
+    pintarEn("alerta", estricto, true);
+
+    expect(pedidos).toBe(0);
+    expect(colorDelHalo()).toBe(`rgba(${ROJO},0)`);
+  });
+
+  test("cambiar `quieta` para y sigue el mismo motor", () => {
+    pintarEn("calma");
+    pintarEn("calma", false, true);
+    expect(cuadros.size).toBe(0);
+
+    pintarEn("calma", false, false);
+
+    expect(cuadros.size).toBe(1);
+    expect(getContext).toHaveBeenCalledTimes(1);
   });
 });

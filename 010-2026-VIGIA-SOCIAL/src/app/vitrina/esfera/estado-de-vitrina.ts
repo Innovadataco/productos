@@ -1,8 +1,10 @@
-/** Lista cerrada de `?estado=`: lo desconocido o repetido cae en calma. */
-import type { EstadoEsfera } from "@/pantallas/esfera/tipos";
+/** Parámetros de la vitrina, contra lista cerrada: lo desconocido o repetido cae en calma y animada. */
+import { ESTADOS_ESFERA, type EstadoEsfera } from "@/pantallas/esfera/tipos";
 
-export const ESTADOS_DE_VITRINA: readonly EstadoEsfera[] = ["calma", "alerta", "pensando"];
+export function quietaDeVitrina(valor: string | readonly string[] | undefined): boolean {
+  return valor === "1";
+}
 
 export function estadoDeVitrina(valor: string | readonly string[] | undefined): EstadoEsfera {
-  return ESTADOS_DE_VITRINA.find((estado) => estado === valor) ?? "calma";
+  return ESTADOS_ESFERA.find((estado) => estado === valor) ?? "calma";
 }

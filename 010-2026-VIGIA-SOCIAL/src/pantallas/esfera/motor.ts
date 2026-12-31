@@ -1,29 +1,16 @@
-/** Une el cálculo, el pintor y el bucle con un `EntornoEsfera`. */
-import { type Animacion, avanzar, cambiarEstado, crearAnimacion, estadoFinal } from "./animacion";
+/** Une la escena y el bucle con un `EntornoEsfera`: decide cuándo se anima, se fija o se detiene. */
 import { type Bucle, crearBucle } from "./bucle";
-import { crearFluidez, cuantosPuntos, pausarFluidez, registrarCuadro } from "./fluidez";
+import { crearEscena } from "./escena";
 import { calcularMedidas } from "./medidas";
-import { crearNube } from "./nube";
-import { crearPaleta } from "./paleta";
-import { pintar } from "./pintar";
-import { calcularPuntos, crearPuntos } from "./puntos";
-import type {
-  Azar,
-  ContextoPintor,
-  EntornoEsfera,
-  EstadoEsfera,
-  LienzoEsfera,
-  Medidas,
-  MotorEsfera,
-} from "./tipos";
-
-const MS_POR_SEGUNDO = 1000;
+import type { Azar, ContextoPintor, EntornoEsfera, EstadoEsfera, LienzoEsfera, MotorEsfera } from "./tipos";
 
 export interface PartesMotor {
   readonly lienzo: LienzoEsfera;
   readonly contexto: ContextoPintor;
   readonly entorno: EntornoEsfera;
   readonly azar: Azar;
+  /** Nace sin animar: ni siquiera pide el primer cuadro. */
+  readonly quieta?: boolean;
 }
 
 /** Ajusta el tamaño real del lienzo. Asignarlo lo borra: solo se toca si cambió, y lo dice. */
@@ -44,45 +31,26 @@ function seguirAnimando(bucle: Bucle, borrado: boolean, dibujar: () => void): vo
   bucle.arrancar();
 }
 
-/** Reserva una sola vez las memorias y la paleta; devuelve cómo dibujar un cuadro. */
-function prepararDibujo(contexto: ContextoPintor, azar: Azar) {
-  const nube = crearNube(azar);
-  const puntos = crearPuntos(nube.cantidad);
-  const paleta = crearPaleta();
-  return (medidas: Medidas, animacion: Animacion, cuantos: number) => {
-    calcularPuntos(nube, animacion, medidas, cuantos, puntos);
-    pintar(contexto, { medidas, paleta, s: animacion.s, habla: animacion.habla, puntos });
-  };
-}
-
 export function crearMotor(partes: PartesMotor): MotorEsfera {
-  const { contexto, entorno } = partes;
-  const pintarCuadro = prepararDibujo(contexto, partes.azar);
-  let animacion = crearAnimacion();
-  let fluidez = crearFluidez();
-  let medidas = calcularMedidas(entorno.medir());
+  const { entorno } = partes;
+  const escena = crearEscena(partes.contexto, partes.azar);
+  const bucle = crearBucle(entorno, escena.avanzarCuadro);
+  let quieta = partes.quieta ?? false;
   let montado = true;
 
-  const dibujar = () => pintarCuadro(medidas, animacion, cuantosPuntos(fluidez));
-  const bucle = crearBucle(entorno, (ms) => {
-    const dt = fluidez.anterior === null ? 0 : (ms - fluidez.anterior) / MS_POR_SEGUNDO;
-    fluidez = registrarCuadro(fluidez, ms);
-    animacion = avanzar(animacion, dt);
-    dibujar();
-  });
+  const sinMovimiento = () => quieta || entorno.reducirMovimiento();
   const detener = () => {
     bucle.parar();
-    fluidez = pausarFluidez(fluidez);
+    escena.pausar();
   };
-  /** Decide qué toca según el tamaño, la visibilidad y «reducir movimiento». */
+  /** Decide qué toca según el tamaño, la visibilidad, `quieta` y «reducir movimiento». */
   const revisar = () => {
-    const ajuste = ajustarLienzo(partes);
-    medidas = ajuste.medidas;
+    const { medidas, borrado } = ajustarLienzo(partes);
+    escena.fijarMedidas(medidas);
     if (!entorno.seVe() || medidas.ancho <= 0 || medidas.alto <= 0) return detener();
-    if (!entorno.reducirMovimiento()) return seguirAnimando(bucle, ajuste.borrado, dibujar);
+    if (!sinMovimiento()) return seguirAnimando(bucle, borrado, escena.dibujar);
     detener();
-    animacion = estadoFinal(animacion);
-    dibujar();
+    escena.dibujarFinal();
   };
 
   const soltar = entorno.alCambiar(revisar);
@@ -90,9 +58,12 @@ export function crearMotor(partes: PartesMotor): MotorEsfera {
 
   return {
     cambiar: (estado: EstadoEsfera) => {
-      if (!montado || estado === animacion.estado) return;
-      animacion = cambiarEstado(animacion, estado);
-      if (entorno.reducirMovimiento()) revisar();
+      if (montado && escena.cambiar(estado) && sinMovimiento()) revisar();
+    },
+    fijarQuieta: (nueva: boolean) => {
+      if (!montado || nueva === quieta) return;
+      quieta = nueva;
+      revisar();
     },
     desmontar: () => {
       if (!montado) return;
@@ -103,10 +74,16 @@ export function crearMotor(partes: PartesMotor): MotorEsfera {
   };
 }
 
-const MOTOR_INERTE: MotorEsfera = Object.freeze({ cambiar: () => {}, desmontar: () => {} });
+const MOTOR_INERTE: MotorEsfera = Object.freeze({ cambiar: () => {}, fijarQuieta: () => {}, desmontar: () => {} });
+
+interface Opciones {
+  readonly azar?: Azar;
+  readonly quieta?: boolean;
+}
 
 /** Sin contexto 2D (navegador sin lienzo) la pantalla sigue igual, solo que sin esfera. */
-export function montarEsfera(lienzo: LienzoEsfera, entorno: EntornoEsfera, azar: Azar = Math.random): MotorEsfera {
+export function montarEsfera(lienzo: LienzoEsfera, entorno: EntornoEsfera, opciones: Opciones = {}): MotorEsfera {
   const contexto = lienzo.getContext("2d");
-  return contexto ? crearMotor({ lienzo, contexto, entorno, azar }) : MOTOR_INERTE;
+  const { azar = Math.random, quieta } = opciones;
+  return contexto ? crearMotor({ lienzo, contexto, entorno, azar, quieta }) : MOTOR_INERTE;
 }

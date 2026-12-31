@@ -33,7 +33,15 @@ describe("fluidez", () => {
     const despues = registrarCuadro(antes, 60_000);
 
     expect(despues.suma).toBe(antes.suma);
-    expect(cuantosPuntos(cuadros(despues, 15, 19))).toBe(3000);
+    expect(cuantosPuntos(cuadros(despues, 30, 19))).toBe(3000);
+  });
+
+  test("pausar borra la tanda a medias: hacen falta 30 cuadros nuevos para decidir", () => {
+    const antes = pausarFluidez(cuadros(crearFluidez(), 29, 25));
+    const despues = cuadros(registrarCuadro(antes, 60_000), 29, 25);
+
+    expect(cuantosPuntos(despues)).toBe(3000);
+    expect(cuantosPuntos(cuadros(despues, 1, 25))).toBe(1200);
   });
 
   test("cuadros de 300 ms sí bajan, y cada muestra cuenta como mucho 100 ms", () => {

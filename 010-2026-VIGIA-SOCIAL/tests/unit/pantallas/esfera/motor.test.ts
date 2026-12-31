@@ -11,11 +11,14 @@ import { entornoDoble } from "./apoyo/entorno-doble";
 const PALETA = crearPaleta();
 const PASO_ALERTA = 27;
 
-function montar(condiciones: Parameters<ReturnType<typeof entornoDoble>["cambiar"]>[0] = {}) {
+function montar(
+  condiciones: Parameters<ReturnType<typeof entornoDoble>["cambiar"]>[0] = {},
+  opciones: { readonly quieta?: boolean } = {},
+) {
   const lienzo = contextoDoble();
   const doble = entornoDoble();
   doble.cambiar(condiciones);
-  const motor = crearMotor({ lienzo: lienzo.lienzo, contexto: lienzo.contexto, entorno: doble.entorno, azar: azarSembrado() });
+  const motor = crearMotor({ lienzo: lienzo.lienzo, contexto: lienzo.contexto, entorno: doble.entorno, azar: azarSembrado(), ...opciones });
   const correr = (cuadros: number, ms = 16) => {
     for (let i = 0; i < cuadros; i += 1) {
       lienzo.limpiar();
@@ -26,10 +29,10 @@ function montar(condiciones: Parameters<ReturnType<typeof entornoDoble>["cambiar
 }
 
 /** Lo que debe verse en el cuadro fijo: nube junta, sin giro ni habla, con el color `s`. */
-function cuadroEsperado(s: number) {
+function cuadroEsperado(s: number, ancho = 400) {
   const nube = crearNube(azarSembrado());
   const puntos = crearPuntos(nube.cantidad);
-  const medidas = calcularMedidas({ ancho: 400, alto: 800, densidad: 2 });
+  const medidas = calcularMedidas({ ancho, alto: 800, densidad: 2 });
   calcularPuntos(nube, { s, habla: 0, forma: 1, t: 0, giro: 0 }, medidas, nube.cantidad, puntos);
   return Array.from(puntos.u.subarray(0, puntos.cantidad));
 }
@@ -58,6 +61,27 @@ describe("motor: cuadros y tamaño", () => {
     doble.cambiar({ ancho: 400 });
     correr(1);
     expect(lienzo.puntos()).toHaveLength(3000);
+  });
+
+  test("con alto 0 no pinta ni pide cuadros", () => {
+    const { lienzo, doble } = montar({ alto: 0 });
+
+    expect(doble.pedidos()).toBe(0);
+    expect(lienzo.rectangulos).toHaveLength(0);
+  });
+
+  test("el mismo tiempo en cuadros de 8 o de 16 ms deja la nube en el mismo sitio", () => {
+    const lentos = montar();
+    const rapidos = montar();
+
+    lentos.correr(1 + 30, 16);
+    rapidos.correr(1 + 60, 8);
+
+    const esperado = lentos.lienzo.puntos();
+    const obtenido = rapidos.lienzo.puntos();
+    expect(obtenido).toHaveLength(esperado.length);
+    const peor = Math.max(...esperado.map((r, i) => Math.hypot(r.x - obtenido[i].x, r.y - obtenido[i].y)));
+    expect(peor).toBeLessThan(0.01);
   });
 
   test("con cuadros lentos pasa a 1.200 puntos", () => {
@@ -188,7 +212,7 @@ describe("motor: reducir movimiento", () => {
     doble.cambiar({ ancho: 300 });
 
     expect(lienzo.lienzo.width).toBe(600);
-    expect(lienzo.puntos()).toHaveLength(3000);
+    expect(lienzo.puntos().map((r) => r.x)).toEqual(cuadroEsperado(0, 300));
   });
 
   test("activarlo detiene el movimiento y desactivarlo lo reanuda", () => {
@@ -202,6 +226,119 @@ describe("motor: reducir movimiento", () => {
 
     doble.cambiar({ reducir: false });
     expect(doble.pendientes()).toBe(1);
+  });
+});
+
+describe("motor: quieta", () => {
+  const posiciones = (lienzo: ReturnType<typeof contextoDoble>) => lienzo.puntos().map((r) => r.x);
+  const deAlerta = (lienzo: ReturnType<typeof contextoDoble>) =>
+    lienzo.puntos().every((r) => PALETA.puntos[PASO_ALERTA].includes(r.estilo as string));
+
+  test("al fijarla detiene el bucle y dibuja un solo cuadro con el estado final", () => {
+    const { lienzo, doble, motor, correr } = montar();
+    motor.cambiar("alerta");
+    correr(3);
+    lienzo.limpiar();
+
+    motor.fijarQuieta(true);
+    motor.fijarQuieta(true);
+
+    expect(doble.pendientes()).toBe(0);
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(posiciones(lienzo)).toEqual(cuadroEsperado(0.85));
+    correr(3);
+    expect(lienzo.rectangulos).toHaveLength(0);
+  });
+
+  test("pausada no es apagada: si llega alerta, dibuja un cuadro fijo con los colores de alerta", () => {
+    const { lienzo, doble, motor } = montar();
+    motor.fijarQuieta(true);
+    const pedidos = doble.pedidos();
+    lienzo.limpiar();
+
+    motor.cambiar("alerta");
+
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(lienzo.degradados[0].paradas[2][1]).toBe(`rgba(${PALETA.halo[PASO_ALERTA]},0)`);
+    expect(lienzo.puntos()).toHaveLength(3000);
+    expect(deAlerta(lienzo)).toBe(true);
+    expect(posiciones(lienzo)).toEqual(cuadroEsperado(0.85));
+    expect([doble.pedidos(), doble.pendientes()]).toEqual([pedidos, 0]);
+  });
+
+  test("estando quieta, cambiar de tamaño dibuja un solo cuadro", () => {
+    const { lienzo, doble, motor } = montar();
+    motor.fijarQuieta(true);
+    lienzo.limpiar();
+
+    doble.cambiar({ ancho: 300 });
+
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(posiciones(lienzo)).toEqual(cuadroEsperado(0, 300));
+    expect(doble.pendientes()).toBe(0);
+  });
+
+  test("al quitarla sigue desde el cuadro fijo, sin salto", () => {
+    const { lienzo, doble, motor, correr } = montar();
+    correr(3);
+    motor.fijarQuieta(true);
+    const fijo = cuadroEsperado(0);
+    doble.avanzar(60_000);
+
+    motor.fijarQuieta(false);
+    expect(doble.pendientes()).toBe(1);
+    correr(1, 5_000);
+    expect(posiciones(lienzo)).toEqual(fijo);
+    correr(1);
+    expect(posiciones(lienzo)).not.toEqual(fijo);
+  });
+
+  test("la pausa no cuenta en la fluidez", () => {
+    const { lienzo, doble, motor, correr } = montar();
+    correr(16, 19);
+    motor.fijarQuieta(true);
+    doble.avanzar(60_000);
+    motor.fijarQuieta(false);
+
+    correr(32, 19);
+
+    expect(lienzo.puntos()).toHaveLength(3000);
+  });
+
+  test("si nace quieta no pide ni un cuadro y dibuja el fijo", () => {
+    const { lienzo, doble } = montar({}, { quieta: true });
+
+    expect(doble.pedidos()).toBe(0);
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(posiciones(lienzo)).toEqual(cuadroEsperado(0));
+  });
+
+  test("quitarla no anula «reducir movimiento»", () => {
+    const { doble, motor } = montar({ reducir: true }, { quieta: true });
+
+    motor.fijarQuieta(false);
+
+    expect(doble.pedidos()).toBe(0);
+  });
+
+  test("oculta no dibuja, y al volver a verse dibuja el fijo sin pedir cuadros", () => {
+    const { lienzo, doble } = montar({ seVe: false }, { quieta: true });
+    expect(lienzo.rectangulos).toHaveLength(0);
+
+    doble.cambiar({ seVe: true });
+
+    expect(lienzo.degradados).toHaveLength(1);
+    expect(doble.pedidos()).toBe(0);
+  });
+
+  test("tras desmontar no hace nada", () => {
+    const { lienzo, doble, motor } = montar();
+    motor.desmontar();
+    lienzo.limpiar();
+
+    motor.fijarQuieta(true);
+
+    expect([lienzo.rectangulos.length, doble.pendientes()]).toEqual([0, 0]);
   });
 });
 

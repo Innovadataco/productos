@@ -39,10 +39,25 @@
   border-radius: 22px;
   background: #09090d;
   color: #fff;
+  text-align: center;
   text-decoration: none;
+}
+
+.boton:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
 }
 
 .boton[aria-current="true"] {
   background: #fff;
   color: #09090d;
+}
+
+/* Con colores forzados el fondo invertido desaparece: la marca pasa a ser borde grueso y subrayado. */
+@media (forced-colors: active) {
+  .boton[aria-current="true"] {
+    border-width: 4px;
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+  }
 }

@@ -30,9 +30,9 @@ export function registrarCuadro(fluidez: Fluidez, ms: number): Fluidez {
   return { anterior: ms, suma: 0, cuadros: 0, reducida: suma / cuadros > LIMITE_CUADRO_MS };
 }
 
-/** El primer cuadro tras reanudar no se mide: su intervalo es la pausa. */
+/** El primer cuadro tras reanudar no se mide (su intervalo es la pausa) y la tanda a medias se descarta. */
 export function pausarFluidez(fluidez: Fluidez): Fluidez {
-  return { ...fluidez, anterior: null };
+  return { ...fluidez, anterior: null, suma: 0, cuadros: 0 };
 }
 
 export function cuantosPuntos(fluidez: Fluidez): number {

@@ -1,5 +1,6 @@
 /** Tipos internos de la esfera. La pantalla solo conoce `EstadoEsfera`. */
-export type EstadoEsfera = "calma" | "alerta" | "pensando";
+export const ESTADOS_ESFERA = ["calma", "alerta", "pensando"] as const;
+export type EstadoEsfera = (typeof ESTADOS_ESFERA)[number];
 
 /** Número al azar en [0, 1). Se inyecta para que las pruebas repitan la misma nube. */
 export type Azar = () => number;
@@ -22,6 +23,7 @@ export interface EntornoEsfera {
 
 export interface MotorEsfera {
   readonly cambiar: (estado: EstadoEsfera) => void;
+  readonly fijarQuieta: (quieta: boolean) => void;
   readonly desmontar: () => void;
 }
 
