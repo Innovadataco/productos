@@ -127,7 +127,7 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - **Origen:** lo que cambia algo exige `Origin` igual a `VIGIA_ORIGEN`; no se leen `Host` ni `X-Forwarded-*`.
 - **La sesión anterior del navegador:** al registrar o entrar, con la nueva ya abierta se cierra la que traía la cookie, sea de quien sea. Las de otros equipos siguen. Corre aparte: si falla, se registra y la respuesta no cambia.
 - **Purga:** después de cada entrada correcta la web pide borrar (`vs010_cuenta_purgar`, hasta 500 filas por tabla en cada llamada) los intentos, sesiones y enlaces vencidos hace más de 30 días y los retos gastados hace más de 1 hora; si nadie entra, espera.
-- **Plazos:** la persona recibe 503 a los 10 s de la operación entera. Ninguna consulta se abandona: cada espera tiene su límite y el lugar del cupo se libera cuando el trabajo termina. Vencido el plazo no se empiezan escrituras.
+- **Plazos:** la persona recibe 503 a los 10 s de la operación entera. Ninguna consulta se abandona: cada espera tiene su límite y el lugar del cupo se libera cuando el trabajo termina. Vencido el plazo no se piden escrituras nuevas; una ya pedida puede completarse después, y por eso un 503 no dice si alcanzó a hacerse.
 
   | Espera | Límite | Dónde |
   |---|---|---|
@@ -206,7 +206,7 @@ npm run db:preparar
 - **Pooler:** un pooler entre la app y la base puede hacer fallar la comprobación de `session_user`, y entonces el proceso no arranca. No está probado.
 - **Quien tenga la conexión de `vs010_ingreso` puede frenar la baja de un usuario** dejando abierta una transacción que abrió una sesión suya: la fila del usuario queda retenida hasta que la transacción termina.
 - **SIGTERM durante el arranque del agente:** si llega mientras comprueba la base, el proceso muere por la señal, no con código 0.
-- **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es.
+- **No hay un camino para quitarle la llave a una persona** mientras no exista el PR 1c (revocar llaves, baja de usuario y purga como comandos). Hacerlo a mano en la base no lo es. Mientras tanto, antes de ascender a alguien a administrador se confirma con esa persona qué equipos tiene registrados.
 - **El enlace de `cuenta:acceso` queda en la pantalla y en el registro de la terminal** de quien lo corre. En producción lo corre una persona, en su terminal. Quien lo reciba o lo vea puede usarlo.
 - **Una inundación desde la red puede dar «ocupado»** mientras dura; frenarla le toca al proxy o a la red.
 - **Dos «Vigía Social» en un equipo:** si un enlace vence o se reemplaza sin completar el registro y se emite otro, el identificador cambia y el equipo puede mostrar dos. Que el equipo reemplace la llave vieja cuando el identificador se repite es lo que dice la especificación; no se ha comprobado en un teléfono real.
