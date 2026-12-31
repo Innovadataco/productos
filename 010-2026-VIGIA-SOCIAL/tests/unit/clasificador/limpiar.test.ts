@@ -647,3 +647,41 @@ describe("textos adversos de 100.000 caracteres", () => {
     expect(performance.now() - inicio).toBeLessThan(3_000);
   });
 });
+
+describe("invisibles en cadena y controles", () => {
+  const ZWJ = "\u200d";
+  const VS = "\ufe0f";
+
+  test.each<[string, string, string]>([
+    ["el relleno braille entre nombre y apellido", "Evaristo\u2800Monteluna llegó", "[persona] llegó"],
+    ["el objeto de reemplazo entre nombre y apellido", "Evaristo\ufffcMonteluna llegó", "[persona] llegó"],
+    ["la @ partida con selector y unidor", `hola @${VS}${ZWJ}usuario`, "hola [cuenta]"],
+    ["selectores en cadena dentro del nombre", `Eva${VS}${VS}${ZWJ}${VS}risto llegó`, "[persona] llegó"],
+    ["un separador de línea dentro del nombre", "Eva\u2028risto llegó", "[persona] llegó"],
+    ["un separador de párrafo dentro del nombre", "Eva\u2029risto llegó", "[persona] llegó"],
+    ["un control C0 dentro del nombre", "Eva\u0001ris\u000bto llegó", "[persona] llegó"],
+    ["un control C1 dentro del nombre", "Eva\u0085ris\u009fto llegó", "[persona] llegó"],
+    ["un unidor tras un dígito", `7${ZWJ}Eva${ZWJ}risto`, "7[persona]"],
+    ["sesenta unidores tras un dígito", `1${ZWJ.repeat(60)} ya`, "1 ya"],
+    ["un selector tras un dígito que no es tecla", `1${VS} ya`, "1 ya"],
+    ["selectores de más tras un emoji", `bien \u2764${VS}${VS}${VS} ya`, `bien \u2764${VS} ya`],
+    ["un unidor tras un emoji y antes de una letra", `bien \u{1f44d}${ZWJ}ya`, "bien \u{1f44d}ya"],
+    ["unidores en cadena entre dos emojis", `\u{1f468}${ZWJ}${ZWJ}\u{1f469}`, "\u{1f468}\u{1f469}"],
+  ])("%s", (_nombre, texto, limpio) => {
+    expect(limpiar(texto).texto).toBe(limpio);
+  });
+
+  test.each([
+    ["una familia", `\u{1f468}${ZWJ}\u{1f469}${ZWJ}\u{1f467}`],
+    ["un oficio con tono de piel", `\u{1f469}\u{1f3fd}${ZWJ}\u{1f4bb}`],
+    ["la bandera arcoíris", `\u{1f3f3}${VS}${ZWJ}\u{1f308}`],
+    ["el corazón en llamas", `\u2764${VS}${ZWJ}\u{1f525}`],
+    ["una tecla", `1${VS}\u20e3 y #${VS}\u20e3`],
+  ])("un emoji compuesto legítimo sobrevive: %s", (_nombre, emoji) => {
+    expect(limpiar(`bien ${emoji} ya`).texto).toBe(`bien ${emoji} ya`);
+  });
+
+  test("el salto de línea, la tabulación y el retorno se conservan", () => {
+    expect(limpiar("uno\ndos\ttres\r\ncuatro").texto).toBe("uno\ndos\ttres\r\ncuatro");
+  });
+});

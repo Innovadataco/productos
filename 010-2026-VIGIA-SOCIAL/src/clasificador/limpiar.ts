@@ -12,11 +12,18 @@ export interface TextoLimpio {
 // comprueban las pruebas con textos adversos.
 
 /**
- * Invisibles y de formato: parten un nombre o una «@». El unidor, el selector de variante y las etiquetas se conservan
- * solo cuando siguen a un emoji (o a la tecla de «1️⃣»).
+ * Invisibles, de formato y controles (salvo tabulación y saltos de línea): parten un nombre o una «@». El unidor, el
+ * selector de variante y las etiquetas tienen su propia regla.
  */
 const INVISIBLES =
-  /(?![\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}])[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0E\uFE0F\u{E0020}-\u{E007E}0-9#*])[\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}]/gu;
+  /(?![\u200D\uFE0E\uFE0F\u{E0020}-\u{E007F}])[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]|(?![\t\n\r])\p{Cc}/gu;
+/** Un solo selector y tras su base: un pictograma, o la cifra de una tecla («1️⃣»). */
+const SELECTOR_SUELTO = /(?<!\p{Extended_Pictographic})(?<![0-9#*](?=[\uFE0E\uFE0F]\u20E3))[\uFE0E\uFE0F]/gu;
+/** El unidor solo une dos pictogramas; el primero puede traer su tono de piel o su selector. */
+const UNIDOR_SUELTO =
+  /(?<!\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]{0,2})\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
+/** No se ven o no son letra, pero tampoco son espacio: entre nombre y apellido lo esconderían. */
+const HUECOS = /[\u2800\uFFFC]/g;
 /**
  * Las letras invisibles de etiqueta solo se conservan en las tres banderas de región que existen: en cualquier otro
  * sitio pueden llevar un mensaje entero que nadie ve.
@@ -137,9 +144,14 @@ function separarIniciales(texto: string, persona: Persona) {
 
 export function limpiarTexto(crudo: string, persona: Persona): TextoLimpio {
   const propias = new Set(persona.cuentas.map(claveCuenta));
-  const visible = neutralizarMarcadores(
-    crudo.replace(LETRAS_DE_ETIQUETA, "$1").replace(INVISIBLES, "").normalize("NFC"),
-  );
+  // En este orden: primero lo que sobra siempre, para que no sirva de apoyo a un selector o a un unidor.
+  const sinInvisibles = crudo
+    .replace(LETRAS_DE_ETIQUETA, "$1")
+    .replace(HUECOS, " ")
+    .replace(INVISIBLES, "")
+    .replace(SELECTOR_SUELTO, "")
+    .replace(UNIDOR_SUELTO, "");
+  const visible = neutralizarMarcadores(sinInvisibles.normalize("NFC"));
   const tapado = taparEnlacesYCorreos(visible, persona);
   const { resto, iniciales } = separarIniciales(tapado.texto, persona);
   let mencionada = tapado.nombraba;
