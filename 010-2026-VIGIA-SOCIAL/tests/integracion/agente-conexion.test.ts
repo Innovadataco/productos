@@ -129,7 +129,7 @@ async function preparar(venceEnMin: number) {
   return sobre;
 }
 
-test("con SIGTERM y la renovación en vuelo, no termina hasta guardar el permiso nuevo", async () => {
+test("COMPUERTA · apagar con una renovación en vuelo guarda el permiso nuevo antes de terminar", async () => {
   const sobre = await preparar(5);
   let contestar = (): void => {};
   const retenida = new Promise<Response>((resolver) => (contestar = () => resolver(respuesta())));
