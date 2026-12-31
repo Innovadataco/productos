@@ -5,6 +5,7 @@ import { altaEnTransaccion, type DatosDeAlta } from "@/comandos/alta";
 import { leerArgumentos } from "@/comandos/argumentos";
 import { bajaEnTransaccion } from "@/comandos/baja";
 import { ErrorMostrable } from "@/errores";
+import { CORREOS_INVALIDOS, CORREOS_VALIDOS } from "../../apoyo/correos";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");
@@ -90,6 +91,20 @@ describe("alta", () => {
     const correo = `${"a".repeat(254 - dominio.length)}${dominio}`;
     await altaEnTransaccion(tx, { ...DATOS, correo }, llavero);
     expect(tablas()).toContain("usuario_cliente");
+  });
+
+  test.each(CORREOS_INVALIDOS)("con un correo $caso no escribe nada", async ({ texto }) => {
+    const { tx, sentencias } = transaccionFalsa();
+    await expect(altaEnTransaccion(tx, { ...DATOS, correo: texto }, llavero)).rejects.toThrow(/correo/);
+    expect(sentencias).toEqual([]);
+  });
+
+  test.each(CORREOS_VALIDOS)("guarda normalizado un correo $caso", async ({ texto, ts }) => {
+    const { tx } = transaccionFalsa();
+    await altaEnTransaccion(tx, { ...DATOS, correo: texto }, llavero);
+    const escrituras = (tx as { $executeRaw: ReturnType<typeof vi.fn> }).$executeRaw.mock.calls;
+    const usuario = escrituras.find(([partes]) => String(partes[0]).includes("INSERT INTO usuario ("));
+    expect(usuario?.[2]).toBe(ts);
   });
 
   test("con un correo que ya existe responde en genérico y no escribe", async () => {

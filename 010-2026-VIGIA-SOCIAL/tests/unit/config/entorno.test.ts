@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { NIVEL_LOG_OMISION, PUERTO_OMISION, VERSION_OMISION, leerEntorno } from "@/config/entorno";
+import {
+  NIVEL_LOG_OMISION,
+  PUERTO_OMISION,
+  SESION_INACTIVIDAD_MAXIMA_MIN,
+  SESION_VIDA_MAXIMA_MIN,
+  VERSION_OMISION,
+  leerDuracionDeSesion,
+  leerEntorno,
+} from "@/config/entorno";
 
 describe("leerEntorno", () => {
   test("sin variables usa las omisiones documentadas", () => {
@@ -37,5 +45,59 @@ describe("leerEntorno", () => {
 
   test("el resultado es inmutable", () => {
     expect(Object.isFrozen(leerEntorno({}))).toBe(true);
+  });
+});
+
+describe("leerDuracionDeSesion", () => {
+  const VIDA = "VIGIA_SESION_VIDA_MIN";
+  const INACTIVIDAD = "VIGIA_SESION_INACTIVIDAD_MIN";
+
+  test("sin variables usa los máximos: 8 horas de vida y 30 minutos de inactividad", () => {
+    expect(leerDuracionDeSesion({})).toEqual({ vidaMin: 480, inactividadMin: 30 });
+    expect([SESION_VIDA_MAXIMA_MIN, SESION_INACTIVIDAD_MAXIMA_MIN]).toEqual([480, 30]);
+  });
+
+  test("trata la cadena vacía como ausente", () => {
+    expect(leerDuracionDeSesion({ [VIDA]: "", [INACTIVIDAD]: "" })).toEqual(leerDuracionDeSesion({}));
+  });
+
+  test.each([
+    ["acortadas", "60", "5"],
+    ["en el mínimo", "1", "1"],
+    ["en el máximo", "480", "30"],
+    ["iguales entre sí", "20", "20"],
+  ])("admite duraciones %s", (_caso, vida, inactividad) => {
+    expect(leerDuracionDeSesion({ [VIDA]: vida, [INACTIVIDAD]: inactividad })).toEqual({
+      vidaMin: Number(vida),
+      inactividadMin: Number(inactividad),
+    });
+  });
+
+  const NO_ADMITIDOS = ["0", "-1", "1.5", "abc", "1e2", "0x10", " ", " 5", "5 ", "５", "9".repeat(40)];
+
+  test.each([...NO_ADMITIDOS, "481"])("rechaza una vida %j y nombra la variable", (valor) => {
+    expect(() => leerDuracionDeSesion({ [VIDA]: valor })).toThrow(/^VIGIA_SESION_VIDA_MIN /);
+  });
+
+  test.each([...NO_ADMITIDOS, "31"])("rechaza una inactividad %j y nombra la variable", (valor) => {
+    expect(() => leerDuracionDeSesion({ [INACTIVIDAD]: valor })).toThrow(/^VIGIA_SESION_INACTIVIDAD_MIN /);
+  });
+
+  test.each([VIDA, INACTIVIDAD])("el error de %s no muestra el valor ni el resto del entorno", (variable) => {
+    const env = { [variable]: "valor-que-no-debe-salir", SECRETO_FICTICIO: "tampoco-esto" };
+    expect(() => leerDuracionDeSesion(env)).toThrow(
+      expect.objectContaining({ message: expect.not.stringMatching(/valor-que-no-debe-salir|tampoco-esto/) }),
+    );
+  });
+
+  test.each([
+    ["las dos dadas", { [VIDA]: "10", [INACTIVIDAD]: "11" }],
+    ["la inactividad por omisión", { [VIDA]: "29" }],
+  ])("rechaza una inactividad mayor que la vida (%s)", (_caso, env) => {
+    expect(() => leerDuracionDeSesion(env)).toThrow(/VIGIA_SESION_INACTIVIDAD_MIN.*VIGIA_SESION_VIDA_MIN/);
+  });
+
+  test("el resultado es inmutable", () => {
+    expect(Object.isFrozen(leerDuracionDeSesion({}))).toBe(true);
   });
 });

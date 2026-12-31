@@ -9,6 +9,10 @@ export const PUERTO_OMISION = 5011;
 export const NIVEL_LOG_OMISION = "info";
 /** Versión que reporta /api/salud (APP_VERSION); en producción, el hash del commit. */
 export const VERSION_OMISION = "local";
+/** Minutos que vive una sesión (VIGIA_SESION_VIDA_MIN): es la omisión y el máximo, 8 horas. */
+export const SESION_VIDA_MAXIMA_MIN = 480;
+/** Minutos sin uso tras los que muere (VIGIA_SESION_INACTIVIDAD_MIN): es la omisión y el máximo. */
+export const SESION_INACTIVIDAD_MAXIMA_MIN = 30;
 
 export const NIVELES_LOG = ["debug", "info", "warn", "error"] as const;
 export type NivelLog = (typeof NIVELES_LOG)[number];
@@ -45,4 +49,28 @@ export function leerEntorno(env: Record<string, string | undefined>): Entorno {
     nivelLog: leerNivelLog(env.VIGIA_NIVEL_LOG),
     version: env.APP_VERSION || VERSION_OMISION,
   });
+}
+
+export interface DuracionDeSesion {
+  readonly vidaMin: number;
+  readonly inactividadMin: number;
+}
+
+/** Entero de 1 a `maximo`; sin valor, `maximo`: por entorno solo se puede acortar. */
+function leerMinutos(env: Record<string, string | undefined>, variable: string, maximo: number): number {
+  const valor = env[variable];
+  if (!valor) return maximo;
+  const minutos = /^\d+$/.test(valor) ? Number(valor) : Number.NaN;
+  if (minutos >= 1 && minutos <= maximo) return minutos;
+  throw new Error(`${variable} inválido: debe ser un entero entre 1 y ${maximo}`);
+}
+
+/** Lee la duración de la sesión. El error nombra la variable y no muestra su valor. */
+export function leerDuracionDeSesion(env: Record<string, string | undefined>): DuracionDeSesion {
+  const vidaMin = leerMinutos(env, "VIGIA_SESION_VIDA_MIN", SESION_VIDA_MAXIMA_MIN);
+  const inactividadMin = leerMinutos(env, "VIGIA_SESION_INACTIVIDAD_MIN", SESION_INACTIVIDAD_MAXIMA_MIN);
+  if (inactividadMin > vidaMin) {
+    throw new Error("VIGIA_SESION_INACTIVIDAD_MIN inválido: no puede ser mayor que VIGIA_SESION_VIDA_MIN");
+  }
+  return Object.freeze({ vidaMin, inactividadMin });
 }
