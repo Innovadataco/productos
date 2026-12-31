@@ -7,13 +7,15 @@
   },
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p ${VIGIA_PUERTO:-5011}",
-    "build": "next build",
+    "build": "node scripts/comprobar-vitrina.mjs --limpiar && VIGIA_VITRINA=0 next build && node scripts/comprobar-vitrina.mjs",
+    "build:vitrina": "VIGIA_VITRINA=1 next build",
     "start": "next start -H 127.0.0.1 -p ${VIGIA_PUERTO:-5011}",
     "agente": "tsx src/agente/principal.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --config vitest.config.ts",
     "test:cobertura": "vitest run --config vitest.config.ts --coverage",
+    "test:e2e": "playwright test",
     "test:candados": "bash scripts/ci/candado-datos-reales.test.sh && bash scripts/ci/candado-datos-reales.sh && bash scripts/ci/si-hay-prisma.test.sh",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose stop db",
@@ -24,13 +26,18 @@
     "cliente:baja": "tsx src/comandos/principal.ts baja"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.6.0",
     "@prisma/client": "5.22.0",
+    "@simplewebauthn/server": "14.2.1",
+    "geist": "1.10.0",
     "next": "16.4.6",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.61.1",
     "@types/node": "^22.15.17",
     "@types/react": "^19.0.12",
     "@types/react-dom": "^19.0.5",
@@ -38,6 +45,7 @@
     "eslint": "9.39.5",
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-react-hooks": "7.1.1",
+    "jsdom": "30.1.3",
     "prisma": "5.22.0",
     "tsx": "^4.23.15",
     "typescript": "^5.8.3",
@@ -50,6 +58,7 @@
     "@babel/helper-module-transforms": "7.29.14",
     "@babel/helpers": "7.29.14",
     "@babel/traverse": "7.29.14",
+    "@babel/runtime": "7.29.15",
     "@eslint-community/regexpp": "4.12.3",
     "axe-core": "4.14.0",
     "browserslist": "4.29.5",
@@ -57,6 +66,7 @@
     "node-releases": "2.0.64",
     "object-inspect": "1.13.4",
     "update-browserslist-db": "1.3.4",
+    "standardwebhooks": "1.3.0",
     "@typescript-eslint/eslint-plugin": {
       "ignore": "7.0.14"
     }
