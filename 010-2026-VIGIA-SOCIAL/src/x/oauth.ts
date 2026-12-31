@@ -13,6 +13,7 @@ import {
   ErrorXNoDisponible,
   ErrorXPermisosIndebidos,
   ErrorXPeticionRechazada,
+  ErrorXRenovacionIncompleta,
   ErrorXResultadoIncierto,
 } from "./errores";
 import { decidir, esperaPedida } from "./espera";
@@ -177,8 +178,7 @@ export async function renovar(
   }
   if (!r.acceso || !r.renovacion || !r.vida) {
     // Lo llegado no se puede usar: no se deja vivo.
-    await retirarLlegados(app, r, d, a);
-    throw new ErrorXResultadoIncierto("renovacion");
+    throw new ErrorXRenovacionIncompleta(await retirarLlegados(app, r, d, a));
   }
   return autorizacion(r.acceso, r.renovacion, desde, r.vida, previa.permisos);
 }

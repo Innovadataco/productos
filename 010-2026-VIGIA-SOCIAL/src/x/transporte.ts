@@ -119,6 +119,8 @@ async function enviar(d: DependenciasX, url: string, peticion: RequestInit, o: O
     // «manual»: el 3xx llega como respuesta y no se sigue, así el token no viaja a otro host.
     const llamada = d.fetch(url, { ...peticion, redirect: "manual", signal: control.signal });
     const r = await Promise.race([llamada, cortado]);
+    // Estado 0: una redirección opaca o un error de red. Node no lo entrega, pero no puede pasar por éxito.
+    if (r.status < 200) return { clase: "incierto" };
     const texto = await leerTexto(r, o.respuestaMaximaBytes, cortado);
     return interpretar(r.status, r.ok, r.headers, texto);
   } catch (error) {

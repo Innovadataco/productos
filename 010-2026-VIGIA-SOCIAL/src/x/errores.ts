@@ -39,6 +39,16 @@ export class ErrorXCanjeIncompleto extends ErrorX {
   }
 }
 
+export class ErrorXRenovacionIncompleta extends ErrorX {
+  constructor(readonly retirados: boolean) {
+    super(
+      retirados
+        ? "X respondió la renovación incompleta; lo recibido se retiró y hay que volver a autorizar."
+        : "X respondió la renovación incompleta y no consta que se haya retirado; hay que volver a autorizar.",
+    );
+  }
+}
+
 export class ErrorXResultadoIncierto extends ErrorX {
   constructor(readonly operacion: "canje" | "renovacion") {
     super("No se sabe si X completó la operación; no se repite y hay que volver a autorizar.");

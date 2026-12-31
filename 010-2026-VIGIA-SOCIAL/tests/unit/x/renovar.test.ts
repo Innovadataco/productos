@@ -69,11 +69,26 @@ describe("renovar con respuesta incompleta o redirigida", () => {
     [{ refresh_token: undefined }, ["acceso-nuevo"]],
     [{ access_token: undefined }, ["renovacion-nueva"]],
     [{ expires_in: 0 }, ["renovacion-nueva", "acceso-nuevo"]],
-  ])("con %j retira lo llegado y el resultado es incierto", async (cambios, esperados) => {
+  ])("con %j retira lo llegado y lo dice", async (cambios, esperados) => {
     const x = montar({ cuerpo: respuestaToken(cambios) }, revocado, revocado);
-    expect(await fallo(renueva(x))).toBeInstanceOf(errores.ErrorXResultadoIncierto);
+    const error = await fallo(renueva(x));
+    expect(error).toBeInstanceOf(errores.ErrorXRenovacionIncompleta);
+    expect((error as errores.ErrorXRenovacionIncompleta).retirados).toBe(true);
     expect(x.retirados()).toEqual(esperados);
     expect(x.rechazadas).toEqual([]);
+  });
+
+  test("incompleta y con el retiro fallido, no lo calla", async () => {
+    const x = montar({ cuerpo: respuestaToken({ expires_in: 0 }) }, revocado, { estado: 400 });
+    const error = await fallo(renueva(x));
+    expect((error as errores.ErrorXRenovacionIncompleta).retirados).toBe(false);
+  });
+
+  test("incompleta sin ningún token no afirma que haya retirado nada", async () => {
+    const x = montar({ cuerpo: {} });
+    const error = await fallo(renueva(x));
+    expect((error as errores.ErrorXRenovacionIncompleta).retirados).toBe(false);
+    expect(x.peticiones).toHaveLength(1);
   });
 
   test("un 302 no es éxito", async () => {
@@ -84,6 +99,12 @@ describe("renovar con respuesta incompleta o redirigida", () => {
 });
 
 describe("retirar", () => {
+  test("una respuesta con estado 0 no es un retiro hecho", async () => {
+    const x = montar();
+    const d = { ...x.d, fetch: async () => Response.error() };
+    expect(await retirar(APP, PREVIA, d)).toEqual({ renovacion: false, acceso: false });
+  });
+
   test("si la espera falla, ese token da falso y se sigue con el otro", async () => {
     const x = montar({ estado: 503 }, revocado);
     const d = { ...x.d, esperar: async () => Promise.reject(new Error("abortada")) };

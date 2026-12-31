@@ -11,6 +11,8 @@ const todos = (): readonly errores.ErrorX[] => [
   new errores.ErrorXPermisosIndebidos(false),
   new errores.ErrorXCanjeIncompleto(true),
   new errores.ErrorXCanjeIncompleto(false),
+  new errores.ErrorXRenovacionIncompleta(true),
+  new errores.ErrorXRenovacionIncompleta(false),
   new errores.ErrorXResultadoIncierto("canje"),
   new errores.ErrorXResultadoIncierto("renovacion"),
   new errores.ErrorXAutorizacionCaducada(),
