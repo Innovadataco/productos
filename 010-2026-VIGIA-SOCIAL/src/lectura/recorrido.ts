@@ -30,6 +30,7 @@ export const estadoInicial = (fuente: Fuente): EstadoFuente => ({
   descartadas: 0,
   apartadas: 0,
   posibleHueco: false,
+  dudosoHasta: null,
   historiaParcial: false,
 });
 
@@ -148,11 +149,14 @@ export function trasPagina(
     candidata: e.recorrido.candidata ?? p.masNueva,
     recibidas: e.recorrido.recibidas + p.recibidas,
   };
+  const saltada = p.ilegible && e.fuente === "menciones";
   const avanzado = {
     ...e,
     recorrido,
     descartadas: e.descartadas + p.descartadas,
-    posibleHueco: e.posibleHueco || p.algunaFueraDeVentana || (p.ilegible && e.fuente === "menciones"),
+    posibleHueco: e.posibleHueco || p.algunaFueraDeVentana || saltada,
+    // Va detrás de otra ya pedida: nada de lo suyo es posterior al inicio del recorrido.
+    dudosoHasta: saltada ? recorrido.iniciadoEn : e.dudosoHasta,
     historiaParcial: e.historiaParcial || (p.ilegible && e.fuente === "propias"),
   };
   const enElMaximo = esHistoria(e) && recorrido.recibidas >= a.maximoPrimeraLectura;

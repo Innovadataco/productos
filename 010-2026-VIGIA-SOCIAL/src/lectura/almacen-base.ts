@@ -81,7 +81,7 @@ const lecturas = (d: Deps): Pick<Almacen, "leerEstado" | "consultar" | "leerRele
     d.enTransaccion(async (tx) => {
       const [fila] = await tx.$queryRaw<Fila[]>`
         SELECT marca, marca_en, desde_id, desde_fecha, por_pagina, cursor, candidata, recibidas, iniciado_en,
-          vueltas, descartadas, apartadas, posible_hueco, historia_parcial
+          vueltas, descartadas, apartadas, posible_hueco, dudoso_hasta, historia_parcial
         FROM lectura_fuente WHERE fuente = ${fuente}`;
       return fuenteDe(fuente, fila);
     }),

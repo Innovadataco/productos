@@ -147,7 +147,7 @@ const sinSalida = (e: EstadoFuente, pedido: Recorrido, a: AjustesRecorrido): boo
 
 /** Se tira el cursor y se avisa del posible hueco. Quien llama relanza: la página se pagó y cuenta como falla. */
 async function abandonarCursor(d: DepsFuente, e: EstadoFuente): Promise<void> {
-  const estado = { ...trasCursorInservible(e), posibleHueco: true };
+  const estado = { ...trasCursorInservible(e), posibleHueco: true, dudosoHasta: e.recorrido?.iniciadoEn ?? e.dudosoHasta };
   await d.almacen.guardarPagina(d.turnoId, { estado, nuevas: [], cifras: [] });
 }
 

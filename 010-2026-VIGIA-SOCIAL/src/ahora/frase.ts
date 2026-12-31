@@ -6,23 +6,50 @@ import type { LecturaAhora, NivelAhora } from "@/pantallas/contrato/ahora";
 import { fraseDeGravedad } from "./frase-gravedad";
 import type { Conteos, Resumen } from "./resumen";
 import * as t from "./textos";
-import { diasDesde, hastaLas } from "./tiempo";
+import { desdeLas, diasDesde, hastaLas } from "./tiempo";
 import { lecturaVigente } from "./vigencia";
+
+/** Lo guardado después de la última lectura terminada no se fecha con ella: se dice que falta. `null` si no hay. */
+export function soloUnaParte(r: Resumen, ultima: Date): string | null {
+  if (diasDesde(ultima, r.ahora, r.zona) < 0 && r.hoy.menciones > 0) return t.DE_HOY_UNA_PARTE;
+  return r.parcialEn ? t.DESPUES_UNA_PARTE : null;
+}
 
 function fraseDeAlerta(r: Resumen, lectura: LecturaAhora): string {
   const { autoresEnContra: a, autoresEnContraOPendientes: completo, temas } = r.ventana;
   // Sin todas las cuentas, la mayoría podría ser de otro tema.
   const tema = completo === null ? null : t.temaDominante(temas, a);
-  const cifra = `${completo === null ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
+  const ultima = "ultima" in lectura && lectura.ultima ? new Date(lectura.ultima.iso) : null;
+  const parte = lectura.tipo !== "al_dia" && ultima !== null && soloUnaParte(r, ultima) !== null;
+  const cifra = `${completo === null || parte ? "al menos " : ""}${t.cuentas(a)} en contra ${t.enLaVentana(r.ventanaMin)}`;
   // Se nombra con más de la mitad de las cuentas, no con todas.
   const colaDeTema = tema ? `, la mayoría ${t.porTema(tema)}` : "";
   if (lectura.tipo !== "al_dia") {
-    const ultima = "ultima" in lectura ? lectura.ultima : null;
-    const desde = ultima ? `${hastaLas(new Date(ultima.iso), r.ahora, r.zona)} ${t.iban(a)} ` : "";
+    // Aquí va primero la alerta (contrato, §4).
+    if (parte) return `${t.conMayuscula(`${cifra}${colaDeTema}`)}. ${desdeLas(ultima, r.ahora, r.zona)} tengo solo una parte.`;
+    const desde = ultima ? `${hastaLas(ultima, r.ahora, r.zona)} ${t.iban(a)} ` : "";
     return t.conMayuscula(`${desde}${cifra}${colaDeTema}.`);
   }
   const antes = r.anterior.autoresEnContraOPendientes;
   return antes !== null && antes < a ? `Subieron las críticas: ${cifra}${colaDeTema}.` : t.conMayuscula(`${cifra}${colaDeTema}.`);
+}
+
+/** Pasada la medianoche, las críticas de anoche se dicen mientras sigan en la ventana. */
+function terminadaAyer({ ventana: v, ventanaMin, hoy, parcialEn }: Resumen): string {
+  if (hoy.menciones > 0) {
+    const detalle = (c: Conteos) => `${t.menciones(c.menciones)}, ${c.analizadas === 0 ? t.sinAnalisis(c) : t.enContraDe(c)}.`;
+    return v.menciones > hoy.menciones && v.enContra > 0
+      ? `${t.DE_HOY_UNA_PARTE}. ${t.conMayuscula(t.enLaVentana(ventanaMin))}, ${detalle(v)}`
+      : `${t.DE_HOY_UNA_PARTE}: ${detalle(hoy)}`;
+  }
+  if (v.enContra === 0) return t.NADA_DE_HOY;
+  const donde = t.enLaVentana(ventanaMin);
+  const cuantas = t.menciones(v.menciones);
+  return t.nadaDeHoyPero(
+    parcialEn
+      ? `${t.DESPUES_UNA_PARTE}. ${t.conMayuscula(donde)}, ${cuantas}, ${t.enContraDe(v)}`
+      : `${t.iban(v.menciones)} ${cuantas} ${donde}, ${t.enContraDe(v)}`,
+  );
 }
 
 function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "al_dia" }>): string {
@@ -30,11 +57,16 @@ function fraseSinEstarAlDia(r: Resumen, lectura: Exclude<LecturaAhora, { tipo: "
   if (!lectura.ultima) return t.SIN_LEER;
   const ultima = new Date(lectura.ultima.iso);
   const hasta = hastaLas(ultima, r.ahora, r.zona);
-  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} ${t.NADA_DE_HOY}`;
+  if (diasDesde(ultima, r.ahora, r.zona) < 0) return `${hasta} ${terminadaAyer(r)}`;
   const { hoy } = r;
   const n = hoy.menciones;
-  if (n === 0) return `${hasta} no había llegado ninguna mención hoy.`;
-  const detalle = hoy.analizadas === 0 ? t.sinAnalisis(hoy) : t.enContraDe(hoy);
+  const parte = soloUnaParte(r, ultima);
+  if (n === 0) {
+    if (parte) return `${hasta} ${parte}. ${t.HOY_NO_CONSTA}`;
+    return `${hasta} no ${hoy.completo ? "había llegado" : "me constaba"} ninguna mención hoy.`;
+  }
+  const detalle = hoy.analizadas === 0 ? t.sinAnalisis(hoy) : t.enContraDe(hoy, parte !== null || !hoy.completo || t.falta(hoy));
+  if (parte) return `${hasta} ${parte}. Hoy ${n === 1 ? "va" : "van"} ${t.menciones(n)}, ${detalle}.`;
   return `${hasta} ${t.iban(n)} ${t.menciones(n)} hoy, ${detalle}.`;
 }
 
@@ -60,7 +92,7 @@ function fraseSinContar(r: Resumen, nivel: NivelAhora | null): string {
   if (n > 0) return esperanRevision(t.conMayuscula(donde), n);
   return nivel === "calma"
     ? `Va tranquilo: ninguna mención ${donde}.`
-    : `${t.conMayuscula(donde)} no ha llegado ninguna mención.`;
+    : `${t.conMayuscula(donde)} no ${r.ventana.autoresEnContraOPendientes === null ? "me consta" : "ha llegado"} ninguna mención.`;
 }
 
 /** Lo que falta manda en la frase; lo que ya se sabe en contra no se calla. */
@@ -68,7 +100,7 @@ function fraseConFaltantes(v: Conteos, donde: string): string {
   const inicio = `${t.conMayuscula(t.llegaron(v.menciones))} ${t.menciones(v.menciones)} ${donde}`;
   if (v.analizadas === 0 && v.porRevisar > 0) return `${inicio}, ${t.sinAnalisis(v)}.`;
   // Lo demás se da por analizado, salvo que algo llegara sin texto: entonces se dice entre cuántas.
-  const restan = v.analizadas + v.sinAnalizar + v.porRevisar < v.menciones;
+  const restan = t.hayPerdidas(v);
   const criticas = v.enContra > 0 || restan ? `, ${t.enContraDe(v, restan)},` : "";
   const faltan =
     v.porRevisar > 0
@@ -102,7 +134,11 @@ function colaDeLaVentana(r: Resumen, nivel: NivelAhora | null): string {
 }
 
 function frasePrincipal(r: Resumen, nivel: NivelAhora | null): string {
-  if (r.hoy.menciones === 0 && r.ventana.menciones === 0) return t.HOY_SIN_MENCIONES;
+  if (r.hoy.menciones === 0 && r.ventana.menciones === 0) {
+    if (r.hoy.completo) return t.HOY_SIN_MENCIONES;
+    // De todo el día no se sabe; de la ventana, sí.
+    return nivel === "calma" ? fraseSinContar(r, nivel) : t.HOY_NO_CONSTA;
+  }
   if (!r.configurado) return fraseSinConfigurar(r);
   return fraseDeLaVentana(r, nivel);
 }

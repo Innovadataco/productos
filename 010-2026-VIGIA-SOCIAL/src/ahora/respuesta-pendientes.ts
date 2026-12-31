@@ -27,5 +27,6 @@ export function respuestaDePendientes(r: Resumen, corte: Corte): string {
   const falta = analisis(r);
   const partes = [falta, revision(r.pendientes.porRevisar, falta !== null)].filter((p) => p !== null);
   if (partes.length > 0) return partes.join(" ");
+  if (r.parcialEn || (!corte && !r.hoy.completo)) return "De lo que tengo no me falta nada por analizar.";
   return corte ? `${corte.hasta} no me quedaba nada por analizar.` : "Ahora no me falta nada por leer.";
 }

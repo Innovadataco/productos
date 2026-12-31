@@ -5,7 +5,7 @@
 import type { OpcionesPantalla } from "@/gasto/pantalla";
 import { peorCasoDePagina, tarifaDe, type CuentaPropia } from "@/x/contador";
 import { resolverAjustes, type AjustesX } from "@/x/parametros";
-import type { AjustesLectura, EstadoFuente } from "./tipos";
+import type { AjustesLectura, Recorrido } from "./tipos";
 
 /** La lectura no pide autores: se pagarían aparte. */
 const CON_AUTOR = false;
@@ -16,7 +16,7 @@ export interface DatosDeLectura {
   readonly cuenta: CuentaPropia | undefined;
   readonly x?: Partial<AjustesX>;
   /** Lo guardado de las propias: dice si su recorrido está achicado. */
-  readonly propias: Pick<EstadoFuente, "recorrido">;
+  readonly propias: { readonly recorrido: Pick<Recorrido, "porPagina"> | null };
 }
 
 /** La página más pequeña de publicaciones propias que se llega a pedir. La del sondeo, solo con el recorrido achicado. */

@@ -64,7 +64,7 @@ describe("nivel", () => {
   test("con una hora que no se puede leer no dice nada", () => {
     const rota = { tipo: "al_dia", ultima: { iso: "basura", etiqueta: "15:20" } } as const;
     expect(nivelDe(resumen(), { umbral: 10, lectura: rota })).toBeNull();
-    expect(nivelDeTramo(resumen(), { autoresEnContra: 0, autoresEnContraOPendientes: 0 }, { umbral: 10, lectura: rota })).toBeNull();
+    expect(nivelDeTramo(resumen(), tramo(hora("9:00")), { umbral: 10, lectura: rota })).toBeNull();
   });
 
   test("aunque diga «al día», con la última lectura de hace más de 30 minutos no es calma", () => {
@@ -101,6 +101,21 @@ describe("nivel", () => {
     }
   });
 
+  test("lo que ya guardó una lectura a medias también sostiene la alerta, nunca la calma", () => {
+    const vieja = atrasada(hora("14:06"));
+    const con = (a: number, parcialEn: Date | null) => de({ ventana: autores(a), parcialEn }, vieja);
+    expect(con(17, null)).toBeNull();
+    expect(con(17, hora("15:18"))).toBe("alerta");
+    expect(con(17, hora("14:20"))).toBeNull();
+    expect(con(9, hora("15:18"))).toBeNull();
+    expect(de({ ventana: autores(17), parcialEn: hora("15:18") }, { tipo: "primera_lectura" })).toBeNull();
+  });
+
+  test("con la última lectura en el futuro no está al día; unos segundos son la lectura que acaba de terminar", () => {
+    expect(de({}, alDia(hora("15:22")))).toBe("calma");
+    expect(de({}, alDia(hora("15:40")))).toBeNull();
+  });
+
   test("sin ninguna lectura registrada no hay alerta", () => {
     expect(de({ ventana: autores(17) }, enPausa(null))).toBeNull();
   });
@@ -119,6 +134,13 @@ describe("nivel de un tramo", () => {
     expect(nivel(3, 10)).toBeNull();
     expect(nivel(0, null)).toBeNull();
     expect(nivel(0, 0, alDia(), false)).toBeNull();
+  });
+
+  test("el que empezó después de la última lectura no es calma: de él no se ha leído nada", () => {
+    const de0a0h04 = (ultima: Date) =>
+      nivelDeTramo(resumen({ ahora: hora("0:04") }), tramo(hora("0:00")), { umbral: UMBRAL, lectura: alDia(ultima) });
+    expect(de0a0h04(hora("23:52", 14))).toBeNull();
+    expect(de0a0h04(hora("0:01"))).toBe("calma");
   });
 
   test("un tramo en alerta lo sigue siendo aunque ya no se lea", () => {

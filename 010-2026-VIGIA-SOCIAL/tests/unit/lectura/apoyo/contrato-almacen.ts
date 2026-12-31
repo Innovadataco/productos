@@ -156,6 +156,7 @@ const lleno = (fuente: Fuente, desde: "id" | "fecha"): EstadoFuente => ({
   descartadas: 3,
   apartadas: 2,
   posibleHueco: true,
+  dudosoHasta: new Date("2030-01-01T09:00:00.321Z"),
   historiaParcial: true,
 });
 
@@ -173,6 +174,14 @@ function contratoDeIdaYVuelta(fabrica: FabricaAlmacen) {
     for (const fuente of ["menciones", "propias"] as const) {
       expect(await m.almacen.leerEstado(fuente)).toEqual(lleno(fuente, desde));
     }
+  });
+
+  test("una página saltada queda anotada aunque la fuente ya tuviera su fila", async () => {
+    const estado = lleno("menciones", "id");
+    await m.almacen.guardarPagina(uuid(1), m.lote({ estado: { ...estado, dudosoHasta: null } }));
+    expect((await m.almacen.leerEstado("menciones")).dudosoHasta).toBeNull();
+    await m.almacen.guardarPagina(uuid(1), m.lote({ estado }));
+    expect((await m.almacen.leerEstado("menciones")).dudosoHasta).toEqual(estado.dudosoHasta);
   });
 
   test("la fila y sus terceros vuelven enteros", async () => {

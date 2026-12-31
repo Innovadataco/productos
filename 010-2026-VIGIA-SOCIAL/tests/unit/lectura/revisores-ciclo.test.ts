@@ -94,13 +94,14 @@ describe("C2 · una página que no se entiende tras un cursor, ya en la de 5", (
   test("una sola respuesta rara no tira el cursor: se achica", async () => {
     const { fuente } = await roto(1);
     expect(fuente.recorrido).toMatchObject({ porPagina: 5, cursor: expect.any(String) });
-    expect(fuente.posibleHueco).toBe(false);
+    expect([fuente.posibleHueco, fuente.dudosoHasta]).toEqual([false, null]);
   });
 
   test("si vuelve a salir inválida, se tira el cursor, se avisa el hueco y cuenta como falla", async () => {
     const { m, fuente } = await roto(2);
     expect(fuente.recorrido?.cursor ?? null).toBeNull();
     expect([fuente.posibleHueco, fuente.vueltas, m.ciclo.estado().pausa.fallas]).toEqual([true, 1, 2]);
+    expect(fuente.dudosoHasta).toEqual(INICIO);
   });
 });
 

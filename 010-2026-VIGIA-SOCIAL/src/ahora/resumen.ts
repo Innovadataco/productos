@@ -1,6 +1,6 @@
 /**
  * La frontera entre la consulta SQL y las funciones puras de «Ahora»: conteos ya hechos, nunca un id de autor, cuenta o
- * publicación, ni texto. Solo tipos.
+ * publicación, ni texto.
  *
  * Para quien escribe el SQL:
  * - Toda hora es la de la mención en X (`creada_en`), no la de lectura.
@@ -56,6 +56,14 @@ export interface VentanaActual extends Conteos, Autores {
   readonly temas: readonly AutoresPorTema[];
 }
 
+export interface ConteosDeHoy extends Conteos {
+  /**
+   * `false` si de hoy pudo llegar algo que no está: no se ha terminado de leer desde la medianoche, se saltó una página, X cortó o
+   * el texto se conserva menos que el día. Entonces lo de hoy no se niega ni se da por todo.
+   */
+  readonly completo: boolean;
+}
+
 export interface TemaDeHoy {
   /** Tal como está en la lista del cliente. */
   readonly nombre: string;
@@ -73,12 +81,14 @@ export interface MencionGrave {
   readonly tema: string | null;
 }
 
+export const GRAVES_RECIENTES = 3;
+
 /** Clasificadas con gravedad `alta`: las de hoy y, además, las de la ventana que sean de antes de la medianoche. */
 export interface GravedadAlta {
   readonly total: number;
   /** Cuántas de `total` son de antes de la medianoche. */
   readonly deAyer: number;
-  /** Las más recientes primero; tres como mucho. */
+  /** De las `GRAVES_RECIENTES` más nuevas, las que conservan su hora exacta, la más reciente primero: puede venir vacía. */
   readonly recientes: readonly MencionGrave[];
 }
 
@@ -107,7 +117,12 @@ export interface Resumen {
   readonly ventana: VentanaActual;
   /** `null` también si la lectura no cubrió todo ese periodo: un cero falso haría decir «Subieron». */
   readonly anterior: { readonly autoresEnContraOPendientes: number | null };
-  readonly hoy: Conteos;
+  readonly hoy: ConteosDeHoy;
+  /**
+   * Cuándo se guardó por última vez una mención posterior a la última lectura terminada: la guardó una que no terminó.
+   * `null` si no hay. Sostiene la alerta, y lo contado no se fecha con esa última.
+   */
+  readonly parcialEn: Date | null;
   /** Un elemento por cada tema de la lista del cliente, en su orden, aunque hoy tenga cero. Sin «otro». */
   readonly temas: readonly TemaDeHoy[];
   readonly gravedadAlta: GravedadAlta;
