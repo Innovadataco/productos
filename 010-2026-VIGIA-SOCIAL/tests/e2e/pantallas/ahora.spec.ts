@@ -4,7 +4,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { NOMBRES_ESCENARIO, type NombreEscenario } from "../../../src/app/vitrina/ejemplos.ficticio";
+import { NOMBRES_VITRINA, type NombreVitrina, VITRINA } from "../../../src/app/vitrina/ejemplos.ficticio";
 
 const CELULAR = { width: 375, height: 812 };
 const CELULAR_ANGOSTO = { width: 320, height: 640 };
@@ -15,18 +15,17 @@ const HORIZONTAL = { width: 812, height: 375 };
 const TOQUE_MINIMO = 44;
 /** Lo más que puede ocupar la cabecera: la franja del botón, con sus márgenes. */
 const ALTO_DE_LA_CABECERA = 60;
-/** Cuántas cosas se tocan en cada estado, sin el botón de pausa: opciones, «Intentar otra vez», «Enviar» y el campo. */
-const CONTROLES: Readonly<Record<NombreEscenario, number>> = {
-  calma: 4,
-  alerta: 5,
-  pensando: 5,
-  cargando: 0,
-  "sin-datos": 0,
-  "error-carga": 1,
-  "error-pregunta": 6,
-  actualizando: 5,
-  "error-actualizar": 6,
-};
+/** Lo que se mira en cada tamaño: todos los estados como salen en esta entrega, y uno con el campo para escribir. */
+const CASOS: readonly { readonly estado: NombreVitrina; readonly conCampo: boolean }[] = [
+  ...NOMBRES_VITRINA.map((estado) => ({ estado, conCampo: false })),
+  { estado: "alerta", conCampo: true },
+];
+/** Cuántas cosas se tocan: «Salir», la pausa, las opciones, «Intentar otra vez», y «Enviar» con su campo. */
+function cuantosControles(nombre: NombreVitrina, conCampo: boolean): number {
+  const estado = VITRINA[nombre];
+  const opciones = "datos" in estado && estado.datos ? estado.datos.mensaje.opciones.length : 0;
+  return 2 + opciones + (estado.tipo === "error" ? 1 : 0) + (conCampo ? 2 : 0);
+}
 /** El aviso de desarrollo de Next tapa una esquina de la ventana y no es parte de la pantalla. */
 const SIN_AVISO_DE_DESARROLLO = "nextjs-portal { display: none !important; }";
 /** Centro (0,285 del alto) más radio (0,33 del ancho) de la esfera a 375x812: ver esfera/parametros.ts. */
@@ -35,8 +34,8 @@ const LETRA_AL_200 = "html { font-size: 32px; }";
 /** El lienzo sin montar mide esto: cuando cambia, React ya conectó la pantalla y la esfera. */
 const ANCHO_DE_UN_LIENZO_SIN_MONTAR = 300;
 
-async function abrir(page: Page, estado: NombreEscenario) {
-  const respuesta = await page.goto(`/vitrina?estado=${estado}`);
+async function abrir(page: Page, estado: NombreVitrina, conCampo = false) {
+  const respuesta = await page.goto(`/vitrina?estado=${estado}${conCampo ? "&campo=1" : ""}`);
   expect(respuesta?.status(), "¿Falta VIGIA_VITRINA=1?").toBe(200);
   await page.waitForFunction(
     (sinMontar) => (document.querySelector("main canvas") as HTMLCanvasElement | null)?.width !== sinMontar,
@@ -46,6 +45,7 @@ async function abrir(page: Page, estado: NombreEscenario) {
 
 const vivo = (page: Page) => page.locator("main [data-dice]");
 const boton = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const salir = (page: Page) => boton(page, "Salir");
 const campo = (page: Page) => page.getByRole("textbox", { name: "Pregúntele lo que quiera" });
 
 /** Tabula hasta el elemento siguiente, que debe ser ese y verse enfocado. */
@@ -137,14 +137,15 @@ for (const pantalla of [CELULAR_ANGOSTO, AL_200_DE_ESCRITORIO, HORIZONTAL]) {
 
   test(`a ${medida} el orden de Tab es el de la pantalla y nada tapa lo enfocado`, async ({ page }) => {
     await page.setViewportSize(pantalla);
-    await abrir(page, "error-pregunta");
+    await abrir(page, "error-pregunta", true);
     await page.addStyleTag({ content: SIN_AVISO_DE_DESARROLLO });
     const orden = [
+      salir(page),
       pausa(page),
       boton(page, "Intentar otra vez"),
-      boton(page, "¿Qué están pidiendo?"),
-      boton(page, "¿Qué puedo decir?"),
-      boton(page, "¿Desde cuándo pasa?"),
+      boton(page, "¿Qué tanto critican por el corte de agua?"),
+      boton(page, "¿A qué hora hablaron más?"),
+      boton(page, "¿Qué le falta por leer?"),
       campo(page),
       boton(page, "Enviar"),
     ];
@@ -155,10 +156,10 @@ for (const pantalla of [CELULAR_ANGOSTO, AL_200_DE_ESCRITORIO, HORIZONTAL]) {
     }
   });
 
-  for (const estado of NOMBRES_ESCENARIO) {
-    test(`a ${medida}, ${estado}: sin desborde ni texto sobre los puntos`, async ({ page }) => {
+  for (const { estado, conCampo } of CASOS) {
+    test(`a ${medida}, ${estado}${conCampo ? " con campo" : ""}: sin desborde ni texto sobre los puntos`, async ({ page }) => {
       await page.setViewportSize(pantalla);
-      await abrir(page, estado);
+      await abrir(page, estado, conCampo);
 
       expect(await cortados(page)).toEqual([]);
       expect(await sobreLosPuntos(page)).toEqual([]);
@@ -168,58 +169,60 @@ for (const pantalla of [CELULAR_ANGOSTO, AL_200_DE_ESCRITORIO, HORIZONTAL]) {
 
 test.describe("solo con teclado", () => {
   test("elegir una opción, escribir y enviar", async ({ page }) => {
-    await abrir(page, "alerta");
+    await abrir(page, "alerta", true);
 
+    await tabular(page, salir(page));
     await tabular(page, pausa(page));
-    await tabular(page, boton(page, "¿Qué están pidiendo?"));
+    await tabular(page, boton(page, "¿Qué tanto critican por el corte de agua?"));
     await page.keyboard.press("Enter");
     await expect(vivo(page)).toBeFocused();
     await esperarFocoVisible(page);
     await expect(vivo(page)).toContainText("Estoy revisando su pregunta.");
-    await expect(vivo(page)).toContainText("Respuesta de muestra 1");
+    await expect(vivo(page)).toContainText("Hoy van 17 menciones en contra por ese tema.");
 
-    await tabular(page, boton(page, "¿Qué están pidiendo?"));
-    await tabular(page, boton(page, "¿Qué puedo decir?"));
-    await tabular(page, boton(page, "¿Desde cuándo pasa?"));
+    await tabular(page, boton(page, "¿Qué tanto critican por el corte de agua?"));
+    await tabular(page, boton(page, "¿A qué hora hablaron más?"));
+    await tabular(page, boton(page, "¿Qué le falta por leer?"));
     await tabular(page, campo(page));
     await page.keyboard.type("¿Qué falta por hacer?");
     await page.keyboard.press("Enter");
     await expect(vivo(page)).toContainText("«¿Qué falta por hacer?»");
     await expect(campo(page)).toBeFocused();
     await expect(campo(page)).toHaveValue("");
-    await expect(vivo(page)).toContainText("Respuesta de muestra 2");
+    await expect(vivo(page)).toContainText("Respuesta de muestra.");
 
     await page.keyboard.type("Otra");
     await tabular(page, boton(page, "Enviar"));
     await page.keyboard.press("Space");
     await expect(vivo(page)).toContainText("«Otra»");
-    await expect(vivo(page)).toContainText("Respuesta de muestra 3");
+    await expect(vivo(page)).toContainText("Respuesta de muestra.");
   });
 
   for (const estado of ["error-carga", "error-pregunta"] as const) {
     test(`reintentar en ${estado}`, async ({ page }) => {
       await abrir(page, estado);
 
+      await tabular(page, salir(page));
       await tabular(page, pausa(page));
       await tabular(page, boton(page, "Intentar otra vez"));
       await page.keyboard.press("Enter");
 
       await expect(vivo(page)).toBeFocused();
       await esperarFocoVisible(page);
-      await expect(vivo(page)).toContainText("Respuesta de muestra 1");
+      await expect(vivo(page)).toContainText(estado === "error-carga" ? "En calma" : "Respuesta de muestra.");
     });
   }
 });
 
-for (const estado of NOMBRES_ESCENARIO) {
-  test.describe(`estado ${estado}`, () => {
+for (const { estado, conCampo } of CASOS) {
+  test.describe(`estado ${estado}${conCampo ? " con campo" : ""}`, () => {
     for (const pantalla of [CELULAR, CELULAR_ANGOSTO]) {
       test(`a ${pantalla.width} px todo lo que se toca mide 44 y nada se desborda`, async ({ page }) => {
         await page.setViewportSize(pantalla);
-        await abrir(page, estado);
+        await abrir(page, estado, conCampo);
 
         const controles = page.locator("main :is(button, input, a, [tabindex='0'])");
-        await expect(controles).toHaveCount(CONTROLES[estado] + 1);
+        await expect(controles).toHaveCount(cuantosControles(estado, conCampo));
         for (const control of await controles.all()) {
           const caja = (await control.boundingBox())!;
           expect.soft(Math.min(caja.width, caja.height), await control.evaluate((e) => e.outerHTML)).toBeGreaterThanOrEqual(TOQUE_MINIMO);
@@ -229,7 +232,7 @@ for (const estado of NOMBRES_ESCENARIO) {
 
       test(`a ${pantalla.width} px con el texto al 200 % no se corta nada`, async ({ page }) => {
         await page.setViewportSize(pantalla);
-        await abrir(page, estado);
+        await abrir(page, estado, conCampo);
         await page.addStyleTag({ content: LETRA_AL_200 });
 
         expect(await cortados(page)).toEqual([]);
@@ -246,7 +249,7 @@ for (const estado of NOMBRES_ESCENARIO) {
     }
 
     test("a 375x812 ningún texto queda sobre los puntos", async ({ page }) => {
-      await abrir(page, estado);
+      await abrir(page, estado, conCampo);
 
       expect(await sobreLosPuntos(page)).toEqual([]);
     });
@@ -254,7 +257,7 @@ for (const estado of NOMBRES_ESCENARIO) {
     for (const pantalla of [CELULAR, CELULAR_ANGOSTO, HORIZONTAL]) {
       test(`a ${pantalla.width}x${pantalla.height} nada pasa bajo el botón de pausa, también al 200 % y desplazado`, async ({ page }) => {
         await page.setViewportSize(pantalla);
-        await abrir(page, estado);
+        await abrir(page, estado, conCampo);
         const antes = await caja(pausa(page));
         expect(await tapados(page)).toEqual([]);
 
@@ -270,32 +273,32 @@ for (const estado of NOMBRES_ESCENARIO) {
 
     test("a 375x812 todo cabe sin desplazar", async ({ page }) => {
       await page.setViewportSize(CELULAR);
-      await abrir(page, estado);
+      await abrir(page, estado, conCampo);
 
       expect(await desplazable(page).evaluate((e) => e.scrollHeight - e.clientHeight)).toBe(0);
     });
 
     test("a 375x812 el texto empieza por debajo de la esfera", async ({ page }) => {
       await page.setViewportSize(CELULAR);
-      await abrir(page, estado);
+      await abrir(page, estado, conCampo);
 
       const caja = (await vivo(page).boundingBox())!;
 
       expect(caja.y).toBeGreaterThanOrEqual(BASE_DE_LA_ESFERA);
     });
 
-    test("no muestra barra, partes que no existen ni la hora", async ({ page }) => {
-      await abrir(page, estado);
+    test("no muestra barra, partes que no existen ni un control de la hora", async ({ page }) => {
+      await abrir(page, estado, conCampo);
 
       await expect(page.locator("main nav")).toHaveCount(0);
       await expect(page.locator('main input[type="range"], main input[type="time"]')).toHaveCount(0);
-      expect(await page.locator("main").innerText()).not.toMatch(/Responder|Memoria|Balance|Volver a ahora|\d{1,2}:\d{2}/);
+      expect(await page.locator("main").innerText()).not.toMatch(/Responder|Memoria|Balance|Volver a ahora/);
     });
 
     for (const pantalla of [CELULAR, ESCRITORIO]) {
       test(`axe a ${pantalla.width} px sin faltas serias ni críticas`, async ({ page }) => {
         await page.setViewportSize(pantalla);
-        await abrir(page, estado);
+        await abrir(page, estado, conCampo);
         // Con la frase a media entrada, axe mediría un contraste que no es el final.
         await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
 
@@ -321,12 +324,13 @@ test.describe("con colores forzados y tema claro", () => {
   test.use({ colorScheme: "light", contextOptions: { forcedColors: "active" } });
 
   test("el lienzo se oculta, el foco se ve y «Enviar» conserva su borde", async ({ page }) => {
-    await page.goto("/vitrina?estado=alerta");
+    await page.goto("/vitrina?estado=alerta&campo=1");
     await expect(boton(page, "Enviar")).toBeEnabled();
     expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
 
     await expect(page.locator("main canvas")).toBeHidden();
-    await tabular(page, boton(page, "¿Qué están pidiendo?"));
+    await tabular(page, salir(page));
+    await tabular(page, boton(page, "¿Qué tanto critican por el corte de agua?"));
     const borde = await boton(page, "Enviar").evaluate((e) => {
       const estilo = getComputedStyle(e);
       return { forma: estilo.borderTopStyle, grosor: Number.parseFloat(estilo.borderTopWidth), color: estilo.borderTopColor };
@@ -340,7 +344,7 @@ test.describe("con colores forzados y tema claro", () => {
 test("sin JavaScript todavía, Enter no recarga la página ni borra lo escrito", async ({ browser, baseURL }) => {
   const contexto = await browser.newContext({ javaScriptEnabled: false, baseURL, viewport: CELULAR });
   const page = await contexto.newPage();
-  await page.goto("/vitrina?estado=calma");
+  await page.goto("/vitrina?estado=calma&campo=1");
   await expect(boton(page, "Enviar")).toBeDisabled();
 
   await campo(page).fill("¿Qué pasó?");
@@ -348,7 +352,7 @@ test("sin JavaScript todavía, Enter no recarga la página ni borra lo escrito",
   // Si el formulario se enviara, la navegación ocurriría enseguida.
   await page.waitForTimeout(1000);
 
-  expect(new URL(page.url()).search).toBe("?estado=calma");
+  expect(new URL(page.url()).search).toBe("?estado=calma&campo=1");
   await expect(campo(page)).toHaveValue("¿Qué pasó?");
   await contexto.close();
 });
@@ -358,14 +362,14 @@ test("al montar no hay errores de hidratación ni de consola", async ({ page }) 
   page.on("console", (mensaje) => mensaje.type() === "error" && errores.push(mensaje.text()));
   page.on("pageerror", (error) => errores.push(error.message));
 
-  await abrir(page, "alerta");
+  await abrir(page, "alerta", true);
 
   await expect(boton(page, "Enviar")).toBeEnabled();
   expect(errores).toEqual([]);
 });
 
 test("al pensar, el campo de solo lectura se ve distinto", async ({ page }) => {
-  await abrir(page, "pensando");
+  await abrir(page, "pensando", true);
 
   await expect(campo(page)).toHaveCSS("border-top-style", "dashed");
 });
@@ -377,7 +381,7 @@ test("lo escrito antes de que conecte React se conserva y se puede enviar", asyn
     await retenido;
     await ruta.continue();
   });
-  await page.goto("/vitrina?estado=calma", { waitUntil: "commit" });
+  await page.goto("/vitrina?estado=calma&campo=1", { waitUntil: "commit" });
   await campo(page).fill("¿Qué pasó hoy?");
   await expect(boton(page, "Enviar")).toBeDisabled();
 
@@ -393,7 +397,7 @@ for (const [nombre, tamano] of [["375x812", CELULAR], ["320 al 200 %", CELULAR_A
   test(`a ${nombre}, actualizar no cambia el tamaño de la frase`, async ({ page }) => {
     await page.setViewportSize(tamano);
     const ampliar = tamano === CELULAR_ANGOSTO;
-    const letra = async (estado: NombreEscenario) => {
+    const letra = async (estado: NombreVitrina) => {
       await abrir(page, estado);
       if (ampliar) await page.addStyleTag({ content: LETRA_AL_200 });
       return vivo(page).locator("p").filter({ hasText: "Subieron las críticas" }).evaluate((e) => getComputedStyle(e).fontSize);
@@ -426,7 +430,7 @@ for (const [caso, medios] of [
 ] as const) {
   test(`con ${caso} no hay botón y el título queda en su sitio`, async ({ page }) => {
     await page.emulateMedia(medios);
-    await page.goto("/vitrina?estado=alerta");
+    await page.goto("/vitrina?estado=alerta&campo=1");
     await expect(boton(page, "Enviar")).toBeEnabled();
 
     await expect(pausa(page)).toBeHidden();
@@ -461,7 +465,7 @@ async function quietoDurante(page: Page, ms: number) {
 }
 
 test("pausar detiene la esfera, reanudar la retoma y ni lo escrito ni el foco se pierden", async ({ page }) => {
-  await abrir(page, "calma");
+  await abrir(page, "calma", true);
   await campo(page).fill("A medio escribir");
   await pausa(page).focus();
 

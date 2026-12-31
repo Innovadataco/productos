@@ -178,6 +178,13 @@
   font-size: 0.9375rem;
 }
 
+/* Con una pregunta o un fallo a la vista, hace sitio para no subir hasta la esfera. */
+.dice[data-compacto] .detalles {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
 /* Por qué falta algo: se distingue por el peso y la raya, no solo por el color. */
 .detalles [data-motivo] {
   padding-left: 0.625rem;

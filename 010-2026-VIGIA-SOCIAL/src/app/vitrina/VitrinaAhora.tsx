@@ -7,6 +7,9 @@ import type { DatosAhora, EstadoAhora, PreguntaAhora } from "@/pantallas/contrat
 import { DATOS_ALERTA, DATOS_CALMA, type NombreVitrina, VITRINA } from "./ejemplos.ficticio";
 import { responder } from "./respuestas.ficticio";
 
+/** El botón se ve como en la aplicación; aquí no hay sesión que cerrar. */
+const SALIDA = { onSalir: () => undefined, saliendo: false, fallo: false } as const;
+
 export const RETRASO_RESPUESTA_MS = 1500;
 /** Se lanza en `window` para ver llegar una alerta sin recargar la página, que olvidaría la pausa. */
 const EVENTO_LLEGA_ALERTA = "vitrina:llega-alerta";
@@ -90,6 +93,7 @@ export function VitrinaAhora({ inicial, campoLibre }: Props) {
     <PantallaAhora
       estado={estado}
       campoLibre={campoLibre}
+      salida={SALIDA}
       onPreguntar={preguntar}
       onReintentar={reintentar}
       onCambiarParte={() => undefined}
