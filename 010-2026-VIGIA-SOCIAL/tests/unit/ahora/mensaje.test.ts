@@ -75,7 +75,7 @@ describe("horas", () => {
         }),
       ],
     });
-    expect(horasDe(r, regla)).toEqual([
+    expect(horasDe(r, { ...regla, lectura: alDia(r.ahora) })).toEqual([
       { id: "h-8", etiqueta: "8:00", menciones: 3, enContra: 0, sinAnalizar: 0, nivel: "calma" },
       { id: "h-9", etiqueta: "9:10", menciones: 21, enContra: 17, sinAnalizar: 2, nivel: "alerta" },
     ]);

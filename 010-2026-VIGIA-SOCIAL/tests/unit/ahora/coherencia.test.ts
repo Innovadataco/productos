@@ -44,7 +44,8 @@ function dia(semilla: number): Dia {
   const nadaAnalizado = al() < 0.1;
   const conBorradas = al() < 0.2;
   // Una lectura a medias ya guardó parte de lo que llegó después de la última terminada.
-  const hasta = al() < 0.2 ? ahora : ultima;
+  const aMedias = al() < 0.2;
+  const hasta = aMedias ? ahora : ultima;
   const menciones = Array.from({ length: entero(40) }, (): Mencion => ({
     en: new Date(hasta.getTime() - Math.floor(al() ** 2 * 10 * 60) * MINUTO_MS),
     autor: `autor-${entero(25)}`,
@@ -59,7 +60,9 @@ function dia(semilla: number): Dia {
     configurado: al() < 0.8,
     zona: ["America/Bogota", "America/Bogota", "Asia/Tokyo"][entero(3)]!,
   };
-  return { r: resumenDe(menciones, ahora, cliente), lectura, ultima };
+  const r = resumenDe(menciones, ahora, cliente);
+  const completo = ultima >= r.tramos[0].desde && al() < 0.9;
+  return { r: { ...r, hoy: { ...r.hoy, completo }, parcialEn: aMedias ? ahora : null }, lectura, ultima };
 }
 
 const noSeAnaliza = (c: Conteos): boolean => c.analizadas + c.sinAnalizar + c.porRevisar < c.menciones;
@@ -103,10 +106,15 @@ function problemas({ r, lectura, ultima }: Dia): string[] {
     [r.hoy.menciones > 0 && todo.some((t) => /de hoy no tengo/.test(t)), "niega las de hoy que ya tiene"],
     [respuestas.slice(0, 2).some((t) => /\d+ menci\S+ en contra/.test(t) && !/que ya analicé/.test(t))
       && r.hoy.sinAnalizar + r.hoy.porRevisar > 0, "un tema calla lo que falta por analizar"],
-    [fuera && nivel === "alerta" && hace > 60, "alerta sin lectura en los últimos 60 minutos"],
+    [fuera && nivel === "alerta" && hace > 60 && !r.parcialEn, "alerta sin lectura en los últimos 60 minutos"],
     [nivel === "calma" && (r.ventana.autoresEnContraOPendientes ?? UMBRAL) >= UMBRAL, "calma pudiendo haber alerta"],
     [!fuera && nivel !== "alerta" && r.ventana.autoresEnContra >= UMBRAL, "calla una alerta"],
     [fuera && !texto.startsWith(`Hasta ${conArticulo(horaDeReloj(relojDe(ultima, r.zona)))}`), "no dice hasta cuándo"],
+    [fuera && r.parcialEn !== null && [texto, ...respuestas.slice(0, 3)].some((t) => /^Hasta las? \d+:\d\d (iban?|no había)/.test(t))
+      && deHoy, "fecha con la última lectura lo que se guardó después"],
+    [!r.hoy.completo && todo.some((t) => /Hoy no ha llegado|no había llegado|^Ahora no me falta nada/.test(t)), "niega lo de hoy sin saberlo"],
+    [!r.hoy.completo && niegaEnSeco, "niega críticas de hoy sin saberlo"],
+    [horas.some((h, i) => h.nivel === "calma" && r.tramos[i]!.desde > ultima), "calma en una hora sin leer"],
     [fuera && /subieron/i.test(texto), "«subieron» sin estar al día"],
     [/^Subieron/.test(texto) && (r.anterior.autoresEnContraOPendientes ?? Infinity) >= r.ventana.autoresEnContra, "no subieron"],
     [horas.some((h) => h.enContra + h.sinAnalizar > h.menciones), "una hora cuenta más de lo que recibió"],

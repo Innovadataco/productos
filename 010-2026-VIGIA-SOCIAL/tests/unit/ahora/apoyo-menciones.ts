@@ -66,7 +66,8 @@ export function resumenDe(menciones: readonly Mencion[], ahora: Date, cliente: C
         autores: autoresDe(porTemaDe(ventana, nombre).filter((m) => !m.borrada)),
       })) },
     anterior: contar(entre(t - 2 * largo, t - largo)),
-    hoy: contar(hoy),
+    hoy: { ...contar(hoy), completo: true },
+    parcialEn: null,
     temas: temas.map((nombre) => {
       const suyas = porTemaDe(hoy, nombre);
       return { nombre, enContra: suyas.length, enContraGravedadAlta: cuantas(suyas, (m) => m.alta), autores: todosDe(suyas) };
