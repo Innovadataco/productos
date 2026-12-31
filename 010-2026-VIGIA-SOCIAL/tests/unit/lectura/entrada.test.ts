@@ -50,12 +50,19 @@ describe("los ajustes se validan al entrar", () => {
     ["ventanaMencionesDias", 0],
     ["porPagina", 101],
     ["porPaginaSondeo", 4],
-    ["borradoPorLote", 0],
     ["maximoMenciones", 1.5],
-  ])("%s = %s no lee ni borra", async (clave, valor) => {
+  ])("%s = %s no lee", async (clave, valor) => {
     const m = montarCliente({ lectura: { [clave]: valor } });
     const { almacen, llamadas } = vigilar(m.deps());
     await expect(leerCliente({ ...m.deps(), almacen })).rejects.toThrow(new RegExp(clave));
+    // Lo único que se hace antes es borrar lo vencido.
+    expect(llamadas).toEqual(["borrarVencido"]);
+  });
+
+  test("con un ajuste del borrado inválido no se borra ni se lee, y el resultado lo dice", async () => {
+    const m = montarCliente({ lectura: { borradoPorLote: 0 } });
+    const { almacen, llamadas } = vigilar(m.deps());
+    await expect(leerCliente({ ...m.deps(), almacen })).resolves.toMatchObject({ resultado: "borrado_fallido" });
     expect(llamadas).toEqual([]);
   });
 

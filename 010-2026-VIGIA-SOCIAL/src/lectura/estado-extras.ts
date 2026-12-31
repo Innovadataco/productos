@@ -16,6 +16,17 @@ export interface EstadoExtras {
   readonly avisoCifras: boolean;
   readonly seguidoresAlDiaHasta: Date | null;
   readonly avisoSeguidores: boolean;
+  /** X pidió esperar: hasta entonces no se leen cifras ni seguidores. `null`: no hay espera. */
+  readonly extrasNoAntesDe: Date | null;
+}
+
+/** Lo más que esperan los extras: la ventana más larga de X. */
+export const ESPERA_EXTRAS_MAXIMA_MS = DIA_MS;
+
+/** La espera vigente, nunca más lejos que la máxima: ni un dato raro ni un reloj corrido los dejan parados. */
+export function esperaDeExtras(guardada: Date | null, ahora: Date): Date | null {
+  if (guardada === null || guardada <= ahora) return null;
+  return new Date(Math.min(guardada.getTime(), ahora.getTime() + ESPERA_EXTRAS_MAXIMA_MS));
 }
 
 const ayerDe = (ahora: Date): string => diaUtc(new Date(ahora.getTime() - DIA_MS));
@@ -45,5 +56,6 @@ export function estadoDeExtras(e: EstadoRelectura, ahora: Date): EstadoExtras {
     avisoCifras: hayAviso(hora, ahora) || hayAviso(diaria, ahora),
     seguidoresAlDiaHasta: e.seguidoresAciertoEn,
     avisoSeguidores: hayAviso(seguidores, ahora),
+    extrasNoAntesDe: esperaDeExtras(e.extrasNoAntesDe, ahora),
   };
 }

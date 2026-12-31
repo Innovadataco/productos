@@ -283,6 +283,9 @@ El ciclo de un cliente está en `src/lectura/` y lo arranca `leerCliente`. Todav
 - **Una retención de 720 h no deja holgura de reloj:** si el del agente va adelantado respecto de la base, las menciones no entran. Con 72 h sobra.
 - **El cliente de cada pieza es el que ella declara:** se comparan entre sí, no con el que fija su transacción.
 - **Las apartadas se cuentan cada vez que se ven:** releer un tramo las suma otra vez.
+- **Con las menciones leídas bien, un fallo nuestro posterior en el mismo ciclo no abre la pausa común.**
+- **Una propia borrada por solicitud que siga en X puede volver** pasados los 8 días si se borra lo leído, porque la historia se trae de nuevo.
+- **Una página mala persistente se vuelve a pagar en cada intento**, al ritmo de la pausa y bajo los topes, y lo que quede detrás no se lee mientras dure.
 - **`vs010_app` puede fijar `app.usuario_id` y `app.cliente_id` por su cuenta.** Con el rol nuevo no puede crear sesiones, pero si toma el proceso web puede leer datos de cualquier cliente activo. Se cierra con la opción B (PR 3c), antes del primer cliente externo.
 - **Quien tenga el proceso web tiene las dos conexiones** (`vs010_app` y `vs010_ingreso`). Quien use la de ingreso por su cuenta **y** conozca el identificador de una llave o la huella de un enlace vivo puede abrir sesión: que la firma sea válida lo verifica Node, no la base.
 - **REPEATABLE READ:** una transacción abierta antes de la baja sigue leyendo y escribiendo hasta terminar (ver «Base de datos»).

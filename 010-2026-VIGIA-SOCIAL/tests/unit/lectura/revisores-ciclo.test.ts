@@ -1,8 +1,6 @@
 /** Errores de cuenta en los extras, cursor sin salida, pausa común tras unas menciones buenas y el registro. */
 import { describe, expect, test } from "vitest";
 import { leerCliente } from "@/lectura/leer-cliente";
-import { datosDePantalla } from "@/lectura/para-pantalla";
-import { AJUSTES } from "./apoyo/ajustes";
 import { CON_RELECTURAS, entradas, montarCliente, type Opciones } from "./apoyo/montaje-cliente";
 
 const INICIO = new Date("2030-01-02T00:00:00.000Z");
@@ -134,13 +132,6 @@ describe("C3 · con las menciones buenas, las fallas previas de la común no vue
     const r = await m.leer();
     expect(r.resultado === "ciclo" && r.ciclo.resultado).toBe("tope_de_gasto");
     expect(m.ciclo.estado().pausa.fallas).toBe(0);
-  });
-});
-
-describe("C4 · la pantalla cuenta con la página achicada", () => {
-  test("la menor de las propias es la del sondeo", () => {
-    const datos = datosDePantalla({ ajustes: AJUSTES, cuenta: { id: "7", esDuenoDeLaApp: false } });
-    expect(datos.lecturaPropia.porPagina).toBe(AJUSTES.porPaginaSondeo);
   });
 });
 

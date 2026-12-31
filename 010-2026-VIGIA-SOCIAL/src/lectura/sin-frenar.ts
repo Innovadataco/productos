@@ -6,9 +6,9 @@
 import { clasificar } from "@/gasto/clasificar";
 import { ErrorXCancelado, ErrorXLimite, ErrorXTokenNoAceptado } from "@/x/errores";
 import { ErrorTurnoPerdido } from "./almacen";
+import { esperaDeExtras } from "./estado-extras";
 import type { DepsFuente } from "./leer-fuente";
 import { datosDeError } from "./registro-de-error";
-import { DIA_MS } from "./ventana";
 
 /** Lo que cambia lo que el ciclo entero debe hacer. */
 const SUBEN = [ErrorTurnoPerdido, ErrorXCancelado, ErrorXTokenNoAceptado];
@@ -17,11 +17,11 @@ const esDeLaCuenta = (error: unknown, ahora: Date): boolean =>
   // La espera no se usa aquí: solo importa la clase del evento.
   clasificar(error, { ahora, esperaCuentaMin: 1, conCursor: false }).tipo === "espera";
 
-/** Con hora de X, ningún extra antes de ella; como mucho un día, su ventana más larga. */
+/** Con hora de X, ningún extra antes de ella, con el tope de `esperaDeExtras`. */
 async function anotarEspera(d: DepsFuente, error: unknown): Promise<void> {
   if (!(error instanceof ErrorXLimite)) return;
-  const tope = d.ahora().getTime() + DIA_MS;
-  await d.almacen.guardarRelectura(d.turnoId, { extrasNoAntesDe: new Date(Math.min(error.volverEn.getTime(), tope)) });
+  const extrasNoAntesDe = esperaDeExtras(error.volverEn, d.ahora());
+  await d.almacen.guardarRelectura(d.turnoId, { extrasNoAntesDe });
 }
 
 /** `false`: no se pide ningún extra más en este ciclo. */

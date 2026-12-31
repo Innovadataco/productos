@@ -5,7 +5,7 @@
 import type { OpcionesPantalla } from "@/gasto/pantalla";
 import { peorCasoDePagina, tarifaDe, type CuentaPropia } from "@/x/contador";
 import { resolverAjustes, type AjustesX } from "@/x/parametros";
-import type { AjustesLectura } from "./tipos";
+import type { AjustesLectura, EstadoFuente } from "./tipos";
 
 /** La lectura no pide autores: se pagarían aparte. */
 const CON_AUTOR = false;
@@ -15,13 +15,16 @@ export interface DatosDeLectura {
   /** La del permiso; `undefined` si no consta, y entonces vale la tarifa alta. */
   readonly cuenta: CuentaPropia | undefined;
   readonly x?: Partial<AjustesX>;
+  /** Lo guardado de las propias: dice si su recorrido está achicado. */
+  readonly propias: Pick<EstadoFuente, "recorrido">;
 }
 
-/** La página más pequeña de publicaciones propias que se llega a pedir: tras una que no se entiende, la del sondeo. */
-function paginaPropia({ ajustes: a, cuenta }: DatosDeLectura): number {
+/** La página más pequeña de publicaciones propias que se llega a pedir. La del sondeo, solo con el recorrido achicado. */
+function paginaPropia({ ajustes: a, cuenta, propias }: DatosDeLectura): number {
   // La diaria solo corre con cuenta dueña y encendida (`relectura.ts`).
   const diaria = cuenta?.esDuenoDeLaApp === true && a.relecturaPropiasDias > 0;
-  const tamanos = [a.porPagina, a.porPaginaHistoria, a.porPaginaRelecturaHora, a.porPaginaSondeo];
+  const achicada = propias.recorrido !== null && propias.recorrido.porPagina <= a.porPaginaSondeo;
+  const tamanos = [a.porPagina, a.porPaginaHistoria, a.porPaginaRelecturaHora, ...(achicada ? [a.porPaginaSondeo] : [])];
   return Math.min(...tamanos, ...(diaria ? [a.porPaginaRelecturaDia] : []));
 }
 

@@ -1,6 +1,7 @@
 /** Lo que la pantalla del gasto necesita sale de los mismos tamaños y tarifas con que se lee. */
 import { describe, expect, test } from "vitest";
 import { datosDePantalla } from "@/lectura/para-pantalla";
+import { estadoInicial } from "@/lectura/recorrido";
 import { AJUSTES } from "./apoyo/ajustes";
 import { CON_RELECTURAS, montarCliente } from "./apoyo/montaje-cliente";
 
@@ -34,26 +35,25 @@ describe("los datos de la pantalla del gasto", () => {
   test.each([true, false])("dueña %s: coinciden con lo que la lectura pide y reserva", async (dueno) => {
     const { paginas, reservas, peticiones } = await loPedido(dueno);
     expect(reservas).toBe(peticiones);
-    const datos = datosDePantalla({ ajustes: { ...AJUSTES, ...CON_RELECTURAS }, cuenta: cuenta(dueno) });
+    const datos = datosDePantalla({ propias: estadoInicial("propias"), ajustes: { ...AJUSTES, ...CON_RELECTURAS }, cuenta: cuenta(dueno) });
     const propias = paginas.filter((p) => p.propia).map((p) => p.tamano);
-    // La del sondeo también vale para lo propio: es a la que se achica tras una página que no se entiende.
-    expect(datos.lecturaPropia.porPagina).toBe(Math.min(AJUSTES.porPaginaSondeo, ...propias));
+    expect(datos.lecturaPropia.porPagina).toBe(Math.min(...propias));
     expect(paginas.some((p) => !p.propia && p.tamano === AJUSTES.porPaginaSondeo)).toBe(true);
     expect(datos.lecturaMinimaMicroUsd).toBe(Math.min(...paginas.map((p) => p.peor)));
     expect(datos.lecturaPropia.conAutor).toBe(false);
   }, 60_000);
 
   test("la relectura diaria solo cuenta si de verdad se pide: con dueña y encendida", () => {
-    const ajustes = { ...AJUSTES, porPaginaSondeo: 30, porPaginaRelecturaDia: 6 };
+    const ajustes = { ...AJUSTES, porPaginaRelecturaDia: 6 };
     const de = (dueno: boolean, dias: number) =>
-      datosDePantalla({ ajustes: { ...ajustes, relecturaPropiasDias: dias }, cuenta: cuenta(dueno) }).lecturaPropia.porPagina;
+      datosDePantalla({ propias: estadoInicial("propias"), ajustes: { ...ajustes, relecturaPropiasDias: dias }, cuenta: cuenta(dueno) }).lecturaPropia.porPagina;
     expect([de(true, 8), de(false, 8), de(true, 0)]).toEqual([6, 20, 20]);
   });
 
   test("sin permiso a la vista vale la tarifa alta, y las tarifas configuradas llegan a las dos", () => {
-    const sin = datosDePantalla({ ajustes: AJUSTES, cuenta: undefined });
+    const sin = datosDePantalla({ propias: estadoInicial("propias"), ajustes: AJUSTES, cuenta: undefined });
     expect([sin.lecturaMinimaMicroUsd, sin.lecturaPropia.cuentaPropia]).toEqual([25_000, undefined]);
-    const otra = datosDePantalla({ ajustes: AJUSTES, cuenta: undefined, x: { tarifaPublicacionMicroUsd: 7_000 } });
+    const otra = datosDePantalla({ propias: estadoInicial("propias"), ajustes: AJUSTES, cuenta: undefined, x: { tarifaPublicacionMicroUsd: 7_000 } });
     expect([otra.lecturaMinimaMicroUsd, otra.lecturaPropia.ajustes]).toEqual([35_000, { tarifaPublicacionMicroUsd: 7_000 }]);
   });
 });

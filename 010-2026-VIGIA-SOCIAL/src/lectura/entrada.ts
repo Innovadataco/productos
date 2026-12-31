@@ -1,4 +1,4 @@
-/** Lo que se comprueba al entrar a leer, antes de tocar la base: un solo cliente, ajustes válidos y turno suficiente. */
+/** Lo que se comprueba al entrar: un solo cliente antes de tocar la base; ajustes y turno, antes de leer. */
 import { ErrorMostrable } from "@/errores";
 import { PAGINA_DE_CRONOLOGIA } from "@/x/contador";
 import { resolverAjustes, type AjustesX } from "@/x/parametros";
@@ -64,7 +64,8 @@ function exigirAjustes(a: AjustesLectura): void {
   }
 }
 
-function exigirUnCliente({ almacen, cifrador, permiso, ciclo }: PiezasDeEntrada): void {
+/** Antes que nada: con piezas de dos clientes no se toca la base, ni para borrar. */
+export function exigirUnCliente({ almacen, cifrador, permiso, ciclo }: PiezasDeEntrada): void {
   const ids = [almacen, cifrador, permiso, ciclo.contador].map((pieza) => pieza.clienteId);
   if (!ids[0] || ids.some((id) => id !== ids[0])) {
     throw new ErrorDeEntrada("Las piezas de la lectura no son del mismo cliente.");
@@ -79,8 +80,8 @@ function exigirTurnoSuficiente({ almacen, x }: PiezasDeEntrada): void {
   }
 }
 
-export function exigirEntrada(piezas: PiezasDeEntrada): void {
-  exigirUnCliente(piezas);
+/** Lo que hace falta para leer. Se exige después de borrar lo vencido: un ajuste inválido no debe detenerlo. */
+export function exigirAjustesYTurno(piezas: PiezasDeEntrada): void {
   exigirAjustes(piezas.ajustes);
   exigirTurnoSuficiente(piezas);
 }

@@ -83,8 +83,9 @@ export function montarCliente(o: Opciones = {}) {
     nuevoId: randomUUID,
   });
   const leer = (almacen?: Almacen) => leerCliente(deps(almacen));
+  const leerCon = (d: DepsCliente) => leerCliente(d);
   const ids = async (origen?: "propia" | "mencion") =>
     (await memoria.volcar()).filas.filter((f) => !origen || f.origen === origen).map((f) => f.xId).sort();
   const pasarDias = (n: number) => ciclo.avanzar((n * DIA) / 60_000);
-  return { ciclo, x, memoria, datos, permiso, cifrador, lineas, deps, leer, ids, pasarDias };
+  return { ciclo, x, memoria, datos, permiso, cifrador, lineas, deps, leer, leerCon, ids, pasarDias };
 }

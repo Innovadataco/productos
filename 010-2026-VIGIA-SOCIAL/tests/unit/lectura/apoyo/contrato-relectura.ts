@@ -82,6 +82,30 @@ export function contratoDeRelectura(fabrica: FabricaAlmacen) {
     expect(await m.almacen.leerRelectura()).toEqual({ ...SIN_RELECTURA, horaHasta: INICIO });
   });
 
+  test("cada clave de la relectura se escribe y se lee: ninguna columna se queda por fuera", async () => {
+    // El tipo obliga a ponerlas todas: una clave nueva no compila sin su valor aquí.
+    const todas: Required<Omit<LoteRelectura, "cifras" | "seguidores">> = {
+      horaHasta: INICIO,
+      horaNoAntesDe: INICIO,
+      horaDia: "2030-01-02",
+      horaAciertoEn: INICIO,
+      horaSinAciertoDesde: "2030-01-03",
+      dia: "2030-01-04",
+      diaAciertoEn: INICIO,
+      diaSinAciertoDesde: "2030-01-05",
+      seguidoresDia: "2030-01-06",
+      seguidoresAciertoEn: INICIO,
+      seguidoresSinAciertoDesde: "2030-01-07",
+      propioFallas: 4,
+      propioHasta: INICIO,
+      propioMotivo: "caida",
+      propioSinLeerDesde: INICIO,
+      extrasNoAntesDe: INICIO,
+    };
+    await releer(todas);
+    expect(await m.almacen.leerRelectura()).toEqual(todas);
+  });
+
   test("todo o nada: si una cifra no entra, no queda ni la anotación ni las demás", async () => {
     await m.almacen.guardarPagina(uuid(1), m.lote({ nuevas: [nueva(1), nueva(2)] }));
     const mala = { xId: "2", leidaEn: INICIO, cifras: { ...CIFRAS, vistas: -1 } };
