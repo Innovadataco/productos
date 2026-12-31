@@ -101,7 +101,8 @@ const huella = (cambio: string) =>
 describe("lo que la base no admite, tampoco al superusuario", () => {
   test.each([
     [propia("x_id = 'a'"), "publicacion_x_id_valido"],
-    [propia("x_id = '2'"), "publicacion_x_id_unico"],
+    // El error de unicidad llega con las columnas de la clave, sin su nombre.
+    [propia("x_id = '2'"), "Key (cliente_id, x_id)"],
     [propia("origen = 'otra'"), "publicacion_origen_valido"],
     [propia("tipo = 'otro'"), "publicacion_tipo_valido"],
     [propia("autor_x_id = '9'"), "publicacion_propia_sin_terceros"],
