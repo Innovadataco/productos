@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 
 test("la pantalla base abre a 375 px sin desborde ni faltas serias de accesibilidad", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Prueba rota a propósito" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Vigía Social" })).toBeVisible();
 
   const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(desborde).toBe(0);
