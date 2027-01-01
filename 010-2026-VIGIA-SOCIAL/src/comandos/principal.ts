@@ -1,5 +1,6 @@
 /**
- * Entrada de los comandos `cliente:*` y `cuenta:*`: solo cablea el proceso (qué hace cada uno, en `despacho.ts`).
+ * Entrada de los comandos `cliente:*`, `cuenta:*` y `x:*`: solo cablea el proceso (qué hace cada
+ * uno, en `despacho.ts`).
  * Necesita VIGIA_URL_MIGRADOR; el alta de cliente, además, la clave maestra, y `cuenta:acceso`, VIGIA_RP_ID y
  * VIGIA_ORIGEN.
  */

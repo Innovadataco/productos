@@ -2,17 +2,22 @@
  * Qué corre cada orden y qué escribe. El resultado va en una línea JSON por `escribir`; los avisos, por `avisar`, para
  * no romperla. `cuenta:acceso` escribe su propio texto.
  */
+import { setTimeout as pausa } from "node:timers/promises";
 import type { Llavero } from "@/cifrado/llavero";
 import type { Transaccion } from "@/db/con-cliente";
 import { altaEnTransaccion } from "./alta";
 import type { Orden } from "./argumentos";
-import { bajaEnTransaccion } from "./baja";
+import { darDeBajaCliente, type DepsBajaCliente } from "./baja-cliente";
 import { crearAcceso } from "./cuenta/acceso";
 import { altaAdminEnTransaccion } from "./cuenta/alta-admin";
 import { AVISO_DE_BAJA, bajaDeCuentaEnTransaccion } from "./cuenta/baja";
 import { llavesEnTransaccion } from "./cuenta/llaves";
 import { purgarCuentas } from "./cuenta/purgar";
 import { revocarEnTransaccion } from "./cuenta/revocar";
+import { borrarLoLeidoEnTransaccion } from "./x/borrar-lo-leido";
+import { cambiarCuentaEnTransaccion } from "./x/cambiar-cuenta";
+import type { Salida } from "./x/comun";
+import { duenaEnTransaccion } from "./x/duena";
 
 export const AVISO_DE_ASCENSO =
   "Falta crear el enlace nuevo con cuenta:acceso para que la persona registre su equipo.";
@@ -24,9 +29,11 @@ type Dependencias = Readonly<{
   llavero: () => Llavero;
   escribir: (texto: string) => unknown;
   avisar: (texto: string) => unknown;
+  /** Con lo que la baja espera al agente. */
+  reloj?: Pick<DepsBajaCliente, "ahora" | "esperar">;
 }>;
 
-type Salida = Readonly<{ resultado: object; aviso?: string | undefined }>;
+const RELOJ: Pick<DepsBajaCliente, "ahora" | "esperar"> = { ahora: () => new Date(), esperar: (ms) => pausa(ms) };
 
 async function correr(orden: Exclude<Orden, { comando: "acceso" }>, deps: Dependencias): Promise<Salida> {
   const { transaccion } = deps;
@@ -35,8 +42,16 @@ async function correr(orden: Exclude<Orden, { comando: "acceso" }>, deps: Depend
       const llavero = deps.llavero();
       return { resultado: await transaccion((tx) => altaEnTransaccion(tx, orden.datos, llavero)) };
     }
-    case "baja":
-      return { resultado: await transaccion((tx) => bajaEnTransaccion(tx, orden.clienteId)) };
+    case "baja": {
+      const { comando: _, ...pedido } = orden;
+      return darDeBajaCliente(pedido, { transaccion, avisar: deps.avisar, ...(deps.reloj ?? RELOJ) });
+    }
+    case "duena":
+      return transaccion((tx) => duenaEnTransaccion(tx, orden.datos));
+    case "cambiar-cuenta":
+      return transaccion((tx) => cambiarCuentaEnTransaccion(tx, orden.datos));
+    case "borrar-lo-leido":
+      return transaccion((tx) => borrarLoLeidoEnTransaccion(tx, orden.datos));
     case "alta-admin": {
       const resultado = await transaccion((tx) => altaAdminEnTransaccion(tx, orden.datos));
       // Solo un ascenso trae la cuenta de llaves.

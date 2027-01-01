@@ -3,7 +3,7 @@
  * único y el disparador (con la misma tabla de transiciones).
  */
 import { ENVIOS_MAXIMOS } from "@/conexion-x/renovacion";
-import { comprobado, SIN_CONSTANCIA } from "@/conexion-x/constancia";
+import { comprobado, sirve, SIN_CONSTANCIA } from "@/conexion-x/constancia";
 import type { MotivoX } from "@/conexion-x/contrato";
 import type { IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
 import { motivoPermitido, pasoPermitido, pasoPorVencimiento, vencida } from "@/conexion-x/transiciones";
@@ -36,6 +36,13 @@ function exigirChecks(f: FilaCompleta): void {
 
 /** Lo que el disparador hace solo al cambiar de estado. */
 function alPasar(antes: FilaCompleta, despues: FilaCompleta, rol: RolX, ahora: Date, margenMs: number): FilaCompleta {
+  const { comprobacion, renovacion, acceso } = despues.constancia;
+  const recienVivo = sirve(comprobacion.estado)
+    && (comprobacion.estado !== antes.constancia.comprobacion.estado
+      || comprobacion.en?.getTime() !== antes.constancia.comprobacion.en?.getTime());
+  if (recienVivo && (renovacion.en || acceso.en)) {
+    throw new Error("disparador: si el acceso sirve, lo confirmado no vale");
+  }
   const nueva = despues.tokenVersion > antes.tokenVersion;
   if (antes.estado === despues.estado) return nueva ? { ...despues, constancia: SIN_CONSTANCIA } : despues;
   const conserva = antes.estado === "por_retirar";

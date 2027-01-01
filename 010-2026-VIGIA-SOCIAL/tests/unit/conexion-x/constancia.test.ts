@@ -76,6 +76,32 @@ describe("la comprobación", () => {
   });
 });
 
+describe("después de un 2xx", () => {
+  const VIVO = trasComprobar(LOS_DOS, 200, en(5));
+  const otraVez: Constancia = { ...VIVO, renovacion: { ...dicho, en: en(8) }, acceso: { ...dicho, en: en(8) } };
+
+  test.each([null, 403, 429, 500, 503, 600])("un %s no cambia el estado, la hora ni lo confirmado", (estado) => {
+    expect(trasComprobar(otraVez, estado, en(9))).toEqual(otraVez);
+  });
+
+  test("otro 2xx deja su hora y vuelve a anular", () => {
+    const c = trasComprobar(otraVez, 204, en(9));
+    expect(c.comprobacion).toEqual({ en: en(9), estado: 204 });
+    expect([c.renovacion.en, c.acceso.en]).toEqual([null, null]);
+  });
+
+  test("un 401 sí lo cambia, y con eso cierra comprobado", () => {
+    const c = trasComprobar(otraVez, 401, en(9));
+    expect(c).toEqual({ ...otraVez, comprobacion: { en: en(9), estado: 401 } });
+    expect(finDeRetiro(c, en(MARGEN + 9), en(10), MARGEN)).toBe("comprobado");
+  });
+
+  test("sin un 2xx previo, la última respuesta es la que queda", () => {
+    const con503 = trasComprobar(LOS_DOS, 503, en(5));
+    expect(trasComprobar(con503, null, en(9)).comprobacion).toEqual({ en: en(9), estado: null });
+  });
+});
+
 describe("cómo termina", () => {
   test.each<[string, Constancia, Date, string | null]>([
     ["comprobado", caido(), en(MARGEN), "comprobado"],

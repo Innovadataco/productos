@@ -1,7 +1,7 @@
 /** Lo que X confirmó de un retiro se guarda por token, se invalida cuando toca y decide cómo se cierra. */
 import { describe, expect, test } from "vitest";
 import type { ResultadoDeRetiro } from "@/conexion-x/almacen";
-import { SIN_CONSTANCIA, type Constancia } from "@/conexion-x/constancia";
+import { SIN_CONSTANCIA, trasComprobar, trasEnviar, type Constancia } from "@/conexion-x/constancia";
 import { A, permiso, RETIRO, usarEscenario, uuid, type FabricaAlmacenDeConexion } from "./escenario";
 
 const T = (n: number) => uuid(6000 + n);
@@ -52,6 +52,24 @@ export function contratoDeLaConstancia(fabrica: FabricaAlmacenDeConexion): void 
       const vivo = { renovacion: nulos, acceso: nulos, comprobacion: { en: m().ahora(), estado: 200 } };
       await pasada(2, intentado(vivo, false));
       expect(await m().fila()).toMatchObject({ estado: "por_retirar", constancia: vivo, retirosEnviados: 1 });
+    });
+
+    // Con las reglas de verdad: los disparadores tienen que admitir volver a confirmar los dos con el 2xx puesto.
+    test.each([503, null])("tras un 2xx, volver a confirmar y un %s conserva el 2xx y su hora", async (despues) => {
+      await pedido();
+      const dicho = { confirmado: true, estado: 200, error: null, salio: true };
+      const enviar = (c: Constancia) => trasEnviar(c, { renovacion: dicho, acceso: dicho }, m().ahora());
+      const vivo = trasComprobar(enviar(SIN_CONSTANCIA), 200, m().ahora());
+      await pasada(1, intentado(vivo));
+      const segunda = trasComprobar(enviar(vivo), despues, m().ahora());
+      await pasada(2, intentado(segunda));
+      expect(await m().fila()).toMatchObject({
+        estado: "por_retirar", retirosEnviados: 2,
+        constancia: {
+          renovacion: { en: segunda.renovacion.en }, acceso: { en: segunda.acceso.en }, comprobacion: vivo.comprobacion,
+        },
+      });
+      expect(segunda.renovacion.en).not.toBeNull();
     });
 
     test.each([

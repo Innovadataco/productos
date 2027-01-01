@@ -5,6 +5,7 @@ import type { FilaConPermiso, ResultadoDeRetiro } from "./almacen";
 import { abrirDeFila, type TokensX } from "./cifrar-permiso";
 import { comprobarRetiro } from "./comprobar-retiro";
 import { ajustesOAuth, avisarCorte, claseDe, exigirMismoCliente } from "./comun";
+import { constaDeFila } from "./consta";
 import { finDeRetiro, puedeComprobar, trasComprobar, trasEnviar, type Constancia } from "./constancia";
 import type { DepsRetiro } from "./deps";
 
@@ -25,6 +26,12 @@ const porConfirmar = (t: TokensX, c: Constancia): Partial<TokensX> => ({
   ...(c.acceso.en ? {} : { acceso: t.acceso }),
 });
 
+/** Lo último que se supo, se cierre como se cierre: si X lo aceptaba, «revisar en X» se queda corto. */
+const seVioVivo = (c: Constancia): boolean =>
+  constaDeFila({ estado: "por_retirar", revisarEnX: true, comprobacionEstado: c.comprobacion.estado }) === "vivo";
+
+const QUITAR_LA_APP = "el cliente tiene que quitar la app en X";
+
 function avisar(d: DepsRetiro, fila: FilaConPermiso, c: Constancia): void {
   const fin = finDeRetiro(c, fila.accesoVenceEn, d.x.ahora(), d.ajustes.margenComprobacionMs);
   if (fin === "comprobado") return;
@@ -35,7 +42,9 @@ function avisar(d: DepsRetiro, fila: FilaConPermiso, c: Constancia): void {
     acceso: c.acceso.estado, errorAcceso: c.acceso.error,
     comprobacion: c.comprobacion.estado,
   };
-  if (fin === "sin_comprobar") {
+  if (fin === "sin_comprobar" && seVioVivo(c)) {
+    d.registro.warn(`X mostró el permiso vivo y el acceso venció: ${QUITAR_LA_APP}`, datos);
+  } else if (fin === "sin_comprobar") {
     d.registro.warn("X confirmó un retiro que ya no se puede comprobar: revisar en X", datos);
   } else if (c.renovacion.en && c.acceso.en) {
     d.registro.warn("X confirmó un retiro y falta comprobarlo", datos);
@@ -99,8 +108,12 @@ export async function retirarPendientes(d: DepsRetiro, senal?: AbortSignal): Pro
     if (!fila) return;
     avisarCorteDelAgente(d, fila);
     const resultado = await retirarEnX(d, { app: d.app, fila });
+    const ultima = resultado.clase === "intentado" ? resultado.constancia : fila.constancia;
+    const abandono = seVioVivo(ultima)
+      ? `se abandonó un retiro de X y X mostró el permiso vivo: ${QUITAR_LA_APP}`
+      : "se abandonó un retiro de X sin confirmar: revisar en X";
     try {
-      avisarCorte(d, "se abandonó un retiro de X sin confirmar: revisar en X", await d.almacen.terminarRetiro(turno, resultado));
+      avisarCorte(d, abandono, await d.almacen.terminarRetiro(turno, resultado));
     } catch (error) {
       // El turno vence y se vuelve a retirar, que es seguro.
       d.registro.warn("no se pudo anotar un retiro", { error: claseDe(error) });

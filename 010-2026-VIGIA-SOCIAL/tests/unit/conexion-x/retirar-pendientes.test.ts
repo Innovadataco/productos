@@ -212,6 +212,70 @@ describe("la comprobación", () => {
   });
 });
 
+describe("después de que X lo mostrara vivo", () => {
+  const DIAS_30 = 30 * 24 * 3_600_000;
+  const lejos = async (guion: OpcionesMontaje["guion"]) => {
+    const m = montar({ guion });
+    await m.wa.pedirRetiro(await m.conectada(1, new Date(m.ahora().getTime() + DIAS_30)), "pedido");
+    return m;
+  };
+
+  test.each([["un corte", { corte: "ECONNRESET" }], ["un 503", { estado: 503 }]])(
+    "200 y %s: consta el 200 con su hora, y a los 7 días el aviso dice que el permiso está vivo",
+    async (_, despues) => {
+      const m = await lejos([revocado, revocado, vivo, revocado, revocado, despues, despues]);
+      await ronda(m);
+      const del200 = m.ahora();
+      m.avanzar(60_000);
+      await ronda(m);
+      const consta = { comprobacion: { en: del200, estado: 200 } };
+      expect(await m.fila()).toMatchObject({ estado: "por_retirar", constancia: consta });
+      m.avanzar(AJUSTES_CONEXION.abandonoRetiroMs);
+      await ronda(m);
+      expect(await m.fila()).toMatchObject({
+        estado: "cerrada", revisarEnX: true, constancia: { comprobacion: { en: del200, estado: 200 } },
+      });
+      expect(m.lineas.join("")).toContain("X mostró el permiso vivo");
+      expect(m.lineas.join("")).toContain("quitar la app en X");
+    },
+  );
+
+  test("200 y 401: cierra comprobado", async () => {
+    const m = await lejos([revocado, revocado, vivo, revocado, revocado, caido]);
+    await ronda(m);
+    m.avanzar(60_000);
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: false });
+  });
+
+  test("si el acceso vence antes, el aviso del cierre también lo dice", async () => {
+    const m = await pendiente({ guion: [revocado, revocado, vivo, revocado, revocado] });
+    await ronda(m);
+    m.avanzar(HORAS_2);
+    await ronda(m);
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
+    expect(m.lineas.join("")).toContain("X mostró el permiso vivo y el acceso venció");
+  });
+
+  test("abandonado con un sobre que ya no abre, sigue diciendo que estaba vivo", async () => {
+    const m = await lejos([revocado, revocado, vivo]);
+    await ronda(m);
+    m.avanzar(AJUSTES_CONEXION.abandonoRetiroMs);
+    await retirarPendientes({ ...m.depsAgente(), cifrador: { ...m.cifrador, version: 2 } });
+    expect((await m.fila()).estado).toBe("cerrada");
+    expect(m.lineas.join("")).toContain("X mostró el permiso vivo");
+  });
+
+  test("sin un 2xx, el aviso del abandono es el de siempre", async () => {
+    const m = await lejos([revocado, revocado, { estado: 503 }, { estado: 503 }]);
+    await ronda(m);
+    m.avanzar(AJUSTES_CONEXION.abandonoRetiroMs);
+    await ronda(m);
+    expect(m.lineas.join("")).toContain("se abandonó un retiro de X sin confirmar: revisar en X");
+    expect(m.lineas.join("")).not.toContain("vivo");
+  });
+});
+
 describe("el gasto de comprobar", () => {
   const TARIFA = 10_000;
   test.each([

@@ -1,7 +1,7 @@
 /** Qué corre cada orden y qué escribe. Cada comando se prueba aparte: aquí se sustituyen. */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { altaEnTransaccion } from "@/comandos/alta";
-import { bajaEnTransaccion } from "@/comandos/baja";
+import { darDeBajaCliente } from "@/comandos/baja-cliente";
 import { crearAcceso } from "@/comandos/cuenta/acceso";
 import { altaAdminEnTransaccion } from "@/comandos/cuenta/alta-admin";
 import { AVISO_DE_BAJA, bajaDeCuentaEnTransaccion } from "@/comandos/cuenta/baja";
@@ -9,9 +9,15 @@ import { llavesEnTransaccion } from "@/comandos/cuenta/llaves";
 import { purgarCuentas } from "@/comandos/cuenta/purgar";
 import { revocarEnTransaccion } from "@/comandos/cuenta/revocar";
 import { AVISO_DE_ASCENSO, despachar } from "@/comandos/despacho";
+import { borrarLoLeidoEnTransaccion } from "@/comandos/x/borrar-lo-leido";
+import { cambiarCuentaEnTransaccion } from "@/comandos/x/cambiar-cuenta";
+import { duenaEnTransaccion } from "@/comandos/x/duena";
 
 vi.mock("@/comandos/alta", () => ({ altaEnTransaccion: vi.fn() }));
-vi.mock("@/comandos/baja", () => ({ bajaEnTransaccion: vi.fn() }));
+vi.mock("@/comandos/baja-cliente", () => ({ darDeBajaCliente: vi.fn() }));
+vi.mock("@/comandos/x/borrar-lo-leido", () => ({ borrarLoLeidoEnTransaccion: vi.fn() }));
+vi.mock("@/comandos/x/cambiar-cuenta", () => ({ cambiarCuentaEnTransaccion: vi.fn() }));
+vi.mock("@/comandos/x/duena", () => ({ duenaEnTransaccion: vi.fn() }));
 vi.mock("@/comandos/cuenta/acceso", () => ({ crearAcceso: vi.fn() }));
 vi.mock("@/comandos/cuenta/alta-admin", () => ({ altaAdminEnTransaccion: vi.fn() }));
 vi.mock("@/comandos/cuenta/baja", async (original) => ({
@@ -103,14 +109,33 @@ describe("despachar", () => {
 
   test("alta y baja de cliente", async () => {
     vi.mocked(altaEnTransaccion).mockResolvedValue({ clienteId: "c", usuarioId: "u" });
-    vi.mocked(bajaEnTransaccion).mockResolvedValue({ llavesDestruidas: 1 });
+    vi.mocked(darDeBajaCliente).mockResolvedValue({ resultado: { llavesDestruidas: 1 } });
     const { deps, salida } = montar();
     const datos = { nombre: "Cliente Ficticio", correo: DATOS.correo, rol: "ejecutivo" };
     await despachar({ comando: "alta", datos }, deps);
     await despachar({ comando: "baja", clienteId: "c" }, deps);
     expect(altaEnTransaccion).toHaveBeenCalledWith(TX, datos, LLAVERO);
-    expect(bajaEnTransaccion).toHaveBeenCalledWith(TX, "c");
+    expect(darDeBajaCliente).toHaveBeenCalledWith(
+      { clienteId: "c" },
+      {
+        transaccion: deps.transaccion, avisar: deps.avisar,
+        ahora: expect.any(Function), esperar: expect.any(Function),
+      },
+    );
     expect(salida).toEqual(['{"clienteId":"c","usuarioId":"u"}\n', '{"llavesDestruidas":1}\n']);
+  });
+
+  test.each([
+    ["duena", duenaEnTransaccion, { clienteId: "c", usuario: "inventada" }],
+    ["cambiar-cuenta", cambiarCuentaEnTransaccion, { clienteId: "c" }],
+    ["borrar-lo-leido", borrarLoLeidoEnTransaccion, { clienteId: "c" }],
+  ] as const)("%s corre en una transacción y escribe su resultado y su aviso", async (comando, funcion, datos) => {
+    vi.mocked(funcion).mockResolvedValue({ resultado: { hecho: true }, aviso: "Quedan cosas." });
+    const { deps, salida, avisos } = montar();
+    await despachar({ comando, datos } as never, deps);
+    expect(funcion).toHaveBeenCalledWith(TX, datos);
+    expect(deps.transaccion).toHaveBeenCalledTimes(1);
+    expect([salida, avisos]).toEqual([['{"hecho":true}\n'], ["Quedan cosas.\n"]]);
   });
 
   test("acceso escribe su enlace, no JSON", async () => {

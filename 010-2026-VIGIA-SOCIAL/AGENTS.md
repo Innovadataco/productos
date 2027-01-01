@@ -2,7 +2,7 @@
 
 Agente de IA que vigila las redes de un ejecutivo, mide el sentimiento, detecta riesgos, avisa y redacta borradores. Publica solo con la aprobación del ejecutivo. Es un producto para muchos clientes: cada uno se activa con parámetros, sin código.
 
-El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. El agente ya tiene la conexión con X para leer y renovar, pero no hay pantalla ni comando para conectar una cuenta; sin Claude, WhatsApp ni Telegram.
+El producto (contexto, plan, boceto, inventario de funciones y estado) vive en la gestión de 010, que es privada. El plan y el boceto están aprobados (30-12). **Hoy (fase A):** la web con su ruta de salud, el agente que arranca y se apaga (PR 1), la base mínima con sus cuatro roles, `cliente`, `usuario`, `administrador_idc`, `usuario_cliente`, `auditoria`, `parametro` y `llave_cliente`, los comandos de alta y baja, la sesión con su camino único a los datos (`conSesion`), las funciones de entrada con llaves de acceso y los comandos de cuenta (ver «Llaves de acceso»). La web y el agente no arrancan sin su base. Las pantallas de entrada ya llaman a esas funciones por las rutas de `src/app/api/acceso/`. El agente ya tiene la conexión con X para leer y renovar, y hay comandos para la cuenta conectada y su baja, pero no hay pantalla para conectar una cuenta; sin Claude, WhatsApp ni Telegram.
 
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
@@ -28,7 +28,10 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run db:down` | Detiene `vs-010-db`; no borra el contenedor ni el volumen |
 | `npm run db:preparar` | Prepara la base de desarrollo (`vigia_dev`): roles, dueño, migraciones y privilegios. Va después de `db:up`; no borra datos y se puede repetir |
 | `npm run cliente:alta -- --nombre <n> --correo <c> --rol ejecutivo [--administrador-idc]` | Alta de un cliente (ver «Alta y baja») |
-| `npm run cliente:baja -- --cliente <id>` | Baja de un cliente: **destruye su llave; no se deshace** |
+| `npm run cliente:baja -- --cliente <id> [--aunque-x-no-responda]` | Baja de un cliente: **destruye su llave; no se deshace**. Con X conectada, corta la conexión y espera su retiro hasta 3 min (ver «Baja» en «Conexión con X») |
+| `npm run x:duena -- --cliente <id> --usuario <usuario de X>` | Marca la cuenta conectada como la dueña de la app (tarifa propia). El usuario tiene que coincidir |
+| `npm run x:cambiar-cuenta -- --cliente <id> [--confirmar <id>]` | Borra lo leído, retira la conexión y quita la cuenta fija. Sin `--confirmar`, solo muestra qué borraría |
+| `npm run x:borrar-lo-leido -- --cliente <id> [--confirmar <id>]` | Borra lo leído y su análisis, sin tocar la conexión. Se niega con una cuenta conectada o a medias. Sin `--confirmar`, solo muestra qué borraría |
 | `npm run cuenta:alta-admin -- --correo <c> [--operador <c>]` | Crea un administrador de IDC o asciende a un usuario activo (ver «Comandos de cuenta») |
 | `npm run cuenta:acceso -- --correo <c> --operador <c>` | Crea el enlace para que esa persona registre su equipo |
 | `npm run cuenta:llaves -- --correo <c> --operador <c>` | Lista las llaves de una cuenta (solo lee) |
@@ -157,7 +160,7 @@ Se entra con la llave de acceso del equipo (WebAuthn: cara, huella o PIN); `usua
 - **Para probar en un teléfono** se usa el build (`npm run build` y `npm run start`) detrás de una dirección https, con las dos variables apuntando a ella; no `npm run dev`, que bloquea recursos internos pedidos desde otro host.
 
 ### Comandos de cuenta
-- Como `cliente:alta` y `cliente:baja`, se conectan como `vs010_migrador`, en una sola transacción (`cuenta:purgar`, una por tanda).
+- Como `cliente:alta` y `cliente:baja`, se conectan como `vs010_migrador`, en una sola transacción (`cuenta:purgar`, una por tanda; `cliente:baja`, varias).
 - `--operador` es el correo de un administrador de IDC activo y queda como actor en la auditoría. **Es declarado, no demostrado.** Solo se omite en `cuenta:alta-admin` cuando no hay ningún administrador activo; dos primeros a la vez no pasan, porque los comandos toman la tabla de administradores.
 - `cuenta:alta-admin` crea el usuario o asciende a uno activo. Al ascender, la base cierra sus sesiones y sus enlaces abiertos y **revoca sus llaves**; el comando imprime cuántas revocó y recuerda que falta el enlace nuevo de `cuenta:acceso`. Quien ya era administrador no cambia: conserva sus llaves y no se dispara nada. A uno de baja no lo asciende. Imprime el id; `llavesRevocadas` y el aviso salen solo al ascender a alguien que ya existía.
 - `cuenta:acceso` exige `VIGIA_RP_ID` y `VIGIA_ORIGEN` antes de tocar la base. Imprime `<origen>/primera-vez#<código>` una sola vez, solo después de confirmar la transacción, y cuándo vence. Los mensajes de error no dicen si un correo existe.
@@ -234,13 +237,13 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 - La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta, **ni hasta que `VACUUM` recoja las tuplas muertas**, que siguen en los archivos de la tabla. Ni la llave destruida revive ni la baja se revierte (disparadores).
 
 ### Alta y baja
-- Se conectan **como `vs010_migrador`** con `VIGIA_URL_MIGRADOR`; con la app o un superusuario se niegan. Cada uno es una sola transacción y queda auditado. Se exige `current_user` y `session_user` iguales a `vs010_migrador`. Los errores propios (argumentos, uuid, configuración) muestran su motivo; ante cualquier otro el comando dice que **no pudo confirmar el cambio**: hay que verificar el estado antes de repetir.
+- Se conectan **como `vs010_migrador`** con `VIGIA_URL_MIGRADOR`; con la app o un superusuario se niegan. El alta es una sola transacción; la baja, varias cortas (corte, espera y baja). Las dos quedan auditadas. Se exige `current_user` y `session_user` iguales a `vs010_migrador`. Los errores propios (argumentos, uuid, configuración) muestran su motivo; ante cualquier otro el comando dice que **no pudo confirmar el cambio**: hay que verificar el estado antes de repetir.
 - El nombre del cliente (sin controles ni marcas de dirección), el correo (solo ASCII, ver «Usuario y correo») y el rol (hasta 40, sin controles) se validan en el comando y en los `CHECK`. Los puntos de código de controles y marcas se definen una sola vez, en `src/validacion/texto.ts`.
 - **Rol de cliente: lista cerrada** con un solo valor, `ejecutivo` (`src/validacion/rol.ts` y `CHECK`). El administrador de IDC no es un rol de cliente. Otro rol entra por una migración. `tests/integracion/restricciones.test.ts` exige que el código y los `CHECK` coincidan.
 - El alta crea el cliente, su llave v1, su primer usuario (sin clave; entra por sesión), la relación y, si se pide, el administrador de IDC. Si el correo ya existe, falla sin decirlo: hoy no suma un usuario existente a otro cliente.
 - La baja exige exactamente 1 cliente activo y destruir todas las llaves vivas (al menos una): con seguridad por fila, una política que falte da 0 filas sin error.
 - Estos dos comandos imprimen solo ids. En el repo, solo nombres inventados y correos `.example`.
-- **La baja de un cliente no espera sin fin:** si otra transacción tiene su fila, falla a los 2 s con un mensaje claro, no deja nada a medias y se puede repetir.
+- **La baja de un cliente no espera sin fin:** si otra transacción tiene su fila, falla a los 2 s con un mensaje claro y se puede repetir. Los datos quedan enteros; la conexión con X, si había, ya quedó cortada. Aparte, espera hasta 3 min el retiro de X.
 
 ### Base de desarrollo
 ```
@@ -342,13 +345,13 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 - La baja borra las tres tablas o no se confirma. `vs010_analisis_borrar` (solo el migrador) borra filas y totales, y deja la persona.
 
 ## Conexión con X
-La autorización de cada cliente está en `src/conexion-x/`. El agente la usa para **entregar y renovar** el permiso al leer, y para **identificar cuentas y retirar permisos** (ciclo de conexiones). La web solo consulta qué cuenta está conectada, para «Ahora». **Nadie puede conectar una cuenta todavía:** faltan las rutas y los comandos.
+La autorización de cada cliente está en `src/conexion-x/`. El agente la usa para **entregar y renovar** el permiso al leer, y para **identificar cuentas y retirar permisos** (ciclo de conexiones). La web solo consulta qué cuenta está conectada, para «Ahora». **Nadie puede conectar una cuenta todavía:** faltan las rutas.
 
 **Correr el agente con una cuenta real de X necesita autorización escrita de la Dirección:** con las llaves de la app puestas llama a X por su cuenta. Preguntar qué cuenta entró cuesta hasta US$ 0,03 por conexión, y comprobar retiros no tiene tope: unas 36 veces por permiso en 7 días, cerca de US$ 0,36 en el peor caso.
 
 **Llaves de la app:** `VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, las dos o ninguna. Sin ellas el agente lo avisa una vez al arrancar, no renueva y lee con el acceso mientras viva.
 
-**Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es un comando.
+**Estados:** `canjeando` → `identificando` → `por_confirmar` → `vigente` → `por_retirar` → `cerrada`. Los pasos y motivos de cada rol están en `TRANSICIONES`; un disparador exige lo mismo en la base. Una conexión abierta por cliente. Solo confirma quien empezó, y la primera cuenta confirmada queda fija: cambiarla es `x:cambiar-cuenta`.
 
 **Renovación:** la fila cuenta los envíos que pudieron llegar a X; nunca hay un tercero. Se corta por un reintento sin resolver, o por 8 rechazos seguidos **y** el acceso vencido hace más de 24 h. Estar parada no corta. Un envío que no se pudo armar no gasta el reintento. Aparte, X la cierra de inmediato si contesta `invalid_grant` al primer envío (en el reintento, se corta), o en cualquiera de los dos si los permisos que declara no son los de lectura o la renovación llega incompleta (también si un token pasa de 4.096 bytes): ahí se borra el sobre y no hay 7 días de reintentos de retiro.
 
@@ -358,17 +361,19 @@ La autorización de cada cliente está en `src/conexion-x/`. El agente la usa pa
 
 **Retiro:** X no retira un token sin `token_type_hint`. Un token cuenta como retirado solo si X escribe `revoked: true`; un 2xx ilegible o sin el campo es «no se sabe». Cada confirmación se guarda aparte (0052), con el último estado HTTP y el **nombre** del error, nunca su descripción; lo ya confirmado no se vuelve a enviar. Con las dos confirmadas, el agente pregunta a `users/me` con el acceso retirado, un solo envío por intento:
 - **401** con al menos 5 minutos de vida del acceso, contados al recibirlo: cierra.
-- **2xx:** el permiso sigue vivo. Se anulan las dos confirmaciones y el intento siguiente envía los dos.
+- **2xx:** el permiso sigue vivo. Se anulan las dos confirmaciones y el intento siguiente envía los dos. Desde ahí, **solo otro 2xx o un 401 cambian lo anotado**: ni un fallo ni el silencio prueban que dejó de servir.
 - **Otro código, un corte o sin red:** no se sabe; se reintenta con la espera de siempre.
 
 Si el acceso venció y X confirmó la renovación, ya no se puede comprobar: cierra a «revisar en X». Un permiso nuevo empieza sin confirmaciones. La pregunta se anota en el gasto (modo «retiro»), pero no la frenan ni los topes, ni el freno, ni un fallo del gasto. Lo que se retira al canjear o al renovar no se comprueba: queda siempre a «revisar en X». El disparador `x_autorizacion_retiro` exige estas reglas.
 
 Al desplegar la 0052: parar el agente, migrar, aplicar `privilegios.sql` y subir el código nuevo. El agente anterior no puede cerrar un retiro con ella puesta.
 
+Al desplegar la 0053: parar el agente, migrar, subir el código y arrancar. El agente anterior puede cambiar un 2xx anotado por un fallo, y la base dejaría pasar la baja. El comando nuevo sin la 0053 no avisa de lo que quedó por revisar en X.
+
 Límites del retiro:
 - La base exige que lo anotado sea coherente, no prueba que X lo haya contestado: un agente comprometido puede inventarlo, y una web comprometida puede guardar en el canje un permiso que no es el que X dio.
 - «Revisar en X» queda en la base, en la auditoría y en `conexionPara`, pero **todavía no hay pantalla que lo muestre**. La que se haga debe mostrarlo. Ojo: un retiro puede seguir pendiente hasta 7 días antes de marcarse, y una conexión confirmada después oculta la marca de la anterior.
-- La base acepta la baja con un retiro enviado, aunque la comprobación haya dado 2xx. Quien conecte `retirarParaBaja` no debe seguir con `pendiente` sin decidirlo.
+- La regla de «después de un 2xx» la cumple el código del agente; la base no la exige.
 
 **Baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
 
@@ -382,15 +387,29 @@ Límites del retiro:
 
 El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` la escribe un disparador; la web y el agente no pueden escribirla.
 
-**Para quien la llame (segunda parte):**
+**`cliente:baja` con X conectada:** corta la conexión, espera hasta 3 min a que el agente la retire y da de baja. La última transacción toma `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`, en ese orden (igual que los comandos `x:*`), y vuelve a mirar. No llama a X.
+
+| Cómo quedó el retiro | Sale | Qué dice |
+|---|---|---|
+| Retirado y comprobado | 0 | Solo el resultado |
+| Cerrado sin comprobar | 0 | Revisar en X |
+| Cerrado con un 2xx como último dato | 0 | X mostró el permiso vivo: el cliente tiene que quitar la app en X |
+| Sin terminar a los 3 min, o el agente lo está retirando en ese momento | 1 | La conexión ya quedó cortada; qué falta; se puede repetir |
+| Enviado, sin que conste que terminó | 1 | Lo mismo, y que existe `--aunque-x-no-responda`, que da la baja y deja «revisar en X» |
+| Un 2xx como último dato | 1 | Se niega **con y sin la opción**, también en la base. Salidas: quitar la app en X y repetir, esperar el cierre del agente (unos 7 días como mucho) o `x:borrar-lo-leido` |
+
+Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intentar. Repetida sobre un cliente ya de baja no cambia nada y vuelve a decir lo que quedó por revisar, leído de la auditoría: `X_CERRADA` y `X_REVISAR_EN_X` guardan el estado HTTP y la hora de la última comprobación (0053). Una baja anterior a la 0053 da «no se sabe».
+
+**Para quien la llame:**
 - Las piezas (almacén, cifrador, sesión, contador) son de un mismo cliente, o no se llama a X.
-- `cliente:baja` llama a `retirarParaBaja` antes, se niega con retiros sin confirmar salvo `--aunque-x-no-responda` y avisa «revisar en X».
-- `cliente:baja` consulta además las filas **cerradas con `revisar_en_x`**: si no, al repetirla diría `nada` con algo por revisar en X.
-- `x:cambiar-cuenta` y `x:borrar-lo-leido` toman los bloqueos en este orden: `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`.
 - Los códigos de retiro (`retirarConexion`) y de empezar (`comprobando`) necesitan su texto de pantalla.
 
 **Límites:**
-- Hoy la baja, con un envío que X no confirmó, borra el permiso sin pedirlo (queda auditado «revisar en X»).
+- El comando de baja no sabe si el agente está apagado: dice que se revise. Con el agente apagado, un permiso en 2xx no se cierra nunca y la baja no pasa.
+- **Si la llave del cliente no abre, su baja puede tardar hasta 8 días** (7 desde que se pidió el retiro y, si la llave se dañó al final, 24 h más). La salida para los datos es `x:borrar-lo-leido`.
+- Quitar la app en X puede no destrabar la baja enseguida: solo se comprueba con el acceso vigente y si X confirma otra vez los dos retiros.
+- `cliente:baja` repite lo que diga la auditoría de conexiones anteriores del cliente, aunque ya se haya resuelto en X.
+- Los comandos tienen 15 s por transacción: un borrado más largo falla entero y no cambia nada. Sin medir con muchas filas.
 - Si el sobre no abre (dañado, o sellado con otra versión de la llave) **y la llave del cliente sí**, la conexión queda hasta 7 días por retirar y la baja espera; luego se cierra a revisar en X.
 - Si el cliente no tiene llave vigente, pasa lo mismo: sus retiros se cierran a revisar en X a los 7 días de pedidos. Si la tiene y no abre, no se toca nada durante 24 h, con un aviso cada hora: puede ser la clave maestra la que está mal. Las 24 h se cuentan en memoria y vuelven a empezar si el agente se reinicia.
 - **Una clave maestra con otro valor y la misma versión no se distingue de una llave dañada:** pasadas esas 24 h se cierran a revisar en X los retiros que ya cumplieron los 7 días, de todos los clientes y con permisos quizá vivos. Hay que atender el aviso el mismo día.
@@ -496,6 +515,7 @@ El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` l
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.21 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte B: la baja espera el retiro de X y se niega con un permiso vivo (0053), y comandos `x:duena`, `x:cambiar-cuenta` y `x:borrar-lo-leido`
 > v0.20 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte A: ciclo de conexiones del agente (identifica cuentas y retira permisos), cola de una fila a la vez, llave del cliente y clave maestra por separado, y plazo del apagado
 > v0.19 · 2027-01-01 · Desarrollo Vigía · PR 4c (E1-PR4c): el retiro de X dice la clase de token, guarda cada confirmación por separado (0052) y se comprueba con `users/me` antes de cerrar
 > v0.18 · 2026-12-31 · Desarrollo Vigía · el agente con la conexión con X (lee y renueva), orden y plazos del apagado, hallazgos de revisión en la lectura, el borrado y el texto, y sus límites
