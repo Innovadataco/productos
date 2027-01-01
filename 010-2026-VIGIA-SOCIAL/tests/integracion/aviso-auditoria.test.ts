@@ -1,5 +1,6 @@
 /** El rastro en la auditoría del cliente: quién y cuándo apagó o confirmó, sin dejar ver ni deducir otros clientes. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { ponerHorario } from "@/avisos/web";
 import {
   A, ADMIN, AJENA, apagar, B, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, cruzar, DOBLE,
   DOBLE_EN_A, escribir, evaluar, forzar, OTRA, pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid,
@@ -86,7 +87,7 @@ test("cada confirmación queda solo en su cliente; la de la cuenta mira si allí
   expect((await deLaCuenta()).map((f) => f.accion)).toEqual(["AVISOS_ENCENDIDOS", "AVISOS_ENCENDIDOS"]);
 });
 
-test.each(["AVISOS_APAGADOS", "AVISO_CONFIRMADO"])("ni la web ni el agente pueden escribir %s", async (accion) => {
+test.each(["AVISOS_APAGADOS", "AVISO_CONFIRMADO", "AVISO_HORARIO_CAMBIADO"])("ni la web ni el agente pueden escribir %s", async (accion) => {
   await expect(comoPersona(roles, DOBLE_EN_A, (tx) => tx.$executeRawUnsafe(
     `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${A.id}', '${DOBLE}', '${accion}')`)))
     .rejects.toThrow(/row-level security/);
@@ -128,6 +129,30 @@ describe("apagar sin un cliente en el que la persona pueda estar", () => {
     expect(espero).toBe(true);
     expect(motivo).toMatch(/no hay un cliente activo/);
     await sinRastro();
+  });
+});
+
+describe("cada cambio de horario deja su fila, escrita por la base", () => {
+  const poner = (horario: { desde: string; hasta: string } | null) =>
+    comoPersona(roles, DOBLE_EN_A, (tx) => ponerHorario(tx, horario));
+
+  test("al ponerlo, cambiarlo y quitarlo; repetir el mismo no deja nada", async () => {
+    await confirmar(roles, DOBLE_EN_A, 12);
+    await limpiar();
+    await poner({ desde: "06:00", hasta: "12:00" });
+    await poner({ desde: "06:00", hasta: "12:00" });
+    await poner({ desde: "07:00", hasta: "12:00" });
+    await poner(null);
+    await poner(null);
+    expect(await filas()).toEqual(Array(3).fill(fila("AVISO_HORARIO_CAMBIADO")));
+  });
+
+  test("confirmar otro número no es un cambio de horario", async () => {
+    await confirmar(roles, DOBLE_EN_A, 12);
+    await poner({ desde: "06:00", hasta: "12:00" });
+    await limpiar();
+    await confirmar(roles, DOBLE_EN_A, 13);
+    expect(await filas()).toEqual([fila("AVISO_CONFIRMADO")]);
   });
 });
 

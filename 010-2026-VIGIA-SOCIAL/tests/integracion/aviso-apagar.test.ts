@@ -1,8 +1,9 @@
-/** Apagar, los destinos que ve el agente, el horario, la purga y el último mensaje al número anterior. */
+/** Apagar, los destinos que ve el agente, el horario, lo que se purga y el último mensaje al número anterior. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { evaluarIntentos } from "@/agente/aviso-destino/codigos";
 import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { pedirCodigo, ponerHorario } from "@/avisos/web";
+import { purgarAvisos } from "@/db/con-cliente";
 import {
   A, ADMIN, AJENA, apagar, B, cerrar, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto,
   cruzar, despedidas, destinos, DOBLE, DOBLE_EN_A, emitir, escribir, estado, evaluar, forzar, llavero, OTRA, pedir,
@@ -74,7 +75,7 @@ describe("apagar", () => {
 });
 
 describe("apagar contra lo que va en curso", () => {
-  test("apagar entre que el agente atiende y emite, con una vieja por purgar: nadie muere y no queda número", async () => {
+  test("apagar entre que el agente atiende y emite, con una vieja sin purgar: nadie muere y no queda número", async () => {
     await pedir(roles, DOBLE_EN_A, 12);
     await forzar(roles.arranque, "UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours'");
     await pedir(roles, DOBLE_EN_A, 13);
@@ -200,11 +201,11 @@ describe("el horario", () => {
 
   test("se guarda, se entrega con la zona y no filtra; al cambiar de número se conserva", async () => {
     await confirmar(roles, DOBLE_EN_A, 12);
-    await poner(DOBLE_EN_A, { desde: "06:00", hasta: "06:01" });
-    expect((await estado(roles, DOBLE_EN_A)).destino?.horario).toEqual({ desde: "06:00", hasta: "06:01" });
-    expect(await destinos(roles, A.id)).toMatchObject([{ horario: { desde: "06:00", hasta: "06:01" } }]);
+    await poner(DOBLE_EN_A, { desde: "06:00", hasta: "10:00" });
+    expect((await estado(roles, DOBLE_EN_A)).destino?.horario).toEqual({ desde: "06:00", hasta: "10:00" });
+    expect(await destinos(roles, A.id)).toMatchObject([{ horario: { desde: "06:00", hasta: "10:00" } }]);
     await confirmar(roles, DOBLE_EN_A, 13);
-    expect(await destinos(roles, A.id)).toMatchObject([{ horario: { desde: "06:00", hasta: "06:01" } }]);
+    expect(await destinos(roles, A.id)).toMatchObject([{ horario: { desde: "06:00", hasta: "10:00" } }]);
     await poner(DOBLE_EN_A, null);
     expect(await destinos(roles, A.id)).toMatchObject([{ horario: null }]);
   });
@@ -217,6 +218,18 @@ describe("el horario", () => {
     "de %s a %s se rechaza", async (desde, hasta) => {
       await expect(poner(DOBLE_EN_A, { desde, hasta })).rejects.toThrow("El horario no es válido.");
     });
+
+  const guardar = (desde: string, hasta: string) => comoPersona(roles, DOBLE_EN_A, (tx) =>
+    tx.$executeRawUnsafe(`UPDATE aviso_destino SET horario_desde = '${desde}', horario_hasta = '${hasta}'`));
+
+  test("de 3 h 59 no se guarda, ni por ponerHorario ni escribiendo en la base; de 4 h sí", async () => {
+    await confirmar(roles, DOBLE_EN_A, 12);
+    await expect(poner(DOBLE_EN_A, { desde: "06:00", hasta: "09:59" }))
+      .rejects.toThrow("El horario debe ser de al menos 4 horas.");
+    await expect(guardar("06:00", "09:59")).rejects.toThrow(/aviso_destino_horario_minimo/);
+    expect(await guardar("06:00", "10:00")).toBe(1);
+    await poner(DOBLE_EN_A, { desde: "12:00", hasta: "16:00" });
+  });
 });
 
 describe("el último mensaje al número anterior", () => {
@@ -311,7 +324,7 @@ describe("el último mensaje al número anterior", () => {
       "UPDATE aviso_despedida SET creada_en = now() - interval '25 hours', vence_en = now() - interval '1 hour'");
     expect(await despedidas(roles, A.id)).toEqual([]);
     expect(await contar(roles.arranque, "aviso_despedida")).toBe(1);
-    await emitir(roles, B.id);
+    await purgarAvisos(roles.agente);
     expect(await contar(roles.arranque, "aviso_despedida")).toBe(0);
   });
 });
@@ -328,7 +341,7 @@ describe("la purga de lo de más de 24 h", () => {
       "UPDATE aviso_tope SET en = now() - interval '25 hours'",
       `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, estado, pedida_en) VALUES
         ('${uuid(1)}', '${A.id}', '${OTRA}', 'por_aceptar', now() - interval '25 hours')`);
-    await emitir(roles, B.id);
+    await purgarAvisos(roles.agente);
     expect(await consultar(roles.arranque, "SELECT estado FROM aviso_solicitud")).toEqual([{ estado: "por_aceptar" }]);
     expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
     expect(await contar(roles.arranque, "aviso_tope")).toBe(0);
@@ -341,7 +354,7 @@ test("la purga borra también lo escrito sobre lo cargado por comando", async ()
       ('${uuid(1)}', '${A.id}', '${OTRA}', 'por_aceptar')`,
     `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella, escrito_en) VALUES
       ('${uuid(2)}', '${A.id}', '${OTRA}', '${uuid(1)}', decode(repeat('cc', 32), 'hex'), now() - interval '25 hours')`);
-  await emitir(roles, B.id);
+  await purgarAvisos(roles.agente);
   expect(await contar(roles.arranque, "aviso_solicitud")).toBe(1);
   expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
 });

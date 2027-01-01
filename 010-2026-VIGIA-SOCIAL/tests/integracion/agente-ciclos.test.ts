@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { crearCiclos } from "@/agente/ciclos";
 import { relojReal, type Reloj } from "@/agente/reloj";
-import { clientesActivos } from "@/db/con-cliente";
+import { clientesActivos, purgarAvisos } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { crearXCronologia } from "../unit/lectura/apoyo/x-cronologia";
@@ -60,6 +60,7 @@ function montar() {
   const corte = new AbortController();
   const ciclos = crearCiclos({
     clientes: () => clientesActivos(agente),
+    purgarAvisos: () => purgarAvisos(agente),
     enCliente: (cliente) => comoAgente(agente, cliente),
     reloj: RELOJ,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(l) }),

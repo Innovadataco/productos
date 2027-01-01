@@ -2,6 +2,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { crearTareaBorrar } from "@/agente/borrar";
+import { purgarAvisos } from "@/db/con-cliente";
 import type { Registro } from "@/registro/log";
 import {
   altaDe, altaDePersona, CLASIFICADA, estadosDeAnalisis, sembrarAnalisis, sembrarPublicacion, SIN_VINCULO,
@@ -51,6 +52,7 @@ function montar(
     void lineas.push([nivel, mensaje, datos]);
   const registro = { debug: vi.fn(), info: anotar("info"), warn: anotar("warn"), error: anotar("error") } as unknown as Registro;
   const tarea = crearTareaBorrar({
+    purgarAvisos: () => purgarAvisos(agente),
     clientes: async () => opciones.clientes ?? [CLIENTE_A, CLIENTE_B],
     enCliente: (cliente) => {
       opciones.alEntrar?.(cliente);

@@ -18,12 +18,15 @@ const TABLAS = [
   "auditoria_cuenta", "intento_acceso", "reto_gastado", "enlace_acceso", "sesion", "llave_acceso", "llave_cliente", "clave_maestra_comprobacion", "parametro", "auditoria", "usuario_cliente", "administrador_idc", "usuario", "cliente",
 ];
 
-/** Tablas de public que la limpieza no conoce (el historial de Prisma se conserva). */
+/** No se vacían: el historial de Prisma y la fila del candado de avisos, sin la cual nada se emite ni se evalúa. */
+const CONSERVADAS = ["_prisma_migrations", "aviso_candado"];
+
+/** Tablas de public que la limpieza no conoce. */
 export async function tablasSinCubrir(db: PrismaClient): Promise<string[]> {
   const filas = await db.$queryRaw<Array<{ tabla: string }>>`
     SELECT c.relname::text AS tabla FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname <> '_prisma_migrations' ORDER BY 1`;
-  return filas.map((f) => f.tabla).filter((tabla) => !TABLAS.includes(tabla));
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY 1`;
+  return filas.map((f) => f.tabla).filter((tabla) => !TABLAS.includes(tabla) && !CONSERVADAS.includes(tabla));
 }
 
 export async function vaciarBase(arranque: PrismaClient): Promise<void> {

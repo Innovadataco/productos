@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { huellaDeNumero } from "@/agente/aviso-destino/numero";
 import { escribirCodigo, pedirCodigo } from "@/avisos/web";
+import { purgarAvisos } from "@/db/con-cliente";
 import {
   A, AJENA, B, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto, destinos, DOBLE,
   DOBLE_EN_A, emitir, escribir, estado, evaluar, forzar, HUELLA, llaveDeNumero, llavero, OTRA, otroCodigo, pedir,
@@ -71,7 +72,7 @@ describe("del número al destino", () => {
 
   test.each([
     "evaluar()", "emitir(NULL, NULL, NULL, NULL)", "por_atender()", "destinos()", "despedidas()",
-    "despedida_cerrar(NULL)",
+    "despedida_cerrar(NULL)", "purgar()", "despedida_no_abre(NULL)",
   ])("la web no ejecuta vs010_aviso_%s", async (llamada) => {
     await expect(comoPersona(roles, DOBLE_EN_A, (tx) =>
       tx.$executeRawUnsafe(`SELECT public.vs010_aviso_${llamada}`))).rejects.toThrow(/permission denied for function/);
@@ -396,7 +397,7 @@ test("si una emisión falla, las demás salen y la suya sale después", async ()
   };
   expect(await emitir(roles, A.id, { db, registrar: (...args) => void registrado.push(args) }))
     .toMatchObject([{ usuarioId: OTRA }]);
-  expect(registrado).toEqual([["aviso_no_se_emitio", { cliente: A.id, usuario: DOBLE }]]);
+  expect(registrado).toEqual([["aviso_no_se_emitio", { cliente: A.id, usuario: DOBLE, error: "Error" }]]);
   expect(await emitir(roles, A.id)).toMatchObject([{ usuarioId: DOBLE }]);
 });
 
@@ -543,6 +544,7 @@ describe("diez códigos por persona en 24 h, sumando sus clientes", () => {
       `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, estado, pedida_en, emitida_en, vence_en)
        VALUES ('${uuid(700 + i)}', '${A.id}', '${DOBLE}', 'anulada', now() - interval '25 hours',
          now() - interval '23 hours', now() - interval '23 hours' + interval '10 minutes')`));
+    await purgarAvisos(roles.agente);
     expect(await sale(DOBLE_EN_A, 30)).toBe(false);
     expect(await contar(roles.arranque, "aviso_solicitud")).toBe(11);
   });
