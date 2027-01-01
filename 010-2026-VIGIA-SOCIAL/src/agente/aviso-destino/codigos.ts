@@ -2,16 +2,16 @@
  * El código de confirmación: lo genera el agente, la base decide si sale y el agente evalúa lo escrito. Todavía no se le
  * envía a nadie: `emitirCodigos` devuelve lo que ya quedó confirmado y habrá que enviar.
  *
- * `emitirCodigos` abre sus transacciones y no recibe ninguna: atender (que purga) en una y cada código en otra. Juntas,
- * se cruzaban con apagar o con una baja y la base mataba a una de las dos.
+ * `emitirCodigos` abre sus transacciones y no recibe ninguna: atender (que purga) en una, las llaves en otra y cada
+ * código en la suya. Juntas, se cruzaban con apagar o con una baja y la base mataba a una de las dos.
  */
 import { randomInt } from "node:crypto";
 import { huellaDeCodigo } from "@/avisos/codigo";
-import { abrirLlaves, llaveVigente } from "@/avisos/llaves";
+import { llaveVigente } from "@/avisos/llaves";
 import { normalizarNumero, REGLA_COLOMBIA, terminaEn, type ReglaDeNumero } from "@/avisos/numero";
 import type { Llavero } from "@/cifrado/llavero";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
-import { abrirDe, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
+import { abrirDe, abrirLlavesDeAvisos, ErrorAvisosSinLlave, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 import { huellaDeNumero } from "./numero";
 
 const CODIGOS_POSIBLES = 1_000_000;
@@ -49,13 +49,10 @@ function admitido(numero: string | null, { clienteId, regla = REGLA_COLOMBIA, re
   }
 }
 
-async function atender(tx: Transaccion, { clienteId, llavero }: DepsDeCodigos) {
-  const pedidas = await tx.$queryRaw<Pedida[]>`
-    SELECT solicitud::text AS solicitud, usuario::text AS usuario, sobre, llave_version AS version
-    FROM public.vs010_aviso_por_atender()`;
-  const llaves: Llaves = pedidas.length === 0 ? new Map() : await abrirLlaves(tx, clienteId, llavero);
-  return { pedidas, llaves };
-}
+/** Purga lo vencido y dice lo pedido. No depende de ninguna llave: va en su transacción y se confirma sola. */
+const atender = (tx: Transaccion) => tx.$queryRaw<Pedida[]>`
+  SELECT solicitud::text AS solicitud, usuario::text AS usuario, sobre, llave_version AS version
+  FROM public.vs010_aviso_por_atender()`;
 
 /** Nulo si no sale: señuelo, «muchos» o una solicitud que otro tiene tomada y queda para la pasada siguiente. */
 async function emitirUno(tx: Transaccion, pedida: Pedida, llaves: Llaves, deps: DepsDeCodigos) {
@@ -74,7 +71,17 @@ async function emitirUno(tx: Transaccion, pedida: Pedida, llaves: Llaves, deps: 
 export async function emitirCodigos(deps: DepsDeCodigos): Promise<readonly CodigoPorEnviar[]> {
   const { clienteId, registrar = registrarAviso } = deps;
   const transaccion = <T>(fn: (tx: Transaccion) => Promise<T>) => conClienteDeAgente(clienteId, fn, deps.db);
-  const { pedidas, llaves } = await transaccion((tx) => atender(tx, deps));
+  const pedidas = await transaccion(atender);
+  if (pedidas.length === 0) return [];
+  let llaves: Llaves;
+  try {
+    llaves = await transaccion((tx) => abrirLlavesDeAvisos(tx, clienteId, deps.llavero));
+  } catch (error) {
+    if (!(error instanceof ErrorAvisosSinLlave)) throw error;
+    // Siguen pedidas: sin intento gastado y sin señuelo.
+    registrar("aviso_llave_no_disponible", { cliente: clienteId });
+    return [];
+  }
   const porEnviar: CodigoPorEnviar[] = [];
   for (const pedida of pedidas) {
     try {

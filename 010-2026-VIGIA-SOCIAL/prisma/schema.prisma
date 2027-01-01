@@ -146,6 +146,15 @@ model LlaveCliente {
   @@map("llave_cliente")
 }
 
+/// Un texto fijo sellado con cada versión de la clave maestra. Solo se inserta (migrador); solo la lee el agente.
+model ClaveMaestraComprobacion {
+  version  String   @id
+  sobre    Json
+  creadaEn DateTime @default(now()) @map("creada_en") @db.Timestamptz(6)
+
+  @@map("clave_maestra_comprobacion")
+}
+
 /// Solo la tocan las funciones `vs010_sesion_*`: ningún rol de servicio tiene permiso. `huella` es la del token.
 model Sesion {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

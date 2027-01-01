@@ -2,6 +2,7 @@
  * El ciclo de clasificar: una llamada al modelo a la vez y una mención por cliente y ronda, para que la cola de uno no
  * haga esperar a los demás. No duerme dentro: con el modelo caído sale y vuelve en la vuelta siguiente.
  */
+import { crearLimiteDeAvisos, SIN_CLAVE_COMPROBADA } from "@/agente/avisos";
 import { anotarSinCaer } from "@/agente/ciclo";
 import { tratarMencion, type DepsDeMencion, type Paso } from "@/agente/clasificar-mencion";
 import { crearEstadoDelModelo, type DepsDelModelo } from "@/agente/estado-del-modelo";
@@ -9,12 +10,15 @@ import { porCadaCliente } from "@/agente/por-cliente";
 import type { PrepararCliente } from "@/analisis/cola";
 import { vigilarContador } from "@/analisis/contador-vigilado";
 import { duracionDelTurno } from "@/analisis/espera";
+import { ErrorClaveMaestraAusente } from "@/cifrado/errores";
 import { crearClasificador } from "@/clasificador/clasificador";
 import { motivoMostrable } from "@/errores";
 
 export interface DepsClasificar extends DepsDelModelo {
   readonly preparar: PrepararCliente;
   readonly plazoModeloMs: number;
+  /** Si hay alguna versión comprobada de la clave maestra; por omisión, sí. */
+  readonly hayClave?: () => boolean;
 }
 
 interface DepsDeCliente extends DepsDeMencion {
@@ -22,6 +26,7 @@ interface DepsDeCliente extends DepsDeMencion {
   readonly turnoMs: number;
   /** Hasta cuándo no se atiende a cada uno: lo suyo no se arregla en segundos y llenaría el registro. */
   readonly descansos: Map<string, number>;
+  readonly tocaAvisar: (cliente: string) => boolean;
 }
 
 const DESCANSO_MS = 60_000;
@@ -61,10 +66,12 @@ async function darRonda(d: DepsDeCliente, vuelta: number, senal: AbortSignal, ta
   };
   const alFallar = (cliente: string, error: unknown): void => {
     descansar(cliente);
+    const sinClave = error instanceof ErrorClaveMaestraAusente;
+    if (sinClave && !d.tocaAvisar(cliente)) return;
     d.registro.error("falló un cliente al clasificar", {
       ciclo: "clasificar",
       cliente,
-      error: motivoMostrable(error),
+      error: sinClave ? SIN_CLAVE_COMPROBADA : motivoMostrable(error),
     });
   };
   const ids = await d.cola.clientes();
@@ -82,11 +89,16 @@ export function crearTareaClasificar(deps: DepsClasificar): (senal: AbortSignal)
   const { reloj, registro, preparar, cola } = deps;
   const modelo = crearEstadoDelModelo(deps);
   const turnoMs = duracionDelTurno(deps.plazoModeloMs);
-  const d: DepsDeCliente = Object.freeze({ cola, reloj, registro, modelo, preparar, turnoMs, descansos: new Map() });
+  const d: DepsDeCliente = Object.freeze({
+    cola, reloj, registro, modelo, preparar, turnoMs, descansos: new Map(),
+    tocaAvisar: crearLimiteDeAvisos(() => reloj.ahora()),
+  });
+  const hayClave = deps.hayClave ?? (() => true);
   let vueltas = 0;
 
   return async (senal) => {
-    if (!(await modelo.listo(senal))) return;
+    // Sin ninguna clave no se toma nada: ni se sondea el modelo. La ronda sigue, para decir a quién deja parado.
+    if (hayClave() && !(await modelo.listo(senal))) return;
     const inicio = reloj.ahora().getTime();
     const tanda: Tanda = { saltados: new Set(), cerradas: 0, parada: false };
     const vuelta = vueltas++;

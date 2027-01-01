@@ -4,9 +4,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { crearLimiteDeAvisos } from "@/agente/avisos";
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { crearCifradorDeCliente } from "@/agente/cifrador-de-cliente";
 import { llaveSiHay } from "@/cifrado/llave-vigente";
-import type { Llavero } from "@/cifrado/llavero";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { atenderConexiones } from "@/conexion-x/atender";
 import { claseDe } from "@/conexion-x/comun";
@@ -24,7 +24,7 @@ export interface DepsAtencion {
   enCliente(cliente: string): EnTransaccion;
   readonly registro: Registro;
   readonly entorno: Readonly<Record<string, string | undefined>>;
-  readonly llavero: Llavero;
+  llavero(): LlaveroVigente;
   readonly x: DependenciasX;
   readonly ajustesX?: Partial<AjustesX>;
   readonly app: CredencialesX | null;

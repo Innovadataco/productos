@@ -48,7 +48,7 @@ function montar(entorno: Record<string, string> = ENTORNO) {
   const deps: DepsLector = {
     enCliente,
     permisoDe: permisoDeMentira,
-    llavero: LLAVERO,
+    llavero: () => LLAVERO,
     x: dependencias(x.fetch, { ahora: reloj.ahora }).d,
     reloj,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),

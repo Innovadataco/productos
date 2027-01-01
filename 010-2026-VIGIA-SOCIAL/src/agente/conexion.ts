@@ -5,9 +5,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { crearAtencion } from "@/agente/atender-conexion";
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import type { PiezasDeConexion } from "@/agente/ciclos";
 import type { LlaveGuardada } from "@/cifrado/llave-vigente";
-import type { Llavero } from "@/cifrado/llavero";
 import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
 import { cuentaConectada } from "@/conexion-x/cuenta-conectada";
@@ -24,7 +24,8 @@ export interface DepsConexion {
   enCliente(cliente: string): EnTransaccion;
   readonly registro: Registro;
   readonly entorno: Readonly<Record<string, string | undefined>>;
-  readonly llavero: Llavero;
+  /** Solo las versiones comprobadas; se pide en cada uso. */
+  llavero(): LlaveroVigente;
   readonly x: DependenciasX;
   readonly ajustesX?: Partial<AjustesX>;
 }
@@ -71,7 +72,7 @@ export function crearConexion({ enCliente, registro, entorno, llavero, x, ajuste
   const permisoDe = (clienteId: string, llave: LlaveGuardada): PiezaPermiso =>
     vigilada(
       crearPiezaPermiso({
-        cifrador: abrirCifradorDePermiso({ clienteId, ...llave, llavero }),
+        cifrador: abrirCifradorDePermiso({ clienteId, ...llave, llavero: llavero() }),
         almacen: crearAlmacenAgenteBase({ clienteId, ahora: x.ahora, ajustes, enTransaccion: enCliente(clienteId) }),
         app,
         ajustes,

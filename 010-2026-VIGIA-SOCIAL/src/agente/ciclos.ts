@@ -15,7 +15,7 @@ import type { Reloj } from "@/agente/reloj";
 import { crearColaBase } from "@/analisis/cola-base";
 import { crearSonda } from "@/analisis/sonda";
 import { ErrorCifrado } from "@/cifrado/errores";
-import { obtenerLlavero } from "@/cifrado/llavero";
+import { obtenerLlavero, type Llavero } from "@/cifrado/llavero";
 import { crearClasificador } from "@/clasificador/clasificador";
 import { crearTemas } from "@/clasificador/temas";
 import { ErrorMostrable, motivoMostrable } from "@/errores";
@@ -45,6 +45,8 @@ export interface DepsCiclos {
   readonly reloj: Reloj;
   readonly registro: Registro;
   readonly entorno: Readonly<Record<string, string | undefined>>;
+  /** Las versiones comprobadas de la clave maestra, ahora (ver `vigilante-de-clave.ts`). */
+  llavero(): Llavero;
   /** Nula: no hay con qué conectarse a X. */
   readonly conexion: PiezasDeConexion | null;
   /** Por omisión, el modelo local. */
@@ -71,7 +73,9 @@ function tareaLeer(d: DepsCiclos): Tarea {
   const { permisoDe, x } = exigirConexion(d);
   exigirVariable(d, "VIGIA_CICLO_X_DIA");
   const { enCliente, reloj, registro, entorno } = d;
-  const lector = { enCliente, reloj, registro, entorno, x, permisoDe, llavero: obtenerLlavero(entorno) };
+  // Solo para no arrancar sin ella, y decirlo; lo que se usa es lo comprobado.
+  obtenerLlavero(entorno);
+  const lector = { enCliente, reloj, registro, entorno, x, permisoDe, llavero: d.llavero };
   return crearTareaLeer({
     clientes: d.clientes,
     cadencia: cadenciaDe(lector),
@@ -88,7 +92,8 @@ function tareaClasificar(d: DepsCiclos): Tarea {
   const { clientes, enCliente, reloj, registro, entorno } = d;
   const config = configDesde(entorno);
   const proveedor = (d.proveedorDe ?? crearProveedorLocal)(config);
-  const llavero = obtenerLlavero(entorno);
+  obtenerLlavero(entorno);
+  const { llavero } = d;
   // La sonda no es de ningún cliente: sin nombres y con el único tema que siempre hay.
   const deLaSonda = {
     proveedor, contador: crearContadorEnMemoria({ gasto: 0 }), temas: crearTemas([]), persona: { alias: [], cuentas: [] },
@@ -100,6 +105,7 @@ function tareaClasificar(d: DepsCiclos): Tarea {
     reloj,
     registro,
     plazoModeloMs: config.plazoMs,
+    hayClave: () => llavero().claves.size > 0,
   });
 }
 

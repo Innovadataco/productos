@@ -20,6 +20,8 @@ export interface OpcionesAgente {
   readonly registro: Registro;
   readonly proceso: ProcesoConSenales;
   readonly ciclos?: readonly Ciclo[];
+  /** Se espera antes de arrancar los ciclos, ya con las señales atendidas. Tiene que traer su propio plazo. */
+  readonly antes?: () => Promise<void>;
   /** Cuánto se espera al apagar a lo que esté en curso. */
   readonly graciaMs?: number;
   /** Lo que no se puede dejar a medias: se espera tras los ciclos, con su propio plazo. */
@@ -112,7 +114,7 @@ function avisarSiInsisten(proceso: OpcionesAgente["proceso"], registro: Registro
 }
 
 export function crearAgente(opciones: OpcionesAgente): Agente {
-  const { registro, proceso, ciclos = [], graciaMs = GRACIA_MS, alApagar } = opciones;
+  const { registro, proceso, ciclos = [], graciaMs = GRACIA_MS, alApagar, antes } = opciones;
   return Object.freeze({
     iniciar(): Promise<number> {
       return new Promise((resolver, rechazar) => {
@@ -158,7 +160,16 @@ export function crearAgente(opciones: OpcionesAgente): Agente {
           rechazar(error);
           return;
         }
-        marcha = ponerEnMarcha(ciclos, corte.signal, registro);
+        const arrancar = (): void => {
+          // Apagado mientras se esperaba: ya no se arranca nada.
+          if (!corte.signal.aborted) marcha = ponerEnMarcha(ciclos, corte.signal, registro);
+        };
+        if (!antes) return arrancar();
+        void antes().catch((error: unknown) =>
+          anotarSinCaer("falló lo previo a los ciclos", () =>
+            registro.error("falló lo previo a los ciclos", { error: motivoMostrable(error) }),
+          ),
+        ).then(arrancar);
       });
     },
   });

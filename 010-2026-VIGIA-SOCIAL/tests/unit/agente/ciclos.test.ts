@@ -21,6 +21,7 @@ function montar(entorno: Record<string, string>, conexion: PiezasDeConexion | nu
     reloj: crearRelojSimulado().reloj,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     entorno,
+    llavero: () => ({ activa: "", claves: new Map() }),
     conexion,
   });
   const apagados = lineas.filter((l) => l.msg === "ciclo apagado").map((l) => [l.ciclo, l.motivo]);
@@ -91,6 +92,7 @@ test("al apagarse, el ciclo de las conexiones espera las rondas en curso", async
     reloj: crearRelojSimulado().reloj,
     registro: crearRegistro({ nivel: "info", escribir: () => {} }),
     entorno: COMPLETO,
+    llavero: () => ({ activa: "", claves: new Map() }),
     conexion: { atender } as unknown as PiezasDeConexion,
   }).find((c) => c.nombre === "conexiones")!;
   const corte = new AbortController();

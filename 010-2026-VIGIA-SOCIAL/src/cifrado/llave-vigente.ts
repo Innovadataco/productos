@@ -5,6 +5,8 @@ import { ErrorMostrable } from "@/errores";
 export interface LlaveGuardada {
   readonly version: number;
   readonly sobre: unknown;
+  /** La versión de la clave maestra que la envuelve, según la columna: se sabe aunque el sobre esté roto. */
+  readonly kidMaestra: string;
 }
 
 export class ErrorSinLlaveVigente extends ErrorMostrable {
@@ -17,7 +19,7 @@ export class ErrorSinLlaveVigente extends ErrorMostrable {
 /** La vigente del cliente de la transacción. */
 export async function leerLlave(tx: Transaccion): Promise<LlaveGuardada> {
   const [fila] = await tx.$queryRaw<LlaveGuardada[]>`
-    SELECT version, sobre FROM llave_cliente WHERE sobre IS NOT NULL ORDER BY version DESC LIMIT 1`;
+    SELECT version, sobre, kid_maestra AS "kidMaestra" FROM llave_cliente WHERE sobre IS NOT NULL ORDER BY version DESC LIMIT 1`;
   if (!fila) throw new ErrorSinLlaveVigente();
   return fila;
 }

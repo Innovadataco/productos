@@ -1,0 +1,220 @@
+/**
+ * La clave maestra equivocada (misma versión, otro valor) con el agente entero y las funciones de avisos: pasan más de
+ * 24 h y de 7 días y solo cambia lo vencido por fecha. Sin puertos: reloj, X y modelo son de mentira.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { PrismaClient } from "@prisma/client";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { correrAgente } from "@/agente/arrancar";
+import { ErrorAvisosSinLlave } from "@/agente/aviso-destino/abrir";
+import { emitirCodigos, evaluarIntentos } from "@/agente/aviso-destino/codigos";
+import { despedidasDe } from "@/agente/aviso-destino/despedidas";
+import { destinosDe } from "@/agente/aviso-destino/destinos";
+import { relojReal, type Reloj } from "@/agente/reloj";
+import { crearVigilanteDeClave } from "@/agente/vigilante-de-clave";
+import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
+import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
+import type { Proveedor } from "@/ia/contrato";
+import { crearRegistro } from "@/registro/log";
+import { Secreto } from "@/x/secreto";
+import { dependencias } from "../unit/x/apoyo/x-simulado";
+import { cargarPersona, cargarTemas, LLAVERO, sembrarAutorizacion, sembrarLlave } from "./apoyo/agente";
+import { sembrarAnalisis, sembrarPublicacion } from "./apoyo/analisis";
+import {
+  avisosPorVencer, conexionAMediasVencida, ejecutarSinDisparadores, INTENTO_VENCIDO, INTENTO_VIVO, sembrarComprobacion,
+} from "./apoyo/clave";
+import { conectar } from "./apoyo/conexiones";
+import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
+import { comoAgente, USUARIO } from "./apoyo/gasto";
+import { vaciarBase } from "./apoyo/limpieza";
+
+const [A, B] = CLIENTES;
+const HORA = 3_600_000;
+const EQUIVOCADA = randomBytes(32);
+const LLAVERO_EQUIVOCADO = { activa: "v1", claves: new Map([["v1", EQUIVOCADA]]) };
+const ENTORNO = {
+  VIGIA_CLAVE_MAESTRA_ACTIVA: "v1",
+  VIGIA_CLAVE_MAESTRA_V1: EQUIVOCADA.toString("base64"),
+  VIGIA_IA_URL: "http://localhost:11435",
+  VIGIA_CICLO_X_DIA: "1",
+  VIGIA_X_ID_CLIENTE: "app-inventada",
+  VIGIA_X_SECRETO_CLIENTE: "secreto-inventado",
+};
+
+let arranque: PrismaClient;
+let agente: PrismaClient;
+
+beforeAll(() => {
+  arranque = conectar("ARRANQUE");
+  agente = conectar("AGENTE", 8);
+});
+afterAll(async () => {
+  if (arranque) await vaciarBase(arranque);
+  await Promise.all([arranque?.$disconnect(), agente?.$disconnect()]);
+});
+
+/** Dos clientes con sus llaves buenas, la comprobación buena y algo en cada ciclo. Devuelve la mención vencida. */
+async function sembrar(): Promise<string> {
+  await sembrarConexion(arranque);
+  await arranque.$executeRawUnsafe(
+    `INSERT INTO usuario (id, correo) VALUES ('${USUARIO}', 'persona@ejemplo.example')`,
+  );
+  await arranque.$executeRawUnsafe(
+    `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${A.id}', '${USUARIO}', 'ejecutivo')`,
+  );
+  const sobreA = await sembrarLlave(arranque, A.id);
+  const sobreB = await sembrarLlave(arranque, B.id);
+  await sembrarComprobacion(arranque, LLAVERO);
+  await cargarPersona(A.id, sobreA, { alias: ["Evaristo Monteluna"], cuentas: [] });
+  await cargarTemas(arranque, A.id, ["el puente"]);
+  await sembrarAutorizacion(arranque, A.id, sobreA, {
+    acceso: "acceso-inventado", renovacion: "renovacion-inventada", venceEn: new Date(Date.now() + HORA),
+  });
+  const id = randomUUID();
+  const cifrador = abrirCifradorDePermiso({ clienteId: B.id, version: 1, sobre: sobreB, llavero: LLAVERO });
+  const tokens = { acceso: new Secreto("acceso-inventado"), renovacion: new Secreto("renovacion-inventada") };
+  await ejecutarSinDisparadores(arranque, [
+    `INSERT INTO x_autorizacion (id, cliente_id, iniciada_por, creada_en, orden, estado, permiso_sobre, llave_version,
+       permisos, acceso_vence_en, acceso_emitido_en, motivo, retiro_pedido_en)
+     VALUES ('${id}', '${B.id}', '${B.usuarios[0]}', now(), 1, 'por_retirar',
+       '${JSON.stringify(cifrador.cifrarPermiso(id, tokens))}'::jsonb, 1,
+       ARRAY['tweet.read','users.read','offline.access'], now() + interval '30 days', now(), 'pedido', now())`,
+    ...conexionAMediasVencida(B),
+    ...avisosPorVencer(A),
+  ]);
+  const lejos = new Date(Date.now() + 60 * 24 * HORA).toISOString();
+  const viva = await sembrarPublicacion(arranque, A.id, {
+    xId: "9001", creadaEn: new Date(Date.now() - HORA).toISOString(), leidaEn: new Date().toISOString(), venceEn: lejos,
+  });
+  await sembrarAnalisis(arranque, A.id, {
+    publicacion_id: viva, creada_en: new Date(Date.now() - HORA).toISOString(), leida_en: new Date().toISOString(),
+    vence_en: lejos,
+  });
+  return sembrarPublicacion(arranque, A.id, {
+    xId: "9002", creadaEn: "2020-01-01T10:20:00Z", leidaEn: "2020-01-01T10:30:00Z", venceEn: "2020-01-04T10:30:00Z",
+  });
+}
+
+type Huella = Record<string, string[]>;
+
+async function huella(): Promise<Huella> {
+  const tablas = await arranque.$queryRawUnsafe<Array<{ tabla: string }>>(
+    `SELECT c.relname::text AS tabla FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> '_prisma_migrations' ORDER BY 1`,
+  );
+  const filas = await Promise.all(tablas.map(async ({ tabla }) => {
+    const f = await arranque.$queryRawUnsafe<Array<{ fila: string }>>(
+      `SELECT to_jsonb(t)::text AS fila FROM ${tabla} t ORDER BY 1`,
+    );
+    return [tabla, f.map((x) => x.fila)] as const;
+  }));
+  return Object.fromEntries(filas);
+}
+
+async function hasta(cumplido: () => boolean | Promise<boolean>): Promise<void> {
+  const limite = Date.now() + 20_000;
+  while (!(await cumplido())) {
+    if (Date.now() > limite) throw new Error("no se cumplió en 20 s");
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el aviso", async () => {
+  const vencida = await sembrar();
+  const antes = await huella();
+
+  let adelanto = 0;
+  const ahora = () => new Date(Date.now() + adelanto);
+  const reloj: Reloj = {
+    ahora, esperar: (ms, senal) => relojReal.esperar(ms >= 10_000 ? ms / 10 : ms / 100, senal),
+  };
+  const aX: string[] = [];
+  const fetch = (async (url: Parameters<typeof globalThis.fetch>[0]) => {
+    aX.push(String(url));
+    throw new Error("aquí no se llama a X");
+  }) as typeof globalThis.fetch;
+  const alModelo: string[] = [];
+  const proveedor: Proveedor = {
+    nombre: "falso", modelo: "modelo-inventado", costoMaximo: () => 0,
+    pedir: async ({ dato }) => {
+      alModelo.push(dato);
+      throw new Error("aquí no se llama al modelo");
+    },
+  };
+  const lineas: Array<Record<string, unknown>> = [];
+  const proceso = new EventEmitter();
+  const fin = correrAgente({
+    proceso,
+    entorno: ENTORNO,
+    registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
+    reloj,
+    x: dependencias(fetch, { ahora }).d,
+    proveedorDe: () => proveedor,
+    clientes: () => clientesActivos(agente),
+    enCliente: (cliente) => comoAgente(agente, cliente),
+    comprobaciones: () => comprobacionesDeClave(agente),
+  });
+  const dichas = (trozo: string) => lineas.filter((l) => String(l.msg).includes(trozo)).length;
+  /** Cada ciclo ha dado al menos `n` vueltas que se notan: leer y conexiones, dos clientes; clasificar, uno. */
+  const vueltas = (n: number) =>
+    hasta(() =>
+      dichas("estado de la clave maestra") >= n && dichas("falló la lectura") >= 2 * n &&
+      dichas("falló un cliente al clasificar") >= n && dichas("falta la clave maestra") >= 2 * n,
+    );
+  await vueltas(1);
+  adelanto += 25 * HORA;
+  await vueltas(2);
+  adelanto += 8 * 24 * HORA;
+  await vueltas(3);
+  proceso.emit("SIGTERM");
+  await fin;
+
+  const vigilante = crearVigilanteDeClave({
+    llavero: LLAVERO_EQUIVOCADO, leer: () => comprobacionesDeClave(agente), reloj: relojReal,
+    registro: crearRegistro({ nivel: "info", escribir: () => {} }),
+  });
+  await vigilante.mirar();
+  const llavero = vigilante.llavero();
+  const enA = comoAgente(agente, A.id);
+  await expect(emitirCodigos({
+    clienteId: A.id, llavero, llaveDeNumero: randomBytes(32), db: agente, registrar: () => {},
+  })).resolves.toEqual([]);
+  await expect(enA((tx) => destinosDe(tx, A.id, llavero, { entorno: {} }))).rejects.toBeInstanceOf(ErrorAvisosSinLlave);
+  await expect(enA((tx) => despedidasDe(tx, A.id, llavero))).rejects.toBeInstanceOf(ErrorAvisosSinLlave);
+  await enA(evaluarIntentos);
+
+  const despues = await huella();
+  expect(aX).toEqual([]);
+  expect(alModelo).toEqual([]);
+  expect(lineas.find((l) => l.msg === "estado de la clave maestra")).toMatchObject({
+    nivel: "error", comprobadas: [], sinComprobar: [{ version: "v1", motivo: "no_abre" }],
+  });
+  const filasDe = (h: Huella, tabla: string) => h[tabla]!.map((f) => JSON.parse(f) as Record<string, unknown>);
+
+  // Vencido que SÍ cambia: la publicación (su huella y su análisis, que pasa a los totales), una solicitud de aviso,
+  // su intento de código y una despedida.
+  const cambiaPorFecha = [
+    "publicacion", "publicacion_huella", "analisis_total_dia", "aviso_solicitud", "aviso_intento", "aviso_despedida",
+  ];
+  const sinEllas = (h: Huella) => Object.fromEntries(Object.entries(h).filter(([t]) => !cambiaPorFecha.includes(t)));
+  expect(sinEllas(despues)).toEqual(sinEllas(antes));
+  expect(despues.publicacion).toEqual(antes.publicacion!.filter((f) => !f.includes(vencida)));
+  expect(despues.analisis_total_dia).toHaveLength(antes.analisis_total_dia!.length + 1);
+  expect(despues.aviso_solicitud).toHaveLength(antes.aviso_solicitud!.length - 1);
+  expect(despues.aviso_despedida).toHaveLength(antes.aviso_despedida!.length - 1);
+  for (const t of ["aviso_solicitud", "aviso_despedida"]) {
+    expect(antes[t]).toEqual(expect.arrayContaining(despues[t]!));
+  }
+  // El intento vivo se queda, y evaluar lo marca revisado: su solicitud sigue pedida y no gasta nada.
+  const vivo = filasDe(antes, "aviso_intento").find((i) => i.id === INTENTO_VIVO);
+  expect(filasDe(antes, "aviso_intento").map((i) => i.id).sort()).toEqual([INTENTO_VENCIDO, INTENTO_VIVO]);
+  expect(vivo).toMatchObject({ evaluado_en: null });
+  expect(filasDe(despues, "aviso_intento")).toEqual([{ ...vivo, evaluado_en: expect.any(String) }]);
+
+  // Vencido que NO cambia: lo limpia la ronda de conexiones, que sin clave comprobada no toca nada.
+  expect(filasDe(antes, "x_intento")).toHaveLength(1);
+  expect(despues.x_intento).toEqual(antes.x_intento);
+  expect(filasDe(antes, "x_autorizacion").map((f) => f.estado)).toContain("canjeando");
+  expect(despues.x_autorizacion).toEqual(antes.x_autorizacion);
+}, 90_000);

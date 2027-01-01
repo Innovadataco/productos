@@ -23,7 +23,8 @@ type Entorno = Readonly<Record<string, string | undefined>>;
 export interface DepsLector {
   enCliente(cliente: string): EnTransaccion;
   permisoDe(cliente: string, llave: LlaveGuardada): PiezaPermiso;
-  readonly llavero: Llavero;
+  /** Solo las versiones comprobadas; se pide en cada lectura. */
+  llavero(): Llavero;
   readonly x: DependenciasX;
   readonly reloj: Reloj;
   readonly registro: Registro;
@@ -64,7 +65,7 @@ async function armarLectura(d: DepsLector, clienteId: string, senal: AbortSignal
   const { registro } = d;
   return {
     almacen: crearAlmacenQueEncola({ clienteId, enTransaccion, ahora, zona: p.zona, registro }),
-    cifrador: abrirCifradorDeCliente({ clienteId, ...p.llave, llavero: d.llavero }),
+    cifrador: abrirCifradorDeCliente({ clienteId, ...p.llave, llavero: d.llavero() }),
     permiso: d.permisoDe(clienteId, p.llave),
     ciclo: {
       ahora,
