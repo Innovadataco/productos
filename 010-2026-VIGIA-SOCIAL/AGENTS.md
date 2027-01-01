@@ -417,7 +417,7 @@ Límites del retiro:
 
 El migrador marca dueña, cambia de cuenta, corta y borra. La auditoría `X_*` la escribe un disparador; la web y el agente no pueden escribirla.
 
-**`cliente:baja` con X conectada:** corta la conexión, espera hasta 3 min a que el agente la retire y da de baja. La última transacción toma `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`, en ese orden (igual que los comandos `x:*`), y vuelve a mirar. No llama a X.
+**`cliente:baja` con X conectada:** corta la conexión, espera hasta 3 min a que el agente la retire y da de baja. La última transacción toma la fila del cliente y después `vs010:lectura`, `vs010:analisis` y `vs010:conexion-x`, en ese orden, y vuelve a mirar. Los comandos `x:*` toman los mismos tres; de ellos, solo `x:cambiar-cuenta` toma antes la fila. No llama a X.
 
 | Cómo quedó el retiro | Sale | Qué dice |
 |---|---|---|
@@ -516,7 +516,7 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 - **Cambio de cuenta:** `x:cambiar-cuenta` cierra el pico abierto, así que una alerta de la cuenta nueva avisa. `x:borrar-lo-leido` no lo cierra.
 - **Variables:** `VIGIA_AVISO_CIERRE_PICO_MIN` y `VIGIA_AVISO_CALMA_MIN`, de 60 a 1440, solo en el agente. `VIGIA_ALERTA_AUTORES` y `VIGIA_ALERTA_VENTANA_MIN` deben valer igual en la web y en el agente.
 - **Se conserva 30 días;** el pico abierto no se purga. La baja borra las dos tablas o no se confirma.
-- **Permisos:** la web y el ingreso, nada (ni leer). El agente, ninguna tabla: `vs010_aviso_pico_anotar()` y `vs010_aviso_cola_purgar()`, sobre su cliente activo.
+- **Permisos:** la web y el ingreso, nada (ni leer). El agente, ninguna tabla: solo `vs010_aviso_turno()`, `vs010_aviso_pico_anotar()` y `vs010_aviso_cola_purgar()`, sobre su cliente activo.
 - **El corte** lo encola un disparador dentro de la misma transacción: si no se puede guardar, tampoco se corta.
 - **Candados:** solo filas del cliente, ninguno global. El ciclo toma su fila de `cliente` (`FOR SHARE`, con `vs010_aviso_turno()`) antes de leer, y luego su pico abierto; la purga, las filas que borra. El corte, solo la llave foránea (`FOR KEY SHARE`).
 - **Orden:** fila de `cliente`, `vs010:lectura`, `vs010:analisis`, `vs010:conexion-x` y pico. `x:cambiar-cuenta` y `cliente:baja` toman la fila primero (`FOR NO KEY UPDATE`): no frena el corte ni a la web que desconecta.
