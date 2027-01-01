@@ -35,11 +35,11 @@ const TANDA_MAXIMA_MS = 60_000;
 
 const NADA: Paso = Object.freeze({ cerrada: false, sigue: "seguir" });
 
-/** Barre lo vencido y trata como mucho una mención de ese cliente. */
-async function atender(d: DepsDeCliente, cliente: string, senal: AbortSignal): Promise<Paso> {
+/** Barre lo vencido y trata como mucho una mención de ese cliente. Sin `tomar`, solo prepara: así avisa. */
+async function atender(d: DepsDeCliente, cliente: string, tomar: boolean, senal: AbortSignal): Promise<Paso> {
   await d.cola.barrerTurnosVencidos(cliente, d.reloj.ahora());
   const preparado = await d.preparar(cliente);
-  if (!preparado || senal.aborted) return NADA;
+  if (!preparado || !tomar || senal.aborted) return NADA;
   const { contador } = preparado.clasificador;
   const clasificador = crearClasificador({ ...preparado.clasificador, contador: vigilarContador(contador) });
   const tomada = await d.cola.tomar(cliente, { ahora: d.reloj.ahora(), turnoMs: d.turnoMs });
@@ -48,6 +48,8 @@ async function atender(d: DepsDeCliente, cliente: string, senal: AbortSignal): P
 }
 
 interface Tanda {
+  /** Se mira al empezar la ronda: sin clave entonces no hubo sondeo del modelo, así que no se toma nada. */
+  readonly conClave: boolean;
   readonly saltados: Set<string>;
   cerradas: number;
   parada: boolean;
@@ -77,7 +79,7 @@ async function darRonda(d: DepsDeCliente, vuelta: number, senal: AbortSignal, ta
   const ids = await d.cola.clientes();
   await porCadaCliente(ids, { vuelta, aLaVez: 1, senal, alFallar }, async (cliente) => {
     if (tanda.parada || tanda.saltados.has(cliente) || descansa(d, cliente)) return;
-    const { cerrada, sigue } = await atender(d, cliente, senal);
+    const { cerrada, sigue } = await atender(d, cliente, tanda.conClave, senal);
     if (cerrada) tanda.cerradas += 1;
     if (sigue === "saltar") tanda.saltados.add(cliente);
     if (sigue === "descansar") descansar(cliente);
@@ -98,9 +100,10 @@ export function crearTareaClasificar(deps: DepsClasificar): (senal: AbortSignal)
 
   return async (senal) => {
     // Sin ninguna clave no se toma nada: ni se sondea el modelo. La ronda sigue, para decir a quién deja parado.
-    if (hayClave() && !(await modelo.listo(senal))) return;
+    const conClave = hayClave();
+    if (conClave && !(await modelo.listo(senal))) return;
     const inicio = reloj.ahora().getTime();
-    const tanda: Tanda = { saltados: new Set(), cerradas: 0, parada: false };
+    const tanda: Tanda = { conClave, saltados: new Set(), cerradas: 0, parada: false };
     const vuelta = vueltas++;
     const lleva = (): number => reloj.ahora().getTime() - inicio;
     let antes: number;

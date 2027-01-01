@@ -5,11 +5,11 @@
  * `emitirCodigos` abre sus transacciones y no recibe ninguna: atender (que purga) en una, las llaves en otra y cada
  * código en la suya. Juntas, se cruzaban con apagar o con una baja y la base mataba a una de las dos.
  */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { randomInt } from "node:crypto";
 import { huellaDeCodigo } from "@/avisos/codigo";
 import { llaveVigente } from "@/avisos/llaves";
 import { normalizarNumero, REGLA_COLOMBIA, terminaEn, type ReglaDeNumero } from "@/avisos/numero";
-import type { Llavero } from "@/cifrado/llavero";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { abrirDe, abrirLlavesDeAvisos, ErrorAvisosSinLlave, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 import { huellaDeNumero } from "./numero";
@@ -18,7 +18,7 @@ const CODIGOS_POSIBLES = 1_000_000;
 
 export interface DepsDeCodigos {
   readonly clienteId: string;
-  readonly llavero: Llavero;
+  readonly llavero: LlaveroVigente;
   readonly llaveDeNumero: Buffer;
   readonly regla?: ReglaDeNumero;
   readonly registrar?: Registrar;

@@ -1,10 +1,10 @@
 /** Arma lo que `leerCliente` necesita para un cliente, con sus parámetros vigentes y su llave, y lee. */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { randomUUID } from "node:crypto";
 import { FalloAntesDeLeer, type Cadencia } from "@/agente/leer";
 import type { Reloj } from "@/agente/reloj";
 import { crearAlmacenQueEncola } from "@/analisis/almacen-que-encola";
 import { encolar } from "@/analisis/encolar";
-import type { Llavero } from "@/cifrado/llavero";
 import { leerLlave, type LlaveGuardada } from "@/cifrado/llave-vigente";
 import type { Transaccion } from "@/db/con-cliente";
 import { leerAjustesDeContador, leerAjustesDePausa } from "@/gasto/ajustes";
@@ -24,7 +24,7 @@ export interface DepsLector {
   enCliente(cliente: string): EnTransaccion;
   permisoDe(cliente: string, llave: LlaveGuardada): PiezaPermiso;
   /** Solo las versiones comprobadas; se pide en cada lectura. */
-  llavero(): Llavero;
+  llavero(): LlaveroVigente;
   readonly x: DependenciasX;
   readonly reloj: Reloj;
   readonly registro: Registro;

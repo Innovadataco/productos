@@ -73,3 +73,26 @@ export function avisosPorVencer(cliente: Cliente): string[] {
     despedida("30 hours"), despedida("1 hour"),
   ];
 }
+
+export const PICO_RECIENTE = "00000000-0000-4000-8000-0000000000f2";
+const PICO_VIEJO = "00000000-0000-4000-8000-0000000000f1";
+
+/** Un aviso suelto en la cola con más de los 30 días que se conservan: lo borra la purga del ciclo «avisar». */
+export const avisoViejoEnCola = (clienteId: string): string =>
+  `INSERT INTO aviso_cola (cliente_id, tipo, en) VALUES ('${clienteId}', 'corte', now() - interval '31 days')`;
+
+/** La cola del ciclo «avisar»: un aviso suelto y un pico cerrado con el suyo, ya vencidos, y otro pico reciente. */
+export function colaPorPurgar(clienteId: string): string[] {
+  const pico = (id: string, hace: string) =>
+    `INSERT INTO aviso_pico (id, cliente_id, abierto_en, ultima_alerta_en, cerrado_en)
+     VALUES ('${id}', '${clienteId}', now() - interval '${hace}', now() - interval '${hace}',
+       now() - interval '${hace}')`;
+  const suAviso = (id: string, hace: string) =>
+    `INSERT INTO aviso_cola (cliente_id, tipo, pico_id, en)
+     VALUES ('${clienteId}', 'alerta', '${id}', now() - interval '${hace}')`;
+  return [
+    avisoViejoEnCola(clienteId),
+    pico(PICO_VIEJO, "31 days"), suAviso(PICO_VIEJO, "31 days"),
+    pico(PICO_RECIENTE, "1 day"), suAviso(PICO_RECIENTE, "1 day"),
+  ];
+}

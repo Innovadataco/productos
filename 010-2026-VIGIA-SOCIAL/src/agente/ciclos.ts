@@ -2,6 +2,7 @@
  * Los cinco ciclos del agente y con qué corre cada uno. Borrar corre siempre; avisar solo necesita la base. Al que le
  * falte configuración, o la tenga mal puesta, no se le arranca y se dice cuál es.
  */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { crearTareaAvisar } from "@/agente/avisar";
 import { crearTareaBorrar } from "@/agente/borrar";
 import { crearCiclo, type Ciclo } from "@/agente/ciclo";
@@ -46,7 +47,7 @@ export interface DepsCiclos {
   readonly registro: Registro;
   readonly entorno: Readonly<Record<string, string | undefined>>;
   /** Las versiones comprobadas de la clave maestra, ahora (ver `vigilante-de-clave.ts`). */
-  llavero(): Llavero;
+  llavero(): LlaveroVigente;
   /** Nula: no hay con qué conectarse a X. */
   readonly conexion: PiezasDeConexion | null;
   /** Por omisión, el modelo local. */

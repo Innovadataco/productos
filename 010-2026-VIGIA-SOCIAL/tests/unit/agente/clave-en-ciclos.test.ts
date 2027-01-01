@@ -76,4 +76,16 @@ describe("clasificar", () => {
     expect(dichas().length).toBeGreaterThanOrEqual(1);
     expect(dichas().length).toBeLessThanOrEqual(2);
   });
+
+  test("si la clave se comprueba a mitad de la ronda, esa ronda no toma nada y la siguiente sí", async () => {
+    let miradas = 0;
+    // Sin clave al empezar la ronda; preparar al cliente ya funciona, como si acabara de comprobarse.
+    const banco = crearBanco({ hayClave: () => ++miradas > 1 });
+    banco.sembrar("una mención inventada");
+    await banco.vuelta();
+    expect(miradas).toBe(1);
+    expect(banco.peticiones).toEqual([]);
+    await banco.vuelta();
+    expect(banco.peticiones.length).toBeGreaterThan(0);
+  });
 });

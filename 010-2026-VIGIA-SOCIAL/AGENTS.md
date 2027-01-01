@@ -248,7 +248,7 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
   | Con una que no abre | Se niega, sin escribir | Se niega, sin escribir |
 
   `clave:comprobar` mira la versión activa o la de `--version`, e imprime versión, `resultado`, cuántas llaves abren y, si las hay, `clientesQueNoAbren`. Sale con código 0 cuando la crea o ya está (`ya_comprobada`); con `sin_llaves`, `llaves_que_no_abren` y `comprobacion_no_abre`, con error. El alta y el comando toman un candado propio antes de mirar: de dos a la vez con claves distintas pasa una.
-- **Orden de despliegue:** detener el agente, migrar (y aplicar privilegios), correr `clave:comprobar` donde ya haya llaves, subir el código y arrancar. Sin comprobación el agente no lee, no clasifica, no toca conexiones y no manda avisos.
+- **Orden de despliegue:** detener el agente; actualizar primero la copia desde la que se corren los comandos; migrar (y aplicar privilegios); correr `clave:comprobar` donde ya haya llaves; y después subir web y agente y arrancar. **Una vez migrada la base no se corre ningún comando desde la copia anterior:** un alta vieja no comprueba la clave. Sin comprobación el agente no lee, no clasifica, no toca conexiones y no manda avisos.
 - La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta, **ni hasta que `VACUUM` recoja las tuplas muertas**, que siguen en los archivos de la tabla. Ni la llave destruida revive ni la baja se revierte (disparadores).
 
 ### Alta y baja
@@ -324,7 +324,8 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 |---|---|
 | `nivel` | `info` si todas están comprobadas; `error` si no |
 | `comprobadas` | Lista de versiones |
-| `sinComprobar` | Lista de `{version, motivo}`: `falta_comprobacion`, `no_abre`, `falta_clave` (hay comprobación de una versión sin cargar; `version` nula si no hay ninguna clave cargada o el entorno no sirve) o `falla_la_base` |
+| `sinComprobar` | Lista de `{version, motivo}`: `falta_comprobacion`, `no_abre`, `falta_clave` (hay comprobación de una versión sin cargar; `version` nula solo si no hay ninguna clave cargada, porque falta o porque el entorno no sirve, y además no se conoce ninguna comprobación, guardada o vista antes) o `falla_la_base` |
+| `causa` | Solo si no se pudo leer la base: la clase y el código del error (nunca su mensaje ni direcciones), o `sin respuesta en 10 s` |
 
 Quien vigile debe avisar si `sinComprobar` no viene vacía **o si pasan 2 h sin la línea**. No lleva clientes, valores ni sobres. Con `VIGIA_NIVEL_LOG` por encima de `info`, la línea buena no sale.
 
@@ -401,7 +402,7 @@ La autorización de cada cliente está en `src/conexion-x/`. El agente la usa pa
 - La sesión se vuelve a validar **dentro de la transacción que guarda el canje**: si se cerró o cambió de cliente, no se guarda y se retira en X.
 - La web necesita `VIGIA_X_ID_CLIENTE`, `VIGIA_X_SECRETO_CLIENTE`, la clave maestra y `VIGIA_CICLO_X_DIA`. Sin cualquiera de ellas, o con una mal escrita o que no abra, `empezar` responde «sin_configurar»; la web arranca igual, y mirar el estado y desconectar siguen funcionando.
 
-**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. Antes de atender clientes falta además la comprobación de la clave maestra.
+**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. La comprobación de la clave maestra ya existe, pero **solo la mira el agente**: la web usa la clave que tenga en el entorno sin mirarla. Antes de atender clientes falta además el vigía externo que lea la línea del agente (ver «Los ciclos del agente»).
 
 **Despliegue de las rutas:**
 - X exige que la dirección de retorno (`VIGIA_ORIGEN` + `/api/x/retorno`) coincida exactamente con la registrada en la app. La Dirección la registra antes de conectar.
@@ -500,6 +501,7 @@ Migración 0054. Guarda el número de cada persona por cliente y confirma que es
 - **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior) y `aviso_tope` (huellas para los topes, sin cliente ni persona). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
 - **Intentos:** a lo más 5 sin revisar por solicitud (el alta se rechaza) y 200 evaluados por pasada. Lo que un alta abierta de la web tenga tomado se salta y sale en la siguiente.
 - **Sin clave:** si la maestra no está comprobada o la llave del cliente está dañada, las solicitudes siguen `pedida`, sin gastar intento ni dejar señuelo, y pedir destinos o despedidas falla (nunca responde vacío ni cierra nada). La purga de lo vencido se confirma antes de abrir ninguna llave.
+- **Quien conecte `emitirCodigos`, `destinosDe` y `despedidasDe`** (hoy no las llama ningún ciclo) pide el llavero al vigilante en cada uso, sin guardarlo, y limita el aviso de llave no disponible a una vez por hora.
 - **Transacciones:** `emitirCodigos` abre las suyas (atender, las llaves y cada código, cada una en la suya); la purga no espera a nadie salvo en despedidas y topes.
 - **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora, y 10 códigos en 24 h, señuelos incluidos (queda en «muchos»). Nada de esto toca lo ya confirmado: sigue siendo destino. En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
 - **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
@@ -565,12 +567,16 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 ## Despliegue
 Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.
 
-Con la 0056, el mismo orden y un paso más antes del código nuevo: correr `clave:comprobar` donde ya haya llaves (ver «Llaves por cliente»). Sin él, el agente arranca y borra lo vencido, pero no lee, no clasifica ni toca conexiones.
+Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los comandos, luego `clave:comprobar` donde ya haya llaves, y después web y agente. Sin comprobación, el agente arranca y borra lo vencido, pero no lee, no clasifica ni toca conexiones.
 
 ## Límites conocidos
 - **Una llave dañada en una base anterior a la comprobación no tiene salida por comando:** `clave:comprobar` no la crea mientras alguna llave viva de la versión no abra. Dar de baja a ese cliente destruye su llave, pero si tiene un retiro de X sin enviar la baja se niega, y el agente sin comprobación no lo envía: ese caso queda sin salida por comando. Solo puede darse en una base anterior a la 0056; las nuevas nacen con su comprobación.
 - **Sin clave comprobada no se limpia lo vencido de las conexiones:** el agente no borra los intentos de conexión vencidos (`x_intento`) ni mueve las filas de `x_autorizacion` que vencieron. No son textos de terceros. Nada vencido vuelve a servir: la web mira la fecha al tomar un intento, guardar el canje y confirmar, y aparta la conexión abierta vencida antes de empezar otro intento. Un intento vencido de otra persona se queda en la tabla, pero ni cuenta ni sirve. Al comprobarse la clave, la ronda siguiente del agente lo limpia.
 - **Si se daña la comprobación y no las llaves** (o se restaura un respaldo hecho con otra clave), se nota al arrancar. Con la clave buena y una comprobación dañada solo se arregla con una migración revisada.
+- **La comprobación se revisa entera cada hora, no en cada uso:** tras restaurar una base hay que reiniciar el agente.
+- **Una primera alta con la clave equivocada en una base vacía la deja fija:** la comprobación nace con esa clave y no se cambia. Por eso, tras la primera alta se mira en la línea del agente que la versión salga en `comprobadas` antes de cargar más clientes.
+- **No se precarga una versión sin activarla, ni se retira del entorno una que tenga comprobación:** en los dos casos la línea queda en error. Retirar versiones es asunto de la rotación, que aún no existe y tendrá que resolverlo.
+- **La base no impide que el sobre de una llave nombre otra versión que `kid_maestra`:** si nombra una sin comprobar, ese cliente queda sin leer y sin retirar, no se cierra nada y el motivo que se registra culpa a la clave maestra. Falla por el lado seguro.
 - **La línea de la clave maestra todavía no la lee nadie:** el vigía externo no está construido.
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
 - **Con más llegadas que capacidad se atiende lo más nuevo:** lo viejo y lo que ya falló puede vencer sin analizar. Queda contado como `vencida`.

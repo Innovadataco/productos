@@ -6,7 +6,7 @@ import { abreComprobacion, sellarComprobacion } from "@/cifrado/comprobacion";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import type { Llavero } from "@/cifrado/llavero";
 import { altaEnTransaccion } from "@/comandos/alta";
-import { comprobarClaveEnTransaccion } from "@/comandos/clave";
+import { bloquearComprobacion, comprobarClaveEnTransaccion } from "@/comandos/clave";
 import { comprobacionesDeClave } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { sembrarComprobacion } from "./apoyo/clave";
@@ -40,6 +40,13 @@ const alta = (nombre: string, llavero: Llavero) =>
     altaEnTransaccion(tx, { nombre, correo: `${nombre}@ejemplo.example`, rol: "ejecutivo" }, llavero),
   );
 const comprobar = (llavero: Llavero) => conMigrador((tx) => comprobarClaveEnTransaccion(tx, {}, llavero));
+
+/** Qué clase de candado espera cada transacción detenida. */
+async function enEspera(): Promise<string[]> {
+  const filas = await arranque.$queryRaw<Array<{ locktype: string }>>`
+    SELECT locktype FROM pg_locks WHERE NOT granted ORDER BY locktype`;
+  return filas.map((f) => f.locktype);
+}
 
 async function sembrarCliente(llavero: Llavero, destruida = false): Promise<string> {
   const id = randomUUID();
@@ -159,16 +166,28 @@ describe("alrededor de las casillas", () => {
     expect(await cuantas(TABLA)).toBe(0);
   });
 
-  test.each([false, true])("dos altas a la vez con claves distintas: pasa una (administrador: %s)", async (admin) => {
+  // Sin administrador las dos llegan a `vs010:clave_maestra`. Con administrador las serializa antes el bloqueo de
+  // `administrador_idc`: solo una llega al candado de la clave y la otra espera esa tabla.
+  test.each([
+    [false, ["advisory", "advisory"]],
+    [true, ["advisory", "relation"]],
+  ])("dos altas a la vez con claves distintas: pasa una (administrador: %s)", async (admin, esperas) => {
     const una = (nombre: string, llavero: Llavero) =>
       conMigrador((tx) =>
         altaEnTransaccion(
           tx, { nombre, correo: `${nombre}@ejemplo.example`, rol: "ejecutivo", administrador: admin }, llavero,
         ),
       );
-    const dos = await Promise.allSettled([una("uno", LLAVERO), una("dos", OTRO)]);
-    expect(dos.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
-    const perdedora = dos.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    // El candado se retiene desde otra transacción hasta ver a las dos esperando: así se cruzan siempre.
+    const { dos } = await arranque.$transaction(async (tx) => {
+      await bloquearComprobacion(tx);
+      const altas = Promise.allSettled([una("uno", LLAVERO), una("dos", OTRO)]);
+      await expect.poll(enEspera, { interval: 20, timeout: 1_500 }).toEqual(esperas);
+      return { dos: altas };
+    });
+    const resultados = await dos;
+    expect(resultados.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const perdedora = resultados.find((r) => r.status === "rejected") as PromiseRejectedResult;
     expect(String(perdedora.reason)).toMatch(/no abre/);
     expect([await cuantas("cliente"), await cuantas(TABLA)]).toEqual([1, 1]);
   });

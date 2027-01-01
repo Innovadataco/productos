@@ -1,8 +1,8 @@
 /** Abrir los sobres que entrega la base. El que no abre se omite y se registra solo con ids. */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { abrirLlaves } from "@/avisos/llaves";
 import { abrirNumero } from "@/avisos/numero";
 import { ErrorCifrado } from "@/cifrado/errores";
-import type { Llavero } from "@/cifrado/llavero";
 import type { Transaccion } from "@/db/con-cliente";
 import { ErrorMostrable } from "@/errores";
 import { crearRegistro } from "@/registro/log";
@@ -18,7 +18,7 @@ export class ErrorAvisosSinLlave extends ErrorMostrable {
 export async function abrirLlavesDeAvisos(
   tx: Transaccion,
   clienteId: string,
-  llavero: Llavero,
+  llavero: LlaveroVigente,
 ): Promise<ReadonlyMap<number, Buffer>> {
   try {
     const llaves = await abrirLlaves(tx, clienteId, llavero);

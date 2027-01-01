@@ -23,7 +23,7 @@ export const OTRA = A.usuarios[1];
 export const AJENA = B.usuarios[0];
 export const ADMIN = "00000000-0000-4000-8000-0000000000ad";
 
-export const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
+export const llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]), tandas: new Map<string, number>() };
 
 export const SOBRE = `'{"v":1,"kid":"v1","iv":"aXY=","tag":"dGFn","ct":"x"}'::jsonb`;
 export const HUELLA = (letra: string): string => `decode(repeat('${letra.repeat(2)}', 32), 'hex')`;

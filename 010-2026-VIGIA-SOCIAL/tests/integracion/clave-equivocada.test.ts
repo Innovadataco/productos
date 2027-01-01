@@ -1,11 +1,13 @@
 /**
  * La clave maestra equivocada (misma versión, otro valor) con el agente entero y las funciones de avisos: pasan más de
- * 24 h y de 7 días y solo cambia lo vencido por fecha. Sin puertos: reloj, X y modelo son de mentira.
+ * 24 h y de 7 días y solo cambia lo vencido por fecha. «avisar» no usa la clave: sigue purgando, decidiendo y
+ * encolando. Sin puertos: reloj, X y modelo son de mentira.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import type { DepsCiclos } from "@/agente/ciclos";
 import { correrAgente } from "@/agente/arrancar";
 import { ErrorAvisosSinLlave } from "@/agente/aviso-destino/abrir";
 import { emitirCodigos, evaluarIntentos } from "@/agente/aviso-destino/codigos";
@@ -18,11 +20,14 @@ import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { Secreto } from "@/x/secreto";
+import { AGUA } from "../unit/ahora/apoyo";
 import { dependencias } from "../unit/x/apoyo/x-simulado";
+import { AHORA, dejarListo, hace, sembrarMencion } from "./apoyo/ahora";
 import { cargarPersona, cargarTemas, LLAVERO, sembrarAutorizacion, sembrarLlave } from "./apoyo/agente";
 import { sembrarAnalisis, sembrarPublicacion } from "./apoyo/analisis";
 import {
-  avisosPorVencer, conexionAMediasVencida, ejecutarSinDisparadores, INTENTO_VENCIDO, INTENTO_VIVO, sembrarComprobacion,
+  avisosPorVencer, avisoViejoEnCola, colaPorPurgar, conexionAMediasVencida, ejecutarSinDisparadores, INTENTO_VENCIDO,
+  INTENTO_VIVO, PICO_RECIENTE, sembrarComprobacion,
 } from "./apoyo/clave";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
@@ -30,7 +35,11 @@ import { comoAgente, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
 
 const [A, B] = CLIENTES;
+/** El de «avisar»: sin llave ni conexión, para no estorbar a lo que se mira de A y B. */
+const C = "00000000-0000-4000-8000-000000000503";
 const HORA = 3_600_000;
+const HUELLA_VENCIDA = "aa".repeat(32);
+const HUELLA_VIGENTE = "bb".repeat(32);
 const EQUIVOCADA = randomBytes(32);
 const LLAVERO_EQUIVOCADO = { activa: "v1", claves: new Map([["v1", EQUIVOCADA]]) };
 const ENTORNO = {
@@ -65,6 +74,7 @@ async function sembrar(): Promise<string> {
   );
   const sobreA = await sembrarLlave(arranque, A.id);
   const sobreB = await sembrarLlave(arranque, B.id);
+  await arranque.$executeRawUnsafe(`INSERT INTO cliente (id, nombre) VALUES ('${C}', 'Cliente Ficticio 3')`);
   await sembrarComprobacion(arranque, LLAVERO);
   await cargarPersona(A.id, sobreA, { alias: ["Evaristo Monteluna"], cuentas: [] });
   await cargarTemas(arranque, A.id, ["el puente"]);
@@ -82,8 +92,17 @@ async function sembrar(): Promise<string> {
        ARRAY['tweet.read','users.read','offline.access'], now() + interval '30 days', now(), 'pedido', now())`,
     ...conexionAMediasVencida(B),
     ...avisosPorVencer(A),
+    ...colaPorPurgar(C),
   ]);
-  const lejos = new Date(Date.now() + 60 * 24 * HORA).toISOString();
+  const lejos = new Date(Date.now() + 29 * 24 * HORA).toISOString();
+  // Una huella vencida y otra que no, y un total de otro día que nadie debe tocar.
+  await arranque.$executeRawUnsafe(`INSERT INTO publicacion_huella (cliente_id, huella, motivo, vence_en) VALUES
+    ('${A.id}', decode('${HUELLA_VENCIDA}', 'hex'), 'leida', '2020-01-04T10:30:00Z'),
+    ('${A.id}', decode('${HUELLA_VIGENTE}', 'hex'), 'leida', '${lejos}')`);
+  await arranque.$executeRawUnsafe(
+    `INSERT INTO analisis_total_dia (cliente_id, dia, estado, postura, tema, gravedad, cantidad)
+     VALUES ('${A.id}', '2019-12-31', 'clasificada', 'en_contra', 'el puente', 'media', 3)`,
+  );
   const viva = await sembrarPublicacion(arranque, A.id, {
     xId: "9001", creadaEn: new Date(Date.now() - HORA).toISOString(), leidaEn: new Date().toISOString(), venceEn: lejos,
   });
@@ -120,12 +139,12 @@ async function hasta(cumplido: () => boolean | Promise<boolean>): Promise<void> 
   }
 }
 
-test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el aviso", async () => {
-  const vencida = await sembrar();
-  const antes = await huella();
-
-  let adelanto = 0;
-  const ahora = () => new Date(Date.now() + adelanto);
+/** El agente entero con la clave equivocada. X y el modelo anotan lo que se les pida, que no debe ser nada. */
+function arrancarAgente({ ahora, clientes, entorno = ENTORNO }: {
+  ahora: () => Date;
+  clientes: DepsCiclos["clientes"];
+  entorno?: Record<string, string>;
+}) {
   const reloj: Reloj = {
     ahora, esperar: (ms, senal) => relojReal.esperar(ms >= 10_000 ? ms / 10 : ms / 100, senal),
   };
@@ -146,29 +165,57 @@ test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el 
   const proceso = new EventEmitter();
   const fin = correrAgente({
     proceso,
-    entorno: ENTORNO,
+    entorno,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     reloj,
     x: dependencias(fetch, { ahora }).d,
     proveedorDe: () => proveedor,
-    clientes: () => clientesActivos(agente),
+    clientes,
     enCliente: (cliente) => comoAgente(agente, cliente),
     comprobaciones: () => comprobacionesDeClave(agente),
   });
-  const dichas = (trozo: string) => lineas.filter((l) => String(l.msg).includes(trozo)).length;
-  /** Cada ciclo ha dado al menos `n` vueltas que se notan: leer y conexiones, dos clientes; clasificar, uno. */
-  const vueltas = (n: number) =>
-    hasta(() =>
+  const apagar = async () => {
+    proceso.emit("SIGTERM");
+    await fin;
+  };
+  return { lineas, aX, alModelo, apagar };
+}
+
+const cuantos = async (sql: string): Promise<number> => {
+  const [fila] = await arranque.$queryRawUnsafe<Array<{ n: number }>>(sql);
+  return fila!.n;
+};
+
+test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el aviso", async () => {
+  const vencida = await sembrar();
+  const antes = await huella();
+
+  let adelanto = 0;
+  const { lineas, aX, alModelo, apagar } = arrancarAgente({
+    ahora: () => new Date(Date.now() + adelanto),
+    clientes: () => clientesActivos(agente),
+  });
+  /** Las líneas de C no cuentan: lo que se espera es de A y B. */
+  const dichas = (trozo: string) => lineas.filter((l) => l.cliente !== C && String(l.msg).includes(trozo)).length;
+  /**
+   * Cada ciclo ha dado al menos `n` vueltas que se notan: leer y conexiones, dos clientes; clasificar, uno. «avisar»
+   * no dice nada cuando no abre ni cierra un pico: se nota en que purga un aviso viejo puesto para cada espera.
+   */
+  const vueltas = async (n: number) => {
+    await arranque.$executeRawUnsafe(avisoViejoEnCola(C));
+    await hasta(async () =>
       dichas("estado de la clave maestra") >= n && dichas("falló la lectura") >= 2 * n &&
-      dichas("falló un cliente al clasificar") >= n && dichas("falta la clave maestra") >= 2 * n,
+      dichas("falló un cliente al clasificar") >= n && dichas("falta la clave maestra") >= 2 * n &&
+      (await cuantos(`SELECT count(*)::int AS n FROM aviso_cola
+        WHERE cliente_id = '${C}' AND en < now() - interval '30 days'`)) === 0,
     );
+  };
   await vueltas(1);
   adelanto += 25 * HORA;
   await vueltas(2);
   adelanto += 8 * 24 * HORA;
   await vueltas(3);
-  proceso.emit("SIGTERM");
-  await fin;
+  await apagar();
 
   const vigilante = crearVigilanteDeClave({
     llavero: LLAVERO_EQUIVOCADO, leer: () => comprobacionesDeClave(agente), reloj: relojReal,
@@ -193,14 +240,19 @@ test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el 
   const filasDe = (h: Huella, tabla: string) => h[tabla]!.map((f) => JSON.parse(f) as Record<string, unknown>);
 
   // Vencido que SÍ cambia: la publicación (su huella y su análisis, que pasa a los totales), una solicitud de aviso,
-  // su intento de código y una despedida.
+  // su intento de código, una despedida y, de «avisar», los avisos de la cola y el pico cerrado de más de 30 días.
   const cambiaPorFecha = [
     "publicacion", "publicacion_huella", "analisis_total_dia", "aviso_solicitud", "aviso_intento", "aviso_despedida",
+    "aviso_cola", "aviso_pico",
   ];
   const sinEllas = (h: Huella) => Object.fromEntries(Object.entries(h).filter(([t]) => !cambiaPorFecha.includes(t)));
   expect(sinEllas(despues)).toEqual(sinEllas(antes));
   expect(despues.publicacion).toEqual(antes.publicacion!.filter((f) => !f.includes(vencida)));
-  expect(despues.analisis_total_dia).toHaveLength(antes.analisis_total_dia!.length + 1);
+  expect(antes.publicacion_huella).toHaveLength(2);
+  expect(despues.publicacion_huella).toEqual(antes.publicacion_huella!.filter((f) => f.includes(HUELLA_VIGENTE)));
+  expect(antes.analisis_total_dia).toHaveLength(1);
+  expect(despues.analisis_total_dia).toHaveLength(2);
+  expect(despues.analisis_total_dia).toEqual(expect.arrayContaining(antes.analisis_total_dia!));
   expect(despues.aviso_solicitud).toHaveLength(antes.aviso_solicitud!.length - 1);
   expect(despues.aviso_despedida).toHaveLength(antes.aviso_despedida!.length - 1);
   for (const t of ["aviso_solicitud", "aviso_despedida"]) {
@@ -212,9 +264,47 @@ test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el 
   expect(vivo).toMatchObject({ evaluado_en: null });
   expect(filasDe(despues, "aviso_intento")).toEqual([{ ...vivo, evaluado_en: expect.any(String) }]);
 
+  // De la cola de «avisar» solo quedan el pico reciente y su aviso.
+  expect(antes.aviso_cola).toHaveLength(3);
+  expect(antes.aviso_pico).toHaveLength(2);
+  expect(despues.aviso_pico).toEqual(antes.aviso_pico!.filter((f) => f.includes(PICO_RECIENTE)));
+  expect(despues.aviso_cola).toEqual(antes.aviso_cola!.filter((f) => f.includes(PICO_RECIENTE)));
+
   // Vencido que NO cambia: lo limpia la ronda de conexiones, que sin clave comprobada no toca nada.
   expect(filasDe(antes, "x_intento")).toHaveLength(1);
   expect(despues.x_intento).toEqual(antes.x_intento);
   expect(filasDe(antes, "x_autorizacion").map((f) => f.estado)).toContain("canjeando");
   expect(despues.x_autorizacion).toEqual(antes.x_autorizacion);
 }, 90_000);
+
+test("con la clave equivocada, una alerta abre su pico y encola su aviso", async () => {
+  await vaciarBase(arranque);
+  await arranque.$executeRawUnsafe(`INSERT INTO cliente (id, nombre) VALUES ('${C}', 'Cliente Ficticio 3')`);
+  await arranque.$executeRawUnsafe(`INSERT INTO usuario (id, correo) VALUES ('${USUARIO}', 'persona@ejemplo.example')`);
+  await arranque.$executeRawUnsafe(
+    `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${C}', '${USUARIO}', 'ejecutivo')`,
+  );
+  await sembrarLlave(arranque, C);
+  await sembrarComprobacion(arranque, LLAVERO);
+  await dejarListo(arranque, C);
+  for (const autor of ["1", "2"]) {
+    await sembrarMencion(arranque, C, {
+      en: hace(5), autor, estado: "clasificada", enContra: true, tema: AGUA, alta: false,
+    });
+  }
+
+  // La hora de las siembras de «Ahora»: nada de esto vence.
+  const { lineas, aX, alModelo, apagar } = arrancarAgente({
+    ahora: () => AHORA, clientes: async () => [C], entorno: { ...ENTORNO, VIGIA_ALERTA_AUTORES: "2" },
+  });
+  await hasta(() => lineas.some((l) => l.msg === "aviso anotado"));
+  await apagar();
+
+  expect(lineas.find((l) => l.msg === "aviso anotado")).toMatchObject({ cliente: C, resultado: "abierto" });
+  expect(await cuantos(`SELECT count(*)::int AS n FROM aviso_cola c JOIN aviso_pico p ON p.id = c.pico_id
+    WHERE c.cliente_id = '${C}' AND c.tipo = 'alerta' AND p.cerrado_en IS NULL`)).toBe(1);
+  expect(lineas.find((l) => l.msg === "estado de la clave maestra")).toMatchObject({
+    comprobadas: [], sinComprobar: [{ version: "v1", motivo: "no_abre" }],
+  });
+  expect([aX, alModelo]).toEqual([[], []]);
+}, 60_000);

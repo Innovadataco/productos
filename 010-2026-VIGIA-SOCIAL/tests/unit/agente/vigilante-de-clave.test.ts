@@ -21,14 +21,15 @@ function montar(cargadas = llaveroDe("v1"), filas = [filaDe("v1")]) {
   const simulado = crearRelojSimulado();
   const lineas: Array<Record<string, unknown>> = [];
   let tabla = filas;
-  let falla: "lanza" | "cuelga" | null = null;
+  let falla: "lanza" | "cuelga" | Error | null = null;
   let lecturas = 0;
   const vigilante = crearVigilanteDeClave({
     llavero: cargadas,
     leer: () => {
       lecturas += 1;
       if (falla === "cuelga") return new Promise(() => {});
-      return falla ? Promise.reject(new TypeError("base caída")) : Promise.resolve(tabla);
+      if (!falla) return Promise.resolve(tabla);
+      return Promise.reject(falla === "lanza" ? new TypeError("base caída") : falla);
     },
     reloj: simulado.reloj,
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
@@ -146,6 +147,16 @@ describe("cuándo vuelve a mirar", () => {
   });
 });
 
+test("la revisión de cada hora conserva la tanda de la que sigue comprobada", async () => {
+  const m = montar();
+  await m.vigilante.mirar();
+  const primera = m.vigilante.llavero().tandas.get("v1");
+  m.simulado.saltar(HORA);
+  await m.vigilante.mirar();
+  expect(m.lecturas()).toBe(2);
+  expect(m.vigilante.llavero().tandas.get("v1")).toBe(primera);
+});
+
 describe("si la base falla", () => {
   test("motivo propio, no se usa la clave y se reintenta al minuto", async () => {
     const m = montar();
@@ -159,6 +170,22 @@ describe("si la base falla", () => {
     expect(m.claves()).toEqual(["v1"]);
   });
 
+  test("la línea dice la causa, sin el mensaje ni la dirección, y la quita al volver", async () => {
+    const m = montar();
+    const error = Object.assign(new TypeError("postgresql://usuario:inventada@base:5432/vs"), { code: "P1001" });
+    m.fallar(error);
+    await m.vigilante.mirar();
+    expect(m.ultima()).toMatchObject({
+      nivel: "error", comprobadas: [], sinComprobar: [{ version: "v1", motivo: "falla_la_base" }],
+      causa: "error no previsto (TypeError, P1001)",
+    });
+    expect(JSON.stringify(m.lineas)).not.toContain("inventada");
+    m.fallar(null);
+    m.simulado.saltar(MIN);
+    await m.vigilante.mirar();
+    expect(m.ultima()).not.toHaveProperty("causa");
+  });
+
   test("colgada no cuelga el arranque: vence su plazo", async () => {
     const m = montar();
     m.fallar("cuelga");
@@ -168,7 +195,9 @@ describe("si la base falla", () => {
     expect(lista).toBe(false);
     await m.simulado.avanzar(15_000);
     await mirada;
-    expect(m.ultima()).toMatchObject({ sinComprobar: [{ version: "v1", motivo: "falla_la_base" }] });
+    expect(m.ultima()).toMatchObject({
+      sinComprobar: [{ version: "v1", motivo: "falla_la_base" }], causa: "sin respuesta en 10 s",
+    });
   });
 
   test("un registro que lanza no tumba nada", async () => {

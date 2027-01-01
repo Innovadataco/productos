@@ -88,6 +88,13 @@ describe("cliente:alta", () => {
     expect(base.escrituras()).toEqual([]);
   });
 
+  test("de las llaves que ya hay solo pregunta si existen: no pide los sobres ni las abre", async () => {
+    const base = crearBase({ llaves: [llaveCon(LLAVERO)] });
+    await expect(altaEnTransaccion(base.tx, DATOS, LLAVERO)).rejects.toThrow(/clave:comprobar/);
+    const sobreLlaves = base.pasos.filter((p) => p.includes("FROM llave_cliente"));
+    expect(sobreLlaves).toEqual([expect.stringMatching(/^SELECT 1 AS uno FROM llave_cliente .* LIMIT 1$/)]);
+  });
+
   test("con comprobación que abre: alta normal, sin crear otra", async () => {
     const base = crearBase({ comprobacion: LLAVERO, llaves: [llaveCon(LLAVERO)] });
     await altaEnTransaccion(base.tx, DATOS, LLAVERO);

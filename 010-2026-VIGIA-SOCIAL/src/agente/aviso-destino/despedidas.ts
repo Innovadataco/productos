@@ -1,5 +1,5 @@
 /** El número anterior, para un último mensaje. No es destino: no sirve para alertas. */
-import type { Llavero } from "@/cifrado/llavero";
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import type { Transaccion } from "@/db/con-cliente";
 import { abrirDe, abrirLlavesDeAvisos, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 
@@ -12,7 +12,7 @@ export interface Despedida {
 export async function despedidasDe(
   tx: Transaccion,
   clienteId: string,
-  llavero: Llavero,
+  llavero: LlaveroVigente,
   { registrar = registrarAviso }: { readonly registrar?: Registrar } = {},
 ): Promise<readonly Despedida[]> {
   const filas = await tx.$queryRaw<Array<SobreDeUsuario & { id: string }>>`

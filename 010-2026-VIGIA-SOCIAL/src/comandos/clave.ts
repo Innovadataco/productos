@@ -78,6 +78,13 @@ async function probarVivas(tx: Transaccion, version: string, llavero: Llavero) {
   return { abren: vivas.length - malas.length, noAbren: [...new Set(malas.map((llave) => llave.cliente))] };
 }
 
+/** Al alta le basta saber si hay llaves vivas de esa versión: no las abre. */
+async function hayVivas(tx: Transaccion, version: string): Promise<boolean> {
+  const filas = await tx.$queryRaw<unknown[]>`
+    SELECT 1 AS uno FROM llave_cliente WHERE sobre IS NOT NULL AND kid_maestra = ${version} LIMIT 1`;
+  return filas.length > 0;
+}
+
 /** Antes de la primera escritura del alta, con el candado ya tomado. */
 export async function exigirClaveParaAlta(tx: Transaccion, llavero: Llavero): Promise<void> {
   const version = llavero.activa;
@@ -86,8 +93,7 @@ export async function exigirClaveParaAlta(tx: Transaccion, llavero: Llavero): Pr
     if (!abreComprobacion(version, fila.sobre, llavero)) throw new ErrorComando(NO_ABRE);
     return;
   }
-  const { abren, noAbren } = await probarVivas(tx, version, llavero);
-  if (abren + noAbren.length > 0) throw new ErrorComando(FALTA_COMPROBAR);
+  if (await hayVivas(tx, version)) throw new ErrorComando(FALTA_COMPROBAR);
   await crear(tx, version, llavero);
 }
 

@@ -1,18 +1,21 @@
 /** Avisos sin la clave: la purga se confirma aparte, nada se da por perdido y nunca sale una lista vacía. */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { randomBytes } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { ErrorAvisosSinLlave } from "@/agente/aviso-destino/abrir";
 import { emitirCodigos } from "@/agente/aviso-destino/codigos";
 import { despedidasDe } from "@/agente/aviso-destino/despedidas";
 import { destinosDe } from "@/agente/aviso-destino/destinos";
+import type { DepsCiclos } from "@/agente/ciclos";
+import type { DepsLector } from "@/agente/lector-de-cliente";
+import type { DepsPreparador } from "@/agente/preparar-cliente";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
-import type { Llavero } from "@/cifrado/llavero";
 import type { Transaccion } from "@/db/con-cliente";
 
 const CLIENTE = "00000000-0000-4000-8000-000000000001";
 const OTRO = "00000000-0000-4000-8000-000000000002";
-const LLAVERO: Llavero = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]) };
-const VACIO: Llavero = { activa: "", claves: new Map() };
+const LLAVERO: LlaveroVigente = { activa: "v1", claves: new Map([["v1", randomBytes(32)]]), tandas: new Map() };
+const VACIO: LlaveroVigente = { activa: "", claves: new Map(), tandas: new Map() };
 const BUENA = generarLlaveCliente(CLIENTE, 1, LLAVERO).sobre;
 const DANADA = generarLlaveCliente(OTRO, 1, LLAVERO).sobre;
 const FILA = { solicitud: "s", usuario: "u", sobre: {}, version: 1, id: "d", desde: null, hasta: null };
@@ -78,4 +81,26 @@ test("sin nada pendiente no se abre ninguna llave", async () => {
   await expect(emitirCodigos({ clienteId: CLIENTE, llavero: VACIO, llaveDeNumero: randomBytes(32), db: base.db }))
     .resolves.toEqual([]);
   expect(base.todo().some((s) => s.includes("llave_cliente"))).toBe(false);
+});
+
+test("el agente y sus avisos no admiten un llavero sin comprobar: lo impide el tipo", () => {
+  const delEntorno = { activa: LLAVERO.activa, claves: LLAVERO.claves };
+  const leer = () => delEntorno;
+  const tx = {} as Transaccion;
+  // Nunca se llama: lo mira `typecheck`. Sin `tandas` no viene del vigilante.
+  const noSeLlama = () => [
+    // @ts-expect-error destinos
+    destinosDe(tx, CLIENTE, delEntorno, { entorno: {} }),
+    // @ts-expect-error despedidas
+    despedidasDe(tx, CLIENTE, delEntorno),
+    // @ts-expect-error códigos
+    emitirCodigos({ clienteId: CLIENTE, llavero: delEntorno, llaveDeNumero: randomBytes(32), db: {} as never }),
+    // @ts-expect-error ciclos
+    ({ llavero: leer }) satisfies Pick<DepsCiclos, "llavero">,
+    // @ts-expect-error clasificar
+    ({ llavero: leer }) satisfies Pick<DepsPreparador, "llavero">,
+    // @ts-expect-error leer
+    ({ llavero: leer }) satisfies Pick<DepsLector, "llavero">,
+  ];
+  expect(noSeLlama).toBeTypeOf("function");
 });

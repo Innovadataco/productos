@@ -1,9 +1,9 @@
 /** Un cliente inventado listo para que el agente lo atienda: llave de verdad, nombres, temas y permiso de mentira. */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { guardarPersona, type CuentaConectada } from "@/analisis/persona";
 import { abrirLlaveCliente, generarLlaveCliente } from "@/cifrado/llave-cliente";
-import type { Llavero } from "@/cifrado/llavero";
 import type { Persona } from "@/clasificador/nombres";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
 import { conMigrador } from "@/db/migrador";
@@ -12,7 +12,7 @@ import { Secreto } from "@/x/secreto";
 import { USUARIO } from "./gasto";
 
 const CLAVE = Buffer.alloc(32, 7);
-export const LLAVERO: Llavero = { activa: "v1", claves: new Map([["v1", CLAVE]]) };
+export const LLAVERO: LlaveroVigente = { activa: "v1", claves: new Map([["v1", CLAVE]]), tandas: new Map() };
 /** El mismo llavero, como lo lee el proceso. */
 export const ENTORNO_DE_LLAVES = Object.freeze({
   VIGIA_CLAVE_MAESTRA_ACTIVA: "v1",

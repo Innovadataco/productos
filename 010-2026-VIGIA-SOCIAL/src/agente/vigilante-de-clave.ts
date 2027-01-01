@@ -6,6 +6,7 @@ import { anotarSinCaer } from "@/agente/ciclo";
 import type { Reloj } from "@/agente/reloj";
 import { abreComprobacion } from "@/cifrado/comprobacion";
 import type { Llavero } from "@/cifrado/llavero";
+import { motivoMostrable } from "@/errores";
 import type { Registro } from "@/registro/log";
 
 export type MotivoSinComprobar = "falta_comprobacion" | "no_abre" | "falta_clave" | "falla_la_base";
@@ -35,14 +36,18 @@ const ENTRE_LINEAS_MS = 3_600_000;
 type Estado = ReadonlyMap<string, MotivoSinComprobar | null>;
 type Filas = Awaited<ReturnType<DepsVigilante["leer"]>>;
 
-/** `null` si la base falla o no contesta a tiempo. */
-async function leerConPlazo({ leer, reloj }: DepsVigilante): Promise<Filas | null> {
+/** `causa` dice por qué no hay filas, sin datos ni direcciones: va a la línea del vigía. */
+type Lectura = { readonly filas: Filas; readonly causa?: undefined } | { readonly filas: null; readonly causa: string };
+
+const VENCIDA: Lectura = { filas: null, causa: `sin respuesta en ${PLAZO_DE_MIRADA_MS / 1000} s` };
+
+async function leerConPlazo({ leer, reloj }: DepsVigilante): Promise<Lectura> {
   const plazo = new AbortController();
-  const vencido = reloj.esperar(PLAZO_DE_MIRADA_MS, plazo.signal).then(() => null);
+  const vencido = reloj.esperar(PLAZO_DE_MIRADA_MS, plazo.signal).then(() => VENCIDA);
   try {
-    return await Promise.race([leer(), vencido]);
-  } catch {
-    return null;
+    return await Promise.race([leer().then((filas) => ({ filas })), vencido]);
+  } catch (error) {
+    return { filas: null, causa: motivoMostrable(error) };
   } finally {
     plazo.abort();
   }
@@ -79,7 +84,9 @@ const resumen = (estado: Estado) => {
   return { comprobadas, sinComprobar };
 };
 
-function anotarLinea(registro: Registro, datos: ReturnType<typeof resumen>): void {
+type Linea = ReturnType<typeof resumen> & { readonly causa?: string };
+
+function anotarLinea(registro: Registro, datos: Linea): void {
   const nivel = datos.sinComprobar.length === 0 ? "info" : "error";
   anotarSinCaer("estado de la clave maestra", () => registro[nivel]("estado de la clave maestra", datos));
 }
@@ -114,8 +121,9 @@ export function crearVigilanteDeClave(d: DepsVigilante): VigilanteDeClave {
     const completa = tocaCompleta(ahora);
     const falta = [...estado.values()].some((motivo) => motivo !== null) || estado.size === 0;
     if (!completa && !falta) return;
-    aplicar(mirado(estado, await leerConPlazo(d), d.llavero, completa));
-    const datos = resumen(estado);
+    const { filas, causa } = await leerConPlazo(d);
+    aplicar(mirado(estado, filas, d.llavero, completa));
+    const datos: Linea = { ...resumen(estado), ...(causa ? { causa } : {}) };
     const texto = JSON.stringify(datos);
     if (completa) ultimaCompleta = ahora;
     if (completa || texto !== dicho) anotarLinea(d.registro, datos);

@@ -7,15 +7,16 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { correrAgente } from "@/agente/arrancar";
 import { relojReal, type Reloj } from "@/agente/reloj";
-import { clientesActivos } from "@/db/con-cliente";
+import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { crearDependenciasX } from "@/conexion-x/dependencias-x";
 import { crearXCronologia } from "../unit/lectura/apoyo/x-cronologia";
 import { respuestaToken } from "../unit/x/apoyo/oauth-simulado";
 import {
-  cargarPersona, cargarTemas, ENTORNO_DE_LLAVES, permisoGuardado, sembrarAutorizacion, sembrarLlave,
+  cargarPersona, cargarTemas, ENTORNO_DE_LLAVES, LLAVERO, permisoGuardado, sembrarAutorizacion, sembrarLlave,
 } from "./apoyo/agente";
+import { sembrarComprobacion } from "./apoyo/clave";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, comoAgente, ponerParametro, registrarPrevio, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -92,6 +93,7 @@ function arrancar(fetch: typeof globalThis.fetch, entorno: Record<string, string
     proveedorDe: () => proveedor,
     clientes: () => clientesActivos(agente),
     enCliente: (cliente) => comoAgente(agente, cliente),
+    comprobaciones: () => comprobacionesDeClave(agente),
   }).finally(() => (resuelto = true));
   const apagar = () => {
     proceso.emit("SIGTERM");
@@ -114,6 +116,7 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Cliente conectado y con el ciclo de cobro abierto, para que la siguiente lectura llame a X. */
 async function preparar(venceEnMin: number) {
   const sobre = await sembrarLlave(arranque, CLIENTE_A);
+  await sembrarComprobacion(arranque, LLAVERO);
   await ponerParametro(arranque, CLIENTE_A, "intervalo_lectura_min", 5);
   await sembrarAutorizacion(arranque, CLIENTE_A, sobre, {
     acceso: "acceso-viejo", renovacion: "renovacion-vieja", venceEn: new Date(Date.now() + venceEnMin * 60_000),

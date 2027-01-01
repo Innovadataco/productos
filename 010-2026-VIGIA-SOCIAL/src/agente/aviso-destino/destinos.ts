@@ -1,6 +1,6 @@
 /** A quién avisar, pedido justo antes de cada envío: así lo apagado o dado de baja ya no sale. */
+import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import type { Horario } from "@/avisos/web";
-import type { Llavero } from "@/cifrado/llavero";
 import type { Transaccion } from "@/db/con-cliente";
 import { leerParametro } from "@/parametros/leer";
 import { abrirDe, abrirLlavesDeAvisos, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
@@ -23,7 +23,7 @@ type Fila = SobreDeUsuario & Readonly<{ desde: string | null; hasta: string | nu
 export async function destinosDe(
   tx: Transaccion,
   clienteId: string,
-  llavero: Llavero,
+  llavero: LlaveroVigente,
   { registrar = registrarAviso, entorno = process.env }: OpcionesDeDestinos = {},
 ): Promise<readonly Destino[]> {
   const filas = await tx.$queryRaw<Fila[]>`
