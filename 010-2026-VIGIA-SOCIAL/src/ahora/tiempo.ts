@@ -40,7 +40,7 @@ export const horaDeReloj = ({ hora, minuto }: Pick<Reloj, "hora" | "minuto">): s
 /** «las 9:10», pero «la 1:05». */
 export const conArticulo = (hhmm: string): string => `${hhmm.startsWith("1:") ? "la" : "las"} ${hhmm}`;
 
-const fechaCorta = (en: Date, zona: string): string =>
+export const fechaCorta = (en: Date, zona: string): string =>
   new Intl.DateTimeFormat("es-CO", { timeZone: zona, day: "numeric", month: "long" }).format(en);
 
 /** «10:50», «ayer, 23:50»; más lejos, la fecha (con la hora solo si ya pasó). */

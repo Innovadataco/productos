@@ -20,6 +20,9 @@ exigirCiParaEncenderElAgente();
 const BUENA = '{"postura":"en_contra","tema":"el puente","gravedad":"media","ordenesEscondidas":false}';
 const ENTORNO = {
   ...ENTORNO_DE_LLAVES, VIGIA_IA_URL: "http://localhost:11435", VIGIA_CICLO_X_DIA: "1",
+  // Con ellas corren también «enviar» y «confirmar»: la llave de los números es de mentira.
+  VIGIA_AVISO_CANAL: "simulado", VIGIA_ENTORNO: "desarrollo",
+  VIGIA_LLAVE_AVISO_NUMERO: Buffer.alloc(32, 9).toString("base64"),
 };
 /** Las esperas, cien veces más cortas; la hora, la de verdad. */
 const RELOJ: Reloj = { ahora: () => new Date(), esperar: (ms, senal) => relojReal.esperar(ms / 100, senal) };

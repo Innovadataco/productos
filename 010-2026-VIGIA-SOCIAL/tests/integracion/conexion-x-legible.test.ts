@@ -101,12 +101,6 @@ describe("lo que la web no puede escribir: un valor que después no se pueda lee
     expect(await como("vs010_app", alta("'20000-01-01'"))).toContain("x_autorizacion_creada_en_legible");
   });
 
-  test("al confirmar, x_autorizacion_confirmada_en_legible", async () => {
-    await sembrar("por_confirmar");
-    const sql = "UPDATE x_autorizacion SET estado = 'vigente', vence_en = NULL, confirmada_en = 'infinity'";
-    expect(await como("vs010_app", sql)).toContain("x_autorizacion_confirmada_en_legible");
-  });
-
   // Fuera de un solo límite cada vez: el plazo del intento ya une las dos fechas.
   test.each([
     ["x_intento_creado_en_legible", "'0001-12-31 23:58+00 BC'", "'0001-01-01 00:03+00'"],

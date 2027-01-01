@@ -37,7 +37,11 @@ export async function sembrarTodo(arranque: PrismaClient, estado: EstadoFila, en
        VALUES ('${c.id}', 'x', '2030-01-07T00:00:00Z', '2030-01-08', '2030-01-08T01:00:00Z', 10, false)`,
       `INSERT INTO auditoria (cliente_id, accion) VALUES ('${c.id}', 'ALTA_CLIENTE')`,
       `INSERT INTO aviso_pico (id, cliente_id, abierto_en, ultima_alerta_en) VALUES ('${c.id}', '${c.id}', now(), now())`,
-      `INSERT INTO aviso_cola (cliente_id, tipo, pico_id) VALUES ('${c.id}', 'alerta', '${c.id}')`,
+      `INSERT INTO aviso_cola (id, cliente_id, tipo, pico_id) VALUES ('${c.id}', '${c.id}', 'alerta', '${c.id}')`,
+      `INSERT INTO aviso_envio (id, cliente_id, aviso_id, usuario_id, canal, estado, intento)
+       VALUES ('${c.id}', '${c.id}', '${c.id}', '${c.usuarios[0]}', 'simulado', 'enviado', 1)`,
+      `INSERT INTO aviso_mensaje (envio_id, intento, cliente_id, usuario_id, tipo, dia, en, resultado)
+       VALUES ('${c.id}', 1, '${c.id}', '${c.usuarios[0]}', 'alerta', now()::date, now(), 'enviado')`,
     ]) {
       await arranque.$executeRawUnsafe(sentencia);
     }

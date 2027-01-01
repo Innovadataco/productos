@@ -2,6 +2,9 @@
  * El despliegue sin parar: primero la web nueva, que ya manda el pase y la base anterior lo ignora; después la 0059, y
  * las mismas sesiones siguen. Las migraciones REALES en una base aparte. Datos inventados.
  */
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { leerAhora } from "@/ahora/leer-ahora";
@@ -31,9 +34,26 @@ const LA_DEL_PASE = /^0059_/;
 let base: BaseAparte;
 let web: PrismaClient;
 
+/**
+ * `privilegios.sql` va con la última migración y aquí se llega hasta la 0059: se saltan los permisos que solo nombran
+ * funciones posteriores. Uno que mezcle de antes y de después falla, para que se vea.
+ */
+function privilegiosDeEstaEpoca(): string {
+  const migraciones = readdirSync("prisma/migrations").filter((m) => ANTERIORES.test(m) || LA_DEL_PASE.test(m));
+  const creadas = migraciones.map((m) => readFileSync(join("prisma/migrations", m, "migration.sql"), "utf8")).join("\n");
+  return readFileSync("prisma/privilegios.sql", "utf8").replace(/^GRANT EXECUTE ON FUNCTION [^;]*;/gm, (permiso) =>
+    [...permiso.matchAll(/(vs010_\w+)\(/g)].some(([, f]) => creadas.includes(`FUNCTION ${f}(`)) ? permiso : "");
+}
+
 function aplicarPrivilegios(): void {
-  const privilegios = base.prisma("db", "execute", "--file", "prisma/privilegios.sql");
-  expect(privilegios.codigo, privilegios.salida).toBe(0);
+  const carpeta = mkdtempSync(join(tmpdir(), "vs010-privilegios-"));
+  try {
+    writeFileSync(join(carpeta, "privilegios.sql"), privilegiosDeEstaEpoca());
+    const privilegios = base.prisma("db", "execute", "--file", join(carpeta, "privilegios.sql"));
+    expect(privilegios.codigo, privilegios.salida).toBe(0);
+  } finally {
+    rmSync(carpeta, { recursive: true, force: true });
+  }
 }
 
 /** Qué hay en la base: la función del pase y si la web lee `publicacion` entera. */

@@ -1,6 +1,6 @@
 /**
- * El código de confirmación: lo genera el agente, la base decide si sale y el agente evalúa lo escrito. Todavía no se le
- * envía a nadie: `emitirCodigos` devuelve lo que ya quedó confirmado y habrá que enviar.
+ * El código de confirmación: lo genera el agente, la base decide si sale y el agente evalúa lo escrito. `emitirCodigos`
+ * entrega cada uno a `alEmitir` apenas queda confirmado y devuelve todos.
  *
  * `emitirCodigos` abre sus transacciones y no recibe ninguna: atender en una, las llaves en otra y cada código en la
  * suya. Juntas, se cruzaban con apagar o con una baja y la base mataba a una de las dos.
@@ -11,6 +11,7 @@ import { huellaDeCodigo } from "@/avisos/codigo";
 import { llaveVigente } from "@/avisos/llaves";
 import { normalizarNumero, REGLA_COLOMBIA, terminaEn, type ReglaDeNumero } from "@/avisos/numero";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import type { EnTransaccion } from "@/gasto/transaccion";
 import { datosDeError } from "@/lectura/registro-de-error";
 import { abrirDe, abrirLlavesDeAvisos, ErrorAvisosSinLlave, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 import { huellaDeNumero } from "./numero";
@@ -25,6 +26,12 @@ export interface DepsDeCodigos {
   readonly registrar?: Registrar;
   /** Solo las pruebas: otra base que la del agente. */
   readonly db?: Parameters<typeof conClienteDeAgente>[2];
+  /** La de los ciclos, ya con el cliente fijado. Sin ella, la del agente. */
+  readonly enCliente?: EnTransaccion;
+  /** Abortada, no se emite otro: lo pedido queda pedido. */
+  readonly senal?: AbortSignal;
+  /** Cada código, una vez, ya fuera de su transacción. */
+  alEmitir?(codigo: CodigoPorEnviar): Promise<void>;
 }
 
 export interface CodigoPorEnviar {
@@ -69,9 +76,19 @@ async function emitirUno(tx: Transaccion, pedida: Pedida, llaves: Llaves, deps: 
   return fila?.sale && numero !== null ? { solicitudId, usuarioId, numero, codigo } : null;
 }
 
+/** De su falla, solo la clase: el mensaje puede traer el número o el código. */
+async function entregar(uno: CodigoPorEnviar, { clienteId, alEmitir, registrar = registrarAviso }: DepsDeCodigos) {
+  try {
+    await alEmitir?.(uno);
+  } catch (error) {
+    const clase = error instanceof Error ? error.constructor.name : typeof error;
+    registrar("aviso_codigo_no_se_envio", { cliente: clienteId, usuario: uno.usuarioId, error: clase });
+  }
+}
+
 export async function emitirCodigos(deps: DepsDeCodigos): Promise<readonly CodigoPorEnviar[]> {
   const { clienteId, registrar = registrarAviso } = deps;
-  const transaccion = <T>(fn: (tx: Transaccion) => Promise<T>) => conClienteDeAgente(clienteId, fn, deps.db);
+  const transaccion: EnTransaccion = deps.enCliente ?? ((fn) => conClienteDeAgente(clienteId, fn, deps.db));
   const pedidas = await transaccion(atender);
   if (pedidas.length === 0) return [];
   let llaves: Llaves;
@@ -85,13 +102,17 @@ export async function emitirCodigos(deps: DepsDeCodigos): Promise<readonly Codig
   }
   const porEnviar: CodigoPorEnviar[] = [];
   for (const pedida of pedidas) {
+    if (deps.senal?.aborted) break;
+    let uno: CodigoPorEnviar | null = null;
     try {
-      const uno = await transaccion((tx) => emitirUno(tx, pedida, llaves, deps));
-      if (uno) porEnviar.push(uno);
+      uno = await transaccion((tx) => emitirUno(tx, pedida, llaves, deps));
     } catch (error) {
       // La suya queda pedida. No se pierden los códigos de las que ya se confirmaron. Del error, nunca su mensaje.
       registrar("aviso_no_se_emitio", { cliente: clienteId, usuario: pedida.usuario, ...datosDeError(error) });
     }
+    if (!uno) continue;
+    porEnviar.push(uno);
+    await entregar(uno, deps);
   }
   return porEnviar;
 }

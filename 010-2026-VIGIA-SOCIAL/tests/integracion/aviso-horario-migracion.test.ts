@@ -9,7 +9,7 @@ let base: BaseAparte;
 
 beforeAll(async () => {
   base = await crearBaseAparte("horario");
-  base.copiar(/^00([0-4]\d|5[0-6])_/);
+  base.copiar(/^00([0-4]\d|5[0-7])_/);
 }, PLAZO_MS);
 
 afterAll(async () => {

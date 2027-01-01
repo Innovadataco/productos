@@ -1,8 +1,13 @@
 /**
- * Los cinco ciclos del agente y con qué corre cada uno. Borrar corre siempre; avisar solo necesita la base. Al que le
+ * Los siete ciclos del agente y con qué corre cada uno. Borrar corre siempre; avisar solo necesita la base. Al que le
  * falte configuración, o la tenga mal puesta, no se le arranca y se dice cuál es.
  */
 import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
+import { leerLlaveDeNumero } from "@/agente/aviso-destino/numero";
+import { type Canal, canalDesde } from "@/agente/aviso-envio/canal";
+import { crearTareaConfirmar } from "@/agente/aviso-envio/confirmar";
+import { crearTareaEnviar } from "@/agente/aviso-envio/enviar";
+import { leerTopes } from "@/agente/aviso-envio/topes";
 import { crearTareaAvisar } from "@/agente/avisar";
 import { crearTareaBorrar } from "@/agente/borrar";
 import { crearCiclo, type Ciclo } from "@/agente/ciclo";
@@ -120,6 +125,31 @@ function tareaConexiones(d: DepsCiclos): Tarea {
   return crearTareaConexiones({ clientes: d.clientes, atender, registro: d.registro, reloj: d.reloj });
 }
 
+/** Que se sepa: con el simulado las filas dicen «enviado» y no le llega nada a nadie. */
+function avisarSiSimulado({ registro }: DepsCiclos, canal: Canal, ciclo: string): void {
+  if (canal.nombre === "simulado") registro.warn("canal simulado: no se avisa a nadie", { ciclo });
+}
+
+/** Sin canal no se envía nada ni se emite ningún código. */
+function tareaEnviar(d: DepsCiclos): Tarea {
+  const { clientes, enCliente, reloj, registro, entorno, llavero } = d;
+  const canal = canalDesde(entorno);
+  const topes = leerTopes(entorno);
+  obtenerLlavero(entorno);
+  avisarSiSimulado(d, canal, "enviar");
+  return crearTareaEnviar({ clientes, enCliente, reloj, registro, entorno, llavero, canal, topes });
+}
+
+/** El único que pide la llave de los números: sin ella las alertas salen igual. */
+function tareaConfirmar(d: DepsCiclos): Tarea {
+  const { clientes, enCliente, reloj, registro, entorno, llavero } = d;
+  const canal = canalDesde(entorno);
+  const llaveDeNumero = leerLlaveDeNumero(entorno);
+  obtenerLlavero(entorno);
+  avisarSiSimulado(d, canal, "confirmar");
+  return crearTareaConfirmar({ clientes, enCliente, reloj, registro, llavero, canal, llaveDeNumero });
+}
+
 /** Los mensajes de `ErrorCifrado` son propios y nombran la variable, nunca la clave. */
 const motivoDe = (error: unknown): string => (error instanceof ErrorCifrado ? error.message : motivoMostrable(error));
 
@@ -140,5 +170,7 @@ export function crearCiclos(d: DepsCiclos): readonly Ciclo[] {
     ...ciclo("clasificar", CADA_VISTAZO_MS, tareaClasificar),
     ...ciclo("conexiones", CADA_VISTAZO_MS, tareaConexiones),
     ...ciclo("avisar", CADA_MINUTO_MS, crearTareaAvisar),
+    ...ciclo("enviar", CADA_VISTAZO_MS, tareaEnviar),
+    ...ciclo("confirmar", CADA_VISTAZO_MS, tareaConfirmar),
   ];
 }

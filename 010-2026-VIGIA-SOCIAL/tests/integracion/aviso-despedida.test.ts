@@ -30,7 +30,7 @@ const romper = (usuario: string) => forzar(roles.arranque, `UPDATE aviso_despedi
 
 const pasada = async (cliente: string = A.id) => {
   const registrado: Array<readonly [string, Readonly<Record<string, string>>]> = [];
-  const salen = await comoAgente(roles, cliente, (tx) =>
+  const { despedidas: salen } = await comoAgente(roles, cliente, (tx) =>
     despedidasDe(tx, cliente, llavero, { registrar: (evento, datos) => void registrado.push([evento, datos]) }));
   return { usuarios: salen.map((d) => d.usuarioId), numeros: salen.map((d) => d.numero), registrado };
 };

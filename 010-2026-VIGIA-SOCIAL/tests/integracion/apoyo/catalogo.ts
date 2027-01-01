@@ -152,7 +152,7 @@ export const esquemasPropios = (db: Consulta) =>
      ORDER BY 1`,
   );
 
-/** md5 del cuerpo: disparadores, SECURITY DEFINER, las que leen quién está activo y la que borra lo leído. */
+/** md5 del cuerpo: disparadores, SECURITY DEFINER, las que leen quién está activo, la que borra lo leído y las internas de enviar. */
 export const huellasDeFunciones = (db: Consulta) =>
   textos(
     db,
@@ -160,7 +160,8 @@ export const huellasDeFunciones = (db: Consulta) =>
      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public'
        AND (p.prosecdef OR p.prorettype = 'trigger'::regtype
-            OR p.proname IN ('vs010_analisis_borrar', 'vs010_aviso_candado', 'vs010_aviso_texto', 'vs010_borrar_lo_leido', 'vs010_cliente_actual',
+            OR starts_with(p.proname, 'vs010_aviso_envio_')
+            OR p.proname IN ('vs010_analisis_borrar', 'vs010_aviso_candado', 'vs010_aviso_espera_falla', 'vs010_aviso_texto', 'vs010_borrar_lo_leido', 'vs010_cliente_actual',
                         'vs010_usuario_actual'))
      ORDER BY p.proname::text COLLATE "C"`,
   );
