@@ -164,6 +164,14 @@ describe("no espera a nadie: lo tomado se deja", () => {
   });
 });
 
+test("con más de un lote, borra 5.000 por pasada y el resto en la siguiente", async () => {
+  await forzar(roles.arranque, `INSERT INTO aviso_tope (numero_huella, clase, en)
+    SELECT ${HUELLA("a")}, 'codigo', ${hace("25 hours")} FROM generate_series(1, 5001)`);
+  expect(await purgar()).toBe(5000);
+  expect(await contar(roles.arranque, "aviso_tope")).toBe(1);
+  expect(await purgar()).toBe(1);
+});
+
 test("con la web pidiendo un código a medias, la purga no la espera", async () => {
   await forzar(roles.arranque, despedida(10, "25 hours"));
   const espero = await cruzar(

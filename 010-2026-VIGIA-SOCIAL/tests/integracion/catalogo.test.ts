@@ -492,7 +492,7 @@ const HUELLAS: string[] = [
   "vs010_aviso_intento_tope | 180-c35-384-a64-6e9-faf-832-1b7-183-9a9-91",
   "vs010_aviso_pico_anotar | 2b6-61c-fcd-d8e-0dc-c3f-fdb-8cc-286-ead-9d",
   "vs010_aviso_por_atender | 544-25b-28b-3b1-06f-6ec-d4e-146-830-ff1-76",
-  "vs010_aviso_purgar | 495-017-b97-7c5-6b8-b54-3e2-b2e-ed4-439-05",
+  "vs010_aviso_purgar | 950-d1c-de5-ce5-818-6cd-48d-ea1-212-80a-c4",
   "vs010_aviso_solicitud_cuida | 0fc-1ad-95f-82d-72c-d4a-fd9-94d-803-6a3-20",
   "vs010_aviso_texto | 473-b04-001-e22-771-656-39e-c8a-a2b-f22-19",
   "vs010_aviso_turno | 4ac-8fb-47e-92b-f3d-44e-cea-f0b-217-3e8-08",

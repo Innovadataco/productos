@@ -50,21 +50,23 @@ DECLARE
   c_dia constant interval := interval '24 hours';
   -- Lo que cargó el comando y la persona no aceptó.
   c_sin_aceptar constant interval := interval '30 days';
+  -- Por tabla y pasada: la transacción tiene plazo, y pasarse desharía todo cada vez. El resto sale al minuto.
+  c_lote constant integer := 5000;
   v_ahora constant timestamptz := pg_catalog.clock_timestamp();
   v_vencidas uuid[];
   v_filas integer;
   v_total integer := 0;
 BEGIN
   DELETE FROM public.aviso_despedida AS d WHERE d.id IN (
-    SELECT x.id FROM public.aviso_despedida AS x WHERE x.vence_en <= v_ahora FOR UPDATE SKIP LOCKED);
+    SELECT x.id FROM public.aviso_despedida AS x WHERE x.vence_en <= v_ahora LIMIT c_lote FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
   DELETE FROM public.aviso_tope AS t WHERE t.id IN (
-    SELECT x.id FROM public.aviso_tope AS x WHERE x.en < v_ahora - c_dia FOR UPDATE SKIP LOCKED);
+    SELECT x.id FROM public.aviso_tope AS x WHERE x.en < v_ahora - c_dia LIMIT c_lote FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
   DELETE FROM public.aviso_intento AS i WHERE i.id IN (
-    SELECT x.id FROM public.aviso_intento AS x WHERE x.escrito_en < v_ahora - c_dia FOR UPDATE SKIP LOCKED);
+    SELECT x.id FROM public.aviso_intento AS x WHERE x.escrito_en < v_ahora - c_dia LIMIT c_lote FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS v_filas = ROW_COUNT;
   v_total := v_total + v_filas;
 
@@ -74,7 +76,7 @@ BEGIN
     WHERE (s.estado <> 'por_aceptar' AND s.pedida_en < v_ahora - c_dia
            AND (s.emitida_en IS NULL OR s.emitida_en < v_ahora - c_dia))
        OR (s.estado = 'por_aceptar' AND s.pedida_en < v_ahora - c_sin_aceptar)
-    FOR UPDATE SKIP LOCKED);
+    LIMIT c_lote FOR UPDATE SKIP LOCKED);
   DELETE FROM public.aviso_intento AS i WHERE i.id IN (
     SELECT x.id FROM public.aviso_intento AS x WHERE x.solicitud_id = ANY (v_vencidas) FOR UPDATE SKIP LOCKED);
   GET DIAGNOSTICS v_filas = ROW_COUNT;

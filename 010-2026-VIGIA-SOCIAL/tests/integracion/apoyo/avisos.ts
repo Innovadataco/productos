@@ -168,6 +168,9 @@ export const cerrar = (roles: Roles, cliente: string, id: string) =>
 export async function pedirYEmitir(roles: Roles, quien: Quien, n: number | null) {
   const solicitud = await pedir(roles, quien, n);
   const enviados = await emitir(roles, quien.cliente);
+  // El reloj de la base puede retroceder unos milisegundos, y lo escrito antes de emitir no vale: se espera a que pase.
+  await roles.arranque.$executeRaw`SELECT pg_sleep(greatest(0, extract(epoch FROM emitida_en - clock_timestamp())) + 0.001)
+    FROM aviso_solicitud WHERE id = ${solicitud}::uuid AND emitida_en > clock_timestamp()`;
   return { solicitud, codigo: enviados.find((e) => e.solicitudId === solicitud)?.codigo ?? null };
 }
 
@@ -175,7 +178,11 @@ export async function confirmar(roles: Roles, quien: Quien, n: number | null): P
   const { solicitud, codigo } = await pedirYEmitir(roles, quien, n);
   if (codigo === null) throw new Error("No salió el código.");
   await escribir(roles, quien, solicitud, codigo);
-  await evaluar(roles, quien.cliente);
+  // Que se vea cuál de las dos pasó: se saltó por algo tomado, o se evaluó y no valió.
+  if ((await evaluar(roles, quien.cliente)) === 0) throw new Error("El intento se saltó sin evaluar.");
+  const [fila] = await consultar(roles.arranque, `SELECT s.estado, (i.escrito_en - s.emitida_en)::text AS tras_emitir
+    FROM aviso_solicitud s JOIN aviso_intento i ON i.solicitud_id = s.id WHERE s.id = '${solicitud}'`);
+  if (fila?.estado !== "confirmada") throw new Error(`Se evaluó y no se confirmó: ${JSON.stringify(fila)}`);
 }
 
 /** Uno que seguro no es `codigo`. */
