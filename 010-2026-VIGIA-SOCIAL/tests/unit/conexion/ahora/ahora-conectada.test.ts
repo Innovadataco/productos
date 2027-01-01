@@ -3,10 +3,11 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DATOS_ALERTA } from "@/app/vitrina/ejemplos.ficticio";
+import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import { AhoraConectada } from "@/conexion/ahora/AhoraConectada";
 import type { PuertosAhora } from "@/conexion/ahora/controlador";
 import type { ServicioAhora } from "@/conexion/ahora/servicio";
+import type { EstadoAhora } from "@/pantallas/contrato/ahora";
 
 const inicial = { tipo: "datos", datos: DATOS_ALERTA } as const;
 let contenedor: HTMLElement;
@@ -97,4 +98,19 @@ test("una pregunta fallida se ve como tal", async () => {
 
   expect(servicio.preguntar).toHaveBeenCalledWith("hora-pico");
   expect(contenedor.textContent).toContain("No pude responder su pregunta.");
+});
+
+test("al quitar la respuesta porque cambió el nivel, el foco sigue en lo que dice el agente", async () => {
+  const { respuesta } = CASOS_DEL_CONTRATO.respuesta as Extract<EstadoAhora, { tipo: "listo" }>;
+  servicio.preguntar.mockResolvedValue({ tipo: "bien", respuesta: respuesta!, carga: inicial });
+  servicio.cargar.mockResolvedValue({ tipo: "bien", carga: { tipo: "datos", datos: { ...DATOS_CALMA, horas: DATOS_ALERTA.horas } } });
+  await hacer(() => boton(DATOS_ALERTA.mensaje.opciones[0]!.texto)!.click());
+  expect(contenedor.querySelector("[data-respuesta]")).not.toBeNull();
+  expect(document.activeElement).toBe(contenedor.querySelector("[data-dice]"));
+
+  await hacer(() => alMinuto());
+
+  expect(contenedor.textContent).toContain(DATOS_CALMA.mensaje.texto);
+  expect(contenedor.querySelector("[data-respuesta]")).toBeNull();
+  expect(document.activeElement).toBe(contenedor.querySelector("[data-dice]"));
 });

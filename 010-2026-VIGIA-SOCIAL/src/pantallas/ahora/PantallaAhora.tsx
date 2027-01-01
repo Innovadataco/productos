@@ -26,6 +26,7 @@ interface Props extends PropsPantallaAhora {
 export function PantallaAhora({ campoLibre = false, salida, ...props }: Props) {
   const { estado, onCambiarParte } = props;
   const dice = useRef<HTMLDivElement>(null);
+  const hueco = useRef<HTMLDivElement>(null);
   const suya = calcularVista(estado);
   // El campo ocupa el sitio de la frase grande.
   const vista = campoLibre && suya.conDatos ? { ...suya, compacto: true } : suya;
@@ -36,14 +37,16 @@ export function PantallaAhora({ campoLibre = false, salida, ...props }: Props) {
 
   return (
     <main className={estilos.pantalla} data-nivel={vista.nivel ?? undefined}>
-      <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} vacia={vista.nivel === null} quieta={pausada} />
+      <Esfera estado={vista.esfera} alerta={vista.nivel === "alerta"} vacia={vista.nivel === null} quieta={pausada} hueco={hueco} />
       <header className={estilos.cabecera}>
         <h1 className={estilos.titulo}>{TITULO}</h1>
         {salida && <BotonSalir {...salida} />}
         <BotonPausa pausada={pausada} onCambiar={setPausada} />
       </header>
       {salida && <AvisoDeSalida saliendo={salida.saliendo} fallo={salida.fallo} />}
-      {/* Solo esto se desplaza: la cabecera queda fuera y nada pasa por debajo del botón. */}
+      {/* El sitio de la esfera: lo que el texto deja libre, y nunca menos de un mínimo. */}
+      <div ref={hueco} className={estilos.hueco} data-hueco="" />
+      {/* Solo esto se desplaza: la cabecera y la esfera quedan fuera, y nada pasa por debajo de ellas. */}
       <div className={estilos.desplazable} data-desplazable="">
         <GuardaFoco className={estilos.columna} destino={dice}>
           {/* Todo el texto va sobre un fondo opaco: nunca encima de los puntos de la esfera. */}

@@ -364,3 +364,66 @@ describe("motor: desmontar", () => {
     expect(lienzo.rectangulos).toHaveLength(0);
   });
 });
+
+describe("el sitio que deja el texto", () => {
+  const APRETADA = { techo: 60, piso: 220 };
+  const META = calcularMedidas({ ancho: 400, alto: 800, densidad: 2, zona: APRETADA });
+  /** Centro y radio del último halo: dicen dónde está la esfera. */
+  const sitio = (lienzo: ReturnType<typeof contextoDoble>) => {
+    const [, cy, , , , radio] = lienzo.degradados.at(-1)!.argumentos;
+    return { cy: cy!, radio: radio! / 2.1 };
+  };
+  const enLaMeta = (lienzo: ReturnType<typeof contextoDoble>) => {
+    expect(sitio(lienzo).cy).toBeCloseTo(META.cy, 5);
+    expect(sitio(lienzo).radio).toBeCloseTo(META.radio, 5);
+  };
+
+  test("animada, llega poco a poco y sin saltar", () => {
+    const { lienzo, doble, correr } = montar();
+    correr(2);
+    const antes = sitio(lienzo);
+
+    doble.cambiar({ zona: APRETADA });
+    correr(1);
+    const primero = sitio(lienzo);
+    expect(primero.radio).toBeLessThan(antes.radio);
+    expect(primero.radio).toBeGreaterThan(META.radio + (antes.radio - META.radio) / 2);
+
+    correr(120);
+    enLaMeta(lienzo);
+  });
+
+  test.each([["en pausa", { quieta: true }, {}], ["con «reducir movimiento»", {}, { reducir: true }]])(
+    "%s, va directo con un solo cuadro",
+    (_caso, opciones, condiciones) => {
+      const { lienzo, doble } = montar(condiciones, opciones);
+      lienzo.limpiar();
+
+      doble.cambiar({ zona: APRETADA });
+
+      expect(lienzo.degradados).toHaveLength(1);
+      enLaMeta(lienzo);
+    },
+  );
+
+  test("el sitio se mide al cambiar, no en cada cuadro", () => {
+    const { doble, correr } = montar();
+    doble.cambiar({ zona: APRETADA });
+    const medidos = doble.medidos();
+
+    correr(60);
+
+    expect(doble.medidos()).toBe(medidos);
+  });
+
+  test("pausada a medio camino, termina de acomodarse", () => {
+    const { lienzo, doble, motor, correr } = montar();
+    correr(200);
+    doble.cambiar({ zona: APRETADA });
+    correr(2);
+
+    motor.fijarQuieta(true);
+
+    enLaMeta(lienzo);
+  });
+});

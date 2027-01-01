@@ -21,6 +21,14 @@ export interface Medida {
   readonly ancho: number;
   readonly alto: number;
   readonly densidad: number;
+  /** Lo que el contenido deja libre para la esfera. Sin el campo, toda la ventana. */
+  readonly zona?: Zona;
+}
+
+/** Entre qué alturas del lienzo cabe la esfera, en píxeles CSS. */
+export interface Zona {
+  readonly techo: number;
+  readonly piso: number;
 }
 
 export interface EntornoEsfera {

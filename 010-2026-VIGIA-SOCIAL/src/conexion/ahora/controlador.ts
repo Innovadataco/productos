@@ -93,6 +93,16 @@ const ultimaDe = (lectura: LecturaAhora): Momento | null => ("ultima" in lectura
 const cambioDeDia = (antes: DatosAhora | undefined, carga: CargaAhora) =>
   antes !== undefined && carga.tipo === "datos" && carga.datos.horas.length < antes.horas.length;
 
+const nivelDe = (estado: EstadoAhora) => datosDe(estado)?.mensaje.nivel;
+
+/** Una respuesta dada con otro nivel contradice lo que ahora dice la pantalla: se quita, no se recalcula. */
+function sinRespuestaVieja(antes: EstadoAhora, despues: EstadoAhora): EstadoAhora {
+  const respuesta = respuestaDe(despues);
+  if (!respuesta || respuesta !== respuestaDe(antes) || nivelDe(antes) === nivelDe(despues)) return despues;
+  const { respuesta: _vieja, ...resto } = despues as Extract<EstadoAhora, { tipo: "listo" }>;
+  return resto;
+}
+
 /** El mismo estado con otros datos, si los tiene. */
 const conDatos = (estado: EstadoAhora, datos: DatosAhora): EstadoAhora =>
   datosDe(estado) === undefined || datosDe(estado) === datos ? estado : ({ ...estado, datos } as EstadoAhora);
@@ -130,7 +140,8 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
     for (const avisar of oyentes) avisar();
   };
   const ponerEstado = (estado: EstadoAhora) => {
-    if (situacion.tipo === "dentro" && situacion.estado !== estado) poner({ ...situacion, estado });
+    if (situacion.tipo !== "dentro" || situacion.estado === estado) return;
+    poner({ ...situacion, estado: sinRespuestaVieja(situacion.estado, estado) });
   };
   const alQuedarFuera = () => {
     cancelar();
@@ -356,8 +367,14 @@ export function crearControladorAhora(puertos: PuertosAhora, inicial: CargaAhora
       if (vencidos()) return envejecerLoVisto();
       return actuales && ponerEstado({ tipo: "error", operacion: "preguntar", pregunta, datos: alDia(actuales) });
     }
-    // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta.
-    if (orden < aplicado) return actuales && ponerEstado({ tipo: "listo", datos: alDia(actuales), respuesta: traida.respuesta });
+    if (orden < aplicado) {
+      if (!actuales) return;
+      const datos = alDia(actuales);
+      // Una carga pedida después ya puso datos más nuevos: solo falta la respuesta, si es del día y del nivel que se ven.
+      const suyos = traida.carga.tipo === "datos" ? traida.carga.datos : undefined;
+      const vale = suyos?.mensaje.nivel === datos.mensaje.nivel && !cambioDeDia(suyos, { tipo: "datos", datos });
+      return ponerEstado(vale ? { tipo: "listo", datos, respuesta: traida.respuesta } : { tipo: "error", operacion: "preguntar", pregunta, datos });
+    }
     aplicar(orden, desde, traida.carga);
     ponerEstado(listo(vigente(traida.carga), traida.respuesta));
     latir();

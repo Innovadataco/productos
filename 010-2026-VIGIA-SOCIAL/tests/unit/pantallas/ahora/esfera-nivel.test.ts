@@ -40,6 +40,8 @@ beforeEach(() => {
   vi.stubGlobal("cancelAnimationFrame", (id: number) => void cuadros.delete(id));
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(400);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
+  // jsdom no acomoda nada: el sitio libre de la esfera mide toda la ventana.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 800 } as DOMRect);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => lienzo.contexto) as never);
   montar();
 });

@@ -1,11 +1,12 @@
-import type { EntornoEsfera } from "@/pantallas/esfera/tipos";
+import type { EntornoEsfera, Zona } from "@/pantallas/esfera/tipos";
 
 /** Entorno manejado por la prueba: ella avanza el tiempo y avisa los cambios. */
 export function entornoDoble() {
-  const condiciones = { ancho: 400, alto: 800, densidad: 2, seVe: true, reducir: false };
+  const condiciones = { ancho: 400, alto: 800, densidad: 2, seVe: true, reducir: false, zona: undefined as Zona | undefined };
   const pendientes = new Map<number, (ms: number) => void>();
   const oyentes = new Set<() => void>();
   let pedidos = 0;
+  let medidos = 0;
   let reloj = 0;
   const entorno: EntornoEsfera = {
     pedirCuadro: (fn) => {
@@ -14,7 +15,10 @@ export function entornoDoble() {
       return pedidos;
     },
     cancelarCuadro: (id) => void pendientes.delete(id),
-    medir: () => ({ ancho: condiciones.ancho, alto: condiciones.alto, densidad: condiciones.densidad }),
+    medir: () => {
+      medidos += 1;
+      return { ancho: condiciones.ancho, alto: condiciones.alto, densidad: condiciones.densidad, zona: condiciones.zona };
+    },
     seVe: () => condiciones.seVe,
     reducirMovimiento: () => condiciones.reducir,
     alCambiar: (fn) => {
@@ -27,6 +31,7 @@ export function entornoDoble() {
     condiciones,
     pendientes: () => pendientes.size,
     pedidos: () => pedidos,
+    medidos: () => medidos,
     oyentes: () => oyentes.size,
     /** Deja pasar `ms` y entrega los cuadros que estaban pedidos. */
     avanzar(ms = 16) {

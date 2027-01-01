@@ -3,7 +3,7 @@ import type { EntornoEsfera } from "./tipos";
 
 const MOVIMIENTO_REDUCIDO = "(prefers-reduced-motion: reduce)";
 
-export function crearEntornoNavegador(lienzo: HTMLCanvasElement): EntornoEsfera {
+export function crearEntornoNavegador(lienzo: HTMLCanvasElement, hueco: HTMLElement | null = null): EntornoEsfera {
   const movimiento = window.matchMedia(MOVIMIENTO_REDUCIDO);
   let enPantalla = true;
 
@@ -14,6 +14,7 @@ export function crearEntornoNavegador(lienzo: HTMLCanvasElement): EntornoEsfera 
       fn();
     });
     tamano.observe(lienzo);
+    if (hueco) tamano.observe(hueco);
     interseccion.observe(lienzo);
     // `resize` cubre el cambio de densidad (zoom), que no cambia el tamaño del lienzo en píxeles CSS.
     window.addEventListener("resize", fn);
@@ -35,10 +36,21 @@ export function crearEntornoNavegador(lienzo: HTMLCanvasElement): EntornoEsfera 
     };
   };
 
+  const medirZona = (elemento: HTMLElement) => {
+    const origen = lienzo.getBoundingClientRect().top;
+    const { top, bottom } = elemento.getBoundingClientRect();
+    return { techo: top - origen, piso: bottom - origen };
+  };
+
   return {
     pedirCuadro: (fn) => window.requestAnimationFrame(fn),
     cancelarCuadro: (id) => window.cancelAnimationFrame(id),
-    medir: () => ({ ancho: lienzo.clientWidth, alto: lienzo.clientHeight, densidad: window.devicePixelRatio }),
+    medir: () => ({
+      ancho: lienzo.clientWidth,
+      alto: lienzo.clientHeight,
+      densidad: window.devicePixelRatio,
+      ...(hueco && { zona: medirZona(hueco) }),
+    }),
     seVe: () => enPantalla && document.visibilityState !== "hidden",
     reducirMovimiento: () => movimiento.matches,
     alCambiar,

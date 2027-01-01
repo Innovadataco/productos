@@ -136,9 +136,9 @@ describe("texto de terceros y fondos opacos", () => {
     expect(valor(selector, "unicode-bidi")).toBe("isolate");
   });
 
-  test("el panel tiene fondo opaco y su sombra del mismo color", () => {
-    expect(valor(".panel", "background")).toBe("#09090d");
-    expect(valor(".panel", "box-shadow")).toBe("0 0 1rem 0.5rem #09090d");
+  test("lo que se desplaza tiene fondo opaco, y la esfera se difumina hasta ese color", () => {
+    expect(valor(".desplazable", "background")).toBe("#09090d");
+    expect(valor(".hueco::after", "background")).toBe("linear-gradient(#09090d00, #09090d)");
   });
 
 });

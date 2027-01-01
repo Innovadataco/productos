@@ -26,6 +26,12 @@ function tema({ horas }: DatosAhora): string {
   return total === 1 ? "Hoy va 1 mención en contra por ese tema." : `Hoy van ${total} menciones en contra por ese tema.`;
 }
 
+const PARRAFO =
+  "Hoy hablaron del corte de agua en tres momentos. El primero fue temprano, con pocas menciones y casi todas preguntas. Después llegaron las quejas por los horarios y por la falta de aviso.";
+
+/** Cinco párrafos: lo más largo que se espera que quepa en la pantalla. */
+export const RESPUESTA_LARGA = Array.from({ length: 5 }, (_, i) => `${i + 1}. ${PARRAFO}`).join("\n\n");
+
 export function responder(datos: DatosAhora, pregunta: PreguntaAhora): string {
   if (pregunta.origen === "escrita") return "Respuesta de muestra.";
   if (pregunta.opcionId === "hora-pico") return horaPico(datos);

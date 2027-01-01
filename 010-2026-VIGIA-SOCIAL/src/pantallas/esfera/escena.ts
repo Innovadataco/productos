@@ -9,7 +9,7 @@ import {
   estadoFinal,
 } from "./animacion";
 import { crearFluidez, cuantosPuntos, pausarFluidez, registrarCuadro } from "./fluidez";
-import { calcularMedidas } from "./medidas";
+import { acercarMedidas, calcularMedidas, mismoSitio } from "./medidas";
 import { crearNube } from "./nube";
 import { crearPaleta } from "./paleta";
 import { pintar } from "./pintar";
@@ -39,6 +39,8 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
   let animacion = crearAnimacion();
   let fluidez = crearFluidez();
   let medidas = calcularMedidas({ ancho: 0, alto: 0, densidad: 1 });
+  /** A donde va la esfera cuando el texto le da o le quita sitio. */
+  let meta = medidas;
   /** Lo que se ve no vale (recién montado, borrado al medirlo o con otras medidas) hasta que se dibuje. */
   let porDibujar = true;
   const dibujar = () => {
@@ -50,13 +52,17 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
     dibujar,
     fijarMedidas: (nuevas: Medidas, borrado: boolean) => {
       // Con zoom pueden cambiar las medidas en CSS sin que cambien los píxeles del lienzo.
-      porDibujar ||= borrado || nuevas.ancho !== medidas.ancho || nuevas.alto !== medidas.alto;
-      medidas = nuevas;
+      const otroLienzo = borrado || nuevas.ancho !== medidas.ancho || nuevas.alto !== medidas.alto;
+      porDibujar ||= otroLienzo || !mismoSitio(nuevas, medidas);
+      meta = nuevas;
+      // Con otra ventana salta; si solo cambió el sitio que deja el texto, llega con suavidad.
+      if (otroLienzo) medidas = nuevas;
     },
     avanzarCuadro: (ms: number) => {
       const dt = fluidez.anterior === null ? 0 : (ms - fluidez.anterior) / MS_POR_SEGUNDO;
       fluidez = registrarCuadro(fluidez, ms);
       animacion = avanzar(animacion, dt);
+      medidas = acercarMedidas(medidas, meta, dt);
       dibujar();
     },
     /** El siguiente cuadro no avanza ni cuenta como lento. */
@@ -65,11 +71,13 @@ export function crearEscena(contexto: ContextoPintor, azar: Azar) {
     },
     dibujarFinal: () => {
       animacion = estadoFinal(animacion);
+      medidas = meta;
       dibujar();
     },
     /** Pausa: lo que ya se ve asentado no se redibuja, para que no dé ni un salto. */
     congelar: () => {
-      const yaSeVe = !porDibujar && estaAsentada(animacion);
+      const yaSeVe = !porDibujar && estaAsentada(animacion) && mismoSitio(medidas, meta);
+      medidas = meta;
       animacion = asentar(animacion);
       if (!yaSeVe) dibujar();
     },

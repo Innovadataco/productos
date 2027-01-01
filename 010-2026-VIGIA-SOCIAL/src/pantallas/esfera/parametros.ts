@@ -61,6 +61,10 @@ export const ANCHO_MAXIMO_RADIO = 480;
 export const RADIO_POR_ANCHO = 0.33;
 export const RADIO_POR_ALTO = 0.17;
 export const CENTRO_POR_ALTO = 0.285;
+/** Hasta dónde llega casi toda la esfera en alerta, en radios. Las puntas que salen más se difuminan. */
+export const ALCANCE = 1.4;
+/** Con qué suavidad se acomoda al sitio que le deja el texto. */
+export const SUAVIZADO_ZONA = 0.12;
 
 export const CAMARA = 2.9;
 export const PERSPECTIVA = 0.8;

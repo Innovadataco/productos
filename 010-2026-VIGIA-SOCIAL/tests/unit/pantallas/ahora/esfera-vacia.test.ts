@@ -34,6 +34,8 @@ function preparar(reducido: boolean, conLienzo = true) {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(844);
+  // jsdom no acomoda nada: el sitio libre de la esfera mide toda la ventana.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 844 } as DOMRect);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => (conLienzo ? lienzo.contexto : null)) as never);
 }
 

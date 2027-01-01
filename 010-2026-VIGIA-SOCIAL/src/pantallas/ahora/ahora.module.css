@@ -72,9 +72,43 @@
   text-align: center;
 }
 
+/*
+ * El sitio de la esfera. Crece con lo que sobra y se encoge hasta un mínimo; en una ventana muy baja, el texto va
+ * primero y la esfera no sale.
+ */
+.hueco {
+  position: relative;
+  flex: 1 0 min(10rem, 24%);
+}
+
+/* Lo que llega al borde se difumina: el texto no corta la esfera en línea recta. */
+.hueco::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: min(2.5rem, 50%);
+  background: linear-gradient(#09090d00, #09090d);
+  content: "";
+  pointer-events: none;
+}
+
+/* En un celular pequeño se encoge más: la primera pregunta se ve entera sin desplazar. */
+@media (max-height: 30rem) {
+  .hueco {
+    flex-basis: min(10rem, 16%);
+  }
+}
+
+@media (max-height: 26rem) {
+  .hueco {
+    flex-basis: 0;
+  }
+}
+
+/* Lleva el fondo de la pantalla: nada del texto queda sobre los puntos. */
 .desplazable {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
+  background: #09090d;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -83,17 +117,15 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   gap: 0.5rem;
   max-width: 30rem;
-  min-height: 100%;
   margin: 0 auto;
   padding: 0.5rem max(1.25rem, env(safe-area-inset-right))
     max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
   overflow-wrap: anywhere;
 }
 
-/* El título y el panel tapan la esfera donde se crucen. Las medidas en píxeles son las de la franja del botón. */
+/* El título tapa la esfera donde se crucen. Las medidas en píxeles son las de la franja del botón. */
 .titulo {
   display: flex;
   align-items: center;
@@ -111,9 +143,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  border-radius: 1rem;
   background: #09090d;
-  box-shadow: 0 0 1rem 0.5rem #09090d;
 }
 
 /* Fuera de la vista: lo mismo está escrito debajo. */
@@ -411,8 +441,12 @@
   outline-offset: 3px;
 }
 
-/* Colores forzados: los puntos estorban, y un borde transparente pasa a verse. */
+/* Colores forzados: los puntos estorban, y un borde transparente pasa a verse. Sin esfera, su sitio es del texto. */
 @media (forced-colors: active) {
+  .hueco {
+    flex-basis: 0;
+  }
+
   .pantalla canvas {
     display: none;
   }
