@@ -494,6 +494,7 @@ const DISPARADORES: string[] = [
   "x_autorizacion | x_autorizacion_corte_aviso | O | CREATE TRIGGER x_autorizacion_corte_aviso AFTER UPDATE ON public.x_autorizacion FOR EACH ROW WHEN (((old.estado = 'vigente'::text) AND (new.estado = ANY (ARRAY['por_retirar'::text, 'cerrada'::text])) AND (new.motivo IS DISTINCT FROM 'baja'::text))) EXECUTE FUNCTION vs010_aviso_corte()",
   "x_autorizacion | x_autorizacion_paso | O | CREATE TRIGGER x_autorizacion_paso BEFORE INSERT OR UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_autorizacion_paso()",
   "x_autorizacion | x_autorizacion_retiro | O | CREATE TRIGGER x_autorizacion_retiro BEFORE UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_autorizacion_retiro()",
+  "x_autorizacion | x_autorizacion_sella | O | CREATE TRIGGER x_autorizacion_sella BEFORE UPDATE ON public.x_autorizacion FOR EACH ROW WHEN ((new.confirmada_en IS DISTINCT FROM old.confirmada_en)) EXECUTE FUNCTION vs010_x_confirmada_sella()",
   "x_cuenta | x_cuenta_fija | O | CREATE TRIGGER x_cuenta_fija BEFORE UPDATE ON public.x_cuenta FOR EACH ROW EXECUTE FUNCTION vs010_x_cuenta_fija()",
 ];
 
@@ -522,14 +523,20 @@ const HUELLAS: string[] = [
   "vs010_aviso_destinos | 5ef-fa7-8cb-6d7-d5e-274-419-bdb-985-ccb-a5",
   "vs010_aviso_emitir | 0f4-c2d-eb0-4d6-55e-d64-a18-c78-232-9df-88",
   "vs010_aviso_encender | 82b-d88-4ab-148-000-a0d-20b-fb5-688-be8-97",
+  "vs010_aviso_envio_aplicar | cc5-6de-1d9-9f2-6be-a2f-4bf-c12-d5f-b4d-c8",
+  "vs010_aviso_envio_caducado | 090-916-c19-fbd-15e-80b-4a0-964-63c-56a-f1",
   "vs010_aviso_envio_cerrar | 2dd-20a-940-465-1ca-6a1-28e-57a-aab-362-70",
+  "vs010_aviso_envio_cupo | 390-d15-181-e95-596-201-5bf-b70-be9-f26-63",
   "vs010_aviso_envio_no_abre | 586-ef7-1ca-caa-ee0-f71-3ab-9fc-e79-968-74",
+  "vs010_aviso_envio_reinicia | 8fe-79c-8f6-2e0-530-e0a-c0b-663-89b-7db-79",
   "vs010_aviso_envio_revisar | cf0-492-a97-d49-12c-aa2-af0-1f1-19d-a90-b5",
   "vs010_aviso_envio_sin_llave | 0dc-627-8ee-e0a-af0-dae-eeb-931-744-051-23",
+  "vs010_aviso_envio_sin_persona | 374-769-c41-a86-9a4-e19-c52-223-7df-e08-fd",
   "vs010_aviso_envio_tomar | 9e0-8f1-b3c-041-343-413-0c4-116-26e-12c-08",
+  "vs010_aviso_espera_falla | a70-44f-add-350-8e8-4d1-b65-0b4-3c1-880-a6",
   "vs010_aviso_evaluar | 4c4-084-57a-a2d-da7-e6b-62b-393-008-160-d9",
   "vs010_aviso_horario_audita | 5b2-ef9-986-9c9-658-1d0-9b6-5da-260-4e0-70",
-  "vs010_aviso_intento_tope | 8c8-4ab-4b0-2d5-543-747-f52-38d-2bd-d21-c8",
+  "vs010_aviso_intento_tope | 572-bb0-6a5-310-8b8-bdc-98b-2d6-feb-b4a-4c",
   "vs010_aviso_pico_anotar | 2b6-61c-fcd-d8e-0dc-c3f-fdb-8cc-286-ead-9d",
   "vs010_aviso_por_atender | 544-25b-28b-3b1-06f-6ec-d4e-146-830-ff1-76",
   "vs010_aviso_purgar | 13f-fc5-29a-3e1-8bf-52a-e69-26a-994-45b-17",
@@ -578,6 +585,7 @@ const HUELLAS: string[] = [
   "vs010_x_autorizacion_paso | 151-e8c-b50-212-be7-b49-71f-e11-3bb-4e3-70",
   "vs010_x_autorizacion_retiro | a1b-347-beb-48f-969-c61-a08-f63-86c-e7a-b1",
   "vs010_x_baja | 28c-913-f3f-133-cde-b19-627-ba0-1c8-6a5-48",
+  "vs010_x_confirmada_sella | c3f-712-c97-aaa-3be-474-a27-37c-ce9-7fc-3c",
   "vs010_x_cuenta_fija | ac9-2b3-1ad-4de-672-972-998-f2c-de9-f85-9a",
 ];
 

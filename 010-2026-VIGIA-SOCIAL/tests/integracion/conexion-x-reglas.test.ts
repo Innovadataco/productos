@@ -134,6 +134,21 @@ describe("cada regla del disparador", () => {
     expect(await rechazo("vs010_app", CONFIRMAR)).toMatch(/no es la cuenta fija/);
   });
 
+  // Con una hora futura, una web comprometida callaría para siempre los avisos de corte.
+  test.each(["'9999-01-01'", "'infinity'", "now() - interval '1 year'"])(
+    "la hora de confirmar la pone la base, aunque la web escriba %s", async (hora) => {
+      await hasta(e, "por_confirmar");
+      const preparar = ["GRANT SELECT, UPDATE ON x_autorizacion, x_cuenta TO vs010_app",
+        `INSERT INTO x_cuenta (cliente_id, cuenta_x_id) VALUES ('${A.id}', '${CUENTA.id}')`];
+      const [fila] = await sinDejarRastro(roles.arranque, preparar, async (tx: Prisma.TransactionClient) => {
+        await pasarARol(tx, "vs010_app", { cliente: A.id, usuario: PRIMERA });
+        return tx.$queryRawUnsafe<Array<{ de_ahora: boolean }>>(`UPDATE x_autorizacion
+          SET estado = 'vigente', vence_en = NULL, confirmada_en = ${hora}
+          RETURNING confirmada_en BETWEEN now() AND clock_timestamp() AS de_ahora`);
+      });
+      expect(fila).toEqual({ de_ahora: true });
+    });
+
   test("la cuenta por confirmar no cambia", async () => {
     await hasta(e, "por_confirmar");
     const sql = "UPDATE x_autorizacion SET cuenta_x_id = '5'";

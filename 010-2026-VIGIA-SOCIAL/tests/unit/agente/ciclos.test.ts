@@ -42,6 +42,13 @@ describe("crearCiclos", () => {
     });
   });
 
+  test("con el canal simulado, los dos que envían dicen que no se avisa a nadie", () => {
+    const dicen = ({ lineas }: ReturnType<typeof montar>) =>
+      lineas.filter((l) => l.msg === "canal simulado: no se avisa a nadie").map((l) => [l.nivel, l.ciclo]);
+    expect(dicen(montar(COMPLETO))).toEqual([["warn", "enviar"], ["warn", "confirmar"]]);
+    expect(dicen(montar(sin("VIGIA_AVISO_CANAL")))).toEqual([]);
+  });
+
   test("sin nada configurado se borra y se encola igual, y dice qué falta en cada uno", () => {
     const { nombres, apagados } = montar({}, null);
     expect(nombres).toEqual(["borrar", "avisar"]);

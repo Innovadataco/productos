@@ -96,6 +96,27 @@ CREATE POLICY aviso_mensaje_migrador_cambio ON aviso_mensaje FOR UPDATE TO vs010
 CREATE POLICY aviso_mensaje_migrador_borra ON aviso_mensaje FOR DELETE TO vs010_migrador USING (true);
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- Un corte no se avisa si después se confirmó otra conexión. Esa hora la escribía la web: con una futura, una web
+-- comprometida callaba para siempre los cortes del cliente. Desde aquí la pone la base, y lo ya guardado se recorta.
+ALTER TABLE x_autorizacion DISABLE TRIGGER USER;
+UPDATE x_autorizacion SET confirmada_en = clock_timestamp() WHERE confirmada_en > clock_timestamp();
+ALTER TABLE x_autorizacion ENABLE TRIGGER USER;
+CREATE FUNCTION vs010_x_confirmada_sella() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  NEW.confirmada_en := pg_catalog.clock_timestamp();
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_x_confirmada_sella() FROM PUBLIC;
+-- Por el nombre va después de x_autorizacion_paso, que decide si se puede anotar.
+CREATE TRIGGER x_autorizacion_sella BEFORE UPDATE ON x_autorizacion
+  FOR EACH ROW WHEN (NEW.confirmada_en IS DISTINCT FROM OLD.confirmada_en)
+  EXECUTE FUNCTION vs010_x_confirmada_sella();
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- Internas: ningún rol de servicio las ejecuta. Corren dentro de las de abajo, como el migrador.
 
 -- La espera tras una falla segura.
@@ -122,7 +143,9 @@ CREATE FUNCTION vs010_aviso_envio_caducado(p_aviso uuid, p_encendido timestamptz
       WHEN EXISTS (SELECT 1 FROM public.aviso_cola AS o WHERE o.cliente_id = c.cliente_id AND o.tipo = 'corte'
           AND (o.en, o.id) > (c.en, c.id))
         OR EXISTS (SELECT 1 FROM public.x_autorizacion AS x WHERE x.cliente_id = c.cliente_id
-          AND (x.estado = 'vigente' OR coalesce(x.confirmada_en > c.en, false))) THEN 'ya_no_seguia'
+          AND (x.estado = 'vigente'
+            OR coalesce(x.confirmada_en > c.en AND x.confirmada_en <= pg_catalog.clock_timestamp(), false)))
+        THEN 'ya_no_seguia'
     END
     FROM public.aviso_cola AS c WHERE c.id = p_aviso
   $$;
@@ -175,12 +198,13 @@ DECLARE
   v_ahora constant timestamptz := pg_catalog.clock_timestamp();
   v_e public.aviso_envio%ROWTYPE;
   v_tipo text;
+  v_terminado timestamptz;
   v_estado text := 'pendiente';
   v_motivo text;
   v_proximo timestamptz;
 BEGIN
   SELECT * INTO v_e FROM public.aviso_envio AS e WHERE e.id = p_envio;
-  SELECT c.tipo INTO v_tipo FROM public.aviso_cola AS c WHERE c.id = v_e.aviso_id;
+  SELECT c.tipo, c.terminado_en INTO v_tipo, v_terminado FROM public.aviso_cola AS c WHERE c.id = v_e.aviso_id;
   IF p_resultado = 'enviado' THEN
     v_estado := 'enviado';
   ELSIF p_resultado = 'fallo' AND coalesce(p_definitivo, false) THEN
@@ -200,6 +224,11 @@ BEGIN
       v_proximo := v_ahora + CASE WHEN v_tipo = 'alerta' THEN interval '2 minutes' ELSE interval '10 minutes' END;
     END IF;
   END IF;
+  -- Terminó mientras salía: no habrá otro intento.
+  IF v_estado = 'pendiente' AND v_terminado IS NOT NULL THEN
+    v_motivo := 'ya_no_seguia';
+    v_proximo := NULL;
+  END IF;
   UPDATE public.aviso_mensaje AS m SET resultado = p_resultado WHERE m.envio_id = p_envio AND m.intento = p_intento;
   UPDATE public.aviso_envio AS e SET estado = v_estado, motivo = v_motivo, fallas = v_e.fallas,
     inciertos = v_e.inciertos, proximo_en = v_proximo, cambiado_en = v_ahora
@@ -209,19 +238,26 @@ $$;
 REVOKE ALL ON FUNCTION vs010_aviso_envio_aplicar(uuid, integer, text, boolean) FROM PUBLIC;
 
 -- Los topes y lo callado. Se mira sin candado y otra vez con él: en una sentencia nueva, que ve lo ya confirmado.
+-- Una sola excepción a los topes: el envío que dijo «Hoy ya no…» y no se sabe si llegó se repite una vez, ese mismo día
+-- del cliente. Sin ella, a quien quedó callado no se le diría nunca.
 CREATE FUNCTION vs010_aviso_envio_cupo(p_cliente uuid, p_usuario uuid, p_envio uuid, p_tipo text, p_dia date,
     p_ahora timestamptz, p_tope integer, p_total integer, p_reserva integer,
     OUT cabe boolean, OUT del_cliente bigint, OUT de_todos bigint)
   LANGUAGE plpgsql VOLATILE
   SET search_path = pg_catalog, pg_temp
   AS $$
+DECLARE
+  v_repite boolean;
 BEGIN
   SELECT count(*) INTO del_cliente FROM public.aviso_mensaje AS m
   WHERE m.cliente_id = p_cliente AND m.tipo = p_tipo AND m.dia = p_dia AND m.resultado IS DISTINCT FROM 'fallo';
   SELECT count(*) INTO de_todos FROM public.aviso_mensaje AS m
   WHERE m.tipo = p_tipo AND m.en > p_ahora - interval '24 hours' AND m.resultado IS DISTINCT FROM 'fallo';
+  -- Dicha una vez, sin saberse: con la segunda ya no cumple. La que falló sin salir no se dijo.
+  SELECT count(*) = 1 AND bool_and(m.resultado = 'incierto') INTO v_repite FROM public.aviso_mensaje AS m
+  WHERE m.envio_id = p_envio AND m.callado_hasta > p_ahora AND m.resultado IS DISTINCT FROM 'fallo';
   -- A quien se le dijo «Hoy ya no…», nada más de ese cliente; solo la repetición de ese mismo envío.
-  cabe := del_cliente < p_tope AND (de_todos < p_total OR del_cliente < p_reserva)
+  cabe := (coalesce(v_repite, false) OR (del_cliente < p_tope AND (de_todos < p_total OR del_cliente < p_reserva)))
     AND NOT EXISTS (SELECT 1 FROM public.aviso_mensaje AS m
       WHERE m.cliente_id = p_cliente AND m.usuario_id = p_usuario AND m.callado_hasta > p_ahora
         AND m.resultado IS DISTINCT FROM 'fallo' AND m.envio_id <> p_envio);
@@ -742,6 +778,10 @@ CREATE OR REPLACE FUNCTION vs010_aviso_intento_tope() RETURNS trigger
   AS $$
 BEGIN
   IF TG_WHEN = 'BEFORE' THEN
+    -- En otro nivel la foto es la del inicio: no vería los que otros confirmaron después.
+    IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'vs010: un código solo se escribe en READ COMMITTED' USING ERRCODE = 'feature_not_supported';
+    END IF;
     -- Solo la de la sesión: la política aún no ha corrido, y nadie debe tomar la de otro.
     PERFORM 1 FROM public.usuario AS u
     WHERE u.id = NEW.usuario_id AND u.id = public.vs010_usuario_actual() FOR NO KEY UPDATE;

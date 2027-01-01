@@ -168,26 +168,77 @@ describe("«Hoy ya no le enviaré más mensajes»", () => {
     expect(await tomar(roles, DOBLE_EN_A, await corte(roles))).toMatchObject(esperado);
   });
 
-  test("la repetición de un incierto sale y repite la misma frase, aunque ya esté en dos clientes", async () => {
+  // La única excepción a los topes: sin ella, con una sola persona la frase cae siempre en el último cupo y no se repetiría.
+  test.each([
+    ["el del cliente", { alerta: 1 }],
+    ["el de todos y la reserva", { totalAlerta: 1, reserva: 0 }],
+    ["los dos", { alerta: 1, totalAlerta: 1, reserva: 1 }],
+  ])("su repetición sale con %s gastado, con la misma frase, una sola vez y cuenta", async (_caso, topes) => {
     await destinosPara(roles, DOBLE_EN_A);
     const aviso = await alerta(roles);
-    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 2, totalAlerta: 1, reserva: 0 }))
-      .toMatchObject({ dice_tope: "unica" });
-    await destinosPara(roles, DOBLE_EN_B);
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", topes)).toMatchObject({ dice_tope: "unica" });
+    await destinosPara(roles, DOBLE_EN_B, OTRA_EN_A);
     await pasar(roles, "2 minutes");
-    const repetido = await tomar(roles, DOBLE_EN_A, aviso);
-    expect(repetido).toMatchObject({ sale: true, intento: 2, dice_tope: "unica" });
-    expect(await cerrar(roles, A.id, repetido, "enviado")).toBe(true);
-    expect(await contar(roles.arranque, "aviso_mensaje", "frase = 'unica'")).toBe(2);
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", topes)).toMatchObject({ intento: 2, dice_tope: "unica" });
+    await pasar(roles, "1 hour");
+    expect(await tomar(roles, DOBLE_EN_A, aviso, topes)).toMatchObject({ sale: false, motivo: null });
+    // Queda uno por encima del tope, y nadie más pasa por eso: ni otra persona ni otro aviso.
+    expect(await contar(roles.arranque, "aviso_mensaje", "resultado = 'incierto'")).toBe(2);
+    expect(await tomar(roles, OTRA_EN_A, aviso, topes)).toMatchObject(TOPE);
+    expect(await tomar(roles, DOBLE_EN_A, await alerta(roles), topes)).toMatchObject(TOPE);
   });
 
-  test("repetido ya en otro día del cliente, no lo vuelve a decir ni calla ese día", async () => {
+  test("si la repetición falla sin salir, se vuelve a intentar: todavía no se ha repetido", async () => {
     await destinosPara(roles, DOBLE_EN_A);
     const aviso = await alerta(roles);
-    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 2, totalAlerta: 1, reserva: 0 });
-    await otroDia();
+    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 1 });
     await pasar(roles, "2 minutes");
-    expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: true, intento: 2, dice_tope: null });
-    expect(await tomar(roles, DOBLE_EN_A, await corte(roles))).toMatchObject({ sale: true });
+    await enviar(roles, DOBLE_EN_A, aviso, "fallo", { alerta: 1 });
+    await pasar(roles, "1 minute");
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "enviado", { alerta: 1 })).toMatchObject({ intento: 3, dice_tope: "unica" });
+  });
+
+  test("la repetición de un incierto que no la dijo respeta el tope", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    const aviso = await alerta(roles);
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto")).toMatchObject({ dice_tope: null });
+    await pasar(roles, "2 minutes");
+    expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject(TOPE);
+  });
+
+  test("con el pico ya cerrado no se repite", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    const aviso = await alerta(roles);
+    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 1 });
+    await pasar(roles, "2 minutes");
+    await forzar(roles.arranque, "UPDATE aviso_pico SET cerrado_en = clock_timestamp()");
+    expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject({ sale: false, motivo: "ya_no_seguia" });
+  });
+
+  describe("en otro día del cliente se arma de nuevo, sin excepción", () => {
+    let aviso: string;
+    beforeEach(async () => {
+      await destinosPara(roles, DOBLE_EN_A);
+      aviso = await alerta(roles);
+      await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 2, totalAlerta: 1, reserva: 0 });
+      await otroDia();
+      await pasar(roles, "2 minutes");
+    });
+
+    test("con cupo sale sin la frase y no calla ese día", async () => {
+      expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: true, intento: 2, dice_tope: null });
+      expect(await tomar(roles, DOBLE_EN_A, await corte(roles))).toMatchObject({ sale: true });
+    });
+
+    test("si gasta el último cupo del día nuevo, lleva la frase de ese día", async () => {
+      await destinosPara(roles, DOBLE_EN_B);
+      expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject({ sale: true, dice_tope: "de_este_cliente" });
+    });
+
+    test("sin cupo en el día nuevo, no sale", async () => {
+      await destinosPara(roles, OTRA_EN_A);
+      await enviar(roles, OTRA_EN_A, aviso, "enviado", { alerta: 1 });
+      expect(await tomar(roles, DOBLE_EN_A, aviso, { alerta: 1 })).toMatchObject(TOPE);
+    });
   });
 });

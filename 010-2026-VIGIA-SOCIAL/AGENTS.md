@@ -600,16 +600,17 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola.
 - **Baja rechazada:** `cortar()` confirma `por_retirar` con motivo `baja` antes de terminar. Si la baja no se completa, el cliente sigue activo, sin lectura y sin aviso de corte. El «dejó de leer» del PR 7 tiene que cubrir este caso.
 
 ## Avisos: enviar
-Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un canal simulado, que no envía a nadie** y solo vale con `VIGIA_ENTORNO=desarrollo`. El código está en `src/agente/aviso-envio/`.
+Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un canal simulado, que no envía a nadie**, lo dice al arrancar y solo vale con `VIGIA_ENTORNO=desarrollo`. El código está en `src/agente/aviso-envio/`.
 
 - **Tres tiempos por mensaje:** la base decide y anota «enviando» (una transacción); el canal, fuera de toda transacción y con 10 s puestos por el ciclo; y el resultado (otra). Una respuesta tardía no pisa un intento posterior.
 - **Qué sale:** una alerta con su pico abierto y confirmado por «avisar» hace menos de 3 minutos; un corte si es el último y el cliente sigue desconectado. Se decide justo antes de cada envío.
+- **La hora en que se confirma una conexión la pone la base** (`x_autorizacion_sella`), no la web: con una futura callaría los cortes para siempre. Las futuras que ya existieran se recortan al migrar.
 - **Estreno:** `aviso_encendido` guarda la primera vez que se envió por cada canal. Los cortes anteriores no salen; un pico abierto antes espera a que «avisar» lo confirme.
 - **Falla segura:** se repite a 1, 5 y 15 minutos y luego cada 30, mientras siga siendo cierto. Un número inválido, una sola vez; si la persona confirma otro número, empieza de cero.
 - **No se sabe** (plazo vencido, error del canal o agente muerto a mitad): se repite una vez, la alerta a los 2 minutos y el corte a los 10. Al segundo, se detiene.
 - **Un código** se envía una vez y no se guarda. Si no sale, la persona pide otro.
-- **Topes, en mensajes:** por cliente y día de su zona, 60 de alerta y 10 de corte; entre todos, en 24 horas, 300 y 100. Las primeras 5 alertas de cada cliente salen aunque el total se haya gastado. Cuenta todo menos la falla segura. Si no alcanza, sale primero a quien menos ha recibido.
-- **«Hoy ya no le enviaré más mensajes»** va en el mensaje tras el cual no cabe otra ronda del cliente. Desde ahí no se le envía a esa persona nada más **de ese cliente** hasta el día siguiente, tampoco un corte. Lo de otros clientes sigue, y por eso a quien recibe de dos o más se le dice «de este cliente».
+- **Topes, en mensajes:** por cliente y día de su zona, 60 de alerta y 10 de corte; entre todos, en 24 horas, 300 y 100. Las primeras 5 alertas de cada cliente salen aunque el total se haya gastado. Cuenta todo menos la falla segura. 60 y 300 son máximos con una sola excepción, la de «hoy ya no». Si no alcanza, sale primero a quien menos ha recibido.
+- **«Hoy ya no le enviaré más mensajes»** va en el mensaje tras el cual no cabe otra ronda del cliente. Desde ahí no se le envía a esa persona nada más **de ese cliente** hasta el día siguiente, tampoco un corte. Lo de otros clientes sigue, y por eso a quien recibe de dos o más se le dice «de este cliente». Si no se sabe si ese mensaje llegó, **se repite una vez aunque pase el tope**, ese mismo día del cliente, y cuenta: como mucho uno de más por persona y día. En otro día se arma de nuevo, con el cupo y la frase de ese día.
 - **Lo que no sale deja su razón** en `aviso_envio`, de una lista cerrada, y en el registro, una vez por hora por cliente y motivo. Nunca el número, el texto, el código ni lo que responda el canal; del error de un canal, solo su clase.
 - **Se borra** antes que su aviso, a los 30 días, y con la baja del cliente o de la persona, o la baja no se confirma. Lo que una baja simultánea deje lo borra la purga al minuto.
 - **Candados:** cliente y pico se toman sin esperar; el número se lee sin bloquear, para que nadie pueda retenerlo. Solo se espera el de los topes, que se pide de último y solo si el mensaje cabe.
@@ -618,9 +619,10 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 
 **Límites:**
 - Un «no se sabe» repetido puede llegar dos veces.
-- Si el mensaje que dijo «hoy ya no» gastó el último cupo y quedó en «no se sabe», no se repite ese día: el tope manda.
+- Si el pico se cierra antes de repetir el «hoy ya no» que no se sabe si llegó, no se repite: esa persona puede quedar callada ese día sin saberlo.
+- A quien apaga o cambia de número después de un «hoy ya no» le llega igual el mensaje de despedida al número anterior.
 - A quien se le dijo «hoy ya no», sin nombrar el cliente, y ese mismo día confirma los avisos de otro, le llegan los del otro.
-- El máximo real de alertas en 24 horas es el total más la reserva de cada cliente.
+- El máximo real de alertas en 24 horas es el total, más la reserva de cada cliente, más esas repeticiones.
 - Una tormenta en varios clientes puede gastar el total de todos: los demás conservan sus 5.
 - Sin `VIGIA_AVISO_CANAL`, tampoco se evalúan los códigos escritos.
 - Entre anotar «enviando» y la entrega pasan segundos: si ahí se apaga, hay una baja o se cierra el pico, ese mensaje ya salió.
@@ -628,7 +630,9 @@ Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un 
 - Una alerta que termina antes de que se abra el horario de una persona no le llega; queda la razón.
 - Cerca de la medianoche un cliente puede recibir lo de dos días seguidos.
 - Quien cambia de número no recibe en el nuevo lo que ya salió al anterior.
-- Dar de baja a un cliente borra lo que había gastado del total de todos.
+- Dar de baja a un cliente o a una persona borra lo que había gastado de los topes, el del cliente incluido: ese cupo se vuelve a abrir.
+- Las llaves de un cliente quedan en memoria mientras dura su pasada, también mientras responde el canal; no se guardan entre pasadas.
+- El canal simulado gasta los mismos topes y deja filas en «enviado». El PR del canal real tiene que separarlos por canal y atrapar lo que ese canal lance al cortarlo por plazo.
 
 ## Despliegue
 Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.

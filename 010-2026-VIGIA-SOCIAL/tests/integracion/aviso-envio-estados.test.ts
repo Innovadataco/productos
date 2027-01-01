@@ -108,6 +108,18 @@ describe("abandonado y tardío", () => {
     expect(await cerrar(roles, A.id, nuevo, "fallo")).toBe(false);
   });
 
+  test.each(["fallo", "incierto"] as const)("si el pico se cerró en vuelo y vuelve %s, no promete otro intento",
+    async (resultado) => {
+      const aviso = await alerta(roles);
+      const t = await tomar(roles, DOBLE_EN_A, aviso);
+      await forzar(roles.arranque, "UPDATE aviso_pico SET cerrado_en = clock_timestamp()");
+      await revisar(roles);
+      expect(await contar(roles.arranque, "aviso_cola", "terminado_en IS NOT NULL")).toBe(1);
+      expect(await cerrar(roles, A.id, t, resultado)).toBe(true);
+      expect(await deDoble(aviso)).toMatchObject({ estado: "pendiente", motivo: "ya_no_seguia", en_min: null });
+      expect(await contar(roles.arranque, "aviso_mensaje", `resultado = '${resultado}'`)).toBe(1);
+    });
+
   test("otro cliente no cierra el envío, y un resultado que no existe da error", async () => {
     const aviso = await alerta(roles);
     const t = await tomar(roles, DOBLE_EN_A, aviso);

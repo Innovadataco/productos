@@ -190,7 +190,8 @@ function idaYVuelta(fabrica: FabricaAlmacenDeConexion) {
     } as const;
     expect(await m().fila()).toEqual({
       ...comun, clienteId: m().a.id, iniciadaPor: m().a.usuarios[0], creadaEn: INICIO, tokenVersion: 1,
-      venceEn: null, confirmadaEn: INICIO, turnoId: null, turnoVenceEn: null, renovacionEnvios: 0,
+      // En la base la pone ella; en memoria, el reloj de la prueba.
+      venceEn: null, confirmadaEn: expect.any(Date), turnoId: null, turnoVenceEn: null, renovacionEnvios: 0,
       proximoEn: null, retiroPedidoEn: null, permisoSobrante: false, revisarEnX: false,
       accesoEmitidoEn: INICIO, renovacionRechazos: 0, turnoAplicado: null, retirosEnviados: 0, constancia: SIN_CONSTANCIA,
     });

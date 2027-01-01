@@ -18,6 +18,16 @@ const alta = (solicitud: string, n: number) =>
   `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella)
     VALUES ('${uuid(n)}', '${A.id}', '${DOBLE}', '${solicitud}', ${HUELLA("c")})`;
 
+test.each(["RepeatableRead", "Serializable"] as const)("en %s no se escribe: no vería los anteriores", async (nivel) => {
+  const solicitud = await pedir(roles, DOBLE_EN_A, 12);
+  await expect(roles.app.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.cliente_id', ${A.id}::text, true),
+      set_config('app.usuario_id', ${DOBLE}::text, true)`;
+    await tx.$executeRawUnsafe(alta(solicitud, 10));
+  }, { isolationLevel: nivel })).rejects.toThrow(/READ COMMITTED/);
+  expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
+});
+
 test("la segunda alta espera a la primera y se rechaza", async () => {
   const vieja = await pedir(roles, DOBLE_EN_A, 12);
   const nueva = await pedir(roles, DOBLE_EN_A, null);

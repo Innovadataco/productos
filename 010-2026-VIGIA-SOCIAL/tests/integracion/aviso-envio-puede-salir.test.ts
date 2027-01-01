@@ -107,10 +107,13 @@ describe("corte", () => {
     expect(await terminado(nuevo)).toBe(0);
   });
 
-  test.each(["vigente", "cerrada"] as const)("con una conexión %s confirmada después no sale", async (estado) => {
+  test.each([
+    ["vigente, aunque se confirmara antes", "vigente", "- interval '1 day'"],
+    ["cerrada y confirmada después", "cerrada", ""],
+  ] as const)("con una conexión %s no sale", async (_caso, estado, cuando) => {
     const aviso = await corte(roles);
     await conexion(estado);
-    await forzar(roles.arranque, "UPDATE x_autorizacion SET confirmada_en = now()");
+    await forzar(roles.arranque, `UPDATE x_autorizacion SET confirmada_en = now() ${cuando}`);
     expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: false, motivo: "ya_no_seguia" });
     await revisar(roles);
     expect(await terminado(aviso)).toBe(1);
@@ -120,6 +123,14 @@ describe("corte", () => {
     const aviso = await corte(roles);
     await conexion("cerrada");
     await forzar(roles.arranque, "UPDATE x_autorizacion SET confirmada_en = now() - interval '1 day'");
+    expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: true });
+  });
+
+  test("una hora de confirmación futura ya guardada no lo calla", async () => {
+    const aviso = await corte(roles);
+    await conexion("cerrada");
+    await forzar(roles.arranque, "UPDATE x_autorizacion SET confirmada_en = '9999-01-01'");
+    expect(await revisar(roles)).toEqual([{ aviso, tipo: "corte", usuario: DOBLE }]);
     expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: true });
   });
 });
