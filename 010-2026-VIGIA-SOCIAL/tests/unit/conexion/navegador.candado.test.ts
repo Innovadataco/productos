@@ -8,7 +8,8 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { destino, importaciones, literal } from "../ia/apoyo/arbol";
+import { arbolDe, destino, importaciones, literal } from "../ia/apoyo/arbol";
+import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 const PERMITIDO = /^src\/(pantallas\/|conexion\/|acceso\/contrato$)/;
@@ -23,8 +24,7 @@ type Fuentes = ReadonlyMap<string, string>;
 
 function esRaizDeNavegador(ruta: string, texto: string): boolean {
   if (/^src\/instrumentation-client\.tsx?$/.test(ruta)) return true;
-  const archivo = ts.createSourceFile(ruta, texto, ts.ScriptTarget.Latest, true);
-  return archivo.statements.some((s) => ts.isExpressionStatement(s) && literal(s.expression) === "use client");
+  return arbolDe(ruta, texto).statements.some((s) => ts.isExpressionStatement(s) && literal(s.expression) === "use client");
 }
 
 const permitido = (desde: string, hacia: string) =>
@@ -84,7 +84,7 @@ describe("lo que llega al navegador", () => {
   test("el código real no trae nada del servidor", () => {
     expect([...fuentes].filter(([r, t]) => esRaizDeNavegador(r, t)).length).toBeGreaterThan(5);
     expect(delNavegador(fuentes)).toEqual([]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 
   test.each([
     ["la base", de("@/db/prisma"), "src/db/prisma"],

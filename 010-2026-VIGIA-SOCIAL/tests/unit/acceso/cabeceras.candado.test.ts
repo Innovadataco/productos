@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { problemasDeCabeceras, type Archivo } from "../../apoyo/cabeceras";
+import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -92,5 +93,5 @@ describe("el src/ real", () => {
 
   test("no tiene nada de lo prohibido", () => {
     expect(problemasDeCabeceras(archivos)).toEqual([]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 });

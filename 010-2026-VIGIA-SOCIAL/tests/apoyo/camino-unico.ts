@@ -153,10 +153,15 @@ function problemasDeArchivo({ ruta, contenido }: Archivo): Problema[] {
   }));
 }
 
-function todosLosNodos(nodo: ts.Node): ts.Node[] {
-  const hijos: ts.Node[] = [];
-  nodo.forEachChild((hijo) => void hijos.push(hijo));
-  return [nodo, ...hijos.flatMap(todosLosNodos)];
+/** Una sola lista para todo el árbol: juntar una por nivel copiaba cada nodo tantas veces como su profundidad. */
+function todosLosNodos(raiz: ts.Node): ts.Node[] {
+  const todos: ts.Node[] = [];
+  const visitar = (nodo: ts.Node): void => {
+    todos.push(nodo);
+    nodo.forEachChild(visitar);
+  };
+  visitar(raiz);
+  return todos;
 }
 
 function textoFijo(nodo: ts.Node | undefined): string | null {

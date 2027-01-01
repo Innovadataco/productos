@@ -22,6 +22,7 @@ import {
   problemasDeCaminoUnico,
   type Archivo,
 } from "../../apoyo/camino-unico";
+import { PLAZO_DE_TODO_SRC_MS } from "../../apoyo/plazo";
 
 const RAIZ = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -411,9 +412,9 @@ describe("el src/ real", () => {
     // El mismo contenido en una ruta sin permiso debe dar problemas: prueba que el árbol real se analiza.
     expect(revisar("src/app/copia.ts", envoltura!.contenido).length).toBeGreaterThan(0);
     expect(() => problemasDeCaminoUnico(archivos)).not.toThrow();
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 
   test("cumple el camino único", () => {
     expect(problemasDeCaminoUnico(archivos)).toEqual([]);
-  });
+  }, PLAZO_DE_TODO_SRC_MS);
 });
