@@ -369,7 +369,16 @@ ALTER TABLE auditoria_cuenta ADD CONSTRAINT auditoria_cuenta_accion_valida
   CHECK (accion IN ('SESION_ABIERTA', 'SESION_CERRADA', 'SESIONES_CERRADAS_POR_BAJA', 'ALTA_ADMIN', 'ENLACE_CREADO',
                     'LLAVE_REGISTRADA', 'LLAVES_REVOCADAS', 'USUARIO_BAJA', 'SESIONES_CERRADAS_POR_REVOCACION',
                     'SESIONES_CERRADAS_POR_ADMIN', 'ENLACE_CERRADO_POR_ADMIN', 'PURGA', 'AVISO_CARGADO',
-                    'AVISO_CONFIRMADO', 'AVISOS_APAGADOS'));
+                    'AVISO_CONFIRMADO', 'AVISOS_APAGADOS', 'AVISOS_ENCENDIDOS', 'AVISO_NUMERO_CAMBIADO'));
+
+-- La del cliente: las de 0048 y dos de avisos. Una sola para confirmar: distinguir ahí encender de cambiar delataría
+-- que la persona apagó desde otro cliente. Las escribe la base; las políticas de la web y del agente no las admiten.
+ALTER TABLE auditoria DROP CONSTRAINT auditoria_accion_valida;
+ALTER TABLE auditoria ADD CONSTRAINT auditoria_accion_valida
+  CHECK (accion IN ('ENTRADA_ADMIN', 'ALTA_CLIENTE', 'ALTA_USUARIO', 'ALTA_ADMIN', 'BAJA_CLIENTE',
+                    'CAMBIO_PARAMETRO', 'LECTURA_EJECUTADA', 'X_CONECTADA', 'X_RETIRO_PEDIDO', 'X_CERRADA',
+                    'X_REVISAR_EN_X', 'X_PERMISO_SOBRANTE', 'X_DUENA_MARCADA', 'X_CUENTA_CAMBIADA',
+                    'X_LEIDO_BORRADO', 'AVISOS_APAGADOS', 'AVISO_CONFIRMADO'));
 
 -- Lo que hay que atender del cliente activo. De paso borra lo vencido, de cualquier cliente: hoy no hay otro sitio.
 CREATE FUNCTION vs010_aviso_por_atender()
@@ -487,6 +496,7 @@ DECLARE
   v_ahora timestamptz;
   v_fallos bigint;
   v_del_numero bigint;
+  v_accion text;
   v_n integer := 0;
 BEGIN
   IF v_cliente IS NULL THEN
@@ -526,6 +536,8 @@ BEGIN
       -- Otro número que el vigente: el anterior queda para un último mensaje.
       SELECT * INTO v_vieja FROM public.aviso_destino AS d
       WHERE d.cliente_id = v_cliente AND d.usuario_id = v_i.usuario_id FOR UPDATE;
+      v_accion := CASE WHEN NOT FOUND THEN 'AVISOS_ENCENDIDOS'
+        WHEN v_vieja.numero_huella <> v_s.numero_huella THEN 'AVISO_NUMERO_CAMBIADO' ELSE 'AVISO_CONFIRMADO' END;
       IF FOUND AND v_vieja.numero_huella <> v_s.numero_huella THEN
         INSERT INTO public.aviso_despedida (cliente_id, usuario_id, numero_sobre, llave_version, numero_huella,
           creada_en, vence_en)
@@ -542,7 +554,9 @@ BEGIN
         llave_version = excluded.llave_version, ultimos = excluded.ultimos, numero_huella = excluded.numero_huella,
         aceptacion_id = excluded.aceptacion_id, confirmado_en = excluded.confirmado_en;
       UPDATE public.aviso_solicitud AS s SET estado = 'confirmada', codigo_huella = NULL WHERE s.id = v_s.id;
-      INSERT INTO public.auditoria_cuenta (usuario_id, accion) VALUES (v_i.usuario_id, 'AVISO_CONFIRMADO');
+      INSERT INTO public.auditoria_cuenta (usuario_id, accion) VALUES (v_i.usuario_id, v_accion);
+      INSERT INTO public.auditoria (cliente_id, actor_id, accion)
+      VALUES (v_cliente, v_i.usuario_id, 'AVISO_CONFIRMADO');
     ELSE
       -- Con el número sobre su tope se cuenta como cualquier fallo: así no delata dónde se juntaron los otros.
       UPDATE public.aviso_solicitud AS s SET restantes = s.restantes - 1,
@@ -571,19 +585,26 @@ REVOKE ALL ON FUNCTION vs010_aviso_evaluar() FROM PUBLIC;
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Apagar, los destinos y el último mensaje.
 
--- Vale en todos sus clientes. Devuelve nada: la web no nota en cuántos estaba.
+-- Vale en todos sus clientes. Devuelve nada: la web no nota en cuántos estaba. Queda constancia en el cliente desde el
+-- que se apagó, y solo ahí; por eso exige uno en el que la persona pueda estar.
 CREATE FUNCTION vs010_aviso_apagar() RETURNS void
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
 DECLARE
   v_usuario constant uuid := public.vs010_usuario_actual();
+  v_cliente constant uuid := public.vs010_cliente_actual();
   v_ahora timestamptz;
 BEGIN
   -- Más fuerte que FOR SHARE: espera a una solicitud o a un evaluar en curso de esta persona, y ellos a este.
   PERFORM 1 FROM public.usuario AS u WHERE u.id = v_usuario AND u.estado = 'activo' FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'vs010: no hay una persona activa' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- Después de la persona, como en las demás. Una baja en curso de este cliente se espera y aquí ya se ve.
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = v_cliente AND c.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
   END IF;
   UPDATE public.aviso_solicitud AS s SET estado = 'anulada', numero_sobre = NULL, llave_version = NULL, ultimos = NULL,
     numero_huella = NULL, codigo_huella = NULL
@@ -597,6 +618,7 @@ BEGIN
   SELECT b.cliente_id, b.usuario_id, b.numero_sobre, b.llave_version, b.numero_huella, v_ahora,
     v_ahora + interval '24 hours' FROM borrados AS b;
   INSERT INTO public.auditoria_cuenta (usuario_id, accion) VALUES (v_usuario, 'AVISOS_APAGADOS');
+  INSERT INTO public.auditoria (cliente_id, actor_id, accion) VALUES (v_cliente, v_usuario, 'AVISOS_APAGADOS');
 END
 $$;
 REVOKE ALL ON FUNCTION vs010_aviso_apagar() FROM PUBLIC;

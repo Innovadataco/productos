@@ -95,7 +95,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 ### Auditoría y entrada del administrador de IDC
 - `auditoria` es **de solo inserción**: la app y el agente no tienen `UPDATE`, `DELETE` ni `TRUNCATE`, y dos disparadores por sentencia los rechazan también al dueño y al superusuario. El dueño puede quitar el disparador (y el superusuario apagarlo en su sesión): quitarlo solo por una migración revisada. La prueba de catálogo exige que estén presentes y habilitados.
 - La hora (`en`) y el id los pone la base. Las acciones son una lista cerrada, y cada rol tiene las suyas (políticas de alta): la app, `CAMBIO_PARAMETRO`; el agente, `LECTURA_EJECUTADA`; `ENTRADA_ADMIN`, `ALTA_CLIENTE`, `ALTA_USUARIO`, `ALTA_ADMIN` y `BAJA_CLIENTE` las escriben el migrador y `vs010_sesion_fijar_cliente()`. Una nueva va por migración, con su rol. Todavía ningún código escribe `CAMBIO_PARAMETRO` ni `LECTURA_EJECUTADA`. Desde el agente se escribe con `createMany` (no tiene `SELECT`, así que `create` falla).
-- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`), las de avisos (`AVISO_CARGADO`, `AVISO_CONFIRMADO` y `AVISOS_APAGADOS`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `ENLACE_CERRADO_POR_ADMIN`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `PURGA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
+- `auditoria_cuenta` (de la sesión) también es de solo inserción, con sus dos disparadores. Sus acciones son las de la sesión (`SESION_ABIERTA`, `SESION_CERRADA` y `SESIONES_CERRADAS_POR_BAJA`), las de avisos (`AVISO_CARGADO`, `AVISOS_ENCENDIDOS`, `AVISO_NUMERO_CAMBIADO`, `AVISO_CONFIRMADO` y `AVISOS_APAGADOS`) y las de la cuenta (`ALTA_ADMIN`, `ENLACE_CREADO`, `ENLACE_CERRADO_POR_ADMIN`, `LLAVE_REGISTRADA`, `LLAVES_REVOCADAS`, `USUARIO_BAJA`, `PURGA`, `SESIONES_CERRADAS_POR_REVOCACION` y `SESIONES_CERRADAS_POR_ADMIN`), con `actor_id`, `llave_id` y `enlace_id` cuando aplican; `sesion_id` no tiene llave foránea, para que una purga no toque la auditoría.
 - La app firma solo con el usuario activo (`app.usuario_id`; sin fijarlo no puede escribir) y el agente, sin actor. El usuario lo dice la app: el mismo límite que `app.cliente_id`.
 - **ENTRADA_ADMIN** lo deja `vs010_sesion_fijar_cliente()` **cada vez que un administrador de IDC elige un cliente**, sea o no miembro, en la misma transacción que la rotación de la huella: si se deshace una, se deshace la otra. Ya no hay un camino aparte (`vs010_entrar_cliente()` y `entrarCliente` se retiran).
 
@@ -442,7 +442,8 @@ Migración 0054. Guarda el número de cada persona por cliente y confirma que es
 - **Transacciones:** `emitirCodigos` abre las suyas (atender en una y cada código en otra); la purga no espera a nadie salvo en despedidas y topes.
 - **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora, y 10 códigos en 24 h, señuelos incluidos (queda en «muchos»). Nada de esto toca lo ya confirmado: sigue siendo destino. En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
 - **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
-- **Apagar** vale en todos sus clientes y responde siempre igual.
+- **Apagar** vale en todos sus clientes y responde siempre igual. Exige un cliente activo en el que la persona pueda estar.
+- **Auditoría del cliente:** `AVISOS_APAGADOS` en el cliente desde el que se apagó (tenga o no avisos) y `AVISO_CONFIRMADO` en el de la solicitud, sea encender, cambiar o repetir; actor la persona y sin detalle. En los demás clientes, nada. Encender y cambiar se distinguen solo en `auditoria_cuenta`, que ve IDC.
 - **Horario:** aquí solo se guarda y se entrega. La regla que aplicará la cola: a la hora de inicio se manda lo que siga vigente, alerta o corte, con la hora en que empezó; lo que ya pasó no se manda.
 - **Último mensaje al número anterior:** al cambiarlo o apagar, el número viejo confirmado queda en `aviso_despedida`, 24 h como máximo. No sirve para alertas y la web no la ve. Sale uno por número; `vs010_aviso_despedida_cerrar` lo borra en todos los clientes. La baja lo borra sin mensaje.
 - **Cargar un número:** `npm run aviso:cargar -- --cliente <id> --correo <c> --operador <c>`. El número se pregunta aparte, sin eco (o llega por la entrada estándar); necesita `VIGIA_URL_MIGRADOR` y la clave maestra. Queda por aceptar y **no vence**: espera a la persona hasta que pida otro código, apague o se dé de baja.
@@ -464,7 +465,8 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 
 **Límites:**
 - Una web comprometida puede apagar avisos o desviarlos a un teléfono que controle.
-- Quien conozca un número puede agotar sus topes y dejarlo 24 h sin códigos. No sumar los señuelos no lo cierra.
+- Quien conozca un número puede agotar sus topes y dejarlo 24 h sin códigos; con 15 fallos deja de servir también un código ya enviado. No sumar los señuelos no lo cierra.
+- Quien vea en un cliente que una persona confirmó, que ya no recibe avisos y que nadie los apagó ahí, puede sospechar que lo hizo desde otra parte. No lo prueba: también se apagan por otras causas.
 - Los señuelos cuentan en los 20 códigos por cliente y día: dos personas juntas todavía pueden agotar el cupo de su cliente.
 - El tope de intentos es por solicitud; no hay tope de solicitudes que la web pueda insertar.
 
@@ -510,6 +512,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - **Los correos que se pasan a los comandos quedan en la terminal y en la lista de procesos** del equipo que los corre.
 - **Una conexión cortada sin aviso puede quedarse en el pool:** sus consultas fallan al límite, con 503, hasta que el sistema la dé por muerta o se reinicie el proceso.
 - **Despliegue:** los comandos de cuenta van con la migración 0021: sin ella, la purga falla y el ascenso no revoca las llaves. No se despliega el código sin la 0021. La 0021 revisa toda `auditoria_cuenta` y la bloquea mientras tanto: se aplica con la web detenida.
+- **Despliegue de la 0054:** rehace las listas de acciones de `auditoria` y de `auditoria_cuenta`: revisa las dos tablas enteras y las bloquea mientras tanto. Se aplica con la web y el agente detenidos.
 - **Un envío lento espera en Next, no en la ruta:** al haber proxy, Next recibe el cuerpo entero antes de pasarlo, aunque guarde solo 64 KB. Frenarlo le toca al proxy de la red.
 - **La página de error general de Next se ve sin estilos y su botón no responde:** es estática y no recibe nonce.
 
