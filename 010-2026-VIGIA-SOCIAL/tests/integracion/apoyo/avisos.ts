@@ -4,7 +4,7 @@
  */
 import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { emitirCodigos, evaluarIntentos } from "@/agente/avisos/codigos";
+import { type DepsDeCodigos, emitirCodigos, evaluarIntentos } from "@/agente/avisos/codigos";
 import { cerrarDespedida, despedidasDe } from "@/agente/avisos/despedidas";
 import { destinosDe } from "@/agente/avisos/destinos";
 import { apagarAvisos, escribirCodigo, estadoDeAviso, pedirCodigo } from "@/avisos/web";
@@ -143,10 +143,8 @@ export const pedir = (roles: Roles, quien: Quien, n: number | null): Promise<str
     pedirCodigo(tx, contexto(quien), llavero, n === null ? null : numeroDePrueba(n), REGLA_DE_PRUEBA),
   );
 
-export const emitir = (roles: Roles, cliente: string) =>
-  comoAgente(roles, cliente, (tx) =>
-    emitirCodigos(tx, { clienteId: cliente, llavero, llaveDeNumero, regla: REGLA_DE_PRUEBA }),
-  );
+export const emitir = (roles: Roles, cliente: string, cambios: Partial<DepsDeCodigos> = {}) =>
+  emitirCodigos({ clienteId: cliente, llavero, llaveDeNumero, regla: REGLA_DE_PRUEBA, db: roles.agente, ...cambios });
 
 export const escribir = (roles: Roles, quien: Quien, solicitud: string, codigo: string) =>
   comoPersona(roles, quien, (tx) => escribirCodigo(tx, contexto(quien), llavero, solicitud, codigo));
@@ -199,7 +197,8 @@ export async function cruzar(
     dentro();
     await suelto;
   });
-  await tomado;
+  // Si el primero falla antes de tomar nada, que se vea su error y no un plazo vencido.
+  await Promise.race([tomado, uno]);
   let listo = false;
   const dos = segundo().then(() => (listo = true));
   await new Promise((r) => setTimeout(r, 300));

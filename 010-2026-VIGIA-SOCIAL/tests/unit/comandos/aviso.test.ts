@@ -1,11 +1,12 @@
 /** `aviso:cargar`: el número nunca va en los argumentos y se lee antes de abrir la transacción. */
 import { PassThrough } from "node:stream";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { normalizarNumero } from "@/avisos/numero";
 import { leerArgumentos } from "@/comandos/argumentos";
 import { cargarAvisoEnTransaccion } from "@/comandos/aviso/cargar";
 import { leerNumero } from "@/comandos/aviso/leer-numero";
 import { AVISO_DE_CARGA, despachar } from "@/comandos/despacho";
-import { nacionalDePrueba } from "../../apoyo/numeros";
+import { nacionalDePrueba, REGLA_DE_PRUEBA } from "../../apoyo/numeros";
 
 vi.mock("@/comandos/aviso/cargar", () => ({ cargarAvisoEnTransaccion: vi.fn() }));
 
@@ -70,6 +71,15 @@ describe("leer el número", () => {
     entrada.end(`${N}\n`);
     expect(await leido).toBe(N);
     expect(visto).toEqual([]);
+  });
+
+  test("varias líneas por una tubería no son un número", async () => {
+    const { entrada, salida } = flujos(false);
+    const leido = leerNumero(entrada, salida);
+    entrada.end(`${N}\n${N}\n`);
+    expect(await leido).toBe(`${N}\n${N}`);
+    const texto = await leido;
+    expect(() => normalizarNumero(texto, REGLA_DE_PRUEBA)).toThrow(/no es un celular/);
   });
 
   test("en una terminal pregunta y no muestra lo escrito", async () => {

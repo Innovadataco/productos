@@ -1,11 +1,11 @@
 /** Pedir, emitir, escribir y evaluar el código, con sus topes. Por el camino real de la web y del agente. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { huellaDeNumero } from "@/agente/avisos/numero";
-import { pedirCodigo } from "@/avisos/web";
+import { escribirCodigo, pedirCodigo } from "@/avisos/web";
 import {
   A, AJENA, B, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto, destinos, DOBLE,
   DOBLE_EN_A, emitir, escribir, estado, evaluar, forzar, HUELLA, llaveDeNumero, llavero, OTRA, otroCodigo, pedir,
-  pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
+  apagar, cruzar, pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
 import { interponer } from "./apoyo/transacciones";
 import { nacionalDePrueba, numeroDePrueba, REGLA_DE_PRUEBA } from "../apoyo/numeros";
@@ -319,4 +319,180 @@ describe("el mismo número en dos clientes", () => {
     const [x, y] = [await visible(DOBLE_EN_A), await visible(OTRA_EN_A)];
     expect({ ...x, ultimos: "" }).toEqual({ ...y, ultimos: "" });
   });
+});
+
+/** La base sola, sin la purga que hace el agente antes: así la ventana de cada tope se prueba por sí misma. */
+const emitirSuelta = (solicitud: string) =>
+  comoAgente(roles, A.id, async (tx) => {
+    const [fila] = await tx.$queryRawUnsafe<Array<{ sale: boolean }>>(
+      `SELECT public.vs010_aviso_emitir('${solicitud}', ${huella(30)}, '30', ${HUELLA("a")}) AS sale`);
+    return fila!.sale;
+  });
+
+describe("fuera de su ventana ya no cuentan", () => {
+  test("cinco solicitudes de hace 61 minutos", async () => {
+    await emitidas(5, DOBLE_EN_A, 5, "61 minutes", 1);
+    expect((await pedirYEmitir(roles, DOBLE_EN_A, 30)).codigo).not.toBeNull();
+  });
+
+  test("diez fallos de hace 61 minutos, al emitir", async () => {
+    await emitidas(2, DOBLE_EN_A, 0, "61 minutes", 1);
+    expect((await pedirYEmitir(roles, DOBLE_EN_A, 30)).codigo).not.toBeNull();
+  });
+
+  test("diez fallos de hace 61 minutos, al evaluar", async () => {
+    const { solicitud, codigo } = await pedirYEmitir(roles, DOBLE_EN_A, 30);
+    await emitidas(2, DOBLE_EN_B, 0, "61 minutes", 1);
+    await escribir(roles, DOBLE_EN_A, solicitud, codigo!);
+    await evaluar(roles, A.id);
+    expect(await destinos(roles, A.id)).toHaveLength(1);
+  });
+
+  test("veinte códigos del cliente de hace 25 horas", async () => {
+    await emitidas(20, OTRA_EN_A, 5, "25 hours", 500);
+    expect(await emitirSuelta(await pedir(roles, DOBLE_EN_A, 30))).toBe(true);
+  });
+
+  test("cien códigos en total de hace 25 horas", async () => {
+    await tope(41, "codigo", 100, "now() - interval '25 hours'");
+    expect(await emitirSuelta(await pedir(roles, DOBLE_EN_A, 30))).toBe(true);
+  });
+});
+
+test("la huella del código incluye la del número: con otra, el código correcto no abre", async () => {
+  const { solicitud, codigo } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+  await forzar(roles.arranque, `UPDATE aviso_solicitud SET numero_huella = ${HUELLA("a")} WHERE id = '${solicitud}'`);
+  await escribir(roles, DOBLE_EN_A, solicitud, codigo!);
+  await evaluar(roles, A.id);
+  expect(await destinos(roles, A.id)).toEqual([]);
+});
+
+test("apagar no devuelve intentos", async () => {
+  const { solicitud, codigo } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+  await fallar(DOBLE_EN_A, solicitud, codigo, 2);
+  await apagar(roles, DOBLE_EN_A);
+  expect((await estado(roles, DOBLE_EN_A)).solicitud).toMatchObject({ estado: "anulada", restantes: 3 });
+});
+
+test("un número que abre pero no pasa la regla se registra solo con ids", async () => {
+  await pedir(roles, DOBLE_EN_A, 12);
+  const registrado: unknown[] = [];
+  expect(await emitir(roles, A.id, {
+    regla: { prefijo: "+999", nacional: /^111$/ },
+    registrar: (...args) => void registrado.push(args),
+  })).toEqual([]);
+  expect(registrado).toEqual([["aviso_numero_no_admitido", { cliente: A.id, usuario: DOBLE }]]);
+});
+
+test("si una emisión falla, las demás salen y la suya sale después", async () => {
+  await pedir(roles, DOBLE_EN_A, 12);
+  await pedir(roles, OTRA_EN_A, 13);
+  let transacciones = 0;
+  const registrado: unknown[] = [];
+  const db = {
+    // La primera atiende; la segunda es la primera emisión.
+    $transaction: ((fn: never, opciones: never) =>
+      (transacciones += 1) === 2 ? Promise.reject(new Error("caída")) : roles.agente.$transaction(fn, opciones)) as never,
+  };
+  expect(await emitir(roles, A.id, { db, registrar: (...args) => void registrado.push(args) }))
+    .toMatchObject([{ usuarioId: OTRA }]);
+  expect(registrado).toEqual([["aviso_no_se_emitio", { cliente: A.id, usuario: DOBLE }]]);
+  expect(await emitir(roles, A.id)).toMatchObject([{ usuarioId: DOBLE }]);
+});
+
+test("un cliente no recibe de la base lo pendiente de otro", async () => {
+  await pedir(roles, DOBLE_EN_A, 12);
+  expect(await comoAgente(roles, B.id, (tx) =>
+    tx.$queryRawUnsafe("SELECT usuario::text AS u FROM public.vs010_aviso_por_atender()"))).toEqual([]);
+});
+
+const escribirVarias = async (quien: Quien, solicitud: string, veces: number) => {
+  for (let i = 0; i < veces; i += 1) await escribir(roles, quien, solicitud, "000000");
+};
+
+describe("a lo más cinco intentos sin revisar por solicitud", () => {
+  test("el sexto se rechaza; ya revisados, se puede escribir otra vez", async () => {
+    const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+    await escribirVarias(DOBLE_EN_A, solicitud, 5);
+    await expect(escribir(roles, DOBLE_EN_A, solicitud, "000000")).rejects.toThrow(/aviso_espere/);
+    await evaluar(roles, A.id);
+    await escribir(roles, DOBLE_EN_A, solicitud, "000000");
+    expect(await contar(roles.arranque, "aviso_intento")).toBe(6);
+  });
+
+  test("tampoco entran seis en una sola sentencia", async () => {
+    const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+    await expect(comoPersona(roles, DOBLE_EN_A, (tx) => tx.$executeRawUnsafe(
+      `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella)
+       SELECT gen_random_uuid(), '${A.id}', '${DOBLE}', '${solicitud}', ${HUELLA("c")} FROM generate_series(1, 6)`)))
+      .rejects.toThrow(/aviso_espere/);
+    expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
+  });
+
+  test("dos altas a la vez no se lo saltan", async () => {
+    const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+    await escribirVarias(DOBLE_EN_A, solicitud, 4);
+    let rechazo = "";
+    const espero = await cruzar(
+      (sostener) => comoPersona(roles, DOBLE_EN_A, async (tx) => {
+        await escribirCodigo(tx, contexto(DOBLE_EN_A), llavero, solicitud, "000000");
+        await sostener();
+      }),
+      () => escribir(roles, DOBLE_EN_A, solicitud, "000000").catch((e) => (rechazo = String(e))),
+    );
+    expect(espero).toBe(true);
+    expect(rechazo).toMatch(/aviso_espere/);
+    expect(await contar(roles.arranque, "aviso_intento")).toBe(5);
+  });
+});
+
+/** Deja un alta de la web sin confirmar mientras corre `agente`. Devuelve si tuvo que esperar. */
+const conAltaAbierta = (solicitud: string, agente: () => Promise<unknown>) =>
+  cruzar(
+    (sostener) => comoPersona(roles, DOBLE_EN_A, async (tx) => {
+      await escribirCodigo(tx, contexto(DOBLE_EN_A), llavero, solicitud, "000000");
+      await sostener();
+    }),
+    agente,
+  );
+
+describe("un alta abierta de la web no detiene al agente: salta esa solicitud y la toma después", () => {
+  test("al evaluar", async () => {
+    const { solicitud, codigo } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+    await escribir(roles, DOBLE_EN_A, solicitud, codigo!);
+    let primera = -1;
+    expect(await conAltaAbierta(solicitud, async () => (primera = await evaluar(roles, A.id)))).toBe(false);
+    expect(primera).toBe(0);
+    expect(await evaluar(roles, A.id)).toBe(2);
+    expect(await destinos(roles, A.id)).toHaveLength(1);
+  });
+
+  test("al vencer", async () => {
+    const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+    await vencer(solicitud, "1 minute");
+    expect(await conAltaAbierta(solicitud, () => evaluar(roles, A.id))).toBe(false);
+  });
+
+  test("al emitir", async () => {
+    const solicitud = await pedir(roles, DOBLE_EN_A, 12);
+    let primera: unknown;
+    expect(await conAltaAbierta(solicitud, async () => (primera = await emitir(roles, A.id)))).toBe(false);
+    expect(primera).toEqual([]);
+    expect(await emitir(roles, A.id)).toHaveLength(1);
+  });
+});
+
+test("cada pasada evalúa a lo más 200; lo que sobra no vence y sale en la siguiente", async () => {
+  const { solicitud, codigo } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+  await escribir(roles, DOBLE_EN_A, solicitud, codigo!);
+  await vencer(solicitud, "2 minutes");
+  // Los de relleno son de antes de emitir: se revisan y no cuentan.
+  await forzar(roles.arranque, "UPDATE aviso_intento SET escrito_en = now() - interval '3 minutes'",
+    `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella, escrito_en)
+     SELECT gen_random_uuid(), '${A.id}', '${DOBLE}', '${solicitud}', ${HUELLA("c")}, now() - interval '30 minutes'
+     FROM generate_series(1, 200)`);
+  expect(await evaluar(roles, A.id)).toBe(200);
+  expect((await estado(roles, DOBLE_EN_A)).solicitud).toMatchObject({ estado: "enviada" });
+  expect(await evaluar(roles, A.id)).toBe(1);
+  expect(await destinos(roles, A.id)).toHaveLength(1);
 });

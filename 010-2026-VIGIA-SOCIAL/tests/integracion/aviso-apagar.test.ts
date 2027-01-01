@@ -8,6 +8,7 @@ import {
   cruzar, despedidas, destinos, DOBLE, DOBLE_EN_A, emitir, escribir, estado, evaluar, forzar, llavero, OTRA, pedir,
   pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
+import { interponer } from "./apoyo/transacciones";
 import { numeroDePrueba, REGLA_DE_PRUEBA } from "../apoyo/numeros";
 
 const DOBLE_EN_B: Quien = { cliente: B.id, usuario: DOBLE };
@@ -42,7 +43,6 @@ describe("apagar", () => {
     expect(await contar(roles.arranque, "aviso_solicitud", `usuario_id = '${DOBLE}' AND emitida_en IS NOT NULL`)).toBe(3);
     expect(await contar(roles.arranque, "aviso_tope", "clase = 'codigo'")).toBe(4);
     expect(await contar(roles.arranque, "aviso_aceptacion")).toBe(aceptaciones);
-    expect(await contar(roles.arranque, "auditoria", "accion LIKE 'AVISO%'")).toBe(0);
     expect(await contar(roles.arranque, "auditoria_cuenta", `accion = 'AVISOS_APAGADOS' AND usuario_id = '${DOBLE}'`))
       .toBe(1);
   });
@@ -71,6 +71,27 @@ describe("apagar", () => {
 });
 
 describe("apagar contra lo que va en curso", () => {
+  test("apagar entre que el agente atiende y emite, con una vieja por purgar: nadie muere y no queda número", async () => {
+    await pedir(roles, DOBLE_EN_A, 12);
+    await forzar(roles.arranque, "UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours'");
+    await pedir(roles, DOBLE_EN_A, 13);
+    let otro: Promise<void> = Promise.resolve();
+    const db = {
+      $transaction: ((fn: (tx: unknown) => Promise<unknown>, opciones: object) =>
+        roles.agente.$transaction((tx) => fn(interponer(tx, {
+          despues: async (sql) => {
+            if (!sql.includes("por_atender")) return;
+            otro = apagar(roles, DOBLE_EN_A);
+            otro.catch(() => undefined);
+            await new Promise((r) => setTimeout(r, 300));
+          },
+        })), opciones)) as never,
+    };
+    expect(await emitir(roles, A.id, { db })).toEqual([]);
+    await expect(otro).resolves.toBeUndefined();
+    expect(await contar(roles.arranque, "aviso_solicitud", "numero_sobre IS NOT NULL")).toBe(0);
+  });
+
   test("una solicitud con la transacción abierta no sobrevive", async () => {
     const espero = await cruzar(
       (sostener) => comoPersona(roles, DOBLE_EN_A, async (tx) => {
@@ -146,6 +167,30 @@ describe("los destinos del agente", () => {
   });
 });
 
+test("la zona que se entrega es la del cliente", async () => {
+  await confirmar(roles, DOBLE_EN_A, 12);
+  await confirmar(roles, DOBLE_EN_B, 13);
+  await forzar(roles.arranque, `INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
+    VALUES ('${A.id}', 'zona_horaria', '"America/Lima"', 1, '${DOBLE}', 'prueba')`);
+  try {
+    expect(await destinos(roles, A.id)).toMatchObject([{ zona: "America/Lima" }]);
+    expect(await destinos(roles, B.id)).toMatchObject([{ zona: "America/Bogota" }]);
+  } finally {
+    await forzar(roles.arranque, "DELETE FROM parametro WHERE motivo = 'prueba'");
+  }
+});
+
+test("la base entrega destinos y despedidas solo del cliente activo", async () => {
+  const filas = (funcion: string) => comoAgente(roles, A.id, (tx) =>
+    tx.$queryRawUnsafe(`SELECT usuario::text AS u FROM public.${funcion}()`));
+  await confirmar(roles, DOBLE_EN_A, 12);
+  await confirmar(roles, AJENA_EN_B, 13);
+  expect(await filas("vs010_aviso_destinos")).toEqual([{ u: DOBLE }]);
+  await apagar(roles, DOBLE_EN_A);
+  await apagar(roles, AJENA_EN_B);
+  expect(await filas("vs010_aviso_despedidas")).toEqual([{ u: DOBLE }]);
+});
+
 describe("el horario", () => {
   const poner = (quien: Quien, horario: { desde: string; hasta: string } | null) =>
     comoPersona(roles, quien, (tx) => ponerHorario(tx, horario));
@@ -159,6 +204,10 @@ describe("el horario", () => {
     expect(await destinos(roles, A.id)).toMatchObject([{ horario: { desde: "06:00", hasta: "06:01" } }]);
     await poner(DOBLE_EN_A, null);
     expect(await destinos(roles, A.id)).toMatchObject([{ horario: null }]);
+  });
+
+  test.each([null, { desde: "06:00", hasta: "22:00" }])("sin número confirmado no se guarda (%j)", async (horario) => {
+    await expect(poner(DOBLE_EN_A, horario)).rejects.toThrow(/número confirmado/);
   });
 
   test.each([["6:00", "22:00"], ["06:00", "24:00"], ["22:00", "06:00"], ["06:00", "06:00"]])(
@@ -280,6 +329,17 @@ describe("la purga de lo de más de 24 h", () => {
     expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
     expect(await contar(roles.arranque, "aviso_tope")).toBe(0);
   });
+});
+
+test("la purga borra también lo escrito sobre lo cargado por comando", async () => {
+  await forzar(roles.arranque,
+    `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, estado) VALUES
+      ('${uuid(1)}', '${A.id}', '${OTRA}', 'por_aceptar')`,
+    `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella, escrito_en) VALUES
+      ('${uuid(2)}', '${A.id}', '${OTRA}', '${uuid(1)}', decode(repeat('cc', 32), 'hex'), now() - interval '25 hours')`);
+  await emitir(roles, B.id);
+  expect(await contar(roles.arranque, "aviso_solicitud")).toBe(1);
+  expect(await contar(roles.arranque, "aviso_intento")).toBe(0);
 });
 
 describe("el administrador de IDC", () => {

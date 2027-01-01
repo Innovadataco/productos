@@ -13,6 +13,8 @@ const TODAS = [
   ...filasDe(DOBLE_EN_A, 1),
   ...filasDe({ cliente: A.id, usuario: OTRA }, 2),
   ...filasDe({ cliente: B.id, usuario: AJENA }, 3),
+  // La misma persona en otro cliente: sin ella, el filtro por cliente no se prueba.
+  ...filasDe({ cliente: B.id, usuario: DOBLE }, 4),
 ];
 
 let arranque: PrismaClient;
@@ -302,4 +304,15 @@ describe("la base no admite filas imposibles", () => {
       expect((await intentar(tx, destino("aceptacion_id = NULL"))).error).toMatch(/23502|null value/);
     });
   });
+});
+
+test("las bajas y las consultas por persona o cliente tienen índice", async () => {
+  const filas = await arranque.$queryRawUnsafe<Array<{ primera: string }>>(
+    `SELECT c.relname || '.' || a.attname AS primera FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indrelid
+      JOIN pg_attribute AS a ON a.attrelid = c.oid AND a.attnum = i.indkey[0] WHERE c.relname LIKE 'aviso\\_%'`);
+  const indices = filas.map((f) => f.primera);
+  for (const columna of ["destino.usuario_id", "destino.cliente_id", "despedida.usuario_id", "despedida.cliente_id",
+    "aceptacion.usuario_id", "aceptacion.cliente_id"]) {
+    expect(indices).toContain(`aviso_${columna}`);
+  }
 });

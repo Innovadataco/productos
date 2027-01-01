@@ -139,3 +139,35 @@ test.each([
   expect(espero).toBe(true);
   expect(await filas("true")).toEqual(EN_CERO);
 });
+
+test.each([
+  ["persona", () => bajaDeUsuario(DOBLE)],
+  ["cliente", () => bajaDeCliente(A.id)],
+])("una aceptación con la transacción abierta no queda tras la baja de %s", async (_caso, baja) => {
+  const espero = await cruzar(
+    (sostener) => comoPersona(roles, DOBLE_EN_A, async (tx) => {
+      await tx.$executeRawUnsafe(`INSERT INTO aviso_aceptacion (id, cliente_id, usuario_id, texto_version)
+        VALUES (gen_random_uuid(), '${A.id}', '${DOBLE}', 1)`);
+      await sostener();
+    }),
+    baja,
+  );
+  expect(espero).toBe(true);
+  expect(await filas("true")).toEqual(EN_CERO);
+});
+
+test("la purga no espera a una baja en curso: lo que ella tiene tomado se lo deja", async () => {
+  const { solicitud } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+  await escribir(roles, DOBLE_EN_A, solicitud, "000000");
+  await forzar(roles.arranque, "UPDATE aviso_solicitud SET pedida_en = now() - interval '25 hours'",
+    "UPDATE aviso_intento SET escrito_en = now() - interval '25 hours'");
+  const espero = await cruzar(
+    (sostener) => migrador.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`UPDATE usuario SET estado = 'baja' WHERE id = '${DOBLE}'`);
+      await sostener();
+    }),
+    () => comoAgente(roles, B.id, (tx) => tx.$queryRawUnsafe("SELECT * FROM public.vs010_aviso_por_atender()")),
+  );
+  expect(espero).toBe(false);
+  expect(await filas("true")).toEqual(EN_CERO);
+});
