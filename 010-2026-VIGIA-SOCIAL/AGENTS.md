@@ -364,7 +364,7 @@ Al desplegar la 0052: parar el agente, migrar, aplicar `privilegios.sql` y subir
 
 Límites del retiro:
 - La base exige que lo anotado sea coherente, no prueba que X lo haya contestado: un agente comprometido puede inventarlo, y una web comprometida puede guardar en el canje un permiso que no es el que X dio.
-- «Revisar en X» queda en la base, en la auditoría y en `conexionPara`, pero **todavía no hay pantalla que lo muestre**. La que se haga debe mostrarlo.
+- «Revisar en X» queda en la base, en la auditoría y en `conexionPara`, pero **todavía no hay pantalla que lo muestre**. La que se haga debe mostrarlo. Ojo: un retiro puede seguir pendiente hasta 7 días antes de marcarse, y una conexión confirmada después oculta la marca de la anterior.
 - La base acepta la baja con un retiro enviado, aunque la comprobación haya dado 2xx. Quien conecte `retirarParaBaja` no debe seguir con `pendiente` sin decidirlo.
 
 **Baja:** solo cuenta como enviado lo que pudo llegar a X (un corte por tiempo sí; sin red, no). Sin un envío no se abandona, salvo que el sobre guardado no abra (no hay qué enviar). A los 7 días se cierra con «revisar en X». `retirarParaBaja` responde `nada`, `retirada`, `revisar_en_x`, `pendiente` u `ocupada`; la base rechaza la baja si queda algo abierto o por retirar sin un envío. La hora del retiro la pone la base, y los datos del permiso (versión de la llave, permisos y horas del acceso) solo cambian junto con el permiso.
