@@ -3,15 +3,18 @@
  * se queda en memoria: ningún error de aquí lleva la salida estándar de un comando.
  */
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { ORIGEN, RP_ID, urlDeRol } from "./entorno";
 
 const RAIZ = resolve(__dirname, "../../..");
 const OPERADOR = "operador@ejemplo.example";
-/** Solo envuelve las llaves de los clientes inventados de esta corrida. */
-const CLAVE_MAESTRA = randomBytes(32).toString("base64");
+/**
+ * Solo envuelve las llaves de los clientes inventados. Siempre la misma: la base guarda la comprobación de la primera, y
+ * Playwright abre otro proceso después de cada falla. Con una al azar, una falla haría caer a todas las siguientes.
+ */
+const CLAVE_MAESTRA = createHash("sha256").update("clave inventada del recorrido de 010").digest("base64");
 
 function comando(...args: string[]): Promise<string> {
   const env = {

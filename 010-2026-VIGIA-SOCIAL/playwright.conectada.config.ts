@@ -1,6 +1,7 @@
 /**
- * El recorrido completo de la entrada contra la versión COMPILADA y una base real de pruebas. Solo local.
- * No compila: antes van `npm run build` y la preparación de `vigia_entrada_test` (ver tests/e2e-conectada/apoyo/entorno.ts).
+ * El recorrido completo de la entrada contra la versión COMPILADA y una base real de pruebas (`npm run test:e2e:conectada`).
+ * Necesita VIGIA_URL_RECORRIDO. No compila: antes van `npm run build` y la preparación de `vigia_entrada_test`
+ * (ver tests/e2e-conectada/apoyo/entorno.ts). En el CI la corre vigia-navegador.yml.
  * Sin traza, video ni capturas: el enlace de registro lleva un código y no debe quedar en ningún archivo.
  */
 import { defineConfig, devices } from "@playwright/test";

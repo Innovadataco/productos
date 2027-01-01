@@ -1,5 +1,5 @@
 /**
- * Pruebas de navegador de 010 (`npm run test:e2e`), configuración mínima (E1-PR0). Solo local: el CI no las corre todavía.
+ * Pruebas de navegador de 010 (`npm run test:e2e`), configuración mínima (E1-PR0). En el CI las corre vigia-navegador.yml, con la vitrina.
  * Ancho de celular (375 px) por omisión; el puerto sale de VIGIA_PUERTO con la misma validación que la app.
  * Nunca reutiliza un servidor ya levantado: podría ser otro proceso en ese puerto.
  */
