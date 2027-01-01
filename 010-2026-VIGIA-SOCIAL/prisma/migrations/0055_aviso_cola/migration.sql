@@ -163,3 +163,21 @@ $$;
 REVOKE ALL ON FUNCTION vs010_aviso_cola_baja() FROM PUBLIC;
 CREATE TRIGGER cliente_baja_pico_aviso AFTER UPDATE OF estado ON cliente
   FOR EACH ROW WHEN (NEW.estado = 'baja' AND OLD.estado = 'activo') EXECUTE FUNCTION vs010_aviso_cola_baja();
+
+-- El corte de la conexión encola su aviso en la misma transacción: si no se puede guardar, tampoco se corta. Solo
+-- inserta, sin motivo ni cuenta ni quién. No toma `cliente`: se cruzaría con la baja, que lo toma antes que la conexión.
+CREATE FUNCTION vs010_aviso_corte() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+BEGIN
+  INSERT INTO public.aviso_cola (cliente_id, tipo) VALUES (NEW.cliente_id, 'corte');
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_corte() FROM PUBLIC;
+-- Solo al dejar de estar vigente. El cierre que sigue a un retiro no repite, y el de la baja no avisa a quien se va.
+CREATE TRIGGER x_autorizacion_corte_aviso AFTER UPDATE ON x_autorizacion
+  FOR EACH ROW WHEN (OLD.estado = 'vigente' AND NEW.estado IN ('por_retirar', 'cerrada')
+                     AND NEW.motivo IS DISTINCT FROM 'baja')
+  EXECUTE FUNCTION vs010_aviso_corte();

@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MOTIVOS_X } from "@/conexion-x/contrato";
 import { ESTADOS_FILA, ROLES_X, type EstadoFila, type RolX } from "@/conexion-x/tipos";
-import { motivoPermitido } from "@/conexion-x/transiciones";
+import { motivoPermitido, TRANSICIONES } from "@/conexion-x/transiciones";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -188,5 +188,30 @@ describe.each(ROLES_X)("TRANSICIONES contra el disparador · %s", (rol) => {
     };
     await conFila(de, rol, revisar, undefined, TODAS_LAS_COLUMNAS);
     expect(distintos).toEqual([]);
+  });
+});
+
+/** Los avisos de corte que deja un paso, contados antes de deshacerlo. */
+function cortesTras(rol: RolX, de: EstadoFila, a: EstadoFila, motivo: string | null): Promise<number> {
+  return conFila(de, rol, async (tx) => {
+    expect(await tx.$executeRawUnsafe(pasoA(de, a, motivo))).toBe(1);
+    await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+    const [fila] = await tx.$queryRawUnsafe<Array<{ n: number }>>(
+      "SELECT count(*)::int AS n FROM aviso_cola WHERE tipo = 'corte'",
+    );
+    return fila!.n;
+  });
+}
+
+describe("el aviso de corte, en cada paso de TRANSICIONES", () => {
+  const casos = TRANSICIONES.flatMap((t) => {
+    // Cerrar lo que se estaba retirando conserva el motivo que tenía.
+    const sinMotivo = t.de === "por_retirar" ? ["pedido"] : [null];
+    return (t.motivos.length ? t.motivos : sinMotivo).map((motivo) => [t.rol, t.de, t.a, motivo] as const);
+  });
+
+  test.each(casos)("%s: %s → %s (%s)", async (rol, de, a, motivo) => {
+    const avisa = de === "vigente" && (a === "por_retirar" || a === "cerrada") && motivo !== "baja";
+    expect(await cortesTras(rol, de, a, motivo)).toBe(avisa ? 1 : 0);
   });
 });
