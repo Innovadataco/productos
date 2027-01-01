@@ -1,5 +1,5 @@
 /** Cuándo se pide, qué se conserva y qué se borra. Reloj, visibilidad y servicio son de mentira. */
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { CASOS_DEL_CONTRATO, DATOS_ALERTA, DATOS_CALMA } from "@/app/vitrina/ejemplos.ficticio";
 import {
   AJUSTE_DE_HORA_MS, AUSENCIA_MS, CADA_MS, CALMA_SIN_NOTICIAS_MS, crearControladorAhora, DATOS_SIN_NOTICIAS_MS,
@@ -601,6 +601,17 @@ describe("lo que se ve vence por su cuenta", () => {
     await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS, SIN_RED);
 
     expect(estado()).toEqual({ tipo: "error", operacion: "cargar", sinConexion: true, desde });
+  });
+
+  test("la hora es la del equipo, no la universal", async () => {
+    vi.stubEnv("TZ", "America/Bogota");
+    ahora = Date.parse("2027-01-15T18:05:00Z");
+    abrir(ALERTA);
+    await fallar(DATOS_SIN_NOTICIAS_MS / CADA_MS, SIN_RED);
+    const { desde } = estado() as { readonly desde?: { readonly etiqueta: string } };
+    vi.unstubAllEnvs();
+
+    expect(desde?.etiqueta).toBe("13:05");
   });
 
   test("si nunca contestó, no hay hora que decir", async () => {

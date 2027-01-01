@@ -18,8 +18,8 @@ export class DemasiadosPedidos extends Error {
 }
 
 export interface Tope {
-  /** Anota un pedido, o lanza `DemasiadosPedidos` sin anotarlo: quien insiste no alarga su espera. */
-  contar(usuarioId: string): void;
+  /** Anota un pedido. `false` si ya no caben, y ese no se anota: quien insiste no alarga su espera. */
+  contar(usuarioId: string): boolean;
   /** De cuántos usuarios se guarda algo. */
   cuantos(): number;
 }
@@ -41,9 +41,10 @@ export function crearTope({ reloj = () => performance.now() }: { readonly reloj?
       const ahora = reloj();
       olvidarViejos(ahora);
       const recientes = (pedidos.get(usuarioId) ?? []).filter((en) => ahora - en < VENTANA_MS);
-      if (recientes.length >= PEDIDOS_POR_MINUTO) throw new DemasiadosPedidos();
+      if (recientes.length >= PEDIDOS_POR_MINUTO) return false;
       pedidos.delete(usuarioId);
       pedidos.set(usuarioId, [...recientes, ahora]);
+      return true;
     },
     cuantos: () => pedidos.size,
   };
@@ -62,10 +63,13 @@ function topeDelProceso(): Tope {
 
 type Trabajo<T> = (tx: Transaccion, contexto: ContextoDeSesion) => Promise<T>;
 
-/** El trabajo de `conSesion` o de `conSesionSinRenovar`, si a esa persona le quedan pedidos. */
+/**
+ * El trabajo de `conSesion` o de `conSesionSinRenovar`, si a esa persona le quedan pedidos. El error se lanza aquí y no
+ * en el tope: el tope puede ser de otra copia del módulo, y quien lo atrapa no reconocería su clase.
+ */
 export const conTope =
   <T>(trabajo: Trabajo<T>): Trabajo<T> =>
   async (tx, contexto) => {
-    topeDelProceso().contar(contexto.usuarioId);
+    if (!topeDelProceso().contar(contexto.usuarioId)) throw new DemasiadosPedidos();
     return trabajo(tx, contexto);
   };
