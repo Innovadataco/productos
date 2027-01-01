@@ -7,7 +7,7 @@ El producto (contexto, plan, boceto, inventario de funciones y estado) vive en l
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
-- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer, clasificar y conexiones (ver «Los ciclos del agente»).
+- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer, clasificar, conexiones y avisar (ver «Los ciclos del agente»).
 
 Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»), y para conectar, en la web también, la clave maestra y `VIGIA_CICLO_X_DIA`. Contenedores con nombre `vs-010-*`.
 
@@ -180,7 +180,7 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
 
 ## Parámetros
 - Precedencia (ADR_004): **base > variable de entorno > omisión documentada**, salvo las claves que la base solo aprieta (ver «Gasto de X»). El que manda se valida; si no vale, hay error, no se pasa al siguiente.
-- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas` y los seis del gasto de X (abajo), con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. El agente usa `zona_horaria` y `retencion_clasificacion_dias` al borrar, `intervalo_lectura_min`, `retencion_texto_horas` y los del gasto al leer, y `temas` al clasificar. La web lee, para «Ahora», `alerta_autores`, `alerta_ventana_min`, `zona_horaria`, `intervalo_lectura_min`, `retencion_texto_horas`, `temas` y los del gasto.
+- Catálogo cerrado en `src/parametros/catalogo.ts`: `intervalo_lectura_min` (5), `zona_horaria` (`America/Bogota`), `retencion_texto_horas` (72), `alerta_autores` (10), `alerta_ventana_min` (60), `retencion_clasificacion_dias` (90), `temas`, los seis del gasto de X (abajo) y `aviso_cierre_pico_min` (360) y `aviso_calma_min` (60), que solo salen de su variable, con variable `VIGIA_<CLAVE EN MAYÚSCULAS>`. El agente usa `zona_horaria` y `retencion_clasificacion_dias` al borrar, `intervalo_lectura_min`, `retencion_texto_horas` y los del gasto al leer, y `temas` al clasificar. La web lee, para «Ahora», `alerta_autores`, `alerta_ventana_min`, `zona_horaria`, `intervalo_lectura_min`, `retencion_texto_horas`, `temas` y los del gasto.
 - `temas` no tiene omisión: sin cargarlos en la base, vale `null` y no se clasifica. Son de cada cliente: con `VIGIA_TEMAS` puesta, el cliente que no los tenga cargados da error, en vez de recibir los de otro.
 - **La web no escribe `temas`, `alerta_autores`, `alerta_ventana_min`, `retencion_clasificacion_dias` ni `retencion_texto_horas`** (política restrictiva de la 0051): con ellos se podría apagar la alerta sin que se note. Menos `temas`, se fijan hoy solo con su variable, para todos los clientes.
 - `parametro` es de solo inserción: cada cambio es una versión nueva con autor y motivo; vale la mayor. La base exige que la versión sea la anterior más uno (o 1), para que nadie bloquee una clave con la versión máxima, que `autor_id` sea el usuario activo y que ese usuario sea miembro del cliente actual o administrador de IDC (`vs010_autor_habilitado()`, `SECURITY DEFINER` porque la app no lee `administrador_idc`). El autor, además, tiene que estar activo. `escribirParametro(tx, cambio)` no fija `app.usuario_id`: lo fija `conCliente`, y si `cambio.autorId` no es ese usuario (o no hay ninguno), la base rechaza el cambio. `leerParametro` y `escribirParametro` se llaman dentro de `conCliente`. Dos cambios simultáneos de la misma clave chocan y uno falla: se reintenta.
@@ -311,6 +311,7 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 | Leer | Mira cada 5 s a quién le toca (`intervalo_lectura_min` de cada cliente); cuatro a la vez, sin esperar a las que siguen en curso, con 4 minutos de plazo | Lee X y encola lo recién leído | Conexión con X, `VIGIA_CICLO_X_DIA` y la clave maestra |
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
 | Conexiones | Mira cada 5 s, cuatro clientes a la vez, sin esperar a los que siguen en curso; cada ronda deja de tomar trabajo a los 60 s | Aparta lo vencido, pregunta qué cuenta entró y retira permisos (`atenderConexiones`) | La clave maestra. Sin las llaves de la app o sin un día de ciclo válido corre igual, pero una conexión recién hecha se descarta y pasa a retiro; sin las llaves, los retiros esperan |
+| Avisar | 1 minuto, dos clientes a la vez | Decide el nivel como «Ahora», lo anota y encola; purga lo de más de 30 días (ver «Avisos: decidir y encolar») | Solo la base, y que sus cuatro parámetros del entorno valgan |
 
 - **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
 - **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Si no se pudo preparar la lectura, o el turno estaba ocupado o se perdió, se reintenta al minuto; sin permiso, en el siguiente intervalo.
@@ -504,8 +505,27 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - El tope de intentos es por solicitud; no hay tope de solicitudes que la web pueda insertar.
 - Una web comprometida que deje abierto un cambio de horario hace esperar a `vs010_aviso_evaluar()` hasta que se corta la transacción del agente, a los 5 s, y lo puede repetir. Mientras espera retiene el candado global de los topes: atrasa también los códigos y las confirmaciones de otros clientes.
 
+## Avisos: decidir y encolar
+Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no envía nada.**
+
+- **Qué se avisa:** una **alerta**, una sola vez por pico, y un **corte** de la conexión con X. El corte también se encola al desconectar a propósito (la web, `x:cambiar-cuenta`, `x:borrar-lo-leido`); no se encola el de la baja. No dice por qué se cortó: ni motivo, ni cuenta, ni quién.
+- **La cola** (`aviso_cola`) solo tiene tipo, hora y pico. **El pico** (`aviso_pico`), uno abierto por cliente.
+- **El ciclo «avisar»** (`src/agente/avisar.ts`) usa el mismo `cargar()` y `nivelDe()` que «Ahora» y llama a `vs010_aviso_pico_anotar`. No pide X, modelo ni clave maestra. Un cliente que falla se anota una vez por hora y se reintenta al minuto.
+- **Regla del pico** (en la base, con su hora), en este orden: se cierra tras `max(ventana, aviso_cierre_pico_min)` sin alerta, sea cual sea el nivel, o si su última alerta quedó más de 5 minutos en el futuro; «alerta» sin pico abre uno y encola; con pico, solo actualiza la hora; «calma» lo cierra tras `max(ventana, aviso_calma_min)` sin alerta; si no se puede decir, no abre ni cierra por calma.
+- **Variables:** `VIGIA_AVISO_CIERRE_PICO_MIN` y `VIGIA_AVISO_CALMA_MIN`, de 60 a 1440, solo en el agente. `VIGIA_ALERTA_AUTORES` y `VIGIA_ALERTA_VENTANA_MIN` deben valer igual en la web y en el agente.
+- **Se conserva 30 días;** el pico abierto no se purga. La baja borra las dos tablas o no se confirma.
+- **Permisos:** la web y el ingreso, nada (ni leer). El agente, ninguna tabla: `vs010_aviso_pico_anotar()` y `vs010_aviso_cola_purgar()`, sobre su cliente activo. El corte lo encola un disparador dentro de la misma transacción: si no se puede guardar, tampoco se corta.
+- **Candados:** solo filas del cliente, ninguno global. `anotar` toma su fila de `cliente` (`FOR SHARE`) y luego su pico abierto; la purga, las filas que borra; las dos esperan como mucho 3 s cada una (`lock_timeout`), dentro de los 5 s de la transacción. El corte no toma ninguno propio: la llave foránea toma la fila del cliente (`FOR KEY SHARE`).
+
+**Límites:**
+- Nada se envía todavía: la cola se acumula, y el PR 3 anula los cortes viejos al estrenarse.
+- Una web comprometida no puede inventar, borrar ni leer avisos. Sí puede cortar una conexión vigente (sale un aviso de corte, verdadero).
+- Una web comprometida **puede callar las alertas**: con un parámetro inválido (`zona_horaria`, por ejemplo), que hace fallar `cargar()`; con valores válidos (`intervalo_lectura_min` en 1440, topes de gasto en 0); o reteniendo los candados `vs010:lectura` y `vs010:analisis`. Quitarle a la web la escritura de `parametro` es un PR corto aparte, **obligatorio antes del primer cliente externo**.
+- Los candados retenidos los cubre el PR 7, que avisa por la antigüedad de la última lectura sin depender de que alguien tome un candado.
+- **Baja rechazada:** `cortar()` confirma `por_retirar` con motivo `baja` antes de terminar. Si la baja no se completa, el cliente sigue activo, sin lectura y sin aviso de corte. El «dejó de leer» del PR 7 tiene que cubrir este caso.
+
 ## Despliegue
-Con el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.
+Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.
 
 ## Límites conocidos
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
@@ -591,6 +611,8 @@ Con el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente deten
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+> v0.24 · 2027-01-01 · Desarrollo Vigía · PR 1 de avisos: filtro único de lo vencido, pico, cola, corte y ciclo «avisar» que solo encola (0055)
+> v0.23 · 2027-01-01 · Desarrollo Vigía · PR 2 de avisos (#1215), a quién: números y confirmación por código (0054)
 > v0.22 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte C: rutas para conectar, confirmar, rechazar, desconectar y mirar el estado; la sesión se valida al guardar el canje y la web lee una fila a la vez
 > v0.21 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte B: la baja espera el retiro de X y se niega con un permiso vivo (0053), y comandos `x:duena`, `x:cambiar-cuenta` y `x:borrar-lo-leido`
 > v0.20 · 2027-01-01 · Desarrollo Vigía · PR 4b-2, parte A: ciclo de conexiones del agente (identifica cuentas y retira permisos), cola de una fila a la vez, llave del cliente y clave maestra por separado, y plazo del apagado

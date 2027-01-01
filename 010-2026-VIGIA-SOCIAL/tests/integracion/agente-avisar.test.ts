@@ -114,7 +114,7 @@ describe("el ciclo «avisar»", () => {
     expect(await cola(CLIENTE_B)).toEqual(UNO);
     expect(await cola()).toEqual({ avisos: 0, abiertos: 0 });
     expect(m.lineas.filter((l) => l.cliente === CLIENTE_A)).toEqual([
-      expect.objectContaining({ msg: "falló un cliente al avisar", motivo: expect.any(String) }),
+      expect.objectContaining({ msg: "falló un cliente al avisar", motivo: expect.stringMatching(/^error no previsto \(/) }),
     ]);
     expect(JSON.stringify(m.lineas)).not.toContain("texto-danado");
   });

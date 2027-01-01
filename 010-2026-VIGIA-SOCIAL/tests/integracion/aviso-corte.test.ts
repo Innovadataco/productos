@@ -51,6 +51,14 @@ describe("el aviso de corte", () => {
     expect(await cola()).toEqual(UN_CORTE);
   });
 
+  test.each([
+    "UPDATE x_autorizacion SET revisar_en_x = true", "UPDATE x_autorizacion SET permiso_sobre = permiso_sobre",
+  ])("lo que el agente cambia sin dejar de estar vigente no es un corte: %s", async (sql) => {
+    expect(await conClienteDeAgente(A.id, (tx) => tx.$executeRawUnsafe(sql), roles.agentes[0])).toBe(1);
+    expect(await c.e.volcar(A.id)).toMatchObject([{ estado: "vigente" }]);
+    expect(await cola()).toEqual([]);
+  });
+
   const RETIRAR = (motivo: string) => `UPDATE x_autorizacion SET estado = 'por_retirar', motivo = '${motivo}'`;
   const auditorias = () => roles.arranque.$queryRaw<unknown[]>`SELECT accion FROM auditoria`;
 
@@ -69,6 +77,14 @@ describe("el aviso de corte", () => {
     } finally {
       await roles.arranque.$executeRawUnsafe("ALTER TABLE aviso_cola DROP CONSTRAINT sin_cortes");
     }
+  });
+
+  test("no espera a quien tiene tomado el cliente, como una baja: así no se cruzan", async () => {
+    await roles.arranque.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SELECT 1 FROM cliente WHERE id = '${A.id}' FOR NO KEY UPDATE`);
+      await c.e.web(A.id, A.usuarios[0]).pedirRetiro(c.id, "pedido");
+    }, { timeout: 3_000 });
+    expect(await cola()).toEqual(UN_CORTE);
   });
 
   test("es solo del cliente que se cortó", async () => {

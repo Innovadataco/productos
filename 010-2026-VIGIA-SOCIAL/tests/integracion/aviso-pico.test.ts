@@ -282,6 +282,18 @@ describe("la baja del cliente", () => {
     expect(await contar(CLIENTE_B)).toEqual(filas(1, 1, 1));
   });
 
+  test("fuera de READ COMMITTED no se da, aunque no hubiera otro disparador que lo impida", async () => {
+    const baja = arranque.$transaction(async (tx) => {
+      // Los demás también lo exigen: se apagan aquí, y la transacción se deshace entera.
+      const otros = await tx.$queryRawUnsafe<Array<{ nombre: string }>>(`SELECT tgname AS nombre FROM pg_trigger
+        WHERE tgrelid = 'cliente'::regclass AND NOT tgisinternal AND tgname <> 'cliente_baja_pico_aviso'`);
+      for (const { nombre } of otros) await tx.$executeRawUnsafe(`ALTER TABLE cliente DISABLE TRIGGER "${nombre}"`);
+      await tx.$executeRawUnsafe(`UPDATE cliente SET estado = 'baja' WHERE id = '${CLIENTE_A}'`);
+      throw new Error("la baja pasó");
+    }, { isolationLevel: "RepeatableRead" });
+    await expect(baja).rejects.toThrow(/READ COMMITTED: en otro nivel podría no ver un aviso/);
+  });
+
   test("con la alerta a medio anotar, espera y borra también eso", async () => {
     let dada: Promise<unknown> | undefined;
     await conClienteDeAgente(CLIENTE_A, async (tx) => {
