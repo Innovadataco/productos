@@ -2,6 +2,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { crearTareaAvisar } from "@/agente/avisar";
+import { tomarFilaDelCliente } from "@/comandos/x/candados";
 import { crearRegistro } from "@/registro/log";
 import { AGUA } from "../unit/ahora/apoyo";
 import { AHORA, dejarListo, hace, ponerFuente, ponerJson, sembrarMencion } from "./apoyo/ahora";
@@ -124,7 +125,7 @@ describe("el ciclo «avisar»", () => {
     await alertar(CLIENTE_B);
     const m = montar();
     await arranque.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SELECT 1 FROM cliente WHERE id = '${CLIENTE_A}' FOR UPDATE`);
+      await tomarFilaDelCliente(tx, CLIENTE_A);
       const antes = Date.now();
       await m.vuelta();
       expect(Date.now() - antes).toBeLessThan(4_500);

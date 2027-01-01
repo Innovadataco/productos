@@ -263,6 +263,14 @@ describe("permisos", () => {
   });
 });
 
+test("con su pico retenido, la llamada se rinde sola en vez de esperar a la transacción", async () => {
+  await anotar("alerta");
+  await arranque.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SELECT 1 FROM aviso_pico WHERE cliente_id = '${CLIENTE_A}' FOR UPDATE`);
+    await expect(anotar("alerta")).rejects.toThrow(/55P03/);
+  }, { timeout: 10_000 });
+}, 15_000);
+
 describe("la baja del cliente", () => {
   beforeEach(async () => {
     for (const cliente of [CLIENTE_A, CLIENTE_B]) {

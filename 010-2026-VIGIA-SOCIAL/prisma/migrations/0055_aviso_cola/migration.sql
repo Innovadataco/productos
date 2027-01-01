@@ -48,6 +48,21 @@ CREATE POLICY aviso_cola_migrador_lee ON aviso_cola FOR SELECT TO vs010_migrador
 CREATE POLICY aviso_cola_migrador_alta ON aviso_cola FOR INSERT TO vs010_migrador WITH CHECK (true);
 CREATE POLICY aviso_cola_migrador_borra ON aviso_cola FOR DELETE TO vs010_migrador USING (true);
 
+-- El turno del ciclo sobre su cliente, antes de leerlo: `x:cambiar-cuenta` toma esa fila mientras borra lo leído y
+-- cierra el pico, así que no se decide con lo de la cuenta anterior. Solo la toma, y dice si el cliente está activo.
+CREATE FUNCTION vs010_aviso_turno() RETURNS boolean
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  -- Quien no lo alcance se reintenta al minuto sin frenar a los demás.
+  SET lock_timeout = '3s'
+  AS $$
+BEGIN
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = public.vs010_cliente_actual() AND c.estado = 'activo' FOR SHARE;
+  RETURN FOUND;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_turno() FROM PUBLIC;
+
 -- La regla entera, en una sola llamada sobre el cliente activo. Sin STRICT: el nivel NULL es «no se puede decir».
 CREATE FUNCTION vs010_aviso_pico_anotar(p_nivel text, p_calma_min integer, p_cierre_min integer) RETURNS text
   LANGUAGE plpgsql SECURITY DEFINER

@@ -58,3 +58,26 @@ describe("lo que anota «avisar» cuando falla", () => {
     expect(m.dichas()).toEqual([AL_AVISAR]);
   });
 });
+
+test("sin turno sobre el cliente no se lee ni se anota nada", async () => {
+  const consultas: string[] = [];
+  const tx = {
+    $queryRaw: async (trozos: TemplateStringsArray) => {
+      consultas.push(trozos.join("?").trim());
+      return [{ hay: false }];
+    },
+  };
+  const lineas: string[] = [];
+  const enCliente = (() => async (trabajo: (t: unknown) => Promise<unknown>) =>
+    trabajo === purgarCola ? 0 : trabajo(tx)) as unknown as (cliente: string) => EnTransaccion;
+  const tarea = crearTareaAvisar({
+    clientes: async () => [CLIENTE],
+    enCliente,
+    reloj: { ahora: () => new Date(0), esperar: async () => {} },
+    registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(l) }),
+    entorno: {},
+  });
+  await tarea(new AbortController().signal);
+  expect(consultas).toEqual(["SELECT public.vs010_aviso_turno() AS hay"]);
+  expect(lineas).toEqual([]);
+});

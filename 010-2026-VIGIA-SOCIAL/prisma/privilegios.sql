@@ -163,7 +163,8 @@ GRANT UPDATE (horario_desde, horario_hasta) ON TABLE aviso_destino TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_aviso_apagar() TO vs010_app;
 -- El agente, ninguna tabla de avisos: solo estas funciones, y cada una sobre el cliente que tiene activo.
 -- La cola y los picos: la web no los lee ni los escribe.
-GRANT EXECUTE ON FUNCTION vs010_aviso_pico_anotar(text, integer, integer), vs010_aviso_cola_purgar() TO vs010_agente;
+GRANT EXECUTE ON FUNCTION vs010_aviso_pico_anotar(text, integer, integer), vs010_aviso_cola_purgar(),
+  vs010_aviso_turno() TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_aviso_por_atender(), vs010_aviso_emitir(uuid, bytea, text, bytea),
   vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_cerrar(uuid)
   TO vs010_agente;

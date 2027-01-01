@@ -30,7 +30,7 @@ Con Node 22 (`export PATH=/opt/homebrew/opt/node@22/bin:$PATH`), desde esta carp
 | `npm run cliente:alta -- --nombre <n> --correo <c> --rol ejecutivo [--administrador-idc]` | Alta de un cliente (ver «Alta y baja») |
 | `npm run cliente:baja -- --cliente <id> [--aunque-x-no-responda]` | Baja de un cliente: **destruye su llave; no se deshace**. Con X conectada, corta la conexión y espera su retiro hasta 3 min (ver «Baja» en «Conexión con X») |
 | `npm run x:duena -- --cliente <id> --usuario <usuario de X>` | Marca la cuenta conectada como la dueña de la app (tarifa propia). El usuario tiene que coincidir |
-| `npm run x:cambiar-cuenta -- --cliente <id> [--confirmar <id>]` | Borra lo leído, retira la conexión y quita la cuenta fija. Sin `--confirmar`, solo muestra qué borraría |
+| `npm run x:cambiar-cuenta -- --cliente <id> [--confirmar <id>]` | Borra lo leído, retira la conexión, quita la cuenta fija y cierra el pico de alerta. Sin `--confirmar`, solo muestra qué borraría |
 | `npm run x:borrar-lo-leido -- --cliente <id> [--confirmar <id>]` | Borra lo leído y su análisis, sin tocar la conexión. Se niega con una cuenta conectada o a medias. Sin `--confirmar`, solo muestra qué borraría |
 | `npm run aviso:cargar -- --cliente <id> --correo <c> --operador <c>` | Carga el número de una persona; se pide aparte y queda por aceptar (ver «Avisos») |
 | `npm run cuenta:alta-admin -- --correo <c> [--operador <c>]` | Crea un administrador de IDC o asciende a un usuario activo (ver «Comandos de cuenta») |
@@ -513,15 +513,19 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 - **El ciclo «avisar»** (`src/agente/avisar.ts`) usa el mismo `cargar()` y `nivelDe()` que «Ahora» y llama a `vs010_aviso_pico_anotar`. No pide X, modelo ni clave maestra. Un cliente que falla se anota una vez por hora y se reintenta al minuto.
 - **Regla del pico** (en la base, con su hora). Primero: se cierra tras `max(ventana, aviso_cierre_pico_min)` sin alerta, sea cual sea el nivel, o si su última alerta quedó más de 5 minutos en el futuro.
 - **Después:** «alerta» sin pico abre uno y encola; con pico, solo actualiza la hora. «Calma» lo cierra tras `max(ventana, aviso_calma_min)` sin alerta. Si no se puede decir, no abre ni cierra por calma.
+- **Cambio de cuenta:** `x:cambiar-cuenta` cierra el pico abierto, así que una alerta de la cuenta nueva avisa. `x:borrar-lo-leido` no lo cierra.
 - **Variables:** `VIGIA_AVISO_CIERRE_PICO_MIN` y `VIGIA_AVISO_CALMA_MIN`, de 60 a 1440, solo en el agente. `VIGIA_ALERTA_AUTORES` y `VIGIA_ALERTA_VENTANA_MIN` deben valer igual en la web y en el agente.
 - **Se conserva 30 días;** el pico abierto no se purga. La baja borra las dos tablas o no se confirma.
 - **Permisos:** la web y el ingreso, nada (ni leer). El agente, ninguna tabla: `vs010_aviso_pico_anotar()` y `vs010_aviso_cola_purgar()`, sobre su cliente activo.
 - **El corte** lo encola un disparador dentro de la misma transacción: si no se puede guardar, tampoco se corta.
-- **Candados:** solo filas del cliente, ninguno global. `anotar` toma su fila de `cliente` (`FOR SHARE`) y luego su pico abierto; la purga, las filas que borra. El corte, solo la de `cliente` por la llave foránea (`FOR KEY SHARE`).
+- **Candados:** solo filas del cliente, ninguno global. El ciclo toma su fila de `cliente` (`FOR SHARE`, con `vs010_aviso_turno()`) antes de leer, y luego su pico abierto; la purga, las filas que borra. El corte, solo la llave foránea (`FOR KEY SHARE`).
+- **Orden:** fila de `cliente`, `vs010:lectura`, `vs010:analisis`, `vs010:conexion-x` y pico. `x:cambiar-cuenta` y `cliente:baja` toman la fila primero (`FOR NO KEY UPDATE`): no frena el corte ni a la web que desconecta.
+- **Mientras corre el cambio de cuenta**, esperan el ciclo, quien elige ese cliente en la web y `emitir` y `evaluar` de los avisos a quién.
 - **Esperas:** cada una, como mucho 3 s (`lock_timeout`). Una llamada puede esperar más de una vez, hasta los 5 s de la transacción.
 
 **Límites:**
-- Nada se envía todavía: la cola se acumula, y el PR 3 anula los cortes viejos al estrenarse.
+- Nada se envía todavía: la cola se acumula. El PR 3 anula los cortes viejos al estrenarse y no envía una alerta cuyo pico cerró un cambio de cuenta.
+- Si alguien retiene la fila del cliente, `x:cambiar-cuenta` se rinde a los 2 segundos sin cambiar nada y hay que repetirlo.
 - Una web comprometida no puede inventar, borrar ni leer avisos. Sí puede cortar una conexión vigente (sale un aviso de corte, verdadero).
 - Una web comprometida **puede callar las alertas**: con un parámetro inválido (`zona_horaria`, por ejemplo), que hace fallar `cargar()`; con valores válidos (`intervalo_lectura_min` en 1440, topes de gasto en 0); o reteniendo los candados `vs010:lectura` y `vs010:analisis`.
 - Quitarle a la web la escritura de `parametro` es un PR corto aparte, **obligatorio antes del primer cliente externo**.

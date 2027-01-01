@@ -15,6 +15,15 @@ export interface Anotacion {
   readonly cierreMin: number;
 }
 
+/**
+ * Se pide antes de leer lo que se va a decidir: retiene la fila del cliente hasta el fin de la transacción, y así no se
+ * cruza con un cambio de cuenta. `false`: no hay cliente activo.
+ */
+export async function tomarTurno(tx: Transaccion): Promise<boolean> {
+  const [fila] = await tx.$queryRaw<Array<{ hay: boolean }>>`SELECT public.vs010_aviso_turno() AS hay`;
+  return fila?.hay === true;
+}
+
 export async function anotarNivel(tx: Transaccion, { nivel, calmaMin, cierreMin }: Anotacion): Promise<NivelAnotado> {
   const [fila] = await tx.$queryRaw<Array<{ hecho: NivelAnotado }>>`
     SELECT public.vs010_aviso_pico_anotar(${nivel}::text, ${calmaMin}::int, ${cierreMin}::int) AS hecho`;

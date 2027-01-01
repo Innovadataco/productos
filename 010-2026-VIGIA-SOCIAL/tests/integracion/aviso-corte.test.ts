@@ -1,6 +1,7 @@
 /** El corte de la conexión encola su aviso en la misma transacción, por los caminos reales de cada rol. */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { tomarFilaDelCliente } from "@/comandos/x/candados";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conectar } from "./apoyo/conexiones";
@@ -37,6 +38,8 @@ async function conectado() {
 
 const cola = () => roles.arranque.$queryRaw<Array<{ cliente: string; tipo: string; pico: string | null }>>`
   SELECT cliente_id::text AS cliente, tipo, pico_id::text AS pico FROM aviso_cola ORDER BY en`;
+/** El retiro, como lo escribe cada rol. */
+const RETIRAR = (motivo: string) => `UPDATE x_autorizacion SET estado = 'por_retirar', motivo = '${motivo}'`;
 const UN_CORTE = [{ cliente: A.id, tipo: "corte", pico: null }];
 
 describe("el aviso de corte", () => {
@@ -59,7 +62,6 @@ describe("el aviso de corte", () => {
     expect(await cola()).toEqual([]);
   });
 
-  const RETIRAR = (motivo: string) => `UPDATE x_autorizacion SET estado = 'por_retirar', motivo = '${motivo}'`;
   const auditorias = () => roles.arranque.$queryRaw<unknown[]>`SELECT accion FROM auditoria`;
 
   test.each<[string, () => Promise<unknown>]>([
@@ -79,10 +81,15 @@ describe("el aviso de corte", () => {
     }
   });
 
-  test("no espera a quien tiene tomado el cliente, como una baja: así no se cruzan", async () => {
-    await roles.arranque.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SELECT 1 FROM cliente WHERE id = '${A.id}' FOR NO KEY UPDATE`);
-      await c.e.web(A.id, A.usuarios[0]).pedirRetiro(c.id, "pedido");
+  test.each<[string, () => Promise<unknown>]>([
+    ["la desconexión de la web", () => c.e.web(A.id, A.usuarios[0]).pedirRetiro(c.id, "pedido")],
+    ["el corte del agente", () => conClienteDeAgente(A.id,
+      (tx: Transaccion) => tx.$executeRawUnsafe(RETIRAR("renovacion_incierta")), roles.agentes[0])],
+  ])("con la fila del cliente tomada como la toma el cambio de cuenta, %s no espera", async (_quien, cortar) => {
+    // Solo la fila, sin los candados: la baja y `x:cambiar-cuenta` la toman así.
+    await roles.migrador.$transaction(async (tx) => {
+      await tomarFilaDelCliente(tx, A.id);
+      await cortar();
     }, { timeout: 3_000 });
     expect(await cola()).toEqual(UN_CORTE);
   });

@@ -8,7 +8,7 @@ import { porCadaCliente } from "@/agente/por-cliente";
 import type { Reloj } from "@/agente/reloj";
 import { cargar } from "@/ahora/cargar";
 import { nivelDe } from "@/ahora/nivel";
-import { anotarNivel, purgarCola, type NivelAnotado } from "@/avisos/pico";
+import { anotarNivel, purgarCola, tomarTurno, type NivelAnotado } from "@/avisos/pico";
 import type { Transaccion } from "@/db/con-cliente";
 import { ErrorMostrable, motivoMostrable } from "@/errores";
 import type { EnTransaccion } from "@/gasto/transaccion";
@@ -41,6 +41,8 @@ function exigirParametros(entorno: DepsAvisar["entorno"]): void {
 }
 
 async function decidir(tx: Transaccion, { reloj, entorno }: DepsAvisar): Promise<NivelAnotado> {
+  // Antes de leer: con un cambio de cuenta a medias se espera, y lo que se lea después ya es lo que dejó.
+  if (!(await tomarTurno(tx))) return "nada";
   const { resumen, regla } = await cargar(tx, { ahora: reloj.ahora(), entorno });
   const calma = (await leerParametro(tx, "aviso_calma_min", entorno)).valor;
   const cierre = (await leerParametro(tx, "aviso_cierre_pico_min", entorno)).valor;
