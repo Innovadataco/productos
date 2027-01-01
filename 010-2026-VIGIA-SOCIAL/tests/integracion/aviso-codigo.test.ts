@@ -61,6 +61,18 @@ describe("del número al destino", () => {
       .toEqual([{ u: DOBLE, accion: "AVISOS_ENCENDIDOS" }]);
   });
 
+  test("la web acepta y escribe el código sin leer los intentos ni el texto: el texto lo pone la base", async () => {
+    const { solicitud, codigo } = await pedirYEmitir(roles, DOBLE_EN_A, 12);
+    const intento = await escribir(roles, DOBLE_EN_A, solicitud, codigo!);
+
+    expect(await consultar(roles.arranque, `SELECT a.texto = vs010_aviso_texto(a.texto_version) AS puesto,
+      i.id::text AS intento, i.usuario_id::text AS u FROM aviso_solicitud s
+      JOIN aviso_aceptacion a ON a.id = s.aceptacion_id JOIN aviso_intento i ON i.solicitud_id = s.id`))
+      .toEqual([{ puesto: true, intento, u: DOBLE }]);
+    await expect(comoPersona(roles, DOBLE_EN_A, (tx) => tx.$queryRaw`SELECT count(*) FROM aviso_intento`))
+      .rejects.toThrow(/permission denied for table aviso_intento/);
+  });
+
   test("el número no queda en claro en ninguna parte", async () => {
     await confirmar(roles, DOBLE_EN_A, 12);
     await confirmar(roles, DOBLE_EN_A, 13);
@@ -73,7 +85,7 @@ describe("del número al destino", () => {
 
   test.each([
     "evaluar()", "emitir(NULL, NULL, NULL, NULL)", "por_atender()", "destinos()", "despedidas()",
-    "despedida_cerrar(NULL)", "purgar()", "despedida_no_abre(NULL)",
+    "despedida_cerrar(NULL)", "purgar()", "despedida_no_abre(NULL)", "texto(1)",
   ])("la web no ejecuta vs010_aviso_%s", async (llamada) => {
     await expect(comoPersona(roles, DOBLE_EN_A, (tx) =>
       tx.$executeRawUnsafe(`SELECT public.vs010_aviso_${llamada}`))).rejects.toThrow(/permission denied for function/);

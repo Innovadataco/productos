@@ -5,6 +5,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { VERSION_DEL_TEXTO } from "@/avisos/web";
 import type { Transaccion } from "@/db/con-cliente";
 import { conSesion, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
 import { completarRegistro } from "@/db/ingreso";
@@ -13,6 +14,7 @@ import { huellaDeToken, nuevoToken, nuevoTokenConHuella } from "@/sesion/token";
 import { registroPara, sembrarEnlace } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeLlaves, clientesVistos } from "./apoyo/permisos";
 import { sembrarSesion, sesionesDe } from "./apoyo/sesiones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -53,6 +55,7 @@ beforeEach(async () => {
     `INSERT INTO usuario (id, correo) VALUES ('${USUARIO}', 'uno@ejemplo.example'), ('${ADMIN}', 'admin@ejemplo.example')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${USUARIO}', 'ejecutivo')`,
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
+    altaDeLlaves(CLIENTE, OTRO_CLIENTE),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -65,7 +68,7 @@ afterAll(async () => {
 
 /** Los clientes que se ven y quién dice la base que está trabajando. */
 const loQueSeVe = async (tx: Transaccion) => ({
-  clientes: (await tx.$queryRaw<Array<{ id: string }>>`SELECT id::text AS id FROM cliente ORDER BY id`).map((c) => c.id),
+  clientes: await clientesVistos(tx),
   usuario: (await tx.$queryRaw<Array<{ id: string }>>`SELECT vs010_usuario_actual()::text AS id`)[0]?.id,
 });
 const abierta = async (usuario: string) => (await abrirSesion(usuario, ingreso)).token;
@@ -123,20 +126,19 @@ describe("la sesión de punta a punta", () => {
     await conSesion(
       token,
       (tx, { usuarioId, clienteId }) =>
-        tx.$executeRaw`INSERT INTO auditoria (cliente_id, actor_id, accion)
-          VALUES (${clienteId}::text::uuid, ${usuarioId}::text::uuid, 'CAMBIO_PARAMETRO')`,
+        tx.$executeRaw`INSERT INTO aviso_aceptacion (id, cliente_id, usuario_id, texto_version)
+          VALUES (gen_random_uuid(), ${clienteId}::text::uuid, ${usuarioId}::text::uuid, ${VERSION_DEL_TEXTO})`,
       { base: app },
     );
 
     await expect(
-      arranque.$queryRaw`SELECT cliente_id::text AS cliente, actor_id::text AS actor FROM auditoria
-        WHERE accion = 'CAMBIO_PARAMETRO'`,
-    ).resolves.toEqual([{ cliente: CLIENTE, actor: USUARIO }]);
+      arranque.$queryRaw`SELECT cliente_id::text AS cliente, usuario_id::text AS autor FROM aviso_aceptacion`,
+    ).resolves.toEqual([{ cliente: CLIENTE, autor: USUARIO }]);
   });
 
   test("con una sola conexión, un pedido no deja nada fijado para el siguiente", async () => {
     await conSesion(await conElegido(USUARIO, CLIENTE), loQueSeVe, { base: app });
-    await expect(app.$queryRaw`SELECT id FROM cliente`).resolves.toEqual([]);
+    await expect(clientesVistos(app)).resolves.toEqual([]);
   });
 });
 

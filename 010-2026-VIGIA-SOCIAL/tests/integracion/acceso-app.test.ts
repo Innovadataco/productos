@@ -18,6 +18,7 @@ import { cabeceraDe, capturarRegistro, contextoDe, ORIGEN, ponerEntorno, post, R
 import { fotoDelAcceso, OTRO_RP_ID, sembrarEnlace, sembrarLlave } from "./apoyo/acceso";
 import { conectar, urlDe } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeLlaves, clientesVistos } from "./apoyo/permisos";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");
@@ -46,6 +47,7 @@ beforeEach(async () => {
     `INSERT INTO usuario (id, correo) VALUES ('${USUARIO}', '${CORREO}'), ('${ADMIN}', '${OPERADOR}')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${USUARIO}', 'ejecutivo')`,
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
+    altaDeLlaves(CLIENTE, OTRO_CLIENTE),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -118,9 +120,9 @@ describe("de la primera vez a trabajar", () => {
     await expect(estadoDeSesion(nuevas)).resolves.toMatchObject({ estado: "abierta", clienteId: CLIENTE });
     const visto = await conSesion(tokenDeSesion(nuevas)!, async (tx, contexto) => ({
       contexto,
-      clientes: await tx.$queryRaw`SELECT id::text AS id FROM cliente`,
+      clientes: await clientesVistos(tx),
     }));
-    expect(visto).toEqual({ contexto: { usuarioId: USUARIO, clienteId: CLIENTE }, clientes: [{ id: CLIENTE }] });
+    expect(visto).toEqual({ contexto: { usuarioId: USUARIO, clienteId: CLIENTE }, clientes: [CLIENTE] });
 
     await expect(salir(post({}, nuevas))).resolves.toMatchObject(ESTADO("fuera"));
     await expect(estadoDeSesion(nuevas)).resolves.toEqual({ estado: "ninguna" });

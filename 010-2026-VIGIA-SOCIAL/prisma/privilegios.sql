@@ -22,16 +22,18 @@ GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente, vs010_ingreso;
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_usuario_actual() TO vs010_app;
 
--- La app: su cliente activo, su usuario y las relaciones, solo para leer. Altas y bajas de clientes, usuarios y
--- relaciones van por comando, con el migrador. Nada en administrador_idc.
-GRANT SELECT ON TABLE cliente, usuario, usuario_cliente TO vs010_app;
+-- La app lee solo las columnas que usa y algunas de lo propio (la lista, en `web-lee-lo-justo.test.ts`): una de más la
+-- vería un SQL metido. De `usuario` y `usuario_cliente`, las que miran las políticas (sin el correo ni el rol); de
+-- `cliente`, nada: la lista para elegir sale de una función. Altas y bajas van por comando, con el migrador. Nada en
+-- administrador_idc.
+GRANT SELECT (id, estado) ON TABLE usuario TO vs010_app;
+GRANT SELECT (cliente_id, usuario_id) ON TABLE usuario_cliente TO vs010_app;
 
 -- El agente, menos que la app: ninguna tabla. Solo los ids de los clientes activos.
 GRANT EXECUTE ON FUNCTION vs010_clientes_activos() TO vs010_agente;
 
--- Auditoría: solo se inserta (y nadie más que la base pone el id y la hora). La app lee la de su cliente.
-GRANT INSERT (cliente_id, actor_id, accion, detalle) ON TABLE auditoria TO vs010_app, vs010_agente;
-GRANT SELECT ON TABLE auditoria TO vs010_app;
+-- Auditoría: ningún rol de servicio la lee ni la escribe. La escriben los comandos, con el migrador, y las funciones y
+-- los disparadores de la base: así una web comprometida no inventa registros.
 
 -- Sesiones: nadie toca `sesion` ni `auditoria_cuenta`; todo pasa por funciones. Ningún rol de servicio abre una
 -- sesión con solo decir quién es: el ingreso presenta un enlace vivo o una llave viva. La app, con la huella que le
@@ -55,10 +57,13 @@ GRANT EXECUTE ON FUNCTION vs010_intento_anotar(text, text, bytea, bytea) TO vs01
 GRANT EXECUTE ON FUNCTION vs010_cuenta_purgar() TO vs010_ingreso;
 
 -- Parámetros: la web y el agente solo los leen. Ningún rol de servicio los escribe.
-GRANT SELECT ON TABLE parametro TO vs010_app, vs010_agente;
+-- El `id` lo pide Prisma por su cuenta al leer la última versión.
+GRANT SELECT (id, cliente_id, clave, valor, version) ON TABLE parametro TO vs010_app;
+GRANT SELECT ON TABLE parametro TO vs010_agente;
 
 -- Llaves: la app y el agente solo leen la de su cliente.
-GRANT SELECT ON TABLE llave_cliente TO vs010_app, vs010_agente;
+GRANT SELECT (cliente_id, version, sobre, kid_maestra, destruida_en) ON TABLE llave_cliente TO vs010_app;
+GRANT SELECT ON TABLE llave_cliente TO vs010_agente;
 -- La baja: el dueño se limita a las columnas que cambia. Puede volver a concedérselo, así que frena un error, no a
 -- quien tenga su clave. Una migración que rellene otras columnas de estas tablas tendrá que concederlo y quitarlo.
 REVOKE UPDATE ON TABLE cliente, llave_cliente, usuario FROM vs010_migrador;
@@ -75,7 +80,10 @@ REVOKE UPDATE, DELETE, TRUNCATE ON TABLE clave_maestra_comprobacion FROM vs010_m
 
 -- Gasto de X: nadie borra. El agente no escribe `previo_micro` (lo pone la base) ni cambia lo inmutable; la web solo
 -- lee, y de las reservas solo lo que dice si el freno está puesto y cuánto lleva lo propio.
-GRANT SELECT ON TABLE gasto_ciclo, x_estado TO vs010_app, vs010_agente;
+GRANT SELECT ON TABLE x_estado TO vs010_app, vs010_agente;
+GRANT SELECT (cliente_id, servicio, inicio, fin, total_micro, previo_micro, tope_propio_micro)
+  ON TABLE gasto_ciclo TO vs010_app;
+GRANT SELECT ON TABLE gasto_ciclo TO vs010_agente;
 GRANT INSERT (cliente_id, servicio, inicio, fin, tope_propio_micro) ON TABLE gasto_ciclo TO vs010_agente;
 GRANT UPDATE (total_micro, tope_propio_micro, actualizado_en) ON TABLE gasto_ciclo TO vs010_agente;
 GRANT SELECT ON TABLE gasto_reserva TO vs010_agente;
@@ -87,20 +95,15 @@ GRANT UPDATE (estado, costo_micro, cerrada_en) ON TABLE gasto_reserva TO vs010_a
 GRANT INSERT ON TABLE x_estado TO vs010_agente;
 GRANT UPDATE (fallas, hasta, motivo, freno_dia, freno_sondeos, freno_proximo) ON TABLE x_estado TO vs010_agente;
 
--- Lectura de X. De `publicacion` la web solo lee estas columnas: ni el texto cifrado, ni el id de X, ni el hilo. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR UPDATE SKIP
--- LOCKED del borrado por lotes (la política lleva CHECK false). La web no ve el turno, el cursor, la marca ni los ids ajenos de la lectura, los ids de terceros
--- ni las huellas.
+-- Lectura de X. De `publicacion` la web solo lee estas columnas: ni el texto cifrado, ni el id de X, ni el hilo; de las
+-- fuentes, la marca de tiempo y los huecos, sin cursor ni ids. Las cifras, los seguidores, el ritmo de lectura, los ids
+-- de terceros y las huellas, nada. El agente no cambia publicaciones ni huellas: UPDATE (cliente_id) solo permite el FOR
+-- UPDATE SKIP LOCKED del borrado por lotes (la política lleva CHECK false).
 GRANT SELECT (id, cliente_id, origen, autor_x_id, creada_en, leida_en, vence_en) ON TABLE publicacion TO vs010_app;
 GRANT SELECT ON TABLE publicacion TO vs010_agente;
-GRANT SELECT ON TABLE publicacion_cifras, cuenta_seguidores TO vs010_app, vs010_agente;
-GRANT SELECT ON TABLE publicacion_tercero, publicacion_huella, lectura_cliente, lectura_fuente TO vs010_agente;
-GRANT SELECT (cliente_id, relectura_hora_hasta, relectura_hora_no_antes_de, hora_dia, hora_acierto_en,
-  hora_sin_acierto_desde, relectura_dia, dia_acierto_en, dia_sin_acierto_desde, seguidores_dia, seguidores_acierto_en,
-  seguidores_sin_acierto_desde, propio_fallas, propio_hasta, propio_motivo, propio_sin_leer_desde,
-  extras_no_antes_de) ON TABLE lectura_cliente TO vs010_app;
-GRANT SELECT (cliente_id, fuente, marca_en, desde_fecha, por_pagina, recibidas,
-  iniciado_en, vueltas, descartadas, apartadas, posible_hueco, posible_hueco_en, dudoso_hasta, historia_parcial, historia_parcial_en)
-  ON TABLE lectura_fuente TO vs010_app;
+GRANT SELECT ON TABLE publicacion_cifras, cuenta_seguidores, publicacion_tercero, publicacion_huella,
+  lectura_cliente, lectura_fuente TO vs010_agente;
+GRANT SELECT (cliente_id, fuente, marca_en, por_pagina, posible_hueco, dudoso_hasta) ON TABLE lectura_fuente TO vs010_app;
 GRANT INSERT (id, cliente_id, x_id, origen, autor_x_id, tipo, conversacion_x_id, responde_a_x_id, creada_en, vence_en,
   texto_sobre, llave_version) ON TABLE publicacion TO vs010_agente;
 GRANT INSERT ON TABLE publicacion_tercero, publicacion_huella, cuenta_seguidores TO vs010_agente;
@@ -121,7 +124,8 @@ GRANT EXECUTE ON FUNCTION vs010_olvidar_publicacion(text, bytea, text) TO vs010_
 
 -- Conexión con X. La web escribe el canje, confirma y pide retirar; NUNCA lee `permiso_sobre` ni el turno, y no marca
 -- dueña. El agente no crea ni borra autorizaciones.
-GRANT SELECT ON TABLE x_cuenta TO vs010_app, vs010_agente;
+GRANT SELECT (cliente_id, cuenta_x_id, es_duena) ON TABLE x_cuenta TO vs010_app;
+GRANT SELECT ON TABLE x_cuenta TO vs010_agente;
 GRANT INSERT (cliente_id, cuenta_x_id) ON TABLE x_cuenta TO vs010_app;
 GRANT SELECT, INSERT, DELETE ON TABLE x_intento TO vs010_app;
 GRANT SELECT (cliente_id, vence_en) ON TABLE x_intento TO vs010_agente;
@@ -151,16 +155,15 @@ GRANT SELECT ON TABLE analisis_total_dia TO vs010_agente;
 GRANT INSERT (cliente_id, dia, estado, postura, tema, gravedad, cantidad) ON TABLE analisis_total_dia TO vs010_agente;
 GRANT UPDATE (cantidad) ON TABLE analisis_total_dia TO vs010_agente;
 GRANT SELECT ON TABLE persona_vigilada TO vs010_agente;
-GRANT SELECT (cliente_id, version, cuenta_x_id) ON TABLE persona_vigilada TO vs010_app;
+GRANT SELECT (cliente_id, cuenta_x_id) ON TABLE persona_vigilada TO vs010_app;
 
--- Avisos. La web escribe lo suyo y NUNCA lee de vuelta el número ni las huellas; de la despedida y de los topes, nada.
-GRANT EXECUTE ON FUNCTION vs010_aviso_texto(integer) TO vs010_app;
+-- Avisos. La web escribe lo suyo y NUNCA lee de vuelta el número ni las huellas; de los códigos
+-- escritos, de la despedida y de los topes, nada. El texto que se acepta lo pone un disparador.
 GRANT INSERT (id, cliente_id, usuario_id, texto_version) ON TABLE aviso_aceptacion TO vs010_app;
 GRANT INSERT (id, cliente_id, usuario_id, aceptacion_id, numero_sobre, llave_version) ON TABLE aviso_solicitud TO vs010_app;
 GRANT SELECT (id, cliente_id, usuario_id, aceptacion_id, estado, ultimos, restantes, pedida_en, vence_en)
   ON TABLE aviso_solicitud TO vs010_app;
 GRANT INSERT (id, cliente_id, usuario_id, solicitud_id, codigo_huella) ON TABLE aviso_intento TO vs010_app;
-GRANT SELECT (id, cliente_id, usuario_id, solicitud_id, evaluado_en) ON TABLE aviso_intento TO vs010_app;
 GRANT SELECT (cliente_id, usuario_id, ultimos, confirmado_en, horario_desde, horario_hasta)
   ON TABLE aviso_destino TO vs010_app;
 GRANT UPDATE (horario_desde, horario_hasta) ON TABLE aviso_destino TO vs010_app;
@@ -170,8 +173,7 @@ GRANT EXECUTE ON FUNCTION vs010_aviso_apagar() TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_aviso_pico_anotar(text, integer, integer), vs010_aviso_cola_purgar(),
   vs010_aviso_turno() TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_aviso_por_atender(), vs010_aviso_emitir(uuid, bytea, text, bytea),
-  vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_cerrar(uuid),
-  vs010_aviso_despedida_no_abre(uuid)
+  vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_no_abre(uuid)
   TO vs010_agente;
 -- La purga es la única sin cliente activo. El candado de los topes no lo ejecuta ni lo lee ningún rol de servicio.
 GRANT EXECUTE ON FUNCTION vs010_aviso_purgar() TO vs010_agente;

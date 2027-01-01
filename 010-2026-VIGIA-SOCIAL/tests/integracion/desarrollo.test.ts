@@ -78,8 +78,8 @@ describe("base de desarrollo", () => {
                rolbypassrls AS salta
         FROM pg_roles WHERE rolname = current_user`;
       expect(filas).toEqual([{ actual: "vs010_app", base: DESARROLLO, superusuario: false, salta: false }]);
-      // Migrada y con privilegios: la app puede leer `cliente` (sin cliente fijado, 0 filas).
-      expect(await app.$queryRaw`SELECT id FROM cliente`).toEqual([]);
+      // Migrada y con privilegios: la app puede leer las llaves (sin cliente fijado, 0 filas).
+      expect(await app.$queryRaw`SELECT version FROM llave_cliente`).toEqual([]);
     } finally {
       await app.$disconnect();
     }

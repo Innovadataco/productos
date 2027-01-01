@@ -118,6 +118,9 @@ describe("la web", () => {
     ["el turno", "SELECT turno_id FROM lectura_cliente"],
     ["los ids de terceros", "SELECT * FROM publicacion_tercero"],
     ["las huellas", "SELECT * FROM publicacion_huella"],
+    ["las cifras", "SELECT me_gusta FROM publicacion_cifras"],
+    ["los seguidores", "SELECT cliente_id FROM cuenta_seguidores"],
+    ["el ritmo de lectura", "SELECT hora_dia FROM lectura_cliente"],
   ])("no lee %s", async (_caso, sentencia) => {
     const r = await como("vs010_app", (tx) => intentar(tx, sentencia));
     expect(r.error).toMatch(/permission denied/);
@@ -151,11 +154,11 @@ describe("la web", () => {
     expect(r.error).toBe("");
   });
 
-  test("lo vencido deja de verse aunque nadie lo haya borrado, con sus cifras", async () => {
-    const vistas = await como("vs010_app", async (tx) => [
-      await contar(tx, "publicacion"),
-      await contar(tx, "publicacion_cifras"),
-    ]);
+  test("lo vencido deja de verse aunque nadie lo haya borrado; sus cifras, ni con el permiso devuelto", async () => {
+    const vistas = await sinDejarRastro(arranque, "GRANT SELECT ON publicacion_cifras TO vs010_app", async (tx) => {
+      await pasarARol(tx, "vs010_app", { cliente: CLIENTE_A, usuario: USUARIO });
+      return [await contar(tx, "publicacion"), await contar(tx, "publicacion_cifras")];
+    });
     expect(vistas).toEqual([3, 3 * LECTURAS_DE_CIFRAS]);
   });
 });

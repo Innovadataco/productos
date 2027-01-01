@@ -11,6 +11,7 @@ import { baseDe, desconectarTodas, LIMITES_DE_CONEXION } from "@/db/prisma";
 import { huellaDeToken, nuevoToken, paseDeToken } from "@/sesion/token";
 import { conectar, urlDe } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeLlaves } from "./apoyo/permisos";
 import { sembrarSesion } from "./apoyo/sesiones";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
@@ -36,6 +37,7 @@ beforeEach(async () => {
     `INSERT INTO usuario (id, correo) VALUES ('${QUIEN_ATACA}', 'a@ejemplo.example'), ('${OTRA_PERSONA}', 'b@ejemplo.example')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE_A}', '${QUIEN_ATACA}', 'ejecutivo'),
        ('${CLIENTE_B}', '${OTRA_PERSONA}', 'ejecutivo')`,
+    altaDeLlaves(CLIENTE_A, CLIENTE_B),
   ]) {
     await arranque.$executeRawUnsafe(sentencia);
   }
@@ -116,9 +118,9 @@ const nombreTomado = (error: unknown): number | null => {
 async function atacar(web: PrismaClient, opciones: { base?: PrismaClient }, deAntemano: Trampa | null) {
   const leer = (token: string) =>
     conSesion(token, async (tx) => {
-      const [fila] = await tx.$queryRaw<Array<{ pid: number; cliente: string | null; nombres: string | null }>>`
+      const [fila] = await tx.$queryRaw<Array<{ pid: number; cliente: string | null; vistos: string | null }>>`
         SELECT pg_backend_pid()::int AS pid, vs010_cliente_actual()::text AS cliente,
-          (SELECT string_agg(nombre, ',') FROM cliente) AS nombres`;
+          (SELECT string_agg(cliente_id::text, ',') FROM llave_cliente) AS vistos`;
       return fila!;
     }, opciones);
   const deQuienAtaca = await leer(atacante);
@@ -128,7 +130,7 @@ async function atacar(web: PrismaClient, opciones: { base?: PrismaClient }, deAn
   const botin = await recoger(web);
   return {
     mismaConexion: new Set([deQuienAtaca.pid, antes.pid, deLaOtra?.pid, botin.pid]).size === 1,
-    leeLoSuyo: deLaOtra?.cliente === CLIENTE_B && deLaOtra.nombres === "Cliente Ficticio B",
+    leeLoSuyo: deLaOtra?.cliente === CLIENTE_B && deLaOtra.vistos === CLIENTE_B,
     seVeElPase: botin.pase === paseDeToken(victima),
     seVeLaHuella: botin.huella === huellaDeToken(victima)!.toString("hex"),
     cambiadas: Number(botin.cambiadas),

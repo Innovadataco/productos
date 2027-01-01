@@ -9,6 +9,7 @@ import { conSesion, conSesionSinRenovar, SesionInvalida } from "@/db/con-sesion"
 import { huellaDeToken, nuevoToken, paseDeHuella, paseDeToken } from "@/sesion/token";
 import { conectar, urlDe } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeCuenta, altaDeLlaves, clientesVistos, intentoDe } from "./apoyo/permisos";
 import {
   cerrar, fijar, huellaAlAzar, INACTIVIDAD_MAXIMA_MIN, sembrarSesion, type Siembra, validar, VIDA_MAXIMA_MIN,
 } from "./apoyo/sesiones";
@@ -37,7 +38,7 @@ beforeEach(async () => {
     `INSERT INTO usuario (id, correo) VALUES ('${DOBLE}', 'doble@ejemplo.example'), ('${SOLO_B}', 'b@ejemplo.example')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE_A}', '${DOBLE}', 'ejecutivo'),
        ('${CLIENTE_B}', '${DOBLE}', 'ejecutivo'), ('${CLIENTE_B}', '${SOLO_B}', 'ejecutivo')`,
-    `INSERT INTO auditoria (cliente_id, accion) VALUES ('${CLIENTE_A}', 'ALTA_CLIENTE'), ('${CLIENTE_B}', 'ALTA_CLIENTE')`,
+    altaDeLlaves(CLIENTE_A, CLIENTE_B),
   ]) {
     await arranque.$executeRawUnsafe(sentencia);
   }
@@ -74,17 +75,17 @@ const comoWeb = <T>(variables: Record<string, string>, fn: (tx: Prisma.Transacti
     return fn(tx);
   });
 
-type Visto = { usuario: string | null; cliente: string | null; clientes: number; auditoria: number };
+type Visto = { usuario: string | null; cliente: string | null; vistos: string[] };
 
 const mirarLoVisible = async (db: Prisma.TransactionClient): Promise<Visto> => {
   const [fila] = await db.$queryRaw<Visto[]>`
     SELECT vs010_usuario_actual()::text AS usuario, vs010_cliente_actual()::text AS cliente,
-      (SELECT count(*)::int FROM cliente) AS clientes, (SELECT count(*)::int FROM auditoria) AS auditoria`;
+      ARRAY(SELECT cliente_id::text FROM llave_cliente ORDER BY 1) AS vistos`;
   return fila!;
 };
 
-const NADA: Visto = { usuario: null, cliente: null, clientes: 0, auditoria: 0 };
-const DE_A: Visto = { usuario: DOBLE, cliente: CLIENTE_A, clientes: 1, auditoria: 1 };
+const NADA: Visto = { usuario: null, cliente: null, vistos: [] };
+const DE_A: Visto = { usuario: DOBLE, cliente: CLIENTE_A, vistos: [CLIENTE_A] };
 
 const VARIABLES_DE_B = { "app.cliente_id": CLIENTE_B, "app.usuario_id": SOLO_B };
 
@@ -112,8 +113,7 @@ describe("quién es y de qué cliente lo dice el pase", () => {
   test("no escribe en otro cliente", async () => {
     const { pase } = await sesion();
     await expect(comoWeb({ ...VARIABLES_DE_B, "app.sesion": pase }, (tx) =>
-      tx.$executeRaw`INSERT INTO auditoria (cliente_id, actor_id, accion)
-        VALUES (${CLIENTE_B}::text::uuid, ${DOBLE}::text::uuid, 'CAMBIO_PARAMETRO')`)).rejects.toThrow(/row-level security/);
+      tx.$executeRawUnsafe(altaDeCuenta(CLIENTE_B)))).rejects.toThrow(/row-level security/);
   });
 
   test.each([
@@ -173,7 +173,7 @@ describe("quién es y de qué cliente lo dice el pase", () => {
     const { pase } = await sesion();
     await arranque.$executeRawUnsafe(cambio);
     expect(await comoWeb({ "app.sesion": pase }, mirarLoVisible)).toMatchObject({
-      usuario: DOBLE, cliente: null, auditoria: 0,
+      usuario: DOBLE, cliente: null, vistos: [],
     });
   });
 });
@@ -219,7 +219,7 @@ describe("el pase no es la huella", () => {
     const queConserva = new PrismaClient({ datasourceUrl: url.toString() });
     try {
       await conSesion(token, async (tx) => {
-        await tx.cliente.findMany();
+        await clientesVistos(tx);
         const preparadas = await tx.$queryRaw<Array<{ texto: string }>>`SELECT statement AS texto FROM pg_prepared_statements`;
         expect(preparadas.length).toBeGreaterThan(1);
         const visto = JSON.stringify(preparadas);
@@ -273,20 +273,17 @@ describe("el pase no es la huella", () => {
 
 /** Lo que se intenta después de que la sesión se cierre: las dos clases de consulta de Prisma. */
 const DESPUES: Array<[string, (tx: Prisma.TransactionClient) => Promise<unknown>]> = [
-  ["consulta cruda que lee", (tx) => tx.$queryRaw`SELECT id::text AS id FROM cliente`],
-  ["consulta cruda que escribe", (tx) => tx.$executeRaw`INSERT INTO auditoria (cliente_id, actor_id, accion)
-    VALUES (${CLIENTE_A}::text::uuid, ${DOBLE}::text::uuid, 'CAMBIO_PARAMETRO')`],
-  ["consulta de modelo que lee", (tx) => tx.cliente.findMany()],
-  ["consulta de modelo que escribe", (tx) => tx.auditoria.createMany({
-    data: { clienteId: CLIENTE_A, actorId: DOBLE, accion: "CAMBIO_PARAMETRO" },
-  })],
+  ["consulta cruda que lee", clientesVistos],
+  ["consulta cruda que escribe", (tx) => tx.$executeRawUnsafe(altaDeCuenta(CLIENTE_A))],
+  ["consulta de modelo que lee", (tx) => tx.llaveCliente.findMany({ select: { version: true } })],
+  ["consulta de modelo que escribe", (tx) => tx.xIntento.createMany({ data: intentoDe(CLIENTE_A, DOBLE) })],
 ];
 
 describe("una sesión que se cierra a mitad", () => {
   test.each(DESPUES)("%s: llega como «sin sesión», no como vacío", async (_caso, consulta) => {
     const { token, huella } = await conToken();
     const trabajo = conSesion(token, async (tx) => {
-      expect(await tx.cliente.findMany()).toHaveLength(1);
+      expect(await clientesVistos(tx)).toEqual([CLIENTE_A]);
       await cerrarPorFuera(huella);
       return consulta(tx);
     }, { base: app });

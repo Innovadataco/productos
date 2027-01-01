@@ -10,6 +10,7 @@ import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
+import { altaDeCuenta, altaDeLlaves } from "./apoyo/permisos";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 import { abrirPase, conCliente } from "./apoyo/web";
 
@@ -42,8 +43,7 @@ beforeEach(async () => {
        ('${SUELTO}', 'suelto@ejemplo.example')`,
     `INSERT INTO usuario_cliente (cliente_id, usuario_id, rol) VALUES ('${CLIENTE}', '${MIEMBRO}', 'ejecutivo')`,
     `INSERT INTO administrador_idc (usuario_id) VALUES ('${ADMIN}')`,
-    `INSERT INTO llave_cliente (cliente_id, version, sobre, kid_maestra) VALUES ('${CLIENTE}', 1, '{}', 'v1')`,
-    `INSERT INTO auditoria (cliente_id, accion) VALUES ('${CLIENTE}', 'ALTA_CLIENTE')`,
+    altaDeLlaves(CLIENTE),
   ]) {
     await migrador.$executeRawUnsafe(sentencia);
   }
@@ -58,7 +58,8 @@ afterAll(async () => {
   await Promise.all([arranque, migrador, app, agente].map((db) => db?.$disconnect()));
 });
 
-const TABLAS = ["cliente", "parametro", "auditoria", "llave_cliente"] as const;
+/** Las que la web y el agente leen. */
+const TABLAS = ["parametro", "llave_cliente"] as const;
 
 /** Las tablas en las que la conexión ve alguna fila. */
 async function visibles(tx: Transaccion, tablas: readonly string[] = TABLAS): Promise<string[]> {
@@ -75,24 +76,17 @@ const activo = async (tx: Transaccion): Promise<string | null> => {
   return fila!.id;
 };
 
-/** Todo lo que la app alcanza con ese usuario: lo que lee y en qué tablas logra insertar. */
-const alcance = (usuario: string) => async (tx: Transaccion): Promise<string[]> => {
+/** Todo lo que la app alcanza con ese usuario: lo que lee y si logra insertar. */
+const alcance = async (tx: Transaccion): Promise<string[]> => {
   const alcanzado = (await visibles(tx)).map((tabla) => `lee ${tabla}`);
-  for (const [tabla, sentencia] of [
-    [
-      "auditoria",
-      `INSERT INTO auditoria (cliente_id, actor_id, accion) VALUES ('${CLIENTE}', '${usuario}', 'CAMBIO_PARAMETRO')`,
-    ],
-  ] as const) {
-    const { error } = await intentar(tx, sentencia);
-    if (!/row-level security/.test(error)) alcanzado.push(error === "" ? `inserta ${tabla}` : `${tabla}: ${error}`);
-  }
-  return alcanzado;
+  const { error } = await intentar(tx, altaDeCuenta(CLIENTE));
+  if (/row-level security/.test(error)) return alcanzado;
+  return [...alcanzado, error === "" ? "inserta x_cuenta" : `x_cuenta: ${error}`];
 };
 
-const TODO = [...TABLAS.map((tabla) => `lee ${tabla}`), "inserta auditoria"];
+const TODO = [...TABLAS.map((tabla) => `lee ${tabla}`), "inserta x_cuenta"];
 
-const comoApp = (usuario: string) => conCliente(CLIENTE, usuario, alcance(usuario), app);
+const comoApp = (usuario: string) => conCliente(CLIENTE, usuario, alcance, app);
 
 const BAJA_DE_CLIENTE = `UPDATE cliente SET estado = 'baja', baja_en = now() WHERE id = '${CLIENTE}'`;
 const bajaDeUsuario = (usuario: string) => `UPDATE usuario SET estado = 'baja' WHERE id = '${usuario}'`;
@@ -109,7 +103,7 @@ describe("entre dos transacciones, el cambio confirmado corta el acceso", () => 
     await conMigrador((tx) => bajaEnTransaccion(tx, CLIENTE));
     expect(await comoApp(MIEMBRO)).toEqual([]);
     expect(await comoApp(ADMIN)).toEqual([]);
-    expect(await conClienteDeAgente(CLIENTE, (tx) => visibles(tx, ["parametro", "llave_cliente"]), agente)).toEqual([]);
+    expect(await conClienteDeAgente(CLIENTE, (tx) => visibles(tx), agente)).toEqual([]);
   });
 
   test.each([
@@ -139,14 +133,14 @@ describe("entre dos transacciones, el cambio confirmado corta el acceso", () => 
     for (const db of [app, migrador]) {
       expect(await conClienteDeAgente(CLIENTE, activo, db)).toBeNull();
     }
-    expect(await conClienteDeAgente(CLIENTE, (tx) => visibles(tx, TABLAS), app)).toEqual([]);
+    expect(await conClienteDeAgente(CLIENTE, (tx) => visibles(tx), app)).toEqual([]);
   });
 });
 
 describe("(e) el agente", () => {
   test("lee su cliente activo sin usuario", async () => {
     expect(await conClienteDeAgente(CLIENTE, activo, agente)).toBe(CLIENTE);
-    expect(await conClienteDeAgente(CLIENTE, (tx) => visibles(tx, ["parametro", "llave_cliente"]), agente)).toEqual([
+    expect(await conClienteDeAgente(CLIENTE, (tx) => visibles(tx), agente)).toEqual([
       "parametro",
       "llave_cliente",
     ]);
@@ -178,7 +172,7 @@ const FUNCION_0001 = `CREATE OR REPLACE FUNCTION vs010_cliente_actual() RETURNS 
 const comoAppTras = (cambios: string[], usuario = MIEMBRO) =>
   sinDejarRastro(arranque, cambios, async (tx) => {
     await pasarARol(tx, "vs010_app", { cliente: CLIENTE, usuario });
-    return alcance(usuario)(tx).catch((error: unknown) => [String(error)]);
+    return alcance(tx).catch((error: unknown) => [String(error)]);
   });
 
 const SESION_SIN_USO = [expect.stringContaining("VS001")];

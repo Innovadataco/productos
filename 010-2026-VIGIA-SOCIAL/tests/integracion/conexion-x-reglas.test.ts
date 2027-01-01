@@ -6,6 +6,7 @@ import { conMigrador } from "@/db/migrador";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, fabricaEnBase, sembrarConexion, type Roles } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
+import { CON_AUDITORIA } from "./apoyo/permisos";
 import { intentar, pasarARol, sinDejarRastro } from "./apoyo/transacciones";
 import { bloquearConexion } from "@/conexion-x/base-comun";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
@@ -416,9 +417,9 @@ describe("la auditoría", () => {
     ]);
   });
 
-  test.each(["vs010_app", "vs010_agente"] as const)("%s no puede escribir una línea X_ a mano", async (rol) => {
+  test.each(["vs010_app", "vs010_agente"] as const)("%s no podría escribir una línea X_ a mano ni con el permiso devuelto", async (rol) => {
     const acciones = ["X_CONECTADA", "X_RETIRO_PEDIDO", "X_CERRADA", "X_REVISAR_EN_X", "X_PERMISO_SOBRANTE"];
-    await sinDejarRastro(roles.arranque, [], async (tx) => {
+    await sinDejarRastro(roles.arranque, [...CON_AUDITORIA], async (tx) => {
       await pasarARol(tx, rol, { cliente: A.id, usuario: PRIMERA });
       for (const accion of acciones) {
         const actor = rol === "vs010_app" ? `'${PRIMERA}'` : "NULL";
