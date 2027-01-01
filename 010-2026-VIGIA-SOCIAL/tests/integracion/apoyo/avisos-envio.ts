@@ -86,6 +86,15 @@ export async function corte(roles: Roles, cliente: string = A.id, encoladoHace =
   return id;
 }
 
+/**
+ * El reloj de un servidor en máquina virtual puede retroceder unas décimas, y lo que tocaba «ahora mismo» deja de tocar.
+ * Lo que toca a menos de medio segundo se da por llegado. No espera las filas que otra transacción tenga tomadas.
+ */
+const absorberSalto = (roles: Roles) =>
+  forzar(roles.arranque, `UPDATE aviso_envio SET proximo_en = proximo_en - interval '1 second' WHERE id IN (
+    SELECT id FROM aviso_envio WHERE abs(extract(epoch FROM proximo_en - clock_timestamp())) < 0.5
+    FOR UPDATE SKIP LOCKED)`);
+
 const llamar = <T>(roles: Roles, cliente: string, sql: string) =>
   comoAgente(roles, cliente, (tx) => tx.$queryRawUnsafe<T[]>(sql));
 
@@ -97,10 +106,12 @@ export interface Revisada {
 }
 
 /** Todo lo que devuelve: las parejas que tocan y las razones que esa llamada escribió. */
-export const revisarTodo = (roles: Roles, cliente: string = A.id, zona = ZONA) =>
-  llamar<Revisada>(roles, cliente,
+export const revisarTodo = async (roles: Roles, cliente: string = A.id, zona = ZONA) => {
+  await absorberSalto(roles);
+  return llamar<Revisada>(roles, cliente,
     `SELECT aviso::text AS aviso, tipo, usuario::text AS usuario, motivo
      FROM public.vs010_aviso_envio_revisar('${CANAL}', '${zona}')`);
+};
 
 /** Solo las parejas que tocan. */
 export const revisar = async (roles: Roles, cliente: string = A.id, zona = ZONA) =>
@@ -118,8 +129,10 @@ export async function tomarEn(tx: Transaccion, aviso: string, usuario: string, t
   return filas[0]!;
 }
 
-export const tomar = (roles: Roles, quien: Quien, aviso: string, topes: Partial<Topes> = {}, zona = ZONA) =>
-  comoAgente(roles, quien.cliente, (tx) => tomarEn(tx, aviso, quien.usuario, topes, zona));
+export const tomar = async (roles: Roles, quien: Quien, aviso: string, topes: Partial<Topes> = {}, zona = ZONA) => {
+  await absorberSalto(roles);
+  return comoAgente(roles, quien.cliente, (tx) => tomarEn(tx, aviso, quien.usuario, topes, zona));
+};
 
 export type Resultado = "enviado" | "fallo" | "incierto";
 
