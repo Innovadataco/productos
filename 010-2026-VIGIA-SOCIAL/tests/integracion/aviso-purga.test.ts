@@ -165,8 +165,9 @@ describe("no espera a nadie: lo tomado se deja", () => {
 });
 
 describe("pedir otro código no alarga los 30 días", () => {
+  // También las deja pedidas un minuto antes: si el reloj de la base retrocede, la siguiente debe seguir siendo la última.
   const desde = (cuanto: string) =>
-    forzar(roles.arranque, `UPDATE aviso_solicitud SET numero_desde = ${hace(cuanto)}`);
+    forzar(roles.arranque, `UPDATE aviso_solicitud SET numero_desde = ${hace(cuanto)}, pedida_en = pedida_en - interval '1 minute'`);
   const dias = async () => {
     const [fila] = await consultar<{ dias: number }>(roles.arranque, `SELECT extract(day FROM now() - numero_desde)::int AS dias
       FROM aviso_solicitud ORDER BY pedida_en DESC LIMIT 1`);

@@ -4,7 +4,7 @@ import {
   conectarRoles, contar, DOBLE, DOBLE_EN_A, forzar, type Roles, sembrarAvisos, soltarRoles,
 } from "./apoyo/avisos";
 import {
-  A, alerta, CANAL, cerrar, conAgenteAbierto, corte, destinosPara, enviar, envio, limpiar, pasar, revisar, tomar, tomarEn,
+  A, alerta, B, CANAL, cerrar, conAgenteAbierto, corte, destinosPara, enviar, envio, limpiar, pasar, revisar, tomar, tomarEn,
 } from "./apoyo/avisos-envio";
 
 let roles: Roles;
@@ -123,7 +123,7 @@ describe("abandonado y tardío", () => {
   test("otro cliente no cierra el envío, y un resultado que no existe da error", async () => {
     const aviso = await alerta(roles);
     const t = await tomar(roles, DOBLE_EN_A, aviso);
-    expect(await cerrar(roles, "00000000-0000-4000-8000-0000000000b2", t, "enviado").catch(() => false)).toBe(false);
+    expect(await cerrar(roles, B.id, t, "enviado")).toBe(false);
     await expect(cerrar(roles, A.id, t, "otro" as "enviado")).rejects.toThrow(/resultado no existe/);
     expect(await deDoble(aviso)).toMatchObject({ estado: "enviando" });
   });
@@ -142,6 +142,15 @@ describe("número o llave que no abre", () => {
     await nuevoNumero();
     expect(await revisar(roles)).toHaveLength(1);
     expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: true });
+  });
+
+  test("otro cliente no lo devuelve a la espera", async () => {
+    const t = await tomar(roles, DOBLE_EN_A, await alerta(roles));
+    await conAgenteAbierto(roles, B.id, async (tx) => {
+      await tx.$executeRawUnsafe(`SELECT public.vs010_aviso_envio_no_abre('${t.envio}', ${t.intento})`);
+    }, async () => {});
+    expect(await contar(roles.arranque, "aviso_envio", "estado = 'enviando'")).toBe(1);
+    expect(await contar(roles.arranque, "aviso_mensaje")).toBe(1);
   });
 
   test("sin la llave del cliente, cada aviso vivo dice por qué; los terminados no", async () => {
