@@ -242,6 +242,9 @@ describe("auditoría de la cuenta, acciones nuevas", () => {
     "SESIONES_CERRADAS_POR_ADMIN",
     "ENLACE_CERRADO_POR_ADMIN",
     "PURGA",
+    "AVISO_CARGADO",
+    "AVISO_CONFIRMADO",
+    "AVISOS_APAGADOS",
   ])("admite %s con actor, llave y enlace", async (accion) => {
     const sentencia = `INSERT INTO auditoria_cuenta (usuario_id, actor_id, llave_id, enlace_id, accion)
       VALUES ('${USUARIO}', '${OTRO}', gen_random_uuid(), gen_random_uuid(), '${accion}')`;

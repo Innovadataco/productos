@@ -327,3 +327,326 @@ CREATE POLICY aviso_despedida_migrador_borra ON aviso_despedida FOR DELETE TO vs
 CREATE POLICY aviso_tope_migrador_lee ON aviso_tope FOR SELECT TO vs010_migrador USING (true);
 CREATE POLICY aviso_tope_migrador_alta ON aviso_tope FOR INSERT TO vs010_migrador WITH CHECK (true);
 CREATE POLICY aviso_tope_migrador_borra ON aviso_tope FOR DELETE TO vs010_migrador USING (true);
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- El código. El agente lo genera y lo evalúa; la web solo escribe y mira el resultado.
+
+ALTER TABLE auditoria_cuenta DROP CONSTRAINT auditoria_cuenta_accion_valida;
+ALTER TABLE auditoria_cuenta ADD CONSTRAINT auditoria_cuenta_accion_valida
+  CHECK (accion IN ('SESION_ABIERTA', 'SESION_CERRADA', 'SESIONES_CERRADAS_POR_BAJA', 'ALTA_ADMIN', 'ENLACE_CREADO',
+                    'LLAVE_REGISTRADA', 'LLAVES_REVOCADAS', 'USUARIO_BAJA', 'SESIONES_CERRADAS_POR_REVOCACION',
+                    'SESIONES_CERRADAS_POR_ADMIN', 'ENLACE_CERRADO_POR_ADMIN', 'PURGA', 'AVISO_CARGADO',
+                    'AVISO_CONFIRMADO', 'AVISOS_APAGADOS'));
+
+-- Lo que hay que atender del cliente activo. De paso borra lo vencido, de cualquier cliente: hoy no hay otro sitio.
+CREATE FUNCTION vs010_aviso_por_atender()
+  RETURNS TABLE (solicitud uuid, usuario uuid, sobre jsonb, llave_version integer)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_cliente constant uuid := public.vs010_cliente_actual();
+  v_limite constant timestamptz := pg_catalog.clock_timestamp() - interval '24 hours';
+BEGIN
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  DELETE FROM public.aviso_intento AS i WHERE i.escrito_en < v_limite;
+  -- Lo que cargó el comando espera a la persona: no vence.
+  DELETE FROM public.aviso_solicitud AS s WHERE s.pedida_en < v_limite AND s.estado <> 'por_aceptar';
+  DELETE FROM public.aviso_tope AS t WHERE t.en < v_limite;
+  DELETE FROM public.aviso_despedida AS d WHERE d.vence_en <= pg_catalog.clock_timestamp();
+  RETURN QUERY SELECT s.id, s.usuario_id, s.numero_sobre, s.llave_version FROM public.aviso_solicitud AS s
+    WHERE s.cliente_id = v_cliente AND s.estado = 'pedida' ORDER BY s.pedida_en;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_por_atender() FROM PUBLIC;
+
+-- Dice si de verdad se envía. Sobre el tope del número, del cliente o global, o sin número válido, deja un señuelo:
+-- a la vista es igual, no sale y ningún código lo abre.
+CREATE FUNCTION vs010_aviso_emitir(p_solicitud uuid, p_numero_huella bytea, p_ultimos text, p_codigo_huella bytea)
+  RETURNS boolean
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_cliente constant uuid := public.vs010_cliente_actual();
+  v_usuario uuid;
+  v_pedida timestamptz;
+  v_ahora timestamptz;
+  v_real boolean;
+BEGIN
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- Los topes se cuentan de a uno.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('vs010:aviso-topes', 0));
+  SELECT s.usuario_id INTO v_usuario FROM public.aviso_solicitud AS s
+  WHERE s.id = p_solicitud AND s.cliente_id = v_cliente;
+  PERFORM 1 FROM public.usuario AS u WHERE u.id = v_usuario AND u.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM 1 FROM public.cliente AS c WHERE c.id = v_cliente AND c.estado = 'activo' FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT s.pedida_en INTO v_pedida FROM public.aviso_solicitud AS s
+  WHERE s.id = p_solicitud AND s.estado = 'pedida' FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  v_ahora := pg_catalog.clock_timestamp();
+
+  -- Los de la persona, en todos sus clientes: 5 solicitudes o 10 fallos por hora.
+  IF (SELECT count(*) FROM public.aviso_solicitud AS s WHERE s.usuario_id = v_usuario AND s.estado <> 'por_aceptar'
+        AND s.pedida_en > v_ahora - interval '1 hour' AND s.pedida_en <= v_pedida) > 5
+     OR (SELECT coalesce(sum(5 - s.restantes), 0) FROM public.aviso_solicitud AS s WHERE s.usuario_id = v_usuario
+        AND s.emitida_en > v_ahora - interval '1 hour') >= 10 THEN
+    UPDATE public.aviso_solicitud AS s SET estado = 'muchos' WHERE s.id = p_solicitud;
+    RETURN false;
+  END IF;
+
+  v_real := p_numero_huella IS NOT NULL
+    AND (SELECT count(*) FROM public.aviso_solicitud AS s WHERE s.cliente_id = v_cliente
+          AND s.emitida_en > v_ahora - interval '24 hours') < 20
+    AND (SELECT count(*) FROM public.aviso_tope AS t WHERE t.numero_huella = p_numero_huella AND t.clase = 'codigo'
+          AND t.en > v_ahora - interval '24 hours') < 5
+    AND (SELECT count(*) FROM public.aviso_tope AS t WHERE t.numero_huella = p_numero_huella AND t.clase = 'fallo'
+          AND t.en > v_ahora - interval '24 hours') < 15
+    AND (SELECT count(*) FROM public.aviso_tope AS t WHERE t.clase = 'codigo'
+          AND t.en > v_ahora - interval '24 hours') < 100;
+
+  -- La huella guardada suma la del número, que la web no conoce. La del señuelo es al azar.
+  UPDATE public.aviso_solicitud AS s SET estado = 'enviada', numero_huella = p_numero_huella, ultimos = p_ultimos,
+    codigo_huella = CASE WHEN v_real THEN pg_catalog.sha256(p_codigo_huella || p_numero_huella)
+      ELSE pg_catalog.sha256(pg_catalog.convert_to(
+        pg_catalog.gen_random_uuid()::text || pg_catalog.gen_random_uuid()::text, 'UTF8')) END,
+    emitida_en = v_ahora, vence_en = v_ahora + interval '10 minutes'
+  WHERE s.id = p_solicitud;
+  IF v_real THEN
+    INSERT INTO public.aviso_tope (numero_huella, clase) VALUES (p_numero_huella, 'codigo');
+  END IF;
+  RETURN v_real;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_emitir(uuid, bytea, text, bytea) FROM PUBLIC;
+
+-- Evalúa lo escrito en el cliente activo, en orden. Vale la hora en que se escribió, no la de ahora.
+CREATE FUNCTION vs010_aviso_evaluar() RETURNS integer
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_cliente constant uuid := public.vs010_cliente_actual();
+  v_i record;
+  v_s public.aviso_solicitud%ROWTYPE;
+  v_vieja public.aviso_destino%ROWTYPE;
+  v_ahora timestamptz;
+  v_fallos bigint;
+  v_del_numero bigint;
+  v_n integer := 0;
+BEGIN
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('vs010:aviso-topes', 0));
+  FOR v_i IN SELECT i.id, i.solicitud_id, i.usuario_id, i.codigo_huella, i.escrito_en FROM public.aviso_intento AS i
+             WHERE i.cliente_id = v_cliente AND i.evaluado_en IS NULL ORDER BY i.escrito_en, i.id LOOP
+    -- Antes de escribir nada: una baja o un apagado en curso se esperan.
+    PERFORM 1 FROM public.usuario AS u WHERE u.id = v_i.usuario_id AND u.estado = 'activo' FOR SHARE;
+    CONTINUE WHEN NOT FOUND;
+    PERFORM 1 FROM public.cliente AS c WHERE c.id = v_cliente AND c.estado = 'activo' FOR SHARE;
+    CONTINUE WHEN NOT FOUND;
+    v_ahora := pg_catalog.clock_timestamp();
+    UPDATE public.aviso_intento AS i SET evaluado_en = v_ahora WHERE i.id = v_i.id;
+    CONTINUE WHEN NOT FOUND;
+    v_n := v_n + 1;
+    SELECT * INTO v_s FROM public.aviso_solicitud AS s
+    WHERE s.id = v_i.solicitud_id AND s.estado = 'enviada' FOR UPDATE;
+    CONTINUE WHEN NOT FOUND;
+    CONTINUE WHEN v_i.escrito_en < v_s.emitida_en OR v_i.escrito_en > v_s.vence_en;
+
+    SELECT coalesce(sum(5 - s.restantes), 0) INTO v_fallos FROM public.aviso_solicitud AS s
+    WHERE s.usuario_id = v_i.usuario_id AND s.emitida_en > v_ahora - interval '1 hour';
+    SELECT count(*) INTO v_del_numero FROM public.aviso_tope AS t WHERE t.numero_huella = v_s.numero_huella
+      AND t.clase = 'fallo' AND t.en > v_ahora - interval '24 hours';
+
+    IF v_fallos >= 10 THEN
+      UPDATE public.aviso_solicitud AS s SET estado = 'muchos', codigo_huella = NULL WHERE s.id = v_s.id;
+    ELSIF v_del_numero < 15
+        AND pg_catalog.sha256(v_i.codigo_huella || v_s.numero_huella) = v_s.codigo_huella THEN
+      -- Otro número que el vigente: el anterior queda para un último mensaje.
+      SELECT * INTO v_vieja FROM public.aviso_destino AS d
+      WHERE d.cliente_id = v_cliente AND d.usuario_id = v_i.usuario_id FOR UPDATE;
+      IF FOUND AND v_vieja.numero_huella <> v_s.numero_huella THEN
+        INSERT INTO public.aviso_despedida (cliente_id, usuario_id, numero_sobre, llave_version, numero_huella,
+          creada_en, vence_en)
+        VALUES (v_cliente, v_i.usuario_id, v_vieja.numero_sobre, v_vieja.llave_version, v_vieja.numero_huella,
+          v_ahora, v_ahora + interval '24 hours');
+      END IF;
+      -- Volvió a confirmarse: ya no hay de qué despedirse.
+      DELETE FROM public.aviso_despedida AS d WHERE d.numero_huella = v_s.numero_huella;
+      INSERT INTO public.aviso_destino AS d (cliente_id, usuario_id, numero_sobre, llave_version, ultimos,
+        numero_huella, aceptacion_id, confirmado_en)
+      VALUES (v_cliente, v_i.usuario_id, v_s.numero_sobre, v_s.llave_version, v_s.ultimos, v_s.numero_huella,
+        v_s.aceptacion_id, v_ahora)
+      ON CONFLICT (cliente_id, usuario_id) DO UPDATE SET numero_sobre = excluded.numero_sobre,
+        llave_version = excluded.llave_version, ultimos = excluded.ultimos, numero_huella = excluded.numero_huella,
+        aceptacion_id = excluded.aceptacion_id, confirmado_en = excluded.confirmado_en;
+      UPDATE public.aviso_solicitud AS s SET estado = 'confirmada', codigo_huella = NULL WHERE s.id = v_s.id;
+      INSERT INTO public.auditoria_cuenta (usuario_id, accion) VALUES (v_i.usuario_id, 'AVISO_CONFIRMADO');
+    ELSE
+      -- Con el número sobre su tope se cuenta como cualquier fallo: así no delata dónde se juntaron los otros.
+      UPDATE public.aviso_solicitud AS s SET restantes = s.restantes - 1,
+        estado = CASE WHEN s.restantes = 1 THEN 'agotada' WHEN v_fallos >= 9 THEN 'muchos' ELSE s.estado END,
+        codigo_huella = CASE WHEN s.restantes = 1 OR v_fallos >= 9 THEN NULL ELSE s.codigo_huella END
+      WHERE s.id = v_s.id;
+      IF v_s.numero_huella IS NOT NULL THEN
+        INSERT INTO public.aviso_tope (numero_huella, clase) VALUES (v_s.numero_huella, 'fallo');
+      END IF;
+    END IF;
+  END LOOP;
+  -- El margen deja llegar lo escrito a tiempo que aún no confirmaba su transacción.
+  UPDATE public.aviso_solicitud AS s SET estado = 'vencida', codigo_huella = NULL
+  WHERE s.cliente_id = v_cliente AND s.estado = 'enviada'
+    AND s.vence_en < pg_catalog.clock_timestamp() - interval '30 seconds';
+  RETURN v_n;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_evaluar() FROM PUBLIC;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Apagar, los destinos y el último mensaje.
+
+-- Vale en todos sus clientes. Devuelve nada: la web no nota en cuántos estaba.
+CREATE FUNCTION vs010_aviso_apagar() RETURNS void
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_usuario constant uuid := public.vs010_usuario_actual();
+  v_ahora timestamptz;
+BEGIN
+  -- Más fuerte que FOR SHARE: espera a una solicitud o a un evaluar en curso de esta persona, y ellos a este.
+  PERFORM 1 FROM public.usuario AS u WHERE u.id = v_usuario AND u.estado = 'activo' FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'vs010: no hay una persona activa' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  UPDATE public.aviso_solicitud AS s SET estado = 'anulada', numero_sobre = NULL, llave_version = NULL, ultimos = NULL,
+    numero_huella = NULL, codigo_huella = NULL
+  WHERE s.usuario_id = v_usuario;
+  v_ahora := pg_catalog.clock_timestamp();
+  WITH borrados AS (
+    DELETE FROM public.aviso_destino AS d WHERE d.usuario_id = v_usuario RETURNING d.*
+  )
+  INSERT INTO public.aviso_despedida (cliente_id, usuario_id, numero_sobre, llave_version, numero_huella, creada_en,
+    vence_en)
+  SELECT b.cliente_id, b.usuario_id, b.numero_sobre, b.llave_version, b.numero_huella, v_ahora,
+    v_ahora + interval '24 hours' FROM borrados AS b;
+  INSERT INTO public.auditoria_cuenta (usuario_id, accion) VALUES (v_usuario, 'AVISOS_APAGADOS');
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_apagar() FROM PUBLIC;
+
+-- A quién se le escribe, ahora. El horario se entrega; no filtra.
+CREATE FUNCTION vs010_aviso_destinos()
+  RETURNS TABLE (usuario uuid, sobre jsonb, llave_version integer, desde text, hasta text)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_cliente constant uuid := public.vs010_cliente_actual();
+BEGIN
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY SELECT d.usuario_id, d.numero_sobre, d.llave_version,
+      pg_catalog.left(d.horario_desde::text, 5), pg_catalog.left(d.horario_hasta::text, 5)
+    FROM public.aviso_destino AS d
+    JOIN public.usuario AS u ON u.id = d.usuario_id AND u.estado = 'activo'
+    JOIN public.usuario_cliente AS r ON r.cliente_id = d.cliente_id AND r.usuario_id = d.usuario_id
+    WHERE d.cliente_id = v_cliente ORDER BY d.usuario_id;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_destinos() FROM PUBLIC;
+
+-- Un mensaje por número: de las vigentes con la misma huella, sean de quien sean, solo la más antigua.
+CREATE FUNCTION vs010_aviso_despedidas()
+  RETURNS TABLE (id uuid, usuario uuid, sobre jsonb, llave_version integer)
+  LANGUAGE plpgsql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_cliente constant uuid := public.vs010_cliente_actual();
+BEGIN
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY SELECT d.id, d.usuario_id, d.numero_sobre, d.llave_version
+    FROM public.aviso_despedida AS d
+    JOIN public.usuario AS u ON u.id = d.usuario_id AND u.estado = 'activo'
+    WHERE d.cliente_id = v_cliente AND d.vence_en > pg_catalog.now()
+      AND NOT EXISTS (
+        SELECT 1 FROM public.aviso_despedida AS o
+        JOIN public.usuario AS ou ON ou.id = o.usuario_id AND ou.estado = 'activo'
+        JOIN public.cliente AS oc ON oc.id = o.cliente_id AND oc.estado = 'activo'
+        WHERE o.numero_huella = d.numero_huella AND o.vence_en > pg_catalog.now()
+          AND (o.creada_en, o.id) < (d.creada_en, d.id))
+    ORDER BY d.creada_en, d.id;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_despedidas() FROM PUBLIC;
+
+-- Enviado: se borra ese número en todos los clientes. Un id ajeno no hace nada.
+CREATE FUNCTION vs010_aviso_despedida_cerrar(p_id uuid) RETURNS void
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  v_cliente constant uuid := public.vs010_cliente_actual();
+BEGIN
+  IF v_cliente IS NULL THEN
+    RAISE EXCEPTION 'vs010: no hay un cliente activo' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  DELETE FROM public.aviso_despedida AS d WHERE d.numero_huella =
+    (SELECT o.numero_huella FROM public.aviso_despedida AS o WHERE o.id = p_id AND o.cliente_id = v_cliente);
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_despedida_cerrar(uuid) FROM PUBLIC;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Las bajas borran en el acto y sin mensaje. Disparador propio: la baja de X y su comando no se tocan.
+
+CREATE FUNCTION vs010_aviso_baja() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+DECLARE
+  -- La fila es de un cliente o de una persona.
+  v_cliente uuid;
+  v_usuario uuid;
+BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'vs010: la baja solo se hace en READ COMMITTED: en otro nivel podría no ver un número recién puesto'
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
+  IF TG_TABLE_NAME = 'cliente' THEN v_cliente := NEW.id; ELSE v_usuario := NEW.id; END IF;
+  DELETE FROM public.aviso_intento AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario;
+  DELETE FROM public.aviso_solicitud AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario;
+  DELETE FROM public.aviso_destino AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario;
+  DELETE FROM public.aviso_despedida AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario;
+  DELETE FROM public.aviso_aceptacion AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario;
+  IF EXISTS (SELECT 1 FROM public.aviso_intento AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario)
+     OR EXISTS (SELECT 1 FROM public.aviso_solicitud AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario)
+     OR EXISTS (SELECT 1 FROM public.aviso_destino AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario)
+     OR EXISTS (SELECT 1 FROM public.aviso_despedida AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario)
+     OR EXISTS (SELECT 1 FROM public.aviso_aceptacion AS x WHERE x.cliente_id = v_cliente OR x.usuario_id = v_usuario)
+  THEN
+    RAISE EXCEPTION 'vs010: quedó algo de los avisos: la baja no se confirma';
+  END IF;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION vs010_aviso_baja() FROM PUBLIC;
+CREATE TRIGGER usuario_baja_numero_aviso AFTER UPDATE OF estado ON usuario
+  FOR EACH ROW WHEN (NEW.estado = 'baja' AND OLD.estado <> 'baja')
+  EXECUTE FUNCTION vs010_aviso_baja();
+-- Por nombre corre después de los otros tres de la baja de un cliente.
+CREATE TRIGGER cliente_baja_numero_aviso AFTER UPDATE OF estado ON cliente
+  FOR EACH ROW WHEN (NEW.estado = 'baja' AND OLD.estado = 'activo')
+  EXECUTE FUNCTION vs010_aviso_baja();
