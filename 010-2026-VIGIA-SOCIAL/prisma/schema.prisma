@@ -40,6 +40,10 @@ model Cliente {
   totalesAnalisis AnalisisTotalDia[]
   persona         PersonaVigilada?
 
+  avisoAceptaciones AvisoAceptacion[]
+  avisoSolicitudes  AvisoSolicitud[]
+  avisoDespedidas   AvisoDespedida[]
+
   @@map("cliente")
 }
 
@@ -61,6 +65,10 @@ model Usuario {
   xIntentos       XIntento[]
   xAutorizaciones XAutorizacion[]
   personas      PersonaVigilada[]
+
+  avisoAceptaciones AvisoAceptacion[]
+  avisoSolicitudes  AvisoSolicitud[]
+  avisoDespedidas   AvisoDespedida[]
 
   @@map("usuario")
 }
@@ -572,4 +580,119 @@ model PersonaVigilada {
   autor   Usuario @relation(fields: [autorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("persona_vigilada")
+}
+
+/// Avisos (0054). Lo que la persona vio y aceptó; los textos y la hora los pone la base.
+model AvisoAceptacion {
+  id           String   @id @db.Uuid
+  clienteId    String   @map("cliente_id") @db.Uuid
+  usuarioId    String   @map("usuario_id") @db.Uuid
+  textoVersion Int      @map("texto_version")
+  texto        String
+  aceptadaEn   DateTime @map("aceptada_en") @db.Timestamptz(6)
+
+  cliente     Cliente          @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario     Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  solicitudes AvisoSolicitud[]
+  destinos    AvisoDestino[]
+
+  @@unique([id, clienteId, usuarioId], map: "aviso_aceptacion_de_quien")
+  @@index([clienteId], map: "aviso_aceptacion_cliente_idx")
+  @@index([usuarioId], map: "aviso_aceptacion_usuario_idx")
+  @@map("aviso_aceptacion")
+}
+
+/// El número sin confirmar y su código. El índice único de la abierta (parcial) va en la migración.
+model AvisoSolicitud {
+  id           String    @id @db.Uuid
+  clienteId    String    @map("cliente_id") @db.Uuid
+  usuarioId    String    @map("usuario_id") @db.Uuid
+  aceptacionId String?   @map("aceptacion_id") @db.Uuid
+  numeroSobre  Json?     @map("numero_sobre")
+  llaveVersion Int?      @map("llave_version")
+  ultimos      String?
+  numeroHuella Bytes?    @map("numero_huella")
+  codigoHuella Bytes?    @map("codigo_huella")
+  estado       String
+  restantes    Int       @default(5) @db.SmallInt
+  pedidaEn     DateTime  @default(dbgenerated("clock_timestamp()")) @map("pedida_en") @db.Timestamptz(6)
+  emitidaEn    DateTime? @map("emitida_en") @db.Timestamptz(6)
+  venceEn      DateTime? @map("vence_en") @db.Timestamptz(6)
+
+  cliente    Cliente          @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario    Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  aceptacion AvisoAceptacion? @relation(fields: [aceptacionId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_solicitud_aceptacion_fkey")
+  intentos   AvisoIntento[]
+
+  @@unique([id, clienteId, usuarioId], map: "aviso_solicitud_de_quien")
+  @@index([usuarioId, pedidaEn], map: "aviso_solicitud_usuario_idx")
+  @@index([clienteId, pedidaEn], map: "aviso_solicitud_cliente_idx")
+  @@map("aviso_solicitud")
+}
+
+model AvisoIntento {
+  id           String    @id @db.Uuid
+  clienteId    String    @map("cliente_id") @db.Uuid
+  usuarioId    String    @map("usuario_id") @db.Uuid
+  solicitudId  String    @map("solicitud_id") @db.Uuid
+  codigoHuella Bytes     @map("codigo_huella")
+  escritoEn    DateTime  @default(dbgenerated("clock_timestamp()")) @map("escrito_en") @db.Timestamptz(6)
+  evaluadoEn   DateTime? @map("evaluado_en") @db.Timestamptz(6)
+
+  solicitud AvisoSolicitud @relation(fields: [solicitudId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Cascade, onUpdate: Restrict, map: "aviso_intento_solicitud_fkey")
+
+  @@index([solicitudId], map: "aviso_intento_solicitud_idx")
+  @@map("aviso_intento")
+}
+
+/// Solo lo confirmado.
+model AvisoDestino {
+  clienteId    String    @map("cliente_id") @db.Uuid
+  usuarioId    String    @map("usuario_id") @db.Uuid
+  numeroSobre  Json      @map("numero_sobre")
+  llaveVersion Int       @map("llave_version")
+  ultimos      String
+  numeroHuella Bytes     @map("numero_huella")
+  aceptacionId String    @map("aceptacion_id") @db.Uuid
+  confirmadoEn DateTime  @map("confirmado_en") @db.Timestamptz(6)
+  horarioDesde DateTime? @map("horario_desde") @db.Time(6)
+  horarioHasta DateTime? @map("horario_hasta") @db.Time(6)
+
+  aceptacion AvisoAceptacion @relation(fields: [aceptacionId, clienteId, usuarioId], references: [id, clienteId, usuarioId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_destino_aceptacion_fkey")
+
+  @@id([clienteId, usuarioId])
+  @@index([usuarioId], map: "aviso_destino_usuario_idx")
+  @@map("aviso_destino")
+}
+
+/// El número anterior, para un último mensaje. Como máximo 24 h.
+model AvisoDespedida {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId    String   @map("cliente_id") @db.Uuid
+  usuarioId    String   @map("usuario_id") @db.Uuid
+  numeroSobre  Json     @map("numero_sobre")
+  llaveVersion Int      @map("llave_version")
+  numeroHuella Bytes    @map("numero_huella")
+  creadaEn     DateTime @map("creada_en") @db.Timestamptz(6)
+  venceEn      DateTime @map("vence_en") @db.Timestamptz(6)
+
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([numeroHuella, creadaEn], map: "aviso_despedida_huella_idx")
+  @@index([clienteId], map: "aviso_despedida_cliente_idx")
+  @@index([usuarioId], map: "aviso_despedida_usuario_idx")
+  @@map("aviso_despedida")
+}
+
+/// Sin cliente ni persona.
+model AvisoTope {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  numeroHuella Bytes    @map("numero_huella")
+  clase        String
+  en           DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@index([numeroHuella, clase, en], map: "aviso_tope_numero_idx")
+  @@index([clase, en], map: "aviso_tope_en_idx")
+  @@map("aviso_tope")
 }

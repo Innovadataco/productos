@@ -80,7 +80,8 @@ describe("cliente:baja con filas de los tres", () => {
     );
     // PostgreSQL los corre por nombre: de él salen los bloqueos, lectura, análisis y conexión.
     expect(hechos.map((h) => h.nombre)).toEqual(
-      ["cliente_baja_borra_lectura", "cliente_baja_borra_persona", "cliente_baja_conexion_x"],
+      ["cliente_baja_borra_lectura", "cliente_baja_borra_persona", "cliente_baja_conexion_x",
+        "cliente_baja_numero_aviso"],
     );
   });
 

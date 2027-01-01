@@ -42,6 +42,7 @@ export async function comando(argumentos: string[], transaccion: EnTransaccion =
     env: ENTORNO,
     transaccion,
     llavero: () => llavero,
+    leerNumero: async () => "",
     escribir: (texto) => (salida += texto),
     avisar: (texto) => (avisos += texto),
   });

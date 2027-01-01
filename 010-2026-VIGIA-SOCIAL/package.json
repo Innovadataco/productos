@@ -27,6 +27,7 @@
     "x:duena": "tsx src/comandos/principal.ts duena",
     "x:cambiar-cuenta": "tsx src/comandos/principal.ts cambiar-cuenta",
     "x:borrar-lo-leido": "tsx src/comandos/principal.ts borrar-lo-leido",
+    "aviso:cargar": "tsx src/comandos/principal.ts aviso-cargar",
     "cuenta:alta-admin": "tsx src/comandos/principal.ts alta-admin",
     "cuenta:acceso": "tsx src/comandos/principal.ts acceso",
     "cuenta:llaves": "tsx src/comandos/principal.ts llaves",

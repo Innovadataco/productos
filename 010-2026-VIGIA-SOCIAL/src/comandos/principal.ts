@@ -1,14 +1,15 @@
 /**
- * Entrada de los comandos `cliente:*`, `cuenta:*` y `x:*`: solo cablea el proceso (qué hace cada
+ * Entrada de los comandos `cliente:*`, `cuenta:*`, `x:*` y `aviso:*`: solo cablea el proceso (qué hace cada
  * uno, en `despacho.ts`).
- * Necesita VIGIA_URL_MIGRADOR; el alta de cliente, además, la clave maestra, y `cuenta:acceso`, VIGIA_RP_ID y
- * VIGIA_ORIGEN.
+ * Necesita VIGIA_URL_MIGRADOR; el alta de cliente y `aviso:cargar`, además, la clave maestra, y `cuenta:acceso`,
+ * VIGIA_RP_ID y VIGIA_ORIGEN.
  */
 import { ErrorCifrado } from "@/cifrado/errores";
 import { obtenerLlavero } from "@/cifrado/llavero";
 import { conMigrador } from "@/db/migrador";
 import { ErrorMostrable } from "@/errores";
 import { leerArgumentos } from "./argumentos";
+import { leerNumero } from "./aviso/leer-numero";
 import { despachar } from "./despacho";
 
 async function principal(): Promise<void> {
@@ -16,6 +17,7 @@ async function principal(): Promise<void> {
     env: process.env,
     transaccion: conMigrador,
     llavero: obtenerLlavero,
+    leerNumero: () => leerNumero(),
     escribir: (texto) => process.stdout.write(texto),
     avisar: (texto) => process.stderr.write(texto),
   });

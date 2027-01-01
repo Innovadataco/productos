@@ -41,6 +41,7 @@ function montar() {
     env: { VIGIA_RP_ID: "localhost" },
     transaccion: vi.fn((fn: (tx: never) => unknown) => Promise.resolve(fn(TX))) as never,
     llavero: vi.fn(() => LLAVERO),
+    leerNumero: vi.fn(async () => ""),
     escribir: (texto: string) => salida.push(texto),
     avisar: (texto: string) => avisos.push(texto),
   };

@@ -149,4 +149,21 @@ GRANT UPDATE (cantidad) ON TABLE analisis_total_dia TO vs010_agente;
 GRANT SELECT ON TABLE persona_vigilada TO vs010_agente;
 GRANT SELECT (cliente_id, version, cuenta_x_id) ON TABLE persona_vigilada TO vs010_app;
 
+-- Avisos. La web escribe lo suyo y NUNCA lee de vuelta el número ni las huellas; de la despedida y de los topes, nada.
+GRANT EXECUTE ON FUNCTION vs010_aviso_texto(integer) TO vs010_app;
+GRANT INSERT (id, cliente_id, usuario_id, texto_version) ON TABLE aviso_aceptacion TO vs010_app;
+GRANT INSERT (id, cliente_id, usuario_id, aceptacion_id, numero_sobre, llave_version) ON TABLE aviso_solicitud TO vs010_app;
+GRANT SELECT (id, cliente_id, usuario_id, aceptacion_id, estado, ultimos, restantes, pedida_en, vence_en)
+  ON TABLE aviso_solicitud TO vs010_app;
+GRANT INSERT (id, cliente_id, usuario_id, solicitud_id, codigo_huella) ON TABLE aviso_intento TO vs010_app;
+GRANT SELECT (id, cliente_id, usuario_id, solicitud_id, evaluado_en) ON TABLE aviso_intento TO vs010_app;
+GRANT SELECT (cliente_id, usuario_id, ultimos, confirmado_en, horario_desde, horario_hasta)
+  ON TABLE aviso_destino TO vs010_app;
+GRANT UPDATE (horario_desde, horario_hasta) ON TABLE aviso_destino TO vs010_app;
+GRANT EXECUTE ON FUNCTION vs010_aviso_apagar() TO vs010_app;
+-- El agente, ninguna tabla de avisos: solo estas funciones, y cada una sobre el cliente que tiene activo.
+GRANT EXECUTE ON FUNCTION vs010_aviso_por_atender(), vs010_aviso_emitir(uuid, bytea, text, bytea),
+  vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_cerrar(uuid)
+  TO vs010_agente;
+
 COMMIT;
