@@ -520,12 +520,13 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 - **El corte** lo encola un disparador dentro de la misma transacción: si no se puede guardar, tampoco se corta.
 - **Candados:** solo filas del cliente, ninguno global. El ciclo toma su fila de `cliente` (`FOR SHARE`, con `vs010_aviso_turno()`) antes de leer, y luego su pico abierto; la purga, las filas que borra. El corte, solo la llave foránea (`FOR KEY SHARE`).
 - **Orden:** fila de `cliente`, `vs010:lectura`, `vs010:analisis`, `vs010:conexion-x` y pico. `x:cambiar-cuenta` y `cliente:baja` toman la fila primero (`FOR NO KEY UPDATE`): no frena el corte ni a la web que desconecta.
-- **Mientras corre el cambio de cuenta**, esperan el ciclo, quien elige ese cliente en la web y `emitir` y `evaluar` de los avisos a quién.
+- **Mientras corre el cambio de cuenta o el final de la baja**, esperan el ciclo; en la web, elegir ese cliente, aceptar avisos, pedir un código y apagarlos; y `emitir` y `evaluar` de los códigos.
 - **Esperas:** cada una, como mucho 3 s (`lock_timeout`). Una llamada puede esperar más de una vez, hasta los 5 s de la transacción.
 
 **Límites:**
 - Nada se envía todavía: la cola se acumula. El PR 3 anula los cortes viejos al estrenarse y no envía una alerta cuyo pico cerró un cambio de cuenta.
 - Si alguien retiene la fila del cliente, `x:cambiar-cuenta` se rinde a los 2 segundos sin cambiar nada y hay que repetirlo.
+- **Cruce de tres, casi imposible:** elegir un cliente en la web, guardar su canje con X en la misma sesión y correr `x:cambiar-cuenta` o `cliente:baja`, todo a la vez. PostgreSQL cancela a uno, sin datos a medias, y se repite.
 - Una web comprometida no puede inventar, borrar ni leer avisos. Sí puede cortar una conexión vigente (sale un aviso de corte, verdadero).
 - Una web comprometida **puede callar las alertas**: con un parámetro inválido (`zona_horaria`, por ejemplo), que hace fallar `cargar()`; con valores válidos (`intervalo_lectura_min` en 1440, topes de gasto en 0); o reteniendo los candados `vs010:lectura` y `vs010:analisis`.
 - Quitarle a la web la escritura de `parametro` es un PR corto aparte, **obligatorio antes del primer cliente externo**.
