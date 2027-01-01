@@ -325,7 +325,7 @@ Cada mención leída se clasifica con el modelo local (postura, tema y gravedad)
 | `nivel` | `info` si todas están comprobadas; `error` si no |
 | `comprobadas` | Lista de versiones |
 | `sinComprobar` | Lista de `{version, motivo}`: `falta_comprobacion`, `no_abre`, `falta_clave` (hay comprobación de una versión sin cargar; `version` nula solo si no hay ninguna clave cargada, porque falta o porque el entorno no sirve, y además no se conoce ninguna comprobación, guardada o vista antes) o `falla_la_base` |
-| `causa` | Solo si no se pudo leer la base: la clase y el código del error (nunca su mensaje ni direcciones), o `sin respuesta en 10 s` |
+| `causa` | Solo si no se pudo leer la base: la clase y el código del error; su mensaje solo si es propio (texto fijo, sin datos ni direcciones), o `sin respuesta en 10 s` |
 
 Quien vigile debe avisar si `sinComprobar` no viene vacía **o si pasan 2 h sin la línea**. No lleva clientes, valores ni sobres. Con `VIGIA_NIVEL_LOG` por encima de `info`, la línea buena no sale.
 
@@ -402,7 +402,7 @@ La autorización de cada cliente está en `src/conexion-x/`. El agente la usa pa
 - La sesión se vuelve a validar **dentro de la transacción que guarda el canje**: si se cerró o cambió de cliente, no se guarda y se retira en X.
 - La web necesita `VIGIA_X_ID_CLIENTE`, `VIGIA_X_SECRETO_CLIENTE`, la clave maestra y `VIGIA_CICLO_X_DIA`. Sin cualquiera de ellas, o con una mal escrita o que no abra, `empezar` responde «sin_configurar»; la web arranca igual, y mirar el estado y desconectar siguen funcionando.
 
-**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. La comprobación de la clave maestra ya existe, pero **solo la mira el agente**: la web usa la clave que tenga en el entorno sin mirarla. Antes de atender clientes falta además el vigía externo que lea la línea del agente (ver «Los ciclos del agente»).
+**Encendido en la web:** poner las llaves de la app en la web permite conectar cuentas reales y necesita **autorización escrita de la Dirección**. La comprobación de la clave maestra ya existe, pero, en marcha, **solo la mira el agente**: la web usa la clave que tenga en el entorno sin mirarla. Antes de atender clientes falta además el vigía externo que lea la línea del agente (ver «Los ciclos del agente»).
 
 **Despliegue de las rutas:**
 - X exige que la dirección de retorno (`VIGIA_ORIGEN` + `/api/x/retorno`) coincida exactamente con la registrada en la app. La Dirección la registra antes de conectar.
