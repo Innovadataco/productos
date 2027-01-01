@@ -119,7 +119,7 @@ export async function forzar(arranque: PrismaClient, ...sentencias: string[]): P
 
 /** Entre pruebas: solo lo de avisos y su huella en la cuenta. */
 export const vaciarAvisos = (arranque: PrismaClient): Promise<void> =>
-  forzar(arranque, ...TABLAS_DE_AVISOS.map((t) => `DELETE FROM ${t}`), "DELETE FROM auditoria_cuenta");
+  forzar(arranque, ...TABLAS_DE_AVISOS.map((t) => `DELETE FROM ${t}`), "DELETE FROM auditoria_cuenta", "DELETE FROM auditoria");
 
 export const consultar = <T = Record<string, unknown>>(arranque: PrismaClient, sql: string): Promise<T[]> =>
   arranque.$queryRawUnsafe<T[]>(sql);

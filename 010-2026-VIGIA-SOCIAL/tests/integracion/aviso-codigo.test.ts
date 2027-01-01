@@ -56,7 +56,7 @@ describe("del número al destino", () => {
       { usuarioId: DOBLE, numero: numeroDePrueba(12), horario: null, zona: expect.any(String) },
     ]);
     expect(await consultar(roles.arranque, "SELECT usuario_id::text AS u, accion FROM auditoria_cuenta"))
-      .toEqual([{ u: DOBLE, accion: "AVISO_CONFIRMADO" }]);
+      .toEqual([{ u: DOBLE, accion: "AVISOS_ENCENDIDOS" }]);
   });
 
   test("el número no queda en claro en ninguna parte", async () => {
