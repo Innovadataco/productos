@@ -73,9 +73,9 @@ export function filasDe({ cliente, usuario }: Quien, n: number): string[] {
     `INSERT INTO aviso_aceptacion (id, cliente_id, usuario_id, texto_version, texto, aceptada_en)
       VALUES ('${aceptacion}', ${dueno}, 1, 'texto', now())`,
     `INSERT INTO aviso_solicitud (id, cliente_id, usuario_id, aceptacion_id, numero_sobre, llave_version, ultimos,
-      numero_huella, codigo_huella, estado, restantes, pedida_en, emitida_en, vence_en)
+      numero_huella, codigo_huella, estado, restantes, pedida_en, emitida_en, vence_en, numero_desde)
       VALUES ('${solicitud}', ${dueno}, '${aceptacion}', ${SOBRE}, 1, '12', ${HUELLA("a")}, ${HUELLA("b")}, 'enviada',
-      5, now(), now(), now() + interval '10 minutes')`,
+      5, now(), now(), now() + interval '10 minutes', now())`,
     `INSERT INTO aviso_intento (id, cliente_id, usuario_id, solicitud_id, codigo_huella, escrito_en)
       VALUES ('${uuid(300 + n)}', ${dueno}, '${solicitud}', ${HUELLA("c")}, now())`,
     `INSERT INTO aviso_destino (cliente_id, usuario_id, numero_sobre, llave_version, ultimos, numero_huella,
