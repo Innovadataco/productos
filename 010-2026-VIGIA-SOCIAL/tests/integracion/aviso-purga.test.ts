@@ -1,12 +1,12 @@
 /** La purga de avisos: sin cliente activo ni llaves, sin esperar a nadie. Con el rol real del agente. Datos inventados. */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { escribirCodigo, pedirCodigo } from "@/avisos/web";
 import { purgarAvisos } from "@/db/con-cliente";
 import {
   A, B, comoPersona, conectarRoles, confirmar, consultar, contar, contexto, cruzar, DOBLE, DOBLE_EN_A, escribir, forzar, HUELLA, llavero, OTRA,
   pedir, pedirYEmitir, type Roles, SOBRE, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
-import { conectar } from "./apoyo/conexiones";
+import { conectar, urlDe } from "./apoyo/conexiones";
 import { numeroDePrueba, REGLA_DE_PRUEBA } from "../apoyo/numeros";
 
 let roles: Roles;
@@ -223,4 +223,35 @@ test("con la web pidiendo un código a medias, la purga no la espera", async () 
     purgar,
   );
   expect(espero).toBe(false);
+});
+
+/** Como la llama el agente: sin pasarle la base, con la conexión de su entorno. */
+describe("la purga por omisión", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  const porOmision = async (url: string): Promise<number> => {
+    vi.stubEnv("DATABASE_URL", url);
+    vi.resetModules();
+    const { purgarAvisos: purgarConSuBase } = await import("@/db/con-cliente");
+    const { baseDe } = await import("@/db/prisma");
+    try {
+      return await purgarConSuBase();
+    } finally {
+      await baseDe("vs010_agente").then((db) => db.$disconnect(), () => {});
+    }
+  };
+
+  test("con la conexión del agente borra lo vencido", async () => {
+    await forzar(roles.arranque, tope(20, "25 hours"), tope(21, "1 hour"));
+    expect(await porOmision(urlDe("AGENTE"))).toBe(1);
+    expect(await ids("aviso_tope")).toEqual([uuid(21)]);
+  });
+
+  test("con la de la web no borra nada, y lo dice", async () => {
+    await forzar(roles.arranque, tope(20, "25 hours"));
+    await expect(porOmision(urlDe("APP"))).rejects.toThrow(/vs010_agente/);
+    expect(await ids("aviso_tope")).toEqual([uuid(20)]);
+  });
 });

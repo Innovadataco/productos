@@ -16,7 +16,7 @@ import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { relojReal, type Reloj } from "@/agente/reloj";
 import { crearVigilanteDeClave } from "@/agente/vigilante-de-clave";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
-import { clientesActivos, comprobacionesDeClave } from "@/db/con-cliente";
+import { clientesActivos, comprobacionesDeClave, purgarAvisos } from "@/db/con-cliente";
 import type { Proveedor } from "@/ia/contrato";
 import { crearRegistro } from "@/registro/log";
 import { Secreto } from "@/x/secreto";
@@ -176,10 +176,13 @@ function arrancarAgente({ ahora, clientes, entorno = ENTORNO }: {
     clientes,
     enCliente: (cliente) => comoAgente(agente, cliente),
     comprobaciones: () => comprobacionesDeClave(agente),
+    purgarAvisos: () => purgarAvisos(agente),
   });
   const apagar = async () => {
     proceso.emit("SIGTERM");
     await fin;
+    // Falla sin tumbar nada: si no se mira, no se nota.
+    expect(lineas.filter((l) => l.msg === "falló la purga de avisos")).toEqual([]);
   };
   return { lineas, aX, alModelo, apagar };
 }
