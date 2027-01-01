@@ -585,7 +585,7 @@ Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** ag
 Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los comandos, luego `clave:comprobar` donde ya haya llaves, y después web y agente. Sin comprobación, el agente arranca y borra lo vencido, pero no lee, no clasifica ni toca conexiones.
 
 **Con la 0057**, este orden:
-1. **Antes de nada, contar las filas de `parametro` por clave**, como dueño de la base y en solo lectura: `SELECT clave, count(*) FROM parametro GROUP BY clave ORDER BY clave;`. Lo que escribió la web sigue rigiendo si vale. Si hay filas de alguna clave distinta de `temas`, **decidir antes** qué se hace con ellas.
+1. **Antes de nada, contar las filas de `parametro` por clave**, como dueño de la base y en solo lectura: `SELECT clave, jsonb_typeof(valor) AS tipo, count(*), max(octet_length(valor::text)) AS bytes FROM parametro GROUP BY 1, 2 ORDER BY 1, 2;`. Muestra también valores de un tipo raro o enormes, que harían lenta o imposible la lectura. Lo que escribió la web sigue rigiendo si vale. Si hay filas de alguna clave distinta de `temas`, **decidir antes** qué se hace con ellas.
 2. Migrar.
 3. Aplicar `prisma/privilegios.sql`.
 4. El código nuevo.
@@ -596,6 +596,9 @@ Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los co
   - Retención del texto: si ninguna versión vale, el texto de terceros puede quedarse hasta 72 h aunque se hubiera pedido menos.
   - Retención de la clasificación dañada: el detalle se guarda hasta 365 días, hasta que se repare.
   - Un tema que nombre a la persona vigilada, o nombres que no se descifran, detienen la clasificación sin que «Ahora» diga por qué.
+  - Un número enorme (`1e400`) o un JSON de más de unos 128 niveles, guardado antes de la 0057, no se puede ni leer: cuenta como falla de la base, no como valor dañado, y «Ahora» y la alerta de ese cliente fallan. Ya no se puede guardar otro; el conteo previo al despliegue lo muestra por su tamaño.
+  - Con `VIGIA_TEMAS` puesta (da error a propósito) y los temas de un cliente sin ninguna versión que valga, «Ahora» no carga y su alerta no se decide. No se pone esa variable.
+  - Si faltan los nombres de la persona y además hay otro ajuste dañado, «Ahora» dice que no se puede leer un ajuste y que no se analiza: las dos cosas son ciertas, pero una no causa la otra.
   - Un cero mal guardado en un tope, sin versión anterior que valga, deja gastar hasta el tope autorizado.
 - **Una llave dañada en una base anterior a la comprobación no tiene salida por comando:** `clave:comprobar` no la crea mientras alguna llave viva de la versión no abra. Dar de baja a ese cliente destruye su llave, pero si tiene un retiro de X sin enviar la baja se niega, y el agente sin comprobación no lo envía: ese caso queda sin salida por comando. Solo puede darse en una base anterior a la 0056; las nuevas nacen con su comprobación.
 - **Sin clave comprobada no se limpia lo vencido de las conexiones:** el agente no borra los intentos de conexión vencidos (`x_intento`) ni mueve las filas de `x_autorizacion` que vencieron. No son textos de terceros. Nada vencido vuelve a servir: la web mira la fecha al tomar un intento, guardar el canje y confirmar, y aparta la conexión abierta vencida antes de empezar otro intento. Un intento vencido de otra persona se queda en la tabla, pero ni cuenta ni sirve. Al comprobarse la clave, la ronda siguiente del agente lo limpia.

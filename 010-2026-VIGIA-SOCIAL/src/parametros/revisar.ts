@@ -57,12 +57,14 @@ async function revisar(
 
 /** Se llama dentro de `conCliente`. Con todo en orden cuesta una consulta. */
 export async function revisarParametros(tx: Transaccion, entorno: Entorno = process.env): Promise<readonly Ilegible[]> {
+  const claves = (Object.keys(CATALOGO) as ClaveParametro[]).filter((clave) => !definicionDe(clave).soloEntorno);
+  // Solo las del catálogo: antes de la 0057 se podían guardar claves inventadas, de cualquier tamaño.
   const filas = await tx.$queryRaw<Ultima[]>`
-    SELECT DISTINCT ON (clave) clave, valor, version FROM parametro ORDER BY clave, version DESC`;
+    SELECT DISTINCT ON (clave) clave, valor, version FROM parametro WHERE clave = ANY(${claves}::text[])
+    ORDER BY clave, version DESC`;
   const ultimas = new Map(filas.map((f) => [f.clave, f]));
   const ilegibles: Ilegible[] = [];
-  for (const clave of Object.keys(CATALOGO) as ClaveParametro[]) {
-    if (definicionDe(clave).soloEntorno) continue;
+  for (const clave of claves) {
     const ilegible = await revisar(tx, clave, ultimas.get(clave), entorno);
     if (ilegible) ilegibles.push(ilegible);
   }

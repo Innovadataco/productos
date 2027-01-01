@@ -115,23 +115,36 @@ describe("la base valida al guardar, también al dueño", () => {
 });
 
 describe("las zonas de la base y las de la aplicación", () => {
+  // Las condiciones del disparador: pasar las mil zonas por él tarda demasiado, así que se exige que sean las suyas.
+  const FORMA = "~ '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$'";
+  const FUERA = "NOT IN ('localtime', 'posixrules', 'Factory')";
+  const SIN_PREFIJO = "!~ '^(posix|right)/'";
+  const admitidas = async (): Promise<string[]> => {
+    const filas = await arranque.$queryRawUnsafe<Array<{ name: string }>>(
+      `SELECT name FROM pg_timezone_names WHERE name ${FORMA} AND name ${FUERA} AND name ${SIN_PREFIJO}`);
+    return filas.map((f) => f.name);
+  };
+
+  test("las condiciones son las del disparador", async () => {
+    const [fila] = await arranque.$queryRaw<Array<{ prosrc: string }>>`
+      SELECT prosrc FROM pg_proc WHERE oid = 'public.vs010_parametro_valor()'::regprocedure`;
+    const zona = fila!.prosrc.match(/IF v_zona [\s\S]*?THEN/)?.[0].replace(/\s+/g, " ");
+    expect(zona).toBe(
+      `IF v_zona ${FORMA} AND v_zona ${FUERA} AND v_zona ${SIN_PREFIJO} ` +
+        "AND EXISTS (SELECT 1 FROM pg_timezone_names AS z WHERE z.name = v_zona) THEN",
+    );
+  });
+
   test("toda zona que Node enumera entra en la base", async () => {
-    const zonas = Intl.supportedValuesOf("timeZone");
-    const [fila] = await arranque.$queryRaw<Array<{ faltan: string[] | null }>>`
-      SELECT array_agg(z) AS faltan FROM unnest(${zonas}::text[]) AS z
-      WHERE NOT EXISTS (SELECT 1 FROM pg_timezone_names AS n WHERE n.name = z)`;
-    expect(fila!.faltan ?? []).toEqual([]);
+    const enLaBase = new Set(await admitidas());
+    expect(Intl.supportedValuesOf("timeZone").filter((zona) => !enLaBase.has(zona))).toEqual([]);
     for (const zona of ["UTC", "America/Bogota", "Europe/Madrid"]) {
       expect(await guardar("zona_horaria", JSON.stringify(zona))).toBe("");
     }
   });
 
   test("ninguna que la base admita la rechaza Node", async () => {
-    const nombres = await arranque.$queryRaw<Array<{ name: string }>>`
-      SELECT name FROM pg_timezone_names
-      WHERE name ~ '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$' AND name NOT IN ('localtime', 'posixrules', 'Factory')
-        AND name !~ '^(posix|right)/'`;
-    const rechazadas = nombres.map((n) => n.name).filter((zona) => {
+    const rechazadas = (await admitidas()).filter((zona) => {
       try {
         definicionDe("zona_horaria").validar(zona);
         return false;
