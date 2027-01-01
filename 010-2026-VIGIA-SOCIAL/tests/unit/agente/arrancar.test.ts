@@ -24,8 +24,9 @@ test("sin clave maestra ni llaves de la app arranca igual, dice qué falta y se 
   proceso.emit("SIGTERM");
   await expect(fin).resolves.toBe(0);
   const apagados = lineas.filter((l) => l.msg === "ciclo apagado");
-  expect(apagados.map((l) => l.ciclo)).toEqual(["leer", "clasificar", "conexiones"]);
-  expect(apagados.every((l) => String(l.motivo).includes("VIGIA_CLAVE_MAESTRA_ACTIVA"))).toBe(true);
+  expect(apagados.map((l) => l.ciclo)).toEqual(["leer", "clasificar", "conexiones", "enviar", "confirmar"]);
+  expect(apagados.slice(0, 3).every((l) => String(l.motivo).includes("VIGIA_CLAVE_MAESTRA_ACTIVA"))).toBe(true);
+  expect(apagados.slice(3).every((l) => String(l.motivo).includes("VIGIA_AVISO_CANAL"))).toBe(true);
 });
 
 test("apagar mientras se mira la clave por primera vez no arranca ningún ciclo ni deja nada colgado", async () => {

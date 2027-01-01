@@ -160,7 +160,7 @@ export const destinos = (roles: Roles, cliente: string) =>
   comoAgente(roles, cliente, (tx) => destinosDe(tx, cliente, llavero, { entorno: {} }));
 
 export const despedidas = (roles: Roles, cliente: string) =>
-  comoAgente(roles, cliente, (tx) => despedidasDe(tx, cliente, llavero));
+  comoAgente(roles, cliente, async (tx) => (await despedidasDe(tx, cliente, llavero)).despedidas);
 
 export const cerrar = (roles: Roles, cliente: string, id: string) =>
   comoAgente(roles, cliente, (tx) => cerrarDespedida(tx, id));

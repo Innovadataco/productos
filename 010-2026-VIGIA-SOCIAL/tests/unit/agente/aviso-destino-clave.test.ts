@@ -73,11 +73,12 @@ describe.each(SIN_LLAVE)("cuando %s", (_, llavero, llaves) => {
       .rejects.toBeInstanceOf(ErrorAvisosSinLlave);
   });
 
-  test("despedidas marca las entregadas y devuelve vacío sin lanzar, así las marcas se confirman", async () => {
+  test("despedidas marca las entregadas y dice «sin llave» sin lanzar, así las marcas se confirman", async () => {
     const base = crearBase([...llaves], [FILA, { ...FILA, id: "e" }]);
     const avisos: unknown[] = [];
     await expect(base.tx((tx) =>
-      despedidasDe(tx, CLIENTE, llavero, { registrar: (...args) => void avisos.push(args) }))).resolves.toEqual([]);
+      despedidasDe(tx, CLIENTE, llavero, { registrar: (...args) => void avisos.push(args) })))
+      .resolves.toEqual({ despedidas: [], sinLlave: true });
     expect(base.todo().filter((s) => s.includes("despedida_no_abre"))).toHaveLength(2);
     expect(base.todo().some((s) => s.includes("despedida_cerrar"))).toBe(false);
     expect(base.transacciones[0]!.confirmada).toBe(true);
@@ -90,6 +91,11 @@ test("sin nada pendiente no se abre ninguna llave", async () => {
   await expect(emitirCodigos({ clienteId: CLIENTE, llavero: VACIO, llaveDeNumero: randomBytes(32), db: base.db }))
     .resolves.toEqual([]);
   expect(base.todo().some((s) => s.includes("llave_cliente"))).toBe(false);
+});
+
+test("sin nada pendiente, despedidas no dice «sin llave»", async () => {
+  const base = crearBase([DANADA], []);
+  await expect(base.tx((tx) => despedidasDe(tx, CLIENTE, VACIO))).resolves.toEqual({ despedidas: [], sinLlave: false });
 });
 
 test("el agente y sus avisos no admiten un llavero sin comprobar: lo impide el tipo", () => {
@@ -116,7 +122,8 @@ test("el agente y sus avisos no admiten un llavero sin comprobar: lo impide el t
 
 test("un sobre que no abre se marca y las demás salen", async () => {
   const base = crearBase([BUENA], [FILA]);
-  await expect(base.tx((tx) => despedidasDe(tx, CLIENTE, LLAVERO, { registrar: () => {} }))).resolves.toEqual([]);
+  await expect(base.tx((tx) => despedidasDe(tx, CLIENTE, LLAVERO, { registrar: () => {} })))
+    .resolves.toEqual({ despedidas: [], sinLlave: false });
   expect(base.todo().filter((s) => s.includes("despedida_no_abre"))).toHaveLength(1);
 });
 

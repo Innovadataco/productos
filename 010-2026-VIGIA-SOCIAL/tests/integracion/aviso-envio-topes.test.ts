@@ -1,0 +1,193 @@
+/** Los topes y «Hoy ya no le enviaré más mensajes» (plan §3.3 y §7). Con el rol real del agente. Datos inventados. */
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import {
+  AJENA, conectarRoles, consultar, contar, DOBLE, DOBLE_EN_A, forzar, OTRA, type Quien, type Roles, sembrarAvisos,
+  soltarRoles,
+} from "./apoyo/avisos";
+import {
+  A, alerta, B, cerrar, corte, destinosPara, enviar, envio, limpiar, pasar, revisar, tomar, ZONA,
+} from "./apoyo/avisos-envio";
+
+const OTRA_EN_A: Quien = { cliente: A.id, usuario: OTRA };
+const DOBLE_EN_B: Quien = { cliente: B.id, usuario: DOBLE };
+const AJENA_EN_B: Quien = { cliente: B.id, usuario: AJENA };
+let roles: Roles;
+
+beforeAll(async () => {
+  roles = conectarRoles();
+  await sembrarAvisos(roles.arranque);
+});
+beforeEach(() => limpiar(roles));
+afterAll(() => soltarRoles(roles));
+
+const TOPE = { sale: false, motivo: "tope" };
+/** Pasó el día del cliente: lo guardado se corre uno atrás. */
+const otroDia = () => forzar(roles.arranque,
+  "UPDATE aviso_mensaje SET dia = dia - 1, en = en - interval '25 hours', callado_hasta = callado_hasta - interval '1 day'");
+
+describe("el tope del cliente y el de todos", () => {
+  beforeEach(() => destinosPara(roles, DOBLE_EN_A, AJENA_EN_B));
+
+  test("el tope del día es de mensajes: cuentan enviando, inciertos y repeticiones; no las fallas seguras", async () => {
+    const aviso = await alerta(roles);
+    await enviar(roles, DOBLE_EN_A, aviso, "fallo", { alerta: 2 });
+    await pasar(roles, "2 minutes");
+    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 2 });
+    await pasar(roles, "2 minutes");
+    await enviar(roles, DOBLE_EN_A, aviso, "enviado", { alerta: 3 });
+    const otro = await alerta(roles);
+    expect(await tomar(roles, DOBLE_EN_A, otro, { alerta: 2 })).toMatchObject(TOPE);
+    expect(await tomar(roles, DOBLE_EN_A, otro, { alerta: 3 })).toMatchObject({ sale: true });
+    const tercero = await alerta(roles);
+    expect(await tomar(roles, DOBLE_EN_A, tercero, { alerta: 3 })).toMatchObject(TOPE);
+  });
+
+  test("gastado el total, salen los reservados de cada cliente y no más", async () => {
+    await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { totalAlerta: 1, reserva: 0 });
+    const b1 = await alerta(roles, B.id);
+    expect(await tomar(roles, AJENA_EN_B, b1, { totalAlerta: 1, reserva: 0 })).toMatchObject(TOPE);
+    await enviar(roles, AJENA_EN_B, b1, "enviado", { totalAlerta: 1, reserva: 1 });
+    expect(await tomar(roles, AJENA_EN_B, await alerta(roles, B.id), { totalAlerta: 1, reserva: 1 })).toMatchObject(TOPE);
+  });
+
+  test("los cortes tienen su tope y su total, sin reserva; las alertas no los gastan", async () => {
+    await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado");
+    await enviar(roles, DOBLE_EN_A, await corte(roles), "enviado", { corte: 1, totalCorte: 2 });
+    expect(await tomar(roles, DOBLE_EN_A, await corte(roles, A.id, "1 minute"), { corte: 1 })).toMatchObject(TOPE);
+    await enviar(roles, AJENA_EN_B, await corte(roles, B.id), "enviado", { corte: 1, totalCorte: 2 });
+    expect(await tomar(roles, AJENA_EN_B, await corte(roles, B.id, "1 minute"), { totalCorte: 2, reserva: 5 }))
+      .toMatchObject(TOPE);
+  });
+
+  test("el total es de 24 horas corridas", async () => {
+    await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado");
+    const b = await alerta(roles, B.id);
+    await forzar(roles.arranque, "UPDATE aviso_mensaje SET en = now() - interval '23 hours 59 minutes'");
+    expect(await tomar(roles, AJENA_EN_B, b, { totalAlerta: 1, reserva: 0 })).toMatchObject(TOPE);
+    await forzar(roles.arranque, "UPDATE aviso_mensaje SET en = now() - interval '24 hours 1 minute'");
+    expect(await tomar(roles, AJENA_EN_B, b, { totalAlerta: 1, reserva: 0 })).toMatchObject({ sale: true });
+  });
+
+  test("el día es el de la zona de cada cliente", async () => {
+    // Siempre en fechas distintas: van 26 horas una de otra.
+    const [este, oeste] = ["Pacific/Kiritimati", "Etc/GMT+12"];
+    for (const [quien, zona] of [[DOBLE_EN_A, este], [AJENA_EN_B, oeste]] as const) {
+      const t = await tomar(roles, quien, await alerta(roles, quien.cliente), { alerta: 1 }, zona);
+      expect(t).toMatchObject({ sale: true });
+    }
+    const dias = await consultar<{ n: number }>(roles.arranque, "SELECT count(DISTINCT dia)::int AS n FROM aviso_mensaje");
+    expect(dias).toEqual([{ n: 2 }]);
+    // A otra persona: a la primera ya se le dijo «Hoy ya no».
+    await destinosPara(roles, OTRA_EN_A);
+    const aviso = await alerta(roles);
+    expect(await tomar(roles, OTRA_EN_A, aviso, { alerta: 1 }, este)).toMatchObject(TOPE);
+    // En la otra zona es otro día: cabe.
+    expect(await tomar(roles, OTRA_EN_A, aviso, { alerta: 1 }, oeste)).toMatchObject({ sale: true });
+  });
+
+  test("lo callado por el tope no se pierde: al día siguiente sale lo que siga siendo cierto", async () => {
+    // El corte primero: después de «Hoy ya no» no saldría.
+    await enviar(roles, DOBLE_EN_A, await corte(roles, A.id, "20 minutes"), "enviado", { corte: 1 });
+    await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { alerta: 1 });
+    const [a, c] = [await alerta(roles), await corte(roles)];
+    expect(await tomar(roles, DOBLE_EN_A, a, { alerta: 1 })).toMatchObject(TOPE);
+    expect(await tomar(roles, DOBLE_EN_A, c, { corte: 1 })).toMatchObject(TOPE);
+    await otroDia();
+    await pasar(roles, "1 second");
+    // El corte primero: la alerta de hoy vuelve a agotar el cupo y a decirlo.
+    expect(await tomar(roles, DOBLE_EN_A, c, { corte: 1 })).toMatchObject({ sale: true });
+    expect(await tomar(roles, DOBLE_EN_A, a, { alerta: 1 })).toMatchObject({ sale: true });
+  });
+
+  test("si no alcanza, cada uno que falta tiene su razón y no falta siempre el mismo", async () => {
+    await destinosPara(roles, OTRA_EN_A);
+    const primero = await alerta(roles);
+    await enviar(roles, DOBLE_EN_A, primero, "enviado", { alerta: 2 });
+    const segundo = await alerta(roles);
+    expect((await revisar(roles)).map((f) => f.usuario)).toEqual([OTRA, DOBLE]);
+    await enviar(roles, OTRA_EN_A, segundo, "enviado", { alerta: 2 });
+    expect(await tomar(roles, DOBLE_EN_A, segundo, { alerta: 2 })).toMatchObject(TOPE);
+    expect(await envio(roles, segundo, DOBLE)).toMatchObject({ estado: "pendiente", motivo: "tope" });
+  });
+});
+
+describe("«Hoy ya no le enviaré más mensajes»", () => {
+  test("se dice en el mensaje tras el cual no cabe otra ronda entera; antes no", async () => {
+    await destinosPara(roles, DOBLE_EN_A, OTRA_EN_A);
+    const aviso = await alerta(roles);
+    // Caben 4: tras el segundo quedan 2, una ronda; tras el tercero queda 1.
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "enviado", { alerta: 4 })).toMatchObject({ dice_tope: null });
+    expect(await enviar(roles, OTRA_EN_A, aviso, "enviado", { alerta: 4 })).toMatchObject({ dice_tope: null });
+    const otro = await alerta(roles);
+    expect(await enviar(roles, DOBLE_EN_A, otro, "enviado", { alerta: 4 })).toMatchObject({ dice_tope: "unica" });
+  });
+
+  test("con el total gastado cuenta la reserva; el corte no lo dice", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    expect(await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { totalAlerta: 1, reserva: 2 }))
+      .toMatchObject({ dice_tope: null });
+    expect(await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { totalAlerta: 1, reserva: 2 }))
+      .toMatchObject({ dice_tope: "unica" });
+    await limpiar(roles);
+    await destinosPara(roles, DOBLE_EN_A);
+    expect(await enviar(roles, DOBLE_EN_A, await corte(roles), "enviado", { corte: 1 })).toMatchObject({ dice_tope: null });
+  });
+
+  test("calla ese cliente, también el corte y aunque se libere cupo; el otro cliente sigue llegando", async () => {
+    await destinosPara(roles, DOBLE_EN_A, DOBLE_EN_B, OTRA_EN_A);
+    const t = await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { alerta: 2 });
+    expect(t).toMatchObject({ dice_tope: "de_este_cliente" });
+    const [a, c] = [await alerta(roles), await corte(roles)];
+    expect(await tomar(roles, DOBLE_EN_A, a)).toMatchObject(TOPE);
+    expect(await tomar(roles, DOBLE_EN_A, c)).toMatchObject(TOPE);
+    // A otra persona del mismo cliente no se le dijo.
+    expect(await tomar(roles, OTRA_EN_A, a)).toMatchObject({ sale: true });
+    expect(await tomar(roles, DOBLE_EN_B, await alerta(roles, B.id))).toMatchObject({ sale: true });
+    expect(await tomar(roles, DOBLE_EN_B, await corte(roles, B.id))).toMatchObject({ sale: true });
+    await otroDia();
+    await pasar(roles, "1 second");
+    expect(await tomar(roles, DOBLE_EN_A, c)).toMatchObject({ sale: true });
+  });
+
+  test("el callado acaba al empezar el día siguiente del cliente", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    await enviar(roles, DOBLE_EN_A, await alerta(roles), "enviado", { alerta: 1 });
+    const [fila] = await consultar<{ hora: string; dias: number }>(roles.arranque, `SELECT
+      to_char(callado_hasta AT TIME ZONE '${ZONA}', 'HH24:MI:SS') AS hora,
+      (callado_hasta - en < interval '24 hours')::int AS dias FROM aviso_mensaje`);
+    expect(fila).toEqual({ hora: "00:00:00", dias: 1 });
+  });
+
+  test.each([
+    ["incierto", "cuenta como dicha", TOPE],
+    ["fallo", "no se dijo", { sale: true }],
+  ] as const)("si ese envío quedó en %s, %s", async (resultado, _caso, esperado) => {
+    await destinosPara(roles, DOBLE_EN_A);
+    const t = await enviar(roles, DOBLE_EN_A, await alerta(roles), resultado, { alerta: 2, totalAlerta: 1, reserva: 0 });
+    expect(t).toMatchObject({ dice_tope: "unica" });
+    expect(await tomar(roles, DOBLE_EN_A, await corte(roles))).toMatchObject(esperado);
+  });
+
+  test("la repetición de un incierto sale y repite la misma frase, aunque ya esté en dos clientes", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    const aviso = await alerta(roles);
+    expect(await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 2, totalAlerta: 1, reserva: 0 }))
+      .toMatchObject({ dice_tope: "unica" });
+    await destinosPara(roles, DOBLE_EN_B);
+    await pasar(roles, "2 minutes");
+    const repetido = await tomar(roles, DOBLE_EN_A, aviso);
+    expect(repetido).toMatchObject({ sale: true, intento: 2, dice_tope: "unica" });
+    expect(await cerrar(roles, A.id, repetido, "enviado")).toBe(true);
+    expect(await contar(roles.arranque, "aviso_mensaje", "frase = 'unica'")).toBe(2);
+  });
+
+  test("repetido ya en otro día del cliente, no lo vuelve a decir ni calla ese día", async () => {
+    await destinosPara(roles, DOBLE_EN_A);
+    const aviso = await alerta(roles);
+    await enviar(roles, DOBLE_EN_A, aviso, "incierto", { alerta: 2, totalAlerta: 1, reserva: 0 });
+    await otroDia();
+    await pasar(roles, "2 minutes");
+    expect(await tomar(roles, DOBLE_EN_A, aviso)).toMatchObject({ sale: true, intento: 2, dice_tope: null });
+    expect(await tomar(roles, DOBLE_EN_A, await corte(roles))).toMatchObject({ sale: true });
+  });
+});

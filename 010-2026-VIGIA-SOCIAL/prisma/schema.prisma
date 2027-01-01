@@ -71,6 +71,7 @@ model Usuario {
   avisoAceptaciones AvisoAceptacion[]
   avisoSolicitudes  AvisoSolicitud[]
   avisoDespedidas   AvisoDespedida[]
+  avisoEnvios       AvisoEnvio[]
 
   @@map("usuario")
 }
@@ -692,6 +693,11 @@ model AvisoDespedida {
   venceEn      DateTime @map("vence_en") @db.Timestamptz(6)
   /// La última vez que su sobre no abrió.
   noAbreEn     DateTime? @map("no_abre_en") @db.Timestamptz(6)
+  intento      Int       @default(0)
+  fallas       Int       @default(0)
+  inciertos    Int       @default(0)
+  enviandoEn   DateTime? @map("enviando_en") @db.Timestamptz(6)
+  proximoEn    DateTime? @map("proximo_en") @db.Timestamptz(6)
 
   cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -737,17 +743,77 @@ model AvisoPico {
   @@map("aviso_pico")
 }
 
-/// Lo que falta avisar: tipo, hora y pico. El índice único por pico (parcial) va en la migración.
+/// Lo que falta avisar: tipo, hora y pico. El índice único por pico y el de los vivos (parciales) van en la migración.
 model AvisoCola {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  clienteId String   @map("cliente_id") @db.Uuid
-  tipo      String
-  en        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  picoId    String?  @map("pico_id") @db.Uuid
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId   String    @map("cliente_id") @db.Uuid
+  tipo        String
+  en          DateTime  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  picoId      String?   @map("pico_id") @db.Uuid
+  /// Ya no puede salir nunca.
+  terminadoEn DateTime? @map("terminado_en") @db.Timestamptz(6)
 
   cliente Cliente    @relation(fields: [clienteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   pico    AvisoPico? @relation(fields: [picoId, clienteId], references: [id, clienteId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_cola_pico_fkey")
 
+  envios  AvisoEnvio[]
+
+  @@unique([id, clienteId], map: "aviso_cola_de_quien")
   @@index([clienteId, en], map: "aviso_cola_cliente_idx")
   @@map("aviso_cola")
+}
+
+/// Desde cuándo se envía por cada canal (0060).
+model AvisoEncendido {
+  canal String   @id
+  en    DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@map("aviso_encendido")
+}
+
+/// Una fila por aviso, persona y canal. La única es NULLS NOT DISTINCT y el índice de «enviando» es parcial: en la
+/// migración.
+model AvisoEnvio {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId  String    @map("cliente_id") @db.Uuid
+  avisoId    String    @map("aviso_id") @db.Uuid
+  usuarioId  String?   @map("usuario_id") @db.Uuid
+  canal      String
+  estado     String    @default("pendiente")
+  motivo     String?
+  intento    Int       @default(0)
+  fallas     Int       @default(0)
+  inciertos  Int       @default(0)
+  proximoEn  DateTime? @map("proximo_en") @db.Timestamptz(6)
+  cambiadoEn DateTime  @default(dbgenerated("clock_timestamp()")) @map("cambiado_en") @db.Timestamptz(6)
+
+  aviso    AvisoCola      @relation(fields: [avisoId, clienteId], references: [id, clienteId], onDelete: Restrict, onUpdate: Restrict, map: "aviso_envio_aviso_fkey")
+  usuario  Usuario?       @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "aviso_envio_usuario_fkey")
+  mensajes AvisoMensaje[]
+
+  @@unique([avisoId, usuarioId, canal], map: "aviso_envio_una")
+  @@index([clienteId], map: "aviso_envio_cliente_idx")
+  @@index([usuarioId], map: "aviso_envio_usuario_idx")
+  @@map("aviso_envio")
+}
+
+/// Un mensaje que se intentó: lo que cuentan los topes. El índice de lo callado (parcial) va en la migración.
+model AvisoMensaje {
+  envioId      String    @map("envio_id") @db.Uuid
+  intento      Int
+  clienteId    String    @map("cliente_id") @db.Uuid
+  usuarioId    String    @map("usuario_id") @db.Uuid
+  tipo         String
+  dia          DateTime  @db.Date
+  en           DateTime  @db.Timestamptz(6)
+  resultado    String?
+  calladoHasta DateTime? @map("callado_hasta") @db.Timestamptz(6)
+  frase        String?
+
+  envio AvisoEnvio @relation(fields: [envioId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "aviso_mensaje_envio_fkey")
+
+  @@id([envioId, intento])
+  @@index([clienteId, tipo, dia], map: "aviso_mensaje_dia_idx")
+  @@index([tipo, en], map: "aviso_mensaje_total_idx")
+  @@map("aviso_mensaje")
 }

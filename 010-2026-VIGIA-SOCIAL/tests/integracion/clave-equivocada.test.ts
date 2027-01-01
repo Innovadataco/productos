@@ -235,7 +235,8 @@ test("no se cierra, envía, gasta ni borra nada que no haya vencido, y queda el 
   })).resolves.toEqual([]);
   await expect(enA((tx) => destinosDe(tx, A.id, llavero, { entorno: {} }))).rejects.toBeInstanceOf(ErrorAvisosSinLlave);
   // No lanza: se llevaría las marcas con la transacción. No entrega nada y marca lo que habría entregado.
-  await expect(enA((tx) => despedidasDe(tx, A.id, llavero, { registrar: () => {} }))).resolves.toEqual([]);
+  await expect(enA((tx) => despedidasDe(tx, A.id, llavero, { registrar: () => {} }))).resolves
+    .toEqual({ despedidas: [], sinLlave: true });
   await enA(evaluarIntentos);
 
   const despues = await huella();

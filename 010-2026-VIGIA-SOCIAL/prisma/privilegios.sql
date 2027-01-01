@@ -175,5 +175,12 @@ GRANT EXECUTE ON FUNCTION vs010_aviso_por_atender(), vs010_aviso_emitir(uuid, by
   TO vs010_agente;
 -- La purga es la única sin cliente activo. El candado de los topes no lo ejecuta ni lo lee ningún rol de servicio.
 GRANT EXECUTE ON FUNCTION vs010_aviso_purgar() TO vs010_agente;
+-- Enviar (0060). Las internas (topes, caducidad, resultado) no las ejecuta ningún rol de servicio.
+GRANT EXECUTE ON FUNCTION vs010_aviso_encender(text), vs010_aviso_envio_revisar(text, text),
+  vs010_aviso_envio_tomar(uuid, uuid, text, text, integer, integer, integer, integer, integer),
+  vs010_aviso_envio_cerrar(uuid, integer, text, boolean), vs010_aviso_envio_no_abre(uuid, integer),
+  vs010_aviso_envio_sin_llave(text), vs010_aviso_despedida_tomar(uuid),
+  vs010_aviso_despedida_resultado(uuid, integer, text, boolean)
+  TO vs010_agente;
 
 COMMIT;
