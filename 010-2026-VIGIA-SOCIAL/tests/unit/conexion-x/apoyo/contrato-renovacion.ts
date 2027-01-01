@@ -1,7 +1,7 @@
 /** P4: se anota antes de enviar, un solo reintento, nunca un tercero ni dos a la vez, también tras reiniciar. */
 import { describe, expect, test } from "vitest";
 import type { DesenlaceRenovacion } from "@/conexion-x/desenlace";
-import { A, CUENTA, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion, type Montado } from "./escenario";
+import { A, CUENTA, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion, type Montado, RETIRO } from "./escenario";
 
 const T = (n: number) => uuid(6000 + n);
 const INCIERTA: DesenlaceRenovacion = { clase: "incierta" };
@@ -132,7 +132,7 @@ function reintento(fabrica: FabricaAlmacenDeConexion) {
     expect(await m().ag.guardarRenovacion(T(3), permiso("c"))).toEqual({ estado: "vigente", pudoSobrar: false });
     await m().wa.pedirRetiro((await m().fila()).id, "pedido");
     await m().ag.tomarRetiro(T(4));
-    await m().ag.terminarRetiro(T(4), "hecho");
+    await m().ag.terminarRetiro(T(4), RETIRO.hecho(m().ahora()));
     expect(await m().fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
   });
 
@@ -217,7 +217,7 @@ function retiroDurante(fabrica: FabricaAlmacenDeConexion) {
   };
   const retirar = async () => {
     const tomada = await m().ag.tomarRetiro(T(8));
-    await m().ag.terminarRetiro(T(8), "hecho");
+    await m().ag.terminarRetiro(T(8), RETIRO.hecho(m().ahora()));
     return tomada;
   };
 
@@ -247,7 +247,7 @@ function retiroDurante(fabrica: FabricaAlmacenDeConexion) {
   test("si X ya no la acepta, se cierra conservando el motivo", async () => {
     await pedirDurante();
     await m().ag.terminarRenovacion(T(1), CADUCADA);
-    expect(await m().fila()).toMatchObject({ estado: "cerrada", motivo: "pedido", revisarEnX: false });
+    expect(await m().fila()).toMatchObject({ estado: "cerrada", motivo: "pedido", revisarEnX: true });
   });
 
   test("si el proceso muere, el retiro toma el turno vencido y el tardío ya no guarda", async () => {
@@ -255,7 +255,7 @@ function retiroDurante(fabrica: FabricaAlmacenDeConexion) {
     m().avanzar(A.turnoMs);
     expect(await m().ag.tomarRetiro(T(8))).not.toBeNull();
     expect(await m().ag.guardarRenovacion(T(1), permiso("tarde"))).toEqual({ estado: "turno_perdido" });
-    await m().ag.terminarRetiro(T(8), "hecho");
+    await m().ag.terminarRetiro(T(8), RETIRO.hecho(m().ahora()));
     expect(await m().fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });
   });
 }

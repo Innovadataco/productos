@@ -3,6 +3,7 @@ import type { Transaccion } from "@/db/con-cliente";
 import type { AlmacenAgente, Corte, FilaConPermiso } from "./almacen";
 import { cambiarFila, conBloqueo, exigirPermisos, type Cambios, type DepsBaseX } from "./base-comun";
 import { conPermiso, filasVivas, type FilaBase } from "./base-filas";
+import { columnasDeConstancia, finDeRetiro } from "./constancia";
 import type { MotivoX } from "./contrato";
 import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento, volverARenovar } from "./renovacion";
 import { esperaDeRetiro, pasoPorVencimiento, vencida } from "./transiciones";
@@ -96,7 +97,8 @@ const terminarRenovacion = (d: DepsAlmacenAgente): Renovacion["terminarRenovacio
     }
     if (r.accion === "cerrar") {
       const motivo = f.estado === "vigente" ? r.motivo : (f.motivo ?? r.motivo);
-      await cerrar(tx, f, motivo, f.permisoSobrante || r.revisarEnX);
+      // Con el retiro ya pedido, que X dé por muerta la renovación no prueba que el acceso no sirva.
+      await cerrar(tx, f, motivo, f.permisoSobrante || r.revisarEnX || f.estado === "por_retirar");
       return { id: f.id, motivo };
     }
     // Pedido el retiro, no hay nada que esperar: retirar no depende de renovar.
@@ -207,16 +209,20 @@ const terminarRetiro = (d: DepsAlmacenAgente): Retiro["terminarRetiro"] => (turn
   conBloqueo(d, async (tx): Promise<Corte | undefined> => {
     const f = await enTurno(d, tx, turno);
     if (!f || f.estado !== "por_retirar" || !f.motivo || !f.retiroPedidoEn) return;
-    const salio = resultado === "hecho" || resultado === "no_confirmado";
-    const cuenta = { retiros_enviados: f.retirosEnviados + (salio ? 1 : 0) };
+    const intentado = resultado.clase === "intentado" ? resultado : null;
+    const cuenta = {
+      ...(intentado ? columnasDeConstancia(intentado.constancia) : {}),
+      retiros_enviados: f.retirosEnviados + (intentado?.salio ? 1 : 0),
+    };
+    const venceEn = f.accesoVenceEn ?? new Date(0);
+    const fin = intentado && finDeRetiro(intentado.constancia, venceEn, d.ahora(), d.ajustes.margenComprobacionMs);
     // Sin un solo envío no se abandona (en X seguiría vivo sin haberlo intentado), salvo que no haya qué enviar.
-    const abandonable = resultado === "no_abre" || cuenta.retiros_enviados > 0;
+    const abandonable = !intentado || cuenta.retiros_enviados > 0;
     const abandono = abandonable && d.ahora().getTime() - f.retiroPedidoEn.getTime() >= d.ajustes.abandonoRetiroMs;
-    if (resultado !== "hecho" && !abandono) return void (await soltar(tx, f, cuenta));
-    const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
-    const revisar_en_x = resultado === "hecho" ? duda || f.revisarEnX : true;
+    if (!fin && !abandono) return void (await soltar(tx, f, cuenta));
+    const revisar_en_x = fin !== "comprobado" || quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
     await cambiarFila(tx, f, { ...cuenta, estado: "cerrada", motivo: f.motivo, revisar_en_x });
-    return resultado === "hecho" ? undefined : { id: f.id, motivo: f.motivo };
+    return fin ? undefined : { id: f.id, motivo: f.motivo };
   });
 
 export function crearAlmacenAgenteBase(d: DepsAlmacenAgente): AlmacenAgente {

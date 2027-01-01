@@ -57,9 +57,12 @@ async function guardarNueva(d: DepsAgente, e: Envio, nueva: Autorizacion): Promi
     return null;
   }
   if (r.estado === "turno_perdido") {
-    if (!(await retirarTokens(d, app, nueva))) {
-      d.registro.warn("no consta que se haya retirado un permiso sin guardar: revisar en X");
-    }
+    const confirmado = await retirarTokens(d, app, nueva);
+    d.registro.warn(
+      confirmado
+        ? "X confirmó el retiro de un permiso sin guardar, sin comprobarlo: revisar en X"
+        : "no consta que se haya retirado un permiso sin guardar: revisar en X",
+    );
     return null;
   }
   if (r.pudoSobrar) d.registro.warn("renovación con reintento: en X pudo sobrar un permiso");

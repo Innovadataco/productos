@@ -3,6 +3,7 @@
  * único y el disparador (con la misma tabla de transiciones).
  */
 import { ENVIOS_MAXIMOS } from "@/conexion-x/renovacion";
+import { comprobado, SIN_CONSTANCIA } from "@/conexion-x/constancia";
 import type { MotivoX } from "@/conexion-x/contrato";
 import type { IntentoNuevo, PermisoCifrado } from "@/conexion-x/almacen";
 import { motivoPermitido, pasoPermitido, pasoPorVencimiento, vencida } from "@/conexion-x/transiciones";
@@ -34,8 +35,9 @@ function exigirChecks(f: FilaCompleta): void {
 }
 
 /** Lo que el disparador hace solo al cambiar de estado. */
-function alPasar(antes: FilaCompleta, despues: FilaCompleta, rol: RolX, ahora: Date): FilaCompleta {
-  if (antes.estado === despues.estado) return despues;
+function alPasar(antes: FilaCompleta, despues: FilaCompleta, rol: RolX, ahora: Date, margenMs: number): FilaCompleta {
+  const nueva = despues.tokenVersion > antes.tokenVersion;
+  if (antes.estado === despues.estado) return nueva ? { ...despues, constancia: SIN_CONSTANCIA } : despues;
   const conserva = antes.estado === "por_retirar";
   const motivo = conserva ? null : despues.motivo;
   const valido =
@@ -43,9 +45,11 @@ function alPasar(antes: FilaCompleta, despues: FilaCompleta, rol: RolX, ahora: D
     motivoPermitido(rol, antes.estado, despues.estado, motivo) &&
     (!conserva || despues.motivo === antes.motivo);
   if (!valido) throw new Error(`disparador: ${rol} ${antes.estado} → ${despues.estado}`);
+  const probado = antes.accesoVenceEn !== null && comprobado(despues.constancia, antes.accesoVenceEn, margenMs);
+  if (conserva && !despues.revisarEnX && !probado) throw new Error("disparador: retiro sin comprobar");
   if (despues.estado !== "por_retirar") return despues;
   // Los intentos de retiro empiezan de cero: los de identificar no cuentan.
-  return { ...despues, venceEn: null, intentos: 0, proximoEn: null, retiroPedidoEn: ahora, retirosEnviados: 0 };
+  return { ...despues, venceEn: null, intentos: 0, proximoEn: null, retiroPedidoEn: ahora, retirosEnviados: 0, constancia: SIN_CONSTANCIA };
 }
 
 export function crearBase(ahora: () => Date, ajustes: AjustesConexion) {
@@ -62,7 +66,7 @@ export function crearBase(ahora: () => Date, ajustes: AjustesConexion) {
   };
 
   const cambiar = (rol: RolX, antes: FilaCompleta, cambios: Partial<FilaCompleta>): FilaCompleta => {
-    const despues = Object.freeze(alPasar(antes, { ...antes, ...cambios }, rol, ahora()));
+    const despues = Object.freeze(alPasar(antes, { ...antes, ...cambios }, rol, ahora(), ajustes.margenComprobacionMs));
     exigirChecks(despues);
     filas.set(antes.id, despues);
     return despues;

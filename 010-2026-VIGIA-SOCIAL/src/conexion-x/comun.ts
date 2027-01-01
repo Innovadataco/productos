@@ -1,6 +1,6 @@
 /** Lo que comparten los casos de uso al hablar con X y al anotar fallos. */
 import { ErrorMostrable } from "@/errores";
-import { retirar, type Autorizacion } from "@/x/oauth";
+import { confirmoTodo, retirar, type Autorizacion } from "@/x/oauth";
 import type { AjustesX } from "@/x/parametros";
 import type { CredencialesX, DependenciasX } from "@/x/transporte";
 
@@ -33,14 +33,13 @@ export async function conReintentos<T>(
 /** Lo único de un error que va al registro: su mensaje y su causa pueden traer secretos. */
 export const claseDe = (error: unknown): string => (error instanceof Error ? error.constructor.name : typeof error);
 
-/** `true`: X confirmó el retiro de los dos. */
+/** `true`: X confirmó el retiro de los dos. Sin comprobarlo: quien llama deja dicho que hay que revisar en X. */
 export async function retirarTokens(
   d: { readonly x: DependenciasX; readonly ajustesX?: Partial<AjustesX> },
   app: CredencialesX,
   tokens: Pick<Autorizacion, "acceso" | "renovacion">,
 ): Promise<boolean> {
-  const r = await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX));
-  return r.acceso && r.renovacion;
+  return confirmoTodo(await retirar(app, tokens, d.x, ajustesOAuth(d.ajustesX)));
 }
 
 /** Antes de llamar a X: todas las piezas son del mismo cliente, o no se llama. */

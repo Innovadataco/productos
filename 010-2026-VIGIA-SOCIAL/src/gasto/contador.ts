@@ -5,7 +5,7 @@
 import type { Transaccion } from "@/db/con-cliente";
 import type { ClaseDeGasto, Reserva } from "@/x/contador";
 import { leerAjustesDeContador, type AjustesDeContador } from "./ajustes";
-import type { ContadorCiclo, ContadorDeModo, ModoLectura, Negativa } from "./ciclo";
+import type { ContadorCiclo, ContadorDeModo, ModoContador, Negativa } from "./ciclo";
 import { dudosoDe, gastadoPropioDe, type CicloGuardado } from "./consultas";
 import { frenado } from "./freno";
 import { abrirCiclo, apuntarReserva, cerrarReserva, type Cierre } from "./reservas";
@@ -27,7 +27,7 @@ type Deps = Required<DepsContador>;
 type Intento = { readonly id: string } | { readonly negada: Negativa };
 
 interface Pedido {
-  readonly modo: ModoLectura;
+  readonly modo: ModoContador;
   readonly clase: ClaseDeGasto;
   readonly peor: number;
 }
@@ -56,6 +56,7 @@ async function intentarReserva(d: Deps, tx: Transaccion, p: Pedido): Promise<Int
   const ahora = d.ahora();
   const a = await d.leerAjustes(tx);
   const ciclo = await abrirCiclo(tx, ahora, a.diaDeCiclo, a.topePropioMicroUsd);
+  if (p.modo === "retiro") return { id: await apuntarReserva(tx, ciclo, ahora, p) };
   const negada = await negadaPorTopes(tx, a, ciclo, p, ahora);
   if (negada) return { negada };
   if (p.modo === "normal" && frenado(await dudosoDe(tx, ahora), a.limiteDudosoMicroUsd)) {
@@ -85,7 +86,7 @@ function reservaDe(d: Deps, id: string): Reserva {
   });
 }
 
-function contadorDeModo(d: Deps, modo: ModoLectura): ContadorDeModo {
+function contadorDeModo(d: Deps, modo: ModoContador): ContadorDeModo {
   let negada: Negativa | null = null;
   return {
     reservar: async (peor, clase) => {
@@ -109,7 +110,7 @@ export function crearContador(deps: DepsContador): ContadorCiclo & { readonly cl
     });
   return Object.freeze({
     clienteId: d.clienteId,
-    para: (modo: ModoLectura) => contadorDeModo(d, modo),
+    para: (modo: ModoContador) => contadorDeModo(d, modo),
     dudosoDelDia: (ahora: Date) => d.enTransaccion((tx) => dudosoDe(tx, ahora)),
     previoDelCiclo: async (ahora: Date) => (await vigente(ahora)).previoMicroUsd,
     cicloDeCobro: async (ahora: Date) => {

@@ -1,5 +1,6 @@
 /** El almacén del agente en memoria: turnos, renovación, identificación y retiro de su cliente. */
 import type { AlmacenAgente, Corte, FilaConPermiso } from "@/conexion-x/almacen";
+import { finDeRetiro } from "@/conexion-x/constancia";
 import { esperaDeRenovacion, pasoDeRenovacion, quedaDudaEnX, trasIntento, volverARenovar } from "@/conexion-x/renovacion";
 import { esperaDeRetiro, pasoPorVencimiento, vencida } from "@/conexion-x/transiciones";
 import { exigirPermisos, type BaseMemoria } from "./base-memoria";
@@ -35,7 +36,7 @@ function ayudas(b: BaseMemoria, clienteId: string) {
     return Object.freeze({
       id: f.id, estado: f.estado, motivo: f.motivo, permisoSobre, llaveVersion, accesoVenceEn, accesoEmitidoEn, permisos,
       version: f.tokenVersion, cuenta: f.cuenta, esDuena: fija?.esDuena === true && fija.cuentaXId === f.cuenta?.id,
-      enviosRenovacion: f.renovacionEnvios, intentos: f.intentos,
+      enviosRenovacion: f.renovacionEnvios, intentos: f.intentos, constancia: f.constancia,
     });
   }
   return { filas, despues, libre, sinEspera, vigente, enTurno, paso, tomar, soltar, cortar, conPermiso };
@@ -88,7 +89,7 @@ function renovacion(b: BaseMemoria, h: Ayudas): Renovacion {
       }
       if (r.accion === "cerrar") {
         const motivo = f.estado === "vigente" ? r.motivo : (f.motivo ?? r.motivo);
-        b.cerrar("agente", f, motivo, f.revisarEnX || f.permisoSobrante || r.revisarEnX);
+        b.cerrar("agente", f, motivo, f.revisarEnX || f.permisoSobrante || r.revisarEnX || f.estado === "por_retirar");
         return { id: f.id, motivo };
       }
       // Pedido el retiro, no hay nada que esperar: retirar no depende de renovar.
@@ -190,21 +191,15 @@ function retiro(b: BaseMemoria, h: Ayudas): Retiro {
     terminarRetiro: async (turnoId, resultado): Promise<Corte | undefined> => {
       const antes = h.enTurno(turnoId);
       if (!antes || antes.estado !== "por_retirar" || !antes.motivo || !antes.retiroPedidoEn) return;
-      const salio = resultado === "hecho" || resultado === "no_confirmado";
-      const enviados = antes.retirosEnviados + (salio ? 1 : 0);
-      const f = b.cambiar("agente", antes, { retirosEnviados: enviados });
-      const duda = quedaDudaEnX({ ...f, envios: f.renovacionEnvios });
-      if (resultado === "hecho") {
-        b.cerrar("agente", f, antes.motivo, duda);
-        return undefined;
-      }
-      const abandono = (resultado === "no_abre" || enviados > 0) && b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
-      if (abandono) {
-        b.cerrar("agente", f, antes.motivo, true);
-        return { id: f.id, motivo: antes.motivo };
-      }
-      h.soltar(f);
-      return undefined;
+      const intentado = resultado.clase === "intentado" ? resultado : null;
+      const enviados = antes.retirosEnviados + (intentado?.salio ? 1 : 0);
+      const constancia = intentado?.constancia ?? antes.constancia;
+      const f = b.cambiar("agente", antes, { retirosEnviados: enviados, constancia });
+      const fin = intentado && finDeRetiro(constancia, antes.accesoVenceEn!, b.ahora(), b.ajustes.margenComprobacionMs);
+      const plazo = b.ahora().getTime() - antes.retiroPedidoEn.getTime() >= b.ajustes.abandonoRetiroMs;
+      if (!fin && !(plazo && (!intentado || enviados > 0))) return h.soltar(f);
+      b.cerrar("agente", f, antes.motivo, fin !== "comprobado" || quedaDudaEnX({ ...f, envios: f.renovacionEnvios }));
+      return fin ? undefined : { id: f.id, motivo: antes.motivo };
     },
   };
 }

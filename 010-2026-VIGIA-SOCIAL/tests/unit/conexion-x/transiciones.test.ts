@@ -4,7 +4,6 @@ import {
   esperaDeRetiro,
   motivoPermitido,
   pasoPermitido,
-  retiroHecho,
   TRANSICIONES,
 } from "@/conexion-x/transiciones";
 import { MOTIVOS_X, type MotivoX } from "@/conexion-x/contrato";
@@ -79,17 +78,5 @@ describe("retiro", () => {
     [0, min], [1, min], [2, 2 * min], [3, 4 * min], [9, 256 * min], [10, 360 * min], [10_000, 360 * min],
   ])("tras %i intentos espera %i ms", (intentos, ms) => {
     expect(esperaDeRetiro(intentos, AJUSTES_CONEXION)).toBe(ms);
-  });
-
-  const ahora = new Date("2030-01-02T00:00:00.000Z");
-  const despues = new Date(ahora.getTime() + 1);
-  test.each<[boolean, boolean, Date, boolean]>([
-    [true, true, despues, true],
-    [true, false, despues, false],
-    [true, false, ahora, true],
-    [false, true, despues, false],
-    [false, false, ahora, false],
-  ])("renovación %s y acceso %s (vence %s) → %s", (renovacion, acceso, vence, hecho) => {
-    expect(retiroHecho({ renovacion, acceso }, vence, ahora)).toBe(hecho);
   });
 });

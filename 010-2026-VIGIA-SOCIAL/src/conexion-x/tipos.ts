@@ -59,6 +59,10 @@ export interface AjustesConexion {
   readonly esperaRetiroMaxMs: number;
   /** Pasado esto desde que se pidió, se deja de intentar y queda «revisar en X». */
   readonly abandonoRetiroMs: number;
+  /** Lo que tiene que quedarle al acceso para que un 401 pruebe el retiro. El disparador (0052) exige lo mismo. */
+  readonly margenComprobacionMs: number;
+  /** Entre la confirmación de X y la comprobación. */
+  readonly esperaComprobacionMs: number;
 }
 
 const MINUTO = 60_000;
@@ -81,4 +85,6 @@ export const AJUSTES_CONEXION: AjustesConexion = Object.freeze({
   esperaRetiroMinMs: MINUTO,
   esperaRetiroMaxMs: 6 * 60 * MINUTO,
   abandonoRetiroMs: 7 * 24 * 60 * MINUTO,
+  margenComprobacionMs: 5 * MINUTO,
+  esperaComprobacionMs: 3_000,
 });

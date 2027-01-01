@@ -23,8 +23,8 @@ export class ErrorXPermisosIndebidos extends ErrorX {
   constructor(readonly retirados: boolean) {
     super(
       retirados
-        ? "X entregó permisos distintos de los de lectura; se rechazaron y se retiraron."
-        : "X entregó permisos distintos de los de lectura y no se pudo confirmar su retiro.",
+        ? "X entregó permisos distintos de los de lectura; se rechazaron y X confirmó el retiro."
+        : "X entregó permisos distintos de los de lectura y no consta su retiro.",
     );
   }
 }
@@ -33,7 +33,7 @@ export class ErrorXCanjeIncompleto extends ErrorX {
   constructor(readonly retirados: boolean) {
     super(
       retirados
-        ? "X respondió el canje incompleto; lo recibido se retiró."
+        ? "X respondió el canje incompleto; X confirmó el retiro de lo recibido."
         : "X respondió el canje incompleto y no consta que se haya retirado la autorización.",
     );
   }
@@ -43,7 +43,7 @@ export class ErrorXRenovacionIncompleta extends ErrorX {
   constructor(readonly retirados: boolean) {
     super(
       retirados
-        ? "X respondió la renovación incompleta; lo recibido se retiró y hay que volver a autorizar."
+        ? "X respondió la renovación incompleta; X confirmó el retiro de lo recibido y hay que volver a autorizar."
         : "X respondió la renovación incompleta y no consta que se haya retirado lo recibido; hay que volver a autorizar.",
     );
   }

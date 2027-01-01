@@ -9,7 +9,7 @@ import type { DepsAgente, DepsIdentificar, DepsWeb } from "@/conexion-x/deps";
 import { leerCliente } from "@/lectura/leer-cliente";
 import { montarCliente } from "../../lectura/apoyo/montaje-cliente";
 import { respuestaToken } from "../../x/apoyo/oauth-simulado";
-import { dependencias } from "../../x/apoyo/x-simulado";
+import { dependencias, faltaLaClase } from "../../x/apoyo/x-simulado";
 import { crearEscenarioMemoria } from "./almacen-memoria";
 import { A } from "./escenario";
 import { ACCESO, APP, montar, RENOVACION } from "./montaje";
@@ -22,16 +22,24 @@ export function crearMundo() {
   const [a] = e.clientes;
   const oauth: { ruta: string; cuerpo: URLSearchParams }[] = [];
   const usados: string[] = [];
+  const retirados = new Set<string>();
   let emitidos = 0;
   const fetch = (async (entrada: string | URL | Request, opciones: RequestInit = {}) => {
     const url = new URL(String(entrada));
     if (!url.pathname.startsWith("/2/oauth2/")) {
-      usados.push(new Headers(opciones.headers).get("authorization") ?? "");
+      const autorizacion = new Headers(opciones.headers).get("authorization") ?? "";
+      usados.push(autorizacion);
+      if (retirados.has(autorizacion.replace("Bearer ", ""))) return new Response("{}", { status: 401 });
       return lectura.x.fetch(entrada, opciones);
     }
     const ruta = url.pathname.split("/").at(-1)!;
-    oauth.push({ ruta, cuerpo: new URLSearchParams(String(opciones.body)) });
-    if (ruta === "revoke") return new Response(JSON.stringify({ revoked: true }));
+    const pedido = new URLSearchParams(String(opciones.body));
+    oauth.push({ ruta, cuerpo: pedido });
+    if (ruta === "revoke") {
+      const rechazo = faltaLaClase(url, pedido);
+      if (!rechazo) retirados.add(pedido.get("token") ?? "");
+      return rechazo ?? new Response(JSON.stringify({ revoked: true }));
+    }
     const n = (emitidos += 1);
     const cuerpo = respuestaToken({ access_token: `${ACCESO}-${n}`, refresh_token: `${RENOVACION}-${n}` });
     return new Response(JSON.stringify(cuerpo));

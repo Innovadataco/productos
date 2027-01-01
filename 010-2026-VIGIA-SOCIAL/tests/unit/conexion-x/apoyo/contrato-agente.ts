@@ -1,8 +1,9 @@
 /** Lo vencido, la identificación, el retiro, la ida y vuelta de la fila y el aislamiento del agente. */
+import { SIN_CONSTANCIA } from "@/conexion-x/constancia";
 import { describe, expect, test } from "vitest";
 import { PERMISOS } from "@/x/permisos";
 import {
-  A, CUENTA, INICIO, intento, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion,
+  A, CUENTA, INICIO, intento, permiso, sobre, usarEscenario, uuid, veinte, type FabricaAlmacenDeConexion, RETIRO,
 } from "./escenario";
 
 const DIA = 24 * 3_600_000;
@@ -131,7 +132,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
   test("hecho: cerrada, sin sobre ni cuenta, con el motivo que traía", async () => {
     await pedido();
     expect(await m().ag.tomarRetiro(T(1))).toMatchObject({ permisoSobre: sobre("p1"), intentos: 1 });
-    await m().ag.terminarRetiro(T(1), "hecho");
+    await m().ag.terminarRetiro(T(1), RETIRO.hecho(m().ahora()));
     expect(await m().fila()).toMatchObject({
       estado: "cerrada", motivo: "pedido", permisoSobre: null, cuenta: null, revisarEnX: false,
     });
@@ -147,7 +148,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
     await pedido();
     for (const [n, espera] of [[1, A.esperaRetiroMinMs], [2, 2 * A.esperaRetiroMinMs]] as const) {
       expect(await m().ag.tomarRetiro(T(n))).toMatchObject({ intentos: n });
-      await m().ag.terminarRetiro(T(n), "no_confirmado");
+      await m().ag.terminarRetiro(T(n), RETIRO.no_confirmado());
       m().avanzar(espera - 1);
       expect(await m().ag.tomarRetiro(T(50))).toBeNull();
       m().avanzar(1);
@@ -162,7 +163,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
     expect(await m().ag.tomarRetiro(T(2))).toBeNull();
     m().avanzar(1);
     expect(await m().ag.tomarRetiro(T(2))).not.toBeNull();
-    await m().ag.terminarRetiro(T(1), "hecho");
+    await m().ag.terminarRetiro(T(1), RETIRO.hecho(m().ahora()));
     expect((await m().fila()).estado).toBe("por_retirar");
   });
 
@@ -173,7 +174,7 @@ function retiro(fabrica: FabricaAlmacenDeConexion) {
     await pedido();
     m().avanzar(ms);
     await m().ag.tomarRetiro(T(1));
-    await m().ag.terminarRetiro(T(1), "no_confirmado");
+    await m().ag.terminarRetiro(T(1), RETIRO.no_confirmado());
     expect(await m().fila()).toMatchObject({ estado, revisarEnX });
   });
 }
@@ -191,9 +192,9 @@ function idaYVuelta(fabrica: FabricaAlmacenDeConexion) {
       ...comun, clienteId: m().a.id, iniciadaPor: m().a.usuarios[0], creadaEn: INICIO, tokenVersion: 1,
       venceEn: null, confirmadaEn: INICIO, turnoId: null, turnoVenceEn: null, renovacionEnvios: 0,
       proximoEn: null, retiroPedidoEn: null, permisoSobrante: false, revisarEnX: false,
-      accesoEmitidoEn: INICIO, renovacionRechazos: 0, turnoAplicado: null, retirosEnviados: 0,
+      accesoEmitidoEn: INICIO, renovacionRechazos: 0, turnoAplicado: null, retirosEnviados: 0, constancia: SIN_CONSTANCIA,
     });
-    const leida = { ...comun, version: 1, esDuena: false, enviosRenovacion: 0, accesoEmitidoEn: INICIO };
+    const leida = { ...comun, constancia: SIN_CONSTANCIA, version: 1, esDuena: false, enviosRenovacion: 0, accesoEmitidoEn: INICIO };
     expect(await m().ag.vigente()).toEqual(leida);
   });
 

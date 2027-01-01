@@ -131,7 +131,9 @@ GRANT SELECT ON TABLE x_autorizacion TO vs010_agente;
 GRANT UPDATE (estado, motivo, permiso_sobre, llave_version, permisos, acceso_vence_en, acceso_emitido_en,
   token_version, cuenta_x_id, cuenta_usuario, cuenta_nombre, vence_en, turno_id, turno_vence_en, turno_aplicado,
   renovacion_envios, renovacion_rechazos, intentos, proximo_en, retiros_enviados, permiso_sobrante,
-  revisar_en_x) ON TABLE x_autorizacion TO vs010_agente;
+  revisar_en_x, retiro_renovacion_en, retiro_renovacion_estado, retiro_renovacion_error, retiro_acceso_en,
+  retiro_acceso_estado, retiro_acceso_error, retiro_comprobacion_en, retiro_comprobacion_estado)
+  ON TABLE x_autorizacion TO vs010_agente;
 -- Análisis: la web lee el resultado, sin turnos ni conteo de fallos, y de la persona solo si está cargada y para qué
 -- cuenta. El agente no toca la persona ni borra totales.
 GRANT SELECT, DELETE ON TABLE analisis_mencion TO vs010_agente;

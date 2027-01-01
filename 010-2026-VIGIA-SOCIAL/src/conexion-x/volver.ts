@@ -43,8 +43,10 @@ async function cerrar(d: DepsWeb, id: string, cierre: Cierre): Promise<void> {
 
 /** Retira lo canjeado y, si la fila ya había quedado viva, la saca de «comprobando». */
 async function descartar(d: DepsWeb, app: AppX, id: string, a: Autorizacion): Promise<void> {
-  const retirados = await retirarTokens(d, app, a);
-  await cerrar(d, id, { motivo: "canje_incompleto", revisarEnX: !retirados });
+  const confirmado = await retirarTokens(d, app, a);
+  if (!confirmado) d.registro.warn("no consta que X haya retirado un canje sin guardar");
+  // Ni con la palabra de X: aquí no se comprueba.
+  await cerrar(d, id, { motivo: "canje_incompleto", revisarEnX: true });
   try {
     if (!(await d.almacen.pedirRetiro(id, "pedido"))) await d.almacen.pedirRetiro(id, "rechazada");
   } catch (error) {

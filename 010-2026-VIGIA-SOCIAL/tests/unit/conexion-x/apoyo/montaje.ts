@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import type { AlmacenAgente, AlmacenWeb } from "@/conexion-x/almacen";
 import { abrirCifradorDePermiso } from "@/conexion-x/cifrar-permiso";
-import type { DepsAgente, DepsIdentificar, DepsWeb } from "@/conexion-x/deps";
+import type { DepsIdentificar, DepsRetiro, DepsWeb } from "@/conexion-x/deps";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import type { Llavero } from "@/cifrado/llavero";
 import type { ContadorCiclo } from "@/gasto/ciclo";
@@ -27,6 +27,8 @@ export const APP = Object.freeze({
 });
 
 export const revocado: Paso = { cuerpo: { revoked: true } };
+/** `users/me` con un acceso que ya no sirve. */
+export const caido: Paso = { estado: 401 };
 export const tokenNuevo = (n: number, cambios: Record<string, unknown> = {}): Paso => ({
   cuerpo: respuestaToken({ access_token: `${ACCESO}-${n}`, refresh_token: `${RENOVACION}-${n}`, ...cambios }),
 });
@@ -77,7 +79,9 @@ export function montar(o: OpcionesMontaje = {}) {
   const wa = e.web(a.id, a.usuarios[0]);
   const ag = e.agente(a.id);
 
-  const depsAgente = (almacen: AlmacenAgente = ag): DepsAgente => ({ ...comunes, almacen, app: APP, ajustes: A });
+  const depsAgente = (almacen: AlmacenAgente = ag): DepsRetiro => ({
+    ...comunes, almacen, app: APP, ajustes: A, contador: { clienteId: a.id, ...gasto.contador },
+  });
   const depsIdentificar = (contador: ContadorCiclo = gasto.contador): DepsIdentificar => ({
     ...depsAgente(),
     contador: { clienteId: a.id, ...contador },

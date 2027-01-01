@@ -19,6 +19,9 @@ import type { DetenidoPropio } from "./tope-propio";
 
 export type ModoLectura = "normal" | "sondeo";
 
+/** «retiro»: comprobar que un permiso ya no sirve. Se apunta siempre: ni los topes ni el freno lo niegan. */
+export type ModoContador = ModoLectura | "retiro";
+
 /**
  * Por qué no se concede una reserva. «reloj_atrasado» (la hora es anterior al inicio del ciclo guardado) manda sobre
  * todos; «sin_gasto_previo» manda sobre «tope», «tope» sobre los de lo propio, y
@@ -33,10 +36,10 @@ export interface ContadorDeModo extends ContadorGasto {
 
 export interface ContadorCiclo {
   /**
-   * La reserva normal se niega con el freno puesto; la de sondeo, no. Las dos respetan el tope. Comprobar y
+   * La reserva normal se niega con el freno puesto; la de sondeo, no. Las dos respetan el tope; la de retiro, ninguno. Comprobar y
    * apuntar es un solo paso: dos reservas a la vez no pasan juntas de ningún límite.
    */
-  para(modo: ModoLectura): ContadorDeModo;
+  para(modo: ModoContador): ContadorDeModo;
   /** Peor caso de lo dudoso y de las reservas abiertas ese día UTC. */
   dudosoDelDia(ahora: Date): Promise<number>;
   /** Lo gastado antes de que Vigía contara, en el ciclo vigente. `null`: no registrado, y no se concede nada. */

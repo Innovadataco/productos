@@ -14,9 +14,10 @@ import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
 import { AJUSTES_CONEXION, type EstadoFila } from "@/conexion-x/tipos";
 import { conClienteDeAgente } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
+import { crearContador } from "@/gasto/contador";
 import { Secreto } from "@/x/secreto";
 import { APP } from "../unit/conexion-x/apoyo/montaje";
-import { dependencias } from "../unit/x/apoyo/x-simulado";
+import { dependencias, xQueRetira } from "../unit/x/apoyo/x-simulado";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion, sembrarFilasX } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -226,13 +227,15 @@ describe("una fila que no se puede usar", () => {
            '${JSON.stringify(cifrador.cifrarPermiso(buena, tokens))}'::jsonb, 1, ${PERMISOS}, ${EN_UNA_HORA}, now(), now())`,
       );
       let ahora = new Date();
-      const revocado = async () =>
-        new Response(JSON.stringify({ revoked: true }), { status: 200, headers: { "content-type": "application/json" } });
+      const fetch = xQueRetira();
+      const contador = crearContador({
+        clienteId: A.id, ahora: () => ahora, enTransaccion: (fn) => conClienteDeAgente(A.id, fn, agente),
+      });
       const ronda = () =>
         retirarPendientes({
           almacen: colaEn(() => ahora), cifrador, app: APP, ajustes: AJUSTES_CONEXION, nuevoId: randomUUID,
-          x: dependencias(revocado as unknown as typeof globalThis.fetch, { ahora: () => ahora }).d,
-          registro: { warn: () => {}, error: () => {} },
+          x: dependencias(fetch, { ahora: () => ahora }).d,
+          registro: { warn: () => {}, error: () => {} }, contador,
         });
       const estados = () =>
         arranque.$queryRawUnsafe<Array<{ estado: string; revisar: boolean }>>(

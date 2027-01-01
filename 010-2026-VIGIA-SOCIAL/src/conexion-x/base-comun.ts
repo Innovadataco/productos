@@ -48,6 +48,9 @@ const TIPOS = {
   turno_aplicado: "text::uuid", renovacion_envios: "int", renovacion_rechazos: "int", intentos: "int",
   proximo_en: "text::timestamptz", retiros_enviados: "int",
   permiso_sobrante: "boolean", revisar_en_x: "boolean",
+  retiro_renovacion_en: "text::timestamptz", retiro_renovacion_estado: "int", retiro_renovacion_error: "text",
+  retiro_acceso_en: "text::timestamptz", retiro_acceso_estado: "int", retiro_acceso_error: "text",
+  retiro_comprobacion_en: "text::timestamptz", retiro_comprobacion_estado: "int",
 } as const;
 
 type ValorDe<T extends string> = T extends "int" ? number

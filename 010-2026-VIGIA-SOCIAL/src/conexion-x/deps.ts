@@ -25,8 +25,12 @@ export interface DepsAgente extends DepsComunes {
   readonly ajustes: AjustesConexion;
 }
 
-export interface DepsIdentificar extends DepsAgente {
+export interface DepsRetiro extends DepsAgente {
+  /** Comprobar un retiro se anota en el gasto. */
   readonly contador: ContadorCiclo & DeUnCliente;
+}
+
+export interface DepsIdentificar extends DepsRetiro {
   /** Sin él no se sabe contar el gasto: no se llama a X. */
   readonly diaDeCiclo: number | undefined;
 }

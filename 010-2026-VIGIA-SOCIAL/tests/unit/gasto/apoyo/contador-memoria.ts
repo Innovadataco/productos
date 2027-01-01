@@ -1,12 +1,12 @@
 /** Contador en memoria: gasto previo, tope por ciclo de cobro, dudoso por día UTC y freno de la reserva normal. */
-import type { ContadorCiclo, ContadorDeModo, ModoLectura, Negativa } from "@/gasto/ciclo";
+import type { ContadorCiclo, ContadorDeModo, ModoContador, Negativa } from "@/gasto/ciclo";
 import { cicloVigente, primerCiclo, type CicloCobro } from "@/gasto/ciclo-cobro";
 import { frenado } from "@/gasto/freno";
 import { detenidoLoPropio } from "@/gasto/tope-propio";
 import type { ClaseDeGasto, Reserva } from "@/x/contador";
 
 export interface Apunte {
-  readonly modo: ModoLectura;
+  readonly modo: ModoContador;
   readonly ciclo: number;
   readonly cuando: Date;
   readonly peorCaso: number;
@@ -89,22 +89,27 @@ export function crearContadorMemoria(o: OpcionesMemoria) {
     return detenidoLoPropio(topes, delPropio(ciclo), peor);
   };
 
-  const reservar = (modo: ModoLectura, peorCaso: number, clase: ClaseDeGasto): Reserva | Negativa => {
-    const ahora = o.ahora();
-    const ciclo = vigente(ahora);
+  const negadaPor = (ciclo: CicloCobro, ahora: Date, modo: ModoContador, peorCaso: number, clase: ClaseDeGasto) => {
     if (ahora < ciclo.inicio) return "reloj_atrasado";
     if (previoDe(ciclo) === null) return "sin_gasto_previo";
     if (total(ciclo) + peorCaso > o.topeMicroUsd) return "tope";
     const detenido = clase === "propio" ? propioDetenido(ciclo, peorCaso) : null;
     if (detenido) return detenido;
-    if (modo === "normal" && frenado(dudoso(ahora), o.limiteDudosoMicroUsd)) return "freno";
+    return modo === "normal" && frenado(dudoso(ahora), o.limiteDudosoMicroUsd) ? "freno" : null;
+  };
+
+  const reservar = (modo: ModoContador, peorCaso: number, clase: ClaseDeGasto): Reserva | Negativa => {
+    const ahora = o.ahora();
+    const ciclo = vigente(ahora);
+    const negada = modo === "retiro" ? null : negadaPor(ciclo, ahora, modo, peorCaso, clase);
+    if (negada) return negada;
     const base = { modo, ciclo: ciclo.inicio.getTime(), cuando: ahora, peorCaso, clase };
     const apunte: Apunte = { ...base, estado: "abierta" };
     apuntes.push(apunte);
     return reservaDe(apunte);
   };
 
-  const para = (modo: ModoLectura): ContadorDeModo => {
+  const para = (modo: ModoContador): ContadorDeModo => {
     let negada: Negativa | null = null;
     return {
       reservar: async (peorCaso, clase) => {

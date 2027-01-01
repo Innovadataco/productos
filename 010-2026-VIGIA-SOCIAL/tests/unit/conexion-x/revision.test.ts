@@ -5,7 +5,7 @@ import { identificar } from "@/conexion-x/identificar";
 import { crearPiezaPermiso } from "@/conexion-x/pieza-permiso";
 import { retirarPendientes } from "@/conexion-x/retirar-pendientes";
 import { A, uuid } from "./apoyo/escenario";
-import { ACCESO, HORAS_2, montar, revocado, tokenNuevo, type Montaje } from "./apoyo/montaje";
+import { caido, ACCESO, HORAS_2, montar, revocado, tokenNuevo, type Montaje } from "./apoyo/montaje";
 
 const MIN = 60_000;
 const pieza = (m: Montaje) => crearPiezaPermiso(m.depsAgente());
@@ -145,7 +145,7 @@ describe("retirar", () => {
     const m = montar({ guion: [no, no] });
     await pendiente(m);
     await retirarPendientes(m.depsAgente());
-    expect(m.lineas.join("")).toContain("no confirmado");
+    expect(m.lineas.join("")).toContain("no consta que X haya retirado");
     expect(m.lineas.join("")).not.toContain("senuelo");
     expect((await m.fila()).retirosEnviados).toBe(1);
   });
@@ -166,7 +166,7 @@ describe("retirar", () => {
   });
 
   test("si el proceso muere antes de anotar, no cuenta y se repite", async () => {
-    const m = montar({ guion: [revocado, revocado, revocado, revocado] });
+    const m = montar({ guion: [revocado, revocado, caido, revocado, revocado, caido] });
     await pendiente(m);
     await retirarPendientes(m.depsAgente({ ...m.ag, terminarRetiro: () => Promise.reject(new TypeError("x")) }));
     expect((await m.fila()).retirosEnviados).toBe(0);
@@ -189,11 +189,11 @@ describe("cancelar la ronda", () => {
 
   test("cancelada a mitad de un retiro, lo termina entero y no empieza otro", async () => {
     const control = new AbortController();
-    const m = montar({ guion: [revocado, revocado], durante: () => control.abort() });
+    const m = montar({ guion: [revocado, revocado, caido], durante: () => control.abort() });
     await m.wa.pedirRetiro(await m.conectada(1), "pedido");
     await m.wa.pedirRetiro(await m.conectada(2), "pedido");
     await atenderConexiones(m.depsIdentificar(), control.signal);
-    expect(m.rutas()).toEqual(["revoke", "revoke"]);
+    expect(m.rutas()).toEqual(["revoke", "revoke", "me"]);
     expect((await m.e.volcar(m.a.id)).map((f) => f.estado)).toEqual(["cerrada", "por_retirar"]);
   });
 });

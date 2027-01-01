@@ -20,7 +20,7 @@ import { decidir, esperaPedida } from "./espera";
 import { resolverAjustes, type AjustesX } from "./parametros";
 import { revisarPermisos, type Permiso } from "./permisos";
 import { Secreto } from "./secreto";
-import { enviarOAuth, type AppX, type CredencialesX, type DependenciasX } from "./transporte";
+import { enviarOAuth, type AppX, type CredencialesX, type DependenciasX, type Intento } from "./transporte";
 
 export interface Autorizacion {
   readonly acceso: Secreto;
@@ -29,14 +29,26 @@ export interface Autorizacion {
   readonly permisos: readonly Permiso[];
 }
 
+export interface RetiroDeToken {
+  /** X contestó `revoked: true`. */
+  readonly confirmado: boolean;
+  /** El último estado HTTP; `null` si X no llegó a contestar. */
+  readonly estado: number | null;
+  /** El nombre del error de ese estado («otro» si no tiene la forma de un nombre), nunca su descripción. */
+  readonly error: string | null;
+  /** Al menos un intento salió hacia X (un corte por tiempo pudo llegar). */
+  readonly salio: boolean;
+}
+
+/** Solo trae lo que se pidió retirar. */
 export interface ResultadoRetiro {
-  readonly acceso: boolean;
-  readonly renovacion: boolean;
-  /** `true`: al menos un intento de retirar la renovación salió hacia X (un corte por tiempo pudo llegar). */
-  readonly enviado: boolean;
+  readonly acceso?: RetiroDeToken;
+  readonly renovacion?: RetiroDeToken;
 }
 
 type Operacion = "canje" | "renovacion";
+/** X no retira un token si no se le dice de qué clase es, aunque el RFC 7009 lo deje opcional. */
+type Pista = "refresh_token" | "access_token";
 type Tokens = { readonly acceso?: Secreto; readonly renovacion?: Secreto };
 
 // Un año de sobra: un número mayor daría una fecha sin sentido.
@@ -47,68 +59,71 @@ export const LARGO_MAXIMO_TOKEN_BYTES = 4_096;
 const cabe = (token: Secreto): boolean =>
   Buffer.byteLength(JSON.stringify(token.revelar())) - 2 <= LARGO_MAXIMO_TOKEN_BYTES;
 
-async function intentarRetiro(
-  app: CredencialesX,
-  token: Secreto,
-  d: DependenciasX,
-  a: AjustesX,
-  alSalir: () => void,
-): Promise<boolean> {
-  const cuerpo = new URLSearchParams({ token: token.revelar() });
-  for (let numero = 1; ; numero += 1) {
-    const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
-    if (intento.clase !== "no_salio") alSalir();
-    // Un 2xx que no se lee también es un retiro hecho.
-    if (intento.clase === "ilegible") return true;
-    // `revoked: false` se toma como no retirado; el formato de esa respuesta está por verificar.
-    if (intento.clase === "respuesta" && intento.estado < 300) {
-      return (intento.cuerpo as { revoked?: unknown } | null | undefined)?.revoked !== false;
-    }
-    const decision = decidir(intento, numero, d.ahora(), d.azar(), a);
-    if (decision.accion === "fallar") return false;
-    await d.esperar(decision.esperaMs);
-  }
+const SIN_RESPUESTA: RetiroDeToken = Object.freeze({ confirmado: false, estado: null, error: null, salio: false });
+const NOMBRE_DE_ERROR = /^[a-z_]{1,40}$/;
+
+function nombreDelError(cuerpo: unknown): string {
+  const error = (cuerpo as { error?: unknown } | null | undefined)?.error;
+  return typeof error === "string" && NOMBRE_DE_ERROR.test(error) ? error : "otro";
+}
+
+/** Solo cuenta lo que X dice con todas las letras: un 2xx ilegible o sin el campo es «no se sabe». */
+function trasIntento(antes: RetiroDeToken, i: Intento): RetiroDeToken {
+  if (i.clase === "no_salio") return antes;
+  if (i.clase === "incierto") return { ...antes, salio: true };
+  const { estado } = i;
+  if (i.clase === "ilegible") return { confirmado: false, estado, error: null, salio: true };
+  if (estado >= 300) return { confirmado: false, estado, error: nombreDelError(i.cuerpo), salio: true };
+  const confirmado = (i.cuerpo as { revoked?: unknown } | null | undefined)?.revoked === true;
+  return { confirmado, estado, error: null, salio: true };
 }
 
 /** Nunca lanza: un fallo aquí no puede dejar sin intentar el otro token ni tapar el error de quien llama. */
 async function retirarUno(
   app: CredencialesX,
   token: Secreto,
+  pista: Pista,
   d: DependenciasX,
   a: AjustesX,
-  alSalir: () => void = () => {},
-): Promise<boolean> {
+): Promise<RetiroDeToken> {
+  const cuerpo = new URLSearchParams({ token: token.revelar(), token_type_hint: pista });
+  let r = SIN_RESPUESTA;
   try {
-    return await intentarRetiro(app, token, d, a, alSalir);
+    for (let numero = 1; ; numero += 1) {
+      const intento = await enviarOAuth(d, "/2/oauth2/revoke", cuerpo, app, a);
+      r = trasIntento(r, intento);
+      if (intento.clase === "ilegible" || (intento.clase === "respuesta" && intento.estado < 300)) break;
+      const decision = decidir(intento, numero, d.ahora(), d.azar(), a);
+      if (decision.accion === "fallar") break;
+      await d.esperar(decision.esperaMs);
+    }
   } catch {
-    return false;
+    // Queda lo último que se supo.
   }
+  return Object.freeze(r);
 }
 
-/** La renovación va primero: es la que dura meses. Se intentan las dos aunque falle una. */
+/** La renovación va primero: es la que dura meses. Se intenta cada uno aunque falle el otro. */
 export async function retirar(
   app: CredencialesX,
-  tokens: Pick<Autorizacion, "acceso" | "renovacion">,
+  tokens: Tokens,
   d: DependenciasX,
   ajustes?: Partial<AjustesX>,
 ): Promise<ResultadoRetiro> {
   const a = resolverAjustes(ajustes);
-  let enviado = false;
-  const renovacion = await retirarUno(app, tokens.renovacion, d, a, () => {
-    enviado = true;
-  });
-  const acceso = await retirarUno(app, tokens.acceso, d, a);
-  return Object.freeze({ acceso, renovacion, enviado });
+  const renovacion = tokens.renovacion && (await retirarUno(app, tokens.renovacion, "refresh_token", d, a));
+  const acceso = tokens.acceso && (await retirarUno(app, tokens.acceso, "access_token", d, a));
+  return Object.freeze({ ...(renovacion && { renovacion }), ...(acceso && { acceso }) });
 }
 
 /** `true` solo si había algo que retirar y X confirmó todo. */
-async function retirarLlegados(app: CredencialesX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> {
-  const hechos: boolean[] = [];
-  for (const token of [t.renovacion, t.acceso]) {
-    if (token) hechos.push(await retirarUno(app, token, d, a));
-  }
-  return hechos.length > 0 && hechos.every(Boolean);
+export function confirmoTodo({ renovacion, acceso }: ResultadoRetiro): boolean {
+  const pedidos = [renovacion, acceso].filter((r) => r !== undefined);
+  return pedidos.length > 0 && pedidos.every((r) => r.confirmado);
 }
+
+const retirarLlegados = async (app: CredencialesX, t: Tokens, d: DependenciasX, a: AjustesX): Promise<boolean> =>
+  confirmoTodo(await retirar(app, { acceso: t.acceso, renovacion: t.renovacion }, d, a));
 
 /** Envía una sola vez y devuelve el cuerpo del 2xx. */
 async function pedirToken(

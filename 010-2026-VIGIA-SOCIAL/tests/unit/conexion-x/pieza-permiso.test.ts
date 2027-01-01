@@ -170,7 +170,7 @@ describe("X caído justo al renovar", () => {
     await porRenovar(m);
     expect(await pieza(m).obtener()).toBeNull();
     expect(m.retirados()).toEqual([`${RENOVACION}-2`, `${ACCESO}-2`]);
-    expect(await m.fila()).toMatchObject({ estado: "cerrada", motivo: "permisos", revisarEnX: false });
+    expect(await m.fila()).toMatchObject({ estado: "cerrada", motivo: "permisos", revisarEnX: true });
   });
 });
 

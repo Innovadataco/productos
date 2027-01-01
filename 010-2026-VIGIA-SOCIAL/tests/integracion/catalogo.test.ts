@@ -321,7 +321,7 @@ const PERMISOS_POR_COLUMNA = [
   "vs010_agente UPDATE publicacion (cliente_id)",
   "vs010_agente UPDATE publicacion_huella (cliente_id)",
   "vs010_agente UPDATE publicacion_tercero (cliente_id)",
-  "vs010_agente UPDATE x_autorizacion (acceso_emitido_en, acceso_vence_en, cuenta_nombre, cuenta_usuario, cuenta_x_id, estado, intentos, llave_version, motivo, permiso_sobrante, permiso_sobre, permisos, proximo_en, renovacion_envios, renovacion_rechazos, retiros_enviados, revisar_en_x, token_version, turno_aplicado, turno_id, turno_vence_en, vence_en)",
+  "vs010_agente UPDATE x_autorizacion (acceso_emitido_en, acceso_vence_en, cuenta_nombre, cuenta_usuario, cuenta_x_id, estado, intentos, llave_version, motivo, permiso_sobrante, permiso_sobre, permisos, proximo_en, renovacion_envios, renovacion_rechazos, retiro_acceso_en, retiro_acceso_error, retiro_acceso_estado, retiro_comprobacion_en, retiro_comprobacion_estado, retiro_renovacion_en, retiro_renovacion_error, retiro_renovacion_estado, retiros_enviados, revisar_en_x, token_version, turno_aplicado, turno_id, turno_vence_en, vence_en)",
   "vs010_agente UPDATE x_estado (fallas, freno_dia, freno_proximo, freno_sondeos, hasta, motivo)",
   "vs010_app INSERT auditoria (accion, actor_id, cliente_id, detalle)",
   "vs010_app INSERT parametro (autor_id, clave, cliente_id, motivo, valor, version)",
@@ -363,6 +363,7 @@ const DISPARADORES: string[] = [
   "usuario | usuario_baja_cierra | O | CREATE TRIGGER usuario_baja_cierra AFTER UPDATE OF estado ON public.usuario FOR EACH ROW WHEN (((new.estado = 'baja'::text) AND (old.estado <> 'baja'::text))) EXECUTE FUNCTION vs010_usuario_baja_cierra()",
   "x_autorizacion | x_autorizacion_audita | O | CREATE TRIGGER x_autorizacion_audita AFTER UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_audita()",
   "x_autorizacion | x_autorizacion_paso | O | CREATE TRIGGER x_autorizacion_paso BEFORE INSERT OR UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_autorizacion_paso()",
+  "x_autorizacion | x_autorizacion_retiro | O | CREATE TRIGGER x_autorizacion_retiro BEFORE UPDATE ON public.x_autorizacion FOR EACH ROW EXECUTE FUNCTION vs010_x_autorizacion_retiro()",
   "x_cuenta | x_cuenta_fija | O | CREATE TRIGGER x_cuenta_fija BEFORE UPDATE ON public.x_cuenta FOR EACH ROW EXECUTE FUNCTION vs010_x_cuenta_fija()",
 ];
 
@@ -413,6 +414,7 @@ const HUELLAS: string[] = [
   "vs010_usuario_baja_cierra | b09-9ee-a79-9ad-abf-2d5-e41-2ec-e28-b07-8a",
   "vs010_x_audita | 4fd-aef-a9f-706-02c-df4-9ff-1ec-1c9-a4b-55",
   "vs010_x_autorizacion_paso | 151-e8c-b50-212-be7-b49-71f-e11-3bb-4e3-70",
+  "vs010_x_autorizacion_retiro | a1b-347-beb-48f-969-c61-a08-f63-86c-e7a-b1",
   "vs010_x_baja | bc2-16c-53f-2a3-d92-3f0-589-6f9-90f-c3a-72",
   "vs010_x_cuenta_fija | ac9-2b3-1ad-4de-672-972-998-f2c-de9-f85-9a",
 ];

@@ -2,7 +2,6 @@
  * La única fuente de qué pasos existen, quién los da y con qué motivo. El disparador de la base debe decir lo
  * mismo, y la prueba de la base recorrerá `TRANSICIONES`.
  */
-import type { ResultadoRetiro } from "@/x/oauth";
 import type { MotivoX } from "./contrato";
 import type { AjustesConexion, EstadoFila, RolX } from "./tipos";
 
@@ -78,9 +77,4 @@ export function vencida(venceEn: Date | null, ahora: Date): boolean {
 
 export function esperaDeRetiro(intentos: number, a: AjustesConexion): number {
   return Math.min(a.esperaRetiroMinMs * 2 ** Math.max(intentos - 1, 0), a.esperaRetiroMaxMs);
-}
-
-/** Un acceso ya vencido que X no deja retirar no cuenta: ya no sirve. La renovación sí tiene que caer. */
-export function retiroHecho(r: Pick<ResultadoRetiro, "acceso" | "renovacion">, accesoVenceEn: Date, ahora: Date): boolean {
-  return r.renovacion && (r.acceso || vencida(accesoVenceEn, ahora));
 }

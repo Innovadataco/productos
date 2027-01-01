@@ -28,7 +28,9 @@ export function montar(...guion: Paso[]) {
   const x = crearXSimulado(guion);
   const rutas = () => x.peticiones.map((p) => p.url.pathname);
   const retirados = () => x.peticiones.filter((p) => p.url.pathname.endsWith("revoke")).map((p) => p.cuerpo?.get("token"));
-  return { ...x, ...dependencias(x.fetch), rutas, retirados };
+  const pistas = () =>
+    x.peticiones.filter((p) => p.url.pathname.endsWith("revoke")).map((p) => p.cuerpo?.get("token_type_hint"));
+  return { ...x, ...dependencias(x.fetch), rutas, retirados, pistas };
 }
 
 /** El error que sale, comprobando que no arrastra nada de lo que viajó. */

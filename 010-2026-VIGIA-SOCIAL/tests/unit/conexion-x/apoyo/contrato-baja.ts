@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
 import { retirarParaBaja } from "@/conexion-x/baja";
-import { A, huellas, intento, usarEscenario, uuid, type FabricaAlmacenDeConexion, type Montado } from "./escenario";
+import { A, huellas, intento, usarEscenario, uuid, type FabricaAlmacenDeConexion, type Montado, RETIRO } from "./escenario";
 
 const T = (n: number) => uuid(8000 + n);
 
@@ -13,7 +13,7 @@ function baja(m: Montado, resultado: "hecho" | "no_confirmado" | "no_enviado" = 
     for (let n = 0; n < 3; n += 1) {
       const turno = randomUUID();
       if (!(await agente.tomarRetiro(turno))) return;
-      await agente.terminarRetiro(turno, resultado);
+      await agente.terminarRetiro(turno, RETIRO[resultado](m.ahora()));
     }
   });
   return { retirar, correr: () => retirarParaBaja({ almacen: m.baja(m.a.id), retirar }) };
@@ -58,7 +58,7 @@ export function contratoDeLaBaja(fabrica: FabricaAlmacenDeConexion): void {
     test("un retiro ya pendiente y en espera se intenta otra vez al dar de baja", async () => {
       await m().wa.pedirRetiro(await m().conectada(1), "pedido");
       await m().ag.tomarRetiro(T(1));
-      await m().ag.terminarRetiro(T(1), "no_confirmado");
+      await m().ag.terminarRetiro(T(1), RETIRO.no_confirmado());
       expect(await baja(m()).correr()).toBe("retirada");
     });
 
@@ -85,7 +85,7 @@ export function contratoDelAbandono(fabrica: FabricaAlmacenDeConexion): void {
       await pedida();
       await m().ag.tomarRetiro(T(1));
       m().avanzar(A.abandonoRetiroMs + 1);
-      await m().ag.terminarRetiro(T(1), "no_enviado");
+      await m().ag.terminarRetiro(T(1), RETIRO.no_enviado());
       expect(await m().fila()).toMatchObject({ estado: "por_retirar", retirosEnviados: 0 });
       expect(await baja(m(), "no_enviado").correr()).toBe("pendiente");
     });
@@ -97,7 +97,7 @@ export function contratoDelAbandono(fabrica: FabricaAlmacenDeConexion): void {
       await pedida();
       m().avanzar(ms);
       await m().ag.tomarRetiro(T(1));
-      await m().ag.terminarRetiro(T(1), "no_abre");
+      await m().ag.terminarRetiro(T(1), RETIRO.no_abre());
       expect(await m().fila()).toMatchObject({ estado, revisarEnX, retirosEnviados: 0 });
       // Abandonado, la baja ya no tiene nada que la trabe.
       if (estado === "cerrada") expect(await baja(m()).correr()).toBe("nada");
@@ -106,7 +106,7 @@ export function contratoDelAbandono(fabrica: FabricaAlmacenDeConexion): void {
     test("abandonado tras un envío, la baja no dice «retirada»: hay que revisar en X", async () => {
       await pedida();
       await m().ag.tomarRetiro(T(1));
-      await m().ag.terminarRetiro(T(1), "no_confirmado");
+      await m().ag.terminarRetiro(T(1), RETIRO.no_confirmado());
       m().avanzar(A.abandonoRetiroMs);
       expect(await baja(m(), "no_confirmado").correr()).toBe("revisar_en_x");
       expect(await m().fila()).toMatchObject({ estado: "cerrada", revisarEnX: true });

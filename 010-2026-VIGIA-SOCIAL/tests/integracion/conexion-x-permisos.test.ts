@@ -135,7 +135,7 @@ describe("el permiso de más", () => {
 });
 
 /** Solo las columnas que ese paso toca. */
-function pasoA(a: EstadoFila, motivo: string | null): string {
+function pasoA(de: EstadoFila, a: EstadoFila, motivo: string | null): string {
   const m = motivo === null ? "NULL" : `'${motivo}'`;
   const cambios: Record<EstadoFila, Record<string, string>> = {
     canjeando: { vence_en: EN_UNA_HORA },
@@ -143,7 +143,8 @@ function pasoA(a: EstadoFila, motivo: string | null): string {
     por_confirmar: { ...CUENTAS, vence_en: EN_UNA_HORA },
     vigente: { vence_en: "NULL", confirmada_en: "now()" },
     por_retirar: {},
-    cerrada: {},
+    // Sin comprobar el retiro solo se cierra a revisar en X.
+    cerrada: de === "por_retirar" ? { revisar_en_x: "true" } : {},
   };
   const todo = { estado: `'${a}'`, motivo: m, ...cambios[a] };
   return `UPDATE x_autorizacion SET ${Object.entries(todo).map(([c, v]) => `${c} = ${v}`).join(", ")}`;
@@ -170,7 +171,7 @@ describe.each(ROLES_X)("TRANSICIONES contra el disparador · %s", (rol) => {
     const fallan: string[] = [];
     await conFila(de, rol, async (tx) => {
       for (const p of pasosDesde(de, rol).filter((x) => x.vale)) {
-        const r = await intentar(tx, pasoA(p.a, p.motivo));
+        const r = await intentar(tx, pasoA(de, p.a, p.motivo));
         if (r.filas !== 1) fallan.push(`${p.a} ${p.motivo} ${r.error.slice(-160)}`);
       }
     });
@@ -181,7 +182,7 @@ describe.each(ROLES_X)("TRANSICIONES contra el disparador · %s", (rol) => {
     const distintos: string[] = [];
     const revisar = async (tx: Prisma.TransactionClient) => {
       for (const p of pasosDesde(de, rol).filter((x) => !x.vale)) {
-        const r = await intentar(tx, pasoA(p.a, p.motivo));
+        const r = await intentar(tx, pasoA(de, p.a, p.motivo));
         if (!DEL_DISPARADOR.test(r.error)) distintos.push(`${p.a} ${p.motivo} ${r.filas} ${r.error.slice(-160)}`);
       }
     };

@@ -10,7 +10,7 @@ import { bloquearConexion, cambiarFila } from "@/conexion-x/base-comun";
 import { conPermiso, filasVivas, type FilaBase } from "@/conexion-x/base-filas";
 import { AJUSTES_CONEXION, type EstadoFila } from "@/conexion-x/tipos";
 import type { Transaccion } from "@/db/con-cliente";
-import { CUENTA, huellas, INICIO, intento, permiso, uuid } from "./apoyo/escenario";
+import { CUENTA, huellas, INICIO, intento, permiso, uuid, RETIRO } from "./apoyo/escenario";
 
 const CLIENTE = uuid(501);
 const TURNO = uuid(1);
@@ -158,9 +158,9 @@ describe("el agente", () => {
       filas: [fila("por_retirar", { motivo: "pedido", turnoId: TURNO, retiroPedidoEn: en(-8 * 24 * HORA), ...cambios })],
     });
     expect(await pedida({}).agente.tomarRetiro(TURNO)).toMatchObject({ estado: "por_retirar" });
-    expect(await pedida({}).agente.terminarRetiro(TURNO, "hecho")).toBeUndefined();
-    expect(await pedida({}).agente.terminarRetiro(TURNO, "no_confirmado")).toEqual({ id: uuid(2), motivo: "pedido" });
-    expect(await pedida({}).agente.terminarRetiro(TURNO, "no_enviado")).toBeUndefined();
+    expect(await pedida({}).agente.terminarRetiro(TURNO, RETIRO.hecho(en(0)))).toBeUndefined();
+    expect(await pedida({}).agente.terminarRetiro(TURNO, RETIRO.no_confirmado())).toEqual({ id: uuid(2), motivo: "pedido" });
+    expect(await pedida({}).agente.terminarRetiro(TURNO, RETIRO.no_enviado())).toBeUndefined();
   });
 });
 
