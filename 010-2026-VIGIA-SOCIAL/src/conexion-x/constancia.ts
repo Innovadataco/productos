@@ -40,8 +40,7 @@ const codigo = (estado: number | null): number | null =>
 
 /** Lo que no salió hacia X queda como estaba. */
 export function trasEnviar(c: Constancia, r: ResultadoRetiro, ahora: Date): Constancia {
-  const dicho = (antes: DichoDeToken, t: RetiroDeToken | undefined): DichoDeToken =>
-{
+  const dicho = (antes: DichoDeToken, t: RetiroDeToken | undefined): DichoDeToken => {
     if (!t?.salio) return antes;
     const estado = codigo(t.estado);
     return { en: t.confirmado ? ahora : null, estado, error: estado === null ? null : t.error };

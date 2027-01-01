@@ -206,7 +206,6 @@ const FUNCIONES_DEFINER = [
   "vs010_sesion_viva(p_huella bytea) -> TABLE(sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamp with time zone, inactiva boolean) | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_usuario_baja_cierra() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_x_audita() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
-  "vs010_x_autorizacion_retiro() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
   "vs010_x_baja() -> trigger | vs010_migrador | search_path=pg_catalog, pg_temp",
 ];
 
