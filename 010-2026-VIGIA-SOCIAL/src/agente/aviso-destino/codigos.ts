@@ -2,8 +2,8 @@
  * El código de confirmación: lo genera el agente, la base decide si sale y el agente evalúa lo escrito. Todavía no se le
  * envía a nadie: `emitirCodigos` devuelve lo que ya quedó confirmado y habrá que enviar.
  *
- * `emitirCodigos` abre sus transacciones y no recibe ninguna: atender (que purga) en una, las llaves en otra y cada
- * código en la suya. Juntas, se cruzaban con apagar o con una baja y la base mataba a una de las dos.
+ * `emitirCodigos` abre sus transacciones y no recibe ninguna: atender en una, las llaves en otra y cada código en la
+ * suya. Juntas, se cruzaban con apagar o con una baja y la base mataba a una de las dos.
  */
 import type { LlaveroVigente } from "@/agente/vigilante-de-clave";
 import { randomInt } from "node:crypto";
@@ -11,6 +11,7 @@ import { huellaDeCodigo } from "@/avisos/codigo";
 import { llaveVigente } from "@/avisos/llaves";
 import { normalizarNumero, REGLA_COLOMBIA, terminaEn, type ReglaDeNumero } from "@/avisos/numero";
 import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { datosDeError } from "@/lectura/registro-de-error";
 import { abrirDe, abrirLlavesDeAvisos, ErrorAvisosSinLlave, registrarAviso, type Registrar, type SobreDeUsuario } from "./abrir";
 import { huellaDeNumero } from "./numero";
 
@@ -49,7 +50,7 @@ function admitido(numero: string | null, { clienteId, regla = REGLA_COLOMBIA, re
   }
 }
 
-/** Purga lo vencido y dice lo pedido. No depende de ninguna llave: va en su transacción y se confirma sola. */
+/** Lo pedido. No depende de ninguna llave: va en su transacción y se confirma sola. */
 const atender = (tx: Transaccion) => tx.$queryRaw<Pedida[]>`
   SELECT solicitud::text AS solicitud, usuario::text AS usuario, sobre, llave_version AS version
   FROM public.vs010_aviso_por_atender()`;
@@ -87,9 +88,9 @@ export async function emitirCodigos(deps: DepsDeCodigos): Promise<readonly Codig
     try {
       const uno = await transaccion((tx) => emitirUno(tx, pedida, llaves, deps));
       if (uno) porEnviar.push(uno);
-    } catch {
-      // La suya queda pedida. No se pierden los códigos de las que ya se confirmaron.
-      registrar("aviso_no_se_emitio", { cliente: clienteId, usuario: pedida.usuario });
+    } catch (error) {
+      // La suya queda pedida. No se pierden los códigos de las que ya se confirmaron. Del error, nunca su mensaje.
+      registrar("aviso_no_se_emitio", { cliente: clienteId, usuario: pedida.usuario, ...datosDeError(error) });
     }
   }
   return porEnviar;

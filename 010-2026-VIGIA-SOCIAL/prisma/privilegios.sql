@@ -168,7 +168,10 @@ GRANT EXECUTE ON FUNCTION vs010_aviso_apagar() TO vs010_app;
 GRANT EXECUTE ON FUNCTION vs010_aviso_pico_anotar(text, integer, integer), vs010_aviso_cola_purgar(),
   vs010_aviso_turno() TO vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_aviso_por_atender(), vs010_aviso_emitir(uuid, bytea, text, bytea),
-  vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_cerrar(uuid)
+  vs010_aviso_evaluar(), vs010_aviso_destinos(), vs010_aviso_despedidas(), vs010_aviso_despedida_cerrar(uuid),
+  vs010_aviso_despedida_no_abre(uuid)
   TO vs010_agente;
+-- La purga es la única sin cliente activo. El candado de los topes no lo ejecuta ni lo lee ningún rol de servicio.
+GRANT EXECUTE ON FUNCTION vs010_aviso_purgar() TO vs010_agente;
 
 COMMIT;

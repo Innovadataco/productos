@@ -42,6 +42,8 @@ export interface PiezasDeConexion {
 export interface DepsCiclos {
   /** Los activos. */
   clientes(): Promise<readonly string[]>;
+  /** Lo vencido de avisos, de todos los clientes: la llama «borrar». */
+  purgarAvisos(): Promise<number>;
   enCliente(cliente: string): EnTransaccion;
   readonly reloj: Reloj;
   readonly registro: Registro;

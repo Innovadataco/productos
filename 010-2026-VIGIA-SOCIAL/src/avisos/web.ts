@@ -88,11 +88,18 @@ export async function estadoDeAviso(tx: Transaccion): Promise<EstadoDeAviso> {
 }
 
 const HORA = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+/** La misma regla está en la base: con menos, casi todo aviso llegaría tarde. */
+const MINIMO_DE_HORARIO_MIN = 4 * 60;
+
+const minutos = (hora: string): number => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3));
 
 /** En la hora del cliente. Nulo, a cualquier hora. Aquí solo se guarda: lo aplica la cola de envíos. */
 export async function ponerHorario(tx: Transaccion, horario: Horario | null): Promise<void> {
   if (horario && !(HORA.test(horario.desde) && HORA.test(horario.hasta) && horario.desde < horario.hasta)) {
     throw new ErrorMostrable("El horario no es válido.");
+  }
+  if (horario && minutos(horario.hasta) - minutos(horario.desde) < MINIMO_DE_HORARIO_MIN) {
+    throw new ErrorMostrable("El horario debe ser de al menos 4 horas.");
   }
   const cambiados = await tx.$executeRaw`UPDATE aviso_destino
     SET horario_desde = ${horario?.desde ?? null}::time, horario_hasta = ${horario?.hasta ?? null}::time`;
