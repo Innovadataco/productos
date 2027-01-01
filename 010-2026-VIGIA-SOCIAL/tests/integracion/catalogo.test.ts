@@ -384,7 +384,7 @@ const PERMISOS_POR_COLUMNA = [
   "vs010_app INSERT parametro (autor_id, clave, cliente_id, motivo, valor, version)",
   "vs010_app INSERT x_autorizacion (cliente_id, creada_en, estado, id, iniciada_por, vence_en)",
   "vs010_app INSERT x_cuenta (cliente_id, cuenta_x_id)",
-  "vs010_app SELECT analisis_mencion (cerrada_en, cliente_id, creada_en, estado, gravedad, motivo, postura, publicacion_id, tema, ultimo_intento_en)",
+  "vs010_app SELECT analisis_mencion (cerrada_en, cliente_id, creada_en, estado, gravedad, motivo, postura, publicacion_id, tema, ultimo_intento_en, vence_en)",
   "vs010_app SELECT aviso_destino (cliente_id, confirmado_en, horario_desde, horario_hasta, ultimos, usuario_id)",
   "vs010_app SELECT aviso_intento (cliente_id, evaluado_en, id, solicitud_id, usuario_id)",
   "vs010_app SELECT aviso_solicitud (aceptacion_id, cliente_id, estado, id, pedida_en, restantes, ultimos, usuario_id, vence_en)",

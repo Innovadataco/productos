@@ -142,7 +142,7 @@ GRANT UPDATE (publicacion_id, creada_en, leida_en, vence_en, estado, fallos_prop
   turno_id, turno_vence_en, motivo, postura, tema, gravedad, contexto, modelo, version_instrucciones, duracion_ms,
   cerrada_en) ON TABLE analisis_mencion TO vs010_agente;
 GRANT SELECT (cliente_id, publicacion_id, creada_en, estado, motivo, ultimo_intento_en, postura, tema, gravedad,
-  cerrada_en) ON TABLE analisis_mencion TO vs010_app;
+  cerrada_en, vence_en) ON TABLE analisis_mencion TO vs010_app;
 GRANT SELECT ON TABLE analisis_total_dia TO vs010_agente;
 GRANT INSERT (cliente_id, dia, estado, postura, tema, gravedad, cantidad) ON TABLE analisis_total_dia TO vs010_agente;
 GRANT UPDATE (cantidad) ON TABLE analisis_total_dia TO vs010_agente;

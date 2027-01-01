@@ -1,6 +1,9 @@
 /**
  * Los conteos de «Ahora», en una sola sentencia: entre dos, un barrido los descuadraría. De aquí no sale ningún id,
  * cuenta ni texto. El cliente es el de la transacción (políticas de fila) y las reglas están en `resumen.ts`.
+ *
+ * Lo vencido se filtra aquí, en `visible_p` y `visible_a`: la web ya no lo ve por su política, pero el agente sí, y el
+ * aviso tiene que contar lo mismo que la pantalla. Ninguna otra parte lee esas dos tablas directamente.
  */
 import type { Transaccion } from "@/db/con-cliente";
 import { TEMA_OTRO } from "@/clasificador/etiquetas";
@@ -77,18 +80,24 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
   const primero = new Date(Math.min(q.gravesDesde.getTime(), ...q.periodos.map((p) => p.desdeHora.getTime())));
   const ultimo = new Date(q.ahora.getTime() + 1);
   const [fila] = await tx.$queryRaw<Conteo[]>`
-    WITH periodo AS MATERIALIZED (
+    WITH visible_p AS NOT MATERIALIZED (
+      -- Sin materializar: cada lectura sigue usando los índices de la tabla.
+      SELECT id, origen, autor_x_id, creada_en, leida_en FROM publicacion WHERE vence_en IS NULL OR vence_en > now()
+    ), visible_a AS NOT MATERIALIZED (
+      SELECT publicacion_id, creada_en, estado, motivo, ultimo_intento_en, postura, tema, gravedad, cerrada_en
+      FROM analisis_mencion WHERE vence_en IS NULL OR vence_en > now()
+    ), periodo AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${periodos}::text::jsonb)
         AS p(k int, desde timestamptz, desde_hora timestamptz, hasta timestamptz, con_temas boolean)
     ), sin_cola AS MATERIALIZED (
       -- Guardadas que aún no entran a la cola: también faltan por analizar.
-      SELECT p.creada_en, p.autor_x_id FROM publicacion p
-      WHERE p.origen = 'mencion' AND NOT EXISTS (SELECT 1 FROM analisis_mencion a WHERE a.publicacion_id = p.id)
+      SELECT p.creada_en, p.autor_x_id FROM visible_p p
+      WHERE p.origen = 'mencion' AND NOT EXISTS (SELECT 1 FROM visible_a a WHERE a.publicacion_id = p.id)
     ), fila AS MATERIALIZED (
       SELECT a.creada_en, a.estado, a.gravedad, p.autor_x_id AS autor,
         a.estado = 'clasificada' AND a.postura = 'en_contra' AS critica,
         CASE WHEN a.tema = ANY(${[...q.temas]}::text[]) THEN a.tema ELSE ${TEMA_OTRO}::text END AS tema
-      FROM analisis_mencion a LEFT JOIN publicacion p ON p.id = a.publicacion_id
+      FROM visible_a a LEFT JOIN visible_p p ON p.id = a.publicacion_id
       WHERE a.creada_en >= ${texto(primero)}::text::timestamptz AND a.creada_en < ${texto(ultimo)}::text::timestamptz
       UNION ALL
       SELECT s.creada_en, 'pendiente', NULL, s.autor_x_id, false, NULL FROM sin_cola s
@@ -98,7 +107,7 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
       FROM periodo p JOIN fila f ON f.creada_en < p.hasta
         AND f.creada_en >= CASE WHEN f.autor IS NULL THEN p.desde_hora ELSE p.desde END
     ), falta AS MATERIALIZED (
-      SELECT creada_en, motivo, ultimo_intento_en FROM analisis_mencion WHERE estado = 'pendiente'
+      SELECT creada_en, motivo, ultimo_intento_en FROM visible_a WHERE estado = 'pendiente'
       UNION ALL SELECT creada_en, NULL, NULL FROM sin_cola
     ), grave AS MATERIALIZED (
       SELECT creada_en, tema, autor FROM fila
@@ -128,19 +137,19 @@ export async function contar(tx: Transaccion, q: QueContar): Promise<Conteo> {
           SELECT * FROM grave ORDER BY CASE WHEN autor IS NULL THEN creada_en + interval '1 hour' ELSE creada_en END DESC, tema
           LIMIT ${GRAVES_RECIENTES}::int) g
         WHERE autor IS NOT NULL ORDER BY creada_en DESC, tema) x) AS "gravesRecientes",
-      (SELECT floor(extract(epoch FROM max(leida_en)) * 1000)::float8 FROM publicacion
+      (SELECT floor(extract(epoch FROM max(leida_en)) * 1000)::float8 FROM visible_p
         WHERE origen = 'mencion' AND creada_en >= ${q.trasLectura && texto(q.trasLectura)}::text::timestamptz
           AND creada_en < ${texto(ultimo)}::text::timestamptz) AS "guardadaEn",
       jsonb_build_object(
         'sinAnalizar', (SELECT count(*) FROM falta),
         'masViejaEn', (SELECT floor(extract(epoch FROM min(creada_en)) * 1000)::bigint FROM falta),
-        'porRevisar', (SELECT count(*) FROM analisis_mencion WHERE estado = 'por_revisar' AND publicacion_id IS NOT NULL),
-        'vencidas', (SELECT count(*) FROM analisis_mencion WHERE estado = 'vencida'
+        'porRevisar', (SELECT count(*) FROM visible_a WHERE estado = 'por_revisar' AND publicacion_id IS NOT NULL),
+        'vencidas', (SELECT count(*) FROM visible_a WHERE estado = 'vencida'
           -- Las cortadas solo conservan la hora en punto en que se cerraron: con una hora más no se escapa ninguna.
           AND cerrada_en > ${texto(q.ahora)}::text::timestamptz - interval '25 hours'),
         -- Ya se recuperó si clasificó algo después de la última vez que no respondió.
         'modeloNoResponde', (SELECT coalesce(max(f.ultimo_intento_en) > coalesce((SELECT max(a.cerrada_en)
-            FROM analisis_mencion a WHERE a.estado = 'clasificada' AND a.publicacion_id IS NOT NULL), '-infinity'), false)
+            FROM visible_a a WHERE a.estado = 'clasificada' AND a.publicacion_id IS NOT NULL), '-infinity'), false)
           FROM falta f WHERE f.motivo = 'modelo_no_responde')) AS pendientes`;
   if (!fila) throw new Error("La consulta de «Ahora» no devolvió su fila.");
   const porPeriodo = new Map(fila.periodos.map((p) => [p.periodo, p]));

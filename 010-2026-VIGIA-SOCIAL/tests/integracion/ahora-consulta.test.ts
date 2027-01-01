@@ -545,6 +545,349 @@ describe("responderSugerida", () => {
   });
 });
 
+describe("lo vencido y aún sin borrar", () => {
+  const comoAgente = () => conClienteDeAgente(CLIENTE_A, (tx) => cargar(tx, OPCIONES), agente);
+  /** Las cuentas «1» y «2» siguen vigentes. De estas, una por lectura de la consulta; la «7» llega tras la última lectura. */
+  const POR_VENCER = ["3", "4", "5", "6", "7"];
+
+  async function sembrarTodas(): Promise<void> {
+    await sembrarMencion(arranque, CLIENTE_A, mencion(5, { autor: "1" }));
+    await sembrarMencion(arranque, CLIENTE_A, mencion(9, { autor: "2", estado: "pendiente" }), {
+      motivo: "modelo_no_responde", ultimo_intento_en: "2030-01-15T20:00:00Z",
+    });
+    // Clasificada después de esa falla: si se ve, el modelo ya respondió.
+    await sembrarMencion(arranque, CLIENTE_A, mencion(6, { autor: "3", alta: true }), { cerrada_en: "2030-01-15T20:10:00Z" });
+    await sembrar([
+      mencion(7, { autor: "4", estado: "pendiente" }),
+      mencion(8, { autor: "5", estado: "por_revisar" }),
+      { ...mencion(9, { autor: "6", estado: "pendiente" }), sinCola: true },
+      mencion(0, { autor: "7", enContra: false }),
+    ]);
+  }
+  /** Las políticas comparan con el reloj de la base, no con la hora de 2030 de la siembra. */
+  const vencerAnalisis = () => arranque.$executeRaw`
+    UPDATE analisis_mencion SET vence_en = now() - interval '1 minute'
+    WHERE publicacion_id IN (SELECT id FROM publicacion WHERE autor_x_id = ANY(${POR_VENCER}::text[]))`;
+  const vencerPublicaciones = () => arranque.$executeRaw`
+    UPDATE publicacion SET leida_en = now() - interval '2 hours', vence_en = now() - interval '1 minute'
+    WHERE autor_x_id = ANY(${POR_VENCER}::text[])`;
+
+  /** Los valores se tomaron del código de 250ed2e15: el filtro no puede cambiar nada de lo que ya mostraba «Ahora». */
+  test("la web muestra lo mismo que antes del filtro, con datos de todas las clases", async () => {
+    await sembrarTodas();
+    await vencerAnalisis();
+    await arranque.$executeRaw`
+      UPDATE publicacion SET leida_en = now() - interval '2 hours', vence_en = now() - interval '1 minute'
+      WHERE autor_x_id IN ('5', '6')`;
+    await sembrar([
+      mencion(2, { autor: "8", tema: PUENTE, alta: true }),
+      mencion(3, { autor: "9", estado: "por_revisar" }),
+      { ...mencion(4, { autor: "10", estado: "pendiente" }), sinCola: true },
+      mencion(70, { autor: "11" }),
+      mencion(200, { autor: "12", estado: "sin_texto" }),
+    ]);
+    // Lo retirado: quedan la hora en punto y, si se alcanzó a analizar, sus etiquetas.
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T18:00:00Z"), { gravedad: "alta" });
+    await sembrarCortada(arranque, CLIENTE_A, new Date("2030-01-15T19:00:00Z"), {
+      estado: "vencida", postura: null, tema: null, gravedad: null, modelo: null, version_instrucciones: null,
+      cerrada_en: "2030-01-15T19:00:00Z",
+    });
+
+    expect(await cargado()).toMatchInlineSnapshot(`
+      {
+        "haLeido": true,
+        "lectura": {
+          "tipo": "al_dia",
+          "ultima": {
+            "etiqueta": "15:20",
+            "iso": "2030-01-15T20:20:00.000Z",
+          },
+        },
+        "pendientes": {
+          "porRevisar": 1,
+          "sinAnalizar": {
+            "cantidad": 5,
+            "desde": {
+              "etiqueta": "15:12",
+              "iso": "2030-01-15T20:12:00.000Z",
+            },
+            "motivo": "modelo_no_responde",
+          },
+          "vencidas": 1,
+        },
+        "regla": {
+          "lectura": {
+            "tipo": "al_dia",
+            "ultima": {
+              "etiqueta": "15:20",
+              "iso": "2030-01-15T20:20:00.000Z",
+            },
+          },
+          "umbral": 10,
+        },
+        "resumen": {
+          "ahora": 2030-01-15T20:21:00.000Z,
+          "anterior": {
+            "autoresEnContraOPendientes": null,
+          },
+          "configurado": true,
+          "gravedadAlta": {
+            "deAyer": 0,
+            "recientes": [
+              {
+                "en": 2030-01-15T20:19:00.000Z,
+                "tema": "la obra del puente",
+              },
+            ],
+            "total": 2,
+          },
+          "hoy": {
+            "analizadas": 4,
+            "completo": false,
+            "enContra": 4,
+            "menciones": 12,
+            "porRevisar": 1,
+            "sinAnalizar": 5,
+          },
+          "parcialEn": 2030-01-15T20:21:00.000Z,
+          "pendientes": {
+            "masViejaEn": 2030-01-15T20:12:00.000Z,
+            "porRevisar": 1,
+            "sinAnalizar": 5,
+            "vencidas": 1,
+          },
+          "temas": [
+            {
+              "autores": null,
+              "enContra": 3,
+              "enContraGravedadAlta": 1,
+              "nombre": "el corte de agua",
+            },
+            {
+              "autores": 1,
+              "enContra": 1,
+              "enContraGravedadAlta": 1,
+              "nombre": "la obra del puente",
+            },
+          ],
+          "tramos": [
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T05:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T06:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T07:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T08:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T09:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T10:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T11:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T12:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T13:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T14:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T15:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 0,
+              "desde": 2030-01-15T16:00:00.000Z,
+              "enContra": 0,
+              "menciones": 0,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 0,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": 1,
+              "desde": 2030-01-15T17:00:00.000Z,
+              "enContra": 0,
+              "menciones": 1,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 1,
+              "autoresEnContra": 0,
+              "autoresEnContraOPendientes": null,
+              "desde": 2030-01-15T18:00:00.000Z,
+              "enContra": 1,
+              "menciones": 1,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 1,
+              "autoresEnContra": 1,
+              "autoresEnContraOPendientes": null,
+              "desde": 2030-01-15T19:00:00.000Z,
+              "enContra": 1,
+              "menciones": 2,
+              "porRevisar": 0,
+              "sinAnalizar": 0,
+            },
+            {
+              "analizadas": 2,
+              "autoresEnContra": 2,
+              "autoresEnContraOPendientes": 8,
+              "desde": 2030-01-15T20:00:00.000Z,
+              "enContra": 2,
+              "menciones": 8,
+              "porRevisar": 1,
+              "sinAnalizar": 5,
+            },
+          ],
+          "ventana": {
+            "analizadas": 2,
+            "autoresEnContra": 2,
+            "autoresEnContraOPendientes": null,
+            "enContra": 2,
+            "menciones": 8,
+            "porRevisar": 1,
+            "sinAnalizar": 5,
+            "temas": [
+              {
+                "autores": 1,
+                "nombre": "el corte de agua",
+              },
+              {
+                "autores": 1,
+                "nombre": "la obra del puente",
+              },
+            ],
+          },
+          "ventanaMin": 60,
+          "zona": "America/Bogota",
+        },
+      }
+    `);
+  });
+
+  test.each([
+    {
+      caso: "el análisis", vencer: [vencerAnalisis], parcialEn: AHORA, graves: 0,
+      // Sin su análisis, lo vigente vuelve a contar como pendiente.
+      ventana: { menciones: 7, analizadas: 1, enContra: 1, sinAnalizar: 6, porRevisar: 0 },
+      porRevisar: 0, sinAnalizar: { cantidad: 6, motivo: "modelo_no_responde" },
+    },
+    {
+      caso: "la publicación", vencer: [vencerPublicaciones], parcialEn: null, graves: 1,
+      ventana: { menciones: 6, analizadas: 3, enContra: 2, sinAnalizar: 2, porRevisar: 1 },
+      porRevisar: 1, sinAnalizar: { cantidad: 2, motivo: "en_cola" },
+    },
+    {
+      caso: "las dos", vencer: [vencerAnalisis, vencerPublicaciones], parcialEn: null, graves: 0,
+      ventana: { menciones: 2, analizadas: 1, enContra: 1, sinAnalizar: 1, porRevisar: 0 },
+      porRevisar: 0, sinAnalizar: { cantidad: 1, motivo: "modelo_no_responde" },
+    },
+  ])("si vence $caso, el agente cuenta lo mismo que la web", async (esperado) => {
+    await sembrarTodas();
+    for (const vencer of esperado.vencer) await vencer();
+
+    const web = await cargado();
+    expect(await comoAgente()).toEqual(web);
+    expect(web.resumen.ventana).toMatchObject(esperado.ventana);
+    expect(web.resumen.parcialEn).toEqual(esperado.parcialEn);
+    expect(web.resumen.gravedadAlta.total).toBe(esperado.graves);
+    expect(web.pendientes).toMatchObject({ porRevisar: esperado.porRevisar, sinAnalizar: esperado.sinAnalizar });
+  });
+});
+
 describe("los parámetros de la alerta", () => {
   const alta = (clave: string, valor: unknown) => (tx: Transaccion) => tx.$executeRaw`
     INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
