@@ -75,7 +75,7 @@ La seguridad por fila **protege contra un olvido en el código, no contra una ap
 |---|---|---|
 | Superusuario de arranque (`vigia_dev` en local, `vigia_ci` en el CI) | Crear la base y los roles | Todo. Salta la seguridad por fila: la app, el agente, la sesión y los comandos nunca se conectan con él |
 | `vs010_migrador` | Dueño de la base y de las tablas: migraciones, privilegios, altas, bajas y funciones de sesión | Lo que sus políticas permiten; con `FORCE` también queda filtrado. En `cliente` y `llave_cliente` solo actualiza las columnas de la baja, y en `usuario`, solo `estado` |
-| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_mirar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; sin `UPDATE` ni `DELETE` en ninguna tabla |
+| `vs010_app` | La web | Lee el gasto de X (ver «Gasto de X») y el resultado del análisis (ver «Análisis de menciones»). `SELECT` en `cliente` (la fila del cliente activo), `usuario` (la suya, si está activa) y `usuario_cliente` (las del cliente activo y las propias), **sin `INSERT`: la app no inscribe a nadie**. En el cliente activo: `SELECT` e `INSERT` en `auditoria` y `parametro`, y `SELECT` en `llave_cliente`. `vs010_autor_habilitado()`, `vs010_sesion_validar()`, `vs010_sesion_mirar()`, `vs010_sesion_fijar_cliente()`, `vs010_sesion_cerrar()` y `vs010_sesion_clientes()`. **No abre sesiones:** no tiene `EXECUTE` de `vs010_sesion_abrir` ni nada sobre `sesion` ni `auditoria_cuenta`. Nada en `administrador_idc`; `UPDATE` solo de algunas columnas de `x_autorizacion` (la conexión con X) y del horario de `aviso_destino`; `DELETE` solo en `x_intento`. Avisos: ver «Avisos» |
 | `vs010_agente` | El agente | Lleva el gasto de X y el estado de su lectura (ver «Gasto de X»), y la cola de análisis (ver «Análisis de menciones»). `vs010_clientes_activos()`, que devuelve los ids de los clientes activos. En el cliente activo: `INSERT` en `auditoria` (solo sus acciones) y `SELECT` en `parametro` y `llave_cliente`. Nada en `cliente`, `usuario`, `usuario_cliente`, `sesion` ni `auditoria_cuenta` |
 | `vs010_ingreso` | Registrar el equipo y entrar (`VIGIA_URL_INGRESO`) | `USAGE` en `public` y `EXECUTE` de `vs010_enlace_mirar()`, `vs010_registro_completar()`, `vs010_llave_leer()`, `vs010_entrada_completar()`, `vs010_intento_anotar()` y `vs010_cuenta_purgar()`. Ninguna tabla ni otra función |
 
@@ -431,6 +431,23 @@ Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intent
 - **Por verificar contra X:** qué contesta al retirar un token que ya no vale. Si no es `revoked: true`, un retiro repetido no llega a comprobarse: cierra a «revisar en X» al vencer el acceso o a los 7 días.
 - **Por verificar contra X:** el tamaño real de sus tokens. Si pasaran de 4.096 bytes, nadie podría conectarse, y al renovar se cerraría una conexión buena.
 
+
+## Avisos: a quién
+Migración 0054. Guarda el número de cada persona por cliente y confirma que es suyo. **Todavía no envía nada:** la cola, el ciclo del agente, WhatsApp y la pantalla son otros PR.
+
+- **El número** solo existe cifrado con la llave del cliente. La web lo escribe y no lo vuelve a leer: ve los dos últimos dígitos. Hoy solo celulares de Colombia (`src/avisos/numero.ts`). Las pruebas usan el prefijo `+999`, que no es de ningún país.
+- **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior) y `aviso_tope` (huellas para los topes, sin cliente ni persona). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
+- **Código:** 6 números, 10 minutos, un uso, 5 intentos. La web no recibe veredicto: lo evalúa el agente. Por persona, en todos sus clientes, 5 solicitudes o 10 fallos por hora (queda en «muchos»). En 24 h: 20 códigos por cliente, 5 códigos o 15 fallos por número y 100 en total; sobre esos topes queda un señuelo, igual a la vista, que no sale ni abre.
+- **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
+- **Apagar** vale en todos sus clientes y responde siempre igual.
+- **Horario:** aquí solo se guarda y se entrega. La regla que aplicará la cola: a la hora de inicio se manda lo que siga vigente, alerta o corte, con la hora en que empezó; lo que ya pasó no se manda.
+- **Último mensaje al número anterior:** al cambiarlo o apagar, el número viejo confirmado queda en `aviso_despedida`, 24 h como máximo. No sirve para alertas y la web no la ve. Sale uno por número; `vs010_aviso_despedida_cerrar` lo borra en todos los clientes. La baja lo borra sin mensaje.
+- **Cargar un número:** `npm run aviso:cargar -- --cliente <id> --correo <c> --operador <c>`. El número se pregunta aparte, sin eco (o llega por la entrada estándar); queda por aceptar.
+- **Variable:** `VIGIA_LLAVE_AVISO_NUMERO`, solo en el agente, sin omisión.
+
+**Pendiente, y condición antes de guardar un número real:** borrar a las 24 h las huellas de `aviso_tope` (y lo demás vencido, incluidas las despedidas) lo hace hoy `vs010_aviso_por_atender()`, y **nadie la llama en un ciclo, porque ese ciclo aún no existe**. Una despedida vencida no se entrega aunque siga en la base.
+
+**Límite:** una web comprometida puede apagar avisos o desviarlos a un teléfono que controle.
 
 ## Límites conocidos
 - **Un texto puede gastar tiempo del modelo:** si lo tumba, la cola espera hasta tres veces por mensaje. Con lo medido (una llamada) caben unas 8 menciones por minuto entre todos los clientes.
