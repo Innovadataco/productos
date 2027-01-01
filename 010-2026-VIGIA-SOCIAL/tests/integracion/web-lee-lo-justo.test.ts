@@ -8,7 +8,7 @@ import { sinDejarRastro } from "./apoyo/transacciones";
  * Lista cerrada: quien necesite otra columna la concede en `privilegios.sql` y la escribe aquí, con quién la usa.
  *
  * Ninguna consulta pide estas, y se dejan a propósito, porque solo muestran lo del cliente o la persona de la sesión:
- * `cliente_id` en las tablas donde la política ya lo filtra, `usuario_id` y `aceptacion_id` de `aviso_solicitud`,
+ * `cliente_id` en casi todas (la política ya lo filtra), `usuario_id` y `aceptacion_id` de `aviso_solicitud`,
  * `usuario_id` de `aviso_destino` y `creado_en` de `x_intento`.
  */
 const LEE: Readonly<Record<string, string>> = {
