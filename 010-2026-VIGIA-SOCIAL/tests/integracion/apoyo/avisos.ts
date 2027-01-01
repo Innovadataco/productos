@@ -165,15 +165,20 @@ export const despedidas = (roles: Roles, cliente: string) =>
 export const cerrar = (roles: Roles, cliente: string, id: string) =>
   comoAgente(roles, cliente, (tx) => cerrarDespedida(tx, id));
 
+/**
+ * El reloj de la base de pruebas puede retroceder unos milisegundos, y lo escrito antes de emitir no vale. Esperar no
+ * basta, porque puede saltar después: se emite un segundo antes.
+ */
+export const emitidaAntes = (roles: Roles, solicitud: string) =>
+  roles.arranque.$executeRaw`UPDATE aviso_solicitud
+    SET emitida_en = emitida_en - interval '1 second', vence_en = vence_en - interval '1 second'
+    WHERE id = ${solicitud}::uuid AND emitida_en IS NOT NULL`;
+
 /** Pide y emite: devuelve la solicitud y el código que saldría (nulo si fue un señuelo). */
 export async function pedirYEmitir(roles: Roles, quien: Quien, n: number | null) {
   const solicitud = await pedir(roles, quien, n);
   const enviados = await emitir(roles, quien.cliente);
-  // El reloj de la base de pruebas puede retroceder unos milisegundos, y lo escrito antes de emitir no vale. Esperar no
-  // basta, porque puede saltar después: se emite un segundo antes.
-  await roles.arranque.$executeRaw`UPDATE aviso_solicitud
-    SET emitida_en = emitida_en - interval '1 second', vence_en = vence_en - interval '1 second'
-    WHERE id = ${solicitud}::uuid AND emitida_en IS NOT NULL`;
+  await emitidaAntes(roles, solicitud);
   return { solicitud, codigo: enviados.find((e) => e.solicitudId === solicitud)?.codigo ?? null };
 }
 

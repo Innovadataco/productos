@@ -6,7 +6,7 @@ import { purgarAvisos } from "@/db/con-cliente";
 import {
   A, AJENA, B, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto, destinos, DOBLE,
   DOBLE_EN_A, emitir, escribir, estado, evaluar, forzar, HUELLA, llaveDeNumero, llavero, OTRA, otroCodigo, pedir,
-  apagar, cruzar, pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
+  apagar, cruzar, emitidaAntes, pedirYEmitir, type Quien, type Roles, sembrarAvisos, soltarRoles, uuid, vaciarAvisos,
 } from "./apoyo/avisos";
 import { interponer } from "./apoyo/transacciones";
 import { nacionalDePrueba, numeroDePrueba, REGLA_DE_PRUEBA } from "../apoyo/numeros";
@@ -47,6 +47,7 @@ describe("del número al destino", () => {
     expect((await estado(roles, DOBLE_EN_A)).solicitud).toMatchObject({ estado: "enviada", restantes: 5, ultimos: "12" });
     expect(await destinos(roles, A.id)).toEqual([]);
 
+    await emitidaAntes(roles, solicitud);
     await escribir(roles, DOBLE_EN_A, solicitud, enviados[0]!.codigo);
     expect((await estado(roles, DOBLE_EN_A)).destino).toBeNull();
     expect(await evaluar(roles, A.id)).toBe(1);
