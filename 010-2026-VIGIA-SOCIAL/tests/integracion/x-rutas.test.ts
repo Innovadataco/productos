@@ -223,6 +223,10 @@ describe("las rutas", () => {
     expect(await ver(otro.cookie)).toMatchObject({ conexion: { situacion: "conectada" } });
     expect(await post(retirar, otro.cookie, { id })).toEqual({ estado: "retirando" });
     expect(await laFila()).toMatchObject({ estado: "por_retirar", motivo: "pedido" });
+    // La web no puede escribir en la auditoría: lo hace un disparador, a nombre de quien tiene la sesión.
+    const lineas = await arranque.$queryRaw`SELECT accion, actor_id::text AS actor FROM auditoria
+      WHERE cliente_id = ${A.id}::text::uuid AND accion LIKE 'X\\_%' ORDER BY en, accion`;
+    expect(lineas).toEqual([{ accion: "X_CONECTADA", actor: YO }, { accion: "X_RETIRO_PEDIDO", actor: OTRO }]);
   });
 
   test("el estado no renueva la sesión ni entrega permiso, turno ni id de la cuenta", async () => {

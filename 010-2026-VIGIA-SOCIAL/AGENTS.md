@@ -556,7 +556,7 @@ Migraciones 0054, 0058 y 0060. Guarda el número de cada persona por cliente y c
 | `aviso_destino` | `SELECT` (`cliente_id`, `usuario_id`, `ultimos`, `confirmado_en`, `horario_desde`, `horario_hasta`) y `UPDATE` del horario |
 | `aviso_despedida`, `aviso_tope`, `aviso_candado`, `aviso_encendido`, `aviso_envio`, `aviso_mensaje` | Nada |
 
-La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y siete funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()`, `vs010_aviso_despedida_no_abre()` y `vs010_aviso_purgar()`, más las de «Avisos: enviar». `vs010_aviso_despedida_cerrar()` sigue en la base, pero ningún rol de servicio la ejecuta: borraba una despedida sin haberla enviado, y desde la 0060 la cierra el resultado del envío.
+La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y siete funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()`, `vs010_aviso_despedida_no_abre()` y `vs010_aviso_purgar()`, más las de «Avisos: enviar».
 
 **Límites:**
 - Una web comprometida puede apagar avisos o desviarlos a un teléfono que controle, **solo los de la persona de una sesión en uso**: con SQL metido, la de esa sesión; con el proceso tomado, cada persona cuya sesión vea.
@@ -569,6 +569,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - También puede cambiar el horario de la persona de una sesión en uso, y en la auditoría queda a nombre de ella; y llenar esa auditoría cambiándolo sin parar.
 - Dejar el horario en 4 horas o apagar los avisos calla alertas; queda rastro en la auditoría.
 - El horario no cruza la medianoche: quien duerme de día no puede pedir, por ejemplo, de 20:00 a 06:00.
+- `vs010_aviso_despedida_cerrar()` existe en la base y **ningún rol de servicio puede ejecutarla**: borra una despedida sin decir si salió, y desde la 0060 la cierra el resultado del envío. Quitarla pide una migración.
 - Los otros candados por nombre (`vs010:lectura`, `vs010:analisis`, `vs010:gasto`, `vs010:conexion-x`) los puede retener cualquier rol; van en un PR aparte, antes del primer cliente externo.
 - Retener `vs010:gasto` impide reservar gasto, y no se lee. Retener `vs010:analisis` atrasa unos 5 segundos por lote el borrado del texto vencido, sin impedirlo, y deja sin hacer cuatro cosas: cortar el vínculo de lo ya analizado, pasarlo a totales, encolar lo pendiente y quitar lo olvidado. Con `vs010:lectura` tampoco terminan el olvido de una publicación ni la baja.
 
@@ -668,7 +669,13 @@ Con la 0058: **web y agente detenidos** (rehace la lista de acciones de `auditor
 
 Con la 0060: **web y agente detenidos** (cambia los disparadores de la conexión con X y de los códigos, donde escribe la web), migrar, aplicar `prisma/privilegios.sql` y después el código. Sin `VIGIA_AVISO_CANAL`, «enviar» y «confirmar» quedan apagados, lo dicen en el registro y los demás ciclos corren.
 
-**Permisos justos** (sin migración): con la 0060 puesta y la web y el agente de esa versión o posterior, basta aplicar `prisma/privilegios.sql`, sin detener nada. **Nunca antes de subir ese código:** una web anterior podría leer algo que ya no se le concede. Para volver, se aplica el `privilegios.sql` anterior.
+**Permisos justos** (sin migración, con la 0060 ya puesta), este orden:
+1. La web y el agente nuevos, que ya no usan esos permisos.
+2. `prisma/privilegios.sql`. Va en una sola transacción y no hay que detener nada. Antes del código, una web anterior podría pedir algo que ya no se le concede.
+
+**Reversa**, al revés: primero el `privilegios.sql` del commit anterior, que los devuelve todos, y después, si hace falta, el código anterior. No se pierden datos.
+
+Si va junto con la 0060, rige el orden de la 0060: con la web y el agente detenidos.
 
 ## Límites conocidos
 **Qué deja de poder hacer la web con el pase (0059) y qué no:**
