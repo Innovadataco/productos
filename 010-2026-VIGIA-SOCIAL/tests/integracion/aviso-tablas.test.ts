@@ -53,7 +53,7 @@ describe("la web no lee de vuelta el número ni las huellas", () => {
     "SELECT codigo_huella FROM aviso_solicitud",
     "SELECT llave_version FROM aviso_solicitud",
     "SELECT * FROM aviso_solicitud",
-    "SELECT codigo_huella FROM aviso_intento",
+    "SELECT id FROM aviso_intento",
     "SELECT numero_sobre FROM aviso_destino",
     "SELECT numero_huella FROM aviso_destino",
     "SELECT * FROM aviso_destino",
@@ -111,7 +111,8 @@ describe("el agente no tiene ninguna tabla", () => {
 
 describe("cliente cruzado y otra persona del mismo cliente", () => {
   test.each(["aviso_solicitud", "aviso_intento", "aviso_destino"])("en %s la web ve solo lo de la sesión", async (tabla) => {
-    await comoWeb(TODAS, async (tx) => {
+    // Los intentos la web no los lee: con el permiso devuelto, la política sigue siendo la segunda barrera.
+    await comoWeb([...TODAS, `GRANT SELECT (cliente_id, usuario_id) ON ${tabla} TO vs010_app`], async (tx) => {
       const sql = `SELECT usuario_id::text AS u, cliente_id::text AS c FROM ${tabla}`;
       expect(await tx.$queryRawUnsafe(sql)).toEqual([{ u: DOBLE, c: A.id }]);
     });

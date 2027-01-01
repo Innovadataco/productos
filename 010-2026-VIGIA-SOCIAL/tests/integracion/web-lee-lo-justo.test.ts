@@ -4,11 +4,16 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
 import { sinDejarRastro } from "./apoyo/transacciones";
 
-/** Lista cerrada: quien necesite otra columna la concede en `privilegios.sql` y la escribe aquí, con quién la usa. */
+/**
+ * Lista cerrada: quien necesite otra columna la concede en `privilegios.sql` y la escribe aquí, con quién la usa.
+ *
+ * Ninguna consulta pide estas, y se dejan a propósito, porque solo muestran lo del cliente o la persona de la sesión:
+ * `cliente_id` en las tablas donde la política ya lo filtra, `usuario_id` y `aceptacion_id` de `aviso_solicitud`,
+ * `usuario_id` de `aviso_destino` y `creado_en` de `x_intento`.
+ */
 const LEE: Readonly<Record<string, string>> = {
   analisis_mencion: "cerrada_en cliente_id creada_en estado gravedad motivo postura publicacion_id tema ultimo_intento_en vence_en",
   aviso_destino: "cliente_id confirmado_en horario_desde horario_hasta ultimos usuario_id",
-  aviso_intento: "cliente_id evaluado_en id solicitud_id usuario_id",
   aviso_solicitud: "aceptacion_id cliente_id estado id pedida_en restantes ultimos usuario_id vence_en",
   gasto_ciclo: "cliente_id fin inicio previo_micro servicio tope_propio_micro total_micro",
   gasto_reserva: "ciclo_inicio cliente_id costo_micro dia estado peor_micro propio servicio",
@@ -69,6 +74,7 @@ test.each([
   ["el correo", "usuario", "correo"],
   ["el nombre del cliente", "cliente", "nombre"],
   ["la auditoría", "auditoria", "detalle"],
+  ["los códigos que escribió", "aviso_intento", "id"],
 ])("la web no lee %s", async (_que, tabla, columna) => {
   expect(await puede("vs010_app", tabla, columna, "SELECT")).toBe(false);
 });

@@ -22,9 +22,10 @@ GRANT USAGE ON SCHEMA public TO vs010_app, vs010_agente, vs010_ingreso;
 GRANT EXECUTE ON FUNCTION vs010_cliente_actual() TO vs010_app, vs010_agente;
 GRANT EXECUTE ON FUNCTION vs010_usuario_actual() TO vs010_app;
 
--- La app lee solo las columnas que usa: una de más la vería un SQL metido. De `usuario` y `usuario_cliente`, las que
--- miran las políticas (sin el correo ni el rol); de `cliente`, nada: la lista para elegir sale de una función. Altas y
--- bajas van por comando, con el migrador. Nada en administrador_idc.
+-- La app lee solo las columnas que usa y algunas de lo propio (la lista, en `web-lee-lo-justo.test.ts`): una de más la
+-- vería un SQL metido. De `usuario` y `usuario_cliente`, las que miran las políticas (sin el correo ni el rol); de
+-- `cliente`, nada: la lista para elegir sale de una función. Altas y bajas van por comando, con el migrador. Nada en
+-- administrador_idc.
 GRANT SELECT (id, estado) ON TABLE usuario TO vs010_app;
 GRANT SELECT (cliente_id, usuario_id) ON TABLE usuario_cliente TO vs010_app;
 
@@ -156,14 +157,13 @@ GRANT UPDATE (cantidad) ON TABLE analisis_total_dia TO vs010_agente;
 GRANT SELECT ON TABLE persona_vigilada TO vs010_agente;
 GRANT SELECT (cliente_id, cuenta_x_id) ON TABLE persona_vigilada TO vs010_app;
 
--- Avisos. La web escribe lo suyo y NUNCA lee de vuelta el número ni las huellas; de la despedida y de los topes, nada.
-GRANT EXECUTE ON FUNCTION vs010_aviso_texto(integer) TO vs010_app;
+-- Avisos. La web escribe lo suyo y NUNCA lee de vuelta el número ni las huellas; de los códigos
+-- escritos, de la despedida y de los topes, nada. El texto que se acepta lo pone un disparador.
 GRANT INSERT (id, cliente_id, usuario_id, texto_version) ON TABLE aviso_aceptacion TO vs010_app;
 GRANT INSERT (id, cliente_id, usuario_id, aceptacion_id, numero_sobre, llave_version) ON TABLE aviso_solicitud TO vs010_app;
 GRANT SELECT (id, cliente_id, usuario_id, aceptacion_id, estado, ultimos, restantes, pedida_en, vence_en)
   ON TABLE aviso_solicitud TO vs010_app;
 GRANT INSERT (id, cliente_id, usuario_id, solicitud_id, codigo_huella) ON TABLE aviso_intento TO vs010_app;
-GRANT SELECT (id, cliente_id, usuario_id, solicitud_id, evaluado_en) ON TABLE aviso_intento TO vs010_app;
 GRANT SELECT (cliente_id, usuario_id, ultimos, confirmado_en, horario_desde, horario_hasta)
   ON TABLE aviso_destino TO vs010_app;
 GRANT UPDATE (horario_desde, horario_hasta) ON TABLE aviso_destino TO vs010_app;
