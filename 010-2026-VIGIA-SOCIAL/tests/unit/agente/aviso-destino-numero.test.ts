@@ -1,7 +1,7 @@
 /** La llave de la huella de números: solo del agente y sin omisión. */
 import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import { huellaDeNumero, leerLlaveDeNumero } from "@/agente/avisos/numero";
+import { huellaDeNumero, leerLlaveDeNumero } from "@/agente/aviso-destino/numero";
 import { numeroDePrueba } from "../../apoyo/numeros";
 
 test("lee 32 bytes en base64", () => {

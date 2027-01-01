@@ -4,9 +4,9 @@
  */
 import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { type DepsDeCodigos, emitirCodigos, evaluarIntentos } from "@/agente/avisos/codigos";
-import { cerrarDespedida, despedidasDe } from "@/agente/avisos/despedidas";
-import { destinosDe } from "@/agente/avisos/destinos";
+import { type DepsDeCodigos, emitirCodigos, evaluarIntentos } from "@/agente/aviso-destino/codigos";
+import { cerrarDespedida, despedidasDe } from "@/agente/aviso-destino/despedidas";
+import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { apagarAvisos, escribirCodigo, estadoDeAviso, pedirCodigo } from "@/avisos/web";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
 import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";

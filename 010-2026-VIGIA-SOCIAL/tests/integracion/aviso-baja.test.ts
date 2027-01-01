@@ -1,6 +1,6 @@
 /** La baja de una persona o de un cliente borra en el acto todo lo de avisos, con su aceptación y sin despedida. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { evaluarIntentos } from "@/agente/avisos/codigos";
+import { evaluarIntentos } from "@/agente/aviso-destino/codigos";
 import { pedirCodigo } from "@/avisos/web";
 import {
   A, AJENA, apagar, B, comoAgente, comoPersona, conectarRoles, confirmar, contar, contexto, cruzar, despedidas, DOBLE,

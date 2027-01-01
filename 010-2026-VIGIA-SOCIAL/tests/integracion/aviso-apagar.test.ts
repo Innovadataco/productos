@@ -1,7 +1,7 @@
 /** Apagar, los destinos que ve el agente, el horario, la purga y el último mensaje al número anterior. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { evaluarIntentos } from "@/agente/avisos/codigos";
-import { destinosDe } from "@/agente/avisos/destinos";
+import { evaluarIntentos } from "@/agente/aviso-destino/codigos";
+import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { pedirCodigo, ponerHorario } from "@/avisos/web";
 import {
   A, ADMIN, AJENA, apagar, B, cerrar, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto,

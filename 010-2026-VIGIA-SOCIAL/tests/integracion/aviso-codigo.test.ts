@@ -1,6 +1,6 @@
 /** Pedir, emitir, escribir y evaluar el código, con sus topes. Por el camino real de la web y del agente. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { huellaDeNumero } from "@/agente/avisos/numero";
+import { huellaDeNumero } from "@/agente/aviso-destino/numero";
 import { escribirCodigo, pedirCodigo } from "@/avisos/web";
 import {
   A, AJENA, B, comoAgente, comoPersona, conectarRoles, confirmar, consultar, contar, contexto, destinos, DOBLE,
