@@ -68,9 +68,9 @@ describe("apagar", () => {
     await expect(pedir(roles, DOBLE_EN_A, null)).rejects.toThrow(/aviso_sin_numero/);
   });
 
-  test("sin una persona activa, se niega", async () => {
+  test("sin una sesión en uso, se niega", async () => {
     await expect(comoPersona(roles, { cliente: A.id, usuario: uuid(77) }, (tx) =>
-      tx.$executeRawUnsafe("SELECT public.vs010_aviso_apagar()"))).rejects.toThrow(/no hay una persona activa/);
+      tx.$executeRawUnsafe("SELECT public.vs010_aviso_apagar()"))).rejects.toThrow(/VS001/);
   });
 });
 
@@ -208,6 +208,21 @@ describe("el horario", () => {
     expect(await destinos(roles, A.id)).toMatchObject([{ horario: { desde: "06:00", hasta: "10:00" } }]);
     await poner(DOBLE_EN_A, null);
     expect(await destinos(roles, A.id)).toMatchObject([{ horario: null }]);
+  });
+
+  test("con la sesión de una persona, el cambio de horario de otra da cero filas y no se audita", async () => {
+    await confirmar(roles, DOBLE_EN_A, 12);
+    await confirmar(roles, OTRA_EN_A, 14);
+    const cambiadas = await comoPersona(roles, DOBLE_EN_A, async (tx) => {
+      // Aunque fije la variable vieja con la otra persona: quién es lo dice el pase.
+      await tx.$executeRaw`SELECT set_config('app.usuario_id', ${OTRA}::text, true)`;
+      return tx.$executeRaw`UPDATE aviso_destino SET horario_desde = '06:00'::time, horario_hasta = '10:00'::time
+        WHERE usuario_id = ${OTRA}::text::uuid`;
+    });
+    expect(cambiadas).toBe(0);
+    expect((await estado(roles, OTRA_EN_A)).destino?.horario).toBeNull();
+    expect(await contar(roles.arranque, "auditoria", "accion = 'AVISO_HORARIO_CAMBIADO'")).toBe(0);
+    expect(await contar(roles.arranque, "auditoria_cuenta", "accion = 'AVISO_HORARIO_CAMBIADO'")).toBe(0);
   });
 
   test.each([null, { desde: "06:00", hasta: "22:00" }])("sin número confirmado no se guarda (%j)", async (horario) => {

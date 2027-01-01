@@ -6,10 +6,11 @@ import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { conMostrada } from "../../unit/conexion-x/apoyo/mostrada";
-import { conCliente, conClienteDeAgente } from "@/db/con-cliente";
+import { conClienteDeAgente } from "@/db/con-cliente";
 import type { EstadoFila } from "@/conexion-x/tipos";
 import { uuid, type FabricaAlmacenDeConexion, type FilaCompleta } from "../../unit/conexion-x/apoyo/escenario";
 import { vaciarBase } from "./limpieza";
+import { conCliente } from "./web";
 
 const cliente = (n: number) => ({ id: uuid(500 + n), usuarios: [uuid(600 + n), uuid(700 + n)] as const });
 export const CLIENTES = [cliente(1), cliente(2)] as const;

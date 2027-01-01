@@ -4,6 +4,7 @@
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { expect } from "vitest";
+import { abrirPase } from "./web";
 
 export async function sinDejarRastro<T>(
   arranque: PrismaClient,
@@ -25,16 +26,21 @@ export async function sinDejarRastro<T>(
 /**
  * Dentro de una transacción del superusuario: desde aquí las políticas y los permisos son los del rol. Cambia también
  * `session_user` (no solo `current_user`), como en una conexión real: `vs010_cliente_actual()` lo mira. Se deshace con
- * `RESET SESSION AUTHORIZATION`.
+ * `RESET SESSION AUTHORIZATION`. La web con persona entra además con el pase de una sesión sembrada en la transacción;
+ * sin persona, sin pase.
  */
 export async function pasarARol(
   tx: Prisma.TransactionClient,
   rol: "vs010_app" | "vs010_agente" | "vs010_ingreso" | "vs010_migrador",
   actual: { cliente?: string; usuario?: string } = {},
 ): Promise<void> {
+  await tx.$executeRawUnsafe("RESET SESSION AUTHORIZATION");
+  const conSesion = rol === "vs010_app" && actual.usuario;
+  const pase = conSesion ? (await abrirPase(tx, actual.usuario!, actual.cliente)).pase : "";
   await tx.$executeRawUnsafe(`SET LOCAL SESSION AUTHORIZATION ${rol}`);
   await tx.$executeRaw`SELECT set_config('app.cliente_id', ${actual.cliente ?? ""}::text, true)`;
   await tx.$executeRaw`SELECT set_config('app.usuario_id', ${actual.usuario ?? ""}::text, true)`;
+  await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
 }
 
 /** Corre una sentencia y la deshace (SAVEPOINT): dice cuántas filas tocó o por qué falló, sin abortar la transacción. */

@@ -2,7 +2,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { conSesion, conSesionSinRenovar, SesionInvalida, SesionSinCliente } from "@/db/con-sesion";
 import { RespuestaDeSesionInesperada } from "@/db/sesion";
-import { nuevoToken } from "@/sesion/token";
+import { huellaDeToken, nuevoToken, paseDeToken } from "@/sesion/token";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const USUARIO = uuidDe("f");
@@ -38,8 +38,10 @@ describe("conSesion", () => {
   test("valida antes y fuera de la transacción, y abre con el usuario y el cliente de la sesión", async () => {
     const { db, pasos, tx } = baseCon([VIVA]);
 
+    const token = nuevoToken();
+
     const resultado = await conSesion(
-      nuevoToken(),
+      token,
       async (recibida) => {
         expect(recibida).toBe(tx);
         pasos.push("función");
@@ -54,6 +56,7 @@ describe("conSesion", () => {
       "BEGIN",
       `app.cliente_id=${CLIENTE}`,
       `app.usuario_id=${USUARIO}`,
+      `app.sesion=${paseDeToken(token)}`,
       "función",
       "COMMIT",
     ]);
@@ -173,6 +176,7 @@ describe("conSesionSinRenovar", () => {
       "vs010_sesion_mirar",
       expect.stringContaining("app.cliente_id"),
       expect.stringContaining("app.usuario_id"),
+      expect.stringContaining("app.sesion"),
       "SET TRANSACTION READ ONLY",
       "función",
     ]);
@@ -190,5 +194,42 @@ describe("conSesionSinRenovar", () => {
 
     expect($transaction).not.toHaveBeenCalled();
     expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+/** Como lo entrega Prisma 5.22 según la clase de consulta. */
+const DE_CONSULTA_CRUDA = Object.assign(new Error("Raw query failed. Code: `VS001`. Message: `x`"), {
+  code: "P2010",
+  meta: { code: "VS001", message: "vs010: la sesión no está en uso" },
+});
+const DE_CONSULTA_DE_MODELO = new Error(
+  'Error occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "VS001", message: "vs010: la sesión no está en uso", severity: "ERROR", detail: None, column: None, hint: None }), transient: false })',
+);
+
+describe.each([
+  ["conSesion", conSesion],
+  ["conSesionSinRenovar", conSesionSinRenovar],
+] as const)("%s: la sesión que la base ya no da por abierta", (_nombre, puerta) => {
+  test.each([
+    ["de una consulta cruda", DE_CONSULTA_CRUDA],
+    ["de una consulta de modelo", DE_CONSULTA_DE_MODELO],
+  ])("el error %s sale como SesionInvalida, sin token, huella ni pase", async (_caso, fallo) => {
+    const { db } = baseQueMira([VIVA]);
+    const token = nuevoToken();
+
+    const error = await puerta(token, async () => Promise.reject(fallo), { base: db }).catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(SesionInvalida);
+    const dicho = `${(error as Error).stack} ${JSON.stringify(error)} ${String((error as Error).cause)}`;
+    for (const secreto of [token, huellaDeToken(token)!.toString("hex"), paseDeToken(token)!]) {
+      expect(dicho).not.toContain(secreto);
+    }
+  });
+
+  test("otro código de la base sale tal cual", async () => {
+    const fallo = Object.assign(new Error("Raw query failed. Code: `42501`."), { code: "P2010", meta: { code: "42501" } });
+    const { db } = baseQueMira([VIVA]);
+
+    await expect(puerta(nuevoToken(), async () => Promise.reject(fallo), { base: db })).rejects.toBe(fallo);
   });
 });

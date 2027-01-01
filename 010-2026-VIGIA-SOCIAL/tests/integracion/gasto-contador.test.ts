@@ -4,7 +4,6 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { conCliente } from "@/db/con-cliente";
 import { leerAjustesDeContador } from "@/gasto/ajustes";
 import { crearContador, ErrorReservaNoAbierta } from "@/gasto/contador";
 import { crearRepositorioEstado } from "@/gasto/estado";
@@ -16,6 +15,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, ponerParametro, registrarPrevio, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
 import { hastaBloqueadaOTerminada } from "./apoyo/sesiones";
+import { conCliente } from "./apoyo/web";
 
 const CONEXIONES = 5;
 const AHORA = new Date("2030-01-02T10:00:00.000Z");

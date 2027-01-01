@@ -9,12 +9,13 @@ import { cerrarDespedida, despedidasDe } from "@/agente/aviso-destino/despedidas
 import { destinosDe } from "@/agente/aviso-destino/destinos";
 import { apagarAvisos, escribirCodigo, estadoDeAviso, pedirCodigo } from "@/avisos/web";
 import { generarLlaveCliente } from "@/cifrado/llave-cliente";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { numeroDePrueba, REGLA_DE_PRUEBA } from "../../apoyo/numeros";
 import { conectar } from "./conexiones";
 import { CLIENTES, sembrarConexion } from "./conexion-x";
 import { vaciarBase } from "./limpieza";
 import { pasarARol, sinDejarRastro } from "./transacciones";
+import { conCliente } from "./web";
 
 export const [A, B] = CLIENTES;
 /** La persona que está en los dos clientes. */

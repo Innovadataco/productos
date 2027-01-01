@@ -33,7 +33,7 @@ interface FilaWeb {
 }
 
 const COLUMNAS = `id::text AS id, estado, motivo, iniciada_por::text AS "iniciadaPor",
-    COALESCE(iniciada_por = vs010_usuario_actual(), false) AS mia, creada_en AS "creadaEn", vence_en AS "venceEn",
+    COALESCE(iniciada_por = (SELECT vs010_usuario_actual()), false) AS mia, creada_en AS "creadaEn", vence_en AS "venceEn",
     confirmada_en AS "confirmadaEn", cuenta_x_id AS "cuentaId", cuenta_usuario AS "cuentaUsuario",
     cuenta_nombre AS "cuentaNombre"`;
 // En un `SELECT` aparte, la función se evalúa una vez y no por fila.
@@ -97,7 +97,7 @@ const guardarIntento = (d: DepsBaseX) => (n: IntentoNuevo) =>
     const ya = await abiertaSinLoVencido(d, tx);
     if (ya) return DICE_LA_ABIERTA[ya.estado] ?? ("comprobando" as const);
     // Repetir «empezar» reemplaza el intento propio. Los canjes ya hechos siguen contando para el tope.
-    await tx.$executeRaw`DELETE FROM x_intento WHERE usuario_id = vs010_usuario_actual()`;
+    await tx.$executeRaw`DELETE FROM x_intento WHERE usuario_id = (SELECT vs010_usuario_actual())`;
     if ((await contarCanjes(d, tx)) >= d.ajustes.canjesPorHora) return "demasiados" as const;
     const ahora = d.ahora();
     const vence = new Date(ahora.getTime() + d.ajustes.intentoMs);

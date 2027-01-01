@@ -25,7 +25,7 @@ describe("comprobarBaseAlArrancar", () => {
     vi.stubEnv("NODE_ENV", "development");
 
     await expect(register()).resolves.toBeUndefined();
-    await expect(conCliente(uuidDe("c"), uuidDe("f"), async () => "no llega")).rejects.toThrow(/vs010_app/);
+    await expect(conCliente(uuidDe("c"), uuidDe("f"), "ab".repeat(32), async () => "no llega")).rejects.toThrow(/vs010_app/);
   });
 });
 

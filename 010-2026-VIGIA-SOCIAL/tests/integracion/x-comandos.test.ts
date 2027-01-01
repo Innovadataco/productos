@@ -11,13 +11,14 @@ import { borrarLoLeidoEnTransaccion } from "@/comandos/x/borrar-lo-leido";
 import { cambiarCuentaEnTransaccion } from "@/comandos/x/cambiar-cuenta";
 import { duenaEnTransaccion } from "@/comandos/x/duena";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import {
   agenteDe, bajaConReloj, detallesDe, dijoX, filasPorTabla, ronda, sembrarTodo,
 } from "./apoyo/comandos-x";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conCliente } from "./apoyo/web";
 
 const [A, B] = CLIENTES;
 const PLAZO = { timeout: 60_000 };

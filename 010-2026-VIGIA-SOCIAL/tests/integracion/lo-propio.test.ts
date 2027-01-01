@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
 import { pasarARol, sinDejarRastro } from "./apoyo/transacciones";
+import { abrirPase } from "./apoyo/web";
 
 const uuidDe = (digito: string): string => [8, 4, 4, 4, 12].map((largo) => digito.repeat(largo)).join("-");
 const CLIENTE = uuidDe("c");
@@ -51,18 +52,28 @@ async function leer(tx: Prisma.TransactionClient): Promise<Propio> {
   };
 }
 
-const comoApp = (usuario: string, cliente = ""): Promise<Propio> =>
-  app.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.cliente_id', ${cliente}::text, true)`;
-    await tx.$executeRaw`SELECT set_config('app.usuario_id', ${usuario}::text, true)`;
+const comoApp = async (usuario: string, cliente = ""): Promise<Propio> => {
+  const { pase } = await abrirPase(arranque, usuario, cliente);
+  return app.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
     return leer(tx);
   });
+};
 
-const mutado = (sentencia: string, usuario: string): Promise<Propio> =>
-  sinDejarRastro(arranque, sentencia, async (tx) => {
+const mutado = (sentencias: string[], usuario: string): Promise<Propio> =>
+  sinDejarRastro(arranque, sentencias, async (tx) => {
     await pasarARol(tx, "vs010_app", { usuario });
     return leer(tx);
   });
+
+/**
+ * La sesión de quien está de baja ya no pasa. Para probar que las políticas además lo ocultan, hay que dejarla pasar:
+ * la definición de sesión viva sin mirar el estado de la persona, en una transacción que se deshace.
+ */
+const SESION_SIN_ESTADO = `CREATE OR REPLACE FUNCTION vs010_sesion_viva(p_huella bytea)
+  RETURNS TABLE (sesion uuid, de_usuario uuid, en_cliente uuid, vence_el timestamptz, inactiva boolean)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+  AS $$ SELECT s.id, s.usuario_id, s.cliente_activo, s.vence_en, false FROM public.sesion AS s WHERE s.huella = p_huella $$`;
 
 const NADA: Propio = { filas: [], relaciones: [] };
 const SOLO_SU_ID = "id = (SELECT vs010_usuario_actual())";
@@ -74,34 +85,35 @@ describe("lo propio es solo del usuario activo", () => {
   });
 
   test.each([
-    ["sin cliente fijado", ""],
-    ["con su cliente fijado", CLIENTE],
-  ])("el de baja no lee su fila ni sus relaciones, %s", async (_caso, cliente) => {
-    expect(await comoApp(DE_BAJA, cliente)).toEqual(NADA);
+    ["sin cliente", ""],
+    ["con su cliente", CLIENTE],
+  ])("la sesión del de baja es un error y no un vacío, %s", async (_caso, cliente) => {
+    await expect(comoApp(DE_BAJA, cliente)).rejects.toThrow(/VS001/);
+  });
+
+  test("aunque la sesión dejara pasar al de baja, las políticas lo ocultan", async () => {
+    expect(await mutado([SESION_SIN_ESTADO], DE_BAJA)).toEqual(NADA);
   });
 
   test("mutación: sin la condición de estado en usuario, el de baja lee su fila", async () => {
-    const vistas = await mutado(`ALTER POLICY usuario_propio ON usuario USING (${SOLO_SU_ID})`, DE_BAJA);
+    const vistas = await mutado([SESION_SIN_ESTADO, `ALTER POLICY usuario_propio ON usuario USING (${SOLO_SU_ID})`], DE_BAJA);
     expect(vistas.filas).toEqual([DE_BAJA]);
   });
 
   // La política de las relaciones pregunta por el estado ella misma: no depende de la de `usuario`.
   test("aun si la política de usuario admitiera al de baja, sus relaciones siguen ocultas", async () => {
-    const vistas = await mutado(`ALTER POLICY usuario_propio ON usuario USING (${SOLO_SU_ID})`, DE_BAJA);
+    const vistas = await mutado([SESION_SIN_ESTADO, `ALTER POLICY usuario_propio ON usuario USING (${SOLO_SU_ID})`], DE_BAJA);
     expect(vistas.relaciones).toEqual([]);
   });
 
   test("mutación: sin ninguna de las dos condiciones, el de baja lee sus relaciones", async () => {
-    const vistas = await sinDejarRastro(
-      arranque,
+    const vistas = await mutado(
       [
+        SESION_SIN_ESTADO,
         `ALTER POLICY usuario_propio ON usuario USING (${SOLO_SU_ID})`,
         `ALTER POLICY usuario_cliente_propias ON usuario_cliente USING (${SOLO_SUS_RELACIONES})`,
       ],
-      async (tx) => {
-        await pasarARol(tx, "vs010_app", { usuario: DE_BAJA });
-        return leer(tx);
-      },
+      DE_BAJA,
     );
     expect(vistas.relaciones).toEqual([DE_BAJA]);
   });

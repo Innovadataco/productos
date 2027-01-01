@@ -115,6 +115,7 @@ describe("quién fija las variables de la base", () => {
   test.each<Caso>([
     ["una cadena", "src/app/x.ts", 'const s = "SELECT set_config(1)";', VARIABLES],
     ["la variable del cliente", "src/app/x.ts", "const s = 'app.cliente_id';", VARIABLES],
+    ["la variable del pase", "src/app/x.ts", "const s = 'app.sesion';", VARIABLES],
     ["mayúsculas", "src/app/x.ts", 'const s = "SELECT SET_CONFIG($1)";', VARIABLES],
     ["mayúsculas en la variable", "src/app/x.ts", 'const s = "App.Cliente_ID";', VARIABLES],
     ["plantilla sin huecos", "src/app/x.ts", "const s = `set_config`;", VARIABLES],

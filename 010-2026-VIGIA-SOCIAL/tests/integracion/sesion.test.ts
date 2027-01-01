@@ -6,6 +6,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { huellaDeToken, nuevoToken } from "@/sesion/token";
+import { abrirPase } from "./apoyo/web";
 import { sembrarLlave } from "./apoyo/acceso";
 import { conectar } from "./apoyo/conexiones";
 import { vaciarBase } from "./apoyo/limpieza";
@@ -273,16 +274,16 @@ describe("abrir a la vez que se da de baja", () => {
 });
 
 /**
- * Límite documentado, sin mutación: en REPEATABLE READ la foto es la del inicio, así que una transacción ya abierta
- * sigue viendo activo al usuario después de la baja. Las transacciones de la app van en READ COMMITTED.
+ * La sesión se comprueba en cada sentencia: una transacción abierta antes de la baja no sigue trabajando, y en
+ * REPEATABLE READ, donde la foto del inicio seguiría mostrándola abierta, el pase se rechaza.
  */
-describe("límite: una transacción abierta antes de la baja", () => {
-  const escribirTrasLaBaja = (isolationLevel: Prisma.TransactionIsolationLevel) =>
-    desenlace(
+describe("una transacción abierta antes de la baja", () => {
+  const escribirTrasLaBaja = async (isolationLevel: Prisma.TransactionIsolationLevel) => {
+    const { pase } = await abrirPase(arranque, USUARIO, CLIENTE);
+    return desenlace(
       app.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT set_config('app.cliente_id', ${CLIENTE}::text, true)`;
-          await tx.$executeRaw`SELECT set_config('app.usuario_id', ${USUARIO}::text, true)`;
+          await tx.$executeRaw`SELECT set_config('app.sesion', ${pase}::text, true)`;
           expect(await tx.cliente.count()).toBe(1);
           await darDeBaja();
           return tx.auditoria.createMany({ data: { clienteId: CLIENTE, actorId: USUARIO, accion: "CAMBIO_PARAMETRO" } });
@@ -290,12 +291,14 @@ describe("límite: una transacción abierta antes de la baja", () => {
         { isolationLevel },
       ),
     );
+  };
 
-  test("en READ COMMITTED la sentencia siguiente ya no escribe", async () => {
-    expect((await escribirTrasLaBaja(Prisma.TransactionIsolationLevel.ReadCommitted)).error).toMatch(/row-level security/);
+  test("en READ COMMITTED la sentencia siguiente es un error", async () => {
+    expect((await escribirTrasLaBaja(Prisma.TransactionIsolationLevel.ReadCommitted)).error).toMatch(/VS001/);
   });
 
-  test("en REPEATABLE READ todavía escribe", async () => {
-    expect((await escribirTrasLaBaja(Prisma.TransactionIsolationLevel.RepeatableRead)).error).toBe("");
+  test("en REPEATABLE READ no llega ni a leer", async () => {
+    expect((await escribirTrasLaBaja(Prisma.TransactionIsolationLevel.RepeatableRead)).error)
+      .toMatch(/solo se valida en READ COMMITTED/);
   });
 });

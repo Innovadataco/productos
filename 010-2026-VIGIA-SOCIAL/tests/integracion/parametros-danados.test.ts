@@ -6,7 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { crearTareaAvisar } from "@/agente/avisar";
 import { leerAhora } from "@/ahora/leer-ahora";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { CATALOGO, definicionDe, type ClaveParametro } from "@/parametros/catalogo";
 import { leerParametro, VERSIONES_MAXIMAS } from "@/parametros/leer";
 import { crearRegistro } from "@/registro/log";
@@ -16,6 +16,7 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
 import { ponerDanado, ponerVersion, quitarParametro } from "./apoyo/parametros";
+import { conCliente } from "./apoyo/web";
 
 const SEGUNDA_AUTORIZACION = "00000000-0000-4000-8000-0000000000b1";
 const AVISAR = { ...ENTORNO, VIGIA_ALERTA_AUTORES: "2" };

@@ -25,7 +25,7 @@ vi.mock("@/db/prisma", () => ({
   },
 }));
 /** La transacción la prueban la integración y el recorrido conectado; aquí, la sesión de la base falsa y sin datos. */
-vi.mock("@/db/con-cliente", () => ({ conCliente: (_c: string, _u: string, fn: (tx: unknown) => unknown) => fn({}) }));
+vi.mock("@/db/con-cliente", () => ({ conCliente: (_c: string, _u: string, _p: string, fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock("next/headers", () => ({ headers: async () => cabeceras }));
 vi.mock("geist/font/sans", () => ({ GeistSans: { variable: "letra" } }));
 

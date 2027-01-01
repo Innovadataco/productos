@@ -11,7 +11,7 @@ import { borrarLoLeidoEnTransaccion } from "@/comandos/x/borrar-lo-leido";
 import { cambiarCuentaEnTransaccion } from "@/comandos/x/cambiar-cuenta";
 import { tomarFilaDelCliente } from "@/comandos/x/candados";
 import { bloquearConexion } from "@/conexion-x/base-comun";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { crearRegistro } from "@/registro/log";
 import { AGUA } from "../unit/ahora/apoyo";
 import { hayQuienEspera } from "./apoyo/analisis";
@@ -19,6 +19,7 @@ import { AHORA, conectarX, dejarListo, hace, ponerFuente, sembrarMencion } from 
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conCliente } from "./apoyo/web";
 
 let arranque: PrismaClient;
 let agente: PrismaClient;

@@ -71,8 +71,8 @@ describe("baseDe", () => {
   });
 
   test.each([
-    ["vs010_ingreso", { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" }],
-    ["vs010_app", { socket_timeout: "20" }],
+    ["vs010_ingreso", { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7", pgbouncer: "true" }],
+    ["vs010_app", { socket_timeout: "20", pgbouncer: "true" }],
     ["vs010_agente", { socket_timeout: "20" }],
   ] as const)("%s: los límites de la conexión van en la URL y mandan sobre lo que ella traiga", async (rol, limites) => {
     respuestas = [rol];
@@ -86,6 +86,20 @@ describe("baseDe", () => {
     const traia = rol === "vs010_ingreso" ? { socket_timeout: "600" } : {};
     expect(puestos).toEqual({ schema: "public", ...traia, ...limites });
   });
+
+  test.each(["vs010_app", "vs010_ingreso"] as const)(
+    "%s no deja sentencias preparadas aunque la URL diga pgbouncer=false",
+    async (rol) => {
+      respuestas = [rol];
+      vi.stubEnv("DATABASE_URL", `${URL_DE_DATOS}?pgbouncer=false`);
+      vi.stubEnv("VIGIA_URL_INGRESO", `${URL_DE_INGRESO}?pgbouncer=false`);
+      const baseDe = await cargar();
+
+      await baseDe(rol);
+
+      expect(new URL(creados[0]!.url).searchParams.getAll("pgbouncer")).toEqual(["true"]);
+    },
+  );
 
   test("una URL ilegible falla nombrando el rol, sin la URL", async () => {
     vi.stubEnv("VIGIA_URL_INGRESO", "clave-inventada sin forma");
@@ -158,7 +172,7 @@ describe("baseDe", () => {
     respuestas = ["vs010_agente", "vs010_app"];
     const { conCliente, conClienteDeAgente } = await import("@/db/con-cliente");
 
-    await expect(conCliente(uuidDe("c"), uuidDe("f"), async () => "no llega")).rejects.toThrow(/vs010_app/);
+    await expect(conCliente(uuidDe("c"), uuidDe("f"), "ab".repeat(32), async () => "no llega")).rejects.toThrow(/vs010_app/);
     await expect(conClienteDeAgente(uuidDe("c"), async () => "no llega")).rejects.toThrow(/vs010_agente/);
   });
 

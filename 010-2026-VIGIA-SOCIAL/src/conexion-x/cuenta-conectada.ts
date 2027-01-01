@@ -14,6 +14,6 @@ export async function cuentaConectada(tx: Transaccion): Promise<CuentaDeX | null
     SELECT a.cuenta_x_id AS "xId", a.cuenta_usuario AS usuario,
       EXISTS (SELECT 1 FROM x_cuenta AS c WHERE c.cliente_id = a.cliente_id AND c.cuenta_x_id = a.cuenta_x_id
         AND c.es_duena) AS "esDuena"
-    FROM x_autorizacion AS a WHERE a.cliente_id = vs010_cliente_actual() AND a.estado = 'vigente'`;
+    FROM x_autorizacion AS a WHERE a.cliente_id = (SELECT vs010_cliente_actual()) AND a.estado = 'vigente'`;
   return fila ?? null;
 }

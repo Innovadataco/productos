@@ -6,13 +6,14 @@ import { crearAlmacenAgenteBase } from "@/conexion-x/almacen-agente-base";
 import { crearAlmacenBajaBase } from "@/conexion-x/baja-base";
 import { crearAlmacenWebBase } from "@/conexion-x/almacen-web-base";
 import { AJUSTES_CONEXION } from "@/conexion-x/tipos";
-import { conCliente, conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
+import { conClienteDeAgente, type Transaccion } from "@/db/con-cliente";
 import { conMigrador } from "@/db/migrador";
 import { conMostrada } from "../unit/conexion-x/apoyo/mostrada";
 import { CUENTA, huellas, intento, permiso, RETIRO, uuid } from "../unit/conexion-x/apoyo/escenario";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
 import { vaciarBase } from "./apoyo/limpieza";
+import { conCliente } from "./apoyo/web";
 
 const [A, B] = CLIENTES;
 const POR_RETIRAR = 5_000;

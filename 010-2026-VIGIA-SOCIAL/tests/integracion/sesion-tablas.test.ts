@@ -193,6 +193,7 @@ describe("índices de sesion", () => {
     expect(filas.map((f) => f.nombre).sort()).toEqual([
       "sesion_cliente_activo_idx",
       "sesion_huella_key",
+      "sesion_pase_key",
       "sesion_pkey",
       "sesion_usuario_id_idx",
       "sesion_vence_en_idx",

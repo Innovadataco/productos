@@ -19,10 +19,15 @@ const VARIABLE_DE_URL: Readonly<Record<RolDeBase, "DATABASE_URL" | "VIGIA_URL_IN
  * consulta. Los plazos del rol los corta la base; estos valen cuando la base no contesta, y por eso `socket_timeout` va
  * por encima de `statement_timeout`. Mandan sobre lo que traiga la URL. En la app y el agente solo faltaba el último: los
  * otros dos ya tienen omisión (5 s y 10 s).
+ *
+ * `pgbouncer` en la app y en el ingreso no es un límite y no usamos PgBouncer: está para que ninguna sentencia preparada
+ * pase de una persona a otra en una conexión reutilizada (Prisma las descarta antes de cada uso). Sin él, un SQL metido
+ * las reemplaza: por la app ve el pase y la huella de quien use después la conexión; por el ingreso le abre la sesión con
+ * un token ajeno o le deja una llave ajena en la cuenta. El agente no atiende a personas y no lo lleva.
  */
 export const LIMITES_DE_CONEXION: Readonly<Record<RolDeBase, Readonly<Record<string, string>>>> = {
-  vs010_ingreso: { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7" },
-  vs010_app: { socket_timeout: "20" },
+  vs010_ingreso: { connect_timeout: "3", pool_timeout: "4", socket_timeout: "7", pgbouncer: "true" },
+  vs010_app: { socket_timeout: "20", pgbouncer: "true" },
   vs010_agente: { socket_timeout: "20" },
 };
 
