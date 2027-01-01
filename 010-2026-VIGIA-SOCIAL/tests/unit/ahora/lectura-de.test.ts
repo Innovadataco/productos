@@ -104,3 +104,23 @@ describe("en pausa", () => {
     expect(leer({ ultimaEn: null, gasto: pausa("caida") })).toMatchObject({ tipo: "en_pausa", ultima: null });
   });
 });
+
+/** Lo que se guarda y no se corrige solo: cómo se ve cada caso. */
+describe("valores válidos que dejan de leer", () => {
+  const conTope: Gasto = { ...LIBRE, detenido: "tope", ciclo: { fin: min(60) } as Gasto["ciclo"] };
+
+  test("con el tope del ciclo gastado, dice hasta cuándo", () => {
+    expect(leer({ gasto: conTope })).toMatchObject({ motivo: "tope_de_gasto", hasta: { iso: min(60).toISOString() } });
+  });
+
+  test("con un tope en el que no cabe ninguna lectura no promete hora: en el ciclo siguiente tampoco alcanza", () => {
+    expect(leer({ gasto: conTope, topeSinRemedio: true })).toMatchObject({ motivo: "tope_de_gasto", hasta: null });
+    const conFreno = { ...conTope, frenoPuesto: true };
+    expect(leer({ gasto: conFreno, topeSinRemedio: true })).toMatchObject({ motivo: "tope_de_gasto", hasta: null });
+  });
+
+  test("leyendo cada 24 h va atrasada desde los 30 minutos sin leer", () => {
+    expect(leer({ intervaloMin: 1_440, ultimaEn: min(-31) }).tipo).toBe("atrasada");
+    expect(leer({ intervaloMin: 1_440, ultimaEn: min(-16), ventanaMin: 30 }).tipo).toBe("atrasada");
+  });
+});

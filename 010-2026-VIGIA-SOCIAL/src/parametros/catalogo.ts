@@ -3,6 +3,7 @@
  * validador, su omisión documentada y, si quiere, una variable de entorno.
  */
 import { crearTemas } from "@/clasificador/temas";
+import { ErrorMostrable } from "@/errores";
 
 const HORAS_POR_DIA = 24;
 const MINUTOS_POR_HORA = 60;
@@ -23,6 +24,18 @@ const CIERRE_DE_PICO_MIN = 6 * MINUTOS_POR_HORA;
 const AVISO_MINIMO_MIN = MINUTOS_POR_HORA;
 const AVISO_MAXIMO_MIN = MINUTOS_POR_HORA * HORAS_POR_DIA;
 
+/**
+ * Qué rige cuando lo guardado no vale. Es un dato que cada clave declara; la conducta misma está en `leer.ts`, y una
+ * nueva se agrega allí y aquí.
+ */
+export type AnteUnDanado =
+  /** La última versión que sí vale; sin ninguna, la variable de entorno o la omisión. */
+  | "ultima_valida"
+  /** Además, el menor entre esa versión y la variable u omisión. */
+  | "menor"
+  /** El máximo del catálogo, sin mirar versiones anteriores; también si lo que no vale es su variable. */
+  | "maximo";
+
 /** `O` es la omisión: la del valor, salvo en los que no tienen (`undefined`, o `null` = sin configurar). */
 export interface Parametro<T, O extends T | null | undefined = T> {
   readonly descripcion: string;
@@ -32,6 +45,9 @@ export interface Parametro<T, O extends T | null | undefined = T> {
   readonly soloEntorno?: boolean;
   /** La base solo puede apretarlo: rige el menor entre su fila y la variable de entorno (u omisión). */
   readonly soloAprieta?: boolean;
+  readonly anteUnDanado: AnteUnDanado;
+  /** Solo en los enteros. La base lo repite (migración 0057). */
+  readonly rango?: { readonly minimo: number; readonly maximo: number };
   /** Devuelve el valor si vale; si no, lanza con el motivo (sin repetir el valor). */
   validar(valor: unknown): T;
   /** El texto de la variable de entorno, como el valor que entiende `validar`. */
@@ -39,9 +55,10 @@ export interface Parametro<T, O extends T | null | undefined = T> {
 }
 
 const entero = (minimo: number, maximo: number) => ({
+  rango: Object.freeze({ minimo, maximo }),
   validar(valor: unknown): number {
     if (typeof valor === "number" && Number.isInteger(valor) && valor >= minimo && valor <= maximo) return valor;
-    throw new Error(`debe ser un entero entre ${minimo} y ${maximo}`);
+    throw new ErrorMostrable(`debe ser un entero entre ${minimo} y ${maximo}`);
   },
   // Solo cifras: `Number` aceptaría « 7», «0x7» o «1e1».
   desdeTexto: (texto: string): unknown => (/^\d+$/.test(texto) ? Number(texto) : texto),
@@ -58,7 +75,7 @@ function validarZona(valor: unknown): string {
       // Zona desconocida: cae al mismo error.
     }
   }
-  throw new Error("debe ser una zona horaria IANA, como «America/Bogota»");
+  throw new ErrorMostrable("debe ser una zona horaria IANA, como «America/Bogota»");
 }
 
 /** Se revisa con la lista del clasificador; se guardan los textos, sin el «otro» que agrega el sistema. */
@@ -69,12 +86,14 @@ function validarTemas(valor: unknown): readonly string[] {
 export const CATALOGO = Object.freeze({
   intervalo_lectura_min: {
     descripcion: "Cada cuántos minutos se leen las redes.",
+    anteUnDanado: "ultima_valida",
     omision: 5,
     variable: "VIGIA_INTERVALO_LECTURA_MIN",
     ...entero(1, MINUTOS_POR_HORA * HORAS_POR_DIA),
   } satisfies Parametro<number>,
   zona_horaria: {
     descripcion: "Zona horaria con la que se muestran y agrupan las fechas.",
+    anteUnDanado: "ultima_valida",
     omision: "America/Bogota",
     variable: "VIGIA_ZONA_HORARIA",
     validar: validarZona,
@@ -82,13 +101,15 @@ export const CATALOGO = Object.freeze({
   } satisfies Parametro<string>,
   retencion_texto_horas: {
     descripcion: "Cuántas horas se conserva el texto de terceros.",
+    anteUnDanado: "menor",
     omision: 72,
     variable: "VIGIA_RETENCION_TEXTO_HORAS",
     ...entero(1, DIAS_MAXIMOS_DE_RETENCION * HORAS_POR_DIA),
   } satisfies Parametro<number>,
-  // Los del gasto de X: la web puede escribir parámetros, así que sus rangos solo dejan apretar.
+  // Los del gasto de X: sus rangos solo dejan apretar.
   tope_x_ciclo_microusd: {
     descripcion: "Gasto máximo en X por ciclo de cobro, en microdólares.",
+    anteUnDanado: "ultima_valida",
     omision: TOPE_X_MICROUSD,
     variable: "VIGIA_TOPE_X_CICLO_MICROUSD",
     soloAprieta: true,
@@ -96,6 +117,7 @@ export const CATALOGO = Object.freeze({
   } satisfies Parametro<number>,
   tope_x_propio_microusd: {
     descripcion: "Parte del tope del ciclo que puede gastar lo propio; menor que ese tope, en microdólares.",
+    anteUnDanado: "ultima_valida",
     omision: TOPE_X_PROPIO_MICROUSD,
     variable: "VIGIA_TOPE_X_PROPIO_MICROUSD",
     soloAprieta: true,
@@ -103,6 +125,7 @@ export const CATALOGO = Object.freeze({
   } satisfies Parametro<number>,
   dudoso_x_dia_microusd: {
     descripcion: "Gasto dudoso en X que frena las lecturas del día (UTC), en microdólares.",
+    anteUnDanado: "ultima_valida",
     omision: DUDOSO_X_MICROUSD,
     variable: "VIGIA_DUDOSO_X_DIA_MICROUSD",
     soloAprieta: true,
@@ -110,24 +133,28 @@ export const CATALOGO = Object.freeze({
   } satisfies Parametro<number>,
   pausa_x_fallas: {
     descripcion: "Fallas seguidas que pausan la lectura de X.",
+    anteUnDanado: "ultima_valida",
     omision: 3,
     variable: "VIGIA_PAUSA_X_FALLAS",
     ...entero(1, 3),
   } satisfies Parametro<number>,
   pausa_x_inicial_min: {
     descripcion: "Minutos de la primera pausa de la lectura de X.",
+    anteUnDanado: "ultima_valida",
     omision: 30,
     variable: "VIGIA_PAUSA_X_INICIAL_MIN",
     ...entero(30, 6 * MINUTOS_POR_HORA),
   } satisfies Parametro<number>,
   pausa_x_maxima_min: {
     descripcion: "Minutos de la pausa más larga de la lectura de X.",
+    anteUnDanado: "ultima_valida",
     omision: 6 * MINUTOS_POR_HORA,
     variable: "VIGIA_PAUSA_X_MAXIMA_MIN",
     ...entero(6 * MINUTOS_POR_HORA, HORAS_POR_DIA * MINUTOS_POR_HORA),
   } satisfies Parametro<number>,
   ciclo_x_dia: {
     descripcion: "Día del mes en que empieza el ciclo de cobro de X. Sin él no se lee.",
+    anteUnDanado: "ultima_valida",
     omision: undefined,
     variable: "VIGIA_CICLO_X_DIA",
     soloEntorno: true,
@@ -135,33 +162,38 @@ export const CATALOGO = Object.freeze({
   } satisfies Parametro<number, undefined>,
   alerta_autores: {
     descripcion: "Cuántas cuentas distintas en contra, dentro de la ventana, encienden la alerta.",
+    anteUnDanado: "ultima_valida",
     omision: AUTORES_PARA_ALERTA,
     variable: "VIGIA_ALERTA_AUTORES",
     ...entero(AUTORES_MINIMOS, AUTORES_MAXIMOS),
   } satisfies Parametro<number>,
   alerta_ventana_min: {
     descripcion: "Minutos hacia atrás que se miran para la alerta.",
+    anteUnDanado: "ultima_valida",
     omision: MINUTOS_POR_HORA,
     variable: "VIGIA_ALERTA_VENTANA_MIN",
     ...entero(VENTANA_MINIMA_MIN, MINUTOS_POR_HORA * HORAS_POR_DIA),
   } satisfies Parametro<number>,
   retencion_clasificacion_dias: {
     descripcion: "Cuántos días se conserva la clasificación de cada mención.",
+    anteUnDanado: "maximo",
     omision: DIAS_DE_CLASIFICACION,
     variable: "VIGIA_RETENCION_CLASIFICACION_DIAS",
     ...entero(DIAS_MINIMOS_DE_CLASIFICACION, DIAS_MAXIMOS_DE_CLASIFICACION),
   } satisfies Parametro<number>,
   temas: {
     descripcion: "Temas del cliente. Sin ellos no se clasifica.",
+    anteUnDanado: "ultima_valida",
     omision: null,
     variable: "VIGIA_TEMAS",
     validar: validarTemas,
     // Son de cada cliente: un texto de la variable no pasa `validar` y el error se ve.
     desdeTexto: (texto: string): unknown => texto,
   } satisfies Parametro<readonly string[], null>,
-  // De los avisos: solo del entorno, porque con una fila escrita por la web se podrían callar.
+  // De los avisos: solo del entorno, porque con una fila de la base se podrían callar.
   aviso_cierre_pico_min: {
     descripcion: "Minutos sin alerta tras los que un pico se cierra, se sepa o no el nivel.",
+    anteUnDanado: "ultima_valida",
     omision: CIERRE_DE_PICO_MIN,
     variable: "VIGIA_AVISO_CIERRE_PICO_MIN",
     soloEntorno: true,
@@ -169,6 +201,7 @@ export const CATALOGO = Object.freeze({
   } satisfies Parametro<number>,
   aviso_calma_min: {
     descripcion: "Minutos sin alerta para que la calma cierre un pico.",
+    anteUnDanado: "ultima_valida",
     omision: AVISO_MINIMO_MIN,
     variable: "VIGIA_AVISO_CALMA_MIN",
     soloEntorno: true,

@@ -104,7 +104,7 @@ test("la respuesta va en «listo» y sigue en la recarga y en su fallo, pero no 
 
 test("las piezas nuevas tienen exactamente sus claves", () => {
   const claves: readonly true[] = [
-    true satisfies Igual<keyof DatosAhora, "mensaje" | "horas" | "lectura" | "pendientes">,
+    true satisfies Igual<keyof DatosAhora, "mensaje" | "horas" | "lectura" | "pendientes" | "ajuste">,
     true satisfies Igual<keyof TramoHora, "id" | "etiqueta" | "menciones" | "enContra" | "sinAnalizar" | "nivel">,
     true satisfies Igual<keyof Momento, "iso" | "etiqueta">,
     true satisfies Igual<keyof PendientesAhora, "sinAnalizar" | "porRevisar" | "vencidas">,
@@ -116,7 +116,7 @@ test("las piezas nuevas tienen exactamente sus claves", () => {
     true satisfies Igual<keyof Lectura<"en_pausa">, "tipo" | "motivo" | "ultima" | "hasta">,
     true satisfies Igual<keyof Lectura<"primera_lectura">, "tipo">,
     true satisfies Igual<keyof Lectura<"sin_conectar">, "tipo" | "ultima">,
-    true satisfies Igual<keyof Estado<"sin_datos">, "tipo" | "lectura">,
+    true satisfies Igual<keyof Estado<"sin_datos">, "tipo" | "lectura" | "ajuste">,
     true satisfies Igual<keyof Estado<"listo">, "tipo" | "datos" | "respuesta">,
     true satisfies Igual<keyof Estado<"cargando">, "tipo" | "datos" | "respuesta">,
     true satisfies Igual<keyof FalloDeCarga<true>, "tipo" | "operacion" | "sinConexion" | "datos" | "respuesta">,

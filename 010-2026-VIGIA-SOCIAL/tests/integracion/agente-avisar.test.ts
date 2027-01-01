@@ -2,13 +2,15 @@
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { crearTareaAvisar } from "@/agente/avisar";
+import { purgarCola } from "@/avisos/pico";
 import { tomarFilaDelCliente } from "@/comandos/x/candados";
 import { crearRegistro } from "@/registro/log";
 import { AGUA } from "../unit/ahora/apoyo";
 import { AHORA, dejarListo, hace, ponerFuente, ponerJson, sembrarMencion } from "./apoyo/ahora";
 import { conectar } from "./apoyo/conexiones";
-import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes } from "./apoyo/gasto";
+import { CLIENTE_A, CLIENTE_B, comoAgente, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { ponerDanado } from "./apoyo/parametros";
 
 let arranque: PrismaClient;
 let agente: PrismaClient;
@@ -29,11 +31,18 @@ afterAll(async () => {
 
 const ENTORNO = { VIGIA_ALERTA_AUTORES: "2", VIGIA_CICLO_X_DIA: "1" };
 
-function montar(entorno: Record<string, string> = {}) {
+/** Con `sinDecidir`, la transacción que decide falla; la revisión de los ajustes y la purga corren. */
+function montar(entorno: Record<string, string> = {}, sinDecidir = false) {
   const lineas: Array<Record<string, unknown>> = [];
   const tarea = crearTareaAvisar({
     clientes: async () => [CLIENTE_A, CLIENTE_B],
-    enCliente: (cliente) => comoAgente(agente, cliente),
+    enCliente: (cliente) => {
+      const enBase = comoAgente(agente, cliente);
+      return (trabajo) =>
+        sinDecidir && trabajo !== purgarCola && trabajo.name !== "revisarAjustes"
+          ? Promise.reject(new Error("decidir no puede"))
+          : enBase(trabajo);
+    },
     reloj: { ahora: () => AHORA, esperar: async () => {} },
     registro: crearRegistro({ nivel: "info", escribir: (l) => lineas.push(JSON.parse(l)) }),
     entorno: { ...ENTORNO, ...entorno },
@@ -105,17 +114,17 @@ describe("el ciclo «avisar»", () => {
     expect(await cola()).toEqual(UNO);
   });
 
-  test("el parámetro dañado de un cliente no frena al otro, y se anota una vez por hora sin el valor", async () => {
+  test("un parámetro dañado no calla la alerta, y se anota una vez por hora sin el valor", async () => {
     await alertar(CLIENTE_A);
     await alertar(CLIENTE_B);
-    await ponerJson(arranque, CLIENTE_A, "intervalo_lectura_min", "texto-danado");
+    await ponerDanado(arranque, CLIENTE_A, "intervalo_lectura_min", "texto-danado", USUARIO);
     const m = montar();
     await m.vuelta();
     await m.vuelta();
     expect(await cola(CLIENTE_B)).toEqual(UNO);
-    expect(await cola()).toEqual({ avisos: 0, abiertos: 0 });
-    expect(m.lineas.filter((l) => l.cliente === CLIENTE_A)).toEqual([
-      expect.objectContaining({ msg: "falló un cliente al avisar", motivo: expect.stringMatching(/^error no previsto \(/) }),
+    expect(await cola()).toEqual(UNO);
+    expect(m.lineas.filter((l) => l.msg === "un ajuste guardado no se puede leer")).toEqual([
+      expect.objectContaining({ cliente: CLIENTE_A, clave: "intervalo_lectura_min", version: 1, rige: "omision" }),
     ]);
     expect(JSON.stringify(m.lineas)).not.toContain("texto-danado");
   });
@@ -141,8 +150,9 @@ describe("el ciclo «avisar»", () => {
     await arranque.$executeRawUnsafe(
       `INSERT INTO aviso_cola (cliente_id, tipo, en) VALUES ('${CLIENTE_A}', 'corte', now() - interval '31 days')`,
     );
-    await ponerJson(arranque, CLIENTE_A, "intervalo_lectura_min", "texto-danado");
-    await montar().vuelta();
+    const m = montar({}, true);
+    await m.vuelta();
+    expect(m.lineas).toContainEqual(expect.objectContaining({ msg: "falló un cliente al avisar", cliente: CLIENTE_A }));
     expect(await cola()).toEqual({ avisos: 0, abiertos: 0 });
   });
 });

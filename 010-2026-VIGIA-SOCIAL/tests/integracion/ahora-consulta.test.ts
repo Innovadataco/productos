@@ -895,13 +895,13 @@ describe("los parámetros de la alerta", () => {
 
   test.each([
     ["alerta_autores", 1_000], ["alerta_ventana_min", 15], ["retencion_clasificacion_dias", 7], ["temas", ["las vías"]],
-    ["retencion_texto_horas", 1],
+    ["retencion_texto_horas", 1], ["intervalo_lectura_min", 10],
   ])("la web no puede escribir «%s»", async (clave, valor) => {
-    await expect(comoWeb(alta(clave, valor), CLIENTE_B)).rejects.toThrow(/row-level security|42501/);
+    await expect(comoWeb(alta(clave, valor), CLIENTE_B)).rejects.toThrow(/permission denied|42501/);
   });
 
-  test("los demás, sí, y el agente los lee", async () => {
-    await comoWeb(alta("intervalo_lectura_min", 10), CLIENTE_B);
+  test("lo que guarda el operador, el agente lo lee", async () => {
+    await ponerJson(arranque, CLIENTE_B, "intervalo_lectura_min", 10);
     const filas = await conClienteDeAgente(CLIENTE_B, (tx) => tx.$queryRaw<unknown[]>`SELECT clave FROM parametro ORDER BY clave`, agente);
     expect(filas).toEqual([{ clave: "intervalo_lectura_min" }]);
   });

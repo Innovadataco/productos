@@ -117,17 +117,13 @@ describe("la web", () => {
   });
 });
 
-describe("el día de cobro está cerrado para la web", () => {
+describe("la web no escribe parámetros", () => {
   const alta = (clave: string) =>
     `INSERT INTO parametro (cliente_id, clave, valor, version, autor_id, motivo)
      VALUES ('${CLIENTE_A}', '${clave}', to_jsonb(7), 1, '${USUARIO}', 'prueba')`;
 
-  test("la web no puede escribir «ciclo_x_dia»", async () => {
-    expect((await prueba("vs010_app", alta("ciclo_x_dia"))).error).toMatch(/row-level security/);
-  });
-
-  test("y sí otro parámetro, con la misma sentencia", async () => {
-    expect(await prueba("vs010_app", alta("tope_x_ciclo_microusd"))).toEqual({ filas: 1, error: "" });
+  test.each(["ciclo_x_dia", "tope_x_ciclo_microusd"])("no puede escribir «%s»", async (clave) => {
+    expect((await prueba("vs010_app", alta(clave))).error).toMatch(/permission denied/);
   });
 
   test("tampoco puede cambiar ni borrar una fila que ya esté", async () => {

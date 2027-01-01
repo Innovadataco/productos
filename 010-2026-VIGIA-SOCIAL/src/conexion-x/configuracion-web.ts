@@ -22,7 +22,7 @@ export function appDeLaWeb(entorno: Entorno, origen: string): AppX | null {
 
 export function diaDeCicloDeLaWeb(entorno: Entorno): number | undefined {
   try {
-    return resolverParametro("ciclo_x_dia", null, entorno).valor;
+    return resolverParametro("ciclo_x_dia", [], entorno).valor;
   } catch {
     return undefined;
   }

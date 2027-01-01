@@ -1,5 +1,5 @@
 /** Todos los textos fijos de la pantalla «Ahora». Usted, español de Colombia. */
-import type { MotivoPausa, MotivoSinAnalizar, NivelAhora } from "../contrato/ahora";
+import type { AjusteIlegible, MotivoPausa, MotivoSinAnalizar, NivelAhora } from "../contrato/ahora";
 
 export const TITULO = "Vigía Social";
 
@@ -46,6 +46,12 @@ export const MOTIVO_PAUSA: Readonly<Record<MotivoPausa, string>> = {
   x_sin_creditos: "Se acabaron los créditos de X",
   tope_de_gasto: "Llegué al tope de gasto en X",
   falta_configurar: "Falta completar la configuración de X",
+};
+/** No dicen cuál ajuste. */
+export const AJUSTE_ILEGIBLE: Readonly<Record<AjusteIlegible, string>> = {
+  con_valor_habitual:
+    "Un ajuste de su cuenta no se puede leer. Vigía sigue funcionando con el valor habitual. Avise a IDC.",
+  sin_analisis: "Un ajuste de su cuenta no se puede leer y Vigía no está analizando sus menciones. Avise a IDC.",
 };
 /** En cola es lo normal: no hay causa que contar. */
 export const MOTIVO_SIN_ANALIZAR: Readonly<Record<MotivoSinAnalizar, string | null>> = {

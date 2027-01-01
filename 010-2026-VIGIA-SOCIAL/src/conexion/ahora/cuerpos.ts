@@ -1,10 +1,10 @@
 /** Lo que responden las rutas de «Ahora». Solo tipos: los usan el servidor y el navegador. */
-import type { DatosAhora, LecturaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
+import type { AjusteIlegible, DatosAhora, LecturaAhora, RespuestaAhora } from "../../pantallas/contrato/ahora";
 
 /** Igual a lo que entrega `leerAhora` (contrato 6a-6b, §3). */
 export type CargaAhora =
   | { readonly tipo: "datos"; readonly datos: DatosAhora }
-  | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora };
+  | { readonly tipo: "sin_datos"; readonly lectura: LecturaAhora; readonly ajuste?: AjusteIlegible };
 
 /** Igual a lo que entrega `responderSugerida`. */
 export type RespuestaSugerida =

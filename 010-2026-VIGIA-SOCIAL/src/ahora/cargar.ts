@@ -76,17 +76,15 @@ async function leerBase(tx: Transaccion, o: OpcionesAhora): Promise<Base> {
   const retencionTextoHoras = (await leerParametro(tx, "retencion_texto_horas", entorno)).valor;
   const temas = (await leerParametro(tx, "temas", entorno)).valor;
   const porPagina = fuentes.find((f) => f.fuente === "propias")?.porPagina ?? null;
-  const gasto = await leerGastoParaPantalla(tx, {
-    ahora,
-    entorno,
-    ...datosDePantalla({
-      ajustes: { ...AJUSTES_DE_LECTURA, retencionTextoHoras },
-      cuenta: cuenta ? { id: cuenta.xId, esDuenoDeLaApp: cuenta.esDuena } : undefined,
-      propias: { recorrido: porPagina === null ? null : { porPagina } },
-    }),
+  const datos = datosDePantalla({
+    ajustes: { ...AJUSTES_DE_LECTURA, retencionTextoHoras },
+    cuenta: cuenta ? { id: cuenta.xId, esDuenoDeLaApp: cuenta.esDuena } : undefined,
+    propias: { recorrido: porPagina === null ? null : { porPagina } },
   });
+  const gasto = await leerGastoParaPantalla(tx, { ahora, entorno, ...datos });
   const lectura = lecturaDe({
     ahora, zona, ventanaMin, gasto,
+    topeSinRemedio: gasto.topeMicroUsd < datos.lecturaMinimaMicroUsd,
     conectada: cuenta !== null,
     ultimaEn: menciones?.marcaEn ?? null,
     intervaloMin: (await leerParametro(tx, "intervalo_lectura_min", entorno)).valor,

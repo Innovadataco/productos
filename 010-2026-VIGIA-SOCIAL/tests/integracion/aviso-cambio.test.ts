@@ -57,7 +57,7 @@ async function vuelta(sostener?: Sostener): Promise<void> {
     clientes: async () => [CLIENTE_A],
     enCliente: (cliente) => (trabajo) => conClienteDeAgente(cliente, async (tx) => {
       const hecho = await trabajo(tx);
-      if ((trabajo as unknown) !== purgarCola) await sostener?.();
+      if ((trabajo as unknown) !== purgarCola && trabajo.name !== "revisarAjustes") await sostener?.();
       return hecho;
     }, agente),
     reloj: { ahora: () => AHORA, esperar: async () => {} },

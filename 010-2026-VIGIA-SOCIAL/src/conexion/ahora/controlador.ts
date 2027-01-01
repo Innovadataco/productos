@@ -68,7 +68,7 @@ const VENCIMIENTOS_MS = [CALMA_SIN_NOTICIAS_MS, ALERTA_SIN_NOTICIAS_MS, DATOS_SI
 const listo = (carga: CargaAhora, respuesta?: RespuestaAhora): EstadoAhora =>
   carga.tipo === "datos"
     ? { tipo: "listo", datos: carga.datos, ...(respuesta && { respuesta }) }
-    : { tipo: "sin_datos", lectura: carga.lectura };
+    : { tipo: "sin_datos", lectura: carga.lectura, ...(carga.ajuste && { ajuste: carga.ajuste }) };
 
 /** `null`: el servidor no pudo leer al abrir la página. */
 export const estadoInicial = (carga: CargaAhora | null): EstadoAhora =>

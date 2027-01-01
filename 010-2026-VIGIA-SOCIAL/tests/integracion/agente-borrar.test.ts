@@ -9,6 +9,7 @@ import {
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, ponerParametro, sembrarClientes, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { ponerDanado } from "./apoyo/parametros";
 
 /** De 2020: la base solo deja borrar lo que venció por su propio reloj. */
 const AHORA = new Date("2020-01-04T12:00:00Z");
@@ -127,13 +128,13 @@ test("con más de un lote sin publicación lo corta todo en la misma vuelta, aun
 });
 
 describe("ningún fallo detiene el borrado", () => {
-  test("con un parámetro dañado usa la omisión, borra y lo dice", async () => {
+  test("con la zona dañada usa la de omisión y borra", async () => {
     await publicar(CLIENTE_A, "1");
-    await ponerParametro(arranque, CLIENTE_A, "zona_horaria", 7);
+    await ponerDanado(arranque, CLIENTE_A, "zona_horaria", 7, USUARIO);
     const { correr, lineas } = montar();
     await correr();
     expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([["sin vínculo", "vencida"]]);
-    expect(lineas).toContainEqual(["error", "falló un paso del borrado", expect.objectContaining({ cliente: CLIENTE_A, paso: "parametros" })]);
+    expect(lineas.filter(([nivel]) => nivel === "error")).toEqual([]);
   });
 
   /** Clasificada hace unos 125 días y ya sin publicación: con 90 pasa a totales y con 365 se queda. */
@@ -141,18 +142,28 @@ describe("ningún fallo detiene el borrado", () => {
     ...CLASIFICADA, ...SIN_VINCULO, creada_en: "2019-09-01T12:00:00Z", cerrada_en: "2019-09-01T12:00:00Z",
   });
 
-  test("sin saber cuántos días se conserva no pasa nada a totales: ese borrado no tiene vuelta atrás", async () => {
+  /** Clasificada hace unos 490 días: pasa del máximo del catálogo. */
+  const pasadaDelMaximo = () => sembrarAnalisis(arranque, CLIENTE_A, {
+    ...CLASIFICADA, ...SIN_VINCULO, creada_en: "2018-09-01T12:00:00Z", cerrada_en: "2018-09-01T12:00:00Z",
+  });
+
+  test("con la retención dañada se conserva el detalle hasta el máximo del catálogo, aunque se pidiera menos", async () => {
     await antigua();
-    await ponerParametro(arranque, CLIENTE_A, "retencion_clasificacion_dias", -1);
-    const { correr, lineas } = montar({ entorno: { VIGIA_RETENCION_CLASIFICACION_DIAS: "365" } });
-    await correr();
+    await ponerDanado(arranque, CLIENTE_A, "retencion_clasificacion_dias", -1, USUARIO);
+    await montar({ entorno: { VIGIA_RETENCION_CLASIFICACION_DIAS: "30" } }).correr();
     expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([["sin vínculo", "clasificada"]]);
-    expect(lineas).toContainEqual(["warn", "no se pasa a totales: no se supo cuántos días se conserva", expect.objectContaining({ cliente: CLIENTE_A })]);
+  });
+
+  test("con la retención dañada, pasado el máximo pasa a totales", async () => {
+    await pasadaDelMaximo();
+    await ponerDanado(arranque, CLIENTE_A, "retencion_clasificacion_dias", -1, USUARIO);
+    await montar().correr();
+    expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([]);
   });
 
   test("con la zona dañada se respetan igual los días de retención", async () => {
     await antigua();
-    await ponerParametro(arranque, CLIENTE_A, "zona_horaria", 7);
+    await ponerDanado(arranque, CLIENTE_A, "zona_horaria", 7, USUARIO);
     await montar({ entorno: { VIGIA_RETENCION_CLASIFICACION_DIAS: "365" } }).correr();
     expect(await estadosDeAnalisis(arranque, CLIENTE_A)).toEqual([["sin vínculo", "clasificada"]]);
   });

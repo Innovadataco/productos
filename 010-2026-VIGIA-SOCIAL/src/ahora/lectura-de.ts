@@ -19,6 +19,8 @@ export interface DatosDeLecturaAhora {
   readonly intervaloMin: number;
   readonly ventanaMin: number;
   readonly gasto: Pick<GastoParaPantalla, "detenido" | "ciclo" | "pausa" | "frenoPuesto" | "modo">;
+  /** El tope no alcanza ni para la lectura más pequeña: el ciclo siguiente no lo arregla. */
+  readonly topeSinRemedio?: boolean;
 }
 
 /** Si coinciden varios, manda el que va antes (plan, C8). */
@@ -59,9 +61,10 @@ function porFallaDeX({ pausa, modo }: DatosDeLecturaAhora["gasto"], ahora: Date)
 
 function pausaDe(d: DatosDeLecturaAhora): Pausa | null {
   const { detenido, ciclo, frenoPuesto } = d.gasto;
+  const finDelTope = d.topeSinRemedio ? null : (ciclo?.fin ?? null);
   const candidatas = [
     porFallaDeX(d.gasto, d.ahora),
-    detenido && { motivo: DE_LO_DETENIDO[detenido], hasta: detenido === "tope" ? (ciclo?.fin ?? null) : null },
+    detenido && { motivo: DE_LO_DETENIDO[detenido], hasta: detenido === "tope" ? finDelTope : null },
     frenoPuesto ? { motivo: "tope_de_gasto" as const, hasta: new Date(finDelDiaUtc(d.ahora)) } : null,
   ].filter((p) => p !== null);
   return candidatas.toSorted((a, b) => ORDEN.indexOf(a.motivo) - ORDEN.indexOf(b.motivo))[0] ?? null;
