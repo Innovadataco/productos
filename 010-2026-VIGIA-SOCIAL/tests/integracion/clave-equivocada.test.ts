@@ -33,6 +33,9 @@ import { conectar } from "./apoyo/conexiones";
 import { CLIENTES, sembrarConexion } from "./apoyo/conexion-x";
 import { comoAgente, USUARIO } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { exigirCiParaEncenderElAgente } from "./apoyo/solo-en-ci";
+
+exigirCiParaEncenderElAgente();
 
 const [A, B] = CLIENTES;
 /** El de «avisar»: sin llave ni conexión, para no estorbar a lo que se mira de A y B. */

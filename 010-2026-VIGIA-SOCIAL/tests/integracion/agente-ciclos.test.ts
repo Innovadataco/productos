@@ -13,6 +13,9 @@ import { sembrarPublicacion } from "./apoyo/analisis";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, CLIENTE_B, comoAgente, registrarPrevio, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { exigirCiParaEncenderElAgente } from "./apoyo/solo-en-ci";
+
+exigirCiParaEncenderElAgente();
 
 const BUENA = '{"postura":"en_contra","tema":"el puente","gravedad":"media","ordenesEscondidas":false}';
 const ENTORNO = {

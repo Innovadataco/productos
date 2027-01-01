@@ -20,6 +20,9 @@ import { sembrarComprobacion } from "./apoyo/clave";
 import { conectar } from "./apoyo/conexiones";
 import { CLIENTE_A, comoAgente, ponerParametro, registrarPrevio, sembrarClientes } from "./apoyo/gasto";
 import { vaciarBase } from "./apoyo/limpieza";
+import { exigirCiParaEncenderElAgente } from "./apoyo/solo-en-ci";
+
+exigirCiParaEncenderElAgente();
 
 const BUENA = '{"postura":"en_contra","tema":"el puente","gravedad":"media","ordenesEscondidas":false}';
 const ENTORNO = {

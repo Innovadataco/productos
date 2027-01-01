@@ -247,7 +247,7 @@ Si un comando de cuenta o de alta responde «Hay otra operación en curso sobre 
   | Con una que abre | Sigue normal | Dice que ya está |
   | Con una que no abre | Se niega, sin escribir | Se niega, sin escribir |
 
-  `clave:comprobar` mira la versión activa o la de `--version`, e imprime versión, `resultado`, cuántas llaves abren y, si las hay, `clientesQueNoAbren`. Sale con código 0 cuando la crea o ya está (`ya_comprobada`); con `sin_llaves`, `llaves_que_no_abren` y `comprobacion_no_abre`, con error. El alta y el comando toman un candado propio antes de mirar: de dos a la vez con claves distintas pasa una.
+  `clave:comprobar` mira la versión activa o la de `--version`, e imprime versión, `resultado`, cuántas llaves abren y, si las hay, `clientesQueNoAbren`. Sale con código 0 cuando la crea o ya está (`ya_comprobada`); con `sin_llaves`, `llaves_que_no_abren` y `comprobacion_no_abre`, con error. **Con `ya_comprobada` también prueba las llaves vivas de esa versión, pero sale con código 0 aunque alguna no abra:** hay que mirar `clientesQueNoAbren`. Solo mira una versión por corrida, así que no sirve como revisión completa de las llaves. El alta y el comando toman un candado propio antes de mirar: de dos a la vez con claves distintas pasa una.
 - **Orden de despliegue:** detener el agente; actualizar primero la copia desde la que se corren los comandos; migrar (y aplicar privilegios); correr `clave:comprobar` donde ya haya llaves; y después subir web y agente y arrancar. **Una vez migrada la base no se corre ningún comando desde la copia anterior:** un alta vieja no comprueba la clave. Sin comprobación el agente no lee, no clasifica, no toca conexiones y no manda avisos.
 - La baja deja `sobre` en `NULL` en todas las versiones. **No es efectiva del todo hasta que caduquen el WAL y los respaldos**, que conservan la llave envuelta, **ni hasta que `VACUUM` recoja las tuplas muertas**, que siguen en los archivos de la tabla. Ni la llave destruida revive ni la baja se revierte (disparadores).
 
@@ -644,6 +644,7 @@ Con la 0056 el orden es el de «Llaves por cliente»: primero la copia de los co
   - `tests/unit/db/camino-unico.candado.test.ts`: el camino único de la sección anterior.
 - **Compuerta del apagado:** `tests/integracion/agente-conexion.test.ts`, «COMPUERTA · apagar con una renovación en vuelo guarda el permiso nuevo antes de terminar».
 - **Prueba del proceso real:** `tests/integracion/arranque.test.ts` lanza el agente con su base y exige el apagado limpio con SIGTERM (código 0); `tests/unit/agente/proceso.test.ts` exige que sin poder arrancar salga con código 1.
+- **Las pruebas de integración que encienden el agente solo corren en el CI** o con `VIGIA_PRUEBAS_CON_AGENTE=si`: fuera fallan al cargar (`tests/unit/infra/agente-solo-en-ci.candado.test.ts`).
 
 ## Pendientes conocidos (PR 1c y PR 3)
 - **Selector de clientes:** requisito antes del segundo cliente. Hoy, con cero o varios, no se puede elegir desde la web.
