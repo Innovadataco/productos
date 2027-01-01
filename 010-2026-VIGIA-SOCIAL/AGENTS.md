@@ -7,7 +7,7 @@ El producto (contexto, plan, boceto, inventario de funciones y estado) vive en l
 ## Stack
 Next.js 16 y TypeScript estricto, con las versiones exactas y el lockfile de [008] (se copia, no se importa). PostgreSQL 16 con Prisma 5.22.0; la API de Claude llega en la fase C. Un mismo código con dos entradas:
 - `web`: Next.js en `src/app/`. Ruta pública `GET /api/salud` → `{estado, version}`, sin caché.
-- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer, clasificar, conexiones y avisar (ver «Los ciclos del agente»).
+- `agente`: `src/agente/principal.ts`. Arranca, deja registro JSON por línea y con SIGTERM o SIGINT se apaga limpio, con código 0. Corre los ciclos de borrar, leer, clasificar, conexiones, avisar, enviar y confirmar (ver «Los ciclos del agente»).
 
 Configuración por entorno con valor por omisión documentado en `src/config/entorno.ts` (ADR_004) y ejemplo en `.env.example`: `VIGIA_PUERTO` (5011), `VIGIA_NIVEL_LOG` (`info`), `APP_VERSION` (`local`), la duración de la sesión (`VIGIA_SESION_VIDA_MIN` y `VIGIA_SESION_INACTIVIDAD_MIN`, ver «Sesión»), `VIGIA_RP_ID` y `VIGIA_ORIGEN`, que no tienen omisión (ver «Llaves de acceso»), las llaves de la app de X (`VIGIA_X_ID_CLIENTE` y `VIGIA_X_SECRETO_CLIENTE`, sin omisión; ver «Conexión con X»), y para conectar, en la web también, la clave maestra y `VIGIA_CICLO_X_DIA`. Contenedores con nombre `vs-010-*`.
 
@@ -365,6 +365,8 @@ Los monta `correrAgente` (`src/agente/arrancar.ts`), donde X, el modelo, el relo
 | Clasificar | Mira cada 5 s | Clasifica la cola | Conexión con X, `VIGIA_IA_URL` (aunque sea con el valor de omisión) y la clave maestra |
 | Conexiones | Mira cada 5 s, cuatro clientes a la vez, sin esperar a los que siguen en curso; cada ronda deja de tomar trabajo a los 60 s | Aparta lo vencido, pregunta qué cuenta entró y retira permisos (`atenderConexiones`) | La clave maestra. Sin las llaves de la app o sin un día de ciclo válido corre igual, pero una conexión recién hecha se descarta y pasa a retiro; sin las llaves, los retiros esperan |
 | Avisar | 1 minuto, dos clientes a la vez | Revisa los ajustes guardados; decide el nivel como «Ahora», lo anota y encola; purga lo de más de 30 días (ver «Avisos: decidir y encolar») | Solo la base, y que valgan todas las variables que usa «Ahora» (menos `VIGIA_TEMAS`) y las dos de avisos. Con una mala queda apagado y lo dice cada hora con su nombre |
+| Enviar | 5 s, cuatro clientes a la vez y cinco mensajes por cliente y pasada | Envía las alertas y los cortes de la cola (ver «Avisos: enviar») | `VIGIA_AVISO_CANAL`, los cinco topes y la clave maestra |
+| Confirmar | 5 s, dos clientes a la vez | Evalúa los códigos escritos, emite y envía los pedidos y manda el último mensaje al número anterior | Lo de «Enviar», sin los topes, y `VIGIA_LLAVE_AVISO_NUMERO` |
 
 - **La conexión con X** (`src/agente/conexion.ts`) arma la pieza del permiso en cada lectura, con la llave que el lector acaba de leer, y no la guarda. Ningún cliente se lee sin una autorización vigente.
 - **Un cliente colgado no frena a los demás:** vencido el plazo suelta su cupo y sigue marcado en curso, así que nunca se le lee dos veces a la vez. Al apagarse se espera lo que esté en curso, dentro de los 25 s. Si no se pudo preparar la lectura, o el turno estaba ocupado o se perdió, se reintenta al minuto; sin permiso, en el siguiente intervalo.
@@ -521,13 +523,15 @@ Repetirla no reenvía lo que X ya confirmó; lo no confirmado se vuelve a intent
 
 
 ## Avisos: a quién
-Migraciones 0054 y 0058. Guarda el número de cada persona por cliente y confirma que es suyo. **Todavía no envía nada:** la cola, el ciclo del agente, WhatsApp y la pantalla son otros PR.
+Migraciones 0054, 0058 y 0060. Guarda el número de cada persona por cliente y confirma que es suyo. WhatsApp y la pantalla son otros PR.
+
+**Todavía no se guarda ningún número real, tampoco con `aviso:cargar`,** hasta la autorización escrita de la Dirección.
 
 - **El número** solo existe cifrado con la llave del cliente. La web lo escribe y no lo vuelve a leer: ve los dos últimos dígitos. Hoy solo celulares de Colombia (`src/avisos/numero.ts`). Las pruebas usan el prefijo `+999`, que no es de ningún país.
 - **Tablas:** `aviso_aceptacion` (texto, versión y hora que pone la base), `aviso_solicitud` y `aviso_intento` (número sin confirmar y código), `aviso_destino` (solo lo confirmado), `aviso_despedida` (número anterior), `aviso_tope` (huellas para los topes, sin cliente ni persona) y `aviso_candado` (la fila que se toma para contarlos). El agente no tiene ninguna: entra por funciones, sobre su cliente activo.
-- **Intentos:** a lo más 5 sin revisar por persona y cliente (el alta se rechaza) y 200 evaluados por pasada. Lo saltado no cuenta para los 200.
-- **Sin clave:** si la maestra no está comprobada o la llave del cliente está dañada, las solicitudes siguen `pedida`, sin gastar intento ni dejar señuelo, y pedir destinos falla (nunca responde vacío). Pedir despedidas marca las que habría entregado, lo registra y devuelve vacío: si lanzara, se perderían las marcas.
-- **Quien conecte `emitirCodigos`, `destinosDe` y `despedidasDe`** (hoy no las llama ningún ciclo) pide el llavero al vigilante en cada uso, sin guardarlo, y limita el aviso de llave no disponible a una vez por hora.
+- **Intentos:** a lo más 5 sin revisar por persona y cliente (el alta se rechaza) y 200 evaluados por pasada. Lo saltado no cuenta para los 200. Dos altas a la vez de la misma persona se ponen en fila: la base toma su fila de `usuario` antes de cada una.
+- **Sin clave:** si la maestra no está comprobada o la llave del cliente está dañada, las solicitudes siguen `pedida`, sin gastar intento ni dejar señuelo, y pedir destinos falla (nunca responde vacío). Pedir despedidas marca las que habría entregado, lo registra y responde `sinLlave`, sin ninguna: si lanzara, se perderían las marcas.
+- **Quien llame a `emitirCodigos`, `destinosDe` y `despedidasDe`** pide el llavero al vigilante en cada uso, sin guardarlo, y limita el aviso de llave no disponible a una vez por hora. Las dos que usa el ciclo «confirmar» lo cumplen; a `destinosDe` no la llama ningún ciclo.
 - **Transacciones:** `emitirCodigos` abre las suyas (atender, las llaves y cada código, cada una en la suya). La purga va en la suya.
 - **Candado de los topes:** es la fila de `aviso_candado`, que ningún rol de servicio lee ni toma. `emitir` y `evaluar` la toman de primero y **por ella sí se espera** (3 s como mucho); exigen `READ COMMITTED` y, si la fila falta, son un error: nunca se sigue sin candado.
 - **Sin esperas:** después del candado, `emitir` y `evaluar` piden todas las filas que van a tocar (persona, cliente, solicitud y, al evaluar, intento, destino y despedidas de ese número) sin esperar (`SKIP LOCKED`). Si otro tiene una, se salta sin marcar nada y sale en la siguiente; saltado un intento, los demás de esa persona esperan a la pasada siguiente.
@@ -536,8 +540,8 @@ Migraciones 0054 y 0058. Guarda el número de cada persona por cliente y confirm
 - **Aceptación:** cada solicitud lleva la suya; no se cambia. Apagar la conserva. **Solo la borra la baja** de la persona o del cliente.
 - **Apagar** vale en todos sus clientes y responde siempre igual. Exige un cliente activo en el que la persona pueda estar.
 - **Auditoría del cliente:** `AVISOS_APAGADOS` en el cliente desde el que se apagó (tenga o no avisos) y `AVISO_CONFIRMADO` en el de la solicitud, sea encender, cambiar o repetir; actor la persona y sin detalle. En los demás clientes, nada. `AVISO_HORARIO_CAMBIADO` en cada cambio de horario, igual de escueta, escrita por un disparador: la web no la puede omitir, ni escribirla sin un cambio. Encender y cambiar se distinguen solo en `auditoria_cuenta`, que ve IDC.
-- **Horario:** al menos 4 horas (en la base y en `ponerHorario`) y sin cruzar la medianoche; las franjas más cortas que había pasaron a «a cualquier hora». Aquí solo se guarda y se entrega. La regla que aplicará la cola: a la hora de inicio se manda lo que siga vigente, alerta o corte, con la hora en que empezó; lo que ya pasó no se manda.
-- **Último mensaje al número anterior:** al cambiarlo o apagar, el número viejo confirmado queda en `aviso_despedida`, 24 h como máximo. No sirve para alertas y la web no la ve. Sale uno por número; `vs010_aviso_despedida_cerrar` lo borra en todos los clientes. La baja lo borra sin mensaje. La que no abre (por su sobre o por la llave entera) queda marcada en `no_abre_en` y deja de ir primero: sale la siguiente del mismo número, y las marcadas solo si no queda otra.
+- **Horario:** al menos 4 horas (en la base y en `ponerHorario`) y sin cruzar la medianoche; las franjas más cortas que había pasaron a «a cualquier hora». Aquí solo se guarda y se entrega. La hora final queda fuera. A la hora de inicio se manda lo que siga vigente, alerta o corte, con la hora en que empezó; lo que ya pasó no se manda.
+- **Último mensaje al número anterior:** al cambiarlo o apagar, el número viejo confirmado queda en `aviso_despedida`, 24 h como máximo. No sirve para alertas y la web no la ve. Sale uno por número, y al enviarse se borra en todos los clientes. Si falla se reintenta, con las reglas de «Avisos: enviar»; si la falla es definitiva, sale la siguiente de ese número. La baja lo borra sin mensaje. La que no abre (por su sobre o por la llave entera) queda marcada en `no_abre_en` y deja de ir primero: sale la siguiente del mismo número, y las marcadas solo si no queda otra.
 - **Cargar un número:** `npm run aviso:cargar -- --cliente <id> --correo <c> --operador <c>`. El número se pregunta aparte, sin eco (o llega por la entrada estándar); necesita `VIGIA_URL_MIGRADOR` y la clave maestra. Queda por aceptar **30 días**; después la purga lo borra, con sus intentos. Pedir otro código no alarga ese plazo: el número conserva su fecha (`numero_desde`) y, pasados 30 días sin confirmarse, hay que escribirlo otra vez; la última solicitud se borra a más tardar dos días después.
 - **Variable:** `VIGIA_LLAVE_AVISO_NUMERO`, solo en el agente, sin omisión.
 
@@ -549,9 +553,9 @@ Migraciones 0054 y 0058. Guarda el número de cada persona por cliente y confirm
 | `aviso_solicitud` | `INSERT` (`id`, `cliente_id`, `usuario_id`, `aceptacion_id`, `numero_sobre`, `llave_version`) y `SELECT` (`id`, `cliente_id`, `usuario_id`, `aceptacion_id`, `estado`, `ultimos`, `restantes`, `pedida_en`, `vence_en`) |
 | `aviso_intento` | `INSERT` (`id`, `cliente_id`, `usuario_id`, `solicitud_id`, `codigo_huella`) y `SELECT` (`id`, `cliente_id`, `usuario_id`, `solicitud_id`, `evaluado_en`) |
 | `aviso_destino` | `SELECT` (`cliente_id`, `usuario_id`, `ultimos`, `confirmado_en`, `horario_desde`, `horario_hasta`) y `UPDATE` del horario |
-| `aviso_despedida`, `aviso_tope`, `aviso_candado` | Nada |
+| `aviso_despedida`, `aviso_tope`, `aviso_candado`, `aviso_encendido`, `aviso_envio`, `aviso_mensaje` | Nada |
 
-La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y ocho funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()`, `vs010_aviso_despedida_cerrar()`, `vs010_aviso_despedida_no_abre()` y `vs010_aviso_purgar()`.
+La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente, ninguna tabla y ocho funciones: `vs010_aviso_por_atender()`, `vs010_aviso_emitir()`, `vs010_aviso_evaluar()`, `vs010_aviso_destinos()`, `vs010_aviso_despedidas()`, `vs010_aviso_despedida_cerrar()`, `vs010_aviso_despedida_no_abre()` y `vs010_aviso_purgar()`, más las de «Avisos: enviar».
 
 **Límites:**
 - Una web comprometida puede apagar avisos o desviarlos a un teléfono que controle, **solo los de la persona de una sesión en uso**: con SQL metido, la de esa sesión; con el proceso tomado, cada persona cuya sesión vea.
@@ -568,7 +572,7 @@ La web ejecuta además `vs010_aviso_apagar()` y `vs010_aviso_texto()`. El agente
 - Retener `vs010:gasto` impide reservar gasto, y no se lee. Retener `vs010:analisis` atrasa unos 5 segundos por lote el borrado del texto vencido, sin impedirlo, y deja sin hacer cuatro cosas: cortar el vínculo de lo ya analizado, pasarlo a totales, encolar lo pendiente y quitar lo olvidado. Con `vs010:lectura` tampoco terminan el olvido de una publicación ni la baja.
 
 ## Avisos: decidir y encolar
-Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no envía nada.**
+Migración 0055. Decide cuándo hay que avisar y lo deja en cola.
 
 - **Qué se avisa:** una **alerta**, una sola vez por pico, y un **corte** de la conexión con X. El corte también se encola al desconectar a propósito (la web o `x:cambiar-cuenta`); no se encola el de la baja. No dice por qué se cortó: ni motivo, ni cuenta, ni quién.
 - **La cola** (`aviso_cola`) solo tiene tipo, hora y pico. **El pico** (`aviso_pico`), uno abierto por cliente.
@@ -586,7 +590,6 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 - **Esperas:** cada una, como mucho 3 s (`lock_timeout`). Una llamada puede esperar más de una vez, hasta los 5 s de la transacción.
 
 **Límites:**
-- Nada se envía todavía: la cola se acumula. El PR 3 anula los cortes viejos al estrenarse y no envía una alerta cuyo pico cerró un cambio de cuenta.
 - Si alguien retiene la fila del cliente, `x:cambiar-cuenta` se rinde a los 2 segundos sin cambiar nada y hay que repetirlo.
 - **Cruce de tres, casi imposible:** elegir un cliente en la web, guardar su canje con X en la misma sesión y correr `x:cambiar-cuenta` o `cliente:baja`, todo a la vez. PostgreSQL cancela a uno, sin datos a medias, y se repite.
 - Una web comprometida no puede inventar, borrar ni leer avisos. Sí puede cortar una conexión vigente (sale un aviso de corte, verdadero).
@@ -595,6 +598,37 @@ Migración 0055. Decide cuándo hay que avisar y lo deja en cola. **Todavía no 
 - Un salto del reloj de la base (más de 5 minutos hacia atrás, o más que el plazo de cierre hacia adelante) puede repetir el aviso de un pico.
 - Los candados retenidos los cubre el PR 7, que avisa por la antigüedad de la última lectura sin depender de que alguien tome un candado.
 - **Baja rechazada:** `cortar()` confirma `por_retirar` con motivo `baja` antes de terminar. Si la baja no se completa, el cliente sigue activo, sin lectura y sin aviso de corte. El «dejó de leer» del PR 7 tiene que cubrir este caso.
+
+## Avisos: enviar
+Migración 0060. Envía lo que hay en la cola y los códigos. **Hoy solo por un canal simulado, que no envía a nadie** y solo vale con `VIGIA_ENTORNO=desarrollo`. El código está en `src/agente/aviso-envio/`.
+
+- **Tres tiempos por mensaje:** la base decide y anota «enviando» (una transacción); el canal, fuera de toda transacción y con 10 s puestos por el ciclo; y el resultado (otra). Una respuesta tardía no pisa un intento posterior.
+- **Qué sale:** una alerta con su pico abierto y confirmado por «avisar» hace menos de 3 minutos; un corte si es el último y el cliente sigue desconectado. Se decide justo antes de cada envío.
+- **Estreno:** `aviso_encendido` guarda la primera vez que se envió por cada canal. Los cortes anteriores no salen; un pico abierto antes espera a que «avisar» lo confirme.
+- **Falla segura:** se repite a 1, 5 y 15 minutos y luego cada 30, mientras siga siendo cierto. Un número inválido, una sola vez; si la persona confirma otro número, empieza de cero.
+- **No se sabe** (plazo vencido, error del canal o agente muerto a mitad): se repite una vez, la alerta a los 2 minutos y el corte a los 10. Al segundo, se detiene.
+- **Un código** se envía una vez y no se guarda. Si no sale, la persona pide otro.
+- **Topes, en mensajes:** por cliente y día de su zona, 60 de alerta y 10 de corte; entre todos, en 24 horas, 300 y 100. Las primeras 5 alertas de cada cliente salen aunque el total se haya gastado. Cuenta todo menos la falla segura. Si no alcanza, sale primero a quien menos ha recibido.
+- **«Hoy ya no le enviaré más mensajes»** va en el mensaje tras el cual no cabe otra ronda del cliente. Desde ahí no se le envía a esa persona nada más **de ese cliente** hasta el día siguiente, tampoco un corte. Lo de otros clientes sigue, y por eso a quien recibe de dos o más se le dice «de este cliente».
+- **Lo que no sale deja su razón** en `aviso_envio`, de una lista cerrada, y en el registro, una vez por hora por cliente y motivo. Nunca el número, el texto, el código ni lo que responda el canal; del error de un canal, solo su clase.
+- **Se borra** antes que su aviso, a los 30 días, y con la baja del cliente o de la persona, o la baja no se confirma. Lo que una baja simultánea deje lo borra la purga al minuto.
+- **Candados:** cliente y pico se toman sin esperar; el número se lee sin bloquear, para que nadie pueda retenerlo. Solo se espera el de los topes, que se pide de último y solo si el mensaje cabe.
+- **Variables**, solo en el agente: `VIGIA_AVISO_CANAL`, sin omisión, y `VIGIA_AVISO_TOPE_ALERTA` (60), `VIGIA_AVISO_TOPE_CORTE` (10), `VIGIA_AVISO_TOTAL_ALERTA` (300), `VIGIA_AVISO_TOTAL_CORTE` (100) y `VIGIA_AVISO_RESERVA_ALERTA` (5), de 1 a 10.000. Con una mala, «enviar» queda apagado y lo dice.
+- **Permisos:** la web y el ingreso, nada. El agente, ninguna tabla y ocho funciones: `vs010_aviso_encender()`, `vs010_aviso_envio_revisar()`, `_tomar()`, `_cerrar()`, `_no_abre()` y `_sin_llave()`, `vs010_aviso_despedida_tomar()` y `_resultado()`.
+
+**Límites:**
+- Un «no se sabe» repetido puede llegar dos veces.
+- Si el mensaje que dijo «hoy ya no» gastó el último cupo y quedó en «no se sabe», no se repite ese día: el tope manda.
+- A quien se le dijo «hoy ya no», sin nombrar el cliente, y ese mismo día confirma los avisos de otro, le llegan los del otro.
+- El máximo real de alertas en 24 horas es el total más la reserva de cada cliente.
+- Una tormenta en varios clientes puede gastar el total de todos: los demás conservan sus 5.
+- Sin `VIGIA_AVISO_CANAL`, tampoco se evalúan los códigos escritos.
+- Entre anotar «enviando» y la entrega pasan segundos: si ahí se apaga, hay una baja o se cierra el pico, ese mensaje ya salió.
+- Quien ya estaba desconectado al encender no recibe aviso de ese corte (PR 7).
+- Una alerta que termina antes de que se abra el horario de una persona no le llega; queda la razón.
+- Cerca de la medianoche un cliente puede recibir lo de dos días seguidos.
+- Quien cambia de número no recibe en el nuevo lo que ya salió al anterior.
+- Dar de baja a un cliente borra lo que había gastado del total de todos.
 
 ## Despliegue
 Con la 0055 y el filtro de lo vencido en «Ahora», este orden exacto: **1)** agente detenido, **2)** migrar, **3)** aplicar `prisma/privilegios.sql` y **4)** después, el código nuevo. Sin el permiso de `vence_en` en `analisis_mencion` para la web, «Ahora» falla entera.
@@ -620,6 +654,8 @@ Con la 0058: **web y agente detenidos** (rehace la lista de acciones de `auditor
 3. La web de ese mismo commit.
 
 **El servidor de base de datos no debe anotar parámetros** (`log_parameter_max_length = 0` y `log_parameter_max_length_on_error = 0`, y sin `log_statement` que los incluya): el pase viaja como parámetro y en un registro se leería tal cual; y la huella, además de dar el pase, sirve con la clave de `vs010_app` para listar los clientes de esa sesión, cambiar de cliente y cerrarla.
+
+Con la 0060: agente detenido, migrar, aplicar `prisma/privilegios.sql` y después el código. Sin `VIGIA_AVISO_CANAL`, «enviar» y «confirmar» quedan apagados, lo dicen en el registro y los demás ciclos corren.
 
 ## Límites conocidos
 **Qué deja de poder hacer la web con el pase (0059) y qué no:**
@@ -743,7 +779,11 @@ Con la 0058: **web y agente detenidos** (rehace la lista de acciones de `auditor
 - Una segunda puerta a los datos de un cliente, o una función que escriba `ENTRADA_ADMIN` fuera de `vs010_sesion_fijar_cliente()`.
 
 ---
+<<<<<<< HEAD
 > v0.28 · 2027-01-01 · Desarrollo Vigía · el cliente activo lo valida la base (0059): la web presenta un pase de su sesión y no lee el texto guardado de las publicaciones
+=======
+> v0.28 · 2027-01-01 · Desarrollo Vigía · PR 3b de avisos (0060): ciclos «enviar» y «confirmar» con un canal simulado, topes por cliente y de todos, y la razón de lo que no sale
+>>>>>>> 40148a9c6 (docs(vigia): avisos 3b en AGENTS.md: enviar, confirmar, topes, límites y despliegue)
 > v0.27 · 2027-01-01 · Desarrollo Vigía · PR 3a de avisos (0058): nadie espera y todo se borra; candado de topes en una fila, purga propia desde «borrar», despedida que no abre, horario de 4 h como mínimo y número sin aceptar por 30 días
 > v0.26 · 2027-01-01 · Desarrollo Vigía · la configuración no puede callar las alertas (0057): la web no escribe parámetros, la base valida cada valor, uno dañado no detiene nada y se dice en «Ahora» y en el registro
 > v0.25 · 2027-01-01 · Desarrollo Vigía · clave maestra comprobada (0056): comando `clave:comprobar`, vigilante del agente, línea para el vigía externo y avisos que esperan sin perder nada
